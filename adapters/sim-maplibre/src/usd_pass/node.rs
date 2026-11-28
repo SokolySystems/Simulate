@@ -117,9 +117,9 @@ fn begin_pass<'e>(
     multisampling_texture: Option<&'e Texture>,
     depth_texture: &'e Texture,
 ) -> wgpu::RenderPass<'e> {
-    let has_stencil = depth_texture.texture.format().has_stencil_aspect();
+    let has_stencil = depth_texture.texture().format().has_stencil_aspect();
     let (view, resolve_target) = match multisampling_texture {
-        Some(texture) => (&*texture.view, Some(render_target)),
+        Some(texture) => (&**texture, Some(render_target)),
         None => (render_target, None),
     };
     let keep_depth = wgpu::Operations {
@@ -139,7 +139,7 @@ fn begin_pass<'e>(
             },
         })],
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-            view: &depth_texture.view,
+            view: depth_texture,
             depth_ops: Some(keep_depth),
             stencil_ops: has_stencil.then_some(wgpu::Operations {
                 load: wgpu::LoadOp::Load,

@@ -160,8 +160,8 @@ fn ned_body_quaternion_and_surveillance_belief_mapping_preserve_6dof_and_masks()
         }
     }
 
-    let otw_slot = ViewSlotId::from_raw(0);
-    let chase_slot = ViewSlotId::from_raw(1);
+    let otw_slot = ViewSlotId::from(0);
+    let chase_slot = ViewSlotId::from(1);
     let own_geo = Geodetic {
         lat_rad: 39.0_f64.to_radians(),
         lon_rad: (-75.5_f64).to_radians(),

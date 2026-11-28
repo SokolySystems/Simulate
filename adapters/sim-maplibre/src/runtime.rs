@@ -236,10 +236,10 @@ pub(super) fn instrument_plugins_for(
     use maplibre::{
         background::BackgroundPlugin,
         hillshade::HillshadePlugin,
+        map::{RenderPlugin, TerrainPlugin},
         overlay::OverlayPlugin,
         raster::{DefaultRasterTransferables, RasterPlugin},
-        render::RenderPlugin,
-        terrain::{TerrainPlugin, transferables::DefaultDemTransferables},
+        terrain::transferables::DefaultDemTransferables,
         vector::{DefaultVectorTransferables, VectorPlugin},
     };
     match mode {
