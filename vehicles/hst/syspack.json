@@ -1,0 +1,161 @@
+{
+  "schema_version": 3,
+  "id": "hst-sm4-observatory",
+  "name": "Hubble Space Telescope (Post-SM4 / STS-125)",
+  "version": "1.0.0",
+  "kind": "Spacecraft",
+  "assets": {
+    "assets/hst_sm4.usda": {
+      "sha256": "e70309153b9c033ceb49722da388e9214de94bc28d730b8ee7c86f673cdc753d",
+      "size_bytes": 965841
+    }
+  },
+  "components": [
+    {
+      "key": "hst_root",
+      "name": "HST aft SCM capture-plane reference [0, 0, 0] (+Y forward +V1, ±X SA3 ±V2, ±Z HGA ±V3)",
+      "parent": null,
+      "translation_m": [0.0, 0.0, 0.0],
+      "rotation_xyzw": [0.0, 0.0, 0.0, 1.0],
+      "dry_mass_kg": 0.0,
+      "dry_inertia_body": [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+      "initial_fluid_mass_kg": 0.0,
+      "initial_payload_mass_kg": 0.0,
+      "attached": true,
+      "thermal_capacity_j_k": 0.0,
+      "nominal_power_w": 0.0
+    },
+    {
+      "key": "scm_adapter",
+      "name": "Soft Capture Mechanism (SCM, SM4/STS-125 LIDS ring, y=0.0..0.60 m)",
+      "parent": "hst_root",
+      "translation_m": [0.0, 0.30, 0.0],
+      "rotation_xyzw": [0.0, 0.0, 0.0, 1.0],
+      "dry_mass_kg": 136.0,
+      "dry_inertia_body": [[60.0, 0.0, 0.0], [0.0, 100.0, 0.0], [0.0, 0.0, 60.0]],
+      "initial_fluid_mass_kg": 0.0,
+      "initial_payload_mass_kg": 0.0,
+      "attached": true,
+      "thermal_capacity_j_k": 1.2e5,
+      "nominal_power_w": 0.0
+    },
+    {
+      "key": "aft_shroud_and_ota",
+      "name": "Aft Shroud, 2.4 m Primary Mirror OTA, FGS, and Axial/Radial Science Instruments",
+      "parent": "hst_root",
+      "translation_m": [0.0, 3.25, 0.0],
+      "rotation_xyzw": [0.0, 0.0, 0.0, 1.0],
+      "dry_mass_kg": 5400.0,
+      "dry_inertia_body": [[11000.0, 0.0, 0.0], [0.0, 9800.0, 0.0], [0.0, 0.0, 11000.0]],
+      "initial_fluid_mass_kg": 0.0,
+      "initial_payload_mass_kg": 0.0,
+      "attached": true,
+      "thermal_capacity_j_k": 4.8e6,
+      "nominal_power_w": 1100.0
+    },
+    {
+      "key": "ssm_avionics_bus",
+      "name": "Support Systems Module (SSM) 10-Bay Equipment Section (RWs, Gyros, Batteries, C&DH)",
+      "parent": "hst_root",
+      "translation_m": [0.0, 5.700733333333333, 0.0],
+      "rotation_xyzw": [0.0, 0.0, 0.0, 1.0],
+      "dry_mass_kg": 4500.0,
+      "dry_inertia_body": [
+        [26972.862580000008, 0.0, 0.0],
+        [0.0, 9031.739999999998, 0.0],
+        [0.0, 0.0, 19275.122580000017]
+      ],
+      "initial_fluid_mass_kg": 0.0,
+      "initial_payload_mass_kg": 0.0,
+      "attached": true,
+      "thermal_capacity_j_k": 4.0e6,
+      "nominal_power_w": 1400.0
+    },
+    {
+      "key": "forward_light_shield",
+      "name": "Taper Collar, Forward Light Shield Tube, Baffles, and Secondary Mirror",
+      "parent": "hst_root",
+      "translation_m": [0.0, 8.95, 0.0],
+      "rotation_xyzw": [0.0, 0.0, 0.0, 1.0],
+      "dry_mass_kg": 620.0,
+      "dry_inertia_body": [[1400.0, 0.0, 0.0], [0.0, 1200.0, 0.0], [0.0, 0.0, 1400.0]],
+      "initial_fluid_mass_kg": 0.0,
+      "initial_payload_mass_kg": 0.0,
+      "attached": true,
+      "thermal_capacity_j_k": 5.5e5,
+      "nominal_power_w": 50.0
+    },
+    {
+      "key": "aperture_door",
+      "name": "Hinged Aperture Door (3.05 m diameter at y=13.05 m, hinge at z=+1.525 m)",
+      "parent": "hst_root",
+      "translation_m": [0.0, 13.05, 0.0],
+      "rotation_xyzw": [0.0, 0.0, 0.0, 1.0],
+      "dry_mass_kg": 90.0,
+      "dry_inertia_body": [[52.0, 0.0, 0.0], [0.0, 104.0, 0.0], [0.0, 0.0, 52.0]],
+      "initial_fluid_mass_kg": 0.0,
+      "initial_payload_mass_kg": 0.0,
+      "attached": true,
+      "thermal_capacity_j_k": 8.0e4,
+      "nominal_power_w": 0.0
+    },
+    {
+      "key": "solar_array_port",
+      "name": "Solar Array III (SA3) Port Wing (-X, 7.10 m x 2.60 m GaAs rigid panel)",
+      "parent": "hst_root",
+      "translation_m": [-5.50, 6.20, 0.0],
+      "rotation_xyzw": [0.0, 0.0, 0.0, 1.0],
+      "dry_mass_kg": 145.0,
+      "dry_inertia_body": [[80.0, 0.0, 0.0], [0.0, 620.0, 0.0], [0.0, 0.0, 700.0]],
+      "initial_fluid_mass_kg": 0.0,
+      "initial_payload_mass_kg": 0.0,
+      "attached": true,
+      "thermal_capacity_j_k": 1.3e5,
+      "nominal_power_w": -2850.0
+    },
+    {
+      "key": "solar_array_starboard",
+      "name": "Solar Array III (SA3) Starboard Wing (+X, 7.10 m x 2.60 m GaAs rigid panel)",
+      "parent": "hst_root",
+      "translation_m": [5.50, 6.20, 0.0],
+      "rotation_xyzw": [0.0, 0.0, 0.0, 1.0],
+      "dry_mass_kg": 145.0,
+      "dry_inertia_body": [[80.0, 0.0, 0.0], [0.0, 620.0, 0.0], [0.0, 0.0, 700.0]],
+      "initial_fluid_mass_kg": 0.0,
+      "initial_payload_mass_kg": 0.0,
+      "attached": true,
+      "thermal_capacity_j_k": 1.3e5,
+      "nominal_power_w": -2850.0
+    },
+    {
+      "key": "hga_plus_z",
+      "name": "High-Gain Antenna (+Z boom and 1.29 m TDRSS parabolic dish at y=6.10 m)",
+      "parent": "hst_root",
+      "translation_m": [0.0, 6.10, 3.20],
+      "rotation_xyzw": [0.0, 0.0, 0.0, 1.0],
+      "dry_mass_kg": 37.0,
+      "dry_inertia_body": [[25.0, 0.0, 0.0], [0.0, 20.0, 0.0], [0.0, 0.0, 15.0]],
+      "initial_fluid_mass_kg": 0.0,
+      "initial_payload_mass_kg": 0.0,
+      "attached": true,
+      "thermal_capacity_j_k": 3.5e4,
+      "nominal_power_w": 120.0
+    },
+    {
+      "key": "hga_minus_z",
+      "name": "High-Gain Antenna (-Z boom and 1.29 m TDRSS parabolic dish at y=6.10 m)",
+      "parent": "hst_root",
+      "translation_m": [0.0, 6.10, -3.20],
+      "rotation_xyzw": [0.0, 0.0, 0.0, 1.0],
+      "dry_mass_kg": 37.0,
+      "dry_inertia_body": [[25.0, 0.0, 0.0], [0.0, 20.0, 0.0], [0.0, 0.0, 15.0]],
+      "initial_fluid_mass_kg": 0.0,
+      "initial_payload_mass_kg": 0.0,
+      "attached": true,
+      "thermal_capacity_j_k": 3.5e4,
+      "nominal_power_w": 120.0
+    }
+  ],
+  "dynamics": { "MultibodyComposed": { "aero_elements": [] } },
+  "devices": []
+}
