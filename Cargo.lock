@@ -5714,6 +5714,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-hst"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "libm",
+ "mbd-core",
+ "openusd",
+ "openusd-schemas",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sim-geo",
+ "sim-orbital",
+ "sim-pack",
+ "sim-spacetime",
+ "syspack",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "sim-indicate"
 version = "0.1.0"
 dependencies = [

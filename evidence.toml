@@ -15,7 +15,7 @@ in_scope = [
     "sim-geo", "sim-link", "sim-spacetime", "sim-atmosphere", "sim-core", "sim-analysis-contract",
     "sim-scenery", "sim-orbital", "sim-analysis", "sim-devices", "sim-xil", "sim-input",
     "sim-render", "sim-mission", "sim-universe", "sim-pack", "sim-scenario",
-    "sim-apollo", "sim-raketa", "sim-p38g",
+    "sim-apollo", "sim-hst", "sim-raketa", "sim-p38g",
     "sim-aviate", "sim-navdata", "sim-indicate", "sim-pilotage", "sim-navigate",
     "sim-flight-chain", "sim-flightdeck", "sim-maplibre", "sim-chain-trial", "sim-link-host",
     "ironbird", "link-replay", "nav-trial", "simulate-app",
@@ -62,7 +62,7 @@ allow_same_layer = false
 
 [[architecture.layers]]
 name = "vehicles"
-crates = ["sim-apollo", "sim-raketa", "sim-p38g"]
+crates = ["sim-apollo", "sim-raketa", "sim-p38g", "sim-hst"]
 allow_same_layer = false
 
 [[architecture.layers]]
