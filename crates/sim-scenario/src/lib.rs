@@ -16,6 +16,7 @@ mod corridor;
 mod episode;
 mod error;
 mod hst_reboost;
+mod hst_servicer_trade;
 mod lunar;
 mod pattern;
 mod profile;
@@ -43,6 +44,12 @@ pub use error::ScenarioError;
 pub use hst_reboost::{
     HstReboostConfig, HstReboostPhase, HstReboostPhaseSummary, HstReboostReport,
     run_raketa_hst_reboost,
+};
+pub use hst_servicer_trade::{
+    EclipseThrustPolicy, LowThrustStationProbe, ParametricServicerSpec, PropulsionKind,
+    ServicerEvaluationReport, ServicerMissionConstraints, TradeStudyReport, TransferRegime,
+    default_servicer_candidates, evaluate_hst_servicer, run_hst_servicer_trade_study,
+    sweep_servicer_parameters,
 };
 pub use lunar::{LunarLandingConfig, LunarLandingReport, LunarLandingRun};
 pub use pattern::{
