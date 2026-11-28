@@ -13,11 +13,11 @@ use maplibre::{
     background::BackgroundPlugin,
     coords::LatLon,
     headless::{environment::HeadlessEnvironment, map::HeadlessMap},
+    map::RenderPlugin,
     overlay::{OverlayMesh, OverlayPlugin},
     plugin::Plugin,
     raster::{DefaultRasterTransferables, RasterPlugin},
     render::{
-        RenderPlugin,
         projection::globe_camera_for_view,
         view_state::{CameraOptions, FlightCurve, FlyOptions, NavigationMode},
     },

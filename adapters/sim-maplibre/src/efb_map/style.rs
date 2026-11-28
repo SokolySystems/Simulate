@@ -10,12 +10,12 @@ use maplibre::{
     headless::environment::HeadlessEnvironment,
     hillshade::HillshadePlugin,
     hud::NavigationHudPlugin,
+    map::{RenderPlugin, TerrainPlugin},
     overlay::OverlayPlugin,
     plugin::Plugin,
     raster::{DefaultRasterTransferables, RasterPlugin},
-    render::RenderPlugin,
     style::{Style, source::Source},
-    terrain::{TerrainPlugin, transferables::DefaultDemTransferables},
+    terrain::transferables::DefaultDemTransferables,
     vector::{DefaultVectorTransferables, VectorPlugin},
 };
 use serde_json::{Value, json};

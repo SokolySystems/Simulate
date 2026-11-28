@@ -152,7 +152,7 @@ pilotage-mavlink = { git = "https://github.com/luofang34/Pilotage", rev = "1f7ad
 pilotage-protocol = { git = "https://github.com/luofang34/Pilotage", rev = "1f7ad8db9fe4a2946125ceaccd755a5f4d73ea2c" }
 pilotage-timing = { git = "https://github.com/luofang34/Pilotage", rev = "1f7ad8db9fe4a2946125ceaccd755a5f4d73ea2c" }
 syspack = { git = "https://github.com/luofang34/mbd", rev = "7fb208911c10d54c91932f1111195d90a0c6de65" }
-maplibre = { git = "https://github.com/luofang34/maplibre-rs-experimental", rev = "7c421867a59eeba6cac3c644e944573e85385cd2", default-features = false, features = ["headless", "raster", "geojson", "experimental", "webgpu"] }
+maplibre = { git = "https://github.com/luofang34/maplibre-rs-experimental", rev = "1bc59c11d4d143f4296cfbe3287ba5ab5248387e", default-features = false, features = ["headless", "raster", "geojson", "experimental", "webgpu"] }
 
 async-trait = "0.1"
 bytemuck = "1.25"

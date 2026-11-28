@@ -13,13 +13,13 @@ use maplibre::{
         CoveringPolicy, MultiViewFrame, SlotView, ViewSlotConfig, ViewSlotEntry, ViewSlotId,
         environment::HeadlessEnvironment, map::HeadlessMap,
     },
+    map::{RenderPlugin, TerrainPlugin},
     overlay::OverlayPlugin,
     plugin::Plugin,
     raster::{DefaultRasterTransferables, RasterPlugin},
-    render::RenderPlugin,
     starfield::StarfieldPlugin,
     style::Style,
-    terrain::{TerrainPlugin, transferables::DefaultDemTransferables},
+    terrain::transferables::DefaultDemTransferables,
     vector::{DefaultVectorTransferables, VectorPlugin},
 };
 use sim_scenery::CatalogScenery;

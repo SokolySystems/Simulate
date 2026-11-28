@@ -12,7 +12,7 @@ use crate::{
 };
 
 pub(super) fn slot(index: u32) -> ViewSlotId {
-    ViewSlotId::from_raw(index)
+    ViewSlotId::from(index)
 }
 
 /// A camera 40 m south of `target`, level, looking north.
