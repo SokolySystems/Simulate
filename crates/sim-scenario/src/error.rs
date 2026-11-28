@@ -67,6 +67,36 @@ pub enum ScenarioError {
         /// Longitude, degrees.
         lon_deg: f64,
     },
+    /// Loading the built-in solar system ephemeris and Earth orientation failed.
+    #[error("orbital solar-system catalog failed: {0}")]
+    OrbitalSolar(#[from] sim_orbital::BuiltinSolarError),
+    /// Evaluating the multi-body gravity model failed.
+    #[error("orbital gravity model failed: {0}")]
+    OrbitalGravity(#[from] sim_orbital::GravityError),
+    /// Continuous `DOP853` orbital propagation failed.
+    #[error("orbital DOP853 propagation failed")]
+    OrbitalPropagation(#[source] Box<sim_orbital::Dop853Error<sim_orbital::GravityError>>),
+    /// Universal-variable Lambert targeting failed.
+    #[error("orbital Lambert targeting failed: {0}")]
+    OrbitalLambert(#[from] sim_orbital::LambertError),
+    /// `APAS-95` soft-capture or docking failed.
+    #[error("orbital docking gate failed: {0}")]
+    OrbitalDocking(#[from] sim_orbital::DockingError),
+    /// `HST` mass-properties or component-tree verification failed.
+    #[error("HST vehicle model failed: {0}")]
+    HstMass(#[from] sim_hst::HstMassError),
+    /// An orbital mission invariant or convergence gate failed.
+    #[error("orbital mission failed: {detail}")]
+    OrbitalMission {
+        /// Diagnostic reason for the mission failure.
+        detail: String,
+    },
+}
+
+impl From<sim_orbital::Dop853Error<sim_orbital::GravityError>> for ScenarioError {
+    fn from(error: sim_orbital::Dop853Error<sim_orbital::GravityError>) -> Self {
+        Self::OrbitalPropagation(Box::new(error))
+    }
 }
 
 impl From<BlockError> for ScenarioError {
