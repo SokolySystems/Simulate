@@ -222,6 +222,7 @@ fn off_corridor_rpo_converges_and_satisfies_lids54_tab_1_1_all_axes() -> TestRes
         epoch0: TdbEpoch::J2000,
         initial_state: target,
         mu_m3_s2: EARTH_MU_M3_S2,
+        target_inertia_body_kg_m2: None,
     });
     assert!(
         ctrl.evaluate_stage(0.0, TdbEpoch::J2000, &chaser)

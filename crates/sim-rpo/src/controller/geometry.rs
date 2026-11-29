@@ -12,6 +12,9 @@ use crate::{
     lvlh::icrf_to_lvlh_relative,
     ports::{DockingPortMount, PortContactCheck},
     state_machine::{RpoControlMode, RpoPhase, RpoSafetyConfig},
+    tumbling::{
+        ForcedMotionInput, compute_forced_motion_kinematics, propagate_torque_free_attitude_rk4,
+    },
 };
 
 const EARTH_DEFAULT_MU_M3_S2: f64 = 3.986_004_418e14;
@@ -27,12 +30,50 @@ pub struct TargetOrbitReference {
     pub initial_state: ContinuousPlantState,
     /// Central-body gravitational parameter $\mu$ ($\text{m}^3/\text{s}^2$).
     pub mu_m3_s2: f64,
+    /// Optional target body-frame inertia tensor ($\text{kg}\cdot\text{m}^2$) for torque-free nutation.
+    #[serde(with = "serde_opt_dmat3")]
+    pub target_inertia_body_kg_m2: Option<DMat3>,
+}
+
+pub(super) mod serde_opt_dmat3 {
+    use glam::DMat3;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(v: &Option<DMat3>, s: S) -> Result<S::Ok, S::Error> {
+        v.map(|m| m.to_cols_array_2d()).serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<DMat3>, D::Error> {
+        Option::<[[f64; 3]; 3]>::deserialize(d)
+            .map(|opt| opt.map(|cols| DMat3::from_cols_array_2d(&cols)))
+    }
 }
 
 impl TargetOrbitReference {
-    /// Propagates the target reference analytically to `epoch`.
+    /// Constructs a target reference with constant-spin attitude propagation (`target_inertia_body_kg_m2 = None`).
     #[must_use]
-    pub fn state_at(&self, epoch: TdbEpoch) -> ContinuousPlantState {
+    pub const fn new(epoch0: TdbEpoch, initial_state: ContinuousPlantState, mu_m3_s2: f64) -> Self {
+        Self {
+            epoch0,
+            initial_state,
+            mu_m3_s2,
+            target_inertia_body_kg_m2: None,
+        }
+    }
+
+    /// Attaches a target body-frame inertia tensor for torque-free `RK4` nutation propagation.
+    #[must_use]
+    pub const fn with_inertia_body(mut self, inertia: DMat3) -> Self {
+        self.target_inertia_body_kg_m2 = Some(inertia);
+        self
+    }
+
+    /// Propagates the target reference orbit and torque-free attitude to `epoch`,
+    /// returning `(state, target_omega_dot_body_rad_s2)`.
+    pub fn state_and_omega_dot_at(
+        &self,
+        epoch: TdbEpoch,
+    ) -> Result<(ContinuousPlantState, DVec3), RpoError> {
         let dt_s = epoch.signed_offset_seconds_from(self.epoch0);
         let (pos, vel) = propagate_kepler_universal(
             self.initial_state.pos_rel_icrf_m,
@@ -40,21 +81,46 @@ impl TargetOrbitReference {
             dt_s,
             self.mu_m3_s2,
         );
-        let q0 = quat_normalize_portable(self.initial_state.q_body_to_icrf);
-        let w = self.initial_state.omega_body_rad_s;
-        let w_norm = libm::sqrt(w.length_squared());
-        let q_next = if w_norm > 1.0e-12 && dt_s.abs() > 0.0 {
-            let axis = w / w_norm;
-            let (s, c) = libm::sincos(0.5 * w_norm * dt_s);
-            let dq = DQuat::from_xyzw(axis.x * s, axis.y * s, axis.z * s, c);
-            quat_normalize_portable(q0 * dq)
+        let steps = if self.target_inertia_body_kg_m2.is_some() {
+            libm::ceil(dt_s.abs() / 0.1).clamp(1.0, 20_000.0) as u32
         } else {
-            q0
+            1
         };
+        let (q_next, omega_next, omega_dot_body) = propagate_torque_free_attitude_rk4(
+            self.initial_state.q_body_to_icrf,
+            self.initial_state.omega_body_rad_s,
+            self.target_inertia_body_kg_m2,
+            dt_s,
+            steps,
+        )?;
+        Ok((
+            ContinuousPlantState {
+                pos_rel_icrf_m: pos,
+                vel_rel_icrf_m_s: vel,
+                q_body_to_icrf: q_next,
+                omega_body_rad_s: omega_next,
+                ..self.initial_state
+            },
+            omega_dot_body,
+        ))
+    }
+
+    /// Propagates the target reference analytically (or via torque-free `RK4`) to `epoch`.
+    #[must_use]
+    pub fn state_at(&self, epoch: TdbEpoch) -> ContinuousPlantState {
+        if let Ok((state, _)) = self.state_and_omega_dot_at(epoch) {
+            return state;
+        }
+        let dt_s = epoch.signed_offset_seconds_from(self.epoch0);
+        let (pos, vel) = propagate_kepler_universal(
+            self.initial_state.pos_rel_icrf_m,
+            self.initial_state.vel_rel_icrf_m_s,
+            dt_s,
+            self.mu_m3_s2,
+        );
         ContinuousPlantState {
             pos_rel_icrf_m: pos,
             vel_rel_icrf_m_s: vel,
-            q_body_to_icrf: q_next,
             ..self.initial_state
         }
     }
@@ -85,6 +151,10 @@ pub struct RpoStepTelemetry {
     pub attitude_error_deg: f64,
     /// Clocking roll error about docking axis (`deg`, signed).
     pub roll_error_deg: f64,
+    /// Target angular rate magnitude in `ICRF` (`deg/s`).
+    pub target_spin_rate_deg_s: f64,
+    /// Chaser-to-target angular velocity mismatch magnitude (`deg/s`).
+    pub rate_sync_error_deg_s: f64,
     /// Commanded RCS translational force in chaser body frame (`N`).
     pub rcs_force_body_n: [f64; 3],
     /// Commanded reaction-wheel torque in chaser body frame (`N*m`).
@@ -145,11 +215,20 @@ pub(super) struct RelativeGeometry {
     pub(super) lateral_offset_m: f64,
     pub(super) corridor_angle_deg: f64,
     pub(super) closing_speed_m_s: f64,
+    pub(super) v_rel_icrf_m_s: DVec3,
     pub(super) v_rel_ax_m_s: f64,
     pub(super) v_rel_lat_icrf_m_s: DVec3,
+    pub(super) v_corot_ax_m_s: f64,
+    pub(super) v_corot_lat_icrf_m_s: DVec3,
+    pub(super) delta_p_icrf_m: DVec3,
     pub(super) d_lat_icrf_m: DVec3,
     pub(super) target_outward_icrf: DVec3,
     pub(super) target_clocking_icrf: DVec3,
+    pub(super) target_omega_icrf_rad_s: DVec3,
+    pub(super) target_omega_dot_icrf_rad_s2: DVec3,
+    pub(super) target_spin_rate_deg_s: f64,
+    pub(super) rate_sync_error_deg_s: f64,
+    pub(super) forced_motion_ff_icrf_m_s2: DVec3,
 }
 
 pub(super) fn compute_relative_geometry(
@@ -157,6 +236,7 @@ pub(super) fn compute_relative_geometry(
     chaser_mount: &DockingPortMount,
     target_state: &ContinuousPlantState,
     target_mount: &DockingPortMount,
+    target_omega_dot_body_rad_s2: DVec3,
     contact: &PortContactCheck,
 ) -> Result<RelativeGeometry, RpoError> {
     let lvlh = icrf_to_lvlh_relative(
@@ -167,8 +247,6 @@ pub(super) fn compute_relative_geometry(
     )?;
     let qc = quat_normalize_portable(chaser_state.q_body_to_icrf);
     let qt = quat_normalize_portable(target_state.q_body_to_icrf);
-    let pc = chaser_state.pos_rel_icrf_m + quat_rotate_vec_portable(qc, chaser_mount.pos_body_m);
-    let pt = target_state.pos_rel_icrf_m + quat_rotate_vec_portable(qt, target_mount.pos_body_m);
     let nt = unit_or(
         quat_rotate_vec_portable(qt, target_mount.outward_axis_body),
         DVec3::NEG_Y,
@@ -176,38 +254,73 @@ pub(super) fn compute_relative_geometry(
     let ct_raw = quat_rotate_vec_portable(qt, target_mount.clocking_axis_body);
     let ct = unit_or(ct_raw - ct_raw.dot(nt) * nt, DVec3::Z);
 
-    let delta_p = pc - pt;
+    let fm = compute_forced_motion_kinematics(&ForcedMotionInput {
+        chaser_pos_icrf_m: chaser_state.pos_rel_icrf_m,
+        chaser_vel_icrf_m_s: chaser_state.vel_rel_icrf_m_s,
+        chaser_q_body_to_icrf: qc,
+        chaser_omega_body_rad_s: chaser_state.omega_body_rad_s,
+        chaser_port_body_m: chaser_mount.pos_body_m,
+        target_pos_icrf_m: target_state.pos_rel_icrf_m,
+        target_vel_icrf_m_s: target_state.vel_rel_icrf_m_s,
+        target_q_body_to_icrf: qt,
+        target_omega_body_rad_s: target_state.omega_body_rad_s,
+        target_omega_dot_body_rad_s2,
+        target_port_body_m: target_mount.pos_body_m,
+    });
+    let delta_p = fm.delta_p_icrf_m;
     let axial_range_m = delta_p.dot(nt);
-    let d_lat_icrf_m = delta_p - axial_range_m * nt;
     let lateral_offset_m = contact.radial_offset_m;
-    let corridor_angle_deg = libm::atan2(lateral_offset_m, axial_range_m.max(0.05)).to_degrees();
-
-    let vc = chaser_state.vel_rel_icrf_m_s
-        + quat_rotate_vec_portable(
-            qc,
-            chaser_state.omega_body_rad_s.cross(chaser_mount.pos_body_m),
-        );
-    let vt = target_state.vel_rel_icrf_m_s
-        + quat_rotate_vec_portable(
-            qt,
-            target_state.omega_body_rad_s.cross(target_mount.pos_body_m),
-        );
-    let v_rel = vc - vt;
+    let v_rel = port_inertial_rel_vel(
+        chaser_state,
+        chaser_mount,
+        qc,
+        target_state,
+        target_mount,
+        qt,
+    );
     let v_rel_ax_m_s = v_rel.dot(nt);
-    let v_rel_lat_icrf_m_s = v_rel - v_rel_ax_m_s * nt;
-
+    let v_corot_ax_m_s = fm.v_corot_icrf_m_s.dot(nt);
+    let omega_c_icrf = quat_rotate_vec_portable(qc, chaser_state.omega_body_rad_s);
     Ok(RelativeGeometry {
         pos_lvlh_m: lvlh.pos_lvlh_m,
         axial_range_m,
         lateral_offset_m,
-        corridor_angle_deg,
-        closing_speed_m_s: -v_rel_ax_m_s,
+        corridor_angle_deg: libm::atan2(lateral_offset_m, axial_range_m.max(0.05)).to_degrees(),
+        closing_speed_m_s: -v_corot_ax_m_s,
+        v_rel_icrf_m_s: v_rel,
         v_rel_ax_m_s,
-        v_rel_lat_icrf_m_s,
-        d_lat_icrf_m,
+        v_rel_lat_icrf_m_s: v_rel - v_rel_ax_m_s * nt,
+        v_corot_ax_m_s,
+        v_corot_lat_icrf_m_s: fm.v_corot_icrf_m_s - v_corot_ax_m_s * nt,
+        delta_p_icrf_m: delta_p,
+        d_lat_icrf_m: delta_p - axial_range_m * nt,
         target_outward_icrf: nt,
         target_clocking_icrf: ct,
+        target_omega_icrf_rad_s: fm.target_omega_icrf_rad_s,
+        target_omega_dot_icrf_rad_s2: fm.target_omega_dot_icrf_rad_s2,
+        target_spin_rate_deg_s: libm::sqrt(fm.target_omega_icrf_rad_s.length_squared())
+            .to_degrees(),
+        rate_sync_error_deg_s: libm::sqrt(
+            (omega_c_icrf - fm.target_omega_icrf_rad_s).length_squared(),
+        )
+        .to_degrees(),
+        forced_motion_ff_icrf_m_s2: fm.feedforward_accel_icrf_m_s2,
     })
+}
+
+fn port_inertial_rel_vel(
+    chaser: &ContinuousPlantState,
+    chaser_mount: &DockingPortMount,
+    qc: DQuat,
+    target: &ContinuousPlantState,
+    target_mount: &DockingPortMount,
+    qt: DQuat,
+) -> DVec3 {
+    let vc = chaser.vel_rel_icrf_m_s
+        + quat_rotate_vec_portable(qc, chaser.omega_body_rad_s.cross(chaser_mount.pos_body_m));
+    let vt = target.vel_rel_icrf_m_s
+        + quat_rotate_vec_portable(qt, target.omega_body_rad_s.cross(target_mount.pos_body_m));
+    vc - vt
 }
 
 pub(super) fn desired_chaser_quat(chaser_mount: &DockingPortMount, nt: DVec3, ct: DVec3) -> DQuat {
@@ -269,6 +382,8 @@ pub(super) fn build_telemetry(
         target_closing_speed_m_s: v_close_des,
         attitude_error_deg: contact.xy_rss_misalignment_deg,
         roll_error_deg: contact.z_twist_deg,
+        target_spin_rate_deg_s: geom.target_spin_rate_deg_s,
+        rate_sync_error_deg_s: geom.rate_sync_error_deg_s,
         rcs_force_body_n: rcs_force_body_n.to_array(),
         rw_torque_body_nm: rw_torque_body_nm.to_array(),
         jet_cluster_intensities: intensities,
