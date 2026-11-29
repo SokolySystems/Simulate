@@ -3,11 +3,12 @@
 
 use glam::DVec3;
 
+use super::cdt_target::append_cdt_standoff_geometries;
 use super::mesh::TriMeshBuilder;
 use super::spec::LIDS_54_PITCH_DIAMETER_M;
 use super::usda_geom::{
     MAT_DARK_ANODIZED, MAT_ELASTOMER, MAT_GOLD_KAPTON, MAT_LED_BEACON, MAT_RETROREFLECTOR,
-    MAT_TARGET_WHITE, MAT_TITANIUM, UsdaWriter, sanitize_prim_name,
+    MAT_TARGET_BLACK, MAT_TARGET_WHITE, MAT_TITANIUM, UsdaWriter, sanitize_prim_name,
 };
 
 const R_PITCH_M: f64 = 0.5 * LIDS_54_PITCH_DIAMETER_M;
@@ -69,13 +70,16 @@ pub fn generate_lids54_passive_scm_usda(prim_name: &str) -> String {
             MAT_DARK_ANODIZED,
             MAT_GOLD_KAPTON,
             MAT_ELASTOMER,
+            MAT_RETROREFLECTOR,
             MAT_TARGET_WHITE,
+            MAT_TARGET_BLACK,
         ],
     );
     w.emit_docking_reference();
     emit_passive_ring_and_gussets(&mut w, &root);
     emit_passive_strikers_and_trunnions(&mut w, &root);
     emit_passive_crosshairs(&mut w, &root);
+    append_cdt_standoff_geometries(&mut w, &root, DVec3::ZERO, 1.0);
     w.close();
     w.finish()
 }

@@ -149,6 +149,17 @@ fn run_capture_loop(
     let mut docked = false;
     for _ in 0..2_400_u32 {
         let out = ctrl.evaluate_rpo_step(chaser, target, chaser_mass, envelope)?;
+        assert!(
+            out.telemetry.closing_speed_m_s < 0.20,
+            "closing speed {:.4} m/s violated < 0.20 m/s cap in phase {:?}",
+            out.telemetry.closing_speed_m_s,
+            out.next_phase
+        );
+        assert!(
+            out.telemetry.target_closing_speed_m_s < 0.20,
+            "target closing speed {:.4} m/s violated < 0.20 m/s cap",
+            out.telemetry.target_closing_speed_m_s
+        );
         match out.next_phase {
             RpoPhase::CorridorAlignmentCorrection => saw_correction = true,
             RpoPhase::FinalApproachS3 => saw_s3 = true,
@@ -411,6 +422,15 @@ fn openusd_port_generators_emit_valid_usda_stages_with_required_prims() -> TestR
             "/Lids54PassiveScm/TrunnionBrackets",
             "/Lids54PassiveScm/RadialGussets",
             "/Lids54PassiveScm/AlignmentCrosshairs",
+            "/Lids54PassiveScm/CdtBackplate",
+            "/Lids54PassiveScm/CdtReticleCrosshairs",
+            "/Lids54PassiveScm/CdtStandoffPost",
+            "/Lids54PassiveScm/CdtStandoffCross",
+            "/Lids54PassiveScm/CdtRetroreflectorCorner_0",
+            "/Lids54PassiveScm/CdtRetroreflectorCorner_1",
+            "/Lids54PassiveScm/CdtRetroreflectorCorner_2",
+            "/Lids54PassiveScm/CdtRetroreflectorCorner_3",
+            "/Lids54PassiveScm/CdtRetroreflectorCenter",
         ],
     )?;
 
