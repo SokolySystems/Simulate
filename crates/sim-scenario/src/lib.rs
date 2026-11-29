@@ -46,9 +46,13 @@ pub use hst_reboost::{
     run_raketa_hst_reboost,
 };
 pub use hst_servicer_trade::{
-    EclipseThrustPolicy, LowThrustStationProbe, ParametricServicerSpec, PropulsionKind,
-    ServicerEvaluationReport, ServicerMissionConstraints, TradeStudyReport, TransferRegime,
-    default_servicer_candidates, evaluate_hst_servicer, run_hst_servicer_trade_study,
+    ChemicalKickSpec, CostBreakdown, CotsEngineSpec, EclipseThrustPolicy, LowThrustStationProbe,
+    MissionProfileMode, ParametricServicerSpec, PropellantToxicity, PropulsionKind,
+    PvPowerFeasibilityPoint, PvPowerFeasibilityRegion, RideshareCostModel, RideshareTier,
+    ServicerEvaluationReport, ServicerMissionConstraints, SolarArrayPointing, SolarPowerBudget,
+    TradeStudyReport, TransferRegime, cots_engine_catalog, cots_rideshare_candidates,
+    default_servicer_candidates, evaluate_hst_servicer, evaluate_solar_power_budget,
+    find_cots_engine, map_pv_power_feasibility_region, run_hst_servicer_trade_study,
     sweep_servicer_parameters,
 };
 pub use lunar::{LunarLandingConfig, LunarLandingReport, LunarLandingRun};

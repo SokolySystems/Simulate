@@ -1,4 +1,5 @@
-//! Mission evaluation and feasibility breakdown for the `HST` parametric servicer trade study.
+//! Mission evaluation, end-of-life mode bookkeeping, COTS cost integration, and
+//! feasibility breakdown for the `HST` parametric servicer trade study.
 
 use sim_geo::BodyEllipsoid;
 use sim_hst::{HST_MASS_KG, hst_gp_epoch, hst_initial_plant_state, hst_orbit_summary};
@@ -7,14 +8,22 @@ use sim_orbital::{BuiltinSolarSystem2026_2028, ForceModel};
 use crate::ScenarioError;
 
 use super::{
-    high_thrust::execute_high_thrust_reboost, low_thrust::execute_low_thrust_reboost,
+    cots::{CostBreakdown, PropellantToxicity, RideshareCostModel, RideshareTier},
+    high_thrust::execute_high_thrust_reboost,
+    low_thrust::execute_low_thrust_reboost,
+    solar_power::{MissionProfileMode, SolarPowerBudget, evaluate_solar_power_budget},
     spec::ParametricServicerSpec,
+    vehicle_model::{
+        PropellantBookkeeping, compute_propellant_bookkeeping, ideal_hohmann_dv_m_s,
+        rdv_exhaust_vel,
+    },
 };
 
 pub(super) const EARTH_MU_M3_S2: f64 = BodyEllipsoid::WGS84.mu_m3_s2;
 pub(super) const EARTH_EQ_RADIUS_M: f64 = BodyEllipsoid::WGS84.semi_major_m;
 pub(super) const HIGH_THRUST_ACCEL_THRESHOLD_M_S2: f64 = 0.005;
 pub(super) const MIN_THRUST_TO_DRAG_RATIO: f64 = 1.25;
+pub(super) const MIN_TARGETED_DEORBIT_THRUST_N: f64 = 120.0;
 pub(super) const SECONDS_PER_DAY: f64 = 86_400.0;
 
 /// Mission-level constraints and evaluation toggles for `HST` reboost trade studies.
@@ -30,6 +39,14 @@ pub struct ServicerMissionConstraints {
     pub extra_reboost_cycles: u32,
     /// Run a continuous 3-orbit `DOP853` finite-mass spiral verification on feasible low-thrust cases.
     pub verify_multi_orbit_spiral: bool,
+    /// Post-reboost end-of-life mission strategy (`DetachAndSelfDeorbit` by default).
+    pub mission_mode: MissionProfileMode,
+    /// Post-reboost attached support duration (`years`, default `5.0`).
+    pub post_reboost_years: f64,
+    /// Reject toxic hypergolic propellants under strict non-toxic rideshare port rules.
+    pub strict_non_toxic_rideshare: bool,
+    /// Optional launch wet-mass ceiling (`kg`, e.g. `Some(320.0)` or `Some(830.0)`).
+    pub max_launch_wet_mass_kg: Option<f64>,
 }
 
 impl Default for ServicerMissionConstraints {
@@ -40,6 +57,10 @@ impl Default for ServicerMissionConstraints {
             max_reboost_days: 90.0,
             extra_reboost_cycles: 0,
             verify_multi_orbit_spiral: true,
+            mission_mode: MissionProfileMode::DetachAndSelfDeorbit,
+            post_reboost_years: 5.0,
+            strict_non_toxic_rideshare: false,
+            max_launch_wet_mass_kg: None,
         }
     }
 }
@@ -59,6 +80,16 @@ impl ServicerMissionConstraints {
         }
         if !self.max_reboost_days.is_finite() || self.max_reboost_days <= 0.0 {
             return Err(mission_err("max_reboost_days must be finite and positive"));
+        }
+        if !self.post_reboost_years.is_finite() || self.post_reboost_years < 0.0 {
+            return Err(mission_err("post_reboost_years must be finite and >= 0"));
+        }
+        if let Some(cap) = self.max_launch_wet_mass_kg
+            && (!cap.is_finite() || cap <= 0.0)
+        {
+            return Err(mission_err(
+                "max_launch_wet_mass_kg must be finite and positive",
+            ));
         }
         Ok(())
     }
@@ -101,15 +132,17 @@ pub struct LowThrustStationProbe {
 pub struct ServicerEvaluationReport {
     /// Input servicer specification.
     pub spec: ParametricServicerSpec,
+    /// Mission profile mode evaluated.
+    pub mission_mode: MissionProfileMode,
     /// Transfer regime selected from docked acceleration.
     pub branch: TransferRegime,
-    /// `true` iff timeline, thrust-to-drag, structural accel, and propellant margin all pass.
+    /// `true` iff all physics, timeline, deorbit thrust, rideshare, and propellant gates pass.
     pub feasible: bool,
     /// Diagnostic reasons when `feasible == false`.
     pub infeasibility_reasons: Vec<String>,
     /// `DOP853` mass-conservation audit flag (must remain `false`).
     pub mass_conservation_exempt: bool,
-    /// Candidate launch wet mass (`dry + propellant_capacity_kg`, `kg`).
+    /// Candidate launch wet mass (`dry + total propellant capacity`, `kg`).
     pub launch_wet_mass_kg: f64,
     /// Candidate dry mass (`bus + propulsion/EPS`, `kg`).
     pub total_dry_mass_kg: f64,
@@ -119,12 +152,18 @@ pub struct ServicerEvaluationReport {
     pub rendezvous_propellant_kg: f64,
     /// Propellant burned during coupled `HST` reboost cycle(s) (`kg`).
     pub coupled_reboost_propellant_kg: f64,
-    /// Propellant required for post-undocking controlled disposal (`kg`).
+    /// Post-reboost coupled station-keeping $\Delta v$ (`m/s`).
+    pub station_keeping_dv_m_s: f64,
+    /// Propellant burned during post-reboost station-keeping (`kg`).
+    pub station_keeping_propellant_kg: f64,
+    /// Propellant required for post-mission solo or coupled controlled disposal (`kg`).
     pub disposal_propellant_kg: f64,
     /// Total mission propellant required (`kg`).
     pub required_propellant_kg: f64,
-    /// Unused propellant margin (`propellant_capacity_kg - required_propellant_kg`, `kg`).
+    /// Unused propellant margin (`total_capacity - required_propellant_kg`, `kg`).
     pub propellant_margin_kg: f64,
+    /// Final-stage thrust available for targeted controlled deorbit (`N`).
+    pub deorbit_burn_thrust_n: f64,
     /// Ideal two-body impulsive Hohmann $\Delta v$ for one reboost (`m/s`).
     pub ideal_impulsive_dv_m_s: f64,
     /// Actual coupled reboost thrust $\Delta v$ across all cycles (`m/s`).
@@ -161,6 +200,14 @@ pub struct ServicerEvaluationReport {
     pub spiral_3orbit_dm_kg: Option<f64>,
     /// Per-station 1-orbit `DOP853` probes for low-thrust electric transfers.
     pub station_probes: Vec<LowThrustStationProbe>,
+    /// Combined propellant toxicity classification.
+    pub toxicity: PropellantToxicity,
+    /// Classified 28.5-degree rideshare port tier.
+    pub rideshare_tier: RideshareTier,
+    /// Nominal and worst-case $J_2$ $\beta$-angle photovoltaic + battery power budget.
+    pub solar_power_budget: SolarPowerBudget,
+    /// Launch, range-safety, hardware, propellant, and active ops ROM breakdown (`$M`).
+    pub cost_breakdown: CostBreakdown,
 }
 
 /// Evaluates a single [`ParametricServicerSpec`] against [`ServicerMissionConstraints`].
@@ -187,13 +234,14 @@ pub(super) fn evaluate_with_solar(
     let init_orbit = hst_orbit_summary(&initial_hst);
     let ideal_dv_1 =
         ideal_hohmann_dv_m_s(init_orbit.mean_altitude_m, constraints.target_altitude_m);
+    let power_budget =
+        evaluate_solar_power_budget(spec, constraints.target_altitude_m, solar, force_model)?;
 
-    let v_e = spec.exhaust_velocity_m_s();
+    let v_e_rdv = rdv_exhaust_vel(spec);
     let launch_wet = spec.launch_wet_mass_kg();
-    let rdv_prop = launch_wet * (1.0 - libm::exp(-spec.solo_rendezvous_dv_m_s / v_e));
-    let prop_at_mate = (spec.propellant_capacity_kg - rdv_prop).max(0.0);
-    let composite_dry = HST_MASS_KG + spec.total_dry_mass_kg();
-    let composite_mate_mass = composite_dry + prop_at_mate;
+    let rdv_prop = launch_wet * (1.0 - libm::exp(-spec.solo_rendezvous_dv_m_s / v_e_rdv));
+    let prop_at_mate = (spec.total_propellant_capacity_kg() - rdv_prop).max(0.0);
+    let composite_mate_mass = HST_MASS_KG + spec.total_dry_mass_kg() + prop_at_mate;
     let a_stack = spec.nominal_thrust_n / composite_mate_mass;
     let cycles = f64::from(1_u32.saturating_add(constraints.extra_reboost_cycles));
 
@@ -216,17 +264,16 @@ pub(super) fn evaluate_with_solar(
             &initial_hst,
             spec,
             constraints,
+            &power_budget,
             prop_at_mate,
             ideal_dv_1,
         )?
     };
-
     Ok(finalize_report(
         spec,
         constraints,
+        power_budget,
         ideal_dv_1,
-        rdv_prop,
-        prop_at_mate,
         cycles,
         raw,
     ))
@@ -257,56 +304,45 @@ pub(super) struct BranchMetrics {
 fn finalize_report(
     spec: &ParametricServicerSpec,
     constraints: &ServicerMissionConstraints,
+    power_budget: SolarPowerBudget,
     ideal_dv_1: f64,
-    rdv_prop_actual: f64,
-    prop_at_mate: f64,
     cycles: f64,
     raw: BranchMetrics,
 ) -> ServicerEvaluationReport {
-    let v_e = spec.exhaust_velocity_m_s();
     let total_coupled_dv = raw.single_cycle_coupled_dv_m_s * cycles;
     let total_drag_loss = raw.single_cycle_drag_loss_m_s * cycles;
     let total_days = raw.single_cycle_days * cycles;
-    let total_dry = spec.total_dry_mass_kg();
-    let composite_mate = HST_MASS_KG + total_dry + prop_at_mate;
-
-    let coupled_prop = composite_mate * (1.0 - libm::exp(-total_coupled_dv / v_e));
-    let prop_after_reboost = prop_at_mate - coupled_prop;
-    let min_disp_prop = total_dry * (libm::exp(spec.post_mission_disposal_dv_m_s / v_e) - 1.0);
-    let disp_prop = if prop_after_reboost > 0.0 {
-        ((total_dry + prop_after_reboost)
-            * (1.0 - libm::exp(-spec.post_mission_disposal_dv_m_s / v_e)))
-        .max(min_disp_prop)
-    } else {
-        min_disp_prop
-    };
-    let required_prop = rdv_prop_actual + coupled_prop + disp_prop;
-    let margin_kg = spec.propellant_capacity_kg - required_prop;
-
-    let m_before_disp = total_dry * libm::exp(spec.post_mission_disposal_dv_m_s / v_e);
-    let m_stack_mate_min = (HST_MASS_KG + m_before_disp) * libm::exp(total_coupled_dv / v_e);
-    let min_mission_wet_mass =
-        (m_stack_mate_min - HST_MASS_KG) * libm::exp(spec.solo_rendezvous_dv_m_s / v_e);
-
-    let reasons = collect_infeasibility_reasons(spec, constraints, margin_kg, total_days, &raw);
-    let feasible = reasons.is_empty();
+    let bk = compute_propellant_bookkeeping(spec, constraints, total_coupled_dv);
+    let cost_breakdown = RideshareCostModel::default().estimate_for_spec(
+        spec,
+        constraints.strict_non_toxic_rideshare,
+        bk.primary_prop_req,
+        bk.kick_prop_req,
+        total_days,
+    );
+    let reasons =
+        collect_infeasibility_reasons(spec, constraints, &bk, &cost_breakdown, total_days, &raw);
     let gravity_loss =
         (raw.single_cycle_coupled_dv_m_s - ideal_dv_1 - raw.single_cycle_drag_loss_m_s).max(0.0);
 
     ServicerEvaluationReport {
         spec: spec.clone(),
+        mission_mode: constraints.mission_mode,
         branch: raw.branch,
-        feasible,
+        feasible: reasons.is_empty(),
         infeasibility_reasons: reasons,
         mass_conservation_exempt: raw.mass_conservation_exempt,
         launch_wet_mass_kg: spec.launch_wet_mass_kg(),
-        total_dry_mass_kg: total_dry,
-        minimum_mission_wet_mass_kg: min_mission_wet_mass,
-        rendezvous_propellant_kg: rdv_prop_actual,
-        coupled_reboost_propellant_kg: coupled_prop,
-        disposal_propellant_kg: disp_prop,
-        required_propellant_kg: required_prop,
-        propellant_margin_kg: margin_kg,
+        total_dry_mass_kg: spec.total_dry_mass_kg(),
+        minimum_mission_wet_mass_kg: bk.min_mission_wet_mass,
+        rendezvous_propellant_kg: bk.rdv_prop,
+        coupled_reboost_propellant_kg: bk.coupled_reboost_prop,
+        station_keeping_dv_m_s: bk.sk_dv,
+        station_keeping_propellant_kg: bk.sk_prop,
+        disposal_propellant_kg: bk.disp_prop,
+        required_propellant_kg: bk.required_prop,
+        propellant_margin_kg: bk.margin_kg,
+        deorbit_burn_thrust_n: spec.deorbit_burn_thrust_n(),
         ideal_impulsive_dv_m_s: ideal_dv_1,
         actual_coupled_dv_m_s: total_coupled_dv,
         burn1_dv_m_s: raw.burn1_dv_m_s,
@@ -325,13 +361,18 @@ fn finalize_report(
         spiral_3orbit_da_m: raw.spiral_3orbit_da_m,
         spiral_3orbit_dm_kg: raw.spiral_3orbit_dm_kg,
         station_probes: raw.station_probes,
+        toxicity: spec.combined_toxicity(),
+        rideshare_tier: cost_breakdown.rideshare_tier,
+        solar_power_budget: power_budget,
+        cost_breakdown,
     }
 }
 
 fn collect_infeasibility_reasons(
     spec: &ParametricServicerSpec,
     constraints: &ServicerMissionConstraints,
-    margin_kg: f64,
+    bk: &PropellantBookkeeping,
+    cost: &CostBreakdown,
     total_days: f64,
     raw: &BranchMetrics,
 ) -> Vec<String> {
@@ -357,27 +398,50 @@ fn collect_infeasibility_reasons(
             raw.peak_docked_accel_m_s2, constraints.max_docked_accel_m_s2
         ));
     }
-    if margin_kg < 0.0 {
+    if bk.margin_kg < 0.0 {
         reasons.push(format!(
             "propellant deficit {:.1} kg (capacity {:.1} kg)",
-            -margin_kg, spec.propellant_capacity_kg
+            -bk.margin_kg,
+            spec.total_propellant_capacity_kg()
+        ));
+    }
+    if bk.is_bimodal && spec.propellant_capacity_kg < bk.primary_prop_req {
+        reasons.push(format!(
+            "EP Xenon deficit {:.1} kg (cap {:.1} kg)",
+            bk.primary_prop_req - spec.propellant_capacity_kg,
+            spec.propellant_capacity_kg
+        ));
+    }
+    if bk.is_bimodal && spec.secondary_kick_propellant_kg < bk.kick_prop_req {
+        reasons.push(format!(
+            "chemical kick prop deficit {:.1} kg (cap {:.1} kg)",
+            bk.kick_prop_req - spec.secondary_kick_propellant_kg,
+            spec.secondary_kick_propellant_kg
+        ));
+    }
+    if constraints.mission_mode == MissionProfileMode::StayAttachedWithControlledDeorbit
+        && spec.deorbit_burn_thrust_n() < MIN_TARGETED_DEORBIT_THRUST_N
+    {
+        reasons.push(format!("final deorbit thrust {:.2} N < {:.1} N required for targeted controlled ocean splashdown", spec.deorbit_burn_thrust_n(), MIN_TARGETED_DEORBIT_THRUST_N));
+    }
+    if !cost.rideshare_compatible {
+        reasons.push(
+            "hypergolic toxic propellant rejected by strict non-toxic rideshare policy".to_owned(),
+        );
+    }
+    if let Some(max_mass) = constraints.max_launch_wet_mass_kg
+        && spec.launch_wet_mass_kg() > max_mass
+    {
+        reasons.push(format!(
+            "launch wet mass {:.1} kg exceeds {:.1} kg rideshare port limit",
+            spec.launch_wet_mass_kg(),
+            max_mass
         ));
     }
     if raw.mass_conservation_exempt {
         reasons.push("ODE reported mass_conservation_exempt == true".to_owned());
     }
     reasons
-}
-
-fn ideal_hohmann_dv_m_s(h0_m: f64, hf_m: f64) -> f64 {
-    let r0 = EARTH_EQ_RADIUS_M + h0_m;
-    let rf = EARTH_EQ_RADIUS_M + hf_m;
-    let a_t = 0.5 * (r0 + rf);
-    let v0 = libm::sqrt(EARTH_MU_M3_S2 / r0);
-    let vf = libm::sqrt(EARTH_MU_M3_S2 / rf);
-    let vt1 = libm::sqrt((EARTH_MU_M3_S2 * (2.0 / r0 - 1.0 / a_t)).max(0.0));
-    let vt2 = libm::sqrt((EARTH_MU_M3_S2 * (2.0 / rf - 1.0 / a_t)).max(0.0));
-    (vt1 - v0).abs() + (vf - vt2).abs()
 }
 
 fn mission_err(detail: &str) -> ScenarioError {

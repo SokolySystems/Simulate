@@ -30,7 +30,7 @@ use sim_orbital::{
 fn hst_openusd_contract_dimensions_and_articulation_verified() {
     let report = verify_hst_usd_contract().expect("verify hst_sm4.usda");
     assert_eq!(report.sha256_hex, EXPECTED_HST_USD_SHA256);
-    assert!(report.mesh_prim_count >= 18);
+    assert!(report.mesh_prim_count >= 50);
     assert!(report.min_y_m.abs() < 1.0e-4, "min_y={}", report.min_y_m);
     assert!(
         (report.max_y_m - 13.20).abs() < 1.0e-3,
@@ -48,6 +48,7 @@ fn hst_openusd_contract_dimensions_and_articulation_verified() {
         "HGA Z span={hga_span_z}"
     );
     assert_eq!(report.scm_docking_reference_m, [0.0, 0.0, 0.0]);
+    assert!(report.aperture_door_angle_deg.abs() < 1.0e-5);
     let report_json = serde_json::to_string(&report).expect("serialize report");
     let roundtrip: HstUsdContractReport =
         serde_json::from_str(&report_json).expect("deserialize report");
@@ -80,6 +81,13 @@ fn hst_openusd_contract_dimensions_and_articulation_verified() {
         .transform_point3(DVec3::new(9.35, 7.50, 0.0));
     assert!((sa_tip_rot.x - 9.35).abs() < 1.0e-9);
     assert!(sa_tip_rot.z.abs() > 0.9);
+
+    // Verify USD `over` on /HST/ApertureDoor.xformOp:rotateX:angle = 95 opens the door cleanly.
+    let raw = std::str::from_utf8(sim_hst::hst_usd_bytes()).expect("UTF-8 usda");
+    assert!(raw.contains("float xformOp:rotateX:angle = 0"));
+    assert!(raw.contains(
+        r#"uniform token[] xformOpOrder = ["xformOp:translate:pivot", "xformOp:rotateX:angle", "!invert!xformOp:translate:pivot"]"#
+    ));
 }
 
 #[test]

@@ -1,4 +1,5 @@
-//! Headless `HangarPreviewPass` OpenUSD screenshot verification for `HST` and mated `Raketa + HST`.
+//! Headless `HangarPreviewPass` OpenUSD screenshot verification for upgraded post-SM4 `HST`
+//! (open/closed aperture door, high-detail STS-125 `SCM`) and mated `Raketa + HST`.
 
 use std::error::Error;
 use std::f64::consts::{PI, TAU};
@@ -117,6 +118,37 @@ fn backdrop_diff_pct(backdrop: &[u8], frame: &[u8]) -> usize {
     (changed * 100) / total.max(1)
 }
 
+fn build_open_door_hst_asset(hst_bytes: Vec<u8>) -> Result<UsdAircraftAsset, Box<dyn Error>> {
+    // Rotate /HST/ApertureDoor +85 deg about its +Z rim hinge so OTA baffle & mirrors are visible.
+    let wrapper = r#"#usda 1.0
+(
+    defaultPrim = "HST"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "HST" (
+    references = @hst_sm4.usda@
+)
+{
+    over "ApertureDoor"
+    {
+        float xformOp:rotateX:angle = 85
+    }
+}
+"#;
+    Ok(UsdAircraftAsset::from_usd_layers_owned(
+        "hst_open_door.usda",
+        [
+            (
+                "hst_open_door.usda".to_owned(),
+                AssetBuffer::from(wrapper.as_bytes().to_vec()),
+            ),
+            ("hst_sm4.usda".to_owned(), AssetBuffer::from(hst_bytes)),
+        ],
+    )?)
+}
+
 fn build_mated_stack_asset(
     hst_bytes: Vec<u8>,
     raketa_bytes: Vec<u8>,
@@ -178,6 +210,30 @@ def Xform "MatedStack"
     )?)
 }
 
+fn render_and_check(
+    pass: &mut HangarPreviewPass,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    backdrop: &[u8],
+    dump_dir: Option<&Path>,
+    spec: (&str, f64, f64, f64),
+) -> Result<(), Box<dyn Error>> {
+    let (filename, azimuth_rad, elevation_rad, zoom) = spec;
+    let orbit = HangarOrbit {
+        azimuth_rad,
+        elevation_rad,
+        zoom,
+        auto_rotate: false,
+    };
+    let rgba = render_shot(pass, device, queue, &orbit)?;
+    let pct = backdrop_diff_pct(backdrop, &rgba);
+    assert!(pct >= 4, "{filename} covered only {pct}% of frame");
+    if let Some(dir) = dump_dir {
+        save_png(&dir.join(filename), SHOT_SIZE, &rgba)?;
+    }
+    Ok(())
+}
+
 #[test]
 fn hst_and_mated_stack_visual_verification() -> Result<(), Box<dyn Error>> {
     let Some((device, queue)) = try_device() else {
@@ -185,7 +241,8 @@ fn hst_and_mated_stack_visual_verification() -> Result<(), Box<dyn Error>> {
     };
     let hst_bytes = std::fs::read(HST_USDA_PATH)?;
     let raketa_bytes = std::fs::read(RAKETA_USD_PATH)?;
-    let hst_asset = UsdAircraftAsset::from_usd_bytes("hst_sm4.usda", hst_bytes.clone())?;
+    let hst_closed = UsdAircraftAsset::from_usd_bytes("hst_sm4.usda", hst_bytes.clone())?;
+    let hst_open = build_open_door_hst_asset(hst_bytes.clone())?;
     let stack_asset = build_mated_stack_asset(hst_bytes, raketa_bytes)?;
 
     let mut pass = HangarPreviewPass::new(&device, SHOT_SIZE)?;
@@ -204,46 +261,40 @@ fn hst_and_mated_stack_visual_verification() -> Result<(), Box<dyn Error>> {
         std::fs::create_dir_all(dir)?;
     }
 
-    pass.set_asset(&device, &queue, &hst_asset)?;
-    let hst_shots = [
-        ("hst_front_three_quarter.png", TAU - 0.72, 0.34, 1.05),
-        ("hst_aft_scm_closeup.png", PI + 0.55, 0.22, 1.55),
-        ("hst_top_plan.png", 0.0, 1.25, 1.0),
-    ];
-    for (filename, azimuth_rad, elevation_rad, zoom) in hst_shots {
-        let orbit = HangarOrbit {
-            azimuth_rad,
-            elevation_rad,
-            zoom,
-            auto_rotate: false,
-        };
-        let rgba = render_shot(&mut pass, &device, &queue, &orbit)?;
-        let pct = backdrop_diff_pct(&backdrop, &rgba);
-        assert!(pct >= 4, "{filename} covered only {pct}% of frame");
-        if let Some(dir) = &dump_dir {
-            save_png(&dir.join(filename), SHOT_SIZE, &rgba)?;
-        }
+    pass.set_asset(&device, &queue, &hst_open)?;
+    render_and_check(
+        &mut pass,
+        &device,
+        &queue,
+        &backdrop,
+        dump_dir.as_deref(),
+        ("hst_v2_front_three_quarter.png", TAU - 0.68, 0.32, 1.08),
+    )?;
+
+    pass.set_asset(&device, &queue, &hst_closed)?;
+    for spec in [
+        ("hst_v2_aft_three_quarter.png", PI - 0.62, 0.28, 1.15),
+        ("hst_v2_scm_closeup.png", PI + 0.44, 0.16, 1.50),
+        ("hst_v2_top_plan.png", 0.0, 1.25, 1.05),
+    ] {
+        render_and_check(
+            &mut pass,
+            &device,
+            &queue,
+            &backdrop,
+            dump_dir.as_deref(),
+            spec,
+        )?;
     }
 
     pass.set_asset(&device, &queue, &stack_asset)?;
-    let stack_orbit = HangarOrbit {
-        azimuth_rad: 1.15,
-        elevation_rad: 0.22,
-        zoom: 1.05,
-        auto_rotate: false,
-    };
-    let stack_rgba = render_shot(&mut pass, &device, &queue, &stack_orbit)?;
-    let stack_pct = backdrop_diff_pct(&backdrop, &stack_rgba);
-    assert!(
-        stack_pct >= 4,
-        "raketa_hst_mated_stack.png covered only {stack_pct}% of frame"
-    );
-    if let Some(dir) = &dump_dir {
-        save_png(
-            &dir.join("raketa_hst_mated_stack.png"),
-            SHOT_SIZE,
-            &stack_rgba,
-        )?;
-    }
+    render_and_check(
+        &mut pass,
+        &device,
+        &queue,
+        &backdrop,
+        dump_dir.as_deref(),
+        ("hst_v2_raketa_mated.png", 1.12, 0.22, 1.05),
+    )?;
     Ok(())
 }
