@@ -33,7 +33,7 @@ const HST_USD_BYTES: &[u8] = include_bytes!("../assets/hst_sm4.usda");
 
 /// Expected SHA-256 hex digest of `assets/hst_sm4.usda`.
 pub const EXPECTED_HST_USD_SHA256: &str =
-    "39a7e08c55f92062ba0e2ebd4929c120106da846bf58fc4471ca6cb575c579b8";
+    "a89366dae637852efb644967fcf5da8aa278e0e01abd9c6d38822888c31bb0f9";
 
 /// Position of `/HST/SCM/DockingReference` in `/HST` coordinates (`m`, center of SCM capture plane).
 pub const HST_SCM_PORT_POS_M: DVec3 = DVec3::ZERO;

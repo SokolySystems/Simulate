@@ -1,9 +1,15 @@
 //! Reusable OpenUSD (`.usda`) generators for `54"` (`1.3716 m` pitch diameter)
 //! LIDS Active and LIDS Passive / HST Soft Capture Mechanism (`SCM`) docking ports.
 
+use core::f64::consts::PI;
+
 use glam::DVec3;
 
 use super::cdt_target::append_cdt_standoff_geometries;
+use super::lids54_scm::{
+    MAT_SCM_MACHINED_AL, MAT_SCM_WHITE_THERMAL, MAT_SILVER_MLI, add_oriented_quad,
+    add_oriented_tri, emit_passive_scm_structure,
+};
 use super::mesh::TriMeshBuilder;
 use super::spec::LIDS_54_PITCH_DIAMETER_M;
 use super::usda_geom::{
@@ -66,19 +72,20 @@ pub fn generate_lids54_passive_scm_usda(prim_name: &str) -> String {
     w.emit_materials(
         &root,
         &[
-            MAT_TITANIUM,
+            MAT_SCM_WHITE_THERMAL,
+            MAT_SCM_MACHINED_AL,
+            MAT_SILVER_MLI,
             MAT_DARK_ANODIZED,
-            MAT_GOLD_KAPTON,
-            MAT_ELASTOMER,
             MAT_RETROREFLECTOR,
             MAT_TARGET_WHITE,
             MAT_TARGET_BLACK,
         ],
     );
     w.emit_docking_reference();
-    emit_passive_ring_and_gussets(&mut w, &root);
-    emit_passive_strikers_and_trunnions(&mut w, &root);
-    emit_passive_crosshairs(&mut w, &root);
+    emit_passive_scm_structure(&mut w, &root);
+    emit_passive_optical_bridge(&mut w, &root);
+    emit_passive_optical_baffle_and_star(&mut w, &root);
+    emit_passive_rns_retroreflectors(&mut w, &root);
     append_cdt_standoff_geometries(&mut w, &root, DVec3::ZERO, 1.0);
     w.close();
     w.finish()
@@ -271,91 +278,166 @@ fn emit_lids54_leds_and_targets(w: &mut UsdaWriter, root: &str) {
     }
 }
 
-fn emit_passive_ring_and_gussets(w: &mut UsdaWriter, root: &str) {
-    let mut ring = TriMeshBuilder::default();
-    ring.add_revolved_profile(
-        &[
-            (0.555, -0.28),
-            (0.765, -0.28),
-            (0.765, -0.04),
-            (R_PITCH_M - 0.01, 0.0),
-            (0.555, 0.0),
-        ],
-        40,
-    );
-    w.emit_mesh("PassiveStructuralRing", root, &MAT_TITANIUM, &ring);
-
-    let mut gussets = TriMeshBuilder::default();
-    for k in 0..6_u32 {
-        let ang = (f64::from(k) * 60.0).to_radians();
-        let (sa, ca) = libm::sincos(ang);
-        let rad = DVec3::new(ca, 0.0, sa);
-        let tan = DVec3::new(-sa, 0.0, ca);
-        gussets.add_oriented_box(
-            rad * (R_PITCH_M + 0.09) + DVec3::new(0.0, -0.14, 0.0),
-            rad,
-            DVec3::Y,
-            tan,
-            0.060,
-            0.11,
-            0.015,
-        );
-    }
-    w.emit_mesh("RadialGussets", root, &MAT_DARK_ANODIZED, &gussets);
-}
-
-fn emit_passive_strikers_and_trunnions(w: &mut UsdaWriter, root: &str) {
-    let mut strikers = TriMeshBuilder::default();
-    let mut trunnions = TriMeshBuilder::default();
+fn emit_passive_optical_bridge(w: &mut UsdaWriter, root: &str) {
+    let mut bridge = TriMeshBuilder::default();
     for k in 0..3_u32 {
-        let ang_s = (f64::from(k) * 120.0 + 30.0).to_radians();
-        let (ss, cs) = libm::sincos(ang_s);
-        let rad_s = DVec3::new(cs, 0.0, ss);
-        let tan_s = DVec3::new(-ss, 0.0, cs);
-        strikers.add_oriented_box(
-            rad_s * (R_PITCH_M - 0.02) + DVec3::new(0.0, 0.015, 0.0),
-            rad_s,
-            DVec3::Y,
-            tan_s,
-            0.040,
-            0.018,
-            0.085,
+        let (sa, ca) = libm::sincos((90.0 + f64::from(k) * 120.0).to_radians());
+        bridge.add_tube_between(
+            DVec3::new(0.04 * ca, -0.345, 0.04 * sa),
+            DVec3::new(0.615 * ca, -0.275, 0.615 * sa),
+            0.022,
+            8,
         );
-
-        let ang_t = (f64::from(k) * 120.0 + 90.0).to_radians();
-        let (st, ct) = libm::sincos(ang_t);
-        let rad_t = DVec3::new(ct, 0.0, st);
-        let tan_t = DVec3::new(-st, 0.0, ct);
-        trunnions.add_oriented_box(
-            rad_t * (R_PITCH_M + 0.11) + DVec3::new(0.0, -0.09, 0.0),
-            rad_t,
-            DVec3::Y,
-            tan_t,
-            0.050,
-            0.045,
-            0.055,
-        );
-        let p0 = rad_t * (R_PITCH_M + 0.14) + DVec3::new(0.0, -0.09, 0.0) - tan_t * 0.08;
-        let p1 = p0 + tan_t * 0.16;
-        trunnions.add_tube_between(p0, p1, 0.018, 10);
     }
-    w.emit_mesh("StrikerPlates", root, &MAT_GOLD_KAPTON, &strikers);
-    w.emit_mesh("TrunnionBrackets", root, &MAT_TITANIUM, &trunnions);
-}
-
-fn emit_passive_crosshairs(w: &mut UsdaWriter, root: &str) {
-    let mut target = TriMeshBuilder::default();
-    let center = DVec3::new(0.0, 0.02, R_PITCH_M + 0.08);
-    target.add_oriented_box(center, DVec3::X, DVec3::Y, DVec3::Z, 0.065, 0.006, 0.008);
-    target.add_oriented_box(center, DVec3::X, DVec3::Y, DVec3::Z, 0.006, 0.006, 0.065);
-    target.add_oriented_box(
-        center + DVec3::new(0.0, 0.045, 0.0),
+    bridge.add_oriented_box(
+        DVec3::new(0.0, -0.352, 0.0),
         DVec3::X,
         DVec3::Y,
         DVec3::Z,
-        0.007,
-        0.045,
-        0.007,
+        0.095,
+        0.032,
+        0.095,
     );
-    w.emit_mesh("AlignmentCrosshairs", root, &MAT_TARGET_WHITE, &target);
+    bridge.add_tube_between(
+        DVec3::new(0.0, -0.320, 0.0),
+        DVec3::new(0.0, -0.014, 0.0),
+        0.016,
+        10,
+    );
+    w.emit_mesh("AlignmentCrosshairs", root, &MAT_SCM_WHITE_THERMAL, &bridge);
+}
+
+fn emit_passive_optical_baffle_and_star(w: &mut UsdaWriter, root: &str) {
+    let mut opt_black = TriMeshBuilder::default();
+    let mut opt_white = TriMeshBuilder::default();
+    for sx in [-1.0_f64, 1.0] {
+        let u = DVec3::new(sx * 0.92, 0.0, 0.39).normalize();
+        let w_ax = u.cross(DVec3::Y).normalize();
+        opt_black.add_oriented_box(
+            DVec3::new(sx * 0.115, -0.320, -0.015),
+            u,
+            DVec3::Y,
+            w_ax,
+            0.125,
+            0.036,
+            0.022,
+        );
+        opt_white.add_oriented_box(
+            DVec3::new(sx * 0.125, -0.320, -0.040),
+            u,
+            DVec3::Y,
+            w_ax,
+            0.130,
+            0.026,
+            0.008,
+        );
+        for ti in 0..6_u32 {
+            let frac = -0.65 + 1.30 * (f64::from(ti) / 5.0);
+            let tx = sx * (0.115 + frac * 0.095 * 0.92);
+            let tz = -0.015 + frac * 0.095 * 0.39;
+            opt_white.add_oriented_box(
+                DVec3::new(tx, -0.281, tz),
+                u,
+                DVec3::Y,
+                w_ax,
+                0.007,
+                0.004,
+                0.024,
+            );
+        }
+    }
+    opt_black.add_oriented_box(
+        DVec3::new(0.0, -0.320, 0.040),
+        DVec3::X,
+        DVec3::Y,
+        DVec3::Z,
+        0.085,
+        0.035,
+        0.085,
+    );
+    add_siemens_star_y(&mut opt_black, &mut opt_white, -0.180, 0.095, 0.006);
+    w.emit_mesh("OpticalTargetBaffle", root, &MAT_TARGET_BLACK, &opt_black);
+    w.emit_mesh(
+        "OpticalTargetSiemensStar",
+        root,
+        &MAT_TARGET_WHITE,
+        &opt_white,
+    );
+}
+
+fn add_siemens_star_y(
+    black: &mut TriMeshBuilder,
+    white: &mut TriMeshBuilder,
+    center_y: f64,
+    radius: f64,
+    thickness: f64,
+) {
+    let y0 = center_y - 0.5 * thickness;
+    let y1 = center_y + 0.5 * thickness;
+    let c_bot = DVec3::new(0.0, y0, 0.0);
+    let c_top = DVec3::new(0.0, y1, 0.0);
+    for sector in 0..8_u32 {
+        let target = if sector % 2 == 0 {
+            &mut *black
+        } else {
+            &mut *white
+        };
+        let a_s = f64::from(sector) * (PI / 4.0);
+        let a_e = f64::from(sector.wrapping_add(1)) * (PI / 4.0);
+        for sub in 0..4_u32 {
+            let a0 = a_s + (a_e - a_s) * (f64::from(sub) / 4.0);
+            let a1 = a_s + (a_e - a_s) * (f64::from(sub.wrapping_add(1)) / 4.0);
+            let p0b = DVec3::new(radius * libm::cos(a0), y0, radius * libm::sin(a0));
+            let p1b = DVec3::new(radius * libm::cos(a1), y0, radius * libm::sin(a1));
+            let p0t = DVec3::new(radius * libm::cos(a0), y1, radius * libm::sin(a0));
+            let p1t = DVec3::new(radius * libm::cos(a1), y1, radius * libm::sin(a1));
+            add_oriented_tri(target, c_bot, p0b, p1b, DVec3::NEG_Y);
+            add_oriented_tri(target, c_top, p1t, p0t, DVec3::Y);
+            let am = 0.5 * (a0 + a1);
+            add_oriented_quad(
+                target,
+                p0b,
+                p0t,
+                p1t,
+                p1b,
+                DVec3::new(libm::cos(am), 0.0, libm::sin(am)),
+            );
+        }
+        for (ab, side_s) in [(a_s, -1.0_f64), (a_e, 1.0_f64)] {
+            let (sa, ca) = libm::sincos(ab);
+            let n_wall = DVec3::new(side_s * sa, 0.0, -side_s * ca);
+            let pb = DVec3::new(radius * ca, y0, radius * sa);
+            let pt = DVec3::new(radius * ca, y1, radius * sa);
+            add_oriented_quad(target, c_bot, c_top, pt, pb, n_wall);
+        }
+    }
+}
+
+fn emit_passive_rns_retroreflectors(w: &mut UsdaWriter, root: &str) {
+    let mut housings = TriMeshBuilder::default();
+    let mut prisms = TriMeshBuilder::default();
+    for k in 0..3_u32 {
+        let ang = (f64::from(k) * 120.0).to_radians();
+        let (sa, ca) = libm::sincos(ang);
+        let tan = DVec3::new(-sa, 0.0, ca);
+        let aim_y = DVec3::new(-0.24 * ca, 0.970, -0.24 * sa).normalize();
+        let aim_r = aim_y.cross(tan).normalize();
+        let base_c = DVec3::new(0.855 * ca, -0.175, 0.855 * sa);
+        housings.add_oriented_box(base_c, aim_r, aim_y, tan, 0.044, 0.036, 0.070);
+        housings.add_oriented_box(
+            DVec3::new(0.805 * ca, -0.215, 0.805 * sa),
+            DVec3::new(ca, 0.0, sa),
+            DVec3::Y,
+            tan,
+            0.038,
+            0.024,
+            0.055,
+        );
+        for t_off in [-0.040_f64, 0.0, 0.040] {
+            let pc = base_c + aim_y * 0.035 + tan * t_off;
+            prisms.add_tube_between(pc - aim_y * 0.004, pc + aim_y * 0.015, 0.015, 6);
+        }
+    }
+    w.emit_mesh("RnsRetroreflectors", root, &MAT_DARK_ANODIZED, &housings);
+    w.emit_mesh("RnsPrisms", root, &MAT_RETROREFLECTOR, &prisms);
 }
