@@ -223,3 +223,97 @@ fn cdt_target_faces_minus_y_standalone_and_plus_y_in_passive_scm() -> TestResult
     assert!(scm_tip_max > 0.19);
     Ok(())
 }
+
+fn mesh_points(stage: &Stage, prim_path: &str) -> TestResult<Vec<glam::Vec3>> {
+    let p = sdf::Path::try_from(prim_path).map_err(|e| io::Error::other(e.to_string()))?;
+    let mesh = geom::Mesh::get(stage, p)
+        .map_err(|e| io::Error::other(e.to_string()))?
+        .ok_or_else(|| io::Error::other("missing mesh prim"))?;
+    let pts = mesh
+        .points()
+        .map_err(|e| io::Error::other(e.to_string()))?
+        .unwrap_or_default();
+    Ok(pts
+        .into_iter()
+        .map(|v| glam::Vec3::new(v.x, v.y, v.z))
+        .collect())
+}
+
+#[test]
+fn lids54_and_apas95_mechanical_specs_and_hook_articulation() -> TestResult {
+    use sim_rpo::{generate_apas95_articulated_usda, generate_lids54_active_articulated_usda};
+
+    // 1. LIDS-54 Active latch alignment (`30, 150, 270 deg` matching SCM striker pads) & hook lock.
+    let lids_ready = generate_lids54_active_articulated_usda("LidsReady", 0.20, 0.0);
+    let lids_locked = generate_lids54_active_articulated_usda("LidsLocked", 0.0, 1.0);
+    assert_ne!(lids_ready, lids_locked);
+    let st_ready = open_stage("lids_ready.usda", &lids_ready)?;
+    let st_locked = open_stage("lids_locked.usda", &lids_locked)?;
+
+    let latches = mesh_points(
+        &st_ready,
+        "/LidsReady/SoftCaptureRing/MagneticCaptureLatches",
+    )?;
+    let mut found_30 = false;
+    for pt in latches {
+        let ang = f64::from(pt.z)
+            .atan2(f64::from(pt.x))
+            .to_degrees()
+            .rem_euclid(360.0);
+        if (ang - 30.0).abs() < 6.0 {
+            found_30 = true;
+        }
+    }
+    assert!(
+        found_30,
+        "LIDS active magnetic latch must sit at 30 deg matching SCM striker"
+    );
+
+    let (_, claw_ready_ymax) = mesh_y_bounds(&st_ready, "/LidsReady/HardDockHookClaws")?;
+    let (_, claw_locked_ymax) = mesh_y_bounds(&st_locked, "/LidsLocked/HardDockHookClaws")?;
+    assert!(
+        claw_locked_ymax > claw_ready_ymax + 0.025,
+        "LIDS hard-dock hook claws must engage forward: ready={claw_ready_ymax} locked={claw_locked_ymax}"
+    );
+
+    // 2. APAS-95 inward-canted petals (<= R_APAS_M = 0.775, >= 0.40 m ID) and 12 hooks.
+    let apas_ready = generate_apas95_articulated_usda("ApasReady", 0.16, 0.0);
+    let apas_locked = generate_apas95_articulated_usda("ApasLocked", 0.0, 1.0);
+    let st_apas = open_stage("apas_ready.usda", &apas_ready)?;
+    let st_apas_lock = open_stage("apas_locked.usda", &apas_locked)?;
+    let apas_petals = mesh_points(
+        &st_apas,
+        "/ApasReady/CaptureRingAssembly/InterlockingGuidePetals",
+    )?;
+    for pt in apas_petals {
+        let r = f64::from(pt.x).hypot(f64::from(pt.z));
+        assert!(
+            r <= 0.775,
+            "APAS-95 petals must cant inward inside 1.55m OD, got r={r:.3}"
+        );
+        assert!(
+            r >= 0.400,
+            "APAS-95 inward petals must clear 800mm passage, got r={r:.3}"
+        );
+    }
+    let hook_boxes = mesh_points(&st_apas, "/ApasReady/HookBoxes")?;
+    let mut sector_hits = [false; 12];
+    for pt in hook_boxes {
+        let ang = f64::from(pt.z)
+            .atan2(f64::from(pt.x))
+            .to_degrees()
+            .rem_euclid(360.0);
+        let idx = ((ang + 15.0).rem_euclid(360.0) / 30.0).floor() as usize;
+        if let Some(slot) = sector_hits.get_mut(idx) {
+            *slot = true;
+        }
+    }
+    assert!(
+        sector_hits.iter().all(|&hit| hit),
+        "APAS-95 must have 12 structural hook boxes at every 30 deg station: {sector_hits:?}"
+    );
+    let (_, apas_ready_ymax) = mesh_y_bounds(&st_apas, "/ApasReady/HardDockHookClaws")?;
+    let (_, apas_locked_ymax) = mesh_y_bounds(&st_apas_lock, "/ApasLocked/HardDockHookClaws")?;
+    assert!(apas_locked_ymax > apas_ready_ymax + 0.020);
+    Ok(())
+}
