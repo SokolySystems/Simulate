@@ -6033,6 +6033,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-rpo"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "libm",
+ "openusd",
+ "openusd-schemas",
+ "serde",
+ "sim-orbital",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "sim-scenario"
 version = "0.1.0"
 dependencies = [

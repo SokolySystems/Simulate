@@ -28,6 +28,7 @@ members = [
     "crates/sim-orbital",
     "crates/sim-pack",
     "crates/sim-render",
+    "crates/sim-rpo",
     "crates/sim-scenario",
     "crates/sim-scenery",
     "crates/sim-spacetime",
@@ -84,6 +85,7 @@ sim-orbital = { path = "crates/sim-orbital" }
 sim-pack = { path = "crates/sim-pack" }
 sim-pilotage = { path = "adapters/sim-pilotage" }
 sim-render = { path = "crates/sim-render" }
+sim-rpo = { path = "crates/sim-rpo" }
 sim-scenario = { path = "crates/sim-scenario", default-features = false }
 sim-scenery = { path = "crates/sim-scenery" }
 sim-spacetime = { path = "crates/sim-spacetime" }
