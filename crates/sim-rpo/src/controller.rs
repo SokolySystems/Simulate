@@ -6,7 +6,7 @@
 
 mod geometry;
 
-use glam::DVec3;
+use glam::{DMat3, DVec3};
 use serde::{Deserialize, Serialize};
 use sim_orbital::{
     ContinuousControlLaw, ContinuousPlantState, MassPropertiesModel, PlantStageWrench,
@@ -19,6 +19,7 @@ use crate::{
     state_machine::{
         PhaseTransitionInput, RpoControlMode, RpoPhase, RpoSafetyConfig, evaluate_phase_transition,
     },
+    tumbling::{sweeping_tumble_escape_direction, torque_free_omega_dot},
 };
 
 use geometry::{
@@ -46,6 +47,9 @@ pub struct RpoDockingController {
     pub chaser_mass: MassPropertiesModel,
     /// Optional target reference orbit for `ContinuousControlLaw` evaluation inside `DOP853`.
     pub target_reference: Option<TargetOrbitReference>,
+    /// Optional target body-frame inertia tensor ($\text{kg}\cdot\text{m}^2$) for Euler $\dot{\boldsymbol{\omega}}_t$ feed-forward.
+    #[serde(with = "geometry::serde_opt_dmat3")]
+    pub target_inertia_body_kg_m2: Option<DMat3>,
 }
 
 impl RpoDockingController {
@@ -68,7 +72,15 @@ impl RpoDockingController {
             target_mount,
             chaser_mass,
             target_reference: None,
+            target_inertia_body_kg_m2: None,
         }
+    }
+
+    /// Attaches a target body-frame inertia tensor for torque-free nutation feed-forward.
+    #[must_use]
+    pub const fn with_target_inertia_body(mut self, inertia: DMat3) -> Self {
+        self.target_inertia_body_kg_m2 = Some(inertia);
+        self
     }
 
     /// Evaluates one deterministic discrete RPO step, updating [`Self::phase`] and returning
@@ -90,11 +102,20 @@ impl RpoDockingController {
             target_state,
             &self.target_mount,
         )?;
+        let target_inertia = self.target_inertia_body_kg_m2.or_else(|| {
+            self.target_reference
+                .and_then(|r| r.target_inertia_body_kg_m2)
+        });
+        let target_omega_dot_body = match target_inertia {
+            Some(inertia) => torque_free_omega_dot(target_state.omega_body_rad_s, inertia)?,
+            None => DVec3::ZERO,
+        };
         let geom = compute_relative_geometry(
             chaser_state,
             &self.chaser_mount,
             target_state,
             &self.target_mount,
+            target_omega_dot_body,
             &contact,
         )?;
 
@@ -108,6 +129,8 @@ impl RpoDockingController {
                 closing_speed_m_s: geom.closing_speed_m_s,
                 attitude_error_deg: contact.xy_rss_misalignment_deg,
                 roll_error_deg: contact.z_twist_deg,
+                target_spin_rate_deg_s: geom.target_spin_rate_deg_s,
+                rate_sync_error_deg_s: geom.rate_sync_error_deg_s,
                 contact_passed: contact.passed,
             },
             &self.safety,
@@ -144,7 +167,10 @@ impl RpoDockingController {
         geom: &RelativeGeometry,
         contact: &PortContactCheck,
     ) -> (PlantStageWrench, RpoStepTelemetry) {
-        if phase == RpoPhase::HardDockComplete {
+        if matches!(
+            phase,
+            RpoPhase::HardDockComplete | RpoPhase::PostCaptureDetumble
+        ) {
             return (
                 PlantStageWrench::default(),
                 build_telemetry(
@@ -212,61 +238,98 @@ impl RpoDockingController {
         phase: RpoPhase,
         geom: &RelativeGeometry,
     ) -> (f64, DVec3, bool) {
-        let nt = geom.target_outward_icrf;
-        let v_close_des = match phase {
-            RpoPhase::AbortCam => -self.safety.cam_escape_speed_m_s,
-            RpoPhase::CorridorAlignmentCorrection => 0.0,
-            RpoPhase::VbarHoldS1 if self.mode == RpoControlMode::HoldAtVbar => {
-                (0.15 * (geom.axial_range_m - self.safety.vbar_hold_range_m)).clamp(-0.195, 0.195)
-            }
-            _ => self
-                .safety
-                .scheduled_closing_speed_m_s(geom.axial_range_m)
-                .min(0.195),
-        };
-
-        let dv_ax_raw = -v_close_des - geom.v_rel_ax_m_s;
-        let in_plume_zone = phase != RpoPhase::AbortCam
-            && geom.axial_range_m < self.safety.plume_impingement_range_m;
-        let (dv_ax, plume_deadband) =
-            if in_plume_zone && dv_ax_raw.abs() < self.safety.plume_braking_deadband_m_s {
-                (0.0, true)
-            } else {
-                (dv_ax_raw, false)
-            };
-
-        let v_lat_limit = match phase {
-            RpoPhase::TerminalSoftCapture => 0.08,
-            RpoPhase::AbortCam => 0.25,
-            _ => 0.40,
-        };
-        let v_lat_des = if phase == RpoPhase::AbortCam {
-            DVec3::ZERO
-        } else {
-            clamp_vec_norm(-0.30 * geom.d_lat_icrf_m, v_lat_limit)
-        };
-        let dv_lat = v_lat_des - geom.v_rel_lat_icrf_m_s;
-
-        let ax_gain = if in_plume_zone { 0.85 } else { 0.70 };
-        let lat_gain = if phase == RpoPhase::TerminalSoftCapture {
-            1.10
-        } else {
-            0.85
-        };
-        let mut a_ax = ax_gain * dv_ax;
-        if in_plume_zone {
-            a_ax = a_ax.clamp(-0.04, 0.05);
-        }
         let a_tidal_ff = tidal_gravity_gradient_ff(
             target_state.pos_rel_icrf_m,
             chaser_state.pos_rel_icrf_m,
             self.actuators.mu_m3_s2,
         );
+        if phase == RpoPhase::AbortCam && geom.target_spin_rate_deg_s > 0.25 {
+            return self.sweeping_abort_accel_icrf(geom, a_tidal_ff);
+        }
+        let v_close_des = self.desired_closing_speed_m_s(phase, geom.axial_range_m);
+        let use_corot = self.mode == RpoControlMode::UncontrolledSpinSyncDock;
+        let (v_ax_meas, v_lat_meas) = if use_corot {
+            (geom.v_corot_ax_m_s, geom.v_corot_lat_icrf_m_s)
+        } else {
+            (geom.v_rel_ax_m_s, geom.v_rel_lat_icrf_m_s)
+        };
+        let dv_ax_raw = -v_close_des - v_ax_meas;
+        let in_plume = phase != RpoPhase::AbortCam
+            && geom.axial_range_m < self.safety.plume_impingement_range_m;
+        let (dv_ax, plume_deadband) =
+            if in_plume && dv_ax_raw.abs() < self.safety.plume_braking_deadband_m_s {
+                (0.0, true)
+            } else {
+                (dv_ax_raw, false)
+            };
+        let v_lat_limit = match phase {
+            RpoPhase::TerminalSoftCapture => 0.08,
+            RpoPhase::AbortCam => 0.25,
+            _ => 0.40,
+        };
+        let lat_pos_gain = if use_corot { 0.45 } else { 0.30 };
+        let v_lat_des = if matches!(phase, RpoPhase::AbortCam | RpoPhase::SensorBlackoutHold) {
+            DVec3::ZERO
+        } else {
+            clamp_vec_norm(-lat_pos_gain * geom.d_lat_icrf_m, v_lat_limit)
+        };
+        let mut a_ax = (if in_plume { 0.85 } else { 0.70 }) * dv_ax;
+        if in_plume {
+            a_ax = a_ax.clamp(-0.04, 0.05);
+        }
+        let lat_gain = if phase == RpoPhase::TerminalSoftCapture || use_corot {
+            1.10
+        } else {
+            0.85
+        };
+        let a_rot_ff = if use_corot {
+            geom.forced_motion_ff_icrf_m_s2
+        } else {
+            DVec3::ZERO
+        };
         (
             v_close_des,
-            a_ax * nt + lat_gain * dv_lat + a_tidal_ff,
+            a_ax * geom.target_outward_icrf
+                + lat_gain * (v_lat_des - v_lat_meas)
+                + a_tidal_ff
+                + a_rot_ff,
             plume_deadband,
         )
+    }
+
+    fn sweeping_abort_accel_icrf(
+        &self,
+        geom: &RelativeGeometry,
+        a_tidal_ff: DVec3,
+    ) -> (f64, DVec3, bool) {
+        let esc_dir = sweeping_tumble_escape_direction(
+            geom.delta_p_icrf_m,
+            geom.target_outward_icrf,
+            geom.target_omega_icrf_rad_s,
+        );
+        let dv_esc = self.safety.cam_escape_speed_m_s * esc_dir - geom.v_rel_icrf_m_s;
+        (
+            -self.safety.cam_escape_speed_m_s,
+            0.85 * dv_esc + a_tidal_ff,
+            false,
+        )
+    }
+
+    fn desired_closing_speed_m_s(&self, phase: RpoPhase, axial_range_m: f64) -> f64 {
+        match phase {
+            RpoPhase::AbortCam => -self.safety.cam_escape_speed_m_s,
+            RpoPhase::SensorBlackoutHold | RpoPhase::CorridorAlignmentCorrection => 0.0,
+            RpoPhase::SpinRateSync => {
+                (0.15 * (axial_range_m - self.safety.spin_sync_standoff_m)).clamp(-0.12, 0.12)
+            }
+            RpoPhase::VbarHoldS1 if self.mode == RpoControlMode::HoldAtVbar => {
+                (0.15 * (axial_range_m - self.safety.vbar_hold_range_m)).clamp(-0.195, 0.195)
+            }
+            _ => self
+                .safety
+                .scheduled_closing_speed_m_s(axial_range_m)
+                .min(0.195),
+        }
     }
 
     fn compute_attitude_torque_body(
@@ -289,15 +352,26 @@ impl RpoDockingController {
 
         let omega_t_icrf = quat_rotate_vec_portable(qt, target_state.omega_body_rad_s);
         let omega_t_in_c = quat_rotate_vec_portable(qc.conjugate(), omega_t_icrf);
+        let sync_mode = self.mode == RpoControlMode::UncontrolledSpinSyncDock;
+        let att_gain = if sync_mode { 0.65 } else { 0.45 };
+        let rate_gain = if sync_mode { 2.0 } else { 1.50 };
         let omega_des =
-            omega_t_in_c + clamp_vec_norm(0.45 * e_theta, self.actuators.max_slew_rate_rad_s);
+            omega_t_in_c + clamp_vec_norm(att_gain * e_theta, self.actuators.max_slew_rate_rad_s);
         let omega_err = omega_des - chaser_state.omega_body_rad_s;
+
+        let omega_dot_ff = if sync_mode {
+            let omega_dot_t_in_c =
+                quat_rotate_vec_portable(qc.conjugate(), geom.target_omega_dot_icrf_rad_s2);
+            omega_dot_t_in_c - chaser_state.omega_body_rad_s.cross(omega_t_in_c)
+        } else {
+            DVec3::ZERO
+        };
 
         let i_mat = chaser_mass.inertia_tensor(chaser_state.propellant_mass_kg);
         let h_tot = i_mat * chaser_state.omega_body_rad_s + chaser_state.h_rw_body_nms;
         let gyro = chaser_state.omega_body_rad_s.cross(h_tot);
         clamp_vec_norm(
-            i_mat * (1.50 * omega_err) + gyro,
+            i_mat * (rate_gain * omega_err + omega_dot_ff) + gyro,
             self.actuators.max_rw_torque_nm,
         )
     }
@@ -313,7 +387,10 @@ impl ContinuousControlLaw for RpoDockingController {
         let Some(target_ref) = self.target_reference else {
             return PlantStageWrench::default();
         };
-        let target_state = target_ref.state_at(epoch);
+        let Ok((target_state, target_omega_dot_body)) = target_ref.state_and_omega_dot_at(epoch)
+        else {
+            return PlantStageWrench::default();
+        };
         let env = DockingPortEnvelope::lids54_hst_tab_1_1();
         let Ok(contact) = env.check_contact_envelope(
             state,
@@ -328,6 +405,7 @@ impl ContinuousControlLaw for RpoDockingController {
             &self.chaser_mount,
             &target_state,
             &self.target_mount,
+            target_omega_dot_body,
             &contact,
         ) else {
             return PlantStageWrench::default();
@@ -342,6 +420,8 @@ impl ContinuousControlLaw for RpoDockingController {
                 closing_speed_m_s: geom.closing_speed_m_s,
                 attitude_error_deg: contact.xy_rss_misalignment_deg,
                 roll_error_deg: contact.z_twist_deg,
+                target_spin_rate_deg_s: geom.target_spin_rate_deg_s,
+                rate_sync_error_deg_s: geom.rate_sync_error_deg_s,
                 contact_passed: contact.passed,
             },
             &self.safety,

@@ -17,12 +17,18 @@ pub enum RpoPhase {
     KosEntryClosingS2,
     /// Holding closing advance to null lateral corridor overshoot or attitude/roll misalignment.
     CorridorAlignmentCorrection,
+    /// Co-rotating standoff hold syncing angular rate, attitude, and lateral port offset.
+    SpinRateSync,
+    /// Safe zero-closure stationkeeping hold during an active sensor blackout window.
+    SensorBlackoutHold,
     /// Narrow-cone (`4 deg`) final approach (`S3`) ramping down closing rate toward capture.
     FinalApproachS3,
     /// Terminal soft-capture phase (`<= 2 m`) regulating `[0.01524, 0.04572] m/s` axial contact.
     TerminalSoftCapture,
     /// All 6 contact envelope axes satisfied; latches and zero-rates propulsion.
     HardDockComplete,
+    /// Post-capture rigid-stack RCS detumble damping angular rates below `0.02 deg/s`.
+    PostCaptureDetumble,
     /// Collision Avoidance Maneuver (`CAM`) executing outbound escape delta-V away from `KOS`.
     AbortCam,
 }
@@ -32,6 +38,12 @@ pub enum RpoPhase {
 pub enum RpoControlMode {
     /// Autonomous progression from `AE` transit through `HardDockComplete`.
     Autonomous,
+    /// Autonomous nadir `-R-bar` port-centerline approach through `HardDockComplete`.
+    RbarAutonomousDock,
+    /// Autonomous co-rotating approach and spin-rate sync against an uncontrolled target.
+    UncontrolledSpinSyncDock,
+    /// Hold station safely with zero relative velocity drift during a sensor blackout.
+    SensorBlackoutHold,
     /// Hold station at the `S1` V-bar standoff range without entering final approach.
     HoldAtVbar,
     /// Ground/onboard abort override forcing immediate [`RpoPhase::AbortCam`].
@@ -79,6 +91,16 @@ pub struct RpoSafetyConfig {
     pub cam_lateral_grace_m: f64,
     /// Target outbound escape speed during `AbortCam` (`m/s`, default `0.50`).
     pub cam_escape_speed_m_s: f64,
+    /// Maximum uncontrolled target spin/tumble rate eligible for sync (`deg/s`, default `3.5`).
+    pub max_sync_target_rate_deg_s: f64,
+    /// Co-rotating standoff range during `SpinRateSync` (`m`, default `8.0`).
+    pub spin_sync_standoff_m: f64,
+    /// Angular rate sync tolerance (`deg/s`, default `0.12`).
+    pub spin_sync_rate_tol_deg_s: f64,
+    /// Attitude/roll alignment tolerance to exit `SpinRateSync` (`deg`, default `1.5`).
+    pub spin_sync_att_tol_deg: f64,
+    /// Lateral port offset tolerance to exit `SpinRateSync` (`m`, default `0.25`).
+    pub spin_sync_lat_tol_m: f64,
 }
 
 impl Default for RpoSafetyConfig {
@@ -103,6 +125,11 @@ impl Default for RpoSafetyConfig {
             cam_max_cone_half_angle_deg: 12.0,
             cam_lateral_grace_m: 3.5,
             cam_escape_speed_m_s: 0.50,
+            max_sync_target_rate_deg_s: 3.5,
+            spin_sync_standoff_m: 8.0,
+            spin_sync_rate_tol_deg_s: 0.12,
+            spin_sync_att_tol_deg: 1.5,
+            spin_sync_lat_tol_m: 0.25,
         }
     }
 }
@@ -156,6 +183,18 @@ impl RpoSafetyConfig {
             return Err(RpoError::InvalidSafetyConfig {
                 detail: "approach closing rates must be < 0.20 m/s and CAM ceiling <= 0.20 m/s"
                     .to_owned(),
+            });
+        }
+        let sync_params = [
+            self.max_sync_target_rate_deg_s,
+            self.spin_sync_standoff_m,
+            self.spin_sync_rate_tol_deg_s,
+            self.spin_sync_att_tol_deg,
+            self.spin_sync_lat_tol_m,
+        ];
+        if sync_params.iter().any(|v| !v.is_finite() || *v <= 0.0) {
+            return Err(RpoError::InvalidSafetyConfig {
+                detail: "spin-sync safety tolerances must be finite and positive".to_owned(),
             });
         }
         Ok(())
@@ -215,6 +254,8 @@ pub(crate) struct PhaseTransitionInput {
     pub(crate) closing_speed_m_s: f64,
     pub(crate) attitude_error_deg: f64,
     pub(crate) roll_error_deg: f64,
+    pub(crate) target_spin_rate_deg_s: f64,
+    pub(crate) rate_sync_error_deg_s: f64,
     pub(crate) contact_passed: bool,
 }
 
@@ -228,29 +269,28 @@ pub(crate) fn evaluate_phase_transition(
     {
         return (RpoPhase::AbortCam, true);
     }
-    if input.current_phase == RpoPhase::HardDockComplete {
-        return (RpoPhase::HardDockComplete, false);
+    if matches!(
+        input.current_phase,
+        RpoPhase::HardDockComplete | RpoPhase::PostCaptureDetumble
+    ) {
+        return (input.current_phase, false);
     }
     if input.contact_passed {
         return (RpoPhase::HardDockComplete, false);
     }
-
-    let range = input.axial_range_m;
-    if range <= cfg.kos_radius_m {
-        let speed_limit = if range <= cfg.plume_impingement_range_m {
-            cfg.cam_max_closing_speed_near_m_s
-        } else {
-            cfg.cam_max_closing_speed_far_m_s
-        };
-        let speed_exceeded = input.closing_speed_m_s >= speed_limit;
-        let cone_exceeded = input.lateral_offset_m > cfg.cam_lateral_grace_m
-            && input.corridor_angle_deg > cfg.cam_max_cone_half_angle_deg;
-        let port_overshoot = range < -0.10;
-        if speed_exceeded || cone_exceeded || port_overshoot {
-            return (RpoPhase::AbortCam, true);
-        }
+    if input.mode == RpoControlMode::UncontrolledSpinSyncDock
+        && input.target_spin_rate_deg_s > cfg.max_sync_target_rate_deg_s
+    {
+        return (RpoPhase::AbortCam, true);
+    }
+    if input.mode == RpoControlMode::SensorBlackoutHold {
+        return evaluate_blackout_hold(input, cfg);
+    }
+    if kos_safety_violated(input, cfg, true) {
+        return (RpoPhase::AbortCam, true);
     }
 
+    let range = input.axial_range_m;
     if input.mode == RpoControlMode::HoldAtVbar {
         let phase = if range > cfg.vbar_hold_range_m + 15.0 {
             RpoPhase::ApproachEllipsoidTransit
@@ -259,7 +299,6 @@ pub(crate) fn evaluate_phase_transition(
         };
         return (phase, false);
     }
-
     if range > cfg.kos_radius_m + 10.0 {
         let phase = if range > cfg.vbar_hold_range_m + 10.0 {
             RpoPhase::ApproachEllipsoidTransit
@@ -268,20 +307,10 @@ pub(crate) fn evaluate_phase_transition(
         };
         return (phase, false);
     }
-
-    let cone_deg = cfg.corridor_cone_limit_deg(range);
-    let max_lat_enter = cfg
-        .corridor_lateral_floor_m
-        .max(range.max(0.0) * libm::tan(cone_deg.to_radians()));
-    let max_lat_exit = 0.65 * max_lat_enter;
-    let total_att = libm::hypot(input.attitude_error_deg, input.roll_error_deg);
-
-    let needs_correction = if input.current_phase == RpoPhase::CorridorAlignmentCorrection {
-        input.lateral_offset_m > max_lat_exit || total_att > 2.5
-    } else {
-        input.lateral_offset_m > max_lat_enter || total_att > 5.0
-    };
-    if needs_correction {
+    if input.mode == RpoControlMode::UncontrolledSpinSyncDock && needs_spin_rate_sync(input, cfg) {
+        return (RpoPhase::SpinRateSync, false);
+    }
+    if needs_corridor_correction(input, cfg) {
         return (RpoPhase::CorridorAlignmentCorrection, false);
     }
 
@@ -293,4 +322,67 @@ pub(crate) fn evaluate_phase_transition(
         RpoPhase::KosEntryClosingS2
     };
     (phase, false)
+}
+
+fn evaluate_blackout_hold(input: &PhaseTransitionInput, cfg: &RpoSafetyConfig) -> (RpoPhase, bool) {
+    if kos_safety_violated(input, cfg, false) {
+        (RpoPhase::AbortCam, true)
+    } else {
+        (RpoPhase::SensorBlackoutHold, false)
+    }
+}
+
+fn kos_safety_violated(
+    input: &PhaseTransitionInput,
+    cfg: &RpoSafetyConfig,
+    check_cone: bool,
+) -> bool {
+    let range = input.axial_range_m;
+    if range > cfg.kos_radius_m {
+        return false;
+    }
+    let speed_limit = if range <= cfg.plume_impingement_range_m {
+        cfg.cam_max_closing_speed_near_m_s
+    } else {
+        cfg.cam_max_closing_speed_far_m_s
+    };
+    let speed_exceeded = input.closing_speed_m_s >= speed_limit;
+    let cone_exceeded = check_cone
+        && input.lateral_offset_m > cfg.cam_lateral_grace_m
+        && input.corridor_angle_deg > cfg.cam_max_cone_half_angle_deg;
+    let port_overshoot = range < -0.10;
+    speed_exceeded || cone_exceeded || port_overshoot
+}
+
+fn needs_spin_rate_sync(input: &PhaseTransitionInput, cfg: &RpoSafetyConfig) -> bool {
+    let range = input.axial_range_m;
+    if range > cfg.spin_sync_standoff_m + 5.0 || range <= 1.2 {
+        return false;
+    }
+    let att = libm::hypot(input.attitude_error_deg, input.roll_error_deg);
+    if input.current_phase == RpoPhase::SpinRateSync {
+        input.rate_sync_error_deg_s > 0.5 * cfg.spin_sync_rate_tol_deg_s
+            || att > 0.7 * cfg.spin_sync_att_tol_deg
+            || input.lateral_offset_m > 0.7 * cfg.spin_sync_lat_tol_m
+    } else {
+        input.rate_sync_error_deg_s > cfg.spin_sync_rate_tol_deg_s
+            || att > cfg.spin_sync_att_tol_deg
+            || input.lateral_offset_m > cfg.spin_sync_lat_tol_m
+    }
+}
+
+fn needs_corridor_correction(input: &PhaseTransitionInput, cfg: &RpoSafetyConfig) -> bool {
+    let range = input.axial_range_m;
+    let cone_deg = cfg.corridor_cone_limit_deg(range);
+    let max_lat_enter = cfg
+        .corridor_lateral_floor_m
+        .max(range.max(0.0) * libm::tan(cone_deg.to_radians()));
+    let max_lat_exit = 0.65 * max_lat_enter;
+    let total_att = libm::hypot(input.attitude_error_deg, input.roll_error_deg);
+
+    if input.current_phase == RpoPhase::CorridorAlignmentCorrection {
+        input.lateral_offset_m > max_lat_exit || total_att > 2.5
+    } else {
+        input.lateral_offset_m > max_lat_enter || total_att > 5.0
+    }
 }
