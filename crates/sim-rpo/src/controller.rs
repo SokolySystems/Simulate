@@ -217,9 +217,12 @@ impl RpoDockingController {
             RpoPhase::AbortCam => -self.safety.cam_escape_speed_m_s,
             RpoPhase::CorridorAlignmentCorrection => 0.0,
             RpoPhase::VbarHoldS1 if self.mode == RpoControlMode::HoldAtVbar => {
-                (0.15 * (geom.axial_range_m - self.safety.vbar_hold_range_m)).clamp(-0.20, 0.20)
+                (0.15 * (geom.axial_range_m - self.safety.vbar_hold_range_m)).clamp(-0.195, 0.195)
             }
-            _ => self.safety.scheduled_closing_speed_m_s(geom.axial_range_m),
+            _ => self
+                .safety
+                .scheduled_closing_speed_m_s(geom.axial_range_m)
+                .min(0.195),
         };
 
         let dv_ax_raw = -v_close_des - geom.v_rel_ax_m_s;

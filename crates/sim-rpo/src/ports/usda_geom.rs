@@ -82,6 +82,14 @@ pub(super) const MAT_TARGET_WHITE: UsdaMaterialSpec = UsdaMaterialSpec {
     roughness: 0.45,
 };
 
+pub(super) const MAT_TARGET_BLACK: UsdaMaterialSpec = UsdaMaterialSpec {
+    name: "MatOpticalBlack",
+    diffuse_rgb: [0.03, 0.03, 0.035],
+    emissive_rgb: [0.0, 0.0, 0.0],
+    metallic: 0.02,
+    roughness: 0.90,
+};
+
 /// Sanitizes a USD prim identifier so invalid or empty strings never corrupt `.usda` output.
 pub(super) fn sanitize_prim_name(raw: &str, fallback: &str) -> String {
     let trimmed = raw.trim();

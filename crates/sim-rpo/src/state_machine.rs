@@ -57,9 +57,9 @@ pub struct RpoSafetyConfig {
     pub inner_corridor_half_angle_deg: f64,
     /// Minimum lateral corridor radius floor near the port face (`m`, default `0.06`).
     pub corridor_lateral_floor_m: f64,
-    /// Far-field closing speed (`m/s`, `range > 100 m`, default `0.25`).
+    /// Far-field closing speed (`m/s`, `range > 100 m`, default `0.16`, strictly `< 0.20`).
     pub closing_rate_far_m_s: f64,
-    /// Mid-range `KOS` entry closing speed (`m/s`, `40 m < range <= 100 m`, default `0.12`).
+    /// Mid-range `KOS` entry closing speed (`m/s`, `40 m < range <= 100 m`, default `0.10`).
     pub closing_rate_mid_m_s: f64,
     /// Near final-approach closing speed (`m/s`, `range <= 40 m`, default `0.05`).
     pub closing_rate_near_m_s: f64,
@@ -69,9 +69,9 @@ pub struct RpoSafetyConfig {
     pub plume_impingement_range_m: f64,
     /// Axial velocity error deadband inside plume-impingement zone (`m/s`, default `0.003`).
     pub plume_braking_deadband_m_s: f64,
-    /// Maximum safe closing speed inside `KOS` beyond `plume_impingement_range_m` (`m/s`, default `0.60`).
+    /// Maximum safe closing speed inside `KOS` beyond `plume_impingement_range_m` (`m/s`, default `0.20`).
     pub cam_max_closing_speed_far_m_s: f64,
-    /// Maximum safe closing speed inside `plume_impingement_range_m` (`m/s`, default `0.20`).
+    /// Maximum safe closing speed inside `plume_impingement_range_m` (`m/s`, default `0.12`).
     pub cam_max_closing_speed_near_m_s: f64,
     /// Cone half-angle threshold (`deg`, default `12.0`) triggering `CAM` when lateral exceeds grace.
     pub cam_max_cone_half_angle_deg: f64,
@@ -92,14 +92,14 @@ impl Default for RpoSafetyConfig {
             outer_corridor_half_angle_deg: 10.0,
             inner_corridor_half_angle_deg: 4.0,
             corridor_lateral_floor_m: 0.06,
-            closing_rate_far_m_s: 0.25,
-            closing_rate_mid_m_s: 0.12,
+            closing_rate_far_m_s: 0.16,
+            closing_rate_mid_m_s: 0.10,
             closing_rate_near_m_s: 0.05,
             closing_rate_terminal_m_s: 0.030,
             plume_impingement_range_m: 15.0,
             plume_braking_deadband_m_s: 0.003,
-            cam_max_closing_speed_far_m_s: 0.60,
-            cam_max_closing_speed_near_m_s: 0.20,
+            cam_max_closing_speed_far_m_s: 0.20,
+            cam_max_closing_speed_near_m_s: 0.12,
             cam_max_cone_half_angle_deg: 12.0,
             cam_lateral_grace_m: 3.5,
             cam_escape_speed_m_s: 0.50,
@@ -132,13 +132,30 @@ impl RpoSafetyConfig {
                 detail: "KOS/S3/terminal range ordering is invalid".to_owned(),
             });
         }
-        if !self.closing_rate_terminal_m_s.is_finite()
-            || self.closing_rate_terminal_m_s <= 0.0
-            || !self.cam_escape_speed_m_s.is_finite()
-            || self.cam_escape_speed_m_s <= 0.0
-        {
+        let speeds = [
+            self.closing_rate_far_m_s,
+            self.closing_rate_mid_m_s,
+            self.closing_rate_near_m_s,
+            self.closing_rate_terminal_m_s,
+            self.cam_max_closing_speed_far_m_s,
+            self.cam_max_closing_speed_near_m_s,
+            self.cam_escape_speed_m_s,
+        ];
+        if speeds.iter().any(|v| !v.is_finite() || *v <= 0.0) {
             return Err(RpoError::InvalidSafetyConfig {
                 detail: "closing or CAM escape speed must be finite and positive".to_owned(),
+            });
+        }
+        if self.closing_rate_far_m_s >= 0.20
+            || self.closing_rate_mid_m_s >= 0.20
+            || self.closing_rate_near_m_s >= 0.20
+            || self.closing_rate_terminal_m_s >= 0.20
+            || self.cam_max_closing_speed_far_m_s > 0.20
+            || self.cam_max_closing_speed_near_m_s > self.cam_max_closing_speed_far_m_s
+        {
+            return Err(RpoError::InvalidSafetyConfig {
+                detail: "approach closing rates must be < 0.20 m/s and CAM ceiling <= 0.20 m/s"
+                    .to_owned(),
             });
         }
         Ok(())
@@ -161,7 +178,7 @@ impl RpoSafetyConfig {
     #[must_use]
     pub fn scheduled_closing_speed_m_s(&self, axial_range_m: f64) -> f64 {
         let r = axial_range_m.max(0.0);
-        if r <= self.terminal_capture_range_m {
+        let raw = if r <= self.terminal_capture_range_m {
             self.closing_rate_terminal_m_s
         } else if r <= self.final_approach_range_m {
             let span = (self.final_approach_range_m - self.terminal_capture_range_m).max(1.0);
@@ -172,7 +189,8 @@ impl RpoSafetyConfig {
             self.closing_rate_mid_m_s
         } else {
             self.closing_rate_far_m_s
-        }
+        };
+        raw.min(0.195)
     }
 
     /// Returns the active corridor cone half-angle limit (`deg`) at `axial_range_m`.
@@ -224,7 +242,7 @@ pub(crate) fn evaluate_phase_transition(
         } else {
             cfg.cam_max_closing_speed_far_m_s
         };
-        let speed_exceeded = input.closing_speed_m_s > speed_limit;
+        let speed_exceeded = input.closing_speed_m_s >= speed_limit;
         let cone_exceeded = input.lateral_offset_m > cfg.cam_lateral_grace_m
             && input.corridor_angle_deg > cfg.cam_max_cone_half_angle_deg;
         let port_overshoot = range < -0.10;
