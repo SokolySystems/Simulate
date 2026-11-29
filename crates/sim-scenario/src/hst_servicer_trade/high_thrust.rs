@@ -154,6 +154,8 @@ fn make_law<'a>(
         thrust_active,
         apogee_gate_only,
         eclipse_policy: ctx.spec.eclipse_policy,
+        sunlit_throttle: 1.0,
+        eclipse_duty: 1.0,
         sunlight: ctx.force_model.body_catalog().solar_flux_model(),
         ephemeris: &ctx.solar.ephemeris,
     }

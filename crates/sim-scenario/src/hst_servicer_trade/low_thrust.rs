@@ -17,10 +17,11 @@ use super::{
         BranchMetrics, LowThrustStationProbe, SECONDS_PER_DAY, ServicerMissionConstraints,
         TransferRegime,
     },
+    solar_power::SolarPowerBudget,
     spec::ParametricServicerSpec,
     vehicle_model::{
         ServicerProgradeLaw, align_state_prograde, build_composite_loads,
-        build_composite_mass_model, composite_rw_mode, eclipse_duty_from_lit, orbit_tols_fast,
+        build_composite_mass_model, composite_rw_mode, effective_duty_from_lit, orbit_tols_fast,
         sample_drag_force_n, sample_lit_fraction, vec_norm,
     },
 };
@@ -41,6 +42,7 @@ pub(super) fn execute_low_thrust_reboost(
     initial_hst: &ContinuousPlantState,
     spec: &ParametricServicerSpec,
     constraints: &ServicerMissionConstraints,
+    power_budget: &SolarPowerBudget,
     prop_at_mate_kg: f64,
     ideal_dv_1_m_s: f64,
 ) -> Result<BranchMetrics, ScenarioError> {
@@ -60,6 +62,7 @@ pub(super) fn execute_low_thrust_reboost(
             &mass_model,
             (&loads, &drag),
             spec,
+            power_budget,
             sim_prop,
         )?);
     }
@@ -73,6 +76,7 @@ pub(super) fn execute_low_thrust_reboost(
         &loads,
         spec,
         constraints,
+        power_budget,
         sim_prop,
         ideal_dv_1_m_s,
         &outcomes,
@@ -131,6 +135,7 @@ fn integrate_low_thrust_stations(
     loads: &EnvironmentLoads,
     spec: &ParametricServicerSpec,
     constraints: &ServicerMissionConstraints,
+    power_budget: &SolarPowerBudget,
     sim_prop: f64,
     ideal_dv_1_m_s: f64,
     outcomes: &[StationOutcome],
@@ -169,6 +174,7 @@ fn integrate_low_thrust_stations(
             mass_model,
             loads,
             spec,
+            power_budget,
             sim_prop,
         )?;
         (Some(da), Some(dm), ex)
@@ -265,6 +271,7 @@ fn run_single_orbit_station_probe(
     mass_model: &MassPropertiesModel,
     (loads, drag): (&EnvironmentLoads, &DragSurface),
     spec: &ParametricServicerSpec,
+    power_budget: &SolarPowerBudget,
     sim_prop_kg: f64,
 ) -> Result<StationOutcome, ScenarioError> {
     let init_state = align_state_prograde(&hst_reboost_target_orbit(station_alt_m), sim_prop_kg);
@@ -279,6 +286,8 @@ fn run_single_orbit_station_probe(
         thrust_active: true,
         apogee_gate_only: false,
         eclipse_policy: spec.eclipse_policy,
+        sunlit_throttle: power_budget.sunlit_thrust_throttle,
+        eclipse_duty: power_budget.eclipse_thrust_duty,
         sunlight,
         ephemeris: &solar.ephemeris,
     };
@@ -314,6 +323,7 @@ fn run_single_orbit_station_probe(
         mass_model,
         drag,
         spec,
+        power_budget,
         &init_state,
         &orb0,
         &env_law,
@@ -329,6 +339,7 @@ fn summarize_station_probe(
     mass_model: &MassPropertiesModel,
     drag: &DragSurface,
     spec: &ParametricServicerSpec,
+    power_budget: &SolarPowerBudget,
     init_state: &ContinuousPlantState,
     orb0: &HstOrbitSummary,
     env_law: &EnvironmentLaw<'_>,
@@ -340,7 +351,12 @@ fn summarize_station_probe(
     for seg in &out.segments {
         let t_seg = seg.start_epoch.advanced_seconds(seg.duration_s);
         let lit = sample_lit_fraction(sunlight, &solar.ephemeris, t_seg, &seg.end_state)?;
-        let duty = eclipse_duty_from_lit(spec.eclipse_policy, lit);
+        let duty = effective_duty_from_lit(
+            spec.eclipse_policy,
+            lit,
+            power_budget.sunlit_thrust_throttle,
+            power_budget.eclipse_thrust_duty,
+        );
         let f_drag =
             sample_drag_force_n(drag, force_model, solar, mass_model, t_seg, &seg.end_state)?;
         let m_seg = mass_model.total_mass_kg(seg.end_state.propellant_mass_kg);
@@ -393,6 +409,7 @@ fn run_three_orbit_spiral_check(
     mass_model: &MassPropertiesModel,
     loads: &EnvironmentLoads,
     spec: &ParametricServicerSpec,
+    power_budget: &SolarPowerBudget,
     sim_prop_kg: f64,
 ) -> Result<(f64, f64, bool), ScenarioError> {
     let init_state = align_state_prograde(initial_hst, sim_prop_kg);
@@ -406,6 +423,8 @@ fn run_three_orbit_spiral_check(
         thrust_active: true,
         apogee_gate_only: false,
         eclipse_policy: spec.eclipse_policy,
+        sunlit_throttle: power_budget.sunlit_thrust_throttle,
+        eclipse_duty: power_budget.eclipse_thrust_duty,
         sunlight: force_model.body_catalog().solar_flux_model(),
         ephemeris: &solar.ephemeris,
     };

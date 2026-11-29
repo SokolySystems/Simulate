@@ -17,6 +17,7 @@ use glam::{DMat4, DQuat, DVec3};
 use openusd::{
     ar::{Asset, AssetBuffer, ResolvedPath, Resolver},
     gf, sdf,
+    tf::Token,
     usd::{PrimPredicate, SchemaBase, Stage},
 };
 use openusd_schemas::geom::{self, PointBasedSchema, XformCache};
@@ -32,7 +33,7 @@ const HST_USD_BYTES: &[u8] = include_bytes!("../assets/hst_sm4.usda");
 
 /// Expected SHA-256 hex digest of `assets/hst_sm4.usda`.
 pub const EXPECTED_HST_USD_SHA256: &str =
-    "e70309153b9c033ceb49722da388e9214de94bc28d730b8ee7c86f673cdc753d";
+    "39a7e08c55f92062ba0e2ebd4929c120106da846bf58fc4471ca6cb575c579b8";
 
 /// Position of `/HST/SCM/DockingReference` in `/HST` coordinates (`m`, center of SCM capture plane).
 pub const HST_SCM_PORT_POS_M: DVec3 = DVec3::ZERO;
@@ -50,14 +51,34 @@ const REQUIRED_PRIMS: &[&str] = &[
     "/HST",
     "/HST/SCM",
     "/HST/SCM/DockingReference",
+    "/HST/SCM/OuterRing",
+    "/HST/SCM/BerthingClamps",
+    "/HST/SCM/CaptureRing",
+    "/HST/SCM/GuidePetals",
+    "/HST/SCM/RnsRetroreflectors",
+    "/HST/SCM/OpticalTarget",
     "/HST/AftShroud",
+    "/HST/AftShroud/AscsRadiator",
+    "/HST/AftShroud/FhstBaffles",
+    "/HST/AftShroud/GrFixtures",
     "/HST/SSM",
     "/HST/ForwardShell",
+    "/HST/ForwardShell/MagneticTorquers",
+    "/HST/ForwardShell/LightShield",
+    "/HST/ForwardShell/Baffle",
+    "/HST/ForwardShell/PrimaryMirror",
+    "/HST/ForwardShell/SecondaryMirror",
     "/HST/ApertureDoor",
     "/HST/SolarArrays/Port",
     "/HST/SolarArrays/Starboard",
     "/HST/HGA/PlusZ",
     "/HST/HGA/MinusZ",
+];
+
+const EXPECTED_DOOR_XFORM_OP_ORDER: &[&str] = &[
+    "xformOp:translate:pivot",
+    "xformOp:rotateX:angle",
+    "!invert!xformOp:translate:pivot",
 ];
 
 /// Errors emitted while loading or verifying `HST`'s OpenUSD asset contract.
@@ -105,6 +126,8 @@ pub struct HstUsdContractReport {
     pub scm_docking_reference_m: [f64; 3],
     /// Verified `/HST/ApertureDoor` hinge pivot (`m`).
     pub aperture_hinge_pivot_m: [f64; 3],
+    /// Verified `/HST/ApertureDoor` rest `xformOp:rotateX:angle` (`deg`, `0.0`).
+    pub aperture_door_angle_deg: f32,
     /// Verified `/HST/SolarArrays/Port` drive pivot (`m`).
     pub sa_port_pivot_m: [f64; 3],
     /// Verified `/HST/SolarArrays/Starboard` drive pivot (`m`).
@@ -151,6 +174,8 @@ pub fn verify_hst_usd_contract() -> Result<HstUsdContractReport, HstUsdError> {
     let (mesh_count, min_v, max_v) = measure_stage_bounds(&stage)?;
     let scm_ref = read_vec3d_attr(&stage, "/HST/SCM/DockingReference", "xformOp:translate")?;
     let hinge_pivot = read_vec3d_attr(&stage, "/HST/ApertureDoor", "xformOp:translate:pivot")?;
+    let door_angle_deg = read_f32_attr(&stage, "/HST/ApertureDoor", "xformOp:rotateX:angle")?;
+    verify_xform_op_order(&stage, "/HST/ApertureDoor", EXPECTED_DOOR_XFORM_OP_ORDER)?;
     let sa_port_pivot =
         read_vec3d_attr(&stage, "/HST/SolarArrays/Port", "xformOp:translate:pivot")?;
     let sa_stbd_pivot = read_vec3d_attr(
@@ -163,6 +188,7 @@ pub fn verify_hst_usd_contract() -> Result<HstUsdContractReport, HstUsdError> {
         max_v,
         scm_ref,
         hinge_pivot,
+        door_angle_deg,
         sa_port_pivot,
         sa_stbd_pivot,
     )?;
@@ -178,6 +204,7 @@ pub fn verify_hst_usd_contract() -> Result<HstUsdContractReport, HstUsdError> {
         max_z_m: max_v.z,
         scm_docking_reference_m: scm_ref.to_array(),
         aperture_hinge_pivot_m: hinge_pivot.to_array(),
+        aperture_door_angle_deg: door_angle_deg,
         sa_port_pivot_m: sa_port_pivot.to_array(),
         sa_starboard_pivot_m: sa_stbd_pivot.to_array(),
     })
@@ -214,6 +241,7 @@ fn validate_stage_invariants(
     max_v: DVec3,
     scm_ref: DVec3,
     hinge_pivot: DVec3,
+    door_angle_deg: f32,
     sa_port_pivot: DVec3,
     sa_stbd_pivot: DVec3,
 ) -> Result<(), HstUsdError> {
@@ -224,9 +252,15 @@ fn validate_stage_invariants(
         )));
     }
     let span_x = max_v.x - min_v.x;
-    if span_x < 18.6 || span_x > 18.9 {
+    if !(18.6..=18.9).contains(&span_x) {
         return Err(HstUsdError::ContractViolation(format!(
             "unexpected SA3 wingspan {span_x:.3} m (expected ~18.7 m)"
+        )));
+    }
+    let span_z = max_v.z - min_v.z;
+    if !(8.0..=9.0).contains(&span_z) {
+        return Err(HstUsdError::ContractViolation(format!(
+            "unexpected HGA Z span {span_z:.3} m (expected 8.0..9.0 m)"
         )));
     }
     if (scm_ref - HST_SCM_PORT_POS_M).length() > 1.0e-5 {
@@ -234,9 +268,10 @@ fn validate_stage_invariants(
             "bad SCM DockingReference position {scm_ref:?}"
         )));
     }
-    if (hinge_pivot - HST_APERTURE_HINGE_PIVOT_M).length() > 1.0e-5 {
+    if (hinge_pivot - HST_APERTURE_HINGE_PIVOT_M).length() > 1.0e-5 || door_angle_deg.abs() > 1.0e-5
+    {
         return Err(HstUsdError::ContractViolation(format!(
-            "bad ApertureDoor pivot {hinge_pivot:?}"
+            "bad ApertureDoor pivot {hinge_pivot:?} or rest angle {door_angle_deg}"
         )));
     }
     if (sa_port_pivot - HST_SA_PORT_PIVOT_M).length() > 1.0e-5
@@ -305,6 +340,44 @@ fn read_vec3d_attr(stage: &Stage, prim_path: &str, attr_name: &str) -> Result<DV
             HstUsdError::ContractViolation(format!("missing {prim_path}.{attr_name}"))
         })?;
     Ok(DVec3::new(val.x, val.y, val.z))
+}
+
+fn read_f32_attr(stage: &Stage, prim_path: &str, attr_name: &str) -> Result<f32, HstUsdError> {
+    let path = sdf::Path::try_from(prim_path)
+        .map_err(|e| HstUsdError::OpenUsd(format!("{prim_path}: {e}")))?;
+    let prim = stage
+        .prim(path)
+        .map_err(|e| HstUsdError::OpenUsd(format!("{prim_path}: {e}")))?;
+    prim.attribute(attr_name)
+        .get::<f32>()
+        .map_err(|e| HstUsdError::OpenUsd(format!("{prim_path}.{attr_name}: {e}")))?
+        .ok_or_else(|| HstUsdError::ContractViolation(format!("missing {prim_path}.{attr_name}")))
+}
+
+fn verify_xform_op_order(
+    stage: &Stage,
+    prim_path: &str,
+    expected: &[&str],
+) -> Result<(), HstUsdError> {
+    let path = sdf::Path::try_from(prim_path)
+        .map_err(|e| HstUsdError::OpenUsd(format!("{prim_path}: {e}")))?;
+    let prim = stage
+        .prim(path)
+        .map_err(|e| HstUsdError::OpenUsd(format!("{prim_path}: {e}")))?;
+    let order = prim
+        .attribute("xformOpOrder")
+        .get::<Vec<Token>>()
+        .map_err(|e| HstUsdError::OpenUsd(format!("{prim_path}.xformOpOrder: {e}")))?
+        .ok_or_else(|| {
+            HstUsdError::ContractViolation(format!("missing {prim_path}.xformOpOrder"))
+        })?;
+    let got: Vec<&str> = order.iter().map(Token::as_str).collect();
+    if got != expected {
+        return Err(HstUsdError::ContractViolation(format!(
+            "{prim_path}.xformOpOrder = {got:?}, expected {expected:?}"
+        )));
+    }
+    Ok(())
 }
 
 /// Real-time articulation state of `HST`'s hinged aperture door and Solar Array III wings.

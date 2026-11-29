@@ -9,14 +9,18 @@ use sim_orbital::{
     BuiltinSolarSystem2026_2028, ContinuousControlLaw, ContinuousPlantState, Dop853Tolerances,
     DragSurface, EnvironmentContext, EnvironmentLoad, EnvironmentLoadSpec, EnvironmentLoads,
     EnvironmentStage, EphemerisCatalog, ForceModel, GravityError, MassPropertiesModel, NaifId,
-    PlantStageWrench, PropagationAudit, ReactionWheelMode, SrpSurface, TdbEpoch, clamp_vec_norm,
-    quat_normalize_portable, quat_rotate_vec_portable,
+    PlantStageWrench, PropagationAudit, ReactionWheelMode, STANDARD_GRAVITY_G0_M_S2, SrpSurface,
+    TdbEpoch, clamp_vec_norm, quat_normalize_portable, quat_rotate_vec_portable,
 };
 use sim_spacetime::SolarFluxModel;
 
 use crate::ScenarioError;
 
-use super::spec::{EclipseThrustPolicy, ParametricServicerSpec};
+use super::{
+    cots::{CostBreakdown, PropellantToxicity, RideshareCostModel, find_cots_engine},
+    physics::{EARTH_EQ_RADIUS_M, EARTH_MU_M3_S2, ServicerMissionConstraints},
+    spec::{EclipseThrustPolicy, ParametricServicerSpec},
+};
 
 pub(super) fn build_composite_mass_model(spec: &ParametricServicerSpec) -> MassPropertiesModel {
     let dry_serv = spec.total_dry_mass_kg();
@@ -158,15 +162,19 @@ pub(super) fn sample_lit_fraction(
     Ok(sample.lit_fraction)
 }
 
-pub(super) fn eclipse_duty_from_lit(policy: EclipseThrustPolicy, lit_fraction: f64) -> f64 {
+pub(super) fn effective_duty_from_lit(
+    policy: EclipseThrustPolicy,
+    lit_fraction: f64,
+    sunlit_throttle: f64,
+    eclipse_duty: f64,
+) -> f64 {
+    let lit = lit_fraction.clamp(0.0, 1.0);
+    let sun_th = sunlit_throttle.clamp(0.0, 1.0);
+    let ecl_th = eclipse_duty.clamp(0.0, 1.0);
     match policy {
         EclipseThrustPolicy::Continuous => 1.0,
-        EclipseThrustPolicy::SunlitOnly => lit_fraction.clamp(0.0, 1.0),
-        EclipseThrustPolicy::BatteryBuffered {
-            max_eclipse_duty_frac,
-        } => lit_fraction
-            .clamp(0.0, 1.0)
-            .max(max_eclipse_duty_frac.clamp(0.0, 1.0)),
+        EclipseThrustPolicy::SunlitOnly => lit * sun_th,
+        EclipseThrustPolicy::BatteryBuffered { .. } => lit * sun_th + (1.0 - lit) * ecl_th,
     }
 }
 
@@ -212,6 +220,8 @@ pub(super) struct ServicerProgradeLaw<'a> {
     pub(super) thrust_active: bool,
     pub(super) apogee_gate_only: bool,
     pub(super) eclipse_policy: EclipseThrustPolicy,
+    pub(super) sunlit_throttle: f64,
+    pub(super) eclipse_duty: f64,
     pub(super) sunlight: &'a SolarFluxModel,
     pub(super) ephemeris: &'a dyn EphemerisCatalog,
 }
@@ -261,7 +271,12 @@ impl ContinuousControlLaw for ServicerProgradeLaw<'_> {
                     EclipseThrustPolicy::Continuous => 1.0,
                     _ => {
                         let lit = sample_lit_fraction(self.sunlight, self.ephemeris, epoch, state)?;
-                        eclipse_duty_from_lit(self.eclipse_policy, lit)
+                        effective_duty_from_lit(
+                            self.eclipse_policy,
+                            lit,
+                            self.sunlit_throttle,
+                            self.eclipse_duty,
+                        )
                     }
                 };
             let accel_cap_n = ((self.max_docked_accel_m_s2 - 1.0e-4).max(0.0)) * m_tot;
@@ -299,4 +314,156 @@ fn apogee_burn_duty(state: &ContinuousPlantState) -> f64 {
     let phase = (r_mag / a.max(1.0) - 1.0) / e;
     let u = ((phase - 0.35) / 0.30).clamp(0.0, 1.0);
     u * u * u * (10.0 + u * (-15.0 + 6.0 * u))
+}
+
+pub(super) struct PropellantBookkeeping {
+    pub(super) rdv_prop: f64,
+    pub(super) coupled_reboost_prop: f64,
+    pub(super) sk_dv: f64,
+    pub(super) sk_prop: f64,
+    pub(super) disp_prop: f64,
+    pub(super) required_prop: f64,
+    pub(super) margin_kg: f64,
+    pub(super) primary_prop_req: f64,
+    pub(super) kick_prop_req: f64,
+    pub(super) min_mission_wet_mass: f64,
+    pub(super) is_bimodal: bool,
+}
+
+pub(super) fn rdv_exhaust_vel(spec: &ParametricServicerSpec) -> f64 {
+    if spec.propulsion_kind.is_bimodal() && spec.secondary_kick_isp_s > 0.0 {
+        spec.secondary_kick_isp_s * STANDARD_GRAVITY_G0_M_S2
+    } else {
+        spec.exhaust_velocity_m_s()
+    }
+}
+
+pub(super) fn compute_propellant_bookkeeping(
+    spec: &ParametricServicerSpec,
+    constraints: &ServicerMissionConstraints,
+    total_reboost_dv: f64,
+) -> PropellantBookkeeping {
+    let total_dry = spec.total_dry_mass_kg();
+    let v_e_pri = spec.exhaust_velocity_m_s();
+    let is_bimodal = spec.propulsion_kind.is_bimodal()
+        && spec.secondary_kick_thrust_n > 0.0
+        && spec.secondary_kick_isp_s > 0.0;
+    let v_e_kick = if is_bimodal {
+        spec.secondary_kick_isp_s * STANDARD_GRAVITY_G0_M_S2
+    } else {
+        v_e_pri
+    };
+    let (v_e_rdv, v_e_disp) = if is_bimodal {
+        (v_e_kick, v_e_kick)
+    } else {
+        (v_e_pri, v_e_pri)
+    };
+    let sk_dv = constraints
+        .mission_mode
+        .station_keeping_dv_m_s(constraints.post_reboost_years);
+    let (coupled_deorbit, disp_dv) = constraints
+        .mission_mode
+        .controlled_deorbit_spec(spec.post_mission_disposal_dv_m_s);
+
+    let launch_wet = spec.launch_wet_mass_kg();
+    let rdv_prop = launch_wet * (1.0 - libm::exp(-spec.solo_rendezvous_dv_m_s / v_e_rdv));
+    let m_stack_mate = HST_MASS_KG + (launch_wet - rdv_prop);
+    let coupled_reboost_prop = m_stack_mate * (1.0 - libm::exp(-total_reboost_dv / v_e_pri));
+    let m_stack_after_reboost = m_stack_mate - coupled_reboost_prop;
+    let sk_prop = m_stack_after_reboost * (1.0 - libm::exp(-sk_dv / v_e_pri));
+    let m_stack_after_sk = m_stack_after_reboost - sk_prop;
+    let disp_prop = if disp_dv <= 0.0 {
+        0.0
+    } else if coupled_deorbit {
+        m_stack_after_sk * (1.0 - libm::exp(-disp_dv / v_e_disp))
+    } else {
+        (m_stack_after_sk - HST_MASS_KG).max(total_dry) * (1.0 - libm::exp(-disp_dv / v_e_disp))
+    };
+    let required_prop = rdv_prop + coupled_reboost_prop + sk_prop + disp_prop;
+    let (primary_prop_req, kick_prop_req) = if is_bimodal {
+        (coupled_reboost_prop + sk_prop, rdv_prop + disp_prop)
+    } else {
+        (required_prop, 0.0)
+    };
+    let m_serv_pre_disp = if disp_dv <= 0.0 {
+        total_dry
+    } else if coupled_deorbit {
+        (HST_MASS_KG + total_dry) * libm::exp(disp_dv / v_e_disp) - HST_MASS_KG
+    } else {
+        total_dry * libm::exp(disp_dv / v_e_disp)
+    };
+    let m_stack_mate_min =
+        (HST_MASS_KG + m_serv_pre_disp) * libm::exp((total_reboost_dv + sk_dv) / v_e_pri);
+    let min_mission_wet_mass =
+        (m_stack_mate_min - HST_MASS_KG) * libm::exp(spec.solo_rendezvous_dv_m_s / v_e_rdv);
+
+    PropellantBookkeeping {
+        rdv_prop,
+        coupled_reboost_prop,
+        sk_dv,
+        sk_prop,
+        disp_prop,
+        required_prop,
+        margin_kg: spec.total_propellant_capacity_kg() - required_prop,
+        primary_prop_req,
+        kick_prop_req,
+        min_mission_wet_mass,
+        is_bimodal,
+    }
+}
+
+pub(super) fn ideal_hohmann_dv_m_s(h0_m: f64, hf_m: f64) -> f64 {
+    let r0 = EARTH_EQ_RADIUS_M + h0_m;
+    let rf = EARTH_EQ_RADIUS_M + hf_m;
+    let a_t = 0.5 * (r0 + rf);
+    let v0 = libm::sqrt(EARTH_MU_M3_S2 / r0);
+    let vf = libm::sqrt(EARTH_MU_M3_S2 / rf);
+    let vt1 = libm::sqrt((EARTH_MU_M3_S2 * (2.0 / r0 - 1.0 / a_t)).max(0.0));
+    let vt2 = libm::sqrt((EARTH_MU_M3_S2 * (2.0 / rf - 1.0 / a_t)).max(0.0));
+    (vt1 - v0).abs() + (vf - vt2).abs()
+}
+
+pub(super) fn estimate_cost_for_spec(
+    model: &RideshareCostModel,
+    spec: &ParametricServicerSpec,
+    strict_non_toxic_rideshare: bool,
+    primary_prop_req_kg: f64,
+    kick_prop_req_kg: f64,
+    transfer_days: f64,
+) -> CostBreakdown {
+    let cots = spec.cots_engine_id.and_then(find_cots_engine);
+    let toxicity = cots.map_or(spec.combined_toxicity(), |c| c.combined_toxicity());
+    let hw_rom = cots.map_or_else(
+        || {
+            if spec.propulsion_kind.uses_electric_primary() {
+                1.5 + 0.45 * spec.electric_power_kw
+            } else {
+                1.2 + 0.001 * spec.nominal_thrust_n
+            }
+        },
+        |c| c.total_hardware_rom_musd(),
+    );
+    let pri_cost = cots.map_or_else(
+        || match toxicity {
+            PropellantToxicity::InertGas => 0.0035,
+            PropellantToxicity::GreenStorable => 0.0005,
+            PropellantToxicity::HypergolicToxic => 0.0007,
+        },
+        |c| c.propellant_cost_per_kg_musd,
+    );
+    let kick_cost = cots
+        .and_then(|c| c.secondary_kick)
+        .map_or(0.0004, |k| k.propellant_cost_per_kg_musd);
+    model.estimate(
+        spec.launch_wet_mass_kg(),
+        toxicity,
+        strict_non_toxic_rideshare,
+        spec.solar_array_area_m2,
+        hw_rom,
+        primary_prop_req_kg,
+        pri_cost,
+        kick_prop_req_kg,
+        kick_cost,
+        transfer_days,
+    )
 }
