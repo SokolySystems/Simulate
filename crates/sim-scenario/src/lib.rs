@@ -16,8 +16,6 @@ mod corridor;
 mod episode;
 mod error;
 mod hst_reboost;
-mod hst_servicer_trade;
-mod hst_shortlist_mission;
 mod lunar;
 mod pattern;
 mod profile;
@@ -45,23 +43,6 @@ pub use error::ScenarioError;
 pub use hst_reboost::{
     HstReboostConfig, HstReboostPhase, HstReboostPhaseSummary, HstReboostReport,
     run_raketa_hst_reboost,
-};
-pub use hst_servicer_trade::{
-    ChemicalKickSpec, CostBreakdown, CotsEngineSpec, EclipseThrustPolicy, LowThrustStationProbe,
-    MissionProfileMode, ParametricServicerSpec, PropellantToxicity, PropulsionKind,
-    PvPowerFeasibilityPoint, PvPowerFeasibilityRegion, RideshareCostModel, RideshareTier,
-    ServicerEvaluationReport, ServicerMissionConstraints, SolarArrayPointing, SolarPowerBudget,
-    TradeStudyReport, TransferRegime, cots_engine_catalog, cots_rideshare_candidates,
-    default_servicer_candidates, evaluate_hst_servicer, evaluate_solar_power_budget,
-    find_cots_engine, map_pv_power_feasibility_region, run_hst_servicer_trade_study,
-    sweep_servicer_parameters,
-};
-pub use hst_shortlist_mission::{
-    BonusGyroKitSummary, GyroBonusOption, HST_BAY2_REACH_REQUIRED_M, LEROS_1C_KICK,
-    RoboticGyroOpsReport, ShortlistCandidateId, ShortlistCaptureMetrics, ShortlistEolReport,
-    ShortlistFullMissionReport, ShortlistMissionConfig, ShortlistServicerBuild,
-    build_shortlist_spec, format_shortlist_summary_table, run_all_shortlist_missions,
-    run_shortlist_full_mission,
 };
 pub use lunar::{LunarLandingConfig, LunarLandingReport, LunarLandingRun};
 pub use pattern::{
