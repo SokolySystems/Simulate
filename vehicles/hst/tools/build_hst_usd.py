@@ -203,9 +203,12 @@ def add_oriented_box(
     hw: float,
 ) -> None:
     """Adds a right-handed oriented box given orthonormal basis (u, v, w) and half-extents."""
-    u = vec_scale(vec_norm(axis_u), hu)
-    v = vec_scale(vec_norm(axis_v), hv)
-    w = vec_scale(vec_norm(axis_w), hw)
+    nu, nv, nw = vec_norm(axis_u), vec_norm(axis_v), vec_norm(axis_w)
+    if vec_dot(vec_cross(nu, nv), nw) < 0.0:
+        nw = vec_scale(nw, -1.0)
+    u = vec_scale(nu, hu)
+    v = vec_scale(nv, hv)
+    w = vec_scale(nw, hw)
 
     def corner(su: float, sv: float, sw: float) -> Vec3:
         return vec_add(
@@ -223,10 +226,6 @@ def add_oriented_box(
         corner(+1, +1, +1),  # 6
         corner(-1, +1, +1),  # 7
     ]
-    nu, nv, nw = vec_norm(axis_u), vec_norm(axis_v), vec_norm(axis_w)
-    if vec_dot(vec_cross(nu, nv), nw) < 0.0:
-        nw = vec_scale(nw, -1.0)
-        w = vec_scale(w, -1.0)
     faces = [
         (0, 3, 2, 1, vec_scale(nw, -1.0)),
         (4, 5, 6, 7, nw),
@@ -717,280 +716,651 @@ def add_parabolic_dish_z(
         add_tube_between(mesh, p0, p1, 0.016, segments=6, cap=True)
 
 
-def build_scm(meshes: dict[str, tuple[str, TriMesh]]) -> None:
-    """Builds high-detail STS-125 Soft Capture Mechanism (/HST/SCM)."""
-    # 1. OuterRing: D = 1.83 m (R = 0.915 m), chamfered fore/aft Titanium rims + aft bulkhead adapter
-    outer = TriMesh()
-    add_y_revolved_profile(
-        outer,
-        [
-            (0.775, 0.05),
-            (0.895, 0.05),
-            (0.915, 0.075),
-            (0.915, 0.18),
-            (0.875, 0.18),
-            (0.875, 0.50),
-            (0.915, 0.50),
-            (0.915, 0.54),
-            (1.340, 0.55),
-            (1.340, 0.60),
-            (0.775, 0.60),
-        ],
-        segments=48,
-    )
-    meshes["SCM/OuterRing"] = ("MatTitaniumMachined", outer)
+def add_oriented_tri(
+    mesh: TriMesh,
+    p0: Vec3,
+    p1: Vec3,
+    p2: Vec3,
+    expected_n: Vec3,
+) -> None:
+    """Adds a triangle oriented so its geometric normal agrees with expected_n."""
+    fn = vec_cross(vec_sub(p1, p0), vec_sub(p2, p0))
+    if vec_dot(fn, expected_n) >= 0.0:
+        mesh.add_tri(p0, p1, p2)
+    else:
+        mesh.add_tri(p0, p2, p1)
 
-    # 2. OuterRingGussets: 12 radial structural stiffening gussets & inner flange ribs
-    gussets = TriMesh()
-    for k in range(12):
-        ang = math.radians(k * 30.0)
-        ca, sa = math.cos(ang), math.sin(ang)
-        rad_dir = (ca, 0.0, sa)
-        tan_dir = (-sa, 0.0, ca)
-        # Outer radial gusset rib bridging r=0.915..1.28, y=0.14..0.55
-        hw = 0.012
-        for side in (-1.0, 1.0):
-            pass
-        p_in_top = (0.912 * ca, 0.55, 0.912 * sa)
-        p_out_top = (1.28 * ca, 0.55, 1.28 * sa)
-        p_out_mid = (1.02 * ca, 0.34, 1.02 * sa)
-        p_in_bot = (0.912 * ca, 0.14, 0.912 * sa)
-        off = vec_scale(tan_dir, hw)
-        # Build extruded trapezoidal rib: from -tan looking toward +tan, (+rad)x(-Y) = -tan -> CCW is a0->b0->c0->d0
-        a0, a1 = vec_sub(p_in_top, off), vec_add(p_in_top, off)
-        b0, b1 = vec_sub(p_out_top, off), vec_add(p_out_top, off)
-        c0, c1 = vec_sub(p_out_mid, off), vec_add(p_out_mid, off)
-        d0, d1 = vec_sub(p_in_bot, off), vec_add(p_in_bot, off)
-        gussets.add_quad(a0, b0, c0, d0)
-        gussets.add_quad(a1, d1, c1, b1)
-        gussets.add_quad(a0, a1, b1, b0)
-        gussets.add_quad(b0, b1, c1, c0)
-        gussets.add_quad(c0, c1, d1, d0)
-        gussets.add_quad(d0, d1, a1, a0)
-        # Inner gusset rib between CaptureRing and OuterRing
-        add_oriented_box(
-            gussets,
-            (0.71 * ca, 0.36, 0.71 * sa),
-            rad_dir,
-            (0.0, 1.0, 0.0),
-            tan_dir,
-            0.07,
-            0.12,
-            0.014,
+
+def add_oriented_quad(
+    mesh: TriMesh,
+    p0: Vec3,
+    p1: Vec3,
+    p2: Vec3,
+    p3: Vec3,
+    expected_n: Vec3,
+) -> None:
+    """Adds a quad oriented so its geometric normal agrees with expected_n."""
+    fn = vec_cross(vec_sub(p1, p0), vec_sub(p2, p0))
+    if vec_dot(fn, expected_n) >= 0.0:
+        mesh.add_quad(p0, p1, p2, p3)
+    else:
+        mesh.add_quad(p0, p3, p2, p1)
+
+
+def add_disk_y(
+    mesh: TriMesh,
+    center: Vec3,
+    radius: float,
+    y_bot: float,
+    y_top: float,
+    segments: int = 24,
+) -> None:
+    """Adds a vertical-axis cylindrical disk centered at (center[0], _, center[2])."""
+    cx, _, cz = center
+    c_bot = mesh.add_vertex((cx, y_bot, cz), (0.0, -1.0, 0.0), (0.5, 0.5))
+    c_top = mesh.add_vertex((cx, y_top, cz), (0.0, 1.0, 0.0), (0.5, 0.5))
+    bot_ring = []
+    top_ring = []
+    for i in range(segments + 1):
+        a = 2.0 * math.pi * (i % segments) / segments
+        ca, sa = math.cos(a), math.sin(a)
+        bot_ring.append(mesh.add_vertex((cx + radius * ca, y_bot, cz + radius * sa), (0.0, -1.0, 0.0)))
+        top_ring.append(mesh.add_vertex((cx + radius * ca, y_top, cz + radius * sa), (0.0, 1.0, 0.0)))
+    for i in range(segments):
+        mesh.add_tri_indices(c_bot, bot_ring[i], bot_ring[i + 1])
+        mesh.add_tri_indices(c_top, top_ring[i + 1], top_ring[i])
+        a0 = 2.0 * math.pi * i / segments
+        a1 = 2.0 * math.pi * (i + 1) / segments
+        ca0, sa0 = math.cos(a0), math.sin(a0)
+        ca1, sa1 = math.cos(a1), math.sin(a1)
+        cm, sm = math.cos(0.5 * (a0 + a1)), math.sin(0.5 * (a0 + a1))
+        n_side = (cm, 0.0, sm)
+        p0b = (cx + radius * ca0, y_bot, cz + radius * sa0)
+        p1b = (cx + radius * ca1, y_bot, cz + radius * sa1)
+        p1t = (cx + radius * ca1, y_top, cz + radius * sa1)
+        p0t = (cx + radius * ca0, y_top, cz + radius * sa0)
+        mesh.add_quad(p0b, p0t, p1t, p1b, n_side, n_side, n_side, n_side)
+
+
+def add_curved_conduit(
+    mesh: TriMesh,
+    waypoints: list[Vec3],
+    radius: float,
+    segments: int = 10,
+    corrugated: bool = False,
+) -> None:
+    """Sweeps a multi-segment harness conduit along waypoints with optional collar rings."""
+    for i in range(len(waypoints) - 1):
+        p0, p1 = waypoints[i], waypoints[i + 1]
+        add_tube_between(mesh, p0, p1, radius, segments=segments, cap=True)
+        if corrugated:
+            mid = vec_scale(vec_add(p0, p1), 0.5)
+            d = vec_sub(p1, p0)
+            l = math.sqrt(vec_dot(d, d))
+            if l > 0.03:
+                u = vec_scale(d, 1.0 / l)
+                add_tube_between(
+                    mesh,
+                    vec_sub(mid, vec_scale(u, 0.008)),
+                    vec_add(mid, vec_scale(u, 0.008)),
+                    radius * 1.24,
+                    segments=segments,
+                    cap=True,
+                )
+
+
+def add_crinkled_box(
+    mesh: TriMesh,
+    center: Vec3,
+    rad: Vec3,
+    up: Vec3,
+    tan: Vec3,
+    hu: float,
+    hv: float,
+    hw: float,
+    amp: float = 0.006,
+    div: int = 5,
+) -> None:
+    """Adds a subdivided crinkled silver-MLI foil wrapped avionics box."""
+    u_n, v_n, w_n = vec_norm(rad), vec_norm(up), vec_norm(tan)
+
+    def eval_pt(su: float, sv: float, sw: float) -> Vec3:
+        cr = amp * (
+            0.55 * math.sin(su * 7.3 + sv * 9.1 + sw * 5.7)
+            + 0.30 * math.cos(su * 13.7 - sw * 11.3)
+            + 0.15 * math.sin(sv * 17.1 + sw * 14.3)
         )
-    meshes["SCM/OuterRingGussets"] = ("MatTitaniumMachined", gussets)
+        base = vec_add(
+            center,
+            vec_add(vec_scale(u_n, su * hu), vec_add(vec_scale(v_n, sv * hv), vec_scale(w_n, sw * hw))),
+        )
+        n_off = vec_norm((su * u_n[0] + sv * v_n[0] + sw * w_n[0], su * u_n[1] + sv * v_n[1] + sw * w_n[1], su * u_n[2] + sv * v_n[2] + sw * w_n[2]))
+        return vec_add(base, vec_scale(n_off, cr))
 
-    # 3. OuterRingKapton: circumferential crinkled gold Kapton MLI collar (y = 0.18..0.50 m)
-    outer_kapton = TriMesh()
-    add_quilted_cylinder(
-        outer_kapton,
-        0.18,
-        0.50,
-        0.918,
-        0.918,
-        segs_u=48,
-        segs_v=10,
-        offset_fn=lambda t, y: kapton_offset(t, y, 0.0045),
-        cap_bottom=False,
-        cap_top=False,
+    # Build 6 subdivided faces
+    faces = [
+        ((1, 0, 0), u_n, v_n, w_n),
+        ((-1, 0, 0), vec_scale(u_n, -1.0), v_n, w_n),
+        ((0, 1, 0), v_n, u_n, w_n),
+        ((0, -1, 0), vec_scale(v_n, -1.0), u_n, w_n),
+        ((0, 0, 1), w_n, u_n, v_n),
+        ((0, 0, -1), vec_scale(w_n, -1.0), u_n, v_n),
+    ]
+    for (fx, fy, fz), exp_n, _, _ in faces:
+        for j in range(div):
+            t0 = -1.0 + 2.0 * j / div
+            t1 = -1.0 + 2.0 * (j + 1) / div
+            for i in range(div):
+                s0 = -1.0 + 2.0 * i / div
+                s1 = -1.0 + 2.0 * (i + 1) / div
+                if fx != 0:
+                    p00, p10 = eval_pt(fx, s0, t0), eval_pt(fx, s1, t0)
+                    p11, p01 = eval_pt(fx, s1, t1), eval_pt(fx, s0, t1)
+                elif fy != 0:
+                    p00, p10 = eval_pt(s0, fy, t0), eval_pt(s1, fy, t0)
+                    p11, p01 = eval_pt(s1, fy, t1), eval_pt(s0, fy, t1)
+                else:
+                    p00, p10 = eval_pt(s0, t0, fz), eval_pt(s1, t0, fz)
+                    p11, p01 = eval_pt(s1, t1, fz), eval_pt(s0, t1, fz)
+                add_oriented_quad(mesh, p00, p10, p11, p01, exp_n)
+
+
+def add_hollow_v_petal(
+    petals: TriMesh,
+    ribs: TriMesh,
+    ang_deg: float,
+) -> None:
+    """Builds a sculpted hollow V-frame LIDS guide petal with rounded tip at y=0.000 m and rear waffle ribs."""
+    ang = math.radians(ang_deg)
+    ca, sa = math.cos(ang), math.sin(ang)
+    rad = (ca, 0.0, sa)
+    tan = (-sa, 0.0, ca)
+    # Slant line: u=0 at base (r_mid=0.618, y=0.175), u=1 at tip (r_mid=0.500, y=0.000)
+    r0_mid, y0_mid = 0.618, 0.175
+    r1_mid, y1_mid = 0.500, 0.000
+    n_out = vec_norm((0.175 * ca, -0.118, 0.175 * sa))
+    n_in = vec_scale(n_out, -1.0)
+
+    def eval_ring_pt(u: float, t: float, side_sign: float) -> Vec3:
+        r_mid = r0_mid + (r1_mid - r0_mid) * u
+        y = max(0.0, y0_mid + (y1_mid - y0_mid) * u)
+        thick_r = 0.030 - 0.010 * max(0.0, min(1.0, u))
+        r = r_mid + side_sign * 0.5 * thick_r
+        return (r * ca + t * tan[0], y, r * sa + t * tan[2])
+
+    # Closed loop of (u_out, t_out, u_in, t_in) stations around the hollow triangular window
+    stations: list[tuple[float, float, float, float]] = [
+        # Tip arch (5 stations reaching exact y = 0.000 at t = 0)
+        (0.88, -0.056, 0.80, -0.024),
+        (0.96, -0.036, 0.84, -0.013),
+        (1.00, 0.000, 0.85, 0.000),
+        (0.96, +0.036, 0.84, +0.013),
+        (0.88, +0.056, 0.80, +0.024),
+        # Right leg going to base
+        (0.54, +0.122, 0.54, +0.068),
+        (0.18, +0.188, 0.22, +0.118),
+        (-0.14, +0.214, 0.06, +0.112),
+        # Base bridge arch anchored into CaptureRing inner rim (y up to 0.236)
+        (-0.35, +0.155, 0.05, +0.072),
+        (-0.35, +0.055, 0.08, +0.028),
+        (-0.35, -0.055, 0.08, -0.028),
+        (-0.35, -0.155, 0.05, -0.072),
+        # Left leg coming down from base
+        (-0.14, -0.214, 0.06, -0.112),
+        (0.18, -0.188, 0.22, -0.118),
+        (0.54, -0.122, 0.54, -0.068),
+    ]
+    c_win = eval_ring_pt(0.42, 0.0, 0.0)
+    m = len(stations)
+    for i in range(m):
+        j = (i + 1) % m
+        uo0, to0, ui0, ti0 = stations[i]
+        uo1, to1, ui1, ti1 = stations[j]
+        oo0, oi0 = eval_ring_pt(uo0, to0, +1.0), eval_ring_pt(uo0, to0, -1.0)
+        oo1, oi1 = eval_ring_pt(uo1, to1, +1.0), eval_ring_pt(uo1, to1, -1.0)
+        io0, ii0 = eval_ring_pt(ui0, ti0, +1.0), eval_ring_pt(ui0, ti0, -1.0)
+        io1, ii1 = eval_ring_pt(ui1, ti1, +1.0), eval_ring_pt(ui1, ti1, -1.0)
+        # Outer & inner faces of frame
+        add_oriented_quad(petals, oo0, oo1, io1, io0, n_out)
+        add_oriented_quad(petals, oi0, ii0, ii1, oi1, n_in)
+        # Outer rim bevel wall (normal pointing away from window centroid)
+        m_o = vec_scale(vec_add(oo0, oo1), 0.5)
+        n_rim = vec_sub(m_o, c_win)
+        add_oriented_quad(petals, oo0, oi0, oi1, oo1, n_rim)
+        # Inner window wall (normal pointing inward toward window centroid)
+        m_i = vec_scale(vec_add(io0, io1), 0.5)
+        n_win = vec_sub(c_win, m_i)
+        add_oriented_quad(petals, io0, io1, ii1, ii0, n_win)
+
+    # Bolted inner-rim base gussets tying petal legs solidly to CaptureRing (y = 0.145..0.238)
+    for s_t in (-1.0, 1.0):
+        g_c = eval_ring_pt(-0.18, s_t * 0.175, +0.9)
+        add_oriented_box(petals, g_c, rad, (0.0, 1.0, 0.0), tan, 0.022, 0.042, 0.036)
+        # Machined bolt head on outer gusset
+        b_p0 = vec_add(g_c, vec_scale(rad, 0.018))
+        b_p1 = vec_add(g_c, vec_scale(rad, 0.030))
+        add_tube_between(ribs, b_p0, b_p1, 0.009, segments=6, cap=True)
+
+    # Rear machined pocketed waffle stiffening ribs on back face of left & right legs
+    for s_t in (-1.0, 1.0):
+        # Outer & inner longitudinal leg flange ribs
+        for t_b, t_t in ((0.185, 0.072), (0.125, 0.042)):
+            p_b = vec_add(eval_ring_pt(0.05, s_t * t_b, +1.0), vec_scale(n_out, 0.004))
+            p_t = vec_add(eval_ring_pt(0.76, s_t * t_t, +1.0), vec_scale(n_out, 0.004))
+            add_tube_between(ribs, p_b, p_t, 0.0055, segments=6, cap=True)
+        # 4 transverse waffle cross-ribs creating recessed pockets along each leg
+        for u_cross in (0.14, 0.32, 0.50, 0.68):
+            frac = (u_cross - 0.05) / 0.71
+            t_out_c = s_t * (0.185 + (0.072 - 0.185) * frac)
+            t_in_c = s_t * (0.125 + (0.042 - 0.125) * frac)
+            pc0 = vec_add(eval_ring_pt(u_cross, t_out_c, +1.0), vec_scale(n_out, 0.004))
+            pc1 = vec_add(eval_ring_pt(u_cross, t_in_c, +1.0), vec_scale(n_out, 0.004))
+            add_tube_between(ribs, pc0, pc1, 0.005, segments=6, cap=True)
+
+
+def add_siemens_star_target(
+    black_mesh: TriMesh,
+    white_mesh: TriMesh,
+    center_y: float,
+    radius: float,
+    thickness: float,
+) -> None:
+    """Adds an 8-sector alternating black/white Siemens-star docking target centered at [0, y, 0]."""
+    y0 = center_y - 0.5 * thickness
+    y1 = center_y + 0.5 * thickness
+    sub_segs = 4  # 4 radial facets per 45 deg sector -> 32-gon smooth circle
+    for sector in range(8):
+        target = black_mesh if (sector % 2 == 0) else white_mesh
+        a_start = sector * (math.pi / 4.0)
+        a_end = (sector + 1) * (math.pi / 4.0)
+        c_bot = (0.0, y0, 0.0)
+        c_top = (0.0, y1, 0.0)
+        for s in range(sub_segs):
+            a0 = a_start + (a_end - a_start) * (s / sub_segs)
+            a1 = a_start + (a_end - a_start) * ((s + 1) / sub_segs)
+            p0b = (radius * math.cos(a0), y0, radius * math.sin(a0))
+            p1b = (radius * math.cos(a1), y0, radius * math.sin(a1))
+            p0t = (radius * math.cos(a0), y1, radius * math.sin(a0))
+            p1t = (radius * math.cos(a1), y1, radius * math.sin(a1))
+            add_oriented_tri(target, c_bot, p0b, p1b, (0.0, -1.0, 0.0))
+            add_oriented_tri(target, c_top, p1t, p0t, (0.0, 1.0, 0.0))
+            am = 0.5 * (a0 + a1)
+            add_oriented_quad(target, p0b, p0t, p1t, p1b, (math.cos(am), 0.0, math.sin(am)))
+        # Radial dividing walls at sector boundaries so each wedge is watertight
+        for ab, side_s in ((a_start, -1.0), (a_end, 1.0)):
+            ca, sa = math.cos(ab), math.sin(ab)
+            n_wall = (side_s * sa, 0.0, -side_s * ca)
+            pb = (radius * ca, y0, radius * sa)
+            pt = (radius * ca, y1, radius * sa)
+            add_oriented_quad(target, c_bot, c_top, pt, pb, n_wall)
+
+
+def build_scm(meshes: dict[str, tuple[str, TriMesh]]) -> None:
+    """Builds high-fidelity NASA STS-125 Soft Capture Mechanism (/HST/SCM)."""
+    r_pitch = 0.686
+
+    # 1. CaptureRing (MatScmWhiteThermal): 54" open LIDS passive docking ring (y = 0.14..0.24 m)
+    cap_ring = TriMesh()
+    add_y_revolved_profile(
+        cap_ring,
+        [
+            (0.605, 0.148),
+            (0.613, 0.140),
+            (0.767, 0.140),
+            (0.775, 0.148),
+            (0.775, 0.215),
+            (0.762, 0.220),
+            (0.762, 0.240),
+            (0.605, 0.240),
+        ],
+        segments=64,
     )
-    meshes["SCM/OuterRingKapton"] = ("MatGoldKapton", outer_kapton)
+    # 3 white outer radial alignment index tab housings at 0, 120, 240 deg
+    for ang_deg in (0.0, 120.0, 240.0):
+        ang = math.radians(ang_deg)
+        ca, sa = math.cos(ang), math.sin(ang)
+        rad = (ca, 0.0, sa)
+        tan = (-sa, 0.0, ca)
+        add_oriented_box(cap_ring, (0.785 * ca, 0.195, 0.785 * sa), rad, (0.0, 1.0, 0.0), tan, 0.026, 0.055, 0.032)
+    meshes["SCM/CaptureRing"] = ("MatScmWhiteThermal", cap_ring)
 
-    # 4. BerthingClamps & BerthingClampCovers: 3 radial clamp jaws gripping aft bulkhead pins (90, 210, 330 deg)
+    # 2. StrikerPlates (MatScmMachinedAl): 3 circular 200-lbf striker pads at 30, 150, 270 deg
+    strikers = TriMesh()
+    for ang_deg in (30.0, 150.0, 270.0):
+        ang = math.radians(ang_deg)
+        c_pad = (r_pitch * math.cos(ang), 0.138, r_pitch * math.sin(ang))
+        add_disk_y(strikers, c_pad, 0.055, 0.136, 0.142, segments=24)
+        add_disk_y(strikers, c_pad, 0.044, 0.134, 0.1365, segments=24)
+    meshes["SCM/StrikerPlates"] = ("MatScmMachinedAl", strikers)
+
+    # 3. RingFastenerBores (MatDarkAnodized): 3 pairs of dual bore collars + outer index inserts
+    bores = TriMesh()
+    for ang_deg in (350.0, 110.0, 230.0):
+        for d_r in (-0.020, 0.020):
+            ang = math.radians(ang_deg)
+            rr = r_pitch + d_r
+            add_disk_y(bores, (rr * math.cos(ang), 0.139, rr * math.sin(ang)), 0.011, 0.138, 0.142, segments=12)
+    for ang_deg in (0.0, 120.0, 240.0):
+        ang = math.radians(ang_deg)
+        ca, sa = math.cos(ang), math.sin(ang)
+        rad = (ca, 0.0, sa)
+        tan = (-sa, 0.0, ca)
+        add_oriented_box(bores, (0.808 * ca, 0.195, 0.808 * sa), rad, (0.0, 1.0, 0.0), tan, 0.010, 0.038, 0.020)
+    meshes["SCM/RingFastenerBores"] = ("MatDarkAnodized", bores)
+
+    # 4. GuidePetals (MatScmWhiteThermal) & GuidePetalRibs (MatScmMachinedAl): 60, 180, 300 deg
+    petals = TriMesh()
+    petal_ribs = TriMesh()
+    for ang_deg in (60.0, 180.0, 300.0):
+        add_hollow_v_petal(petals, petal_ribs, ang_deg)
+    meshes["SCM/GuidePetals"] = ("MatScmWhiteThermal", petals)
+    meshes["SCM/GuidePetalRibs"] = ("MatScmMachinedAl", petal_ribs)
+
+    # 5. OuterRing (MatScmWhiteThermal): open internal triangular / Y-truss sub-frame (y = 0.24..0.55 m)
+    outer = TriMesh()
+    # Thin aft structural ring behind CaptureRing (open center, r = 0.63..0.765)
+    add_y_annulus(outer, 0.240, 0.278, 0.625, 0.765, segments=48)
+    # 3 open chordal bulkhead adapter beams at ~72" (R = 0.915 m) forming triangular sub-frame
+    for k in range(3):
+        a0 = math.radians(90.0 + k * 120.0)
+        a1 = math.radians(90.0 + (k + 1) * 120.0)
+        p0 = (0.915 * math.cos(a0), 0.525, 0.915 * math.sin(a0))
+        p1 = (0.915 * math.cos(a1), 0.525, 0.915 * math.sin(a1))
+        beam_dir = vec_norm(vec_sub(p1, p0))
+        beam_out = vec_norm(vec_cross((0.0, 1.0, 0.0), beam_dir))
+        if vec_dot(beam_out, vec_add(p0, p1)) < 0.0:
+            beam_out = vec_scale(beam_out, -1.0)
+        beam_mid = vec_scale(vec_add(p0, p1), 0.5)
+        beam_len = math.sqrt(vec_dot(vec_sub(p1, p0), vec_sub(p1, p0)))
+        # Top & bottom flanged C-channel chords with lightening gaps
+        for y_c in (0.485, 0.555):
+            add_oriented_box(outer, (beam_mid[0], y_c, beam_mid[2]), beam_dir, (0.0, 1.0, 0.0), beam_out, 0.44 * beam_len, 0.016, 0.036)
+        # Web posts dividing chordal beam into open truss bays
+        for frac in (-0.32, -0.10, 0.10, 0.32):
+            wp = vec_add(beam_mid, vec_scale(beam_dir, frac * beam_len))
+            add_oriented_box(outer, (wp[0], 0.520, wp[2]), beam_dir, (0.0, 1.0, 0.0), beam_out, 0.022, 0.032, 0.032)
+
+    # 3 Y-truss riser arms at 90, 210, 330 deg connecting CaptureRing to 72" footprint + clamps
+    for ang_deg in (90.0, 210.0, 330.0):
+        ang = math.radians(ang_deg)
+        ca, sa = math.cos(ang), math.sin(ang)
+        rad = (ca, 0.0, sa)
+        tan = (-sa, 0.0, ca)
+        # Twin side flanged box-beam chords with recessed lightening cutouts (r = 0.67..1.14, y = 0.25..0.56)
+        for s_t in (-0.075, 0.075):
+            c_bot = vec_add((0.90 * ca, 0.275, 0.90 * sa), vec_scale(tan, s_t))
+            c_top = vec_add((0.92 * ca, 0.545, 0.92 * sa), vec_scale(tan, s_t))
+            add_oriented_box(outer, c_bot, rad, (0.0, 1.0, 0.0), tan, 0.22, 0.018, 0.020)
+            add_oriented_box(outer, c_top, rad, (0.0, 1.0, 0.0), tan, 0.24, 0.020, 0.022)
+            for rr in (0.71, 0.88, 1.08):
+                add_oriented_box(outer, vec_add((rr * ca, 0.41, rr * sa), vec_scale(tan, s_t)), rad, (0.0, 1.0, 0.0), tan, 0.024, 0.135, 0.020)
+        # Inner aft cross-rib bridging left/right chords at r=0.72 and r=1.10
+        add_oriented_box(outer, (0.71 * ca, 0.28, 0.71 * sa), rad, (0.0, 1.0, 0.0), tan, 0.040, 0.025, 0.095)
+        add_oriented_box(outer, (1.10 * ca, 0.52, 1.10 * sa), rad, (0.0, 1.0, 0.0), tan, 0.045, 0.045, 0.095)
+        # Diagonal Y-truss struts from CaptureRing back face (±26 deg) to outer riser node
+        for d_ang in (-26.0, 26.0):
+            a_s = math.radians(ang_deg + d_ang)
+            p_ring = (0.70 * math.cos(a_s), 0.265, 0.70 * math.sin(a_s))
+            p_node = vec_add((0.92 * ca, 0.520, 0.92 * sa), vec_scale(tan, 0.065 if d_ang > 0 else -0.065))
+            add_tube_between(outer, p_ring, p_node, 0.022, segments=10, cap=True)
+    meshes["SCM/OuterRing"] = ("MatScmWhiteThermal", outer)
+
+    # 6. BerthingClamps (MatScmWhiteThermal) & BerthingClampHardware (MatScmMachinedAl)
     clamps = TriMesh()
-    clamp_covers = TriMesh()
+    clamp_hw = TriMesh()
     for ang_deg in (90.0, 210.0, 330.0):
         ang = math.radians(ang_deg)
         ca, sa = math.cos(ang), math.sin(ang)
         rad = (ca, 0.0, sa)
         tan = (-sa, 0.0, ca)
         up = (0.0, 1.0, 0.0)
-        # Main machined titanium clamp housing gripping pin at r=1.38, y=0.54..0.68
-        add_oriented_box(clamps, (1.30 * ca, 0.56, 1.30 * sa), rad, up, tan, 0.14, 0.06, 0.085)
-        # Dual clamp jaw fingers reaching forward over aft bulkhead berthing pin
-        for s_t in (-0.055, 0.055):
-            jc = vec_add((1.38 * ca, 0.62, 1.38 * sa), vec_scale(tan, s_t))
-            add_oriented_box(clamps, jc, rad, up, tan, 0.075, 0.055, 0.022)
-        # Cylindrical berthing pin captured inside the clamp jaws
-        p_pin0 = vec_add((1.40 * ca, 0.635, 1.40 * sa), vec_scale(tan, -0.095))
-        p_pin1 = vec_add((1.40 * ca, 0.635, 1.40 * sa), vec_scale(tan, +0.095))
-        add_tube_between(clamps, p_pin0, p_pin1, 0.022, segments=10)
-        # Gold Kapton MLI actuator cover inboard of clamp
-        add_oriented_box(clamp_covers, (1.08 * ca, 0.50, 1.08 * sa), rad, up, tan, 0.11, 0.065, 0.095)
-    meshes["SCM/BerthingClamps"] = ("MatTitaniumMachined", clamps)
-    meshes["SCM/BerthingClampCovers"] = ("MatGoldKapton", clamp_covers)
+        # Sculpted white clamp housing & riser saddle (r = 1.13..1.31, y = 0.42..0.59)
+        add_oriented_box(clamps, (1.20 * ca, 0.495, 1.20 * sa), rad, up, tan, 0.085, 0.072, 0.082)
+        for s_t in (-0.065, 0.065):
+            # Bear-claw jaw cheeks reaching toward aft bulkhead pin
+            add_oriented_box(clamps, vec_add((1.28 * ca, 0.555, 1.28 * sa), vec_scale(tan, s_t)), rad, up, tan, 0.068, 0.048, 0.020)
+            # Machined metal jaw fingers & clevis saddle gripping pin
+            add_oriented_box(clamp_hw, vec_add((1.31 * ca, 0.575, 1.31 * sa), vec_scale(tan, s_t * 0.78)), rad, up, tan, 0.042, 0.032, 0.014)
+        # Captured cylindrical FSS berthing pin (r = 1.30, y = 0.565)
+        p_pin0 = vec_add((1.30 * ca, 0.565, 1.30 * sa), vec_scale(tan, -0.105))
+        p_pin1 = vec_add((1.30 * ca, 0.565, 1.30 * sa), vec_scale(tan, +0.105))
+        add_tube_between(clamp_hw, p_pin0, p_pin1, 0.021, segments=12, cap=True)
+        # Bulkhead foot pads (y = 0.575..0.605) + hex EVA drive bolt boss
+        add_oriented_box(clamp_hw, (1.26 * ca, 0.590, 1.26 * sa), rad, up, tan, 0.055, 0.016, 0.088)
+        b_p0 = (1.16 * ca, 0.420, 1.16 * sa)
+        b_p1 = (1.21 * ca, 0.375, 1.21 * sa)
+        add_tube_between(clamp_hw, b_p0, b_p1, 0.022, segments=6, cap=True)
+        # Actuator linkage rod
+        add_tube_between(clamp_hw, (1.12 * ca, 0.47, 1.12 * sa), (1.28 * ca, 0.54, 1.28 * sa), 0.014, segments=8, cap=True)
+    meshes["SCM/BerthingClamps"] = ("MatScmWhiteThermal", clamps)
+    meshes["SCM/BerthingClampHardware"] = ("MatScmMachinedAl", clamp_hw)
 
-    # 5. CaptureRing: D = 1.27 m (R = 0.635 m, y = 0.04..0.28 m) + 12 perimeter capture latch housings
-    cap_ring = TriMesh()
-    add_y_revolved_profile(
-        cap_ring,
+    # 7. HarnessRouting (MatScmWhiteThermal) & SilverMliBox (MatSilverMliFoil)
+    mli_box = TriMesh()
+    ang_box = math.radians(317.0)
+    cb, sb = math.cos(ang_box), math.sin(ang_box)
+    add_crinkled_box(
+        mli_box,
+        (1.04 * cb, 0.465, 1.04 * sb),
+        (cb, 0.0, sb),
+        (0.0, 1.0, 0.0),
+        (-sb, 0.0, cb),
+        hu=0.085,
+        hv=0.095,
+        hw=0.115,
+        amp=0.007,
+        div=6,
+    )
+    meshes["SCM/SilverMliBox"] = ("MatSilverMliFoil", mli_box)
+
+    harness = TriMesh()
+    # Dual corrugated harness conduits from 317 deg silver MLI box to CaptureRing & 330 deg clamp
+    add_curved_conduit(
+        harness,
         [
-            (0.555, 0.045),
-            (0.620, 0.045),
-            (0.635, 0.065),
-            (0.635, 0.28),
-            (0.555, 0.28),
+            (0.98 * cb, 0.42, 0.98 * sb),
+            (0.86 * math.cos(math.radians(312.0)), 0.36, 0.86 * math.sin(math.radians(312.0))),
+            (0.75 * math.cos(math.radians(305.0)), 0.27, 0.75 * math.sin(math.radians(305.0))),
         ],
-        segments=48,
+        radius=0.015,
+        segments=8,
+        corrugated=True,
     )
-    for k in range(12):
-        ang = math.radians(k * 30.0 + 15.0)
-        ca, sa = math.cos(ang), math.sin(ang)
-        rad = (ca, 0.0, sa)
-        tan = (-sa, 0.0, ca)
-        add_oriented_box(cap_ring, (0.615 * ca, 0.12, 0.615 * sa), rad, (0.0, 1.0, 0.0), tan, 0.036, 0.075, 0.032)
-    meshes["SCM/CaptureRing"] = ("MatTitaniumMachined", cap_ring)
-
-    # 6. CaptureSeal & MechanismWell (dark anodized elastomer seal + recessed well + actuator struts)
-    well = TriMesh()
-    # Dark elastomer seal on capture rim
-    add_y_annulus(well, 0.038, 0.052, 0.558, 0.592, segments=48)
-    # Recessed mechanism well walls and aft closure plate (closing HST aft center cleanly)
-    add_y_annulus(well, 0.24, 0.56, 0.555, 0.580, segments=40)
-    add_y_annulus(well, 0.16, 0.56, 0.745, 0.778, segments=40)
-    add_y_frustum(well, 0.48, 0.775, 0.58, 0.775, segments=40, cap_bottom=True, cap_top=True)
-    # Central damper / avionics canister inside well
-    add_y_frustum(well, 0.36, 0.26, 0.50, 0.30, segments=24, cap_bottom=True, cap_top=True)
-    # 6 radial actuator jackscrew struts inside mechanism well
-    for k in range(6):
-        ang = math.radians(k * 60.0)
-        ca, sa = math.cos(ang), math.sin(ang)
-        add_tube_between(well, (0.58 * ca, 0.28, 0.58 * sa), (0.74 * ca, 0.44, 0.74 * sa), 0.020, segments=8)
-        add_tube_between(well, (0.29 * ca, 0.42, 0.29 * sa), (0.56 * ca, 0.48, 0.56 * sa), 0.018, segments=8)
-    meshes["SCM/MechanismWell"] = ("MatDarkAnodized", well)
-
-    # 7. CaptureHarness: circumferential gold Kapton sensor harness ring around capture ring
-    cap_harness = TriMesh()
-    add_quilted_cylinder(
-        cap_harness,
-        0.19,
-        0.27,
-        0.642,
-        0.642,
-        segs_u=40,
-        segs_v=4,
-        offset_fn=lambda t, y: kapton_offset(t, y, 0.0035),
-        cap_bottom=True,
-        cap_top=True,
+    add_curved_conduit(
+        harness,
+        [
+            (1.02 * cb, 0.48, 1.02 * sb),
+            (0.90 * math.cos(math.radians(322.0)), 0.42, 0.90 * math.sin(math.radians(322.0))),
+            (0.76 * math.cos(math.radians(326.0)), 0.27, 0.76 * math.sin(math.radians(326.0))),
+        ],
+        radius=0.013,
+        segments=8,
+        corrugated=True,
     )
-    meshes["SCM/CaptureHarness"] = ("MatGoldKapton", cap_harness)
+    # Conduits along 90 deg and 210 deg riser arms
+    for ang_deg in (90.0, 210.0):
+        a0 = math.radians(ang_deg + 4.0)
+        a1 = math.radians(ang_deg + 10.0)
+        add_curved_conduit(
+            harness,
+            [
+                (1.16 * math.cos(a0), 0.54, 1.16 * math.sin(a0)),
+                (0.95 * math.cos(a1), 0.46, 0.95 * math.sin(a1)),
+                (0.75 * math.cos(a1), 0.27, 0.75 * math.sin(a1)),
+            ],
+            radius=0.014,
+            segments=8,
+            corrugated=True,
+        )
+    meshes["SCM/HarnessRouting"] = ("MatScmWhiteThermal", harness)
 
-    # 8. GuidePetals (3 prominent thick beveled inward-slanted LIDS petals at 30, 150, 270 deg down to y=0.0)
-    petals = TriMesh()
-    wear_strips = TriMesh()
-    for k in range(3):
-        ang = math.radians(k * 120.0 + 30.0)
+    # 8. OpticalTargetBridge (MatScmWhiteThermal), OpticalTarget (MatOptTargetBlack), OpticalTargetWhite (MatOptTargetWhite)
+    opt_bridge = TriMesh()
+    # Open white Y-bridge inside CaptureRing (y = 0.30..0.39 m) leaving open sightlines
+    for ang_deg in (90.0, 210.0, 330.0):
+        ang = math.radians(ang_deg)
         ca, sa = math.cos(ang), math.sin(ang)
-        rad = (ca, 0.0, sa)
-        tan = (-sa, 0.0, ca)
-        # Petal base anchored on CaptureRing (y=0.25, r=0.618), tip reaching y=0.00 inward at r=0.548
-        r_b_out, r_b_in = 0.635, 0.585
-        r_t_out, r_t_in = 0.562, 0.520
-        hw_b, hw_t = 0.155, 0.092
-        bev_t = 0.022
+        p_arm_in = (0.04 * ca, 0.345, 0.04 * sa)
+        p_arm_out = (0.615 * ca, 0.275, 0.615 * sa)
+        add_tube_between(opt_bridge, p_arm_in, p_arm_out, 0.022, segments=8, cap=True)
+    add_box(opt_bridge, -0.095, 0.095, 0.320, 0.385, -0.095, 0.095)
+    meshes["SCM/OpticalTargetBridge"] = ("MatScmWhiteThermal", opt_bridge)
 
-        def pt(r: float, y: float, t_off: float) -> Vec3:
-            return (r * ca + t_off * tan[0], y, r * sa + t_off * tan[2])
-
-        # Outer face (with beveled side edges)
-        ob0 = pt(r_b_out, 0.25, -hw_b)
-        ob1 = pt(r_b_out, 0.25, +hw_b)
-        ot1 = pt(r_t_out, 0.015, +hw_t)
-        ot0 = pt(r_t_out, 0.015, -hw_t)
-        ot_tip0 = pt(r_t_out - 0.014, 0.0, -(hw_t - bev_t))
-        ot_tip1 = pt(r_t_out - 0.014, 0.0, +(hw_t - bev_t))
-        # Inner face
-        ib0 = pt(r_b_in, 0.25, -hw_b * 0.90)
-        ib1 = pt(r_b_in, 0.25, +hw_b * 0.90)
-        it1 = pt(r_t_in, 0.015, +hw_t * 0.85)
-        it0 = pt(r_t_in, 0.015, -hw_t * 0.85)
-        it_tip0 = pt(r_t_in + 0.008, 0.0, -(hw_t * 0.85 - bev_t * 0.7))
-        it_tip1 = pt(r_t_in + 0.008, 0.0, +(hw_t * 0.85 - bev_t * 0.7))
-
-        # Outer face quads (viewed from outside +rad)
-        petals.add_quad(ob0, ob1, ot1, ot0)
-        petals.add_quad(ot0, ot1, ot_tip1, ot_tip0)
-        # Inner face quads (viewed from inside -rad)
-        petals.add_quad(ib0, it0, it1, ib1)
-        petals.add_quad(it0, it_tip0, it_tip1, it1)
-        # Side bevels
-        petals.add_quad(ob0, ot0, it0, ib0)
-        petals.add_quad(ot0, ot_tip0, it_tip0, it0)
-        petals.add_quad(ob1, ib1, it1, ot1)
-        petals.add_quad(ot1, it1, it_tip1, ot_tip1)
-        # Tip flat at y=0 & base cap at y=0.25
-        petals.add_quad(ot_tip0, ot_tip1, it_tip1, it_tip0)
-        petals.add_quad(ob0, ib0, ib1, ob1)
-
-        # Side gusset ribs bracing the outer face down to the capture ring
-        for s_t in (-0.095, 0.095):
-            g_b0 = pt(r_b_out + 0.032, 0.25, s_t)
-            g_t0 = pt(r_t_out * 0.35 + r_b_out * 0.65, 0.14, s_t)
-            g_in = pt(r_b_out - 0.01, 0.25, s_t)
-            g_off = vec_scale(tan, 0.010)
-            petals.add_tri(vec_sub(g_b0, g_off), vec_sub(g_in, g_off), vec_sub(g_t0, g_off))
-            petals.add_tri(vec_add(g_b0, g_off), vec_add(g_t0, g_off), vec_add(g_in, g_off))
-            petals.add_quad(vec_sub(g_b0, g_off), vec_sub(g_t0, g_off), vec_add(g_t0, g_off), vec_add(g_b0, g_off))
-
-        # Dark anodized inner wear strips (2 strips per petal)
-        for s_t in (-0.042, 0.042):
-            p_ws_b = pt(r_b_in - 0.004, 0.23, s_t)
-            p_ws_t = pt(r_t_in - 0.004, 0.025, s_t * 0.72)
-            ws_dir = vec_sub(p_ws_b, p_ws_t)
-            ws_len = math.sqrt(vec_dot(ws_dir, ws_dir))
-            ws_u = vec_scale(ws_dir, 1.0 / ws_len)
-            ws_n = vec_norm(vec_cross(ws_u, tan))
+    opt_black = TriMesh()
+    opt_white = TriMesh()
+    # Triangular optical alignment baffle mounted on cross-bridge (y = 0.26..0.38 m)
+    # Left & right angled black baffle wings meeting at central spine
+    for sx in (-1.0, 1.0):
+        # Angled wedge wing spanning |x| = 0.02..0.24, z = -0.11..0.11, y = 0.265..0.375
+        add_oriented_box(
+            opt_black,
+            (sx * 0.115, 0.320, -0.015),
+            vec_norm((sx * 0.92, 0.0, 0.39)),
+            (0.0, 1.0, 0.0),
+            vec_norm((-sx * 0.39, 0.0, 0.92)),
+            0.125,
+            0.036,
+            0.022,
+        )
+        # White outer wing trim & angled calibration hash tick marks on -Y face
+        add_oriented_box(
+            opt_white,
+            (sx * 0.125, 0.320, -0.040),
+            vec_norm((sx * 0.92, 0.0, 0.39)),
+            (0.0, 1.0, 0.0),
+            vec_norm((-sx * 0.39, 0.0, 0.92)),
+            0.130,
+            0.026,
+            0.008,
+        )
+        for ti in range(6):
+            frac = -0.65 + 1.30 * (ti / 5.0)
+            tx = sx * (0.115 + frac * 0.095 * 0.92)
+            tz = -0.015 + frac * 0.095 * 0.39
             add_oriented_box(
-                wear_strips,
-                vec_scale(vec_add(p_ws_b, p_ws_t), 0.5),
-                ws_n,
-                ws_u,
-                tan,
-                0.006,
-                ws_len * 0.5,
-                0.014,
+                opt_white,
+                (tx, 0.281, tz),
+                vec_norm((sx * 0.92, 0.0, 0.39)),
+                (0.0, 1.0, 0.0),
+                vec_norm((-sx * 0.39, 0.0, 0.92)),
+                0.007,
+                0.004,
+                0.024,
             )
-    meshes["SCM/GuidePetals"] = ("MatTitaniumMachined", petals)
-    meshes["SCM/GuidePetalWearStrips"] = ("MatDarkAnodized", wear_strips)
+    # Central black baffle body + slender axial standoff post (r = 0.012, y = 0.183..0.340)
+    add_box(opt_black, -0.085, 0.085, 0.285, 0.355, -0.045, 0.125)
+    add_tube_between(opt_black, (0.0, 0.183, 0.0), (0.0, 0.340, 0.0), 0.012, segments=14, cap=True)
+    # Circular 8-sector alternating black/white Siemens-star docking target (D = 0.19 m at y = 0.180 m)
+    add_siemens_star_target(opt_black, opt_white, center_y=0.180, radius=0.095, thickness=0.006)
+    meshes["SCM/OpticalTarget"] = ("MatOptTargetBlack", opt_black)
+    meshes["SCM/OpticalTargetWhite"] = ("MatOptTargetWhite", opt_white)
 
-    # 9. RnsRetroreflectors: 3 angled multi-prism corner-cube clusters (60, 180, 300 deg)
+    # 9. RnsRetroreflectors (MatDarkAnodized) & RnsPrisms (MatOpticalGlass): 0, 120, 240 deg
     retro_housings = TriMesh()
-    retro_glass = TriMesh()
-    for k in range(3):
-        ang = math.radians(k * 120.0 + 60.0)
+    retro_prisms = TriMesh()
+    for ang_deg in (0.0, 120.0, 240.0):
+        ang = math.radians(ang_deg)
         ca, sa = math.cos(ang), math.sin(ang)
-        rad = (ca, 0.0, sa)
         tan = (-sa, 0.0, ca)
-        # Canted slightly outward & aft (-Y)
-        aim_y = vec_norm((-0.26 * ca, -0.965, -0.26 * sa))
+        aim_y = vec_norm((-0.24 * ca, -0.970, -0.24 * sa))
         aim_r = vec_norm(vec_cross(aim_y, tan))
-        base_c = (0.855 * ca, 0.065, 0.855 * sa)
-        add_oriented_box(retro_housings, base_c, aim_r, aim_y, tan, 0.048, 0.042, 0.072)
-        # 3 corner-cube optical glass prisms mounted on the aft face of each housing
-        for t_off in (-0.042, 0.0, 0.042):
-            pc = vec_add(vec_add(base_c, vec_scale(aim_y, 0.040)), vec_scale(tan, t_off))
+        base_c = (0.855 * ca, 0.175, 0.855 * sa)
+        add_oriented_box(retro_housings, base_c, aim_r, aim_y, tan, 0.044, 0.036, 0.070)
+        # Bracket tying housing to CaptureRing outer wall
+        add_oriented_box(retro_housings, (0.805 * ca, 0.215, 0.805 * sa), (ca, 0.0, sa), (0.0, 1.0, 0.0), tan, 0.038, 0.024, 0.055)
+        for t_off in (-0.040, 0.0, 0.040):
+            pc = vec_add(vec_add(base_c, vec_scale(aim_y, 0.035)), vec_scale(tan, t_off))
             add_tube_between(
-                retro_glass,
-                vec_add(pc, vec_scale(aim_y, -0.006)),
-                vec_add(pc, vec_scale(aim_y, 0.014)),
-                0.016,
+                retro_prisms,
+                vec_add(pc, vec_scale(aim_y, -0.004)),
+                vec_add(pc, vec_scale(aim_y, 0.015)),
+                0.015,
                 segments=6,
                 cap=True,
             )
-    meshes["SCM/RnsRetroreflectorHousings"] = ("MatDarkAnodized", retro_housings)
-    meshes["SCM/RnsRetroreflectors"] = ("MatRetroreflectorGlass", retro_glass)
+    meshes["SCM/RnsRetroreflectors"] = ("MatDarkAnodized", retro_housings)
+    meshes["SCM/RnsPrisms"] = ("MatOpticalGlass", retro_prisms)
 
-    # 10. OpticalTarget (high-contrast white plate + dark crosshair facing -Y at +X)
-    opt_plate = TriMesh()
-    opt_cross = TriMesh()
-    add_box(opt_plate, 0.77, 0.93, 0.032, 0.052, -0.08, 0.08)
-    # Dark anodized mounting bracket & raised crosshair + fiducial pin facing -Y
-    add_box(opt_cross, 0.79, 0.91, 0.052, 0.14, -0.035, 0.035)
-    add_box(opt_cross, 0.785, 0.915, 0.024, 0.034, -0.010, 0.010)
-    add_box(opt_cross, 0.840, 0.860, 0.024, 0.034, -0.065, 0.065)
-    add_tube_between(opt_cross, (0.85, 0.032, 0.0), (0.85, 0.008, 0.0), 0.011, segments=10)
-    meshes["SCM/OpticalTarget"] = ("MatRadiatorWhite", opt_plate)
-    meshes["SCM/OpticalTargetCrosshair"] = ("MatDarkAnodized", opt_cross)
+    # 10. AftBulkheadDetails: mounted flush on HST -V1 aft bulkhead (y = 0.580..0.608 m, R < 2.10 m)
+    bh_metal = TriMesh()
+    bh_dark = TriMesh()
+    bh_kapton = TriMesh()
+    bh_conduit = TriMesh()
+
+    # 2 circular screened aft vent ports (r = 0.32 m) at 250 deg and 298 deg (r_center = 1.58 m -> max R = 1.90 m)
+    for ang_deg in (250.0, 298.0):
+        ang = math.radians(ang_deg)
+        vx, vz = 1.58 * math.cos(ang), 1.58 * math.sin(ang)
+        # Outer metallic rim ring (r_in=0.295, r_out=0.320, y=0.580..0.605)
+        segs = 32
+        for i in range(segs):
+            a0 = 2.0 * math.pi * i / segs
+            a1 = 2.0 * math.pi * (i + 1) / segs
+            c0, s0, c1, s1 = math.cos(a0), math.sin(a0), math.cos(a1), math.sin(a1)
+            ri, ro = 0.295, 0.320
+            yb, yt = 0.580, 0.605
+            p_ob0, p_ob1 = (vx + ro * c0, yb, vz + ro * s0), (vx + ro * c1, yb, vz + ro * s1)
+            p_ot0, p_ot1 = (vx + ro * c0, yt, vz + ro * s0), (vx + ro * c1, yt, vz + ro * s1)
+            p_ib0, p_ib1 = (vx + ri * c0, yb, vz + ri * s0), (vx + ri * c1, yb, vz + ri * s1)
+            p_it0, p_it1 = (vx + ri * c0, yt, vz + ri * s0), (vx + ri * c1, yt, vz + ri * s1)
+            cm, sm = math.cos(0.5 * (a0 + a1)), math.sin(0.5 * (a0 + a1))
+            add_oriented_quad(bh_metal, p_ob0, p_ib0, p_ib1, p_ob1, (0.0, -1.0, 0.0))
+            add_oriented_quad(bh_metal, p_ob0, p_ot0, p_ot1, p_ob1, (cm, 0.0, sm))
+            add_oriented_quad(bh_metal, p_ib0, p_ib1, p_it1, p_it0, (-cm, 0.0, -sm))
+        # Dark recessed interior plate (y = 0.5825..0.5845, cleanly in front of 0.585 stiffening ring)
+        add_disk_y(bh_dark, (vx, 0.583, vz), 0.296, 0.5825, 0.5845, segments=28)
+        # Cross-hatched metallic vent screen bars (y = 0.5805..0.5825)
+        for off in (-0.21, -0.14, -0.07, 0.0, 0.07, 0.14, 0.21):
+            span = math.sqrt(max(0.01, 0.290 * 0.290 - off * off))
+            add_box(bh_metal, vx - span, vx + span, 0.5805, 0.5825, vz + off - 0.004, vz + off + 0.004)
+            add_box(bh_metal, vx + off - 0.004, vx + off + 0.004, 0.5805, 0.5825, vz - span, vz + span)
+
+    # Amber/gold Kapton seam strips across aft bulkhead (y = 0.594..0.602 m, R < 2.04 m)
+    for p0_xz, p1_xz, hw in (
+        ((-1.60, 0.85), (-0.42, -1.65), 0.048),
+        ((0.40, 1.72), (1.65, -0.82), 0.045),
+        ((-1.25, -1.25), (1.35, -1.15), 0.042),
+    ):
+        dx, dz = p1_xz[0] - p0_xz[0], p1_xz[1] - p0_xz[1]
+        l = math.hypot(dx, dz)
+        u_d = (dx / l, 0.0, dz / l)
+        w_d = (-dz / l, 0.0, dx / l)
+        c_s = (0.5 * (p0_xz[0] + p1_xz[0]), 0.598, 0.5 * (p0_xz[1] + p1_xz[1]))
+        add_oriented_box(bh_kapton, c_s, u_d, (0.0, 1.0, 0.0), w_d, 0.5 * l, 0.004, hw)
+
+    # Tangential external umbilical conduit rail + twin base connectors (-X/-Z quadrant)
+    u_p0 = (-1.62, 0.588, 0.82)
+    u_p1 = (-0.48, 0.588, -1.62)
+    u_dir = vec_norm(vec_sub(u_p1, u_p0))
+    u_perp = (-u_dir[2], 0.0, u_dir[0])
+    u_len = math.sqrt(vec_dot(vec_sub(u_p1, u_p0), vec_sub(u_p1, u_p0)))
+    u_mid = vec_scale(vec_add(u_p0, u_p1), 0.5)
+    add_oriented_box(bh_conduit, u_mid, u_dir, (0.0, 1.0, 0.0), u_perp, 0.5 * u_len, 0.008, 0.032)
+    for s_off in (-0.018, 0.018):
+        p_c0 = vec_add(u_p0, vec_scale(u_perp, s_off))
+        p_c1 = vec_add(u_p1, vec_scale(u_perp, s_off))
+        add_tube_between(bh_metal, (p_c0[0], 0.589, p_c0[2]), (p_c1[0], 0.589, p_c1[2]), 0.008, segments=8, cap=True)
+    # Twin cylindrical umbilical base connectors near u_p1
+    for s_c in (-0.055, 0.055):
+        c_pos = vec_add((-0.58, 0.592, -1.45), vec_scale(u_perp, s_c))
+        add_disk_y(bh_metal, c_pos, 0.028, 0.582, 0.606, segments=14)
+        add_disk_y(bh_conduit, c_pos, 0.018, 0.580, 0.583, segments=12)
+
+    # EVA U-bracket handrail above 330 deg silver MLI box (r ~ 1.66 m, y = 0.580..0.606 m)
+    hr_c = (1.36, 0.594, -0.94)
+    hr_u = vec_norm((0.94, 0.0, 1.36))
+    hr_v = vec_norm((-1.36, 0.0, 0.94))
+    for s_h in (-0.11, 0.11):
+        leg_c = vec_add(hr_c, vec_scale(hr_u, s_h))
+        add_oriented_box(bh_conduit, leg_c, hr_u, (0.0, 1.0, 0.0), hr_v, 0.012, 0.013, 0.032)
+    g0 = vec_add((1.36, 0.589, -0.94), vec_scale(hr_u, -0.12))
+    g1 = vec_add((1.36, 0.589, -0.94), vec_scale(hr_u, +0.12))
+    add_tube_between(bh_metal, g0, g1, 0.0085, segments=8, cap=True)
+
+    meshes["SCM/AftBulkheadDetails"] = ("MatScmMachinedAl", bh_metal)
+    meshes["SCM/AftBulkheadVents"] = ("MatDarkAnodized", bh_dark)
+    meshes["SCM/AftBulkheadKapton"] = ("MatGoldKapton", bh_kapton)
+    meshes["SCM/AftBulkheadConduit"] = ("MatDarkAnodized", bh_conduit)
 
 
 def build_aft_shroud(meshes: dict[str, tuple[str, TriMesh]]) -> None:
@@ -1629,6 +1999,12 @@ def generate_usda() -> tuple[str, dict[str, tuple[str, TriMesh]]]:
         ("MatPrimaryMirror", (0.88, 0.92, 0.96), 0.97, 0.05, None),
         ("MatHandrailGold", (0.92, 0.72, 0.14), 0.30, 0.40, None),
         ("MatRetroreflectorGlass", (0.80, 0.92, 1.0), 0.25, 0.05, (0.06, 0.10, 0.16)),
+        ("MatScmWhiteThermal", (0.86, 0.87, 0.89), 0.12, 0.38, None),
+        ("MatScmMachinedAl", (0.72, 0.74, 0.77), 0.78, 0.32, None),
+        ("MatOptTargetBlack", (0.03, 0.03, 0.035), 0.02, 0.70, None),
+        ("MatOptTargetWhite", (0.95, 0.96, 0.97), 0.02, 0.55, None),
+        ("MatSilverMliFoil", (0.82, 0.84, 0.87), 0.88, 0.24, None),
+        ("MatOpticalGlass", (0.80, 0.92, 1.0), 0.25, 0.05, (0.06, 0.10, 0.16)),
     ]
 
     out: list[str] = [
@@ -1663,20 +2039,25 @@ def generate_usda() -> tuple[str, dict[str, tuple[str, TriMesh]]]:
         ]
     )
     for prim in (
-        "OuterRing",
-        "OuterRingGussets",
-        "OuterRingKapton",
-        "BerthingClamps",
-        "BerthingClampCovers",
         "CaptureRing",
-        "MechanismWell",
-        "CaptureHarness",
+        "StrikerPlates",
+        "RingFastenerBores",
         "GuidePetals",
-        "GuidePetalWearStrips",
-        "RnsRetroreflectorHousings",
-        "RnsRetroreflectors",
+        "GuidePetalRibs",
+        "OuterRing",
+        "BerthingClamps",
+        "BerthingClampHardware",
+        "SilverMliBox",
+        "HarnessRouting",
+        "OpticalTargetBridge",
         "OpticalTarget",
-        "OpticalTargetCrosshair",
+        "OpticalTargetWhite",
+        "RnsRetroreflectors",
+        "RnsPrisms",
+        "AftBulkheadDetails",
+        "AftBulkheadVents",
+        "AftBulkheadKapton",
+        "AftBulkheadConduit",
     ):
         out.append(emit_mesh(prim, *meshes[f"SCM/{prim}"], "        "))
     out.extend(["    }", ""])

@@ -6,8 +6,8 @@
   "kind": "Spacecraft",
   "assets": {
     "assets/hst_sm4.usda": {
-      "sha256": "39a7e08c55f92062ba0e2ebd4929c120106da846bf58fc4471ca6cb575c579b8",
-      "size_bytes": 2532148
+      "sha256": "a89366dae637852efb644967fcf5da8aa278e0e01abd9c6d38822888c31bb0f9",
+      "size_bytes": 2946849
     }
   },
   "components": [

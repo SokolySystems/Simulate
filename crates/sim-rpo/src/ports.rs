@@ -4,6 +4,7 @@
 mod apas95;
 mod cdt_target;
 mod lids54;
+mod lids54_scm;
 mod mesh;
 mod spec;
 mod usda_geom;
