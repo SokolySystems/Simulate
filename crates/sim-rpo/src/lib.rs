@@ -17,8 +17,9 @@ pub use cw::{cw_state_transition_pos_vel, cw_two_impulse_transfer};
 pub use error::RpoError;
 pub use lvlh::{LvlhState, icrf_to_lvlh_frame, icrf_to_lvlh_relative, lvlh_to_icrf_relative};
 pub use ports::{
-    DockingPortEnvelope, DockingPortKind, DockingPortMount, PortContactCheck, generate_apas95_usda,
-    generate_cdt_standoff_target_usda, generate_lids54_active_usda,
+    DockingPortEnvelope, DockingPortKind, DockingPortMount, PortContactCheck,
+    generate_apas95_articulated_usda, generate_apas95_usda, generate_cdt_standoff_target_usda,
+    generate_lids54_active_articulated_usda, generate_lids54_active_usda,
     generate_lids54_passive_scm_usda,
 };
 pub use scenarios::{RpoScenarioKind, RpoScenarioResult, RpoScenarioSample, run_rpo_scenario};

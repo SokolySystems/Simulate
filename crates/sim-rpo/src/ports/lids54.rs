@@ -18,14 +18,44 @@ use super::usda_geom::{
 };
 
 const R_PITCH_M: f64 = 0.5 * LIDS_54_PITCH_DIAMETER_M;
+const DEFAULT_LIDS_RIGID_PETAL_DEG: f64 = 32.0;
 
 /// Generates a high-detail reusable `54"` (`1.3716 m`) LIDS Active OpenUSD `.usda` stage
 /// with `DockingReference` at `[0, 0, 0]`, `upAxis = "Y"`, and `metersPerUnit = 1`.
+///
+/// Guide petals remain fixed structural canted guides (`32 deg` nominal per IDSS/LIDS),
+/// while the `6`-DoF hexapod actuator slides the capture ring (`ring_stroke_m` in `0.0..=0.35`).
 #[must_use]
 pub fn generate_lids54_active_usda(
     prim_name: &str,
     ring_stroke_m: f64,
     petal_angle_deg: f64,
+) -> String {
+    build_lids54_active_usda(prim_name, ring_stroke_m, petal_angle_deg, 0.0)
+}
+
+/// Generates an articulated `54"` LIDS Active OpenUSD `.usda` stage driven by
+/// `ring_stroke_m` (`0.0..=0.35 m` rigid-barrel hexapod extension) and
+/// `hook_engage` (`0.0..=1.0` for the `12` perimeter hard-dock structural hooks).
+#[must_use]
+pub fn generate_lids54_active_articulated_usda(
+    prim_name: &str,
+    ring_stroke_m: f64,
+    hook_engage: f64,
+) -> String {
+    build_lids54_active_usda(
+        prim_name,
+        ring_stroke_m,
+        DEFAULT_LIDS_RIGID_PETAL_DEG,
+        hook_engage,
+    )
+}
+
+fn build_lids54_active_usda(
+    prim_name: &str,
+    ring_stroke_m: f64,
+    petal_angle_deg: f64,
+    hook_engage: f64,
 ) -> String {
     let root = sanitize_prim_name(prim_name, "Lids54Active");
     let stroke = if ring_stroke_m.is_finite() {
@@ -36,7 +66,12 @@ pub fn generate_lids54_active_usda(
     let petal_deg = if petal_angle_deg.is_finite() {
         petal_angle_deg.clamp(5.0, 65.0)
     } else {
-        28.0
+        DEFAULT_LIDS_RIGID_PETAL_DEG
+    };
+    let engage = if hook_engage.is_finite() {
+        hook_engage.clamp(0.0, 1.0)
+    } else {
+        0.0
     };
 
     let mut w = UsdaWriter::new(&root, "54-inch LIDS Active Docking Mechanism");
@@ -54,7 +89,7 @@ pub fn generate_lids54_active_usda(
         ],
     );
     w.emit_docking_reference();
-    emit_lids54_base_structure(&mut w, &root);
+    emit_lids54_base_structure(&mut w, &root, engage);
     emit_lids54_hexapod_struts(&mut w, &root, stroke);
     emit_lids54_capture_ring(&mut w, &root, stroke, petal_deg);
     emit_lids54_leds_and_targets(&mut w, &root);
@@ -91,7 +126,7 @@ pub fn generate_lids54_passive_scm_usda(prim_name: &str) -> String {
     w.finish()
 }
 
-fn emit_lids54_base_structure(w: &mut UsdaWriter, root: &str) {
+fn emit_lids54_base_structure(w: &mut UsdaWriter, root: &str, hook_engage: f64) {
     let mut collar = TriMeshBuilder::default();
     collar.add_revolved_profile(
         &[
@@ -119,6 +154,9 @@ fn emit_lids54_base_structure(w: &mut UsdaWriter, root: &str) {
     w.emit_mesh("GoldKaptonCollarSkirt", root, &MAT_GOLD_KAPTON, &skirt);
 
     let mut hooks = TriMeshBuilder::default();
+    let mut claws = TriMeshBuilder::default();
+    let claw_r = R_PITCH_M + 0.042 - 0.036 * hook_engage;
+    let claw_y = -0.022 + 0.038 * hook_engage;
     for idx in 0..12_u32 {
         let ang = f64::from(idx) * (core::f64::consts::TAU / 12.0);
         let (sa, ca) = libm::sincos(ang);
@@ -126,8 +164,21 @@ fn emit_lids54_base_structure(w: &mut UsdaWriter, root: &str) {
         let tan = DVec3::new(-sa, 0.0, ca);
         let c = rad * (R_PITCH_M + 0.045) + DVec3::new(0.0, -0.045, 0.0);
         hooks.add_oriented_box(c, rad, DVec3::Y, tan, 0.032, 0.040, 0.030);
+        let arm_base = rad * (R_PITCH_M + 0.045) + DVec3::new(0.0, -0.025, 0.0);
+        let arm_tip = rad * claw_r + DVec3::new(0.0, claw_y, 0.0);
+        claws.add_tube_between(arm_base, arm_tip, 0.010, 8);
+        claws.add_oriented_box(
+            arm_tip - rad * (0.012 * hook_engage),
+            rad,
+            DVec3::Y,
+            tan,
+            0.018,
+            0.010,
+            0.018,
+        );
     }
     w.emit_mesh("HardDockHookBoxes", root, &MAT_DARK_ANODIZED, &hooks);
+    w.emit_mesh("HardDockHookClaws", root, &MAT_TITANIUM, &claws);
 }
 
 fn emit_lids54_hexapod_struts(w: &mut UsdaWriter, root: &str, stroke_m: f64) {
@@ -137,6 +188,7 @@ fn emit_lids54_hexapod_struts(w: &mut UsdaWriter, root: &str, stroke_m: f64) {
     let y_top = stroke_m - 0.03;
     let r_base = R_PITCH_M + 0.06;
     let r_top = R_PITCH_M - 0.04;
+    let fixed_barrel_len_m = 0.20_f64;
 
     for pair in 0..3_u32 {
         let base_ang = (f64::from(pair) * 120.0).to_radians();
@@ -147,9 +199,13 @@ fn emit_lids54_hexapod_struts(w: &mut UsdaWriter, root: &str, stroke_m: f64) {
             let (s1, c1) = libm::sincos(a1);
             let p0 = DVec3::new(r_base * c0, y_base, r_base * s0);
             let p1 = DVec3::new(r_top * c1, y_top, r_top * s1);
-            let p_mid = p0.lerp(p1, 0.55);
-            struts.add_tube_between(p0, p_mid, 0.022, 10);
-            struts.add_tube_between(p_mid, p1, 0.015, 10);
+            let axis = (p1 - p0).normalize_or(DVec3::Y);
+            let total_len = libm::sqrt((p1 - p0).length_squared());
+            let barrel_len = fixed_barrel_len_m.min(total_len * 0.90);
+            let p_barrel = p0 + axis * barrel_len;
+            let p_rod_start = p0 + axis * (0.35 * barrel_len);
+            struts.add_tube_between(p0, p_barrel, 0.022, 10);
+            struts.add_tube_between(p_rod_start, p1, 0.014, 10);
             clevises.add_oriented_box(
                 p0,
                 DVec3::new(c0, 0.0, s0),
@@ -220,18 +276,19 @@ fn emit_lids54_capture_ring(w: &mut UsdaWriter, root: &str, stroke_m: f64, petal
             0.038,
             0.018,
         );
-        let ang_l = (f64::from(k) * 120.0 + 90.0).to_radians();
-        let (sl, cl) = libm::sincos(ang_l);
+        // Align active magnetic capture latches at 30, 150, 270 deg to mate 1:1 with
+        // HST passive SCM striker plates (`30, 150, 270 deg`).
+        let (sl, cl) = libm::sincos(ang_p);
         let rad = DVec3::new(cl, 0.0, sl);
         let tan = DVec3::new(-sl, 0.0, cl);
         latches.add_oriented_box(
-            rad * (R_PITCH_M - 0.03) + DVec3::new(0.0, 0.01, 0.0),
+            rad * (R_PITCH_M + 0.002) + DVec3::new(0.0, 0.004, 0.0),
             rad,
             DVec3::Y,
             tan,
-            0.045,
-            0.040,
-            0.055,
+            0.038,
+            0.034,
+            0.054,
         );
     }
     w.emit_mesh("GuidePetals", root, &MAT_TITANIUM, &petals);
