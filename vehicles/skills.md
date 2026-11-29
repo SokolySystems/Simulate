@@ -9,12 +9,12 @@ description: >-
   instrument packs and cockpit, closed-loop test flying against the source test
   card with a validation record, per-vehicle camera views, and photo alignment
   by camera resection for exterior and cockpit. Worked examples: vehicles/p38g,
-  vehicles/c172s, vehicles/c172p.
+  vehicles/c172s, vehicles/c172p, vehicles/apollo-11, vehicles/hst.
 ---
 
 # `vehicles/` 載具工程考證與模型化流水線 (`skills.md`)
 
-本文件是新增或精修 `Simulate` 載具的標準流水線，以 [`vehicles/p38g`](p38g/Cargo.toml)（Lockheed P-38G-13-LO）為完整範例，[`vehicles/c172s`](c172s/syspack.json)（N642SP，172S8050）與 [`vehicles/c172p`](c172p/syspack.json)（D-ECJB，Reims F172P）為單發輕型機子型號與尾號塗裝分離範例，[`vehicles/apollo-11`](apollo-11/Cargo.toml) 為非飛機範例。依任務範圍選擇階段，檢查其實際依賴；**純模型精修可在 1、2、3、7 間迭代，不以完成 FDM、座艙或試飛為前提**。外形、機械動畫準備與飛行性能各自驗收，不以其中一項通過代替另一項。
+本文件是新增或精修 `Simulate` 載具的標準流水線，以 [`vehicles/p38g`](p38g/Cargo.toml)（Lockheed P-38G-13-LO）為完整範例，[`vehicles/c172s`](c172s/syspack.json)（N642SP，172S8050）與 [`vehicles/c172p`](c172p/syspack.json)（D-ECJB，Reims F172P）為單發輕型機子型號與尾號塗裝分離範例，[`vehicles/apollo-11`](apollo-11/Cargo.toml) 與 [`vehicles/hst`](hst/Cargo.toml)（後 SM4 哈伯太空望遠鏡）為非飛機／太空載具與複雜軌道裝配範例。依任務範圍選擇階段，檢查其實際依賴；**純模型精修可在 1、2、3、7 間迭代，不以完成 FDM、座艙或試飛為前提**。外形、機械動畫準備與飛行性能各自驗收，不以其中一項通過代替另一項。
 
 | 階段 | 產出物 | 驗收門檻 |
 |---|---|---|
@@ -129,6 +129,12 @@ vehicles/tools/
 - **掃掠整個裝配**：先測停放／零位，再測過渡、端點及可能同時發生的動作，包括可動件對固定蒙皮、艙口、進氣唇與其他組件。不能因共用骨架或初始姿態已相交就自動豁免；允許接觸的對象須有具體機構依據。列明實際納入的零件、篩選規則與動作範圍，不能把具名局部檢查描述成全機碰撞驗證。固定取樣須說明覆蓋的狀態；可計算時用連續掃掠的保守界。正的間隙下界可證明該模型在相應範圍內不相交；負的保守界只表示尚未證明安全，須定位實際干涉，不能直接當成穿透深度。
 - **失敗必須阻止驗收**：無效作動筒／連桿解、超行程、脫離接頭或不允許的相交應使檢查失敗，不能只印出結果、截斷數值或用「解無效」繞過斷言。適用時以已知失敗的姿態確認檢查確實能攔截缺陷。零件通過後仍要重測完整匯出裝配與各 LOD，不能以局部成功掩蓋外圍固定件的干涉。執行 Blender 腳本時指定 `--python-exit-code 1`，讀取實際輸出；預設退出碼不足以判定 Python 腳本是否成功。
 - **目的程式驗證**：需要模擬器動作時，從其實際載入與指令路徑驅動同一匯出包，量測頂點、鉸軸、銷孔、輪軸和門緣是否按約束運動。資產格式驗證、Blender 預覽、骨架或 metadata 存在各有用途，但均不證明目的程式已執行該動作；純模型任務可交付明確標示的模型驗證範圍。
+
+### 3.2 太空載具與複雜多機構裝配（以 HST SM4 為例）
+
+- **子系統功能模組分解**：軌道載具與複雜航太器須依真實機構與外圍硬體拆分子系統，不能只建粗糙包絡剪影。以 [`vehicles/hst`](hst/Cargo.toml)（`vehicles/hst/tools/build_hst_usd.py` 生成 `vehicles/hst/assets/hst_sm4.usda`）為例：將機體拆為 `AftShroud` 設備艙與可開啟檢修門（含散熱器、`FhstBaffles` 星象儀遮光罩、抓握夾具 `GrFixtures` 與 `EvaHandrails` 扶手）、`SSM` 十隔艙設備環、`ForwardShell`／`LightShield` 遮光罩（含漸縮頸環、內部光學擋板與磁力矩棒）、鉸鏈式 `ApertureDoor`、雙翼 `SA3` 太陽能板（`SolarArrays/Port` 與 `Starboard`）、雙 `HGA` 伸展臂與碟盤（`HGA/PlusZ`、`MinusZ`），以及高細節機械對接介面（如 `54"` `LIDS`/`SCM` 或 `APAS-95` 外環、捕獲環、導引瓣片 `GuidePetals`、靠泊卡爪、反光鏡與對接光學靶標）。
+- **可重用介面模組化與 USD 契約**：將對接環（docking collars）、捕獲環（capture rings）、導引瓣片（petals）、撞擊板（striker plates）及機械臂末端效應器標準化為共用參數化裝配體，供不同軌道載具複用。Stage 標頭明確鎖定 `metersPerUnit = 1.0` 與 `upAxis`，並以基準 prim（例如 `/HST/SCM/DockingReference`，以及機械臂 `Shoulder`／`Elbow`／`Wrist` 關節樞軸與固定 `xformOpOrder`）定義座標系與轉軸。最終由 Rust 契約測試（如 `vehicles/hst/src/usd_contract.rs`）執行 SHA-256 雜湊、必要 prim、尺寸包絡及關節 `DMat4` 變換驗證。
+- **運動包絡與干涉驗證**：所有鉸鏈與展開機構（檢修門、孔徑門、對接導引瓣片、太陽能板驅動軸、機械臂連桿）都須驗證開啟、過渡與收攏／停放姿態的掃掠包絡（sweep envelopes），確認全行程對主艙體、扶手與相鄰附件皆為零網格穿透。
 
 ---
 
@@ -289,6 +295,23 @@ cargo test --release -p simulate-app photomatch
 SIMULATE_PHOTOMATCH_DIR=<images> SIMULATE_VERIFY_OUT=<dir> cargo test --release -p simulate-app render_photo_matches -- --ignored
 ```
 截圖逐張目視：先確認目標機、版本、位置及視角正確，再檢查輪廓、剖面、窗框、可動件、表面貼合與材質。渲染命令成功、PNG 存在或載入測試通過都不等於視覺通過；空場景、遮擋、錯誤地形高度與近景穿透必須修正。需要場景驗證時，在指定機場核對座標、停機位及輪底對實際渲染地面的接觸，交付真實畫面並說明剩餘不確定性。修改一機的表面時，在相同相機、光照及確定性渲染條件下檢查其他機無意外變動（可用 `magick compare -metric AE`）。
+
+### 7.5 寫實（Photorealistic）表面、材質與多視角驗收路線
+
+- **航太表面的線性 PBR 物理區間**：材質參數須採物理寫實線性空間與金屬／粗糙度分離，避免高飽和漫反射或塑膠感均勻高光：
+  - **金色 Kapton／MLI 多層隔熱毯**：琥珀金（amber-gold）高金屬反射率（`metallic ~0.85–0.95`）配中低粗糙度（`roughness ~0.22–0.35`）與方向性微皺摺（micro-wrinkles）。
+  - **銀色 Teflon／鍍鋁膠帶**：高金屬度冷銀色（`metallic ~0.88–0.95`）、低至中粗糙度（`roughness ~0.20–0.32`）。
+  - **陽極氧化／機加工鈦與鋁合金對接環**：機加工金屬切削面維持高金屬度與中等粗糙度（`roughness ~0.30–0.40`），陽極處理深色結構件降低反照率並提高粗糙度以呈現倒角層次。
+  - **霧白 Beta 布料與熱控散熱器百葉**：非金屬漫反射（`metallic ~0.0–0.05`）、中高粗糙度（`roughness ~0.50–0.70`），避免白片過曝。
+  - **碳纖維複合材料伸展臂**：低金屬度深炭色，以微細編織粗糙度調變各向異性高光。
+  - **GaAs／Si 太陽能電池陣列**：深靛藍電池片搭配細銀匯流排柵線（busbar grids），並覆蓋玻璃蓋板鏡面高光（`roughness ~0.14–0.22`）。
+- **從程序化材質色邁向寫實烘焙與物理照明**：
+  - 幾何與 UV 穩定後，為機體展開不重疊 UV 並烘焙 `ORM`（`Occlusion / Roughness / Metallic`）貼圖與切線空間法線貼圖（MLI 皺摺起伏、鉚接蒙皮接縫、隔熱毯壓紋）。
+  - 標牌、註冊號與 COAS 光學對接靶標等文字／符號貼花，統一經由渲染器的烘焙塗裝管線（`SkinTextures` / `KIND_SKIN`）疊加，確保與宿主幾何密合且隨塗裝變體正確切換。
+  - 在物理軌道與天空照明下校準表面（尖銳定向太陽光主鍵光配 Earthshine 地球反照／天空半球補光），避免平坦灰室均勻補光掩蓋接縫陰影與粗糙度對比。
+- **強制多尺度視覺驗收門檻**：
+  - 視角組除整體 3/4 視角與正交三視圖外，必須強制納入微距特寫鏡頭（如 `scm_closeup`、對接鎖扣／捕獲環、機械臂腕部與檢修門鉸鏈、座艙儀表角隅），在近景下檢查倒角、扣件穿插與貼圖解析度。
+  - 驗收分兩段進行：先於**中性灰模（neutral clay shading）**下確認幾何剪影、倒角與結構貼合；再切回完整 PBR 材質與**刺眼定向日光**檢查鏡面高光滾降、反照率動態範圍與遮蔽陰影，兩段各自通過始可視為視覺驗收完成。
 
 ---
 
