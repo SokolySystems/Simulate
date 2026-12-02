@@ -5636,6 +5636,7 @@ dependencies = [
 name = "sim-devices"
 version = "0.1.0"
 dependencies = [
+ "ccsds-ndm",
  "glam 0.33.12",
  "libm",
  "mbd-core",
@@ -5710,6 +5711,26 @@ name = "sim-geo"
 version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
+]
+
+[[package]]
+name = "sim-hst"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "libm",
+ "mbd-core",
+ "openusd",
+ "openusd-schemas",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sim-geo",
+ "sim-orbital",
+ "sim-pack",
+ "sim-spacetime",
+ "syspack",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -5895,6 +5916,7 @@ dependencies = [
 name = "sim-orbital"
 version = "0.1.0"
 dependencies = [
+ "ccsds-ndm",
  "glam 0.33.12",
  "libm",
  "mbd-core",
@@ -5908,6 +5930,7 @@ dependencies = [
  "sim-bodies",
  "sim-geo",
  "sim-spacetime",
+ "spice-kernels",
  "spicekit",
  "thiserror 2.0.21",
  "world-core",
@@ -6010,11 +6033,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-rpo"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "libm",
+ "openusd",
+ "openusd-schemas",
+ "serde",
+ "sim-orbital",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "sim-scenario"
 version = "0.1.0"
 dependencies = [
  "flightbag",
  "glam 0.33.12",
+ "libm",
  "mbd-core",
  "pollster 0.4.0",
  "sim-apollo",
@@ -6023,7 +6060,10 @@ dependencies = [
  "sim-core",
  "sim-devices",
  "sim-geo",
+ "sim-hst",
+ "sim-orbital",
  "sim-pack",
+ "sim-raketa",
  "sim-render",
  "sim-scenery",
  "sim-spacetime",
@@ -6071,6 +6111,7 @@ version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
  "mbd-core",
+ "mbd-multibody",
  "mbd-systems",
  "sim-atmosphere",
  "sim-bodies",
@@ -6157,6 +6198,7 @@ dependencies = [
  "sim-chain-trial",
  "sim-core",
  "sim-flight-chain",
+ "sim-flightdeck",
  "sim-geo",
  "sim-indicate",
  "sim-input",

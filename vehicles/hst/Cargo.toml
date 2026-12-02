@@ -1,0 +1,27 @@
+[package]
+name = "sim-hst"
+description = "Hubble Space Telescope (post-SM4 / STS-125) vehicle package: OpenUSD hst_sm4.usda contract, Soft Capture Mechanism (SCM) docking interface, SA3/HGA mass & inertia properties, and CelesTrak NORAD 20580 LEO orbit"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glam = { workspace = true }
+libm = { workspace = true }
+mbd-core = { workspace = true }
+openusd = { workspace = true }
+openusd-schemas = { workspace = true }
+serde = { workspace = true }
+sha2 = { workspace = true }
+sim-geo = { workspace = true }
+sim-orbital = { workspace = true }
+sim-pack = { workspace = true }
+sim-spacetime = { workspace = true }
+syspack = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

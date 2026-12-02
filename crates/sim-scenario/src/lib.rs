@@ -15,6 +15,7 @@ mod cameras;
 mod corridor;
 mod episode;
 mod error;
+mod hst_reboost;
 mod lunar;
 mod pattern;
 mod profile;
@@ -39,6 +40,10 @@ pub use episode::{
     EpisodeStep,
 };
 pub use error::ScenarioError;
+pub use hst_reboost::{
+    HstReboostConfig, HstReboostPhase, HstReboostPhaseSummary, HstReboostReport,
+    run_raketa_hst_reboost,
+};
 pub use lunar::{LunarLandingConfig, LunarLandingReport, LunarLandingRun};
 pub use pattern::{
     AirportPatternRun, C172_PILOT_EYE_BODY_M, PatternLeg, PatternReport, TrafficDirection,

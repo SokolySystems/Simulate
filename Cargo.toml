@@ -28,6 +28,7 @@ members = [
     "crates/sim-orbital",
     "crates/sim-pack",
     "crates/sim-render",
+    "crates/sim-rpo",
     "crates/sim-scenario",
     "crates/sim-scenery",
     "crates/sim-spacetime",
@@ -36,11 +37,13 @@ members = [
     "crates/sim-core",
     "crates/sim-xil",
     "vehicles/apollo-11",
+    "vehicles/hst",
     "vehicles/p38g",
     "vehicles/raketa",
 ]
 exclude = [
     "apps/flightdeck/ffi",
+    "adapters/sim-py",
 ]
 
 [workspace.package]
@@ -54,8 +57,10 @@ publish = false
 # the same `rev` (scripts/check-sibling-sources.sh);
 # scripts/use-local-siblings.sh builds against local checkouts instead.
 jsbsim = { git = "https://github.com/luofang34/jsbsim-rs", rev = "ca376d63d1ba3453ad5ca97dd593aacb4d20b218", default-features = false }
+ccsds-ndm = { path = "crates/ccsds-ndm" }
 ironbird = { path = "apps/ironbird" }
 sim-apollo = { path = "vehicles/apollo-11" }
+sim-hst = { path = "vehicles/hst" }
 sim-p38g = { path = "vehicles/p38g" }
 sim-raketa = { path = "vehicles/raketa" }
 sim-analysis = { path = "crates/sim-analysis" }
@@ -80,6 +85,7 @@ sim-orbital = { path = "crates/sim-orbital" }
 sim-pack = { path = "crates/sim-pack" }
 sim-pilotage = { path = "adapters/sim-pilotage" }
 sim-render = { path = "crates/sim-render" }
+sim-rpo = { path = "crates/sim-rpo" }
 sim-scenario = { path = "crates/sim-scenario", default-features = false }
 sim-scenery = { path = "crates/sim-scenery" }
 sim-spacetime = { path = "crates/sim-spacetime" }

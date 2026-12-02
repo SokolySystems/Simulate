@@ -1,5 +1,6 @@
 //! Garmin Connext (`com.garmin.connext`) record-layer handshake, MD5 challenge-response
-//! authentication, and post-auth service subscription wire records (`~/PanelConnect` & `~/avionics-link`).
+//! Garmin Connext (`com.garmin.connext`) record-layer handshake, MD5 challenge-response
+//! authentication, device capability advertisement, and service subscription wire records (`~/PanelConnect` & `~/avionics-link`).
 
 use super::{DATA_KIND, encode_control_record, encode_data_record};
 
@@ -10,6 +11,9 @@ pub const GREETING_BODY: &[u8] = b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x14"
 pub const CONTROLLER_START_BODY: &[u8] =
     b"\x00\x00\x00\x00\x02\x01\x00\x00\x03\x00\x00\x00\x01\x00\x00\x00";
 
+/// Device channel-open record body (`u32-LE {0, 0x101, 4, 2}`).
+pub const DEVICE_START_BODY: &[u8] =
+    b"\x00\x00\x00\x00\x01\x01\x00\x00\x04\x00\x00\x00\x02\x00\x00\x00";
 /// Panel handshake-counter request body (`03`/`0x12`).
 pub const DEVICE_COUNTER_BODY: &[u8] =
     b"\x00\x00\x00\x00\x00\x03\x00\x00\x00\x01\x13\x00\x01\x00\x00\x00\x01\x12";
@@ -18,6 +22,8 @@ pub const DEVICE_COUNTER_BODY: &[u8] =
 pub const CONTROLLER_COUNTER_BODY: &[u8] =
     b"\x00\x00\x00\x00\x00\x04\x00\x00\x00\x01\x13\x00\x02\x00\x00\x00\x01\x13";
 
+/// Flight-plan service capability advertisement body (`src=0x00, svc=0x50, sub=0x1000`).
+pub const FPL_CAPABILITY_BODY: &[u8] = b"\x2f\x91\x01\x00\x00\x10\x03";
 const AUTH_SESSION_CONTROL: &[u8] =
     b"\x00\x00\x00\x00\x00\x00\x10\x00\x00\x01\x01\x01\x00\x10\x00\x00";
 const REGISTRATION_START: &[u8] = b"\x00\x00\x00\x00\x00\x00\x20\x00\x00\x01\x00";
@@ -37,7 +43,63 @@ const REGISTRATION_BODY: &[u8] = b"\
     \x00\x00\x00\x50\x00\x10\x01\x0a\x01\x00\x50\x00\x10\x00\x02\x50\
     \x00\x10\x01\x0a\x01\x02\x50\x00\x10\x00\x10\x50\x00\x10\x01\x0a\
     \x01\x10\x50\x00\x10\x00\x20\x50\x00\x10\x01\x0a\x01\x20\x50\x00\x10";
-const FPL_FILETYPE_NEGOTIATION: &[u8] = b"\x2f\x91\x01\x00\x00\x10\x03";
+const CAPABILITIES: [(u16, u16); 55] = [
+    (0x0000, 0),
+    (0x0101, 0),
+    (0x2001, 0),
+    (0x2003, 0),
+    (0x2005, 0),
+    (0x2200, 0),
+    (0x3000, 0),
+    (0x3002, 0),
+    (0x3010, 0),
+    (0x3011, 0),
+    (0x3012, 0),
+    (0x3013, 0),
+    (0x0000, 0x2000),
+    (0x0010, 0x2000),
+    (0x0011, 0x2000),
+    (0x0020, 0x2000),
+    (0x0030, 0x2000),
+    (0x0040, 0x2000),
+    (0x0050, 0x2000),
+    (0x0060, 0x2000),
+    (0x0070, 0x2000),
+    (0x0080, 0x2000),
+    (0x0090, 0x2000),
+    (0x00a0, 0x2000),
+    (0x00b0, 0x2000),
+    (0x00b1, 0x2000),
+    (0x1000, 0),
+    (0x1006, 0),
+    (0x1009, 0),
+    (0x1007, 0),
+    (0x1008, 0),
+    (0x1010, 0),
+    (0x1011, 0),
+    (0x1012, 0),
+    (0x1013, 0),
+    (0x1014, 0),
+    (0x1015, 0),
+    (0x1016, 0),
+    (0x1017, 0),
+    (0x1018, 0),
+    (0x1019, 0),
+    (0x2000, 0),
+    (0x2002, 0),
+    (0x2004, 0),
+    (0x2010, 0),
+    (0x2100, 0),
+    (0x2101, 0),
+    (0x2110, 0),
+    (0x5000, 0x1000),
+    (0x5002, 0x1000),
+    (0x5004, 0x1000),
+    (0x5010, 0x1000),
+    (0x5020, 0x1000),
+    (0x0004, 0),
+    (0x0002, 0),
+];
 
 /// Controller handshake & authorization lifecycle phase on a Garmin Connext link.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -72,14 +134,14 @@ impl ConnextHandshakePhase {
     }
 }
 
-/// Optional authorization material required for `FPN/RI` panel flight-plan writes.
+/// Challenge-response authorization material (`MD5(digest_seed || nonce)`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConnextAuthConfig {
     /// Link session slot (`9` on standard Flight Stream / GPS 175 / GTN Connext links).
     pub key_slot: u32,
     /// 48-byte MD5 digest prefix (`MD5(digest_seed || challenge16)`).
     pub digest_seed: [u8; 48],
-    /// Opaque `GRM_SALT` authorization payload (`588` bytes when paired).
+    /// Optional `GRM_SALT` authorization payload sent after acceptance (`588` bytes when paired).
     pub authorization_blob: Vec<u8>,
 }
 
@@ -122,7 +184,32 @@ pub fn encode_controller_open() -> Vec<u8> {
     out
 }
 
-/// Encodes the post-accept `GRM_SALT` + channel-open + 20-byte session control burst.
+/// Encodes the virtual panel's counter request + device channel-open burst.
+#[must_use]
+pub fn encode_device_handshake() -> Vec<u8> {
+    let mut out = encode_control_record(DEVICE_COUNTER_BODY);
+    out.extend_from_slice(&encode_data_record(
+        DATA_KIND,
+        0x00,
+        0x00,
+        0x0000,
+        DEVICE_START_BODY,
+    ));
+    out
+}
+
+/// Encodes the 55-entry device capability record (`src=0x00, svc=0x00, sub=0x0000`).
+#[must_use]
+pub fn encode_capability_record() -> Vec<u8> {
+    let mut body = Vec::with_capacity(CAPABILITIES.len() * 4);
+    for (identifier, subtype) in CAPABILITIES {
+        body.extend_from_slice(&identifier.to_le_bytes());
+        body.extend_from_slice(&subtype.to_le_bytes());
+    }
+    encode_data_record(DATA_KIND, 0x00, 0x00, 0x0000, &body)
+}
+
+/// Encodes the post-accept `GRM_SALT` + channel-open + session control burst.
 #[must_use]
 pub fn encode_authorization_material(blob: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -156,11 +243,10 @@ pub fn encode_service_registration() -> [Vec<u8>; 2] {
     [first, second]
 }
 
-/// Encodes ForeFlight's `FPN` file-type negotiation advertisement (`src=0x00, svc=0x50, sub=0x1000`),
-/// sent once in reply to the panel's `0x50` capability/control advertisement.
+/// Encodes ForeFlight's `FPN` file-type negotiation record (`src=0x00, svc=0x50, sub=0x1000`).
 #[must_use]
 pub fn encode_fpl_filetype_negotiation() -> Vec<u8> {
-    encode_data_record(DATA_KIND, 0x00, 0x50, 0x1000, FPL_FILETYPE_NEGOTIATION)
+    encode_data_record(DATA_KIND, 0x00, 0x50, 0x1000, FPL_CAPABILITY_BODY)
 }
 
 const MD5_SHIFTS: [u32; 64] = [
@@ -170,73 +256,19 @@ const MD5_SHIFTS: [u32; 64] = [
 ];
 
 const MD5_K: [u32; 64] = [
-    0xd76a_a478,
-    0xe8c7_b756,
-    0x2420_70db,
-    0xc1bd_ceee,
-    0xf57c_0faf,
-    0x4787_c62a,
-    0xa830_4613,
-    0xfd46_9501,
-    0x6980_98d8,
-    0x8b44_f7af,
-    0xffff_5bb1,
-    0x895c_d7be,
-    0x6b90_1122,
-    0xfd98_7193,
-    0xa679_438e,
-    0x49b4_0821,
-    0xf61e_2562,
-    0xc040_b340,
-    0x265e_5a51,
-    0xe9b6_c7aa,
-    0xd62f_105d,
-    0x0244_1453,
-    0xd8a1_e681,
-    0xe7d3_fbc8,
-    0x21e1_cde6,
-    0xc337_07d6,
-    0xf4d5_0d87,
-    0x455a_14ed,
-    0xa9e3_e905,
-    0xfcef_a3f8,
-    0x676f_02d9,
-    0x8d2a_4c8a,
-    0xfffa_3942,
-    0x8771_f681,
-    0x6d9d_6122,
-    0xfde5_380c,
-    0xa4be_ea44,
-    0x4bde_cfa9,
-    0xf6bb_4b60,
-    0xbebf_bc70,
-    0x289b_7ec6,
-    0xeaa1_27fa,
-    0xd4ef_3085,
-    0x0488_1d05,
-    0xd9d4_d039,
-    0xe6db_99e5,
-    0x1fa2_7cf8,
-    0xc4ac_5665,
-    0xf429_2244,
-    0x432a_ff97,
-    0xab94_23a7,
-    0xfc93_a039,
-    0x655b_59c3,
-    0x8f0c_cc92,
-    0xffef_f47d,
-    0x8584_5dd1,
-    0x6fa8_7e4f,
-    0xfe2c_e6e0,
-    0xa301_4314,
-    0x4e08_11a1,
-    0xf753_7e82,
-    0xbd3a_f235,
-    0x2ad7_d2bb,
+    0xd76a_a478, 0xe8c7_b756, 0x2420_70db, 0xc1bd_ceee, 0xf57c_0faf, 0x4787_c62a, 0xa830_4613,
+    0xfd46_9501, 0x6980_98d8, 0x8b44_f7af, 0xffff_5bb1, 0x895c_d7be, 0x6b90_1122, 0xfd98_7193,
+    0xa679_438e, 0x49b4_0821, 0xf61e_2562, 0xc040_b340, 0x265e_5a51, 0xe9b6_c7aa, 0xd62f_105d,
+    0x0244_1453, 0xd8a1_e681, 0xe7d3_fbc8, 0x21e1_cde6, 0xc337_07d6, 0xf4d5_0d87, 0x455a_14ed,
+    0xa9e3_e905, 0xfcef_a3f8, 0x676f_02d9, 0x8d2a_4c8a, 0xfffa_3942, 0x8771_f681, 0x6d9d_6122,
+    0xfde5_380c, 0xa4be_ea44, 0x4bde_cfa9, 0xf6bb_4b60, 0xbebf_bc70, 0x289b_7ec6, 0xeaa1_27fa,
+    0xd4ef_3085, 0x0488_1d05, 0xd9d4_d039, 0xe6db_99e5, 0x1fa2_7cf8, 0xc4ac_5665, 0xf429_2244,
+    0x432a_ff97, 0xab94_23a7, 0xfc93_a039, 0x655b_59c3, 0x8f0c_cc92, 0xffef_f47d, 0x8584_5dd1,
+    0x6fa8_7e4f, 0xfe2c_e6e0, 0xa301_4314, 0x4e08_11a1, 0xf753_7e82, 0xbd3a_f235, 0x2ad7_d2bb,
     0xeb86_d391,
 ];
 
-/// Pure-Rust RFC 1321 MD5 digest used exclusively for Garmin Connext link-layer challenge tokens.
+/// Pure-Rust RFC 1321 MD5 digest used for Garmin Connext link-layer challenge tokens.
 #[must_use]
 pub fn md5(input: &[u8]) -> [u8; 16] {
     let bit_len = (input.len() as u64).wrapping_mul(8);
@@ -247,11 +279,7 @@ pub fn md5(input: &[u8]) -> [u8; 16] {
     }
     padded.extend_from_slice(&bit_len.to_le_bytes());
 
-    let mut a0: u32 = 0x6745_2301;
-    let mut b0: u32 = 0xefcd_ab89;
-    let mut c0: u32 = 0x98ba_dcfe;
-    let mut d0: u32 = 0x1032_5476;
-
+    let (mut a0, mut b0, mut c0, mut d0) = (0x6745_2301_u32, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476);
     let (chunks, _) = padded.as_chunks::<64>();
     for chunk in chunks {
         let mut m = [0u32; 16];

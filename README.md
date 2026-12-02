@@ -42,6 +42,7 @@ aircraft, an aerodrome, a scenario, and your controls, and rewind the flight.
 |---|---|---|
 | `sim-spacetime` | `crates/sim-spacetime` | Clock, time scales, frames, and trajectory contracts shared by the spaceflight crates |
 | `sim-orbital` | `crates/sim-orbital` | Multi-body orbital dynamics, ephemerides, and spaceflight GNC |
+| `sim-rpo` | `crates/sim-rpo` | Autonomous rendezvous and docking (AR&D) LVLH/CW guidance, safety-corridor controller, and reusable OpenUSD docking ports |
 | `sim-analysis-contract` | `crates/sim-analysis-contract` | Versioned analysis request and result types |
 | `sim-analysis` | `crates/sim-analysis` | Geometric relations, constraints, and access windows |
 | `sim-mission` | `crates/sim-mission` | Spaceflight mission plans and segment propagation |
@@ -61,6 +62,7 @@ aircraft, an aerodrome, a scenario, and your controls, and rewind the flight.
 | `sim-render` | `crates/sim-render` | wgpu renderer and offscreen sensor apertures |
 | `sim-scenario` | `crates/sim-scenario` | Deterministic scripted scenarios and the simulation supervisor |
 | `sim-apollo` | `vehicles/apollo-11` | Apollo 11 LM and CSM packages and their sensors |
+| `sim-hst` | `vehicles/hst` | Post-SM4 Hubble Space Telescope package and Soft Capture Mechanism (`SCM`) |
 | `sim-p38g` | `vehicles/p38g` | Lockheed P-38G Lightning package |
 | `sim-raketa` | `vehicles/raketa` | Raketa test rocket |
 | `sim-aviate` | `adapters/sim-aviate` | Aviate flight controller, in-process (Tier 0) and shared-memory (Tier 1) |

@@ -117,7 +117,7 @@ fn begin_pass<'e>(
     multisampling_texture: Option<&'e Texture>,
     depth_texture: &'e Texture,
 ) -> wgpu::RenderPass<'e> {
-    let has_stencil = depth_texture.as_ref().format().has_stencil_aspect();
+    let has_stencil = depth_texture.texture().format().has_stencil_aspect();
     let (view, resolve_target) = match multisampling_texture {
         Some(texture) => (&**texture, Some(render_target)),
         None => (render_target, None),

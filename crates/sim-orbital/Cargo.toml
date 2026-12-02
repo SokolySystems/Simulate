@@ -12,6 +12,7 @@ default = []
 portable-math = ["sim-spacetime/portable-math"]
 
 [dependencies]
+ccsds-ndm.workspace = true
 glam.workspace = true
 libm.workspace = true
 mbd-core.workspace = true
@@ -24,6 +25,7 @@ sim-atmosphere.workspace = true
 sim-bodies.workspace = true
 sim-geo.workspace = true
 sim-spacetime.workspace = true
+spice-kernels = { path = "../spice-kernels" }
 thiserror.workspace = true
 world-core.workspace = true
 

@@ -6,7 +6,10 @@
 
 mod codec;
 
-pub use codec::{encode_ahrs_frame, encode_gdl90_frame, encode_participant_frame};
+pub use codec::{
+    encode_ahrs_frame, encode_gdl90_frame, encode_geo_altitude_frame, encode_heartbeat_frame,
+    encode_participant_frame,
+};
 
 use crate::error::FlightDeckError;
 use crate::gdl90::codec::decode_unescaped_message;

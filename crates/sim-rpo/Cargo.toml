@@ -1,0 +1,21 @@
+[package]
+name = "sim-rpo"
+description = "Autonomous rendezvous and docking (AR&D) LVLH/CW guidance, safety-corridor state machine, 6-DoF RPO controller, and reusable OpenUSD docking ports"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glam.workspace = true
+libm.workspace = true
+serde.workspace = true
+sim-orbital.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+openusd.workspace = true
+openusd-schemas.workspace = true

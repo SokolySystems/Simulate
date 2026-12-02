@@ -1,31 +1,32 @@
 //! Connext (`avionics-link` / `PanelConnect`) inner-record stream decoder, CXP challenge-response
-//! authenticator, bidirectional `FPN/RP` / `FPN/RI` flight-plan coordinator, and capture replay engine.
+//! authenticator, virtual panel device session, bidirectional `FPN/RP` / `FPN/RI` flight-plan
+//! coordinator, and capture replay engine.
 
 pub mod auth;
 pub mod codec;
+pub mod device;
 pub mod nmea;
 pub mod plan;
+pub mod telemetry_encode;
 
-use codec::parse_device_fields;
 pub use codec::{
     ConnextDiagnostics, apply_connext_event, decode_hex, encode_ahrs_record, encode_control_record,
     encode_data_record, parse_capture_tsv,
 };
+use plan::{encode_fpn_poll_pair, encode_fpn_ri_raw_record, encode_fpn_ri_record};
 
 use crate::error::FlightDeckError;
 use crate::telemetry::{OwnshipIdentity, RouteWaypoint};
 use auth::{
     CONTROLLER_COUNTER_BODY, ConnextAuthConfig, ConnextHandshakePhase, DEVICE_COUNTER_BODY,
-    GREETING_BODY, encode_authorization_material, encode_controller_open,
+    DEVICE_START_BODY, GREETING_BODY, encode_authorization_material, encode_controller_open,
     encode_service_registration,
 };
-use codec::handle_fpl_service_payload;
+use codec::{handle_fpl_service_payload, parse_device_fields};
 use nmea::{
     ConnextAttitude, ConnextGroundVector, ConnextPositionFix, ConnextTrafficTarget, decode_ahrs,
     decode_nmea_ground_vector, decode_nmea_position, decode_traffic_payload,
 };
-use plan::{encode_fpn_poll_pair, encode_fpn_ri_raw_record, encode_fpn_ri_record};
-
 pub(crate) const MARKER: u8 = 0x01;
 pub(crate) const CONTROL_KIND: u8 = 0x02;
 pub(crate) const TRAFFIC_KIND: u8 = 0x04;
@@ -130,18 +131,7 @@ impl ConnextIngestor {
             last_keepalive_ms: None,
             next_poll_ms: None,
             device_fields: Vec::new(),
-            stats: ConnextDiagnostics {
-                decoded_records: 0,
-                route_rx_count: 0,
-                active_leg_rx_count: 0,
-                route_tx_count: 0,
-                nmea_rx_count: 0,
-                ahrs_rx_count: 0,
-                traffic_rx_count: 0,
-                last_ahrs_format: 0,
-                last_fpn_raw: String::new(),
-                last_tx_fpn_raw: String::new(),
-            },
+            stats: ConnextDiagnostics::new(),
         }
     }
 
@@ -150,16 +140,16 @@ impl ConnextIngestor {
         self.auth_config = config;
     }
 
-    /// Current handshake & authentication phase.
+    /// Current handshake and authentication phase.
     #[must_use]
     pub const fn phase(&self) -> ConnextHandshakePhase {
         self.phase
     }
 
-    /// Whether the panel verified our challenge response with a valid accept token.
+    /// Whether the link has completed authentication and is ready for `FPN/RI` writes.
     #[must_use]
     pub const fn authenticated(&self) -> bool {
-        self.accepted
+        matches!(self.phase, ConnextHandshakePhase::Authenticated)
     }
 
     /// Whether post-auth service registration & subscription records have been sent.
@@ -378,9 +368,7 @@ impl ConnextIngestor {
             }
             return true;
         }
-        if source == 0x04
-            && body.len() == 16
-            && self.phase == ConnextHandshakePhase::AwaitAcceptance
+        if source == 0x04 && body.len() == 16 && self.phase == ConnextHandshakePhase::AwaitAcceptance
         {
             if let (Some(cfg), Some(nonce)) = (&self.auth_config, &self.last_nonce)
                 && body == cfg.digest(nonce)
@@ -392,18 +380,28 @@ impl ConnextIngestor {
         }
         if source == 0x00
             && subtype == 0x0000
-            && !body.is_empty()
+            && body.len() >= 32
+            && body != DEVICE_START_BODY
             && body.len().is_multiple_of(4)
             && matches!(
                 self.phase,
-                ConnextHandshakePhase::AwaitCapabilities | ConnextHandshakePhase::Authenticated
+                ConnextHandshakePhase::AwaitCapabilities
+                    | ConnextHandshakePhase::AwaitAuthorization
+                    | ConnextHandshakePhase::Authenticated
             )
         {
-            if self.phase == ConnextHandshakePhase::AwaitCapabilities && self.accepted {
-                let blob = self
-                    .auth_config
-                    .as_ref()
-                    .map_or(&[][..], |c| c.authorization_blob.as_slice());
+            let unchallenged_open_panel = self.phase == ConnextHandshakePhase::AwaitAuthorization
+                && self.last_nonce.is_none();
+            if self.phase != ConnextHandshakePhase::Authenticated
+                && (self.accepted || unchallenged_open_panel)
+            {
+                let blob = if self.accepted {
+                    self.auth_config
+                        .as_ref()
+                        .map_or(&[][..], |c| c.authorization_blob.as_slice())
+                } else {
+                    &[][..]
+                };
                 batch.writes.push(encode_authorization_material(blob));
                 self.phase = ConnextHandshakePhase::Authenticated;
                 self.next_poll_ms = Some(now_ms.saturating_add(5_000));
@@ -436,7 +434,7 @@ impl ConnextIngestor {
     ) {
         match (service, subtype) {
             (0x10, _) => {
-                if self.phase == ConnextHandshakePhase::Authenticated && !self.registration_sent {
+                if self.authenticated() && !self.registration_sent {
                     for reg_pkt in encode_service_registration() {
                         writes.push(reg_pkt);
                     }
@@ -479,7 +477,7 @@ impl ConnextIngestor {
                 events.push(ConnextEvent::Traffic { ownship, targets });
             }
             (0x50, 0x1000) => {
-                let auth_ok = self.phase == ConnextHandshakePhase::Authenticated;
+                let auth_ok = self.authenticated();
                 handle_fpl_service_payload(
                     &mut self.stats,
                     auth_ok,

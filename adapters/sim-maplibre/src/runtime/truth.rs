@@ -8,13 +8,12 @@ use std::{cell::RefCell, collections::BTreeMap, rc::Rc, sync::Arc, time::Duratio
 
 use glam::DVec3;
 use maplibre::{
-    RenderPlugin,
     background::BackgroundPlugin,
     headless::{
         CoveringPolicy, MultiViewFrame, SlotView, ViewSlotConfig, ViewSlotEntry, ViewSlotId,
         environment::HeadlessEnvironment, map::HeadlessMap,
     },
-    map::TerrainPlugin,
+    map::{RenderPlugin, TerrainPlugin},
     overlay::OverlayPlugin,
     plugin::Plugin,
     raster::{DefaultRasterTransferables, RasterPlugin},

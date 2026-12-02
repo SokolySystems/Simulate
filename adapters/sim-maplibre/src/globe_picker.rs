@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use cgmath::Point2;
 use maplibre::{
-    RenderPlugin,
     background::BackgroundPlugin,
     coords::LatLon,
     headless::{environment::HeadlessEnvironment, map::HeadlessMap},
+    map::RenderPlugin,
     overlay::{OverlayMesh, OverlayPlugin},
     plugin::Plugin,
     raster::{DefaultRasterTransferables, RasterPlugin},

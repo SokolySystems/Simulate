@@ -6,12 +6,11 @@
 use std::sync::Arc;
 
 use maplibre::{
-    RenderPlugin,
     background::BackgroundPlugin,
     headless::environment::HeadlessEnvironment,
     hillshade::HillshadePlugin,
     hud::NavigationHudPlugin,
-    map::TerrainPlugin,
+    map::{RenderPlugin, TerrainPlugin},
     overlay::OverlayPlugin,
     plugin::Plugin,
     raster::{DefaultRasterTransferables, RasterPlugin},

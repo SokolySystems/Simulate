@@ -28,6 +28,7 @@ sim-atmosphere = { workspace = true }
 sim-aviate = { workspace = true }
 sim-bodies = { workspace = true }
 sim-core = { workspace = true }
+sim-flightdeck = { workspace = true }
 sim-geo = { workspace = true }
 sim-spacetime = { workspace = true }
 sim-universe = { workspace = true }

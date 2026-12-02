@@ -1,5 +1,5 @@
-//! Bidirectional Garmin Connext flight-plan (`svc 0x50`, `sub 0x1000`) codec (`FPN/RP` panel-to-EFB
-//! route/active-leg reads and `FPN/RI` EFB-to-panel route writes).
+//! Bidirectional Garmin Connext flight-plan (`svc 0x50`, `sub 0x1000`) codec
+//! (`FPN/RP` panel-to-EFB route/active-leg reads and `FPN/RI` EFB-to-panel route writes).
 
 pub mod gfp;
 
@@ -21,6 +21,26 @@ pub fn encode_fpn_poll_pair() -> Vec<u8> {
     out
 }
 
+/// Extracts requested `(identifier, subtype)` pairs from a control poll body.
+#[must_use]
+pub fn poll_tuples(body: &[u8]) -> Vec<(u16, u16)> {
+    let Some(&count) = body.get(4) else {
+        return Vec::new();
+    };
+    let mut tuples = Vec::new();
+    for index in 0..usize::from(count) {
+        let offset = 5_usize.saturating_add(index.saturating_mul(4));
+        let Some(bytes) = body.get(offset..offset.saturating_add(4)) else {
+            break;
+        };
+        if let (Some(&b0), Some(&b1), Some(&b2), Some(&b3)) =
+            (bytes.first(), bytes.get(1), bytes.get(2), bytes.get(3))
+        {
+            tuples.push((u16::from_le_bytes([b0, b1]), u16::from_le_bytes([b2, b3])));
+        }
+    }
+    tuples
+}
 /// Formats `(latitude_deg, longitude_deg)` into the Connext 13-character coordinate string
 /// (`NddmmmWdddmmm`, tenths of an arc-minute without decimal point, e.g. `"N40315W074359"`).
 ///
@@ -52,30 +72,27 @@ fn encode_axis(
     Ok(format!("{hemi}{whole:0deg_width$}{tenths:03}"))
 }
 
-/// Encodes an ordered waypoint list into a Garmin `FPN/RI` ASCII payload.
-///
-/// Database and named user waypoints (`1..=6` uppercase alphanumeric chars) encode as
-/// `:F:<IDENT>,<NddmmmWdddmmm>`, while unnamed/coordinate user waypoints encode directly in
-/// Garmin GFP bare-coordinate form `:F:<NddmmmWdddmmm>` so panels never reject long labels.
-///
-/// # Errors
-///
-/// Returns [`FlightDeckError::ConnextRecord`] if `waypoints` is empty or contains invalid coords.
-pub fn encode_fpn_ri_body(waypoints: &[RouteWaypoint]) -> Result<Vec<u8>, FlightDeckError> {
+fn format_waypoint_segment(wp: &RouteWaypoint) -> Result<String, FlightDeckError> {
+    let coord = encode_fpn_coord(wp.latitude_deg, wp.longitude_deg)?;
+    Ok(match sanitize_fpn_ident(&wp.ident) {
+        Some(clean_ident) => format!("{clean_ident},{coord}"),
+        None => coord,
+    })
+}
+
+fn encode_fpn_route_body_with_prefix(
+    prefix: &str,
+    waypoints: &[RouteWaypoint],
+) -> Result<Vec<u8>, FlightDeckError> {
     if waypoints.is_empty() {
         return Err(FlightDeckError::ConnextRecord {
             reason: "cannot encode empty flight plan".to_owned(),
         });
     }
-    let mut text = String::from("FPN/RI");
+    let mut text = String::from(prefix);
     for wp in waypoints {
-        let coord = encode_fpn_coord(wp.latitude_deg, wp.longitude_deg)?;
         text.push_str(":F:");
-        if let Some(clean_ident) = sanitize_fpn_ident(&wp.ident) {
-            text.push_str(&clean_ident);
-            text.push(',');
-        }
-        text.push_str(&coord);
+        text.push_str(&format_waypoint_segment(wp)?);
     }
     Ok(text.into_bytes())
 }
@@ -93,6 +110,76 @@ fn is_coordinate_only_ident(raw_ident: &str) -> bool {
     }
     let alnum_len = trimmed.chars().filter(char::is_ascii_alphanumeric).count();
     alnum_len == 0 || alnum_len > 6
+}
+
+/// Encodes an ordered waypoint list into a Garmin `FPN/RI` ASCII payload.
+///
+/// Database and named user waypoints (`1..=6` uppercase alphanumeric chars) encode as
+/// `:F:<IDENT>,<NddmmmWdddmmm>`, while unnamed/coordinate user waypoints encode directly in
+/// Garmin GFP bare-coordinate form `:F:<NddmmmWdddmmm>` so panels never reject long labels.
+///
+/// # Errors
+///
+/// Returns [`FlightDeckError::ConnextRecord`] if `waypoints` is empty or contains invalid coords.
+pub fn encode_fpn_ri_body(waypoints: &[RouteWaypoint]) -> Result<Vec<u8>, FlightDeckError> {
+    encode_fpn_route_body_with_prefix("FPN/RI", waypoints)
+}
+
+/// Encodes an ordered waypoint list into an addressed `svc=0x50, src=0x01, sub=0x1000`
+/// `FPN/RI` flight-plan write record.
+///
+/// # Errors
+///
+/// Returns [`FlightDeckError::ConnextRecord`] if `waypoints` is empty or contains invalid coords.
+pub fn encode_fpn_ri_record(waypoints: &[RouteWaypoint]) -> Result<Vec<u8>, FlightDeckError> {
+    let body = encode_fpn_ri_body(waypoints)?;
+    Ok(encode_data_record(DATA_KIND, 0x01, 0x50, 0x1000, &body))
+}
+
+/// Encodes an ordered waypoint list into an `FPN/RP:F:...` full-route ASCII payload.
+///
+/// # Errors
+///
+/// Returns [`FlightDeckError::ConnextRecord`] if `waypoints` is empty or contains invalid coords.
+pub fn encode_fpn_rp_route_body(waypoints: &[RouteWaypoint]) -> Result<Vec<u8>, FlightDeckError> {
+    encode_fpn_route_body_with_prefix("FPN/RP", waypoints)
+}
+
+/// Encodes an addressed `svc=0x50, src=0x02, sub=0x1000` `FPN/RP` full-route record.
+///
+/// # Errors
+///
+/// Returns [`FlightDeckError::ConnextRecord`] if `waypoints` is empty or contains invalid coords.
+pub fn encode_fpn_rp_route_record(waypoints: &[RouteWaypoint]) -> Result<Vec<u8>, FlightDeckError> {
+    let body = encode_fpn_rp_route_body(waypoints)?;
+    Ok(encode_data_record(DATA_KIND, 0x02, 0x50, 0x1000, &body))
+}
+
+/// Encodes an `FPN/RP:ON:...:OF:...` active-leg ASCII payload.
+///
+/// # Errors
+///
+/// Returns [`FlightDeckError::ConnextRecord`] if either endpoint contains invalid coordinates.
+pub fn encode_fpn_rp_active_leg_body(
+    from: &RouteWaypoint,
+    to: &RouteWaypoint,
+) -> Result<Vec<u8>, FlightDeckError> {
+    let from_seg = format_waypoint_segment(from)?;
+    let to_seg = format_waypoint_segment(to)?;
+    Ok(format!("FPN/RP:ON:{from_seg}:OF:{to_seg}").into_bytes())
+}
+
+/// Encodes an addressed `svc=0x50, src=0x10, sub=0x1000` `FPN/RP` active-leg record.
+///
+/// # Errors
+///
+/// Returns [`FlightDeckError::ConnextRecord`] if either endpoint contains invalid coordinates.
+pub fn encode_fpn_rp_active_leg_record(
+    from: &RouteWaypoint,
+    to: &RouteWaypoint,
+) -> Result<Vec<u8>, FlightDeckError> {
+    let body = encode_fpn_rp_active_leg_body(from, to)?;
+    Ok(encode_data_record(DATA_KIND, 0x10, 0x50, 0x1000, &body))
 }
 
 fn sanitize_fpn_ident(raw_ident: &str) -> Option<String> {
@@ -283,16 +370,6 @@ fn parse_fpn_axis(
     let minutes = m_raw / scale;
     let value = d + minutes / 60.0;
     (minutes < 60.0 && value.is_finite() && value <= limit).then_some(sign * value)
-}
-
-/// Encodes an addressed `svc=0x50, src=0x01, sub=0x1000` `FPN/RI` flight-plan write record.
-///
-/// # Errors
-///
-/// Returns [`FlightDeckError::ConnextRecord`] if `waypoints` is empty or invalid.
-pub fn encode_fpn_ri_record(waypoints: &[RouteWaypoint]) -> Result<Vec<u8>, FlightDeckError> {
-    let body = encode_fpn_ri_body(waypoints)?;
-    Ok(encode_data_record(DATA_KIND, 0x01, 0x50, 0x1000, &body))
 }
 
 /// Encodes a preformatted Garmin GFP `FPN/RI:...` ASCII body into `svc=0x50, src=0x01, sub=0x1000`.

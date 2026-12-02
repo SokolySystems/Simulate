@@ -35,6 +35,23 @@ pub struct ConnextDiagnostics {
 }
 
 impl ConnextDiagnostics {
+    /// Creates zeroed diagnostic counters.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            decoded_records: 0,
+            route_rx_count: 0,
+            active_leg_rx_count: 0,
+            route_tx_count: 0,
+            nmea_rx_count: 0,
+            ahrs_rx_count: 0,
+            traffic_rx_count: 0,
+            last_ahrs_format: 0,
+            last_fpn_raw: String::new(),
+            last_tx_fpn_raw: String::new(),
+        }
+    }
+
     /// Zeroes all per-connection counters and raw strings cleanly on reconnect.
     pub fn reset(&mut self) {
         self.decoded_records = 0;
@@ -108,8 +125,20 @@ pub fn apply_connext_event(
         ConnextEvent::ActiveLeg(wps) => ownship.route.apply_active_leg_waypoints(wps),
         ConnextEvent::DeviceInfo(_) | ConnextEvent::Control(_) => {}
     }
-    ownship.indicated_airspeed_kt = None;
-    ownship.vertical_speed_fpm = None;
+    if ownship
+        .clock
+        .age_ms(TelemetryGroup::Airspeed, now_ms)
+        .is_none_or(|age| age > 3_000.0)
+    {
+        ownship.indicated_airspeed_kt = None;
+    }
+    if ownship
+        .clock
+        .age_ms(TelemetryGroup::VerticalSpeed, now_ms)
+        .is_none_or(|age| age > 3_000.0)
+    {
+        ownship.vertical_speed_fpm = None;
+    }
     Vec::new()
 }
 

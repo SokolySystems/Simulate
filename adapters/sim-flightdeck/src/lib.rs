@@ -22,6 +22,8 @@ pub mod instruments;
 pub mod internet_adsb;
 pub mod kml;
 pub mod navdata;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod panel_bridge;
 pub mod planet;
 pub mod scenarios;
 pub mod session;

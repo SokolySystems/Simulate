@@ -49,6 +49,14 @@ impl SupervisorRig {
         self.supervisor.belief_surveillance_revision()
     }
 
+    /// Direct access to the operator's `belief_world` surveillance engine (shared by the
+    /// cockpit minimap and external LAN panel broadcasts).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn belief_surveillance(&self) -> &SurveillanceEngine {
+        &self.supervisor.operator_view().belief_world.surveillance
+    }
+
     /// Avionics-belief 3D traffic entities derived strictly from `OperatorBeliefView::belief_world`.
     ///
     /// Airborne `AboveMsl` heights are orthometric (`H = h − N`) in
