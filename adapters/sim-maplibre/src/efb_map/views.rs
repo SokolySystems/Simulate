@@ -11,7 +11,9 @@ use maplibre::overlay::OverlayMesh;
 use super::{EfbDisplayMode, EfbMapSurface, FRAME_INTERVAL, effective_globe_zoom, mode_index};
 use crate::{
     ChartCameraSpec, ChartSymbologyInput, MapAdapterError,
-    chart_symbology::{Ground, append_sigma_rings, append_truth_mark, build_chart_symbology_on},
+    chart_symbology::{
+        Ground, append_route, append_sigma_rings, append_truth_mark, build_chart_symbology_on,
+    },
     geodesy::wrap_lon_deg,
     runtime::sample_point_msl,
 };
@@ -135,6 +137,15 @@ impl EfbMapSurface {
             ground,
         );
         let chart = (spec, viewport_px, ratio);
+        if route {
+            append_route(
+                &mut mesh,
+                chart,
+                ground,
+                &self.plan.plan,
+                self.plan.progress,
+            );
+        }
         append_sigma_rings(&mut mesh, chart, ground, &self.plan.tracks.rings);
         let marks = self.plan.frame_marks;
         append_sigma_rings(&mut mesh, chart, ground, marks.ownship_ring.as_slice());

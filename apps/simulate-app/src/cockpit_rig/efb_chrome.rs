@@ -248,10 +248,15 @@ impl EfbChrome {
     }
 
     /// Converts window physical pixel `cursor_px` into local `[x_px, y_px]` inside the EFB
-    /// map's rendered texture (`[0..map_w_px, 0..map_h_px]`), when `cursor_px` lies inside
-    /// `self.map`.
+    /// map's rendered texture (`[0..target_px[0], 0..target_px[1]]`), when `cursor_px` lies
+    /// inside `self.map`.
     #[must_use]
-    pub fn map_local_px(&self, cursor_px: [f64; 2], surface: [u32; 2]) -> Option<[f32; 2]> {
+    pub fn map_local_px(
+        &self,
+        cursor_px: [f64; 2],
+        surface: [u32; 2],
+        target_px: [u32; 2],
+    ) -> Option<[f32; 2]> {
         let vp = self.map_viewport();
         let [sw, sh] = surface.map(|v| f64::from(v.max(1)));
         let [cx, cy] = cursor_px;
@@ -266,10 +271,10 @@ impl EfbChrome {
         if nx < vx || nx >= vx + vw || ny < vy || ny >= vy + vh {
             return None;
         }
-        let [mw_px, mh_px] = rect_px(vp, surface);
+        let [tw, th] = target_px.map(|v| f64::from(v.max(1)));
         Some([
-            (((nx - vx) / vw.max(1e-6)) * f64::from(mw_px)) as f32,
-            (((ny - vy) / vh.max(1e-6)) * f64::from(mh_px)) as f32,
+            (((nx - vx) / vw.max(1e-6)) * tw) as f32,
+            (((ny - vy) / vh.max(1e-6)) * th) as f32,
         ])
     }
 

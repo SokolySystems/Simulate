@@ -1180,24 +1180,37 @@ struct PadReceiverAndDatumSheet: View {
                             Button {
                                 _ = controller.sendPlanToPanel()
                             } label: {
-                                Label("Send Plan to Panel", systemImage: "square.and.arrow.up")
+                                let confirmed = controller.panelSyncNote.hasPrefix("Panel confirmed")
+                                Label(
+                                    confirmed ? "Confirmed on Panel" : "Send Plan to Panel",
+                                    systemImage: confirmed ? "checkmark.circle.fill" : "square.and.arrow.up"
+                                )
                                     .frame(maxWidth: .infinity)
                             }
                             .disabled(controller.flightPlanWaypoints.isEmpty)
-                            .buttonStyle(.bordered)
-                            .tint(PadTheme.plan)
+                            .buttonStyle(.borderedProminent)
+                            .tint(controller.panelSyncNote.hasPrefix("Panel confirmed") ? PadTheme.active : PadTheme.plan)
                             .controlSize(.small)
+                        }
+
+                        if !controller.panelSyncNote.isEmpty {
+                            let isConfirmed = controller.panelSyncNote.hasPrefix("Panel confirmed")
+                            let isWarning = controller.panelSyncNote.contains("connect")
+                                || controller.panelSyncNote.contains("incomplete")
+                                || controller.panelSyncNote.contains("Failed")
+                                || controller.panelSyncNote.contains("Unable")
+                            HStack(spacing: 6) {
+                                Image(systemName: isConfirmed ? "checkmark.seal.fill" : (isWarning ? "exclamationmark.triangle.fill" : "paperplane.fill"))
+                                    .font(.caption2)
+                                Text(controller.panelSyncNote)
+                                    .font(.caption2.monospaced())
+                            }
+                            .foregroundStyle(isConfirmed ? PadTheme.active : (isWarning ? PadTheme.caution : PadTheme.commanded))
                         }
 
                         Text("Spec: Connext `FPN/RI` sends lateral fixes (`:F:`) or GFP procedures (`:D:/:A:/:AP:`). Altitude constraints & turn types remain local to EFB; GPS 175 rejects procedures that differ from panel NavData.")
                             .font(.caption2)
                             .foregroundStyle(PadTheme.label)
-
-                        if !controller.panelSyncNote.isEmpty {
-                            Text(controller.panelSyncNote)
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(PadTheme.active)
-                        }
 
                         VStack(alignment: .leading, spacing: 6) {
                             Toggle("Auto-connect Simulate on Wi-Fi", isOn: $controller.autoConnectSimulator)

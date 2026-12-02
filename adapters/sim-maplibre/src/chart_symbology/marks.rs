@@ -126,12 +126,21 @@ pub(crate) fn screen_positions(
         .collect()
 }
 
-/// Sea-level `[lat_deg, lon_deg]` under physical pixel `at_px` on a `viewport_px` chart
-/// drawn by `camera` at `pixel_ratio`; `None` beyond the globe limb or for non-finite inputs.
+/// `[lat_deg, lon_deg]` under physical pixel `at_px` on a `viewport_px` chart drawn by
+/// `camera` at `pixel_ratio` standing on optional `ground`; `None` beyond the globe limb.
+pub(crate) fn unproject_screen_position_on(
+    (camera, viewport_px, pixel_ratio): (&ChartCameraSpec, [u32; 2], f64),
+    ground: Option<Ground<'_>>,
+    at_px: [f32; 2],
+) -> Option<[f64; 2]> {
+    let projection = ChartProjection::on(camera, viewport_px, pixel_ratio, ground)?;
+    projection.unproject(at_px)
+}
+
+#[cfg(test)]
 pub(crate) fn unproject_screen_position(
     (camera, viewport_px, pixel_ratio): (&ChartCameraSpec, [u32; 2], f64),
     at_px: [f32; 2],
 ) -> Option<[f64; 2]> {
-    let projection = ChartProjection::new(camera, viewport_px, pixel_ratio)?;
-    projection.unproject(at_px)
+    unproject_screen_position_on((camera, viewport_px, pixel_ratio), None, at_px)
 }

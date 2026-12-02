@@ -12,7 +12,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 
 use super::FlightApp;
 use super::pointer::PointerDrag;
-use crate::cockpit_rig::efb_chrome::{EfbChrome, EfbHit, ZOOM_STEP};
+use crate::cockpit_rig::efb_chrome::{EfbChrome, EfbHit, ZOOM_STEP, rect_px};
 use crate::efb_plan::{AdHocPickMode, EfbTab};
 use crate::map_rig::EfbCommand;
 
@@ -136,8 +136,13 @@ impl FlightApp {
             }
             Some(EfbHit::Map) => {
                 self.efb_workspace.omni_focused = false;
+                let target_px = self
+                    .cockpit_rig
+                    .as_ref()
+                    .and_then(|rig| rig.efb_active_size())
+                    .unwrap_or_else(|| rect_px(chrome.map_viewport(), self.surface_size()));
                 let hud_hit = chrome
-                    .map_local_px(self.cursor_px, self.surface_size())
+                    .map_local_px(self.cursor_px, self.surface_size(), target_px)
                     .and_then(|local_px| {
                         self.cockpit_rig
                             .as_mut()
@@ -168,10 +173,15 @@ impl FlightApp {
         if dx.hypot(dy) > MAP_CLICK_SLOP_PX {
             return;
         }
-        let Some(local_px) = self
-            .efb_chrome()
-            .and_then(|c| c.map_local_px(at, self.surface_size()))
-        else {
+        let Some(chrome) = self.efb_chrome() else {
+            return;
+        };
+        let target_px = self
+            .cockpit_rig
+            .as_ref()
+            .and_then(|rig| rig.efb_active_size())
+            .unwrap_or_else(|| rect_px(chrome.map_viewport(), self.surface_size()));
+        let Some(local_px) = chrome.map_local_px(at, self.surface_size(), target_px) else {
             return;
         };
         let (picked_fix, geo_deg) = match self.cockpit_rig.as_ref() {

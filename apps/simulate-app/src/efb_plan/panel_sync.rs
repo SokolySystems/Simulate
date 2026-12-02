@@ -1,11 +1,12 @@
 //! Canonical synchronization between avionics panel links (`sim_flightdeck::ActiveRoute` /
 //! [`RouteWaypoint`]) and [`super::EfbWorkspace`] route chips.
 
+use sim_flightdeck::route_editor::{format_coordinate_ident, sanitize_route_ident};
 use sim_flightdeck::{ActiveRoute, RouteWaypoint};
 use sim_maplibre::RouteProgress;
 
 use super::EfbWorkspace;
-use super::tokens::{RouteToken, RouteTokenKind, parse_single_token, sanitize_ident};
+use super::tokens::{RouteToken, RouteTokenKind, parse_single_token};
 use crate::esc_menu::catalog::HubCatalog;
 
 impl EfbWorkspace {
@@ -33,7 +34,8 @@ impl EfbWorkspace {
             }
             let id = self.alloc_fix_id();
             let resolved = parse_single_token(&wp.ident, id, catalog).unwrap_or_else(|| {
-                let ident = sanitize_ident(&wp.ident, &format!("WP{:02}", id.0 % 100));
+                let fallback = format_coordinate_ident(wp.latitude_deg, wp.longitude_deg);
+                let ident = sanitize_route_ident(&wp.ident, &fallback);
                 RouteToken {
                     id,
                     kind: RouteTokenKind::Waypoint { ident },

@@ -49,7 +49,10 @@ fn the_efb_draws_top_right_then_expands_over_the_dock() -> Result<(), AppSimErro
         .effective_aerodrome(flight.profile())
         .code();
     assert_eq!(status.airport, code);
-    assert!(status.plate_title.is_some(), "{code} has a plate");
+    assert!(
+        status.plate_title.is_none(),
+        "{code} has no placeholder plate until a georeferenced chart is loaded"
+    );
     assert!(!status.plate_shown, "the corner map hides the plate");
     let quads = rig.overlay_quads(flight.world());
     let corner = efb_map_rect(size, EfbDisplayMode::CompactCorner, EfbPlacement::default());
@@ -60,7 +63,7 @@ fn the_efb_draws_top_right_then_expands_over_the_dock() -> Result<(), AppSimErro
     let _globe = rig.prepare_frame(&gpu.queue, size, &flight, &cam, &sky, &[])?;
     let status = rig.maps().and_then(|m| m.efb_status()).expect("status");
     assert_eq!(status.mode, EfbDisplayMode::ExpandedEfb);
-    assert!(status.plate_shown, "the tablet shows the plate");
+    assert!(!status.collapsed);
     let tablet = efb_map_rect(size, EfbDisplayMode::ExpandedEfb, EfbPlacement::default());
     let quads = rig.overlay_quads(flight.world());
     assert_eq!(

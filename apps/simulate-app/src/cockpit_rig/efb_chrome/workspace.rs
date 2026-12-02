@@ -64,9 +64,12 @@ fn attach_expanded_dock(
     surface: &WorldSurfaceHandle,
 ) {
     let [mx, my, _, mh] = chrome.map;
-    let dx = (mx - DOCK_W - 8.0).max(10.0);
-    let top_y = my - 52.0;
-    let total_h = mh + 60.0;
+    let max_dx = (chrome.design[0] - DOCK_W - 8.0).max(8.0);
+    let dx = (mx - DOCK_W - 8.0).clamp(8.0, max_dx);
+    let top_y = (my - 52.0).max(8.0);
+    let total_h = (my + mh + 8.0 - top_y)
+        .min(chrome.design[1] - top_y - 8.0)
+        .max(160.0);
 
     if !ws.dock_open {
         chrome.buttons.push(EfbButton {
@@ -184,7 +187,7 @@ fn layout_route_tab(
     ws: &EfbWorkspace,
     own_deg: [f64; 2],
     catalog: &HubCatalog,
-    [bx, by, bw, _bh]: [f32; 4],
+    [bx, by, bw, bh]: [f32; 4],
 ) {
     let cursor = if ws.omni_focused { "-" } else { "" };
     let prompt = if ws.omni_query.is_empty() && !ws.omni_focused {
@@ -227,29 +230,34 @@ fn layout_route_tab(
         y += 2.0;
     }
 
-    layout_route_chips_and_actions(chrome, ws, [bx, by, bw, y]);
+    layout_route_chips_and_actions(chrome, ws, [bx, by, bw, bh], y);
 }
 
 fn layout_route_chips_and_actions(
     chrome: &mut EfbChrome,
     ws: &EfbWorkspace,
-    [bx, by, bw, chips_y]: [f32; 4],
+    [bx, by, bw, bh]: [f32; 4],
+    chips_y: f32,
 ) {
+    let act_y = by + (bh - 74.0).max(96.0);
+    let avail_h = (act_y - 4.0 - chips_y).max(0.0);
     let chip_cols = 3usize;
+    let max_rows = (((avail_h + 3.0) / 24.0).floor() as usize).min(5);
+    let max_chips = max_rows.saturating_mul(chip_cols);
     let chip_w = (bw - 8.0) / 3.0;
     let total = ws.tokens.len();
     let active_leg = ws.active_leg_index();
     let start = ws
         .selected_chip
         .unwrap_or(active_leg)
-        .saturating_sub(6)
-        .min(total.saturating_sub(15));
+        .saturating_sub(chip_cols * 2)
+        .min(total.saturating_sub(max_chips));
     for (slot, (idx, tok)) in ws
         .tokens
         .iter()
         .enumerate()
         .skip(start)
-        .take(15)
+        .take(max_chips)
         .enumerate()
     {
         let col = (slot % chip_cols) as f32;
@@ -275,7 +283,7 @@ fn layout_route_chips_and_actions(
             tone,
         });
     }
-    layout_route_action_rows(chrome, ws, [bx, by + 308.0, bw]);
+    layout_route_action_rows(chrome, ws, [bx, act_y, bw]);
 }
 
 fn layout_route_action_rows(chrome: &mut EfbChrome, ws: &EfbWorkspace, [bx, act_y, bw]: [f32; 3]) {

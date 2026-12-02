@@ -179,6 +179,16 @@ FlightDeckByteBuffer flightdeck_session_discovered_panels_json(
     uint64_t now_ms
 );
 void flightdeck_session_clear_discovered_panels(FlightDeckSession *session);
+size_t flightdeck_route_optimal_insertion_index(
+    const double *lats_ptr,
+    const double *lons_ptr,
+    size_t count,
+    size_t active_index,
+    double new_lat_deg,
+    double new_lon_deg,
+    bool is_airport,
+    double planet_radius_m
+);
 
 void flightdeck_session_set_attitude_fusion_mode(FlightDeckSession *session, uint8_t mode_code);
 void flightdeck_session_set_allow_device_gnss(FlightDeckSession *session, bool allow);

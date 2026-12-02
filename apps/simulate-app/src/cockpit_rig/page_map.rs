@@ -199,6 +199,12 @@ impl CockpitRig {
         }
     }
 
+    /// Active offscreen texture size in physical pixels on the cockpit EFB view.
+    #[must_use]
+    pub fn efb_active_size(&self) -> Option<[u32; 2]> {
+        self.maps.as_ref().and_then(MapLibreRig::efb_active_size)
+    }
+
     /// Unprojects physical texture pixel `at_px` on the cockpit EFB view to `[lat_deg, lon_deg]`.
     #[must_use]
     pub fn efb_screen_to_geodetic(&self, at_px: [f32; 2]) -> Option<[f64; 2]> {

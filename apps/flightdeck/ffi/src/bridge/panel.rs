@@ -227,3 +227,45 @@ pub unsafe extern "C" fn flightdeck_session_clear_discovered_panels(session: *mu
         sess.clear_discovered_panels();
     }
 }
+
+/// Computes the minimal-detour EFB insertion index using shared [`sim_flightdeck::route_editor`] math.
+///
+/// # Safety
+///
+/// When `count > 0`, `lats_ptr` and `lons_ptr` must reference `count` readable `f64` values.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_route_optimal_insertion_index(
+    lats_ptr: *const f64,
+    lons_ptr: *const f64,
+    count: usize,
+    active_index: usize,
+    new_lat_deg: f64,
+    new_lon_deg: f64,
+    is_airport: bool,
+    planet_radius_m: f64,
+) -> usize {
+    if count == 0 || lats_ptr.is_null() || lons_ptr.is_null() {
+        return 0;
+    }
+    // SAFETY: Caller guarantees both coordinate arrays hold `count` valid `f64` entries.
+    let lats = unsafe { slice::from_raw_parts(lats_ptr, count) };
+    // SAFETY: Caller guarantees both coordinate arrays hold `count` valid `f64` entries.
+    let lons = unsafe { slice::from_raw_parts(lons_ptr, count) };
+    let coords: Vec<sim_flightdeck::route_editor::RoutePointCoord> = lats
+        .iter()
+        .zip(lons.iter())
+        .map(|(&lat_deg, &lon_deg)| sim_flightdeck::route_editor::RoutePointCoord {
+            lat_deg,
+            lon_deg,
+        })
+        .collect();
+    sim_flightdeck::route_editor::optimal_insertion_index(
+        &coords,
+        active_index,
+        new_lat_deg,
+        new_lon_deg,
+        is_airport,
+        planet_radius_m,
+    )
+    .0
+}

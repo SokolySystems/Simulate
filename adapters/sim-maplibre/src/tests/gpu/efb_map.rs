@@ -5,10 +5,9 @@ use std::{f64::consts::PI, sync::Arc};
 
 use super::{sample_scenery_and_runtime, try_host_gpu};
 use crate::{
-    ChartAssetStore, ChartCameraSpec, ChartOwnship, ChartSymbologyInput, EfbDisplayMode,
-    EfbFollowMode, EfbLayerFlags, EfbMapConfig, EfbMapSurface, HybridTileLoader,
-    ProceduralPlateSpec, SceneryEndpoints, SharedMapRuntime, generate_procedural_approach_plate,
-    geodesy::destination,
+    ApproachPlateOverlay, ChartAssetStore, ChartCameraSpec, ChartOwnship, ChartSymbologyInput,
+    EfbDisplayMode, EfbFollowMode, EfbLayerFlags, EfbMapConfig, EfbMapSurface, HybridTileLoader,
+    SceneryEndpoints, SharedMapRuntime, geodesy::destination,
 };
 
 const COMPACT: [u32; 2] = [96, 72];
@@ -176,34 +175,43 @@ fn an_approach_plate_drapes_its_course_where_it_lies() {
     efb.zoom_by(9.5 - efb.zoom());
     let center = destination(THRESHOLD, COURSE_DEG + 180.0, 3.0 * NM);
     let without = settle(&mut efb, Some(own(center)));
-    let plate = generate_procedural_approach_plate(&ProceduralPlateSpec {
-        airport_code: "KEWR".to_owned(),
-        airport_name: "Newark".to_owned(),
-        runway_designator: "22L".to_owned(),
-        threshold_lat_deg: THRESHOLD[1],
-        threshold_lon_deg: THRESHOLD[0],
-        true_heading_deg: COURSE_DEG,
-        elevation_ft: 18.0,
-        ils_freq_khz: 108_700,
-        glidepath_deg: 3.0,
-    })
+    let half_deg = 0.08;
+    let corners = [
+        [center[0] - half_deg, center[1] + half_deg],
+        [center[0] + half_deg, center[1] + half_deg],
+        [center[0] + half_deg, center[1] - half_deg],
+        [center[0] - half_deg, center[1] - half_deg],
+    ];
+    let mut img = image::RgbaImage::from_pixel(64, 64, image::Rgba([248, 245, 232, 210]));
+    for y in 0..64 {
+        for dx in -3i32..=3 {
+            let x = (32 + dx) as u32;
+            img.put_pixel(x, y, image::Rgba([20, 28, 40, 240]));
+        }
+    }
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(img)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .expect("encode fixture png");
+    let plate = ApproachPlateOverlay::from_georef_corners(
+        "kewr-ils-22l",
+        "ILS OR LOC RWY 22L",
+        "Flightbag d-TPP",
+        corners,
+        None,
+        Arc::from(png.into_inner()),
+    )
     .expect("plate");
     efb.set_approach_plate(Some(plate)).expect("set plate");
     assert_eq!(efb.plate_opacity(), 0.78);
     let with = settle(&mut efb, Some(own(center)));
-    let faf = screen(
-        destination(THRESHOLD, COURSE_DEG + 180.0, 5.2 * NM),
-        center,
-        9.5,
-    );
-    let sides = [COURSE_DEG + 90.0, COURSE_DEG - 90.0].map(|side| {
-        let abeam = destination(
-            destination(THRESHOLD, COURSE_DEG + 180.0, 5.2 * NM),
-            side,
-            1.5 * NM,
-        );
-        screen(abeam, center, 9.5)
-    });
+    let faf_geo = [center[0], center[1] + half_deg * 0.45];
+    let faf = screen(faf_geo, center, 9.5);
+    let sides = [
+        [faf_geo[0] - half_deg * 0.5, faf_geo[1]],
+        [faf_geo[0] + half_deg * 0.5, faf_geo[1]],
+    ]
+    .map(|pt| screen(pt, center, 9.5));
     for side in sides {
         assert!(
             luminance(&with, side) > luminance(&without, side) + 150,

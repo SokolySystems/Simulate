@@ -30,11 +30,13 @@ use crate::{
 
 mod marks;
 mod ownship;
+mod route;
 mod runway;
 
 pub(crate) use marks::{
-    append_sigma_rings, append_truth_mark, screen_positions, unproject_screen_position,
+    append_sigma_rings, append_truth_mark, screen_positions, unproject_screen_position_on,
 };
+pub(crate) use route::append_route;
 
 const TILE_PX: f64 = 512.0;
 /// `HeadlessMap`'s default vertical field of view (`2 * atan(1/3)` radians).
@@ -103,6 +105,7 @@ pub(super) struct ChartProjection<'g> {
 }
 
 impl<'g> ChartProjection<'g> {
+    #[cfg(test)]
     fn new(camera: &ChartCameraSpec, viewport_px: [u32; 2], pixel_ratio: f64) -> Option<Self> {
         Self::on(camera, viewport_px, pixel_ratio, None)
     }
@@ -194,7 +197,10 @@ impl<'g> ChartProjection<'g> {
         if !self.globe.is_point_on_map_surface(logical) {
             return None;
         }
-        let loc = self.globe.screen_point_to_location(logical)?;
+        let loc = self
+            .ground
+            .and_then(|g| self.globe.screen_point_to_location_at(logical, g.center_m))
+            .or_else(|| self.globe.screen_point_to_location(logical))?;
         (loc.latitude.is_finite() && loc.longitude.is_finite())
             .then(|| [loc.latitude.clamp(-90.0, 90.0), wrap_lon_deg(loc.longitude)])
     }

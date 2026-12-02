@@ -26,6 +26,7 @@ pub mod navdata;
 pub mod panel_bridge;
 pub mod panel_discovery;
 pub mod planet;
+pub mod route_editor;
 pub mod scenarios;
 pub mod session;
 /// Ownship telemetry state, arrival aging clock, and WMM2025 geomagnetic heading conversion.

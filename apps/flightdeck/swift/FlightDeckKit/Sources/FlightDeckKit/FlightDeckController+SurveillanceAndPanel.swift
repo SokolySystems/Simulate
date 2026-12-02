@@ -556,6 +556,7 @@ extension FlightDeckController {
         let hasCachedSpec = hasLocalAltOrTurn
         let specCaveat = hasCachedSpec ? " · FPN/RI omits custom alt/turn (cached for sync)" : ""
 
+        lastAutoSyncedPanelSignature = ""
         pendingPanelSendEchoUntilMediaTime = CACurrentMediaTime() + 14.0
         pendingPanelSendSentCoords = flightPlanWaypoints.map { ($0.latitudeDeg, $0.longitudeDeg) }
         dispatchConnextWrites(writes)
@@ -565,11 +566,12 @@ extension FlightDeckController {
             if panelStatus.panelAuthenticated {
                 panelSyncNote = "Sent \(flightPlanWaypoints.count) wpts (\(transferNote)\(specCaveat)) — awaiting panel confirm"
             } else {
-                panelSyncNote = "Sent FPN/RI (\(transferNote)) but panel CXP auth incomplete (\(panelStatus.panelPhase)) — reconnect BT"
+                panelSyncNote = "Sent FPN/RI (\(transferNote)) but panel CXP auth incomplete (\(panelStatus.panelPhase)) — reconnect"
             }
         } else {
             panelSyncNote = "Encoded FPN/RI (\(transferNote)\(specCaveat)) — connect panel to transmit"
         }
+        publishAutoSyncBanner(panelSyncNote)
         return writes
     }
 
@@ -745,8 +747,32 @@ extension FlightDeckController {
             pendingPanelImportBaselineRx = nil
         }
 
+        if confirmPendingPanelSendIfMatched(status: next) {
+            refreshDiscoveredSimulators()
+            return
+        }
         handleAutoSyncPanelRoute(status: next)
         refreshDiscoveredSimulators()
+    }
+
+    private func confirmPendingPanelSendIfMatched(status: PanelAndSurveillanceStatus) -> Bool {
+        guard CACurrentMediaTime() < pendingPanelSendEchoUntilMediaTime,
+              !pendingPanelSendSentCoords.isEmpty else {
+            return false
+        }
+        let matchesSentCoords = status.panelWaypoints.count == pendingPanelSendSentCoords.count
+            && zip(status.panelWaypoints, pendingPanelSendSentCoords).allSatisfy { wp, sent in
+                abs(wp.latitudeDeg - sent.lat) < 0.02 && abs(wp.longitudeDeg - sent.lon) < 0.02
+            }
+        guard matchesSentCoords else {
+            return false
+        }
+        pendingPanelSendEchoUntilMediaTime = 0
+        pendingPanelSendSentCoords = []
+        lastAutoSyncedPanelSignature = Self.panelRouteSignature(status)
+        panelSyncNote = "Panel confirmed route (\(flightPlanRouteSummary))"
+        publishAutoSyncBanner(panelSyncNote)
+        return true
     }
 
     private func handleAutoSyncPanelRoute(status: PanelAndSurveillanceStatus) {
@@ -764,18 +790,6 @@ extension FlightDeckController {
             return
         }
         if CACurrentMediaTime() < pendingPanelSendEchoUntilMediaTime {
-            let matchesSentCoords = !pendingPanelSendSentCoords.isEmpty
-                && status.panelWaypoints.count == pendingPanelSendSentCoords.count
-                && zip(status.panelWaypoints, pendingPanelSendSentCoords).allSatisfy { wp, sent in
-                    abs(wp.latitudeDeg - sent.lat) < 0.02 && abs(wp.longitudeDeg - sent.lon) < 0.02
-                }
-            if matchesSentCoords {
-                pendingPanelSendEchoUntilMediaTime = 0
-                pendingPanelSendSentCoords = []
-                lastAutoSyncedPanelSignature = signature
-                panelSyncNote = "Panel confirmed route (\(flightPlanRouteSummary))"
-                publishAutoSyncBanner(panelSyncNote)
-            }
             return
         }
         applyImportedPanelWaypoints(from: status, isAutoSync: true)

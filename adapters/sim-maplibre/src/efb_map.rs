@@ -45,7 +45,7 @@ pub use hud::HudButton;
 pub use pacing::EfbPacer;
 pub use plan::{EfbBasemap, FixPick};
 pub use plan_style::{ACTIVE_MAGENTA, FLOWN_GREY, FUTURE_WHITE, OUTLINE_GREEN};
-pub use plate::{ApproachPlateOverlay, ProceduralPlateSpec, generate_procedural_approach_plate};
+pub use plate::ApproachPlateOverlay;
 pub use route::{FixId, FlightPlan, LegState, RouteFix, RouteLeg, RouteProgress, leg_state};
 pub use tracks::{
     EfbFrameMarks, EfbTracks, MIN_RING_PX, PointMark, Rgb, SigmaRing, TRUTH_MARK, TrackLine,

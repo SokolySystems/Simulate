@@ -231,17 +231,20 @@ impl EfbWorkspace {
     }
 
     fn exec_delete_selected(&mut self) -> EfbHostEffect {
-        if let Some(sel) = self.selected_chip
-            && sel < self.tokens.len()
-        {
+        let target = self
+            .selected_chip
+            .filter(|&sel| sel < self.tokens.len())
+            .or_else(|| (!self.tokens.is_empty()).then(|| self.tokens.len().saturating_sub(1)));
+        if let Some(sel) = target {
             self.push_undo();
-            let _removed = self.tokens.remove(sel);
+            let removed = self.tokens.remove(sel);
             self.selected_chip = if self.tokens.is_empty() {
                 None
             } else {
                 Some(sel.min(self.tokens.len().saturating_sub(1)))
             };
             self.clamp_progress();
+            self.status_banner = format!("DELETED {}", removed.ident());
         }
         EfbHostEffect::RouteUpdated
     }

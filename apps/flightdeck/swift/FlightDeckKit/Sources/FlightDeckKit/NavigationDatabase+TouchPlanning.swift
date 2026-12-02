@@ -1,4 +1,5 @@
 import Foundation
+import flightdeck_ffiFFI
 
 /// Persistent pilot-defined custom waypoint (`ForeFlight` User Waypoints parity).
 public struct SavedUserWaypoint: Codable, Equatable, Identifiable, Sendable {
@@ -492,7 +493,7 @@ extension FlightDeckController {
         )
     }
 
-    /// ForeFlight-style smart route insertion:
+    /// ForeFlight-style smart route insertion backed by shared Rust `sim_flightdeck::route_editor`:
     /// - When `< 2` waypoints exist, appends `point`.
     /// - When `>= 2` waypoints exist, evaluates every unsequenced leg `(i, i + 1)` plus tail append and inserts `point`
     ///   into the minimum-detour great-circle segment (`d(A, P) + d(P, B) - d(A, B)`), preserving existing destination!
@@ -509,55 +510,36 @@ extension FlightDeckController {
             return (idx, "Added \(wp.ident) to route")
         }
 
-        let rMeters = bodyParameters.renderRadiusMeters
-        let startLeg = min(max(activeWaypointIndex - 1, 0), current.count - 2)
-        var bestInsertIndex = current.count - 1
-        var bestDetourMeters = Double.greatestFiniteMagnitude
-
-        for i in startLeg..<(current.count - 1) {
-            let a = current[i]
-            let b = current[i + 1]
-            let ab = RouteLegMetrics.between(
-                lat1Deg: a.latitudeDeg, lon1Deg: a.longitudeDeg,
-                lat2Deg: b.latitudeDeg, lon2Deg: b.longitudeDeg,
-                radiusMeters: rMeters
-            ).distanceMeters
-            let ap = RouteLegMetrics.between(
-                lat1Deg: a.latitudeDeg, lon1Deg: a.longitudeDeg,
-                lat2Deg: wp.latitudeDeg, lon2Deg: wp.longitudeDeg,
-                radiusMeters: rMeters
-            ).distanceMeters
-            let pb = RouteLegMetrics.between(
-                lat1Deg: wp.latitudeDeg, lon1Deg: wp.longitudeDeg,
-                lat2Deg: b.latitudeDeg, lon2Deg: b.longitudeDeg,
-                radiusMeters: rMeters
-            ).distanceMeters
-            let detour = (ap + pb) - ab
-            if detour < bestDetourMeters {
-                bestDetourMeters = detour
-                bestInsertIndex = i + 1
+        let lats = current.map(\.latitudeDeg)
+        let lons = current.map(\.longitudeDeg)
+        let bestInsertIndex = lats.withUnsafeBufferPointer { latPtr in
+            lons.withUnsafeBufferPointer { lonPtr in
+                Int(
+                    flightdeck_route_optimal_insertion_index(
+                        latPtr.baseAddress,
+                        lonPtr.baseAddress,
+                        current.count,
+                        max(activeWaypointIndex, 0),
+                        wp.latitudeDeg,
+                        wp.longitudeDeg,
+                        point.kind == .airport,
+                        bodyParameters.renderRadiusMeters
+                    )
+                )
             }
         }
-
-        // Compare against appending after current final waypoint when `point` is far beyond the current destination.
-        if let tail = current.last {
-            let tailDist = RouteLegMetrics.between(
-                lat1Deg: tail.latitudeDeg, lon1Deg: tail.longitudeDeg,
-                lat2Deg: wp.latitudeDeg, lon2Deg: wp.longitudeDeg,
-                radiusMeters: rMeters
-            ).distanceMeters
-            if point.kind == .airport && tailDist < bestDetourMeters * 0.72 {
-                current.append(wp)
-                replaceFlightPlanWaypoints(current)
-                return (current.count - 1, "Appended \(wp.ident) after \(tail.ident)")
-            }
+        if bestInsertIndex >= current.count, let tail = current.last {
+            current.append(wp)
+            replaceFlightPlanWaypoints(current)
+            return (current.count - 1, "Appended \(wp.ident) after \(tail.ident)")
         }
 
-        let beforeIdent = current[bestInsertIndex - 1].ident
-        let afterIdent = current[bestInsertIndex].ident
-        current.insert(wp, at: bestInsertIndex)
+        let clampedIdx = max(1, min(bestInsertIndex, current.count - 1))
+        let beforeIdent = current[clampedIdx - 1].ident
+        let afterIdent = current[clampedIdx].ident
+        current.insert(wp, at: clampedIdx)
         replaceFlightPlanWaypoints(current)
-        return (bestInsertIndex, "Inserted \(wp.ident) (\(beforeIdent) → \(wp.ident) → \(afterIdent))")
+        return (clampedIdx, "Inserted \(wp.ident) (\(beforeIdent) → \(wp.ident) → \(afterIdent))")
     }
 
     /// Activates immediate `Direct To` (`Ð`) guidance to `point` (reusing existing route entry or inserting at `activeWaypointIndex`).

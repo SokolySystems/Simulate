@@ -7,19 +7,17 @@ use std::time::Duration;
 
 use serde_json::Value;
 use sim_maplibre::{
-    ChartAssetStore, ChartSymbologyInput, EfbBasemap, EfbDisplayMode, EfbFollowMode, EfbLayerFlags,
-    EfbMapConfig, EfbMapSurface, EfbPacer, EfbRefreshPolicy, FixPick, FlightPlan, RouteProgress,
-    SceneryEndpoints, SharedMapRuntime,
+    ApproachPlateOverlay, ChartAssetStore, ChartSymbologyInput, EfbBasemap, EfbDisplayMode,
+    EfbFollowMode, EfbLayerFlags, EfbMapConfig, EfbMapSurface, EfbPacer, EfbRefreshPolicy,
+    FixPick, FlightPlan, RouteProgress, SceneryEndpoints, SharedMapRuntime,
 };
 use sim_scenery::{AirportDatabase, AirportRecord};
-use tracing::warn;
 use web_time::Instant;
 
 use crate::error::AppSimError;
 
 mod cockpit;
 mod page;
-mod plate;
 #[cfg(test)]
 mod tests;
 
@@ -241,6 +239,12 @@ impl EfbRig {
         Ok(self.surface.resize_expanded(size_px.map(|v| v.max(64)))?)
     }
 
+    /// Active offscreen texture size in physical pixels.
+    #[must_use]
+    pub fn active_size(&self) -> [u32; 2] {
+        self.surface.active_size()
+    }
+
     /// Draws the EFB at `ratio` physical pixels per logical pixel (`2.0` on Retina).
     pub fn set_pixel_ratio(&mut self, ratio: f64) {
         self.surface.set_pixel_ratio(ratio);
@@ -438,7 +442,8 @@ impl EfbRig {
         self.surface.pick_fix(self.mode(), at_px, radius_px)
     }
 
-    /// Shows `airport`'s surface diagram and the approach plate of its runway end.
+    /// Shows `airport`'s surface diagram and clears any prior approach plate unless a real
+    /// georeferenced chart (e.g. `Flightbag` d-TPP) is explicitly attached via [`Self::set_approach_plate`].
     fn show_airport(&mut self, airport: Option<EfbAirport>) -> Result<(), AppSimError> {
         self.dirty = true;
         let extra = airport
@@ -465,16 +470,24 @@ impl EfbRig {
             self.surface.set_surface_diagram_geojson(&diagram)?;
         }
         self.merged_diagram_shown = mapped;
-        let plate = match (record, &airport) {
-            (Some(record), Some((_, designator))) => plate::plate_for(record, designator)
-                .inspect_err(|err| warn!(error = %err, "approach plate unavailable"))
-                .ok()
-                .flatten(),
-            _ => None,
-        };
+        self.plate_title = None;
+        self.surface.set_approach_plate(None)?;
+        self.airport = airport;
+        self.apply_layers()
+    }
+
+    /// Attaches or clears a real georeferenced approach plate (e.g. `Flightbag` d-TPP or custom chart).
+    #[allow(
+        dead_code,
+        reason = "entry point for Flightbag d-TPP and external chart overlays"
+    )]
+    pub fn set_approach_plate(
+        &mut self,
+        plate: Option<ApproachPlateOverlay>,
+    ) -> Result<(), AppSimError> {
         self.plate_title = plate.as_ref().map(|p| p.title.clone());
         self.surface.set_approach_plate(plate)?;
-        self.airport = airport;
+        self.dirty = true;
         self.apply_layers()
     }
 }

@@ -3,30 +3,11 @@ use std::sync::Arc;
 use glam::DVec3;
 use maplibre::projection::{ProjectionType, globe::scale};
 
-use super::{
-    camera::{EfbCamera, effective_globe_zoom},
-    plate::{PLATE_PX, ProceduralPlateSpec, generate_procedural_approach_plate},
-    *,
-};
+use super::{camera::{EfbCamera, effective_globe_zoom}, *};
 use crate::{
     ChartOwnship, ChartSymbologyInput, HybridTileLoader, belief_aviation_chart_style,
-    geodesy::destination,
     tests::gpu::{sample_scenery_and_runtime, try_host_gpu},
 };
-
-fn kewr_22l() -> ProceduralPlateSpec {
-    ProceduralPlateSpec {
-        airport_code: "KEWR".to_owned(),
-        airport_name: "Newark Liberty Intl".to_owned(),
-        runway_designator: "22L".to_owned(),
-        threshold_lat_deg: 40.6995,
-        threshold_lon_deg: -74.1625,
-        true_heading_deg: 207.0,
-        elevation_ft: 18.0,
-        ils_freq_khz: 108_700,
-        glidepath_deg: 3.0,
-    }
-}
 
 fn ownship(lat_deg: f64, lon_deg: f64, velocity: [f64; 2]) -> ChartOwnship {
     ChartOwnship {
@@ -202,61 +183,41 @@ fn spherical_panning_crosses_the_south_pole_without_clamping_or_orientation_flip
 }
 
 #[test]
-fn the_procedural_plate_is_a_512_px_png_spanning_twelve_miles_around_the_final_course() {
-    let plate = generate_procedural_approach_plate(&kewr_22l()).unwrap();
-    assert_eq!(plate.chart_id, "kewr-ils-22l");
-    assert_eq!(plate.title, "ILS OR LOC RWY 22L");
-    let image = image::load_from_memory(&plate.png_bytes)
-        .unwrap()
-        .to_rgba8();
-    assert_eq!(image.dimensions(), (PLATE_PX, PLATE_PX));
-    let [nw, ne, se, sw] = plate.corners_lon_lat;
-    assert_eq!((nw[1], ne[1]), (ne[1], nw[1]));
-    assert_eq!((sw[0], se[1]), (nw[0], sw[1]));
-    let height_nm = (nw[1] - sw[1]).to_radians() * 6_371_008.8 / 1_852.0;
-    assert!((height_nm - 12.0).abs() < 0.01, "{height_nm}");
-    let center = [(nw[0] + ne[0]) / 2.0, (nw[1] + sw[1]) / 2.0];
-    let threshold = destination(center, 207.0, 3.0 * 1_852.0);
-    assert!((threshold[0] + 74.1625).abs() < 1e-4 && (threshold[1] - 40.6995).abs() < 1e-4);
-    let banner = image.get_pixel(PLATE_PX / 2, 2).0;
-    let tint = image.get_pixel(40, PLATE_PX / 2).0;
-    assert!(
-        banner[3] > 200 && banner[0] < 80,
-        "slate header banner {banner:?}"
-    );
-    assert!(
-        tint[3] > 100 && tint[3] < 220 && tint[0] > 200,
-        "translucent ivory {tint:?}"
-    );
-}
+fn georef_plate_overlay_validates_corners_and_non_empty_png() {
+    let corners = [[-74.4, 40.8], [-74.0, 40.8], [-74.0, 40.5], [-74.4, 40.5]];
+    let ok = ApproachPlateOverlay::from_georef_corners(
+        "kewr-ils-22l",
+        "ILS OR LOC RWY 22L",
+        "Flightbag d-TPP",
+        corners,
+        Some(5.5),
+        Arc::from(vec![1_u8, 2, 3]),
+    )
+    .expect("valid corners");
+    assert_eq!(ok.source_label, "Flightbag d-TPP");
+    assert_eq!(ok.elevation_datum_m, Some(5.5));
 
-#[test]
-fn the_final_course_and_fixes_are_inked_where_they_lie() {
-    let plate = generate_procedural_approach_plate(&kewr_22l()).unwrap();
-    let image = image::load_from_memory(&plate.png_bytes)
-        .unwrap()
-        .to_rgba8();
-    let [nw, ne, _, sw] = plate.corners_lon_lat;
-    let to_px = |[lon, lat]: [f64; 2]| {
-        let x = (lon - nw[0]) / (ne[0] - nw[0]) * f64::from(PLATE_PX);
-        let y = (nw[1] - lat) / (nw[1] - sw[1]) * f64::from(PLATE_PX);
-        (x as u32, y as u32)
-    };
-    let threshold = [-74.1625, 40.6995];
-    for nm in [5.2, 7.0] {
-        let point = destination(threshold, 27.0, nm * 1_852.0);
-        let (x, y) = to_px(point);
-        let px = image.get_pixel(x, y).0;
-        assert!(px[0] < 90 && px[3] > 200, "inked course at {nm} NM: {px:?}");
-    }
-}
-
-#[test]
-fn non_finite_plate_inputs_are_refused() {
-    let mut spec = kewr_22l();
-    spec.true_heading_deg = f64::NAN;
+    let bad_corners = [[f64::NAN, 40.8], corners[1], corners[2], corners[3]];
     assert!(matches!(
-        generate_procedural_approach_plate(&spec),
+        ApproachPlateOverlay::from_georef_corners(
+            "bad",
+            "BAD",
+            "Custom",
+            bad_corners,
+            None,
+            Arc::from(vec![1_u8]),
+        ),
+        Err(MapAdapterError::ChartRaster { .. })
+    ));
+    assert!(matches!(
+        ApproachPlateOverlay::from_georef_corners(
+            "empty",
+            "EMPTY",
+            "Custom",
+            corners,
+            None,
+            Arc::from(Vec::<u8>::new()),
+        ),
         Err(MapAdapterError::ChartRaster { .. })
     ));
 }

@@ -366,16 +366,4 @@ fn sort_candidates(items: &mut [AutocompleteItem], prefix: &str, near_deg: Optio
     });
 }
 
-pub(super) fn sanitize_ident(raw: &str, fallback: &str) -> String {
-    let cleaned: String = raw
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-        .take(12)
-        .collect::<String>()
-        .to_ascii_uppercase();
-    if cleaned.is_empty() {
-        fallback.to_owned()
-    } else {
-        cleaned
-    }
-}
+pub(super) use sim_flightdeck::route_editor::sanitize_route_ident as sanitize_ident;

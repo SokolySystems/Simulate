@@ -236,6 +236,12 @@ impl MapLibreRig {
         }
     }
 
+    /// Active offscreen texture size in physical pixels on the shown EFB view.
+    #[must_use]
+    pub fn efb_active_size(&self) -> Option<[u32; 2]> {
+        self.shown_efb().map(EfbRig::active_size)
+    }
+
     /// Unprojects physical texture pixel `at_px` on the shown EFB view to `[lat_deg, lon_deg]`.
     #[must_use]
     pub fn efb_screen_to_geodetic(&self, at_px: [f32; 2]) -> Option<[f64; 2]> {

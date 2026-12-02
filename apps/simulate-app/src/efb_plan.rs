@@ -198,7 +198,7 @@ impl Default for EfbWorkspace {
             progress: RouteProgress::default(),
             omni_query: String::new(),
             omni_focused: false,
-            map_click_insert: true,
+            map_click_insert: false,
             undo_stack: Vec::new(),
             next_fix_id: 1,
             ad_hoc: AdHocBuilder::default(),
@@ -367,11 +367,29 @@ impl EfbWorkspace {
             && let Some([lat_deg, lon_deg]) = geodetic_deg
         {
             self.push_undo();
+            let coords: Vec<sim_flightdeck::route_editor::RoutePointCoord> = self
+                .tokens
+                .iter()
+                .map(|t| sim_flightdeck::route_editor::RoutePointCoord {
+                    lat_deg: t.lat_deg,
+                    lon_deg: t.lon_deg,
+                })
+                .collect();
+            let active_to = self.active_leg_index().saturating_add(1);
+            let (insert_at, _) = sim_flightdeck::route_editor::optimal_insertion_index(
+                &coords,
+                active_to,
+                lat_deg,
+                lon_deg,
+                false,
+                sim_flightdeck::route_editor::EARTH_MEAN_RADIUS_M,
+            );
             let id = self.alloc_fix_id();
+            let ident = sim_flightdeck::route_editor::format_coordinate_ident(lat_deg, lon_deg);
             let tok = RouteToken {
                 id,
                 kind: RouteTokenKind::MapPin {
-                    ident: format!("WP{:02}", id.0 % 100),
+                    ident: ident.clone(),
                 },
                 lat_deg,
                 lon_deg,
@@ -379,14 +397,11 @@ impl EfbWorkspace {
                 fly_over: false,
                 hold: None,
             };
-            let ident = tok.ident();
-            let insert_at = self.selected_chip.map_or(self.tokens.len(), |s| {
-                s.wrapping_add(1).min(self.tokens.len())
-            });
-            self.tokens.insert(insert_at, tok);
-            self.selected_chip = Some(insert_at);
+            let clamped = insert_at.min(self.tokens.len());
+            self.tokens.insert(clamped, tok);
+            self.selected_chip = Some(clamped);
             self.clamp_progress();
-            self.status_banner = format!("INSERTED {ident} ({lat_deg:.3}, {lon_deg:.3})");
+            self.status_banner = format!("INSERTED {ident} AT LEG {clamped}");
             return true;
         }
         false
