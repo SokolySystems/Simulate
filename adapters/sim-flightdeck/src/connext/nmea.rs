@@ -176,7 +176,7 @@ pub fn decode_traffic_payload(
     (ownship, targets)
 }
 
-/// Parses Garmin `FPN/RP:` route or active-leg ASCII payloads into ordered [`RouteWaypoint`]s.
+/// Parses Garmin `FPN/RP:` or `FPN/RI:` route or active-leg ASCII payloads into [`RouteWaypoint`]s.
 #[must_use]
 pub fn decode_fpn_waypoints(body: &[u8]) -> Vec<RouteWaypoint> {
     let Ok(text) = core::str::from_utf8(body) else {
@@ -190,22 +190,44 @@ pub fn decode_fpn_waypoints(body: &[u8]) -> Vec<RouteWaypoint> {
     };
     let mut out = Vec::new();
     for token in rest.split(':') {
-        let Some((ident_raw, coord_raw)) = token.split_once(',') else {
-            continue;
-        };
-        let ident = ident_raw.trim();
-        if ident.is_empty() {
-            continue;
-        }
-        if let Some((lat, lon)) = parse_fpn_coord(coord_raw.trim()) {
+        let trimmed = token.trim();
+        if let Some((ident_raw, coord_raw)) = trimmed.split_once(',') {
+            if let Some((lat, lon)) = parse_fpn_coord(coord_raw.trim()) {
+                let ident = ident_raw.trim();
+                let clean = if ident.is_empty() {
+                    format_coord_ident(lat, lon)
+                } else {
+                    ident.to_owned()
+                };
+                out.push(RouteWaypoint {
+                    ident: clean,
+                    latitude_deg: lat,
+                    longitude_deg: lon,
+                });
+            }
+        } else if let Some((lat, lon)) = parse_fpn_coord(trimmed) {
             out.push(RouteWaypoint {
-                ident: ident.to_owned(),
+                ident: format_coord_ident(lat, lon),
                 latitude_deg: lat,
                 longitude_deg: lon,
             });
         }
     }
     out
+}
+
+fn format_coord_ident(latitude_deg: f64, longitude_deg: f64) -> String {
+    let lat_h = if latitude_deg < 0.0 { 'S' } else { 'N' };
+    let lon_h = if longitude_deg < 0.0 { 'W' } else { 'E' };
+    let lat_min = (latitude_deg.abs() * 60.0).round() as i64;
+    let lon_min = (longitude_deg.abs() * 60.0).round() as i64;
+    format!(
+        "{lat_h}{:02}{:02}{lon_h}{:03}{:02}",
+        lat_min / 60,
+        lat_min % 60,
+        lon_min / 60,
+        lon_min % 60
+    )
 }
 
 fn strip_nmea_checksum(s: &str) -> &str {

@@ -8,6 +8,34 @@ use crate::gdl90::{
 use crate::telemetry::FEET_TO_METRES;
 use world::surveillance::{AddressNamespace, EmitterCategory};
 
+/// Encodes a GDL-90 `0x00` Heartbeat framed packet.
+#[must_use]
+pub fn encode_heartbeat_frame(gps_pos_valid: bool, timestamp_s: u32) -> Vec<u8> {
+    let s1 = if gps_pos_valid { 0x81_u8 } else { 0x01_u8 };
+    let ts_hi = u8::from(((timestamp_s >> 16) & 0x01) != 0) << 7;
+    let payload = [
+        0x00,
+        s1,
+        ts_hi,
+        (timestamp_s & 0xFF) as u8,
+        ((timestamp_s >> 8) & 0xFF) as u8,
+        0x00,
+        0x00,
+    ];
+    encode_gdl90_frame(&payload)
+}
+
+/// Encodes a GDL-90 `0x0B` Ownship Geometric Altitude framed packet.
+#[must_use]
+pub fn encode_geo_altitude_frame(altitude_m: f64) -> Vec<u8> {
+    let raw_five_ft = (altitude_m / FEET_TO_METRES / 5.0)
+        .round()
+        .clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16;
+    let [hi, lo] = raw_five_ft.to_be_bytes();
+    let payload = [0x0B, hi, lo, 0x00, 0x00];
+    encode_gdl90_frame(&payload)
+}
+
 /// Wraps an unescaped GDL-90 message payload with its LSB-first CRC-16 and `0x7E` flags.
 #[must_use]
 pub fn encode_gdl90_frame(payload: &[u8]) -> Vec<u8> {
