@@ -1,8 +1,8 @@
-//! Deterministic little-endian binary wire serializer for crossing the Rust-to-Swift (`visionOS`) bridge.
+//! Deterministic little-endian binary wire serializer for crossing the Rust-to-Swift (`iPadOS` / `visionOS`) bridge.
 //!
-//! Encodes [`FlightDeckFrameSnapshot`] (`FDKF` v1) and [`VerifiedGlyphPack`] (`FDKG` v1) into single
-//! contiguous `Vec<u8>` buffers so Swift decodes 3D meshes, 3D airspaces, ADS-B traffic callsigns,
-//! HWD unit-sphere strokes, and `Indicate` scene command buffers in one pass.
+//! Encodes [`FlightDeckFrameSnapshot`] (`FDKF` v2) and [`VerifiedGlyphPack`] (`FDKG` v1) into single
+//! contiguous `Vec<u8>` buffers so Swift decodes 3D meshes, 3D airspaces, multi-source `world-surveillance`
+//! traffic (with WGS-84 coordinates, ENU offsets, and provenance), HWD strokes, and `Indicate` scenes in one pass.
 
 use crate::airspace::AirspaceRenderVolume;
 use crate::error::FlightDeckError;
@@ -13,19 +13,19 @@ use crate::traffic::TrafficDisplayTarget;
 
 /// Magic header bytes for an encoded [`FlightDeckFrameSnapshot`].
 pub const FRAME_WIRE_MAGIC: &[u8; 4] = b"FDKF";
-/// Wire schema version for [`encode_frame_snapshot`].
-pub const FRAME_WIRE_VERSION: u32 = 1;
+/// Wire schema version for [`encode_frame_snapshot`] (`v3` adds multi-source `source_mask` per traffic target).
+pub const FRAME_WIRE_VERSION: u32 = 3;
 /// Magic header bytes for an encoded [`VerifiedGlyphPack`].
 pub const GLYPH_WIRE_MAGIC: &[u8; 4] = b"FDKG";
 /// Wire schema version for [`encode_glyph_pack`].
 pub const GLYPH_WIRE_VERSION: u32 = 1;
 
-/// Summary header decoded from the front of an `FDKF` v1 frame buffer.
+/// Summary header decoded from the front of an `FDKF` v2 frame buffer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DecodedFrameHeader {
-    /// Wire version (`1`).
+    /// Wire version (`2`).
     pub version: u32,
-    /// Source mode code (`0..=5`).
+    /// Source mode code (`0..=6`).
     pub source_mode_code: u8,
     /// Digital Crown virtual terrain opacity (`<= 0.85`).
     pub virtual_terrain_opacity: f32,
@@ -33,7 +33,7 @@ pub struct DecodedFrameHeader {
     pub passthrough_fraction: f32,
 }
 
-/// Serializes a complete [`FlightDeckFrameSnapshot`] into the `FDKF` v1 binary format.
+/// Serializes a complete [`FlightDeckFrameSnapshot`] into the `FDKF` v2 binary format.
 #[must_use]
 pub fn encode_frame_snapshot(snap: &FlightDeckFrameSnapshot) -> Vec<u8> {
     let mut out = Vec::with_capacity(65_536);
@@ -44,7 +44,6 @@ pub fn encode_frame_snapshot(snap: &FlightDeckFrameSnapshot) -> Vec<u8> {
     out.push(u8::from(snap.ownship.ground_vector_valid));
     out.push(u8::from(snap.instruments.hwd_compact_mode));
 
-    // Blend weights (6 x f32)
     push_f32(&mut out, snap.blend.crown_turn);
     push_f32(&mut out, snap.blend.virtual_terrain_opacity);
     push_f32(&mut out, snap.blend.passthrough_fraction);
@@ -65,7 +64,7 @@ pub fn encode_frame_snapshot(snap: &FlightDeckFrameSnapshot) -> Vec<u8> {
     out
 }
 
-/// Validates and reads the leading header of an `FDKF` v1 binary buffer.
+/// Validates and reads the leading header of an `FDKF` v2 binary buffer.
 ///
 /// # Errors
 ///
@@ -145,8 +144,7 @@ fn encode_ownship_section(out: &mut Vec<u8>, snap: &FlightDeckFrameSnapshot) {
 }
 
 fn encode_terrain_section(out: &mut Vec<u8>, terrain: &TerrainMesh) {
-    let v_count = terrain.positions_enu_m.len();
-    push_u32(out, v_count as u32);
+    push_u32(out, terrain.positions_enu_m.len() as u32);
     for &[e, n, u] in &terrain.positions_enu_m {
         push_f32(out, e);
         push_f32(out, n);
@@ -244,6 +242,10 @@ fn encode_traffic_section(out: &mut Vec<u8>, traffic: &[TrafficDisplayTarget]) {
         push_str(out, &t.address_hex);
         push_str(out, &t.callsign);
         push_str(out, &t.placard);
+        push_f64(out, t.latitude_deg);
+        push_f64(out, t.longitude_deg);
+        push_f32(out, t.altitude_msl_m);
+        push_f32(out, t.ground_speed_kt);
         let [pe, pn, pu] = t.offset_enu_m;
         push_f32(out, pe);
         push_f32(out, pn);
@@ -259,6 +261,9 @@ fn encode_traffic_section(out: &mut Vec<u8>, traffic: &[TrafficDisplayTarget]) {
         out.push(t.threat as u8);
         out.push(u8::from(t.on_ground));
         out.push(u8::from(t.active));
+        out.push(t.delivery_code);
+        out.push(t.source_mask);
+        out.push(u8::from(t.ownship_shadow));
         push_f32(out, t.time_to_cpa_s);
         push_f32(out, t.cpa_horizontal_m);
     }
@@ -295,6 +300,10 @@ fn push_u64(out: &mut Vec<u8>, v: u64) {
 }
 
 fn push_f32(out: &mut Vec<u8>, v: f32) {
+    out.extend_from_slice(&v.to_le_bytes());
+}
+
+fn push_f64(out: &mut Vec<u8>, v: f64) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 

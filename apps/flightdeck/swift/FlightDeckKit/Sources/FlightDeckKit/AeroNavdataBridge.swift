@@ -1,0 +1,443 @@
+import Foundation
+import flightdeck_ffiFFI
+
+/// Chart portrayal palette passed into Rust symbology classification.
+public enum AeroChartStyleCode: UInt8, Sendable {
+    case base = 0
+    case vfrPaper = 1
+    case ifrLow = 2
+    case ifrHigh = 3
+}
+
+/// Cross-screen constant-visual-angle symbology hierarchy computed in Rust (`sim_flightdeck::navdata::scale`).
+public struct MapSymbologyScaleProfile: Equatable, Sendable {
+    public let adaptiveScale: Float
+    public let ownshipIconScale: Float
+    public let trafficIconZ4: Float
+    public let trafficIconZ8: Float
+    public let trafficIconZ12: Float
+    public let trafficLabelScale: Float
+    public let trafficLabelOffsetAbove: Float
+    public let trafficLabelOffsetBelow: Float
+    public let aeroIconZ4: Float
+    public let aeroIconZ7: Float
+    public let aeroIconZ10: Float
+    public let aeroIconZ13: Float
+    public let aeroLabelScale: Float
+    public let aeroLabelOffsetY: Float
+    public let routeCoreWidth: Float
+    public let routeCasingWidth: Float
+    public let declutterCellScale: Float
+
+    /// Computes an ergonomic scale profile for the active physical display & user preset.
+    public static func compute(
+        viewportWidthPt: Double,
+        viewportHeightPt: Double,
+        pixelsPerInch: Double,
+        backingScale: Double,
+        viewingDistanceMm: Double = 0.0,
+        userScale: Double = 1.0
+    ) -> MapSymbologyScaleProfile {
+        let raw = flightdeck_compute_map_symbology_scale(
+            Float(viewportWidthPt),
+            Float(viewportHeightPt),
+            Float(pixelsPerInch),
+            Float(backingScale),
+            Float(viewingDistanceMm),
+            Float(userScale)
+        )
+        return MapSymbologyScaleProfile(
+            adaptiveScale: raw.adaptive_scale,
+            ownshipIconScale: raw.ownship_icon_scale,
+            trafficIconZ4: raw.traffic_icon_z4,
+            trafficIconZ8: raw.traffic_icon_z8,
+            trafficIconZ12: raw.traffic_icon_z12,
+            trafficLabelScale: raw.traffic_label_scale,
+            trafficLabelOffsetAbove: raw.traffic_label_offset_above,
+            trafficLabelOffsetBelow: raw.traffic_label_offset_below,
+            aeroIconZ4: raw.aero_icon_z4,
+            aeroIconZ7: raw.aero_icon_z7,
+            aeroIconZ10: raw.aero_icon_z10,
+            aeroIconZ13: raw.aero_icon_z13,
+            aeroLabelScale: raw.aero_label_scale,
+            aeroLabelOffsetY: raw.aero_label_offset_y,
+            routeCoreWidth: raw.route_core_width,
+            routeCasingWidth: raw.route_casing_width,
+            declutterCellScale: raw.declutter_cell_scale
+        )
+    }
+
+    /// Reference baseline (`adaptiveScale = 1.0`) calibrated for iPad Pro 11" (`264 PPI`, `520 mm`).
+    public static let ipadPro11Default = compute(
+        viewportWidthPt: 1210.0,
+        viewportHeightPt: 834.0,
+        pixelsPerInch: 264.0,
+        backingScale: 2.0,
+        viewingDistanceMm: 520.0,
+        userScale: 1.0
+    )
+}
+
+/// Bitmask filtering which aeronautical point categories Rust compiles and picks.
+public struct AeroNavCategoryMask: OptionSet, Hashable, Sendable {
+    public let rawValue: UInt32
+
+    public init(rawValue: UInt32) {
+        self.rawValue = rawValue
+    }
+
+    public static let airports = AeroNavCategoryMask(rawValue: 1 << 0)
+    public static let navaids = AeroNavCategoryMask(rawValue: 1 << 1)
+    public static let fixes = AeroNavCategoryMask(rawValue: 1 << 2)
+    public static let vfrWaypoints = AeroNavCategoryMask(rawValue: 1 << 3)
+    public static let all: AeroNavCategoryMask = [.airports, .navaids, .fixes, .vfrWaypoints]
+}
+
+/// Straight-alpha RGBA bitmap rasterized in Rust (`sim_flightdeck::navdata::sprites`).
+public struct RenderedAeroSpriteRgba: Sendable {
+    public let width: Int
+    public let height: Int
+    public let pixelRatio: Float
+    public let anchorX: Float
+    public let anchorY: Float
+    public let rgba: Data
+}
+
+/// Stateless FFI bridge into Rust's analytical SDF FAA symbol rasterizer.
+public enum FlightDeckAeroSpriteRenderer {
+    public static func renderRgba(spec: String, pixelRatio: Float) -> RenderedAeroSpriteRgba? {
+        let trimmed = spec.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let bytes = Array(trimmed.utf8)
+        let img = bytes.withUnsafeBufferPointer { buf in
+            flightdeck_render_aero_sprite_rgba(buf.baseAddress, buf.count, pixelRatio)
+        }
+        defer { flightdeck_byte_buffer_free(img.buffer) }
+        guard img.width > 0, img.height > 0, let ptr = img.buffer.ptr, img.buffer.len > 0 else {
+            return nil
+        }
+        return RenderedAeroSpriteRgba(
+            width: Int(img.width),
+            height: Int(img.height),
+            pixelRatio: img.pixel_ratio,
+            anchorX: img.anchor_x,
+            anchorY: img.anchor_y,
+            rgba: Data(bytes: ptr, count: img.buffer.len)
+        )
+    }
+}
+
+enum AeroNavJsonDecoder {
+    private struct WirePoint: Decodable {
+        let key: String
+        let ident: String
+        let kind: String
+        let name: String
+        let region: String
+        let lat: Double
+        let lon: Double
+        let elev_ft: Int?
+        let runways: [String]?
+    }
+
+    static func decodeSinglePoint(from data: Data, airportLookup: (String) -> ResolvedAirport?) -> NavigationPoint? {
+        guard !data.isEmpty,
+              let wire = try? JSONDecoder().decode(WirePoint.self, from: data) else {
+            return nil
+        }
+        return toNavigationPoint(wire, airportLookup: airportLookup)
+    }
+
+    static func decodePointArray(from data: Data, airportLookup: (String) -> ResolvedAirport?) -> [NavigationPoint] {
+        guard !data.isEmpty,
+              let items = try? JSONDecoder().decode([WirePoint].self, from: data) else {
+            return []
+        }
+        return items.compactMap { toNavigationPoint($0, airportLookup: airportLookup) }
+    }
+
+    private static func decodeWaypointKind(_ raw: String) -> WaypointKind? {
+        switch raw {
+        case "dme": return .tacan
+        case "ndb_dme": return .ndb
+        case "heliport", "seaplane": return .airport
+        default: return WaypointKind(rawValue: raw)
+        }
+    }
+
+    static func decodeGeoJsonSymbolHit(
+        properties: [String: Any],
+        airportLookup: (String) -> ResolvedAirport?
+    ) -> NavigationPoint? {
+        guard let ident = properties["ident"] as? String,
+              let kindStr = properties["kind"] as? String,
+              let kind = decodeWaypointKind(kindStr),
+              let lat = (properties["lat"] as? NSNumber)?.doubleValue,
+              let lon = (properties["lon"] as? NSNumber)?.doubleValue,
+              lat.isFinite, lon.isFinite else {
+            return nil
+        }
+        if kind == .airport, let apt = airportLookup(ident) {
+            return NavigationPoint(
+                key: "apt:\(apt.code)",
+                identifier: apt.code,
+                kind: .airport,
+                name: apt.municipality.isEmpty ? apt.name : "\(apt.name) · \(apt.municipality)",
+                region: (properties["region"] as? String) ?? "",
+                latitudeDeg: apt.latitudeDeg,
+                longitudeDeg: apt.longitudeDeg,
+                elevationDatumM: apt.elevationDatumM,
+                runways: apt.runways
+            )
+        }
+        let name = (properties["name"] as? String) ?? ident
+        let region = (properties["region"] as? String) ?? ""
+        let key = (properties["key"] as? String) ?? "\(kind.rawValue):\(ident):\(region)"
+        let elevM = Double((properties["elev_ft"] as? NSNumber)?.intValue ?? 0) * 0.3048
+        return NavigationPoint(
+            key: key,
+            identifier: ident,
+            kind: kind,
+            name: name,
+            region: region,
+            latitudeDeg: lat,
+            longitudeDeg: lon,
+            elevationDatumM: elevM
+        )
+    }
+
+    private static func toNavigationPoint(
+        _ w: WirePoint,
+        airportLookup: (String) -> ResolvedAirport?
+    ) -> NavigationPoint? {
+        guard let kind = decodeWaypointKind(w.kind) else { return nil }
+        if kind == .airport, let apt = airportLookup(w.ident) {
+            return NavigationPoint(
+                key: "apt:\(apt.code)",
+                identifier: apt.code,
+                kind: .airport,
+                name: apt.municipality.isEmpty ? apt.name : "\(apt.name) · \(apt.municipality)",
+                region: w.region,
+                latitudeDeg: apt.latitudeDeg,
+                longitudeDeg: apt.longitudeDeg,
+                elevationDatumM: apt.elevationDatumM,
+                runways: apt.runways
+            )
+        }
+        return NavigationPoint(
+            key: w.key,
+            identifier: w.ident,
+            kind: kind,
+            name: w.name,
+            region: w.region,
+            latitudeDeg: w.lat,
+            longitudeDeg: w.lon,
+            elevationDatumM: Double(w.elev_ft ?? 0) * 0.3048,
+            runways: w.runways ?? []
+        )
+    }
+}
+
+extension FlightDeckController {
+    /// Synchronizes the active 28-day `SIMWPT01` (`nasr_waypoints.bin`) pack and UTC reference clock
+    /// into Rust (`sim_flightdeck::navdata`), clearing Earth navdata immediately when expired or offloaded.
+    public func syncNavdataPackToRust() {
+        let overrideDate = dataPackStore.referenceUtcOverride
+        let hasOverride = overrideDate != nil
+        let overrideUnix = overrideDate?.timeIntervalSince1970 ?? 0.0
+        _ = sessionHandle.withSession { session in
+            flightdeck_session_set_navdata_clock(session, hasOverride, overrideUnix)
+        }
+
+        let resolvedPack = dataPackStore.resolvedPackSet(at: overrideDate ?? Date()).waypoints
+        guard let pack = resolvedPack else {
+            if syncedNavdataPackPath != nil || syncedNavdataEffectiveDate != nil {
+                _ = sessionHandle.withSession { session in
+                    flightdeck_session_clear_navdata(session)
+                }
+                syncedNavdataPackPath = nil
+                syncedNavdataEffectiveDate = nil
+            }
+            return
+        }
+
+        if syncedNavdataPackPath == pack.filePath && syncedNavdataEffectiveDate == pack.effectiveDate {
+            return
+        }
+
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: pack.filePath), options: .mappedIfSafe),
+              !data.isEmpty else {
+            _ = sessionHandle.withSession { session in
+                flightdeck_session_clear_navdata(session)
+            }
+            syncedNavdataPackPath = nil
+            syncedNavdataEffectiveDate = nil
+            return
+        }
+
+        let airacBytes = Array(pack.airacCode.utf8)
+        let effBytes = Array(pack.effectiveDate.utf8)
+        let effFrom = pack.effectiveFromUtc.timeIntervalSince1970
+        let effUntil = pack.effectiveUntilUtc.timeIntervalSince1970
+
+        let loaded = sessionHandle.withSession { session in
+            data.withUnsafeBytes { rawBuf in
+                let ptr = rawBuf.bindMemory(to: UInt8.self).baseAddress
+                return airacBytes.withUnsafeBufferPointer { airacBuf in
+                    effBytes.withUnsafeBufferPointer { effBuf in
+                        flightdeck_session_load_navdata_simwpt(
+                            session,
+                            ptr,
+                            data.count,
+                            airacBuf.baseAddress,
+                            airacBuf.count,
+                            effBuf.baseAddress,
+                            effBuf.count,
+                            effFrom,
+                            effUntil
+                        )
+                    }
+                }
+            }
+        } ?? false
+
+        if loaded {
+            if data.starts(with: Data("SIMWPT01".utf8)),
+               let bundledV2Url = Bundle.main.url(forResource: "nasr_waypoints", withExtension: "bin"),
+               bundledV2Url.path != pack.filePath,
+               let v2Data = try? Data(contentsOf: bundledV2Url, options: .mappedIfSafe),
+               v2Data.starts(with: Data("SIMWPT02".utf8)) {
+                _ = sessionHandle.withSession { session in
+                    v2Data.withUnsafeBytes { rawBuf in
+                        let ptr = rawBuf.bindMemory(to: UInt8.self).baseAddress
+                        return flightdeck_session_supplement_navdata_simwpt2(session, ptr, v2Data.count)
+                    }
+                }
+            }
+            syncedNavdataPackPath = pack.filePath
+            syncedNavdataEffectiveDate = pack.effectiveDate
+        } else {
+            syncedNavdataPackPath = nil
+            syncedNavdataEffectiveDate = nil
+        }
+    }
+
+    /// Returns zoom-decluttered GeoJSON (`FeatureCollection`) of airports, navaids, fixes, or
+    /// planetary landmarks generated and cycle-gated inside Rust.
+    public func aeroPointsGeoJson(
+        minLat: Double,
+        minLon: Double,
+        maxLat: Double,
+        maxLon: Double,
+        zoom: Double,
+        enabledMask: AeroNavCategoryMask = .all,
+        chartStyle: AeroChartStyleCode = .base,
+        opaquePaperChart: Bool
+    ) -> String {
+        syncNavdataPackToRust()
+        let nowUtcS = (dataPackStore.referenceUtcOverride ?? Date()).timeIntervalSince1970
+        let buf = sessionHandle.withSession { session in
+            flightdeck_session_aero_points_geojson(
+                session,
+                minLat,
+                minLon,
+                maxLat,
+                maxLon,
+                zoom,
+                enabledMask.rawValue,
+                chartStyle.rawValue,
+                opaquePaperChart,
+                nowUtcS
+            )
+        }
+        guard let buf else {
+            return "{\"type\":\"FeatureCollection\",\"features\":[]}"
+        }
+        defer { flightdeck_byte_buffer_free(buf) }
+        guard let ptr = buf.ptr, buf.len > 0 else {
+            return "{\"type\":\"FeatureCollection\",\"features\":[]}"
+        }
+        return String(
+            decoding: UnsafeBufferPointer(start: ptr, count: buf.len),
+            as: UTF8.self
+        )
+    }
+
+    /// Picks the nearest visible nav point within `maxRadiusMeters` via Rust spatial indexing,
+    /// returning `nil` if nothing is hit or if Earth navdata is expired/unloaded.
+    public func pickNavPoint(
+        latitudeDeg: Double,
+        longitudeDeg: Double,
+        maxRadiusMeters: Double,
+        zoom: Double,
+        enabledMask: AeroNavCategoryMask = .all
+    ) -> NavigationPoint? {
+        syncNavdataPackToRust()
+        let nowUtcS = (dataPackStore.referenceUtcOverride ?? Date()).timeIntervalSince1970
+        let buf = sessionHandle.withSession { session in
+            flightdeck_session_pick_nav_point_json(
+                session,
+                latitudeDeg,
+                longitudeDeg,
+                maxRadiusMeters,
+                zoom,
+                enabledMask.rawValue,
+                nowUtcS
+            )
+        }
+        guard let buf else { return nil }
+        defer { flightdeck_byte_buffer_free(buf) }
+        guard let ptr = buf.ptr, buf.len > 0 else { return nil }
+        let data = Data(bytes: ptr, count: buf.len)
+        return AeroNavJsonDecoder.decodeSinglePoint(from: data) { [weak self] code in
+            self?.lookupAirport(code)
+        }
+    }
+
+    /// Decodes a tapped MapLibre symbol property dictionary into a full [`NavigationPoint`]
+    /// enriched with surveyed runway designators when applicable.
+    public func decodeAeroSymbolHit(properties: [String: Any]) -> NavigationPoint? {
+        guard isEarthNavdataUsable || primaryBody != .earth else { return nil }
+        return AeroNavJsonDecoder.decodeGeoJsonSymbolHit(properties: properties) { [weak self] code in
+            self?.lookupAirport(code)
+        }
+    }
+
+    /// Executes identifier prefix search across the Rust FFI boundary when binary `SIMWPT01` is active.
+    internal func rustSearchNavigationPoints(
+        query: String,
+        nearLatDeg: Double?,
+        nearLonDeg: Double?,
+        limit: Int
+    ) -> [NavigationPoint]? {
+        syncNavdataPackToRust()
+        guard primaryBody == .earth else { return nil }
+        guard syncedNavdataPackPath != nil else { return nil }
+        let queryBytes = Array(query.utf8)
+        let hasNear = nearLatDeg != nil && nearLonDeg != nil
+        let nearLat = nearLatDeg ?? 0.0
+        let nearLon = nearLonDeg ?? 0.0
+        let nowUtcS = (dataPackStore.referenceUtcOverride ?? Date()).timeIntervalSince1970
+        let buf = sessionHandle.withSession { session in
+            queryBytes.withUnsafeBufferPointer { qBuf in
+                flightdeck_session_search_nav_points_json(
+                    session,
+                    qBuf.baseAddress,
+                    qBuf.count,
+                    hasNear,
+                    nearLat,
+                    nearLon,
+                    UInt32(max(limit, 1)),
+                    nowUtcS
+                )
+            }
+        }
+        guard let buf else { return nil }
+        defer { flightdeck_byte_buffer_free(buf) }
+        guard let ptr = buf.ptr, buf.len > 0 else { return [] }
+        let data = Data(bytes: ptr, count: buf.len)
+        return AeroNavJsonDecoder.decodePointArray(from: data) { [weak self] code in
+            self?.lookupAirport(code)
+        }
+    }
+}

@@ -13,21 +13,34 @@ struct CockpitControlView: View {
     @Environment(\.dismissImmersiveSpace) private var dismissImmersiveSpace
     @Environment(\.openWindow) private var openWindow
 
-    @State private var crownScalar: Double = 0.55
+    @State private var crownScalar: Double = 0.16
+    @State private var show3dXrPreview: Bool = true
+    @State private var isCompactGlareShield: Bool = false
+    @State private var didApplyLaunchArgs: Bool = false
 
     var body: some View {
-        VStack(spacing: 14) {
-            headerBar
-            alertBannerIfActive
-            HStack(alignment: .top, spacing: 14) {
-                leftControlsColumn
-                    .frame(width: 390)
-                instrumentsCenterColumn
-                rightSituationalColumn
-                    .frame(width: 350)
+        VStack(spacing: isCompactGlareShield ? 6 : 14) {
+            if isCompactGlareShield {
+                compactGlareShieldPill
+            } else {
+                headerBar
+                alertBannerIfActive
+                HStack(alignment: .top, spacing: 14) {
+                    leftControlsColumn
+                        .frame(width: 390)
+                    instrumentsCenterColumn
+                    rightSituationalColumn
+                        .frame(width: 365)
+                }
             }
         }
-        .padding(20)
+        .padding(isCompactGlareShield ? 10 : 20)
+        .glassBackgroundEffect(in: RoundedRectangle(cornerRadius: isCompactGlareShield ? 22 : 24), displayMode: isCompactGlareShield ? .implicit : .always)
+        .onChange(of: isImmersiveOpen) { _, opened in
+            if opened, !ProcessInfo.processInfo.arguments.contains("--expand-deck") {
+                isCompactGlareShield = true
+            }
+        }
         .onChange(of: crownScalar) { _, newValue in
             controller.crownTurn = Float(newValue)
         }
@@ -39,6 +52,7 @@ struct CockpitControlView: View {
         }
         .task {
             crownScalar = Double(controller.crownTurn)
+            await applyLaunchArgumentsIfNeeded()
             while !Task.isCancelled {
                 if !isImmersiveOpen {
                     _ = controller.stepFrame(
@@ -48,6 +62,94 @@ struct CockpitControlView: View {
                 try? await Task.sleep(nanoseconds: 33_333_333)
             }
         }
+    }
+
+    @MainActor
+    private func applyLaunchArgumentsIfNeeded() async {
+        guard !didApplyLaunchArgs else { return }
+        didApplyLaunchArgs = true
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--xr-hud") {
+            show3dXrPreview = false
+        }
+        if args.contains("--immersive-minimal") {
+            isCompactGlareShield = true
+        }
+        if args.contains("--traffic-cpa") {
+            controller.sourceMode = .highDensityTrafficCpa
+        }
+        if args.contains("--imc-svs") {
+            controller.crownTurn = 0.72
+            crownScalar = 0.72
+        }
+        if args.contains("--demo-multisource-traffic") {
+            controller.seedMultiSourceSurveillanceDemo(continuous: true)
+        }
+        if args.contains("--demo-gnss-imu-bank") {
+            controller.seedGarminGnssPlusOwnImuDemo(
+                rollDeg: 18.0,
+                pitchDeg: 5.0,
+                headingDeg: 218.0,
+                continuous: true
+            )
+        }
+        if let yawIdx = args.firstIndex(of: "--head-yaw-deg"),
+           yawIdx + 1 < args.count,
+           let yawDeg = Float(args[yawIdx + 1]) {
+            controller.updateHeadPose(yawRad: yawDeg * (.pi / 180.0), pitchRad: 0, rollRad: 0)
+        }
+        if args.contains("--open-immersive"), !isImmersiveOpen {
+            let res = await openImmersiveSpace(id: "svs-mixed")
+            if case .opened = res {
+                isImmersiveOpen = true
+            }
+        }
+    }
+
+    private var compactGlareShieldPill: some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(xrSwiftColor(AvionicsColorSystem.active))
+                .frame(width: 8, height: 8)
+            Text("SOKOLY XR · \(controller.panelStatus.svsSensorBadgeText)")
+                .font(.caption.monospaced().bold())
+            if let frame = controller.latestFrame, frame.airspaceAlertLevel != .clear {
+                Text(alertBadge(frame.airspaceAlertLevel))
+                    .font(.caption2.monospaced().bold())
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(alertTint(frame.airspaceAlertLevel).opacity(0.28), in: Capsule())
+                    .foregroundStyle(alertTint(frame.airspaceAlertLevel))
+            }
+            Button {
+                controller.alignXrBoresightToCurrentHead()
+            } label: {
+                Label("Align Nose", systemImage: "scope")
+                    .font(.caption.bold())
+            }
+            .buttonStyle(.bordered)
+            .tint(xrSwiftColor(AvionicsColorSystem.commanded))
+            Button {
+                isCompactGlareShield = false
+            } label: {
+                Label("Deck", systemImage: "rectangle.expand.vertical")
+                    .font(.caption.bold())
+            }
+            .buttonStyle(.bordered)
+            Button {
+                Task {
+                    await dismissImmersiveSpace()
+                    isImmersiveOpen = false
+                }
+            } label: {
+                Label("Exit XR", systemImage: "xmark.circle.fill")
+                    .font(.caption.bold())
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(xrSwiftColor(AvionicsColorSystem.caution))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
     }
 
     private var headerBar: some View {
@@ -92,6 +194,14 @@ struct CockpitControlView: View {
                     .font(.caption.monospaced())
             }
             Button {
+                isCompactGlareShield.toggle()
+            } label: {
+                Label(
+                    isCompactGlareShield ? "Expand Deck" : "Glare-Shield Bar",
+                    systemImage: isCompactGlareShield ? "rectangle.expand.vertical" : "rectangle.compress.vertical"
+                )
+            }
+            Button {
                 openWindow(id: "terrain-volume")
             } label: {
                 Label("3D Terrain Volume", systemImage: "cube.transparent")
@@ -115,7 +225,7 @@ struct CockpitControlView: View {
                 )
             }
             .buttonStyle(.borderedProminent)
-            .tint(isImmersiveOpen ? .orange : .cyan)
+            .tint(isImmersiveOpen ? xrSwiftColor(AvionicsColorSystem.caution) : xrSwiftColor(AvionicsColorSystem.commanded))
         }
     }
 
@@ -143,10 +253,66 @@ struct CockpitControlView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 crownBlendCard
-                sourceSelectorCard
+                xrSensorFusionCard
+                XrMultiSourceSurveillanceCard(controller: controller)
                 ownshipReadoutCard
             }
         }
+    }
+
+    private var xrSensorFusionCard: some View {
+        let st = controller.panelStatus
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Garmin GNSS / AHRS + Own IMU", systemImage: "gyroscope")
+                    .font(.subheadline.bold())
+                Spacer()
+                Text(st.svsSensorBadgeText)
+                    .font(.caption2.monospaced().bold())
+                    .foregroundStyle(xrSwiftColor(AvionicsColorSystem.active))
+            }
+
+            Picker("XR Frame", selection: $controller.xrReferenceFrameMode) {
+                ForEach(XrReferenceFrameMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Picker("Attitude Fusion", selection: $controller.attitudeFusionMode) {
+                ForEach(SvsAttitudeFusionMode.allCases) { mode in
+                    Text(mode.shortTitle).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            HStack(spacing: 8) {
+                Button {
+                    controller.alignXrBoresightToCurrentHead()
+                } label: {
+                    Label("Align Nose", systemImage: "scope")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(xrSwiftColor(AvionicsColorSystem.commanded))
+                .controlSize(.small)
+
+                Button {
+                    _ = controller.cageAttitudeZero()
+                } label: {
+                    Label("Cage 0°", systemImage: "level")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+
+            Text(controller.attitudeFusionMode.detailSubtitle)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(14)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
     }
 
     private var crownBlendCard: some View {
@@ -166,61 +332,25 @@ struct CockpitControlView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Virtual SVS: \(virtPct)% (≤85%)")
                         .font(.callout.monospaced().bold())
-                        .foregroundStyle(.cyan)
+                        .foregroundStyle(xrSwiftColor(AvionicsColorSystem.commanded))
                     Text("Outside Real: \(realPct)% (≥15%)")
                         .font(.callout.monospaced().bold())
-                        .foregroundStyle(.green)
+                        .foregroundStyle(xrSwiftColor(AvionicsColorSystem.active))
                     Slider(value: $crownScalar, in: 0.0...1.0)
                 }
             }
             HStack(spacing: 8) {
-                Button("VFR Clear (0%)") { crownScalar = 0.0 }
-                Button("Haze (47%)") { crownScalar = 0.55 }
-                Button("Max SVS (85%)") { crownScalar = 1.0 }
+                Button("HUD Only (0%)") { crownScalar = 0.0 }
+                Button("See-Through Grid (14%)") { crownScalar = 0.16 }
+                Button("IMC SVS (72%)") { crownScalar = 0.85 }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            Toggle("Bind Hardware Digital Crown (Progressive 10–85%)", isOn: $useProgressiveCrownStyle)
+            Toggle("IMC Sky Dimming (Progressive Crown)", isOn: $useProgressiveCrownStyle)
                 .font(.caption)
-            Text("Safety floor guarantees ≥15% real outside passthrough even at full Digital Crown rotation.")
+            Text("Natural `.mixed` passthrough keeps 100% undimmed outside sky & cockpit visibility.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
-        }
-        .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    private var sourceSelectorCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Telemetry Link (`avionics-link` / GDL-90 / Sim)")
-                .font(.subheadline.bold())
-            Picker("Telemetry Source", selection: $controller.sourceMode) {
-                ForEach(TelemetrySourceMode.allCases) { mode in
-                    Text(mode.title).tag(mode)
-                }
-            }
-            .pickerStyle(.menu)
-
-            if controller.sourceMode == .connextLiveTcp {
-                HStack(spacing: 8) {
-                    TextField("Host", text: $controller.connextHost)
-                        .textFieldStyle(.roundedBorder)
-                    Button(controller.isConnextConnected ? "Disconnect" : "Connect :\(controller.connextPort)") {
-                        controller.toggleConnextConnection()
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-            } else if controller.sourceMode == .gdl90LiveUdp {
-                HStack {
-                    Text("UDP Port :\(controller.gdl90Port)")
-                        .font(.caption.monospaced())
-                    Spacer()
-                    Button(controller.isGdl90Listening ? "Stop Listener" : "Listen UDP :4000") {
-                        controller.toggleGdl90Listener()
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-            }
         }
         .padding(14)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
@@ -235,7 +365,7 @@ struct CockpitControlView: View {
                 Spacer()
                 Text(own?.callsign.isEmpty == false ? (own?.callsign ?? "") : "OWNSHIP")
                     .font(.caption.monospaced().bold())
-                    .foregroundStyle(.cyan)
+                    .foregroundStyle(xrSwiftColor(AvionicsColorSystem.commanded))
             }
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
                 GridRow {
@@ -258,7 +388,7 @@ struct CockpitControlView: View {
             if let leg = own?.activeLeg, !leg.isEmpty {
                 Text("Active Leg: \(leg)")
                     .font(.caption.monospaced())
-                    .foregroundStyle(.green)
+                    .foregroundStyle(xrSwiftColor(AvionicsColorSystem.plan))
             }
         }
         .padding(14)
@@ -268,15 +398,23 @@ struct CockpitControlView: View {
     private var instrumentsCenterColumn: some View {
         let compact = controller.latestFrame?.instruments.hwdCompactMode ?? false
         return VStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Indicate Conformal HUD (`indicate-instrument-hud`)")
-                        .font(.caption.bold())
-                    Spacer()
-                    Text(compact ? "HWD: COMPACT GLANCE (>35°)" : "HWD: FULL CONFORMAL")
-                        .font(.caption2.monospaced().bold())
-                        .foregroundStyle(compact ? .orange : .green)
+            HStack {
+                Picker("Primary Display", selection: $show3dXrPreview) {
+                    Text("3D XR Targets & SVS").tag(true)
+                    Text("2D Conformal HUD").tag(false)
                 }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 320)
+
+                Spacer()
+                Text(compact ? "HWD: COMPACT GLANCE (>35°)" : "HWD: FULL CONFORMAL")
+                    .font(.caption2.monospaced().bold())
+                    .foregroundStyle(xrSwiftColor(compact ? AvionicsColorSystem.caution : AvionicsColorSystem.active))
+            }
+
+            if show3dXrPreview && !isImmersiveOpen {
+                XrConformalTargetViewport(controller: controller)
+            } else {
                 TransparentHudOverlay(display: controller.hudDisplay)
                     .frame(minHeight: 260)
             }
@@ -285,7 +423,7 @@ struct CockpitControlView: View {
                 Text("Vision Pro HWD Peripheral Symbology (`indicate-instrument-hmd`)")
                     .font(.caption.bold())
                 TransparentHudOverlay(display: controller.hwdOverlayDisplay)
-                    .frame(height: 120)
+                    .frame(height: 112)
             }
 
             HStack(spacing: 12) {
@@ -310,24 +448,45 @@ struct CockpitControlView: View {
     private var rightSituationalColumn: some View {
         let traffic = controller.latestFrame?.traffic ?? []
         let airspaces = controller.latestFrame?.airspaces ?? []
+        let st = controller.panelStatus
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
+                    Text("XR Target Symbology & Declutter")
+                        .font(.subheadline.bold())
+                    Picker("Declutter", selection: $controller.xrDeclutterMode) {
+                        ForEach(TrafficXrDeclutterMode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    Toggle("Co-Altitude Reference Stems", isOn: $controller.showCoAltitudeStems)
+                        .font(.caption)
+                    Toggle("Off-Boresight (>28°) HWD Cues", isOn: $controller.showOffAxisTargetCues)
+                        .font(.caption)
+                }
+                .padding(14)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+
+                VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("ADS-B Traffic & Callsigns (\(traffic.count))")
+                        Text("Fused ADS-B Targets (\(traffic.count))")
                             .font(.subheadline.bold())
                         Spacer()
-                        Text("Tap to Lock")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                        if st.dedupedGhostTracks > 0 {
+                            Text("-\(st.dedupedGhostTracks) GHOSTS")
+                                .font(.caption2.monospaced().bold())
+                                .foregroundStyle(xrSwiftColor(AvionicsColorSystem.active))
+                        }
                     }
                     if traffic.isEmpty {
                         Text("No active ADS-B targets in range")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(traffic.prefix(10)) { t in
+                        ForEach(traffic.prefix(12)) { t in
                             trafficRow(t)
                         }
                     }
@@ -341,11 +500,7 @@ struct CockpitControlView: View {
                     ForEach(airspaces.prefix(8)) { vol in
                         HStack(spacing: 8) {
                             Circle()
-                                .fill(Color(
-                                    red: Double(vol.rgb.x),
-                                    green: Double(vol.rgb.y),
-                                    blue: Double(vol.rgb.z)
-                                ))
+                                .fill(Color(red: Double(vol.rgb.x), green: Double(vol.rgb.y), blue: Double(vol.rgb.z)))
                                 .frame(width: 10, height: 10)
                             Text(vol.label)
                                 .font(.caption2.monospaced())
@@ -354,7 +509,7 @@ struct CockpitControlView: View {
                             if vol.ownshipInside {
                                 Text("INSIDE")
                                     .font(.caption2.monospaced().bold())
-                                    .foregroundStyle(.yellow)
+                                    .foregroundStyle(xrSwiftColor(AvionicsColorSystem.caution))
                             }
                         }
                     }
@@ -368,29 +523,49 @@ struct CockpitControlView: View {
     private func trafficRow(_ t: TrafficTarget) -> some View {
         let isDesignated = controller.designatedTrackId == t.trackId
         let relSign = t.relAltitudeHundredsFt >= 0 ? "+" : ""
+        let rowColor = threatSwiftColor(t.threat, ownshipShadow: t.ownshipShadow)
         return Button {
             controller.toggleDesignatedTrack(t.trackId)
         } label: {
-            HStack(spacing: 8) {
-                Text(t.threat.badgeText)
-                    .font(.caption2.monospaced().bold())
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(threatSwiftColor(t.threat).opacity(0.25))
-                    .foregroundStyle(threatSwiftColor(t.threat))
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                Text(t.callsign)
-                    .font(.callout.monospaced().bold())
-                Spacer()
-                Text("\(relSign)\(String(format: "%02d", t.relAltitudeHundredsFt))\(t.verticalTrend.arrow)")
-                    .font(.caption.monospaced())
-                Text(String(format: "%.1fNM", t.slantRangeNm))
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(t.ownshipShadow ? "OWN" : t.threat.badgeText)
+                        .font(.caption2.monospaced().bold())
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(rowColor.opacity(0.24))
+                        .foregroundStyle(rowColor)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                    Text(t.callsign)
+                        .font(.callout.monospaced().bold())
+                    Spacer()
+                    Text(t.combinedSourceBadge)
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(xrSwiftColor(t.isMultiSourceCorroborated ? AvionicsColorSystem.commanded : AvionicsColorSystem.control).opacity(0.28))
+                        .foregroundStyle(xrSwiftColor(t.isMultiSourceCorroborated ? AvionicsColorSystem.commanded : AvionicsColorSystem.label))
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                }
+                HStack(spacing: 8) {
+                    Text("\(relSign)\(String(format: "%02d", t.relAltitudeHundredsFt))\(t.verticalTrend.arrow)")
+                        .font(.caption.monospaced())
+                    Text(String(format: "%.1fNM", t.slantRangeNm))
+                        .font(.caption.monospaced())
+                    Text("\(Int(t.groundSpeedKt.rounded()))KT")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if t.threat >= .trafficAdvisory, t.timeToCpaS > 1.0 {
+                        Text("CPA \(Int(t.timeToCpaS.rounded()))s")
+                            .font(.caption2.monospaced().bold())
+                            .foregroundStyle(rowColor)
+                    }
+                }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .background(isDesignated ? Color.green.opacity(0.22) : Color.clear)
+            .background(isDesignated ? xrSwiftColor(AvionicsColorSystem.active).opacity(0.24) : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
@@ -406,12 +581,7 @@ struct CockpitControlView: View {
         }
     }
 
-    private func formatOpt(
-        _ val: Double?,
-        suffix: String,
-        digits: Int,
-        missing: String = "---"
-    ) -> String {
+    private func formatOpt(_ val: Double?, suffix: String, digits: Int, missing: String = "---") -> String {
         guard let val, val.isFinite else { return missing }
         return String(format: "%.\(digits)f%@", val, suffix)
     }
@@ -437,18 +607,20 @@ struct CockpitControlView: View {
 
     private func alertTint(_ level: AirspaceAlertLevel) -> Color {
         switch level {
-        case .clear: .green
-        case .proximity: .yellow
-        case .insideControlled: .cyan
-        case .restrictedOrTfrPenetration: .red
+        case .clear: xrSwiftColor(AvionicsColorSystem.active)
+        case .proximity: xrSwiftColor(AvionicsColorSystem.caution)
+        case .insideControlled: xrSwiftColor(AvionicsColorSystem.commanded)
+        case .restrictedOrTfrPenetration: xrSwiftColor(AvionicsColorSystem.warning)
         }
     }
 
-    private func threatSwiftColor(_ threat: TrafficThreatLevel) -> Color {
+    private func threatSwiftColor(_ threat: TrafficThreatLevel, ownshipShadow: Bool) -> Color {
+        if ownshipShadow { return xrSwiftColor(AvionicsColorSystem.disabled) }
         switch threat {
-        case .other, .proximate: .cyan
-        case .trafficAdvisory: .orange
-        case .resolutionAdvisory: .red
+        case .other: return xrSwiftColor(AvionicsColorSystem.value)
+        case .proximate: return xrSwiftColor(AvionicsColorSystem.commanded)
+        case .trafficAdvisory: return xrSwiftColor(AvionicsColorSystem.caution)
+        case .resolutionAdvisory: return xrSwiftColor(AvionicsColorSystem.warning)
         }
     }
 }
@@ -468,17 +640,17 @@ private struct RotaryBlendKnob: View {
                 .rotationEffect(.degrees(135))
             Circle()
                 .trim(from: 0.75 * 0.85, to: 0.75)
-                .stroke(Color.green.opacity(0.75), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                .stroke(xrSwiftColor(AvionicsColorSystem.active).opacity(0.75), style: StrokeStyle(lineWidth: 6, lineCap: .round))
                 .rotationEffect(.degrees(135))
             Circle()
                 .trim(from: 0.0, to: 0.75 * 0.85 * clamped)
-                .stroke(Color.cyan, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                .stroke(xrSwiftColor(AvionicsColorSystem.commanded), style: StrokeStyle(lineWidth: 6, lineCap: .round))
                 .rotationEffect(.degrees(135))
             Circle()
                 .fill(.ultraThinMaterial)
                 .padding(10)
             Capsule()
-                .fill(Color.cyan)
+                .fill(xrSwiftColor(AvionicsColorSystem.commanded))
                 .frame(width: 4, height: 18)
                 .offset(y: -14)
                 .rotationEffect(.degrees(angleDeg))
@@ -487,18 +659,12 @@ private struct RotaryBlendKnob: View {
         .gesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { drag in
-                    if dragBase == nil {
-                        dragBase = value
-                    }
+                    if dragBase == nil { dragBase = value }
                     let base = dragBase ?? value
                     let delta = (-drag.translation.height + drag.translation.width) / 140.0
                     value = min(max(base + delta, 0.0), 1.0)
                 }
-                .onEnded { _ in
-                    dragBase = nil
-                }
+                .onEnded { _ in dragBase = nil }
         )
-        .accessibilityLabel("SVS Virtual to Reality Rotary Knob")
-        .accessibilityValue("\(Int((clamped * 85.0).rounded())) percent virtual, \(100 - Int((clamped * 85.0).rounded())) percent real")
     }
 }

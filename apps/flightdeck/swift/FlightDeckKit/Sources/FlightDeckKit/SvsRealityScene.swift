@@ -24,8 +24,8 @@ public struct SvsTrafficHitComponent: Component, Equatable, Sendable {
 /// Builds and updates the conformal Mixed-Reality `RealityKit` scene for Apple Vision Pro:
 /// - **Synthetic Terrain + Runways + 3° HITS Glideslope Gates** (`opacity <= 0.85` -> `>= 15%` passthrough)
 /// - **3D Controlled / SUA / TFR Airspace Curtains, Rims & Floating Labels**
-/// - **3D ADS-B Traffic Diamonds, Velocity Leaders & Callsign Placards** (`JBU1990 +07↓ 3.8NM`)
-/// - **Collimated 3D Unit-Sphere HWD Symbology** (`indicate-instrument-hmd`)
+/// - **3D Directional ADS-B Airframe Chevrons, Co-Altitude Stems, CPA Markers & Two-Line Data Blocks**
+/// - **Collimated 3D Unit-Sphere HWD Symbology & Head-Pose Off-Boresight Target Cueing**
 @MainActor
 public final class SvsRealityScene {
     private static var didRegisterComponents = false
@@ -38,38 +38,52 @@ public final class SvsRealityScene {
     /// from `(0, 0, 0)` while keeping `25 NM` (`46 km` -> `1,850 m`) inside the headset far clip plane.
     public var collimationScale: Float = 0.04
 
-    /// Eye-level offset (`metres`) relative to `ImmersiveSpace` origin (`~1.25 m` seated pilot eye height).
-    public var cockpitEyeHeightM: Float = 1.25
+    /// Eye-level offset (`metres`) relative to `ImmersiveSpace` origin (`~1.50 m` default, updated dynamically from `WorldTrackingProvider` device anchor).
+    public var cockpitEyeHeightM: Float = 1.50
 
-    private let worldAlignedRoot = Entity()
-    private let terrainGroup = Entity()
-    private let runwayGroup = Entity()
-    private let airspaceGroup = Entity()
-    private let trafficGroup = Entity()
-    private let hwdSphereGroup = Entity()
+    /// Full 3D pilot eye position (`metres`) in `ImmersiveSpace` when live `WorldTrackingProvider` anchor is available.
+    public var cockpitEyePositionM: SIMD3<Float>?
 
-    private let unitBox: MeshResource
-    private let unitSphere: MeshResource
-    private let unitPlane: MeshResource
+    let worldAlignedRoot = Entity()
+    let cabinBoresightGroup = Entity()
+    let terrainGroup = Entity()
+    let runwayGroup = Entity()
+    let airspaceGroup = Entity()
+    let trafficGroup = Entity()
+    let hwdSphereGroup = Entity()
+    let offAxisGroup = Entity()
 
-    private var placardMaterialCache: [String: UnlitMaterial] = [:]
+    let unitBox: MeshResource
+    let unitSphere: MeshResource
+    let unitPlane: MeshResource
+
+    var placardMaterialCache: [String: UnlitMaterial] = [:]
+    var solidMaterialCache: [String: UnlitMaterial] = [:]
     private var lastGeometryRefreshGeneration: UInt32 = 0
     private var lastTerrainOpacity: Float = -1.0
     private var lastAirspaceFillOpacity: Float = -1.0
+    private var lastWaterlineOpacity: Float = -1.0
+
+    /// Active 3D traffic containers rendered in `trafficGroup`.
+    public var trafficEntityCount: Int { trafficGroup.children.count }
+    /// Active off-boresight HWD gaze-perimeter cues rendered in `offAxisGroup`.
+    public var offAxisCueCount: Int { offAxisGroup.children.count }
 
     public init() {
         Self.registerComponentsIfNeeded()
-        self.unitBox = .generateBox(size: 1.0)
+        self.unitBox = MeshResource.generateBox(size: 1.0)
         self.unitSphere = .generateSphere(radius: 1.0)
         self.unitPlane = .generatePlane(width: 1.0, height: 1.0)
 
         rootEntity.name = "svs.root"
         worldAlignedRoot.name = "svs.worldAligned"
+        cabinBoresightGroup.name = "svs.cabinBoresight"
         terrainGroup.name = "svs.terrain"
         runwayGroup.name = "svs.runways"
         airspaceGroup.name = "svs.airspaces"
         trafficGroup.name = "svs.traffic"
         hwdSphereGroup.name = "svs.hwdSphere"
+        offAxisGroup.name = "svs.hwd.offAxisCues"
 
         worldAlignedRoot.addChild(terrainGroup)
         worldAlignedRoot.addChild(runwayGroup)
@@ -77,6 +91,8 @@ public final class SvsRealityScene {
         worldAlignedRoot.addChild(trafficGroup)
         worldAlignedRoot.addChild(hwdSphereGroup)
         rootEntity.addChild(worldAlignedRoot)
+        rootEntity.addChild(cabinBoresightGroup)
+        rootEntity.addChild(offAxisGroup)
     }
 
     public static func registerComponentsIfNeeded() {
@@ -101,14 +117,46 @@ public final class SvsRealityScene {
     }
 
     /// Updates the 3D XR scene from `frame`, strictly enforcing `virtualTerrainOpacity <= 0.85`.
-    public func update(with frame: FlightDeckFrame, designatedTrackId: UInt64?) {
+    ///
+    /// In `.cabinWindshield` mode (the aviation see-through default), `worldAlignedRoot` applies full
+    /// 3-axis conformal aircraft attitude (`heading`, `pitch`, `roll`) relative to the calibrated cockpit
+    /// boresight (`boresightYawRad`) so outside terrain, runways, Class B rims, HWD horizon, and TCAS
+    /// targets bank and pitch `1:1` with the real Earth seen through the windshield while `cabinBoresightGroup`
+    /// holds the green `-W-` aircraft nose waterline fixed on the airframe nose.
+    public func update(
+        with frame: FlightDeckFrame,
+        designatedTrackId: UInt64?,
+        headPose: PilotHeadPose = PilotHeadPose(),
+        declutterMode: TrafficXrDeclutterMode = .all,
+        showAltitudeStems: Bool = true,
+        showOffAxisCues: Bool = true,
+        xrFrameMode: XrReferenceFrameMode = .cabinWindshield,
+        boresightYawRad: Float = 0.0
+    ) {
         let headingDeg = Float(frame.ownship.trueHeadingDeg ?? frame.ownship.groundTrackTrueDeg ?? 0.0)
+        let pitchDeg = Float(frame.ownship.pitchDeg ?? 0.0)
+        let rollDeg = Float(frame.ownship.rollDeg ?? 0.0)
         let headingRad = headingDeg * (.pi / 180.0)
+        let pitchRad = pitchDeg * (.pi / 180.0)
+        let rollRad = rollDeg * (.pi / 180.0)
 
-        // Rotate world-aligned ENU (`east -> +X, up -> +Y, north -> -Z`) by `+headingRad` around `+Y`
-        // so ownship's nose always points straight along `-Z` out the forward cockpit windshield.
-        rootEntity.position = SIMD3<Float>(0, cockpitEyeHeightM, 0)
-        worldAlignedRoot.orientation = simd_quatf(angle: headingRad, axis: SIMD3<Float>(0, 1, 0))
+        // Align collimation origin `(0, 0, 0)` directly to the pilot's instantaneous eye position
+        // so the 2.4 m HWD horizon (`0°`) and all conformal 3D traffic lines-of-sight have zero parallax error.
+        rootEntity.position = cockpitEyePositionM ?? SIMD3<Float>(0, cockpitEyeHeightM, 0)
+
+        let qBoresight = simd_quatf(angle: -boresightYawRad, axis: SIMD3<Float>(0, 1, 0))
+        cabinBoresightGroup.orientation = qBoresight
+        rebuildCabinWaterlineIfNeeded(opacity: frame.blend.symbologyOpacity)
+
+        let qYaw = simd_quatf(angle: headingRad, axis: SIMD3<Float>(0, 1, 0))
+        switch xrFrameMode {
+        case .cabinWindshield:
+            let qPitch = simd_quatf(angle: -pitchRad, axis: SIMD3<Float>(1, 0, 0))
+            let qRoll = simd_quatf(angle: rollRad, axis: SIMD3<Float>(0, 0, 1))
+            worldAlignedRoot.orientation = qBoresight * qRoll * qPitch * qYaw
+        case .gravityHorizon:
+            worldAlignedRoot.orientation = qBoresight * qYaw
+        }
 
         // Enforce the non-negotiable >= 15% real-world passthrough safety floor.
         let safeTerrainOpacity = min(
@@ -131,8 +179,6 @@ public final class SvsRealityScene {
             || (lastTerrainOpacity <= 0.005 && safeTerrainOpacity > 0.005)
             || airspaceOpacityDelta > 0.01
 
-        // Rebuild heavy terrain/airspace meshes at ~10 Hz (every 3rd 30 Hz frame or on mode/blend jump),
-        // while updating HWD 3D strokes and ADS-B traffic every single frame.
         let shouldRebuildHeavy = lastGeometryRefreshGeneration == 0
             || frame.generation &- lastGeometryRefreshGeneration >= 3
             || blendChanged
@@ -142,19 +188,31 @@ public final class SvsRealityScene {
             lastAirspaceFillOpacity = frame.blend.airspaceFillOpacity
             rebuildTerrain(
                 frame.terrain,
-                opacity: usesEntityOpacity ? (safeTerrainOpacity > 0.005 ? 1.0 : 0.0) : safeTerrainOpacity
+                safeTerrainOpacity: safeTerrainOpacity,
+                usesEntityOpacity: usesEntityOpacity
             )
             rebuildRunways(frame.terrain.runways, symbologyOpacity: frame.blend.symbologyOpacity)
             rebuildAirspaces(
                 frame.airspaces,
+                safeTerrainOpacity: safeTerrainOpacity,
                 fillOpacity: frame.blend.airspaceFillOpacity,
                 rimOpacity: frame.blend.airspaceRimOpacity
             )
         }
 
-        rebuildTraffic(
+        rebuildTrafficXr(
             frame.traffic,
             designatedTrackId: designatedTrackId,
+            declutterMode: declutterMode,
+            showAltitudeStems: showAltitudeStems,
+            opacity: frame.blend.symbologyOpacity
+        )
+        rebuildOffBoresightCues(
+            frame.traffic,
+            designatedTrackId: designatedTrackId,
+            headPose: headPose,
+            qBoresight: qBoresight,
+            enabled: showOffAxisCues,
             opacity: frame.blend.symbologyOpacity
         )
         rebuildHwdUnitSphere(
@@ -163,14 +221,48 @@ public final class SvsRealityScene {
         )
     }
 
+    /// Renders a crisp unboxed HUD green aircraft nose waterline (`—v—` `-W-`) fixed at `2.4 m`
+    /// along the calibrated cockpit nose so pitch/bank against the conformal Earth horizon is unmistakable.
+    private func rebuildCabinWaterlineIfNeeded(opacity: Float) {
+        guard abs(opacity - lastWaterlineOpacity) > 0.02 || cabinBoresightGroup.children.isEmpty else {
+            return
+        }
+        lastWaterlineOpacity = opacity
+        cabinBoresightGroup.children.removeAll()
+        let actRgb = Self.rgbFloat(AvionicsColorSystem.active)
+        let green = SIMD4<Float>(actRgb.x, actRgb.y, actRgb.z, min(max(opacity * 0.90, 0.25), 0.95))
+        let z: Float = -2.4
+        let holder = Entity()
+        holder.name = "svs.cabin.waterline"
+        // Standard aviation HUD `-W-` boresight reference symbol (`[-0.075..-0.028]`, V-dip, `[+0.028..+0.075]`).
+        let strokes: [(SIMD3<Float>, SIMD3<Float>)] = [
+            (SIMD3<Float>(-0.078, 0.0, z), SIMD3<Float>(-0.028, 0.0, z)),
+            (SIMD3<Float>(-0.028, 0.0, z), SIMD3<Float>(-0.014, -0.015, z)),
+            (SIMD3<Float>(-0.014, -0.015, z), SIMD3<Float>(0.0, -0.004, z)),
+            (SIMD3<Float>(0.0, -0.004, z), SIMD3<Float>(0.014, -0.015, z)),
+            (SIMD3<Float>(0.014, -0.015, z), SIMD3<Float>(0.028, 0.0, z)),
+            (SIMD3<Float>(0.028, 0.0, z), SIMD3<Float>(0.078, 0.0, z)),
+        ]
+        for (a, b) in strokes {
+            if let seg = makeBarSegment(from: a, to: b, thickness: 0.0036, rgba: green) {
+                holder.addChild(seg)
+            }
+        }
+        cabinBoresightGroup.addChild(holder)
+    }
+
     /// Converts local ENU metres `(east, north, up)` to collimated `RealityKit` coordinates `(east, up, -north) * scale`.
     public func enuToScene(_ enu: SIMD3<Float>) -> SIMD3<Float> {
         SIMD3<Float>(enu.x, enu.z, -enu.y) * collimationScale
     }
 
-    private func rebuildTerrain(_ terrain: TerrainSurfaceMesh, opacity: Float) {
+    private func rebuildTerrain(
+        _ terrain: TerrainSurfaceMesh,
+        safeTerrainOpacity: Float,
+        usesEntityOpacity: Bool
+    ) {
         terrainGroup.children.removeAll()
-        guard opacity > 0.005,
+        guard safeTerrainOpacity > 0.005,
               terrain.positionsEnuM.count >= 4,
               terrain.indices.count >= 3 else {
             return
@@ -178,8 +270,39 @@ public final class SvsRealityScene {
         let vCount = terrain.positionsEnuM.count
         let side = Int(Float(vCount).squareRoot().rounded())
         let positions = terrain.positionsEnuM.map(enuToScene)
-        let normals = terrain.normalsEnu.map { SIMD3<Float>($0.x, $0.z, -$0.y) }
 
+        // In Natural See-Through mode (`safeTerrainOpacity <= 0.28`), render a sparse conformal ridge wireframe
+        // grid instead of a solid green carpet so the real cockpit, hands, and ground remain completely clear.
+        if safeTerrainOpacity <= 0.28, side * side == vCount, side >= 4 {
+            let wireHolder = Entity()
+            wireHolder.name = "svs.terrain.wireGrid"
+            let step = max(side / 8, 2)
+            let gridRgba = SIMD4<Float>(0.28, 0.86, 0.56, usesEntityOpacity ? 0.85 : safeTerrainOpacity)
+            for r in Swift.stride(from: 0, to: side, by: step) {
+                for c in Swift.stride(from: 0, to: side - step, by: step) {
+                    let a = positions[r * side + c]
+                    let b = positions[r * side + min(c + step, side - 1)]
+                    let d = max(simd_length(0.5 * (a + b)), 3.0)
+                    if let seg = makeBarSegment(from: a, to: b, thickness: min(max(d * 0.0014, 0.02), 0.35), rgba: gridRgba) {
+                        wireHolder.addChild(seg)
+                    }
+                }
+            }
+            for c in Swift.stride(from: 0, to: side, by: step) {
+                for r in Swift.stride(from: 0, to: side - step, by: step) {
+                    let a = positions[r * side + c]
+                    let b = positions[min(r + step, side - 1) * side + c]
+                    let d = max(simd_length(0.5 * (a + b)), 3.0)
+                    if let seg = makeBarSegment(from: a, to: b, thickness: min(max(d * 0.0014, 0.02), 0.35), rgba: gridRgba) {
+                        wireHolder.addChild(seg)
+                    }
+                }
+            }
+            terrainGroup.addChild(wireHolder)
+            return
+        }
+
+        let normals = terrain.normalsEnu.map { SIMD3<Float>($0.x, $0.z, -$0.y) }
         var uvs: [SIMD2<Float>] = []
         uvs.reserveCapacity(vCount)
         if side * side == vCount, side > 1 {
@@ -187,7 +310,6 @@ public final class SvsRealityScene {
             for idx in 0..<vCount {
                 let r = Float(idx / side)
                 let c = Float(idx % side)
-                // CoreGraphics row 0 is top; RealityKit UV v=1 is top, so flip v to align exact grid vertices.
                 uvs.append(SIMD2<Float>(c / denom, 1.0 - (r / denom)))
             }
         } else {
@@ -203,7 +325,8 @@ public final class SvsRealityScene {
         desc.primitives = .triangles(terrain.indices)
         guard let mesh = try? MeshResource.generate(from: [desc]) else { return }
 
-        let material = makeTerrainMaterial(colors: terrain.colorsRgba, side: side, opacity: opacity)
+        let matAlpha = usesEntityOpacity ? 1.0 : safeTerrainOpacity
+        let material = makeTerrainMaterial(colors: terrain.colorsRgba, side: side, opacity: matAlpha)
         let entity = ModelEntity(mesh: mesh, materials: [material])
         entity.name = "svs.terrain.mesh"
         terrainGroup.addChild(entity)
@@ -211,39 +334,42 @@ public final class SvsRealityScene {
 
     private func rebuildRunways(_ runways: [RunwayOverlay3D], symbologyOpacity: Float) {
         runwayGroup.children.removeAll()
-        let cyan = SIMD4<Float>(0.15, 0.96, 0.92, symbologyOpacity)
-        let green = SIMD4<Float>(0.18, 1.0, 0.48, symbologyOpacity * 0.90)
+        let cmdRgb = Self.rgbFloat(AvionicsColorSystem.commanded)
+        let actRgb = Self.rgbFloat(AvionicsColorSystem.active)
+        let cyan = SIMD4<Float>(cmdRgb.x, cmdRgb.y, cmdRgb.z, symbologyOpacity * 0.90)
+        let green = SIMD4<Float>(actRgb.x, actRgb.y, actRgb.z, symbologyOpacity * 0.82)
 
         for rwy in runways where rwy.cornersEnuM.count == 4 {
             let pts = rwy.cornersEnuM.map(enuToScene)
             for i in 0..<4 {
                 let next = (i + 1) % 4
-                if let edge = makeBarSegment(from: pts[i], to: pts[next], thickness: 0.08, rgba: cyan) {
+                if let edge = makeBarSegment(from: pts[i], to: pts[next], thickness: 0.06, rgba: cyan) {
                     runwayGroup.addChild(edge)
                 }
             }
             if rwy.centerlineEnuM.count == 2 {
                 let c0 = enuToScene(rwy.centerlineEnuM[0])
                 let c1 = enuToScene(rwy.centerlineEnuM[1])
-                if let cl = makeBarSegment(from: c0, to: c1, thickness: 0.05, rgba: cyan) {
+                if let cl = makeBarSegment(from: c0, to: c1, thickness: 0.04, rgba: cyan) {
                     runwayGroup.addChild(cl)
                 }
             }
             for gate in rwy.glideslopeGatesEnuM where gate.count == 4 {
                 let gPts = gate.map(enuToScene)
                 for (a, b) in [(0, 1), (1, 2), (2, 3), (3, 0)] {
-                    if let bar = makeBarSegment(from: gPts[a], to: gPts[b], thickness: 0.06, rgba: green) {
+                    if let bar = makeBarSegment(from: gPts[a], to: gPts[b], thickness: 0.045, rgba: green) {
                         runwayGroup.addChild(bar)
                     }
                 }
             }
-            let rwyLabelPos = pts[0] + SIMD3<Float>(0, 1.8, 0)
+            let rwyLabelPos = pts[0] + SIMD3<Float>(0, 1.5, 0)
             runwayGroup.addChild(
-                makePlacardEntity(
-                    text: rwy.label,
+                makeUnboxedTextEntity(
+                    primaryLine: rwy.label,
+                    secondaryLine: nil,
                     position: rwyLabelPos,
-                    heightMeters: max(simd_length(rwyLabelPos) * 0.022, 0.35),
-                    rgb: SIMD3<Float>(0.20, 0.98, 0.92)
+                    heightMeters: max(simd_length(rwyLabelPos) * 0.019, 0.30),
+                    rgb: cmdRgb
                 )
             )
         }
@@ -251,22 +377,28 @@ public final class SvsRealityScene {
 
     private func rebuildAirspaces(
         _ volumes: [AirspaceVolumeMesh],
+        safeTerrainOpacity: Float,
         fillOpacity: Float,
         rimOpacity: Float
     ) {
         airspaceGroup.children.removeAll()
         guard fillOpacity > 0.01 || rimOpacity > 0.01 else { return }
+        let seeThroughMode = safeTerrainOpacity <= 0.35
 
         for vol in volumes {
-            let wallAlpha = vol.ownshipInside ? min(fillOpacity * 1.35, 0.50) : fillOpacity
-            if !vol.wallPositionsEnuM.isEmpty, !vol.wallIndices.isEmpty {
+            let isHazardVolume = vol.style == .tfr || vol.style == .suaActive
+            // In Natural See-Through mode, keep normal Class B/C/D/E completely wall-free (wire rims only)
+            // so real sky/clouds are never tinted blue; show subtle translucent curtains only on active TFR/SUA or IMC SVS.
+            let showWallFill = isHazardVolume || !seeThroughMode
+            if showWallFill, !vol.wallPositionsEnuM.isEmpty, !vol.wallIndices.isEmpty {
                 var desc = MeshDescriptor(name: "svs.airspace.\(vol.airspaceKey)")
                 desc.positions = MeshBuffers.Positions(vol.wallPositionsEnuM.map(enuToScene))
                 desc.primitives = .triangles(vol.wallIndices)
                 if let mesh = try? MeshResource.generate(from: [desc]) {
+                    let baseWall = isHazardVolume ? min(fillOpacity * 0.75, 0.20) : min(fillOpacity * 0.45, 0.12)
                     let mat = makeSolidMaterial(
                         rgb: vol.rgb,
-                        alpha: vol.active ? wallAlpha : wallAlpha * 0.45
+                        alpha: vol.active ? baseWall : baseWall * 0.4
                     )
                     let wallEntity = ModelEntity(mesh: mesh, materials: [mat])
                     wallEntity.name = "svs.airspace.wall.\(vol.airspaceKey)"
@@ -274,14 +406,14 @@ public final class SvsRealityScene {
                 }
             }
 
+            let rimAlphaScale: Float = seeThroughMode ? 0.52 : 0.82
             let rimRgba = SIMD4<Float>(
                 vol.rgb.x,
                 vol.rgb.y,
                 vol.rgb.z,
-                vol.active ? rimOpacity : rimOpacity * 0.5
+                (vol.active ? rimOpacity : rimOpacity * 0.45) * rimAlphaScale
             )
-            // Subsample dense rim segments slightly to keep XR draw-call count crisp.
-            let strideStep = max(vol.rimSegmentsEnuM.count / 40, 1)
+            let strideStep = max(vol.rimSegmentsEnuM.count / 36, 1)
             for idx in Swift.stride(from: 0, to: vol.rimSegmentsEnuM.count, by: strideStep) {
                 let (aEnu, bEnu) = vol.rimSegmentsEnuM[idx]
                 let a = enuToScene(aEnu)
@@ -290,102 +422,27 @@ public final class SvsRealityScene {
                 if let bar = makeBarSegment(
                     from: a,
                     to: b,
-                    thickness: min(max(dist * 0.0022, 0.05), 0.90),
+                    thickness: min(max(dist * 0.0014, 0.03), 0.55),
                     rgba: rimRgba
                 ) {
                     airspaceGroup.addChild(bar)
                 }
             }
 
-            let anchorPos = enuToScene(vol.labelAnchorEnuM)
-            let anchorDist = max(simd_length(anchorPos), 6.0)
-            let labelHeight = min(max(anchorDist * 0.024, 0.45), 14.0)
-            let placard = makePlacardEntity(
-                text: vol.label,
-                position: anchorPos + SIMD3<Float>(0, labelHeight * 0.8, 0),
-                heightMeters: labelHeight,
-                rgb: vol.rgb
-            )
-            placard.name = "svs.airspace.label.\(vol.airspaceKey)"
-            airspaceGroup.addChild(placard)
-        }
-    }
-
-    private func rebuildTraffic(
-        _ targets: [TrafficTarget],
-        designatedTrackId: UInt64?,
-        opacity: Float
-    ) {
-        trafficGroup.children.removeAll()
-        for target in targets.prefix(24) {
-            let pos = enuToScene(target.offsetEnuM)
-            let dist = max(simd_length(pos), 3.0)
-            // Angularly consistent marker size (~0.9 deg visual subtense) so distant 8 NM traffic
-            // and close 0.8 NM traffic are both immediately legible with their callsigns!
-            let markerRadius = min(max(dist * 0.014, 0.14), 8.0)
-            let rgb = threatRgb(target.threat)
-
-            let container = Entity()
-            container.name = "svs.traffic.\(target.callsign)"
-            container.position = pos
-            container.components.set(
-                SvsTrafficHitComponent(trackId: target.trackId, callsign: target.callsign)
-            )
-            #if os(visionOS)
-            container.components.set(InputTargetComponent())
-            #endif
-            container.components.set(
-                CollisionComponent(shapes: [.generateSphere(radius: markerRadius * 2.2)])
-            )
-
-            let symbolMesh: MeshResource = (target.threat == .resolutionAdvisory) ? unitBox : unitSphere
-            let symbol = ModelEntity(
-                mesh: symbolMesh,
-                materials: [makeSolidMaterial(rgb: rgb, alpha: opacity)]
-            )
-            symbol.scale = SIMD3<Float>(repeating: markerRadius * 1.5)
-            if target.threat != .resolutionAdvisory {
-                symbol.orientation = simd_quatf(
-                    angle: .pi * 0.25,
-                    axis: simd_normalize(SIMD3<Float>(1, 0, 1))
+            if isHazardVolume || vol.ownshipInside || !seeThroughMode {
+                let anchorPos = enuToScene(vol.labelAnchorEnuM)
+                let anchorDist = max(simd_length(anchorPos), 6.0)
+                let labelHeight = min(max(anchorDist * 0.018, 0.35), 9.5)
+                let label = makeUnboxedTextEntity(
+                    primaryLine: vol.label,
+                    secondaryLine: nil,
+                    position: anchorPos + SIMD3<Float>(0, labelHeight * 0.7, 0),
+                    heightMeters: labelHeight,
+                    rgb: vol.rgb
                 )
+                label.name = "svs.airspace.label.\(vol.airspaceKey)"
+                airspaceGroup.addChild(label)
             }
-            container.addChild(symbol)
-
-            if designatedTrackId == target.trackId {
-                let halo = ModelEntity(
-                    mesh: unitBox,
-                    materials: [makeSolidMaterial(rgb: SIMD3<Float>(0.25, 1.0, 0.55), alpha: 0.45)]
-                )
-                halo.scale = SIMD3<Float>(repeating: markerRadius * 2.5)
-                container.addChild(halo)
-            }
-
-            // 25-second projected velocity leader line in scene coordinates
-            let velScene = SIMD3<Float>(
-                target.velocityEnuMps.x,
-                target.velocityEnuMps.z,
-                -target.velocityEnuMps.y
-            ) * (collimationScale * 25.0)
-            if simd_length(velScene) > markerRadius * 0.5,
-               let leader = makeBarSegment(
-                   from: .zero,
-                   to: velScene,
-                   thickness: markerRadius * 0.22,
-                   rgba: SIMD4<Float>(rgb.x, rgb.y, rgb.z, opacity * 0.85)
-               ) {
-                container.addChild(leader)
-            }
-
-            let placardHeight = min(max(dist * 0.022, 0.24), 12.0)
-            let placard = makePlacardEntity(
-                text: target.placard,
-                position: SIMD3<Float>(0, markerRadius * 1.9 + placardHeight * 0.55, 0),
-                heightMeters: placardHeight,
-                rgb: rgb
-            )
-            container.addChild(placard)
-            trafficGroup.addChild(container)
         }
     }
 
@@ -395,19 +452,19 @@ public final class SvsRealityScene {
     ) {
         hwdSphereGroup.children.removeAll()
         guard !strokesEnu.isEmpty else { return }
-        // Render `indicate-instrument-hmd` unit-sphere strokes on a 2.4 m collimated HUD dome around pilot eye.
         let radius: Float = 2.4
-        let hudGreen = SIMD4<Float>(0.18, 1.0, 0.46, opacity)
+        let actRgb = Self.rgbFloat(AvionicsColorSystem.active)
+        let hudGreen = SIMD4<Float>(actRgb.x, actRgb.y, actRgb.z, opacity * 0.80)
         for (aEnu, bEnu) in strokesEnu {
             let p0 = SIMD3<Float>(aEnu.x, aEnu.z, -aEnu.y) * radius
             let p1 = SIMD3<Float>(bEnu.x, bEnu.z, -bEnu.y) * radius
-            if let stroke = makeBarSegment(from: p0, to: p1, thickness: 0.0045, rgba: hudGreen) {
+            if let stroke = makeBarSegment(from: p0, to: p1, thickness: 0.0028, rgba: hudGreen) {
                 hwdSphereGroup.addChild(stroke)
             }
         }
     }
 
-    private func makeBarSegment(
+    func makeBarSegment(
         from a: SIMD3<Float>,
         to b: SIMD3<Float>,
         thickness: Float,
@@ -428,41 +485,36 @@ public final class SvsRealityScene {
         return bar
     }
 
-    private func makePlacardEntity(
-        text: String,
-        position: SIMD3<Float>,
-        heightMeters: Float,
-        rgb: SIMD3<Float>
-    ) -> Entity {
-        let holder = Entity()
-        holder.position = position
-        #if os(visionOS)
-        holder.components.set(BillboardComponent())
-        #endif
-
-        let glyphCount = max(text.unicodeScalars.count, 4)
-        let widthMeters = max(heightMeters * Float(glyphCount) * 0.58, heightMeters * 1.8)
-        let key = "\(text)|\(Int(rgb.x * 255))|\(Int(rgb.y * 255))|\(Int(rgb.z * 255))"
-        let mat: UnlitMaterial
-        if let cached = placardMaterialCache[key] {
-            mat = cached
-        } else {
-            let built = Self.buildTextPlacardMaterial(text: text, rgb: rgb)
-            if placardMaterialCache.count > 256 {
-                placardMaterialCache.removeAll(keepingCapacity: true)
-            }
-            placardMaterialCache[key] = built
-            mat = built
+    func makeSolidMaterial(rgb: SIMD3<Float>, alpha: Float) -> UnlitMaterial {
+        let clampedAlpha = min(max(alpha, 0.02), 1.0)
+        let key = "\(Int((rgb.x * 255).rounded()))|\(Int((rgb.y * 255).rounded()))|\(Int((rgb.z * 255).rounded()))|\(Int((clampedAlpha * 100).rounded()))"
+        if let cached = solidMaterialCache[key] {
+            return cached
         }
-
-        let card = ModelEntity(mesh: unitPlane, materials: [mat])
-        card.transform = Transform(
-            scale: SIMD3<Float>(widthMeters, 1.0, heightMeters),
-            rotation: simd_quatf(angle: 0.5 * .pi, axis: SIMD3<Float>(1, 0, 0)),
-            translation: .zero
+        #if canImport(UIKit)
+        let color = UIColor(
+            red: CGFloat(rgb.x),
+            green: CGFloat(rgb.y),
+            blue: CGFloat(rgb.z),
+            alpha: 1.0
         )
-        holder.addChild(card)
-        return holder
+        #elseif canImport(AppKit)
+        let color = NSColor(
+            srgbRed: CGFloat(rgb.x),
+            green: CGFloat(rgb.y),
+            blue: CGFloat(rgb.z),
+            alpha: 1.0
+        )
+        #endif
+        var mat = UnlitMaterial(color: color)
+        if clampedAlpha < 0.999 {
+            mat.blending = .transparent(opacity: .init(floatLiteral: clampedAlpha))
+        }
+        if solidMaterialCache.count > 192 {
+            solidMaterialCache.removeAll(keepingCapacity: true)
+        }
+        solidMaterialCache[key] = mat
+        return mat
     }
 
     private func makeTerrainMaterial(
@@ -483,37 +535,8 @@ public final class SvsRealityScene {
         return makeSolidMaterial(rgb: SIMD3<Float>(0.18, 0.45, 0.28), alpha: opacity)
     }
 
-    private func makeSolidMaterial(rgb: SIMD3<Float>, alpha: Float) -> UnlitMaterial {
-        let clampedAlpha = min(max(alpha, 0.02), 1.0)
-        #if canImport(UIKit)
-        let color = UIColor(
-            red: CGFloat(rgb.x),
-            green: CGFloat(rgb.y),
-            blue: CGFloat(rgb.z),
-            alpha: 1.0
-        )
-        #elseif canImport(AppKit)
-        let color = NSColor(
-            srgbRed: CGFloat(rgb.x),
-            green: CGFloat(rgb.y),
-            blue: CGFloat(rgb.z),
-            alpha: 1.0
-        )
-        #endif
-        var mat = UnlitMaterial(color: color)
-        if clampedAlpha < 0.999 {
-            mat.blending = .transparent(opacity: .init(floatLiteral: clampedAlpha))
-        }
-        return mat
-    }
-
-    private func threatRgb(_ threat: TrafficThreatLevel) -> SIMD3<Float> {
-        switch threat {
-        case .other: SIMD3<Float>(0.25, 0.88, 0.98)
-        case .proximate: SIMD3<Float>(0.45, 0.96, 1.0)
-        case .trafficAdvisory: SIMD3<Float>(1.0, 0.76, 0.12)
-        case .resolutionAdvisory: SIMD3<Float>(1.0, 0.22, 0.20)
-        }
+    static func rgbFloat(_ token: AvionicsRgb) -> SIMD3<Float> {
+        SIMD3<Float>(Float(token.redUnit), Float(token.greenUnit), Float(token.blueUnit))
     }
 
     private static func makeGridCgImage(
@@ -543,59 +566,5 @@ public final class SvsRealityScene {
             shouldInterpolate: true,
             intent: .defaultIntent
         )
-    }
-
-    private static func buildTextPlacardMaterial(text: String, rgb: SIMD3<Float>) -> UnlitMaterial {
-        let font = CTFontCreateWithName("Menlo-Bold" as CFString, 40, nil)
-        let fg = CGColor(
-            srgbRed: CGFloat(rgb.x),
-            green: CGFloat(rgb.y),
-            blue: CGFloat(rgb.z),
-            alpha: 1.0
-        )
-        let attr = NSAttributedString(
-            string: text,
-            attributes: [.font: font, .foregroundColor: fg]
-        )
-        let line = CTLineCreateWithAttributedString(attr)
-        let bounds = CTLineGetBoundsWithOptions(line, .useOpticalBounds)
-        let w = max(Int(ceil(bounds.width)) + 28, 64)
-        let h = max(Int(ceil(bounds.height)) + 20, 44)
-
-        guard let ctx = CGContext(
-            data: nil,
-            width: w,
-            height: h,
-            bitsPerComponent: 8,
-            bytesPerRow: w * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
-            return UnlitMaterial()
-        }
-
-        // Translucent dark cockpit pill background + colored border for daylight outdoor legibility.
-        let pillRect = CGRect(x: 2, y: 2, width: CGFloat(w - 4), height: CGFloat(h - 4))
-        let pillPath = CGPath(roundedRect: pillRect, cornerWidth: 10, cornerHeight: 10, transform: nil)
-        ctx.setFillColor(CGColor(srgbRed: 0.03, green: 0.05, blue: 0.09, alpha: 0.80))
-        ctx.addPath(pillPath)
-        ctx.fillPath()
-
-        ctx.setStrokeColor(fg)
-        ctx.setLineWidth(2.5)
-        ctx.addPath(pillPath)
-        ctx.strokePath()
-
-        ctx.textPosition = CGPoint(x: 14 - bounds.origin.x, y: 10 - bounds.origin.y)
-        CTLineDraw(line, ctx)
-
-        guard let cgImage = ctx.makeImage(),
-              let tex = try? TextureResource.generate(from: cgImage, options: .init(semantic: .color)) else {
-            return UnlitMaterial()
-        }
-        var mat = UnlitMaterial()
-        mat.color = .init(tint: .white, texture: .init(tex))
-        mat.blending = .transparent(opacity: .init(floatLiteral: 0.96))
-        return mat
     }
 }

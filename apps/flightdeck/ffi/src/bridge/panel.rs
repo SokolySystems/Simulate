@@ -1,0 +1,163 @@
+//! C-ABI entry points for multi-source `world-surveillance` (`Internet ADS-B` + `GDL-90` +
+//! `Garmin Panel`), ownship ADS-B shadow omission, CXP auth, and bidirectional `FPN/RP` / `FPN/RI` sync.
+
+use super::{FlightDeckByteBuffer, encode_write_batch};
+use core::slice;
+use sim_flightdeck::FlightDeckSession;
+
+/// Resets per-connection Garmin Connext framing, handshake phase, and cached panel route state
+/// while preserving configured authorization credentials.
+///
+/// # Safety
+///
+/// `session` must be `NULL` or a valid mutable [`FlightDeckSession`] pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_reset_connext(session: *mut FlightDeckSession) {
+    // SAFETY: Checked for non-null by `as_mut`.
+    if let Some(sess) = unsafe { session.as_mut() } {
+        sess.reset_connext();
+    }
+}
+
+/// Configures Garmin Connext (`com.garmin.connext`) challenge-response authorization material.
+///
+/// # Safety
+///
+/// `session` must be `NULL` or valid; if `seed_len > 0` / `blob_len > 0`, pointers must be readable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_configure_connext_auth(
+    session: *mut FlightDeckSession,
+    key_slot: u32,
+    seed_ptr: *const u8,
+    seed_len: usize,
+    blob_ptr: *const u8,
+    blob_len: usize,
+) {
+    let Some(sess) = (unsafe { session.as_mut() }) else {
+        return;
+    };
+    let seed = if seed_len == 0 || seed_ptr.is_null() {
+        &[]
+    } else {
+        // SAFETY: Caller guarantees `seed_ptr` points to `seed_len` readable bytes.
+        unsafe { slice::from_raw_parts(seed_ptr, seed_len) }
+    };
+    let blob = if blob_len == 0 || blob_ptr.is_null() {
+        &[]
+    } else {
+        // SAFETY: Caller guarantees `blob_ptr` points to `blob_len` readable bytes.
+        unsafe { slice::from_raw_parts(blob_ptr, blob_len) }
+    };
+    sess.configure_connext_auth(key_slot, seed, blob);
+}
+
+/// Immediately requests the active route (`0x5002`) and active leg (`0x5010`) from a Garmin panel,
+/// returning framed outbound transport writes (`u32 count` + `[u32 len, bytes]`).
+///
+/// # Safety
+///
+/// `session` must be `NULL` or a valid [`FlightDeckSession`] pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_request_panel_fpl(
+    session: *const FlightDeckSession,
+) -> FlightDeckByteBuffer {
+    let Some(sess) = (unsafe { session.as_ref() }) else {
+        return FlightDeckByteBuffer::empty();
+    };
+    encode_write_batch(&sess.request_panel_flight_plan())
+}
+
+/// Encodes EFB waypoints JSON (`[{"ident":"KEWR","lat":40.6925,"lon":-74.1687},...]`) into an
+/// outbound Garmin `FPN/RI:F:...` flight-plan write batch (`svc 0x50, src 0x01, sub 0x1000`).
+///
+/// # Safety
+///
+/// `session` must be `NULL` or valid; if `json_len > 0`, `json_utf8` must reference `json_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_write_panel_fpl_json(
+    session: *mut FlightDeckSession,
+    json_utf8: *const u8,
+    json_len: usize,
+) -> FlightDeckByteBuffer {
+    let Some(sess) = (unsafe { session.as_mut() }) else {
+        return FlightDeckByteBuffer::empty();
+    };
+    if json_len == 0 || json_utf8.is_null() {
+        return FlightDeckByteBuffer::empty();
+    }
+    // SAFETY: Caller guarantees `json_utf8` points to `json_len` readable bytes.
+    let bytes = unsafe { slice::from_raw_parts(json_utf8, json_len) };
+    let Ok(text) = core::str::from_utf8(bytes) else {
+        return FlightDeckByteBuffer::empty();
+    };
+    match sess.write_panel_flight_plan_json(text) {
+        Ok(writes) => encode_write_batch(&writes),
+        Err(_) => FlightDeckByteBuffer::empty(),
+    }
+}
+
+/// Ingests an Internet ADS-B `readsb` v2 JSON payload (`adsb.lol` / `airplanes.live`) at `now_ms`,
+/// returning the number of observations fused into `world-surveillance`.
+///
+/// # Safety
+///
+/// `session` must be `NULL` or valid; if `len > 0`, `bytes` must reference `len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_ingest_internet_adsb_json(
+    session: *mut FlightDeckSession,
+    bytes: *const u8,
+    len: usize,
+    now_ms: u64,
+) -> u32 {
+    let Some(sess) = (unsafe { session.as_mut() }) else {
+        return 0;
+    };
+    if len == 0 || bytes.is_null() {
+        return 0;
+    }
+    // SAFETY: Caller guarantees `bytes` points to `len` readable bytes.
+    let slice = unsafe { slice::from_raw_parts(bytes, len) };
+    sess.ingest_internet_adsb_json(slice, now_ms)
+}
+
+/// Configures whether ownship's ADS-B shadow is omitted (`omit_ownship`) and sets an optional
+/// manual 6-hex ICAO24 (`"AD99B0"`) or US N-number (`"N9758H"`) override.
+///
+/// # Safety
+///
+/// `session` must be `NULL` or valid; if `query_len > 0`, `query_utf8` must reference readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_set_ownship_filter(
+    session: *mut FlightDeckSession,
+    omit_ownship: bool,
+    query_utf8: *const u8,
+    query_len: usize,
+) {
+    let Some(sess) = (unsafe { session.as_mut() }) else {
+        return;
+    };
+    let query_opt = if query_len == 0 || query_utf8.is_null() {
+        None
+    } else {
+        // SAFETY: Caller guarantees `query_utf8` points to `query_len` readable bytes.
+        let slice = unsafe { slice::from_raw_parts(query_utf8, query_len) };
+        core::str::from_utf8(slice).ok()
+    };
+    sess.set_ownship_adsb_filter(omit_ownship, query_opt);
+}
+
+/// Returns UTF-8 JSON describing `world-surveillance` source counts, ownship identity/omission,
+/// and connected Garmin panel status + `FPN/RP` route.
+///
+/// # Safety
+///
+/// `session` must be `NULL` or a valid [`FlightDeckSession`] pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_panel_surveillance_json(
+    session: *const FlightDeckSession,
+) -> FlightDeckByteBuffer {
+    let Some(sess) = (unsafe { session.as_ref() }) else {
+        return FlightDeckByteBuffer::empty();
+    };
+    FlightDeckByteBuffer::from_vec(sess.surveillance_and_panel_status_json().into_bytes())
+}

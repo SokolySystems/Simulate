@@ -276,11 +276,15 @@ impl InstrumentSuite {
             draw_hwd(&true_data, DisplayContext::default(), compact, None, writer)
                 .map_err(|e| format!("{e:?}"))
         })?;
+        let _ = targets;
         let body_from_view = compute_body_from_view(ownship, camera_view);
+        // Conformal TCAS II / RTCA DO-315B traffic reticles + unboxed data tags are rendered
+        // directly by `SvsRealityScene` (visionOS) and `PadSvsTrafficOverlay` (iPadOS) so HUD
+        // strokes never duplicate unlabeled target circles over the SVS traffic symbols.
         let hud_ctx = build_hud_context(
             self.hud_vertical_fov_rad,
             body_from_view,
-            targets,
+            TargetPicture::default(),
             approach_runway,
             ground_elev_m,
         );

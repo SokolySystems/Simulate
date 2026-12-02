@@ -85,13 +85,17 @@ public enum WaypointKind: String, Codable, CaseIterable, Sendable {
         case 5: self = .ndb
         case 6: self = .fix
         case 7: self = .vfrWaypoint
+        case 8: self = .tacan
+        case 9: self = .ndb
+        case 10: self = .airport
+        case 11: self = .airport
         default: return nil
         }
     }
 }
 
 /// Resolved navigation point from `SIMWPT01` (`FAA NASR`), `AirportDatabase`, coordinate parser, or planetary gazetteer.
-public struct NavigationPoint: Equatable, Identifiable, Sendable {
+public struct NavigationPoint: Equatable, Hashable, Identifiable, Sendable {
     public let key: String
     public let identifier: String
     public let kind: WaypointKind
@@ -129,14 +133,14 @@ public struct NavigationPoint: Equatable, Identifiable, Sendable {
 
 /// Strict ASCII-only flight-plan input sanitizer and coordinate parser (`Pilotage` `RouteIdentifierInput` rules).
 public enum RouteAsciiInput {
-    /// Normalizes `raw` to uppercase ASCII route tokens (`A-Z`, `0-9`, space, and `./+-` for `LAT/LON`).
-    /// Returns `nil` if `raw` contains any non-ASCII or disallowed punctuation character.
+    /// Normalizes `raw` to uppercase ASCII route tokens (`A-Z`, `0-9`, space, `./+-`, `@`, `'`, `<`, `>` for `LAT/LON` and `@alt` constraints).
+    /// Returns `nil` if `raw` contains any unsupported character or non-ASCII text.
     public static func normalized(_ raw: String) -> String? {
         var output = ""
         output.reserveCapacity(raw.utf8.count)
         for scalar in raw.unicodeScalars {
             switch scalar.value {
-            case 65...90, 48...57, 43, 45, 46, 47:
+            case 65...90, 48...57, 43, 45, 46, 47, 64, 39, 60, 61, 62:
                 output.unicodeScalars.append(scalar)
             case 97...122:
                 if let upper = UnicodeScalar(scalar.value - 32) {
@@ -144,11 +148,36 @@ public enum RouteAsciiInput {
                 }
             case 9, 10, 13, 32:
                 output.append(" ")
+            case 0x2265: // ≥
+                output.append(">=")
+            case 0x2264: // ≤
+                output.append("<=")
+            case 0x2013, 0x2014: // – —
+                output.append("-")
+            case 0x2018, 0x2019, 0x2032: // ‘ ’ ′
+                output.append("'")
             default:
                 return nil
             }
         }
         return output
+    }
+
+    /// Splits an inline waypoint token such as `"47N@>=2000'"` or `"47N@2000-4000"` into `(baseIdent, constraint)`.
+    public static func splitWaypointAndAltitude(_ rawToken: String) -> (baseIdent: String, constraint: WaypointAltitudeConstraint?) {
+        let trimmed = rawToken.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard let atIdx = trimmed.firstIndex(of: "@") else {
+            return (trimmed, nil)
+        }
+        let base = String(trimmed[..<atIdx]).trimmingCharacters(in: .whitespaces)
+        let suffix = String(trimmed[trimmed.index(after: atIdx)...]).trimmingCharacters(in: .whitespaces)
+        guard !base.isEmpty else {
+            return (trimmed, nil)
+        }
+        if suffix.isEmpty {
+            return (base, nil)
+        }
+        return (base, WaypointAltitudeConstraint.parse(suffix))
     }
 
     /// Splits normalized route text into ordered identifier words, omitting `"DCT"` filler tokens.
@@ -231,11 +260,15 @@ public enum RouteAsciiInput {
         return (-limit...limit).contains(val) ? val : nil
     }
 
-    private static func makeCoordinatePoint(lat: Double, lon: Double) -> NavigationPoint {
+    public static func makeCoordinatePoint(
+        lat: Double,
+        lon: Double,
+        elevationDatumM: Double = 0.0
+    ) -> NavigationPoint {
         let ns = lat >= 0.0 ? "N" : "S"
         let ew = lon >= 0.0 ? "E" : "W"
         let ident = String(format: "%.2f%@/%.2f%@", abs(lat), ns, abs(lon), ew)
-        let name = String(format: "WGS-84 %.4f°, %.4f°", lat, lon)
+        let name = String(format: "Coordinate %.4f°, %.4f°", lat, lon)
         return NavigationPoint(
             key: String(format: "gps:%.5f,%.5f", lat, lon),
             identifier: ident,
@@ -243,7 +276,8 @@ public enum RouteAsciiInput {
             name: name,
             region: "GPS",
             latitudeDeg: lat,
-            longitudeDeg: lon
+            longitudeDeg: lon,
+            elevationDatumM: elevationDatumM
         )
     }
 }
@@ -253,30 +287,39 @@ public enum RouteAsciiInput {
 public final class NavigationDatabaseIndex: Sendable {
     public static let shared = NavigationDatabaseIndex()
 
-    private let mappedData: Data?
-    private let recordCount: Int
-    private let tableOffset: Int = 16
-    private let recordStride: Int = 24
-    private let poolOffset: Int
+    let mappedData: Data?
+    let recordCount: Int
+    let tableOffset: Int = 16
+    let recordStride: Int
+    let poolOffset: Int
 
     public init(bundleUrl: URL? = nil) {
         let resolvedUrl = bundleUrl ?? Self.locatePackUrl()
         if let url = resolvedUrl,
            let data = try? Data(contentsOf: url, options: .mappedIfSafe),
            data.count >= 16,
-           String(data: data.subdata(in: 0..<8), encoding: .ascii) == "SIMWPT01" {
+           let magic = String(data: data.subdata(in: 0..<8), encoding: .ascii) {
             let version = Self.readUInt32LE(data, at: 8)
             let count = Int(Self.readUInt32LE(data, at: 12))
-            let expectedPool = 16 + count * 24
-            if version == 1, count > 0, expectedPool <= data.count {
-                self.mappedData = data
-                self.recordCount = count
-                self.poolOffset = expectedPool
-                return
+            let stride: Int? = switch (magic, version) {
+            case ("SIMWPT01", 1): 24
+            case ("SIMWPT02", 2): 32
+            default: nil
+            }
+            if let stride, count > 0 {
+                let expectedPool = 16 + count * stride
+                if expectedPool <= data.count {
+                    self.mappedData = data
+                    self.recordCount = count
+                    self.recordStride = stride
+                    self.poolOffset = expectedPool
+                    return
+                }
             }
         }
         self.mappedData = nil
         self.recordCount = 0
+        self.recordStride = 24
         self.poolOffset = 16
     }
 
@@ -284,9 +327,8 @@ public final class NavigationDatabaseIndex: Sendable {
         if let bundled = Bundle.main.url(forResource: "nasr_waypoints", withExtension: "bin") {
             return bundled
         }
-        let devCandidate = URL(
-            fileURLWithPath: "/Users/fangluo/FSgame-wt-vision-svs/target/ipad-bundle-resources/nasr_waypoints.bin"
-        )
+        let devCandidate = AeroDataPackStore.repoStagedResourcesDirectory
+            .appendingPathComponent("nasr_waypoints.bin")
         if FileManager.default.fileExists(atPath: devCandidate.path) {
             return devCandidate
         }
@@ -318,6 +360,12 @@ public final class NavigationDatabaseIndex: Sendable {
 
         if let coordPt = RouteAsciiInput.parseCoordinate(query) {
             appendUnique(coordPt)
+        }
+
+        // Saved custom User Waypoints on the active primary body (`ForeFlight` User Waypoints parity).
+        for usr in UserWaypointStore.shared.waypoints(for: primaryBody)
+            where usr.identifier.hasPrefix(query) || usr.name.uppercased().contains(query) {
+            appendUnique(usr.asNavigationPoint)
         }
 
         switch primaryBody {
@@ -450,7 +498,7 @@ public final class NavigationDatabaseIndex: Sendable {
         return 0
     }
 
-    private func readIdent(data: Data, index: Int) -> String? {
+    func readIdent(data: Data, index: Int) -> String? {
         let base = tableOffset + index * recordStride
         var bytes: [UInt8] = []
         bytes.reserveCapacity(8)
@@ -462,7 +510,7 @@ public final class NavigationDatabaseIndex: Sendable {
         return String(bytes: bytes, encoding: .ascii)
     }
 
-    private func decodeRecord(
+    func decodeRecord(
         data: Data,
         index: Int,
         ident: String,
@@ -515,20 +563,20 @@ public final class NavigationDatabaseIndex: Sendable {
         )
     }
 
-    private static func readUInt32LE(_ data: Data, at offset: Int) -> UInt32 {
+    static func readUInt32LE(_ data: Data, at offset: Int) -> UInt32 {
         UInt32(data[offset])
             | (UInt32(data[offset + 1]) << 8)
             | (UInt32(data[offset + 2]) << 16)
             | (UInt32(data[offset + 3]) << 24)
     }
 
-    private static func readInt32LE(_ data: Data, at offset: Int) -> Int32 {
+    static func readInt32LE(_ data: Data, at offset: Int) -> Int32 {
         Int32(bitPattern: readUInt32LE(data, at: offset))
     }
 
     // MARK: - Headless Fallback & Planetary Gazetteers
 
-    private static let fallbackEarthPoints: [NavigationPoint] = [
+    static let fallbackEarthPoints: [NavigationPoint] = [
         NavigationPoint(
             key: "vor_dme:SBJ:NJ", identifier: "SBJ", kind: .vorDme,
             name: "Solberg (112.90 MHz)", region: "NJ", latitudeDeg: 40.58304, longitudeDeg: -74.74180
@@ -567,7 +615,7 @@ public final class NavigationDatabaseIndex: Sendable {
         ),
     ]
 
-    private static let lunarGazetteer: [NavigationPoint] = [
+    static let lunarGazetteer: [NavigationPoint] = [
         NavigationPoint(
             key: "site:APOLLO11", identifier: "APOLLO11", kind: .planetarySite,
             name: "Mare Tranquillitatis Statio", region: "MOON", latitudeDeg: 0.6741, longitudeDeg: 23.4730
@@ -586,7 +634,7 @@ public final class NavigationDatabaseIndex: Sendable {
         ),
     ]
 
-    private static let martianGazetteer: [NavigationPoint] = [
+    static let martianGazetteer: [NavigationPoint] = [
         NavigationPoint(
             key: "site:JEZERO", identifier: "JEZERO", kind: .planetarySite,
             name: "Jezero Delta Octavia E. Butler", region: "MARS", latitudeDeg: 18.4447, longitudeDeg: 77.4508

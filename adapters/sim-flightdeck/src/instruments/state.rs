@@ -259,19 +259,27 @@ fn populate_active_leg_nav(
     planet: &PlanetaryReference,
     nav_age_ms: Option<f32>,
 ) {
-    let Some((ref from_wp, ref to_wp)) = ownship.route.active_leg else {
-        return;
-    };
     let Some(own_geo) = ownship.valid_body_geodetic(planet) else {
         return;
     };
-    let from_geo = planet.geodetic_from_datum(from_wp.latitude_deg, from_wp.longitude_deg, 0.0);
-    let to_geo = planet.geodetic_from_datum(to_wp.latitude_deg, to_wp.longitude_deg, 0.0);
     let own_flat = planet.geodetic_from_datum(
         own_geo.lat_rad.to_degrees(),
         own_geo.lon_rad.to_degrees(),
         0.0,
     );
+    let (from_geo, from_id, to_wp) =
+        if let Some((ref from_wp, ref to_wp)) = ownship.route.active_leg {
+            (
+                planet.geodetic_from_datum(from_wp.latitude_deg, from_wp.longitude_deg, 0.0),
+                sanitize_ident(&from_wp.ident),
+                to_wp,
+            )
+        } else if let Some(ref to_wp) = ownship.route.direct_to {
+            (own_flat, IdentStr::default(), to_wp)
+        } else {
+            return;
+        };
+    let to_geo = planet.geodetic_from_datum(to_wp.latitude_deg, to_wp.longitude_deg, 0.0);
     let leg_enu = planet.enu_between(&from_geo, &to_geo);
     let own_enu = planet.enu_between(&from_geo, &own_flat);
     let leg_len = libm::hypot(leg_enu.y, leg_enu.x);
@@ -294,7 +302,7 @@ fn populate_active_leg_nav(
             vdev_dots: None,
             dist_nm: Some((to_dist_m / 1_852.0) as f32),
             to_ident: sanitize_ident(&to_wp.ident),
-            from_ident: sanitize_ident(&from_wp.ident),
+            from_ident: from_id,
             scale: NavScale::Enroute,
             facility: NavFacility::None,
             sequencing: NavSequencing::Sequencing,

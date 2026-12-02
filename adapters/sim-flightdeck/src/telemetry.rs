@@ -109,10 +109,14 @@ pub struct OwnshipIdentity {
 pub struct RouteWaypoint {
     /// Waypoint identifier (e.g. `"47N"`, `"SBJ"`, `"KEWR"`).
     pub ident: String,
-    /// Planetographic latitude in degrees on the declared body.
+    /// Planetographic latitude in degrees on the declared body (`0.0` when `has_coords == false`).
     pub latitude_deg: f64,
-    /// Planetographic east-positive longitude in degrees on the declared body.
+    /// Planetographic east-positive longitude in degrees on the declared body (`0.0` when `has_coords == false`).
     pub longitude_deg: f64,
+    /// Whether wire coordinates are present (`false` for bare GFP database tokens like `:DA:KPDX`).
+    pub has_coords: bool,
+    /// Optional wire-decoded or imported crossing altitude constraint (`"@2000"`, `">=4000"`, `"<=3000"`, `"2000-4000"`).
+    pub altitude_constraint: Option<String>,
 }
 
 /// Published full route and active leg endpoints.
@@ -122,6 +126,30 @@ pub struct ActiveRoute {
     pub waypoints: Vec<RouteWaypoint>,
     /// Active leg origin and destination (`from`, `to`).
     pub active_leg: Option<(RouteWaypoint, RouteWaypoint)>,
+    /// Standalone active Direct-To destination when `svc 0x50, src 0x10` carries `:OF:<dest>`.
+    pub direct_to: Option<RouteWaypoint>,
+    /// Decoded Garmin GFP departure procedure and/or runway tag (`:D:` / `:R:`).
+    pub departure_tag: Option<String>,
+    /// Decoded Garmin GFP arrival procedure tag (`:A:`).
+    pub arrival_tag: Option<String>,
+    /// Decoded Garmin GFP instrument approach tag (`:AP:`).
+    pub approach_tag: Option<String>,
+}
+
+impl ActiveRoute {
+    /// Updates `active_leg` and `direct_to` from a decoded `svc 0x50, src 0x10` waypoint list.
+    pub fn apply_active_leg_waypoints(&mut self, wps: &[RouteWaypoint]) {
+        if let (Some(from), Some(to)) = (wps.first(), wps.get(1)) {
+            self.active_leg = Some((from.clone(), to.clone()));
+            self.direct_to = Some(to.clone());
+        } else if let Some(to) = wps.first() {
+            self.active_leg = None;
+            self.direct_to = Some(to.clone());
+        } else {
+            self.active_leg = None;
+            self.direct_to = None;
+        }
+    }
 }
 
 /// Complete ownship navigation and attitude snapshot with explicit validity flags.
@@ -222,7 +250,8 @@ impl OwnshipState {
     }
 
     /// Resolves geomagnetic declination and true heading on `planet`:
-    /// - On `WGS-84` Earth, evaluates `WMM2025` at `epoch`.
+    /// - On `WGS-84` Earth, evaluates `WMM2025` at `epoch` (falling back to reported ramp coordinates
+    ///   when a valid fix is not yet locked, so AHRS headings still resolve cleanly to true north).
     /// - On non-Earth bodies without a global dipole model, clears geomagnetic variation so
     ///   instruments present true planetographic heading honestly.
     pub fn refresh_geomag_on(&mut self, epoch: DecimalYear, planet: &PlanetaryReference) {
@@ -231,15 +260,28 @@ impl OwnshipState {
             self.magnetic_heading_deg = None;
             return;
         }
-        if let Some(pos) = self.valid_earth_wgs84_position(planet)
+        let geomag_pos = self.valid_earth_wgs84_position(planet).or_else(|| {
+            let lat = self.latitude_deg?;
+            let lon = self.longitude_deg?;
+            (lat.is_finite()
+                && lon.is_finite()
+                && (-90.0..=90.0).contains(&lat)
+                && (-180.0..=180.0).contains(&lon)
+                && (lat.abs() > 1e-4 || lon.abs() > 1e-4))
+                .then(|| planet.earth_wgs84_position(lat, lon, self.gnss_altitude_m.unwrap_or(0.0)))
+                .flatten()
+        });
+        if let Some(pos) = geomag_pos
             && let Ok(field) = wmm2025(pos, epoch)
         {
             self.magnetic_variation_deg_east = Some(field.declination_rad().to_degrees());
         }
-        if let Some(mag_deg) = self.magnetic_heading_deg
-            && let Some(var_east) = self.magnetic_variation_deg_east
-        {
-            self.true_heading_deg = Some((mag_deg + var_east).rem_euclid(360.0));
+        if let Some(mag_deg) = self.magnetic_heading_deg {
+            if let Some(var_east) = self.magnetic_variation_deg_east {
+                self.true_heading_deg = Some((mag_deg + var_east).rem_euclid(360.0));
+            } else {
+                self.true_heading_deg = Some(mag_deg.rem_euclid(360.0));
+            }
         }
     }
 }

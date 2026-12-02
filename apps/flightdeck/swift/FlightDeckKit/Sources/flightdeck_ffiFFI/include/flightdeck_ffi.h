@@ -55,6 +55,15 @@ typedef struct FlightDeckKmlStatus {
     uint32_t point_count;
 } FlightDeckKmlStatus;
 
+typedef struct FlightDeckSpriteImage {
+    uint32_t width;
+    uint32_t height;
+    float pixel_ratio;
+    float anchor_x;
+    float anchor_y;
+    FlightDeckByteBuffer buffer;
+} FlightDeckSpriteImage;
+
 FlightDeckSession *flightdeck_session_new_on(uint8_t body_code);
 void flightdeck_session_free(FlightDeckSession *session);
 
@@ -128,6 +137,66 @@ void flightdeck_session_ingest_gdl90(
     size_t len,
     uint64_t now_ms
 );
+void flightdeck_session_reset_connext(FlightDeckSession *session);
+void flightdeck_session_configure_connext_auth(
+    FlightDeckSession *session,
+    uint32_t key_slot,
+    const uint8_t *seed_ptr,
+    size_t seed_len,
+    const uint8_t *blob_ptr,
+    size_t blob_len
+);
+FlightDeckByteBuffer flightdeck_session_request_panel_fpl(const FlightDeckSession *session);
+FlightDeckByteBuffer flightdeck_session_write_panel_fpl_json(
+    FlightDeckSession *session,
+    const uint8_t *json_utf8,
+    size_t json_len
+);
+uint32_t flightdeck_session_ingest_internet_adsb_json(
+    FlightDeckSession *session,
+    const uint8_t *bytes,
+    size_t len,
+    uint64_t now_ms
+);
+void flightdeck_session_set_ownship_filter(
+    FlightDeckSession *session,
+    bool omit_ownship,
+    const uint8_t *query_utf8,
+    size_t query_len
+);
+FlightDeckByteBuffer flightdeck_session_panel_surveillance_json(const FlightDeckSession *session);
+
+void flightdeck_session_set_attitude_fusion_mode(FlightDeckSession *session, uint8_t mode_code);
+void flightdeck_session_set_allow_device_gnss(FlightDeckSession *session, bool allow);
+void flightdeck_session_ingest_device_imu(
+    FlightDeckSession *session,
+    double gx_rps,
+    double gy_rps,
+    double gz_rps,
+    double fx_g,
+    double fy_g,
+    double fz_g,
+    bool has_mag_hdg,
+    double mag_hdg_deg,
+    uint64_t now_ms
+);
+void flightdeck_session_ingest_device_gnss(
+    FlightDeckSession *session,
+    double lat_deg,
+    double lon_deg,
+    double alt_msl_m,
+    bool has_pa_ft,
+    double pa_ft,
+    bool has_gs_kt,
+    double gs_kt,
+    bool has_trk_deg,
+    double trk_deg,
+    bool has_vsi_fpm,
+    double vsi_fpm,
+    uint64_t now_ms
+);
+bool flightdeck_session_cage_attitude_zero(FlightDeckSession *session);
+void flightdeck_session_reset_attitude_cage(FlightDeckSession *session);
 
 bool flightdeck_session_load_kml(
     FlightDeckSession *session,
@@ -153,6 +222,94 @@ FlightDeckByteBuffer flightdeck_session_kml_track_json(const FlightDeckSession *
 FlightDeckByteBuffer flightdeck_session_render_frame(FlightDeckSession *session, uint64_t now_ms);
 FlightDeckByteBuffer flightdeck_verified_glyph_pack(void);
 void flightdeck_byte_buffer_free(FlightDeckByteBuffer buf);
+
+bool flightdeck_session_load_navdata_simwpt(
+    FlightDeckSession *session,
+    const uint8_t *bytes,
+    size_t len,
+    const uint8_t *airac_utf8,
+    size_t airac_len,
+    const uint8_t *eff_date_utf8,
+    size_t eff_date_len,
+    double effective_from_utc_s,
+    double effective_until_utc_s
+);
+uint32_t flightdeck_session_supplement_navdata_simwpt2(
+    FlightDeckSession *session,
+    const uint8_t *bytes,
+    size_t len
+);
+void flightdeck_session_clear_navdata(FlightDeckSession *session);
+void flightdeck_session_set_navdata_clock(
+    FlightDeckSession *session,
+    bool has_override,
+    double utc_s
+);
+FlightDeckByteBuffer flightdeck_session_aero_points_geojson(
+    const FlightDeckSession *session,
+    double min_lat_deg,
+    double min_lon_deg,
+    double max_lat_deg,
+    double max_lon_deg,
+    double zoom,
+    uint32_t category_mask,
+    uint8_t chart_style_code,
+    bool opaque_paper_chart,
+    double now_utc_s
+);
+FlightDeckByteBuffer flightdeck_session_pick_nav_point_json(
+    const FlightDeckSession *session,
+    double lat_deg,
+    double lon_deg,
+    double max_radius_m,
+    double zoom,
+    uint32_t category_mask,
+    double now_utc_s
+);
+FlightDeckByteBuffer flightdeck_session_search_nav_points_json(
+    const FlightDeckSession *session,
+    const uint8_t *query_utf8,
+    size_t query_len,
+    bool has_near,
+    double near_lat_deg,
+    double near_lon_deg,
+    uint32_t limit,
+    double now_utc_s
+);
+typedef struct {
+    float adaptive_scale;
+    float ownship_icon_scale;
+    float traffic_icon_z4;
+    float traffic_icon_z8;
+    float traffic_icon_z12;
+    float traffic_label_scale;
+    float traffic_label_offset_above;
+    float traffic_label_offset_below;
+    float aero_icon_z4;
+    float aero_icon_z7;
+    float aero_icon_z10;
+    float aero_icon_z13;
+    float aero_label_scale;
+    float aero_label_offset_y;
+    float route_core_width;
+    float route_casing_width;
+    float declutter_cell_scale;
+} FlightDeckMapSymbologyScale;
+
+FlightDeckMapSymbologyScale flightdeck_compute_map_symbology_scale(
+    float viewport_width_pt,
+    float viewport_height_pt,
+    float pixels_per_inch,
+    float backing_scale,
+    float viewing_distance_mm,
+    float user_scale
+);
+
+FlightDeckSpriteImage flightdeck_render_aero_sprite_rgba(
+    const uint8_t *spec_utf8,
+    size_t spec_len,
+    float pixel_ratio
+);
 
 #ifdef __cplusplus
 }

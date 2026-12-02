@@ -424,9 +424,10 @@ public final class DtppPlateArchive: Sendable {
         if let bundled = Bundle.main.url(forResource: "dtpp_plates", withExtension: "bin") {
             return bundled
         }
-        let devPath = "/Users/fangluo/FSgame-wt-vision-svs/target/ipad-bundle-resources/dtpp_plates.bin"
-        if FileManager.default.fileExists(atPath: devPath) {
-            return URL(fileURLWithPath: devPath)
+        let devCandidate = AeroDataPackStore.repoStagedResourcesDirectory
+            .appendingPathComponent("dtpp_plates.bin")
+        if FileManager.default.fileExists(atPath: devCandidate.path) {
+            return devCandidate
         }
         return nil
     }

@@ -111,4 +111,141 @@ extension View {
                     .strokeBorder(PadTheme.separator, lineWidth: 1)
             )
     }
+
+    @ViewBuilder
+    func padLiquidGlassCapsule(tint: Color? = nil, interactive: Bool = true) -> some View {
+        if #available(iOS 26.0, *) {
+            let base: Glass = if let tint {
+                Glass.regular.tint(tint)
+            } else {
+                Glass.regular
+            }
+            self.glassEffect(interactive ? base.interactive() : base, in: .capsule)
+        } else {
+            self
+                .background(.regularMaterial, in: Capsule())
+                .overlay {
+                    if let tint {
+                        Capsule().fill(tint.opacity(0.14))
+                    }
+                }
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.6)
+                )
+        }
+    }
+
+    @ViewBuilder
+    func padLiquidGlassRounded(cornerRadius: CGFloat = 20, interactive: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(
+                interactive ? Glass.regular.interactive() : Glass.regular,
+                in: .rect(cornerRadius: cornerRadius, style: .continuous)
+            )
+        } else {
+            self
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.6)
+                )
+        }
+    }
+
+    @ViewBuilder
+    func padGlassPillButtonStyle() -> some View {
+        if #available(iOS 26.0, *) {
+            self
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+        } else {
+            self
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+        }
+    }
+
+    @ViewBuilder
+    func padGlassCircleButtonStyle() -> some View {
+        if #available(iOS 26.0, *) {
+            self
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+        } else {
+            self
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
+        }
+    }
+
+    @ViewBuilder
+    func padGlassProminentPillButtonStyle(tint: Color = PadFplPalette.plannedRoute) -> some View {
+        if #available(iOS 26.0, *) {
+            self
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+                .tint(tint)
+        } else {
+            self
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .tint(tint)
+        }
+    }
+
+    func padSheetSectionSurface(cornerRadius: CGFloat = 16) -> some View {
+        self.background(
+            .quaternary.opacity(0.45),
+            in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        )
+    }
+
+    func padInteractiveFplSheetPresentation() -> some View {
+        self
+            .presentationDetents([.height(400), .large])
+            .presentationBackgroundInteraction(.enabled(upThrough: .height(400)))
+            .presentationDragIndicator(.visible)
+    }
+}
+
+/// Apple HIG + Pilotage semantic color system for iPad FPL bar, sheet, chips, and hold cards.
+enum PadFplPalette {
+    static let activeLeg = Color.pink
+    static let uiActiveLeg = UIColor.systemPink
+
+    static let plannedRoute = Color.blue
+    static let uiPlannedRoute = UIColor.systemBlue
+
+    static let waypoint = Color.purple
+    static let uiWaypoint = UIColor.systemPurple
+
+    static let pastLeg = Color.orange
+    static let uiPastLeg = UIColor.systemOrange
+
+    static let confirmed = Color.green
+    static let uiConfirmed = UIColor.systemGreen
+
+    static let destructive = Color.red
+    static let uiDestructive = UIColor.systemRed
+
+    static let surfaceWell = Color(uiColor: .quaternarySystemFill)
+    static let uiSurfaceWell = UIColor.quaternarySystemFill
+    static let uiTertiaryWell = UIColor.tertiarySystemFill
+}
+
+/// Hosts grouped Liquid Glass controls on iOS 26+ while rendering cleanly on earlier iPadOS versions.
+struct PadGlassContainer<Content: View>: View {
+    var spacing: CGFloat = 10
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) {
+                content()
+            }
+        } else {
+            content()
+        }
+    }
 }

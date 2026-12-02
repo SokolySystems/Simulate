@@ -1,33 +1,40 @@
-//! Unified flight-deck, EFB, GCS, and synthetic-vision session orchestrator combining telemetry links,
-//! Digital Crown passthrough blend, 3D terrain, 3D airspace, ADS-B traffic, and `Indicate` instruments.
+//! Unified flight-deck, EFB, GCS, and synthetic-vision session orchestrator combining multi-source
+//! telemetry links (`Garmin Connext` + `GDL-90` + `Internet ADS-B`), Digital Crown passthrough blend,
+//! 3D terrain, 3D airspace, `world-surveillance` traffic fusion, and `Indicate` instruments.
 
+mod navdata;
+mod panel;
+mod sensors;
 mod view;
 
 use crate::airspace::{AirspaceAlert, AirspaceCoordinator, AirspaceRenderVolume};
 use crate::blend::{BlendWeights, CrownBlend};
 use crate::connext::{
-    ConnextIngestor, REAL_SESSION_TSV, ReplayRow, apply_connext_event, parse_capture_tsv,
+    ConnextEvent, ConnextIngestor, REAL_SESSION_TSV, ReplayRow, apply_connext_event,
+    parse_capture_tsv,
 };
 use crate::error::FlightDeckError;
-use crate::gdl90::{Gdl90Decoder, apply_gdl90_message};
+use crate::fusion::OwnshipSensorFusion;
+use crate::gdl90::{Gdl90Decoder, Gdl90Message, apply_gdl90_message};
 use crate::instruments::{CameraViewPose, HeadPose, InstrumentScenes, InstrumentSuite};
-use crate::kml::{KmlFlightTrack, KmlReplayPlayer, KmlReplayStatus};
+use crate::kml::{KmlFlightTrack, KmlReplayPlayer};
+use crate::navdata::NavdataStore;
 use crate::planet::{PlanetaryReference, SkyEvaluator, SkySnapshot};
-use crate::scenarios::{FlightDeckScenario, advance_connext_replay_stream, evaluate_scenario};
-use crate::telemetry::OwnshipState;
+use crate::scenarios::FlightDeckScenario;
+use crate::telemetry::{ActiveRoute, OwnshipIdentity, OwnshipState};
 use crate::terrain::{SyntheticTerrainGenerator, TerrainMesh};
 use crate::traffic::{TrafficCoordinator, TrafficDisplayTarget};
 use world::surveillance::DeliveryPath;
 use world_core::DecimalYear;
 
-/// Active telemetry feed driving the Synthetic Vision System.
+/// Primary ownship kinematics source driving the flight deck while `world-surveillance` aggregates all enabled traffic feeds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TelemetrySourceMode {
     /// Built-in deterministic flight & traffic scenario (`0..=2`).
     Scenario(FlightDeckScenario),
     /// Recorded `avionics-link` Connext hardware session (`47N`, `N19880`, `JBU1990`, etc.).
     ConnextReplay,
-    /// Live Connext TCP relay / `ExternalAccessory` byte stream (`avionics-link` wire protocol).
+    /// Live Garmin Connext (`ExternalAccessory` `com.garmin.connext` or TCP relay).
     ConnextLive,
     /// Live Wi-Fi GDL-90 UDP (`:4000`) receiver stream (ForeFlight / Sentry / Stratux / Garmin).
     Gdl90Live,
@@ -71,12 +78,12 @@ impl TelemetrySourceMode {
     }
 }
 
-/// Complete, self-contained XR Synthetic Vision frame snapshot.
+/// Complete, self-contained 2D/3D/XR flight-deck frame snapshot.
 #[derive(Clone, Debug)]
 pub struct FlightDeckFrameSnapshot {
     /// Explicitly declared planetary body and vertical datum for this frame.
     pub planet: PlanetaryReference,
-    /// Active telemetry source mode.
+    /// Active primary ownship kinematics mode.
     pub source_mode: TelemetrySourceMode,
     /// Resolved Digital Crown virtual/reality opacity weights (`passthrough_fraction >= 0.15`).
     pub blend: BlendWeights,
@@ -90,7 +97,7 @@ pub struct FlightDeckFrameSnapshot {
     pub airspaces: Vec<AirspaceRenderVolume>,
     /// Highest-priority airspace containment or proximity alert.
     pub airspace_alert: AirspaceAlert,
-    /// 3D ADS-B/TIS-B traffic targets sorted by slant range with callsigns and CPA threat levels.
+    /// Multi-source `world-surveillance` traffic targets sorted by slant range with callsigns & CPA threats.
     pub traffic: Vec<TrafficDisplayTarget>,
     /// Emitted `Indicate` HWD, HUD, PFD, HSI, and Terrain Volume scene buffers.
     pub instruments: InstrumentScenes,
@@ -100,8 +107,8 @@ pub struct FlightDeckFrameSnapshot {
     pub gdl90_frames: u64,
 }
 
-/// Top-level stateful session driving iPadOS EFB/GCS and Apple Vision Pro flight-deck rendering and cockpit
-/// instruments on an explicitly declared [`PlanetaryReference`].
+/// Top-level stateful session driving iPadOS EFB/GCS and Apple Vision Pro flight-deck rendering on an
+/// explicitly declared [`PlanetaryReference`].
 pub struct FlightDeckSession {
     planet: PlanetaryReference,
     source_mode: TelemetrySourceMode,
@@ -110,10 +117,19 @@ pub struct FlightDeckSession {
     crown: CrownBlend,
     head_pose: HeadPose,
     camera_view: Option<CameraViewPose>,
+    fallback_earth_anchor: Option<(f64, f64, f64)>,
     onboard_dem_datum_m: Option<f64>,
     flight_plan_label: Option<String>,
     designated_track_id: Option<u64>,
+    last_render_ms: u64,
     ownship: OwnshipState,
+    fusion: OwnshipSensorFusion,
+    panel_ownship: Option<OwnshipIdentity>,
+    panel_route: ActiveRoute,
+    gdl90_ownship: Option<OwnshipIdentity>,
+    manual_ownship: Option<OwnshipIdentity>,
+    internet_adsb_epoch: u32,
+    internet_adsb_records: u64,
     connext: ConnextIngestor,
     replay_rows: Vec<ReplayRow>,
     replay_cursor: usize,
@@ -125,13 +141,11 @@ pub struct FlightDeckSession {
     terrain: SyntheticTerrainGenerator,
     instruments: InstrumentSuite,
     sky: SkyEvaluator,
+    navdata: NavdataStore,
 }
 
 impl FlightDeckSession {
     /// Creates an initialized [`FlightDeckSession`] on an explicitly declared [`PlanetaryReference`].
-    ///
-    /// Callers must declare `planet` explicitly (`PlanetaryReference::earth_wgs84_egm96()`,
-    /// `moon_iau()`, `mars_iau()`, etc.) — there is intentionally no implicit Earth constructor.
     ///
     /// # Errors
     ///
@@ -146,10 +160,19 @@ impl FlightDeckSession {
             crown: CrownBlend::default(),
             head_pose: HeadPose::default(),
             camera_view: None,
+            fallback_earth_anchor: None,
             onboard_dem_datum_m: None,
             flight_plan_label: None,
             designated_track_id: None,
+            last_render_ms: 0,
             ownship: OwnshipState::default(),
+            fusion: OwnshipSensorFusion::new(),
+            panel_ownship: None,
+            panel_route: ActiveRoute::default(),
+            gdl90_ownship: None,
+            manual_ownship: None,
+            internet_adsb_epoch: 1,
+            internet_adsb_records: 0,
             connext: ConnextIngestor::new(),
             replay_rows,
             replay_cursor: 0,
@@ -161,6 +184,7 @@ impl FlightDeckSession {
             terrain: SyntheticTerrainGenerator::builtin_ny_nj()?,
             instruments: InstrumentSuite::new(),
             sky: SkyEvaluator::new(),
+            navdata: NavdataStore::default(),
         })
     }
 
@@ -170,8 +194,7 @@ impl FlightDeckSession {
         self.planet
     }
 
-    /// Re-declares the active [`PlanetaryReference`], resetting Earth-specific traffic/geomag
-    /// state and re-evaluating any loaded KML track against the new body's ellipsoid and gravity.
+    /// Re-declares the active [`PlanetaryReference`], resetting Earth-specific traffic/geomag state.
     pub fn set_planet(&mut self, planet: PlanetaryReference, now_ms: u64) {
         if self.planet == planet {
             return;
@@ -179,6 +202,7 @@ impl FlightDeckSession {
         self.planet = planet;
         self.mode_started_ms = None;
         self.ownship = OwnshipState::default();
+        self.fusion.reset_kinematics();
         self.traffic.clear();
         if let Some(bytes) = self.kml_raw_bytes.clone()
             && let Ok(track) = KmlFlightTrack::parse_bytes_on(&bytes, &self.planet)
@@ -194,9 +218,7 @@ impl FlightDeckSession {
         self.instruments.set_hud_vertical_fov_rad(fov_rad);
     }
 
-    /// Evaluates ephemeris-driven Sun, Moon, atmosphere, and Johnson-V starfield on `self.planet`
-    /// at `utc_unix_s`, using valid ownship coordinates when present or the supplied fallback camera
-    /// coordinates otherwise.
+    /// Evaluates ephemeris-driven Sun, Moon, atmosphere, and Johnson-V starfield on `self.planet`.
     pub fn evaluate_sky(
         &mut self,
         utc_unix_s: f64,
@@ -204,6 +226,17 @@ impl FlightDeckSession {
         fallback_lon_deg: f64,
         fallback_alt_datum_m: f64,
     ) -> SkySnapshot {
+        if fallback_lat_deg.is_finite() && fallback_lon_deg.is_finite() {
+            self.fallback_earth_anchor = Some((
+                fallback_lat_deg.clamp(-90.0, 90.0),
+                fallback_lon_deg.clamp(-180.0, 180.0),
+                if fallback_alt_datum_m.is_finite() {
+                    fallback_alt_datum_m
+                } else {
+                    0.0
+                },
+            ));
+        }
         let (lat, lon, alt) = if self.ownship.gnss_valid {
             (
                 self.ownship.latitude_deg.unwrap_or(fallback_lat_deg),
@@ -230,14 +263,29 @@ impl FlightDeckSession {
         self.sky.star_count()
     }
 
-    /// Switches telemetry source mode and resets transient link/track state cleanly.
+    /// Switches primary ownship kinematics mode; keeps live `world-surveillance` tracks intact when
+    /// switching between `ConnextLive` and `Gdl90Live`, and clears synthetic tracks when leaving scenarios.
     pub fn set_source_mode(&mut self, mode: TelemetrySourceMode) {
-        if self.source_mode != mode {
-            self.source_mode = mode;
-            self.mode_started_ms = None;
-            self.ownship = OwnshipState::default();
+        if self.source_mode == mode {
+            return;
+        }
+        let was_synthetic = matches!(
+            self.source_mode,
+            TelemetrySourceMode::Scenario(_) | TelemetrySourceMode::ConnextReplay
+        );
+        let is_synthetic = matches!(
+            mode,
+            TelemetrySourceMode::Scenario(_) | TelemetrySourceMode::ConnextReplay
+        );
+        self.source_mode = mode;
+        self.mode_started_ms = None;
+        self.ownship = OwnshipState::default();
+        self.fusion.reset_kinematics();
+        if mode == TelemetrySourceMode::ConnextReplay {
             self.connext.reset();
             self.replay_cursor = 0;
+        }
+        if was_synthetic || is_synthetic {
             self.traffic.clear();
         }
     }
@@ -275,16 +323,44 @@ impl FlightDeckSession {
         &self.airspace
     }
 
-    /// Mutable access to [`AirspaceCoordinator`] (for loading `PMTiles` tiles or NOTAMs).
+    /// Mutable access to [`AirspaceCoordinator`].
     pub fn airspace_mut(&mut self) -> &mut AirspaceCoordinator {
         &mut self.airspace
     }
 
-    /// Ingests raw Connext bytes on a live TCP/accessory link at `now_ms`, returning outbound writes.
+    /// Ingests raw Connext bytes from an `ExternalAccessory` or TCP panel link at `now_ms`,
+    /// always updating panel ownship identity, `FPN/RP` route state, and `world-surveillance` traffic.
     pub fn ingest_connext_bytes(&mut self, bytes: &[u8], now_ms: u64) -> Vec<Vec<u8>> {
         let batch = self.connext.ingest(bytes, now_ms);
+        let drive_ownship = matches!(
+            self.source_mode,
+            TelemetrySourceMode::ConnextLive | TelemetrySourceMode::Gdl90Live
+        );
+        let mut scratch = OwnshipState::default();
         for ev in &batch.events {
-            let targets = apply_connext_event(&mut self.ownship, ev, now_ms);
+            match ev {
+                ConnextEvent::Traffic {
+                    ownship: Some(id), ..
+                } => self.panel_ownship = Some(id.clone()),
+                ConnextEvent::Route(wps) => self.panel_route.waypoints.clone_from(wps),
+                ConnextEvent::RouteProcedures {
+                    departure_tag,
+                    arrival_tag,
+                    approach_tag,
+                } => {
+                    self.panel_route.departure_tag.clone_from(departure_tag);
+                    self.panel_route.arrival_tag.clone_from(arrival_tag);
+                    self.panel_route.approach_tag.clone_from(approach_tag);
+                }
+                ConnextEvent::ActiveLeg(wps) => self.panel_route.apply_active_leg_waypoints(wps),
+                _ => {}
+            }
+            let target_own = if drive_ownship {
+                &mut self.ownship
+            } else {
+                &mut scratch
+            };
+            let targets = apply_connext_event(target_own, ev, now_ms);
             if self.planet.is_earth_wgs84() {
                 for t in &targets {
                     self.traffic
@@ -293,85 +369,54 @@ impl FlightDeckSession {
                 }
             }
         }
-        self.ownship.refresh_geomag_on(self.epoch, &self.planet);
+        if drive_ownship {
+            self.ownship.refresh_geomag_on(self.epoch, &self.planet);
+            self.fusion
+                .observe_external_kinematics(&self.ownship, now_ms);
+        }
         batch.writes
     }
 
-    /// Runs the `250 ms` Connext keepalive & `FPN/RP` route-poll timer at `now_ms`.
+    /// Runs the periodic Connext `FPN/RP` route-poll timer at `now_ms`.
     pub fn tick_connext(&mut self, now_ms: u64) -> Vec<Vec<u8>> {
         self.connext.tick(now_ms).writes
     }
 
-    /// Ingests raw GDL-90 UDP datagram bytes at `now_ms`.
+    /// Ingests raw GDL-90 UDP datagram bytes at `now_ms`, always feeding `0x14` traffic and `0x0A`
+    /// ownship identity into `world-surveillance`.
     pub fn ingest_gdl90_bytes(&mut self, bytes: &[u8], now_ms: u64) {
         let msgs = self.gdl90.ingest(bytes);
+        let connext_fresh = self
+            .ownship
+            .clock
+            .age_ms(crate::telemetry::TelemetryGroup::Position, now_ms)
+            .is_some_and(|a| a <= 4_500.0);
+        let drive_ownship = self.source_mode == TelemetrySourceMode::Gdl90Live
+            || (self.source_mode == TelemetrySourceMode::ConnextLive && !connext_fresh);
+        let mut scratch = OwnshipState::default();
         for msg in &msgs {
-            if let Some(target) = apply_gdl90_message(&mut self.ownship, msg, now_ms)
+            if let Gdl90Message::Ownship(rep) = msg {
+                self.gdl90_ownship = Some(OwnshipIdentity {
+                    mode_s_code: rep.address,
+                    callsign: rep.callsign.clone(),
+                });
+            }
+            let target_own = if drive_ownship {
+                &mut self.ownship
+            } else {
+                &mut scratch
+            };
+            if let Some(target) = apply_gdl90_message(target_own, msg, now_ms)
                 && self.planet.is_earth_wgs84()
             {
                 self.traffic.ingest_gdl90_target(&target, now_ms).ok();
             }
         }
-        self.ownship.refresh_geomag_on(self.epoch, &self.planet);
-    }
-
-    /// Parses KML or GPX flight track bytes on `self.planet`, activates
-    /// [`TelemetrySourceMode::KmlReplay`], and initializes ownship kinematics at `t = 0`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FlightDeckError::KmlTrack`] if `bytes` cannot be decoded as a valid KML/GPX track.
-    pub fn load_kml_bytes(&mut self, bytes: &[u8], now_ms: u64) -> Result<(), FlightDeckError> {
-        let track = KmlFlightTrack::parse_bytes_on(bytes, &self.planet)?;
-        let mut player = KmlReplayPlayer::new(track, now_ms);
-        self.source_mode = TelemetrySourceMode::KmlReplay;
-        self.mode_started_ms = Some(now_ms);
-        self.ownship = OwnshipState::default();
-        self.traffic.clear();
-        player.advance_and_sample(now_ms, self.epoch, &self.planet, &mut self.ownship);
-        self.kml_player = Some(player);
-        self.kml_raw_bytes = Some(bytes.to_vec());
-        Ok(())
-    }
-
-    /// Clears any loaded KML/GPX track preview and returns to `Scenario(NjCorridorCruise)`.
-    pub fn clear_kml_replay(&mut self) {
-        self.kml_player = None;
-        self.kml_raw_bytes = None;
-        if self.source_mode == TelemetrySourceMode::KmlReplay {
-            self.set_source_mode(TelemetrySourceMode::default());
+        if drive_ownship {
+            self.ownship.refresh_geomag_on(self.epoch, &self.planet);
+            self.fusion
+                .observe_external_kinematics(&self.ownship, now_ms);
         }
-    }
-
-    /// Updates KML replay pause state and speed multiplier (`0.25x..=30.0x`) at `now_ms`.
-    pub fn set_kml_playback(&mut self, paused: bool, speed_multiplier: f64, now_ms: u64) {
-        if let Some(player) = &mut self.kml_player {
-            player.set_playback(paused, speed_multiplier, now_ms);
-        }
-    }
-
-    /// Seeks KML replay cursor to normalized `fraction` (`0.0..=1.0`) at `now_ms`.
-    pub fn seek_kml_fraction(&mut self, fraction: f64, now_ms: u64) {
-        if let Some(player) = &mut self.kml_player {
-            player.seek_fraction(fraction, now_ms);
-            player.advance_and_sample(now_ms, self.epoch, &self.planet, &mut self.ownship);
-        }
-    }
-
-    /// Current KML replay progress, speed, and metadata snapshot.
-    #[must_use]
-    pub fn kml_status(&self) -> KmlReplayStatus {
-        self.kml_player
-            .as_ref()
-            .map_or_else(KmlReplayStatus::default, KmlReplayPlayer::status)
-    }
-
-    /// Loaded KML track metadata and `[lon, lat, alt_m]` polyline JSON (`"{}"` when none loaded).
-    #[must_use]
-    pub fn kml_track_json(&self) -> String {
-        self.kml_player
-            .as_ref()
-            .map_or_else(|| "{}".to_owned(), KmlReplayPlayer::summary_json)
     }
 
     /// Advances active scenario or capture replay to monotonic `now_ms` and produces a full [`FlightDeckFrameSnapshot`].
@@ -383,57 +428,47 @@ impl FlightDeckSession {
         &mut self,
         now_ms: u64,
     ) -> Result<FlightDeckFrameSnapshot, FlightDeckError> {
+        self.last_render_ms = now_ms;
         let start_ms = *self.mode_started_ms.get_or_insert(now_ms);
         let elapsed_ms = now_ms.saturating_sub(start_ms);
-
-        match self.source_mode {
-            TelemetrySourceMode::Scenario(scen) => {
-                evaluate_scenario(
-                    scen,
-                    elapsed_ms,
-                    now_ms,
-                    self.epoch,
-                    &self.planet,
-                    &mut self.ownship,
-                    &mut self.traffic,
-                )?;
-            }
-            TelemetrySourceMode::ConnextReplay => {
-                self.pump_connext_replay(elapsed_ms, now_ms);
-            }
-            TelemetrySourceMode::KmlReplay => {
-                if let Some(player) = &mut self.kml_player {
-                    player.advance_and_sample(now_ms, self.epoch, &self.planet, &mut self.ownship);
-                }
-            }
-            TelemetrySourceMode::ConnextLive | TelemetrySourceMode::Gdl90Live => {
-                self.ownship.refresh_geomag_on(self.epoch, &self.planet);
-            }
+        self.advance_primary_source(elapsed_ms, now_ms)?;
+        if self.ownship.identity.is_none() {
+            self.ownship.identity = self.resolved_ownship_identity().0;
         }
-
-        let (traffic_list, hud_targets) = self.traffic.snapshot(
+        let fused_own = self.fusion.resolve_ownship(
             &self.ownship,
+            self.source_mode,
+            self.epoch,
+            &self.planet,
+            now_ms,
+        );
+
+        let extra_ids = self.active_ownship_identities();
+        let (traffic_list, hud_targets) = self.traffic.snapshot(
+            &fused_own,
+            &extra_ids,
+            self.fallback_earth_anchor,
             &self.planet,
             self.designated_track_id,
             now_ms,
         );
         let route_label = self.effective_route_label();
-        let eye_override = self.active_eye_override();
+        let eye_override = self.active_eye_override_for(&fused_own);
         let (terrain_mesh, approach_sel) = self.terrain.build_mesh_with_eye(
-            &self.ownship,
+            &fused_own,
             &self.planet,
             eye_override,
             route_label.as_deref(),
         );
         let hud_runway = approach_sel.as_ref().map(|a| a.hud_runway);
         let (airspaces, airspace_alert) = self.airspace.snapshot(
-            &self.ownship,
+            &fused_own,
             &self.planet,
             terrain_mesh.ground_elevation_msl_m,
             self.epoch,
         );
         let instruments = self.instruments.emit_with_view(
-            &self.ownship,
+            &fused_own,
             &self.planet,
             self.head_pose,
             self.camera_view,
@@ -448,7 +483,7 @@ impl FlightDeckSession {
             planet: self.planet,
             source_mode: self.source_mode,
             blend: self.crown.weights(),
-            ownship: self.ownship.clone(),
+            ownship: fused_own,
             head_pose: self.head_pose,
             terrain: terrain_mesh,
             airspaces,
@@ -458,36 +493,5 @@ impl FlightDeckSession {
             connext_records: self.connext.decoded_records(),
             gdl90_frames: self.gdl90.valid_frames(),
         })
-    }
-
-    fn pump_connext_replay(&mut self, elapsed_ms: u64, now_ms: u64) {
-        if !self.planet.is_earth_wgs84() {
-            return;
-        }
-        while let Some(row) = self.replay_rows.get(self.replay_cursor) {
-            if row.time_ms > elapsed_ms {
-                break;
-            }
-            let row_bytes = row.bytes.clone();
-            self.replay_cursor = self.replay_cursor.wrapping_add(1);
-            let batch = self.connext.ingest(&row_bytes, now_ms);
-            for ev in &batch.events {
-                let targets = apply_connext_event(&mut self.ownship, ev, now_ms);
-                for t in &targets {
-                    self.traffic
-                        .ingest_connext_target(t, DeliveryPath::Replay, now_ms)
-                        .ok();
-                }
-            }
-        }
-        advance_connext_replay_stream(
-            elapsed_ms,
-            now_ms,
-            self.epoch,
-            &self.planet,
-            &mut self.connext,
-            &mut self.ownship,
-            &mut self.traffic,
-        );
     }
 }

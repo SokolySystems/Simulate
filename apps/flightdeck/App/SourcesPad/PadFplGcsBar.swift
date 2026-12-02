@@ -12,16 +12,15 @@ struct PadBottomFplGcsBar: View {
     @Binding var isReceiverSheetPresented: Bool
 
     var body: some View {
-        VStack(spacing: 8) {
-            if controller.isPreviewingTrack {
-                kmlScrubberStrip
+        PadGlassContainer(spacing: 10) {
+            VStack(spacing: 8) {
+                if controller.isPreviewingTrack {
+                    kmlScrubberStrip
+                }
+                mainDockRow
             }
-            mainDockRow
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
         .frame(maxWidth: 1080)
-        .cockpitFloatingChrome(cornerRadius: 18)
     }
 
     // MARK: - Main Bottom Bar Row (Receiver Link | Route Progression & Metrics | Live Telemetry)
@@ -47,36 +46,30 @@ struct PadBottomFplGcsBar: View {
                     Circle()
                         .fill(linkStatusColor)
                         .frame(width: 7, height: 7)
-                    Image(systemName: controller.gcsState.receiverFamily.symbolName)
+                    Image(systemName: linkStatusSymbol)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(PadTheme.label)
-                    Text(controller.gcsState.receiverFamily.badgeLabel)
+                        .foregroundStyle(.secondary)
+                    Text(linkStatusLabel)
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundStyle(PadTheme.value)
+                        .foregroundStyle(.primary)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .background(PadTheme.surface, in: Capsule())
-                .overlay(Capsule().strokeBorder(PadTheme.separator, lineWidth: 1))
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
             }
-            .buttonStyle(.plain)
+            .padGlassPillButtonStyle()
             .accessibilityLabel("Avionics Receiver and Sensor Link")
 
             Button {
                 isFplSheetPresented = true
             } label: {
                 minimizedFplStripContent(summary: summary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(PadTheme.surface, in: Capsule())
-                    .overlay(Capsule().strokeBorder(PadTheme.separator, lineWidth: 1))
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
             }
-            .buttonStyle(.plain)
+            .padGlassPillButtonStyle()
             .accessibilityLabel("Open Flight Plan and GCS Drawer")
 
-            // Quiet Dark Cockpit (`FAA AC 25-11B`, `PRODUCT-UI.md §2`): all nominal measured flight
-            // values render in high-contrast `PadTheme.value` (`#ECF0F3`, 16.97:1) with `PadTheme.label` headers.
-            HStack(spacing: 11) {
+            HStack(spacing: 12) {
                 telemetryItem(
                     label: "GS",
                     value: own?.groundSpeedKt.map { String(format: "%.0f KT", $0) } ?? "---"
@@ -91,7 +84,9 @@ struct PadBottomFplGcsBar: View {
                         .map { String(format: "%03.0f°", $0) } ?? "---°"
                 )
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .padLiquidGlassCapsule(interactive: false)
         }
     }
 
@@ -101,20 +96,20 @@ struct PadBottomFplGcsBar: View {
             if controller.isPreviewingTrack, !controller.kmlPlayback.route.isEmpty {
                 Text(controller.kmlPlayback.route)
                     .font(.system(size: 12.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(PadTheme.value)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
             } else if summary.hasRoute, let current = summary.currentIdent {
                 HStack(spacing: 5) {
                     if let orig = summary.originIdent {
                         Text(orig)
                             .font(.system(size: 12, weight: .bold, design: .monospaced))
-                            .foregroundStyle(summary.hasSequencedGapAfterOrigin ? PadTheme.label : PadTheme.value)
+                            .foregroundStyle(summary.hasSequencedGapAfterOrigin ? .secondary : .primary)
                         Text(summary.hasSequencedGapAfterOrigin ? "⋯" : "▸")
                             .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(summary.hasSequencedGapAfterOrigin ? PadTheme.label : PadTheme.plan)
+                            .foregroundStyle(summary.hasSequencedGapAfterOrigin ? Color.secondary : PadFplPalette.activeLeg)
                     }
 
-                    // Active GPS `TO` waypoint in Aviation Guidance Magenta (`#E850E8`) + redundant `▸` + capsule border.
+                    // Active GPS `TO` waypoint in Pilotage Pink (translucent capsule, zero hard stroke).
                     HStack(spacing: 3) {
                         if summary.originIdent == nil || summary.hasSequencedGapAfterOrigin {
                             Text("▸")
@@ -125,26 +120,25 @@ struct PadBottomFplGcsBar: View {
                     }
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(PadTheme.plan.opacity(0.18), in: Capsule())
-                    .overlay(Capsule().strokeBorder(PadTheme.plan.opacity(0.65), lineWidth: 1))
-                    .foregroundStyle(PadTheme.plan)
+                    .background(PadFplPalette.activeLeg.opacity(0.18), in: Capsule())
+                    .foregroundStyle(PadFplPalette.activeLeg)
 
                     if let next = summary.nextIdent {
                         Text("→")
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(PadTheme.label)
+                            .foregroundStyle(.secondary)
                         Text(next)
                             .font(.system(size: 12, weight: .bold, design: .monospaced))
-                            .foregroundStyle(PadTheme.commanded)
+                            .foregroundStyle(PadFplPalette.plannedRoute)
                     }
 
                     if let dest = summary.destinationIdent {
                         Text("⋯")
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(PadTheme.label)
+                            .foregroundStyle(.secondary)
                         Text(dest)
                             .font(.system(size: 12, weight: .bold, design: .monospaced))
-                            .foregroundStyle(PadTheme.value)
+                            .foregroundStyle(.primary)
                     }
 
                     if let rwy = summary.runwayBadge {
@@ -152,9 +146,8 @@ struct PadBottomFplGcsBar: View {
                             .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
-                            .background(PadTheme.control, in: Capsule())
-                            .overlay(Capsule().strokeBorder(PadTheme.commanded.opacity(0.55), lineWidth: 1))
-                            .foregroundStyle(PadTheme.commanded)
+                            .background(PadFplPalette.plannedRoute.opacity(0.16), in: Capsule())
+                            .foregroundStyle(PadFplPalette.plannedRoute)
                     }
                 }
                 .lineLimit(1)
@@ -163,10 +156,10 @@ struct PadBottomFplGcsBar: View {
                 HStack(spacing: 5) {
                     Image(systemName: "point.bottomleft.forward.to.arrow.triangle.scurvepath.fill")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(PadTheme.label)
+                        .foregroundStyle(PadFplPalette.plannedRoute)
                     Text("Plan Route")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(PadTheme.label)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -178,7 +171,7 @@ struct PadBottomFplGcsBar: View {
                         fplMiniMetric(
                             label: summary.usesLiveGroundSpeed ? "BRG" : "CRS",
                             value: String(format: "%03.0f°", brg),
-                            tint: PadTheme.plan
+                            tint: PadFplPalette.activeLeg
                         )
                     }
                     if let legNm = summary.legDistanceNm {
@@ -188,16 +181,16 @@ struct PadBottomFplGcsBar: View {
                             }
                             return "\(Self.formatCompactNm(legNm)) NM"
                         }()
-                        fplMiniMetric(label: "DIST", value: distStr, tint: PadTheme.value)
+                        fplMiniMetric(label: "DIST", value: distStr, tint: .primary)
                     }
                     if let ete = summary.eteFormatted {
-                        fplMiniMetric(label: "ETE", value: ete, tint: PadTheme.value)
+                        fplMiniMetric(label: "ETE", value: ete, tint: .primary)
                     }
                     if let fuel = summary.fuelRequiredGal {
                         let fuelStr = fuel < 10.0
                             ? String(format: "%.1fG", fuel)
                             : String(format: "%.0fG", fuel)
-                        fplMiniMetric(label: "FUEL", value: fuelStr, tint: PadTheme.value)
+                        fplMiniMetric(label: "FUEL", value: fuelStr, tint: .primary)
                     }
                 }
             }
@@ -211,7 +204,7 @@ struct PadBottomFplGcsBar: View {
 
             Image(systemName: "chevron.up")
                 .font(.system(size: 9.5, weight: .bold))
-                .foregroundStyle(PadTheme.label)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -219,7 +212,7 @@ struct PadBottomFplGcsBar: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(label)
                 .font(.system(size: 7.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(PadTheme.label)
+                .foregroundStyle(.secondary)
             Text(value)
                 .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                 .foregroundStyle(tint)
@@ -243,8 +236,8 @@ struct PadBottomFplGcsBar: View {
                 .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(PadTheme.commanded.opacity(0.18), in: Capsule())
-                .foregroundStyle(PadTheme.commanded)
+                .background(PadFplPalette.plannedRoute.opacity(0.18), in: Capsule())
+                .foregroundStyle(PadFplPalette.plannedRoute)
 
             Button {
                 controller.setKmlPlayback(
@@ -257,7 +250,7 @@ struct PadBottomFplGcsBar: View {
                     .frame(width: 26, height: 22)
             }
             .buttonStyle(.borderedProminent)
-            .tint(kml.paused ? PadTheme.active : PadTheme.control)
+            .tint(kml.paused ? PadFplPalette.confirmed : PadFplPalette.plannedRoute)
             .controlSize(.mini)
 
             Slider(
@@ -267,11 +260,11 @@ struct PadBottomFplGcsBar: View {
                 ),
                 in: 0.0...1.0
             )
-            .tint(PadTheme.commanded)
+            .tint(PadFplPalette.plannedRoute)
 
             Text("\(formatDuration(kml.elapsedSeconds))/\(formatDuration(kml.durationSeconds))")
                 .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(PadTheme.value)
+                .foregroundStyle(.primary)
                 .frame(width: 82, alignment: .trailing)
 
             ForEach([Float(1), Float(2), Float(5), Float(10), Float(20)], id: \.self) { spd in
@@ -281,7 +274,7 @@ struct PadBottomFplGcsBar: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.mini)
-                .tint(selected ? PadTheme.commanded : PadTheme.label)
+                .tint(selected ? PadFplPalette.plannedRoute : .secondary)
                 .font(.system(size: 9.5, weight: .bold, design: .monospaced))
             }
 
@@ -291,21 +284,58 @@ struct PadBottomFplGcsBar: View {
                 orbit = .wholeGlobeDefault
             } label: {
                 Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(PadTheme.label)
+                    .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close Track Preview")
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .padLiquidGlassCapsule(interactive: true)
     }
 
     private var linkStatusColor: Color {
-        if controller.isPreviewingTrack { return PadTheme.commanded }
-        switch controller.gcsState.receiverFamily {
-        case .wifiGdl90: return controller.isGdl90Listening ? PadTheme.active : PadTheme.caution
-        case .usbAdsBStub: return PadTheme.caution
-        case .sokolyGcsTcp: return controller.isConnextConnected ? PadTheme.active : PadTheme.caution
-        case .simulationBench: return PadTheme.label
+        if controller.isPreviewingTrack { return PadFplPalette.plannedRoute }
+        if controller.isGarminAccessoryConnected || controller.isConnextConnected || controller.isGdl90Listening || controller.internetAdsbEnabled {
+            return PadFplPalette.confirmed
         }
+        let st = controller.panelStatus
+        if (st.panelTracks + st.hardwareAdsbTracks + st.internetAdsbTracks) > 0 {
+            return PadFplPalette.confirmed
+        }
+        switch controller.gcsState.receiverFamily {
+        case .wifiGdl90, .usbAdsBStub, .sokolyGcsTcp: return PadFplPalette.pastLeg
+        case .simulationBench: return .secondary
+        }
+    }
+
+    private var linkStatusSymbol: String {
+        if controller.isGarminAccessoryConnected || controller.panelStatus.panelTracks > 0 {
+            return "antenna.radiowaves.left.and.right.circle.fill"
+        }
+        if controller.internetAdsbEnabled || controller.panelStatus.internetAdsbTracks > 0 {
+            return "network"
+        }
+        return controller.gcsState.receiverFamily.symbolName
+    }
+
+    private var linkStatusLabel: String {
+        let st = controller.panelStatus
+        var activeTags: [String] = []
+        if controller.isGarminAccessoryConnected || controller.isConnextConnected || st.panelTracks > 0 {
+            activeTags.append("PNL")
+        }
+        if controller.isGdl90Listening || st.hardwareAdsbTracks > 0 {
+            activeTags.append("GDL")
+        }
+        if controller.internetAdsbEnabled || st.internetAdsbTracks > 0 {
+            activeTags.append("NET")
+        }
+        if !activeTags.isEmpty {
+            let shownCount = max(st.totalTracks - st.omittedOwnshipTracks, 0)
+            return "\(activeTags.joined(separator: "+")) · \(shownCount)"
+        }
+        return controller.gcsState.receiverFamily.badgeLabel
     }
 
     private var gcsAuthorityShortBadge: String {
@@ -318,29 +348,29 @@ struct PadBottomFplGcsBar: View {
     }
 
     private var gcsAuthorityColor: Color {
-        if controller.isPreviewingTrack { return PadTheme.commanded }
+        if controller.isPreviewingTrack { return PadFplPalette.plannedRoute }
         if controller.gcsState.canActuate(isKmlPreview: false) {
-            return controller.gcsState.armTelegraphArmed ? PadTheme.caution : PadTheme.active
+            return controller.gcsState.armTelegraphArmed ? PadFplPalette.pastLeg : PadFplPalette.confirmed
         }
-        return PadTheme.label
+        return .secondary
     }
 
     private var gcsAuthorityBackground: Color {
-        if controller.isPreviewingTrack { return PadTheme.commanded.opacity(0.18) }
+        if controller.isPreviewingTrack { return PadFplPalette.plannedRoute.opacity(0.18) }
         if controller.gcsState.canActuate(isKmlPreview: false) {
-            return (controller.gcsState.armTelegraphArmed ? PadTheme.caution : PadTheme.active).opacity(0.20)
+            return (controller.gcsState.armTelegraphArmed ? PadFplPalette.pastLeg : PadFplPalette.confirmed).opacity(0.18)
         }
-        return PadTheme.control
+        return PadFplPalette.surfaceWell
     }
 
     private func telemetryItem(label: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(label)
                 .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
-                .foregroundStyle(PadTheme.label)
+                .foregroundStyle(.secondary)
             Text(value)
                 .font(.system(size: 12, weight: .bold, design: .monospaced))
-                .foregroundStyle(PadTheme.value)
+                .foregroundStyle(.primary)
         }
     }
 
@@ -357,73 +387,127 @@ struct PadFplAndGcsSheet: View {
     @Binding var orbit: OrbitCameraState
     var initialDraftQuery: String = ""
     var onInspectPlate: (PresentedPlateRequest) -> Void = { _ in }
+    var onInspectWaypointDetails: ((NavigationPoint) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @State private var editedNavLogWaypointItem: EditedRouteWaypointItem?
+    @State private var focusedProcedureAirport: String?
+    @State private var inlineDetailsWaypoint: NavigationPoint?
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    PadRouteFlowEditor(
-                        controller: controller,
-                        primaryMode: $primaryMode,
-                        orbit: $orbit,
-                        initialDraftQuery: initialDraftQuery,
-                        onInspectPlate: onInspectPlate,
-                        onPinnedPlateToMap: { pinned in
-                            focusCameraOnPinnedPlate(pinned)
-                            dismiss()
-                        }
-                    )
-
-                    if controller.primaryBody == .earth {
-                        cruisePerformanceStrip
-                        PadProcedurePickerCard(
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        PadRouteFlowEditor(
                             controller: controller,
+                            primaryMode: $primaryMode,
+                            orbit: $orbit,
+                            initialDraftQuery: initialDraftQuery,
                             onInspectPlate: onInspectPlate,
                             onPinnedPlateToMap: { pinned in
                                 focusCameraOnPinnedPlate(pinned)
                                 dismiss()
+                            },
+                            onInspectWaypointDetails: { pt in
+                                inlineDetailsWaypoint = pt
+                            },
+                            onFocusAirportProcedures: { airportCode in
+                                focusedProcedureAirport = airportCode
+                                withAnimation(.easeInOut(duration: 0.22)) {
+                                    scrollProxy.scrollTo("proceduresPickerAnchor", anchor: .top)
+                                }
                             }
                         )
-                    }
 
-                    if !controller.flightPlanWaypoints.isEmpty {
-                        routeNavLogSection
-                    }
+                        if controller.primaryBody == .earth {
+                            cruisePerformanceStrip
+                            PadProcedurePickerCard(
+                                controller: controller,
+                                focusedAirportCode: $focusedProcedureAirport,
+                                onInspectPlate: onInspectPlate,
+                                onPinnedPlateToMap: { pinned in
+                                    focusCameraOnPinnedPlate(pinned)
+                                    dismiss()
+                                }
+                            )
+                            .id("proceduresPickerAnchor")
+                        }
 
-                    if controller.primaryBody == .earth {
-                        destinationRunwaySection
-                    }
+                        if !controller.flightPlanWaypoints.isEmpty {
+                            routeNavLogSection
+                        }
 
-                    corridorBookmarksSection
-                    sokolyGcsControlSection
+                        if controller.primaryBody == .earth {
+                            destinationRunwaySection
+                        }
+
+                        corridorBookmarksSection
+                        sokolyGcsControlSection
+                    }
+                    .padding(16)
                 }
-                .padding(16)
             }
-            .background(PadTheme.background)
             .navigationTitle("Flight Plan & Sokoly GCS")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .tint(PadTheme.commanded)
                 }
+            }
+            .sheet(item: $editedNavLogWaypointItem) { item in
+                PadWaypointRouteEditSheet(controller: controller, waypointIndex: item.index)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
+            .navigationDestination(item: $inlineDetailsWaypoint) { wpPoint in
+                PadWaypointDetailsSheet(
+                    controller: controller,
+                    point: wpPoint,
+                    primaryMode: $primaryMode,
+                    orbit: $orbit,
+                    onInspectPlate: onInspectPlate,
+                    onPinnedPlateToMap: { pinned in
+                        focusCameraOnPinnedPlate(pinned)
+                        dismiss()
+                    },
+                    onBanner: { _ in },
+                    embeddedInParentStack: true
+                )
             }
         }
     }
 
     private var cruisePerformanceStrip: some View {
-        HStack(spacing: 14) {
+        let altDisplay = controller.plannedCruiseAltitudeFt >= 18_000 && controller.plannedCruiseAltitudeFt % 100 == 0
+            ? "FL\(controller.plannedCruiseAltitudeFt / 100)"
+            : "\(controller.plannedCruiseAltitudeFt) FT"
+
+        return HStack(spacing: 12) {
             Label("Cruise Plan", systemImage: "gauge.with.dots.needle.33percent")
                 .font(.caption.weight(.bold))
-                .foregroundStyle(PadTheme.label)
+                .foregroundStyle(.secondary)
 
             Spacer()
 
             HStack(spacing: 6) {
+                Text("ALT")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                Stepper(
+                    altDisplay,
+                    value: $controller.plannedCruiseAltitudeFt,
+                    in: 500...45_000,
+                    step: 500
+                )
+                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(PadFplPalette.plannedRoute)
+                .fixedSize()
+            }
+
+            HStack(spacing: 6) {
                 Text("KTAS")
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(PadTheme.label)
+                    .foregroundStyle(.secondary)
                 Stepper(
                     String(format: "%.0f KT", controller.plannedCruiseKtas),
                     value: $controller.plannedCruiseKtas,
@@ -431,14 +515,14 @@ struct PadFplAndGcsSheet: View {
                     step: 5
                 )
                 .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(PadTheme.value)
+                .foregroundStyle(.primary)
                 .fixedSize()
             }
 
             HStack(spacing: 6) {
                 Text("FLOW")
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(PadTheme.label)
+                    .foregroundStyle(.secondary)
                 Stepper(
                     String(format: "%.1f GPH", controller.plannedFuelFlowGph),
                     value: $controller.plannedFuelFlowGph,
@@ -446,13 +530,13 @@ struct PadFplAndGcsSheet: View {
                     step: 0.5
                 )
                 .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(PadTheme.value)
+                .foregroundStyle(.primary)
                 .fixedSize()
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .cockpitRaisedCard(cornerRadius: 12)
+        .padSheetSectionSurface(cornerRadius: 16)
     }
 
     private func focusCameraOnPinnedPlate(_ pinned: PinnedMapPlate) {
@@ -466,7 +550,7 @@ struct PadFplAndGcsSheet: View {
         primaryMode = .map
     }
 
-    // MARK: - Typed Waypoint NavLog Leg Table (State-Driven Color + Non-Color Geometric Badges)
+    // MARK: - Typed Waypoint NavLog Leg Table
 
     private struct PadNavLogRow: Identifiable {
         let id: UUID
@@ -506,10 +590,47 @@ struct PadFplAndGcsSheet: View {
             )
         }
 
+        let loadedProcedures = [
+            controller.activeDepartureProcedure,
+            controller.activeArrivalProcedure,
+            controller.activeApproachProcedure,
+        ].compactMap { $0 }
+
         return VStack(alignment: .leading, spacing: 6) {
-            Text("WAYPOINT NAVLOG (COURSE · LEG DISTANCE)")
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundStyle(PadTheme.label)
+            HStack {
+                Text("WAYPOINT NAVLOG (ALT · TURN · LEG DISTANCE)")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("Tap ALT/TURN to edit")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(.tertiary)
+            }
+
+            if !loadedProcedures.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(loadedProcedures) { proc in
+                            HStack(spacing: 4) {
+                                Text(proc.summaryLabel)
+                                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(PadFplPalette.plannedRoute)
+                                Button {
+                                    controller.clearLoadedProcedure(kind: proc.kind)
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3.5)
+                            .background(PadFplPalette.plannedRoute.opacity(0.14), in: Capsule())
+                        }
+                    }
+                }
+            }
 
             ForEach(rows) { row in
                 let idx = row.index
@@ -517,26 +638,34 @@ struct PadFplAndGcsSheet: View {
                 let isActive = row.isActive
                 let isPast = row.isPast
                 let leg = row.leg
-                let identColor: Color = isActive ? PadTheme.plan : (isPast ? PadTheme.disabled : PadTheme.value)
-                let badgeFg: Color = isActive ? PadTheme.plan : (isPast ? PadTheme.disabled : PadTheme.label)
+                let wpSemanticColor: Color = (wp.kind == .airport) ? PadFplPalette.plannedRoute : PadFplPalette.waypoint
+                let identColor: Color = isActive
+                    ? PadFplPalette.activeLeg
+                    : (isPast ? .secondary : .primary)
+                let badgeFg: Color = isActive
+                    ? PadFplPalette.activeLeg
+                    : (isPast ? .secondary : wpSemanticColor)
+                let altLabel = wp.effectiveAltitudeDisplayTag
+                let turnLabel = wp.turnBadgeText
+                let hasPilotEdit = wp.altitudeConstraint.isAssigned || wp.turnType != .flyBy || wp.turnDirection != .auto
 
                 HStack(spacing: 8) {
                     Text(isActive ? "▸\(String(format: "%02d", idx + 1))" : String(format: "%02d", idx + 1))
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(isActive ? PadTheme.plan : (isPast ? PadTheme.disabled : PadTheme.label))
+                        .foregroundStyle(isActive ? PadFplPalette.activeLeg : .secondary)
                         .frame(width: 26, alignment: .trailing)
 
                     if wp.kind == .airport {
                         Image(systemName: "airplane.circle.fill")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(isActive ? PadTheme.plan : (isPast ? PadTheme.disabled : PadTheme.value))
+                            .foregroundStyle(isActive ? PadFplPalette.activeLeg : (isPast ? Color.secondary : PadFplPalette.plannedRoute))
                             .frame(width: 52)
                     } else {
                         Text(wp.kind.badge)
                             .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
                             .frame(width: 52)
                             .padding(.vertical, 3)
-                            .background(PadTheme.control, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .background(badgeFg.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                             .foregroundStyle(badgeFg)
                     }
 
@@ -550,38 +679,50 @@ struct PadFplAndGcsSheet: View {
                             .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(PadTheme.control, in: Capsule())
-                            .foregroundStyle(isPast ? PadTheme.disabled : PadTheme.label)
+                            .background(PadFplPalette.surfaceWell, in: Capsule())
+                            .foregroundStyle(.secondary)
                     }
 
-                    // Published MEA / procedure altitude constraints are nominal chart reference data —
-                    // never Caution Orange/Amber (`FAA AC 25-11B §5.4`).
-                    if !wp.altitudeConstraintTag.isEmpty {
-                        Text(wp.altitudeConstraintTag)
-                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(PadTheme.control, in: Capsule())
-                            .overlay(Capsule().strokeBorder(PadTheme.separator, lineWidth: 1))
-                            .foregroundStyle(isPast ? PadTheme.disabled : PadTheme.value)
-                            .lineLimit(1)
-                    } else {
-                        Text(wp.name)
-                            .font(.caption)
-                            .foregroundStyle(isPast ? PadTheme.disabled : PadTheme.label)
-                            .lineLimit(1)
+                    Button {
+                        editedNavLogWaypointItem = EditedRouteWaypointItem(index: idx)
+                    } label: {
+                        HStack(spacing: 4) {
+                            if !altLabel.isEmpty {
+                                Text(altLabel)
+                            }
+                            if !turnLabel.isEmpty {
+                                Text(turnLabel)
+                                    .foregroundStyle(PadFplPalette.activeLeg)
+                            }
+                            if altLabel.isEmpty && turnLabel.isEmpty {
+                                Text("+ ALT/TURN")
+                            }
+                        }
+                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(
+                            hasPilotEdit ? PadFplPalette.confirmed.opacity(0.16) : PadFplPalette.surfaceWell,
+                            in: Capsule()
+                        )
+                        .foregroundStyle(
+                            hasPilotEdit
+                                ? PadFplPalette.confirmed
+                                : (altLabel.isEmpty && turnLabel.isEmpty ? .secondary : .primary)
+                        )
                     }
+                    .buttonStyle(.plain)
 
                     Spacer(minLength: 4)
 
                     if let leg {
                         Text(String(format: "%03.0f°T · %.1f NM", leg.initialBearingTrueDeg, leg.distanceNauticalMiles))
                             .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(isActive ? PadTheme.plan : (isPast ? PadTheme.disabled : PadTheme.value))
+                            .foregroundStyle(isActive ? PadFplPalette.activeLeg : (isPast ? .secondary : .primary))
                     } else {
                         Text("ORIGIN")
                             .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(PadTheme.label)
+                            .foregroundStyle(.secondary)
                     }
 
                     Button(isActive ? "ACTIVE" : "DTO") {
@@ -589,23 +730,21 @@ struct PadFplAndGcsSheet: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
-                    .tint(isActive ? PadTheme.plan : PadTheme.label)
+                    .tint(isActive ? PadFplPalette.activeLeg : PadFplPalette.plannedRoute)
                     .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .padding(.vertical, 7)
                 .background(
-                    isActive ? PadTheme.plan.opacity(0.14) : PadTheme.background.opacity(0.55),
-                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(isActive ? PadTheme.plan.opacity(0.55) : PadTheme.separator.opacity(0.65), lineWidth: 1)
+                    isActive
+                        ? PadFplPalette.activeLeg.opacity(0.14)
+                        : Color(uiColor: .quaternarySystemFill).opacity(0.45),
+                    in: RoundedRectangle(cornerRadius: 11, style: .continuous)
                 )
             }
         }
         .padding(12)
-        .cockpitRaisedCard(cornerRadius: 14)
+        .padSheetSectionSurface(cornerRadius: 16)
     }
 
     @ViewBuilder
@@ -615,7 +754,7 @@ struct PadFplAndGcsSheet: View {
                 HStack {
                     Text("Arrival Runway (\(dest.ident))")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(PadTheme.label)
+                        .foregroundStyle(.secondary)
                     Spacer()
                     Button {
                         orbit = OrbitCameraState(
@@ -632,7 +771,7 @@ struct PadFplAndGcsSheet: View {
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.bordered)
-                    .tint(PadTheme.commanded)
+                    .tint(PadFplPalette.plannedRoute)
                     .controlSize(.small)
                 }
 
@@ -645,14 +784,14 @@ struct PadFplAndGcsSheet: View {
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
-                            .tint(selected ? PadTheme.commanded : PadTheme.label)
+                            .tint(selected ? PadFplPalette.plannedRoute : .secondary)
                             .font(.caption.monospaced().bold())
                         }
                     }
                 }
             }
             .padding(12)
-            .cockpitRaisedCard(cornerRadius: 14)
+            .padSheetSectionSurface(cornerRadius: 16)
         }
     }
 
@@ -661,7 +800,7 @@ struct PadFplAndGcsSheet: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text("OPERATIONAL CORRIDORS & MULTI-TYPE ROUTES")
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundStyle(PadTheme.label)
+                .foregroundStyle(.secondary)
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                 ForEach(bookmarks) { bm in
@@ -675,25 +814,23 @@ struct PadFplAndGcsSheet: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(bm.title)
                                 .font(.caption.monospaced().bold())
-                                .foregroundStyle(PadTheme.value)
+                                .foregroundStyle(.primary)
                                 .lineLimit(1)
                             Text(bm.subtitle)
                                 .font(.system(size: 9.5))
-                                .foregroundStyle(PadTheme.label)
+                                .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(9)
-                        .background(PadTheme.control, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(PadTheme.separator, lineWidth: 1)
-                        )
+                        .padding(10)
+                        .background(PadFplPalette.surfaceWell, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
             }
         }
+        .padding(12)
+        .padSheetSectionSurface(cornerRadius: 16)
     }
 
     private var sokolyGcsControlSection: some View {
@@ -704,14 +841,14 @@ struct PadFplAndGcsSheet: View {
             HStack {
                 Label("Sokoly GCS Control Plane", systemImage: "dot.radiowaves.left.and.right")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(PadTheme.value)
+                    .foregroundStyle(.primary)
                 Spacer()
                 Text(canActuate ? "ACTIVE LEASE" : "OBSERVING")
                     .font(.system(size: 10, weight: .heavy, design: .monospaced))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .background(canActuate ? PadTheme.active.opacity(0.20) : PadTheme.control, in: Capsule())
-                    .foregroundStyle(canActuate ? PadTheme.active : PadTheme.label)
+                    .background(canActuate ? PadFplPalette.confirmed.opacity(0.18) : PadFplPalette.surfaceWell, in: Capsule())
+                    .foregroundStyle(canActuate ? PadFplPalette.confirmed : .secondary)
             }
 
             HStack(spacing: 12) {
@@ -729,12 +866,12 @@ struct PadFplAndGcsSheet: View {
                 )
                 .disabled(!controller.gcsState.receiverFamily.supportsControlUplink || controller.isPreviewingTrack)
                 .font(.caption.weight(.semibold))
-                .tint(PadTheme.active)
+                .tint(PadFplPalette.confirmed)
 
                 Toggle("ARM Telegraph", isOn: $controller.gcsState.armTelegraphArmed)
                     .disabled(!canActuate)
                     .font(.caption.weight(.semibold))
-                    .tint(PadTheme.caution)
+                    .tint(PadFplPalette.pastLeg)
             }
 
             HStack(spacing: 8) {
@@ -746,30 +883,337 @@ struct PadFplAndGcsSheet: View {
                     .disabled(!canActuate)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
-                    .tint(engaged ? PadTheme.active : PadTheme.control)
+                    .tint(engaged ? PadFplPalette.confirmed : PadFplPalette.plannedRoute)
                     .font(.caption.monospaced().bold())
                 }
             }
 
             Text(gateNote ?? controller.gcsState.lastCommandNote)
                 .font(.caption2.monospaced())
-                .foregroundStyle(gateNote != nil ? PadTheme.caution : PadTheme.label)
+                .foregroundStyle(gateNote != nil ? PadFplPalette.pastLeg : .secondary)
         }
         .padding(12)
-        .cockpitRaisedCard(cornerRadius: 14)
+        .padSheetSectionSurface(cornerRadius: 16)
     }
 }
 
-/// Dedicated Avionics Receiver, USB ADS-B Stub, Sokoly TCP Link, and Earth Vertical Datum sheet.
+/// Multi-Source Surveillance (`Internet ADS-B` + `Hardware GDL-90` + `Garmin Connext Panel`),
+/// Ownship ADS-B Detection/Omission, Panel Flight Plan Transfer, and Earth Vertical Datum sheet.
 struct PadReceiverAndDatumSheet: View {
     @Bindable var controller: FlightDeckController
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
+        let st = controller.panelStatus
+
+        return NavigationStack {
             Form {
-                Section("Avionics / ADS-B / GCS Link Family") {
-                    Picker("Link Family", selection: Binding(
+                if controller.primaryBody == .earth {
+                    Section("Multi-Source Surveillance (world-surveillance)") {
+                        HStack {
+                            Label("Active Fused Targets", systemImage: "dot.radiowaves.left.and.right")
+                                .font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Text("\(max(st.totalTracks - st.omittedOwnshipTracks - st.dedupedGhostTracks, 0)) shown · \(st.dedupedGhostTracks) deduped · \(st.omittedOwnshipTracks) own omitted")
+                                .font(.caption.monospaced().bold())
+                                .foregroundStyle(PadTheme.value)
+                        }
+
+                        HStack(spacing: 8) {
+                            sourceCountBadge(label: "PNL", count: st.panelTracks, active: controller.isGarminAccessoryConnected || controller.isConnextConnected || st.panelTracks > 0)
+                            sourceCountBadge(label: "GDL-90", count: st.hardwareAdsbTracks, active: controller.isGdl90Listening || st.hardwareAdsbTracks > 0)
+                            sourceCountBadge(label: "INTERNET", count: st.internetAdsbTracks, active: controller.internetAdsbEnabled || st.internetAdsbTracks > 0)
+                            sourceCountBadge(label: "DEDUP", count: st.dedupedGhostTracks, active: st.dedupedGhostTracks > 0)
+                            sourceCountBadge(label: "MULTI", count: st.multiSourceTracks, active: st.multiSourceTracks > 0)
+                        }
+                        .padding(.vertical, 2)
+
+                        Toggle(
+                            isOn: Binding(
+                                get: { controller.garminAccessoryEnabled },
+                                set: { controller.setGarminAccessoryEnabled($0) }
+                            )
+                        ) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Garmin Panel (Bluetooth / USB ExternalAccessory)")
+                                    .font(.subheadline.weight(.semibold))
+                                Text("\(controller.connectedAccessorySummary) · \(controller.garminProtocolIdentifier)")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(PadTheme.label)
+                            }
+                        }
+                        .tint(PadTheme.active)
+
+                        Toggle(
+                            isOn: Binding(
+                                get: { controller.isGdl90Listening },
+                                set: { _ in controller.toggleGdl90Listener() }
+                            )
+                        ) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Hardware ADS-B Receiver (GDL-90 UDP :\(String(controller.gdl90Port)))")
+                                    .font(.subheadline.weight(.semibold))
+                                Text("Sentry, Stratux, Garmin GDL 50/52, SkyEcho — fuses concurrently with Panel & Internet")
+                                    .font(.caption2)
+                                    .foregroundStyle(PadTheme.label)
+                            }
+                        }
+                        .tint(PadTheme.active)
+
+                        Toggle(
+                            isOn: Binding(
+                                get: { controller.internetAdsbEnabled },
+                                set: { controller.setInternetAdsbEnabled($0) }
+                            )
+                        ) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Internet ADS-B Feed (adsb.lol / airplanes.live)")
+                                    .font(.subheadline.weight(.semibold))
+                                Text(controller.internetAdsbStatus)
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(PadTheme.label)
+                            }
+                        }
+                        .tint(PadTheme.active)
+
+                        if controller.internetAdsbEnabled {
+                            Stepper(
+                                "Internet Query Radius: \(controller.internetAdsbRadiusNm) NM",
+                                value: $controller.internetAdsbRadiusNm,
+                                in: 20...200,
+                                step: 20
+                            )
+                            .font(.caption.monospaced())
+                        }
+                    }
+
+                    Section("SVS Attitude & Garmin GNSS / Own IMU Fusion") {
+                        HStack {
+                            Label("Active Nav · Attitude", systemImage: "gyroscope")
+                                .font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Text(st.svsSensorBadgeText)
+                                .font(.caption.monospaced().bold())
+                                .foregroundStyle(PadTheme.active)
+                        }
+
+                        Picker("SVS Attitude Mode", selection: $controller.attitudeFusionMode) {
+                            ForEach(SvsAttitudeFusionMode.allCases) { mode in
+                                Text(mode.shortTitle).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+
+                        HStack(spacing: 10) {
+                            Button {
+                                _ = controller.cageAttitudeZero()
+                            } label: {
+                                Label(
+                                    st.mountCaged ? "Re-Cage Pitch & Roll (0°)" : "Zero Pitch & Roll (Cage 0°)",
+                                    systemImage: "level"
+                                )
+                                .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(PadTheme.commanded)
+                            .controlSize(.small)
+
+                            if st.mountCaged {
+                                Button("Reset Mount") {
+                                    controller.resetAttitudeCage()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .tint(PadTheme.label)
+                            }
+                        }
+
+                        Toggle(
+                            "Internal iPad GPS & Barometer Fallback",
+                            isOn: $controller.allowDeviceGnssFallback
+                        )
+                        .tint(PadTheme.active)
+
+                        Text(controller.attitudeFusionMode.detailSubtitle)
+                            .font(.caption2)
+                            .foregroundStyle(PadTheme.label)
+                    }
+
+                    Section("Ownship ADS-B Detection & Omission") {
+                        Toggle(
+                            "Omit Ownship ADS-B Shadow",
+                            isOn: Binding(
+                                get: { controller.omitOwnshipAdsb },
+                                set: { controller.setOwnshipAdsbFilter(omit: $0) }
+                            )
+                        )
+                        .tint(PadTheme.commanded)
+
+                        HStack {
+                            Text("Detected Identity")
+                            Spacer()
+                            Text(st.ownshipBadgeText)
+                                .font(.caption.monospaced().bold())
+                                .foregroundStyle(st.ownshipIcaoHex.isEmpty && st.ownshipCallsign.isEmpty ? PadTheme.label : PadTheme.active)
+                        }
+
+                        HStack(spacing: 8) {
+                            TextField(
+                                "Manual Tail or ICAO24 (e.g. N9758H or AD99B0)",
+                                text: $controller.manualOwnshipFilter
+                            )
+                            .font(.caption.monospaced())
+                            .textInputAutocapitalization(.characters)
+                            .autocorrectionDisabled()
+                            .onSubmit {
+                                controller.setOwnshipAdsbFilter(
+                                    omit: controller.omitOwnshipAdsb,
+                                    manualQuery: controller.manualOwnshipFilter
+                                )
+                            }
+
+                            Button("Apply") {
+                                controller.setOwnshipAdsbFilter(
+                                    omit: controller.omitOwnshipAdsb,
+                                    manualQuery: controller.manualOwnshipFilter
+                                )
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .tint(PadTheme.commanded)
+                        }
+
+                        Text("Automatically reads Mode-S ICAO24 & callsign from Garmin Panel (svc 0x30 slot 0) or GDL-90 (0x0A), or computes 24-bit Mode-S from US N-number.")
+                            .font(.caption2)
+                            .foregroundStyle(PadTheme.label)
+                    }
+
+                    Section("Garmin Panel Flight Plan Sync & TCP Relay") {
+                        HStack {
+                            Text("Panel Handshake")
+                            Spacer()
+                            Text(
+                                st.panelModel.isEmpty
+                                    ? "\(st.panelPhase)\(st.panelAuthenticated ? " · Auth OK" : "")"
+                                    : "\(st.panelModel) (\(st.panelFirmware)) · \(st.panelAuthenticated ? "Auth OK" : st.panelPhase)"
+                            )
+                            .font(.caption.monospaced().bold())
+                            .foregroundStyle(st.panelAuthenticated ? PadTheme.active : PadTheme.label)
+                        }
+
+                        Toggle("Auto-Sync Panel Direct-To & Route", isOn: $controller.autoSyncPanelRoute)
+                            .tint(PadTheme.active)
+
+                        HStack {
+                            Text("Panel Telemetry")
+                            Spacer()
+                            let fmtTag = st.panelAhrsFormatHex.isEmpty ? "" : " (\(st.panelAhrsFormatHex))"
+                            Text("RX \(st.panelConnextRecords) · NMEA \(st.panelNmeaRxCount) · AHRS \(st.panelAhrsRxCount)\(fmtTag) · 0x30 \(st.panelTrafficRxCount) · FPL \(st.panelRouteRxCount)/\(st.panelRouteTxCount)")
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(st.panelRegistrationSent ? PadTheme.value : PadTheme.label)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.trailing)
+                        }
+
+                        HStack {
+                            Text("Panel Route")
+                            Spacer()
+                            Text(st.panelRoutePreview)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(PadTheme.value)
+                                .lineLimit(1)
+                        }
+
+                        if let dep = st.panelDepartureTag {
+                            HStack {
+                                Text("Panel SID")
+                                Spacer()
+                                Text(dep).font(.caption.monospaced().bold()).foregroundStyle(PadTheme.commanded)
+                            }
+                        }
+                        if let arr = st.panelArrivalTag {
+                            HStack {
+                                Text("Panel STAR")
+                                Spacer()
+                                Text(arr).font(.caption.monospaced().bold()).foregroundStyle(PadTheme.commanded)
+                            }
+                        }
+                        if let app = st.panelApproachTag {
+                            HStack {
+                                Text("Panel Approach")
+                                Spacer()
+                                Text(app).font(.caption.monospaced().bold()).foregroundStyle(PadTheme.commanded)
+                            }
+                        }
+
+                        if !st.panelLastFpnRaw.isEmpty {
+                            Text("RX: \(st.panelLastFpnRaw)")
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(PadTheme.label)
+                                .lineLimit(2)
+                        }
+                        if !st.panelLastTxFpnRaw.isEmpty {
+                            Text("TX: \(st.panelLastTxFpnRaw)")
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(PadTheme.commanded)
+                                .lineLimit(2)
+                        }
+
+                        Picker("Panel FPN Upload Format", selection: $controller.panelTransferMode) {
+                            ForEach(PanelFlightPlanTransferMode.allCases) { mode in
+                                Text(mode.rawValue).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+
+                        HStack(spacing: 10) {
+                            Button {
+                                _ = controller.getPlanFromPanel()
+                            } label: {
+                                Label("Get Plan from Panel", systemImage: "square.and.arrow.down")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(PadTheme.commanded)
+                            .controlSize(.small)
+
+                            Button {
+                                _ = controller.sendPlanToPanel()
+                            } label: {
+                                Label("Send Plan to Panel", systemImage: "square.and.arrow.up")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .disabled(controller.flightPlanWaypoints.isEmpty)
+                            .buttonStyle(.bordered)
+                            .tint(PadTheme.plan)
+                            .controlSize(.small)
+                        }
+
+                        Text("Spec: Connext `FPN/RI` sends lateral fixes (`:F:`) or GFP procedures (`:D:/:A:/:AP:`). Altitude constraints & turn types remain local to EFB; GPS 175 rejects procedures that differ from panel NavData.")
+                            .font(.caption2)
+                            .foregroundStyle(PadTheme.label)
+
+                        if !controller.panelSyncNote.isEmpty {
+                            Text(controller.panelSyncNote)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(PadTheme.active)
+                        }
+
+                        HStack {
+                            TextField("Connext TCP Relay Host", text: $controller.connextHost)
+                                .font(.caption.monospaced())
+                            Button(controller.isConnextConnected ? "Disconnect" : "Connect :\(String(controller.connextPort))") {
+                                controller.toggleConnextConnection()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .tint(controller.isConnextConnected ? PadTheme.caution : PadTheme.active)
+                        }
+                    }
+                }
+
+                Section("GCS Link Authority & Simulation Profiles") {
+                    Picker("GCS Link Family", selection: Binding(
                         get: { controller.gcsState.receiverFamily },
                         set: { controller.selectReceiverFamily($0) }
                     )) {
@@ -777,55 +1221,14 @@ struct PadReceiverAndDatumSheet: View {
                             Label(fam.rawValue, systemImage: fam.symbolName).tag(fam)
                         }
                     }
-                    .pickerStyle(.inline)
-                }
 
-                switch controller.gcsState.receiverFamily {
-                case .wifiGdl90:
-                    Section("Wi-Fi GDL-90 ADS-B & AHRS Receiver") {
-                        HStack {
-                            Text("UDP Port")
-                            Spacer()
-                            Text(":\(controller.gdl90Port)")
-                                .font(.body.monospaced())
-                                .foregroundStyle(PadTheme.value)
-                        }
-                        Button(controller.isGdl90Listening ? "Stop UDP :4000 Listener" : "Start UDP :4000 Listener") {
-                            controller.toggleGdl90Listener()
-                        }
-                        .tint(controller.isGdl90Listening ? PadTheme.caution : PadTheme.active)
-                        Text("Compatible with ForeFlight Sentry, Stratux, Garmin GDL 50/52, and SkyEcho 2.")
-                            .font(.caption)
-                            .foregroundStyle(PadTheme.label)
-                    }
-                case .usbAdsBStub:
-                    Section("USB-C Dual-Band ADS-B (DriverKit Stub)") {
-                        Label("Planned USB-C SDR / Serial Transport", systemImage: "cable.connector.horizontal")
-                            .foregroundStyle(PadTheme.caution)
-                        Text("Architecture reserved for external USB-C 1090ES + 978 UAT receivers via iPadOS DriverKit / ExternalAccessory. Passive receive-only surveillance semantics are enforced (`Control Lease` disabled).")
-                            .font(.caption)
-                            .foregroundStyle(PadTheme.label)
-                    }
-                case .sokolyGcsTcp:
-                    Section("Sokoly GCS / Connext Avionics Link") {
-                        TextField("Bridge Host / IP", text: $controller.connextHost)
-                            .font(.body.monospaced())
-                        Button(controller.isConnextConnected ? "Disconnect TCP" : "Connect TCP :\(controller.connextPort)") {
-                            controller.toggleConnextConnection()
-                        }
-                        .tint(controller.isConnextConnected ? PadTheme.caution : PadTheme.active)
-                        Text("Bidirectional GNSS, AHRS, 1090ES traffic, flight-plan sync, and leased GCS vehicle control.")
-                            .font(.caption)
-                            .foregroundStyle(PadTheme.label)
-                    }
-                case .simulationBench:
-                    Section("Simulation & Recorded Hardware Profiles") {
-                        Picker("Profile", selection: $controller.sourceMode) {
-                            Text(TelemetrySourceMode.njCorridorCruise.title).tag(TelemetrySourceMode.njCorridorCruise)
-                            Text(TelemetrySourceMode.highDensityTrafficCpa.title).tag(TelemetrySourceMode.highDensityTrafficCpa)
-                            Text(TelemetrySourceMode.kewrApproachWithTfr.title).tag(TelemetrySourceMode.kewrApproachWithTfr)
-                            Text(TelemetrySourceMode.connextReplay.title).tag(TelemetrySourceMode.connextReplay)
-                        }
+                    Picker("Telemetry / Replay Profile", selection: $controller.sourceMode) {
+                        Text(TelemetrySourceMode.connextLiveTcp.title).tag(TelemetrySourceMode.connextLiveTcp)
+                        Text(TelemetrySourceMode.gdl90LiveUdp.title).tag(TelemetrySourceMode.gdl90LiveUdp)
+                        Text(TelemetrySourceMode.njCorridorCruise.title).tag(TelemetrySourceMode.njCorridorCruise)
+                        Text(TelemetrySourceMode.highDensityTrafficCpa.title).tag(TelemetrySourceMode.highDensityTrafficCpa)
+                        Text(TelemetrySourceMode.kewrApproachWithTfr.title).tag(TelemetrySourceMode.kewrApproachWithTfr)
+                        Text(TelemetrySourceMode.connextReplay.title).tag(TelemetrySourceMode.connextReplay)
                     }
                 }
 
@@ -849,14 +1252,34 @@ struct PadReceiverAndDatumSheet: View {
                     }
                 }
             }
-            .navigationTitle("Receivers & Datum")
+            .navigationTitle("Surveillance, Panel & Datum")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .tint(PadTheme.commanded)
                 }
             }
         }
+    }
+
+    private func sourceCountBadge(label: String, count: Int, active: Bool) -> some View {
+        VStack(spacing: 2) {
+            Text(label)
+                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(active ? PadTheme.active : PadTheme.label)
+            Text("\(count)")
+                .font(.system(size: 13, weight: .heavy, design: .monospaced))
+                .foregroundStyle(active ? PadTheme.value : PadTheme.disabled)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+        .background(
+            active ? PadTheme.active.opacity(0.14) : PadTheme.control.opacity(0.65),
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(active ? PadTheme.active.opacity(0.45) : PadTheme.separator, lineWidth: 1)
+        )
     }
 }

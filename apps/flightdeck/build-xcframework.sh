@@ -26,6 +26,9 @@ targets=(
 
 rustup target add "${targets[@]}"
 
+export IPHONEOS_DEPLOYMENT_TARGET=17.0
+export MACOSX_DEPLOYMENT_TARGET=14.0
+
 for triple in "${targets[@]}"; do
     echo "==> Building flightdeck-ffi for $triple"
     cargo build \

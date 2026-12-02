@@ -2,12 +2,32 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>AccessoryAuthorizationBlobHex</key>
+	<string>$(ACCESSORY_AUTHORIZATION_BLOB_HEX)</string>
+	<key>AccessoryDigestSeedHex</key>
+	<string>$(ACCESSORY_DIGEST_SEED_HEX)</string>
+	<key>AccessoryKeySlot</key>
+	<string>$(ACCESSORY_KEY_SLOT)</string>
+	<key>AccessoryProtocolIdentifier</key>
+	<string>$(ACCESSORY_PROTOCOL_IDENTIFIER)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>Sokoly EFB</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>ForeFlight / Garmin Flight Plan (.fpl)</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.garmin.fpl</string>
+			</array>
+		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
 			<string>FlightAware / Google Earth KML Track</string>
@@ -22,7 +42,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>GPX Flight Track</string>
+			<string>GPX Flight Plan or Track</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -45,6 +65,19 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.sokolysystems.visionsvs.fpl</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>sokolyefb</string>
+				<string>foreflightmobile</string>
+				<string>garminpilot</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
@@ -54,12 +87,22 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Connects to installed Garmin Connext avionics panels (Flight Stream 210, GPS 175, GTN Xi, GTX 345) for GNSS, ADS-B traffic, and flight-plan sync.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connects to cockpit avionics-link Connext TCP bridge or GDL-90 ADS-B/AHRS receiver on UDP port 4000.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Provides backup GPS position, ground track, and heading for Synthetic Vision and moving map when external Garmin or ADS-B GNSS is disconnected.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Reads onboard gyroscope, accelerometer, and barometer at 60 Hz for Synthetic Vision attitude and Garmin GNSS backup PFD fusion.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>UILaunchScreen</key>
 	<dict/>
+	<key>UISupportedExternalAccessoryProtocols</key>
+	<array>
+		<string>$(ACCESSORY_PROTOCOL_IDENTIFIER)</string>
+	</array>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
@@ -76,6 +119,32 @@
 	</array>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.xml</string>
+				<string>public.data</string>
+				<string>public.content</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Garmin / ForeFlight Flight Plan</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.garmin.fpl</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>fpl</string>
+					<string>FPL</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/vnd.garmin.fpl+xml</string>
+					<string>application/xml</string>
+					<string>text/xml</string>
+				</array>
+			</dict>
+		</dict>
 		<dict>
 			<key>UTTypeConformsTo</key>
 			<array>

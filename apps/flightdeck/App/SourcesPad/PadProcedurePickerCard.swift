@@ -15,6 +15,7 @@ struct PadProcedurePickerCard: View {
     }
 
     @Bindable var controller: FlightDeckController
+    @Binding var focusedAirportCode: String?
     let onInspectPlate: (PresentedPlateRequest) -> Void
     let onPinnedPlateToMap: (PinnedMapPlate) -> Void
 
@@ -23,6 +24,9 @@ struct PadProcedurePickerCard: View {
     @State private var selectedStandalonePlateId: String?
     @State private var selectedRunwayTransition: String?
     @State private var selectedEnrouteOrFeederTransition: String?
+    @State private var isVectorsToFinal: Bool = false
+    @State private var partialStartFixIdent: String?
+    @State private var partialExitFixIdent: String?
     @State private var includeMissedApproach: Bool = false
     @State private var statusBanner: String?
 
@@ -37,27 +41,24 @@ struct PadProcedurePickerCard: View {
                 HStack(spacing: 6) {
                     Image(systemName: "link.badge.plus")
                         .font(.caption2)
-                        .foregroundStyle(PadTheme.caution)
+                        .foregroundStyle(PadFplPalette.pastLeg)
                     Text(stubNote)
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(PadTheme.caution)
+                        .foregroundStyle(PadFplPalette.pastLeg)
                 }
-                .padding(.horizontal, 9)
+                .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(PadTheme.caution.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(PadTheme.caution.opacity(0.45), lineWidth: 1)
-                )
+                .background(PadFplPalette.pastLeg.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
 
             if !isUsable {
                 expiredProceduresBanner(validity: validity)
-            } else if departureAirportCode == nil && arrivalAirportCode == nil {
+            } else if departureAirportCode == nil && arrivalAirportCode == nil && (focusedAirportCode ?? "").isEmpty {
                 Text("Enter a departure or destination airport above to browse Approaches, Arrivals, Departures, and Airport Diagrams.")
                     .font(.caption)
-                    .foregroundStyle(PadTheme.label)
+                    .foregroundStyle(.secondary)
             } else {
+                activeLoadedProceduresStrip
                 tabSelectorRow
                 if activeTab == .airportPlates {
                     standalonePlatesBody
@@ -70,31 +71,51 @@ struct PadProcedurePickerCard: View {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.caption2)
-                        .foregroundStyle(PadTheme.active)
+                        .foregroundStyle(PadFplPalette.confirmed)
                     Text(banner)
                         .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(PadTheme.active)
+                        .foregroundStyle(PadFplPalette.confirmed)
                 }
             }
         }
         .padding(12)
-        .cockpitRaisedCard(cornerRadius: 14)
+        .padSheetSectionSurface(cornerRadius: 16)
         .onAppear {
             syncDefaultSelection()
         }
         .onChange(of: controller.flightPlanWaypoints.map(\.ident)) { _, _ in
             syncDefaultSelection()
         }
+        .onChange(of: focusedAirportCode) { _, newCode in
+            selectedProcedureId = nil
+            selectedRunwayTransition = nil
+            selectedEnrouteOrFeederTransition = nil
+            isVectorsToFinal = false
+            partialStartFixIdent = nil
+            partialExitFixIdent = nil
+            if let apt = newCode?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(), !apt.isEmpty {
+                if apt == departureAirportCode && apt != arrivalAirportCode && !controller.availableCifpProcedures(forAirport: apt, kind: .sid).isEmpty {
+                    activeTab = .departure
+                } else if !controller.availableCifpProcedures(forAirport: apt, kind: .approach).isEmpty {
+                    activeTab = .approach
+                } else if !controller.availableCifpProcedures(forAirport: apt, kind: .star).isEmpty {
+                    activeTab = .arrival
+                } else if !controller.availableCifpProcedures(forAirport: apt, kind: .sid).isEmpty {
+                    activeTab = .departure
+                }
+            }
+            syncTransitionsForCurrentProcedure()
+        }
     }
 
     // MARK: - Header & Multi-Provider Chart Service Menu
 
     private func headerBar(validity: AeroPackValidity, isUsable: Bool) -> some View {
-        let cycleColor = isUsable ? PadTheme.active : PadTheme.warning
+        let cycleColor = isUsable ? PadFplPalette.confirmed : PadFplPalette.destructive
         return HStack(spacing: 8) {
             Label("Procedures & Plates", systemImage: "doc.richtext.fill")
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(PadTheme.value)
+                .foregroundStyle(.primary)
 
             Spacer()
 
@@ -104,8 +125,7 @@ struct PadProcedurePickerCard: View {
                 .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
-                .background(cycleColor.opacity(0.18), in: Capsule())
-                .overlay(Capsule().strokeBorder(cycleColor.opacity(0.50), lineWidth: 1))
+                .background(cycleColor.opacity(0.16), in: Capsule())
                 .foregroundStyle(cycleColor)
         }
     }
@@ -152,34 +172,29 @@ struct PadProcedurePickerCard: View {
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 8.5, weight: .bold))
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 9)
             .padding(.vertical, 4)
-            .background(PadTheme.control, in: Capsule())
-            .overlay(Capsule().strokeBorder(PadTheme.commanded.opacity(0.55), lineWidth: 1))
-            .foregroundStyle(PadTheme.commanded)
+            .background(PadFplPalette.plannedRoute.opacity(0.15), in: Capsule())
+            .foregroundStyle(PadFplPalette.plannedRoute)
         }
     }
 
     private func expiredProceduresBanner(validity: AeroPackValidity) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "xmark.octagon.fill")
-                .foregroundStyle(PadTheme.warning)
+                .foregroundStyle(PadFplPalette.destructive)
             VStack(alignment: .leading, spacing: 1) {
                 Text("PROCEDURES & PLATES PACK INVALID (\(validity.badgeText))")
                     .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
-                    .foregroundStyle(PadTheme.warning)
+                    .foregroundStyle(PadFplPalette.destructive)
                 Text("Published Approaches, Arrivals, Departures, and Procedure Plates are suppressed until a current 28-day cycle is synced.")
                     .font(.system(size: 9.5))
-                    .foregroundStyle(PadTheme.label)
+                    .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
-        .padding(9)
-        .background(PadTheme.warning.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(PadTheme.warning.opacity(0.55), lineWidth: 1)
-        )
+        .padding(10)
+        .background(PadFplPalette.destructive.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     // MARK: - Airport & Tab Resolution
@@ -201,11 +216,15 @@ struct PadProcedurePickerCard: View {
     }
 
     private func targetAirport(for tab: PickerTab) -> String? {
+        if let focused = focusedAirportCode?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+           !focused.isEmpty {
+            return focused
+        }
         switch tab {
         case .departure:
-            departureAirportCode ?? arrivalAirportCode
+            return departureAirportCode ?? arrivalAirportCode
         case .approach, .arrival, .airportPlates:
-            arrivalAirportCode ?? departureAirportCode
+            return arrivalAirportCode ?? departureAirportCode
         }
     }
 
@@ -223,65 +242,91 @@ struct PadProcedurePickerCard: View {
         return list.first
     }
 
-    private var allRouteAirportPlates: [ProcedurePlateDescriptor] {
+    private var routeAirportCodes: [String] {
         var airports: [String] = []
-        if let dep = departureAirportCode { airports.append(dep) }
-        if let arr = arrivalAirportCode, !airports.contains(arr) { airports.append(arr) }
-        return airports.flatMap { controller.availablePlates(forAirport: $0) }
+        for wp in controller.flightPlanWaypoints where wp.kind == .airport {
+            if !airports.contains(wp.ident) {
+                airports.append(wp.ident)
+            }
+        }
+        if let focused = focusedAirportCode?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+           !focused.isEmpty,
+           !airports.contains(focused) {
+            airports.append(focused)
+        }
+        return airports
+    }
+
+    private var allRouteAirportPlates: [ProcedurePlateDescriptor] {
+        routeAirportCodes.flatMap { controller.availablePlates(forAirport: $0) }
     }
 
     private var tabSelectorRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(PickerTab.allCases) { tab in
-                    let apt = targetAirport(for: tab) ?? "---"
-                    let count: Int = {
-                        switch tab {
-                        case .approach:
-                            return targetAirport(for: tab).map { controller.availableCifpProcedures(forAirport: $0, kind: .approach).count } ?? 0
-                        case .arrival:
-                            return targetAirport(for: tab).map { controller.availableCifpProcedures(forAirport: $0, kind: .star).count } ?? 0
-                        case .departure:
-                            return targetAirport(for: tab).map { controller.availableCifpProcedures(forAirport: $0, kind: .sid).count } ?? 0
-                        case .airportPlates:
-                            return allRouteAirportPlates.count
+        VStack(alignment: .leading, spacing: 6) {
+            if !routeAirportCodes.isEmpty {
+                let currentApt = targetAirport(for: activeTab)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        Text("AIRPORT")
+                            .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                        ForEach(routeAirportCodes, id: \.self) { apt in
+                            let selected = (currentApt == apt)
+                            Button {
+                                focusedAirportCode = apt
+                            } label: {
+                                Text(apt)
+                                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 3.5)
+                                    .background(
+                                        selected ? PadFplPalette.plannedRoute.opacity(0.22) : PadFplPalette.surfaceWell,
+                                        in: Capsule()
+                                    )
+                                    .foregroundStyle(selected ? PadFplPalette.plannedRoute : .secondary)
+                            }
+                            .buttonStyle(.plain)
                         }
-                    }()
-                    let selected = (activeTab == tab)
-                    let labelText = (tab == .airportPlates) ? "Plates" : "\(tab.rawValue) · \(apt)"
-
-                    Button {
-                        activeTab = tab
-                        selectedProcedureId = nil
-                        selectedRunwayTransition = nil
-                        selectedEnrouteOrFeederTransition = nil
-                        syncTransitionsForCurrentProcedure()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(labelText)
-                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                            Text("\(count)")
-                                .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(PadTheme.background.opacity(0.65), in: Capsule())
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(
-                            selected ? PadTheme.commanded.opacity(0.18) : PadTheme.control,
-                            in: Capsule()
-                        )
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(selected ? PadTheme.commanded : PadTheme.separator, lineWidth: 1)
-                        )
-                        .foregroundStyle(selected ? PadTheme.commanded : PadTheme.value)
                     }
-                    .buttonStyle(.plain)
                 }
             }
+
+            Picker("Procedure Type", selection: $activeTab) {
+                ForEach(PickerTab.allCases) { tab in
+                    Text(segmentLabel(for: tab)).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: activeTab) { _, _ in
+                selectedProcedureId = nil
+                selectedRunwayTransition = nil
+                selectedEnrouteOrFeederTransition = nil
+                isVectorsToFinal = false
+                partialStartFixIdent = nil
+                partialExitFixIdent = nil
+                syncTransitionsForCurrentProcedure()
+            }
+
+            if activeTab != .airportPlates, let apt = targetAirport(for: activeTab) {
+                Text("\(apt) \(activeTab.rawValue)s")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(PadFplPalette.plannedRoute)
+            }
         }
+    }
+
+    private func segmentLabel(for tab: PickerTab) -> String {
+        let count: Int = switch tab {
+        case .approach:
+            targetAirport(for: tab).map { controller.availableCifpProcedures(forAirport: $0, kind: .approach).count } ?? 0
+        case .arrival:
+            targetAirport(for: tab).map { controller.availableCifpProcedures(forAirport: $0, kind: .star).count } ?? 0
+        case .departure:
+            targetAirport(for: tab).map { controller.availableCifpProcedures(forAirport: $0, kind: .sid).count } ?? 0
+        case .airportPlates:
+            allRouteAirportPlates.count
+        }
+        return "\(tab.rawValue) (\(count))"
     }
 
     // MARK: - Procedure Selection (`Approach`, `Arrival`, `Departure`)
@@ -292,7 +337,7 @@ struct PadProcedurePickerCard: View {
         if list.isEmpty {
             Text("No published \(activeTab.rawValue) procedures for \(targetAirport(for: activeTab) ?? "this airport").")
                 .font(.caption)
-                .foregroundStyle(PadTheme.label)
+                .foregroundStyle(.secondary)
         } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
@@ -307,14 +352,10 @@ struct PadProcedurePickerCard: View {
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
                                 .background(
-                                    isSelected ? PadTheme.commanded.opacity(0.18) : PadTheme.control,
-                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    isSelected ? PadFplPalette.plannedRoute.opacity(0.20) : PadFplPalette.surfaceWell,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .strokeBorder(isSelected ? PadTheme.commanded : PadTheme.separator, lineWidth: 1)
-                                )
-                                .foregroundStyle(isSelected ? PadTheme.commanded : PadTheme.value)
+                                .foregroundStyle(isSelected ? PadFplPalette.plannedRoute : .primary)
                         }
                         .buttonStyle(.plain)
                     }
@@ -328,21 +369,110 @@ struct PadProcedurePickerCard: View {
     }
 
     @ViewBuilder
+    private var activeLoadedProceduresStrip: some View {
+        let loaded = [
+            controller.activeDepartureProcedure,
+            controller.activeArrivalProcedure,
+            controller.activeApproachProcedure,
+        ].compactMap { $0 }
+        if !loaded.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    Text("ACTIVE:")
+                        .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                    ForEach(loaded) { sel in
+                        HStack(spacing: 4) {
+                            Text(sel.summaryLabel)
+                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                .foregroundStyle(PadFplPalette.confirmed)
+                            Button {
+                                controller.clearLoadedProcedure(kind: sel.kind)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3.5)
+                        .background(PadFplPalette.confirmed.opacity(0.14), in: Capsule())
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
     private func transitionAndPlateControls(for proc: CifpProcedureSummary) -> some View {
         let feeders = proc.enrouteOrFeederTransitions
         let rwys = proc.runwayTransitions
         let plateDesc = controller.resolvePlateDescriptor(for: proc)
+        let assembledPreview = controller.activeCifpDatabase?.assembleProcedure(
+            for: proc,
+            runwayTransitionIdent: selectedRunwayTransition,
+            enrouteOrFeederTransitionIdent: isVectorsToFinal ? nil : selectedEnrouteOrFeederTransition,
+            isVectorsToFinal: proc.kind == .approach && isVectorsToFinal,
+            partialStartFixIdent: proc.kind == .sid ? partialStartFixIdent : nil,
+            partialExitFixIdent: proc.kind == .sid ? partialExitFixIdent : nil,
+            includeMissedApproach: includeMissedApproach
+        )
 
         VStack(alignment: .leading, spacing: 8) {
-            if !feeders.isEmpty {
+            if proc.kind == .approach {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        Text(proc.kind == .approach ? "IAF / Feeder:" : "Transition:")
+                        Text("IAF / Vectors:")
                             .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(PadTheme.label)
+                            .foregroundStyle(.secondary)
 
                         transitionChip(
-                            title: proc.kind == .approach ? "Vectors / Final" : "Core Only",
+                            title: "Vectors to Final (VTF)",
+                            isSelected: isVectorsToFinal
+                        ) {
+                            isVectorsToFinal = true
+                            selectedEnrouteOrFeederTransition = nil
+                        }
+
+                        if feeders.isEmpty {
+                            transitionChip(
+                                title: "Full Core (IAF)",
+                                isSelected: !isVectorsToFinal
+                            ) {
+                                isVectorsToFinal = false
+                                selectedEnrouteOrFeederTransition = nil
+                            }
+                        } else {
+                            transitionChip(
+                                title: "Core Only",
+                                isSelected: !isVectorsToFinal && selectedEnrouteOrFeederTransition == nil
+                            ) {
+                                isVectorsToFinal = false
+                                selectedEnrouteOrFeederTransition = nil
+                            }
+
+                            ForEach(feeders) { tr in
+                                transitionChip(
+                                    title: "IAF \(tr.ident)",
+                                    isSelected: !isVectorsToFinal && selectedEnrouteOrFeederTransition == tr.ident
+                                ) {
+                                    isVectorsToFinal = false
+                                    selectedEnrouteOrFeederTransition = tr.ident
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if !feeders.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        Text(proc.kind == .sid ? "Enroute Exit:" : "Transition:")
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.secondary)
+
+                        transitionChip(
+                            title: proc.kind == .sid ? "Core Only (Partial)" : "Core Only",
                             isSelected: selectedEnrouteOrFeederTransition == nil
                         ) {
                             selectedEnrouteOrFeederTransition = nil
@@ -365,7 +495,16 @@ struct PadProcedurePickerCard: View {
                     HStack(spacing: 6) {
                         Text("Runway:")
                             .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(PadTheme.label)
+                            .foregroundStyle(.secondary)
+
+                        if proc.kind == .sid && rwys.count > 1 {
+                            transitionChip(
+                                title: "All (No RWY)",
+                                isSelected: selectedRunwayTransition == nil
+                            ) {
+                                selectedRunwayTransition = nil
+                            }
+                        }
 
                         ForEach(rwys) { tr in
                             transitionChip(
@@ -379,12 +518,16 @@ struct PadProcedurePickerCard: View {
                 }
             }
 
+            if let preview = assembledPreview {
+                procedureLegsPreviewStrip(proc: proc, preview: preview)
+            }
+
             HStack(spacing: 8) {
                 if proc.kind == .approach {
                     Toggle("Missed", isOn: $includeMissedApproach)
                         .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(PadTheme.label)
-                        .tint(PadTheme.commanded)
+                        .foregroundStyle(.secondary)
+                        .tint(PadFplPalette.plannedRoute)
                         .toggleStyle(.switch)
                         .controlSize(.mini)
                 }
@@ -397,7 +540,7 @@ struct PadProcedurePickerCard: View {
                             descriptor: plateDesc,
                             procedure: proc,
                             runwayTransitionIdent: selectedRunwayTransition,
-                            enrouteOrFeederTransitionIdent: selectedEnrouteOrFeederTransition
+                            enrouteOrFeederTransitionIdent: isVectorsToFinal ? nil : selectedEnrouteOrFeederTransition
                         )
                     )
                 } label: {
@@ -405,7 +548,7 @@ struct PadProcedurePickerCard: View {
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                 }
                 .buttonStyle(.bordered)
-                .tint(PadTheme.commanded)
+                .tint(PadFplPalette.plannedRoute)
                 .controlSize(.small)
 
                 if plateDesc.supportsMapOverlay {
@@ -414,7 +557,7 @@ struct PadProcedurePickerCard: View {
                             plateDesc,
                             procedure: proc,
                             runwayTransitionIdent: selectedRunwayTransition,
-                            enrouteOrFeederTransitionIdent: selectedEnrouteOrFeederTransition
+                            enrouteOrFeederTransitionIdent: isVectorsToFinal ? nil : selectedEnrouteOrFeederTransition
                         ) {
                             statusBanner = "Pinned \(proc.airportIdent) \(proc.humanTitle) plate onto moving map"
                             onPinnedPlateToMap(pinned)
@@ -422,10 +565,9 @@ struct PadProcedurePickerCard: View {
                     } label: {
                         Label("Plate on Map", systemImage: "map.fill")
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
-                            .foregroundStyle(PadTheme.background)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(PadTheme.commanded)
+                    .tint(PadFplPalette.plannedRoute)
                     .controlSize(.small)
                 }
 
@@ -433,19 +575,125 @@ struct PadProcedurePickerCard: View {
                     let count = controller.applyCifpProcedure(
                         proc,
                         runwayTransitionIdent: selectedRunwayTransition,
-                        enrouteOrFeederTransitionIdent: selectedEnrouteOrFeederTransition,
+                        enrouteOrFeederTransitionIdent: isVectorsToFinal ? nil : selectedEnrouteOrFeederTransition,
+                        isVectorsToFinal: proc.kind == .approach && isVectorsToFinal,
+                        partialStartFixIdent: proc.kind == .sid ? partialStartFixIdent : nil,
+                        partialExitFixIdent: proc.kind == .sid ? partialExitFixIdent : nil,
                         includeMissedApproach: includeMissedApproach
                     )
-                    let via = selectedEnrouteOrFeederTransition ?? selectedRunwayTransition ?? "Core"
-                    statusBanner = "Added \(proc.airportIdent) \(proc.humanTitle) (\(via), \(count) legs)"
+                    let via: String = if proc.kind == .approach && isVectorsToFinal {
+                        "Vectors to Final"
+                    } else if proc.kind == .sid && (partialStartFixIdent != nil || partialExitFixIdent != nil) {
+                        "Partial SID"
+                    } else {
+                        selectedEnrouteOrFeederTransition ?? selectedRunwayTransition ?? "Core"
+                    }
+                    statusBanner = "Loaded \(proc.airportIdent) \(proc.humanTitle) (\(via), \(count) fixes)"
                 } label: {
                     Label("Add to Route", systemImage: "plus.circle.fill")
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundStyle(PadTheme.background)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(PadTheme.plan)
+                .tint(PadFplPalette.activeLeg)
                 .controlSize(.small)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func procedureLegsPreviewStrip(
+        proc: CifpProcedureSummary,
+        preview: CifpAssembledProcedure
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Text(proc.kind == .sid ? "LEGS PREVIEW (TAP FIX TO TRIM PARTIAL SID)" : "PROCEDURE LEGS PREVIEW")
+                    .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                if proc.kind == .sid && (partialStartFixIdent != nil || partialExitFixIdent != nil) {
+                    Button("Reset Partial") {
+                        partialStartFixIdent = nil
+                        partialExitFixIdent = nil
+                    }
+                    .font(.system(size: 9.5, weight: .bold))
+                    .buttonStyle(.bordered)
+                    .tint(PadFplPalette.plannedRoute)
+                    .controlSize(.mini)
+                }
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    if proc.kind == .approach && isVectorsToFinal {
+                        Text("VTF EXTN 5 NM")
+                            .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3.5)
+                            .background(PadFplPalette.activeLeg.opacity(0.18), in: Capsule())
+                            .foregroundStyle(PadFplPalette.activeLeg)
+                    } else if preview.hasVectorLegs {
+                        Text("RADAR VECTORS")
+                            .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3.5)
+                            .background(PadFplPalette.pastLeg.opacity(0.18), in: Capsule())
+                            .foregroundStyle(PadFplPalette.pastLeg)
+                    }
+
+                    ForEach(Array(preview.waypoints.enumerated()), id: \.offset) { idx, wp in
+                        let chipLabel: String = {
+                            var s = wp.ident
+                            if !wp.procedureRoleTag.isEmpty { s += " (\(wp.procedureRoleTag))" }
+                            if wp.turnType == .flyOver { s += " ◎" }
+                            if !wp.altitudeConstraint.conciseLabel.isEmpty { s += " \(wp.altitudeConstraint.conciseLabel)" }
+                            return s
+                        }()
+                        let canTrimSid = (proc.kind == .sid && preview.waypoints.count >= 2)
+                        Button {
+                            guard canTrimSid else { return }
+                            if idx == 0 {
+                                partialStartFixIdent = nil
+                            } else if partialStartFixIdent == nil {
+                                partialStartFixIdent = wp.ident
+                            } else {
+                                partialExitFixIdent = wp.ident
+                            }
+                        } label: {
+                            Text(chipLabel)
+                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3.5)
+                                .background(
+                                    (wp.ident == partialStartFixIdent || wp.ident == partialExitFixIdent)
+                                        ? PadFplPalette.confirmed.opacity(0.20)
+                                        : PadFplPalette.surfaceWell,
+                                    in: Capsule()
+                                )
+                                .foregroundStyle(
+                                    wp.procedureRoleTag.contains("FAF") || wp.procedureRoleTag.contains("IAF")
+                                        ? PadFplPalette.plannedRoute
+                                        : .primary
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if preview.isPartial || preview.hasVectorLegs || preview.isVectorsToFinal {
+                let note: String = if preview.isVectorsToFinal {
+                    "VTF trims feeder IAFs and draws 5 NM extended final inbound to \(preview.vtfFafIdent ?? "FAF"). GPS 175 accepts `:AP:\(proc.procedureIdent)`."
+                } else if preview.isPartial {
+                    "Partial SID — automatically expands as explicit `:F:` fixes when sent to Garmin panel."
+                } else {
+                    "Contains heading/vector legs (`VA/VI/VM`) — radar vectors expected."
+                }
+                Text(note)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -455,33 +703,33 @@ struct PadProcedurePickerCard: View {
     @ViewBuilder
     private var standalonePlatesBody: some View {
         let plates = allRouteAirportPlates
-        if !controller.isDtppUsable {
-            Text("US Terminal Procedure Plates pack is offline/expired — sync in Downloads.")
+        if controller.plateLibrary.isEmpty {
+            Text("No current procedure charts on this iPad — download them in Downloads.")
                 .font(.caption)
-                .foregroundStyle(PadTheme.caution)
+                .foregroundStyle(PadFplPalette.pastLeg)
         } else if plates.isEmpty {
-            Text("No bundled FAA PDF plates for \(arrivalAirportCode ?? departureAirportCode ?? "this airport") — select an Approach tab to generate a georeferenced procedural planview.")
+            Text("No procedure charts for \(arrivalAirportCode ?? departureAirportCode ?? "this airport") on this iPad — download its d-TPP volume in Downloads, or select an Approach tab for a procedural planview.")
                 .font(.caption)
-                .foregroundStyle(PadTheme.label)
+                .foregroundStyle(.secondary)
         } else {
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(plates.prefix(12)) { plate in
                     HStack(spacing: 8) {
                         Text(plate.airportIdent)
                             .font(.system(size: 11, weight: .heavy, design: .monospaced))
-                            .foregroundStyle(PadTheme.value)
+                            .foregroundStyle(PadFplPalette.plannedRoute)
                             .frame(width: 44, alignment: .leading)
 
                         Text(plate.kind.badge)
                             .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(PadTheme.background, in: Capsule())
-                            .foregroundStyle(PadTheme.label)
+                            .background(PadFplPalette.surfaceWell, in: Capsule())
+                            .foregroundStyle(.secondary)
 
                         Text(plate.title)
                             .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(PadTheme.value)
+                            .foregroundStyle(.primary)
                             .lineLimit(1)
 
                         Spacer(minLength: 4)
@@ -493,12 +741,12 @@ struct PadProcedurePickerCard: View {
                                 }
                             }
                             .buttonStyle(.bordered)
-                            .tint(PadTheme.commanded)
+                            .tint(PadFplPalette.plannedRoute)
                             .controlSize(.mini)
                             .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                         }
 
-                        Button {
+                        Button("View") {
                             onInspectPlate(
                                 PresentedPlateRequest(
                                     descriptor: plate,
@@ -507,22 +755,15 @@ struct PadProcedurePickerCard: View {
                                     enrouteOrFeederTransitionIdent: nil
                                 )
                             )
-                        } label: {
-                            Text("View")
-                                .foregroundStyle(PadTheme.background)
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(PadTheme.commanded)
+                        .tint(PadFplPalette.plannedRoute)
                         .controlSize(.mini)
                         .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                     }
                     .padding(.horizontal, 9)
                     .padding(.vertical, 6)
-                    .background(PadTheme.control, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(PadTheme.separator, lineWidth: 1)
-                    )
+                    .background(PadFplPalette.surfaceWell, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
             }
         }
@@ -532,17 +773,13 @@ struct PadProcedurePickerCard: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 9)
                 .padding(.vertical, 4)
                 .background(
-                    isSelected ? PadTheme.commanded.opacity(0.18) : PadTheme.control,
+                    isSelected ? PadFplPalette.plannedRoute.opacity(0.20) : PadFplPalette.surfaceWell,
                     in: Capsule()
                 )
-                .overlay(
-                    Capsule()
-                        .strokeBorder(isSelected ? PadTheme.commanded : PadTheme.separator, lineWidth: 1)
-                )
-                .foregroundStyle(isSelected ? PadTheme.commanded : PadTheme.label)
+                .foregroundStyle(isSelected ? PadFplPalette.plannedRoute : .secondary)
         }
         .buttonStyle(.plain)
     }
@@ -570,6 +807,8 @@ struct PadProcedurePickerCard: View {
     }
 
     private func syncTransitions(for proc: CifpProcedureSummary) {
+        partialStartFixIdent = nil
+        partialExitFixIdent = nil
         if let curEnr = selectedEnrouteOrFeederTransition,
            proc.enrouteOrFeederTransitions.contains(where: { $0.ident == curEnr }) {
             // Keep valid feeder/enroute transition.

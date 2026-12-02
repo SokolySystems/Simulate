@@ -19,7 +19,7 @@ public func decodeFlightDeckFrame(
         throw FlightDeckWireError.invalidMagic
     }
     let version = try r.readU32()
-    guard version == 1 else {
+    guard version == 1 || version == 2 || version == 3 else {
         throw FlightDeckWireError.unsupportedVersion(version)
     }
     let modeRaw = try r.readU8()
@@ -39,7 +39,7 @@ public func decodeFlightDeckFrame(
     let ownship = try decodeOwnship(&r, gnssValid: gnssValid, groundVectorValid: groundVectorValid)
     let terrain = try decodeTerrain(&r)
     let (alertLevel, alertMessage, airspaces) = try decodeAirspaces(&r)
-    let traffic = try decodeTraffic(&r)
+    let traffic = try decodeTraffic(&r, version: version)
     let instruments = try decodeInstruments(&r, hwdCompactMode: hwdCompactMode)
 
     return FlightDeckFrame(
@@ -254,7 +254,7 @@ private func decodeAirspaces(
     return (alertLevel, alertMessage, volumes)
 }
 
-private func decodeTraffic(_ r: inout WireReader) throws -> [TrafficTarget] {
+private func decodeTraffic(_ r: inout WireReader, version: UInt32) throws -> [TrafficTarget] {
     let count = Int(try r.readU32())
     var out: [TrafficTarget] = []
     out.reserveCapacity(count)
@@ -263,15 +263,41 @@ private func decodeTraffic(_ r: inout WireReader) throws -> [TrafficTarget] {
         let hex = try r.readString()
         let callsign = try r.readString()
         let placard = try r.readString()
+        let latDeg = version >= 2 ? (try r.readF64()) : 0.0
+        let lonDeg = version >= 2 ? (try r.readF64()) : 0.0
+        let altMslM = version >= 2 ? (try r.readF32()) : 0.0
+        let gsKt = version >= 2 ? (try r.readF32()) : 0.0
         let pos = try r.readVec3()
         let vel = try r.readVec3()
         let trkRaw = try r.readF32()
         let rangeNm = try r.readF32()
         let relAlt = try r.readI32()
-        let trend = TrafficVerticalTrend(rawValue: try r.readU8()) ?? .level
+        let trendSigned = Int8(bitPattern: try r.readU8())
+        let trend: TrafficVerticalTrend = if trendSigned == 1 {
+            .climbing
+        } else if trendSigned < 0 || trendSigned == 2 {
+            .descending
+        } else {
+            .level
+        }
         let threat = TrafficThreatLevel(rawValue: try r.readU8()) ?? .other
         let onGround = (try r.readU8()) != 0
         let active = (try r.readU8()) != 0
+        let delivery = version >= 2
+            ? (TrafficDeliverySource(rawValue: try r.readU8()) ?? .unspecified)
+            : .unspecified
+        let sourceMask: UInt8 = if version >= 3 {
+            try r.readU8()
+        } else {
+            switch delivery {
+            case .hardwareGdl90: TrafficTarget.sourceMaskGdl90
+            case .garminPanel: TrafficTarget.sourceMaskPanel
+            case .internetAdsb: TrafficTarget.sourceMaskInternet
+            case .replay, .simulator: TrafficTarget.sourceMaskReplaySim
+            case .unspecified: 0
+            }
+        }
+        let ownshipShadow = version >= 2 ? ((try r.readU8()) != 0) : false
         let tCpa = try r.readF32()
         let dCpa = try r.readF32()
         out.append(
@@ -280,6 +306,10 @@ private func decodeTraffic(_ r: inout WireReader) throws -> [TrafficTarget] {
                 addressHex: hex,
                 callsign: callsign,
                 placard: placard,
+                latitudeDeg: latDeg,
+                longitudeDeg: lonDeg,
+                altitudeMslM: altMslM,
+                groundSpeedKt: gsKt,
                 offsetEnuM: pos,
                 velocityEnuMps: vel,
                 trackTrueDeg: trkRaw.isFinite ? trkRaw : nil,
@@ -289,6 +319,9 @@ private func decodeTraffic(_ r: inout WireReader) throws -> [TrafficTarget] {
                 threat: threat,
                 onGround: onGround,
                 active: active,
+                delivery: delivery,
+                sourceMask: sourceMask,
+                ownshipShadow: ownshipShadow,
                 timeToCpaS: tCpa,
                 cpaHorizontalM: dCpa
             )
@@ -363,6 +396,10 @@ private struct WireReader {
 
     mutating func readF32() throws -> Float {
         Float(bitPattern: try readU32())
+    }
+
+    mutating func readF64() throws -> Double {
+        Double(bitPattern: try readU64())
     }
 
     mutating func readOptF64() throws -> Double? {

@@ -76,6 +76,8 @@ enum MapFollowMode: String, CaseIterable, Identifiable {
 
 /// Physical planet base surface on `WGS-84` Earth (orthogonal to aeronautical paper/enroute charts).
 enum EarthBaseSurface: String, CaseIterable, Identifiable {
+    /// Clean ForeFlight-style dark vector aeronautical basemap (OpenFreeMap / OpenMapTiles).
+    case aeronautical = "Aero Dark"
     /// Shaded topographic relief with DEM elevation hillshade and coastline/country context.
     case terrain = "Terrain"
     /// Global high-resolution satellite / aerial orthoimagery.
@@ -85,6 +87,7 @@ enum EarthBaseSurface: String, CaseIterable, Identifiable {
 
     var symbolName: String {
         switch self {
+        case .aeronautical: "moon.stars.fill"
         case .terrain: "mountain.2.fill"
         case .satellite: "globe.americas.fill"
         }
@@ -92,10 +95,21 @@ enum EarthBaseSurface: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
+        case .aeronautical: "Dark Vector Basemap"
         case .terrain: "Shaded Relief & Hillshade"
         case .satellite: "Global Orthoimagery"
         }
     }
+}
+
+/// CIFP enroute airway band selector (`V`/`T` Low vs `J`/`Q` High).
+enum PadAirwaysMode: String, CaseIterable, Identifiable, Equatable {
+    case off = "Off"
+    case auto = "Auto"
+    case low = "Low V/T"
+    case high = "High J/Q"
+
+    var id: String { rawValue }
 }
 
 /// Aeronautical chart overlay draped above `EarthBaseSurface` (`Off`, `US VFR`, `IFR Low`, `IFR High`).
@@ -165,10 +179,29 @@ enum LayersSubmenuPage: String, CaseIterable, Identifiable {
     }
 }
 
+/// User-selectable ForeFlight-style aeronautical symbol & label scale multiplier.
+enum PadSymbolScalePreset: String, CaseIterable, Identifiable, Equatable {
+    case compact = "Compact"
+    case standard = "Std"
+    case large = "Large"
+    case cockpitXL = "XL"
+
+    var id: String { rawValue }
+
+    var multiplier: Double {
+        switch self {
+        case .compact: return 0.85
+        case .standard: return 1.00
+        case .large: return 1.18
+        case .cockpitXL: return 1.35
+        }
+    }
+}
+
 /// Unified map & SVS layer configuration separating Base Surface, Aeronautical Chart, and Submenu Overlays.
 struct PadLayerConfiguration: Equatable {
-    // MARK: - Tier 1: Physical Planet Surface (`Terrain` default)
-    var baseSurface: EarthBaseSurface = .terrain
+    // MARK: - Tier 1: Physical Planet Surface (`Aero Dark` vector default)
+    var baseSurface: EarthBaseSurface = .aeronautical
 
     // MARK: - Tier 2: Aeronautical Chart Overlay (`US VFR` default, `0.35...1.0` opacity)
     var aeroChart: EarthAeroChart = .usVfr
@@ -203,12 +236,53 @@ struct PadLayerConfiguration: Equatable {
     var dofObstaclesStub: Bool = false
     var glideAdvisorStub: Bool = false
 
-    // MARK: - Tier 3D: Runways, Route & Traffic Secondary Submenu
+    // MARK: - Tier 3D: Runways, Aero Nav Symbols, Route & Traffic Secondary Submenu
     var runwaysAndRoute: Bool = true
     var airportRunways: Bool = true
+    var aeroNavOverlay: Bool = true
+    var showAirportSymbols: Bool = true
+    var showNavaidSymbols: Bool = true
+    var showWaypointSymbols: Bool = true
+    var airwaysMode: PadAirwaysMode = .auto
+    var symbolScalePreset: PadSymbolScalePreset = .standard
     var fplRouteOverlay: Bool = true
     var adsbTraffic: Bool = true
     var hideDistantTrafficStub: Bool = false
+
+    /// Resolves whether Low (`V`/`T`) and/or High (`J`/`Q`) CIFP airways should render for the current chart mode.
+    var resolvedAirwayBands: (includeLow: Bool, includeHigh: Bool) {
+        guard aeroNavOverlay else { return (false, false) }
+        switch airwaysMode {
+        case .off:
+            return (false, false)
+        case .low:
+            return (true, false)
+        case .high:
+            return (false, true)
+        case .auto:
+            switch aeroChart {
+            case .none, .ifrLow:
+                return (true, false)
+            case .ifrHigh:
+                return (false, true)
+            case .usVfr:
+                return (false, false)
+            }
+        }
+    }
+
+    /// Bitmask passed to Rust (`sim_flightdeck::navdata`) for unified vector point filtering.
+    var aeroNavCategoryMask: AeroNavCategoryMask {
+        guard aeroNavOverlay else { return [] }
+        var mask: AeroNavCategoryMask = []
+        if showAirportSymbols { mask.insert(.airports) }
+        if showNavaidSymbols { mask.insert(.navaids) }
+        if showWaypointSymbols {
+            mask.insert(.fixes)
+            mask.insert(.vfrWaypoints)
+        }
+        return mask
+    }
 
     /// Whether an aeronautical chart is actively displayed (`aeroChart != .none`).
     var hasActiveAeroChart: Bool {
@@ -251,7 +325,7 @@ struct PadLayerConfiguration: Equatable {
         case .ifrHigh:
             "IFR-H"
         case .none:
-            baseSurface == .satellite ? "SAT" : "DEM"
+            baseSurface == .satellite ? "SAT" : (baseSurface == .terrain ? "DEM" : "AERO")
         }
     }
 }
@@ -263,6 +337,11 @@ struct OrbitCameraState: Equatable {
     var zoom: Double
     var pitchDeg: Double
     var bearingDeg: Double
+    var centerElevationMeters: Double = 0.0
+
+    var is3DPerspective: Bool {
+        pitchDeg >= 12.0
+    }
 
     static let wholeGlobeDefault = OrbitCameraState(
         latitude: 35.2,

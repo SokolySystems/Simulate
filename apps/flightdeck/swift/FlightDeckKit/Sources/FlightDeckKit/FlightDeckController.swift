@@ -156,6 +156,72 @@ public final class FlightDeckController {
     public private(set) var isConnextConnected: Bool = false
     /// Whether the GDL-90 UDP listener is active.
     public private(set) var isGdl90Listening: Bool = false
+    /// ExternalAccessory protocol identifier for Garmin panels (`com.garmin.connext` default).
+    public var garminProtocolIdentifier: String = "com.garmin.connext"
+    /// Whether direct iPadOS `ExternalAccessory` attachment is enabled.
+    public var garminAccessoryEnabled: Bool = true
+    /// Whether a physical Garmin Connext `EASession` stream is currently open.
+    public var isGarminAccessoryConnected: Bool = false
+    /// Connected physical Garmin accessory name/status summary.
+    public private(set) var connectedAccessorySummary: String = "Waiting for Garmin panel"
+    /// Whether community Internet ADS-B (`adsb.lol` / `airplanes.live`) polling is enabled.
+    public var internetAdsbEnabled: Bool = false
+    /// Search radius (`15...250 NM`) for Internet ADS-B queries around ownship or map center.
+    public var internetAdsbRadiusNm: Int = 60
+    /// Live status string of the Internet ADS-B poller.
+    public var internetAdsbStatus: String = "Off"
+    /// Whether ownship's own Mode-S / N-number ADS-B shadow is omitted from 2D/3D displays (default `true`).
+    public var omitOwnshipAdsb: Bool = true
+    /// Optional manual 6-hex ICAO24 (`"AD99B0"`) or US N-number (`"N9758H"`) ownship filter override.
+    public var manualOwnshipFilter: String = ""
+    /// Multi-source `world-surveillance` statistics, detected ownship identity, and Garmin panel status.
+    public var panelStatus: PanelAndSurveillanceStatus = PanelAndSurveillanceStatus()
+    /// Automatically syncs route & Direct-To updates pushed from a connected Garmin panel (ForeFlight behavior).
+    public var autoSyncPanelRoute: Bool = true
+    /// Status banner note for `Get Plan from Panel` / `Send Plan to Panel` actions.
+    public var panelSyncNote: String = ""
+    /// Latest auto-synced panel Direct-To / route notification message for cockpit banner toasts.
+    public var lastAutoSyncedBanner: String?
+    /// Monotonic counter incremented when `lastAutoSyncedBanner` refreshes.
+    public var lastAutoSyncedBannerGeneration: UInt64 = 0
+    /// Clutter-control filter for 3D XR / Synthetic Vision traffic targets.
+    public var xrDeclutterMode: TrafficXrDeclutterMode = .all
+    /// Whether 3D XR traffic targets render vertical co-altitude reference stems to ownship's flight level.
+    public var showCoAltitudeStems: Bool = false
+    /// Whether off-boresight (`> 28°` off head gaze) `TA`/`RA`/designated targets show 3D HWD perimeter locators.
+    public var showOffAxisTargetCues: Bool = true
+    /// Latest pilot head orientation relative to aircraft forward cockpit axes.
+    public private(set) var headPose: PilotHeadPose = PilotHeadPose()
+    /// Pilot-selectable Synthetic Vision attitude & heading fusion policy (`Auto`, `Panel + Gyro`, `Own IMU`).
+    public var attitudeFusionMode: SvsAttitudeFusionMode = .autoPanelThenImu {
+        didSet {
+            guard attitudeFusionMode != oldValue else { return }
+            _ = sessionHandle.withSession {
+                flightdeck_session_set_attitude_fusion_mode($0, attitudeFusionMode.rawValue)
+            }
+            syncDeviceSensorsActivation()
+            refreshPanelAndSurveillanceStatus()
+        }
+    }
+    /// Whether internal device GPS + Barometer (`CoreLocation` + `CMAltimeter`) is permitted when external Garmin/GDL-90 GNSS is offline.
+    public var allowDeviceGnssFallback: Bool = true {
+        didSet {
+            guard allowDeviceGnssFallback != oldValue else { return }
+            _ = sessionHandle.withSession {
+                flightdeck_session_set_allow_device_gnss($0, allowDeviceGnssFallback)
+            }
+            syncDeviceSensorsActivation()
+            refreshPanelAndSurveillanceStatus()
+        }
+    }
+    /// Vision Pro optical see-through reference-frame alignment (`Cabin Windshield` vs. `Gravity Horizon`).
+    public var xrReferenceFrameMode: XrReferenceFrameMode = .cabinWindshield
+    /// Calibrated cockpit nose yaw offset (`radians`) in `ImmersiveSpace` coordinates (`Align Nose`).
+    public var cockpitBoresightYawRad: Float = 0.0
+    /// Latest raw headset yaw (`radians`) in `ImmersiveSpace` coordinates before subtracting `cockpitBoresightYawRad`.
+    public var rawHeadYawRad: Float = 0.0
+    /// Live onboard `CMMotionManager` (`60 Hz` gyro + specific force), `CMAltimeter` pressure altitude, and `CLLocationManager` fallback bridge.
+    @ObservationIgnored public let deviceSensors = DeviceSensorBridge()
 
     /// Latest decoded `FDKF` frame snapshot.
     public private(set) var latestFrame: FlightDeckFrame?
@@ -171,6 +237,16 @@ public final class FlightDeckController {
     public var plannedCruiseKtas: Double = 125.0
     /// Planned aircraft fuel burn (`US gal/hr`) used for `FUEL` estimates on Earth.
     public var plannedFuelFlowGph: Double = 9.5
+    /// Planned cruise altitude (`feet`) used for NavLog & EFB flight planning (note: Connext `FPN/RI` omits altitude).
+    public var plannedCruiseAltitudeFt: Int = 5_500
+    /// Currently loaded departure (`SID`) selection, if any.
+    public var activeDepartureProcedure: LoadedProcedureSelection?
+    /// Currently loaded arrival (`STAR`) selection, if any.
+    public var activeArrivalProcedure: LoadedProcedureSelection?
+    /// Currently loaded instrument approach selection, if any (`VTF` or `IAF/Feeder`).
+    public var activeApproachProcedure: LoadedProcedureSelection?
+    /// Garmin Connext `FPN/RI` transfer encoding mode (`Fixes Only` vs. `GFP Procedures`).
+    public var panelTransferMode: PanelFlightPlanTransferMode = .enrouteFixesOnly
     /// Multi-provider terminal procedure & chart service registry (`FAA AeroNav` active + `Jeppesen`/`Lido`/`EUROCONTROL`/`Navigraph` stubs).
     public var chartProviders: ChartProviderRegistry = ChartProviderRegistry()
     /// Active georeferenced procedure plate draped onto the 2D/3D moving map (`nil` when none pinned).
@@ -211,6 +287,20 @@ public final class FlightDeckController {
     public private(set) var runwayOverlayRevision: UInt64 = 1
     /// Monotonic revision bumped when `pinnedMapPlate`, its visibility, or its opacity changes.
     public private(set) var plateOverlayRevision: UInt64 = 1
+    /// Monotonic revision bumped when fused `world-surveillance` traffic targets change.
+    public private(set) var trafficOverlayRevision: UInt64 = 1
+    /// Undo/Redo history stacks for flight-plan edits (`Ctrl-Z` / `Cmd-Z`).
+    public internal(set) var flightPlanUndoStack: [FlightPlanUndoSnapshot] = []
+    public internal(set) var flightPlanRedoStack: [FlightPlanUndoSnapshot] = []
+    @ObservationIgnored internal var isApplyingFlightPlanUndoRedo: Bool = false
+
+    public var canUndoFlightPlan: Bool {
+        !flightPlanUndoStack.isEmpty
+    }
+
+    public var canRedoFlightPlan: Bool {
+        !flightPlanRedoStack.isEmpty
+    }
 
     /// Primary celestial body (`Earth`, `Moon`, `Mars`) without duplicating vertical datums.
     public var primaryBody: PrimaryCelestialBody {
@@ -245,8 +335,24 @@ public final class FlightDeckController {
     @ObservationIgnored private var frameGeneration: UInt32 = 0
     @ObservationIgnored private var lastHudFovRad: Float = -1.0
     @ObservationIgnored var lastAirportRouteSignature: String = ""
-    @ObservationIgnored nonisolated(unsafe) private var connextClient: ConnextTcpClient?
-    @ObservationIgnored nonisolated(unsafe) private var gdl90Listener: Gdl90UdpListener?
+    @ObservationIgnored var mapReferenceLatitudeDeg: Double = 40.6925
+    @ObservationIgnored var mapReferenceLongitudeDeg: Double = -74.1687
+    @ObservationIgnored var pendingPanelImportBaselineRx: UInt64?
+    @ObservationIgnored var pendingPanelImportDeadlineMediaTime: CFTimeInterval = 0
+    @ObservationIgnored var lastAutoSyncedPanelSignature: String = ""
+    @ObservationIgnored var pendingPanelSendEchoUntilMediaTime: CFTimeInterval = 0
+    @ObservationIgnored var pendingPanelSendSentCoords: [(lat: Double, lon: Double)] = []
+    @ObservationIgnored var panelWaypointMetadataCache: [String: CachedWaypointRouteMetadata] = FlightDeckController.loadPanelMetadataCache()
+    @ObservationIgnored nonisolated(unsafe) var pendingPanelSendFollowUpPollTask: Task<Void, Never>?
+    @ObservationIgnored private var lastTrafficSignature: Int = -1
+    @ObservationIgnored private var lastPanelStatusPollMs: UInt64 = 0
+    @ObservationIgnored internal var syncedNavdataPackPath: String?
+    @ObservationIgnored internal var syncedNavdataEffectiveDate: String?
+    @ObservationIgnored nonisolated(unsafe) var demoSurveillanceTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) var connextClient: ConnextTcpClient?
+    @ObservationIgnored nonisolated(unsafe) var gdl90Listener: Gdl90UdpListener?
+    @ObservationIgnored nonisolated(unsafe) var garminAccessoryClient: GarminAccessoryClient?
+    @ObservationIgnored nonisolated(unsafe) var internetAdsbPoller: InternetAdsbPoller?
 
     /// Creates a controller explicitly bound to `body` (no implicit Earth or `WGS-84` default).
     public init(body: CelestialBody, dataPackStore: AeroDataPackStore? = nil) {
@@ -357,11 +463,16 @@ public final class FlightDeckController {
 
         let initMode = sourceMode.rawValue
         let initCrown = crownTurn
+        let initFusionMode = attitudeFusionMode.rawValue
+        let initAllowGnss = allowDeviceGnssFallback
         _ = handle.withSession { session in
             flightdeck_session_set_source_mode(session, initMode)
             flightdeck_session_set_crown_turn(session, initCrown)
+            flightdeck_session_set_attitude_fusion_mode(session, initFusionMode)
+            flightdeck_session_set_allow_device_gnss(session, initAllowGnss)
         }
         setupTransports()
+        syncNavdataPackToRust()
         if body.isEarthWgs84 {
             setFlightPlanCodes(["KEWR", "N51"], destinationRunway: "22")
         }
@@ -369,8 +480,10 @@ public final class FlightDeckController {
     }
 
     deinit {
+        demoSurveillanceTask?.cancel()
         connextClient?.disconnect()
         gdl90Listener?.stop()
+        internetAdsbPoller?.stop()
     }
 
     /// Switches the primary celestial body (`Earth`, `Moon`, `Mars`), preserving Earth's active vertical datum.
@@ -404,6 +517,10 @@ public final class FlightDeckController {
         }
         routeOverlayRevision &+= 1
         runwayOverlayRevision &+= 1
+        trafficOverlayRevision &+= 1
+        if internetAdsbEnabled {
+            setInternetAdsbEnabled(true)
+        }
         resetDisplays()
         if sourceMode == .kmlReplay {
             refreshKmlTrackSummary()
@@ -528,6 +645,7 @@ public final class FlightDeckController {
 
     /// Updates pilot headset orientation (`radians`) relative to aircraft cockpit nose.
     public func updateHeadPose(yawRad: Float, pitchRad: Float, rollRad: Float) {
+        headPose = PilotHeadPose(yawRad: yawRad, pitchRad: pitchRad, rollRad: rollRad)
         _ = sessionHandle.withSession { flightdeck_session_set_head_pose($0, yawRad, pitchRad, rollRad) }
     }
 
@@ -552,19 +670,21 @@ public final class FlightDeckController {
         }
     }
 
-    /// Starts or stops the GDL-90 UDP `:4000` listener.
+    /// Starts or stops the GDL-90 UDP `:4000` listener (concurrently aggregating with Panel & Internet ADS-B).
     public func toggleGdl90Listener() {
         if isGdl90Listening {
             gdl90Listener?.stop()
             isGdl90Listening = false
             transportStatus = "GDL-90 UDP stopped"
         } else {
-            sourceMode = .gdl90LiveUdp
+            if !isConnextConnected && !isGarminAccessoryConnected && !isPreviewingTrack {
+                sourceMode = .gdl90LiveUdp
+            }
             gdl90Listener?.start(port: gdl90Port)
         }
     }
 
-    /// Ingests raw Connext bytes directly (used by TCP relay and unit tests), returning outbound writes.
+    /// Ingests raw Connext bytes directly (used by ExternalAccessory, TCP relay, and tests), returning outbound writes.
     @discardableResult
     public func ingestConnextBytes(_ data: Data, nowMs: UInt64) -> [[UInt8]] {
         let writes: [[UInt8]] = sessionHandle.withSession { session in
@@ -576,9 +696,8 @@ public final class FlightDeckController {
                 return decodeWriteBatch(UnsafeBufferPointer(start: outPtr, count: outBuf.len))
             }
         } ?? []
-        if !writes.isEmpty {
-            connextClient?.send(writes)
-        }
+        dispatchConnextWrites(writes)
+        refreshPanelAndSurveillanceStatus()
         return writes
     }
 
@@ -612,6 +731,10 @@ public final class FlightDeckController {
         refreshKmlStatus()
         routeOverlayRevision &+= 1
         runwayOverlayRevision &+= 1
+        trafficOverlayRevision &+= 1
+        if internetAdsbEnabled {
+            setInternetAdsbEnabled(true)
+        }
         resetDisplays()
         _ = stepFrame(nowMs: nowMs)
         let cs = kmlPlayback.callsign.isEmpty ? sourceName : kmlPlayback.callsign
@@ -643,6 +766,10 @@ public final class FlightDeckController {
         sourceMode = .njCorridorCruise
         routeOverlayRevision &+= 1
         runwayOverlayRevision &+= 1
+        trafficOverlayRevision &+= 1
+        if internetAdsbEnabled {
+            setInternetAdsbEnabled(true)
+        }
         resetDisplays()
         let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
         _ = stepFrame(nowMs: nowMs)
@@ -671,16 +798,14 @@ public final class FlightDeckController {
     public func stepFrame(nowMs: UInt64? = nil) -> FlightDeckFrame? {
         let timestampMs = nowMs ?? UInt64(max(CACurrentMediaTime() * 1000.0, 0))
 
-        if isConnextConnected {
+        if isConnextConnected || isGarminAccessoryConnected {
             let writes: [[UInt8]] = sessionHandle.withSession { session in
                 let tickBuf = flightdeck_session_tick_connext(session, timestampMs)
                 defer { flightdeck_byte_buffer_free(tickBuf) }
                 guard let ptr = tickBuf.ptr, tickBuf.len > 0 else { return [] }
                 return decodeWriteBatch(UnsafeBufferPointer(start: ptr, count: tickBuf.len))
             } ?? []
-            if !writes.isEmpty {
-                connextClient?.send(writes)
-            }
+            dispatchConnextWrites(writes)
         }
 
         frameGeneration &+= 1
@@ -700,12 +825,29 @@ public final class FlightDeckController {
         sessionHandle.setGeneration(gen)
         mailbox.publish(scenes: decoded.instruments, generation: gen)
         latestFrame = decoded
+        let sig = Self.computeTrafficSignature(decoded.traffic)
+        if sig != lastTrafficSignature {
+            lastTrafficSignature = sig
+            trafficOverlayRevision &+= 1
+        }
+        if timestampMs >= lastPanelStatusPollMs + 500 || pendingPanelImportBaselineRx != nil || lastPanelStatusPollMs == 0 {
+            lastPanelStatusPollMs = max(timestampMs, 1)
+            refreshPanelAndSurveillanceStatus()
+        }
+        if internetAdsbEnabled, decoded.ownship.gnssValid,
+           let lat = decoded.ownship.latitudeDeg, let lon = decoded.ownship.longitudeDeg {
+            internetAdsbPoller?.updateQueryCenter(latitudeDeg: lat, longitudeDeg: lon, radiusNm: internetAdsbRadiusNm)
+        }
         advanceWaypointSequencingIfNeeded(ownship: decoded.ownship)
         enforcePinnedPlateValidity()
         if decoded.sourceMode == .kmlReplay {
             refreshKmlStatus()
         }
         return decoded
+    }
+
+    func bumpTrafficOverlayRevision() {
+        trafficOverlayRevision &+= 1
     }
 
     func bumpRouteOverlayRevision() {
@@ -762,9 +904,18 @@ public final class FlightDeckController {
     }
 
     private func applySourceMode(_ mode: TelemetrySourceMode) {
+        if mode != .connextLiveTcp {
+            demoSurveillanceTask?.cancel()
+            demoSurveillanceTask = nil
+        }
         _ = sessionHandle.withSession { flightdeck_session_set_source_mode($0, mode.rawValue) }
+        syncDeviceSensorsActivation()
         routeOverlayRevision &+= 1
         runwayOverlayRevision &+= 1
+        trafficOverlayRevision &+= 1
+        if internetAdsbEnabled {
+            setInternetAdsbEnabled(true)
+        }
         resetDisplays()
         transportStatus = mode.subtitle
     }
@@ -775,6 +926,11 @@ public final class FlightDeckController {
                 Task { @MainActor [weak self] in
                     self?.isConnextConnected = connected
                     self?.transportStatus = status
+                }
+            },
+            onResetSession: { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.resetConnextSession()
                 }
             },
             onBytes: { [weak self] data in
@@ -798,6 +954,84 @@ public final class FlightDeckController {
                 }
             }
         )
+        garminAccessoryClient = GarminAccessoryClient(
+            protocolIdentifier: garminProtocolIdentifier,
+            onStateChange: { [weak self] connected, summary in
+                guard let self else { return }
+                self.isGarminAccessoryConnected = connected
+                self.connectedAccessorySummary = summary
+                if (connected || summary.hasPrefix("Opening ")), !self.isPreviewingTrack {
+                    if self.sourceMode != .connextLiveTcp {
+                        self.sourceMode = .connextLiveTcp
+                    }
+                    self.transportStatus = summary
+                } else if !connected {
+                    self.refreshPanelAndSurveillanceStatus()
+                }
+            },
+            onResetSession: { [weak self] in
+                self?.resetConnextSession()
+            },
+            onBytes: { [weak self] data in
+                guard let self else { return }
+                let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
+                _ = self.ingestConnextBytes(data, nowMs: nowMs)
+            }
+        )
+        internetAdsbPoller = InternetAdsbPoller(
+            onStatus: { [weak self] status in
+                Task { @MainActor [weak self] in
+                    self?.internetAdsbStatus = status
+                }
+            },
+            onJsonPayload: { [weak self] data in
+                Task { @MainActor [weak self] in
+                    let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
+                    _ = self?.ingestInternetAdsbJson(data, nowMs: nowMs)
+                }
+            }
+        )
+        loadBundledConnextAuthIfPresent()
+        deviceSensors.onImuSample = { [weak self] gx, gy, gz, fx, fy, fz, magDeg, nowMs in
+            self?.ingestDeviceImu(
+                gxRps: gx, gyRps: gy, gzRps: gz,
+                fxG: fx, fyG: fy, fzG: fz,
+                magneticHeadingDeg: magDeg,
+                nowMs: nowMs
+            )
+        }
+        deviceSensors.onGnssSample = { [weak self] lat, lon, altM, paFt, gsKt, trkDeg, vsiFpm, nowMs in
+            self?.ingestDeviceGnss(
+                latitudeDeg: lat,
+                longitudeDeg: lon,
+                gnssAltitudeM: altM,
+                pressureAltitudeFt: paFt,
+                groundSpeedKt: gsKt,
+                groundTrackTrueDeg: trkDeg,
+                verticalSpeedFpm: vsiFpm,
+                nowMs: nowMs
+            )
+        }
+        syncDeviceSensorsActivation()
+        #if os(iOS)
+        if garminAccessoryEnabled {
+            garminAccessoryClient?.start()
+        }
+        #endif
+    }
+
+    private static func computeTrafficSignature(_ targets: [TrafficTarget]) -> Int {
+        var hasher = Hasher()
+        hasher.combine(targets.count)
+        for t in targets {
+            hasher.combine(t.trackId)
+            hasher.combine(Int((t.latitudeDeg * 2_000.0).rounded()))
+            hasher.combine(Int((t.longitudeDeg * 2_000.0).rounded()))
+            hasher.combine(Int((t.altitudeMslM * 0.5).rounded()))
+            hasher.combine(t.threat.rawValue)
+            hasher.combine(t.ownshipShadow)
+        }
+        return hasher.finalize()
     }
 
     private static func queryBodyParameters(

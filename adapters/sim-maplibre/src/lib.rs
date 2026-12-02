@@ -17,6 +17,7 @@ mod real_styles;
 mod runtime;
 mod scenery_loader;
 mod streaming;
+mod style_policy;
 mod usd_aircraft;
 mod usd_pass;
 mod volume_patch;
@@ -80,6 +81,7 @@ pub use streaming::{
     CompanionStreamSession, InboundInteractionResult, OutboundDisplayPacket, STREAM_HEADER_BYTES,
     decode_outbound_packet, encode_inbound_interaction_bytes,
 };
+pub use style_policy::{and_filter, apply_default_style_policy};
 pub use usd_aircraft::{
     BuiltinAirframe, ControlChannel, ControlJoint, DisplayAtlas, PartRole, PartSurface,
     PbrMaterial, SkinTextures, SlotCameraRole, SootStreak, SurfaceDetail, UsdAircraftAsset,

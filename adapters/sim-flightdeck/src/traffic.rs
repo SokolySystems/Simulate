@@ -1,40 +1,83 @@
-//! ADS-B / TIS-B multi-source traffic fusion, callsign labeling, CPA threat classification,
-//! and `Indicate` HUD `TargetPicture` projection (`world::surveillance` + `world::traffic`).
+//! Multi-source ADS-B / TIS-B / MLAT traffic fusion (`world::surveillance` + `world::traffic`),
+//! RTCA DO-317B-aligned spatial-kinematic ghost deduplication, panel/GDL-90/tail ownship shadow
+//! omission, CPA threat classification, and `Indicate` HUD projection.
 
+mod dedup;
+pub mod ownship_icao;
 mod projection;
 
 use crate::connext::nmea::ConnextTrafficTarget;
 use crate::error::FlightDeckError;
 use crate::gdl90::Gdl90ParticipantReport;
 use crate::planet::PlanetaryReference;
-use crate::telemetry::{FEET_TO_METRES, FPM_TO_MPS, KNOTS_TO_MPS, OwnshipState};
-use indicate_instrument_hud::{MAX_CONTACTS, TargetPicture};
-use projection::{build_display_target, to_hud_contact};
-use world::surveillance::{
-    AddressNamespace, AirGroundState, Band, Callsign, DeliveryPath, EngineConfig, FieldQuality,
-    ObservationOrigin, ObservationTime, PositionObservation, ProducerInstanceId, SourceRef,
-    SurveillanceEngine, TimeBasis, TrackKey, TrafficObservation, VelocityObservation,
-    VerticalRateSource, Wgs84Position,
+use crate::telemetry::{FEET_TO_METRES, OwnshipIdentity, OwnshipState};
+use dedup::{ProjectedCandidate, SourceLedger, deduplicate_candidates};
+use indicate_instrument_hud::TargetPicture;
+use ownship_icao::{accumulate_counts, is_ownship_track, us_n_number_to_icao24};
+use projection::{
+    build_connext_velocity, build_display_target, build_gdl90_velocity,
+    build_hud_and_display_lists, build_ownship_reference, estimate_connext_velocity,
+    sanitize_callsign,
 };
-use world::traffic::{Ownship, relative_to_ownship};
-use world_core::{GeodeticPosition, LocalTangentPlane, Ned};
+use world::surveillance::{
+    AddressNamespace, AirGroundState, Band, DeliveryPath, EngineConfig, FieldQuality,
+    ObservationOrigin, ObservationTime, PositionObservation, ProducerInstanceId, SourceRef,
+    SurveillanceEngine, TimeBasis, TrackKey, TrafficObservation, Wgs84Position,
+};
+use world::traffic::TrafficRefusal;
+use world_core::GeodeticPosition;
 
 const METRES_PER_NM: f64 = 1_852.0;
+
+/// Runtime source ID assigned to installed Garmin Connext panels inside `world::surveillance`.
+pub const PANEL_CONNEXT_SOURCE_ID: u32 = 10;
+/// Runtime source ID assigned to portable GDL-90 hardware ADS-B receivers inside `world::surveillance`.
+pub const HARDWARE_GDL90_SOURCE_ID: u32 = 20;
+
+/// Bitmask bit (`0x01`) indicating corroboration from a local GDL-90 hardware receiver.
+pub const SOURCE_MASK_GDL90: u8 = 1 << 0;
+/// Bitmask bit (`0x02`) indicating corroboration from an installed Garmin Connext panel.
+pub const SOURCE_MASK_PANEL: u8 = 1 << 1;
+/// Bitmask bit (`0x04`) indicating corroboration from an Internet ADS-B aggregator.
+pub const SOURCE_MASK_INTERNET: u8 = 1 << 2;
+/// Bitmask bit (`0x08`) indicating corroboration from simulation or capture replay.
+pub const SOURCE_MASK_REPLAY_SIM: u8 = 1 << 3;
 
 /// Cockpit traffic threat tier derived from ownship-relative range, altitude, and CPA closure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TrafficThreat {
-    /// Non-threatening traffic outside proximate bounds (open cyan/white diamond).
+    /// Non-threatening traffic outside proximate bounds (open cyan/white chevron).
     Other = 0,
-    /// Within `6 NM` horizontally and `±1,200 ft` vertically (filled cyan/white diamond).
+    /// Within `6 NM` horizontally and `±1,200 ft` vertically (filled cyan chevron).
     Proximate = 1,
-    /// Traffic Advisory (`TA`): closing CPA `< 45 s` within `1.2 NM` / `±800 ft` or `< 0.55 NM` (amber circle).
+    /// Traffic Advisory (`TA`): closing CPA `< 45 s` within `1.2 NM` / `±850 ft` or `< 0.80 NM` (amber ring).
     TrafficAdvisory = 2,
-    /// Resolution / Collision Warning (`RA`): closing CPA `< 25 s` within `0.45 NM` / `±600 ft` (red square).
+    /// Resolution / Collision Warning (`RA`): closing CPA `< 25 s` within `0.45 NM` / `±600 ft` (red frame).
     ResolutionAdvisory = 3,
 }
 
-/// 3D traffic contact with resolved callsign and relative-altitude placard for XR rendering.
+/// Per-delivery-path active track breakdown inside [`TrafficCoordinator`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SurveillanceSourceCounts {
+    /// Total raw tracks held by `SurveillanceEngine` prior to spatial-kinematic ghost suppression.
+    pub total_tracks: u32,
+    /// Tracks whose authoritative position came from a Garmin panel (`InstalledAvionics`).
+    pub panel_tracks: u32,
+    /// Tracks whose authoritative position came from hardware ADS-B (`LocalReceiver`).
+    pub hardware_adsb_tracks: u32,
+    /// Tracks whose authoritative position came from Internet ADS-B (`NetworkProvider`).
+    pub internet_adsb_tracks: u32,
+    /// Tracks from simulation or capture replay (`Simulator` / `Replay`).
+    pub simulated_tracks: u32,
+    /// Tracks omitted from display because they matched ownship's ADS-B identity/shadow.
+    pub omitted_ownship_tracks: u32,
+    /// Duplicate TIS-B / non-ICAO / MLAT ghost tracks suppressed by spatial-kinematic deduplication.
+    pub deduped_ghost_tracks: u32,
+    /// Displayed tracks corroborated simultaneously by `>= 2` independent live sources (`PNL+GDL+NET`).
+    pub multi_source_tracks: u32,
+}
+
+/// 2D & 3D fused traffic contact with WGS-84 coordinates, ENU relative kinematics, and CPA threat.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TrafficDisplayTarget {
     /// Stable track ID assigned by [`SurveillanceEngine`].
@@ -43,9 +86,17 @@ pub struct TrafficDisplayTarget {
     pub address_hex: String,
     /// Display callsign (flight ID such as `"JBU1990"`, or `"A8FCAA"` when callsign not yet broadcast).
     pub callsign: String,
-    /// Formatted XR placard string (e.g. `"JBU1990 +12↑ 2.4NM"`).
+    /// Formatted cockpit placard string (e.g. `"JBU1990 +12↑ 2.4NM"`).
     pub placard: String,
-    /// Offset from ownship in local East-North-Up metres (`[east_m, north_m, up_m]`).
+    /// Dead-reckoned WGS-84 latitude at `now_ms` in degrees (`-90..=90`).
+    pub latitude_deg: f64,
+    /// Dead-reckoned WGS-84 longitude at `now_ms` in degrees (`-180..=180`).
+    pub longitude_deg: f64,
+    /// Fused altitude above MSL in metres.
+    pub altitude_msl_m: f32,
+    /// Fused ground speed in knots.
+    pub ground_speed_kt: f32,
+    /// Offset from ownship (or map reference) in local East-North-Up metres (`[east_m, north_m, up_m]`).
     pub offset_enu_m: [f32; 3],
     /// Velocity in local East-North-Up metres per second (`[ve, vn, vu]`).
     pub velocity_enu_mps: [f32; 3],
@@ -67,44 +118,56 @@ pub struct TrafficDisplayTarget {
     pub on_ground: bool,
     /// Whether the track is actively updated (`true`) or coasting (`false`).
     pub active: bool,
+    /// Authoritative delivery path code (`1` GDL-90/Local, `2` Panel, `3` Internet, `4` Replay, `5` Sim).
+    pub delivery_code: u8,
+    /// Bitmask of all active delivery sources corroborating this target (`SOURCE_MASK_*`).
+    pub source_mask: u8,
+    /// Whether this track matched ownship's ADS-B identity (`true` when `omit_ownship_adsb == false`).
+    pub ownship_shadow: bool,
 }
 
-/// Stateful coordinator wrapping [`SurveillanceEngine`] for Connext, GDL-90, and simulated traffic.
+/// Multi-source coordinator wrapping [`SurveillanceEngine`] across Panel, GDL-90, Internet, and Sim feeds.
 #[derive(Debug)]
 pub struct TrafficCoordinator {
     engine: SurveillanceEngine,
     producer_seq: u64,
+    omit_ownship_adsb: bool,
+    source_ledger: SourceLedger,
+    last_counts: SurveillanceSourceCounts,
 }
 
 impl TrafficCoordinator {
-    /// Creates an empty [`TrafficCoordinator`].
+    /// Creates an empty [`TrafficCoordinator`] with `omit_ownship_adsb = true` by default.
     ///
     /// # Errors
     ///
     /// Returns [`FlightDeckError::Surveillance`] if engine configuration validation fails.
     pub fn new() -> Result<Self, FlightDeckError> {
         let producer_seq = 1;
-        let engine = SurveillanceEngine::new(
-            EngineConfig::default(),
-            ProducerInstanceId::new(producer_seq),
-        )
-        .map_err(|e| FlightDeckError::Surveillance {
-            reason: e.to_string(),
-        })?;
+        let engine =
+            SurveillanceEngine::new(tuned_engine_config(), ProducerInstanceId::new(producer_seq))
+                .map_err(|e| FlightDeckError::Surveillance {
+                reason: e.to_string(),
+            })?;
         Ok(Self {
             engine,
             producer_seq,
+            omit_ownship_adsb: true,
+            source_ledger: SourceLedger::default(),
+            last_counts: SurveillanceSourceCounts::default(),
         })
     }
 
-    /// Resets all tracked traffic (used when switching telemetry sources).
+    /// Resets all tracked traffic (used when switching celestial bodies).
     pub fn clear(&mut self) {
         let next_seq = self.producer_seq.wrapping_add(1);
         if let Ok(fresh) =
-            SurveillanceEngine::new(EngineConfig::default(), ProducerInstanceId::new(next_seq))
+            SurveillanceEngine::new(tuned_engine_config(), ProducerInstanceId::new(next_seq))
         {
             self.producer_seq = next_seq;
             self.engine = fresh;
+            self.source_ledger.clear();
+            self.last_counts = SurveillanceSourceCounts::default();
         }
     }
 
@@ -114,23 +177,54 @@ impl TrafficCoordinator {
         &self.engine
     }
 
-    /// Updates ownship Mode-S address so ownship ADS-B/TIS-B echoes are tagged `ownship_shadow`.
-    pub fn set_ownship_mode_s(&mut self, mode_s_code: Option<u32>) {
-        if let Some(code) = mode_s_code {
-            let key = TrackKey::new(AddressNamespace::Icao, code & 0x00FF_FFFF);
-            let _res = self
-                .engine
-                .set_ownship_identities(core::slice::from_ref(&key), |_| {});
-        } else {
-            let _res = self.engine.set_ownship_identities(&[], |_| {});
+    /// Whether ownship ADS-B/TIS-B echoes are omitted from 2D/3D displays and HUD contacts.
+    #[must_use]
+    pub const fn omit_ownship_adsb(&self) -> bool {
+        self.omit_ownship_adsb
+    }
+
+    /// Enables or disables omitting ownship's own ADS-B shadow from 2D/3D traffic displays.
+    pub fn set_omit_ownship_adsb(&mut self, omit: bool) {
+        self.omit_ownship_adsb = omit;
+    }
+
+    /// Latest per-source track statistics from the most recent [`Self::snapshot`].
+    #[must_use]
+    pub const fn last_counts(&self) -> SurveillanceSourceCounts {
+        self.last_counts
+    }
+
+    /// Synchronizes all known ownship identities (Garmin panel slot 0, GDL-90 `0x0A`, manual hex/tail)
+    /// into [`SurveillanceEngine::set_ownship_identities`].
+    pub fn sync_ownship_identities(&mut self, identities: &[OwnshipIdentity]) {
+        let mut keys = Vec::new();
+        for id in identities {
+            let code = id.mode_s_code & 0x00FF_FFFF;
+            if code != 0 {
+                for ns in [
+                    AddressNamespace::Icao,
+                    AddressNamespace::AdsbNonIcao,
+                    AddressNamespace::SelfAssigned,
+                ] {
+                    let key = TrackKey::new(ns, code);
+                    if !keys.contains(&key) {
+                        keys.push(key);
+                    }
+                }
+            }
+            if let Some(cs) = id.callsign.as_deref()
+                && let Some(derived) = us_n_number_to_icao24(cs)
+            {
+                let key = TrackKey::new(AddressNamespace::Icao, derived);
+                if !keys.contains(&key) {
+                    keys.push(key);
+                }
+            }
         }
+        let _res = self.engine.set_ownship_identities(&keys, |_| {});
     }
 
     /// Ingests one Connext service `0x30` traffic target at monotonic `now_ms`.
-    ///
-    /// When consecutive positions arrive without explicit velocity fields (as in Connext's
-    /// 31-byte slot table), finite-difference horizontal/vertical velocity is estimated from the
-    /// previous fix so CPA vectors and HUD target velocity leaders stay live.
     ///
     /// # Errors
     ///
@@ -142,12 +236,26 @@ impl TrafficCoordinator {
         now_ms: u64,
     ) -> Result<(), FlightDeckError> {
         let now_us = now_ms.saturating_mul(1_000);
-        let key = TrackKey::new(AddressNamespace::Icao, target.raw_id & 0x00FF_FFFF);
+        let key = TrackKey::new(target.namespace, target.address & 0x00FF_FFFF);
         let alt_m = target
             .pressure_altitude_ft
             .map_or(0.0, |ft| f64::from(ft) * FEET_TO_METRES);
         let new_pos = GeodeticPosition::wgs84(target.latitude_deg, target.longitude_deg, alt_m);
-        let velocity = self.estimate_connext_velocity(key, new_pos, now_us);
+        let velocity = build_connext_velocity(target).or_else(|| {
+            estimate_connext_velocity(self.engine.snapshot(key).as_deref(), new_pos, now_us)
+        });
+        let origin =
+            if target.namespace == AddressNamespace::TisbTrackFile || target.address_type == 2 {
+                ObservationOrigin::Tisb {
+                    band: Band::Adsb1090,
+                }
+            } else if delivery == DeliveryPath::InstalledAvionics {
+                ObservationOrigin::PanelFused
+            } else {
+                ObservationOrigin::AdsbDirect {
+                    band: Band::Adsb1090,
+                }
+            };
 
         let mut obs = TrafficObservation::new(
             ObservationTime {
@@ -155,10 +263,8 @@ impl TrafficCoordinator {
                 observed_at_micros: now_us,
                 basis: TimeBasis::LocalIngress,
             },
-            SourceRef::new(1, 0, delivery),
-            ObservationOrigin::AdsbDirect {
-                band: Band::Adsb1090,
-            },
+            SourceRef::new(PANEL_CONNEXT_SOURCE_ID, 0, delivery),
+            origin,
             key,
         );
         obs.position = Some(PositionObservation::Decoded(Wgs84Position {
@@ -168,7 +274,15 @@ impl TrafficCoordinator {
         obs.pressure_altitude_ft = target.pressure_altitude_ft;
         obs.velocity = velocity;
         obs.callsign = target.callsign.as_deref().and_then(sanitize_callsign);
-        obs.air_ground = Some(AirGroundState::Airborne);
+        obs.emitter_category = target.emitter_category;
+        obs.air_ground = Some(if target.airborne {
+            AirGroundState::Airborne
+        } else {
+            AirGroundState::Ground
+        });
+        if target.traffic_alert {
+            self.source_ledger.record_alert(key, now_us);
+        }
         self.ingest_observation(obs)
     }
 
@@ -183,17 +297,25 @@ impl TrafficCoordinator {
         now_ms: u64,
     ) -> Result<(), FlightDeckError> {
         let now_us = now_ms.saturating_mul(1_000);
+        let key = TrackKey::new(report.namespace, report.address);
+        let origin = if report.namespace == AddressNamespace::TisbTrackFile {
+            ObservationOrigin::Tisb {
+                band: Band::Adsb1090,
+            }
+        } else {
+            ObservationOrigin::AdsbDirect {
+                band: Band::Adsb1090,
+            }
+        };
         let mut obs = TrafficObservation::new(
             ObservationTime {
                 received_at_micros: now_us,
                 observed_at_micros: now_us,
                 basis: TimeBasis::LocalIngress,
             },
-            SourceRef::new(1, 0, DeliveryPath::LocalReceiver),
-            ObservationOrigin::AdsbDirect {
-                band: Band::Adsb1090,
-            },
-            TrackKey::new(report.namespace, report.address),
+            SourceRef::new(HARDWARE_GDL90_SOURCE_ID, 0, DeliveryPath::LocalReceiver),
+            origin,
+            key,
         );
         obs.position = Some(PositionObservation::Decoded(Wgs84Position {
             latitude_deg: report.latitude_deg,
@@ -214,176 +336,144 @@ impl TrafficCoordinator {
             None,
             None,
         );
+        if report.traffic_alert {
+            self.source_ledger.record_alert(key, now_us);
+        }
         self.ingest_observation(obs)
     }
 
-    /// Ingests a direct [`TrafficObservation`] (used by deterministic traffic/CPA scenarios).
+    /// Ingests a normalized [`TrafficObservation`] directly into [`SurveillanceEngine`].
     ///
     /// # Errors
     ///
     /// Returns [`FlightDeckError::Surveillance`] if rejected by [`SurveillanceEngine`].
     pub fn ingest_observation(&mut self, obs: TrafficObservation) -> Result<(), FlightDeckError> {
+        let key = obs.key;
+        let delivery = obs.source.delivery;
+        let received_us = obs.time.received_at_micros;
         self.engine
             .ingest(obs, |_| {})
-            .map(|_| ())
+            .map(|_| {
+                self.source_ledger.record(key, delivery, received_us);
+            })
             .map_err(|e| FlightDeckError::Surveillance {
                 reason: e.to_string(),
             })
     }
 
-    /// Advances track aging and computes 3D local ENU display targets + HUD [`TargetPicture`]
-    /// when `planet` is `WGS-84` Earth.
+    /// Advances track aging, projects 2D/3D display targets, deduplicates cross-source ghost tracks,
+    /// and builds the conformal HUD [`TargetPicture`] on `WGS-84` Earth.
     #[must_use]
     pub fn snapshot(
         &mut self,
         ownship: &OwnshipState,
+        extra_identities: &[OwnshipIdentity],
+        fallback_earth_anchor: Option<(f64, f64, f64)>,
         planet: &PlanetaryReference,
         designated_track_id: Option<u64>,
         now_ms: u64,
     ) -> (Vec<TrafficDisplayTarget>, TargetPicture) {
+        if !planet.is_earth_wgs84() {
+            self.last_counts = SurveillanceSourceCounts::default();
+            return (Vec::new(), TargetPicture::default());
+        }
         let now_us = now_ms.saturating_mul(1_000);
         let _adv = self.engine.advance_time(now_us, |_| {});
-        self.set_ownship_mode_s(ownship.identity.as_ref().map(|id| id.mode_s_code));
+        self.source_ledger.prune(now_us);
 
-        let Some(mut own_geo) = ownship.valid_earth_wgs84_position(planet) else {
-            return (Vec::new(), TargetPicture::default());
-        };
-        if let Some(best_alt_m) = ownship.best_altitude_m() {
-            own_geo.ellipsoidal_height_m = best_alt_m;
-        }
-        let own_vel_ned = ownship_velocity_ned(ownship);
-        let own_world = Ownship {
-            position: own_geo,
-            velocity_ned_m_s: own_vel_ned,
-            pressure_altitude_ft: ownship.pressure_altitude_ft,
-        };
+        let all_ids = self.prepare_ownship_sync(ownship, extra_identities);
+        let (own_world, own_vel_ned, has_live_own_gnss) =
+            build_ownship_reference(ownship, fallback_earth_anchor, planet);
 
-        let mut display_targets = Vec::with_capacity(self.engine.track_count());
-        let mut picture = TargetPicture::default();
-        let mut designated_hud_idx: Option<usize> = None;
-
-        for handle in self.engine.snapshots() {
-            let track = handle.snapshot();
-            let Ok(rel) = relative_to_ownship(&own_world, track, now_us) else {
-                continue;
-            };
-            let target = build_display_target(track, &rel);
-            if picture.contacts().len() < MAX_CONTACTS {
-                let contact = to_hud_contact(track, &rel, &own_vel_ned);
-                if let Some(idx) = picture.push(contact)
-                    && (designated_track_id == Some(target.track_id)
-                        || (designated_hud_idx.is_none()
-                            && target.threat >= TrafficThreat::TrafficAdvisory))
-                {
-                    designated_hud_idx = Some(idx);
-                }
-            }
-            display_targets.push(target);
-        }
-        picture.designate(designated_hud_idx);
+        let mut counts = SurveillanceSourceCounts::default();
+        let raw_candidates = self.collect_projected_candidates(
+            &own_world,
+            &all_ids,
+            has_live_own_gnss,
+            now_us,
+            &mut counts,
+        );
+        let survivors =
+            deduplicate_candidates(raw_candidates, &mut self.source_ledger, now_us, &mut counts);
+        let (display_targets, picture) = build_hud_and_display_lists(
+            survivors,
+            &own_vel_ned,
+            has_live_own_gnss,
+            designated_track_id,
+        );
+        self.last_counts = counts;
         (display_targets, picture)
     }
 
-    fn estimate_connext_velocity(
+    fn prepare_ownship_sync(
+        &mut self,
+        ownship: &OwnshipState,
+        extra_identities: &[OwnshipIdentity],
+    ) -> Vec<OwnshipIdentity> {
+        let mut all_ids: Vec<OwnshipIdentity> = extra_identities.to_vec();
+        if let Some(own_id) = &ownship.identity {
+            all_ids.push(own_id.clone());
+        }
+        if self.omit_ownship_adsb {
+            self.sync_ownship_identities(&all_ids);
+        } else {
+            self.sync_ownship_identities(&[]);
+        }
+        all_ids
+    }
+
+    fn collect_projected_candidates(
         &self,
-        key: TrackKey,
-        new_pos: GeodeticPosition,
+        own_world: &world::traffic::Ownship,
+        all_ids: &[OwnshipIdentity],
+        has_live_own_gnss: bool,
         now_us: u64,
-    ) -> Option<VelocityObservation> {
-        let prev = self.engine.snapshot(key)?;
-        let prev_pos = prev.position.as_ref()?;
-        let dt_us = now_us.saturating_sub(prev.last_observed_at_micros);
-        if !(200_000..=15_000_000).contains(&dt_us) {
-            return prev.velocity.map(|v| v.value);
+        counts: &mut SurveillanceSourceCounts,
+    ) -> Vec<ProjectedCandidate> {
+        let mut out = Vec::with_capacity(self.engine.track_count());
+        for handle in self.engine.snapshots() {
+            let track = handle.snapshot();
+            let rel = match projection::resolve_relative(own_world, track, now_us) {
+                Ok(rel) => rel,
+                Err(TrafficRefusal::OwnshipShadow { .. }) => {
+                    accumulate_counts(counts, track, true);
+                    continue;
+                }
+                Err(_) => continue,
+            };
+            let is_shadow = is_ownship_track(track, &rel, all_ids, has_live_own_gnss);
+            accumulate_counts(counts, track, is_shadow && self.omit_ownship_adsb);
+            if self.omit_ownship_adsb && is_shadow {
+                continue;
+            }
+            let mask = self.source_ledger.active_mask(track, now_us);
+            let alert = self.source_ledger.has_active_alert(track, now_us);
+            let target = build_display_target(track, &rel, is_shadow, mask, alert);
+            out.push(ProjectedCandidate {
+                has_explicit_callsign: track.callsign.is_some(),
+                has_altitude: track.pressure_altitude_ft.is_some()
+                    || track.geometric_altitude_ft.is_some(),
+                has_velocity: track
+                    .velocity
+                    .is_some_and(|v| v.value.ground_speed_kt.is_some()),
+                snapshot: track.clone(),
+                target,
+            });
         }
-        let prev_alt_m = prev
-            .pressure_altitude_ft
-            .or(prev.geometric_altitude_ft)
-            .map_or(0.0, |a| f64::from(a.value) * FEET_TO_METRES);
-        let prev_geo = GeodeticPosition::wgs84(
-            prev_pos.value.latitude_deg,
-            prev_pos.value.longitude_deg,
-            prev_alt_m,
-        );
-        let plane = LocalTangentPlane::new(prev_geo).ok()?;
-        let delta = plane.to_ned(new_pos).ok()?;
-        let dt_s = dt_us as f64 * 1e-6;
-        let vn = (delta.north_m / dt_s).clamp(-400.0, 400.0);
-        let ve = (delta.east_m / dt_s).clamp(-400.0, 400.0);
-        let vd = (delta.down_m / dt_s).clamp(-80.0, 80.0);
-        let gs_mps = libm::hypot(vn, ve);
-        let mut vel = VelocityObservation::default();
-        vel.ground_speed_kt = Some(gs_mps / KNOTS_TO_MPS);
-        if gs_mps > 2.0 {
-            vel.track_angle_deg_true = normalize_deg_360(libm::atan2(ve, vn).to_degrees());
-        } else {
-            vel.track_angle_deg_true = prev.velocity.and_then(|v| v.value.track_angle_deg_true);
-        }
-        vel.vertical_rate_fpm = Some(((-vd) / FPM_TO_MPS).round() as i32);
-        vel.vertical_rate_source = Some(VerticalRateSource::Barometric);
-        Some(vel)
+        out
     }
 }
 
-fn build_gdl90_velocity(report: &Gdl90ParticipantReport) -> Option<VelocityObservation> {
-    if report.horizontal_speed_kt.is_none()
-        && report.track_or_heading_deg.is_none()
-        && report.vertical_speed_fpm.is_none()
-    {
-        return None;
-    }
-    let mut vel = VelocityObservation::default();
-    vel.ground_speed_kt = report
-        .horizontal_speed_kt
-        .filter(|v| v.is_finite() && *v >= 0.0);
-    vel.track_angle_deg_true = report.track_or_heading_deg.and_then(normalize_deg_360);
-    vel.vertical_rate_fpm = report.vertical_speed_fpm.map(|f| f.round() as i32);
-    vel.vertical_rate_source = vel
-        .vertical_rate_fpm
-        .map(|_| VerticalRateSource::Barometric);
-    Some(vel)
-}
-
-fn normalize_deg_360(deg: f64) -> Option<f64> {
-    if !deg.is_finite() {
-        return None;
-    }
-    let wrapped = deg.rem_euclid(360.0);
-    if !(0.0..360.0).contains(&wrapped) {
-        Some(0.0)
-    } else {
-        Some(wrapped)
-    }
-}
-
-fn ownship_velocity_ned(ownship: &OwnshipState) -> Ned {
-    let (vn, ve) = if ownship.ground_vector_valid {
-        if let (Some(trk_deg), Some(gs_kt)) =
-            (ownship.ground_track_true_deg, ownship.ground_speed_kt)
-        {
-            let spd = gs_kt * KNOTS_TO_MPS;
-            let rad = trk_deg.to_radians();
-            (spd * libm::cos(rad), spd * libm::sin(rad))
-        } else {
-            (0.0, 0.0)
-        }
-    } else {
-        (0.0, 0.0)
-    };
-    let vd = -ownship.vertical_speed_fpm.unwrap_or(0.0) * FPM_TO_MPS;
-    Ned {
-        north_m: vn,
-        east_m: ve,
-        down_m: vd,
-    }
-}
-
-fn sanitize_callsign(raw: &str) -> Option<Callsign> {
-    let cleaned: String = raw
-        .trim()
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-        .take(8)
-        .collect();
-    (!cleaned.is_empty()).then(|| Callsign::new(cleaned))
+fn tuned_engine_config() -> EngineConfig {
+    let mut cfg = EngineConfig::default();
+    cfg.correlation.associate_after = 2;
+    cfg.correlation.max_position_separation_m = 650.0;
+    cfg.correlation.max_altitude_difference_ft = 250;
+    cfg.freshness.position_fresh_micros = 45_000_000;
+    cfg.freshness.velocity_fresh_micros = 45_000_000;
+    cfg.freshness.coast_after_micros = 30_000_000;
+    cfg.freshness.remove_after_micros = 75_000_000;
+    cfg.freshness.extrapolate_max_micros = 30_000_000;
+    cfg.freshness.extrapolate_max_distance_m = 8_000;
+    cfg
 }

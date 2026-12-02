@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 import Observation
 
@@ -64,6 +65,31 @@ public enum AiracCycleGrid {
         }
         let yy = ((targetYear % 100) + 100) % 100
         return String(format: "%02d%02d", yy, ordinal)
+    }
+
+    /// 56-day FAA Visual / Enroute chart edition anchor (`2026-10-29T09:01:00Z`).
+    public static let chart56DayAnchorUnixSeconds: TimeInterval = 1_793_264_460.0
+
+    /// Returns the active 56-day FAA chart cycle window containing `utcDate`.
+    public static func current56DayChartCycle(
+        at utcDate: Date
+    ) -> (airacCode: String, effectiveDate: String, expiresDate: String, effectiveFromUtc: Date, effectiveUntilUtc: Date) {
+        let delta = utcDate.timeIntervalSince1970 - chart56DayAnchorUnixSeconds
+        let step = Int(floor(delta / chart56DaySeconds))
+        let start = Date(timeIntervalSince1970: chart56DayAnchorUnixSeconds + Double(step) * chart56DaySeconds)
+        let end = start.addingTimeInterval(chart56DaySeconds)
+        let fmt = DateFormatter()
+        fmt.calendar = Calendar(identifier: .gregorian)
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.timeZone = TimeZone(secondsFromGMT: 0)
+        fmt.dateFormat = "yyyy-MM-dd"
+        return (
+            airacCode: airacCode(at: start),
+            effectiveDate: fmt.string(from: start),
+            expiresDate: fmt.string(from: end),
+            effectiveFromUtc: start,
+            effectiveUntilUtc: end
+        )
     }
 }
 
@@ -145,6 +171,21 @@ public enum AeroDataAuthority: String, CaseIterable, Codable, Identifiable, Send
         }
     }
 
+    /// True when this authority's primary offline payload is a PMTiles v3 archive.
+    public var isPmtilesArchive: Bool {
+        expectedFileName.hasSuffix(".pmtiles")
+    }
+
+    /// True when this authority belongs to the 56-day FAA Aeronautical Chart series.
+    public var isChartSeries: Bool {
+        switch self {
+        case .faaVfrSectional, .faaVfrTerminal, .faaIfrLow, .faaIfrHigh:
+            return true
+        case .faaNasrAirspace, .faaNasrWaypoints, .faaCifp, .faaDtpp:
+            return false
+        }
+    }
+
     /// Maps manifests using underscore or hyphen authority slugs (`"faa_vfr_sectional"` / `"faa-vfr-sectional"`).
     public static func fromManifestSlug(_ raw: String, fileName: String = "") -> AeroDataAuthority? {
         let normalized = raw.lowercased().replacingOccurrences(of: "_", with: "-")
@@ -193,6 +234,16 @@ public struct InstalledAeroPack: Codable, Equatable, Identifiable, Sendable {
         "\(authority.rawValue):\(effectiveDate):\(airacCode)"
     }
 
+    /// True when this record only represents an on-demand regional tile cache sentinel rather than a complete archive.
+    public var isOfflineTileCacheSentinel: Bool {
+        filePath.hasSuffix("offline_tile_cache.json")
+    }
+
+    /// True when this record points to a complete downloadable or bundled cycle archive (`.pmtiles` or `.bin`).
+    public var isFullArchive: Bool {
+        !isOfflineTileCacheSentinel
+    }
+
     public init(
         authority: AeroDataAuthority,
         airacCode: String,
@@ -228,9 +279,12 @@ public struct InstalledAeroPack: Codable, Equatable, Identifiable, Sendable {
         effectiveFromUtc <= referenceUtc && referenceUtc < effectiveUntilUtc
     }
 
-    /// Formatted file size (`"490.1 MB"`, `"27.0 MB"`, `"2.0 MB"`).
+    /// Formatted file size (`"6.78 GB"`, `"490.1 MB"`, `"2.00 MB"`).
     public var formattedSize: String {
         let mb = Double(max(sizeBytes, 0)) / (1024.0 * 1024.0)
+        if mb >= 1024.0 {
+            return String(format: "%.2f GB", mb / 1024.0)
+        }
         if mb >= 10.0 {
             return String(format: "%.1f MB", mb)
         }
@@ -372,6 +426,11 @@ public struct RemoteAeroManifestEntry: Codable, Equatable, Sendable {
     public let maxZoom: Int?
     public let bounds: [Double]?
     public let cid: String?
+    public let mirrorUrls: [String]?
+    /// Display name of a chart-set member, e.g. `Northeast 1` for a d-TPP volume.
+    public let title: String?
+    /// Two-letter state codes a chart-set member covers.
+    public let states: [String]?
 
     enum CodingKeys: String, CodingKey {
         case authority
@@ -393,6 +452,10 @@ public struct RemoteAeroManifestEntry: Codable, Equatable, Sendable {
         case maxZoom = "max_zoom"
         case bounds
         case cid
+        case ipfsCid = "ipfs_cid"
+        case mirrorUrls = "mirror_urls"
+        case title
+        case states
     }
 
     public init(from decoder: Decoder) throws {
@@ -430,7 +493,14 @@ public struct RemoteAeroManifestEntry: Codable, Equatable, Sendable {
         self.minZoom = try c.decodeIfPresent(Int.self, forKey: .minZoom)
         self.maxZoom = try c.decodeIfPresent(Int.self, forKey: .maxZoom)
         self.bounds = try c.decodeIfPresent([Double].self, forKey: .bounds)
-        self.cid = try c.decodeIfPresent(String.self, forKey: .cid)
+        if let primaryCid = try c.decodeIfPresent(String.self, forKey: .cid), !primaryCid.isEmpty {
+            self.cid = primaryCid
+        } else {
+            self.cid = try c.decodeIfPresent(String.self, forKey: .ipfsCid)
+        }
+        self.mirrorUrls = try c.decodeIfPresent([String].self, forKey: .mirrorUrls)
+        self.title = try c.decodeIfPresent(String.self, forKey: .title)
+        self.states = try c.decodeIfPresent([String].self, forKey: .states)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -449,6 +519,9 @@ public struct RemoteAeroManifestEntry: Codable, Equatable, Sendable {
         try c.encodeIfPresent(maxZoom, forKey: .maxZoom)
         try c.encodeIfPresent(bounds, forKey: .bounds)
         try c.encodeIfPresent(cid, forKey: .cid)
+        try c.encodeIfPresent(mirrorUrls, forKey: .mirrorUrls)
+        try c.encodeIfPresent(title, forKey: .title)
+        try c.encodeIfPresent(states, forKey: .states)
     }
 }
 
@@ -463,6 +536,18 @@ public final class AeroDataPackStore {
     public static let defaultFallbackManifestUrl = URL(
         string: "https://luofang34.github.io/Flightbag/manifest.json"
     )
+    /// Complete 8-authority schema-v2 AIRAC + 56-day chart manifest pinned on `claw` Kubo IPFS.
+    public static let defaultIpfsManifestCid = "bafkreih6bfkfe3s4nqbyenuggl7xgljpgtvyjkjy4abbtia2yh2jqp2aca"
+    /// Public gateways only, so a device anywhere downloads straight from IPFS with no gateway of
+    /// the operator's own. Filebase pins every file the product names point at and resolves their
+    /// IPNS names; the public ones fall back for anything it lacks. A private gateway is used only
+    /// when the user picks it (`customIpfsGatewayBaseUrl`).
+    public static let defaultIpfsGatewayBaseUrls: [String] = [
+        "https://ipfs.filebase.io/ipfs",
+        "https://dweb.link/ipfs",
+        "https://ipfs.io/ipfs",
+    ]
+    private static let customIpfsGatewayDefaultsKey = "flightdeck.aeroData.customIpfsGateway"
 
     /// Installed offline packs across bundled seeds and downloaded cycles.
     public private(set) var installedPacks: [InstalledAeroPack] = []
@@ -474,11 +559,61 @@ public final class AeroDataPackStore {
     public private(set) var syncState: AeroDataSyncState = .idle
     /// Monotonic counter incremented whenever pack installation, eviction, or clock override changes.
     public private(set) var storeRevision: UInt64 = 1
+    /// Published cycle catalog discovered from the remote manifest for each authority (current & upcoming cycles).
+    public private(set) var availableRemoteEntries: [AeroDataAuthority: [RemoteAeroManifestEntry]] = [:]
+    /// Timestamp of the last successful remote manifest catalog inspection.
+    public private(set) var lastCatalogCheckUtc: Date?
+    /// Changes whenever a Sectional sheet is installed or removed, so the map redraws its set.
+    public internal(set) var sectionalSheetRevision: UInt64 = 0
+    /// Changes whenever a d-TPP volume is installed or removed, so plate lookups refresh.
+    public internal(set) var dtppVolumeRevision: UInt64 = 0
+    /// Members of each chart set in effect now, as the manifest lists them.
+    public internal(set) var listedChartSetMembers: [ChartSet: [ChartSheets.Sheet]] = [:]
+    /// Members of each chart set's next edition, listed ahead of its effective date.
+    public internal(set) var upcomingChartSetMembers: [ChartSet: [ChartSheets.Sheet]] = [:]
+    /// Changes whenever a member of a set is installed or removed.
+    public internal(set) var chartSetRevisions: [ChartSet: UInt64] = [:]
+    /// What the user keeps on the device; each subscribed item is kept current.
+    public let subscriptions: AeroSubscriptions
+    /// Per-item download progress for the Downloads screens.
+    public let activity = AeroDownloadActivity()
+    /// The running sheet download queue, so it can be cancelled.
+    @ObservationIgnored var sheetQueueTask: Task<Void, Never>?
+    /// Members added to the queue since it was last empty, in order.
+    @ObservationIgnored var sheetQueuePending: [ChartSheets.Sheet] = []
+    /// The running product download queue; product syncs run one after another.
+    @ObservationIgnored var productQueueTask: Task<Void, Never>?
+    /// Plate providers beyond the FAA d-TPP, such as a linked Jeppesen account, in no particular
+    /// order; ``ChartProviderRegistry`` decides which are used and in what order.
+    public var additionalPlateSources: [any PlateSource] = []
+    /// Opened plate packs by path, so each catalog is decoded once.
+    @ObservationIgnored var plateArchiveCache: [String: DtppPlateArchive] = [:]
+    /// Optional user-configured IPFS HTTP gateway base (for example `"http://192.0.2.10:8080/ipfs"`).
+    public var customIpfsGatewayBaseUrl: String {
+        didSet {
+            let trimmed = Self.normalizeGatewayBaseUrl(customIpfsGatewayBaseUrl)
+            if trimmed != customIpfsGatewayBaseUrl {
+                customIpfsGatewayBaseUrl = trimmed
+                return
+            }
+            if trimmed.isEmpty {
+                UserDefaults.standard.removeObject(forKey: Self.customIpfsGatewayDefaultsKey)
+            } else {
+                UserDefaults.standard.set(trimmed, forKey: Self.customIpfsGatewayDefaultsKey)
+            }
+            storeRevision &+= 1
+        }
+    }
 
     @ObservationIgnored private let storeRootDirectory: URL
     @ObservationIgnored private let indexFileUrl: URL
+    @ObservationIgnored private var didAttemptLaunchSync: Bool = false
 
-    public init(storeDirectory: URL? = nil, resourceDirectoryOverride: URL? = nil) {
+    public init(
+        storeDirectory: URL? = nil,
+        resourceDirectoryOverride: URL? = nil,
+        subscriptionDefaults: UserDefaults = .standard
+    ) {
         let root: URL
         if let storeDirectory {
             root = storeDirectory
@@ -487,17 +622,56 @@ public final class AeroDataPackStore {
                 ?? URL(fileURLWithPath: NSTemporaryDirectory())
             root = appSupport.appendingPathComponent("AeroDataStore", isDirectory: true)
         }
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        AeroChartTileProxy.markExcludedFromBackup(root)
         self.storeRootDirectory = root
         self.indexFileUrl = root.appendingPathComponent("store_index.json")
+        self.customIpfsGatewayBaseUrl = Self.normalizeGatewayBaseUrl(
+            UserDefaults.standard.string(forKey: Self.customIpfsGatewayDefaultsKey) ?? ""
+        )
+        self.subscriptions = AeroSubscriptions(defaults: subscriptionDefaults)
 
         var loaded: [InstalledAeroPack] = Self.discoverBundledSeedPacks(resourceDirectoryOverride: resourceDirectoryOverride)
-        let persisted = Self.loadPersistedPacks(from: indexFileUrl)
+        let index = Self.readableIndex(at: indexFileUrl)
+        let persisted = (index ?? []).map { Self.relocated($0, into: root) }
+        if index != nil {
+            Self.removeUnreferencedPackFiles(in: root, referenced: persisted)
+        }
         for pack in persisted where FileManager.default.fileExists(atPath: pack.filePath) {
+            if pack.authority.isPmtilesArchive && pack.isFullArchive && PmtilesArchiveReader(filePath: pack.filePath) == nil {
+                continue
+            }
             if !loaded.contains(where: { $0.id == pack.id && $0.filePath == pack.filePath }) {
                 loaded.append(pack)
             }
         }
         self.installedPacks = loaded
+        _ = pruneExpiredCycles()
+        seedSubscriptionsIfNeeded()
+    }
+
+    /// Ordered, deduplicated IPFS gateway base URLs (custom user override first, then the public defaults).
+    public var activeIpfsGatewayBaseUrls: [String] {
+        var bases: [String] = []
+        let custom = Self.normalizeGatewayBaseUrl(customIpfsGatewayBaseUrl)
+        if !custom.isEmpty {
+            bases.append(custom)
+        }
+        for fallback in Self.defaultIpfsGatewayBaseUrls {
+            let norm = Self.normalizeGatewayBaseUrl(fallback)
+            if !norm.isEmpty && !bases.contains(norm) {
+                bases.append(norm)
+            }
+        }
+        return bases
+    }
+
+    private static func normalizeGatewayBaseUrl(_ raw: String) -> String {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasSuffix("/") {
+            trimmed.removeLast()
+        }
+        return trimmed
     }
 
     /// Effective UTC reference timestamp (`referenceUtcOverride ?? Date()`).
@@ -508,7 +682,13 @@ public final class AeroDataPackStore {
     /// Sets or clears a deterministic UTC clock override for cycle-expiration verification.
     public func setReferenceUtcOverride(_ overrideUtc: Date?) {
         referenceUtcOverride = overrideUtc
+        AeroChartTileProxy.shared.setReferenceUtcOverride(overrideUtc)
+        syncChartTileProxy()
         storeRevision &+= 1
+    }
+
+    private func syncChartTileProxy() {
+        AeroChartTileProxy.shared.configureActivePacks(resolvedPackSet(), referenceUtcOverride: referenceUtcOverride)
     }
 
     /// Evaluates strict offline availability and AIRAC / FAA cycle validity for `authority` at `utc`.
@@ -531,6 +711,9 @@ public final class AeroDataPackStore {
             .sorted { a, b in
                 if a.effectiveFromUtc != b.effectiveFromUtc {
                     return a.effectiveFromUtc > b.effectiveFromUtc
+                }
+                if a.isFullArchive != b.isFullArchive {
+                    return a.isFullArchive
                 }
                 if a.isBundledSeed != b.isBundledSeed {
                     return !a.isBundledSeed
@@ -566,6 +749,26 @@ public final class AeroDataPackStore {
         }
 
         return .notDownloaded
+    }
+
+    /// Returns the prefetched upcoming (`effectiveFromUtc > refUtc`) full archive pack for `authority`, if present.
+    public func prefetchedUpcomingPack(for authority: AeroDataAuthority, at utc: Date? = nil) -> InstalledAeroPack? {
+        let refUtc = utc ?? effectiveReferenceUtc
+        return installedPacks
+            .filter { pack in
+                pack.authority == authority
+                    && pack.isFullArchive
+                    && pack.effectiveFromUtc > refUtc
+                    && !(pack.isBundledSeed && disabledSeedAuthorities.contains(authority))
+                    && FileManager.default.fileExists(atPath: pack.filePath)
+            }
+            .sorted { $0.effectiveFromUtc < $1.effectiveFromUtc }
+            .first
+    }
+
+    /// Returns remote manifest entries known for `authority` (sorted newest effective date first).
+    public func availableCycles(for authority: AeroDataAuthority) -> [RemoteAeroManifestEntry] {
+        availableRemoteEntries[authority] ?? []
     }
 
     /// Resolves the active valid pack set at `utc` (`nil` for any expired, pending, or missing authority).
@@ -622,12 +825,14 @@ public final class AeroDataPackStore {
             disabledSeedAuthorities.insert(authority)
         }
         persistDownloadedPacks()
+        syncChartTileProxy()
         storeRevision &+= 1
     }
 
     /// Restores a bundled seed pack that was previously offloaded in-session.
     public func restoreBundledSeedIfPresent(for authority: AeroDataAuthority) {
         disabledSeedAuthorities.remove(authority)
+        syncChartTileProxy()
         storeRevision &+= 1
     }
 
@@ -655,61 +860,309 @@ public final class AeroDataPackStore {
             persistDownloadedPacks()
             storeRevision &+= 1
         }
+        var activeDates: [AeroDataAuthority: Set<String>] = [:]
+        for pack in retained where refUtc < pack.effectiveUntilUtc {
+            activeDates[pack.authority, default: []].insert(pack.effectiveDate)
+        }
+        AeroChartTileProxy.shared.pruneExpiredCaches(activeDatesByAuthority: activeDates)
+        syncChartTileProxy()
         return removedCount
     }
 
-    /// Polls the remote Flightbag / `v99n62` manifest, downloads missing `current` + `prefetch` cycles,
-    /// verifies `SHA-256` before atomic installation, and prunes expired cycles.
-    public func syncFromManifest(
+    /// Triggers a single-authority manifest sync (e.g. from a per-pack `Download` button).
+    public func syncAuthority(_ authority: AeroDataAuthority) async {
+        await syncFromManifest(onlyAuthorities: [authority])
+    }
+
+    /// Fetches the remote publishing manifest (without downloading cycle blobs) to update `availableRemoteEntries`.
+    public func refreshRemoteCatalog(
         primaryUrl: URL? = AeroDataPackStore.defaultPrimaryManifestUrl,
         fallbackUrl: URL? = AeroDataPackStore.defaultFallbackManifestUrl
     ) async {
-        syncState = .checkingManifest
-        let refUtc = effectiveReferenceUtc
-        let candidateUrls = [primaryUrl, fallbackUrl].compactMap { $0 }
-        guard !candidateUrls.isEmpty else {
-            syncState = .failed(message: "No manifest URL configured.")
+        _ = await fetchRemoteManifestCatalog(primaryUrl: primaryUrl, fallbackUrl: fallbackUrl)
+    }
+
+    /// Downloads a verified offline region of FAA 56-day chart tiles (`VFR Sectional`, `VFR TAC`,
+    /// `IFR Low`, or `IFR High`) bound to the current cycle's exact `09:01Z` expiry window.
+    public func downloadOfflineChartRegion(
+        for authority: AeroDataAuthority,
+        centerLat: Double,
+        centerLon: Double,
+        halfSpanDeg: Double = 1.5,
+        zooms: [Int]? = nil
+    ) async {
+        let targetZooms: [Int]
+        switch authority {
+        case .faaVfrSectional:
+            targetZooms = zooms ?? [7, 8, 9, 10, 11, 12]
+        case .faaVfrTerminal:
+            targetZooms = zooms ?? [10, 11, 12]
+        case .faaIfrLow:
+            targetZooms = zooms ?? [7, 8, 9, 10, 11]
+        case .faaIfrHigh:
+            targetZooms = zooms ?? [5, 6, 7, 8, 9]
+        case .faaNasrAirspace, .faaNasrWaypoints, .faaCifp, .faaDtpp:
+            syncState = .failed(message: "\(authority.title) requires AIRAC manifest archive download.")
             return
         }
 
-        var fetchedData: Data?
-        var lastError: String = "Manifest unreachable"
+        let cycle = AiracCycleGrid.current56DayChartCycle(at: effectiveReferenceUtc)
+        let hasActiveFullArchive = installedPacks.contains { pack in
+            pack.authority == authority
+                && pack.effectiveDate == cycle.effectiveDate
+                && pack.isFullArchive
+                && !(pack.isBundledSeed && disabledSeedAuthorities.contains(authority))
+                && FileManager.default.fileExists(atPath: pack.filePath)
+        }
 
-        for url in candidateUrls {
+        var createdSentinelPack: InstalledAeroPack?
+        var createdSentinelUrl: URL?
+        if !hasActiveFullArchive {
+            let cycleDir = storeRootDirectory
+                .appendingPathComponent(authority.rawValue, isDirectory: true)
+                .appendingPathComponent(cycle.effectiveDate, isDirectory: true)
             do {
-                var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15.0)
+                try FileManager.default.createDirectory(at: cycleDir, withIntermediateDirectories: true)
+                AeroChartTileProxy.markExcludedFromBackup(cycleDir)
+            } catch {
+                syncState = .failed(message: "Unable to create offline cache directory: \(error.localizedDescription)")
+                return
+            }
+
+            let sentinelUrl = cycleDir.appendingPathComponent("offline_tile_cache.json")
+            let meta: [String: Any] = [
+                "authority": authority.rawValue,
+                "airac": cycle.airacCode,
+                "effective_date": cycle.effectiveDate,
+                "expires_date": cycle.expiresDate,
+                "bounds": [-180.0, 16.63, -63.28, 71.97],
+            ]
+            guard let metaData = try? JSONSerialization.data(withJSONObject: meta, options: [.sortedKeys]) else {
+                syncState = .failed(message: "Failed to encode offline chart pack metadata.")
+                return
+            }
+            try? metaData.write(to: sentinelUrl, options: .atomic)
+            AeroChartTileProxy.markExcludedFromBackup(sentinelUrl)
+            let sha = (try? Self.computeFileSha256Hex(at: sentinelUrl)) ?? ""
+
+            let pack = InstalledAeroPack(
+                authority: authority,
+                airacCode: cycle.airacCode,
+                effectiveDate: cycle.effectiveDate,
+                expiresDate: cycle.expiresDate,
+                effectiveFromUtc: cycle.effectiveFromUtc,
+                effectiveUntilUtc: cycle.effectiveUntilUtc,
+                sha256Hex: sha,
+                sizeBytes: Int64(metaData.count),
+                minZoom: targetZooms.min() ?? 5,
+                maxZoom: targetZooms.max() ?? 12,
+                bounds: [-180.0, 16.63, -63.28, 71.97],
+                filePath: sentinelUrl.path,
+                isBundledSeed: false
+            )
+            installedPacks.removeAll { $0.id == pack.id && !$0.isBundledSeed && $0.isOfflineTileCacheSentinel }
+            installedPacks.append(pack)
+            disabledSeedAuthorities.remove(authority)
+            createdSentinelPack = pack
+            createdSentinelUrl = sentinelUrl
+        }
+
+        AeroChartTileProxy.shared.startIfNeeded()
+        syncChartTileProxy()
+
+        syncState = .downloading(authority: authority, fraction: 0.05)
+        let res = await AeroChartTileProxy.shared.precacheRegion(
+            authority: authority,
+            effectiveDate: cycle.effectiveDate,
+            minLat: centerLat - halfSpanDeg,
+            maxLat: centerLat + halfSpanDeg,
+            minLon: centerLon - halfSpanDeg,
+            maxLon: centerLon + halfSpanDeg,
+            zooms: targetZooms
+        ) { [weak self] done, total in
+            let frac = min(max(Double(done) / Double(max(total, 1)), 0.05), 0.98)
+            Task { @MainActor [weak self] in
+                self?.syncState = .downloading(authority: authority, fraction: frac)
+            }
+        }
+
+        if let sentinelPack = createdSentinelPack {
+            let stats = AeroChartTileProxy.shared.cacheStats(for: authority)
+            if let idx = installedPacks.firstIndex(where: { $0.id == sentinelPack.id && !$0.isBundledSeed && $0.isOfflineTileCacheSentinel }) {
+                installedPacks[idx].sizeBytes = max(stats.totalBytes, sentinelPack.sizeBytes)
+            }
+            if res.downloaded == 0 && res.skippedExisting == 0 && res.failed > 0 {
+                installedPacks.removeAll { $0.id == sentinelPack.id && !$0.isBundledSeed && $0.isOfflineTileCacheSentinel }
+                if let createdSentinelUrl {
+                    try? FileManager.default.removeItem(at: createdSentinelUrl)
+                }
+                persistDownloadedPacks()
+                syncChartTileProxy()
+                storeRevision &+= 1
+                syncState = .failed(message: "\(authority.title): Offline chart tile download failed (\(res.failed) tiles).")
+                return
+            }
+        }
+
+        persistDownloadedPacks()
+        syncChartTileProxy()
+        storeRevision &+= 1
+        if hasActiveFullArchive && res.downloaded == 0 && res.skippedExisting == 0 && res.failed > 0 {
+            syncState = .failed(message: "\(authority.title): Regional tile fill failed (\(res.failed) tiles); offline PMTiles archive remains active.")
+        } else {
+            syncState = .synced(
+                summary: "\(authority.title) cached +\(res.downloaded) tiles (\(res.skippedExisting) existing) for cycle \(cycle.effectiveDate).",
+                checkedAtUtc: Date()
+            )
+        }
+    }
+
+    /// Once per app launch, quietly brings every subscription up to date: products missing,
+    /// expired, or expiring within 7 days, and subscribed Sectional sheets of the current and the
+    /// next edition.
+    public func syncIfNeededInBackground() async {
+        guard !didAttemptLaunchSync else { return }
+        didAttemptLaunchSync = true
+        await refreshRemoteCatalog()
+        startSheetQueue(for: subscribedSheetsMissing())
+        let refUtc = effectiveReferenceUtc
+        let subscribed = subscriptions.products
+        let needsSync = subscribed.contains { auth in
+            switch validity(for: auth, at: refUtc) {
+            case .expiredInvalid, .notDownloaded:
+                return true
+            case .valid(let pack, let remaining, let hasPrefetchNext):
+                // A published next edition is fetched as soon as it is listed, not days before.
+                let nextListed = availableCycles(for: auth).contains { $0.effectiveOn > pack.effectiveDate }
+                return remaining < 7.0 * 86_400.0 || (!hasPrefetchNext && nextListed)
+            case .notYetEffective:
+                return false
+            }
+        }
+        guard needsSync else { return }
+        await syncFromManifest(onlyAuthorities: subscribed)
+    }
+
+    private func fetchRemoteManifestCatalog(
+        primaryUrl: URL?,
+        fallbackUrl: URL?
+    ) async -> (entries: [RemoteAeroManifestEntry], error: String?) {
+        var candidateUrls = [primaryUrl, fallbackUrl].compactMap { $0 }
+        for base in activeIpfsGatewayBaseUrls {
+            if let ipfsManifest = URL(string: "\(base)/\(Self.defaultIpfsManifestCid)"),
+               !candidateUrls.contains(ipfsManifest) {
+                candidateUrls.append(ipfsManifest)
+            }
+        }
+        guard !candidateUrls.isEmpty else {
+            return ([], "No manifest URL configured.")
+        }
+
+        var mergedEntries: [RemoteAeroManifestEntry] = []
+        var lastError: String = "Manifest unreachable"
+        var ipnsNames = Self.productIpnsNames
+
+        // Fetch primary/fallback AND first reachable IPFS manifest so both 28d releases and 56d charts appear.
+        var fetchedPrimary = false
+        var fetchedIpfs = false
+        for url in candidateUrls {
+            let isIpfsUrl = url.path.contains("/ipfs/")
+            if (isIpfsUrl && fetchedIpfs) || (!isIpfsUrl && fetchedPrimary) {
+                continue
+            }
+            do {
+                let isPrivateHost = Self.isLocalOrPrivateUrl(url)
+                var req = URLRequest(
+                    url: url,
+                    cachePolicy: .reloadIgnoringLocalCacheData,
+                    timeoutInterval: isPrivateHost ? 3.5 : 15.0
+                )
                 req.setValue("SokolyEFB/0.4 (AeroDataStore)", forHTTPHeaderField: "User-Agent")
                 let (data, resp) = try await URLSession.shared.data(for: req)
-                if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                    lastError = "HTTP \(http.statusCode) from \(url.host ?? url.absoluteString)"
-                    continue
+                if let http = resp as? HTTPURLResponse {
+                    if !(200...299).contains(http.statusCode) {
+                        lastError = "HTTP \(http.statusCode) from \(url.host ?? url.absoluteString)"
+                        continue
+                    }
+                    let mime = (http.mimeType ?? "").lowercased()
+                    if mime.contains("html") {
+                        lastError = "HTML gateway notice from \(url.host ?? url.absoluteString)"
+                        continue
+                    }
                 }
-                fetchedData = data
-                break
+                let decoded = Self.parseRemoteManifestEntries(data)
+                ipnsNames.merge(Self.parseIpnsNames(data)) { _, published in published }
+                if !decoded.isEmpty {
+                    Self.mergeManifestEntries(&mergedEntries, incoming: decoded)
+                    if isIpfsUrl { fetchedIpfs = true } else { fetchedPrimary = true }
+                    if fetchedPrimary && fetchedIpfs { break }
+                }
             } catch {
                 lastError = error.localizedDescription
             }
         }
 
-        guard let manifestBytes = fetchedData else {
-            syncState = .failed(message: "Offline / Manifest fetch failed: \(lastError)")
-            return
-        }
+        let ipnsEntries = await fetchIpnsProductManifests(
+            names: ipnsNames,
+            gateways: activeIpfsGatewayBaseUrls,
+            cacheDirectory: storeRootDirectory.appendingPathComponent("ipns-cache", isDirectory: true)
+        )
+        Self.mergeManifestEntries(&mergedEntries, incoming: ipnsEntries)
 
-        let entries = Self.parseRemoteManifestEntries(manifestBytes)
-        guard !entries.isEmpty else {
-            syncState = .failed(message: "Published manifest contained no readable cycle entries.")
+        if !mergedEntries.isEmpty {
+            for set in ChartSet.all {
+                listedChartSetMembers[set] = ChartSheets.sheets(in: mergedEntries, at: effectiveReferenceUtc, set: set)
+                upcomingChartSetMembers[set] = ChartSheets.upcomingSheets(in: mergedEntries, at: effectiveReferenceUtc, set: set)
+            }
+            var grouped: [AeroDataAuthority: [RemoteAeroManifestEntry]] = [:]
+            for entry in mergedEntries {
+                guard let auth = AeroDataAuthority.fromManifestSlug(entry.authority, fileName: entry.file ?? entry.url) else {
+                    continue
+                }
+                grouped[auth, default: []].append(entry)
+            }
+            for auth in grouped.keys {
+                grouped[auth]?.sort { $0.effectiveOn > $1.effectiveOn }
+            }
+            availableRemoteEntries = grouped
+            lastCatalogCheckUtc = Date()
+            return (mergedEntries, nil)
+        }
+        return ([], lastError)
+    }
+
+    /// Polls the remote Flightbag / `v99n62` manifest + pinned IPFS manifest, downloads missing `current` + `prefetch`
+    /// cycles, verifies `SHA-256` + archive headers before atomic installation, and prunes expired cycles.
+    public func syncFromManifest(
+        primaryUrl: URL? = AeroDataPackStore.defaultPrimaryManifestUrl,
+        fallbackUrl: URL? = AeroDataPackStore.defaultFallbackManifestUrl,
+        onlyAuthorities: Set<AeroDataAuthority>? = nil
+    ) async {
+        syncState = .checkingManifest
+        let refUtc = effectiveReferenceUtc
+        let (mergedEntries, fetchErr) = await fetchRemoteManifestCatalog(primaryUrl: primaryUrl, fallbackUrl: fallbackUrl)
+
+        guard !mergedEntries.isEmpty else {
+            syncState = .failed(message: "Offline / Manifest fetch failed: \(fetchErr ?? "Manifest unreachable")")
             return
         }
 
         var downloadedCount = 0
         var verifiedExistingCount = 0
+        var authorityErrors: [String] = []
+        var missingRemoteAuthorities: [AeroDataAuthority] = []
+        let targetAuthorities = AeroDataAuthority.allCases.filter { auth in
+            onlyAuthorities?.contains(auth) ?? true
+        }
 
-        for authority in AeroDataAuthority.allCases {
-            let matching = entries.filter {
+        for authority in targetAuthorities {
+            let matching = mergedEntries.filter {
                 AeroDataAuthority.fromManifestSlug($0.authority, fileName: $0.file ?? $0.url) == authority
             }
-            guard !matching.isEmpty else { continue }
+            guard !matching.isEmpty else {
+                missingRemoteAuthorities.append(authority)
+                continue
+            }
 
             let wanted = Self.selectCurrentAndPrefetch(entries: matching, at: refUtc)
             for remote in wanted {
@@ -722,36 +1175,86 @@ public final class AeroDataPackStore {
                     continue
                 }
                 do {
-                    syncState = .downloading(authority: authority, fraction: 0.05)
+                    syncState = .downloading(authority: authority, fraction: 0.02)
+                    activity.phases[.product(authority)] = .downloading(0)
                     let installed = try await downloadAndVerifyPack(
                         remote: remote,
                         authority: authority,
                         effectiveFrom: effFrom,
                         effectiveUntil: effUntil
                     )
-                    installedPacks.removeAll { $0.id == installed.id && !$0.isBundledSeed }
+                    installedPacks.removeAll {
+                        !$0.isBundledSeed && (
+                            $0.id == installed.id
+                                || ($0.authority == authority && $0.effectiveDate == remote.effectiveOn && $0.isOfflineTileCacheSentinel)
+                        )
+                    }
                     installedPacks.append(installed)
                     disabledSeedAuthorities.remove(authority)
                     downloadedCount += 1
+                    activity.phases[.product(authority)] = nil
                 } catch {
-                    syncState = .failed(message: "\(authority.title): \(error.localizedDescription)")
-                    persistDownloadedPacks()
-                    storeRevision &+= 1
-                    return
+                    authorityErrors.append("\(authority.title): \(error.localizedDescription)")
+                    activity.phases[.product(authority)] = .failed(error.localizedDescription)
                 }
             }
         }
 
         let pruned = pruneExpiredCycles(at: refUtc)
         persistDownloadedPacks()
+        syncChartTileProxy()
         storeRevision &+= 1
-        syncState = .synced(
-            summary: "Downloaded \(downloadedCount), verified \(verifiedExistingCount), pruned \(pruned).",
-            checkedAtUtc: Date()
-        )
+        if !authorityErrors.isEmpty && (downloadedCount == 0 && verifiedExistingCount == 0 || onlyAuthorities != nil) {
+            syncState = .failed(message: authorityErrors.joined(separator: " | "))
+        } else if !authorityErrors.isEmpty {
+            syncState = .failed(
+                message: "Downloaded \(downloadedCount), verified \(verifiedExistingCount); failed: \(authorityErrors.joined(separator: "; "))"
+            )
+        } else if let onlyAuthorities,
+                  !onlyAuthorities.isEmpty,
+                  downloadedCount == 0,
+                  verifiedExistingCount == 0,
+                  !missingRemoteAuthorities.isEmpty {
+            let names = missingRemoteAuthorities.map(\.title).joined(separator: ", ")
+            syncState = .failed(message: "\(names): No published package in remote manifest yet.")
+        } else {
+            syncState = .synced(
+                summary: "Downloaded \(downloadedCount), verified \(verifiedExistingCount), pruned \(pruned).",
+                checkedAtUtc: Date()
+            )
+        }
     }
 
     // MARK: - Internal Verification, Atomic Write & Seed Discovery
+
+    static func mergeManifestEntries(
+        _ base: inout [RemoteAeroManifestEntry],
+        incoming: [RemoteAeroManifestEntry]
+    ) {
+        for item in incoming {
+            let keyAuth = item.authority.lowercased()
+            let keySha = item.sha256.lowercased()
+            if let existingIdx = base.firstIndex(where: {
+                $0.authority.lowercased() == keyAuth
+                    && $0.effectiveOn == item.effectiveOn
+                    && $0.sha256.lowercased() == keySha
+            }) {
+                // Prefer the entry carrying IPFS CID / mirror metadata.
+                if (base[existingIdx].cid ?? "").isEmpty && !(item.cid ?? "").isEmpty {
+                    base[existingIdx] = item
+                }
+            } else {
+                base.append(item)
+            }
+        }
+    }
+
+    nonisolated static func isLocalOrPrivateUrl(_ url: URL) -> Bool {
+        let host = (url.host ?? "").lowercased()
+        if host.hasSuffix(".local") || host == "localhost" || host == "127.0.0.1" || host == "::1" { return true }
+        if host.hasPrefix("192.168.") || host.hasPrefix("10.") || host.hasPrefix("100.") { return true }
+        return false
+    }
 
     private func hasVerifiedInstalledPack(
         authority: AeroDataAuthority,
@@ -759,11 +1262,40 @@ public final class AeroDataPackStore {
         sha256Hex: String
     ) -> Bool {
         installedPacks.contains { pack in
-            pack.authority == authority
-                && pack.effectiveDate == effectiveDate
-                && pack.sha256Hex.caseInsensitiveCompare(sha256Hex) == .orderedSame
-                && FileManager.default.fileExists(atPath: pack.filePath)
+            guard pack.authority == authority,
+                  pack.effectiveDate == effectiveDate,
+                  pack.isFullArchive,
+                  !(pack.isBundledSeed && disabledSeedAuthorities.contains(authority)),
+                  pack.sha256Hex.caseInsensitiveCompare(sha256Hex) == .orderedSame,
+                  FileManager.default.fileExists(atPath: pack.filePath) else {
+                return false
+            }
+            if authority.isPmtilesArchive {
+                return PmtilesArchiveReader(filePath: pack.filePath) != nil
+            }
+            return true
         }
+    }
+
+    func buildCandidateDownloadUrls(for remote: RemoteAeroManifestEntry) -> [URL] {
+        var ordered: [URL] = []
+        func appendUnique(_ url: URL?) {
+            guard let url, !ordered.contains(url) else { return }
+            ordered.append(url)
+        }
+
+        // A content address is fetched from IPFS first; the Release URL and mirrors are the
+        // fallback. Every source is held to the manifest's SHA-256 alike.
+        if let cid = remote.cid?.trimmingCharacters(in: .whitespacesAndNewlines), !cid.isEmpty {
+            for base in activeIpfsGatewayBaseUrls {
+                appendUnique(URL(string: "\(base)/\(cid)"))
+            }
+        }
+        appendUnique(URL(string: remote.url))
+        for rawMirror in remote.mirrorUrls ?? [] {
+            appendUnique(URL(string: rawMirror))
+        }
+        return ordered
     }
 
     private func downloadAndVerifyPack(
@@ -772,14 +1304,7 @@ public final class AeroDataPackStore {
         effectiveFrom: Date,
         effectiveUntil: Date
     ) async throws -> InstalledAeroPack {
-        var urlsToTry: [URL] = []
-        if let primary = URL(string: remote.url) {
-            urlsToTry.append(primary)
-        }
-        if let cid = remote.cid, !cid.isEmpty,
-           let gateway = URL(string: "https://ipfs.io/ipfs/\(cid)") {
-            urlsToTry.append(gateway)
-        }
+        let urlsToTry = buildCandidateDownloadUrls(for: remote)
         guard !urlsToTry.isEmpty else {
             throw NSError(domain: "AeroDataStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid blob URL"])
         }
@@ -788,6 +1313,7 @@ public final class AeroDataPackStore {
             .appendingPathComponent(authority.rawValue, isDirectory: true)
             .appendingPathComponent(remote.effectiveOn, isDirectory: true)
         try FileManager.default.createDirectory(at: cycleDir, withIntermediateDirectories: true)
+        AeroChartTileProxy.markExcludedFromBackup(cycleDir)
 
         let destUrl = cycleDir.appendingPathComponent(authority.expectedFileName)
         let tmpUrl = cycleDir.appendingPathComponent("\(authority.expectedFileName).tmp")
@@ -795,21 +1321,34 @@ public final class AeroDataPackStore {
         var lastErr: Error?
         for candidateUrl in urlsToTry {
             do {
-                let (tempDownloadedUrl, resp) = try await URLSession.shared.download(from: candidateUrl)
-                if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                    throw NSError(
-                        domain: "AeroDataStore",
-                        code: http.statusCode,
-                        userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"]
-                    )
+                let isPrivate = Self.isLocalOrPrivateUrl(candidateUrl)
+                let config = URLSessionConfiguration.ephemeral
+                config.timeoutIntervalForRequest = isPrivate ? 15.0 : 30.0
+                config.timeoutIntervalForResource = 3600.0
+                let tempDownloadedUrl = try await AeroPackStreamDownloader.download(
+                    from: candidateUrl,
+                    configuration: config,
+                    expectedBytes: remote.bytes
+                ) { [weak self] fraction in
+                    Task { @MainActor [weak self] in
+                        self?.syncState = .downloading(authority: authority, fraction: 0.02 + fraction * 0.84)
+                        self?.activity.phases[.product(authority)] = .downloading(fraction)
+                    }
                 }
-                syncState = .downloading(authority: authority, fraction: 0.85)
+                syncState = .downloading(authority: authority, fraction: 0.90)
+                activity.phases[.product(authority)] = .verifying
                 if FileManager.default.fileExists(atPath: tmpUrl.path) {
                     try FileManager.default.removeItem(at: tmpUrl)
                 }
                 try FileManager.default.moveItem(at: tempDownloadedUrl, to: tmpUrl)
 
-                let computedSha = try Self.computeFileSha256Hex(at: tmpUrl)
+                let expectsPmtiles = authority.isPmtilesArchive
+                let (computedSha, validArchive) = try await Task.detached(priority: .utility) { () -> (String, Bool) in
+                    let sha = try AeroDataPackStore.computeFileSha256Hex(at: tmpUrl)
+                    let ok = expectsPmtiles ? (PmtilesArchiveReader(filePath: tmpUrl.path) != nil) : true
+                    return (sha, ok)
+                }.value
+
                 guard computedSha.caseInsensitiveCompare(remote.sha256) == .orderedSame else {
                     try? FileManager.default.removeItem(at: tmpUrl)
                     throw NSError(
@@ -820,11 +1359,27 @@ public final class AeroDataPackStore {
                         ]
                     )
                 }
+                guard validArchive else {
+                    try? FileManager.default.removeItem(at: tmpUrl)
+                    throw NSError(
+                        domain: "AeroDataStore",
+                        code: 4,
+                        userInfo: [
+                            NSLocalizedDescriptionKey: "Invalid PMTiles v3 header in downloaded \(authority.expectedFileName)",
+                        ]
+                    )
+                }
+                syncState = .downloading(authority: authority, fraction: 0.98)
 
                 if FileManager.default.fileExists(atPath: destUrl.path) {
                     try FileManager.default.removeItem(at: destUrl)
                 }
                 try FileManager.default.moveItem(at: tmpUrl, to: destUrl)
+                AeroChartTileProxy.markExcludedFromBackup(destUrl)
+                let sentinelUrl = cycleDir.appendingPathComponent("offline_tile_cache.json")
+                if FileManager.default.fileExists(atPath: sentinelUrl.path) {
+                    try? FileManager.default.removeItem(at: sentinelUrl)
+                }
 
                 let attrs = try? FileManager.default.attributesOfItem(atPath: destUrl.path)
                 let diskSize = (attrs?[.size] as? NSNumber)?.int64Value ?? remote.bytes
@@ -851,14 +1406,32 @@ public final class AeroDataPackStore {
         throw lastErr ?? NSError(domain: "AeroDataStore", code: 3, userInfo: [NSLocalizedDescriptionKey: "Download failed"])
     }
 
-    public static func computeFileSha256Hex(at url: URL) throws -> String {
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
+    nonisolated public static func computeFileSha256Hex(at url: URL) throws -> String {
+        let fd = Darwin.open(url.path, O_RDONLY)
+        guard fd >= 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .ENOENT)
+        }
+        defer { Darwin.close(fd) }
         var hasher = SHA256()
+        let chunkCapacity = 4 * 1024 * 1024
+        var buffer = [UInt8](repeating: 0, count: chunkCapacity)
         while true {
-            let chunk = try handle.read(upToCount: 1_048_576) ?? Data()
-            if chunk.isEmpty { break }
-            hasher.update(data: chunk)
+            let bytesRead = buffer.withUnsafeMutableBytes { rawBuf -> Int in
+                guard let base = rawBuf.baseAddress else { return -1 }
+                return Darwin.read(fd, base, chunkCapacity)
+            }
+            if bytesRead > 0 {
+                buffer.withUnsafeBytes { rawBuf in
+                    let slice = UnsafeRawBufferPointer(start: rawBuf.baseAddress, count: bytesRead)
+                    hasher.update(bufferPointer: slice)
+                }
+            } else if bytesRead == 0 {
+                break
+            } else if errno == EINTR {
+                continue
+            } else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
         }
         let digest = hasher.finalize()
         return digest.map { String(format: "%02x", $0) }.joined()
@@ -883,21 +1456,16 @@ public final class AeroDataPackStore {
         }
     }
 
-    private static func loadPersistedPacks(from indexUrl: URL) -> [InstalledAeroPack] {
-        guard let data = try? Data(contentsOf: indexUrl) else { return [] }
+    /// Entries of a manifest (`{"entries": [...]}` or a bare array). Each entry decodes on its
+    /// own, so one this build cannot read does not hide the rest.
+    nonisolated public static func parseRemoteManifestEntries(_ data: Data) -> [RemoteAeroManifestEntry] {
+        let root = try? JSONSerialization.jsonObject(with: data)
+        let items = ((root as? [String: Any])?["entries"] as? [Any]) ?? (root as? [Any]) ?? []
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([InstalledAeroPack].self, from: data)) ?? []
-    }
-
-    public static func parseRemoteManifestEntries(_ data: Data) -> [RemoteAeroManifestEntry] {
-        if let rootObj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-           let entriesArr = rootObj["entries"],
-           let entriesData = try? JSONSerialization.data(withJSONObject: entriesArr),
-           let decoded = try? JSONDecoder().decode([RemoteAeroManifestEntry].self, from: entriesData) {
-            return decoded
+        return items.compactMap { item in
+            guard let itemData = try? JSONSerialization.data(withJSONObject: item) else { return nil }
+            return try? decoder.decode(RemoteAeroManifestEntry.self, from: itemData)
         }
-        return (try? JSONDecoder().decode([RemoteAeroManifestEntry].self, from: data)) ?? []
     }
 
     private static func resolveEffectiveFrom(_ entry: RemoteAeroManifestEntry) -> Date? {
@@ -942,6 +1510,15 @@ public final class AeroDataPackStore {
 
     // MARK: - Bundled `Flightbag` Cycle Seed Loader
 
+    /// Repository `target/ipad-bundle-resources` directory resolved relative to `#filePath` for unit tests across any worktree.
+    nonisolated static var repoStagedResourcesDirectory: URL {
+        var u = URL(fileURLWithPath: #filePath)
+        for _ in 0..<7 {
+            u.deleteLastPathComponent()
+        }
+        return u.appendingPathComponent("target/ipad-bundle-resources", isDirectory: true)
+    }
+
     private static func locateResourceUrl(
         name: String,
         ext: String,
@@ -956,8 +1533,7 @@ public final class AeroDataPackStore {
         if let bundled = Bundle.main.url(forResource: name, withExtension: ext) {
             return bundled
         }
-        let devDir = URL(fileURLWithPath: "/Users/fangluo/FSgame-wt-vision-svs/target/ipad-bundle-resources")
-        let devCandidate = devDir.appendingPathComponent("\(name).\(ext)")
+        let devCandidate = repoStagedResourcesDirectory.appendingPathComponent("\(name).\(ext)")
         if FileManager.default.fileExists(atPath: devCandidate.path) {
             return devCandidate
         }
@@ -1183,3 +1759,4 @@ public final class AeroDataPackStore {
         return packs
     }
 }
+

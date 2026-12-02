@@ -246,15 +246,21 @@ fn non_earth_flight_plan(body: PlanetaryBodyId) -> (f64, f64, &'static str, Acti
         ident: a.0.to_owned(),
         latitude_deg: a.1,
         longitude_deg: a.2,
+        has_coords: true,
+        altitude_constraint: None,
     };
     let w1 = RouteWaypoint {
         ident: b.0.to_owned(),
         latitude_deg: b.1,
         longitude_deg: b.2,
+        has_coords: true,
+        altitude_constraint: None,
     };
     let route = ActiveRoute {
         waypoints: vec![w0.clone(), w1.clone()],
-        active_leg: Some((w0, w1)),
+        active_leg: Some((w0, w1.clone())),
+        direct_to: Some(w1),
+        ..ActiveRoute::default()
     };
     (lat, lon, callsign, route)
 }
@@ -411,11 +417,15 @@ fn write_full_sim_ownship(
         ident: from_wp.0.to_owned(),
         latitude_deg: from_wp.1,
         longitude_deg: from_wp.2,
+        has_coords: true,
+        altitude_constraint: None,
     };
     let w1 = RouteWaypoint {
         ident: to_wp.0.to_owned(),
         latitude_deg: to_wp.1,
         longitude_deg: to_wp.2,
+        has_coords: true,
+        altitude_constraint: None,
     };
     *ownship = OwnshipState {
         latitude_deg: Some(lat_deg),
@@ -442,7 +452,9 @@ fn write_full_sim_ownship(
         }),
         route: ActiveRoute {
             waypoints: vec![w0.clone(), w1.clone()],
-            active_leg: Some((w0, w1)),
+            active_leg: Some((w0, w1.clone())),
+            direct_to: Some(w1),
+            ..ActiveRoute::default()
         },
         clock,
     };

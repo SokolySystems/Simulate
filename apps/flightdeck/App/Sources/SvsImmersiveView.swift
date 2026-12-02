@@ -66,11 +66,30 @@ struct SvsImmersiveView: View {
         let nowSec = CACurrentMediaTime()
         if worldTracking.state == .running,
            let anchor = worldTracking.queryDeviceAnchor(atTimestamp: nowSec) {
-            let euler = Self.extractHeadEulerRadians(from: anchor.originFromAnchorTransform)
-            controller.updateHeadPose(yawRad: euler.yaw, pitchRad: euler.pitch, rollRad: euler.roll)
+            let m = anchor.originFromAnchorTransform
+            sceneBuilder.cockpitEyePositionM = SIMD3<Float>(m.columns.3.x, m.columns.3.y, m.columns.3.z)
+            let euler = Self.extractHeadEulerRadians(from: m)
+            controller.rawHeadYawRad = euler.yaw
+            let hasLiveRotation = abs(euler.yaw) > 0.001 || abs(euler.pitch) > 0.001 || abs(euler.roll) > 0.001
+            if hasLiveRotation || !ProcessInfo.processInfo.arguments.contains("--head-yaw-deg") {
+                controller.updateHeadPose(
+                    yawRad: euler.yaw - controller.cockpitBoresightYawRad,
+                    pitchRad: euler.pitch,
+                    rollRad: euler.roll
+                )
+            }
         }
         if let frame = controller.stepFrame(nowMs: UInt64(max(nowSec * 1000.0, 0))) {
-            sceneBuilder.update(with: frame, designatedTrackId: controller.designatedTrackId)
+            sceneBuilder.update(
+                with: frame,
+                designatedTrackId: controller.designatedTrackId,
+                headPose: controller.headPose,
+                declutterMode: controller.xrDeclutterMode,
+                showAltitudeStems: controller.showCoAltitudeStems,
+                showOffAxisCues: controller.showOffAxisTargetCues,
+                xrFrameMode: controller.xrReferenceFrameMode,
+                boresightYawRad: controller.cockpitBoresightYawRad
+            )
         }
     }
 

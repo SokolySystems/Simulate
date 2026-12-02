@@ -1,28 +1,30 @@
 import Foundation
 import Network
+#if os(iOS)
+@preconcurrency import ExternalAccessory
+#endif
 
 /// TCP client connecting to an `avionics-link` Connext bridge or cockpit Wi-Fi relay.
-///
-/// Mirrors `avionics-link`'s `AccessoryLink` streaming byte-pipe contract:
-/// incoming stream bytes are delivered verbatim to `FlightDeckSession`, while outbound
-/// `0x02` handshake/keepalive and `FPN/RP` route-poll frames are flushed back onto the link.
-/// (Direct iPadOS Lightning/USB-C `ExternalAccessory` attachment is deferred alongside the iPad UI.)
 public final class ConnextTcpClient: @unchecked Sendable {
     private let queue = DispatchQueue(label: "sim.flightdeck.connext.tcp")
     private var connection: NWConnection?
     private let onStateChange: @Sendable (Bool, String) -> Void
+    private let onResetSession: @Sendable () -> Void
     private let onBytes: @Sendable (Data) -> Void
 
     public init(
         onStateChange: @escaping @Sendable (Bool, String) -> Void,
+        onResetSession: @escaping @Sendable () -> Void = {},
         onBytes: @escaping @Sendable (Data) -> Void
     ) {
         self.onStateChange = onStateChange
+        self.onResetSession = onResetSession
         self.onBytes = onBytes
     }
 
     public func connect(host: String, port: UInt16) {
         disconnect()
+        onResetSession()
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
             onStateChange(false, "Invalid TCP port \(port)")
             return
@@ -54,8 +56,12 @@ public final class ConnextTcpClient: @unchecked Sendable {
     }
 
     public func disconnect() {
+        let hadConnection = (connection != nil)
         connection?.cancel()
         connection = nil
+        if hadConnection {
+            onResetSession()
+        }
     }
 
     private func receiveLoop(on conn: NWConnection) {
@@ -134,3 +140,376 @@ public final class Gdl90UdpListener: @unchecked Sendable {
         }
     }
 }
+
+/// Community / Internet ADS-B poller (`adsb.lol` primary + `airplanes.live` fallback) feeding
+/// `world-surveillance` (`DeliveryPath::NetworkProvider`) at a polite `3.5 s` cadence.
+public final class InternetAdsbPoller: @unchecked Sendable {
+    private let session: URLSession
+    private var pollTask: Task<Void, Never>?
+    private let lock = NSLock()
+    private var centerLatDeg: Double = 40.6925
+    private var centerLonDeg: Double = -74.1687
+    private var radiusNm: Int = 60
+    private var useFallbackProvider: Bool = false
+    private var consecutivePrimaryFailures: Int = 0
+    private let onStatus: @Sendable (String) -> Void
+    private let onJsonPayload: @Sendable (Data) -> Void
+
+    public init(
+        onStatus: @escaping @Sendable (String) -> Void,
+        onJsonPayload: @escaping @Sendable (Data) -> Void
+    ) {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 4.5
+        cfg.timeoutIntervalForResource = 6.0
+        cfg.waitsForConnectivity = false
+        self.session = URLSession(configuration: cfg)
+        self.onStatus = onStatus
+        self.onJsonPayload = onJsonPayload
+    }
+
+    public func updateQueryCenter(latitudeDeg: Double, longitudeDeg: Double, radiusNm: Int) {
+        guard latitudeDeg.isFinite, longitudeDeg.isFinite else { return }
+        lock.lock()
+        self.centerLatDeg = min(max(latitudeDeg, -89.9), 89.9)
+        self.centerLonDeg = min(max(longitudeDeg, -180.0), 180.0)
+        self.radiusNm = min(max(radiusNm, 15), 250)
+        lock.unlock()
+    }
+
+    public func start() {
+        stop()
+        pollTask = Task.detached(priority: .utility) { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.fetchOnce()
+                try? await Task.sleep(nanoseconds: 3_500_000_000)
+            }
+        }
+    }
+
+    public func stop() {
+        pollTask?.cancel()
+        pollTask = nil
+    }
+
+    private func snapshotQuery() -> (lat: Double, lon: Double, radius: Int, fallback: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (centerLatDeg, centerLonDeg, radiusNm, useFallbackProvider)
+    }
+
+    private func recordPrimaryOutcome(succeeded: Bool, switchedToFallback: Bool) {
+        lock.lock()
+        if succeeded && !switchedToFallback {
+            consecutivePrimaryFailures = 0
+        } else if switchedToFallback {
+            consecutivePrimaryFailures += 1
+            if consecutivePrimaryFailures >= 2 {
+                useFallbackProvider.toggle()
+                consecutivePrimaryFailures = 0
+            }
+        }
+        lock.unlock()
+    }
+
+    private func fetchOnce() async {
+        let q = snapshotQuery()
+        let latStr = String(format: "%.4f", q.lat)
+        let lonStr = String(format: "%.4f", q.lon)
+        let primaryHost = q.fallback ? "api.airplanes.live" : "api.adsb.lol"
+        let secondaryHost = q.fallback ? "api.adsb.lol" : "api.airplanes.live"
+
+        for (attemptIdx, host) in [primaryHost, secondaryHost].enumerated() {
+            guard let url = URL(string: "https://\(host)/v2/point/\(latStr)/\(lonStr)/\(q.radius)") else {
+                continue
+            }
+            var req = URLRequest(url: url)
+            req.setValue("SokolyEFB/0.3", forHTTPHeaderField: "User-Agent")
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            do {
+                let (data, resp) = try await session.data(for: req)
+                if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode), !data.isEmpty {
+                    recordPrimaryOutcome(succeeded: attemptIdx == 0, switchedToFallback: attemptIdx == 1)
+                    onStatus("Internet ADS-B (\(host) · \(q.radius) NM)")
+                    onJsonPayload(data)
+                    return
+                }
+            } catch {
+                continue
+            }
+        }
+        onStatus("Internet ADS-B offline / unreachable")
+    }
+}
+
+/// Direct iPadOS `ExternalAccessory` (`EASession`) transport for installed Garmin panels
+/// (`Flight Stream 210`, `GPS 175`, `GNX 375`, `GTN Xi`, `GTX 345`) over `com.garmin.connext`.
+@MainActor
+public final class GarminAccessoryClient: NSObject {
+    public private(set) var protocolIdentifier: String
+    public private(set) var isConnected: Bool = false
+    public private(set) var accessoryName: String = ""
+    private let onStateChange: (Bool, String) -> Void
+    private let onResetSession: () -> Void
+    private let onBytes: (Data) -> Void
+
+    #if os(iOS)
+    private let manager = EAAccessoryManager.shared()
+    private var accessory: EAAccessory?
+    private var session: EASession?
+    private var pendingWrites: [(data: Data, offset: Int)] = []
+    private var inputOpen: Bool = false
+    private var outputOpen: Bool = false
+    private var isRunning: Bool = false
+    private var observersRegistered: Bool = false
+    private var reconnectTimer: Timer?
+    #endif
+
+    public init(
+        protocolIdentifier: String = "com.garmin.connext",
+        onStateChange: @escaping (Bool, String) -> Void,
+        onResetSession: @escaping () -> Void = {},
+        onBytes: @escaping (Data) -> Void
+    ) {
+        self.protocolIdentifier = protocolIdentifier
+        self.onStateChange = onStateChange
+        self.onResetSession = onResetSession
+        self.onBytes = onBytes
+        super.init()
+    }
+
+    /// Names and advertised protocol identifiers of currently attached/paired iOS accessories.
+    public var visibleAccessories: [String] {
+        #if os(iOS)
+        manager.connectedAccessories.map { acc in
+            "\(acc.name) [\(acc.protocolStrings.joined(separator: ", "))]"
+        }
+        #else
+        []
+        #endif
+    }
+
+    public func setProtocolIdentifier(_ proto: String) {
+        let cleaned = proto.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, cleaned != protocolIdentifier else { return }
+        #if os(iOS)
+        let restart = isRunning
+        stop()
+        protocolIdentifier = cleaned
+        if restart {
+            start()
+        }
+        #else
+        protocolIdentifier = cleaned
+        #endif
+    }
+
+    public func start() {
+        #if os(iOS)
+        guard !isRunning else { return }
+        isRunning = true
+        if !observersRegistered {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(accessoryConnected(_:)),
+                name: .EAAccessoryDidConnect,
+                object: nil
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(accessoryDisconnected(_:)),
+                name: .EAAccessoryDidDisconnect,
+                object: nil
+            )
+            manager.registerForLocalNotifications()
+            observersRegistered = true
+        }
+        connectAvailableAccessory()
+        #else
+        onStateChange(false, "ExternalAccessory only available on iPadOS")
+        #endif
+    }
+
+    public func stop() {
+        #if os(iOS)
+        isRunning = false
+        reconnectTimer?.invalidate()
+        reconnectTimer = nil
+        closeSession()
+        if observersRegistered {
+            manager.unregisterForLocalNotifications()
+            NotificationCenter.default.removeObserver(self)
+            observersRegistered = false
+        }
+        isConnected = false
+        accessoryName = ""
+        onStateChange(false, "Garmin ExternalAccessory stopped")
+        #endif
+    }
+
+    public func send(_ packets: [[UInt8]]) {
+        #if os(iOS)
+        guard !packets.isEmpty else { return }
+        for pkt in packets where !pkt.isEmpty {
+            pendingWrites.append((Data(pkt), 0))
+        }
+        flushWrites()
+        #endif
+    }
+
+    #if os(iOS)
+    @objc private func accessoryConnected(_ notification: Notification) {
+        connectAvailableAccessory()
+    }
+
+    @objc private func accessoryDisconnected(_ notification: Notification) {
+        guard let disconnected = notification.userInfo?[EAAccessoryKey] as? EAAccessory,
+              disconnected.connectionID == accessory?.connectionID else {
+            return
+        }
+        closeSession()
+        isConnected = false
+        accessoryName = ""
+        onStateChange(false, "Waiting for Garmin accessory (\(protocolIdentifier))")
+        connectAvailableAccessory()
+    }
+
+    private func connectAvailableAccessory() {
+        guard isRunning, session == nil else { return }
+        guard let found = manager.connectedAccessories.first(where: {
+            $0.protocolStrings.contains(protocolIdentifier)
+        }) else {
+            onStateChange(false, "Waiting for Garmin panel (\(protocolIdentifier))")
+            return
+        }
+        onResetSession()
+        guard let opened = EASession(accessory: found, forProtocol: protocolIdentifier) else {
+            onStateChange(false, "EASession rejected for \(found.name)")
+            return
+        }
+        self.accessory = found
+        self.session = opened
+        found.delegate = self
+        opened.inputStream?.delegate = self
+        opened.inputStream?.schedule(in: .main, forMode: .common)
+        opened.outputStream?.delegate = self
+        opened.outputStream?.schedule(in: .main, forMode: .common)
+        opened.inputStream?.open()
+        opened.outputStream?.open()
+        accessoryName = found.name
+        onStateChange(false, "Opening \(found.name)...")
+    }
+
+    private func closeSession() {
+        let hadSession = (session != nil || accessory != nil)
+        session?.inputStream?.close()
+        session?.outputStream?.close()
+        session?.inputStream?.remove(from: .main, forMode: .common)
+        session?.outputStream?.remove(from: .main, forMode: .common)
+        session = nil
+        accessory = nil
+        pendingWrites.removeAll(keepingCapacity: false)
+        inputOpen = false
+        outputOpen = false
+        if hadSession {
+            onResetSession()
+        }
+    }
+
+    private func markConnectedIfReady() {
+        if !isConnected, inputOpen, outputOpen {
+            isConnected = true
+            onStateChange(true, "Connected to \(accessoryName)")
+            flushWrites()
+        }
+    }
+
+    private func readAvailableBytes(_ input: InputStream) {
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while input.hasBytesAvailable {
+            let n = input.read(&buffer, maxLength: buffer.count)
+            guard n > 0 else {
+                if n < 0 { handleStreamFailure(input.streamError) }
+                return
+            }
+            onBytes(Data(buffer.prefix(n)))
+        }
+    }
+
+    private func flushWrites() {
+        guard let output = session?.outputStream, output.hasSpaceAvailable else { return }
+        while output.hasSpaceAvailable, !pendingWrites.isEmpty {
+            var item = pendingWrites.removeFirst()
+            let written: Int = item.data.withUnsafeBytes { rawBuf in
+                guard let base = rawBuf.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+                return output.write(base.advanced(by: item.offset), maxLength: item.data.count - item.offset)
+            }
+            guard written > 0 else {
+                pendingWrites.insert(item, at: 0)
+                if written < 0 { handleStreamFailure(output.streamError) }
+                return
+            }
+            item.offset += written
+            if item.offset < item.data.count {
+                pendingWrites.insert(item, at: 0)
+                return
+            }
+        }
+    }
+
+    private func handleStreamFailure(_ error: (any Error)?) {
+        let msg = error?.localizedDescription ?? "Garmin stream closed"
+        closeSession()
+        isConnected = false
+        onStateChange(false, msg)
+        guard isRunning else { return }
+        reconnectTimer?.invalidate()
+        reconnectTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.connectAvailableAccessory()
+            }
+        }
+    }
+    #endif
+}
+
+#if os(iOS)
+extension GarminAccessoryClient: @preconcurrency StreamDelegate {
+    public func stream(_ aStream: Stream, handle eventCode: Stream.Event) {
+        switch eventCode {
+        case .openCompleted:
+            if aStream === session?.inputStream { inputOpen = true }
+            if aStream === session?.outputStream { outputOpen = true }
+            markConnectedIfReady()
+        case .hasBytesAvailable:
+            if aStream === session?.inputStream {
+                inputOpen = true
+                markConnectedIfReady()
+            }
+            if let input = aStream as? InputStream {
+                readAvailableBytes(input)
+            }
+        case .hasSpaceAvailable:
+            if aStream === session?.outputStream {
+                outputOpen = true
+                markConnectedIfReady()
+            }
+            flushWrites()
+        case .errorOccurred, .endEncountered:
+            handleStreamFailure(aStream.streamError)
+        default:
+            break
+        }
+    }
+}
+
+extension GarminAccessoryClient: @preconcurrency EAAccessoryDelegate {
+    public func accessoryDidDisconnect(_ accessory: EAAccessory) {
+        closeSession()
+        isConnected = false
+        accessoryName = ""
+        onStateChange(false, "Garmin panel disconnected")
+    }
+}
+#endif

@@ -18,12 +18,24 @@ struct PadRouteFlowEditor: View {
     var initialDraftQuery: String = ""
     var onInspectPlate: ((PresentedPlateRequest) -> Void)? = nil
     var onPinnedPlateToMap: ((PinnedMapPlate) -> Void)? = nil
+    var onInspectWaypointDetails: ((NavigationPoint) -> Void)? = nil
+    var onFocusAirportProcedures: ((String) -> Void)? = nil
 
     @State private var draftToken: String = ""
     @State private var didSeedInitialQuery: Bool = false
     @State private var selectedBubbleIndex: Int?
+    @State private var insertionIndex: Int = Int.max
+    @State private var highlightedMatchIndex: Int = 0
+    @State private var userNavigatedMatches: Bool = false
     @State private var statusMessage: String?
     @State private var statusIsWarning: Bool = false
+    @State private var isFplFileImporterPresented: Bool = false
+    @State private var editedWaypointItem: EditedRouteWaypointItem?
+    @State private var isInlineEditExpanded: Bool = false
+
+    private var effectiveInsertionIndex: Int {
+        min(max(insertionIndex, 0), controller.flightPlanWaypoints.count)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -37,45 +49,102 @@ struct PadRouteFlowEditor: View {
                 waypoints: controller.flightPlanWaypoints,
                 activeWaypointIndex: controller.activeWaypointIndex,
                 selectedBubbleIndex: $selectedBubbleIndex,
+                insertionIndex: $insertionIndex,
                 draftToken: $draftToken,
                 onReorder: { reordered in
                     controller.replaceFlightPlanWaypoints(reordered)
                     selectedBubbleIndex = nil
+                    if insertionIndex != Int.max {
+                        insertionIndex = min(max(insertionIndex, 0), reordered.count)
+                        if insertionIndex >= reordered.count {
+                            insertionIndex = Int.max
+                        }
+                    }
                     statusMessage = nil
                 },
                 onDeleteAt: { index in
                     guard index >= 0, index < controller.flightPlanWaypoints.count else { return }
-                    let removed = controller.flightPlanWaypoints[index].ident
                     controller.removeFlightPlanWaypoint(at: index)
                     selectedBubbleIndex = nil
+                    if insertionIndex != Int.max {
+                        if index < insertionIndex {
+                            insertionIndex = max(0, insertionIndex - 1)
+                        }
+                        if insertionIndex >= controller.flightPlanWaypoints.count {
+                            insertionIndex = Int.max
+                        }
+                    }
                     statusIsWarning = false
-                    statusMessage = "Removed \(removed)"
+                    statusMessage = nil
                 },
                 onCommitTokens: { tokens in
                     commitAsciiTokens(tokens)
                 },
+                onArrowUp: {
+                    if stepAutocompleteHighlight(delta: -1) {
+                        return true
+                    }
+                    if draftToken.isEmpty {
+                        selectedBubbleIndex = nil
+                        insertionIndex = 0
+                        return true
+                    }
+                    return false
+                },
+                onArrowDown: {
+                    if stepAutocompleteHighlight(delta: 1) {
+                        return true
+                    }
+                    if draftToken.isEmpty {
+                        selectedBubbleIndex = nil
+                        insertionIndex = Int.max
+                        return true
+                    }
+                    return false
+                },
+                onTabComplete: {
+                    handleTabCompletion()
+                },
+                onReturnKey: {
+                    handleReturnCompletion()
+                },
+                onEscapeKey: {
+                    handleEscapeKey()
+                },
+                onUndoRoute: {
+                    selectedBubbleIndex = nil
+                    isInlineEditExpanded = false
+                    if controller.undoFlightPlanEdit() {
+                        statusIsWarning = false
+                        statusMessage = nil
+                    }
+                },
+                onRedoRoute: {
+                    selectedBubbleIndex = nil
+                    isInlineEditExpanded = false
+                    if controller.redoFlightPlanEdit() {
+                        statusIsWarning = false
+                        statusMessage = nil
+                    }
+                },
                 onRejectNonAscii: {
                     statusIsWarning = true
-                    statusMessage = "ASCII only: enter ICAO/FAA identifiers or LAT/LON (A-Z, 0-9, ./+-)."
+                    statusMessage = "ASCII only: enter ICAO/FAA IDs, LAT/LON, or @altitude (e.g. 47N@2000', 47N@>=2000)."
                 }
             )
             .background(
-                PadTheme.background,
+                PadFplPalette.surfaceWell,
                 in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(PadTheme.separator, lineWidth: 1)
             )
 
             if let msg = statusMessage {
                 HStack(spacing: 6) {
                     Image(systemName: statusIsWarning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                         .font(.caption2)
-                        .foregroundStyle(statusIsWarning ? PadTheme.caution : PadTheme.active)
+                        .foregroundStyle(statusIsWarning ? PadFplPalette.pastLeg : PadFplPalette.confirmed)
                     Text(msg)
                         .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(statusIsWarning ? PadTheme.caution : PadTheme.label)
+                        .foregroundStyle(statusIsWarning ? PadFplPalette.pastLeg : .secondary)
                     Spacer(minLength: 0)
                 }
             }
@@ -92,7 +161,7 @@ struct PadRouteFlowEditor: View {
             }
         }
         .padding(12)
-        .cockpitRaisedCard(cornerRadius: 14)
+        .padSheetSectionSurface(cornerRadius: 16)
         .onAppear {
             if !didSeedInitialQuery, !initialDraftQuery.isEmpty {
                 didSeedInitialQuery = true
@@ -101,30 +170,58 @@ struct PadRouteFlowEditor: View {
                 }
             }
         }
+        .onChange(of: draftToken) { _, _ in
+            highlightedMatchIndex = 0
+            userNavigatedMatches = false
+        }
+        .fileImporter(
+            isPresented: $isFplFileImporterPresented,
+            allowedContentTypes: [
+                UTType(filenameExtension: "fpl") ?? .xml,
+                UTType(filenameExtension: "gpx") ?? .xml,
+                .xml,
+                .plainText,
+            ],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                selectedBubbleIndex = nil
+                insertionIndex = Int.max
+                let imported = controller.importExternalFlightPlan(from: url)
+                statusIsWarning = !imported.succeeded
+                statusMessage = imported.message
+            case .failure(let err):
+                statusIsWarning = true
+                statusMessage = "Import cancelled: \(err.localizedDescription)"
+            }
+        }
+        .sheet(item: $editedWaypointItem) { item in
+            PadWaypointRouteEditSheet(controller: controller, waypointIndex: item.index)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
     }
 
     private var expiredNavdataBanner: some View {
         let validity = controller.earthNavdataValidity
         return HStack(spacing: 8) {
             Image(systemName: "xmark.octagon.fill")
-                .foregroundStyle(PadTheme.warning)
+                .foregroundStyle(PadFplPalette.destructive)
             VStack(alignment: .leading, spacing: 1) {
                 Text("NAVIGATION DATABASE INVALID (\(validity.badgeText))")
                     .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
-                    .foregroundStyle(PadTheme.warning)
+                    .foregroundStyle(PadFplPalette.destructive)
                 Text(validity.detailNote)
                     .font(.system(size: 9.5))
-                    .foregroundStyle(PadTheme.label)
+                    .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(PadTheme.warning.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(PadTheme.warning.opacity(0.55), lineWidth: 1)
-        )
+        .background(PadFplPalette.destructive.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var headerRow: some View {
@@ -134,7 +231,7 @@ struct PadRouteFlowEditor: View {
         return HStack(spacing: 8) {
             Label("Flight Plan Route", systemImage: "point.bottomleft.forward.to.arrow.triangle.scurvepath.fill")
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(PadTheme.value)
+                .foregroundStyle(.primary)
 
             Spacer()
 
@@ -143,179 +240,557 @@ struct PadRouteFlowEditor: View {
                     .font(.caption.monospaced().bold())
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(PadTheme.control, in: Capsule())
-                    .overlay(Capsule().strokeBorder(PadTheme.separator, lineWidth: 1))
-                    .foregroundStyle(PadTheme.value)
+                    .background(PadFplPalette.surfaceWell, in: Capsule())
+                    .foregroundStyle(.primary)
             }
+
+            if controller.primaryBody == .earth {
+                panelSyncMenu(isEmpty: isEmpty)
+            }
+
+            Button {
+                selectedBubbleIndex = nil
+                isInlineEditExpanded = false
+                if controller.undoFlightPlanEdit() {
+                    if insertionIndex != Int.max && insertionIndex >= controller.flightPlanWaypoints.count {
+                        insertionIndex = Int.max
+                    }
+                    statusIsWarning = false
+                    statusMessage = nil
+                }
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+            }
+            .disabled(!controller.canUndoFlightPlan)
+            .font(.caption.weight(.semibold))
+            .buttonStyle(.bordered)
+            .tint(.secondary)
+            .controlSize(.mini)
+            .accessibilityLabel("Undo Route Edit")
+
+            Button {
+                selectedBubbleIndex = nil
+                isInlineEditExpanded = false
+                if controller.redoFlightPlanEdit() {
+                    if insertionIndex != Int.max && insertionIndex >= controller.flightPlanWaypoints.count {
+                        insertionIndex = Int.max
+                    }
+                    statusIsWarning = false
+                    statusMessage = nil
+                }
+            } label: {
+                Image(systemName: "arrow.uturn.forward")
+            }
+            .disabled(!controller.canRedoFlightPlan)
+            .font(.caption.weight(.semibold))
+            .buttonStyle(.bordered)
+            .tint(.secondary)
+            .controlSize(.mini)
+            .accessibilityLabel("Redo Route Edit")
 
             // Permanently mounted action buttons (`.disabled` instead of conditional removal mid-tap).
             Button("Reverse") {
                 selectedBubbleIndex = nil
                 controller.replaceFlightPlanWaypoints(controller.flightPlanWaypoints.reversed())
+                if insertionIndex != Int.max && insertionIndex >= controller.flightPlanWaypoints.count {
+                    insertionIndex = Int.max
+                }
             }
             .disabled(!canReverse)
             .font(.caption.weight(.semibold))
             .buttonStyle(.bordered)
-            .tint(PadTheme.label)
+            .tint(.secondary)
             .controlSize(.mini)
 
             Button("Clear") {
                 selectedBubbleIndex = nil
+                insertionIndex = Int.max
                 draftToken = ""
                 statusIsWarning = false
-                statusMessage = "Route cleared"
+                statusMessage = nil
                 controller.clearFlightPlan()
             }
             .disabled(isEmpty)
             .font(.caption.weight(.semibold))
             .buttonStyle(.bordered)
-            .tint(PadTheme.label)
+            .tint(isEmpty ? .secondary : PadFplPalette.destructive)
             .controlSize(.mini)
         }
     }
 
-    private func selectedBubbleInspector(index: Int, waypoint: FlightPlanWaypoint) -> some View {
-        let isActive = (index == controller.activeWaypointIndex)
-        return HStack(spacing: 8) {
-            Image(systemName: waypoint.kind.symbolName)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(isActive ? PadTheme.plan : PadTheme.value)
-                .frame(width: 22)
+    private func panelSyncMenu(isEmpty: Bool) -> some View {
+        let st = controller.panelStatus
+        let panelConnected = controller.isGarminAccessoryConnected || controller.isConnextConnected
+        let modelLabel = st.panelModel.isEmpty ? "Garmin Panel" : st.panelModel
+        let menuTint = panelConnected ? PadFplPalette.confirmed : PadFplPalette.plannedRoute
 
-            if !waypoint.kind.badge.isEmpty {
-                Text(waypoint.kind.badge)
-                    .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(PadTheme.control, in: Capsule())
-                    .foregroundStyle(PadTheme.label)
-            }
+        return Menu {
+            Section("ForeFlight & Garmin File / Link Exchange") {
+                Button {
+                    isFplFileImporterPresented = true
+                } label: {
+                    Label("Import ForeFlight / Garmin (.fpl, .gpx)…", systemImage: "doc.badge.plus")
+                }
 
-            if !waypoint.airwayOrProcedureTag.isEmpty {
-                Text(waypoint.airwayOrProcedureTag)
-                    .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(PadTheme.control, in: Capsule())
-                    .foregroundStyle(PadTheme.label)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(waypoint.name == waypoint.ident ? waypoint.ident : "\(waypoint.ident) · \(waypoint.name)")
-                    .font(.caption.monospaced().bold())
-                    .foregroundStyle(PadTheme.value)
-                    .lineLimit(1)
-                Text(
-                    String(
-                        format: "%.4f°, %.4f°%@%@",
-                        waypoint.latitudeDeg,
-                        waypoint.longitudeDeg,
-                        waypoint.region.isEmpty ? "" : " · \(waypoint.region)",
-                        waypoint.altitudeConstraintTag.isEmpty ? "" : " · \(waypoint.altitudeConstraintTag)"
-                    )
-                )
-                .font(.system(size: 9.5, design: .monospaced))
-                .foregroundStyle(PadTheme.label)
-            }
-
-            Spacer(minLength: 4)
-
-            if waypoint.kind == .airport,
-               controller.primaryBody == .earth {
-                let aptPlates = controller.availablePlates(forAirport: waypoint.ident)
-                if !aptPlates.isEmpty {
-                    Menu {
-                        Section("\(waypoint.ident) Plates on Map") {
-                            ForEach(aptPlates.filter(\.supportsMapOverlay)) { plate in
-                                Button {
-                                    if let pinned = controller.pinPlateToMap(plate) {
-                                        onPinnedPlateToMap?(pinned)
-                                    }
-                                } label: {
-                                    Label(plate.title, systemImage: "map.fill")
-                                }
-                            }
-                        }
-                        Section("\(waypoint.ident) Fullscreen Plates") {
-                            ForEach(aptPlates) { plate in
-                                Button {
-                                    onInspectPlate?(
-                                        PresentedPlateRequest(
-                                            descriptor: plate,
-                                            procedure: nil,
-                                            runwayTransitionIdent: nil,
-                                            enrouteOrFeederTransitionIdent: nil
-                                        )
-                                    )
-                                } label: {
-                                    Label(plate.title, systemImage: "doc.richtext")
-                                }
-                            }
-                        }
-                    } label: {
-                        Label("Plates", systemImage: "doc.richtext.fill")
-                            .font(.system(size: 10, weight: .bold))
+                Button {
+                    selectedBubbleIndex = nil
+                    let clip = UIPasteboard.general.string ?? ""
+                    guard !clip.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                        statusIsWarning = true
+                        statusMessage = "Clipboard is empty — copy a ForeFlight link, .fpl XML, or ICAO route first."
+                        return
                     }
-                    .buttonStyle(.bordered)
-                    .tint(PadTheme.commanded)
-                    .controlSize(.mini)
+                    let res = controller.importExternalFlightPlan(textOrUrlString: clip)
+                    if res.succeeded {
+                        insertionIndex = Int.max
+                    }
+                    statusIsWarning = !res.succeeded
+                    statusMessage = res.message
+                } label: {
+                    Label("Paste ForeFlight / Garmin Route or Link", systemImage: "doc.on.clipboard")
+                }
+
+                if !isEmpty, let exportUrl = controller.exportGarminFplTemporaryFile() {
+                    ShareLink(item: exportUrl) {
+                        Label("Export / Share .fpl to ForeFlight / Garmin…", systemImage: "square.and.arrow.up.on.square")
+                    }
                 }
             }
 
-            Button("Direct-To") {
-                controller.activateDirectTo(index: index)
-                statusIsWarning = false
-                statusMessage = "Direct-To \(waypoint.ident)"
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(PadTheme.plan)
-            .controlSize(.mini)
-            .font(.system(size: 10, weight: .bold, design: .monospaced))
+            Section("\(modelLabel) · \(panelConnected ? (st.panelAuthenticated ? "Authenticated" : "Connected") : "Standby")") {
+                Button {
+                    selectedBubbleIndex = nil
+                    let ok = controller.getPlanFromPanel()
+                    if ok {
+                        insertionIndex = Int.max
+                    }
+                    statusIsWarning = !ok
+                    statusMessage = controller.panelSyncNote
+                } label: {
+                    Label("Get Plan from Panel", systemImage: "square.and.arrow.down")
+                }
 
-            Button("Show on Map") {
-                orbit.latitude = waypoint.latitudeDeg
-                orbit.longitude = waypoint.longitudeDeg
-                orbit.zoom = max(orbit.zoom, 9.6)
-                primaryMode = .map
-            }
-            .buttonStyle(.bordered)
-            .tint(PadTheme.commanded)
-            .controlSize(.mini)
-            .font(.system(size: 10, weight: .semibold))
+                Button {
+                    let pkts = controller.sendPlanToPanel(mode: .enrouteFixesOnly)
+                    statusIsWarning = pkts.isEmpty
+                    statusMessage = controller.panelSyncNote
+                } label: {
+                    Label("Send Plan to Panel (Fixes :F:)", systemImage: "square.and.arrow.up")
+                }
+                .disabled(isEmpty)
 
-            Button {
-                selectedBubbleIndex = nil
-                controller.removeFlightPlanWaypoint(at: index)
-            } label: {
-                Image(systemName: "trash")
+                if controller.activeDepartureProcedure != nil
+                    || controller.activeArrivalProcedure != nil
+                    || controller.activeApproachProcedure != nil {
+                    Button {
+                        let pkts = controller.sendPlanToPanel(mode: .garminGfpProcedures)
+                        statusIsWarning = pkts.isEmpty
+                        statusMessage = controller.panelSyncNote
+                    } label: {
+                        Label("Send Plan + GFP Procedures (:D:/:AP:)", systemImage: "point.3.connected.trianglepath.dotted")
+                    }
+                    .disabled(isEmpty)
+                }
             }
-            .buttonStyle(.bordered)
-            .tint(PadTheme.label)
-            .controlSize(.mini)
+
+            Section("Panel Route Cache (FPN/RP)") {
+                Text(st.panelRoutePreview)
+                if let dep = st.panelDepartureTag {
+                    Text("Panel SID: \(dep)")
+                }
+                if let arr = st.panelArrivalTag {
+                    Text("Panel STAR: \(arr)")
+                }
+                if let app = st.panelApproachTag {
+                    Text("Panel Approach: \(app)")
+                }
+                if let from = st.panelActiveLegFrom, let to = st.panelActiveLegTo {
+                    Text("Active Leg: \(from) → \(to)")
+                }
+                Text("Connext FPN/RI sends lateral coords/GFP only (alt/turn stay local).")
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.system(size: 10, weight: .bold))
+                Text("Import / Panel")
+                    .font(.caption.weight(.semibold))
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(menuTint.opacity(0.16), in: Capsule())
+            .foregroundStyle(menuTint)
+        }
+        .accessibilityLabel("ForeFlight and Garmin Flight Plan Import Export and Panel Transfer")
+    }
+
+    private func selectedBubbleInspector(index: Int, waypoint: FlightPlanWaypoint) -> some View {
+        let isActive = (index == controller.activeWaypointIndex)
+        let roleTint: Color = isActive
+            ? PadFplPalette.activeLeg
+            : (waypoint.kind == .airport ? PadFplPalette.plannedRoute : PadFplPalette.waypoint)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: waypoint.kind.symbolName)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(roleTint)
+                    .frame(width: 22)
+
+                if !waypoint.kind.badge.isEmpty {
+                    Text(waypoint.kind.badge)
+                        .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(PadFplPalette.surfaceWell, in: Capsule())
+                        .foregroundStyle(.secondary)
+                }
+
+                if !waypoint.airwayOrProcedureTag.isEmpty {
+                    Text(waypoint.airwayOrProcedureTag)
+                        .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(PadFplPalette.surfaceWell, in: Capsule())
+                        .foregroundStyle(.secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(waypoint.name == waypoint.ident ? waypoint.ident : "\(waypoint.ident) · \(waypoint.name)")
+                        .font(.caption.monospaced().bold())
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(
+                        String(
+                            format: "%.4f°, %.4f°%@%@%@",
+                            waypoint.latitudeDeg,
+                            waypoint.longitudeDeg,
+                            waypoint.region.isEmpty ? "" : " · \(waypoint.region)",
+                            waypoint.effectiveAltitudeDisplayTag.isEmpty ? "" : " · \(waypoint.effectiveAltitudeDisplayTag)",
+                            waypoint.turnBadgeText.isEmpty ? "" : " · \(waypoint.turnBadgeText)"
+                        )
+                    )
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                }
+
+                Spacer(minLength: 4)
+
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        isInlineEditExpanded.toggle()
+                    }
+                } label: {
+                    Label("Alt/Turn", systemImage: "slider.horizontal.3")
+                        .font(.system(size: 10, weight: .bold))
+                }
+                .buttonStyle(.bordered)
+                .tint(
+                    (isInlineEditExpanded || waypoint.altitudeConstraint.isAssigned || waypoint.turnType != .flyBy || waypoint.turnDirection != .auto)
+                        ? PadFplPalette.confirmed
+                        : PadFplPalette.plannedRoute
+                )
+                .controlSize(.mini)
+
+                if waypoint.kind == .airport,
+                   controller.primaryBody == .earth {
+                    if let onFocusAirportProcedures {
+                        let procCount = controller.availableCifpProcedures(forAirport: waypoint.ident).count
+                        if procCount > 0 {
+                            Button {
+                                onFocusAirportProcedures(waypoint.ident)
+                            } label: {
+                                Label("Proc (\(procCount))", systemImage: "arrow.triangle.turn.up.right.diamond")
+                                    .font(.system(size: 10, weight: .bold))
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(PadFplPalette.plannedRoute)
+                            .controlSize(.mini)
+                        }
+                    }
+
+                    let aptPlates = controller.availablePlates(forAirport: waypoint.ident)
+                    if !aptPlates.isEmpty {
+                        Menu {
+                            Section("\(waypoint.ident) Plates on Map") {
+                                ForEach(aptPlates.filter(\.supportsMapOverlay)) { plate in
+                                    Button {
+                                        if let pinned = controller.pinPlateToMap(plate) {
+                                            onPinnedPlateToMap?(pinned)
+                                        }
+                                    } label: {
+                                        Label(plate.title, systemImage: "map.fill")
+                                    }
+                                }
+                            }
+                            Section("\(waypoint.ident) Fullscreen Plates") {
+                                ForEach(aptPlates) { plate in
+                                    Button {
+                                        onInspectPlate?(
+                                            PresentedPlateRequest(
+                                                descriptor: plate,
+                                                procedure: nil,
+                                                runwayTransitionIdent: nil,
+                                                enrouteOrFeederTransitionIdent: nil
+                                            )
+                                        )
+                                    } label: {
+                                        Label(plate.title, systemImage: "doc.richtext")
+                                    }
+                                }
+                            }
+                        } label: {
+                            Label("Plates", systemImage: "doc.richtext.fill")
+                                .font(.system(size: 10, weight: .bold))
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(PadFplPalette.plannedRoute)
+                        .controlSize(.mini)
+                    }
+                }
+
+                if let onInspectWaypointDetails {
+                    Button {
+                        let pt = NavigationPoint(
+                            key: waypoint.pointKey,
+                            identifier: waypoint.ident,
+                            kind: waypoint.kind,
+                            name: waypoint.name,
+                            region: waypoint.region,
+                            latitudeDeg: waypoint.latitudeDeg,
+                            longitudeDeg: waypoint.longitudeDeg,
+                            elevationDatumM: waypoint.altitudeDatumM,
+                            runways: waypoint.runways
+                        )
+                        onInspectWaypointDetails(pt)
+                    } label: {
+                        Label("Info", systemImage: "info.circle")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(PadFplPalette.plannedRoute)
+                    .controlSize(.mini)
+                }
+
+                Button("Direct-To") {
+                    controller.activateDirectTo(index: index)
+                    statusIsWarning = false
+                    statusMessage = "Direct-To \(waypoint.ident)"
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(PadFplPalette.activeLeg)
+                .controlSize(.mini)
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
+
+                Button("Map") {
+                    orbit.latitude = waypoint.latitudeDeg
+                    orbit.longitude = waypoint.longitudeDeg
+                    orbit.zoom = max(orbit.zoom, 9.6)
+                    primaryMode = .map
+                }
+                .buttonStyle(.bordered)
+                .tint(PadFplPalette.plannedRoute)
+                .controlSize(.mini)
+                .font(.system(size: 10, weight: .semibold))
+
+                Button {
+                    let isRemovingSelected = (selectedBubbleIndex == index)
+                    selectedBubbleIndex = nil
+                    isInlineEditExpanded = false
+                    controller.removeFlightPlanWaypoint(at: index)
+                    if isRemovingSelected || insertionIndex != Int.max {
+                        if index < insertionIndex {
+                            insertionIndex = max(0, insertionIndex - 1)
+                        }
+                        if insertionIndex >= controller.flightPlanWaypoints.count {
+                            insertionIndex = Int.max
+                        }
+                    }
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.bordered)
+                .tint(PadFplPalette.destructive)
+                .controlSize(.mini)
+            }
+
+            if isInlineEditExpanded {
+                inlineAltTurnQuickStrip(index: index, waypoint: waypoint)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(PadTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(PadTheme.commanded.opacity(0.45), lineWidth: 1)
-        )
+        .background(PadFplPalette.surfaceWell, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func inlineAltTurnQuickStrip(index: Int, waypoint: FlightPlanWaypoint) -> some View {
+        let baseAltFt: Int = switch waypoint.altitudeConstraint {
+        case .none: max(controller.plannedCruiseAltitudeFt, 1_500)
+        case .at(let ft), .atOrAbove(let ft), .atOrBelow(let ft): ft
+        case .between(let lo, _): lo
+        }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Button("None") {
+                    controller.updateFlightPlanWaypoint(
+                        at: index,
+                        altitudeConstraint: .none,
+                        turnType: waypoint.turnType,
+                        turnDirection: waypoint.turnDirection
+                    )
+                }
+                .buttonStyle(.bordered)
+                .tint(waypoint.altitudeConstraint == .none ? PadFplPalette.confirmed : .secondary)
+                .controlSize(.mini)
+
+                Button("@") {
+                    controller.updateFlightPlanWaypoint(
+                        at: index,
+                        altitudeConstraint: .at(feet: baseAltFt),
+                        turnType: waypoint.turnType,
+                        turnDirection: waypoint.turnDirection
+                    )
+                }
+                .buttonStyle(.bordered)
+                .tint({ if case .at = waypoint.altitudeConstraint { return PadFplPalette.confirmed }; return PadFplPalette.plannedRoute }())
+                .controlSize(.mini)
+
+                Button("≥") {
+                    controller.updateFlightPlanWaypoint(
+                        at: index,
+                        altitudeConstraint: .atOrAbove(feet: baseAltFt),
+                        turnType: waypoint.turnType,
+                        turnDirection: waypoint.turnDirection
+                    )
+                }
+                .buttonStyle(.bordered)
+                .tint({ if case .atOrAbove = waypoint.altitudeConstraint { return PadFplPalette.confirmed }; return PadFplPalette.plannedRoute }())
+                .controlSize(.mini)
+
+                Button("≤") {
+                    controller.updateFlightPlanWaypoint(
+                        at: index,
+                        altitudeConstraint: .atOrBelow(feet: baseAltFt),
+                        turnType: waypoint.turnType,
+                        turnDirection: waypoint.turnDirection
+                    )
+                }
+                .buttonStyle(.bordered)
+                .tint({ if case .atOrBelow = waypoint.altitudeConstraint { return PadFplPalette.confirmed }; return PadFplPalette.plannedRoute }())
+                .controlSize(.mini)
+
+                if waypoint.altitudeConstraint.isAssigned {
+                    Button("-500'") {
+                        controller.updateFlightPlanWaypoint(
+                            at: index,
+                            altitudeConstraint: shiftConstraint(waypoint.altitudeConstraint, delta: -500),
+                            turnType: waypoint.turnType,
+                            turnDirection: waypoint.turnDirection
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+
+                    Text(waypoint.effectiveAltitudeDisplayTag)
+                        .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(PadFplPalette.confirmed)
+
+                    Button("+500'") {
+                        controller.updateFlightPlanWaypoint(
+                            at: index,
+                            altitudeConstraint: shiftConstraint(waypoint.altitudeConstraint, delta: 500),
+                            turnType: waypoint.turnType,
+                            turnDirection: waypoint.turnDirection
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+
+                Divider().frame(height: 16)
+
+                Button(waypoint.turnType == .flyOver ? "◎ Fly-Over" : "Fly-By") {
+                    let next: WaypointTurnType = waypoint.turnType == .flyOver ? .flyBy : .flyOver
+                    controller.updateFlightPlanWaypoint(
+                        at: index,
+                        altitudeConstraint: waypoint.altitudeConstraint,
+                        turnType: next,
+                        turnDirection: waypoint.turnDirection
+                    )
+                }
+                .buttonStyle(.bordered)
+                .tint(waypoint.turnType == .flyOver ? PadFplPalette.activeLeg : .secondary)
+                .controlSize(.mini)
+
+                Button("Dir: \(waypoint.turnDirection.rawValue)") {
+                    let nextDir: WaypointTurnDirection = switch waypoint.turnDirection {
+                    case .auto: .left
+                    case .left: .right
+                    case .right: .auto
+                    }
+                    controller.updateFlightPlanWaypoint(
+                        at: index,
+                        altitudeConstraint: waypoint.altitudeConstraint,
+                        turnType: waypoint.turnType,
+                        turnDirection: nextDir
+                    )
+                }
+                .buttonStyle(.bordered)
+                .tint(waypoint.turnDirection != .auto ? PadFplPalette.confirmed : .secondary)
+                .controlSize(.mini)
+
+                Button("Between / Custom…") {
+                    editedWaypointItem = EditedRouteWaypointItem(index: index)
+                }
+                .buttonStyle(.bordered)
+                .tint(PadFplPalette.plannedRoute)
+                .controlSize(.mini)
+            }
+            .font(.system(size: 10, weight: .bold, design: .monospaced))
+        }
+        .onChange(of: selectedBubbleIndex) { _, _ in
+            isInlineEditExpanded = false
+        }
+    }
+
+    private func shiftConstraint(_ current: WaypointAltitudeConstraint, delta: Int) -> WaypointAltitudeConstraint {
+        func clampFt(_ v: Int) -> Int { min(max(v, 500), 45_000) }
+        switch current {
+        case .none:
+            return .at(feet: clampFt(max(controller.plannedCruiseAltitudeFt, 1_500) + delta))
+        case .at(let ft):
+            return .at(feet: clampFt(ft + delta))
+        case .atOrAbove(let ft):
+            return .atOrAbove(feet: clampFt(ft + delta))
+        case .atOrBelow(let ft):
+            return .atOrBelow(feet: clampFt(ft + delta))
+        case .between(let lo, let hi):
+            return .between(lowerFeet: clampFt(lo + delta), upperFeet: clampFt(hi + delta))
+        }
     }
 
     private var activeSearchMatches: [NavigationPoint] {
         let trimmed = draftToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
         let lastWord = RouteAsciiInput.words(from: trimmed).last ?? trimmed
-        return controller.searchNavigationPoints(lastWord, limit: 7)
+        let queryIdent = RouteAsciiInput.splitWaypointAndAltitude(lastWord).baseIdent
+        guard !queryIdent.isEmpty else { return [] }
+        return controller.searchNavigationPoints(queryIdent, limit: 7)
     }
 
     private func autocompleteMatchesList(_ matches: [NavigationPoint]) -> some View {
-        let refLat = controller.flightPlanWaypoints.last?.latitudeDeg ?? controller.latestFrame?.ownship.latitudeDeg
-        let refLon = controller.flightPlanWaypoints.last?.longitudeDeg ?? controller.latestFrame?.ownship.longitudeDeg
+        let wps = controller.flightPlanWaypoints
+        let insIdx = effectiveInsertionIndex
+        let refWp = insIdx > 0 ? wps[insIdx - 1] : wps.first
+        let refLat = refWp?.latitudeDeg ?? controller.latestFrame?.ownship.latitudeDeg
+        let refLon = refWp?.longitudeDeg ?? controller.latestFrame?.ownship.longitudeDeg
         let bodyR = controller.bodyParameters.renderRadiusMeters
+        let safeHighlightIdx = min(max(highlightedMatchIndex, 0), max(matches.count - 1, 0))
+        let draftUpper = draftToken.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
 
         return VStack(alignment: .leading, spacing: 4) {
-            ForEach(matches) { pt in
+            ForEach(Array(matches.enumerated()), id: \.element.id) { idx, pt in
+                let isHighlighted = (idx == safeHighlightIdx)
                 Button {
                     appendCandidatePoint(pt)
                 } label: {
@@ -324,12 +799,12 @@ struct PadRouteFlowEditor: View {
 
                         Text(pt.identifier)
                             .font(.system(size: 13, weight: .bold, design: .monospaced))
-                            .foregroundStyle(PadTheme.value)
+                            .foregroundStyle(.primary)
                             .frame(minWidth: 54, alignment: .leading)
 
                         Text(pt.name)
                             .font(.caption)
-                            .foregroundStyle(PadTheme.label)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
 
                         Spacer(minLength: 4)
@@ -337,7 +812,7 @@ struct PadRouteFlowEditor: View {
                         if !pt.region.isEmpty {
                             Text(pt.region)
                                 .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(PadTheme.label)
+                                .foregroundStyle(.secondary)
                         }
 
                         if let lat0 = refLat, let lon0 = refLon {
@@ -350,16 +825,31 @@ struct PadRouteFlowEditor: View {
                             ).distanceNauticalMiles
                             Text(String(format: "%.0f NM", distNm))
                                 .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(PadTheme.value)
+                                .foregroundStyle(PadFplPalette.plannedRoute)
                                 .frame(width: 56, alignment: .trailing)
                         }
+
+                        if isHighlighted {
+                            Text(draftUpper == pt.identifier.uppercased() ? "↵" : "⇥ / ↵")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(PadFplPalette.plannedRoute.opacity(0.20), in: Capsule())
+                                .foregroundStyle(PadFplPalette.plannedRoute)
+                        }
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
-                    .background(PadTheme.control, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(
+                        isHighlighted ? PadFplPalette.plannedRoute.opacity(0.22) : PadFplPalette.surfaceWell,
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(PadTheme.separator, lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(
+                                isHighlighted ? PadFplPalette.plannedRoute.opacity(0.55) : .clear,
+                                lineWidth: 1
+                            )
                     )
                 }
                 .buttonStyle(.plain)
@@ -374,7 +864,7 @@ struct PadRouteFlowEditor: View {
             HStack(spacing: 4) {
                 Image(systemName: "airplane.circle.fill")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(PadTheme.value)
+                    .foregroundStyle(PadFplPalette.plannedRoute)
             }
             .frame(width: 52, alignment: .center)
         } else {
@@ -382,28 +872,114 @@ struct PadRouteFlowEditor: View {
                 .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
                 .frame(width: 52)
                 .padding(.vertical, 3)
-                .background(PadTheme.background, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .foregroundStyle(PadTheme.label)
+                .background(PadFplPalette.waypoint.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .foregroundStyle(PadFplPalette.waypoint)
         }
     }
 
+    private func stepAutocompleteHighlight(delta: Int) -> Bool {
+        let matches = activeSearchMatches
+        guard !matches.isEmpty else { return false }
+        highlightedMatchIndex = (highlightedMatchIndex + delta + matches.count) % matches.count
+        userNavigatedMatches = true
+        return true
+    }
+
+    private func handleTabCompletion() {
+        let matches = activeSearchMatches
+        if !matches.isEmpty {
+            let safeIdx = min(max(highlightedMatchIndex, 0), matches.count - 1)
+            let match = matches[safeIdx]
+            let trimmedUpper = draftToken.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if trimmedUpper != match.identifier.uppercased() {
+                draftToken = match.identifier
+                highlightedMatchIndex = 0
+                userNavigatedMatches = false
+            } else {
+                appendCandidatePoint(match)
+            }
+            return
+        }
+        let words = RouteAsciiInput.words(from: draftToken)
+        if !words.isEmpty {
+            commitAsciiTokens(words)
+        }
+    }
+
+    private func handleReturnCompletion() -> Bool {
+        let words = RouteAsciiInput.words(from: draftToken)
+        let matches = activeSearchMatches
+        if !matches.isEmpty {
+            let singleWord = (words.count == 1) ? words[0] : ""
+            let isDirectAirwayOrCoord = !singleWord.isEmpty && (
+                RouteAsciiInput.parseCoordinate(singleWord) != nil
+                || (controller.primaryBody == .earth && CifpProcedureDatabase.shared.lookupAirway(singleWord) != nil)
+            )
+            if isDirectAirwayOrCoord && !userNavigatedMatches {
+                commitAsciiTokens(words)
+            } else {
+                let safeIdx = min(max(highlightedMatchIndex, 0), matches.count - 1)
+                appendCandidatePoint(matches[safeIdx])
+            }
+            return true
+        }
+        if !words.isEmpty {
+            commitAsciiTokens(words)
+            return true
+        }
+        if selectedBubbleIndex != nil {
+            selectedBubbleIndex = nil
+            return true
+        }
+        return false
+    }
+
+    private func handleEscapeKey() -> Bool {
+        if selectedBubbleIndex != nil {
+            selectedBubbleIndex = nil
+            return true
+        }
+        if !draftToken.isEmpty {
+            draftToken = ""
+            return true
+        }
+        return false
+    }
+
     private func appendCandidatePoint(_ pt: NavigationPoint) {
-        let kindSuffix = pt.kind.badge.isEmpty ? "" : " (\(pt.kind.badge))"
+        let lastWord = RouteAsciiInput.words(from: draftToken).last ?? ""
+        let typedAlt = RouteAsciiInput.splitWaypointAndAltitude(lastWord).constraint
+        var newWp = FlightPlanWaypoint(point: pt)
+        if let typedAlt {
+            newWp.altitudeConstraint = typedAlt
+            newWp.altitudeConstraintTag = typedAlt.conciseLabel
+        }
         if let replaceIdx = selectedBubbleIndex,
            replaceIdx >= 0,
            replaceIdx < controller.flightPlanWaypoints.count {
             var updated = controller.flightPlanWaypoints
-            updated[replaceIdx] = FlightPlanWaypoint(id: updated[replaceIdx].id, point: pt)
+            updated[replaceIdx] = FlightPlanWaypoint(
+                id: updated[replaceIdx].id,
+                point: pt,
+                altitudeConstraintTag: newWp.altitudeConstraintTag,
+                altitudeConstraint: newWp.altitudeConstraint
+            )
             controller.replaceFlightPlanWaypoints(updated)
             selectedBubbleIndex = nil
             draftToken = ""
             statusIsWarning = false
-            statusMessage = "Updated to \(pt.identifier)\(kindSuffix)"
+            statusMessage = nil
         } else {
-            controller.appendFlightPlanPoint(pt)
+            let idx = effectiveInsertionIndex
+            var updated = controller.flightPlanWaypoints
+            updated.insert(newWp, at: idx)
+            controller.replaceFlightPlanWaypoints(updated)
+            if insertionIndex != Int.max {
+                insertionIndex = (idx + 1 >= updated.count) ? Int.max : (idx + 1)
+            }
             draftToken = ""
             statusIsWarning = false
-            statusMessage = "Added \(pt.identifier)\(kindSuffix)"
+            statusMessage = nil
         }
     }
 
@@ -417,16 +993,25 @@ struct PadRouteFlowEditor: View {
             }
         }
 
-        let result = controller.appendRouteTokensWithCifp(tokens, onto: controller.flightPlanWaypoints)
-        controller.replaceFlightPlanWaypoints(result.updated)
+        let current = controller.flightPlanWaypoints
+        let idx = effectiveInsertionIndex
+        let prefix = Array(current[..<idx])
+        let suffix = Array(current[idx...])
+        let result = controller.appendRouteTokensWithCifp(tokens, onto: prefix)
+        let combined = result.updated + suffix
+        controller.replaceFlightPlanWaypoints(combined)
+        if insertionIndex != Int.max {
+            let delta = result.updated.count - prefix.count
+            let nextIdx = min(max(idx + delta, 0), combined.count)
+            insertionIndex = (nextIdx >= combined.count) ? Int.max : nextIdx
+        }
         if result.unresolved.isEmpty {
             draftToken = ""
             statusIsWarning = false
             if let expanded = result.expandedNote {
                 statusMessage = expanded
-            } else if let last = result.updated.last {
-                let suffix = last.kind.badge.isEmpty ? "" : " (\(last.kind.badge))"
-                statusMessage = "Added \(last.ident)\(suffix)"
+            } else {
+                statusMessage = nil
             }
         } else {
             draftToken = result.unresolved.joined(separator: " ")
@@ -456,16 +1041,52 @@ private struct PadRouteInputGeometry {
     init(
         containerWidth: CGFloat,
         chipWidths: [CGFloat],
+        insertionIndex: Int,
         textWidth: CGFloat
     ) {
         let innerWidth = max((containerWidth.isFinite ? containerWidth : 420) - Self.insetX * 2, 140)
+        let insIdx = min(max(insertionIndex, 0), chipWidths.count)
         var cursorX: CGFloat = 0
         var cursorY: CGFloat = 0
         var frames: [CGRect] = []
         frames.reserveCapacity(chipWidths.count)
+        var computedFieldFrame: CGRect = .zero
 
-        for rawW in chipWidths {
-            let w = min(rawW, innerWidth)
+        func placeFieldAtEnd() {
+            let minFieldW = min(innerWidth, max(chipWidths.isEmpty ? innerWidth : 150, textWidth + 28))
+            if cursorX > 0 && cursorX + minFieldW > innerWidth {
+                cursorX = 0
+                cursorY += Self.rowHeight + Self.spacing
+            }
+            let fieldW = max(innerWidth - cursorX, 40)
+            computedFieldFrame = CGRect(
+                x: Self.insetX + cursorX,
+                y: Self.insetY + cursorY,
+                width: fieldW,
+                height: Self.rowHeight
+            )
+        }
+
+        func placeFieldInline() {
+            let inlineFieldW = textWidth > 0.5 ? min(innerWidth, max(textWidth + 24, 48)) : 10
+            if cursorX > 0 && cursorX + inlineFieldW > innerWidth {
+                cursorX = 0
+                cursorY += Self.rowHeight + Self.spacing
+            }
+            computedFieldFrame = CGRect(
+                x: Self.insetX + cursorX,
+                y: Self.insetY + cursorY,
+                width: inlineFieldW,
+                height: Self.rowHeight
+            )
+            cursorX += inlineFieldW + Self.spacing
+        }
+
+        for idx in chipWidths.indices {
+            if idx == insIdx {
+                placeFieldInline()
+            }
+            let w = min(chipWidths[idx], innerWidth)
             if cursorX > 0 && cursorX + w > innerWidth {
                 cursorX = 0
                 cursorY += Self.rowHeight + Self.spacing
@@ -481,19 +1102,12 @@ private struct PadRouteInputGeometry {
             cursorX += w + Self.spacing
         }
 
-        let minFieldW = min(innerWidth, max(chipWidths.isEmpty ? innerWidth : 150, textWidth + 28))
-        if cursorX > 0 && cursorX + minFieldW > innerWidth {
-            cursorX = 0
-            cursorY += Self.rowHeight + Self.spacing
+        if insIdx == chipWidths.count {
+            placeFieldAtEnd()
         }
-        let fieldW = max(innerWidth - cursorX, 40)
+
         self.chipFrames = frames
-        self.fieldFrame = CGRect(
-            x: Self.insetX + cursorX,
-            y: Self.insetY + cursorY,
-            width: fieldW,
-            height: Self.rowHeight
-        )
+        self.fieldFrame = computedFieldFrame
         self.totalHeight = Self.insetY * 2 + cursorY + Self.rowHeight
     }
 }
@@ -530,6 +1144,8 @@ private final class PadRouteInputContainerView: UIView {
         cv.keyboardDismissMode = .none
         cv.dragInteractionEnabled = true
         cv.reorderingCadence = .immediate
+        cv.allowsFocus = false
+        cv.remembersLastFocusedIndexPath = false
         return cv
     }()
 
@@ -579,10 +1195,18 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
     let waypoints: [FlightPlanWaypoint]
     let activeWaypointIndex: Int
     @Binding var selectedBubbleIndex: Int?
+    @Binding var insertionIndex: Int
     @Binding var draftToken: String
     let onReorder: ([FlightPlanWaypoint]) -> Void
     let onDeleteAt: (Int) -> Void
     let onCommitTokens: ([String]) -> Void
+    let onArrowUp: () -> Bool
+    let onArrowDown: () -> Bool
+    let onTabComplete: () -> Void
+    let onReturnKey: () -> Bool
+    let onEscapeKey: () -> Bool
+    let onUndoRoute: () -> Void
+    let onRedoRoute: () -> Void
     let onRejectNonAscii: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -612,10 +1236,36 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
         container.textField.onTextEdited = { [weak coordinator] updated in
             coordinator?.parent.draftToken = updated
         }
+        container.textField.onMoveArrowLeft = { [weak coordinator] in
+            coordinator?.handleArrowLeft() ?? false
+        }
+        container.textField.onMoveArrowRight = { [weak coordinator] in
+            coordinator?.handleArrowRight() ?? false
+        }
+        container.textField.onMoveArrowUp = { [weak coordinator] in
+            coordinator?.parent.onArrowUp() ?? false
+        }
+        container.textField.onMoveArrowDown = { [weak coordinator] in
+            coordinator?.parent.onArrowDown() ?? false
+        }
+        container.textField.onTabKey = { [weak coordinator] in
+            coordinator?.parent.onTabComplete()
+        }
+        container.textField.onEscapeKey = { [weak coordinator, weak tf = container.textField] in
+            if coordinator?.parent.onEscapeKey() == false {
+                tf?.resignFirstResponder()
+            }
+        }
+        container.textField.onUndoRoute = { [weak coordinator] in
+            coordinator?.parent.onUndoRoute()
+        }
+        container.textField.onRedoRoute = { [weak coordinator] in
+            coordinator?.parent.onRedoRoute()
+        }
 
         container.measureGeometry = { [weak coordinator] width in
             coordinator?.computeGeometry(forWidth: width)
-                ?? PadRouteInputGeometry(containerWidth: width, chipWidths: [], textWidth: 0)
+                ?? PadRouteInputGeometry(containerWidth: width, chipWidths: [], insertionIndex: 0, textWidth: 0)
         }
 
         let tapBg = UITapGestureRecognizer(
@@ -626,7 +1276,8 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
         container.addGestureRecognizer(tapBg)
 
         coordinator.containerView = container
-        coordinator.applyPlaceholder(isEmpty: waypoints.isEmpty)
+        let effIns = min(max(insertionIndex, 0), waypoints.count)
+        coordinator.applyPlaceholder(isEmpty: waypoints.isEmpty, isAtEnd: effIns >= waypoints.count)
         return container
     }
 
@@ -635,11 +1286,16 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
         let chipsChanged = coordinator.cachedWaypoints != waypoints
             || coordinator.cachedActiveIndex != activeWaypointIndex
             || coordinator.cachedSelectedIndex != selectedBubbleIndex
+        let insertionChanged = coordinator.cachedInsertionIndex != insertionIndex
         coordinator.parent = self
-        coordinator.applyPlaceholder(isEmpty: waypoints.isEmpty)
+        coordinator.cachedInsertionIndex = insertionIndex
+        let effIns = min(max(insertionIndex, 0), waypoints.count)
+        coordinator.applyPlaceholder(isEmpty: waypoints.isEmpty, isAtEnd: effIns >= waypoints.count)
 
         if container.textField.text != draftToken {
             container.textField.text = draftToken
+            let endPos = container.textField.endOfDocument
+            container.textField.selectedTextRange = container.textField.textRange(from: endPos, to: endPos)
         }
 
         if chipsChanged && !container.collectionView.hasActiveDrag {
@@ -649,6 +1305,9 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
             container.setNeedsLayout()
             container.layoutIfNeeded()
             container.collectionView.reloadData()
+        } else if insertionChanged {
+            container.setNeedsLayout()
+            container.layoutIfNeeded()
         } else {
             container.setNeedsLayout()
         }
@@ -665,6 +1324,7 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
             forWidth: width,
             waypointsOverride: waypoints,
             activeIndexOverride: activeWaypointIndex,
+            insertionIndexOverride: insertionIndex,
             draftOverride: draftToken
         )
         let clampedH = min(max(geom.totalHeight, 44), 148)
@@ -684,22 +1344,31 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
         var cachedWaypoints: [FlightPlanWaypoint]
         var cachedActiveIndex: Int
         var cachedSelectedIndex: Int?
+        var cachedInsertionIndex: Int
+
+        var clampedInsertionIndex: Int {
+            min(max(parent.insertionIndex, 0), cachedWaypoints.count)
+        }
 
         init(parent: PadRouteInputRepresentable) {
             self.parent = parent
             self.cachedWaypoints = parent.waypoints
             self.cachedActiveIndex = parent.activeWaypointIndex
             self.cachedSelectedIndex = parent.selectedBubbleIndex
+            self.cachedInsertionIndex = parent.insertionIndex
         }
 
         func computeGeometry(
             forWidth width: CGFloat,
             waypointsOverride: [FlightPlanWaypoint]? = nil,
             activeIndexOverride: Int? = nil,
+            insertionIndexOverride: Int? = nil,
             draftOverride: String? = nil
         ) -> PadRouteInputGeometry {
             let items = waypointsOverride ?? cachedWaypoints
             let activeIdx = activeIndexOverride ?? cachedActiveIndex
+            let rawIns = insertionIndexOverride ?? parent.insertionIndex
+            let insIdx = min(max(rawIns, 0), items.count)
             let draft = draftOverride ?? parent.draftToken
             let chipWidths = items.enumerated().map { idx, wp in
                 PadRouteChipCell.preferredWidth(for: wp, isActiveLeg: idx == activeIdx)
@@ -709,15 +1378,20 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
             return PadRouteInputGeometry(
                 containerWidth: width,
                 chipWidths: chipWidths,
+                insertionIndex: insIdx,
                 textWidth: textW
             )
         }
 
-        func applyPlaceholder(isEmpty: Bool) {
+        func applyPlaceholder(isEmpty: Bool, isAtEnd: Bool) {
             guard let tf = containerView?.textField else { return }
+            guard isAtEnd else {
+                tf.attributedPlaceholder = nil
+                return
+            }
             let placeholder = isEmpty
-                ? "Enter route (e.g. KEWR SBJ N51)..."
-                : "Add waypoint..."
+                ? "Enter route (e.g. KEWR SBJ@≥4000' 47N@2000')..."
+                : "Add waypoint (or IDENT@ALT)..."
             tf.attributedPlaceholder = NSAttributedString(
                 string: placeholder,
                 attributes: [
@@ -731,7 +1405,26 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
             guard let container = containerView else { return }
             let ptInCv = gr.location(in: container.collectionView)
             if container.collectionView.indexPathForItem(at: ptInCv) == nil {
+                let frames = container.chipLayout.frames
+                let targetSlot: Int
+                if frames.isEmpty {
+                    targetSlot = Int.max
+                } else {
+                    let sameRow = frames.enumerated().filter { _, f in
+                        ptInCv.y >= f.minY - 6 && ptInCv.y <= f.maxY + 6
+                    }
+                    if let firstAfterOnRow = sameRow.first(where: { _, f in ptInCv.x < f.midX }) {
+                        targetSlot = firstAfterOnRow.offset
+                    } else if let lastOnRow = sameRow.last {
+                        targetSlot = (lastOnRow.offset + 1 >= frames.count) ? Int.max : (lastOnRow.offset + 1)
+                    } else if ptInCv.y < (frames.first?.minY ?? 0) {
+                        targetSlot = 0
+                    } else {
+                        targetSlot = Int.max
+                    }
+                }
                 parent.selectedBubbleIndex = nil
+                parent.insertionIndex = targetSlot
                 container.textField.becomeFirstResponder()
             }
         }
@@ -820,29 +1513,63 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
                 return false
             }
 
+            let normInsert = RouteAsciiInput.normalized(string) ?? ""
             textField.text = normalized
             parent.draftToken = normalized
+            let targetOffset = min(range.location + normInsert.utf16.count, normalized.utf16.count)
+            if let pos = textField.position(from: textField.beginningOfDocument, offset: targetOffset) {
+                textField.selectedTextRange = textField.textRange(from: pos, to: pos)
+            }
             containerView?.setNeedsLayout()
             return false
         }
 
         func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-            let words = RouteAsciiInput.words(from: textField.text ?? "")
-            if !words.isEmpty {
-                textField.text = ""
-                parent.draftToken = ""
-                parent.onCommitTokens(words)
-            } else {
+            if !parent.onReturnKey() {
                 textField.resignFirstResponder()
             }
             return false
         }
 
+        func handleArrowLeft() -> Bool {
+            if parent.selectedBubbleIndex != nil {
+                parent.selectedBubbleIndex = nil
+            }
+            let textEmpty = (containerView?.textField.text ?? "").isEmpty
+            guard textEmpty else {
+                return false
+            }
+            let cur = clampedInsertionIndex
+            if cur > 0 {
+                parent.insertionIndex = cur - 1
+            }
+            return true
+        }
+
+        func handleArrowRight() -> Bool {
+            if parent.selectedBubbleIndex != nil {
+                parent.selectedBubbleIndex = nil
+            }
+            let textEmpty = (containerView?.textField.text ?? "").isEmpty
+            guard textEmpty else {
+                return false
+            }
+            let cur = clampedInsertionIndex
+            if cur < cachedWaypoints.count {
+                let next = cur + 1
+                parent.insertionIndex = (next >= cachedWaypoints.count) ? Int.max : next
+            }
+            return true
+        }
+
         func handleEmptyBackspace() {
             if let sel = parent.selectedBubbleIndex, sel >= 0, sel < cachedWaypoints.count {
                 parent.onDeleteAt(sel)
-            } else if !cachedWaypoints.isEmpty {
-                parent.onDeleteAt(cachedWaypoints.count - 1)
+                return
+            }
+            let cur = clampedInsertionIndex
+            if cur > 0, cur - 1 < cachedWaypoints.count {
+                parent.onDeleteAt(cur - 1)
             }
         }
 
@@ -915,20 +1642,20 @@ private final class PadRouteChipCell: UICollectionViewCell {
         super.init(frame: frame)
         contentView.layer.cornerRadius = 15
         contentView.layer.cornerCurve = .continuous
-        contentView.layer.borderWidth = 1.2
+        contentView.layer.borderWidth = 0
 
         activeIcon.image = UIImage(systemName: "arrowtriangle.right.fill")
-        activeIcon.tintColor = PadTheme.uiPlan
+        activeIcon.tintColor = PadFplPalette.uiActiveLeg
         activeIcon.contentMode = .scaleAspectFit
         activeIcon.translatesAutoresizingMaskIntoConstraints = false
 
         identLabel.font = UIFont.monospacedSystemFont(ofSize: 13, weight: .bold)
-        identLabel.textColor = PadTheme.uiValue
+        identLabel.textColor = .label
         identLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let xCfg = UIImage.SymbolConfiguration(pointSize: 9.5, weight: .bold)
         removeButton.setImage(UIImage(systemName: "xmark", withConfiguration: xCfg), for: .normal)
-        removeButton.tintColor = PadTheme.uiLabel
+        removeButton.tintColor = .secondaryLabel
         removeButton.translatesAutoresizingMaskIntoConstraints = false
         removeButton.addTarget(self, action: #selector(handleRemoveTap), for: .touchUpInside)
 
@@ -964,42 +1691,74 @@ private final class PadRouteChipCell: UICollectionViewCell {
     ) {
         onRemoveHandler = onRemove
         activeIcon.isHidden = !isActiveLeg
-        identLabel.text = waypoint.ident
 
-        if isSelected {
-            contentView.backgroundColor = isActiveLeg
-                ? PadTheme.uiPlan.withAlphaComponent(0.28)
-                : PadTheme.uiControl
-            contentView.layer.borderWidth = 2.0
-            contentView.layer.borderColor = PadTheme.uiCommanded.cgColor
-            identLabel.textColor = PadTheme.uiValue
-            removeButton.tintColor = PadTheme.uiValue
-        } else if isActiveLeg {
-            contentView.backgroundColor = PadTheme.uiPlan.withAlphaComponent(0.22)
-            contentView.layer.borderWidth = 1.5
-            contentView.layer.borderColor = PadTheme.uiPlan.cgColor
-            identLabel.textColor = PadTheme.uiPlan
-            removeButton.tintColor = PadTheme.uiPlan.withAlphaComponent(0.85)
+        let roleTint: UIColor = (waypoint.kind == .airport)
+            ? PadFplPalette.uiPlannedRoute
+            : PadFplPalette.uiWaypoint
+
+        let primaryTextColor: UIColor
+        if isActiveLeg {
+            contentView.backgroundColor = PadFplPalette.uiActiveLeg.withAlphaComponent(isSelected ? 0.30 : 0.20)
+            contentView.layer.borderWidth = isSelected ? 1.5 : 0
+            contentView.layer.borderColor = PadFplPalette.uiActiveLeg.cgColor
+            primaryTextColor = PadFplPalette.uiActiveLeg
+            removeButton.tintColor = PadFplPalette.uiActiveLeg.withAlphaComponent(0.85)
         } else if isPastLeg {
-            contentView.backgroundColor = PadTheme.uiSurface
-            contentView.layer.borderWidth = 1.0
-            contentView.layer.borderColor = PadTheme.uiSeparator.cgColor
-            identLabel.textColor = PadTheme.uiDisabled
-            removeButton.tintColor = PadTheme.uiDisabled
+            contentView.backgroundColor = PadFplPalette.uiPastLeg.withAlphaComponent(isSelected ? 0.24 : 0.14)
+            contentView.layer.borderWidth = isSelected ? 1.5 : 0
+            contentView.layer.borderColor = PadFplPalette.uiPastLeg.cgColor
+            primaryTextColor = .secondaryLabel
+            removeButton.tintColor = .secondaryLabel
         } else {
-            contentView.backgroundColor = PadTheme.uiControl
-            contentView.layer.borderWidth = 1.0
-            contentView.layer.borderColor = PadTheme.uiSeparator.cgColor
-            identLabel.textColor = PadTheme.uiValue
-            removeButton.tintColor = PadTheme.uiLabel
+            contentView.backgroundColor = roleTint.withAlphaComponent(isSelected ? 0.28 : 0.16)
+            contentView.layer.borderWidth = isSelected ? 1.5 : 0
+            contentView.layer.borderColor = roleTint.cgColor
+            primaryTextColor = isSelected ? .label : roleTint
+            removeButton.tintColor = (isSelected ? UIColor.label : roleTint).withAlphaComponent(0.8)
+        }
+
+        let identPrefix = (waypoint.turnType == .flyOver) ? "◎\(waypoint.ident)" : waypoint.ident
+        let altSuffix = waypoint.altitudeConstraint.capsuleSuffix
+        if altSuffix.isEmpty {
+            identLabel.attributedText = nil
+            identLabel.text = identPrefix
+            identLabel.textColor = primaryTextColor
+        } else {
+            let attr = NSMutableAttributedString(
+                string: identPrefix,
+                attributes: [
+                    .font: UIFont.monospacedSystemFont(ofSize: 13, weight: .bold),
+                    .foregroundColor: primaryTextColor,
+                ]
+            )
+            let altColor = isActiveLeg
+                ? PadFplPalette.uiActiveLeg.withAlphaComponent(0.95)
+                : UIColor.label.withAlphaComponent(0.88)
+            attr.append(
+                NSAttributedString(
+                    string: altSuffix,
+                    attributes: [
+                        .font: UIFont.monospacedSystemFont(ofSize: 11.5, weight: .semibold),
+                        .foregroundColor: altColor,
+                    ]
+                )
+            )
+            identLabel.attributedText = attr
         }
     }
 
     static func preferredWidth(for waypoint: FlightPlanWaypoint, isActiveLeg: Bool) -> CGSize.WidthValue {
+        let identPrefix = (waypoint.turnType == .flyOver) ? "◎\(waypoint.ident)" : waypoint.ident
         let identFont = UIFont.monospacedSystemFont(ofSize: 13, weight: .bold)
-        let identW = (waypoint.ident as NSString).size(withAttributes: [.font: identFont]).width
+        let identW = (identPrefix as NSString).size(withAttributes: [.font: identFont]).width
+        let altSuffix = waypoint.altitudeConstraint.capsuleSuffix
+        let altW: CGFloat = altSuffix.isEmpty
+            ? 0
+            : (altSuffix as NSString).size(withAttributes: [
+                .font: UIFont.monospacedSystemFont(ofSize: 11.5, weight: .semibold),
+            ]).width
         let activeW: CGFloat = isActiveLeg ? 12.5 : 0
-        return max(ceil(10 + activeW + identW + 4 + 16 + 6), 58)
+        return max(ceil(10 + activeW + identW + altW + 4 + 16 + 6), 58)
     }
 
     @objc private func handleRemoveTap() {
@@ -1016,6 +1775,107 @@ final class PadAsciiBackspaceTextField: UITextField {
     var onDeleteWhenEmpty: (() -> Void)?
     var onRejectNonAscii: (() -> Void)?
     var onTextEdited: ((String) -> Void)?
+    var onMoveArrowLeft: (() -> Bool)?
+    var onMoveArrowRight: (() -> Bool)?
+    var onMoveArrowUp: (() -> Bool)?
+    var onMoveArrowDown: (() -> Bool)?
+    var onTabKey: (() -> Void)?
+    var onEscapeKey: (() -> Void)?
+    var onUndoRoute: (() -> Void)?
+    var onRedoRoute: (() -> Void)?
+
+    override var keyCommands: [UIKeyCommand]? {
+        var cmds: [UIKeyCommand] = [
+            (UIKeyCommand.inputLeftArrow, UIKeyModifierFlags(), #selector(handleLeftArrowKey)),
+            (UIKeyCommand.inputRightArrow, UIKeyModifierFlags(), #selector(handleRightArrowKey)),
+            (UIKeyCommand.inputUpArrow, UIKeyModifierFlags(), #selector(handleUpArrowKey)),
+            (UIKeyCommand.inputDownArrow, UIKeyModifierFlags(), #selector(handleDownArrowKey)),
+            ("\t", UIKeyModifierFlags(), #selector(handleTabKey)),
+            (UIKeyCommand.inputEscape, UIKeyModifierFlags(), #selector(handleEscapeKey)),
+            ("z", .control, #selector(handleUndoKey)),
+            ("z", .command, #selector(handleUndoKey)),
+            ("z", [.control, .shift], #selector(handleRedoKey)),
+            ("z", [.command, .shift], #selector(handleRedoKey)),
+            ("y", .control, #selector(handleRedoKey)),
+        ].map { input, mods, action in
+            let cmd = UIKeyCommand(input: input, modifierFlags: mods, action: action)
+            cmd.wantsPriorityOverSystemBehavior = true
+            return cmd
+        }
+        return cmds
+    }
+
+    @objc private func handleUndoKey() {
+        if (text ?? "").isEmpty {
+            onUndoRoute?()
+        } else {
+            undoManager?.undo()
+        }
+    }
+
+    @objc private func handleRedoKey() {
+        if (text ?? "").isEmpty {
+            onRedoRoute?()
+        } else {
+            undoManager?.redo()
+        }
+    }
+
+    @objc private func handleLeftArrowKey() {
+        if !(onMoveArrowLeft?() ?? false) {
+            moveCaret(by: -1)
+        }
+    }
+
+    @objc private func handleRightArrowKey() {
+        if !(onMoveArrowRight?() ?? false) {
+            moveCaret(by: 1)
+        }
+    }
+
+    @objc private func handleUpArrowKey() {
+        if !(onMoveArrowUp?() ?? false) {
+            let start = beginningOfDocument
+            selectedTextRange = textRange(from: start, to: start)
+        }
+    }
+
+    @objc private func handleDownArrowKey() {
+        if !(onMoveArrowDown?() ?? false) {
+            let end = endOfDocument
+            selectedTextRange = textRange(from: end, to: end)
+        }
+    }
+
+    @objc private func handleTabKey() {
+        onTabKey?()
+    }
+
+    @objc private func handleEscapeKey() {
+        onEscapeKey?()
+    }
+
+    private func moveCaret(by delta: Int) {
+        guard let range = selectedTextRange else {
+            let anchor = (delta < 0) ? beginningOfDocument : endOfDocument
+            selectedTextRange = textRange(from: anchor, to: anchor)
+            return
+        }
+        if !range.isEmpty {
+            let collapsed = (delta < 0) ? range.start : range.end
+            selectedTextRange = textRange(from: collapsed, to: collapsed)
+            return
+        }
+        if let next = position(from: range.start, offset: delta) {
+            selectedTextRange = textRange(from: next, to: next)
+        } else if delta < 0 {
+            let start = beginningOfDocument
+            selectedTextRange = textRange(from: start, to: start)
+        } else {
+            let end = endOfDocument
+            selectedTextRange = textRange(from: end, to: end)
+        }
+    }
 
     override func deleteBackward() {
         let wasEmpty = (text ?? "").isEmpty
@@ -1030,6 +1890,10 @@ final class PadAsciiBackspaceTextField: UITextField {
     override func insertText(_ inserted: String) {
         if inserted == "\n" {
             _ = delegate?.textFieldShouldReturn?(self)
+            return
+        }
+        if inserted == "\t" {
+            onTabKey?()
             return
         }
         guard RouteAsciiInput.normalized(inserted) != nil else {

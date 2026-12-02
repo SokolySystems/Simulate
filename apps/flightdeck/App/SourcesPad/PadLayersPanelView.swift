@@ -658,7 +658,58 @@ private struct PadLayersPanelCard: View {
     }
 
     private var trafficRunwaysSubmenu: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let navValidity = controller.dataPackStore.validity(for: .faaNasrWaypoints)
+        let navSubtitle = navValidity.isValidForUse
+            ? "AIRAC \(navValidity.activePack?.airacCode ?? "") · Tap Any Icon for Details"
+            : "\(navValidity.badgeText) — Suppressed"
+        return VStack(alignment: .leading, spacing: 10) {
+            detailToggleRow(
+                title: "Aeronautical Points (Airports · NAVAIDs · Fixes)",
+                subtitle: navSubtitle,
+                isOn: $layers.aeroNavOverlay
+            )
+            if layers.aeroNavOverlay {
+                detailToggleRow(
+                    title: "Airport Vector Icons (Towered / Non-Twr / Rwy Axis)",
+                    subtitle: "FAA Blue / Magenta circles + oriented runway slot",
+                    isOn: $layers.showAirportSymbols
+                )
+                detailToggleRow(
+                    title: "VORTAC / VOR-DME / VOR / NDB Navaids",
+                    subtitle: "FAA CUG VHF blue roses & LF/MF brown dotted beacons",
+                    isOn: $layers.showNavaidSymbols
+                )
+                detailToggleRow(
+                    title: "RNAV Stars & VFR / IFR Reporting Fixes",
+                    subtitle: "Shown dynamically at enroute & terminal zoom (z >= 9)",
+                    isOn: $layers.showWaypointSymbols
+                )
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Enroute Airways (Victor / T / Jet / Q)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(PadTheme.value)
+                    Picker("Enroute Airways", selection: $layers.airwaysMode) {
+                        ForEach(PadAirwaysMode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Symbol & Text Size")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(PadTheme.value)
+                    Picker("Symbol & Text Size", selection: $layers.symbolScalePreset) {
+                        ForEach(PadSymbolScalePreset.allCases) { preset in
+                            Text(preset.rawValue).tag(preset)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                .padding(.top, 2)
+            }
+            Divider().overlay(Color.white.opacity(0.10))
             detailToggleRow(
                 title: "Master Runways & Route Overlay",
                 subtitle: "Show surveyed thresholds & active flight plan",
@@ -676,12 +727,20 @@ private struct PadLayersPanelCard: View {
             )
             detailToggleRow(
                 title: "ADS-B / TIS-B Traffic Targets",
-                subtitle: "GDL-90 / Connext / CPA intruders",
+                subtitle: "Garmin Panel · GDL-90 · Internet ADS-B (2D & 3D)",
                 isOn: $layers.adsbTraffic
             )
-            stubToggleRow(
+            detailToggleRow(
+                title: "Omit Ownship ADS-B Shadow",
+                subtitle: controller.panelStatus.ownshipBadgeText,
+                isOn: Binding(
+                    get: { controller.omitOwnshipAdsb },
+                    set: { controller.setOwnshipAdsbFilter(omit: $0) }
+                )
+            )
+            detailToggleRow(
                 title: "Hide Distant / Ground Traffic",
-                detail: "Filter targets > ±3,500 ft or on taxiways",
+                subtitle: "Filter targets > ±3,500 ft or on taxiways",
                 isOn: $layers.hideDistantTrafficStub
             )
         }

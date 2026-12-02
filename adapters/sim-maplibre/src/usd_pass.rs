@@ -16,8 +16,8 @@ use maplibre::{
     kernel::Kernel,
     overlay::OVERLAY_PASS,
     plugin::{Plugin, PluginError},
-    render::{RenderStageLabel, Renderer, draw_graph::node::SCENE_3D_PASS},
-    schedule::Schedule,
+    render::{Renderer, draw_graph::node::SCENE_3D_PASS},
+    schedule::{RenderStageLabel, Schedule},
     tcs::world::World,
 };
 use sim_core::AirframeArticulation;

@@ -36,6 +36,243 @@ public struct ResolvedAirport: Equatable, Sendable {
     }
 }
 
+/// Structured altitude constraint (`At`, `At or Above`, `At or Below`, `Between`, `None`) for EFB NavLog / GCS.
+public enum WaypointAltitudeConstraint: Equatable, Codable, Sendable {
+    case none
+    case at(feet: Int)
+    case atOrAbove(feet: Int)
+    case atOrBelow(feet: Int)
+    case between(lowerFeet: Int, upperFeet: Int)
+
+    public var isAssigned: Bool {
+        self != .none
+    }
+
+    public var primaryFeet: Int? {
+        switch self {
+        case .none: nil
+        case .at(let ft), .atOrAbove(let ft), .atOrBelow(let ft): ft
+        case .between(let lo, _): lo
+        }
+    }
+
+    public var conciseLabel: String {
+        switch self {
+        case .none: ""
+        case .at(let ft): "@\(Self.formatDisplayAlt(ft))"
+        case .atOrAbove(let ft): "≥\(Self.formatDisplayAlt(ft))"
+        case .atOrBelow(let ft): "≤\(Self.formatDisplayAlt(ft))"
+        case .between(let lo, let hi): "\(Self.formatDisplayAlt(lo))-\(Self.formatDisplayAlt(hi))"
+        }
+    }
+
+    /// Inline route-capsule suffix rendered right next to the waypoint ident (e.g. `"@2000'"`, `"@≥2000'"`, `"@≤3000'"`, `"@2000'-4000'"`).
+    public var capsuleSuffix: String {
+        switch self {
+        case .none: ""
+        case .at(let ft): "@\(Self.formatDisplayAlt(ft))"
+        case .atOrAbove(let ft): "@≥\(Self.formatDisplayAlt(ft))"
+        case .atOrBelow(let ft): "@≤\(Self.formatDisplayAlt(ft))"
+        case .between(let lo, let hi): "@\(Self.formatDisplayAlt(lo))-\(Self.formatDisplayAlt(hi))"
+        }
+    }
+
+    /// Parses user-typed or wire/FPL-encoded altitude constraints (`2000`, `2000'`, `≥2000'`, `>=2000`, `2000+`, `2000A`, `≤3000'`, `<=3000`, `3000-`, `3000B`, `2000-4000`, `FL180+`).
+    public static func parse(_ raw: String) -> WaypointAltitudeConstraint? {
+        var clean = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        clean = clean
+            .replacingOccurrences(of: "≥", with: ">=")
+            .replacingOccurrences(of: "≤", with: "<=")
+            .replacingOccurrences(of: "–", with: "-")
+            .replacingOccurrences(of: "—", with: "-")
+            .replacingOccurrences(of: "’", with: "'")
+            .replacingOccurrences(of: "′", with: "'")
+        if clean.hasPrefix("ALT:") {
+            clean = String(clean.dropFirst(4)).trimmingCharacters(in: .whitespaces)
+        }
+        if clean.hasPrefix("@") {
+            clean = String(clean.dropFirst()).trimmingCharacters(in: .whitespaces)
+        }
+        guard !clean.isEmpty else { return nil }
+
+        // Between window: `2000-4000`, `2000'-4000'`, `2000..4000`, `FL180-FL240`.
+        if let dashIdx = clean.firstIndex(of: "-"), dashIdx > clean.startIndex {
+            let loStr = String(clean[..<dashIdx])
+            let hiStr = String(clean[clean.index(after: dashIdx)...])
+            if let lo = parseAltitudeFeet(loStr), let hi = parseAltitudeFeet(hiStr) {
+                return .between(lowerFeet: min(lo, hi), upperFeet: max(lo, hi))
+            }
+        }
+        if let rangeDots = clean.range(of: ".."), rangeDots.lowerBound > clean.startIndex {
+            let loStr = String(clean[..<rangeDots.lowerBound])
+            let hiStr = String(clean[rangeDots.upperBound...])
+            if let lo = parseAltitudeFeet(loStr), let hi = parseAltitudeFeet(hiStr) {
+                return .between(lowerFeet: min(lo, hi), upperFeet: max(lo, hi))
+            }
+        }
+
+        // At or Above: `>=2000`, `>2000`, `+2000`, `2000+`, `2000A`, `A2000A`.
+        for prefix in [">=", ">", "+"] where clean.hasPrefix(prefix) {
+            if let ft = parseAltitudeFeet(String(clean.dropFirst(prefix.count))) {
+                return .atOrAbove(feet: ft)
+            }
+        }
+        if clean.hasSuffix("+"), let ft = parseAltitudeFeet(String(clean.dropLast())) {
+            return .atOrAbove(feet: ft)
+        }
+        if clean.hasSuffix("A"), !clean.hasSuffix("FA"), let ft = parseAltitudeFeet(String(clean.dropLast())) {
+            return .atOrAbove(feet: ft)
+        }
+
+        // At or Below: `<=3000`, `<3000`, `-3000`, `3000-`, `3000B`, `A3000B`.
+        for prefix in ["<=", "<", "-"] where clean.hasPrefix(prefix) {
+            if let ft = parseAltitudeFeet(String(clean.dropFirst(prefix.count))) {
+                return .atOrBelow(feet: ft)
+            }
+        }
+        if (clean.hasSuffix("-") || clean.hasSuffix("B")),
+           let ft = parseAltitudeFeet(String(clean.dropLast())) {
+            return .atOrBelow(feet: ft)
+        }
+
+        // Exact crossing (`@2000`, `2000'`, `FL180`, `A2000`).
+        if let ft = parseAltitudeFeet(clean) {
+            return .at(feet: ft)
+        }
+        return nil
+    }
+
+    private static func parseAltitudeFeet(_ raw: String) -> Int? {
+        var body = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "'", with: "")
+        if body.hasSuffix("FT") {
+            body = String(body.dropLast(2)).trimmingCharacters(in: .whitespaces)
+        }
+        if body.hasPrefix("FL"), let fl = Int(body.dropFirst(2)), (0...999).contains(fl) {
+            return fl * 100
+        }
+        if body.hasPrefix("A"), body.dropFirst().allSatisfy(\.isNumber) {
+            body = String(body.dropFirst())
+        }
+        guard !body.isEmpty, let ft = Int(body), (-2_000...100_000).contains(ft) else {
+            return nil
+        }
+        return ft
+    }
+
+    private static func formatDisplayAlt(_ ft: Int) -> String {
+        if ft >= 18_000 && ft % 100 == 0 {
+            return "FL\(ft / 100)"
+        }
+        return "\(ft)'"
+    }
+}
+
+/// ARINC 424 waypoint sequencing turn geometry (`Fly-By` lead turn vs. `Fly-Over` `◎` station passage).
+public enum WaypointTurnType: String, Codable, CaseIterable, Identifiable, Sendable {
+    case flyBy = "Fly-By"
+    case flyOver = "Fly-Over"
+
+    public var id: String { rawValue }
+}
+
+/// Pilot-specified forced turn direction out of a flight-plan fix (`Auto`, `Left`, `Right`).
+public enum WaypointTurnDirection: String, Codable, CaseIterable, Identifiable, Sendable {
+    case auto = "Auto"
+    case left = "Left"
+    case right = "Right"
+
+    public var id: String { rawValue }
+}
+
+/// Active CIFP terminal procedure loaded into `flightPlanWaypoints` (`SID`, `STAR`, or `Approach`).
+public struct LoadedProcedureSelection: Equatable, Identifiable, Sendable {
+    public var id: String { "\(kind.rawValue):\(airportIdent):\(procedureIdent)" }
+    public let kind: CifpProcedureKind
+    public let airportIdent: String
+    public let procedureIdent: String
+    public let humanTitle: String
+    public let shortBadge: String
+    public let runwayTransitionIdent: String?
+    public let enrouteOrFeederTransitionIdent: String?
+    public let isVectorsToFinal: Bool
+    public let partialStartFixIdent: String?
+    public let partialExitFixIdent: String?
+    public let includeMissedApproach: Bool
+    public let isPartial: Bool
+    public let hasVectorLegs: Bool
+    public let vtfFafIdent: String?
+    public let vtfFafLatDeg: Double?
+    public let vtfFafLonDeg: Double?
+    public let vtfInboundCourseTrueDeg: Double?
+
+    public init(
+        kind: CifpProcedureKind,
+        airportIdent: String,
+        procedureIdent: String,
+        humanTitle: String,
+        shortBadge: String,
+        runwayTransitionIdent: String? = nil,
+        enrouteOrFeederTransitionIdent: String? = nil,
+        isVectorsToFinal: Bool = false,
+        partialStartFixIdent: String? = nil,
+        partialExitFixIdent: String? = nil,
+        includeMissedApproach: Bool = false,
+        isPartial: Bool = false,
+        hasVectorLegs: Bool = false,
+        vtfFafIdent: String? = nil,
+        vtfFafLatDeg: Double? = nil,
+        vtfFafLonDeg: Double? = nil,
+        vtfInboundCourseTrueDeg: Double? = nil
+    ) {
+        self.kind = kind
+        self.airportIdent = airportIdent
+        self.procedureIdent = procedureIdent
+        self.humanTitle = humanTitle
+        self.shortBadge = shortBadge
+        self.runwayTransitionIdent = runwayTransitionIdent
+        self.enrouteOrFeederTransitionIdent = enrouteOrFeederTransitionIdent
+        self.isVectorsToFinal = isVectorsToFinal
+        self.partialStartFixIdent = partialStartFixIdent
+        self.partialExitFixIdent = partialExitFixIdent
+        self.includeMissedApproach = includeMissedApproach
+        self.isPartial = isPartial
+        self.hasVectorLegs = hasVectorLegs
+        self.vtfFafIdent = vtfFafIdent
+        self.vtfFafLatDeg = vtfFafLatDeg
+        self.vtfFafLonDeg = vtfFafLonDeg
+        self.vtfInboundCourseTrueDeg = vtfInboundCourseTrueDeg
+    }
+
+    public var summaryLabel: String {
+        var tags: [String] = []
+        if isVectorsToFinal {
+            tags.append("VTF")
+        } else if let tr = enrouteOrFeederTransitionIdent, !tr.isEmpty {
+            tags.append(tr)
+        } else if let rwy = runwayTransitionIdent, !rwy.isEmpty {
+            tags.append(rwy)
+        }
+        if isPartial {
+            tags.append("PARTIAL")
+        }
+        return tags.isEmpty
+            ? "\(airportIdent) \(shortBadge)"
+            : "\(airportIdent) \(shortBadge) (\(tags.joined(separator: "·")))"
+    }
+}
+
+/// Wire encoding strategy for Connext `FPN/RI` uploads to a connected Garmin panel.
+public enum PanelFlightPlanTransferMode: String, CaseIterable, Identifiable, Sendable {
+    /// Lateral coordinates `:F:<IDENT>,<COORD>` only (most reliable on GPS 175 / FS 210 across database cycles).
+    case enrouteFixesOnly = "Fixes Only (:F:)"
+    /// Full Garmin `190-01007` GFP `:DA:/:D:/:R:/:F:/:AA:/:A:/:AP:` tags when terminal procedures are loaded.
+    case garminGfpProcedures = "GFP Procedures (:D:/:A:/:AP:)"
+
+    public var id: String { rawValue }
+}
+
 /// Ordered typed waypoint token in the EFB / GCS flight plan (`FPL`).
 public struct FlightPlanWaypoint: Equatable, Identifiable, Sendable {
     public let id: UUID
@@ -52,6 +289,44 @@ public struct FlightPlanWaypoint: Equatable, Identifiable, Sendable {
     public var airwayOrProcedureTag: String
     /// Optional CIFP / MEA altitude & fix role tag (`"+3000 FT · IAF"`, `"+1800 FT · FAF"`, `"MEA 3000"`).
     public var altitudeConstraintTag: String
+    /// Structured altitude constraint edited by the pilot or decoded from CIFP.
+    public var altitudeConstraint: WaypointAltitudeConstraint
+    /// Fly-By vs. Fly-Over (`◎`) ARINC 424 turn behavior.
+    public var turnType: WaypointTurnType
+    /// Optional forced left/right turn direction.
+    public var turnDirection: WaypointTurnDirection
+    /// Concise procedure fix role (`"IAF"`, `"FAF"`, `"MAPt"`, `"VTF"`).
+    public var procedureRoleTag: String
+
+    public var effectiveAltitudeDisplayTag: String {
+        let label = altitudeConstraint.conciseLabel
+        if !label.isEmpty {
+            return procedureRoleTag.isEmpty ? label : "\(label) · \(procedureRoleTag)"
+        }
+        if !altitudeConstraintTag.isEmpty {
+            return altitudeConstraintTag
+        }
+        return procedureRoleTag
+    }
+
+    /// Full FPL capsule text combining optional `◎` fly-over symbol, `ident`, and altitude suffix (`47N@2000'`).
+    public var capsuleDisplayIdent: String {
+        let foPrefix = (turnType == .flyOver) ? "◎" : ""
+        return "\(foPrefix)\(ident)\(altitudeConstraint.capsuleSuffix)"
+    }
+
+    public var turnBadgeText: String {
+        var parts: [String] = []
+        if turnType == .flyOver {
+            parts.append("◎ FO")
+        }
+        switch turnDirection {
+        case .auto: break
+        case .left: parts.append("L")
+        case .right: parts.append("R")
+        }
+        return parts.joined(separator: "·")
+    }
 
     public init(
         id: UUID = UUID(),
@@ -65,7 +340,11 @@ public struct FlightPlanWaypoint: Equatable, Identifiable, Sendable {
         altitudeDatumM: Double = 0.0,
         runways: [String] = [],
         airwayOrProcedureTag: String = "",
-        altitudeConstraintTag: String = ""
+        altitudeConstraintTag: String = "",
+        altitudeConstraint: WaypointAltitudeConstraint = .none,
+        turnType: WaypointTurnType = .flyBy,
+        turnDirection: WaypointTurnDirection = .auto,
+        procedureRoleTag: String = ""
     ) {
         self.id = id
         self.pointKey = pointKey ?? "\(kind.rawValue):\(ident)"
@@ -79,13 +358,21 @@ public struct FlightPlanWaypoint: Equatable, Identifiable, Sendable {
         self.runways = runways
         self.airwayOrProcedureTag = airwayOrProcedureTag
         self.altitudeConstraintTag = altitudeConstraintTag
+        self.altitudeConstraint = altitudeConstraint
+        self.turnType = turnType
+        self.turnDirection = turnDirection
+        self.procedureRoleTag = procedureRoleTag
     }
 
     public init(
         id: UUID = UUID(),
         point: NavigationPoint,
         airwayOrProcedureTag: String = "",
-        altitudeConstraintTag: String = ""
+        altitudeConstraintTag: String = "",
+        altitudeConstraint: WaypointAltitudeConstraint = .none,
+        turnType: WaypointTurnType = .flyBy,
+        turnDirection: WaypointTurnDirection = .auto,
+        procedureRoleTag: String = ""
     ) {
         self.id = id
         self.pointKey = point.key
@@ -99,6 +386,10 @@ public struct FlightPlanWaypoint: Equatable, Identifiable, Sendable {
         self.runways = point.runways
         self.airwayOrProcedureTag = airwayOrProcedureTag
         self.altitudeConstraintTag = altitudeConstraintTag
+        self.altitudeConstraint = altitudeConstraint
+        self.turnType = turnType
+        self.turnDirection = turnDirection
+        self.procedureRoleTag = procedureRoleTag
     }
 }
 
@@ -284,5 +575,32 @@ public struct CompactFlightPlanSummary: Equatable, Sendable {
         self.eteFormatted = eteFormatted
         self.fuelRequiredGal = fuelRequiredGal
         self.usesLiveGroundSpeed = usesLiveGroundSpeed
+    }
+}
+
+/// Complete reversible snapshot of flight-plan waypoints, active leg index, runway, and procedures
+/// for deterministic `Ctrl-Z` / `Cmd-Z` route editing Undo & Redo.
+public struct FlightPlanUndoSnapshot: Equatable, Sendable {
+    public let waypoints: [FlightPlanWaypoint]
+    public let activeWaypointIndex: Int
+    public let destinationRunway: String?
+    public let activeDepartureProcedure: LoadedProcedureSelection?
+    public let activeArrivalProcedure: LoadedProcedureSelection?
+    public let activeApproachProcedure: LoadedProcedureSelection?
+
+    public init(
+        waypoints: [FlightPlanWaypoint],
+        activeWaypointIndex: Int,
+        destinationRunway: String?,
+        activeDepartureProcedure: LoadedProcedureSelection?,
+        activeArrivalProcedure: LoadedProcedureSelection?,
+        activeApproachProcedure: LoadedProcedureSelection?
+    ) {
+        self.waypoints = waypoints
+        self.activeWaypointIndex = activeWaypointIndex
+        self.destinationRunway = destinationRunway
+        self.activeDepartureProcedure = activeDepartureProcedure
+        self.activeArrivalProcedure = activeArrivalProcedure
+        self.activeApproachProcedure = activeApproachProcedure
     }
 }

@@ -1,6 +1,8 @@
-//! Decoders for Connext NMEA navigation sentences, Flight Stream AHRS, ADS-B traffic, and FPN routes.
+//! Decoders for Connext NMEA navigation sentences, Flight Stream AHRS, and ADS-B traffic.
 
-use crate::telemetry::{OwnshipIdentity, RouteWaypoint};
+pub use super::plan::decode_fpn_waypoints;
+use crate::telemetry::OwnshipIdentity;
+use world::surveillance::{AddressNamespace, EmitterCategory};
 
 const AHRS_CONFIRMED_FORMAT: u32 = 0x103f_6403;
 const AHRS_DEG_PER_COUNT: f64 = 180.0 / 32_768.0;
@@ -49,26 +51,44 @@ pub struct ConnextAttitude {
     pub raw_axes_456: [i16; 3],
 }
 
-/// One position-valid ADS-B traffic target decoded from Connext service `0x30`.
+/// One position-valid ADS-B / TIS-B traffic target decoded from Connext service `0x30`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConnextTrafficTarget {
-    /// Raw 32-bit target/slot identifier (low 24 bits carry address).
+    /// GDL-90-compatible address qualifier (`0` ICAO, `1` self-assigned, `2` TIS-B ICAO, `3` TIS-B track file, `4` surface).
+    pub address_type: u8,
+    /// Normalized [`world::surveillance::AddressNamespace`] derived from `address_type`.
+    pub namespace: AddressNamespace,
+    /// 24-bit Mode-S or track-file address (`entry[1..4]` little-endian).
+    pub address: u32,
+    /// Raw 32-bit target header word (`u32::from_le_bytes(entry[0..4])`) preserved for diagnostics.
     pub raw_id: u32,
-    /// Trimmed ASCII callsign when present (`entry[17..25]`).
+    /// Trimmed ASCII callsign when present (`entry[18..26]`).
     pub callsign: Option<String>,
     /// Latitude in degrees (`-90..=90`).
     pub latitude_deg: f64,
     /// Longitude in degrees (`-180..=180`).
     pub longitude_deg: f64,
-    /// Pressure altitude in feet (`raw * 25 - 1000` when 12-bit altitude code is non-zero).
+    /// Pressure altitude in feet (`raw * 25 - 1000` when 12-bit altitude code is non-zero and `!= 0xFFF`).
     pub pressure_altitude_ft: Option<i32>,
+    /// Horizontal ground speed in knots when valid (`entry[13..15]` 12-bit code `!= 0xFFF`).
+    pub ground_speed_kt: Option<f64>,
+    /// Barometric vertical speed in feet per minute when valid (`entry[14..16]` signed 12-bit `* 64`, `!= -2048`).
+    pub vertical_speed_fpm: Option<i32>,
+    /// True ground track or heading in degrees `[0, 360)` when `misc` track-type bits are non-zero.
+    pub track_true_deg: Option<f64>,
+    /// Whether the target is airborne (`(entry[11] & 0x80) != 0`).
+    pub airborne: bool,
+    /// DO-260B / GDL-90 emitter category (`entry[17]`), when known.
+    pub emitter_category: Option<EmitterCategory>,
+    /// Whether the panel flagged a Traffic Alert (`(entry[0] & 0x10) != 0`).
+    pub traffic_alert: bool,
 }
 
 /// Decodes a position fix from a Connext NMEA sentence.
 #[must_use]
 pub fn decode_nmea_position(sentence_bytes: &[u8]) -> Option<ConnextPositionFix> {
     let text = core::str::from_utf8(sentence_bytes).ok()?;
-    let trimmed = strip_nmea_checksum(text.trim());
+    let trimmed = strip_nmea_checksum(trim_nmea(text));
     let fields: Vec<&str> = trimmed.split(',').collect();
     match fields.first().copied()? {
         "$GPGGA" | "$GNGGA" => decode_gga(&fields),
@@ -81,7 +101,7 @@ pub fn decode_nmea_position(sentence_bytes: &[u8]) -> Option<ConnextPositionFix>
 #[must_use]
 pub fn decode_nmea_ground_vector(sentence_bytes: &[u8]) -> Option<ConnextGroundVector> {
     let text = core::str::from_utf8(sentence_bytes).ok()?;
-    let trimmed = strip_nmea_checksum(text.trim());
+    let trimmed = strip_nmea_checksum(trim_nmea(text));
     let fields: Vec<&str> = trimmed.split(',').collect();
     let talker = *fields.first()?;
     if talker != "$GPRMC" && talker != "$GNRMC" {
@@ -91,14 +111,15 @@ pub fn decode_nmea_ground_vector(sentence_bytes: &[u8]) -> Option<ConnextGroundV
     if status != "A" && status != "V" {
         return None;
     }
-    let speed_kt: f64 = fields.get(7)?.parse().ok()?;
-    let track_true_deg: f64 = fields.get(8)?.parse().ok()?;
+    let speed_opt = fields.get(7).and_then(|s| s.parse::<f64>().ok());
+    let track_opt = fields.get(8).and_then(|s| s.parse::<f64>().ok());
     let mag_var = decode_variation(&fields);
+    let vector_complete = status == "A" && speed_opt.is_some() && track_opt.is_some();
     Some(ConnextGroundVector {
-        track_true_deg: track_true_deg.rem_euclid(360.0),
-        speed_kt,
+        track_true_deg: track_opt.unwrap_or(0.0).rem_euclid(360.0),
+        speed_kt: speed_opt.unwrap_or(0.0).max(0.0),
         magnetic_variation_deg_east: mag_var,
-        fix_valid: status == "A",
+        fix_valid: vector_complete,
     })
 }
 
@@ -148,6 +169,9 @@ pub fn decode_traffic_payload(
 ) -> (Option<OwnshipIdentity>, Vec<ConnextTrafficTarget>) {
     let ownship = if source == 2 && body.first() == Some(&0) {
         body.get(1..32).and_then(|entry| {
+            if !is_ownship_identity_slot(entry) {
+                return None;
+            }
             let b0 = u32::from(*entry.first()?);
             let b1 = u32::from(*entry.get(1)?) << 8;
             let b2 = u32::from(*entry.get(2)?) << 16;
@@ -176,36 +200,27 @@ pub fn decode_traffic_payload(
     (ownship, targets)
 }
 
-/// Parses Garmin `FPN/RP:` route or active-leg ASCII payloads into ordered [`RouteWaypoint`]s.
-#[must_use]
-pub fn decode_fpn_waypoints(body: &[u8]) -> Vec<RouteWaypoint> {
-    let Ok(text) = core::str::from_utf8(body) else {
-        return Vec::new();
+fn trim_nmea(text: &str) -> &str {
+    text.trim_matches(|c: char| c.is_whitespace() || c == '\0')
+}
+
+fn is_ownship_identity_slot(entry: &[u8]) -> bool {
+    let Some(raw_lat) = i24_le(entry, 4) else {
+        return false;
     };
-    let Some(rest) = text
-        .strip_prefix("FPN/RP:")
-        .or_else(|| text.strip_prefix("FPN/RI:"))
-    else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for token in rest.split(':') {
-        let Some((ident_raw, coord_raw)) = token.split_once(',') else {
-            continue;
-        };
-        let ident = ident_raw.trim();
-        if ident.is_empty() {
-            continue;
-        }
-        if let Some((lat, lon)) = parse_fpn_coord(coord_raw.trim()) {
-            out.push(RouteWaypoint {
-                ident: ident.to_owned(),
-                latitude_deg: lat,
-                longitude_deg: lon,
-            });
-        }
+    let lat = f64::from(raw_lat) * (180.0 / 8_388_608.0);
+    if !(-90.0..=90.0).contains(&lat) {
+        return true;
     }
-    out
+    let misc_hi = entry.get(11).copied().unwrap_or(0);
+    let raw_alt = i32::from(entry.get(10).copied().unwrap_or(0)) | (i32::from(misc_hi & 0x0f) << 8);
+    if raw_alt == 0 && (misc_hi & 0xf0) == 0 {
+        return true;
+    }
+    entry.get(17).is_some_and(|&b| b.is_ascii_alphanumeric())
+        && entry
+            .get(18)
+            .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b' ')
 }
 
 fn strip_nmea_checksum(s: &str) -> &str {
@@ -229,7 +244,7 @@ fn decode_gga(fields: &[&str]) -> Option<ConnextPositionFix> {
 
 fn decode_rmc_position(fields: &[&str]) -> Option<ConnextPositionFix> {
     let status = *fields.get(2)?;
-    if status != "A" {
+    if status != "A" && status != "V" {
         return None;
     }
     let lat = parse_nmea_coord(fields.get(3)?, fields.get(4)?)?;
@@ -239,7 +254,7 @@ fn decode_rmc_position(fields: &[&str]) -> Option<ConnextPositionFix> {
         longitude_deg: lon,
         altitude_m: None,
         satellites: None,
-        fix_valid: true,
+        fix_valid: status == "A",
     })
 }
 
@@ -270,68 +285,139 @@ fn decode_variation(fields: &[&str]) -> Option<f64> {
 
 fn decode_traffic_entry(entry: &[u8]) -> Option<ConnextTrafficTarget> {
     let raw_id = u32_le(entry, 0)?;
+    let status_addr = *entry.first()?;
+    let standard_header = (status_addr & 0xef) <= 4;
+    let address_type = if standard_header {
+        status_addr & 0x0f
+    } else {
+        5
+    };
+    let traffic_alert = standard_header && (status_addr & 0x10) != 0;
+    let shifted_addr = u32::from(*entry.get(1)?)
+        | (u32::from(*entry.get(2)?) << 8)
+        | (u32::from(*entry.get(3)?) << 16);
+    let address = if shifted_addr != 0 {
+        shifted_addr
+    } else {
+        raw_id & 0x00ff_ffff
+    };
+    if address == 0 {
+        return None;
+    }
     let lat = f64::from(i24_le(entry, 4)?) * (180.0 / 8_388_608.0);
     let lon = f64::from(i24_le(entry, 7)?) * (180.0 / 8_388_608.0);
     if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
         return None;
     }
-    let lo = i32::from(*entry.get(10)?);
-    let hi = i32::from(*entry.get(11)? & 0x0f) << 8;
-    let raw_alt = lo | hi;
-    let pressure_altitude_ft = (raw_alt != 0).then_some(raw_alt * 25 - 1_000);
+    let misc_hi = *entry.get(11)?;
+    let raw_alt = i32::from(*entry.get(10)?) | (i32::from(misc_hi & 0x0f) << 8);
+    let pressure_altitude_ft = (raw_alt != 0 && raw_alt != 0x0fff).then_some(raw_alt * 25 - 1_000);
+    let (ground_speed_kt, vertical_speed_fpm) = decode_entry_velocity(entry)?;
+    let track_true_deg = ((misc_hi & 0x30) != 0)
+        .then(|| entry.get(16).copied())
+        .flatten()
+        .map(|raw| (f64::from(raw) * (360.0 / 256.0)).rem_euclid(360.0));
+    let byte17 = entry.get(17).copied().unwrap_or(0);
+    let emitter_category = (byte17 < 0x20)
+        .then(|| map_emitter_category(byte17))
+        .flatten();
     Some(ConnextTrafficTarget {
+        address_type,
+        namespace: map_address_namespace(address_type),
+        address,
         raw_id,
-        callsign: decode_entry_callsign(entry),
+        callsign: decode_target_callsign(entry),
         latitude_deg: lat,
         longitude_deg: lon,
         pressure_altitude_ft,
+        ground_speed_kt,
+        vertical_speed_fpm,
+        track_true_deg,
+        airborne: (misc_hi & 0x80) != 0,
+        emitter_category,
+        traffic_alert,
     })
 }
 
-fn decode_entry_callsign(entry: &[u8]) -> Option<String> {
-    let slice = entry.get(17..25)?;
-    let start = usize::from(slice.first().is_some_and(|&b| b < 0x20));
-    let sub = slice.get(start..)?;
-    let mut end = sub.len();
-    while end > 0 {
-        let last = sub.get(end - 1).copied().unwrap_or(0);
-        if last == 0 || last == b' ' {
-            end -= 1;
-        } else {
-            break;
-        }
+fn decode_entry_velocity(entry: &[u8]) -> Option<(Option<f64>, Option<i32>)> {
+    let b13 = u16::from(*entry.get(13)?);
+    let b14 = u16::from(*entry.get(14)?);
+    let b15 = i16::from(*entry.get(15)?);
+    let raw_gs = b13 | ((b14 & 0x000f) << 8);
+    let gs_kt = (raw_gs != 0x0fff && raw_gs <= 1_200).then_some(f64::from(raw_gs));
+    let mut raw_vs = i16::try_from(b14 >> 4).unwrap_or(0) | (b15 << 4);
+    if (raw_vs & 0x0800) != 0 {
+        raw_vs |= -4_096;
     }
-    let trimmed = sub.get(..end)?;
-    if trimmed.is_empty() || trimmed.iter().any(|b| !b.is_ascii_graphic() && *b != b' ') {
-        return None;
-    }
-    String::from_utf8(trimmed.to_vec()).ok()
+    let vs = i32::from(raw_vs) * 64;
+    let vs_fpm = (raw_vs != -2_048 && vs.abs() <= 15_000).then_some(vs);
+    Some((gs_kt, vs_fpm))
 }
 
-fn parse_fpn_coord(coord: &str) -> Option<(f64, f64)> {
-    // Format: N40315W074359 -> lat N 40 deg 31.5 min, lon W 074 deg 35.9 min
-    if coord.len() < 13 {
+const fn map_address_namespace(address_type: u8) -> AddressNamespace {
+    match address_type & 0x0f {
+        0 | 2 => AddressNamespace::Icao,
+        1 => AddressNamespace::SelfAssigned,
+        3 => AddressNamespace::TisbTrackFile,
+        4 => AddressNamespace::SurfaceVehicle,
+        _ => AddressNamespace::AdsbNonIcao,
+    }
+}
+
+const fn map_emitter_category(code: u8) -> Option<EmitterCategory> {
+    match code {
+        1 => Some(EmitterCategory::LightAircraft),
+        2 => Some(EmitterCategory::SmallAircraft),
+        3 => Some(EmitterCategory::LargeAircraft),
+        4 => Some(EmitterCategory::HighVortexAircraft),
+        5 => Some(EmitterCategory::HeavyAircraft),
+        6 => Some(EmitterCategory::HighPerformanceAircraft),
+        7 => Some(EmitterCategory::Rotorcraft),
+        9 => Some(EmitterCategory::Glider),
+        10 => Some(EmitterCategory::LighterThanAir),
+        11 => Some(EmitterCategory::Parachutist),
+        12 => Some(EmitterCategory::Ultralight),
+        14 => Some(EmitterCategory::UncrewedAircraft),
+        15 => Some(EmitterCategory::SpaceVehicle),
+        17 => Some(EmitterCategory::SurfaceEmergencyVehicle),
+        18 => Some(EmitterCategory::SurfaceServiceVehicle),
+        19 => Some(EmitterCategory::PointObstacle),
+        _ => None,
+    }
+}
+
+fn decode_target_callsign(entry: &[u8]) -> Option<String> {
+    if entry.get(17).is_some_and(|&b| b < 0x20) {
+        decode_ascii_callsign_slice(entry.get(18..26)?)
+    } else {
+        decode_ascii_callsign_slice(entry.get(17..25)?)
+    }
+}
+
+fn decode_entry_callsign(entry: &[u8]) -> Option<String> {
+    decode_ascii_callsign_slice(entry.get(17..25)?)
+}
+
+fn decode_ascii_callsign_slice(slice: &[u8]) -> Option<String> {
+    let start = usize::from(slice.first().is_some_and(|&b| b < 0x20));
+    let sub = slice.get(start..)?;
+    let mut end = 0usize;
+    while let Some(&b) = sub.get(end) {
+        if b == 0 {
+            break;
+        }
+        end = end.wrapping_add(1);
+    }
+    let until_nul = sub.get(..end)?;
+    let trimmed_str = core::str::from_utf8(until_nul).ok()?.trim();
+    if trimmed_str.is_empty()
+        || trimmed_str
+            .bytes()
+            .any(|b| !b.is_ascii_graphic() && b != b' ')
+    {
         return None;
     }
-    let lat_h = coord.get(0..1)?;
-    let lat_deg: f64 = coord.get(1..3)?.parse().ok()?;
-    let lat_tenths: f64 = coord.get(3..6)?.parse().ok()?;
-    let lon_h = coord.get(6..7)?;
-    let lon_deg: f64 = coord.get(7..10)?.parse().ok()?;
-    let lon_tenths: f64 = coord.get(10..13)?.parse().ok()?;
-    let mut lat = lat_deg + (lat_tenths / 10.0) / 60.0;
-    let mut lon = lon_deg + (lon_tenths / 10.0) / 60.0;
-    if lat_h == "S" {
-        lat = -lat;
-    } else if lat_h != "N" {
-        return None;
-    }
-    if lon_h == "W" {
-        lon = -lon;
-    } else if lon_h != "E" {
-        return None;
-    }
-    Some((lat, lon))
+    Some(trimmed_str.to_owned())
 }
 
 fn i16_le(bytes: &[u8], offset: usize) -> Option<i16> {

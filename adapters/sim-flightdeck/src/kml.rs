@@ -254,6 +254,8 @@ impl KmlFlightTrack {
             return ActiveRoute {
                 waypoints: self.waypoints.clone(),
                 active_leg: Some((first_wp.clone(), last_wp.clone())),
+                direct_to: Some(last_wp.clone()),
+                ..ActiveRoute::default()
             };
         }
         if let (Some(first_pt), Some(last_pt)) = (self.points.first(), self.points.last()) {
@@ -261,15 +263,21 @@ impl KmlFlightTrack {
                 ident: "ORIG".to_owned(),
                 latitude_deg: first_pt.latitude_deg,
                 longitude_deg: first_pt.longitude_deg,
+                has_coords: true,
+                altitude_constraint: None,
             };
             let end = RouteWaypoint {
                 ident: "DEST".to_owned(),
                 latitude_deg: last_pt.latitude_deg,
                 longitude_deg: last_pt.longitude_deg,
+                has_coords: true,
+                altitude_constraint: None,
             };
             return ActiveRoute {
                 waypoints: vec![start.clone(), end.clone()],
-                active_leg: Some((start, end)),
+                active_leg: Some((start, end.clone())),
+                direct_to: Some(end),
+                ..ActiveRoute::default()
             };
         }
         ActiveRoute::default()

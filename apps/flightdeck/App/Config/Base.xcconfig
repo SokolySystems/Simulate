@@ -1,0 +1,19 @@
+ACCESSORY_PROTOCOL_IDENTIFIER = com.garmin.connext
+ACCESSORY_KEY_SLOT = 9
+ACCESSORY_DIGEST_SEED_HEX =
+ACCESSORY_AUTHORIZATION_BLOB_HEX =
+
+// The FAA chart packs (~1.6 GB) are downloaded in-app from IPFS (Data Downloads), so builds
+// leave them out to keep each install small enough for remote/cellular deploys. Set
+// FLIGHTDECK_BUNDLE_CHART_PACKS = YES in Local.xcconfig, or pass it to xcodebuild, to seed
+// them into the app bundle for offline-first installs.
+FLIGHTDECK_BUNDLE_CHART_PACKS = NO
+FLIGHTDECK_CHART_PACK_EXCLUDES_YES =
+FLIGHTDECK_CHART_PACK_EXCLUDES_NO = vfr_sectional.pmtiles vfr_terminal.pmtiles ifr_low.pmtiles ifr_high.pmtiles
+EXCLUDED_SOURCE_FILE_NAMES = $(inherited) $(FLIGHTDECK_CHART_PACK_EXCLUDES_$(FLIGHTDECK_BUNDLE_CHART_PACKS))
+
+// maplibre-rs-experimental's apple/visionos crate (header + per-target static libraries).
+// Point it at another checkout, e.g. a feature-branch worktree, in Local.xcconfig.
+MAPLIBRE_VISIONOS_DIR = /Users/fangluo/maplibre-rs-experimental/apple/visionos
+
+#include? "Local.xcconfig"

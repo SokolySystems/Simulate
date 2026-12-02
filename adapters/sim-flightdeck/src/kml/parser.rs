@@ -207,6 +207,8 @@ fn parse_point_waypoint(pm_name: &str, point_body: &str) -> Option<RouteWaypoint
         ident: ident_raw.to_ascii_uppercase(),
         latitude_deg: lat,
         longitude_deg: lon,
+        has_coords: true,
+        altitude_constraint: None,
     })
 }
 

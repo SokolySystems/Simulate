@@ -15,6 +15,7 @@ struct PadViewControlsCluster: View {
     @Binding var svsSubMode: SvsSubMode
     @Binding var svsLookOffset: SvsLookOffset
     @Binding var followMode: MapFollowMode
+    @Binding var preferredFollowOrientation: MapFollowMode
     @Binding var northLocked: Bool
     @Binding var orbit: OrbitCameraState
     @Binding var showHudOverlay: Bool
@@ -70,54 +71,68 @@ struct PadViewControlsCluster: View {
         .cockpitFloatingCapsule()
     }
 
-    // MARK: - `Map` Controls (`FollowMode` Free / North Up / Track Up + `CompassRose` + `2D/3D`)
+    // MARK: - `Map` Controls (`Back-Homing` / `North Up <-> Track Up` + `CompassRose` + `2D/3D`)
 
     private var mapNavigationPill: some View {
-        let is3DPitched = orbit.pitchDeg > 8.0
+        let is3DPitched = orbit.is3DPerspective
+        let isOffOwnship = (followMode == .free)
+        let homeSubTag = (preferredFollowOrientation == .trackUp) ? "TRK" : "N-UP"
 
         return VStack(spacing: 2) {
             Button {
-                cycleFollowMode()
+                handleFollowOrHomeTap()
             } label: {
                 VStack(spacing: 1) {
-                    Image(systemName: followMode.symbolName)
+                    Image(systemName: isOffOwnship ? "location.viewfinder" : followMode.symbolName)
                         .font(.system(size: 15, weight: .semibold))
-                    Text(followMode.shortTag)
-                        .font(.system(size: 8, weight: .heavy, design: .monospaced))
+                    Text(isOffOwnship ? "HOME" : followMode.shortTag)
+                        .font(.system(size: 7.5, weight: .heavy, design: .monospaced))
+                    if isOffOwnship {
+                        Text(homeSubTag)
+                            .font(.system(size: 6.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(PadTheme.label)
+                    }
                 }
-                .foregroundStyle(followTint)
-                .frame(width: PadMetrics.buttonSize, height: PadMetrics.buttonSize)
+                .foregroundStyle(isOffOwnship ? PadTheme.commanded : followTint)
+                .frame(width: PadMetrics.buttonSize, height: isOffOwnship ? 48 : PadMetrics.buttonSize)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Map Follow and Orientation Lock")
+            .accessibilityLabel(isOffOwnship ? "Home Back to Ownship" : "Toggle North Up or Track Up")
 
             pillDivider
 
             Button {
-                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                if abs(orbit.bearingDeg) > 0.5 && followMode == .free {
                     orbit.bearingDeg = 0.0
                     northLocked = true
-                    if followMode == .trackUp {
-                        followMode = .northUp
-                    }
+                } else if followMode == .trackUp {
+                    preferredFollowOrientation = .northUp
+                    followMode = .northUp
+                    northLocked = true
+                    orbit.bearingDeg = 0.0
+                    centerOrbitOnOwnshipIfValid()
+                } else {
+                    preferredFollowOrientation = .trackUp
+                    followMode = .trackUp
+                    northLocked = false
+                    applyTrackUpBearingFromOwnship()
+                    centerOrbitOnOwnshipIfValid()
                 }
             } label: {
                 CompassRoseIcon(bearingDeg: orbit.bearingDeg, northLocked: northLocked || followMode == .northUp)
                     .frame(width: PadMetrics.buttonSize, height: PadMetrics.buttonSize)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Reset Bearing to True North")
+            .accessibilityLabel("Compass Orientation North Up or Track Up")
 
             pillDivider
 
             Button {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                    if is3DPitched {
-                        orbit.pitchDeg = 0.0
-                    } else {
-                        orbit.zoom = max(orbit.zoom, 6.5)
-                        orbit.pitchDeg = 58.0
-                    }
+                if is3DPitched {
+                    orbit.pitchDeg = 0.0
+                } else {
+                    orbit.zoom = max(orbit.zoom, 6.5)
+                    orbit.pitchDeg = 58.0
                 }
             } label: {
                 Text(is3DPitched ? "3D" : "2D")
@@ -188,6 +203,28 @@ struct PadViewControlsCluster: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Toggle Conformal Boresight HUD")
+
+                if controller.panelStatus.imuActive
+                    || controller.attitudeFusionMode != .autoPanelThenImu
+                    || controller.sourceMode == .connextLiveTcp
+                    || controller.sourceMode == .gdl90LiveUdp {
+                    pillDivider
+
+                    Button {
+                        _ = controller.cageAttitudeZero()
+                    } label: {
+                        VStack(spacing: 1) {
+                            Image(systemName: "level")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(controller.panelStatus.mountCaged ? "CAGED" : "CAGE 0°")
+                                .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
+                        }
+                        .foregroundStyle(controller.panelStatus.mountCaged ? PadTheme.active : PadTheme.commanded)
+                        .frame(width: 54, height: 36)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Zero Pitch and Roll Mount Cage")
+                }
             }
 
             if canLookAround, svsLookOffset.isNonDefault {
@@ -248,35 +285,62 @@ struct PadViewControlsCluster: View {
         }
     }
 
-    private func cycleFollowMode() {
-        let next = followMode.nextCycled
-        followMode = next
-        switch next {
+    /// ForeFlight / Garmin Pilot back-homing ergonomics:
+    /// - When panned away (`followMode == .free`), 1 tap **homes straight back to Ownship** in the pilot's
+    ///   remembered `preferredFollowOrientation` (`North Up` or `Track Up`).
+    /// - When already homed on Ownship, tapping toggles cleanly between **`North Up`** and **`Track Up`**.
+    private func handleFollowOrHomeTap() {
+        if controller.latestFrame?.ownship.gnssValid != true,
+           (controller.sourceMode == .connextLiveTcp || controller.sourceMode == .gdl90LiveUdp) {
+            controller.allowDeviceGnssFallback = true
+            controller.syncDeviceSensorsActivation()
+        }
+
+        let targetMode: MapFollowMode
+        if followMode == .free {
+            targetMode = (preferredFollowOrientation == .trackUp) ? .trackUp : .northUp
+        } else {
+            targetMode = (followMode == .northUp) ? .trackUp : .northUp
+            preferredFollowOrientation = targetMode
+        }
+
+        followMode = targetMode
+        switch targetMode {
         case .northUp:
             northLocked = true
             orbit.bearingDeg = 0.0
             centerOrbitOnOwnshipIfValid()
         case .trackUp:
             northLocked = false
-            if let own = controller.latestFrame?.ownship {
-                orbit.bearingDeg = own.trueHeadingDeg ?? own.groundTrackTrueDeg ?? orbit.bearingDeg
-            }
+            applyTrackUpBearingFromOwnship()
             centerOrbitOnOwnshipIfValid()
         case .free:
             break
         }
     }
 
+    private func applyTrackUpBearingFromOwnship() {
+        guard let own = controller.latestFrame?.ownship else { return }
+        let gsKt = own.groundSpeedKt ?? 0.0
+        let trk = (gsKt >= 3.0 ? own.groundTrackTrueDeg : nil)
+            ?? own.trueHeadingDeg
+            ?? own.groundTrackTrueDeg
+        if let trk {
+            orbit.bearingDeg = trk
+        }
+    }
+
     private func centerOrbitOnOwnshipIfValid() {
         guard let own = controller.latestFrame?.ownship,
               let lat = own.latitudeDeg,
-              let lon = own.longitudeDeg else {
+              let lon = own.longitudeDeg,
+              abs(lat) > 1e-4 || abs(lon) > 1e-4 else {
             return
         }
         orbit.latitude = lat
         orbit.longitude = lon
-        if orbit.zoom < 6.5 {
-            orbit.zoom = 9.0
+        if orbit.zoom < 8.0 {
+            orbit.zoom = 10.2
         }
     }
 }

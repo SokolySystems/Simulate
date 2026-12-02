@@ -99,17 +99,21 @@ fn append_airport_runway_features(
             a_lon - dlon,
             a_lat - dlat,
         );
+        let fid_pair = format!("{code}:{}:{}", end_a.designator.as_str(), end_b.designator.as_str());
+        let strip_fid = stable_feature_id(&format!("strip:{fid_pair}"));
+        let outline_fid = stable_feature_id(&format!("outline:{fid_pair}"));
+        let center_fid = stable_feature_id(&format!("centerline:{fid_pair}"));
         push_sep(out, first);
         out.push_str(&format!(
-            "{{\"type\":\"Feature\",\"properties\":{{\"kind\":\"strip\",\"dest\":{dest_flag},\"unpaved\":{unpaved_flag}}},\"geometry\":{{\"type\":\"Polygon\",\"coordinates\":[[{ring}]]}}}}"
+            "{{\"type\":\"Feature\",\"id\":{strip_fid},\"properties\":{{\"kind\":\"strip\",\"dest\":{dest_flag},\"unpaved\":{unpaved_flag}}},\"geometry\":{{\"type\":\"Polygon\",\"coordinates\":[[{ring}]]}}}}"
         ));
         push_sep(out, first);
         out.push_str(&format!(
-            "{{\"type\":\"Feature\",\"properties\":{{\"kind\":\"outline\",\"dest\":{dest_flag},\"unpaved\":{unpaved_flag}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":[{ring}]}}}}"
+            "{{\"type\":\"Feature\",\"id\":{outline_fid},\"properties\":{{\"kind\":\"outline\",\"dest\":{dest_flag},\"unpaved\":{unpaved_flag}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":[{ring}]}}}}"
         ));
         push_sep(out, first);
         out.push_str(&format!(
-            "{{\"type\":\"Feature\",\"properties\":{{\"kind\":\"centerline\",\"dest\":{dest_flag},\"unpaved\":{unpaved_flag}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":[[{a_lon:.6},{a_lat:.6}],[{b_lon:.6},{b_lat:.6}]]}}}}"
+            "{{\"type\":\"Feature\",\"id\":{center_fid},\"properties\":{{\"kind\":\"centerline\",\"dest\":{dest_flag},\"unpaved\":{unpaved_flag}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":[[{a_lon:.6},{a_lat:.6}],[{b_lon:.6},{b_lat:.6}]]}}}}"
         ));
         for end in [end_a, end_b] {
             append_end_features(
@@ -145,9 +149,12 @@ fn append_end_features(
         return;
     };
     let (tlat, tlon) = (g.threshold.lat_deg(), g.threshold.lon_deg());
+    let thresh_fid = stable_feature_id(&format!("threshold:{code}:{desig}"));
+    let lead_fid = stable_feature_id(&format!("lead:{code}:{desig}"));
+    let label_fid = stable_feature_id(&format!("label:{code}:{desig}"));
     push_sep(out, first);
     out.push_str(&format!(
-        "{{\"type\":\"Feature\",\"properties\":{{\"kind\":\"threshold\",\"dest\":{dest_flag}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":[[{:.6},{:.6}],[{:.6},{:.6}]]}}}}",
+        "{{\"type\":\"Feature\",\"id\":{thresh_fid},\"properties\":{{\"kind\":\"threshold\",\"dest\":{dest_flag}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":[[{:.6},{:.6}],[{:.6},{:.6}]]}}}}",
         tlon - dlon,
         tlat - dlat,
         tlon + dlon,
@@ -159,7 +166,7 @@ fn append_end_features(
         let llon = tlon - (g.true_bearing_rad.sin() * lead_m) / (111_320.0 * cos_lat);
         push_sep(out, first);
         out.push_str(&format!(
-            "{{\"type\":\"Feature\",\"properties\":{{\"kind\":\"lead\",\"dest\":{dest_flag}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":[[{tlon:.6},{tlat:.6}],[{llon:.6},{llat:.6}]]}}}}"
+            "{{\"type\":\"Feature\",\"id\":{lead_fid},\"properties\":{{\"kind\":\"lead\",\"dest\":{dest_flag}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":[[{tlon:.6},{tlat:.6}],[{llon:.6},{llat:.6}]]}}}}"
         ));
     }
     let label = if dest_flag == 1 {
@@ -169,8 +176,17 @@ fn append_end_features(
     };
     push_sep(out, first);
     out.push_str(&format!(
-        "{{\"type\":\"Feature\",\"properties\":{{\"kind\":\"label\",\"dest\":{dest_flag},\"name\":\"{label}\"}},\"geometry\":{{\"type\":\"Point\",\"coordinates\":[{tlon:.6},{tlat:.6}]}}}}"
+        "{{\"type\":\"Feature\",\"id\":{label_fid},\"properties\":{{\"kind\":\"label\",\"dest\":{dest_flag},\"name\":\"{label}\"}},\"geometry\":{{\"type\":\"Point\",\"coordinates\":[{tlon:.6},{tlat:.6}]}}}}"
     ));
+}
+
+fn stable_feature_id(key: &str) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for byte in key.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    (hash & 0x001F_FFFF_FFFF_FFFF) | 1
 }
 
 fn push_sep(out: &mut String, first: &mut bool) {

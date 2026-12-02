@@ -22,6 +22,8 @@ struct FlightDeckPadApp: App {
     @State private var isReceiverSheetPresented: Bool = false
     @State private var isDownloadsSheetPresented: Bool = false
     @State private var presentedPlateRequest: PresentedPlateRequest?
+    @State private var mapHoldSelection: MapHoldSelection?
+    @State private var inspectedWaypoint: NavigationPoint?
     @State private var bannerText: String?
     @State private var fplInitialQuery: String = ""
     @State private var didApplyLaunchOptions: Bool = false
@@ -44,6 +46,8 @@ struct FlightDeckPadApp: App {
                 isReceiverSheetPresented: $isReceiverSheetPresented,
                 isDownloadsSheetPresented: $isDownloadsSheetPresented,
                 presentedPlateRequest: $presentedPlateRequest,
+                mapHoldSelection: $mapHoldSelection,
+                inspectedWaypoint: $inspectedWaypoint,
                 bannerText: $bannerText,
                 fplInitialQuery: fplInitialQuery
             )
@@ -52,10 +56,73 @@ struct FlightDeckPadApp: App {
                 didApplyLaunchOptions = true
                 applyCommandLineLaunchOptionsIfPresent()
             }
+            .task {
+                let args = ProcessInfo.processInfo.arguments
+                guard !args.contains("--offline") && !args.contains("--skip-background-sync") else { return }
+                await controller.dataPackStore.syncIfNeededInBackground()
+            }
             .onOpenURL { incomingUrl in
-                openTrackPreview(from: incomingUrl)
+                handleIncomingUrl(incomingUrl)
             }
         }
+    }
+
+    /// Routes incoming URLs cleanly:
+    /// - ForeFlight / Garmin `.fpl` files, GPX `<rtept>`/`<wpt>` route files, and `foreflightmobile://` /
+    ///   `garminpilot://` / `sokolyefb://` URLs import directly into the active editable Flight Plan (`FPL`).
+    /// - `.kml` and `<trkpt>` `.gpx` recorded flight logs open in 6-DoF Track Preview mode.
+    @MainActor
+    private func handleIncomingUrl(_ url: URL) {
+        let scheme = url.scheme?.lowercased() ?? ""
+        if !scheme.isEmpty, scheme != "file" {
+            let res = controller.importExternalFlightPlan(from: url)
+            focusMapOnImportedRouteIfValid()
+            scheduleBanner(res.message)
+            return
+        }
+
+        let ext = url.pathExtension.lowercased()
+        if ext == "fpl" {
+            let res = controller.importExternalFlightPlan(from: url)
+            focusMapOnImportedRouteIfValid()
+            scheduleBanner(res.message)
+            return
+        }
+
+        if ext == "gpx" {
+            let scoped = url.startAccessingSecurityScopedResource()
+            let rawData = try? Data(contentsOf: url)
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            if let rawData, FlightPlanExchange.isGpxFlightPlanRoute(rawData) {
+                let res = controller.importExternalFlightPlan(data: rawData, sourceName: url.lastPathComponent)
+                focusMapOnImportedRouteIfValid()
+                scheduleBanner(res.message)
+                return
+            }
+        }
+
+        openTrackPreview(from: url)
+    }
+
+    @MainActor
+    private func focusMapOnImportedRouteIfValid() {
+        let wps = controller.flightPlanWaypoints
+        guard !wps.isEmpty else { return }
+        let minLat = wps.map(\.latitudeDeg).min() ?? 40.68
+        let maxLat = wps.map(\.latitudeDeg).max() ?? 40.68
+        let minLon = wps.map(\.longitudeDeg).min() ?? -74.17
+        let maxLon = wps.map(\.longitudeDeg).max() ?? -74.17
+        let span = max(maxLat - minLat, (maxLon - minLon) * 0.78, 0.08)
+        let fitZoom = min(max(log2(210.0 / span), 5.2), 11.2)
+        followMode = .free
+        orbit = OrbitCameraState(
+            latitude: 0.5 * (minLat + maxLat),
+            longitude: 0.5 * (minLon + maxLon),
+            zoom: fitZoom,
+            pitchDeg: 0.0,
+            bearingDeg: 0.0
+        )
+        primaryMode = .map
     }
 
     /// Opens an AirDrop / Open-In `.kml` or `.gpx` file directly into 6-DoF Preview mode.
@@ -119,6 +186,8 @@ struct FlightDeckPadApp: App {
                 let surfVal = args[idx + 1].lowercased()
                 idx += 1
                 switch surfVal {
+                case "aeronautical", "aero", "dark", "vector":
+                    layers.baseSurface = .aeronautical
                 case "satellite", "sat", "ortho":
                     layers.baseSurface = .satellite
                 case "terrain", "dem", "relief":
@@ -130,7 +199,7 @@ struct FlightDeckPadApp: App {
                 let layerVal = args[idx + 1].lowercased()
                 idx += 1
                 switch layerVal {
-                case "off", "none":
+                case "off", "none", "aero", "aeronautical":
                     layers.aeroChart = .none
                 case "vfr", "us_vfr":
                     layers.aeroChart = .usVfr
@@ -190,6 +259,8 @@ struct FlightDeckPadApp: App {
                     northLocked = abs(v) < 0.5
                 }
                 idx += 1
+            case "--open-downloads":
+                isDownloadsSheetPresented = true
             case "--route" where idx + 1 < args.count:
                 let codes = args[idx + 1]
                     .split(separator: ",")
@@ -290,8 +361,110 @@ struct FlightDeckPadApp: App {
                 }
             case "--open-fpl":
                 isFplSheetPresented = true
+            case "--open-receivers":
+                isReceiverSheetPresented = true
+            case "--demo-gnss-imu-bank":
+                controller.seedGarminGnssPlusOwnImuDemo(
+                    rollDeg: 18.0,
+                    pitchDeg: 5.0,
+                    headingDeg: 218.0,
+                    continuous: true
+                )
+                primaryMode = .svs
+                svsSubMode = .fpv
+                showHudOverlay = true
+            case "--demo-map-3d-traffic":
+                controller.seedMultiSourceSurveillanceDemo(continuous: true)
+                followMode = .free
+                northLocked = false
+                orbit = OrbitCameraState(
+                    latitude: 40.6850,
+                    longitude: -74.2150,
+                    zoom: 11.2,
+                    pitchDeg: 74.0,
+                    bearingDeg: 248.0
+                )
+                primaryMode = .map
+            case "--import-fpl" where idx + 1 < args.count:
+                let arg = args[idx + 1]
+                idx += 1
+                let res: ExternalFlightPlanImportResult
+                if FileManager.default.fileExists(atPath: arg) {
+                    res = controller.importExternalFlightPlan(from: URL(fileURLWithPath: arg))
+                } else {
+                    res = controller.importExternalFlightPlan(textOrUrlString: arg)
+                }
+                focusMapOnImportedRouteIfValid()
+                scheduleBanner(res.message)
+            case "--sim-map-hold" where idx + 1 < args.count:
+                let parts = args[idx + 1].split(separator: ",").compactMap {
+                    Double($0.trimmingCharacters(in: .whitespaces))
+                }
+                idx += 1
+                if parts.count >= 2 {
+                    let lat = parts[0]
+                    let lon = parts[1]
+                    let elev = parts.count >= 3 ? parts[2] : 12.0
+                    orbit.latitude = lat
+                    orbit.longitude = lon
+                    primaryMode = .map
+                    let held = controller.makeHeldCoordinatePoint(
+                        latitudeDeg: lat,
+                        longitudeDeg: lon,
+                        groundElevationMeters: elev
+                    )
+                    let cands = controller.nearbyNavigationCandidates(latitudeDeg: lat, longitudeDeg: lon)
+                    mapHoldSelection = MapHoldSelection(
+                        screenPoint: CGPoint(x: 360, y: 560),
+                        latitudeDeg: lat,
+                        longitudeDeg: lon,
+                        groundElevationMeters: elev,
+                        heldPoint: held,
+                        candidates: cands
+                    )
+                }
+            case "--open-details" where idx + 1 < args.count:
+                let ident = args[idx + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+                idx += 1
+                if let resolved = controller.resolveNavigationIdentifier(ident, near: nil)
+                    ?? controller.searchNavigationPoints(ident, limit: 1).first {
+                    inspectedWaypoint = resolved
+                }
+            case "--demo-multisource-traffic":
+                controller.seedMultiSourceSurveillanceDemo(continuous: true)
+            case "--omit-ownship" where idx + 1 < args.count:
+                let v = args[idx + 1].lowercased()
+                idx += 1
+                controller.setOwnshipAdsbFilter(omit: v != "off" && v != "false" && v != "0")
+            case "--get-panel-fpl":
+                _ = controller.getPlanFromPanel()
+            case "--send-panel-fpl":
+                _ = controller.sendPlanToPanel()
+            case "--internet-adsb" where idx + 1 < args.count:
+                let v = args[idx + 1].lowercased()
+                idx += 1
+                controller.setInternetAdsbEnabled(v != "off" && v != "false" && v != "0")
             case "--open-downloads":
                 isDownloadsSheetPresented = true
+            case "--source" where idx + 1 < args.count:
+                let srcVal = args[idx + 1].lowercased()
+                idx += 1
+                switch srcVal {
+                case "sim", "cruise":
+                    controller.sourceMode = .njCorridorCruise
+                case "traffic", "cpa":
+                    controller.sourceMode = .highDensityTrafficCpa
+                case "approach", "kewr":
+                    controller.sourceMode = .kewrApproachWithTfr
+                case "replay":
+                    controller.sourceMode = .connextReplay
+                case "connext", "live":
+                    controller.sourceMode = .connextLiveTcp
+                case "gdl90", "off":
+                    controller.sourceMode = .gdl90LiveUdp
+                default:
+                    break
+                }
             case "--clear-fpl":
                 controller.clearFlightPlan()
             case "--delayed-clear-fpl":

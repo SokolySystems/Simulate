@@ -3,7 +3,7 @@ import Foundation
 import simd
 
 /// Distinct physical celestial bodies supported by `FlightDeckKit` (never duplicating Earth across vertical datums).
-public enum PrimaryCelestialBody: String, CaseIterable, Identifiable, Sendable {
+public enum PrimaryCelestialBody: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Earth (`WGS-84` reference ellipsoid, `a = 6,378.137 km`, `g = 9.81 m/s²`).
     case earth = "Earth"
     /// The Moon (`IAU` mean sphere, `R = 1,737.400 km`, `g = 1.62 m/s²`, vacuum sky).
@@ -222,12 +222,12 @@ public enum TelemetrySourceMode: UInt8, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .njCorridorCruise: "Corridor Cruise"
-        case .highDensityTrafficCpa: "Traffic CPA"
-        case .kewrApproachWithTfr: "3.0° Approach + HITS"
-        case .connextReplay: "Connext Capture (47N)"
-        case .connextLiveTcp: "Connext Live TCP"
-        case .gdl90LiveUdp: "GDL-90 UDP :4000"
+        case .njCorridorCruise: "Sim · Corridor Cruise"
+        case .highDensityTrafficCpa: "Sim · Traffic CPA"
+        case .kewrApproachWithTfr: "Sim · 3.0° Approach + HITS"
+        case .connextReplay: "Replay · Connext Capture (47N)"
+        case .connextLiveTcp: "Live · Garmin / ADS-B / iPad GPS"
+        case .gdl90LiveUdp: "Live · GDL-90 UDP :4000"
         case .kmlReplay: "KML Track Preview"
         }
     }
@@ -441,13 +441,69 @@ public enum TrafficVerticalTrend: UInt8, Equatable, Sendable {
     }
 }
 
-/// Fused 3D ADS-B / TIS-B traffic target with callsign placard and CPA metrics.
+/// Authoritative delivery link of a fused `world-surveillance` traffic target.
+public enum TrafficDeliverySource: UInt8, Equatable, Sendable {
+    case unspecified = 0
+    case hardwareGdl90 = 1
+    case garminPanel = 2
+    case internetAdsb = 3
+    case replay = 4
+    case simulator = 5
+
+    public var shortBadge: String {
+        switch self {
+        case .unspecified: "TRFC"
+        case .hardwareGdl90: "GDL"
+        case .garminPanel: "PNL"
+        case .internetAdsb: "NET"
+        case .replay: "RPL"
+        case .simulator: "SIM"
+        }
+    }
+}
+
+/// Clutter-control filter for 3D XR / Synthetic Vision traffic symbology (`RTCA DO-317B`).
+public enum TrafficXrDeclutterMode: String, CaseIterable, Identifiable, Sendable {
+    /// Show all tracked airborne & surface targets within sensor range.
+    case all = "All"
+    /// Hide distant (`> 12 NM` / `> ±3,500 ft`) non-threatening and surface targets.
+    case relevant = "Relevant"
+    /// Show only `Proximate`, `TA`, `RA`, and operator-designated targets.
+    case threatsOnly = "Threats"
+
+    public var id: String { rawValue }
+}
+
+/// Pilot head gaze orientation relative to aircraft forward cockpit axes (`radians`).
+public struct PilotHeadPose: Equatable, Sendable {
+    public var yawRad: Float
+    public var pitchRad: Float
+    public var rollRad: Float
+
+    public init(yawRad: Float = 0, pitchRad: Float = 0, rollRad: Float = 0) {
+        self.yawRad = yawRad
+        self.pitchRad = pitchRad
+        self.rollRad = rollRad
+    }
+}
+
+/// Fused 2D & 3D `world-surveillance` ADS-B / TIS-B / MLAT traffic target with WGS-84 coordinates,
+/// ENU kinematics, multi-source provenance bitmask, ownship-shadow flag, and CPA threat metrics.
 public struct TrafficTarget: Equatable, Identifiable, Sendable {
+    public static let sourceMaskGdl90: UInt8 = 1 << 0
+    public static let sourceMaskPanel: UInt8 = 1 << 1
+    public static let sourceMaskInternet: UInt8 = 1 << 2
+    public static let sourceMaskReplaySim: UInt8 = 1 << 3
+
     public var id: UInt64 { trackId }
     public let trackId: UInt64
     public let addressHex: String
     public let callsign: String
     public let placard: String
+    public let latitudeDeg: Double
+    public let longitudeDeg: Double
+    public let altitudeMslM: Float
+    public let groundSpeedKt: Float
     public let offsetEnuM: SIMD3<Float>
     public let velocityEnuMps: SIMD3<Float>
     public let trackTrueDeg: Float?
@@ -457,8 +513,147 @@ public struct TrafficTarget: Equatable, Identifiable, Sendable {
     public let threat: TrafficThreatLevel
     public let onGround: Bool
     public let active: Bool
+    public let delivery: TrafficDeliverySource
+    public let sourceMask: UInt8
+    public let ownshipShadow: Bool
     public let timeToCpaS: Float
     public let cpaHorizontalM: Float
+
+    /// Whether `>= 2` independent live surveillance links corroborate this target.
+    public var isMultiSourceCorroborated: Bool {
+        sourceMask.nonzeroBitCount >= 2
+    }
+
+    /// Compact multi-source provenance badge (e.g. `"PNL+GDL+NET"`, `"PNL+GDL"`, or `"NET"`).
+    public var combinedSourceBadge: String {
+        var parts: [String] = []
+        if (sourceMask & Self.sourceMaskPanel) != 0 {
+            parts.append("PNL")
+        }
+        if (sourceMask & Self.sourceMaskGdl90) != 0 {
+            parts.append("GDL")
+        }
+        if (sourceMask & Self.sourceMaskInternet) != 0 {
+            parts.append("NET")
+        }
+        if parts.isEmpty, (sourceMask & Self.sourceMaskReplaySim) != 0 {
+            return delivery == .replay ? "RPL" : "SIM"
+        }
+        return parts.isEmpty ? delivery.shortBadge : parts.joined(separator: "+")
+    }
+}
+
+/// Waypoint entry reported by a connected Garmin panel (`FPN/RP:F:...` or GFP `:DA:/:AA:`).
+public struct PanelWaypointSummary: Equatable, Sendable {
+    public let ident: String
+    public let latitudeDeg: Double
+    public let longitudeDeg: Double
+    public let hasCoords: Bool
+    public let altitudeConstraintRaw: String?
+
+    public init(
+        ident: String,
+        latitudeDeg: Double,
+        longitudeDeg: Double,
+        hasCoords: Bool = true,
+        altitudeConstraintRaw: String? = nil
+    ) {
+        self.ident = ident
+        self.latitudeDeg = latitudeDeg
+        self.longitudeDeg = longitudeDeg
+        self.hasCoords = hasCoords
+        self.altitudeConstraintRaw = altitudeConstraintRaw
+    }
+}
+
+/// Live multi-source `world-surveillance` statistics, ownship ADS-B identity/omission state,
+/// and Garmin panel CXP handshake + `FPN` flight-plan status.
+public struct PanelAndSurveillanceStatus: Equatable, Sendable {
+    public var omitOwnshipAdsb: Bool = true
+    public var ownshipIcaoHex: String = ""
+    public var ownshipCallsign: String = ""
+    public var ownshipSource: String = "None"
+    public var totalTracks: Int = 0
+    public var panelTracks: Int = 0
+    public var hardwareAdsbTracks: Int = 0
+    public var internetAdsbTracks: Int = 0
+    public var simulatedTracks: Int = 0
+    public var omittedOwnshipTracks: Int = 0
+    public var dedupedGhostTracks: Int = 0
+    public var multiSourceTracks: Int = 0
+    public var internetAdsbRecords: UInt64 = 0
+    public var panelPhase: String = "disconnected"
+    public var panelAuthenticated: Bool = false
+    public var panelModel: String = ""
+    public var panelSerial: String = ""
+    public var panelFirmware: String = ""
+    public var panelPart: String = ""
+    public var panelRouteRxCount: UInt64 = 0
+    public var panelActiveLegRxCount: UInt64 = 0
+    public var panelRouteTxCount: UInt64 = 0
+    public var panelConnextRecords: UInt64 = 0
+    public var panelRegistrationSent: Bool = false
+    public var panelNmeaRxCount: UInt64 = 0
+    public var panelAhrsRxCount: UInt64 = 0
+    public var panelAhrsFormatHex: String = ""
+    public var panelTrafficRxCount: UInt64 = 0
+    public var panelLastFpnRaw: String = ""
+    public var panelLastTxFpnRaw: String = ""
+    public var panelDepartureTag: String?
+    public var panelArrivalTag: String?
+    public var panelApproachTag: String?
+    public var panelWaypoints: [PanelWaypointSummary] = []
+    public var panelActiveLegFrom: String?
+    public var panelActiveLegFromLat: Double?
+    public var panelActiveLegFromLon: Double?
+    public var panelActiveLegTo: String?
+    public var panelActiveLegToLat: Double?
+    public var panelActiveLegToLon: Double?
+    public var navSource: String = "SIM"
+    public var attitudeSource: String = "SIM"
+    public var fusionMode: String = "auto"
+    public var mountCaged: Bool = false
+    public var imuActive: Bool = false
+    public var allowDeviceGnssFallback: Bool = true
+
+    public init() {}
+
+    /// Compact sensor-fusion badge for SVS PFD / XR (`"GARMIN GNSS+IMU · CAGED"`, `"GARMIN AHRS"`, etc.).
+    public var svsSensorBadgeText: String {
+        if attitudeSource == navSource {
+            return mountCaged && imuActive ? "\(attitudeSource) · CAGED" : attitudeSource
+        }
+        if attitudeSource.hasPrefix("GARMIN") || attitudeSource.hasPrefix("GDL-90") {
+            return mountCaged && imuActive ? "\(attitudeSource) · CAGED" : attitudeSource
+        }
+        let combined = "\(navSource) · \(attitudeSource)"
+        return mountCaged && imuActive ? "\(combined) · CAGED" : combined
+    }
+
+    /// Concise identity badge (`"N9758H · AD99B0 (Garmin Panel)"` or `"Auto (Waiting)"`).
+    public var ownshipBadgeText: String {
+        if !ownshipCallsign.isEmpty && !ownshipIcaoHex.isEmpty {
+            return "\(ownshipCallsign) · \(ownshipIcaoHex) (\(ownshipSource))"
+        }
+        if !ownshipIcaoHex.isEmpty {
+            return "\(ownshipIcaoHex) (\(ownshipSource))"
+        }
+        if !ownshipCallsign.isEmpty {
+            return "\(ownshipCallsign) (\(ownshipSource))"
+        }
+        return "Auto (Panel / GDL-90)"
+    }
+
+    /// Concise panel route preview (`"KISP → BDR → KHFD"`).
+    public var panelRoutePreview: String {
+        guard !panelWaypoints.isEmpty else { return "No panel flight plan received yet" }
+        if panelWaypoints.count <= 5 {
+            return panelWaypoints.map(\.ident).joined(separator: " → ")
+        }
+        let first = panelWaypoints.first?.ident ?? ""
+        let last = panelWaypoints.last?.ident ?? ""
+        return "\(first) → ··· (\(panelWaypoints.count)) → \(last)"
+    }
 }
 
 /// `Indicate` HWD, HUD, PFD, HSI, and 3D Terrain Volume command buffers for one frame.

@@ -16,11 +16,22 @@ enum EarthStyleBuilder {
             return false
         case .usVfr:
             return resolvedPacks.vfrSectional != nil || resolvedPacks.vfrTerminal != nil
+                || !nativeSectionalPaths(config: config, referenceUtc: Date()).isEmpty
         case .ifrLow:
             return resolvedPacks.ifrLow != nil
         case .ifrHigh:
             return resolvedPacks.ifrHigh != nil
         }
+    }
+
+    /// Style layer id of the GPU-drawn Sectional chart pack.
+    static let nativeSectionalLayerId = "vfr-sectional-native"
+
+    /// The installed Sectional sheets to draw on the GPU as one chart set, when the US VFR chart
+    /// is shown without the 3D terrain drape (which keeps the PMTiles raster); empty for none.
+    static func nativeSectionalPaths(config: PadLayerConfiguration, referenceUtc: Date) -> [String] {
+        guard config.aeroChart == .usVfr, !config.terrain3D else { return [] }
+        return SectionalChartpack.installedPaths(at: referenceUtc)
     }
 
     static let defaultPlateCornersFlat: [Double] = [
@@ -33,11 +44,17 @@ enum EarthStyleBuilder {
     static func buildEarthStyleJson(
         config: PadLayerConfiguration,
         resolvedPacks: ResolvedAeroPackSet,
+        referenceUtcOverride: Date? = nil,
         runwaysGeoJson: String,
         routeGeoJson: String,
+        trafficGeoJson: String = emptyFeatureCollection,
+        aeroNavGeoJson: String = emptyFeatureCollection,
+        airportBeaconsGeoJson: String = emptyFeatureCollection,
+        enrouteAirwaysGeoJson: String = emptyFeatureCollection,
         pinnedPlate: PinnedMapPlate? = nil,
         pinnedPlateVisible: Bool = true,
-        pinnedPlateOpacity: Double = 0.84
+        pinnedPlateOpacity: Double = 0.84,
+        scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default
     ) -> String {
         guard let styleUrl = Bundle.main.url(forResource: "airspace_vfr_sectional", withExtension: "json"),
               let text = try? String(contentsOf: styleUrl, encoding: .utf8),
@@ -52,11 +69,18 @@ enum EarthStyleBuilder {
             &sources,
             config: config,
             resolvedPacks: resolvedPacks,
+            referenceUtcOverride: referenceUtcOverride,
             runwaysGeoJson: runwaysGeoJson,
             routeGeoJson: routeGeoJson,
+            trafficGeoJson: trafficGeoJson,
+            aeroNavGeoJson: aeroNavGeoJson,
+            airportBeaconsGeoJson: airportBeaconsGeoJson,
+            enrouteAirwaysGeoJson: enrouteAirwaysGeoJson,
             pinnedPlate: pinnedPlate
         )
         root["sources"] = sources
+        root["glyphs"] = AeroChartTileProxy.shared.glyphsTemplateUrl()
+            ?? "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
 
         if config.terrain3D {
             root["terrain"] = [
@@ -70,12 +94,16 @@ enum EarthStyleBuilder {
         let initialPlateAlpha = (pinnedPlate != nil && pinnedPlateVisible)
             ? min(max(pinnedPlateOpacity, 0.25), 1.0)
             : 0.0
+        let nativeSectional = !nativeSectionalPaths(config: config, referenceUtc: referenceUtcOverride ?? Date()).isEmpty
         root["layers"] = buildEarthLayers(
             from: baseLayers,
             config: config,
             resolvedPacks: resolvedPacks,
-            initialPlateOpacity: initialPlateAlpha
+            nativeSectional: nativeSectional,
+            initialPlateOpacity: initialPlateAlpha,
+            scaleProfile: scaleProfile
         )
+        root = MapStylePolicy.applyDefaultStylePolicy(root)
 
         guard let outData = try? JSONSerialization.data(withJSONObject: root),
               let outStr = String(data: outData, encoding: .utf8) else {
@@ -84,14 +112,19 @@ enum EarthStyleBuilder {
         return outStr
     }
 
-    // MARK: - Sources (`tileSize: 128` on 256px FAA offline charts + explicit `bounds` + zero online chart fallback)
+    // MARK: - Sources (`tileSize: 256` on 256px FAA offline charts + explicit `bounds` + zero online chart fallback)
 
     private static func configureSources(
         _ sources: inout [String: Any],
         config: PadLayerConfiguration,
         resolvedPacks: ResolvedAeroPackSet,
+        referenceUtcOverride: Date?,
         runwaysGeoJson: String,
         routeGeoJson: String,
+        trafficGeoJson: String,
+        aeroNavGeoJson: String,
+        airportBeaconsGeoJson: String,
+        enrouteAirwaysGeoJson: String,
         pinnedPlate: PinnedMapPlate?
     ) {
         // Strip template placeholders and online FAA chart URLs so only verified offline packs are used.
@@ -104,29 +137,70 @@ enum EarthStyleBuilder {
 
         let chartRendered = hasValidAeroChart(config: config, resolvedPacks: resolvedPacks)
         let opaquePaperChart = chartRendered && config.chartOpacity >= 0.92
+        let skipDemForOpaque2D = !config.terrain3D && opaquePaperChart
 
-        // Cap remote S3 DEM & Esri orthoimagery maxzoom when an opaque aeronautical chart is active so
-        // 5G cellular HTTP fetches never starve local NVMe `PMTiles` (`DESCENDANT_LEVEL_DEPTH = 3`: z10 DEM drapes z12 charts!).
-        if var terrainSrc = sources["terrainSource"] as? [String: Any] {
-            terrainSrc["maxzoom"] = opaquePaperChart ? 10 : 13
-            sources["terrainSource"] = terrainSrc
-        }
-        if opaquePaperChart {
+        if skipDemForOpaque2D {
+            sources.removeValue(forKey: "terrainSource")
             sources.removeValue(forKey: "hillshadeSource")
-        } else if var hillSrc = sources["hillshadeSource"] as? [String: Any] {
-            hillSrc["maxzoom"] = 11
-            sources["hillshadeSource"] = hillSrc
+        } else {
+            // Use Mapterhorn (USGS 3DEP + Copernicus GLO-30, 512px lossless WebP Terrarium) instead of
+            // the unmaintained 2018 AWS Mapzen Terrarium archive, which carries +/-32,768 m USGS NED
+            // void/overflow spikes (e.g. Culebra Peak, CO z11 425/796). Keeping terrainSource and
+            // hillshadeSource identical lets maplibre-rs deduplicate fetches and GPU DEM textures.
+            // At tileSize 512, z11 matches z12 256px resolution 1:1 with VFR Sectional drapes, and z12
+            // covers global land cleanly at ~15 m/sample without hitting z13 sparse-coverage 404s.
+            // Served through the loopback proxy: an installed offline terrain pack first, Mapterhorn
+            // online for tiles no pack holds. Offline, the zoom stops at the most detailed pack's
+            // so the map overzooms instead of asking for tiles nothing can serve.
+            let proxy = AeroChartTileProxy.shared
+            proxy.terrainTiles.configure(paths: [ChartSet.terrainRegions, .terrainGlobal].flatMap {
+                ChartSheets.installedPaths(at: referenceUtcOverride ?? Date(), set: $0)
+            })
+            let demMaxZoom = min(opaquePaperChart ? 11 : 12, proxy.terrainMaxZoom())
+            let mapterhornDem: [String: Any] = [
+                "type": "raster-dem",
+                "tiles": [proxy.terrainTileTemplateUrl() ?? TerrainTiles.onlineTemplate],
+                "tileSize": 512,
+                "encoding": "terrarium",
+                "minzoom": 0,
+                "maxzoom": demMaxZoom,
+                "attribution": "© Mapterhorn",
+            ]
+            sources["terrainSource"] = mapterhornDem
+            sources["hillshadeSource"] = mapterhornDem
         }
-        if config.baseSurface == .terrain {
+        if config.baseSurface != .satellite {
             sources.removeValue(forKey: "satellite")
         } else if opaquePaperChart, var satSrc = sources["satellite"] as? [String: Any] {
             satSrc["maxzoom"] = 8
             sources["satellite"] = satSrc
         }
 
-        if var omtSrc = sources["openmaptiles"] as? [String: Any] {
+        AeroChartTileProxy.shared.startIfNeeded()
+        AeroChartTileProxy.shared.configureActivePacks(resolvedPacks, referenceUtcOverride: referenceUtcOverride)
+        if let basemapPath = Bundle.main.path(forResource: "world_basemap", ofType: "pmtiles") {
+            AeroChartTileProxy.shared.configureBasemapArchive(filePath: basemapPath)
+        }
+        if let fontsUrl = Bundle.main.resourceURL?.appendingPathComponent("fonts", isDirectory: true),
+           FileManager.default.fileExists(atPath: fontsUrl.path) {
+            AeroChartTileProxy.shared.configureBundledFontsDirectory(fontsUrl)
+        }
+
+        let desiredMaxZoom = (config.baseSurface == .aeronautical && !opaquePaperChart) ? 14 : 7
+        let omtMaxZoom = AeroChartTileProxy.shared.isNetworkReachable
+            ? desiredMaxZoom
+            : min(desiredMaxZoom, AeroChartTileProxy.shared.maxAvailableOfflineBasemapZoom())
+        if let offlineBasemapUrl = AeroChartTileProxy.shared.basemapTileTemplateUrl() {
+            sources["openmaptiles"] = [
+                "type": "vector",
+                "tiles": [offlineBasemapUrl],
+                "minzoom": 0,
+                "maxzoom": omtMaxZoom,
+                "attribution": "OpenFreeMap · OpenMapTiles · OpenStreetMap (Offline + Persistent Cache)",
+            ]
+        } else if var omtSrc = sources["openmaptiles"] as? [String: Any] {
             omtSrc["minzoom"] = 0
-            omtSrc["maxzoom"] = 7
+            omtSrc["maxzoom"] = omtMaxZoom
             sources["openmaptiles"] = omtSrc
         }
 
@@ -144,47 +218,20 @@ enum EarthStyleBuilder {
         case .none:
             break
         case .usVfr:
-            if let secPack = resolvedPacks.vfrSectional {
-                sources["vfr_sectional"] = [
-                    "type": "raster",
-                    "url": "pmtiles://file://\(secPack.filePath)",
-                    "tileSize": 128,
-                    "minzoom": secPack.minZoom,
-                    "maxzoom": secPack.maxZoom,
-                    "bounds": secPack.bounds,
-                ]
+            let nativeSectional = !nativeSectionalPaths(config: config, referenceUtc: referenceUtcOverride ?? Date()).isEmpty
+            if let secPack = resolvedPacks.vfrSectional, !nativeSectional {
+                sources["vfr_sectional"] = chartRasterSourceConfig(for: secPack, terrain3D: config.terrain3D)
             }
             if let tacPack = resolvedPacks.vfrTerminal {
-                sources["vfr_terminal"] = [
-                    "type": "raster",
-                    "url": "pmtiles://file://\(tacPack.filePath)",
-                    "tileSize": 128,
-                    "minzoom": tacPack.minZoom,
-                    "maxzoom": tacPack.maxZoom,
-                    "bounds": tacPack.bounds,
-                ]
+                sources["vfr_terminal"] = chartRasterSourceConfig(for: tacPack, terrain3D: config.terrain3D)
             }
         case .ifrLow:
             if let ifrLowPack = resolvedPacks.ifrLow {
-                sources["ifr_low"] = [
-                    "type": "raster",
-                    "url": "pmtiles://file://\(ifrLowPack.filePath)",
-                    "tileSize": 128,
-                    "minzoom": ifrLowPack.minZoom,
-                    "maxzoom": ifrLowPack.maxZoom,
-                    "bounds": ifrLowPack.bounds,
-                ]
+                sources["ifr_low"] = chartRasterSourceConfig(for: ifrLowPack, terrain3D: config.terrain3D)
             }
         case .ifrHigh:
             if let ifrHighPack = resolvedPacks.ifrHigh {
-                sources["ifr_high"] = [
-                    "type": "raster",
-                    "url": "pmtiles://file://\(ifrHighPack.filePath)",
-                    "tileSize": 128,
-                    "minzoom": ifrHighPack.minZoom,
-                    "maxzoom": ifrHighPack.maxZoom,
-                    "bounds": ifrHighPack.bounds,
-                ]
+                sources["ifr_high"] = chartRasterSourceConfig(for: ifrHighPack, terrain3D: config.terrain3D)
             }
         }
 
@@ -209,6 +256,7 @@ enum EarthStyleBuilder {
         sources["airport_runways"] = [
             "type": "geojson",
             "maxzoom": 16,
+            "buffer": 128,
             "data": rwyObj,
         ]
 
@@ -220,7 +268,44 @@ enum EarthStyleBuilder {
         sources["flight_plan_route"] = [
             "type": "geojson",
             "maxzoom": 16,
+            "buffer": 128,
             "data": routeObj,
+        ]
+
+        // Traffic and ownship overlays are rendered synchronously at 60 Hz by `PadSvsTrafficOverlay`.
+        let effectiveAeroNavJson = (config.aeroNavOverlay && resolvedPacks.waypoints != nil)
+            ? aeroNavGeoJson
+            : emptyFeatureCollection
+        let aeroNavObj = (effectiveAeroNavJson.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) })
+            ?? ["type": "FeatureCollection", "features": []]
+        sources["aero_nav_points"] = [
+            "type": "geojson",
+            "maxzoom": 16,
+            "buffer": 128,
+            "data": aeroNavObj,
+        ]
+        let effectiveBeaconsJson = (config.aeroNavOverlay && resolvedPacks.waypoints != nil)
+            ? airportBeaconsGeoJson
+            : emptyFeatureCollection
+        let beaconsObj = (effectiveBeaconsJson.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) })
+            ?? ["type": "FeatureCollection", "features": []]
+        sources["airport_beacons"] = [
+            "type": "geojson",
+            "maxzoom": 16,
+            "buffer": 128,
+            "data": beaconsObj,
+        ]
+        let airwayBands = config.resolvedAirwayBands
+        let effectiveAirwaysJson = ((airwayBands.includeLow || airwayBands.includeHigh) && resolvedPacks.cifpProcedures != nil)
+            ? enrouteAirwaysGeoJson
+            : emptyFeatureCollection
+        let airwaysObj = (effectiveAirwaysJson.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) })
+            ?? ["type": "FeatureCollection", "features": []]
+        sources["enroute_airways"] = [
+            "type": "geojson",
+            "maxzoom": 16,
+            "buffer": 128,
+            "data": airwaysObj,
         ]
 
         let plateUrl = (pinnedPlate?.pngFileUrl ?? GeoPdfPlateRenderer.placeholderTransparentPngUrl()).absoluteString
@@ -237,30 +322,69 @@ enum EarthStyleBuilder {
         ]
     }
 
+    private static func chartRasterSourceConfig(
+        for pack: InstalledAeroPack,
+        terrain3D: Bool
+    ) -> [String: Any] {
+        // 2D direct Retina (`terrain3D == false`): `tileSize: 128` maps `256px` chart tiles at `128 CSS pt`
+        // (exact 1:1 physical Retina pixels on 2x iPadOS displays: loads `z10` at `z~7.9`, `z11` at `8.5`,
+        // full native `z12` at `9.5+` directly to framebuffer without a terrain drape intermediate).
+        // 3D terrain drape (`terrain3D == true`): `tileSize: 512` selects `4x4 = 16` `256px` tiles matching
+        // each `1024x1024` terrain drape texture 1:1 at `z_terrain + 2` without overflowing drape/flight budgets.
+        let tileSize = terrain3D ? 512 : 128
+        if let templateUrl = AeroChartTileProxy.shared.tileTemplateUrl(
+            for: pack.authority,
+            effectiveDate: pack.effectiveDate,
+            cacheBustGeneration: true
+        ) {
+            return [
+                "type": "raster",
+                "tiles": [templateUrl],
+                "tileSize": tileSize,
+                "minzoom": pack.minZoom,
+                "maxzoom": pack.maxZoom,
+                "bounds": pack.bounds,
+            ]
+        }
+        return [
+            "type": "raster",
+            "url": "pmtiles://file://\(pack.filePath)",
+            "tileSize": tileSize,
+            "minzoom": pack.minZoom,
+            "maxzoom": pack.maxZoom,
+            "bounds": pack.bounds,
+        ]
+    }
+
     // MARK: - Layer Stack Assembly (Base Surface -> Hillshade -> Offline Aero Chart -> Georef Plate -> Airspace -> Route & Runways)
 
     private static func buildEarthLayers(
         from rawLayers: [[String: Any]],
         config: PadLayerConfiguration,
         resolvedPacks: ResolvedAeroPackSet,
-        initialPlateOpacity: Double
+        nativeSectional: Bool,
+        initialPlateOpacity: Double,
+        scaleProfile: MapSymbologyScaleProfile
     ) -> [[String: Any]] {
+        let isAeroDark = (config.baseSurface == .aeronautical)
         var out: [[String: Any]] = [
             [
                 "id": "background",
                 "type": "background",
-                "paint": ["background-color": "#060e1c"],
+                "paint": ["background-color": isAeroDark ? "#131a24" : "#060e1c"],
             ],
             [
                 "id": "antarctic-ice-fill",
                 "type": "fill",
                 "source": "antarctic-ice",
-                "paint": ["fill-color": "#dce6f0"],
+                "paint": ["fill-color": isAeroDark ? "#1c2633" : "#dce6f0"],
             ],
         ]
 
-        // 1. Physical Base Surface (`Terrain` hypsometric relief vs `Satellite` world orthoimagery).
+        // 1. Physical Base Surface (`Aero Dark` global OpenMapTiles vector, `Terrain` relief, or `Satellite`).
         switch config.baseSurface {
+        case .aeronautical:
+            out.append(contentsOf: buildDarkAeronauticalBasemapLayers())
         case .terrain:
             out.append([
                 "id": "terrain-physical-surface",
@@ -271,6 +395,9 @@ enum EarthStyleBuilder {
                     "raster-resampling": "linear",
                 ],
             ])
+            for layer in rawLayers where (layer["id"] as? String) == "country-boundaries" {
+                out.append(layer)
+            }
         case .satellite:
             out.append([
                 "id": "satellite-surface",
@@ -281,26 +408,25 @@ enum EarthStyleBuilder {
                     "raster-resampling": "linear",
                 ],
             ])
-        }
-
-        for layer in rawLayers where (layer["id"] as? String) == "country-boundaries" {
-            out.append(layer)
+            for layer in rawLayers where (layer["id"] as? String) == "country-boundaries" {
+                out.append(layer)
+            }
         }
 
         let chartRendered = hasValidAeroChart(config: config, resolvedPacks: resolvedPacks)
         let opaquePaperChart = chartRendered && config.chartOpacity >= 0.92
 
-        // 2. Hillshade: enabled when no valid chart is covering or when chart opacity < 92%.
-        if !opaquePaperChart {
+        // 2. Hillshade: subtle DEM relief mounted below chart overlays (skipped on opaque 2D charts).
+        if config.terrain3D || !opaquePaperChart {
             out.append([
                 "id": "hills",
                 "type": "hillshade",
                 "source": "hillshadeSource",
                 "minzoom": 5,
                 "paint": [
-                    "hillshade-shadow-color": "#1a2430",
-                    "hillshade-highlight-color": "#fffdf5",
-                    "hillshade-exaggeration": config.baseSurface == .terrain ? 0.46 : 0.20,
+                    "hillshade-shadow-color": isAeroDark ? "#070c14" : "#1a2430",
+                    "hillshade-highlight-color": isAeroDark ? "#2c3a4d" : "#fffdf5",
+                    "hillshade-exaggeration": config.baseSurface == .terrain ? 0.46 : (isAeroDark ? 0.18 : 0.20),
                 ],
             ])
         }
@@ -309,7 +435,8 @@ enum EarthStyleBuilder {
         out.append(contentsOf: chartDrapeLayers(
             for: config.aeroChart,
             opacity: config.chartOpacity,
-            resolvedPacks: resolvedPacks
+            resolvedPacks: resolvedPacks,
+            nativeSectional: nativeSectional
         ))
 
         // 3b. Georeferenced Procedure Plate Overlay (`ImageSource`, updated live via FFI without recreating the map).
@@ -324,56 +451,177 @@ enum EarthStyleBuilder {
             ],
         ])
 
-        // 4. Mode-aware & policy-aware 3D NASR Airspace volumes & rims — ONLY when NASR cycle is valid!
+        // 4. Mode-aware & policy-aware 3D NASR Airspace volumes, rims & altitude labels.
         if config.airspace3D, resolvedPacks.airspace != nil {
             out.append(contentsOf: buildAirspaceLayers(config: config, chartRendered: chartRendered))
         }
 
-        // 5. Typed Flight Plan (`FPL`) route legs/waypoints + surveyed airport runways (updated live via FFI).
-        if config.runwaysAndRoute {
-            if config.fplRouteOverlay {
-                out.append(contentsOf: buildRouteStyleLayers(sourceName: "flight_plan_route"))
-            }
-            if config.airportRunways {
-                out.append(contentsOf: buildAirportRunwayStyleLayers(onPaperChart: chartRendered))
-            }
+        // 4b. Enroute CIFP Airways (`V`, `T`, `J`, `Q`) + labels below flight plan legs & nav symbols.
+        // Always mount the layer when CIFP is valid so `syncEnrouteAirwaysIfNeeded` can toggle bands in-place.
+        if config.aeroNavOverlay, config.airwaysMode != .off, resolvedPacks.cifpProcedures != nil {
+            let bands = config.resolvedAirwayBands
+            let minZ = (bands.includeHigh && !bands.includeLow) ? 5.0 : 6.5
+            out.append(contentsOf: buildEnrouteAirwaysLayers(
+                sourceName: "enroute_airways",
+                onPaperChart: chartRendered,
+                minZoom: minZ
+            ))
         }
 
-        // 6. Global ocean & country overview labels (`z0..6.5`).
-        for layer in rawLayers {
+        // 5. Crisp vector IAC runways -> runway centerline/threshold details
+        //    -> flight-plan leg segments & hollow focus rings
+        //    -> FAA/IAC airport, navaid & waypoint symbols (STRICTLY ABOVE leg segments)
+        //    -> ForeFlight-style crisp identifier & airport name labels (above route & symbols).
+        let hasAeroWaypoints = config.aeroNavOverlay && resolvedPacks.waypoints != nil
+        if hasAeroWaypoints {
+            out.append(contentsOf: buildAeroIacRunwayStyleLayers(
+                sourceName: "aero_nav_points",
+                sourceLayer: nil,
+                onPaperChart: chartRendered
+            ))
+        }
+        if config.runwaysAndRoute && config.airportRunways {
+            out.append(contentsOf: buildAirportRunwayStyleLayers(
+                onPaperChart: chartRendered,
+                suppressRedundantSurface: hasAeroWaypoints
+            ))
+        }
+        if config.runwaysAndRoute && config.fplRouteOverlay {
+            out.append(contentsOf: buildRouteLegStyleLayers(
+                sourceName: "flight_plan_route",
+                onPaperChart: chartRendered,
+                scaleProfile: scaleProfile
+            ))
+            out.append(contentsOf: buildRouteWaypointHighlightLayers(
+                sourceName: "flight_plan_route",
+                onPaperChart: chartRendered,
+                scaleProfile: scaleProfile
+            ))
+        }
+        if hasAeroWaypoints {
+            out.append(contentsOf: buildAeroNavPointSymbolLayers(
+                sourceName: "aero_nav_points",
+                sourceLayer: nil,
+                onPaperChart: chartRendered,
+                scaleProfile: scaleProfile
+            ))
+            out.append(contentsOf: buildAeroNavLabelStyleLayers(
+                sourceName: "aero_nav_points",
+                sourceLayer: nil,
+                onPaperChart: chartRendered,
+                scaleProfile: scaleProfile
+            ))
+            out.append(contentsOf: buildPhysicalBeaconStyleLayers(
+                onPaperChart: chartRendered,
+                scaleProfile: scaleProfile
+            ))
+        }
+
+        // 5b. Ownship & traffic are rendered synchronously at 60 Hz by `PadSvsTrafficOverlay`.
+
+        // 6. Global ocean & progressive country overview labels (`z1.0..6.5`) with overlap suppressed so zoomed-out views stay clean.
+        for var layer in rawLayers {
             let id = (layer["id"] as? String) ?? ""
-            if id == "ocean-labels" || id == "country-labels" {
+            if id == "ocean-labels" {
+                var layout = (layer["layout"] as? [String: Any]) ?? [:]
+                layout["text-allow-overlap"] = false
+                layout["text-ignore-placement"] = false
+                layout["text-padding"] = 18
+                layer["layout"] = layout
+                if isAeroDark, var paint = layer["paint"] as? [String: Any] {
+                    paint["text-color"] = "#4d7aa8"
+                    paint["text-halo-color"] = "#060d18"
+                    layer["paint"] = paint
+                }
                 out.append(layer)
+            } else if id == "country-labels" {
+                if isAeroDark, var paint = layer["paint"] as? [String: Any] {
+                    paint["text-color"] = "#94acc4"
+                    paint["text-halo-color"] = "#0a1019"
+                    layer["paint"] = paint
+                }
+                let baseLayout = (layer["layout"] as? [String: Any]) ?? [:]
+
+                var majorLayer = layer
+                majorLayer["id"] = "country-labels-major"
+                majorLayer["minzoom"] = 1.0
+                majorLayer["maxzoom"] = 3.2
+                majorLayer["filter"] = [
+                    "all",
+                    ["==", ["get", "class"], "country"],
+                    ["<=", ["coalesce", ["get", "rank"], 4], 2],
+                ]
+                var majorLayout = baseLayout
+                majorLayout["text-allow-overlap"] = false
+                majorLayout["text-ignore-placement"] = false
+                majorLayout["text-padding"] = 16
+                majorLayout["symbol-sort-key"] = ["coalesce", ["get", "rank"], 6]
+                majorLayout["text-size"] = ["interpolate", ["linear"], ["zoom"], 1.0, 10.5, 3.2, 13.0]
+                majorLayer["layout"] = majorLayout
+                out.append(majorLayer)
+
+                var fullLayer = layer
+                fullLayer["minzoom"] = 3.2
+                fullLayer["maxzoom"] = 6.5
+                fullLayer["filter"] = [
+                    "all",
+                    ["==", ["get", "class"], "country"],
+                    ["<=", ["coalesce", ["get", "rank"], 4], 4],
+                ]
+                var fullLayout = baseLayout
+                fullLayout["text-allow-overlap"] = false
+                fullLayout["text-ignore-placement"] = false
+                fullLayout["text-padding"] = 10
+                fullLayout["symbol-sort-key"] = ["coalesce", ["get", "rank"], 6]
+                fullLayer["layout"] = fullLayout
+                out.append(fullLayer)
             }
         }
 
         return out
     }
 
+    static func chartLayerIds(
+        for chart: EarthAeroChart,
+        resolvedPacks: ResolvedAeroPackSet
+    ) -> [String] {
+        switch chart {
+        case .none:
+            return []
+        case .usVfr:
+            var ids: [String] = []
+            if resolvedPacks.vfrSectional != nil { ids.append("vfr-sectional-drape") }
+            if resolvedPacks.vfrTerminal != nil { ids.append("vfr-terminal-drape") }
+            return ids
+        case .ifrLow:
+            return resolvedPacks.ifrLow != nil ? ["ifr-low-drape"] : []
+        case .ifrHigh:
+            return resolvedPacks.ifrHigh != nil ? ["ifr-high-drape"] : []
+        }
+    }
+
     private static func chartDrapeLayers(
         for chart: EarthAeroChart,
         opacity: Double,
-        resolvedPacks: ResolvedAeroPackSet
+        resolvedPacks: ResolvedAeroPackSet,
+        nativeSectional: Bool = false
     ) -> [[String: Any]] {
         let clampedAlpha = min(max(opacity, 0.25), 1.0)
-        let groundHoldOpacity: [Any] = [
-            "interpolate", ["linear"], ["zoom"],
-            12.8, clampedAlpha,
-            15.8, clampedAlpha * 0.90,
-        ]
         switch chart {
         case .none:
             return []
         case .usVfr:
             var layers: [[String: Any]] = []
-            if resolvedPacks.vfrSectional != nil {
+            if nativeSectional {
+                layers.append(["id": nativeSectionalLayerId, "type": "custom", "minzoom": 0])
+            } else if resolvedPacks.vfrSectional != nil {
                 layers.append([
                     "id": "vfr-sectional-drape",
                     "type": "raster",
                     "source": "vfr_sectional",
                     "minzoom": 0,
                     "paint": [
-                        "raster-opacity": groundHoldOpacity,
+                        "raster-opacity": clampedAlpha,
                         "raster-fade-duration": 0,
                         "raster-resampling": "linear",
                     ],
@@ -386,7 +634,7 @@ enum EarthStyleBuilder {
                     "source": "vfr_terminal",
                     "minzoom": 9.6,
                     "paint": [
-                        "raster-opacity": groundHoldOpacity,
+                        "raster-opacity": clampedAlpha,
                         "raster-fade-duration": 0,
                         "raster-resampling": "linear",
                     ],
@@ -402,7 +650,7 @@ enum EarthStyleBuilder {
                     "source": "ifr_low",
                     "minzoom": 0,
                     "paint": [
-                        "raster-opacity": groundHoldOpacity,
+                        "raster-opacity": clampedAlpha,
                         "raster-fade-duration": 0,
                         "raster-resampling": "linear",
                     ],
@@ -417,7 +665,7 @@ enum EarthStyleBuilder {
                     "source": "ifr_high",
                     "minzoom": 0,
                     "paint": [
-                        "raster-opacity": groundHoldOpacity,
+                        "raster-opacity": clampedAlpha,
                         "raster-fade-duration": 0,
                         "raster-resampling": "linear",
                     ],
@@ -670,106 +918,817 @@ enum EarthStyleBuilder {
             ])
         }
 
+        if !isIfrHigh {
+            let textHaloColor = isPaperChart ? "#f6f1e7" : "#070d16"
+            let labelOpacity = isPaperChart ? 0.86 : 0.96
+            let classBColor = isPaperChart ? "#004c99" : "#5cb3ff"
+            let classCColor = isPaperChart ? "#881d69" : "#ef72cc"
+            let classDColor = isPaperChart ? "#004c99" : "#5ea4ff"
+
+            // FAA IAC 2 §3.9.4 & Appendix 7 (A-26):
+            // - Place sector altitude callouts inside airspace polygons (`pole_of_inaccessibility`),
+            //   not straddling perimeter boundary lines.
+            // - Show values in hundreds of feet MSL, zero-padded to at least 2 digits (`700' -> 07`).
+            // - Prefix `-` ONLY for "to, but not including" (`upper_exclusive`) and `+` ONLY for
+            //   "above, not including" (`lower_exclusive`). Surface floor is `SFC`.
+            let upperFtExpr: [Any] = [
+                "coalesce",
+                ["get", "upper_ft"],
+                ["*", ["coalesce", ["get", "upper_m"], 0], 3.28084],
+            ]
+            let lowerFtExpr: [Any] = [
+                "coalesce",
+                ["get", "lower_ft"],
+                ["*", ["coalesce", ["get", "lower_m"], 0], 3.28084],
+            ]
+            let upperHundredsNum: [Any] = ["round", ["/", upperFtExpr, 100]]
+            let lowerHundredsNum: [Any] = ["round", ["/", lowerFtExpr, 100]]
+            let pad2: ([Any]) -> [Any] = { numExpr in
+                [
+                    "case",
+                    ["all", [">=", numExpr, 0], ["<", numExpr, 10]],
+                    ["concat", "0", ["to-string", numExpr]],
+                    ["to-string", numExpr],
+                ]
+            }
+            let upperHundreds = pad2(upperHundredsNum)
+            let lowerHundreds = pad2(lowerHundredsNum)
+            let ceilingTag: [Any] = [
+                "case",
+                ["==", ["get", "upper_exclusive"], true],
+                ["concat", "-", upperHundreds],
+                upperHundreds,
+            ]
+            let bcFloorTag: [Any] = [
+                "case",
+                ["<=", lowerFtExpr, 1.0],
+                "SFC",
+                ["==", ["get", "lower_exclusive"], true],
+                ["concat", "+", lowerHundreds],
+                lowerHundreds,
+            ]
+            let suaLowerTag: [Any] = [
+                "case",
+                ["<=", lowerFtExpr, 1.0],
+                "SFC",
+                [">=", lowerFtExpr, 18_000.0],
+                ["concat", "FL", lowerHundreds],
+                ["==", ["get", "lower_datum"], "agl"],
+                ["concat", ["to-string", ["round", lowerFtExpr]], "' AGL"],
+                ["==", ["get", "lower_exclusive"], true],
+                ["concat", "+", lowerHundreds],
+                lowerHundreds,
+            ]
+            let suaUpperTag: [Any] = [
+                "case",
+                [">=", upperFtExpr, 60_000.0],
+                "UNL",
+                [">=", upperFtExpr, 18_000.0],
+                ["concat", "FL", upperHundreds],
+                ["==", ["get", "upper_exclusive"], true],
+                ["concat", "-", upperHundreds],
+                upperHundreds,
+            ]
+
+            layers.append([
+                "id": "airspace-label-class-d",
+                "type": "symbol",
+                "source": "airspace",
+                "source-layer": "airspace",
+                "minzoom": 8.0,
+                "filter": [
+                    "all",
+                    filterClauses,
+                    ["==", ["get", "class"], "D"],
+                    ["match", ["get", "part"], ["full", "roof"], true, false],
+                ],
+                "layout": [
+                    "symbol-placement": "point",
+                    "text-field": ["concat", "[", ceilingTag, "]"],
+                    "text-font": ["Noto Sans Bold"],
+                    "text-size": ["interpolate", ["linear"], ["zoom"], 8.0, 10.5, 12.0, 12.5],
+                    "text-justify": "center",
+                    "text-rotation-alignment": "viewport",
+                    "text-pitch-alignment": "viewport",
+                    "text-padding": 6,
+                ],
+                "paint": [
+                    "text-color": classDColor,
+                    "text-halo-color": textHaloColor,
+                    "text-halo-width": 1.6,
+                    "text-opacity": labelOpacity,
+                ],
+            ])
+
+            layers.append([
+                "id": "airspace-label-class-bc-top",
+                "type": "symbol",
+                "source": "airspace",
+                "source-layer": "airspace",
+                "minzoom": 7.5,
+                "filter": [
+                    "all",
+                    filterClauses,
+                    ["match", ["get", "class"], ["B", "C"], true, false],
+                    ["match", ["get", "part"], ["full", "roof"], true, false],
+                ],
+                "layout": [
+                    "symbol-placement": "point",
+                    "text-field": ["concat", ceilingTag, "\n\u{2014}\u{2014}\n", bcFloorTag],
+                    "text-font": ["Noto Sans Bold"],
+                    "text-size": ["interpolate", ["linear"], ["zoom"], 7.5, 10.5, 12.0, 13.0],
+                    "text-line-height": 0.90,
+                    "text-justify": "center",
+                    "text-rotation-alignment": "viewport",
+                    "text-pitch-alignment": "viewport",
+                    "text-padding": 6,
+                ],
+                "paint": [
+                    "text-color": ["match", ["get", "class"], "B", classBColor, classCColor],
+                    "text-halo-color": textHaloColor,
+                    "text-halo-width": 1.6,
+                    "text-opacity": labelOpacity,
+                ],
+            ])
+
+            layers.append([
+                "id": "airspace-label-class-bc-shelf",
+                "type": "symbol",
+                "source": "airspace",
+                "source-layer": "airspace",
+                "minzoom": 8.2,
+                "filter": [
+                    "all",
+                    filterClauses,
+                    ["match", ["get", "class"], ["B", "C"], true, false],
+                    [
+                        "any",
+                        ["==", ["get", "part"], "floor"],
+                        [
+                            "all",
+                            ["==", ["get", "part"], "walls"],
+                            ["<=", ["coalesce", ["get", "lower_ft"], 1], 0],
+                        ],
+                    ],
+                ],
+                "layout": [
+                    "symbol-placement": "point",
+                    "text-field": ["concat", ["get", "class"], "\n\u{2014}\u{2014}\n", bcFloorTag],
+                    "text-font": ["Noto Sans Bold"],
+                    "text-size": ["interpolate", ["linear"], ["zoom"], 8.2, 9.5, 12.0, 11.5],
+                    "text-line-height": 0.90,
+                    "text-justify": "center",
+                    "text-rotation-alignment": "viewport",
+                    "text-pitch-alignment": "viewport",
+                    "text-padding": 6,
+                ],
+                "paint": [
+                    "text-color": ["match", ["get", "class"], "B", classBColor, classCColor],
+                    "text-halo-color": textHaloColor,
+                    "text-halo-width": 1.5,
+                    "text-opacity": labelOpacity,
+                ],
+            ])
+
+            let suaColor: [Any] = [
+                "match", ["get", "class"],
+                "P", isPaperChart ? "#a80f2b" : "#ff6b81",
+                ["R", "W"], isPaperChart ? "#223b8a" : "#7b9cff",
+                isPaperChart ? "#881d69" : "#e07ac4",
+            ]
+            layers.append([
+                "id": "airspace-label-sua",
+                "type": "symbol",
+                "source": "airspace",
+                "source-layer": "airspace",
+                "minzoom": 7.5,
+                "filter": [
+                    "all",
+                    filterClauses,
+                    ["match", ["get", "class"], ["P", "R", "W", "MOA", "A", "NSA"], true, false],
+                    ["match", ["get", "part"], ["full", "roof"], true, false],
+                ],
+                "layout": [
+                    "symbol-placement": "point",
+                    "text-field": [
+                        "concat",
+                        ["coalesce", ["get", "ident"], ["get", "class"]],
+                        "\n",
+                        suaLowerTag,
+                        "\u{2013}",
+                        suaUpperTag,
+                    ],
+                    "text-font": ["Noto Sans Bold"],
+                    "text-size": ["interpolate", ["linear"], ["zoom"], 7.5, 9.5, 12.0, 11.5],
+                    "text-line-height": 1.05,
+                    "text-justify": "center",
+                    "text-rotation-alignment": "viewport",
+                    "text-pitch-alignment": "viewport",
+                    "text-padding": 6,
+                ],
+                "paint": [
+                    "text-color": suaColor,
+                    "text-halo-color": textHaloColor,
+                    "text-halo-width": 1.6,
+                    "text-opacity": labelOpacity,
+                ],
+            ])
+        }
+
         return layers
     }
 
-    // MARK: - Typed EFB / GCS Flight Plan Route & Airport Runway Style Layers
+    // MARK: - Global Dark Aeronautical Vector Basemap (`openmaptiles`) & Enroute CIFP Airways
 
-    private static func buildRouteStyleLayers(sourceName: String) -> [[String: Any]] {
-        let darkCasing = AvionicsColorSystem.background.hex
-        let activePlan = AvionicsColorSystem.plan.hex
-        let commandedCyan = AvionicsColorSystem.commanded.hex
-        let pastMuted = AvionicsColorSystem.disabled.hex
-        let valueWhite = AvionicsColorSystem.value.hex
-        let labelGrey = AvionicsColorSystem.label.hex
-
+    private static func buildDarkAeronauticalBasemapLayers() -> [[String: Any]] {
+        let nameEnExpr: [Any] = [
+            "coalesce",
+            ["get", "name:en"],
+            ["get", "name:latin"],
+            ["get", "name"],
+        ]
         return [
             [
-                "id": "flight-plan-route-casing",
+                "id": "aero-dark-landcover",
+                "type": "fill",
+                "source": "openmaptiles",
+                "source-layer": "landcover",
+                "paint": [
+                    "fill-color": [
+                        "match", ["get", "class"],
+                        "wood", "#15202b",
+                        "forest", "#15202b",
+                        "grass", "#151f29",
+                        "ice", "#1d2836",
+                        "sand", "#1b212a",
+                        "#141c26",
+                    ],
+                    "fill-opacity": 0.55,
+                ],
+            ],
+            [
+                "id": "aero-dark-park",
+                "type": "fill",
+                "source": "openmaptiles",
+                "source-layer": "park",
+                "minzoom": 5,
+                "paint": [
+                    "fill-color": "#16242d",
+                    "fill-opacity": 0.40,
+                ],
+            ],
+            [
+                "id": "aero-dark-urban",
+                "type": "fill",
+                "source": "openmaptiles",
+                "source-layer": "landuse",
+                "minzoom": 5,
+                "filter": ["match", ["get", "class"], ["residential", "commercial", "industrial", "suburb"], true, false],
+                "paint": [
+                    "fill-color": "#1c2533",
+                    "fill-opacity": 0.58,
+                ],
+            ],
+            [
+                "id": "aero-dark-water",
+                "type": "fill",
+                "source": "openmaptiles",
+                "source-layer": "water",
+                "paint": [
+                    "fill-color": "#080e18",
+                ],
+            ],
+            [
+                "id": "aero-dark-waterway",
                 "type": "line",
-                "source": sourceName,
-                "filter": ["in", ["get", "kind"], ["literal", ["past_leg", "active_leg", "planned_leg", "kml_track"]]],
+                "source": "openmaptiles",
+                "source-layer": "waterway",
+                "minzoom": 6,
                 "layout": ["line-join": "round", "line-cap": "round"],
                 "paint": [
-                    "line-color": darkCasing,
-                    "line-width": 6.6,
+                    "line-color": "#112136",
+                    "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.6, 12, 1.8],
+                    "line-opacity": 0.85,
+                ],
+            ],
+            [
+                "id": "aero-dark-aeroway-area",
+                "type": "fill",
+                "source": "openmaptiles",
+                "source-layer": "aeroway",
+                "minzoom": 10.5,
+                "filter": ["==", ["get", "class"], "aerodrome"],
+                "paint": [
+                    "fill-color": "#141e2b",
+                    "fill-opacity": 0.72,
+                ],
+            ],
+            [
+                "id": "aero-dark-apron-fill",
+                "type": "fill",
+                "source": "openmaptiles",
+                "source-layer": "aeroway",
+                "minzoom": 11.5,
+                "filter": ["==", ["get", "class"], "apron"],
+                "paint": [
+                    "fill-color": "#212d3f",
+                    "fill-opacity": 0.84,
+                ],
+            ],
+            [
+                "id": "aero-dark-apron-outline",
+                "type": "line",
+                "source": "openmaptiles",
+                "source-layer": "aeroway",
+                "minzoom": 11.8,
+                "filter": ["==", ["get", "class"], "apron"],
+                "paint": [
+                    "line-color": "#3a4d68",
+                    "line-width": 0.85,
+                    "line-opacity": 0.75,
+                ],
+            ],
+            [
+                "id": "aero-dark-taxiway-surface",
+                "type": "line",
+                "source": "openmaptiles",
+                "source-layer": "aeroway",
+                "minzoom": 11.5,
+                "filter": ["==", ["get", "class"], "taxiway"],
+                "layout": ["line-join": "round", "line-cap": "round"],
+                "paint": [
+                    "line-color": "#2d3c52",
+                    "line-width": ["interpolate", ["linear"], ["zoom"], 11.5, 1.5, 13.0, 3.6, 15.0, 9.0],
                     "line-opacity": 0.90,
                 ],
             ],
             [
-                "id": "flight-plan-route-core",
+                "id": "aero-dark-taxiway-centerline",
                 "type": "line",
-                "source": sourceName,
-                "filter": ["in", ["get", "kind"], ["literal", ["past_leg", "active_leg", "planned_leg", "kml_track"]]],
+                "source": "openmaptiles",
+                "source-layer": "aeroway",
+                "minzoom": 13.2,
+                "filter": ["==", ["get", "class"], "taxiway"],
                 "layout": ["line-join": "round", "line-cap": "round"],
                 "paint": [
-                    "line-color": [
-                        "match", ["get", "kind"],
-                        "active_leg", activePlan,
-                        "past_leg", pastMuted,
-                        commandedCyan,
-                    ],
-                    "line-width": 3.8,
-                    "line-opacity": 0.96,
+                    "line-color": "#d4a843",
+                    "line-width": 0.85,
+                    "line-opacity": 0.82,
                 ],
             ],
             [
-                "id": "flight-plan-waypoint-dot",
-                "type": "circle",
-                "source": sourceName,
-                "filter": ["in", ["get", "kind"], ["literal", ["waypoint", "active_waypoint"]]],
+                "id": "aero-dark-runway-casing",
+                "type": "line",
+                "source": "openmaptiles",
+                "source-layer": "aeroway",
+                "minzoom": 10.5,
+                "filter": ["==", ["get", "class"], "runway"],
+                "layout": ["line-join": "miter", "line-cap": "butt"],
                 "paint": [
-                    "circle-radius": [
-                        "match", ["get", "seq_state"],
-                        "active", 6.2,
-                        "past", 4.6,
-                        5.4,
-                    ],
-                    "circle-color": [
-                        "match", ["get", "seq_state"],
-                        "active", activePlan,
-                        "past", pastMuted,
-                        commandedCyan,
-                    ],
-                    "circle-stroke-width": 2.2,
-                    "circle-stroke-color": darkCasing,
-                    "circle-pitch-scale": "viewport",
-                    "circle-pitch-alignment": "viewport",
+                    "line-color": "#5f7896",
+                    "line-width": ["interpolate", ["linear"], ["zoom"], 10.5, 2.6, 13.0, 7.5, 15.0, 18.0],
+                    "line-opacity": 0.90,
                 ],
             ],
             [
-                "id": "flight-plan-waypoint-label",
+                "id": "aero-dark-runway-surface",
+                "type": "line",
+                "source": "openmaptiles",
+                "source-layer": "aeroway",
+                "minzoom": 10.5,
+                "filter": ["==", ["get", "class"], "runway"],
+                "layout": ["line-join": "miter", "line-cap": "butt"],
+                "paint": [
+                    "line-color": "#16202e",
+                    "line-width": ["interpolate", ["linear"], ["zoom"], 10.5, 1.8, 13.0, 5.8, 15.0, 15.0],
+                    "line-opacity": 0.95,
+                ],
+            ],
+            [
+                "id": "aero-dark-helipad",
+                "type": "line",
+                "source": "openmaptiles",
+                "source-layer": "aeroway",
+                "minzoom": 12.5,
+                "filter": ["==", ["get", "class"], "helipad"],
+                "paint": [
+                    "line-color": "#38bdf8",
+                    "line-width": 1.4,
+                    "line-opacity": 0.85,
+                ],
+            ],
+            [
+                "id": "aero-dark-buildings",
+                "type": "fill",
+                "source": "openmaptiles",
+                "source-layer": "building",
+                "minzoom": 13.0,
+                "paint": [
+                    "fill-color": "#1e2b3d",
+                    "fill-outline-color": "#384b66",
+                    "fill-opacity": 0.85,
+                ],
+            ],
+            [
+                "id": "aero-dark-taxiway-labels",
                 "type": "symbol",
-                "source": sourceName,
-                "filter": ["in", ["get", "kind"], ["literal", ["waypoint", "active_waypoint"]]],
+                "source": "openmaptiles",
+                "source-layer": "aeroway",
+                "minzoom": 13.0,
+                "filter": ["all", ["==", ["get", "class"], "taxiway"], ["has", "ref"]],
                 "layout": [
-                    "text-field": ["get", "label"],
+                    "symbol-placement": "line",
+                    "symbol-spacing": 140,
+                    "text-field": ["get", "ref"],
                     "text-font": ["Noto Sans Bold"],
-                    "text-size": 11.5,
-                    "text-offset": [0, -1.25],
+                    "text-size": ["interpolate", ["linear"], ["zoom"], 13.0, 9.5, 15.0, 12.5],
+                    "text-keep-upright": true,
                     "text-pitch-alignment": "viewport",
                 ],
                 "paint": [
-                    "text-color": [
-                        "match", ["get", "seq_state"],
-                        "active", activePlan,
-                        "past", labelGrey,
-                        valueWhite,
-                    ],
-                    "text-halo-color": darkCasing,
-                    "text-halo-width": 2.4,
+                    "text-color": "#f5c85b",
+                    "text-halo-color": "#090e16",
+                    "text-halo-width": 1.6,
+                ],
+            ],
+            [
+                "id": "aero-dark-gate-labels",
+                "type": "symbol",
+                "source": "openmaptiles",
+                "source-layer": "aeroway",
+                "minzoom": 14.2,
+                "filter": ["all", ["==", ["get", "class"], "gate"], ["has", "ref"]],
+                "layout": [
+                    "text-field": ["get", "ref"],
+                    "text-font": ["Noto Sans Regular"],
+                    "text-size": 9.0,
+                    "text-allow-overlap": false,
+                    "text-pitch-alignment": "viewport",
+                ],
+                "paint": [
+                    "text-color": "#9bb3cf",
+                    "text-halo-color": "#090e16",
+                    "text-halo-width": 1.3,
+                ],
+            ],
+            [
+                "id": "aero-dark-highways",
+                "type": "line",
+                "source": "openmaptiles",
+                "source-layer": "transportation",
+                "minzoom": 8,
+                "filter": ["match", ["get", "class"], ["motorway", "trunk", "primary"], true, false],
+                "layout": ["line-join": "round", "line-cap": "round"],
+                "paint": [
+                    "line-color": ["match", ["get", "class"], "motorway", "#28374a", "#1f2b3b"],
+                    "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.55, 13, 1.6],
+                    "line-opacity": 0.45,
+                ],
+            ],
+            [
+                "id": "aero-dark-state-boundaries",
+                "type": "line",
+                "source": "openmaptiles",
+                "source-layer": "boundary",
+                "minzoom": 3.5,
+                "filter": ["all", ["==", ["get", "admin_level"], 4], ["!=", ["get", "maritime"], 1]],
+                "layout": ["line-join": "round", "line-cap": "butt"],
+                "paint": [
+                    "line-color": "#384c66",
+                    "line-dasharray": [4, 3],
+                    "line-width": 0.85,
+                    "line-opacity": 0.70,
+                ],
+            ],
+            [
+                "id": "aero-dark-country-boundaries",
+                "type": "line",
+                "source": "openmaptiles",
+                "source-layer": "boundary",
+                "filter": ["all", ["==", ["get", "admin_level"], 2], ["!=", ["get", "maritime"], 1]],
+                "layout": ["line-join": "round", "line-cap": "round"],
+                "paint": [
+                    "line-color": "#526a87",
+                    "line-width": ["interpolate", ["linear"], ["zoom"], 1, 0.7, 7, 1.3],
+                    "line-opacity": 0.82,
+                ],
+            ],
+            [
+                "id": "aero-dark-water-labels",
+                "type": "symbol",
+                "source": "openmaptiles",
+                "source-layer": "water_name",
+                "minzoom": 6.5,
+                "layout": [
+                    "text-field": nameEnExpr,
+                    "text-font": ["Noto Sans Italic"],
+                    "text-size": ["interpolate", ["linear"], ["zoom"], 6.5, 10, 11, 13],
+                    "text-pitch-alignment": "viewport",
+                ],
+                "paint": [
+                    "text-color": "#456e99",
+                    "text-halo-color": "#060c16",
+                    "text-halo-width": 1.4,
+                ],
+            ],
+            [
+                "id": "aero-dark-state-labels",
+                "type": "symbol",
+                "source": "openmaptiles",
+                "source-layer": "place",
+                "minzoom": 4.0,
+                "maxzoom": 8.0,
+                "filter": ["==", ["get", "class"], "state"],
+                "layout": [
+                    "text-field": nameEnExpr,
+                    "text-font": ["Noto Sans Bold"],
+                    "text-transform": "uppercase",
+                    "text-size": ["interpolate", ["linear"], ["zoom"], 4, 9.5, 7.5, 12],
+                    "text-pitch-alignment": "viewport",
+                ],
+                "paint": [
+                    "text-color": "#566e8c",
+                    "text-halo-color": "#09101a",
+                    "text-halo-width": 1.4,
+                ],
+            ],
+            [
+                "id": "aero-dark-city-labels",
+                "type": "symbol",
+                "source": "openmaptiles",
+                "source-layer": "place",
+                "minzoom": 5.5,
+                "filter": [
+                    "all",
+                    ["match", ["get", "class"], ["city", "town"], true, false],
+                    ["<=", ["coalesce", ["get", "rank"], 8], 7],
+                ],
+                "layout": [
+                    "text-field": nameEnExpr,
+                    "text-font": ["Noto Sans Regular"],
+                    "text-size": ["interpolate", ["linear"], ["zoom"], 5.5, 10, 11, 12.5],
+                    "text-padding": 8,
+                    "text-pitch-alignment": "viewport",
+                ],
+                "paint": [
+                    "text-color": "#7388a3",
+                    "text-halo-color": "#0a1019",
+                    "text-halo-width": 1.4,
+                ],
+            ],
+            [
+                "id": "aero-dark-peak-labels",
+                "type": "symbol",
+                "source": "openmaptiles",
+                "source-layer": "mountain_peak",
+                "minzoom": 8.5,
+                "layout": [
+                    "text-field": ["concat", nameEnExpr, " ", ["to-string", ["round", ["coalesce", ["get", "ele_ft"], 0]]], "'"],
+                    "text-font": ["Noto Sans Italic"],
+                    "text-size": 9.5,
+                    "text-padding": 10,
+                    "text-pitch-alignment": "viewport",
+                ],
+                "paint": [
+                    "text-color": "#7b8fa8",
+                    "text-halo-color": "#0a1019",
+                    "text-halo-width": 1.3,
                 ],
             ],
         ]
     }
 
-    private static func buildAirportRunwayStyleLayers(onPaperChart: Bool) -> [[String: Any]] {
+    private static func buildEnrouteAirwaysLayers(
+        sourceName: String,
+        onPaperChart: Bool,
+        minZoom: Double
+    ) -> [[String: Any]] {
+        let colorExpr: [Any] = [
+            "match", ["get", "family"],
+            "rnav_low", onPaperChart ? "#0e7490" : "#38a6d6",
+            "jet", onPaperChart ? "#3f4c85" : "#6c7eb5",
+            "rnav_high", onPaperChart ? "#0d7d8c" : "#2eb8c6",
+            onPaperChart ? "#234a78" : "#5d83ab",
+        ]
+        return [
+            [
+                "id": "enroute-airways-line",
+                "type": "line",
+                "source": sourceName,
+                "minzoom": minZoom,
+                "metadata": ["maplibre-rs:terrain-structure": "overlay"],
+                "layout": ["line-join": "round", "line-cap": "round"],
+                "paint": [
+                    "line-color": colorExpr,
+                    "line-width": ["interpolate", ["linear"], ["zoom"], 6.0, 0.9, 11.0, 1.45],
+                    "line-opacity": onPaperChart ? 0.55 : 0.68,
+                ],
+            ],
+            [
+                "id": "enroute-airways-label",
+                "type": "symbol",
+                "source": sourceName,
+                "minzoom": max(minZoom + 0.8, 7.2),
+                "layout": [
+                    "symbol-placement": "line",
+                    "symbol-spacing": 260,
+                    "text-field": ["get", "ident"],
+                    "text-font": ["Noto Sans Bold"],
+                    "text-size": 10.0,
+                    "text-rotation-alignment": "map",
+                    "text-pitch-alignment": "viewport",
+                ],
+                "paint": [
+                    "text-color": colorExpr,
+                    "text-halo-color": "#000000",
+                    "text-halo-width": 1.8,
+                    "text-opacity": onPaperChart ? 0.85 : 0.92,
+                ],
+            ],
+        ]
+    }
+
+    // MARK: - Typed EFB / GCS Flight Plan Route & Airport Runway Style Layers
+
+    private static func buildRouteLegStyleLayers(
+        sourceName: String,
+        onPaperChart: Bool,
+        scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default
+    ) -> [[String: Any]] {
         let darkCasing = AvionicsColorSystem.background.hex
+        let activePlan = AvionicsColorSystem.plan.hex
+        let futureColor = onPaperChart ? AvionicsColorSystem.commanded.hex : AvionicsColorSystem.value.hex
+        let pastMuted = AvionicsColorSystem.disabled.hex
+        let coreW = Double(scaleProfile.routeCoreWidth)
+        let casingW = Double(scaleProfile.routeCasingWidth)
+
+        let overlayMeta: [String: Any] = ["maplibre-rs:terrain-structure": "overlay"]
+
+        return [
+            [
+                "id": "flight-plan-past-casing",
+                "type": "line",
+                "source": sourceName,
+                "filter": ["==", ["get", "kind"], "past_leg"],
+                "metadata": overlayMeta,
+                "layout": ["line-join": "round", "line-cap": "round"],
+                "paint": [
+                    "line-color": darkCasing,
+                    "line-width": casingW * 0.65,
+                    "line-opacity": 0.55,
+                ],
+            ],
+            [
+                "id": "flight-plan-past-core",
+                "type": "line",
+                "source": sourceName,
+                "filter": ["==", ["get", "kind"], "past_leg"],
+                "metadata": overlayMeta,
+                "layout": ["line-join": "round", "line-cap": "round"],
+                "paint": [
+                    "line-color": pastMuted,
+                    "line-dasharray": [4, 3],
+                    "line-width": coreW * 0.65,
+                    "line-opacity": 0.75,
+                ],
+            ],
+            [
+                "id": "flight-plan-planned-casing",
+                "type": "line",
+                "source": sourceName,
+                "filter": ["in", ["get", "kind"], ["literal", ["planned_leg", "kml_track"]]],
+                "metadata": overlayMeta,
+                "layout": ["line-join": "round", "line-cap": "round"],
+                "paint": [
+                    "line-color": darkCasing,
+                    "line-width": casingW * 0.88,
+                    "line-opacity": 0.88,
+                ],
+            ],
+            [
+                "id": "flight-plan-planned-core",
+                "type": "line",
+                "source": sourceName,
+                "filter": ["in", ["get", "kind"], ["literal", ["planned_leg", "kml_track"]]],
+                "metadata": overlayMeta,
+                "layout": ["line-join": "round", "line-cap": "round"],
+                "paint": [
+                    "line-color": futureColor,
+                    "line-width": coreW * 0.86,
+                    "line-opacity": 0.96,
+                ],
+            ],
+            [
+                "id": "flight-plan-active-casing",
+                "type": "line",
+                "source": sourceName,
+                "filter": ["==", ["get", "kind"], "active_leg"],
+                "metadata": overlayMeta,
+                "layout": ["line-join": "round", "line-cap": "round"],
+                "paint": [
+                    "line-color": darkCasing,
+                    "line-width": casingW * 1.15,
+                    "line-opacity": 0.94,
+                ],
+            ],
+            [
+                "id": "flight-plan-active-core",
+                "type": "line",
+                "source": sourceName,
+                "filter": ["==", ["get", "kind"], "active_leg"],
+                "metadata": overlayMeta,
+                "layout": ["line-join": "round", "line-cap": "round"],
+                "paint": [
+                    "line-color": activePlan,
+                    "line-width": coreW * 1.18,
+                    "line-opacity": 0.98,
+                ],
+            ],
+        ]
+    }
+
+    private static func buildRouteWaypointHighlightLayers(
+        sourceName: String,
+        onPaperChart: Bool,
+        scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default
+    ) -> [[String: Any]] {
+        let activePlan = AvionicsColorSystem.plan.hex
+        let futureColor = onPaperChart ? AvionicsColorSystem.commanded.hex : AvionicsColorSystem.value.hex
+        let adaptive = Double(scaleProfile.adaptiveScale)
+        return [
+            [
+                "id": "flight-plan-waypoint-ring",
+                "type": "circle",
+                "source": sourceName,
+                "filter": ["==", ["get", "kind"], "waypoint"],
+                "paint": [
+                    "circle-radius": 6.4 * adaptive,
+                    "circle-color": "rgba(11, 13, 17, 0.08)",
+                    "circle-stroke-width": 1.6 * adaptive,
+                    "circle-stroke-color": futureColor,
+                    "circle-stroke-opacity": 0.72,
+                ],
+            ],
+            [
+                "id": "flight-plan-waypoint-active",
+                "type": "circle",
+                "source": sourceName,
+                "filter": ["==", ["get", "kind"], "active_waypoint"],
+                "paint": [
+                    "circle-radius": 9.2 * adaptive,
+                    "circle-color": "rgba(232, 80, 232, 0.12)",
+                    "circle-stroke-width": 2.4 * adaptive,
+                    "circle-stroke-color": activePlan,
+                ],
+            ],
+        ]
+    }
+
+    private static func buildAirportRunwayStyleLayers(
+        onPaperChart: Bool,
+        suppressRedundantSurface: Bool
+    ) -> [[String: Any]] {
         let surfaceDark = AvionicsColorSystem.surface.hex
         let controlDark = AvionicsColorSystem.control.hex
         let commandedCyan = AvionicsColorSystem.commanded.hex
         let valueWhite = AvionicsColorSystem.value.hex
         let labelGrey = AvionicsColorSystem.label.hex
+        let overlayMeta: [String: Any] = ["maplibre-rs:terrain-structure": "overlay"]
+
+        if suppressRedundantSurface {
+            // IAC vector runways (`aero-iac-runway-*`) follow the GPU terrain surface (`overlay`);
+            // keep subtle coplanar centerlines and muted destination leads aligned on the same surface.
+            return [
+                [
+                    "id": "airport-runway-lead",
+                    "type": "line",
+                    "source": "airport_runways",
+                    "minzoom": 12.0,
+                    "filter": ["all", ["==", ["get", "kind"], "lead"], ["==", ["get", "dest"], 1]],
+                    "metadata": overlayMeta,
+                    "paint": [
+                        "line-color": commandedCyan,
+                        "line-dasharray": [4, 3],
+                        "line-width": 1.35,
+                        "line-opacity": 0.45,
+                    ],
+                ],
+                [
+                    "id": "airport-runway-centerline",
+                    "type": "line",
+                    "source": "airport_runways",
+                    "minzoom": 13.0,
+                    "filter": ["==", ["get", "kind"], "centerline"],
+                    "metadata": overlayMeta,
+                    "paint": [
+                        "line-color": "#3b4e66",
+                        "line-dasharray": [3, 3],
+                        "line-width": 1.1,
+                        "line-opacity": 0.55,
+                    ],
+                ],
+            ]
+        }
 
         let stripOpacity: Any = onPaperChart
             ? ["case", ["==", ["get", "dest"], 1], 0.90, 0.70]
@@ -793,6 +1752,7 @@ enum EarthStyleBuilder {
                 "source": "airport_runways",
                 "minzoom": 9.5,
                 "filter": ["==", ["get", "kind"], "lead"],
+                "metadata": overlayMeta,
                 "paint": [
                     "line-color": ["case", ["==", ["get", "dest"], 1], commandedCyan, labelGrey],
                     "line-dasharray": [4, 3],
@@ -806,6 +1766,7 @@ enum EarthStyleBuilder {
                 "source": "airport_runways",
                 "minzoom": 9.5,
                 "filter": ["==", ["get", "kind"], "outline"],
+                "metadata": overlayMeta,
                 "paint": [
                     "line-color": ["case", ["==", ["get", "dest"], 1], commandedCyan, valueWhite],
                     "line-width": ["case", ["==", ["get", "dest"], 1], 2.6, 1.4],
@@ -818,6 +1779,7 @@ enum EarthStyleBuilder {
                 "source": "airport_runways",
                 "minzoom": 11.0,
                 "filter": ["==", ["get", "kind"], "centerline"],
+                "metadata": overlayMeta,
                 "paint": [
                     "line-color": valueWhite,
                     "line-dasharray": [3, 3],
@@ -831,38 +1793,413 @@ enum EarthStyleBuilder {
                 "source": "airport_runways",
                 "minzoom": 10.5,
                 "filter": ["==", ["get", "kind"], "threshold"],
+                "metadata": overlayMeta,
                 "paint": [
                     "line-color": ["case", ["==", ["get", "dest"], 1], commandedCyan, valueWhite],
                     "line-width": 3.4,
                     "line-opacity": 0.98,
                 ],
             ],
-            [
-                "id": "airport-runway-label",
-                "type": "symbol",
-                "source": "airport_runways",
-                "minzoom": 9.5,
-                "filter": ["==", ["get", "kind"], "label"],
-                "layout": [
-                    "text-field": ["get", "name"],
-                    "text-font": ["Noto Sans Bold"],
-                    "text-size": ["case", ["==", ["get", "dest"], 1], 13, 11],
-                    "text-offset": [0, 1.35],
-                    "text-padding": 14,
-                    "text-pitch-alignment": "viewport",
+        ]
+    }
+
+    /// Crisp native GPU vector runways (`maplibre-rs:terrain-structure = "overlay"`). All airport
+    /// casings render before all white runway interiors following the rendered GPU terrain surface
+    /// with feature-constant widths so intersecting runways merge cleanly with zero terrain depth
+    /// clipping on plateau or sloped fields (e.g. KSKX).
+    static func buildAeroIacRunwayStyleLayers(
+        sourceName: String,
+        sourceLayer: String?,
+        onPaperChart: Bool
+    ) -> [[String: Any]] {
+        let overlayMeta: [String: Any] = [
+            "maplibre-rs:terrain-structure": "overlay",
+        ]
+        let inkColor: [Any] = [
+            "case",
+            ["==", ["get", "towered"], true],
+            onPaperChart ? "#1868c6" : "#3898f8",
+            onPaperChart ? "#b02078" : "#e84aa8",
+        ]
+        var iacRunwayCasing: [String: Any] = [
+            "id": "aero-iac-runway-casing",
+            "type": "line",
+            "source": sourceName,
+            "minzoom": 8.0,
+            "filter": ["==", ["get", "kind"], "iac_runway_line"],
+            "metadata": overlayMeta,
+            "layout": ["line-join": "miter", "line-cap": "square"],
+            "paint": [
+                "line-color": inkColor,
+                "line-width": [
+                    "interpolate", ["exponential", 2], ["zoom"],
+                    8.0, 5.4,
+                    10.5, 6.6,
+                    12.0, 7.8,
+                    13.0, 9.8,
+                    14.0, 15.6,
+                    15.0, 25.8,
+                    16.0, 40.0,
+                    17.0, 52.0,
                 ],
-                "paint": [
-                    "text-color": ["case", ["==", ["get", "dest"], 1], commandedCyan, valueWhite],
-                    "text-halo-color": darkCasing,
-                    "text-halo-width": 2.2,
-                ],
+                "line-opacity": onPaperChart ? 0.90 : 0.98,
             ],
         ]
+        var iacRunwayLine: [String: Any] = [
+            "id": "aero-iac-runway-line",
+            "type": "line",
+            "source": sourceName,
+            "minzoom": 8.0,
+            "filter": ["==", ["get", "kind"], "iac_runway_line"],
+            "metadata": overlayMeta,
+            "layout": ["line-join": "miter", "line-cap": "square"],
+            "paint": [
+                "line-color": "#f8fbff",
+                "line-width": [
+                    "interpolate", ["exponential", 2], ["zoom"],
+                    8.0, 2.6,
+                    10.5, 3.4,
+                    12.0, 4.4,
+                    13.0, 6.2,
+                    14.0, 11.8,
+                    15.0, 21.8,
+                    16.0, 35.8,
+                    17.0, 47.6,
+                ],
+                "line-opacity": 0.99,
+            ],
+        ]
+        if let sourceLayer, !sourceLayer.isEmpty {
+            iacRunwayCasing["source-layer"] = sourceLayer
+            iacRunwayLine["source-layer"] = sourceLayer
+        }
+        return [iacRunwayCasing, iacRunwayLine]
+    }
+
+    /// Unified MapLibre symbol layers for airports, navaids, magnetic roses, and fixes/waypoints
+    /// (drawn below active flight plan route lines in planetary view; above legs on Earth).
+    static func buildAeroNavPointSymbolLayers(
+        sourceName: String,
+        sourceLayer: String?,
+        onPaperChart: Bool,
+        scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default
+    ) -> [[String: Any]] {
+        let iconAlpha = onPaperChart ? 0.88 : 0.98
+        let adaptive = Double(scaleProfile.adaptiveScale)
+        var out: [[String: Any]] = []
+
+        if !onPaperChart {
+            var magRoseLayer: [String: Any] = [
+                "id": "aero-navaid-mag-rose",
+                "type": "symbol",
+                "source": sourceName,
+                "minzoom": 7.5,
+                "filter": ["==", ["get", "has_mag_rose"], true],
+                "layout": [
+                    "icon-image": "aero:nav_mag_rose",
+                    "icon-rotate": ["get", "mag_var_deg"],
+                    "icon-rotation-alignment": "map",
+                    "icon-pitch-alignment": "viewport",
+                    "icon-size": [
+                        "interpolate", ["linear"], ["zoom"],
+                        7.5, 0.72 * adaptive,
+                        10.5, 0.95 * adaptive,
+                        13.0, 1.10 * adaptive,
+                    ],
+                    "icon-allow-overlap": true,
+                    "icon-ignore-placement": true,
+                ],
+                "paint": [
+                    "icon-opacity": 0.48,
+                ],
+            ]
+            if let sourceLayer, !sourceLayer.isEmpty {
+                magRoseLayer["source-layer"] = sourceLayer
+            }
+            out.append(magRoseLayer)
+        }
+
+        var rotatedLayer: [String: Any] = [
+            "id": "aero-point-map-aligned",
+            "type": "symbol",
+            "source": sourceName,
+            "filter": [
+                "all",
+                ["has", "icon_id"],
+                ["==", ["get", "map_aligned"], true],
+                ["!=", ["get", "use_true_runway"], true],
+            ],
+            "layout": [
+                "icon-image": ["get", "icon_id"],
+                "icon-size": [
+                    "interpolate", ["linear"], ["zoom"],
+                    4.0, Double(scaleProfile.aeroIconZ4),
+                    7.0, Double(scaleProfile.aeroIconZ7),
+                    10.0, Double(scaleProfile.aeroIconZ10),
+                    13.0, Double(scaleProfile.aeroIconZ13),
+                ],
+                "icon-rotation-alignment": "map",
+                "icon-pitch-alignment": "viewport",
+                "icon-allow-overlap": true,
+                "icon-ignore-placement": true,
+            ],
+            "paint": [
+                "icon-opacity": iconAlpha,
+            ],
+        ]
+        var uprightLayer: [String: Any] = [
+            "id": "aero-point-symbol-upright",
+            "type": "symbol",
+            "source": sourceName,
+            "filter": [
+                "all",
+                ["has", "icon_id"],
+                ["!=", ["get", "map_aligned"], true],
+                ["!=", ["get", "use_true_runway"], true],
+            ],
+            "layout": [
+                "icon-image": ["get", "icon_id"],
+                "icon-size": [
+                    "interpolate", ["linear"], ["zoom"],
+                    4.0, Double(scaleProfile.aeroIconZ4),
+                    7.0, Double(scaleProfile.aeroIconZ7),
+                    10.0, Double(scaleProfile.aeroIconZ10),
+                    13.0, Double(scaleProfile.aeroIconZ13),
+                ],
+                "icon-rotation-alignment": "viewport",
+                "icon-pitch-alignment": "viewport",
+                "icon-allow-overlap": true,
+                "icon-ignore-placement": true,
+            ],
+            "paint": [
+                "icon-opacity": iconAlpha,
+            ],
+        ]
+        if let sourceLayer, !sourceLayer.isEmpty {
+            rotatedLayer["source-layer"] = sourceLayer
+            uprightLayer["source-layer"] = sourceLayer
+        }
+        out.append(rotatedLayer)
+        out.append(uprightLayer)
+        return out
+    }
+
+    /// ForeFlight-style crisp native SDF vector text labels:
+    /// zoomed out -> airport code only above icon; zoomed in -> airport code + uppercase multi-line name
+    /// below + compact runway end numbers at thresholds + crisp navaid/fix tags with pure black halo.
+    static func buildAeroNavLabelStyleLayers(
+        sourceName: String,
+        sourceLayer: String?,
+        onPaperChart: Bool,
+        scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default
+    ) -> [[String: Any]] {
+        let adaptive = Double(scaleProfile.adaptiveScale)
+        let haloColor = "#000000"
+        let identColor = "#ffffff"
+        let airportKinds: [Any] = ["match", ["get", "kind"], ["airport", "heliport", "seaplane"], true, false]
+        let nonLabelFeatureKinds: [Any] = [
+            "match",
+            ["get", "kind"],
+            ["airport", "heliport", "seaplane", "iac_runway_line", "iac_runway_poly", "iac_runway_end"],
+            true,
+            false,
+        ]
+
+        var rwyEndLayer: [String: Any] = [
+            "id": "aero-runway-end-label",
+            "type": "symbol",
+            "source": sourceName,
+            "minzoom": 12.0,
+            "filter": ["==", ["get", "kind"], "iac_runway_end"],
+            "layout": [
+                "text-field": ["get", "desig"],
+                "text-font": ["Noto Sans Bold"],
+                "text-size": [
+                    "interpolate", ["linear"], ["zoom"],
+                    12.0, 10.5 * adaptive,
+                    14.0, 12.5 * adaptive,
+                ],
+                "text-anchor": "center",
+                "text-rotation-alignment": "viewport",
+                "text-pitch-alignment": "viewport",
+                "text-allow-overlap": true,
+                "text-ignore-placement": true,
+            ],
+            "paint": [
+                "text-color": "#ffffff",
+                "text-halo-color": haloColor,
+                "text-halo-width": 2.0,
+            ],
+        ]
+
+        var aptIdentLayer: [String: Any] = [
+            "id": "aero-airport-ident-label",
+            "type": "symbol",
+            "source": sourceName,
+            "minzoom": onPaperChart ? 6.8 : 4.5,
+            "filter": airportKinds,
+            "layout": [
+                "text-field": ["get", "ident"],
+                "text-font": ["Noto Sans Bold"],
+                "text-size": [
+                    "interpolate", ["linear"], ["zoom"],
+                    4.5, 10.2 * adaptive,
+                    9.5, 12.0 * adaptive,
+                    13.0, 13.5 * adaptive,
+                ],
+                "text-anchor": "bottom",
+                "text-offset": [0, -0.85],
+                "text-padding": 2,
+                "text-rotation-alignment": "viewport",
+                "text-pitch-alignment": "viewport",
+                "text-allow-overlap": true,
+                "text-ignore-placement": true,
+            ],
+            "paint": [
+                "text-color": identColor,
+                "text-halo-color": haloColor,
+                "text-halo-width": 2.0,
+            ],
+        ]
+
+        var aptNameLayer: [String: Any] = [
+            "id": "aero-airport-name-label",
+            "type": "symbol",
+            "source": sourceName,
+            "minzoom": 9.2,
+            "filter": ["all", airportKinds, ["has", "display_name"]],
+            "layout": [
+                "text-field": ["get", "display_name"],
+                "text-font": ["Noto Sans Bold"],
+                "text-size": [
+                    "interpolate", ["linear"], ["zoom"],
+                    9.2, 9.4 * adaptive,
+                    12.5, 11.2 * adaptive,
+                ],
+                "text-max-width": 9.5,
+                "text-justify": "center",
+                "text-anchor": "top",
+                "text-offset": [0, 0.85],
+                "text-padding": 3,
+                "text-rotation-alignment": "viewport",
+                "text-pitch-alignment": "viewport",
+                "text-allow-overlap": false,
+                "text-ignore-placement": false,
+            ],
+            "paint": [
+                "text-color": "#eef4fc",
+                "text-halo-color": haloColor,
+                "text-halo-width": 2.0,
+            ],
+        ]
+
+        let navFixColor: [Any] = [
+            "match",
+            ["get", "kind"],
+            ["vor", "vortac", "vor_dme", "tacan", "dme"], "#7cc4ff",
+            ["ndb", "ndb_dme", "vfr"], "#ff8cd4",
+            "site", "#ffffff",
+            "#e8f1fa",
+        ]
+        var navaidFixLayer: [String: Any] = [
+            "id": "aero-navaid-fix-label",
+            "type": "symbol",
+            "source": sourceName,
+            "minzoom": onPaperChart ? 8.0 : 5.8,
+            "filter": ["all", ["has", "ident"], ["!", nonLabelFeatureKinds]],
+            "layout": [
+                "text-field": ["coalesce", ["get", "tag_label"], ["get", "ident"]],
+                "text-font": ["Noto Sans Bold"],
+                "text-size": 10.2 * adaptive,
+                "text-anchor": "top",
+                "text-offset": [0, 0.9],
+                "text-padding": 2,
+                "text-rotation-alignment": "viewport",
+                "text-pitch-alignment": "viewport",
+                "text-allow-overlap": false,
+                "text-ignore-placement": false,
+            ],
+            "paint": [
+                "text-color": navFixColor,
+                "text-halo-color": haloColor,
+                "text-halo-width": 1.8,
+            ],
+        ]
+
+        if let sourceLayer, !sourceLayer.isEmpty {
+            rwyEndLayer["source-layer"] = sourceLayer
+            aptIdentLayer["source-layer"] = sourceLayer
+            aptNameLayer["source-layer"] = sourceLayer
+            navaidFixLayer["source-layer"] = sourceLayer
+        }
+        return [navaidFixLayer, rwyEndLayer, aptNameLayer, aptIdentLayer]
+    }
+
+    /// Rotating beacon stars (`z >= 8.0`) rendered at surveyed `AM_Beacon` coordinates or IAC 2
+    /// §3.9.8.2 north-limit positions when true-to-scale runways render, never smaller than Sectional/TAC.
+    static func buildPhysicalBeaconStyleLayers(
+        onPaperChart: Bool,
+        scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default
+    ) -> [[String: Any]] {
+        let adaptive = Double(scaleProfile.adaptiveScale)
+        let minBeaconScale = max(1.0, adaptive)
+        let midBeaconScale = max(1.08, 1.08 * adaptive)
+        let maxBeaconScale = max(1.24, 1.24 * adaptive)
+        let starLayer: [String: Any] = [
+            "id": "aero-airport-beacon-physical",
+            "type": "symbol",
+            "source": "airport_beacons",
+            "minzoom": 8.0,
+            "layout": [
+                "icon-image": ["get", "icon_id"],
+                "icon-size": [
+                    "interpolate", ["linear"], ["zoom"],
+                    8.0, minBeaconScale,
+                    12.0, midBeaconScale,
+                    15.0, maxBeaconScale,
+                ],
+                "icon-rotation-alignment": "viewport",
+                "icon-pitch-alignment": "viewport",
+                "icon-allow-overlap": true,
+                "icon-ignore-placement": true,
+            ],
+            "paint": [
+                "icon-opacity": onPaperChart ? 0.92 : 0.98,
+            ],
+        ]
+        let labelLayer: [String: Any] = [
+            "id": "aero-airport-beacon-label",
+            "type": "symbol",
+            "source": "airport_beacons",
+            "minzoom": 13.0,
+            "layout": [
+                "text-field": "BCN",
+                "text-font": ["Noto Sans Bold"],
+                "text-size": 9.5,
+                "text-anchor": "top",
+                "text-offset": [0, 0.85],
+                "text-rotation-alignment": "viewport",
+                "text-pitch-alignment": "viewport",
+                "text-allow-overlap": true,
+                "text-ignore-placement": true,
+            ],
+            "paint": [
+                "text-color": "#7cc4ff",
+                "text-halo-color": "#000000",
+                "text-halo-width": 1.8,
+            ],
+        ]
+        return [starLayer, labelLayer]
     }
 
     // MARK: - Explicit Non-Earth Planetary Style (`Moon IAU`, `Mars IAU`)
 
-    static func buildPlanetaryStyleJson(for body: CelestialBody, routeGeoJson: String = "") -> String {
+    static func buildPlanetaryStyleJson(
+        for body: CelestialBody,
+        routeGeoJson: String = "",
+        aeroNavGeoJson: String = emptyFeatureCollection,
+        scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default
+    ) -> String {
         let isMoon = (body == .moonIauSphere)
         let regolithHex = isMoon ? "#787d86" : "#a85d3c"
         let basinHex = isMoon ? "#4a4f58" : "#7c3f28"
@@ -942,6 +2279,8 @@ enum EarthStyleBuilder {
 
         let routeObj = (routeGeoJson.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) })
             ?? ["type": "FeatureCollection", "features": []]
+        let aeroNavObj = (aeroNavGeoJson.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) })
+            ?? ["type": "FeatureCollection", "features": []]
         let sources: [String: Any] = [
             "planetary_features": [
                 "type": "geojson",
@@ -950,7 +2289,14 @@ enum EarthStyleBuilder {
             "flight_plan_route": [
                 "type": "geojson",
                 "maxzoom": 16,
+                "buffer": 128,
                 "data": routeObj,
+            ],
+            "aero_nav_points": [
+                "type": "geojson",
+                "maxzoom": 16,
+                "buffer": 128,
+                "data": aeroNavObj,
             ],
         ]
 
@@ -978,32 +2324,36 @@ enum EarthStyleBuilder {
                     "line-width": ["match", ["get", "kind"], ["equator", "prime"], 1.4, 0.8],
                 ],
             ],
-            [
-                "id": "planetary-labels",
-                "type": "symbol",
-                "source": "planetary_features",
-                "filter": ["==", ["get", "kind"], "label"],
-                "layout": [
-                    "text-field": ["get", "name"],
-                    "text-font": ["Noto Sans Bold"],
-                    "text-size": 13,
-                    "text-max-width": 10,
-                    "text-pitch-alignment": "viewport",
-                ],
-                "paint": [
-                    "text-color": "#ffffff",
-                    "text-halo-color": "#06080f",
-                    "text-halo-width": 1.8,
-                ],
-            ],
         ]
-        layers.append(contentsOf: buildRouteStyleLayers(sourceName: "flight_plan_route"))
+        layers.append(contentsOf: buildRouteLegStyleLayers(
+            sourceName: "flight_plan_route",
+            onPaperChart: false,
+            scaleProfile: scaleProfile
+        ))
+        layers.append(contentsOf: buildRouteWaypointHighlightLayers(
+            sourceName: "flight_plan_route",
+            onPaperChart: false,
+            scaleProfile: scaleProfile
+        ))
+        layers.append(contentsOf: buildAeroNavPointSymbolLayers(
+            sourceName: "aero_nav_points",
+            sourceLayer: nil,
+            onPaperChart: false,
+            scaleProfile: scaleProfile
+        ))
+        layers.append(contentsOf: buildAeroNavLabelStyleLayers(
+            sourceName: "aero_nav_points",
+            sourceLayer: nil,
+            onPaperChart: false,
+            scaleProfile: scaleProfile
+        ))
 
         let root: [String: Any] = [
             "version": 8,
             "name": body.badgeLabel,
             "projection": ["type": "vertical-perspective"],
-            "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+            "glyphs": AeroChartTileProxy.shared.glyphsTemplateUrl()
+                ?? "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
             "sources": sources,
             "layers": layers,
             "center": [0.0, 0.0],

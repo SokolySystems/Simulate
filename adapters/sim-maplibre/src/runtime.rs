@@ -233,12 +233,13 @@ pub(super) fn instrument_plugins_for(
     tier: CockpitDeviceTier,
 ) -> Vec<Box<dyn Plugin<HeadlessEnvironment>>> {
     use maplibre::{
+        RenderPlugin,
         background::BackgroundPlugin,
         hillshade::HillshadePlugin,
+        map::TerrainPlugin,
         overlay::OverlayPlugin,
         raster::{DefaultRasterTransferables, RasterPlugin},
-        render::RenderPlugin,
-        terrain::{TerrainPlugin, transferables::DefaultDemTransferables},
+        terrain::transferables::DefaultDemTransferables,
         vector::{DefaultVectorTransferables, VectorPlugin},
     };
     match mode {

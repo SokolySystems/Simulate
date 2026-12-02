@@ -96,6 +96,29 @@ public struct CifpLegSummary: Equatable, Sendable {
     public let isFaf: Bool
     public let isMapt: Bool
 
+    public var isVectorOrHeadingLeg: Bool {
+        ["VA", "VI", "VM", "VD", "VR", "FM"].contains(pathTerminator) || (!hasCoordinates && fixIdent.isEmpty)
+    }
+
+    public var mappedWaypointAltitudeConstraint: WaypointAltitudeConstraint {
+        switch altitudeConstraint {
+        case .none: .none
+        case .at(let ft): .at(feet: ft)
+        case .atOrAbove(let ft): .atOrAbove(feet: ft)
+        case .atOrBelow(let ft): .atOrBelow(feet: ft)
+        case .between(let hi, let lo): .between(lowerFeet: min(lo, hi), upperFeet: max(lo, hi))
+        }
+    }
+
+    public var roleBadgeOnly: String {
+        var parts: [String] = []
+        if isIaf { parts.append("IAF") }
+        if isFaf { parts.append("FAF") }
+        if isMapt { parts.append("MAPt") }
+        if isMissedApproach { parts.append("MISSED") }
+        return parts.joined(separator: "·")
+    }
+
     public var combinedConstraintLabel: String {
         var parts: [String] = []
         let alt = altitudeConstraint.conciseLabel
@@ -219,6 +242,19 @@ public struct CifpAirwaySummary: Equatable, Sendable {
     fileprivate let firstFixIndex: Int
 }
 
+/// Complete result of assembling a CIFP procedure (`SID`, `STAR`, or `Approach`) including VTF & partial departure metadata.
+public struct CifpAssembledProcedure: Equatable, Sendable {
+    public let waypoints: [FlightPlanWaypoint]
+    public let previewLegs: [CifpLegSummary]
+    public let hasVectorLegs: Bool
+    public let isVectorsToFinal: Bool
+    public let isPartial: Bool
+    public let vtfFafIdent: String?
+    public let vtfFafLatDeg: Double?
+    public let vtfFafLonDeg: Double?
+    public let vtfInboundCourseTrueDeg: Double?
+}
+
 /// Zero-copy memory-mapped `FBCIFP01` (`cifp_procedures.bin`) airway & terminal procedure reader.
 public final class CifpProcedureDatabase: Sendable {
     public static let shared = CifpProcedureDatabase()
@@ -311,9 +347,8 @@ public final class CifpProcedureDatabase: Sendable {
         if let bundled = Bundle.main.url(forResource: "cifp_procedures", withExtension: "bin") {
             return bundled
         }
-        let staged = URL(
-            fileURLWithPath: "/Users/fangluo/FSgame-wt-vision-svs/target/ipad-bundle-resources/cifp_procedures.bin"
-        )
+        let staged = AeroDataPackStore.repoStagedResourcesDirectory
+            .appendingPathComponent("cifp_procedures.bin")
         if FileManager.default.fileExists(atPath: staged.path) {
             return staged
         }
@@ -442,6 +477,118 @@ public final class CifpProcedureDatabase: Sendable {
             }
         }
         return nil
+    }
+
+    /// Exports CIFP enroute airways (`V` Victor, `T` RNAV Low, `J` Jet, `Q` RNAV High) overlapping
+    /// `(minLat..maxLat, minLon..maxLon)` as GeoJSON `LineString` features for MapLibre rendering.
+    public func airwaysGeoJson(
+        minLat: Double,
+        minLon: Double,
+        maxLat: Double,
+        maxLon: Double,
+        includeLow: Bool,
+        includeHigh: Bool
+    ) -> String {
+        guard let data = mappedData, airwayCount > 0, (includeLow || includeHigh) else {
+            return "{\"type\":\"FeatureCollection\",\"features\":[]}"
+        }
+        let wrapsAntimeridian = minLon > maxLon
+        let padLatLo = max(minLat - 1.5, -85.0)
+        let padLatHi = min(maxLat + 1.5, 85.0)
+        func pointInLonWindow(_ lon: Double) -> Bool {
+            if wrapsAntimeridian {
+                return lon >= (minLon - 2.0) || lon <= (maxLon + 2.0)
+            }
+            return lon >= (minLon - 2.0) && lon <= (maxLon + 2.0)
+        }
+        func pointInView(_ lat: Double, _ lon: Double) -> Bool {
+            lat >= padLatLo && lat <= padLatHi && pointInLonWindow(lon)
+        }
+
+        var features: [[String: Any]] = []
+        features.reserveCapacity(128)
+        let maxFeatures = 700
+
+        for awyIdx in 0..<airwayCount {
+            if features.count >= maxFeatures { break }
+            let rowOff = airwaysOffset + awyIdx * 16
+            let ident = Self.readIdent8(data, at: rowOff)
+            guard let firstChar = ident.first else { continue }
+            let isHigh = (firstChar == "J" || firstChar == "Q")
+            if isHigh && !includeHigh { continue }
+            if !isHigh && !includeLow { continue }
+
+            let family: String = switch firstChar {
+            case "T": "rnav_low"
+            case "J": "jet"
+            case "Q": "rnav_high"
+            default: "victor"
+            }
+
+            let fixCnt = Int(Self.readUInt16LE(data, at: rowOff + 10))
+            let firstIdx = Int(Self.readUInt32LE(data, at: rowOff + 12))
+            guard fixCnt >= 2, firstIdx >= 0, firstIdx + fixCnt <= airwayFixCount else { continue }
+
+            var segments: [[[Double]]] = []
+            var currentSeg: [[Double]] = []
+            var anyInView = false
+
+            for i in 0..<fixCnt {
+                let fxOff = airwayFixesOffset + (firstIdx + i) * 24
+                let brk = data[fxOff + 11] != 0
+                let lat = Double(Self.readInt32LE(data, at: fxOff + 12)) / 1_000_000.0
+                let lon = Double(Self.readInt32LE(data, at: fxOff + 16)) / 1_000_000.0
+                if abs(lat) <= 90.0 && abs(lon) <= 180.0 {
+                    if let prev = currentSeg.last, abs(lon - prev[0]) > 170.0 {
+                        if currentSeg.count >= 2 && anyInView {
+                            segments.append(currentSeg)
+                        }
+                        currentSeg = []
+                        anyInView = false
+                    }
+                    currentSeg.append([lon, lat])
+                    if pointInView(lat, lon) {
+                        anyInView = true
+                    }
+                }
+                if brk {
+                    if currentSeg.count >= 2 && anyInView {
+                        segments.append(currentSeg)
+                    }
+                    currentSeg = []
+                    anyInView = false
+                }
+            }
+            if currentSeg.count >= 2 && anyInView {
+                segments.append(currentSeg)
+            }
+
+            for segCoords in segments {
+                if features.count >= maxFeatures { break }
+                features.append([
+                    "type": "Feature",
+                    "properties": [
+                        "ident": ident,
+                        "family": family,
+                        "is_high": isHigh,
+                    ],
+                    "geometry": [
+                        "type": "LineString",
+                        "coordinates": segCoords,
+                    ],
+                ])
+            }
+        }
+
+        let root: [String: Any] = [
+            "type": "FeatureCollection",
+            "features": features,
+        ]
+        guard let jsonData = try? JSONSerialization.data(withJSONObject: root),
+              let jsonStr = String(data: jsonData, encoding: .utf8) else {
+            return "{\"type\":\"FeatureCollection\",\"features\":[]}"
+        }
+        return jsonStr
     }
 
     // MARK: - Airport Terminal Procedures (`SID` / `STAR` / `IAP`)
@@ -588,19 +735,22 @@ public final class CifpProcedureDatabase: Sendable {
         return out
     }
 
-    /// Assembles ordered ground-track `FlightPlanWaypoint`s for `procedure` across optional runway & enroute/feeder
-    /// transitions, deduplicating consecutive seam fixes while preserving altitude/role tags.
-    public func assembleWaypoints(
+    /// Assembles ordered ground-track `FlightPlanWaypoint`s, vector-leg diagnostics, VTF course geometry,
+    /// and optional partial-departure slices for `procedure`.
+    public func assembleProcedure(
         for procedure: CifpProcedureSummary,
         runwayTransitionIdent: String? = nil,
         enrouteOrFeederTransitionIdent: String? = nil,
+        isVectorsToFinal: Bool = false,
+        partialStartFixIdent: String? = nil,
+        partialExitFixIdent: String? = nil,
         includeMissedApproach: Bool = false
-    ) -> [FlightPlanWaypoint] {
+    ) -> CifpAssembledProcedure {
         let rwyTr = runwayTransitionIdent.flatMap { want in
             procedure.runwayTransitions.first { $0.ident == want }
         }
         let coreTr = procedure.commonCoreTransition
-        let enrTr = enrouteOrFeederTransitionIdent.flatMap { want in
+        let enrTr = isVectorsToFinal ? nil : enrouteOrFeederTransitionIdent.flatMap { want in
             procedure.enrouteOrFeederTransitions.first { $0.ident == want }
         }
 
@@ -611,6 +761,7 @@ public final class CifpProcedureDatabase: Sendable {
             [enrTr, coreTr, rwyTr].compactMap { $0 }
         }
 
+        var previewLegs: [CifpLegSummary] = []
         var assembled: [FlightPlanWaypoint] = []
         let badge = procedure.shortBadge
 
@@ -619,19 +770,31 @@ public final class CifpProcedureDatabase: Sendable {
                 if leg.isMissedApproach && !includeMissedApproach {
                     continue
                 }
+                previewLegs.append(leg)
                 guard leg.hasCoordinates, !leg.fixIdent.isEmpty else {
                     continue
                 }
                 let legConstraint = leg.combinedConstraintLabel
                 if let lastIdx = assembled.indices.last,
                    assembled[lastIdx].ident == leg.fixIdent {
-                    // Merge constraint/role metadata onto the deduplicated seam fix.
                     if !legConstraint.isEmpty {
                         if assembled[lastIdx].altitudeConstraintTag.isEmpty {
                             assembled[lastIdx].altitudeConstraintTag = legConstraint
                         } else if !assembled[lastIdx].altitudeConstraintTag.contains(legConstraint) {
                             assembled[lastIdx].altitudeConstraintTag += " · \(legConstraint)"
                         }
+                    }
+                    if assembled[lastIdx].altitudeConstraint == .none {
+                        assembled[lastIdx].altitudeConstraint = leg.mappedWaypointAltitudeConstraint
+                    }
+                    if leg.isMapt {
+                        assembled[lastIdx].turnType = .flyOver
+                    }
+                    if !leg.roleBadgeOnly.isEmpty,
+                       !assembled[lastIdx].procedureRoleTag.contains(leg.roleBadgeOnly) {
+                        assembled[lastIdx].procedureRoleTag = assembled[lastIdx].procedureRoleTag.isEmpty
+                            ? leg.roleBadgeOnly
+                            : "\(assembled[lastIdx].procedureRoleTag)·\(leg.roleBadgeOnly)"
                     }
                     continue
                 }
@@ -649,12 +812,94 @@ public final class CifpProcedureDatabase: Sendable {
                         latitudeDeg: leg.latitudeDeg,
                         longitudeDeg: leg.longitudeDeg,
                         airwayOrProcedureTag: badge,
-                        altitudeConstraintTag: legConstraint
+                        altitudeConstraintTag: legConstraint,
+                        altitudeConstraint: leg.mappedWaypointAltitudeConstraint,
+                        turnType: leg.isMapt ? .flyOver : .flyBy,
+                        turnDirection: .auto,
+                        procedureRoleTag: leg.roleBadgeOnly
                     )
                 )
             }
         }
-        return assembled
+
+        var vtfFafIdent: String?
+        var vtfFafLat: Double?
+        var vtfFafLon: Double?
+        var vtfCourseDeg: Double?
+
+        if procedure.kind == .approach, isVectorsToFinal, !assembled.isEmpty {
+            let fafIdx = assembled.firstIndex(where: { $0.procedureRoleTag.contains("FAF") })
+                ?? (assembled.count >= 2 ? max(assembled.count - 2, 0) : 0)
+            if fafIdx > 0 {
+                assembled = Array(assembled[fafIdx...])
+            }
+            if !assembled[0].procedureRoleTag.contains("VTF") {
+                assembled[0].procedureRoleTag = assembled[0].procedureRoleTag.isEmpty
+                    ? "VTF"
+                    : "VTF·\(assembled[0].procedureRoleTag)"
+            }
+            vtfFafIdent = assembled[0].ident
+            vtfFafLat = assembled[0].latitudeDeg
+            vtfFafLon = assembled[0].longitudeDeg
+            if assembled.count >= 2 {
+                vtfCourseDeg = RouteLegMetrics.between(
+                    lat1Deg: assembled[0].latitudeDeg,
+                    lon1Deg: assembled[0].longitudeDeg,
+                    lat2Deg: assembled[1].latitudeDeg,
+                    lon2Deg: assembled[1].longitudeDeg,
+                    radiusMeters: 6_371_000.0
+                ).initialBearingTrueDeg
+            }
+        }
+
+        var didSlicePartial = false
+        if let startIdent = partialStartFixIdent?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+           !startIdent.isEmpty,
+           let startIdx = assembled.firstIndex(where: { $0.ident.uppercased() == startIdent }),
+           startIdx > 0 {
+            assembled = Array(assembled[startIdx...])
+            didSlicePartial = true
+        }
+        if let exitIdent = partialExitFixIdent?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+           !exitIdent.isEmpty,
+           let exitIdx = assembled.lastIndex(where: { $0.ident.uppercased() == exitIdent }),
+           exitIdx + 1 < assembled.count {
+            assembled = Array(assembled[...exitIdx])
+            didSlicePartial = true
+        }
+
+        let hasVectorLegs = previewLegs.contains { !$0.isMissedApproach && $0.isVectorOrHeadingLeg }
+        let omittedSidTransition = (procedure.kind == .sid && enrTr == nil && !procedure.enrouteOrFeederTransitions.isEmpty)
+        let omittedSidRunway = (procedure.kind == .sid && rwyTr == nil && procedure.runwayTransitions.count > 1)
+        let isPartial = didSlicePartial || omittedSidTransition || omittedSidRunway
+
+        return CifpAssembledProcedure(
+            waypoints: assembled,
+            previewLegs: previewLegs,
+            hasVectorLegs: hasVectorLegs,
+            isVectorsToFinal: procedure.kind == .approach && isVectorsToFinal,
+            isPartial: isPartial,
+            vtfFafIdent: vtfFafIdent,
+            vtfFafLatDeg: vtfFafLat,
+            vtfFafLonDeg: vtfFafLon,
+            vtfInboundCourseTrueDeg: vtfCourseDeg
+        )
+    }
+
+    /// Assembles ordered ground-track `FlightPlanWaypoint`s for `procedure` across optional runway & enroute/feeder
+    /// transitions, deduplicating consecutive seam fixes while preserving altitude/role tags.
+    public func assembleWaypoints(
+        for procedure: CifpProcedureSummary,
+        runwayTransitionIdent: String? = nil,
+        enrouteOrFeederTransitionIdent: String? = nil,
+        includeMissedApproach: Bool = false
+    ) -> [FlightPlanWaypoint] {
+        assembleProcedure(
+            for: procedure,
+            runwayTransitionIdent: runwayTransitionIdent,
+            enrouteOrFeederTransitionIdent: enrouteOrFeederTransitionIdent,
+            includeMissedApproach: includeMissedApproach
+        ).waypoints
     }
 
     // MARK: - Little-Endian Binary Helpers

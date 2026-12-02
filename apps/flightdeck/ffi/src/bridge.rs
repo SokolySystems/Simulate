@@ -1,7 +1,13 @@
 //! C-ABI entry points wrapping [`sim_flightdeck::FlightDeckSession`] and `FDKF`/`FDKG` wire buffers.
 
+/// Cycle-gated aeronautical navdata, picking, search, and vector sprite C-ABI entry points.
+pub mod navdata;
+/// Multi-source surveillance, ownship ADS-B omission, and Garmin panel CXP/FPL C-ABI entry points.
+pub mod panel;
 /// Planetary reference, sky ephemeris, starfield, and conformal HUD FOV C-ABI entry points.
 pub mod planet;
+/// Host device IMU & internal GPS/baro fusion C-ABI entry points.
+pub mod sensors;
 
 use core::mem::ManuallyDrop;
 use core::ptr;
@@ -11,11 +17,29 @@ use sim_flightdeck::{
     verified_glyph_pack,
 };
 
+pub use navdata::{
+    FlightDeckMapSymbologyScale, FlightDeckSpriteImage, flightdeck_compute_map_symbology_scale,
+    flightdeck_render_aero_sprite_rgba, flightdeck_session_aero_points_geojson,
+    flightdeck_session_clear_navdata, flightdeck_session_load_navdata_simwpt,
+    flightdeck_session_pick_nav_point_json, flightdeck_session_search_nav_points_json,
+    flightdeck_session_set_navdata_clock,
+};
+pub use panel::{
+    flightdeck_session_configure_connext_auth, flightdeck_session_ingest_internet_adsb_json,
+    flightdeck_session_panel_surveillance_json, flightdeck_session_request_panel_fpl,
+    flightdeck_session_reset_connext, flightdeck_session_set_ownship_filter,
+    flightdeck_session_write_panel_fpl_json,
+};
 pub use planet::{
     FlightDeckBodyInfo, FlightDeckSkyState, flightdeck_session_body_info, flightdeck_session_clear_kml, flightdeck_session_emit_hud,
     flightdeck_session_evaluate_sky, flightdeck_session_lookup_airport_json, flightdeck_session_new_on,
     flightdeck_session_runways_geojson, flightdeck_session_set_body, flightdeck_session_set_camera_view,
     flightdeck_session_set_flight_plan_route, flightdeck_session_set_hud_fov, flightdeck_session_stars_f32,
+};
+pub use sensors::{
+    flightdeck_session_cage_attitude_zero, flightdeck_session_ingest_device_gnss,
+    flightdeck_session_ingest_device_imu, flightdeck_session_reset_attitude_cage,
+    flightdeck_session_set_allow_device_gnss, flightdeck_session_set_attitude_fusion_mode,
 };
 
 /// Owned Rust byte buffer transferred across the C ABI and freed via [`flightdeck_byte_buffer_free`].
@@ -353,7 +377,7 @@ pub unsafe extern "C" fn flightdeck_byte_buffer_free(buf: FlightDeckByteBuffer) 
     }
 }
 
-fn encode_write_batch(writes: &[Vec<u8>]) -> FlightDeckByteBuffer {
+pub(super) fn encode_write_batch(writes: &[Vec<u8>]) -> FlightDeckByteBuffer {
     if writes.is_empty() {
         return FlightDeckByteBuffer::empty();
     }

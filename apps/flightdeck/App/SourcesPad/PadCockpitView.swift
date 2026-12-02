@@ -21,11 +21,16 @@ struct PadCockpitView: View {
     @Binding var isReceiverSheetPresented: Bool
     @Binding var isDownloadsSheetPresented: Bool
     @Binding var presentedPlateRequest: PresentedPlateRequest?
+    @Binding var mapHoldSelection: MapHoldSelection?
+    @Binding var inspectedWaypoint: NavigationPoint?
     @Binding var bannerText: String?
     var fplInitialQuery: String = ""
 
     @State private var effectiveZoom: Double = 1.55
     @State private var isPlateOptionsPopoverPresented: Bool = false
+    @State private var preferredFollowOrientation: MapFollowMode = .northUp
+    @State private var legInsertSelection: LegInsertSelection?
+    @State private var pinnedLegDropPreview: PadRubberBandPreview?
 
     /// Conformal HUD is strictly a 1st-person cockpit (`SVS -> FPV`) boresight instrument;
     /// exiting `SVS` or switching to `Chase` never leaves HUD symbology over the map.
@@ -36,7 +41,8 @@ struct PadCockpitView: View {
     /// Hide the collapsed bottom dock whenever an editor/receiver/downloads/plate modal sheet is presented (`Pilotage` pattern)
     /// so the planner sheet and bottom controls never overlap.
     private var isModalSheetPresented: Bool {
-        isFplSheetPresented || isReceiverSheetPresented || isDownloadsSheetPresented || presentedPlateRequest != nil
+        isFplSheetPresented || isReceiverSheetPresented || isDownloadsSheetPresented
+            || presentedPlateRequest != nil || inspectedWaypoint != nil
     }
 
     /// Computes any active offline-pack invalidation or missing-download alert for enabled layers on Earth.
@@ -51,9 +57,10 @@ struct PadCockpitView: View {
             break
         case .usVfr:
             let secVal = store.validity(for: .faaVfrSectional)
-            if secVal.isExpiredInvalid {
+            let hasNativeSheets = !store.installedSectionalSheetPaths().isEmpty
+            if secVal.isExpiredInvalid && !hasNativeSheets {
                 expiredItems.append("US VFR Chart")
-            } else if !secVal.isValidForUse {
+            } else if !secVal.isValidForUse && !hasNativeSheets {
                 missingItems.append("US VFR Chart")
             }
         case .ifrLow:
@@ -78,6 +85,13 @@ struct PadCockpitView: View {
                 expiredItems.append("3D Airspace")
             } else if !airVal.isValidForUse {
                 missingItems.append("3D Airspace")
+            }
+        }
+
+        if layers.aeroNavOverlay {
+            let wptVal = store.validity(for: .faaNasrWaypoints)
+            if wptVal.isExpiredInvalid {
+                expiredItems.append("Navdata")
             }
         }
 
@@ -108,14 +122,138 @@ struct PadCockpitView: View {
                         showHudOverlay: $showHudOverlay,
                         effectiveZoom: $effectiveZoom,
                         onCanvasInteraction: {
+                            if mapHoldSelection != nil {
+                                mapHoldSelection = nil
+                            }
+                            if legInsertSelection != nil {
+                                legInsertSelection = nil
+                                pinnedLegDropPreview = nil
+                            }
                             if isLayersPanelExpanded {
                                 withAnimation(.easeOut(duration: 0.16)) {
                                     isLayersPanelExpanded = false
                                     layersSubmenu = nil
                                 }
                             }
+                        },
+                        onMapLongPress: { loc, lat, lon, elev in
+                            legInsertSelection = nil
+                            pinnedLegDropPreview = nil
+                            let held = controller.makeHeldCoordinatePoint(
+                                latitudeDeg: lat,
+                                longitudeDeg: lon,
+                                groundElevationMeters: elev
+                            )
+                            let nearby = controller.nearbyNavigationCandidates(
+                                latitudeDeg: lat,
+                                longitudeDeg: lon
+                            )
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                isLayersPanelExpanded = false
+                                layersSubmenu = nil
+                                mapHoldSelection = MapHoldSelection(
+                                    screenPoint: loc,
+                                    latitudeDeg: lat,
+                                    longitudeDeg: lon,
+                                    groundElevationMeters: elev,
+                                    heldPoint: held,
+                                    candidates: nearby
+                                )
+                            }
+                        },
+                        pinnedLegDropPreview: pinnedLegDropPreview,
+                        onRouteLegDrop: { legIdx, loc, lat, lon, elev in
+                            let wps = controller.flightPlanWaypoints
+                            guard legIdx >= 0, legIdx + 1 < wps.count else { return }
+                            let fromWp = wps[legIdx]
+                            let toWp = wps[legIdx + 1]
+                            let held = controller.makeHeldCoordinatePoint(
+                                latitudeDeg: lat,
+                                longitudeDeg: lon,
+                                groundElevationMeters: elev
+                            )
+                            let nearby = controller.nearbyNavigationCandidates(
+                                latitudeDeg: lat,
+                                longitudeDeg: lon
+                            )
+                            mapHoldSelection = nil
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                pinnedLegDropPreview = PadRubberBandPreview(
+                                    legIndex: legIdx,
+                                    fromIdent: fromWp.ident,
+                                    fromLatDeg: fromWp.latitudeDeg,
+                                    fromLonDeg: fromWp.longitudeDeg,
+                                    toIdent: toWp.ident,
+                                    toLatDeg: toWp.latitudeDeg,
+                                    toLonDeg: toWp.longitudeDeg,
+                                    dragLatDeg: lat,
+                                    dragLonDeg: lon,
+                                    screenPoint: loc
+                                )
+                                legInsertSelection = LegInsertSelection(
+                                    legIndex: legIdx,
+                                    fromIdent: fromWp.ident,
+                                    toIdent: toWp.ident,
+                                    screenPoint: loc,
+                                    latitudeDeg: lat,
+                                    longitudeDeg: lon,
+                                    groundElevationMeters: elev,
+                                    heldPoint: held,
+                                    candidates: nearby
+                                )
+                            }
+                        },
+                        onTapNavPoint: { pt in
+                            mapHoldSelection = nil
+                            legInsertSelection = nil
+                            pinnedLegDropPreview = nil
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                isLayersPanelExpanded = false
+                                layersSubmenu = nil
+                                inspectedWaypoint = pt
+                            }
                         }
                     )
+
+                    if primaryMode == .map, let holdSel = mapHoldSelection {
+                        PadMapHoldOverlay(
+                            controller: controller,
+                            selection: holdSel,
+                            viewportSize: fullGeo.size,
+                            onDismiss: {
+                                withAnimation(.easeOut(duration: 0.14)) {
+                                    mapHoldSelection = nil
+                                }
+                            },
+                            onInspectDetails: { pt in
+                                inspectedWaypoint = pt
+                            },
+                            onBanner: { note in
+                                showQuickBanner(note)
+                            }
+                        )
+                    } else if primaryMode == .map, let legSel = legInsertSelection {
+                        PadLegInsertOverlay(
+                            controller: controller,
+                            selection: legSel,
+                            viewportSize: fullGeo.size,
+                            onDismiss: {
+                                withAnimation(.easeOut(duration: 0.14)) {
+                                    legInsertSelection = nil
+                                    pinnedLegDropPreview = nil
+                                }
+                            },
+                            onInspectDetails: { pt in
+                                inspectedWaypoint = pt
+                            },
+                            onBanner: { note in
+                                showQuickBanner(note)
+                            }
+                        )
+                    }
+
+                    // Traffic & ownship symbology are drawn synchronously inside `MTKView` (`PadTrafficOverlayUIView`)
+                    // on the exact Metal frame transaction so rapid tilt/2D-3D switching has zero temporal skew.
 
                     if isConformalHudVisible {
                         transparentConformalHudOverlay(fullScreenSize: fullGeo.size)
@@ -155,6 +293,8 @@ struct PadCockpitView: View {
 
                 if primaryMode == .map, let pinned = controller.pinnedMapPlate {
                     compactMapPlateChip(pinned)
+                } else if primaryMode == .svs {
+                    compactSvsSensorChip
                 }
             }
             .floatingControlPlacement(.topLeading)
@@ -177,6 +317,7 @@ struct PadCockpitView: View {
                 svsSubMode: $svsSubMode,
                 svsLookOffset: $svsLookOffset,
                 followMode: $followMode,
+                preferredFollowOrientation: $preferredFollowOrientation,
                 northLocked: $northLocked,
                 orbit: $orbit,
                 showHudOverlay: $showHudOverlay,
@@ -199,7 +340,51 @@ struct PadCockpitView: View {
             .animation(.easeOut(duration: 0.16), value: isModalSheetPresented)
             .floatingControlPlacement(.bottom)
         }
+        .background {
+            // Hardware keyboard shortcuts for route Undo / Redo (`Ctrl-Z` / `Cmd-Z` & `Ctrl-Shift-Z` / `Cmd-Shift-Z` / `Ctrl-Y`).
+            Group {
+                Button("") {
+                    if controller.undoFlightPlanEdit() {
+                        showQuickBanner("Undid route edit")
+                    }
+                }
+                .keyboardShortcut("z", modifiers: .control)
+                Button("") {
+                    if controller.undoFlightPlanEdit() {
+                        showQuickBanner("Undid route edit")
+                    }
+                }
+                .keyboardShortcut("z", modifiers: .command)
+                Button("") {
+                    if controller.redoFlightPlanEdit() {
+                        showQuickBanner("Redid route edit")
+                    }
+                }
+                .keyboardShortcut("z", modifiers: [.control, .shift])
+                Button("") {
+                    if controller.redoFlightPlanEdit() {
+                        showQuickBanner("Redid route edit")
+                    }
+                }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+                Button("") {
+                    if controller.redoFlightPlanEdit() {
+                        showQuickBanner("Redid route edit")
+                    }
+                }
+                .keyboardShortcut("y", modifiers: .control)
+            }
+            .frame(width: 0, height: 0)
+            .opacity(0.0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
         .preferredColorScheme(.dark)
+        .onChange(of: controller.lastAutoSyncedBannerGeneration) { _, _ in
+            if let msg = controller.lastAutoSyncedBanner, !msg.isEmpty {
+                showQuickBanner(msg)
+            }
+        }
         .sheet(isPresented: $isFplSheetPresented) {
             PadFplAndGcsSheet(
                 controller: controller,
@@ -211,11 +396,39 @@ struct PadCockpitView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
                         presentedPlateRequest = req
                     }
+                },
+                onInspectWaypointDetails: { pt in
+                    inspectedWaypoint = pt
                 }
             )
-            .presentationDetents([.medium, .large])
+            .padInteractiveFplSheetPresentation()
             .pageSheetSizingIfAvailable()
-            .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $inspectedWaypoint) { wpPoint in
+            PadWaypointDetailsSheet(
+                controller: controller,
+                point: wpPoint,
+                primaryMode: $primaryMode,
+                orbit: $orbit,
+                onInspectPlate: { req in
+                    presentedPlateRequest = req
+                },
+                onPinnedPlateToMap: { pinned in
+                    orbit = OrbitCameraState(
+                        latitude: pinned.centerLatitudeDeg,
+                        longitude: pinned.centerLongitudeDeg,
+                        zoom: pinned.descriptor.kind == .airportDiagram ? 13.4 : 10.6,
+                        pitchDeg: 0.0,
+                        bearingDeg: 0.0
+                    )
+                    primaryMode = .map
+                },
+                onBanner: { note in
+                    showQuickBanner(note)
+                }
+            )
+            .padInteractiveFplSheetPresentation()
+            .pageSheetSizingIfAvailable()
         }
         .sheet(isPresented: $isReceiverSheetPresented) {
             PadReceiverAndDatumSheet(controller: controller)
@@ -224,10 +437,14 @@ struct PadCockpitView: View {
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $isDownloadsSheetPresented) {
-            PadDataDownloadsSheet(controller: controller)
-                .presentationDetents([.large])
-                .pageSheetSizingIfAvailable()
-                .presentationDragIndicator(.visible)
+            PadDataDownloadsSheet(
+                controller: controller,
+                mapCenterLatitude: orbit.latitude,
+                mapCenterLongitude: orbit.longitude
+            )
+            .presentationDetents([.large])
+            .pageSheetSizingIfAvailable()
+            .presentationDragIndicator(.visible)
         }
         .fullScreenCover(item: $presentedPlateRequest) { req in
             PadProcedurePlateViewerSheet(
@@ -343,6 +560,52 @@ struct PadCockpitView: View {
         .cockpitFloatingCapsule(borderTint: PadTheme.commanded.opacity(0.55))
     }
 
+    private var compactSvsSensorChip: some View {
+        let st = controller.panelStatus
+        let isImuOrLive = st.imuActive
+            || controller.sourceMode == .connextLiveTcp
+            || controller.sourceMode == .gdl90LiveUdp
+            || controller.attitudeFusionMode != .autoPanelThenImu
+
+        return HStack(spacing: 7) {
+            Button {
+                isReceiverSheetPresented = true
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: st.imuActive ? "gyroscope" : "dot.radiowaves.left.and.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(isImuOrLive ? PadTheme.active : PadTheme.commanded)
+                    Text(st.svsSensorBadgeText)
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(PadTheme.value)
+                        .lineLimit(1)
+                }
+                .padding(.vertical, 2)
+            }
+            .buttonStyle(.plain)
+
+            if isImuOrLive {
+                Rectangle()
+                    .fill(PadTheme.separator)
+                    .frame(width: 1, height: 14)
+
+                Button {
+                    if controller.cageAttitudeZero() {
+                        showQuickBanner("Caged 0° Pitch & Roll · \(controller.panelStatus.svsSensorBadgeText)")
+                    }
+                } label: {
+                    Text("Cage 0°")
+                        .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(PadTheme.commanded)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(height: PadMetrics.buttonSize)
+        .padding(.horizontal, 11)
+        .cockpitFloatingCapsule(borderTint: (isImuOrLive ? PadTheme.active : PadTheme.separator).opacity(0.55))
+    }
+
     private func mapPlatePopoverContent(_ pinned: PinnedMapPlate) -> some View {
         let pct = Int((controller.pinnedPlateOpacity * 100.0).rounded())
         let siblingPlates = controller.availablePlates(forAirport: pinned.descriptor.airportIdent)
@@ -453,6 +716,16 @@ struct PadCockpitView: View {
         .frame(width: 280)
         .background(PadTheme.surface)
         .preferredColorScheme(.dark)
+    }
+
+    private func showQuickBanner(_ message: String) {
+        bannerText = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 4_500_000_000)
+            if bannerText == message {
+                bannerText = nil
+            }
+        }
     }
 
     private func statusToast(_ message: String) -> some View {

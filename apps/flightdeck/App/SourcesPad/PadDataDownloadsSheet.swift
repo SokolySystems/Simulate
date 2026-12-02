@@ -1,341 +1,286 @@
 import SwiftUI
 import FlightDeckKit
 
-/// Offline Aeronautical Chart, 3D Airspace, and NASR Cycle Manager (`v99n62` + `Flightbag` provenance).
-/// Enforces pre-download offline availability and explicit `EXPIRED · INVALID` suppression when stale.
+/// Charts, navigation data and terrain kept on the iPad. Each product or chart-set member the user downloads
+/// is a subscription: it is verified against its published SHA-256, used offline, and replaced by
+/// each new edition ahead of its effective date. An edition past its validity is never drawn.
 struct PadDataDownloadsSheet: View {
     @Bindable var controller: FlightDeckController
+    var mapCenterLatitude: Double = 39.5
+    var mapCenterLongitude: Double = -105.0
     @Environment(\.dismiss) private var dismiss
+    @State private var path: [PadDownloadsPage] = PadDownloadsPage.launchPath
 
-    private var store: AeroDataPackStore {
-        controller.dataPackStore
-    }
+    private var store: AeroDataPackStore { controller.dataPackStore }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    overallCycleBanner
-                    packGroupSection(
-                        header: "FAA 28-DAY AIRAC NAVIGATION, PROCEDURES & 3D AIRSPACE",
-                        authorities: [.faaNasrAirspace, .faaNasrWaypoints, .faaCifp, .faaDtpp]
-                    )
-                    packGroupSection(
-                        header: "FAA 56-DAY VISUAL CHARTS (US VFR)",
-                        authorities: [.faaVfrSectional, .faaVfrTerminal]
-                    )
-                    packGroupSection(
-                        header: "FAA 56-DAY ENROUTE CHARTS (IFR LOW / HIGH)",
-                        authorities: [.faaIfrLow, .faaIfrHigh]
-                    )
-                    expirationClockInspectorSection
+        NavigationStack(path: $path) {
+            List {
+                statusSection
+                Section("Charts") {
+                    NavigationLink(value: PadDownloadsPage.chartSet(.sectional)) { chartSetRow(.sectional) }
+                    ForEach([AeroDataAuthority.faaVfrTerminal, .faaIfrLow, .faaIfrHigh]) { productRow($0) }
                 }
-                .padding(16)
+                Section {
+                    ForEach([AeroDataAuthority.faaNasrAirspace, .faaNasrWaypoints, .faaCifp]) { productRow($0) }
+                    if store.listedSheetIds(in: .dtppVolumes).isEmpty {
+                        productRow(.faaDtpp)
+                    } else {
+                        NavigationLink(value: PadDownloadsPage.chartSet(.dtppVolumes)) { chartSetRow(.dtppVolumes) }
+                    }
+                } header: {
+                    Text("Navigation Data")
+                } footer: {
+                    Text("Downloaded items are checked against their published SHA-256 and update automatically when the FAA publishes a new edition. Navigation data changes every 28 days, charts every 56.")
+                }
+                Section {
+                    NavigationLink(value: PadDownloadsPage.chartSet(.terrainGlobal)) { chartSetRow(.terrainGlobal) }
+                    NavigationLink(value: PadDownloadsPage.chartSet(.terrainRegions)) { chartSetRow(.terrainRegions) }
+                } header: {
+                    Text("Terrain")
+                } footer: {
+                    Text("World Terrain gives 3D terrain anywhere without a connection. Detailed Terrain adds full resolution for the regions you fly; online, terrain the iPad does not hold is streamed.")
+                }
+                Section {
+                    NavigationLink(value: PadDownloadsPage.advanced) {
+                        Label("Advanced", systemImage: "gearshape")
+                    }
+                }
             }
-            .background(PadTheme.background)
-            .navigationTitle("Downloads & AIRAC Cycles")
-            .navigationBarTitleDisplayMode(.inline)
+            .listStyle(.insetGrouped)
+            .navigationTitle("Downloads")
+            .navigationBarTitleDisplayMode(.large)
+            .navigationDestination(for: PadDownloadsPage.self) { page in
+                switch page {
+                case .chartSet(let set): PadChartSetView(store: store, set: set)
+                case .advanced: PadDownloadsAdvancedView(store: store)
+                }
+            }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .tint(PadTheme.commanded)
                 }
             }
+            .refreshable { await store.refreshRemoteCatalog() }
+            .task { await store.refreshRemoteCatalog() }
         }
+        .preferredColorScheme(.dark)
     }
 
-    // MARK: - Overall Cycle Currency & Sync Header
+    // MARK: - Status
 
-    private var overallCycleBanner: some View {
-        let refUtc = store.effectiveReferenceUtc
-        let health = store.overallHealthSummary(at: refUtc)
-        let isOverridden = (store.referenceUtcOverride != nil)
-        let bannerTint = health.hasExpired ? PadTheme.warning : PadTheme.active
-
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 10) {
-                Image(systemName: health.hasExpired ? "xmark.octagon.fill" : "checkmark.shield.fill")
-                    .font(.title2)
-                    .foregroundStyle(bannerTint)
-
+    private var statusSection: some View {
+        let pending = itemsNeedingDownload
+        let upToDate = pending == 0
+        return Section {
+            HStack(spacing: 14) {
+                Image(systemName: upToDate ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    .font(.system(size: 34))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, upToDate ? Color.green : Color.orange)
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(health.label)
-                            .font(.system(size: 13, weight: .heavy, design: .monospaced))
-                            .foregroundStyle(bannerTint)
-                        if isOverridden {
-                            Text("CLOCK OVERRIDE")
-                                .font(.system(size: 9, weight: .heavy, design: .monospaced))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(PadTheme.caution.opacity(0.20), in: Capsule())
-                                .foregroundStyle(PadTheme.caution)
+                    Text(upToDate ? "Up to Date" : "\(pending) \(pending == 1 ? "Item" : "Items") to Download")
+                        .font(.headline)
+                    Text(statusDetail)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if upToDate {
+                    Button("Check Now") {
+                        Task {
+                            await store.refreshRemoteCatalog()
+                            store.updateAllSubscriptions()
                         }
                     }
-                    Text("Reference UTC: \(AiracCycleGrid.formatUtcShort(refUtc)) · Grid Cycle \(AiracCycleGrid.airacCode(at: refUtc))")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(PadTheme.label)
+                    .buttonStyle(.bordered)
+                    .disabled(store.activity.isBusy)
+                } else {
+                    Button("Update Now") { store.updateAllSubscriptions() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(store.activity.isBusy)
                 }
-
-                Spacer()
-
-                Button {
-                    Task {
-                        await store.syncFromManifest()
-                    }
-                } label: {
-                    Label("Check & Sync", systemImage: "arrow.triangle.2.circlepath.circle.fill")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(PadTheme.background)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(PadTheme.commanded)
-                .controlSize(.small)
-                .disabled(isSyncBusy)
             }
-
-            Text("All aeronautical charts, 3D NASR airspace volumes, and navigation waypoints operate strictly from SHA-256-verified offline packs. Expired packs without a downloaded replacement cycle are marked INVALID and suppressed from rendering.")
-                .font(.caption2)
-                .foregroundStyle(PadTheme.label)
-
-            syncStateNoteView
+            .padding(.vertical, 4)
+            if store.activity.isBusy {
+                overallProgress
+            }
         }
-        .padding(14)
-        .background(
-            bannerTint.opacity(0.10),
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(bannerTint.opacity(0.45), lineWidth: 1)
-        )
     }
 
-    @ViewBuilder
-    private var syncStateNoteView: some View {
-        switch store.syncState {
-        case .idle:
-            EmptyView()
-        case .checkingManifest:
-            HStack(spacing: 8) {
+    private var overallProgress: some View {
+        let active = store.activity.phases.values.filter(\.isActive)
+        let done = active.reduce(0.0) { sum, phase in
+            if case .downloading(let fraction) = phase { return sum + fraction }
+            if case .verifying = phase { return sum + 1 }
+            return sum
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            ProgressView(value: active.isEmpty ? 0 : done / Double(active.count))
+            Text("Downloading \(active.count) \(active.count == 1 ? "item" : "items")")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var statusDetail: String {
+        var parts: [String] = []
+        if let checked = store.lastCatalogCheckUtc {
+            parts.append("Checked \(checked.formatted(.relative(presentation: .named)))")
+        }
+        let used = storageUsed
+        parts.append(used > 0 ? "\(PadDownloadProductStyle.size(used)) on this iPad" : "Nothing downloaded yet")
+        return parts.joined(separator: " · ")
+    }
+
+    /// Subscribed products without a valid edition, plus subscribed sheets missing the edition in effect.
+    private var itemsNeedingDownload: Int {
+        let products = store.subscriptions.products.filter { authority in
+            switch store.validity(for: authority) {
+            case .valid, .notYetEffective: false
+            case .expiredInvalid, .notDownloaded: true
+            }
+        }.count
+        let sheets = ChartSet.all.flatMap { store.currentSheets(of: $0) }.filter {
+            store.subscriptions.sheets.contains($0.key) && !store.isSheetInstalled($0)
+        }.count
+        return products + sheets
+    }
+
+    private var storageUsed: Int64 {
+        let packs = store.installedPacks.filter { !$0.isBundledSeed }.reduce(Int64(0)) { $0 + $1.sizeBytes }
+        let sheets = ChartSet.all
+            .flatMap { store.currentSheets(of: $0) + store.upcomingSheets(of: $0) }
+            .filter(store.isSheetInstalled)
+            .reduce(Int64(0)) { $0 + $1.bytes }
+        return packs + sheets
+    }
+
+    // MARK: - Rows
+
+    private func chartSetRow(_ set: ChartSet) -> some View {
+        let text = PadChartSetText.of(set)
+        let listed = store.currentSheets(of: set)
+        let installed = listed.filter(store.isSheetInstalled)
+        let busy = store.isDownloading(in: set)
+        let detail: String = if listed.isEmpty {
+            store.lastCatalogCheckUtc == nil ? "Checking for \(text.plural)…" : "No \(text.plural) published yet"
+        } else if installed.isEmpty {
+            "\(listed.count) \(text.plural) · choose which to download"
+        } else {
+            "\(installed.count) of \(listed.count) \(text.plural) · "
+                + PadDownloadProductStyle.size(installed.reduce(Int64(0)) { $0 + $1.bytes })
+        }
+        return HStack(spacing: 12) {
+            PadDownloadIcon(symbol: text.symbol, tint: text.tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text.title)
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if busy {
                 ProgressView().controlSize(.small)
-                Text("Polling published Flightbag / AIRAC manifest…")
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(PadTheme.commanded)
-            }
-        case .downloading(let authority, let fraction):
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Downloading & SHA-256 verifying \(authority.title)…")
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(PadTheme.commanded)
-                ProgressView(value: fraction)
-                    .tint(PadTheme.commanded)
-            }
-        case .synced(let summary, let checkedAt):
-            Text("Last sync (\(AiracCycleGrid.formatUtcShort(checkedAt))): \(summary)")
-                .font(.caption2.monospaced())
-                .foregroundStyle(PadTheme.active)
-        case .failed(let message):
-            Text(message)
-                .font(.caption2.monospaced())
-                .foregroundStyle(PadTheme.caution)
-        }
-    }
-
-    private var isSyncBusy: Bool {
-        switch store.syncState {
-        case .checkingManifest, .downloading:
-            return true
-        case .idle, .synced, .failed:
-            return false
-        }
-    }
-
-    // MARK: - Authority Pack Rows
-
-    private func packGroupSection(header: String, authorities: [AeroDataAuthority]) -> some View {
-        let refUtc = store.effectiveReferenceUtc
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(header)
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundStyle(PadTheme.label)
-
-            ForEach(authorities) { auth in
-                packRow(for: auth, at: refUtc)
-            }
-        }
-        .padding(12)
-        .cockpitRaisedCard(cornerRadius: 14)
-    }
-
-    private func packRow(for authority: AeroDataAuthority, at refUtc: Date) -> some View {
-        let validity = store.validity(for: authority, at: refUtc)
-        let statusTint = validityColor(validity)
-
-        return HStack(alignment: .center, spacing: 10) {
-            Image(systemName: validitySymbol(validity))
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(statusTint)
-                .frame(width: 24)
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(authority.title)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(PadTheme.value)
-                    Text(authority.cadenceBadge)
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(PadTheme.control, in: Capsule())
-                        .foregroundStyle(PadTheme.label)
-                }
-
-                Text(authority.provenanceSubtitle)
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(PadTheme.label)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(validity.detailNote)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(validity.isExpiredInvalid ? PadTheme.warning : PadTheme.label)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 8)
-
-            VStack(alignment: .trailing, spacing: 6) {
-                Text(validity.badgeText)
-                    .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(statusTint.opacity(0.18), in: Capsule())
-                    .overlay(Capsule().strokeBorder(statusTint.opacity(0.50), lineWidth: 1))
-                    .foregroundStyle(statusTint)
-
-                packActionButtons(for: authority, validity: validity)
-            }
-        }
-        .padding(10)
-        .background(PadTheme.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(
-                    validity.isExpiredInvalid ? PadTheme.warning.opacity(0.65) : PadTheme.separator,
-                    lineWidth: 1
-                )
-        )
-    }
-
-    @ViewBuilder
-    private func packActionButtons(for authority: AeroDataAuthority, validity: AeroPackValidity) -> some View {
-        HStack(spacing: 6) {
-            if store.canRestoreBundledSeed(for: authority) {
-                Button("Restore 2611") {
-                    store.restoreBundledSeedIfPresent(for: authority)
-                }
-                .buttonStyle(.bordered)
-                .tint(PadTheme.commanded)
-                .controlSize(.mini)
-                .font(.system(size: 10, weight: .bold))
-            }
-
-            switch validity {
-            case .valid:
-                Button("Offload") {
-                    store.removeOrOffloadPack(for: authority)
-                }
-                .buttonStyle(.bordered)
-                .tint(PadTheme.label)
-                .controlSize(.mini)
-                .font(.system(size: 10, weight: .semibold))
-            case .expiredInvalid, .notYetEffective, .notDownloaded:
-                Button {
-                    Task {
-                        await store.syncFromManifest()
-                    }
-                } label: {
-                    Text("Download")
-                        .foregroundStyle(validity.isExpiredInvalid ? PadTheme.value : PadTheme.background)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(validity.isExpiredInvalid ? PadTheme.warning : PadTheme.commanded)
-                .controlSize(.mini)
-                .disabled(isSyncBusy)
-                .font(.system(size: 10, weight: .bold))
             }
         }
     }
 
-    // MARK: - Deterministic Expiration & Cycle Transition Verification Clock
-
-    private var expirationClockInspectorSection: some View {
-        let post28d = AiracCycleGrid.parseIso8601Utc("2026-12-03T12:00:00Z")
-        let post56d = AiracCycleGrid.parseIso8601Utc("2027-01-02T12:00:00Z")
-
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("CYCLE EXPIRATION & INVALIDATION VERIFICATION")
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundStyle(PadTheme.label)
-
-            Text("Verify strict ICAO AIRAC (28d) and FAA Chart (56d) expiration invalidation when a successor cycle has not been downloaded:")
-                .font(.caption2)
-                .foregroundStyle(PadTheme.label)
-
-            HStack(spacing: 8) {
-                Button {
-                    store.setReferenceUtcOverride(nil)
-                } label: {
-                    Text("Live UTC Clock")
-                        .foregroundStyle(store.referenceUtcOverride == nil ? PadTheme.background : PadTheme.value)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(store.referenceUtcOverride == nil ? PadTheme.active : PadTheme.control)
-                .controlSize(.small)
-                .font(.caption.weight(.bold))
-
-                Button {
-                    store.setReferenceUtcOverride(post28d)
-                } label: {
-                    Text("2026-12-03Z (28d AIRAC Expired)")
-                        .foregroundStyle(store.referenceUtcOverride == post28d ? PadTheme.background : PadTheme.value)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(store.referenceUtcOverride == post28d ? PadTheme.caution : PadTheme.control)
-                .controlSize(.small)
-                .font(.caption.weight(.bold))
-
-                Button {
-                    store.setReferenceUtcOverride(post56d)
-                } label: {
-                    Text("2027-01-02Z (All 2611 Expired)")
-                        .foregroundStyle(PadTheme.value)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(store.referenceUtcOverride == post56d ? PadTheme.warning : PadTheme.control)
-                .controlSize(.small)
-                .font(.caption.weight(.bold))
+    private func productRow(_ authority: AeroDataAuthority) -> some View {
+        let item = AeroDownloadItem.product(authority)
+        let phase = store.activity.phase(of: item)
+        let status = productStatus(authority, phase: phase)
+        let installed = isCurrent(authority) && store.subscriptions.products.contains(authority)
+        return HStack(spacing: 12) {
+            PadDownloadIcon(
+                symbol: PadDownloadProductStyle.symbol(authority),
+                tint: PadDownloadProductStyle.tint(authority)
+            )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(PadDownloadProductStyle.title(authority))
+                Text(status.text)
+                    .font(.subheadline)
+                    .foregroundStyle(status.color)
+                    .lineLimit(2)
+            }
+            Spacer()
+            PadDownloadControl(
+                phase: phase,
+                isInstalled: installed,
+                download: { store.downloadProduct(authority) },
+                cancel: nil
+            )
+        }
+        .swipeActions(edge: .trailing) {
+            if store.hasInstalledEdition(of: authority) {
+                Button("Remove", role: .destructive) { store.removeProduct(authority) }
             }
         }
-        .padding(12)
-        .cockpitRaisedCard(cornerRadius: 14)
-    }
-
-    private func validityColor(_ validity: AeroPackValidity) -> Color {
-        switch validity {
-        case .valid: PadTheme.active
-        case .expiredInvalid: PadTheme.warning
-        case .notYetEffective: PadTheme.caution
-        case .notDownloaded: PadTheme.caution
+        .contextMenu {
+            if store.hasInstalledEdition(of: authority) {
+                Button("Remove Download", systemImage: "trash", role: .destructive) { store.removeProduct(authority) }
+            } else {
+                Button("Download", systemImage: "arrow.down.circle") { store.downloadProduct(authority) }
+            }
         }
     }
 
-    private func validitySymbol(_ validity: AeroPackValidity) -> String {
-        switch validity {
-        case .valid: "checkmark.circle.fill"
-        case .expiredInvalid: "xmark.octagon.fill"
-        case .notYetEffective: "clock.badge.exclamationmark.fill"
-        case .notDownloaded: "arrow.down.circle.fill"
+    private func isCurrent(_ authority: AeroDataAuthority) -> Bool {
+        if case .valid = store.validity(for: authority) { return true }
+        if case .notYetEffective = store.validity(for: authority) { return true }
+        return false
+    }
+
+    private func productStatus(_ authority: AeroDataAuthority, phase: AeroDownloadPhase?) -> (text: String, color: Color) {
+        switch phase {
+        case .queued: return ("Waiting…", .secondary)
+        case .downloading(let fraction): return ("Downloading… \(Int(fraction * 100))%", .secondary)
+        case .verifying: return ("Verifying…", .secondary)
+        case .failed(let message): return ("Download failed: \(message)", .red)
+        case nil: break
+        }
+        let day = PadDownloadProductStyle.day
+        switch store.validity(for: authority) {
+        case .valid(let pack, _, let hasNext):
+            var text = (pack.isBundledSeed ? "Built-in edition, valid until " : "Valid until ") + day(pack.effectiveUntilUtc)
+            if !store.subscriptions.products.contains(authority) {
+                text += " · download to keep it updated"
+            } else if hasNext {
+                text += " · next edition ready"
+            } else if store.subscriptions.products.contains(authority),
+                      store.availableCycles(for: authority).contains(where: { $0.effectiveOn > pack.effectiveDate }) {
+                text += " · next edition waiting"
+            }
+            return (text, .secondary)
+        case .expiredInvalid(let last, _):
+            return ("Expired \(day(last.effectiveUntilUtc)) · download the current edition", .red)
+        case .notYetEffective(let next, _):
+            return ("Downloaded edition starts \(day(next.effectiveFromUtc))", .orange)
+        case .notDownloaded:
+            if let latest = store.availableCycles(for: authority).first {
+                return (PadDownloadProductStyle.size(latest.bytes), .secondary)
+            }
+            return ("Not published yet", .secondary)
+        }
+    }
+}
+
+/// Pages pushed from the Downloads screen.
+enum PadDownloadsPage: Hashable {
+    case chartSet(ChartSet)
+    case advanced
+
+    /// `--downloads-page sectional|dtpp|terrain|advanced` opens a page directly, for screenshots and checks.
+    static var launchPath: [PadDownloadsPage] {
+        let args = ProcessInfo.processInfo.arguments
+        guard let flag = args.firstIndex(of: "--downloads-page"), args.indices.contains(flag + 1) else { return [] }
+        switch args[flag + 1] {
+        case "sectional": return [.chartSet(.sectional)]
+        case "dtpp": return [.chartSet(.dtppVolumes)]
+        case "terrain": return [.chartSet(.terrainRegions)]
+        case "advanced": return [.advanced]
+        default: return []
         }
     }
 }

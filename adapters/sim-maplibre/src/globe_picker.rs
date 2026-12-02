@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use cgmath::Point2;
 use maplibre::{
+    RenderPlugin,
     background::BackgroundPlugin,
     coords::LatLon,
     headless::{environment::HeadlessEnvironment, map::HeadlessMap},
@@ -17,7 +18,6 @@ use maplibre::{
     plugin::Plugin,
     raster::{DefaultRasterTransferables, RasterPlugin},
     render::{
-        RenderPlugin,
         projection::globe_camera_for_view,
         view_state::{CameraOptions, FlightCurve, FlyOptions, NavigationMode},
     },

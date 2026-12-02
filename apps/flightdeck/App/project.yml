@@ -6,6 +6,10 @@ options:
     iOS: "17.0"
   createIntermediateGroups: true
 
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+
 packages:
   FlightDeckKit:
     path: ../swift/FlightDeckKit
@@ -41,6 +45,13 @@ targets:
               - UISceneConfigurationName: Immersive Space Configuration
         NSLocalNetworkUsageDescription: "Connects to cockpit avionics-link Connext TCP bridge or GDL-90 ADS-B/AHRS receiver on UDP port 4000."
         NSWorldSensingUsageDescription: "Tracks pilot head orientation for conformal Synthetic Vision and off-axis HWD symbology."
+        NSMotionUsageDescription: "Reads headset gyroscope and accelerometer at 60 Hz for Synthetic Vision attitude and Garmin GNSS sensor fusion."
+        AccessoryProtocolIdentifier: "$(ACCESSORY_PROTOCOL_IDENTIFIER)"
+        AccessoryKeySlot: "$(ACCESSORY_KEY_SLOT)"
+        AccessoryDigestSeedHex: "$(ACCESSORY_DIGEST_SEED_HEX)"
+        AccessoryAuthorizationBlobHex: "$(ACCESSORY_AUTHORIZATION_BLOB_HEX)"
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
 
   FlightDeckPad:
     type: application
@@ -62,6 +73,13 @@ targets:
       - path: ../../../target/ipad-bundle-resources/ifr_high.pmtiles
         buildPhase: resources
       - path: ../../../target/ipad-bundle-resources/airspace_vfr_sectional.json
+        buildPhase: resources
+      - path: ../../../target/ipad-bundle-resources/world_basemap.pmtiles
+        buildPhase: resources
+      - path: ../../../target/ipad-bundle-resources/airport_beacons.json
+        buildPhase: resources
+      - path: ../../../target/ipad-bundle-resources/fonts
+        type: folder
         buildPhase: resources
       - path: ../../../target/ipad-bundle-resources/nasr_waypoints.bin
         buildPhase: resources
@@ -86,6 +104,7 @@ targets:
     dependencies:
       - package: FlightDeckKit
         product: FlightDeckKit
+      - sdk: ExternalAccessory.framework
       - sdk: Metal.framework
       - sdk: MetalKit.framework
       - sdk: PDFKit.framework
@@ -108,14 +127,14 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: SourcesPad/FlightDeckPad-Bridging-Header.h
         HEADER_SEARCH_PATHS:
           - "$(inherited)"
-          - "/Users/fangluo/maplibre-rs-experimental/apple/visionos"
+          - "$(MAPLIBRE_VISIONOS_DIR)"
         OTHER_LDFLAGS[sdk=iphoneos*]:
           - "$(inherited)"
-          - "/Users/fangluo/maplibre-rs-experimental/apple/visionos/target/aarch64-apple-ios/release/libmaplibre_visionos.a"
+          - "$(MAPLIBRE_VISIONOS_DIR)/target/aarch64-apple-ios/release/libmaplibre_visionos.a"
           - "-lc++"
         OTHER_LDFLAGS[sdk=iphonesimulator*]:
           - "$(inherited)"
-          - "/Users/fangluo/maplibre-rs-experimental/apple/visionos/target/aarch64-apple-ios-sim/release/libmaplibre_visionos.a"
+          - "$(MAPLIBRE_VISIONOS_DIR)/target/aarch64-apple-ios-sim/release/libmaplibre_visionos.a"
           - "-lc++"
     info:
       path: SourcesPad/Info.plist
@@ -135,20 +154,54 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSLocalNetworkUsageDescription: "Connects to cockpit avionics-link Connext TCP bridge or GDL-90 ADS-B/AHRS receiver on UDP port 4000."
+        NSBluetoothAlwaysUsageDescription: "Connects to installed Garmin Connext avionics panels (Flight Stream 210, GPS 175, GTN Xi, GTX 345) for GNSS, ADS-B traffic, and flight-plan sync."
+        NSMotionUsageDescription: "Reads onboard gyroscope, accelerometer, and barometer at 60 Hz for Synthetic Vision attitude and Garmin GNSS backup PFD fusion."
+        NSLocationWhenInUseUsageDescription: "Provides backup GPS position, ground track, and heading for Synthetic Vision and moving map when external Garmin or ADS-B GNSS is disconnected."
+        UISupportedExternalAccessoryProtocols:
+          - "$(ACCESSORY_PROTOCOL_IDENTIFIER)"
+        AccessoryProtocolIdentifier: "$(ACCESSORY_PROTOCOL_IDENTIFIER)"
+        AccessoryKeySlot: "$(ACCESSORY_KEY_SLOT)"
+        AccessoryDigestSeedHex: "$(ACCESSORY_DIGEST_SEED_HEX)"
+        AccessoryAuthorizationBlobHex: "$(ACCESSORY_AUTHORIZATION_BLOB_HEX)"
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+        CFBundleURLTypes:
+          - CFBundleURLName: "com.sokolysystems.visionsvs.fpl"
+            CFBundleURLSchemes:
+              - sokolyefb
+              - foreflightmobile
+              - garminpilot
         CFBundleDocumentTypes:
+          - CFBundleTypeName: "ForeFlight / Garmin Flight Plan (.fpl)"
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.garmin.fpl
           - CFBundleTypeName: "FlightAware / Google Earth KML Track"
             CFBundleTypeRole: Viewer
             LSHandlerRank: Default
             LSItemContentTypes:
               - com.google.earth.kml
-          - CFBundleTypeName: "GPX Flight Track"
+          - CFBundleTypeName: "GPX Flight Plan or Track"
             CFBundleTypeRole: Viewer
             LSHandlerRank: Default
             LSItemContentTypes:
               - com.topografix.gpx
         UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.garmin.fpl
+            UTTypeDescription: "Garmin / ForeFlight Flight Plan"
+            UTTypeConformsTo:
+              - public.xml
+              - public.data
+              - public.content
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - fpl
+                - FPL
+              public.mime-type:
+                - application/vnd.garmin.fpl+xml
+                - application/xml
+                - text/xml
           - UTTypeIdentifier: com.google.earth.kml
             UTTypeDescription: "KML Flight Track"
             UTTypeConformsTo:

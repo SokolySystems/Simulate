@@ -21,8 +21,30 @@ extension FlightDeckController {
     /// Active memory-mapped `DtppPlateArchive` when `isDtppUsable` holds (`nil` when expired, offloaded, or off-world).
     public var activeDtppArchive: DtppPlateArchive? {
         guard isDtppUsable else { return nil }
-        let archive = DtppPlateArchive.reader(forPackPath: dtppValidity.activePack?.filePath)
+        let archive = dtppValidity.activePack.map { dataPackStore.plateArchive(at: $0.filePath) }
+            ?? DtppPlateArchive.shared
         return archive.isLoaded ? archive : nil
+    }
+
+    /// Installed d-TPP volumes whose edition is in effect, opened once each.
+    public var activeDtppVolumeArchives: [DtppPlateArchive] {
+        guard primaryBody == .earth else { return [] }
+        return dataPackStore.installedDtppVolumePaths()
+            .map(dataPackStore.plateArchive(at:))
+            .filter(\.isLoaded)
+    }
+
+    /// Every plate source in use, in the order of ``chartProviders``: the FAA d-TPP (regional
+    /// volumes, then the single pack) while its edition is valid, then any other provider
+    /// registered with the data store.
+    public var plateLibrary: PlateLibrary {
+        var sources: [any PlateSource] = []
+        let faa = activeDtppVolumeArchives + [activeDtppArchive].compactMap { $0 }
+        if !faa.isEmpty {
+            sources.append(FaaDtppPlateSource(archives: faa))
+        }
+        sources += dataPackStore.additionalPlateSources
+        return PlateLibrary(sources: sources, registry: chartProviders)
     }
 
     /// Queries official FAA `d-TPP` plates (`Airport Diagram`, `Approach`, `Arrival`, `Departure`) at `airportCode`.
@@ -30,13 +52,12 @@ extension FlightDeckController {
         forAirport airportCode: String,
         kind: ProcedurePlateKind? = nil
     ) -> [ProcedurePlateDescriptor] {
-        guard let archive = activeDtppArchive else { return [] }
-        return archive.plates(forAirport: airportCode, kind: kind)
+        plateLibrary.plates(forAirport: airportCode, kind: kind)
     }
 
     /// Resolves the best available plate for a published procedure (official FAA GeoPDF first, procedural planview fallback second).
     public func resolvePlateDescriptor(for procedure: CifpProcedureSummary) -> ProcedurePlateDescriptor {
-        if let official = activeDtppArchive?.matchingPlate(for: procedure) {
+        if let official = plateLibrary.matchingPlate(for: procedure) {
             return official
         }
         let kind: ProcedurePlateKind = switch procedure.kind {
@@ -65,8 +86,7 @@ extension FlightDeckController {
         runwayTransitionIdent: String? = nil,
         enrouteOrFeederTransitionIdent: String? = nil
     ) -> Data? {
-        if let pdfName = descriptor.pdfName,
-           let raw = activeDtppArchive?.pdfData(named: pdfName) {
+        if let raw = plateLibrary.pdfData(for: descriptor) {
             return raw
         }
         let resolvedProc = procedure ?? availableCifpProcedures(forAirport: descriptor.airportIdent)
@@ -100,8 +120,8 @@ extension FlightDeckController {
     ) -> PinnedMapPlate? {
         guard primaryBody == .earth, descriptor.supportsMapOverlay else { return nil }
 
-        if let pdfName = descriptor.pdfName,
-           let pdfBytes = activeDtppArchive?.pdfData(named: pdfName) {
+        if let pdfBytes = plateLibrary.pdfData(for: descriptor) {
+            let pdfName = descriptor.pdfName ?? descriptor.id
             let fallbackReg: GeoPdfRegistration? = if descriptor.kind == .airportDiagram {
                 solveAirportDiagramRegistration(airportCode: descriptor.airportIdent, pdfBytes: pdfBytes)
             } else {

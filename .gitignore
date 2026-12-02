@@ -9,3 +9,4 @@
 /book/build
 __pycache__/
 /.cargo/config.toml
+/apps/flightdeck/ffi/target/

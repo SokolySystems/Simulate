@@ -1,0 +1,521 @@
+import SwiftUI
+import FlightDeckKit
+
+/// Active map long-press ("Hold on Map") touch-planning state (`ForeFlight` Add-to-Route popover parity).
+struct MapHoldSelection: Identifiable, Equatable {
+    let id = UUID()
+    var screenPoint: CGPoint
+    var latitudeDeg: Double
+    var longitudeDeg: Double
+    var groundElevationMeters: Double
+    var heldPoint: NavigationPoint
+    var candidates: [NearbyNavigationCandidate]
+}
+
+/// Non-occluding ForeFlight-style Touch-Planning overlay displayed when the pilot presses and holds anywhere on the map:
+/// 1. Draws a crisp `#00FFFF` aviation target crosshair (`⊕`) at the exact held map point.
+/// 2. Displays a floating dark-cockpit card beside (never over) the crosshair with:
+///    - Exact held `LAT/LON` (`DD°MM.MM'` + decimal), ground elevation, and bearing/distance from ownship
+///    - Instant `+ Route` (optimal-leg insert), `Ð Direct`, `Save Wpt` (persistent User Waypoint), and `ⓘ Details`
+///    - Categorized nearby `Airports`, `Nav` (`VOR/VORTAC/NDB`), and `Waypoints` (`Fix/VFR/User/Site`) sorted by distance
+struct PadMapHoldOverlay: View {
+    @Bindable var controller: FlightDeckController
+    let selection: MapHoldSelection
+    let viewportSize: CGSize
+    let onDismiss: () -> Void
+    let onInspectDetails: (NavigationPoint) -> Void
+    let onBanner: (String) -> Void
+
+    @State private var selectedCategory: NearbyNavigationCategory = .all
+    @State private var isSavingUserWaypoint: Bool = false
+    @State private var customIdentDraft: String = ""
+    @State private var customNameDraft: String = ""
+    @State private var saveErrorText: String?
+
+    private var filteredCandidates: [NearbyNavigationCandidate] {
+        switch selectedCategory {
+        case .all:
+            return selection.candidates
+        default:
+            return selection.candidates.filter { $0.category == selectedCategory }
+        }
+    }
+
+    var body: some View {
+        let cardWidth: CGFloat = 376
+        let cardMaxHeight: CGFloat = min(max(viewportSize.height - 188, 300), 500)
+        let placeOnLeft = selection.screenPoint.x > viewportSize.width * 0.52
+        let rawCardCenterX = placeOnLeft
+            ? (selection.screenPoint.x - cardWidth * 0.5 - 32)
+            : (selection.screenPoint.x + cardWidth * 0.5 + 32)
+        let cardCenterX = min(
+            max(rawCardCenterX, cardWidth * 0.5 + 16),
+            max(viewportSize.width - cardWidth * 0.5 - 16, cardWidth * 0.5 + 16)
+        )
+        let cardCenterY = min(
+            max(selection.screenPoint.y, cardMaxHeight * 0.5 + 74),
+            max(viewportSize.height - cardMaxHeight * 0.5 - 88, cardMaxHeight * 0.5 + 74)
+        )
+
+        ZStack {
+            // Tap anywhere outside the popover card to dismiss cleanly without blocking map view.
+            Color.black.opacity(0.001)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    onDismiss()
+                }
+
+            // Crisp aviation crosshair reticle (`⊕`) anchored at the held screen point.
+            heldLocationCrosshair
+                .position(selection.screenPoint)
+                .allowsHitTesting(false)
+
+            // Floating Touch-Planning card placed beside the crosshair.
+            VStack(alignment: .leading, spacing: 10) {
+                heldCoordinateHeader
+                if isSavingUserWaypoint {
+                    saveUserWaypointInlineBox
+                }
+                categoryFilterBar
+                Divider().opacity(0.35)
+                nearbyCandidatesList
+            }
+            .padding(14)
+            .frame(width: cardWidth)
+            .frame(maxHeight: cardMaxHeight, alignment: .top)
+            .padLiquidGlassRounded(cornerRadius: 22, interactive: true)
+            .position(x: cardCenterX, y: cardCenterY)
+        }
+    }
+
+    // MARK: - Held Crosshair Reticle (`⊕`)
+
+    private var heldLocationCrosshair: some View {
+        ZStack {
+            Circle()
+                .stroke(PadTheme.background.opacity(0.92), lineWidth: 4.4)
+                .frame(width: 34, height: 34)
+            Circle()
+                .stroke(PadFplPalette.plannedRoute, lineWidth: 2.0)
+                .frame(width: 34, height: 34)
+            Path { p in
+                let c = CGPoint(x: 24, y: 24)
+                for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+                    p.move(to: CGPoint(x: c.x + dx * 7, y: c.y + dy * 7))
+                    p.addLine(to: CGPoint(x: c.x + dx * 21, y: c.y + dy * 21))
+                }
+            }
+            .stroke(PadTheme.background.opacity(0.92), style: StrokeStyle(lineWidth: 3.8, lineCap: .round))
+            .frame(width: 48, height: 48)
+            Path { p in
+                let c = CGPoint(x: 24, y: 24)
+                for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+                    p.move(to: CGPoint(x: c.x + dx * 7, y: c.y + dy * 7))
+                    p.addLine(to: CGPoint(x: c.x + dx * 21, y: c.y + dy * 21))
+                }
+            }
+            .stroke(PadFplPalette.plannedRoute, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+            .frame(width: 48, height: 48)
+            Circle()
+                .fill(PadFplPalette.plannedRoute)
+                .frame(width: 4.5, height: 4.5)
+        }
+    }
+
+    // MARK: - Top Held Coordinate Header & Actions
+
+    private var heldCoordinateHeader: some View {
+        let dms = AviationAlmanac.formatDmsMinutes(
+            latitudeDeg: selection.latitudeDeg,
+            longitudeDeg: selection.longitudeDeg
+        )
+        let elevText: String = {
+            let m = selection.groundElevationMeters
+            guard m.isFinite else { return "ELEV ---" }
+            if controller.primaryBody == .earth {
+                return String(format: "ELEV %.0f FT %@", m * 3.28084, controller.celestialBody.altitudeDatumTag)
+            } else {
+                return String(format: "ELEV %.0f M", m)
+            }
+        }()
+        let fromOwnText: String? = {
+            guard let own = controller.latestFrame?.ownship,
+                  let oLat = own.latitudeDeg,
+                  let oLon = own.longitudeDeg else {
+                return nil
+            }
+            let leg = RouteLegMetrics.between(
+                lat1Deg: oLat,
+                lon1Deg: oLon,
+                lat2Deg: selection.latitudeDeg,
+                lon2Deg: selection.longitudeDeg,
+                radiusMeters: controller.bodyParameters.renderRadiusMeters
+            )
+            return String(format: "%03.0f° · %.1f NM", leg.initialBearingTrueDeg, leg.distanceNauticalMiles)
+        }()
+
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "scope")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(PadFplPalette.plannedRoute)
+                    .padding(.top, 2)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(dms)
+                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.primary)
+                    HStack(spacing: 6) {
+                        Text(String(format: "%.4f°, %.4f°", selection.latitudeDeg, selection.longitudeDeg))
+                        Text("·")
+                        Text(elevText)
+                        if let fromOwnText {
+                            Text("·")
+                            Text(fromOwnText)
+                                .foregroundStyle(PadFplPalette.plannedRoute)
+                        }
+                    }
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                Button {
+                    onDismiss()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close Touch Planning Popover")
+            }
+
+            HStack(spacing: 6) {
+                Button {
+                    _ = controller.appendFlightPlanPoint(selection.heldPoint)
+                    onBanner("Appended \(selection.heldPoint.identifier) to route")
+                    onDismiss()
+                } label: {
+                    Label("Add to Route", systemImage: "plus")
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(PadFplPalette.plannedRoute.opacity(0.18), in: Capsule())
+                        .foregroundStyle(PadFplPalette.plannedRoute)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    let note = controller.directToNavigationPoint(selection.heldPoint)
+                    onBanner(note)
+                    onDismiss()
+                } label: {
+                    Text("Ð Direct")
+                        .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(PadFplPalette.activeLeg.opacity(0.18), in: Capsule())
+                        .foregroundStyle(PadFplPalette.activeLeg)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    withAnimation(.easeOut(duration: 0.14)) {
+                        if !isSavingUserWaypoint && customIdentDraft.isEmpty {
+                            let existingCount = UserWaypointStore.shared.waypoints(for: controller.primaryBody).count + 1
+                            customIdentDraft = String(format: "VP%03d", existingCount)
+                        }
+                        isSavingUserWaypoint.toggle()
+                        saveErrorText = nil
+                    }
+                } label: {
+                    let tint = isSavingUserWaypoint ? PadFplPalette.confirmed : PadFplPalette.waypoint
+                    Label("Save Wpt", systemImage: "mappin.and.ellipse")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(tint.opacity(0.16), in: Capsule())
+                        .foregroundStyle(tint)
+                }
+                .buttonStyle(.plain)
+
+                Spacer(minLength: 0)
+
+                Button {
+                    let pt = selection.heldPoint
+                    onDismiss()
+                    onInspectDetails(pt)
+                } label: {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(PadFplPalette.plannedRoute)
+                        .frame(width: 28, height: 28)
+                        .background(PadFplPalette.surfaceWell, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Inspect Coordinate Details")
+            }
+        }
+    }
+
+    // MARK: - Inline Save User Waypoint Editor (`ForeFlight` User Waypoint Popover)
+
+    private var saveUserWaypointInlineBox: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("SAVE CUSTOM USER WAYPOINT")
+                .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 6) {
+                TextField("IDENT (e.g. VP001)", text: $customIdentDraft)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .frame(width: 112)
+                    .background(PadFplPalette.surfaceWell, in: RoundedRectangle(cornerRadius: 8))
+
+                TextField("Name / Remarks", text: $customNameDraft)
+                    .autocorrectionDisabled()
+                    .font(.system(size: 11.5))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(PadFplPalette.surfaceWell, in: RoundedRectangle(cornerRadius: 8))
+            }
+
+            if let err = saveErrorText {
+                Text(err)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(PadFplPalette.pastLeg)
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    commitSaveUserWaypoint(alsoAddToRoute: false)
+                } label: {
+                    Text("Save Only")
+                        .font(.system(size: 11, weight: .bold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(PadFplPalette.surfaceWell, in: Capsule())
+                        .foregroundStyle(.primary)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    commitSaveUserWaypoint(alsoAddToRoute: true)
+                } label: {
+                    Text("Save & + Route")
+                        .font(.system(size: 11, weight: .bold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(PadFplPalette.confirmed.opacity(0.20), in: Capsule())
+                        .foregroundStyle(PadFplPalette.confirmed)
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+            }
+        }
+        .padding(9)
+        .padSheetSectionSurface(cornerRadius: 12)
+    }
+
+    private func commitSaveUserWaypoint(alsoAddToRoute: Bool) {
+        guard let saved = controller.saveUserWaypoint(
+            identifier: customIdentDraft,
+            name: customNameDraft.isEmpty ? "User Waypoint" : customNameDraft,
+            latitudeDeg: selection.latitudeDeg,
+            longitudeDeg: selection.longitudeDeg,
+            elevationDatumM: selection.groundElevationMeters.isFinite ? selection.groundElevationMeters : 0.0
+        ) else {
+            saveErrorText = "Identifier requires 2–12 ASCII letters/digits (e.g. VP001)."
+            return
+        }
+        if alsoAddToRoute {
+            _ = controller.appendFlightPlanPoint(saved.asNavigationPoint)
+            onBanner("Saved \(saved.identifier) · appended to route")
+        } else {
+            onBanner("Saved User Waypoint \(saved.identifier)")
+        }
+        onDismiss()
+    }
+
+    // MARK: - Category Filter & Nearby List
+
+    private var categoryFilterBar: some View {
+        HStack(spacing: 5) {
+            ForEach(NearbyNavigationCategory.allCases) { cat in
+                let count = cat == .all
+                    ? selection.candidates.count
+                    : selection.candidates.filter { $0.category == cat }.count
+                let isSelected = (selectedCategory == cat)
+                Button {
+                    selectedCategory = cat
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(cat.rawValue)
+                            .font(.system(size: 10.5, weight: .bold))
+                        Text("\(count)")
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(isSelected ? PadFplPalette.plannedRoute : .secondary)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4.5)
+                    .background(
+                        isSelected ? PadFplPalette.plannedRoute.opacity(0.18) : PadFplPalette.surfaceWell,
+                        in: Capsule()
+                    )
+                    .foregroundStyle(isSelected ? PadFplPalette.plannedRoute : .primary)
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private var nearbyCandidatesList: some View {
+        let list = filteredCandidates
+        if list.isEmpty {
+            Text("No charted \(selectedCategory == .all ? "items" : selectedCategory.rawValue.lowercased()) within range — use Add to Route above to add exact coordinate.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 8)
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    if selectedCategory == .all {
+                        // ForeFlight Touch-Planning section order: `Airports` -> `Nav` -> `Waypoints` (sorted by distance in each).
+                        ForEach([NearbyNavigationCategory.airports, .navaids, .waypoints]) { sectionCat in
+                            let group = selection.candidates.filter { $0.category == sectionCat }
+                            if !group.isEmpty {
+                                Text(sectionCat.rawValue.uppercased())
+                                    .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.top, 2)
+                                ForEach(group.prefix(sectionCat == .waypoints ? 6 : 5)) { cand in
+                                    nearbyRow(cand)
+                                }
+                            }
+                        }
+                    } else {
+                        ForEach(list) { cand in
+                            nearbyRow(cand)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func nearbyRow(_ cand: NearbyNavigationCandidate) -> some View {
+        let pt = cand.point
+        let badge: String = if cand.isUserWaypoint {
+            "USER"
+        } else if pt.kind == .airport {
+            pt.runways.isEmpty ? "" : "\(pt.runways.count) RWY"
+        } else {
+            pt.kind.badge
+        }
+        let distStr = cand.distanceNm < 0.1
+            ? "AT SPOT"
+            : String(format: "%.1f NM · %03.0f°", cand.distanceNm, cand.bearingFromTouchDeg)
+        let roleTint: Color = cand.isUserWaypoint
+            ? PadFplPalette.waypoint
+            : (pt.kind == .airport ? PadFplPalette.plannedRoute : PadFplPalette.waypoint)
+
+        return HStack(spacing: 7) {
+            // Tapping the facility info opens the ForeFlight-style Details Inspector (`Airport / Waypoint Details`).
+            Button {
+                onDismiss()
+                onInspectDetails(pt)
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: cand.isUserWaypoint ? "mappin.and.ellipse" : pt.kind.symbolName)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(roleTint)
+                        .frame(width: 20)
+
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        HStack(spacing: 5) {
+                            Text(pt.identifier)
+                                .font(.system(size: 12.5, weight: .heavy, design: .monospaced))
+                                .foregroundStyle(.primary)
+                            if !badge.isEmpty {
+                                Text(badge)
+                                    .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(PadFplPalette.surfaceWell, in: Capsule())
+                                    .foregroundStyle(cand.isUserWaypoint ? PadFplPalette.waypoint : .secondary)
+                            }
+                        }
+                        Text("\(pt.name) · \(distStr)")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 2)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            // Quick `+` (append user/held coordinate to end; smart insert otherwise)
+            Button {
+                if cand.isUserWaypoint || pt.kind == .coordinate {
+                    _ = controller.appendFlightPlanPoint(pt)
+                    onBanner("Appended \(pt.identifier) to route")
+                } else {
+                    let res = controller.insertFlightPlanPointOptimally(pt)
+                    onBanner(res.note)
+                }
+                onDismiss()
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 11.5, weight: .black))
+                    .foregroundStyle(PadFplPalette.plannedRoute)
+                    .frame(width: 27, height: 27)
+                    .background(PadFplPalette.plannedRoute.opacity(0.16), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Add \(pt.identifier) to Route")
+
+            // Quick `Ð` (`Direct To`)
+            Button {
+                let note = controller.directToNavigationPoint(pt)
+                onBanner(note)
+                onDismiss()
+            } label: {
+                Text("Ð")
+                    .font(.system(size: 11.5, weight: .black, design: .monospaced))
+                    .foregroundStyle(PadFplPalette.activeLeg)
+                    .frame(width: 27, height: 27)
+                    .background(PadFplPalette.activeLeg.opacity(0.16), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Direct To \(pt.identifier)")
+
+            // Disclosure chevron (`Details ›`)
+            Button {
+                onDismiss()
+                onInspectDetails(pt)
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22, height: 27)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(pt.identifier) Details")
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5.5)
+        .background(PadFplPalette.surfaceWell, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
