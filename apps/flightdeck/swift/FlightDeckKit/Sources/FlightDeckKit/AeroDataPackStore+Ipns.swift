@@ -13,6 +13,8 @@ extension AeroDataPackStore {
         "faa_nasr_waypoints": "k51qzi5uqu5di2o2s862t90duz8kpk9816kyhas8kcf3z5gduecrz0hjl2gxqw",
         "faa_vfr_sectional_chartpack": "k51qzi5uqu5dguvewwm9wzcrvngoyvj5p00gc0j01z7xb4sa57pmbtyspsunrj",
         "faa_vfr_terminal": "k51qzi5uqu5dkw5bmchdj8hk4zpfjx55ulor9hhblkdv6h4aporxqbkekfbws2",
+        // World Terrain and every Detailed Terrain region, under one name.
+        "world_terrain_dem": "k51qzi5uqu5dlqwy73iu9fd6jouc3zmcogggty2aavociug7klha0plmk3xu67",
     ]
 
     /// `…/ipns/<name>` on the gateway whose IPFS base is `ipfsGatewayBase` (`…/ipfs`), or `nil`

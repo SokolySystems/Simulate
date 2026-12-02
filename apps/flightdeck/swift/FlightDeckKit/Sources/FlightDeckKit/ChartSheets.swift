@@ -39,6 +39,8 @@ public enum ChartSheets {
         public let bytes: Int64
         /// Coverage `[west, south, east, north]`, when published.
         public let bounds: [Double]?
+        /// Finer coverage boxes `[west, south, east, north]`, when published.
+        public let coverage: [[Double]]?
 
         /// The subscription and progress key, unique across sets.
         public var key: String { chartSet.keyPrefix + id }
@@ -74,6 +76,7 @@ public enum ChartSheets {
             self.sha256Hex = entry.sha256.lowercased()
             self.bytes = entry.bytes
             self.bounds = entry.bounds
+            self.coverage = entry.coverage
         }
 
         private static func titleFromSlug(_ slug: String) -> String {

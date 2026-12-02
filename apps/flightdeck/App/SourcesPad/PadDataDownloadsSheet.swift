@@ -173,7 +173,9 @@ struct PadDataDownloadsSheet: View {
                 + PadDownloadProductStyle.size(installed.reduce(Int64(0)) { $0 + $1.bytes })
         }
         return HStack(spacing: 12) {
-            PadDownloadIcon(symbol: text.symbol, tint: text.tint)
+            PadCoverageThumbnail(items: PadCoverageItem.members(of: set, in: store)) {
+                PadDownloadIcon(symbol: text.symbol, tint: text.tint)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(text.title)
                 Text(detail)
@@ -193,10 +195,12 @@ struct PadDataDownloadsSheet: View {
         let status = productStatus(authority, phase: phase)
         let installed = isCurrent(authority) && store.subscriptions.products.contains(authority)
         return HStack(spacing: 12) {
-            PadDownloadIcon(
-                symbol: PadDownloadProductStyle.symbol(authority),
-                tint: PadDownloadProductStyle.tint(authority)
-            )
+            PadCoverageThumbnail(items: productCoverage(authority, installed: installed, phase: phase)) {
+                PadDownloadIcon(
+                    symbol: PadDownloadProductStyle.symbol(authority),
+                    tint: PadDownloadProductStyle.tint(authority)
+                )
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(PadDownloadProductStyle.title(authority))
                 Text(status.text)
@@ -224,6 +228,21 @@ struct PadDataDownloadsSheet: View {
                 Button("Download", systemImage: "arrow.down.circle") { store.downloadProduct(authority) }
             }
         }
+    }
+
+    /// Where a product's latest published edition is, for its row's map.
+    private func productCoverage(
+        _ authority: AeroDataAuthority, installed: Bool, phase: AeroDownloadPhase?
+    ) -> [PadCoverageItem] {
+        guard let entry = store.availableCycles(for: authority).first,
+              let area = CoverageArea(id: authority.rawValue, bounds: entry.bounds, coverage: entry.coverage)
+        else { return [] }
+        let state: PadCoverageState = switch phase {
+        case .failed: .failed
+        case .some: .downloading
+        case nil: installed ? .installed : .available
+        }
+        return [PadCoverageItem(area: area, state: state)]
     }
 
     private func isCurrent(_ authority: AeroDataAuthority) -> Bool {

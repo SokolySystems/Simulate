@@ -35,6 +35,7 @@ struct PadChartSetView: View {
     let set: ChartSet
     @State private var query = ""
     @State private var confirmingRemoveAll = false
+    @State private var selectedId: String?
 
     private var text: PadChartSetText { .of(set) }
 
@@ -48,6 +49,7 @@ struct PadChartSetView: View {
                 )
             } else {
                 summarySection
+                coverageSection
                 let kept = filtered.filter { store.isSubscribed($0, in: set) }
                 let other = filtered.filter { !store.isSubscribed($0, in: set) }
                 if !kept.isEmpty {
@@ -176,6 +178,43 @@ struct PadChartSetView: View {
         return line
     }
 
+    // MARK: - Coverage
+
+    /// The set on a globe, when it can tell members apart (or is one world-wide pack): a tap on
+    /// a region selects it and shows its row under the map.
+    @ViewBuilder private var coverageSection: some View {
+        let items = PadCoverageItem.members(of: set, in: store)
+        if items.count == 1 || CoverageArea.distinguish(items.map(\.area)) {
+            Section {
+                PadCoverageMap(items: items, selection: $selectedId)
+                    .frame(height: 380)
+                    .listRowInsets(EdgeInsets())
+                if let selectedId, listed(selectedId) != nil {
+                    row(selectedId)
+                }
+            } footer: {
+                HStack(spacing: 14) {
+                    legend("Downloaded", .installed)
+                    legend("Downloading", .downloading)
+                    legend("Available", .available)
+                    Spacer()
+                    if items.count > 1 { Text("Tap a region to select it") }
+                }
+                .font(.footnote)
+            }
+        }
+    }
+
+    private func legend(_ label: String, _ state: PadCoverageState) -> some View {
+        HStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(state.fill)
+                .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(state.stroke, lineWidth: 1))
+                .frame(width: 12, height: 9)
+            Text(label)
+        }
+    }
+
     // MARK: - Rows
 
     private func row(_ id: String) -> some View {
@@ -213,6 +252,8 @@ struct PadChartSetView: View {
                 cancel: { store.stopSheetDownload(id: id, in: set) }
             )
         }
+        .contentShape(Rectangle())
+        .onTapGesture { selectedId = id }
         .swipeActions(edge: .trailing) {
             if subscribed {
                 Button("Remove", role: .destructive) { store.removeSheet(id: id, in: set) }
@@ -260,6 +301,23 @@ private struct PadChartSetRowStatus {
             text = upcomingReady ? "\(size) · \(day) edition ready" : "\(size) · \(day) edition waiting"
         } else {
             text = size
+        }
+    }
+}
+
+extension PadCoverageItem {
+    /// Every listed member of `set` with a published area, coloured by what this iPad holds.
+    @MainActor
+    static func members(of set: ChartSet, in store: AeroDataPackStore) -> [PadCoverageItem] {
+        store.listedSheetIds(in: set).compactMap { id in
+            guard let sheet = store.currentSheet(id: id, in: set) ?? store.upcomingSheet(id: id, in: set),
+                  let area = CoverageArea(id: id, bounds: sheet.bounds, coverage: sheet.coverage) else { return nil }
+            let state: PadCoverageState = switch store.activity.phase(of: .sheet(sheet.key)) {
+            case .failed: .failed
+            case .some: .downloading
+            case nil: store.isSubscribed(id, in: set) && store.isSheetInstalled(sheet) ? .installed : .available
+            }
+            return PadCoverageItem(area: area, state: state)
         }
     }
 }

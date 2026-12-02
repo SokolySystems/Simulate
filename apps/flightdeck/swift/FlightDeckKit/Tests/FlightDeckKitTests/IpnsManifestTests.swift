@@ -64,10 +64,11 @@ struct IpnsManifestTests {
     @Test("Every built-in IPNS name is keyed by an authority the app reads")
     func builtInNamesCoverKnownAuthorities() {
         let names = AeroDataPackStore.productIpnsNames
-        #expect(names.count == 8)
+        #expect(names.count == 9)
         for (authority, name) in names {
             let known = AeroDataAuthority.fromManifestSlug(authority) != nil
                 || authority == SectionalChartpack.manifestAuthority
+                || ChartSet.all.contains { $0.manifestAuthority == authority }
             #expect(known, "unknown authority \(authority)")
             #expect(name.hasPrefix("k51"), "\(authority) is not an IPNS key name")
         }

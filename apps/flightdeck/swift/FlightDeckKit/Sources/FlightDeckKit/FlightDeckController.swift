@@ -945,6 +945,24 @@ public final class FlightDeckController {
         transportStatus = mode.subtitle
     }
 
+    private nonisolated static func makeImuSampleHandler(
+        handle: FfiSessionHandle
+    ) -> @Sendable (Double, Double, Double, Double, Double, Double, Double?, UInt64) -> Void {
+        return { gx, gy, gz, fx, fy, fz, magDeg, nowMs in
+            let hasMag = magDeg?.isFinite == true
+            let magVal = magDeg ?? 0.0
+            _ = handle.withSession { session in
+                flightdeck_session_ingest_device_imu(
+                    session,
+                    gx, gy, gz,
+                    fx, fy, fz,
+                    hasMag, magVal,
+                    nowMs
+                )
+            }
+        }
+    }
+
     private func setupTransports() {
         connextClient = ConnextTcpClient(
             onStateChange: { [weak self] connected, status in
@@ -1030,20 +1048,7 @@ public final class FlightDeckController {
         }
         simulatorBeaconReceiver?.start(port: flightdeck_discovery_beacon_port())
         loadBundledConnextAuthIfPresent()
-        let ffiHandle = sessionHandle
-        deviceSensors.onImuSample = { gx, gy, gz, fx, fy, fz, magDeg, nowMs in
-            let hasMag = magDeg?.isFinite == true
-            let magVal = magDeg ?? 0.0
-            _ = ffiHandle.withSession { session in
-                flightdeck_session_ingest_device_imu(
-                    session,
-                    gx, gy, gz,
-                    fx, fy, fz,
-                    hasMag, magVal,
-                    nowMs
-                )
-            }
-        }
+        deviceSensors.onImuSample = Self.makeImuSampleHandler(handle: sessionHandle)
         deviceSensors.onGnssSample = { [weak self] lat, lon, altM, paFt, gsKt, trkDeg, vsiFpm, nowMs in
             self?.ingestDeviceGnss(
                 latitudeDeg: lat,

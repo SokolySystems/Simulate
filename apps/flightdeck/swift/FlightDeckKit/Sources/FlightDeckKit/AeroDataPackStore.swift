@@ -431,6 +431,8 @@ public struct RemoteAeroManifestEntry: Codable, Equatable, Sendable {
     public let title: String?
     /// Two-letter state codes a chart-set member covers.
     public let states: [String]?
+    /// Boxes `[west, south, east, north]` the item actually covers, finer than `bounds`, when published.
+    public let coverage: [[Double]]?
 
     enum CodingKeys: String, CodingKey {
         case authority
@@ -456,6 +458,7 @@ public struct RemoteAeroManifestEntry: Codable, Equatable, Sendable {
         case mirrorUrls = "mirror_urls"
         case title
         case states
+        case coverage
     }
 
     public init(from decoder: Decoder) throws {
@@ -501,6 +504,7 @@ public struct RemoteAeroManifestEntry: Codable, Equatable, Sendable {
         self.mirrorUrls = try c.decodeIfPresent([String].self, forKey: .mirrorUrls)
         self.title = try c.decodeIfPresent(String.self, forKey: .title)
         self.states = try c.decodeIfPresent([String].self, forKey: .states)
+        self.coverage = try c.decodeIfPresent([[Double]].self, forKey: .coverage)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -522,6 +526,7 @@ public struct RemoteAeroManifestEntry: Codable, Equatable, Sendable {
         try c.encodeIfPresent(mirrorUrls, forKey: .mirrorUrls)
         try c.encodeIfPresent(title, forKey: .title)
         try c.encodeIfPresent(states, forKey: .states)
+        try c.encodeIfPresent(coverage, forKey: .coverage)
     }
 }
 

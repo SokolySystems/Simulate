@@ -103,6 +103,51 @@ private final class ImuDispatchBox: @unchecked Sendable {
     ) {
         lock.withLock { (callback, magneticHeadingDeg, orientation) }
     }
+
+    func makeIosMotionHandler() -> CMDeviceMotionHandler {
+        return { [weak self] motion, _ in
+            guard let self, let motion else { return }
+            let (cb, magDeg, orient) = self.snapshotIos()
+            guard let cb else { return }
+            let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
+            // Raw sensor axes (`+X` portrait right, `+Y` portrait top, `+Z` out of screen).
+            let rawG = SIMD3<Double>(motion.rotationRate.x, motion.rotationRate.y, motion.rotationRate.z)
+            // Specific force `f = a_user - g_gravity` in `g` (`(0, 0, +1)` when resting flat face-up).
+            let rawF = SIMD3<Double>(
+                motion.userAcceleration.x - motion.gravity.x,
+                motion.userAcceleration.y - motion.gravity.y,
+                motion.userAcceleration.z - motion.gravity.z
+            )
+            let gScreen = DeviceSensorBridge.deviceToScreen(rawG, orientation: orient)
+            let fScreen = DeviceSensorBridge.deviceToScreen(rawF, orientation: orient)
+            cb(
+                gScreen.x, gScreen.y, gScreen.z,
+                fScreen.x, fScreen.y, fScreen.z,
+                magDeg,
+                nowMs
+            )
+        }
+    }
+    #elseif os(visionOS)
+    func makeVisionOsMotionHandler() -> CMDeviceMotionHandler {
+        return { [weak self] motion, _ in
+            guard let self, let motion else { return }
+            let (cb, _) = self.snapshot()
+            guard let cb else { return }
+            let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
+            let fx = motion.userAcceleration.x - motion.gravity.x
+            let fy = motion.userAcceleration.y - motion.gravity.y
+            let fz = motion.userAcceleration.z - motion.gravity.z
+            cb(
+                motion.rotationRate.x,
+                motion.rotationRate.y,
+                motion.rotationRate.z,
+                fx, fy, fz,
+                nil,
+                nowMs
+            )
+        }
+    }
     #endif
 }
 
@@ -165,31 +210,12 @@ public final class DeviceSensorBridge: NSObject {
             }
         }
         if motionManager.isDeviceMotionAvailable {
-            let box = imuBox
             motionManager.deviceMotionUpdateInterval = 1.0 / 60.0
-            motionManager.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: box.queue) { motion, _ in
-                guard let motion else { return }
-                let (cb, magDeg, orient) = box.snapshotIos()
-                guard let cb else { return }
-                let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
-
-                // Raw sensor axes (`+X` portrait right, `+Y` portrait top, `+Z` out of screen).
-                let rawG = SIMD3<Double>(motion.rotationRate.x, motion.rotationRate.y, motion.rotationRate.z)
-                // Specific force `f = a_user - g_gravity` in `g` (`(0, 0, +1)` when resting flat face-up).
-                let rawF = SIMD3<Double>(
-                    motion.userAcceleration.x - motion.gravity.x,
-                    motion.userAcceleration.y - motion.gravity.y,
-                    motion.userAcceleration.z - motion.gravity.z
-                )
-                let gScreen = Self.deviceToScreen(rawG, orientation: orient)
-                let fScreen = Self.deviceToScreen(rawF, orientation: orient)
-                cb(
-                    gScreen.x, gScreen.y, gScreen.z,
-                    fScreen.x, fScreen.y, fScreen.z,
-                    magDeg,
-                    nowMs
-                )
-            }
+            motionManager.startDeviceMotionUpdates(
+                using: .xArbitraryZVertical,
+                to: imuBox.queue,
+                withHandler: imuBox.makeIosMotionHandler()
+            )
         }
 
         if CMAltimeter.isRelativeAltitudeAvailable() {
@@ -238,25 +264,11 @@ public final class DeviceSensorBridge: NSObject {
         }
         #elseif os(visionOS)
         if motionManager.isDeviceMotionAvailable {
-            let box = imuBox
             motionManager.deviceMotionUpdateInterval = 1.0 / 60.0
-            motionManager.startDeviceMotionUpdates(to: box.queue) { motion, _ in
-                guard let motion else { return }
-                let (cb, _) = box.snapshot()
-                guard let cb else { return }
-                let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
-                let fx = motion.userAcceleration.x - motion.gravity.x
-                let fy = motion.userAcceleration.y - motion.gravity.y
-                let fz = motion.userAcceleration.z - motion.gravity.z
-                cb(
-                    motion.rotationRate.x,
-                    motion.rotationRate.y,
-                    motion.rotationRate.z,
-                    fx, fy, fz,
-                    nil,
-                    nowMs
-                )
-            }
+            motionManager.startDeviceMotionUpdates(
+                to: imuBox.queue,
+                withHandler: imuBox.makeVisionOsMotionHandler()
+            )
         }
         #endif
     }
@@ -292,7 +304,7 @@ public final class DeviceSensorBridge: NSObject {
 
     /// Right-handed (`det = +1`) rotation from iPad hardware portrait axes to active screen axes
     /// (`+X` screen right, `+Y` screen top, `+Z` out of screen).
-    static func deviceToScreen(_ v: SIMD3<Double>, orientation: UIInterfaceOrientation) -> SIMD3<Double> {
+    nonisolated static func deviceToScreen(_ v: SIMD3<Double>, orientation: UIInterfaceOrientation) -> SIMD3<Double> {
         switch orientation {
         case .landscapeRight:
             // USB-C / Home on right: screen +X = -Y_dev, screen +Y = +X_dev, screen +Z = +Z_dev.
