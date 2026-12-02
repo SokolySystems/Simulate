@@ -60,8 +60,8 @@ fn fit(visual: OwnshipVisualKind) -> Option<StructuralDatum> {
         OwnshipVisualKind::P38g => builtin_p38g_package()
             .map_err(|error| error.to_string())
             .and_then(|p| {
-                let model = UsdAircraftAsset::p38g().map_err(|e| e.to_string())?;
-                Ok((p, Arc::new(model)))
+                let model = UsdAircraftAsset::p38g_shared().map_err(|e| e.to_string())?;
+                Ok((p, model))
             }),
         _ => return None,
     };

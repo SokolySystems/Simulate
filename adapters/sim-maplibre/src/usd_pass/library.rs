@@ -89,23 +89,16 @@ impl OwnshipVisualKind {
 fn ownship_airframe(
     kind: OwnshipVisualKind,
 ) -> Result<Option<Arc<UsdAircraftAsset>>, MapAdapterError> {
-    let built = match kind {
-        OwnshipVisualKind::P38g => UsdAircraftAsset::p38g()?,
-        OwnshipVisualKind::FixedWingUav => UsdAircraftAsset::fixed_wing_uav()?,
-        OwnshipVisualKind::QuadrotorX500 => UsdAircraftAsset::x500_quadrotor()?,
-        OwnshipVisualKind::LunarLander => UsdAircraftAsset::lunar_lander()?,
-        OwnshipVisualKind::Raketa => {
-            return UsdAircraftAsset::builtin(BuiltinAirframe::Raketa).map(Some);
-        }
-        OwnshipVisualKind::C172 => {
-            return UsdAircraftAsset::builtin(BuiltinAirframe::N642sp).map(Some);
-        }
-        OwnshipVisualKind::C172p => {
-            return UsdAircraftAsset::builtin(BuiltinAirframe::DEcjb).map(Some);
-        }
-        OwnshipVisualKind::Hidden | OwnshipVisualKind::External(_) => return Ok(None),
-    };
-    Ok(Some(Arc::new(built)))
+    match kind {
+        OwnshipVisualKind::P38g => UsdAircraftAsset::p38g_shared().map(Some),
+        OwnshipVisualKind::FixedWingUav => UsdAircraftAsset::fixed_wing_uav_shared().map(Some),
+        OwnshipVisualKind::QuadrotorX500 => UsdAircraftAsset::x500_quadrotor_shared().map(Some),
+        OwnshipVisualKind::LunarLander => UsdAircraftAsset::lunar_lander_shared().map(Some),
+        OwnshipVisualKind::Raketa => UsdAircraftAsset::builtin(BuiltinAirframe::Raketa).map(Some),
+        OwnshipVisualKind::C172 => UsdAircraftAsset::builtin(BuiltinAirframe::N642sp).map(Some),
+        OwnshipVisualKind::C172p => UsdAircraftAsset::builtin(BuiltinAirframe::DEcjb).map(Some),
+        OwnshipVisualKind::Hidden | OwnshipVisualKind::External(_) => Ok(None),
+    }
 }
 
 /// Every airframe built so far and the current ownship selection.

@@ -241,17 +241,15 @@ fn resolved_livery_name(
 }
 
 fn fallback_builtin_asset(aircraft_id: &str) -> Result<Option<Arc<UsdAircraftAsset>>, AppSimError> {
-    let built = match aircraft_id.trim().to_ascii_lowercase().as_str() {
-        "c172s" | "c172" | "skyhawk" => {
-            return Ok(Some(UsdAircraftAsset::builtin(BuiltinAirframe::N642sp)?));
-        }
-        "c172p" => return Ok(Some(UsdAircraftAsset::builtin(BuiltinAirframe::DEcjb)?)),
-        "raketa" => return Ok(Some(UsdAircraftAsset::builtin(BuiltinAirframe::Raketa)?)),
-        "p38g" | "p38" => UsdAircraftAsset::p38g()?,
-        "x500" => UsdAircraftAsset::x500_quadrotor()?,
-        "lunar_lander" => UsdAircraftAsset::lunar_lander()?,
-        "fixed_wing_uav" => UsdAircraftAsset::fixed_wing_uav()?,
+    let shared = match aircraft_id.trim().to_ascii_lowercase().as_str() {
+        "c172s" | "c172" | "skyhawk" => UsdAircraftAsset::builtin(BuiltinAirframe::N642sp)?,
+        "c172p" => UsdAircraftAsset::builtin(BuiltinAirframe::DEcjb)?,
+        "raketa" => UsdAircraftAsset::builtin(BuiltinAirframe::Raketa)?,
+        "p38g" | "p38" => UsdAircraftAsset::p38g_shared()?,
+        "x500" => UsdAircraftAsset::x500_quadrotor_shared()?,
+        "lunar_lander" => UsdAircraftAsset::lunar_lander_shared()?,
+        "fixed_wing_uav" => UsdAircraftAsset::fixed_wing_uav_shared()?,
         _ => return Ok(None),
     };
-    Ok(Some(Arc::new(built)))
+    Ok(Some(shared))
 }

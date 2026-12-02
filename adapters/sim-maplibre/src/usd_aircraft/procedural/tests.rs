@@ -34,6 +34,13 @@ fn rest_bounds(asset: &UsdAircraftAsset) -> (DVec3, DVec3) {
 }
 
 #[test]
+fn shared_procedural_airframes_reuse_one_arc_across_calls() {
+    let first = UsdAircraftAsset::p38g_shared().unwrap();
+    let second = UsdAircraftAsset::p38g_shared().unwrap();
+    assert!(std::sync::Arc::ptr_eq(&first, &second));
+}
+
+#[test]
 fn every_builtin_has_finite_non_empty_geometry_and_plausible_size() {
     for (name, asset) in builtins() {
         assert!(asset.parts().len() >= 8, "{name}: {}", asset.parts().len());

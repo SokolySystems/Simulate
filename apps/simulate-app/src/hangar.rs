@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use sim_core::{AirframeArticulation, ControlInputs, VehicleState};
 use sim_geo::Geodetic;
-use sim_maplibre::{HangarOrbit, HangarPreviewPass, UsdAircraftAsset};
+use sim_maplibre::{BuiltinAirframe, HangarOrbit, HangarPreviewPass, UsdAircraftAsset};
 
 use crate::error::AppSimError;
 use crate::esc_menu::catalog::HangarModel;
@@ -141,13 +141,29 @@ impl HangarRig {
         if let Some(asset) = self.assets.get(&model) {
             return Ok(Arc::clone(asset));
         }
-        let asset = Arc::new(load_model(model)?);
+        let asset = load_model_shared(model)?;
         self.assets.insert(model, Arc::clone(&asset));
         Ok(asset)
     }
 }
 
+/// The process-wide shared asset behind `model`.
+pub fn load_model_shared(model: HangarModel) -> Result<Arc<UsdAircraftAsset>, AppSimError> {
+    Ok(match model {
+        HangarModel::C172 => UsdAircraftAsset::builtin(BuiltinAirframe::N642sp)?,
+        HangarModel::C172p => UsdAircraftAsset::builtin(BuiltinAirframe::DEcjb)?,
+        HangarModel::P38g => UsdAircraftAsset::p38g_shared()?,
+        HangarModel::X500 => UsdAircraftAsset::x500_quadrotor_shared()?,
+        HangarModel::FixedWingUav | HangarModel::External(_) => {
+            UsdAircraftAsset::fixed_wing_uav_shared()?
+        }
+        HangarModel::LunarLander => UsdAircraftAsset::lunar_lander_shared()?,
+        HangarModel::Raketa => UsdAircraftAsset::builtin(BuiltinAirframe::Raketa)?,
+    })
+}
+
 /// The built-in asset behind `model`.
+#[cfg(test)]
 pub fn load_model(model: HangarModel) -> Result<UsdAircraftAsset, AppSimError> {
     Ok(match model {
         HangarModel::C172 => UsdAircraftAsset::embedded_n642sp()?,

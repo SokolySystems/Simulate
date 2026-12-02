@@ -6,7 +6,10 @@
 //! local `+X` (control surfaces) or its spin axis along local `+Y` (propellers and rotors)
 //! through the local origin, and `rest_to_aircraft` places that origin on the airframe.
 
-use std::{f32::consts::TAU, sync::Arc};
+use std::{
+    f32::consts::TAU,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 use glam::{DMat4, Mat4, Vec3};
 
@@ -27,7 +30,44 @@ mod tests;
 
 use shapes::{Inside, MeshBuilder};
 
+static SHARED_X500: Mutex<Option<Arc<UsdAircraftAsset>>> = Mutex::new(None);
+static SHARED_UAV: Mutex<Option<Arc<UsdAircraftAsset>>> = Mutex::new(None);
+static SHARED_P38G: Mutex<Option<Arc<UsdAircraftAsset>>> = Mutex::new(None);
+static SHARED_LANDER: Mutex<Option<Arc<UsdAircraftAsset>>> = Mutex::new(None);
+
+fn shared_procedural(
+    slot: &'static Mutex<Option<Arc<UsdAircraftAsset>>>,
+    build: fn() -> Result<UsdAircraftAsset, MapAdapterError>,
+) -> Result<Arc<UsdAircraftAsset>, MapAdapterError> {
+    if let Some(asset) = slot.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+        return Ok(Arc::clone(asset));
+    }
+    let built = Arc::new(build()?);
+    let mut guard = slot.lock().unwrap_or_else(PoisonError::into_inner);
+    Ok(Arc::clone(guard.get_or_insert(built)))
+}
+
 impl UsdAircraftAsset {
+    /// Returns the process's shared Holybro X500 quadrotor airframe, composing it once.
+    pub fn x500_quadrotor_shared() -> Result<Arc<Self>, MapAdapterError> {
+        shared_procedural(&SHARED_X500, Self::x500_quadrotor)
+    }
+
+    /// Returns the process's shared twin-boom corridor UAV airframe, composing it once.
+    pub fn fixed_wing_uav_shared() -> Result<Arc<Self>, MapAdapterError> {
+        shared_procedural(&SHARED_UAV, Self::fixed_wing_uav)
+    }
+
+    /// Returns the process's shared Lockheed P-38G airframe, composing and baking dials/skin once.
+    pub fn p38g_shared() -> Result<Arc<Self>, MapAdapterError> {
+        shared_procedural(&SHARED_P38G, Self::p38g)
+    }
+
+    /// Returns the process's shared Apollo Lunar Module airframe, composing it once.
+    pub fn lunar_lander_shared() -> Result<Arc<Self>, MapAdapterError> {
+        shared_procedural(&SHARED_LANDER, Self::lunar_lander)
+    }
+
     /// Builds a Holybro X500-class carbon X-frame quadrotor with four counter-rotating,
     /// articulated rotors (`PropellerSpinner` / `PropellerBlades` / `PropellerDisc`).
     pub fn x500_quadrotor() -> Result<Self, MapAdapterError> {
