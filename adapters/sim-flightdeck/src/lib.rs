@@ -19,6 +19,8 @@ pub mod error;
 pub mod gdl90;
 pub mod instruments;
 pub mod kml;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod panel_bridge;
 pub mod planet;
 pub mod scenarios;
 pub mod session;

@@ -7,6 +7,7 @@ mod actions;
 pub mod adhoc_builder;
 pub mod autoland;
 pub mod navlog;
+pub mod panel_sync;
 pub mod presets;
 pub mod tokens;
 

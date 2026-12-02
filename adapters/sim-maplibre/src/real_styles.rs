@@ -224,6 +224,7 @@ fn antarctic_polar_ice_source() -> Value {
     })
 }
 
-fn parse(spec: Value) -> Result<Style, MapAdapterError> {
+fn parse(mut spec: Value) -> Result<Style, MapAdapterError> {
+    crate::style_policy::apply_default_style_policy(&mut spec);
     serde_json::from_value(spec).map_err(|source| MapAdapterError::StyleParse { source })
 }

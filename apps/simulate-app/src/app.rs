@@ -34,6 +34,8 @@ pub(crate) mod cadence;
 mod efb_input;
 mod frame;
 mod hub;
+#[cfg(not(target_arch = "wasm32"))]
+mod panel_bridge;
 pub(crate) mod page_panels;
 mod pointer;
 pub(crate) mod surface_scale;
@@ -98,6 +100,8 @@ pub struct FlightApp {
     panels: Option<page_panels::PagePanels>,
     #[cfg(not(target_arch = "wasm32"))]
     next_occluded_tick: Option<std::time::Instant>,
+    #[cfg(not(target_arch = "wasm32"))]
+    panel_bridge: Option<panel_bridge::AppPanelBridge>,
     /// A browser draws at most every 60 Hz refresh.
     #[cfg(target_arch = "wasm32")]
     cadence: cadence::FrameCadence,
@@ -176,6 +180,8 @@ impl FlightApp {
             panels: None,
             #[cfg(not(target_arch = "wasm32"))]
             next_occluded_tick: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            panel_bridge: panel_bridge::AppPanelBridge::from_cli_if_enabled(),
             #[cfg(target_arch = "wasm32")]
             cadence: cadence::FrameCadence::default(),
         })
