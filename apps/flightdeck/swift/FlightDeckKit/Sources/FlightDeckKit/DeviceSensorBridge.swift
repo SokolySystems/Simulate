@@ -57,13 +57,68 @@ public enum XrReferenceFrameMode: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 }
 
+/// Thread-safe background dispatch box so `60 Hz` `CMMotionManager` samples bypass `@MainActor`.
+private final class ImuDispatchBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var callback: (@Sendable (Double, Double, Double, Double, Double, Double, Double?, UInt64) -> Void)?
+    private var magneticHeadingDeg: Double?
+    #if os(iOS)
+    private var orientation: UIInterfaceOrientation = .landscapeLeft
+    #endif
+
+    let queue: OperationQueue = {
+        let q = OperationQueue()
+        q.name = "sim.flightdeck.imu"
+        q.maxConcurrentOperationCount = 1
+        q.qualityOfService = .userInteractive
+        return q
+    }()
+
+    func setCallback(_ cb: (@Sendable (Double, Double, Double, Double, Double, Double, Double?, UInt64) -> Void)?) {
+        lock.withLock { callback = cb }
+    }
+
+    func setMagneticHeading(_ deg: Double?) {
+        lock.withLock { magneticHeadingDeg = deg }
+    }
+
+    #if os(iOS)
+    func setOrientation(_ orient: UIInterfaceOrientation) {
+        lock.withLock { orientation = orient }
+    }
+    #endif
+
+    func snapshot() -> (
+        cb: (@Sendable (Double, Double, Double, Double, Double, Double, Double?, UInt64) -> Void)?,
+        magDeg: Double?
+    ) {
+        lock.withLock { (callback, magneticHeadingDeg) }
+    }
+
+    #if os(iOS)
+    func snapshotIos() -> (
+        cb: (@Sendable (Double, Double, Double, Double, Double, Double, Double?, UInt64) -> Void)?,
+        magDeg: Double?,
+        orientation: UIInterfaceOrientation
+    ) {
+        lock.withLock { (callback, magneticHeadingDeg, orientation) }
+    }
+    #endif
+}
+
 /// Live `60 Hz` onboard IMU (`CMMotionManager`), barometer (`CMAltimeter`), and fallback GPS/compass
 /// (`CLLocationManager`) bridge feeding `OwnshipSensorFusion`.
 @MainActor
 public final class DeviceSensorBridge: NSObject {
-    public var onImuSample: ((Double, Double, Double, Double, Double, Double, Double?, UInt64) -> Void)?
+    public var onImuSample: (@Sendable (Double, Double, Double, Double, Double, Double, Double?, UInt64) -> Void)? {
+        didSet {
+            imuBox.setCallback(onImuSample)
+        }
+    }
     public var onGnssSample: ((Double, Double, Double, Double?, Double?, Double?, Double?, UInt64) -> Void)?
     public private(set) var isRunning: Bool = false
+
+    private let imuBox = ImuDispatchBox()
 
     #if os(iOS)
     private let motionManager = CMMotionManager()
@@ -76,6 +131,7 @@ public final class DeviceSensorBridge: NSObject {
     private var latestBaroVsiFpm: Double?
     private var latestValidLocation: CLLocation?
     private var gnssHeartbeatTimer: Timer?
+    private var orientationObserver: NSObjectProtocol?
     #elseif os(visionOS)
     private let motionManager = CMMotionManager()
     #endif
@@ -95,12 +151,27 @@ public final class DeviceSensorBridge: NSObject {
         isRunning = true
 
         #if os(iOS)
+        imuBox.setOrientation(Self.activeInterfaceOrientation())
+        if orientationObserver == nil {
+            orientationObserver = NotificationCenter.default.addObserver(
+                forName: UIDevice.orientationDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.imuBox.setOrientation(Self.activeInterfaceOrientation())
+                }
+            }
+        }
         if motionManager.isDeviceMotionAvailable {
+            let box = imuBox
             motionManager.deviceMotionUpdateInterval = 1.0 / 60.0
-            motionManager.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: .main) { [weak self] motion, _ in
-                guard let self, let motion else { return }
+            motionManager.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: box.queue) { motion, _ in
+                guard let motion else { return }
+                let (cb, magDeg, orient) = box.snapshotIos()
+                guard let cb else { return }
                 let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
-                let orient = Self.activeInterfaceOrientation()
 
                 // Raw sensor axes (`+X` portrait right, `+Y` portrait top, `+Z` out of screen).
                 let rawG = SIMD3<Double>(motion.rotationRate.x, motion.rotationRate.y, motion.rotationRate.z)
@@ -112,10 +183,10 @@ public final class DeviceSensorBridge: NSObject {
                 )
                 let gScreen = Self.deviceToScreen(rawG, orientation: orient)
                 let fScreen = Self.deviceToScreen(rawF, orientation: orient)
-                self.onImuSample?(
+                cb(
                     gScreen.x, gScreen.y, gScreen.z,
                     fScreen.x, fScreen.y, fScreen.z,
-                    self.latestMagneticHeadingDeg,
+                    magDeg,
                     nowMs
                 )
             }
@@ -167,14 +238,17 @@ public final class DeviceSensorBridge: NSObject {
         }
         #elseif os(visionOS)
         if motionManager.isDeviceMotionAvailable {
+            let box = imuBox
             motionManager.deviceMotionUpdateInterval = 1.0 / 60.0
-            motionManager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
-                guard let self, let motion else { return }
+            motionManager.startDeviceMotionUpdates(to: box.queue) { motion, _ in
+                guard let motion else { return }
+                let (cb, _) = box.snapshot()
+                guard let cb else { return }
                 let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
                 let fx = motion.userAcceleration.x - motion.gravity.x
                 let fy = motion.userAcceleration.y - motion.gravity.y
                 let fz = motion.userAcceleration.z - motion.gravity.z
-                self.onImuSample?(
+                cb(
                     motion.rotationRate.x,
                     motion.rotationRate.y,
                     motion.rotationRate.z,
@@ -191,6 +265,10 @@ public final class DeviceSensorBridge: NSObject {
         guard isRunning else { return }
         isRunning = false
         #if os(iOS)
+        if let observer = orientationObserver {
+            NotificationCenter.default.removeObserver(observer)
+            orientationObserver = nil
+        }
         gnssHeartbeatTimer?.invalidate()
         gnssHeartbeatTimer = nil
         motionManager.stopDeviceMotionUpdates()
@@ -239,6 +317,7 @@ extension DeviceSensorBridge: CLLocationManagerDelegate {
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.latestMagneticHeadingDeg = mag
+            self.imuBox.setMagneticHeading(mag)
             if !self.motionManager.isDeviceMotionAvailable {
                 let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
                 self.onImuSample?(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, mag, nowMs)

@@ -9,7 +9,8 @@ enum EarthStyleBuilder {
 
     static func hasValidAeroChart(
         config: PadLayerConfiguration,
-        resolvedPacks: ResolvedAeroPackSet
+        resolvedPacks: ResolvedAeroPackSet,
+        drapedSectionalPaths: [String] = []
     ) -> Bool {
         switch config.aeroChart {
         case .none:
@@ -17,6 +18,7 @@ enum EarthStyleBuilder {
         case .usVfr:
             return resolvedPacks.vfrSectional != nil || resolvedPacks.vfrTerminal != nil
                 || !nativeSectionalPaths(config: config, referenceUtc: Date()).isEmpty
+                || !drapedSectionalPaths.isEmpty
         case .ifrLow:
             return resolvedPacks.ifrLow != nil
         case .ifrHigh:
@@ -51,6 +53,7 @@ enum EarthStyleBuilder {
         aeroNavGeoJson: String = emptyFeatureCollection,
         airportBeaconsGeoJson: String = emptyFeatureCollection,
         enrouteAirwaysGeoJson: String = emptyFeatureCollection,
+        drapedSectionalPaths: [String] = [],
         pinnedPlate: PinnedMapPlate? = nil,
         pinnedPlateVisible: Bool = true,
         pinnedPlateOpacity: Double = 0.84,
@@ -76,6 +79,7 @@ enum EarthStyleBuilder {
             aeroNavGeoJson: aeroNavGeoJson,
             airportBeaconsGeoJson: airportBeaconsGeoJson,
             enrouteAirwaysGeoJson: enrouteAirwaysGeoJson,
+            drapedSectionalPaths: drapedSectionalPaths,
             pinnedPlate: pinnedPlate
         )
         root["sources"] = sources
@@ -100,6 +104,7 @@ enum EarthStyleBuilder {
             config: config,
             resolvedPacks: resolvedPacks,
             nativeSectional: nativeSectional,
+            drapedSectionalPaths: drapedSectionalPaths,
             initialPlateOpacity: initialPlateAlpha,
             scaleProfile: scaleProfile
         )
@@ -125,6 +130,7 @@ enum EarthStyleBuilder {
         aeroNavGeoJson: String,
         airportBeaconsGeoJson: String,
         enrouteAirwaysGeoJson: String,
+        drapedSectionalPaths: [String],
         pinnedPlate: PinnedMapPlate?
     ) {
         // Strip template placeholders and online FAA chart URLs so only verified offline packs are used.
@@ -135,7 +141,11 @@ enum EarthStyleBuilder {
         sources.removeValue(forKey: "ifr_low")
         sources.removeValue(forKey: "ifr_high")
 
-        let chartRendered = hasValidAeroChart(config: config, resolvedPacks: resolvedPacks)
+        let chartRendered = hasValidAeroChart(
+            config: config,
+            resolvedPacks: resolvedPacks,
+            drapedSectionalPaths: drapedSectionalPaths
+        )
         let opaquePaperChart = chartRendered && config.chartOpacity >= 0.92
         let skipDemForOpaque2D = !config.terrain3D && opaquePaperChart
 
@@ -221,6 +231,14 @@ enum EarthStyleBuilder {
             let nativeSectional = !nativeSectionalPaths(config: config, referenceUtc: referenceUtcOverride ?? Date()).isEmpty
             if let secPack = resolvedPacks.vfrSectional, !nativeSectional {
                 sources["vfr_sectional"] = chartRasterSourceConfig(for: secPack, terrain3D: config.terrain3D)
+            } else if !nativeSectional && !drapedSectionalPaths.isEmpty {
+                for (idx, path) in drapedSectionalPaths.enumerated() {
+                    sources["vfr_sectional_cp_\(idx)"] = [
+                        "type": "raster",
+                        "url": "chartpack://file://\(path)",
+                        "tileSize": 512,
+                    ]
+                }
             }
             if let tacPack = resolvedPacks.vfrTerminal {
                 sources["vfr_terminal"] = chartRasterSourceConfig(for: tacPack, terrain3D: config.terrain3D)
@@ -363,6 +381,7 @@ enum EarthStyleBuilder {
         config: PadLayerConfiguration,
         resolvedPacks: ResolvedAeroPackSet,
         nativeSectional: Bool,
+        drapedSectionalPaths: [String],
         initialPlateOpacity: Double,
         scaleProfile: MapSymbologyScaleProfile
     ) -> [[String: Any]] {
@@ -413,7 +432,11 @@ enum EarthStyleBuilder {
             }
         }
 
-        let chartRendered = hasValidAeroChart(config: config, resolvedPacks: resolvedPacks)
+        let chartRendered = hasValidAeroChart(
+            config: config,
+            resolvedPacks: resolvedPacks,
+            drapedSectionalPaths: drapedSectionalPaths
+        )
         let opaquePaperChart = chartRendered && config.chartOpacity >= 0.92
 
         // 2. Hillshade: subtle DEM relief mounted below chart overlays (skipped on opaque 2D charts).
@@ -422,21 +445,23 @@ enum EarthStyleBuilder {
                 "id": "hills",
                 "type": "hillshade",
                 "source": "hillshadeSource",
-                "minzoom": 5,
+                "minzoom": config.baseSurface == .terrain ? 2 : 3,
                 "paint": [
                     "hillshade-shadow-color": isAeroDark ? "#070c14" : "#1a2430",
                     "hillshade-highlight-color": isAeroDark ? "#2c3a4d" : "#fffdf5",
-                    "hillshade-exaggeration": config.baseSurface == .terrain ? 0.46 : (isAeroDark ? 0.18 : 0.20),
+                    "hillshade-exaggeration": config.baseSurface == .terrain ? 0.55 : (isAeroDark ? 0.22 : 0.25),
                 ],
             ])
         }
 
         // 3. Offline Aeronautical Chart Overlay (`US VFR`, `IFR Low`, `IFR High`) — ONLY when cycle is valid!
+        let drapedCount = (!nativeSectional && resolvedPacks.vfrSectional == nil) ? drapedSectionalPaths.count : 0
         out.append(contentsOf: chartDrapeLayers(
             for: config.aeroChart,
             opacity: config.chartOpacity,
             resolvedPacks: resolvedPacks,
-            nativeSectional: nativeSectional
+            nativeSectional: nativeSectional,
+            drapedSectionalCount: drapedCount
         ))
 
         // 3b. Georeferenced Procedure Plate Overlay (`ImageSource`, updated live via FFI without recreating the map).
@@ -583,14 +608,19 @@ enum EarthStyleBuilder {
 
     static func chartLayerIds(
         for chart: EarthAeroChart,
-        resolvedPacks: ResolvedAeroPackSet
+        resolvedPacks: ResolvedAeroPackSet,
+        drapedSectionalCount: Int = 0
     ) -> [String] {
         switch chart {
         case .none:
             return []
         case .usVfr:
             var ids: [String] = []
-            if resolvedPacks.vfrSectional != nil { ids.append("vfr-sectional-drape") }
+            if resolvedPacks.vfrSectional != nil {
+                ids.append("vfr-sectional-drape")
+            } else if drapedSectionalCount > 0 {
+                ids.append(contentsOf: (0..<drapedSectionalCount).map { "vfr-sectional-cp-\($0)" })
+            }
             if resolvedPacks.vfrTerminal != nil { ids.append("vfr-terminal-drape") }
             return ids
         case .ifrLow:
@@ -604,7 +634,8 @@ enum EarthStyleBuilder {
         for chart: EarthAeroChart,
         opacity: Double,
         resolvedPacks: ResolvedAeroPackSet,
-        nativeSectional: Bool = false
+        nativeSectional: Bool = false,
+        drapedSectionalCount: Int = 0
     ) -> [[String: Any]] {
         let clampedAlpha = min(max(opacity, 0.25), 1.0)
         switch chart {
@@ -626,6 +657,20 @@ enum EarthStyleBuilder {
                         "raster-resampling": "linear",
                     ],
                 ])
+            } else if drapedSectionalCount > 0 {
+                for idx in 0..<drapedSectionalCount {
+                    layers.append([
+                        "id": "vfr-sectional-cp-\(idx)",
+                        "type": "raster",
+                        "source": "vfr_sectional_cp_\(idx)",
+                        "minzoom": 0,
+                        "paint": [
+                            "raster-opacity": clampedAlpha,
+                            "raster-fade-duration": 0,
+                            "raster-resampling": "linear",
+                        ],
+                    ])
+                }
             }
             if resolvedPacks.vfrTerminal != nil {
                 layers.append([

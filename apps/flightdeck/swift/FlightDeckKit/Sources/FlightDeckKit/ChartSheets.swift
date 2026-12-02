@@ -189,6 +189,14 @@ public enum ChartSheets {
             .sorted()
     }
 
+    /// `(id, path)` pairs of every verified installed member of `set` whose edition is in effect at `date`, sorted by `id`.
+    public static func installedEntries(at date: Date, set: ChartSet = .sectional, root: URL? = nil) -> [(id: String, path: String)] {
+        installed(set: set, root: root)
+            .filter { $0.record.effectiveFromUtc <= date && date < $0.record.effectiveUntilUtc }
+            .map { (id: $0.record.id, path: $0.file.path) }
+            .sorted { $0.id < $1.id }
+    }
+
     private static func readRecord(forPack file: URL) -> InstallRecord? {
         guard let data = try? Data(contentsOf: markerUrl(forPack: file)) else { return nil }
         let decoder = JSONDecoder()

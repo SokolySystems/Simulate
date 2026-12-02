@@ -7,7 +7,11 @@ import Network
 /// TCP client connecting to an `avionics-link` Connext bridge or cockpit Wi-Fi relay.
 public final class ConnextTcpClient: @unchecked Sendable {
     private let queue = DispatchQueue(label: "sim.flightdeck.connext.tcp")
+    private let stateLock = NSLock()
     private var connection: NWConnection?
+    private var activeHost: String?
+    private var activePort: UInt16 = 0
+    private var isConnectingOrReady: Bool = false
     private let onStateChange: @Sendable (Bool, String) -> Void
     private let onResetSession: @Sendable () -> Void
     private let onBytes: @Sendable (Data) -> Void
@@ -23,23 +27,61 @@ public final class ConnextTcpClient: @unchecked Sendable {
     }
 
     public func connect(host: String, port: UInt16) {
-        disconnect()
+        let alreadyActive = stateLock.withLock {
+            isConnectingOrReady && activeHost == host && activePort == port && connection != nil
+        }
+        if alreadyActive { return }
+
+        let oldConn: NWConnection? = stateLock.withLock {
+            let prev = connection
+            connection = nil
+            activeHost = nil
+            activePort = 0
+            isConnectingOrReady = false
+            return prev
+        }
+        oldConn?.stateUpdateHandler = nil
+        oldConn?.cancel()
+
         onResetSession()
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
             onStateChange(false, "Invalid TCP port \(port)")
             return
         }
         let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp)
-        self.connection = conn
-        conn.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
+        stateLock.withLock {
+            self.connection = conn
+            self.activeHost = host
+            self.activePort = port
+            self.isConnectingOrReady = true
+        }
+        conn.stateUpdateHandler = { [weak self, weak conn] state in
+            guard let self, let conn else { return }
+            let isCurrent = self.stateLock.withLock { self.connection === conn }
+            guard isCurrent else { return }
             switch state {
             case .ready:
                 self.onStateChange(true, "Connext TCP connected (\(host):\(port))")
                 self.receiveLoop(on: conn)
             case let .failed(err):
+                self.stateLock.withLock {
+                    if self.connection === conn {
+                        self.connection = nil
+                        self.activeHost = nil
+                        self.activePort = 0
+                        self.isConnectingOrReady = false
+                    }
+                }
                 self.onStateChange(false, "Connext TCP failed: \(err.localizedDescription)")
             case .cancelled:
+                self.stateLock.withLock {
+                    if self.connection === conn {
+                        self.connection = nil
+                        self.activeHost = nil
+                        self.activePort = 0
+                        self.isConnectingOrReady = false
+                    }
+                }
                 self.onStateChange(false, "Connext TCP disconnected")
             default:
                 break
@@ -49,17 +91,24 @@ public final class ConnextTcpClient: @unchecked Sendable {
     }
 
     public func send(_ packets: [[UInt8]]) {
-        guard let conn = connection, !packets.isEmpty else { return }
+        guard !packets.isEmpty, let conn = stateLock.withLock({ connection }) else { return }
         for pkt in packets where !pkt.isEmpty {
             conn.send(content: Data(pkt), completion: .contentProcessed { _ in })
         }
     }
 
     public func disconnect() {
-        let hadConnection = (connection != nil)
-        connection?.cancel()
-        connection = nil
-        if hadConnection {
+        let oldConn: NWConnection? = stateLock.withLock {
+            let prev = connection
+            connection = nil
+            activeHost = nil
+            activePort = 0
+            isConnectingOrReady = false
+            return prev
+        }
+        oldConn?.stateUpdateHandler = nil
+        oldConn?.cancel()
+        if oldConn != nil {
             onResetSession()
         }
     }

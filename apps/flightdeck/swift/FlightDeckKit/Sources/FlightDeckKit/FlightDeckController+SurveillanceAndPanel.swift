@@ -338,7 +338,7 @@ extension FlightDeckController {
         _ = sessionHandle.withSession { session in
             flightdeck_session_reset_connext(session)
         }
-        refreshPanelAndSurveillanceStatus()
+        refreshPanelAndSurveillanceStatus(includeDiscovery: false)
     }
 
     /// Requests and imports the active flight plan (`FPN/RP:F:...` + `FPN/RP:ON:...` / `:OF:...`) from a connected Garmin panel into `FPL`.
@@ -651,7 +651,8 @@ extension FlightDeckController {
     }
 
     /// Refreshes `panelStatus` from `flightdeck_session_panel_surveillance_json` and completes any pending `Get from Panel`.
-    public func refreshPanelAndSurveillanceStatus() {
+    public func refreshPanelAndSurveillanceStatus(includeDiscovery: Bool = true) {
+        lastConnextStatusRefreshMediaTime = CACurrentMediaTime()
         let rawData: Data? = sessionHandle.withSession { session in
             let buf = flightdeck_session_panel_surveillance_json(session)
             defer { flightdeck_byte_buffer_free(buf) }
@@ -748,11 +749,15 @@ extension FlightDeckController {
         }
 
         if confirmPendingPanelSendIfMatched(status: next) {
-            refreshDiscoveredSimulators()
+            if includeDiscovery && (CACurrentMediaTime() - lastDiscoveryPruneMediaTime) >= 2.0 {
+                refreshDiscoveredSimulators()
+            }
             return
         }
         handleAutoSyncPanelRoute(status: next)
-        refreshDiscoveredSimulators()
+        if includeDiscovery && (CACurrentMediaTime() - lastDiscoveryPruneMediaTime) >= 2.0 {
+            refreshDiscoveredSimulators()
+        }
     }
 
     private func confirmPendingPanelSendIfMatched(status: PanelAndSurveillanceStatus) -> Bool {
@@ -1795,6 +1800,7 @@ extension FlightDeckController {
 
     /// Refreshes `discoveredSimulators` from Rust FFI (including TTL pruning) and triggers zero-setup auto-connect.
     public func refreshDiscoveredSimulators(nowMs: UInt64? = nil) {
+        lastDiscoveryPruneMediaTime = CACurrentMediaTime()
         let ts = nowMs ?? UInt64(max(CACurrentMediaTime() * 1000.0, 0))
         let jsonData: Data? = sessionHandle.withSession { session in
             let buf = flightdeck_session_discovered_panels_json(session, ts)
@@ -1812,25 +1818,35 @@ extension FlightDeckController {
         if decoded != discoveredSimulators {
             discoveredSimulators = decoded
         }
+        let nowMedia = CACurrentMediaTime()
         if autoConnectSimulator,
            !isConnextConnected,
+           !isConnextConnecting,
            !isGarminAccessoryConnected,
            !isPreviewingTrack,
            !userManuallyDisconnectedSimulator,
            decoded.count == 1,
            let only = decoded.first {
-            connectDiscoveredSimulator(only)
+            let endpoint = "\(only.address):\(only.connextPort)"
+            if endpoint != lastAutoConnectEndpoint || (nowMedia - lastAutoConnectAttemptMediaTime) >= 3.0 {
+                connectDiscoveredSimulator(only)
+            }
         }
     }
 
     /// Connects Connext TCP + GDL-90 UDP to a discovered LAN simulator endpoint with zero manual IP entry.
     public func connectDiscoveredSimulator(_ sim: DiscoveredSimulatorPanel) {
+        let nowMedia = CACurrentMediaTime()
         userManuallyDisconnectedSimulator = false
-        connextHost = sim.address
-        connextPort = sim.connextPort
-        gdl90Port = sim.gdl90Port
-        connectedSimulatorLabel = "\(sim.host) (\(sim.vehicle))"
-        sourceMode = .connextLiveTcp
+        isConnextConnecting = true
+        lastAutoConnectAttemptMediaTime = nowMedia
+        lastAutoConnectEndpoint = "\(sim.address):\(sim.connextPort)"
+        if connextHost != sim.address { connextHost = sim.address }
+        if connextPort != sim.connextPort { connextPort = sim.connextPort }
+        if gdl90Port != sim.gdl90Port { gdl90Port = sim.gdl90Port }
+        let label = "\(sim.host) (\(sim.vehicle))"
+        if connectedSimulatorLabel != label { connectedSimulatorLabel = label }
+        if sourceMode != .connextLiveTcp { sourceMode = .connextLiveTcp }
         connextClient?.connect(host: sim.address, port: sim.connextPort)
         if !isGdl90Listening {
             gdl90Listener?.start(port: sim.gdl90Port)

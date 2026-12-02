@@ -361,6 +361,11 @@ public final class FlightDeckController {
     @ObservationIgnored nonisolated(unsafe) var internetAdsbPoller: InternetAdsbPoller?
     @ObservationIgnored nonisolated(unsafe) var simulatorBeaconReceiver: SimulatorBeaconReceiver?
     @ObservationIgnored var userManuallyDisconnectedSimulator: Bool = false
+    @ObservationIgnored var isConnextConnecting: Bool = false
+    @ObservationIgnored var lastAutoConnectAttemptMediaTime: CFTimeInterval = -100.0
+    @ObservationIgnored var lastAutoConnectEndpoint: String = ""
+    @ObservationIgnored var lastDiscoveryPruneMediaTime: CFTimeInterval = -100.0
+    @ObservationIgnored var lastConnextStatusRefreshMediaTime: CFTimeInterval = -100.0
 
     /// Creates a controller explicitly bound to `body` (no implicit Earth or `WGS-84` default).
     public init(body: CelestialBody, dataPackStore: AeroDataPackStore? = nil) {
@@ -669,14 +674,16 @@ public final class FlightDeckController {
 
     /// Connects or disconnects the Connext TCP bridge.
     public func toggleConnextConnection() {
-        if isConnextConnected {
+        if isConnextConnected || isConnextConnecting {
             userManuallyDisconnectedSimulator = true
+            isConnextConnecting = false
             connectedSimulatorLabel = nil
             connextClient?.disconnect()
             isConnextConnected = false
             transportStatus = "Connext TCP disconnected"
         } else {
             userManuallyDisconnectedSimulator = false
+            isConnextConnecting = true
             sourceMode = .connextLiveTcp
             connextClient?.connect(host: connextHost, port: connextPort)
         }
@@ -709,7 +716,13 @@ public final class FlightDeckController {
             }
         } ?? []
         dispatchConnextWrites(writes)
-        refreshPanelAndSurveillanceStatus()
+        let nowMedia = CACurrentMediaTime()
+        if !writes.isEmpty
+            || pendingPanelImportBaselineRx != nil
+            || nowMedia < pendingPanelSendEchoUntilMediaTime
+            || (nowMedia - lastConnextStatusRefreshMediaTime) >= 0.50 {
+            refreshPanelAndSurveillanceStatus(includeDiscovery: false)
+        }
         return writes
     }
 
@@ -936,8 +949,14 @@ public final class FlightDeckController {
         connextClient = ConnextTcpClient(
             onStateChange: { [weak self] connected, status in
                 Task { @MainActor [weak self] in
-                    self?.isConnextConnected = connected
-                    self?.transportStatus = status
+                    guard let self else { return }
+                    if self.isConnextConnected != connected {
+                        self.isConnextConnected = connected
+                    }
+                    self.isConnextConnecting = false
+                    if self.transportStatus != status {
+                        self.transportStatus = status
+                    }
                 }
             },
             onResetSession: { [weak self] in
@@ -1011,13 +1030,19 @@ public final class FlightDeckController {
         }
         simulatorBeaconReceiver?.start(port: flightdeck_discovery_beacon_port())
         loadBundledConnextAuthIfPresent()
-        deviceSensors.onImuSample = { [weak self] gx, gy, gz, fx, fy, fz, magDeg, nowMs in
-            self?.ingestDeviceImu(
-                gxRps: gx, gyRps: gy, gzRps: gz,
-                fxG: fx, fyG: fy, fzG: fz,
-                magneticHeadingDeg: magDeg,
-                nowMs: nowMs
-            )
+        let ffiHandle = sessionHandle
+        deviceSensors.onImuSample = { gx, gy, gz, fx, fy, fz, magDeg, nowMs in
+            let hasMag = magDeg?.isFinite == true
+            let magVal = magDeg ?? 0.0
+            _ = ffiHandle.withSession { session in
+                flightdeck_session_ingest_device_imu(
+                    session,
+                    gx, gy, gz,
+                    fx, fy, fz,
+                    hasMag, magVal,
+                    nowMs
+                )
+            }
         }
         deviceSensors.onGnssSample = { [weak self] lat, lon, altM, paFt, gsKt, trkDeg, vsiFpm, nowMs in
             self?.ingestDeviceGnss(

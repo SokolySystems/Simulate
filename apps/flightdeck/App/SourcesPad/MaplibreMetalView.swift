@@ -72,6 +72,8 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var configuredLayers: PadLayerConfiguration?
         /// `AeroDataPackStore.sectionalSheetRevision` the map's Sectional sheet set was built from.
         private var configuredSectionalRevision: UInt64?
+        private var configuredTerrainRevision: UInt64?
+        private var configuredDrapeSectionalPaths: [String] = []
         private var loadedChartOnMap: EarthAeroChart = .none
         private var configuredPackSet: ResolvedAeroPackSet?
         private var configuredPrimaryMode: PadPrimaryViewMode?
@@ -1073,7 +1075,11 @@ struct MaplibreMetalView: UIViewRepresentable {
             syncAvailableMemoryIfNeeded(mapPtr: mapPtr, nowMedia: nowMedia)
 
             let hasAero = parent.controller.celestialBody.isEarthWgs84
-                && EarthStyleBuilder.hasValidAeroChart(config: parent.layers, resolvedPacks: cachedPackSet)
+                && EarthStyleBuilder.hasValidAeroChart(
+                    config: parent.layers,
+                    resolvedPacks: cachedPackSet,
+                    drapedSectionalPaths: configuredDrapeSectionalPaths
+                )
             let skyConfigChanged = (lastSkyTerminatorState != parent.layers.solarTerminator)
                 || (lastSkyHasAeroChart != hasAero)
             let skySyncInterval: CFTimeInterval = (parent.layers.solarTerminator || !parent.controller.celestialBody.isEarthWgs84)
@@ -1774,20 +1780,49 @@ struct MaplibreMetalView: UIViewRepresentable {
             return normalized == new
         }
 
+        private func selectDrapedSectionalPaths(
+            centerLat: Double,
+            centerLon: Double,
+            referenceUtc: Date,
+            wants3DTerrain: Bool,
+            chart: EarthAeroChart,
+            packs: ResolvedAeroPackSet?
+        ) -> [String] {
+            guard wants3DTerrain, chart == .usVfr, packs?.vfrSectional == nil else { return [] }
+            let entries = ChartSheets.installedEntries(at: referenceUtc, set: .sectional)
+            guard !entries.isEmpty else { return [] }
+            let byId = Dictionary(
+                parent.controller.dataPackStore.sectionalSheets.map { ($0.id, $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            var matches: [(distSq: Double, path: String)] = []
+            for entry in entries {
+                if let b = byId[entry.id]?.bounds, b.count == 4 {
+                    let (west, south, east, north) = (b[0], b[1], b[2], b[3])
+                    let dx = west <= east
+                        ? max(west - centerLon, 0.0, centerLon - east)
+                        : 0.0
+                    let dy = max(south - centerLat, 0.0, centerLat - north)
+                    if dx <= 8.0, dy <= 6.0 {
+                        matches.append((dx * dx + dy * dy, entry.path))
+                    }
+                }
+            }
+            if !matches.isEmpty {
+                return matches
+                    .sorted { $0.distSq == $1.distSq ? $0.path < $1.path : $0.distSq < $1.distSq }
+                    .prefix(6)
+                    .map(\.path)
+            }
+            return Array(entries.prefix(4).map(\.path))
+        }
+
         private func ensureMapConfigured(width: UInt32, height: UInt32, for view: MTKView) {
             let desiredBody = parent.controller.celestialBody
             let refUtc = parent.controller.dataPackStore.referenceUtcOverride ?? Date()
-            let hasNativeSectionalInMap = desiredBody.isEarthWgs84
-                && parent.primaryMode == .map
-                && parent.layers.aeroChart == .usVfr
-                && !SectionalChartpack.installedPaths(at: refUtc).isEmpty
             let prevTerrain3D = configuredLayers?.terrain3D ?? false
             let wants3DTerrain: Bool
-            if hasNativeSectionalInMap {
-                // Keep native GPU chartpack sheets mounted across all Map pitches (0..82°);
-                // recreating the map into 3D DEM drape would drop vfr-sectional-native.
-                wants3DTerrain = false
-            } else if !parent.layers.terrain3D {
+            if !parent.layers.terrain3D {
                 wants3DTerrain = false
             } else if parent.primaryMode == .svs {
                 wants3DTerrain = true
@@ -1800,10 +1835,28 @@ struct MaplibreMetalView: UIViewRepresentable {
             var desiredLayers = parent.layers
             desiredLayers.terrain3D = wants3DTerrain
             let desiredPacks: ResolvedAeroPackSet? = desiredBody.isEarthWgs84 ? currentResolvedPacks() : nil
+            let focusLat = (parent.primaryMode == .map)
+                ? parent.orbit.latitude
+                : (parent.controller.latestFrame?.ownship.latitudeDeg ?? parent.orbit.latitude)
+            let focusLon = (parent.primaryMode == .map)
+                ? parent.orbit.longitude
+                : (parent.controller.latestFrame?.ownship.longitudeDeg ?? parent.orbit.longitude)
+            let desiredDrapeSectionalPaths = desiredBody.isEarthWgs84
+                ? selectDrapedSectionalPaths(
+                    centerLat: focusLat,
+                    centerLon: focusLon,
+                    referenceUtc: refUtc,
+                    wants3DTerrain: wants3DTerrain,
+                    chart: desiredLayers.aeroChart,
+                    packs: desiredPacks
+                )
+                : []
             let desiredRouteRev = parent.controller.routeOverlayRevision
             let desiredRunwayRev = parent.controller.runwayOverlayRevision
             let desiredPlateRev = parent.controller.plateOverlayRevision
             let desiredSectionalRevision = parent.controller.dataPackStore.sectionalSheetRevision
+            let desiredTerrainRevision = (parent.controller.dataPackStore.chartSetRevisions[.terrainGlobal] ?? 0)
+                &+ (parent.controller.dataPackStore.chartSetRevisions[.terrainRegions] ?? 0)
             let scaleProfile = currentSymbologyScale(for: view, layers: desiredLayers)
             currentSymbologyProfile = scaleProfile
             let sizeChanged = abs(Int(width) - Int(mapPixelWidth)) > 16 || abs(Int(height) - Int(mapPixelHeight)) > 16
@@ -1817,6 +1870,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                let previousLayers = configuredLayers,
                configuredPackSet == desiredPacks,
                configuredSectionalRevision == desiredSectionalRevision,
+               configuredTerrainRevision == desiredTerrainRevision,
+               configuredDrapeSectionalPaths == desiredDrapeSectionalPaths,
                !scaleChanged,
                !sizeChanged,
                canApplyLayerChangeInPlace(from: previousLayers, to: desiredLayers) {
@@ -1825,7 +1880,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                     : min(max(desiredLayers.chartOpacity, 0.25), 1.0)
                 let layerIds = EarthStyleBuilder.chartLayerIds(
                     for: loadedChartOnMap,
-                    resolvedPacks: desiredPacks ?? currentResolvedPacks()
+                    resolvedPacks: desiredPacks ?? currentResolvedPacks(),
+                    drapedSectionalCount: configuredDrapeSectionalPaths.count
                 )
                 for layerId in layerIds {
                     layerId.withCString { layerCStr in
@@ -1859,6 +1915,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                configuredLayers == desiredLayers,
                configuredPackSet == desiredPacks,
                configuredSectionalRevision == desiredSectionalRevision,
+               configuredTerrainRevision == desiredTerrainRevision,
+               configuredDrapeSectionalPaths == desiredDrapeSectionalPaths,
                !scaleChanged,
                !sizeChanged {
                 // Live in-place GeoJSON & ImageSource updates (<0.2 ms) — NEVER destroy or reload map tiles!
@@ -1994,6 +2052,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                     aeroNavGeoJson: aeroNavGeoJson,
                     airportBeaconsGeoJson: airportBeaconsGeoJson,
                     enrouteAirwaysGeoJson: airwaysGeoJson,
+                    drapedSectionalPaths: desiredDrapeSectionalPaths,
                     pinnedPlate: parent.controller.pinnedMapPlate,
                     pinnedPlateVisible: parent.controller.pinnedPlateVisible,
                     pinnedPlateOpacity: parent.controller.pinnedPlateOpacity,
@@ -2054,6 +2113,8 @@ struct MaplibreMetalView: UIViewRepresentable {
             self.configuredBody = desiredBody
             self.configuredLayers = desiredLayers
             self.configuredSectionalRevision = desiredSectionalRevision
+            self.configuredTerrainRevision = desiredTerrainRevision
+            self.configuredDrapeSectionalPaths = desiredDrapeSectionalPaths
             self.loadedChartOnMap = desiredBody.isEarthWgs84 ? desiredLayers.aeroChart : .none
             self.configuredPackSet = desiredPacks
             self.configuredPrimaryMode = parent.primaryMode

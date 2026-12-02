@@ -53,4 +53,26 @@ struct SimulatorPanelDiscoveryTests {
         controller.refreshDiscoveredSimulators(nowMs: 16_000)
         #expect(controller.discoveredSimulators.isEmpty)
     }
+
+    @Test("Auto-connect does not recursively storm reconnects across repeated beacons or session resets")
+    func autoConnectRespectsInFlightAndCooldownGuards() {
+        let controller = FlightDeckController(body: .earthWgs84Egm96)
+        controller.autoConnectSimulator = true
+        let initialRx = controller.panelStatus.panelRouteRxCount
+
+        let beacon = #"{"App":"Simulate","Protocol":"simulate-panel-v1","Host":"SimHost","Vehicle":"C172SP","Connext":{"port":4500},"GDL90":{"port":4000},"Clients":0}"#
+        // Repeatedly ingesting beacons and invoking reset/refresh must not recurse or stack-overflow
+        // even when connecting to a black-hole / unroutable host.
+        for step in 0..<10 {
+            let nowMs = UInt64(10_000 + step * 100)
+            #expect(controller.ingestDiscoveryBeacon(Data(beacon.utf8), senderAddress: "127.0.0.1", nowMs: nowMs))
+            controller.resetConnextSession()
+            controller.refreshPanelAndSurveillanceStatus()
+        }
+
+        #expect(controller.discoveredSimulators.count == 1)
+        #expect(controller.connectedSimulatorLabel == "SimHost (C172SP)")
+        #expect(controller.panelStatus.panelRouteRxCount == initialRx)
+        controller.toggleConnextConnection()
+    }
 }

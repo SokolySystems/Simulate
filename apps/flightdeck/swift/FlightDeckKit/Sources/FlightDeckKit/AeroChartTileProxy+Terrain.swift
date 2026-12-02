@@ -16,7 +16,9 @@ extension AeroChartTileProxy {
     /// is up, otherwise the most detailed installed pack's, so the map overzooms instead of asking
     /// for tiles nothing can serve.
     public func terrainMaxZoom() -> Int {
-        isNetworkReachable ? TerrainTiles.onlineMaxZoom : (terrainTiles.maxZoom ?? 0)
+        isNetworkReachable
+            ? min(max(TerrainTiles.onlineMaxZoom, terrainTiles.maxZoom ?? 0), 12)
+            : (terrainTiles.maxZoom ?? 0)
     }
 
     func handleTerrainTileRequest(
@@ -55,7 +57,7 @@ extension AeroChartTileProxy {
             if let upsampled = tiles.upsampledTile(z: z, x: x, y: y) {
                 respond("200 OK", upsampled, "upsampled-terrain")
             } else {
-                respond(tier == "offline" ? "404 Not Found" : "503 Service Unavailable", Data(), tier)
+                respond((tier == "offline" || tier == "upstream-miss") ? "404 Not Found" : "503 Service Unavailable", Data(), tier)
             }
         }
         guard isNetworkReachable, z <= TerrainTiles.onlineMaxZoom, let url = TerrainTiles.onlineUrl(z: z, x: x, y: y) else {
@@ -67,7 +69,7 @@ extension AeroChartTileProxy {
             if status == 200, let data, !data.isEmpty {
                 respond("200 OK", data, "upstream-terrain")
             } else if status == 404 {
-                respond("404 Not Found", Data(), "upstream-miss")
+                fallBack("upstream-miss")
             } else {
                 fallBack("upstream-error")
             }
