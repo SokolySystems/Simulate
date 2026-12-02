@@ -142,6 +142,7 @@ pub struct FlightDeckSession {
     instruments: InstrumentSuite,
     sky: SkyEvaluator,
     navdata: NavdataStore,
+    panel_discovery: crate::panel_discovery::PanelDiscoveryRegistry,
 }
 
 impl FlightDeckSession {
@@ -185,6 +186,7 @@ impl FlightDeckSession {
             instruments: InstrumentSuite::new(),
             sky: SkyEvaluator::new(),
             navdata: NavdataStore::default(),
+            panel_discovery: crate::panel_discovery::PanelDiscoveryRegistry::new(),
         })
     }
 

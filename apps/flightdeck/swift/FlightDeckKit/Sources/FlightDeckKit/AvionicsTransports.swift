@@ -141,6 +141,77 @@ public final class Gdl90UdpListener: @unchecked Sendable {
     }
 }
 
+/// Cross-platform DTO decoded directly from Rust's `flightdeck_session_discovered_panels_json`.
+public struct DiscoveredSimulatorPanel: Identifiable, Hashable, Sendable, Decodable {
+    public let id: String
+    public let address: String
+    public let app: String
+    public let `protocol`: String
+    public let host: String
+    public let vehicle: String
+    public let connextPort: UInt16
+    public let gdl90Port: UInt16
+    public let clients: Int
+    public let lastSeenMs: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case address
+        case app
+        case `protocol` = "protocol"
+        case host
+        case vehicle
+        case connextPort = "connext_port"
+        case gdl90Port = "gdl90_port"
+        case clients
+        case lastSeenMs = "last_seen_ms"
+    }
+}
+
+/// Thin Apple Local-Network UDP receiver forwarding raw `:63093` discovery datagrams to Rust FFI.
+public final class SimulatorBeaconReceiver: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "sim.flightdeck.discovery.udp")
+    private var listener: NWListener?
+    private let onBeacon: @Sendable (Data, String) -> Void
+
+    public init(onBeacon: @escaping @Sendable (Data, String) -> Void) {
+        self.onBeacon = onBeacon
+    }
+
+    public func start(port: UInt16) {
+        stop()
+        guard let nwPort = NWEndpoint.Port(rawValue: port) else { return }
+        let params = NWParameters.udp
+        params.allowLocalEndpointReuse = true
+        guard let nwListener = try? NWListener(using: params, on: nwPort) else { return }
+        self.listener = nwListener
+        nwListener.newConnectionHandler = { [weak self] conn in
+            guard let self else { return }
+            conn.start(queue: self.queue)
+            self.receiveDatagrams(on: conn)
+        }
+        nwListener.start(queue: queue)
+    }
+
+    public func stop() {
+        listener?.cancel()
+        listener = nil
+    }
+
+    private func receiveDatagrams(on conn: NWConnection) {
+        conn.receiveMessage { [weak self] data, _, _, error in
+            guard let self else { return }
+            if let data, !data.isEmpty,
+               case let .hostPort(host, _) = conn.endpoint {
+                self.onBeacon(data, String(describing: host))
+            }
+            if error == nil {
+                self.receiveDatagrams(on: conn)
+            }
+        }
+    }
+}
+
 /// Community / Internet ADS-B poller (`adsb.lol` primary + `airplanes.live` fallback) feeding
 /// `world-surveillance` (`DeliveryPath::NetworkProvider`) at a polite `3.5 s` cadence.
 public final class InternetAdsbPoller: @unchecked Sendable {

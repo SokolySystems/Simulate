@@ -1199,6 +1199,41 @@ struct PadReceiverAndDatumSheet: View {
                                 .foregroundStyle(PadTheme.active)
                         }
 
+                        VStack(alignment: .leading, spacing: 6) {
+                            Toggle("Auto-connect Simulate on Wi-Fi", isOn: $controller.autoConnectSimulator)
+                                .font(.caption)
+                            if controller.discoveredSimulators.isEmpty {
+                                Text("Listening on Wi-Fi UDP :63093 for Simulate…")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(PadTheme.label)
+                            } else {
+                                ForEach(controller.discoveredSimulators) { sim in
+                                    Button {
+                                        controller.connectDiscoveredSimulator(sim)
+                                    } label: {
+                                        HStack {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text("\(sim.host) — \(sim.vehicle)")
+                                                    .font(.caption.bold())
+                                                Text("\(sim.address):\(String(sim.connextPort)) · GDL-90 :\(String(sim.gdl90Port))")
+                                                    .font(.caption2.monospaced())
+                                                    .foregroundStyle(PadTheme.label)
+                                            }
+                                            Spacer()
+                                            let isCurrent = controller.isConnextConnected
+                                                && controller.connextHost == sim.address
+                                                && controller.connextPort == sim.connextPort
+                                            Text(isCurrent ? "Connected" : "Connect")
+                                                .font(.caption2.bold())
+                                                .foregroundStyle(isCurrent ? PadTheme.active : PadTheme.plan)
+                                        }
+                                        .padding(.vertical, 4)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+
                         HStack {
                             TextField("Connext TCP Relay Host", text: $controller.connextHost)
                                 .font(.caption.monospaced())

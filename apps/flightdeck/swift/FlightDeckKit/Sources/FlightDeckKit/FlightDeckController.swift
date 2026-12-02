@@ -156,6 +156,12 @@ public final class FlightDeckController {
     public private(set) var isConnextConnected: Bool = false
     /// Whether the GDL-90 UDP listener is active.
     public private(set) var isGdl90Listening: Bool = false
+    /// Simulators currently discovered via cross-platform UDP `:63093` beacons.
+    public internal(set) var discoveredSimulators: [DiscoveredSimulatorPanel] = []
+    /// Automatically attach Connext TCP + GDL-90 UDP when an unambiguous simulator appears on Wi-Fi.
+    public var autoConnectSimulator: Bool = true
+    /// Human-readable label for the active Wi-Fi discovered simulator connection.
+    public internal(set) var connectedSimulatorLabel: String? = nil
     /// ExternalAccessory protocol identifier for Garmin panels (`com.garmin.connext` default).
     public var garminProtocolIdentifier: String = "com.garmin.connext"
     /// Whether direct iPadOS `ExternalAccessory` attachment is enabled.
@@ -353,6 +359,8 @@ public final class FlightDeckController {
     @ObservationIgnored nonisolated(unsafe) var gdl90Listener: Gdl90UdpListener?
     @ObservationIgnored nonisolated(unsafe) var garminAccessoryClient: GarminAccessoryClient?
     @ObservationIgnored nonisolated(unsafe) var internetAdsbPoller: InternetAdsbPoller?
+    @ObservationIgnored nonisolated(unsafe) var simulatorBeaconReceiver: SimulatorBeaconReceiver?
+    @ObservationIgnored var userManuallyDisconnectedSimulator: Bool = false
 
     /// Creates a controller explicitly bound to `body` (no implicit Earth or `WGS-84` default).
     public init(body: CelestialBody, dataPackStore: AeroDataPackStore? = nil) {
@@ -483,6 +491,7 @@ public final class FlightDeckController {
         demoSurveillanceTask?.cancel()
         connextClient?.disconnect()
         gdl90Listener?.stop()
+        simulatorBeaconReceiver?.stop()
         internetAdsbPoller?.stop()
     }
 
@@ -661,10 +670,13 @@ public final class FlightDeckController {
     /// Connects or disconnects the Connext TCP bridge.
     public func toggleConnextConnection() {
         if isConnextConnected {
+            userManuallyDisconnectedSimulator = true
+            connectedSimulatorLabel = nil
             connextClient?.disconnect()
             isConnextConnected = false
             transportStatus = "Connext TCP disconnected"
         } else {
+            userManuallyDisconnectedSimulator = false
             sourceMode = .connextLiveTcp
             connextClient?.connect(host: connextHost, port: connextPort)
         }
@@ -991,6 +1003,13 @@ public final class FlightDeckController {
                 }
             }
         )
+        simulatorBeaconReceiver = SimulatorBeaconReceiver { [weak self] data, senderHost in
+            Task { @MainActor [weak self] in
+                let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
+                _ = self?.ingestDiscoveryBeacon(data, senderAddress: senderHost, nowMs: nowMs)
+            }
+        }
+        simulatorBeaconReceiver?.start(port: flightdeck_discovery_beacon_port())
         loadBundledConnextAuthIfPresent()
         deviceSensors.onImuSample = { [weak self] gx, gy, gz, fx, fy, fz, magDeg, nowMs in
             self?.ingestDeviceImu(

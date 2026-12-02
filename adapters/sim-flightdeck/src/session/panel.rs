@@ -286,4 +286,31 @@ impl FlightDeckSession {
             enc_opt(&route_ref.approach_tag),
         )
     }
+
+    /// Ingests one UDP `:63093` simulator discovery datagram into the session's cross-platform registry.
+    pub fn ingest_discovery_beacon(&mut self, datagram: &[u8], sender_addr: &str, now_ms: u64) -> bool {
+        self.panel_discovery
+            .ingest_beacon(datagram, sender_addr, now_ms)
+            .is_some()
+    }
+
+    /// Prunes expired beacons at `now_ms` and returns all active discovered simulator endpoints.
+    pub fn discovered_panels(
+        &mut self,
+        now_ms: u64,
+    ) -> Vec<crate::panel_discovery::DiscoveredPanelEndpoint> {
+        self.panel_discovery.prune(now_ms);
+        self.panel_discovery.endpoints()
+    }
+
+    /// Prunes expired beacons at `now_ms` and serializes active simulators as a compact JSON array.
+    pub fn discovered_panels_json(&mut self, now_ms: u64) -> String {
+        self.panel_discovery.prune(now_ms);
+        self.panel_discovery.to_json()
+    }
+
+    /// Clears all discovered simulator endpoints from this session's registry.
+    pub fn clear_discovered_panels(&mut self) {
+        self.panel_discovery.clear();
+    }
 }

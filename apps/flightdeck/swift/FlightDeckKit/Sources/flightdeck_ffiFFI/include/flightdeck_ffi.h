@@ -165,6 +165,20 @@ void flightdeck_session_set_ownship_filter(
     size_t query_len
 );
 FlightDeckByteBuffer flightdeck_session_panel_surveillance_json(const FlightDeckSession *session);
+uint16_t flightdeck_discovery_beacon_port(void);
+bool flightdeck_session_ingest_discovery_beacon(
+    FlightDeckSession *session,
+    const uint8_t *bytes,
+    size_t len,
+    const uint8_t *sender_utf8,
+    size_t sender_len,
+    uint64_t now_ms
+);
+FlightDeckByteBuffer flightdeck_session_discovered_panels_json(
+    FlightDeckSession *session,
+    uint64_t now_ms
+);
+void flightdeck_session_clear_discovered_panels(FlightDeckSession *session);
 
 void flightdeck_session_set_attitude_fusion_mode(FlightDeckSession *session, uint8_t mode_code);
 void flightdeck_session_set_allow_device_gnss(FlightDeckSession *session, bool allow);

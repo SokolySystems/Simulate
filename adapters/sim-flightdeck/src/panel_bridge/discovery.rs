@@ -134,33 +134,10 @@ pub fn decode_hex_seed_48(hex: &str) -> Option<[u8; 48]> {
     <[u8; 48]>::try_from(bytes.as_slice()).ok()
 }
 
-/// Default Connext virtual panel TCP port advertised on the local subnet.
-pub const DEFAULT_CONNEXT_TCP_PORT: u16 = 4_500;
-/// Default GDL-90 UDP receiver port on connected iPad EFB clients.
-pub const DEFAULT_GDL90_PORT: u16 = 4_000;
-/// ForeFlight-compatible UDP discovery beacon port.
-pub const DISCOVERY_BEACON_PORT: u16 = 63_093;
-/// Protocol identifier advertised in discovery beacons.
-pub const PANEL_DISCOVERY_PROTOCOL: &str = "simulate-panel-v1";
-
-/// Decoded LAN discovery announcement emitted by [`super::PanelBridgeServer`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DiscoveredPanelBeacon {
-    /// Application identifier (`"Simulate"`).
-    pub app: String,
-    /// Protocol identifier (`"simulate-panel-v1"`).
-    pub protocol: String,
-    /// Host display name advertised by the simulator machine.
-    pub host: String,
-    /// Currently selected simulator aircraft label.
-    pub vehicle: String,
-    /// Bound Connext virtual panel TCP port.
-    pub connext_port: u16,
-    /// Expected GDL-90 UDP target port.
-    pub gdl90_port: u16,
-    /// Number of currently attached EFB TCP clients.
-    pub clients: usize,
-}
+pub use crate::panel_discovery::{
+    DEFAULT_CONNEXT_TCP_PORT, DEFAULT_GDL90_PORT, DISCOVERY_BEACON_PORT, DiscoveredPanelBeacon,
+    PANEL_DISCOVERY_PROTOCOL, encode_discovery_beacon, parse_discovery_beacon,
+};
 
 /// Resolves a concise human-readable host name for LAN discovery beacons.
 #[must_use]
@@ -174,53 +151,6 @@ pub fn default_host_label() -> String {
         }
     }
     "Simulate".to_owned()
-}
-
-/// Encodes a compact JSON UDP `:63093` discovery beacon for external EFB auto-discovery.
-#[must_use]
-pub fn encode_discovery_beacon(
-    host: &str,
-    vehicle: &str,
-    connext_port: u16,
-    gdl90_port: u16,
-    clients: usize,
-) -> Vec<u8> {
-    let clean_host = sanitize_json_field(host, "Simulate");
-    let clean_vehicle = sanitize_json_field(vehicle, "Aircraft");
-    format!(
-        "{{\"App\":\"Simulate\",\"Protocol\":\"{PANEL_DISCOVERY_PROTOCOL}\",\"Host\":\"{clean_host}\",\"Vehicle\":\"{clean_vehicle}\",\"Connext\":{{\"port\":{connext_port}}},\"GDL90\":{{\"port\":{gdl90_port}}},\"Clients\":{clients}}}"
-    )
-    .into_bytes()
-}
-
-/// Parses a JSON discovery beacon produced by [`encode_discovery_beacon`].
-#[must_use]
-pub fn parse_discovery_beacon(bytes: &[u8]) -> Option<DiscoveredPanelBeacon> {
-    let text = core::str::from_utf8(bytes).ok()?.trim();
-    if !text.starts_with('{') || !text.ends_with('}') {
-        return None;
-    }
-    let app = extract_json_str(text, "\"App\":\"")?;
-    if app != "Simulate" {
-        return None;
-    }
-    let protocol = extract_json_str(text, "\"Protocol\":\"")
-        .unwrap_or_else(|| PANEL_DISCOVERY_PROTOCOL.to_owned());
-    let host = extract_json_str(text, "\"Host\":\"").unwrap_or_else(|| "Simulate".to_owned());
-    let vehicle =
-        extract_json_str(text, "\"Vehicle\":\"").unwrap_or_else(|| "Aircraft".to_owned());
-    let connext_port = extract_section_port(text, "\"Connext\":")?;
-    let gdl90_port = extract_section_port(text, "\"GDL90\":").unwrap_or(DEFAULT_GDL90_PORT);
-    let clients = extract_uint(text, "\"Clients\":").unwrap_or(0) as usize;
-    Some(DiscoveredPanelBeacon {
-        app,
-        protocol,
-        host,
-        vehicle,
-        connext_port,
-        gdl90_port,
-        clients,
-    })
 }
 
 /// Projects active tracks from the simulator's `belief_world` [`SurveillanceEngine`] into
@@ -265,47 +195,4 @@ pub fn participant_reports_from_surveillance(
         });
     }
     out
-}
-
-fn sanitize_json_field(raw: &str, fallback: &str) -> String {
-    let cleaned: String = raw
-        .trim()
-        .chars()
-        .filter(|&c| !c.is_control() && c != '"' && c != '\\')
-        .take(48)
-        .collect();
-    if cleaned.is_empty() {
-        fallback.to_owned()
-    } else {
-        cleaned
-    }
-}
-
-fn extract_json_str(text: &str, marker: &str) -> Option<String> {
-    let start = text.find(marker)?.saturating_add(marker.len());
-    let rest = text.get(start..)?;
-    let end = rest.find('"')?;
-    Some(rest.get(..end)?.to_owned())
-}
-
-fn extract_section_port(text: &str, section: &str) -> Option<u16> {
-    let start = text.find(section)?.saturating_add(section.len());
-    let rest = text.get(start..)?;
-    let end = rest.find('}')?;
-    let sub = rest.get(..end)?;
-    let raw = extract_uint(sub, "\"port\":")?;
-    u16::try_from(raw).ok()
-}
-
-fn extract_uint(text: &str, marker: &str) -> Option<u64> {
-    let start = text.find(marker)?.saturating_add(marker.len());
-    let rest = text.get(start..)?.trim_start();
-    let digits_len = rest
-        .bytes()
-        .take_while(|b| b.is_ascii_digit())
-        .count();
-    if digits_len == 0 {
-        return None;
-    }
-    rest.get(..digits_len)?.parse::<u64>().ok()
 }

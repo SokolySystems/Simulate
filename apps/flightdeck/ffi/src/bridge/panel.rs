@@ -161,3 +161,69 @@ pub unsafe extern "C" fn flightdeck_session_panel_surveillance_json(
     };
     FlightDeckByteBuffer::from_vec(sess.surveillance_and_panel_status_json().into_bytes())
 }
+
+/// Returns the shared UDP discovery beacon port (`63093`) used across all EFB platforms.
+#[unsafe(no_mangle)]
+pub extern "C" fn flightdeck_discovery_beacon_port() -> u16 {
+    sim_flightdeck::panel_discovery::DISCOVERY_BEACON_PORT
+}
+
+/// Ingests one UDP `:63093` simulator discovery beacon from `sender_utf8` at `now_ms`,
+/// returning `true` when the datagram decoded as a reachable simulator panel endpoint.
+///
+/// # Safety
+///
+/// `session` must be `NULL` or valid; if `len > 0` / `sender_len > 0`, pointers must be readable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_ingest_discovery_beacon(
+    session: *mut FlightDeckSession,
+    bytes: *const u8,
+    len: usize,
+    sender_utf8: *const u8,
+    sender_len: usize,
+    now_ms: u64,
+) -> bool {
+    let Some(sess) = (unsafe { session.as_mut() }) else {
+        return false;
+    };
+    if len == 0 || bytes.is_null() || sender_len == 0 || sender_utf8.is_null() {
+        return false;
+    }
+    // SAFETY: Caller guarantees `bytes` references `len` readable bytes.
+    let datagram = unsafe { slice::from_raw_parts(bytes, len) };
+    // SAFETY: Caller guarantees `sender_utf8` references `sender_len` readable bytes.
+    let sender_bytes = unsafe { slice::from_raw_parts(sender_utf8, sender_len) };
+    let Ok(sender_addr) = core::str::from_utf8(sender_bytes) else {
+        return false;
+    };
+    sess.ingest_discovery_beacon(datagram, sender_addr, now_ms)
+}
+
+/// Prunes stale entries at `now_ms` and returns UTF-8 JSON of active discovered simulators.
+///
+/// # Safety
+///
+/// `session` must be `NULL` or a valid mutable [`FlightDeckSession`] pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_discovered_panels_json(
+    session: *mut FlightDeckSession,
+    now_ms: u64,
+) -> FlightDeckByteBuffer {
+    let Some(sess) = (unsafe { session.as_mut() }) else {
+        return FlightDeckByteBuffer::empty();
+    };
+    FlightDeckByteBuffer::from_vec(sess.discovered_panels_json(now_ms).into_bytes())
+}
+
+/// Clears all discovered simulator endpoints from `session`.
+///
+/// # Safety
+///
+/// `session` must be `NULL` or a valid mutable [`FlightDeckSession`] pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_clear_discovered_panels(session: *mut FlightDeckSession) {
+    // SAFETY: Checked for non-null by `as_mut`.
+    if let Some(sess) = unsafe { session.as_mut() } {
+        sess.clear_discovered_panels();
+    }
+}

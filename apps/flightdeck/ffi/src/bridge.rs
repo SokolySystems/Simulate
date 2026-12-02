@@ -25,7 +25,9 @@ pub use navdata::{
     flightdeck_session_set_navdata_clock,
 };
 pub use panel::{
-    flightdeck_session_configure_connext_auth, flightdeck_session_ingest_internet_adsb_json,
+    flightdeck_discovery_beacon_port, flightdeck_session_clear_discovered_panels,
+    flightdeck_session_configure_connext_auth, flightdeck_session_discovered_panels_json,
+    flightdeck_session_ingest_discovery_beacon, flightdeck_session_ingest_internet_adsb_json,
     flightdeck_session_panel_surveillance_json, flightdeck_session_request_panel_fpl,
     flightdeck_session_reset_connext, flightdeck_session_set_ownship_filter,
     flightdeck_session_write_panel_fpl_json,

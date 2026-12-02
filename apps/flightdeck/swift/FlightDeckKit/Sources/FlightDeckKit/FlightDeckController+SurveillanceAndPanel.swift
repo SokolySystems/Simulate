@@ -746,6 +746,7 @@ extension FlightDeckController {
         }
 
         handleAutoSyncPanelRoute(status: next)
+        refreshDiscoveredSimulators()
     }
 
     private func handleAutoSyncPanelRoute(status: PanelAndSurveillanceStatus) {
@@ -1747,6 +1748,78 @@ extension FlightDeckController {
                 )
                 hydrateFromAssembled(proc, assembled)
             }
+        }
+    }
+
+    /// Feeds one UDP `:63093` simulator beacon into Rust FFI and updates `discoveredSimulators`.
+    @discardableResult
+    public func ingestDiscoveryBeacon(
+        _ data: Data,
+        senderAddress: String,
+        nowMs: UInt64? = nil
+    ) -> Bool {
+        let ts = nowMs ?? UInt64(max(CACurrentMediaTime() * 1000.0, 0))
+        let senderBytes = Array(senderAddress.utf8)
+        let accepted: Bool = sessionHandle.withSession { session in
+            data.withUnsafeBytes { rawBuf in
+                senderBytes.withUnsafeBufferPointer { senderBuf in
+                    let dataPtr = rawBuf.bindMemory(to: UInt8.self).baseAddress
+                    return flightdeck_session_ingest_discovery_beacon(
+                        session,
+                        dataPtr,
+                        data.count,
+                        senderBuf.baseAddress,
+                        senderBytes.count,
+                        ts
+                    )
+                }
+            }
+        } ?? false
+        refreshDiscoveredSimulators(nowMs: ts)
+        return accepted
+    }
+
+    /// Refreshes `discoveredSimulators` from Rust FFI (including TTL pruning) and triggers zero-setup auto-connect.
+    public func refreshDiscoveredSimulators(nowMs: UInt64? = nil) {
+        let ts = nowMs ?? UInt64(max(CACurrentMediaTime() * 1000.0, 0))
+        let jsonData: Data? = sessionHandle.withSession { session in
+            let buf = flightdeck_session_discovered_panels_json(session, ts)
+            defer { flightdeck_byte_buffer_free(buf) }
+            guard let ptr = buf.ptr, buf.len > 0 else { return nil }
+            return Data(bytes: ptr, count: buf.len)
+        } ?? nil
+        let decoded: [DiscoveredSimulatorPanel]
+        if let jsonData,
+           let list = try? JSONDecoder().decode([DiscoveredSimulatorPanel].self, from: jsonData) {
+            decoded = list
+        } else {
+            decoded = []
+        }
+        if decoded != discoveredSimulators {
+            discoveredSimulators = decoded
+        }
+        if autoConnectSimulator,
+           !isConnextConnected,
+           !isGarminAccessoryConnected,
+           !isPreviewingTrack,
+           !userManuallyDisconnectedSimulator,
+           decoded.count == 1,
+           let only = decoded.first {
+            connectDiscoveredSimulator(only)
+        }
+    }
+
+    /// Connects Connext TCP + GDL-90 UDP to a discovered LAN simulator endpoint with zero manual IP entry.
+    public func connectDiscoveredSimulator(_ sim: DiscoveredSimulatorPanel) {
+        userManuallyDisconnectedSimulator = false
+        connextHost = sim.address
+        connextPort = sim.connextPort
+        gdl90Port = sim.gdl90Port
+        connectedSimulatorLabel = "\(sim.host) (\(sim.vehicle))"
+        sourceMode = .connextLiveTcp
+        connextClient?.connect(host: sim.address, port: sim.connextPort)
+        if !isGdl90Listening {
+            gdl90Listener?.start(port: sim.gdl90Port)
         }
     }
 }
