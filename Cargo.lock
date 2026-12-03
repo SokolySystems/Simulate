@@ -3036,7 +3036,7 @@ dependencies = [
 [[package]]
 name = "maplibre"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=4c41d89a26eec46c24015e4075239b28419a0d10#4c41d89a26eec46c24015e4075239b28419a0d10"
+source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=2b41603aadf41a9acc9fd5e3b88c9c37becceed6#2b41603aadf41a9acc9fd5e3b88c9c37becceed6"
 dependencies = [
  "async-trait",
  "bytemuck",
@@ -3094,7 +3094,7 @@ dependencies = [
 [[package]]
 name = "maplibre-build-tools"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=4c41d89a26eec46c24015e4075239b28419a0d10#4c41d89a26eec46c24015e4075239b28419a0d10"
+source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=2b41603aadf41a9acc9fd5e3b88c9c37becceed6#2b41603aadf41a9acc9fd5e3b88c9c37becceed6"
 dependencies = [
  "flate2",
  "log",
@@ -3107,7 +3107,7 @@ dependencies = [
 [[package]]
 name = "maplibre-coords"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=4c41d89a26eec46c24015e4075239b28419a0d10#4c41d89a26eec46c24015e4075239b28419a0d10"
+source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=2b41603aadf41a9acc9fd5e3b88c9c37becceed6#2b41603aadf41a9acc9fd5e3b88c9c37becceed6"
 dependencies = [
  "bytemuck",
  "bytemuck_derive",
@@ -3119,7 +3119,7 @@ dependencies = [
 [[package]]
 name = "maplibre-tcs"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=4c41d89a26eec46c24015e4075239b28419a0d10#4c41d89a26eec46c24015e4075239b28419a0d10"
+source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=2b41603aadf41a9acc9fd5e3b88c9c37becceed6#2b41603aadf41a9acc9fd5e3b88c9c37becceed6"
 dependencies = [
  "downcast-rs 2.0.2",
  "maplibre-coords",
@@ -6525,7 +6525,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",

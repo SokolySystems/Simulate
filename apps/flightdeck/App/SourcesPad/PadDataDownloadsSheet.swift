@@ -242,7 +242,11 @@ struct PadDataDownloadsSheet: View {
         case .some: .downloading
         case nil: installed ? .installed : .available
         }
-        return [PadCoverageItem(area: area, state: state)]
+        return [PadCoverageItem(
+            area: area,
+            title: PadDownloadProductStyle.title(authority),
+            state: state
+        )]
     }
 
     private func isCurrent(_ authority: AeroDataAuthority) -> Bool {

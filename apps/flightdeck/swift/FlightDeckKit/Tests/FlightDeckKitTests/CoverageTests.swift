@@ -69,4 +69,48 @@ struct CoverageTests {
         let conus = try #require(CoverageArea.frame(of: [CoverageBox(west: -125, south: 24, east: -66, north: 50)]))
         #expect(abs(conus.longitude - (-95.5)) < 1e-9 && abs(conus.longitudeSpan - 59) < 1e-9)
     }
+
+    @Test("CoverageMapModel emits closed GeoJSON polygons, centroid labels, orbit camera, and MapLibre style")
+    func coverageMapModelBuilders() throws {
+        let dc = CoverageArea(id: "washington", boxes: [CoverageBox(west: -79, south: 36, east: -72, north: 40)])
+        let ny = CoverageArea(id: "new-york", boxes: [CoverageBox(west: -77, south: 40, east: -71, north: 44)])
+        let items = [
+            CoverageMapItem(area: dc, title: "Washington", state: .installed),
+            CoverageMapItem(area: ny, title: "New York", state: .available),
+        ]
+
+        let geoJson = CoverageMapModel.geoJson(items: items, selectedIds: ["new-york"])
+        let parsed = try #require(JSONSerialization.jsonObject(with: Data(geoJson.utf8)) as? [String: Any])
+        let features = try #require(parsed["features"] as? [[String: Any]])
+        // 2 polygons + 2 centroid points
+        #expect(features.count == 4)
+
+        let polys = features.filter { (($0["geometry"] as? [String: Any])?["type"] as? String) == "Polygon" }
+        #expect(polys.count == 2)
+        for poly in polys {
+            let ring = try #require(((poly["geometry"] as? [String: Any])?["coordinates"] as? [[[Double]]])?.first)
+            #expect(ring.first == ring.last)
+        }
+
+        let nyPoly = try #require(polys.first { (($0["properties"] as? [String: Any])?["id"] as? String) == "new-york" })
+        #expect((nyPoly["properties"] as? [String: Any])?["selected"] as? Bool == true)
+
+        let cam = CoverageMapModel.orbitCamera(fitting: [dc, ny])
+        #expect(abs(cam.latitude - 40.0) < 1e-6)
+        #expect(abs(cam.longitude - (-75.0)) < 1e-6)
+        #expect(cam.zoom >= 3.0 && cam.zoom <= 6.8)
+
+        let styleJson = CoverageMapModel.buildStyleJson(
+            basemapTileUrl: "http://127.0.0.1:9999/basemap/{z}/{x}/{y}",
+            basemapMaxZoom: 5,
+            glyphsUrl: "http://127.0.0.1:9999/fonts/{fontstack}/{range}.pbf",
+            initialGeoJson: geoJson,
+            includeLabels: true
+        )
+        let style = try #require(JSONSerialization.jsonObject(with: Data(styleJson.utf8)) as? [String: Any])
+        #expect((style["projection"] as? [String: Any])?["type"] as? String == "vertical-perspective")
+        let sources = try #require(style["sources"] as? [String: Any])
+        #expect(sources["coverage_areas"] != nil)
+        #expect(sources["openmaptiles"] != nil)
+    }
 }

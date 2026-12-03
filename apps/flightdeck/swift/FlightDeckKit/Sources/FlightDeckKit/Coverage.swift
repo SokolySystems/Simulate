@@ -1,7 +1,7 @@
 import Foundation
 
 /// One latitude/longitude rectangle a published item covers, never crossing the antimeridian.
-public struct CoverageBox: Sendable, Equatable {
+public struct CoverageBox: Sendable, Equatable, Hashable {
     public let west: Double
     public let south: Double
     public let east: Double
@@ -58,7 +58,7 @@ public struct CoverageBox: Sendable, Equatable {
 }
 
 /// Where a published item is, for drawing it on a map and finding it under a tap.
-public struct CoverageArea: Sendable, Equatable, Identifiable {
+public struct CoverageArea: Sendable, Equatable, Hashable, Identifiable {
     public let id: String
     public let boxes: [CoverageBox]
 

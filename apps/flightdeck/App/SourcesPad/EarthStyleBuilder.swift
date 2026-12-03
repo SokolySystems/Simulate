@@ -233,9 +233,10 @@ enum EarthStyleBuilder {
                 sources["vfr_sectional"] = chartRasterSourceConfig(for: secPack, terrain3D: config.terrain3D)
             } else if !nativeSectional && !drapedSectionalPaths.isEmpty {
                 for (idx, path) in drapedSectionalPaths.enumerated() {
+                    let encodedFileUrl = URL(fileURLWithPath: path).absoluteString
                     sources["vfr_sectional_cp_\(idx)"] = [
                         "type": "raster",
-                        "url": "chartpack://file://\(path)",
+                        "url": "chartpack://\(encodedFileUrl)",
                         "tileSize": 512,
                     ]
                 }

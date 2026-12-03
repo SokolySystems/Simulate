@@ -1791,30 +1791,20 @@ struct MaplibreMetalView: UIViewRepresentable {
             guard wants3DTerrain, chart == .usVfr, packs?.vfrSectional == nil else { return [] }
             let entries = ChartSheets.installedEntries(at: referenceUtc, set: .sectional)
             guard !entries.isEmpty else { return [] }
-            let byId = Dictionary(
-                parent.controller.dataPackStore.sectionalSheets.map { ($0.id, $0) },
+            let catalogBoundsById = Dictionary(
+                parent.controller.dataPackStore.sectionalSheets.compactMap { sheet -> (String, [Double])? in
+                    guard let b = sheet.bounds, b.count == 4 else { return nil }
+                    return (sheet.id, b)
+                },
                 uniquingKeysWith: { first, _ in first }
             )
-            var matches: [(distSq: Double, path: String)] = []
-            for entry in entries {
-                if let b = byId[entry.id]?.bounds, b.count == 4 {
-                    let (west, south, east, north) = (b[0], b[1], b[2], b[3])
-                    let dx = west <= east
-                        ? max(west - centerLon, 0.0, centerLon - east)
-                        : 0.0
-                    let dy = max(south - centerLat, 0.0, centerLat - north)
-                    if dx <= 8.0, dy <= 6.0 {
-                        matches.append((dx * dx + dy * dy, entry.path))
-                    }
-                }
-            }
-            if !matches.isEmpty {
-                return matches
-                    .sorted { $0.distSq == $1.distSq ? $0.path < $1.path : $0.distSq < $1.distSq }
-                    .prefix(6)
-                    .map(\.path)
-            }
-            return Array(entries.prefix(4).map(\.path))
+            return SectionalDrapeSelector.selectPaths(
+                focusLat: centerLat,
+                focusLon: centerLon,
+                entries: entries,
+                catalogBoundsById: catalogBoundsById,
+                previouslySelected: configuredDrapeSectionalPaths
+            )
         }
 
         private func ensureMapConfigured(width: UInt32, height: UInt32, for view: MTKView) {
@@ -2028,6 +2018,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 desiredBody: desiredBody,
                 desiredLayers: desiredLayers,
                 desiredPacks: desiredPacks,
+                drapedSectionalPaths: desiredDrapeSectionalPaths,
                 centerLat: centerLat,
                 centerLon: centerLon,
                 viewport: view.bounds.size
@@ -2363,6 +2354,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             desiredBody: CelestialBody,
             desiredLayers: PadLayerConfiguration,
             desiredPacks: ResolvedAeroPackSet?,
+            drapedSectionalPaths: [String],
             centerLat: Double,
             centerLon: Double,
             viewport: CGSize
@@ -2407,7 +2399,8 @@ struct MaplibreMetalView: UIViewRepresentable {
             )
             let onPaperChart = EarthStyleBuilder.hasValidAeroChart(
                 config: desiredLayers,
-                resolvedPacks: desiredPacks ?? currentResolvedPacks()
+                resolvedPacks: desiredPacks ?? currentResolvedPacks(),
+                drapedSectionalPaths: drapedSectionalPaths
             )
             let rawGeoJson = parent.controller.aeroPointsGeoJson(
                 minLat: bbox.minLat,
@@ -2509,7 +2502,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                       !desiredLayers.aeroNavCategoryMask.isEmpty {
                 let onPaperChart = EarthStyleBuilder.hasValidAeroChart(
                     config: desiredLayers,
-                    resolvedPacks: desiredPacks ?? currentResolvedPacks()
+                    resolvedPacks: desiredPacks ?? currentResolvedPacks(),
+                    drapedSectionalPaths: configuredDrapeSectionalPaths
                 )
                 let rawGeoJson = parent.controller.aeroPointsGeoJson(
                     minLat: bbox.minLat,

@@ -1,14 +1,16 @@
-import MapKit
+import CoreGraphics
+import Foundation
+import Metal
+import MetalKit
+import QuartzCore
 import SwiftUI
+import UIKit
 import FlightDeckKit
 
 /// How a published item stands on this iPad, for colouring its coverage.
-enum PadCoverageState: Equatable {
-    case available
-    case downloading
-    case installed
-    case failed
+typealias PadCoverageState = CoverageMapState
 
+extension CoverageMapState {
     var fill: Color {
         switch self {
         case .available: .white.opacity(0.10)
@@ -29,85 +31,549 @@ enum PadCoverageState: Equatable {
 }
 
 /// One item drawn on a coverage map.
-struct PadCoverageItem: Identifiable, Equatable {
-    let area: CoverageArea
-    let state: PadCoverageState
-    var id: String { area.id }
+typealias PadCoverageItem = CoverageMapItem
+
+/// Explicit camera framing request triggered by toolbar buttons or row actions.
+struct CoverageFocusRequest: Equatable {
+    let token: UUID
+    let areas: [CoverageArea]
+
+    init(areas: [CoverageArea]) {
+        self.token = UUID()
+        self.areas = areas
+    }
 }
 
-/// A globe showing where each item of a set is, coloured by what this iPad holds. A tap selects
-/// the smallest item under it.
+/// Interactive `maplibre-rs` Metal globe showing where each item of a set is, coloured by what
+/// this iPad holds. Tapping toggles membership in `selectedIds` for batch downloads.
 struct PadCoverageMap: View {
     let items: [PadCoverageItem]
-    @Binding var selection: String?
-    @State private var position: MapCameraPosition = .automatic
+    @Binding var selectedIds: Set<String>
+    var focusRequest: CoverageFocusRequest? = nil
+
+    @State private var camera: OrbitCameraState
+    @State private var hasInitializedCamera = false
+
+    init(
+        items: [PadCoverageItem],
+        selectedIds: Binding<Set<String>>,
+        focusRequest: CoverageFocusRequest? = nil
+    ) {
+        self.items = items
+        self._selectedIds = selectedIds
+        self.focusRequest = focusRequest
+        let fitted = CoverageMapModel.orbitCamera(fitting: items.map(\.area))
+        self._camera = State(
+            initialValue: OrbitCameraState(
+                latitude: fitted.latitude,
+                longitude: fitted.longitude,
+                zoom: fitted.zoom,
+                pitchDeg: 0.0,
+                bearingDeg: 0.0
+            )
+        )
+    }
 
     var body: some View {
-        MapReader { proxy in
-            Map(position: $position, interactionModes: [.pan, .zoom, .rotate]) {
-                ForEach(outlines) { outline in
-                    MapPolygon(coordinates: outline.coordinates)
-                        .foregroundStyle(outline.selected ? outline.state.stroke.opacity(0.45) : outline.state.fill)
-                        .stroke(outline.selected ? Color.yellow : outline.state.stroke,
-                                lineWidth: outline.selected ? 3 : 1)
+        ZStack {
+            MaplibreCoverageMetalView(
+                items: items,
+                selectedIds: $selectedIds,
+                camera: $camera
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            VStack {
+                HStack(alignment: .top) {
+                    if !selectedIds.isEmpty {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.yellow)
+                            Text("\(selectedIds.count) selected")
+                                .font(.caption.weight(.semibold))
+                                .monospacedDigit()
+                            Button {
+                                selectedIds.removeAll()
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Clear selection")
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.16)))
+                    }
+                    Spacer()
+                    VStack(spacing: 6) {
+                        Button {
+                            camera.zoom = min(camera.zoom + 0.85, 8.5)
+                        } label: {
+                            Image(systemName: "plus")
+                                .frame(width: 30, height: 28)
+                        }
+                        Divider().frame(width: 22)
+                        Button {
+                            camera.zoom = max(camera.zoom - 0.85, 0.5)
+                        } label: {
+                            Image(systemName: "minus")
+                                .frame(width: 30, height: 28)
+                        }
+                        Divider().frame(width: 22)
+                        Button {
+                            fitAreas(items.map(\.area))
+                        } label: {
+                            Image(systemName: "globe.americas")
+                                .frame(width: 30, height: 28)
+                        }
+                        .accessibilityLabel("Fit all regions")
+
+                        if !selectedIds.isEmpty {
+                            Divider().frame(width: 22)
+                            Button {
+                                let selectedAreas = items
+                                    .filter { selectedIds.contains($0.id) }
+                                    .map(\.area)
+                                fitAreas(selectedAreas)
+                            } label: {
+                                Image(systemName: "scope")
+                                    .frame(width: 30, height: 28)
+                            }
+                            .accessibilityLabel("Frame selected regions")
+                        }
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .padding(.vertical, 4)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.16)))
+                    .buttonStyle(.plain)
+                }
+                Spacer()
+            }
+            .padding(10)
+        }
+        .onAppear {
+            if !hasInitializedCamera {
+                hasInitializedCamera = true
+                fitAreas(items.map(\.area))
+            }
+        }
+        .onChange(of: focusRequest?.token) { _, _ in
+            guard let focusRequest, !focusRequest.areas.isEmpty else { return }
+            fitAreas(focusRequest.areas)
+        }
+    }
+
+    private func fitAreas(_ areas: [CoverageArea]) {
+        let fitted = CoverageMapModel.orbitCamera(fitting: areas)
+        camera.latitude = fitted.latitude
+        camera.longitude = fitted.longitude
+        camera.zoom = fitted.zoom
+        camera.bearingDeg = 0.0
+        camera.pitchDeg = 0.0
+    }
+}
+
+/// Ensures bundled offline basemap/glyphs are wired onto `AeroChartTileProxy.shared` without
+/// touching or recycling the live listener used by any underlying EFB map.
+enum CoverageProxyBootstrap {
+    static func basemapAndGlyphConfig() -> (tileUrl: String?, maxZoom: Int, glyphsUrl: String?) {
+        let proxy = AeroChartTileProxy.shared
+        _ = proxy.startIfNeeded()
+        if let basemapPath = Bundle.main.path(forResource: "world_basemap", ofType: "pmtiles") {
+            proxy.configureBasemapArchive(filePath: basemapPath)
+        }
+        if let fontsUrl = Bundle.main.resourceURL?.appendingPathComponent("fonts", isDirectory: true),
+           FileManager.default.fileExists(atPath: fontsUrl.path) {
+            proxy.configureBundledFontsDirectory(fontsUrl)
+        }
+        let maxZoom = proxy.isNetworkReachable ? 6 : min(6, proxy.maxAvailableOfflineBasemapZoom())
+        return (proxy.basemapTileTemplateUrl(), maxZoom, proxy.glyphsTemplateUrl())
+    }
+}
+
+private struct MaplibreCoverageMetalView: UIViewRepresentable {
+    let items: [PadCoverageItem]
+    @Binding var selectedIds: Set<String>
+    @Binding var camera: OrbitCameraState
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeUIView(context: Context) -> MTKView {
+        let view = MTKView(frame: CGRect(x: 0, y: 0, width: 800, height: 380))
+        view.colorPixelFormat = .bgra8Unorm
+        view.framebufferOnly = false
+        view.autoResizeDrawable = false
+        view.drawableSize = CGSize(width: 1600, height: 760)
+        view.preferredFramesPerSecond = 60
+        view.isPaused = false
+        view.enableSetNeedsDisplay = false
+        view.isOpaque = true
+        view.clearColor = MTLClearColor(red: 0.03, green: 0.06, blue: 0.10, alpha: 1.0)
+        if let metalLayer = view.layer as? CAMetalLayer {
+            metalLayer.presentsWithTransaction = false
+        }
+        context.coordinator.metalView = view
+        context.coordinator.attach(to: view)
+        return view
+    }
+
+    func updateUIView(_ uiView: MTKView, context: Context) {
+        context.coordinator.parent = self
+        context.coordinator.metalView = uiView
+        context.coordinator.syncHostState()
+    }
+
+    static func dismantleUIView(_ uiView: MTKView, coordinator: Coordinator) {
+        uiView.delegate = nil
+        uiView.isPaused = true
+        coordinator.destroyMap()
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, MTKViewDelegate, UIGestureRecognizerDelegate {
+        var parent: MaplibreCoverageMetalView
+        weak var metalView: MTKView?
+
+        private var mapPtr: OpaquePointer?
+        private var commandQueue: MTLCommandQueue?
+        private var mapPixelWidth: UInt32 = 0
+        private var mapPixelHeight: UInt32 = 0
+        private var lastGeoJson: String = ""
+        private var lastRenderedCamera: OrbitCameraState?
+        private var lastRenderedGeoJson: String = ""
+        private var lastRenderedMapPtr: OpaquePointer?
+        private var lastInteractionMediaTime: CFTimeInterval = CACurrentMediaTime()
+        private let startMediaTime: CFTimeInterval = CACurrentMediaTime()
+
+        private var hasPanAnchor = false
+        private var panAnchorLat = 0.0
+        private var panAnchorLon = 0.0
+        private var panAnchorElev = 0.0
+        private var lastPanPoint: CGPoint = .zero
+        private var pinchStartZoom = 1.4
+        private var isGesturing = false
+
+        init(parent: MaplibreCoverageMetalView) {
+            self.parent = parent
+            super.init()
+        }
+
+        func attach(to view: MTKView) {
+            view.delegate = self
+
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            pan.minimumNumberOfTouches = 1
+            pan.maximumNumberOfTouches = 1
+            pan.allowedScrollTypesMask = []
+            pan.cancelsTouchesInView = true
+            pan.delegate = self
+            view.addGestureRecognizer(pan)
+
+            let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+            pinch.delegate = self
+            view.addGestureRecognizer(pinch)
+
+            let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+            tap.numberOfTapsRequired = 1
+            tap.delegate = self
+            view.addGestureRecognizer(tap)
+
+            ensureMapConfigured(for: view)
+        }
+
+        func syncHostState() {
+            lastInteractionMediaTime = CACurrentMediaTime()
+            if let metalView, metalView.preferredFramesPerSecond < 60 {
+                metalView.preferredFramesPerSecond = 60
+            }
+            guard let mapPtr else { return }
+            let nextGeo = CoverageMapModel.geoJson(items: parent.items, selectedIds: parent.selectedIds)
+            if nextGeo != lastGeoJson {
+                lastGeoJson = nextGeo
+                "coverage_areas".withCString { srcCStr in
+                    nextGeo.withCString { jsonCStr in
+                        _ = maplibre_visionos_set_geojson_source(mapPtr, srcCStr, jsonCStr)
+                    }
                 }
             }
-            .mapStyle(.imagery(elevation: .realistic))
-            .mapControls { MapCompass() }
-            .onTapGesture { point in
-                guard let coordinate = proxy.convert(point, from: .local) else { return }
-                let hit = CoverageArea.hit(items.map(\.area), latitude: coordinate.latitude,
-                                           longitude: coordinate.longitude)
-                selection = hit == selection ? nil : hit
+        }
+
+        func destroyMap() {
+            if let existing = mapPtr {
+                if let commandQueue, let fence = commandQueue.makeCommandBuffer() {
+                    fence.commit()
+                    fence.waitUntilCompleted()
+                }
+                maplibre_visionos_destroy(existing)
+                mapPtr = nil
+            }
+            commandQueue = nil
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            // Do not share gestures with parent SwiftUI List vertical scroll recognizer so
+            // dragging the globe feels responsive and never jumps the page.
+            otherGestureRecognizer.view === gestureRecognizer.view
+                && (gestureRecognizer is UIPinchGestureRecognizer || otherGestureRecognizer is UIPinchGestureRecognizer)
+        }
+
+        @objc private func handleTap(_ gr: UITapGestureRecognizer) {
+            guard gr.state == .ended, let mapPtr, let view = gr.view else { return }
+            lastInteractionMediaTime = CACurrentMediaTime()
+            let pt = gr.location(in: view)
+            var lat = 0.0
+            var lon = 0.0
+            var elev = 0.0
+            guard maplibre_visionos_screen_to_ground(mapPtr, Double(pt.x), Double(pt.y), &lat, &lon, &elev),
+                  lat.isFinite, lon.isFinite else {
+                return
+            }
+            guard let hit = CoverageArea.hit(parent.items.map(\.area), latitude: lat, longitude: lon) else {
+                return
+            }
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            if parent.selectedIds.contains(hit) {
+                parent.selectedIds.remove(hit)
+            } else {
+                parent.selectedIds.insert(hit)
+            }
+            syncHostState()
+        }
+
+        @objc private func handlePan(_ gr: UIPanGestureRecognizer) {
+            guard let mapPtr, let view = gr.view else { return }
+            lastInteractionMediaTime = CACurrentMediaTime()
+            let loc = gr.location(in: view)
+            switch gr.state {
+            case .began:
+                isGesturing = true
+                lastPanPoint = loc
+                var lat = 0.0
+                var lon = 0.0
+                var elev = 0.0
+                hasPanAnchor = maplibre_visionos_screen_to_ground(
+                    mapPtr, Double(loc.x), Double(loc.y), &lat, &lon, &elev
+                )
+                panAnchorLat = lat
+                panAnchorLon = lon
+                panAnchorElev = elev
+            case .changed:
+                var outLat = parent.camera.latitude
+                var outLon = parent.camera.longitude
+                var outBearing = 0.0
+                var moved = false
+                if hasPanAnchor {
+                    if maplibre_visionos_move_anchor_to_screen(
+                        mapPtr,
+                        panAnchorLat,
+                        panAnchorLon,
+                        panAnchorElev,
+                        Double(loc.x),
+                        Double(loc.y),
+                        parent.camera.zoom,
+                        0.0,
+                        0.0,
+                        true,
+                        &outLat,
+                        &outLon,
+                        &outBearing
+                    ) {
+                        parent.camera.latitude = outLat
+                        parent.camera.longitude = outLon
+                        moved = true
+                    } else {
+                        hasPanAnchor = false
+                    }
+                }
+                if !moved {
+                    if maplibre_visionos_drag_orbit(
+                        mapPtr,
+                        Double(lastPanPoint.x),
+                        Double(lastPanPoint.y),
+                        Double(loc.x),
+                        Double(loc.y),
+                        parent.camera.zoom,
+                        0.0,
+                        0.0,
+                        true,
+                        &outLat,
+                        &outLon,
+                        &outBearing
+                    ) {
+                        parent.camera.latitude = outLat
+                        parent.camera.longitude = outLon
+                    }
+                    var lat = 0.0
+                    var lon = 0.0
+                    var elev = 0.0
+                    if maplibre_visionos_screen_to_ground(
+                        mapPtr, Double(loc.x), Double(loc.y), &lat, &lon, &elev
+                    ) {
+                        hasPanAnchor = true
+                        panAnchorLat = lat
+                        panAnchorLon = lon
+                        panAnchorElev = elev
+                    }
+                }
+                lastPanPoint = loc
+            default:
+                hasPanAnchor = false
+                isGesturing = false
             }
         }
-        .onAppear { position = Self.camera(fitting: items.map(\.area)) }
-        .onChange(of: selection) { _, id in
-            guard let id, let area = items.first(where: { $0.id == id })?.area else { return }
-            withAnimation(.easeInOut(duration: 0.6)) { position = Self.camera(fitting: [area], minimum: 1_500_000) }
-        }
-    }
 
-    private var outlines: [PadCoverageOutline] {
-        items.flatMap { item in
-            item.area.boxes.enumerated().map { index, box in
-                PadCoverageOutline(
-                    id: "\(item.id)#\(index)",
-                    coordinates: box.ring().map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) },
-                    state: item.state,
-                    selected: item.id == selection
+        @objc private func handlePinch(_ gr: UIPinchGestureRecognizer) {
+            lastInteractionMediaTime = CACurrentMediaTime()
+            switch gr.state {
+            case .began:
+                isGesturing = true
+                pinchStartZoom = parent.camera.zoom
+            case .changed:
+                let nextZoom = pinchStartZoom + log2(max(Double(gr.scale), 0.1))
+                parent.camera.zoom = min(max(nextZoom, 0.5), 8.5)
+            default:
+                isGesturing = false
+            }
+        }
+
+        func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+
+        func draw(in view: MTKView) {
+            ensureMapConfigured(for: view)
+            guard let mapPtr else { return }
+            let nowMedia = CACurrentMediaTime()
+            let needsRedraw = maplibre_visionos_needs_redraw(mapPtr)
+            let stateChanged = lastRenderedMapPtr != mapPtr
+                || lastRenderedCamera != parent.camera
+                || lastRenderedGeoJson != lastGeoJson
+            let settleWindow = (nowMedia - lastInteractionMediaTime) < 0.35
+
+            let shouldRender = isGesturing || stateChanged || needsRedraw || settleWindow
+            let desiredFps = shouldRender ? 60 : 4
+            if view.preferredFramesPerSecond != desiredFps {
+                view.preferredFramesPerSecond = desiredFps
+            }
+            guard shouldRender else { return }
+
+            let elapsed = max(nowMedia - startMediaTime, 0.0)
+            guard let rawTex = maplibre_visionos_render_orbit(
+                mapPtr,
+                parent.camera.latitude,
+                parent.camera.longitude,
+                parent.camera.zoom,
+                0.0,
+                0.0,
+                0.0,
+                elapsed
+            ),
+                  let srcTex = Unmanaged<AnyObject>.fromOpaque(rawTex).takeUnretainedValue() as? MTLTexture,
+                  let commandQueue,
+                  let drawable = view.currentDrawable,
+                  let cmdBuf = commandQueue.makeCommandBuffer(),
+                  let blit = cmdBuf.makeBlitCommandEncoder() else {
+                return
+            }
+
+            let dstTex = drawable.texture
+            let copyW = min(srcTex.width, dstTex.width)
+            let copyH = min(srcTex.height, dstTex.height)
+            if copyW > 0, copyH > 0 {
+                blit.copy(
+                    from: srcTex,
+                    sourceSlice: 0,
+                    sourceLevel: 0,
+                    sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                    sourceSize: MTLSize(width: copyW, height: copyH, depth: 1),
+                    to: dstTex,
+                    destinationSlice: 0,
+                    destinationLevel: 0,
+                    destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0)
                 )
             }
+            blit.endEncoding()
+            cmdBuf.present(drawable)
+            cmdBuf.commit()
+
+            lastRenderedMapPtr = mapPtr
+            lastRenderedCamera = parent.camera
+            lastRenderedGeoJson = lastGeoJson
         }
-        // Selected last, so its outline draws over its neighbours'.
-        .sorted { !$0.selected && $1.selected }
-    }
 
-    /// A camera looking straight down on the areas from far enough away to see all of them; a
-    /// world-wide set shows the whole globe.
-    static func camera(fitting areas: [CoverageArea], minimum: Double = 800_000) -> MapCameraPosition {
-        guard let frame = CoverageArea.frame(of: areas.flatMap(\.boxes)) else { return .automatic }
-        let center = CLLocationCoordinate2D(latitude: frame.latitude, longitude: frame.longitude)
-        let spanDegrees = max(frame.longitudeSpan, frame.latitudeSpan * 1.4)
-        let distance = min(max(spanDegrees * 111_000 * 2.4, minimum), 26_000_000)
-        return .camera(MapCamera(centerCoordinate: center, distance: distance, heading: 0, pitch: 0))
+        private func ensureMapConfigured(for view: MTKView) {
+            let bounds = view.bounds.size
+            let rawScale = view.window?.screen.scale ?? view.traitCollection.displayScale
+            let scale = min(max(rawScale > 0 ? rawScale : 2.0, 1.0), 2.0)
+            let w = UInt32(max(((bounds.width > 32 ? bounds.width : 640.0) * scale).rounded(), 240))
+            let h = UInt32(max(((bounds.height > 32 ? bounds.height : 380.0) * scale).rounded(), 160))
+
+            if let existing = mapPtr,
+               abs(Int(w) - Int(mapPixelWidth)) <= 16,
+               abs(Int(h) - Int(mapPixelHeight)) <= 16 {
+                syncHostState()
+                let boundsW = Double(max(bounds.width, 240.0))
+                maplibre_visionos_set_pixel_ratio(existing, min(max(Double(w) / boundsW, 1.0), 3.0))
+                return
+            }
+
+            destroyMap()
+
+            let geoJson = CoverageMapModel.geoJson(items: parent.items, selectedIds: parent.selectedIds)
+            let proxyCfg = CoverageProxyBootstrap.basemapAndGlyphConfig()
+            let styleJson = CoverageMapModel.buildStyleJson(
+                basemapTileUrl: proxyCfg.tileUrl,
+                basemapMaxZoom: proxyCfg.maxZoom,
+                glyphsUrl: proxyCfg.glyphsUrl,
+                initialGeoJson: geoJson,
+                includeLabels: true
+            )
+            let cacheUrl = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            let cachePath = cacheUrl?.appendingPathComponent("maplibre-coverage-cache").path
+                ?? NSTemporaryDirectory()
+            try? FileManager.default.createDirectory(atPath: cachePath, withIntermediateDirectories: true)
+
+            guard let created = styleJson.withCString({ styleCStr in
+                cachePath.withCString { cacheCStr in
+                    maplibre_visionos_create(styleCStr, w, h, cacheCStr)
+                }
+            }) else {
+                return
+            }
+            maplibre_visionos_set_opaque_environment(created, true)
+            let boundsW = Double(max(bounds.width, 240.0))
+            maplibre_visionos_set_pixel_ratio(created, min(max(Double(w) / boundsW, 1.0), 3.0))
+
+            if let rawQueue = maplibre_visionos_command_queue(created),
+               let mtlQueue = Unmanaged<AnyObject>.fromOpaque(rawQueue).takeUnretainedValue() as? MTLCommandQueue {
+                self.commandQueue = mtlQueue
+                view.device = mtlQueue.device
+                view.drawableSize = CGSize(width: Int(w), height: Int(h))
+            }
+            self.mapPtr = created
+            self.mapPixelWidth = w
+            self.mapPixelHeight = h
+            self.lastGeoJson = geoJson
+            self.lastRenderedGeoJson = ""
+            self.lastRenderedMapPtr = nil
+            self.lastInteractionMediaTime = CACurrentMediaTime()
+        }
     }
 }
 
-private struct PadCoverageOutline: Identifiable {
-    let id: String
-    let coordinates: [CLLocationCoordinate2D]
-    let state: PadCoverageState
-    let selected: Bool
-}
-
-/// A small still map of where items are, for a list row. Shows `fallback` until the map is
-/// drawn, and when the items say nothing about where they are.
+/// A small `maplibre-rs` globe still of where items are, for a list row. Shows `fallback` until
+/// rendered offline on the shared Metal snapshotter, and when items say nothing about where they are.
 struct PadCoverageThumbnail<Fallback: View>: View {
     let items: [PadCoverageItem]
     @ViewBuilder let fallback: () -> Fallback
     @State private var image: UIImage?
-    @Environment(\.displayScale) private var scale
 
     private static var size: CGSize { CGSize(width: 54, height: 38) }
 
@@ -125,44 +591,184 @@ struct PadCoverageThumbnail<Fallback: View>: View {
         }
         .task(id: items) {
             let telling = items.count == 1 || CoverageArea.distinguish(items.map(\.area))
-            image = telling && items.contains(where: { $0.area.isLocalized })
-                ? await Self.render(items.filter(\.area.isLocalized), scale: scale)
-                : nil
+            guard telling && items.contains(where: { $0.area.isLocalized }) else {
+                image = nil
+                return
+            }
+            image = await MaplibreCoverageThumbnailRenderer.shared.snapshot(items: items.filter(\.area.isLocalized))
+        }
+    }
+}
+
+/// Shared offscreen `maplibre-rs` thumbnail renderer using one tiny `108×76` globe map and a
+/// serial Metal queue.
+private final class MaplibreCoverageThumbnailRenderer: @unchecked Sendable {
+    static let shared = MaplibreCoverageThumbnailRenderer()
+
+    private static let pixelWidth = 108
+    private static let pixelHeight = 76
+    private static let maxCacheEntries = 64
+
+    private let serialQueue = DispatchQueue(label: "com.sokolysystems.coverage.thumbnail", qos: .utility)
+    private var mapPtr: OpaquePointer?
+    private var commandQueue: MTLCommandQueue?
+    private var cache: [[PadCoverageItem]: UIImage] = [:]
+    private var cacheOrder: [[PadCoverageItem]] = []
+
+    func snapshot(items: [PadCoverageItem]) async -> UIImage? {
+        guard !items.isEmpty else { return nil }
+        return await withCheckedContinuation { continuation in
+            serialQueue.async {
+                let image = self.renderSync(items: items)
+                continuation.resume(returning: image)
+            }
         }
     }
 
-    private static func render(_ items: [PadCoverageItem], scale: CGFloat) async -> UIImage? {
-        guard let frame = CoverageArea.frame(of: items.flatMap(\.area.boxes)) else { return nil }
-        let options = MKMapSnapshotter.Options()
-        options.region = MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: frame.latitude, longitude: frame.longitude),
-            span: MKCoordinateSpan(latitudeDelta: min(frame.latitudeSpan * 1.3 + 2, 170),
-                                   longitudeDelta: min(frame.longitudeSpan * 1.3 + 2, 359))
-        )
-        options.size = size
-        options.scale = scale
-        options.mapType = .mutedStandard
-        options.pointOfInterestFilter = .excludingAll
-        options.traitCollection = UITraitCollection(userInterfaceStyle: .dark)
-        guard let snapshot = try? await MKMapSnapshotter(options: options).start() else { return nil }
-        return UIGraphicsImageRenderer(size: size).image { context in
-            snapshot.image.draw(at: .zero)
-            for item in items {
-                for box in item.area.boxes {
-                    let path = UIBezierPath()
-                    for (index, point) in box.ring().enumerated() {
-                        let p = snapshot.point(for: CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude))
-                        if index == 0 { path.move(to: p) } else { path.addLine(to: p) }
-                    }
-                    path.close()
-                    UIColor(item.state.fill).setFill()
-                    path.fill()
-                    UIColor(item.state.stroke).setStroke()
-                    path.lineWidth = 1 / max(scale, 1) * 1.5
-                    path.stroke()
-                }
-            }
-            _ = context
+    private func renderSync(items: [PadCoverageItem]) -> UIImage? {
+        if let cached = cache[items] {
+            return cached
         }
+        guard ensureMap(), let mapPtr, let commandQueue else {
+            return nil
+        }
+
+        let geoJson = CoverageMapModel.geoJson(items: items, selectedIds: [])
+        _ = "coverage_areas".withCString { srcCStr in
+            geoJson.withCString { jsonCStr in
+                maplibre_visionos_set_geojson_source(mapPtr, srcCStr, jsonCStr)
+            }
+        }
+
+        let cam = CoverageMapModel.orbitCamera(
+            fitting: items.map(\.area),
+            minZoom: 0.4,
+            maxZoom: 5.5,
+            zoomBias: -1.1
+        )
+
+        var lastTexPtr: UnsafeRawPointer?
+        for frame in 0..<18 {
+            lastTexPtr = maplibre_visionos_render_orbit(
+                mapPtr,
+                cam.latitude,
+                cam.longitude,
+                cam.zoom,
+                0.0,
+                0.0,
+                0.0,
+                Double(frame) * 0.016
+            )
+            if frame >= 3 && !maplibre_visionos_needs_redraw(mapPtr) {
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.008)
+        }
+        guard let lastTexPtr,
+              let srcTex = Unmanaged<AnyObject>.fromOpaque(lastTexPtr).takeUnretainedValue() as? MTLTexture else {
+            return nil
+        }
+        guard let image = readbackTexture(srcTex, commandQueue: commandQueue) else {
+            return nil
+        }
+
+        if cache.count >= Self.maxCacheEntries, let oldest = cacheOrder.first {
+            cacheOrder.removeFirst()
+            cache.removeValue(forKey: oldest)
+        }
+        cache[items] = image
+        cacheOrder.append(items)
+        return image
+    }
+
+    private func ensureMap() -> Bool {
+        if mapPtr != nil && commandQueue != nil {
+            return true
+        }
+        let proxyCfg = CoverageProxyBootstrap.basemapAndGlyphConfig()
+        let styleJson = CoverageMapModel.buildStyleJson(
+            basemapTileUrl: proxyCfg.tileUrl,
+            basemapMaxZoom: proxyCfg.maxZoom,
+            glyphsUrl: proxyCfg.glyphsUrl,
+            initialGeoJson: "{\"type\":\"FeatureCollection\",\"features\":[]}",
+            includeLabels: false
+        )
+        let cacheUrl = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        let cachePath = cacheUrl?.appendingPathComponent("maplibre-coverage-thumb-cache").path
+            ?? NSTemporaryDirectory()
+        try? FileManager.default.createDirectory(atPath: cachePath, withIntermediateDirectories: true)
+
+        guard let created = styleJson.withCString({ styleCStr in
+            cachePath.withCString { cacheCStr in
+                maplibre_visionos_create(
+                    styleCStr,
+                    UInt32(Self.pixelWidth),
+                    UInt32(Self.pixelHeight),
+                    cacheCStr
+                )
+            }
+        }) else {
+            return false
+        }
+        maplibre_visionos_set_opaque_environment(created, true)
+        maplibre_visionos_set_pixel_ratio(created, 2.0)
+
+        guard let rawQueue = maplibre_visionos_command_queue(created),
+              let mtlQueue = Unmanaged<AnyObject>.fromOpaque(rawQueue).takeUnretainedValue() as? MTLCommandQueue else {
+            maplibre_visionos_destroy(created)
+            return false
+        }
+        self.mapPtr = created
+        self.commandQueue = mtlQueue
+        return true
+    }
+
+    private func readbackTexture(_ srcTex: MTLTexture, commandQueue: MTLCommandQueue) -> UIImage? {
+        let width = min(srcTex.width, Self.pixelWidth)
+        let height = min(srcTex.height, Self.pixelHeight)
+        guard width > 0, height > 0 else { return nil }
+        let alignedBytesPerRow = ((width * 4 + 255) / 256) * 256
+        let byteCount = alignedBytesPerRow * height
+        guard let staging = commandQueue.device.makeBuffer(length: byteCount, options: .storageModeShared),
+              let cmdBuf = commandQueue.makeCommandBuffer(),
+              let blit = cmdBuf.makeBlitCommandEncoder() else {
+            return nil
+        }
+        blit.copy(
+            from: srcTex,
+            sourceSlice: 0,
+            sourceLevel: 0,
+            sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+            sourceSize: MTLSize(width: width, height: height, depth: 1),
+            to: staging,
+            destinationOffset: 0,
+            destinationBytesPerRow: alignedBytesPerRow,
+            destinationBytesPerImage: byteCount
+        )
+        blit.endEncoding()
+        cmdBuf.commit()
+        cmdBuf.waitUntilCompleted()
+
+        let data = Data(bytes: staging.contents(), count: byteCount)
+        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
+        let bitmapInfo = CGBitmapInfo(
+            rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        )
+        guard let cgImage = CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: alignedBytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: bitmapInfo,
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        ) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage, scale: 2.0, orientation: .up)
     }
 }
