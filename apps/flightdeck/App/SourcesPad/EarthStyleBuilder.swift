@@ -2007,70 +2007,109 @@ enum EarthStyleBuilder {
             out.append(magRoseLayer)
         }
 
-        var rotatedLayer: [String: Any] = [
-            "id": "aero-point-map-aligned",
-            "type": "symbol",
-            "source": sourceName,
-            "minzoom": 3.5,
-            "filter": [
-                "all",
-                ["has", "icon_id"],
-                ["==", ["get", "map_aligned"], true],
-                ["!=", ["get", "use_true_runway"], true],
-            ],
-            "layout": [
-                "icon-image": ["get", "icon_id"],
-                "icon-size": [
-                    "interpolate", ["linear"], ["zoom"],
-                    4.0, Double(scaleProfile.aeroIconZ4),
-                    7.0, Double(scaleProfile.aeroIconZ7),
-                    10.0, Double(scaleProfile.aeroIconZ10),
-                    13.0, Double(scaleProfile.aeroIconZ13),
-                ],
-                "icon-rotation-alignment": "map",
-                "icon-pitch-alignment": "viewport",
-                "icon-allow-overlap": true,
-                "icon-ignore-placement": true,
-            ],
-            "paint": [
-                "icon-opacity": ["interpolate", ["linear"], ["zoom"], 3.5, 0.0, 4.1, iconAlpha],
-            ],
+        let perspectiveMeta: [String: Any] = [
+            "maplibre-rs:perspective-density": true,
         ]
-        var uprightLayer: [String: Any] = [
-            "id": "aero-point-symbol-upright",
-            "type": "symbol",
-            "source": sourceName,
-            "minzoom": 3.5,
-            "filter": [
-                "all",
-                ["has", "icon_id"],
-                ["!=", ["get", "map_aligned"], true],
-                ["!=", ["get", "use_true_runway"], true],
-            ],
-            "layout": [
-                "icon-image": ["get", "icon_id"],
-                "icon-size": [
-                    "interpolate", ["linear"], ["zoom"],
-                    4.0, Double(scaleProfile.aeroIconZ4),
-                    7.0, Double(scaleProfile.aeroIconZ7),
-                    10.0, Double(scaleProfile.aeroIconZ10),
-                    13.0, Double(scaleProfile.aeroIconZ13),
-                ],
-                "icon-rotation-alignment": "viewport",
-                "icon-pitch-alignment": "viewport",
-                "icon-allow-overlap": true,
-                "icon-ignore-placement": true,
-            ],
-            "paint": [
-                "icon-opacity": ["interpolate", ["linear"], ["zoom"], 3.5, 0.0, 4.1, iconAlpha],
-            ],
+        let sortKeyExpr: [Any] = ["coalesce", ["get", "priority"], 500]
+        let iconSizeExpr: [Any] = [
+            "interpolate", ["linear"], ["zoom"],
+            4.0, Double(scaleProfile.aeroIconZ4),
+            7.0, Double(scaleProfile.aeroIconZ7),
+            10.0, Double(scaleProfile.aeroIconZ10),
+            13.0, Double(scaleProfile.aeroIconZ13),
         ]
-        if let sourceLayer, !sourceLayer.isEmpty {
-            rotatedLayer["source-layer"] = sourceLayer
-            uprightLayer["source-layer"] = sourceLayer
+
+        let majorFilter: [Any] = [
+            "any",
+            ["!=", ["get", "kind"], "airport"],
+            ["<=", ["coalesce", ["get", "tier"], 2], 2],
+        ]
+        let localFilter: [Any] = [
+            "all",
+            ["==", ["get", "kind"], "airport"],
+            ["==", ["get", "tier"], 3],
+        ]
+        let minorFilter: [Any] = [
+            "all",
+            ["in", ["get", "kind"], ["literal", ["airport", "heliport", "seaplane"]]],
+            [">=", ["coalesce", ["get", "tier"], 4], 4],
+        ]
+
+        struct TierSpec {
+            let suffix: String
+            let minZoom: Double
+            let fadeStart: Double
+            let fadeEnd: Double
+            let extraFilter: [Any]
         }
-        out.append(rotatedLayer)
-        out.append(uprightLayer)
+        let tiers: [TierSpec] = [
+            TierSpec(suffix: "major", minZoom: 2.0, fadeStart: 3.5, fadeEnd: 4.1, extraFilter: majorFilter),
+            TierSpec(suffix: "local", minZoom: 6.5, fadeStart: 6.5, fadeEnd: 7.0, extraFilter: localFilter),
+            TierSpec(suffix: "minor", minZoom: 8.2, fadeStart: 8.2, fadeEnd: 8.7, extraFilter: minorFilter),
+        ]
+
+        for tier in tiers {
+            var rotatedLayer: [String: Any] = [
+                "id": "aero-point-map-aligned-\(tier.suffix)",
+                "type": "symbol",
+                "source": sourceName,
+                "minzoom": tier.minZoom,
+                "metadata": perspectiveMeta,
+                "filter": [
+                    "all",
+                    ["has", "icon_id"],
+                    ["==", ["get", "map_aligned"], true],
+                    ["!=", ["get", "use_true_runway"], true],
+                    tier.extraFilter,
+                ],
+                "layout": [
+                    "symbol-sort-key": sortKeyExpr,
+                    "icon-image": ["get", "icon_id"],
+                    "icon-size": iconSizeExpr,
+                    "icon-rotation-alignment": "map",
+                    "icon-pitch-alignment": "viewport",
+                    "icon-allow-overlap": false,
+                    "icon-ignore-placement": false,
+                    "icon-padding": 3.5,
+                ],
+                "paint": [
+                    "icon-opacity": ["interpolate", ["linear"], ["zoom"], tier.fadeStart, 0.0, tier.fadeEnd, iconAlpha],
+                ],
+            ]
+            var uprightLayer: [String: Any] = [
+                "id": "aero-point-symbol-upright-\(tier.suffix)",
+                "type": "symbol",
+                "source": sourceName,
+                "minzoom": tier.minZoom,
+                "metadata": perspectiveMeta,
+                "filter": [
+                    "all",
+                    ["has", "icon_id"],
+                    ["!=", ["get", "map_aligned"], true],
+                    ["!=", ["get", "use_true_runway"], true],
+                    tier.extraFilter,
+                ],
+                "layout": [
+                    "symbol-sort-key": sortKeyExpr,
+                    "icon-image": ["get", "icon_id"],
+                    "icon-size": iconSizeExpr,
+                    "icon-rotation-alignment": "viewport",
+                    "icon-pitch-alignment": "viewport",
+                    "icon-allow-overlap": false,
+                    "icon-ignore-placement": false,
+                    "icon-padding": 3.5,
+                ],
+                "paint": [
+                    "icon-opacity": ["interpolate", ["linear"], ["zoom"], tier.fadeStart, 0.0, tier.fadeEnd, iconAlpha],
+                ],
+            ]
+            if let sourceLayer, !sourceLayer.isEmpty {
+                rotatedLayer["source-layer"] = sourceLayer
+                uprightLayer["source-layer"] = sourceLayer
+            }
+            out.append(rotatedLayer)
+            out.append(uprightLayer)
+        }
         return out
     }
 
@@ -2128,8 +2167,12 @@ enum EarthStyleBuilder {
             "type": "symbol",
             "source": sourceName,
             "minzoom": aptIdentMinZoom,
+            "metadata": [
+                "maplibre-rs:perspective-density": true,
+            ],
             "filter": airportKinds,
             "layout": [
+                "symbol-sort-key": ["coalesce", ["get", "priority"], 500],
                 "text-field": ["get", "ident"],
                 "text-font": ["Noto Sans Bold"],
                 "text-size": [
@@ -2140,11 +2183,11 @@ enum EarthStyleBuilder {
                 ],
                 "text-anchor": "bottom",
                 "text-offset": [0, -0.85],
-                "text-padding": 2,
+                "text-padding": 3.0,
                 "text-rotation-alignment": "viewport",
                 "text-pitch-alignment": "viewport",
-                "text-allow-overlap": true,
-                "text-ignore-placement": true,
+                "text-allow-overlap": false,
+                "text-ignore-placement": false,
             ],
             "paint": [
                 "text-color": identColor,

@@ -2416,6 +2416,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                     centerLatDeg: centerLat,
                     centerLonDeg: centerLon,
                     zoom: bboxZoom,
+                    pitchDeg: parent.orbit.pitchDeg,
                     viewport: viewport
                 )
             }
@@ -2469,6 +2470,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                     centerLatDeg: refLat,
                     centerLonDeg: refLon,
                     zoom: bboxZoom,
+                    pitchDeg: parent.orbit.pitchDeg,
                     viewport: viewport
                 )
             }
@@ -2639,6 +2641,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 centerLatDeg: refLat,
                 centerLonDeg: refLon,
                 zoom: zoom,
+                pitchDeg: parent.orbit.pitchDeg,
                 viewport: viewport
             )
             let spanLat = max(bbox.maxLat - bbox.minLat, 0.5)
@@ -2698,11 +2701,13 @@ struct MaplibreMetalView: UIViewRepresentable {
             centerLatDeg: Double,
             centerLonDeg: Double,
             zoom: Double,
+            pitchDeg: Double = 0.0,
             viewport: CGSize
         ) -> (minLat: Double, minLon: Double, maxLat: Double, maxLon: Double) {
             let clampedZoom = min(max(zoom, 0.5), 16.0)
             let degPerPx = 360.0 / (512.0 * pow(2.0, clampedZoom))
-            let diagRadiusPx = hypot(max(Double(viewport.width), 640.0), max(Double(viewport.height), 480.0)) * 1.35
+            let pitchStretch = 1.0 / max(cos(pitchDeg * .pi / 180.0), 0.22)
+            let diagRadiusPx = hypot(max(Double(viewport.width), 640.0), max(Double(viewport.height), 480.0)) * 1.35 * pitchStretch
             let cosLat = max(cos(centerLatDeg * .pi / 180.0), 0.22)
             let spanLat = min(max(diagRadiusPx * degPerPx, 0.35), 75.0)
             let spanLon = min(max((diagRadiusPx * degPerPx) / cosLat, 0.40), 178.0)
