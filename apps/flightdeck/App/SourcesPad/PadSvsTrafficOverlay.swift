@@ -265,7 +265,8 @@ final class PadTrafficOverlayUIView: UIView {
             pitchDeg: effOrbit.pitchDeg,
             bearingDeg: effOrbit.bearingDeg,
             centerElevationM: effOrbit.centerElevationMeters,
-            bodyRadiusM: snapshot.bodyRadiusM
+            bodyRadiusM: snapshot.bodyRadiusM,
+            globePose: effOrbit.globePose
         )
         let groundRefM = max(effOrbit.centerElevationMeters, 0.0)
 
@@ -416,7 +417,8 @@ final class PadTrafficOverlayUIView: UIView {
             pitchDeg: clampedPitch,
             bearingDeg: effOrbit.bearingDeg,
             centerElevationM: effOrbit.centerElevationMeters,
-            bodyRadiusM: snapshot.bodyRadiusM
+            bodyRadiusM: snapshot.bodyRadiusM,
+            globePose: effOrbit.globePose
         )
         let groundRefM = max(effOrbit.centerElevationMeters, 0.0)
 
@@ -1398,6 +1400,8 @@ struct GlobeOrbitProjector {
     let centerLonRad: Double
     let bearingRad: Double
     let pitchRad: Double
+    let globeOrient: simd_quatd?
+    let globeTarget: SIMD3<Double>
     let horizonNormal: SIMD3<Double>
     let horizonOffset: Double
 
@@ -1413,14 +1417,12 @@ struct GlobeOrbitProjector {
         pitchDeg: Double,
         bearingDeg: Double,
         centerElevationM: Double,
-        bodyRadiusM: Double
+        bodyRadiusM: Double,
+        globePose: GlobeCameraPose? = nil
     ) {
         self.width = max(Double(viewport.width), 1.0)
         self.height = max(Double(viewport.height), 1.0)
         self.bodyRadiusM = max(bodyRadiusM, 1_000.0)
-        let clampedLat = min(abs(centerLatDeg), Self.mercatorLatLimit)
-        let parallelScale = max(cos(clampedLat * .pi / 180.0), 1e-4)
-        self.radiusPx = (512.0 * pow(2.0, zoom)) / (2.0 * .pi * parallelScale)
         self.targetScale = max(1.0 + centerElevationM / self.bodyRadiusM, 0.5)
         self.cameraDistance = 1.5 * self.height
         self.centerLatRad = centerLatDeg * .pi / 180.0
@@ -1428,17 +1430,43 @@ struct GlobeOrbitProjector {
         self.bearingRad = bearingDeg * .pi / 180.0
         self.pitchRad = pitchDeg * .pi / 180.0
 
-        // Eye position in unit-sphere space for horizon occlusion (`GlobeCameraState::camera_position`).
-        var eye = SIMD3<Double>(0.0, 0.0, self.cameraDistance / max(self.radiusPx, 1e-6))
-        eye = Self.rotX(eye, self.pitchRad)
-        eye = Self.rotZ(eye, -self.bearingRad)
-        eye.z += self.targetScale
-        eye = Self.rotX(eye, -self.centerLatRad)
-        eye = Self.rotY(eye, self.centerLonRad)
-        let dist = max(simd_length(eye), 1.0001)
-        let clipR = min(self.targetScale, 1.0)
-        self.horizonNormal = eye / dist
-        self.horizonOffset = -(clipR * clipR) / dist
+        if let pose = globePose, pose.distanceMeters.isFinite, pose.distanceMeters > 0.0 {
+            let distRadii = pose.distanceMeters / self.bodyRadiusM
+            self.radiusPx = self.cameraDistance / max(distRadii, 1e-6)
+            let q = simd_normalize(simd_quatd(
+                ix: pose.orientX,
+                iy: pose.orientY,
+                iz: pose.orientZ,
+                r: pose.orientW
+            ))
+            let t = simd_normalize(SIMD3<Double>(pose.targetX, pose.targetY, pose.targetZ))
+            self.globeOrient = q
+            self.globeTarget = t
+            let eyeOffset = q.inverse.act(SIMD3<Double>(0.0, 0.0, distRadii))
+            let eye = t * self.targetScale + eyeOffset
+            let dist = max(simd_length(eye), 1.0001)
+            let clipR = min(self.targetScale, 1.0)
+            self.horizonNormal = eye / dist
+            self.horizonOffset = -(clipR * clipR) / dist
+        } else {
+            let clampedLat = min(abs(centerLatDeg), Self.mercatorLatLimit)
+            let parallelScale = max(cos(clampedLat * .pi / 180.0), 1e-4)
+            self.radiusPx = (512.0 * pow(2.0, zoom)) / (2.0 * .pi * parallelScale)
+            self.globeOrient = nil
+            self.globeTarget = .zero
+
+            // Eye position in unit-sphere space for horizon occlusion (`GlobeCameraState::camera_position`).
+            var eye = SIMD3<Double>(0.0, 0.0, self.cameraDistance / max(self.radiusPx, 1e-6))
+            eye = Self.rotX(eye, self.pitchRad)
+            eye = Self.rotZ(eye, -self.bearingRad)
+            eye.z += self.targetScale
+            eye = Self.rotX(eye, -self.centerLatRad)
+            eye = Self.rotY(eye, self.centerLonRad)
+            let dist = max(simd_length(eye), 1.0001)
+            let clipR = min(self.targetScale, 1.0)
+            self.horizonNormal = eye / dist
+            self.horizonOffset = -(clipR * clipR) / dist
+        }
     }
 
     func project(
@@ -1456,13 +1484,20 @@ struct GlobeOrbitProjector {
         }
 
         let elevScale = max(1.0 + elevationM / bodyRadiusM, 0.2)
-        var v = surface * (elevScale * radiusPx)
-        v = Self.rotY(v, -centerLonRad)
-        v = Self.rotX(v, centerLatRad)
-        v.z -= radiusPx * targetScale
-        v = Self.rotZ(v, bearingRad)
-        v = Self.rotX(v, -pitchRad)
-        v.z -= cameraDistance
+        var v: SIMD3<Double>
+        if let q = globeOrient {
+            let u = surface * (elevScale * radiusPx) - globeTarget * (targetScale * radiusPx)
+            v = q.act(u)
+            v.z -= cameraDistance
+        } else {
+            v = surface * (elevScale * radiusPx)
+            v = Self.rotY(v, -centerLonRad)
+            v = Self.rotX(v, centerLatRad)
+            v.z -= radiusPx * targetScale
+            v = Self.rotZ(v, bearingRad)
+            v = Self.rotX(v, -pitchRad)
+            v.z -= cameraDistance
+        }
 
         let negZ = -v.z
         guard negZ > 0.5 else { return nil }

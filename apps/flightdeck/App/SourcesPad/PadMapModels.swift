@@ -330,6 +330,54 @@ struct PadLayerConfiguration: Equatable {
     }
 }
 
+/// Singularity-free `SO(3)` free-globe camera pose shared directly with `maplibre_visionos`,
+/// eliminating Mercator polar zoom inflation and Euler bearing jumps across ±90° poles.
+struct GlobeCameraPose: Equatable {
+    var targetX: Double
+    var targetY: Double
+    var targetZ: Double
+    var targetElevationMeters: Double
+    var orientW: Double
+    var orientX: Double
+    var orientY: Double
+    var orientZ: Double
+    var distanceMeters: Double
+    var equatorialZoom: Double
+
+    init(cPose: MaplibreVisionOSGlobePose) {
+        self.targetX = cPose.target_x
+        self.targetY = cPose.target_y
+        self.targetZ = cPose.target_z
+        self.targetElevationMeters = cPose.target_elevation_meters
+        self.orientW = cPose.orient_w
+        self.orientX = cPose.orient_x
+        self.orientY = cPose.orient_y
+        self.orientZ = cPose.orient_z
+        self.distanceMeters = cPose.distance_meters
+        self.equatorialZoom = cPose.equatorial_zoom
+    }
+
+    func cStruct(orbit: OrbitCameraState) -> MaplibreVisionOSGlobePose {
+        MaplibreVisionOSGlobePose(
+            target_x: targetX,
+            target_y: targetY,
+            target_z: targetZ,
+            target_elevation_meters: targetElevationMeters,
+            orient_w: orientW,
+            orient_x: orientX,
+            orient_y: orientY,
+            orient_z: orientZ,
+            distance_meters: distanceMeters,
+            center_lat: orbit.latitude,
+            center_lon: orbit.longitude,
+            style_zoom: orbit.zoom,
+            pitch_deg: orbit.pitchDeg,
+            bearing_deg: orbit.bearingDeg,
+            equatorial_zoom: equatorialZoom
+        )
+    }
+}
+
 /// Orbital globe/map camera state supporting whole-globe deep space (`z0.5`) down to runway threshold (`z18`).
 struct OrbitCameraState: Equatable {
     var latitude: Double
@@ -338,9 +386,20 @@ struct OrbitCameraState: Equatable {
     var pitchDeg: Double
     var bearingDeg: Double
     var centerElevationMeters: Double = 0.0
+    var globePose: GlobeCameraPose? = nil
 
     var is3DPerspective: Bool {
         pitchDeg >= 12.0
+    }
+
+    /// Physical globe zoom invariant to latitude (equals Mercator `zoom` at the equator).
+    var equatorialZoom: Double {
+        if let eq = globePose?.equatorialZoom, eq.isFinite {
+            return eq
+        }
+        let clampedLat = min(abs(latitude), 85.051_128_779_806_59)
+        let parallel = max(cos(clampedLat * .pi / 180.0), 1e-4)
+        return zoom - log2(parallel)
     }
 
     static let wholeGlobeDefault = OrbitCameraState(

@@ -104,17 +104,20 @@ struct PadViewControlsCluster: View {
             Button {
                 if abs(orbit.bearingDeg) > 0.5 && followMode == .free {
                     orbit.bearingDeg = 0.0
+                    orbit.globePose = nil
                     northLocked = true
                 } else if followMode == .trackUp {
                     preferredFollowOrientation = .northUp
                     followMode = .northUp
                     northLocked = true
                     orbit.bearingDeg = 0.0
+                    orbit.globePose = nil
                     centerOrbitOnOwnshipIfValid()
                 } else {
                     preferredFollowOrientation = .trackUp
                     followMode = .trackUp
                     northLocked = false
+                    orbit.globePose = nil
                     applyTrackUpBearingFromOwnship()
                     centerOrbitOnOwnshipIfValid()
                 }
@@ -130,9 +133,11 @@ struct PadViewControlsCluster: View {
             Button {
                 if is3DPitched {
                     orbit.pitchDeg = 0.0
+                    orbit.globePose = nil
                 } else {
                     orbit.zoom = max(orbit.zoom, 6.5)
                     orbit.pitchDeg = 58.0
+                    orbit.globePose = nil
                 }
             } label: {
                 Text(is3DPitched ? "3D" : "2D")

@@ -249,15 +249,15 @@ fn zoom_policy(zoom: f64) -> ZoomPolicy {
     if zoom < 3.6 {
         ZoomPolicy::new(0, false, false, false, false, false, 0, 0, 40.0, 40.0)
     } else if zoom < 5.0 {
-        ZoomPolicy::new(t2, false, false, false, false, false, 2_400, 0, 34.0, 48.0)
+        ZoomPolicy::new(t2, false, false, false, false, false, 4_000, 0, 34.0, 48.0)
     } else if zoom < 6.5 {
-        ZoomPolicy::new(t2, false, true, false, false, false, 2_400, 1_200, 28.0, 40.0)
+        ZoomPolicy::new(t2, false, true, false, false, false, 4_000, 2_000, 28.0, 40.0)
     } else if zoom < 8.2 {
-        ZoomPolicy::new(t3, false, true, true, false, false, 2_400, 1_200, 22.0, 34.0)
+        ZoomPolicy::new(t3, false, true, true, false, false, 4_000, 2_000, 22.0, 34.0)
     } else if zoom < 9.8 {
-        ZoomPolicy::new(t4, zoom >= 9.0, true, true, true, false, 2_400, 1_200, 15.0, 26.0)
+        ZoomPolicy::new(t4, zoom >= 9.0, true, true, true, false, 4_000, 2_000, 15.0, 26.0)
     } else {
-        ZoomPolicy::new(t4, true, true, true, true, true, 2_400, 1_200, 10.0, 18.0)
+        ZoomPolicy::new(t4, true, true, true, true, true, 4_000, 2_000, 10.0, 18.0)
     }
 }
 

@@ -261,12 +261,23 @@ private struct MaplibreCoverageMetalView: UIViewRepresentable {
         private let startMediaTime: CFTimeInterval = CACurrentMediaTime()
 
         private var hasPanAnchor = false
+        private var panStartedOnGlobe = false
         private var panAnchorLat = 0.0
         private var panAnchorLon = 0.0
         private var panAnchorElev = 0.0
         private var lastPanPoint: CGPoint = .zero
-        private var pinchStartZoom = 1.4
+        private var lastPinchScale: CGFloat = 1.0
         private var isGesturing = false
+
+        private func applyGlobePose(_ cPose: MaplibreVisionOSGlobePose) {
+            parent.camera.latitude = cPose.center_lat
+            parent.camera.longitude = cPose.center_lon
+            parent.camera.zoom = cPose.style_zoom
+            parent.camera.pitchDeg = 0.0
+            parent.camera.bearingDeg = 0.0
+            parent.camera.centerElevationMeters = cPose.target_elevation_meters
+            parent.camera.globePose = GlobeCameraPose(cPose: cPose)
+        }
 
         init(parent: MaplibreCoverageMetalView) {
             self.parent = parent
@@ -372,70 +383,35 @@ private struct MaplibreCoverageMetalView: UIViewRepresentable {
                 hasPanAnchor = maplibre_visionos_screen_to_ground(
                     mapPtr, Double(loc.x), Double(loc.y), &lat, &lon, &elev
                 )
+                panStartedOnGlobe = hasPanAnchor
                 panAnchorLat = lat
                 panAnchorLon = lon
                 panAnchorElev = elev
             case .changed:
-                var outLat = parent.camera.latitude
-                var outLon = parent.camera.longitude
-                var outBearing = 0.0
-                var moved = false
-                if hasPanAnchor {
-                    if maplibre_visionos_move_anchor_to_screen(
-                        mapPtr,
-                        panAnchorLat,
-                        panAnchorLon,
-                        panAnchorElev,
-                        Double(loc.x),
-                        Double(loc.y),
-                        parent.camera.zoom,
-                        0.0,
-                        0.0,
-                        true,
-                        &outLat,
-                        &outLon,
-                        &outBearing
-                    ) {
-                        parent.camera.latitude = outLat
-                        parent.camera.longitude = outLon
-                        moved = true
-                    } else {
-                        hasPanAnchor = false
-                    }
-                }
-                if !moved {
-                    if maplibre_visionos_drag_orbit(
-                        mapPtr,
-                        Double(lastPanPoint.x),
-                        Double(lastPanPoint.y),
-                        Double(loc.x),
-                        Double(loc.y),
-                        parent.camera.zoom,
-                        0.0,
-                        0.0,
-                        true,
-                        &outLat,
-                        &outLon,
-                        &outBearing
-                    ) {
-                        parent.camera.latitude = outLat
-                        parent.camera.longitude = outLon
-                    }
-                    var lat = 0.0
-                    var lon = 0.0
-                    var elev = 0.0
-                    if maplibre_visionos_screen_to_ground(
-                        mapPtr, Double(loc.x), Double(loc.y), &lat, &lon, &elev
-                    ) {
-                        hasPanAnchor = true
-                        panAnchorLat = lat
-                        panAnchorLon = lon
-                        panAnchorElev = elev
-                    }
+                var outPose = MaplibreVisionOSGlobePose()
+                var anchorHeld = false
+                if maplibre_visionos_pan_globe(
+                    mapPtr,
+                    hasPanAnchor,
+                    panAnchorLat,
+                    panAnchorLon,
+                    panAnchorElev,
+                    Double(lastPanPoint.x),
+                    Double(lastPanPoint.y),
+                    Double(loc.x),
+                    Double(loc.y),
+                    true,
+                    panStartedOnGlobe,
+                    &outPose,
+                    &anchorHeld
+                ) {
+                    hasPanAnchor = anchorHeld
+                    applyGlobePose(outPose)
                 }
                 lastPanPoint = loc
             default:
                 hasPanAnchor = false
+                panStartedOnGlobe = false
                 isGesturing = false
             }
         }
@@ -445,9 +421,31 @@ private struct MaplibreCoverageMetalView: UIViewRepresentable {
             switch gr.state {
             case .began:
                 isGesturing = true
-                pinchStartZoom = parent.camera.zoom
+                lastPinchScale = max(gr.scale, 0.01)
             case .changed:
-                let nextZoom = pinchStartZoom + log2(max(Double(gr.scale), 0.1))
+                let curScale = max(gr.scale, 0.01)
+                let stepScale = Double(curScale / max(lastPinchScale, 0.01))
+                lastPinchScale = curScale
+                if let mapPtr, let view = gr.view {
+                    let mid = gr.location(in: view)
+                    var outPose = MaplibreVisionOSGlobePose()
+                    if maplibre_visionos_zoom_globe(
+                        mapPtr,
+                        Double(mid.x),
+                        Double(mid.y),
+                        stepScale,
+                        0.5,
+                        8.5,
+                        0.0,
+                        true,
+                        &outPose
+                    ) {
+                        applyGlobePose(outPose)
+                        return
+                    }
+                }
+                parent.camera.globePose = nil
+                let nextZoom = parent.camera.zoom + log2(max(stepScale, 0.05))
                 parent.camera.zoom = min(max(nextZoom, 0.5), 8.5)
             default:
                 isGesturing = false
@@ -475,16 +473,23 @@ private struct MaplibreCoverageMetalView: UIViewRepresentable {
             guard shouldRender else { return }
 
             let elapsed = max(nowMedia - startMediaTime, 0.0)
-            guard let rawTex = maplibre_visionos_render_orbit(
-                mapPtr,
-                parent.camera.latitude,
-                parent.camera.longitude,
-                parent.camera.zoom,
-                0.0,
-                0.0,
-                0.0,
-                elapsed
-            ),
+            let rawTexOpt: UnsafeRawPointer?
+            if let gPose = parent.camera.globePose {
+                var cPose = gPose.cStruct(orbit: parent.camera)
+                rawTexOpt = maplibre_visionos_render_globe_pose(mapPtr, &cPose, elapsed)
+            } else {
+                rawTexOpt = maplibre_visionos_render_orbit(
+                    mapPtr,
+                    parent.camera.latitude,
+                    parent.camera.longitude,
+                    parent.camera.zoom,
+                    0.0,
+                    0.0,
+                    0.0,
+                    elapsed
+                )
+            }
+            guard let rawTex = rawTexOpt,
                   let srcTex = Unmanaged<AnyObject>.fromOpaque(rawTex).takeUnretainedValue() as? MTLTexture,
                   let commandQueue,
                   let drawable = view.currentDrawable,
