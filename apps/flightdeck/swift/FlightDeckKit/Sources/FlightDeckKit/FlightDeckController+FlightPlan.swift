@@ -822,7 +822,7 @@ extension FlightDeckController {
                     lon2Deg: b.longitudeDeg,
                     radiusMeters: radiusM
                 ).distanceNauticalMiles
-                let steps = max(1, min(48, Int(ceil(legNm / 30.0))))
+                let steps = max(1, min(128, Int(ceil(legNm / 15.0))))
                 var coords: [[Double]] = []
                 coords.reserveCapacity(steps + 1)
                 let u1Lat = a.latitudeDeg * .pi / 180.0

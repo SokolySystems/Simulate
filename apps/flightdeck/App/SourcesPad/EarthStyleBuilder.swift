@@ -287,6 +287,7 @@ enum EarthStyleBuilder {
         sources["flight_plan_route"] = [
             "type": "geojson",
             "maxzoom": 16,
+            "tolerance": 0,
             "buffer": 128,
             "data": routeObj,
         ]
@@ -345,12 +346,9 @@ enum EarthStyleBuilder {
         for pack: InstalledAeroPack,
         terrain3D: Bool
     ) -> [String: Any] {
-        // 2D direct Retina (`terrain3D == false`): `tileSize: 128` maps `256px` chart tiles at `128 CSS pt`
-        // (exact 1:1 physical Retina pixels on 2x iPadOS displays directly to framebuffer).
-        // 3D terrain drape (`terrain3D == true`): `tileSize: 256` pairs with screen-resolution raster LOD
-        // to fetch `z_terrain + 2` native chart tiles matching each `2048x2048` Retina foreground drape
-        // texture without under-sampling when pitched.
-        let tileSize = terrain3D ? 256 : 128
+        // Use `tileSize: 128` across both 2D and 3D terrain drape so 256px chart tiles match
+        // 1:1 physical Retina pixels on 2x iPadOS displays and stay sharp when zoomed or pitched.
+        let tileSize = 128
         if let templateUrl = AeroChartTileProxy.shared.tileTemplateUrl(
             for: pack.authority,
             effectiveDate: pack.effectiveDate,
@@ -2059,6 +2057,7 @@ enum EarthStyleBuilder {
             "flight_plan_route": [
                 "type": "geojson",
                 "maxzoom": 16,
+                "tolerance": 0,
                 "buffer": 128,
                 "data": routeObj,
             ],
