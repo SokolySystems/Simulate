@@ -312,30 +312,59 @@ fn quantize_5(hdg_deg: u16) -> u16 {
 fn airport_tier_and_priority(
     kind: NavPointKind,
     apt: Option<&AirportRecord>,
-    flags_tuple: (bool, bool, bool, bool, bool),
+    flags_tuple: (bool, bool, bool, bool, bool, bool),
     longest_ft: i32,
 ) -> (u8, u16) {
-    let (towered, hard, has_fuel, is_private, over_8069) = flags_tuple;
+    let (towered, hard, has_fuel, is_private, over_8069, has_beacon) = flags_tuple;
     let tier = if is_private || kind == NavPointKind::Heliport {
         AerodromeTier::Tier4Minor as u8
     } else if let Some(a) = apt {
         a.tier as u8
     } else if towered && over_8069 {
         1
-    } else if hard && longest_ft >= 4400 {
+    } else if towered || (hard && longest_ft >= 4400) {
         2
     } else if hard {
         3
     } else {
         4
     };
-    let mut priority = u16::from(tier).saturating_mul(25);
-    if is_private {
-        priority = priority.saturating_add(40);
-    }
-    if has_fuel {
-        priority = priority.saturating_sub(4);
-    }
+    let priority = match tier {
+        1 => {
+            let len_penalty = 12_u16.saturating_sub((longest_ft.max(0) / 1000).min(12) as u16);
+            10_u16
+                .saturating_add(len_penalty)
+                .saturating_add(if has_fuel { 0 } else { 2 })
+        }
+        2 => {
+            let len_penalty = 10_u16.saturating_sub((longest_ft.max(0) / 800).min(10) as u16);
+            40_u16
+                .saturating_add(if towered { 0 } else { 12 })
+                .saturating_add(len_penalty)
+                .saturating_add(if has_fuel { 0 } else { 2 })
+        }
+        3 => {
+            let len_penalty = 12_u16.saturating_sub((longest_ft.max(0) / 400).min(12) as u16);
+            80_u16
+                .saturating_add(len_penalty)
+                .saturating_add(if has_fuel { 0 } else { 4 })
+                .saturating_add(if has_beacon { 0 } else { 2 })
+        }
+        _ => {
+            let base: u16 = if is_private {
+                180
+            } else if kind == NavPointKind::Heliport {
+                165
+            } else if kind == NavPointKind::SeaplaneBase {
+                155
+            } else {
+                130
+            };
+            let len_penalty = 12_u16.saturating_sub((longest_ft.max(0) / 400).min(12) as u16);
+            base.saturating_add(len_penalty)
+                .saturating_add(if has_fuel { 0 } else { 3 })
+        }
+    };
     (tier, priority)
 }
 
@@ -414,7 +443,7 @@ fn classify_airport_like(
     let (tier, priority) = airport_tier_and_priority(
         rec.kind,
         apt,
-        (towered, hard, has_fuel, is_private, over_8069),
+        (towered, hard, has_fuel, is_private, over_8069, has_beacon),
         longest_ft,
     );
     let tag_palette = if all_water { "apt_water" } else if towered { "apt_twr" } else { "apt_ntwr" };

@@ -494,10 +494,75 @@ enum EarthStyleBuilder {
             ))
         }
 
+        // 4c. Global ocean & country overview labels (`z0.8..7.0`) placed BELOW aeronautical layers so
+        // geographic labels never knock out airports or navaids in MapLibre's collision grid.
+        for var layer in rawLayers {
+            let id = (layer["id"] as? String) ?? ""
+            if id == "ocean-labels" {
+                layer["minzoom"] = 0.8
+                layer["maxzoom"] = 7.0
+                var layout = (layer["layout"] as? [String: Any]) ?? [:]
+                layout["text-allow-overlap"] = false
+                layout["text-ignore-placement"] = false
+                layout["text-padding"] = 18
+                layout["symbol-sort-key"] = ["coalesce", ["get", "rank"], 6]
+                layer["layout"] = layout
+                var paint = (layer["paint"] as? [String: Any]) ?? [:]
+                if isAeroDark {
+                    paint["text-color"] = "#4d7aa8"
+                    paint["text-halo-color"] = "#060d18"
+                }
+                paint["text-opacity"] = [
+                    "interpolate", ["linear"], ["zoom"],
+                    0.8, 0.0,
+                    1.3, 1.0,
+                    6.0, 1.0,
+                    6.8, 0.0,
+                ]
+                layer["paint"] = paint
+                out.append(layer)
+            } else if id == "country-labels" {
+                // Single continuous country-labels layer across z1.0..7.0 prevents the z3.2 hard swap flicker.
+                layer["minzoom"] = 1.0
+                layer["maxzoom"] = 7.0
+                layer["filter"] = [
+                    "all",
+                    ["==", ["get", "class"], "country"],
+                    ["<=", ["coalesce", ["get", "rank"], 4], 4],
+                ]
+                var layout = (layer["layout"] as? [String: Any]) ?? [:]
+                layout["text-allow-overlap"] = false
+                layout["text-ignore-placement"] = false
+                layout["text-padding"] = 12
+                layout["symbol-sort-key"] = ["coalesce", ["get", "rank"], 6]
+                layout["text-size"] = [
+                    "interpolate", ["linear"], ["zoom"],
+                    1.0, 10.5,
+                    3.5, 13.0,
+                    6.5, 14.5,
+                ]
+                layer["layout"] = layout
+                var paint = (layer["paint"] as? [String: Any]) ?? [:]
+                if isAeroDark {
+                    paint["text-color"] = "#94acc4"
+                    paint["text-halo-color"] = "#0a1019"
+                }
+                paint["text-opacity"] = [
+                    "interpolate", ["linear"], ["zoom"],
+                    1.0, 0.0,
+                    1.5, 1.0,
+                    6.0, 1.0,
+                    6.8, 0.0,
+                ]
+                layer["paint"] = paint
+                out.append(layer)
+            }
+        }
+
         // 5. Crisp vector IAC runways -> runway centerline/threshold details
         //    -> flight-plan leg segments & hollow focus rings
-        //    -> FAA/IAC airport, navaid & waypoint symbols (STRICTLY ABOVE leg segments)
-        //    -> ForeFlight-style crisp identifier & airport name labels (above route & symbols).
+        //    -> Stratified nav symbols & labels (lowest priority first -> major airports on top so
+        //       MapLibre's reverse-layer collision system places foreground major airports FIRST).
         let hasAeroWaypoints = config.aeroNavOverlay && resolvedPacks.waypoints != nil
         if hasAeroWaypoints {
             out.append(contentsOf: buildAeroIacRunwayStyleLayers(
@@ -525,13 +590,7 @@ enum EarthStyleBuilder {
             ))
         }
         if hasAeroWaypoints {
-            out.append(contentsOf: buildAeroNavPointSymbolLayers(
-                sourceName: "aero_nav_points",
-                sourceLayer: nil,
-                onPaperChart: chartRendered,
-                scaleProfile: scaleProfile
-            ))
-            out.append(contentsOf: buildAeroNavLabelStyleLayers(
+            out.append(contentsOf: buildAeroNavStratifiedLayers(
                 sourceName: "aero_nav_points",
                 sourceLayer: nil,
                 onPaperChart: chartRendered,
@@ -544,65 +603,6 @@ enum EarthStyleBuilder {
         }
 
         // 5b. Ownship & traffic are rendered synchronously at 60 Hz by `PadSvsTrafficOverlay`.
-
-        // 6. Global ocean & progressive country overview labels (`z1.0..6.5`) with overlap suppressed so zoomed-out views stay clean.
-        for var layer in rawLayers {
-            let id = (layer["id"] as? String) ?? ""
-            if id == "ocean-labels" {
-                var layout = (layer["layout"] as? [String: Any]) ?? [:]
-                layout["text-allow-overlap"] = false
-                layout["text-ignore-placement"] = false
-                layout["text-padding"] = 18
-                layer["layout"] = layout
-                if isAeroDark, var paint = layer["paint"] as? [String: Any] {
-                    paint["text-color"] = "#4d7aa8"
-                    paint["text-halo-color"] = "#060d18"
-                    layer["paint"] = paint
-                }
-                out.append(layer)
-            } else if id == "country-labels" {
-                if isAeroDark, var paint = layer["paint"] as? [String: Any] {
-                    paint["text-color"] = "#94acc4"
-                    paint["text-halo-color"] = "#0a1019"
-                    layer["paint"] = paint
-                }
-                let baseLayout = (layer["layout"] as? [String: Any]) ?? [:]
-
-                var majorLayer = layer
-                majorLayer["id"] = "country-labels-major"
-                majorLayer["minzoom"] = 1.0
-                majorLayer["maxzoom"] = 3.2
-                majorLayer["filter"] = [
-                    "all",
-                    ["==", ["get", "class"], "country"],
-                    ["<=", ["coalesce", ["get", "rank"], 4], 2],
-                ]
-                var majorLayout = baseLayout
-                majorLayout["text-allow-overlap"] = false
-                majorLayout["text-ignore-placement"] = false
-                majorLayout["text-padding"] = 16
-                majorLayout["symbol-sort-key"] = ["coalesce", ["get", "rank"], 6]
-                majorLayout["text-size"] = ["interpolate", ["linear"], ["zoom"], 1.0, 10.5, 3.2, 13.0]
-                majorLayer["layout"] = majorLayout
-                out.append(majorLayer)
-
-                var fullLayer = layer
-                fullLayer["minzoom"] = 3.2
-                fullLayer["maxzoom"] = 6.5
-                fullLayer["filter"] = [
-                    "all",
-                    ["==", ["get", "class"], "country"],
-                    ["<=", ["coalesce", ["get", "rank"], 4], 4],
-                ]
-                var fullLayout = baseLayout
-                fullLayout["text-allow-overlap"] = false
-                fullLayout["text-ignore-placement"] = false
-                fullLayout["text-padding"] = 10
-                fullLayout["symbol-sort-key"] = ["coalesce", ["get", "rank"], 6]
-                fullLayer["layout"] = fullLayout
-                out.append(fullLayer)
-            }
-        }
 
         return out
     }
@@ -1524,20 +1524,29 @@ enum EarthStyleBuilder {
                 "type": "symbol",
                 "source": "openmaptiles",
                 "source-layer": "place",
-                "minzoom": 4.0,
-                "maxzoom": 8.0,
+                "minzoom": 3.8,
+                "maxzoom": 8.5,
                 "filter": ["==", ["get", "class"], "state"],
                 "layout": [
                     "text-field": nameEnExpr,
                     "text-font": ["Noto Sans Bold"],
                     "text-transform": "uppercase",
-                    "text-size": ["interpolate", ["linear"], ["zoom"], 4, 9.5, 7.5, 12],
+                    "text-padding": 12,
+                    "symbol-sort-key": ["coalesce", ["get", "rank"], 4],
+                    "text-size": ["interpolate", ["linear"], ["zoom"], 4.0, 9.5, 7.5, 12.0],
                     "text-pitch-alignment": "viewport",
                 ],
                 "paint": [
                     "text-color": "#566e8c",
                     "text-halo-color": "#09101a",
                     "text-halo-width": 1.4,
+                    "text-opacity": [
+                        "interpolate", ["linear"], ["zoom"],
+                        3.8, 0.0,
+                        4.4, 1.0,
+                        7.5, 1.0,
+                        8.3, 0.0,
+                    ],
                 ],
             ],
             [
@@ -1545,7 +1554,7 @@ enum EarthStyleBuilder {
                 "type": "symbol",
                 "source": "openmaptiles",
                 "source-layer": "place",
-                "minzoom": 5.5,
+                "minzoom": 5.2,
                 "filter": [
                     "all",
                     ["match", ["get", "class"], ["city", "town"], true, false],
@@ -1554,6 +1563,7 @@ enum EarthStyleBuilder {
                 "layout": [
                     "text-field": nameEnExpr,
                     "text-font": ["Noto Sans Regular"],
+                    "symbol-sort-key": ["coalesce", ["get", "rank"], 8],
                     "text-size": ["interpolate", ["linear"], ["zoom"], 5.5, 10, 11, 12.5],
                     "text-padding": 8,
                     "text-pitch-alignment": "viewport",
@@ -1562,6 +1572,11 @@ enum EarthStyleBuilder {
                     "text-color": "#7388a3",
                     "text-halo-color": "#0a1019",
                     "text-halo-width": 1.4,
+                    "text-opacity": [
+                        "interpolate", ["linear"], ["zoom"],
+                        5.2, 0.0,
+                        5.8, 1.0,
+                    ],
                 ],
             ],
             [
@@ -1964,9 +1979,10 @@ enum EarthStyleBuilder {
         return [iacRunwayCasing, iacRunwayLine]
     }
 
-    /// Unified MapLibre symbol layers for airports, navaids, magnetic roses, and fixes/waypoints
-    /// (drawn below active flight plan route lines in planetary view; above legs on Earth).
-    static func buildAeroNavPointSymbolLayers(
+    /// Stratified MapLibre symbol & label layers ordered from lowest priority (bottom) to highest
+    /// priority (top) because `CollisionSystem` places highest-index layers first:
+    /// `mag rose -> airport name -> navaid/fix label -> fixes -> navaids -> minor -> local -> major -> rwy end`.
+    static func buildAeroNavStratifiedLayers(
         sourceName: String,
         sourceLayer: String?,
         onPaperChart: Bool,
@@ -1974,10 +1990,130 @@ enum EarthStyleBuilder {
     ) -> [[String: Any]] {
         let iconAlpha = onPaperChart ? 0.88 : 0.98
         let adaptive = Double(scaleProfile.adaptiveScale)
-        var out: [[String: Any]] = []
+        let haloColor = "#000000"
+        let perspectiveMeta: [String: Any] = ["maplibre-rs:perspective-density": true]
+        let sortKeyExpr: [Any] = ["coalesce", ["get", "priority"], 500]
+        let iconSizeExpr: [Any] = [
+            "interpolate", ["linear"], ["zoom"],
+            4.0, Double(scaleProfile.aeroIconZ4),
+            7.0, Double(scaleProfile.aeroIconZ7),
+            10.0, Double(scaleProfile.aeroIconZ10),
+            13.0, Double(scaleProfile.aeroIconZ13),
+        ]
 
+        let appendSourceLayer: ([String: Any]) -> [String: Any] = { raw in
+            var copy = raw
+            if let sourceLayer, !sourceLayer.isEmpty {
+                copy["source-layer"] = sourceLayer
+            }
+            return copy
+        }
+
+        let majorFilter: [Any] = [
+            "any",
+            ["==", ["get", "kind"], "site"],
+            [
+                "all",
+                ["in", ["get", "kind"], ["literal", ["airport", "seaplane"]]],
+                ["<=", ["coalesce", ["get", "tier"], 2], 2],
+            ],
+        ]
+        let localFilter: [Any] = [
+            "all",
+            ["in", ["get", "kind"], ["literal", ["airport", "seaplane"]]],
+            ["==", ["get", "tier"], 3],
+        ]
+        let minorFilter: [Any] = [
+            "all",
+            ["in", ["get", "kind"], ["literal", ["airport", "heliport", "seaplane"]]],
+            [">=", ["coalesce", ["get", "tier"], 4], 4],
+        ]
+        let navaidFilter: [Any] = [
+            "in", ["get", "kind"], ["literal", ["vor", "vortac", "vor_dme", "tacan", "dme", "ndb", "ndb_dme"]],
+        ]
+        let fixFilter: [Any] = [
+            "in", ["get", "kind"], ["literal", ["fix", "vfr"]],
+        ]
+        let nonLabelFeatureKinds: [Any] = [
+            "match",
+            ["get", "kind"],
+            ["airport", "heliport", "seaplane", "iac_runway_line", "iac_runway_poly", "iac_runway_end"],
+            true,
+            false,
+        ]
+        let airportKinds: [Any] = ["match", ["get", "kind"], ["airport", "heliport", "seaplane", "site"], true, false]
+        let aptIdentMinZoom = onPaperChart ? 6.8 : 4.5
+
+        let makeIconLayer: (String, Double, Double, Double, [Any], Bool, Double) -> [String: Any] = {
+            id, minZoom, fadeLo, fadeHi, extraFilter, mapAligned, iconPadding in
+            appendSourceLayer([
+                "id": id,
+                "type": "symbol",
+                "source": sourceName,
+                "minzoom": minZoom,
+                "metadata": perspectiveMeta,
+                "filter": [
+                    "all",
+                    ["has", "icon_id"],
+                    mapAligned ? ["==", ["get", "map_aligned"], true] : ["!=", ["get", "map_aligned"], true],
+                    ["!=", ["get", "use_true_runway"], true],
+                    extraFilter,
+                ],
+                "layout": [
+                    "symbol-sort-key": sortKeyExpr,
+                    "icon-image": ["get", "icon_id"],
+                    "icon-size": iconSizeExpr,
+                    "icon-rotation-alignment": mapAligned ? "map" : "viewport",
+                    "icon-pitch-alignment": "viewport",
+                    "icon-allow-overlap": false,
+                    "icon-ignore-placement": false,
+                    "icon-padding": iconPadding,
+                ],
+                "paint": [
+                    "icon-opacity": ["interpolate", ["linear"], ["zoom"], fadeLo, 0.0, fadeHi, iconAlpha],
+                ],
+            ])
+        }
+
+        let makeIdentLabelLayer: (String, Double, Double, Double, [Any], Double) -> [String: Any] = {
+            id, minZoom, fadeLo, fadeHi, extraFilter, textPadding in
+            appendSourceLayer([
+                "id": id,
+                "type": "symbol",
+                "source": sourceName,
+                "minzoom": minZoom,
+                "metadata": perspectiveMeta,
+                "filter": ["all", airportKinds, extraFilter],
+                "layout": [
+                    "symbol-sort-key": sortKeyExpr,
+                    "text-field": ["get", "ident"],
+                    "text-font": ["Noto Sans Bold"],
+                    "text-size": [
+                        "interpolate", ["linear"], ["zoom"],
+                        4.5, 10.2 * adaptive,
+                        9.5, 12.0 * adaptive,
+                        13.0, 13.5 * adaptive,
+                    ],
+                    "text-anchor": "bottom",
+                    "text-offset": [0, -0.95],
+                    "text-padding": textPadding,
+                    "text-rotation-alignment": "viewport",
+                    "text-pitch-alignment": "viewport",
+                    "text-allow-overlap": false,
+                    "text-ignore-placement": false,
+                ],
+                "paint": [
+                    "text-color": "#ffffff",
+                    "text-halo-color": haloColor,
+                    "text-halo-width": 2.0,
+                    "text-opacity": ["interpolate", ["linear"], ["zoom"], fadeLo, 0.0, fadeHi, 1.0],
+                ],
+            ])
+        }
+
+        var out: [[String: Any]] = []
         if !onPaperChart {
-            var magRoseLayer: [String: Any] = [
+            out.append(appendSourceLayer([
                 "id": "aero-navaid-mag-rose",
                 "type": "symbol",
                 "source": sourceName,
@@ -1997,144 +2133,99 @@ enum EarthStyleBuilder {
                     "icon-allow-overlap": true,
                     "icon-ignore-placement": true,
                 ],
-                "paint": [
-                    "icon-opacity": 0.48,
-                ],
-            ]
-            if let sourceLayer, !sourceLayer.isEmpty {
-                magRoseLayer["source-layer"] = sourceLayer
-            }
-            out.append(magRoseLayer)
+                "paint": ["icon-opacity": 0.48],
+            ]))
         }
 
-        let perspectiveMeta: [String: Any] = [
-            "maplibre-rs:perspective-density": true,
-        ]
-        let sortKeyExpr: [Any] = ["coalesce", ["get", "priority"], 500]
-        let iconSizeExpr: [Any] = [
-            "interpolate", ["linear"], ["zoom"],
-            4.0, Double(scaleProfile.aeroIconZ4),
-            7.0, Double(scaleProfile.aeroIconZ7),
-            10.0, Double(scaleProfile.aeroIconZ10),
-            13.0, Double(scaleProfile.aeroIconZ13),
-        ]
+        // Secondary text labels sit lowest in the symbol stack so they never knock out airport icons.
+        out.append(appendSourceLayer([
+            "id": "aero-airport-name-label",
+            "type": "symbol",
+            "source": sourceName,
+            "minzoom": 9.2,
+            "filter": ["all", airportKinds, ["has", "display_name"]],
+            "layout": [
+                "symbol-sort-key": sortKeyExpr,
+                "text-field": ["get", "display_name"],
+                "text-font": ["Noto Sans Bold"],
+                "text-size": [
+                    "interpolate", ["linear"], ["zoom"],
+                    9.2, 9.4 * adaptive,
+                    12.5, 11.2 * adaptive,
+                ],
+                "text-max-width": 9.5,
+                "text-justify": "center",
+                "text-anchor": "top",
+                "text-offset": [0, 0.85],
+                "text-padding": 2.5,
+                "text-rotation-alignment": "viewport",
+                "text-pitch-alignment": "viewport",
+                "text-allow-overlap": false,
+                "text-ignore-placement": false,
+            ],
+            "paint": [
+                "text-color": "#eef4fc",
+                "text-halo-color": haloColor,
+                "text-halo-width": 2.0,
+            ],
+        ]))
 
-        let majorFilter: [Any] = [
-            "any",
-            ["!=", ["get", "kind"], "airport"],
-            ["<=", ["coalesce", ["get", "tier"], 2], 2],
-        ]
-        let localFilter: [Any] = [
-            "all",
-            ["==", ["get", "kind"], "airport"],
-            ["==", ["get", "tier"], 3],
-        ]
-        let minorFilter: [Any] = [
-            "all",
-            ["in", ["get", "kind"], ["literal", ["airport", "heliport", "seaplane"]]],
-            [">=", ["coalesce", ["get", "tier"], 4], 4],
-        ]
-
-        struct TierSpec {
-            let suffix: String
-            let minZoom: Double
-            let fadeStart: Double
-            let fadeEnd: Double
-            let extraFilter: [Any]
-        }
-        let tiers: [TierSpec] = [
-            TierSpec(suffix: "major", minZoom: 2.0, fadeStart: 3.5, fadeEnd: 4.1, extraFilter: majorFilter),
-            TierSpec(suffix: "local", minZoom: 6.5, fadeStart: 6.5, fadeEnd: 7.0, extraFilter: localFilter),
-            TierSpec(suffix: "minor", minZoom: 8.2, fadeStart: 8.2, fadeEnd: 8.7, extraFilter: minorFilter),
-        ]
-
-        for tier in tiers {
-            var rotatedLayer: [String: Any] = [
-                "id": "aero-point-map-aligned-\(tier.suffix)",
-                "type": "symbol",
-                "source": sourceName,
-                "minzoom": tier.minZoom,
-                "metadata": perspectiveMeta,
-                "filter": [
-                    "all",
-                    ["has", "icon_id"],
-                    ["==", ["get", "map_aligned"], true],
-                    ["!=", ["get", "use_true_runway"], true],
-                    tier.extraFilter,
-                ],
-                "layout": [
-                    "symbol-sort-key": sortKeyExpr,
-                    "icon-image": ["get", "icon_id"],
-                    "icon-size": iconSizeExpr,
-                    "icon-rotation-alignment": "map",
-                    "icon-pitch-alignment": "viewport",
-                    "icon-allow-overlap": false,
-                    "icon-ignore-placement": false,
-                    "icon-padding": 3.5,
-                ],
-                "paint": [
-                    "icon-opacity": ["interpolate", ["linear"], ["zoom"], tier.fadeStart, 0.0, tier.fadeEnd, iconAlpha],
-                ],
-            ]
-            var uprightLayer: [String: Any] = [
-                "id": "aero-point-symbol-upright-\(tier.suffix)",
-                "type": "symbol",
-                "source": sourceName,
-                "minzoom": tier.minZoom,
-                "metadata": perspectiveMeta,
-                "filter": [
-                    "all",
-                    ["has", "icon_id"],
-                    ["!=", ["get", "map_aligned"], true],
-                    ["!=", ["get", "use_true_runway"], true],
-                    tier.extraFilter,
-                ],
-                "layout": [
-                    "symbol-sort-key": sortKeyExpr,
-                    "icon-image": ["get", "icon_id"],
-                    "icon-size": iconSizeExpr,
-                    "icon-rotation-alignment": "viewport",
-                    "icon-pitch-alignment": "viewport",
-                    "icon-allow-overlap": false,
-                    "icon-ignore-placement": false,
-                    "icon-padding": 3.5,
-                ],
-                "paint": [
-                    "icon-opacity": ["interpolate", ["linear"], ["zoom"], tier.fadeStart, 0.0, tier.fadeEnd, iconAlpha],
-                ],
-            ]
-            if let sourceLayer, !sourceLayer.isEmpty {
-                rotatedLayer["source-layer"] = sourceLayer
-                uprightLayer["source-layer"] = sourceLayer
-            }
-            out.append(rotatedLayer)
-            out.append(uprightLayer)
-        }
-        return out
-    }
-
-    /// ForeFlight-style crisp native SDF vector text labels:
-    /// zoomed out -> airport code only above icon; zoomed in -> airport code + uppercase multi-line name
-    /// below + compact runway end numbers at thresholds + crisp navaid/fix tags with pure black halo.
-    static func buildAeroNavLabelStyleLayers(
-        sourceName: String,
-        sourceLayer: String?,
-        onPaperChart: Bool,
-        scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default
-    ) -> [[String: Any]] {
-        let adaptive = Double(scaleProfile.adaptiveScale)
-        let haloColor = "#000000"
-        let identColor = "#ffffff"
-        let airportKinds: [Any] = ["match", ["get", "kind"], ["airport", "heliport", "seaplane"], true, false]
-        let nonLabelFeatureKinds: [Any] = [
+        let navFixColor: [Any] = [
             "match",
             ["get", "kind"],
-            ["airport", "heliport", "seaplane", "iac_runway_line", "iac_runway_poly", "iac_runway_end"],
-            true,
-            false,
+            ["vor", "vortac", "vor_dme", "tacan", "dme"], "#7cc4ff",
+            ["ndb", "ndb_dme", "vfr"], "#ff8cd4",
+            "site", "#ffffff",
+            "#e8f1fa",
         ]
+        out.append(appendSourceLayer([
+            "id": "aero-navaid-fix-label",
+            "type": "symbol",
+            "source": sourceName,
+            "minzoom": onPaperChart ? 8.0 : 5.8,
+            "filter": ["all", ["has", "ident"], ["!", nonLabelFeatureKinds]],
+            "layout": [
+                "symbol-sort-key": sortKeyExpr,
+                "text-field": ["coalesce", ["get", "tag_label"], ["get", "ident"]],
+                "text-font": ["Noto Sans Bold"],
+                "text-size": 10.2 * adaptive,
+                "text-anchor": "top",
+                "text-offset": [0, 0.9],
+                "text-padding": 2.0,
+                "text-rotation-alignment": "viewport",
+                "text-pitch-alignment": "viewport",
+                "text-allow-overlap": false,
+                "text-ignore-placement": false,
+            ],
+            "paint": [
+                "text-color": navFixColor,
+                "text-halo-color": haloColor,
+                "text-halo-width": 1.8,
+            ],
+        ]))
 
-        var rwyEndLayer: [String: Any] = [
+        // Fixes & navaids below airports; note fade ramps start 1.5z early so pitched foreground promotion is visible.
+        out.append(makeIconLayer("aero-point-fixes", 8.0, 6.5, 7.0, fixFilter, false, 2.0))
+        out.append(makeIconLayer("aero-point-navaids", 5.5, 4.0, 4.5, navaidFilter, false, 2.5))
+
+        // Tier 4 Minor airports + heliports (below Local & Major).
+        out.append(makeIdentLabelLayer("aero-airport-ident-minor", max(aptIdentMinZoom, 8.2), 6.7, 7.2, minorFilter, 2.5))
+        out.append(makeIconLayer("aero-point-map-aligned-minor", 8.2, 6.7, 7.2, minorFilter, true, 2.5))
+        out.append(makeIconLayer("aero-point-symbol-upright-minor", 8.2, 6.7, 7.2, minorFilter, false, 2.5))
+
+        // Tier 3 Local hard-surface airports (below Major, above Minor & navaids).
+        out.append(makeIdentLabelLayer("aero-airport-ident-local", max(aptIdentMinZoom, 6.5), 5.0, 5.5, localFilter, 2.0))
+        out.append(makeIconLayer("aero-point-map-aligned-local", 6.5, 5.0, 5.5, localFilter, true, 2.5))
+        out.append(makeIconLayer("aero-point-symbol-upright-local", 6.5, 5.0, 5.5, localFilter, false, 2.5))
+
+        // Tier 1-2 Major hubs & towered airports (HIGHEST collision priority -> placed FIRST!).
+        let majorIdentFadeLo = max(aptIdentMinZoom - 1.5, 2.5)
+        out.append(makeIdentLabelLayer("aero-airport-ident-major", aptIdentMinZoom, majorIdentFadeLo, majorIdentFadeLo + 0.5, majorFilter, 2.0))
+        out.append(makeIconLayer("aero-point-map-aligned-major", 2.0, 2.5, 3.2, majorFilter, true, 2.0))
+        out.append(makeIconLayer("aero-point-symbol-upright-major", 2.0, 2.5, 3.2, majorFilter, false, 2.0))
+
+        // Runway threshold numerals (non-blocking).
+        out.append(appendSourceLayer([
             "id": "aero-runway-end-label",
             "type": "symbol",
             "source": sourceName,
@@ -2159,119 +2250,9 @@ enum EarthStyleBuilder {
                 "text-halo-color": haloColor,
                 "text-halo-width": 2.0,
             ],
-        ]
+        ]))
 
-        let aptIdentMinZoom = onPaperChart ? 6.8 : 4.5
-        var aptIdentLayer: [String: Any] = [
-            "id": "aero-airport-ident-label",
-            "type": "symbol",
-            "source": sourceName,
-            "minzoom": aptIdentMinZoom,
-            "metadata": [
-                "maplibre-rs:perspective-density": true,
-            ],
-            "filter": airportKinds,
-            "layout": [
-                "symbol-sort-key": ["coalesce", ["get", "priority"], 500],
-                "text-field": ["get", "ident"],
-                "text-font": ["Noto Sans Bold"],
-                "text-size": [
-                    "interpolate", ["linear"], ["zoom"],
-                    4.5, 10.2 * adaptive,
-                    9.5, 12.0 * adaptive,
-                    13.0, 13.5 * adaptive,
-                ],
-                "text-anchor": "bottom",
-                "text-offset": [0, -0.85],
-                "text-padding": 3.0,
-                "text-rotation-alignment": "viewport",
-                "text-pitch-alignment": "viewport",
-                "text-allow-overlap": false,
-                "text-ignore-placement": false,
-            ],
-            "paint": [
-                "text-color": identColor,
-                "text-halo-color": haloColor,
-                "text-halo-width": 2.0,
-                "text-opacity": [
-                    "interpolate", ["linear"], ["zoom"],
-                    aptIdentMinZoom, 0.0,
-                    aptIdentMinZoom + 0.5, 1.0,
-                ],
-            ],
-        ]
-
-        var aptNameLayer: [String: Any] = [
-            "id": "aero-airport-name-label",
-            "type": "symbol",
-            "source": sourceName,
-            "minzoom": 9.2,
-            "filter": ["all", airportKinds, ["has", "display_name"]],
-            "layout": [
-                "text-field": ["get", "display_name"],
-                "text-font": ["Noto Sans Bold"],
-                "text-size": [
-                    "interpolate", ["linear"], ["zoom"],
-                    9.2, 9.4 * adaptive,
-                    12.5, 11.2 * adaptive,
-                ],
-                "text-max-width": 9.5,
-                "text-justify": "center",
-                "text-anchor": "top",
-                "text-offset": [0, 0.85],
-                "text-padding": 3,
-                "text-rotation-alignment": "viewport",
-                "text-pitch-alignment": "viewport",
-                "text-allow-overlap": false,
-                "text-ignore-placement": false,
-            ],
-            "paint": [
-                "text-color": "#eef4fc",
-                "text-halo-color": haloColor,
-                "text-halo-width": 2.0,
-            ],
-        ]
-
-        let navFixColor: [Any] = [
-            "match",
-            ["get", "kind"],
-            ["vor", "vortac", "vor_dme", "tacan", "dme"], "#7cc4ff",
-            ["ndb", "ndb_dme", "vfr"], "#ff8cd4",
-            "site", "#ffffff",
-            "#e8f1fa",
-        ]
-        var navaidFixLayer: [String: Any] = [
-            "id": "aero-navaid-fix-label",
-            "type": "symbol",
-            "source": sourceName,
-            "minzoom": onPaperChart ? 8.0 : 5.8,
-            "filter": ["all", ["has", "ident"], ["!", nonLabelFeatureKinds]],
-            "layout": [
-                "text-field": ["coalesce", ["get", "tag_label"], ["get", "ident"]],
-                "text-font": ["Noto Sans Bold"],
-                "text-size": 10.2 * adaptive,
-                "text-anchor": "top",
-                "text-offset": [0, 0.9],
-                "text-padding": 2,
-                "text-rotation-alignment": "viewport",
-                "text-pitch-alignment": "viewport",
-                "text-allow-overlap": false,
-                "text-ignore-placement": false,
-            ],
-            "paint": [
-                "text-color": navFixColor,
-                "text-halo-color": haloColor,
-                "text-halo-width": 1.8,
-            ],
-        ]
-
-        if let sourceLayer, !sourceLayer.isEmpty {
-            rwyEndLayer["source-layer"] = sourceLayer
-            aptIdentLayer["source-layer"] = sourceLayer
-            aptNameLayer["source-layer"] = sourceLayer
-            navaidFixLayer["source-layer"] = sourceLayer
-        }
-        return [navaidFixLayer, rwyEndLayer, aptNameLayer, aptIdentLayer]
+        return out
     }
 
     /// Rotating beacon stars (`z >= 8.0`) rendered at surveyed `AM_Beacon` coordinates or IAC 2
@@ -2474,13 +2455,7 @@ enum EarthStyleBuilder {
             onPaperChart: false,
             scaleProfile: scaleProfile
         ))
-        layers.append(contentsOf: buildAeroNavPointSymbolLayers(
-            sourceName: "aero_nav_points",
-            sourceLayer: nil,
-            onPaperChart: false,
-            scaleProfile: scaleProfile
-        ))
-        layers.append(contentsOf: buildAeroNavLabelStyleLayers(
+        layers.append(contentsOf: buildAeroNavStratifiedLayers(
             sourceName: "aero_nav_points",
             sourceLayer: nil,
             onPaperChart: false,

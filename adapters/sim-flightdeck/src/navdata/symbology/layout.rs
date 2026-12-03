@@ -249,15 +249,15 @@ fn zoom_policy(zoom: f64) -> ZoomPolicy {
     if zoom < 3.6 {
         ZoomPolicy::new(0, false, false, false, false, false, 0, 0, 40.0, 40.0)
     } else if zoom < 5.0 {
-        ZoomPolicy::new(t2, false, false, false, false, false, 4_000, 0, 34.0, 48.0)
+        ZoomPolicy::new(t2, false, false, false, false, false, 4_000, 0, 26.0, 48.0)
     } else if zoom < 6.5 {
-        ZoomPolicy::new(t2, false, true, false, false, false, 4_000, 2_000, 28.0, 40.0)
+        ZoomPolicy::new(t2, false, true, false, false, false, 4_000, 2_000, 20.0, 40.0)
     } else if zoom < 8.2 {
-        ZoomPolicy::new(t3, false, true, true, false, false, 4_000, 2_000, 22.0, 34.0)
+        ZoomPolicy::new(t3, false, true, true, false, false, 4_000, 2_000, 14.0, 34.0)
     } else if zoom < 9.8 {
-        ZoomPolicy::new(t4, zoom >= 9.0, true, true, true, false, 4_000, 2_000, 15.0, 26.0)
+        ZoomPolicy::new(t4, zoom >= 9.0, true, true, true, false, 4_000, 2_000, 9.0, 26.0)
     } else {
-        ZoomPolicy::new(t4, true, true, true, true, true, 4_000, 2_000, 10.0, 18.0)
+        ZoomPolicy::new(t4, true, true, true, true, true, 4_000, 2_000, 6.0, 18.0)
     }
 }
 
@@ -372,5 +372,87 @@ mod tests {
             full_conus.iter().any(|f| f.ident == "ZZWS"),
             "dense East Coast cluster must not starve sparse western airport at same zoom"
         );
+    }
+
+    #[test]
+    fn airport_tiers_and_priorities_follow_strict_hierarchy() {
+        use crate::navdata::simwpt::{
+            FLAG_APT_HARD_SURFACE, FLAG_APT_HAS_BEACON, FLAG_APT_HAS_FUEL,
+            FLAG_APT_LONG_RWY_OVER_8069, FLAG_APT_PRIVATE, FLAG_APT_TOWERED,
+        };
+
+        let mk = |ident: &str, kind: NavPointKind, flags: u32, longest_100ft: u16| NavPointRecord {
+            ident: ident.to_owned(),
+            kind,
+            state: "PA".to_owned(),
+            name: ident.to_owned(),
+            lat_deg: 40.6,
+            lon_deg: -75.4,
+            flags,
+            aux0: 0xFFFF,
+            aux1: longest_100ft,
+        };
+        let db = AirportDatabase::builtin();
+        let tier1 = classify_record(
+            &mk(
+                "ZT1",
+                NavPointKind::Airport,
+                FLAG_APT_TOWERED | FLAG_APT_HARD_SURFACE | FLAG_APT_HAS_FUEL | FLAG_APT_LONG_RWY_OVER_8069,
+                100,
+            ),
+            db,
+            AeroChartStyle::Base,
+        );
+        let tier2_twr = classify_record(
+            &mk(
+                "ZT2T",
+                NavPointKind::Airport,
+                FLAG_APT_TOWERED | FLAG_APT_HARD_SURFACE | FLAG_APT_HAS_FUEL,
+                38,
+            ),
+            db,
+            AeroChartStyle::Base,
+        );
+        let tier2_untwr = classify_record(
+            &mk(
+                "ZT2U",
+                NavPointKind::Airport,
+                FLAG_APT_HARD_SURFACE | FLAG_APT_HAS_FUEL,
+                55,
+            ),
+            db,
+            AeroChartStyle::Base,
+        );
+        let tier3_local = classify_record(
+            &mk(
+                "ZT3",
+                NavPointKind::Airport,
+                FLAG_APT_HARD_SURFACE | FLAG_APT_HAS_BEACON,
+                30,
+            ),
+            db,
+            AeroChartStyle::Base,
+        );
+        let tier4_turf = classify_record(
+            &mk("ZT4", NavPointKind::Airport, 0, 22),
+            db,
+            AeroChartStyle::Base,
+        );
+        let tier4_priv = classify_record(
+            &mk("ZPRV", NavPointKind::Airport, FLAG_APT_PRIVATE, 20),
+            db,
+            AeroChartStyle::Base,
+        );
+        assert_eq!(tier1.tier, 1);
+        assert_eq!(tier2_twr.tier, 2);
+        assert_eq!(tier2_untwr.tier, 2);
+        assert_eq!(tier3_local.tier, 3);
+        assert_eq!(tier4_turf.tier, 4);
+        assert_eq!(tier4_priv.tier, 4);
+        assert!(tier1.priority < tier2_twr.priority);
+        assert!(tier2_twr.priority < tier2_untwr.priority);
+        assert!(tier2_untwr.priority < tier3_local.priority);
+        assert!(tier3_local.priority < tier4_turf.priority);
+        assert!(tier4_turf.priority < tier4_priv.priority);
     }
 }

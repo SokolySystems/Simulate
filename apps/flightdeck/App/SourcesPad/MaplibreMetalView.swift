@@ -1939,7 +1939,10 @@ struct MaplibreMetalView: UIViewRepresentable {
                 let refLon = (parent.primaryMode == .map)
                     ? parent.orbit.longitude
                     : (parent.controller.latestFrame?.ownship.longitudeDeg ?? parent.orbit.longitude)
+                let hasAeroWaypoints = desiredLayers.aeroNavOverlay && desiredPacks?.waypoints != nil
+                let runwayQueryZoomThreshold = hasAeroWaypoints ? 8.5 : 6.0
                 let runwayMovedFar: Bool = {
+                    guard parent.orbit.zoom >= runwayQueryZoomThreshold else { return false }
                     guard lastRunwayFetchLat.isFinite, lastRunwayFetchLon.isFinite else { return true }
                     let cosLat = max(cos(refLat * .pi / 180.0), 0.1)
                     let dNorthM = (refLat - lastRunwayFetchLat) * (.pi / 180.0) * 6_371_008.8
@@ -2375,7 +2378,9 @@ struct MaplibreMetalView: UIViewRepresentable {
         ) -> (pointsGeoJson: String, beaconsGeoJson: String) {
             let storeRev = parent.controller.dataPackStore.storeRevision
             let chartStyle = Self.chartStyleCode(for: desiredLayers)
-            let band = Self.aeroNavZoomBand(for: parent.orbit.zoom)
+            let pitchBoost = max(0.0, min((parent.orbit.pitchDeg - 20.0) / 50.0, 1.0)) * 1.4
+            let effectiveQueryZoom = parent.orbit.zoom + pitchBoost
+            let band = Self.aeroNavZoomBand(for: effectiveQueryZoom)
             let queryZoom = Self.aeroNavQueryZoom(forBand: band)
             let bboxZoom = min(parent.orbit.zoom, queryZoom)
             lastAeroNavStoreRevision = storeRev
@@ -2454,8 +2459,10 @@ struct MaplibreMetalView: UIViewRepresentable {
                 ? parent.orbit.longitude
                 : (parent.controller.latestFrame?.ownship.longitudeDeg ?? parent.orbit.longitude)
             let zoom = parent.orbit.zoom
+            let pitchBoost = max(0.0, min((parent.orbit.pitchDeg - 20.0) / 50.0, 1.0)) * 1.4
+            let effectiveQueryZoom = zoom + pitchBoost
             let prevBand = (lastAeroNavZoomBand == Int.min) ? nil : lastAeroNavZoomBand
-            let band = Self.aeroNavZoomBand(for: zoom, previousBand: prevBand)
+            let band = Self.aeroNavZoomBand(for: effectiveQueryZoom, previousBand: prevBand)
             let queryZoom = Self.aeroNavQueryZoom(forBand: band)
             let bboxZoom = min(zoom, queryZoom)
             let prevQueryZoom = Self.aeroNavQueryZoom(forBand: lastAeroNavZoomBand)
@@ -2488,11 +2495,11 @@ struct MaplibreMetalView: UIViewRepresentable {
             let movedPastSafety = !isOverviewBand && (
                 !lastAeroNavFetchLat.isFinite
                     || !lastAeroNavFetchLon.isFinite
-                    || dLat > spanLat * 0.55
-                    || dLon > spanLon * 0.55
+                    || dLat > spanLat * 0.58
+                    || dLon > spanLon * 0.58
             )
             let zoomExpandedPastSafety = !lastAeroNavBboxZoom.isFinite || (zoom < lastAeroNavBboxZoom - 0.85)
-            let movedSettled = !isOverviewBand && (dLat > spanLat * 0.28 || dLon > spanLon * 0.28)
+            let movedSettled = !isOverviewBand && (dLat > spanLat * 0.40 || dLon > spanLon * 0.40)
             let bandChanged = (band != lastAeroNavZoomBand)
             let enteredVisibleBand = (lastAeroNavZoomBand == 0 && band > 0)
             let crossedBeaconSplit = (prevQueryZoom >= 11.5) != (queryZoom >= 11.5)
