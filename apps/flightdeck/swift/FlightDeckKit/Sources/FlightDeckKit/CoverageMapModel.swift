@@ -150,12 +150,13 @@ public enum CoverageMapModel {
         }) ?? ["type": "FeatureCollection", "features": []]
 
         // In OpenMapTiles, "background" is the landmass and "water" polygons carve oceans/lakes.
-        // Keep strong contrast (#263649 land vs #091526 ocean) so continents are always distinct.
+        // Keep strong contrast (#2a3e54 land vs #081324 ocean) so continents remain sharp without
+        // stroking tiled "water" polygon boundaries across the 180° antimeridian.
         var layers: [[String: Any]] = [
             [
                 "id": "coverage-background",
                 "type": "background",
-                "paint": ["background-color": "#263649"],
+                "paint": ["background-color": "#2a3e54"],
             ],
         ]
         if basemapTileUrl != nil {
@@ -182,18 +183,7 @@ public enum CoverageMapModel {
                     "source": "openmaptiles",
                     "source-layer": "water",
                     "paint": [
-                        "fill-color": "#091526",
-                    ],
-                ],
-                [
-                    "id": "coverage-coastline",
-                    "type": "line",
-                    "source": "openmaptiles",
-                    "source-layer": "water",
-                    "paint": [
-                        "line-color": "#55799c",
-                        "line-width": 0.9,
-                        "line-opacity": 0.85,
+                        "fill-color": "#081324",
                     ],
                 ],
                 [

@@ -7,10 +7,10 @@ pub mod bridge;
 
 pub use bridge::{
     FlightDeckBodyInfo, FlightDeckByteBuffer, FlightDeckKmlStatus, FlightDeckMapSymbologyScale,
-    FlightDeckSkyState, FlightDeckSpriteImage, flightdeck_byte_buffer_free,
-    flightdeck_compute_map_symbology_scale, flightdeck_discovery_beacon_port,
-    flightdeck_render_aero_sprite_rgba, flightdeck_route_optimal_insertion_index,
-    flightdeck_session_aero_points_geojson,
+    FlightDeckSkyState, FlightDeckSpriteImage, flightdeck_aero_style_layers_json,
+    flightdeck_byte_buffer_free, flightdeck_compute_map_symbology_scale,
+    flightdeck_discovery_beacon_port, flightdeck_render_aero_sprite_rgba,
+    flightdeck_route_optimal_insertion_index, flightdeck_session_aero_points_geojson,
     flightdeck_session_body_info, flightdeck_session_cage_attitude_zero,
     flightdeck_session_clear_discovered_panels, flightdeck_session_clear_kml,
     flightdeck_session_clear_navdata, flightdeck_session_configure_connext_auth,

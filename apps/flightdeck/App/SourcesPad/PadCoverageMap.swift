@@ -83,9 +83,9 @@ struct PadCoverageMap: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            VStack {
-                HStack(alignment: .top) {
-                    if !selectedIds.isEmpty {
+            if !selectedIds.isEmpty {
+                VStack {
+                    HStack(alignment: .top) {
                         HStack(spacing: 6) {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(.yellow)
@@ -105,55 +105,12 @@ struct PadCoverageMap: View {
                         .padding(.vertical, 6)
                         .background(.ultraThinMaterial, in: Capsule())
                         .overlay(Capsule().strokeBorder(.white.opacity(0.16)))
+                        Spacer()
                     }
                     Spacer()
-                    VStack(spacing: 6) {
-                        Button {
-                            camera.zoom = min(camera.zoom + 0.85, 8.5)
-                        } label: {
-                            Image(systemName: "plus")
-                                .frame(width: 30, height: 28)
-                        }
-                        Divider().frame(width: 22)
-                        Button {
-                            camera.zoom = max(camera.zoom - 0.85, 0.5)
-                        } label: {
-                            Image(systemName: "minus")
-                                .frame(width: 30, height: 28)
-                        }
-                        Divider().frame(width: 22)
-                        Button {
-                            fitAreas(items.map(\.area))
-                        } label: {
-                            Image(systemName: "globe.americas")
-                                .frame(width: 30, height: 28)
-                        }
-                        .accessibilityLabel("Fit all regions")
-
-                        if !selectedIds.isEmpty {
-                            Divider().frame(width: 22)
-                            Button {
-                                let selectedAreas = items
-                                    .filter { selectedIds.contains($0.id) }
-                                    .map(\.area)
-                                fitAreas(selectedAreas)
-                            } label: {
-                                Image(systemName: "scope")
-                                    .frame(width: 30, height: 28)
-                            }
-                            .accessibilityLabel("Frame selected regions")
-                        }
-                    }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .padding(.vertical, 4)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.16)))
-                    .buttonStyle(.plain)
                 }
-                Spacer()
+                .padding(10)
             }
-            .padding(10)
         }
         .onAppear {
             if !hasInitializedCamera {

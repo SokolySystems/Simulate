@@ -76,6 +76,106 @@ public struct MapSymbologyScaleProfile: Equatable, Sendable {
         viewingDistanceMm: 520.0,
         userScale: 1.0
     )
+
+    fileprivate var ffiValue: FlightDeckMapSymbologyScale {
+        FlightDeckMapSymbologyScale(
+            adaptive_scale: adaptiveScale,
+            ownship_icon_scale: ownshipIconScale,
+            traffic_icon_z4: trafficIconZ4,
+            traffic_icon_z8: trafficIconZ8,
+            traffic_icon_z12: trafficIconZ12,
+            traffic_label_scale: trafficLabelScale,
+            traffic_label_offset_above: trafficLabelOffsetAbove,
+            traffic_label_offset_below: trafficLabelOffsetBelow,
+            aero_icon_z4: aeroIconZ4,
+            aero_icon_z7: aeroIconZ7,
+            aero_icon_z10: aeroIconZ10,
+            aero_icon_z13: aeroIconZ13,
+            aero_label_scale: aeroLabelScale,
+            aero_label_offset_y: aeroLabelOffsetY,
+            route_core_width: routeCoreWidth,
+            route_casing_width: routeCasingWidth,
+            declutter_cell_scale: declutterCellScale
+        )
+    }
+}
+
+/// Canonical MapLibre aeronautical style layers exported from `sim-flightdeck` via FFI so
+/// iPadOS, visionOS, and desktop/web `simulate-app` share one exact visual definition.
+public enum FlightDeckAeroStyleLayers {
+    /// Returns IAC true-to-scale vector runway casing & interior line layers.
+    public static func iacRunwayLayers(
+        sourceName: String,
+        sourceLayer: String? = nil,
+        onPaperChart: Bool
+    ) -> [[String: Any]] {
+        fetchLayers(
+            kind: 0,
+            sourceName: sourceName,
+            sourceLayer: sourceLayer,
+            onPaperChart: onPaperChart,
+            scale: .ipadPro11Default
+        )
+    }
+
+    /// Returns stratified aeronautical point, navaid, magnetic rose, distant-fallback, and label layers.
+    public static func symbolLayers(
+        sourceName: String,
+        sourceLayer: String? = nil,
+        onPaperChart: Bool,
+        scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default
+    ) -> [[String: Any]] {
+        fetchLayers(
+            kind: 1,
+            sourceName: sourceName,
+            sourceLayer: sourceLayer,
+            onPaperChart: onPaperChart,
+            scale: scaleProfile
+        )
+    }
+
+    /// Returns physical rotating airport beacon star & `BCN` label layers (`minzoom >= 10.5`).
+    public static func physicalBeaconLayers(
+        sourceName: String = "airport_beacons",
+        onPaperChart: Bool,
+        scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default
+    ) -> [[String: Any]] {
+        fetchLayers(
+            kind: 2,
+            sourceName: sourceName,
+            sourceLayer: nil,
+            onPaperChart: onPaperChart,
+            scale: scaleProfile
+        )
+    }
+
+    private static func fetchLayers(
+        kind: UInt8,
+        sourceName: String,
+        sourceLayer: String?,
+        onPaperChart: Bool,
+        scale: MapSymbologyScaleProfile
+    ) -> [[String: Any]] {
+        let srcBytes = Array(sourceName.utf8)
+        let slBytes = Array((sourceLayer ?? "").utf8)
+        let buf = srcBytes.withUnsafeBufferPointer { srcPtr in
+            slBytes.withUnsafeBufferPointer { slPtr in
+                flightdeck_aero_style_layers_json(
+                    kind,
+                    srcPtr.baseAddress,
+                    srcPtr.count,
+                    slPtr.baseAddress,
+                    slPtr.count,
+                    onPaperChart,
+                    scale.ffiValue
+                )
+            }
+        }
+        defer { flightdeck_byte_buffer_free(buf) }
+        guard let ptr = buf.ptr, buf.len > 0 else { return [] }
+        let data = Data(bytes: ptr, count: buf.len)
+        return (try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]) ?? []
+    }
 }
 
 /// Bitmask filtering which aeronautical point categories Rust compiles and picks.

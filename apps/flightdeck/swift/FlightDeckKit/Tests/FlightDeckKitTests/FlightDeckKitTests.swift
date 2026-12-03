@@ -2483,4 +2483,28 @@ struct FlightDeckKitTests {
         #expect(http.statusCode == 404)
         #expect(http.value(forHTTPHeaderField: "X-Sokoly-Tile-Tier") == "pmtiles-miss")
     }
+
+    @Test("FlightDeckAeroStyleLayers exports canonical mag-rose map alignment, horizon fallback, and beacon gating")
+    func rustAeroStyleLayersFfiBridge() throws {
+        let iac = FlightDeckAeroStyleLayers.iacRunwayLayers(sourceName: "aero_nav_points", onPaperChart: false)
+        #expect(iac.contains { ($0["id"] as? String) == "aero-iac-runway-casing" })
+        #expect(iac.contains { ($0["id"] as? String) == "aero-iac-runway-line" })
+
+        let symbols = FlightDeckAeroStyleLayers.symbolLayers(sourceName: "aero_nav_points", onPaperChart: false)
+        let rose = try #require(symbols.first { ($0["id"] as? String) == "aero-navaid-mag-rose" })
+        let roseLayout = try #require(rose["layout"] as? [String: Any])
+        #expect(roseLayout["icon-pitch-alignment"] as? String == "map")
+        #expect(roseLayout["icon-rotation-alignment"] as? String == "map")
+
+        let fallback = try #require(symbols.first { ($0["id"] as? String) == "aero-point-distant-fallback" })
+        #expect(fallback["maxzoom"] as? Double == 9.8)
+
+        let beacons = FlightDeckAeroStyleLayers.physicalBeaconLayers(sourceName: "airport_beacons", onPaperChart: false)
+        let star = try #require(beacons.first { ($0["id"] as? String) == "aero-airport-beacon-physical" })
+        let starMinZoom = try #require(star["minzoom"] as? Double)
+        #expect(starMinZoom >= 10.5)
+        let starLayout = try #require(star["layout"] as? [String: Any])
+        #expect(starLayout["icon-allow-overlap"] as? Bool == false)
+        #expect(starLayout["icon-ignore-placement"] as? Bool == false)
+    }
 }

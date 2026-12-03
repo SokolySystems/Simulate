@@ -115,9 +115,13 @@ struct CoverageTests {
         let layers = try #require(style["layers"] as? [[String: Any]])
         let bg = try #require(layers.first { ($0["id"] as? String) == "coverage-background" })
         let water = try #require(layers.first { ($0["id"] as? String) == "coverage-water" })
-        #expect((bg["paint"] as? [String: Any])?["background-color"] as? String == "#263649")
-        #expect((water["paint"] as? [String: Any])?["fill-color"] as? String == "#091526")
-        #expect(layers.contains { ($0["id"] as? String) == "coverage-coastline" })
+        #expect((bg["paint"] as? [String: Any])?["background-color"] as? String == "#2a3e54")
+        #expect((water["paint"] as? [String: Any])?["fill-color"] as? String == "#081324")
+        // Regression guard: never stroke the tiled OpenMapTiles "water" polygon layer, which
+        // draws a vertical seam along the 180° antimeridian tile edge.
+        #expect(!layers.contains {
+            ($0["type"] as? String) == "line" && ($0["source-layer"] as? String) == "water"
+        })
         #expect(layers.contains { ($0["id"] as? String) == "coverage-state-borders" })
 
         let directStyleJson = CoverageMapModel.buildStyleJson(

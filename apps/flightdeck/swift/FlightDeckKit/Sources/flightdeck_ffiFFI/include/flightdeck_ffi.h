@@ -335,6 +335,16 @@ FlightDeckSpriteImage flightdeck_render_aero_sprite_rgba(
     float pixel_ratio
 );
 
+FlightDeckByteBuffer flightdeck_aero_style_layers_json(
+    uint8_t kind,
+    const uint8_t *source_name_utf8,
+    size_t source_name_len,
+    const uint8_t *source_layer_utf8,
+    size_t source_layer_len,
+    bool on_paper_chart,
+    FlightDeckMapSymbologyScale scale
+);
+
 #ifdef __cplusplus
 }
 #endif

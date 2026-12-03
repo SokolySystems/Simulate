@@ -2261,9 +2261,9 @@ struct MaplibreMetalView: UIViewRepresentable {
 
         private static func splitPhysicalBeacons(
             from aeroNavGeoJson: String,
-            zoom: Double
+            cameraZoom: Double
         ) -> (pointsGeoJson: String, beaconsGeoJson: String) {
-            guard zoom >= 8.0,
+            guard cameraZoom >= 9.2,
                   let data = aeroNavGeoJson.data(using: .utf8),
                   var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   var features = root["features"] as? [[String: Any]] else {
@@ -2283,7 +2283,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 let surveyed = surveyedBeaconsByIdent[ident]
 
                 let emitTrueRunwayBeacon = useTrueRunway && hasBeacon
-                let emitDetachedBeacon = (zoom >= 11.5 && surveyed != nil)
+                let emitDetachedBeacon = (cameraZoom >= 11.5 && surveyed != nil)
                 guard emitTrueRunwayBeacon || emitDetachedBeacon else {
                     continue
                 }
@@ -2325,12 +2325,16 @@ struct MaplibreMetalView: UIViewRepresentable {
                     inkTok = "m"
                 }
                 let bcnIcon = isLightHalo ? "aero:apt_beacon_\(inkTok)_lh" : "aero:apt_beacon_\(inkTok)"
+                let priority = (props["priority"] as? Int) ?? 500
+                let tier = (props["tier"] as? Int) ?? 4
                 beaconFeatures.append([
                     "type": "Feature",
                     "id": Self.stableBeaconFeatureId("bcn:\(ident)"),
                     "properties": [
                         "ident": ident,
                         "icon_id": bcnIcon,
+                        "priority": priority,
+                        "tier": tier,
                     ],
                     "geometry": [
                         "type": "Point",
@@ -2441,7 +2445,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 chartStyle: chartStyle,
                 opaquePaperChart: onPaperChart && desiredLayers.chartOpacity >= 0.85
             )
-            return Self.splitPhysicalBeacons(from: rawGeoJson, zoom: queryZoom)
+            return Self.splitPhysicalBeacons(from: rawGeoJson, cameraZoom: parent.orbit.zoom)
         }
 
         private func syncAeroNavPointsIfNeeded(
@@ -2465,7 +2469,6 @@ struct MaplibreMetalView: UIViewRepresentable {
             let band = Self.aeroNavZoomBand(for: effectiveQueryZoom, previousBand: prevBand)
             let queryZoom = Self.aeroNavQueryZoom(forBand: band)
             let bboxZoom = min(zoom, queryZoom)
-            let prevQueryZoom = Self.aeroNavQueryZoom(forBand: lastAeroNavZoomBand)
             let maskRaw = desiredLayers.aeroNavCategoryMask.rawValue
             let chartStyle = Self.chartStyleCode(for: desiredLayers)
 
@@ -2502,7 +2505,9 @@ struct MaplibreMetalView: UIViewRepresentable {
             let movedSettled = !isOverviewBand && (dLat > spanLat * 0.40 || dLon > spanLon * 0.40)
             let bandChanged = (band != lastAeroNavZoomBand)
             let enteredVisibleBand = (lastAeroNavZoomBand == 0 && band > 0)
-            let crossedBeaconSplit = (prevQueryZoom >= 11.5) != (queryZoom >= 11.5)
+            let prevZoom = lastAeroNavFetchZoom
+            let crossedBeaconSplit = ((prevZoom >= 9.2) != (zoom >= 9.2))
+                || ((prevZoom >= 11.5) != (zoom >= 11.5))
             let configChanged = storeRev != lastAeroNavStoreRevision
                 || maskRaw != lastAeroNavMaskRaw
                 || chartStyle.rawValue != lastAeroNavChartStyleRaw
@@ -2575,7 +2580,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                     chartStyle: chartStyle,
                     opaquePaperChart: onPaperChart && desiredLayers.chartOpacity >= 0.85
                 )
-                let split = Self.splitPhysicalBeacons(from: rawGeoJson, zoom: queryZoom)
+                let split = Self.splitPhysicalBeacons(from: rawGeoJson, cameraZoom: zoom)
                 pointsGeoJson = split.pointsGeoJson
                 beaconsGeoJson = split.beaconsGeoJson
             } else {

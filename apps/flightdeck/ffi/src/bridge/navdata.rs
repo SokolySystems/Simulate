@@ -2,6 +2,7 @@
 
 use super::FlightDeckByteBuffer;
 use core::slice;
+use sim_flightdeck::navdata::style_layers::build_aero_style_layers_json;
 use sim_flightdeck::{
     DisplayMetrics, FlightDeckSession, MapSymbologyScale, NavdataCycleWindow,
     compute_map_symbology_scale, render_aero_sprite_rgba,
@@ -9,6 +10,7 @@ use sim_flightdeck::{
 
 /// C-ABI cross-screen constant-visual-angle symbology scale profile computed in Rust.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct FlightDeckMapSymbologyScale {
     /// Combined device + user scale factor (`1.0` on iPad Pro 11" baseline at standard preset).
     pub adaptive_scale: f32,
@@ -48,6 +50,30 @@ pub struct FlightDeckMapSymbologyScale {
 
 impl From<MapSymbologyScale> for FlightDeckMapSymbologyScale {
     fn from(s: MapSymbologyScale) -> Self {
+        Self {
+            adaptive_scale: s.adaptive_scale,
+            ownship_icon_scale: s.ownship_icon_scale,
+            traffic_icon_z4: s.traffic_icon_z4,
+            traffic_icon_z8: s.traffic_icon_z8,
+            traffic_icon_z12: s.traffic_icon_z12,
+            traffic_label_scale: s.traffic_label_scale,
+            traffic_label_offset_above: s.traffic_label_offset_above,
+            traffic_label_offset_below: s.traffic_label_offset_below,
+            aero_icon_z4: s.aero_icon_z4,
+            aero_icon_z7: s.aero_icon_z7,
+            aero_icon_z10: s.aero_icon_z10,
+            aero_icon_z13: s.aero_icon_z13,
+            aero_label_scale: s.aero_label_scale,
+            aero_label_offset_y: s.aero_label_offset_y,
+            route_core_width: s.route_core_width,
+            route_casing_width: s.route_casing_width,
+            declutter_cell_scale: s.declutter_cell_scale,
+        }
+    }
+}
+
+impl From<FlightDeckMapSymbologyScale> for MapSymbologyScale {
+    fn from(s: FlightDeckMapSymbologyScale) -> Self {
         Self {
             adaptive_scale: s.adaptive_scale,
             ownship_icon_scale: s.ownship_icon_scale,
@@ -323,6 +349,36 @@ pub unsafe extern "C" fn flightdeck_render_aero_sprite_rgba(
         anchor_y: sprite.anchor_y,
         buffer: FlightDeckByteBuffer::from_vec(sprite.rgba),
     }
+}
+
+/// Builds canonical aeronautical MapLibre style layers JSON array (`kind`: `0 = iac_runways`,
+/// `1 = aero_nav_symbols`, `2 = physical_beacons`) shared across all EFB & simulator targets.
+///
+/// # Safety
+///
+/// Byte pointers must reference their declared UTF-8 lengths when non-zero.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_aero_style_layers_json(
+    kind: u8,
+    source_name_utf8: *const u8,
+    source_name_len: usize,
+    source_layer_utf8: *const u8,
+    source_layer_len: usize,
+    on_paper_chart: bool,
+    scale: FlightDeckMapSymbologyScale,
+) -> FlightDeckByteBuffer {
+    let source_name = unsafe { read_utf8_arg(source_name_utf8, source_name_len) };
+    let source_layer_owned = unsafe { read_utf8_arg(source_layer_utf8, source_layer_len) };
+    let source_layer = (!source_layer_owned.is_empty()).then_some(source_layer_owned.as_str());
+    let scale = MapSymbologyScale::from(scale);
+    let json = build_aero_style_layers_json(
+        kind,
+        &source_name,
+        source_layer,
+        on_paper_chart,
+        scale,
+    );
+    FlightDeckByteBuffer::from_vec(json.into_bytes())
 }
 
 unsafe fn read_utf8_arg(ptr: *const u8, len: usize) -> String {

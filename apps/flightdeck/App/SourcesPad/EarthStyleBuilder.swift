@@ -590,13 +590,13 @@ enum EarthStyleBuilder {
             ))
         }
         if hasAeroWaypoints {
-            out.append(contentsOf: buildAeroNavStratifiedLayers(
-                sourceName: "aero_nav_points",
-                sourceLayer: nil,
+            out.append(contentsOf: buildPhysicalBeaconStyleLayers(
                 onPaperChart: chartRendered,
                 scaleProfile: scaleProfile
             ))
-            out.append(contentsOf: buildPhysicalBeaconStyleLayers(
+            out.append(contentsOf: buildAeroNavStratifiedLayers(
+                sourceName: "aero_nav_points",
+                sourceLayer: nil,
                 onPaperChart: chartRendered,
                 scaleProfile: scaleProfile
             ))
@@ -1907,409 +1907,44 @@ enum EarthStyleBuilder {
     }
 
     /// Crisp native GPU vector runways (`maplibre-rs:terrain-structure = "overlay"`). All airport
-    /// casings render before all white runway interiors following the rendered GPU terrain surface
-    /// with feature-constant widths so intersecting runways merge cleanly with zero terrain depth
-    /// clipping on plateau or sloped fields (e.g. KSKX).
+    /// IAC true-to-scale vector runway layers compiled in Rust (`sim-flightdeck`).
     static func buildAeroIacRunwayStyleLayers(
         sourceName: String,
         sourceLayer: String?,
         onPaperChart: Bool
     ) -> [[String: Any]] {
-        let overlayMeta: [String: Any] = [
-            "maplibre-rs:terrain-structure": "overlay",
-        ]
-        let inkColor: [Any] = [
-            "case",
-            ["==", ["get", "towered"], true],
-            onPaperChart ? "#1868c6" : "#3898f8",
-            onPaperChart ? "#b02078" : "#e84aa8",
-        ]
-        var iacRunwayCasing: [String: Any] = [
-            "id": "aero-iac-runway-casing",
-            "type": "line",
-            "source": sourceName,
-            "minzoom": 8.0,
-            "filter": ["==", ["get", "kind"], "iac_runway_line"],
-            "metadata": overlayMeta,
-            "layout": ["line-join": "miter", "line-cap": "square"],
-            "paint": [
-                "line-color": inkColor,
-                "line-width": [
-                    "interpolate", ["exponential", 2], ["zoom"],
-                    8.0, 5.4,
-                    10.5, 6.6,
-                    12.0, 7.8,
-                    13.0, 9.8,
-                    14.0, 15.6,
-                    15.0, 25.8,
-                    16.0, 40.0,
-                    17.0, 52.0,
-                ],
-                "line-opacity": onPaperChart ? 0.90 : 0.98,
-            ],
-        ]
-        var iacRunwayLine: [String: Any] = [
-            "id": "aero-iac-runway-line",
-            "type": "line",
-            "source": sourceName,
-            "minzoom": 8.0,
-            "filter": ["==", ["get", "kind"], "iac_runway_line"],
-            "metadata": overlayMeta,
-            "layout": ["line-join": "miter", "line-cap": "square"],
-            "paint": [
-                "line-color": "#f8fbff",
-                "line-width": [
-                    "interpolate", ["exponential", 2], ["zoom"],
-                    8.0, 2.6,
-                    10.5, 3.4,
-                    12.0, 4.4,
-                    13.0, 6.2,
-                    14.0, 11.8,
-                    15.0, 21.8,
-                    16.0, 35.8,
-                    17.0, 47.6,
-                ],
-                "line-opacity": 0.99,
-            ],
-        ]
-        if let sourceLayer, !sourceLayer.isEmpty {
-            iacRunwayCasing["source-layer"] = sourceLayer
-            iacRunwayLine["source-layer"] = sourceLayer
-        }
-        return [iacRunwayCasing, iacRunwayLine]
+        FlightDeckAeroStyleLayers.iacRunwayLayers(
+            sourceName: sourceName,
+            sourceLayer: sourceLayer,
+            onPaperChart: onPaperChart
+        )
     }
 
-    /// Stratified MapLibre symbol & label layers ordered from lowest priority (bottom) to highest
-    /// priority (top) because `CollisionSystem` places highest-index layers first:
-    /// `mag rose -> airport name -> navaid/fix label -> fixes -> navaids -> minor -> local -> major -> rwy end`.
+    /// Stratified MapLibre symbol & label layers compiled in Rust (`sim-flightdeck`).
     static func buildAeroNavStratifiedLayers(
         sourceName: String,
         sourceLayer: String?,
         onPaperChart: Bool,
         scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default
     ) -> [[String: Any]] {
-        let iconAlpha = onPaperChart ? 0.88 : 0.98
-        let adaptive = Double(scaleProfile.adaptiveScale)
-        let haloColor = "#000000"
-        let perspectiveMeta: [String: Any] = ["maplibre-rs:perspective-density": true]
-        let sortKeyExpr: [Any] = ["coalesce", ["get", "priority"], 500]
-        let iconSizeExpr: [Any] = [
-            "interpolate", ["linear"], ["zoom"],
-            4.0, Double(scaleProfile.aeroIconZ4),
-            7.0, Double(scaleProfile.aeroIconZ7),
-            10.0, Double(scaleProfile.aeroIconZ10),
-            13.0, Double(scaleProfile.aeroIconZ13),
-        ]
-
-        let appendSourceLayer: ([String: Any]) -> [String: Any] = { raw in
-            var copy = raw
-            if let sourceLayer, !sourceLayer.isEmpty {
-                copy["source-layer"] = sourceLayer
-            }
-            return copy
-        }
-
-        let majorFilter: [Any] = [
-            "any",
-            ["==", ["get", "kind"], "site"],
-            [
-                "all",
-                ["in", ["get", "kind"], ["literal", ["airport", "seaplane"]]],
-                ["<=", ["coalesce", ["get", "tier"], 2], 2],
-            ],
-        ]
-        let localFilter: [Any] = [
-            "all",
-            ["in", ["get", "kind"], ["literal", ["airport", "seaplane"]]],
-            ["==", ["get", "tier"], 3],
-        ]
-        let minorFilter: [Any] = [
-            "all",
-            ["in", ["get", "kind"], ["literal", ["airport", "heliport", "seaplane"]]],
-            [">=", ["coalesce", ["get", "tier"], 4], 4],
-        ]
-        let navaidFilter: [Any] = [
-            "in", ["get", "kind"], ["literal", ["vor", "vortac", "vor_dme", "tacan", "dme", "ndb", "ndb_dme"]],
-        ]
-        let fixFilter: [Any] = [
-            "in", ["get", "kind"], ["literal", ["fix", "vfr"]],
-        ]
-        let nonLabelFeatureKinds: [Any] = [
-            "match",
-            ["get", "kind"],
-            ["airport", "heliport", "seaplane", "iac_runway_line", "iac_runway_poly", "iac_runway_end"],
-            true,
-            false,
-        ]
-        let airportKinds: [Any] = ["match", ["get", "kind"], ["airport", "heliport", "seaplane", "site"], true, false]
-        let aptIdentMinZoom = onPaperChart ? 6.8 : 4.5
-
-        let makeIconLayer: (String, Double, Double, Double, [Any], Bool, Double) -> [String: Any] = {
-            id, minZoom, fadeLo, fadeHi, extraFilter, mapAligned, iconPadding in
-            appendSourceLayer([
-                "id": id,
-                "type": "symbol",
-                "source": sourceName,
-                "minzoom": minZoom,
-                "metadata": perspectiveMeta,
-                "filter": [
-                    "all",
-                    ["has", "icon_id"],
-                    mapAligned ? ["==", ["get", "map_aligned"], true] : ["!=", ["get", "map_aligned"], true],
-                    ["!=", ["get", "use_true_runway"], true],
-                    extraFilter,
-                ],
-                "layout": [
-                    "symbol-sort-key": sortKeyExpr,
-                    "icon-image": ["get", "icon_id"],
-                    "icon-size": iconSizeExpr,
-                    "icon-rotation-alignment": mapAligned ? "map" : "viewport",
-                    "icon-pitch-alignment": "viewport",
-                    "icon-allow-overlap": false,
-                    "icon-ignore-placement": false,
-                    "icon-padding": iconPadding,
-                ],
-                "paint": [
-                    "icon-opacity": ["interpolate", ["linear"], ["zoom"], fadeLo, 0.0, fadeHi, iconAlpha],
-                ],
-            ])
-        }
-
-        let makeIdentLabelLayer: (String, Double, Double, Double, [Any], Double) -> [String: Any] = {
-            id, minZoom, fadeLo, fadeHi, extraFilter, textPadding in
-            appendSourceLayer([
-                "id": id,
-                "type": "symbol",
-                "source": sourceName,
-                "minzoom": minZoom,
-                "metadata": perspectiveMeta,
-                "filter": ["all", airportKinds, extraFilter],
-                "layout": [
-                    "symbol-sort-key": sortKeyExpr,
-                    "text-field": ["get", "ident"],
-                    "text-font": ["Noto Sans Bold"],
-                    "text-size": [
-                        "interpolate", ["linear"], ["zoom"],
-                        4.5, 10.2 * adaptive,
-                        9.5, 12.0 * adaptive,
-                        13.0, 13.5 * adaptive,
-                    ],
-                    "text-anchor": "bottom",
-                    "text-offset": [0, -0.95],
-                    "text-padding": textPadding,
-                    "text-rotation-alignment": "viewport",
-                    "text-pitch-alignment": "viewport",
-                    "text-allow-overlap": false,
-                    "text-ignore-placement": false,
-                ],
-                "paint": [
-                    "text-color": "#ffffff",
-                    "text-halo-color": haloColor,
-                    "text-halo-width": 2.0,
-                    "text-opacity": ["interpolate", ["linear"], ["zoom"], fadeLo, 0.0, fadeHi, 1.0],
-                ],
-            ])
-        }
-
-        var out: [[String: Any]] = []
-        if !onPaperChart {
-            out.append(appendSourceLayer([
-                "id": "aero-navaid-mag-rose",
-                "type": "symbol",
-                "source": sourceName,
-                "minzoom": 7.5,
-                "filter": ["==", ["get", "has_mag_rose"], true],
-                "layout": [
-                    "icon-image": "aero:nav_mag_rose",
-                    "icon-rotate": ["get", "mag_var_deg"],
-                    "icon-rotation-alignment": "map",
-                    "icon-pitch-alignment": "viewport",
-                    "icon-size": [
-                        "interpolate", ["linear"], ["zoom"],
-                        7.5, 0.72 * adaptive,
-                        10.5, 0.95 * adaptive,
-                        13.0, 1.10 * adaptive,
-                    ],
-                    "icon-allow-overlap": true,
-                    "icon-ignore-placement": true,
-                ],
-                "paint": ["icon-opacity": 0.48],
-            ]))
-        }
-
-        // Secondary text labels sit lowest in the symbol stack so they never knock out airport icons.
-        out.append(appendSourceLayer([
-            "id": "aero-airport-name-label",
-            "type": "symbol",
-            "source": sourceName,
-            "minzoom": 9.2,
-            "filter": ["all", airportKinds, ["has", "display_name"]],
-            "layout": [
-                "symbol-sort-key": sortKeyExpr,
-                "text-field": ["get", "display_name"],
-                "text-font": ["Noto Sans Bold"],
-                "text-size": [
-                    "interpolate", ["linear"], ["zoom"],
-                    9.2, 9.4 * adaptive,
-                    12.5, 11.2 * adaptive,
-                ],
-                "text-max-width": 9.5,
-                "text-justify": "center",
-                "text-anchor": "top",
-                "text-offset": [0, 0.85],
-                "text-padding": 2.5,
-                "text-rotation-alignment": "viewport",
-                "text-pitch-alignment": "viewport",
-                "text-allow-overlap": false,
-                "text-ignore-placement": false,
-            ],
-            "paint": [
-                "text-color": "#eef4fc",
-                "text-halo-color": haloColor,
-                "text-halo-width": 2.0,
-            ],
-        ]))
-
-        let navFixColor: [Any] = [
-            "match",
-            ["get", "kind"],
-            ["vor", "vortac", "vor_dme", "tacan", "dme"], "#7cc4ff",
-            ["ndb", "ndb_dme", "vfr"], "#ff8cd4",
-            "site", "#ffffff",
-            "#e8f1fa",
-        ]
-        out.append(appendSourceLayer([
-            "id": "aero-navaid-fix-label",
-            "type": "symbol",
-            "source": sourceName,
-            "minzoom": onPaperChart ? 8.0 : 5.8,
-            "filter": ["all", ["has", "ident"], ["!", nonLabelFeatureKinds]],
-            "layout": [
-                "symbol-sort-key": sortKeyExpr,
-                "text-field": ["coalesce", ["get", "tag_label"], ["get", "ident"]],
-                "text-font": ["Noto Sans Bold"],
-                "text-size": 10.2 * adaptive,
-                "text-anchor": "top",
-                "text-offset": [0, 0.9],
-                "text-padding": 2.0,
-                "text-rotation-alignment": "viewport",
-                "text-pitch-alignment": "viewport",
-                "text-allow-overlap": false,
-                "text-ignore-placement": false,
-            ],
-            "paint": [
-                "text-color": navFixColor,
-                "text-halo-color": haloColor,
-                "text-halo-width": 1.8,
-            ],
-        ]))
-
-        // Fixes & navaids below airports; note fade ramps start 1.5z early so pitched foreground promotion is visible.
-        out.append(makeIconLayer("aero-point-fixes", 8.0, 6.5, 7.0, fixFilter, false, 2.0))
-        out.append(makeIconLayer("aero-point-navaids", 5.5, 4.0, 4.5, navaidFilter, false, 2.5))
-
-        // Tier 4 Minor airports + heliports (below Local & Major).
-        out.append(makeIdentLabelLayer("aero-airport-ident-minor", max(aptIdentMinZoom, 8.2), 6.7, 7.2, minorFilter, 2.5))
-        out.append(makeIconLayer("aero-point-map-aligned-minor", 8.2, 6.7, 7.2, minorFilter, true, 2.5))
-        out.append(makeIconLayer("aero-point-symbol-upright-minor", 8.2, 6.7, 7.2, minorFilter, false, 2.5))
-
-        // Tier 3 Local hard-surface airports (below Major, above Minor & navaids).
-        out.append(makeIdentLabelLayer("aero-airport-ident-local", max(aptIdentMinZoom, 6.5), 5.0, 5.5, localFilter, 2.0))
-        out.append(makeIconLayer("aero-point-map-aligned-local", 6.5, 5.0, 5.5, localFilter, true, 2.5))
-        out.append(makeIconLayer("aero-point-symbol-upright-local", 6.5, 5.0, 5.5, localFilter, false, 2.5))
-
-        // Tier 1-2 Major hubs & towered airports (HIGHEST collision priority -> placed FIRST!).
-        let majorIdentFadeLo = max(aptIdentMinZoom - 1.5, 2.5)
-        out.append(makeIdentLabelLayer("aero-airport-ident-major", aptIdentMinZoom, majorIdentFadeLo, majorIdentFadeLo + 0.5, majorFilter, 2.0))
-        out.append(makeIconLayer("aero-point-map-aligned-major", 2.0, 2.5, 3.2, majorFilter, true, 2.0))
-        out.append(makeIconLayer("aero-point-symbol-upright-major", 2.0, 2.5, 3.2, majorFilter, false, 2.0))
-
-        // Runway threshold numerals (non-blocking).
-        out.append(appendSourceLayer([
-            "id": "aero-runway-end-label",
-            "type": "symbol",
-            "source": sourceName,
-            "minzoom": 12.0,
-            "filter": ["==", ["get", "kind"], "iac_runway_end"],
-            "layout": [
-                "text-field": ["get", "desig"],
-                "text-font": ["Noto Sans Bold"],
-                "text-size": [
-                    "interpolate", ["linear"], ["zoom"],
-                    12.0, 10.5 * adaptive,
-                    14.0, 12.5 * adaptive,
-                ],
-                "text-anchor": "center",
-                "text-rotation-alignment": "viewport",
-                "text-pitch-alignment": "viewport",
-                "text-allow-overlap": true,
-                "text-ignore-placement": true,
-            ],
-            "paint": [
-                "text-color": "#ffffff",
-                "text-halo-color": haloColor,
-                "text-halo-width": 2.0,
-            ],
-        ]))
-
-        return out
+        FlightDeckAeroStyleLayers.symbolLayers(
+            sourceName: sourceName,
+            sourceLayer: sourceLayer,
+            onPaperChart: onPaperChart,
+            scaleProfile: scaleProfile
+        )
     }
 
-    /// Rotating beacon stars (`z >= 8.0`) rendered at surveyed `AM_Beacon` coordinates or IAC 2
-    /// §3.9.8.2 north-limit positions when true-to-scale runways render, never smaller than Sectional/TAC.
+    /// Rotating beacon stars (`z >= 10.5`) compiled in Rust (`sim-flightdeck`).
     static func buildPhysicalBeaconStyleLayers(
         onPaperChart: Bool,
         scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default
     ) -> [[String: Any]] {
-        let adaptive = Double(scaleProfile.adaptiveScale)
-        let minBeaconScale = max(1.0, adaptive)
-        let midBeaconScale = max(1.08, 1.08 * adaptive)
-        let maxBeaconScale = max(1.24, 1.24 * adaptive)
-        let starLayer: [String: Any] = [
-            "id": "aero-airport-beacon-physical",
-            "type": "symbol",
-            "source": "airport_beacons",
-            "minzoom": 8.0,
-            "layout": [
-                "icon-image": ["get", "icon_id"],
-                "icon-size": [
-                    "interpolate", ["linear"], ["zoom"],
-                    8.0, minBeaconScale,
-                    12.0, midBeaconScale,
-                    15.0, maxBeaconScale,
-                ],
-                "icon-rotation-alignment": "viewport",
-                "icon-pitch-alignment": "viewport",
-                "icon-allow-overlap": true,
-                "icon-ignore-placement": true,
-            ],
-            "paint": [
-                "icon-opacity": onPaperChart ? 0.92 : 0.98,
-            ],
-        ]
-        let labelLayer: [String: Any] = [
-            "id": "aero-airport-beacon-label",
-            "type": "symbol",
-            "source": "airport_beacons",
-            "minzoom": 13.0,
-            "layout": [
-                "text-field": "BCN",
-                "text-font": ["Noto Sans Bold"],
-                "text-size": 9.5,
-                "text-anchor": "top",
-                "text-offset": [0, 0.85],
-                "text-rotation-alignment": "viewport",
-                "text-pitch-alignment": "viewport",
-                "text-allow-overlap": true,
-                "text-ignore-placement": true,
-            ],
-            "paint": [
-                "text-color": "#7cc4ff",
-                "text-halo-color": "#000000",
-                "text-halo-width": 1.8,
-            ],
-        ]
-        return [starLayer, labelLayer]
+        FlightDeckAeroStyleLayers.physicalBeaconLayers(
+            sourceName: "airport_beacons",
+            onPaperChart: onPaperChart,
+            scaleProfile: scaleProfile
+        )
     }
 
     // MARK: - Explicit Non-Earth Planetary Style (`Moon IAU`, `Mars IAU`)
