@@ -10,14 +10,17 @@ enum EarthStyleBuilder {
     static func hasValidAeroChart(
         config: PadLayerConfiguration,
         resolvedPacks: ResolvedAeroPackSet,
-        drapedSectionalManifestUrl: String? = nil
+        drapedSectionalManifestUrl: String? = nil,
+        hasNativeSectional: Bool? = nil
     ) -> Bool {
         switch config.aeroChart {
         case .none:
             return false
         case .usVfr:
+            let nativeAvailable = hasNativeSectional
+                ?? !nativeSectionalPaths(config: config, referenceUtc: Date()).isEmpty
             return resolvedPacks.vfrSectional != nil || resolvedPacks.vfrTerminal != nil
-                || !nativeSectionalPaths(config: config, referenceUtc: Date()).isEmpty
+                || nativeAvailable
                 || drapedSectionalManifestUrl != nil
         case .ifrLow:
             return resolvedPacks.ifrLow != nil

@@ -460,14 +460,15 @@ private struct MaplibreCoverageMetalView: UIViewRepresentable {
             ensureMapConfigured(for: view)
             guard let mapPtr else { return }
             let nowMedia = CACurrentMediaTime()
-            let needsRedraw = maplibre_visionos_needs_redraw(mapPtr)
+            let hasReadyWork = maplibre_visionos_has_ready_work(mapPtr)
+            let stillLoading = hasReadyWork || maplibre_visionos_needs_redraw(mapPtr)
             let stateChanged = lastRenderedMapPtr != mapPtr
                 || lastRenderedCamera != parent.camera
                 || lastRenderedGeoJson != lastGeoJson
             let settleWindow = (nowMedia - lastInteractionMediaTime) < 0.35
 
-            let shouldRender = isGesturing || stateChanged || needsRedraw || settleWindow
-            let desiredFps = shouldRender ? 60 : 4
+            let shouldRender = isGesturing || stateChanged || hasReadyWork || settleWindow
+            let desiredFps = shouldRender ? 60 : (stillLoading ? 12 : 2)
             if view.preferredFramesPerSecond != desiredFps {
                 view.preferredFramesPerSecond = desiredFps
             }

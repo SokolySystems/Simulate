@@ -243,18 +243,21 @@ fn zoom_policy(zoom: f64) -> ZoomPolicy {
         AerodromeTier::Tier3Local as u8,
         AerodromeTier::Tier4Minor as u8,
     );
+    // Keep budgets as high safety ceilings so spatial Mercator-cell decluttering alone controls
+    // density uniformly across the viewport — dense regions can never starve sparse regions
+    // at the same zoom level.
     if zoom < 3.6 {
         ZoomPolicy::new(0, false, false, false, false, false, 0, 0, 40.0, 40.0)
     } else if zoom < 5.0 {
-        ZoomPolicy::new(t2, false, false, false, false, false, 140, 0, 26.0, 48.0)
+        ZoomPolicy::new(t2, false, false, false, false, false, 2_400, 0, 34.0, 48.0)
     } else if zoom < 6.5 {
-        ZoomPolicy::new(t2, false, true, false, false, false, 240, 90, 22.0, 38.0)
+        ZoomPolicy::new(t2, false, true, false, false, false, 2_400, 1_200, 28.0, 40.0)
     } else if zoom < 8.2 {
-        ZoomPolicy::new(t3, false, true, true, false, false, 420, 160, 18.0, 32.0)
+        ZoomPolicy::new(t3, false, true, true, false, false, 2_400, 1_200, 22.0, 34.0)
     } else if zoom < 9.8 {
-        ZoomPolicy::new(t4, zoom >= 9.0, true, true, true, false, 620, 220, 13.0, 26.0)
+        ZoomPolicy::new(t4, zoom >= 9.0, true, true, true, false, 2_400, 1_200, 15.0, 26.0)
     } else {
-        ZoomPolicy::new(t4, true, true, true, true, true, 900, 340, 8.0, 18.0)
+        ZoomPolicy::new(t4, true, true, true, true, true, 2_400, 1_200, 10.0, 18.0)
     }
 }
 
@@ -317,4 +320,57 @@ pub fn planetary_sites(planet: &PlanetaryReference) -> Vec<ClassifiedNavFeature>
             beacon_north_lat_deg: None,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::navdata::simwpt::{FLAG_APT_HARD_SURFACE, FLAG_APT_TOWERED};
+
+    #[test]
+    fn spatial_invariance_prevents_dense_cluster_from_starving_sparse_region() {
+        let mut recs = Vec::with_capacity(321);
+        for i in 0..320 {
+            let row = i / 20;
+            let col = i % 20;
+            recs.push(NavPointRecord {
+                ident: format!("E{i:03}"),
+                kind: NavPointKind::Airport,
+                state: "NJ".to_owned(),
+                name: format!("East {i}"),
+                lat_deg: 36.0 + f64::from(row) * 0.45,
+                lon_deg: -82.0 + f64::from(col) * 0.55,
+                flags: FLAG_APT_TOWERED | FLAG_APT_HARD_SURFACE,
+                aux0: 0xFFFF,
+                aux1: 60,
+            });
+        }
+        recs.push(NavPointRecord {
+            ident: "ZZWS".to_owned(),
+            kind: NavPointKind::Airport,
+            state: "UT".to_owned(),
+            name: "West Field".to_owned(),
+            lat_deg: 41.0,
+            lon_deg: -112.0,
+            flags: FLAG_APT_TOWERED | FLAG_APT_HARD_SURFACE,
+            aux0: 0xFFFF,
+            aux1: 55,
+        });
+
+        let refs: Vec<&NavPointRecord> = recs.iter().collect();
+        let db = AirportDatabase::builtin();
+        let west_only = select_viewport_features(
+            &[&recs[320]],
+            5.8,
+            false,
+            AeroChartStyle::Base,
+            db,
+        );
+        let full_conus = select_viewport_features(&refs, 5.8, false, AeroChartStyle::Base, db);
+        assert!(west_only.iter().any(|f| f.ident == "ZZWS"));
+        assert!(
+            full_conus.iter().any(|f| f.ident == "ZZWS"),
+            "dense East Coast cluster must not starve sparse western airport at same zoom"
+        );
+    }
 }
