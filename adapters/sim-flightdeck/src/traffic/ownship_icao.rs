@@ -206,10 +206,10 @@ pub(super) fn accumulate_counts(
         DeliveryPath::NetworkProvider => {
             counts.internet_adsb_tracks = counts.internet_adsb_tracks.wrapping_add(1);
         }
-    DeliveryPath::Simulator | DeliveryPath::Replay => {
-        counts.simulated_tracks = counts.simulated_tracks.wrapping_add(1);
-    }
-    _ => {}
+        DeliveryPath::Simulator | DeliveryPath::Replay => {
+            counts.simulated_tracks = counts.simulated_tracks.wrapping_add(1);
+        }
+        _ => {}
     }
 }
 
@@ -232,16 +232,23 @@ pub(super) fn build_participant_observation(
     source_id: u32,
     delivery: DeliveryPath,
     now_us: u64,
-) -> (world::surveillance::TrackKey, world::surveillance::TrafficObservation) {
+) -> (
+    world::surveillance::TrackKey,
+    world::surveillance::TrafficObservation,
+) {
     use world::surveillance::{
         AirGroundState, Band, FieldQuality, ObservationOrigin, ObservationTime,
         PositionObservation, SourceRef, TimeBasis, TrafficObservation, Wgs84Position,
     };
     let key = world::surveillance::TrackKey::new(report.namespace, report.address);
     let origin = if report.namespace == AddressNamespace::TisbTrackFile {
-        ObservationOrigin::Tisb { band: Band::Adsb1090 }
+        ObservationOrigin::Tisb {
+            band: Band::Adsb1090,
+        }
     } else {
-        ObservationOrigin::AdsbDirect { band: Band::Adsb1090 }
+        ObservationOrigin::AdsbDirect {
+            band: Band::Adsb1090,
+        }
     };
     let mut obs = TrafficObservation::new(
         ObservationTime {
@@ -259,7 +266,10 @@ pub(super) fn build_participant_observation(
     }));
     obs.pressure_altitude_ft = report.pressure_altitude_ft;
     obs.velocity = super::projection::build_gdl90_velocity(report);
-    obs.callsign = report.callsign.as_deref().and_then(super::projection::sanitize_callsign);
+    obs.callsign = report
+        .callsign
+        .as_deref()
+        .and_then(super::projection::sanitize_callsign);
     obs.emitter_category = report.emitter_category;
     obs.air_ground = Some(if report.airborne {
         AirGroundState::Airborne

@@ -59,60 +59,48 @@ impl WaypointSpriteSpec {
     pub fn sample(self, x: f32, y: f32, aa: f32, light_chart: bool, acc: &mut [f32; 4]) {
         let (halo, halo_w) = halo_for(light_chart);
         let report_ink = if light_chart { FAA_NAVY } else { REPORT_WHITE };
-        let rnav_ink = if light_chart { RNAV_BLUE_LIGHT } else { RNAV_BLUE_DARK };
-        let vfr_ink = if light_chart { VFR_MAGENTA_LIGHT } else { VFR_MAGENTA_DARK };
+        let (rnav_ink, vfr_ink) = (
+            if light_chart {
+                RNAV_BLUE_LIGHT
+            } else {
+                RNAV_BLUE_DARK
+            },
+            if light_chart {
+                VFR_MAGENTA_LIGHT
+            } else {
+                VFR_MAGENTA_DARK
+            },
+        );
         match self {
-            Self::ReportingCompulsory => {
-                // IAC 1 §3.7.9.1.3 Fig 3.190 filled compulsory reporting triangle (0.125" vs 0.205" star).
-                let d = sd_equilateral_triangle(x, y + 0.75, 5.4);
-                blend_sdf(acc, d - halo_w, aa, halo);
-                blend_sdf(acc, d, aa, report_ink);
-            }
-            Self::ReportingOpen => {
-                // IAC 1 §3.7.9.1.3 Fig 3.190 hollow non-compulsory reporting triangle.
-                let d = sd_equilateral_triangle(x, y + 0.75, 5.4).abs() - 1.05;
+            Self::ReportingCompulsory | Self::ReportingOpen => {
+                let tri = sd_equilateral_triangle(x, y + 0.75, 5.4);
+                let d = if matches!(self, Self::ReportingOpen) {
+                    tri.abs() - 1.05
+                } else {
+                    tri
+                };
                 blend_sdf(acc, d - halo_w, aa, halo);
                 blend_sdf(acc, d, aa, report_ink);
             }
             Self::RnavCompulsory => {
-                // IAC 1 §3.7.9.1.5 Fig 3.205 compulsory RNAV 4-pointed curved star.
-                let d = sd_iac_star4(x, y, 8.8);
-                blend_sdf(acc, d - halo_w, aa, halo);
-                blend_sdf(acc, d, aa, rnav_ink);
+                draw_rnav_star(x, y, aa, 8.8, false, false, rnav_ink, halo, halo_w, acc)
             }
             Self::RnavOpen => {
-                // IAC 1 §3.7.9.1.5 Fig 3.205 non-compulsory RNAV waypoint: 4 solid concave petals around open circle.
-                let r_outer = 8.8;
-                let d = sd_iac_star4(x, y, r_outer).max(-sd_circle(x, y, r_outer * WAYPOINT_HOLE_R_RATIO));
-                blend_sdf(acc, d - halo_w, aa, halo);
-                blend_sdf(acc, d, aa, rnav_ink);
+                draw_rnav_star(x, y, aa, 8.8, true, false, rnav_ink, halo, halo_w, acc)
             }
             Self::RnavFlyOverCompulsory => {
-                let d = sd_iac_star4(x, y, 8.0)
-                    .min(sd_circle(x, y, 9.8).abs() - 0.95);
-                blend_sdf(acc, d - halo_w, aa, halo);
-                blend_sdf(acc, d, aa, rnav_ink);
+                draw_rnav_star(x, y, aa, 8.0, false, true, rnav_ink, halo, halo_w, acc)
             }
             Self::RnavFlyOverOpen => {
-                let r_outer = 8.0;
-                let star = sd_iac_star4(x, y, r_outer)
-                    .max(-sd_circle(x, y, r_outer * WAYPOINT_HOLE_R_RATIO));
-                let d = star.min(sd_circle(x, y, 9.8).abs() - 0.95);
-                blend_sdf(acc, d - halo_w, aa, halo);
-                blend_sdf(acc, d, aa, rnav_ink);
+                draw_rnav_star(x, y, aa, 8.0, true, true, rnav_ink, halo, halo_w, acc)
             }
             Self::VfrWaypoint => {
-                let r_outer = 8.6;
-                let d = sd_iac_star4(x, y, r_outer).max(-sd_circle(x, y, r_outer * WAYPOINT_HOLE_R_RATIO));
-                blend_sdf(acc, d - halo_w, aa, halo);
-                blend_sdf(acc, d, aa, vfr_ink);
+                draw_rnav_star(x, y, aa, 8.6, true, false, vfr_ink, halo, halo_w, acc)
             }
             Self::VfrCheckpointFlag => draw_vfr_flag(x, y, aa, vfr_ink, halo, halo_w, acc),
             Self::CnfCross => {
-                // IAC 1 §3.7.9.2 Fig 3.207 CNF `×` (0.11").
-                let d1 = sd_segment(x, y, -3.6, -3.6, 3.6, 3.6) - 0.92;
-                let d2 = sd_segment(x, y, -3.6, 3.6, 3.6, -3.6) - 0.92;
-                let d = d1.min(d2);
+                let d = (sd_segment(x, y, -3.6, -3.6, 3.6, 3.6) - 0.92)
+                    .min(sd_segment(x, y, -3.6, 3.6, 3.6, -3.6) - 0.92);
                 let ink = if light_chart { CNF_DARK } else { CNF_SLATE };
                 blend_sdf(acc, d - halo_w, aa, halo);
                 blend_sdf(acc, d, aa, ink);
@@ -128,15 +116,31 @@ impl WaypointSpriteSpec {
     }
 }
 
-fn draw_vfr_flag(
+#[allow(clippy::too_many_arguments)]
+fn draw_rnav_star(
     x: f32,
     y: f32,
     aa: f32,
+    r_outer: f32,
+    hollow: bool,
+    flyover_ring: bool,
     ink: Rgba,
     halo: Rgba,
     halo_w: f32,
     acc: &mut [f32; 4],
 ) {
+    let mut d = sd_iac_star4(x, y, r_outer);
+    if hollow {
+        d = d.max(-sd_circle(x, y, r_outer * WAYPOINT_HOLE_R_RATIO));
+    }
+    if flyover_ring {
+        d = d.min(sd_circle(x, y, 9.8).abs() - 0.95);
+    }
+    blend_sdf(acc, d - halo_w, aa, halo);
+    blend_sdf(acc, d, aa, ink);
+}
+
+fn draw_vfr_flag(x: f32, y: f32, aa: f32, ink: Rgba, halo: Rgba, halo_w: f32, acc: &mut [f32; 4]) {
     let mast = sd_segment(x, y, -3.4, 7.2, -3.4, -8.0) - 1.05;
     let pennant = sd_right_pennant(x, y);
     let base_dot = sd_circle(x + 3.4, y - 7.2, 1.5);

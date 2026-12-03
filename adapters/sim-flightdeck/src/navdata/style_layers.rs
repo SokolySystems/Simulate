@@ -1,6 +1,7 @@
 //! Canonical MapLibre aeronautical symbol, label, beacon, and IAC true-runway style layers
 //! shared across `simulate-app` (desktop & Web/WASM) and `FlightDeck` EFBs.
 
+mod filters;
 mod symbols;
 
 use serde_json::{Value, json};

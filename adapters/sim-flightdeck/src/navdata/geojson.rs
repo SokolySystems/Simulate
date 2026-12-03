@@ -106,7 +106,11 @@ fn append_feature_json(
 ) {
     let fid = stable_feature_id(&feature_key(feat));
     let sym = escape_json(&feat.symbol_id);
-    let icon_id = if feat.light_halo { format!("{sym}_lh") } else { sym };
+    let icon_id = if feat.light_halo {
+        format!("{sym}_lh")
+    } else {
+        sym
+    };
     let label_esc = escape_json(&feat.tag_label);
     let pal = feat.tag_palette;
     let tag_spec = if feat.lighting_code.is_empty() {
@@ -144,7 +148,9 @@ fn append_feature_json(
     } else {
         String::new()
     };
-    out.push_str(&format!("{{\"type\":\"Feature\",\"id\":{fid},\"properties\":{{"));
+    out.push_str(&format!(
+        "{{\"type\":\"Feature\",\"id\":{fid},\"properties\":{{"
+    ));
     append_point_fields(out, feat);
     out.push_str(&format!(
         ",\"icon_id\":\"aero:{icon_id}\",\"tag_id\":\"{tag_spec}\",\"tag_label\":\"{label_esc}\"{display_name_field},\
@@ -177,7 +183,10 @@ fn append_true_runways_geojson(
             continue;
         }
         let [end_a, end_b] = &rwy.ends;
-        let Some(g) = apt.landing_runway(end_a.designator.as_str(), CatalogVerticalDatum::EllipsoidWgs84) else {
+        let Some(g) = apt.landing_runway(
+            end_a.designator.as_str(),
+            CatalogVerticalDatum::EllipsoidWgs84,
+        ) else {
             continue;
         };
         let (a_lat, a_lon) = (g.pavement_start.lat_deg(), g.pavement_start.lon_deg());
@@ -186,7 +195,11 @@ fn append_true_runways_geojson(
         let width_m = g.width_m.max(18.0);
         let width_scale = (width_m / 45.0).clamp(0.5, 1.6);
         let (fwd_sin, fwd_cos) = g.true_bearing_rad.sin_cos();
-        let inset_m = if g.full_length_m > width_m * 2.5 { width_m * 0.5 } else { 0.0 };
+        let inset_m = if g.full_length_m > width_m * 2.5 {
+            width_m * 0.5
+        } else {
+            0.0
+        };
         let dlat_in = (fwd_cos * inset_m) / 110_540.0;
         let dlon_in = (fwd_sin * inset_m) / (111_320.0 * cos_lat);
         let line_fid = stable_feature_id(&format!(
@@ -207,8 +220,22 @@ fn append_true_runways_geojson(
         out.push_str("]}}");
         let dlat_tip = (fwd_cos * 42.0) / 110_540.0;
         let dlon_tip = (fwd_sin * 42.0) / (111_320.0 * cos_lat);
-        append_runway_end_json(out, &ident_esc, towered, end_a.designator.as_str(), a_lon - dlon_tip, a_lat - dlat_tip);
-        append_runway_end_json(out, &ident_esc, towered, end_b.designator.as_str(), b_lon + dlon_tip, b_lat + dlat_tip);
+        append_runway_end_json(
+            out,
+            &ident_esc,
+            towered,
+            end_a.designator.as_str(),
+            a_lon - dlon_tip,
+            a_lat - dlat_tip,
+        );
+        append_runway_end_json(
+            out,
+            &ident_esc,
+            towered,
+            end_b.designator.as_str(),
+            b_lon + dlon_tip,
+            b_lat + dlat_tip,
+        );
     }
 }
 

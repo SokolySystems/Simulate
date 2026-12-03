@@ -2,12 +2,8 @@ use super::*;
 
 #[test]
 fn emits_iac_runways_and_stratified_airport_layers() {
-    let layers = build_aero_nav_style_layers(
-        "efb-aero-points",
-        None,
-        false,
-        MapSymbologyScale::default(),
-    );
+    let layers =
+        build_aero_nav_style_layers("efb-aero-points", None, false, MapSymbologyScale::default());
     let ids: Vec<&str> = layers
         .iter()
         .filter_map(|v| v.get("id").and_then(Value::as_str))
@@ -51,20 +47,24 @@ fn distant_fallback_shows_horizon_icons_for_true_runway_airports_only() {
         .find(|v| v.get("id").and_then(Value::as_str) == Some("aero-point-distant-fallback"))
         .expect("distant fallback layer");
     assert_eq!(fallback["maxzoom"], 9.8);
-    assert_eq!(fallback["metadata"]["maplibre-rs:perspective-density"], true);
+    assert_eq!(
+        fallback["metadata"]["maplibre-rs:perspective-density"],
+        true
+    );
     assert_eq!(
         fallback["filter"],
-        json!(["all", ["has", "icon_id"], ["==", ["get", "use_true_runway"], true]])
+        json!([
+            "all",
+            ["has", "icon_id"],
+            ["==", ["get", "use_true_runway"], true]
+        ])
     );
 }
 
 #[test]
 fn physical_beacons_gate_horizon_clutter_and_respect_collision_priority() {
-    let layers = build_physical_beacon_style_layers(
-        "airport_beacons",
-        false,
-        MapSymbologyScale::default(),
-    );
+    let layers =
+        build_physical_beacon_style_layers("airport_beacons", false, MapSymbologyScale::default());
     let star = layers
         .iter()
         .find(|v| v.get("id").and_then(Value::as_str) == Some("aero-airport-beacon-physical"))

@@ -49,7 +49,11 @@ impl NavaidSpriteSpec {
     }
 
     pub fn sample(self, x: f32, y: f32, aa: f32, light_chart: bool, acc: &mut [f32; 4]) {
-        let vhf_ink = if light_chart { VHF_BLUE_LIGHT } else { VHF_BLUE_DARK };
+        let vhf_ink = if light_chart {
+            VHF_BLUE_LIGHT
+        } else {
+            VHF_BLUE_DARK
+        };
         match self {
             Self::Vor => draw_vor(x, y, aa, vhf_ink, acc),
             Self::VorDme => draw_vordme(x, y, aa, vhf_ink, acc),
@@ -136,7 +140,11 @@ fn draw_mag_rose(x: f32, y: f32, aa: f32, ink: Rgba, acc: &mut [f32; 4]) {
     for deg_step in 0..36 {
         let deg = (deg_step as f32) * 10.0;
         let is_major = deg_step % 3 == 0;
-        let r_in = if is_major { r_outer - 5.2 } else { r_outer - 2.4 };
+        let r_in = if is_major {
+            r_outer - 5.2
+        } else {
+            r_outer - 2.4
+        };
         let rad = (deg - 90.0).to_radians();
         let (ca, sa) = (rad.cos(), rad.sin());
         let tick = sd_segment(x, y, r_in * ca, r_in * sa, r_outer * ca, r_outer * sa) - 0.36;
@@ -149,7 +157,11 @@ fn stipple_ring(x: f32, y: f32, radius: f32, count: usize, dot_r: f32) -> f32 {
     let mut best = 1e6_f32;
     for k in 0..count {
         let theta = (k as f32) * (2.0 * PI / (count as f32));
-        best = best.min(sd_circle(x - radius * theta.cos(), y - radius * theta.sin(), dot_r));
+        best = best.min(sd_circle(
+            x - radius * theta.cos(),
+            y - radius * theta.sin(),
+            dot_r,
+        ));
     }
     best
 }

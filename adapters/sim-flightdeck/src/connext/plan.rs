@@ -6,7 +6,9 @@ pub mod gfp;
 use super::{DATA_KIND, encode_control_record, encode_data_record};
 use crate::error::FlightDeckError;
 use crate::telemetry::RouteWaypoint;
-pub use gfp::{ParsedFpnRoute, decode_fpn_route_gfp, parse_raw_fpn_body_json, validate_fpn_ri_body};
+pub use gfp::{
+    ParsedFpnRoute, decode_fpn_route_gfp, parse_raw_fpn_body_json, validate_fpn_ri_body,
+};
 
 const TENTHS_PER_DEGREE: i64 = 600;
 

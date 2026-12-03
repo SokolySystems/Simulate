@@ -3,6 +3,10 @@
 use serde_json::{Value, json};
 
 use super::super::scale::MapSymbologyScale;
+use super::filters::{
+    airport_kinds_filter, icon_size_expr, local_airport_filter, major_airport_filter,
+    minor_airport_filter,
+};
 use super::with_source_layer;
 
 struct LayerCtx<'a> {
@@ -125,45 +129,65 @@ fn append_airport_tier_layers(
     let local = local_airport_filter();
     let minor = minor_airport_filter();
     let tiers = [
-        ("minor", "aero-airport-ident-minor", apt_ident_min.max(8.2), (6.7, 7.2), &minor, 2.5, 8.2, (6.7, 7.2)),
-        ("local", "aero-airport-ident-local", apt_ident_min.max(6.5), (5.0, 5.5), &local, 2.0, 6.5, (5.0, 5.5)),
-        ("major", "aero-airport-ident-major", apt_ident_min, (major_ident_fade_lo, major_ident_fade_lo + 0.5), &major, 2.0, 2.0, (2.5, 3.2)),
+        (
+            "minor",
+            "aero-airport-ident-minor",
+            apt_ident_min.max(8.2),
+            (6.7, 7.2),
+            &minor,
+            2.5,
+            8.2,
+            (6.7, 7.2),
+        ),
+        (
+            "local",
+            "aero-airport-ident-local",
+            apt_ident_min.max(6.5),
+            (5.0, 5.5),
+            &local,
+            2.0,
+            6.5,
+            (5.0, 5.5),
+        ),
+        (
+            "major",
+            "aero-airport-ident-major",
+            apt_ident_min,
+            (major_ident_fade_lo, major_ident_fade_lo + 0.5),
+            &major,
+            2.0,
+            2.0,
+            (2.5, 3.2),
+        ),
     ];
     for (tier, ident_id, ident_min, ident_fade, filt, pad, icon_min, icon_fade) in tiers {
-        out.push(make_ident_label_layer(ctx, ident_id, ident_min, ident_fade, filt.clone(), pad));
-        out.push(make_icon_layer(ctx, &format!("aero-point-map-aligned-{tier}"), icon_min, icon_fade, filt.clone(), true, pad));
-        out.push(make_icon_layer(ctx, &format!("aero-point-symbol-upright-{tier}"), icon_min, icon_fade, filt.clone(), false, pad));
+        out.push(make_ident_label_layer(
+            ctx,
+            ident_id,
+            ident_min,
+            ident_fade,
+            filt.clone(),
+            pad,
+        ));
+        out.push(make_icon_layer(
+            ctx,
+            &format!("aero-point-map-aligned-{tier}"),
+            icon_min,
+            icon_fade,
+            filt.clone(),
+            true,
+            pad,
+        ));
+        out.push(make_icon_layer(
+            ctx,
+            &format!("aero-point-symbol-upright-{tier}"),
+            icon_min,
+            icon_fade,
+            filt.clone(),
+            false,
+            pad,
+        ));
     }
-}
-
-fn airport_kinds_filter() -> Value {
-    json!(["match", ["get", "kind"], ["airport", "heliport", "seaplane", "site"], true, false])
-}
-
-fn major_airport_filter() -> Value {
-    json!([
-        "any",
-        ["==", ["get", "kind"], "site"],
-        ["all", ["in", ["get", "kind"], ["literal", ["airport", "seaplane"]]], ["<=", ["coalesce", ["get", "tier"], 2], 2]]
-    ])
-}
-
-fn local_airport_filter() -> Value {
-    json!(["all", ["in", ["get", "kind"], ["literal", ["airport", "seaplane"]]], ["==", ["get", "tier"], 3]])
-}
-
-fn minor_airport_filter() -> Value {
-    json!(["all", ["in", ["get", "kind"], ["literal", ["airport", "heliport", "seaplane"]]], [">=", ["coalesce", ["get", "tier"], 4], 4]])
-}
-
-fn icon_size_expr(scale: MapSymbologyScale) -> Value {
-    json!([
-        "interpolate", ["linear"], ["zoom"],
-        4.0, f64::from(scale.aero_icon_z4),
-        7.0, f64::from(scale.aero_icon_z7),
-        10.0, f64::from(scale.aero_icon_z10),
-        13.0, f64::from(scale.aero_icon_z13)
-    ])
 }
 
 fn mag_rose_layer(source_name: &str, source_layer: Option<&str>, adaptive: f64) -> Value {
@@ -228,15 +252,28 @@ fn airport_name_layer(ctx: &LayerCtx<'_>) -> Value {
 
 fn navaid_fix_label_layer(ctx: &LayerCtx<'_>, on_paper_chart: bool) -> Value {
     let non_label_kinds = json!([
-        "match", ["get", "kind"],
-        ["airport", "heliport", "seaplane", "iac_runway_line", "iac_runway_poly", "iac_runway_end"],
-        true, false
+        "match",
+        ["get", "kind"],
+        [
+            "airport",
+            "heliport",
+            "seaplane",
+            "iac_runway_line",
+            "iac_runway_poly",
+            "iac_runway_end"
+        ],
+        true,
+        false
     ]);
     let color = json!([
-        "match", ["get", "kind"],
-        ["vor", "vortac", "vor_dme", "tacan", "dme"], "#7cc4ff",
-        ["ndb", "ndb_dme", "vfr"], "#ff8cd4",
-        "site", "#ffffff",
+        "match",
+        ["get", "kind"],
+        ["vor", "vortac", "vor_dme", "tacan", "dme"],
+        "#7cc4ff",
+        ["ndb", "ndb_dme", "vfr"],
+        "#ff8cd4",
+        "site",
+        "#ffffff",
         "#e8f1fa"
     ]);
     with_source_layer(
@@ -267,15 +304,35 @@ fn navaid_fix_label_layer(ctx: &LayerCtx<'_>, on_paper_chart: bool) -> Value {
 
 fn point_fixes_layer(ctx: &LayerCtx<'_>) -> Value {
     let fix_filter = json!(["in", ["get", "kind"], ["literal", ["fix", "vfr"]]]);
-    make_icon_layer(ctx, "aero-point-fixes", 8.0, (6.5, 7.0), fix_filter, false, 2.0)
+    make_icon_layer(
+        ctx,
+        "aero-point-fixes",
+        8.0,
+        (6.5, 7.0),
+        fix_filter,
+        false,
+        2.0,
+    )
 }
 
 fn point_navaids_layer(ctx: &LayerCtx<'_>) -> Value {
     let nav_filter = json!([
-        "in", ["get", "kind"],
-        ["literal", ["vor", "vortac", "vor_dme", "tacan", "dme", "ndb", "ndb_dme"]]
+        "in",
+        ["get", "kind"],
+        [
+            "literal",
+            ["vor", "vortac", "vor_dme", "tacan", "dme", "ndb", "ndb_dme"]
+        ]
     ]);
-    make_icon_layer(ctx, "aero-point-navaids", 5.5, (4.0, 4.5), nav_filter, false, 2.5)
+    make_icon_layer(
+        ctx,
+        "aero-point-navaids",
+        5.5,
+        (4.0, 4.5),
+        nav_filter,
+        false,
+        2.5,
+    )
 }
 
 fn distant_fallback_layer(ctx: &LayerCtx<'_>) -> Value {

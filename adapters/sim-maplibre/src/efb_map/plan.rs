@@ -74,7 +74,7 @@ impl EfbMapSurface {
         self.plan.progress
     }
 
-    /// Stores `plan` and `progress` for crisp screen-space [`OverlayMesh`] route rendering.
+    /// Stores `plan` and `progress` for crisp screen-space `OverlayMesh` route rendering.
     pub fn set_route(
         &mut self,
         plan: &FlightPlan,

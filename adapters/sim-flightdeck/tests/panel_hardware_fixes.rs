@@ -206,11 +206,13 @@ fn internet_adsb_seen_pos_and_sticky_ghost_dedup_prevent_flicker() -> Result<(),
 }
 
 #[test]
-fn garmin_gfp_procedures_ident_only_tokens_and_vtf_decode_cleanly() -> Result<(), Box<dyn Error>>
-{
+fn garmin_gfp_procedures_ident_only_tokens_and_vtf_decode_cleanly() -> Result<(), Box<dyn Error>> {
     let gfp_vtf = b"FPN/RP:DA:KPDX:D:LAVAA5.YKM:R:10R:F:YKM.V448.GEG:F:SEA,N47261W122186:AA:KHIO:A:HELNS5.SEA(13O):AP:R13";
     let parsed = decode_fpn_route(gfp_vtf);
-    assert_eq!(parsed.departure_tag.as_deref(), Some("LAVAA5.YKM (RWY 10R)"));
+    assert_eq!(
+        parsed.departure_tag.as_deref(),
+        Some("LAVAA5.YKM (RWY 10R)")
+    );
     assert_eq!(parsed.arrival_tag.as_deref(), Some("HELNS5.SEA(13O)"));
     assert_eq!(parsed.approach_tag.as_deref(), Some("R13"));
     let idents: Vec<&str> = parsed.waypoints.iter().map(|w| w.ident.as_str()).collect();
@@ -227,10 +229,13 @@ fn garmin_gfp_procedures_ident_only_tokens_and_vtf_decode_cleanly() -> Result<()
 
     let mut session = FlightDeckSession::new_on(PlanetaryReference::earth_wgs84_egm96())?;
     session.set_source_mode(TelemetrySourceMode::ConnextLive);
-    let tx_batches = session
-        .write_panel_flight_plan_json("{\"fpn_body\":\"FPN/RI:DA:KEWR:AA:N51:AP:R22\"}")?;
+    let tx_batches =
+        session.write_panel_flight_plan_json("{\"fpn_body\":\"FPN/RI:DA:KEWR:AA:N51:AP:R22\"}")?;
     assert_eq!(tx_batches.len(), 1);
-    session.ingest_connext_bytes(&encode_data_record(0x0c, 0x02, 0x50, 0x1000, gfp_iaf), 5_000);
+    session.ingest_connext_bytes(
+        &encode_data_record(0x0c, 0x02, 0x50, 0x1000, gfp_iaf),
+        5_000,
+    );
     let status = session.surveillance_and_panel_status_json();
     assert!(status.contains("\"panel_last_tx_fpn_raw\":\"FPN/RI:DA:KEWR:AA:N51:AP:R22\""));
     assert!(status.contains("\"panel_approach_tag\":\"R22.PIYIN\""));
@@ -253,7 +258,10 @@ fn garmin_gfp_procedures_ident_only_tokens_and_vtf_decode_cleanly() -> Result<()
             Some("2500-4500"),
         ]
     );
-    session.ingest_connext_bytes(&encode_data_record(0x0c, 0x02, 0x50, 0x1000, fpn_with_alt), 5_500);
+    session.ingest_connext_bytes(
+        &encode_data_record(0x0c, 0x02, 0x50, 0x1000, fpn_with_alt),
+        5_500,
+    );
     let alt_status = session.surveillance_and_panel_status_json();
     assert!(alt_status.contains("\"altitude_constraint\":\"@2000\""));
     assert!(alt_status.contains("\"altitude_constraint\":\">=4000\""));

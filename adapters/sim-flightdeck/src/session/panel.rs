@@ -291,7 +291,12 @@ impl FlightDeckSession {
     }
 
     /// Ingests one UDP `:63093` simulator discovery datagram into the session's cross-platform registry.
-    pub fn ingest_discovery_beacon(&mut self, datagram: &[u8], sender_addr: &str, now_ms: u64) -> bool {
+    pub fn ingest_discovery_beacon(
+        &mut self,
+        datagram: &[u8],
+        sender_addr: &str,
+        now_ms: u64,
+    ) -> bool {
         self.panel_discovery
             .ingest_beacon(datagram, sender_addr, now_ms)
             .is_some()

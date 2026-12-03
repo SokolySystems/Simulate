@@ -51,7 +51,10 @@ fn discovery_registry_and_session_sort_dedup_and_prune_by_ttl() -> Result<(), Bo
     let active = session.discovered_panels(6_000);
     assert_eq!(active.len(), 2);
     assert_eq!(active.first().map(|e| e.host.as_str()), Some("Sim-Alpha"));
-    assert_eq!(active.get(1).map(|e| e.address.as_str()), Some("192.168.1.24"));
+    assert_eq!(
+        active.get(1).map(|e| e.address.as_str()),
+        Some("192.168.1.24")
+    );
 
     let json = session.discovered_panels_json(6_000);
     assert!(json.contains("\"address\":\"192.168.1.24\""));
@@ -59,7 +62,10 @@ fn discovery_registry_and_session_sort_dedup_and_prune_by_ttl() -> Result<(), Bo
 
     let after_ttl = session.discovered_panels(15_000);
     assert_eq!(after_ttl.len(), 1);
-    assert_eq!(after_ttl.first().map(|e| e.host.as_str()), Some("Sim-Alpha"));
+    assert_eq!(
+        after_ttl.first().map(|e| e.host.as_str()),
+        Some("Sim-Alpha")
+    );
 
     session.clear_discovered_panels();
     assert!(session.discovered_panels(15_000).is_empty());
@@ -86,7 +92,10 @@ fn native_discovery_listener_receives_loopback_udp_beacon() -> Result<(), Box<dy
     assert_eq!(accepted, 1);
     let endpoints = registry.endpoints();
     assert_eq!(endpoints.len(), 1);
-    assert_eq!(endpoints.first().map(|e| e.address.as_str()), Some("127.0.0.1"));
+    assert_eq!(
+        endpoints.first().map(|e| e.address.as_str()),
+        Some("127.0.0.1")
+    );
     assert_eq!(endpoints.first().map(|e| e.vehicle.as_str()), Some("SR22"));
     Ok(())
 }

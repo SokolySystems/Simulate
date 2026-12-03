@@ -368,7 +368,9 @@ impl ConnextIngestor {
             }
             return true;
         }
-        if source == 0x04 && body.len() == 16 && self.phase == ConnextHandshakePhase::AwaitAcceptance
+        if source == 0x04
+            && body.len() == 16
+            && self.phase == ConnextHandshakePhase::AwaitAcceptance
         {
             if let (Some(cfg), Some(nonce)) = (&self.auth_config, &self.last_nonce)
                 && body == cfg.digest(nonce)

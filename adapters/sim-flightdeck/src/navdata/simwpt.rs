@@ -243,7 +243,8 @@ impl SimWptIndex {
         for i in 0..count {
             let base = HEADER_SIZE.checked_add(i.checked_mul(stride)?)?;
             let rec_slice = bytes.get(base..base + stride)?;
-            if let Some(rec) = decode_record(rec_slice, bytes, pool_offset, stride == V2_RECORD_STRIDE)
+            if let Some(rec) =
+                decode_record(rec_slice, bytes, pool_offset, stride == V2_RECORD_STRIDE)
                 && let Ok(idx_u32) = u32::try_from(records.len())
             {
                 let bucket = bucket_key(rec.lat_deg, rec.lon_deg);
@@ -277,7 +278,12 @@ impl SimWptIndex {
         }
         let mut exact: HashMap<(&str, NavPointKind), (u32, u16, u16)> = HashMap::new();
         let mut apts: HashMap<&str, (u32, u16, u16)> = HashMap::new();
-        let is_apt = |k| matches!(k, NavPointKind::Airport | NavPointKind::Heliport | NavPointKind::SeaplaneBase);
+        let is_apt = |k| {
+            matches!(
+                k,
+                NavPointKind::Airport | NavPointKind::Heliport | NavPointKind::SeaplaneBase
+            )
+        };
         for rec in &v2.records {
             let meta = (rec.flags, rec.aux0, rec.aux1);
             exact.insert((rec.ident.as_str(), rec.kind), meta);
@@ -290,8 +296,14 @@ impl SimWptIndex {
             if rec.flags != 0 || rec.aux0 != 0xFFFF || rec.aux1 != 0 {
                 continue;
             }
-            let found = exact.get(&(rec.ident.as_str(), rec.kind)).copied()
-                .or_else(|| is_apt(rec.kind).then(|| apts.get(rec.ident.as_str()).copied()).flatten());
+            let found = exact
+                .get(&(rec.ident.as_str(), rec.kind))
+                .copied()
+                .or_else(|| {
+                    is_apt(rec.kind)
+                        .then(|| apts.get(rec.ident.as_str()).copied())
+                        .flatten()
+                });
             if let Some((flags, aux0, aux1)) = found {
                 (rec.flags, rec.aux0, rec.aux1) = (flags, aux0, aux1);
                 updated = updated.wrapping_add(1);
@@ -371,7 +383,9 @@ impl SimWptIndex {
         if prefix.is_empty() || self.records.is_empty() {
             return Vec::new();
         }
-        let lo = self.records.partition_point(|r| r.ident.as_str() < prefix.as_str());
+        let lo = self
+            .records
+            .partition_point(|r| r.ident.as_str() < prefix.as_str());
         let mut out = Vec::new();
         let end = lo.saturating_add(max_scan).min(self.records.len());
         if let Some(slice) = self.records.get(lo..end) {
@@ -440,14 +454,11 @@ fn decode_record(
 }
 
 fn decode_state(b0: u8, b1: u8) -> String {
-    let mut s = String::with_capacity(2);
-    if b0 != 0 && b0.is_ascii() {
-        s.push(b0 as char);
-    }
-    if b1 != 0 && b1.is_ascii() {
-        s.push(b1 as char);
-    }
-    s
+    [b0, b1]
+        .into_iter()
+        .filter(|b| *b != 0 && b.is_ascii())
+        .map(char::from)
+        .collect()
 }
 
 fn decode_pool_name(
@@ -457,33 +468,33 @@ fn decode_pool_name(
     name_len: usize,
     fallback: &str,
 ) -> String {
-    let Some(start) = pool_offset.checked_add(str_off) else {
-        return fallback.to_owned();
-    };
-    let Some(end) = start.checked_add(name_len) else {
+    let Some(end) = pool_offset
+        .checked_add(str_off)
+        .and_then(|s| s.checked_add(name_len))
+    else {
         return fallback.to_owned();
     };
     full_bytes
-        .get(start..end)
+        .get(pool_offset + str_off..end)
         .and_then(|s| std::str::from_utf8(s).ok())
         .filter(|s| !s.is_empty())
         .map_or_else(|| fallback.to_owned(), str::to_owned)
 }
 
 fn read_u16_le(bytes: &[u8], offset: usize) -> Option<u16> {
-    let slice = bytes.get(offset..offset + 2)?;
-    let arr: [u8; 2] = slice.try_into().ok()?;
-    Some(u16::from_le_bytes(arr))
+    Some(u16::from_le_bytes(
+        bytes.get(offset..offset + 2)?.try_into().ok()?,
+    ))
 }
 
 fn read_u32_le(bytes: &[u8], offset: usize) -> Option<u32> {
-    let slice = bytes.get(offset..offset + 4)?;
-    let arr: [u8; 4] = slice.try_into().ok()?;
-    Some(u32::from_le_bytes(arr))
+    Some(u32::from_le_bytes(
+        bytes.get(offset..offset + 4)?.try_into().ok()?,
+    ))
 }
 
 fn read_i32_le(bytes: &[u8], offset: usize) -> Option<i32> {
-    let slice = bytes.get(offset..offset + 4)?;
-    let arr: [u8; 4] = slice.try_into().ok()?;
-    Some(i32::from_le_bytes(arr))
+    Some(i32::from_le_bytes(
+        bytes.get(offset..offset + 4)?.try_into().ok()?,
+    ))
 }

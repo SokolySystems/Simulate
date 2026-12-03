@@ -41,6 +41,8 @@ while IFS= read -r hit; do
     [ -n "$hit" ] || continue
     case "$hit" in
         crates/sim-scenario/src/profile.rs:*) continue ;;
+        # CelesTrak GP orbital element reference epoch for NORAD 20580, not a simulation start clock.
+        vehicles/hst/src/orbit.rs:*) continue ;;
     esac
     fail "epoch constant outside the scenario profile table: $hit"
 done < <(production_sources | xargs grep -nE 'const [A-Z0-9_]*(EPOCH|UTC)[A-Z0-9_]*: f64' 2>/dev/null || true)

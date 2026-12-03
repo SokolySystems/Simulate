@@ -3,7 +3,10 @@ use std::sync::Arc;
 use glam::DVec3;
 use maplibre::projection::{ProjectionType, globe::scale};
 
-use super::{camera::{EfbCamera, effective_globe_zoom}, *};
+use super::{
+    camera::{EfbCamera, effective_globe_zoom},
+    *,
+};
 use crate::{
     ChartOwnship, ChartSymbologyInput, HybridTileLoader, belief_aviation_chart_style,
     tests::gpu::{sample_scenery_and_runtime, try_host_gpu},

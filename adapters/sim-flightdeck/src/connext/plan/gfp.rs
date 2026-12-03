@@ -267,7 +267,8 @@ pub fn validate_fpn_ri_body(fpn_body: &str) -> Result<Vec<u8>, FlightDeckError> 
     });
     if !valid_chars {
         return Err(FlightDeckError::ConnextRecord {
-            reason: "FPN/RI contains disallowed characters (expected uppercase GFP ASCII)".to_owned(),
+            reason: "FPN/RI contains disallowed characters (expected uppercase GFP ASCII)"
+                .to_owned(),
         });
     }
     Ok(trimmed.as_bytes().to_vec())

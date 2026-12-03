@@ -199,15 +199,16 @@ winit = "0.30.13"
 [profile.release]
 codegen-units = 1
 
-# Debug nalgebra turns a corridor test's pose-graph solves into minutes, and
-# its generics compile into the crate that uses them.
-[profile.dev.package.nalgebra]
+# Optimize third-party and sibling dependencies (nalgebra, jsbsim, navigate-*,
+# world-*, mbd-*, glam, image) in dev/test builds so numerical simulation and
+# star-tracker tests run in seconds instead of tens of minutes.
+[profile.dev.package."*"]
 opt-level = 2
 
-[profile.dev.package.navigate-visual]
-opt-level = 2
-
-[profile.dev.package.navigate-fusion]
+# Run `cargo test` with optimized workspace code while keeping debug assertions
+# and overflow checks enabled (inherited from `dev`), avoiding 20+ minute
+# unoptimized numerical simulation loops in `sim-navigate` and `nav-trial`.
+[profile.test]
 opt-level = 2
 
 [workspace.lints.rust]

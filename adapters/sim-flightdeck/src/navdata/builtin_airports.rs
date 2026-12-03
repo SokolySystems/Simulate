@@ -1,5 +1,6 @@
 //! Shared viewport GeoJSON generation and nearest-airport picking over [`AirportDatabase`]
-//! plus supplemental ad-hoc airports, reusing [`super::symbology`] and [`super::geojson`].
+//! plus supplemental ad-hoc airports, reusing [`crate::navdata::symbology`] and
+//! [`crate::navdata::geojson`].
 
 use std::collections::HashSet;
 

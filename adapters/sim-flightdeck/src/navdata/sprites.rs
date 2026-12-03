@@ -3,6 +3,7 @@
 
 /// Airport & landing facility SDF glyphs (solid/hollow, fuel ticks, beacon star, `R`/`H`/anchor).
 pub mod airport;
+mod airport_sdf;
 /// VOR, VOR/DME, VORTAC, TACAN, DME, NDB, and NDB/DME navaid SDF glyphs.
 pub mod navaid;
 /// Reporting fixes, RNAV stars, VFR waypoints/checkpoints, CNF crosses, and planetary markers.

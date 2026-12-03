@@ -34,9 +34,9 @@ pub(crate) mod cadence;
 mod efb_input;
 mod frame;
 mod hub;
+pub(crate) mod page_panels;
 #[cfg(not(target_arch = "wasm32"))]
 mod panel_bridge;
-pub(crate) mod page_panels;
 mod pointer;
 pub(crate) mod surface_scale;
 mod touch;

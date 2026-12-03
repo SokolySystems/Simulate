@@ -7,7 +7,6 @@ use sim_scenery::{AerodromeTier, AirportDatabase, CatalogVerticalDatum};
 
 use super::{AeroChartStyle, ClassifiedNavFeature, classify_record, lookup_airport};
 use crate::navdata::simwpt::{NavPointKind, NavPointRecord};
-use crate::planet::{PlanetaryBodyId, PlanetaryReference};
 
 struct ZoomPolicy {
     max_apt_tier: u8,
@@ -86,7 +85,12 @@ pub fn select_viewport_features(
 
     let band_zoom = declutter_band_zoom(zoom);
     let mut kept = declutter_bucket(airports, band_zoom, policy.apt_cell_px, policy.apt_budget);
-    kept.extend(declutter_bucket(others, band_zoom, policy.other_cell_px, policy.other_budget));
+    kept.extend(declutter_bucket(
+        others,
+        band_zoom,
+        policy.other_cell_px,
+        policy.other_budget,
+    ));
     let _ = opaque_paper_chart;
     kept
 }
@@ -105,7 +109,9 @@ fn apply_airport_scale_regime(
         0.0
     };
 
-    if feat.hard_surface && !feat.is_private && true_rwy_pt >= icon_rwy_pt
+    if feat.hard_surface
+        && !feat.is_private
+        && true_rwy_pt >= icon_rwy_pt
         && let Some(apt) = lookup_airport(airport_db, &feat.ident)
         && let Some((min_lat, max_lat)) = hard_runway_lat_bounds(apt)
     {
@@ -128,12 +134,17 @@ fn hard_runway_lat_bounds(apt: &sim_scenery::AirportRecord) -> Option<(f64, f64)
             continue;
         }
         let [end_a, _] = &rwy.ends;
-        let Some(g) = apt.landing_runway(end_a.designator.as_str(), CatalogVerticalDatum::EllipsoidWgs84) else {
+        let Some(g) = apt.landing_runway(
+            end_a.designator.as_str(),
+            CatalogVerticalDatum::EllipsoidWgs84,
+        ) else {
             continue;
         };
         let lo = g.pavement_start.lat_deg().min(g.far_end.lat_deg());
         let hi = g.pavement_start.lat_deg().max(g.far_end.lat_deg());
-        bounds = Some(bounds.map_or((lo, hi), |(prev_lo, prev_hi)| (prev_lo.min(lo), prev_hi.max(hi))));
+        bounds = Some(bounds.map_or((lo, hi), |(prev_lo, prev_hi)| {
+            (prev_lo.min(lo), prev_hi.max(hi))
+        }));
     }
     bounds
 }
@@ -251,11 +262,26 @@ fn zoom_policy(zoom: f64) -> ZoomPolicy {
     } else if zoom < 5.0 {
         ZoomPolicy::new(t2, false, false, false, false, false, 4_000, 0, 26.0, 48.0)
     } else if zoom < 6.5 {
-        ZoomPolicy::new(t2, false, true, false, false, false, 4_000, 2_000, 20.0, 40.0)
+        ZoomPolicy::new(
+            t2, false, true, false, false, false, 4_000, 2_000, 20.0, 40.0,
+        )
     } else if zoom < 8.2 {
-        ZoomPolicy::new(t3, false, true, true, false, false, 4_000, 2_000, 14.0, 34.0)
+        ZoomPolicy::new(
+            t3, false, true, true, false, false, 4_000, 2_000, 14.0, 34.0,
+        )
     } else if zoom < 9.8 {
-        ZoomPolicy::new(t4, zoom >= 9.0, true, true, true, false, 4_000, 2_000, 9.0, 26.0)
+        ZoomPolicy::new(
+            t4,
+            zoom >= 9.0,
+            true,
+            true,
+            true,
+            false,
+            4_000,
+            2_000,
+            9.0,
+            26.0,
+        )
     } else {
         ZoomPolicy::new(t4, true, true, true, true, true, 4_000, 2_000, 6.0, 18.0)
     }
@@ -267,59 +293,6 @@ fn mercator_cell(lat_deg: f64, lon_deg: f64, world_px: f64, cell_px: f64) -> (i6
     let sin_lat = clamped_lat.sin();
     let y = (0.5 - ((1.0 + sin_lat) / (1.0 - sin_lat)).ln() / (4.0 * PI)) * world_px;
     ((x / cell_px).floor() as i64, (y / cell_px).floor() as i64)
-}
-
-/// Named landmarks for Moon and Mars when rendering non-Earth planetary globes.
-#[must_use]
-pub fn planetary_sites(planet: &PlanetaryReference) -> Vec<ClassifiedNavFeature> {
-    let raw: &[(&str, &str, &str, f64, f64)] = match planet.id {
-        PlanetaryBodyId::MoonIauSphere => &[
-            ("APOLLO11", "Mare Tranquillitatis Statio", "MOON", 0.6741, 23.4730),
-            ("TYCHO", "Tycho Central Peak", "MOON", -43.31, -11.36),
-            ("SHACKLETON", "Shackleton South Rim", "MOON", -89.54, 0.0),
-            ("COPERNICUS", "Copernicus Crater Floor", "MOON", 9.62, -20.08),
-        ],
-        PlanetaryBodyId::MarsIauSpheroid => &[
-            ("JEZERO", "Jezero Delta Octavia E. Butler", "MARS", 18.4447, 77.4508),
-            ("OLYMPUS", "Olympus Mons Caldera", "MARS", 18.65, -133.80),
-            ("GALE", "Gale Crater Aeolis Mons", "MARS", -5.40, 137.80),
-            ("VALLES", "Valles Marineris Melas Chasma", "MARS", -10.30, -72.80),
-        ],
-        PlanetaryBodyId::EarthWgs84Egm96 | PlanetaryBodyId::EarthWgs84Ellipsoid => &[],
-    };
-    raw.iter()
-        .map(|&(ident, name, region, lat, lon)| ClassifiedNavFeature {
-            ident: ident.to_owned(),
-            kind: NavPointKind::PlanetarySite,
-            name: name.to_owned(),
-            region: region.to_owned(),
-            lat_deg: lat,
-            lon_deg: lon,
-            elev_ft: 0,
-            symbol_id: "site_planetary".to_owned(),
-            tag_label: ident.to_owned(),
-            tag_palette: "site_planet",
-            lighting_code: "",
-            light_halo: false,
-            map_aligned: false,
-            towered: false,
-            hard_surface: false,
-            has_fuel: false,
-            has_beacon: false,
-            beacon_part_time: false,
-            mag_var_deg: None,
-            is_private: false,
-            is_military: false,
-            is_cnf: false,
-            rwy_hdg_deg: None,
-            longest_rwy_ft: 0,
-            tier: 1,
-            priority: 10,
-            runways: Vec::new(),
-            use_true_runway_pattern: false,
-            beacon_north_lat_deg: None,
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -359,19 +332,34 @@ mod tests {
 
         let refs: Vec<&NavPointRecord> = recs.iter().collect();
         let db = AirportDatabase::builtin();
-        let west_only = select_viewport_features(
-            &[&recs[320]],
-            5.8,
-            false,
-            AeroChartStyle::Base,
-            db,
-        );
+        let west_only =
+            select_viewport_features(&[&recs[320]], 5.8, false, AeroChartStyle::Base, db);
         let full_conus = select_viewport_features(&refs, 5.8, false, AeroChartStyle::Base, db);
         assert!(west_only.iter().any(|f| f.ident == "ZZWS"));
         assert!(
             full_conus.iter().any(|f| f.ident == "ZZWS"),
             "dense East Coast cluster must not starve sparse western airport at same zoom"
         );
+    }
+
+    fn tier_classified(
+        db: &AirportDatabase,
+        ident: &str,
+        flags: u32,
+        longest_100ft: u16,
+    ) -> ClassifiedNavFeature {
+        let rec = NavPointRecord {
+            ident: ident.to_owned(),
+            kind: NavPointKind::Airport,
+            state: "PA".to_owned(),
+            name: ident.to_owned(),
+            lat_deg: 40.6,
+            lon_deg: -75.4,
+            flags,
+            aux0: 0xFFFF,
+            aux1: longest_100ft,
+        };
+        classify_record(&rec, db, AeroChartStyle::Base)
     }
 
     #[test]
@@ -381,68 +369,20 @@ mod tests {
             FLAG_APT_LONG_RWY_OVER_8069, FLAG_APT_PRIVATE, FLAG_APT_TOWERED,
         };
 
-        let mk = |ident: &str, kind: NavPointKind, flags: u32, longest_100ft: u16| NavPointRecord {
-            ident: ident.to_owned(),
-            kind,
-            state: "PA".to_owned(),
-            name: ident.to_owned(),
-            lat_deg: 40.6,
-            lon_deg: -75.4,
-            flags,
-            aux0: 0xFFFF,
-            aux1: longest_100ft,
-        };
         let db = AirportDatabase::builtin();
-        let tier1 = classify_record(
-            &mk(
-                "ZT1",
-                NavPointKind::Airport,
-                FLAG_APT_TOWERED | FLAG_APT_HARD_SURFACE | FLAG_APT_HAS_FUEL | FLAG_APT_LONG_RWY_OVER_8069,
-                100,
-            ),
-            db,
-            AeroChartStyle::Base,
-        );
-        let tier2_twr = classify_record(
-            &mk(
-                "ZT2T",
-                NavPointKind::Airport,
-                FLAG_APT_TOWERED | FLAG_APT_HARD_SURFACE | FLAG_APT_HAS_FUEL,
-                38,
-            ),
-            db,
-            AeroChartStyle::Base,
-        );
-        let tier2_untwr = classify_record(
-            &mk(
-                "ZT2U",
-                NavPointKind::Airport,
-                FLAG_APT_HARD_SURFACE | FLAG_APT_HAS_FUEL,
-                55,
-            ),
-            db,
-            AeroChartStyle::Base,
-        );
-        let tier3_local = classify_record(
-            &mk(
-                "ZT3",
-                NavPointKind::Airport,
-                FLAG_APT_HARD_SURFACE | FLAG_APT_HAS_BEACON,
-                30,
-            ),
-            db,
-            AeroChartStyle::Base,
-        );
-        let tier4_turf = classify_record(
-            &mk("ZT4", NavPointKind::Airport, 0, 22),
-            db,
-            AeroChartStyle::Base,
-        );
-        let tier4_priv = classify_record(
-            &mk("ZPRV", NavPointKind::Airport, FLAG_APT_PRIVATE, 20),
-            db,
-            AeroChartStyle::Base,
-        );
+        let t1_flags = FLAG_APT_TOWERED
+            | FLAG_APT_HARD_SURFACE
+            | FLAG_APT_HAS_FUEL
+            | FLAG_APT_LONG_RWY_OVER_8069;
+        let t2t_flags = FLAG_APT_TOWERED | FLAG_APT_HARD_SURFACE | FLAG_APT_HAS_FUEL;
+        let tier1 = tier_classified(db, "ZT1", t1_flags, 100);
+        let tier2_twr = tier_classified(db, "ZT2T", t2t_flags, 38);
+        let tier2_untwr =
+            tier_classified(db, "ZT2U", FLAG_APT_HARD_SURFACE | FLAG_APT_HAS_FUEL, 55);
+        let tier3_local =
+            tier_classified(db, "ZT3", FLAG_APT_HARD_SURFACE | FLAG_APT_HAS_BEACON, 30);
+        let tier4_turf = tier_classified(db, "ZT4", 0, 22);
+        let tier4_priv = tier_classified(db, "ZPRV", FLAG_APT_PRIVATE, 20);
         assert_eq!(tier1.tier, 1);
         assert_eq!(tier2_twr.tier, 2);
         assert_eq!(tier2_untwr.tier, 2);

@@ -99,7 +99,9 @@ fn connext_device_and_controller_authenticated_fpn_roundtrip() -> Result<(), Box
     let route = sample_route();
     let write_pkt = controller.write_flight_plan(&route)?;
     let dev_reply = device.ingest(&write_pkt);
-    let adopted = dev_reply.adopted_route.ok_or("device did not adopt FPN/RI")?;
+    let adopted = dev_reply
+        .adopted_route
+        .ok_or("device did not adopt FPN/RI")?;
     assert_eq!(adopted.len(), 3);
     assert_eq!(adopted.first().map(|w| w.ident.as_str()), Some("KDOV"));
     assert_eq!(adopted.get(2).map(|w| w.ident.as_str()), Some("KEWR"));
@@ -410,6 +412,13 @@ fn discovery_beacon_and_multi_ipad_route_fanout() -> Result<(), Box<dyn Error>> 
     let mut udp_buf = [0u8; 1024];
     let (n, _) = disc_rx.recv_from(&mut udp_buf)?;
     let beacon = parse_discovery_beacon(udp_buf.get(..n).unwrap_or(&[])).ok_or("bad beacon")?;
-    assert_eq!((beacon.host.as_str(), beacon.vehicle.as_str(), beacon.connext_port), ("TestSimMac", "C-172P", tcp_addr.port()));
+    assert_eq!(
+        (
+            beacon.host.as_str(),
+            beacon.vehicle.as_str(),
+            beacon.connext_port
+        ),
+        ("TestSimMac", "C-172P", tcp_addr.port())
+    );
     Ok(())
 }

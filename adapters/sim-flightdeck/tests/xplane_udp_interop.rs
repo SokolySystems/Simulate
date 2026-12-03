@@ -67,10 +67,26 @@ fn session_xplane_udp_drives_ownship_geomag_and_traffic() -> Result<(), Box<dyn 
     assert_eq!(sess.external_sim_packets(), 3);
 
     let snap = sess.render_frame(10_020)?;
-    assert!(snap.ownship.latitude_deg.is_some_and(|v| (v - 40.6925).abs() < 1e-4));
-    assert!(snap.ownship.pitch_deg.is_some_and(|v| (v - 3.5).abs() < 0.05));
-    assert!(snap.ownship.roll_deg.is_some_and(|v| (v - (-10.0)).abs() < 0.05));
-    assert!(snap.ownship.magnetic_variation_deg_east.is_some_and(|v| v.abs() > 5.0));
+    assert!(
+        snap.ownship
+            .latitude_deg
+            .is_some_and(|v| (v - 40.6925).abs() < 1e-4)
+    );
+    assert!(
+        snap.ownship
+            .pitch_deg
+            .is_some_and(|v| (v - 3.5).abs() < 0.05)
+    );
+    assert!(
+        snap.ownship
+            .roll_deg
+            .is_some_and(|v| (v - (-10.0)).abs() < 0.05)
+    );
+    assert!(
+        snap.ownship
+            .magnetic_variation_deg_east
+            .is_some_and(|v| v.abs() > 5.0)
+    );
     assert_eq!(snap.traffic.len(), 1);
     assert_eq!(
         snap.traffic.first().map(|t| t.callsign.as_str()),
@@ -86,7 +102,8 @@ fn session_xplane_udp_drives_ownship_geomag_and_traffic() -> Result<(), Box<dyn 
 
 #[test]
 fn discovery_accepts_xplane_and_msfs_udp_beacons_without_connext_port() {
-    let xp = br#"{"App":"X-Plane 12","Host":"Desktop-Win","Vehicle":"C172SP","GDL90":{"port":4000}}"#;
+    let xp =
+        br#"{"App":"X-Plane 12","Host":"Desktop-Win","Vehicle":"C172SP","GDL90":{"port":4000}}"#;
     let parsed_xp = parse_discovery_beacon(xp).expect("X-Plane discovery accepted");
     assert_eq!(parsed_xp.app, "X-Plane 12");
     assert_eq!(parsed_xp.protocol, EXTERNAL_SIM_DISCOVERY_PROTOCOL);

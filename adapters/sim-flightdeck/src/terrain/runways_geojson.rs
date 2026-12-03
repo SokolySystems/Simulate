@@ -99,7 +99,11 @@ fn append_airport_runway_features(
             a_lon - dlon,
             a_lat - dlat,
         );
-        let fid_pair = format!("{code}:{}:{}", end_a.designator.as_str(), end_b.designator.as_str());
+        let fid_pair = format!(
+            "{code}:{}:{}",
+            end_a.designator.as_str(),
+            end_b.designator.as_str()
+        );
         let strip_fid = stable_feature_id(&format!("strip:{fid_pair}"));
         let outline_fid = stable_feature_id(&format!("outline:{fid_pair}"));
         let center_fid = stable_feature_id(&format!("centerline:{fid_pair}"));

@@ -93,16 +93,14 @@ impl PanelCliOptions {
         if !custom_gdl90.is_empty() {
             config.gdl90_targets = custom_gdl90;
         }
-        config.auth_mode = seed_hex
-            .as_deref()
-            .and_then(decode_hex_seed_48)
-            .map_or(DeviceAuthMode::OpenSimulator, |seed| {
-                DeviceAuthMode::SharedSeed {
-                    key_slot,
-                    digest_seed: seed,
-                    challenge: FIXED_CHALLENGE,
-                }
-            });
+        config.auth_mode = seed_hex.as_deref().and_then(decode_hex_seed_48).map_or(
+            DeviceAuthMode::OpenSimulator,
+            |seed| DeviceAuthMode::SharedSeed {
+                key_slot,
+                digest_seed: seed,
+                challenge: FIXED_CHALLENGE,
+            },
+        );
         Some(Self {
             config,
             auto_engage_ap,
@@ -185,9 +183,7 @@ fn vehicle_beacon_label(vehicle: FreeFlightVehicle) -> &'static str {
         FreeFlightVehicle::JsbsimC172p => "C-172P",
         FreeFlightVehicle::JsbsimP38g => "P-38G",
         FreeFlightVehicle::AviateX500Direct => "X500",
-        FreeFlightVehicle::AviateFixedWingDirect | FreeFlightVehicle::C172Mission => {
-            "C-172S Chain"
-        }
+        FreeFlightVehicle::AviateFixedWingDirect | FreeFlightVehicle::C172Mission => "C-172S Chain",
         FreeFlightVehicle::Kinematic => "Kinematic",
         FreeFlightVehicle::External(_) => "Plugin",
     }
@@ -291,7 +287,13 @@ fn attitude_and_track(
         .to_degrees();
     let mag_var_east_deg = earth_mag_var_east_deg(geo.lat_deg(), geo.lon_deg(), geo.height_m);
     let hdg_mag_deg = (hdg_true_deg - mag_var_east_deg).rem_euclid(360.0);
-    (track_deg, hdg_mag_deg, pitch_deg, roll_deg, mag_var_east_deg)
+    (
+        track_deg,
+        hdg_mag_deg,
+        pitch_deg,
+        roll_deg,
+        mag_var_east_deg,
+    )
 }
 
 fn build_npc_traffic(flight: &Flight, ownship_geo: Geodetic) -> Vec<Gdl90ParticipantReport> {
@@ -307,7 +309,9 @@ fn build_npc_traffic(flight: &Flight, ownship_geo: Geodetic) -> Vec<Gdl90Partici
                 address: 0x00FE_0000_u32.wrapping_add(idx as u32),
                 latitude_deg: npc.placement.position.latitude,
                 longitude_deg: npc.placement.position.longitude,
-                pressure_altitude_ft: Some((npc.placement.altitude_meters * FEET_PER_M).round() as i32),
+                pressure_altitude_ft: Some(
+                    (npc.placement.altitude_meters * FEET_PER_M).round() as i32
+                ),
                 track_or_heading_deg: Some(npc.heading_rad.to_degrees().rem_euclid(360.0)),
                 horizontal_speed_kt: Some(vn.hypot(ve) * KNOTS_PER_M_S),
                 vertical_speed_fpm: Some(-vd * FPM_PER_M_S),

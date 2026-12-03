@@ -22,7 +22,11 @@ fn and_filter_handles_empty_single_and_compound_all_without_duplication() {
     assert_eq!(wrapped[1], base_single);
     assert_eq!(wrapped.as_array().map(Vec::len), Some(5));
 
-    let compound = json!(["all", ["==", ["get", "admin_level"], 2], ["!=", ["get", "maritime"], 1]]);
+    let compound = json!([
+        "all",
+        ["==", ["get", "admin_level"], 2],
+        ["!=", ["get", "maritime"], 1]
+    ]);
     let flat = and_filter(Some(&compound), &extras).expect("flat compound");
     let flat_arr = flat.as_array().expect("flat array");
     assert_eq!(flat_arr.first(), Some(&json!("all")));
@@ -53,12 +57,25 @@ fn apply_default_style_policy_covers_place_disputed_and_regular_boundaries_idemp
     apply_default_style_policy(&mut style);
     let after_first = style.clone();
     apply_default_style_policy(&mut style);
-    assert_eq!(style, after_first, "policy application must be strictly idempotent");
+    assert_eq!(
+        style, after_first,
+        "policy application must be strictly idempotent"
+    );
 
     let layers = style["layers"].as_array().expect("layers");
     for clause in place_filter_clauses() {
-        assert!(layers[0]["filter"].as_array().expect("f0").contains(&clause));
-        assert!(layers[1]["filter"].as_array().expect("f1").contains(&clause));
+        assert!(
+            layers[0]["filter"]
+                .as_array()
+                .expect("f0")
+                .contains(&clause)
+        );
+        assert!(
+            layers[1]["filter"]
+                .as_array()
+                .expect("f1")
+                .contains(&clause)
+        );
     }
     assert_eq!(layers[2]["filter"], disputed_boundary_filter_clauses()[0]);
     assert!(
@@ -75,14 +92,22 @@ fn apply_default_style_policy_covers_place_disputed_and_regular_boundaries_idemp
     assert_eq!(layers[5]["id"], json!(KERCH_BORDER_LAYER_ID));
     assert_eq!(layers[5]["type"], json!("line"));
     assert_eq!(layers[5]["source"], json!(KERCH_BORDER_SOURCE_ID));
-    let src = style["sources"][KERCH_BORDER_SOURCE_ID].as_object().expect("kerch source");
+    let src = style["sources"][KERCH_BORDER_SOURCE_ID]
+        .as_object()
+        .expect("kerch source");
     assert_eq!(src["type"], json!("geojson"));
     let feat = &src["data"]["features"].as_array().expect("features")[0];
     assert_eq!(feat["id"], json!(900001));
-    assert_eq!(feat["geometry"]["coordinates"].as_array().map(Vec::len), Some(15));
+    assert_eq!(
+        feat["geometry"]["coordinates"].as_array().map(Vec::len),
+        Some(15)
+    );
 
     assert_eq!(layers[6]["id"], json!("roads"));
-    assert_eq!(layers[6]["filter"], json!(["==", ["get", "class"], "motorway"]));
+    assert_eq!(
+        layers[6]["filter"],
+        json!(["==", ["get", "class"], "motorway"])
+    );
 }
 
 #[test]
@@ -108,7 +133,11 @@ fn kerch_border_injection_respects_country_layers_and_split_zooms() {
         ]
     });
     apply_default_style_policy(&mut no_country_style);
-    assert!(no_country_style["sources"].get(KERCH_BORDER_SOURCE_ID).is_none());
+    assert!(
+        no_country_style["sources"]
+            .get(KERCH_BORDER_SOURCE_ID)
+            .is_none()
+    );
     assert!(
         no_country_style["layers"]
             .as_array()

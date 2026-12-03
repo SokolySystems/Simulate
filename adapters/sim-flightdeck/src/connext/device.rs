@@ -5,9 +5,7 @@ use super::auth::{
     encode_capability_record, encode_device_handshake, md5,
 };
 use super::plan::decode_fpn_waypoints;
-use super::plan::{
-    encode_fpn_rp_active_leg_record, encode_fpn_rp_route_record, poll_tuples,
-};
+use super::plan::{encode_fpn_rp_active_leg_record, encode_fpn_rp_route_record, poll_tuples};
 use super::telemetry_encode::encode_device_info_record;
 use super::{CONTROL_HEADER, CONTROL_KIND, DATA_HEADER, DATA_KIND, MARKER, TRAFFIC_KIND};
 use super::{encode_control_record, encode_data_record};
@@ -183,7 +181,8 @@ impl ConnextDeviceSession {
     }
 
     fn handle_control_frame(&mut self, body: &[u8], batch: &mut DeviceBatch) {
-        if body == GREETING_BODY && matches!(self.phase, DevicePhase::Idle | DevicePhase::AwaitGreeting)
+        if body == GREETING_BODY
+            && matches!(self.phase, DevicePhase::Idle | DevicePhase::AwaitGreeting)
         {
             match &self.auth_mode {
                 DeviceAuthMode::OpenSimulator => {

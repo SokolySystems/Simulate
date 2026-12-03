@@ -149,11 +149,7 @@ impl PanelBridgeServer {
     /// Accepts new connections, processes inbound `FPN/RI` writes, and emits telemetry & discovery.
     ///
     /// Returns `Some(waypoints)` if an external EFB sent a valid `FPN/RI` route write on this step.
-    pub fn step(
-        &mut self,
-        now_ms: u64,
-        frame: &PanelTelemetryFrame,
-    ) -> Option<Vec<RouteWaypoint>> {
+    pub fn step(&mut self, now_ms: u64, frame: &PanelTelemetryFrame) -> Option<Vec<RouteWaypoint>> {
         self.accept_pending_clients(frame);
         let mut adopted = self.poll_clients_inbound();
         if let Some(ref wps) = adopted {

@@ -24,7 +24,10 @@ pub fn place_filter_clauses() -> [Value; 3] {
 /// Returns the default disputed `"boundary"` filter clauses.
 #[must_use]
 pub fn disputed_boundary_filter_clauses() -> [Value; 1] {
-    [json!(["!", ["in", ["get", "claimed_by"], ["literal", ["RU", "UA"]]]])]
+    [json!([
+        "!",
+        ["in", ["get", "claimed_by"], ["literal", ["RU", "UA"]]]
+    ])]
 }
 
 /// Returns the default regular (non-disputed) `"boundary"` filter clauses.
@@ -180,11 +183,23 @@ fn build_kerch_border_layer(country_layers: &[(usize, &Map<String, Value>)]) -> 
         "line-join": "round"
     });
     let mut layer = Map::new();
-    layer.insert("id".to_owned(), Value::String(KERCH_BORDER_LAYER_ID.to_owned()));
+    layer.insert(
+        "id".to_owned(),
+        Value::String(KERCH_BORDER_LAYER_ID.to_owned()),
+    );
     layer.insert("type".to_owned(), Value::String("line".to_owned()));
-    layer.insert("source".to_owned(), Value::String(KERCH_BORDER_SOURCE_ID.to_owned()));
-    layer.insert("paint".to_owned(), template.get("paint").cloned().unwrap_or(default_paint));
-    layer.insert("layout".to_owned(), template.get("layout").cloned().unwrap_or(default_layout));
+    layer.insert(
+        "source".to_owned(),
+        Value::String(KERCH_BORDER_SOURCE_ID.to_owned()),
+    );
+    layer.insert(
+        "paint".to_owned(),
+        template.get("paint").cloned().unwrap_or(default_paint),
+    );
+    layer.insert(
+        "layout".to_owned(),
+        template.get("layout").cloned().unwrap_or(default_layout),
+    );
 
     let min_zooms: Vec<f64> = country_layers
         .iter()
