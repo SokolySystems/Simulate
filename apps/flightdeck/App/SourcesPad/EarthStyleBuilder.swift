@@ -10,7 +10,7 @@ enum EarthStyleBuilder {
     static func hasValidAeroChart(
         config: PadLayerConfiguration,
         resolvedPacks: ResolvedAeroPackSet,
-        drapedSectionalPaths: [String] = []
+        drapedSectionalManifestUrl: String? = nil
     ) -> Bool {
         switch config.aeroChart {
         case .none:
@@ -18,7 +18,7 @@ enum EarthStyleBuilder {
         case .usVfr:
             return resolvedPacks.vfrSectional != nil || resolvedPacks.vfrTerminal != nil
                 || !nativeSectionalPaths(config: config, referenceUtc: Date()).isEmpty
-                || !drapedSectionalPaths.isEmpty
+                || drapedSectionalManifestUrl != nil
         case .ifrLow:
             return resolvedPacks.ifrLow != nil
         case .ifrHigh:
@@ -53,7 +53,7 @@ enum EarthStyleBuilder {
         aeroNavGeoJson: String = emptyFeatureCollection,
         airportBeaconsGeoJson: String = emptyFeatureCollection,
         enrouteAirwaysGeoJson: String = emptyFeatureCollection,
-        drapedSectionalPaths: [String] = [],
+        drapedSectionalManifestUrl: String? = nil,
         pinnedPlate: PinnedMapPlate? = nil,
         pinnedPlateVisible: Bool = true,
         pinnedPlateOpacity: Double = 0.84,
@@ -79,7 +79,7 @@ enum EarthStyleBuilder {
             aeroNavGeoJson: aeroNavGeoJson,
             airportBeaconsGeoJson: airportBeaconsGeoJson,
             enrouteAirwaysGeoJson: enrouteAirwaysGeoJson,
-            drapedSectionalPaths: drapedSectionalPaths,
+            drapedSectionalManifestUrl: drapedSectionalManifestUrl,
             pinnedPlate: pinnedPlate
         )
         root["sources"] = sources
@@ -104,7 +104,7 @@ enum EarthStyleBuilder {
             config: config,
             resolvedPacks: resolvedPacks,
             nativeSectional: nativeSectional,
-            drapedSectionalPaths: drapedSectionalPaths,
+            hasDrapedSectional: drapedSectionalManifestUrl != nil,
             initialPlateOpacity: initialPlateAlpha,
             scaleProfile: scaleProfile
         )
@@ -130,7 +130,7 @@ enum EarthStyleBuilder {
         aeroNavGeoJson: String,
         airportBeaconsGeoJson: String,
         enrouteAirwaysGeoJson: String,
-        drapedSectionalPaths: [String],
+        drapedSectionalManifestUrl: String?,
         pinnedPlate: PinnedMapPlate?
     ) {
         // Strip template placeholders and online FAA chart URLs so only verified offline packs are used.
@@ -144,7 +144,7 @@ enum EarthStyleBuilder {
         let chartRendered = hasValidAeroChart(
             config: config,
             resolvedPacks: resolvedPacks,
-            drapedSectionalPaths: drapedSectionalPaths
+            drapedSectionalManifestUrl: drapedSectionalManifestUrl
         )
         let opaquePaperChart = chartRendered && config.chartOpacity >= 0.92
         let skipDemForOpaque2D = !config.terrain3D && opaquePaperChart
@@ -231,15 +231,12 @@ enum EarthStyleBuilder {
             let nativeSectional = !nativeSectionalPaths(config: config, referenceUtc: referenceUtcOverride ?? Date()).isEmpty
             if let secPack = resolvedPacks.vfrSectional, !nativeSectional {
                 sources["vfr_sectional"] = chartRasterSourceConfig(for: secPack, terrain3D: config.terrain3D)
-            } else if !nativeSectional && !drapedSectionalPaths.isEmpty {
-                for (idx, path) in drapedSectionalPaths.enumerated() {
-                    let encodedFileUrl = URL(fileURLWithPath: path).absoluteString
-                    sources["vfr_sectional_cp_\(idx)"] = [
-                        "type": "raster",
-                        "url": "chartpack://\(encodedFileUrl)",
-                        "tileSize": 512,
-                    ]
-                }
+            } else if !nativeSectional, let manifestUrl = drapedSectionalManifestUrl {
+                sources["vfr_sectional"] = [
+                    "type": "raster",
+                    "url": manifestUrl,
+                    "tileSize": 512,
+                ]
             }
             if let tacPack = resolvedPacks.vfrTerminal {
                 sources["vfr_terminal"] = chartRasterSourceConfig(for: tacPack, terrain3D: config.terrain3D)
@@ -299,7 +296,7 @@ enum EarthStyleBuilder {
             ?? ["type": "FeatureCollection", "features": []]
         sources["aero_nav_points"] = [
             "type": "geojson",
-            "maxzoom": 16,
+            "maxzoom": 12,
             "buffer": 128,
             "data": aeroNavObj,
         ]
@@ -382,7 +379,7 @@ enum EarthStyleBuilder {
         config: PadLayerConfiguration,
         resolvedPacks: ResolvedAeroPackSet,
         nativeSectional: Bool,
-        drapedSectionalPaths: [String],
+        hasDrapedSectional: Bool,
         initialPlateOpacity: Double,
         scaleProfile: MapSymbologyScaleProfile
     ) -> [[String: Any]] {
@@ -436,7 +433,7 @@ enum EarthStyleBuilder {
         let chartRendered = hasValidAeroChart(
             config: config,
             resolvedPacks: resolvedPacks,
-            drapedSectionalPaths: drapedSectionalPaths
+            drapedSectionalManifestUrl: hasDrapedSectional ? "chartset://active" : nil
         )
         let opaquePaperChart = chartRendered && config.chartOpacity >= 0.92
 
@@ -456,13 +453,13 @@ enum EarthStyleBuilder {
         }
 
         // 3. Offline Aeronautical Chart Overlay (`US VFR`, `IFR Low`, `IFR High`) — ONLY when cycle is valid!
-        let drapedCount = (!nativeSectional && resolvedPacks.vfrSectional == nil) ? drapedSectionalPaths.count : 0
+        let hasDrapedChartpack = !nativeSectional && resolvedPacks.vfrSectional == nil && hasDrapedSectional
         out.append(contentsOf: chartDrapeLayers(
             for: config.aeroChart,
             opacity: config.chartOpacity,
             resolvedPacks: resolvedPacks,
             nativeSectional: nativeSectional,
-            drapedSectionalCount: drapedCount
+            hasDrapedSectional: hasDrapedChartpack
         ))
 
         // 3b. Georeferenced Procedure Plate Overlay (`ImageSource`, updated live via FFI without recreating the map).
@@ -610,17 +607,15 @@ enum EarthStyleBuilder {
     static func chartLayerIds(
         for chart: EarthAeroChart,
         resolvedPacks: ResolvedAeroPackSet,
-        drapedSectionalCount: Int = 0
+        hasDrapedSectional: Bool = false
     ) -> [String] {
         switch chart {
         case .none:
             return []
         case .usVfr:
             var ids: [String] = []
-            if resolvedPacks.vfrSectional != nil {
+            if resolvedPacks.vfrSectional != nil || hasDrapedSectional {
                 ids.append("vfr-sectional-drape")
-            } else if drapedSectionalCount > 0 {
-                ids.append(contentsOf: (0..<drapedSectionalCount).map { "vfr-sectional-cp-\($0)" })
             }
             if resolvedPacks.vfrTerminal != nil { ids.append("vfr-terminal-drape") }
             return ids
@@ -636,7 +631,7 @@ enum EarthStyleBuilder {
         opacity: Double,
         resolvedPacks: ResolvedAeroPackSet,
         nativeSectional: Bool = false,
-        drapedSectionalCount: Int = 0
+        hasDrapedSectional: Bool = false
     ) -> [[String: Any]] {
         let clampedAlpha = min(max(opacity, 0.25), 1.0)
         switch chart {
@@ -646,7 +641,7 @@ enum EarthStyleBuilder {
             var layers: [[String: Any]] = []
             if nativeSectional {
                 layers.append(["id": nativeSectionalLayerId, "type": "custom", "minzoom": 0])
-            } else if resolvedPacks.vfrSectional != nil {
+            } else if resolvedPacks.vfrSectional != nil || hasDrapedSectional {
                 layers.append([
                     "id": "vfr-sectional-drape",
                     "type": "raster",
@@ -658,20 +653,6 @@ enum EarthStyleBuilder {
                         "raster-resampling": "linear",
                     ],
                 ])
-            } else if drapedSectionalCount > 0 {
-                for idx in 0..<drapedSectionalCount {
-                    layers.append([
-                        "id": "vfr-sectional-cp-\(idx)",
-                        "type": "raster",
-                        "source": "vfr_sectional_cp_\(idx)",
-                        "minzoom": 0,
-                        "paint": [
-                            "raster-opacity": clampedAlpha,
-                            "raster-fade-duration": 0,
-                            "raster-resampling": "linear",
-                        ],
-                    ])
-                }
             }
             if resolvedPacks.vfrTerminal != nil {
                 layers.append([
@@ -829,88 +810,115 @@ enum EarthStyleBuilder {
             isIfr ? 0.48 : 0.88,
         ]
 
-        var layers: [[String: Any]] = [
-            [
-                "id": "airspace-rim-surface-solid",
-                "type": "line",
-                "source": "airspace",
-                "source-layer": "airspace_boundary",
-                "minzoom": 6,
-                "filter": [
-                    "all",
-                    filterClauses,
-                    ["==", ["get", "boundary_role"], "surface_floor"],
-                ],
-                "layout": ["line-join": "round", "line-cap": "round"],
-                "paint": [
-                    "line-elevation": 3.0,
-                    "line-elevation-datum": "agl",
-                    "line-color": rimColor,
-                    "line-width": rimWidth,
-                    "line-opacity": rimOpacity,
-                ],
-            ],
-            [
-                "id": "airspace-rim-floor-solid",
-                "type": "line",
-                "source": "airspace",
-                "source-layer": "airspace_boundary",
-                "minzoom": 6,
-                "filter": [
-                    "all",
-                    filterClauses,
-                    ["==", ["get", "boundary_role"], "floor"],
-                ],
-                "layout": ["line-join": "round", "line-cap": "round"],
-                "paint": [
-                    "line-elevation": ["get", "rim_m"],
-                    "line-elevation-datum": ["get", "rim_datum"],
-                    "line-color": rimColor,
-                    "line-width": rimWidth,
-                    "line-opacity": rimOpacity,
-                ],
-            ],
-            [
-                "id": "airspace-volumes-vfr",
-                "type": "fill-extrusion",
-                "source": "airspace",
-                "source-layer": "airspace",
-                "minzoom": 6,
-                "filter": filterClauses,
-                "paint": [
-                    "fill-extrusion-translucent": true,
-                    "fill-extrusion-vertical-gradient": true,
-                    "fill-extrusion-part": ["get", "part"],
-                    "fill-extrusion-base": ["get", "lower_m"],
-                    "fill-extrusion-height": ["get", "display_upper_m"],
-                    "fill-extrusion-base-datum": ["get", "lower_datum"],
-                    "fill-extrusion-height-datum": ["get", "display_upper_datum"],
-                    "fill-extrusion-color": volumeColor,
-                    "fill-extrusion-opacity": volumeOpacity,
-                ],
-            ],
-            [
-                "id": "airspace-rim-ceiling-solid",
-                "type": "line",
-                "source": "airspace",
-                "source-layer": "airspace_boundary",
-                "minzoom": 6,
-                "filter": [
-                    "all",
-                    filterClauses,
-                    ["==", ["get", "boundary_role"], "ceiling"],
-                    ["match", ["get", "class"], ["B", "C", "P", "R", "W", "A", "MOA"], true, false],
-                ],
-                "layout": ["line-join": "round", "line-cap": "round"],
-                "paint": [
-                    "line-elevation": ["get", "rim_m"],
-                    "line-elevation-datum": ["get", "rim_datum"],
-                    "line-color": rimColor,
-                    "line-width": rimWidth,
-                    "line-opacity": rimOpacity,
-                ],
-            ],
+        // Stage airspaces progressively across zoom instead of popping every class at z6:
+        // Tier 1 (z5.0+): Class B & hazard SUA (P/R/W/TFR)
+        // Tier 2 (z6.6+): Class C & military (MOA/A/TRSA)
+        // Tier 3 (z8.0+): Class D, NSA, E transition, G
+        let tier1Classes: [Any] = ["match", ["get", "class"], ["B", "P", "R", "W", "TFR"], true, false]
+        let tier2Classes: [Any] = ["match", ["get", "class"], ["C", "MOA", "A", "TRSA"], true, false]
+        let tier3Classes: [Any] = ["!", ["match", ["get", "class"], ["B", "P", "R", "W", "TFR", "C", "MOA", "A", "TRSA"], true, false]]
+        let tiers: [(suffix: String, minZoom: Double, fadeEnd: Double, predicate: [Any])] = [
+            ("tier1", 5.0, 5.9, tier1Classes),
+            ("tier2", 6.6, 7.5, tier2Classes),
+            ("tier3", 8.0, 8.9, tier3Classes),
         ]
+
+        var layers: [[String: Any]] = []
+        for tier in tiers {
+            let tierFilter: [Any] = ["all", filterClauses, tier.predicate]
+            let tieredVolumeOpacity: [Any] = [
+                "interpolate", ["linear"], ["zoom"],
+                tier.minZoom, 0.0,
+                tier.fadeEnd, volumeOpacity,
+            ]
+            let tieredRimOpacity: [Any] = [
+                "interpolate", ["linear"], ["zoom"],
+                tier.minZoom, 0.0,
+                tier.fadeEnd, rimOpacity,
+            ]
+            layers.append(contentsOf: [
+                [
+                    "id": "airspace-rim-surface-solid-\(tier.suffix)",
+                    "type": "line",
+                    "source": "airspace",
+                    "source-layer": "airspace_boundary",
+                    "minzoom": tier.minZoom,
+                    "filter": [
+                        "all",
+                        tierFilter,
+                        ["==", ["get", "boundary_role"], "surface_floor"],
+                    ],
+                    "layout": ["line-join": "round", "line-cap": "round"],
+                    "paint": [
+                        "line-elevation": 3.0,
+                        "line-elevation-datum": "agl",
+                        "line-color": rimColor,
+                        "line-width": rimWidth,
+                        "line-opacity": tieredRimOpacity,
+                    ],
+                ],
+                [
+                    "id": "airspace-rim-floor-solid-\(tier.suffix)",
+                    "type": "line",
+                    "source": "airspace",
+                    "source-layer": "airspace_boundary",
+                    "minzoom": tier.minZoom,
+                    "filter": [
+                        "all",
+                        tierFilter,
+                        ["==", ["get", "boundary_role"], "floor"],
+                    ],
+                    "layout": ["line-join": "round", "line-cap": "round"],
+                    "paint": [
+                        "line-elevation": ["get", "rim_m"],
+                        "line-elevation-datum": ["get", "rim_datum"],
+                        "line-color": rimColor,
+                        "line-width": rimWidth,
+                        "line-opacity": tieredRimOpacity,
+                    ],
+                ],
+                [
+                    "id": "airspace-volumes-vfr-\(tier.suffix)",
+                    "type": "fill-extrusion",
+                    "source": "airspace",
+                    "source-layer": "airspace",
+                    "minzoom": tier.minZoom,
+                    "filter": tierFilter,
+                    "paint": [
+                        "fill-extrusion-translucent": true,
+                        "fill-extrusion-vertical-gradient": true,
+                        "fill-extrusion-part": ["get", "part"],
+                        "fill-extrusion-base": ["get", "lower_m"],
+                        "fill-extrusion-height": ["get", "display_upper_m"],
+                        "fill-extrusion-base-datum": ["get", "lower_datum"],
+                        "fill-extrusion-height-datum": ["get", "display_upper_datum"],
+                        "fill-extrusion-color": volumeColor,
+                        "fill-extrusion-opacity": tieredVolumeOpacity,
+                    ],
+                ],
+                [
+                    "id": "airspace-rim-ceiling-solid-\(tier.suffix)",
+                    "type": "line",
+                    "source": "airspace",
+                    "source-layer": "airspace_boundary",
+                    "minzoom": tier.minZoom,
+                    "filter": [
+                        "all",
+                        tierFilter,
+                        ["==", ["get", "boundary_role"], "ceiling"],
+                        ["match", ["get", "class"], ["B", "C", "P", "R", "W", "A", "MOA"], true, false],
+                    ],
+                    "layout": ["line-join": "round", "line-cap": "round"],
+                    "paint": [
+                        "line-elevation": ["get", "rim_m"],
+                        "line-elevation-datum": ["get", "rim_datum"],
+                        "line-color": rimColor,
+                        "line-width": rimWidth,
+                        "line-opacity": tieredRimOpacity,
+                    ],
+                ],
+            ])
+        }
 
         if !isIfr {
             layers.append([
@@ -918,7 +926,7 @@ enum EarthStyleBuilder {
                 "type": "line",
                 "source": "airspace",
                 "source-layer": "airspace_boundary",
-                "minzoom": 6.5,
+                "minzoom": 8.0,
                 "filter": [
                     "all",
                     filterClauses,
@@ -936,7 +944,7 @@ enum EarthStyleBuilder {
                     "line-color": ["match", ["get", "class"], "D", "#004c99", "#881d69"],
                     "line-dasharray": [4, 3],
                     "line-width": 1.9,
-                    "line-opacity": 0.90,
+                    "line-opacity": ["interpolate", ["linear"], ["zoom"], 8.0, 0.0, 8.9, 0.90],
                 ],
             ])
         } else if !isIfrHigh {
@@ -945,7 +953,7 @@ enum EarthStyleBuilder {
                 "type": "line",
                 "source": "airspace",
                 "source-layer": "airspace_boundary",
-                "minzoom": 6,
+                "minzoom": 8.0,
                 "filter": [
                     "all",
                     filterClauses,
@@ -959,7 +967,7 @@ enum EarthStyleBuilder {
                     "line-color": "#9e1c68",
                     "line-dasharray": [4, 3],
                     "line-width": 2.1,
-                    "line-opacity": 0.94,
+                    "line-opacity": ["interpolate", ["linear"], ["zoom"], 8.0, 0.0, 8.9, 0.94],
                 ],
             ])
         }
@@ -1041,7 +1049,7 @@ enum EarthStyleBuilder {
                 "type": "symbol",
                 "source": "airspace",
                 "source-layer": "airspace",
-                "minzoom": 8.0,
+                "minzoom": 8.8,
                 "filter": [
                     "all",
                     filterClauses,
@@ -1052,7 +1060,7 @@ enum EarthStyleBuilder {
                     "symbol-placement": "point",
                     "text-field": ["concat", "[", ceilingTag, "]"],
                     "text-font": ["Noto Sans Bold"],
-                    "text-size": ["interpolate", ["linear"], ["zoom"], 8.0, 10.5, 12.0, 12.5],
+                    "text-size": ["interpolate", ["linear"], ["zoom"], 8.8, 10.5, 12.0, 12.5],
                     "text-justify": "center",
                     "text-rotation-alignment": "viewport",
                     "text-pitch-alignment": "viewport",
@@ -1062,27 +1070,27 @@ enum EarthStyleBuilder {
                     "text-color": classDColor,
                     "text-halo-color": textHaloColor,
                     "text-halo-width": 1.6,
-                    "text-opacity": labelOpacity,
+                    "text-opacity": ["interpolate", ["linear"], ["zoom"], 8.8, 0.0, 9.5, labelOpacity],
                 ],
             ])
 
             layers.append([
-                "id": "airspace-label-class-bc-top",
+                "id": "airspace-label-class-b-top",
                 "type": "symbol",
                 "source": "airspace",
                 "source-layer": "airspace",
-                "minzoom": 7.5,
+                "minzoom": 7.4,
                 "filter": [
                     "all",
                     filterClauses,
-                    ["match", ["get", "class"], ["B", "C"], true, false],
+                    ["==", ["get", "class"], "B"],
                     ["match", ["get", "part"], ["full", "roof"], true, false],
                 ],
                 "layout": [
                     "symbol-placement": "point",
                     "text-field": ["concat", ceilingTag, "\n\u{2014}\u{2014}\n", bcFloorTag],
                     "text-font": ["Noto Sans Bold"],
-                    "text-size": ["interpolate", ["linear"], ["zoom"], 7.5, 10.5, 12.0, 13.0],
+                    "text-size": ["interpolate", ["linear"], ["zoom"], 7.4, 10.5, 12.0, 13.0],
                     "text-line-height": 0.90,
                     "text-justify": "center",
                     "text-rotation-alignment": "viewport",
@@ -1090,10 +1098,41 @@ enum EarthStyleBuilder {
                     "text-padding": 6,
                 ],
                 "paint": [
-                    "text-color": ["match", ["get", "class"], "B", classBColor, classCColor],
+                    "text-color": classBColor,
                     "text-halo-color": textHaloColor,
                     "text-halo-width": 1.6,
-                    "text-opacity": labelOpacity,
+                    "text-opacity": ["interpolate", ["linear"], ["zoom"], 7.4, 0.0, 8.2, labelOpacity],
+                ],
+            ])
+
+            layers.append([
+                "id": "airspace-label-class-c-top",
+                "type": "symbol",
+                "source": "airspace",
+                "source-layer": "airspace",
+                "minzoom": 8.0,
+                "filter": [
+                    "all",
+                    filterClauses,
+                    ["==", ["get", "class"], "C"],
+                    ["match", ["get", "part"], ["full", "roof"], true, false],
+                ],
+                "layout": [
+                    "symbol-placement": "point",
+                    "text-field": ["concat", ceilingTag, "\n\u{2014}\u{2014}\n", bcFloorTag],
+                    "text-font": ["Noto Sans Bold"],
+                    "text-size": ["interpolate", ["linear"], ["zoom"], 8.0, 10.5, 12.0, 13.0],
+                    "text-line-height": 0.90,
+                    "text-justify": "center",
+                    "text-rotation-alignment": "viewport",
+                    "text-pitch-alignment": "viewport",
+                    "text-padding": 6,
+                ],
+                "paint": [
+                    "text-color": classCColor,
+                    "text-halo-color": textHaloColor,
+                    "text-halo-width": 1.6,
+                    "text-opacity": ["interpolate", ["linear"], ["zoom"], 8.0, 0.0, 8.8, labelOpacity],
                 ],
             ])
 
@@ -1102,7 +1141,7 @@ enum EarthStyleBuilder {
                 "type": "symbol",
                 "source": "airspace",
                 "source-layer": "airspace",
-                "minzoom": 8.2,
+                "minzoom": 8.4,
                 "filter": [
                     "all",
                     filterClauses,
@@ -1121,7 +1160,7 @@ enum EarthStyleBuilder {
                     "symbol-placement": "point",
                     "text-field": ["concat", ["get", "class"], "\n\u{2014}\u{2014}\n", bcFloorTag],
                     "text-font": ["Noto Sans Bold"],
-                    "text-size": ["interpolate", ["linear"], ["zoom"], 8.2, 9.5, 12.0, 11.5],
+                    "text-size": ["interpolate", ["linear"], ["zoom"], 8.4, 9.5, 12.0, 11.5],
                     "text-line-height": 0.90,
                     "text-justify": "center",
                     "text-rotation-alignment": "viewport",
@@ -1132,7 +1171,7 @@ enum EarthStyleBuilder {
                     "text-color": ["match", ["get", "class"], "B", classBColor, classCColor],
                     "text-halo-color": textHaloColor,
                     "text-halo-width": 1.5,
-                    "text-opacity": labelOpacity,
+                    "text-opacity": ["interpolate", ["linear"], ["zoom"], 8.4, 0.0, 9.1, labelOpacity],
                 ],
             ])
 
@@ -1147,7 +1186,7 @@ enum EarthStyleBuilder {
                 "type": "symbol",
                 "source": "airspace",
                 "source-layer": "airspace",
-                "minzoom": 7.5,
+                "minzoom": 7.4,
                 "filter": [
                     "all",
                     filterClauses,
@@ -1165,7 +1204,7 @@ enum EarthStyleBuilder {
                         suaUpperTag,
                     ],
                     "text-font": ["Noto Sans Bold"],
-                    "text-size": ["interpolate", ["linear"], ["zoom"], 7.5, 9.5, 12.0, 11.5],
+                    "text-size": ["interpolate", ["linear"], ["zoom"], 7.4, 9.5, 12.0, 11.5],
                     "text-line-height": 1.05,
                     "text-justify": "center",
                     "text-rotation-alignment": "viewport",
@@ -1176,7 +1215,7 @@ enum EarthStyleBuilder {
                     "text-color": suaColor,
                     "text-halo-color": textHaloColor,
                     "text-halo-width": 1.6,
-                    "text-opacity": labelOpacity,
+                    "text-opacity": ["interpolate", ["linear"], ["zoom"], 7.4, 0.0, 8.2, labelOpacity],
                 ],
             ])
         }
@@ -1969,6 +2008,7 @@ enum EarthStyleBuilder {
             "id": "aero-point-map-aligned",
             "type": "symbol",
             "source": sourceName,
+            "minzoom": 3.5,
             "filter": [
                 "all",
                 ["has", "icon_id"],
@@ -1990,13 +2030,14 @@ enum EarthStyleBuilder {
                 "icon-ignore-placement": true,
             ],
             "paint": [
-                "icon-opacity": iconAlpha,
+                "icon-opacity": ["interpolate", ["linear"], ["zoom"], 3.5, 0.0, 4.1, iconAlpha],
             ],
         ]
         var uprightLayer: [String: Any] = [
             "id": "aero-point-symbol-upright",
             "type": "symbol",
             "source": sourceName,
+            "minzoom": 3.5,
             "filter": [
                 "all",
                 ["has", "icon_id"],
@@ -2018,7 +2059,7 @@ enum EarthStyleBuilder {
                 "icon-ignore-placement": true,
             ],
             "paint": [
-                "icon-opacity": iconAlpha,
+                "icon-opacity": ["interpolate", ["linear"], ["zoom"], 3.5, 0.0, 4.1, iconAlpha],
             ],
         ]
         if let sourceLayer, !sourceLayer.isEmpty {
@@ -2078,11 +2119,12 @@ enum EarthStyleBuilder {
             ],
         ]
 
+        let aptIdentMinZoom = onPaperChart ? 6.8 : 4.5
         var aptIdentLayer: [String: Any] = [
             "id": "aero-airport-ident-label",
             "type": "symbol",
             "source": sourceName,
-            "minzoom": onPaperChart ? 6.8 : 4.5,
+            "minzoom": aptIdentMinZoom,
             "filter": airportKinds,
             "layout": [
                 "text-field": ["get", "ident"],
@@ -2105,6 +2147,11 @@ enum EarthStyleBuilder {
                 "text-color": identColor,
                 "text-halo-color": haloColor,
                 "text-halo-width": 2.0,
+                "text-opacity": [
+                    "interpolate", ["linear"], ["zoom"],
+                    aptIdentMinZoom, 0.0,
+                    aptIdentMinZoom + 0.5, 1.0,
+                ],
             ],
         ]
 

@@ -155,4 +155,31 @@ struct SectionalDrapeSelectionTests {
         )
         #expect(unbounded == ["/tmp/dc.chartpack", "/tmp/la.chartpack"])
     }
+
+    @Test("ChartsetManifestWriter builds deterministic chartset URL uniting sorted .chartpack files")
+    func chartsetManifestWriterIsDeterministicAndValid() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("chartset-manifest-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        #expect(ChartsetManifestWriter.manifestUrl(forPaths: [], cacheDirectory: dir) == nil)
+
+        let urlA = try #require(ChartsetManifestWriter.manifestUrl(
+            forPaths: ["/charts/ny.chartpack", "/charts/dc.chartpack", "/charts/ny.chartpack"],
+            cacheDirectory: dir
+        ))
+        let urlB = try #require(ChartsetManifestWriter.manifestUrl(
+            forPaths: ["/charts/dc.chartpack", "/charts/ny.chartpack"],
+            cacheDirectory: dir
+        ))
+        #expect(urlA == urlB)
+        #expect(urlA.hasPrefix("chartpack://file://"))
+        #expect(urlA.hasSuffix(".chartset"))
+
+        let fileUrl = try #require(URL(string: String(urlA.dropFirst("chartpack://".count))))
+        let raw = try Data(contentsOf: fileUrl)
+        let obj = try #require(JSONSerialization.jsonObject(with: raw) as? [String: Any])
+        let packs = try #require(obj["packs"] as? [String])
+        #expect(packs == ["file:///charts/dc.chartpack", "file:///charts/ny.chartpack"])
+    }
 }

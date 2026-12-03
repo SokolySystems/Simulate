@@ -112,5 +112,25 @@ struct CoverageTests {
         let sources = try #require(style["sources"] as? [String: Any])
         #expect(sources["coverage_areas"] != nil)
         #expect(sources["openmaptiles"] != nil)
+        let layers = try #require(style["layers"] as? [[String: Any]])
+        let bg = try #require(layers.first { ($0["id"] as? String) == "coverage-background" })
+        let water = try #require(layers.first { ($0["id"] as? String) == "coverage-water" })
+        #expect((bg["paint"] as? [String: Any])?["background-color"] as? String == "#263649")
+        #expect((water["paint"] as? [String: Any])?["fill-color"] as? String == "#091526")
+        #expect(layers.contains { ($0["id"] as? String) == "coverage-coastline" })
+        #expect(layers.contains { ($0["id"] as? String) == "coverage-state-borders" })
+
+        let directStyleJson = CoverageMapModel.buildStyleJson(
+            basemapTileUrl: "pmtiles://file:///bundle/world_basemap.pmtiles",
+            basemapMaxZoom: 5,
+            glyphsUrl: nil,
+            initialGeoJson: geoJson,
+            includeLabels: false
+        )
+        let directStyle = try #require(JSONSerialization.jsonObject(with: Data(directStyleJson.utf8)) as? [String: Any])
+        let directSources = try #require(directStyle["sources"] as? [String: Any])
+        let omt = try #require(directSources["openmaptiles"] as? [String: Any])
+        #expect(omt["url"] as? String == "pmtiles://file:///bundle/world_basemap.pmtiles")
+        #expect(omt["tiles"] == nil)
     }
 }

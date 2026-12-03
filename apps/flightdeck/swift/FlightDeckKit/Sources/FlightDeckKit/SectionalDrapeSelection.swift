@@ -194,3 +194,52 @@ public enum SectionalDrapeSelector {
         return dx * dx + dy * dy
     }
 }
+
+/// Writes deterministic `.chartset` JSON manifests uniting all installed Sectional `.chartpack`
+/// sheets into one single `chartpack://` raster source for 3D terrain draping.
+public enum ChartsetManifestWriter {
+    /// Writes (or reuses) a `.chartset` manifest for `paths` inside `cacheDirectory` and returns
+    /// its `"chartpack://file:///..."` source URL, or `nil` if `paths` is empty.
+    public static func manifestUrl(
+        forPaths paths: [String],
+        cacheDirectory: URL? = nil
+    ) -> String? {
+        let uniqueSorted = Array(Set(paths.filter { !$0.isEmpty })).sorted()
+        guard !uniqueSorted.isEmpty else { return nil }
+
+        let fileUrls = uniqueSorted.map { URL(fileURLWithPath: $0).absoluteString }
+        let payload: [String: Any] = ["packs": fileUrls]
+        guard let jsonData = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) else {
+            return nil
+        }
+
+        let dir = cacheDirectory
+            ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("chartset-manifests", isDirectory: true)
+            ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+                .appendingPathComponent("chartset-manifests", isDirectory: true)
+
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let digest = fnv1a64Hex(jsonData)
+        let manifestFile = dir.appendingPathComponent("sectional-\(digest).chartset", isDirectory: false)
+
+        if let existing = try? Data(contentsOf: manifestFile), existing == jsonData {
+            return "chartpack://\(manifestFile.absoluteString)"
+        }
+        do {
+            try jsonData.write(to: manifestFile, options: [.atomic])
+            return "chartpack://\(manifestFile.absoluteString)"
+        } catch {
+            return nil
+        }
+    }
+
+    private static func fnv1a64Hex(_ data: Data) -> String {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in data {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x0100_0000_01b3
+        }
+        return String(format: "%016llx", hash)
+    }
+}

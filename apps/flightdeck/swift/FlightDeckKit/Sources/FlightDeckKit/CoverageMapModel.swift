@@ -121,13 +121,23 @@ public enum CoverageMapModel {
         includeLabels: Bool
     ) -> String {
         let openMapTilesSource: [String: Any] = if let basemapTileUrl {
-            [
-                "type": "vector",
-                "tiles": [basemapTileUrl],
-                "minzoom": 0,
-                "maxzoom": basemapMaxZoom,
-                "attribution": "OpenMapTiles",
-            ]
+            if basemapTileUrl.hasPrefix("pmtiles://") {
+                [
+                    "type": "vector",
+                    "url": basemapTileUrl,
+                    "minzoom": 0,
+                    "maxzoom": basemapMaxZoom,
+                    "attribution": "OpenMapTiles",
+                ]
+            } else {
+                [
+                    "type": "vector",
+                    "tiles": [basemapTileUrl],
+                    "minzoom": 0,
+                    "maxzoom": basemapMaxZoom,
+                    "attribution": "OpenMapTiles",
+                ]
+            }
         } else {
             [
                 "type": "geojson",
@@ -139,11 +149,13 @@ public enum CoverageMapModel {
             try? JSONSerialization.jsonObject(with: $0)
         }) ?? ["type": "FeatureCollection", "features": []]
 
+        // In OpenMapTiles, "background" is the landmass and "water" polygons carve oceans/lakes.
+        // Keep strong contrast (#263649 land vs #091526 ocean) so continents are always distinct.
         var layers: [[String: Any]] = [
             [
                 "id": "coverage-background",
                 "type": "background",
-                "paint": ["background-color": "#080f1a"],
+                "paint": ["background-color": "#263649"],
             ],
         ]
         if basemapTileUrl != nil {
@@ -154,8 +166,14 @@ public enum CoverageMapModel {
                     "source": "openmaptiles",
                     "source-layer": "landcover",
                     "paint": [
-                        "fill-color": "#182433",
-                        "fill-opacity": 0.9,
+                        "fill-color": [
+                            "match", ["get", "class"],
+                            "ice", "#34485c",
+                            "wood", "#253b46",
+                            "forest", "#253b46",
+                            "#2b3e52",
+                        ],
+                        "fill-opacity": 0.45,
                     ],
                 ],
                 [
@@ -164,7 +182,18 @@ public enum CoverageMapModel {
                     "source": "openmaptiles",
                     "source-layer": "water",
                     "paint": [
-                        "fill-color": "#070e18",
+                        "fill-color": "#091526",
+                    ],
+                ],
+                [
+                    "id": "coverage-coastline",
+                    "type": "line",
+                    "source": "openmaptiles",
+                    "source-layer": "water",
+                    "paint": [
+                        "line-color": "#55799c",
+                        "line-width": 0.9,
+                        "line-opacity": 0.85,
                     ],
                 ],
                 [
@@ -174,8 +203,22 @@ public enum CoverageMapModel {
                     "source-layer": "boundary",
                     "filter": ["all", ["==", ["get", "admin_level"], 2], ["!=", ["get", "maritime"], 1]],
                     "paint": [
-                        "line-color": "#2f445e",
-                        "line-width": 0.85,
+                        "line-color": "#7595b5",
+                        "line-width": 0.95,
+                    ],
+                ],
+                [
+                    "id": "coverage-state-borders",
+                    "type": "line",
+                    "source": "openmaptiles",
+                    "source-layer": "boundary",
+                    "minzoom": 2.5,
+                    "filter": ["all", ["==", ["get", "admin_level"], 4], ["!=", ["get", "maritime"], 1]],
+                    "paint": [
+                        "line-color": "#45617d",
+                        "line-width": 0.6,
+                        "line-dasharray": [3, 2],
+                        "line-opacity": 0.7,
                     ],
                 ],
             ])
@@ -202,7 +245,7 @@ public enum CoverageMapModel {
                     "fill-opacity": [
                         "case",
                         ["boolean", ["get", "selected"], false], 0.42,
-                        ["match", ["get", "state"], "available", 0.14, 0.34],
+                        ["match", ["get", "state"], "available", 0.11, 0.34],
                     ],
                 ],
             ],
@@ -247,7 +290,7 @@ public enum CoverageMapModel {
                     "source": "openmaptiles",
                     "source-layer": "place",
                     "minzoom": 0.5,
-                    "maxzoom": 4.2,
+                    "maxzoom": 4.8,
                     "filter": ["==", ["get", "class"], "country"],
                     "layout": [
                         "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
@@ -256,9 +299,9 @@ public enum CoverageMapModel {
                         "text-allow-overlap": false,
                     ],
                     "paint": [
-                        "text-color": "#7b93ad",
-                        "text-halo-color": "#070d16",
-                        "text-halo-width": 1.2,
+                        "text-color": "#a9c2db",
+                        "text-halo-color": "#091322",
+                        "text-halo-width": 1.3,
                     ],
                 ])
             }
