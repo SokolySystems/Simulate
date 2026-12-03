@@ -190,6 +190,71 @@ public final class Gdl90UdpListener: @unchecked Sendable {
     }
 }
 
+/// UDP listener receiving X-Plane 11/12 & MSFS bridge ForeFlight-protocol datagrams (`XGPS`,
+/// `XATT`, `XTRA`) on port `49002`.
+public final class XPlaneForeFlightUdpListener: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "sim.flightdeck.xplane.udp")
+    private var listener: NWListener?
+    private let onStateChange: @Sendable (Bool, String) -> Void
+    private let onDatagram: @Sendable (Data) -> Void
+
+    public init(
+        onStateChange: @escaping @Sendable (Bool, String) -> Void,
+        onDatagram: @escaping @Sendable (Data) -> Void
+    ) {
+        self.onStateChange = onStateChange
+        self.onDatagram = onDatagram
+    }
+
+    public func start(port: UInt16 = 49_002) {
+        stop()
+        let params = NWParameters.udp
+        params.allowLocalEndpointReuse = true
+        guard let nwPort = NWEndpoint.Port(rawValue: port),
+              let nwListener = try? NWListener(using: params, on: nwPort) else {
+            onStateChange(false, "Unable to bind UDP :\(port)")
+            return
+        }
+        self.listener = nwListener
+        nwListener.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
+            switch state {
+            case .ready:
+                self.onStateChange(true, "Listening for X-Plane / MSFS on UDP :\(port)")
+            case let .failed(err):
+                self.onStateChange(false, "X-Plane UDP listener error: \(err.localizedDescription)")
+            case .cancelled:
+                self.onStateChange(false, "X-Plane UDP listener stopped")
+            default:
+                break
+            }
+        }
+        nwListener.newConnectionHandler = { [weak self] conn in
+            guard let self else { return }
+            conn.start(queue: self.queue)
+            self.receiveDatagrams(on: conn)
+        }
+        nwListener.start(queue: queue)
+    }
+
+    public func stop() {
+        listener?.cancel()
+        listener = nil
+    }
+
+    private func receiveDatagrams(on conn: NWConnection) {
+        conn.receiveMessage { [weak self] data, _, _, error in
+            guard let self else { return }
+            if let data, !data.isEmpty {
+                self.onDatagram(data)
+            }
+            if error == nil {
+                self.receiveDatagrams(on: conn)
+            }
+        }
+    }
+}
+
 /// Cross-platform DTO decoded directly from Rust's `flightdeck_session_discovered_panels_json`.
 public struct DiscoveredSimulatorPanel: Identifiable, Hashable, Sendable, Decodable {
     public let id: String

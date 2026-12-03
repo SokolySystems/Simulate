@@ -1826,7 +1826,8 @@ extension FlightDeckController {
            !isPreviewingTrack,
            !userManuallyDisconnectedSimulator,
            decoded.count == 1,
-           let only = decoded.first {
+           let only = decoded.first,
+           only.connextPort > 0 {
             let endpoint = "\(only.address):\(only.connextPort)"
             if endpoint != lastAutoConnectEndpoint || (nowMedia - lastAutoConnectAttemptMediaTime) >= 3.0 {
                 connectDiscoveredSimulator(only)
@@ -1834,23 +1835,32 @@ extension FlightDeckController {
         }
     }
 
-    /// Connects Connext TCP + GDL-90 UDP to a discovered LAN simulator endpoint with zero manual IP entry.
+    /// Connects Connext TCP + GDL-90/X-Plane UDP to a discovered LAN simulator endpoint cleanly.
     public func connectDiscoveredSimulator(_ sim: DiscoveredSimulatorPanel) {
         let nowMedia = CACurrentMediaTime()
         userManuallyDisconnectedSimulator = false
-        isConnextConnecting = true
         lastAutoConnectAttemptMediaTime = nowMedia
-        lastAutoConnectEndpoint = "\(sim.address):\(sim.connextPort)"
-        if connextHost != sim.address { connextHost = sim.address }
-        if connextPort != sim.connextPort { connextPort = sim.connextPort }
         if gdl90Port != sim.gdl90Port { gdl90Port = sim.gdl90Port }
         let label = "\(sim.host) (\(sim.vehicle))"
         if connectedSimulatorLabel != label { connectedSimulatorLabel = label }
-        if sourceMode != .connextLiveTcp { sourceMode = .connextLiveTcp }
-        connextClient?.connect(host: sim.address, port: sim.connextPort)
         if !isGdl90Listening {
             gdl90Listener?.start(port: sim.gdl90Port)
         }
+        if !isXPlaneUdpListening {
+            xplaneUdpListener?.start(port: xplaneUdpPort)
+        }
+        guard sim.connextPort > 0 else {
+            isConnextConnecting = false
+            lastAutoConnectEndpoint = "\(sim.address):\(sim.gdl90Port)"
+            if sourceMode != .gdl90LiveUdp { sourceMode = .gdl90LiveUdp }
+            return
+        }
+        isConnextConnecting = true
+        lastAutoConnectEndpoint = "\(sim.address):\(sim.connextPort)"
+        if connextHost != sim.address { connextHost = sim.address }
+        if connextPort != sim.connextPort { connextPort = sim.connextPort }
+        if sourceMode != .connextLiveTcp { sourceMode = .connextLiveTcp }
+        connextClient?.connect(host: sim.address, port: sim.connextPort)
     }
 }
 

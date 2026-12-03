@@ -5698,7 +5698,6 @@ dependencies = [
  "navigate-celestial",
  "serde_json",
  "sim-geo",
- "sim-indicate",
  "sim-scenery",
  "thiserror 2.0.21",
  "world",

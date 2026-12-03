@@ -18,7 +18,8 @@ pub use bridge::{
     flightdeck_session_evaluate_sky, flightdeck_session_free, flightdeck_session_ingest_connext,
     flightdeck_session_ingest_device_gnss, flightdeck_session_ingest_device_imu,
     flightdeck_session_ingest_discovery_beacon, flightdeck_session_ingest_gdl90,
-    flightdeck_session_ingest_internet_adsb_json, flightdeck_session_kml_status,
+    flightdeck_session_ingest_internet_adsb_json, flightdeck_session_ingest_xplane_udp,
+    flightdeck_session_kml_status,
     flightdeck_session_kml_track_json, flightdeck_session_load_kml,
     flightdeck_session_load_navdata_simwpt, flightdeck_session_lookup_airport_json,
     flightdeck_session_new_on, flightdeck_session_panel_surveillance_json,
@@ -34,5 +35,5 @@ pub use bridge::{
     flightdeck_session_set_navdata_clock, flightdeck_session_set_ownship_filter,
     flightdeck_session_set_source_mode, flightdeck_session_stars_f32,
     flightdeck_session_tick_connext, flightdeck_session_write_panel_fpl_json,
-    flightdeck_verified_glyph_pack,
+    flightdeck_verified_glyph_pack, flightdeck_xplane_udp_port,
 };

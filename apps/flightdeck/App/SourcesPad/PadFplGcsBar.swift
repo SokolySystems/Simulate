@@ -1215,8 +1215,16 @@ struct PadReceiverAndDatumSheet: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Toggle("Auto-connect Simulate on Wi-Fi", isOn: $controller.autoConnectSimulator)
                                 .font(.caption)
+                            if let extName = controller.externalSimLabel, controller.externalSimPacketsReceived > 0 {
+                                Label(
+                                    "Receiving \(extName) on UDP :\(String(controller.xplaneUdpPort)) (\(controller.externalSimPacketsReceived) msgs)",
+                                    systemImage: "dot.radiowaves.left.and.right"
+                                )
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(PadTheme.active)
+                            }
                             if controller.discoveredSimulators.isEmpty {
-                                Text("Listening on Wi-Fi UDP :63093 for Simulate…")
+                                Text("Listening on Wi-Fi UDP :63093 (Simulate) & :\(String(controller.xplaneUdpPort)) (X-Plane / MSFS)…")
                                     .font(.caption2.monospaced())
                                     .foregroundStyle(PadTheme.label)
                             } else {
@@ -1228,14 +1236,21 @@ struct PadReceiverAndDatumSheet: View {
                                             VStack(alignment: .leading, spacing: 2) {
                                                 Text("\(sim.host) — \(sim.vehicle)")
                                                     .font(.caption.bold())
-                                                Text("\(sim.address):\(String(sim.connextPort)) · GDL-90 :\(String(sim.gdl90Port))")
+                                                Text(
+                                                    sim.connextPort > 0
+                                                        ? "\(sim.address):\(String(sim.connextPort)) · GDL-90 :\(String(sim.gdl90Port))"
+                                                        : "\(sim.address) · UDP :\(String(sim.gdl90Port)) / :\(String(controller.xplaneUdpPort))"
+                                                )
                                                     .font(.caption2.monospaced())
                                                     .foregroundStyle(PadTheme.label)
                                             }
                                             Spacer()
-                                            let isCurrent = controller.isConnextConnected
-                                                && controller.connextHost == sim.address
-                                                && controller.connextPort == sim.connextPort
+                                            let isCurrent = sim.connextPort > 0
+                                                ? (controller.isConnextConnected
+                                                    && controller.connextHost == sim.address
+                                                    && controller.connextPort == sim.connextPort)
+                                                : (controller.sourceMode == .gdl90LiveUdp
+                                                    && (controller.connectedSimulatorLabel ?? "").hasPrefix(sim.host))
                                             Text(isCurrent ? "Connected" : "Connect")
                                                 .font(.caption2.bold())
                                                 .foregroundStyle(isCurrent ? PadTheme.active : PadTheme.plan)

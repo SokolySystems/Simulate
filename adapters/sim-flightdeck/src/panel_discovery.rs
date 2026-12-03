@@ -80,7 +80,25 @@ pub fn encode_discovery_beacon(
     .into_bytes()
 }
 
-/// Parses a JSON discovery beacon produced by [`encode_discovery_beacon`].
+/// External ForeFlight-protocol protocol string assigned to non-Connext simulator beacons.
+pub const EXTERNAL_SIM_DISCOVERY_PROTOCOL: &str = "foreflight-sim-v1";
+
+const KNOWN_EXTERNAL_SIM_APPS: [&str; 11] = [
+    "X-Plane",
+    "X-Plane 11",
+    "X-Plane 12",
+    "MSFS",
+    "FlightEvents",
+    "FS2FF",
+    "SimBridge",
+    "Prepar3D",
+    "FSX",
+    "DCS",
+    "Condor",
+];
+
+/// Parses a JSON discovery beacon produced by [`encode_discovery_beacon`] or a compatible external
+/// flight simulator advertising GDL-90 (`:4000`).
 #[must_use]
 pub fn parse_discovery_beacon(bytes: &[u8]) -> Option<DiscoveredPanelBeacon> {
     let text = core::str::from_utf8(bytes).ok()?.trim();
@@ -88,16 +106,38 @@ pub fn parse_discovery_beacon(bytes: &[u8]) -> Option<DiscoveredPanelBeacon> {
         return None;
     }
     let app = extract_json_str(text, "\"App\":\"")?;
-    if app != "Simulate" {
+    let is_simulate = app == "Simulate";
+    let is_known_sim = KNOWN_EXTERNAL_SIM_APPS
+        .iter()
+        .any(|known| app.eq_ignore_ascii_case(known));
+    if !is_simulate && !is_known_sim {
         return None;
     }
-    let protocol = extract_json_str(text, "\"Protocol\":\"")
-        .unwrap_or_else(|| PANEL_DISCOVERY_PROTOCOL.to_owned());
-    let host = extract_json_str(text, "\"Host\":\"").unwrap_or_else(|| "Simulate".to_owned());
+    let gdl90_port_opt = extract_section_port(text, "\"GDL90\":");
+    let connext_port = if is_simulate {
+        extract_section_port(text, "\"Connext\":")?
+    } else {
+        extract_section_port(text, "\"Connext\":").unwrap_or(0)
+    };
+    if !is_simulate && connext_port == 0 && gdl90_port_opt.is_none() {
+        return None;
+    }
+    let default_proto = if is_simulate {
+        PANEL_DISCOVERY_PROTOCOL
+    } else {
+        EXTERNAL_SIM_DISCOVERY_PROTOCOL
+    };
+    let protocol =
+        extract_json_str(text, "\"Protocol\":\"").unwrap_or_else(|| default_proto.to_owned());
+    let host = extract_json_str(text, "\"Host\":\"").unwrap_or_else(|| app.clone());
+    let default_vehicle = if is_simulate {
+        "Aircraft"
+    } else {
+        "External Sim"
+    };
     let vehicle =
-        extract_json_str(text, "\"Vehicle\":\"").unwrap_or_else(|| "Aircraft".to_owned());
-    let connext_port = extract_section_port(text, "\"Connext\":")?;
-    let gdl90_port = extract_section_port(text, "\"GDL90\":").unwrap_or(DEFAULT_GDL90_PORT);
+        extract_json_str(text, "\"Vehicle\":\"").unwrap_or_else(|| default_vehicle.to_owned());
+    let gdl90_port = gdl90_port_opt.unwrap_or(DEFAULT_GDL90_PORT);
     let clients = extract_uint(text, "\"Clients\":").unwrap_or(0) as usize;
     Some(DiscoveredPanelBeacon {
         app,

@@ -169,7 +169,8 @@ impl FlightDeckSession {
              \"panel_last_tx_fpn_raw\":\"{}\",\"panel_departure_tag\":{},\"panel_arrival_tag\":{},\
              \"panel_approach_tag\":{},\"panel_waypoints\":[{}],\"panel_active_leg\":{},\
              \"nav_source\":\"{}\",\"attitude_source\":\"{}\",\"fusion_mode\":\"{}\",\
-             \"mount_caged\":{},\"imu_active\":{},\"allow_device_gnss_fallback\":{}}}",
+             \"mount_caged\":{},\"imu_active\":{},\"allow_device_gnss_fallback\":{},\
+             \"external_sim_name\":\"{}\",\"external_sim_packets\":{}}}",
             self.traffic.omit_ownship_adsb(),
             json_escape(&icao_hex),
             json_escape(&own_cs),
@@ -210,7 +211,9 @@ impl FlightDeckSession {
             fus.mode.as_str(),
             fus.mount_caged,
             fus.imu_active,
-            fus.allow_device_gnss_fallback
+            fus.allow_device_gnss_fallback,
+            json_escape(self.external_sim_name.as_deref().unwrap_or("")),
+            self.external_sim_packets
         )
     }
 

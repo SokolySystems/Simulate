@@ -9,7 +9,7 @@ use crate::error::FlightDeckError;
 use crate::planet::PlanetaryReference;
 use crate::telemetry::OwnshipState;
 use crate::terrain::runways::ApproachRunwaySelection;
-use indicate_instrument_descriptor::DesignFrame;
+use indicate_instrument_descriptor::{DesignFrame, DrawContext, SceneTarget};
 use indicate_instrument_glyphs::{CELL_H, CELL_W, PANEL_GLYPHS};
 use indicate_instrument_hmd::{DisplayContext, HMD_FRAME, directions, draw_hwd, use_compact};
 use indicate_instrument_hud::{
@@ -17,10 +17,13 @@ use indicate_instrument_hud::{
     draw_hud,
 };
 use indicate_instrument_panels::{BUILTIN_FRAME, PfdConfig, draw_hsi, draw_pfd};
+use indicate_instrument_scene::volume::{
+    MAX_VOLUME_SCENE_BYTES, VolumeSceneWriter, validate_volume_bands,
+};
 use indicate_instrument_scene::{MAX_SCENE_BYTES, SceneWriter};
 use indicate_instrument_state::{FreshnessPolicy, PanelData, Quat, Sig, SignalStatus, resolve};
+use indicate_instrument_volumes::{CANONICAL_EXTENT, TERRAIN_VOLUME_DESCRIPTOR};
 use indicate_interaction::ViewPose3D;
-use sim_indicate::{VOLUME_SCENE_BYTES, VolumeInstrument, emit_volume_scene};
 
 const HUD_DESIGN: DesignFrame = DesignFrame {
     width: 1280.0,
@@ -157,7 +160,7 @@ impl InstrumentSuite {
             last_hud_ctx: None,
             volume_pose: ViewPose3D::default(),
             scratch_scene: vec![0u8; MAX_SCENE_BYTES],
-            scratch_volume: vec![0u8; VOLUME_SCENE_BYTES],
+            scratch_volume: vec![0u8; MAX_VOLUME_SCENE_BYTES],
         }
     }
 
@@ -320,24 +323,31 @@ impl InstrumentSuite {
         &mut self,
         true_data: &indicate_instrument_state::PanelData,
     ) -> Result<Vec<u8>, FlightDeckError> {
-        let vol_render = emit_volume_scene(
-            VolumeInstrument::Terrain,
-            true_data,
-            self.volume_pose,
-            None,
-            &[],
-            None,
-            &mut self.scratch_volume,
+        let mut writer = VolumeSceneWriter::new(&mut self.scratch_volume).map_err(|e| {
+            FlightDeckError::Instrument {
+                panel: "terrain-volume",
+                reason: format!("{e:?}"),
+            }
+        })?;
+        let ctx = DrawContext::new(true_data).with_view(self.volume_pose);
+        (TERRAIN_VOLUME_DESCRIPTOR.draw)(
+            &ctx,
+            SceneTarget::Volume3D {
+                extent_m: CANONICAL_EXTENT,
+                writer: &mut writer,
+            },
         )
         .map_err(|e| FlightDeckError::Instrument {
             panel: "terrain-volume",
-            reason: e.to_string(),
+            reason: format!("{e:?}"),
         })?;
-        Ok(self
-            .scratch_volume
-            .get(..vol_render.scene_bytes)
-            .unwrap_or(&[])
-            .to_vec())
+        let scene_bytes = writer.finish();
+        let written = self.scratch_volume.get(..scene_bytes).unwrap_or(&[]);
+        validate_volume_bands(written).map_err(|e| FlightDeckError::Instrument {
+            panel: "terrain-volume",
+            reason: format!("{e:?}"),
+        })?;
+        Ok(written.to_vec())
     }
 
     fn write_2d_scene(

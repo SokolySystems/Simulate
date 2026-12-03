@@ -34,6 +34,7 @@ pub mod telemetry;
 pub mod terrain;
 pub mod traffic;
 pub mod wire;
+pub mod xplane_udp;
 
 pub use airspace::{
     AirspaceAlert, AirspaceAlertLevel, AirspaceClassStyle, AirspaceCoordinator,
@@ -77,3 +78,4 @@ pub use wire::{
     DecodedFrameHeader, FRAME_WIRE_MAGIC, FRAME_WIRE_VERSION, GLYPH_WIRE_MAGIC, GLYPH_WIRE_VERSION,
     decode_frame_header, encode_frame_snapshot, encode_glyph_pack,
 };
+pub use xplane_udp::XPLANE_FOREFLIGHT_UDP_PORT;

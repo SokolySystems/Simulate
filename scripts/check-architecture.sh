@@ -185,6 +185,49 @@ if "sim-mission" in id_by_name:
         if req not in mis_closure:
             errors.append(f"`sim-mission` must depend on `{req}`")
 
+# Product boundary: keep EFB (`sim-flightdeck` and `apps/flightdeck/ffi`) decoupled from the
+# game/simulator runtime, flight dynamics, orbital, 3D renderer, and vehicle crates so the EFB
+# builds independently without splitting repositories yet.
+forbidden_efb_game_deps = {
+    "sim-core",
+    "sim-render",
+    "sim-orbital",
+    "sim-atmosphere",
+    "sim-mission",
+    "sim-rpo",
+    "sim-pack",
+    "sim-scenario",
+    "sim-universe",
+    "sim-xil",
+    "sim-pilotage",
+    "sim-aviate",
+    "sim-devices",
+    "jsbsim",
+    "simulate-app",
+    "ironbird",
+    "sim-apollo",
+    "sim-hst",
+    "sim-p38g",
+    "sim-raketa",
+}
+if "sim-flightdeck" in id_by_name:
+    efb_closure = runtime_closure("sim-flightdeck")
+    bad_efb = sorted(efb_closure & forbidden_efb_game_deps)
+    if bad_efb:
+        errors.append(
+            f"`sim-flightdeck` must remain decoupled from game/simulator crates, found: {bad_efb}"
+        )
+ffi_toml_path = Path("apps/flightdeck/ffi/Cargo.toml")
+if ffi_toml_path.is_file():
+    with ffi_toml_path.open("rb") as ff:
+        ffi_toml = tomllib.load(ff)
+    ffi_deps = set(ffi_toml.get("dependencies", {}).keys())
+    bad_ffi = sorted(ffi_deps & forbidden_efb_game_deps)
+    if bad_ffi:
+        errors.append(
+            f"`apps/flightdeck/ffi/Cargo.toml` must not depend on game/simulator crates, found: {bad_ffi}"
+        )
+
 with Path("Cargo.toml").open("rb") as f:
     cargo_toml = tomllib.load(f)
 

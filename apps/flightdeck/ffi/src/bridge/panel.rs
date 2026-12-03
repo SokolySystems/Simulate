@@ -228,6 +228,36 @@ pub unsafe extern "C" fn flightdeck_session_clear_discovered_panels(session: *mu
     }
 }
 
+/// Returns the standard X-Plane / MSFS ForeFlight-protocol UDP receiver port (`49002`).
+#[unsafe(no_mangle)]
+pub extern "C" fn flightdeck_xplane_udp_port() -> u16 {
+    sim_flightdeck::xplane_udp::XPLANE_FOREFLIGHT_UDP_PORT
+}
+
+/// Ingests one X-Plane / MSFS ForeFlight UDP (`:49002`) datagram (`XGPS`, `XATT`, `XTRA`),
+/// returning the count of decoded messages applied.
+///
+/// # Safety
+///
+/// `session` must be `NULL` or valid; if `len > 0`, `bytes` must reference `len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_ingest_xplane_udp(
+    session: *mut FlightDeckSession,
+    bytes: *const u8,
+    len: usize,
+    now_ms: u64,
+) -> u32 {
+    let Some(sess) = (unsafe { session.as_mut() }) else {
+        return 0;
+    };
+    if len == 0 || bytes.is_null() {
+        return 0;
+    }
+    // SAFETY: Caller guarantees `bytes` points to `len` valid bytes.
+    let slice = unsafe { slice::from_raw_parts(bytes, len) };
+    sess.ingest_xplane_udp_bytes(slice, now_ms)
+}
+
 /// Computes the minimal-detour EFB insertion index using shared [`sim_flightdeck::route_editor`] math.
 ///
 /// # Safety

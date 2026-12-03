@@ -75,4 +75,34 @@ struct SimulatorPanelDiscoveryTests {
         #expect(controller.panelStatus.panelRouteRxCount == initialRx)
         controller.toggleConnextConnection()
     }
+
+    @Test("X-Plane / MSFS ForeFlight UDP (:49002) drives ownship, attitude, traffic, and UDP-only discovery")
+    func xplaneMsfsUdpInteropViaRustFfi() throws {
+        let controller = FlightDeckController(body: .earthWgs84Egm96)
+        controller.autoConnectSimulator = true
+
+        let msfsBeacon = #"{"App":"MSFS","Host":"Desktop-PC","Vehicle":"A320neo","GDL90":{"port":4000}}"#
+        #expect(controller.ingestDiscoveryBeacon(Data(msfsBeacon.utf8), senderAddress: "192.168.1.44", nowMs: 1_000))
+        #expect(controller.discoveredSimulators.count == 1)
+        #expect(controller.discoveredSimulators.first?.connextPort == 0)
+        #expect(!controller.isConnextConnecting)
+
+        let datagram = """
+        XGPSX-Plane 12,-74.16870,40.69250,1524.0,36.0,61.733
+        XATTX-Plane 12,38.0,4.5,-8.0
+        XTRAX-Plane 12,0xA8FCAA,40.70000,-74.16000,5100,-200,1,218,140,JBU1990
+        """
+        let accepted = controller.ingestXPlaneUdpBytes(Data(datagram.utf8), nowMs: 2_000)
+        #expect(accepted == 3)
+        #expect(controller.externalSimLabel == "X-Plane 12")
+        #expect(controller.externalSimPacketsReceived >= 3)
+        #expect(controller.sourceMode == .gdl90LiveUdp)
+
+        let frame = try #require(controller.stepFrame(nowMs: 2_050))
+        let lat = try #require(frame.ownship.latitudeDeg)
+        let pitch = try #require(frame.ownship.pitchDeg)
+        #expect(abs(lat - 40.6925) < 1e-3)
+        #expect(abs(pitch - 4.5) < 0.2)
+        #expect(frame.traffic.contains { $0.callsign == "JBU1990" })
+    }
 }

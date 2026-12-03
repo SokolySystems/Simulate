@@ -179,6 +179,13 @@ FlightDeckByteBuffer flightdeck_session_discovered_panels_json(
     uint64_t now_ms
 );
 void flightdeck_session_clear_discovered_panels(FlightDeckSession *session);
+uint16_t flightdeck_xplane_udp_port(void);
+uint32_t flightdeck_session_ingest_xplane_udp(
+    FlightDeckSession *session,
+    const uint8_t *bytes,
+    size_t len,
+    uint64_t now_ms
+);
 size_t flightdeck_route_optimal_insertion_index(
     const double *lats_ptr,
     const double *lons_ptr,

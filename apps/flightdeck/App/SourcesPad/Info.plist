@@ -90,7 +90,7 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Connects to installed Garmin Connext avionics panels (Flight Stream 210, GPS 175, GTN Xi, GTX 345) for GNSS, ADS-B traffic, and flight-plan sync.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Connects to cockpit avionics-link Connext TCP bridge or GDL-90 ADS-B/AHRS receiver on UDP port 4000.</string>
+	<string>Connects to cockpit avionics-link Connext TCP bridge, GDL-90 receivers (UDP :4000), and X-Plane / MSFS bridges (UDP :49002).</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Provides backup GPS position, ground track, and heading for Synthetic Vision and moving map when external Garmin or ADS-B GNSS is disconnected.</string>
 	<key>NSMotionUsageDescription</key>

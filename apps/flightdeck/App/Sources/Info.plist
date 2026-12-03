@@ -34,7 +34,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Connects to cockpit avionics-link Connext TCP bridge or GDL-90 ADS-B/AHRS receiver on UDP port 4000.</string>
+	<string>Connects to cockpit avionics-link Connext TCP bridge, GDL-90 receivers (UDP :4000), and X-Plane / MSFS bridges (UDP :49002).</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Reads headset gyroscope and accelerometer at 60 Hz for Synthetic Vision attitude and Garmin GNSS sensor fusion.</string>
 	<key>NSWorldSensingUsageDescription</key>

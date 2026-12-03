@@ -13,16 +13,18 @@ use crate::planet::PlanetaryReference;
 use crate::telemetry::{FEET_TO_METRES, OwnshipIdentity, OwnshipState};
 use dedup::{ProjectedCandidate, SourceLedger, deduplicate_candidates};
 use indicate_instrument_hud::TargetPicture;
-use ownship_icao::{accumulate_counts, is_ownship_track, us_n_number_to_icao24};
+use ownship_icao::{
+    accumulate_counts, build_participant_observation, is_ownship_track, tuned_engine_config,
+    us_n_number_to_icao24,
+};
 use projection::{
-    build_connext_velocity, build_display_target, build_gdl90_velocity,
-    build_hud_and_display_lists, build_ownship_reference, estimate_connext_velocity,
-    sanitize_callsign,
+    build_connext_velocity, build_display_target, build_hud_and_display_lists,
+    build_ownship_reference, estimate_connext_velocity, sanitize_callsign,
 };
 use world::surveillance::{
-    AddressNamespace, AirGroundState, Band, DeliveryPath, EngineConfig, FieldQuality,
-    ObservationOrigin, ObservationTime, PositionObservation, ProducerInstanceId, SourceRef,
-    SurveillanceEngine, TimeBasis, TrackKey, TrafficObservation, Wgs84Position,
+    AddressNamespace, AirGroundState, Band, DeliveryPath, ObservationOrigin, ObservationTime,
+    PositionObservation, ProducerInstanceId, SourceRef, SurveillanceEngine, TimeBasis, TrackKey,
+    TrafficObservation, Wgs84Position,
 };
 use world::traffic::TrafficRefusal;
 use world_core::GeodeticPosition;
@@ -33,6 +35,8 @@ const METRES_PER_NM: f64 = 1_852.0;
 pub const PANEL_CONNEXT_SOURCE_ID: u32 = 10;
 /// Runtime source ID assigned to portable GDL-90 hardware ADS-B receivers inside `world::surveillance`.
 pub const HARDWARE_GDL90_SOURCE_ID: u32 = 20;
+/// Runtime source ID assigned to external simulator UDP bridges (`X-Plane` / `MSFS` `:49002`).
+pub const EXTERNAL_SIM_UDP_SOURCE_ID: u32 = 30;
 
 /// Bitmask bit (`0x01`) indicating corroboration from a local GDL-90 hardware receiver.
 pub const SOURCE_MASK_GDL90: u8 = 1 << 0;
@@ -296,46 +300,41 @@ impl TrafficCoordinator {
         report: &Gdl90ParticipantReport,
         now_ms: u64,
     ) -> Result<(), FlightDeckError> {
+        self.ingest_participant_target(
+            report,
+            HARDWARE_GDL90_SOURCE_ID,
+            DeliveryPath::LocalReceiver,
+            now_ms,
+        )
+    }
+
+    /// Ingests one external simulator (`X-Plane` / `MSFS` `:49002`) traffic target at `now_ms`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FlightDeckError::Surveillance`] if coordinates or velocities are malformed.
+    pub fn ingest_external_sim_target(
+        &mut self,
+        report: &Gdl90ParticipantReport,
+        now_ms: u64,
+    ) -> Result<(), FlightDeckError> {
+        self.ingest_participant_target(
+            report,
+            EXTERNAL_SIM_UDP_SOURCE_ID,
+            DeliveryPath::Simulator,
+            now_ms,
+        )
+    }
+
+    fn ingest_participant_target(
+        &mut self,
+        report: &Gdl90ParticipantReport,
+        source_id: u32,
+        delivery: DeliveryPath,
+        now_ms: u64,
+    ) -> Result<(), FlightDeckError> {
         let now_us = now_ms.saturating_mul(1_000);
-        let key = TrackKey::new(report.namespace, report.address);
-        let origin = if report.namespace == AddressNamespace::TisbTrackFile {
-            ObservationOrigin::Tisb {
-                band: Band::Adsb1090,
-            }
-        } else {
-            ObservationOrigin::AdsbDirect {
-                band: Band::Adsb1090,
-            }
-        };
-        let mut obs = TrafficObservation::new(
-            ObservationTime {
-                received_at_micros: now_us,
-                observed_at_micros: now_us,
-                basis: TimeBasis::LocalIngress,
-            },
-            SourceRef::new(HARDWARE_GDL90_SOURCE_ID, 0, DeliveryPath::LocalReceiver),
-            origin,
-            key,
-        );
-        obs.position = Some(PositionObservation::Decoded(Wgs84Position {
-            latitude_deg: report.latitude_deg,
-            longitude_deg: report.longitude_deg,
-        }));
-        obs.pressure_altitude_ft = report.pressure_altitude_ft;
-        obs.velocity = build_gdl90_velocity(report);
-        obs.callsign = report.callsign.as_deref().and_then(sanitize_callsign);
-        obs.emitter_category = report.emitter_category;
-        obs.air_ground = Some(if report.airborne {
-            AirGroundState::Airborne
-        } else {
-            AirGroundState::Ground
-        });
-        obs.quality = FieldQuality::new(
-            (report.nic <= 11).then_some(report.nic),
-            (report.nac_p <= 11).then_some(report.nac_p),
-            None,
-            None,
-        );
+        let (key, obs) = build_participant_observation(report, source_id, delivery, now_us);
         if report.traffic_alert {
             self.source_ledger.record_alert(key, now_us);
         }
@@ -462,18 +461,4 @@ impl TrafficCoordinator {
         }
         out
     }
-}
-
-fn tuned_engine_config() -> EngineConfig {
-    let mut cfg = EngineConfig::default();
-    cfg.correlation.associate_after = 2;
-    cfg.correlation.max_position_separation_m = 650.0;
-    cfg.correlation.max_altitude_difference_ft = 250;
-    cfg.freshness.position_fresh_micros = 45_000_000;
-    cfg.freshness.velocity_fresh_micros = 45_000_000;
-    cfg.freshness.coast_after_micros = 30_000_000;
-    cfg.freshness.remove_after_micros = 75_000_000;
-    cfg.freshness.extrapolate_max_micros = 30_000_000;
-    cfg.freshness.extrapolate_max_distance_m = 8_000;
-    cfg
 }

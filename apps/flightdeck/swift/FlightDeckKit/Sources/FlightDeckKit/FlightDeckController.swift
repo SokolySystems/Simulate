@@ -149,6 +149,8 @@ public final class FlightDeckController {
     public var connextPort: UInt16 = 5760
     /// UDP port for portable GDL-90 ADS-B/AHRS receivers (`4000` standard).
     public var gdl90Port: UInt16 = 4000
+    /// UDP port for X-Plane 11/12 & MSFS bridge ForeFlight-protocol datagrams (`49002` standard).
+    public var xplaneUdpPort: UInt16 = flightdeck_xplane_udp_port()
 
     /// Live transport status text.
     public private(set) var transportStatus: String = "Ready"
@@ -156,6 +158,12 @@ public final class FlightDeckController {
     public private(set) var isConnextConnected: Bool = false
     /// Whether the GDL-90 UDP listener is active.
     public private(set) var isGdl90Listening: Bool = false
+    /// Whether the X-Plane / MSFS ForeFlight UDP (`:49002`) listener is active.
+    public private(set) var isXPlaneUdpListening: Bool = false
+    /// Simulator label advertised by incoming UDP `:49002` telemetry (e.g. `"X-Plane 12"`, `"MSFS"`).
+    public private(set) var externalSimLabel: String? = nil
+    /// Count of decoded messages received on UDP `:49002`.
+    public private(set) var externalSimPacketsReceived: UInt64 = 0
     /// Simulators currently discovered via cross-platform UDP `:63093` beacons.
     public internal(set) var discoveredSimulators: [DiscoveredSimulatorPanel] = []
     /// Automatically attach Connext TCP + GDL-90 UDP when an unambiguous simulator appears on Wi-Fi.
@@ -357,6 +365,7 @@ public final class FlightDeckController {
     @ObservationIgnored nonisolated(unsafe) var demoSurveillanceTask: Task<Void, Never>?
     @ObservationIgnored nonisolated(unsafe) var connextClient: ConnextTcpClient?
     @ObservationIgnored nonisolated(unsafe) var gdl90Listener: Gdl90UdpListener?
+    @ObservationIgnored nonisolated(unsafe) var xplaneUdpListener: XPlaneForeFlightUdpListener?
     @ObservationIgnored nonisolated(unsafe) var garminAccessoryClient: GarminAccessoryClient?
     @ObservationIgnored nonisolated(unsafe) var internetAdsbPoller: InternetAdsbPoller?
     @ObservationIgnored nonisolated(unsafe) var simulatorBeaconReceiver: SimulatorBeaconReceiver?
@@ -496,6 +505,7 @@ public final class FlightDeckController {
         demoSurveillanceTask?.cancel()
         connextClient?.disconnect()
         gdl90Listener?.stop()
+        xplaneUdpListener?.stop()
         simulatorBeaconReceiver?.stop()
         internetAdsbPoller?.stop()
     }
@@ -734,6 +744,53 @@ public final class FlightDeckController {
                 flightdeck_session_ingest_gdl90(session, ptr, data.count, nowMs)
             }
         }
+    }
+
+    /// Ingests raw X-Plane / MSFS bridge ForeFlight-protocol UDP (`:49002`) datagram bytes (`XGPS`,
+    /// `XATT`, `XTRA`), returning the number of decoded messages applied.
+    @discardableResult
+    public func ingestXPlaneUdpBytes(_ data: Data, nowMs: UInt64) -> UInt32 {
+        let prefixLabel = Self.extractExternalSimPrefix(from: data)
+        if prefixLabel != nil,
+           !isConnextConnected,
+           !isGarminAccessoryConnected,
+           !isPreviewingTrack,
+           sourceMode != .gdl90LiveUdp {
+            sourceMode = .gdl90LiveUdp
+        }
+        let accepted: UInt32 = sessionHandle.withSession { session in
+            data.withUnsafeBytes { rawBuf in
+                let ptr = rawBuf.bindMemory(to: UInt8.self).baseAddress
+                return flightdeck_session_ingest_xplane_udp(session, ptr, data.count, nowMs)
+            }
+        } ?? 0
+        guard accepted > 0 else { return 0 }
+        externalSimPacketsReceived &+= UInt64(accepted)
+        let label = prefixLabel ?? "External Sim"
+        if externalSimLabel != label {
+            externalSimLabel = label
+        }
+        if !isConnextConnected && !isGarminAccessoryConnected && !isPreviewingTrack {
+            transportStatus = "Live · \(label) UDP :\(xplaneUdpPort)"
+        }
+        return accepted
+    }
+
+    private static func extractExternalSimPrefix(from data: Data) -> String? {
+        guard let text = String(data: data, encoding: .utf8) else { return nil }
+        for line in text.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            for prefix in ["XGPS", "XATT", "XTRA"] where trimmed.hasPrefix(prefix) {
+                let rest = trimmed.dropFirst(prefix.count)
+                if let comma = rest.firstIndex(of: ",") {
+                    let name = String(rest[..<comma]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !name.isEmpty {
+                        return name
+                    }
+                }
+            }
+        }
+        return nil
     }
 
     /// Loads KML (`<gx:Track>`, `<LineString>`) or GPX (`<trkpt>`) flight track data into Preview mode.
@@ -1047,6 +1104,20 @@ public final class FlightDeckController {
             }
         }
         simulatorBeaconReceiver?.start(port: flightdeck_discovery_beacon_port())
+        xplaneUdpListener = XPlaneForeFlightUdpListener(
+            onStateChange: { [weak self] listening, _ in
+                Task { @MainActor [weak self] in
+                    self?.isXPlaneUdpListening = listening
+                }
+            },
+            onDatagram: { [weak self] data in
+                Task { @MainActor [weak self] in
+                    let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
+                    _ = self?.ingestXPlaneUdpBytes(data, nowMs: nowMs)
+                }
+            }
+        )
+        xplaneUdpListener?.start(port: xplaneUdpPort)
         loadBundledConnextAuthIfPresent()
         deviceSensors.onImuSample = Self.makeImuSampleHandler(handle: sessionHandle)
         deviceSensors.onGnssSample = { [weak self] lat, lon, altM, paFt, gsKt, trkDeg, vsiFpm, nowMs in

@@ -28,9 +28,10 @@ pub use panel::{
     flightdeck_discovery_beacon_port, flightdeck_route_optimal_insertion_index,
     flightdeck_session_clear_discovered_panels, flightdeck_session_configure_connext_auth,
     flightdeck_session_discovered_panels_json, flightdeck_session_ingest_discovery_beacon,
-    flightdeck_session_ingest_internet_adsb_json, flightdeck_session_panel_surveillance_json,
-    flightdeck_session_request_panel_fpl, flightdeck_session_reset_connext,
-    flightdeck_session_set_ownship_filter, flightdeck_session_write_panel_fpl_json,
+    flightdeck_session_ingest_internet_adsb_json, flightdeck_session_ingest_xplane_udp,
+    flightdeck_session_panel_surveillance_json, flightdeck_session_request_panel_fpl,
+    flightdeck_session_reset_connext, flightdeck_session_set_ownship_filter,
+    flightdeck_session_write_panel_fpl_json, flightdeck_xplane_udp_port,
 };
 pub use planet::{
     FlightDeckBodyInfo, FlightDeckSkyState, flightdeck_session_body_info, flightdeck_session_clear_kml, flightdeck_session_emit_hud,

@@ -43,7 +43,7 @@ targets:
               - UISceneConfigurationName: Default Configuration
             UISceneSessionRoleImmersiveSpaceApplication:
               - UISceneConfigurationName: Immersive Space Configuration
-        NSLocalNetworkUsageDescription: "Connects to cockpit avionics-link Connext TCP bridge or GDL-90 ADS-B/AHRS receiver on UDP port 4000."
+        NSLocalNetworkUsageDescription: "Connects to cockpit avionics-link Connext TCP bridge, GDL-90 receivers (UDP :4000), and X-Plane / MSFS bridges (UDP :49002)."
         NSWorldSensingUsageDescription: "Tracks pilot head orientation for conformal Synthetic Vision and off-axis HWD symbology."
         NSMotionUsageDescription: "Reads headset gyroscope and accelerometer at 60 Hz for Synthetic Vision attitude and Garmin GNSS sensor fusion."
         AccessoryProtocolIdentifier: "$(ACCESSORY_PROTOCOL_IDENTIFIER)"
@@ -153,7 +153,7 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSLocalNetworkUsageDescription: "Connects to cockpit avionics-link Connext TCP bridge or GDL-90 ADS-B/AHRS receiver on UDP port 4000."
+        NSLocalNetworkUsageDescription: "Connects to cockpit avionics-link Connext TCP bridge, GDL-90 receivers (UDP :4000), and X-Plane / MSFS bridges (UDP :49002)."
         NSBluetoothAlwaysUsageDescription: "Connects to installed Garmin Connext avionics panels (Flight Stream 210, GPS 175, GTN Xi, GTX 345) for GNSS, ADS-B traffic, and flight-plan sync."
         NSMotionUsageDescription: "Reads onboard gyroscope, accelerometer, and barometer at 60 Hz for Synthetic Vision attitude and Garmin GNSS backup PFD fusion."
         NSLocationWhenInUseUsageDescription: "Provides backup GPS position, ground track, and heading for Synthetic Vision and moving map when external Garmin or ADS-B GNSS is disconnected."
