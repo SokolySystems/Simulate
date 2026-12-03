@@ -20,6 +20,7 @@ struct PadWaypointOverlayItem {
     let ident: String
     let latDeg: Double
     let lonDeg: Double
+    let elevationM: Double?
     let isActive: Bool
     let isPast: Bool
     let isAirport: Bool
@@ -1049,10 +1050,11 @@ final class PadTrafficOverlayUIView: UIView {
             }
 
             for wp in snapshot.waypoints {
+                let wpElevM = wp.elevationM ?? groundRefM
                 guard let pt = projector.project(
                     latDeg: wp.latDeg,
                     lonDeg: wp.lonDeg,
-                    elevationM: groundRefM,
+                    elevationM: wpElevM,
                     margin: 14.0
                 ) else {
                     continue
@@ -1062,35 +1064,9 @@ final class PadTrafficOverlayUIView: UIView {
                 let fillColor: UIColor = wp.isActive
                     ? UIColor(PadTheme.plan)
                     : (wp.isPast ? UIColor(PadTheme.disabled) : UIColor(PadTheme.commanded))
-                if snapshot.isEarthWgs84 && wp.hasNavdataSymbol {
-                    // Preserve the underlying FAA/IAC airport, navaid, or waypoint sprite on top of legs;
-                    // render only a hollow active/fly-over ring around the symbol.
-                    if wp.isActive {
-                        let activeR = (wp.isFlyOver ? 10.2 : 9.4) * adapt
-                        let activeRing = UIBezierPath(
-                            ovalIn: CGRect(x: pt.x - activeR, y: pt.y - activeR, width: activeR * 2.0, height: activeR * 2.0)
-                        )
-                        strokeWithHalo(
-                            path: activeRing,
-                            fgColor: UIColor(PadTheme.plan),
-                            fgWidth: 2.2 * adapt,
-                            haloColor: haloColor,
-                            haloWidth: 4.0 * adapt
-                        )
-                    } else if wp.isFlyOver {
-                        let overflyR = 9.2 * adapt
-                        let outerRing = UIBezierPath(
-                            ovalIn: CGRect(x: pt.x - overflyR, y: pt.y - overflyR, width: overflyR * 2.0, height: overflyR * 2.0)
-                        )
-                        strokeWithHalo(
-                            path: outerRing,
-                            fgColor: fillColor,
-                            fgWidth: 1.7 * adapt,
-                            haloColor: haloColor,
-                            haloWidth: 3.2 * adapt
-                        )
-                    }
-                } else {
+                if !snapshot.isEarthWgs84 {
+                    // Earth waypoint rings/dots render on exact GPU terrain elevation via MapLibre
+                    // (`flight-plan-waypoint-*`). Keep UIKit rings/dots only for non-Earth bodies.
                     if wp.isFlyOver {
                         let overflyR = radius + 4.4 * adapt
                         let outerRing = UIBezierPath(ovalIn: CGRect(x: pt.x - overflyR, y: pt.y - overflyR, width: overflyR * 2.0, height: overflyR * 2.0))
@@ -1205,7 +1181,7 @@ final class PadTrafficOverlayUIView: UIView {
 
         if snapshot.showRouteWaypoints {
             for wp in snapshot.waypoints {
-                let enu = relEnu(lat: wp.latDeg, lon: wp.lonDeg, altM: groundAltM + 6.0)
+                let enu = relEnu(lat: wp.latDeg, lon: wp.lonDeg, altM: (wp.elevationM ?? groundAltM) + 6.0)
                 let distSq = enu.x * enu.x + enu.y * enu.y
                 guard distSq <= 111_120.0 * 111_120.0,
                       let pt = Self.projectEnuToScreen(

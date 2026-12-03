@@ -238,7 +238,7 @@ enum EarthStyleBuilder {
                 sources["vfr_sectional"] = [
                     "type": "raster",
                     "url": manifestUrl,
-                    "tileSize": 362,
+                    "tileSize": 256,
                 ]
             }
             if let tacPack = resolvedPacks.vfrTerminal {
@@ -347,9 +347,10 @@ enum EarthStyleBuilder {
     ) -> [String: Any] {
         // 2D direct Retina (`terrain3D == false`): `tileSize: 128` maps `256px` chart tiles at `128 CSS pt`
         // (exact 1:1 physical Retina pixels on 2x iPadOS displays directly to framebuffer).
-        // 3D terrain drape (`terrain3D == true`): `tileSize: 362` (`512 / √2`) fetches `z_terrain + 2` native
-        // chart tiles matching each `2048x2048` Retina foreground drape texture without blurry under-sampling.
-        let tileSize = terrain3D ? 362 : 128
+        // 3D terrain drape (`terrain3D == true`): `tileSize: 256` pairs with screen-resolution raster LOD
+        // to fetch `z_terrain + 2` native chart tiles matching each `2048x2048` Retina foreground drape
+        // texture without under-sampling when pitched.
+        let tileSize = terrain3D ? 256 : 128
         if let templateUrl = AeroChartTileProxy.shared.tileTemplateUrl(
             for: pack.authority,
             effectiveDate: pack.effectiveDate,
@@ -1771,6 +1772,19 @@ enum EarthStyleBuilder {
                     "circle-stroke-width": 1.6 * adaptive,
                     "circle-stroke-color": futureColor,
                     "circle-stroke-opacity": 0.72,
+                ],
+            ],
+            [
+                "id": "flight-plan-waypoint-flyover",
+                "type": "circle",
+                "source": sourceName,
+                "filter": ["all", ["==", ["get", "kind"], "waypoint"], ["==", ["get", "is_fly_over"], true]],
+                "paint": [
+                    "circle-radius": 9.2 * adaptive,
+                    "circle-color": "rgba(11, 13, 17, 0.0)",
+                    "circle-stroke-width": 1.7 * adaptive,
+                    "circle-stroke-color": futureColor,
+                    "circle-stroke-opacity": 0.9,
                 ],
             ],
             [

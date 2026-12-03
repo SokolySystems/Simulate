@@ -1386,13 +1386,22 @@ struct MaplibreMetalView: UIViewRepresentable {
                         if cachedOverlayRouteRevision != routeRev || cachedOverlayActiveWaypointIdx != activeIdx {
                             let wps = parent.controller.flightPlanWaypoints
                             let clampedActive = wps.count >= 2 ? min(max(activeIdx, 1), wps.count - 1) : max(activeIdx, 0)
+                            let sampleTerrain = configuredLayers?.terrain3D == true ? mapPtr : nil
                             cachedOverlayWaypoints = wps.enumerated().map { idx, wp in
                                 let isActive = (idx == activeIdx)
                                 let isPast = wps.count >= 2 && idx + 1 < clampedActive && !isActive
+                                var elevM: Double?
+                                if let ptr = sampleTerrain {
+                                    let raw = maplibre_visionos_terrain_elevation(ptr, wp.latitudeDeg, wp.longitudeDeg)
+                                    if raw.isFinite, raw > -500.0, raw < 9_000.0 {
+                                        elevM = Double(raw)
+                                    }
+                                }
                                 return PadWaypointOverlayItem(
                                     ident: wp.ident,
                                     latDeg: wp.latitudeDeg,
                                     lonDeg: wp.longitudeDeg,
+                                    elevationM: elevM,
                                     isActive: isActive,
                                     isPast: isPast,
                                     isAirport: wp.kind == .airport,
@@ -1404,6 +1413,26 @@ struct MaplibreMetalView: UIViewRepresentable {
                             }
                             cachedOverlayRouteRevision = routeRev
                             cachedOverlayActiveWaypointIdx = activeIdx
+                        } else if configuredLayers?.terrain3D == true,
+                                  cachedOverlayWaypoints.contains(where: { $0.elevationM == nil }) {
+                            cachedOverlayWaypoints = cachedOverlayWaypoints.map { item in
+                                guard item.elevationM == nil else { return item }
+                                let raw = maplibre_visionos_terrain_elevation(mapPtr, item.latDeg, item.lonDeg)
+                                guard raw.isFinite, raw > -500.0, raw < 9_000.0 else { return item }
+                                return PadWaypointOverlayItem(
+                                    ident: item.ident,
+                                    latDeg: item.latDeg,
+                                    lonDeg: item.lonDeg,
+                                    elevationM: Double(raw),
+                                    isActive: item.isActive,
+                                    isPast: item.isPast,
+                                    isAirport: item.isAirport,
+                                    isFlyOver: item.isFlyOver,
+                                    hasNavdataSymbol: item.hasNavdataSymbol,
+                                    turnBadge: item.turnBadge,
+                                    altitudeTag: item.altitudeTag
+                                )
+                            }
                         }
                         let vtfRay: PadVtfApproachRay? = {
                             guard let app = parent.controller.activeApproachProcedure,
