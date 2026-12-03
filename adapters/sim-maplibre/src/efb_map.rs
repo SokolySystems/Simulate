@@ -21,6 +21,7 @@ use crate::{
     runtime::{pixel_ratio_update, resolve_or_strip_tile_json, validate_size},
 };
 
+mod airports;
 mod camera;
 mod hold;
 mod hud;
@@ -43,10 +44,12 @@ pub use camera::{
 pub use hold::HoldPattern;
 pub use hud::HudButton;
 pub use pacing::EfbPacer;
-pub use plan::{EfbBasemap, FixPick};
+pub use plan::{EfbBasemap, FixPick, RouteLegDragPreview};
 pub use plan_style::{ACTIVE_MAGENTA, FLOWN_GREY, FUTURE_WHITE, OUTLINE_GREEN};
 pub use plate::ApproachPlateOverlay;
 pub use route::{FixId, FlightPlan, LegState, RouteFix, RouteLeg, RouteProgress, leg_state};
+pub use sim_flightdeck::navdata::builtin_airports::PickedAirport;
+pub use sim_flightdeck::route_editor::RouteLegHit;
 pub use tracks::{
     EfbFrameMarks, EfbTracks, MIN_RING_PX, PointMark, Rgb, SigmaRing, TRUTH_MARK, TrackLine,
     css_colour,
@@ -137,6 +140,7 @@ impl EfbMapSurface {
         map.set_available_memory(runtime.device_tier().available_memory_bytes());
         map.set_navigation_mode(NavigationMode::FreeGlobe)
             .map_err(|source| MapAdapterError::Navigation { source })?;
+        airports::register_aero_sprite_provider(&map);
         let mut register = |size| {
             map.register_view_slot(ViewSlotConfig {
                 size,

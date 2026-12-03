@@ -5,7 +5,7 @@
 
 mod effects;
 
-use sim_maplibre::EfbDisplayMode;
+use sim_maplibre::{EfbDisplayMode, RouteLegDragPreview};
 use tracing::warn;
 use winit::event::{ElementState, KeyEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
@@ -136,24 +136,23 @@ impl FlightApp {
             }
             Some(EfbHit::Map) => {
                 self.efb_workspace.omni_focused = false;
-                let target_px = self
-                    .cockpit_rig
-                    .as_ref()
-                    .and_then(|rig| rig.efb_active_size())
-                    .unwrap_or_else(|| rect_px(chrome.map_viewport(), self.surface_size()));
-                let hud_hit = chrome
-                    .map_local_px(self.cursor_px, self.surface_size(), target_px)
-                    .and_then(|local_px| {
+                let local_px = self.efb_local_px(&chrome, self.cursor_px);
+                let hud_hit = local_px
+                    .and_then(|lp| {
                         self.cockpit_rig
                             .as_mut()
-                            .map(|rig| rig.activate_efb_hud(local_px))
+                            .map(|rig| rig.activate_efb_hud(lp))
                     })
                     .unwrap_or(false);
                 if !hud_hit {
-                    self.hub.drag = Some(PointerDrag::Efb {
-                        last: self.cursor_px,
-                        origin: self.cursor_px,
-                    });
+                    self.hub.drag = Some(
+                        local_px
+                            .and_then(|lp| self.try_start_route_leg_drag(lp))
+                            .unwrap_or(PointerDrag::Efb {
+                                last: self.cursor_px,
+                                origin: self.cursor_px,
+                            }),
+                    );
                 }
             }
             Some(EfbHit::Bezel) => {
@@ -166,34 +165,150 @@ impl FlightApp {
 
     /// Handles a mouse release on the Expanded EFB map: when the cursor moved by at most
     /// [`MAP_CLICK_SLOP_PX`], treats it as a click to pick an ad-hoc threshold, select a
-    /// route fix, or insert a `MapPin` waypoint.
+    /// route fix, insert a tapped airport, or insert a `MapPin` waypoint.
     pub(super) fn release_efb_map(&mut self, origin: [f64; 2], at: [f64; 2]) {
-        let dx = at.first().copied().unwrap_or(0.0) - origin.first().copied().unwrap_or(0.0);
-        let dy = at.get(1).copied().unwrap_or(0.0) - origin.get(1).copied().unwrap_or(0.0);
-        if dx.hypot(dy) > MAP_CLICK_SLOP_PX {
+        if drag_distance_px(origin, at) > MAP_CLICK_SLOP_PX {
             return;
         }
         let Some(chrome) = self.efb_chrome() else {
             return;
         };
+        let Some(local_px) = self.efb_local_px(&chrome, at) else {
+            return;
+        };
+        let (picked_fix, picked_airport, geo_deg) = match self.cockpit_rig.as_ref() {
+            Some(rig) => (
+                rig.efb_pick_fix(local_px, 18.0).map(|f| f.id),
+                rig.efb_pick_airport(local_px, 20.0).map(|a| a.ident),
+                rig.efb_screen_to_geodetic(local_px),
+            ),
+            None => (None, None, None),
+        };
+        if self.efb_workspace.handle_efb_map_click_with_airport(
+            picked_fix,
+            picked_airport.as_deref(),
+            geo_deg,
+            &self.catalog,
+        ) {
+            self.sync_efb_route_to_rig();
+        }
+    }
+
+    pub(super) fn drag_efb_route_leg(
+        &mut self,
+        leg_index: usize,
+        from_deg: [f64; 2],
+        to_deg: [f64; 2],
+        origin: [f64; 2],
+        position: [f64; 2],
+    ) {
+        if drag_distance_px(origin, position) <= MAP_CLICK_SLOP_PX {
+            return;
+        }
+        let Some(chrome) = self.efb_chrome() else {
+            return;
+        };
+        let Some(local_px) = self.efb_local_px(&chrome, position) else {
+            return;
+        };
+        let Some(rig) = self.cockpit_rig.as_mut() else {
+            return;
+        };
+        let snapped = rig.efb_pick_airport(local_px, 22.0);
+        let Some(cursor_deg) = snapped
+            .as_ref()
+            .map(|a| [a.lat_deg, a.lon_deg])
+            .or_else(|| rig.efb_screen_to_geodetic(local_px))
+        else {
+            return;
+        };
+        let snapped_ident = snapped.map(|a| a.ident);
+        rig.set_efb_leg_drag_preview(Some(RouteLegDragPreview {
+            leg_index,
+            from_deg,
+            to_deg,
+            cursor_deg,
+            snapped_ident,
+        }));
+    }
+
+    pub(super) fn release_efb_route_leg(
+        &mut self,
+        leg_index: usize,
+        origin: [f64; 2],
+        at: [f64; 2],
+    ) {
+        if drag_distance_px(origin, at) <= MAP_CLICK_SLOP_PX {
+            if let Some(rig) = self.cockpit_rig.as_mut() {
+                rig.set_efb_leg_drag_preview(None);
+            }
+            self.release_efb_map(origin, at);
+            return;
+        }
+        let Some(chrome) = self.efb_chrome() else {
+            if let Some(rig) = self.cockpit_rig.as_mut() {
+                rig.set_efb_leg_drag_preview(None);
+            }
+            return;
+        };
+        let local_px = self.efb_local_px(&chrome, at);
+        let (snapped, geo_deg) = match (self.cockpit_rig.as_mut(), local_px) {
+            (Some(rig), Some(lp)) => {
+                let apt = rig.efb_pick_airport(lp, 22.0);
+                let geo = rig.efb_screen_to_geodetic(lp);
+                rig.set_efb_leg_drag_preview(None);
+                (apt, geo)
+            }
+            (Some(rig), None) => {
+                rig.set_efb_leg_drag_preview(None);
+                (None, None)
+            }
+            _ => (None, None),
+        };
+        let (Some([lat, lon]), snapped_code) = (
+            snapped.as_ref().map(|a| [a.lat_deg, a.lon_deg]).or(geo_deg),
+            snapped.map(|a| a.ident),
+        ) else {
+            return;
+        };
+        if self.efb_workspace.insert_waypoint_on_leg(
+            leg_index,
+            lat,
+            lon,
+            snapped_code.as_deref(),
+            &self.catalog,
+        ) {
+            self.sync_efb_route_to_rig();
+        }
+    }
+
+    fn efb_local_px(&self, chrome: &EfbChrome, at: [f64; 2]) -> Option<[f32; 2]> {
         let target_px = self
             .cockpit_rig
             .as_ref()
             .and_then(|rig| rig.efb_active_size())
             .unwrap_or_else(|| rect_px(chrome.map_viewport(), self.surface_size()));
-        let Some(local_px) = chrome.map_local_px(at, self.surface_size(), target_px) else {
-            return;
-        };
-        let (picked_fix, geo_deg) = match self.cockpit_rig.as_ref() {
-            Some(rig) => (
-                rig.efb_pick_fix(local_px, 18.0).map(|f| f.id),
-                rig.efb_screen_to_geodetic(local_px),
-            ),
-            None => (None, None),
-        };
-        if self.efb_workspace.handle_efb_map_click(picked_fix, geo_deg) {
-            self.sync_efb_route_to_rig();
+        chrome.map_local_px(at, self.surface_size(), target_px)
+    }
+
+    fn try_start_route_leg_drag(&self, local_px: [f32; 2]) -> Option<PointerDrag> {
+        if self.efb_workspace.ad_hoc.pick_mode.is_efb_map() {
+            return None;
         }
+        let rig = self.cockpit_rig.as_ref()?;
+        if rig.efb_pick_fix(local_px, 16.0).is_some() {
+            return None;
+        }
+        let hit = rig.efb_pick_route_leg(local_px, 18.0)?;
+        let a = self.efb_workspace.tokens.get(hit.leg_index)?;
+        let b = self.efb_workspace.tokens.get(hit.insert_index)?;
+        Some(PointerDrag::EfbRouteLeg {
+            leg_index: hit.leg_index,
+            from_deg: [a.lat_deg, a.lon_deg],
+            to_deg: [b.lat_deg, b.lon_deg],
+            origin: self.cursor_px,
+            last: self.cursor_px,
+        })
     }
 
     /// Pans the tablet's map so the ground under the cursor follows it from `last` to
@@ -253,6 +368,12 @@ impl FlightApp {
 /// level step, rejecting zero or non-finite values.
 pub(super) fn pinch_zoom_delta(delta: f64) -> Option<f64> {
     (delta.is_finite() && delta != 0.0).then(|| (1.0 + delta).max(0.25).log2())
+}
+
+fn drag_distance_px(a: [f64; 2], b: [f64; 2]) -> f64 {
+    let dx = b.first().copied().unwrap_or(0.0) - a.first().copied().unwrap_or(0.0);
+    let dy = b.get(1).copied().unwrap_or(0.0) - a.get(1).copied().unwrap_or(0.0);
+    dx.hypot(dy)
 }
 
 #[cfg(test)]

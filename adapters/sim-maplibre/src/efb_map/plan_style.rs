@@ -5,6 +5,8 @@
 
 use maplibre::style::{Style, source::Source};
 use serde_json::{Value, json};
+use sim_flightdeck::navdata::style_layers::build_aero_nav_style_layers;
+use sim_flightdeck::{DisplayMetrics, compute_map_symbology_scale};
 
 use crate::{MapAdapterError, SceneryEndpoints};
 
@@ -12,6 +14,8 @@ use crate::{MapAdapterError, SceneryEndpoints};
 pub(super) const SATELLITE_SOURCE: &str = "efb-satellite";
 /// Raster layer of the satellite basemap, hidden unless chosen.
 pub(super) const SATELLITE_LAYER: &str = "efb-satellite-layer";
+/// GeoJSON source of the shared `sim-flightdeck` airport/navaid symbols and IAC runways.
+pub(super) const AERO_POINTS_SOURCE: &str = "efb-aero-points";
 /// GeoJSON source of the plan's legs and fixes.
 pub(super) const ROUTE_SOURCE: &str = "efb-route";
 /// GeoJSON source of flown tracks and marks.
@@ -44,7 +48,12 @@ pub(super) fn add_plan_layers(
         "maxzoom": endpoints.ortho_maxzoom,
     });
     add_source(style, SATELLITE_SOURCE, satellite)?;
-    for name in [ROUTE_SOURCE, TRACKS_SOURCE, OUTLINES_SOURCE] {
+    for name in [
+        AERO_POINTS_SOURCE,
+        ROUTE_SOURCE,
+        TRACKS_SOURCE,
+        OUTLINES_SOURCE,
+    ] {
         add_source(style, name, empty_geojson_source())?;
     }
     add_layer(
@@ -56,6 +65,10 @@ pub(super) fn add_plan_layers(
         }),
         below,
     )?;
+    let aero_scale = compute_map_symbology_scale(DisplayMetrics::default());
+    for layer in build_aero_nav_style_layers(AERO_POINTS_SOURCE, None, false, aero_scale) {
+        add_layer(style, layer, None)?;
+    }
     for layer in plan_layers() {
         add_layer(style, layer, None)?;
     }

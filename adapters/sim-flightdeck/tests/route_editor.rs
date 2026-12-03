@@ -1,8 +1,9 @@
 //! Cross-platform shared EFB route-planning tests (`route_editor`).
 
 use sim_flightdeck::route_editor::{
-    EARTH_MEAN_RADIUS_M, OptimalInsertDisposition, RoutePointCoord, format_coordinate_ident,
-    great_circle_distance_m, optimal_insertion_index, sanitize_route_ident,
+    EARTH_MEAN_RADIUS_M, OptimalInsertDisposition, RouteLegHit, RoutePointCoord,
+    format_coordinate_ident, great_circle_distance_m, nearest_route_leg_hit,
+    optimal_insertion_index, sanitize_route_ident,
 };
 
 #[test]
@@ -58,7 +59,40 @@ fn formatting_and_sanitization_match_ipad_efb_conventions() {
         "40.64N/74.45W"
     );
     assert_eq!(sanitize_route_ident("   ", "FALLBACK"), "FALLBACK");
-    let dist_km = great_circle_distance_m(40.6925, -74.1687, 40.5576, -74.7364, EARTH_MEAN_RADIUS_M)
-        / 1_000.0;
+    let dist_km =
+        great_circle_distance_m(40.6925, -74.1687, 40.5576, -74.7364, EARTH_MEAN_RADIUS_M)
+            / 1_000.0;
     assert!((45.0..=55.0).contains(&dist_km));
+}
+
+#[test]
+fn nearest_route_leg_hit_picks_closest_leg_and_ignores_fix_endpoints() {
+    let leg0 = vec![Some([0.0, 0.0]), Some([50.0, 0.0]), Some([100.0, 0.0])];
+    let leg1 = vec![
+        Some([100.0, 0.0]),
+        Some([100.0, 50.0]),
+        Some([100.0, 100.0]),
+    ];
+    let hit = nearest_route_leg_hit(&[leg0.clone(), leg1.clone()], [52.0, 6.0], 18.0);
+    assert_eq!(
+        hit,
+        Some(RouteLegHit {
+            leg_index: 0,
+            insert_index: 1,
+            distance_px: 6.0,
+            t: 0.52,
+        })
+    );
+    let second = nearest_route_leg_hit(&[leg0.clone(), leg1.clone()], [104.0, 50.0], 18.0);
+    assert_eq!(second.map(|h| (h.leg_index, h.insert_index)), Some((1, 2)));
+    // Endpoints (`t < 0.04` or `t > 0.96`) must not steal waypoint clicks.
+    assert_eq!(
+        nearest_route_leg_hit(std::slice::from_ref(&leg0), [1.0, 1.0], 18.0),
+        None
+    );
+    assert_eq!(
+        nearest_route_leg_hit(std::slice::from_ref(&leg0), [99.0, 1.0], 18.0),
+        None
+    );
+    assert_eq!(nearest_route_leg_hit(&[leg0], [50.0, 25.0], 18.0), None);
 }

@@ -165,13 +165,22 @@ pub fn belief_aviation_chart_style(
         layers.extend(super::chart_layers::basemap_layers());
     }
     layers.extend(super::chart_layers::aerodrome_layers());
-    parse(json!({
+    let mut style_json = json!({
         "version": 8,
         "name": "Indicate aeronautical chart",
         "projection": { "type": "vertical-perspective" },
         "sources": sources,
         "layers": layers,
-    }))
+    });
+    if endpoints.vector_tilejson.is_some()
+        && let Some(obj) = style_json.as_object_mut()
+    {
+        obj.insert(
+            "glyphs".to_owned(),
+            json!("https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"),
+        );
+    }
+    parse(style_json)
 }
 
 fn relief_layer() -> Value {

@@ -32,6 +32,19 @@ pub enum PointerDrag {
         /// Cursor at the press.
         origin: [f64; 2],
     },
+    /// Dragging a route leg on the expanded EFB map to rubber-band split and insert a fix.
+    EfbRouteLeg {
+        /// Zero-based leg index (`tokens[leg_index] -> tokens[leg_index + 1]`).
+        leg_index: usize,
+        /// Origin endpoint `[lat_deg, lon_deg]`.
+        from_deg: [f64; 2],
+        /// Destination endpoint `[lat_deg, lon_deg]`.
+        to_deg: [f64; 2],
+        /// Cursor at the press.
+        origin: [f64; 2],
+        /// Cursor at the last move.
+        last: [f64; 2],
+    },
 }
 
 impl FlightApp {
@@ -55,6 +68,22 @@ impl FlightApp {
                 self.hub.drag = Some(PointerDrag::Efb {
                     last: position,
                     origin,
+                });
+            }
+            Some(PointerDrag::EfbRouteLeg {
+                leg_index,
+                from_deg,
+                to_deg,
+                origin,
+                ..
+            }) => {
+                self.drag_efb_route_leg(leg_index, from_deg, to_deg, origin, position);
+                self.hub.drag = Some(PointerDrag::EfbRouteLeg {
+                    leg_index,
+                    from_deg,
+                    to_deg,
+                    origin,
+                    last: position,
                 });
             }
             None => {}
@@ -99,6 +128,11 @@ impl FlightApp {
             }
             Some(PointerDrag::Efb { origin, .. }) if !self.esc_menu.is_open() => {
                 self.release_efb_map(origin, self.cursor_px);
+            }
+            Some(PointerDrag::EfbRouteLeg {
+                leg_index, origin, ..
+            }) if !self.esc_menu.is_open() => {
+                self.release_efb_route_leg(leg_index, origin, self.cursor_px);
             }
             _ => {}
         }

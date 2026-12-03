@@ -6,6 +6,7 @@
 mod actions;
 pub mod adhoc_builder;
 pub mod autoland;
+mod map_interaction;
 pub mod navlog;
 pub mod panel_sync;
 pub mod presets;
@@ -18,9 +19,7 @@ pub use adhoc_builder::{AdHocBuilder, AdHocPickMode};
 pub use autoland::{EfbAutopilot, EfbAutopilotPhase};
 pub use navlog::{ActiveLegSummary, NavLogRow};
 pub use presets::EfbPresetId;
-pub use tokens::{
-    ChipBadge, RouteToken, RouteTokenKind, autocomplete_candidates, parse_single_token,
-};
+pub use tokens::{ChipBadge, RouteToken, autocomplete_candidates, parse_single_token};
 
 use sim_maplibre::{FixId, FlightPlan, RouteProgress};
 use sim_scenery::{AirportDatabase, AirportRecord, LandingRunwayGeometry};
@@ -338,73 +337,6 @@ impl EfbWorkspace {
         self.clamp_progress();
         self.status_banner = format!("ADDED {count} ROUTE FIX(ES)");
         count
-    }
-
-    /// Handles a click on the Expanded EFB moving map: either captures an ad-hoc runway
-    /// threshold, selects a clicked route fix, or inserts a `MapPin` waypoint.
-    pub fn handle_efb_map_click(
-        &mut self,
-        picked_fix: Option<FixId>,
-        geodetic_deg: Option<[f64; 2]>,
-    ) -> bool {
-        if self.ad_hoc.pick_mode.is_efb_map() {
-            if let Some([lat, lon]) = geodetic_deg {
-                let _done = self.ad_hoc.record_point(lat, lon);
-                self.status_banner.clone_from(&self.ad_hoc.status);
-                return true;
-            }
-            return false;
-        }
-        if let Some(fix_id) = picked_fix
-            && let Some(pos) = self.tokens.iter().position(|t| t.id == fix_id)
-        {
-            self.selected_chip = Some(pos);
-            self.tab = EfbTab::Route;
-            return true;
-        }
-        if self.map_click_insert
-            && matches!(self.tab, EfbTab::Route | EfbTab::NavLog)
-            && let Some([lat_deg, lon_deg]) = geodetic_deg
-        {
-            self.push_undo();
-            let coords: Vec<sim_flightdeck::route_editor::RoutePointCoord> = self
-                .tokens
-                .iter()
-                .map(|t| sim_flightdeck::route_editor::RoutePointCoord {
-                    lat_deg: t.lat_deg,
-                    lon_deg: t.lon_deg,
-                })
-                .collect();
-            let active_to = self.active_leg_index().saturating_add(1);
-            let (insert_at, _) = sim_flightdeck::route_editor::optimal_insertion_index(
-                &coords,
-                active_to,
-                lat_deg,
-                lon_deg,
-                false,
-                sim_flightdeck::route_editor::EARTH_MEAN_RADIUS_M,
-            );
-            let id = self.alloc_fix_id();
-            let ident = sim_flightdeck::route_editor::format_coordinate_ident(lat_deg, lon_deg);
-            let tok = RouteToken {
-                id,
-                kind: RouteTokenKind::MapPin {
-                    ident: ident.clone(),
-                },
-                lat_deg,
-                lon_deg,
-                altitude_ft: Some(2_500),
-                fly_over: false,
-                hold: None,
-            };
-            let clamped = insert_at.min(self.tokens.len());
-            self.tokens.insert(clamped, tok);
-            self.selected_chip = Some(clamped);
-            self.clamp_progress();
-            self.status_banner = format!("INSERTED {ident} AT LEG {clamped}");
-            return true;
-        }
-        false
     }
 
     /// Resolves the destination [`AirportRecord`] and [`LandingRunwayGeometry`] when the

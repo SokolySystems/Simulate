@@ -8,8 +8,8 @@ use std::time::Duration;
 use serde_json::Value;
 use sim_maplibre::{
     ApproachPlateOverlay, ChartAssetStore, ChartSymbologyInput, EfbBasemap, EfbDisplayMode,
-    EfbFollowMode, EfbLayerFlags, EfbMapConfig, EfbMapSurface, EfbPacer, EfbRefreshPolicy,
-    FixPick, FlightPlan, RouteProgress, SceneryEndpoints, SharedMapRuntime,
+    EfbFollowMode, EfbLayerFlags, EfbMapConfig, EfbMapSurface, EfbPacer, EfbRefreshPolicy, FixPick,
+    FlightPlan, RouteProgress, SceneryEndpoints, SharedMapRuntime,
 };
 use sim_scenery::{AirportDatabase, AirportRecord};
 use web_time::Instant;
@@ -17,6 +17,7 @@ use web_time::Instant;
 use crate::error::AppSimError;
 
 mod cockpit;
+mod interaction;
 mod page;
 #[cfg(test)]
 mod tests;
@@ -405,6 +406,7 @@ impl EfbRig {
             merged_features.extend(new_features.iter().cloned());
         }
         self.extra_airports.insert(code.clone(), record);
+        self.sync_extra_airports();
         self.merged_diagram_shown = false;
         if self.airport.as_ref().is_some_and(|(a, _)| a == &code) {
             self.airport = None;

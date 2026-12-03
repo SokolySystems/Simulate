@@ -5,7 +5,10 @@
 use serde_json::Value;
 use sim_core::SensorExposureEvent;
 use sim_geo::BodyEllipsoid;
-use sim_maplibre::{EfbDisplayMode, FixPick, FlightPlan, RouteProgress};
+use sim_maplibre::{
+    EfbDisplayMode, FixPick, FlightPlan, PickedAirport, RouteLegDragPreview, RouteLegHit,
+    RouteProgress,
+};
 use sim_render::{Camera, FrameOutcome, OverlayQuad, PanelSurface, RenderError, Renderer};
 use sim_scenario::{OperatorViewportMode, ScenarioWorld};
 use sim_scenery::AirportRecord;
@@ -219,6 +222,29 @@ impl CockpitRig {
         self.maps
             .as_ref()
             .and_then(|m| m.efb_pick_fix(at_px, radius_css_px))
+    }
+
+    /// Picks the nearest visible airport to physical texture pixel `at_px` on the cockpit EFB view.
+    #[must_use]
+    pub fn efb_pick_airport(&self, at_px: [f32; 2], radius_css_px: f32) -> Option<PickedAirport> {
+        self.maps
+            .as_ref()
+            .and_then(|m| m.efb_pick_airport(at_px, radius_css_px))
+    }
+
+    /// Picks the nearest route leg to physical texture pixel `at_px` on the cockpit EFB view.
+    #[must_use]
+    pub fn efb_pick_route_leg(&self, at_px: [f32; 2], radius_css_px: f32) -> Option<RouteLegHit> {
+        self.maps
+            .as_ref()
+            .and_then(|m| m.efb_pick_route_leg(at_px, radius_css_px))
+    }
+
+    /// Updates or clears the rubber-band leg-drag preview overlay on the cockpit EFB map.
+    pub fn set_efb_leg_drag_preview(&mut self, preview: Option<RouteLegDragPreview>) {
+        if let Some(maps) = self.maps.as_mut() {
+            maps.set_efb_leg_drag_preview(preview);
+        }
     }
 
     /// The frame the window's EFB chrome frames: beside a page's map the compact inset,

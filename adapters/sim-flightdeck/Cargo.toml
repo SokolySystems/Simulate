@@ -24,6 +24,7 @@ indicate-instrument-volumes = { workspace = true }
 indicate-interaction = { workspace = true }
 libm = { workspace = true }
 navigate-celestial = { workspace = true }
+serde_json = { workspace = true }
 sim-geo = { workspace = true }
 sim-indicate = { workspace = true }
 sim-scenery = { workspace = true }

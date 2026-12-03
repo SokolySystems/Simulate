@@ -84,6 +84,9 @@ impl EfbMapSurface {
         };
         camera.follow_ownship(symbology.ownship.as_ref());
         let spec = camera.spec();
+        if mode == self.focus || !self.shown_views().any(|m| m == self.focus) {
+            self.sync_airports_for_view(mode, &spec);
+        }
         self.sync_navigation_hud(mode, &spec);
         let mesh = self.overlay(&spec, viewport_px, symbology);
         let slot = self.slot_of(mode);
@@ -144,6 +147,7 @@ impl EfbMapSurface {
                 ground,
                 &self.plan.plan,
                 self.plan.progress,
+                self.plan.leg_drag_preview.as_ref(),
             );
         }
         append_sigma_rings(&mut mesh, chart, ground, &self.plan.tracks.rings);

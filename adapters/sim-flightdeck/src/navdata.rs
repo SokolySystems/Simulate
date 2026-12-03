@@ -1,16 +1,20 @@
 //! Unified Rust aeronautical navigation store, strict AIRAC cycle enforcement,
 //! spatial picking, and FAA vector symbology pipeline.
 
+/// Built-in & supplemental airport viewport GeoJSON and nearest picking.
+pub mod builtin_airports;
 /// Strict UTC effective window validation for loaded navdata packs.
 pub mod cycle;
 /// Zero-dependency GeoJSON and detail/search JSON serializers.
 pub mod geojson;
-/// Binary `SIMWPT01`/`SIMWPT02` (`nasr_waypoints.bin`) parser and spatial bucket index.
-pub mod simwpt;
 /// Cross-screen constant-visual-angle avionics map symbology scaling engine.
 pub mod scale;
+/// Binary `SIMWPT01`/`SIMWPT02` (`nasr_waypoints.bin`) parser and spatial bucket index.
+pub mod simwpt;
 /// Pure-Rust analytical SDF RGBA vector sprite rasterizer.
 pub mod sprites;
+/// Shared MapLibre aeronautical vector/symbol style layer definitions.
+pub mod style_layers;
 /// FAA Chart Users' Guide / IAC 1 / ForeFlight symbol taxonomy, zoom admission, and declutter.
 pub mod symbology;
 
@@ -19,15 +23,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use sim_scenery::AirportDatabase;
 
 pub use cycle::NavdataCycleWindow;
-pub use scale::{DisplayMetrics, MapSymbologyScale, compute_map_symbology_scale};
 use geojson::{
     EMPTY_FEATURE_COLLECTION, build_aero_points_geojson, build_picked_point_json,
     build_search_results_json,
 };
+pub use scale::{DisplayMetrics, MapSymbologyScale, compute_map_symbology_scale};
 use simwpt::{CATEGORY_BIT_ALL, NavPointKind, SimWptIndex};
 pub use sprites::{RenderedAeroSprite, render_aero_sprite_rgba};
 use symbology::{
-    AeroChartStyle, ClassifiedNavFeature, classify_record, planetary_sites, select_viewport_features,
+    AeroChartStyle, ClassifiedNavFeature, classify_record, planetary_sites,
+    select_viewport_features,
 };
 
 use crate::planet::PlanetaryReference;
@@ -217,8 +222,7 @@ impl NavdataStore {
             let matches: Vec<ClassifiedNavFeature> = planetary_sites(planet)
                 .into_iter()
                 .filter(|s| {
-                    s.ident.starts_with(&query)
-                        || s.name.to_ascii_uppercase().contains(&query)
+                    s.ident.starts_with(&query) || s.name.to_ascii_uppercase().contains(&query)
                 })
                 .take(limit)
                 .collect();
@@ -241,7 +245,10 @@ impl NavdataStore {
             let k_pref = format!("K{query}");
             for rec in index.search_prefix(&k_pref, 12) {
                 let feat = classify_record(rec, db, AeroChartStyle::Base);
-                if !results.iter().any(|r| r.ident == feat.ident && r.kind == feat.kind) {
+                if !results
+                    .iter()
+                    .any(|r| r.ident == feat.ident && r.kind == feat.kind)
+                {
                     results.push(feat);
                 }
             }
@@ -286,12 +293,7 @@ fn pick_nearest_planetary(
     best.map(|(feat, dist_m)| build_picked_point_json(&feat, dist_m, None))
 }
 
-fn is_kind_visible_at_zoom(
-    kind: NavPointKind,
-    is_private: bool,
-    is_cnf: bool,
-    zoom: f64,
-) -> bool {
+fn is_kind_visible_at_zoom(kind: NavPointKind, is_private: bool, is_cnf: bool, zoom: f64) -> bool {
     let _ = CATEGORY_BIT_ALL;
     match kind {
         NavPointKind::Airport => !is_private || zoom >= 9.5,

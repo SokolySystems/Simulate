@@ -138,13 +138,8 @@ pub fn optimal_insertion_index(
         }
     }
     if is_airport && let Some(tail) = coords.last() {
-        let tail_dist = great_circle_distance_m(
-            tail.lat_deg,
-            tail.lon_deg,
-            new_lat_deg,
-            new_lon_deg,
-            radius,
-        );
+        let tail_dist =
+            great_circle_distance_m(tail.lat_deg, tail.lon_deg, new_lat_deg, new_lon_deg, radius);
         if tail_dist < best_detour * AIRPORT_TAIL_DETOUR_RATIO {
             return (
                 coords.len(),
@@ -156,4 +151,65 @@ pub fn optimal_insertion_index(
         best_idx,
         OptimalInsertDisposition::InsertBetween { index: best_idx },
     )
+}
+
+/// Closest flight-plan leg under a pointer tap/drag in physical texture pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RouteLegHit {
+    /// Zero-based leg index (`leg_polylines[leg_index]`).
+    pub leg_index: usize,
+    /// Insertion index into the route waypoint slice (`leg_index + 1`).
+    pub insert_index: usize,
+    /// Orthogonal screen distance from the pointer to the leg, in pixels.
+    pub distance_px: f32,
+    /// Normalized progression along the sampled leg (`0.04..=0.96`).
+    pub t: f32,
+}
+
+/// Finds the flight-plan leg closest to `cursor_px` within `max_dist_px`, matching the iPad EFB
+/// leg-drag hit-test (`t` restricted to `0.04..=0.96` so endpoint fixes still win tap picks).
+#[must_use]
+pub fn nearest_route_leg_hit(
+    leg_polylines: &[Vec<Option<[f32; 2]>>],
+    cursor_px: [f32; 2],
+    max_dist_px: f32,
+) -> Option<RouteLegHit> {
+    let [cx, cy] = cursor_px;
+    if !cx.is_finite() || !cy.is_finite() || !max_dist_px.is_finite() || max_dist_px <= 0.0 {
+        return None;
+    }
+    let mut best: Option<RouteLegHit> = None;
+    for (leg_index, pts) in leg_polylines.iter().enumerate() {
+        let sample_count = pts.len().saturating_sub(1);
+        if sample_count == 0 {
+            continue;
+        }
+        let denom = sample_count as f32;
+        for (step, pair) in pts.windows(2).enumerate() {
+            let (Some(&Some([x0, y0])), Some(&Some([x1, y1]))) = (pair.first(), pair.get(1)) else {
+                continue;
+            };
+            let vx = x1 - x0;
+            let vy = y1 - y0;
+            let len_sq = vx * vx + vy * vy;
+            if len_sq < 9.0 {
+                continue;
+            }
+            let local_t = (((cx - x0) * vx + (cy - y0) * vy) / len_sq).clamp(0.0, 1.0);
+            let leg_t = (step as f32 + local_t) / denom;
+            if !(0.04..=0.96).contains(&leg_t) {
+                continue;
+            }
+            let dist = (cx - (x0 + local_t * vx)).hypot(cy - (y0 + local_t * vy));
+            if dist <= max_dist_px && best.is_none_or(|b| dist < b.distance_px) {
+                best = Some(RouteLegHit {
+                    leg_index,
+                    insert_index: leg_index.wrapping_add(1),
+                    distance_px: dist,
+                    t: leg_t,
+                });
+            }
+        }
+    }
+    best
 }

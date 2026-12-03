@@ -2,7 +2,9 @@
 //! the basemap under it, and where its fixes fall on each view, for labels and picking.
 
 use serde_json::json;
+use sim_flightdeck::route_editor::{RouteLegHit, nearest_route_leg_hit};
 
+use super::airports::AirportOverlayState;
 use super::plan_style::{OUTLINES_SOURCE, SATELLITE_LAYER, TRACKS_SOURCE};
 use super::{EfbDisplayMode, EfbMapSurface, EfbTracks, FixId, FlightPlan, RouteProgress};
 use crate::{
@@ -32,6 +34,21 @@ pub struct FixPick {
     pub distance_px: f32,
 }
 
+/// Live rubber-band leg split preview while dragging a flight-plan leg on the EFB map.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RouteLegDragPreview {
+    /// Zero-based index of the dragged leg (`fixes[leg_index] -> fixes[leg_index + 1]`).
+    pub leg_index: usize,
+    /// Origin endpoint `[lat_deg, lon_deg]`.
+    pub from_deg: [f64; 2],
+    /// Terminus endpoint `[lat_deg, lon_deg]`.
+    pub to_deg: [f64; 2],
+    /// Dragged insertion coordinate `[lat_deg, lon_deg]` (snapped when near an airport).
+    pub cursor_deg: [f64; 2],
+    /// Snapped airport identifier when dragging onto an airport.
+    pub snapped_ident: Option<String>,
+}
+
 /// The plan as last given to the map.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct PlanState {
@@ -40,6 +57,8 @@ pub(super) struct PlanState {
     pub(super) tracks: EfbTracks,
     pub(super) frame_marks: EfbFrameMarks,
     pub(super) basemap: EfbBasemap,
+    pub(super) leg_drag_preview: Option<RouteLegDragPreview>,
+    pub(super) airports: AirportOverlayState,
 }
 
 impl EfbMapSurface {
@@ -64,6 +83,11 @@ impl EfbMapSurface {
         self.plan.plan = plan.clone();
         self.plan.progress = progress;
         Ok(())
+    }
+
+    /// Updates or clears the live rubber-band route-leg drag preview overlay.
+    pub fn set_leg_drag_preview(&mut self, preview: Option<RouteLegDragPreview>) {
+        self.plan.leg_drag_preview = preview;
     }
 
     /// Lays `marks` over the frames drawn from now on.
@@ -203,6 +227,52 @@ impl EfbMapSurface {
                 })
             })
             .min_by(|a, b| a.distance_px.total_cmp(&b.distance_px))
+    }
+
+    /// Picks the flight-plan leg nearest `at_px` (physical texture pixels on `mode`'s view)
+    /// within `radius_px`, delegating hit geometry to [`nearest_route_leg_hit`].
+    #[must_use]
+    pub fn pick_route_leg(
+        &self,
+        mode: EfbDisplayMode,
+        at_px: [f32; 2],
+        radius_px: f32,
+    ) -> Option<RouteLegHit> {
+        if self.plan.plan.fixes.len() < 2 {
+            return None;
+        }
+        let spec = self.camera_spec(mode)?;
+        let at = |lat: f64, lon: f64| sample_point_msl(&self.map, lat, lon);
+        let ground = self.ground(&spec, &at);
+        const SAMPLES: usize = 8;
+        let mut polylines: Vec<Vec<Option<[f32; 2]>>> =
+            Vec::with_capacity(self.plan.plan.fixes.len().saturating_sub(1));
+        for pair in self.plan.plan.fixes.windows(2) {
+            let (Some(a), Some(b)) = (pair.first(), pair.get(1)) else {
+                continue;
+            };
+            let mut d_lon = b.lon_deg - a.lon_deg;
+            if d_lon > 180.0 {
+                d_lon -= 360.0;
+            } else if d_lon < -180.0 {
+                d_lon += 360.0;
+            }
+            let geo: Vec<[f64; 2]> = (0..=SAMPLES)
+                .map(|step| {
+                    let frac = step as f64 / SAMPLES as f64;
+                    [
+                        a.lat_deg + (b.lat_deg - a.lat_deg) * frac,
+                        a.lon_deg + d_lon * frac,
+                    ]
+                })
+                .collect();
+            polylines.push(screen_positions(
+                (&spec, self.size_of(mode), self.pixel_ratio()),
+                ground,
+                &geo,
+            ));
+        }
+        nearest_route_leg_hit(&polylines, at_px, radius_px)
     }
 
     fn set_geojson_value(

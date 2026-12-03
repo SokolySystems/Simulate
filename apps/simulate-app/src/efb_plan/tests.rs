@@ -371,3 +371,15 @@ fn unreachable_in_test(msg: &str) -> ! {
         std::hint::spin_loop();
     }
 }
+
+#[test]
+fn route_leg_split_and_airport_tap_insert_at_expected_positions() {
+    let (mut ws, catalog, _surface, _) = workspace_with_omni("KEWR KDOV");
+    assert_eq!(ws.tokens.len(), 2);
+    assert!(ws.insert_waypoint_on_leg(0, 40.5576, -74.7364, Some("N51"), &catalog));
+    assert_eq!(ws.tokens.len(), 3);
+    assert_eq!(ws.tokens.get(1).map(|t| t.ident()), Some("N51".to_owned()));
+    assert!(ws.handle_efb_map_click_with_airport(None, Some("KTEB"), None, &catalog));
+    assert_eq!(ws.tokens.len(), 4);
+    assert!(ws.tokens.iter().any(|t| t.ident() == "KTEB"));
+}

@@ -364,13 +364,13 @@ fn compact(design: [f32; 2], map: [f32; 4], status: &EfbStatus) -> EfbChrome {
 }
 
 /// The tablet toolbar's chips: command, label, and whether it reads as on.
-fn tablet_chips(status: &EfbStatus) -> [(EfbCommand, String, bool); 9] {
+fn tablet_chips(status: &EfbStatus) -> Vec<(EfbCommand, String, bool)> {
     let basemap = if status.satellite {
         EfbBasemap::Chart
     } else {
         EfbBasemap::Satellite
     };
-    [
+    let mut chips = vec![
         (EfbCommand::ZoomBy(-ZOOM_STEP), "-".to_owned(), false),
         (EfbCommand::ZoomBy(ZOOM_STEP), "+".to_owned(), false),
         (
@@ -378,16 +378,20 @@ fn tablet_chips(status: &EfbStatus) -> [(EfbCommand, String, bool); 9] {
             orientation_label(status),
             status.north_up || status.custom_bearing,
         ),
-        (
+    ];
+    if status.plate_title.is_some() {
+        chips.push((
             EfbCommand::TogglePlate,
             on_off("PLATE", status.plate_shown),
             status.plate_shown,
-        ),
-        (
+        ));
+        chips.push((
             EfbCommand::CycleOpacity,
             format!("OPAC {}%", status.plate_opacity_pct),
             false,
-        ),
+        ));
+    }
+    chips.extend([
         (
             EfbCommand::ToggleDiagram,
             on_off("DIAG", status.diagram_shown),
@@ -404,19 +408,21 @@ fn tablet_chips(status: &EfbStatus) -> [(EfbCommand, String, bool); 9] {
             "MINIMIZE".to_owned(),
             false,
         ),
-    ]
+    ]);
+    chips
 }
 
 fn expanded(design: [f32; 2], map: [f32; 4], status: &EfbStatus) -> EfbChrome {
     let [mx, my, mw, mh] = map;
     let toolbar_y = my - 26.0;
     let chips = tablet_chips(status);
+    let chip_count = chips.len();
     let gap = 4.0;
     let width_of = |per_row: usize| (mw - gap * (per_row as f32 - 1.0)) / per_row as f32;
-    let per_row = if width_of(chips.len()) >= MIN_CHIP_W {
-        chips.len()
+    let per_row = if width_of(chip_count) >= MIN_CHIP_W {
+        chip_count
     } else {
-        chips.len().div_ceil(2)
+        chip_count.div_ceil(2)
     };
     let chip_w = width_of(per_row);
     let buttons = chips
@@ -437,7 +443,7 @@ fn expanded(design: [f32; 2], map: [f32; 4], status: &EfbStatus) -> EfbChrome {
             )
         })
         .collect();
-    let below = if per_row < 8 { 26.0 } else { 0.0 };
+    let below = if per_row < chip_count { 26.0 } else { 0.0 };
     let plate = status.plate_title.as_deref().unwrap_or("MOVING MAP");
     EfbChrome {
         design,

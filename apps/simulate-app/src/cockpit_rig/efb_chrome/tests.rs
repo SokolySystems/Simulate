@@ -361,3 +361,18 @@ fn a_one_pixel_window_places_a_map_without_panicking() {
         }
     }
 }
+
+#[test]
+fn expanded_toolbar_hides_plate_and_opacity_chips_without_plate() {
+    let mut s = status(EfbDisplayMode::ExpandedEfb);
+    s.plate_shown = false;
+    s.plate_title = None;
+    let chrome = EfbChrome::new([1280, 720], &s, EfbPlacement::default());
+    let labels: Vec<&str> = chrome.buttons.iter().map(|b| b.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "-", "+", "TRK UP", "DIAG ON", "SAT OFF", "CENTER", "MINIMIZE"
+        ]
+    );
+}
