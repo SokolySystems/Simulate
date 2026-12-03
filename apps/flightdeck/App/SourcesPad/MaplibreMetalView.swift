@@ -11,6 +11,8 @@ import simd
 extension Notification.Name {
     /// Triggers a deterministic multi-step off-limb empty-space pan on the live Metal globe view.
     static let flightDeckSimulateOffLimbPan = Notification.Name("FlightDeckSimulateOffLimbPan")
+    /// Smoothly animates the globe camera pitch (and optional zoom) without rebuilding the Metal map.
+    static let flightDeckAnimatePitch = Notification.Name("FlightDeckAnimatePitch")
 }
 
 /// Full-screen 60 Hz Metal globe, terrain, chart, and 3D airspace viewport backed by `libmaplibre_visionos.a`.
@@ -206,18 +208,36 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var lastAirwaysIncludeLow: Bool = false
         private var lastUploadedGeoJsonBySource: [String: String] = [:]
         private var isPanningGesture: Bool = false {
-            didSet { if oldValue && !isPanningGesture { lastGestureEndMediaTime = CACurrentMediaTime() } }
+            didSet {
+                if isPanningGesture { pitchRampStartTime = nil }
+                if oldValue && !isPanningGesture { lastGestureEndMediaTime = CACurrentMediaTime() }
+            }
         }
         private var isPinchingGesture: Bool = false {
-            didSet { if oldValue && !isPinchingGesture { lastGestureEndMediaTime = CACurrentMediaTime() } }
+            didSet {
+                if isPinchingGesture { pitchRampStartTime = nil }
+                if oldValue && !isPinchingGesture { lastGestureEndMediaTime = CACurrentMediaTime() }
+            }
         }
         private var isRotatingGesture: Bool = false {
-            didSet { if oldValue && !isRotatingGesture { lastGestureEndMediaTime = CACurrentMediaTime() } }
+            didSet {
+                if isRotatingGesture { pitchRampStartTime = nil }
+                if oldValue && !isRotatingGesture { lastGestureEndMediaTime = CACurrentMediaTime() }
+            }
         }
         private var isTiltingGesture: Bool = false {
-            didSet { if oldValue && !isTiltingGesture { lastGestureEndMediaTime = CACurrentMediaTime() } }
+            didSet {
+                if isTiltingGesture { pitchRampStartTime = nil }
+                if oldValue && !isTiltingGesture { lastGestureEndMediaTime = CACurrentMediaTime() }
+            }
         }
         private var lastGestureEndMediaTime: CFTimeInterval = -100.0
+        private var pitchRampStartTime: CFTimeInterval?
+        private var pitchRampDuration: CFTimeInterval = 0.28
+        private var pitchRampFromPitch: Double = 0.0
+        private var pitchRampToPitch: Double = 0.0
+        private var pitchRampFromZoom: Double = 0.0
+        private var pitchRampToZoom: Double = 0.0
         private var isUserGestureActive: Bool {
             isPanningGesture || isPinchingGesture || isRotatingGesture || isTiltingGesture
         }
@@ -236,9 +256,27 @@ struct MaplibreMetalView: UIViewRepresentable {
                 name: .flightDeckSimulateOffLimbPan,
                 object: nil
             )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleAnimatePitch(_:)),
+                name: .flightDeckAnimatePitch,
+                object: nil
+            )
         }
 
         nonisolated deinit {}
+
+        @objc private func handleAnimatePitch(_ note: Notification) {
+            let targetPitch = (note.userInfo?["pitchDeg"] as? Double) ?? parent.orbit.pitchDeg
+            let targetZoom = (note.userInfo?["zoom"] as? Double) ?? parent.orbit.zoom
+            let now = CACurrentMediaTime()
+            pitchRampFromPitch = parent.orbit.pitchDeg
+            pitchRampToPitch = targetPitch
+            pitchRampFromZoom = parent.orbit.zoom
+            pitchRampToZoom = targetZoom
+            pitchRampStartTime = now
+            lastActiveInteractionMediaTime = now
+        }
 
         @objc private func handleSimulatedOffLimbPan(_ note: Notification) {
             let dx = (note.userInfo?["dx"] as? Double) ?? 0.0
@@ -1155,6 +1193,26 @@ struct MaplibreMetalView: UIViewRepresentable {
                     }
                 }
 
+                if let start = pitchRampStartTime {
+                    let t = min(max((nowMedia - start) / pitchRampDuration, 0.0), 1.0)
+                    let ease = t < 0.5
+                        ? 4.0 * t * t * t
+                        : 1.0 - pow(-2.0 * t + 2.0, 3.0) / 2.0
+                    orb.pitchDeg = pitchRampFromPitch + (pitchRampToPitch - pitchRampFromPitch) * ease
+                    orb.zoom = pitchRampFromZoom + (pitchRampToZoom - pitchRampFromZoom) * ease
+                    orb.globePose = nil
+                    let syncedPitch = orb.pitchDeg
+                    let syncedZoom = orb.zoom
+                    Task { @MainActor [weak self] in
+                        self?.parent.orbit.pitchDeg = syncedPitch
+                        self?.parent.orbit.zoom = syncedZoom
+                        self?.parent.orbit.globePose = nil
+                    }
+                    if t >= 1.0 {
+                        pitchRampStartTime = nil
+                    }
+                }
+
                 let clampedPitch = min(max(orb.pitchDeg, 0.0), Self.maxAllowedPitch(forEquatorialZoom: orb.equatorialZoom))
                 if clampedPitch < orb.pitchDeg - 1e-4 {
                     orb.globePose = nil
@@ -1179,6 +1237,7 @@ struct MaplibreMetalView: UIViewRepresentable {
 
             if parent.primaryMode == .map {
                 mapNeedsRender = isUserGestureActive
+                    || pitchRampStartTime != nil
                     || stateOrCameraChanged
                     || skyChangedThisTick
                     || rendererReadyToDraw
@@ -1827,18 +1886,9 @@ struct MaplibreMetalView: UIViewRepresentable {
         private func ensureMapConfigured(width: UInt32, height: UInt32, for view: MTKView) {
             let desiredBody = parent.controller.celestialBody
             let refUtc = parent.controller.dataPackStore.referenceUtcOverride ?? Date()
-            let prevTerrain3D = configuredLayers?.terrain3D ?? false
-            let wants3DTerrain: Bool
-            if !parent.layers.terrain3D {
-                wants3DTerrain = false
-            } else if parent.primaryMode == .svs {
-                wants3DTerrain = true
-            } else if isTiltingGesture {
-                // Hold the current 2D/3D mode during active two-finger tilt so charts never blink out mid-drag.
-                wants3DTerrain = prevTerrain3D
-            } else {
-                wants3DTerrain = parent.orbit.pitchDeg >= (prevTerrain3D ? 4.0 : 12.0)
-            }
+            // Keep terrain continuously enabled across 0° nadir through 82° oblique so tiling and
+            // draped Retina charts never flush caches or snap elevations on tilt.
+            let wants3DTerrain = parent.layers.terrain3D
             var desiredLayers = parent.layers
             desiredLayers.terrain3D = wants3DTerrain
             let desiredPacks: ResolvedAeroPackSet? = desiredBody.isEarthWgs84 ? currentResolvedPacks() : nil

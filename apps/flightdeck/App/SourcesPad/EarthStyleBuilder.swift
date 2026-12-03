@@ -238,7 +238,7 @@ enum EarthStyleBuilder {
                 sources["vfr_sectional"] = [
                     "type": "raster",
                     "url": manifestUrl,
-                    "tileSize": 512,
+                    "tileSize": 362,
                 ]
             }
             if let tacPack = resolvedPacks.vfrTerminal {
@@ -346,11 +346,10 @@ enum EarthStyleBuilder {
         terrain3D: Bool
     ) -> [String: Any] {
         // 2D direct Retina (`terrain3D == false`): `tileSize: 128` maps `256px` chart tiles at `128 CSS pt`
-        // (exact 1:1 physical Retina pixels on 2x iPadOS displays: loads `z10` at `z~7.9`, `z11` at `8.5`,
-        // full native `z12` at `9.5+` directly to framebuffer without a terrain drape intermediate).
-        // 3D terrain drape (`terrain3D == true`): `tileSize: 512` selects `4x4 = 16` `256px` tiles matching
-        // each `1024x1024` terrain drape texture 1:1 at `z_terrain + 2` without overflowing drape/flight budgets.
-        let tileSize = terrain3D ? 512 : 128
+        // (exact 1:1 physical Retina pixels on 2x iPadOS displays directly to framebuffer).
+        // 3D terrain drape (`terrain3D == true`): `tileSize: 362` (`512 / √2`) fetches `z_terrain + 2` native
+        // chart tiles matching each `2048x2048` Retina foreground drape texture without blurry under-sampling.
+        let tileSize = terrain3D ? 362 : 128
         if let templateUrl = AeroChartTileProxy.shared.tileTemplateUrl(
             for: pack.authority,
             effectiveDate: pack.effectiveDate,
@@ -450,7 +449,9 @@ enum EarthStyleBuilder {
                 "paint": [
                     "hillshade-shadow-color": isAeroDark ? "#070c14" : "#1a2430",
                     "hillshade-highlight-color": isAeroDark ? "#2c3a4d" : "#fffdf5",
-                    "hillshade-exaggeration": config.baseSurface == .terrain ? 0.55 : (isAeroDark ? 0.22 : 0.25),
+                    "hillshade-exaggeration": config.baseSurface == .terrain
+                        ? 0.55
+                        : (opaquePaperChart && config.terrain3D ? 0.16 : (isAeroDark ? 0.22 : 0.25)),
                 ],
             ])
         }
