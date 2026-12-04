@@ -144,7 +144,7 @@ enum PadTrackSceneBuilder {
         }
 
         let adapt = Float(min(max(scaleProfile.adaptiveScale, 0.75), 1.6))
-        let casingTuple = AvionicsColorSystem.background.rgbaTuple(alpha: 0.90)
+        let casingTuple = AvionicsColorSystem.background.rgbaTuple(alpha: 0.88)
         let casingRgba: [Float] = [casingTuple.0, casingTuple.1, casingTuple.2, casingTuple.3]
         let pastTuple = AvionicsColorSystem.disabled.rgbaTuple(alpha: 0.88)
         let plannedTuple = AvionicsColorSystem.commanded.rgbaTuple(alpha: 0.96)
@@ -213,8 +213,8 @@ enum PadTrackSceneBuilder {
                     interpolation: interpGeodesic,
                     color: activeRgba,
                     casingColor: casingRgba,
-                    widthPx: 4.8 * adapt,
-                    casingWidthPx: 7.6 * adapt,
+                    widthPx: 4.2 * adapt,
+                    casingWidthPx: 6.8 * adapt,
                     dashPx: 0.0,
                     gapPx: 0.0,
                     dashPhasePx: 0.0,
@@ -231,26 +231,26 @@ enum PadTrackSceneBuilder {
 
             let baseColor: [Float]
             let zOrder: Int32
-            var coreWidth: Float = 4.0 * adapt
-            var casingWidth: Float = 6.6 * adapt
+            var coreWidth: Float = 3.6 * adapt
+            var casingWidth: Float = 6.0 * adapt
             var dashPx: Float = 0.0
             var gapPx: Float = 0.0
 
             switch leg.role {
             case .past:
                 baseColor = pastRgba
-                coreWidth = 3.2 * adapt
-                casingWidth = 5.4 * adapt
+                coreWidth = 2.8 * adapt
+                casingWidth = 4.8 * adapt
                 zOrder = 10
             case .planned:
                 baseColor = plannedRgba
-                coreWidth = 4.0 * adapt
-                casingWidth = 6.6 * adapt
+                coreWidth = 3.6 * adapt
+                casingWidth = 6.0 * adapt
                 zOrder = 20
             case .active:
                 baseColor = activeRgba
-                coreWidth = 4.8 * adapt
-                casingWidth = 7.6 * adapt
+                coreWidth = 4.2 * adapt
+                casingWidth = 6.8 * adapt
                 zOrder = 30
             case .missedApproach:
                 baseColor = plannedRgba
