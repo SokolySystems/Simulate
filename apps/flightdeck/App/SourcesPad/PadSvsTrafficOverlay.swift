@@ -49,6 +49,7 @@ struct PadRubberBandPreview: Equatable {
     let toLonDeg: Double
     let dragLatDeg: Double
     let dragLonDeg: Double
+    let dragElevationM: Double?
     let screenPoint: CGPoint
 }
 
@@ -995,6 +996,13 @@ final class PadTrafficOverlayUIView: UIView {
             }
 
             if let rb = snapshot.rubberBandPreview {
+                let fromElev = snapshot.waypoints.indices.contains(rb.legIndex)
+                    ? (snapshot.waypoints[rb.legIndex].elevationM ?? groundRefM)
+                    : groundRefM
+                let toElev = snapshot.waypoints.indices.contains(rb.legIndex + 1)
+                    ? (snapshot.waypoints[rb.legIndex + 1].elevationM ?? groundRefM)
+                    : groundRefM
+                let dragElev = rb.dragElevationM ?? groundRefM
                 let rbClip = bounds.insetBy(dx: -80.0, dy: -80.0)
                 let rbPath = UIBezierPath()
                 appendClippedGeodesicLeg(
@@ -1002,7 +1010,8 @@ final class PadTrafficOverlayUIView: UIView {
                     from: (rb.fromLatDeg, rb.fromLonDeg),
                     to: (rb.dragLatDeg, rb.dragLonDeg),
                     projector: projector,
-                    elevationM: groundRefM,
+                    elevationM: fromElev,
+                    toElevationM: dragElev,
                     bodyRadiusM: snapshot.bodyRadiusM,
                     clipRect: rbClip
                 )
@@ -1011,7 +1020,8 @@ final class PadTrafficOverlayUIView: UIView {
                     from: (rb.dragLatDeg, rb.dragLonDeg),
                     to: (rb.toLatDeg, rb.toLonDeg),
                     projector: projector,
-                    elevationM: groundRefM,
+                    elevationM: dragElev,
+                    toElevationM: toElev,
                     bodyRadiusM: snapshot.bodyRadiusM,
                     clipRect: rbClip
                 )
@@ -1027,7 +1037,7 @@ final class PadTrafficOverlayUIView: UIView {
                         dash: [8.0, 5.0]
                     )
                 }
-                if let pD = projector.project(latDeg: rb.dragLatDeg, lonDeg: rb.dragLonDeg, elevationM: groundRefM, margin: -120.0) {
+                if let pD = projector.project(latDeg: rb.dragLatDeg, lonDeg: rb.dragLonDeg, elevationM: dragElev, margin: -120.0) {
                     let ring = UIBezierPath(ovalIn: CGRect(x: pD.x - 10, y: pD.y - 10, width: 20, height: 20))
                     strokeWithHalo(path: ring, fgColor: UIColor(PadTheme.commanded), fgWidth: 2.0, haloColor: haloColor, haloWidth: 4.0)
                     let leg1Nm = RouteLegMetrics.between(
@@ -1503,6 +1513,39 @@ struct GlobeOrbitProjector {
         let c = cos(a); let s = sin(a)
         return SIMD3<Double>(v.x * c - v.y * s, v.x * s + v.y * c, v.z)
     }
+
+    static func clipSegment(_ a: CGPoint, _ b: CGPoint, to rect: CGRect) -> (CGPoint, CGPoint)? {
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        var t0: CGFloat = 0.0
+        var t1: CGFloat = 1.0
+
+        func clipEdge(_ p: CGFloat, _ q: CGFloat) -> Bool {
+            if abs(p) < 1e-6 {
+                return q >= 0.0
+            }
+            let r = q / p
+            if p < 0.0 {
+                if r > t1 { return false }
+                if r > t0 { t0 = r }
+            } else {
+                if r < t0 { return false }
+                if r < t1 { t1 = r }
+            }
+            return true
+        }
+
+        guard clipEdge(-dx, a.x - rect.minX),
+              clipEdge(dx, rect.maxX - a.x),
+              clipEdge(-dy, a.y - rect.minY),
+              clipEdge(dy, rect.maxY - a.y) else {
+            return nil
+        }
+        return (
+            CGPoint(x: a.x + t0 * dx, y: a.y + t0 * dy),
+            CGPoint(x: a.x + t1 * dx, y: a.y + t1 * dy)
+        )
+    }
 }
 
 private extension PadTrafficOverlayUIView {
@@ -1530,7 +1573,7 @@ private extension PadTrafficOverlayUIView {
                 let c = coords[idx]
                 let curPt = projector.project(latDeg: c.latDeg, lonDeg: c.lonDeg, elevationM: groundRefM, margin: -100_000.0)
                 if let p0 = prevPt, let p1 = curPt,
-                   let clipped = Self.clipSegment(p0, p1, to: clipRect) {
+                   let clipped = GlobeOrbitProjector.clipSegment(p0, p1, to: clipRect) {
                     kmlPath.move(to: clipped.0)
                     kmlPath.addLine(to: clipped.1)
                 }
@@ -1540,7 +1583,7 @@ private extension PadTrafficOverlayUIView {
             if let last = coords.last {
                 let lastPt = projector.project(latDeg: last.latDeg, lonDeg: last.lonDeg, elevationM: groundRefM, margin: -100_000.0)
                 if let p0 = prevPt, let p1 = lastPt,
-                   let clipped = Self.clipSegment(p0, p1, to: clipRect) {
+                   let clipped = GlobeOrbitProjector.clipSegment(p0, p1, to: clipRect) {
                     kmlPath.move(to: clipped.0)
                     kmlPath.addLine(to: clipped.1)
                 }
@@ -1651,46 +1694,36 @@ private extension PadTrafficOverlayUIView {
         to: (latDeg: Double, lonDeg: Double),
         projector: GlobeOrbitProjector,
         elevationM: Double,
+        toElevationM: Double? = nil,
         bodyRadiusM: Double,
         clipRect: CGRect
     ) {
-        let legNm = RouteLegMetrics.between(
-            lat1Deg: from.latDeg,
-            lon1Deg: from.lonDeg,
-            lat2Deg: to.latDeg,
-            lon2Deg: to.lonDeg,
-            radiusMeters: bodyRadiusM
-        ).distanceNauticalMiles
-        let steps = max(12, min(96, Int(ceil(legNm / 12.0))))
-
-        let p1Unit = unitVec(latDeg: from.latDeg, lonDeg: from.lonDeg)
-        let p2Unit = unitVec(latDeg: to.latDeg, lonDeg: to.lonDeg)
-        let dotVal = min(max(simd_dot(p1Unit, p2Unit), -1.0), 1.0)
-        let omega = acos(dotVal)
-        let sinOmega = sin(omega)
+        let samples = RouteLegMetrics.greatCircleSamples(
+            fromLatDeg: from.latDeg,
+            fromLonDeg: from.lonDeg,
+            toLatDeg: to.latDeg,
+            toLonDeg: to.lonDeg,
+            radiusMeters: bodyRadiusM,
+            stepNauticalMiles: 12.0,
+            minSteps: 12,
+            maxSteps: 96
+        )
+        let endElev = toElevationM ?? elevationM
+        let denom = max(Double(samples.count - 1), 1.0)
 
         var prevScreen: CGPoint?
         var hasSubpathStart = false
-        for s in 0...steps {
-            let t = Double(s) / Double(steps)
-            let v: SIMD3<Double>
-            if sinOmega < 1e-6 {
-                v = simd_normalize(p1Unit * (1.0 - t) + p2Unit * t)
-            } else {
-                let w1 = sin((1.0 - t) * omega) / sinOmega
-                let w2 = sin(t * omega) / sinOmega
-                v = p1Unit * w1 + p2Unit * w2
-            }
-            let latDeg = asin(min(max(v.y, -1.0), 1.0)) * 180.0 / .pi
-            let lonDeg = atan2(v.x, v.z) * 180.0 / .pi
+        for (idx, sample) in samples.enumerated() {
+            let t = Double(idx) / denom
+            let sampleElev = elevationM + (endElev - elevationM) * t
             let curScreen = projector.project(
-                latDeg: latDeg,
-                lonDeg: lonDeg,
-                elevationM: elevationM,
+                latDeg: sample.latDeg,
+                lonDeg: sample.lonDeg,
+                elevationM: sampleElev,
                 margin: -100_000.0
             )
             if let p0 = prevScreen, let p1 = curScreen,
-               let clipped = Self.clipSegment(p0, p1, to: clipRect) {
+               let clipped = GlobeOrbitProjector.clipSegment(p0, p1, to: clipRect) {
                 if !hasSubpathStart || hypot(path.currentPoint.x - clipped.0.x, path.currentPoint.y - clipped.0.y) > 1.5 {
                     path.move(to: clipped.0)
                 }
@@ -1701,45 +1734,5 @@ private extension PadTrafficOverlayUIView {
             }
             prevScreen = curScreen
         }
-    }
-
-    private func unitVec(latDeg: Double, lonDeg: Double) -> SIMD3<Double> {
-        let lat = latDeg * .pi / 180.0
-        let lon = lonDeg * .pi / 180.0
-        let c = cos(lat)
-        return SIMD3<Double>(sin(lon) * c, sin(lat), cos(lon) * c)
-    }
-
-    private static func clipSegment(_ a: CGPoint, _ b: CGPoint, to rect: CGRect) -> (CGPoint, CGPoint)? {
-        let dx = b.x - a.x
-        let dy = b.y - a.y
-        var t0: CGFloat = 0.0
-        var t1: CGFloat = 1.0
-
-        func clipEdge(_ p: CGFloat, _ q: CGFloat) -> Bool {
-            if abs(p) < 1e-6 {
-                return q >= 0.0
-            }
-            let r = q / p
-            if p < 0.0 {
-                if r > t1 { return false }
-                if r > t0 { t0 = r }
-            } else {
-                if r < t0 { return false }
-                if r < t1 { t1 = r }
-            }
-            return true
-        }
-
-        guard clipEdge(-dx, a.x - rect.minX),
-              clipEdge(dx, rect.maxX - a.x),
-              clipEdge(-dy, a.y - rect.minY),
-              clipEdge(dy, rect.maxY - a.y) else {
-            return nil
-        }
-        return (
-            CGPoint(x: a.x + t0 * dx, y: a.y + t0 * dy),
-            CGPoint(x: a.x + t1 * dx, y: a.y + t1 * dy)
-        )
     }
 }

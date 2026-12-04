@@ -188,6 +188,7 @@ struct PadCockpitView: View {
                                     toLonDeg: toWp.longitudeDeg,
                                     dragLatDeg: lat,
                                     dragLonDeg: lon,
+                                    dragElevationM: elev,
                                     screenPoint: loc
                                 )
                                 legInsertSelection = LegInsertSelection(

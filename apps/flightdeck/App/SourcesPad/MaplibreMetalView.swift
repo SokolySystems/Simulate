@@ -239,7 +239,18 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var pitchRampFromZoom: Double = 0.0
         private var pitchRampToZoom: Double = 0.0
         private var isUserGestureActive: Bool {
-            isPanningGesture || isPinchingGesture || isRotatingGesture || isTiltingGesture
+            isPanningGesture
+                || isPinchingGesture
+                || isRotatingGesture
+                || isTiltingGesture
+                || activeLegDragIndex != nil
+        }
+
+        private func terrainElevationMeters(latDeg: Double, lonDeg: Double) -> Double? {
+            guard configuredLayers?.terrain3D == true, let mapPtr else { return nil }
+            let raw = maplibre_visionos_terrain_elevation(mapPtr, latDeg, lonDeg)
+            guard raw.isFinite, raw > -500.0, raw < 9_000.0 else { return nil }
+            return Double(raw)
         }
         private var lastAirwaysIncludeHigh: Bool = false
         private var lastAirwaysStoreRevision: UInt64 = 0
@@ -782,8 +793,9 @@ struct MaplibreMetalView: UIViewRepresentable {
         private func hitTestRouteLeg(at point: CGPoint, in view: UIView) -> Int? {
             let wps = parent.controller.flightPlanWaypoints
             guard wps.count >= 2 else { return nil }
-            let effOrbit = parent.orbit
+            let effOrbit = lastRenderedOrbit ?? parent.orbit
             let clampedPitch = min(max(effOrbit.pitchDeg, 0.0), Self.maxAllowedPitch(forEquatorialZoom: effOrbit.equatorialZoom))
+            let bodyRadiusM = max(parent.controller.bodyParameters.renderRadiusMeters, 1_000.0)
             let projector = GlobeOrbitProjector(
                 viewport: view.bounds.size,
                 centerLatDeg: effOrbit.latitude,
@@ -792,47 +804,67 @@ struct MaplibreMetalView: UIViewRepresentable {
                 pitchDeg: clampedPitch,
                 bearingDeg: parent.northLocked ? 0.0 : effOrbit.bearingDeg,
                 centerElevationM: max(effOrbit.centerElevationMeters, 0.0),
-                bodyRadiusM: max(parent.controller.bodyParameters.renderRadiusMeters, 1_000.0),
+                bodyRadiusM: bodyRadiusM,
                 globePose: effOrbit.globePose
             )
             let groundRefM = max(effOrbit.centerElevationMeters, 0.0)
+            let hitRect = view.bounds.insetBy(dx: -40.0, dy: -40.0)
+            let endpointExclusionPt: CGFloat = 22.0
             var bestIdx: Int?
             var bestDist: CGFloat = 34.0
-            let sampleCount = 8
 
             for idx in 0..<(wps.count - 1) {
                 let a = wps[idx]
                 let b = wps[idx + 1]
-                var dLon = b.longitudeDeg - a.longitudeDeg
-                if dLon > 180.0 { dLon -= 360.0 }
-                if dLon < -180.0 { dLon += 360.0 }
+                let startElev = terrainElevationMeters(latDeg: a.latitudeDeg, lonDeg: a.longitudeDeg) ?? groundRefM
+                let endElev = terrainElevationMeters(latDeg: b.latitudeDeg, lonDeg: b.longitudeDeg) ?? groundRefM
+                if let pA = projector.project(latDeg: a.latitudeDeg, lonDeg: a.longitudeDeg, elevationM: startElev, margin: -120.0),
+                   hypot(point.x - pA.x, point.y - pA.y) < endpointExclusionPt {
+                    continue
+                }
+                if let pB = projector.project(latDeg: b.latitudeDeg, lonDeg: b.longitudeDeg, elevationM: endElev, margin: -120.0),
+                   hypot(point.x - pB.x, point.y - pB.y) < endpointExclusionPt {
+                    continue
+                }
 
+                let samples = RouteLegMetrics.greatCircleSamples(
+                    fromLatDeg: a.latitudeDeg,
+                    fromLonDeg: a.longitudeDeg,
+                    toLatDeg: b.latitudeDeg,
+                    toLonDeg: b.longitudeDeg,
+                    radiusMeters: bodyRadiusM,
+                    stepNauticalMiles: 15.0,
+                    minSteps: 12,
+                    maxSteps: 128
+                )
                 var prevScreen: CGPoint?
-                for step in 0...sampleCount {
-                    let frac = Double(step) / Double(sampleCount)
-                    let sLat = a.latitudeDeg + (b.latitudeDeg - a.latitudeDeg) * frac
-                    let sLon = a.longitudeDeg + dLon * frac
+                for (stepIdx, sample) in samples.enumerated() {
+                    let elevM: Double = if stepIdx == 0 {
+                        startElev
+                    } else if stepIdx == samples.count - 1 {
+                        endElev
+                    } else {
+                        terrainElevationMeters(latDeg: sample.latDeg, lonDeg: sample.lonDeg) ?? groundRefM
+                    }
                     let curScreen = projector.project(
-                        latDeg: sLat,
-                        lonDeg: sLon,
-                        elevationM: groundRefM,
-                        margin: -4000.0
+                        latDeg: sample.latDeg,
+                        lonDeg: sample.lonDeg,
+                        elevationM: elevM,
+                        margin: -100_000.0
                     )
-                    if let p0 = prevScreen, let p1 = curScreen {
+                    if let raw0 = prevScreen, let raw1 = curScreen,
+                       let (p0, p1) = GlobeOrbitProjector.clipSegment(raw0, raw1, to: hitRect) {
                         let vx = p1.x - p0.x
                         let vy = p1.y - p0.y
                         let lenSq = vx * vx + vy * vy
-                        if lenSq >= 9.0 {
-                            let localT = max(0.0, min(1.0, ((point.x - p0.x) * vx + (point.y - p0.y) * vy) / lenSq))
-                            let legT = (Double(step - 1) + localT) / Double(sampleCount)
-                            if legT >= 0.04, legT <= 0.96 {
-                                let proj = CGPoint(x: p0.x + localT * vx, y: p0.y + localT * vy)
-                                let dist = hypot(point.x - proj.x, point.y - proj.y)
-                                if dist < bestDist {
-                                    bestDist = dist
-                                    bestIdx = idx
-                                }
-                            }
+                        let localT = lenSq >= 1e-3
+                            ? max(0.0, min(1.0, ((point.x - p0.x) * vx + (point.y - p0.y) * vy) / lenSq))
+                            : 0.0
+                        let proj = CGPoint(x: p0.x + localT * vx, y: p0.y + localT * vy)
+                        let dist = hypot(point.x - proj.x, point.y - proj.y)
+                        if dist < bestDist {
+                            bestDist = dist
+                            bestIdx = idx
                         }
                     }
                     prevScreen = curScreen
@@ -871,6 +903,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 toLonDeg: wps[legIndex + 1].longitudeDeg,
                 dragLatDeg: lat,
                 dragLonDeg: lon,
+                dragElevationM: elev,
                 screenPoint: loc
             )
             activeLegDragPreview = preview
@@ -1144,14 +1177,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             case .map:
                 parent.controller.setCameraViewPose(active: false)
                 var orb = parent.orbit
-                if configuredLayers?.terrain3D == true {
-                    let rawCenterDem = maplibre_visionos_terrain_elevation(mapPtr, orb.latitude, orb.longitude)
-                    if rawCenterDem.isFinite, rawCenterDem > -500.0, rawCenterDem < 9_000.0 {
-                        orb.centerElevationMeters = Double(rawCenterDem)
-                    }
-                } else {
-                    orb.centerElevationMeters = 0.0
-                }
+                orb.centerElevationMeters = terrainElevationMeters(latDeg: orb.latitude, lonDeg: orb.longitude) ?? 0.0
                 if parent.followMode != .free,
                    let own = frame?.ownship,
                    own.gnssValid,
@@ -1386,17 +1412,10 @@ struct MaplibreMetalView: UIViewRepresentable {
                         if cachedOverlayRouteRevision != routeRev || cachedOverlayActiveWaypointIdx != activeIdx {
                             let wps = parent.controller.flightPlanWaypoints
                             let clampedActive = wps.count >= 2 ? min(max(activeIdx, 1), wps.count - 1) : max(activeIdx, 0)
-                            let sampleTerrain = configuredLayers?.terrain3D == true ? mapPtr : nil
                             cachedOverlayWaypoints = wps.enumerated().map { idx, wp in
                                 let isActive = (idx == activeIdx)
                                 let isPast = wps.count >= 2 && idx + 1 < clampedActive && !isActive
-                                var elevM: Double?
-                                if let ptr = sampleTerrain {
-                                    let raw = maplibre_visionos_terrain_elevation(ptr, wp.latitudeDeg, wp.longitudeDeg)
-                                    if raw.isFinite, raw > -500.0, raw < 9_000.0 {
-                                        elevM = Double(raw)
-                                    }
-                                }
+                                let elevM = terrainElevationMeters(latDeg: wp.latitudeDeg, lonDeg: wp.longitudeDeg)
                                 return PadWaypointOverlayItem(
                                     ident: wp.ident,
                                     latDeg: wp.latitudeDeg,
@@ -1417,13 +1436,12 @@ struct MaplibreMetalView: UIViewRepresentable {
                                   cachedOverlayWaypoints.contains(where: { $0.elevationM == nil }) {
                             cachedOverlayWaypoints = cachedOverlayWaypoints.map { item in
                                 guard item.elevationM == nil else { return item }
-                                let raw = maplibre_visionos_terrain_elevation(mapPtr, item.latDeg, item.lonDeg)
-                                guard raw.isFinite, raw > -500.0, raw < 9_000.0 else { return item }
+                                guard let elevM = terrainElevationMeters(latDeg: item.latDeg, lonDeg: item.lonDeg) else { return item }
                                 return PadWaypointOverlayItem(
                                     ident: item.ident,
                                     latDeg: item.latDeg,
                                     lonDeg: item.lonDeg,
-                                    elevationM: Double(raw),
+                                    elevationM: elevM,
                                     isActive: item.isActive,
                                     isPast: item.isPast,
                                     isAirport: item.isAirport,
