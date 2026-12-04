@@ -180,6 +180,9 @@ struct PadCockpitView: View {
                             withAnimation(.easeOut(duration: 0.14)) {
                                 pinnedLegDropPreview = PadRubberBandPreview(
                                     legIndex: legIdx,
+                                    fromWaypointId: fromWp.id,
+                                    toWaypointId: toWp.id,
+                                    routeRevision: controller.routeRevision,
                                     fromIdent: fromWp.ident,
                                     fromLatDeg: fromWp.latitudeDeg,
                                     fromLonDeg: fromWp.longitudeDeg,
@@ -192,7 +195,9 @@ struct PadCockpitView: View {
                                     screenPoint: loc
                                 )
                                 legInsertSelection = LegInsertSelection(
-                                    legIndex: legIdx,
+                                    fromWaypointId: fromWp.id,
+                                    toWaypointId: toWp.id,
+                                    routeRevision: controller.routeRevision,
                                     fromIdent: fromWp.ident,
                                     toIdent: toWp.ident,
                                     screenPoint: loc,

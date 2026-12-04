@@ -4,7 +4,9 @@ import FlightDeckKit
 /// ForeFlight-style "Insert into Route" selection state captured when clicking and dragging a route leg.
 struct LegInsertSelection: Identifiable, Equatable {
     let id = UUID()
-    let legIndex: Int
+    let fromWaypointId: UUID
+    let toWaypointId: UUID
+    let routeRevision: UInt64
     let fromIdent: String
     let toIdent: String
     var screenPoint: CGPoint
@@ -164,8 +166,11 @@ struct PadLegInsertOverlay: View {
 
         return HStack(spacing: 8) {
             Button {
-                _ = controller.insertFlightPlanPoint(selection.heldPoint, at: selection.legIndex + 1)
-                onBanner("Inserted \(selection.heldPoint.identifier) between \(selection.fromIdent) → \(selection.toIdent)")
+                if controller.insertFlightPlanPoint(selection.heldPoint, beforeWaypointId: selection.toWaypointId) {
+                    onBanner("Inserted \(selection.heldPoint.identifier) between \(selection.fromIdent) → \(selection.toIdent)")
+                } else {
+                    onBanner("Route changed — leg \(selection.fromIdent) → \(selection.toIdent) is no longer available")
+                }
                 onDismiss()
             } label: {
                 HStack(spacing: 9) {
@@ -228,8 +233,11 @@ struct PadLegInsertOverlay: View {
 
         return HStack(spacing: 8) {
             Button {
-                _ = controller.insertFlightPlanPoint(pt, at: selection.legIndex + 1)
-                onBanner("Inserted \(pt.identifier) between \(selection.fromIdent) → \(selection.toIdent)")
+                if controller.insertFlightPlanPoint(pt, beforeWaypointId: selection.toWaypointId) {
+                    onBanner("Inserted \(pt.identifier) between \(selection.fromIdent) → \(selection.toIdent)")
+                } else {
+                    onBanner("Route changed — leg \(selection.fromIdent) → \(selection.toIdent) is no longer available")
+                }
                 onDismiss()
             } label: {
                 HStack(spacing: 9) {

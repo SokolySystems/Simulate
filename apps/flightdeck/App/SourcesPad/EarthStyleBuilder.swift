@@ -51,7 +51,6 @@ enum EarthStyleBuilder {
         resolvedPacks: ResolvedAeroPackSet,
         referenceUtcOverride: Date? = nil,
         runwaysGeoJson: String,
-        routeGeoJson: String,
         trafficGeoJson: String = emptyFeatureCollection,
         aeroNavGeoJson: String = emptyFeatureCollection,
         airportBeaconsGeoJson: String = emptyFeatureCollection,
@@ -77,7 +76,6 @@ enum EarthStyleBuilder {
             resolvedPacks: resolvedPacks,
             referenceUtcOverride: referenceUtcOverride,
             runwaysGeoJson: runwaysGeoJson,
-            routeGeoJson: routeGeoJson,
             trafficGeoJson: trafficGeoJson,
             aeroNavGeoJson: aeroNavGeoJson,
             airportBeaconsGeoJson: airportBeaconsGeoJson,
@@ -128,7 +126,6 @@ enum EarthStyleBuilder {
         resolvedPacks: ResolvedAeroPackSet,
         referenceUtcOverride: Date?,
         runwaysGeoJson: String,
-        routeGeoJson: String,
         trafficGeoJson: String,
         aeroNavGeoJson: String,
         airportBeaconsGeoJson: String,
@@ -279,19 +276,7 @@ enum EarthStyleBuilder {
             "data": rwyObj,
         ]
 
-        let effectiveRouteJson = (config.runwaysAndRoute && config.fplRouteOverlay)
-            ? routeGeoJson
-            : emptyFeatureCollection
-        let routeObj = (effectiveRouteJson.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) })
-            ?? ["type": "FeatureCollection", "features": []]
-        sources["flight_plan_route"] = [
-            "type": "geojson",
-            "maxzoom": 16,
-            "tolerance": 0,
-            "buffer": 128,
-            "data": routeObj,
-        ]
-
+        // Route polylines and waypoint markers render via native non-tiled GPU tracks (`OVERLAY_PASS`).
         // Traffic and ownship overlays are rendered synchronously at 60 Hz by `PadSvsTrafficOverlay`.
         let effectiveAeroNavJson = (config.aeroNavOverlay && resolvedPacks.waypoints != nil)
             ? aeroNavGeoJson
@@ -577,18 +562,7 @@ enum EarthStyleBuilder {
                 suppressRedundantSurface: hasAeroWaypoints
             ))
         }
-        if config.runwaysAndRoute && config.fplRouteOverlay {
-            out.append(contentsOf: buildRouteLegStyleLayers(
-                sourceName: "flight_plan_route",
-                onPaperChart: chartRendered,
-                scaleProfile: scaleProfile
-            ))
-            out.append(contentsOf: buildRouteWaypointHighlightLayers(
-                sourceName: "flight_plan_route",
-                onPaperChart: chartRendered,
-                scaleProfile: scaleProfile
-            ))
-        }
+        // Non-tiled GPU tracks (`maplibre_visionos_set_tracks`) draw in `OVERLAY_PASS` strictly below symbol layers.
         if hasAeroWaypoints {
             out.append(contentsOf: buildPhysicalBeaconStyleLayers(
                 onPaperChart: chartRendered,
@@ -1964,7 +1938,7 @@ enum EarthStyleBuilder {
 
     static func buildPlanetaryStyleJson(
         for body: CelestialBody,
-        routeGeoJson: String = "",
+        routeGeoJson _: String = "",
         aeroNavGeoJson: String = emptyFeatureCollection,
         scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default
     ) -> String {
@@ -2045,21 +2019,12 @@ enum EarthStyleBuilder {
             }
         }
 
-        let routeObj = (routeGeoJson.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) })
-            ?? ["type": "FeatureCollection", "features": []]
         let aeroNavObj = (aeroNavGeoJson.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) })
             ?? ["type": "FeatureCollection", "features": []]
         let sources: [String: Any] = [
             "planetary_features": [
                 "type": "geojson",
                 "data": ["type": "FeatureCollection", "features": features],
-            ],
-            "flight_plan_route": [
-                "type": "geojson",
-                "maxzoom": 16,
-                "tolerance": 0,
-                "buffer": 128,
-                "data": routeObj,
             ],
             "aero_nav_points": [
                 "type": "geojson",
@@ -2094,16 +2059,6 @@ enum EarthStyleBuilder {
                 ],
             ],
         ]
-        layers.append(contentsOf: buildRouteLegStyleLayers(
-            sourceName: "flight_plan_route",
-            onPaperChart: false,
-            scaleProfile: scaleProfile
-        ))
-        layers.append(contentsOf: buildRouteWaypointHighlightLayers(
-            sourceName: "flight_plan_route",
-            onPaperChart: false,
-            scaleProfile: scaleProfile
-        ))
         layers.append(contentsOf: buildAeroNavStratifiedLayers(
             sourceName: "aero_nav_points",
             sourceLayer: nil,

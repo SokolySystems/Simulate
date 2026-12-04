@@ -385,8 +385,7 @@ extension FlightDeckController {
         guard distNm <= 0.85 else { return }
 
         if distNm <= 0.35 {
-            activeWaypointIndex += 1
-            bumpRouteOverlayRevision()
+            _ = applyFlightPlanAction(.advanceActiveWaypoint, recordUndo: false)
             return
         }
 
@@ -406,8 +405,7 @@ extension FlightDeckController {
         )
         let deltaRad = (fromActiveToOwn.initialBearingTrueDeg - outbound.initialBearingTrueDeg) * .pi / 180.0
         if cos(deltaRad) >= -0.10 {
-            activeWaypointIndex += 1
-            bumpRouteOverlayRevision()
+            _ = applyFlightPlanAction(.advanceActiveWaypoint, recordUndo: false)
         }
     }
 

@@ -500,13 +500,10 @@ extension FlightDeckController {
     @discardableResult
     public func insertFlightPlanPointOptimally(_ point: NavigationPoint) -> (insertedIndex: Int, note: String) {
         let wp = FlightPlanWaypoint(point: point)
-        var current = flightPlanWaypoints
+        let current = flightPlanWaypoints
         if current.count < 2 {
-            if current.last?.ident != wp.ident {
-                current.append(wp)
-            }
-            replaceFlightPlanWaypoints(current)
-            let idx = max(current.count - 1, 0)
+            _ = applyFlightPlanAction(.appendWaypoint(wp))
+            let idx = max(flightPlanWaypoints.count - 1, 0)
             return (idx, "Added \(wp.ident) to route")
         }
 
@@ -529,36 +526,26 @@ extension FlightDeckController {
             }
         }
         if bestInsertIndex >= current.count, let tail = current.last {
-            current.append(wp)
-            replaceFlightPlanWaypoints(current)
-            return (current.count - 1, "Appended \(wp.ident) after \(tail.ident)")
+            _ = applyFlightPlanAction(.appendWaypoint(wp))
+            return (max(flightPlanWaypoints.count - 1, 0), "Appended \(wp.ident) after \(tail.ident)")
         }
 
         let clampedIdx = max(1, min(bestInsertIndex, current.count - 1))
         let beforeIdent = current[clampedIdx - 1].ident
         let afterIdent = current[clampedIdx].ident
-        current.insert(wp, at: clampedIdx)
-        replaceFlightPlanWaypoints(current)
+        _ = applyFlightPlanAction(.insertWaypointAtIndex(wp, index: clampedIdx))
         return (clampedIdx, "Inserted \(wp.ident) (\(beforeIdent) → \(wp.ident) → \(afterIdent))")
     }
 
     /// Activates immediate `Direct To` (`Ð`) guidance to `point` (reusing existing route entry or inserting at `activeWaypointIndex`).
     @discardableResult
     public func directToNavigationPoint(_ point: NavigationPoint) -> String {
-        if let existingIdx = flightPlanWaypoints.firstIndex(where: {
-            $0.ident == point.identifier && abs($0.latitudeDeg - point.latitudeDeg) < 0.02
-        }) {
-            activateDirectTo(index: existingIdx)
-            return "Direct To \(point.identifier)"
-        }
-
-        var current = flightPlanWaypoints
         let wp = FlightPlanWaypoint(point: point)
-        if current.isEmpty {
-            if let own = latestFrame?.ownship,
-               let ownLat = own.latitudeDeg,
-               let ownLon = own.longitudeDeg {
-                let ppos = NavigationPoint(
+        let ownshipWp: FlightPlanWaypoint? = if let own = latestFrame?.ownship,
+                                                 let ownLat = own.latitudeDeg,
+                                                 let ownLon = own.longitudeDeg {
+            FlightPlanWaypoint(
+                point: NavigationPoint(
                     key: String(format: "ppos:%.5f,%.5f", ownLat, ownLon),
                     identifier: "PPOS",
                     kind: .coordinate,
@@ -568,45 +555,34 @@ extension FlightDeckController {
                     longitudeDeg: ownLon,
                     elevationDatumM: own.altitudeMslM ?? 0.0
                 )
-                current = [FlightPlanWaypoint(point: ppos), wp]
-                replaceFlightPlanWaypoints(current)
-                activateDirectTo(index: 1)
-            } else {
-                current = [wp]
-                replaceFlightPlanWaypoints(current)
-                activateDirectTo(index: 0)
-            }
+            )
         } else {
-            let insertAt = min(max(activeWaypointIndex, 0), current.count)
-            current.insert(wp, at: insertAt)
-            replaceFlightPlanWaypoints(current)
-            activateDirectTo(index: insertAt)
+            nil
+        }
+        if applyFlightPlanAction(.directTo(wp, ownshipPosition: ownshipWp)) {
+            gcsState.activeGuidanceMode = "DTO \(point.identifier)"
         }
         return "Direct To \(point.identifier)"
     }
 
     /// Sets `point` as the departure / origin (`index 0`) of the active flight plan.
     public func setOriginPoint(_ point: NavigationPoint) {
-        var current = flightPlanWaypoints
-        let wp = FlightPlanWaypoint(point: point)
-        if let first = current.first, first.kind == .airport {
-            current[0] = wp
+        if let first = flightPlanWaypoints.first, first.kind == .airport {
+            replaceFlightPlanWaypoint(id: first.id, with: point)
         } else {
-            current.insert(wp, at: 0)
+            insertFlightPlanPoint(point, at: 0)
         }
-        replaceFlightPlanWaypoints(current)
     }
 
     /// Sets `point` as the final destination of the active flight plan.
     public func setDestinationPoint(_ point: NavigationPoint) {
-        var current = flightPlanWaypoints
-        let wp = FlightPlanWaypoint(point: point)
-        if current.count >= 2, current.last?.kind == .airport {
-            current[current.count - 1] = wp
+        if flightPlanWaypoints.count >= 2,
+           let last = flightPlanWaypoints.last,
+           last.kind == .airport {
+            replaceFlightPlanWaypoint(id: last.id, with: point)
         } else {
-            current.append(wp)
+            appendFlightPlanPoint(point)
         }
-        replaceFlightPlanWaypoints(current)
     }
 
     /// Saves or updates a persistent custom User Waypoint on the active `primaryBody`.

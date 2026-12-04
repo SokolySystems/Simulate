@@ -41,6 +41,9 @@ struct PadVtfApproachRay {
 /// Live ForeFlight-style leg click-and-drag rubber-band preview (`From → Drag → To`).
 struct PadRubberBandPreview: Equatable {
     let legIndex: Int
+    let fromWaypointId: UUID
+    let toWaypointId: UUID
+    let routeRevision: UInt64
     let fromIdent: String
     let fromLatDeg: Double
     let fromLonDeg: Double
@@ -954,20 +957,11 @@ final class PadTrafficOverlayUIView: UIView {
     ) {
         var placedLabelRects: [CGRect] = []
         var drawnRouteIdents = Set<String>()
-        let haloColor = UIColor(PadTheme.background).withAlphaComponent(0.95)
 
         if snapshot.showRouteWaypoints {
-            // On Earth, MapLibre renders great-circle leg segments underneath airport/navaid/waypoint sprites
-            // so FAA/IAC symbols always sit cleanly above route legs. Non-Earth bodies still use overlay legs.
-            if !snapshot.isEarthWgs84 {
-                drawOrbitFlightPlanRoute(
-                    projector: projector,
-                    zoom: zoom,
-                    groundRefM: groundRefM,
-                    snapshot: snapshot
-                )
-            }
-
+            // Route polylines, KML trajectory, VTF dashed ray, rubber-band preview, and waypoint/fly-over
+            // circles are all rendered in the native GPU OVERLAY_PASS (`PadTrackSceneBuilder`), below symbols.
+            // Only crisp CoreGraphics text labels & distance badges are drawn here.
             if let vtf = snapshot.vtfApproachRay {
                 let backBrg = (vtf.inboundCourseTrueDeg + 180.0).truncatingRemainder(dividingBy: 360.0)
                 let (extLat, extLon) = Self.offsetLatLon(
@@ -979,67 +973,14 @@ final class PadTrafficOverlayUIView: UIView {
                 )
                 if let p0 = projector.project(latDeg: extLat, lonDeg: extLon, elevationM: groundRefM, margin: -240.0),
                    let p1 = projector.project(latDeg: vtf.fafLatDeg, lonDeg: vtf.fafLonDeg, elevationM: groundRefM, margin: -240.0) {
-                    let vtfPath = UIBezierPath()
-                    vtfPath.move(to: p0)
-                    vtfPath.addLine(to: p1)
-                    strokeWithHalo(
-                        path: vtfPath,
-                        fgColor: UIColor(PadTheme.plan).withAlphaComponent(0.92),
-                        fgWidth: 2.2,
-                        haloColor: haloColor,
-                        haloWidth: 4.2,
-                        dash: [7.0, 5.0]
-                    )
                     let mid = CGPoint(x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5)
                     drawHaloLabel(text: "VTF \(String(format: "%03.0f°", vtf.inboundCourseTrueDeg))", at: CGPoint(x: mid.x, y: mid.y - 10), size: 9.5, color: UIColor(PadTheme.plan))
                 }
             }
 
             if let rb = snapshot.rubberBandPreview {
-                let fromElev = snapshot.waypoints.indices.contains(rb.legIndex)
-                    ? (snapshot.waypoints[rb.legIndex].elevationM ?? groundRefM)
-                    : groundRefM
-                let toElev = snapshot.waypoints.indices.contains(rb.legIndex + 1)
-                    ? (snapshot.waypoints[rb.legIndex + 1].elevationM ?? groundRefM)
-                    : groundRefM
                 let dragElev = rb.dragElevationM ?? groundRefM
-                let rbClip = bounds.insetBy(dx: -80.0, dy: -80.0)
-                let rbPath = UIBezierPath()
-                appendClippedGeodesicLeg(
-                    to: rbPath,
-                    from: (rb.fromLatDeg, rb.fromLonDeg),
-                    to: (rb.dragLatDeg, rb.dragLonDeg),
-                    projector: projector,
-                    elevationM: fromElev,
-                    toElevationM: dragElev,
-                    bodyRadiusM: snapshot.bodyRadiusM,
-                    clipRect: rbClip
-                )
-                appendClippedGeodesicLeg(
-                    to: rbPath,
-                    from: (rb.dragLatDeg, rb.dragLonDeg),
-                    to: (rb.toLatDeg, rb.toLonDeg),
-                    projector: projector,
-                    elevationM: dragElev,
-                    toElevationM: toElev,
-                    bodyRadiusM: snapshot.bodyRadiusM,
-                    clipRect: rbClip
-                )
-                rbPath.lineCapStyle = .round
-                rbPath.lineJoinStyle = .round
-                if !rbPath.isEmpty {
-                    strokeWithHalo(
-                        path: rbPath,
-                        fgColor: UIColor(PadTheme.commanded),
-                        fgWidth: 3.0,
-                        haloColor: haloColor,
-                        haloWidth: 5.4,
-                        dash: [8.0, 5.0]
-                    )
-                }
                 if let pD = projector.project(latDeg: rb.dragLatDeg, lonDeg: rb.dragLonDeg, elevationM: dragElev, margin: -120.0) {
-                    let ring = UIBezierPath(ovalIn: CGRect(x: pD.x - 10, y: pD.y - 10, width: 20, height: 20))
-                    strokeWithHalo(path: ring, fgColor: UIColor(PadTheme.commanded), fgWidth: 2.0, haloColor: haloColor, haloWidth: 4.0)
                     let leg1Nm = RouteLegMetrics.between(
                         lat1Deg: rb.fromLatDeg,
                         lon1Deg: rb.fromLonDeg,
@@ -1070,25 +1011,6 @@ final class PadTrafficOverlayUIView: UIView {
                     continue
                 }
                 let adapt = CGFloat(snapshot.scaleProfile.adaptiveScale)
-                let radius: CGFloat = (wp.isActive ? 6.6 : (wp.isPast ? 4.8 : 5.8)) * adapt
-                let fillColor: UIColor = wp.isActive
-                    ? UIColor(PadTheme.plan)
-                    : (wp.isPast ? UIColor(PadTheme.disabled) : UIColor(PadTheme.commanded))
-                if !snapshot.isEarthWgs84 {
-                    // Earth waypoint rings/dots render on exact GPU terrain elevation via MapLibre
-                    // (`flight-plan-waypoint-*`). Keep UIKit rings/dots only for non-Earth bodies.
-                    if wp.isFlyOver {
-                        let overflyR = radius + 4.4 * adapt
-                        let outerRing = UIBezierPath(ovalIn: CGRect(x: pt.x - overflyR, y: pt.y - overflyR, width: overflyR * 2.0, height: overflyR * 2.0))
-                        strokeWithHalo(path: outerRing, fgColor: fillColor, fgWidth: 1.8 * adapt, haloColor: haloColor, haloWidth: 3.4 * adapt)
-                    }
-                    let dot = UIBezierPath(ovalIn: CGRect(x: pt.x - radius, y: pt.y - radius, width: radius * 2.0, height: radius * 2.0))
-                    haloColor.setStroke()
-                    dot.lineWidth = 2.2 * adapt
-                    dot.stroke()
-                    fillColor.setFill()
-                    dot.fill()
-                }
 
                 let textColor: UIColor = wp.isActive
                     ? UIColor(PadTheme.plan)
@@ -1356,7 +1278,7 @@ final class PadTrafficOverlayUIView: UIView {
         return p
     }
 
-    private static func offsetLatLon(
+    static func offsetLatLon(
         latDeg: Double,
         lonDeg: Double,
         bearingDeg: Double,
@@ -1545,194 +1467,5 @@ struct GlobeOrbitProjector {
             CGPoint(x: a.x + t0 * dx, y: a.y + t0 * dy),
             CGPoint(x: a.x + t1 * dx, y: a.y + t1 * dy)
         )
-    }
-}
-
-private extension PadTrafficOverlayUIView {
-    /// Renders flight-plan legs and optional KML track directly in crisp viewport pixels so width and
-    /// opacity never snap at terrain drape LOD boundaries, and dims/dashes any leg being rubber-band edited.
-    func drawOrbitFlightPlanRoute(
-        projector: GlobeOrbitProjector,
-        zoom: Double,
-        groundRefM: Double,
-        snapshot: PadTrafficRenderSnapshot
-    ) {
-        let clipRect = bounds.insetBy(dx: -80.0, dy: -80.0)
-        let rootScale = CGFloat(sqrt(Double(snapshot.scaleProfile.adaptiveScale)))
-        let coreWidth = CGFloat(min(max(3.2 + (zoom - 4.0) * 0.14, 3.2), 4.6)) * rootScale
-        let casingWidth = coreWidth + 2.8 * rootScale
-        let haloColor = UIColor(PadTheme.background).withAlphaComponent(0.90)
-
-        if snapshot.kmlTrackCoords.count >= 2 {
-            let kmlPath = UIBezierPath()
-            let coords = snapshot.kmlTrackCoords
-            let step = max(coords.count / 360, 1)
-            var idx = 0
-            var prevPt: CGPoint?
-            while idx < coords.count {
-                let c = coords[idx]
-                let curPt = projector.project(latDeg: c.latDeg, lonDeg: c.lonDeg, elevationM: groundRefM, margin: -100_000.0)
-                if let p0 = prevPt, let p1 = curPt,
-                   let clipped = GlobeOrbitProjector.clipSegment(p0, p1, to: clipRect) {
-                    kmlPath.move(to: clipped.0)
-                    kmlPath.addLine(to: clipped.1)
-                }
-                prevPt = curPt
-                idx += step
-            }
-            if let last = coords.last {
-                let lastPt = projector.project(latDeg: last.latDeg, lonDeg: last.lonDeg, elevationM: groundRefM, margin: -100_000.0)
-                if let p0 = prevPt, let p1 = lastPt,
-                   let clipped = GlobeOrbitProjector.clipSegment(p0, p1, to: clipRect) {
-                    kmlPath.move(to: clipped.0)
-                    kmlPath.addLine(to: clipped.1)
-                }
-            }
-            kmlPath.lineCapStyle = .round
-            kmlPath.lineJoinStyle = .round
-            if !kmlPath.isEmpty {
-                strokeWithHalo(
-                    path: kmlPath,
-                    fgColor: UIColor(PadTheme.commanded).withAlphaComponent(0.88),
-                    fgWidth: coreWidth,
-                    haloColor: haloColor,
-                    haloWidth: casingWidth
-                )
-            }
-        }
-
-        let wps = snapshot.waypoints
-        guard wps.count >= 2 else { return }
-        let clampedActiveIdx = min(max(snapshot.activeWaypointIndex, 1), wps.count - 1)
-        let draggedLegIndex = snapshot.rubberBandPreview?.legIndex
-
-        let pastPath = UIBezierPath()
-        let plannedPath = UIBezierPath()
-        let activePath = UIBezierPath()
-        var dimmedDragged: (path: UIBezierPath, color: UIColor)?
-
-        for legIdx in 0..<(wps.count - 1) {
-            let wpIdxB = legIdx + 1
-            let a = wps[legIdx]
-            let b = wps[wpIdxB]
-            let color: UIColor
-            if wpIdxB < clampedActiveIdx {
-                color = UIColor(PadTheme.disabled)
-            } else if wpIdxB == clampedActiveIdx {
-                color = UIColor(PadTheme.plan)
-            } else {
-                color = UIColor(PadTheme.commanded)
-            }
-
-            if draggedLegIndex == legIdx {
-                let dPath = UIBezierPath()
-                appendClippedGeodesicLeg(
-                    to: dPath,
-                    from: (a.latDeg, a.lonDeg),
-                    to: (b.latDeg, b.lonDeg),
-                    projector: projector,
-                    elevationM: groundRefM,
-                    bodyRadiusM: snapshot.bodyRadiusM,
-                    clipRect: clipRect
-                )
-                dPath.lineCapStyle = .round
-                dPath.lineJoinStyle = .round
-                dimmedDragged = (dPath, color)
-                continue
-            }
-
-            let targetPath: UIBezierPath
-            if wpIdxB < clampedActiveIdx {
-                targetPath = pastPath
-            } else if wpIdxB == clampedActiveIdx {
-                targetPath = activePath
-            } else {
-                targetPath = plannedPath
-            }
-            appendClippedGeodesicLeg(
-                to: targetPath,
-                from: (a.latDeg, a.lonDeg),
-                to: (b.latDeg, b.lonDeg),
-                projector: projector,
-                elevationM: groundRefM,
-                bodyRadiusM: snapshot.bodyRadiusM,
-                clipRect: clipRect
-            )
-        }
-
-        for (path, color) in [
-            (pastPath, UIColor(PadTheme.disabled)),
-            (plannedPath, UIColor(PadTheme.commanded)),
-            (activePath, UIColor(PadTheme.plan)),
-        ] where !path.isEmpty {
-            path.lineCapStyle = .round
-            path.lineJoinStyle = .round
-            strokeWithHalo(
-                path: path,
-                fgColor: color.withAlphaComponent(0.96),
-                fgWidth: coreWidth,
-                haloColor: haloColor,
-                haloWidth: casingWidth
-            )
-        }
-
-        if let dimmed = dimmedDragged, !dimmed.path.isEmpty {
-            strokeWithHalo(
-                path: dimmed.path,
-                fgColor: dimmed.color.withAlphaComponent(0.32),
-                fgWidth: 2.0,
-                haloColor: haloColor.withAlphaComponent(0.30),
-                haloWidth: 3.6,
-                dash: [5.0, 5.0]
-            )
-        }
-    }
-
-    func appendClippedGeodesicLeg(
-        to path: UIBezierPath,
-        from: (latDeg: Double, lonDeg: Double),
-        to: (latDeg: Double, lonDeg: Double),
-        projector: GlobeOrbitProjector,
-        elevationM: Double,
-        toElevationM: Double? = nil,
-        bodyRadiusM: Double,
-        clipRect: CGRect
-    ) {
-        let samples = RouteLegMetrics.greatCircleSamples(
-            fromLatDeg: from.latDeg,
-            fromLonDeg: from.lonDeg,
-            toLatDeg: to.latDeg,
-            toLonDeg: to.lonDeg,
-            radiusMeters: bodyRadiusM,
-            stepNauticalMiles: 12.0,
-            minSteps: 12,
-            maxSteps: 96
-        )
-        let endElev = toElevationM ?? elevationM
-        let denom = max(Double(samples.count - 1), 1.0)
-
-        var prevScreen: CGPoint?
-        var hasSubpathStart = false
-        for (idx, sample) in samples.enumerated() {
-            let t = Double(idx) / denom
-            let sampleElev = elevationM + (endElev - elevationM) * t
-            let curScreen = projector.project(
-                latDeg: sample.latDeg,
-                lonDeg: sample.lonDeg,
-                elevationM: sampleElev,
-                margin: -100_000.0
-            )
-            if let p0 = prevScreen, let p1 = curScreen,
-               let clipped = GlobeOrbitProjector.clipSegment(p0, p1, to: clipRect) {
-                if !hasSubpathStart || hypot(path.currentPoint.x - clipped.0.x, path.currentPoint.y - clipped.0.y) > 1.5 {
-                    path.move(to: clipped.0)
-                }
-                path.addLine(to: clipped.1)
-                hasSubpathStart = true
-            } else {
-                hasSubpathStart = false
-            }
-            prevScreen = curScreen
-        }
     }
 }
