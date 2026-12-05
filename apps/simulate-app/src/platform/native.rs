@@ -8,6 +8,7 @@ use winit::window::{Window, WindowAttributes};
 
 use crate::app::{AppEvent, FlightApp, GpuReady};
 use crate::gallery;
+use crate::weather_rig::{StartupCliAction, icing_cases_help, parse_startup_args};
 
 /// Whether the host browser should use handheld budgets and controls (always `false` natively).
 #[must_use]
@@ -36,6 +37,23 @@ pub fn run() -> ExitCode {
             }
         };
     }
+    let startup_weather = match parse_startup_args(std::env::args().skip(1)) {
+        Ok(StartupCliAction::ListIcingCases) => {
+            if let Err(err) = std::io::Write::write_all(
+                &mut std::io::stdout().lock(),
+                icing_cases_help().as_bytes(),
+            ) {
+                error!("{err}");
+                return ExitCode::FAILURE;
+            }
+            return ExitCode::SUCCESS;
+        }
+        Ok(StartupCliAction::Run(cfg)) => cfg,
+        Err(msg) => {
+            error!("{msg}");
+            return ExitCode::FAILURE;
+        }
+    };
     let event_loop = match EventLoop::<AppEvent>::with_user_event().build() {
         Ok(event_loop) => event_loop,
         Err(err) => {
@@ -43,13 +61,15 @@ pub fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut app = match FlightApp::new(event_loop.create_proxy(), Host) {
-        Ok(app) => app,
-        Err(err) => {
-            error!(%err, "starting the flight simulation failed");
-            return ExitCode::FAILURE;
-        }
-    };
+    let mut app =
+        match FlightApp::new_with_startup_weather(event_loop.create_proxy(), Host, startup_weather)
+        {
+            Ok(app) => app,
+            Err(err) => {
+                error!(%err, "starting the flight simulation failed");
+                return ExitCode::FAILURE;
+            }
+        };
     match event_loop.run_app(&mut app) {
         Ok(()) if app.failed() => ExitCode::FAILURE,
         Ok(()) => ExitCode::SUCCESS,

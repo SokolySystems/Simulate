@@ -6,5 +6,5 @@ mod icing;
 mod tests;
 
 pub use icing::{
-    AntiIceControls, IcingBlock, IcingConfig, IcingEffects, IcingInput, IcingSnapshot,
+    AntiIceControls, IcingBlock, IcingConfig, IcingEffects, IcingInput, IcingSeed, IcingSnapshot,
 };

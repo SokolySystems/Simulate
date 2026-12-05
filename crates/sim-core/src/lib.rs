@@ -93,5 +93,5 @@ pub use visual_harness::{
     VisualFix, VisualFrame, VisualHarnessError,
 };
 pub use weather::{
-    AntiIceControls, IcingBlock, IcingConfig, IcingEffects, IcingInput, IcingSnapshot,
+    AntiIceControls, IcingBlock, IcingConfig, IcingEffects, IcingInput, IcingSeed, IcingSnapshot,
 };

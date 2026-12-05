@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use glam::{DQuat, DVec3};
 use sim_atmosphere::{AtmosphereField, AtmosphereSample, GeoidStandardAtmosphere};
 use sim_core::{
-    Block, BlockError, ControlInputs, IcingBlock, IcingConfig, IcingEffects, IcingInput,
+    Block, BlockError, ControlInputs, IcingBlock, IcingConfig, IcingEffects, IcingInput, IcingSeed,
     IcingSnapshot, RateAdapter, SystemControls, TickSpan, TurbulenceBlock, TurbulenceConfig,
     TurbulenceInput, TurbulenceSnapshot, VehicleState,
 };
@@ -58,6 +58,7 @@ pub struct PlantBlock {
     icing_rate: RateAdapter,
     utc: UtcTime,
     latest_icing: Cell<IcingEffects>,
+    pending_icing_seed: Cell<Option<IcingSeed>>,
     pending_system: Cell<Option<SystemControls>>,
     page_target_cycle: Cell<Option<u64>>,
     fault: RefCell<Option<AppSimError>>,
@@ -101,6 +102,7 @@ impl PlantBlock {
             icing_rate,
             utc: start_utc,
             latest_icing: Cell::new(IcingEffects::NONE),
+            pending_icing_seed: Cell::new(None),
             pending_system: Cell::new(None),
             page_target_cycle: Cell::new(None),
             fault: RefCell::new(None),
@@ -121,6 +123,17 @@ impl PlantBlock {
     #[must_use]
     pub fn latest_icing(&self) -> IcingEffects {
         self.latest_icing.get()
+    }
+
+    /// Pre-seeds ice accretion and sensor blockages for the start of the next physics step.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(dead_code, reason = "native CLI startup presets")
+    )]
+    pub fn queue_icing_seed(&self, seed: IcingSeed) {
+        self.pending_icing_seed.set(Some(seed));
+        let seeded = IcingBlock::with_seed(IcingConfig::default(), seed).output();
+        self.latest_icing.set(seeded);
     }
 
     /// System controls as the next step will fly them: a pending change, else the plant's.
@@ -257,6 +270,10 @@ impl Block for PlantBlock {
                 input: "restore",
                 detail,
             });
+        }
+        if let Some(seed) = self.pending_icing_seed.take() {
+            self.icing.apply_seed(seed);
+            self.latest_icing.set(self.icing.output());
         }
         if let Some(system) = self.pending_system.take() {
             self.plant.set_system_controls(system);

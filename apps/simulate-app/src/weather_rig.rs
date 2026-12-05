@@ -24,8 +24,23 @@ use render_data::{
 };
 
 mod render_data;
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(dead_code, reason = "native CLI startup presets")
+)]
+mod startup;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub use startup::IcingFailureCase;
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(dead_code, reason = "native CLI startup presets")
+)]
+pub use startup::StartupWeatherConfig;
+#[cfg(not(target_arch = "wasm32"))]
+pub use startup::{StartupCliAction, icing_cases_help, parse_startup_args};
 
 const KNOTS_PER_M_S: f64 = 1.943_844_492_440_6;
 const METRES_PER_FOOT: f64 = 0.3048;

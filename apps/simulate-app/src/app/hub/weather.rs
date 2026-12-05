@@ -1,11 +1,34 @@
 //! Weather hub command dispatch for [`FlightApp`].
 
 use tracing::info;
+use winit::event_loop::EventLoopProxy;
 
+use super::super::AppEvent;
 use super::FlightApp;
+use crate::error::AppSimError;
 use crate::esc_menu::MenuCommand;
+use crate::flight::Flight;
+use crate::platform;
+use crate::weather_rig::StartupWeatherConfig;
 
 impl FlightApp {
+    /// Initialises the simulation with optional CLI startup weather and icing overrides.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(dead_code, reason = "native CLI startup presets")
+    )]
+    pub fn new_with_startup_weather(
+        proxy: EventLoopProxy<AppEvent>,
+        host: platform::Host,
+        startup: Option<StartupWeatherConfig>,
+    ) -> Result<Self, AppSimError> {
+        let mut flight = Flight::new()?;
+        if let Some(cfg) = startup.as_ref() {
+            flight.apply_startup_weather(cfg)?;
+        }
+        Self::with_flight(proxy, host, flight)
+    }
+
     /// Handles a weather hub command, returning `true` when consumed.
     pub(super) fn apply_weather_command(&mut self, command: MenuCommand) -> bool {
         match command {

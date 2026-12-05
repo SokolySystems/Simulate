@@ -3,14 +3,20 @@
 use glam::DVec3;
 use sim_atmosphere::{AtmosphereField, AtmosphereSample, GeoidStandardAtmosphere};
 use sim_core::AntiIceControls;
-use sim_geo::{BodyEllipsoid, LocalFrame, UtcTime, ecef_to_geodetic};
+use sim_geo::{BodyEllipsoid, Geodetic, LocalFrame, UtcTime, ecef_to_geodetic};
 use sim_render::WeatherRenderFrame;
 use sim_weather::WeatherPreset;
 
 use super::Flight;
+use super::mode::{FreeSpawn, Mode};
+use crate::error::AppSimError;
 use crate::esc_menu::Step;
 use crate::esc_menu::view::{WeatherParamId, WeatherStatus};
-use crate::weather_rig::SharedWeatherField;
+use crate::supervisor_rig::{
+    DELAWARE_RUNWAY_BEARING_RAD, DELAWARE_RUNWAY_HEIGHT_M, DELAWARE_RUNWAY_LAT_DEG,
+    DELAWARE_RUNWAY_LON_DEG,
+};
+use crate::weather_rig::{SharedWeatherField, StartupWeatherConfig};
 
 impl Flight {
     /// Snapshot of current weather, METAR, wind triangle, icing, and anti-ice telemetry.
@@ -34,9 +40,61 @@ impl Flight {
         )
     }
 
+    /// Pre-configures startup weather and seeded icing failures before the first rendered frame.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(dead_code, reason = "native CLI startup presets")
+    )]
+    pub fn apply_startup_weather(&mut self, cfg: &StartupWeatherConfig) -> Result<(), AppSimError> {
+        if cfg.on_ground {
+            let base = Geodetic::from_degrees(
+                DELAWARE_RUNWAY_LAT_DEG,
+                DELAWARE_RUNWAY_LON_DEG,
+                DELAWARE_RUNWAY_HEIGHT_M,
+            );
+            let ground_m = self
+                .surface
+                .ellipsoidal_ground_m(&base)
+                .unwrap_or(DELAWARE_RUNWAY_HEIGHT_M);
+            self.respawn_free(FreeSpawn::Ground {
+                spawn: Geodetic::from_degrees(
+                    DELAWARE_RUNWAY_LAT_DEG,
+                    DELAWARE_RUNWAY_LON_DEG,
+                    ground_m,
+                ),
+                heading_rad: DELAWARE_RUNWAY_BEARING_RAD,
+                cold: false,
+            })?;
+        }
+        let state = self.vehicle_state();
+        let pos = ecef_to_geodetic(state.position_ecef);
+        let utc = self.current_utc_or_epoch();
+        self.weather.apply_startup(cfg, &pos, utc);
+        if let Mode::Free { world, .. } = &self.mode
+            && let Some(session) = world.session()
+        {
+            session.block().queue_icing_seed(cfg.icing_seed);
+        }
+        let eff_utc = self.weather.effective_utc(utc);
+        let sample = self.sample_weather_at(&pos, eff_utc);
+        let tas = airspeed_m_s(&state, &sample);
+        let latched_tas = if cfg.latch_pitot_zero { 0.0 } else { tas };
+        self.sensors.seed_icing_blockage(
+            sample.pressure_pa,
+            latched_tas,
+            cfg.icing_seed.pitot_blockage,
+            cfg.icing_seed.static_blockage,
+        );
+        Ok(())
+    }
+
     /// Evaluates the GPU volumetric [`WeatherRenderFrame`] for `observer_fixed_m`.
     #[must_use]
-    pub fn weather_render_frame(&self, observer_fixed_m: DVec3) -> WeatherRenderFrame {
+    pub fn weather_render_frame(
+        &self,
+        observer_fixed_m: DVec3,
+        is_cockpit_view: bool,
+    ) -> WeatherRenderFrame {
         if self.world().body() != BodyEllipsoid::WGS84 {
             return WeatherRenderFrame::CLEAR;
         }
@@ -53,7 +111,7 @@ impl Flight {
             rel_wind_ned.z as f32,
         ];
         self.weather
-            .build_render_frame(&pos, utc, tas, wind_cam, false)
+            .build_render_frame(&pos, utc, tas, wind_cam, is_cockpit_view)
     }
 
     /// Selects curated weather `preset` anchored at the current aircraft location and UTC.
@@ -180,4 +238,77 @@ fn heading_and_tas(
         |s| airspeed_m_s(state, &s),
     );
     (hdg_deg, tas)
+}
+
+#[cfg(test)]
+mod tests {
+    use sim_atmosphere::RunwaySurfaceCondition;
+    use sim_core::TickSpan;
+
+    use super::*;
+    use crate::sensor_bus::SensorErrors;
+    use crate::weather_rig::IcingFailureCase;
+
+    #[test]
+    fn startup_icing_cases_activate_distinct_failures_and_cockpit_windshield() {
+        let mut flight = Flight::new().expect("flight");
+        flight
+            .apply_startup_weather(&IcingFailureCase::PitotZeroDrop.config())
+            .expect("pitot zero");
+        let obs = flight.vehicle_state().position_ecef;
+        assert!(flight.weather_render_frame(obs, true).is_cockpit_view);
+        assert!(!flight.weather_render_frame(obs, false).is_cockpit_view);
+        assert!(flight.weather_render_frame(obs, true).windshield_frost >= 0.25);
+
+        flight
+            .step_mode(
+                TickSpan::from_ticks(1_000_000),
+                Default::default(),
+                1.0 / 60.0,
+            )
+            .expect("step");
+        let zero_air = flight
+            .sensors
+            .air_data_in(
+                flight.now(),
+                flight.current_utc_or_epoch(),
+                &flight.vehicle_state(),
+                &SensorErrors::default(),
+                &flight.weather.shared(),
+            )
+            .expect("air data");
+        assert!(zero_air.value.true_airspeed_m_s < 1.0);
+
+        flight
+            .apply_startup_weather(&IcingFailureCase::SevereAirframeSld.config())
+            .expect("severe sld");
+        let wx = flight.weather_status();
+        assert!(wx.wing_ice_mm > 25.0);
+        assert!(
+            flight
+                .weather_render_frame(flight.vehicle_state().position_ecef, true)
+                .windshield_frost
+                > 0.8
+        );
+
+        flight
+            .apply_startup_weather(&IcingFailureCase::CarbIcePowerLoss.config())
+            .expect("carb ice");
+        assert_eq!(flight.weather_status().icing_warning, "CARB ICE");
+        assert_eq!(
+            flight
+                .weather_render_frame(flight.vehicle_state().position_ecef, true)
+                .windshield_frost,
+            0.0
+        );
+
+        flight
+            .apply_startup_weather(&IcingFailureCase::IcyRunwayBraking.config())
+            .expect("icy runway");
+        assert!(flight.spawned_on_ground());
+        assert_eq!(
+            flight.weather_status().rcr_code,
+            RunwaySurfaceCondition::Ice.rcr_code()
+        );
+    }
 }

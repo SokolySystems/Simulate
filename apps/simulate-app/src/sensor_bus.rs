@@ -191,6 +191,28 @@ impl OnboardSensorBus {
         self.static_blockage = static_blockage.clamp(0.0, 1.0);
     }
 
+    /// Pre-seeds trapped static pressure, trapped TAS, and port blockages for startup failure
+    /// inspection so pitot-static errors appear on frame zero.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(dead_code, reason = "native CLI startup presets")
+    )]
+    pub fn seed_icing_blockage(
+        &mut self,
+        static_pa: f64,
+        tas_m_s: f64,
+        pitot_blockage: f64,
+        static_blockage: f64,
+    ) {
+        if static_pa.is_finite() && static_pa > STATIC_PORT_FLOOR_PA {
+            self.latched_static_pa = static_pa;
+        }
+        if tas_m_s.is_finite() {
+            self.latched_tas_m_s = tas_m_s.max(0.0);
+        }
+        self.set_icing_blockage(pitot_blockage, static_blockage);
+    }
+
     /// Updates reference trapped static/pitot pressures when ports are clear.
     pub fn observe_air_data(&mut self, static_pa: f64, tas_m_s: f64) {
         if self.static_blockage < 0.25 && static_pa.is_finite() {

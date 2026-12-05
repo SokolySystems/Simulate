@@ -138,6 +138,23 @@ impl IcingEffects {
     }
 }
 
+/// Pre-accreted ice & sensor-blockage seed used to inspect failure states directly from launch.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct IcingSeed {
+    /// Initial leading-edge ice thickness, mm (`0..=60`).
+    pub wing_ice_thickness_mm: f64,
+    /// Initial normalized propeller blade ice (`0..=1`).
+    pub prop_ice_norm: f64,
+    /// Initial carburetor venturi ice fraction (`0..=1`).
+    pub carb_ice_fraction: f64,
+    /// Initial pitot total-pressure port blockage (`0..=1`).
+    pub pitot_blockage: f64,
+    /// Initial static pressure port blockage (`0..=1`).
+    pub static_blockage: f64,
+    /// Initial cockpit windshield frost obscuration (`0..=1`).
+    pub windshield_frost: f64,
+}
+
 /// Complete serializable snapshot of [`IcingBlock`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct IcingSnapshot {
@@ -177,6 +194,30 @@ impl IcingBlock {
             config,
             state: IcingSnapshot::CLEAN,
         }
+    }
+
+    /// Creates an [`IcingBlock`] pre-seeded with `seed` so aerodynamic and sensor failures take
+    /// effect from tick zero.
+    #[must_use]
+    pub fn with_seed(config: IcingConfig, seed: IcingSeed) -> Self {
+        let mut block = Self::new(config);
+        block.apply_seed(seed);
+        block
+    }
+
+    /// Applies `seed` immediately to internal accumulators and derived [`IcingEffects`].
+    pub fn apply_seed(&mut self, seed: IcingSeed) {
+        let thickness_mm = seed.wing_ice_thickness_mm.clamp(0.0, 60.0);
+        let mass_kg = (thickness_mm / 1_000.0)
+            * self.config.collection_area_m2
+            * self.config.ice_density_kg_m3;
+        self.state.wing_ice_mass_kg = mass_kg.clamp(0.0, 95.0);
+        self.state.prop_ice_norm = seed.prop_ice_norm.clamp(0.0, 1.0);
+        self.state.carb_ice_fraction = seed.carb_ice_fraction.clamp(0.0, 1.0);
+        self.state.pitot_blockage = seed.pitot_blockage.clamp(0.0, 1.0);
+        self.state.static_blockage = seed.static_blockage.clamp(0.0, 1.0);
+        self.state.windshield_frost = seed.windshield_frost.clamp(0.0, 1.0);
+        self.state.output = compute_effects(&self.state, self.config, false);
     }
 
     /// Resets all accumulated ice fractions to zero.
@@ -237,27 +278,7 @@ impl Block for IcingBlock {
             dt,
             input.anti_ice.carb_heat,
         );
-        let thickness_mm = (self.state.wing_ice_mass_kg
-            / (self.config.collection_area_m2 * self.config.ice_density_kg_m3))
-            * 1_000.0;
-        let ice_norm = (thickness_mm / 35.0).clamp(0.0, 1.5);
-        let carb_penalty = if input.anti_ice.carb_heat { 0.93 } else { 1.0 };
-        let carb_power_scale =
-            (carb_penalty * (1.0 - 0.55 * self.state.carb_ice_fraction)).clamp(0.25, 1.0);
-
-        self.state.output = IcingEffects {
-            wing_ice_mass_kg: self.state.wing_ice_mass_kg,
-            wing_ice_thickness_mm: thickness_mm,
-            drag_multiplier: 1.0 + 0.65 * ice_norm,
-            lift_multiplier: (1.0 - 0.22 * ice_norm).clamp(0.65, 1.0),
-            stall_alpha_scale: (1.0 - 0.30 * ice_norm).clamp(0.55, 1.0),
-            prop_efficiency_scale: (1.0 - 0.28 * self.state.prop_ice_norm).clamp(0.55, 1.0),
-            carb_ice_fraction: self.state.carb_ice_fraction,
-            carb_power_scale,
-            pitot_blockage: self.state.pitot_blockage,
-            static_blockage: self.state.static_blockage,
-            windshield_frost: self.state.windshield_frost as f32,
-        };
+        self.state.output = compute_effects(&self.state, self.config, input.anti_ice.carb_heat);
         Ok(())
     }
 
@@ -271,6 +292,27 @@ impl Block for IcingBlock {
 
     fn restore(&mut self, snapshot: &IcingSnapshot) {
         self.state = *snapshot;
+    }
+}
+
+fn compute_effects(state: &IcingSnapshot, config: IcingConfig, carb_heat: bool) -> IcingEffects {
+    let denom = (config.collection_area_m2 * config.ice_density_kg_m3).max(1.0e-6);
+    let thickness_mm = (state.wing_ice_mass_kg / denom) * 1_000.0;
+    let ice_norm = (thickness_mm / 35.0).clamp(0.0, 1.5);
+    let carb_penalty = if carb_heat { 0.93 } else { 1.0 };
+    let carb_power_scale = (carb_penalty * (1.0 - 0.55 * state.carb_ice_fraction)).clamp(0.25, 1.0);
+    IcingEffects {
+        wing_ice_mass_kg: state.wing_ice_mass_kg,
+        wing_ice_thickness_mm: thickness_mm,
+        drag_multiplier: 1.0 + 0.65 * ice_norm,
+        lift_multiplier: (1.0 - 0.22 * ice_norm).clamp(0.65, 1.0),
+        stall_alpha_scale: (1.0 - 0.30 * ice_norm).clamp(0.55, 1.0),
+        prop_efficiency_scale: (1.0 - 0.28 * state.prop_ice_norm).clamp(0.55, 1.0),
+        carb_ice_fraction: state.carb_ice_fraction,
+        carb_power_scale,
+        pitot_blockage: state.pitot_blockage,
+        static_blockage: state.static_blockage,
+        windshield_frost: state.windshield_frost as f32,
     }
 }
 

@@ -48,3 +48,6 @@ Inside `apps/simulate-app` (`apps/simulate-app/src/weather_rig.rs`, `apps/simula
   - Interactive parameter steppers for QNH, OAT, wind direction, wind speed, cloud coverage, precipitation intensity, visibility, and turbulence (`EDR`).
   - Live METAR readout, winds aloft & dead-reckoning wind triangle, runway GRF/RCR status, ice accretion readout, and individual pitot/carb/de-ice switches.
 - **Cockpit Hotkeys**: `;` cycles weather presets, `'` synchronizes the altimeter QNH to local sea-level pressure, and `` ` `` toggles all aircraft anti-ice systems.
+- **CLI Icing Failure Startup Cases (`apps/simulate-app/src/weather_rig/startup.rs`)**:
+  - Pass `--list-icing-cases` to list built-in failure presets, or launch directly with `--icing-case <slug>` (`pitot-static-blocked`, `pitot-zero-drop`, `severe-airframe-sld`, `carb-ice-power-loss`, `icy-runway-braking`).
+  - Individual start-value flags (`--weather-preset`, `--oat-c`, `--visibility-m`, `--wing-ice-mm`, `--prop-ice`, `--carb-ice`, `--pitot-block`, `--static-block`, `--windshield-frost`, `--windshield-wetness`, `--pitot-zero`, `--on-ground`) can be combined to override any startup case directly for visual and instrument inspection.

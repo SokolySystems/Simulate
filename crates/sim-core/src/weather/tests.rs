@@ -112,3 +112,26 @@ fn carb_ice_builds_in_moist_idle_descent_and_clears_with_carb_heat() {
         RunwaySurfaceCondition::Dry,
     );
 }
+
+#[test]
+fn seeded_icing_immediately_produces_expected_aerodynamic_and_sensor_effects() {
+    let seed = IcingSeed {
+        wing_ice_thickness_mm: 28.0,
+        prop_ice_norm: 0.80,
+        carb_ice_fraction: 0.75,
+        pitot_blockage: 0.95,
+        static_blockage: 0.90,
+        windshield_frost: 0.85,
+    };
+    let block = IcingBlock::with_seed(IcingConfig::default(), seed);
+    let out = block.output();
+    assert!((out.wing_ice_thickness_mm - 28.0).abs() < 1.0e-6);
+    assert!(out.drag_multiplier > 1.45);
+    assert!(out.lift_multiplier < 0.85);
+    assert!(out.stall_alpha_scale < 0.80);
+    assert!(out.prop_efficiency_scale < 0.80);
+    assert!(out.carb_power_scale < 0.65);
+    assert!((out.pitot_blockage - 0.95).abs() < 1.0e-9);
+    assert!((out.static_blockage - 0.90).abs() < 1.0e-9);
+    assert!((out.windshield_frost - 0.85).abs() < 1.0e-6);
+}
