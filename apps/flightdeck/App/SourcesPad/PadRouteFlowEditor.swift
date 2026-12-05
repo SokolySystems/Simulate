@@ -64,7 +64,8 @@ struct PadRouteFlowEditor: View {
                 },
                 onDeleteAt: { index in
                     guard index >= 0, index < controller.flightPlanWaypoints.count else { return }
-                    controller.removeFlightPlanWaypoint(at: index)
+                    let wpId = controller.flightPlanWaypoints[index].id
+                    controller.removeFlightPlanWaypoint(id: wpId)
                     selectedBubbleIndex = nil
                     if insertionIndex != Int.max {
                         if index < insertionIndex {
@@ -198,7 +199,7 @@ struct PadRouteFlowEditor: View {
             }
         }
         .sheet(item: $editedWaypointItem) { item in
-            PadWaypointRouteEditSheet(controller: controller, waypointIndex: item.index)
+            PadWaypointRouteEditSheet(controller: controller, waypointId: item.waypointId)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -291,7 +292,7 @@ struct PadRouteFlowEditor: View {
             // Permanently mounted action buttons (`.disabled` instead of conditional removal mid-tap).
             Button("Reverse") {
                 selectedBubbleIndex = nil
-                controller.replaceFlightPlanWaypoints(controller.flightPlanWaypoints.reversed())
+                _ = controller.reverseFlightPlanRoute()
                 if insertionIndex != Int.max && insertionIndex >= controller.flightPlanWaypoints.count {
                     insertionIndex = Int.max
                 }
@@ -572,7 +573,7 @@ struct PadRouteFlowEditor: View {
                 }
 
                 Button("Direct-To") {
-                    controller.activateDirectTo(index: index)
+                    controller.activateDirectTo(waypointId: waypoint.id)
                     statusIsWarning = false
                     statusMessage = "Direct-To \(waypoint.ident)"
                 }
@@ -596,7 +597,7 @@ struct PadRouteFlowEditor: View {
                     let isRemovingSelected = (selectedBubbleIndex == index)
                     selectedBubbleIndex = nil
                     isInlineEditExpanded = false
-                    controller.removeFlightPlanWaypoint(at: index)
+                    controller.removeFlightPlanWaypoint(id: waypoint.id)
                     if isRemovingSelected || insertionIndex != Int.max {
                         if index < insertionIndex {
                             insertionIndex = max(0, insertionIndex - 1)
@@ -633,7 +634,7 @@ struct PadRouteFlowEditor: View {
             HStack(spacing: 6) {
                 Button("None") {
                     controller.updateFlightPlanWaypoint(
-                        at: index,
+                        id: waypoint.id,
                         altitudeConstraint: .none,
                         turnType: waypoint.turnType,
                         turnDirection: waypoint.turnDirection
@@ -645,7 +646,7 @@ struct PadRouteFlowEditor: View {
 
                 Button("@") {
                     controller.updateFlightPlanWaypoint(
-                        at: index,
+                        id: waypoint.id,
                         altitudeConstraint: .at(feet: baseAltFt),
                         turnType: waypoint.turnType,
                         turnDirection: waypoint.turnDirection
@@ -657,7 +658,7 @@ struct PadRouteFlowEditor: View {
 
                 Button("≥") {
                     controller.updateFlightPlanWaypoint(
-                        at: index,
+                        id: waypoint.id,
                         altitudeConstraint: .atOrAbove(feet: baseAltFt),
                         turnType: waypoint.turnType,
                         turnDirection: waypoint.turnDirection
@@ -669,7 +670,7 @@ struct PadRouteFlowEditor: View {
 
                 Button("≤") {
                     controller.updateFlightPlanWaypoint(
-                        at: index,
+                        id: waypoint.id,
                         altitudeConstraint: .atOrBelow(feet: baseAltFt),
                         turnType: waypoint.turnType,
                         turnDirection: waypoint.turnDirection
@@ -682,7 +683,7 @@ struct PadRouteFlowEditor: View {
                 if waypoint.altitudeConstraint.isAssigned {
                     Button("-500'") {
                         controller.updateFlightPlanWaypoint(
-                            at: index,
+                            id: waypoint.id,
                             altitudeConstraint: shiftConstraint(waypoint.altitudeConstraint, delta: -500),
                             turnType: waypoint.turnType,
                             turnDirection: waypoint.turnDirection
@@ -697,7 +698,7 @@ struct PadRouteFlowEditor: View {
 
                     Button("+500'") {
                         controller.updateFlightPlanWaypoint(
-                            at: index,
+                            id: waypoint.id,
                             altitudeConstraint: shiftConstraint(waypoint.altitudeConstraint, delta: 500),
                             turnType: waypoint.turnType,
                             turnDirection: waypoint.turnDirection
@@ -712,7 +713,7 @@ struct PadRouteFlowEditor: View {
                 Button(waypoint.turnType == .flyOver ? "◎ Fly-Over" : "Fly-By") {
                     let next: WaypointTurnType = waypoint.turnType == .flyOver ? .flyBy : .flyOver
                     controller.updateFlightPlanWaypoint(
-                        at: index,
+                        id: waypoint.id,
                         altitudeConstraint: waypoint.altitudeConstraint,
                         turnType: next,
                         turnDirection: waypoint.turnDirection
@@ -729,7 +730,7 @@ struct PadRouteFlowEditor: View {
                     case .right: .auto
                     }
                     controller.updateFlightPlanWaypoint(
-                        at: index,
+                        id: waypoint.id,
                         altitudeConstraint: waypoint.altitudeConstraint,
                         turnType: waypoint.turnType,
                         turnDirection: nextDir
@@ -740,7 +741,7 @@ struct PadRouteFlowEditor: View {
                 .controlSize(.mini)
 
                 Button("Between / Custom…") {
-                    editedWaypointItem = EditedRouteWaypointItem(index: index)
+                    editedWaypointItem = EditedRouteWaypointItem(waypointId: waypoint.id)
                 }
                 .buttonStyle(.bordered)
                 .tint(PadFplPalette.plannedRoute)

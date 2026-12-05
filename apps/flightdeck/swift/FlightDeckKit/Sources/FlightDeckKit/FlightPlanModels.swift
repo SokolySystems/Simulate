@@ -431,6 +431,74 @@ public struct RouteLegMetrics: Equatable, Sendable {
             initialBearingTrueDeg: brg
         )
     }
+
+    /// Samples intermediate coordinates along the great-circle shortest arc between two waypoints,
+    /// preserving the exact start and end coordinates as the first and last entries.
+    public static func greatCircleSamples(
+        fromLatDeg: Double,
+        fromLonDeg: Double,
+        toLatDeg: Double,
+        toLonDeg: Double,
+        radiusMeters: Double,
+        stepNauticalMiles: Double = 15.0,
+        minSteps: Int = 1,
+        maxSteps: Int = 128
+    ) -> [(latDeg: Double, lonDeg: Double)] {
+        let legNm = between(
+            lat1Deg: fromLatDeg,
+            lon1Deg: fromLonDeg,
+            lat2Deg: toLatDeg,
+            lon2Deg: toLonDeg,
+            radiusMeters: radiusMeters
+        ).distanceNauticalMiles
+        let steps = max(minSteps, min(maxSteps, Int(ceil(legNm / max(stepNauticalMiles, 0.1)))))
+        var result: [(latDeg: Double, lonDeg: Double)] = []
+        result.reserveCapacity(steps + 1)
+
+        let u1Lat = fromLatDeg * .pi / 180.0
+        let u1Lon = fromLonDeg * .pi / 180.0
+        let u2Lat = toLatDeg * .pi / 180.0
+        let u2Lon = toLonDeg * .pi / 180.0
+        let p1x = cos(u1Lat) * cos(u1Lon), p1y = cos(u1Lat) * sin(u1Lon), p1z = sin(u1Lat)
+        let p2x = cos(u2Lat) * cos(u2Lon), p2y = cos(u2Lat) * sin(u2Lon), p2z = sin(u2Lat)
+        let dot = min(max(p1x * p2x + p1y * p2y + p1z * p2z, -1.0), 1.0)
+        let omega = acos(dot)
+        let sinOmega = sin(omega)
+
+        for s in 0...steps {
+            if s == 0 {
+                result.append((fromLatDeg, fromLonDeg))
+                continue
+            }
+            if s == steps {
+                result.append((toLatDeg, toLonDeg))
+                continue
+            }
+            let t = Double(s) / Double(steps)
+            let vx: Double
+            let vy: Double
+            let vz: Double
+            if sinOmega < 1e-6 {
+                let lx = p1x * (1.0 - t) + p2x * t
+                let ly = p1y * (1.0 - t) + p2y * t
+                let lz = p1z * (1.0 - t) + p2z * t
+                let invL = 1.0 / max((lx * lx + ly * ly + lz * lz).squareRoot(), 1e-9)
+                vx = lx * invL
+                vy = ly * invL
+                vz = lz * invL
+            } else {
+                let w1 = sin((1.0 - t) * omega) / sinOmega
+                let w2 = sin(t * omega) / sinOmega
+                vx = p1x * w1 + p2x * w2
+                vy = p1y * w1 + p2y * w2
+                vz = p1z * w1 + p2z * w2
+            }
+            let lat = asin(min(max(vz, -1.0), 1.0)) * 180.0 / .pi
+            let lon = atan2(vy, vx) * 180.0 / .pi
+            result.append((lat, lon))
+        }
+        return result
+    }
 }
 
 /// Avionics / ADS-B / GCS receiver hardware & link family (unifying EFB receivers with `Sokoly-App` GCS links).
