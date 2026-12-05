@@ -21,6 +21,7 @@ mod sensitivity;
 mod solver;
 mod takeoff;
 mod trades;
+mod vtk;
 
 pub use ace_bridge::{
     AceBridgeError, AceFeedbackReport, AceFeedbackRow, AceVehicleInputs, build_ace_feedback_report,
@@ -44,6 +45,7 @@ pub use trades::{
     DesignTradeCandidateResult, DesignTradeSpec, DesignTradeStudyReport, apply_design_trade,
     default_design_trades, run_design_trade_study,
 };
+pub use vtk::write_design_performance_vtp;
 
 use crate::{LoadedSyspack, PackError};
 use solver::{ParameterOverrides, run_suite_with_overrides};

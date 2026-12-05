@@ -6,7 +6,7 @@ use crate::content::{feed_f64s, feed_kind};
 use crate::isa::{speed_of_sound_m_s, ussa76_at_geopotential};
 use crate::{
     AtmosphereContent, AtmosphereError, AtmosphereField, AtmosphereSample, COSMIC_BACKGROUND_K,
-    VacuumAtmosphere, geometric_to_geopotential_m,
+    VacuumAtmosphere, WeatherState, geometric_to_geopotential_m,
 };
 
 #[cfg(test)]
@@ -116,6 +116,7 @@ impl AtmosphereField for ReentryAtmosphere {
             speed_of_sound_m_s: state.speed_of_sound_m_s,
             wind_ned_m_s: DVec3::ZERO,
             composition: GasComposition::earth_dry_air(),
+            weather: WeatherState::CLEAR,
         })
     }
 }
@@ -141,6 +142,7 @@ fn thermosphere_sample(height_m: f64) -> AtmosphereSample {
         speed_of_sound_m_s: remaining * speed_of_sound_m_s(temperature_k),
         wind_ned_m_s: DVec3::ZERO,
         composition: thermosphere_composition(height_m),
+        weather: WeatherState::CLEAR,
     }
 }
 

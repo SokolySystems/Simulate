@@ -10,8 +10,10 @@ use world_atmosphere::{
 };
 use world_core::{DecimalYear, GeodeticPosition};
 
+use crate::content::{AtmosphereContent, feed_kind};
 use crate::{
     AtmosphereError, AtmosphereField, AtmosphereSample, CloudField, CloudKind, CloudSample,
+    WeatherState,
 };
 
 #[cfg(test)]
@@ -77,6 +79,7 @@ impl<M: AtmosphereModel> AtmosphereField for WorldAtmosphere<M> {
             speed_of_sound_m_s: dry_air_speed_of_sound_m_s(state.temperature_k),
             wind_ned_m_s: DVec3::ZERO,
             composition: GasComposition::earth_dry_air(),
+            weather: WeatherState::CLEAR,
         })
     }
 }
@@ -91,6 +94,13 @@ impl AtmosphereField for Isa {
     }
 }
 
+impl AtmosphereContent for AloftModel {
+    fn visit_content(&self, f: &mut dyn FnMut(&[u8])) {
+        feed_kind(f, "world-aloft-model");
+        f(&self.revision().to_le_bytes());
+    }
+}
+
 impl AtmosphereField for AloftModel {
     fn sample(
         &self,
@@ -99,17 +109,32 @@ impl AtmosphereField for AloftModel {
     ) -> Result<AtmosphereSample, AtmosphereError> {
         let sample =
             WindModel::sample(self, to_atmosphere_point(position, utc)).map_err(map_world_error)?;
+        let wind_ned_m_s = DVec3::new(
+            sample.wind_ned_m_s.north_m,
+            sample.wind_ned_m_s.east_m,
+            sample.wind_ned_m_s.down_m,
+        );
+        // AloftModel reports scalar gust speed; orient along the horizontal wind
+        // vector when present, or due north when horizontal mean wind is zero.
+        let horiz = DVec3::new(wind_ned_m_s.x, wind_ned_m_s.y, 0.0);
+        let gust_dir = if horiz.length_squared() > 1.0e-12 {
+            horiz.normalize()
+        } else {
+            DVec3::X
+        };
+        let weather = WeatherState {
+            gust_ned_m_s: gust_dir * sample.gust_m_s.max(0.0),
+            turbulence_edr: sample.turbulence_edr.max(0.0),
+            ..WeatherState::CLEAR
+        };
         Ok(AtmosphereSample {
             temperature_k: sample.state.temperature_k,
             pressure_pa: sample.state.pressure_pa,
             density_kg_m3: sample.state.density_kg_m3,
             speed_of_sound_m_s: sample.speed_of_sound_m_s,
-            wind_ned_m_s: DVec3::new(
-                sample.wind_ned_m_s.north_m,
-                sample.wind_ned_m_s.east_m,
-                sample.wind_ned_m_s.down_m,
-            ),
+            wind_ned_m_s,
             composition: GasComposition::earth_dry_air(),
+            weather,
         })
     }
 }

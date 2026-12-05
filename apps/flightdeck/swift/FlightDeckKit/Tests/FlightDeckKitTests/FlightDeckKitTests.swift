@@ -2507,4 +2507,36 @@ struct FlightDeckKitTests {
         #expect(starLayout["icon-allow-overlap"] as? Bool == false)
         #expect(starLayout["icon-ignore-placement"] as? Bool == false)
     }
+
+    @Test("RouteLegMetrics.greatCircleSamples bows long arcs north, preserves endpoints, and handles zero-length legs")
+    func greatCircleSamplesMatchesLongArcAndDegenerateEndpoints() throws {
+        let earthR = 6_371_008.8
+        let samples = RouteLegMetrics.greatCircleSamples(
+            fromLatDeg: 40.6895,
+            fromLonDeg: -74.1687,
+            toLatDeg: 39.1803,
+            toLonDeg: -120.1322,
+            radiusMeters: earthR
+        )
+        #expect(samples.count <= 129)
+        #expect(samples.count >= 100)
+        #expect(samples.first?.latDeg == 40.6895)
+        #expect(samples.first?.lonDeg == -74.1687)
+        #expect(samples.last?.latDeg == 39.1803)
+        #expect(samples.last?.lonDeg == -120.1322)
+        let mid = samples[samples.count / 2]
+        #expect(mid.latDeg > 42.0)
+
+        let degenerate = RouteLegMetrics.greatCircleSamples(
+            fromLatDeg: 39.1803,
+            fromLonDeg: -120.1322,
+            toLatDeg: 39.1803,
+            toLonDeg: -120.1322,
+            radiusMeters: earthR,
+            minSteps: 1
+        )
+        #expect(degenerate.count == 2)
+        #expect(degenerate[0].latDeg == 39.1803)
+        #expect(degenerate[1].lonDeg == -120.1322)
+    }
 }

@@ -36,6 +36,7 @@ use crate::{
         AircraftLibrary, AircraftSlotView, PolarSkiwayKey, SharedAircraftLibrary, SkyLight,
         SlotDraws, SlotScene, UsdScene3dPlugin, ownship_shadow, pack_slot_draws, sun_in_anchor_enu,
     },
+    weather_pass::{SlotWeatherDraws, WeatherScene3dPlugin},
 };
 
 mod celestial;
@@ -45,6 +46,7 @@ mod slots;
 #[cfg(test)]
 mod tests;
 mod views;
+mod weather;
 
 pub use celestial::{
     CelestialDisc, CelestialEarthShadow, CelestialSkyInput, CelestialStar, CelestialTwilight,
@@ -119,6 +121,8 @@ pub struct TruthSceneMap {
     last_sensor_stamp: Option<ConformalFrameStamp>,
     aircraft_library: SharedAircraftLibrary,
     aircraft_draws: SlotDraws,
+    weather_draws: SlotWeatherDraws,
+    weather: sim_render::WeatherRenderFrame,
     sun_ecef: DVec3,
     shutter_s: f64,
     hide_cockpit_controls: bool,
@@ -145,6 +149,7 @@ impl TruthSceneMap {
         // Minimal 16x16 default head; actual rendering targets the registered ViewSlots.
         let (kernel, renderer) = runtime.create_renderer(16, 16, settings)?;
         let aircraft_draws: SlotDraws = Rc::new(RefCell::new(BTreeMap::new()));
+        let weather_draws: SlotWeatherDraws = Rc::new(RefCell::new(BTreeMap::new()));
         let aircraft_library = Rc::new(RefCell::new(AircraftLibrary::new(aircraft_asset)));
         let plugins: Vec<Box<dyn Plugin<HeadlessEnvironment>>> = vec![
             Box::new(RenderPlugin),
@@ -161,6 +166,7 @@ impl TruthSceneMap {
                 &aircraft_draws,
                 tier.shadow_map_size(),
             )),
+            Box::new(WeatherScene3dPlugin::new(&weather_draws)),
         ];
         let mut map = runtime
             .with_runtime_context(|| HeadlessMap::new(style, renderer, kernel, plugins))
@@ -199,6 +205,8 @@ impl TruthSceneMap {
             last_sensor_stamp: None,
             aircraft_library,
             aircraft_draws,
+            weather_draws,
+            weather: sim_render::WeatherRenderFrame::CLEAR,
             sun_ecef: DVec3::Z,
             shutter_s: UsdAircraftAsset::DISPLAY_SHUTTER_S,
             hide_cockpit_controls: false,
@@ -330,9 +338,11 @@ impl TruthSceneMap {
         }
         let mut slots = Vec::with_capacity(views.len());
         let mut draws = BTreeMap::new();
+        let mut w_draws = BTreeMap::new();
         for (slot, size, stamp, policy) in views {
             self.submit_probes(slot, size, &stamp, &frame)?;
             draws.insert(slot, self.slot_aircraft_draws(slot, &stamp, &frame));
+            w_draws.insert(slot, self.slot_weather_frame(slot, &stamp, &frame));
             slots.push(ViewSlotEntry {
                 slot,
                 view: SlotView::External(stamp.external_view),
@@ -342,6 +352,7 @@ impl TruthSceneMap {
         if let Ok(mut shared) = self.aircraft_draws.try_borrow_mut() {
             *shared = draws;
         }
+        self.publish_weather_draws(w_draws);
 
         let mv = MultiViewFrame {
             timestamp: frame.timestamp,
@@ -415,7 +426,8 @@ impl TruthSceneMap {
             .iter()
             .find(|(role_slot, _)| *role_slot == slot)
             .map_or(SlotCameraRole::External, |(_, role)| *role);
-        let (sun_enu, daylight) = sun_in_anchor_enu(stamp, self.sun_ecef);
+        let (sun_enu, raw_daylight) = sun_in_anchor_enu(stamp, self.sun_ecef);
+        let daylight = weather::attenuate_daylight(raw_daylight, self.weather);
         let Ok(mut library) = self.aircraft_library.try_borrow_mut() else {
             return SlotScene {
                 draws: Vec::new(),

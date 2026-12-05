@@ -279,6 +279,7 @@ impl VerifyHarness {
             active_livery_index: None,
             active_livery_name: None,
             npc_count: 0,
+            weather: Default::default(),
             controls: ControlsStatus {
                 preset: self.controls.preset(),
                 automatic: self.controls.is_automatic(),

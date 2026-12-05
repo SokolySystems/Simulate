@@ -20,7 +20,7 @@ where
     C: VehicleController,
     M: Mixer,
 {
-    board: BoardSnapshot<A, C, M>,
+    board: Box<BoardSnapshot<A, C, M>>,
     core: Box<HostCore>,
     record: Option<WaypointPlanRecord>,
     plan: Option<WaypointPlan>,
@@ -57,7 +57,7 @@ where
             counters,
         } = self;
         Ok(ChainSnapshot {
-            board: board.snapshot(),
+            board: Box::new(board.snapshot()),
             core: Box::new(copy_of(core)?),
             record: record.clone(),
             plan: plan.clone(),

@@ -92,6 +92,7 @@ impl AtmosphereField for ExponentialAir {
             speed_of_sound_m_s: 0.0,
             wind_ned_m_s: DVec3::ZERO,
             composition: GasComposition::earth_dry_air(),
+            weather: sim_atmosphere::WeatherState::CLEAR,
         })
     }
 }

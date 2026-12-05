@@ -14,26 +14,52 @@ use super::{
 };
 use crate::error::AppSimError;
 use crate::supervisor_rig::{DELAWARE_RUNWAY_BEARING_RAD, default_delaware_spawn};
+use crate::weather_rig::SharedWeatherField;
 
 impl FreeFlightPlant {
-    /// Instantiates `vehicle` over the Delaware corridor runway alignment at `utc`.
-    pub fn new(vehicle: FreeFlightVehicle, utc: UtcTime) -> Result<Self, AppSimError> {
-        Self::new_at(
+    /// Instantiates `vehicle` over the Delaware corridor runway alignment at `utc` with `weather`.
+    pub fn new_with_weather(
+        vehicle: FreeFlightVehicle,
+        utc: UtcTime,
+        weather: &SharedWeatherField,
+    ) -> Result<Self, AppSimError> {
+        Self::new_at_with_weather(
             vehicle,
             default_delaware_spawn(),
             DELAWARE_RUNWAY_BEARING_RAD,
             8.5,
             utc,
+            weather,
         )
     }
 
     /// Instantiates `vehicle` at `spawn` (`heading_rad`, `field_elev_m`) at `utc`.
+    #[cfg(test)]
     pub fn new_at(
         vehicle: FreeFlightVehicle,
         spawn: Geodetic,
         heading_rad: f64,
         field_elev_m: f64,
         utc: UtcTime,
+    ) -> Result<Self, AppSimError> {
+        Self::new_at_with_weather(
+            vehicle,
+            spawn,
+            heading_rad,
+            field_elev_m,
+            utc,
+            &SharedWeatherField::default(),
+        )
+    }
+
+    /// Instantiates `vehicle` at `spawn` (`heading_rad`, `field_elev_m`, `utc`) with `weather`.
+    pub fn new_at_with_weather(
+        vehicle: FreeFlightVehicle,
+        spawn: Geodetic,
+        heading_rad: f64,
+        field_elev_m: f64,
+        utc: UtcTime,
+        weather: &SharedWeatherField,
     ) -> Result<Self, AppSimError> {
         match vehicle {
             FreeFlightVehicle::JsbsimC172 | FreeFlightVehicle::JsbsimC172p => {
@@ -50,6 +76,7 @@ impl FreeFlightPlant {
                     speed_m_s,
                     field_elev_m,
                     utc,
+                    weather,
                 )?)))
             }
             FreeFlightVehicle::JsbsimP38g => {
@@ -64,6 +91,7 @@ impl FreeFlightPlant {
                 Ok(Self::AviateX500(Box::new(build_aviate_x500(
                     hover_spawn,
                     heading_rad,
+                    weather,
                 )?)))
             }
             FreeFlightVehicle::AviateFixedWingDirect => Ok(Self::AviateFixedWing(Box::new(
@@ -89,19 +117,36 @@ impl FreeFlightPlant {
     /// The C172 at the first link's start, wherever the spawn was: the link states where
     /// the flight begins.
     fn on_first_link() -> Result<Self, AppSimError> {
-        Ok(Self::C172Mission(Box::new(chain_rig::build_chain_rig()?)))
+        Ok(Self::C172Mission(chain_rig::build_chain_rig()?))
     }
 
-    /// Instantiates `vehicle` at rest on the ground at `spawn` (whose height is the ground
-    /// under it), engine running or `cold`, at `utc`. The X500 hovers [`X500_GROUND_HOVER_M`]
-    /// up, and the Aviate fixed-wing controller, which arms only in flight, starts
-    /// [`FBW_GROUND_FALLBACK_AGL_M`] over the spawn.
+    /// Instantiates `vehicle` at rest on the ground at `spawn` at `utc`.
+    #[cfg(test)]
     pub fn new_on_ground(
         vehicle: FreeFlightVehicle,
         spawn: Geodetic,
         heading_rad: f64,
         cold: bool,
         utc: UtcTime,
+    ) -> Result<Self, AppSimError> {
+        Self::new_on_ground_with_weather(
+            vehicle,
+            spawn,
+            heading_rad,
+            cold,
+            utc,
+            &SharedWeatherField::default(),
+        )
+    }
+
+    /// Instantiates `vehicle` at rest on the ground at `spawn` with live `weather`.
+    pub fn new_on_ground_with_weather(
+        vehicle: FreeFlightVehicle,
+        spawn: Geodetic,
+        heading_rad: f64,
+        cold: bool,
+        utc: UtcTime,
+        weather: &SharedWeatherField,
     ) -> Result<Self, AppSimError> {
         let engine = if cold {
             EngineStartMode::ColdAndDark
@@ -123,6 +168,7 @@ impl FreeFlightPlant {
                     heading_rad,
                     engine,
                     utc,
+                    weather,
                 )?)))
             }
             FreeFlightVehicle::JsbsimP38g => {
@@ -143,10 +189,11 @@ impl FreeFlightPlant {
                         ..spawn
                     },
                     heading_rad,
+                    weather,
                 )?)))
             }
             FreeFlightVehicle::C172Mission => Self::on_first_link(),
-            FreeFlightVehicle::AviateFixedWingDirect => Self::new_at(
+            FreeFlightVehicle::AviateFixedWingDirect => Self::new_at_with_weather(
                 vehicle,
                 Geodetic {
                     height_m: ground_m + FBW_GROUND_FALLBACK_AGL_M,
@@ -155,6 +202,7 @@ impl FreeFlightPlant {
                 heading_rad,
                 ground_m,
                 utc,
+                weather,
             ),
             FreeFlightVehicle::Kinematic => Ok(Self::Kinematic(KinematicModel::new(
                 VehicleState::level_flight(

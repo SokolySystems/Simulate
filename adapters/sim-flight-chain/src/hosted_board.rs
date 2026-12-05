@@ -64,12 +64,55 @@ where
         origin: Geodetic,
         decimal_year: f64,
     ) -> Result<Self, ChainError> {
+        let (suite, controller) = Self::prepare(&airframe, suite, kernel, origin, decimal_year)?;
+        Ok(Self {
+            airframe,
+            suite,
+            controller,
+            origin,
+            now: SimInstant::START,
+            samples: DeviceSamples::default(),
+            outages: DeviceOutages::default(),
+            command: DirectActuatorCmd::default(),
+        })
+    }
+
+    /// Heap-allocated variant of [`Self::new`] that avoids placing the board on the caller stack.
+    pub fn new_boxed(
+        airframe: A,
+        suite: &SensorSuiteSpec,
+        kernel: DefaultAviateKernel<C, M>,
+        origin: Geodetic,
+        decimal_year: f64,
+    ) -> Result<Box<Self>, ChainError> {
+        let (suite, controller) = Self::prepare(&airframe, suite, kernel, origin, decimal_year)?;
+        Ok(Box::new(Self {
+            airframe,
+            suite,
+            controller,
+            origin,
+            now: SimInstant::START,
+            samples: DeviceSamples::default(),
+            outages: DeviceOutages::default(),
+            command: DirectActuatorCmd::default(),
+        }))
+    }
+
+    fn prepare(
+        airframe: &A,
+        suite: &SensorSuiteSpec,
+        kernel: DefaultAviateKernel<C, M>,
+        origin: Geodetic,
+        decimal_year: f64,
+    ) -> Result<(SensorSuite, Box<AviateDirectRunner<C, M>>), ChainError> {
         let config = AviateDirectConfig {
             decimal_year,
             ..AviateDirectConfig::ideal(origin)
         };
-        let mut controller = AviateDirectRunner::new(kernel, config)
-            .map_err(|source| ChainError::FlightController { at_s: 0.0, source })?;
+        let mut controller = Box::new(
+            AviateDirectRunner::new(kernel, config)
+                .map_err(|source| ChainError::FlightController { at_s: 0.0, source })?,
+        );
         // The installation states the geoid's height at the origin, as a real
         // one would, so the controller reports heights above mean sea level.
         controller
@@ -77,16 +120,7 @@ where
             .set_geoid_separation(egm96_undulation_m(origin.lat_rad, origin.lon_rad));
         let suite = SensorSuite::new(suite, airframe.fields().magnetic.clone())
             .map_err(ChainError::Devices)?;
-        Ok(Self {
-            airframe,
-            suite,
-            controller: Box::new(controller),
-            origin,
-            now: SimInstant::START,
-            samples: DeviceSamples::default(),
-            outages: DeviceOutages::default(),
-            command: DirectActuatorCmd::default(),
-        })
+        Ok((suite, controller))
     }
 
     /// One cycle: the devices sense, the kernel steps on their samples, and

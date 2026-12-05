@@ -17,6 +17,7 @@ use super::space_world::SpaceWorld;
 use crate::error::AppSimError;
 use crate::sky_rig::wall_clock_utc_s;
 use crate::vehicles::{FreeFlightPlant, FreeFlightVehicle, PageFeed};
+use crate::weather_rig::SharedWeatherField;
 use crate::world_surface::WorldSurfaceHandle;
 
 const SCENARIO_OWNSHIP: VesselId = VesselId(1);
@@ -154,7 +155,7 @@ impl DerefMut for ScenarioWorldRun {
 /// Where a free flight starts: the Delaware corridor default, or over an airport runway.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum FreeSpawn {
-    /// [`FreeFlightPlant::new`]'s Delaware corridor spawn.
+    /// [`FreeFlightPlant::new_with_weather`]'s Delaware corridor spawn.
     Delaware,
     /// A runway threshold spawn.
     At {
@@ -201,7 +202,8 @@ impl Mode {
         }
     }
 
-    pub(super) fn free(
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn free_with_weather(
         vehicle: FreeFlightVehicle,
         spawn: FreeSpawn,
         surface: &WorldSurfaceHandle,
@@ -209,8 +211,9 @@ impl Mode {
         solar: &SolarSystem,
         page: Option<&PageFeed>,
         liveries: Option<&crate::livery_session::LiverySession>,
+        weather: &SharedWeatherField,
     ) -> Result<Self, AppSimError> {
-        Self::free_at(
+        Self::free_at_with_weather(
             vehicle,
             spawn,
             surface,
@@ -219,9 +222,11 @@ impl Mode {
             page,
             liveries,
             wall_clock_utc_s().floor(),
+            weather,
         )
     }
 
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn free_at(
         vehicle: FreeFlightVehicle,
@@ -233,6 +238,31 @@ impl Mode {
         liveries: Option<&crate::livery_session::LiverySession>,
         utc_s: f64,
     ) -> Result<Self, AppSimError> {
+        Self::free_at_with_weather(
+            vehicle,
+            spawn,
+            surface,
+            scales,
+            solar,
+            page,
+            liveries,
+            utc_s,
+            &SharedWeatherField::default(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn free_at_with_weather(
+        vehicle: FreeFlightVehicle,
+        spawn: FreeSpawn,
+        surface: &WorldSurfaceHandle,
+        scales: &Arc<TimeScaleCatalog>,
+        solar: &SolarSystem,
+        page: Option<&PageFeed>,
+        liveries: Option<&crate::livery_session::LiverySession>,
+        utc_s: f64,
+        weather: &SharedWeatherField,
+    ) -> Result<Self, AppSimError> {
         let start_utc = UtcTime::from_unix_seconds(utc_s.floor());
         let plant = if let FreeFlightVehicle::External(slot) = vehicle {
             build_external_plant(slot, spawn, liveries)?
@@ -241,7 +271,9 @@ impl Mode {
                 (_, Some(feed)) if vehicle == FreeFlightVehicle::C172Mission => {
                     FreeFlightPlant::page_mission(feed.clone())
                 }
-                (FreeSpawn::Delaware, _) => FreeFlightPlant::new(vehicle, start_utc)?,
+                (FreeSpawn::Delaware, _) => {
+                    FreeFlightPlant::new_with_weather(vehicle, start_utc, weather)?
+                }
                 (
                     FreeSpawn::At {
                         spawn,
@@ -249,7 +281,14 @@ impl Mode {
                         field_elev_m,
                     },
                     _,
-                ) => FreeFlightPlant::new_at(vehicle, spawn, heading_rad, field_elev_m, start_utc)?,
+                ) => FreeFlightPlant::new_at_with_weather(
+                    vehicle,
+                    spawn,
+                    heading_rad,
+                    field_elev_m,
+                    start_utc,
+                    weather,
+                )?,
                 (
                     FreeSpawn::Ground {
                         spawn,
@@ -257,18 +296,25 @@ impl Mode {
                         cold,
                     },
                     _,
-                ) => FreeFlightPlant::new_on_ground(vehicle, spawn, heading_rad, cold, start_utc)?,
+                ) => FreeFlightPlant::new_on_ground_with_weather(
+                    vehicle,
+                    spawn,
+                    heading_rad,
+                    cold,
+                    start_utc,
+                    weather,
+                )?,
             }
         };
         let mut panel = Box::new(CockpitInstrumentPanel::new(SimInstant::START));
         observe(&mut panel, &plant, SimInstant::START);
         let utc_s = plant.stated_epoch_utc_s().unwrap_or(utc_s);
+        let start = UtcTime::from_unix_seconds(utc_s.floor());
         let mut session = SimSession::new(
-            PlantBlock::new(plant, surface.clone()),
+            PlantBlock::new_with_weather(plant, surface.clone(), weather.clone(), start),
             ControlInputs::default(),
         );
         session.register_sensor(OPTICAL_SENSOR_CHANNEL, OPTICAL_SENSOR_PERIOD)?;
-        let start = UtcTime::from_unix_seconds(utc_s.floor());
         let epoch = SimEpoch::from_utc(start, Arc::clone(scales))?;
         Ok(Self::Free {
             vehicle,

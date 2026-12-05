@@ -6,7 +6,9 @@ use glam::DVec3;
 use sim_geo::BodyEllipsoid;
 use sim_maplibre::{CelestialSkyInput, CelestialTwilight, MapAdapterError, TruthSceneMap};
 use sim_navigate::CelestialFrame;
-use sim_render::{EnvironmentFrame, SOLAR_ILLUMINANCE_1AU_LUX, Sunlight, TwilightRamp};
+use sim_render::{
+    EnvironmentFrame, SOLAR_ILLUMINANCE_1AU_LUX, Sunlight, TwilightRamp, WeatherRenderFrame,
+};
 
 use crate::sky_rig::SkyFrame;
 
@@ -41,6 +43,8 @@ pub struct TruthSky<'a> {
     pub celestial: Option<CelestialSkyInput<'a>>,
     /// Whether the scene draws atmospheric scattering.
     pub atmosphere: bool,
+    /// GPU volumetric weather, precipitation, haze, and windshield state.
+    pub weather: WeatherRenderFrame,
 }
 
 impl<'a> TruthSky<'a> {
@@ -68,6 +72,7 @@ impl<'a> TruthSky<'a> {
             sun_direction_ecef: sun.direction_fixed,
             celestial,
             atmosphere: environment.atmosphere.is_some(),
+            weather: environment.weather,
         }
     }
 
@@ -79,6 +84,7 @@ impl<'a> TruthSky<'a> {
             None => truth.set_sun_direction_ecef(self.sun_direction_ecef)?,
         }
         truth.set_atmosphere(self.atmosphere);
+        truth.set_weather(self.weather);
         Ok(())
     }
 }

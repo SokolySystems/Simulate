@@ -31,6 +31,7 @@ sim-geo = { workspace = true }
 sim-indicate = { workspace = true }
 sim-p38g = { workspace = true }
 sim-pack = { workspace = true }
+sim-render = { workspace = true }
 sim-scenery = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }

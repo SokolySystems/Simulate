@@ -124,3 +124,108 @@ fn the_polar_fit_recovers_a_parabolic_polar() {
     let falling: Vec<(f64, f64)> = points.iter().map(|(cl, cd)| (*cl, 0.2 - cd)).collect();
     assert_eq!(fit_polar(&falling), None);
 }
+
+fn synthetic_performance(
+    package_id: &str,
+    area_m2: f64,
+    span_m: f64,
+    glide_polar: Vec<crate::calibration::results::GlideSample>,
+) -> crate::calibration::results::DesignPerformanceReport {
+    use crate::AirspeedEnvelope;
+    use crate::calibration::results::{DesignPerformanceReport, ReferenceGeometry};
+    DesignPerformanceReport {
+        package_id: package_id.to_owned(),
+        package_name: package_id.to_owned(),
+        empty_mass_kg: 760.0,
+        usable_fuel_kg: 140.0,
+        usable_fuel_gal: 51.0,
+        nominal_payload_kg: 211.0,
+        reference_gross_mass_kg: 1111.0,
+        vs0_kcas: 40.0,
+        vs1_kcas: 48.0,
+        vx_kcas: 62.0,
+        max_climb_angle_deg: 7.5,
+        vy_kcas: 74.0,
+        sea_level_roc_fpm: 730.0,
+        vg_kcas: 68.0,
+        max_lift_to_drag: 9.1,
+        glide_nm_per_1000ft: 1.5,
+        va_kcas: 99.0,
+        max_level_speed_sl_ktas: 122.0,
+        service_ceiling_ft: 14500.0,
+        absolute_ceiling_ft: 15800.0,
+        climb_profile: Vec::new(),
+        cruise_polar: Vec::new(),
+        payload_range: Vec::new(),
+        mission_profiles: Vec::new(),
+        synthesized_envelope: AirspeedEnvelope {
+            type_designator: "C172".to_owned(),
+            reference_document: "Test".to_owned(),
+            reference_mass_kg: 1111.0,
+            positive_limit_g: 3.8,
+            negative_limit_g: -1.52,
+            vs0_kt: 40.0,
+            vs1_kt: 48.0,
+            vfe_kt: 85.0,
+            vfe_takeoff_kt: None,
+            vr_kt: None,
+            vx_kt: Some(62.0),
+            vy_kt: Some(74.0),
+            vg_kt: Some(68.0),
+            va_ref_kt: Some(99.0),
+            vref_kt: None,
+            vno_kt: 129.0,
+            vne_kt: 163.0,
+        },
+        glide_polar,
+        reference: ReferenceGeometry {
+            wing_area_m2: area_m2,
+            wing_span_m: span_m,
+            engine_count: 1,
+        },
+    }
+}
+
+#[test]
+fn isa_density_and_shell_quoted_updates_match_contract() {
+    use super::feedback::{AceFeedbackRow, build_ace_feedback_report};
+    use crate::calibration::results::GlideSample;
+
+    let density = super::feedback::isa_density_check_for_tests(1_500.0);
+    let expected =
+        sim_atmosphere::isa_at_geopotential(sim_atmosphere::geometric_to_geopotential_m(1_500.0))
+            .unwrap()
+            .density_kg_m3;
+    assert!((density - expected).abs() < 1e-12);
+
+    let pkg = builtin_c172_package().unwrap();
+    let inputs = AceVehicleInputs::from_vehicle_json(
+        "v.json",
+        &vehicle(&pkg.manifest().id, 1.0, AREA_M2, None),
+    )
+    .unwrap();
+    let glides = [0.4_f64, 0.6, 0.8]
+        .into_iter()
+        .map(|cl| GlideSample {
+            kcas: 90.0 / cl.sqrt(),
+            lift_to_drag: cl / (0.03 + 0.05 * cl * cl),
+        })
+        .collect();
+    let perf = synthetic_performance(
+        &pkg.manifest().id,
+        inputs.wing_area_m2,
+        inputs.wing_span_m,
+        glides,
+    );
+    let report = build_ace_feedback_report(
+        &inputs,
+        std::path::Path::new("/tmp/my 'c172' dir/vehicle.json"),
+        &perf,
+    )
+    .unwrap();
+    let _: &[AceFeedbackRow] = &report.rows;
+    assert_eq!(report.updates.len(), 1);
+    assert_eq!(report.updates[0].parameter, "aero.oswald");
+    let cmd = report.aex_edit_command.as_deref().unwrap();
+    assert!(cmd.contains("'/tmp/my '\\''c172'\\'' dir/vehicle.json'"));
+}

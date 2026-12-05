@@ -124,6 +124,10 @@ pub struct OnboardSensorBus {
     current: SensorErrors,
     atmosphere: FullColumnAtmosphere,
     altimeter_setting_hpa: f64,
+    pitot_blockage: f64,
+    static_blockage: f64,
+    latched_static_pa: f64,
+    latched_tas_m_s: f64,
 }
 
 impl OnboardSensorBus {
@@ -138,6 +142,10 @@ impl OnboardSensorBus {
             current,
             atmosphere: FullColumnAtmosphere::new(),
             altimeter_setting_hpa: STANDARD_QNH_HPA,
+            pitot_blockage: 0.0,
+            static_blockage: 0.0,
+            latched_static_pa: 101_325.0,
+            latched_tas_m_s: 0.0,
         }
     }
 
@@ -177,9 +185,25 @@ impl OnboardSensorBus {
         self.previous.lerp(self.current, alpha)
     }
 
+    /// Updates pitot total-pressure and static-port icing blockage fractions (`0..=1`).
+    pub fn set_icing_blockage(&mut self, pitot_blockage: f64, static_blockage: f64) {
+        self.pitot_blockage = pitot_blockage.clamp(0.0, 1.0);
+        self.static_blockage = static_blockage.clamp(0.0, 1.0);
+    }
+
+    /// Updates reference trapped static/pitot pressures when ports are clear.
+    pub fn observe_air_data(&mut self, static_pa: f64, tas_m_s: f64) {
+        if self.static_blockage < 0.25 && static_pa.is_finite() {
+            self.latched_static_pa = static_pa;
+        }
+        if self.pitot_blockage < 0.25 && tas_m_s.is_finite() {
+            self.latched_tas_m_s = tas_m_s;
+        }
+    }
+
     /// Pitot-static air data sensed on `truth` at `at` (`utc` on the flight's
-    /// clock): true airspeed from the velocity through the air mass (not over
-    /// the ground), or `None` where the static port reads below the transducer floor.
+    /// clock) using the default standard column.
+    #[cfg(test)]
     pub fn air_data(
         &self,
         at: SimInstant,
@@ -187,17 +211,35 @@ impl OnboardSensorBus {
         truth: &VehicleState,
         errors: &SensorErrors,
     ) -> Option<AirDataReading> {
+        self.air_data_in(at, utc, truth, errors, &self.atmosphere)
+    }
+
+    /// Pitot-static air data sensed from `atmosphere`, accounting for mean wind, gusts,
+    /// and pitot/static icing blockage.
+    pub fn air_data_in(
+        &self,
+        at: SimInstant,
+        utc: UtcTime,
+        truth: &VehicleState,
+        errors: &SensorErrors,
+        atmosphere: &dyn AtmosphereField,
+    ) -> Option<AirDataReading> {
         let geo = ecef_to_geodetic(truth.position_ecef);
-        let air = self.atmosphere.sample(&geo, utc).ok()?;
+        let air = atmosphere.sample(&geo, utc).ok()?;
         if air.pressure_pa < STATIC_PORT_FLOOR_PA {
             return None;
         }
-        let wind_ecef = LocalFrame::at(&geo).ned_to_ecef() * air.wind_ned_m_s;
-        let airspeed = (truth.velocity_ecef - wind_ecef).length() + errors.pitot_m_s;
+        let wind_ned = air.wind_ned_m_s + air.weather.gust_ned_m_s;
+        let wind_ecef = LocalFrame::at(&geo).ned_to_ecef() * wind_ned;
+        let raw_tas = (truth.velocity_ecef - wind_ecef).length() + errors.pitot_m_s;
+        let eff_static = air.pressure_pa
+            + (self.latched_static_pa - air.pressure_pa) * self.static_blockage.clamp(0.0, 1.0);
+        let eff_tas =
+            raw_tas + (self.latched_tas_m_s - raw_tas) * self.pitot_blockage.clamp(0.0, 1.0);
         let sample = AirDataSample {
-            true_airspeed_m_s: airspeed.max(0.0),
+            true_airspeed_m_s: eff_tas.max(0.0),
             density_kg_m3: air.density_kg_m3,
-            static_pressure_pa: Some((air.pressure_pa + errors.static_pa).max(0.0)),
+            static_pressure_pa: Some((eff_static + errors.static_pa).max(0.0)),
             altimeter_setting_hpa: Some(self.altimeter_setting_hpa),
             pec_indicated_airspeed_m_s: None,
         };

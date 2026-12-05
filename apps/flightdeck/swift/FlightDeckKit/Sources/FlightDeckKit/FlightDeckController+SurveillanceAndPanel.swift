@@ -1298,9 +1298,17 @@ extension FlightDeckController {
         }
 
         guard !resolved.isEmpty else { return }
-        replaceFlightPlanWaypoints(resolved)
-        if let idx = targetDirectIdx {
-            activateDirectTo(index: idx)
+        _ = applyFlightPlanAction(
+            .setWaypoints(
+                resolved,
+                destinationRunway: nil,
+                preferredActiveId: nil,
+                preferredActiveIndex: targetDirectIdx,
+                resetProcedures: false
+            )
+        )
+        if targetDirectIdx != nil, let active = flightPlanState.activeWaypoint {
+            gcsState.activeGuidanceMode = "DTO \(active.ident)"
         }
         let msg = if let headline = directToHeadline, isAutoSync {
             headline

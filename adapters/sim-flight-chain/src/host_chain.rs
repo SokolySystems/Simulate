@@ -146,7 +146,7 @@ where
     C: VehicleController,
     M: Mixer,
 {
-    board: HostedBoard<A, C, M>,
+    board: Box<HostedBoard<A, C, M>>,
     /// On the heap: the core carries the mission engine by value.
     core: Box<HostCore>,
     record: Option<WaypointPlanRecord>,
@@ -172,14 +172,41 @@ where
     /// board's origin, where its flight controller measures from and
     /// where the embedding host placed the vehicle.
     pub fn new(board: HostedBoard<A, C, M>, route: &ChainRoute) -> Result<Self, ChainError> {
+        let board = Box::new(board);
+        let core = Self::prepare_core(&board, route)?;
+        Ok(Self::from_parts(board, core, route))
+    }
+
+    /// Heap-allocated variant of [`Self::new`] taking an already-boxed board.
+    pub fn new_boxed(
+        board: Box<HostedBoard<A, C, M>>,
+        route: &ChainRoute,
+    ) -> Result<Box<Self>, ChainError> {
+        let core = Self::prepare_core(&board, route)?;
+        Ok(Box::new(Self::from_parts(board, core, route)))
+    }
+
+    fn prepare_core(
+        board: &HostedBoard<A, C, M>,
+        route: &ChainRoute,
+    ) -> Result<Box<HostCore>, ChainError> {
         let host = |source| ChainError::Host(Box::new(source));
-        let config = host_config(&board, route)?;
+        let config = host_config(board, route)?;
         // The core counts time from this instant and reads no clock; any
         // instant serves, and the run depends on none.
-        let core = HostCore::new(config, web_time::Instant::now()).map_err(host)?;
-        Ok(Self {
+        HostCore::new(config, web_time::Instant::now())
+            .map(Box::new)
+            .map_err(host)
+    }
+
+    fn from_parts(
+        board: Box<HostedBoard<A, C, M>>,
+        core: Box<HostCore>,
+        route: &ChainRoute,
+    ) -> Self {
+        Self {
             board,
-            core: Box::new(core),
+            core,
             record: None,
             // A route with no fix is a chain that waits for the crew's plan.
             plan: (!route.fixes.is_empty()).then(|| waypoint_plan(&route.fixes)),
@@ -190,7 +217,7 @@ where
             sent: Vec::new(),
             events: Vec::new(),
             counters: LinkCounters::default(),
-        })
+        }
     }
 
     /// One cycle of the flight controller. The host runs what fell due up
@@ -289,17 +316,17 @@ where
     }
 
     /// The board and its airframe.
-    pub const fn board(&self) -> &HostedBoard<A, C, M> {
+    pub fn board(&self) -> &HostedBoard<A, C, M> {
         &self.board
     }
 
     /// The board, to reach its devices.
-    pub const fn board_mut(&mut self) -> &mut HostedBoard<A, C, M> {
+    pub fn board_mut(&mut self) -> &mut HostedBoard<A, C, M> {
         &mut self.board
     }
 
     /// The instant the vehicle state describes.
-    pub const fn now(&self) -> SimInstant {
+    pub fn now(&self) -> SimInstant {
         self.board.now()
     }
 

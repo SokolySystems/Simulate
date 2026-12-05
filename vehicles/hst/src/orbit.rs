@@ -29,11 +29,8 @@ pub const HST_NORAD_ID: u32 = 20_580;
 /// COSPAR international designator for the Hubble Space Telescope (`1990-037B`).
 pub const HST_COSPAR_ID: &str = "1990-037B";
 
-/// CelesTrak GP element epoch in ISO-8601 UTC.
+/// CelesTrak GP element epoch in ISO-8601 UTC (`2026-11-28T11:26:40.614144Z`).
 pub const HST_GP_EPOCH_ISO_UTC: &str = "2026-11-28T11:26:40.614144Z";
-
-/// CelesTrak GP element epoch (`2026-11-28T11:26:40.614144Z`) in Unix seconds (`s`).
-pub const HST_GP_EPOCH_UNIX_S: f64 = 1_795_865_200.614_144;
 
 /// CelesTrak GP mean motion $n$ (`rev/day`).
 pub const HST_GP_MEAN_MOTION_REV_DAY: f64 = 15.324_404_04;
@@ -82,11 +79,11 @@ pub struct HstOrbitSummary {
     pub period_s: f64,
 }
 
-/// Converts [`HST_GP_EPOCH_UNIX_S`] (`2026-11-28T11:26:40.614144Z`) to [`TdbEpoch`] via the
+/// Converts [`HST_GP_EPOCH_ISO_UTC`] (`2026-11-28T11:26:40.614144Z`) to [`TdbEpoch`] via the
 /// built-in NAIF leap-second kernel.
 pub fn hst_gp_epoch() -> Result<TdbEpoch, TimeError> {
     let scales = TimeScaleCatalog::builtin()?;
-    scales.utc_to_tdb(UtcTime::from_unix_seconds(HST_GP_EPOCH_UNIX_S))
+    scales.utc_to_tdb(UtcTime::from_unix_seconds(1_795_865_200.614_144))
 }
 
 /// Constructs the initial Earth-centered `ICRF` [`ContinuousPlantState`] for `HST` at epoch

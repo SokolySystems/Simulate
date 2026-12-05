@@ -1,11 +1,62 @@
 //! Identities of the hub's interactive widgets and the commands the hub issues.
 
 use sim_input::Control;
+use sim_weather::WeatherPreset;
 
 use crate::controls::KeyAction;
 use crate::esc_menu::catalog::{AvionicsLayout, RateChoice, SceneryMode, SpawnMode};
 use crate::esc_menu::{HubTab, Step};
 use crate::vehicles::FreeFlightVehicle;
+
+/// Tunable live weather parameter rows shown on `HubTab::Weather`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum WeatherParamId {
+    /// Sea-level barometric pressure (QNH), hPa.
+    Qnh,
+    /// Surface air temperature, °C.
+    Temp,
+    /// Wind direction FROM, degrees true.
+    WindDir,
+    /// Wind speed, knots.
+    WindSpd,
+    /// Primary cloud deck coverage.
+    CloudCov,
+    /// Precipitation intensity & species.
+    Precip,
+    /// Horizontal visibility range.
+    Visibility,
+    /// Atmospheric turbulence EDR.
+    Turbulence,
+}
+
+impl WeatherParamId {
+    /// All custom weather parameters in display order.
+    pub const ALL: [Self; 8] = [
+        Self::Qnh,
+        Self::Temp,
+        Self::WindDir,
+        Self::WindSpd,
+        Self::CloudCov,
+        Self::Precip,
+        Self::Visibility,
+        Self::Turbulence,
+    ];
+
+    /// Short UI label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Qnh => "QNH",
+            Self::Temp => "TEMP",
+            Self::WindDir => "WIND DIR",
+            Self::WindSpd => "WIND SPD",
+            Self::CloudCov => "CLOUDS",
+            Self::Precip => "PRECIP",
+            Self::Visibility => "VIS",
+            Self::Turbulence => "TURB",
+        }
+    }
+}
 
 /// What the app must do in response to the hub.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +131,20 @@ pub enum MenuCommand {
     Expo(Control, Step),
     /// Rebind the key of an action to the next pressed key.
     RebindKey(KeyAction),
+    /// Select a curated weather preset.
+    WeatherPreset(WeatherPreset),
+    /// Toggle dynamic time-evolving fronts/convection.
+    ToggleWeatherDynamic,
+    /// Sync aircraft Kollsman altimeter to local sea-level QNH.
+    SyncWeatherQnh,
+    /// Toggle pitot tube electric heat.
+    TogglePitotHeat,
+    /// Toggle carburetor heat / alternate air.
+    ToggleCarbHeat,
+    /// Toggle airframe & prop de-ice system.
+    ToggleAirframeDeice,
+    /// Step a live custom weather parameter up or down.
+    StepWeatherParam(WeatherParamId, Step),
 }
 
 /// A move along the rewind timeline other than a step back.
@@ -182,6 +247,20 @@ pub enum WidgetId {
     Expo(Control, Step),
     /// Rebind an action's key.
     KeyRebind(KeyAction),
+    /// Select a weather preset chip.
+    WeatherPreset(WeatherPreset),
+    /// Toggle dynamic weather evolution.
+    WeatherDynamic,
+    /// Sync barometric QNH chip.
+    WeatherSyncQnh,
+    /// Toggle pitot heat chip.
+    WeatherPitotHeat,
+    /// Toggle carburetor heat chip.
+    WeatherCarbHeat,
+    /// Toggle de-ice chip.
+    WeatherDeice,
+    /// Step a custom weather parameter row.
+    WeatherParam(WeatherParamId, Step),
 }
 
 impl WidgetId {
@@ -212,6 +291,13 @@ impl WidgetId {
             Self::Deadzone(control, step) => MenuCommand::Deadzone(control, step),
             Self::Expo(control, step) => MenuCommand::Expo(control, step),
             Self::KeyRebind(action) => MenuCommand::RebindKey(action),
+            Self::WeatherPreset(preset) => MenuCommand::WeatherPreset(preset),
+            Self::WeatherDynamic => MenuCommand::ToggleWeatherDynamic,
+            Self::WeatherSyncQnh => MenuCommand::SyncWeatherQnh,
+            Self::WeatherPitotHeat => MenuCommand::TogglePitotHeat,
+            Self::WeatherCarbHeat => MenuCommand::ToggleCarbHeat,
+            Self::WeatherDeice => MenuCommand::ToggleAirframeDeice,
+            Self::WeatherParam(param, step) => MenuCommand::StepWeatherParam(param, step),
             Self::Tab(_)
             | Self::VehicleRow(_)
             | Self::ApplyVehicle

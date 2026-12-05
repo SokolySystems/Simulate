@@ -44,8 +44,8 @@ pub use compositor::{
     OverlayQuad, QuadFilter, RgbaPanelTexture, ViewportRect,
 };
 pub use environment::{
-    Atmosphere, CloudLayerHandle, EnvironmentFrame, Fog, SOLAR_ILLUMINANCE_1AU_LUX, Sunlight,
-    TwilightRamp,
+    Atmosphere, CloudLayerHandle, CloudLayerRender, EnvironmentFrame, Fog, MAX_RENDER_CLOUD_LAYERS,
+    SOLAR_ILLUMINANCE_1AU_LUX, Sunlight, TwilightRamp, WeatherRenderFrame,
 };
 pub use error::{FrameOutcome, RenderError};
 pub use globe::{GlobeMesh, GlobeVertex, MAX_PATCHES, TerrainRegion, TerrainSources};
