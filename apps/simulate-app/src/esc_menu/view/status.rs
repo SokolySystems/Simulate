@@ -1,6 +1,7 @@
 //! What the hub shows of the flight, the app, and the control scheme.
 
 use sim_core::ControlInputs;
+use sim_weather::WeatherPreset;
 
 use crate::controls::{
     AxisRow, CaptureTarget, ControlPreset, InputSource, KeyAction, VehicleClass,
@@ -93,6 +94,92 @@ pub struct MenuStatus {
     pub npc_count: usize,
     /// Control scheme.
     pub controls: ControlsStatus,
+    /// Live 4D atmospheric weather, dead-reckoning, icing, and anti-ice telemetry.
+    pub weather: WeatherStatus,
+}
+
+/// Live weather briefing, custom controls, and icing telemetry shown in `6 WEATHER`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WeatherStatus {
+    /// Active weather preset or `Custom`.
+    pub preset: WeatherPreset,
+    /// Whether time-varying fronts, squalls, and storm advection advance with UTC.
+    pub dynamic_evolution: bool,
+    /// Synthesized ICAO METAR for the nearest field/position.
+    pub metar: String,
+    /// Local outside air temperature, °C.
+    pub oat_c: f64,
+    /// Local dewpoint temperature, °C.
+    pub dewpoint_c: f64,
+    /// Local reduced sea-level pressure (QNH), hPa.
+    pub qnh_hpa: f64,
+    /// Aircraft Kollsman barometric reference, hPa.
+    pub altimeter_hpa: f64,
+    /// Local ICAO density altitude, feet.
+    pub density_alt_ft: f64,
+    /// Local wind direction FROM, true degrees.
+    pub wind_dir_deg: f64,
+    /// Local wind speed, knots.
+    pub wind_speed_kt: f64,
+    /// Wind correction angle for current heading & TAS, degrees.
+    pub wca_deg: f64,
+    /// Predicted/current groundspeed from wind triangle, knots.
+    pub groundspeed_kt: f64,
+    /// Surface/local visibility, kilometres.
+    pub visibility_km: f64,
+    /// Precipitation & storm label (`NONE`, `RAIN`, `FZRA`, `SNOW`, `HAIL`).
+    pub precip_label: String,
+    /// ICAO GRF runway condition description.
+    pub runway_condition: String,
+    /// ICAO Runway Condition Code (`0..=6`).
+    pub rcr_code: u8,
+    /// Leading-edge wing ice accretion thickness, mm.
+    pub wing_ice_mm: f64,
+    /// Active icing/hazard caution string.
+    pub icing_warning: String,
+    /// Pitot electric heater switch.
+    pub pitot_heat: bool,
+    /// Carburetor heat / alternate induction air switch.
+    pub carb_heat: bool,
+    /// Airframe & propeller de-ice system switch.
+    pub airframe_deice: bool,
+    /// Custom/active primary cloud coverage percentage (`0..=100`).
+    pub cloud_coverage_pct: u8,
+    /// Surface precipitation rate, mm/h.
+    pub precip_rate_mm_h: f64,
+    /// Atmospheric turbulence EDR (`0.0..=0.8`).
+    pub turbulence_edr: f64,
+}
+
+impl Default for WeatherStatus {
+    fn default() -> Self {
+        Self {
+            preset: WeatherPreset::ClearIsa,
+            dynamic_evolution: true,
+            metar: "KDOV 000000Z 00000KT 10SM CLR 15/M05 A2992 Q1013".to_owned(),
+            oat_c: 15.0,
+            dewpoint_c: -5.0,
+            qnh_hpa: 1_013.25,
+            altimeter_hpa: 1_013.25,
+            density_alt_ft: 0.0,
+            wind_dir_deg: 0.0,
+            wind_speed_kt: 0.0,
+            wca_deg: 0.0,
+            groundspeed_kt: 100.0,
+            visibility_km: 100.0,
+            precip_label: "NONE".to_owned(),
+            runway_condition: "DRY".to_owned(),
+            rcr_code: 6,
+            wing_ice_mm: 0.0,
+            icing_warning: "CLEAR".to_owned(),
+            pitot_heat: false,
+            carb_heat: false,
+            airframe_deice: false,
+            cloud_coverage_pct: 0,
+            precip_rate_mm_h: 0.0,
+            turbulence_edr: 0.0,
+        }
+    }
 }
 
 impl Default for MenuStatus {
@@ -120,6 +207,7 @@ impl Default for MenuStatus {
             active_livery_name: None,
             npc_count: 0,
             controls: ControlsStatus::default(),
+            weather: WeatherStatus::default(),
         }
     }
 }

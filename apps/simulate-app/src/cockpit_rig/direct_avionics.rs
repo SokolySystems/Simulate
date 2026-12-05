@@ -173,6 +173,13 @@ impl CockpitRig {
         std
     }
 
+    /// Synchronizes baro QNH to explicit `hpa` on both guidance host and sensor bus.
+    pub fn set_baro_hpa(&mut self, flight: &mut crate::flight::Flight, hpa: f64) -> f64 {
+        let qnh = self.host.dials_mut().set_baro_hpa(hpa);
+        flight.set_altimeter_setting_hpa(qnh);
+        qnh
+    }
+
     /// Whether this frame draws PFD, HSI, and HUD directly onto the swapchain.
     #[must_use]
     pub const fn uses_direct_avionics(&self) -> bool {

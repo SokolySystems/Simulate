@@ -92,6 +92,12 @@ pub struct SystemControls {
     pub landing_light: bool,
     /// Both wheel brakes, 0 (off) to 1 (full).
     pub wheel_brake_norm: f64,
+    /// Pitot-tube electric heater switch.
+    pub pitot_heat: bool,
+    /// Carburetor / induction hot air selector.
+    pub carb_heat: bool,
+    /// Airframe & propeller de-ice system switch.
+    pub deice_active: bool,
     /// The canopy's hatch and side windows. The flight model takes no drag or
     /// noise from an open canopy; this is what the airframe is drawn with.
     pub canopy: CanopyOpening,
@@ -119,6 +125,9 @@ impl SystemControls {
             gear_down: true,
             landing_light: true,
             wheel_brake_norm: 0.0,
+            pitot_heat: false,
+            carb_heat: false,
+            deice_active: false,
             canopy: CanopyOpening {
                 hatch: 0.0,
                 side_windows: [0.0; 2],

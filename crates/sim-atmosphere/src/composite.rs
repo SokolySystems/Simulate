@@ -9,8 +9,9 @@ use sim_geo::{Geodetic, UtcTime};
 
 use crate::content::{AtmosphereContent, ContentAtmosphere, feed_f64s, feed_kind};
 use crate::{
-    AtmosphereError, AtmosphereField, AtmosphereSample, DEFAULT_VISIBILITY_M, FullColumnAtmosphere,
-    Nrlmsise00Atmosphere, WeatherState,
+    AtmosphereError, AtmosphereField, AtmosphereSample, DEFAULT_SEA_LEVEL_PRESSURE_PA,
+    DEFAULT_VISIBILITY_M, FullColumnAtmosphere, IcingRegime, Nrlmsise00Atmosphere,
+    PrecipitationKind, RunwaySurfaceCondition, WeatherState,
 };
 
 #[cfg(test)]
@@ -96,14 +97,27 @@ fn attenuate_weather(mut sample: AtmosphereSample, height_m: f64) -> AtmosphereS
     }
     let keep = 1.0 - smoothstep(WEATHER_FADE_START_M, WEATHER_FADE_END_M, height_m);
     sample.wind_ned_m_s *= keep;
-    sample.weather.gust_ned_m_s *= keep;
-    sample.weather.turbulence_edr *= keep;
-    sample.weather.liquid_water_content_kg_m3 *= keep;
-    sample.weather.precip_rate_mm_h *= keep;
-    sample.weather.relative_humidity *= keep;
-    sample.weather.dust_optical_depth *= keep;
-    sample.weather.visibility_m =
-        DEFAULT_VISIBILITY_M + (sample.weather.visibility_m - DEFAULT_VISIBILITY_M) * keep;
+    let w = &mut sample.weather;
+    w.gust_ned_m_s *= keep;
+    w.turbulence_edr *= keep;
+    w.liquid_water_content_kg_m3 *= keep;
+    w.ice_water_content_kg_m3 *= keep;
+    w.precip_rate_mm_h *= keep;
+    w.relative_humidity *= keep;
+    w.aerosol_optical_depth *= keep;
+    w.dust_optical_depth *= keep;
+    w.icing_severity *= keep;
+    w.lightning_flash_rate_per_min *= keep;
+    w.cape_j_kg *= keep;
+    w.surface_wind_20ft_m_s *= keep;
+    w.sea_level_pressure_pa = DEFAULT_SEA_LEVEL_PRESSURE_PA
+        + (w.sea_level_pressure_pa - DEFAULT_SEA_LEVEL_PRESSURE_PA) * keep;
+    w.visibility_m = DEFAULT_VISIBILITY_M + (w.visibility_m - DEFAULT_VISIBILITY_M) * keep;
+    if keep < 0.05 {
+        w.precip_kind = PrecipitationKind::None;
+        w.icing_regime = IcingRegime::None;
+        w.runway_condition = RunwaySurfaceCondition::Dry;
+    }
     sample
 }
 

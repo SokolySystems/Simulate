@@ -8,10 +8,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use glam::DVec3;
-use sim_atmosphere::GeoidStandardAtmosphere;
 use sim_core::{
-    Block, ControlInputs, EngineStartMode, JsbsimFdmBlock, SystemControls, TICKS_PER_SECOND,
-    TickSpan, VehicleState,
+    Block, ControlInputs, EngineStartMode, IcingEffects, JsbsimFdmBlock, SystemControls,
+    TICKS_PER_SECOND, TickSpan, VehicleState,
 };
 use sim_flight_chain::{
     C172_PLANNING_BANK_DEG, C172_RATE_HZ, C172Airframe, C172Chain, C172ChainSnapshot, ChainRoute,
@@ -26,6 +25,7 @@ use tracing::error;
 use super::C172_GEAR_HEIGHT_M;
 use super::jsbsim::{ParkedStance, build_jsbsim_fdm, build_parked_fdm, ground_under};
 use crate::error::AppSimError;
+use crate::weather_rig::SharedWeatherField;
 use crate::world_surface::WorldSurfaceHandle;
 
 /// First year covered by the embedded WMM2025 geomagnetic table.
@@ -71,10 +71,11 @@ impl AutopilotC172 {
         speed_m_s: f64,
         field_elev_m: f64,
         utc: UtcTime,
+        weather: &SharedWeatherField,
     ) -> Result<Self, AppSimError> {
         let (fdm, _) =
             build_jsbsim_fdm(pkg, initial, heading_rad, speed_m_s, field_elev_m, cycle())?;
-        Self::around(fdm, utc)
+        Self::around(fdm, utc, weather)
     }
 
     /// The aeroplane of `pkg` standing on its gear at `ground`, whose height is the
@@ -85,6 +86,7 @@ impl AutopilotC172 {
         heading_rad: f64,
         engine_start: EngineStartMode,
         utc: UtcTime,
+        weather: &SharedWeatherField,
     ) -> Result<Self, AppSimError> {
         let stance = ParkedStance {
             ground,
@@ -93,17 +95,20 @@ impl AutopilotC172 {
             gear_height_m: C172_GEAR_HEIGHT_M,
             pitch_rad: 0.0,
         };
-        Self::around(build_parked_fdm(pkg, &stance, cycle())?, utc)
+        Self::around(build_parked_fdm(pkg, &stance, cycle())?, utc, weather)
     }
 
     /// The chain around `fdm` at `utc`, with the servos released and no plan.
-    fn around(fdm: JsbsimFdmBlock, utc: UtcTime) -> Result<Self, AppSimError> {
+    fn around(
+        fdm: JsbsimFdmBlock,
+        utc: UtcTime,
+        weather: &SharedWeatherField,
+    ) -> Result<Self, AppSimError> {
         let origin = ecef_to_geodetic(fdm.output().position_ecef);
         let decimal_year = TimeScaleCatalog::utc_to_decimal_year(utc)
             .0
             .clamp(WMM2025_FIRST_YEAR, WMM2025_LAST_YEAR);
-        // Calm standard air: the hub states no wind, and the devices read the same air.
-        let air = SharedAir::new(GeoidStandardAtmosphere::new());
+        let air = SharedAir::new(weather.clone());
         let mut airframe = C172Airframe::around(fdm, ControlInputs::default(), air, utc)?;
         airframe.set_servos_engaged(false);
         let suite = c172_sensor_suite(decimal_year, DEVICE_SEED);
@@ -173,6 +178,14 @@ impl AutopilotC172 {
             .board_mut()
             .airframe_mut()
             .set_system_controls(controls);
+    }
+
+    /// Updates instantaneous turbulence and icing effects applied by the C172 chain.
+    pub(super) fn set_turbulence_and_icing(&mut self, turb_ned_m_s: DVec3, icing: IcingEffects) {
+        self.chain
+            .board_mut()
+            .airframe_mut()
+            .set_turbulence_and_icing(turb_ned_m_s, icing);
     }
 
     /// The whole chain at this instant. A chain that refuses to be copied leaves a

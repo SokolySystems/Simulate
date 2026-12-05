@@ -170,6 +170,26 @@ impl FlightApp {
             | CockpitAction::BaroDown
             | CockpitAction::BaroUp
             | CockpitAction::BaroStd => self.handle_dial_action(action),
+            CockpitAction::CycleWeatherPreset => {
+                let preset = self.flight.cycle_weather_preset(Step::Next);
+                info!(?preset, "cycled weather preset");
+            }
+            CockpitAction::SyncBaroQnh => {
+                let qnh_hpa = self.flight.sync_baro_qnh();
+                if let Some(rig) = self.cockpit_rig.as_mut() {
+                    rig.set_baro_hpa(&mut self.flight, qnh_hpa);
+                }
+                info!(qnh_hpa, "synced baro altimeter to ambient QNH");
+            }
+            CockpitAction::ToggleAntiIce => {
+                let c = self.flight.toggle_all_anti_ice();
+                info!(
+                    pitot = c.pitot_heat,
+                    carb = c.carb_heat,
+                    deice = c.airframe_deice,
+                    "toggled anti-ice systems"
+                );
+            }
         }
         if matches!(
             action,

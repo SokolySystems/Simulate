@@ -9,7 +9,9 @@ use super::keymap::menu_input_for_code;
 use super::scene::{Highlights, tessellate_hub};
 use super::view::WidgetStyle;
 use super::*;
-use crate::controls::{CaptureTarget, ControlPreset, ControlScheme, VehicleClass};
+use crate::controls::{
+    CaptureTarget, ControlPreset, ControlScheme, KeyAction, VehicleClass, key_label,
+};
 use crate::gamepad::menu_input;
 use crate::vehicles::FreeFlightVehicle;
 
@@ -89,13 +91,18 @@ fn five_tabs_switch_by_keys_function_keys_bumpers_and_clicks() {
         HubTab::World,
         HubTab::Scenarios,
         HubTab::Controls,
+        HubTab::Weather,
         HubTab::Flight,
     ] {
         assert_eq!(hub.input(MenuInput::NextTab), MenuOutcome::Idle);
         assert_eq!(hub.menu.tab(), expected);
     }
     hub.input(MenuInput::PrevTab);
-    assert_eq!(hub.menu.tab(), HubTab::Controls);
+    assert_eq!(hub.menu.tab(), HubTab::Weather);
+    assert_eq!(
+        menu_input_for_code(KeyCode::F6, false),
+        Some(MenuInput::Tab(HubTab::Weather))
+    );
     assert_eq!(
         menu_input_for_code(KeyCode::F3, false),
         Some(MenuInput::Tab(HubTab::World))
@@ -377,11 +384,7 @@ fn aerodrome_search_runway_end_and_spawn_mode_build_the_spawn() {
         .map(|w| w.id)
         .filter(|id| matches!(id, WidgetId::AerodromeRow(_)))
         .collect();
-    assert_eq!(
-        rows,
-        [WidgetId::AerodromeRow(kewr)],
-        "the filter leaves one row"
-    );
+    assert_eq!(rows, [WidgetId::AerodromeRow(kewr)]);
     hub.click(WidgetId::RunwayEnd(1));
     hub.click(WidgetId::SpawnChoice(SpawnMode::ShortFinal));
     assert_eq!(
@@ -389,15 +392,14 @@ fn aerodrome_search_runway_end_and_spawn_mode_build_the_spawn() {
         MenuOutcome::Command(MenuCommand::Spawn {
             aerodrome: kewr,
             runway: 1,
-            mode: SpawnMode::ShortFinal,
+            mode: SpawnMode::ShortFinal
         })
     );
-    assert_eq!(
-        hub.view()
-            .find(WidgetId::SpawnChoice(SpawnMode::Ramp))
-            .is_some(),
-        !entry.stands.is_empty()
-    );
+    let has_ramp = hub
+        .view()
+        .find(WidgetId::SpawnChoice(SpawnMode::Ramp))
+        .is_some();
+    assert_eq!(has_ramp, !entry.stands.is_empty());
 
     for _ in 0..4 {
         hub.input(MenuInput::Backspace);
@@ -409,7 +411,7 @@ fn aerodrome_search_runway_end_and_spawn_mode_build_the_spawn() {
         .get(hub.menu.aerodrome())
         .map(|a| a.kind);
     assert_eq!(moon, Some(AerodromeKind::Tranquility));
-    assert_eq!(hub.menu.runway(), 0, "a new aerodrome resets the runway");
+    assert_eq!(hub.menu.runway(), 0);
     assert!(matches!(
         hub.click(WidgetId::SpawnHere),
         MenuOutcome::Command(MenuCommand::Spawn {
@@ -450,9 +452,9 @@ fn controls_tab_steps_presets_and_starts_rebinds() {
     let mut scheme = ControlScheme::new(VehicleClass::FixedWing);
     hub.input(MenuInput::Tab(HubTab::Controls));
     hub.status.controls.rows = scheme.axis_rows();
-    hub.status.controls.keys = crate::controls::KeyAction::ALL
+    hub.status.controls.keys = KeyAction::ALL
         .into_iter()
-        .map(|a| (a, crate::controls::key_label(scheme.keys().key_for(a))))
+        .map(|a| (a, key_label(scheme.keys().key_for(a))))
         .collect();
     let commands = [
         WidgetId::Preset(Step::Next),
@@ -460,16 +462,14 @@ fn controls_tab_steps_presets_and_starts_rebinds() {
         WidgetId::AxisInvert(Control::Pitch),
         WidgetId::Deadzone(Control::Roll, Step::Next),
         WidgetId::Expo(Control::Roll, Step::Prev),
-        WidgetId::KeyRebind(crate::controls::KeyAction::Brakes),
+        WidgetId::KeyRebind(KeyAction::Brakes),
     ];
     for id in commands {
         let MenuOutcome::Command(command) = hub.click(id) else {
             panic!("{id:?} issues a command");
         };
         match command {
-            MenuCommand::Preset(step) => {
-                scheme.step_preset(step == Step::Next);
-            }
+            MenuCommand::Preset(step) => _ = scheme.step_preset(step == Step::Next),
             MenuCommand::RebindAxis(c) => scheme.begin_capture(CaptureTarget::Axis(c)),
             MenuCommand::InvertAxis(c) => scheme.toggle_invert(c),
             MenuCommand::Deadzone(c, s) => scheme.step_deadzone(c, s == Step::Next),
@@ -481,7 +481,7 @@ fn controls_tab_steps_presets_and_starts_rebinds() {
     assert_eq!(scheme.preset(), ControlPreset::FixedWingMode2);
     assert_eq!(
         scheme.capture(),
-        Some(CaptureTarget::Key(crate::controls::KeyAction::Brakes))
+        Some(CaptureTarget::Key(KeyAction::Brakes))
     );
     assert!(scheme.capture_key(KeyCode::KeyN));
     hub.status.controls.capture = Some(CaptureTarget::Axis(Control::Yaw));

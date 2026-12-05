@@ -131,6 +131,17 @@ impl PilotDialedSelections {
         next
     }
 
+    /// Sets barometric QNH explicitly to `hpa`, clamped to [`MIN_BARO_HPA`]..=[`MAX_BARO_HPA`].
+    pub fn set_baro_hpa(&mut self, hpa: f64) -> f64 {
+        let next = if hpa.is_finite() {
+            ((hpa * 100.0).round() / 100.0).clamp(MIN_BARO_HPA, MAX_BARO_HPA)
+        } else {
+            STANDARD_QNH_HPA
+        };
+        self.baro_hpa = next;
+        next
+    }
+
     /// Resets barometric pressure to standard `1013.25 hPa` (`29.92 inHg`).
     pub fn set_baro_std(&mut self) -> f64 {
         self.baro_hpa = STANDARD_QNH_HPA;

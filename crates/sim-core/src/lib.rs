@@ -27,6 +27,7 @@ mod time;
 mod turbulence;
 mod virtual_camera;
 mod visual_harness;
+mod weather;
 
 pub use airframe::{AirframeLights, CanopyOpening, CockpitControls, FlapSelector, PropellerShaft};
 pub use block::{Block, BlockError};
@@ -90,4 +91,7 @@ pub use virtual_camera::{
 pub use visual_harness::{
     FusionEligibility, MapCell, NeesSummary, TwoTierConfig, TwoTierVisualHarness, VisualEstimate,
     VisualFix, VisualFrame, VisualHarnessError,
+};
+pub use weather::{
+    AntiIceControls, IcingBlock, IcingConfig, IcingEffects, IcingInput, IcingSnapshot,
 };

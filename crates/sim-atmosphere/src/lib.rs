@@ -26,9 +26,9 @@ mod vacuum;
 mod weather;
 mod world_bridge;
 
-pub use cloud::{ClearSky, CloudField, CloudKind, CloudSample};
+pub use cloud::{ClearSky, CloudField, CloudKind, CloudLayerSample, CloudSample};
 pub use composite::EarthCompositeAtmosphere;
-pub use content::{AtmosphereContent, ContentAtmosphere};
+pub use content::{AtmosphereContent, ContentAtmosphere, feed_f64s, feed_kind, feed_u64};
 pub use field::{
     AtmosphereError, AtmosphereField, AtmosphereSample, GeoidStandardAtmosphere, StandardAtmosphere,
 };
@@ -45,7 +45,10 @@ pub use rarefied::FlowRegime;
 pub use reentry::ReentryAtmosphere;
 pub use thermosphere::VleoThermosphereAtmosphere;
 pub use vacuum::{COSMIC_BACKGROUND_K, VacuumAtmosphere};
-pub use weather::{DEFAULT_VISIBILITY_M, WeatherState};
+pub use weather::{
+    CLEAR_RADAR_DBZ, DEFAULT_SEA_LEVEL_PRESSURE_PA, DEFAULT_VISIBILITY_M, IcingRegime,
+    PrecipitationKind, RunwaySurfaceCondition, WeatherState,
+};
 pub use world_bridge::{WorldAtmosphere, utc_to_decimal_year};
 pub use world_thermosphere::{
     ApHistory, Effect, GeomagneticActivity, NumberDensities, Switch, Switches, ThermosphereState,

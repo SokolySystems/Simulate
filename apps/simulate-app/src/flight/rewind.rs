@@ -17,9 +17,9 @@ use tracing::info;
 
 use super::Flight;
 use super::mode::Mode;
+use super::plant_block::PlantBlockSnapshot;
 use crate::error::AppSimError;
 use crate::sensor_bus::OnboardSensorBus;
-use crate::vehicles::PlantSnapshot;
 
 /// Simulated seconds between checkpoints.
 pub const CHECKPOINT_INTERVAL_S: f64 = 0.5;
@@ -38,7 +38,7 @@ const ACTIVE_MAX_CHECKPOINTS: usize = MAX_CHECKPOINTS;
 #[derive(Debug, Clone)]
 enum CheckpointState {
     Free {
-        plant: Box<TimelineCheckpoint<PlantSnapshot>>,
+        plant: Box<TimelineCheckpoint<PlantBlockSnapshot>>,
         latched: ControlInputs,
         universe: Box<UniverseCheckpoint>,
         panel: Box<CockpitInstrumentPanel>,

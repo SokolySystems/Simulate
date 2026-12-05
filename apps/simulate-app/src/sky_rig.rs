@@ -8,7 +8,7 @@ use sim_core::SimInstant;
 use sim_geo::BodyEllipsoid;
 use sim_maplibre::{CelestialDisc, CelestialEarthShadow, CelestialStar};
 use sim_navigate::{CelestialClock, CelestialFrame, ReferenceBody, SkyTimeMode, StarSkySample};
-use sim_render::EnvironmentFrame;
+use sim_render::{EnvironmentFrame, Fog};
 use sim_scenario::ScenarioProfile;
 
 use crate::environment::environment_frame;
@@ -147,7 +147,11 @@ impl SkyRig {
                 && observer_fixed_m.distance_squared(c.observer_fixed_m) < EPHEMERIS_MAX_MOVE_M2
         }) {
             return SkyFrame {
-                environment: environment_frame(&cached.frame, world_body),
+                environment: attach_weather(
+                    environment_frame(&cached.frame, world_body),
+                    flight,
+                    observer_fixed_m,
+                ),
                 bodies: Some(sky_bodies(&cached.frame, None)),
             };
         }
@@ -165,7 +169,11 @@ impl SkyRig {
             self.stars.extend(stars.iter().map(celestial_star));
         });
         let stars = refreshed.map(|()| self.stars.as_slice());
-        let environment = environment_frame(&frame, world_body);
+        let environment = attach_weather(
+            environment_frame(&frame, world_body),
+            flight,
+            observer_fixed_m,
+        );
         self.cached = Some(CachedSkyEval {
             mode: self.mode,
             body,
@@ -189,6 +197,22 @@ pub fn wall_clock_utc_s() -> f64 {
     web_time::SystemTime::now()
         .duration_since(web_time::UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64())
+}
+
+fn attach_weather(
+    mut env: EnvironmentFrame,
+    flight: &Flight,
+    observer_fixed_m: DVec3,
+) -> EnvironmentFrame {
+    let wx = flight.weather_render_frame(observer_fixed_m);
+    env.weather = wx;
+    if !wx.is_clear() && wx.visibility_m < 45_000.0 {
+        env.fog = Fog {
+            extinction_per_m: 3.912 / f64::from(wx.visibility_m.max(50.0)),
+            colour_linear: wx.fog_color_linear,
+        };
+    }
+    env
 }
 
 /// What the truth scene draws beyond the Sun, from the ephemeris frame.

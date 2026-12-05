@@ -5,6 +5,7 @@ use sim_scenario::ScenarioProfile;
 
 use super::{build_aviate_x500, step_aviate_x500};
 use crate::vehicles::{FreeFlightPlant, FreeFlightVehicle};
+use crate::weather_rig::SharedWeatherField;
 use crate::world_surface::WorldSurfaceHandle;
 
 fn signed_angle_diff_deg(a_deg: f64, b_deg: f64) -> f64 {
@@ -76,7 +77,8 @@ fn x500_forward_stick_accelerates_on_nose_and_stops_without_windup() {
     let heading_rad = rwy_22l_true_deg.to_radians();
     let origin_ecef = BodyEllipsoid::WGS84.geodetic_to_fixed(&origin);
     let frame = LocalFrame::at(&origin);
-    let mut rig = build_aviate_x500(origin, heading_rad).expect("x500 rig");
+    let wx = SharedWeatherField::default();
+    let mut rig = build_aviate_x500(origin, heading_rad, &wx).expect("x500 rig");
 
     let forward = ControlInputs {
         pitch: -1.0,

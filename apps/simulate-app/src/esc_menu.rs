@@ -37,27 +37,31 @@ pub enum HubTab {
     Scenarios,
     /// Control presets, live telemetry, and rebinding.
     Controls,
+    /// Live 4D atmosphere, weather presets, custom tuning, dead reckoning, and anti-ice.
+    Weather,
 }
 
 impl HubTab {
     /// Every tab in bar order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Flight,
         Self::Hangar,
         Self::World,
         Self::Scenarios,
         Self::Controls,
+        Self::Weather,
     ];
 
     /// Tab bar label.
     #[must_use]
     pub const fn title(self) -> &'static str {
         match self {
-            Self::Flight => "1 FLIGHT & TIMELINE",
-            Self::Hangar => "2 AIRCRAFT HANGAR",
-            Self::World => "3 WORLD & AERODROMES",
+            Self::Flight => "1 FLIGHT",
+            Self::Hangar => "2 HANGAR",
+            Self::World => "3 WORLD",
             Self::Scenarios => "4 SCENARIOS",
-            Self::Controls => "5 CONTROLS & PRESETS",
+            Self::Controls => "5 CONTROLS",
+            Self::Weather => "6 WEATHER",
         }
     }
 
@@ -399,7 +403,7 @@ impl EscMenu {
                 catalog.scenarios.len(),
                 view::SCENARIO_ROWS,
             ),
-            HubTab::Flight | HubTab::Controls => return,
+            HubTab::Flight | HubTab::Controls | HubTab::Weather => return,
         };
         let max = len.saturating_sub(visible);
         let moved = i64::try_from(*scroll).unwrap_or(0) + i64::from(rows);

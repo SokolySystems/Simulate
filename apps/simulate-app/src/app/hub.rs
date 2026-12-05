@@ -9,24 +9,24 @@ use tracing::info;
 use winit::event_loop::ActiveEventLoop;
 
 use super::FlightApp;
-use crate::controls::{
-    CONTROLS, CaptureTarget, ControlScheme, KeyAction, VehicleClass, control_value, key_label,
-};
+use crate::controls::{VehicleClass, control_value};
 use crate::esc_menu::view::TimelineScrub;
 use crate::esc_menu::{
-    AvionicsLayout, ControlsStatus, HubTab, HubView, MenuCommand, MenuOverlay, MenuStatus,
-    OverlayContent, RateChoice, SceneryMode, Step,
+    AvionicsLayout, HubTab, HubView, MenuCommand, MenuOverlay, MenuStatus, OverlayContent,
+    RateChoice, SceneryMode,
 };
 use crate::hangar::HangarRig;
 use crate::map_rig::{AvionicsPreset, ScenerySource};
 use crate::vehicles::FreeFlightVehicle;
 
+mod controls;
 mod globe;
 mod liveries;
 mod overlay_defaults;
 mod spawn;
 #[cfg(test)]
 mod tests;
+mod weather;
 
 /// Seconds the scenario takeover hint stays up after the pilot touches the controls.
 const HINT_HOLD_S: f64 = 4.0;
@@ -118,22 +118,6 @@ pub const fn trim_throttle(vehicle: FreeFlightVehicle, on_ground: bool) -> f64 {
     }
 }
 
-fn controls_status(scheme: &ControlScheme) -> ControlsStatus {
-    ControlsStatus {
-        preset: scheme.preset(),
-        automatic: scheme.is_automatic(),
-        rows: scheme.axis_rows(),
-        keys: KeyAction::ALL
-            .into_iter()
-            .map(|action| (action, key_label(scheme.keys().key_for(action))))
-            .collect(),
-        capture: scheme.capture(),
-        live: scheme.live(),
-        source: scheme.source(),
-        controller: scheme.controller().map(str::to_owned),
-    }
-}
-
 impl FlightApp {
     /// Trims the throttle for the free-flight spawn just made and follows its control class.
     /// Gives the cockpit the flown airframe's default overlays when the airframe
@@ -183,8 +167,10 @@ impl FlightApp {
                 .and_then(|r| r.maps())
                 .and_then(|m| m.last_sensor_stamp())
                 .map(|stamp| {
-                    let since = stamp.instant.duration_since(sim_core::SimInstant::START);
-                    since.as_seconds()
+                    stamp
+                        .instant
+                        .duration_since(sim_core::SimInstant::START)
+                        .as_seconds()
                 }),
             scenario: profile
                 .map_or("FREE FLIGHT", sim_scenario::ScenarioProfile::title)
@@ -205,7 +191,8 @@ impl FlightApp {
             active_livery_index,
             active_livery_name,
             npc_count: self.flight.npc_count(),
-            controls: controls_status(&self.controls),
+            controls: controls::controls_status(&self.controls),
+            weather: self.flight.weather_status(),
         }
     }
 
@@ -340,7 +327,11 @@ impl FlightApp {
                 self.select(event_loop, profile);
                 return true;
             }
-            other => self.apply_control_command(other),
+            other => {
+                if !self.apply_weather_command(other) {
+                    self.apply_control_command(other);
+                }
+            }
         }
         false
     }
@@ -366,30 +357,6 @@ impl FlightApp {
             Ok(false) => {}
             Err(err) => self.fail(event_loop, "scrubbing the rewind timeline failed", &err),
         }
-    }
-
-    fn apply_control_command(&mut self, command: MenuCommand) {
-        let forward = |step: Step| step == Step::Next;
-        match command {
-            MenuCommand::Preset(step) => {
-                let preset = self.controls.step_preset(forward(step));
-                info!(preset = preset.title(), "selected control preset");
-            }
-            MenuCommand::PresetAuto => self.controls.reset_automatic(),
-            MenuCommand::RebindAxis(control) => {
-                self.controls.begin_capture(CaptureTarget::Axis(control))
-            }
-            MenuCommand::InvertAxis(control) => self.controls.toggle_invert(control),
-            MenuCommand::Deadzone(control, step) => {
-                self.controls.step_deadzone(control, forward(step))
-            }
-            MenuCommand::Expo(control, step) => self.controls.step_expo(control, forward(step)),
-            MenuCommand::RebindKey(action) => {
-                self.controls.begin_capture(CaptureTarget::Key(action))
-            }
-            _ => {}
-        }
-        debug_assert!(CONTROLS.len() == 4);
     }
 
     fn set_rate(&mut self, scale: SimTimeScale) {

@@ -72,6 +72,12 @@ pub enum CockpitAction {
     BaroUp,
     /// `\`: reset altimeter baro QNH to standard `1013.25 hPa`.
     BaroStd,
+    /// `;`: cycle weather presets (`Clear ISA` → `Fair Cumulus` → ... → `Thunderstorm`).
+    CycleWeatherPreset,
+    /// `'`: synchronize barometric altimeter setting to local sea-level QNH.
+    SyncBaroQnh,
+    /// `` ` ``: toggle all aircraft anti-ice systems (pitot heat, carb heat, de-ice).
+    ToggleAntiIce,
 }
 
 /// What a number key picks: a scripted scenario (`1`–`8`), or `None` (`0`) for free flight.
@@ -135,6 +141,9 @@ pub fn cockpit_action(event: &KeyEvent) -> Option<CockpitAction> {
         KeyCode::Minus => Some(CockpitAction::BaroDown),
         KeyCode::Equal => Some(CockpitAction::BaroUp),
         KeyCode::Backslash => Some(CockpitAction::BaroStd),
+        KeyCode::Semicolon => Some(CockpitAction::CycleWeatherPreset),
+        KeyCode::Quote => Some(CockpitAction::SyncBaroQnh),
+        KeyCode::Backquote => Some(CockpitAction::ToggleAntiIce),
         _ => None,
     }
 }
@@ -201,7 +210,10 @@ pub fn apply_aircraft_system_action(action: CockpitAction, flight: &mut Flight) 
         | CockpitAction::SyncHeadingBug
         | CockpitAction::BaroDown
         | CockpitAction::BaroUp
-        | CockpitAction::BaroStd => {}
+        | CockpitAction::BaroStd
+        | CockpitAction::CycleWeatherPreset
+        | CockpitAction::SyncBaroQnh
+        | CockpitAction::ToggleAntiIce => {}
     });
 }
 

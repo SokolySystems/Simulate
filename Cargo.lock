@@ -5827,6 +5827,7 @@ dependencies = [
  "sim-indicate",
  "sim-p38g",
  "sim-pack",
+ "sim-render",
  "sim-scenery",
  "thiserror 2.0.21",
  "tokio",
@@ -6115,6 +6116,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-weather"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "libm",
+ "mbd-core",
+ "serde",
+ "serde_json",
+ "sim-atmosphere",
+ "sim-geo",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "sim-xil"
 version = "0.1.0"
 dependencies = [
@@ -6205,6 +6220,7 @@ dependencies = [
  "sim-scenery",
  "sim-spacetime",
  "sim-universe",
+ "sim-weather",
  "syspack",
  "thiserror 2.0.21",
  "tracing",

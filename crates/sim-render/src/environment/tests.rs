@@ -130,3 +130,15 @@ fn the_day_sky_darkens_with_height_and_is_black_from_orbit() {
         "below datum is surface sky"
     );
 }
+
+#[test]
+fn weather_render_frame_clear_bypass_and_overcast_dimming() {
+    assert!(WeatherRenderFrame::CLEAR.is_clear());
+    let (mut frame, eye) = sun_at(45.0);
+    let clear_sky = frame.sky_linear_rgb_at(eye);
+    frame.weather.cloud_count = 1;
+    frame.weather.overcast_ambient_dim = 1.0;
+    assert!(!frame.weather.is_clear());
+    let overcast_sky = frame.sky_linear_rgb_at(eye);
+    assert!(overcast_sky[2] < clear_sky[2] * 0.6);
+}

@@ -74,6 +74,51 @@ impl AtmosphereSample {
         gas.sound_speed_m_s = self.speed_of_sound_m_s;
         gas
     }
+
+    /// Standard ICAO pressure altitude corresponding to [`Self::pressure_pa`], metres.
+    #[must_use]
+    pub fn pressure_altitude_m(&self) -> f64 {
+        const P0: f64 = 101_325.0;
+        const T0: f64 = 288.15;
+        const L: f64 = 0.0065;
+        const EXP: f64 = 0.190_263_236_5;
+        const P_TROP: f64 = 22_632.06;
+        const SCALE_STRAT_M: f64 = 6_341.62;
+        if !self.pressure_pa.is_finite() || self.pressure_pa <= 0.0 {
+            return 0.0;
+        }
+        if self.pressure_pa >= P_TROP {
+            (T0 / L) * (1.0 - (self.pressure_pa / P0).powf(EXP))
+        } else {
+            11_000.0 - SCALE_STRAT_M * (self.pressure_pa / P_TROP).ln()
+        }
+    }
+
+    /// Standard ICAO density altitude corresponding to [`Self::density_kg_m3`], metres.
+    #[must_use]
+    pub fn density_altitude_m(&self) -> f64 {
+        const RHO0: f64 = 1.225;
+        const T0: f64 = 288.15;
+        const L: f64 = 0.0065;
+        const EXP: f64 = 0.234_969_135;
+        const RHO_TROP: f64 = 0.363_918;
+        const SCALE_STRAT_M: f64 = 6_341.62;
+        if !self.density_kg_m3.is_finite() || self.density_kg_m3 <= 0.0 {
+            return 0.0;
+        }
+        if self.density_kg_m3 >= RHO_TROP {
+            (T0 / L) * (1.0 - (self.density_kg_m3 / RHO0).powf(EXP))
+        } else {
+            11_000.0 - SCALE_STRAT_M * (self.density_kg_m3 / RHO_TROP).ln()
+        }
+    }
+
+    /// Temperature deviation from ICAO ISA at orthometric altitude `msl_m`, kelvin.
+    #[must_use]
+    pub fn isa_deviation_k(&self, msl_m: f64) -> f64 {
+        isa_at_geopotential(geometric_to_geopotential_m(msl_m))
+            .map_or(0.0, |isa| self.temperature_k - isa.temperature_k)
+    }
 }
 
 /// A 4D atmosphere: the one place the flight model and the renderer read air

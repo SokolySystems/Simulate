@@ -13,8 +13,8 @@ use sim_atmosphere::AtmosphereField;
 use sim_aviate::{DirectActuatorCmd, direct_fixed_wing_controls};
 use sim_bodies::{BodyDescriptor, BodyFields};
 use sim_core::{
-    Block, ControlInputs, EngineStartMode, JsbsimFdmBlock, JsbsimFdmConfig, JsbsimFdmSnapshot,
-    KinematicInput, SystemControls, TickSpan, VehicleState,
+    Block, ControlInputs, EngineStartMode, IcingEffects, JsbsimFdmBlock, JsbsimFdmConfig,
+    JsbsimFdmSnapshot, KinematicInput, SystemControls, TickSpan, VehicleState,
 };
 use sim_devices::SensedTruth;
 use sim_geo::{BodyEllipsoid, Geodetic, UtcTime, ecef_to_geodetic};
@@ -78,6 +78,8 @@ pub struct C172Airframe {
     /// Whether the autopilot's servos are clutched to the controls.
     servos_engaged: bool,
     specific_force_body_m_s2: DVec3,
+    turbulence_ned_m_s: DVec3,
+    icing: IcingEffects,
 }
 
 /// What changes as a [`C172Airframe`] flies. The air field and the trim it started with
@@ -89,6 +91,8 @@ pub struct C172AirframeSnapshot {
     pilot: ControlInputs,
     servos_engaged: bool,
     specific_force_body_m_s2: DVec3,
+    turbulence_ned_m_s: DVec3,
+    icing: IcingEffects,
 }
 
 impl C172Airframe {
@@ -146,6 +150,8 @@ impl C172Airframe {
             pilot: trim,
             servos_engaged: true,
             specific_force_body_m_s2: level,
+            turbulence_ned_m_s: DVec3::ZERO,
+            icing: IcingEffects::NONE,
         })
     }
 
@@ -177,6 +183,8 @@ impl C172Airframe {
             pilot: held,
             servos_engaged: true,
             specific_force_body_m_s2: steady,
+            turbulence_ned_m_s: DVec3::ZERO,
+            icing: IcingEffects::NONE,
         })
     }
 
@@ -223,6 +231,16 @@ impl C172Airframe {
         self.fdm.set_system_controls(controls);
     }
 
+    /// Sets instantaneous Dryden turbulence and accumulated icing effects applied to JSBSim.
+    pub const fn set_turbulence_and_icing(
+        &mut self,
+        turbulence_ned_m_s: DVec3,
+        icing: IcingEffects,
+    ) {
+        self.turbulence_ned_m_s = turbulence_ned_m_s;
+        self.icing = icing;
+    }
+
     /// The JSBSim flight model, to read its articulation and systems.
     pub const fn fdm(&self) -> &JsbsimFdmBlock {
         &self.fdm
@@ -256,6 +274,8 @@ impl Airframe for C172Airframe {
             pilot,
             servos_engaged,
             specific_force_body_m_s2,
+            turbulence_ned_m_s,
+            icing,
         } = self;
         C172AirframeSnapshot {
             fdm: fdm.snapshot(),
@@ -263,6 +283,8 @@ impl Airframe for C172Airframe {
             pilot: *pilot,
             servos_engaged: *servos_engaged,
             specific_force_body_m_s2: *specific_force_body_m_s2,
+            turbulence_ned_m_s: *turbulence_ned_m_s,
+            icing: *icing,
         }
     }
 
@@ -274,6 +296,8 @@ impl Airframe for C172Airframe {
         self.pilot = snapshot.pilot;
         self.servos_engaged = snapshot.servos_engaged;
         self.specific_force_body_m_s2 = snapshot.specific_force_body_m_s2;
+        self.turbulence_ned_m_s = snapshot.turbulence_ned_m_s;
+        self.icing = snapshot.icing;
         Ok(())
     }
 
@@ -314,7 +338,13 @@ impl Airframe for C172Airframe {
             self.pilot
         };
         let before = self.fdm.output();
-        set_wind(&mut self.fdm, &self.air, self.utc)?;
+        apply_air_weather(
+            &mut self.fdm,
+            &self.air,
+            self.utc,
+            self.turbulence_ned_m_s,
+            &self.icing,
+        )?;
         self.fdm
             .step(&KinematicInput { controls })
             .map_err(|e| ChainError::Plant(Box::new(e)))?;
@@ -330,10 +360,20 @@ impl Airframe for C172Airframe {
     }
 }
 
-/// Gives `fdm` the wind of `air` where the aeroplane is at `utc`.
+/// Gives `fdm` the atmospheric properties and wind of `air` where the aeroplane is at `utc`.
 fn set_wind(fdm: &mut JsbsimFdmBlock, air: &SharedAir, utc: UtcTime) -> Result<(), ChainError> {
+    apply_air_weather(fdm, air, utc, DVec3::ZERO, &IcingEffects::NONE)
+}
+
+fn apply_air_weather(
+    fdm: &mut JsbsimFdmBlock,
+    air: &SharedAir,
+    utc: UtcTime,
+    turb_ned_m_s: DVec3,
+    icing: &IcingEffects,
+) -> Result<(), ChainError> {
     let position = ecef_to_geodetic(fdm.output().position_ecef);
     let sample = air.sample(&position, utc).map_err(ChainError::Air)?;
-    fdm.set_wind_ned_m_s(sample.wind_ned_m_s)
+    fdm.apply_weather(&sample, turb_ned_m_s, icing)
         .map_err(|e| ChainError::Plant(Box::new(e)))
 }

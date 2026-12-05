@@ -31,6 +31,7 @@ mod sky_rig;
 mod supervisor_rig;
 mod telemetry;
 mod vehicles;
+mod weather_rig;
 mod world_surface;
 
 #[cfg(test)]

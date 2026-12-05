@@ -18,12 +18,13 @@ mod scenario_tab;
 mod status;
 #[cfg(test)]
 mod tests;
+mod weather_tab;
 mod widget_id;
 mod world_tab;
 
 pub use palette::Palette;
-pub use status::{ControlsStatus, MenuStatus};
-pub use widget_id::{MenuCommand, TimelineScrub, WidgetIcon, WidgetId};
+pub use status::{ControlsStatus, MenuStatus, WeatherStatus};
+pub use widget_id::{MenuCommand, TimelineScrub, WeatherParamId, WidgetIcon, WidgetId};
 
 /// Logical height of the design frame on landscape windows.
 const DESIGN_HEIGHT: f32 = 760.0;
@@ -184,6 +185,7 @@ impl HubView {
             HubTab::World => world_tab::build(&mut view, menu, catalog, content),
             HubTab::Scenarios => scenario_tab::build(&mut view, menu, catalog, status, content),
             HubTab::Controls => controls_tab::build(&mut view, status, content),
+            HubTab::Weather => weather_tab::build(&mut view, status, content),
         }
         view
     }
@@ -243,7 +245,7 @@ impl HubView {
             10.0,
             HAlign::Center,
             Palette::HINT,
-            "ESC RESUME   TAB/F1-F5 TABS   ARROWS MOVE   ENTER SELECT   CMD-Q QUIT",
+            "ESC RESUME   TAB/F1-F6 TABS   ARROWS MOVE   ENTER SELECT   CMD-Q QUIT",
         );
     }
 

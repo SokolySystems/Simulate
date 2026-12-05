@@ -176,7 +176,8 @@ impl AeroInputs for FlightEnvironment<'_> {
             .atmosphere
             .sample(&geodetic, self.utc.advanced_by(time_s))
             .map_err(EnvironmentError::new)?;
-        let wind_fixed = LocalFrame::at(&geodetic).ned_to_ecef() * air.wind_ned_m_s;
+        let wind_fixed =
+            LocalFrame::at(&geodetic).ned_to_ecef() * (air.wind_ned_m_s + air.weather.gust_ned_m_s);
         Ok(AirSample {
             ambient: air.ambient_gas(),
             wind_world_m_s: self.carried(position_world_m) + turn.transpose() * wind_fixed,
