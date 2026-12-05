@@ -9,7 +9,8 @@ use sim_core::VehicleState;
 use sim_devices::SensorSuite;
 use sim_flight_chain::{
     C172Setup, ChainRoute, HoldingTurn, OwnshipFeed, RouteFix, SharedAir, TerminalHoldingPattern,
-    VehicleClass, VehicleId, c172_board_variant, c172_pilotage_airframe, c172_sensor_suite_with,
+    VehicleClass, VehicleId, c172_board_variant_boxed, c172_pilotage_airframe,
+    c172_sensor_suite_with,
 };
 use sim_geo::{Geodetic, UtcTime};
 use sim_navigate::trial::{TrialRequest, parse_utc};
@@ -66,7 +67,7 @@ fn serde_json_digest_input(spec: &ChainTrialSpec) -> Result<Vec<u8>, ChainTrialE
 pub(super) fn chain(
     spec: &ChainTrialSpec,
     resolved: &Resolved,
-) -> Result<C172Chain, ChainTrialError> {
+) -> Result<Box<C172Chain>, ChainTrialError> {
     let true_m_s = true_airspeed_m_s(spec.start.indicated_m_s, &resolved.start, resolved.utc)?;
     let decimal_year = 1970.0 + resolved.utc.unix_seconds() / SECONDS_PER_YEAR;
     let seed = resolved.request.seeds.imu;
@@ -85,7 +86,7 @@ pub(super) fn chain(
     // the air the navigation trial's devices sense and its navigators read
     // their altimeters in.
     let air = SharedAir::new(GeoidStandardAtmosphere::new());
-    let board = c172_board_variant(spec.variant.flight_variant(), &setup, &suite, air)?;
+    let board = c172_board_variant_boxed(spec.variant.flight_variant(), &setup, &suite, air)?;
     let fixes = if spec.planned_legs.is_empty() {
         resolved
             .request
@@ -118,7 +119,7 @@ pub(super) fn chain(
         utc: resolved.utc,
         terminal_hold: terminal_hold(spec.hold)?,
     };
-    Ok(C172Chain::new(board, &route)?)
+    Ok(C172Chain::new_boxed(board, &route)?)
 }
 
 /// The hold the mission flies at its last fix: the spec's, or Pilotage's

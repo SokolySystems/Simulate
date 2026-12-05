@@ -455,7 +455,7 @@ struct PadFplAndGcsSheet: View {
                 }
             }
             .sheet(item: $editedNavLogWaypointItem) { item in
-                PadWaypointRouteEditSheet(controller: controller, waypointIndex: item.index)
+                PadWaypointRouteEditSheet(controller: controller, waypointId: item.waypointId)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }
@@ -684,7 +684,7 @@ struct PadFplAndGcsSheet: View {
                     }
 
                     Button {
-                        editedNavLogWaypointItem = EditedRouteWaypointItem(index: idx)
+                        editedNavLogWaypointItem = EditedRouteWaypointItem(waypointId: wp.id)
                     } label: {
                         HStack(spacing: 4) {
                             if !altLabel.isEmpty {
@@ -726,7 +726,7 @@ struct PadFplAndGcsSheet: View {
                     }
 
                     Button(isActive ? "ACTIVE" : "DTO") {
-                        controller.activateDirectTo(index: idx)
+                        controller.activateDirectTo(waypointId: wp.id)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.mini)

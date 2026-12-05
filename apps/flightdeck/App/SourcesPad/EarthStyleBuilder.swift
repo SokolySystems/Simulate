@@ -51,7 +51,6 @@ enum EarthStyleBuilder {
         resolvedPacks: ResolvedAeroPackSet,
         referenceUtcOverride: Date? = nil,
         runwaysGeoJson: String,
-        routeGeoJson: String,
         trafficGeoJson: String = emptyFeatureCollection,
         aeroNavGeoJson: String = emptyFeatureCollection,
         airportBeaconsGeoJson: String = emptyFeatureCollection,
@@ -77,7 +76,6 @@ enum EarthStyleBuilder {
             resolvedPacks: resolvedPacks,
             referenceUtcOverride: referenceUtcOverride,
             runwaysGeoJson: runwaysGeoJson,
-            routeGeoJson: routeGeoJson,
             trafficGeoJson: trafficGeoJson,
             aeroNavGeoJson: aeroNavGeoJson,
             airportBeaconsGeoJson: airportBeaconsGeoJson,
@@ -128,7 +126,6 @@ enum EarthStyleBuilder {
         resolvedPacks: ResolvedAeroPackSet,
         referenceUtcOverride: Date?,
         runwaysGeoJson: String,
-        routeGeoJson: String,
         trafficGeoJson: String,
         aeroNavGeoJson: String,
         airportBeaconsGeoJson: String,
@@ -199,7 +196,7 @@ enum EarthStyleBuilder {
             AeroChartTileProxy.shared.configureBundledFontsDirectory(fontsUrl)
         }
 
-        let desiredMaxZoom = (config.baseSurface == .aeronautical && !opaquePaperChart) ? 14 : 7
+        let desiredMaxZoom = opaquePaperChart ? 5 : (config.baseSurface == .aeronautical ? 14 : 7)
         let omtMaxZoom = AeroChartTileProxy.shared.isNetworkReachable
             ? desiredMaxZoom
             : min(desiredMaxZoom, AeroChartTileProxy.shared.maxAvailableOfflineBasemapZoom())
@@ -238,7 +235,7 @@ enum EarthStyleBuilder {
                 sources["vfr_sectional"] = [
                     "type": "raster",
                     "url": manifestUrl,
-                    "tileSize": 512,
+                    "tileSize": 256,
                 ]
             }
             if let tacPack = resolvedPacks.vfrTerminal {
@@ -279,18 +276,7 @@ enum EarthStyleBuilder {
             "data": rwyObj,
         ]
 
-        let effectiveRouteJson = (config.runwaysAndRoute && config.fplRouteOverlay)
-            ? routeGeoJson
-            : emptyFeatureCollection
-        let routeObj = (effectiveRouteJson.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) })
-            ?? ["type": "FeatureCollection", "features": []]
-        sources["flight_plan_route"] = [
-            "type": "geojson",
-            "maxzoom": 16,
-            "buffer": 128,
-            "data": routeObj,
-        ]
-
+        // Route polylines and waypoint markers render via native non-tiled GPU tracks (`OVERLAY_PASS`).
         // Traffic and ownship overlays are rendered synchronously at 60 Hz by `PadSvsTrafficOverlay`.
         let effectiveAeroNavJson = (config.aeroNavOverlay && resolvedPacks.waypoints != nil)
             ? aeroNavGeoJson
@@ -345,12 +331,9 @@ enum EarthStyleBuilder {
         for pack: InstalledAeroPack,
         terrain3D: Bool
     ) -> [String: Any] {
-        // 2D direct Retina (`terrain3D == false`): `tileSize: 128` maps `256px` chart tiles at `128 CSS pt`
-        // (exact 1:1 physical Retina pixels on 2x iPadOS displays: loads `z10` at `z~7.9`, `z11` at `8.5`,
-        // full native `z12` at `9.5+` directly to framebuffer without a terrain drape intermediate).
-        // 3D terrain drape (`terrain3D == true`): `tileSize: 512` selects `4x4 = 16` `256px` tiles matching
-        // each `1024x1024` terrain drape texture 1:1 at `z_terrain + 2` without overflowing drape/flight budgets.
-        let tileSize = terrain3D ? 512 : 128
+        // Use `tileSize: 128` across both 2D and 3D terrain drape so 256px chart tiles match
+        // 1:1 physical Retina pixels on 2x iPadOS displays and stay sharp when zoomed or pitched.
+        let tileSize = 128
         if let templateUrl = AeroChartTileProxy.shared.tileTemplateUrl(
             for: pack.authority,
             effectiveDate: pack.effectiveDate,
@@ -450,7 +433,9 @@ enum EarthStyleBuilder {
                 "paint": [
                     "hillshade-shadow-color": isAeroDark ? "#070c14" : "#1a2430",
                     "hillshade-highlight-color": isAeroDark ? "#2c3a4d" : "#fffdf5",
-                    "hillshade-exaggeration": config.baseSurface == .terrain ? 0.55 : (isAeroDark ? 0.22 : 0.25),
+                    "hillshade-exaggeration": config.baseSurface == .terrain
+                        ? 0.55
+                        : (opaquePaperChart && config.terrain3D ? 0.16 : (isAeroDark ? 0.22 : 0.25)),
                 ],
             ])
         }
@@ -577,18 +562,7 @@ enum EarthStyleBuilder {
                 suppressRedundantSurface: hasAeroWaypoints
             ))
         }
-        if config.runwaysAndRoute && config.fplRouteOverlay {
-            out.append(contentsOf: buildRouteLegStyleLayers(
-                sourceName: "flight_plan_route",
-                onPaperChart: chartRendered,
-                scaleProfile: scaleProfile
-            ))
-            out.append(contentsOf: buildRouteWaypointHighlightLayers(
-                sourceName: "flight_plan_route",
-                onPaperChart: chartRendered,
-                scaleProfile: scaleProfile
-            ))
-        }
+        // Non-tiled GPU tracks (`maplibre_visionos_set_tracks`) draw in `OVERLAY_PASS` strictly below symbol layers.
         if hasAeroWaypoints {
             out.append(contentsOf: buildPhysicalBeaconStyleLayers(
                 onPaperChart: chartRendered,
@@ -1773,6 +1747,19 @@ enum EarthStyleBuilder {
                 ],
             ],
             [
+                "id": "flight-plan-waypoint-flyover",
+                "type": "circle",
+                "source": sourceName,
+                "filter": ["all", ["==", ["get", "kind"], "waypoint"], ["==", ["get", "is_fly_over"], true]],
+                "paint": [
+                    "circle-radius": 9.2 * adaptive,
+                    "circle-color": "rgba(11, 13, 17, 0.0)",
+                    "circle-stroke-width": 1.7 * adaptive,
+                    "circle-stroke-color": futureColor,
+                    "circle-stroke-opacity": 0.9,
+                ],
+            ],
+            [
                 "id": "flight-plan-waypoint-active",
                 "type": "circle",
                 "source": sourceName,
@@ -1951,7 +1938,7 @@ enum EarthStyleBuilder {
 
     static func buildPlanetaryStyleJson(
         for body: CelestialBody,
-        routeGeoJson: String = "",
+        routeGeoJson _: String = "",
         aeroNavGeoJson: String = emptyFeatureCollection,
         scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default
     ) -> String {
@@ -2032,20 +2019,12 @@ enum EarthStyleBuilder {
             }
         }
 
-        let routeObj = (routeGeoJson.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) })
-            ?? ["type": "FeatureCollection", "features": []]
         let aeroNavObj = (aeroNavGeoJson.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) })
             ?? ["type": "FeatureCollection", "features": []]
         let sources: [String: Any] = [
             "planetary_features": [
                 "type": "geojson",
                 "data": ["type": "FeatureCollection", "features": features],
-            ],
-            "flight_plan_route": [
-                "type": "geojson",
-                "maxzoom": 16,
-                "buffer": 128,
-                "data": routeObj,
             ],
             "aero_nav_points": [
                 "type": "geojson",
@@ -2080,16 +2059,6 @@ enum EarthStyleBuilder {
                 ],
             ],
         ]
-        layers.append(contentsOf: buildRouteLegStyleLayers(
-            sourceName: "flight_plan_route",
-            onPaperChart: false,
-            scaleProfile: scaleProfile
-        ))
-        layers.append(contentsOf: buildRouteWaypointHighlightLayers(
-            sourceName: "flight_plan_route",
-            onPaperChart: false,
-            scaleProfile: scaleProfile
-        ))
         layers.append(contentsOf: buildAeroNavStratifiedLayers(
             sourceName: "aero_nav_points",
             sourceLayer: nil,

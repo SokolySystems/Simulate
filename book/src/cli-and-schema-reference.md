@@ -33,6 +33,8 @@ Arguments are parsed by hand in `apps/ironbird/src/cli.rs`. There is no `--help`
 | `--ace-vehicle <PATH>` | `None` | The `ace-rs` vehicle.json the `--package-dir` package was exported from (required for `--mode ace-bridge`). |
 | `--export-syspack <DIR>` | `None` | Writes a complete SHA-256-verified `syspack` directory with synthesized `performance/airspeed_envelope.json` (`--mode ace-bridge`). |
 | `--report-out <PATH>` | `None` | Writes the Markdown calibration, sensitivity, design-estimation, trade-study, or `ace-rs` co-design report to `<PATH>`. |
+| `--feedback-json <PATH>` | `None` | Writes the structured JSON `AceFeedbackReport` for `--mode ace-bridge` to `<PATH>`. |
+| `--vtk-out <PATH>` | `None` | Writes a VTK PolyData (`.vtp`) trajectory/envelope export to `<PATH>`. |
 | `--sensitivity` | `false` | Appends finite-difference Jacobian & damped Gauss-Newton parameter identification (`calibrate-*` modes). |
 | `--duration-s <F64>` | `10.0` | Simulated flight duration in seconds (`tier0-*` and Tier-2 modes). |
 | `--bind <ADDR:PORT>` | `127.0.0.1:4560` | Local socket bind address for Tier-2 modes (the servo listen port for `betaflight-udp`, normally `127.0.0.1:9002`). |

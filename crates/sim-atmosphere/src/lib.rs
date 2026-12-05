@@ -11,34 +11,41 @@
 //! [`CloudField`] is the weather-map input a volumetric cloud raymarcher reads.
 
 mod cloud;
+mod composite;
 mod content;
 mod field;
 mod full_column;
 mod isa;
 mod mars;
 mod nrlmsise00;
+mod planetary;
 mod rarefied;
 mod reentry;
 mod thermosphere;
 mod vacuum;
+mod weather;
 mod world_bridge;
 
 pub use cloud::{ClearSky, CloudField, CloudKind, CloudSample};
-pub use content::AtmosphereContent;
+pub use composite::EarthCompositeAtmosphere;
+pub use content::{AtmosphereContent, ContentAtmosphere};
 pub use field::{
     AtmosphereError, AtmosphereField, AtmosphereSample, GeoidStandardAtmosphere, StandardAtmosphere,
 };
 pub use full_column::FullColumnAtmosphere;
 pub use isa::{IsaState, geometric_to_geopotential_m, isa_at_geopotential};
 pub use mars::{
-    MARS_GAMMA, MARS_GAS_CONSTANT_J_KG_K, MarsAtmosphere, mars_geometric_to_geopotential_m,
+    MARS_GAMMA, MARS_GAS_CONSTANT_J_KG_K, MarsAtmosphere, MarsClimate, MarsDustScenario,
+    mars_geometric_to_geopotential_m,
 };
 pub use mbd_core::{AmbientGas, GasComposition, GasSpecies};
 pub use nrlmsise00::{Nrlmsise00Activity, Nrlmsise00Atmosphere};
+pub use planetary::{TitanAtmosphere, VenusAtmosphere};
 pub use rarefied::FlowRegime;
 pub use reentry::ReentryAtmosphere;
 pub use thermosphere::VleoThermosphereAtmosphere;
 pub use vacuum::{COSMIC_BACKGROUND_K, VacuumAtmosphere};
+pub use weather::{DEFAULT_VISIBILITY_M, WeatherState};
 pub use world_bridge::{WorldAtmosphere, utc_to_decimal_year};
 pub use world_thermosphere::{
     ApHistory, Effect, GeomagneticActivity, NumberDensities, Switch, Switches, ThermosphereState,

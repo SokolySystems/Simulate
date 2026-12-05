@@ -3,8 +3,8 @@ import FlightDeckKit
 
 /// Identifiable selection wrapper for opening `PadWaypointRouteEditSheet` from NavLog rows or route chips.
 struct EditedRouteWaypointItem: Identifiable {
-    let id = UUID()
-    let index: Int
+    let waypointId: UUID
+    var id: UUID { waypointId }
 }
 
 /// Liquid Glass inspector/editor for a flight-plan waypoint's **Altitude Constraint**,
@@ -22,7 +22,7 @@ struct PadWaypointRouteEditSheet: View {
     }
 
     @Bindable var controller: FlightDeckController
-    let waypointIndex: Int
+    let waypointId: UUID
     @Environment(\.dismiss) private var dismiss
 
     @State private var altMode: AltMode = .none
@@ -34,10 +34,7 @@ struct PadWaypointRouteEditSheet: View {
     @State private var selectedKind: WaypointKind = .coordinate
 
     private var currentWaypoint: FlightPlanWaypoint? {
-        guard waypointIndex >= 0, waypointIndex < controller.flightPlanWaypoints.count else {
-            return nil
-        }
-        return controller.flightPlanWaypoints[waypointIndex]
+        controller.flightPlanWaypoints.first(where: { $0.id == waypointId })
     }
 
     private var isCustomEditable: Bool {
@@ -346,7 +343,7 @@ struct PadWaypointRouteEditSheet: View {
 
     private func commitChanges() {
         controller.updateFlightPlanWaypoint(
-            at: waypointIndex,
+            id: waypointId,
             altitudeConstraint: builtConstraint,
             turnType: turnType,
             turnDirection: turnDirection,

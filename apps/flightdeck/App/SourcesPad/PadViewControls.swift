@@ -131,14 +131,16 @@ struct PadViewControlsCluster: View {
             pillDivider
 
             Button {
-                if is3DPitched {
-                    orbit.pitchDeg = 0.0
-                    orbit.globePose = nil
-                } else {
-                    orbit.zoom = max(orbit.zoom, 6.5)
-                    orbit.pitchDeg = 58.0
-                    orbit.globePose = nil
-                }
+                let targetPitch = is3DPitched ? 0.0 : 58.0
+                let targetZoom = is3DPitched ? orbit.zoom : max(orbit.zoom, 6.5)
+                NotificationCenter.default.post(
+                    name: .flightDeckAnimatePitch,
+                    object: nil,
+                    userInfo: [
+                        "pitchDeg": targetPitch,
+                        "zoom": targetZoom,
+                    ]
+                )
             } label: {
                 Text(is3DPitched ? "3D" : "2D")
                     .font(.system(size: 13, weight: .heavy, design: .monospaced))

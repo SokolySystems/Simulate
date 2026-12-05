@@ -10,7 +10,7 @@ use sim_geo::{Geodetic, UtcTime};
 use crate::content::{feed_f64s, feed_kind};
 use crate::{
     AtmosphereContent, AtmosphereError, AtmosphereField, AtmosphereSample, COSMIC_BACKGROUND_K,
-    ReentryAtmosphere, VacuumAtmosphere,
+    ReentryAtmosphere, VacuumAtmosphere, WeatherState,
 };
 
 #[cfg(test)]
@@ -140,6 +140,7 @@ fn bates_walker_sample(height_m: f64, f107_sfu: f64) -> AtmosphereSample {
         speed_of_sound_m_s: rem * gas.sound_speed_m_s,
         wind_ned_m_s: DVec3::ZERO,
         composition: gas.composition,
+        weather: WeatherState::CLEAR,
     }
 }
 

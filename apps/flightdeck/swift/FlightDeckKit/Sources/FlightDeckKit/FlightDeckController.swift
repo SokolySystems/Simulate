@@ -241,10 +241,14 @@ public final class FlightDeckController {
     public private(set) var latestFrame: FlightDeckFrame?
     /// Active KML / GPX preview state and track polyline.
     public private(set) var kmlPlayback: TrackPlaybackState = TrackPlaybackState()
-    /// Active EFB / GCS flight plan waypoints (`FPL`).
+    /// Authoritative state-machine model for the active Flight Plan (`FPL`).
+    public internal(set) var flightPlanState: FlightPlanState = FlightPlanState()
+    /// Active EFB / GCS flight plan waypoints (`FPL`), kept in lock-step with `flightPlanState`.
     public var flightPlanWaypoints: [FlightPlanWaypoint] = []
     /// Index of the active Direct-To / next waypoint in `flightPlanWaypoints`.
-    public var activeWaypointIndex: Int = 1
+    public var activeWaypointIndex: Int = 0
+    /// Monotonic structural route revision incremented on every `flightPlanState` transition.
+    public var routeRevision: UInt64 { flightPlanState.routeRevision }
     /// Selected destination runway designator (`"22"`, `"04"`, `"18L"`).
     public var destinationRunway: String?
     /// Planned cruise true airspeed (`KTAS`) used for `ETE`/`FUEL` when live `GS` is below `25 kt`.
@@ -531,6 +535,7 @@ public final class FlightDeckController {
         guard ok else { return }
         celestialBody = body
         bodyParameters = Self.queryBodyParameters(handle: sessionHandle, fallback: body)
+        _ = applyFlightPlanAction(.setBodyRadiusMeters(bodyParameters.renderRadiusMeters), recordUndo: false)
         if !body.isEarthWgs84 {
             clearPinnedMapPlate()
             clearFlightPlan()

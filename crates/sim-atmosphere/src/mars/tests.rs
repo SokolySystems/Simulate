@@ -2,7 +2,7 @@ use sim_geo::{Geodetic, UtcTime};
 
 use crate::{AtmosphereError, AtmosphereField, VacuumAtmosphere};
 
-use super::MarsAtmosphere;
+use super::{MarsAtmosphere, MarsClimate};
 
 fn geo(height_m: f64) -> Geodetic {
     Geodetic {
@@ -46,4 +46,29 @@ fn thermosphere_seam_continuity_and_vacuum_fade_verified() {
     let space = atm.sample(&geo(200_000.0), utc).expect("200 km");
     let vac = VacuumAtmosphere.sample(&geo(200_000.0), utc).expect("vac");
     assert_eq!(space, vac);
+}
+
+#[test]
+fn mars_seasonal_pressure_and_global_dust_storm_verified() {
+    use crate::content::AtmosphereContent;
+
+    let clear = MarsAtmosphere::new().with_climate(MarsClimate::CLEAR_SPRING);
+    let storm = MarsAtmosphere::new().with_climate(MarsClimate::global_dust_storm(4.0));
+    let utc = UtcTime::from_unix_seconds(0.0);
+
+    let clear_ground = clear.sample(&geo(0.0), utc).unwrap();
+    let storm_ground = storm.sample(&geo(0.0), utc).unwrap();
+    assert!(storm_ground.pressure_pa > clear_ground.pressure_pa);
+    assert!((storm_ground.weather.dust_optical_depth - 4.0).abs() < 1e-12);
+
+    let clear_mid = clear.sample(&geo(45_000.0), utc).unwrap();
+    let storm_mid = storm.sample(&geo(45_000.0), utc).unwrap();
+    assert!(storm_mid.density_kg_m3 > clear_mid.density_kg_m3);
+
+    let hash_of = |field: &MarsAtmosphere| {
+        let mut bytes = Vec::new();
+        field.visit_content(&mut |slice| bytes.extend_from_slice(slice));
+        bytes
+    };
+    assert_ne!(hash_of(&clear), hash_of(&storm));
 }

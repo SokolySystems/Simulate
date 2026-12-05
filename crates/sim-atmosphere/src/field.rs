@@ -2,7 +2,8 @@ use glam::DVec3;
 use mbd_core::{AmbientGas, GasComposition};
 use sim_geo::{Geodetic, UtcTime};
 
-use crate::{geometric_to_geopotential_m, isa_at_geopotential};
+use crate::content::{AtmosphereContent, feed_f64s, feed_kind};
+use crate::{WeatherState, geometric_to_geopotential_m, isa_at_geopotential};
 
 #[cfg(test)]
 mod tests;
@@ -45,6 +46,8 @@ pub struct AtmosphereSample {
     pub wind_ned_m_s: DVec3,
     /// Chemical species mole fractions of the sampled gas mixture.
     pub composition: GasComposition,
+    /// Instantaneous local weather, turbulence, icing, and aerosol state.
+    pub weather: WeatherState,
 }
 
 impl AtmosphereSample {
@@ -91,6 +94,12 @@ pub trait AtmosphereField {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StandardAtmosphere;
 
+impl AtmosphereContent for StandardAtmosphere {
+    fn visit_content(&self, f: &mut dyn FnMut(&[u8])) {
+        feed_kind(f, "icao-standard-atmosphere");
+    }
+}
+
 impl AtmosphereField for StandardAtmosphere {
     fn sample(
         &self,
@@ -105,6 +114,7 @@ impl AtmosphereField for StandardAtmosphere {
             speed_of_sound_m_s: state.speed_of_sound_m_s,
             wind_ned_m_s: DVec3::ZERO,
             composition: GasComposition::earth_dry_air(),
+            weather: WeatherState::CLEAR,
         })
     }
 }
@@ -135,6 +145,13 @@ impl GeoidStandardAtmosphere {
     }
 }
 
+impl AtmosphereContent for GeoidStandardAtmosphere {
+    fn visit_content(&self, f: &mut dyn FnMut(&[u8])) {
+        feed_kind(f, "geoid-icao-standard-atmosphere");
+        feed_f64s(f, &self.wind_ned_m_s.to_array());
+    }
+}
+
 impl AtmosphereField for GeoidStandardAtmosphere {
     fn sample(
         &self,
@@ -150,6 +167,7 @@ impl AtmosphereField for GeoidStandardAtmosphere {
             speed_of_sound_m_s: state.speed_of_sound_m_s,
             wind_ned_m_s: self.wind_ned_m_s,
             composition: GasComposition::earth_dry_air(),
+            weather: WeatherState::CLEAR,
         })
     }
 }

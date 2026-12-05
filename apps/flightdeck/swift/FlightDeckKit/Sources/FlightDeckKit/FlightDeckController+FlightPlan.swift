@@ -176,7 +176,7 @@ extension FlightDeckController {
     /// Captures the current flight-plan state onto the undo stack before a user mutation.
     internal func captureFlightPlanUndoSnapshot() {
         guard !isApplyingFlightPlanUndoRedo else { return }
-        let snap = currentFlightPlanSnapshot()
+        let snap = flightPlanState.undoSnapshot()
         if flightPlanUndoStack.last != snap {
             flightPlanUndoStack.append(snap)
             if flightPlanUndoStack.count > 50 {
@@ -186,88 +186,80 @@ extension FlightDeckController {
         }
     }
 
-    private func currentFlightPlanSnapshot() -> FlightPlanUndoSnapshot {
-        FlightPlanUndoSnapshot(
-            waypoints: flightPlanWaypoints,
-            activeWaypointIndex: activeWaypointIndex,
-            destinationRunway: destinationRunway,
-            activeDepartureProcedure: activeDepartureProcedure,
-            activeArrivalProcedure: activeArrivalProcedure,
-            activeApproachProcedure: activeApproachProcedure
-        )
-    }
-
-    private func restoreFlightPlanSnapshot(_ snap: FlightPlanUndoSnapshot) {
-        isApplyingFlightPlanUndoRedo = true
-        defer { isApplyingFlightPlanUndoRedo = false }
-        flightPlanWaypoints = snap.waypoints
-        activeWaypointIndex = snap.activeWaypointIndex
-        destinationRunway = snap.destinationRunway
-        activeDepartureProcedure = snap.activeDepartureProcedure
-        activeArrivalProcedure = snap.activeArrivalProcedure
-        activeApproachProcedure = snap.activeApproachProcedure
+    /// Applies an atomic [`FlightPlanAction`] through [`FlightPlanReducer`], synchronizing all published
+    /// controller state, optional undo history, and FFI/overlay revisions in one transaction.
+    @discardableResult
+    public func applyFlightPlanAction(_ action: FlightPlanAction, recordUndo: Bool = true) -> Bool {
+        if flightPlanState.bodyRadiusMeters != bodyParameters.renderRadiusMeters {
+            flightPlanState.bodyRadiusMeters = max(bodyParameters.renderRadiusMeters, 1_000.0)
+        }
+        let result = FlightPlanReducer.reduce(flightPlanState, action: action)
+        guard result.mutated else { return false }
+        if recordUndo {
+            captureFlightPlanUndoSnapshot()
+        }
+        flightPlanState = result.state
+        flightPlanWaypoints = result.state.waypoints
+        activeWaypointIndex = result.state.activeWaypointIndex
+        destinationRunway = result.state.destinationRunway
+        activeDepartureProcedure = result.state.activeDepartureProcedure
+        activeArrivalProcedure = result.state.activeArrivalProcedure
+        activeApproachProcedure = result.state.activeApproachProcedure
         syncFlightPlanToSession()
+        return true
     }
 
     /// Reverts the most recent flight-plan edit (`Ctrl-Z` / `Cmd-Z`).
     @discardableResult
     public func undoFlightPlanEdit() -> Bool {
         guard let previous = flightPlanUndoStack.popLast() else { return false }
-        flightPlanRedoStack.append(currentFlightPlanSnapshot())
-        restoreFlightPlanSnapshot(previous)
-        return true
+        flightPlanRedoStack.append(flightPlanState.undoSnapshot())
+        isApplyingFlightPlanUndoRedo = true
+        defer { isApplyingFlightPlanUndoRedo = false }
+        return applyFlightPlanAction(.restoreSnapshot(previous), recordUndo: false)
     }
 
     /// Re-applies the most recently undone flight-plan edit (`Ctrl-Shift-Z` / `Cmd-Shift-Z` / `Ctrl-Y`).
     @discardableResult
     public func redoFlightPlanEdit() -> Bool {
         guard let next = flightPlanRedoStack.popLast() else { return false }
-        flightPlanUndoStack.append(currentFlightPlanSnapshot())
-        restoreFlightPlanSnapshot(next)
-        return true
+        flightPlanUndoStack.append(flightPlanState.undoSnapshot())
+        isApplyingFlightPlanUndoRedo = true
+        defer { isApplyingFlightPlanUndoRedo = false }
+        return applyFlightPlanAction(.restoreSnapshot(next), recordUndo: false)
     }
 
     public func replaceFlightPlanWaypoints(
         _ updated: [FlightPlanWaypoint],
         destinationRunway: String? = nil
     ) {
-        captureFlightPlanUndoSnapshot()
         let previousActiveId: UUID? = (activeWaypointIndex >= 0 && activeWaypointIndex < flightPlanWaypoints.count)
             ? flightPlanWaypoints[activeWaypointIndex].id
             : nil
-
-        flightPlanWaypoints = updated
-
-        if updated.isEmpty {
-            activeWaypointIndex = 0
-            self.destinationRunway = nil
-        } else if let prevId = previousActiveId,
-                  let preserved = updated.firstIndex(where: { $0.id == prevId }) {
-            activeWaypointIndex = preserved
-        } else {
-            activeWaypointIndex = updated.count >= 2 ? 1 : 0
-        }
-
-        let destAirport = updated.last(where: { $0.kind == .airport && !$0.runways.isEmpty })
-        if let explicit = destinationRunway, !explicit.isEmpty {
-            self.destinationRunway = explicit
-        } else if let destRwys = destAirport?.runways {
-            if let cur = self.destinationRunway, destRwys.contains(cur) {
-                // Keep existing valid runway selection.
-            } else {
-                self.destinationRunway = destRwys.first
-            }
-        } else {
-            self.destinationRunway = nil
-        }
-        syncFlightPlanToSession()
+        _ = applyFlightPlanAction(
+            .setWaypoints(
+                updated,
+                destinationRunway: destinationRunway,
+                preferredActiveId: previousActiveId,
+                preferredActiveIndex: nil,
+                resetProcedures: false
+            )
+        )
     }
 
     /// Replaces the active flight plan with an ordered sequence of identifiers or airway tokens
     /// (`"KEWR"`, `"SBJ"`, `"V3"`, `"MXE"`, `"SBJ.V3.MXE"`, `"38.85N/77.04W"`, etc.).
     public func setFlightPlanCodes(_ codes: [String], destinationRunway: String? = nil) {
         let result = appendRouteTokensWithCifp(codes, onto: [])
-        replaceFlightPlanWaypoints(result.updated, destinationRunway: destinationRunway)
+        _ = applyFlightPlanAction(
+            .setWaypoints(
+                result.updated,
+                destinationRunway: destinationRunway,
+                preferredActiveId: nil,
+                preferredActiveIndex: result.updated.count >= 2 ? 1 : 0,
+                resetProcedures: true
+            )
+        )
     }
 
     /// Resolves and appends an ordered token stream onto `existing`, expanding CIFP airways in both
@@ -435,7 +427,6 @@ extension FlightDeckController {
         )
         let rawLegs = assembled.waypoints
         guard !rawLegs.isEmpty else { return 0 }
-        captureFlightPlanUndoSnapshot()
 
         var current = flightPlanWaypoints
         var explicitRwy: String?
@@ -557,47 +548,56 @@ extension FlightDeckController {
             vtfFafLonDeg: assembled.vtfFafLonDeg,
             vtfInboundCourseTrueDeg: assembled.vtfInboundCourseTrueDeg
         )
-        switch procedure.kind {
-        case .sid: activeDepartureProcedure = selection
-        case .star: activeArrivalProcedure = selection
-        case .approach: activeApproachProcedure = selection
-        }
-
-        replaceFlightPlanWaypoints(current, destinationRunway: explicitRwy)
+        _ = applyFlightPlanAction(
+            .applyProcedure(
+                waypoints: current,
+                selection: selection,
+                explicitDestinationRunway: explicitRwy
+            )
+        )
         return rawLegs.count
     }
 
     /// Removes the active `SID`, `STAR`, or `Approach` legs and clears its procedure selection badge.
     public func clearLoadedProcedure(kind: CifpProcedureKind) {
-        captureFlightPlanUndoSnapshot()
-        var current = flightPlanWaypoints
-        switch kind {
-        case .sid:
-            activeDepartureProcedure = nil
-            current.removeAll { $0.airwayOrProcedureTag.hasPrefix("SID ") }
-        case .star:
-            activeArrivalProcedure = nil
-            current.removeAll { $0.airwayOrProcedureTag.hasPrefix("STAR ") }
-        case .approach:
-            activeApproachProcedure = nil
-            current.removeAll {
-                $0.pointKey.hasPrefix("cifp:")
-                    && !$0.airwayOrProcedureTag.hasPrefix("SID ")
-                    && !$0.airwayOrProcedureTag.hasPrefix("STAR ")
-            }
-        }
-        replaceFlightPlanWaypoints(current)
+        _ = applyFlightPlanAction(.clearProcedure(kind))
+    }
+
+    /// Inserts a resolved `NavigationPoint` cleanly before `beforeWaypointId`.
+    @discardableResult
+    public func insertFlightPlanPoint(_ point: NavigationPoint, beforeWaypointId: UUID) -> Bool {
+        applyFlightPlanAction(.insertWaypoint(FlightPlanWaypoint(point: point), beforeWaypointId: beforeWaypointId))
     }
 
     /// Inserts a resolved `NavigationPoint` cleanly at `index` (clamped to `0...flightPlanWaypoints.count`),
     /// supporting ForeFlight click-and-drag leg splitting.
     @discardableResult
     public func insertFlightPlanPoint(_ point: NavigationPoint, at index: Int) -> Bool {
-        var updated = flightPlanWaypoints
-        let idx = min(max(index, 0), updated.count)
-        updated.insert(FlightPlanWaypoint(point: point), at: idx)
-        replaceFlightPlanWaypoints(updated)
-        return true
+        applyFlightPlanAction(.insertWaypointAtIndex(FlightPlanWaypoint(point: point), index: index))
+    }
+
+    /// Updates metadata of the waypoint identified by `id` (immune to concurrent route index shifts).
+    public func updateFlightPlanWaypoint(
+        id: UUID,
+        altitudeConstraint: WaypointAltitudeConstraint,
+        turnType: WaypointTurnType,
+        turnDirection: WaypointTurnDirection,
+        customIdent: String? = nil,
+        customKind: WaypointKind? = nil
+    ) {
+        _ = applyFlightPlanAction(
+            .updateWaypointMetadata(
+                id: id,
+                altitudeConstraint: altitudeConstraint,
+                turnType: turnType,
+                turnDirection: turnDirection,
+                customIdent: customIdent,
+                customKind: customKind
+            )
+        )
+        if let updated = flightPlanState.waypoints.first(where: { $0.id == id }) {
+            recordPanelWaypointMetadata(updated)
+        }
     }
 
     /// Updates pilot-editable altitude constraint, `Fly-By` / `Fly-Over` turn geometry, forced turn direction,
@@ -611,36 +611,20 @@ extension FlightDeckController {
         customKind: WaypointKind? = nil
     ) {
         guard index >= 0, index < flightPlanWaypoints.count else { return }
-        var updated = flightPlanWaypoints
-        updated[index].altitudeConstraint = altitudeConstraint
-        updated[index].turnType = turnType
-        updated[index].turnDirection = turnDirection
-        if !altitudeConstraint.conciseLabel.isEmpty {
-            updated[index].altitudeConstraintTag = updated[index].effectiveAltitudeDisplayTag
-        } else if updated[index].procedureRoleTag.isEmpty {
-            updated[index].altitudeConstraintTag = ""
-        } else {
-            updated[index].altitudeConstraintTag = updated[index].procedureRoleTag
-        }
-        if let rawId = customIdent,
-           let clean = RouteAsciiInput.normalized(rawId)?.trimmingCharacters(in: .whitespaces),
-           !clean.isEmpty {
-            updated[index].ident = String(clean.prefix(12))
-        }
-        if let customKind {
-            updated[index].kind = customKind
-        }
-        recordPanelWaypointMetadata(updated[index])
-        replaceFlightPlanWaypoints(updated)
+        updateFlightPlanWaypoint(
+            id: flightPlanWaypoints[index].id,
+            altitudeConstraint: altitudeConstraint,
+            turnType: turnType,
+            turnDirection: turnDirection,
+            customIdent: customIdent,
+            customKind: customKind
+        )
     }
 
     /// Appends any resolved navigation point (airport, VOR, NDB, fix, or coordinate) to the active flight plan.
     @discardableResult
     public func appendFlightPlanPoint(_ point: NavigationPoint) -> Bool {
-        var updated = flightPlanWaypoints
-        updated.append(FlightPlanWaypoint(point: point))
-        replaceFlightPlanWaypoints(updated)
-        return true
+        applyFlightPlanAction(.appendWaypoint(FlightPlanWaypoint(point: point)))
     }
 
     /// Appends an identifier resolved against the active navigation database.
@@ -652,35 +636,55 @@ extension FlightDeckController {
         return appendFlightPlanPoint(pt)
     }
 
+    /// Removes the waypoint identified by `id` while keeping `activeWaypointIndex` and procedures valid.
+    public func removeFlightPlanWaypoint(id: UUID) {
+        _ = applyFlightPlanAction(.removeWaypoint(id: id))
+    }
+
     /// Removes the waypoint at `index` and keeps `activeWaypointIndex` valid.
     public func removeFlightPlanWaypoint(at index: Int) {
-        guard index >= 0, index < flightPlanWaypoints.count else { return }
-        var updated = flightPlanWaypoints
-        updated.remove(at: index)
-        replaceFlightPlanWaypoints(updated)
+        _ = applyFlightPlanAction(.removeWaypointAtIndex(index))
+    }
+
+    /// Replaces the waypoint identified by `id` while cleaning up any orphaned departure/arrival/approach procedures.
+    @discardableResult
+    public func replaceFlightPlanWaypoint(id: UUID, with point: NavigationPoint) -> Bool {
+        applyFlightPlanAction(.replaceWaypoint(id: id, with: FlightPlanWaypoint(point: point)))
+    }
+
+    /// Reverses waypoint order atomically, clearing directional SID/STAR/Approach procedures and resetting active leg.
+    @discardableResult
+    public func reverseFlightPlanRoute() -> Bool {
+        applyFlightPlanAction(.reverseRoute)
+    }
+
+    /// Activates Direct-To guidance to the waypoint identified by `waypointId`.
+    public func activateDirectTo(waypointId: UUID) {
+        if applyFlightPlanAction(.activateLeg(toWaypointId: waypointId)) {
+            if let wp = flightPlanState.activeWaypoint {
+                gcsState.activeGuidanceMode = "DTO \(wp.ident)"
+            }
+        }
     }
 
     /// Activates Direct-To guidance to `flightPlanWaypoints[index]`.
     public func activateDirectTo(index: Int) {
         guard index >= 0, index < flightPlanWaypoints.count else { return }
-        activeWaypointIndex = index
-        gcsState.activeGuidanceMode = "DTO \(flightPlanWaypoints[index].ident)"
-        syncFlightPlanToSession()
+        if applyFlightPlanAction(.activateLegAtIndex(index)) {
+            if let wp = flightPlanState.activeWaypoint {
+                gcsState.activeGuidanceMode = "DTO \(wp.ident)"
+            }
+        }
     }
 
     /// Selects the arrival runway designator for the destination airport.
     public func selectDestinationRunway(_ designator: String?) {
-        destinationRunway = designator
-        syncFlightPlanToSession()
+        _ = applyFlightPlanAction(.selectDestinationRunway(designator))
     }
 
     /// Clears all flight plan waypoints and session route prioritization.
     public func clearFlightPlan() {
-        captureFlightPlanUndoSnapshot()
-        activeDepartureProcedure = nil
-        activeArrivalProcedure = nil
-        activeApproachProcedure = nil
-        replaceFlightPlanWaypoints([])
+        _ = applyFlightPlanAction(.clearAll)
     }
 
     /// Synchronizes airport codes along the route into `FlightDeckSession` so destination 3D runways & HUD stay aligned.
@@ -815,55 +819,13 @@ extension FlightDeckController {
                 } else {
                     kind = "planned_leg"
                 }
-                let legNm = RouteLegMetrics.between(
-                    lat1Deg: a.latitudeDeg,
-                    lon1Deg: a.longitudeDeg,
-                    lat2Deg: b.latitudeDeg,
-                    lon2Deg: b.longitudeDeg,
+                let coords = RouteLegMetrics.greatCircleSamples(
+                    fromLatDeg: a.latitudeDeg,
+                    fromLonDeg: a.longitudeDeg,
+                    toLatDeg: b.latitudeDeg,
+                    toLonDeg: b.longitudeDeg,
                     radiusMeters: radiusM
-                ).distanceNauticalMiles
-                let steps = max(1, min(48, Int(ceil(legNm / 30.0))))
-                var coords: [[Double]] = []
-                coords.reserveCapacity(steps + 1)
-                let u1Lat = a.latitudeDeg * .pi / 180.0
-                let u1Lon = a.longitudeDeg * .pi / 180.0
-                let u2Lat = b.latitudeDeg * .pi / 180.0
-                let u2Lon = b.longitudeDeg * .pi / 180.0
-                let p1x = cos(u1Lat) * cos(u1Lon), p1y = cos(u1Lat) * sin(u1Lon), p1z = sin(u1Lat)
-                let p2x = cos(u2Lat) * cos(u2Lon), p2y = cos(u2Lat) * sin(u2Lon), p2z = sin(u2Lat)
-                let dot = min(max(p1x * p2x + p1y * p2y + p1z * p2z, -1.0), 1.0)
-                let omega = acos(dot)
-                let sinOmega = sin(omega)
-                for s in 0...steps {
-                    if s == 0 {
-                        coords.append([a.longitudeDeg, a.latitudeDeg])
-                        continue
-                    }
-                    if s == steps {
-                        coords.append([b.longitudeDeg, b.latitudeDeg])
-                        continue
-                    }
-                    let t = Double(s) / Double(steps)
-                    let vx: Double
-                    let vy: Double
-                    let vz: Double
-                    if sinOmega < 1e-6 {
-                        let lx = p1x * (1.0 - t) + p2x * t
-                        let ly = p1y * (1.0 - t) + p2y * t
-                        let lz = p1z * (1.0 - t) + p2z * t
-                        let invL = 1.0 / max((lx * lx + ly * ly + lz * lz).squareRoot(), 1e-9)
-                        vx = lx * invL; vy = ly * invL; vz = lz * invL
-                    } else {
-                        let w1 = sin((1.0 - t) * omega) / sinOmega
-                        let w2 = sin(t * omega) / sinOmega
-                        vx = p1x * w1 + p2x * w2
-                        vy = p1y * w1 + p2y * w2
-                        vz = p1z * w1 + p2z * w2
-                    }
-                    let lat = asin(min(max(vz, -1.0), 1.0)) * 180.0 / .pi
-                    let lon = atan2(vy, vx) * 180.0 / .pi
-                    coords.append([lon, lat])
-                }
+                ).map { [$0.lonDeg, $0.latDeg] }
                 features.append([
                     "type": "Feature",
                     "id": Self.stableGeoJsonFeatureId("leg:\(idx):\(a.ident):\(b.ident)"),

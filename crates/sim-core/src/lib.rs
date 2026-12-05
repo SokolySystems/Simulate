@@ -1,15 +1,7 @@
-//! Simulation core: an integer master clock, the block contract every
-//! simulated component implements (flight dynamics, guidance computer, IMU,
-//! radar, engines), multi-rate scheduling, and the vehicle state they share,
-//! with rigid-body and JSBSim dynamics, crew and hardware-in-the-loop bridges,
-//! source-stamped instrument readings, a mounted camera sensor with its
-//! visual-navigation evaluation harness, and a frame-rate-invariant session
-//! kernel shared by headless runners and interactive shells, hosted inline
-//! or on a simulation thread of its own.
-//!
-//! Time is an integer count of [`TICKS_PER_SECOND`] ticks so blocks with
-//! unrelated rates (a 120 Hz flight model, an AGC memory cycle of
-//! 12/1,024,000 s) interleave exactly and replay bit-identically.
+//! Simulation core: integer master clock (`TICKS_PER_SECOND`), deterministic
+//! [`Block`] contract, multi-rate scheduling, rigid-body & JSBSim dynamics,
+//! Dryden turbulence, HITL bridges, mounted cameras, and visual-navigation
+//! evaluation harness hosted inline or threaded.
 
 mod airframe;
 mod block;
@@ -32,6 +24,7 @@ mod schedule;
 mod session;
 mod state;
 mod time;
+mod turbulence;
 mod virtual_camera;
 mod visual_harness;
 
@@ -87,6 +80,9 @@ pub use session::{
 pub use sim_geo::SensorIntrinsics;
 pub use state::VehicleState;
 pub use time::{SimInstant, TICKS_PER_SECOND, TickSpan};
+pub use turbulence::{
+    TurbulenceBlock, TurbulenceConfig, TurbulenceInput, TurbulenceOutput, TurbulenceSnapshot,
+};
 pub use virtual_camera::{
     AirframeVisibility, FlybyTracker, VirtualCameraPlacement, VirtualCameraRigBlock,
     VirtualCameraRigSnapshot, VirtualCameraSpec,
