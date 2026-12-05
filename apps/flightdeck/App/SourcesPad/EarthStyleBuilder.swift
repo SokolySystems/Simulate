@@ -196,7 +196,7 @@ enum EarthStyleBuilder {
             AeroChartTileProxy.shared.configureBundledFontsDirectory(fontsUrl)
         }
 
-        let desiredMaxZoom = (config.baseSurface == .aeronautical && !opaquePaperChart) ? 14 : 7
+        let desiredMaxZoom = opaquePaperChart ? 5 : (config.baseSurface == .aeronautical ? 14 : 7)
         let omtMaxZoom = AeroChartTileProxy.shared.isNetworkReachable
             ? desiredMaxZoom
             : min(desiredMaxZoom, AeroChartTileProxy.shared.maxAvailableOfflineBasemapZoom())
