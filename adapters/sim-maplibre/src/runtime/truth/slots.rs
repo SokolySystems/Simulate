@@ -67,4 +67,11 @@ impl super::TruthSceneMap {
     pub fn drape_redraws_last_frame(&self) -> u32 {
         self.map.last_frame_stats().drape_redraws
     }
+
+    /// Whether background tile workers still have in-flight loads or undelivered arrivals.
+    #[cfg(test)]
+    pub(crate) fn tile_work_pending(&self) -> bool {
+        let reasons = self.map.redraw_reasons();
+        reasons.loading || reasons.worker_results
+    }
 }

@@ -2,9 +2,12 @@
 //! 3-axis CG translational RCS (`±0.25G`), reaction wheels ($h_{\max} = 5\times 10^6\text{ N}\cdot\text{m}\cdot\text{s}$),
 //! and `ContinuousControlLaw` plant integration.
 
+use std::sync::OnceLock;
+
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
-use sim_atmosphere::{AtmosphereField, MarsAtmosphere, ReentryAtmosphere, VacuumAtmosphere};
+use sim_atmosphere::{AtmosphereField, VacuumAtmosphere};
+use sim_bodies::BodyCatalog;
 use sim_geo::{BodyEllipsoid, Geodetic, UtcTime};
 use sim_orbital::{
     BodyOrientationCatalog, ContinuousControlLaw, ContinuousPlantState, FOUR_G_PROPER_ACCEL_M_S2,
@@ -199,34 +202,46 @@ pub fn evaluate_raketa_aerodynamics(
     }
 }
 
-/// Samples atmospheric `(density_kg_m3, pressure_pa, speed_of_sound_m_s)` for `body` (`EARTH`, `MARS`, or vacuum).
+static SOLAR_SYSTEM_CATALOG: OnceLock<BodyCatalog> = OnceLock::new();
+
+fn solar_system_catalog() -> &'static BodyCatalog {
+    SOLAR_SYSTEM_CATALOG.get_or_init(|| BodyCatalog::standard_solar_system().unwrap_or_default())
+}
+
+const fn canonical_atmosphere_body(body: NaifId) -> NaifId {
+    if body.0 == NaifId::MARS_BARYCENTER.0 {
+        NaifId::MARS
+    } else {
+        body
+    }
+}
+
+/// Samples `(density_kg_m3, pressure_pa, speed_of_sound_m_s)` for `body` at `utc` via [`BodyCatalog`].
 #[must_use]
-pub fn sample_planetary_atmosphere(body: NaifId, geodetic: &Geodetic) -> (f64, f64, f64) {
-    let t_utc = UtcTime::from_unix_seconds(1_780_000_000.0);
-    let samp = match body {
-        NaifId::EARTH => ReentryAtmosphere
-            .sample(geodetic, t_utc)
-            .unwrap_or_else(|_| {
-                VacuumAtmosphere
-                    .sample(geodetic, t_utc)
-                    .unwrap_or_else(|_| unreachable_vacuum())
-            }),
-        NaifId::MARS | NaifId::MARS_BARYCENTER => MarsAtmosphere::new()
-            .sample(geodetic, t_utc)
-            .unwrap_or_else(|_| {
-                VacuumAtmosphere
-                    .sample(geodetic, t_utc)
-                    .unwrap_or_else(|_| unreachable_vacuum())
-            }),
-        _ => VacuumAtmosphere
-            .sample(geodetic, t_utc)
-            .unwrap_or_else(|_| unreachable_vacuum()),
-    };
+pub fn sample_planetary_atmosphere_at(
+    body: NaifId,
+    geodetic: &Geodetic,
+    utc: UtcTime,
+) -> (f64, f64, f64) {
+    let samp = solar_system_catalog()
+        .get(canonical_atmosphere_body(body))
+        .and_then(|descriptor| descriptor.atmosphere().sample(geodetic, utc).ok())
+        .unwrap_or_else(|| {
+            VacuumAtmosphere
+                .sample(geodetic, utc)
+                .unwrap_or_else(|_| unreachable_vacuum())
+        });
     (
         samp.density_kg_m3,
         samp.pressure_pa,
         samp.speed_of_sound_m_s.max(50.0),
     )
+}
+
+/// Samples atmospheric `(density_kg_m3, pressure_pa, speed_of_sound_m_s)` for `body` (`EARTH`, `MARS`, or vacuum).
+#[must_use]
+pub fn sample_planetary_atmosphere(body: NaifId, geodetic: &Geodetic) -> (f64, f64, f64) {
+    sample_planetary_atmosphere_at(body, geodetic, UtcTime::from_unix_seconds(1_780_000_000.0))
 }
 
 const fn unreachable_vacuum() -> sim_atmosphere::AtmosphereSample {
@@ -237,6 +252,7 @@ const fn unreachable_vacuum() -> sim_atmosphere::AtmosphereSample {
         speed_of_sound_m_s: 0.0,
         wind_ned_m_s: DVec3::ZERO,
         composition: sim_atmosphere::GasComposition::VACUUM,
+        weather: sim_atmosphere::WeatherState::CLEAR,
     }
 }
 
@@ -271,7 +287,8 @@ impl RaketaStageLaw<'_> {
         bool,
     ) {
         let (geo, v_air_body) = compute_body_geodetic_and_air_vel(self.orientation, epoch, state);
-        let (rho, _p_pa, a_sound) = sample_planetary_atmosphere(state.primary_body, &geo);
+        let (rho, _p_pa, a_sound) =
+            sample_planetary_atmosphere_at(state.primary_body, &geo, epoch.approximate_utc());
         let (eff_fins, fin_locked) = resolve_fin_deflections_deg(
             self.fin_cmd_deg,
             false,

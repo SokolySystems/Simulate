@@ -51,7 +51,15 @@ impl Flight {
                     }
                 }
                 if let Some(session) = world.session() {
-                    mode::observe(panel, session.block().plant(), session.physics_time());
+                    let block = session.block();
+                    mode::observe(panel, block.plant(), session.physics_time());
+                    let icing = block.latest_icing();
+                    self.weather.set_latest_icing(icing);
+                    self.sensors
+                        .set_icing_blockage(icing.pitot_blockage, icing.static_blockage);
+                }
+                if steps > 0 {
+                    self.step_weather_after_physics(steps as f64 * step_s);
                 }
                 steps
             }

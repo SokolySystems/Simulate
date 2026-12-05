@@ -1,7 +1,8 @@
 use glam::DVec3;
+use sim_atmosphere::AtmosphereSample;
 use sim_core::{
-    AirframeArticulation, Block, ControlInputs, EngineStatus, JsbsimFdmBlock, KinematicInput,
-    KinematicModel, SystemControls, TickSpan, VehicleState,
+    AirframeArticulation, Block, ControlInputs, EngineStatus, IcingEffects, JsbsimFdmBlock,
+    KinematicInput, KinematicModel, SystemControls, TickSpan, VehicleState,
 };
 
 use crate::error::AppSimError;
@@ -245,6 +246,29 @@ impl FreeFlightPlant {
     pub fn set_page_target_cycle(&mut self, cycle: u64) {
         if let Self::C172Mission(rig) = self {
             rig.set_page_target_cycle(cycle);
+        }
+    }
+
+    /// Applies local atmospheric conditions, turbulence, and icing onto JSBSim-backed plants.
+    pub fn apply_weather(
+        &mut self,
+        sample: &AtmosphereSample,
+        turb_ned_m_s: DVec3,
+        icing: &IcingEffects,
+    ) -> Result<(), AppSimError> {
+        match self {
+            Self::Jsbsim { fdm, .. } => fdm
+                .apply_weather(sample, turb_ned_m_s, icing)
+                .map_err(|e| sim_scenario::ScenarioError::from(e).into()),
+            Self::C172Autopilot(c172) => {
+                c172.set_turbulence_and_icing(turb_ned_m_s, *icing);
+                Ok(())
+            }
+            Self::AviateFixedWing(rig) => rig
+                .fdm
+                .apply_weather(sample, turb_ned_m_s, icing)
+                .map_err(|e| sim_scenario::ScenarioError::from(e).into()),
+            Self::AviateX500(_) | Self::C172Mission(_) | Self::Kinematic(_) => Ok(()),
         }
     }
 

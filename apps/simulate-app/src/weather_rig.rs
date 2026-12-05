@@ -1,0 +1,491 @@
+//! Thread-safe live weather controller and atmosphere/cloud provider for `simulate-app`.
+
+use std::sync::{
+    Arc, RwLock,
+    atomic::{AtomicU8, Ordering},
+};
+
+use sim_atmosphere::{
+    AtmosphereContent, AtmosphereError, AtmosphereField, AtmosphereSample, CloudField,
+    CloudLayerSample, CloudSample, GeoidStandardAtmosphere, WeatherState,
+};
+use sim_core::{AntiIceControls, IcingEffects};
+use sim_geo::{Geodetic, UtcTime};
+use sim_render::{MAX_RENDER_CLOUD_LAYERS, WeatherRenderFrame};
+use sim_weather::{
+    CustomWeatherParams, WeatherPreset, WeatherWorld, solve_wind_triangle, synthesize_metar,
+};
+
+use crate::esc_menu::Step;
+use crate::esc_menu::view::{WeatherParamId, WeatherStatus};
+use render_data::{
+    CLEAR_SAMPLE, baseline_custom_for_preset, encode_precip_kind, icing_warning_label,
+    precip_label, runway_label, step_precip_cycle, step_visibility, to_render_cloud,
+};
+
+mod render_data;
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(dead_code, reason = "native CLI startup presets")
+)]
+mod startup;
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+pub use startup::IcingFailureCase;
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(dead_code, reason = "native CLI startup presets")
+)]
+pub use startup::StartupWeatherConfig;
+#[cfg(not(target_arch = "wasm32"))]
+pub use startup::{StartupCliAction, icing_cases_help, parse_startup_args};
+
+const KNOTS_PER_M_S: f64 = 1.943_844_492_440_6;
+const METRES_PER_FOOT: f64 = 0.3048;
+
+const BIT_PITOT: u8 = 1 << 0;
+const BIT_CARB: u8 = 1 << 1;
+const BIT_DEICE: u8 = 1 << 2;
+const BIT_PROP: u8 = 1 << 3;
+const BIT_WINDSHIELD: u8 = 1 << 4;
+
+/// Shared, thread-safe handle to the active [`WeatherWorld`] and anti-ice switches.
+///
+/// Implements [`AtmosphereField`], [`CloudField`], and [`AtmosphereContent`] so physics
+/// blocks, onboard sensors, and GPU clouds always observe one authoritative air mass.
+#[derive(Clone, Debug)]
+pub struct SharedWeatherField {
+    world: Arc<RwLock<Arc<WeatherWorld>>>,
+    anti_ice_bits: Arc<AtomicU8>,
+}
+
+impl Default for SharedWeatherField {
+    fn default() -> Self {
+        Self::new(WeatherWorld::clear_earth())
+    }
+}
+
+impl SharedWeatherField {
+    /// Creates a shared weather field initialized with `world`.
+    #[must_use]
+    pub fn new(world: WeatherWorld) -> Self {
+        Self {
+            world: Arc::new(RwLock::new(Arc::new(world))),
+            anti_ice_bits: Arc::new(AtomicU8::new(0)),
+        }
+    }
+
+    /// Replaces the live atmospheric state atomically across all readers.
+    pub fn replace(&self, world: WeatherWorld) {
+        if let Ok(mut guard) = self.world.write() {
+            *guard = Arc::new(world);
+        }
+    }
+
+    /// Clones a cheap `Arc` snapshot of the current [`WeatherWorld`].
+    #[must_use]
+    pub fn world(&self) -> Arc<WeatherWorld> {
+        self.world.read().map_or_else(
+            |_| Arc::new(WeatherWorld::clear_earth()),
+            |g| Arc::clone(&g),
+        )
+    }
+
+    /// Reads the active [`AntiIceControls`] bitmask.
+    #[must_use]
+    pub fn anti_ice(&self) -> AntiIceControls {
+        let bits = self.anti_ice_bits.load(Ordering::Relaxed);
+        AntiIceControls {
+            pitot_heat: bits & BIT_PITOT != 0,
+            carb_heat: bits & BIT_CARB != 0,
+            airframe_deice: bits & BIT_DEICE != 0,
+            prop_deice: bits & BIT_PROP != 0,
+            windshield_heat: bits & BIT_WINDSHIELD != 0,
+        }
+    }
+
+    /// Stores the active [`AntiIceControls`] bitmask for physics blocks.
+    pub fn set_anti_ice(&self, c: AntiIceControls) {
+        let mut bits = 0_u8;
+        if c.pitot_heat {
+            bits |= BIT_PITOT;
+        }
+        if c.carb_heat {
+            bits |= BIT_CARB;
+        }
+        if c.airframe_deice {
+            bits |= BIT_DEICE;
+        }
+        if c.prop_deice {
+            bits |= BIT_PROP;
+        }
+        if c.windshield_heat {
+            bits |= BIT_WINDSHIELD;
+        }
+        self.anti_ice_bits.store(bits, Ordering::Relaxed);
+    }
+}
+
+impl AtmosphereField for SharedWeatherField {
+    fn sample(
+        &self,
+        position: &Geodetic,
+        utc: UtcTime,
+    ) -> Result<AtmosphereSample, AtmosphereError> {
+        let guard = match self.world.read() {
+            Ok(g) => g,
+            Err(_) => return GeoidStandardAtmosphere::new().sample(position, utc),
+        };
+        AtmosphereField::sample(&**guard, position, utc)
+    }
+}
+
+impl CloudField for SharedWeatherField {
+    fn sample(&self, position: &Geodetic, utc: UtcTime) -> Option<CloudSample> {
+        let guard = self.world.read().ok()?;
+        CloudField::sample(&**guard, position, utc)
+    }
+
+    fn sample_layers(&self, position: &Geodetic, utc: UtcTime) -> Vec<CloudLayerSample> {
+        let Ok(guard) = self.world.read() else {
+            return Vec::new();
+        };
+        guard.sample_layers(position, utc)
+    }
+}
+
+impl AtmosphereContent for SharedWeatherField {
+    fn visit_content(&self, f: &mut dyn FnMut(&[u8])) {
+        if let Ok(guard) = self.world.read() {
+            guard.visit_content(f);
+        }
+    }
+}
+
+/// Interactive owner of the simulator's live weather, presets, anti-ice, and windshield effects.
+#[derive(Debug)]
+pub struct WeatherRig {
+    shared: SharedWeatherField,
+    preset: WeatherPreset,
+    custom: CustomWeatherParams,
+    dynamic_evolution: bool,
+    frozen_utc: Option<UtcTime>,
+    anti_ice: AntiIceControls,
+    windshield_wetness: f32,
+    latest_icing: IcingEffects,
+    sim_time_s: f32,
+}
+
+impl Default for WeatherRig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl WeatherRig {
+    /// Starts in calm [`WeatherPreset::ClearIsa`] parity mode.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            shared: SharedWeatherField::default(),
+            preset: WeatherPreset::ClearIsa,
+            custom: CustomWeatherParams::default(),
+            dynamic_evolution: true,
+            frozen_utc: None,
+            anti_ice: AntiIceControls::default(),
+            windshield_wetness: 0.0,
+            latest_icing: IcingEffects::NONE,
+            sim_time_s: 0.0,
+        }
+    }
+
+    /// Handle passed into `PlantBlock` and vehicles.
+    #[must_use]
+    pub fn shared(&self) -> SharedWeatherField {
+        self.shared.clone()
+    }
+
+    /// Active weather preset.
+    #[cfg(test)]
+    #[must_use]
+    pub const fn preset(&self) -> WeatherPreset {
+        self.preset
+    }
+
+    /// Applies `preset` anchored at `(anchor, utc)`.
+    pub fn select_preset(&mut self, preset: WeatherPreset, anchor: &Geodetic, utc: UtcTime) {
+        self.preset = preset;
+        let world = if preset == WeatherPreset::Custom {
+            WeatherWorld::from_custom(&self.custom, anchor, utc)
+        } else {
+            self.custom = baseline_custom_for_preset(preset, self.custom);
+            let mut built = WeatherWorld::from_preset(preset, anchor, utc);
+            if !self.dynamic_evolution && preset != WeatherPreset::ClearIsa {
+                built.frozen_utc = Some(self.frozen_utc.unwrap_or(utc));
+            }
+            built
+        };
+        self.shared.replace(world);
+    }
+
+    /// Cycles to the next or previous preset and returns it.
+    pub fn cycle_preset(&mut self, step: Step, anchor: &Geodetic, utc: UtcTime) -> WeatherPreset {
+        let next = match step {
+            Step::Next => self.preset.next(),
+            Step::Prev => self.preset.prev(),
+        };
+        self.select_preset(next, anchor, utc);
+        next
+    }
+
+    /// Adjusts a live custom parameter and switches to [`WeatherPreset::Custom`].
+    pub fn step_custom_param(
+        &mut self,
+        param: WeatherParamId,
+        step: Step,
+        anchor: &Geodetic,
+        utc: UtcTime,
+    ) {
+        let dir = if step == Step::Next { 1.0 } else { -1.0 };
+        match param {
+            WeatherParamId::Qnh => {
+                self.custom.qnh_hpa = (self.custom.qnh_hpa + 2.0 * dir).clamp(960.0, 1_045.0);
+            }
+            WeatherParamId::Temp => {
+                self.custom.surface_temp_c =
+                    (self.custom.surface_temp_c + 2.0 * dir).clamp(-35.0, 45.0);
+            }
+            WeatherParamId::WindDir => {
+                self.custom.wind_dir_deg =
+                    (self.custom.wind_dir_deg + 15.0 * dir).rem_euclid(360.0);
+            }
+            WeatherParamId::WindSpd => {
+                self.custom.wind_speed_kt =
+                    (self.custom.wind_speed_kt + 5.0 * dir).clamp(0.0, 80.0);
+            }
+            WeatherParamId::CloudCov => {
+                self.custom.cloud_coverage =
+                    (self.custom.cloud_coverage + 0.15 * dir as f32).clamp(0.0, 1.0);
+            }
+            WeatherParamId::Precip => step_precip_cycle(&mut self.custom, step),
+            WeatherParamId::Visibility => step_visibility(&mut self.custom, step),
+            WeatherParamId::Turbulence => {
+                self.custom.turbulence_edr =
+                    (self.custom.turbulence_edr + 0.08 * dir).clamp(0.0, 0.72);
+            }
+        }
+        self.custom.dynamic_evolution = self.dynamic_evolution;
+        self.preset = WeatherPreset::Custom;
+        let world = WeatherWorld::from_custom(&self.custom, anchor, utc);
+        self.shared.replace(world);
+    }
+
+    /// Toggles dynamic UTC-driven synoptic/convective evolution vs frozen weather.
+    pub fn toggle_dynamic(&mut self, current_utc: UtcTime) -> bool {
+        self.dynamic_evolution = !self.dynamic_evolution;
+        self.frozen_utc = (!self.dynamic_evolution).then_some(current_utc);
+        self.custom.dynamic_evolution = self.dynamic_evolution;
+        let mut world = (*self.shared.world()).clone();
+        world.frozen_utc = self.frozen_utc;
+        self.shared.replace(world);
+        self.dynamic_evolution
+    }
+
+    /// Returns `frozen_utc` when dynamic evolution is paused, otherwise `utc`.
+    #[must_use]
+    pub const fn effective_utc(&self, utc: UtcTime) -> UtcTime {
+        match self.frozen_utc {
+            Some(frozen) if !self.dynamic_evolution => frozen,
+            _ => utc,
+        }
+    }
+
+    /// Toggles electric pitot probe heating.
+    pub fn toggle_pitot_heat(&mut self) -> bool {
+        self.anti_ice.pitot_heat = !self.anti_ice.pitot_heat;
+        self.shared.set_anti_ice(self.anti_ice);
+        self.anti_ice.pitot_heat
+    }
+
+    /// Toggles carburetor / alternate induction air heat.
+    pub fn toggle_carb_heat(&mut self) -> bool {
+        self.anti_ice.carb_heat = !self.anti_ice.carb_heat;
+        self.shared.set_anti_ice(self.anti_ice);
+        self.anti_ice.carb_heat
+    }
+
+    /// Toggles structural, prop, and windshield de-ice systems together.
+    pub fn toggle_deice(&mut self) -> bool {
+        let next = !self.anti_ice.airframe_deice;
+        self.anti_ice.airframe_deice = next;
+        self.anti_ice.prop_deice = next;
+        self.anti_ice.windshield_heat = next;
+        self.shared.set_anti_ice(self.anti_ice);
+        next
+    }
+
+    /// Toggles all aircraft anti-ice systems together (`pitot`, `carb`, `de-ice`).
+    pub fn toggle_all_anti_ice(&mut self) -> AntiIceControls {
+        let next = !self.anti_ice.any_primary_on();
+        self.anti_ice = AntiIceControls::all(next);
+        self.shared.set_anti_ice(self.anti_ice);
+        self.anti_ice
+    }
+
+    /// Records the latest accumulated icing telemetry from `PlantBlock`.
+    pub const fn set_latest_icing(&mut self, icing: IcingEffects) {
+        self.latest_icing = icing;
+    }
+
+    /// Advances visual precipitation wetness and animation phase over `dt_s`.
+    pub fn step_visuals(&mut self, dt_s: f64, sample: &AtmosphereSample, tas_m_s: f64) {
+        if !dt_s.is_finite() || dt_s <= 0.0 {
+            return;
+        }
+        self.sim_time_s = (self.sim_time_s + dt_s as f32).rem_euclid(3_600.0);
+        let wetting = if sample.weather.precip_kind.wets_windshield() {
+            ((sample.weather.precip_rate_mm_h / 18.0) as f32).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let dry_rate = 0.08 + (tas_m_s.clamp(0.0, 90.0) / 140.0) as f32;
+        if wetting > 0.01 {
+            let rate = wetting * 0.45 * dt_s as f32;
+            self.windshield_wetness =
+                (self.windshield_wetness + rate).clamp(0.0, wetting.max(0.25));
+        } else {
+            self.windshield_wetness = (self.windshield_wetness - dry_rate * dt_s as f32).max(0.0);
+        }
+    }
+
+    /// Builds the GPU [`WeatherRenderFrame`] matching what physics and displays sample.
+    #[must_use]
+    pub fn build_render_frame(
+        &self,
+        pos: &Geodetic,
+        utc: UtcTime,
+        tas_m_s: f64,
+        wind_rel_cam: [f32; 3],
+        is_cockpit_view: bool,
+    ) -> WeatherRenderFrame {
+        if self.preset == WeatherPreset::ClearIsa
+            && self.latest_icing.is_none()
+            && self.windshield_wetness <= 0.001
+        {
+            return WeatherRenderFrame::CLEAR;
+        }
+        let eff_utc = self.effective_utc(utc);
+        let world = self.shared.world();
+        let air = world.sample_air(pos, eff_utc).ok();
+        let layers = world.sample_layers(pos, eff_utc);
+        let mut clouds = [WeatherRenderFrame::CLEAR.clouds[0]; MAX_RENDER_CLOUD_LAYERS];
+        let mut count = 0_u32;
+        let mut max_cov = 0.0_f32;
+        let mut in_cloud = 0.0_f32;
+        let alt_m = pos.height_m as f32;
+        for (dst, src) in clouds.iter_mut().zip(layers.iter()) {
+            *dst = to_render_cloud(src);
+            max_cov = max_cov.max(src.layer.coverage);
+            if alt_m >= src.layer.base_m && alt_m <= src.layer.top_m {
+                in_cloud = in_cloud.max(src.layer.coverage);
+            }
+            count = count.wrapping_add(1);
+        }
+        let w = air.as_ref().map_or(WeatherState::CLEAR, |a| a.weather);
+        let flash = if w.lightning_flash_rate_per_min > 0.5 {
+            let phase = ((self.sim_time_s * 1.7).sin() * (self.sim_time_s * 4.3).cos()).max(0.0);
+            phase.powi(6) * ((w.lightning_flash_rate_per_min / 20.0) as f32).clamp(0.15, 1.0)
+        } else {
+            0.0
+        };
+        let overcast = (max_cov * 0.75 + in_cloud * 0.25).clamp(0.0, 1.0);
+        WeatherRenderFrame {
+            clouds,
+            cloud_count: count,
+            visibility_m: w.visibility_m.clamp(50.0, 100_000.0) as f32,
+            fog_color_linear: [
+                0.56 - 0.16 * overcast,
+                0.62 - 0.14 * overcast,
+                0.70 - 0.12 * overcast,
+            ],
+            aerosol_optical_depth: w.aerosol_optical_depth as f32,
+            precip_kind: encode_precip_kind(w.precip_kind),
+            precip_rate_mm_h: w.precip_rate_mm_h as f32,
+            wind_relative_camera_m_s: wind_rel_cam,
+            airspeed_m_s: tas_m_s as f32,
+            windshield_wetness: self.windshield_wetness,
+            windshield_frost: self.latest_icing.windshield_frost,
+            in_cloud_fraction: in_cloud,
+            lightning_flash: flash,
+            overcast_ambient_dim: overcast,
+            sim_time_s: self.sim_time_s,
+            is_cockpit_view,
+        }
+    }
+
+    /// Assembles the [`WeatherStatus`] snapshot displayed on `HubTab::Weather`.
+    #[must_use]
+    pub fn telemetry_status(
+        &self,
+        station: &str,
+        pos: &Geodetic,
+        utc: UtcTime,
+        true_hdg_deg: f64,
+        tas_m_s: f64,
+        altimeter_hpa: f64,
+    ) -> WeatherStatus {
+        let eff_utc = self.effective_utc(utc);
+        let world = self.shared.world();
+        let air = world.sample_air(pos, eff_utc).unwrap_or_else(|_| {
+            GeoidStandardAtmosphere::new()
+                .sample(pos, eff_utc)
+                .unwrap_or(CLEAR_SAMPLE)
+        });
+        let metar = synthesize_metar(&world, station, pos, eff_utc)
+            .unwrap_or_else(|_| "METAR UNAVAILABLE".to_owned());
+        let wind_kt = air.wind_ned_m_s.x.hypot(air.wind_ned_m_s.y) * KNOTS_PER_M_S;
+        let wind_dir_deg = if wind_kt > 0.5 {
+            (-air.wind_ned_m_s.y)
+                .atan2(-air.wind_ned_m_s.x)
+                .to_degrees()
+                .rem_euclid(360.0)
+        } else {
+            0.0
+        };
+        let tas_kt = (tas_m_s * KNOTS_PER_M_S).max(95.0);
+        let tri = solve_wind_triangle(true_hdg_deg, tas_kt, air.wind_ned_m_s);
+        let layers = world.sample_layers(pos, eff_utc);
+        let cloud_cov = layers
+            .iter()
+            .map(|l| l.layer.coverage)
+            .fold(0.0_f32, f32::max);
+        WeatherStatus {
+            preset: self.preset,
+            dynamic_evolution: self.dynamic_evolution,
+            metar,
+            oat_c: air.temperature_k - 273.15,
+            dewpoint_c: air.weather.dewpoint_k - 273.15,
+            qnh_hpa: air.weather.sea_level_pressure_pa / 100.0,
+            altimeter_hpa,
+            density_alt_ft: air.density_altitude_m() / METRES_PER_FOOT,
+            wind_dir_deg,
+            wind_speed_kt: wind_kt,
+            wca_deg: tri.wind_correction_deg,
+            groundspeed_kt: tri.groundspeed_kt,
+            visibility_km: air.weather.visibility_m / 1_000.0,
+            precip_label: precip_label(air.weather.precip_kind).to_owned(),
+            runway_condition: runway_label(air.weather.runway_condition).to_owned(),
+            rcr_code: air.weather.runway_condition.rcr_code(),
+            wing_ice_mm: self.latest_icing.wing_ice_thickness_mm,
+            icing_warning: icing_warning_label(&air.weather, &self.latest_icing),
+            pitot_heat: self.anti_ice.pitot_heat,
+            carb_heat: self.anti_ice.carb_heat,
+            airframe_deice: self.anti_ice.airframe_deice,
+            cloud_coverage_pct: (cloud_cov * 100.0).round() as u8,
+            precip_rate_mm_h: air.weather.precip_rate_mm_h,
+            turbulence_edr: air.weather.turbulence_edr,
+        }
+    }
+}

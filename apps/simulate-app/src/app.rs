@@ -110,6 +110,10 @@ pub struct FlightApp {
 impl FlightApp {
     /// Initialises the flight simulation and input bindings before the GPU surface is created;
     /// `host` is where the app is shown.
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        allow(dead_code, reason = "native constructs via new_with_startup_weather")
+    )]
     pub fn new(proxy: EventLoopProxy<AppEvent>, host: platform::Host) -> Result<Self, AppSimError> {
         Self::with_flight(proxy, host, Flight::new()?)
     }
@@ -132,7 +136,10 @@ impl FlightApp {
     ) -> Result<Self, AppSimError> {
         let mut mapper = InputMapper::new(ProfileLibrary::default());
         let vehicle = flight.preferred_vehicle();
-        mapper.set(Control::Throttle, trim_throttle(vehicle, false));
+        mapper.set(
+            Control::Throttle,
+            trim_throttle(vehicle, flight.spawned_on_ground()),
+        );
         let mut controls = ControlScheme::new(vehicle_class(vehicle));
         controls.sync_live(mapper.controls());
         let mut catalog = HubCatalog::with_global_airports();

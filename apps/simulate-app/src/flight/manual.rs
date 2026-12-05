@@ -53,7 +53,7 @@ impl SpawnMode {
 const TAKEOVER_CEILING_M: f64 = 6_000.0;
 
 /// Hover height the Aviate X500 holds above its spawn field, metres (see
-/// [`crate::vehicles::FreeFlightPlant::new_at`]).
+/// [`crate::vehicles::FreeFlightPlant::new_at_with_weather`]).
 const X500_HOVER_AGL_M: f64 = 110.0;
 
 impl Flight {
@@ -130,7 +130,7 @@ impl Flight {
 
     /// A free flight on the preferred vehicle from `spawn`, in a universe of its own.
     pub(super) fn free_mode(&self, spawn: FreeSpawn) -> Result<Mode, AppSimError> {
-        Mode::free(
+        Mode::free_with_weather(
             self.preferred_vehicle,
             spawn,
             &self.surface,
@@ -138,6 +138,7 @@ impl Flight {
             &self.solar,
             self.page.as_ref(),
             Some(&self.liveries),
+            &self.weather.shared(),
         )
     }
 

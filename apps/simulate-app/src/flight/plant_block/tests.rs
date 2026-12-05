@@ -6,7 +6,7 @@ use sim_flight_chain::C172_RATE_HZ;
 use sim_geo::{Geodetic, UtcTime};
 use sim_scenario::ScenarioProfile;
 
-use super::PlantBlock;
+use super::{PlantBlock, PlantBlockSnapshot};
 use crate::vehicles::{AutopilotC172, FreeFlightPlant, FreeFlightVehicle};
 use crate::world_surface::WorldSurfaceHandle;
 
@@ -89,7 +89,7 @@ fn the_hand_flown_c172_rewinds_through_the_plant_block() {
         test_utc(),
     )
     .unwrap();
-    block.restore(&p38g.snapshot());
+    block.restore(&PlantBlockSnapshot::from_plant(p38g.snapshot()));
     assert!(block.take_fault().is_some());
 }
 

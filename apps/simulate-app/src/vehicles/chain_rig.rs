@@ -62,13 +62,13 @@ pub struct ChainRig {
 }
 
 /// The C172 at the first link's start, its plan about to be handed to Pilotage.
-pub(super) fn build_chain_rig() -> Result<ChainRig, AppSimError> {
+pub(super) fn build_chain_rig() -> Result<Box<ChainRig>, AppSimError> {
     let spec = first_link()?;
     let epoch_utc_s = parse_utc(&spec.request.epoch_utc)
         .map_err(sim_chain_trial::ChainTrialError::from)?
         .unix_seconds();
-    let trial = ChainTrial::new(&spec, &DirectoryStores)?;
-    Ok(ChainRig::from_trial(Box::new(trial), epoch_utc_s))
+    let trial = ChainTrial::new_boxed(&spec, &DirectoryStores)?;
+    Ok(Box::new(ChainRig::from_trial(trial, epoch_utc_s)))
 }
 
 /// The C172 a link's page flies, drawn from `feed`.

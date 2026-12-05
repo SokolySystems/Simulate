@@ -11,6 +11,7 @@
 # Architecture
 
 - [Architecture](architecture.md)
+- [Atmospheric & Weather System](weather-system.md)
 
 # Aircraft Packages (`syspack`)
 

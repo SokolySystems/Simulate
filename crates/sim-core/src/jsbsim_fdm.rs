@@ -10,12 +10,14 @@ mod articulation;
 mod ground;
 mod mass;
 mod system;
+mod weather;
 
 use articulation::ArticulationNodes;
 pub use articulation::{AirframeArticulation, PropellerVisualState};
 use mass::MassNodes;
 use system::SystemNodes;
 pub use system::{EngineStartMode, EngineStatus, MagnetoSwitch, SystemControls};
+use weather::WeatherNodes;
 
 #[cfg(test)]
 mod tests;
@@ -70,6 +72,7 @@ struct Nodes {
     system: SystemNodes,
     articulation: ArticulationNodes,
     mass: MassNodes,
+    weather: WeatherNodes,
 }
 
 impl Nodes {
@@ -108,6 +111,7 @@ impl Nodes {
             system: SystemNodes::resolve(fdm)?,
             articulation: ArticulationNodes::resolve(fdm)?,
             mass: MassNodes::resolve(fdm)?,
+            weather: WeatherNodes::resolve(fdm)?,
         })
     }
 }
@@ -122,6 +126,8 @@ pub struct JsbsimFdmSnapshot {
     system: SystemControls,
     ground_version: Option<u64>,
     cg_structural_in: DVec3,
+    pub(super) weather_power_scale: f64,
+    pub(super) weather_override_active: bool,
 }
 
 /// A JSBSim aircraft as a flight dynamics [`Block`], with the same input and
@@ -232,7 +238,7 @@ impl JsbsimFdmBlock {
             fdm.set_property("ic/terrain-elevation-ft", height_m / METRES_PER_FOOT)
                 .map_err(fdm_error)?;
         }
-        let nodes = Nodes::resolve(&fdm)?;
+        let mut nodes = Nodes::resolve(&fdm)?;
         let system = match config.engine_start {
             EngineStartMode::ColdAndDark => SystemControls::cold_and_dark(),
             EngineStartMode::Running => SystemControls::running_defaults(),
@@ -243,6 +249,7 @@ impl JsbsimFdmBlock {
         }
         fdm.run_ic().map_err(fdm_error)?;
         nodes.system.sync_gear_pos(&mut fdm, system)?;
+        nodes.weather.capture_baselines(&mut fdm)?;
         let mut block = Self {
             fdm,
             nodes,
@@ -263,6 +270,8 @@ impl JsbsimFdmBlock {
                 system,
                 ground_version: None,
                 cg_structural_in: DVec3::ZERO,
+                weather_power_scale: 1.0,
+                weather_override_active: false,
             },
             last_ground_sync_m: terrain_elevation_m,
         };
@@ -364,18 +373,19 @@ impl JsbsimFdmBlock {
     }
 
     fn write_controls(&mut self, controls: ControlInputs) -> Result<(), BlockError> {
+        let eff_throttle = (controls.throttle * self.latest.weather_power_scale).clamp(0.0, 1.0);
         let commands = [
             (self.nodes.aileron, controls.roll),
             (self.nodes.elevator, -controls.pitch),
             (self.nodes.rudder, -controls.yaw),
-            (self.nodes.throttle, controls.throttle),
+            (self.nodes.throttle, eff_throttle),
         ];
         for (node, value) in commands {
             self.fdm.write_node(node, value).map_err(fdm_error)?;
         }
         self.nodes.system.write_step(
             &mut self.fdm,
-            controls.throttle,
+            eff_throttle,
             self.latest.system,
             self.period.as_seconds(),
         )

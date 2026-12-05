@@ -243,7 +243,8 @@ impl FlightApp {
         };
         self.follow_panel_layout();
         let world = self.flight.world();
-        self.render_and_present_frame(event_loop, world, &camera, wall_s);
+        let is_cockpit_view = viewport_mode == OperatorViewportMode::Cockpit;
+        self.render_and_present_frame(event_loop, world, &camera, wall_s, is_cockpit_view);
     }
 
     fn render_and_present_frame(
@@ -252,11 +253,15 @@ impl FlightApp {
         world: ScenarioWorld,
         camera: &Camera,
         wall_s: f64,
+        is_cockpit_view: bool,
     ) {
         let exposures = self.flight.drain_sensor_exposures();
-        let sky = self
-            .sky
-            .evaluate(&self.flight, camera.pose.position_ecef, wall_clock_utc_s());
+        let sky = self.sky.evaluate_for_view(
+            &self.flight,
+            camera.pose.position_ecef,
+            wall_clock_utc_s(),
+            is_cockpit_view,
+        );
         let environment = sky.environment;
         if let Some(rig) = self.cockpit_rig.as_mut()
             && page_map_frame(

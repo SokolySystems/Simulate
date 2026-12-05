@@ -41,6 +41,27 @@ fn a_registered_body_exists_for_every_lookup() {
     let described = bodies.get(NaifId::VENUS).unwrap();
     assert_eq!(bodies.naif_of(&described.ellipsoid), Some(NaifId::VENUS));
     assert_eq!(described.rotation, RotationSource::IauModel);
+    let builtin_venus = BodyDescriptor::venus().unwrap();
+    let titan = BodyDescriptor::titan().unwrap();
+    assert_eq!(titan.naif, NaifId(606));
+    let surface = sim_geo::Geodetic::from_degrees(0.0, 0.0, 0.0);
+    let utc = sim_geo::UtcTime::from_unix_seconds(1.8e9);
+    assert!(
+        builtin_venus
+            .atmosphere()
+            .sample(&surface, utc)
+            .unwrap()
+            .density_kg_m3
+            > 50.0
+    );
+    assert!(
+        titan
+            .atmosphere()
+            .sample(&surface, utc)
+            .unwrap()
+            .density_kg_m3
+            > 4.0
+    );
     let under_the_sun: Vec<NaifId> = bodies.children_of(NaifId::SSB).map(|b| b.naif).collect();
     assert_eq!(under_the_sun, [NaifId::VENUS, NaifId::EARTH, NaifId::MARS]);
     let under_earth: Vec<NaifId> = bodies.children_of(NaifId::EARTH).map(|b| b.naif).collect();

@@ -12,12 +12,12 @@ workspace = true
 glam = { workspace = true }
 indicate-alerts = { workspace = true }
 libm = { workspace = true }
-mbd-core = { workspace = true }
 openusd = { workspace = true }
 openusd-schemas = { workspace = true }
 serde = { workspace = true }
 sha2 = { workspace = true }
 sim-atmosphere = { workspace = true }
+sim-bodies = { workspace = true }
 sim-core = { workspace = true }
 sim-geo = { workspace = true }
 sim-orbital = { workspace = true }
@@ -26,6 +26,3 @@ sim-spacetime = { workspace = true }
 sim-universe = { workspace = true }
 syspack = { workspace = true }
 thiserror = { workspace = true }
-
-[dev-dependencies]
-serde_json = { workspace = true }

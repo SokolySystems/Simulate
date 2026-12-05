@@ -146,11 +146,16 @@ impl Flight {
         };
         let estimated_vehicle = self.display_estimated_vehicle_state();
         let now = self.now();
-        let mut air_data = self
-            .sim_epoch()
-            .utc_at(now)
-            .ok()
-            .and_then(|utc| self.sensors.air_data(now, utc, &truth, &errors));
+        let weather = self.weather.shared();
+        let mut air_data = self.sim_epoch().utc_at(now).ok().and_then(|utc| {
+            self.sensors.air_data_in(
+                now,
+                self.weather.effective_utc(utc),
+                &truth,
+                &errors,
+                &weather,
+            )
+        });
         if let (Some(reading), Some(pec)) = (air_data.as_mut(), self.pitot_static_calibration()) {
             let ias_m_s = pec.cas_to_ias_at_flap_deg_m_s(
                 self.articulation().flap_deg,

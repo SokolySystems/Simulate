@@ -3,7 +3,7 @@ use mbd_core::GasComposition;
 use sim_geo::{Geodetic, UtcTime};
 
 use crate::content::{feed_f64s, feed_kind};
-use crate::{AtmosphereContent, AtmosphereError, AtmosphereField, AtmosphereSample};
+use crate::{AtmosphereContent, AtmosphereError, AtmosphereField, AtmosphereSample, WeatherState};
 
 #[cfg(test)]
 mod tests;
@@ -27,6 +27,7 @@ impl VacuumAtmosphere {
         speed_of_sound_m_s: 0.0,
         wind_ned_m_s: DVec3::ZERO,
         composition: GasComposition::VACUUM,
+        weather: WeatherState::CLEAR,
     };
 }
 

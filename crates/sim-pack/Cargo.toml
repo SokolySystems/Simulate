@@ -15,7 +15,6 @@ sim-core = { workspace = true }
 sim-geo = { workspace = true }
 glam = { workspace = true }
 jsbsim = { workspace = true }
-mbd-aero = { workspace = true }
 mbd-core = { workspace = true }
 mbd-design = { workspace = true }
 mbd-multibody = { workspace = true }

@@ -15,11 +15,10 @@ h3o.workspace = true
 libm = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-sim-analysis-contract = { path = "../sim-analysis-contract", default-features = false }
+sim-analysis-contract = { workspace = true, default-features = false }
 sim-geo = { path = "../sim-geo" }
 sim-spacetime = { path = "../sim-spacetime", default-features = false }
 thiserror = "2"
-world-core = { workspace = true }
 world-propagation = { workspace = true }
 
 [dev-dependencies]

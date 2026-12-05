@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use sim_atmosphere::{
-    AtmosphereContent, AtmosphereField, MarsAtmosphere, VacuumAtmosphere,
-    VleoThermosphereAtmosphere,
+    AtmosphereContent, AtmosphereField, MarsAtmosphere, TitanAtmosphere, VacuumAtmosphere,
+    VenusAtmosphere, VleoThermosphereAtmosphere,
 };
 use sim_geo::{BodyEllipsoid, GravityField, MagneticField};
 use sim_spacetime::{CollisionTerrain, ContentHash, DomainHasher, NaifId};
@@ -149,16 +149,71 @@ impl BodyDescriptor {
     ///
     /// None for the embedded data; the `Result` is the readers'.
     pub fn earth() -> Result<Self, FieldBuildError> {
+        Self::earth_with_atmosphere(
+            "ussa76-bates-walker-f107-140",
+            Arc::new(VleoThermosphereAtmosphere::new()),
+        )
+    }
+
+    /// Earth configured with a custom [`AtmosphereProvider`] such as
+    /// `EarthCompositeAtmosphere`, preserving WGS84, IGRF-14, and orbital limits.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn earth_with_atmosphere(
+        atmosphere_id: impl Into<String>,
+        atmosphere: AtmosphereProvider,
+    ) -> Result<Self, FieldBuildError> {
         Ok(Self::new(NaifId::EARTH, "Earth", BodyEllipsoid::WGS84)?
             .with_rotation(RotationSource::PrecisionKernel)
             .with_magnetic_field("igrf-14", Arc::new(HarmonicMagnetism::igrf14()?))
-            .with_atmosphere(
-                "ussa76-bates-walker-f107-140",
-                Arc::new(VleoThermosphereAtmosphere::new()),
-            )
+            .with_atmosphere(atmosphere_id, atmosphere)
             .with_sphere_of_influence(924_600_000.0, NaifId::SSB)
             .with_regime(160_000.0, 140_000.0)
             .with_occulter_radius_m(6_371_008.8))
+    }
+
+    /// Venus: IAU mean sphere (`6,051.8 km`), retrograde spin, central/reference
+    /// gravity, and the VIRA $\text{CO}_2/\text{N}_2$ atmosphere.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn venus() -> Result<Self, FieldBuildError> {
+        let ellipsoid = BodyEllipsoid {
+            semi_major_m: 6_051_800.0,
+            flattening: 0.0,
+            mu_m3_s2: 3.248_585_92e14,
+            omega_rad_s: -2.992_4e-7,
+            j2: 0.0,
+        };
+        Ok(Self::new(NaifId::VENUS, "Venus", ellipsoid)?
+            .with_atmosphere("venus-vira", Arc::new(VenusAtmosphere::new()))
+            .with_sphere_of_influence(616_000_000.0, NaifId::SSB)
+            .with_regime(250_000.0, 200_000.0)
+            .with_occulter_radius_m(6_051_800.0))
+    }
+
+    /// Titan (`NAIF 606`): IAU mean sphere (`2,574.73 km`), synchronous spin,
+    /// and the Yelle $\text{N}_2/\text{CH}_4$ atmosphere.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn titan() -> Result<Self, FieldBuildError> {
+        let ellipsoid = BodyEllipsoid {
+            semi_major_m: 2_574_730.0,
+            flattening: 0.0,
+            mu_m3_s2: 8.978_138_8e12,
+            omega_rad_s: 4.560_7e-6,
+            j2: 0.0,
+        };
+        Ok(Self::new(NaifId(606), "Titan", ellipsoid)?
+            .with_atmosphere("titan-yelle", Arc::new(TitanAtmosphere::new()))
+            .with_sphere_of_influence(42_000_000.0, NaifId::SATURN_BARYCENTER)
+            .with_regime(1_200_000.0, 1_000_000.0)
+            .with_occulter_radius_m(2_574_730.0))
     }
 
     /// The Moon: the IAU mean sphere in the mean-Earth frame, `J2` reference

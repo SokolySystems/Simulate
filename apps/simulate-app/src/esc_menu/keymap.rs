@@ -52,6 +52,7 @@ pub fn menu_input_for_code(code: KeyCode, repeat: bool) -> Option<MenuInput> {
         KeyCode::F3 => (!repeat).then_some(MenuInput::Tab(HubTab::World)),
         KeyCode::F4 => (!repeat).then_some(MenuInput::Tab(HubTab::Scenarios)),
         KeyCode::F5 => (!repeat).then_some(MenuInput::Tab(HubTab::Controls)),
+        KeyCode::F6 => (!repeat).then_some(MenuInput::Tab(HubTab::Weather)),
         KeyCode::Escape => (!repeat).then_some(MenuInput::Toggle),
         _ => None,
     }

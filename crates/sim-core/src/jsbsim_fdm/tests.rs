@@ -7,6 +7,7 @@ use super::*;
 
 mod ground;
 mod systems;
+mod weather;
 
 const C172_XML: &str = include_str!("../../../../vehicles/c172s/fdm/c172s.xml");
 const JSBSIM_AIRCRAFT_PATH: &str = "aircraft";

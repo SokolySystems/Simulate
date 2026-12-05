@@ -45,7 +45,8 @@ impl Flight {
         let preferred_vehicle = FreeFlightVehicle::C172Mission;
         let time_scales = Arc::new(TimeScaleCatalog::builtin()?);
         let solar = SolarSystem::load()?;
-        let mode = Mode::free(
+        let weather = crate::weather_rig::WeatherRig::new();
+        let mode = Mode::free_with_weather(
             preferred_vehicle,
             FreeSpawn::Delaware,
             &surface,
@@ -53,6 +54,7 @@ impl Flight {
             &solar,
             Some(&feed),
             None,
+            &weather.shared(),
         )?;
         let epoch = mode.sim_epoch();
         let prev_vehicle = mode.vehicle();
@@ -81,6 +83,7 @@ impl Flight {
             model_origins: crate::vehicles::ModelOrigins::default(),
             liveries: crate::livery_session::LiverySession::new()?,
             npc_fleet: crate::npc_fleet::NpcFleet::default(),
+            weather,
             page: Some(feed),
         };
         flight.begin_flight()?;

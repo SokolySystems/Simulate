@@ -80,6 +80,14 @@ impl ChainTrial {
         Self::new_inspecting(spec, stores, false)
     }
 
+    /// Heap-allocated variant of [`Self::new`] for shallow caller stacks.
+    pub fn new_boxed(
+        spec: &ChainTrialSpec,
+        stores: &dyn MapStores,
+    ) -> Result<Box<Self>, ChainTrialError> {
+        Self::new_inspecting_boxed(spec, stores, false)
+    }
+
     /// [`Self::new`], whose visual sets keep a record of their latest
     /// terrain match when `inspect` is on ([`Self::terrain_matches`]). The
     /// flight and every navigator's output are the same either way.
@@ -88,6 +96,15 @@ impl ChainTrial {
         stores: &dyn MapStores,
         inspect: bool,
     ) -> Result<Self, ChainTrialError> {
+        Ok(*Self::new_inspecting_boxed(spec, stores, inspect)?)
+    }
+
+    /// Heap-allocated variant of [`Self::new_inspecting`].
+    pub fn new_inspecting_boxed(
+        spec: &ChainTrialSpec,
+        stores: &dyn MapStores,
+        inspect: bool,
+    ) -> Result<Box<Self>, ChainTrialError> {
         let resolved = setup::resolve(spec)?;
         let chain = setup::chain(spec, &resolved)?;
         let start = chain.true_state();
@@ -140,9 +157,9 @@ impl ChainTrial {
         };
         let step_s = sim_navigate::trial::step_span().as_seconds();
         let progress_steps = (request.output.progress_period_s / step_s).round().max(1.0) as usize;
-        Ok(Self {
+        Ok(Box::new(Self {
             records: records::Recorder::new(request, &resolved.digest, spec),
-            chain: Box::new(chain),
+            chain,
             nav,
             sets,
             steering,
@@ -157,7 +174,7 @@ impl ChainTrial {
             feed: None,
             holding: holding::HoldingWatch::default(),
             latch: SensorLatch::default(),
-        })
+        }))
     }
 
     /// From the next cycle on, every output carries the flight

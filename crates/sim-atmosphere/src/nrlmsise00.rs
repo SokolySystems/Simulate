@@ -17,7 +17,7 @@ use world_thermosphere::{
 use crate::content::{feed_f64s, feed_kind};
 use crate::{
     AtmosphereContent, AtmosphereError, AtmosphereField, AtmosphereSample, VacuumAtmosphere,
-    geometric_to_geopotential_m,
+    WeatherState, geometric_to_geopotential_m,
 };
 
 #[cfg(test)]
@@ -198,6 +198,7 @@ impl AtmosphereField for Nrlmsise00Atmosphere {
             speed_of_sound_m_s: gas.sound_speed_m_s,
             wind_ned_m_s: DVec3::ZERO,
             composition: gas.composition,
+            weather: WeatherState::CLEAR,
         })
     }
 }

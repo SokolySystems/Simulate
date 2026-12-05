@@ -8,7 +8,7 @@ use sim_core::SimInstant;
 use sim_geo::BodyEllipsoid;
 use sim_maplibre::{CelestialDisc, CelestialEarthShadow, CelestialStar};
 use sim_navigate::{CelestialClock, CelestialFrame, ReferenceBody, SkyTimeMode, StarSkySample};
-use sim_render::EnvironmentFrame;
+use sim_render::{EnvironmentFrame, Fog};
 use sim_scenario::ScenarioProfile;
 
 use crate::environment::environment_frame;
@@ -109,11 +109,24 @@ impl SkyRig {
 
     /// The sky over `observer_fixed_m` at the flight's instant, with stars attached only on
     /// the frames the clock refreshes them (every two seconds of sky time).
+    #[cfg_attr(not(test), allow(dead_code, reason = "used by sky_rig unit tests"))]
     pub fn evaluate(
         &mut self,
         flight: &Flight,
         observer_fixed_m: DVec3,
         live_wall_utc_s: f64,
+    ) -> SkyFrame<'_> {
+        self.evaluate_for_view(flight, observer_fixed_m, live_wall_utc_s, false)
+    }
+
+    /// Evaluates the sky and volumetric weather over `observer_fixed_m`, enabling cockpit
+    /// windshield raindrops and frost when `is_cockpit_view` is `true`.
+    pub fn evaluate_for_view(
+        &mut self,
+        flight: &Flight,
+        observer_fixed_m: DVec3,
+        live_wall_utc_s: f64,
+        is_cockpit_view: bool,
     ) -> SkyFrame<'_> {
         let world_body = flight.world().body();
         // The sky's own ephemeris stands on Earth or the Moon. Anywhere else a flight
@@ -137,19 +150,55 @@ impl SkyRig {
             .ok()
             .map(|utc| utc.unix_seconds());
         let elapsed_s = flight.now().duration_since(SimInstant::START).as_seconds();
-        if let Some(cached) = self.cached.as_ref().filter(|c| {
-            c.mode == self.mode
-                && c.body == body
-                && c.profile == profile
-                && c.base_utc_s == base_utc_s
-                && (elapsed_s - c.elapsed_s).abs() < EPHEMERIS_MIN_DT_S
-                && (live_wall_utc_s - c.live_wall_utc_s).abs() < EPHEMERIS_MIN_DT_S
-                && observer_fixed_m.distance_squared(c.observer_fixed_m) < EPHEMERIS_MAX_MOVE_M2
+        let refreshed = self.ensure_cached_eval(
+            flight,
+            body,
+            profile,
+            base_utc_s,
+            observer_fixed_m,
+            elapsed_s,
+            live_wall_utc_s,
+        );
+        let stars = refreshed.then_some(self.stars.as_slice());
+        let Some(cached) = self.cached.as_ref() else {
+            return SkyFrame::fixed_sun(world_body, DVec3::Z);
+        };
+        let environment = attach_weather(
+            environment_frame(&cached.frame, world_body),
+            flight,
+            observer_fixed_m,
+            is_cockpit_view,
+        );
+        SkyFrame {
+            environment,
+            bodies: Some(sky_bodies(&cached.frame, stars)),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn ensure_cached_eval(
+        &mut self,
+        flight: &Flight,
+        body: ReferenceBody,
+        profile: Option<sim_scenario::ScenarioProfile>,
+        base_utc_s: Option<f64>,
+        observer_fixed_m: DVec3,
+        elapsed_s: f64,
+        live_wall_utc_s: f64,
+    ) -> bool {
+        if self.cached.as_ref().is_some_and(|c| {
+            cache_matches(
+                c,
+                self.mode,
+                body,
+                profile,
+                base_utc_s,
+                observer_fixed_m,
+                elapsed_s,
+                live_wall_utc_s,
+            )
         }) {
-            return SkyFrame {
-                environment: environment_frame(&cached.frame, world_body),
-                bodies: Some(sky_bodies(&cached.frame, None)),
-            };
+            return false;
         }
         let frame = self.clock.evaluate_with_ephemeris(
             &flight.celestial_observer_adapter(),
@@ -160,12 +209,14 @@ impl SkyRig {
             base_utc_s,
             live_wall_utc_s,
         );
-        let refreshed = frame.stars_update.as_deref().map(|stars| {
-            self.stars.clear();
-            self.stars.extend(stars.iter().map(celestial_star));
-        });
-        let stars = refreshed.map(|()| self.stars.as_slice());
-        let environment = environment_frame(&frame, world_body);
+        let refreshed = frame
+            .stars_update
+            .as_deref()
+            .map(|stars| {
+                self.stars.clear();
+                self.stars.extend(stars.iter().map(celestial_star));
+            })
+            .is_some();
         self.cached = Some(CachedSkyEval {
             mode: self.mode,
             body,
@@ -176,11 +227,28 @@ impl SkyRig {
             live_wall_utc_s,
             frame,
         });
-        SkyFrame {
-            environment,
-            bodies: self.cached.as_ref().map(|c| sky_bodies(&c.frame, stars)),
-        }
+        refreshed
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cache_matches(
+    c: &CachedSkyEval,
+    mode: SkyTimeMode,
+    body: ReferenceBody,
+    profile: Option<sim_scenario::ScenarioProfile>,
+    base_utc_s: Option<f64>,
+    observer_fixed_m: DVec3,
+    elapsed_s: f64,
+    live_wall_utc_s: f64,
+) -> bool {
+    c.mode == mode
+        && c.body == body
+        && c.profile == profile
+        && c.base_utc_s == base_utc_s
+        && (elapsed_s - c.elapsed_s).abs() < EPHEMERIS_MIN_DT_S
+        && (live_wall_utc_s - c.live_wall_utc_s).abs() < EPHEMERIS_MIN_DT_S
+        && observer_fixed_m.distance_squared(c.observer_fixed_m) < EPHEMERIS_MAX_MOVE_M2
 }
 
 /// The host's wall-clock UTC, Unix seconds (`0` if the clock reads before 1970).
@@ -189,6 +257,23 @@ pub fn wall_clock_utc_s() -> f64 {
     web_time::SystemTime::now()
         .duration_since(web_time::UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64())
+}
+
+fn attach_weather(
+    mut env: EnvironmentFrame,
+    flight: &Flight,
+    observer_fixed_m: DVec3,
+    is_cockpit_view: bool,
+) -> EnvironmentFrame {
+    let wx = flight.weather_render_frame(observer_fixed_m, is_cockpit_view);
+    env.weather = wx;
+    if !wx.is_clear() && wx.visibility_m < 45_000.0 {
+        env.fog = Fog {
+            extinction_per_m: 3.912 / f64::from(wx.visibility_m.max(50.0)),
+            colour_linear: wx.fog_color_linear,
+        };
+    }
+    env
 }
 
 /// What the truth scene draws beyond the Sun, from the ephemeris frame.

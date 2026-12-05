@@ -14,6 +14,7 @@ use crate::error::AppSimError;
 use crate::livery_session::LiverySession;
 use crate::sensor_bus::{OnboardSensorBus, SensorRealism};
 use crate::vehicles::FreeFlightVehicle;
+use crate::weather_rig::WeatherRig;
 use crate::world_surface::WorldSurfaceHandle;
 
 mod airport_spawn;
@@ -47,6 +48,7 @@ mod stepping;
 #[cfg(test)]
 mod tests;
 mod views;
+mod weather;
 
 use free_world::SolarSystem;
 pub use free_world::SolarSystemError;
@@ -97,6 +99,7 @@ pub struct Flight {
     model_origins: crate::vehicles::ModelOrigins,
     liveries: LiverySession,
     npc_fleet: crate::npc_fleet::NpcFleet,
+    weather: WeatherRig,
     /// A link's page whose flight the C172 mission draws, when the app runs inside one.
     page: Option<crate::vehicles::PageFeed>,
 }
@@ -125,7 +128,8 @@ impl Flight {
         let preferred_vehicle = FreeFlightVehicle::default();
         let time_scales = Arc::new(TimeScaleCatalog::builtin()?);
         let solar = SolarSystem::load()?;
-        let mode = Mode::free(
+        let weather = WeatherRig::new();
+        let mode = Mode::free_with_weather(
             preferred_vehicle,
             FreeSpawn::Delaware,
             &surface,
@@ -133,6 +137,7 @@ impl Flight {
             &solar,
             None,
             None,
+            &weather.shared(),
         )?;
         let epoch = mode.sim_epoch();
         let prev_vehicle = mode.vehicle();
@@ -163,6 +168,7 @@ impl Flight {
             model_origins: crate::vehicles::ModelOrigins::default(),
             liveries,
             npc_fleet,
+            weather,
             page: None,
         };
         flight.begin_flight()?;

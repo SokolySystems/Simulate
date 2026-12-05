@@ -14,17 +14,28 @@ pub trait AtmosphereContent {
     fn visit_content(&self, f: &mut dyn FnMut(&[u8]));
 }
 
+/// Thread-safe [`crate::AtmosphereField`] paired with [`AtmosphereContent`],
+/// allowing composite atmosphere models to sample and hash their children.
+pub trait ContentAtmosphere: crate::AtmosphereField + AtmosphereContent + Send + Sync {}
+
+impl<T: crate::AtmosphereField + AtmosphereContent + Send + Sync> ContentAtmosphere for T {}
+
 /// Feeds the tag `kind`, length first, so no kind's content is another's
 /// prefix.
-pub(crate) fn feed_kind(f: &mut dyn FnMut(&[u8]), kind: &str) {
+pub fn feed_kind(f: &mut dyn FnMut(&[u8]), kind: &str) {
     f(&(kind.len() as u64).to_le_bytes());
     f(kind.as_bytes());
 }
 
 /// Feeds a counted run of numbers.
-pub(crate) fn feed_f64s(f: &mut dyn FnMut(&[u8]), values: &[f64]) {
+pub fn feed_f64s(f: &mut dyn FnMut(&[u8]), values: &[f64]) {
     f(&(values.len() as u64).to_le_bytes());
     for value in values {
         f(&value.to_bits().to_le_bytes());
     }
+}
+
+/// Feeds a single canonical `u64` value.
+pub fn feed_u64(f: &mut dyn FnMut(&[u8]), value: u64) {
+    f(&value.to_le_bytes());
 }

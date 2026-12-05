@@ -2880,7 +2880,6 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "sim-chain-trial",
- "sim-flight-chain",
  "sim-geo",
  "sim-link",
  "sim-link-host",
@@ -3036,7 +3035,7 @@ dependencies = [
 [[package]]
 name = "maplibre"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=2b41603aadf41a9acc9fd5e3b88c9c37becceed6#2b41603aadf41a9acc9fd5e3b88c9c37becceed6"
+source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=a64e54920230c6bc24958cb63291624c341bf08b#a64e54920230c6bc24958cb63291624c341bf08b"
 dependencies = [
  "async-trait",
  "bytemuck",
@@ -3094,7 +3093,7 @@ dependencies = [
 [[package]]
 name = "maplibre-build-tools"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=2b41603aadf41a9acc9fd5e3b88c9c37becceed6#2b41603aadf41a9acc9fd5e3b88c9c37becceed6"
+source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=a64e54920230c6bc24958cb63291624c341bf08b#a64e54920230c6bc24958cb63291624c341bf08b"
 dependencies = [
  "flate2",
  "log",
@@ -3107,7 +3106,7 @@ dependencies = [
 [[package]]
 name = "maplibre-coords"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=2b41603aadf41a9acc9fd5e3b88c9c37becceed6#2b41603aadf41a9acc9fd5e3b88c9c37becceed6"
+source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=a64e54920230c6bc24958cb63291624c341bf08b#a64e54920230c6bc24958cb63291624c341bf08b"
 dependencies = [
  "bytemuck",
  "bytemuck_derive",
@@ -3119,7 +3118,7 @@ dependencies = [
 [[package]]
 name = "maplibre-tcs"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=2b41603aadf41a9acc9fd5e3b88c9c37becceed6#2b41603aadf41a9acc9fd5e3b88c9c37becceed6"
+source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=a64e54920230c6bc24958cb63291624c341bf08b#a64e54920230c6bc24958cb63291624c341bf08b"
 dependencies = [
  "downcast-rs 2.0.2",
  "maplibre-coords",
@@ -3149,7 +3148,7 @@ dependencies = [
 [[package]]
 name = "mbd-aero"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/mbd?rev=7fb208911c10d54c91932f1111195d90a0c6de65#7fb208911c10d54c91932f1111195d90a0c6de65"
+source = "git+https://github.com/luofang34/mbd?rev=fc0c7e7af6329b2f374816911f5aa7290c190bf0#fc0c7e7af6329b2f374816911f5aa7290c190bf0"
 dependencies = [
  "glam 0.33.12",
  "libm",
@@ -3160,7 +3159,7 @@ dependencies = [
 [[package]]
 name = "mbd-airdata"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/mbd?rev=7fb208911c10d54c91932f1111195d90a0c6de65#7fb208911c10d54c91932f1111195d90a0c6de65"
+source = "git+https://github.com/luofang34/mbd?rev=fc0c7e7af6329b2f374816911f5aa7290c190bf0#fc0c7e7af6329b2f374816911f5aa7290c190bf0"
 dependencies = [
  "libm",
  "thiserror 2.0.21",
@@ -3169,7 +3168,7 @@ dependencies = [
 [[package]]
 name = "mbd-core"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/mbd?rev=7fb208911c10d54c91932f1111195d90a0c6de65#7fb208911c10d54c91932f1111195d90a0c6de65"
+source = "git+https://github.com/luofang34/mbd?rev=fc0c7e7af6329b2f374816911f5aa7290c190bf0#fc0c7e7af6329b2f374816911f5aa7290c190bf0"
 dependencies = [
  "glam 0.33.12",
  "libm",
@@ -3179,7 +3178,7 @@ dependencies = [
 [[package]]
 name = "mbd-design"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/mbd?rev=7fb208911c10d54c91932f1111195d90a0c6de65#7fb208911c10d54c91932f1111195d90a0c6de65"
+source = "git+https://github.com/luofang34/mbd?rev=fc0c7e7af6329b2f374816911f5aa7290c190bf0#fc0c7e7af6329b2f374816911f5aa7290c190bf0"
 dependencies = [
  "glam 0.33.12",
  "mbd-core",
@@ -3193,7 +3192,7 @@ dependencies = [
 [[package]]
 name = "mbd-multibody"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/mbd?rev=7fb208911c10d54c91932f1111195d90a0c6de65#7fb208911c10d54c91932f1111195d90a0c6de65"
+source = "git+https://github.com/luofang34/mbd?rev=fc0c7e7af6329b2f374816911f5aa7290c190bf0#fc0c7e7af6329b2f374816911f5aa7290c190bf0"
 dependencies = [
  "glam 0.33.12",
  "libm",
@@ -3204,7 +3203,7 @@ dependencies = [
 [[package]]
 name = "mbd-provenance"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/mbd?rev=7fb208911c10d54c91932f1111195d90a0c6de65#7fb208911c10d54c91932f1111195d90a0c6de65"
+source = "git+https://github.com/luofang34/mbd?rev=fc0c7e7af6329b2f374816911f5aa7290c190bf0#fc0c7e7af6329b2f374816911f5aa7290c190bf0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -3213,7 +3212,7 @@ dependencies = [
 [[package]]
 name = "mbd-systems"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/mbd?rev=7fb208911c10d54c91932f1111195d90a0c6de65#7fb208911c10d54c91932f1111195d90a0c6de65"
+source = "git+https://github.com/luofang34/mbd?rev=fc0c7e7af6329b2f374816911f5aa7290c190bf0#fc0c7e7af6329b2f374816911f5aa7290c190bf0"
 dependencies = [
  "glam 0.33.12",
  "libm",
@@ -5513,7 +5512,6 @@ dependencies = [
  "sim-spacetime",
  "spicekit",
  "thiserror 2.0.21",
- "world-core",
  "world-propagation",
 ]
 
@@ -5728,7 +5726,6 @@ dependencies = [
  "sim-geo",
  "sim-orbital",
  "sim-pack",
- "sim-spacetime",
  "syspack",
  "thiserror 2.0.21",
 ]
@@ -5830,6 +5827,7 @@ dependencies = [
  "sim-indicate",
  "sim-p38g",
  "sim-pack",
+ "sim-render",
  "sim-scenery",
  "thiserror 2.0.21",
  "tokio",
@@ -5844,16 +5842,13 @@ name = "sim-mission"
 version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
- "libm",
  "serde",
  "serde_json",
- "sha2 0.11.1",
  "sim-analysis",
  "sim-geo",
  "sim-orbital",
  "sim-spacetime",
  "thiserror 2.0.21",
- "world-core",
 ]
 
 [[package]]
@@ -5920,13 +5915,11 @@ dependencies = [
  "ccsds-ndm",
  "glam 0.33.12",
  "libm",
- "mbd-core",
  "navigate-astrodynamics",
  "num-dual",
  "serde",
  "serde_json",
  "sgp4",
- "sha2 0.11.1",
  "sim-atmosphere",
  "sim-bodies",
  "sim-geo",
@@ -5944,7 +5937,6 @@ dependencies = [
  "glam 0.33.12",
  "image",
  "openusd",
- "openusd-schemas",
  "serde_json",
  "syspack",
  "thiserror 2.0.21",
@@ -5956,7 +5948,6 @@ version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
  "jsbsim",
- "mbd-aero",
  "mbd-airdata",
  "mbd-core",
  "mbd-design",
@@ -6001,13 +5992,12 @@ dependencies = [
  "glam 0.33.12",
  "indicate-alerts",
  "libm",
- "mbd-core",
  "openusd",
  "openusd-schemas",
  "serde",
- "serde_json",
  "sha2 0.11.1",
  "sim-atmosphere",
+ "sim-bodies",
  "sim-core",
  "sim-geo",
  "sim-orbital",
@@ -6126,6 +6116,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-weather"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "libm",
+ "mbd-core",
+ "serde",
+ "serde_json",
+ "sim-atmosphere",
+ "sim-geo",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "sim-xil"
 version = "0.1.0"
 dependencies = [
@@ -6134,7 +6138,6 @@ dependencies = [
  "sim-core",
  "sim-geo",
  "thiserror 2.0.21",
- "tracing",
 ]
 
 [[package]]
@@ -6217,6 +6220,7 @@ dependencies = [
  "sim-scenery",
  "sim-spacetime",
  "sim-universe",
+ "sim-weather",
  "syspack",
  "thiserror 2.0.21",
  "tracing",
@@ -6504,7 +6508,7 @@ dependencies = [
 [[package]]
 name = "syspack"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/mbd?rev=7fb208911c10d54c91932f1111195d90a0c6de65#7fb208911c10d54c91932f1111195d90a0c6de65"
+source = "git+https://github.com/luofang34/mbd?rev=fc0c7e7af6329b2f374816911f5aa7290c190bf0#fc0c7e7af6329b2f374816911f5aa7290c190bf0"
 dependencies = [
  "glam 0.33.12",
  "mbd-aero",
@@ -6526,7 +6530,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
