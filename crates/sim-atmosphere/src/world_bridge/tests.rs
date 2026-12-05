@@ -67,6 +67,8 @@ fn aloft_model_serves_both_3d_wind_and_cloud_fields() {
     assert!((air.wind_ned_m_s.x - 11.5).abs() < 1e-6);
     assert!((air.wind_ned_m_s.y + 4.25).abs() < 1e-6);
     assert!((air.wind_ned_m_s.z - 0.2).abs() < 1e-6);
+    assert!((air.weather.gust_ned_m_s.length() - 2.0).abs() < 1e-6);
+    assert!((air.weather.turbulence_edr - 0.1).abs() < 1e-6);
 
     let cloud = CloudField::sample(&store, &pos, utc).unwrap();
     assert_eq!(cloud.kind, CloudKind::Cumuliform);

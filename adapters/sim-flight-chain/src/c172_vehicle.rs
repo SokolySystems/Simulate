@@ -151,6 +151,24 @@ pub fn c172_board_variant(
     c172_board_on(airframe, suite, setup.origin, setup.decimal_year)
 }
 
+/// Heap-allocated variant of [`c172_board_variant`] for shallow caller stacks.
+pub fn c172_board_variant_boxed(
+    variant: C172Variant,
+    setup: &C172Setup,
+    suite: &SensorSuiteSpec,
+    air: SharedAir,
+) -> Result<Box<C172Board>, ChainError> {
+    let start = C172Start {
+        position: setup.position,
+        heading_rad: setup.heading_rad,
+        speed_m_s: setup.speed_m_s,
+        period: TickSpan::from_ticks(TICKS_PER_SECOND / C172_RATE_HZ),
+        utc: setup.utc,
+    };
+    let airframe = C172Airframe::trimmed_variant(variant, &start, air)?;
+    c172_board_on_boxed(airframe, suite, setup.origin, setup.decimal_year)
+}
+
 /// The C172's flight controller booting on `airframe`, which the host built in flight
 /// or standing on its gear, with the devices of `suite`. `origin` is the origin of the
 /// controller's local frame and `decimal_year` the date of its geomagnetic reference.
@@ -161,6 +179,25 @@ pub fn c172_board_on(
     origin: Geodetic,
     decimal_year: f64,
 ) -> Result<C172Board, ChainError> {
+    let kernel = validate_c172_board(&airframe)?;
+    HostedBoard::new(airframe, suite, kernel, origin, decimal_year)
+}
+
+/// Heap-allocated variant of [`c172_board_on`] for shallow caller stacks.
+pub fn c172_board_on_boxed(
+    airframe: C172Airframe,
+    suite: &SensorSuiteSpec,
+    origin: Geodetic,
+    decimal_year: f64,
+) -> Result<Box<C172Board>, ChainError> {
+    let kernel = validate_c172_board(&airframe)?;
+    HostedBoard::new_boxed(airframe, suite, kernel, origin, decimal_year)
+}
+
+fn validate_c172_board(
+    airframe: &C172Airframe,
+) -> Result<aviate_core::kernel::DefaultAviateKernel<FixedWingController, FixedWingMixer>, ChainError>
+{
     let cycle = TickSpan::from_ticks(TICKS_PER_SECOND / C172_RATE_HZ);
     let period = airframe.period();
     if period != cycle {
@@ -169,8 +206,7 @@ pub fn c172_board_on(
             controller_s: cycle.as_seconds(),
         });
     }
-    let kernel = build_direct_fixed_wing_kernel(&c172_airframe()).ok_or(ChainError::KernelBuild)?;
-    HostedBoard::new(airframe, suite, kernel, origin, decimal_year)
+    build_direct_fixed_wing_kernel(&c172_airframe()).ok_or(ChainError::KernelBuild)
 }
 
 /// The bank Pilotage's mission plans the C172's turns at, degrees: 3°

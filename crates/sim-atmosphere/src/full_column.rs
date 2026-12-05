@@ -5,6 +5,7 @@
 use glam::DVec3;
 use sim_geo::{Geodetic, UtcTime};
 
+use crate::content::{AtmosphereContent, feed_f64s, feed_kind};
 use crate::{AtmosphereError, AtmosphereField, AtmosphereSample, ReentryAtmosphere};
 
 #[cfg(test)]
@@ -48,6 +49,15 @@ impl FullColumnAtmosphere {
         let left =
             ((WIND_FADE_END_M - msl_m) / (WIND_FADE_END_M - WIND_FADE_START_M)).clamp(0.0, 1.0);
         self.wind_ned_m_s * (left * left * (3.0 - 2.0 * left))
+    }
+}
+
+impl AtmosphereContent for FullColumnAtmosphere {
+    fn visit_content(&self, f: &mut dyn FnMut(&[u8])) {
+        feed_kind(f, "full-column-with-wind");
+        feed_f64s(f, &self.wind_ned_m_s.to_array());
+        feed_f64s(f, &[WIND_FADE_START_M, WIND_FADE_END_M]);
+        ReentryAtmosphere.visit_content(f);
     }
 }
 

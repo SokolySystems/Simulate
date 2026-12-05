@@ -2,6 +2,7 @@ use mbd_aero::{AeroElement, AeroElementKind, BluntCapsuleAero, BluntCapsuleParam
 use mbd_core::SUTTON_GRAVES_K_EARTH;
 use sim_atmosphere::{
     AtmosphereError, AtmosphereSample, GasComposition, ReentryAtmosphere, StandardAtmosphere,
+    WeatherState,
 };
 
 use super::*;
@@ -21,6 +22,7 @@ impl AtmosphereField for UniformAir {
             speed_of_sound_m_s: 300.0,
             wind_ned_m_s: self.wind_ned_m_s,
             composition: GasComposition::earth_dry_air(),
+            weather: WeatherState::CLEAR,
         })
     }
 }

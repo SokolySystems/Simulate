@@ -19,9 +19,9 @@ pub use mass_properties::{
 };
 pub use orbit::{
     HST_COSPAR_ID, HST_GP_ARG_PERIGEE_DEG, HST_GP_ECCENTRICITY, HST_GP_EPOCH_ISO_UTC,
-    HST_GP_EPOCH_UNIX_S, HST_GP_INCLINATION_DEG, HST_GP_MEAN_ANOMALY_DEG,
-    HST_GP_MEAN_MOTION_REV_DAY, HST_GP_RAAN_DEG, HST_NORAD_ID, HstOrbitSummary, hst_gp_epoch,
-    hst_initial_plant_state, hst_orbit_summary, hst_reboost_target_orbit,
+    HST_GP_INCLINATION_DEG, HST_GP_MEAN_ANOMALY_DEG, HST_GP_MEAN_MOTION_REV_DAY, HST_GP_RAAN_DEG,
+    HST_NORAD_ID, HstOrbitSummary, hst_gp_epoch, hst_initial_plant_state, hst_orbit_summary,
+    hst_reboost_target_orbit,
 };
 pub use usd_contract::{
     EXPECTED_HST_USD_SHA256, HST_APERTURE_HINGE_PIVOT_M, HST_SA_PORT_PIVOT_M,

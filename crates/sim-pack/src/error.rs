@@ -135,4 +135,10 @@ pub enum PackError {
         /// Why the external livery was refused.
         detail: String,
     },
+    /// Writing a VTK XML artifact failed.
+    #[error("vtk export failed: {detail}")]
+    VtkExport {
+        /// I/O or validation error detail.
+        detail: String,
+    },
 }

@@ -2880,7 +2880,6 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "sim-chain-trial",
- "sim-flight-chain",
  "sim-geo",
  "sim-link",
  "sim-link-host",
@@ -5513,7 +5512,6 @@ dependencies = [
  "sim-spacetime",
  "spicekit",
  "thiserror 2.0.21",
- "world-core",
  "world-propagation",
 ]
 
@@ -5692,7 +5690,6 @@ dependencies = [
  "indicate-instrument-panels",
  "indicate-instrument-scene",
  "indicate-instrument-state",
- "indicate-instrument-volumes",
  "indicate-interaction",
  "libm",
  "navigate-celestial",
@@ -5728,7 +5725,6 @@ dependencies = [
  "sim-geo",
  "sim-orbital",
  "sim-pack",
- "sim-spacetime",
  "syspack",
  "thiserror 2.0.21",
 ]
@@ -5844,16 +5840,13 @@ name = "sim-mission"
 version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
- "libm",
  "serde",
  "serde_json",
- "sha2 0.11.1",
  "sim-analysis",
  "sim-geo",
  "sim-orbital",
  "sim-spacetime",
  "thiserror 2.0.21",
- "world-core",
 ]
 
 [[package]]
@@ -5920,13 +5913,11 @@ dependencies = [
  "ccsds-ndm",
  "glam 0.33.12",
  "libm",
- "mbd-core",
  "navigate-astrodynamics",
  "num-dual",
  "serde",
  "serde_json",
  "sgp4",
- "sha2 0.11.1",
  "sim-atmosphere",
  "sim-bodies",
  "sim-geo",
@@ -5944,7 +5935,6 @@ dependencies = [
  "glam 0.33.12",
  "image",
  "openusd",
- "openusd-schemas",
  "serde_json",
  "syspack",
  "thiserror 2.0.21",
@@ -5956,7 +5946,6 @@ version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
  "jsbsim",
- "mbd-aero",
  "mbd-airdata",
  "mbd-core",
  "mbd-design",
@@ -6001,13 +5990,12 @@ dependencies = [
  "glam 0.33.12",
  "indicate-alerts",
  "libm",
- "mbd-core",
  "openusd",
  "openusd-schemas",
  "serde",
- "serde_json",
  "sha2 0.11.1",
  "sim-atmosphere",
+ "sim-bodies",
  "sim-core",
  "sim-geo",
  "sim-orbital",
@@ -6134,7 +6122,6 @@ dependencies = [
  "sim-core",
  "sim-geo",
  "thiserror 2.0.21",
- "tracing",
 ]
 
 [[package]]

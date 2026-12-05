@@ -31,6 +31,17 @@ pub struct AceFeedbackRow {
     pub feeds_back: bool,
 }
 
+/// Typed design parameter update produced by closed-loop simulation feedback.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AceParameterUpdate {
+    /// `ace-rs` parameter name, such as `aero.oswald`.
+    pub parameter: String,
+    /// Flown SI/declared numerical value.
+    pub value: f64,
+    /// Unit string expected by `ace-rs`, such as `"1"`.
+    pub unit: String,
+}
+
 /// Closed-loop flight results of a package exported from an `ace-rs` design,
 /// beside the design's declared values.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -41,6 +52,9 @@ pub struct AceFeedbackReport {
     pub vehicle_name: String,
     /// Declared-versus-flown parameters.
     pub rows: Vec<AceFeedbackRow>,
+    /// Typed parameter updates suitable for programmatic feedback consumption.
+    #[serde(default)]
+    pub updates: Vec<AceParameterUpdate>,
     /// Flown stall speeds $(V_{S0}, V_{S1})$ (`KCAS`).
     pub stall_speeds_kcas: (f64, f64),
     /// Flown climb speeds $(V_X, V_Y)$ (`KCAS`).
@@ -65,11 +79,13 @@ pub fn build_ace_feedback_report(
 ) -> Result<AceFeedbackReport, AceBridgeError> {
     inputs.check_flown(&report.package_id, &report.reference)?;
     let rows = comparison_rows(inputs, report);
-    let aex_edit_command = aex_edit_command(vehicle_path, &rows);
+    let updates = parameter_updates(&rows);
+    let aex_edit_command = aex_edit_command(vehicle_path, &updates);
     Ok(AceFeedbackReport {
         vehicle_id: inputs.id.clone(),
         vehicle_name: inputs.name.clone(),
         rows,
+        updates,
         stall_speeds_kcas: (report.vs0_kcas, report.vs1_kcas),
         climb_speeds_kcas: (report.vx_kcas, report.vy_kcas),
         sea_level_roc_fpm: report.sea_level_roc_fpm,
@@ -227,19 +243,50 @@ fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {
     (n > 0).then(|| sum / f64::from(n))
 }
 
-/// ISA troposphere density (`kg/m^3`) at geopotential height `h_m`.
+/// ISA air density (`kg/m^3`) at geopotential height `h_m` via `sim-atmosphere`.
 fn isa_density(h_m: f64) -> f64 {
-    RHO0 * (1.0 - 2.255_77e-5 * h_m).powf(4.255_88)
+    sim_atmosphere::isa_at_geopotential(sim_atmosphere::geometric_to_geopotential_m(h_m))
+        .map_or(RHO0, |state| state.density_kg_m3)
+}
+
+#[cfg(test)]
+pub(super) fn isa_density_check_for_tests(h_m: f64) -> f64 {
+    isa_density(h_m)
+}
+
+fn parameter_updates(rows: &[AceFeedbackRow]) -> Vec<AceParameterUpdate> {
+    rows.iter()
+        .filter(|r| r.feeds_back)
+        .filter_map(|r| {
+            r.flown.map(|value| AceParameterUpdate {
+                parameter: r.parameter.clone(),
+                value,
+                unit: r.unit.clone(),
+            })
+        })
+        .collect()
+}
+
+fn shell_quote(raw: &str) -> String {
+    if !raw.is_empty()
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'/' | b':'))
+    {
+        return raw.to_owned();
+    }
+    format!("'{}'", raw.replace('\'', "'\\''"))
 }
 
 /// `aex edit` writing the fed-back flown values into a copy of the design
 /// beside it.
-fn aex_edit_command(vehicle_path: &Path, rows: &[AceFeedbackRow]) -> Option<String> {
-    let sets: Vec<String> = rows
+fn aex_edit_command(vehicle_path: &Path, updates: &[AceParameterUpdate]) -> Option<String> {
+    let sets: Vec<String> = updates
         .iter()
-        .filter(|r| r.feeds_back)
-        .filter_map(|r| Some((r, r.flown?)))
-        .map(|(r, v)| format!("  --set '{}={v:.4} {}'", r.parameter, r.unit))
+        .map(|u| {
+            let expr = format!("{}={:.4} {}", u.parameter, u.value, u.unit);
+            format!("  --set {}", shell_quote(&expr))
+        })
         .collect();
     if sets.is_empty() {
         return None;
@@ -251,13 +298,22 @@ fn aex_edit_command(vehicle_path: &Path, rows: &[AceFeedbackRow]) -> Option<Stri
     let save_as = vehicle_path.with_file_name(format!("{stem}-flown.json"));
     Some(format!(
         "aex edit {} \\\n{} \\\n  --save-as {}",
-        vehicle_path.display(),
+        shell_quote(&vehicle_path.to_string_lossy()),
         sets.join(" \\\n"),
-        save_as.display()
+        shell_quote(&save_as.to_string_lossy())
     ))
 }
 
 impl AceFeedbackReport {
+    /// Serializes the feedback report as pretty JSON for direct ingestion by
+    /// `aex edit --from-feedback`.
+    pub fn to_pretty_json(&self) -> Result<String, crate::PackError> {
+        serde_json::to_string_pretty(self).map_err(|source| crate::PackError::CalibrationParse {
+            path: "ace-feedback.json".to_owned(),
+            source,
+        })
+    }
+
     /// Formats the comparison as Markdown; unmeasured values read "not measured".
     pub fn to_markdown(&self) -> String {
         let fmt =

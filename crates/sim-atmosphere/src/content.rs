@@ -14,6 +14,12 @@ pub trait AtmosphereContent {
     fn visit_content(&self, f: &mut dyn FnMut(&[u8]));
 }
 
+/// Thread-safe [`crate::AtmosphereField`] paired with [`AtmosphereContent`],
+/// allowing composite atmosphere models to sample and hash their children.
+pub trait ContentAtmosphere: crate::AtmosphereField + AtmosphereContent + Send + Sync {}
+
+impl<T: crate::AtmosphereField + AtmosphereContent + Send + Sync> ContentAtmosphere for T {}
+
 /// Feeds the tag `kind`, length first, so no kind's content is another's
 /// prefix.
 pub(crate) fn feed_kind(f: &mut dyn FnMut(&[u8]), kind: &str) {

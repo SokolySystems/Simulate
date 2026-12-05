@@ -20,7 +20,6 @@ indicate-instrument-hud = { workspace = true }
 indicate-instrument-panels = { workspace = true }
 indicate-instrument-scene = { workspace = true }
 indicate-instrument-state = { workspace = true }
-indicate-instrument-volumes = { workspace = true }
 indicate-interaction = { workspace = true }
 libm = { workspace = true }
 navigate-celestial = { workspace = true }

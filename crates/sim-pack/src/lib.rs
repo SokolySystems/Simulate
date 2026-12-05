@@ -35,7 +35,7 @@ pub use calibration::{
     TakeoffResult, apply_design_trade, build_ace_feedback_report, default_design_trades,
     default_manual_mission_profiles, estimate_design_performance, evaluate_mission_profile,
     evaluate_package, evaluate_package_against, identify_package_sensitivities,
-    run_design_trade_study, write_syspack_with_manual_assets,
+    run_design_trade_study, write_design_performance_vtp, write_syspack_with_manual_assets,
 };
 pub use envelope::{AIRSPEED_ENVELOPE_ASSET, AirspeedEnvelope, ResolvedAirspeedEnvelope};
 pub use error::PackError;

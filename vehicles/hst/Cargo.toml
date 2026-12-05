@@ -19,7 +19,6 @@ sha2 = { workspace = true }
 sim-geo = { workspace = true }
 sim-orbital = { workspace = true }
 sim-pack = { workspace = true }
-sim-spacetime = { workspace = true }
 syspack = { workspace = true }
 thiserror = { workspace = true }
 

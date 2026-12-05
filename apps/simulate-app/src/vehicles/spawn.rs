@@ -89,7 +89,7 @@ impl FreeFlightPlant {
     /// The C172 at the first link's start, wherever the spawn was: the link states where
     /// the flight begins.
     fn on_first_link() -> Result<Self, AppSimError> {
-        Ok(Self::C172Mission(Box::new(chain_rig::build_chain_rig()?)))
+        Ok(Self::C172Mission(chain_rig::build_chain_rig()?))
     }
 
     /// Instantiates `vehicle` at rest on the ground at `spawn` (whose height is the ground

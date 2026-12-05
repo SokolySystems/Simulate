@@ -11,7 +11,7 @@ use sim_pack::{
     DesignTradeStudyReport, DirectoryPackageSource, LoadedSyspack, SensitivityReport,
     build_ace_feedback_report, builtin_c172s_package, default_design_trades,
     estimate_design_performance, evaluate_package, identify_package_sensitivities,
-    run_design_trade_study, write_syspack_with_manual_assets,
+    run_design_trade_study, write_design_performance_vtp, write_syspack_with_manual_assets,
 };
 use sim_xil::betaflight::{BetaflightUdpConfig, BetaflightUdpEndpoint};
 use sim_xil::mavlink_hil::{
@@ -97,6 +97,10 @@ pub struct CliArgs {
     pub export_syspack: Option<PathBuf>,
     /// Optional output path for Markdown calibration/sensitivity report.
     pub report_out: Option<PathBuf>,
+    /// Optional output path for VTK PolyData (`.vtp`) envelope export.
+    pub vtk_out: Option<PathBuf>,
+    /// Optional output path for JSON [`AceFeedbackReport`] export (`--feedback-json`).
+    pub feedback_json: Option<PathBuf>,
     /// Whether to run finite-difference Jacobian sensitivity identification.
     pub with_sensitivity: bool,
 }
@@ -113,6 +117,8 @@ impl Default for CliArgs {
             ace_vehicle: None,
             export_syspack: None,
             report_out: None,
+            vtk_out: None,
+            feedback_json: None,
             with_sensitivity: false,
         }
     }
@@ -180,6 +186,14 @@ where
             "--report-out" => {
                 let val = next_val(&mut args, "--report-out")?;
                 cfg.report_out = Some(PathBuf::from(val.as_ref()));
+            }
+            "--vtk-out" => {
+                let val = next_val(&mut args, "--vtk-out")?;
+                cfg.vtk_out = Some(PathBuf::from(val.as_ref()));
+            }
+            "--feedback-json" => {
+                let val = next_val(&mut args, "--feedback-json")?;
+                cfg.feedback_json = Some(PathBuf::from(val.as_ref()));
             }
             "--sensitivity" => {
                 cfg.with_sensitivity = true;
@@ -261,6 +275,10 @@ fn execute_calibration_cli(args: &CliArgs) -> Result<CliOutcome, IronbirdError> 
         let md = report.to_markdown();
         if let Some(path) = &args.report_out {
             std::fs::write(path, &md)?;
+        }
+        if let Some(path) = &args.vtk_out {
+            let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
+            write_design_performance_vtp(&report, &mut file)?;
         }
         info!(
             aircraft = %report.package_id,
@@ -440,11 +458,19 @@ fn execute_ace_bridge(args: &CliArgs) -> Result<CliOutcome, IronbirdError> {
     let package = LoadedSyspack::load(&DirectoryPackageSource::new(dir))?;
     inputs.check_package(&package)?;
     let report = estimate_design_performance(&package)?;
+    if let Some(path) = &args.vtk_out {
+        let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
+        write_design_performance_vtp(&report, &mut file)?;
+    }
     if let Some(out_dir) = &args.export_syspack {
         write_syspack_with_manual_assets(&package, &report, out_dir)?;
     }
     let feedback =
         build_ace_feedback_report(&inputs, vehicle, &report).map_err(sim_pack::PackError::from)?;
+    if let Some(path) = &args.feedback_json {
+        let json = feedback.to_pretty_json()?;
+        std::fs::write(path, json)?;
+    }
     let md = format!("{}\n{}", report.to_markdown(), feedback.to_markdown());
     if let Some(path) = &args.report_out {
         std::fs::write(path, &md)?;
