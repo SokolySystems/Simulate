@@ -3148,7 +3148,7 @@ dependencies = [
 [[package]]
 name = "mbd-aero"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/mbd?rev=7fb208911c10d54c91932f1111195d90a0c6de65#7fb208911c10d54c91932f1111195d90a0c6de65"
+source = "git+https://github.com/luofang34/mbd?rev=fc0c7e7af6329b2f374816911f5aa7290c190bf0#fc0c7e7af6329b2f374816911f5aa7290c190bf0"
 dependencies = [
  "glam 0.33.12",
  "libm",
@@ -3159,7 +3159,7 @@ dependencies = [
 [[package]]
 name = "mbd-airdata"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/mbd?rev=7fb208911c10d54c91932f1111195d90a0c6de65#7fb208911c10d54c91932f1111195d90a0c6de65"
+source = "git+https://github.com/luofang34/mbd?rev=fc0c7e7af6329b2f374816911f5aa7290c190bf0#fc0c7e7af6329b2f374816911f5aa7290c190bf0"
 dependencies = [
  "libm",
  "thiserror 2.0.21",
@@ -3168,7 +3168,7 @@ dependencies = [
 [[package]]
 name = "mbd-core"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/mbd?rev=7fb208911c10d54c91932f1111195d90a0c6de65#7fb208911c10d54c91932f1111195d90a0c6de65"
+source = "git+https://github.com/luofang34/mbd?rev=fc0c7e7af6329b2f374816911f5aa7290c190bf0#fc0c7e7af6329b2f374816911f5aa7290c190bf0"
 dependencies = [
  "glam 0.33.12",
  "libm",
@@ -3178,7 +3178,7 @@ dependencies = [
 [[package]]
 name = "mbd-design"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/mbd?rev=7fb208911c10d54c91932f1111195d90a0c6de65#7fb208911c10d54c91932f1111195d90a0c6de65"
+source = "git+https://github.com/luofang34/mbd?rev=fc0c7e7af6329b2f374816911f5aa7290c190bf0#fc0c7e7af6329b2f374816911f5aa7290c190bf0"
 dependencies = [
  "glam 0.33.12",
  "mbd-core",
@@ -3192,7 +3192,7 @@ dependencies = [
 [[package]]
 name = "mbd-multibody"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/mbd?rev=7fb208911c10d54c91932f1111195d90a0c6de65#7fb208911c10d54c91932f1111195d90a0c6de65"
+source = "git+https://github.com/luofang34/mbd?rev=fc0c7e7af6329b2f374816911f5aa7290c190bf0#fc0c7e7af6329b2f374816911f5aa7290c190bf0"
 dependencies = [
  "glam 0.33.12",
  "libm",
@@ -3203,7 +3203,7 @@ dependencies = [
 [[package]]
 name = "mbd-provenance"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/mbd?rev=7fb208911c10d54c91932f1111195d90a0c6de65#7fb208911c10d54c91932f1111195d90a0c6de65"
+source = "git+https://github.com/luofang34/mbd?rev=fc0c7e7af6329b2f374816911f5aa7290c190bf0#fc0c7e7af6329b2f374816911f5aa7290c190bf0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -3212,7 +3212,7 @@ dependencies = [
 [[package]]
 name = "mbd-systems"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/mbd?rev=7fb208911c10d54c91932f1111195d90a0c6de65#7fb208911c10d54c91932f1111195d90a0c6de65"
+source = "git+https://github.com/luofang34/mbd?rev=fc0c7e7af6329b2f374816911f5aa7290c190bf0#fc0c7e7af6329b2f374816911f5aa7290c190bf0"
 dependencies = [
  "glam 0.33.12",
  "libm",
@@ -5690,6 +5690,7 @@ dependencies = [
  "indicate-instrument-panels",
  "indicate-instrument-scene",
  "indicate-instrument-state",
+ "indicate-instrument-volumes",
  "indicate-interaction",
  "libm",
  "navigate-celestial",
@@ -6491,7 +6492,7 @@ dependencies = [
 [[package]]
 name = "syspack"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/mbd?rev=7fb208911c10d54c91932f1111195d90a0c6de65#7fb208911c10d54c91932f1111195d90a0c6de65"
+source = "git+https://github.com/luofang34/mbd?rev=fc0c7e7af6329b2f374816911f5aa7290c190bf0#fc0c7e7af6329b2f374816911f5aa7290c190bf0"
 dependencies = [
  "glam 0.33.12",
  "mbd-aero",
