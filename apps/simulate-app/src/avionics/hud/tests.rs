@@ -301,6 +301,13 @@ fn planetary_strip(
         surface: RunwaySurfaceKind::Paved,
         authority: AuthoritySource::OpenStreetMap,
         effective_ymd: [2026, 11, 5],
+        lighted: true,
+        has_ils: false,
+        has_vgsi: false,
+        has_approach_lights: false,
+        reciprocal_has_ils: false,
+        reciprocal_has_vgsi: false,
+        reciprocal_has_approach_lights: false,
     }
 }
 

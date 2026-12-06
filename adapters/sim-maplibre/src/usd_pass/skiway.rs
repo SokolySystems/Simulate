@@ -154,7 +154,7 @@ pub(crate) fn build_polar_skiway(key: PolarSkiwayKey) -> UsdAircraftAsset {
     append_ribbon(&mut deck, -half_w, half_w, -pre_m, after_m, 0.20);
 
     let mut marks = QuadAcc::new(curve);
-    append_markings(&mut marks, primary_m, half_w);
+    append_markings(&mut marks, pre_m, primary_m, half_w);
 
     let mut flags = QuadAcc::new(curve);
     append_edge_flags(&mut flags, curve, -pre_m, after_m, half_w);
@@ -287,12 +287,22 @@ fn append_ribbon(acc: &mut QuadAcc, x0: f64, x1: f64, y_start: f64, y_end: f64, 
     }
 }
 
-fn append_markings(acc: &mut QuadAcc, length_m: f64, half_w: f64) {
+fn append_markings(acc: &mut QuadAcc, pre_m: f64, length_m: f64, half_w: f64) {
     let z = 0.26;
     let inset = (half_w - 2.0).max(4.0);
     acc.push_ground_rect(-inset, inset, 0.5, 5.5, z);
     if length_m > 120.0 {
         acc.push_ground_rect(-inset, inset, length_m - 5.5, length_m - 0.5, z);
+    }
+    if pre_m > 15.0 {
+        let mut tip_y = -6.0_f64;
+        let mut count = 0_u32;
+        while tip_y - 26.0 > -pre_m && count < 8 {
+            acc.push_ground_rect(-0.8, 0.8, tip_y - 24.0, tip_y - 8.0, z);
+            acc.push_ground_rect(-2.4, 2.4, tip_y - 8.0, tip_y, z);
+            tip_y -= 60.0;
+            count = count.wrapping_add(1);
+        }
     }
     let stripe_span = (half_w - 5.0).max(4.0);
     for k in 0..8_u32 {

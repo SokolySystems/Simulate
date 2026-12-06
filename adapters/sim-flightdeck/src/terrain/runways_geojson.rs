@@ -172,12 +172,13 @@ fn append_end_features(
         tlat + dlat
     ));
     if !g.surface.is_unpaved() {
+        let (slat, slon) = (g.pavement_start.lat_deg(), g.pavement_start.lon_deg());
         let lead_m = if dest_flag == 1 { 3_600.0 } else { 1_800.0 };
-        let llat = tlat - (g.true_bearing_rad.cos() * lead_m) / 110_540.0;
-        let llon = tlon - (g.true_bearing_rad.sin() * lead_m) / (111_320.0 * cos_lat);
+        let llat = slat - (g.true_bearing_rad.cos() * lead_m) / 110_540.0;
+        let llon = slon - (g.true_bearing_rad.sin() * lead_m) / (111_320.0 * cos_lat);
         push_sep(out, first);
         out.push_str(&format!(
-            "{{\"type\":\"Feature\",\"id\":{lead_fid},\"properties\":{{\"kind\":\"lead\",\"dest\":{dest_flag}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":[[{tlon:.6},{tlat:.6}],[{llon:.6},{llat:.6}]]}}}}"
+            "{{\"type\":\"Feature\",\"id\":{lead_fid},\"properties\":{{\"kind\":\"lead\",\"dest\":{dest_flag}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":[[{slon:.6},{slat:.6}],[{llon:.6},{llat:.6}]]}}}}"
         ));
     }
     let label = if dest_flag == 1 {

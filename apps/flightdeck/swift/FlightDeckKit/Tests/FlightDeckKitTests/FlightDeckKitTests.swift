@@ -2527,8 +2527,7 @@ struct FlightDeckKitTests {
     @Test("FlightDeckAeroStyleLayers exports canonical mag-rose map alignment, horizon fallback, and beacon gating")
     func rustAeroStyleLayersFfiBridge() throws {
         let iac = FlightDeckAeroStyleLayers.iacRunwayLayers(sourceName: "aero_nav_points", onPaperChart: false)
-        #expect(iac.contains { ($0["id"] as? String) == "aero-iac-runway-casing" })
-        #expect(iac.contains { ($0["id"] as? String) == "aero-iac-runway-line" })
+        #expect(iac.isEmpty)
 
         let symbols = FlightDeckAeroStyleLayers.symbolLayers(sourceName: "aero_nav_points", onPaperChart: false)
         let rose = try #require(symbols.first { ($0["id"] as? String) == "aero-navaid-mag-rose" })

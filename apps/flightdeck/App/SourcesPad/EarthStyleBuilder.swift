@@ -1795,14 +1795,13 @@ enum EarthStyleBuilder {
         let toweredInk = onPaperChart ? "#1868c6" : "#3898f8"
         let nonToweredInk = onPaperChart ? "#b02078" : "#e84aa8"
         let casingColor: Any = ["case", ["==", ["get", "towered"], 1], toweredInk, nonToweredInk]
-        let thresholdColor: Any = ["case", ["==", ["get", "dest"], 1], commandedCyan, "#1d4ed8"]
 
         let emasLayers: [[String: Any]] = [
             [
                 "id": "airport-runway-emas-fill",
                 "type": "fill",
                 "source": "airport_runways",
-                "minzoom": 12.0,
+                "minzoom": 10.0,
                 "filter": ["==", ["get", "kind"], "emas"],
                 "paint": [
                     "fill-color": "#3d3324",
@@ -1813,7 +1812,7 @@ enum EarthStyleBuilder {
                 "id": "airport-runway-emas-outline",
                 "type": "line",
                 "source": "airport_runways",
-                "minzoom": 12.0,
+                "minzoom": 10.0,
                 "filter": ["==", ["get", "kind"], "emas"],
                 "layout": ["line-join": "miter", "line-cap": "butt"],
                 "paint": [
@@ -1822,19 +1821,30 @@ enum EarthStyleBuilder {
                     "line-opacity": 0.96,
                 ],
             ],
+            [
+                "id": "airport-runway-emas-chevrons",
+                "type": "fill",
+                "source": "airport_runways",
+                "minzoom": 13.0,
+                "filter": ["==", ["get", "kind"], "emas_chevron"],
+                "paint": [
+                    "fill-color": "#f59e0b",
+                    "fill-opacity": ["interpolate", ["linear"], ["zoom"], 13.0, 0.0, 13.8, 0.96],
+                ],
+            ],
         ]
 
         if suppressRedundantSurface {
-            // At z >= 12.0, render IAC runways as true-to-scale ground-draped fill polygons
-            // (zero `terrain-structure: "overlay"` screen-space billboarding) so 3D tilt lies
-            // flush on the terrain surface with EMAS overruns and displaced thresholds clearly shown.
+            // Render true-to-scale ground-draped fill polygons from z=10.0 upward (zero
+            // `terrain-structure: "overlay"` screen-space billboarding and zero legacy `iac_runway_line`),
+            // transitioning smoothly from IAC diagram style to detailed asphalt + FAA AC 150/5340-1M markings.
             var layers = emasLayers
             layers.append(contentsOf: [
                 [
                     "id": "airport-runway-iac-casing",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": 12.0,
+                    "minzoom": 10.0,
                     "filter": ["==", ["get", "kind"], "iac_casing"],
                     "paint": [
                         "fill-color": casingColor,
@@ -1842,35 +1852,107 @@ enum EarthStyleBuilder {
                     ],
                 ],
                 [
+                    "id": "airport-runway-iac-midzoom-outline",
+                    "type": "line",
+                    "source": "airport_runways",
+                    "minzoom": 10.0,
+                    "maxzoom": 12.2,
+                    "filter": ["==", ["get", "kind"], "iac_casing"],
+                    "layout": ["line-join": "miter", "line-cap": "butt"],
+                    "paint": [
+                        "line-color": casingColor,
+                        "line-width": 1.5,
+                        "line-opacity": onPaperChart ? 0.85 : 0.92,
+                    ],
+                ],
+                [
                     "id": "airport-runway-iac-displaced",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": 12.0,
+                    "minzoom": 10.0,
                     "filter": ["==", ["get", "kind"], "iac_displaced"],
                     "paint": [
-                        "fill-color": "#b8c7dc",
-                        "fill-opacity": 0.94,
+                        "fill-color": [
+                            "interpolate", ["linear"], ["zoom"],
+                            13.5, "#b8c7dc",
+                            14.5, "#333c4a",
+                        ],
+                        "fill-opacity": 0.96,
                     ],
                 ],
                 [
                     "id": "airport-runway-iac-fill",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": 12.0,
+                    "minzoom": 10.0,
                     "filter": ["==", ["get", "kind"], "iac_fill"],
                     "paint": [
-                        "fill-color": "#f8fbff",
+                        "fill-color": [
+                            "interpolate", ["linear"], ["zoom"],
+                            13.5, "#f8fbff",
+                            14.5, "#262c36",
+                        ],
                         "fill-opacity": 0.98,
+                    ],
+                ],
+                [
+                    "id": "airport-runway-disp-arrows",
+                    "type": "fill",
+                    "source": "airport_runways",
+                    "minzoom": 12.8,
+                    "filter": ["==", ["get", "kind"], "rwy_disp_arrow"],
+                    "paint": [
+                        "fill-color": [
+                            "interpolate", ["linear"], ["zoom"],
+                            13.5, "#1e293b",
+                            14.3, "#f8fafc",
+                        ],
+                        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 12.8, 0.0, 13.4, 0.96],
+                    ],
+                ],
+                [
+                    "id": "airport-runway-center-stripes",
+                    "type": "fill",
+                    "source": "airport_runways",
+                    "minzoom": 13.0,
+                    "filter": ["==", ["get", "kind"], "rwy_center_stripe"],
+                    "paint": [
+                        "fill-color": [
+                            "interpolate", ["linear"], ["zoom"],
+                            13.5, "#475569",
+                            14.3, "#f8fafc",
+                        ],
+                        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 13.0, 0.0, 13.6, 0.95],
+                    ],
+                ],
+                [
+                    "id": "airport-runway-markings",
+                    "type": "fill",
+                    "source": "airport_runways",
+                    "minzoom": 13.8,
+                    "filter": ["in", ["get", "kind"], ["literal", ["rwy_mark", "rwy_aim_mark", "rwy_tdz_mark", "rwy_side_stripe"]]],
+                    "paint": [
+                        "fill-color": "#f8fafc",
+                        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 13.8, 0.0, 14.4, 0.96],
                     ],
                 ],
                 [
                     "id": "airport-runway-iac-threshold",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": 12.5,
+                    "minzoom": 12.2,
                     "filter": ["==", ["get", "kind"], "iac_threshold_bar"],
                     "paint": [
-                        "fill-color": thresholdColor,
+                        "fill-color": [
+                            "case",
+                            ["==", ["get", "dest"], 1],
+                            commandedCyan,
+                            [
+                                "interpolate", ["linear"], ["zoom"],
+                                13.5, "#1d4ed8",
+                                14.3, "#ffffff",
+                            ],
+                        ],
                         "fill-opacity": 0.98,
                     ],
                 ],
@@ -1886,19 +1968,6 @@ enum EarthStyleBuilder {
                         "line-dasharray": [4, 3],
                         "line-width": 1.35,
                         "line-opacity": 0.45,
-                    ],
-                ],
-                [
-                    "id": "airport-runway-centerline",
-                    "type": "line",
-                    "source": "airport_runways",
-                    "minzoom": 13.0,
-                    "filter": ["==", ["get", "kind"], "centerline"],
-                    "paint": [
-                        "line-color": "#3b4e66",
-                        "line-dasharray": [3, 3],
-                        "line-width": 1.1,
-                        "line-opacity": 0.55,
                     ],
                 ],
             ])

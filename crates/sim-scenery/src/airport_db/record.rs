@@ -61,6 +61,20 @@ pub struct LandingRunwayGeometry {
     pub authority: AuthoritySource,
     /// Effective date `[year, month, day]` of [`Self::authority`]'s edition.
     pub effective_ymd: [u16; 3],
+    /// Edge lighting is installed on this runway.
+    pub lighted: bool,
+    /// An ILS (or LOC/GS family) approach serves the primary threshold.
+    pub has_ils: bool,
+    /// A visual glide slope indicator (PAPI / VASI) serves the primary threshold.
+    pub has_vgsi: bool,
+    /// An approach lighting system serves the primary threshold.
+    pub has_approach_lights: bool,
+    /// An ILS (or LOC/GS family) approach serves the reciprocal threshold.
+    pub reciprocal_has_ils: bool,
+    /// A visual glide slope indicator (PAPI / VASI) serves the reciprocal threshold.
+    pub reciprocal_has_vgsi: bool,
+    /// An approach lighting system serves the reciprocal threshold.
+    pub reciprocal_has_approach_lights: bool,
 }
 
 /// Vertical tolerance band (`±3 m`) around surveyed runway-end and field (`ARP`) elevations
@@ -70,14 +84,14 @@ const ONBOARD_DEM_MARGIN_M: f64 = 3.0;
 const ONBOARD_DEM_REJECT_M: f64 = 12.0;
 
 impl LandingRunwayGeometry {
-    /// Builds unsloped, non-displaced landing geometry from a `Flightbag` [`RunwayEndSpec`]
+    /// builds [`LandingRunwayGeometry`] from an OpenStreetMap / Flightbag spec or refines DEM elevations.
     /// whose threshold height is expressed directly on the ellipsoid (`EllipsoidWgs84`).
     #[must_use]
     pub fn from_runway_end_spec(spec: &RunwayEndSpec) -> Self {
         Self::from_runway_end_spec_in_datum(spec, CatalogVerticalDatum::EllipsoidWgs84)
     }
 
-    /// Builds unsloped, non-displaced landing geometry from a `Flightbag` [`RunwayEndSpec`]
+    /// builds [`LandingRunwayGeometry`] from an OpenStreetMap / Flightbag spec or refines DEM elevations.
     /// whose threshold height is expressed in `datum`.
     #[must_use]
     pub fn from_runway_end_spec_in_datum(
@@ -95,13 +109,11 @@ impl LandingRunwayGeometry {
         };
         let (far_lat, far_lon) =
             offset_deg((thr_lat, thr_lon), spec.true_bearing_rad, spec.length_m);
-        let threshold = Geodetic::from_degrees(thr_lat, thr_lon, thr_h);
-        let far_end = Geodetic::from_degrees(far_lat, far_lon, thr_h);
         Self {
+            pavement_start: Geodetic::from_degrees(thr_lat, thr_lon, thr_h),
+            threshold: Geodetic::from_degrees(thr_lat, thr_lon, thr_h),
+            far_end: Geodetic::from_degrees(far_lat, far_lon, thr_h),
             designator: CompactCode::parse(spec.designator.as_str()).unwrap_or_default(),
-            pavement_start: threshold,
-            threshold,
-            far_end,
             full_length_m: spec.length_m,
             displaced_threshold_m: 0.0,
             reciprocal_displaced_m: 0.0,
@@ -116,6 +128,13 @@ impl LandingRunwayGeometry {
             surface: RunwaySurfaceKind::Paved,
             authority: AuthoritySource::OpenStreetMap,
             effective_ymd: [1970, 1, 1],
+            lighted: false,
+            has_ils: false,
+            has_vgsi: false,
+            has_approach_lights: false,
+            reciprocal_has_ils: false,
+            reciprocal_has_vgsi: false,
+            reciprocal_has_approach_lights: false,
         }
     }
 
@@ -380,57 +399,33 @@ impl AirportRecord {
         let a_ecef = geodetic_to_ecef(&Geodetic::from_degrees(end.lat_deg, end.lon_deg, 0.0));
         let b_ecef = geodetic_to_ecef(&Geodetic::from_degrees(far.lat_deg, far.lon_deg, 0.0));
         let full_length_m = (b_ecef - a_ecef).length();
-        let displaced_threshold_m = if end.displaced_threshold_m.is_finite() {
-            f64::from(end.displaced_threshold_m).clamp(0.0, (full_length_m - 60.0).max(0.0))
-        } else {
-            0.0
+        let clamp_disp = |raw: f32, span: f64| {
+            if raw.is_finite() { f64::from(raw).clamp(0.0, (span - 60.0).max(0.0)) } else { 0.0 }
         };
-        let frac = if full_length_m > 1.0 {
-            displaced_threshold_m / full_length_m
-        } else {
-            0.0
-        };
+        let displaced_threshold_m = clamp_disp(end.displaced_threshold_m, full_length_m);
+        let frac = if full_length_m > 1.0 { displaced_threshold_m / full_length_m } else { 0.0 };
         let thr_zero = ecef_to_geodetic(a_ecef + (b_ecef - a_ecef) * frac);
         let (thr_lat, thr_lon) = (thr_zero.lat_deg(), thr_zero.lon_deg());
-        let start_elevation_msl_m = f64::from(end.elevation_msl_m);
-        let far_elevation_msl_m = f64::from(far.elevation_msl_m);
+        let (start_elevation_msl_m, far_elevation_msl_m) =
+            (f64::from(end.elevation_msl_m), f64::from(far.elevation_msl_m));
         let threshold_elevation_msl_m =
             start_elevation_msl_m + (far_elevation_msl_m - start_elevation_msl_m) * frac;
         let (true_bearing_rad, landing_length_m) =
             bearing_and_distance((thr_lat, thr_lon), (far.lat_deg, far.lon_deg));
-        let reciprocal_displaced_m = if far.displaced_threshold_m.is_finite() {
-            f64::from(far.displaced_threshold_m).clamp(0.0, (landing_length_m - 60.0).max(0.0))
-        } else {
-            0.0
-        };
+        let reciprocal_displaced_m = clamp_disp(far.displaced_threshold_m, landing_length_m);
         let gp_deg = f64::from(end.glidepath_deg);
-        let glidepath_rad = if (0.5..=12.0).contains(&gp_deg) {
-            gp_deg.to_radians()
-        } else {
-            DEFAULT_GLIDEPATH_DEG.to_radians()
-        };
+        let glidepath_rad = if (0.5..=12.0).contains(&gp_deg) { gp_deg } else { DEFAULT_GLIDEPATH_DEG }.to_radians();
         let field_elevation_msl_m = if self.elevation_msl_m.is_finite() {
             f64::from(self.elevation_msl_m)
         } else {
             start_elevation_msl_m.max(far_elevation_msl_m)
         };
+        let geo = |lat: f64, lon: f64, msl: f64| Geodetic::from_degrees(lat, lon, ellipsoidal_m(datum, lat, lon, msl));
         Some(LandingRunwayGeometry {
             designator: end.designator,
-            pavement_start: Geodetic::from_degrees(
-                end.lat_deg,
-                end.lon_deg,
-                ellipsoidal_m(datum, end.lat_deg, end.lon_deg, start_elevation_msl_m),
-            ),
-            threshold: Geodetic::from_degrees(
-                thr_lat,
-                thr_lon,
-                ellipsoidal_m(datum, thr_lat, thr_lon, threshold_elevation_msl_m),
-            ),
-            far_end: Geodetic::from_degrees(
-                far.lat_deg,
-                far.lon_deg,
-                ellipsoidal_m(datum, far.lat_deg, far.lon_deg, far_elevation_msl_m),
-            ),
+            pavement_start: geo(end.lat_deg, end.lon_deg, start_elevation_msl_m),
+            threshold: geo(thr_lat, thr_lon, threshold_elevation_msl_m),
+            far_end: geo(far.lat_deg, far.lon_deg, far_elevation_msl_m),
             full_length_m,
             displaced_threshold_m,
             reciprocal_displaced_m,
@@ -445,6 +440,13 @@ impl AirportRecord {
             surface: runway.surface,
             authority: self.authority,
             effective_ymd: self.effective_ymd,
+            lighted: runway.lighted,
+            has_ils: end.has_ils,
+            has_vgsi: end.has_vgsi,
+            has_approach_lights: end.has_approach_lights,
+            reciprocal_has_ils: far.has_ils,
+            reciprocal_has_vgsi: far.has_vgsi,
+            reciprocal_has_approach_lights: far.has_approach_lights,
         })
     }
 

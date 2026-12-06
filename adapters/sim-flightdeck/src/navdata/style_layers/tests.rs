@@ -1,3 +1,4 @@
+use serde_json::json;
 use super::*;
 
 #[test]
@@ -8,8 +9,8 @@ fn emits_iac_runways_and_stratified_airport_layers() {
         .iter()
         .filter_map(|v| v.get("id").and_then(Value::as_str))
         .collect();
-    assert!(ids.contains(&"aero-iac-runway-casing"));
-    assert!(ids.contains(&"aero-iac-runway-line"));
+    assert!(!ids.contains(&"aero-iac-runway-casing"));
+    assert!(!ids.contains(&"aero-iac-runway-line"));
     assert!(ids.contains(&"aero-navaid-mag-rose"));
     assert!(ids.contains(&"aero-point-distant-fallback"));
     assert!(ids.contains(&"aero-point-map-aligned-major"));

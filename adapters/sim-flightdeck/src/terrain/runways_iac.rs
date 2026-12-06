@@ -23,7 +23,8 @@ pub(crate) fn append_iac_polygon_features(
     }
 
     if let Some(diagram) = airport.osm_diagram() {
-        for (idx, ring) in diagram.stopway_overrun_polygons().iter().enumerate() {
+        let overruns = diagram.stopway_overrun_polygons();
+        for (idx, ring) in overruns.iter().enumerate() {
             append_ring_polygon_feature(
                 out,
                 first,
@@ -34,6 +35,15 @@ pub(crate) fn append_iac_polygon_features(
                 ring,
             );
         }
+        super::runways_markings::append_emas_chevrons(
+            out,
+            first,
+            airport,
+            datum,
+            dest_flag,
+            towered_flag,
+            &overruns,
+        );
     }
 
     for rwy in &airport.runways {
@@ -97,7 +107,7 @@ fn append_single_runway_polygons(
             first,
             (code, rwy_id, "a"),
             (a_ecef, fwd, right),
-            (0.0, disp_a, disp_a, (disp_a + 7.5).min(fill_end)),
+            (0.0, disp_a, disp_a, (disp_a + 4.5).min(fill_end)),
             (half_w, dest_flag, towered_flag),
         );
     }
@@ -107,10 +117,19 @@ fn append_single_runway_polygons(
             first,
             (code, rwy_id, "b"),
             (a_ecef, fwd, right),
-            (len_m - disp_b, len_m, (fill_end - 7.5).max(fill_start), fill_end),
+            (len_m - disp_b, len_m, (fill_end - 4.5).max(fill_start), fill_end),
             (half_w, dest_flag, towered_flag),
         );
     }
+    let disp_a = if has_split { disp_a } else { 0.0 };
+    let disp_b = if has_split { disp_b } else { 0.0 };
+    super::runways_markings::append_runway_markings_for_geom(
+        out,
+        first,
+        (code, rwy_id, dest_flag, towered_flag),
+        (a_ecef, fwd, right, len_m, width_m, disp_a, disp_b, fill_start, fill_end),
+        geom,
+    );
 }
 
 fn append_displaced_end(
@@ -199,7 +218,7 @@ pub(crate) fn serialize_runway_segments_json(rec: &AirportRecord) -> String {
     out
 }
 
-fn strip_ring(
+pub(crate) fn strip_ring(
     origin_ecef: glam::DVec3,
     fwd: glam::DVec3,
     right: glam::DVec3,
@@ -221,7 +240,7 @@ fn strip_ring(
     ]
 }
 
-fn append_ring_polygon_feature(
+pub(crate) fn append_ring_polygon_feature(
     out: &mut String,
     first: &mut bool,
     fid_key: &str,
