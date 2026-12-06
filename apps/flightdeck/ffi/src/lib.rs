@@ -24,7 +24,7 @@ pub use bridge::{
     flightdeck_session_load_navdata_simwpt, flightdeck_session_lookup_airport_json,
     flightdeck_session_new_on, flightdeck_session_panel_surveillance_json,
     flightdeck_session_pick_nav_point_json, flightdeck_session_render_frame,
-    flightdeck_session_request_panel_fpl, flightdeck_session_reset_attitude_cage,
+    flightdeck_session_render_pad_frame, flightdeck_session_request_panel_fpl, flightdeck_session_reset_attitude_cage,
     flightdeck_session_reset_connext, flightdeck_session_runways_geojson,
     flightdeck_session_search_nav_points_json, flightdeck_session_seek_kml,
     flightdeck_session_set_allow_device_gnss, flightdeck_session_set_attitude_fusion_mode,

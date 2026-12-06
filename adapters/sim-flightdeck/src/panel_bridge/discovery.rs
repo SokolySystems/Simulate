@@ -5,7 +5,7 @@ use crate::connext::device::DeviceAuthMode;
 use crate::gdl90::Gdl90ParticipantReport;
 use crate::telemetry::RouteWaypoint;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use world::surveillance::SurveillanceEngine;
+use world::surveillance::{AddressNamespace, EmitterCategory, SurveillanceEngine};
 use world_core::{DecimalYear, GeodeticPosition};
 use world_geomag::wmm2025;
 
@@ -111,6 +111,29 @@ pub struct PanelTelemetryFrame {
     pub route: Vec<RouteWaypoint>,
     /// Zero-based index of the active route leg origin.
     pub active_leg_index: usize,
+}
+
+impl PanelTelemetryFrame {
+    /// Builds a GDL-90 `0x0A` ownship participant report from this telemetry frame.
+    #[must_use]
+    pub fn gdl90_ownship_report(&self, address: u32, callsign: &str) -> Gdl90ParticipantReport {
+        Gdl90ParticipantReport {
+            namespace: AddressNamespace::Icao,
+            address,
+            latitude_deg: self.latitude_deg,
+            longitude_deg: self.longitude_deg,
+            pressure_altitude_ft: Some(self.pressure_altitude_ft.round() as i32),
+            track_or_heading_deg: Some(self.ground_track_true_deg),
+            horizontal_speed_kt: Some(self.ground_speed_kt),
+            vertical_speed_fpm: Some(self.vertical_speed_fpm),
+            airborne: self.airborne,
+            nic: 10,
+            nac_p: 10,
+            emitter_category: Some(EmitterCategory::LightAircraft),
+            callsign: Some(callsign.to_owned()),
+            traffic_alert: false,
+        }
+    }
 }
 
 /// East-positive WGS-84 magnetic declination in degrees via WMM2025 (`0.0` outside valid bounds).

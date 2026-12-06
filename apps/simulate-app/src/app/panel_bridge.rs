@@ -114,6 +114,22 @@ pub(super) struct AppPanelBridge {
     auto_engage_ap: bool,
     started_at: Instant,
     last_client_count: usize,
+    mag_var_cache: Option<(f64, f64, f64)>,
+    traffic_cache: Vec<Gdl90ParticipantReport>,
+    last_traffic_build_ms: Option<u64>,
+    #[cfg(target_os = "macos")]
+    _app_nap_token: Option<Box<dyn std::any::Any>>,
+}
+
+#[cfg(target_os = "macos")]
+fn begin_panel_bridge_activity() -> Box<dyn std::any::Any> {
+    use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+
+    let info = NSProcessInfo::processInfo();
+    let reason = NSString::from_str("Streaming real-time avionics telemetry to LAN EFB");
+    let opts =
+        NSActivityOptions::UserInitiatedAllowingIdleSystemSleep | NSActivityOptions::LatencyCritical;
+    Box::new(info.beginActivityWithOptions_reason(opts, &reason))
 }
 
 impl AppPanelBridge {
@@ -135,6 +151,11 @@ impl AppPanelBridge {
                     auto_engage_ap: opts.auto_engage_ap,
                     started_at: Instant::now(),
                     last_client_count: 0,
+                    mag_var_cache: None,
+                    traffic_cache: Vec::new(),
+                    last_traffic_build_ms: None,
+                    #[cfg(target_os = "macos")]
+                    _app_nap_token: Some(begin_panel_bridge_activity()),
                 })
             }
             Err(err) => {
@@ -142,6 +163,11 @@ impl AppPanelBridge {
                 None
             }
         }
+    }
+
+    /// Whether at least one Connext TCP EFB client is currently connected.
+    pub(super) fn has_clients(&self) -> bool {
+        self.server.has_clients()
     }
 
     /// Publishes current simulation telemetry + unified surveillance traffic and ingests any
@@ -158,8 +184,8 @@ impl AppPanelBridge {
         }
         self.server
             .set_vehicle_label(vehicle_beacon_label(flight.preferred_vehicle()));
-        let frame = build_telemetry_frame(flight, cockpit_rig, workspace);
         let now_ms = self.started_at.elapsed().as_millis() as u64;
+        let frame = self.build_telemetry_frame(now_ms, flight, cockpit_rig, workspace);
         let adopted = self.server.step(now_ms, &frame);
         let count = self.server.client_count();
         if count != self.last_client_count {
@@ -175,6 +201,97 @@ impl AppPanelBridge {
         };
         workspace.apply_panel_route(&waypoints, catalog, self.auto_engage_ap)
     }
+
+    fn resolve_mag_var_east_deg(&mut self, geo: &Geodetic) -> f64 {
+        let lat = geo.lat_deg();
+        let lon = geo.lon_deg();
+        if let Some((c_lat, c_lon, decl)) = self.mag_var_cache
+            && (lat - c_lat).abs() <= 0.05
+            && (lon - c_lon).abs() <= 0.05
+        {
+            return decl;
+        }
+        let decl = earth_mag_var_east_deg(lat, lon, geo.height_m);
+        self.mag_var_cache = Some((lat, lon, decl));
+        decl
+    }
+
+    fn build_telemetry_frame(
+        &mut self,
+        now_ms: u64,
+        flight: &Flight,
+        cockpit_rig: Option<&CockpitRig>,
+        workspace: &EfbWorkspace,
+    ) -> PanelTelemetryFrame {
+        let sensed = flight.onboard_sensors();
+        let state = &sensed.estimated_vehicle;
+        let geo = ecef_to_geodetic(state.position_ecef);
+        let local = LocalFrame::at(&geo);
+        let enu_v = local.ecef_to_enu_vector(state.velocity_ecef);
+        let speed_h_mps = enu_v.x.hypot(enu_v.y);
+        let mag_var_east_deg = self.resolve_mag_var_east_deg(&geo);
+        let (track_deg, hdg_mag_deg, pitch_deg, roll_deg) =
+            attitude_and_track(state, &local, enu_v, speed_h_mps, mag_var_east_deg);
+
+        let alt_msl_m = geo.height_m
+            - flight
+                .world_surface()
+                .geoid_undulation_m(geo.lat_rad, geo.lon_rad);
+        let pressure_altitude_ft = sensed
+            .air_data
+            .as_ref()
+            .and_then(|r| r.value.static_pressure_pa.and_then(pressure_altitude_m))
+            .unwrap_or(alt_msl_m)
+            * FEET_PER_M;
+        let indicated_airspeed_kt = sensed
+            .air_data
+            .as_ref()
+            .map(|r| r.value.indicated_airspeed_m_s() * KNOTS_PER_M_S);
+        let true_airspeed_kt = sensed
+            .air_data
+            .as_ref()
+            .map(|r| r.value.true_airspeed_m_s * KNOTS_PER_M_S);
+        let utc_seconds = flight
+            .sim_epoch()
+            .utc_at(flight.now())
+            .map_or(0, |utc| (utc.unix_seconds().rem_euclid(86_400.0)) as u32);
+        let airborne = flight
+            .display_ground_height_m()
+            .map_or(speed_h_mps > 15.0, |ground_m| geo.height_m - ground_m > 3.0);
+
+        let (exported, active_leg_index) = workspace.export_panel_route();
+        if self
+            .last_traffic_build_ms
+            .is_none_or(|t| now_ms.saturating_sub(t) >= 100)
+        {
+            self.last_traffic_build_ms = Some(now_ms);
+            self.traffic_cache = cockpit_rig.map_or_else(
+                || build_npc_traffic(flight, geo),
+                |rig| participant_reports_from_surveillance(rig.supervisor().belief_surveillance()),
+            );
+        }
+
+        PanelTelemetryFrame {
+            latitude_deg: geo.lat_deg(),
+            longitude_deg: geo.lon_deg(),
+            altitude_msl_m: alt_msl_m,
+            pressure_altitude_ft,
+            ground_speed_kt: speed_h_mps * KNOTS_PER_M_S,
+            ground_track_true_deg: track_deg,
+            vertical_speed_fpm: enu_v.z * FPM_PER_M_S,
+            indicated_airspeed_kt,
+            true_airspeed_kt,
+            heading_mag_deg: hdg_mag_deg,
+            pitch_deg,
+            roll_deg,
+            mag_var_east_deg,
+            airborne,
+            utc_seconds,
+            traffic: self.traffic_cache.clone(),
+            route: exported.waypoints,
+            active_leg_index,
+        }
+    }
 }
 
 fn vehicle_beacon_label(vehicle: FreeFlightVehicle) -> &'static str {
@@ -189,81 +306,13 @@ fn vehicle_beacon_label(vehicle: FreeFlightVehicle) -> &'static str {
     }
 }
 
-fn build_telemetry_frame(
-    flight: &Flight,
-    cockpit_rig: Option<&CockpitRig>,
-    workspace: &EfbWorkspace,
-) -> PanelTelemetryFrame {
-    let sensed = flight.onboard_sensors();
-    let state = &sensed.estimated_vehicle;
-    let geo = ecef_to_geodetic(state.position_ecef);
-    let local = LocalFrame::at(&geo);
-    let enu_v = local.ecef_to_enu_vector(state.velocity_ecef);
-    let speed_h_mps = enu_v.x.hypot(enu_v.y);
-    let (track_deg, hdg_mag_deg, pitch_deg, roll_deg, mag_var_east_deg) =
-        attitude_and_track(state, &local, &geo, enu_v, speed_h_mps);
-
-    let alt_msl_m = geo.height_m
-        - flight
-            .world_surface()
-            .geoid_undulation_m(geo.lat_rad, geo.lon_rad);
-    let pressure_altitude_ft = sensed
-        .air_data
-        .as_ref()
-        .and_then(|r| r.value.static_pressure_pa.and_then(pressure_altitude_m))
-        .unwrap_or(alt_msl_m)
-        * FEET_PER_M;
-    let indicated_airspeed_kt = sensed
-        .air_data
-        .as_ref()
-        .map(|r| r.value.indicated_airspeed_m_s() * KNOTS_PER_M_S);
-    let true_airspeed_kt = sensed
-        .air_data
-        .as_ref()
-        .map(|r| r.value.true_airspeed_m_s * KNOTS_PER_M_S);
-    let utc_seconds = flight
-        .sim_epoch()
-        .utc_at(flight.now())
-        .map_or(0, |utc| (utc.unix_seconds().rem_euclid(86_400.0)) as u32);
-    let airborne = flight
-        .display_ground_height_m()
-        .map_or(speed_h_mps > 15.0, |ground_m| geo.height_m - ground_m > 3.0);
-
-    let (exported, active_leg_index) = workspace.export_panel_route();
-    let traffic = cockpit_rig.map_or_else(
-        || build_npc_traffic(flight, geo),
-        |rig| participant_reports_from_surveillance(rig.supervisor().belief_surveillance()),
-    );
-
-    PanelTelemetryFrame {
-        latitude_deg: geo.lat_deg(),
-        longitude_deg: geo.lon_deg(),
-        altitude_msl_m: alt_msl_m,
-        pressure_altitude_ft,
-        ground_speed_kt: speed_h_mps * KNOTS_PER_M_S,
-        ground_track_true_deg: track_deg,
-        vertical_speed_fpm: enu_v.z * FPM_PER_M_S,
-        indicated_airspeed_kt,
-        true_airspeed_kt,
-        heading_mag_deg: hdg_mag_deg,
-        pitch_deg,
-        roll_deg,
-        mag_var_east_deg,
-        airborne,
-        utc_seconds,
-        traffic,
-        route: exported.waypoints,
-        active_leg_index,
-    }
-}
-
 fn attitude_and_track(
     state: &sim_core::VehicleState,
     local: &LocalFrame,
-    geo: &Geodetic,
     enu_v: DVec3,
     speed_h_mps: f64,
-) -> (f64, f64, f64, f64, f64) {
+    mag_var_east_deg: f64,
+) -> (f64, f64, f64, f64) {
     let nose = state.attitude * DVec3::X;
     let right = state.attitude * DVec3::Y;
     let hdg_true_deg = nose
@@ -285,15 +334,8 @@ fn attitude_and_track(
     let roll_deg = (-right.dot(local.up()))
         .atan2(-state.down_ecef().dot(local.up()))
         .to_degrees();
-    let mag_var_east_deg = earth_mag_var_east_deg(geo.lat_deg(), geo.lon_deg(), geo.height_m);
     let hdg_mag_deg = (hdg_true_deg - mag_var_east_deg).rem_euclid(360.0);
-    (
-        track_deg,
-        hdg_mag_deg,
-        pitch_deg,
-        roll_deg,
-        mag_var_east_deg,
-    )
+    (track_deg, hdg_mag_deg, pitch_deg, roll_deg)
 }
 
 fn build_npc_traffic(flight: &Flight, ownship_geo: Geodetic) -> Vec<Gdl90ParticipantReport> {

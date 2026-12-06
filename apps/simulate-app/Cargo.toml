@@ -59,6 +59,9 @@ world-core = { workspace = true }
 image = { workspace = true }
 pollster = { workspace = true }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSObject", "NSProcessInfo", "NSString"] }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 console_error_panic_hook = { workspace = true }
 js-sys = { workspace = true }

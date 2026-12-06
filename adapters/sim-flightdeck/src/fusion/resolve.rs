@@ -67,6 +67,9 @@ impl OwnshipSensorFusion {
         let (mut out, using_external_gnss) =
             self.select_navigation_source(primary, source_mode, epoch, planet, now_ms);
         self.dead_reckon_position(&mut out, planet, now_ms);
+        if using_external_gnss {
+            self.smoother.smooth_position(&mut out, now_ms);
+        }
         self.select_attitude_source(
             &mut out,
             source_mode,
@@ -76,6 +79,9 @@ impl OwnshipSensorFusion {
             planet,
             now_ms,
         );
+        if self.last_att_source == "GARMIN AHRS" || self.last_att_source == "GDL-90 AHRS" {
+            self.smoother.smooth_attitude(&mut out, now_ms);
+        }
         out
     }
 
@@ -261,7 +267,7 @@ impl OwnshipSensorFusion {
             return;
         };
         let dt_s = pos_age_ms * 0.001;
-        if !(0.005..=2.2).contains(&dt_s) {
+        if !(0.001..=2.2).contains(&dt_s) {
             return;
         }
         let (Some(lat), Some(lon), Some(gs_kt), Some(trk_deg)) = (
@@ -286,13 +292,13 @@ impl OwnshipSensorFusion {
         let raw_lon = lon + (d_east_m / (r_m * cos_lat)).to_degrees();
         own.longitude_deg = Some((raw_lon + 180.0).rem_euclid(360.0) - 180.0);
 
-        let vz_mps = own
-            .vertical_speed_fpm
-            .or(self.derived_vsi_fpm)
-            .unwrap_or(0.0)
-            * FPM_TO_MPS;
+        let vsi_fpm = own.vertical_speed_fpm.or(self.derived_vsi_fpm).unwrap_or(0.0);
+        let vz_mps = vsi_fpm * FPM_TO_MPS;
         if let Some(alt_m) = own.gnss_altitude_m {
             own.gnss_altitude_m = Some(alt_m + vz_mps * dt_s);
+        }
+        if let Some(pa_ft) = own.pressure_altitude_ft {
+            own.pressure_altitude_ft = Some(pa_ft + vsi_fpm * (dt_s / 60.0));
         }
     }
 

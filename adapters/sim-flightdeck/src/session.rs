@@ -124,6 +124,7 @@ pub struct FlightDeckSession {
     designated_track_id: Option<u64>,
     last_render_ms: u64,
     ownship: OwnshipState,
+    last_fused_ownship: Option<OwnshipState>,
     fusion: OwnshipSensorFusion,
     panel_ownship: Option<OwnshipIdentity>,
     panel_route: ActiveRoute,
@@ -170,6 +171,7 @@ impl FlightDeckSession {
             designated_track_id: None,
             last_render_ms: 0,
             ownship: OwnshipState::default(),
+            last_fused_ownship: None,
             fusion: OwnshipSensorFusion::new(),
             panel_ownship: None,
             panel_route: ActiveRoute::default(),
@@ -209,6 +211,7 @@ impl FlightDeckSession {
         self.planet = planet;
         self.mode_started_ms = None;
         self.ownship = OwnshipState::default();
+        self.last_fused_ownship = None;
         self.fusion.reset_kinematics();
         self.traffic.clear();
         if let Some(bytes) = self.kml_raw_bytes.clone()
@@ -287,6 +290,7 @@ impl FlightDeckSession {
         self.source_mode = mode;
         self.mode_started_ms = None;
         self.ownship = OwnshipState::default();
+        self.last_fused_ownship = None;
         self.fusion.reset_kinematics();
         if mode == TelemetrySourceMode::ConnextReplay {
             self.connext.reset();
@@ -379,7 +383,7 @@ impl FlightDeckSession {
         if drive_ownship {
             self.ownship.refresh_geomag_on(self.epoch, &self.planet);
             self.fusion
-                .observe_external_kinematics(&self.ownship, now_ms);
+                .observe_external_kinematics(&self.ownship, &self.planet, now_ms);
         }
         batch.writes
     }
@@ -448,6 +452,7 @@ impl FlightDeckSession {
             terrain_mesh.ground_elevation_msl_m,
             now_ms,
         )?;
+        self.last_fused_ownship = Some(fused_own.clone());
 
         Ok(FlightDeckFrameSnapshot {
             planet: self.planet,

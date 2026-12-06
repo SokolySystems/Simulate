@@ -53,6 +53,12 @@ impl TelemetryClock {
         *slot = Some(slot.map_or(now_ms, |prev| prev.max(now_ms)));
     }
 
+    /// Monotonic arrival timestamp (`ms`) for `group`, or `None` if never received.
+    #[must_use]
+    pub const fn timestamp_ms(&self, group: TelemetryGroup) -> Option<u64> {
+        *self.slot(group)
+    }
+
     /// Age of `group` in milliseconds at monotonic `now_ms`, or `None` if never received.
     #[must_use]
     pub fn age_ms(&self, group: TelemetryGroup, now_ms: u64) -> Option<f64> {
@@ -72,7 +78,7 @@ impl TelemetryClock {
         worst
     }
 
-    fn slot(&self, group: TelemetryGroup) -> &Option<u64> {
+    const fn slot(&self, group: TelemetryGroup) -> &Option<u64> {
         match group {
             TelemetryGroup::Position => &self.position_ms,
             TelemetryGroup::GroundVector => &self.ground_vector_ms,

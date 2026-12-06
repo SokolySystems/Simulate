@@ -1,13 +1,15 @@
 //! Outside-scene camera view alignment, dynamic `DesignFrame` HUD re-emission, KML/Connext
 //! replay stepping, and surveyed airport runway GeoJSON queries for [`super::FlightDeckSession`].
 
-use super::{FlightDeckSession, TelemetrySourceMode};
+use super::{FlightDeckFrameSnapshot, FlightDeckSession, TelemetrySourceMode};
+use crate::airspace::AirspaceAlert;
 use crate::connext::{ConnextEvent, apply_connext_event};
 use crate::error::FlightDeckError;
-use crate::instruments::CameraViewPose;
+use crate::instruments::{CameraViewPose, InstrumentScenes};
 use crate::kml::{KmlFlightTrack, KmlReplayPlayer, KmlReplayStatus};
 use crate::scenarios::{advance_connext_replay_stream, evaluate_scenario};
 use crate::telemetry::OwnshipState;
+use crate::terrain::TerrainMesh;
 use crate::terrain::runways::{
     RunwayEyeAnchor, build_airport_runways_geojson, extract_route_airport_codes,
     lookup_airport_json,
@@ -47,6 +49,9 @@ impl FlightDeckSession {
     ) {
         self.camera_view = camera_view;
         self.onboard_dem_datum_m = onboard_dem_datum_m.filter(|v| v.is_finite());
+        let own_ref = self.last_fused_ownship.as_ref().unwrap_or(&self.ownship);
+        self.instruments
+            .update_hud_camera_view(own_ref, self.camera_view, self.onboard_dem_datum_m);
     }
 
     /// Re-emits the conformal HUD scene into the exact `(width, height)` `DesignFrame` requested.
@@ -56,6 +61,80 @@ impl FlightDeckSession {
     /// Returns [`FlightDeckError::Instrument`] if `Indicate` scene encoding fails.
     pub fn emit_hud_scene(&mut self, width: f32, height: f32) -> Result<Vec<u8>, FlightDeckError> {
         self.instruments.emit_hud_for_frame(width, height)
+    }
+
+    /// Produces a lightweight iPad EFB/SVS frame snapshot (`ownship`, `traffic`, conformal `HUD`
+    /// state, and ground elevation) without building unused 3D terrain meshes, airspaces, or
+    /// `Vision Pro` instrument panels.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FlightDeckError`] if primary scenario evaluation fails.
+    pub fn render_pad_frame(
+        &mut self,
+        now_ms: u64,
+    ) -> Result<FlightDeckFrameSnapshot, FlightDeckError> {
+        self.last_render_ms = now_ms;
+        let start_ms = *self.mode_started_ms.get_or_insert(now_ms);
+        let elapsed_ms = now_ms.saturating_sub(start_ms);
+        self.advance_primary_source(elapsed_ms, now_ms)?;
+        if self.ownship.identity.is_none() {
+            self.ownship.identity = self.resolved_ownship_identity().0;
+        }
+        let fused_own = self.fusion.resolve_ownship(
+            &self.ownship,
+            self.source_mode,
+            self.epoch,
+            &self.planet,
+            now_ms,
+        );
+
+        let extra_ids = self.active_ownship_identities();
+        let (traffic_list, _hud_targets) = self.traffic.snapshot(
+            &fused_own,
+            &extra_ids,
+            self.fallback_earth_anchor,
+            &self.planet,
+            self.designated_track_id,
+            now_ms,
+        );
+        let route_label = self.effective_route_label();
+        let eye_override = self.active_eye_override_for(&fused_own);
+        let (ground_elevation_msl_m, agl_ft, approach_sel) =
+            self.terrain.resolve_pad_surface_and_approach(
+                &fused_own,
+                &self.planet,
+                eye_override,
+                route_label.as_deref(),
+            );
+        self.instruments.prepare_hud_state(
+            &fused_own,
+            &self.planet,
+            self.camera_view,
+            approach_sel.as_ref(),
+            ground_elevation_msl_m,
+            now_ms,
+        );
+        self.last_fused_ownship = Some(fused_own.clone());
+
+        Ok(FlightDeckFrameSnapshot {
+            planet: self.planet,
+            source_mode: self.source_mode,
+            blend: self.crown.weights(),
+            ownship: fused_own,
+            head_pose: self.head_pose,
+            terrain: TerrainMesh {
+                ground_elevation_msl_m,
+                agl_ft,
+                ..TerrainMesh::default()
+            },
+            airspaces: Vec::new(),
+            airspace_alert: AirspaceAlert::default(),
+            traffic: traffic_list,
+            instruments: InstrumentScenes::default(),
+            connext_records: self.connext.decoded_records(),
+            gdl90_frames: self.gdl90.valid_frames(),
+        })
     }
 
     /// Generates a GeoJSON `FeatureCollection` of surveyed airport runway polygons, centerlines,

@@ -12,8 +12,10 @@
 /// Pure `SO(3)` quaternion, vector, and mount-caging math.
 pub mod math;
 mod resolve;
+mod smoothing;
 
 use self::math::{MountMatrix, Quat64, Vec3};
+use self::smoothing::LiveKinematicSmoother;
 use crate::planet::PlanetaryReference;
 use crate::telemetry::{FPM_TO_MPS, KNOTS_TO_MPS, OwnshipState, TelemetryGroup};
 use world_core::DecimalYear;
@@ -37,31 +39,19 @@ impl AttitudeFusionMode {
     /// Decodes compact FFI mode selector (`0..=2`).
     #[must_use]
     pub const fn from_code(code: u8) -> Self {
-        match code {
-            1 => Self::PanelPlusImuGyro,
-            2 => Self::OwnImuPrimary,
-            _ => Self::AutoPanelThenImu,
-        }
+        match code { 1 => Self::PanelPlusImuGyro, 2 => Self::OwnImuPrimary, _ => Self::AutoPanelThenImu }
     }
 
     /// Compact FFI mode selector (`0..=2`).
     #[must_use]
     pub const fn code(self) -> u8 {
-        match self {
-            Self::AutoPanelThenImu => 0,
-            Self::PanelPlusImuGyro => 1,
-            Self::OwnImuPrimary => 2,
-        }
+        match self { Self::AutoPanelThenImu => 0, Self::PanelPlusImuGyro => 1, Self::OwnImuPrimary => 2 }
     }
 
     /// Human-readable status token.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::AutoPanelThenImu => "auto",
-            Self::PanelPlusImuGyro => "panel_plus_gyro",
-            Self::OwnImuPrimary => "own_imu_primary",
-        }
+        match self { Self::AutoPanelThenImu => "auto", Self::PanelPlusImuGyro => "panel_plus_gyro", Self::OwnImuPrimary => "own_imu_primary" }
     }
 }
 
@@ -133,6 +123,7 @@ pub struct OwnshipSensorFusion {
     kinematic_accel_enu_mps2: Vec3,
     prev_alt_sample: Option<(f64, u64)>,
     derived_vsi_fpm: Option<f64>,
+    smoother: LiveKinematicSmoother,
     last_nav_source: &'static str,
     last_att_source: &'static str,
 }
@@ -164,6 +155,7 @@ impl OwnshipSensorFusion {
             kinematic_accel_enu_mps2: Vec3::default(),
             prev_alt_sample: None,
             derived_vsi_fpm: None,
+            smoother: LiveKinematicSmoother::default(),
             last_nav_source: "SIM",
             last_att_source: "SIM",
         }
@@ -209,6 +201,7 @@ impl OwnshipSensorFusion {
         self.kinematic_accel_enu_mps2 = Vec3::default();
         self.prev_alt_sample = None;
         self.derived_vsi_fpm = None;
+        self.smoother.reset();
     }
 
     /// Current [`FusionTelemetrySummary`] at `now_ms`.
@@ -227,9 +220,14 @@ impl OwnshipSensorFusion {
         }
     }
 
-    /// Records a new external GNSS/baro fix (`Garmin Connext` or `GDL-90`) to update kinematic
-    /// centripetal acceleration $\mathbf{a}_{\text{kin}}$ and derived vertical speed.
-    pub fn observe_external_kinematics(&mut self, own: &OwnshipState, now_ms: u64) {
+    /// Records a new external GNSS/baro/AHRS fix (`Garmin Connext` or `GDL-90`) to update kinematic
+    /// centripetal acceleration $\mathbf{a}_{\text{kin}}$, derived vertical speed, and `120 Hz` smoother.
+    pub fn observe_external_kinematics(
+        &mut self,
+        own: &OwnshipState,
+        planet: &PlanetaryReference,
+        now_ms: u64,
+    ) {
         if let Some(alt_m) = own.best_altitude_m() {
             if let Some((prev_alt, prev_ms)) = self.prev_alt_sample {
                 let dt_s = (now_ms.saturating_sub(prev_ms) as f64) * 0.001;
@@ -282,6 +280,8 @@ impl OwnshipSensorFusion {
                 self.prev_vel_enu_mps = Some((vel, now_ms));
             }
         }
+        self.smoother
+            .observe_external(own, planet, self.derived_vsi_fpm, now_ms);
     }
 
     /// Ingests a `60–100 Hz` host device IMU sample, running the GNSS-centripetal-aided Mahony
@@ -372,7 +372,7 @@ impl OwnshipSensorFusion {
             self.device_gnss.true_heading_deg = Some((mh + var).rem_euclid(360.0));
         }
         let dev_copy = self.device_gnss.clone();
-        self.observe_external_kinematics(&dev_copy, now_ms);
+        self.observe_external_kinematics(&dev_copy, planet, now_ms);
         self.last_device_gnss_ms = Some(now_ms);
     }
 

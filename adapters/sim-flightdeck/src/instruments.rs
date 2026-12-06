@@ -204,6 +204,52 @@ impl InstrumentSuite {
         })
     }
 
+    /// Updates HUD projection and ground elevation in place for iPad EFB/SVS frames without encoding
+    /// PFD, HSI, HWD, or volumetric scenes (`emit_hud_for_frame` renders directly on demand).
+    pub fn prepare_hud_state(
+        &mut self,
+        ownship: &OwnshipState,
+        planet: &PlanetaryReference,
+        camera_view: Option<CameraViewPose>,
+        approach_sel: Option<&ApproachRunwaySelection>,
+        ground_elev_m: f64,
+        now_ms: u64,
+    ) {
+        let policy = FreshnessPolicy::default();
+        let true_data = resolve(
+            &build_aircraft_state_with_approach(ownship, now_ms, planet, true, approach_sel),
+            &policy,
+        );
+        let body_from_view = compute_body_from_view(ownship, camera_view);
+        let approach_runway = approach_sel.map(|a| a.hud_runway);
+        let hud_ctx = build_hud_context(
+            self.hud_vertical_fov_rad,
+            body_from_view,
+            TargetPicture::default(),
+            approach_runway,
+            ground_elev_m,
+        );
+        self.last_true_data = Some(true_data);
+        self.last_hud_ctx = Some(hud_ctx);
+    }
+
+    /// Updates `last_hud_ctx` camera alignment and terrain height immediately after `set_camera_view_pose`.
+    pub fn update_hud_camera_view(
+        &mut self,
+        ownship: &OwnshipState,
+        camera_view: Option<CameraViewPose>,
+        dem_datum_m: Option<f64>,
+    ) {
+        let Some(ctx) = &mut self.last_hud_ctx else {
+            return;
+        };
+        ctx.projection.value.body_from_view = compute_body_from_view(ownship, camera_view);
+        ctx.projection.value.vertical_fov_rad = self.hud_vertical_fov_rad;
+        if let Some(dem) = dem_datum_m.filter(|v| v.is_finite()) {
+            ctx.terrain_elevation_m = Sig::with_status(dem as f32, SignalStatus::Valid);
+        }
+    }
+
     /// Emits HWD (3D unit-sphere + 2D overlay), HUD, PFD, HSI, and Terrain Volume scenes on `planet`.
     ///
     /// # Errors

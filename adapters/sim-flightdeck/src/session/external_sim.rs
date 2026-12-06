@@ -31,6 +31,23 @@ impl FlightDeckSession {
                     mode_s_code: rep.address,
                     callsign: rep.callsign.clone(),
                 });
+                if !drive_ownship
+                    && self.source_mode == TelemetrySourceMode::ConnextLive
+                    && let Some(vs) = rep.vertical_speed_fpm
+                {
+                    self.ownship.vertical_speed_fpm = Some(vs);
+                    self.ownship
+                        .clock
+                        .mark(TelemetryGroup::VerticalSpeed, now_ms);
+                }
+            }
+            if !drive_ownship
+                && self.source_mode == TelemetrySourceMode::ConnextLive
+                && let Gdl90Message::Ahrs(ahrs) = msg
+                && let Some(ias) = ahrs.indicated_airspeed_kt
+            {
+                self.ownship.indicated_airspeed_kt = Some(ias);
+                self.ownship.clock.mark(TelemetryGroup::Airspeed, now_ms);
             }
             let target_own = if drive_ownship {
                 &mut self.ownship
@@ -46,7 +63,7 @@ impl FlightDeckSession {
         if drive_ownship {
             self.ownship.refresh_geomag_on(self.epoch, &self.planet);
             self.fusion
-                .observe_external_kinematics(&self.ownship, now_ms);
+                .observe_external_kinematics(&self.ownship, &self.planet, now_ms);
         }
     }
 
@@ -87,7 +104,7 @@ impl FlightDeckSession {
         if drive_ownship {
             self.ownship.refresh_geomag_on(self.epoch, &self.planet);
             self.fusion
-                .observe_external_kinematics(&self.ownship, now_ms);
+                .observe_external_kinematics(&self.ownship, &self.planet, now_ms);
         }
         accepted
     }
