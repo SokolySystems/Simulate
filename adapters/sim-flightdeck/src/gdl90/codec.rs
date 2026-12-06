@@ -164,6 +164,26 @@ pub fn encode_ahrs_frame(report: &Gdl90AhrsReport) -> Vec<u8> {
     encode_gdl90_frame(&p)
 }
 
+/// Encodes a ForeFlight Identification (`0x65`, sub-ID `0x00`) framed packet with MSL datum.
+#[must_use]
+pub fn encode_foreflight_id_frame(short_name: &str, long_name: &str) -> Vec<u8> {
+    let mut p = Vec::with_capacity(39);
+    p.extend_from_slice(&[0x65, 0x00, 0x01]);
+    p.extend_from_slice(&[0xFF; 8]);
+    let mut short_buf = [0_u8; 8];
+    for (dst, src) in short_buf.iter_mut().zip(short_name.bytes()) {
+        *dst = src;
+    }
+    let mut long_buf = [0_u8; 16];
+    for (dst, src) in long_buf.iter_mut().zip(long_name.bytes()) {
+        *dst = src;
+    }
+    p.extend_from_slice(&short_buf);
+    p.extend_from_slice(&long_buf);
+    p.extend_from_slice(&[0x00, 0x00, 0x00, 0x01]);
+    encode_gdl90_frame(&p)
+}
+
 pub(super) fn decode_unescaped_message(payload: &[u8]) -> Result<Gdl90Message, FlightDeckError> {
     let msg_id = *payload.first().ok_or_else(|| FlightDeckError::Gdl90 {
         reason: "empty payload".to_owned(),

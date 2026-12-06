@@ -18,7 +18,8 @@ use sim_flightdeck::connext::{
 };
 use sim_flightdeck::gdl90::{
     Gdl90AhrsReport, Gdl90Decoder, Gdl90Message, Gdl90ParticipantReport, encode_ahrs_frame,
-    encode_geo_altitude_frame, encode_heartbeat_frame, encode_participant_frame,
+    encode_foreflight_id_frame, encode_geo_altitude_frame, encode_heartbeat_frame,
+    encode_participant_frame,
 };
 use sim_flightdeck::panel_bridge::{
     PanelBridgeConfig, PanelBridgeServer, PanelTelemetryFrame, parse_discovery_beacon,
@@ -203,25 +204,17 @@ fn gdl90_full_frame_encode_decode_roundtrip() -> Result<(), Box<dyn Error>> {
     bytes.extend_from_slice(&encode_geo_altitude_frame(800.0));
     bytes.extend_from_slice(&encode_ahrs_frame(&ahrs));
     bytes.extend_from_slice(&encode_participant_frame(0x14, &tfc));
+    bytes.extend_from_slice(&encode_foreflight_id_frame("Simulate", "Simulate Panel"));
 
     let mut dec = Gdl90Decoder::new();
     let msgs = dec.ingest(&bytes);
-    assert_eq!(dec.crc_failures(), 0);
-    assert_eq!(msgs.len(), 5);
-    assert!(matches!(
-        msgs.first(),
-        Some(Gdl90Message::Heartbeat {
-            gps_pos_valid: true,
-            timestamp_s: 71_000
-        })
-    ));
+    assert_eq!((dec.crc_failures(), msgs.len()), (0, 6));
+    assert!(matches!(msgs.first(), Some(Gdl90Message::Heartbeat { gps_pos_valid: true, timestamp_s: 71_000 })));
     assert!(matches!(msgs.get(1), Some(Gdl90Message::Ownship(_))));
-    assert!(matches!(
-        msgs.get(2),
-        Some(Gdl90Message::OwnshipGeometricAltitudeM(_))
-    ));
+    assert!(matches!(msgs.get(2), Some(Gdl90Message::OwnshipGeometricAltitudeM(_))));
     assert!(matches!(msgs.get(3), Some(Gdl90Message::Ahrs(_))));
     assert!(matches!(msgs.get(4), Some(Gdl90Message::Traffic(_))));
+    assert!(matches!(msgs.get(5), Some(Gdl90Message::Unknown(0x65))));
     Ok(())
 }
 

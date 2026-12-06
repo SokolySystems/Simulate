@@ -220,6 +220,10 @@ pub fn sequence_progress(
     current: RouteProgress,
     own_deg: [f64; 2],
 ) -> RouteProgress {
+    if let [only] = tokens {
+        let arrived = distance_and_bearing_nm(own_deg, [only.lat_deg, only.lon_deg]).0 <= 0.35;
+        return RouteProgress { to_fix: Some(0), complete: current.complete || arrived, hold: None };
+    }
     let leg_count = tokens.len().saturating_sub(1);
     if leg_count == 0 {
         return RouteProgress::default();
@@ -227,45 +231,22 @@ pub fn sequence_progress(
     let active = active_leg_of(current, tokens.len());
     let to_idx = active.wrapping_add(1);
     let (Some(from), Some(to)) = (tokens.get(active), tokens.get(to_idx)) else {
-        return RouteProgress {
-            to_fix: Some(to_idx),
-            complete: false,
-            hold: None,
-        };
+        return RouteProgress { to_fix: Some(to_idx), complete: false, hold: None };
     };
     let (dist_to_nm, _) = distance_and_bearing_nm(own_deg, [to.lat_deg, to.lon_deg]);
     if to.hold.is_some() && dist_to_nm < 0.85 {
-        return RouteProgress {
-            to_fix: Some(to_idx),
-            complete: false,
-            hold: hold_pattern_at(tokens, to_idx, 54.0),
-        };
+        return RouteProgress { to_fix: Some(to_idx), complete: false, hold: hold_pattern_at(tokens, to_idx, 54.0) };
     }
-    let (leg_nm, _) =
-        distance_and_bearing_nm([from.lat_deg, from.lon_deg], [to.lat_deg, to.lon_deg]);
-    let (_, along_nm) = cross_and_along_track(
-        [from.lat_deg, from.lon_deg],
-        [to.lat_deg, to.lon_deg],
-        own_deg,
-    );
+    let (leg_nm, _) = distance_and_bearing_nm([from.lat_deg, from.lon_deg], [to.lat_deg, to.lon_deg]);
+    let (_, along_nm) = cross_and_along_track([from.lat_deg, from.lon_deg], [to.lat_deg, to.lon_deg], own_deg);
     let capture_nm = if to.fly_over { 0.18 } else { 0.45 };
-    if active.wrapping_add(1) < leg_count && (dist_to_nm <= capture_nm || along_nm > leg_nm + 0.15)
-    {
-        return RouteProgress {
-            to_fix: Some(to_idx.wrapping_add(1)),
-            complete: false,
-            hold: None,
-        };
+    if dist_to_nm <= capture_nm || along_nm > leg_nm + 0.15 {
+        if to_idx < leg_count {
+            return RouteProgress { to_fix: Some(to_idx.wrapping_add(1)), complete: false, hold: None };
+        }
+        return RouteProgress { to_fix: Some(to_idx), complete: true, hold: None };
     }
-    RouteProgress {
-        to_fix: Some(to_idx),
-        complete: current.complete,
-        hold: if to.hold.is_some() {
-            current.hold
-        } else {
-            None
-        },
-    }
+    RouteProgress { to_fix: Some(to_idx), complete: current.complete, hold: to.hold.and(current.hold) }
 }
 
 /// Computes the live [`ActiveLegSummary`] for `own_deg` at `ground_speed_kt`.
@@ -276,50 +257,32 @@ pub fn active_leg_summary(
     own_deg: [f64; 2],
     ground_speed_kt: f64,
 ) -> Option<ActiveLegSummary> {
-    if tokens.len() < 2 {
+    if tokens.is_empty() {
         return None;
     }
-    let active = active_leg_of(progress, tokens.len());
-    let from = tokens.get(active)?;
-    let to = tokens.get(active.wrapping_add(1))?;
-    let (distance_nm, bearing_deg) = distance_and_bearing_nm(own_deg, [to.lat_deg, to.lon_deg]);
-    let (cross_track_m, _) = cross_and_along_track(
-        [from.lat_deg, from.lon_deg],
-        [to.lat_deg, to.lon_deg],
-        own_deg,
-    );
+    let (to, distance_nm, bearing_deg, cross_track_m, next_slice_start) = if let [only] = tokens {
+        let (d, b) = distance_and_bearing_nm(own_deg, [only.lat_deg, only.lon_deg]);
+        (only, d, b, 0.0, 1usize)
+    } else {
+        let active = active_leg_of(progress, tokens.len());
+        let (from, to) = (tokens.get(active)?, tokens.get(active.wrapping_add(1))?);
+        let (d, b) = distance_and_bearing_nm(own_deg, [to.lat_deg, to.lon_deg]);
+        let (xtk, _) = cross_and_along_track([from.lat_deg, from.lon_deg], [to.lat_deg, to.lon_deg], own_deg);
+        (to, d, b, xtk, active.wrapping_add(1))
+    };
     let mut remaining_nm = distance_nm;
-    for pair in tokens
-        .get(active.wrapping_add(1)..)
-        .unwrap_or(&[])
-        .windows(2)
-    {
+    for pair in tokens.get(next_slice_start..).unwrap_or(&[]).windows(2) {
         if let [a, b] = pair {
-            remaining_nm +=
-                distance_and_bearing_nm([a.lat_deg, a.lon_deg], [b.lat_deg, b.lon_deg]).0;
+            remaining_nm += distance_and_bearing_nm([a.lat_deg, a.lon_deg], [b.lat_deg, b.lon_deg]).0;
         }
     }
-    let dest_is_rwy = tokens
-        .last()
-        .and_then(RouteToken::airport_and_runway)
-        .is_some_and(|(_, rwy)| rwy.is_some());
-    let (rnp_nm, phase_badge) = if dest_is_rwy && remaining_nm <= 5.0 {
-        (0.3, "APR")
-    } else if remaining_nm <= 30.0 {
-        (1.0, "TERM")
-    } else {
-        (2.0, "ENR")
-    };
+    let dest_is_rwy = tokens.last().and_then(RouteToken::airport_and_runway).is_some_and(|(_, r)| r.is_some());
+    let (rnp_nm, phase_badge) = if dest_is_rwy && remaining_nm <= 5.0 { (0.3, "APR") }
+        else if remaining_nm <= 30.0 { (1.0, "TERM") } else { (2.0, "ENR") };
     let gs_kt = ground_speed_kt.clamp(40.0, 550.0);
     Some(ActiveLegSummary {
-        to_ident: to.chip_label(),
-        bearing_deg,
-        distance_nm,
-        cross_track_m,
-        remaining_nm,
-        ete_total_s: (remaining_nm / gs_kt) * 3_600.0,
-        rnp_nm,
-        phase_badge,
+        to_ident: to.chip_label(), bearing_deg, distance_nm, cross_track_m,
+        remaining_nm, ete_total_s: (remaining_nm / gs_kt) * 3_600.0, rnp_nm, phase_badge,
     })
 }
 

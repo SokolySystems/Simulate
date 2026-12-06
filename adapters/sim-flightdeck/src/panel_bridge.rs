@@ -19,8 +19,8 @@ use crate::connext::telemetry_encode::{
     encode_traffic_record,
 };
 use crate::gdl90::{
-    Gdl90AhrsReport, encode_ahrs_frame, encode_geo_altitude_frame, encode_heartbeat_frame,
-    encode_participant_frame,
+    Gdl90AhrsReport, encode_ahrs_frame, encode_foreflight_id_frame, encode_geo_altitude_frame,
+    encode_heartbeat_frame, encode_participant_frame,
 };
 use crate::telemetry::RouteWaypoint;
 
@@ -402,26 +402,21 @@ impl PanelBridgeServer {
         if self.udp_socket.is_none() {
             return;
         }
-        let send_broadcast = !self.config.gdl90_targets.is_empty()
+        let send_broadcast = self.config.gdl90_targets.iter().any(is_broadcast_addr)
             && (self.clients.is_empty()
-                || self
-                    .last_broadcast_gdl90_ms
-                    .is_none_or(|t| now_ms.saturating_sub(t) >= BROADCAST_GDL90_INTERVAL_MS));
+                || self.last_broadcast_gdl90_ms.is_none_or(|t| now_ms.saturating_sub(t) >= BROADCAST_GDL90_INTERVAL_MS));
         if send_broadcast {
             self.last_broadcast_gdl90_ms = Some(now_ms);
         }
-        let has_unicast = self.clients.iter().any(|c| c.peer_gdl90_addr.is_some());
+        let has_unicast = self.clients.iter().any(|c| c.peer_gdl90_addr.is_some())
+            || self.config.gdl90_targets.iter().any(|a| !is_broadcast_addr(a));
         if !send_broadcast && !has_unicast {
             return;
         }
-
         let mut batch = Vec::with_capacity(512);
         if send_heartbeat {
-            self.append_gdl90_frame(
-                &mut batch,
-                &encode_heartbeat_frame(true, frame.utc_seconds),
-                send_broadcast,
-            );
+            self.append_gdl90_frame(&mut batch, &encode_heartbeat_frame(true, frame.utc_seconds), send_broadcast);
+            self.append_gdl90_frame(&mut batch, &encode_foreflight_id_frame("Simulate", "Simulate Panel"), send_broadcast);
         }
         if send_ahrs {
             let ahrs = encode_ahrs_frame(&Gdl90AhrsReport {
@@ -465,8 +460,8 @@ impl PanelBridgeServer {
         let Some(ref sock) = self.udp_socket else {
             return;
         };
-        if include_broadcast {
-            for target in &self.config.gdl90_targets {
+        for target in &self.config.gdl90_targets {
+            if include_broadcast || !is_broadcast_addr(target) {
                 drop(sock.send_to(datagram, target));
             }
         }
@@ -477,5 +472,12 @@ impl PanelBridgeServer {
                 drop(sock.send_to(datagram, peer_addr));
             }
         }
+    }
+}
+
+const fn is_broadcast_addr(addr: &SocketAddr) -> bool {
+    match addr {
+        SocketAddr::V4(v4) => v4.ip().is_broadcast() || matches!(v4.ip().octets(), [.., 255]),
+        SocketAddr::V6(_) => false,
     }
 }

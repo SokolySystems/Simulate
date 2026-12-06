@@ -181,14 +181,8 @@ impl FlightApp {
                 }
                 info!(qnh_hpa, "synced baro altimeter to ambient QNH");
             }
-            CockpitAction::ToggleAntiIce => {
-                let c = self.flight.toggle_all_anti_ice();
-                info!(
-                    pitot = c.pitot_heat,
-                    carb = c.carb_heat,
-                    deice = c.airframe_deice,
-                    "toggled anti-ice systems"
-                );
+            CockpitAction::ToggleAntiIce | CockpitAction::ToggleAutopilot => {
+                self.handle_utility_toggle(event_loop, action);
             }
         }
         if matches!(
@@ -199,6 +193,25 @@ impl FlightApp {
         ) {
             self.sync_hub_layout();
         }
+    }
+
+    fn handle_utility_toggle(&mut self, event_loop: &ActiveEventLoop, action: CockpitAction) {
+        if action == CockpitAction::ToggleAutopilot {
+            if self.flight.profile().is_some() {
+                self.take_manual_control(event_loop);
+            }
+            self.efb_command(EfbCommand::Plan(
+                crate::efb_plan::EfbPlanAction::ToggleAutopilot,
+            ));
+            return;
+        }
+        let c = self.flight.toggle_all_anti_ice();
+        info!(
+            pitot = c.pitot_heat,
+            carb = c.carb_heat,
+            deice = c.airframe_deice,
+            "toggled anti-ice systems"
+        );
     }
 
     /// Mirrors the cockpit's instrument fit into the hub after a hotkey changed it.

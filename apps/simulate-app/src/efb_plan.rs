@@ -203,8 +203,7 @@ impl Default for EfbWorkspace {
             ad_hoc: AdHocBuilder::default(),
             autopilot: EfbAutopilot::default(),
             last_exported_link: None,
-            status_banner: "EFB READY - OPEN PRESETS FOR MATHIAS RUST 1987 OR TYPE ICAO/FIX"
-                .to_owned(),
+            status_banner: "EFB READY - SEND ROUTE FROM IPAD OR TYPE ICAO/FIX".to_owned(),
         }
     }
 }
@@ -369,8 +368,11 @@ impl EfbWorkspace {
     }
 
     pub(super) fn clamp_progress(&mut self) {
-        if self.tokens.len() < 2 {
+        if self.tokens.is_empty() {
             self.progress = RouteProgress::default();
+        } else if self.tokens.len() == 1 {
+            self.progress.to_fix = Some(0);
+            self.progress.hold = None;
         } else {
             let max_to = self.tokens.len().saturating_sub(1);
             let cur_to = self.progress.to_fix.unwrap_or(1).clamp(1, max_to);

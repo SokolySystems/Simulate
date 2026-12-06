@@ -33,19 +33,25 @@ impl EfbWorkspace {
                 continue;
             }
             let id = self.alloc_fix_id();
-            let resolved = parse_single_token(&wp.ident, id, catalog).unwrap_or_else(|| {
-                let fallback = format_coordinate_ident(wp.latitude_deg, wp.longitude_deg);
-                let ident = sanitize_route_ident(&wp.ident, &fallback);
-                RouteToken {
-                    id,
-                    kind: RouteTokenKind::Waypoint { ident },
-                    lat_deg: wp.latitude_deg,
-                    lon_deg: wp.longitude_deg,
-                    altitude_ft: None,
-                    fly_over: false,
-                    hold: None,
-                }
-            });
+            let resolved = parse_single_token(&wp.ident, id, catalog)
+                .filter(|tok| {
+                    !wp.has_coords
+                        || ((tok.lat_deg - wp.latitude_deg).abs() < 0.02
+                            && (tok.lon_deg - wp.longitude_deg).abs() < 0.02)
+                })
+                .unwrap_or_else(|| {
+                    let fallback = format_coordinate_ident(wp.latitude_deg, wp.longitude_deg);
+                    let ident = sanitize_route_ident(&wp.ident, &fallback);
+                    RouteToken {
+                        id,
+                        kind: RouteTokenKind::Waypoint { ident },
+                        lat_deg: wp.latitude_deg,
+                        lon_deg: wp.longitude_deg,
+                        altitude_ft: None,
+                        fly_over: false,
+                        hold: None,
+                    }
+                });
             new_tokens.push(resolved);
         }
         if new_tokens.is_empty() {
@@ -55,7 +61,7 @@ impl EfbWorkspace {
         self.tokens = new_tokens;
         self.selected_chip = Some(0);
         self.progress = RouteProgress {
-            to_fix: (self.tokens.len() >= 2).then_some(1),
+            to_fix: Some(usize::from(self.tokens.len() >= 2)),
             complete: false,
             hold: None,
         };
