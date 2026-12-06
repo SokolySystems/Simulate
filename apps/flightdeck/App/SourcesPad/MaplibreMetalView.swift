@@ -3231,7 +3231,17 @@ struct MaplibreMetalView: UIViewRepresentable {
                 )
                 for layerId in layerIds {
                     layerId.withCString { layerCStr in
-                        _ = maplibre_visionos_set_layer_opacity(existing, layerCStr, targetOpacity)
+                        if layerId == "vfr-terminal-drape" {
+                            _ = maplibre_visionos_set_layer_opacity_ramp(
+                                existing,
+                                layerCStr,
+                                EarthStyleBuilder.vfrTerminalFadeStartZoom,
+                                EarthStyleBuilder.vfrTerminalFadeEndZoom,
+                                targetOpacity
+                            )
+                        } else {
+                            _ = maplibre_visionos_set_layer_opacity(existing, layerCStr, targetOpacity)
+                        }
                     }
                 }
                 EarthStyleBuilder.nativeSectionalLayerId.withCString { layerCStr in

@@ -27,8 +27,10 @@ pub(super) fn build_stratified_symbol_layers(
 ) -> Vec<Value> {
     let adaptive = f64::from(scale.adaptive_scale);
     let icon_alpha = if on_paper_chart { 0.88 } else { 0.98 };
-    let apt_ident_min = if on_paper_chart { 6.8 } else { 4.5 };
+    let apt_ident_min = if on_paper_chart { 6.2 } else { 4.5 };
     let major_ident_fade_lo = (apt_ident_min - 1.5_f64).max(2.5);
+    let local_min = if on_paper_chart { 6.8 } else { 6.5 };
+    let minor_min = 8.2;
     let ctx = LayerCtx {
         source_name,
         source_layer,
@@ -46,7 +48,14 @@ pub(super) fn build_stratified_symbol_layers(
     out.push(point_fixes_layer(&ctx));
     out.push(point_navaids_layer(&ctx));
     out.push(distant_fallback_layer(&ctx));
-    append_airport_tier_layers(&ctx, apt_ident_min, major_ident_fade_lo, &mut out);
+    append_airport_tier_layers(
+        &ctx,
+        apt_ident_min,
+        major_ident_fade_lo,
+        local_min,
+        minor_min,
+        &mut out,
+    );
     out.push(runway_end_label_layer(source_name, source_layer, adaptive));
     out
 }
@@ -123,6 +132,8 @@ fn append_airport_tier_layers(
     ctx: &LayerCtx<'_>,
     apt_ident_min: f64,
     major_ident_fade_lo: f64,
+    local_min: f64,
+    minor_min: f64,
     out: &mut Vec<Value>,
 ) {
     let major = major_airport_filter();
@@ -132,21 +143,21 @@ fn append_airport_tier_layers(
         (
             "minor",
             "aero-airport-ident-minor",
-            apt_ident_min.max(8.2),
+            minor_min,
             (6.7, 7.2),
             &minor,
             2.5,
-            8.2,
+            minor_min,
             (6.7, 7.2),
         ),
         (
             "local",
             "aero-airport-ident-local",
-            apt_ident_min.max(6.5),
+            local_min,
             (5.0, 5.5),
             &local,
             2.0,
-            6.5,
+            local_min,
             (5.0, 5.5),
         ),
         (
@@ -171,20 +182,20 @@ fn append_airport_tier_layers(
         ));
         out.push(make_icon_layer(
             ctx,
-            &format!("aero-point-map-aligned-{tier}"),
-            icon_min,
-            icon_fade,
-            filt.clone(),
-            true,
-            pad,
-        ));
-        out.push(make_icon_layer(
-            ctx,
             &format!("aero-point-symbol-upright-{tier}"),
             icon_min,
             icon_fade,
             filt.clone(),
             false,
+            pad,
+        ));
+        out.push(make_icon_layer(
+            ctx,
+            &format!("aero-point-map-aligned-{tier}"),
+            icon_min,
+            icon_fade,
+            filt.clone(),
+            true,
             pad,
         ));
     }
