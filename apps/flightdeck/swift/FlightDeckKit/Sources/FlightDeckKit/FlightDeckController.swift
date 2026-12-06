@@ -66,6 +66,9 @@ final class FfiSessionHandle: @unchecked Sendable {
     private var generation: UInt32 = 1
     private var telemetrySeq: UInt64 = 0
     private var lastBgStatusDispatchMediaTime: CFTimeInterval = -100.0
+    private var lastGdl90ModeNotifyMediaTime: CFTimeInterval = -100.0
+    private var lastXPlaneNotifyMediaTime: CFTimeInterval = -100.0
+    private var lastXPlaneAcceptedSeen: Bool = false
 
     init(ptr: OpaquePointer?) {
         self.ptr = ptr
@@ -113,15 +116,43 @@ final class FfiSessionHandle: @unchecked Sendable {
         return (writes, shouldRefresh)
     }
 
-    func ingestGdl90Background(_ data: Data, nowMs: UInt64) {
+    func ingestGdl90Background(_ data: Data, nowMs: UInt64, nowMedia: CFTimeInterval) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard let ptr else { return }
+        guard let ptr else { return false }
         telemetrySeq &+= 1
         data.withUnsafeBytes { rawBuf in
             let base = rawBuf.bindMemory(to: UInt8.self).baseAddress
             flightdeck_session_ingest_gdl90(ptr, base, data.count, nowMs)
         }
+        guard data.count >= 6 && data.contains(0x7E) else { return false }
+        if (nowMedia - lastGdl90ModeNotifyMediaTime) >= 0.50 {
+            lastGdl90ModeNotifyMediaTime = nowMedia
+            return true
+        }
+        return false
+    }
+
+    func ingestXPlaneUdpBackground(
+        _ data: Data,
+        nowMs: UInt64,
+        nowMedia: CFTimeInterval
+    ) -> (accepted: UInt32, shouldNotifyUi: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let ptr else { return (0, false) }
+        let accepted = data.withUnsafeBytes { rawBuf in
+            let base = rawBuf.bindMemory(to: UInt8.self).baseAddress
+            return flightdeck_session_ingest_xplane_udp(ptr, base, data.count, nowMs)
+        }
+        guard accepted > 0 else { return (0, false) }
+        telemetrySeq &+= UInt64(accepted)
+        let shouldNotify = !lastXPlaneAcceptedSeen || (nowMedia - lastXPlaneNotifyMediaTime) >= 0.50
+        if shouldNotify {
+            lastXPlaneAcceptedSeen = true
+            lastXPlaneNotifyMediaTime = nowMedia
+        }
+        return (accepted, shouldNotify)
     }
 
     func emitHudFrame(designFrame: CGRect, fallback: SceneFrame) -> SceneFrame {
@@ -421,6 +452,7 @@ public final class FlightDeckController {
     @ObservationIgnored nonisolated(unsafe) var garminAccessoryClient: GarminAccessoryClient?
     @ObservationIgnored nonisolated(unsafe) var internetAdsbPoller: InternetAdsbPoller?
     @ObservationIgnored nonisolated(unsafe) var simulatorBeaconReceiver: SimulatorBeaconReceiver?
+    @ObservationIgnored nonisolated(unsafe) var foreflightPresenceBroadcaster: ForeFlightPresenceBroadcaster?
     @ObservationIgnored var userManuallyDisconnectedSimulator: Bool = false
     @ObservationIgnored var isConnextConnecting: Bool = false
     @ObservationIgnored var lastAutoConnectAttemptMediaTime: CFTimeInterval = -100.0
@@ -559,6 +591,7 @@ public final class FlightDeckController {
         gdl90Listener?.stop()
         xplaneUdpListener?.stop()
         simulatorBeaconReceiver?.stop()
+        foreflightPresenceBroadcaster?.stop()
         internetAdsbPoller?.stop()
     }
 
@@ -779,6 +812,7 @@ public final class FlightDeckController {
                 sourceMode = .gdl90LiveUdp
             }
             gdl90Listener?.start(port: gdl90Port)
+            foreflightPresenceBroadcaster?.updateGdl90Port(gdl90Port)
         }
     }
 
@@ -816,7 +850,7 @@ public final class FlightDeckController {
     }
 
     /// Ingests raw X-Plane / MSFS bridge ForeFlight-protocol UDP (`:49002`) datagram bytes (`XGPS`,
-    /// `XATT`, `XTRA`), returning the number of decoded messages applied.
+    /// `XATT`, `XTRA`, `XTRAFFIC`), returning the number of decoded messages applied.
     @discardableResult
     public func ingestXPlaneUdpBytes(_ data: Data, nowMs: UInt64) -> UInt32 {
         let prefixLabel = Self.extractExternalSimPrefix(from: data)
@@ -824,6 +858,7 @@ public final class FlightDeckController {
            !isConnextConnected,
            !isGarminAccessoryConnected,
            !isPreviewingTrack,
+           !userManuallyDisconnectedSimulator,
            sourceMode != .gdl90LiveUdp {
             sourceMode = .gdl90LiveUdp
         }
@@ -845,11 +880,11 @@ public final class FlightDeckController {
         return accepted
     }
 
-    private static func extractExternalSimPrefix(from data: Data) -> String? {
+    nonisolated static func extractExternalSimPrefix(from data: Data) -> String? {
         guard let text = String(data: data, encoding: .utf8) else { return nil }
         for line in text.split(whereSeparator: \.isNewline) {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            for prefix in ["XGPS", "XATT", "XTRA"] where trimmed.hasPrefix(prefix) {
+            for prefix in ["XGPS", "XATT", "XTRAFFIC", "XTRA"] where trimmed.hasPrefix(prefix) {
                 let rest = trimmed.dropFirst(prefix.count)
                 if let comma = rest.firstIndex(of: ",") {
                     let name = String(rest[..<comma]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1196,15 +1231,32 @@ public final class FlightDeckController {
             onStateChange: { [weak self] listening, status in
                 Task { @MainActor [weak self] in
                     self?.isGdl90Listening = listening
-                    self?.transportStatus = status
+                    if self?.isConnextConnected != true {
+                        self?.transportStatus = status
+                    }
                 }
             },
             onDatagram: { [weak self] data in
                 guard let self else { return }
-                let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
-                self.sessionHandle.ingestGdl90Background(data, nowMs: nowMs)
+                let nowMedia = CACurrentMediaTime()
+                let nowMs = UInt64(max(nowMedia * 1000.0, 0))
+                if self.sessionHandle.ingestGdl90Background(data, nowMs: nowMs, nowMedia: nowMedia) {
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        if !self.isConnextConnected,
+                           !self.isConnextConnecting,
+                           !self.isGarminAccessoryConnected,
+                           !self.isPreviewingTrack,
+                           !self.userManuallyDisconnectedSimulator,
+                           self.sourceMode != .gdl90LiveUdp,
+                           self.sourceMode != .connextLiveTcp {
+                            self.sourceMode = .gdl90LiveUdp
+                        }
+                    }
+                }
             }
         )
+        gdl90Listener?.start(port: gdl90Port)
         garminAccessoryClient = GarminAccessoryClient(
             protocolIdentifier: garminProtocolIdentifier,
             onStateChange: { [weak self] connected, summary in
@@ -1256,13 +1308,41 @@ public final class FlightDeckController {
                 }
             },
             onDatagram: { [weak self] data in
-                Task { @MainActor [weak self] in
-                    let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
-                    _ = self?.ingestXPlaneUdpBytes(data, nowMs: nowMs)
+                guard let self else { return }
+                let nowMedia = CACurrentMediaTime()
+                let nowMs = UInt64(max(nowMedia * 1000.0, 0))
+                let res = self.sessionHandle.ingestXPlaneUdpBackground(
+                    data,
+                    nowMs: nowMs,
+                    nowMedia: nowMedia
+                )
+                guard res.accepted > 0 else { return }
+                if res.shouldNotifyUi {
+                    let prefixLabel = Self.extractExternalSimPrefix(from: data)
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.externalSimPacketsReceived &+= UInt64(res.accepted)
+                        let label = prefixLabel ?? "External Sim"
+                        if self.externalSimLabel != label {
+                            self.externalSimLabel = label
+                        }
+                        if !self.isConnextConnected,
+                           !self.isConnextConnecting,
+                           !self.isGarminAccessoryConnected,
+                           !self.isPreviewingTrack,
+                           !self.userManuallyDisconnectedSimulator {
+                            if self.sourceMode != .gdl90LiveUdp {
+                                self.sourceMode = .gdl90LiveUdp
+                            }
+                            self.transportStatus = "Live · \(label) UDP :\(self.xplaneUdpPort)"
+                        }
+                    }
                 }
             }
         )
         xplaneUdpListener?.start(port: xplaneUdpPort)
+        foreflightPresenceBroadcaster = ForeFlightPresenceBroadcaster()
+        foreflightPresenceBroadcaster?.start(gdl90Port: gdl90Port)
         loadBundledConnextAuthIfPresent()
         deviceSensors.onImuSample = Self.makeImuSampleHandler(handle: sessionHandle)
         deviceSensors.onGnssSample = { [weak self] lat, lon, altM, paFt, gsKt, trkDeg, vsiFpm, nowMs in

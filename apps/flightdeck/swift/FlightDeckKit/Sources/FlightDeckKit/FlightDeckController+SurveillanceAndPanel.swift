@@ -1855,7 +1855,10 @@ extension FlightDeckController {
         let nowMedia = CACurrentMediaTime()
         userManuallyDisconnectedSimulator = false
         lastAutoConnectAttemptMediaTime = nowMedia
-        if gdl90Port != sim.gdl90Port { gdl90Port = sim.gdl90Port }
+        if gdl90Port != sim.gdl90Port {
+            gdl90Port = sim.gdl90Port
+            foreflightPresenceBroadcaster?.updateGdl90Port(sim.gdl90Port)
+        }
         let label = "\(sim.host) (\(sim.vehicle))"
         if connectedSimulatorLabel != label { connectedSimulatorLabel = label }
         if !isGdl90Listening {

@@ -288,6 +288,12 @@ impl OwnshipState {
             } else {
                 self.true_heading_deg = Some(mag_deg.rem_euclid(360.0));
             }
+        } else if let Some(true_deg) = self.true_heading_deg {
+            if let Some(var_east) = self.magnetic_variation_deg_east {
+                self.magnetic_heading_deg = Some((true_deg - var_east).rem_euclid(360.0));
+            } else {
+                self.magnetic_heading_deg = Some(true_deg.rem_euclid(360.0));
+            }
         }
     }
 }

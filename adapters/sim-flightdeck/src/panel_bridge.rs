@@ -2,13 +2,17 @@
 //! zero-setup UDP `:63093` discovery beacon).
 
 pub mod discovery;
+mod foreflight;
 
 pub use discovery::{
     DEFAULT_CONNEXT_TCP_PORT, DEFAULT_GDL90_PORT, DISCOVERY_BEACON_PORT, DiscoveredPanelBeacon,
     PanelBridgeConfig, PanelTelemetryFrame, decode_hex_seed_48, earth_mag_var_east_deg,
     encode_discovery_beacon, parse_discovery_beacon, participant_reports_from_surveillance,
 };
+pub use foreflight::{FOREFLIGHT_PEER_TTL_MS, parse_foreflight_presence_beacon};
 
+use discovery::{bind_panel_udp_socket, is_broadcast_addr};
+use foreflight::ForeFlightPeerDiscovery;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 
@@ -73,6 +77,7 @@ pub struct PanelBridgeServer {
     config: PanelBridgeConfig,
     listener: Option<TcpListener>,
     udp_socket: Option<UdpSocket>,
+    foreflight: ForeFlightPeerDiscovery,
     clients: Vec<ConnectedClient>,
     last_ahrs_ms: Option<u64>,
     last_gnss_ms: Option<u64>,
@@ -107,29 +112,13 @@ impl PanelBridgeServer {
             }
             None => None,
         };
-        let needs_udp = !config.gdl90_targets.is_empty()
-            || !config.discovery_targets.is_empty()
-            || config.auto_gdl90_port.is_some();
-        let udp_socket = if !needs_udp {
-            None
-        } else {
-            let bind_addr = config
-                .gdl90_targets
-                .first()
-                .or_else(|| config.discovery_targets.first())
-                .map_or("0.0.0.0:0", |addr| match addr {
-                    SocketAddr::V4(_) => "0.0.0.0:0",
-                    SocketAddr::V6(_) => "[::]:0",
-                });
-            let sock = UdpSocket::bind(bind_addr)?;
-            sock.set_nonblocking(true)?;
-            sock.set_broadcast(true)?;
-            Some(sock)
-        };
+        let udp_socket = bind_panel_udp_socket(&config)?;
+        let foreflight = ForeFlightPeerDiscovery::bind(config.foreflight_discovery_bind);
         Ok(Self {
             config,
             listener,
             udp_socket,
+            foreflight,
             clients: Vec::new(),
             last_ahrs_ms: None,
             last_gnss_ms: None,
@@ -156,22 +145,35 @@ impl PanelBridgeServer {
         self.listener.as_ref().and_then(|l| l.local_addr().ok())
     }
 
+    /// Actual bound ForeFlight UDP discovery address, when active.
+    #[must_use]
+    pub fn local_foreflight_discovery_addr(&self) -> Option<SocketAddr> {
+        self.foreflight.local_addr()
+    }
+
     /// Number of currently connected Connext TCP EFB clients.
     #[must_use]
     pub fn client_count(&self) -> usize {
         self.clients.len()
     }
 
-    /// Whether at least one Connext TCP EFB client is currently connected.
+    /// Count of live ForeFlight / EFB `:63093` unicast GDL-90 peers.
+    #[must_use]
+    pub fn foreflight_peer_count(&self) -> usize {
+        self.foreflight.peer_count()
+    }
+
+    /// Whether at least one Connext TCP EFB client or discovered ForeFlight peer is active.
     #[must_use]
     pub fn has_clients(&self) -> bool {
-        !self.clients.is_empty()
+        !self.clients.is_empty() || self.foreflight.has_peers()
     }
 
     /// Accepts new connections, processes inbound `FPN/RI` writes, and emits telemetry & discovery.
     ///
     /// Returns `Some(waypoints)` if an external EFB sent a valid `FPN/RI` route write on this step.
     pub fn step(&mut self, now_ms: u64, frame: &PanelTelemetryFrame) -> Option<Vec<RouteWaypoint>> {
+        self.foreflight.poll(now_ms);
         self.accept_pending_clients(frame);
         let mut adopted = self.poll_clients_inbound();
         if let Some(ref wps) = adopted {
@@ -403,12 +405,13 @@ impl PanelBridgeServer {
             return;
         }
         let send_broadcast = self.config.gdl90_targets.iter().any(is_broadcast_addr)
-            && (self.clients.is_empty()
+            && (!self.has_clients()
                 || self.last_broadcast_gdl90_ms.is_none_or(|t| now_ms.saturating_sub(t) >= BROADCAST_GDL90_INTERVAL_MS));
         if send_broadcast {
             self.last_broadcast_gdl90_ms = Some(now_ms);
         }
         let has_unicast = self.clients.iter().any(|c| c.peer_gdl90_addr.is_some())
+            || self.foreflight.has_peers()
             || self.config.gdl90_targets.iter().any(|a| !is_broadcast_addr(a));
         if !send_broadcast && !has_unicast {
             return;
@@ -472,12 +475,13 @@ impl PanelBridgeServer {
                 drop(sock.send_to(datagram, peer_addr));
             }
         }
-    }
-}
-
-const fn is_broadcast_addr(addr: &SocketAddr) -> bool {
-    match addr {
-        SocketAddr::V4(v4) => v4.ip().is_broadcast() || matches!(v4.ip().octets(), [.., 255]),
-        SocketAddr::V6(_) => false,
+        for peer_addr in self.foreflight.peers() {
+            let sent_via_config = self.config.gdl90_targets.contains(&peer_addr)
+                && (include_broadcast || !is_broadcast_addr(&peer_addr));
+            let sent_via_client = self.clients.iter().any(|c| c.peer_gdl90_addr == Some(peer_addr));
+            if !sent_via_config && !sent_via_client {
+                drop(sock.send_to(datagram, peer_addr));
+            }
+        }
     }
 }
