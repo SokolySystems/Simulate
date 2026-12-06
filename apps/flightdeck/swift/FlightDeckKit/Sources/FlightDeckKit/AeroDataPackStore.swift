@@ -17,6 +17,9 @@ public enum AiracCycleGrid {
     public static func parseIso8601Utc(_ text: String) -> Date? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
+        if let fast = parseIso8601FastAscii(trimmed) {
+            return fast
+        }
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let exact = formatter.date(from: trimmed) {
@@ -31,6 +34,91 @@ public enum AiracCycleGrid {
             return formatter.date(from: "\(trimmed)T09:01:00Z")
         }
         return nil
+    }
+
+    private static func parseIso8601FastAscii(_ text: String) -> Date? {
+        let b = Array(text.utf8)
+        let n = b.count
+        guard n >= 10, b[4] == 0x2D, b[7] == 0x2D else { return nil }
+
+        func digits(_ start: Int, _ len: Int) -> Int? {
+            guard start + len <= n else { return nil }
+            var acc = 0
+            for idx in start..<(start + len) {
+                let d = Int(b[idx]) - 0x30
+                guard d >= 0, d <= 9 else { return nil }
+                acc = acc * 10 + d
+            }
+            return acc
+        }
+
+        guard let year = digits(0, 4),
+              let month = digits(5, 2), (1...12).contains(month),
+              let day = digits(8, 2), (1...31).contains(day) else {
+            return nil
+        }
+
+        var hour = 9
+        var minute = 1
+        var second = 0
+        var fracSeconds = 0.0
+        var tzOffsetSeconds = 0
+
+        if n > 10 {
+            guard n >= 20, (b[10] == 0x54 || b[10] == 0x74), b[13] == 0x3A, b[16] == 0x3A,
+                  let hh = digits(11, 2), (0...23).contains(hh),
+                  let mm = digits(14, 2), (0...59).contains(mm),
+                  let ss = digits(17, 2), (0...60).contains(ss) else {
+                return nil
+            }
+            hour = hh
+            minute = mm
+            second = ss
+            var pos = 19
+            if pos < n, b[pos] == 0x2E {
+                pos += 1
+                var scale = 0.1
+                var fracCount = 0
+                while pos < n {
+                    let d = Int(b[pos]) - 0x30
+                    guard d >= 0, d <= 9 else { break }
+                    fracSeconds += Double(d) * scale
+                    scale *= 0.1
+                    fracCount += 1
+                    pos += 1
+                }
+                guard fracCount > 0 else { return nil }
+            }
+            guard pos < n else { return nil }
+            if b[pos] == 0x5A || b[pos] == 0x7A {
+                guard pos + 1 == n else { return nil }
+            } else if b[pos] == 0x2B || b[pos] == 0x2D {
+                let sign = (b[pos] == 0x2B) ? 1 : -1
+                pos += 1
+                guard let tzH = digits(pos, 2), (0...23).contains(tzH) else { return nil }
+                pos += 2
+                if pos < n, b[pos] == 0x3A { pos += 1 }
+                guard let tzM = digits(pos, 2), (0...59).contains(tzM), pos + 2 == n else {
+                    return nil
+                }
+                tzOffsetSeconds = sign * (tzH * 3600 + tzM * 60)
+            } else {
+                return nil
+            }
+        }
+
+        var tmStruct = Darwin.tm()
+        tmStruct.tm_year = Int32(year - 1900)
+        tmStruct.tm_mon = Int32(month - 1)
+        tmStruct.tm_mday = Int32(day)
+        tmStruct.tm_hour = Int32(hour)
+        tmStruct.tm_min = Int32(minute)
+        tmStruct.tm_sec = Int32(second)
+        let unixSec = Darwin.timegm(&tmStruct)
+        guard unixSec != -1 || (year == 1969 && month == 12 && day == 31 && hour == 23 && minute == 59 && second == 59) else {
+            return nil
+        }
+        return Date(timeIntervalSince1970: Double(unixSec) + fracSeconds - Double(tzOffsetSeconds))
     }
 
     /// Formats `date` as compact UTC (`"2026-11-26 09:01Z"`).

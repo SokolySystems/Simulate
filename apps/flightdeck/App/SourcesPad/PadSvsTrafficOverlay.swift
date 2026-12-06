@@ -100,20 +100,48 @@ struct PadTrafficRenderSnapshot {
     let scaleProfile: MapSymbologyScaleProfile
 }
 
-/// Synchronous CoreGraphics traffic & ownship symbology layer hosted directly inside `MTKView`.
+/// CoreGraphics traffic & ownship symbology layer hosted directly inside `MTKView`.
 ///
-/// Redrawn inside `MTKViewDelegate.draw(in:)` while `CAMetalLayer.presentsWithTransaction = true`,
-/// locking traffic targets and the Metal map texture into the exact same CoreAnimation commit frame
-/// with zero 1-2 frame lag during rapid two-finger tilt or 2D/3D switches.
+/// Invalidated inside `MTKViewDelegate.draw(in:)` in lockstep with `presentsWithTransaction`
+/// while CoreAnimation rasterizes the backing store off the main thread (`drawsAsynchronously`).
 final class PadTrafficOverlayUIView: UIView {
     private var snapshot: PadTrafficRenderSnapshot?
+    private var hadDrawnContent = false
 
     private static let fgLabelFont = UIFont.monospacedSystemFont(ofSize: 10.0, weight: .bold)
+    private static let haloBgColor = UIColor(PadTheme.background).withAlphaComponent(0.95)
+    private static let cachedHaloOffsets: [(CGFloat, CGFloat)] = [
+        (-1.3, 0.0), (1.3, 0.0), (0.0, -1.3), (0.0, 1.3), (-0.9, -0.9), (0.9, 0.9),
+    ]
+
+    private struct LabelSpriteKey: Hashable {
+        let text: String
+        let sizeTenths: Int
+        let rgba: UInt32
+    }
+
+    private struct TextSizeKey: Hashable {
+        let text: String
+        let sizeTenths: Int
+    }
+
+    private struct CachedLabelSprite {
+        let image: UIImage
+        let logicalSize: CGSize
+        let textSize: CGSize
+    }
+
+    private var fontCache: [Int: UIFont] = [100: fgLabelFont]
+    private var textSizeCache: [TextSizeKey: CGSize] = [:]
+    private var labelSpriteCache: [LabelSpriteKey: CachedLabelSprite] = [:]
+    private var cachedSpriteScale: CGFloat = 0.0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isOpaque = false
         backgroundColor = .clear
+        clearsContextBeforeDrawing = false
+        layer.drawsAsynchronously = true
         isUserInteractionEnabled = false
         contentMode = .redraw
     }
@@ -124,23 +152,25 @@ final class PadTrafficOverlayUIView: UIView {
     }
 
     func renderSynchronously(snapshot: PadTrafficRenderSnapshot?) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
+        if snapshot == nil, !hadDrawnContent {
+            self.snapshot = nil
+            return
+        }
         self.snapshot = snapshot
+        hadDrawnContent = (snapshot != nil)
         setNeedsDisplay()
-        layer.displayIfNeeded()
-        CATransaction.commit()
     }
 
     override func draw(_ rect: CGRect) {
-        guard let ctx = UIGraphicsGetCurrentContext(),
-              let snapshot else {
+        guard let ctx = UIGraphicsGetCurrentContext() else {
+            return
+        }
+        ctx.clear(rect)
+        guard let snapshot else {
             return
         }
         let size = bounds.size
         guard size.width > 1.0, size.height > 1.0 else { return }
-
-        ctx.clear(rect)
 
         switch snapshot.mode {
         case let .orbit(effOrbit, clampedPitch):
@@ -901,34 +931,111 @@ final class PadTrafficOverlayUIView: UIView {
         )
     }
 
+    private func cachedFont(forSize size: CGFloat) -> (font: UIFont, sizeTenths: Int) {
+        let sizeTenths = Int((size * 10.0).rounded())
+        if let cached = fontCache[sizeTenths] {
+            return (cached, sizeTenths)
+        }
+        let font = UIFont.monospacedSystemFont(ofSize: CGFloat(sizeTenths) / 10.0, weight: .bold)
+        if fontCache.count >= 64 {
+            fontCache.removeAll(keepingCapacity: true)
+            fontCache[100] = Self.fgLabelFont
+        }
+        fontCache[sizeTenths] = font
+        return (font, sizeTenths)
+    }
+
+    private func cachedTextSize(text: String, size: CGFloat) -> CGSize {
+        let (font, sizeTenths) = cachedFont(forSize: size)
+        let key = TextSizeKey(text: text, sizeTenths: sizeTenths)
+        if let cached = textSizeCache[key] {
+            return cached
+        }
+        let measured = (text as NSString).size(withAttributes: [.font: font])
+        if textSizeCache.count >= 512 {
+            textSizeCache.removeAll(keepingCapacity: true)
+        }
+        textSizeCache[key] = measured
+        return measured
+    }
+
+    private static func rgbaKey(for color: UIColor) -> UInt32 {
+        var r: CGFloat = 0.0
+        var g: CGFloat = 0.0
+        var b: CGFloat = 0.0
+        var a: CGFloat = 0.0
+        if color.getRed(&r, green: &g, blue: &b, alpha: &a) {
+            let ri = UInt32(min(max((r * 255.0).rounded(), 0.0), 255.0))
+            let gi = UInt32(min(max((g * 255.0).rounded(), 0.0), 255.0))
+            let bi = UInt32(min(max((b * 255.0).rounded(), 0.0), 255.0))
+            let ai = UInt32(min(max((a * 255.0).rounded(), 0.0), 255.0))
+            return (ri << 24) | (gi << 16) | (bi << 8) | ai
+        }
+        return UInt32(truncatingIfNeeded: color.hash)
+    }
+
     private func drawHaloLabel(
         text: String,
         at pt: CGPoint,
         size: CGFloat,
         color: UIColor
     ) {
-        let font = abs(size - 10.0) < 0.01
-            ? Self.fgLabelFont
-            : UIFont.monospacedSystemFont(ofSize: size, weight: .bold)
-        let haloAttrs: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: UIColor(PadTheme.background).withAlphaComponent(0.95),
-        ]
-        let fgAttrs: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: color,
-        ]
-        let fgStr = NSAttributedString(string: text, attributes: fgAttrs)
-        let haloStr = NSAttributedString(string: text, attributes: haloAttrs)
-        let textSize = fgStr.size()
-        let baseOrigin = CGPoint(x: pt.x - textSize.width * 0.5, y: pt.y - textSize.height * 0.5)
-        let offsets: [(CGFloat, CGFloat)] = [
-            (-1.3, 0.0), (1.3, 0.0), (0.0, -1.3), (0.0, 1.3), (-0.9, -0.9), (0.9, 0.9),
-        ]
-        for (dx, dy) in offsets {
-            haloStr.draw(at: CGPoint(x: baseOrigin.x + dx, y: baseOrigin.y + dy))
+        let scale = max(window?.screen.scale ?? contentScaleFactor, 1.0)
+        if abs(cachedSpriteScale - scale) > 0.01 {
+            labelSpriteCache.removeAll(keepingCapacity: true)
+            cachedSpriteScale = scale
         }
-        fgStr.draw(at: baseOrigin)
+        let (font, sizeTenths) = cachedFont(forSize: size)
+        let key = LabelSpriteKey(text: text, sizeTenths: sizeTenths, rgba: Self.rgbaKey(for: color))
+        let sprite: CachedLabelSprite
+        if let cached = labelSpriteCache[key] {
+            sprite = cached
+        } else {
+            let haloAttrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: Self.haloBgColor,
+            ]
+            let fgAttrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: color,
+            ]
+            let fgStr = NSAttributedString(string: text, attributes: fgAttrs)
+            let haloStr = NSAttributedString(string: text, attributes: haloAttrs)
+            let textSize = fgStr.size()
+            let keySize = TextSizeKey(text: text, sizeTenths: sizeTenths)
+            if textSizeCache.count >= 512 {
+                textSizeCache.removeAll(keepingCapacity: true)
+            }
+            textSizeCache[keySize] = textSize
+
+            let pad: CGFloat = 2.0
+            let logicalSize = CGSize(
+                width: ceil(textSize.width) + pad * 2.0,
+                height: ceil(textSize.height) + pad * 2.0
+            )
+            let format = UIGraphicsImageRendererFormat.default()
+            format.opaque = false
+            format.scale = scale
+            let rendered = UIGraphicsImageRenderer(size: logicalSize, format: format).image { _ in
+                for (dx, dy) in Self.cachedHaloOffsets {
+                    haloStr.draw(at: CGPoint(x: pad + dx, y: pad + dy))
+                }
+                fgStr.draw(at: CGPoint(x: pad, y: pad))
+            }
+            sprite = CachedLabelSprite(image: rendered, logicalSize: logicalSize, textSize: textSize)
+            if labelSpriteCache.count >= 256 {
+                labelSpriteCache.removeAll(keepingCapacity: true)
+            }
+            labelSpriteCache[key] = sprite
+        }
+        sprite.image.draw(
+            in: CGRect(
+                x: pt.x - sprite.logicalSize.width * 0.5,
+                y: pt.y - sprite.logicalSize.height * 0.5,
+                width: sprite.logicalSize.width,
+                height: sprite.logicalSize.height
+            )
+        )
     }
 
     private static func threatColor(for target: TrafficTarget, fadedOwnshipShadow: Bool) -> UIColor {
@@ -1023,7 +1130,7 @@ final class PadTrafficOverlayUIView: UIView {
                     let labelSize = 12.0 * adapt
                     let labelPt = CGPoint(x: pt.x, y: pt.y - (wp.isFlyOver ? 20.0 : 17.0) * adapt)
                     drawHaloLabel(text: wp.ident, at: labelPt, size: labelSize, color: textColor)
-                    placedLabelRects.append(Self.labelCollisionRect(text: wp.ident, at: labelPt, size: labelSize, padX: 6.0 * adapt, padY: 4.0 * adapt))
+                    placedLabelRects.append(labelCollisionRect(text: wp.ident, at: labelPt, size: labelSize, padX: 6.0 * adapt, padY: 4.0 * adapt))
                 }
                 drawnRouteIdents.insert(wp.ident)
 
@@ -1032,7 +1139,7 @@ final class PadTrafficOverlayUIView: UIView {
                     let subStr = subTagParts.joined(separator: " ")
                     let subSize = 9.8 * adapt
                     let subPt = CGPoint(x: pt.x, y: pt.y + (wp.isFlyOver ? 17.5 : 14.5) * adapt)
-                    let subRect = Self.labelCollisionRect(text: subStr, at: subPt, size: subSize, padX: 5.0 * adapt, padY: 3.0 * adapt)
+                    let subRect = labelCollisionRect(text: subStr, at: subPt, size: subSize, padX: 5.0 * adapt, padY: 3.0 * adapt)
                     if !placedLabelRects.contains(where: { $0.intersects(subRect) }) {
                         drawHaloLabel(text: subStr, at: subPt, size: subSize, color: textColor.withAlphaComponent(0.92))
                         placedLabelRects.append(subRect)
@@ -1065,7 +1172,7 @@ final class PadTrafficOverlayUIView: UIView {
                 }
                 let labelPt = CGPoint(x: pt.x, y: pt.y + 16.0)
                 let fontSize: CGFloat = (anchor.isPriority && !coalesceAirportOnly) ? 12.5 : 11.0
-                let rect = Self.labelCollisionRect(text: labelText, at: labelPt, size: fontSize, padX: 7.0, padY: 4.0)
+                let rect = labelCollisionRect(text: labelText, at: labelPt, size: fontSize, padX: 7.0, padY: 4.0)
                 guard !placedLabelRects.contains(where: { $0.intersects(rect) }) else { continue }
                 let color = anchor.isPriority ? UIColor(PadTheme.commanded) : UIColor(PadTheme.value)
                 drawHaloLabel(text: labelText, at: labelPt, size: fontSize, color: color)
@@ -1081,7 +1188,7 @@ final class PadTrafficOverlayUIView: UIView {
                 ) else {
                     continue
                 }
-                let rect = Self.labelCollisionRect(text: anchor.text, at: pt, size: 12.5, padX: 8.0, padY: 4.0)
+                let rect = labelCollisionRect(text: anchor.text, at: pt, size: 12.5, padX: 8.0, padY: 4.0)
                 guard !placedLabelRects.contains(where: { $0.intersects(rect) }) else { continue }
                 drawHaloLabel(text: anchor.text, at: pt, size: 12.5, color: .white)
                 placedLabelRects.append(rect)
@@ -1146,7 +1253,7 @@ final class PadTrafficOverlayUIView: UIView {
                 let labelPt = CGPoint(x: pt.x, y: pt.y - 13.5)
                 let textColor: UIColor = wp.isActive ? UIColor(PadTheme.plan) : UIColor(PadTheme.value)
                 drawHaloLabel(text: wp.ident, at: labelPt, size: 10.8, color: textColor)
-                placedLabelRects.append(Self.labelCollisionRect(text: wp.ident, at: labelPt, size: 10.8, padX: 6.0, padY: 4.0))
+                placedLabelRects.append(labelCollisionRect(text: wp.ident, at: labelPt, size: 10.8, padX: 6.0, padY: 4.0))
                 drawnRouteIdents.insert(wp.ident)
             }
         }
@@ -1190,7 +1297,7 @@ final class PadTrafficOverlayUIView: UIView {
                 ) else {
                     continue
                 }
-                let rect = Self.labelCollisionRect(text: labelText, at: pt, size: 11.0, padX: 7.0, padY: 4.0)
+                let rect = labelCollisionRect(text: labelText, at: pt, size: 11.0, padX: 7.0, padY: 4.0)
                 guard !placedLabelRects.contains(where: { $0.intersects(rect) }) else { continue }
                 let color = item.anchor.isPriority ? UIColor(PadTheme.commanded) : UIColor(PadTheme.value)
                 drawHaloLabel(text: labelText, at: pt, size: 11.0, color: color)
@@ -1199,17 +1306,14 @@ final class PadTrafficOverlayUIView: UIView {
         }
     }
 
-    private static func labelCollisionRect(
+    private func labelCollisionRect(
         text: String,
         at pt: CGPoint,
         size: CGFloat,
         padX: CGFloat,
         padY: CGFloat
     ) -> CGRect {
-        let font = abs(size - 10.0) < 0.01
-            ? fgLabelFont
-            : UIFont.monospacedSystemFont(ofSize: size, weight: .bold)
-        let textSize = (text as NSString).size(withAttributes: [.font: font])
+        let textSize = cachedTextSize(text: text, size: size)
         return CGRect(
             x: pt.x - textSize.width * 0.5 - padX,
             y: pt.y - textSize.height * 0.5 - padY,
