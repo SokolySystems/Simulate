@@ -39,6 +39,7 @@ mod tests;
 mod textures;
 pub(crate) mod vertex;
 
+pub(crate) use gpu::{UsdPassState, create_draw_bind_group_layout};
 pub(crate) use library::{AircraftLibrary, AssetKey, SharedAircraftLibrary};
 pub use library::{OwnshipVisualKind, StructuralDatum, TrafficModelId};
 pub(crate) use shadow::{ShadowFrame, ownship_shadow};
@@ -92,6 +93,8 @@ pub(crate) struct PackedDraw {
     pub(crate) double_sided: bool,
     /// Ownship's opaque parts fill the slot's shadow map.
     pub(crate) casts_shadow: bool,
+    /// Exterior cockpit/canopy glazing on ownship that receives windshield rain & ice.
+    pub(crate) exterior_windshield: bool,
     pub(crate) uniform: [u8; DRAW_BYTES],
 }
 
@@ -299,6 +302,7 @@ fn pack_instance(
             view,
         );
         draw.casts_shadow = instance.ownship && !draw.translucent;
+        draw.exterior_windshield = gpu::is_exterior_windshield(instance.ownship, part);
         packed.push((distance, draw));
     }
 }
@@ -377,6 +381,7 @@ fn pack_part(
             translucent,
             double_sided: part.double_sided || translucent || xforms.interior_shell,
             casts_shadow: false,
+            exterior_windshield: false,
             uniform: block.to_le_bytes(),
         },
     )

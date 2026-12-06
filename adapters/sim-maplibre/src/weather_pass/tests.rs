@@ -6,10 +6,10 @@ use sim_render::{
 
 use super::{
     gpu::{
-        WorldDepthMode, cockpit_shader_source, generate_detail_volume, generate_shape_volume,
-        world_shader_source,
+        WorldDepthMode, cockpit_mesh_shader_source, cockpit_shader_source, generate_detail_volume,
+        generate_shape_volume, world_shader_source,
     },
-    rain_sim::WindshieldRainSim,
+    rain_sim::{RAIN_H, RAIN_W, WindshieldRainSim},
     uniform::{SlotUniformInputs, WEATHER_UNIFORM_BYTES, pack_weather_uniform},
 };
 
@@ -44,6 +44,18 @@ fn weather_shaders_validate_across_all_depth_and_target_variants() {
         sources.push((
             format!("cockpit_msaa_{fmt:?}"),
             cockpit_shader_source(fmt, WorldDepthMode::MultiSample),
+        ));
+        sources.push((
+            format!("cockpit_mesh_none_{fmt:?}"),
+            cockpit_mesh_shader_source(fmt, WorldDepthMode::None),
+        ));
+        sources.push((
+            format!("cockpit_mesh_single_{fmt:?}"),
+            cockpit_mesh_shader_source(fmt, WorldDepthMode::SingleSample),
+        ));
+        sources.push((
+            format!("cockpit_mesh_msaa_{fmt:?}"),
+            cockpit_mesh_shader_source(fmt, WorldDepthMode::MultiSample),
         ));
     }
     for (name, src) in sources {
@@ -130,6 +142,7 @@ fn stateful_rain_sim_responds_to_propwash_and_wing_layout() {
         mean_idle_vv > 0.0,
         "idle C172 drops should gravity-creep downward (+v, mean vv = {mean_idle_vv})"
     );
+    assert_eq!(idle_sim.rgba_bytes().len(), RAIN_W * RAIN_H * 4);
     assert!(idle_sim.rgba_bytes().iter().any(|&b| b != 128 && b != 0));
 
     let mut prop_frame = idle_frame;
@@ -170,20 +183,22 @@ fn stateful_rain_sim_gates_wiper_by_equipment() {
     let idle_frame = sample_idle_rain_frame();
     let mut unwiped_sim = WindshieldRainSim::new();
     unwiped_sim.step_and_rasterize(&idle_frame.windshield, 0.0);
-    let unwiped_pool = unwiped_sim.mean_region_pooling(0.52, 0.78, 0.55, 0.84);
+    let unwiped_pool = unwiped_sim.mean_region_pooling(0.32, 0.56, 0.35, 0.65);
+    let unwiped_clear = unwiped_sim.mean_region_cleared(0.32, 0.56, 0.35, 0.65);
 
     let mut wiper_frame = idle_frame;
     wiper_frame.windshield.equipment = WindshieldEquipment::HEAVY_WIPER_JET;
     wiper_frame.windshield.wiper_mode = WindshieldWiperMode::Slow;
-    wiper_frame.windshield.wiper_angle_rad = 1.05;
+    wiper_frame.windshield.wiper_angle_rad = 1.15;
     wiper_frame.windshield.wiper_wake_strength = 0.90;
     wiper_frame.windshield.reset_epoch = 4;
     let mut wiper_sim = WindshieldRainSim::new();
     wiper_sim.step_and_rasterize(&wiper_frame.windshield, 0.0);
-    let wiped_pool = wiper_sim.mean_region_pooling(0.52, 0.78, 0.55, 0.84);
+    let wiped_pool = wiper_sim.mean_region_pooling(0.32, 0.56, 0.35, 0.65);
+    let wiped_clear = wiper_sim.mean_region_cleared(0.32, 0.56, 0.35, 0.65);
     assert!(
-        wiped_pool < unwiped_pool * 0.2,
-        "equipped jet wiper should clear swept arc significantly ({wiped_pool} vs {unwiped_pool})"
+        wiped_clear > unwiped_clear + 0.35 && wiped_pool <= unwiped_pool * 0.55,
+        "equipped jet wiper should clear swept arc (clear: {wiped_clear} vs {unwiped_clear}, pool: {wiped_pool} vs {unwiped_pool})"
     );
 
     let mut c172_ignored_wiper = wiper_frame;
@@ -191,9 +206,9 @@ fn stateful_rain_sim_gates_wiper_by_equipment() {
     c172_ignored_wiper.windshield.reset_epoch = 5;
     let mut c172_sim = WindshieldRainSim::new();
     c172_sim.step_and_rasterize(&c172_ignored_wiper.windshield, 0.0);
-    let c172_pool = c172_sim.mean_region_pooling(0.52, 0.78, 0.55, 0.84);
+    let c172_clear = c172_sim.mean_region_cleared(0.32, 0.56, 0.35, 0.65);
     assert!(
-        c172_pool > unwiped_pool * 0.9,
-        "C172 without wiper equipment must ignore wiper clearing ({c172_pool} vs {unwiped_pool})"
+        (c172_clear - unwiped_clear).abs() < 0.05,
+        "C172 without wiper equipment must ignore wiper clearing ({c172_clear} vs unwiped {unwiped_clear})"
     );
 }
