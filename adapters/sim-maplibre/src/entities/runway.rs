@@ -101,7 +101,7 @@ pub(super) fn append_runway_outline(
         &primary_axis,
         &primary_stations,
         primary_len_m,
-        rwy.surface,
+        rwy,
         has_recip,
         sample_dem_msl,
     );
@@ -191,9 +191,10 @@ fn append_zone_segment(
         mesh,
         stamp,
         viewport_px,
+        &axis,
         &stations,
-        displaced_turf,
-        pre_threshold,
+        (length_m, displaced_turf, pre_threshold),
+        sample_dem_msl,
     );
 }
 

@@ -363,18 +363,15 @@ fn iac2_dynamic_crossover_switches_large_airports_to_true_runways_before_small_a
     let z9 = session.aero_points_geojson(bbox, 9.0, CATEGORY_BIT_ALL, 0, false, eval_utc);
     assert!(z9.contains("\"ident\":\"KEWR\"") && z9.contains("\"display_name\":\"NEWARK LIBERTY"));
     assert!(!z9.contains("NEWARK LIBERTY INTL ·"));
-    assert!(z9.contains("\"kind\":\"iac_runway_line\",\"ident\":\"KEWR\""));
-    assert!(
-        z9.contains("\"width_scale\":")
-            && z9.contains("\"kind\":\"iac_runway_end\",\"ident\":\"KEWR\"")
-    );
+    assert!(!z9.contains("\"kind\":\"iac_runway_line\""));
+    assert!(z9.contains("\"kind\":\"iac_runway_end\",\"ident\":\"KEWR\""));
     assert!(
         z9.contains("\"ident\":\"N51\"")
-            && !z9.contains("\"kind\":\"iac_runway_line\",\"ident\":\"N51\"")
+            && !z9.contains("\"kind\":\"iac_runway_end\",\"ident\":\"N51\"")
     );
 
     let z105 = session.aero_points_geojson(bbox, 10.5, CATEGORY_BIT_ALL, 0, false, eval_utc);
-    assert!(z105.contains("\"kind\":\"iac_runway_line\",\"ident\":\"N51\""));
+    assert!(!z105.contains("\"kind\":\"iac_runway_line\""));
     assert!(z105.contains("\"kind\":\"iac_runway_end\",\"ident\":\"N51\""));
     assert_kewr_invariants(&session, eval_utc, &z7, &z9, &z105);
     Ok(())

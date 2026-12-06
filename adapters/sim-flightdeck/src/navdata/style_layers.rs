@@ -4,64 +4,19 @@
 mod filters;
 mod symbols;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::scale::MapSymbologyScale;
 
-/// Builds MapLibre IAC true-to-scale vector runway casing and interior line layers.
+/// Returns empty vector: legacy low-zoom `iac_runway_line` overlay strokes are retired in
+/// favor of true-to-scale draped `airport_runways` polygons, while retaining the FFI builder entry.
 #[must_use]
 pub fn build_iac_runway_style_layers(
-    source_name: &str,
-    source_layer: Option<&str>,
-    on_paper_chart: bool,
+    _source_name: &str,
+    _source_layer: Option<&str>,
+    _on_paper_chart: bool,
 ) -> Vec<Value> {
-    let overlay_meta = json!({ "maplibre-rs:terrain-structure": "overlay" });
-    let ink_color = json!([
-        "case",
-        ["==", ["get", "towered"], true],
-        if on_paper_chart { "#1868c6" } else { "#3898f8" },
-        if on_paper_chart { "#b02078" } else { "#e84aa8" }
-    ]);
-    let casing = json!({
-        "id": "aero-iac-runway-casing",
-        "type": "line",
-        "source": source_name,
-        "minzoom": 8.0,
-        "maxzoom": 12.2,
-        "filter": ["==", ["get", "kind"], "iac_runway_line"],
-        "metadata": overlay_meta.clone(),
-        "layout": { "line-join": "miter", "line-cap": "butt" },
-        "paint": {
-            "line-color": ink_color,
-            "line-width": [
-                "interpolate", ["exponential", 2], ["zoom"],
-                8.0, 4.8, 10.5, 6.0, 12.2, 7.2
-            ],
-            "line-opacity": if on_paper_chart { 0.90 } else { 0.98 }
-        }
-    });
-    let interior = json!({
-        "id": "aero-iac-runway-line",
-        "type": "line",
-        "source": source_name,
-        "minzoom": 8.0,
-        "maxzoom": 12.2,
-        "filter": ["==", ["get", "kind"], "iac_runway_line"],
-        "metadata": overlay_meta,
-        "layout": { "line-join": "miter", "line-cap": "butt" },
-        "paint": {
-            "line-color": "#f8fbff",
-            "line-width": [
-                "interpolate", ["exponential", 2], ["zoom"],
-                8.0, 2.4, 10.5, 3.2, 12.2, 4.6
-            ],
-            "line-opacity": 0.99
-        }
-    });
-    vec![
-        with_source_layer(casing, source_layer),
-        with_source_layer(interior, source_layer),
-    ]
+    Vec::new()
 }
 
 /// Builds MapLibre stratified aeronautical symbol, navaid, magnetic rose, and label layers.

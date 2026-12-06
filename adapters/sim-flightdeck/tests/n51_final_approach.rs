@@ -168,11 +168,37 @@ fn n51_final_hud_clears_loc_gs_missing_and_exports_airport_runways_geojson()
         "\"kind\":\"iac_displaced\"",
         "\"kind\":\"iac_threshold_bar\"",
         "\"kind\":\"emas\"",
+        "\"kind\":\"emas_chevron\"",
+        "\"kind\":\"rwy_disp_arrow\"",
+        "\"kind\":\"rwy_center_stripe\"",
+        "\"kind\":\"rwy_mark\"",
+        "\"kind\":\"rwy_aim_mark\"",
+        "\"kind\":\"rwy_tdz_mark\"",
+        "\"kind\":\"rwy_side_stripe\"",
     ] {
         assert!(kewr_geo.contains(expected), "KEWR geojson missing {expected}");
     }
     let jfk_meta = session.lookup_airport("KJFK");
     assert!(jfk_meta.contains("\"runway_segments\":["), "KJFK missing runway_segments");
     assert!(jfk_meta.contains("\"end_a\":\"04L\""), "KJFK missing 04L segment");
+
+    let n47 = session.airport_runways_geojson(40.5245, -74.5985, 4.0);
+    // Hub airports (KEWR/KJFK) are always appended globally; filter to features at 47N's coords.
+    let n47_local: Vec<&str> = n47
+        .split("{\"type\":\"Feature\"")
+        .filter(|feat| feat.contains("40.52") && (feat.contains("-74.59") || feat.contains("-74.60")))
+        .collect();
+    assert!(
+        n47_local.iter().any(|f| f.contains("\"kind\":\"rwy_disp_arrow\"")),
+        "47N missing displaced arrows"
+    );
+    assert!(
+        n47_local.iter().any(|f| f.contains("\"kind\":\"rwy_center_stripe\"")),
+        "47N missing center stripes"
+    );
+    assert!(
+        !n47_local.iter().any(|f| f.contains("\"kind\":\"rwy_tdz_mark\"")),
+        "47N visual strip must not emit TDZ bars"
+    );
     Ok(())
 }

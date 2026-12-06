@@ -159,3 +159,23 @@ fn svs_runway_never_truncates_mid_viewport_during_banked_low_overflight_or_rollo
         assert_no_foreground_cutoff(code, designator, along_m, agl_m, roll_deg);
     }
 }
+
+#[test]
+fn svs_displaced_threshold_emits_lead_arrows_and_precision_runways_include_tdz_bars() {
+    let vp = [800_u32, 600_u32];
+    let (kewr_mesh, _) = build_overflight_mesh("KEWR", "22L", -450.0, 55.0, 0.0, vp);
+    let (n47_mesh, _) = build_overflight_mesh("47N", "07", -350.0, 45.0, 0.0, vp);
+    assert!(
+        kewr_mesh.vertices.len() > n47_mesh.vertices.len(),
+        "ILS precision KEWR 22L ({}) should include piano keys & TDZ markings beyond visual 47N 07 ({})",
+        kewr_mesh.vertices.len(),
+        n47_mesh.vertices.len()
+    );
+    // Bright centreline / arrow markings (`alpha ~ 0.86`) present in pre-threshold approach view.
+    let n47_mark_verts = n47_mesh
+        .vertices
+        .iter()
+        .filter(|v| (v.color[3] - 0.86).abs() < 0.02)
+        .count();
+    assert!(n47_mark_verts > 0, "47N 07 must emit displaced-threshold lead arrows");
+}

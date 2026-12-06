@@ -192,20 +192,7 @@ fn append_true_runways_geojson(
         let (a_lat, a_lon) = (g.pavement_start.lat_deg(), g.pavement_start.lon_deg());
         let (b_lat, b_lon) = (g.far_end.lat_deg(), g.far_end.lon_deg());
         let cos_lat = a_lat.to_radians().cos().abs().max(0.15);
-        let width_m = g.width_m.max(18.0);
-        let width_scale = (width_m / 45.0).clamp(0.5, 1.6);
         let (fwd_sin, fwd_cos) = g.true_bearing_rad.sin_cos();
-        let line_fid = stable_feature_id(&format!(
-            "iac_runway_line:{}:{}:{}",
-            feat.ident,
-            end_a.designator.as_str(),
-            end_b.designator.as_str()
-        ));
-        out.push_str(&format!(
-            ",{{\"type\":\"Feature\",\"id\":{line_fid},\"properties\":{{\"kind\":\"iac_runway_line\",\"ident\":\"{ident_esc}\",\"towered\":{towered},\"width_scale\":{width_scale:.2}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":["
-        ));
-        append_subdivided_line_coords(out, (a_lon, a_lat), (b_lon, b_lat), 16);
-        out.push_str("]}}");
         let dlat_tip = (fwd_cos * 42.0) / 110_540.0;
         let dlon_tip = (fwd_sin * 42.0) / (111_320.0 * cos_lat);
         append_runway_end_json(
@@ -224,25 +211,6 @@ fn append_true_runways_geojson(
             b_lon + dlon_tip,
             b_lat + dlat_tip,
         );
-    }
-}
-
-fn append_subdivided_line_coords(
-    out: &mut String,
-    start_lon_lat: (f64, f64),
-    end_lon_lat: (f64, f64),
-    segments: u32,
-) {
-    let steps = segments.max(1);
-    let denom = f64::from(steps);
-    for i in 0..=steps {
-        if i > 0 {
-            out.push(',');
-        }
-        let t = f64::from(i) / denom;
-        let lon = start_lon_lat.0 + (end_lon_lat.0 - start_lon_lat.0) * t;
-        let lat = start_lon_lat.1 + (end_lon_lat.1 - start_lon_lat.1) * t;
-        out.push_str(&format!("[{lon:.6},{lat:.6}]"));
     }
 }
 
