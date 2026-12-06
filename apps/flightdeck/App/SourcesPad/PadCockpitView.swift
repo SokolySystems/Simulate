@@ -403,6 +403,9 @@ struct PadCockpitView: View {
                         presentedPlateRequest = req
                     }
                 },
+                onPinnedPlateToMap: { pinned in
+                    applyPinnedPlateSelection(pinned)
+                },
                 onInspectWaypointDetails: { pt in
                     inspectedWaypoint = pt
                 }
@@ -420,14 +423,7 @@ struct PadCockpitView: View {
                     presentedPlateRequest = req
                 },
                 onPinnedPlateToMap: { pinned in
-                    orbit = OrbitCameraState(
-                        latitude: pinned.centerLatitudeDeg,
-                        longitude: pinned.centerLongitudeDeg,
-                        zoom: pinned.descriptor.kind == .airportDiagram ? 13.4 : 10.6,
-                        pitchDeg: 0.0,
-                        bearingDeg: 0.0
-                    )
-                    primaryMode = .map
+                    applyPinnedPlateSelection(pinned)
                 },
                 onBanner: { note in
                     showQuickBanner(note)
@@ -457,14 +453,7 @@ struct PadCockpitView: View {
                 controller: controller,
                 request: req,
                 onPinnedToMap: { pinned in
-                    orbit = OrbitCameraState(
-                        latitude: pinned.centerLatitudeDeg,
-                        longitude: pinned.centerLongitudeDeg,
-                        zoom: pinned.descriptor.kind == .airportDiagram ? 13.4 : 10.6,
-                        pitchDeg: 0.0,
-                        bearingDeg: 0.0
-                    )
-                    primaryMode = .map
+                    applyPinnedPlateSelection(pinned)
                 }
             )
         }
@@ -692,9 +681,10 @@ struct PadCockpitView: View {
                             let isCurrent = (cand.id == pinned.descriptor.id)
                             Button {
                                 if let nextPinned = controller.pinPlateToMap(cand) {
-                                    orbit.latitude = nextPinned.centerLatitudeDeg
-                                    orbit.longitude = nextPinned.centerLongitudeDeg
-                                    orbit.zoom = cand.kind == .airportDiagram ? 13.4 : 10.6
+                                    applyPinnedPlateSelection(nextPinned)
+                                } else {
+                                    isPlateOptionsPopoverPresented = false
+                                    showQuickBanner(controller.lastPlatePinError ?? "Unable to georeference \(cand.airportIdent) \(cand.title)")
                                 }
                             } label: {
                                 HStack(spacing: 6) {
@@ -722,6 +712,23 @@ struct PadCockpitView: View {
         .frame(width: 280)
         .background(PadTheme.surface)
         .preferredColorScheme(.dark)
+    }
+
+    private func applyPinnedPlateSelection(_ pinned: PinnedMapPlate) {
+        isPlateOptionsPopoverPresented = false
+        inspectedWaypoint = nil
+        presentedPlateRequest = nil
+        isFplSheetPresented = false
+        followMode = .free
+        primaryMode = .map
+        orbit = OrbitCameraState(
+            latitude: pinned.centerLatitudeDeg,
+            longitude: pinned.centerLongitudeDeg,
+            zoom: pinned.descriptor.kind == .airportDiagram ? 13.8 : 10.6,
+            pitchDeg: 0.0,
+            bearingDeg: 0.0
+        )
+        showQuickBanner("Pinned \(pinned.descriptor.airportIdent) · \(pinned.descriptor.title)")
     }
 
     private func showQuickBanner(_ message: String) {

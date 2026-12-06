@@ -41,8 +41,14 @@ pub fn build_airport_runways_geojson(
             add(is_dest, rec);
         }
     }
-    let zoom = if radius_km > 120.0 { 7.8 } else { 9.4 };
-    for idx in db.query_globe_visible(center_lat_deg, center_lon_deg, zoom, 48) {
+    let zoom = if radius_km > 120.0 {
+        7.8
+    } else if radius_km > 45.0 {
+        9.8
+    } else {
+        11.4
+    };
+    for idx in db.query_globe_visible(center_lat_deg, center_lon_deg, zoom, 96) {
         if let Some(rec) = db.get(idx) {
             add(false, rec);
         }
@@ -53,6 +59,7 @@ pub fn build_airport_runways_geojson(
     let mut first = true;
     for (is_dest, airport) in airports {
         append_airport_runway_features(&mut out, &mut first, airport, is_dest, datum);
+        super::runways_iac::append_iac_polygon_features(&mut out, &mut first, airport, is_dest, datum);
     }
     out.push_str("]}");
     out
@@ -250,10 +257,12 @@ pub fn lookup_airport_json(planet: &PlanetaryReference, query_code: &str) -> Str
     let code = escape_json_ascii(rec.ids.primary.as_str());
     let name = escape_json_ascii(&rec.name);
     let city = escape_json_ascii(&rec.municipality);
+    let segments_json = super::runways_iac::serialize_runway_segments_json(rec);
     format!(
         "{{\"code\":\"{code}\",\"name\":\"{name}\",\"municipality\":\"{city}\",\
          \"latitude\":{:.6},\"longitude\":{:.6},\"elevation_m\":{:.2},\
-         \"towered\":{},\"longest_runway_m\":{:.1},\"runways\":[{rwy_list}]}}",
+         \"towered\":{},\"longest_runway_m\":{:.1},\"runways\":[{rwy_list}],\
+         \"runway_segments\":{segments_json}}}",
         rec.lat_deg, rec.lon_deg, elev_datum_m, rec.towered, rec.longest_runway_m,
     )
 }

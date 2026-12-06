@@ -474,7 +474,8 @@ impl AirportRecord {
     }
 
     /// The built-in OpenStreetMap diagram of this airport, if it is one.
-    pub(super) fn osm_diagram(&self) -> Option<OsmAerodromeDiagram> {
+    #[must_use]
+    pub fn osm_diagram(&self) -> Option<OsmAerodromeDiagram> {
         OsmAerodromeDiagram::builtin(self.osm_aerodrome()?).ok()
     }
 }

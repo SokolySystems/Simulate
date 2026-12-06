@@ -25,7 +25,8 @@ struct PadProcedurePlateViewerSheet: View {
 
     @State private var activeRequest: PresentedPlateRequest
     @State private var isChromeVisible: Bool
-    @State private var nightInvert: Bool = false
+    @State private var nightInvert: Bool
+    @State private var pinErrorMessage: String?
 
     init(
         controller: FlightDeckController,
@@ -37,6 +38,7 @@ struct PadProcedurePlateViewerSheet: View {
         self.onPinnedToMap = onPinnedToMap
         self._activeRequest = State(initialValue: request)
         self._isChromeVisible = State(initialValue: !request.startWithChromeHidden)
+        self._nightInvert = State(initialValue: controller.pinnedPlateInverted)
     }
 
     var body: some View {
@@ -81,6 +83,22 @@ struct PadProcedurePlateViewerSheet: View {
                     .floatingControlPlacement(.topLeading)
                     .transition(.opacity)
 
+                if let err = pinErrorMessage {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(PadTheme.warning)
+                        Text(err)
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(PadTheme.value)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .cockpitFloatingCapsule(borderTint: PadTheme.warning.opacity(0.65))
+                    .floatingControlPlacement(.top)
+                    .transition(.opacity)
+                }
+
                 topTrailingActionPill
                     .floatingControlPlacement(.topTrailing)
                     .transition(.opacity)
@@ -123,6 +141,7 @@ struct PadProcedurePlateViewerSheet: View {
                                     Button {
                                         let matchingProc = controller.availableCifpProcedures(forAirport: apt)
                                             .first(where: { $0.procedureIdent == plate.cifpIdent })
+                                        pinErrorMessage = nil
                                         activeRequest = PresentedPlateRequest(
                                             descriptor: plate,
                                             procedure: matchingProc,
@@ -176,23 +195,33 @@ struct PadProcedurePlateViewerSheet: View {
                     .frame(width: 1, height: 15)
 
                 Button {
-                    if nightInvert {
-                        controller.pinnedPlateInverted = true
-                    }
+                    pinErrorMessage = nil
                     if let pinned = controller.pinPlateToMap(
                         activeRequest.descriptor,
                         procedure: activeRequest.procedure,
                         runwayTransitionIdent: activeRequest.runwayTransitionIdent,
-                        enrouteOrFeederTransitionIdent: activeRequest.enrouteOrFeederTransitionIdent
+                        enrouteOrFeederTransitionIdent: activeRequest.enrouteOrFeederTransitionIdent,
+                        invertColors: nightInvert
                     ) {
                         onPinnedToMap(pinned)
                         dismiss()
+                    } else {
+                        pinErrorMessage = controller.lastPlatePinError
+                            ?? "Unable to georeference \(activeRequest.descriptor.airportIdent) \(activeRequest.descriptor.title)"
                     }
                 } label: {
+                    let buttonTitle: String = {
+                        if controller.pinnedMapPlate?.descriptor.id == activeRequest.descriptor.id {
+                            return "Show on Map"
+                        } else if controller.pinnedMapPlate != nil {
+                            return "Replace Pin"
+                        }
+                        return "Send to Map"
+                    }()
                     HStack(spacing: 4) {
                         Image(systemName: "map.fill")
                             .font(.system(size: 11, weight: .semibold))
-                        Text("Send to Map")
+                        Text(buttonTitle)
                             .font(.system(size: 11.5, weight: .bold))
                     }
                     .foregroundStyle(PadTheme.commanded)

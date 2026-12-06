@@ -1,6 +1,56 @@
 import Foundation
 import simd
 
+/// Surveyed runway pavement and threshold centerline segment in `WGS-84` coordinates.
+public struct SurveyedRunwaySegment: Equatable, Sendable {
+    public let endA: String
+    public let lonA: Double
+    public let latA: Double
+    public let endB: String
+    public let lonB: Double
+    public let latB: Double
+    public let thrLonA: Double
+    public let thrLatA: Double
+    public let thrLonB: Double
+    public let thrLatB: Double
+    public let lengthM: Double
+    public let widthM: Double
+    public let displacedAM: Double
+    public let displacedBM: Double
+
+    public init(
+        endA: String,
+        lonA: Double,
+        latA: Double,
+        endB: String,
+        lonB: Double,
+        latB: Double,
+        thrLonA: Double? = nil,
+        thrLatA: Double? = nil,
+        thrLonB: Double? = nil,
+        thrLatB: Double? = nil,
+        lengthM: Double,
+        widthM: Double,
+        displacedAM: Double = 0.0,
+        displacedBM: Double = 0.0
+    ) {
+        self.endA = endA
+        self.lonA = lonA
+        self.latA = latA
+        self.endB = endB
+        self.lonB = lonB
+        self.latB = latB
+        self.thrLonA = thrLonA ?? lonA
+        self.thrLatA = thrLatA ?? latA
+        self.thrLonB = thrLonB ?? lonB
+        self.thrLatB = thrLatB ?? latB
+        self.lengthM = lengthM
+        self.widthM = widthM
+        self.displacedAM = displacedAM
+        self.displacedBM = displacedBM
+    }
+}
+
 /// Surveyed airport metadata resolved from `AirportDatabase` on `WGS-84` Earth.
 public struct ResolvedAirport: Equatable, Sendable {
     public let code: String
@@ -12,6 +62,7 @@ public struct ResolvedAirport: Equatable, Sendable {
     public let towered: Bool
     public let longestRunwayM: Double
     public let runways: [String]
+    public let runwaySegments: [SurveyedRunwaySegment]
 
     public init(
         code: String,
@@ -22,7 +73,8 @@ public struct ResolvedAirport: Equatable, Sendable {
         elevationDatumM: Double,
         towered: Bool,
         longestRunwayM: Double,
-        runways: [String]
+        runways: [String],
+        runwaySegments: [SurveyedRunwaySegment] = []
     ) {
         self.code = code
         self.name = name
@@ -33,6 +85,7 @@ public struct ResolvedAirport: Equatable, Sendable {
         self.towered = towered
         self.longestRunwayM = longestRunwayM
         self.runways = runways
+        self.runwaySegments = runwaySegments
     }
 }
 

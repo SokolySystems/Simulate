@@ -27,15 +27,15 @@ pub fn build_iac_runway_style_layers(
         "type": "line",
         "source": source_name,
         "minzoom": 8.0,
+        "maxzoom": 12.2,
         "filter": ["==", ["get", "kind"], "iac_runway_line"],
         "metadata": overlay_meta.clone(),
-        "layout": { "line-join": "miter", "line-cap": "square" },
+        "layout": { "line-join": "miter", "line-cap": "butt" },
         "paint": {
             "line-color": ink_color,
             "line-width": [
                 "interpolate", ["exponential", 2], ["zoom"],
-                8.0, 5.4, 10.5, 6.6, 12.0, 7.8, 13.0, 9.8,
-                14.0, 15.6, 15.0, 25.8, 16.0, 40.0, 17.0, 52.0
+                8.0, 4.8, 10.5, 6.0, 12.2, 7.2
             ],
             "line-opacity": if on_paper_chart { 0.90 } else { 0.98 }
         }
@@ -45,15 +45,15 @@ pub fn build_iac_runway_style_layers(
         "type": "line",
         "source": source_name,
         "minzoom": 8.0,
+        "maxzoom": 12.2,
         "filter": ["==", ["get", "kind"], "iac_runway_line"],
         "metadata": overlay_meta,
-        "layout": { "line-join": "miter", "line-cap": "square" },
+        "layout": { "line-join": "miter", "line-cap": "butt" },
         "paint": {
             "line-color": "#f8fbff",
             "line-width": [
                 "interpolate", ["exponential", 2], ["zoom"],
-                8.0, 2.6, 10.5, 3.4, 12.0, 4.4, 13.0, 6.2,
-                14.0, 11.8, 15.0, 21.8, 16.0, 35.8, 17.0, 47.6
+                8.0, 2.4, 10.5, 3.2, 12.2, 4.6
             ],
             "line-opacity": 0.99
         }

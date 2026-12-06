@@ -388,6 +388,9 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var configuredRouteRevision: UInt64 = 0
         private var configuredRunwayRevision: UInt64 = 0
         private var configuredPlateRevision: UInt64 = 0
+        private var lastSyncedPlateUrl: String?
+        private var lastSyncedPlateCorners: [Double]?
+        private var lastRunwayCloseZoom: Bool = false
         private var cachedOverlayRouteRevision: UInt64 = .max
         private var cachedOverlayActiveWaypointIdx: Int = -1
         private var cachedOverlayWaypoints: [PadWaypointOverlayItem] = []
@@ -2678,6 +2681,8 @@ struct MaplibreMetalView: UIViewRepresentable {
             if desiredBody.isEarthWgs84 {
                 lastRunwayFetchLat = refLat
                 lastRunwayFetchLon = refLon
+                let isCloseZoom = activeOrbit.zoom >= 11.5
+                lastRunwayCloseZoom = isCloseZoom
                 let wantsRunways = desiredLayers.runwaysAndRoute && desiredLayers.airportRunways
                 let emptyJson = EarthStyleBuilder.emptyFeatureCollection
                 let query: @Sendable () -> String
@@ -2685,7 +2690,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                     query = parent.controller.makeRunwaysQuery(
                         centerLatitudeDeg: refLat,
                         centerLongitudeDeg: refLon,
-                        radiusKm: 130.0
+                        radiusKm: isCloseZoom ? 40.0 : 120.0
                     )
                 } else {
                     query = { emptyJson }
@@ -2771,12 +2776,16 @@ struct MaplibreMetalView: UIViewRepresentable {
                 ? min(max(parent.controller.pinnedPlateOpacity, 0.25), 1.0)
                 : 0.0
 
-            "procedure_plate".withCString { srcCStr in
-                urlStr.withCString { urlCStr in
-                    flat.withUnsafeBufferPointer { cornerBuf in
-                        _ = maplibre_visionos_set_image_source(mapPtr, srcCStr, urlCStr, cornerBuf.baseAddress)
+            if urlStr != lastSyncedPlateUrl || flat != lastSyncedPlateCorners {
+                "procedure_plate".withCString { srcCStr in
+                    urlStr.withCString { urlCStr in
+                        flat.withUnsafeBufferPointer { cornerBuf in
+                            _ = maplibre_visionos_set_image_source(mapPtr, srcCStr, urlCStr, cornerBuf.baseAddress)
+                        }
                     }
                 }
+                lastSyncedPlateUrl = urlStr
+                lastSyncedPlateCorners = flat
             }
             "procedure-plate-layer".withCString { layerCStr in
                 _ = maplibre_visionos_set_layer_opacity(mapPtr, layerCStr, alpha)
@@ -3410,6 +3419,10 @@ struct MaplibreMetalView: UIViewRepresentable {
                 configuredLayers = desiredLayers
                 noteInteractiveActivity()
                 _ = syncTracksIfNeeded(mapPtr: existing)
+                if configuredPlateRevision != desiredPlateRev {
+                    syncPlateOverlayInPlace(mapPtr: existing)
+                    configuredPlateRevision = desiredPlateRev
+                }
                 syncAeroNavPointsIfNeeded(
                     mapPtr: existing,
                     desiredBody: desiredBody,
@@ -3450,13 +3463,15 @@ struct MaplibreMetalView: UIViewRepresentable {
                     : (parent.controller.latestFrame?.ownship.longitudeDeg ?? orb.longitude)
                 let hasAeroWaypoints = desiredLayers.aeroNavOverlay && desiredPacks?.waypoints != nil
                 let runwayQueryZoomThreshold = hasAeroWaypoints ? 8.5 : 6.0
+                let isCloseRunwayZoom = orb.zoom >= 11.5
                 let runwayMovedFar: Bool = {
                     guard orb.zoom >= runwayQueryZoomThreshold else { return false }
+                    if isCloseRunwayZoom != lastRunwayCloseZoom { return true }
                     guard lastRunwayFetchLat.isFinite, lastRunwayFetchLon.isFinite else { return true }
                     let cosLat = max(cos(refLat * .pi / 180.0), 0.1)
                     let dNorthM = (refLat - lastRunwayFetchLat) * (.pi / 180.0) * 6_371_008.8
                     let dEastM = (refLon - lastRunwayFetchLon) * (.pi / 180.0) * 6_371_008.8 * cosLat
-                    return hypot(dNorthM, dEastM) > 85_000.0
+                    return hypot(dNorthM, dEastM) > 35_000.0
                 }()
 
                 if configuredRunwayRevision != desiredRunwayRev || (desiredBody.isEarthWgs84 && desiredLayers.runwaysAndRoute && desiredLayers.airportRunways && runwayMovedFar) {
@@ -3631,6 +3646,12 @@ struct MaplibreMetalView: UIViewRepresentable {
             self.configuredRouteRevision = desiredRouteRev
             self.configuredRunwayRevision = desiredRunwayRev
             self.configuredPlateRevision = desiredPlateRev
+            let initPinned = parent.controller.pinnedMapPlate
+            self.lastSyncedPlateUrl = (initPinned?.pngFileUrl ?? GeoPdfPlateRenderer.placeholderTransparentPngUrl()).absoluteString
+            self.lastSyncedPlateCorners = (initPinned?.cornersLonLat.count == 8)
+                ? initPinned?.cornersLonLat
+                : EarthStyleBuilder.defaultPlateCornersFlat
+            self.lastRunwayCloseZoom = activeOrbit.zoom >= 11.5
             self.lastUploadedGeoJsonBySource = [
                 "airport_runways": runwaysGeoJson,
                 "aero_nav_points": aeroNavGeoJson,
@@ -4010,7 +4031,9 @@ struct MaplibreMetalView: UIViewRepresentable {
             let prevBand = (lastAeroNavZoomBand == Int.min) ? nil : lastAeroNavZoomBand
             let band = Self.aeroNavZoomBand(for: effectiveQueryZoom, previousBand: prevBand)
             let queryZoom = Self.aeroNavQueryZoom(forBand: band)
-            let bboxZoom = min(zoom, queryZoom)
+            let bboxZoom = (zoom < lastAeroNavFetchZoom)
+                ? min(max(zoom - 0.45, 0.5), queryZoom)
+                : min(zoom, queryZoom)
             let maskRaw = desiredLayers.aeroNavCategoryMask.rawValue
             let chartStyle = Self.chartStyleCode(for: desiredLayers)
 
@@ -4040,10 +4063,10 @@ struct MaplibreMetalView: UIViewRepresentable {
             let movedPastSafety = !isOverviewBand && (
                 !lastAeroNavFetchLat.isFinite
                     || !lastAeroNavFetchLon.isFinite
-                    || dLat > spanLat * 0.58
-                    || dLon > spanLon * 0.58
+                    || dLat > spanLat * 0.45
+                    || dLon > spanLon * 0.45
             )
-            let zoomExpandedPastSafety = !lastAeroNavBboxZoom.isFinite || (zoom < lastAeroNavBboxZoom - 0.85)
+            let zoomExpandedPastSafety = !lastAeroNavBboxZoom.isFinite || (zoom < lastAeroNavBboxZoom - 0.35)
             let movedSettled = !isOverviewBand && (dLat > spanLat * 0.40 || dLon > spanLon * 0.40)
             let bandChanged = (band != lastAeroNavZoomBand)
             let enteredVisibleBand = (lastAeroNavZoomBand == 0 && band > 0)
@@ -4192,11 +4215,14 @@ struct MaplibreMetalView: UIViewRepresentable {
                 : (parent.controller.latestFrame?.ownship.longitudeDeg ?? curOrb.longitude)
             let zoom = curOrb.zoom
             let bands = desiredLayers.resolvedAirwayBands
+            let queryZoom = (lastAirwaysFetchZoom.isFinite && zoom < lastAirwaysFetchZoom)
+                ? max(zoom - 0.40, 0.5)
+                : zoom
 
             let bbox = Self.viewportBbox(
                 centerLatDeg: refLat,
                 centerLonDeg: refLon,
-                zoom: zoom,
+                zoom: queryZoom,
                 pitchDeg: curOrb.pitchDeg,
                 viewport: viewport
             )
@@ -4215,8 +4241,12 @@ struct MaplibreMetalView: UIViewRepresentable {
                 || dLat > spanLat * 0.42
                 || dLon > spanLon * 0.42
             let movedSettled = dLat > spanLat * 0.30 || dLon > spanLon * 0.30
-            let zoomLeapt = !lastAirwaysFetchZoom.isFinite || abs(zoom - lastAirwaysFetchZoom) >= 1.5
-            let zoomChanged = !lastAirwaysFetchZoom.isFinite || abs(zoom - lastAirwaysFetchZoom) > 1.0
+            let zoomLeapt = !lastAirwaysFetchZoom.isFinite
+                || (zoom < lastAirwaysFetchZoom - 0.40)
+                || (zoom > lastAirwaysFetchZoom + 1.2)
+            let zoomChanged = !lastAirwaysFetchZoom.isFinite
+                || (zoom < lastAirwaysFetchZoom - 0.25)
+                || (zoom > lastAirwaysFetchZoom + 0.85)
             let configChanged = storeRev != lastAirwaysStoreRevision
                 || bands.includeLow != lastAirwaysIncludeLow
                 || bands.includeHigh != lastAirwaysIncludeHigh
@@ -4232,7 +4262,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             lastAirwaysIncludeHigh = bands.includeHigh
             lastAirwaysFetchLat = refLat
             lastAirwaysFetchLon = refLon
-            lastAirwaysFetchZoom = zoom
+            lastAirwaysFetchZoom = queryZoom
 
             let emptyJson = EarthStyleBuilder.emptyFeatureCollection
             let query: @Sendable () -> String
@@ -4273,7 +4303,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             let clampedZoom = min(max(zoom, 0.5), 16.0)
             let degPerPx = 360.0 / (512.0 * pow(2.0, clampedZoom))
             let pitchStretch = 1.0 / max(cos(pitchDeg * .pi / 180.0), 0.22)
-            let diagRadiusPx = hypot(max(Double(viewport.width), 640.0), max(Double(viewport.height), 480.0)) * 1.35 * pitchStretch
+            let diagRadiusPx = hypot(max(Double(viewport.width), 640.0), max(Double(viewport.height), 480.0)) * 2.10 * pitchStretch
             let cosLat = max(cos(centerLatDeg * .pi / 180.0), 0.22)
             let spanLat = min(max(diagRadiusPx * degPerPx, 0.35), 75.0)
             let spanLon = min(max((diagRadiusPx * degPerPx) / cosLat, 0.40), 178.0)

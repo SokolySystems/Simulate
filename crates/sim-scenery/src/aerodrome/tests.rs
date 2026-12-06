@@ -174,3 +174,20 @@ fn assert_threshold_bar_matches_landing(
     );
     Ok(())
 }
+
+#[test]
+fn kewr_and_kdov_emit_open_stopway_and_emas_overrun_polygons() -> Result<(), Box<dyn Error>> {
+    let kewr = OsmAerodromeDiagram::builtin(AerodromeId::NewarkKewr)?;
+    let kewr_overruns = kewr.stopway_overrun_polygons();
+    assert!(
+        kewr_overruns.len() >= 6,
+        "KEWR must emit all 6 OSM stopway/EMAS overrun polygons, got {}",
+        kewr_overruns.len()
+    );
+    let kdov = OsmAerodromeDiagram::builtin(AerodromeId::DoverKdov)?;
+    assert!(
+        kdov.stopway_overrun_polygons().len() >= 4,
+        "KDOV must emit its 4 stopway overrun polygons"
+    );
+    Ok(())
+}

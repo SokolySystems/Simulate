@@ -29,6 +29,35 @@ extension FlightDeckController {
         let towered = (obj["towered"] as? Bool) ?? false
         let longest = (obj["longest_runway_m"] as? Double) ?? 0.0
         let runways = (obj["runways"] as? [String]) ?? []
+        let rawSegments = (obj["runway_segments"] as? [[String: Any]]) ?? []
+        let runwaySegments: [SurveyedRunwaySegment] = rawSegments.compactMap { seg in
+            guard let endA = seg["end_a"] as? String,
+                  let aLon = seg["a_lon"] as? Double,
+                  let aLat = seg["a_lat"] as? Double,
+                  let endB = seg["end_b"] as? String,
+                  let bLon = seg["b_lon"] as? Double,
+                  let bLat = seg["b_lat"] as? Double,
+                  let lenM = seg["length_m"] as? Double,
+                  let widM = seg["width_m"] as? Double else {
+                return nil
+            }
+            return SurveyedRunwaySegment(
+                endA: endA,
+                lonA: aLon,
+                latA: aLat,
+                endB: endB,
+                lonB: bLon,
+                latB: bLat,
+                thrLonA: seg["thr_a_lon"] as? Double,
+                thrLatA: seg["thr_a_lat"] as? Double,
+                thrLonB: seg["thr_b_lon"] as? Double,
+                thrLatB: seg["thr_b_lat"] as? Double,
+                lengthM: lenM,
+                widthM: widM,
+                displacedAM: (seg["disp_a_m"] as? Double) ?? 0.0,
+                displacedBM: (seg["disp_b_m"] as? Double) ?? 0.0
+            )
+        }
         return ResolvedAirport(
             code: primary,
             name: name,
@@ -38,7 +67,8 @@ extension FlightDeckController {
             elevationDatumM: elev,
             towered: towered,
             longestRunwayM: longest,
-            runways: runways
+            runways: runways,
+            runwaySegments: runwaySegments
         )
     }
 
