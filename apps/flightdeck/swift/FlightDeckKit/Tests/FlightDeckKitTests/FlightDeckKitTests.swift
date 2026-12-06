@@ -534,17 +534,25 @@ struct FlightDeckKitTests {
         #expect(AvionicsColorSystem.value.contrastRatio(against: AvionicsColorSystem.background) > 16.5)
     }
 
-    @Test("Surveyed FAA Airport Diagrams (KEWR 00285AD.PDF & KMMU 00931AD.PDF) georeference onto the moving map and support dark color inversion")
+    @Test("Surveyed FAA Airport Diagrams (KEWR, KJFK rotated, KLGA, KTEB textless, KMMU) georeference accurately and replace cleanly on map")
     func airportDiagramGeoreferencingAndInversion() throws {
-        let controller = FlightDeckController(body: .earthWgs84Egm96)
+        let tempStore = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AeroDataStoreDiagramsTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempStore) }
+        let store = AeroDataPackStore(storeDirectory: tempStore)
+        let mid2611 = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-15T12:00:00Z"))
+        store.setReferenceUtcOverride(mid2611)
+        let controller = FlightDeckController(body: .earthWgs84Egm96, dataPackStore: store)
 
-        // 1. KEWR Airport Diagram (`00285AD.PDF` — solved via surveyed NASR runway threshold RANSAC).
+        // 1. KEWR Airport Diagram (`00285AD.PDF` — exact vector runway polygon similarity).
         let kewrAd = try #require(controller.availablePlates(forAirport: "KEWR", kind: .airportDiagram).first)
         #expect(kewrAd.supportsMapOverlay)
         let pinnedKewr = try #require(controller.pinPlateToMap(kewrAd))
-        #expect(abs(pinnedKewr.centerLatitudeDeg - 40.6895) < 0.03)
-        #expect(abs(pinnedKewr.centerLongitudeDeg - (-74.1745)) < 0.03)
+        #expect(controller.lastPlatePinError == nil)
+        #expect(abs(pinnedKewr.centerLatitudeDeg - 40.6895) < 0.015)
+        #expect(abs(pinnedKewr.centerLongitudeDeg - (-74.1745)) < 0.015)
         #expect(FileManager.default.fileExists(atPath: pinnedKewr.pngFileUrl.path))
+        let revAfterKewr = controller.plateOverlayRevision
 
         // 2. Toggle dark-cockpit color inversion on the map plate.
         let dayUrl = pinnedKewr.pngFileUrl
@@ -552,12 +560,44 @@ struct FlightDeckKitTests {
         let invUrl = try #require(controller.pinnedMapPlate?.pngFileUrl)
         #expect(invUrl != dayUrl)
         #expect(FileManager.default.fileExists(atPath: invUrl.path))
+        #expect(controller.plateOverlayRevision > revAfterKewr)
 
-        // 3. KMMU Airport Diagram (`00931AD.PDF` — solved via printed neatline graticule ticks).
-        let kmmuAd = try #require(controller.availablePlates(forAirport: "KMMU", kind: .airportDiagram).first)
-        let pinnedKmmu = try #require(controller.pinPlateToMap(kmmuAd))
-        #expect(abs(pinnedKmmu.centerLatitudeDeg - 40.799) < 0.03)
-        #expect(abs(pinnedKmmu.centerLongitudeDeg - (-74.415)) < 0.03)
+        // 3. Replace active KEWR pin directly with rotated KJFK Airport Diagram (`00610AD.PDF`).
+        let jfkAd = try #require(controller.availablePlates(forAirport: "KJFK", kind: .airportDiagram).first)
+        let pinnedJfk = try #require(controller.pinPlateToMap(jfkAd, invertColors: false))
+        #expect(controller.lastPlatePinError == nil)
+        #expect(controller.pinnedMapPlate?.descriptor.id == jfkAd.id)
+        #expect(!controller.pinnedPlateInverted)
+        #expect(abs(pinnedJfk.centerLatitudeDeg - 40.6413) < 0.02)
+        #expect(abs(pinnedJfk.centerLongitudeDeg - (-73.7781)) < 0.025)
+        let lonsJfk = stride(from: 0, to: 8, by: 2).map { pinnedJfk.cornersLonLat[$0] }
+        let latsJfk = stride(from: 1, to: 8, by: 2).map { pinnedJfk.cornersLonLat[$0] }
+        #expect((lonsJfk.max()! - lonsJfk.min()!) > 0.03)
+        #expect((latsJfk.max()! - latsJfk.min()!) > 0.02)
+
+        // 4. Replace with symmetric KLGA (`00289AD.PDF`), textless KTEB (`00890AD.PDF`), and KMMU (`00931AD.PDF`).
+        for (ident, expLat, expLon) in [
+            ("KLGA", 40.7769, -73.8740),
+            ("KTEB", 40.8501, -74.0608),
+            ("KMMU", 40.7993, -74.4149),
+        ] {
+            let ad = try #require(controller.availablePlates(forAirport: ident, kind: .airportDiagram).first)
+            let pinned = try #require(controller.pinPlateToMap(ad))
+            #expect(controller.lastPlatePinError == nil)
+            #expect(controller.pinnedMapPlate?.descriptor.id == ad.id)
+            #expect(abs(pinned.centerLatitudeDeg - expLat) < 0.02, "\(ident) lat \(pinned.centerLatitudeDeg)")
+            #expect(abs(pinned.centerLongitudeDeg - expLon) < 0.025, "\(ident) lon \(pinned.centerLongitudeDeg)")
+            #expect(FileManager.default.fileExists(atPath: pinned.pngFileUrl.path))
+        }
+
+        // 5. Clear pin -> state resets cleanly and can re-pin KJFK afterwards.
+        controller.clearPinnedMapPlate()
+        #expect(controller.pinnedMapPlate == nil)
+        let repinnedJfk = try #require(controller.pinPlateToMap(jfkAd, invertColors: true))
+        #expect(repinnedJfk.descriptor.id == jfkAd.id)
+        #expect(controller.pinnedPlateInverted)
+        controller.clearPinnedMapPlate()
+        controller.pinnedPlateInverted = false
     }
 
     @Test("Multi-source world-surveillance (Garmin Panel + GDL-90 + Internet ADS-B), ownship omission, 2D/3D GeoJSON, and Panel Get/Send FPL")

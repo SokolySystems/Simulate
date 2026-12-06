@@ -53,14 +53,14 @@ fn append_way_features(
                 way.r#ref.as_deref(),
             ));
         }
-        "apron" | "terminal" | "hangar" | "helipad" | "control_tower" | "stopway" if is_closed => {
-            let kind = if way.kind == "stopway" {
-                "stopway_pavement"
-            } else {
-                way.kind.as_str()
-            };
-            features.push(polygon_feature(kind, &way.coords, way.r#ref.as_deref()));
+        "apron" | "terminal" | "hangar" | "helipad" | "control_tower" if is_closed => {
+            features.push(polygon_feature(
+                way.kind.as_str(),
+                &way.coords,
+                way.r#ref.as_deref(),
+            ));
         }
+        "stopway" => append_stopway_features(way, is_closed, default_rwy_width_m, features),
         "runway" => {
             let is_displaced = way.runway.as_deref() == Some("displaced_threshold");
             let pave_kind = if is_displaced {
@@ -112,6 +112,30 @@ fn append_way_features(
             }
         }
         _ => {}
+    }
+}
+
+fn append_stopway_features(
+    way: &RawOsmWay,
+    is_closed: bool,
+    default_rwy_width_m: f64,
+    features: &mut Vec<Value>,
+) {
+    if is_closed {
+        features.push(polygon_feature(
+            "stopway_pavement",
+            &way.coords,
+            way.r#ref.as_deref(),
+        ));
+    } else if way.coords.len() >= 2 {
+        let width_m = way.width_m.unwrap_or(default_rwy_width_m).max(12.0);
+        for poly in buffer_polyline_ext(&way.coords, width_m * 0.5, false) {
+            features.push(polygon_feature(
+                "stopway_pavement",
+                &poly,
+                way.r#ref.as_deref(),
+            ));
+        }
     }
 }
 

@@ -1792,10 +1792,88 @@ enum EarthStyleBuilder {
         let labelGrey = AvionicsColorSystem.label.hex
         let overlayMeta: [String: Any] = ["maplibre-rs:terrain-structure": "overlay"]
 
+        let toweredInk = onPaperChart ? "#1868c6" : "#3898f8"
+        let nonToweredInk = onPaperChart ? "#b02078" : "#e84aa8"
+        let casingColor: Any = ["case", ["==", ["get", "towered"], 1], toweredInk, nonToweredInk]
+        let thresholdColor: Any = ["case", ["==", ["get", "dest"], 1], commandedCyan, "#1d4ed8"]
+
+        let emasLayers: [[String: Any]] = [
+            [
+                "id": "airport-runway-emas-fill",
+                "type": "fill",
+                "source": "airport_runways",
+                "minzoom": 12.0,
+                "filter": ["==", ["get", "kind"], "emas"],
+                "paint": [
+                    "fill-color": "#3d3324",
+                    "fill-opacity": 0.92,
+                ],
+            ],
+            [
+                "id": "airport-runway-emas-outline",
+                "type": "line",
+                "source": "airport_runways",
+                "minzoom": 12.0,
+                "filter": ["==", ["get", "kind"], "emas"],
+                "layout": ["line-join": "miter", "line-cap": "butt"],
+                "paint": [
+                    "line-color": "#f59e0b",
+                    "line-width": 1.35,
+                    "line-opacity": 0.96,
+                ],
+            ],
+        ]
+
         if suppressRedundantSurface {
-            // IAC vector runways (`aero-iac-runway-*`) follow the GPU terrain surface (`overlay`);
-            // keep subtle coplanar centerlines and muted destination leads aligned on the same surface.
-            return [
+            // At z >= 12.0, render IAC runways as true-to-scale ground-draped fill polygons
+            // (zero `terrain-structure: "overlay"` screen-space billboarding) so 3D tilt lies
+            // flush on the terrain surface with EMAS overruns and displaced thresholds clearly shown.
+            var layers = emasLayers
+            layers.append(contentsOf: [
+                [
+                    "id": "airport-runway-iac-casing",
+                    "type": "fill",
+                    "source": "airport_runways",
+                    "minzoom": 12.0,
+                    "filter": ["==", ["get", "kind"], "iac_casing"],
+                    "paint": [
+                        "fill-color": casingColor,
+                        "fill-opacity": onPaperChart ? 0.92 : 0.98,
+                    ],
+                ],
+                [
+                    "id": "airport-runway-iac-displaced",
+                    "type": "fill",
+                    "source": "airport_runways",
+                    "minzoom": 12.0,
+                    "filter": ["==", ["get", "kind"], "iac_displaced"],
+                    "paint": [
+                        "fill-color": "#b8c7dc",
+                        "fill-opacity": 0.94,
+                    ],
+                ],
+                [
+                    "id": "airport-runway-iac-fill",
+                    "type": "fill",
+                    "source": "airport_runways",
+                    "minzoom": 12.0,
+                    "filter": ["==", ["get", "kind"], "iac_fill"],
+                    "paint": [
+                        "fill-color": "#f8fbff",
+                        "fill-opacity": 0.98,
+                    ],
+                ],
+                [
+                    "id": "airport-runway-iac-threshold",
+                    "type": "fill",
+                    "source": "airport_runways",
+                    "minzoom": 12.5,
+                    "filter": ["==", ["get", "kind"], "iac_threshold_bar"],
+                    "paint": [
+                        "fill-color": thresholdColor,
+                        "fill-opacity": 0.98,
+                    ],
+                ],
                 [
                     "id": "airport-runway-lead",
                     "type": "line",
@@ -1816,7 +1894,6 @@ enum EarthStyleBuilder {
                     "source": "airport_runways",
                     "minzoom": 13.0,
                     "filter": ["==", ["get", "kind"], "centerline"],
-                    "metadata": overlayMeta,
                     "paint": [
                         "line-color": "#3b4e66",
                         "line-dasharray": [3, 3],
@@ -1824,7 +1901,8 @@ enum EarthStyleBuilder {
                         "line-opacity": 0.55,
                     ],
                 ],
-            ]
+            ])
+            return layers
         }
 
         let stripOpacity: Any = onPaperChart
@@ -1834,7 +1912,8 @@ enum EarthStyleBuilder {
             ? ["case", ["==", ["get", "dest"], 1], surfaceDark, controlDark]
             : surfaceDark
 
-        return [
+        var fallbackLayers = emasLayers
+        fallbackLayers.append(contentsOf: [
             [
                 "id": "airport-runway-strip",
                 "type": "fill",
@@ -1863,7 +1942,6 @@ enum EarthStyleBuilder {
                 "source": "airport_runways",
                 "minzoom": 9.5,
                 "filter": ["==", ["get", "kind"], "outline"],
-                "metadata": overlayMeta,
                 "paint": [
                     "line-color": ["case", ["==", ["get", "dest"], 1], commandedCyan, valueWhite],
                     "line-width": ["case", ["==", ["get", "dest"], 1], 2.6, 1.4],
@@ -1876,7 +1954,6 @@ enum EarthStyleBuilder {
                 "source": "airport_runways",
                 "minzoom": 11.0,
                 "filter": ["==", ["get", "kind"], "centerline"],
-                "metadata": overlayMeta,
                 "paint": [
                     "line-color": valueWhite,
                     "line-dasharray": [3, 3],
@@ -1890,14 +1967,14 @@ enum EarthStyleBuilder {
                 "source": "airport_runways",
                 "minzoom": 10.5,
                 "filter": ["==", ["get", "kind"], "threshold"],
-                "metadata": overlayMeta,
                 "paint": [
                     "line-color": ["case", ["==", ["get", "dest"], 1], commandedCyan, valueWhite],
                     "line-width": 3.4,
                     "line-opacity": 0.98,
                 ],
             ],
-        ]
+        ])
+        return fallbackLayers
     }
 
     /// Crisp native GPU vector runways (`maplibre-rs:terrain-structure = "overlay"`). All airport

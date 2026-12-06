@@ -249,4 +249,45 @@ impl OsmAerodromeDiagram {
         let desig = RunwayDesignator::parse(self.id.primary_runway()).ok()?;
         self.surface_graph.runway_end(desig)
     }
+
+    /// Polygon rings (`[lon_deg, lat_deg]`) for overrun stopways / EMAS beds beyond runway ends.
+    #[must_use]
+    pub fn stopway_overrun_polygons(&self) -> Vec<Vec<[f64; 2]>> {
+        let Some(features) = self
+            .portrayal_geojson
+            .get("features")
+            .and_then(serde_json::Value::as_array)
+        else {
+            return Vec::new();
+        };
+        features
+            .iter()
+            .filter(|feat| {
+                let props = feat.get("properties");
+                props.and_then(|p| p.get("kind")).and_then(serde_json::Value::as_str)
+                    == Some("stopway_pavement")
+                    && props
+                        .and_then(|p| p.get("ref"))
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("")
+                        .is_empty()
+            })
+            .filter_map(|feat| {
+                let ring = feat
+                    .get("geometry")
+                    .and_then(|g| g.get("coordinates"))
+                    .and_then(serde_json::Value::as_array)?
+                    .first()?
+                    .as_array()?;
+                let pts: Vec<[f64; 2]> = ring
+                    .iter()
+                    .filter_map(|pt| {
+                        let pair = pt.as_array()?;
+                        Some([pair.first()?.as_f64()?, pair.get(1)?.as_f64()?])
+                    })
+                    .collect();
+                (pts.len() >= 4).then_some(pts)
+            })
+            .collect()
+    }
 }

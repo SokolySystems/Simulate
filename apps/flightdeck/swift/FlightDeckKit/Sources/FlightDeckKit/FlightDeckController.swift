@@ -291,10 +291,13 @@ public final class FlightDeckController {
     /// Whether `pinnedMapPlate` renders in dark-cockpit color-inverted mode on the moving map.
     public var pinnedPlateInverted: Bool = false {
         didSet {
-            guard pinnedPlateInverted != oldValue else { return }
+            guard !suppressPlateInvertRefresh, pinnedPlateInverted != oldValue else { return }
             refreshPinnedPlateForColorMode()
         }
     }
+    /// Last human-readable error message when `pinPlateToMap` could not georeference a chart.
+    public internal(set) var lastPlatePinError: String?
+    @ObservationIgnored internal var suppressPlateInvertRefresh: Bool = false
     /// `Sokoly-App`-aligned receiver family & GCS control-lease state.
     public var gcsState: GcsControlState = GcsControlState()
     /// Offline aeronautical chart, 3D airspace, and NASR cycle store (`v99n62` + `Flightbag`).

@@ -160,5 +160,19 @@ fn n51_final_hud_clears_loc_gs_missing_and_exports_airport_runways_geojson()
     assert!(geojson.contains("\"dest\":1"));
     assert!(geojson.contains("\"kind\":\"outline\""));
     assert!(geojson.contains("\"kind\":\"threshold\""));
+
+    let kewr_geo = session.airport_runways_geojson(40.6895, -74.1745, 25.0);
+    for expected in [
+        "\"kind\":\"iac_casing\"",
+        "\"kind\":\"iac_fill\"",
+        "\"kind\":\"iac_displaced\"",
+        "\"kind\":\"iac_threshold_bar\"",
+        "\"kind\":\"emas\"",
+    ] {
+        assert!(kewr_geo.contains(expected), "KEWR geojson missing {expected}");
+    }
+    let jfk_meta = session.lookup_airport("KJFK");
+    assert!(jfk_meta.contains("\"runway_segments\":["), "KJFK missing runway_segments");
+    assert!(jfk_meta.contains("\"end_a\":\"04L\""), "KJFK missing 04L segment");
     Ok(())
 }

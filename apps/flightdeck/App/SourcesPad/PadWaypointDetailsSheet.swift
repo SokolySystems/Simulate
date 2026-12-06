@@ -468,6 +468,8 @@ struct PadWaypointDetailsSheet: View {
                         if let pinned = controller.pinPlateToMap(diag) {
                             onPinnedPlateToMap(pinned)
                             dismiss()
+                        } else {
+                            onBanner(controller.lastPlatePinError ?? "Unable to georeference \(diag.airportIdent) \(diag.title)")
                         }
                     } label: {
                         Label("Pin Airport Diagram", systemImage: "map.fill")
@@ -651,6 +653,8 @@ struct PadWaypointDetailsSheet: View {
                     if let pinned = controller.pinPlateToMap(plate, procedure: matchingCifp) {
                         onPinnedPlateToMap(pinned)
                         dismiss()
+                    } else {
+                        onBanner(controller.lastPlatePinError ?? "Unable to georeference \(plate.airportIdent) \(plate.title)")
                     }
                 } label: {
                     Text("Pin Map")

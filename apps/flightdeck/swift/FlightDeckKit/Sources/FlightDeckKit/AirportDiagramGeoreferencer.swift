@@ -40,14 +40,15 @@ public struct SurveyedRunwayEnd: Equatable, Sendable {
 }
 
 /// Solves verified `WGS-84` corner coordinates (`[NW, NE, SE, SW]`) for official FAA `d-TPP` Airport Diagrams (`APD`)
-/// using either printed neatline graticule ticks (`DD°MM.M'N/W`) or surveyed runway threshold designator RANSAC.
+/// using extracted PDF vector runway polygons, surveyed runway threshold RANSAC, or printed neatline graticule ticks.
 public enum AirportDiagramGeoreferencer {
     /// Solves `GeoPdfRegistration` for page 1 of `pdfData`, returning `nil` if the diagram is marked `"NOT TO SCALE"`
-    /// or lacks sufficient geometric control points (`< 55 m` RMS residual required).
+    /// or lacks sufficient geometric control points.
     public static func solve(
         pdfData: Data,
         referenceLatDeg: Double,
         referenceLonDeg: Double,
+        runwaySegments: [SurveyedRunwaySegment] = [],
         runwayEnds: [SurveyedRunwayEnd]
     ) -> GeoPdfRegistration? {
         if let vp = GeoPdfPlateRenderer.extractGeoRegistration(from: pdfData) {
@@ -66,21 +67,476 @@ public enum AirportDiagramGeoreferencer {
             return nil
         }
 
-        if let tickReg = solveFromGraticuleTicks(doc: doc, page: page, media: media) {
-            return tickReg
+        if !runwaySegments.isEmpty,
+           let polyReg = solveFromVectorRunways(
+               pdfData: pdfData,
+               doc: doc,
+               page: page,
+               media: media,
+               refLatDeg: referenceLatDeg,
+               refLonDeg: referenceLonDeg,
+               runwaySegments: runwaySegments
+           ) {
+            return polyReg
         }
 
-        if runwayEnds.count >= 3 {
-            return solveFromRunwayThresholds(
-                doc: doc,
-                page: page,
-                media: media,
-                refLatDeg: referenceLatDeg,
-                refLonDeg: referenceLonDeg,
-                runwayEnds: runwayEnds
+        if runwayEnds.count >= 3,
+           let thrReg = solveFromRunwayThresholds(
+               doc: doc,
+               page: page,
+               media: media,
+               refLatDeg: referenceLatDeg,
+               refLonDeg: referenceLonDeg,
+               runwayEnds: runwayEnds
+           ) {
+            return thrReg
+        }
+
+        return solveFromGraticuleTicks(doc: doc, page: page, media: media)
+    }
+
+    // MARK: - Method 1: Exact PDF Vector Runway Polygon Similarity Fit
+
+    private static func wgs84MetersPerDegree(atLatDeg latDeg: Double) -> (lon: Double, lat: Double) {
+        let a = 6_378_137.0
+        let e2 = 0.0066943799901413165
+        let phi = latDeg * .pi / 180.0
+        let sinPhi = sin(phi)
+        let w = sqrt(max(1.0 - e2 * sinPhi * sinPhi, 1e-9))
+        let mRadius = a * (1.0 - e2) / (w * w * w)
+        let nRadius = a / w
+        return (
+            lon: max(nRadius * cos(phi) * (.pi / 180.0), 1_000.0),
+            lat: mRadius * (.pi / 180.0)
+        )
+    }
+
+    private struct PdfRunwaySegment {
+        let p0: CGPoint
+        let p1: CGPoint
+        let lengthPt: Double
+        let widthPt: Double
+    }
+
+    private final class PdfRunwayScanState {
+        var stack: [(ctm: CGAffineTransform, lum: Double)] = []
+        var ctm: CGAffineTransform = .identity
+        var lum: Double = 0.0
+        var subpaths: [[CGPoint]] = []
+        var current: [CGPoint] = []
+        var cropBox: CGRect
+        var depth: Int = 0
+        var results: [PdfRunwaySegment] = []
+
+        init(cropBox: CGRect) {
+            self.cropBox = cropBox
+        }
+
+        func finishFill() {
+            let all = subpaths + (current.isEmpty ? [] : [current])
+            subpaths.removeAll(keepingCapacity: true)
+            current.removeAll(keepingCapacity: true)
+            guard lum < 0.28 else { return }
+            for poly in all where poly.count >= 4 {
+                let clean: [CGPoint]
+                if poly.count > 1, hypot(poly[0].x - poly[poly.count - 1].x, poly[0].y - poly[poly.count - 1].y) < 0.05 {
+                    clean = Array(poly.dropLast())
+                } else {
+                    clean = poly
+                }
+                guard clean.count >= 4 else { continue }
+                var mx = 0.0
+                var my = 0.0
+                for p in clean { mx += p.x; my += p.y }
+                mx /= Double(clean.count)
+                my /= Double(clean.count)
+                var cxx = 0.0
+                var cxy = 0.0
+                var cyy = 0.0
+                for p in clean {
+                    let dx = p.x - mx
+                    let dy = p.y - my
+                    cxx += dx * dx
+                    cxy += dx * dy
+                    cyy += dy * dy
+                }
+                let ang = 0.5 * atan2(2.0 * cxy, cxx - cyy)
+                let ux = cos(ang)
+                let uy = sin(ang)
+                let vx = -uy
+                let vy = ux
+                var uMin = Double.infinity
+                var uMax = -Double.infinity
+                var vMin = Double.infinity
+                var vMax = -Double.infinity
+                for p in clean {
+                    let dx = p.x - mx
+                    let dy = p.y - my
+                    let u = dx * ux + dy * uy
+                    let v = dx * vx + dy * vy
+                    if u < uMin { uMin = u }
+                    if u > uMax { uMax = u }
+                    if v < vMin { vMin = v }
+                    if v > vMax { vMax = v }
+                }
+                let lenPt = uMax - uMin
+                let widPt = vMax - vMin
+                guard lenPt >= 45.0, widPt >= 1.2, widPt <= 22.0, lenPt / widPt >= 5.0 else {
+                    continue
+                }
+                let endTol = max(widPt * 1.1, 3.0)
+                let endA = clean.filter { ($0.x - mx) * ux + ($0.y - my) * uy <= uMin + endTol }
+                let endB = clean.filter { ($0.x - mx) * ux + ($0.y - my) * uy >= uMax - endTol }
+                let vA = endA.isEmpty ? 0.5 * (vMin + vMax)
+                    : endA.reduce(0.0) { $0 + (($1.x - mx) * vx + ($1.y - my) * vy) } / Double(endA.count)
+                let vB = endB.isEmpty ? 0.5 * (vMin + vMax)
+                    : endB.reduce(0.0) { $0 + (($1.x - mx) * vx + ($1.y - my) * vy) } / Double(endB.count)
+                let p0 = CGPoint(x: mx + uMin * ux + vA * vx, y: my + uMin * uy + vA * vy)
+                let p1 = CGPoint(x: mx + uMax * ux + vB * vx, y: my + uMax * uy + vB * vy)
+                if cropBox.contains(p0) && cropBox.contains(p1) {
+                    results.append(PdfRunwaySegment(p0: p0, p1: p1, lengthPt: lenPt, widthPt: widPt))
+                }
+            }
+        }
+    }
+
+    private static func makePdfOperatorTable() -> CGPDFOperatorTableRef? {
+        guard let table = CGPDFOperatorTableCreate() else { return nil }
+        func popNum(_ s: CGPDFScannerRef) -> Double? {
+            var d: CGPDFReal = 0
+            return CGPDFScannerPopNumber(s, &d) ? Double(d) : nil
+        }
+        func register(_ op: String, _ fn: @escaping CGPDFOperatorCallback) {
+            op.withCString { CGPDFOperatorTableSetCallback(table, $0, fn) }
+        }
+        register("q") { _, info in
+            let st = Unmanaged<PdfRunwayScanState>.fromOpaque(info!).takeUnretainedValue()
+            st.stack.append((st.ctm, st.lum))
+        }
+        register("Q") { _, info in
+            let st = Unmanaged<PdfRunwayScanState>.fromOpaque(info!).takeUnretainedValue()
+            if let top = st.stack.popLast() {
+                st.ctm = top.ctm
+                st.lum = top.lum
+            }
+        }
+        register("cm") { s, info in
+            let st = Unmanaged<PdfRunwayScanState>.fromOpaque(info!).takeUnretainedValue()
+            guard let f = popNum(s), let e = popNum(s), let d = popNum(s),
+                  let c = popNum(s), let b = popNum(s), let a = popNum(s) else { return }
+            st.ctm = CGAffineTransform(a: a, b: b, c: c, d: d, tx: e, ty: f).concatenating(st.ctm)
+        }
+        register("g") { s, info in
+            let st = Unmanaged<PdfRunwayScanState>.fromOpaque(info!).takeUnretainedValue()
+            if let g = popNum(s) { st.lum = g }
+        }
+        register("rg") { s, info in
+            let st = Unmanaged<PdfRunwayScanState>.fromOpaque(info!).takeUnretainedValue()
+            guard let b = popNum(s), let g = popNum(s), let r = popNum(s) else { return }
+            st.lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        register("k") { s, info in
+            let st = Unmanaged<PdfRunwayScanState>.fromOpaque(info!).takeUnretainedValue()
+            guard let k = popNum(s), let y = popNum(s), let m = popNum(s), let c = popNum(s) else { return }
+            st.lum = 1.0 - min(1.0, 0.3 * (c + m + y) / 3.0 + k)
+        }
+        register("m") { s, info in
+            let st = Unmanaged<PdfRunwayScanState>.fromOpaque(info!).takeUnretainedValue()
+            guard let y = popNum(s), let x = popNum(s) else { return }
+            if !st.current.isEmpty { st.subpaths.append(st.current) }
+            st.current = [CGPoint(x: x, y: y).applying(st.ctm)]
+        }
+        register("l") { s, info in
+            let st = Unmanaged<PdfRunwayScanState>.fromOpaque(info!).takeUnretainedValue()
+            guard let y = popNum(s), let x = popNum(s) else { return }
+            st.current.append(CGPoint(x: x, y: y).applying(st.ctm))
+        }
+        for curveOp in ["c", "v", "y"] {
+            register(curveOp) { s, info in
+                let st = Unmanaged<PdfRunwayScanState>.fromOpaque(info!).takeUnretainedValue()
+                guard let y3 = popNum(s), let x3 = popNum(s) else { return }
+                st.current.append(CGPoint(x: x3, y: y3).applying(st.ctm))
+            }
+        }
+        register("re") { s, info in
+            let st = Unmanaged<PdfRunwayScanState>.fromOpaque(info!).takeUnretainedValue()
+            guard let h = popNum(s), let w = popNum(s), let y = popNum(s), let x = popNum(s) else { return }
+            if !st.current.isEmpty {
+                st.subpaths.append(st.current)
+                st.current.removeAll(keepingCapacity: true)
+            }
+            st.subpaths.append([
+                CGPoint(x: x, y: y).applying(st.ctm),
+                CGPoint(x: x + w, y: y).applying(st.ctm),
+                CGPoint(x: x + w, y: y + h).applying(st.ctm),
+                CGPoint(x: x, y: y + h).applying(st.ctm),
+            ])
+        }
+        register("h") { _, info in
+            let st = Unmanaged<PdfRunwayScanState>.fromOpaque(info!).takeUnretainedValue()
+            if let first = st.current.first { st.current.append(first) }
+        }
+        for fillOp in ["f", "F", "f*", "B", "B*", "b", "b*"] {
+            register(fillOp) { _, info in
+                Unmanaged<PdfRunwayScanState>.fromOpaque(info!).takeUnretainedValue().finishFill()
+            }
+        }
+        for clrOp in ["S", "s", "n"] {
+            register(clrOp) { _, info in
+                let st = Unmanaged<PdfRunwayScanState>.fromOpaque(info!).takeUnretainedValue()
+                st.subpaths.removeAll(keepingCapacity: true)
+                st.current.removeAll(keepingCapacity: true)
+            }
+        }
+        return table
+    }
+
+    private static func extractPdfRunways(pdfData: Data, cropBox: CGRect) -> [PdfRunwaySegment] {
+        guard let provider = CGDataProvider(data: pdfData as CFData),
+              let cgDoc = CGPDFDocument(provider),
+              let cgPage = cgDoc.page(at: 1),
+              let table = makePdfOperatorTable() else {
+            return []
+        }
+        defer { CGPDFOperatorTableRelease(table) }
+        let state = PdfRunwayScanState(cropBox: cropBox)
+        let cs = CGPDFContentStreamCreateWithPage(cgPage)
+        let scanner = CGPDFScannerCreate(cs, table, Unmanaged.passUnretained(state).toOpaque())
+        CGPDFScannerScan(scanner)
+        CGPDFScannerRelease(scanner)
+        CGPDFContentStreamRelease(cs)
+        return state.results.sorted { $0.lengthPt > $1.lengthPt }
+    }
+
+    private static func solveFromVectorRunways(
+        pdfData: Data,
+        doc: PDFDocument,
+        page: PDFPage,
+        media: CGRect,
+        refLatDeg: Double,
+        refLonDeg: Double,
+        runwaySegments: [SurveyedRunwaySegment]
+    ) -> GeoPdfRegistration? {
+        let diagramRect = CGRect(
+            x: media.minX + 6.0,
+            y: media.minY + 12.0,
+            width: media.width - 12.0,
+            height: media.height * 0.90
+        )
+        let pdfRunways = extractPdfRunways(pdfData: pdfData, cropBox: diagramRect)
+        guard !pdfRunways.isEmpty else { return nil }
+
+        let scale = wgs84MetersPerDegree(atLatDeg: refLatDeg)
+        let toEnu = { (lon: Double, lat: Double) -> (east: Double, north: Double) in
+            ((lon - refLonDeg) * scale.lon, (lat - refLatDeg) * scale.lat)
+        }
+
+        struct WorldSeg {
+            let endA: String
+            let endB: String
+            let aEn: (east: Double, north: Double)
+            let bEn: (east: Double, north: Double)
+            let outA: (east: Double, north: Double)
+            let outB: (east: Double, north: Double)
+            let lengthM: Double
+        }
+
+        var worldSegs: [WorldSeg] = []
+        for s in runwaySegments {
+            let a = toEnu(s.lonA, s.latA)
+            let b = toEnu(s.lonB, s.latB)
+            let len = hypot(b.east - a.east, b.north - a.north)
+            guard len >= 150.0 else { continue }
+            let ua = ((a.east - b.east) / len, (a.north - b.north) / len)
+            worldSegs.append(WorldSeg(
+                endA: s.endA, endB: s.endB, aEn: a, bEn: b,
+                outA: ua, outB: (-ua.0, -ua.1), lengthM: len
+            ))
+        }
+        guard !worldSegs.isEmpty else { return nil }
+
+        var tokenPtsByEnd: [String: [CGPoint]] = [:]
+        for w in worldSegs {
+            for rawDesig in [w.endA, w.endB] where tokenPtsByEnd[rawDesig] == nil {
+                let stripped = stripLeadingZero(rawDesig)
+                let toks = stripped == rawDesig ? [rawDesig] : [stripped, rawDesig]
+                var pts: [CGPoint] = []
+                for tok in toks {
+                    for sel in doc.findString(tok, withOptions: .literal) {
+                        let matched = (sel.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                        guard matched == tok else { continue }
+                        let b = sel.bounds(for: page)
+                        guard diagramRect.contains(CGPoint(x: b.midX, y: b.midY)),
+                              b.width >= 3.0, b.width <= 28.0,
+                              b.height >= 3.0, b.height <= 24.0 else {
+                            continue
+                        }
+                        let pt = CGPoint(x: b.midX, y: b.midY)
+                        if !pts.contains(where: { hypot($0.x - pt.x, $0.y - pt.y) < 5.0 }) {
+                            pts.append(pt)
+                        }
+                    }
+                }
+                tokenPtsByEnd[rawDesig] = pts
+            }
+        }
+
+        func fitFromTwoSegments(_ p0: CGPoint, _ p1: CGPoint, _ wA: (east: Double, north: Double), _ wB: (east: Double, north: Double)) -> Similarity2D? {
+            let dx = Double(p1.x - p0.x)
+            let dy = Double(p1.y - p0.y)
+            let d2 = dx * dx + dy * dy
+            guard d2 >= 2000.0 else { return nil }
+            let de = wB.east - wA.east
+            let dn = wB.north - wA.north
+            let a = (dx * de + dy * dn) / d2
+            let b = (dx * dn - dy * de) / d2
+            let s = hypot(a, b)
+            guard s >= 1.5, s <= 32.0 else { return nil }
+            return Similarity2D(
+                a: a,
+                b: b,
+                tx: wA.east - (a * Double(p0.x) - b * Double(p0.y)),
+                ty: wA.north - (b * Double(p0.x) + a * Double(p0.y))
             )
         }
-        return nil
+
+        var bestScore: (segments: Int, labels: Int, negRms: Double, cardinal: Double) = (0, -1, -.infinity, -.infinity)
+        var bestSim: Similarity2D?
+
+        for pdfPoly in pdfRunways {
+            for wSeg in worldSegs {
+                let ratio = wSeg.lengthM / pdfPoly.lengthPt
+                guard ratio >= 1.5, ratio <= 32.0 else { continue }
+                for reversed in [false, true] {
+                    let (src0, src1) = reversed ? (pdfPoly.p1, pdfPoly.p0) : (pdfPoly.p0, pdfPoly.p1)
+                    guard let seed = fitFromTwoSegments(src0, src1, wSeg.aEn, wSeg.bEn) else { continue }
+
+                    var usedPdf = Set<Int>()
+                    var pairs: [(pdf: CGPoint, east: Double, north: Double)] = []
+                    var matchedWorld: [WorldSeg] = []
+                    var sqSum = 0.0
+
+                    // Greedy match each surveyed runway segment to best remaining PDF runway polygon
+                    for candW in worldSegs {
+                        var bestIdx: Int?
+                        var bestRev = false
+                        var bestErr = Double.infinity
+                        let tolM = max(35.0, 0.04 * candW.lengthM)
+                        for (idx, p) in pdfRunways.enumerated() where !usedPdf.contains(idx) {
+                            let e0 = seed.eval(Double(p.p0.x), Double(p.p0.y))
+                            let e1 = seed.eval(Double(p.p1.x), Double(p.p1.y))
+                            let dDirect = max(
+                                hypot(e0.east - candW.aEn.east, e0.north - candW.aEn.north),
+                                hypot(e1.east - candW.bEn.east, e1.north - candW.bEn.north)
+                            )
+                            if dDirect < tolM, dDirect < bestErr {
+                                bestErr = dDirect; bestIdx = idx; bestRev = false
+                            }
+                            let dFlip = max(
+                                hypot(e1.east - candW.aEn.east, e1.north - candW.aEn.north),
+                                hypot(e0.east - candW.bEn.east, e0.north - candW.bEn.north)
+                            )
+                            if dFlip < tolM, dFlip < bestErr {
+                                bestErr = dFlip; bestIdx = idx; bestRev = true
+                            }
+                        }
+                        if let idx = bestIdx {
+                            usedPdf.insert(idx)
+                            let p = pdfRunways[idx]
+                            let (pa, pb) = bestRev ? (p.p1, p.p0) : (p.p0, p.p1)
+                            pairs.append((pa, candW.aEn.east, candW.aEn.north))
+                            pairs.append((pb, candW.bEn.east, candW.bEn.north))
+                            matchedWorld.append(candW)
+                        }
+                    }
+
+                    guard !matchedWorld.isEmpty,
+                          (worldSegs.count == 1 || matchedWorld.count >= 2) else {
+                        continue
+                    }
+
+                    guard let refined = fitSimilarityPoints(pairs) else { continue }
+                    sqSum = 0.0
+                    var minLen = Double.infinity
+                    for (idx, item) in pairs.enumerated() {
+                        let pred = refined.eval(Double(item.pdf.x), Double(item.pdf.y))
+                        let d = hypot(pred.east - item.east, pred.north - item.north)
+                        sqSum += d * d
+                        if idx % 2 == 0 {
+                            minLen = min(minLen, d)
+                        }
+                    }
+                    let rms = sqrt(sqSum / Double(pairs.count))
+                    guard rms <= 28.0 else { continue }
+
+                    var labelMatches = 0
+                    for mw in matchedWorld {
+                        for (desig, thr, out) in [
+                            (mw.endA, mw.aEn, mw.outA),
+                            (mw.endB, mw.bEn, mw.outB),
+                        ] {
+                            let pts = tokenPtsByEnd[desig] ?? []
+                            let hit = pts.contains { pt in
+                                let pr = refined.eval(Double(pt.x), Double(pt.y))
+                                let de = pr.east - thr.east
+                                let dn = pr.north - thr.north
+                                let cross = abs(-out.north * de + out.east * dn)
+                                let along = out.east * de + out.north * dn
+                                return cross <= 48.0 && along >= -60.0 && along <= 900.0
+                            }
+                            if hit { labelMatches += 1 }
+                        }
+                    }
+
+                    let scaleLen = max(hypot(refined.a, refined.b), 1e-6)
+                    let cosRot = refined.a / scaleLen
+                    let sinRot = refined.b / scaleLen
+                    let cardinal = max(abs(cosRot), abs(sinRot)) + (cosRot > 0.7 ? 0.5 : 0.0)
+                    let score = (matchedWorld.count, labelMatches, -rms, cardinal)
+                    if score > bestScore {
+                        bestScore = score
+                        bestSim = refined
+                    }
+                }
+            }
+        }
+
+        guard let winner = bestSim else { return nil }
+        let toLonLat = { (x: Double, y: Double) -> (lon: Double, lat: Double) in
+            let en = winner.eval(x, y)
+            return (refLonDeg + en.east / scale.lon, refLatDeg + en.north / scale.lat)
+        }
+        let (x0, x1, y0, y1) = (Double(media.minX), Double(media.maxX), Double(media.minY), Double(media.maxY))
+        let (nw, ne, se, sw) = (toLonLat(x0, y1), toLonLat(x1, y1), toLonLat(x1, y0), toLonLat(x0, y0))
+        let ctr = toLonLat(0.5 * (x0 + x1), 0.5 * (y0 + y1))
+        return GeoPdfRegistration(
+            cornersLonLat: [nw.lon, nw.lat, ne.lon, ne.lat, se.lon, se.lat, sw.lon, sw.lat],
+            centerLatitudeDeg: ctr.lat,
+            centerLongitudeDeg: ctr.lon,
+            viewportBoxPdf: media
+        )
+    }
+
+    private static func fitSimilarityPoints(_ pairs: [(pdf: CGPoint, east: Double, north: Double)]) -> Similarity2D? {
+        guard pairs.count >= 2 else { return nil }
+        let n = Double(pairs.count)
+        let mx = pairs.reduce(0.0) { $0 + Double($1.pdf.x) } / n
+        let my = pairs.reduce(0.0) { $0 + Double($1.pdf.y) } / n
+        let me = pairs.reduce(0.0) { $0 + $1.east } / n
+        let mn = pairs.reduce(0.0) { $0 + $1.north } / n
+        var denom = 0.0
+        var numA = 0.0
+        var numB = 0.0
+        for p in pairs {
+            let (dx, dy) = (Double(p.pdf.x) - mx, Double(p.pdf.y) - my)
+            let (de, dn) = (p.east - me, p.north - mn)
+            denom += dx * dx + dy * dy
+            numA += dx * de + dy * dn
+            numB += dx * dn - dy * de
+        }
+        guard denom > 100.0 else { return nil }
+        let (a, b) = (numA / denom, numB / denom)
+        return Similarity2D(a: a, b: b, tx: me - (a * mx - b * my), ty: mn - (b * mx + a * my))
     }
 
     // MARK: - Method 1: Printed Graticule Tick Solver (`DD°MM(.M)'N/S/E/W`)
@@ -291,14 +747,14 @@ public enum AirportDiagramGeoreferencer {
         )
     }
 
-    private static func candidateErrorM(sim: Similarity2D, pdfPt: CGPoint, target: LocalTarget, northUp: Bool) -> Double? {
+    private static func candidateErrorM(sim: Similarity2D, pdfPt: CGPoint, target: LocalTarget, northUp _: Bool) -> Double? {
         let pred = sim.eval(Double(pdfPt.x), Double(pdfPt.y))
-        if northUp && target.hasRay {
+        if target.hasRay {
             let de = pred.east - target.threshEastM
             let dn = pred.north - target.threshNorthM
             let cross = abs(-target.outNorth * de + target.outEast * dn)
             let along = target.outEast * de + target.outNorth * dn
-            guard cross <= 32.0, along >= -35.0, along <= 1_050.0 else { return nil }
+            guard cross <= 34.0, along >= -35.0, along <= 1_050.0 else { return nil }
             return hypot(cross, 0.03 * (along - 220.0))
         }
         let err = hypot(pred.east - target.eastM, pred.north - target.northM)

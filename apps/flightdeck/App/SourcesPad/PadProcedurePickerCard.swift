@@ -561,6 +561,8 @@ struct PadProcedurePickerCard: View {
                         ) {
                             statusBanner = "Pinned \(proc.airportIdent) \(proc.humanTitle) plate onto moving map"
                             onPinnedPlateToMap(pinned)
+                        } else {
+                            statusBanner = controller.lastPlatePinError ?? "Unable to georeference \(proc.airportIdent) \(proc.humanTitle)"
                         }
                     } label: {
                         Label("Plate on Map", systemImage: "map.fill")
@@ -738,6 +740,8 @@ struct PadProcedurePickerCard: View {
                             Button("Plate on Map") {
                                 if let pinned = controller.pinPlateToMap(plate) {
                                     onPinnedPlateToMap(pinned)
+                                } else {
+                                    statusBanner = controller.lastPlatePinError ?? "Unable to georeference \(plate.airportIdent) \(plate.title)"
                                 }
                             }
                             .buttonStyle(.bordered)

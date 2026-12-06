@@ -195,13 +195,6 @@ fn append_true_runways_geojson(
         let width_m = g.width_m.max(18.0);
         let width_scale = (width_m / 45.0).clamp(0.5, 1.6);
         let (fwd_sin, fwd_cos) = g.true_bearing_rad.sin_cos();
-        let inset_m = if g.full_length_m > width_m * 2.5 {
-            width_m * 0.5
-        } else {
-            0.0
-        };
-        let dlat_in = (fwd_cos * inset_m) / 110_540.0;
-        let dlon_in = (fwd_sin * inset_m) / (111_320.0 * cos_lat);
         let line_fid = stable_feature_id(&format!(
             "iac_runway_line:{}:{}:{}",
             feat.ident,
@@ -211,12 +204,7 @@ fn append_true_runways_geojson(
         out.push_str(&format!(
             ",{{\"type\":\"Feature\",\"id\":{line_fid},\"properties\":{{\"kind\":\"iac_runway_line\",\"ident\":\"{ident_esc}\",\"towered\":{towered},\"width_scale\":{width_scale:.2}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":["
         ));
-        append_subdivided_line_coords(
-            out,
-            (a_lon + dlon_in, a_lat + dlat_in),
-            (b_lon - dlon_in, b_lat - dlat_in),
-            16,
-        );
+        append_subdivided_line_coords(out, (a_lon, a_lat), (b_lon, b_lat), 16);
         out.push_str("]}}");
         let dlat_tip = (fwd_cos * 42.0) / 110_540.0;
         let dlon_tip = (fwd_sin * 42.0) / (111_320.0 * cos_lat);

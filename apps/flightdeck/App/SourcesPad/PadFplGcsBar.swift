@@ -387,6 +387,7 @@ struct PadFplAndGcsSheet: View {
     @Binding var orbit: OrbitCameraState
     var initialDraftQuery: String = ""
     var onInspectPlate: (PresentedPlateRequest) -> Void = { _ in }
+    var onPinnedPlateToMap: ((PinnedMapPlate) -> Void)? = nil
     var onInspectWaypointDetails: ((NavigationPoint) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var editedNavLogWaypointItem: EditedRouteWaypointItem?
@@ -540,10 +541,14 @@ struct PadFplAndGcsSheet: View {
     }
 
     private func focusCameraOnPinnedPlate(_ pinned: PinnedMapPlate) {
+        if let onPinnedPlateToMap {
+            onPinnedPlateToMap(pinned)
+            return
+        }
         orbit = OrbitCameraState(
             latitude: pinned.centerLatitudeDeg,
             longitude: pinned.centerLongitudeDeg,
-            zoom: pinned.descriptor.kind == .airportDiagram ? 13.4 : 10.6,
+            zoom: pinned.descriptor.kind == .airportDiagram ? 13.8 : 10.6,
             pitchDeg: 0.0,
             bearingDeg: 0.0
         )

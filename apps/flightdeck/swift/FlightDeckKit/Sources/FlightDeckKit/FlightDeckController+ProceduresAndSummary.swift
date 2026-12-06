@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 
 extension FlightDeckController {
     // MARK: - Offline Terminal Procedure Plates (`dtpp_plates.bin`) & Multi-Provider Registry
@@ -116,9 +117,20 @@ extension FlightDeckController {
         _ descriptor: ProcedurePlateDescriptor,
         procedure: CifpProcedureSummary? = nil,
         runwayTransitionIdent: String? = nil,
-        enrouteOrFeederTransitionIdent: String? = nil
+        enrouteOrFeederTransitionIdent: String? = nil,
+        invertColors: Bool? = nil
     ) -> PinnedMapPlate? {
-        guard primaryBody == .earth, descriptor.supportsMapOverlay else { return nil }
+        guard primaryBody == .earth, descriptor.supportsMapOverlay else {
+            lastPlatePinError = "Map overlay is only available for supported charts on Earth"
+            return nil
+        }
+
+        lastPlatePinError = nil
+        if let invertColors, invertColors != pinnedPlateInverted {
+            suppressPlateInvertRefresh = true
+            pinnedPlateInverted = invertColors
+            suppressPlateInvertRefresh = false
+        }
 
         if let pdfBytes = plateLibrary.pdfData(for: descriptor) {
             let pdfName = descriptor.pdfName ?? descriptor.id
@@ -145,6 +157,7 @@ extension FlightDeckController {
                 )
                 pinnedMapPlate = pinned
                 pinnedPlateVisible = true
+                lastPlatePinError = nil
                 bumpPlateOverlayRevision()
                 return pinned
             }
@@ -154,6 +167,13 @@ extension FlightDeckController {
             .first(where: { $0.procedureIdent == descriptor.cifpIdent })
         guard let proc = resolvedProc,
               let db = activeCifpDatabase else {
+            if let pdfBytes = plateLibrary.pdfData(for: descriptor),
+               let doc = PDFDocument(data: pdfBytes),
+               (doc.page(at: 0)?.string ?? "").uppercased().contains("NOT TO SCALE") {
+                lastPlatePinError = "\(descriptor.airportIdent) \(descriptor.title) is marked NOT TO SCALE"
+            } else {
+                lastPlatePinError = "Unable to georeference \(descriptor.airportIdent) \(descriptor.title) onto map"
+            }
             return nil
         }
         let legs = db.assembleWaypoints(
@@ -171,6 +191,7 @@ extension FlightDeckController {
             cacheKey: "\(proc.airportIdent)_\(proc.procedureIdent)_\(enrouteOrFeederTransitionIdent ?? "core")",
             invertColors: pinnedPlateInverted
         ) else {
+            lastPlatePinError = "Unable to synthesize overlay for \(descriptor.airportIdent) \(descriptor.title)"
             return nil
         }
 
@@ -186,6 +207,7 @@ extension FlightDeckController {
         )
         pinnedMapPlate = pinned
         pinnedPlateVisible = true
+        lastPlatePinError = nil
         bumpPlateOverlayRevision()
         return pinned
     }
@@ -205,12 +227,14 @@ extension FlightDeckController {
         airportCode: String,
         pdfBytes: Data
     ) -> GeoPdfRegistration? {
+        let aptMeta = lookupAirport(airportCode)
         let (aptLat, aptLon) = airportCoordinates(for: airportCode, fallbackLegs: [])
         let rwyEnds = surveyedRunwayEnds(forAirport: airportCode, centerLatDeg: aptLat, centerLonDeg: aptLon)
         return AirportDiagramGeoreferencer.solve(
             pdfData: pdfBytes,
             referenceLatDeg: aptLat,
             referenceLonDeg: aptLon,
+            runwaySegments: aptMeta?.runwaySegments ?? [],
             runwayEnds: rwyEnds
         )
     }
