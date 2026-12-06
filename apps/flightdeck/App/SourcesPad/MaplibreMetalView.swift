@@ -399,8 +399,60 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var lastOrbitBindingSyncMediaTime: CFTimeInterval = -100.0
         private var lastEffectiveZoomSyncMediaTime: CFTimeInterval = -100.0
         #if FLIGHTDECK_PERF_TRACE
+        private struct PerfBenchSite {
+            let name: String
+            let latitude: Double
+            let longitude: Double
+            let elevationMeters: Double
+
+            static func fromEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> PerfBenchSite? {
+                guard let rawBench = env["FLIGHTDECK_PERF_BENCH"]?
+                    .trimmingCharacters(in: .whitespacesAndNewlines),
+                      !rawBench.isEmpty else {
+                    return nil
+                }
+                let upperBench = rawBench.uppercased()
+                if upperBench == "0" || upperBench == "FALSE" || upperBench == "NO" || upperBench == "OFF" {
+                    return nil
+                }
+                let rawSelector = (upperBench == "1" || upperBench == "TRUE" || upperBench == "YES")
+                    ? (env["FLIGHTDECK_PERF_BENCH_SITE"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "KEWR")
+                    : rawBench
+                switch rawSelector.uppercased() {
+                case "1", "KEWR", "NYC", "EWR":
+                    return PerfBenchSite(name: "KEWR", latitude: 40.70, longitude: -74.15, elevationMeters: 6.0)
+                case "KASE", "ASE", "ASPEN":
+                    return PerfBenchSite(name: "KASE", latitude: 39.2232, longitude: -106.8688, elevationMeters: 2384.0)
+                case "KTEX", "TEX", "TELLURIDE":
+                    return PerfBenchSite(name: "KTEX", latitude: 37.9538, longitude: -107.9085, elevationMeters: 2765.0)
+                case "KTRK", "TRK", "TRUCKEE":
+                    return PerfBenchSite(name: "KTRK", latitude: 39.3200, longitude: -120.1396, elevationMeters: 1798.0)
+                case "KJAC", "JAC", "JACKSON":
+                    return PerfBenchSite(name: "KJAC", latitude: 43.6073, longitude: -110.7377, elevationMeters: 1966.0)
+                case "KSEA", "SEA", "SEATTLE":
+                    return PerfBenchSite(name: "KSEA", latitude: 47.4502, longitude: -122.3088, elevationMeters: 132.0)
+                case "KLAX", "LAX":
+                    return PerfBenchSite(name: "KLAX", latitude: 33.9425, longitude: -118.4081, elevationMeters: 38.0)
+                default:
+                    let parts = rawSelector.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                    if parts.count == 2,
+                       let lat = Double(parts[0]), lat.isFinite, (-89.0...89.0).contains(lat),
+                       let lon = Double(parts[1]), lon.isFinite, (-180.0...180.0).contains(lon) {
+                        return PerfBenchSite(
+                            name: String(format: "%.3f,%.3f", lat, lon),
+                            latitude: lat,
+                            longitude: lon,
+                            elevationMeters: 0.0
+                        )
+                    }
+                    return PerfBenchSite(name: "KEWR", latitude: 40.70, longitude: -74.15, elevationMeters: 6.0)
+                }
+            }
+        }
+
         private let perfTraceEnabled: Bool = true
-        private let perfBenchEnabled: Bool = ProcessInfo.processInfo.environment["FLIGHTDECK_PERF_BENCH"] == "1"
+        private let perfBenchSite: PerfBenchSite? = PerfBenchSite.fromEnvironment()
+        private var perfBenchEnabled: Bool { perfBenchSite != nil }
         private var perfTraceFrameCounter: UInt32 = 0
         private var perfBenchMapInitMediaTime: CFTimeInterval = -1.0
         private var perfBenchSetupDone: Bool = false
@@ -2692,6 +2744,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 let hitchObj: [String: Any] = [
                     "t": nowMedia,
                     "frame": hostFrame,
+                    "bench_site": perfBenchSite?.name ?? "manual",
                     "rendered": renderedMapFrame,
                     "zoom": curOrbHitch.zoom,
                     "pitch": curOrbHitch.pitchDeg,
@@ -2777,13 +2830,19 @@ struct MaplibreMetalView: UIViewRepresentable {
                 if parent.layers != heavy {
                     parent.layers = heavy
                 }
-                liveOrbit = OrbitCameraState(
+                let benchSite = perfBenchSite ?? PerfBenchSite(
+                    name: "KEWR",
                     latitude: 40.70,
                     longitude: -74.15,
+                    elevationMeters: 6.0
+                )
+                liveOrbit = OrbitCameraState(
+                    latitude: benchSite.latitude,
+                    longitude: benchSite.longitude,
                     zoom: 5.0,
                     pitchDeg: 0.0,
                     bearingDeg: 0.0,
-                    centerElevationMeters: 0.0,
+                    centerElevationMeters: benchSite.elevationMeters,
                     globePose: nil
                 )
                 syncLiveOrbitToBinding(force: false, nowMedia: nowMedia)
