@@ -604,8 +604,11 @@ enum EarthStyleBuilder {
         }
     }
 
-    static let vfrTerminalFadeStartZoom: Double = 9.25
-    static let vfrTerminalFadeEndZoom: Double = 9.95
+    /// Equatorial-zoom Schmitt trigger thresholds for binary Sectional <-> TAC switching.
+    /// Equatorial zoom is latitude-invariant (constant ground scale), and the 0.50-zoom
+    /// hysteresis deadband eliminates pan/elevation chatter with zero semi-transparent overlap.
+    static let vfrTerminalEnterEquatorialZoom: Double = 10.15
+    static let vfrTerminalExitEquatorialZoom: Double = 9.65
 
     private static func chartDrapeLayers(
         for chart: EarthAeroChart,
@@ -640,13 +643,9 @@ enum EarthStyleBuilder {
                     "id": "vfr-terminal-drape",
                     "type": "raster",
                     "source": "vfr_terminal",
-                    "minzoom": 9.0,
+                    "minzoom": 8.6,
                     "paint": [
-                        "raster-opacity": [
-                            "interpolate", ["linear"], ["zoom"],
-                            vfrTerminalFadeStartZoom, 0.0,
-                            vfrTerminalFadeEndZoom, clampedAlpha,
-                        ],
+                        "raster-opacity": 0.0,
                         "raster-fade-duration": 0,
                         "raster-resampling": "linear",
                     ],

@@ -379,6 +379,8 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var cachedInstalledSectionalPaths: [String] = []
         private var cachedDrapeManifestUrl: String?
         private var loadedChartOnMap: EarthAeroChart = .none
+        private var vfrTerminalActive: Bool = false
+        private var appliedVfrTerminalOpacity: Double = -1.0
         private var configuredPackSet: ResolvedAeroPackSet?
         private var configuredPrimaryMode: PadPrimaryViewMode?
         private var configuredSymbologyScale: MapSymbologyScaleProfile?
@@ -1940,6 +1942,12 @@ struct MaplibreMetalView: UIViewRepresentable {
                 switch parent.primaryMode {
                 case .map:
                     if let orb = orbitToRender {
+                        syncVfrTerminalVisibility(
+                            mapPtr: mapPtr,
+                            equatorialZoom: orb.equatorialZoom,
+                            layers: configuredLayers ?? parent.layers,
+                            packs: configuredPackSet
+                        )
                         if let gPose = orb.globePose {
                             var cPose = gPose.cStruct(orbit: orb)
                             rawTexPtr = maplibre_visionos_render_globe_pose(
@@ -2689,6 +2697,42 @@ struct MaplibreMetalView: UIViewRepresentable {
             noteInteractiveActivity()
         }
 
+        /// Dual-threshold Schmitt trigger (hysteresis) for binary Sectional <-> TAC switching.
+        static func nextVfrTerminalActive(currentlyActive: Bool, equatorialZoom: Double) -> Bool {
+            guard equatorialZoom.isFinite else { return currentlyActive }
+            if currentlyActive {
+                return equatorialZoom > EarthStyleBuilder.vfrTerminalExitEquatorialZoom
+            } else {
+                return equatorialZoom >= EarthStyleBuilder.vfrTerminalEnterEquatorialZoom
+            }
+        }
+
+        private func syncVfrTerminalVisibility(
+            mapPtr: OpaquePointer,
+            equatorialZoom: Double,
+            layers: PadLayerConfiguration,
+            packs: ResolvedAeroPackSet?
+        ) {
+            guard parent.controller.celestialBody.isEarthWgs84,
+                  loadedChartOnMap == .usVfr,
+                  packs?.vfrTerminal != nil else {
+                return
+            }
+            vfrTerminalActive = Self.nextVfrTerminalActive(
+                currentlyActive: vfrTerminalActive,
+                equatorialZoom: equatorialZoom
+            )
+            let desiredOpacity: Double = (layers.aeroChart == .none || !vfrTerminalActive)
+                ? 0.0
+                : min(max(layers.chartOpacity, 0.25), 1.0)
+            guard abs(desiredOpacity - appliedVfrTerminalOpacity) > 1e-4 else { return }
+            "vfr-terminal-drape".withCString { layerCStr in
+                _ = maplibre_visionos_set_layer_opacity(mapPtr, layerCStr, desiredOpacity)
+            }
+            appliedVfrTerminalOpacity = desiredOpacity
+            noteInteractiveActivity()
+        }
+
         private func syncPlateOverlayInPlace(mapPtr: OpaquePointer) {
             guard parent.controller.celestialBody.isEarthWgs84 else { return }
             let pinned = parent.controller.pinnedMapPlate
@@ -3229,21 +3273,17 @@ struct MaplibreMetalView: UIViewRepresentable {
                     resolvedPacks: desiredPacks ?? currentResolvedPacks(),
                     hasDrapedSectional: configuredDrapeSectionalManifestUrl != nil
                 )
-                for layerId in layerIds {
+                for layerId in layerIds where layerId != "vfr-terminal-drape" {
                     layerId.withCString { layerCStr in
-                        if layerId == "vfr-terminal-drape" {
-                            _ = maplibre_visionos_set_layer_opacity_ramp(
-                                existing,
-                                layerCStr,
-                                EarthStyleBuilder.vfrTerminalFadeStartZoom,
-                                EarthStyleBuilder.vfrTerminalFadeEndZoom,
-                                targetOpacity
-                            )
-                        } else {
-                            _ = maplibre_visionos_set_layer_opacity(existing, layerCStr, targetOpacity)
-                        }
+                        _ = maplibre_visionos_set_layer_opacity(existing, layerCStr, targetOpacity)
                     }
                 }
+                syncVfrTerminalVisibility(
+                    mapPtr: existing,
+                    equatorialZoom: activeOrbit.equatorialZoom,
+                    layers: desiredLayers,
+                    packs: desiredPacks
+                )
                 EarthStyleBuilder.nativeSectionalLayerId.withCString { layerCStr in
                     _ = maplibre_visionos_set_chartpack_opacity(existing, layerCStr, Float(targetOpacity))
                 }
@@ -3458,6 +3498,14 @@ struct MaplibreMetalView: UIViewRepresentable {
             self.configuredDrapeSectionalManifestUrl = desiredDrapeSectionalManifestUrl
             self.loadedChartOnMap = desiredBody.isEarthWgs84 ? desiredLayers.aeroChart : .none
             self.configuredPackSet = desiredPacks
+            self.vfrTerminalActive = activeOrbit.equatorialZoom >= EarthStyleBuilder.vfrTerminalEnterEquatorialZoom
+            self.appliedVfrTerminalOpacity = -1.0
+            syncVfrTerminalVisibility(
+                mapPtr: created,
+                equatorialZoom: activeOrbit.equatorialZoom,
+                layers: desiredLayers,
+                packs: desiredPacks
+            )
             self.configuredPrimaryMode = parent.primaryMode
             self.configuredSymbologyScale = scaleProfile
             self.configuredRouteRevision = desiredRouteRev
