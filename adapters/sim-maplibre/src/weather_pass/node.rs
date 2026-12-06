@@ -108,6 +108,7 @@ impl Node for WeatherWorldPassNode {
         );
         pass.set_bind_group(0, &slot_gpu.common_bind_group, &[]);
         pass.set_bind_group(1, depth_bg, &[]);
+        pass.set_bind_group(2, &gpu.cloud_noise.bind_group, &[]);
         pass.set_pipeline(world_pipe);
         pass.draw(0..3, 0..1);
         if slot_gpu.draw_runway_lights && gpu.runway_light_instances > 0 {

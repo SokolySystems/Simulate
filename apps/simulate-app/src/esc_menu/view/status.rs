@@ -143,6 +143,10 @@ pub struct WeatherStatus {
     pub carb_heat: bool,
     /// Airframe & propeller de-ice system switch.
     pub airframe_deice: bool,
+    /// Whether the active aircraft physically has a windshield wiper installed.
+    pub has_wiper: bool,
+    /// Whether the active aircraft has a spinning Clear View Screen installed.
+    pub has_clear_view_screen: bool,
     /// Mechanical windshield wiper operating mode.
     pub wiper_mode: sim_render::WindshieldWiperMode,
     /// Heated spinning Clear View Screen rotary optical disc toggle.
@@ -181,6 +185,8 @@ impl Default for WeatherStatus {
             pitot_heat: false,
             carb_heat: false,
             airframe_deice: false,
+            has_wiper: false,
+            has_clear_view_screen: false,
             wiper_mode: sim_render::WindshieldWiperMode::Off,
             clear_view_screen: false,
             rain_repellent: false,

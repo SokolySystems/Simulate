@@ -18,7 +18,7 @@ mod weather;
 pub use weather::{
     CloudLayerHandle, CloudLayerRender, HurricaneVisual, MAX_RENDER_CLOUD_LAYERS,
     MAX_RENDER_STORM_CELLS, RunwayLightingVisual, StormCellVisual, WeatherRenderFrame,
-    WindshieldOpticsFrame, WindshieldWiperMode,
+    WindshieldEquipment, WindshieldOpticsFrame, WindshieldPropulsionLayout, WindshieldWiperMode,
 };
 
 /// Exo-atmospheric solar illuminance at one astronomical unit, lux.

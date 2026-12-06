@@ -1,10 +1,10 @@
-//! Uniform packing for [`super::WeatherSlotFrame`] (`176` `f32` values = `704` bytes).
+//! Uniform packing for [`super::WeatherSlotFrame`] (`188` `f32` values = `752` bytes).
 
 use glam::Mat4;
 use sim_render::WeatherRenderFrame;
 
-/// Bytes of the WGSL `WeatherUniform` block (`176` `f32` values, 16-byte aligned).
-pub(crate) const WEATHER_UNIFORM_BYTES: usize = 704;
+/// Bytes of the WGSL `WeatherUniform` block (`188` `f32` values, 16-byte aligned).
+pub(crate) const WEATHER_UNIFORM_BYTES: usize = 752;
 
 /// Inputs that vary per rendered view slot when packing `WeatherUniform`.
 #[derive(Clone, Copy, Debug)]
@@ -67,8 +67,10 @@ fn pack_storm_rows(w: &WeatherRenderFrame) -> [[f32; 4]; 6] {
     rows
 }
 
-fn pack_scalars(w: &WeatherRenderFrame, slot: &SlotUniformInputs) -> [[f32; 4]; 9] {
+fn pack_scalars(w: &WeatherRenderFrame, slot: &SlotUniformInputs) -> [[f32; 4]; 12] {
     let ws = &w.windshield;
+    let eq = &ws.equipment;
+    let bool_f = |b: bool| if b { 1.0 } else { 0.0 };
     [
         [
             slot.camera_msl_m,
@@ -104,7 +106,7 @@ fn pack_scalars(w: &WeatherRenderFrame, slot: &SlotUniformInputs) -> [[f32; 4]; 
             ws.wetness.max(w.windshield_wetness),
             ws.rime_frost.max(w.windshield_frost),
             w.aerosol_optical_depth,
-            if w.is_cockpit_view { 1.0 } else { 0.0 },
+            bool_f(w.is_cockpit_view),
         ],
         [
             ws.glaze_ice,
@@ -119,10 +121,28 @@ fn pack_scalars(w: &WeatherRenderFrame, slot: &SlotUniformInputs) -> [[f32; 4]; 
             ws.wiper_wake_strength,
         ],
         [
-            if ws.clear_view_screen { 1.0 } else { 0.0 },
-            if ws.rain_repellent { 1.0 } else { 0.0 },
+            bool_f(eq.has_clear_view_screen && ws.clear_view_screen),
+            bool_f(eq.supports_rain_repellent && ws.rain_repellent),
             slot.near_m,
             slot.night_factor,
+        ],
+        [
+            bool_f(eq.has_wiper),
+            bool_f(eq.has_clear_view_screen),
+            (eq.propulsion_layout as u32) as f32,
+            eq.windshield_tilt_deg.to_radians(),
+        ],
+        [
+            ws.glass_gravity_tan[0],
+            ws.glass_gravity_tan[1],
+            ws.glass_airflow_tan[0],
+            ws.glass_airflow_tan[1],
+        ],
+        [
+            ws.prop_swirl_rad_s,
+            ws.engine_vibration,
+            ws.reset_epoch as f32,
+            0.0,
         ],
     ]
 }

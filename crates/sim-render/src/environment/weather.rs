@@ -29,6 +29,93 @@ pub struct CloudLayerRender {
     pub phase_offset_m: [f32; 2],
 }
 
+/// Propulsion configuration affecting cockpit windshield slipstream and swirl.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum WindshieldPropulsionLayout {
+    /// Jet, turboprop with wing-root inlets away from fuselage nose, or open/glider airframe.
+    #[default]
+    NoneOrJet = 0,
+    /// Single tractor propeller mounted directly ahead of the windscreen (`C172S`, `C172P`).
+    SingleNoseTractor = 1,
+    /// Wing-mounted propellers whose wash misses the center windscreen (`P-38G`, `Tu-95MS`).
+    WingMountedProps = 2,
+}
+
+/// Aircraft-specific installed windshield clearing hardware and geometry.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindshieldEquipment {
+    /// Whether this airframe actually has a mechanical windshield wiper installed.
+    pub has_wiper: bool,
+    /// Whether this airframe has a spinning heated Clear View Screen optical disc.
+    pub has_clear_view_screen: bool,
+    /// Whether warm bleed/electric cabin defrost air reaches the windshield base.
+    pub has_defroster: bool,
+    /// Whether pneumatic/chemical hydrophobic rain repellent can be applied.
+    pub supports_rain_repellent: bool,
+    /// Propulsion layout determining propwash over the central windscreen.
+    pub propulsion_layout: WindshieldPropulsionLayout,
+    /// Windscreen rake angle from vertical nose-up, degrees (drives normal-vs-tangent gravity).
+    pub windshield_tilt_deg: f32,
+}
+
+impl Default for WindshieldEquipment {
+    fn default() -> Self {
+        Self::C172_GA
+    }
+}
+
+impl WindshieldEquipment {
+    /// Cessna 172S/P general aviation single: nose tractor propwash, cabin defroster, NO wiper.
+    pub const C172_GA: Self = Self {
+        has_wiper: false,
+        has_clear_view_screen: false,
+        has_defroster: true,
+        supports_rain_repellent: true,
+        propulsion_layout: WindshieldPropulsionLayout::SingleNoseTractor,
+        windshield_tilt_deg: 38.0,
+    };
+
+    /// Lockheed P-38G Lightning: twin wing-boom props (zero centerline wash), NO wiper.
+    pub const P38G_FIGHTER: Self = Self {
+        has_wiper: false,
+        has_clear_view_screen: false,
+        has_defroster: true,
+        supports_rain_repellent: false,
+        propulsion_layout: WindshieldPropulsionLayout::WingMountedProps,
+        windshield_tilt_deg: 45.0,
+    };
+
+    /// Heavy turboprop flight deck (`Tu-95MS`): cockpit wiper + Clear View disc, wing props.
+    pub const HEAVY_WIPER_PROP: Self = Self {
+        has_wiper: true,
+        has_clear_view_screen: true,
+        has_defroster: true,
+        supports_rain_repellent: true,
+        propulsion_layout: WindshieldPropulsionLayout::WingMountedProps,
+        windshield_tilt_deg: 32.0,
+    };
+
+    /// Heavy transport/jet flight deck (`Tu-160`, airliners): cockpit wiper + Clear View disc, no propwash.
+    pub const HEAVY_WIPER_JET: Self = Self {
+        has_wiper: true,
+        has_clear_view_screen: true,
+        has_defroster: true,
+        supports_rain_repellent: true,
+        propulsion_layout: WindshieldPropulsionLayout::NoneOrJet,
+        windshield_tilt_deg: 32.0,
+    };
+
+    /// Multi-rotor UAV / camera pod (`X500`): no enclosed GA wiper hardware.
+    pub const OPEN_UAV: Self = Self {
+        has_wiper: false,
+        has_clear_view_screen: false,
+        has_defroster: false,
+        supports_rain_repellent: false,
+        propulsion_layout: WindshieldPropulsionLayout::NoneOrJet,
+        windshield_tilt_deg: 25.0,
+    };
+}
+
 /// Mechanical cockpit windshield wiper operating mode.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum WindshieldWiperMode {
@@ -70,6 +157,8 @@ impl WindshieldWiperMode {
 /// Physical cockpit glass moisture, icing, flow, and clear-view device state.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WindshieldOpticsFrame {
+    /// Aircraft-specific installed windshield hardware & propulsion geometry.
+    pub equipment: WindshieldEquipment,
     /// Liquid film and water-pooling intensity (`0..=1`).
     pub wetness: f32,
     /// Crystalline perimeter rime frost obscuration (`0..=1`).
@@ -78,9 +167,17 @@ pub struct WindshieldOpticsFrame {
     pub glaze_ice: f32,
     /// Heated defroster fan clearing progress rising from the lower cowl (`0..=1`).
     pub defrost_progress: f32,
-    /// Effective propeller slipstream speed over the windscreen (`m/s`), nonzero even at 0 kt.
+    /// Effective propeller slipstream speed over the windscreen (`m/s`), nonzero when nose prop runs.
     pub propwash_m_s: f32,
-    /// Mechanical wiper selector mode.
+    /// Signed helical propeller slipstream swirl velocity over the windscreen (`rad/s`).
+    pub prop_swirl_rad_s: f32,
+    /// Engine-mount vibration intensity (`0..=1`) jittering pinned drops at idle/high power.
+    pub engine_vibration: f32,
+    /// Projected apparent gravity on windscreen tangent plane `(right, up)` in `m/s²`.
+    pub glass_gravity_tan: [f32; 2],
+    /// Projected free-stream aerodynamic flow on windscreen tangent plane `(right, up)` in `m/s`.
+    pub glass_airflow_tan: [f32; 2],
+    /// Mechanical wiper selector mode (forced `Off` when `!equipment.has_wiper`).
     pub wiper_mode: WindshieldWiperMode,
     /// Current articulated wiper blade angle from parked bottom stop (`0.0..=1.85 rad`).
     pub wiper_angle_rad: f32,
@@ -94,6 +191,8 @@ pub struct WindshieldOpticsFrame {
     pub clear_view_screen: bool,
     /// Hydrophobic pneumatic rain-repellent surface treatment active flag.
     pub rain_repellent: bool,
+    /// Monotonic reset/respawn generation counter to re-seed stateful particle simulation.
+    pub reset_epoch: u32,
     /// Near-field cockpit depth cutoff (metres) placing interior dash/yoke/pillars ahead of glass.
     pub glass_cutoff_m: f32,
 }
@@ -107,11 +206,16 @@ impl Default for WindshieldOpticsFrame {
 impl WindshieldOpticsFrame {
     /// Clean, dry cockpit glazing with all clear-view devices off.
     pub const CLEAR: Self = Self {
+        equipment: WindshieldEquipment::C172_GA,
         wetness: 0.0,
         rime_frost: 0.0,
         glaze_ice: 0.0,
         defrost_progress: 0.0,
         propwash_m_s: 0.0,
+        prop_swirl_rad_s: 0.0,
+        engine_vibration: 0.0,
+        glass_gravity_tan: [0.0, -9.81],
+        glass_airflow_tan: [0.0, 0.0],
         wiper_mode: WindshieldWiperMode::Off,
         wiper_angle_rad: 0.0,
         wiper_sweep_norm: 0.0,
@@ -119,18 +223,21 @@ impl WindshieldOpticsFrame {
         wiper_wake_strength: 0.0,
         clear_view_screen: false,
         rain_repellent: false,
+        reset_epoch: 0,
         glass_cutoff_m: 0.92,
     };
 
     /// Returns `true` when the windshield optics overlay has no active effects or hardware.
     #[must_use]
     pub fn is_clear(&self) -> bool {
+        let wiper_active = self.equipment.has_wiper
+            && (self.wiper_mode != WindshieldWiperMode::Off || self.wiper_wake_strength > 0.01);
+        let clear_view_active = self.equipment.has_clear_view_screen && self.clear_view_screen;
         self.wetness <= 0.001
             && self.rime_frost <= 0.001
             && self.glaze_ice <= 0.001
-            && self.wiper_mode == WindshieldWiperMode::Off
-            && self.wiper_wake_strength <= 0.01
-            && !self.clear_view_screen
+            && !wiper_active
+            && !clear_view_active
     }
 }
 

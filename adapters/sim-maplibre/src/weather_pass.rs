@@ -25,6 +25,7 @@ use uniform::{SlotUniformInputs, WEATHER_UNIFORM_BYTES, pack_weather_uniform};
 
 mod gpu;
 mod node;
+mod rain_sim;
 #[cfg(test)]
 mod tests;
 mod uniform;

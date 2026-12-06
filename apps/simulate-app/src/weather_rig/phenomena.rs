@@ -97,6 +97,96 @@ impl WiperKinematics {
     }
 }
 
+impl super::WeatherRig {
+    /// Updates installed cockpit windshield hardware when switching aircraft and resets
+    /// hardware toggles not physically present on that airframe.
+    pub fn set_windshield_equipment(&mut self, equipment: sim_render::WindshieldEquipment) {
+        if self.equipment != equipment {
+            self.equipment = equipment;
+            self.reset_epoch = self.reset_epoch.wrapping_add(1);
+        }
+        if !equipment.has_wiper {
+            self.wiper = WiperKinematics::default();
+        }
+        if !equipment.has_clear_view_screen {
+            self.clear_view_screen = false;
+        }
+        if !equipment.supports_rain_repellent {
+            self.rain_repellent = false;
+        }
+    }
+
+    /// Bumps the stateful windshield simulation epoch so particles warm-start freshly.
+    pub fn bump_reset_epoch(&mut self) {
+        self.reset_epoch = self.reset_epoch.wrapping_add(1);
+    }
+
+    /// Cycles the cockpit mechanical windshield wiper (`Off -> Int -> Slow -> Fast -> Off`),
+    /// or remains `Off` when the current aircraft has no wiper installed.
+    pub fn cycle_wiper_mode(&mut self) -> WindshieldWiperMode {
+        if !self.equipment.has_wiper {
+            self.wiper = WiperKinematics::default();
+            return WindshieldWiperMode::Off;
+        }
+        self.wiper.mode = self.wiper.mode.cycle_next();
+        self.wiper.mode
+    }
+
+    /// Explicitly configures windshield clear-view devices (and snaps wiper mid-sweep for inspection).
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(dead_code, reason = "showcase snapshot setup")
+    )]
+    pub fn configure_windshield_devices(
+        &mut self,
+        wiper_mode: WindshieldWiperMode,
+        clear_view_screen: bool,
+        rain_repellent: bool,
+        defrost_progress: f32,
+        snap_mid_sweep: bool,
+    ) {
+        self.clear_view_screen = self.equipment.has_clear_view_screen && clear_view_screen;
+        self.rain_repellent = self.equipment.supports_rain_repellent && rain_repellent;
+        self.defrost_progress = if self.equipment.has_defroster {
+            defrost_progress.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let gated_wiper = if self.equipment.has_wiper {
+            wiper_mode
+        } else {
+            WindshieldWiperMode::Off
+        };
+        if snap_mid_sweep && self.equipment.has_wiper {
+            self.wiper.snap_mid_sweep(gated_wiper);
+        } else if self.equipment.has_wiper {
+            self.wiper.mode = gated_wiper;
+        } else {
+            self.wiper = WiperKinematics::default();
+        }
+    }
+
+    /// Toggles the spinning heated Clear View Screen optical disc (no-op if not installed).
+    pub fn toggle_clear_view_screen(&mut self) -> bool {
+        if !self.equipment.has_clear_view_screen {
+            self.clear_view_screen = false;
+            return false;
+        }
+        self.clear_view_screen = !self.clear_view_screen;
+        self.clear_view_screen
+    }
+
+    /// Toggles hydrophobic pneumatic windshield rain repellent.
+    pub fn toggle_rain_repellent(&mut self) -> bool {
+        if !self.equipment.supports_rain_repellent {
+            self.rain_repellent = false;
+            return false;
+        }
+        self.rain_repellent = !self.rain_repellent;
+        self.rain_repellent
+    }
+}
+
 /// Extracts observer-relative 3D thunderstorm towers (`<= 90 km`) and the nearest hurricane
 /// eyewall volume (`<= 250 km`) from [`WeatherWorld::phenomena`].
 #[must_use]

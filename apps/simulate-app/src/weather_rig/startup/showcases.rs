@@ -6,7 +6,6 @@ use sim_atmosphere::{
 };
 use sim_geo::{Geodetic, UtcTime};
 use sim_navigate::SkyTimeMode;
-use sim_render::WindshieldWiperMode;
 use sim_weather::{
     ConvectiveCell, StormLifecycle, SynopticConfig, TropicalCyclone, WeatherPhenomenon,
     WeatherPreset, WeatherWorld,
@@ -24,23 +23,26 @@ const NAUTICAL_MILE_M: f64 = 1_852.0;
 /// Curated visual showcase scenes selectable via `--weather-showcase <slug>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WeatherShowcaseCase {
-    /// Sunlit clear air looking straight at a 13.5 km cumulonimbus anvil + rain shaft + lightning.
+    /// Scattered sunlit Nubis-style Perlin-Worley cumulus deck under crisp cobalt sky.
+    FairCumulus,
+    /// Sunlit clear air looking straight at a cumulonimbus anvil + rain shaft + lightning.
     DistantThunderstorm,
     /// Midday flight inside a Cat-4 hurricane eye surrounded by the 360° stadium eyewall.
     HurricaneEye,
-    /// Daytime KDOV Rwy 09 3° final approach inside snow IMC with wipers sweeping.
+    /// Daytime KDOV Rwy 01 3° final approach inside snow IMC (C172, defroster, no wiper).
     IfrDaySnowApproach,
-    /// Daytime KDOV Rwy 09 breakout just below snow ceiling onto approach lights & PAPI.
+    /// Daytime KDOV Rwy 01 breakout below snow ceiling onto approach lights & PAPI.
     IfrDaySnowBreakout,
-    /// Night KDOV Rwy 09 3° final approach in heavy snow IMC with blooming approach/rabbit lights.
+    /// Night KDOV Rwy 01 3° final approach in heavy snow IMC with blooming approach/rabbit lights.
     IfrNightSnowApproach,
-    /// Night KDOV Rwy 09 breakout below overcast deck onto fully lit runway & 2W/2R PAPI.
+    /// Night KDOV Rwy 01 breakout below overcast deck onto fully lit runway & 2W/2R PAPI.
     IfrNightBreakout,
 }
 
 impl WeatherShowcaseCase {
     /// All curated weather showcases in listing order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
+        Self::FairCumulus,
         Self::DistantThunderstorm,
         Self::HurricaneEye,
         Self::IfrDaySnowApproach,
@@ -53,6 +55,7 @@ impl WeatherShowcaseCase {
     #[must_use]
     pub const fn slug(self) -> &'static str {
         match self {
+            Self::FairCumulus => "fair-cumulus",
             Self::DistantThunderstorm => "distant-thunderstorm",
             Self::HurricaneEye => "hurricane-eye",
             Self::IfrDaySnowApproach => "ifr-day-snow-approach",
@@ -66,23 +69,26 @@ impl WeatherShowcaseCase {
     #[must_use]
     pub const fn summary(self) -> &'static str {
         match self {
+            Self::FairCumulus => {
+                "Scattered sunlit volumetric cumulus billows with flat bases and blue sky gaps"
+            }
             Self::DistantThunderstorm => {
-                "Clear sunlit air 18 km from towering 13.5 km cumulonimbus anvil, rain shaft & lightning"
+                "Clear sunlit air 42 km from towering cumulonimbus anvil, rain shaft & lightning"
             }
             Self::HurricaneEye => {
-                "Inside calm Cat-4 hurricane eye (2,400 m) with 360 deg stadium eyewall & blue zenith"
+                "Inside calm Cat-4 hurricane eye (2,600 m) with 360 deg stadium eyewall & blue zenith"
             }
             Self::IfrDaySnowApproach => {
-                "Daytime KDOV Rwy 09 3-deg glideslope in snow IMC (590 ft AGL), slow wipers, frost edges"
+                "Daytime KDOV Rwy 01 3-deg glideslope in snow IMC, defroster + slipstream clear"
             }
             Self::IfrDaySnowBreakout => {
-                "Daytime KDOV Rwy 09 breakout below 420 ft snow ceiling onto runway & 2W/2R PAPI"
+                "Daytime KDOV Rwy 01 breakout below 355 ft snow ceiling onto runway & 2W/2R PAPI"
             }
             Self::IfrNightSnowApproach => {
-                "Night KDOV Rwy 09 3-deg glideslope in heavy snow IMC, approach/rabbit glow, fast wipers"
+                "Night KDOV Rwy 01 3-deg glideslope in heavy snow IMC, approach/rabbit glow"
             }
             Self::IfrNightBreakout => {
-                "Night KDOV Rwy 09 breakout below 400 ft overcast onto full runway lighting & PAPI"
+                "Night KDOV Rwy 01 breakout below overcast onto full runway lighting & PAPI"
             }
         }
     }
@@ -92,6 +98,7 @@ impl WeatherShowcaseCase {
     pub fn parse(raw: &str) -> Option<Self> {
         let key = raw.trim().to_ascii_lowercase().replace('_', "-");
         match key.as_str() {
+            "fair-cumulus" | "cumulus" => Some(Self::FairCumulus),
             "distant-thunderstorm" | "thunderstorm" | "cb" => Some(Self::DistantThunderstorm),
             "hurricane-eye" | "hurricane" | "eye" => Some(Self::HurricaneEye),
             "ifr-day-snow-approach" | "day-snow-approach" => Some(Self::IfrDaySnowApproach),
@@ -104,10 +111,25 @@ impl WeatherShowcaseCase {
         }
     }
 
-    /// Complete startup configuration (spawn, sky time, wipers, and storm/snow parameters).
+    /// Complete startup configuration (spawn, sky time, and storm/snow parameters).
     #[must_use]
     pub fn config(self) -> StartupWeatherConfig {
         match self {
+            Self::FairCumulus => StartupWeatherConfig {
+                preset: WeatherPreset::FairWeatherCumulus,
+                spawn: Some(StartupSpawnOverride::Airborne {
+                    spawn: Geodetic::from_degrees(
+                        DELAWARE_RUNWAY_LAT_DEG,
+                        DELAWARE_RUNWAY_LON_DEG,
+                        950.0,
+                    ),
+                    heading_rad: 1.05,
+                    field_elev_m: DELAWARE_RUNWAY_HEIGHT_M,
+                }),
+                sky_mode: Some(SkyTimeMode::Noon),
+                dynamic_evolution: false,
+                ..StartupWeatherConfig::default()
+            },
             Self::DistantThunderstorm => StartupWeatherConfig {
                 preset: WeatherPreset::ClearIsa,
                 spawn: Some(StartupSpawnOverride::Airborne {
@@ -116,7 +138,7 @@ impl WeatherShowcaseCase {
                         DELAWARE_RUNWAY_LON_DEG,
                         1_600.0,
                     ),
-                    heading_rad: 0.0,
+                    heading_rad: 1.15,
                     field_elev_m: DELAWARE_RUNWAY_HEIGHT_M,
                 }),
                 sky_mode: Some(SkyTimeMode::Noon),
@@ -128,7 +150,7 @@ impl WeatherShowcaseCase {
                 preset: WeatherPreset::ClearIsa,
                 spawn: Some(StartupSpawnOverride::Airborne {
                     spawn: Geodetic::from_degrees(38.92, -75.20, 2_600.0),
-                    heading_rad: 0.35,
+                    heading_rad: 1.25,
                     field_elev_m: 0.0,
                 }),
                 sky_mode: Some(SkyTimeMode::Noon),
@@ -231,13 +253,6 @@ fn snow_approach_cfg(
             ..sim_core::IcingSeed::default()
         },
         windshield_wetness: if in_cloud { 0.42 } else { 0.28 },
-        wiper_mode: if in_cloud && sky_mode == SkyTimeMode::Night {
-            WindshieldWiperMode::Fast
-        } else if in_cloud || sky_mode == SkyTimeMode::Night {
-            WindshieldWiperMode::Slow
-        } else {
-            WindshieldWiperMode::Intermittent
-        },
         spawn: Some(StartupSpawnOverride::Airborne {
             spawn: Geodetic::from_degrees(lat, lon, height_m),
             heading_rad: rwy_bearing_rad,
@@ -274,20 +289,20 @@ pub(super) fn apply_showcase_world(
             };
             world.overrides.visibility_m = Some(65_000.0);
             world.overrides.cloud_layers = vec![CloudLayerSample::from_sample(CloudSample {
-                coverage: 0.16,
-                base_m: 850.0,
-                top_m: 1_150.0,
+                coverage: 0.24,
+                base_m: 1_850.0,
+                top_m: 2_800.0,
                 kind: CloudKind::Cumuliform,
             })];
-            // Place towering mature supercell 42 km ahead so full base -> anvil fits cleanly under blue sky.
+            // Place towering cross-lit supercell 38 km along heading 66° ENE so full base -> anvil gleams under blue sky.
             world.phenomena = vec![WeatherPhenomenon::ConvectiveCell(ConvectiveCell {
-                center_lat_deg: lat_deg + 42_000.0 / METRES_PER_DEG_LAT,
-                center_lon_deg: lon_deg + 2_400.0 / (METRES_PER_DEG_LAT * cos_lat),
+                center_lat_deg: lat_deg + 15_450.0 / METRES_PER_DEG_LAT,
+                center_lon_deg: lon_deg + 34_700.0 / (METRES_PER_DEG_LAT * cos_lat),
                 reference_utc_s: t0,
-                velocity_ned_m_s: [2.2, 12.5, 0.0],
-                core_radius_m: 3_600.0,
-                base_m: 2_400.0,
-                top_m: 9_600.0,
+                velocity_ned_m_s: [5.0, 12.5, 0.0],
+                core_radius_m: 4_800.0,
+                base_m: 1_900.0,
+                top_m: 11_500.0,
                 peak_updraft_m_s: 22.0,
                 peak_downdraft_m_s: 16.0,
                 peak_lwc_kg_m3: 0.002_2,
@@ -310,11 +325,11 @@ pub(super) fn apply_showcase_world(
             world.overrides.visibility_m = Some(55_000.0);
             world.overrides.cloud_layers = Vec::new();
             world.phenomena = vec![WeatherPhenomenon::TropicalCyclone(TropicalCyclone {
-                eye_lat_lon: [lat_deg + 0.008, lon_deg + 0.005],
+                eye_lat_lon: [lat_deg, lon_deg],
                 reference_utc_s: t0,
                 motion_ned_m_s: [3.0, -1.5, 0.0],
-                radius_max_wind_m: 23_500.0,
-                outer_radius_m: 140_000.0,
+                radius_max_wind_m: 22_000.0,
+                outer_radius_m: 110_000.0,
                 pressure_drop_pa: 6_200.0,
                 peak_wind_m_s: 56.0,
                 holland_b: 1.75,
@@ -322,7 +337,8 @@ pub(super) fn apply_showcase_world(
             })];
             world
         }
-        WeatherShowcaseCase::IfrDaySnowApproach
+        WeatherShowcaseCase::FairCumulus
+        | WeatherShowcaseCase::IfrDaySnowApproach
         | WeatherShowcaseCase::IfrDaySnowBreakout
         | WeatherShowcaseCase::IfrNightSnowApproach
         | WeatherShowcaseCase::IfrNightBreakout => world,

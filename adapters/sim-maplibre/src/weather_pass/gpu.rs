@@ -12,14 +12,23 @@ use maplibre::{
     },
 };
 
-use super::{SlotWeatherDraws, WeatherSlotFrame, uniform::WEATHER_UNIFORM_BYTES};
+use super::{
+    SlotWeatherDraws, WeatherSlotFrame,
+    rain_sim::{RAIN_H, RAIN_W, WindshieldRainSim},
+    uniform::WEATHER_UNIFORM_BYTES,
+};
+use cloud_noise::{CloudNoiseGpu, create_cloud_noise_gpu};
 use pipelines::{
-    bind_texture, build_cockpit_triplets, build_world_triplets, create_backdrop_layout,
-    create_common_layout, create_depth_layout, create_dummy_binds,
+    bind_backdrop_and_rain, bind_texture, build_cockpit_triplets, build_world_triplets,
+    create_backdrop_layout, create_cloud_noise_layout, create_common_layout, create_depth_layout,
+    create_dummy_binds, create_rain_map_texture,
 };
 
+mod cloud_noise;
 mod pipelines;
 
+#[cfg(test)]
+pub(crate) use cloud_noise::{generate_detail_volume, generate_shape_volume};
 #[cfg(test)]
 pub(crate) use pipelines::{cockpit_shader_source, world_shader_source};
 
@@ -69,6 +78,9 @@ pub(super) struct SlotWeatherGpu {
     pub(super) draw_windshield: bool,
     pub(super) uniform_buf: wgpu::Buffer,
     pub(super) common_bind_group: wgpu::BindGroup,
+    pub(super) rain_sim: WindshieldRainSim,
+    pub(super) rain_map_tex: wgpu::Texture,
+    pub(super) rain_map_view: wgpu::TextureView,
     pub(super) depth_bind: Option<CachedDepthBind>,
     pub(super) backdrop: Option<CachedBackdrop>,
 }
@@ -76,6 +88,7 @@ pub(super) struct SlotWeatherGpu {
 impl Drop for SlotWeatherGpu {
     fn drop(&mut self) {
         self.uniform_buf.destroy();
+        self.rain_map_tex.destroy();
     }
 }
 
@@ -101,6 +114,8 @@ pub(super) struct WeatherPassGpu {
     pub(super) dummy_depth_bind: wgpu::BindGroup,
     pub(super) dummy_backdrop_bind: wgpu::BindGroup,
     dummy_backdrop: wgpu::Texture,
+    dummy_rain: wgpu::Texture,
+    pub(super) cloud_noise: CloudNoiseGpu,
     pub(super) runway_light_instances: u32,
     pub(super) slots: BTreeMap<ViewSlotId, SlotWeatherGpu>,
 }
@@ -109,6 +124,7 @@ impl Drop for WeatherPassGpu {
     fn drop(&mut self) {
         self.dummy_depth.destroy();
         self.dummy_backdrop.destroy();
+        self.dummy_rain.destroy();
     }
 }
 
@@ -146,7 +162,7 @@ pub(super) fn prepare(ctx: &mut MapContext, draws: &SlotWeatherDraws) {
     } = &ctx.renderer;
     let color_format = resources.surface.surface_format();
     let gpu = state.gpu.get_or_insert_with(|| {
-        WeatherPassGpu::new(device, color_format, settings.depth_texture_format)
+        WeatherPassGpu::new(device, queue, color_format, settings.depth_texture_format)
     });
     if let Some(frame) = frame.filter(|_| !is_clear) {
         let depth_tex = match &resources.depth_texture {
@@ -166,6 +182,7 @@ pub(super) fn prepare(ctx: &mut MapContext, draws: &SlotWeatherDraws) {
 impl WeatherPassGpu {
     fn new(
         device: &wgpu::Device,
+        queue: &UploadQueue,
         format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
     ) -> Self {
@@ -173,6 +190,8 @@ impl WeatherPassGpu {
         let depth_single_layout = create_depth_layout(device, false);
         let depth_msaa_layout = create_depth_layout(device, true);
         let backdrop_layout = create_backdrop_layout(device);
+        let cloud_noise_layout = create_cloud_noise_layout(device);
+        let cloud_noise = create_cloud_noise_gpu(device, queue, &cloud_noise_layout);
         let backdrop_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("weather backdrop sampler"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -188,6 +207,7 @@ impl WeatherPassGpu {
             &common_layout,
             &depth_single_layout,
             &depth_msaa_layout,
+            &cloud_noise_layout,
         );
         let (
             [precip_no_depth, precip_single_depth, precip_msaa_depth],
@@ -204,7 +224,7 @@ impl WeatherPassGpu {
             &depth_single_layout,
             &depth_msaa_layout,
         );
-        let (dummy_depth, dummy_depth_bind, dummy_backdrop, dummy_backdrop_bind) =
+        let (dummy_depth, dummy_depth_bind, dummy_backdrop, dummy_rain, dummy_backdrop_bind) =
             create_dummy_binds(
                 device,
                 format,
@@ -234,6 +254,8 @@ impl WeatherPassGpu {
             dummy_depth_bind,
             dummy_backdrop_bind,
             dummy_backdrop,
+            dummy_rain,
+            cloud_noise,
             runway_light_instances: RUNWAY_LIGHT_INSTANCES,
             slots: BTreeMap::new(),
         }
@@ -266,11 +288,35 @@ impl WeatherPassGpu {
             || ws.rime_frost > 0.01
             || frame.weather.windshield_frost > 0.01
             || ws.glaze_ice > 0.01
-            || ws.clear_view_screen
-            || ws.wiper_wake_strength > 0.02
-            || ws.wiper_sweep_norm > 0.01;
+            || (ws.equipment.has_clear_view_screen && ws.clear_view_screen)
+            || (ws.equipment.has_wiper
+                && (ws.wiper_wake_strength > 0.02 || ws.wiper_sweep_norm > 0.01));
         slot_gpu.draw_windshield = frame.weather.is_cockpit_view && has_glass_fx;
         queue.write_buffer(&slot_gpu.uniform_buf, 0, &frame.uniform);
+        if slot_gpu.draw_windshield {
+            slot_gpu
+                .rain_sim
+                .step_and_rasterize(&frame.weather.windshield, frame.weather.sim_time_s);
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &slot_gpu.rain_map_tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                slot_gpu.rain_sim.rgba_bytes(),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some((RAIN_W * 4) as u32),
+                    rows_per_image: Some(RAIN_H as u32),
+                },
+                wgpu::Extent3d {
+                    width: RAIN_W as u32,
+                    height: RAIN_H as u32,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
 
         if let Some(dtex) = depth_tex {
             refresh_depth_bind(
@@ -364,7 +410,13 @@ fn refresh_backdrop(
         view_formats: &[],
     });
     let view = texture.create_view(&Default::default());
-    let bind_group = bind_texture(device, "weather backdrop bind", layout, &view);
+    let bind_group = bind_backdrop_and_rain(
+        device,
+        "weather backdrop bind",
+        layout,
+        &view,
+        &slot_gpu.rain_map_view,
+    );
     slot_gpu.backdrop = Some(CachedBackdrop {
         size: [ext.width, ext.height],
         format,
@@ -402,6 +454,7 @@ fn create_slot_gpu(
             },
         ],
     });
+    let (rain_map_tex, rain_map_view) = create_rain_map_texture(device, "weather rain map 2d");
     SlotWeatherGpu {
         active: false,
         draw_runway_lights: false,
@@ -409,6 +462,9 @@ fn create_slot_gpu(
         draw_windshield: false,
         uniform_buf,
         common_bind_group,
+        rain_sim: WindshieldRainSim::new(),
+        rain_map_tex,
+        rain_map_view,
         depth_bind: None,
         backdrop: None,
     }

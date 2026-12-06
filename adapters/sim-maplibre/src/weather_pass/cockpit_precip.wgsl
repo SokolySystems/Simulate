@@ -80,7 +80,8 @@ fn fs_precip(v_in: PrecipVertexOut) -> @location(0) vec4<f32> {
     if (is_snow && r2 > 1.0) {
         discard;
     }
-    let soft = 1.0 - smoothstep(0.15, 1.0, select(abs(v_in.uv.x), r2, is_snow));
+    let crystal = mix(0.84, 1.0, abs(v_in.uv.x * v_in.uv.y) * 2.2);
+    let soft = (1.0 - smoothstep(0.15, 1.0, select(abs(v_in.uv.x), r2, is_snow))) * select(1.0, crystal, is_snow);
     let daylight = max(wu.sun_dim_flash.w, 0.14);
     let night = wu.windshield_flags.w;
     // Taxi/landing lights illuminate forward snowflakes subtly in night flight.

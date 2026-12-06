@@ -218,7 +218,16 @@ fn build_anti_ice(view: &mut HubView, wx: &WeatherStatus, [x, y, rw]: [f32; 3]) 
     let half = (inner - GAP) * 0.5;
     let x2 = x + 14.0 + half + GAP;
     let tag = |name: &str, on: bool| format!("{name} {}", if on { "ON" } else { "OFF" });
-    let wiper = format!("WIPER {}", wx.wiper_mode.label());
+    let wiper = if wx.has_wiper {
+        format!("WIPER {}", wx.wiper_mode.label())
+    } else {
+        "WIPER N/A".to_owned()
+    };
+    let cv_label = if !wx.has_clear_view_screen {
+        "CLEAR VIEW N/A".to_owned()
+    } else {
+        tag("CLEAR VIEW", wx.clear_view_screen)
+    };
     let rows = [
         (
             WidgetId::WeatherPitotHeat,
@@ -245,15 +254,15 @@ fn build_anti_ice(view: &mut HubView, wx: &WeatherStatus, [x, y, rw]: [f32; 3]) 
             WidgetId::WeatherClearView,
             x2,
             y + 76.0,
-            tag("CLEAR VIEW", wx.clear_view_screen),
-            wx.clear_view_screen,
+            cv_label,
+            wx.has_clear_view_screen && wx.clear_view_screen,
         ),
         (
             WidgetId::WeatherWiper,
             x + 14.0,
             y + 116.0,
             wiper,
-            wx.wiper_mode != sim_render::WindshieldWiperMode::Off,
+            wx.has_wiper && wx.wiper_mode != sim_render::WindshieldWiperMode::Off,
         ),
         (
             WidgetId::WeatherRepellent,

@@ -29,7 +29,8 @@ pub fn icing_cases_help() -> String {
         out.push_str(&format!("  {:<24} {}\n", sc.slug(), sc.summary()));
     }
     out.push_str(
-        "\nWindshield & time-of-day flags (combinable with any preset/case/showcase):\n  \
+        "\nWindshield, aircraft & time-of-day flags (combinable with any preset/case/showcase):\n  \
+         --vehicle <c172s|c172p|p38g|tu-160|tu-95ms|x500>\n  \
          --sky-mode <auto|noon|dawn|dusk|night> --wiper <off|int|slow|fast>\n  \
          --clear-view --rain-repellent --render-weather-showcase <dir>\n\n\
          Numeric overrides:\n  \
@@ -84,6 +85,13 @@ pub fn parse_startup_args<I: IntoIterator<Item = String>>(
                 let raw = it.next().ok_or("--sky-mode requires a value")?;
                 cfg.get_or_insert_with(StartupWeatherConfig::default)
                     .sky_mode = Some(parse_sky_mode(&raw)?);
+            }
+            "--vehicle" => {
+                let raw = it.next().ok_or("--vehicle requires a vehicle id")?;
+                let vehicle = super::StartupVehicle::parse(&raw)
+                    .ok_or_else(|| format!("unknown --vehicle '{raw}'"))?;
+                cfg.get_or_insert_with(StartupWeatherConfig::default)
+                    .vehicle = Some(vehicle);
             }
             "--wiper" => {
                 let raw = it.next().ok_or("--wiper requires a mode")?;

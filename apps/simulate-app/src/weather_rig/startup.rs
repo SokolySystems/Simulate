@@ -18,6 +18,39 @@ pub(super) mod showcases;
 pub use cli::{StartupCliAction, parse_startup_args};
 pub use showcases::WeatherShowcaseCase;
 
+/// Aircraft selectable from `--vehicle <slug>` for direct weather/rain inspection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartupVehicle {
+    /// Built-in Cessna 172S Skyhawk SP (single nose prop, no wiper).
+    C172s,
+    /// Built-in Cessna 172P Skyhawk II (single nose prop, no wiper).
+    C172p,
+    /// Built-in Lockheed P-38G Lightning (twin wing-boom props, no wiper).
+    P38g,
+    /// External hangar Tupolev Tu-160 jet bomber (wipers + Clear View Screen, no propwash).
+    Tu160,
+    /// External hangar Tupolev Tu-95MS turboprop (wipers + Clear View Screen, wing props).
+    Tu95ms,
+    /// Built-in X500 quadrotor.
+    X500,
+}
+
+impl StartupVehicle {
+    /// Canonical slug accepted by `--vehicle <slug>`.
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().replace('_', "-").as_str() {
+            "c172" | "c172s" => Some(Self::C172s),
+            "c172p" => Some(Self::C172p),
+            "p38" | "p38g" | "p-38g" => Some(Self::P38g),
+            "tu160" | "tu-160" => Some(Self::Tu160),
+            "tu95" | "tu-95" | "tu95ms" | "tu-95ms" => Some(Self::Tu95ms),
+            "x500" => Some(Self::X500),
+            _ => None,
+        }
+    }
+}
+
 /// Curated immediate-failure icing cases selectable via `--icing-case <name>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IcingFailureCase {
@@ -286,6 +319,8 @@ pub struct StartupWeatherConfig {
     pub rain_repellent: bool,
     /// Optional showcase phenomenon builder.
     pub showcase: Option<WeatherShowcaseCase>,
+    /// Optional startup aircraft selection (`--vehicle <slug>`).
+    pub vehicle: Option<StartupVehicle>,
 }
 
 impl Default for StartupWeatherConfig {
@@ -306,6 +341,7 @@ impl Default for StartupWeatherConfig {
             clear_view_screen: false,
             rain_repellent: false,
             showcase: None,
+            vehicle: None,
         }
     }
 }
@@ -313,6 +349,7 @@ impl Default for StartupWeatherConfig {
 impl WeatherRig {
     /// Applies a [`StartupWeatherConfig`] anchored at `(anchor, utc)` for direct local launch.
     pub fn apply_startup(&mut self, cfg: &StartupWeatherConfig, anchor: &Geodetic, utc: UtcTime) {
+        self.bump_reset_epoch();
         self.preset = cfg.preset;
         self.dynamic_evolution = cfg.dynamic_evolution;
         self.frozen_utc = (!cfg.dynamic_evolution).then_some(utc);
@@ -382,9 +419,15 @@ mod tests {
         for sc in WeatherShowcaseCase::ALL {
             assert_eq!(WeatherShowcaseCase::parse(sc.slug()), Some(sc));
         }
+        assert_eq!(
+            WeatherShowcaseCase::IfrDaySnowApproach.config().wiper_mode,
+            WindshieldWiperMode::Off
+        );
         let sc_action = parse_startup_args([
             "--weather-showcase".to_owned(),
             "ifr-night-snow-approach".to_owned(),
+            "--vehicle".to_owned(),
+            "tu-160".to_owned(),
             "--wiper".to_owned(),
             "fast".to_owned(),
             "--clear-view".to_owned(),
@@ -393,6 +436,7 @@ mod tests {
         let StartupCliAction::Run(Some(sc_cfg)) = sc_action else {
             panic!("expected showcase config");
         };
+        assert_eq!(sc_cfg.vehicle, Some(StartupVehicle::Tu160));
         assert_eq!(sc_cfg.wiper_mode, WindshieldWiperMode::Fast);
         assert!(sc_cfg.clear_view_screen);
         assert_eq!(sc_cfg.sky_mode, Some(SkyTimeMode::Night));

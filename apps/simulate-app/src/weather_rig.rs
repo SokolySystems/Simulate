@@ -7,7 +7,8 @@ use sim_atmosphere::{
 use sim_core::{AntiIceControls, IcingEffects};
 use sim_geo::{Geodetic, UtcTime};
 use sim_render::{
-    MAX_RENDER_CLOUD_LAYERS, WeatherRenderFrame, WindshieldOpticsFrame, WindshieldWiperMode,
+    MAX_RENDER_CLOUD_LAYERS, WeatherRenderFrame, WindshieldEquipment, WindshieldOpticsFrame,
+    WindshieldWiperMode,
 };
 use sim_weather::{
     CustomWeatherParams, WeatherPreset, WeatherWorld, solve_wind_triangle, synthesize_metar,
@@ -20,6 +21,7 @@ use render_data::{
     CLEAR_SAMPLE, baseline_custom_for_preset, encode_precip_kind, icing_warning_label,
     precip_label, runway_label, step_precip_cycle, step_visibility, to_render_cloud,
 };
+pub use render_data::{WindshieldFlightInputs, compute_windshield_inputs, equipment_for_aircraft};
 
 mod phenomena;
 mod render_data;
@@ -43,7 +45,7 @@ pub use startup::{StartupCliAction, parse_startup_args};
     target_arch = "wasm32",
     allow(dead_code, reason = "native CLI startup presets")
 )]
-pub use startup::{StartupSpawnOverride, StartupWeatherConfig};
+pub use startup::{StartupSpawnOverride, StartupVehicle, StartupWeatherConfig};
 
 const KNOTS_PER_M_S: f64 = 1.943_844_492_440_6;
 const METRES_PER_FOOT: f64 = 0.3048;
@@ -57,12 +59,14 @@ pub struct WeatherRig {
     dynamic_evolution: bool,
     frozen_utc: Option<UtcTime>,
     anti_ice: AntiIceControls,
-    windshield_wetness: f32,
-    latest_icing: IcingEffects,
-    wiper: WiperKinematics,
-    clear_view_screen: bool,
-    rain_repellent: bool,
-    defrost_progress: f32,
+    pub(super) windshield_wetness: f32,
+    pub(super) latest_icing: IcingEffects,
+    pub(super) wiper: WiperKinematics,
+    pub(super) clear_view_screen: bool,
+    pub(super) rain_repellent: bool,
+    pub(super) defrost_progress: f32,
+    pub(super) equipment: WindshieldEquipment,
+    pub(super) reset_epoch: u32,
     sim_time_s: f32,
 }
 
@@ -89,6 +93,8 @@ impl WeatherRig {
             clear_view_screen: false,
             rain_repellent: false,
             defrost_progress: 0.0,
+            equipment: WindshieldEquipment::C172_GA,
+            reset_epoch: 0,
             sim_time_s: 0.0,
         }
     }
@@ -226,47 +232,6 @@ impl WeatherRig {
         self.anti_ice
     }
 
-    /// Cycles the cockpit mechanical windshield wiper (`Off -> Int -> Slow -> Fast -> Off`).
-    pub fn cycle_wiper_mode(&mut self) -> WindshieldWiperMode {
-        self.wiper.mode = self.wiper.mode.cycle_next();
-        self.wiper.mode
-    }
-
-    /// Explicitly configures windshield clear-view devices (and snaps wiper mid-sweep for inspection).
-    #[cfg_attr(
-        target_arch = "wasm32",
-        allow(dead_code, reason = "showcase snapshot setup")
-    )]
-    pub fn configure_windshield_devices(
-        &mut self,
-        wiper_mode: WindshieldWiperMode,
-        clear_view_screen: bool,
-        rain_repellent: bool,
-        defrost_progress: f32,
-        snap_mid_sweep: bool,
-    ) {
-        self.clear_view_screen = clear_view_screen;
-        self.rain_repellent = rain_repellent;
-        self.defrost_progress = defrost_progress.clamp(0.0, 1.0);
-        if snap_mid_sweep {
-            self.wiper.snap_mid_sweep(wiper_mode);
-        } else {
-            self.wiper.mode = wiper_mode;
-        }
-    }
-
-    /// Toggles the spinning heated Clear View Screen optical disc.
-    pub fn toggle_clear_view_screen(&mut self) -> bool {
-        self.clear_view_screen = !self.clear_view_screen;
-        self.clear_view_screen
-    }
-
-    /// Toggles hydrophobic pneumatic windshield rain repellent.
-    pub fn toggle_rain_repellent(&mut self) -> bool {
-        self.rain_repellent = !self.rain_repellent;
-        self.rain_repellent
-    }
-
     /// Records the latest accumulated icing telemetry from `PlantBlock`.
     pub const fn set_latest_icing(&mut self, icing: IcingEffects) {
         self.latest_icing = icing;
@@ -300,43 +265,82 @@ impl WeatherRig {
         }
     }
 
-    fn windshield_optics_frame(
-        &self,
-        propwash_m_s: f32,
-        glass_cutoff_m: f32,
-    ) -> WindshieldOpticsFrame {
+    fn windshield_optics_frame(&self, glass: WindshieldFlightInputs) -> WindshieldOpticsFrame {
+        let eq = glass.equipment;
+        let has_glass = eq != WindshieldEquipment::OPEN_UAV;
+        let wiper_mode = if has_glass && eq.has_wiper {
+            self.wiper.mode
+        } else {
+            WindshieldWiperMode::Off
+        };
         WindshieldOpticsFrame {
-            wetness: self.windshield_wetness,
-            rime_frost: self.latest_icing.windshield_frost,
-            glaze_ice: self.latest_icing.windshield_glaze,
-            defrost_progress: self.defrost_progress,
-            propwash_m_s,
-            wiper_mode: self.wiper.mode,
-            wiper_angle_rad: self.wiper.angle_rad,
-            wiper_sweep_norm: self.wiper.sweep_norm,
-            wiper_sweep_dir: self.wiper.sweep_dir,
-            wiper_wake_strength: self.wiper.wake_strength,
-            clear_view_screen: self.clear_view_screen,
-            rain_repellent: self.rain_repellent,
-            glass_cutoff_m,
+            equipment: eq,
+            wetness: if has_glass {
+                self.windshield_wetness
+            } else {
+                0.0
+            },
+            rime_frost: if has_glass {
+                self.latest_icing.windshield_frost
+            } else {
+                0.0
+            },
+            glaze_ice: if has_glass {
+                self.latest_icing.windshield_glaze
+            } else {
+                0.0
+            },
+            defrost_progress: if eq.has_defroster {
+                self.defrost_progress
+            } else {
+                0.0
+            },
+            propwash_m_s: glass.propwash_m_s,
+            prop_swirl_rad_s: glass.prop_swirl_rad_s,
+            engine_vibration: glass.engine_vibration,
+            glass_gravity_tan: glass.glass_gravity_tan,
+            glass_airflow_tan: glass.glass_airflow_tan,
+            wiper_mode,
+            wiper_angle_rad: if eq.has_wiper {
+                self.wiper.angle_rad
+            } else {
+                0.0
+            },
+            wiper_sweep_norm: if eq.has_wiper {
+                self.wiper.sweep_norm
+            } else {
+                0.0
+            },
+            wiper_sweep_dir: if eq.has_wiper {
+                self.wiper.sweep_dir
+            } else {
+                0.0
+            },
+            wiper_wake_strength: if eq.has_wiper {
+                self.wiper.wake_strength
+            } else {
+                0.0
+            },
+            clear_view_screen: eq.has_clear_view_screen && self.clear_view_screen,
+            rain_repellent: eq.supports_rain_repellent && self.rain_repellent,
+            reset_epoch: self.reset_epoch,
+            glass_cutoff_m: glass.glass_cutoff_m,
         }
     }
 
     /// Builds the GPU [`WeatherRenderFrame`] matching what physics and displays sample.
     #[must_use]
-    #[allow(clippy::too_many_arguments)]
     pub fn build_render_frame(
         &self,
         pos: &Geodetic,
         utc: UtcTime,
         tas_m_s: f64,
-        propwash_m_s: f32,
-        glass_cutoff_m: f32,
         wind_rel_cam: [f32; 3],
         is_cockpit_view: bool,
+        glass: WindshieldFlightInputs,
     ) -> WeatherRenderFrame {
         let world = self.shared.world();
-        let optics = self.windshield_optics_frame(propwash_m_s, glass_cutoff_m);
+        let optics = self.windshield_optics_frame(glass);
         if self.preset == WeatherPreset::ClearIsa
             && world.phenomena.is_empty()
             && self.latest_icing.is_none()
@@ -384,8 +388,16 @@ impl WeatherRig {
             precip_rate_mm_h: w.precip_rate_mm_h as f32,
             wind_relative_camera_m_s: wind_rel_cam,
             airspeed_m_s: tas_m_s as f32,
-            windshield_wetness: self.windshield_wetness,
-            windshield_frost: self.latest_icing.windshield_frost,
+            windshield_wetness: if optics.equipment == WindshieldEquipment::OPEN_UAV {
+                0.0
+            } else {
+                self.windshield_wetness
+            },
+            windshield_frost: if optics.equipment == WindshieldEquipment::OPEN_UAV {
+                0.0
+            } else {
+                self.latest_icing.windshield_frost
+            },
             windshield: optics,
             storms,
             storm_count,
@@ -457,9 +469,15 @@ impl WeatherRig {
             pitot_heat: self.anti_ice.pitot_heat,
             carb_heat: self.anti_ice.carb_heat,
             airframe_deice: self.anti_ice.airframe_deice,
-            wiper_mode: self.wiper.mode,
-            clear_view_screen: self.clear_view_screen,
-            rain_repellent: self.rain_repellent,
+            has_wiper: self.equipment.has_wiper,
+            has_clear_view_screen: self.equipment.has_clear_view_screen,
+            wiper_mode: if self.equipment.has_wiper {
+                self.wiper.mode
+            } else {
+                WindshieldWiperMode::Off
+            },
+            clear_view_screen: self.equipment.has_clear_view_screen && self.clear_view_screen,
+            rain_repellent: self.equipment.supports_rain_repellent && self.rain_repellent,
             cloud_coverage_pct: (cloud_cov * 100.0).round() as u8,
             precip_rate_mm_h: air.weather.precip_rate_mm_h,
             turbulence_edr: air.weather.turbulence_edr,

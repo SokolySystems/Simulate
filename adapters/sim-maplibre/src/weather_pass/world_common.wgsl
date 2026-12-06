@@ -1,5 +1,5 @@
 // Shared weather uniform block, color encoding, 2D/3D procedural noise, and
-// atmospheric scattering helpers used by both world and cockpit weather passes.
+// atmospheric multi-scattering helpers used by world and cockpit weather passes.
 
 struct WeatherUniform {
     clip_from_enu: mat4x4<f32>,
@@ -15,6 +15,9 @@ struct WeatherUniform {
     windshield_ice: vec4<f32>,    // x=glaze_ice, y=defrost_progress, z=propwash_m_s, w=glass_cutoff_m
     windshield_wiper: vec4<f32>,  // x=angle_rad, y=sweep_norm, z=sweep_dir, w=wake_strength
     windshield_flags: vec4<f32>,  // x=clear_view, y=rain_repellent, z=near_m, w=night_factor
+    windshield_geom: vec4<f32>,   // x=has_wiper, y=has_clear_view, z=propulsion_layout, w=tilt_rad
+    windshield_forces: vec4<f32>, // xy=glass_gravity_tan, zw=glass_airflow_tan
+    windshield_prop: vec4<f32>,   // x=prop_swirl_rad_s, y=engine_vibration, z=reset_epoch, w=0
     clouds: array<vec4<f32>, 8>,  // 4 layers * 2 vec4
     storms: array<vec4<f32>, 6>,  // 2 storm towers * 3 vec4
     hurricane_a: vec4<f32>,       // x=active, y=eye_e_m, z=eye_n_m, w=eyewall_r_m
@@ -44,6 +47,11 @@ fn encode_target(linear: vec3<f32>) -> vec3<f32> {
     let low = clamped * 12.92;
     let high = 1.055 * pow(clamped, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055);
     return select(high, low, clamped <= vec3<f32>(0.0031308));
+}
+
+fn tone_compress(c: vec3<f32>) -> vec3<f32> {
+    let lum_peak = max(c.r, max(c.g, c.b));
+    return c / (1.0 + 0.24 * lum_peak);
 }
 
 fn hash11(n: f32) -> f32 {
@@ -123,18 +131,80 @@ fn fbm3(p_in: vec3<f32>) -> f32 {
     return val;
 }
 
+fn remap(val: f32, old_min: f32, old_max: f32, new_min: f32, new_max: f32) -> f32 {
+    let t = (val - old_min) / max(old_max - old_min, 1.0e-5);
+    return new_min + t * (new_max - new_min);
+}
+
+fn remap01(val: f32, old_min: f32, old_max: f32) -> f32 {
+    return clamp((val - old_min) / max(old_max - old_min, 1.0e-5), 0.0, 1.0);
+}
+
 fn ign(pixel_xy: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(pixel_xy, vec2<f32>(0.06711056, 0.00583715))));
 }
 
 fn hg_phase(cos_theta: f32, g: f32) -> f32 {
     let g2 = g * g;
-    let denom = max(1.0 + g2 - 2.0 * g * cos_theta, 0.08);
+    let denom = max(1.0 + g2 - 2.0 * g * cos_theta, 0.06);
     return (1.0 - g2) / (4.0 * PI * pow(denom, 1.5));
 }
 
 fn dual_hg_phase(cos_theta: f32) -> f32 {
-    return mix(hg_phase(cos_theta, -0.25), hg_phase(cos_theta, 0.70), 0.62);
+    return mix(hg_phase(cos_theta, -0.26), hg_phase(cos_theta, 0.74), 0.65);
+}
+
+// Nubis Beer-Powder silver-lining function: preserves dark rain bases while making
+// thin backlit edges burst with bright forward-scattered luminance.
+fn beer_powder(tau: f32, cos_theta: f32) -> f32 {
+    let beer = exp(-tau);
+    let powder = 1.0 - exp(-tau * 2.0);
+    let fwd_mix = smoothstep(-0.2, 0.85, cos_theta);
+    return beer * mix(1.0, 1.65 * powder, fwd_mix * 0.72 + 0.18);
+}
+
+// Wrenninge / Hillaire 3-octave multi-scattering approximation with sky-dome + earth bounce.
+fn eval_cloud_multiscatter(
+    tau_sun: f32,
+    cos_theta: f32,
+    height_frac: f32,
+    sky_occ: f32,
+    sun_tint: vec3<f32>,
+    sky_zenith: vec3<f32>,
+    ground_bounce: vec3<f32>,
+) -> vec3<f32> {
+    var direct = 0.0;
+    var attn = 1.0;
+    var contrib = 1.0;
+    var ecc = 1.0;
+    for (var oct = 0; oct < 3; oct++) {
+        let p_fwd = hg_phase(cos_theta, 0.74 * ecc);
+        let p_back = hg_phase(cos_theta, -0.28 * ecc);
+        let phase = mix(p_back, p_fwd, 0.68) * (4.0 * PI) * 0.44;
+        let bp = select(exp(-tau_sun * attn), beer_powder(tau_sun * attn, cos_theta), oct == 0);
+        direct += contrib * bp * mix(1.0, phase, 0.65);
+        attn *= 0.40;
+        contrib *= 0.46;
+        ecc *= 0.52;
+    }
+    let sky_grad = smoothstep(0.06, 0.90, height_frac);
+    let ambient = mix(ground_bounce * 0.78, sky_zenith, sky_grad) * mix(0.38, 1.0, sky_occ);
+    return sun_tint * direct + ambient;
+}
+
+fn aerial_perspective_blend(
+    rgb: vec3<f32>,
+    dist_m: f32,
+    ray_z: f32,
+    daylight: f32,
+    night: f32,
+) -> vec3<f32> {
+    let horiz = 1.0 - smoothstep(0.01, 0.32, abs(ray_z));
+    let d_norm = smoothstep(14000.0, 95000.0, dist_m);
+    let blend_w = clamp(d_norm * (0.28 + 0.46 * horiz), 0.0, 0.78);
+    let day_haze = mix(vec3<f32>(0.54, 0.68, 0.86), vec3<f32>(0.72, 0.78, 0.86), 0.35 * horiz) * max(daylight, 0.14);
+    let night_haze = vec3<f32>(0.018, 0.025, 0.042);
+    return mix(rgb, mix(day_haze, night_haze, night), blend_w);
 }
 
 fn local_msl_at(p_enu: vec3<f32>) -> f32 {

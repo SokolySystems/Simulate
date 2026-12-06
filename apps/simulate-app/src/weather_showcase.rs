@@ -11,16 +11,17 @@ use sim_render::{
     CompositorPass, CompositorTarget, HeadlessGpu, VectorScenePass, WindshieldWiperMode,
 };
 use sim_scenario::{OperatorViewportMode, SimTimeScale};
-use sim_weather::WeatherPreset;
 use tracing::info;
 
+use self::specs::build_shot_specs;
 use crate::cockpit_rig::CockpitRig;
 use crate::error::AppSimError;
 use crate::flight::Flight;
 use crate::gallery::{create_target_texture, readback_target_rgba, save_png};
 use crate::map_rig::{AvionicsPreset, ScenerySource};
 use crate::sky_rig::{SkyRig, wall_clock_utc_s};
-use crate::weather_rig::{IcingFailureCase, StartupWeatherConfig, WeatherShowcaseCase};
+
+mod specs;
 
 const SHOT_SIZE: [u32; 2] = [1280, 720];
 const SETTLE_MIN_PASSES: u32 = 16;
@@ -29,20 +30,8 @@ const SETTLE_QUIET_PASSES: u32 = 18;
 const SETTLE_MAX_WALL: Duration = Duration::from_secs(18);
 const SETTLE_SLEEP: Duration = Duration::from_millis(12);
 
-struct ShotSpec {
-    filename: &'static str,
-    cfg: StartupWeatherConfig,
-    viewport: OperatorViewportMode,
-    instruments: bool,
-    hud: bool,
-    step_s: f64,
-    wiper: Option<(WindshieldWiperMode, bool)>,
-    clear_view: Option<bool>,
-    defrost: f32,
-}
-
-/// Renders all icing failure, windshield optics, thunderstorm, hurricane eye, and Day/Night
-/// snow IFR approach & breakout PNGs into `out_dir`, returning the count written.
+/// Renders all icing failure, dynamic rain physics, heavy-jet wiper, volumetric cloud/storm,
+/// and Day/Night snow IFR approach & breakout PNGs into `out_dir`, returning the count written.
 pub fn render_weather_showcase(out_dir: &Path) -> Result<usize, AppSimError> {
     std::fs::create_dir_all(out_dir).map_err(|err| AppSimError::Screenshot {
         detail: format!("creating {}: {err}", out_dir.display()),
@@ -68,30 +57,17 @@ pub fn render_weather_showcase(out_dir: &Path) -> Result<usize, AppSimError> {
     let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
 
     let mut flight = Flight::with_surface(surface.clone())?;
-    let shots = build_shot_specs();
+    let shots = build_shot_specs(flight.has_external_aircraft("tu-160"));
     let mut sky = SkyRig::new();
     let mut count = 0_usize;
     for shot in &shots {
         flight.apply_startup_weather(&shot.cfg)?;
+        flight.update_system_controls(|sys| {
+            sys.wheel_brake_norm = if shot.wheel_brake { 1.0 } else { 0.0 };
+        });
         sky.set_mode(shot.cfg.sky_mode.unwrap_or(SkyTimeMode::Noon));
-        step_flight(&mut flight, shot.step_s)?;
-        if let Some((mode, snap)) = shot.wiper {
-            flight.configure_windshield_devices(
-                mode,
-                shot.clear_view.unwrap_or(shot.cfg.clear_view_screen),
-                shot.cfg.rain_repellent,
-                shot.defrost,
-                snap,
-            );
-        } else if shot.clear_view.is_some() || shot.defrost > 0.0 {
-            flight.configure_windshield_devices(
-                shot.cfg.wiper_mode,
-                shot.clear_view.unwrap_or(shot.cfg.clear_view_screen),
-                shot.cfg.rain_repellent,
-                shot.defrost,
-                shot.cfg.wiper_mode != WindshieldWiperMode::Off,
-            );
-        }
+        step_flight(&mut flight, shot.step_s, shot.controls)?;
+        apply_shot_windshield(&mut flight, shot);
         rig.set_avionics_preset(AvionicsPreset::GlassCockpit)?;
         rig.supervisor_mut().set_viewport_mode(shot.viewport);
         rig.set_show_instruments(shot.instruments);
@@ -113,11 +89,35 @@ pub fn render_weather_showcase(out_dir: &Path) -> Result<usize, AppSimError> {
     Ok(count)
 }
 
-fn step_flight(flight: &mut Flight, total_s: f64) -> Result<(), AppSimError> {
+fn apply_shot_windshield(flight: &mut Flight, shot: &specs::ShotSpec) {
+    if let Some((mode, snap)) = shot.wiper {
+        flight.configure_windshield_devices(
+            mode,
+            shot.clear_view.unwrap_or(shot.cfg.clear_view_screen),
+            shot.cfg.rain_repellent,
+            shot.defrost,
+            snap,
+        );
+    } else if shot.clear_view.is_some() || shot.defrost > 0.0 {
+        flight.configure_windshield_devices(
+            shot.cfg.wiper_mode,
+            shot.clear_view.unwrap_or(shot.cfg.clear_view_screen),
+            shot.cfg.rain_repellent,
+            shot.defrost,
+            shot.cfg.wiper_mode != WindshieldWiperMode::Off,
+        );
+    }
+}
+
+fn step_flight(
+    flight: &mut Flight,
+    total_s: f64,
+    controls: ControlInputs,
+) -> Result<(), AppSimError> {
     let steps = (total_s / 0.05).round().max(1.0) as u32;
     let dt = total_s / f64::from(steps);
     for _ in 0..steps {
-        flight.advance_by(dt, ControlInputs::default(), SimTimeScale::RealTime)?;
+        flight.advance_by(dt, controls, SimTimeScale::RealTime)?;
     }
     Ok(())
 }
@@ -179,179 +179,4 @@ fn settle_and_save(
     gpu.queue.submit([encoder.finish()]);
     let rgba = readback_target_rgba(&gpu.device, &gpu.queue, target)?;
     save_png(out_path, SHOT_SIZE, rgba)
-}
-
-fn optics_shot(
-    filename: &'static str,
-    cfg: StartupWeatherConfig,
-    wiper: Option<(WindshieldWiperMode, bool)>,
-    clear_view: Option<bool>,
-    defrost: f32,
-) -> ShotSpec {
-    ShotSpec {
-        filename,
-        cfg,
-        viewport: OperatorViewportMode::Cockpit,
-        instruments: true,
-        hud: false,
-        step_s: 0.35,
-        wiper,
-        clear_view,
-        defrost,
-    }
-}
-
-fn build_shot_specs() -> Vec<ShotSpec> {
-    let rain = StartupWeatherConfig {
-        preset: WeatherPreset::OvercastRain,
-        windshield_wetness: 0.92,
-        sky_mode: Some(SkyTimeMode::Noon),
-        ..StartupWeatherConfig::default()
-    };
-    let sld = IcingFailureCase::SevereAirframeSld.config();
-    let mut specs = vec![
-        icing_shot(
-            "icing_pitot_static.png",
-            IcingFailureCase::PitotStaticBlocked,
-            true,
-        ),
-        icing_shot(
-            "icing_pitot_zero.png",
-            IcingFailureCase::PitotZeroDrop,
-            true,
-        ),
-        icing_shot(
-            "icing_severe_sld.png",
-            IcingFailureCase::SevereAirframeSld,
-            true,
-        ),
-        icing_shot(
-            "icing_carb_ice.png",
-            IcingFailureCase::CarbIcePowerLoss,
-            false,
-        ),
-        icing_shot(
-            "icing_icy_runway.png",
-            IcingFailureCase::IcyRunwayBraking,
-            false,
-        ),
-        optics_shot(
-            "windshield_rain_wiper_off.png",
-            rain,
-            Some((WindshieldWiperMode::Off, false)),
-            Some(false),
-            0.0,
-        ),
-        optics_shot(
-            "windshield_rain_wiper_active.png",
-            rain,
-            Some((WindshieldWiperMode::Slow, true)),
-            Some(false),
-            0.0,
-        ),
-        optics_shot(
-            "windshield_clear_view_screen.png",
-            rain,
-            Some((WindshieldWiperMode::Off, false)),
-            Some(true),
-            0.0,
-        ),
-        optics_shot(
-            "windshield_sld_clear_view.png",
-            sld,
-            Some((WindshieldWiperMode::Slow, true)),
-            Some(true),
-            0.55,
-        ),
-    ];
-    specs.extend(build_showcase_shots());
-    specs
-}
-
-fn build_showcase_shots() -> [ShotSpec; 8] {
-    [
-        showcase_shot(
-            "showcase_distant_thunderstorm_cockpit.png",
-            WeatherShowcaseCase::DistantThunderstorm,
-            OperatorViewportMode::Cockpit,
-            false,
-        ),
-        showcase_shot(
-            "showcase_distant_thunderstorm_external.png",
-            WeatherShowcaseCase::DistantThunderstorm,
-            OperatorViewportMode::Chase,
-            false,
-        ),
-        showcase_shot(
-            "showcase_hurricane_eye_cockpit.png",
-            WeatherShowcaseCase::HurricaneEye,
-            OperatorViewportMode::Cockpit,
-            false,
-        ),
-        showcase_shot(
-            "showcase_hurricane_eye_external.png",
-            WeatherShowcaseCase::HurricaneEye,
-            OperatorViewportMode::Chase,
-            false,
-        ),
-        showcase_shot(
-            "showcase_ifr_day_snow_approach.png",
-            WeatherShowcaseCase::IfrDaySnowApproach,
-            OperatorViewportMode::Cockpit,
-            true,
-        ),
-        showcase_shot(
-            "showcase_ifr_day_snow_breakout.png",
-            WeatherShowcaseCase::IfrDaySnowBreakout,
-            OperatorViewportMode::Cockpit,
-            true,
-        ),
-        showcase_shot(
-            "showcase_ifr_night_snow_approach.png",
-            WeatherShowcaseCase::IfrNightSnowApproach,
-            OperatorViewportMode::Cockpit,
-            true,
-        ),
-        showcase_shot(
-            "showcase_ifr_night_breakout.png",
-            WeatherShowcaseCase::IfrNightBreakout,
-            OperatorViewportMode::Cockpit,
-            true,
-        ),
-    ]
-}
-
-fn icing_shot(filename: &'static str, case: IcingFailureCase, hud: bool) -> ShotSpec {
-    let mut cfg = case.config();
-    cfg.sky_mode = Some(SkyTimeMode::Noon);
-    ShotSpec {
-        filename,
-        cfg,
-        viewport: OperatorViewportMode::Cockpit,
-        instruments: true,
-        hud,
-        step_s: 0.35,
-        wiper: None,
-        clear_view: None,
-        defrost: 0.0,
-    }
-}
-
-fn showcase_shot(
-    filename: &'static str,
-    case: WeatherShowcaseCase,
-    viewport: OperatorViewportMode,
-    hud: bool,
-) -> ShotSpec {
-    ShotSpec {
-        filename,
-        cfg: case.config(),
-        viewport,
-        instruments: viewport == OperatorViewportMode::Cockpit,
-        hud,
-        step_s: 0.35,
-        wiper: None,
-        clear_view: None,
-        defrost: 0.0,
-    }
 }

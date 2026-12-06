@@ -47,7 +47,7 @@ pub use environment::{
     Atmosphere, CloudLayerHandle, CloudLayerRender, EnvironmentFrame, Fog, HurricaneVisual,
     MAX_RENDER_CLOUD_LAYERS, MAX_RENDER_STORM_CELLS, RunwayLightingVisual,
     SOLAR_ILLUMINANCE_1AU_LUX, StormCellVisual, Sunlight, TwilightRamp, WeatherRenderFrame,
-    WindshieldOpticsFrame, WindshieldWiperMode,
+    WindshieldEquipment, WindshieldOpticsFrame, WindshieldPropulsionLayout, WindshieldWiperMode,
 };
 pub use error::{FrameOutcome, RenderError};
 pub use globe::{GlobeMesh, GlobeVertex, MAX_PATCHES, TerrainRegion, TerrainSources};

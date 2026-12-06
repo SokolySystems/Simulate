@@ -113,7 +113,7 @@ fn fs_world(v_in: WorldVertexOut) -> @location(0) vec4<f32> {
     if (final_a <= 0.003) {
         discard;
     }
-    let out_rgb = final_premul / max(final_a, 1.0e-4);
+    let out_rgb = tone_compress(final_premul / max(final_a, 1.0e-4));
     return vec4<f32>(encode_target(out_rgb), final_a);
 }
 

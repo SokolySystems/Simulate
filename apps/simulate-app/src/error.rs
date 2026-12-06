@@ -113,6 +113,12 @@ pub enum AppSimError {
         /// Diagnostic description.
         detail: String,
     },
+    /// Requested external hangar aircraft package was not loaded.
+    #[error("external hangar aircraft '{aircraft_id}' not loaded")]
+    ExternalAircraftMissing {
+        /// Aircraft identifier requested.
+        aircraft_id: &'static str,
+    },
 }
 
 impl From<SessionError> for AppSimError {

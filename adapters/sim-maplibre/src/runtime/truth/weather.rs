@@ -40,7 +40,7 @@ impl TruthSceneMap {
             .map_or(SlotCameraRole::External, |(_, role)| *role);
         let is_cockpit_view = matches!(
             ownship_role,
-            SlotCameraRole::CockpitInterior | SlotCameraRole::PilotEye
+            SlotCameraRole::CockpitInterior | SlotCameraRole::PilotEye | SlotCameraRole::HudForward
         );
         let (sun_enu, raw_daylight) = sun_in_anchor_enu(stamp, self.sun_ecef);
         let eff_daylight = attenuate_daylight(raw_daylight, self.weather);
