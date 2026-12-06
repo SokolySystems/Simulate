@@ -4,7 +4,8 @@
 use crate::connext::device::DeviceAuthMode;
 use crate::gdl90::Gdl90ParticipantReport;
 use crate::telemetry::RouteWaypoint;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::io;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use world::surveillance::{AddressNamespace, EmitterCategory, SurveillanceEngine};
 use world_core::{DecimalYear, GeodeticPosition};
 use world_geomag::wmm2025;
@@ -20,6 +21,8 @@ pub struct PanelBridgeConfig {
     pub gdl90_targets: Vec<SocketAddr>,
     /// Target UDP endpoints for discovery beacons (e.g. `255.255.255.255:63093`).
     pub discovery_targets: Vec<SocketAddr>,
+    /// Optional non-blocking UDP bind listening for ForeFlight `:63093` EFB presence beacons.
+    pub foreflight_discovery_bind: Option<SocketAddr>,
     /// When set, every connected Connext TCP client automatically receives unicast GDL-90
     /// on `(client_ip, port)` without manual IP configuration.
     pub auto_gdl90_port: Option<u16>,
@@ -42,6 +45,7 @@ impl Default for PanelBridgeConfig {
             fallback_ephemeral_tcp: false,
             gdl90_targets: Vec::new(),
             discovery_targets: Vec::new(),
+            foreflight_discovery_bind: None,
             auto_gdl90_port: None,
             auth_mode: DeviceAuthMode::OpenSimulator,
             callsign: "N642SP".to_owned(),
@@ -66,6 +70,10 @@ impl PanelBridgeConfig {
             fallback_ephemeral_tcp: true,
             gdl90_targets: vec![SocketAddr::new(broadcast_ip, DEFAULT_GDL90_PORT)],
             discovery_targets: vec![SocketAddr::new(broadcast_ip, DISCOVERY_BEACON_PORT)],
+            foreflight_discovery_bind: Some(SocketAddr::new(
+                IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+                DISCOVERY_BEACON_PORT,
+            )),
             auto_gdl90_port: Some(DEFAULT_GDL90_PORT),
             ..Self::default()
         }
@@ -218,4 +226,34 @@ pub fn participant_reports_from_surveillance(
         });
     }
     out
+}
+
+pub(super) const fn is_broadcast_addr(addr: &SocketAddr) -> bool {
+    match addr {
+        SocketAddr::V4(v4) => v4.ip().is_broadcast() || matches!(v4.ip().octets(), [.., 255]),
+        SocketAddr::V6(_) => false,
+    }
+}
+
+pub(super) fn bind_panel_udp_socket(config: &PanelBridgeConfig) -> io::Result<Option<UdpSocket>> {
+    let needs_udp = !config.gdl90_targets.is_empty()
+        || !config.discovery_targets.is_empty()
+        || config.foreflight_discovery_bind.is_some()
+        || config.auto_gdl90_port.is_some();
+    if !needs_udp {
+        return Ok(None);
+    }
+    let bind_addr = config
+        .gdl90_targets
+        .first()
+        .or_else(|| config.discovery_targets.first())
+        .or(config.foreflight_discovery_bind.as_ref())
+        .map_or("0.0.0.0:0", |addr| match addr {
+            SocketAddr::V4(_) => "0.0.0.0:0",
+            SocketAddr::V6(_) => "[::]:0",
+        });
+    let sock = UdpSocket::bind(bind_addr)?;
+    sock.set_nonblocking(true)?;
+    sock.set_broadcast(true)?;
+    Ok(Some(sock))
 }

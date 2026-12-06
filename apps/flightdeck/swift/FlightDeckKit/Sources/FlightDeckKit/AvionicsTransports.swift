@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Network
 #if os(iOS)
@@ -154,6 +155,7 @@ public final class Gdl90UdpListener: @unchecked Sendable {
         let params = NWParameters.udp
         params.allowLocalEndpointReuse = true
         params.serviceClass = .interactiveVideo
+        params.serviceClass = .interactiveVideo
         guard let nwPort = NWEndpoint.Port(rawValue: port),
               let nwListener = try? NWListener(using: params, on: nwPort) else {
             onStateChange(false, "Unable to bind UDP :\(port)")
@@ -200,9 +202,9 @@ public final class Gdl90UdpListener: @unchecked Sendable {
 }
 
 /// UDP listener receiving X-Plane 11/12 & MSFS bridge ForeFlight-protocol datagrams (`XGPS`,
-/// `XATT`, `XTRA`) on port `49002`.
+/// `XATT`, `XTRA`, `XTRAFFIC`) on port `49002`.
 public final class XPlaneForeFlightUdpListener: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "sim.flightdeck.xplane.udp")
+    private let queue = DispatchQueue(label: "sim.flightdeck.xplane.udp", qos: .userInteractive)
     private var listener: NWListener?
     private let onStateChange: @Sendable (Bool, String) -> Void
     private let onDatagram: @Sendable (Data) -> Void
@@ -219,6 +221,7 @@ public final class XPlaneForeFlightUdpListener: @unchecked Sendable {
         stop()
         let params = NWParameters.udp
         params.allowLocalEndpointReuse = true
+        params.serviceClass = .interactiveVideo
         guard let nwPort = NWEndpoint.Port(rawValue: port),
               let nwListener = try? NWListener(using: params, on: nwPort) else {
             onStateChange(false, "Unable to bind UDP :\(port)")
@@ -306,6 +309,7 @@ public final class SimulatorBeaconReceiver: @unchecked Sendable {
         guard let nwPort = NWEndpoint.Port(rawValue: port) else { return }
         let params = NWParameters.udp
         params.allowLocalEndpointReuse = true
+        params.serviceClass = .interactiveVideo
         guard let nwListener = try? NWListener(using: params, on: nwPort) else { return }
         self.listener = nwListener
         nwListener.newConnectionHandler = { [weak self] conn in
@@ -707,3 +711,154 @@ extension GarminAccessoryClient: @preconcurrency EAAccessoryDelegate {
     }
 }
 #endif
+
+/// Broadcasts `{"App":"ForeFlight","GDL90":{"port":4000}}` onto LAN UDP `:63093` every 5 s so
+/// external bridges (`fs2ff`, `simulate-app`, `msfs2gdl90`) auto-detect our iPad IP cleanly.
+public final class ForeFlightPresenceBroadcaster: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "sim.flightdeck.foreflight.presence", qos: .utility)
+    private let lock = NSLock()
+    private var timer: DispatchSourceTimer?
+    private var gdl90Port: UInt16 = 4000
+    private var discoveryPort: UInt16 = 63_093
+    private var sockFd: Int32 = -1
+
+    public init() {}
+
+    deinit {
+        stop()
+    }
+
+    public func start(gdl90Port: UInt16 = 4000, discoveryPort: UInt16 = 63_093) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.lock.withLock {
+                self.gdl90Port = gdl90Port
+                self.discoveryPort = discoveryPort
+            }
+            self.ensureSocketAndTimerLockedOnQueue()
+            self.sendBeaconOnce()
+        }
+    }
+
+    public func updateGdl90Port(_ port: UInt16) {
+        let changed = lock.withLock { () -> Bool in
+            guard gdl90Port != port else { return false }
+            gdl90Port = port
+            return timer != nil
+        }
+        if changed {
+            queue.async { [weak self] in
+                self?.sendBeaconOnce()
+            }
+        }
+    }
+
+    public func stop() {
+        let (oldTimer, oldFd) = lock.withLock { () -> (DispatchSourceTimer?, Int32) in
+            let t = timer
+            timer = nil
+            let fd = sockFd
+            sockFd = -1
+            return (t, fd)
+        }
+        oldTimer?.cancel()
+        if oldFd >= 0 {
+            Darwin.close(oldFd)
+        }
+    }
+
+    private func ensureSocketAndTimerLockedOnQueue() {
+        let needsSetup = lock.withLock { timer == nil }
+        guard needsSetup else { return }
+
+        let fd = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        guard fd >= 0 else { return }
+        var yes: Int32 = 1
+        _ = setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &yes, socklen_t(MemoryLayout<Int32>.size))
+        _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &yes, socklen_t(MemoryLayout<Int32>.size))
+        let flags = fcntl(fd, F_GETFL, 0)
+        if flags >= 0 {
+            _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+        }
+
+        let newTimer = DispatchSource.makeTimerSource(queue: queue)
+        newTimer.schedule(deadline: .now() + 5.0, repeating: 5.0, leeway: .milliseconds(250))
+        newTimer.setEventHandler { [weak self] in
+            self?.sendBeaconOnce()
+        }
+
+        let prevFd = lock.withLock { () -> Int32 in
+            let old = sockFd
+            sockFd = fd
+            timer = newTimer
+            return old
+        }
+        if prevFd >= 0 {
+            Darwin.close(prevFd)
+        }
+        newTimer.resume()
+    }
+
+    private func sendBeaconOnce() {
+        let (fd, port, targetPort) = lock.withLock { (sockFd, gdl90Port, discoveryPort) }
+        guard fd >= 0, port > 0 else { return }
+        let payload = "{\"App\":\"ForeFlight\",\"GDL90\":{\"port\":\(port)}}"
+        let bytes = Array(payload.utf8)
+        let targets = Self.ipv4BroadcastTargets(port: targetPort)
+        for var sin in targets {
+            bytes.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress else { return }
+                withUnsafePointer(to: &sin) { sinPtr in
+                    sinPtr.withMemoryRebound(to: sockaddr.self, capacity: 1) { saPtr in
+                        _ = Darwin.sendto(
+                            fd,
+                            base,
+                            bytes.count,
+                            0,
+                            saPtr,
+                            socklen_t(MemoryLayout<sockaddr_in>.size)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private static func ipv4BroadcastTargets(port: UInt16) -> [sockaddr_in] {
+        var rawAddrs: [in_addr_t] = []
+        var ifap: UnsafeMutablePointer<ifaddrs>?
+        if getifaddrs(&ifap) == 0, let first = ifap {
+            defer { freeifaddrs(first) }
+            var cursor: UnsafeMutablePointer<ifaddrs>? = first
+            while let ptr = cursor {
+                let ifa = ptr.pointee
+                let flags = Int32(ifa.ifa_flags)
+                if (flags & IFF_UP) != 0,
+                   (flags & IFF_LOOPBACK) == 0,
+                   (flags & IFF_BROADCAST) != 0,
+                   let dst = ifa.ifa_dstaddr,
+                   dst.pointee.sa_family == sa_family_t(AF_INET) {
+                    let addr = dst.withMemoryRebound(to: sockaddr_in.self, capacity: 1) {
+                        $0.pointee.sin_addr.s_addr
+                    }
+                    if addr != 0 && !rawAddrs.contains(addr) {
+                        rawAddrs.append(addr)
+                    }
+                }
+                cursor = ifa.ifa_next
+            }
+        }
+        let globalBroadcast = INADDR_BROADCAST
+        if !rawAddrs.contains(globalBroadcast) {
+            rawAddrs.append(globalBroadcast)
+        }
+        return rawAddrs.map { raw in
+            var sin = sockaddr_in()
+            sin.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            sin.sin_family = sa_family_t(AF_INET)
+            sin.sin_port = port.bigEndian
+            sin.sin_addr = in_addr(s_addr: raw)
+            return sin
+        }
+    }
+}

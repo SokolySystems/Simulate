@@ -1,8 +1,9 @@
-//! X-Plane & MSFS bridge UDP (`:49002` ForeFlight-compatible `XGPS` / `XATT` / `XTRA`) decoder.
+//! X-Plane & MSFS bridge UDP (`:49002` ForeFlight-compatible `XGPS` / `XATT` / `XTRA` /
+//! `XTRAFFIC`) decoder.
 //!
 //! X-Plane 11/12 natively broadcasts `XGPS`, `XATT`, and `XTRA` datagrams over LAN UDP `:49002`
-//! without third-party plugins, and MSFS / P3D / DCS EFB bridges (Flight Events, FS2FF, SimBridge)
-//! emit the same wire format alongside GDL-90 (`:4000`).
+//! without third-party plugins, and MSFS / P3D / DCS EFB bridges (Flight Events, `fs2ff`,
+//! SimBridge) emit `XGPS` / `XATT` / `XTRAFFIC` alongside or instead of GDL-90 (`:4000`).
 
 use crate::gdl90::Gdl90ParticipantReport;
 use crate::telemetry::{FEET_TO_METRES, OwnshipState, TelemetryGroup};
@@ -43,7 +44,7 @@ pub struct XPlaneAttitudeReport {
     pub roll_deg: f64,
 }
 
-/// Decoded `XTRA<Sim>,<id>,<lat>,<lon>,<alt_ft>,<vs_fpm>,<airborne>,<hdg_deg>,<speed_kt>[,<cs>]`
+/// Decoded `XTRA` / `XTRAFFIC<Sim>,<id>,<lat>,<lon>,<alt_ft>,<vs_fpm>,<airborne>,<hdg>,<spd>[,<cs>]`
 /// traffic report.
 #[derive(Clone, Debug, PartialEq)]
 pub struct XPlaneTrafficReport {
@@ -88,7 +89,9 @@ pub fn parse_xplane_udp_datagram(bytes: &[u8]) -> Vec<XPlaneUdpMessage> {
             if let Some(msg) = parse_xatt_line(rest) {
                 out.push(XPlaneUdpMessage::Attitude(msg));
             }
-        } else if let Some(rest) = line.strip_prefix("XTRA")
+        } else if let Some(rest) = line
+            .strip_prefix("XTRAFFIC")
+            .or_else(|| line.strip_prefix("XTRA"))
             && let Some(msg) = parse_xtra_line(rest)
         {
             out.push(XPlaneUdpMessage::Traffic(msg));
@@ -121,6 +124,7 @@ pub fn apply_xplane_message(
         }
         XPlaneUdpMessage::Attitude(att) => {
             ownship.true_heading_deg = Some(att.true_heading_deg);
+            ownship.magnetic_heading_deg = None;
             ownship.pitch_deg = Some(att.pitch_deg);
             ownship.roll_deg = Some(att.roll_deg);
             ownship.clock.mark(TelemetryGroup::Attitude, now_ms);
