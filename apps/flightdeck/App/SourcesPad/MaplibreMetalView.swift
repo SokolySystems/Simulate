@@ -404,9 +404,13 @@ struct MaplibreMetalView: UIViewRepresentable {
         private enum PerfBenchProfile: String {
             case standard
             case extreme
+            case tacEdge = "tac_edge"
 
             var durationSeconds: Double {
-                self == .extreme ? 18.0 : 15.0
+                switch self {
+                case .standard: 15.0
+                case .extreme, .tacEdge: 18.0
+                }
             }
         }
 
@@ -441,6 +445,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                 switch rawProfile.lowercased() {
                 case "extreme", "adverse", "stress":
                     profile = .extreme
+                case "tac_edge", "tac-edge", "tacedge":
+                    profile = .tacEdge
                 default:
                     profile = .standard
                 }
@@ -455,6 +461,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                 switch rawSelector.uppercased() {
                 case "1", "KEWR", "NYC", "EWR":
                     return PerfBenchSite(name: "KEWR", latitude: 40.70, longitude: -74.15, elevationMeters: 6.0)
+                case "KBWI", "BWI", "BALTIMORE":
+                    return PerfBenchSite(name: "KBWI", latitude: 39.55, longitude: -76.55, elevationMeters: 60.0)
                 case "KASE", "ASE", "ASPEN":
                     return PerfBenchSite(name: "KASE", latitude: 39.2232, longitude: -106.8688, elevationMeters: 2384.0)
                 case "KTEX", "TEX", "TELLURIDE":
@@ -533,6 +541,14 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var perfLastSyncRunwaysNs: UInt64 = 0
         private var perfLastSyncAeroNavNs: UInt64 = 0
         private var perfLastSyncAirwaysNs: UInt64 = 0
+        private var perfDiagPrevCpuSec: Double = Coordinator.processCpuSeconds()
+        private var perfLastExportMediaTime: CFTimeInterval = 0.0
+        private var perfLastRendererReady: Bool = false
+        private var perfLastRendererLoading: Bool = false
+        private var perfLastStateOrCameraChanged: Bool = false
+        private var perfLastSettleWindowActive: Bool = false
+        private var perfLastMapNeedsRender: Bool = false
+        private var perfLastDesiredFps: Int = 120
         #endif
         private var lastViewportRefSyncMediaTime: CFTimeInterval = -100.0
         private var lastCheckedStoreRevision: UInt64 = 0
@@ -1773,7 +1789,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             let stepInterval: CFTimeInterval
             if parent.primaryMode == .svs {
                 stepInterval = 0.0
-            } else if parent.followMode != .free || parent.controller.isPreviewingTrack || isUserGestureActive {
+            } else if parent.followMode != .free || parent.controller.isPreviewingTrack {
                 stepInterval = 0.10
             } else {
                 stepInterval = 1.0
@@ -1933,6 +1949,14 @@ struct MaplibreMetalView: UIViewRepresentable {
             if view.preferredFramesPerSecond != desiredFps {
                 view.preferredFramesPerSecond = desiredFps
             }
+            #if FLIGHTDECK_PERF_TRACE
+            perfLastRendererReady = rendererReadyToDraw
+            perfLastRendererLoading = rendererStillLoading
+            perfLastStateOrCameraChanged = stateOrCameraChanged
+            perfLastSettleWindowActive = settleWindowActive
+            perfLastMapNeedsRender = mapNeedsRender
+            perfLastDesiredFps = desiredFps
+            #endif
 
             var rawTexPtr: UnsafeRawPointer?
             if mapNeedsRender {
@@ -2229,8 +2253,11 @@ struct MaplibreMetalView: UIViewRepresentable {
                     updateUIViewCount: frameUpdateUIViewCount,
                     gestureEventCount: frameGestureEvents
                 )
-                if didCommitMetalFrame {
-                    exportPerfTraceIfDue(mapPtr: mapPtr)
+                if didCommitMetalFrame || (perfBenchProfile == .tacEdge && (nowMedia - perfLastExportMediaTime) >= 2.0) {
+                    exportPerfTraceIfDue(
+                        mapPtr: mapPtr,
+                        force: perfBenchProfile == .tacEdge && (nowMedia - perfLastExportMediaTime) >= 2.0
+                    )
                 }
                 os_signpost(.end, log: Self.perfSignpostLog, name: "draw_in", signpostID: drawSignpostId)
             }
@@ -2772,7 +2799,7 @@ struct MaplibreMetalView: UIViewRepresentable {
         }
 
         private static func resetPerfFiles() {
-            for name in ["perf_trace_latest.json", "perf_trace_chunks.jsonl", "perf_hitches.jsonl", "perf_bench_summary.json"] {
+            for name in ["perf_trace_latest.json", "perf_trace_chunks.jsonl", "perf_hitches.jsonl", "perf_tac_diag.jsonl", "perf_bench_summary.json"] {
                 if let url = perfDocumentsUrl(name) {
                     try? FileManager.default.removeItem(at: url)
                 }
@@ -2836,6 +2863,42 @@ struct MaplibreMetalView: UIViewRepresentable {
             }
             let drawTotalMs = Double(drawTotalNs) / 1_000_000.0
             let intervalMs = Double(frameIntervalNs) / 1_000_000.0
+            if perfBenchProfile == .tacEdge && perfBenchSetupDone {
+                let cpuNow = Self.processCpuSeconds()
+                let cpuDeltaMs = max(cpuNow - perfDiagPrevCpuSec, 0.0) * 1000.0
+                perfDiagPrevCpuSec = cpuNow
+                let curOrbDiag = activeOrbit
+                let diagObj: [String: Any] = [
+                    "t": nowMedia,
+                    "elapsed": perfBenchStartMediaTime > 0.0
+                        ? (nowMedia - perfBenchStartMediaTime)
+                        : (nowMedia - perfBenchMapInitMediaTime),
+                    "frame": hostFrame,
+                    "lat": curOrbDiag.latitude,
+                    "lon": curOrbDiag.longitude,
+                    "style_zoom": curOrbDiag.zoom,
+                    "equatorial_zoom": curOrbDiag.equatorialZoom,
+                    "has_globe_pose": curOrbDiag.globePose != nil,
+                    "vfr_terminal_active": vfrTerminalActive,
+                    "applied_tac_opacity": appliedVfrTerminalOpacity,
+                    "desired_fps": perfLastDesiredFps,
+                    "map_needs_render": perfLastMapNeedsRender,
+                    "renderer_ready": perfLastRendererReady,
+                    "renderer_loading": perfLastRendererLoading,
+                    "camera_changed": perfLastStateOrCameraChanged,
+                    "settle_active": perfLastSettleWindowActive,
+                    "rendered": renderedMapFrame,
+                    "render_map_ms": Double(renderNs) / 1_000_000.0,
+                    "draw_total_ms": drawTotalMs,
+                    "frame_interval_ms": intervalMs,
+                    "cpu_delta_ms": cpuDeltaMs,
+                    "thermal_state": ProcessInfo.processInfo.thermalState.rawValue,
+                ]
+                if let jsonData = try? JSONSerialization.data(withJSONObject: diagObj),
+                   let line = String(data: jsonData, encoding: .utf8) {
+                    Self.appendLineAsync(line, to: "perf_tac_diag.jsonl")
+                }
+            }
             if drawTotalMs >= 10.0 || intervalMs >= 20.0 {
                 let curOrbHitch = activeOrbit
                 let hitchObj: [String: Any] = [
@@ -2873,6 +2936,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             perfTraceFrameCounter &+= 1
             guard force || perfTraceFrameCounter >= 120 else { return }
             perfTraceFrameCounter = 0
+            perfLastExportMediaTime = CACurrentMediaTime()
             let needed = maplibre_visionos_trace_export(mapPtr, nil, 0)
             guard needed > 1 else { return }
             var buf = [CChar](repeating: 0, count: needed)
@@ -2916,7 +2980,11 @@ struct MaplibreMetalView: UIViewRepresentable {
                 perfBenchSetupDone = true
                 if parent.primaryMode != .map { parent.primaryMode = .map }
                 if parent.followMode != .free { parent.followMode = .free }
-                if parent.northLocked { parent.northLocked = false }
+                if perfBenchProfile == .tacEdge {
+                    if !parent.northLocked { parent.northLocked = true }
+                } else if parent.northLocked {
+                    parent.northLocked = false
+                }
                 var heavy = parent.layers
                 heavy.aeroChart = .usVfr
                 heavy.chartOpacity = 1.0
@@ -2937,7 +3005,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 liveOrbit = OrbitCameraState(
                     latitude: benchSite.latitude,
                     longitude: benchSite.longitude,
-                    zoom: 5.0,
+                    zoom: perfBenchProfile == .tacEdge ? 8.9 : 5.0,
                     pitchDeg: 0.0,
                     bearingDeg: 0.0,
                     centerElevationMeters: benchSite.elevationMeters,
@@ -2963,7 +3031,6 @@ struct MaplibreMetalView: UIViewRepresentable {
                 }
                 return
             }
-            isPerfBenchGesture = true
             let dt = min(
                 max(perfBenchLastStepMediaTime > 0.0 ? (nowMedia - perfBenchLastStepMediaTime) : (1.0 / 120.0), 1.0 / 240.0),
                 0.05
@@ -2973,9 +3040,20 @@ struct MaplibreMetalView: UIViewRepresentable {
             let cy = Double(max(view.bounds.height, 240.0)) * 0.5
             switch perfBenchProfile {
             case .standard:
+                isPerfBenchGesture = true
                 stepStandardPerfBench(elapsed: elapsed, dt: dt, cx: cx, cy: cy, mapPtr: mapPtr)
             case .extreme:
+                isPerfBenchGesture = true
                 stepExtremePerfBench(elapsed: elapsed, dt: dt, cx: cx, cy: cy, mapPtr: mapPtr)
+            case .tacEdge:
+                if elapsed >= 12.0 {
+                    if isPerfBenchGesture {
+                        isPerfBenchGesture = false
+                    }
+                    return
+                }
+                isPerfBenchGesture = true
+                stepTacEdgePerfBench(elapsed: elapsed, dt: dt, cx: cx, cy: cy, mapPtr: mapPtr)
             }
             perfBenchActiveFrames &+= 1
             perfBenchMinZoom = min(perfBenchMinZoom, activeOrbit.zoom)
@@ -3089,21 +3167,62 @@ struct MaplibreMetalView: UIViewRepresentable {
             }
         }
 
+        private func stepTacEdgePerfBench(
+            elapsed: Double,
+            dt: Double,
+            cx: Double,
+            cy: Double,
+            mapPtr: OpaquePointer
+        ) {
+            if elapsed < 1.5 {
+                benchZoomToward(mapPtr: mapPtr, cx: cx, cy: cy, targetZoom: 10.45, maxRateZPerSec: 1.5, dt: dt, northLocked: true, useEquatorialZoom: true)
+            } else if elapsed < 3.0 {
+                benchZoomToward(mapPtr: mapPtr, cx: cx, cy: cy, targetZoom: 10.20, maxRateZPerSec: 0.7, dt: dt, northLocked: true, useEquatorialZoom: true)
+            } else if elapsed < 9.0 {
+                // Sweep diagonally SW<->NE across Baltimore / Chesapeake Bay at eqZoom ~10.20 with brief 0.15s micro-pauses.
+                let phase = (elapsed - 3.0).truncatingRemainder(dividingBy: 1.5)
+                let (vx, vy): (Double, Double)
+                if phase < 0.60 {
+                    (vx, vy) = (-300.0, 220.0)
+                } else if phase < 0.75 {
+                    (vx, vy) = (0.0, 0.0)
+                } else if phase < 1.35 {
+                    (vx, vy) = (300.0, -220.0)
+                } else {
+                    (vx, vy) = (0.0, 0.0)
+                }
+                if abs(vx) > 0.0 || abs(vy) > 0.0 {
+                    benchPan(mapPtr: mapPtr, cx: cx, cy: cy, dx: vx * dt, dy: vy * dt, northLocked: true)
+                }
+            } else if elapsed < 10.0 {
+                benchZoomToward(mapPtr: mapPtr, cx: cx, cy: cy, targetZoom: 9.30, maxRateZPerSec: 0.9, dt: dt, northLocked: true, useEquatorialZoom: true)
+            } else if elapsed < 11.0 {
+                benchZoomToward(mapPtr: mapPtr, cx: cx, cy: cy, targetZoom: 9.86, maxRateZPerSec: 0.9, dt: dt, northLocked: true, useEquatorialZoom: true)
+                benchPan(mapPtr: mapPtr, cx: cx, cy: cy, dx: 240.0 * dt, dy: 0.0, northLocked: true)
+            } else {
+                let targetEq = 10.02 + 0.25 * sin((elapsed - 11.0) * 2.0 * .pi)
+                benchZoomToward(mapPtr: mapPtr, cx: cx, cy: cy, targetZoom: targetEq, maxRateZPerSec: 1.6, dt: dt, northLocked: true, useEquatorialZoom: true)
+            }
+        }
+
         private func benchZoomToward(
             mapPtr: OpaquePointer,
             cx: Double,
             cy: Double,
             targetZoom: Double,
             maxRateZPerSec: Double,
-            dt: Double
+            dt: Double,
+            northLocked: Bool = false,
+            useEquatorialZoom: Bool = false
         ) {
-            let dz = min(max(targetZoom - activeOrbit.zoom, -maxRateZPerSec * dt), maxRateZPerSec * dt)
+            let curZoom = useEquatorialZoom ? activeOrbit.equatorialZoom : activeOrbit.zoom
+            let dz = min(max(targetZoom - curZoom, -maxRateZPerSec * dt), maxRateZPerSec * dt)
             guard abs(dz) > 1e-4 else { return }
             let stepScale = pow(2.0, dz)
             let maxPitch = Self.maxAllowedPitch(forEquatorialZoom: activeOrbit.equatorialZoom)
             var outPose = MaplibreVisionOSGlobePose()
-            if maplibre_visionos_zoom_globe(mapPtr, cx, cy, stepScale, 0.5, 18.0, maxPitch, false, &outPose) {
-                applyGlobePose(outPose, forceZeroBearing: false)
+            if maplibre_visionos_zoom_globe(mapPtr, cx, cy, stepScale, 0.5, 18.0, maxPitch, northLocked, &outPose) {
+                applyGlobePose(outPose, forceZeroBearing: northLocked)
             }
         }
 
@@ -3112,7 +3231,8 @@ struct MaplibreMetalView: UIViewRepresentable {
             cx: Double,
             cy: Double,
             dx: Double,
-            dy: Double
+            dy: Double,
+            northLocked: Bool = false
         ) {
             var lat = 0.0
             var lon = 0.0
@@ -3120,8 +3240,8 @@ struct MaplibreMetalView: UIViewRepresentable {
             let anchored = maplibre_visionos_screen_to_ground(mapPtr, cx, cy, &lat, &lon, &elev)
             var outPose = MaplibreVisionOSGlobePose()
             var held = false
-            if maplibre_visionos_pan_globe(mapPtr, anchored, lat, lon, elev, cx, cy, cx + dx, cy + dy, false, anchored, &outPose, &held) {
-                applyGlobePose(outPose, forceZeroBearing: false)
+            if maplibre_visionos_pan_globe(mapPtr, anchored, lat, lon, elev, cx, cy, cx + dx, cy + dy, northLocked, anchored, &outPose, &held) {
+                applyGlobePose(outPose, forceZeroBearing: northLocked)
             }
         }
 
