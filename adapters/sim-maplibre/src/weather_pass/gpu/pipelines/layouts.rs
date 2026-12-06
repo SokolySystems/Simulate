@@ -139,6 +139,21 @@ pub(crate) fn create_cockpit_pipe_layout(
     })
 }
 
+pub(crate) fn create_cockpit_mesh_pipe_layout(
+    device: &wgpu::Device,
+    label: &str,
+    g0: &wgpu::BindGroupLayout,
+    g1: &wgpu::BindGroupLayout,
+    g2: &wgpu::BindGroupLayout,
+    g3: &wgpu::BindGroupLayout,
+) -> wgpu::PipelineLayout {
+    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &[Some(g0), Some(g1), Some(g2), Some(g3)],
+        immediate_size: 0,
+    })
+}
+
 pub(crate) fn create_rain_map_texture(
     device: &wgpu::Device,
     label: &str,

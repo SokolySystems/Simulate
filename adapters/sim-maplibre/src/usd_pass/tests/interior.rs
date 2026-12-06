@@ -96,3 +96,72 @@ fn hiding_cockpit_controls_omits_ownship_yoke_in_interior_views() {
         "control wheel omitted when hide_cockpit_controls is true"
     );
 }
+
+#[test]
+fn exterior_windshield_filter_includes_canopy_glazing_and_excludes_panel_cover_glass() {
+    let target = Geodetic::from_degrees(40.69, -74.17, 300.0);
+    let stamp = stamp_looking_north_at(&target);
+
+    let p38_lib = library(UsdAircraftAsset::p38g().unwrap());
+    let own = [aircraft_at(&target, true)];
+    let p38_view = AircraftSlotView {
+        stamp: &stamp,
+        sun_enu: DVec3::Z,
+        daylight: 1.0,
+        ownship_role: SlotCameraRole::PilotEye,
+        slot: slot(0),
+        shutter_s: UsdAircraftAsset::DISPLAY_SHUTTER_S,
+        hide_cockpit_controls: false,
+    };
+    let p38_draws = pack_slot_draws(&p38_lib, &own, None, &p38_view);
+    let p38 = p38_lib.get(p38_draws.first().unwrap().asset).unwrap();
+    let p38_windshield: Vec<&str> = p38_draws
+        .iter()
+        .filter(|d| d.exterior_windshield)
+        .map(|d| p38.parts()[d.part_index].prim_path.as_str())
+        .collect();
+    for pane in [
+        "/P38g/Canopy/Glazing/Windscreen",
+        "/P38g/Canopy/Glazing/Hatch",
+        "/P38g/Canopy/Glazing/SideWindowLeft",
+        "/P38g/Canopy/Glazing/SideWindowRight",
+        "/P38g/Canopy/Glazing/Rear",
+    ] {
+        assert!(
+            p38_windshield.contains(&pane),
+            "expected exterior glazing pane {pane} in {p38_windshield:?}"
+        );
+    }
+    assert!(
+        !p38_windshield
+            .iter()
+            .any(|p| p.contains("InstrumentPanel") || p.contains("CoverGlass")),
+        "interior dial cover glass must never receive exterior windshield rain: {p38_windshield:?}"
+    );
+
+    let c172_lib = library(UsdAircraftAsset::embedded_c172s_n172sp().unwrap());
+    let c172_view = AircraftSlotView {
+        ownship_role: SlotCameraRole::CockpitInterior,
+        ..p38_view
+    };
+    let c172_draws = pack_slot_draws(&c172_lib, &own, None, &c172_view);
+    let c172 = c172_lib.get(c172_draws.first().unwrap().asset).unwrap();
+    assert!(
+        c172_draws.iter().any(|d| d.exterior_windshield
+            && c172.parts()[d.part_index]
+                .prim_path
+                .ends_with("/CabinGlass")),
+        "C172 ownship cockpit view must mark /CabinGlass as exterior_windshield"
+    );
+
+    let traffic = [aircraft_at(&target, false)];
+    let ext_view = AircraftSlotView {
+        ownship_role: SlotCameraRole::External,
+        ..c172_view
+    };
+    let traffic_draws = pack_slot_draws(&c172_lib, &traffic, None, &ext_view);
+    assert!(
+        traffic_draws.iter().all(|d| !d.exterior_windshield),
+        "traffic aircraft glass must not receive ownship cockpit rain"
+    );
+}

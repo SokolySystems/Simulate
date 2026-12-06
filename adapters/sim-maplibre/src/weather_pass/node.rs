@@ -13,6 +13,8 @@ use maplibre::{
     tcs::world::World,
 };
 
+use crate::usd_pass::UsdPassState;
+
 use super::{
     WEATHER_COCKPIT_PASS, WEATHER_WORLD_PASS,
     gpu::{CachedDepthBind, SlotWeatherGpu, WeatherPassGpu, WeatherPassState, WorldDepthMode},
@@ -21,14 +23,20 @@ use super::{
 pub(super) struct WeatherWorldPassNode;
 pub(super) struct WeatherCockpitPassNode;
 
-fn active_slot_gpu(world: &World) -> Option<(&WeatherPassGpu, &SlotWeatherGpu)> {
+fn active_slot_gpu(
+    world: &World,
+) -> Option<(
+    maplibre::headless::ViewSlotId,
+    &WeatherPassGpu,
+    &SlotWeatherGpu,
+)> {
     let slot = world.resources.get::<CurrentViewSlot>().and_then(|c| c.0)?;
     let gpu = world
         .resources
         .get::<WeatherPassState>()
         .and_then(|s| s.gpu.as_ref())?;
     let slot_gpu = gpu.slots.get(&slot).filter(|s| s.active)?;
-    Some((gpu, slot_gpu))
+    Some((slot, gpu, slot_gpu))
 }
 
 fn matching_depth_bind<'a>(
@@ -78,7 +86,7 @@ fn prepare_backdrop_bg<'a>(
 
 impl Node for WeatherWorldPassNode {
     fn run(&self, render_context: &mut RenderContext, state: &RenderResources, world: &World) {
-        let Some((gpu, slot_gpu)) = active_slot_gpu(world) else {
+        let Some((_, gpu, slot_gpu)) = active_slot_gpu(world) else {
             return;
         };
         let Initialized(render_target) = &state.render_target else {
@@ -120,7 +128,7 @@ impl Node for WeatherWorldPassNode {
 
 impl Node for WeatherCockpitPassNode {
     fn run(&self, render_context: &mut RenderContext, state: &RenderResources, world: &World) {
-        let Some((gpu, slot_gpu)) = active_slot_gpu(world) else {
+        let Some((slot, gpu, slot_gpu)) = active_slot_gpu(world) else {
             return;
         };
         if slot_gpu.precip_instances == 0 && !slot_gpu.draw_windshield {
@@ -129,23 +137,27 @@ impl Node for WeatherCockpitPassNode {
         let Initialized(render_target) = &state.render_target else {
             return;
         };
-        let (precip_pipe, windshield_pipe, depth_bg) = match matching_depth_bind(state, slot_gpu) {
-            Some(db) if db.mode == WorldDepthMode::MultiSample => (
-                &gpu.precip_msaa_depth,
-                &gpu.windshield_msaa_depth,
-                &db.bind_group,
-            ),
-            Some(db) => (
-                &gpu.precip_single_depth,
-                &gpu.windshield_single_depth,
-                &db.bind_group,
-            ),
-            None => (
-                &gpu.precip_no_depth,
-                &gpu.windshield_no_depth,
-                &gpu.dummy_depth_bind,
-            ),
-        };
+        let (precip_pipe, windshield_pipe, windshield_mesh_pipe, depth_bg) =
+            match matching_depth_bind(state, slot_gpu) {
+                Some(db) if db.mode == WorldDepthMode::MultiSample => (
+                    &gpu.precip_msaa_depth,
+                    &gpu.windshield_msaa_depth,
+                    &gpu.windshield_mesh_msaa_depth,
+                    &db.bind_group,
+                ),
+                Some(db) => (
+                    &gpu.precip_single_depth,
+                    &gpu.windshield_single_depth,
+                    &gpu.windshield_mesh_single_depth,
+                    &db.bind_group,
+                ),
+                None => (
+                    &gpu.precip_no_depth,
+                    &gpu.windshield_no_depth,
+                    &gpu.windshield_mesh_no_depth,
+                    &gpu.dummy_depth_bind,
+                ),
+            };
         let backdrop_bg = prepare_backdrop_bg(
             &mut render_context.command_encoder,
             render_target,
@@ -165,9 +177,48 @@ impl Node for WeatherCockpitPassNode {
             pass.draw(0..6, 0..slot_gpu.precip_instances);
         }
         if slot_gpu.draw_windshield {
-            pass.set_pipeline(windshield_pipe);
-            pass.draw(0..3, 0..1);
+            draw_windshield_layer(
+                &mut pass,
+                world,
+                slot,
+                windshield_pipe,
+                windshield_mesh_pipe,
+            );
         }
+    }
+}
+
+fn draw_windshield_layer<'a>(
+    pass: &mut wgpu::RenderPass<'a>,
+    world: &'a World,
+    slot: maplibre::headless::ViewSlotId,
+    windshield_pipe: &'a wgpu::RenderPipeline,
+    windshield_mesh_pipe: &'a wgpu::RenderPipeline,
+) {
+    let usd_gpu = world
+        .resources
+        .get::<UsdPassState>()
+        .and_then(|s| s.gpu.as_ref());
+    let usd_slot = usd_gpu.and_then(|g| g.slots.get(&slot));
+    let has_3d_glass = usd_slot.is_some_and(|s| s.commands.iter().any(|c| c.exterior_windshield));
+    if let (Some(usd_gpu), Some(usd_slot), true) = (usd_gpu, usd_slot, has_3d_glass) {
+        pass.set_pipeline(windshield_mesh_pipe);
+        for cmd in usd_slot.commands.iter().filter(|c| c.exterior_windshield) {
+            let Some(Some(mesh)) = usd_gpu
+                .meshes
+                .get(&cmd.asset)
+                .and_then(|meshes| meshes.get(cmd.part_index))
+            else {
+                continue;
+            };
+            pass.set_bind_group(3, &usd_slot.bind_group, &[cmd.offset]);
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..mesh.count, 0, 0..1);
+        }
+    } else {
+        pass.set_pipeline(windshield_pipe);
+        pass.draw(0..3, 0..1);
     }
 }
 
