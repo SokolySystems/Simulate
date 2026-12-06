@@ -122,6 +122,7 @@ fn seeded_icing_immediately_produces_expected_aerodynamic_and_sensor_effects() {
         pitot_blockage: 0.95,
         static_blockage: 0.90,
         windshield_frost: 0.85,
+        windshield_glaze: 0.70,
     };
     let block = IcingBlock::with_seed(IcingConfig::default(), seed);
     let out = block.output();
@@ -134,4 +135,42 @@ fn seeded_icing_immediately_produces_expected_aerodynamic_and_sensor_effects() {
     assert!((out.pitot_blockage - 0.95).abs() < 1.0e-9);
     assert!((out.static_blockage - 0.90).abs() < 1.0e-9);
     assert!((out.windshield_frost - 0.85).abs() < 1.0e-6);
+    assert!((out.windshield_glaze - 0.70).abs() < 1.0e-6);
+}
+
+#[test]
+fn sld_freezing_rain_accumulates_glaze_faster_than_frost_and_windshield_heat_clears_both() {
+    let mut icing = IcingBlock::new(IcingConfig::default());
+    let mut sld = sample_with_weather(269.15, 0.000_6, 0.98, PrecipitationKind::FreezingRain);
+    sld.weather.median_volumetric_diameter_um = 120.0;
+    for _ in 0..900 {
+        icing
+            .step(&IcingInput {
+                sample: sld,
+                true_airspeed_m_s: 52.0,
+                throttle_norm: 0.75,
+                anti_ice: AntiIceControls::default(),
+            })
+            .unwrap();
+    }
+    let iced = icing.output();
+    assert!(iced.windshield_glaze > iced.windshield_frost);
+    assert!(iced.windshield_glaze > 0.25);
+
+    for _ in 0..600 {
+        icing
+            .step(&IcingInput {
+                sample: sld,
+                true_airspeed_m_s: 52.0,
+                throttle_norm: 0.75,
+                anti_ice: AntiIceControls {
+                    windshield_heat: true,
+                    ..AntiIceControls::default()
+                },
+            })
+            .unwrap();
+    }
+    let cleared = icing.output();
+    assert!(cleared.windshield_glaze < 0.05);
+    assert!(cleared.windshield_frost < 0.05);
 }

@@ -133,8 +133,11 @@ fn cyclone_cloud_layer(
     if r > tc.outer_radius_m {
         return None;
     }
-    let eye_clear = if r < tc.radius_max_wind_m * 0.55 {
-        (r / (tc.radius_max_wind_m * 0.55)).powi(2)
+    let eye_clear = if r < tc.radius_max_wind_m * 0.48 {
+        0.0
+    } else if r < tc.radius_max_wind_m * 0.78 {
+        let u = (r - tc.radius_max_wind_m * 0.48) / (tc.radius_max_wind_m * 0.30);
+        u * u * (3.0 - 2.0 * u)
     } else {
         1.0
     };
@@ -398,7 +401,15 @@ fn apply_cyclone(tc: &TropicalCyclone, pos: &Geodetic, utc: UtcTime, out: &mut S
     );
     out.pressure_delta_pa += dp * alt_decay;
     out.temp_delta_k += 6.0 * (1.0 - exp_term) * alt_decay;
-    let eyewall_band = libm::exp(-((r - rmw) / (0.6 * rmw)).powi(2));
+    let eye_quiet = if r < rmw * 0.48 {
+        0.0
+    } else if r < rmw * 0.78 {
+        let u = (r - rmw * 0.48) / (rmw * 0.30);
+        u * u * (3.0 - 2.0 * u)
+    } else {
+        1.0
+    };
+    let eyewall_band = libm::exp(-((r - rmw) / (0.6 * rmw)).powi(2)) * eye_quiet;
     out.turbulence_edr = out.turbulence_edr.max(0.65 * eyewall_band);
     let rain = 42.0 * eyewall_band;
     if rain > out.precip_rate_mm_h {

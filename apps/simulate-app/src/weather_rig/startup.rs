@@ -3,6 +3,8 @@
 use sim_atmosphere::{PrecipitationKind, RunwaySurfaceCondition};
 use sim_core::{Block, IcingBlock, IcingConfig, IcingSeed};
 use sim_geo::{Geodetic, UtcTime};
+use sim_navigate::SkyTimeMode;
+use sim_render::WindshieldWiperMode;
 use sim_weather::{CustomWeatherParams, WeatherPreset, WeatherWorld};
 
 use super::WeatherRig;
@@ -10,9 +12,11 @@ use super::render_data::baseline_custom_for_preset;
 
 #[cfg(any(not(target_arch = "wasm32"), test))]
 mod cli;
+pub(super) mod showcases;
 
 #[cfg(any(not(target_arch = "wasm32"), test))]
-pub use cli::{StartupCliAction, icing_cases_help, parse_startup_args};
+pub use cli::{StartupCliAction, parse_startup_args};
+pub use showcases::WeatherShowcaseCase;
 
 /// Curated immediate-failure icing cases selectable via `--icing-case <name>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +108,7 @@ impl IcingFailureCase {
                     pitot_blockage: 0.98,
                     static_blockage: 0.96,
                     windshield_frost: 0.35,
+                    windshield_glaze: 0.12,
                 },
                 windshield_wetness: 0.65,
                 ..StartupWeatherConfig::default()
@@ -117,6 +122,7 @@ impl IcingFailureCase {
                     pitot_blockage: 1.0,
                     static_blockage: 0.0,
                     windshield_frost: 0.30,
+                    windshield_glaze: 0.10,
                 },
                 windshield_wetness: 0.60,
                 latch_pitot_zero: true,
@@ -140,25 +146,26 @@ fn severe_sld_config() -> StartupWeatherConfig {
             wind_speed_kt: 20.0,
             gust_kt: 8.0,
             cloud_coverage: 1.0,
-            cloud_base_ft: 800.0,
+            cloud_base_ft: 1_100.0,
             cloud_thickness_ft: 9_000.0,
             precip_kind: PrecipitationKind::FreezingRain,
-            precip_rate_mm_h: 6.0,
-            visibility_m: 1_600.0,
+            precip_rate_mm_h: 6.5,
+            visibility_m: 2_200.0,
             turbulence_edr: 0.28,
             cloud_lwc_kg_m3: 0.001_1,
             ..CustomWeatherParams::default()
         }),
-        droplet_mvd_um: Some(65.0),
+        droplet_mvd_um: Some(75.0),
         icing_seed: IcingSeed {
             wing_ice_thickness_mm: 28.0,
             prop_ice_norm: 0.85,
             carb_ice_fraction: 0.0,
             pitot_blockage: 0.0,
             static_blockage: 0.0,
-            windshield_frost: 0.88,
+            windshield_frost: 0.84,
+            windshield_glaze: 0.86,
         },
-        windshield_wetness: 0.85,
+        windshield_wetness: 0.78,
         ..StartupWeatherConfig::default()
     }
 }
@@ -221,13 +228,29 @@ fn icy_runway_config() -> StartupWeatherConfig {
             carb_ice_fraction: 0.0,
             pitot_blockage: 0.0,
             static_blockage: 0.0,
-            windshield_frost: 0.50,
+            windshield_frost: 0.38,
+            windshield_glaze: 0.35,
         },
         windshield_wetness: 0.85,
         latch_pitot_zero: false,
         on_ground: true,
         dynamic_evolution: true,
+        ..StartupWeatherConfig::default()
     }
+}
+
+/// Optional airborne spawn override applied before weather initialization.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum StartupSpawnOverride {
+    /// Spawns in stabilized cruise flight at `(spawn, heading_rad)` over `field_elev_m`.
+    Airborne {
+        /// Initial aircraft position.
+        spawn: Geodetic,
+        /// Initial true heading, radians.
+        heading_rad: f64,
+        /// Reference field elevation, metres MSL.
+        field_elev_m: f64,
+    },
 }
 
 /// Complete atmospheric and icing start configuration applied before the first cockpit frame.
@@ -251,6 +274,18 @@ pub struct StartupWeatherConfig {
     pub on_ground: bool,
     /// Whether time-varying atmospheric advection is enabled at startup.
     pub dynamic_evolution: bool,
+    /// Optional airborne spawn pose override for showcases.
+    pub spawn: Option<StartupSpawnOverride>,
+    /// Optional astronomical time-of-day override (`Noon`, `Night`, etc.).
+    pub sky_mode: Option<SkyTimeMode>,
+    /// Startup windshield wiper mode.
+    pub wiper_mode: WindshieldWiperMode,
+    /// Whether the spinning heated Clear View Screen disc starts enabled.
+    pub clear_view_screen: bool,
+    /// Whether hydrophobic rain repellent starts enabled.
+    pub rain_repellent: bool,
+    /// Optional showcase phenomenon builder.
+    pub showcase: Option<WeatherShowcaseCase>,
 }
 
 impl Default for StartupWeatherConfig {
@@ -265,6 +300,12 @@ impl Default for StartupWeatherConfig {
             latch_pitot_zero: false,
             on_ground: false,
             dynamic_evolution: true,
+            spawn: None,
+            sky_mode: None,
+            wiper_mode: WindshieldWiperMode::Off,
+            clear_view_screen: false,
+            rain_repellent: false,
+            showcase: None,
         }
     }
 }
@@ -285,6 +326,9 @@ impl WeatherRig {
         } else {
             WeatherWorld::from_preset(cfg.preset, anchor, utc)
         };
+        if let Some(sc) = cfg.showcase {
+            world = showcases::apply_showcase_world(sc, world, anchor, utc);
+        }
         if !cfg.dynamic_evolution && world.frozen_utc.is_none() {
             world.frozen_utc = Some(utc);
         }
@@ -297,6 +341,14 @@ impl WeatherRig {
         self.shared.replace(world);
         self.windshield_wetness = cfg.windshield_wetness.clamp(0.0, 1.0);
         self.latest_icing = IcingBlock::with_seed(IcingConfig::default(), cfg.icing_seed).output();
+        self.wiper = super::WiperKinematics::default();
+        self.configure_windshield_devices(
+            cfg.wiper_mode,
+            cfg.clear_view_screen,
+            cfg.rain_repellent,
+            0.0,
+            cfg.wiper_mode != WindshieldWiperMode::Off,
+        );
     }
 }
 
@@ -326,5 +378,23 @@ mod tests {
         assert_eq!(cfg.icing_seed.pitot_blockage, 0.75);
         assert!(cfg.latch_pitot_zero);
         assert_eq!(cfg.custom.expect("custom").surface_temp_c, -12.5);
+
+        for sc in WeatherShowcaseCase::ALL {
+            assert_eq!(WeatherShowcaseCase::parse(sc.slug()), Some(sc));
+        }
+        let sc_action = parse_startup_args([
+            "--weather-showcase".to_owned(),
+            "ifr-night-snow-approach".to_owned(),
+            "--wiper".to_owned(),
+            "fast".to_owned(),
+            "--clear-view".to_owned(),
+        ])
+        .expect("parse showcase");
+        let StartupCliAction::Run(Some(sc_cfg)) = sc_action else {
+            panic!("expected showcase config");
+        };
+        assert_eq!(sc_cfg.wiper_mode, WindshieldWiperMode::Fast);
+        assert!(sc_cfg.clear_view_screen);
+        assert_eq!(sc_cfg.sky_mode, Some(SkyTimeMode::Night));
     }
 }

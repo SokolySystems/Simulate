@@ -143,6 +143,12 @@ pub enum MenuCommand {
     ToggleCarbHeat,
     /// Toggle airframe & prop de-ice system.
     ToggleAirframeDeice,
+    /// Cycle windshield wiper (`Off -> Intermittent -> Slow -> Fast`).
+    CycleWiperMode,
+    /// Toggle heated spinning Clear View Screen disc.
+    ToggleClearViewScreen,
+    /// Toggle hydrophobic windshield rain repellent.
+    ToggleRainRepellent,
     /// Step a live custom weather parameter up or down.
     StepWeatherParam(WeatherParamId, Step),
 }
@@ -259,6 +265,12 @@ pub enum WidgetId {
     WeatherCarbHeat,
     /// Toggle de-ice chip.
     WeatherDeice,
+    /// Cycle windshield wiper chip.
+    WeatherWiper,
+    /// Toggle Clear View Screen chip.
+    WeatherClearView,
+    /// Toggle rain repellent chip.
+    WeatherRepellent,
     /// Step a custom weather parameter row.
     WeatherParam(WeatherParamId, Step),
 }
@@ -297,6 +309,9 @@ impl WidgetId {
             Self::WeatherPitotHeat => MenuCommand::TogglePitotHeat,
             Self::WeatherCarbHeat => MenuCommand::ToggleCarbHeat,
             Self::WeatherDeice => MenuCommand::ToggleAirframeDeice,
+            Self::WeatherWiper => MenuCommand::CycleWiperMode,
+            Self::WeatherClearView => MenuCommand::ToggleClearViewScreen,
+            Self::WeatherRepellent => MenuCommand::ToggleRainRepellent,
             Self::WeatherParam(param, step) => MenuCommand::StepWeatherParam(param, step),
             Self::Tab(_)
             | Self::VehicleRow(_)

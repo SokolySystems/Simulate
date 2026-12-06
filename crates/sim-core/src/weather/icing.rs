@@ -100,8 +100,10 @@ pub struct IcingEffects {
     pub pitot_blockage: f64,
     /// Static port blockage (`0..=1`).
     pub static_blockage: f64,
-    /// Windshield frost obscuration (`0..=1`).
+    /// Crystalline perimeter windshield rime frost obscuration (`0..=1`).
     pub windshield_frost: f32,
+    /// Glossy wavy supercooled large-droplet (`SLD`) freezing-rain windshield glaze (`0..=1`).
+    pub windshield_glaze: f32,
 }
 
 impl Default for IcingEffects {
@@ -124,6 +126,7 @@ impl IcingEffects {
         pitot_blockage: 0.0,
         static_blockage: 0.0,
         windshield_frost: 0.0,
+        windshield_glaze: 0.0,
     };
 
     /// Returns `true` when the airframe, prop, carburetor, pitot-static, and windshield are clean.
@@ -134,6 +137,7 @@ impl IcingEffects {
             && self.pitot_blockage <= 1.0e-5
             && self.static_blockage <= 1.0e-5
             && self.windshield_frost <= 1.0e-5
+            && self.windshield_glaze <= 1.0e-5
             && (self.carb_power_scale - 1.0).abs() <= 1.0e-5
     }
 }
@@ -151,8 +155,10 @@ pub struct IcingSeed {
     pub pitot_blockage: f64,
     /// Initial static pressure port blockage (`0..=1`).
     pub static_blockage: f64,
-    /// Initial cockpit windshield frost obscuration (`0..=1`).
+    /// Initial cockpit windshield rime frost obscuration (`0..=1`).
     pub windshield_frost: f64,
+    /// Initial cockpit windshield SLD freezing-rain glaze sheet (`0..=1`).
+    pub windshield_glaze: f64,
 }
 
 /// Complete serializable snapshot of [`IcingBlock`].
@@ -164,6 +170,7 @@ pub struct IcingSnapshot {
     pitot_blockage: f64,
     static_blockage: f64,
     windshield_frost: f64,
+    windshield_glaze: f64,
     output: IcingEffects,
 }
 
@@ -175,6 +182,7 @@ impl IcingSnapshot {
         pitot_blockage: 0.0,
         static_blockage: 0.0,
         windshield_frost: 0.0,
+        windshield_glaze: 0.0,
         output: IcingEffects::NONE,
     };
 }
@@ -217,6 +225,7 @@ impl IcingBlock {
         self.state.pitot_blockage = seed.pitot_blockage.clamp(0.0, 1.0);
         self.state.static_blockage = seed.static_blockage.clamp(0.0, 1.0);
         self.state.windshield_frost = seed.windshield_frost.clamp(0.0, 1.0);
+        self.state.windshield_glaze = seed.windshield_glaze.clamp(0.0, 1.0);
         self.state.output = compute_effects(&self.state, self.config, false);
     }
 
@@ -269,7 +278,16 @@ impl Block for IcingBlock {
             (t_tot_c, total_lwc, mvd_um, v, dt),
             input.anti_ice,
         );
-        step_pitot_static_windshield(&mut self.state, t_tot_c, total_lwc, v, dt, input.anti_ice);
+        step_pitot_static_windshield(
+            &mut self.state,
+            t_tot_c,
+            total_lwc,
+            mvd_um,
+            wx.precip_kind.is_freezing_liquid(),
+            v,
+            dt,
+            input.anti_ice,
+        );
         step_carb_icing(
             &mut self.state,
             input.sample.temperature_k - FREEZING_K,
@@ -313,6 +331,7 @@ fn compute_effects(state: &IcingSnapshot, config: IcingConfig, carb_heat: bool) 
         pitot_blockage: state.pitot_blockage,
         static_blockage: state.static_blockage,
         windshield_frost: state.windshield_frost as f32,
+        windshield_glaze: state.windshield_glaze as f32,
     }
 }
 
@@ -346,10 +365,13 @@ fn step_airframe_and_prop_ice(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn step_pitot_static_windshield(
     state: &mut IcingSnapshot,
     t_tot_c: f64,
     total_lwc: f64,
+    mvd_um: f64,
+    freezing_precip: bool,
     airspeed_m_s: f64,
     dt: f64,
     anti_ice: AntiIceControls,
@@ -369,8 +391,18 @@ fn step_pitot_static_windshield(
     }
     if anti_ice.windshield_heat || anti_ice.airframe_deice || t_tot_c > 1.0 {
         state.windshield_frost = (state.windshield_frost - 0.25 * dt).max(0.0);
+        state.windshield_glaze = (state.windshield_glaze - 0.20 * dt).max(0.0);
     } else if icing_active {
-        state.windshield_frost = (state.windshield_frost + 0.8 * pitot_rate * dt).clamp(0.0, 1.0);
+        let glaze_share = if freezing_precip || mvd_um >= 35.0 {
+            1.0
+        } else {
+            0.25
+        };
+        state.windshield_frost = (state.windshield_frost
+            + (0.65 - 0.30 * glaze_share) * pitot_rate * dt)
+            .clamp(0.0, 1.0);
+        state.windshield_glaze =
+            (state.windshield_glaze + 1.15 * glaze_share * pitot_rate * dt).clamp(0.0, 1.0);
     }
 }
 

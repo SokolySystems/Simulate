@@ -141,4 +141,14 @@ fn weather_render_frame_clear_bypass_and_overcast_dimming() {
     assert!(!frame.weather.is_clear());
     let overcast_sky = frame.sky_linear_rgb_at(eye);
     assert!(overcast_sky[2] < clear_sky[2] * 0.6);
+
+    let mut clear = WeatherRenderFrame::CLEAR;
+    clear.windshield.clear_view_screen = true;
+    assert!(!clear.is_clear());
+    clear.windshield.clear_view_screen = false;
+    clear.storm_count = 1;
+    assert!(!clear.is_clear());
+    clear.storm_count = 0;
+    clear.hurricane.active = true;
+    assert!(!clear.is_clear());
 }
