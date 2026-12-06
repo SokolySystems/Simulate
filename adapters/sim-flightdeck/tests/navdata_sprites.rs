@@ -140,9 +140,9 @@ fn assert_overview_and_beacon_sprites() -> Result<(), String> {
     for beacon_spec in ["apt_h_m_f_b_r060", "apt_xl_b_f_b_r030_x090"] {
         let img = render_aero_sprite_rgba(beacon_spec, 2.0).ok_or("missing beacon sprite")?;
         let cx = img.width / 2;
-        let star_y = (img.height as f32 * 0.5 - 15.6 * 2.0).round() as u32;
+        let star_y = (img.height as f32 * 0.5 - 14.8 * 2.0).round() as u32;
         assert!(pixel_at(&img, cx, star_y)[3] < 40);
-        assert!(pixel_at(&img, cx, star_y.saturating_sub(6))[3] >= 180);
+        assert!(pixel_at(&img, cx, star_y.saturating_sub(5))[3] >= 180);
         assert_eq!(pixel_at(&img, cx - 16, star_y)[3], 0);
         assert_eq!(pixel_at(&img, cx + 16, star_y)[3], 0);
     }

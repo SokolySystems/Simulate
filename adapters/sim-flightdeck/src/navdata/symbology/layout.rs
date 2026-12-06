@@ -17,8 +17,8 @@ struct ZoomPolicy {
     allow_fixes: bool,
     apt_budget: usize,
     other_budget: usize,
-    apt_cell_px: f64,
-    other_cell_px: f64,
+    apt_grid_shift: u32,
+    other_grid_shift: u32,
 }
 
 fn is_airport_bucket(kind: NavPointKind) -> bool {
@@ -83,12 +83,10 @@ pub fn select_viewport_features(
     airports.sort_by(sort_fn);
     others.sort_by(sort_fn);
 
-    let band_zoom = declutter_band_zoom(zoom);
-    let mut kept = declutter_bucket(airports, band_zoom, policy.apt_cell_px, policy.apt_budget);
+    let mut kept = declutter_bucket(airports, policy.apt_grid_shift, policy.apt_budget);
     kept.extend(declutter_bucket(
         others,
-        band_zoom,
-        policy.other_cell_px,
+        policy.other_grid_shift,
         policy.other_budget,
     ));
     let _ = opaque_paper_chart;
@@ -176,37 +174,20 @@ fn simplify_airport_for_overview(feat: &mut ClassifiedNavFeature) {
     };
 }
 
-fn declutter_band_zoom(zoom: f64) -> f64 {
-    if zoom < 5.0 {
-        4.3
-    } else if zoom < 6.5 {
-        5.8
-    } else if zoom < 8.2 {
-        7.4
-    } else if zoom < 9.8 {
-        9.0
-    } else if zoom < 11.5 {
-        10.6
-    } else {
-        12.2
-    }
-}
-
 fn declutter_bucket(
     classified: Vec<ClassifiedNavFeature>,
-    band_zoom: f64,
-    cell_px: f64,
+    grid_shift: u32,
     budget: usize,
 ) -> Vec<ClassifiedNavFeature> {
     if budget == 0 {
         return Vec::new();
     }
-    let world_px = 512.0 * 2.0_f64.powf(band_zoom);
+    let cells_per_world = f64::from(1_u32 << grid_shift.min(24));
     let mut occupied: HashSet<(i64, i64)> = HashSet::with_capacity(budget * 2);
     let mut kept = Vec::with_capacity(budget);
 
     for feat in classified {
-        let cell = mercator_cell(feat.lat_deg, feat.lon_deg, world_px, cell_px);
+        let cell = mercator_cell(feat.lat_deg, feat.lon_deg, cells_per_world);
         if occupied.contains(&cell) {
             continue;
         }
@@ -230,8 +211,8 @@ impl ZoomPolicy {
         allow_fixes: bool,
         apt_budget: usize,
         other_budget: usize,
-        apt_cell_px: f64,
-        other_cell_px: f64,
+        apt_grid_shift: u32,
+        other_grid_shift: u32,
     ) -> Self {
         Self {
             max_apt_tier,
@@ -242,8 +223,8 @@ impl ZoomPolicy {
             allow_fixes,
             apt_budget,
             other_budget,
-            apt_cell_px,
-            other_cell_px,
+            apt_grid_shift,
+            other_grid_shift,
         }
     }
 }
@@ -254,21 +235,17 @@ fn zoom_policy(zoom: f64) -> ZoomPolicy {
         AerodromeTier::Tier3Local as u8,
         AerodromeTier::Tier4Minor as u8,
     );
-    // Keep budgets as high safety ceilings so spatial Mercator-cell decluttering alone controls
-    // density uniformly across the viewport — dense regions can never starve sparse regions
-    // at the same zoom level.
+    // Use strictly nested dyadic quadtree cells (`2^shift` per world) with budgets as high
+    // safety ceilings so zooming in never causes an already-selected airport to vanish when
+    // cell boundaries subdivide.
     if zoom < 3.6 {
-        ZoomPolicy::new(0, false, false, false, false, false, 0, 0, 40.0, 40.0)
+        ZoomPolicy::new(0, false, false, false, false, false, 0, 0, 8, 8)
     } else if zoom < 5.0 {
-        ZoomPolicy::new(t2, false, false, false, false, false, 4_000, 0, 26.0, 48.0)
+        ZoomPolicy::new(t2, false, false, false, false, false, 4_000, 0, 9, 8)
     } else if zoom < 6.5 {
-        ZoomPolicy::new(
-            t2, false, true, false, false, false, 4_000, 2_000, 20.0, 40.0,
-        )
+        ZoomPolicy::new(t2, false, true, false, false, false, 4_000, 2_000, 11, 10)
     } else if zoom < 8.2 {
-        ZoomPolicy::new(
-            t3, false, true, true, false, false, 4_000, 2_000, 14.0, 34.0,
-        )
+        ZoomPolicy::new(t3, false, true, true, false, false, 4_000, 2_000, 13, 12)
     } else if zoom < 9.8 {
         ZoomPolicy::new(
             t4,
@@ -279,20 +256,24 @@ fn zoom_policy(zoom: f64) -> ZoomPolicy {
             false,
             4_000,
             2_000,
-            9.0,
-            26.0,
+            15,
+            14,
         )
     } else {
-        ZoomPolicy::new(t4, true, true, true, true, true, 4_000, 2_000, 6.0, 18.0)
+        ZoomPolicy::new(t4, true, true, true, true, true, 4_000, 2_000, 17, 16)
     }
 }
 
-fn mercator_cell(lat_deg: f64, lon_deg: f64, world_px: f64, cell_px: f64) -> (i64, i64) {
+fn mercator_cell(lat_deg: f64, lon_deg: f64, cells_per_world: f64) -> (i64, i64) {
     let clamped_lat = lat_deg.clamp(-85.0511, 85.0511).to_radians();
-    let x = ((lon_deg + 180.0) / 360.0) * world_px;
+    let u = ((lon_deg + 180.0) / 360.0).clamp(0.0, 0.999_999_999_999);
     let sin_lat = clamped_lat.sin();
-    let y = (0.5 - ((1.0 + sin_lat) / (1.0 - sin_lat)).ln() / (4.0 * PI)) * world_px;
-    ((x / cell_px).floor() as i64, (y / cell_px).floor() as i64)
+    let v = (0.5 - ((1.0 + sin_lat) / (1.0 - sin_lat)).ln() / (4.0 * PI))
+        .clamp(0.0, 0.999_999_999_999);
+    (
+        (u * cells_per_world).floor() as i64,
+        (v * cells_per_world).floor() as i64,
+    )
 }
 
 #[cfg(test)]
@@ -394,5 +375,75 @@ mod tests {
         assert!(tier2_untwr.priority < tier3_local.priority);
         assert!(tier3_local.priority < tier4_turf.priority);
         assert!(tier4_turf.priority < tier4_priv.priority);
+    }
+
+    #[test]
+    fn airport_selection_is_strictly_monotonic_across_zoom_bands() {
+        use crate::navdata::simwpt::{
+            FLAG_APT_HARD_SURFACE, FLAG_APT_HAS_BEACON, FLAG_APT_HAS_FUEL,
+            FLAG_APT_LONG_RWY_OVER_8069, FLAG_APT_PRIVATE, FLAG_APT_TOWERED,
+        };
+
+        let db = AirportDatabase::builtin();
+        let mut recs = Vec::new();
+        let specs = [
+            (
+                "ZM01",
+                FLAG_APT_TOWERED
+                    | FLAG_APT_HARD_SURFACE
+                    | FLAG_APT_HAS_FUEL
+                    | FLAG_APT_LONG_RWY_OVER_8069,
+                110,
+                NavPointKind::Airport,
+            ),
+            (
+                "ZM02",
+                FLAG_APT_TOWERED | FLAG_APT_HARD_SURFACE | FLAG_APT_HAS_FUEL,
+                58,
+                NavPointKind::Airport,
+            ),
+            (
+                "ZL03",
+                FLAG_APT_HARD_SURFACE | FLAG_APT_HAS_BEACON,
+                34,
+                NavPointKind::Airport,
+            ),
+            ("ZN04", 0, 24, NavPointKind::Airport),
+            ("ZPR5", FLAG_APT_PRIVATE, 20, NavPointKind::Airport),
+            ("ZHL6", FLAG_APT_HARD_SURFACE, 2, NavPointKind::Heliport),
+        ];
+        for (i, (ident, flags, rwy, kind)) in specs.into_iter().enumerate() {
+            for j in 0..8 {
+                recs.push(NavPointRecord {
+                    ident: format!("{ident}{j}"),
+                    kind,
+                    state: "PA".to_owned(),
+                    name: format!("{ident}{j}"),
+                    lat_deg: 39.85 + (i as f64) * 0.008 + (j as f64) * 0.012,
+                    lon_deg: -75.40 + (i as f64) * 0.009 + (j as f64) * 0.011,
+                    flags,
+                    aux0: 0xFFFF,
+                    aux1: rwy,
+                });
+            }
+        }
+        let refs: Vec<&NavPointRecord> = recs.iter().collect();
+        let mut prev_idents: HashSet<String> = HashSet::new();
+        for z in [4.3, 5.8, 7.4, 9.0, 10.6, 12.2] {
+            let kept = select_viewport_features(&refs, z, false, AeroChartStyle::Base, db);
+            let cur_idents: HashSet<String> = kept
+                .into_iter()
+                .filter(|f| is_airport_bucket(f.kind))
+                .map(|f| f.ident)
+                .collect();
+            for prev in &prev_idents {
+                assert!(
+                    cur_idents.contains(prev),
+                    "airport {prev} selected at lower zoom disappeared at zoom {z}"
+                );
+            }
+            prev_idents = cur_idents;
+        }
+        assert!(prev_idents.len() >= 12);
     }
 }

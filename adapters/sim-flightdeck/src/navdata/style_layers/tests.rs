@@ -78,3 +78,44 @@ fn physical_beacons_gate_horizon_clutter_and_respect_collision_priority() {
     assert_eq!(star["layout"]["icon-ignore-placement"], false);
     assert!(star["layout"].get("symbol-sort-key").is_some());
 }
+
+#[test]
+fn airport_tiers_have_monotonic_minzoom_and_map_aligned_places_before_upright() {
+    for on_paper in [false, true] {
+        let layers = build_aero_nav_symbol_style_layers(
+            "aero_nav_points",
+            None,
+            on_paper,
+            MapSymbologyScale::default(),
+        );
+        let pos_of = |id: &str| -> (usize, f64) {
+            let pos = layers
+                .iter()
+                .position(|v| v.get("id").and_then(Value::as_str) == Some(id))
+                .unwrap_or_else(|| panic!("missing layer {id}"));
+            let minz = layers[pos]["minzoom"].as_f64().unwrap_or(0.0);
+            (pos, minz)
+        };
+        let (maj_lbl_p, maj_lbl_z) = pos_of("aero-airport-ident-major");
+        let (loc_ico_p, loc_ico_z) = pos_of("aero-point-map-aligned-local");
+        let (_loc_lbl_p, loc_lbl_z) = pos_of("aero-airport-ident-local");
+        let (_min_ico_p, min_ico_z) = pos_of("aero-point-map-aligned-minor");
+        assert!(maj_lbl_p > loc_ico_p);
+        assert!(
+            maj_lbl_z <= loc_ico_z,
+            "higher-priority major ident label must activate before or with local icons ({maj_lbl_z} > {loc_ico_z})"
+        );
+        assert!(
+            loc_lbl_z <= min_ico_z,
+            "higher-priority local ident label must activate before or with minor icons ({loc_lbl_z} > {min_ico_z})"
+        );
+        for tier in ["major", "local", "minor"] {
+            let (upr_p, _) = pos_of(&format!("aero-point-symbol-upright-{tier}"));
+            let (map_p, _) = pos_of(&format!("aero-point-map-aligned-{tier}"));
+            assert!(
+                map_p > upr_p,
+                "map-aligned must appear after upright for reverse-order placement in tier {tier}"
+            );
+        }
+    }
+}

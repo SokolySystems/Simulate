@@ -331,8 +331,9 @@ enum EarthStyleBuilder {
         for pack: InstalledAeroPack,
         terrain3D: Bool
     ) -> [String: Any] {
-        // Use `tileSize: 128` across both 2D and 3D terrain drape so 256px chart tiles match
-        // 1:1 physical Retina pixels on 2x iPadOS displays and stay sharp when zoomed or pitched.
+        // Keep `tileSize: 128` for standard 1.5-2x Retina sampling; low-pitch sharpness comes from
+        // 2048px terrain drapes, nadir zoom bias, trilinear 16x anisotropic sampling, and -0.5
+        // LOD bias without inflating steep-pitch horizon tile counts.
         let tileSize = 128
         if let templateUrl = AeroChartTileProxy.shared.tileTemplateUrl(
             for: pack.authority,
@@ -603,6 +604,9 @@ enum EarthStyleBuilder {
         }
     }
 
+    static let vfrTerminalFadeStartZoom: Double = 9.25
+    static let vfrTerminalFadeEndZoom: Double = 9.95
+
     private static func chartDrapeLayers(
         for chart: EarthAeroChart,
         opacity: Double,
@@ -636,9 +640,13 @@ enum EarthStyleBuilder {
                     "id": "vfr-terminal-drape",
                     "type": "raster",
                     "source": "vfr_terminal",
-                    "minzoom": 9.6,
+                    "minzoom": 9.0,
                     "paint": [
-                        "raster-opacity": clampedAlpha,
+                        "raster-opacity": [
+                            "interpolate", ["linear"], ["zoom"],
+                            vfrTerminalFadeStartZoom, 0.0,
+                            vfrTerminalFadeEndZoom, clampedAlpha,
+                        ],
                         "raster-fade-duration": 0,
                         "raster-resampling": "linear",
                     ],
