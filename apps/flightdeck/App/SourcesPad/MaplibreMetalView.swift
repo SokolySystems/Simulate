@@ -399,14 +399,119 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var lastOrbitBindingSyncMediaTime: CFTimeInterval = -100.0
         private var lastEffectiveZoomSyncMediaTime: CFTimeInterval = -100.0
         #if FLIGHTDECK_PERF_TRACE
+        private enum PerfBenchProfile: String {
+            case standard
+            case extreme
+
+            var durationSeconds: Double {
+                self == .extreme ? 18.0 : 15.0
+            }
+        }
+
+        private struct PerfBenchSite {
+            let name: String
+            let latitude: Double
+            let longitude: Double
+            let elevationMeters: Double
+
+            static func parseEnvironment(
+                _ env: [String: String] = ProcessInfo.processInfo.environment
+            ) -> (site: PerfBenchSite, profile: PerfBenchProfile)? {
+                guard let rawBench = env["FLIGHTDECK_PERF_BENCH"]?
+                    .trimmingCharacters(in: .whitespacesAndNewlines),
+                      !rawBench.isEmpty else {
+                    return nil
+                }
+                let upperBench = rawBench.uppercased()
+                if upperBench == "0" || upperBench == "FALSE" || upperBench == "NO" || upperBench == "OFF" {
+                    return nil
+                }
+                let benchParts = rawBench.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+                let siteToken = String(benchParts[0]).trimmingCharacters(in: .whitespacesAndNewlines)
+                let profileToken = benchParts.count == 2
+                    ? String(benchParts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    : nil
+                let rawProfile = (profileToken?.isEmpty == false ? profileToken : nil)
+                    ?? (siteToken.uppercased() == "EXTREME" ? "extreme" : nil)
+                    ?? env["FLIGHTDECK_PERF_BENCH_PROFILE"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    ?? "standard"
+                let profile: PerfBenchProfile
+                switch rawProfile.lowercased() {
+                case "extreme", "adverse", "stress":
+                    profile = .extreme
+                default:
+                    profile = .standard
+                }
+                let upperSiteToken = siteToken.uppercased()
+                let rawSelector = (upperSiteToken == "1" || upperSiteToken == "TRUE" || upperSiteToken == "YES" || upperSiteToken == "EXTREME")
+                    ? (env["FLIGHTDECK_PERF_BENCH_SITE"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "KEWR")
+                    : siteToken
+                return (resolveSite(rawSelector), profile)
+            }
+
+            private static func resolveSite(_ rawSelector: String) -> PerfBenchSite {
+                switch rawSelector.uppercased() {
+                case "1", "KEWR", "NYC", "EWR":
+                    return PerfBenchSite(name: "KEWR", latitude: 40.70, longitude: -74.15, elevationMeters: 6.0)
+                case "KASE", "ASE", "ASPEN":
+                    return PerfBenchSite(name: "KASE", latitude: 39.2232, longitude: -106.8688, elevationMeters: 2384.0)
+                case "KTEX", "TEX", "TELLURIDE":
+                    return PerfBenchSite(name: "KTEX", latitude: 37.9538, longitude: -107.9085, elevationMeters: 2765.0)
+                case "KTRK", "TRK", "TRUCKEE":
+                    return PerfBenchSite(name: "KTRK", latitude: 39.3200, longitude: -120.1396, elevationMeters: 1798.0)
+                case "KJAC", "JAC", "JACKSON":
+                    return PerfBenchSite(name: "KJAC", latitude: 43.6073, longitude: -110.7377, elevationMeters: 1966.0)
+                case "KSEA", "SEA", "SEATTLE":
+                    return PerfBenchSite(name: "KSEA", latitude: 47.4502, longitude: -122.3088, elevationMeters: 132.0)
+                case "KLAX", "LAX":
+                    return PerfBenchSite(name: "KLAX", latitude: 33.9425, longitude: -118.4081, elevationMeters: 38.0)
+                case "VQPR", "PBH", "PARO":
+                    return PerfBenchSite(name: "VQPR", latitude: 27.4032, longitude: 89.4246, elevationMeters: 2235.0)
+                case "VNLK", "LUA", "LUKLA":
+                    return PerfBenchSite(name: "VNLK", latitude: 27.6869, longitude: 86.7314, elevationMeters: 2845.0)
+                case "LOWI", "INN", "INNSBRUCK":
+                    return PerfBenchSite(name: "LOWI", latitude: 47.2602, longitude: 11.3440, elevationMeters: 581.0)
+                case "ZULS", "LXA", "LHASA":
+                    return PerfBenchSite(name: "ZULS", latitude: 29.2978, longitude: 90.9119, elevationMeters: 3570.0)
+                case "ZUNZ", "LZY", "NYINGCHI":
+                    return PerfBenchSite(name: "ZUNZ", latitude: 29.3033, longitude: 94.3353, elevationMeters: 2949.0)
+                case "VNKT", "KTM", "KATHMANDU":
+                    return PerfBenchSite(name: "VNKT", latitude: 27.6966, longitude: 85.3591, elevationMeters: 1338.0)
+                case "LSZS", "SMV", "SAMEDAN":
+                    return PerfBenchSite(name: "LSZS", latitude: 46.5341, longitude: 9.8841, elevationMeters: 1707.0)
+                default:
+                    let parts = rawSelector.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                    if (2...3).contains(parts.count),
+                       let lat = Double(parts[0]), lat.isFinite, (-89.0...89.0).contains(lat),
+                       let lon = Double(parts[1]), lon.isFinite, (-180.0...180.0).contains(lon) {
+                        let elev = (parts.count == 3 ? Double(parts[2]) : nil) ?? 0.0
+                        return PerfBenchSite(
+                            name: String(format: "%.3f,%.3f", lat, lon),
+                            latitude: lat,
+                            longitude: lon,
+                            elevationMeters: elev.isFinite ? elev : 0.0
+                        )
+                    }
+                    return PerfBenchSite(name: "KEWR", latitude: 40.70, longitude: -74.15, elevationMeters: 6.0)
+                }
+            }
+        }
+
         private let perfTraceEnabled: Bool = true
-        private let perfBenchEnabled: Bool = ProcessInfo.processInfo.environment["FLIGHTDECK_PERF_BENCH"] == "1"
+        private let perfBenchConfig: (site: PerfBenchSite, profile: PerfBenchProfile)? = PerfBenchSite.parseEnvironment()
+        private var perfBenchSite: PerfBenchSite? { perfBenchConfig?.site }
+        private var perfBenchProfile: PerfBenchProfile { perfBenchConfig?.profile ?? .standard }
+        private var perfBenchEnabled: Bool { perfBenchConfig != nil }
         private var perfTraceFrameCounter: UInt32 = 0
         private var perfBenchMapInitMediaTime: CFTimeInterval = -1.0
         private var perfBenchSetupDone: Bool = false
         private var perfBenchStartMediaTime: CFTimeInterval = -1.0
         private var perfBenchLastStepMediaTime: CFTimeInterval = -1.0
         private var perfBenchFinished: Bool = false
+        private var perfBenchMinZoom: Double = 99.0
+        private var perfBenchMaxZoom: Double = 0.0
+        private var perfBenchMaxPitchDeg: Double = 0.0
+        private var perfBenchActiveFrames: UInt32 = 0
         private var isPerfBenchGesture: Bool = false {
             didSet {
                 if oldValue && !isPerfBenchGesture {
@@ -2623,7 +2728,7 @@ struct MaplibreMetalView: UIViewRepresentable {
         }
 
         private static func resetPerfFiles() {
-            for name in ["perf_trace_latest.json", "perf_trace_chunks.jsonl", "perf_hitches.jsonl"] {
+            for name in ["perf_trace_latest.json", "perf_trace_chunks.jsonl", "perf_hitches.jsonl", "perf_bench_summary.json"] {
                 if let url = perfDocumentsUrl(name) {
                     try? FileManager.default.removeItem(at: url)
                 }
@@ -2692,6 +2797,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                 let hitchObj: [String: Any] = [
                     "t": nowMedia,
                     "frame": hostFrame,
+                    "bench_site": perfBenchSite?.name ?? "manual",
+                    "bench_profile": perfBenchProfile.rawValue,
                     "rendered": renderedMapFrame,
                     "zoom": curOrbHitch.zoom,
                     "pitch": curOrbHitch.pitchDeg,
@@ -2777,13 +2884,19 @@ struct MaplibreMetalView: UIViewRepresentable {
                 if parent.layers != heavy {
                     parent.layers = heavy
                 }
-                liveOrbit = OrbitCameraState(
+                let benchSite = perfBenchSite ?? PerfBenchSite(
+                    name: "KEWR",
                     latitude: 40.70,
                     longitude: -74.15,
+                    elevationMeters: 6.0
+                )
+                liveOrbit = OrbitCameraState(
+                    latitude: benchSite.latitude,
+                    longitude: benchSite.longitude,
                     zoom: 5.0,
                     pitchDeg: 0.0,
                     bearingDeg: 0.0,
-                    centerElevationMeters: 0.0,
+                    centerElevationMeters: benchSite.elevationMeters,
                     globePose: nil
                 )
                 syncLiveOrbitToBinding(force: false, nowMedia: nowMedia)
@@ -2797,7 +2910,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 return
             }
             let elapsed = nowMedia - perfBenchStartMediaTime
-            if elapsed >= 15.0 {
+            if elapsed >= perfBenchProfile.durationSeconds {
                 perfBenchFinished = true
                 isPerfBenchGesture = false
                 forceFlushPerfBenchTrace(mapPtr: mapPtr)
@@ -2814,42 +2927,48 @@ struct MaplibreMetalView: UIViewRepresentable {
             perfBenchLastStepMediaTime = nowMedia
             let cx = Double(max(view.bounds.width, 320.0)) * 0.5
             let cy = Double(max(view.bounds.height, 240.0)) * 0.5
+            switch perfBenchProfile {
+            case .standard:
+                stepStandardPerfBench(elapsed: elapsed, dt: dt, cx: cx, cy: cy, mapPtr: mapPtr)
+            case .extreme:
+                stepExtremePerfBench(elapsed: elapsed, dt: dt, cx: cx, cy: cy, mapPtr: mapPtr)
+            }
+            perfBenchActiveFrames &+= 1
+            perfBenchMinZoom = min(perfBenchMinZoom, activeOrbit.zoom)
+            perfBenchMaxZoom = max(perfBenchMaxZoom, activeOrbit.zoom)
+            perfBenchMaxPitchDeg = max(perfBenchMaxPitchDeg, activeOrbit.pitchDeg)
+            noteInteractiveActivity()
+        }
+
+        private func stepStandardPerfBench(
+            elapsed: Double,
+            dt: Double,
+            cx: Double,
+            cy: Double,
+            mapPtr: OpaquePointer
+        ) {
             let maxPitch = Self.maxAllowedPitch(forEquatorialZoom: activeOrbit.equatorialZoom)
             var outPose = MaplibreVisionOSGlobePose()
             if elapsed < 3.0 {
-                // Phase A: Fast zoom-in (z5.0 -> z11.5) over NYC/NJ Class B & airports.
                 let stepScale = pow(2.0, (6.5 / 3.0) * dt)
                 if maplibre_visionos_zoom_globe(mapPtr, cx, cy, stepScale, 0.5, 18.0, maxPitch, false, &outPose) {
                     applyGlobePose(outPose, forceZeroBearing: false)
                 }
             } else if elapsed < 6.0 {
-                // Phase B: Rapid multi-direction pan across densely labelled airspace & Sectional sheets.
                 let t = elapsed - 3.0
-                let dx = cos(t * 4.5) * 900.0 * dt
-                let dy = sin(t * 3.2) * 750.0 * dt
-                var lat = 0.0
-                var lon = 0.0
-                var elev = 0.0
-                let anchored = maplibre_visionos_screen_to_ground(mapPtr, cx, cy, &lat, &lon, &elev)
-                var held = false
-                if maplibre_visionos_pan_globe(mapPtr, anchored, lat, lon, elev, cx, cy, cx + dx, cy + dy, false, anchored, &outPose, &held) {
-                    applyGlobePose(outPose, forceZeroBearing: false)
-                }
+                benchPan(mapPtr: mapPtr, cx: cx, cy: cy, dx: cos(t * 4.5) * 900.0 * dt, dy: sin(t * 3.2) * 750.0 * dt)
             } else if elapsed < 9.0 {
-                // Phase C: Rapid tilt (0° -> 72° -> 18°) + rotation stress for 3D airspace & terrain extrusion.
                 let dPitch = (elapsed < 7.5 ? 48.0 : -36.0) * dt
                 let dYaw = 55.0 * dt
                 if maplibre_visionos_orbit_globe(mapPtr, dYaw, dPitch, maxPitch, &outPose) {
                     applyGlobePose(outPose, forceZeroBearing: false)
                 }
             } else if elapsed < 12.0 {
-                // Phase D: Fast zoom-out (z11.5 -> z4.5).
                 let stepScale = pow(2.0, (-7.0 / 3.0) * dt)
                 if maplibre_visionos_zoom_globe(mapPtr, cx, cy, stepScale, 0.5, 18.0, maxPitch, false, &outPose) {
                     applyGlobePose(outPose, forceZeroBearing: false)
                 }
             } else {
-                // Phase E: Oblique high-tilt (~62°) rapid pan + zoom oscillation.
                 let pitchErr = min(max(62.0 - activeOrbit.pitchDeg, -30.0 * dt), 90.0 * dt)
                 if abs(pitchErr) > 1e-4, maplibre_visionos_orbit_globe(mapPtr, 25.0 * dt, pitchErr, maxPitch, &outPose) {
                     applyGlobePose(outPose, forceZeroBearing: false)
@@ -2859,21 +2978,125 @@ struct MaplibreMetalView: UIViewRepresentable {
                 if maplibre_visionos_zoom_globe(mapPtr, cx, cy, stepScale, 0.5, 18.0, maxPitch, false, &outPose) {
                     applyGlobePose(outPose, forceZeroBearing: false)
                 }
-                var lat = 0.0
-                var lon = 0.0
-                var elev = 0.0
-                let anchored = maplibre_visionos_screen_to_ground(mapPtr, cx, cy, &lat, &lon, &elev)
-                var held = false
-                if maplibre_visionos_pan_globe(mapPtr, anchored, lat, lon, elev, cx, cy, cx + 450.0 * dt, cy - 220.0 * dt, false, anchored, &outPose, &held) {
+                benchPan(mapPtr: mapPtr, cx: cx, cy: cy, dx: 450.0 * dt, dy: -220.0 * dt)
+            }
+        }
+
+        private func stepExtremePerfBench(
+            elapsed: Double,
+            dt: Double,
+            cx: Double,
+            cy: Double,
+            mapPtr: OpaquePointer
+        ) {
+            var outPose = MaplibreVisionOSGlobePose()
+            if elapsed < 2.5 {
+                benchZoomToward(mapPtr: mapPtr, cx: cx, cy: cy, targetZoom: 14.2, maxRateZPerSec: 6.5, dt: dt)
+                let maxPitch = Self.maxAllowedPitch(forEquatorialZoom: activeOrbit.equatorialZoom)
+                let dPitch = min(max(78.0 - activeOrbit.pitchDeg, -45.0 * dt), 42.0 * dt)
+                if maplibre_visionos_orbit_globe(mapPtr, 35.0 * dt, dPitch, maxPitch, &outPose) {
                     applyGlobePose(outPose, forceZeroBearing: false)
                 }
+            } else if elapsed < 6.0 {
+                let t = elapsed - 2.5
+                benchZoomToward(mapPtr: mapPtr, cx: cx, cy: cy, targetZoom: 14.0 + 0.5 * sin(t * 2.5), maxRateZPerSec: 3.5, dt: dt)
+                let maxPitch = Self.maxAllowedPitch(forEquatorialZoom: activeOrbit.equatorialZoom)
+                let targetPitch = min(maxPitch, 81.5) - 3.5 * (0.5 - 0.5 * cos(t * 3.0))
+                let dPitch = min(max(targetPitch - activeOrbit.pitchDeg, -40.0 * dt), 40.0 * dt)
+                if maplibre_visionos_orbit_globe(mapPtr, 150.0 * dt, dPitch, maxPitch, &outPose) {
+                    applyGlobePose(outPose, forceZeroBearing: false)
+                }
+            } else if elapsed < 9.5 {
+                let t = elapsed - 6.0
+                benchZoomToward(mapPtr: mapPtr, cx: cx, cy: cy, targetZoom: 13.6, maxRateZPerSec: 4.0, dt: dt)
+                let maxPitch = Self.maxAllowedPitch(forEquatorialZoom: activeOrbit.equatorialZoom)
+                let dPitch = min(max(78.5 - activeOrbit.pitchDeg, -45.0 * dt), 45.0 * dt)
+                if maplibre_visionos_orbit_globe(mapPtr, 95.0 * dt, dPitch, maxPitch, &outPose) {
+                    applyGlobePose(outPose, forceZeroBearing: false)
+                }
+                benchPan(mapPtr: mapPtr, cx: cx, cy: cy, dx: cos(t * 3.8) * 1800.0 * dt, dy: sin(t * 2.7) * 1400.0 * dt)
+            } else if elapsed < 12.5 {
+                let targetZoom = elapsed < 11.0 ? 6.0 : 14.5
+                let rate = elapsed < 11.0 ? 6.0 : 6.5
+                benchZoomToward(mapPtr: mapPtr, cx: cx, cy: cy, targetZoom: targetZoom, maxRateZPerSec: rate, dt: dt)
+                let maxPitch = Self.maxAllowedPitch(forEquatorialZoom: activeOrbit.equatorialZoom)
+                let dPitch = min(max(76.0 - activeOrbit.pitchDeg, -60.0 * dt), 60.0 * dt)
+                if maplibre_visionos_orbit_globe(mapPtr, 110.0 * dt, dPitch, maxPitch, &outPose) {
+                    applyGlobePose(outPose, forceZeroBearing: false)
+                }
+            } else if elapsed < 15.5 {
+                let t = elapsed - 12.5
+                benchZoomToward(mapPtr: mapPtr, cx: cx, cy: cy, targetZoom: 12.5, maxRateZPerSec: 5.0, dt: dt)
+                let maxPitch = Self.maxAllowedPitch(forEquatorialZoom: activeOrbit.equatorialZoom)
+                let targetPitch = sin(t * 3.5) >= 0.0 ? min(maxPitch, 81.5) : 18.0
+                let dPitch = min(max(targetPitch - activeOrbit.pitchDeg, -120.0 * dt), 120.0 * dt)
+                if maplibre_visionos_orbit_globe(mapPtr, 140.0 * dt, dPitch, maxPitch, &outPose) {
+                    applyGlobePose(outPose, forceZeroBearing: false)
+                }
+                benchPan(mapPtr: mapPtr, cx: cx, cy: cy, dx: cos(t * 5.2) * 2200.0 * dt, dy: sin(t * 4.1) * 1700.0 * dt)
+            } else {
+                benchZoomToward(mapPtr: mapPtr, cx: cx, cy: cy, targetZoom: 15.2, maxRateZPerSec: 6.0, dt: dt)
+                let maxPitch = Self.maxAllowedPitch(forEquatorialZoom: activeOrbit.equatorialZoom)
+                let dPitch = min(max(min(maxPitch, 81.5) - activeOrbit.pitchDeg, -55.0 * dt), 55.0 * dt)
+                if maplibre_visionos_orbit_globe(mapPtr, 80.0 * dt, dPitch, maxPitch, &outPose) {
+                    applyGlobePose(outPose, forceZeroBearing: false)
+                }
+                benchPan(mapPtr: mapPtr, cx: cx, cy: cy, dx: 1400.0 * dt, dy: -750.0 * dt)
             }
-            noteInteractiveActivity()
+        }
+
+        private func benchZoomToward(
+            mapPtr: OpaquePointer,
+            cx: Double,
+            cy: Double,
+            targetZoom: Double,
+            maxRateZPerSec: Double,
+            dt: Double
+        ) {
+            let dz = min(max(targetZoom - activeOrbit.zoom, -maxRateZPerSec * dt), maxRateZPerSec * dt)
+            guard abs(dz) > 1e-4 else { return }
+            let stepScale = pow(2.0, dz)
+            let maxPitch = Self.maxAllowedPitch(forEquatorialZoom: activeOrbit.equatorialZoom)
+            var outPose = MaplibreVisionOSGlobePose()
+            if maplibre_visionos_zoom_globe(mapPtr, cx, cy, stepScale, 0.5, 18.0, maxPitch, false, &outPose) {
+                applyGlobePose(outPose, forceZeroBearing: false)
+            }
+        }
+
+        private func benchPan(
+            mapPtr: OpaquePointer,
+            cx: Double,
+            cy: Double,
+            dx: Double,
+            dy: Double
+        ) {
+            var lat = 0.0
+            var lon = 0.0
+            var elev = 0.0
+            let anchored = maplibre_visionos_screen_to_ground(mapPtr, cx, cy, &lat, &lon, &elev)
+            var outPose = MaplibreVisionOSGlobePose()
+            var held = false
+            if maplibre_visionos_pan_globe(mapPtr, anchored, lat, lon, elev, cx, cy, cx + dx, cy + dy, false, anchored, &outPose, &held) {
+                applyGlobePose(outPose, forceZeroBearing: false)
+            }
         }
 
         private func forceFlushPerfBenchTrace(mapPtr: OpaquePointer) {
+            let summaryObj: [String: Any] = [
+                "bench_site": perfBenchSite?.name ?? "KEWR",
+                "bench_profile": perfBenchProfile.rawValue,
+                "min_zoom": perfBenchMinZoom < 90.0 ? perfBenchMinZoom : activeOrbit.zoom,
+                "max_zoom": max(perfBenchMaxZoom, activeOrbit.zoom),
+                "max_pitch_deg": max(perfBenchMaxPitchDeg, activeOrbit.pitchDeg),
+                "duration_s": perfBenchProfile.durationSeconds,
+                "bench_frames": perfBenchActiveFrames,
+            ]
             exportPerfTraceIfDue(mapPtr: mapPtr, force: true)
             Self.perfWriteQueue.async {
+                if let url = Self.perfDocumentsUrl("perf_bench_summary.json"),
+                   let data = try? JSONSerialization.data(withJSONObject: summaryObj, options: [.prettyPrinted, .sortedKeys]) {
+                    try? data.write(to: url, options: .atomic)
+                }
                 NSLog("[FlightDeckPerfBench] FLIGHTDECK_PERF_BENCH_DONE")
             }
         }

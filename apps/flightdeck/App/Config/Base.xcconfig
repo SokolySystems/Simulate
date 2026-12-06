@@ -12,7 +12,9 @@ FLIGHTDECK_CHART_PACK_EXCLUDES_YES =
 FLIGHTDECK_CHART_PACK_EXCLUDES_NO = vfr_sectional.pmtiles vfr_terminal.pmtiles ifr_low.pmtiles ifr_high.pmtiles
 EXCLUDED_SOURCE_FILE_NAMES = $(inherited) $(FLIGHTDECK_CHART_PACK_EXCLUDES_$(FLIGHTDECK_BUNDLE_CHART_PACKS))
 
-// Dev-only frame profiler & synthetic gesture benchmark (`FLIGHTDECK_PERF_TRACE` / `FLIGHTDECK_PERF_BENCH`).
+// Dev-only frame profiler & synthetic gesture benchmark (`FLIGHTDECK_PERF_TRACE` / `FLIGHTDECK_PERF_BENCH=<SITE>[:extreme]`).
+// Presets: KEWR, KASE, KTEX, KTRK, KJAC, KSEA, KLAX, VQPR, VNLK, LOWI, ZULS, ZUNZ, VNKT, LSZS, or `lat,lon[,elev_m]`.
+// Optional `:extreme` (or `FLIGHTDECK_PERF_BENCH_PROFILE=extreme`) runs low-altitude ~81.5° pitch high-speed stress.
 // Disabled by default so production Release builds compile zero tracing or benchmark code.
 // Toggle with `FLIGHTDECK_PERF_TRACE_ENABLED = YES` in Local.xcconfig or via xcodebuild args
 // (pair with `cargo build --features perf-trace` in apple/visionos for Rust FrameTrace spans).
