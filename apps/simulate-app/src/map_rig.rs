@@ -399,6 +399,7 @@ impl MapLibreRig {
             aircraft::window_camera_role(mode, self.ownship_visual)
         };
         let polar_runway = input.supervisor.active_landing_runway(input.profile);
+        self.truth.set_weather_runway(polar_runway.as_ref());
         self.truth.render_frame_slots(
             TruthSceneFrame {
                 timestamp: sim_dur,

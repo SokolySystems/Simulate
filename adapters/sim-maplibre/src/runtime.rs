@@ -39,7 +39,7 @@ mod svs_dem;
 mod tile_json;
 mod truth;
 
-pub use crate::weather_pass::WEATHER_SCENE_PASS;
+pub use crate::weather_pass::{WEATHER_COCKPIT_PASS, WEATHER_SCENE_PASS, WEATHER_WORLD_PASS};
 pub use instrument_map::{
     ChartCameraSpec, ChartFrameOutcome, ConformalMapFrame, InstrumentMapMode, InstrumentMapSpec,
     InstrumentMapSurface,

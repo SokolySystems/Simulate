@@ -256,12 +256,9 @@ impl FlightApp {
         is_cockpit_view: bool,
     ) {
         let exposures = self.flight.drain_sensor_exposures();
-        let sky = self.sky.evaluate_for_view(
-            &self.flight,
-            camera.pose.position_ecef,
-            wall_clock_utc_s(),
-            is_cockpit_view,
-        );
+        let sky =
+            self.sky
+                .evaluate_for_camera(&self.flight, camera, wall_clock_utc_s(), is_cockpit_view);
         let environment = sky.environment;
         if let Some(rig) = self.cockpit_rig.as_mut()
             && page_map_frame(

@@ -178,7 +178,7 @@ pub(super) fn build_truth_scene(
         TruthSceneConfig {
             otw_size,
             stereo_otw: false,
-            otw_depth_readout: false,
+            otw_depth_readout: true,
             sensor_size: if handheld {
                 [64, 64]
             } else {

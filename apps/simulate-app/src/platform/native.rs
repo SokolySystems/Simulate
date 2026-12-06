@@ -8,7 +8,8 @@ use winit::window::{Window, WindowAttributes};
 
 use crate::app::{AppEvent, FlightApp, GpuReady};
 use crate::gallery;
-use crate::weather_rig::{StartupCliAction, icing_cases_help, parse_startup_args};
+use crate::weather_rig::{StartupCliAction, parse_startup_args};
+use crate::weather_showcase;
 
 /// Whether the host browser should use handheld budgets and controls (always `false` natively).
 #[must_use]
@@ -25,7 +26,7 @@ pub fn run() -> ExitCode {
             }),
         )
         .init();
-    if let Some(dir) = parse_gallery_arg() {
+    if let Some(dir) = parse_flag_path("--render-gallery") {
         return match gallery::render_gallery(&dir) {
             Ok(count) => {
                 info!(count, dir = %dir.display(), "rendered headless screenshot gallery");
@@ -37,18 +38,29 @@ pub fn run() -> ExitCode {
             }
         };
     }
+    if let Some(dir) = parse_flag_path("--render-weather-showcase") {
+        return match weather_showcase::render_weather_showcase(&dir) {
+            Ok(count) => {
+                info!(count, dir = %dir.display(), "rendered headless weather showcase");
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                error!(error = %err, source = ?std::error::Error::source(&err), "weather showcase render failed");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let startup_weather = match parse_startup_args(std::env::args().skip(1)) {
-        Ok(StartupCliAction::ListIcingCases) => {
-            if let Err(err) = std::io::Write::write_all(
-                &mut std::io::stdout().lock(),
-                icing_cases_help().as_bytes(),
-            ) {
+        Ok(StartupCliAction::ListCases(help)) => {
+            if let Err(err) =
+                std::io::Write::write_all(&mut std::io::stdout().lock(), help.as_bytes())
+            {
                 error!("{err}");
                 return ExitCode::FAILURE;
             }
             return ExitCode::SUCCESS;
         }
-        Ok(StartupCliAction::Run(cfg)) => cfg,
+        Ok(StartupCliAction::Run(cfg)) => cfg.map(|boxed| *boxed),
         Err(msg) => {
             error!("{msg}");
             return ExitCode::FAILURE;
@@ -144,10 +156,10 @@ pub fn spawn_renderer(window: Arc<Window>, proxy: EventLoopProxy<AppEvent>, _hos
     }
 }
 
-fn parse_gallery_arg() -> Option<PathBuf> {
+fn parse_flag_path(flag: &str) -> Option<PathBuf> {
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
-        if arg == "--render-gallery" {
+        if arg == flag {
             return args.next().map(PathBuf::from);
         }
     }

@@ -98,6 +98,14 @@ impl SkyRig {
         self.mode
     }
 
+    /// Sets the active time mode, invalidating cached ephemeris when it changes.
+    pub fn set_mode(&mut self, mode: SkyTimeMode) {
+        if self.mode != mode {
+            self.mode = mode;
+            self.cached = None;
+        }
+    }
+
     /// Cycles the time mode (`Auto → Live UTC → Dawn → Noon → Dusk → Night`).
     pub fn cycle(&mut self, step: Step) -> SkyTimeMode {
         self.mode = match step {
@@ -117,6 +125,25 @@ impl SkyRig {
         live_wall_utc_s: f64,
     ) -> SkyFrame<'_> {
         self.evaluate_for_view(flight, observer_fixed_m, live_wall_utc_s, false)
+    }
+
+    /// Evaluates sky and volumetric weather using `camera`'s exact pose and camera-relative airflow.
+    pub fn evaluate_for_camera(
+        &mut self,
+        flight: &Flight,
+        camera: &sim_render::Camera,
+        live_wall_utc_s: f64,
+        is_cockpit_view: bool,
+    ) -> SkyFrame<'_> {
+        let mut sky = self.evaluate_for_view(
+            flight,
+            camera.pose.position_ecef,
+            live_wall_utc_s,
+            is_cockpit_view,
+        );
+        let wx = flight.weather_render_frame_for_camera(camera, is_cockpit_view);
+        sky.environment = attach_weather_frame(sky.environment, wx);
+        sky
     }
 
     /// Evaluates the sky and volumetric weather over `observer_fixed_m`, enabling cockpit
@@ -260,12 +287,19 @@ pub fn wall_clock_utc_s() -> f64 {
 }
 
 fn attach_weather(
-    mut env: EnvironmentFrame,
+    env: EnvironmentFrame,
     flight: &Flight,
     observer_fixed_m: DVec3,
     is_cockpit_view: bool,
 ) -> EnvironmentFrame {
     let wx = flight.weather_render_frame(observer_fixed_m, is_cockpit_view);
+    attach_weather_frame(env, wx)
+}
+
+fn attach_weather_frame(
+    mut env: EnvironmentFrame,
+    wx: sim_render::WeatherRenderFrame,
+) -> EnvironmentFrame {
     env.weather = wx;
     if !wx.is_clear() && wx.visibility_m < 45_000.0 {
         env.fog = Fog {

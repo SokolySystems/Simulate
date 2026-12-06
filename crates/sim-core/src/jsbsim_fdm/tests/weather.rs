@@ -58,6 +58,7 @@ fn hot_high_density_altitude_and_icing_degrade_climb_and_stall_margin() {
         pitot_blockage: 0.0,
         static_blockage: 0.0,
         windshield_frost: 0.4,
+        ..IcingEffects::NONE
     };
 
     let full_climb = ControlInputs {
