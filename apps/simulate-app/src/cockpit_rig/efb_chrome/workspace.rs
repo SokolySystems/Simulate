@@ -27,20 +27,46 @@ impl EfbChrome {
         surface: &WorldSurfaceHandle,
     ) {
         if self.map == [0.0; 4] {
+            if self.mode == EfbDisplayMode::CompactCorner
+                && let Some(first) = self.buttons.first()
+            {
+                let [fx, fy, _, fh] = first.rect;
+                let ap_on = ws.autopilot.is_engaged();
+                self.buttons.push(EfbButton {
+                    command: EfbCommand::Plan(EfbPlanAction::ToggleAutopilot),
+                    rect: [fx - 74.0, fy, 70.0, fh],
+                    label: if ap_on { ws.autopilot.phase().badge() } else { "AP NAV" }.to_owned(),
+                    active: ap_on,
+                    tone: if ap_on { EfbButtonTone::Emerald } else { EfbButtonTone::Standard },
+                });
+            }
             return;
         }
         match self.mode {
             EfbDisplayMode::CompactCorner => {
-                if let Some(glance) = ws.glance_pill_text(own_deg, ground_speed_kt) {
-                    let [mx, my, mw, _] = self.map;
+                let [mx, my, mw, _] = self.map;
+                let ap_on = ws.autopilot.is_engaged();
+                self.buttons.push(EfbButton {
+                    command: EfbCommand::Plan(EfbPlanAction::ToggleAutopilot),
+                    rect: [mx + 6.0, my + 6.0, 68.0, 18.0],
+                    label: if ap_on { ws.autopilot.phase().badge() } else { "AP NAV" }.to_owned(),
+                    active: ap_on,
+                    tone: if ap_on { EfbButtonTone::Emerald } else { EfbButtonTone::Standard },
+                });
+                let pill_text = ws.glance_pill_text(own_deg, ground_speed_kt).or_else(|| {
+                    (ws.status_banner.starts_with("PANEL ROUTE")
+                        || ws.status_banner.starts_with("EFB PANEL CONNECTED"))
+                    .then(|| ws.status_banner.clone())
+                });
+                if let Some(glance) = pill_text {
                     let pill_h = 18.0;
                     self.panels.push(EfbPanel {
-                        rect: [mx, my + 26.0, mw, pill_h],
+                        rect: [mx, my + 28.0, mw, pill_h],
                         fill: Palette::PANEL,
                         edge: None,
                     });
                     self.labels.push(EfbLabel {
-                        at: [mx + 5.0, my + 26.0 + pill_h * 0.5],
+                        at: [mx + 5.0, my + 28.0 + pill_h * 0.5],
                         size: 7.8,
                         color: Palette::READOUT,
                         text: glance,

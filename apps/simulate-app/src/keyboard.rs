@@ -78,6 +78,8 @@ pub enum CockpitAction {
     SyncBaroQnh,
     /// `` ` ``: toggle all aircraft anti-ice systems (pitot heat, carb heat, de-ice).
     ToggleAntiIce,
+    /// `9`: toggle EFB lateral/vertical autopilot guidance (`AP NAV` / `AP OFF`).
+    ToggleAutopilot,
 }
 
 /// What a number key picks: a scripted scenario (`1`–`8`), or `None` (`0`) for free flight.
@@ -144,6 +146,7 @@ pub fn cockpit_action(event: &KeyEvent) -> Option<CockpitAction> {
         KeyCode::Semicolon => Some(CockpitAction::CycleWeatherPreset),
         KeyCode::Quote => Some(CockpitAction::SyncBaroQnh),
         KeyCode::Backquote => Some(CockpitAction::ToggleAntiIce),
+        KeyCode::Digit9 => Some(CockpitAction::ToggleAutopilot),
         _ => None,
     }
 }
@@ -213,7 +216,8 @@ pub fn apply_aircraft_system_action(action: CockpitAction, flight: &mut Flight) 
         | CockpitAction::BaroStd
         | CockpitAction::CycleWeatherPreset
         | CockpitAction::SyncBaroQnh
-        | CockpitAction::ToggleAntiIce => {}
+        | CockpitAction::ToggleAntiIce
+        | CockpitAction::ToggleAutopilot => {}
     });
 }
 

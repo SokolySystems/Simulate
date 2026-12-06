@@ -7,8 +7,8 @@
 mod codec;
 
 pub use codec::{
-    encode_ahrs_frame, encode_gdl90_frame, encode_geo_altitude_frame, encode_heartbeat_frame,
-    encode_participant_frame,
+    encode_ahrs_frame, encode_foreflight_id_frame, encode_gdl90_frame, encode_geo_altitude_frame,
+    encode_heartbeat_frame, encode_participant_frame,
 };
 
 use crate::error::FlightDeckError;

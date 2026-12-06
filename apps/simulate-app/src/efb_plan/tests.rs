@@ -383,3 +383,70 @@ fn route_leg_split_and_airport_tap_insert_at_expected_positions() {
     assert_eq!(ws.tokens.len(), 4);
     assert!(ws.tokens.iter().any(|t| t.ident() == "KTEB"));
 }
+
+#[test]
+fn panel_route_lnav_and_alt_hold_fly_c172_closed_loop() {
+    use super::navlog::distance_and_bearing_nm;
+    use sim_flightdeck::RouteWaypoint;
+
+    let (catalog, surface) = seeded_catalog_and_surface();
+    let mut flight = Flight::with_surface(surface.clone())
+        .unwrap_or_else(|e| unreachable_in_test(&e.to_string()));
+    flight.set_sensor_realism(SensorRealism::Ideal);
+    flight
+        .spawn_delaware()
+        .unwrap_or_else(|e| unreachable_in_test(&e.to_string()));
+
+    let start_geo = ecef_to_geodetic(flight.estimated_vehicle_state().position_ecef);
+    let (s_lat, s_lon, start_alt_m) = (start_geo.lat_deg(), start_geo.lon_deg(), start_geo.height_m);
+    let (t_lat, t_lon) = (s_lat + 0.12, s_lon - 0.14);
+    let route = vec![
+        RouteWaypoint { ident: "ORIG".to_owned(), latitude_deg: s_lat, longitude_deg: s_lon, has_coords: true, altitude_constraint: None },
+        RouteWaypoint { ident: "TGT1".to_owned(), latitude_deg: t_lat, longitude_deg: t_lon, has_coords: true, altitude_constraint: None },
+        RouteWaypoint { ident: "DEST".to_owned(), latitude_deg: s_lat + 0.24, longitude_deg: s_lon - 0.10, has_coords: true, altitude_constraint: None },
+    ];
+    let mut ws = EfbWorkspace::default();
+    assert!(ws.apply_panel_route(&route, &catalog, true));
+    let start_dist = distance_and_bearing_nm([s_lat, s_lon], [t_lat, t_lon]).0;
+
+    let dt_s = 1.0 / 60.0;
+    for _ in 0..(45 * 60) {
+        let est = flight.estimated_vehicle_state();
+        let art = flight.articulation();
+        let geo = ecef_to_geodetic(est.position_ecef);
+        ws.update_sequencing([geo.lat_deg(), geo.lon_deg()]);
+        let undul = surface.geoid_undulation_m(geo.lat_rad, geo.lon_rad);
+        let out = ws.autopilot.step(&est, &art, &ws.tokens, ws.progress, None, undul, dt_s)
+            .unwrap_or_else(|| unreachable_in_test("missing AP output"));
+        assert!((geo.height_m - start_alt_m).abs() < 35.0, "alt drift: {:.1} m", geo.height_m - start_alt_m);
+        flight.update_system_controls(|sys| { sys.flaps_norm = out.flaps_norm; });
+        assert!(flight.advance_by(dt_s, out.controls, SimTimeScale::RealTime).is_ok());
+    }
+    let end_geo = ecef_to_geodetic(flight.vehicle_state().position_ecef);
+    let end_dist = distance_and_bearing_nm([end_geo.lat_deg(), end_geo.lon_deg()], [t_lat, t_lon]).0;
+    assert!(start_dist - end_dist > 0.6, "expected >0.6 NM progress toward TGT1, got {:.2} NM", start_dist - end_dist);
+}
+
+#[test]
+fn single_waypoint_panel_direct_to_guides_and_completes() {
+    use super::navlog::{active_leg_summary, sequence_progress};
+    use sim_flightdeck::RouteWaypoint;
+
+    let (catalog, surface) = seeded_catalog_and_surface();
+    let mut flight = Flight::with_surface(surface.clone())
+        .unwrap_or_else(|e| unreachable_in_test(&e.to_string()));
+    flight.spawn_delaware().unwrap_or_else(|e| unreachable_in_test(&e.to_string()));
+
+    let start_geo = ecef_to_geodetic(flight.estimated_vehicle_state().position_ecef);
+    let (t_lat, t_lon) = (start_geo.lat_deg(), start_geo.lon_deg() + 0.02);
+    let mut ws = EfbWorkspace::default();
+    let route = vec![RouteWaypoint { ident: "N51".to_owned(), latitude_deg: t_lat, longitude_deg: t_lon, has_coords: true, altitude_constraint: None }];
+    assert!(ws.apply_panel_route(&route, &catalog, true));
+    assert_eq!(ws.export_panel_route().0.waypoints.len(), 1);
+    assert!(active_leg_summary(&ws.tokens, ws.progress, [start_geo.lat_deg(), start_geo.lon_deg()], 105.0).is_some());
+
+    let est = flight.estimated_vehicle_state();
+    let art = flight.articulation();
+    assert!(ws.autopilot.step(&est, &art, &ws.tokens, ws.progress, None, -32.0, 1.0 / 60.0).is_some());
+    assert!(sequence_progress(&ws.tokens, ws.progress, [t_lat, t_lon]).complete);
+}
