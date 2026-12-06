@@ -212,3 +212,65 @@ fn stateful_rain_sim_gates_wiper_by_equipment() {
         "C172 without wiper equipment must ignore wiper clearing ({c172_clear} vs unwiped {unwiped_clear})"
     );
 }
+
+fn run_speed_sim(airspeed_m_s: f32, propwash_m_s: f32) -> WindshieldRainSim {
+    let mut frame = sample_idle_rain_frame();
+    frame.windshield.wetness = 0.94;
+    frame.windshield.propwash_m_s = propwash_m_s;
+    // In `compute_windshield_inputs`, forward TAS projects onto `+e_up` as positive `glass_airflow_tan[1]`.
+    frame.windshield.glass_airflow_tan = [0.0, airspeed_m_s * 0.78];
+    frame.windshield.reset_epoch = 99;
+    let mut sim = WindshieldRainSim::new();
+    sim.step_and_rasterize(&frame.windshield, 0.0);
+    for i in 1..24 {
+        sim.step_and_rasterize(&frame.windshield, i as f32 / 30.0);
+    }
+    sim
+}
+
+#[test]
+fn furmidge_critical_diameter_and_weber_regimes_scale_monotonically_with_speed() {
+    let idle = run_speed_sim(0.0, 2.0);
+    let breakaway = run_speed_sim(13.0, 14.0);
+    let takeoff = run_speed_sim(34.0, 36.0);
+    let climb = run_speed_sim(64.0, 38.0);
+
+    // Regime 1 breakaway: large drops depin before small pinned droplets.
+    let (pinned_d, moving_d) = breakaway.mean_pinned_and_moving_diameter_mm();
+    if pinned_d > 0.0 && moving_d > 0.0 {
+        assert!(
+            moving_d > pinned_d,
+            "Furmidge physics requires larger drops to depin first (moving={moving_d:.2}mm vs pinned={pinned_d:.2}mm)"
+        );
+    }
+
+    // Monotonic depinning, Weber number, and streamwise elongation across speed regimes.
+    let (we_idle, el_idle) = idle.mean_weber_and_elongation();
+    let (we_brk, el_brk) = breakaway.mean_weber_and_elongation();
+    let (we_to, el_to) = takeoff.mean_weber_and_elongation();
+    let (we_clm, el_clm) = climb.mean_weber_and_elongation();
+    assert!(
+        idle.depinned_fraction() < breakaway.depinned_fraction()
+            && breakaway.depinned_fraction() <= takeoff.depinned_fraction(),
+        "depinned fraction should rise with speed: idle={} breakaway={} takeoff={}",
+        idle.depinned_fraction(),
+        breakaway.depinned_fraction(),
+        takeoff.depinned_fraction()
+    );
+    assert!(
+        we_idle < we_brk && we_brk < we_to && we_to < we_clm,
+        "Weber number must increase monotonically: {we_idle:.2} < {we_brk:.2} < {we_to:.2} < {we_clm:.2}"
+    );
+    assert!(
+        el_idle < el_brk && el_brk < el_to && el_clm >= 12.5,
+        "droplet elongation must increase from idle through breakaway to high-speed streaks: {el_idle:.2} < {el_brk:.2} < {el_to:.2}, climb={el_clm:.2}"
+    );
+
+    // High-speed Regime 3 sheared water sheet channel (B = channel 2) jumps from ~0 at idle to strong at 125 kt.
+    let sheet_idle = idle.mean_channel(2, 0.2, 0.8, 0.2, 0.8);
+    let sheet_climb = climb.mean_channel(2, 0.2, 0.8, 0.2, 0.8);
+    assert!(
+        sheet_idle < 0.05 && sheet_climb > 0.45,
+        "Regime 3 sheared sheet should be near 0 at idle ({sheet_idle:.3}) and high at 125 kt ({sheet_climb:.3})"
+    );
+}
