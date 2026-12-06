@@ -29,25 +29,26 @@ Weather affects every layer of flight dynamics (`crates/sim-core/src/weather.rs`
 - **Structural, Propeller, Carburetor & Pitot/Static Icing**: Supercooled liquid water (`SLW`) and Supercooled Large Droplet (`SLD`) regimes accumulate ice as a function of LWC, droplet spectrum, ambient/ram temperature rise, and active `AntiIceControls` (`pitot_heat`, `carb_heat`, `airframe_deice`, `prop_deice`, `windshield_heat`), degrading lift/drag/propeller thrust/engine power and blocking unheated pitot/static air-data ports in `OnboardSensorBus`.
 - **Contaminated Runway Friction**: GRF/RCR states reduce tire-to-runway braking and cornering friction during takeoff and rollout.
 
-## 4. Volumetric Rendering & Windshield Effects
+## 4. Volumetric Rendering & Windshield Optics
 
-`EnvironmentFrame` (`crates/sim-render`) carries `WeatherRenderFrame` and atmospheric fog extinction straight into `adapters/sim-maplibre/src/weather_pass.rs`:
+`EnvironmentFrame` (`crates/sim-render`) carries `WeatherRenderFrame` (including `WindshieldOpticsFrame`, `StormCellVisual`, `HurricaneVisual`, and `RunwayLightingVisual`) directly into `adapters/sim-maplibre/src/weather_pass.rs`:
 
-- Multi-layer procedural volumetric cloud decks synchronized with `WeatherWorld::sample_layers`.
-- Distance fog extinction aligned with sampled horizontal visibility.
-- 3D camera-relative precipitation streaks (rain, snow, hail), sheet/bolt lightning illumination pulses, and speed-dependent windshield raindrop advection/streaking plus frost/ice accumulation.
-- Zero-cost pass bypass when the atmosphere is clear (`WeatherRenderFrame::is_clear()`).
+- **Post-`TRANSLUCENT_PASS` Two-Pass Resolved-Target Pipeline**: Because `maplibre`'s `TRANSLUCENT_PASS` draws the sky/atmosphere and discards the MSAA color buffer (`StoreOp::Discard`), both `WEATHER_WORLD_PASS` and `WEATHER_COCKPIT_PASS` execute strictly **after `TRANSLUCENT_PASS`** onto the 1x resolved color target (`samples = 1`, `depth_stencil_attachment = None`), sampling the scene depth buffer (`depth_tex`, `load_scene_depth` with `d_val <= 1e-7` sky detection and `< 2.2 m` cabin exclusion) before `DEPTH_COPY`.
+- **3D Perlin-Worley Volumetric Clouds, Supercells & Hurricane Eyewall (`world_clouds.wgsl`, `world_storms.wgsl`)**: `gpu/cloud_noise.rs` generates seamless tileable `64³` Perlin-Worley + 3-octave Worley FBM and `32³` Worley erosion + curl-warp 3D volume textures bound at `@group(2)`. Volumetric raymarchers compute 3-octave multi-scattering with dual-lobe Henyey-Greenstein silver lining, Nubis Beer-Powder edge illumination, directional 6-step sun-shadow raymarching, sky-dome + earth ground-bounce ambient, Rayleigh aerial perspective, multi-turret domain-warped cumulonimbus supercell anvils with rain shafts and lightning, and tight-shell Cat-4 stadium hurricane eyewalls surrounding a clear zenith sky.
+- **Aircraft-Accurate Stateful Windshield Optics (`rain_sim.rs`, `cockpit_windshield.wgsl`)**: Mechanical windshield wipers (`has_wiper`) and rotating **Clear View Screens** (`has_clear_view_screen`) are strictly gated per airframe via `WindshieldEquipment` (disabled on GA aircraft such as C172 and P-38G fighters; enabled on heavy transport/bomber airframes such as `tu-95ms` and `tu-160`). `WindshieldRainSim` simulates a persistent `512×320` droplet, rivulet, micro-bead, coalescence, and pooling-film field driven by `WindshieldPropulsionLayout` (`SingleNoseTractor` momentum-theory propwash + quadratic $V^2$ aerodynamic shear and helical swirl, `WingMountedProps`, or `NoneOrJet`), airspeed, bank/load-factor gravity, and engine vibration. `cockpit_windshield.wgsl` applies air-to-water Snell (`IOR = 1.333`) chromatic refraction, thin dark Total Internal Reflection meniscus outlines, sharp GGX specular highlights, film/glaze-only 16-tap Vogel-disk bokeh blur, defroster clear cones, and perimeter Voronoi dendritic frost.
+- **Zero-Cost Clear Bypass**: When `WeatherRenderFrame::is_clear()` is true, both GPU passes bypass cleanly.
+- **No Bevy Upstream Scope**: `Simulate` has zero Bevy dependencies (rendering runs on `winit` + `wgpu` + `maplibre-rs-experimental` + `sim-render`), so these shaders and contracts remain native to `sim-render`, `adapters/sim-maplibre`, and `apps/simulate-app`.
 
-## 5. Cockpit Controls & Flight Hub Weather Tab
+## 5. Cockpit Controls, Icing Presets & Weather Showcases
 
-Inside `apps/simulate-app` (`apps/simulate-app/src/weather_rig.rs`, `apps/simulate-app/src/esc_menu/view/weather_tab.rs`):
+Inside `apps/simulate-app` (`apps/simulate-app/src/weather_rig.rs`, `apps/simulate-app/src/esc_menu/view/weather_tab.rs`, and `apps/simulate-app/src/weather_rig/startup/`):
 
 - **Flight Hub (`Esc` → `6 WEATHER` or `F6`)**:
   - 10 curated presets (`CLEAR ISA`, `FAIR CUMULUS`, `HOT HUMID HAZE`, `GUSTY CROSSWIND`, `OVERCAST RAIN`, `LOW IFR FOG`, `WINTER ICING`, `THUNDER SQUALL`, `HURRICANE EYE`, `SYNTH AWC/NWP`).
-  - **Live Evolve** toggle (real-time storm advection and UTC evolution vs. frozen atmosphere) and one-click **Sync QNH**.
-  - Interactive parameter steppers for QNH, OAT, wind direction, wind speed, cloud coverage, precipitation intensity, visibility, and turbulence (`EDR`).
-  - Live METAR readout, winds aloft & dead-reckoning wind triangle, runway GRF/RCR status, ice accretion readout, and individual pitot/carb/de-ice switches.
-- **Cockpit Hotkeys**: `;` cycles weather presets, `'` synchronizes the altimeter QNH to local sea-level pressure, and `` ` `` toggles all aircraft anti-ice systems.
-- **CLI Icing Failure Startup Cases (`apps/simulate-app/src/weather_rig/startup.rs`)**:
-  - Pass `--list-icing-cases` to list built-in failure presets, or launch directly with `--icing-case <slug>` (`pitot-static-blocked`, `pitot-zero-drop`, `severe-airframe-sld`, `carb-ice-power-loss`, `icy-runway-braking`).
-  - Individual start-value flags (`--weather-preset`, `--oat-c`, `--visibility-m`, `--wing-ice-mm`, `--prop-ice`, `--carb-ice`, `--pitot-block`, `--static-block`, `--windshield-frost`, `--windshield-wetness`, `--pitot-zero`, `--on-ground`) can be combined to override any startup case directly for visual and instrument inspection.
+  - **Live Evolve** toggle, **Sync QNH**, interactive environmental steppers, live METAR readout, winds aloft & dead-reckoning triangle, runway GRF/RCR status, ice accretion readout, and anti-ice / equipment-gated wiper / Clear View switches.
+- **Cockpit Hotkeys**: `;` cycles weather presets, `'` synchronizes QNH, and `` ` `` toggles anti-ice systems.
+- **CLI Icing Failure Presets (`--icing-case <slug>`, `--list-icing-cases`)**:
+  - `pitot-static-blocked`, `pitot-zero-drop`, `severe-airframe-sld`, `carb-ice-power-loss`, `icy-runway-braking`.
+- **CLI Weather Showcases & Optical Controls (`--weather-showcase <slug>`, `--list-weather-showcases`)**:
+  - Showcases: `fair-cumulus`, `distant-thunderstorm`, `hurricane-eye`, `ifr-day-snow-approach`, `ifr-day-snow-breakout`, `ifr-night-snow-approach`, `ifr-night-breakout`.
+  - Combinable flags: `--vehicle <c172s|c172p|p38g|tu-160|tu-95ms|x500>`, `--sky-mode <auto|noon|dawn|dusk|night>`, `--wiper <off|int|slow|fast>` (ignored on airframes without wipers), `--clear-view`, `--rain-repellent`, `--render-weather-showcase <dir>`, plus direct numeric overrides (`--weather-preset`, `--oat-c`, `--visibility-m`, `--wing-ice-mm`, `--prop-ice`, `--carb-ice`, `--pitot-block`, `--static-block`, `--windshield-frost`, `--windshield-glaze`, `--windshield-wetness`, `--pitot-zero`, `--on-ground`).

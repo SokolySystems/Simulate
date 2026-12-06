@@ -406,7 +406,7 @@ fn emissive(rgb: [f32; 3], scale: f32, glow: [f32; 3], metallic: f32) -> [f32; 4
 }
 
 /// Model transform from the aircraft's USD axes into the slot's anchor ENU frame.
-pub(super) fn enu_from_aircraft(
+pub(crate) fn enu_from_aircraft(
     stamp: &ConformalFrameStamp,
     placement: &Placement3d,
 ) -> Option<DMat4> {

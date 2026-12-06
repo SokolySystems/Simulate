@@ -1,39 +1,50 @@
-//! CLI parser for `--icing-case`, `--list-icing-cases`, and direct weather/icing start values.
+//! CLI parser for `--icing-case`, `--weather-showcase`, `--sky-mode`, `--wiper`,
+//! `--clear-view`, `--rain-repellent`, and direct weather/icing start values.
 
+use sim_navigate::SkyTimeMode;
+use sim_render::WindshieldWiperMode;
 use sim_weather::{CustomWeatherParams, WeatherPreset};
 
 use super::super::render_data::baseline_custom_for_preset;
-use super::{IcingFailureCase, StartupWeatherConfig};
+use super::{IcingFailureCase, StartupWeatherConfig, WeatherShowcaseCase};
 
 /// Action derived from command-line startup weather/icing arguments.
 #[derive(Debug, Clone, PartialEq)]
 pub enum StartupCliAction {
-    /// Print all curated icing-failure cases and exit cleanly.
-    ListIcingCases,
+    /// Print all curated icing-failure and weather showcase cases and exit cleanly.
+    ListCases(String),
     /// Launch the simulator (`Some(cfg)` applies startup overrides cleanly).
-    Run(Option<StartupWeatherConfig>),
+    Run(Option<Box<StartupWeatherConfig>>),
 }
 
-/// Formats `--list-icing-cases` output for stdout.
+/// Formats `--list-icing-cases` / `--list-weather-showcases` output for stdout.
 #[must_use]
 pub fn icing_cases_help() -> String {
     let mut out = String::from("Available --icing-case startup scenarios:\n");
     for case in IcingFailureCase::ALL {
         out.push_str(&format!("  {:<22} {}\n", case.slug(), case.summary()));
     }
+    out.push_str("\nAvailable --weather-showcase startup scenarios:\n");
+    for sc in WeatherShowcaseCase::ALL {
+        out.push_str(&format!("  {:<24} {}\n", sc.slug(), sc.summary()));
+    }
     out.push_str(
-        "\nNumeric overrides (combinable with any --icing-case or --weather-preset):\n  \
+        "\nWindshield, aircraft & time-of-day flags (combinable with any preset/case/showcase):\n  \
+         --vehicle <c172s|c172p|p38g|tu-160|tu-95ms|x500>\n  \
+         --sky-mode <auto|noon|dawn|dusk|night> --wiper <off|int|slow|fast>\n  \
+         --clear-view --rain-repellent --render-weather-showcase <dir>\n\n\
+         Numeric overrides:\n  \
          --weather-preset <slug> --oat-c <C> --visibility-m <m>\n  \
          --wing-ice-mm <mm> --prop-ice <0..1> --carb-ice <0..1>\n  \
          --pitot-block <0..1> --static-block <0..1>\n  \
-         --windshield-frost <0..1> --windshield-wetness <0..1>\n  \
+         --windshield-frost <0..1> --windshield-glaze <0..1> --windshield-wetness <0..1>\n  \
          --pitot-zero --on-ground\n",
     );
     out
 }
 
 /// Parses native CLI flags into [`StartupCliAction`], ignoring unrelated app flags such as
-/// `--render-gallery <dir>`.
+/// `--render-gallery <dir>` or `--render-weather-showcase <dir>`.
 pub fn parse_startup_args<I: IntoIterator<Item = String>>(
     args: I,
 ) -> Result<StartupCliAction, String> {
@@ -41,8 +52,10 @@ pub fn parse_startup_args<I: IntoIterator<Item = String>>(
     let mut cfg: Option<StartupWeatherConfig> = None;
     while let Some(arg) = it.next() {
         match arg.as_str() {
-            "--list-icing-cases" => return Ok(StartupCliAction::ListIcingCases),
-            "--render-gallery" => {
+            "--list-icing-cases" | "--list-weather-showcases" => {
+                return Ok(StartupCliAction::ListCases(icing_cases_help()));
+            }
+            "--render-gallery" | "--render-weather-showcase" => {
                 let _ = it.next();
             }
             "--icing-case" => {
@@ -52,6 +65,13 @@ pub fn parse_startup_args<I: IntoIterator<Item = String>>(
                 })?;
                 cfg = Some(case.config());
             }
+            "--weather-showcase" => {
+                let name = it.next().ok_or("--weather-showcase requires a case name")?;
+                let sc = WeatherShowcaseCase::parse(&name).ok_or_else(|| {
+                    format!("unknown --weather-showcase '{name}'; pass --list-weather-showcases")
+                })?;
+                cfg = Some(sc.config());
+            }
             "--weather-preset" => {
                 let name = it.next().ok_or("--weather-preset requires a preset name")?;
                 let preset = parse_weather_preset(&name)?;
@@ -60,6 +80,31 @@ pub fn parse_startup_args<I: IntoIterator<Item = String>>(
                 if preset != WeatherPreset::Custom {
                     target.custom = None;
                 }
+            }
+            "--sky-mode" => {
+                let raw = it.next().ok_or("--sky-mode requires a value")?;
+                cfg.get_or_insert_with(StartupWeatherConfig::default)
+                    .sky_mode = Some(parse_sky_mode(&raw)?);
+            }
+            "--vehicle" => {
+                let raw = it.next().ok_or("--vehicle requires a vehicle id")?;
+                let vehicle = super::StartupVehicle::parse(&raw)
+                    .ok_or_else(|| format!("unknown --vehicle '{raw}'"))?;
+                cfg.get_or_insert_with(StartupWeatherConfig::default)
+                    .vehicle = Some(vehicle);
+            }
+            "--wiper" => {
+                let raw = it.next().ok_or("--wiper requires a mode")?;
+                cfg.get_or_insert_with(StartupWeatherConfig::default)
+                    .wiper_mode = parse_wiper_mode(&raw)?;
+            }
+            "--clear-view" => {
+                cfg.get_or_insert_with(StartupWeatherConfig::default)
+                    .clear_view_screen = true;
+            }
+            "--rain-repellent" => {
+                cfg.get_or_insert_with(StartupWeatherConfig::default)
+                    .rain_repellent = true;
             }
             "--pitot-zero" => {
                 cfg.get_or_insert_with(StartupWeatherConfig::default)
@@ -75,7 +120,7 @@ pub fn parse_startup_args<I: IntoIterator<Item = String>>(
             _ => {}
         }
     }
-    Ok(StartupCliAction::Run(cfg))
+    Ok(StartupCliAction::Run(cfg.map(Box::new)))
 }
 
 fn ensure_custom(cfg: &mut Option<StartupWeatherConfig>) -> &mut CustomWeatherParams {
@@ -139,6 +184,11 @@ fn apply_numeric_flag(
                 .icing_seed
                 .windshield_frost = next_f64(it)?.clamp(0.0, 1.0);
         }
+        "--windshield-glaze" => {
+            cfg.get_or_insert_with(StartupWeatherConfig::default)
+                .icing_seed
+                .windshield_glaze = next_f64(it)?.clamp(0.0, 1.0);
+        }
         "--windshield-wetness" => {
             cfg.get_or_insert_with(StartupWeatherConfig::default)
                 .windshield_wetness = (next_f64(it)? as f32).clamp(0.0, 1.0);
@@ -146,6 +196,28 @@ fn apply_numeric_flag(
         other => return Err(format!("unknown option '{other}'; try --list-icing-cases")),
     }
     Ok(())
+}
+
+fn parse_sky_mode(raw: &str) -> Result<SkyTimeMode, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "auto" => Ok(SkyTimeMode::Auto),
+        "live" | "utc" => Ok(SkyTimeMode::LiveUtc),
+        "dawn" => Ok(SkyTimeMode::Dawn),
+        "noon" | "day" => Ok(SkyTimeMode::Noon),
+        "dusk" | "sunset" => Ok(SkyTimeMode::Dusk),
+        "night" => Ok(SkyTimeMode::Night),
+        _ => Err(format!("unknown --sky-mode '{raw}'")),
+    }
+}
+
+fn parse_wiper_mode(raw: &str) -> Result<WindshieldWiperMode, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "off" => Ok(WindshieldWiperMode::Off),
+        "int" | "intermittent" => Ok(WindshieldWiperMode::Intermittent),
+        "slow" => Ok(WindshieldWiperMode::Slow),
+        "fast" | "high" => Ok(WindshieldWiperMode::Fast),
+        _ => Err(format!("unknown --wiper mode '{raw}'")),
+    }
 }
 
 fn parse_weather_preset(raw: &str) -> Result<WeatherPreset, String> {

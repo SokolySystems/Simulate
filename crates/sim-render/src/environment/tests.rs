@@ -100,6 +100,7 @@ fn a_clear_frame_has_no_fog_clouds_or_exposure_change() {
     assert_eq!(frame.cloud_layer, None);
     assert_eq!(frame.exposure, 1.0);
     assert!((frame.sun.direction_fixed.length() - 1.0).abs() < 1e-12);
+    assert!(WindshieldOpticsFrame::CLEAR.is_clear());
 }
 
 #[test]
@@ -141,4 +142,17 @@ fn weather_render_frame_clear_bypass_and_overcast_dimming() {
     assert!(!frame.weather.is_clear());
     let overcast_sky = frame.sky_linear_rgb_at(eye);
     assert!(overcast_sky[2] < clear_sky[2] * 0.6);
+
+    let mut clear = WeatherRenderFrame::CLEAR;
+    // Default C172 GA airframe has no Clear View Screen, so setting the flag leaves frame clear.
+    clear.windshield.clear_view_screen = true;
+    assert!(clear.is_clear());
+    clear.windshield.equipment = WindshieldEquipment::HEAVY_WIPER_JET;
+    assert!(!clear.is_clear());
+    clear.windshield.clear_view_screen = false;
+    clear.storm_count = 1;
+    assert!(!clear.is_clear());
+    clear.storm_count = 0;
+    clear.hurricane.active = true;
+    assert!(!clear.is_clear());
 }

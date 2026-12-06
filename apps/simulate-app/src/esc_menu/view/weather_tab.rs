@@ -212,45 +212,75 @@ fn build_anti_ice(view: &mut HubView, wx: &WeatherStatus, [x, y, rw]: [f32; 3]) 
         11.0,
         HAlign::Left,
         Palette::LABEL,
-        "AIRCRAFT ICE PROTECTION",
+        "ICE PROTECTION / WINDSHIELD OPTICS",
     );
-    let bw = (rw - 28.0).max(200.0);
-    let pitot = if wx.pitot_heat {
-        "PITOT HEAT ON"
+    let inner = (rw - 28.0).max(200.0);
+    let half = (inner - GAP) * 0.5;
+    let x2 = x + 14.0 + half + GAP;
+    let tag = |name: &str, on: bool| format!("{name} {}", if on { "ON" } else { "OFF" });
+    let wiper = if wx.has_wiper {
+        format!("WIPER {}", wx.wiper_mode.label())
     } else {
-        "PITOT HEAT OFF"
+        "WIPER N/A".to_owned()
     };
-    let carb = if wx.carb_heat {
-        "CARB HEAT / ALT AIR ON"
+    let cv_label = if !wx.has_clear_view_screen {
+        "CLEAR VIEW N/A".to_owned()
     } else {
-        "CARB HEAT / ALT AIR OFF"
+        tag("CLEAR VIEW", wx.clear_view_screen)
     };
-    let deice = if wx.airframe_deice {
-        "AIRFRAME DE-ICE ON"
-    } else {
-        "AIRFRAME DE-ICE OFF"
-    };
-    view.widget(
-        WidgetId::WeatherPitotHeat,
-        [x + 14.0, y + 36.0, bw, 34.0],
-        pitot,
-        WidgetStyle::Chip,
-        wx.pitot_heat,
-    );
-    view.widget(
-        WidgetId::WeatherCarbHeat,
-        [x + 14.0, y + 76.0, bw, 34.0],
-        carb,
-        WidgetStyle::Chip,
-        wx.carb_heat,
-    );
-    view.widget(
-        WidgetId::WeatherDeice,
-        [x + 14.0, y + 116.0, bw, 34.0],
-        deice,
-        WidgetStyle::Chip,
-        wx.airframe_deice,
-    );
+    let rows = [
+        (
+            WidgetId::WeatherPitotHeat,
+            x + 14.0,
+            y + 36.0,
+            tag("PITOT HEAT", wx.pitot_heat),
+            wx.pitot_heat,
+        ),
+        (
+            WidgetId::WeatherCarbHeat,
+            x2,
+            y + 36.0,
+            tag("CARB HEAT", wx.carb_heat),
+            wx.carb_heat,
+        ),
+        (
+            WidgetId::WeatherDeice,
+            x + 14.0,
+            y + 76.0,
+            tag("DE-ICE", wx.airframe_deice),
+            wx.airframe_deice,
+        ),
+        (
+            WidgetId::WeatherClearView,
+            x2,
+            y + 76.0,
+            cv_label,
+            wx.has_clear_view_screen && wx.clear_view_screen,
+        ),
+        (
+            WidgetId::WeatherWiper,
+            x + 14.0,
+            y + 116.0,
+            wiper,
+            wx.has_wiper && wx.wiper_mode != sim_render::WindshieldWiperMode::Off,
+        ),
+        (
+            WidgetId::WeatherRepellent,
+            x2,
+            y + 116.0,
+            tag("REPELLENT", wx.rain_repellent),
+            wx.rain_repellent,
+        ),
+    ];
+    for (id, wx_x, wy_y, label, active) in rows {
+        view.widget(
+            id,
+            [wx_x, wy_y, half, 34.0],
+            &label,
+            WidgetStyle::Chip,
+            active,
+        );
+    }
 }
 
 fn format_param_value(wx: &WeatherStatus, param: WeatherParamId) -> String {

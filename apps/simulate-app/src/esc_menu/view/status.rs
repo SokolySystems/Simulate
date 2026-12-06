@@ -143,6 +143,16 @@ pub struct WeatherStatus {
     pub carb_heat: bool,
     /// Airframe & propeller de-ice system switch.
     pub airframe_deice: bool,
+    /// Whether the active aircraft physically has a windshield wiper installed.
+    pub has_wiper: bool,
+    /// Whether the active aircraft has a spinning Clear View Screen installed.
+    pub has_clear_view_screen: bool,
+    /// Mechanical windshield wiper operating mode.
+    pub wiper_mode: sim_render::WindshieldWiperMode,
+    /// Heated spinning Clear View Screen rotary optical disc toggle.
+    pub clear_view_screen: bool,
+    /// Hydrophobic pneumatic windshield rain repellent toggle.
+    pub rain_repellent: bool,
     /// Custom/active primary cloud coverage percentage (`0..=100`).
     pub cloud_coverage_pct: u8,
     /// Surface precipitation rate, mm/h.
@@ -175,6 +185,11 @@ impl Default for WeatherStatus {
             pitot_heat: false,
             carb_heat: false,
             airframe_deice: false,
+            has_wiper: false,
+            has_clear_view_screen: false,
+            wiper_mode: sim_render::WindshieldWiperMode::Off,
+            clear_view_screen: false,
+            rain_repellent: false,
             cloud_coverage_pct: 0,
             precip_rate_mm_h: 0.0,
             turbulence_edr: 0.0,

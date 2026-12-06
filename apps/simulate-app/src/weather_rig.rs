@@ -1,29 +1,31 @@
-//! Thread-safe live weather controller and atmosphere/cloud provider for `simulate-app`.
-
-use std::sync::{
-    Arc, RwLock,
-    atomic::{AtomicU8, Ordering},
-};
+//! Interactive weather controller, atmosphere provider, phenomena extractor, and
+//! windshield hardware optics state for `simulate-app`.
 
 use sim_atmosphere::{
-    AtmosphereContent, AtmosphereError, AtmosphereField, AtmosphereSample, CloudField,
-    CloudLayerSample, CloudSample, GeoidStandardAtmosphere, WeatherState,
+    AtmosphereField, AtmosphereSample, CloudField, GeoidStandardAtmosphere, WeatherState,
 };
 use sim_core::{AntiIceControls, IcingEffects};
 use sim_geo::{Geodetic, UtcTime};
-use sim_render::{MAX_RENDER_CLOUD_LAYERS, WeatherRenderFrame};
+use sim_render::{
+    MAX_RENDER_CLOUD_LAYERS, WeatherRenderFrame, WindshieldEquipment, WindshieldOpticsFrame,
+    WindshieldWiperMode,
+};
 use sim_weather::{
     CustomWeatherParams, WeatherPreset, WeatherWorld, solve_wind_triangle, synthesize_metar,
 };
 
 use crate::esc_menu::Step;
 use crate::esc_menu::view::{WeatherParamId, WeatherStatus};
+use phenomena::{WiperKinematics, extract_visual_phenomena};
 use render_data::{
     CLEAR_SAMPLE, baseline_custom_for_preset, encode_precip_kind, icing_warning_label,
     precip_label, runway_label, step_precip_cycle, step_visibility, to_render_cloud,
 };
+pub use render_data::{WindshieldFlightInputs, compute_windshield_inputs, equipment_for_aircraft};
 
+mod phenomena;
 mod render_data;
+mod shared;
 #[cfg_attr(
     target_arch = "wasm32",
     allow(dead_code, reason = "native CLI startup presets")
@@ -32,137 +34,21 @@ mod startup;
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
+pub use shared::SharedWeatherField;
+#[cfg(any(not(target_arch = "wasm32"), test))]
 pub use startup::IcingFailureCase;
+#[cfg(not(target_arch = "wasm32"))]
+pub use startup::showcases::WeatherShowcaseCase;
+#[cfg(not(target_arch = "wasm32"))]
+pub use startup::{StartupCliAction, parse_startup_args};
 #[cfg_attr(
     target_arch = "wasm32",
     allow(dead_code, reason = "native CLI startup presets")
 )]
-pub use startup::StartupWeatherConfig;
-#[cfg(not(target_arch = "wasm32"))]
-pub use startup::{StartupCliAction, icing_cases_help, parse_startup_args};
+pub use startup::{StartupSpawnOverride, StartupVehicle, StartupWeatherConfig};
 
 const KNOTS_PER_M_S: f64 = 1.943_844_492_440_6;
 const METRES_PER_FOOT: f64 = 0.3048;
-
-const BIT_PITOT: u8 = 1 << 0;
-const BIT_CARB: u8 = 1 << 1;
-const BIT_DEICE: u8 = 1 << 2;
-const BIT_PROP: u8 = 1 << 3;
-const BIT_WINDSHIELD: u8 = 1 << 4;
-
-/// Shared, thread-safe handle to the active [`WeatherWorld`] and anti-ice switches.
-///
-/// Implements [`AtmosphereField`], [`CloudField`], and [`AtmosphereContent`] so physics
-/// blocks, onboard sensors, and GPU clouds always observe one authoritative air mass.
-#[derive(Clone, Debug)]
-pub struct SharedWeatherField {
-    world: Arc<RwLock<Arc<WeatherWorld>>>,
-    anti_ice_bits: Arc<AtomicU8>,
-}
-
-impl Default for SharedWeatherField {
-    fn default() -> Self {
-        Self::new(WeatherWorld::clear_earth())
-    }
-}
-
-impl SharedWeatherField {
-    /// Creates a shared weather field initialized with `world`.
-    #[must_use]
-    pub fn new(world: WeatherWorld) -> Self {
-        Self {
-            world: Arc::new(RwLock::new(Arc::new(world))),
-            anti_ice_bits: Arc::new(AtomicU8::new(0)),
-        }
-    }
-
-    /// Replaces the live atmospheric state atomically across all readers.
-    pub fn replace(&self, world: WeatherWorld) {
-        if let Ok(mut guard) = self.world.write() {
-            *guard = Arc::new(world);
-        }
-    }
-
-    /// Clones a cheap `Arc` snapshot of the current [`WeatherWorld`].
-    #[must_use]
-    pub fn world(&self) -> Arc<WeatherWorld> {
-        self.world.read().map_or_else(
-            |_| Arc::new(WeatherWorld::clear_earth()),
-            |g| Arc::clone(&g),
-        )
-    }
-
-    /// Reads the active [`AntiIceControls`] bitmask.
-    #[must_use]
-    pub fn anti_ice(&self) -> AntiIceControls {
-        let bits = self.anti_ice_bits.load(Ordering::Relaxed);
-        AntiIceControls {
-            pitot_heat: bits & BIT_PITOT != 0,
-            carb_heat: bits & BIT_CARB != 0,
-            airframe_deice: bits & BIT_DEICE != 0,
-            prop_deice: bits & BIT_PROP != 0,
-            windshield_heat: bits & BIT_WINDSHIELD != 0,
-        }
-    }
-
-    /// Stores the active [`AntiIceControls`] bitmask for physics blocks.
-    pub fn set_anti_ice(&self, c: AntiIceControls) {
-        let mut bits = 0_u8;
-        if c.pitot_heat {
-            bits |= BIT_PITOT;
-        }
-        if c.carb_heat {
-            bits |= BIT_CARB;
-        }
-        if c.airframe_deice {
-            bits |= BIT_DEICE;
-        }
-        if c.prop_deice {
-            bits |= BIT_PROP;
-        }
-        if c.windshield_heat {
-            bits |= BIT_WINDSHIELD;
-        }
-        self.anti_ice_bits.store(bits, Ordering::Relaxed);
-    }
-}
-
-impl AtmosphereField for SharedWeatherField {
-    fn sample(
-        &self,
-        position: &Geodetic,
-        utc: UtcTime,
-    ) -> Result<AtmosphereSample, AtmosphereError> {
-        let guard = match self.world.read() {
-            Ok(g) => g,
-            Err(_) => return GeoidStandardAtmosphere::new().sample(position, utc),
-        };
-        AtmosphereField::sample(&**guard, position, utc)
-    }
-}
-
-impl CloudField for SharedWeatherField {
-    fn sample(&self, position: &Geodetic, utc: UtcTime) -> Option<CloudSample> {
-        let guard = self.world.read().ok()?;
-        CloudField::sample(&**guard, position, utc)
-    }
-
-    fn sample_layers(&self, position: &Geodetic, utc: UtcTime) -> Vec<CloudLayerSample> {
-        let Ok(guard) = self.world.read() else {
-            return Vec::new();
-        };
-        guard.sample_layers(position, utc)
-    }
-}
-
-impl AtmosphereContent for SharedWeatherField {
-    fn visit_content(&self, f: &mut dyn FnMut(&[u8])) {
-        if let Ok(guard) = self.world.read() {
-            guard.visit_content(f);
-        }
-    }
-}
 
 /// Interactive owner of the simulator's live weather, presets, anti-ice, and windshield effects.
 #[derive(Debug)]
@@ -173,8 +59,14 @@ pub struct WeatherRig {
     dynamic_evolution: bool,
     frozen_utc: Option<UtcTime>,
     anti_ice: AntiIceControls,
-    windshield_wetness: f32,
-    latest_icing: IcingEffects,
+    pub(super) windshield_wetness: f32,
+    pub(super) latest_icing: IcingEffects,
+    pub(super) wiper: WiperKinematics,
+    pub(super) clear_view_screen: bool,
+    pub(super) rain_repellent: bool,
+    pub(super) defrost_progress: f32,
+    pub(super) equipment: WindshieldEquipment,
+    pub(super) reset_epoch: u32,
     sim_time_s: f32,
 }
 
@@ -197,6 +89,12 @@ impl WeatherRig {
             anti_ice: AntiIceControls::default(),
             windshield_wetness: 0.0,
             latest_icing: IcingEffects::NONE,
+            wiper: WiperKinematics::default(),
+            clear_view_screen: false,
+            rain_repellent: false,
+            defrost_progress: 0.0,
+            equipment: WindshieldEquipment::C172_GA,
+            reset_epoch: 0,
             sim_time_s: 0.0,
         }
     }
@@ -339,12 +237,13 @@ impl WeatherRig {
         self.latest_icing = icing;
     }
 
-    /// Advances visual precipitation wetness and animation phase over `dt_s`.
+    /// Advances visual precipitation wetness, wiper kinematics, defroster, and phase over `dt_s`.
     pub fn step_visuals(&mut self, dt_s: f64, sample: &AtmosphereSample, tas_m_s: f64) {
         if !dt_s.is_finite() || dt_s <= 0.0 {
             return;
         }
-        self.sim_time_s = (self.sim_time_s + dt_s as f32).rem_euclid(3_600.0);
+        let dt = dt_s as f32;
+        self.sim_time_s = (self.sim_time_s + dt).rem_euclid(3_600.0);
         let wetting = if sample.weather.precip_kind.wets_windshield() {
             ((sample.weather.precip_rate_mm_h / 18.0) as f32).clamp(0.0, 1.0)
         } else {
@@ -352,11 +251,80 @@ impl WeatherRig {
         };
         let dry_rate = 0.08 + (tas_m_s.clamp(0.0, 90.0) / 140.0) as f32;
         if wetting > 0.01 {
-            let rate = wetting * 0.45 * dt_s as f32;
+            let rate = wetting * 0.45 * dt;
             self.windshield_wetness =
                 (self.windshield_wetness + rate).clamp(0.0, wetting.max(0.25));
         } else {
-            self.windshield_wetness = (self.windshield_wetness - dry_rate * dt_s as f32).max(0.0);
+            self.windshield_wetness = (self.windshield_wetness - dry_rate * dt).max(0.0);
+        }
+        self.wiper.step(dt, wetting);
+        if self.anti_ice.windshield_heat {
+            self.defrost_progress = (self.defrost_progress + 0.14 * dt).clamp(0.0, 1.0);
+        } else {
+            self.defrost_progress = (self.defrost_progress - 0.08 * dt).max(0.0);
+        }
+    }
+
+    fn windshield_optics_frame(&self, glass: WindshieldFlightInputs) -> WindshieldOpticsFrame {
+        let eq = glass.equipment;
+        let has_glass = eq != WindshieldEquipment::OPEN_UAV;
+        let wiper_mode = if has_glass && eq.has_wiper {
+            self.wiper.mode
+        } else {
+            WindshieldWiperMode::Off
+        };
+        WindshieldOpticsFrame {
+            equipment: eq,
+            wetness: if has_glass {
+                self.windshield_wetness
+            } else {
+                0.0
+            },
+            rime_frost: if has_glass {
+                self.latest_icing.windshield_frost
+            } else {
+                0.0
+            },
+            glaze_ice: if has_glass {
+                self.latest_icing.windshield_glaze
+            } else {
+                0.0
+            },
+            defrost_progress: if eq.has_defroster {
+                self.defrost_progress
+            } else {
+                0.0
+            },
+            propwash_m_s: glass.propwash_m_s,
+            prop_swirl_rad_s: glass.prop_swirl_rad_s,
+            engine_vibration: glass.engine_vibration,
+            glass_gravity_tan: glass.glass_gravity_tan,
+            glass_airflow_tan: glass.glass_airflow_tan,
+            wiper_mode,
+            wiper_angle_rad: if eq.has_wiper {
+                self.wiper.angle_rad
+            } else {
+                0.0
+            },
+            wiper_sweep_norm: if eq.has_wiper {
+                self.wiper.sweep_norm
+            } else {
+                0.0
+            },
+            wiper_sweep_dir: if eq.has_wiper {
+                self.wiper.sweep_dir
+            } else {
+                0.0
+            },
+            wiper_wake_strength: if eq.has_wiper {
+                self.wiper.wake_strength
+            } else {
+                0.0
+            },
+            clear_view_screen: eq.has_clear_view_screen && self.clear_view_screen,
+            rain_repellent: eq.supports_rain_repellent && self.rain_repellent,
+            reset_epoch: self.reset_epoch,
+            glass_cutoff_m: glass.glass_cutoff_m,
         }
     }
 
@@ -369,15 +337,18 @@ impl WeatherRig {
         tas_m_s: f64,
         wind_rel_cam: [f32; 3],
         is_cockpit_view: bool,
+        glass: WindshieldFlightInputs,
     ) -> WeatherRenderFrame {
+        let world = self.shared.world();
+        let optics = self.windshield_optics_frame(glass);
         if self.preset == WeatherPreset::ClearIsa
+            && world.phenomena.is_empty()
             && self.latest_icing.is_none()
-            && self.windshield_wetness <= 0.001
+            && optics.is_clear()
         {
             return WeatherRenderFrame::CLEAR;
         }
         let eff_utc = self.effective_utc(utc);
-        let world = self.shared.world();
         let air = world.sample_air(pos, eff_utc).ok();
         let layers = world.sample_layers(pos, eff_utc);
         let mut clouds = [WeatherRenderFrame::CLEAR.clouds[0]; MAX_RENDER_CLOUD_LAYERS];
@@ -388,7 +359,7 @@ impl WeatherRig {
         for (dst, src) in clouds.iter_mut().zip(layers.iter()) {
             *dst = to_render_cloud(src);
             max_cov = max_cov.max(src.layer.coverage);
-            if alt_m >= src.layer.base_m && alt_m <= src.layer.top_m {
+            if alt_m >= src.layer.base_m && alt_m <= src.layer.top_m && src.layer.coverage >= 0.45 {
                 in_cloud = in_cloud.max(src.layer.coverage);
             }
             count = count.wrapping_add(1);
@@ -400,6 +371,8 @@ impl WeatherRig {
         } else {
             0.0
         };
+        let (storms, storm_count, hurricane) =
+            extract_visual_phenomena(&world, pos, eff_utc, self.sim_time_s);
         let overcast = (max_cov * 0.75 + in_cloud * 0.25).clamp(0.0, 1.0);
         WeatherRenderFrame {
             clouds,
@@ -415,8 +388,21 @@ impl WeatherRig {
             precip_rate_mm_h: w.precip_rate_mm_h as f32,
             wind_relative_camera_m_s: wind_rel_cam,
             airspeed_m_s: tas_m_s as f32,
-            windshield_wetness: self.windshield_wetness,
-            windshield_frost: self.latest_icing.windshield_frost,
+            windshield_wetness: if optics.equipment == WindshieldEquipment::OPEN_UAV {
+                0.0
+            } else {
+                self.windshield_wetness
+            },
+            windshield_frost: if optics.equipment == WindshieldEquipment::OPEN_UAV {
+                0.0
+            } else {
+                self.latest_icing.windshield_frost
+            },
+            windshield: optics,
+            storms,
+            storm_count,
+            hurricane,
+            runway_lights: WeatherRenderFrame::CLEAR.runway_lights,
             in_cloud_fraction: in_cloud,
             lightning_flash: flash,
             overcast_ambient_dim: overcast,
@@ -483,6 +469,15 @@ impl WeatherRig {
             pitot_heat: self.anti_ice.pitot_heat,
             carb_heat: self.anti_ice.carb_heat,
             airframe_deice: self.anti_ice.airframe_deice,
+            has_wiper: self.equipment.has_wiper,
+            has_clear_view_screen: self.equipment.has_clear_view_screen,
+            wiper_mode: if self.equipment.has_wiper {
+                self.wiper.mode
+            } else {
+                WindshieldWiperMode::Off
+            },
+            clear_view_screen: self.equipment.has_clear_view_screen && self.clear_view_screen,
+            rain_repellent: self.equipment.supports_rain_repellent && self.rain_repellent,
             cloud_coverage_pct: (cloud_cov * 100.0).round() as u8,
             precip_rate_mm_h: air.weather.precip_rate_mm_h,
             turbulence_edr: air.weather.turbulence_edr,

@@ -32,6 +32,8 @@ mod supervisor_rig;
 mod telemetry;
 mod vehicles;
 mod weather_rig;
+#[cfg(not(target_arch = "wasm32"))]
+mod weather_showcase;
 mod world_surface;
 
 #[cfg(test)]

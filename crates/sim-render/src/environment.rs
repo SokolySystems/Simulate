@@ -13,6 +13,13 @@ use sim_geo::{BodyEllipsoid, LocalFrame};
 
 #[cfg(test)]
 mod tests;
+mod weather;
+
+pub use weather::{
+    CloudLayerHandle, CloudLayerRender, HurricaneVisual, MAX_RENDER_CLOUD_LAYERS,
+    MAX_RENDER_STORM_CELLS, RunwayLightingVisual, StormCellVisual, WeatherRenderFrame,
+    WindshieldEquipment, WindshieldOpticsFrame, WindshieldPropulsionLayout, WindshieldWiperMode,
+};
 
 /// Exo-atmospheric solar illuminance at one astronomical unit, lux.
 pub const SOLAR_ILLUMINANCE_1AU_LUX: f64 = 128_000.0;
@@ -131,116 +138,6 @@ impl Fog {
         extinction_per_m: 0.0,
         colour_linear: [0.0; 3],
     };
-}
-
-/// Maximum simultaneous cloud layers packed for the GPU weather pass.
-pub const MAX_RENDER_CLOUD_LAYERS: usize = 4;
-
-/// Names a cloud layer held by the host's weather state, so every renderer
-/// draws the same clouds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct CloudLayerHandle(pub u32);
-
-/// One GPU-ready volumetric cloud deck in [`WeatherRenderFrame`].
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct CloudLayerRender {
-    /// Cloud base height MSL, metres.
-    pub base_m: f32,
-    /// Cloud top height MSL, metres.
-    pub top_m: f32,
-    /// Fractional sky cover (`0..=1`).
-    pub coverage: f32,
-    /// Peak hydrometeor mass density, `kg/m³`.
-    pub density_kg_m3: f32,
-    /// Cloud genus (`0 = Stratiform`, `1 = Cumuliform`, `2 = Cirriform`, `3 = Convective`).
-    pub kind: u32,
-    /// Horizontal advection offset `(east_m, north_m)` for coherent cloud motion.
-    pub phase_offset_m: [f32; 2],
-}
-
-/// Complete visual weather state shared across all renderers for one frame.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct WeatherRenderFrame {
-    /// Up to four vertical cloud decks ordered low-to-high.
-    pub clouds: [CloudLayerRender; MAX_RENDER_CLOUD_LAYERS],
-    /// Number of valid entries in `clouds` (`0..=4`).
-    pub cloud_count: u32,
-    /// Horizontal meteorological visibility, metres.
-    pub visibility_m: f32,
-    /// Scattered haze/fog linear RGB tint.
-    pub fog_color_linear: [f32; 3],
-    /// Column aerosol optical depth.
-    pub aerosol_optical_depth: f32,
-    /// Active precipitation kind (`0 = None, 1 = Rain, 2 = FreezingRain, 3 = Snow, 4 = Hail, 5 = Drizzle, 6 = Dust`).
-    pub precip_kind: u32,
-    /// Precipitation intensity, `mm/h`.
-    pub precip_rate_mm_h: f32,
-    /// Camera-relative air velocity `(right, up, forward)` m/s for precipitation streak tilt.
-    pub wind_relative_camera_m_s: [f32; 3],
-    /// True airspeed magnitude, m/s (drives cockpit windshield droplet shearing/streaking).
-    pub airspeed_m_s: f32,
-    /// Liquid wetness on canopy/windshield (`0..=1`).
-    pub windshield_wetness: f32,
-    /// Crystalline frost obscuration on canopy/windshield edges (`0..=1`).
-    pub windshield_frost: f32,
-    /// Fraction by which the camera sits immersed inside a cloud deck (`0..=1`).
-    pub in_cloud_fraction: f32,
-    /// Instantaneous lightning sky/cloud illumination flash (`0..=1`).
-    pub lightning_flash: f32,
-    /// Ambient daylight attenuation factor under overcast/storm decks (`0..=1`).
-    pub overcast_ambient_dim: f32,
-    /// Continuous simulation time in seconds for animated droplets/streaks.
-    pub sim_time_s: f32,
-    /// Whether the active slot renders from an interior cockpit camera.
-    pub is_cockpit_view: bool,
-}
-
-impl Default for WeatherRenderFrame {
-    fn default() -> Self {
-        Self::CLEAR
-    }
-}
-
-impl WeatherRenderFrame {
-    /// Calm clear sky with zero clouds, precipitation, wetness, frost, or haze.
-    pub const CLEAR: Self = Self {
-        clouds: [CloudLayerRender {
-            base_m: 0.0,
-            top_m: 0.0,
-            coverage: 0.0,
-            density_kg_m3: 0.0,
-            kind: 0,
-            phase_offset_m: [0.0, 0.0],
-        }; MAX_RENDER_CLOUD_LAYERS],
-        cloud_count: 0,
-        visibility_m: 50_000.0,
-        fog_color_linear: [0.58, 0.66, 0.78],
-        aerosol_optical_depth: 0.05,
-        precip_kind: 0,
-        precip_rate_mm_h: 0.0,
-        wind_relative_camera_m_s: [0.0, 0.0, 0.0],
-        airspeed_m_s: 0.0,
-        windshield_wetness: 0.0,
-        windshield_frost: 0.0,
-        in_cloud_fraction: 0.0,
-        lightning_flash: 0.0,
-        overcast_ambient_dim: 0.0,
-        sim_time_s: 0.0,
-        is_cockpit_view: false,
-    };
-
-    /// Returns `true` when the GPU weather pass can bypass rendering at zero cost.
-    #[must_use]
-    pub fn is_clear(&self) -> bool {
-        self.cloud_count == 0
-            && self.precip_kind == 0
-            && self.visibility_m >= 45_000.0
-            && self.windshield_wetness <= 0.001
-            && self.windshield_frost <= 0.001
-            && self.in_cloud_fraction <= 0.001
-            && self.lightning_flash <= 0.001
-            && self.aerosol_optical_depth <= 0.12
-    }
 }
 
 /// Everything a renderer needs to light and fog one frame.

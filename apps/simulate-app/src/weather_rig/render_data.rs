@@ -1,15 +1,127 @@
 //! Preset baselines, custom parameter steppers, and telemetry formatting helpers.
 
-use glam::DVec3;
+use glam::{DQuat, DVec3};
 use sim_atmosphere::{
     AtmosphereSample, CloudKind, CloudLayerSample, GasComposition, IcingRegime, PrecipitationKind,
     RunwaySurfaceCondition, WeatherState,
 };
-use sim_core::IcingEffects;
-use sim_render::CloudLayerRender;
+use sim_core::{AirframeArticulation, IcingEffects};
+use sim_render::{CloudLayerRender, WindshieldEquipment, WindshieldPropulsionLayout};
 use sim_weather::{CustomWeatherParams, WeatherPreset};
 
 use crate::esc_menu::Step;
+
+/// Aircraft-specific propulsion, slipstream, and projected windscreen forces per frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindshieldFlightInputs {
+    /// Installed cockpit glass equipment & propulsion geometry for the active airframe.
+    pub equipment: WindshieldEquipment,
+    /// Centerline propeller slipstream speed over windscreen (`m/s`).
+    pub propwash_m_s: f32,
+    /// Signed helical propeller slipstream swirl angular velocity (`rad/s`).
+    pub prop_swirl_rad_s: f32,
+    /// Engine-mount vibration intensity (`0..=1`) agitating pinned water beads.
+    pub engine_vibration: f32,
+    /// Projected apparent gravity vector on sloped windscreen tangent `(right, up)` (`m/s²`).
+    pub glass_gravity_tan: [f32; 2],
+    /// Projected free-stream aerodynamic flow on sloped windscreen tangent `(right, up)` (`m/s`).
+    pub glass_airflow_tan: [f32; 2],
+    /// Depth cutoff (metres) placing cockpit dash, yoke & A-pillars strictly in front of glass.
+    pub glass_cutoff_m: f32,
+}
+
+impl Default for WindshieldFlightInputs {
+    fn default() -> Self {
+        Self {
+            equipment: WindshieldEquipment::C172_GA,
+            propwash_m_s: 0.0,
+            prop_swirl_rad_s: 0.0,
+            engine_vibration: 0.0,
+            glass_gravity_tan: [0.0, -9.81],
+            glass_airflow_tan: [0.0, 0.0],
+            glass_cutoff_m: 0.92,
+        }
+    }
+}
+
+/// Resolves installed cockpit windshield hardware & propulsion geometry for `aircraft_id`.
+#[must_use]
+pub fn equipment_for_aircraft(
+    aircraft_id: Option<&str>,
+    is_rotorcraft: bool,
+) -> WindshieldEquipment {
+    if is_rotorcraft {
+        return WindshieldEquipment::OPEN_UAV;
+    }
+    match aircraft_id {
+        Some("p38g") => WindshieldEquipment::P38G_FIGHTER,
+        Some("tu-95ms") => WindshieldEquipment::HEAVY_WIPER_PROP,
+        Some("tu-160") => WindshieldEquipment::HEAVY_WIPER_JET,
+        _ => WindshieldEquipment::C172_GA,
+    }
+}
+
+/// Computes momentum-theory centerline propwash, helical swirl, vibration, and body-to-glass
+/// tangent forces from live [`AirframeArticulation`], `rel_air_ecef`, `attitude_ecef`, and
+/// `specific_force_frd_m_s2`.
+#[must_use]
+pub fn compute_windshield_inputs(
+    equipment: WindshieldEquipment,
+    articulation: Option<&AirframeArticulation>,
+    attitude_ecef: DQuat,
+    rel_air_ecef: DVec3,
+    specific_force_frd_m_s2: Option<DVec3>,
+    air_density_kg_m3: f64,
+    glass_cutoff_m: f32,
+) -> WindshieldFlightInputs {
+    let v_air_frd = attitude_ecef.inverse() * rel_air_ecef;
+    let g_frd = -specific_force_frd_m_s2.unwrap_or(DVec3::new(0.0, 0.0, -9.81));
+    let (sin_t, cos_t) = (equipment.windshield_tilt_deg as f64)
+        .to_radians()
+        .sin_cos();
+    // Sloped canopy tangent axes in FRD (`+X` fwd, `+Y` right, `+Z` down):
+    // `e_right = +Y`, `e_up = -X * cos(tilt) - Z * sin(tilt)`.
+    let project_tan = |v: DVec3| -> [f32; 2] { [v.y as f32, (-v.x * cos_t - v.z * sin_t) as f32] };
+    let glass_gravity_tan = project_tan(g_frd);
+    let glass_airflow_tan = project_tan(v_air_frd);
+
+    let (propwash_m_s, prop_swirl_rad_s, engine_vibration) = match articulation {
+        Some(art) => {
+            let vib = (DVec3::from_array(art.engine_vibration_rad).length() / 0.012).clamp(0.0, 1.0)
+                as f32;
+            if equipment.propulsion_layout == WindshieldPropulsionLayout::SingleNoseTractor {
+                let rho = air_density_kg_m3.max(0.25);
+                let disc_area_m2 = std::f64::consts::PI * 0.95 * 0.95;
+                let v_fwd = (-v_air_frd.x).max(0.0);
+                let thrust = art.propeller_thrust_n.max(0.0);
+                // Momentum actuator-disc far-wake induced increment: 2 * v_i.
+                let dv_slip =
+                    0.5 * (-v_fwd + (v_fwd * v_fwd + (2.0 * thrust) / (rho * disc_area_m2)).sqrt());
+                let rpm_term = if art.propeller_rpm > 50.0 {
+                    art.propeller_rpm * 0.0022
+                } else {
+                    0.0
+                };
+                let wash = (2.0 * dv_slip + rpm_term).clamp(0.0, 48.0) as f32;
+                let swirl = (art.propeller_sense * (wash as f64 / 13.5).clamp(0.0, 2.8)) as f32;
+                (wash, swirl, vib)
+            } else {
+                (0.0, 0.0, vib)
+            }
+        }
+        None => (0.0, 0.0, 0.0),
+    };
+
+    WindshieldFlightInputs {
+        equipment,
+        propwash_m_s,
+        prop_swirl_rad_s,
+        engine_vibration,
+        glass_gravity_tan,
+        glass_airflow_tan,
+        glass_cutoff_m,
+    }
+}
 
 pub(super) const CLEAR_SAMPLE: AtmosphereSample = AtmosphereSample {
     temperature_k: 288.15,

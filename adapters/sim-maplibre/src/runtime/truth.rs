@@ -123,6 +123,7 @@ pub struct TruthSceneMap {
     aircraft_draws: SlotDraws,
     weather_draws: SlotWeatherDraws,
     weather: sim_render::WeatherRenderFrame,
+    weather_runway: Option<sim_scenery::LandingRunwayGeometry>,
     sun_ecef: DVec3,
     shutter_s: f64,
     hide_cockpit_controls: bool,
@@ -139,10 +140,10 @@ impl TruthSceneMap {
         config: TruthSceneConfig,
         aircraft_asset: Arc<UsdAircraftAsset>,
     ) -> Result<Self, MapAdapterError> {
-        let [otw_w, otw_h] = config.otw_size;
-        let [sen_w, sen_h] = config.sensor_size;
-        let otw_phys = validate_size(otw_w, otw_h)?;
-        let sen_phys = validate_size(sen_w, sen_h)?;
+        let [otw_phys, sen_phys] = [
+            validate_size(config.otw_size[0], config.otw_size[1])?,
+            validate_size(config.sensor_size[0], config.sensor_size[1])?,
+        ];
 
         let tier = runtime.device_tier();
         let settings = tier.truth_scene_settings(runtime.color_format());
@@ -151,23 +152,7 @@ impl TruthSceneMap {
         let aircraft_draws: SlotDraws = Rc::new(RefCell::new(BTreeMap::new()));
         let weather_draws: SlotWeatherDraws = Rc::new(RefCell::new(BTreeMap::new()));
         let aircraft_library = Rc::new(RefCell::new(AircraftLibrary::new(aircraft_asset)));
-        let plugins: Vec<Box<dyn Plugin<HeadlessEnvironment>>> = vec![
-            Box::new(RenderPlugin),
-            Box::new(StarfieldPlugin),
-            Box::new(BackgroundPlugin),
-            Box::new(RasterPlugin::<DefaultRasterTransferables>::default()),
-            Box::new(VectorPlugin::<DefaultVectorTransferables>::default()),
-            Box::new(TerrainPlugin::<DefaultDemTransferables>::default()),
-            Box::new(PolarElevationsPlugin(EARTH_POLAR_ELEVATIONS)),
-            Box::new(DrapeBudgetPlugin(tier.otw_drape_budget())),
-            Box::new(OverlayPlugin),
-            Box::new(UsdScene3dPlugin::new(
-                &aircraft_library,
-                &aircraft_draws,
-                tier.shadow_map_size(),
-            )),
-            Box::new(WeatherScene3dPlugin::new(&weather_draws)),
-        ];
+        let plugins = build_plugins(tier, &aircraft_library, &aircraft_draws, &weather_draws);
         let mut map = runtime
             .with_runtime_context(|| HeadlessMap::new(style, renderer, kernel, plugins))
             .map_err(|source| MapAdapterError::Assemble { source })?;
@@ -207,6 +192,7 @@ impl TruthSceneMap {
             aircraft_draws,
             weather_draws,
             weather: sim_render::WeatherRenderFrame::CLEAR,
+            weather_runway: None,
             sun_ecef: DVec3::Z,
             shutter_s: UsdAircraftAsset::DISPLAY_SHUTTER_S,
             hide_cockpit_controls: false,
@@ -342,7 +328,7 @@ impl TruthSceneMap {
         for (slot, size, stamp, policy) in views {
             self.submit_probes(slot, size, &stamp, &frame)?;
             draws.insert(slot, self.slot_aircraft_draws(slot, &stamp, &frame));
-            w_draws.insert(slot, self.slot_weather_frame(slot, &stamp, &frame));
+            w_draws.insert(slot, self.slot_weather_frame(slot, size, &stamp, &frame));
             slots.push(ViewSlotEntry {
                 slot,
                 view: SlotView::External(stamp.external_view),
@@ -476,4 +462,29 @@ impl TruthSceneMap {
         }
         Ok(())
     }
+}
+
+fn build_plugins(
+    tier: crate::CockpitDeviceTier,
+    aircraft_library: &Rc<RefCell<AircraftLibrary>>,
+    aircraft_draws: &SlotDraws,
+    weather_draws: &SlotWeatherDraws,
+) -> Vec<Box<dyn Plugin<HeadlessEnvironment>>> {
+    vec![
+        Box::new(RenderPlugin),
+        Box::new(StarfieldPlugin),
+        Box::new(BackgroundPlugin),
+        Box::new(RasterPlugin::<DefaultRasterTransferables>::default()),
+        Box::new(VectorPlugin::<DefaultVectorTransferables>::default()),
+        Box::new(TerrainPlugin::<DefaultDemTransferables>::default()),
+        Box::new(PolarElevationsPlugin(EARTH_POLAR_ELEVATIONS)),
+        Box::new(DrapeBudgetPlugin(tier.otw_drape_budget())),
+        Box::new(OverlayPlugin),
+        Box::new(UsdScene3dPlugin::new(
+            aircraft_library,
+            aircraft_draws,
+            tier.shadow_map_size(),
+        )),
+        Box::new(WeatherScene3dPlugin::new(weather_draws)),
+    ]
 }

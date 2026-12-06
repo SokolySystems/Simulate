@@ -23,10 +23,15 @@ impl FlightApp {
         startup: Option<StartupWeatherConfig>,
     ) -> Result<Self, AppSimError> {
         let mut flight = Flight::new()?;
+        let sky_mode = startup.as_ref().and_then(|c| c.sky_mode);
         if let Some(cfg) = startup.as_ref() {
             flight.apply_startup_weather(cfg)?;
         }
-        Self::with_flight(proxy, host, flight)
+        let mut app = Self::with_flight(proxy, host, flight)?;
+        if let Some(mode) = sky_mode {
+            app.sky.set_mode(mode);
+        }
+        Ok(app)
     }
 
     /// Handles a weather hub command, returning `true` when consumed.
@@ -58,6 +63,18 @@ impl FlightApp {
             MenuCommand::ToggleAirframeDeice => {
                 let on = self.flight.toggle_airframe_deice();
                 info!(on, "toggled airframe de-ice");
+            }
+            MenuCommand::CycleWiperMode => {
+                let mode = self.flight.cycle_wiper_mode();
+                info!(?mode, "cycled cockpit windshield wiper");
+            }
+            MenuCommand::ToggleClearViewScreen => {
+                let on = self.flight.toggle_clear_view_screen();
+                info!(on, "toggled heated Clear View Screen disc");
+            }
+            MenuCommand::ToggleRainRepellent => {
+                let on = self.flight.toggle_rain_repellent();
+                info!(on, "toggled hydrophobic windshield rain repellent");
             }
             MenuCommand::StepWeatherParam(param, step) => {
                 self.flight.step_weather_param(param, step);

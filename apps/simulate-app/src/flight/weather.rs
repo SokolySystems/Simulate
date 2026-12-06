@@ -1,10 +1,10 @@
 //! Live weather controls, telemetry, baro QNH sync, and GPU frame assembly on [`Flight`].
 
-use glam::DVec3;
+use glam::{DQuat, DVec3};
 use sim_atmosphere::{AtmosphereField, AtmosphereSample, GeoidStandardAtmosphere};
 use sim_core::AntiIceControls;
 use sim_geo::{BodyEllipsoid, Geodetic, LocalFrame, UtcTime, ecef_to_geodetic};
-use sim_render::WeatherRenderFrame;
+use sim_render::{Camera, WeatherRenderFrame, WindshieldEquipment, WindshieldWiperMode};
 use sim_weather::WeatherPreset;
 
 use super::Flight;
@@ -16,9 +16,54 @@ use crate::supervisor_rig::{
     DELAWARE_RUNWAY_BEARING_RAD, DELAWARE_RUNWAY_HEIGHT_M, DELAWARE_RUNWAY_LAT_DEG,
     DELAWARE_RUNWAY_LON_DEG,
 };
-use crate::weather_rig::{SharedWeatherField, StartupWeatherConfig};
+use crate::vehicles::FreeFlightVehicle;
+use crate::weather_rig::{
+    SharedWeatherField, StartupVehicle, StartupWeatherConfig, compute_windshield_inputs,
+    equipment_for_aircraft,
+};
 
 impl Flight {
+    /// Installed cockpit windshield hardware & propulsion layout for the active vehicle.
+    #[must_use]
+    pub fn windshield_equipment(&self) -> WindshieldEquipment {
+        let veh = self.free_vehicle();
+        let is_rotor = veh == Some(FreeFlightVehicle::AviateX500Direct);
+        let id = veh.and_then(|v| self.vehicle_aircraft_id(v));
+        equipment_for_aircraft(id, is_rotor)
+    }
+
+    /// Returns whether external hangar aircraft `aircraft_id` is loaded in this session.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn has_external_aircraft(&self, aircraft_id: &str) -> bool {
+        self.liveries.external_slot_by_id(aircraft_id).is_some()
+    }
+
+    fn resolve_startup_vehicle(
+        &self,
+        veh: StartupVehicle,
+    ) -> Result<FreeFlightVehicle, AppSimError> {
+        match veh {
+            StartupVehicle::C172s => Ok(FreeFlightVehicle::JsbsimC172),
+            StartupVehicle::C172p => Ok(FreeFlightVehicle::JsbsimC172p),
+            StartupVehicle::P38g => Ok(FreeFlightVehicle::JsbsimP38g),
+            StartupVehicle::X500 => Ok(FreeFlightVehicle::AviateX500Direct),
+            StartupVehicle::Tu160 => self
+                .liveries
+                .external_slot_by_id("tu-160")
+                .map(FreeFlightVehicle::External)
+                .ok_or(AppSimError::ExternalAircraftMissing {
+                    aircraft_id: "tu-160",
+                }),
+            StartupVehicle::Tu95ms => self
+                .liveries
+                .external_slot_by_id("tu-95ms")
+                .map(FreeFlightVehicle::External)
+                .ok_or(AppSimError::ExternalAircraftMissing {
+                    aircraft_id: "tu-95ms",
+                }),
+        }
+    }
     /// Snapshot of current weather, METAR, wind triangle, icing, and anti-ice telemetry.
     #[must_use]
     pub fn weather_status(&self) -> WeatherStatus {
@@ -46,7 +91,21 @@ impl Flight {
         allow(dead_code, reason = "native CLI startup presets")
     )]
     pub fn apply_startup_weather(&mut self, cfg: &StartupWeatherConfig) -> Result<(), AppSimError> {
-        if cfg.on_ground {
+        if let Some(veh) = cfg.vehicle {
+            self.preferred_vehicle = self.resolve_startup_vehicle(veh)?;
+        }
+        if let Some(crate::weather_rig::StartupSpawnOverride::Airborne {
+            spawn,
+            heading_rad,
+            field_elev_m,
+        }) = cfg.spawn
+        {
+            self.respawn_free(FreeSpawn::At {
+                spawn,
+                heading_rad,
+                field_elev_m,
+            })?;
+        } else if cfg.on_ground {
             let base = Geodetic::from_degrees(
                 DELAWARE_RUNWAY_LAT_DEG,
                 DELAWARE_RUNWAY_LON_DEG,
@@ -65,10 +124,14 @@ impl Flight {
                 heading_rad: DELAWARE_RUNWAY_BEARING_RAD,
                 cold: false,
             })?;
+        } else {
+            self.respawn_free(FreeSpawn::Delaware)?;
         }
         let state = self.vehicle_state();
         let pos = ecef_to_geodetic(state.position_ecef);
         let utc = self.current_utc_or_epoch();
+        self.weather
+            .set_windshield_equipment(self.windshield_equipment());
         self.weather.apply_startup(cfg, &pos, utc);
         if let Mode::Free { world, .. } = &self.mode
             && let Some(session) = world.session()
@@ -95,6 +158,30 @@ impl Flight {
         observer_fixed_m: DVec3,
         is_cockpit_view: bool,
     ) -> WeatherRenderFrame {
+        self.eval_weather_frame(observer_fixed_m, None, is_cockpit_view)
+    }
+
+    /// Evaluates the GPU volumetric [`WeatherRenderFrame`] using `camera`'s exact pose and
+    /// camera-space relative airflow.
+    #[must_use]
+    pub fn weather_render_frame_for_camera(
+        &self,
+        camera: &Camera,
+        is_cockpit_view: bool,
+    ) -> WeatherRenderFrame {
+        self.eval_weather_frame(
+            camera.pose.position_ecef,
+            Some(camera.pose.orientation),
+            is_cockpit_view,
+        )
+    }
+
+    fn eval_weather_frame(
+        &self,
+        observer_fixed_m: DVec3,
+        cam_orientation_ecef: Option<DQuat>,
+        is_cockpit_view: bool,
+    ) -> WeatherRenderFrame {
         if self.world().body() != BodyEllipsoid::WGS84 {
             return WeatherRenderFrame::CLEAR;
         }
@@ -103,15 +190,39 @@ impl Flight {
         let utc = self.current_utc_or_epoch();
         let eff_utc = self.weather.effective_utc(utc);
         let sample = self.sample_weather_at(&pos, eff_utc);
-        let tas = airspeed_m_s(&state, &sample);
-        let rel_wind_ned = sample.wind_ned_m_s + sample.weather.gust_ned_m_s;
-        let wind_cam = [
-            rel_wind_ned.x as f32,
-            rel_wind_ned.y as f32,
-            rel_wind_ned.z as f32,
-        ];
+        let wind_ecef = LocalFrame::at(&pos).ned_to_ecef()
+            * (sample.wind_ned_m_s + sample.weather.gust_ned_m_s);
+        let rel_air_ecef = wind_ecef - state.velocity_ecef;
+        let tas = rel_air_ecef.length();
+        let wind_cam = if let Some(q_cam) = cam_orientation_ecef {
+            let v = q_cam.inverse() * rel_air_ecef;
+            [v.x as f32, v.y as f32, v.z as f32]
+        } else {
+            let rel_ned = sample.wind_ned_m_s + sample.weather.gust_ned_m_s;
+            [rel_ned.y as f32, -rel_ned.z as f32, tas as f32]
+        };
+        let glass_cutoff_m = match self.free_vehicle() {
+            Some(FreeFlightVehicle::JsbsimP38g) => 0.85,
+            _ => 0.92,
+        };
+        let eq = self.windshield_equipment();
+        let articulation = is_cockpit_view.then(|| self.articulation());
+        let force = if is_cockpit_view {
+            self.specific_force_frd_m_s2()
+        } else {
+            None
+        };
+        let glass = compute_windshield_inputs(
+            eq,
+            articulation.as_ref(),
+            state.attitude,
+            rel_air_ecef,
+            force,
+            sample.density_kg_m3,
+            glass_cutoff_m,
+        );
         self.weather
-            .build_render_frame(&pos, utc, tas, wind_cam, is_cockpit_view)
+            .build_render_frame(&pos, utc, tas, wind_cam, is_cockpit_view, glass)
     }
 
     /// Selects curated weather `preset` anchored at the current aircraft location and UTC.
@@ -183,7 +294,54 @@ impl Flight {
         c
     }
 
+    /// Cycles the cockpit mechanical windshield wiper (`Off -> Int -> Slow -> Fast -> Off`).
+    pub fn cycle_wiper_mode(&mut self) -> WindshieldWiperMode {
+        self.weather
+            .set_windshield_equipment(self.windshield_equipment());
+        self.weather.cycle_wiper_mode()
+    }
+
+    /// Toggles the spinning heated Clear View Screen optical disc.
+    pub fn toggle_clear_view_screen(&mut self) -> bool {
+        self.weather
+            .set_windshield_equipment(self.windshield_equipment());
+        self.weather.toggle_clear_view_screen()
+    }
+
+    /// Toggles hydrophobic pneumatic rain repellent on the cockpit windshield.
+    pub fn toggle_rain_repellent(&mut self) -> bool {
+        self.weather
+            .set_windshield_equipment(self.windshield_equipment());
+        self.weather.toggle_rain_repellent()
+    }
+
+    /// Configures windshield devices and optionally snaps the wiper arm mid-sweep for renders.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(dead_code, reason = "showcase snapshot setup")
+    )]
+    pub fn configure_windshield_devices(
+        &mut self,
+        wiper_mode: WindshieldWiperMode,
+        clear_view_screen: bool,
+        rain_repellent: bool,
+        defrost_progress: f32,
+        snap_mid_sweep: bool,
+    ) {
+        self.weather
+            .set_windshield_equipment(self.windshield_equipment());
+        self.weather.configure_windshield_devices(
+            wiper_mode,
+            clear_view_screen,
+            rain_repellent,
+            defrost_progress,
+            snap_mid_sweep,
+        );
+    }
+
     pub(super) fn step_weather_after_physics(&mut self, dt_s: f64) {
+        self.weather
+            .set_windshield_equipment(self.windshield_equipment());
         let state = self.vehicle_state();
         let pos = ecef_to_geodetic(state.position_ecef);
         let utc = self.weather.effective_utc(self.current_utc_or_epoch());
@@ -310,5 +468,22 @@ mod tests {
             flight.weather_status().rcr_code,
             RunwaySurfaceCondition::Ice.rcr_code()
         );
+
+        // C172 and P-38G never expose a windshield wiper or Clear View Screen; C172 generates
+        // centerline propwash when thrusting whereas wing-propped P-38G has zero center wash.
+        assert!(!flight.windshield_equipment().has_wiper);
+        assert!(!flight.toggle_clear_view_screen());
+        assert_eq!(flight.cycle_wiper_mode(), WindshieldWiperMode::Off);
+        let c172_frame = flight.weather_render_frame(flight.vehicle_state().position_ecef, true);
+        assert!(!c172_frame.windshield.equipment.has_wiper);
+        let p38_cfg = StartupWeatherConfig {
+            vehicle: Some(StartupVehicle::P38g),
+            preset: WeatherPreset::OvercastRain,
+            ..StartupWeatherConfig::default()
+        };
+        flight.apply_startup_weather(&p38_cfg).expect("p38 rain");
+        let p38_frame = flight.weather_render_frame(flight.vehicle_state().position_ecef, true);
+        assert!(!p38_frame.windshield.equipment.has_wiper);
+        assert_eq!(p38_frame.windshield.propwash_m_s, 0.0);
     }
 }
