@@ -1,13 +1,13 @@
-//! Stateful aircraft-locked cockpit windshield droplet, meandering rivulet spline,
-//! propwash, coalescence, clear-track wake, wiper-sweep, and Clear-View Screen solver.
+//! Stateful aircraft-locked cockpit windshield fluid solver with Furmidge critical-diameter
+//! depinning, 32x20 spatial-hash coalescence, 12-point rivulet/streak splines, and
+//! high-speed sheared liquid sheet transition.
 
 use sim_render::{WindshieldOpticsFrame, WindshieldWiperMode};
 
-use raster::{
-    apply_clear_view_disc, apply_wiper_arc, deposit_clear_segment, glass_force_at,
-    rasterize_surface,
-};
+use physics::{drop_forces_and_regime, spawn_bead, spawn_drop, spawn_drop_with_impact};
+use raster::{apply_clear_view_disc, apply_wiper_arc, deposit_clear_segment, rasterize_surface};
 
+mod physics;
 mod raster;
 
 /// Horizontal resolution of the stateful windshield fluid potential & wake map.
@@ -18,38 +18,43 @@ pub(crate) const RAIN_H: usize = 400;
 pub(crate) const WINDSHIELD_U_SPAN: f32 = 1.50;
 /// Angular vertical span of `rain_uv.y in [0, 1]` mapped around canopy boresight.
 pub(crate) const WINDSHIELD_V_SPAN: f32 = 0.94;
-const DROP_COUNT: usize = 340;
-const BEAD_COUNT: usize = 520;
-const TRAIL_PTS: usize = 8;
+const DROP_COUNT: usize = 360;
+const BEAD_COUNT: usize = 720;
+pub(super) const TRAIL_PTS: usize = 12;
+const HASH_W: usize = 32;
+const HASH_H: usize = 20;
 const TEXEL_COUNT: usize = RAIN_W * RAIN_H;
 
-/// Dynamic sliding raindrop or coalesced rivulet head on the windscreen `(u, v) in [0, 1]^2`
-/// (`u = 0..1` left-to-right across A-pillars, `v = 0..1` top-brow-to-cowling).
+/// Dynamic/sessile raindrop particle with true physical diameter (`mm`), 12-point spline
+/// history, Weber elongation, and Furmidge stick-slip pinning state.
 #[derive(Clone, Copy, Debug)]
-struct DynamicDrop {
-    u: f32,
-    v: f32,
-    vu: f32,
-    vv: f32,
-    radius: f32,
-    mass: f32,
-    prev_u: f32,
-    prev_v: f32,
-    trail_u: [f32; TRAIL_PTS],
-    trail_v: [f32; TRAIL_PTS],
-    trail_len: u8,
-    trail_accum: f32,
-    pinned: bool,
-    seed: f32,
+pub(super) struct DynamicDrop {
+    pub(super) u: f32,
+    pub(super) v: f32,
+    pub(super) vu: f32,
+    pub(super) vv: f32,
+    pub(super) d_mm: f32,
+    pub(super) radius: f32,
+    pub(super) prev_u: f32,
+    pub(super) prev_v: f32,
+    pub(super) trail_u: [f32; TRAIL_PTS],
+    pub(super) trail_v: [f32; TRAIL_PTS],
+    pub(super) trail_len: u8,
+    pub(super) trail_accum: f32,
+    pub(super) pinned: bool,
+    pub(super) weber: f32,
+    pub(super) elong: f32,
+    pub(super) seed: f32,
 }
 
-/// Static/clinging micro-bead waiting to evaporate, coalesce, or grow past stiction.
+/// Static micro-bead (`0.35..1.6 mm`) waiting to grow past `D_crit(V)` or be coalesced.
 #[derive(Clone, Copy, Debug)]
-struct MicroBead {
-    u: f32,
-    v: f32,
-    radius: f32,
-    life: f32,
+pub(super) struct MicroBead {
+    pub(super) u: f32,
+    pub(super) v: f32,
+    pub(super) d_mm: f32,
+    pub(super) radius: f32,
+    pub(super) life: f32,
 }
 
 /// Stateful per-slot cockpit windscreen fluid simulation advancing across frames.
@@ -58,6 +63,7 @@ pub(crate) struct WindshieldRainSim {
     beads: Vec<MicroBead>,
     cleared: Vec<f32>,
     rgba: Vec<u8>,
+    bead_buckets: Vec<Vec<usize>>,
     rng: u64,
     last_time_s: f32,
     last_wiper_angle: f32,
@@ -89,6 +95,9 @@ impl WindshieldRainSim {
             beads,
             cleared: vec![0.0; TEXEL_COUNT],
             rgba: vec![0; TEXEL_COUNT * 4],
+            bead_buckets: (0..HASH_W * HASH_H)
+                .map(|_| Vec::with_capacity(4))
+                .collect(),
             rng,
             last_time_s: -1.0,
             last_wiper_angle: 0.12,
@@ -98,14 +107,14 @@ impl WindshieldRainSim {
     }
 
     /// Packed `RAIN_W * RAIN_H * 4` `Rgba8Unorm` texels
-    /// (`R = metaball potential phi`, `G = swept clear-track mask`, `BA = local flow vu/vv`).
+    /// (`R = metaball potential`, `G = clear wake`, `B = sheared sheet`, `A = speed regime`).
     #[must_use]
     pub(crate) fn rgba_bytes(&self) -> &[u8] {
         &self.rgba
     }
 
     /// Advances the stateful fluid simulation to match `optics` at `sim_time_s` and rasterizes
-    /// the GPU texture. Automatically runs a `2.2 s` warmup when `reset_epoch` increments.
+    /// the GPU texture. Automatically runs a warmup when `reset_epoch` increments.
     pub(crate) fn step_and_rasterize(&mut self, optics: &WindshieldOpticsFrame, sim_time_s: f32) {
         if optics.wetness <= 0.004
             && optics.wiper_wake_strength <= 0.01
@@ -158,12 +167,10 @@ impl WindshieldRainSim {
             &self.beads,
             &self.cleared,
             optics,
-            self.accum_time_s,
             &mut self.rgba,
         );
     }
 
-    /// Mean vertical velocity (`+` downward toward cowl, `-` upward via propwash/airflow).
     #[cfg(test)]
     pub(crate) fn mean_vertical_velocity(&self) -> f32 {
         let mut sum = 0.0_f32;
@@ -174,16 +181,44 @@ impl WindshieldRainSim {
                 n = n.wrapping_add(1);
             }
         }
-        if n == 0 {
-            0.0
-        } else {
-            sum / f32::from(n as u16)
-        }
+        if n == 0 { 0.0 } else { sum / n as f32 }
     }
 
-    /// Mean undisturbed pooling potential inside `[u0..u1, v0..v1]` from the rasterized `R` channel.
     #[cfg(test)]
-    pub(crate) fn mean_region_pooling(&self, u0: f32, u1: f32, v0: f32, v1: f32) -> f32 {
+    pub(crate) fn depinned_fraction(&self) -> f32 {
+        let moving = self.drops.iter().filter(|d| !d.pinned).count();
+        moving as f32 / self.drops.len().max(1) as f32
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mean_pinned_and_moving_diameter_mm(&self) -> (f32, f32) {
+        let (mut sp, mut np) = (0.0_f32, 0_u32);
+        let (mut sm, mut nm) = (0.0_f32, 0_u32);
+        for d in &self.drops {
+            if d.pinned {
+                sp += d.d_mm;
+                np = np.wrapping_add(1);
+            } else {
+                sm += d.d_mm;
+                nm = nm.wrapping_add(1);
+            }
+        }
+        (
+            if np == 0 { 0.0 } else { sp / np as f32 },
+            if nm == 0 { 0.0 } else { sm / nm as f32 },
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mean_weber_and_elongation(&self) -> (f32, f32) {
+        let n = self.drops.len().max(1) as f32;
+        let sw: f32 = self.drops.iter().map(|d| d.weber).sum();
+        let se: f32 = self.drops.iter().map(|d| d.elong).sum();
+        (sw / n, se / n)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mean_channel(&self, channel: usize, u0: f32, u1: f32, v0: f32, v1: f32) -> f32 {
         let x0 = ((u0 * RAIN_W as f32) as usize).min(RAIN_W);
         let x1 = ((u1 * RAIN_W as f32) as usize).clamp(x0, RAIN_W);
         let y0 = ((v0 * RAIN_H as f32) as usize).min(RAIN_H);
@@ -192,7 +227,7 @@ impl WindshieldRainSim {
         let mut cnt = 0_u32;
         for y in y0..y1 {
             for x in x0..x1 {
-                let idx = (y * RAIN_W + x) * 4;
+                let idx = (y * RAIN_W + x) * 4 + channel.min(3);
                 if let Some(&val) = self.rgba.get(idx) {
                     sum += f32::from(val) / 255.0;
                     cnt = cnt.wrapping_add(1);
@@ -202,7 +237,11 @@ impl WindshieldRainSim {
         if cnt == 0 { 0.0 } else { sum / cnt as f32 }
     }
 
-    /// Mean swept-clear mask (`G` channel) inside `[u0..u1, v0..v1]`.
+    #[cfg(test)]
+    pub(crate) fn mean_region_pooling(&self, u0: f32, u1: f32, v0: f32, v1: f32) -> f32 {
+        self.mean_channel(0, u0, u1, v0, v1)
+    }
+
     #[cfg(test)]
     pub(crate) fn mean_region_cleared(&self, u0: f32, u1: f32, v0: f32, v1: f32) -> f32 {
         let x0 = ((u0 * RAIN_W as f32) as usize).min(RAIN_W);
@@ -237,15 +276,17 @@ impl WindshieldRainSim {
     fn substep(&mut self, optics: &WindshieldOpticsFrame, dt: f32, allow_wiper_sweep: bool) {
         self.accum_time_s += dt;
         let wetness = optics.wetness.clamp(0.0, 1.0);
-        let re_nucleate = (0.14 + 0.36 * wetness) * dt;
+        let re_nucleate = (0.14 + 0.34 * wetness) * dt;
         for cell in &mut self.cleared {
             *cell = (*cell - re_nucleate).max(0.0);
         }
         let mut rng = self.rng;
         step_beads(&mut self.beads, &mut rng, optics, dt, &self.cleared);
+        rebuild_bead_hash(&self.beads, &mut self.bead_buckets);
         step_drops(
             &mut self.drops,
-            &self.beads,
+            &mut self.beads,
+            &self.bead_buckets,
             &mut self.cleared,
             &mut rng,
             optics,
@@ -273,6 +314,19 @@ impl WindshieldRainSim {
     }
 }
 
+fn rebuild_bead_hash(beads: &[MicroBead], buckets: &mut [Vec<usize>]) {
+    for b in buckets.iter_mut() {
+        b.clear();
+    }
+    for (idx, bead) in beads.iter().enumerate() {
+        let hx = ((bead.u * HASH_W as f32) as usize).min(HASH_W - 1);
+        let hy = ((bead.v * HASH_H as f32) as usize).min(HASH_H - 1);
+        if let Some(bucket) = buckets.get_mut(hy * HASH_W + hx) {
+            bucket.push(idx);
+        }
+    }
+}
+
 fn step_beads(
     beads: &mut [MicroBead],
     rng: &mut u64,
@@ -281,88 +335,100 @@ fn step_beads(
     cleared: &[f32],
 ) {
     let rate = optics.wetness.clamp(0.0, 1.0);
-    let rep_scale = if optics.rain_repellent { 0.68 } else { 1.0 };
+    let rep_scale = if optics.rain_repellent { 0.72 } else { 1.0 };
     for b in beads {
         b.life -= dt * (0.14 + 0.008 * optics.propwash_m_s);
-        b.radius = (b.radius + rate * 0.0014 * dt * rep_scale).min(0.0034);
+        b.d_mm = (b.d_mm + rate * 0.24 * dt * rep_scale).min(1.65);
+        b.radius = (b.d_mm * 0.001_45 * rep_scale).clamp(0.0008, 0.0028);
         let xi = ((b.u * RAIN_W as f32) as usize).min(RAIN_W - 1);
         let yi = ((b.v * RAIN_H as f32) as usize).min(RAIN_H - 1);
         let in_clear_wake = cleared.get(yi * RAIN_W + xi).copied().unwrap_or(0.0) > 0.45;
         if b.life <= 0.0 || in_clear_wake {
             *b = spawn_bead(rng);
+            b.d_mm *= rep_scale;
             b.radius *= rep_scale;
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn step_drops(
     drops: &mut [DynamicDrop],
-    beads: &[MicroBead],
+    beads: &mut [MicroBead],
+    bead_buckets: &[Vec<usize>],
     cleared: &mut [f32],
     rng: &mut u64,
     optics: &WindshieldOpticsFrame,
     dt: f32,
     t: f32,
 ) {
-    let rep_stiction = if optics.rain_repellent { 0.48 } else { 1.0 };
     let wetness = optics.wetness.clamp(0.0, 1.0);
-    for (idx, d) in drops.iter_mut().enumerate() {
-        let (fx, fy) = glass_force_at(d.u, d.v, optics, t, d.seed);
-        let vib_kick = optics.engine_vibration * 0.24 * (t * 43.0 + d.seed * 19.0).sin().abs();
-        d.mass = (d.mass + wetness * 0.052 * dt).clamp(0.02, 1.0);
-
-        if let Some(b) = beads.get(idx % BEAD_COUNT) {
-            let du = b.u - d.u;
-            let dv = b.v - d.v;
-            if du * du + dv * dv < (d.radius * 2.2).powi(2) {
-                d.mass = (d.mass + b.radius * 2.4).clamp(0.02, 1.0);
-            }
-        }
-        d.radius =
-            (0.0020 + 0.0046 * d.mass.sqrt()) * if optics.rain_repellent { 0.75 } else { 1.0 };
-
-        let force_len = (fx * fx + fy * fy).sqrt();
-        let force_mag = force_len * d.mass + vib_kick;
-        let thresh = 0.068 * rep_stiction;
-        d.pinned = force_mag < thresh && (d.vu * d.vu + d.vv * d.vv).sqrt() < 0.015;
+    let rep_rad = if optics.rain_repellent { 0.78 } else { 1.0 };
+    for d in drops.iter_mut() {
+        d.d_mm = (d.d_mm + wetness * 0.16 * dt).min(4.8);
+        d.radius = (d.d_mm * 0.001_48 * rep_rad).clamp(0.0012, 0.0074);
+        let speed_uv = d.vu.hypot(d.vv);
+        let phys = drop_forces_and_regime(d, optics, t, speed_uv);
+        d.pinned = phys.pinned;
+        d.weber = phys.weber;
+        d.elong = phys.elong;
         d.prev_u = d.u;
         d.prev_v = d.v;
 
-        if d.pinned {
+        if phys.pinned {
             d.vu *= (1.0 - 12.0 * dt).max(0.0);
             d.vv *= (1.0 - 12.0 * dt).max(0.0);
         } else {
-            // Surface roughness wanders gently (~15% transverse meander) along the true force vector
-            // instead of launching idle drops sideways across the glass.
-            let speed_pre = (d.vu * d.vu + d.vv * d.vv).sqrt();
-            let inv_f = 1.0 / force_len.max(1.0e-3);
-            let perp_u = -fy * inv_f;
-            let perp_v = fx * inv_f;
-            let wig_amp = (1.0 - (speed_pre * 0.72).min(0.88)) * force_len * d.mass * 0.34;
-            let zig = ((d.v * 38.0 + d.seed * 31.0).sin() * 0.65
-                + (d.u * 27.0 + t * 1.4 + d.seed * 11.0).cos() * 0.35)
-                * wig_amp;
-            let acc_u = (fx * d.mass + perp_u * zig) * 2.2;
-            let acc_v = (fy * d.mass + perp_v * zig) * 2.2;
-            let drag = 1.0 / (1.0 + 2.5 * dt);
-            d.vu = (d.vu + acc_u * dt).clamp(-2.8, 2.8) * drag;
-            d.vv = (d.vv + acc_v * dt).clamp(-4.2, 2.2) * drag;
+            let drag = 1.0 / (1.0 + 3.0 * dt);
+            d.vu = (d.vu + phys.acc_u * dt).clamp(-3.4, 3.4) * drag;
+            d.vv = (d.vv + phys.acc_v * dt).clamp(-4.4, 2.4) * drag;
             d.u += d.vu * dt;
             d.v += d.vv * dt;
+            absorb_nearby_beads(d, beads, bead_buckets, rng);
+            d.radius = (d.d_mm * 0.001_48 * rep_rad).clamp(0.0012, 0.0074);
             record_trail_point(d, cleared);
         }
 
         if d.u < 0.01 || d.u > 0.99 || d.v < 0.01 || d.v > 0.99 {
-            *d = spawn_drop(rng, false);
+            *d = spawn_drop_with_impact(rng, optics);
         }
     }
+}
+
+fn absorb_nearby_beads(
+    d: &mut DynamicDrop,
+    beads: &mut [MicroBead],
+    buckets: &[Vec<usize>],
+    rng: &mut u64,
+) {
+    let cx = ((d.u * HASH_W as f32) as i32).clamp(0, HASH_W as i32 - 1);
+    let cy = ((d.v * HASH_H as f32) as i32).clamp(0, HASH_H as i32 - 1);
+    let sweep_r2 = (d.radius * 1.9).powi(2);
+    let mut vol3 = d.d_mm * d.d_mm * d.d_mm;
+    for hy in (cy - 1).max(0)..=(cy + 1).min(HASH_H as i32 - 1) {
+        for hx in (cx - 1).max(0)..=(cx + 1).min(HASH_W as i32 - 1) {
+            let Some(list) = buckets.get(hy as usize * HASH_W + hx as usize) else {
+                continue;
+            };
+            for &b_idx in list {
+                let Some(b) = beads.get_mut(b_idx) else {
+                    continue;
+                };
+                if (b.u - d.u).powi(2) + (b.v - d.v).powi(2) < sweep_r2 {
+                    vol3 = (vol3 + b.d_mm * b.d_mm * b.d_mm).min(115.0);
+                    *b = spawn_bead(rng);
+                }
+            }
+        }
+    }
+    d.d_mm = vol3.cbrt().clamp(0.6, 4.85);
 }
 
 fn record_trail_point(d: &mut DynamicDrop, cleared: &mut [f32]) {
     let seg_len = (d.u - d.prev_u).hypot(d.v - d.prev_v);
     d.trail_accum += seg_len;
     deposit_clear_segment(cleared, d.prev_u, d.prev_v, d.u, d.v, d.radius * 1.45);
-    if d.trail_accum < 0.0085 {
+    if d.trail_accum < 0.008 {
         return;
     }
     d.trail_accum = 0.0;
@@ -376,60 +442,9 @@ fn record_trail_point(d: &mut DynamicDrop, cleared: &mut [f32]) {
     } else {
         d.trail_u.copy_within(1.., 0);
         d.trail_v.copy_within(1.., 0);
-        if let Some(last) = d.trail_u.last_mut() {
-            *last = d.u;
-        }
-        if let Some(last) = d.trail_v.last_mut() {
-            *last = d.v;
+        if let (Some(lu), Some(lv)) = (d.trail_u.last_mut(), d.trail_v.last_mut()) {
+            *lu = d.u;
+            *lv = d.v;
         }
     }
-}
-
-fn spawn_drop(rng: &mut u64, uniform_spread: bool) -> DynamicDrop {
-    let u = next_f32(rng) * 0.94 + 0.03;
-    let v = if uniform_spread {
-        next_f32(rng) * 0.92 + 0.04
-    } else {
-        next_f32(rng) * 0.85 + 0.05
-    };
-    let tier = next_f32(rng);
-    let mass = if tier < 0.74 {
-        0.04 + next_f32(rng) * 0.16
-    } else {
-        0.22 + next_f32(rng) * 0.36
-    };
-    DynamicDrop {
-        u,
-        v,
-        vu: 0.0,
-        vv: 0.0,
-        radius: 0.0020 + 0.0046 * mass.sqrt(),
-        mass,
-        prev_u: u,
-        prev_v: v,
-        trail_u: [u; TRAIL_PTS],
-        trail_v: [v; TRAIL_PTS],
-        trail_len: 1,
-        trail_accum: 0.0,
-        pinned: true,
-        seed: next_f32(rng),
-    }
-}
-
-fn spawn_bead(rng: &mut u64) -> MicroBead {
-    MicroBead {
-        u: next_f32(rng) * 0.96 + 0.02,
-        v: next_f32(rng) * 0.96 + 0.02,
-        radius: 0.0014 + next_f32(rng) * 0.0018,
-        life: 0.5 + next_f32(rng) * 3.5,
-    }
-}
-
-fn next_f32(state: &mut u64) -> f32 {
-    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    let mut z = *state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    z ^= z >> 31;
-    ((z >> 40) as f32) / 16_777_216.0
 }
