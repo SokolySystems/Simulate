@@ -596,6 +596,32 @@ public final class FlightDeckController {
         }
     }
 
+    /// Returns a `@Sendable` closure that queries surveyed airport runway GeoJSON off the main actor.
+    public func makeRunwaysQuery(
+        centerLatitudeDeg: Double,
+        centerLongitudeDeg: Double,
+        radiusKm: Double = 95.0
+    ) -> @Sendable () -> String {
+        let handle = sessionHandle
+        return {
+            handle.withSession { session in
+                let buf = flightdeck_session_runways_geojson(
+                    session,
+                    centerLatitudeDeg,
+                    centerLongitudeDeg,
+                    radiusKm
+                )
+                defer { flightdeck_byte_buffer_free(buf) }
+                guard let ptr = buf.ptr, buf.len > 0 else {
+                    return "{\"type\":\"FeatureCollection\",\"features\":[]}"
+                }
+                let data = Data(bytes: ptr, count: buf.len)
+                return String(data: data, encoding: .utf8)
+                    ?? "{\"type\":\"FeatureCollection\",\"features\":[]}"
+            } ?? "{\"type\":\"FeatureCollection\",\"features\":[]}"
+        }
+    }
+
     /// Queries Surveyed airport runway GeoJSON (`FeatureCollection`) around `(centerLatitudeDeg, centerLongitudeDeg)`
     /// on `WGS-84` Earth (prioritizing destination/route airports; empty on non-Earth bodies).
     public func runwaysGeoJson(
@@ -603,21 +629,11 @@ public final class FlightDeckController {
         centerLongitudeDeg: Double,
         radiusKm: Double = 95.0
     ) -> String {
-        sessionHandle.withSession { session in
-            let buf = flightdeck_session_runways_geojson(
-                session,
-                centerLatitudeDeg,
-                centerLongitudeDeg,
-                radiusKm
-            )
-            defer { flightdeck_byte_buffer_free(buf) }
-            guard let ptr = buf.ptr, buf.len > 0 else {
-                return "{\"type\":\"FeatureCollection\",\"features\":[]}"
-            }
-            let data = Data(bytes: ptr, count: buf.len)
-            return String(data: data, encoding: .utf8)
-                ?? "{\"type\":\"FeatureCollection\",\"features\":[]}"
-        } ?? "{\"type\":\"FeatureCollection\",\"features\":[]}"
+        makeRunwaysQuery(
+            centerLatitudeDeg: centerLatitudeDeg,
+            centerLongitudeDeg: centerLongitudeDeg,
+            radiusKm: radiusKm
+        )()
     }
 
     /// Evaluates ephemeris-driven Sun, Moon, atmosphere, and Johnson-V starfield on `celestialBody`.

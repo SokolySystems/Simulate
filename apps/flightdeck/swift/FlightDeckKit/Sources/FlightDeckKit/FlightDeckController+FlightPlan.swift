@@ -882,6 +882,31 @@ extension FlightDeckController {
         return str
     }
 
+    /// Returns a `@Sendable` closure that queries active CIFP enroute airways GeoJSON off the main actor.
+    public func makeEnrouteAirwaysQuery(
+        minLat: Double,
+        minLon: Double,
+        maxLat: Double,
+        maxLon: Double,
+        includeLow: Bool,
+        includeHigh: Bool
+    ) -> @Sendable () -> String {
+        let cifp = (primaryBody == .earth) ? activeCifpDatabase : nil
+        return {
+            guard let cifp else {
+                return "{\"type\":\"FeatureCollection\",\"features\":[]}"
+            }
+            return cifp.airwaysGeoJson(
+                minLat: minLat,
+                minLon: minLon,
+                maxLat: maxLat,
+                maxLon: maxLon,
+                includeLow: includeLow,
+                includeHigh: includeHigh
+            )
+        }
+    }
+
     /// Returns GeoJSON `LineString` features for active CIFP enroute airways (`V`/`T`/`J`/`Q`) inside the viewport
     /// (`FeatureCollection` is empty when CIFP cycle is expired or unavailable).
     public func enrouteAirwaysGeoJson(
@@ -892,18 +917,14 @@ extension FlightDeckController {
         includeLow: Bool,
         includeHigh: Bool
     ) -> String {
-        guard primaryBody == .earth,
-              let cifp = activeCifpDatabase else {
-            return "{\"type\":\"FeatureCollection\",\"features\":[]}"
-        }
-        return cifp.airwaysGeoJson(
+        makeEnrouteAirwaysQuery(
             minLat: minLat,
             minLon: minLon,
             maxLat: maxLat,
             maxLon: maxLon,
             includeLow: includeLow,
             includeHigh: includeHigh
-        )
+        )()
     }
 
     /// Switches the active EFB / GCS receiver family and enforces honest control-lease rules.

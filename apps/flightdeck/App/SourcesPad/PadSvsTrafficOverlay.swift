@@ -57,7 +57,7 @@ struct PadRubberBandPreview: Equatable {
 }
 
 /// Deterministic airport/runway or planetary surface label rendered synchronously without collision flicker.
-struct PadMapLabelAnchor {
+struct PadMapLabelAnchor: Sendable {
     let text: String
     let groupKey: String
     let latDeg: Double

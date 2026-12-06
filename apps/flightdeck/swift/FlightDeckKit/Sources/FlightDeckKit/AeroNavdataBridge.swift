@@ -422,6 +422,51 @@ extension FlightDeckController {
         }
     }
 
+    /// Prepares a `@Sendable` background query closure after synchronizing active navdata packs on the main actor.
+    public func makeAeroPointsQuery(
+        minLat: Double,
+        minLon: Double,
+        maxLat: Double,
+        maxLon: Double,
+        zoom: Double,
+        enabledMask: AeroNavCategoryMask = .all,
+        chartStyle: AeroChartStyleCode = .base,
+        opaquePaperChart: Bool
+    ) -> @Sendable () -> String {
+        syncNavdataPackToRust()
+        let handle = sessionHandle
+        let nowUtcS = (dataPackStore.referenceUtcOverride ?? Date()).timeIntervalSince1970
+        let maskRaw = enabledMask.rawValue
+        let styleRaw = chartStyle.rawValue
+        return {
+            let buf = handle.withSession { session in
+                flightdeck_session_aero_points_geojson(
+                    session,
+                    minLat,
+                    minLon,
+                    maxLat,
+                    maxLon,
+                    zoom,
+                    maskRaw,
+                    styleRaw,
+                    opaquePaperChart,
+                    nowUtcS
+                )
+            }
+            guard let buf else {
+                return "{\"type\":\"FeatureCollection\",\"features\":[]}"
+            }
+            defer { flightdeck_byte_buffer_free(buf) }
+            guard let ptr = buf.ptr, buf.len > 0 else {
+                return "{\"type\":\"FeatureCollection\",\"features\":[]}"
+            }
+            return String(
+                decoding: UnsafeBufferPointer(start: ptr, count: buf.len),
+                as: UTF8.self
+            )
+        }
+    }
+
     /// Returns zoom-decluttered GeoJSON (`FeatureCollection`) of airports, navaids, fixes, or
     /// planetary landmarks generated and cycle-gated inside Rust.
     public func aeroPointsGeoJson(
@@ -434,33 +479,16 @@ extension FlightDeckController {
         chartStyle: AeroChartStyleCode = .base,
         opaquePaperChart: Bool
     ) -> String {
-        syncNavdataPackToRust()
-        let nowUtcS = (dataPackStore.referenceUtcOverride ?? Date()).timeIntervalSince1970
-        let buf = sessionHandle.withSession { session in
-            flightdeck_session_aero_points_geojson(
-                session,
-                minLat,
-                minLon,
-                maxLat,
-                maxLon,
-                zoom,
-                enabledMask.rawValue,
-                chartStyle.rawValue,
-                opaquePaperChart,
-                nowUtcS
-            )
-        }
-        guard let buf else {
-            return "{\"type\":\"FeatureCollection\",\"features\":[]}"
-        }
-        defer { flightdeck_byte_buffer_free(buf) }
-        guard let ptr = buf.ptr, buf.len > 0 else {
-            return "{\"type\":\"FeatureCollection\",\"features\":[]}"
-        }
-        return String(
-            decoding: UnsafeBufferPointer(start: ptr, count: buf.len),
-            as: UTF8.self
-        )
+        makeAeroPointsQuery(
+            minLat: minLat,
+            minLon: minLon,
+            maxLat: maxLat,
+            maxLon: maxLon,
+            zoom: zoom,
+            enabledMask: enabledMask,
+            chartStyle: chartStyle,
+            opaquePaperChart: opaquePaperChart
+        )()
     }
 
     /// Picks the nearest visible nav point within `maxRadiusMeters` via Rust spatial indexing,
