@@ -358,7 +358,7 @@ struct MaplibreMetalView: UIViewRepresentable {
     func updateUIView(_ uiView: MTKView, context: Context) {
         context.coordinator.parent = self
         context.coordinator.metalView = uiView
-        #if DEBUG || FLIGHTDECK_PERF_TRACE
+        #if FLIGHTDECK_PERF_TRACE
         context.coordinator.recordUpdateUIViewCall()
         #endif
         context.coordinator.noteHostStateChanged()
@@ -418,11 +418,6 @@ struct MaplibreMetalView: UIViewRepresentable {
                 }
             }
         }
-        #elseif DEBUG
-        private let perfTraceEnabled: Bool = ProcessInfo.processInfo.environment["FLIGHTDECK_PERF_TRACE"] == "1"
-        private var perfTraceFrameCounter: UInt32 = 0
-        #endif
-        #if DEBUG || FLIGHTDECK_PERF_TRACE
         private static let perfSignpostLog = OSLog(subsystem: "com.sokolysystems.visionsvs.pad", category: "Perf")
         private static let perfWriteQueue = DispatchQueue(label: "com.sokolysystems.visionsvs.pad.perfwrite", qos: .utility)
         private var perfLastDrawStartMedia: CFTimeInterval = 0.0
@@ -570,7 +565,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 && a.bearingDeg == b.bearingDeg
                 && a.globePose == b.globePose
         }
-        #if DEBUG || FLIGHTDECK_PERF_TRACE
+        #if FLIGHTDECK_PERF_TRACE
         private var thermalWindowStartMediaTime: CFTimeInterval = CACurrentMediaTime()
         private var thermalWindowStartCpuSec: Double = Coordinator.processCpuSeconds()
         private var thermalMetalFrames: Int = 0
@@ -612,7 +607,7 @@ struct MaplibreMetalView: UIViewRepresentable {
 
         private func syncLiveOrbitToBinding(force: Bool, nowMedia: CFTimeInterval) {
             guard let orb = liveOrbit else { return }
-            guard force || (nowMedia - lastOrbitBindingSyncMediaTime) >= 0.10 else { return }
+            guard force || !isUserGestureActive else { return }
             lastOrbitBindingSyncMediaTime = nowMedia
             if !Self.sameCameraPose(parent.orbit, orb) {
                 parent.orbit = orb
@@ -827,13 +822,13 @@ struct MaplibreMetalView: UIViewRepresentable {
         }
 
         private func noteGestureActivity() {
-            #if DEBUG || FLIGHTDECK_PERF_TRACE
+            #if FLIGHTDECK_PERF_TRACE
             perfGestureEventCount &+= 1
             #endif
             noteInteractiveActivity()
         }
 
-        #if DEBUG || FLIGHTDECK_PERF_TRACE
+        #if FLIGHTDECK_PERF_TRACE
         func recordUpdateUIViewCall() {
             perfUpdateUIViewCount &+= 1
         }
@@ -858,7 +853,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             }
         }
 
-        #if DEBUG || FLIGHTDECK_PERF_TRACE
+        #if FLIGHTDECK_PERF_TRACE
         private static func processCpuSeconds() -> Double {
             var ru = rusage()
             guard getrusage(RUSAGE_SELF, &ru) == 0 else { return 0.0 }
@@ -1613,7 +1608,7 @@ struct MaplibreMetalView: UIViewRepresentable {
 
         func draw(in view: MTKView) {
             let nowMedia = CACurrentMediaTime()
-            #if DEBUG || FLIGHTDECK_PERF_TRACE
+            #if FLIGHTDECK_PERF_TRACE
             thermalDrawTicks += 1
             let drawSignpostId = OSSignpostID(log: Self.perfSignpostLog)
             if perfTraceEnabled {
@@ -1634,8 +1629,8 @@ struct MaplibreMetalView: UIViewRepresentable {
             var perfStepNs: UInt64 = 0
             var perfRenderNs: UInt64 = 0
             var perfBlitNs: UInt64 = 0
-            var perfOverlayNs: UInt64 = 0
             var perfPresentWaitNs: UInt64 = 0
+            var perfOverlayNs: UInt64 = 0
             #endif
 
             let (targetW, targetH) = Self.targetDrawableDimensions(for: view)
@@ -1645,7 +1640,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 view.drawableSize = desiredDrawable
                 noteInteractiveActivity()
             }
-            #if DEBUG || FLIGHTDECK_PERF_TRACE
+            #if FLIGHTDECK_PERF_TRACE
             let tEnsureStart = CACurrentMediaTime()
             ensureMapConfigured(width: targetW, height: targetH, for: view)
             perfEnsureNs = UInt64(max((CACurrentMediaTime() - tEnsureStart) * 1_000_000_000.0, 0.0))
@@ -1679,7 +1674,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             let frame: FlightDeckFrame?
             if parent.controller.latestFrame == nil || (nowMedia - lastStepFrameMediaTime) >= stepInterval {
                 lastStepFrameMediaTime = nowMedia
-                #if DEBUG || FLIGHTDECK_PERF_TRACE
+                #if FLIGHTDECK_PERF_TRACE
                 thermalStepCalls += 1
                 let tStepStart = CACurrentMediaTime()
                 frame = parent.controller.stepFrame(nowMs: nowMs)
@@ -1794,7 +1789,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 mapNeedsRender = true
             }
 
-            let appliedAsyncGeoJson = drainPreparedGeoJson(mapPtr: mapPtr)
+            let appliedAsyncGeoJson = isUserGestureActive ? false : drainPreparedGeoJson(mapPtr: mapPtr)
             let tracksUpdatedThisTick = syncTracksIfNeeded(mapPtr: mapPtr)
             let rendererReadyToDraw = maplibre_visionos_has_ready_work(mapPtr)
             let rendererStillLoading = rendererReadyToDraw || maplibre_visionos_needs_redraw(mapPtr)
@@ -1834,7 +1829,7 @@ struct MaplibreMetalView: UIViewRepresentable {
 
             var rawTexPtr: UnsafeRawPointer?
             if mapNeedsRender {
-                #if DEBUG || FLIGHTDECK_PERF_TRACE
+                #if FLIGHTDECK_PERF_TRACE
                 let tRenderStart = CACurrentMediaTime()
                 #endif
                 switch parent.primaryMode {
@@ -1875,13 +1870,12 @@ struct MaplibreMetalView: UIViewRepresentable {
                     svsRenderedCamera = svsResult.camera
                     activeFrame = svsResult.updatedFrame ?? frame
                 }
-                #if DEBUG || FLIGHTDECK_PERF_TRACE
+                #if FLIGHTDECK_PERF_TRACE
                 perfRenderNs = UInt64(max((CACurrentMediaTime() - tRenderStart) * 1_000_000_000.0, 0.0))
                 #endif
 
                 let z = maplibre_visionos_effective_zoom(mapPtr)
-                if z.isFinite, abs(z - lastReportedZoom) > 0.02,
-                   (!isUserGestureActive || (nowMedia - lastEffectiveZoomSyncMediaTime) >= 0.10) {
+                if !isUserGestureActive, z.isFinite, abs(z - lastReportedZoom) > 0.02 {
                     lastReportedZoom = z
                     lastEffectiveZoomSyncMediaTime = nowMedia
                     Task { @MainActor [weak self] in
@@ -1893,9 +1887,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                 }
             }
 
-            var presentedCmdBuf: MTLCommandBuffer?
-            var presentedDrawable: CAMetalDrawable?
-            #if DEBUG || FLIGHTDECK_PERF_TRACE
+            var didCommitMetalFrame = false
+            #if FLIGHTDECK_PERF_TRACE
             let tBlitStart = CACurrentMediaTime()
             #endif
             if let rawTexPtr,
@@ -1922,11 +1915,16 @@ struct MaplibreMetalView: UIViewRepresentable {
                 }
                 blit.endEncoding()
                 cmdBuf.commit()
-                presentedCmdBuf = cmdBuf
-                presentedDrawable = drawable
-                #if DEBUG || FLIGHTDECK_PERF_TRACE
+                #if FLIGHTDECK_PERF_TRACE
+                let tPresentStart = CACurrentMediaTime()
+                perfBlitNs = UInt64(max((tPresentStart - tBlitStart) * 1_000_000_000.0, 0.0))
+                #endif
+                cmdBuf.waitUntilScheduled()
+                drawable.present()
+                didCommitMetalFrame = true
+                #if FLIGHTDECK_PERF_TRACE
                 thermalMetalFrames += 1
-                perfBlitNs = UInt64(max((CACurrentMediaTime() - tBlitStart) * 1_000_000_000.0, 0.0))
+                perfPresentWaitNs = UInt64(max((CACurrentMediaTime() - tPresentStart) * 1_000_000_000.0, 0.0))
                 #endif
                 lastRenderedOrbit = orbitToRender
                 lastRenderedPrimaryMode = parent.primaryMode
@@ -2064,7 +2062,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                             rubberBandPreview: showWaypoints ? currentLegPreview : nil,
                             scaleProfile: currentSymbologyProfile
                         )
-                        #if DEBUG || FLIGHTDECK_PERF_TRACE
+                        #if FLIGHTDECK_PERF_TRACE
                         let tOverlayStart = CACurrentMediaTime()
                         overlayView.renderSynchronously(snapshot: snapshot)
                         perfOverlayNs = UInt64(max((CACurrentMediaTime() - tOverlayStart) * 1_000_000_000.0, 0.0))
@@ -2073,7 +2071,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                         overlayView.renderSynchronously(snapshot: snapshot)
                         #endif
                     } else {
-                        #if DEBUG || FLIGHTDECK_PERF_TRACE
+                        #if FLIGHTDECK_PERF_TRACE
                         let tOverlayStart = CACurrentMediaTime()
                         overlayView.renderSynchronously(snapshot: nil)
                         perfOverlayNs = UInt64(max((CACurrentMediaTime() - tOverlayStart) * 1_000_000_000.0, 0.0))
@@ -2097,18 +2095,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 }
             }
 
-            if let presentedCmdBuf, let presentedDrawable {
-                #if DEBUG || FLIGHTDECK_PERF_TRACE
-                let tPresentStart = CACurrentMediaTime()
-                presentedCmdBuf.waitUntilScheduled()
-                presentedDrawable.present()
-                perfPresentWaitNs = UInt64(max((CACurrentMediaTime() - tPresentStart) * 1_000_000_000.0, 0.0))
-                #else
-                presentedCmdBuf.waitUntilScheduled()
-                presentedDrawable.present()
-                #endif
-            }
-            #if DEBUG || FLIGHTDECK_PERF_TRACE
+            #if FLIGHTDECK_PERF_TRACE
             let drawTotalNs = UInt64(max((CACurrentMediaTime() - nowMedia) * 1_000_000_000.0, 0.0))
             if perfTraceEnabled {
                 recordPerfSpansAndHitch(
@@ -2129,7 +2116,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                     updateUIViewCount: frameUpdateUIViewCount,
                     gestureEventCount: frameGestureEvents
                 )
-                if presentedCmdBuf != nil {
+                if didCommitMetalFrame {
                     exportPerfTraceIfDue(mapPtr: mapPtr)
                 }
                 os_signpost(.end, log: Self.perfSignpostLog, name: "draw_in", signpostID: drawSignpostId)
@@ -2470,7 +2457,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             var applied = false
 
             if let readyRunways {
-                #if DEBUG || FLIGHTDECK_PERF_TRACE
+                #if FLIGHTDECK_PERF_TRACE
                 let t0 = CACurrentMediaTime()
                 #endif
                 if let runwaysBox = readyRunways.runways {
@@ -2485,13 +2472,13 @@ struct MaplibreMetalView: UIViewRepresentable {
                 if let labels = readyRunways.labels {
                     cachedAirportLabels = labels
                 }
-                #if DEBUG || FLIGHTDECK_PERF_TRACE
+                #if FLIGHTDECK_PERF_TRACE
                 perfLastSyncRunwaysNs &+= UInt64(max((CACurrentMediaTime() - t0) * 1_000_000_000.0, 0.0))
                 #endif
             }
 
             if let readyAeroNav {
-                #if DEBUG || FLIGHTDECK_PERF_TRACE
+                #if FLIGHTDECK_PERF_TRACE
                 let t0 = CACurrentMediaTime()
                 #endif
                 if let pointsBox = readyAeroNav.points {
@@ -2512,13 +2499,13 @@ struct MaplibreMetalView: UIViewRepresentable {
                 if let json = readyAeroNav.beaconsJson {
                     lastUploadedGeoJsonBySource["airport_beacons"] = json
                 }
-                #if DEBUG || FLIGHTDECK_PERF_TRACE
+                #if FLIGHTDECK_PERF_TRACE
                 perfLastSyncAeroNavNs &+= UInt64(max((CACurrentMediaTime() - t0) * 1_000_000_000.0, 0.0))
                 #endif
             }
 
             if let readyAirways {
-                #if DEBUG || FLIGHTDECK_PERF_TRACE
+                #if FLIGHTDECK_PERF_TRACE
                 let t0 = CACurrentMediaTime()
                 #endif
                 if let airwaysBox = readyAirways.airways {
@@ -2530,7 +2517,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 if let json = readyAirways.airwaysJson {
                     lastUploadedGeoJsonBySource["enroute_airways"] = json
                 }
-                #if DEBUG || FLIGHTDECK_PERF_TRACE
+                #if FLIGHTDECK_PERF_TRACE
                 perfLastSyncAirwaysNs &+= UInt64(max((CACurrentMediaTime() - t0) * 1_000_000_000.0, 0.0))
                 #endif
             }
@@ -2629,7 +2616,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             #endif
         }
 
-        #if DEBUG || FLIGHTDECK_PERF_TRACE
+        #if FLIGHTDECK_PERF_TRACE
         private static func perfDocumentsUrl(_ filename: String) -> URL? {
             FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
                 .appendingPathComponent(filename)
@@ -2742,16 +2729,25 @@ struct MaplibreMetalView: UIViewRepresentable {
                 maplibre_visionos_trace_export(mapPtr, raw.baseAddress, needed)
             }
             if written == needed {
-                let bytes = buf.prefix(needed - 1).map { UInt8(bitPattern: $0) }
-                if let text = String(bytes: bytes, encoding: .utf8) {
-                    NSLog("[FlightDeckPerf] %@", text)
-                    if let latestUrl = Self.perfDocumentsUrl("perf_trace_latest.json"),
-                       let data = text.data(using: .utf8) {
-                        Self.perfWriteQueue.async {
-                            try? data.write(to: latestUrl, options: .atomic)
+                let rawPayload = buf.withUnsafeBytes { Data($0.prefix(needed - 1)) }
+                let latestUrl = Self.perfDocumentsUrl("perf_trace_latest.json")
+                let chunksUrl = Self.perfDocumentsUrl("perf_trace_chunks.jsonl")
+                Self.perfWriteQueue.async {
+                    if let latestUrl {
+                        try? rawPayload.write(to: latestUrl, options: .atomic)
+                    }
+                    if let chunksUrl {
+                        var lineData = rawPayload
+                        lineData.append(0x0A)
+                        if FileManager.default.fileExists(atPath: chunksUrl.path),
+                           let fh = try? FileHandle(forWritingTo: chunksUrl) {
+                            defer { try? fh.close() }
+                            _ = try? fh.seekToEnd()
+                            try? fh.write(contentsOf: lineData)
+                        } else {
+                            try? lineData.write(to: chunksUrl, options: .atomic)
                         }
                     }
-                    Self.appendLineAsync(text, to: "perf_trace_chunks.jsonl")
                 }
             }
         }
@@ -2805,6 +2801,9 @@ struct MaplibreMetalView: UIViewRepresentable {
                 perfBenchFinished = true
                 isPerfBenchGesture = false
                 forceFlushPerfBenchTrace(mapPtr: mapPtr)
+                Task { @MainActor [weak self] in
+                    self?.syncLiveOrbitToBinding(force: true, nowMedia: CACurrentMediaTime())
+                }
                 return
             }
             isPerfBenchGesture = true
@@ -2874,8 +2873,9 @@ struct MaplibreMetalView: UIViewRepresentable {
 
         private func forceFlushPerfBenchTrace(mapPtr: OpaquePointer) {
             exportPerfTraceIfDue(mapPtr: mapPtr, force: true)
-            Self.perfWriteQueue.sync {}
-            NSLog("[FlightDeckPerfBench] FLIGHTDECK_PERF_BENCH_DONE")
+            Self.perfWriteQueue.async {
+                NSLog("[FlightDeckPerfBench] FLIGHTDECK_PERF_BENCH_DONE")
+            }
         }
         #endif
 
@@ -3246,8 +3246,6 @@ struct MaplibreMetalView: UIViewRepresentable {
             if perfBenchMapInitMediaTime < 0.0 {
                 self.perfBenchMapInitMediaTime = CACurrentMediaTime()
             }
-            #endif
-            #if DEBUG || FLIGHTDECK_PERF_TRACE
             self.perfTraceFrameCounter = 0
             if perfTraceEnabled {
                 Self.resetPerfFiles()
