@@ -54,10 +54,16 @@ extension FlightDeckController {
     /// Automatically enables or stops onboard `CMMotionManager` / `CMAltimeter` / `CLLocationManager`
     /// based on active live telemetry mode and `attitudeFusionMode`.
     public func syncDeviceSensorsActivation() {
-        let needsLiveSensors = sourceMode == .connextLiveTcp
-            || sourceMode == .gdl90LiveUdp
-            || attitudeFusionMode == .ownImuPrimary
-            || attitudeFusionMode == .panelPlusImuGyro
+        let externalAhrsActive = attitudeFusionMode == .autoPanelThenImu
+            && (panelStatus.panelAhrsRxCount > 0
+                || panelStatus.attitudeSource == "GARMIN AHRS"
+                || panelStatus.attitudeSource == "GDL-90 AHRS")
+        let needsLiveSensors = !externalAhrsActive && (
+            sourceMode == .connextLiveTcp
+                || sourceMode == .gdl90LiveUdp
+                || attitudeFusionMode == .ownImuPrimary
+                || attitudeFusionMode == .panelPlusImuGyro
+        )
         if needsLiveSensors {
             deviceSensors.start(enableLocationFallback: allowDeviceGnssFallback && celestialBody.isEarthWgs84)
         } else {
@@ -732,6 +738,7 @@ extension FlightDeckController {
         next.allowDeviceGnssFallback = (obj["allow_device_gnss_fallback"] as? Bool) ?? allowDeviceGnssFallback
         if next != panelStatus {
             panelStatus = next
+            syncDeviceSensorsActivation()
         }
 
         let currentRxTotal = next.panelRouteRxCount &+ next.panelActiveLegRxCount

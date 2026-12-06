@@ -648,19 +648,19 @@ struct MaplibreMetalView: UIViewRepresentable {
                 let own = frame.ownship
                 self.gnssValid = own.gnssValid
                 self.hasOwnLatLon = (own.latitudeDeg != nil && own.longitudeDeg != nil)
-                self.ownLatE5 = Int(((own.latitudeDeg ?? 0.0) * 100_000.0).rounded())
-                self.ownLonE5 = Int(((own.longitudeDeg ?? 0.0) * 100_000.0).rounded())
-                self.ownAlt5m = Int(((own.altitudeMslM ?? 0.0) / 5.0).rounded())
-                self.ownHdgHalfDeg = Int(((own.trueHeadingDeg ?? 0.0) * 2.0).rounded())
-                self.ownTrkHalfDeg = Int(((own.groundTrackTrueDeg ?? 0.0) * 2.0).rounded())
+                self.ownLatE5 = Int(((own.latitudeDeg ?? 0.0) * 1_000_000.0).rounded())
+                self.ownLonE5 = Int(((own.longitudeDeg ?? 0.0) * 1_000_000.0).rounded())
+                self.ownAlt5m = Int((own.altitudeMslM ?? 0.0).rounded())
+                self.ownHdgHalfDeg = Int(((own.trueHeadingDeg ?? 0.0) * 10.0).rounded())
+                self.ownTrkHalfDeg = Int(((own.groundTrackTrueDeg ?? 0.0) * 10.0).rounded())
                 self.ownGsKt = Int((own.groundSpeedKt ?? 0.0).rounded())
                 self.traffic = frame.traffic.map { t in
                     QuantizedTrafficKey(
                         trackId: t.trackId,
-                        latE5: Int((t.latitudeDeg * 100_000.0).rounded()),
-                        lonE5: Int((t.longitudeDeg * 100_000.0).rounded()),
-                        alt5m: Int((Double(t.altitudeMslM) / 5.0).rounded()),
-                        hdgHalfDeg: Int((Double(t.trackTrueDeg ?? 0.0) * 2.0).rounded()),
+                        latE5: Int((t.latitudeDeg * 1_000_000.0).rounded()),
+                        lonE5: Int((t.longitudeDeg * 1_000_000.0).rounded()),
+                        alt5m: Int((Double(t.altitudeMslM) / 2.0).rounded()),
+                        hdgHalfDeg: Int((Double(t.trackTrueDeg ?? 0.0) * 10.0).rounded()),
                         threat: t.threat,
                         onGround: t.onGround
                     )
@@ -1789,27 +1789,26 @@ struct MaplibreMetalView: UIViewRepresentable {
                 )
             }
 
+            let liveMoving = parent.controller.isLiveTelemetryActive
             let stepInterval: CFTimeInterval
-            if parent.primaryMode == .svs {
+            if parent.primaryMode == .svs || parent.followMode != .free || liveMoving || parent.controller.isPreviewingTrack {
                 stepInterval = 0.0
-            } else if parent.followMode != .free || parent.controller.isPreviewingTrack {
-                stepInterval = 0.10
             } else {
                 stepInterval = 1.0
             }
             let frame: FlightDeckFrame?
-            if parent.controller.latestFrame == nil || (nowMedia - lastStepFrameMediaTime) >= stepInterval {
+            if parent.controller.liveRenderFrame == nil || (nowMedia - lastStepFrameMediaTime) >= stepInterval {
                 lastStepFrameMediaTime = nowMedia
                 #if FLIGHTDECK_PERF_TRACE
                 thermalStepCalls += 1
                 let tStepStart = CACurrentMediaTime()
-                frame = parent.controller.stepFrame(nowMs: nowMs)
+                frame = parent.controller.stepPadFrame(nowMs: nowMs)
                 perfStepNs = UInt64(max((CACurrentMediaTime() - tStepStart) * 1_000_000_000.0, 0.0))
                 #else
-                frame = parent.controller.stepFrame(nowMs: nowMs)
+                frame = parent.controller.stepPadFrame(nowMs: nowMs)
                 #endif
             } else {
-                frame = parent.controller.latestFrame
+                frame = parent.controller.liveRenderFrame ?? parent.controller.latestFrame
             }
 
             guard let mapPtr else { return }
@@ -1866,10 +1865,13 @@ struct MaplibreMetalView: UIViewRepresentable {
                         ? 0.0
                         : Self.normalizeDegrees(trackBearing)
                     orb.globePose = nil
-                    if abs(orb.latitude - parent.orbit.latitude) > 1e-5
+                    liveOrbit = orb
+                    if (nowMedia - lastOrbitBindingSyncMediaTime) >= 0.25,
+                       (abs(orb.latitude - parent.orbit.latitude) > 1e-5
                         || abs(orb.longitude - parent.orbit.longitude) > 1e-5
                         || abs(orb.bearingDeg - parent.orbit.bearingDeg) > 0.05
-                        || parent.orbit.globePose != nil {
+                        || parent.orbit.globePose != nil) {
+                        lastOrbitBindingSyncMediaTime = nowMedia
                         let synced = orb
                         Task { @MainActor [weak self] in
                             self?.parent.orbit = synced
@@ -1942,10 +1944,10 @@ struct MaplibreMetalView: UIViewRepresentable {
             let desiredFps: Int
             if mapNeedsRender {
                 desiredFps = maxInteractiveFps(for: view)
+            } else if liveMoving || parent.followMode != .free || parent.controller.isPreviewingTrack {
+                desiredFps = 60
             } else if rendererStillLoading {
                 desiredFps = 12
-            } else if parent.followMode != .free || parent.controller.isPreviewingTrack {
-                desiredFps = 10
             } else {
                 desiredFps = 2
             }
@@ -2493,7 +2495,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 rollDeg: rollDeg,
                 demDatumM: ownDemM
             )
-            let updatedFrame = parent.controller.stepFrame(nowMs: nowMs)
+            let updatedFrame: FlightDeckFrame? = nil
 
             let identityMat: [Float] = [
                 1, 0, 0, 0,

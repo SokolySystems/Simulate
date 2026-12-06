@@ -238,6 +238,15 @@ impl FlightApp {
             }
             Err(err) => return self.fail(event_loop, "the flight model stopped", &err),
         }
+        if self.occluded
+            && self.page_map.is_none()
+            && self
+                .panel_bridge
+                .as_ref()
+                .is_some_and(super::panel_bridge::AppPanelBridge::has_clients)
+        {
+            return self.present_occluded();
+        }
         let Some(camera) = self.frame_camera(event_loop, viewport_mode) else {
             return;
         };

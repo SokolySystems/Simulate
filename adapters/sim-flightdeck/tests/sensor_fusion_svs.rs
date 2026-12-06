@@ -246,3 +246,59 @@ fn ipad_own_gnss_backup_drives_ownship_when_external_garmin_and_gdl90_disconnect
     let status = session.surveillance_and_panel_status_json();
     assert!(status.contains("\"nav_source\":\"OWN GPS+BARO\""));
 }
+
+#[test]
+fn smoother_interpolates_attitude_and_pressure_altitude_for_render_pad_frame() {
+    use sim_flightdeck::connext::encode_ahrs_record;
+    use sim_flightdeck::connext::telemetry_encode::{
+        encode_nmea_gga_record, encode_nmea_rmc_record, encode_pressure_altitude_record,
+    };
+
+    let mut session =
+        FlightDeckSession::new_on(PlanetaryReference::earth_wgs84_egm96()).expect("session");
+    session.set_source_mode(TelemetrySourceMode::ConnextLive);
+
+    let feed_sample = |sess: &mut FlightDeckSession, now_ms: u64, roll: f64, pitch: f64, hdg: f64, lat: f64, pa_ft: f32| {
+        let mut pkt = encode_ahrs_record(hdg, pitch, roll);
+        pkt.extend_from_slice(&encode_nmea_gga_record(lat, -74.1700, 914.4, 12, 57_600));
+        pkt.extend_from_slice(&encode_nmea_rmc_record(lat, -74.1700, 120.0, 0.0, -13.0, 57_600));
+        pkt.extend_from_slice(&encode_pressure_altitude_record(pa_ft));
+        let _ = sess.ingest_connext_bytes(&pkt, now_ms);
+    };
+
+    feed_sample(&mut session, 1_000, 0.0, 2.0, 350.0, 40.6800, 3_000.0);
+    feed_sample(&mut session, 1_020, 6.0, 3.0, 352.0, 40.6801, 3_010.0);
+    // Feed GDL-90 ownship VSI (+600 fpm) to verify cross-feed + pressure-altitude dead reckoning.
+    let gdl = sim_flightdeck::gdl90::encode_participant_frame(
+        0x0A,
+        &sim_flightdeck::gdl90::Gdl90ParticipantReport {
+            namespace: world::surveillance::AddressNamespace::Icao,
+            address: 0xA8_6D90,
+            latitude_deg: 40.6801,
+            longitude_deg: -74.1700,
+            pressure_altitude_ft: Some(3_010),
+            track_or_heading_deg: Some(0.0),
+            horizontal_speed_kt: Some(120.0),
+            vertical_speed_fpm: Some(600.0),
+            airborne: true,
+            nic: 10,
+            nac_p: 10,
+            emitter_category: None,
+            callsign: Some("N642SP".to_owned()),
+            traffic_alert: false,
+        },
+    );
+    session.ingest_gdl90_bytes(&gdl, 1_020);
+
+    let pad_a = session.render_pad_frame(1_028).expect("pad_a");
+    let pad_b = session.render_pad_frame(1_045).expect("pad_b");
+    assert!(pad_a.terrain.positions_enu_m.is_empty());
+    assert!(pad_a.airspaces.is_empty());
+    assert!(pad_a.instruments.pfd_scene.is_empty());
+    assert!(pad_b.ownship.roll_deg.expect("roll_b") > pad_a.ownship.roll_deg.expect("roll_a"));
+    assert!(
+        pad_b.ownship.pressure_altitude_ft.expect("pa_b")
+            > pad_a.ownship.pressure_altitude_ft.expect("pa_a")
+    );
+    assert!(pad_b.ownship.latitude_deg.expect("lat_b") > pad_a.ownship.latitude_deg.expect("lat_a"));
+}

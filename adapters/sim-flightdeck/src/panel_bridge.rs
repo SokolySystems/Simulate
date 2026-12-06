@@ -19,15 +19,19 @@ use crate::connext::telemetry_encode::{
     encode_traffic_record,
 };
 use crate::gdl90::{
-    Gdl90AhrsReport, Gdl90ParticipantReport, encode_ahrs_frame, encode_geo_altitude_frame,
-    encode_heartbeat_frame, encode_participant_frame,
+    Gdl90AhrsReport, encode_ahrs_frame, encode_geo_altitude_frame, encode_heartbeat_frame,
+    encode_participant_frame,
 };
 use crate::telemetry::RouteWaypoint;
-use world::surveillance::{AddressNamespace, EmitterCategory};
 
-const AHRS_INTERVAL_MS: u64 = 200;
-const GNSS_INTERVAL_MS: u64 = 1_000;
+const AHRS_INTERVAL_MS: u64 = 16;
+const GNSS_INTERVAL_MS: u64 = 33;
+const TRAFFIC_INTERVAL_MS: u64 = 100;
+const HEARTBEAT_INTERVAL_MS: u64 = 1_000;
+const BROADCAST_GDL90_INTERVAL_MS: u64 = 1_000;
 const DISCOVERY_INTERVAL_MS: u64 = 1_000;
+const TELEMETRY_BACKLOG_LIMIT: usize = 4_096;
+const GDL90_DATAGRAM_MTU: usize = 1_200;
 
 struct ConnectedClient {
     stream: TcpStream,
@@ -39,6 +43,12 @@ struct ConnectedClient {
 impl ConnectedClient {
     fn queue(&mut self, bytes: &[u8]) {
         if !bytes.is_empty() && self.pending_tx.len() < 256 * 1024 {
+            self.pending_tx.extend_from_slice(bytes);
+        }
+    }
+
+    fn queue_telemetry(&mut self, bytes: &[u8]) {
+        if !bytes.is_empty() && self.pending_tx.len() < TELEMETRY_BACKLOG_LIMIT {
             self.pending_tx.extend_from_slice(bytes);
         }
     }
@@ -66,6 +76,9 @@ pub struct PanelBridgeServer {
     clients: Vec<ConnectedClient>,
     last_ahrs_ms: Option<u64>,
     last_gnss_ms: Option<u64>,
+    last_traffic_ms: Option<u64>,
+    last_heartbeat_ms: Option<u64>,
+    last_broadcast_gdl90_ms: Option<u64>,
     last_discovery_ms: Option<u64>,
     last_route: Vec<RouteWaypoint>,
     last_leg_index: usize,
@@ -120,6 +133,9 @@ impl PanelBridgeServer {
             clients: Vec::new(),
             last_ahrs_ms: None,
             last_gnss_ms: None,
+            last_traffic_ms: None,
+            last_heartbeat_ms: None,
+            last_broadcast_gdl90_ms: None,
             last_discovery_ms: None,
             last_route: Vec::new(),
             last_leg_index: 0,
@@ -144,6 +160,12 @@ impl PanelBridgeServer {
     #[must_use]
     pub fn client_count(&self) -> usize {
         self.clients.len()
+    }
+
+    /// Whether at least one Connext TCP EFB client is currently connected.
+    #[must_use]
+    pub fn has_clients(&self) -> bool {
+        !self.clients.is_empty()
     }
 
     /// Accepts new connections, processes inbound `FPN/RI` writes, and emits telemetry & discovery.
@@ -177,6 +199,7 @@ impl PanelBridgeServer {
                     if stream.set_nonblocking(true).is_err() {
                         continue;
                     }
+                    drop(stream.set_nodelay(true));
                     let mut session = ConnextDeviceSession::new(self.config.auth_mode.clone());
                     let _ = session.set_route(frame.route.clone(), frame.active_leg_index);
                     let greeting = session.start();
@@ -245,37 +268,37 @@ impl PanelBridgeServer {
     }
 
     fn emit_periodic_telemetry(&mut self, now_ms: u64, frame: &PanelTelemetryFrame) {
-        if self
+        let send_ahrs = self
             .last_ahrs_ms
-            .is_none_or(|t| now_ms.saturating_sub(t) >= AHRS_INTERVAL_MS)
-        {
+            .is_none_or(|t| now_ms.saturating_sub(t) >= AHRS_INTERVAL_MS);
+        let send_gnss = self
+            .last_gnss_ms
+            .is_none_or(|t| now_ms.saturating_sub(t) >= GNSS_INTERVAL_MS);
+        let send_traffic = self
+            .last_traffic_ms
+            .is_none_or(|t| now_ms.saturating_sub(t) >= TRAFFIC_INTERVAL_MS);
+        let send_heartbeat = self
+            .last_heartbeat_ms
+            .is_none_or(|t| now_ms.saturating_sub(t) >= HEARTBEAT_INTERVAL_MS);
+
+        if send_ahrs {
             self.last_ahrs_ms = Some(now_ms);
-            let ahrs_connext =
-                encode_ahrs_record(frame.heading_mag_deg, frame.pitch_deg, frame.roll_deg);
-            for client in &mut self.clients {
-                if client.session.is_active() {
-                    client.queue(&ahrs_connext);
-                }
-            }
-            let ahrs_gdl90 = encode_ahrs_frame(&Gdl90AhrsReport {
-                roll_deg: Some(frame.roll_deg),
-                pitch_deg: Some(frame.pitch_deg),
-                heading_deg: Some(frame.heading_mag_deg),
-                heading_is_magnetic: true,
-                indicated_airspeed_kt: frame.indicated_airspeed_kt,
-                true_airspeed_kt: frame.true_airspeed_kt,
-            });
-            self.send_gdl90_datagram(&ahrs_gdl90);
+        }
+        if send_gnss {
+            self.last_gnss_ms = Some(now_ms);
+        }
+        if send_traffic {
+            self.last_traffic_ms = Some(now_ms);
+        }
+        if send_heartbeat {
+            self.last_heartbeat_ms = Some(now_ms);
+        }
+        if !send_ahrs && !send_gnss && !send_traffic && !send_heartbeat {
+            return;
         }
 
-        if self
-            .last_gnss_ms
-            .is_none_or(|t| now_ms.saturating_sub(t) >= GNSS_INTERVAL_MS)
-        {
-            self.last_gnss_ms = Some(now_ms);
-            self.emit_connext_1hz(frame);
-            self.emit_gdl90_1hz(frame);
-        }
+        self.emit_connext_coalesced(frame, send_ahrs, send_gnss, send_traffic);
+        self.emit_gdl90_coalesced(now_ms, frame, send_ahrs, send_gnss, send_traffic, send_heartbeat);
     }
 
     fn emit_discovery_beacon(&mut self, now_ms: u64) {
@@ -312,78 +335,144 @@ impl PanelBridgeServer {
         }
     }
 
-    fn emit_connext_1hz(&mut self, frame: &PanelTelemetryFrame) {
-        let mut pkt = encode_nmea_gga_record(
-            frame.latitude_deg,
-            frame.longitude_deg,
-            frame.altitude_msl_m,
-            12,
-            frame.utc_seconds,
-        );
-        pkt.extend_from_slice(&encode_nmea_rmc_record(
-            frame.latitude_deg,
-            frame.longitude_deg,
-            frame.ground_speed_kt,
-            frame.ground_track_true_deg,
-            frame.mag_var_east_deg,
-            frame.utc_seconds,
-        ));
-        pkt.extend_from_slice(&encode_pressure_altitude_record(
-            frame.pressure_altitude_ft as f32,
-        ));
-        pkt.extend_from_slice(&encode_traffic_record(
-            self.config.mode_s_address,
-            Some(&self.config.callsign),
-            frame.latitude_deg,
-            frame.longitude_deg,
-            frame.pressure_altitude_ft.round() as i32,
-            &frame.traffic,
-        ));
+    fn emit_connext_coalesced(
+        &mut self,
+        frame: &PanelTelemetryFrame,
+        send_ahrs: bool,
+        send_gnss: bool,
+        send_traffic: bool,
+    ) {
+        if !self.clients.iter().any(|c| c.session.is_active()) {
+            return;
+        }
+        let mut pkt = Vec::with_capacity(512);
+        if send_ahrs {
+            pkt.extend_from_slice(&encode_ahrs_record(
+                frame.heading_mag_deg,
+                frame.pitch_deg,
+                frame.roll_deg,
+            ));
+        }
+        if send_gnss {
+            pkt.extend_from_slice(&encode_nmea_gga_record(
+                frame.latitude_deg,
+                frame.longitude_deg,
+                frame.altitude_msl_m,
+                12,
+                frame.utc_seconds,
+            ));
+            pkt.extend_from_slice(&encode_nmea_rmc_record(
+                frame.latitude_deg,
+                frame.longitude_deg,
+                frame.ground_speed_kt,
+                frame.ground_track_true_deg,
+                frame.mag_var_east_deg,
+                frame.utc_seconds,
+            ));
+            pkt.extend_from_slice(&encode_pressure_altitude_record(
+                frame.pressure_altitude_ft as f32,
+            ));
+        }
+        if send_traffic {
+            pkt.extend_from_slice(&encode_traffic_record(
+                self.config.mode_s_address,
+                Some(&self.config.callsign),
+                frame.latitude_deg,
+                frame.longitude_deg,
+                frame.pressure_altitude_ft.round() as i32,
+                &frame.traffic,
+            ));
+        }
         for client in &mut self.clients {
             if client.session.is_active() {
-                client.queue(&pkt);
+                client.queue_telemetry(&pkt);
             }
         }
     }
 
-    fn emit_gdl90_1hz(&self, frame: &PanelTelemetryFrame) {
+    fn emit_gdl90_coalesced(
+        &mut self,
+        now_ms: u64,
+        frame: &PanelTelemetryFrame,
+        send_ahrs: bool,
+        send_gnss: bool,
+        send_traffic: bool,
+        send_heartbeat: bool,
+    ) {
         if self.udp_socket.is_none() {
             return;
         }
-        let ownship = Gdl90ParticipantReport {
-            namespace: AddressNamespace::Icao,
-            address: self.config.mode_s_address,
-            latitude_deg: frame.latitude_deg,
-            longitude_deg: frame.longitude_deg,
-            pressure_altitude_ft: Some(frame.pressure_altitude_ft.round() as i32),
-            track_or_heading_deg: Some(frame.ground_track_true_deg),
-            horizontal_speed_kt: Some(frame.ground_speed_kt),
-            vertical_speed_fpm: Some(frame.vertical_speed_fpm),
-            airborne: frame.airborne,
-            nic: 10,
-            nac_p: 10,
-            emitter_category: Some(EmitterCategory::LightAircraft),
-            callsign: Some(self.config.callsign.clone()),
-            traffic_alert: false,
-        };
-        self.send_gdl90_datagram(&encode_heartbeat_frame(true, frame.utc_seconds));
-        self.send_gdl90_datagram(&encode_participant_frame(0x0A, &ownship));
-        self.send_gdl90_datagram(&encode_geo_altitude_frame(frame.altitude_msl_m));
-        for target in &frame.traffic {
-            self.send_gdl90_datagram(&encode_participant_frame(0x14, target));
+        let send_broadcast = !self.config.gdl90_targets.is_empty()
+            && (self.clients.is_empty()
+                || self
+                    .last_broadcast_gdl90_ms
+                    .is_none_or(|t| now_ms.saturating_sub(t) >= BROADCAST_GDL90_INTERVAL_MS));
+        if send_broadcast {
+            self.last_broadcast_gdl90_ms = Some(now_ms);
+        }
+        let has_unicast = self.clients.iter().any(|c| c.peer_gdl90_addr.is_some());
+        if !send_broadcast && !has_unicast {
+            return;
+        }
+
+        let mut batch = Vec::with_capacity(512);
+        if send_heartbeat {
+            self.append_gdl90_frame(
+                &mut batch,
+                &encode_heartbeat_frame(true, frame.utc_seconds),
+                send_broadcast,
+            );
+        }
+        if send_ahrs {
+            let ahrs = encode_ahrs_frame(&Gdl90AhrsReport {
+                roll_deg: Some(frame.roll_deg),
+                pitch_deg: Some(frame.pitch_deg),
+                heading_deg: Some(frame.heading_mag_deg),
+                heading_is_magnetic: true,
+                indicated_airspeed_kt: frame.indicated_airspeed_kt,
+                true_airspeed_kt: frame.true_airspeed_kt,
+            });
+            self.append_gdl90_frame(&mut batch, &ahrs, send_broadcast);
+        }
+        if send_gnss {
+            let ownship = frame.gdl90_ownship_report(self.config.mode_s_address, &self.config.callsign);
+            self.append_gdl90_frame(&mut batch, &encode_participant_frame(0x0A, &ownship), send_broadcast);
+            self.append_gdl90_frame(&mut batch, &encode_geo_altitude_frame(frame.altitude_msl_m), send_broadcast);
+        }
+        if send_traffic {
+            for target in &frame.traffic {
+                self.append_gdl90_frame(
+                    &mut batch,
+                    &encode_participant_frame(0x14, target),
+                    send_broadcast,
+                );
+            }
+        }
+        if !batch.is_empty() {
+            self.send_gdl90_datagram(&batch, send_broadcast);
         }
     }
 
-    fn send_gdl90_datagram(&self, datagram: &[u8]) {
+    fn append_gdl90_frame(&self, batch: &mut Vec<u8>, frame_bytes: &[u8], include_broadcast: bool) {
+        if !batch.is_empty() && batch.len().saturating_add(frame_bytes.len()) > GDL90_DATAGRAM_MTU {
+            self.send_gdl90_datagram(batch, include_broadcast);
+            batch.clear();
+        }
+        batch.extend_from_slice(frame_bytes);
+    }
+
+    fn send_gdl90_datagram(&self, datagram: &[u8], include_broadcast: bool) {
         let Some(ref sock) = self.udp_socket else {
             return;
         };
-        for target in &self.config.gdl90_targets {
-            drop(sock.send_to(datagram, target));
+        if include_broadcast {
+            for target in &self.config.gdl90_targets {
+                drop(sock.send_to(datagram, target));
+            }
         }
         for client in &self.clients {
             if let Some(peer_addr) = client.peer_gdl90_addr
-                && !self.config.gdl90_targets.contains(&peer_addr)
+                && (!include_broadcast || !self.config.gdl90_targets.contains(&peer_addr))
             {
                 drop(sock.send_to(datagram, peer_addr));
             }

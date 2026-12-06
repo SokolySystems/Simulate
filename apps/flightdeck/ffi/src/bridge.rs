@@ -359,6 +359,26 @@ pub unsafe extern "C" fn flightdeck_session_render_frame(
     }
 }
 
+/// Advances simulation/telemetry to `now_ms` and returns a lightweight `FDKF` v3 snapshot for iPad
+/// without building unused 3D terrain meshes, airspaces, or `Vision Pro` instrument scenes.
+///
+/// # Safety
+///
+/// `session` must be `NULL` or a valid mutable [`FlightDeckSession`] pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_render_pad_frame(
+    session: *mut FlightDeckSession,
+    now_ms: u64,
+) -> FlightDeckByteBuffer {
+    let Some(sess) = (unsafe { session.as_mut() }) else {
+        return FlightDeckByteBuffer::empty();
+    };
+    match sess.render_pad_frame(now_ms) {
+        Ok(snap) => FlightDeckByteBuffer::from_vec(encode_frame_snapshot(&snap)),
+        Err(_) => FlightDeckByteBuffer::empty(),
+    }
+}
+
 /// Returns the verified `Indicate` `PANEL_GLYPHS` font pack encoded in `FDKG` v1 format.
 #[unsafe(no_mangle)]
 pub extern "C" fn flightdeck_verified_glyph_pack() -> FlightDeckByteBuffer {

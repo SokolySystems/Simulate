@@ -251,6 +251,7 @@ FlightDeckKmlStatus flightdeck_session_kml_status(const FlightDeckSession *sessi
 FlightDeckByteBuffer flightdeck_session_kml_track_json(const FlightDeckSession *session);
 
 FlightDeckByteBuffer flightdeck_session_render_frame(FlightDeckSession *session, uint64_t now_ms);
+FlightDeckByteBuffer flightdeck_session_render_pad_frame(FlightDeckSession *session, uint64_t now_ms);
 FlightDeckByteBuffer flightdeck_verified_glyph_pack(void);
 void flightdeck_byte_buffer_free(FlightDeckByteBuffer buf);
 

@@ -468,18 +468,22 @@ impl FlightApp {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let sim_running = self.view_and_time_scale().1 != sim_scenario::SimTimeScale::Paused;
-            let maps_streaming = self
-                .cockpit_rig
-                .as_ref()
-                .and_then(CockpitRig::maps)
-                .is_some_and(crate::map_rig::MapLibreRig::needs_redraw);
-            let active = sim_running || maps_streaming;
-            let interval = std::time::Duration::from_millis(if active { 50 } else { 250 });
+            let maps = self.cockpit_rig.as_ref().and_then(CockpitRig::maps);
+            let maps_streaming = maps.is_some_and(crate::map_rig::MapLibreRig::needs_redraw);
+            let panel_clients = self.panel_bridge.as_ref().is_some_and(panel_bridge::AppPanelBridge::has_clients);
+            let active = sim_running || maps_streaming || panel_clients;
+            let ms = if panel_clients { 16 } else if active { 50 } else { 250 };
+            let interval = std::time::Duration::from_millis(ms);
             let now = std::time::Instant::now();
-            if active && self.next_occluded_tick.is_none_or(|due| now >= due) {
+            let due = self.next_occluded_tick.unwrap_or(now);
+            let next = if active && now >= due {
                 self.redraw(event_loop);
-            }
-            let next = std::time::Instant::now() + interval;
+                std::time::Instant::now() + interval
+            } else if active {
+                due.min(now + interval)
+            } else {
+                now + interval
+            };
             self.next_occluded_tick = Some(next);
             event_loop.set_control_flow(ControlFlow::WaitUntil(next));
         }

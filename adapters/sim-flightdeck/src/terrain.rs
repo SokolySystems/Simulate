@@ -107,6 +107,47 @@ impl SyntheticTerrainGenerator {
         analytic_nj_corridor_relief_m(lat_deg, lon_deg)
     }
 
+    /// Resolves ground elevation, AGL, and active [`ApproachRunwaySelection`] without allocating the
+    /// `33 x 33` 3D terrain carpet (used by the lightweight iPad EFB/SVS frame path).
+    #[must_use]
+    pub fn resolve_pad_surface_and_approach(
+        &self,
+        ownship: &OwnshipState,
+        planet: &PlanetaryReference,
+        eye_override: Option<RunwayEyeAnchor>,
+        route_label: Option<&str>,
+    ) -> (f64, Option<f64>, Option<ApproachRunwaySelection>) {
+        let Some(own_geo) = ownship.valid_body_geodetic(planet) else {
+            return (0.0, None, None);
+        };
+        let own_lat_deg = own_geo.lat_rad.to_degrees();
+        let own_lon_deg = own_geo.lon_rad.to_degrees();
+        let own_alt_datum_m = ownship
+            .best_altitude_m()
+            .unwrap_or_else(|| planet.height_above_datum_m(&own_geo));
+        let center_ground_m = eye_override
+            .and_then(|e| e.onboard_dem_datum_m)
+            .filter(|v| v.is_finite())
+            .unwrap_or_else(|| self.ground_elevation_datum_m(own_lat_deg, own_lon_deg, planet));
+        let agl_ft = Some((own_alt_datum_m - center_ground_m) / FEET_TO_METRES);
+        let flat_origin = planet.geodetic_from_datum(own_lat_deg, own_lon_deg, 0.0);
+        let eye = eye_override.unwrap_or(RunwayEyeAnchor {
+            latitude_deg: own_lat_deg,
+            longitude_deg: own_lon_deg,
+            altitude_datum_m: own_alt_datum_m,
+            onboard_dem_datum_m: None,
+        });
+        let (_runways, approach) = resolve_approach_and_overlays(
+            ownship,
+            planet,
+            &flat_origin,
+            own_alt_datum_m,
+            eye,
+            route_label,
+        );
+        (center_ground_m, agl_ft, approach)
+    }
+
     /// Generates the ownship-centered 3D ENU [`TerrainMesh`] and nearest conformal [`HudRunway`]
     /// on the explicitly declared [`PlanetaryReference`].
     #[must_use]

@@ -64,6 +64,8 @@ final class FfiSessionHandle: @unchecked Sendable {
     private let lock = NSLock()
     private let ptr: OpaquePointer?
     private var generation: UInt32 = 1
+    private var telemetrySeq: UInt64 = 0
+    private var lastBgStatusDispatchMediaTime: CFTimeInterval = -100.0
 
     init(ptr: OpaquePointer?) {
         self.ptr = ptr
@@ -86,6 +88,40 @@ final class FfiSessionHandle: @unchecked Sendable {
         lock.lock()
         generation = max(gen, 1)
         lock.unlock()
+    }
+
+    func ingestConnextBackground(
+        _ data: Data,
+        nowMs: UInt64,
+        nowMedia: CFTimeInterval
+    ) -> (writes: [[UInt8]], shouldRefreshStatus: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let ptr else { return ([], false) }
+        telemetrySeq &+= 1
+        let writes: [[UInt8]] = data.withUnsafeBytes { rawBuf in
+            let base = rawBuf.bindMemory(to: UInt8.self).baseAddress
+            let outBuf = flightdeck_session_ingest_connext(ptr, base, data.count, nowMs)
+            defer { flightdeck_byte_buffer_free(outBuf) }
+            guard let outPtr = outBuf.ptr, outBuf.len > 0 else { return [] }
+            return decodeWriteBatch(UnsafeBufferPointer(start: outPtr, count: outBuf.len))
+        }
+        let shouldRefresh = !writes.isEmpty || (nowMedia - lastBgStatusDispatchMediaTime) >= 0.50
+        if shouldRefresh {
+            lastBgStatusDispatchMediaTime = nowMedia
+        }
+        return (writes, shouldRefresh)
+    }
+
+    func ingestGdl90Background(_ data: Data, nowMs: UInt64) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let ptr else { return }
+        telemetrySeq &+= 1
+        data.withUnsafeBytes { rawBuf in
+            let base = rawBuf.bindMemory(to: UInt8.self).baseAddress
+            flightdeck_session_ingest_gdl90(ptr, base, data.count, nowMs)
+        }
     }
 
     func emitHudFrame(designFrame: CGRect, fallback: SceneFrame) -> SceneFrame {
@@ -237,8 +273,15 @@ public final class FlightDeckController {
     /// Live onboard `CMMotionManager` (`60 Hz` gyro + specific force), `CMAltimeter` pressure altitude, and `CLLocationManager` fallback bridge.
     @ObservationIgnored public let deviceSensors = DeviceSensorBridge()
 
-    /// Latest decoded `FDKF` frame snapshot.
+    /// Latest decoded `FDKF` frame snapshot (throttled to ~15 Hz for SwiftUI readouts).
     public private(set) var latestFrame: FlightDeckFrame?
+    /// Unthrottled latest frame snapshot used by the `60-120 Hz` Metal & SVS overlay render loop.
+    @ObservationIgnored public private(set) var liveRenderFrame: FlightDeckFrame?
+    /// Whether live external panel, GDL-90, or simulator telemetry is actively streaming.
+    public var isLiveTelemetryActive: Bool {
+        (sourceMode == .connextLiveTcp || sourceMode == .gdl90LiveUdp)
+            && (isConnextConnected || isGarminAccessoryConnected || isGdl90Listening || externalSimPacketsReceived > 0)
+    }
     /// Active KML / GPX preview state and track polyline.
     public private(set) var kmlPlayback: TrackPlaybackState = TrackPlaybackState()
     /// Authoritative state-machine model for the active Flight Plan (`FPL`).
@@ -367,6 +410,8 @@ public final class FlightDeckController {
     @ObservationIgnored nonisolated(unsafe) var pendingPanelSendFollowUpPollTask: Task<Void, Never>?
     @ObservationIgnored private var lastTrafficSignature: Int = -1
     @ObservationIgnored private var lastPanelStatusPollMs: UInt64 = 0
+    @ObservationIgnored private var lastConnextTickMs: UInt64 = 0
+    @ObservationIgnored private var lastUiFramePublishMediaTime: CFTimeInterval = -100.0
     @ObservationIgnored internal var syncedNavdataPackPath: String?
     @ObservationIgnored internal var syncedNavdataEffectiveDate: String?
     @ObservationIgnored nonisolated(unsafe) var demoSurveillanceTask: Task<Void, Never>?
@@ -430,7 +475,7 @@ public final class FlightDeckController {
             frameMin: hudMinSize,
             frameMax: hudMaxSize,
             canonicalFrame: hudCanonicalSize,
-            preferredFramesPerSecond: 60
+            preferredFramesPerSecond: 120
         )
         let hwdReq = PanelRequirements(
             id: "flightdeck.hwd",
@@ -930,7 +975,9 @@ public final class FlightDeckController {
 
         sessionHandle.setGeneration(gen)
         mailbox.publish(scenes: decoded.instruments, generation: gen)
+        liveRenderFrame = decoded
         latestFrame = decoded
+        lastUiFramePublishMediaTime = CACurrentMediaTime()
         let sig = Self.computeTrafficSignature(decoded.traffic)
         if sig != lastTrafficSignature {
             lastTrafficSignature = sig
@@ -948,6 +995,69 @@ public final class FlightDeckController {
         enforcePinnedPlateValidity()
         if decoded.sourceMode == .kmlReplay {
             refreshKmlStatus()
+        }
+        return decoded
+    }
+
+    /// Lightweight `60-120 Hz` step path for iPad EFB/SVS (`render_pad_frame` without 3D mesh/Vision Pro encode)
+    /// that decouples Metal/HUD rendering (`liveRenderFrame`) from `15 Hz` SwiftUI `@Observable` updates (`latestFrame`).
+    @discardableResult
+    public func stepPadFrame(
+        nowMs: UInt64? = nil,
+        forcePublishUi: Bool = false
+    ) -> FlightDeckFrame? {
+        let nowMedia = CACurrentMediaTime()
+        let timestampMs = nowMs ?? UInt64(max(nowMedia * 1000.0, 0))
+
+        if (isConnextConnected || isGarminAccessoryConnected),
+           (lastConnextTickMs == 0 || timestampMs >= lastConnextTickMs + 250) {
+            lastConnextTickMs = max(timestampMs, 1)
+            let writes: [[UInt8]] = sessionHandle.withSession { session in
+                let tickBuf = flightdeck_session_tick_connext(session, timestampMs)
+                defer { flightdeck_byte_buffer_free(tickBuf) }
+                guard let ptr = tickBuf.ptr, tickBuf.len > 0 else { return [] }
+                return decodeWriteBatch(UnsafeBufferPointer(start: ptr, count: tickBuf.len))
+            } ?? []
+            dispatchConnextWrites(writes)
+        }
+
+        frameGeneration &+= 1
+        let gen = max(frameGeneration, 1)
+        guard let decoded: FlightDeckFrame = sessionHandle.withSession({ session -> FlightDeckFrame? in
+            let buf = flightdeck_session_render_pad_frame(session, timestampMs)
+            defer { flightdeck_byte_buffer_free(buf) }
+            guard let ptr = buf.ptr, buf.len > 0 else { return nil }
+            return try? decodeFlightDeckFrame(
+                UnsafeBufferPointer(start: ptr, count: buf.len),
+                generation: gen
+            )
+        }) ?? nil else {
+            return nil
+        }
+
+        sessionHandle.setGeneration(gen)
+        liveRenderFrame = decoded
+        if forcePublishUi || latestFrame == nil || (nowMedia - lastUiFramePublishMediaTime) >= (1.0 / 15.0) {
+            lastUiFramePublishMediaTime = nowMedia
+            latestFrame = decoded
+            let sig = Self.computeTrafficSignature(decoded.traffic)
+            if sig != lastTrafficSignature {
+                lastTrafficSignature = sig
+                trafficOverlayRevision &+= 1
+            }
+            if internetAdsbEnabled, decoded.ownship.gnssValid,
+               let lat = decoded.ownship.latitudeDeg, let lon = decoded.ownship.longitudeDeg {
+                internetAdsbPoller?.updateQueryCenter(latitudeDeg: lat, longitudeDeg: lon, radiusNm: internetAdsbRadiusNm)
+            }
+            advanceWaypointSequencingIfNeeded(ownship: decoded.ownship)
+            enforcePinnedPlateValidity()
+            if decoded.sourceMode == .kmlReplay {
+                refreshKmlStatus()
+            }
+        }
+        if timestampMs >= lastPanelStatusPollMs + 500 || pendingPanelImportBaselineRx != nil || lastPanelStatusPollMs == 0 {
+            lastPanelStatusPollMs = max(timestampMs, 1)
+            refreshPanelAndSurveillanceStatus()
         }
         return decoded
     }
@@ -1064,9 +1174,21 @@ public final class FlightDeckController {
                 }
             },
             onBytes: { [weak self] data in
-                Task { @MainActor [weak self] in
-                    let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
-                    _ = self?.ingestConnextBytes(data, nowMs: nowMs)
+                guard let self else { return }
+                let nowMedia = CACurrentMediaTime()
+                let nowMs = UInt64(max(nowMedia * 1000.0, 0))
+                let res = self.sessionHandle.ingestConnextBackground(
+                    data,
+                    nowMs: nowMs,
+                    nowMedia: nowMedia
+                )
+                if !res.writes.isEmpty {
+                    self.connextClient?.send(res.writes)
+                }
+                if res.shouldRefreshStatus {
+                    Task { @MainActor [weak self] in
+                        self?.refreshPanelAndSurveillanceStatus(includeDiscovery: false)
+                    }
                 }
             }
         )
@@ -1078,10 +1200,9 @@ public final class FlightDeckController {
                 }
             },
             onDatagram: { [weak self] data in
-                Task { @MainActor [weak self] in
-                    let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
-                    self?.ingestGdl90Bytes(data, nowMs: nowMs)
-                }
+                guard let self else { return }
+                let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
+                self.sessionHandle.ingestGdl90Background(data, nowMs: nowMs)
             }
         )
         garminAccessoryClient = GarminAccessoryClient(

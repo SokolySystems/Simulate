@@ -6,7 +6,7 @@ import Network
 
 /// TCP client connecting to an `avionics-link` Connext bridge or cockpit Wi-Fi relay.
 public final class ConnextTcpClient: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "sim.flightdeck.connext.tcp")
+    private let queue = DispatchQueue(label: "sim.flightdeck.connext.tcp", qos: .userInteractive)
     private let stateLock = NSLock()
     private var connection: NWConnection?
     private var activeHost: String?
@@ -48,7 +48,13 @@ public final class ConnextTcpClient: @unchecked Sendable {
             onStateChange(false, "Invalid TCP port \(port)")
             return
         }
-        let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp)
+        let tcpOptions = NWProtocolTCP.Options()
+        tcpOptions.noDelay = true
+        tcpOptions.enableKeepalive = true
+        tcpOptions.keepaliveIdle = 5
+        let params = NWParameters(tls: nil, tcp: tcpOptions)
+        params.serviceClass = .interactiveVideo
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
         stateLock.withLock {
             self.connection = conn
             self.activeHost = host
@@ -130,7 +136,7 @@ public final class ConnextTcpClient: @unchecked Sendable {
 
 /// UDP listener receiving GDL-90 ownship GNSS, AHRS (`0x65`), and ADS-B traffic (`0x14`) on port `4000`.
 public final class Gdl90UdpListener: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "sim.flightdeck.gdl90.udp")
+    private let queue = DispatchQueue(label: "sim.flightdeck.gdl90.udp", qos: .userInteractive)
     private var listener: NWListener?
     private let onStateChange: @Sendable (Bool, String) -> Void
     private let onDatagram: @Sendable (Data) -> Void
@@ -145,8 +151,11 @@ public final class Gdl90UdpListener: @unchecked Sendable {
 
     public func start(port: UInt16 = 4000) {
         stop()
+        let params = NWParameters.udp
+        params.allowLocalEndpointReuse = true
+        params.serviceClass = .interactiveVideo
         guard let nwPort = NWEndpoint.Port(rawValue: port),
-              let nwListener = try? NWListener(using: .udp, on: nwPort) else {
+              let nwListener = try? NWListener(using: params, on: nwPort) else {
             onStateChange(false, "Unable to bind UDP :\(port)")
             return
         }
