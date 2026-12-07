@@ -82,6 +82,14 @@ pub enum MenuCommand {
     Sky(Step),
     /// Set the instrument fit.
     Layout(AvionicsLayout),
+    /// Toggle the docked PFD panel on/off.
+    TogglePfd,
+    /// Toggle the docked HSI panel on/off.
+    ToggleHsi,
+    /// Toggle the conformal HUD overlay on/off.
+    ToggleHud,
+    /// Toggle the 3D cockpit airframe geometry on/off.
+    ToggleCockpitInterior,
     /// Set the tile source.
     Scenery(SceneryMode),
     /// Show registry vehicle `index` in the hangar preview.
@@ -205,6 +213,14 @@ pub enum WidgetId {
     Sky(Step),
     /// An avionics-layout chip.
     Layout(AvionicsLayout),
+    /// Toggle PFD panel chip.
+    TogglePfd,
+    /// Toggle HSI panel chip.
+    ToggleHsi,
+    /// Toggle conformal HUD chip.
+    ToggleHud,
+    /// Toggle 3D cockpit interior chip.
+    ToggleCockpitInterior,
     /// A scenery chip.
     Scenery(SceneryMode),
     /// A registry row (registry index).
@@ -289,6 +305,10 @@ impl WidgetId {
             Self::Rate(rate) => MenuCommand::Rate(rate),
             Self::Sky(step) => MenuCommand::Sky(step),
             Self::Layout(layout) => MenuCommand::Layout(layout),
+            Self::TogglePfd => MenuCommand::TogglePfd,
+            Self::ToggleHsi => MenuCommand::ToggleHsi,
+            Self::ToggleHud => MenuCommand::ToggleHud,
+            Self::ToggleCockpitInterior => MenuCommand::ToggleCockpitInterior,
             Self::Scenery(mode) => MenuCommand::Scenery(mode),
             Self::AutoRotate => MenuCommand::ToggleAutoRotate,
             Self::ResetView => MenuCommand::ResetHangarView,

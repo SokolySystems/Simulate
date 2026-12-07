@@ -25,6 +25,7 @@ mod safe_area;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
 mod touch_anchors;
+mod toggles;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod verify_shots;
 
@@ -46,8 +47,12 @@ pub struct CockpitRig {
     device: wgpu::Device,
     surface_size: [u32; 2],
     pixel_ratio: f64,
-    show_instruments: bool,
+    show_pfd: bool,
+    show_hsi: bool,
+    show_cockpit_interior: bool,
     show_conformal_hud: bool,
+    cockpit_overlay_state: [bool; 3],
+    hud_forward_overlay_state: [bool; 3],
     sources: layout::FlightSources,
     surface: WorldSurfaceHandle,
     page_map_px: Option<[u32; 2]>,
@@ -154,8 +159,12 @@ impl CockpitRig {
             device,
             surface_size: initial_size,
             pixel_ratio: 1.0,
-            show_instruments: true,
+            show_pfd: true,
+            show_hsi: true,
+            show_cockpit_interior: true,
             show_conformal_hud: true,
+            cockpit_overlay_state: [true, true, true],
+            hud_forward_overlay_state: [false, false, true],
             sources: layout::FlightSources::default(),
             surface,
             page_map_px: None,
@@ -217,12 +226,6 @@ impl CockpitRig {
         }
     }
 
-    /// Toggles the bottom glass-cockpit PFD/MFD/HSI dock.
-    pub fn toggle_instruments(&mut self) -> bool {
-        self.show_instruments = !self.show_instruments;
-        self.show_instruments
-    }
-
     /// Rebuilds the physical scene and instrument maps on `host_gpu` with tiles from
     /// `source` (`None` runs without maps), keeping the avionics preset, pixel ratio, and
     /// the EFB's chosen airport.
@@ -259,20 +262,6 @@ impl CockpitRig {
         self.set_pixel_ratio(ratio);
     }
 
-    /// Whether the bottom glass-cockpit PFD/MFD/HSI dock is shown.
-    #[must_use]
-    pub const fn shows_instruments(&self) -> bool {
-        self.show_instruments
-    }
-
-    /// Explicitly shows or hides the bottom glass-cockpit PFD/MFD/HSI dock.
-    pub fn set_show_instruments(&mut self, visible: bool) {
-        self.show_instruments = visible;
-        if !visible {
-            self.allow_efb_solo = false;
-        }
-    }
-
     /// Switches to the next avionics preset, rebuilding its instrument maps.
     pub fn cycle_avionics_preset(&mut self) -> Result<Option<AvionicsPreset>, AppSimError> {
         let Some(maps) = self.maps.as_mut() else {
@@ -289,17 +278,6 @@ impl CockpitRig {
             maps.set_preset(preset)?;
         }
         Ok(())
-    }
-
-    /// Toggles the full-window conformal HUD overlay in `OperatorViewportMode::Cockpit`.
-    pub fn toggle_conformal_hud(&mut self) -> bool {
-        self.show_conformal_hud = !self.show_conformal_hud;
-        self.show_conformal_hud
-    }
-
-    /// Explicitly shows or hides the center conformal HUD overlay.
-    pub fn set_show_conformal_hud(&mut self, visible: bool) {
-        self.show_conformal_hud = visible;
     }
 
     /// Marks the MFD `Map2D` chart dirty for an immediate redraw on scenario/airport switch.
@@ -352,9 +330,7 @@ impl CockpitRig {
             (false, false, None, None)
         };
         self.sources = layout::FlightSources::of(flight);
-        let show_hud = self.show_conformal_hud
-            && viewport_mode == OperatorViewportMode::Cockpit
-            && self.sources.avionics;
+        let show_hud = self.should_show_hud(viewport_mode);
         let traffic = if show_hud {
             self.supervisor.belief_entities(ViewSlotMask::ALL)
         } else {
@@ -446,6 +422,7 @@ impl CockpitRig {
                 flight,
                 (camera, sky),
                 sensor_exposures,
+                self.show_cockpit_interior,
             ))
         });
         let runway = match step {
@@ -479,6 +456,7 @@ impl CockpitRig {
         let maps = self.maps.as_ref()?;
         match self.supervisor.viewport_mode() {
             OperatorViewportMode::Cockpit
+            | OperatorViewportMode::HudForward
             | OperatorViewportMode::Chase
             | OperatorViewportMode::VolumetricScene
             | OperatorViewportMode::SensorAperture => maps.truth().otw_color_view(),

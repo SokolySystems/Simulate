@@ -8,8 +8,8 @@
 
 use sim_geo::{BodyEllipsoid, Geodetic, LocalFrame};
 use sim_indicate::{
-    AutopilotModeSummary, HostFlightGuidance, HostNavGuidance, IdentStr, PilotSelections,
-    RunwayNavGuidance,
+    AutopilotModeSummary, GpsRouteNavGuidance, HostFlightGuidance, HostNavGuidance, IdentStr,
+    PilotSelections, RunwayNavGuidance,
 };
 use sim_scenario::PatternLeg;
 use sim_scenery::LandingRunwayGeometry;
@@ -33,6 +33,7 @@ pub struct StandInPilotageHost {
     sequence: u32,
     seen_discontinuity: Option<u32>,
     efb_phase: crate::efb_plan::EfbAutopilotPhase,
+    efb_nav: Option<GpsRouteNavGuidance>,
     dials: PilotDialedSelections,
 }
 
@@ -40,6 +41,11 @@ impl StandInPilotageHost {
     /// Updates the EFB autopilot phase reported on the PFD/HUD FMA scoreboard in free flight.
     pub fn set_efb_phase(&mut self, phase: crate::efb_plan::EfbAutopilotPhase) {
         self.efb_phase = phase;
+    }
+
+    /// Updates active EFB GPS flight-plan guidance shown in magenta (`GPS`) on the HSI.
+    pub fn set_efb_nav(&mut self, nav: Option<GpsRouteNavGuidance>) {
+        self.efb_nav = nav;
     }
 
     /// Pilot-dialed heading bug, altitude preselect, and barometric QNH overrides.
@@ -130,9 +136,15 @@ impl StandInPilotageHost {
                 runway,
                 &self.dials,
             ),
-            nav: runway.map_or(HostNavGuidance::None, |rwy| {
-                HostNavGuidance::RunwayReceiver(runway_nav(rwy))
-            }),
+            nav: if flight.profile().is_none()
+                && let Some(gps) = self.efb_nav
+            {
+                HostNavGuidance::GpsRoute(gps)
+            } else {
+                runway.map_or(HostNavGuidance::None, |rwy| {
+                    HostNavGuidance::RunwayReceiver(runway_nav(rwy))
+                })
+            },
             autopilot: autopilot_summary(flight, self.efb_phase),
             source_epoch: self.source_epoch,
         }

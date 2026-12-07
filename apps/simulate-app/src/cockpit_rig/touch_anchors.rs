@@ -65,7 +65,7 @@ impl CockpitRig {
             .map(|map| [map.x, map.y + map.height]);
         TouchAnchors {
             rail: has_rail.then(|| rail_edges(surface_size, self.safe_area)),
-            rail_shown: has_rail && self.show_instruments,
+            rail_shown: has_rail && self.shows_instruments(),
             corner_map,
         }
     }

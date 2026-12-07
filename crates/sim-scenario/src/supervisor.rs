@@ -35,6 +35,8 @@ pub enum OperatorViewportMode {
     /// Out-the-window cockpit view with conformal `Indicate` HUD symbology.
     #[default]
     Cockpit,
+    /// Forward pilot-eye view without the 3D cockpit airframe, defaulting to conformal HUD only.
+    HudForward,
     /// External chase camera tracking the active vehicle.
     Chase,
     /// Mounted optical/thermal sensor or gimbal aperture view.

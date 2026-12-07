@@ -161,6 +161,9 @@ impl FlightApp {
             CockpitAction::CycleViewport
             | CockpitAction::CycleVirtualCamera
             | CockpitAction::ToggleInstruments
+            | CockpitAction::TogglePfd
+            | CockpitAction::ToggleHsi
+            | CockpitAction::ToggleCockpitInterior
             | CockpitAction::ToggleHud
             | CockpitAction::TogglePause
             | CockpitAction::CycleWarp => self.handle_view_action(action),
@@ -188,6 +191,8 @@ impl FlightApp {
         if matches!(
             action,
             CockpitAction::ToggleInstruments
+                | CockpitAction::TogglePfd
+                | CockpitAction::ToggleHsi
                 | CockpitAction::ToggleHud
                 | CockpitAction::CycleAvionicsPreset
         ) {
@@ -231,7 +236,9 @@ impl FlightApp {
         };
         match action {
             CockpitAction::CycleViewport => {
+                let prev = rig.supervisor().viewport_mode();
                 let mode = rig.supervisor_mut().cycle_viewport_mode();
+                rig.on_viewport_mode_changed(prev, mode);
                 self.look.reset();
                 self.touch.clear_manual_look();
                 rig.invalidate_chart();
@@ -248,6 +255,18 @@ impl FlightApp {
             CockpitAction::ToggleInstruments => {
                 let visible = rig.toggle_instruments();
                 info!(visible, "toggled glass-cockpit instrument dock");
+            }
+            CockpitAction::TogglePfd => {
+                let visible = rig.toggle_pfd();
+                info!(visible, "toggled docked PFD panel");
+            }
+            CockpitAction::ToggleHsi => {
+                let visible = rig.toggle_hsi();
+                info!(visible, "toggled docked HSI panel");
+            }
+            CockpitAction::ToggleCockpitInterior => {
+                let visible = rig.toggle_cockpit_interior();
+                info!(visible, "toggled 3D cockpit airframe visibility");
             }
             CockpitAction::ToggleHud => {
                 let visible = rig.toggle_conformal_hud();

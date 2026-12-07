@@ -204,3 +204,65 @@ pub(super) fn runway_nav(
         age_ms: Some(0.0),
     }
 }
+
+/// Active GPS / RNAV flight-plan leg guidance presented like a Garmin G5 HSI (`GPS` source,
+/// magenta course pointer, `ENR`/`TERM`/`APR` CDI scale, `TO`/`FROM`, distance, and optional `V`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GpsRouteNavGuidance {
+    /// Desired track (`DTK`) along the active leg clockwise from true north, radians.
+    pub course_rad: f64,
+    /// Signed cross-track deviation (`> 0` aircraft right of desired track), metres.
+    pub cross_track_m: f64,
+    /// Great-circle distance to the active `TO` waypoint, nautical miles.
+    pub dist_nm: f64,
+    /// Active `TO` waypoint identifier (up to 7 ASCII chars).
+    pub to_ident: IdentStr,
+    /// Origin / `FROM` waypoint identifier, or `IdentStr::EMPTY` on Direct-To.
+    pub from_ident: IdentStr,
+    /// Automatic RNAV containment scale (`Enroute`, `Terminal`, `Approach`).
+    pub scale: NavScale,
+    /// Station/waypoint passage flag (`To`, `From`, `Off`).
+    pub fromto: NavFromTo,
+    /// Leg sequencing state (`Sequencing`, `Hold`, `Suspended`).
+    pub sequencing: NavSequencing,
+    /// Optional vertical glidepath deviation in dots (`+` high / fly down), shown in magenta `V`.
+    pub vdev_dots: Option<f32>,
+}
+
+/// Converts [`GpsRouteNavGuidance`] into an admissible `Indicate` [`NavData`] sample for the HSI.
+pub(super) fn gps_route_nav(
+    guidance: &GpsRouteNavGuidance,
+    body: &BodyEllipsoid,
+) -> Stamped<NavData> {
+    let nm_per_dot = match guidance.scale {
+        NavScale::Enroute => 1.0,
+        NavScale::Terminal => 0.5,
+        NavScale::Approach => 0.15,
+        _ => 1.0,
+    };
+    let cdi_dots = (-(guidance.cross_track_m / METRES_PER_NM) / nm_per_dot) as f32;
+    let course_reference = if *body == BodyEllipsoid::WGS84 {
+        HeadingReference::True
+    } else {
+        HeadingReference::SimLocalTrue
+    };
+    Stamped {
+        data: Some(NavData {
+            source: NavSource::Gps,
+            course_rad: guidance.course_rad.rem_euclid(std::f64::consts::TAU) as f32,
+            course_reference,
+            cdi_dots,
+            fromto: guidance.fromto,
+            vdev_dots: guidance.vdev_dots,
+            dist_nm: Some(guidance.dist_nm as f32),
+            to_ident: guidance.to_ident,
+            from_ident: guidance.from_ident,
+            scale: guidance.scale,
+            facility: NavFacility::None,
+            sequencing: guidance.sequencing,
+            position_source: PositionSource::None,
+            position_integrity: PositionIntegrity::Normal,
+        }),
+        age_ms: Some(0.0),
+    }
+}

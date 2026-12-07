@@ -19,19 +19,25 @@ impl CockpitRig {
     #[must_use]
     pub fn apart_panel_quads(&self, world: ScenarioWorld) -> Option<[Vec<OverlayQuad<'_>>; 2]> {
         self.panels_apart?;
-        if !self.show_instruments || !self.sources.avionics {
+        if !self.shows_instruments() || !self.sources.avionics {
             return None;
         }
         let svs = self
-            .maps
-            .as_ref()
-            .filter(|_| world.body() == BodyEllipsoid::WGS84)
-            .and_then(|maps| maps.instrument_view(PFD_SVS_MAP));
+            .show_pfd
+            .then(|| {
+                self.maps
+                    .as_ref()
+                    .filter(|_| world.body() == BodyEllipsoid::WGS84)
+                    .and_then(|maps| maps.instrument_view(PFD_SVS_MAP))
+            })
+            .flatten();
         let mut pfd = Vec::with_capacity(2);
         if let Some(svs) = svs {
             pfd.push(OverlayQuad::inset_map(ViewportRect::FULL, svs, false));
         }
-        if let Some(pfd_view) = self.avionics.pfd_view() {
+        if self.show_pfd
+            && let Some(pfd_view) = self.avionics.pfd_view()
+        {
             pfd.push(OverlayQuad::vector_panel(
                 ViewportRect::FULL,
                 pfd_view,
@@ -40,7 +46,9 @@ impl CockpitRig {
             ));
         }
         let mut hsi = Vec::with_capacity(1);
-        if let Some(hsi_view) = self.avionics.hsi_view() {
+        if self.show_hsi
+            && let Some(hsi_view) = self.avionics.hsi_view()
+        {
             hsi.push(OverlayQuad::vector_panel(
                 ViewportRect::FULL,
                 hsi_view,
@@ -58,7 +66,7 @@ impl CockpitRig {
         earth: bool,
         mode: OperatorViewportMode,
     ) -> Option<[u32; 2]> {
-        if !self.show_instruments || !self.sources.avionics {
+        if !self.shows_instruments() || !self.sources.avionics {
             return None;
         }
         if let Some(apart) = self.panels_apart {

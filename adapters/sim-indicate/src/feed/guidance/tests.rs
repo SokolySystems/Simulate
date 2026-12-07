@@ -225,3 +225,72 @@ fn nzsp_rwy_02t_approach_across_south_pole_keeps_course_aligned_with_heading() {
         right.nav.data.cdi_dots
     );
 }
+
+#[test]
+fn gps_route_nav_drives_hsi_cdi_scales_and_magnetic_course() {
+    let enroute = GpsRouteNavGuidance {
+        course_rad: 90.0_f64.to_radians(),
+        cross_track_m: 1_852.0, // +1.0 NM right of course -> -1.0 dot (fly left)
+        dist_nm: 42.5,
+        to_ident: IdentStr::new("KEWR").unwrap_or_default(),
+        from_ident: IdentStr::new("KDOV").unwrap_or_default(),
+        scale: NavScale::Enroute,
+        fromto: NavFromTo::To,
+        sequencing: NavSequencing::Sequencing,
+        vdev_dots: None,
+    };
+    let mut earth_feed = StateFeed::new(FeedConfig {
+        body: BodyEllipsoid::WGS84,
+        axes: DisplayAxes::AEROSPACE,
+        origin: threshold(),
+        origin_id: 3,
+        altitude: AltitudeSource::OriginRelative,
+        heading_mode: HeadingMode::EarthMagnetic,
+        deviation_scale: DeviationScaleProfile::GNSS_NAVIGATOR,
+    });
+    let sample = FlightSample {
+        guidance: Some(HostFlightGuidance {
+            selections: PilotSelections {
+                heading_rad: 1.5,
+                altitude_m: Some(1_000.0),
+                baro_setting_hpa: Some(1_013.25),
+            },
+            nav: HostNavGuidance::GpsRoute(enroute),
+            autopilot: AutopilotModeSummary::default(),
+            source_epoch: 1,
+        }),
+        ..FlightSample::truth(AT, on_approach(3_000.0, 0.0, 173.0))
+    };
+    let state = earth_feed.state(&sample).expect("GPS feed state");
+    let panel = resolve_stateful(
+        &state,
+        &FreshnessPolicy::default(),
+        &AirframeDisplayProfile::simulator(),
+        &mut UnusualAttitudeState::default(),
+    );
+    assert!(panel.nav.status.shows_value());
+    assert_eq!(panel.nav.data.source, NavSource::Gps);
+    assert_eq!(panel.nav.data.scale, NavScale::Enroute);
+    assert!((panel.nav.data.cdi_dots + 1.0).abs() < 1e-3);
+    assert!((panel.nav.data.dist_nm.unwrap_or(0.0) - 42.5).abs() < 0.05);
+    assert_eq!(panel.nav.data.to_ident.as_str(), "KEWR");
+    assert_eq!(panel.nav.data.from_ident.as_str(), "KDOV");
+    // In Delaware (~12 deg West declination), true 090 deg -> magnetic ~102 deg on rose.
+    let mag_crs_deg = panel.nav.course_rose_rad.value.to_degrees();
+    assert!(
+        mag_crs_deg > 98.0 && mag_crs_deg < 106.0,
+        "expected magnetic course ~102°, got {mag_crs_deg}°"
+    );
+
+    let apr = gps_route_nav(
+        &GpsRouteNavGuidance {
+            scale: NavScale::Approach,
+            cross_track_m: -0.15 * METRES_PER_NM,
+            ..enroute
+        },
+        &BodyEllipsoid::WGS84,
+    )
+    .data
+    .expect("apr data");
+    assert!((apr.cdi_dots - 1.0).abs() < 1e-3);
+}

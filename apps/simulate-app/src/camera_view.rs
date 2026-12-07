@@ -184,7 +184,7 @@ pub fn viewport_camera_for(
 ) -> Camera {
     let frame = ExternalFrame::new(profile, state);
     match mode {
-        OperatorViewportMode::Cockpit => scenario_camera(aboard),
+        OperatorViewportMode::Cockpit | OperatorViewportMode::HudForward => scenario_camera(aboard),
         OperatorViewportMode::SensorAperture => {
             let pose = belly_sensor_mount().pose(state, DVec3::ZERO);
             Camera {
@@ -369,7 +369,7 @@ impl LookOffset {
         }
         let pose = camera.pose;
         let turned = match mode {
-            OperatorViewportMode::Cockpit => CameraPose {
+            OperatorViewportMode::Cockpit | OperatorViewportMode::HudForward => CameraPose {
                 orientation: (pose.orientation
                     * DQuat::from_rotation_y(-self.yaw_rad)
                     * DQuat::from_rotation_x(self.pitch_rad))

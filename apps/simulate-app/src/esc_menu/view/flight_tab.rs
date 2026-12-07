@@ -141,7 +141,7 @@ impl HubView {
 }
 
 fn settings(view: &mut HubView, status: &MenuStatus, [x, y, w]: [f32; 3]) {
-    let row_h = 64.0;
+    let row_h = 58.0;
     let chips = |view: &mut HubView, row: f32, title: &str, items: Vec<(WidgetId, &str, bool)>| {
         let top = y + row * row_h;
         view.text([x, top + 8.0], 11.0, HAlign::Left, Palette::LABEL, title);
@@ -162,12 +162,23 @@ fn settings(view: &mut HubView, status: &MenuStatus, [x, y, w]: [f32; 3]) {
         .map(|l| (WidgetId::Layout(l), l.label(), l == status.layout))
         .collect();
     chips(view, 2.0, "AVIONICS LAYOUT", layouts);
+    let overlays = vec![
+        (WidgetId::TogglePfd, "PFD   F6", status.show_pfd),
+        (WidgetId::ToggleHsi, "HSI   F7", status.show_hsi),
+        (WidgetId::ToggleHud, "HUD   U", status.show_hud),
+        (
+            WidgetId::ToggleCockpitInterior,
+            "CABIN   F8",
+            status.show_cockpit_interior,
+        ),
+    ];
+    chips(view, 3.0, "COCKPIT OVERLAYS", overlays);
     let scenery = [SceneryMode::Online, SceneryMode::Offline]
         .into_iter()
         .map(|m| (WidgetId::Scenery(m), m.label(), m == status.scenery))
         .collect();
-    chips(view, 3.0, "SCENERY", scenery);
-    readouts(view, status, [x, y + 4.0 * row_h + 8.0, w]);
+    chips(view, 4.0, "SCENERY", scenery);
+    readouts(view, status, [x, y + 5.0 * row_h + 8.0, w]);
 }
 
 fn sky(view: &mut HubView, status: &MenuStatus, [x, y, w]: [f32; 3]) {

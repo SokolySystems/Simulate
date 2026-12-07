@@ -13,7 +13,7 @@ use indicate_instrument_feeder::nav_guidance::{Guidance, NavGuidanceTracker};
 use indicate_instrument_state::{IdentStr, NavData, Stamped};
 use sim_geo::BodyEllipsoid;
 
-use super::{PilotSelections, RunwayNavGuidance, runway_nav};
+use super::{GpsRouteNavGuidance, PilotSelections, RunwayNavGuidance, gps_route_nav, runway_nav};
 
 #[cfg(test)]
 mod tests;
@@ -51,6 +51,8 @@ pub enum HostNavGuidance {
     },
     /// A localizer and glide slope receiver the host has tuned to a runway.
     RunwayReceiver(RunwayNavGuidance),
+    /// Active GPS / RNAV flight-plan leg guidance presented in magenta (Garmin G5 `GPS` style).
+    GpsRoute(GpsRouteNavGuidance),
 }
 
 /// Everything the flight-guidance host reports for one displayed instant.
@@ -87,5 +89,6 @@ pub(in crate::feed) fn host_nav(
             nav_display_state(snapshot.as_ref(), deviation_scale).unwrap_or_default()
         }
         HostNavGuidance::RunwayReceiver(receiver) => runway_nav(receiver, body, position_fixed_m),
+        HostNavGuidance::GpsRoute(gps) => gps_route_nav(gps, body),
     }
 }

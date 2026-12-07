@@ -23,8 +23,8 @@ mod guidance;
 mod tests;
 
 pub use guidance::{
-    AutopilotModeSummary, HeadingMode, HostFlightGuidance, HostNavGuidance, PilotSelections,
-    RunwayNavGuidance,
+    AutopilotModeSummary, GpsRouteNavGuidance, HeadingMode, HostFlightGuidance, HostNavGuidance,
+    PilotSelections, RunwayNavGuidance,
 };
 
 /// Largest spread between the stamps of one frame's groups that still reads as

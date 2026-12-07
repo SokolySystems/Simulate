@@ -135,6 +135,7 @@ pub fn page_status(
 fn view_label(viewport_mode: OperatorViewportMode, virtual_camera_title: Option<&str>) -> &str {
     match viewport_mode {
         OperatorViewportMode::Cockpit => "OTW",
+        OperatorViewportMode::HudForward => "HUD",
         OperatorViewportMode::Chase => "Chase",
         OperatorViewportMode::SensorAperture => virtual_camera_title.unwrap_or("Sensor"),
         OperatorViewportMode::ChartMap => "Chart",
