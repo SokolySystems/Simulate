@@ -23,7 +23,13 @@ pub enum CockpitAction {
     CycleVehicle,
     /// `H`: toggle glass-cockpit PFD/MFD/HSI dock visibility.
     ToggleInstruments,
-    /// `U`: toggle the full-window conformal HUD in `Cockpit` mode.
+    /// `F6`: toggle the docked PFD panel on/off independently.
+    TogglePfd,
+    /// `F7`: toggle the docked HSI panel on/off independently.
+    ToggleHsi,
+    /// `F8`: toggle the 3D cockpit airframe geometry in `Cockpit` view on/off.
+    ToggleCockpitInterior,
+    /// `U`: toggle the full-window conformal HUD.
     ToggleHud,
     /// `P`: cycle the avionics preset (gauges, single moving map, glass cockpit).
     CycleAvionicsPreset,
@@ -119,6 +125,9 @@ pub fn cockpit_action(event: &KeyEvent) -> Option<CockpitAction> {
         KeyCode::KeyK => Some(CockpitAction::CycleAirport),
         KeyCode::KeyV => Some(CockpitAction::CycleVehicle),
         KeyCode::KeyH => Some(CockpitAction::ToggleInstruments),
+        KeyCode::F6 => Some(CockpitAction::TogglePfd),
+        KeyCode::F7 => Some(CockpitAction::ToggleHsi),
+        KeyCode::F8 => Some(CockpitAction::ToggleCockpitInterior),
         KeyCode::KeyU => Some(CockpitAction::ToggleHud),
         KeyCode::KeyP => Some(CockpitAction::CycleAvionicsPreset),
         KeyCode::Space => Some(CockpitAction::TogglePause),
@@ -201,6 +210,9 @@ pub fn apply_aircraft_system_action(action: CockpitAction, flight: &mut Flight) 
         | CockpitAction::CycleAirport
         | CockpitAction::CycleVehicle
         | CockpitAction::ToggleInstruments
+        | CockpitAction::TogglePfd
+        | CockpitAction::ToggleHsi
+        | CockpitAction::ToggleCockpitInterior
         | CockpitAction::ToggleHud
         | CockpitAction::CycleAvionicsPreset
         | CockpitAction::TogglePause

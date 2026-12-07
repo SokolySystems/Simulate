@@ -161,7 +161,10 @@ impl FlightApp {
         if look_axes != [0.0, 0.0] {
             self.touch.clear_manual_look();
         }
-        if viewport_mode == OperatorViewportMode::Cockpit {
+        if matches!(
+            viewport_mode,
+            OperatorViewportMode::Cockpit | OperatorViewportMode::HudForward
+        ) {
             if look_axes != [0.0, 0.0] || !self.touch.is_manual_look() {
                 self.look.follow_stick(look_axes, elapsed_s);
             }
@@ -252,7 +255,10 @@ impl FlightApp {
         };
         self.follow_panel_layout();
         let world = self.flight.world();
-        let is_cockpit_view = viewport_mode == OperatorViewportMode::Cockpit;
+        let is_cockpit_view = matches!(
+            viewport_mode,
+            OperatorViewportMode::Cockpit | OperatorViewportMode::HudForward
+        );
         self.render_and_present_frame(event_loop, world, &camera, wall_s, is_cockpit_view);
     }
 

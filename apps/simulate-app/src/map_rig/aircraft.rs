@@ -155,23 +155,27 @@ pub fn traffic_aircraft(entities: &[DynamicEntity3D], elapsed_s: f64) -> Vec<Air
 }
 
 /// Which ownship parts the main window sees in `mode` flying `visual`: the P-38's and the
-/// C172's pilots see the airframe around the seat; other vehicles' cockpit views look
-/// past theirs.
+/// C172's pilots see the airframe around the seat when `show_cockpit_interior` is true;
+/// `HudForward` and hidden-cockpit views look unobstructed out the front.
 pub const fn window_camera_role(
     mode: OperatorViewportMode,
     visual: OwnshipVisualKind,
+    show_cockpit_interior: bool,
 ) -> SlotCameraRole {
-    match (mode, visual) {
-        (OperatorViewportMode::Cockpit, OwnshipVisualKind::P38g) => SlotCameraRole::PilotEye,
-        (OperatorViewportMode::Cockpit, OwnshipVisualKind::C172 | OwnshipVisualKind::C172p) => {
+    match (mode, visual, show_cockpit_interior) {
+        (OperatorViewportMode::HudForward, _, _) => SlotCameraRole::HudForward,
+        (OperatorViewportMode::Cockpit, _, false) => SlotCameraRole::HudForward,
+        (OperatorViewportMode::Cockpit, OwnshipVisualKind::P38g, true) => SlotCameraRole::PilotEye,
+        (OperatorViewportMode::Cockpit, OwnshipVisualKind::C172 | OwnshipVisualKind::C172p, true) => {
             SlotCameraRole::CockpitInterior
         }
-        (OperatorViewportMode::Cockpit, _) => SlotCameraRole::HudForward,
+        (OperatorViewportMode::Cockpit, _, true) => SlotCameraRole::HudForward,
         (
             OperatorViewportMode::Chase
             | OperatorViewportMode::VolumetricScene
             | OperatorViewportMode::ChartMap
             | OperatorViewportMode::SensorAperture,
+            _,
             _,
         ) => SlotCameraRole::External,
     }

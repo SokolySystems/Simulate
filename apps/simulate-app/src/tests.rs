@@ -97,6 +97,7 @@ fn supervisor_isolates_truth_traffic_from_operator_belief() -> Result<(), AppSim
         .map(|t| t.key.address);
     assert_eq!(belief_address, Some(0xA1_B2_C3));
 
+    assert_eq!(sup.cycle_viewport_mode(), OperatorViewportMode::HudForward);
     assert_eq!(sup.cycle_viewport_mode(), OperatorViewportMode::Chase);
     assert_eq!(
         sup.cycle_viewport_mode(),
@@ -197,6 +198,7 @@ fn step_all_earth_viewports(
     let enable_maps = rig.maps().is_some();
     for mode in [
         OperatorViewportMode::Cockpit,
+        OperatorViewportMode::HudForward,
         OperatorViewportMode::Chase,
         OperatorViewportMode::SensorAperture,
         OperatorViewportMode::ChartMap,

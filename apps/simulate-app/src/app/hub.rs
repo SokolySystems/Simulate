@@ -185,6 +185,11 @@ impl FlightApp {
             paused: true,
             rate: sup.map_or(RateChoice::Real, |s| RateChoice::of(s.time_scale())),
             layout: self.hub.layout,
+            show_pfd: rig.is_none_or(crate::cockpit_rig::CockpitRig::shows_pfd),
+            show_hsi: rig.is_none_or(crate::cockpit_rig::CockpitRig::shows_hsi),
+            show_hud: rig.is_none_or(crate::cockpit_rig::CockpitRig::shows_conformal_hud),
+            show_cockpit_interior: rig
+                .is_none_or(crate::cockpit_rig::CockpitRig::shows_cockpit_interior),
             scenery: self.hub.scenery,
             auto_rotate: self.hangar.as_ref().is_none_or(|h| h.auto_rotate()),
             hangar_liveries,
@@ -295,6 +300,29 @@ impl FlightApp {
         match command {
             MenuCommand::Rate(rate) => self.set_rate(rate.time_scale()),
             MenuCommand::Layout(layout) => self.set_layout(event_loop, layout),
+            MenuCommand::TogglePfd => {
+                if let Some(rig) = self.cockpit_rig.as_mut() {
+                    rig.toggle_pfd();
+                    self.sync_hub_layout();
+                }
+            }
+            MenuCommand::ToggleHsi => {
+                if let Some(rig) = self.cockpit_rig.as_mut() {
+                    rig.toggle_hsi();
+                    self.sync_hub_layout();
+                }
+            }
+            MenuCommand::ToggleHud => {
+                if let Some(rig) = self.cockpit_rig.as_mut() {
+                    rig.toggle_conformal_hud();
+                    self.sync_hub_layout();
+                }
+            }
+            MenuCommand::ToggleCockpitInterior => {
+                if let Some(rig) = self.cockpit_rig.as_mut() {
+                    rig.toggle_cockpit_interior();
+                }
+            }
             MenuCommand::Scenery(mode) => self.set_scenery(mode),
             MenuCommand::PreviewVehicle(_) => {}
             MenuCommand::Scrub(scrub) => self.scrub_timeline(event_loop, scrub),

@@ -108,10 +108,11 @@ impl SupervisorRig {
         self.supervisor.set_viewport_mode(mode);
     }
 
-    /// Cycles [`OperatorViewportMode`] through all five shared operator views.
+    /// Cycles [`OperatorViewportMode`] through all shared operator views.
     pub fn cycle_viewport_mode(&mut self) -> OperatorViewportMode {
         let next = match self.supervisor.viewport_mode() {
-            OperatorViewportMode::Cockpit => OperatorViewportMode::Chase,
+            OperatorViewportMode::Cockpit => OperatorViewportMode::HudForward,
+            OperatorViewportMode::HudForward => OperatorViewportMode::Chase,
             OperatorViewportMode::Chase => OperatorViewportMode::SensorAperture,
             OperatorViewportMode::SensorAperture => OperatorViewportMode::ChartMap,
             OperatorViewportMode::ChartMap => OperatorViewportMode::VolumetricScene,

@@ -237,8 +237,24 @@ impl FlightApp {
             } else {
                 manual
             };
+        let gps_nav = if can_couple {
+            let est = self.flight.estimated_vehicle_state();
+            let geo = ecef_to_geodetic(est.position_ecef);
+            let surface = self.flight.world_surface();
+            let undulation_m = surface.geoid_undulation_m(geo.lat_rad, geo.lon_rad);
+            let own_alt_msl_m = geo.height_m - undulation_m;
+            let dest_rwy = self
+                .efb_workspace
+                .destination_landing_runway(&self.catalog, surface)
+                .map(|(_, geom)| geom);
+            self.efb_workspace
+                .active_gps_nav_guidance(own_deg, own_alt_msl_m, dest_rwy.as_ref())
+        } else {
+            None
+        };
         if let Some(rig) = self.cockpit_rig.as_mut() {
             rig.set_efb_autopilot_phase(self.efb_workspace.autopilot.phase());
+            rig.set_efb_nav_guidance(gps_nav);
         }
         controls
     }

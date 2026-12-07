@@ -6,6 +6,7 @@
 mod actions;
 pub mod adhoc_builder;
 pub mod autoland;
+mod hsi_guidance;
 mod map_interaction;
 pub mod navlog;
 pub mod panel_sync;
@@ -249,6 +250,24 @@ impl EfbWorkspace {
         ground_speed_kt: f64,
     ) -> Option<ActiveLegSummary> {
         navlog::active_leg_summary(&self.tokens, self.progress, own_deg, ground_speed_kt)
+    }
+
+    /// Computes live Garmin G5-style GPS HSI guidance for the active route leg, or `None`
+    /// when no flight plan is entered.
+    #[must_use]
+    pub fn active_gps_nav_guidance(
+        &self,
+        own_deg: [f64; 2],
+        own_alt_msl_m: f64,
+        dest_runway: Option<&LandingRunwayGeometry>,
+    ) -> Option<sim_indicate::GpsRouteNavGuidance> {
+        hsi_guidance::active_gps_nav_guidance(
+            &self.tokens,
+            self.progress,
+            own_deg,
+            own_alt_msl_m,
+            dest_runway,
+        )
     }
 
     /// Compact 1-line summary (`EFHF->ZMRS/15 · ->KREML 142 12.4NM · AP APP`) for the

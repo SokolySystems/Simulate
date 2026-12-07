@@ -35,9 +35,9 @@ pub use dials::{
 };
 pub use error::{FeedError, PanelError};
 pub use feed::{
-    AltitudeSource, AutopilotModeSummary, FeedConfig, FlightSample, HeadingMode,
-    HostFlightGuidance, HostNavGuidance, PilotSelections, RunwayNavGuidance, StateFeed,
-    decode_frame, encode_frame,
+    AltitudeSource, AutopilotModeSummary, FeedConfig, FlightSample, GpsRouteNavGuidance,
+    HeadingMode, HostFlightGuidance, HostNavGuidance, PilotSelections, RunwayNavGuidance,
+    StateFeed, decode_frame, encode_frame,
 };
 pub use frames::{DisplayAxes, LocalLevel};
 pub use indicate_instrument_analog::{
