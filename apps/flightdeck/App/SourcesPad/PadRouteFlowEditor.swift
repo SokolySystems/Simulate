@@ -142,10 +142,10 @@ struct PadRouteFlowEditor: View {
                 HStack(spacing: 6) {
                     Image(systemName: statusIsWarning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                         .font(.caption2)
-                        .foregroundStyle(statusIsWarning ? PadFplPalette.pastLeg : PadFplPalette.confirmed)
+                        .foregroundStyle(statusIsWarning ? PadFplPalette.caution : PadFplPalette.confirmed)
                     Text(msg)
                         .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(statusIsWarning ? PadFplPalette.pastLeg : .secondary)
+                        .foregroundStyle(statusIsWarning ? PadFplPalette.caution : .secondary)
                     Spacer(minLength: 0)
                 }
             }
@@ -620,7 +620,11 @@ struct PadRouteFlowEditor: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(PadFplPalette.surfaceWell, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(PadTheme.background.opacity(0.75), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(PadTheme.separator, lineWidth: 1)
+        )
     }
 
     @ViewBuilder
@@ -1143,8 +1147,7 @@ private final class PadRouteInputContainerView: UIView {
         cv.showsHorizontalScrollIndicator = false
         cv.showsVerticalScrollIndicator = false
         cv.keyboardDismissMode = .none
-        cv.dragInteractionEnabled = true
-        cv.reorderingCadence = .immediate
+        cv.dragInteractionEnabled = false
         cv.allowsFocus = false
         cv.remembersLastFocusedIndexPath = false
         return cv
@@ -1220,12 +1223,19 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
 
         container.collectionView.dataSource = coordinator
         container.collectionView.delegate = coordinator
-        container.collectionView.dragDelegate = coordinator
-        container.collectionView.dropDelegate = coordinator
         container.collectionView.register(
             PadRouteChipCell.self,
             forCellWithReuseIdentifier: PadRouteChipCell.reuseId
         )
+
+        let reorderPress = UILongPressGestureRecognizer(
+            target: coordinator,
+            action: #selector(Coordinator.handleChipReorderGesture(_:))
+        )
+        reorderPress.minimumPressDuration = 0.16
+        reorderPress.allowableMovement = 12
+        reorderPress.delegate = coordinator
+        container.collectionView.addGestureRecognizer(reorderPress)
 
         container.textField.delegate = coordinator
         container.textField.onDeleteWhenEmpty = { [weak coordinator] in
@@ -1299,14 +1309,14 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
             container.textField.selectedTextRange = container.textField.textRange(from: endPos, to: endPos)
         }
 
-        if chipsChanged && !container.collectionView.hasActiveDrag {
+        if chipsChanged && !coordinator.isDragging {
             coordinator.cachedWaypoints = waypoints
             coordinator.cachedActiveIndex = activeWaypointIndex
             coordinator.cachedSelectedIndex = selectedBubbleIndex
             container.setNeedsLayout()
             container.layoutIfNeeded()
             container.collectionView.reloadData()
-        } else if insertionChanged {
+        } else if insertionChanged && !coordinator.isDragging {
             container.setNeedsLayout()
             container.layoutIfNeeded()
         } else {
@@ -1336,8 +1346,7 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
     final class Coordinator: NSObject,
         UICollectionViewDataSource,
         UICollectionViewDelegate,
-        UICollectionViewDragDelegate,
-        UICollectionViewDropDelegate,
+        UIGestureRecognizerDelegate,
         UITextFieldDelegate
     {
         var parent: PadRouteInputRepresentable
@@ -1346,6 +1355,14 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
         var cachedActiveIndex: Int
         var cachedSelectedIndex: Int?
         var cachedInsertionIndex: Int
+
+        var isDragging: Bool { activeDragIndex != nil }
+        private var activeDragIndex: Int?
+        private var dragStartIndex: Int?
+        private var dragTouchOffset: CGPoint = .zero
+        private var floatingDragPill: PadRouteChipPillView?
+        private weak var disabledScrollView: UIScrollView?
+        private var lastReorderAt: CFTimeInterval = 0
 
         var clampedInsertionIndex: Int {
             min(max(parent.insertionIndex, 0), cachedWaypoints.count)
@@ -1458,8 +1475,10 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
                 isActiveLeg: idx == cachedActiveIndex,
                 isPastLeg: isPast,
                 isSelected: idx == cachedSelectedIndex,
+                isPlaceholder: idx == activeDragIndex,
                 onRemove: { [weak self] in
-                    self?.parent.onDeleteAt(idx)
+                    guard let self, !self.isDragging else { return }
+                    self.parent.onDeleteAt(idx)
                 }
             )
             return cell
@@ -1574,107 +1593,303 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
             }
         }
 
-        // MARK: - Drag & Drop Reordering
+        // MARK: - Shadowless Apple-HIG Direct-Manipulation Reordering
 
-        func collectionView(
-            _ collectionView: UICollectionView,
-            itemsForBeginning session: any UIDragSession,
-            at indexPath: IndexPath
-        ) -> [UIDragItem] {
-            guard indexPath.item < cachedWaypoints.count else { return [] }
-            let wp = cachedWaypoints[indexPath.item]
-            let provider = NSItemProvider(object: wp.ident as NSString)
-            let item = UIDragItem(itemProvider: provider)
-            item.localObject = wp.id
-            return [item]
-        }
-
-        func collectionView(
-            _ collectionView: UICollectionView,
-            dropSessionDidUpdate session: any UIDropSession,
-            withDestinationIndexPath destinationIndexPath: IndexPath?
-        ) -> UICollectionViewDropProposal {
-            guard collectionView.hasActiveDrag, !cachedWaypoints.isEmpty else {
-                return UICollectionViewDropProposal(operation: .cancel)
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let container = containerView else { return false }
+            let pt = touch.location(in: container.collectionView)
+            guard let indexPath = container.collectionView.indexPathForItem(at: pt),
+                  let cell = container.collectionView.cellForItem(at: indexPath) as? PadRouteChipCell else {
+                return false
             }
-            return UICollectionViewDropProposal(operation: .move, intent: .insertAtDestinationIndexPath)
+            let ptInCell = touch.location(in: cell)
+            return !cell.isPointInRemoveButton(ptInCell)
         }
 
-        func collectionView(
-            _ collectionView: UICollectionView,
-            performDropWith coordinator: any UICollectionViewDropCoordinator
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            !isDragging
+        }
+
+        @objc func handleChipReorderGesture(_ gr: UILongPressGestureRecognizer) {
+            guard let container = containerView else { return }
+            let loc = gr.location(in: container.collectionView)
+
+            switch gr.state {
+            case .began:
+                guard let indexPath = container.collectionView.indexPathForItem(at: loc),
+                      indexPath.item < cachedWaypoints.count,
+                      let cellFrame = container.chipLayout.frames[safe: indexPath.item] else {
+                    return
+                }
+                beginChipDrag(at: indexPath.item, cellFrame: cellFrame, touchPoint: loc, container: container)
+
+            case .changed:
+                updateChipDrag(touchPoint: loc, container: container)
+
+            case .ended, .cancelled, .failed:
+                endChipDrag(container: container)
+
+            default:
+                break
+            }
+        }
+
+        private func beginChipDrag(
+            at index: Int,
+            cellFrame: CGRect,
+            touchPoint: CGPoint,
+            container: PadRouteInputContainerView
         ) {
-            guard let dropItem = coordinator.items.first,
-                  let sourceIndexPath = dropItem.sourceIndexPath,
-                  sourceIndexPath.item < cachedWaypoints.count else {
+            activeDragIndex = index
+            dragStartIndex = index
+            dragTouchOffset = CGPoint(x: touchPoint.x - cellFrame.midX, y: touchPoint.y - cellFrame.midY)
+            lastReorderAt = CACurrentMediaTime()
+
+            if let scroll = enclosingScrollView(from: container) {
+                scroll.isScrollEnabled = false
+                disabledScrollView = scroll
+            }
+            container.clipsToBounds = false
+
+            let wp = cachedWaypoints[index]
+            let clampedActive = cachedWaypoints.count >= 2
+                ? min(max(cachedActiveIndex, 1), cachedWaypoints.count - 1)
+                : max(cachedActiveIndex, 0)
+            let isPast = cachedWaypoints.count >= 2 && index + 1 < clampedActive && index != cachedActiveIndex
+
+            let pill = PadRouteChipPillView(frame: cellFrame)
+            pill.apply(
+                waypoint: wp,
+                isActiveLeg: index == cachedActiveIndex,
+                isPastLeg: isPast,
+                isSelected: true,
+                isDraggingLifted: true
+            )
+            // Zero drop shadow per Apple/avionics clarity requirement.
+            pill.layer.shadowOpacity = 0
+            pill.layer.shadowRadius = 0
+            pill.layer.shadowColor = nil
+            pill.layer.shadowOffset = .zero
+            container.addSubview(pill)
+            floatingDragPill = pill
+
+            if let cell = container.collectionView.cellForItem(at: IndexPath(item: index, section: 0)) as? PadRouteChipCell {
+                cell.setPlaceholderVisible(true)
+            }
+
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            UIView.animate(
+                withDuration: 0.20,
+                delay: 0,
+                usingSpringWithDamping: 0.84,
+                initialSpringVelocity: 0.2,
+                options: [.beginFromCurrentState, .allowUserInteraction]
+            ) {
+                pill.transform = CGAffineTransform(scaleX: 1.045, y: 1.045)
+            }
+        }
+
+        private func updateChipDrag(touchPoint: CGPoint, container: PadRouteInputContainerView) {
+            guard let currentIdx = activeDragIndex, let pill = floatingDragPill else { return }
+            let targetCenter = CGPoint(
+                x: touchPoint.x - dragTouchOffset.x,
+                y: touchPoint.y - dragTouchOffset.y
+            )
+            pill.center = targetCenter
+
+            let now = CACurrentMediaTime()
+            guard now - lastReorderAt > 0.06 else { return }
+
+            guard let targetIdx = targetSlotIndex(for: targetCenter, currentIndex: currentIdx, frames: container.chipLayout.frames),
+                  targetIdx != currentIdx else {
                 return
             }
-            let rawDest = coordinator.destinationIndexPath?.item ?? (cachedWaypoints.count - 1)
-            let clampedDest = min(max(rawDest, 0), max(cachedWaypoints.count - 1, 0))
-            guard clampedDest != sourceIndexPath.item else { return }
 
-            let destIndexPath = IndexPath(item: clampedDest, section: 0)
-            var reordered = cachedWaypoints
-            let moved = reordered.remove(at: sourceIndexPath.item)
-            reordered.insert(moved, at: clampedDest)
-            cachedWaypoints = reordered
-
-            containerView?.setNeedsLayout()
-            containerView?.layoutIfNeeded()
-            collectionView.performBatchUpdates {
-                collectionView.moveItem(at: sourceIndexPath, to: destIndexPath)
+            lastReorderAt = now
+            var updated = cachedWaypoints
+            let moved = updated.remove(at: currentIdx)
+            updated.insert(moved, at: targetIdx)
+            cachedWaypoints = updated
+            activeDragIndex = targetIdx
+            if let sel = cachedSelectedIndex {
+                if sel == currentIdx {
+                    cachedSelectedIndex = targetIdx
+                } else if currentIdx < sel && sel <= targetIdx {
+                    cachedSelectedIndex = sel - 1
+                } else if targetIdx <= sel && sel < currentIdx {
+                    cachedSelectedIndex = sel + 1
+                }
             }
-            coordinator.drop(dropItem.dragItem, toItemAt: destIndexPath)
-            parent.onReorder(reordered)
+
+            let geom = computeGeometry(forWidth: container.bounds.width, waypointsOverride: updated)
+            container.chipLayout.frames = geom.chipFrames
+            container.chipLayout.contentSize = container.bounds.size
+
+            UISelectionFeedbackGenerator().selectionChanged()
+            UIView.animate(
+                withDuration: 0.28,
+                delay: 0,
+                usingSpringWithDamping: 0.84,
+                initialSpringVelocity: 0.25,
+                options: [.beginFromCurrentState, .allowUserInteraction]
+            ) {
+                container.collectionView.performBatchUpdates {
+                    container.collectionView.moveItem(
+                        at: IndexPath(item: currentIdx, section: 0),
+                        to: IndexPath(item: targetIdx, section: 0)
+                    )
+                }
+                container.textField.frame = geom.fieldFrame
+            }
+        }
+
+        private func endChipDrag(container: PadRouteInputContainerView) {
+            disabledScrollView?.isScrollEnabled = true
+            disabledScrollView = nil
+
+            guard let finalIdx = activeDragIndex else {
+                floatingDragPill?.removeFromSuperview()
+                floatingDragPill = nil
+                container.clipsToBounds = true
+                return
+            }
+            let startIdx = dragStartIndex ?? finalIdx
+            let finalFrame = container.chipLayout.frames[safe: finalIdx]
+            let finalWaypoints = cachedWaypoints
+            let pill = floatingDragPill
+
+            let finishSettle = { [weak self, weak container, weak pill] in
+                pill?.removeFromSuperview()
+                guard let self, let container else { return }
+                self.floatingDragPill = nil
+                self.activeDragIndex = nil
+                self.dragStartIndex = nil
+                container.clipsToBounds = true
+                if let cell = container.collectionView.cellForItem(at: IndexPath(item: finalIdx, section: 0)) as? PadRouteChipCell {
+                    cell.setPlaceholderVisible(false)
+                }
+                if finalIdx != startIdx {
+                    UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                    self.parent.onReorder(finalWaypoints)
+                } else {
+                    container.collectionView.reloadData()
+                }
+            }
+
+            if let pill, let targetFrame = finalFrame {
+                UIView.animate(
+                    withDuration: 0.22,
+                    delay: 0,
+                    usingSpringWithDamping: 0.88,
+                    initialSpringVelocity: 0.15,
+                    options: [.beginFromCurrentState, .allowUserInteraction]
+                ) {
+                    pill.transform = .identity
+                    pill.frame = targetFrame
+                } completion: { _ in
+                    finishSettle()
+                }
+            } else {
+                finishSettle()
+            }
+        }
+
+        private func targetSlotIndex(
+            for point: CGPoint,
+            currentIndex: Int,
+            frames: [CGRect]
+        ) -> Int? {
+            guard !frames.isEmpty else { return nil }
+            let sameRow = frames.enumerated().filter { _, f in
+                point.y >= f.minY - 8 && point.y <= f.maxY + 8
+            }
+            if !sameRow.isEmpty {
+                var bestIdx = currentIndex
+                var bestDist = CGFloat.greatestFiniteMagnitude
+                for (idx, f) in sameRow {
+                    let threshold: CGFloat = (idx == currentIndex) ? 0 : 8
+                    let d = abs(point.x - f.midX) + threshold
+                    if d < bestDist {
+                        bestDist = d
+                        bestIdx = idx
+                    }
+                }
+                return bestIdx
+            }
+            // Cross-row fallback: pick closest frame center vertically then horizontally.
+            var closestIdx = currentIndex
+            var closestDist = CGFloat.greatestFiniteMagnitude
+            for (idx, f) in frames.enumerated() {
+                let dy = abs(point.y - f.midY)
+                let dx = abs(point.x - f.midX)
+                let dist = dy * 2.2 + dx
+                if dist < closestDist {
+                    closestDist = dist
+                    closestIdx = idx
+                }
+            }
+            return closestIdx
+        }
+
+        private func enclosingScrollView(from view: UIView) -> UIScrollView? {
+            var cursor = view.superview
+            while let current = cursor {
+                if let scroll = current as? UIScrollView, !(scroll is UICollectionView) {
+                    return scroll
+                }
+                cursor = current.superview
+            }
+            return nil
         }
     }
 }
 
-/// ForeFlight-style color-coded route capsule (`[▸] IDENT [×]`) — clean identifier without `"APT"` clutter.
-private final class PadRouteChipCell: UICollectionViewCell {
-    static let reuseId = "PadRouteChipCell"
-
+private final class PadRouteChipPillView: UIView {
     private let activeIcon = UIImageView()
     private let identLabel = UILabel()
     private let removeButton = UIButton(type: .system)
-    private var onRemoveHandler: (() -> Void)?
+    var onRemoveTap: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        contentView.layer.cornerRadius = 15
-        contentView.layer.cornerCurve = .continuous
-        contentView.layer.borderWidth = 0
+        clipsToBounds = true
+        layer.cornerRadius = 15
+        layer.cornerCurve = .continuous
+        layer.borderWidth = 1
+        layer.shadowOpacity = 0
+        layer.shadowRadius = 0
+        layer.shadowColor = nil
 
         activeIcon.image = UIImage(systemName: "arrowtriangle.right.fill")
-        activeIcon.tintColor = PadFplPalette.uiActiveLeg
         activeIcon.contentMode = .scaleAspectFit
         activeIcon.translatesAutoresizingMaskIntoConstraints = false
 
         identLabel.font = UIFont.monospacedSystemFont(ofSize: 13, weight: .bold)
-        identLabel.textColor = .label
         identLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let xCfg = UIImage.SymbolConfiguration(pointSize: 9.5, weight: .bold)
         removeButton.setImage(UIImage(systemName: "xmark", withConfiguration: xCfg), for: .normal)
-        removeButton.tintColor = .secondaryLabel
         removeButton.translatesAutoresizingMaskIntoConstraints = false
-        removeButton.addTarget(self, action: #selector(handleRemoveTap), for: .touchUpInside)
+        removeButton.addTarget(self, action: #selector(handleRemove), for: .touchUpInside)
 
         let stack = UIStackView(arrangedSubviews: [activeIcon, identLabel, removeButton])
         stack.axis = .horizontal
         stack.alignment = .center
         stack.spacing = 4
         stack.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(stack)
+        addSubview(stack)
 
         NSLayoutConstraint.activate([
             activeIcon.widthAnchor.constraint(equalToConstant: 8.5),
             activeIcon.heightAnchor.constraint(equalToConstant: 8.5),
             removeButton.widthAnchor.constraint(equalToConstant: 16),
             removeButton.heightAnchor.constraint(equalToConstant: 20),
-            stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 10),
-            stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -6),
-            stack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
 
@@ -1683,40 +1898,72 @@ private final class PadRouteChipCell: UICollectionViewCell {
         return nil
     }
 
-    func configure(
+    func isPointInRemoveButton(_ ptInView: CGPoint) -> Bool {
+        let expanded = removeButton.frame.insetBy(dx: -6, dy: -6)
+        return expanded.contains(ptInView)
+    }
+
+    func apply(
         waypoint: FlightPlanWaypoint,
         isActiveLeg: Bool,
         isPastLeg: Bool,
         isSelected: Bool,
-        onRemove: @escaping () -> Void
+        isDraggingLifted: Bool = false
     ) {
-        onRemoveHandler = onRemove
         activeIcon.isHidden = !isActiveLeg
 
-        let roleTint: UIColor = (waypoint.kind == .airport)
-            ? PadFplPalette.uiPlannedRoute
-            : PadFplPalette.uiWaypoint
-
+        let bgColor: UIColor
+        let borderColor: UIColor
+        let borderWidth: CGFloat
         let primaryTextColor: UIColor
+        let altColor: UIColor
+        let removeColor: UIColor
+
         if isActiveLeg {
-            contentView.backgroundColor = PadFplPalette.uiActiveLeg.withAlphaComponent(isSelected ? 0.30 : 0.20)
-            contentView.layer.borderWidth = isSelected ? 1.5 : 0
-            contentView.layer.borderColor = PadFplPalette.uiActiveLeg.cgColor
-            primaryTextColor = PadFplPalette.uiActiveLeg
-            removeButton.tintColor = PadFplPalette.uiActiveLeg.withAlphaComponent(0.85)
+            bgColor = UIColor(red: 0.36, green: 0.09, blue: 0.38, alpha: 1.0)
+            borderColor = isSelected ? PadFplPalette.uiPlannedRoute : PadFplPalette.uiActiveLeg
+            borderWidth = isSelected ? 2.0 : 1.5
+            primaryTextColor = .white
+            altColor = UIColor(red: 1.0, green: 0.72, blue: 1.0, alpha: 1.0)
+            removeColor = UIColor.white.withAlphaComponent(0.85)
+            activeIcon.tintColor = UIColor(red: 1.0, green: 0.48, blue: 1.0, alpha: 1.0)
         } else if isPastLeg {
-            contentView.backgroundColor = PadFplPalette.uiPastLeg.withAlphaComponent(isSelected ? 0.24 : 0.14)
-            contentView.layer.borderWidth = isSelected ? 1.5 : 0
-            contentView.layer.borderColor = PadFplPalette.uiPastLeg.cgColor
-            primaryTextColor = .secondaryLabel
-            removeButton.tintColor = .secondaryLabel
+            bgColor = UIColor(red: 0.09, green: 0.10, blue: 0.13, alpha: 1.0)
+            borderColor = isSelected ? PadFplPalette.uiPlannedRoute : UIColor(red: 0.21, green: 0.24, blue: 0.29, alpha: 1.0)
+            borderWidth = isSelected ? 1.75 : 1.0
+            primaryTextColor = UIColor(red: 0.56, green: 0.61, blue: 0.67, alpha: 1.0)
+            altColor = UIColor(red: 0.50, green: 0.55, blue: 0.61, alpha: 1.0)
+            removeColor = UIColor(red: 0.50, green: 0.55, blue: 0.61, alpha: 1.0)
         } else {
-            contentView.backgroundColor = roleTint.withAlphaComponent(isSelected ? 0.28 : 0.16)
-            contentView.layer.borderWidth = isSelected ? 1.5 : 0
-            contentView.layer.borderColor = roleTint.cgColor
-            primaryTextColor = isSelected ? .label : roleTint
-            removeButton.tintColor = (isSelected ? UIColor.label : roleTint).withAlphaComponent(0.8)
+            let isNavaid = waypoint.kind == .vor || waypoint.kind == .ndb
+            if isSelected || isDraggingLifted {
+                bgColor = UIColor(red: 0.07, green: 0.17, blue: 0.21, alpha: 1.0)
+                borderColor = PadFplPalette.uiPlannedRoute
+                borderWidth = isDraggingLifted ? 2.0 : 1.75
+                primaryTextColor = .white
+                altColor = PadFplPalette.uiConfirmed
+                removeColor = UIColor.white.withAlphaComponent(0.85)
+            } else if isNavaid {
+                bgColor = UIColor(red: 0.12, green: 0.18, blue: 0.23, alpha: 1.0)
+                borderColor = UIColor(red: 0.24, green: 0.44, blue: 0.54, alpha: 1.0)
+                borderWidth = 1.0
+                primaryTextColor = UIColor(red: 0.85, green: 0.95, blue: 1.0, alpha: 1.0)
+                altColor = PadFplPalette.uiConfirmed
+                removeColor = UIColor(red: 0.68, green: 0.78, blue: 0.84, alpha: 1.0)
+            } else {
+                bgColor = PadTheme.uiControl
+                borderColor = UIColor(red: 0.26, green: 0.30, blue: 0.36, alpha: 1.0)
+                borderWidth = 1.0
+                primaryTextColor = PadTheme.uiValue
+                altColor = PadFplPalette.uiConfirmed
+                removeColor = PadTheme.uiLabel
+            }
         }
+
+        backgroundColor = bgColor
+        layer.borderColor = borderColor.cgColor
+        layer.borderWidth = borderWidth
+        removeButton.tintColor = removeColor
 
         let identPrefix = (waypoint.turnType == .flyOver) ? "◎\(waypoint.ident)" : waypoint.ident
         let altSuffix = waypoint.altitudeConstraint.capsuleSuffix
@@ -1732,20 +1979,96 @@ private final class PadRouteChipCell: UICollectionViewCell {
                     .foregroundColor: primaryTextColor,
                 ]
             )
-            let altColor = isActiveLeg
-                ? PadFplPalette.uiActiveLeg.withAlphaComponent(0.95)
-                : UIColor.label.withAlphaComponent(0.88)
             attr.append(
                 NSAttributedString(
                     string: altSuffix,
                     attributes: [
-                        .font: UIFont.monospacedSystemFont(ofSize: 11.5, weight: .semibold),
+                        .font: UIFont.monospacedSystemFont(ofSize: 11.5, weight: .bold),
                         .foregroundColor: altColor,
                     ]
                 )
             )
             identLabel.attributedText = attr
         }
+    }
+
+    @objc private func handleRemove() {
+        onRemoveTap?()
+    }
+}
+
+/// FAA Quiet-Dark-Cockpit route capsule (`[▸] IDENT [×]`) with zero UIKit selection/drag shadows.
+private final class PadRouteChipCell: UICollectionViewCell {
+    static let reuseId = "PadRouteChipCell"
+
+    private let pillView = PadRouteChipPillView()
+    private let placeholderSlot = UIView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        backgroundView = nil
+        selectedBackgroundView = UIView()
+        selectedBackgroundView?.backgroundColor = .clear
+        backgroundConfiguration = .clear()
+        layer.shadowOpacity = 0
+        contentView.backgroundColor = .clear
+        contentView.clipsToBounds = true
+
+        placeholderSlot.isHidden = true
+        placeholderSlot.backgroundColor = UIColor(red: 0.11, green: 0.13, blue: 0.16, alpha: 0.85)
+        placeholderSlot.layer.cornerRadius = 15
+        placeholderSlot.layer.cornerCurve = .continuous
+        placeholderSlot.layer.borderWidth = 1.2
+        placeholderSlot.layer.borderColor = PadFplPalette.uiPlannedRoute.withAlphaComponent(0.45).cgColor
+        placeholderSlot.translatesAutoresizingMaskIntoConstraints = false
+
+        pillView.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(placeholderSlot)
+        contentView.addSubview(pillView)
+
+        NSLayoutConstraint.activate([
+            placeholderSlot.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            placeholderSlot.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            placeholderSlot.topAnchor.constraint(equalTo: contentView.topAnchor),
+            placeholderSlot.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            pillView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            pillView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            pillView.topAnchor.constraint(equalTo: contentView.topAnchor),
+            pillView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        return nil
+    }
+
+    func isPointInRemoveButton(_ ptInCell: CGPoint) -> Bool {
+        pillView.isPointInRemoveButton(ptInCell)
+    }
+
+    func setPlaceholderVisible(_ show: Bool) {
+        pillView.isHidden = show
+        placeholderSlot.isHidden = !show
+    }
+
+    func configure(
+        waypoint: FlightPlanWaypoint,
+        isActiveLeg: Bool,
+        isPastLeg: Bool,
+        isSelected: Bool,
+        isPlaceholder: Bool,
+        onRemove: @escaping () -> Void
+    ) {
+        pillView.onRemoveTap = onRemove
+        pillView.apply(
+            waypoint: waypoint,
+            isActiveLeg: isActiveLeg,
+            isPastLeg: isPastLeg,
+            isSelected: isSelected
+        )
+        setPlaceholderVisible(isPlaceholder)
     }
 
     static func preferredWidth(for waypoint: FlightPlanWaypoint, isActiveLeg: Bool) -> CGSize.WidthValue {
@@ -1756,14 +2079,16 @@ private final class PadRouteChipCell: UICollectionViewCell {
         let altW: CGFloat = altSuffix.isEmpty
             ? 0
             : (altSuffix as NSString).size(withAttributes: [
-                .font: UIFont.monospacedSystemFont(ofSize: 11.5, weight: .semibold),
+                .font: UIFont.monospacedSystemFont(ofSize: 11.5, weight: .bold),
             ]).width
         let activeW: CGFloat = isActiveLeg ? 12.5 : 0
         return max(ceil(10 + activeW + identW + altW + 4 + 16 + 6), 58)
     }
+}
 
-    @objc private func handleRemoveTap() {
-        onRemoveHandler?()
+private extension Array {
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
     }
 }
 

@@ -26,6 +26,7 @@ struct FlightDeckPadApp: App {
     @State private var inspectedWaypoint: NavigationPoint?
     @State private var bannerText: String?
     @State private var fplInitialQuery: String = ""
+    @State private var isProfileExpanded: Bool = false
     @State private var didApplyLaunchOptions: Bool = false
 
     var body: some Scene {
@@ -49,7 +50,8 @@ struct FlightDeckPadApp: App {
                 mapHoldSelection: $mapHoldSelection,
                 inspectedWaypoint: $inspectedWaypoint,
                 bannerText: $bannerText,
-                fplInitialQuery: fplInitialQuery
+                fplInitialQuery: fplInitialQuery,
+                isProfileExpanded: $isProfileExpanded
             )
             .onAppear {
                 guard !didApplyLaunchOptions else { return }
@@ -237,6 +239,30 @@ struct FlightDeckPadApp: App {
                     if !bm.routeCodes.isEmpty {
                         controller.setFlightPlanCodes(bm.routeCodes)
                     }
+                    if bm.id == "kjac_ils_z_19" {
+                        let approaches = controller.availableCifpProcedures(forAirport: "KJAC", kind: .approach)
+                        if let ilsz = approaches.first(where: {
+                            $0.procedureIdent == "I19-Z" || $0.procedureIdent == "I19Z" || $0.humanTitle.contains("ILS Z")
+                        }) {
+                            let via = ilsz.enrouteOrFeederTransitions.first(where: { $0.ident == "MOSSS" })?.ident
+                                ?? ilsz.enrouteOrFeederTransitions.first(where: { $0.ident == "TOCUD" })?.ident
+                                ?? ilsz.enrouteOrFeederTransitions.first?.ident
+                            _ = controller.applyCifpProcedure(
+                                ilsz,
+                                enrouteOrFeederTransitionIdent: via,
+                                includeMissedApproach: true
+                            )
+                            if let plateDesc = controller.resolvePlateDescriptor(for: ilsz) {
+                                _ = controller.pinPlateToMap(
+                                    plateDesc,
+                                    procedure: ilsz,
+                                    enrouteOrFeederTransitionIdent: via
+                                )
+                            } else {
+                                controller.clearPinnedMapPlate()
+                            }
+                        }
+                    }
                     orbit = bm.state
                     northLocked = abs(bm.state.bearingDeg) < 0.5
                     primaryMode = .map
@@ -306,8 +332,9 @@ struct FlightDeckPadApp: App {
                     if target.hasSuffix(".PDF") {
                         pinned = controller.pinPlateByPdfName(airportCode: apt, pdfName: target)
                     } else if let proc = controller.availableCifpProcedures(forAirport: apt)
-                        .first(where: { $0.procedureIdent == target }) {
-                        pinned = controller.pinPlateToMap(controller.resolvePlateDescriptor(for: proc), procedure: proc)
+                        .first(where: { $0.procedureIdent == target }),
+                              let plateDesc = controller.resolvePlateDescriptor(for: proc) {
+                        pinned = controller.pinPlateToMap(plateDesc, procedure: proc)
                     } else {
                         pinned = nil
                     }
@@ -361,8 +388,52 @@ struct FlightDeckPadApp: App {
                 }
             case "--open-fpl":
                 isFplSheetPresented = true
-            case "--open-receivers":
+            case "--open-receivers", "--open-receiver":
                 isReceiverSheetPresented = true
+            case "--open-profile":
+                isProfileExpanded = true
+            case "--guidance" where idx + 1 < args.count:
+                let guidance = args[idx + 1].lowercased()
+                idx += 1
+                switch guidance {
+                case "stepdown", "loc", "lnav":
+                    controller.approachGuidanceMode = .nonPrecisionStepdown
+                case "gs", "ils", "lpv", "precision":
+                    controller.approachGuidanceMode = .precisionGlideslope
+                default:
+                    break
+                }
+            case "--connect-panel" where idx + 1 < args.count:
+                let rawTarget = args[idx + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+                idx += 1
+                if !rawTarget.isEmpty {
+                    let parts = rawTarget.split(separator: ":", maxSplits: 1)
+                    let host = String(parts[0])
+                    let port: UInt16 = parts.count == 2 ? (UInt16(parts[1]) ?? 4500) : 4500
+                    let sim = DiscoveredSimulatorPanel(
+                        id: "\(host):\(port)",
+                        address: host,
+                        host: host,
+                        vehicle: "Simulate",
+                        connextPort: port,
+                        gdl90Port: 4000
+                    )
+                    controller.connectDiscoveredSimulator(sim)
+                }
+            case "--auto-send-fpl":
+                Task { @MainActor in
+                    for _ in 0..<32 {
+                        if controller.isConnextConnected {
+                            break
+                        }
+                        try? await Task.sleep(nanoseconds: 250_000_000)
+                    }
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    let pkts = controller.sendPlanToPanel(mode: .enrouteFixesOnly)
+                    let status = controller.panelSyncNote.isEmpty ? controller.transportStatus : controller.panelSyncNote
+                    scheduleBanner(status)
+                    print("[FlightDeckPad] auto-send-fpl packets=\(pkts.count) status=\(status)")
+                }
             case "--demo-gnss-imu-bank":
                 controller.seedGarminGnssPlusOwnImuDemo(
                     rollDeg: 18.0,

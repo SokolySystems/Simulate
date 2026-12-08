@@ -1,5 +1,4 @@
 import CoreGraphics
-import CoreText
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -10,7 +9,7 @@ public struct GeoPdfRegistration: Equatable, Sendable {
     public let cornersLonLat: [Double]
     public let centerLatitudeDeg: Double
     public let centerLongitudeDeg: Double
-    /// Georeferenced planview `/BBox` in PDF user-space points (`nil` for procedurally synthesized canvases).
+    /// Georeferenced planview `/BBox` in PDF user-space points (`nil` when derived from runway geometry).
     public let viewportBoxPdf: CGRect?
 
     public init(
@@ -26,7 +25,7 @@ public struct GeoPdfRegistration: Equatable, Sendable {
     }
 }
 
-/// CoreGraphics ISO 32000-1 GeoPDF `/VP` corner solver, rasterizer, and procedural approach plate synthesizer.
+/// CoreGraphics ISO 32000-1 GeoPDF `/VP` corner solver and rasterizer for downloaded official plates.
 public enum GeoPdfPlateRenderer {
     /// Transparent 1x1 PNG seeded at map initialization before a procedure plate is pinned.
     public static func placeholderTransparentPngUrl() -> URL {
@@ -82,7 +81,7 @@ public enum GeoPdfPlateRenderer {
     public static func renderGeoPdfOverlayPng(
         pdfData: Data,
         cacheKey: String,
-        maxEdgePixels: Int = 1600,
+        maxEdgePixels: Int = 2400,
         fallbackRegistration: GeoPdfRegistration? = nil,
         invertColors: Bool = false
     ) -> (pngUrl: URL, registration: GeoPdfRegistration)? {
@@ -148,121 +147,7 @@ public enum GeoPdfPlateRenderer {
         return (outUrl, reg)
     }
 
-    /// Synthesizes a north-up georeferenced approach diagram (`14 NM x 14 NM`) for airports without a bundled GeoPDF.
-    public static func renderProceduralApproachOverlayPng(
-        procedure: CifpProcedureSummary,
-        airportLatDeg: Double,
-        airportLonDeg: Double,
-        legs: [FlightPlanWaypoint],
-        cacheKey: String,
-        invertColors: Bool = false
-    ) -> (pngUrl: URL, registration: GeoPdfRegistration)? {
-        let halfSpanNm = 7.5
-        let dLat = halfSpanNm / 60.0
-        let cosLat = max(cos(airportLatDeg * .pi / 180.0), 0.15)
-        let dLon = halfSpanNm / (60.0 * cosLat)
-
-        let minLat = airportLatDeg - dLat
-        let maxLat = airportLatDeg + dLat
-        let minLon = airportLonDeg - dLon
-        let maxLon = airportLonDeg + dLon
-        let corners: [Double] = [
-            minLon, maxLat,
-            maxLon, maxLat,
-            maxLon, minLat,
-            minLon, minLat,
-        ]
-        let reg = GeoPdfRegistration(
-            cornersLonLat: corners,
-            centerLatitudeDeg: airportLatDeg,
-            centerLongitudeDeg: airportLonDeg
-        )
-
-        let safeName = sanitizeFileName(cacheKey)
-        let modeTag = invertColors ? "inv" : "day"
-        let outUrl = plateCacheDirectory().appendingPathComponent("synth_\(safeName)_\(modeTag).png")
-        if FileManager.default.fileExists(atPath: outUrl.path) {
-            return (outUrl, reg)
-        }
-
-        let sizePx = 1200
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(
-            data: nil,
-            width: sizePx,
-            height: sizePx,
-            bitsPerComponent: 8,
-            bytesPerRow: sizePx * 4,
-            space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
-            return nil
-        }
-
-        drawProceduralApproachCanvas(
-            in: ctx,
-            size: CGFloat(sizePx),
-            procedure: procedure,
-            airportLatDeg: airportLatDeg,
-            airportLonDeg: airportLonDeg,
-            minLat: minLat,
-            maxLat: maxLat,
-            minLon: minLon,
-            maxLon: maxLon,
-            legs: legs
-        )
-
-        if invertColors {
-            ctx.saveGState()
-            ctx.setBlendMode(.difference)
-            ctx.setFillColor(red: 0.94, green: 0.95, blue: 0.96, alpha: 1.0)
-            ctx.fill(CGRect(x: 0, y: 0, width: sizePx, height: sizePx))
-            ctx.restoreGState()
-        }
-
-        guard let cgImg = ctx.makeImage(), writePng(cgImage: cgImg, to: outUrl) else {
-            return nil
-        }
-        return (outUrl, reg)
-    }
-
-    /// Synthesizes a single-page PDF document for `PDFKit` full-screen inspection when no bundled FAA PDF is present.
-    public static func renderProceduralPdfData(
-        procedure: CifpProcedureSummary,
-        airportLatDeg: Double,
-        airportLonDeg: Double,
-        legs: [FlightPlanWaypoint]
-    ) -> Data? {
-        let halfSpanNm = 7.5
-        let dLat = halfSpanNm / 60.0
-        let cosLat = max(cos(airportLatDeg * .pi / 180.0), 0.15)
-        let dLon = halfSpanNm / (60.0 * cosLat)
-
-        let mutableData = NSMutableData()
-        var mediaBox = CGRect(x: 0, y: 0, width: 612, height: 612)
-        guard let consumer = CGDataConsumer(data: mutableData as CFMutableData),
-              let pdfCtx = CGContext(consumer: consumer, mediaBox: &mediaBox, nil) else {
-            return nil
-        }
-        pdfCtx.beginPDFPage(nil)
-        drawProceduralApproachCanvas(
-            in: pdfCtx,
-            size: 612.0,
-            procedure: procedure,
-            airportLatDeg: airportLatDeg,
-            airportLonDeg: airportLonDeg,
-            minLat: airportLatDeg - dLat,
-            maxLat: airportLatDeg + dLat,
-            minLon: airportLonDeg - dLon,
-            maxLon: airportLonDeg + dLon,
-            legs: legs
-        )
-        pdfCtx.endPDFPage()
-        pdfCtx.closePDF()
-        return mutableData as Data
-    }
-
-    // MARK: - Private GeoPDF `/VP` Affine Solver & Drawing Helpers
+    // MARK: - Private GeoPDF `/VP` Affine Solver & Helpers
 
     private static func solveViewportDictionary(
         in vpArray: CGPDFArrayRef,
@@ -386,132 +271,6 @@ public enum GeoPdfPlateRenderer {
         return out
     }
 
-    private static func drawProceduralApproachCanvas(
-        in ctx: CGContext,
-        size: CGFloat,
-        procedure: CifpProcedureSummary,
-        airportLatDeg: Double,
-        airportLonDeg: Double,
-        minLat: Double,
-        maxLat: Double,
-        minLon: Double,
-        maxLon: Double,
-        legs: [FlightPlanWaypoint]
-    ) {
-        let project = { (lat: Double, lon: Double) -> CGPoint in
-            let nx = (lon - minLon) / max(maxLon - minLon, 1e-6)
-            let ny = (lat - minLat) / max(maxLat - minLat, 1e-6)
-            return CGPoint(x: CGFloat(nx) * size, y: CGFloat(ny) * size)
-        }
-
-        ctx.setFillColor(red: 0.96, green: 0.97, blue: 0.95, alpha: 0.94)
-        ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
-
-        ctx.setStrokeColor(red: 0.14, green: 0.22, blue: 0.30, alpha: 0.85)
-        ctx.setLineWidth(size * 0.004)
-        ctx.stroke(CGRect(x: size * 0.012, y: size * 0.012, width: size * 0.976, height: size * 0.976))
-
-        let aptPt = project(airportLatDeg, airportLonDeg)
-        let pxPerNm = size / 15.0
-        ctx.setStrokeColor(red: 0.25, green: 0.38, blue: 0.48, alpha: 0.28)
-        ctx.setLineWidth(max(size * 0.0018, 1.0))
-        for ringNm in [5.0, 10.0] {
-            let r = CGFloat(ringNm) * pxPerNm
-            ctx.strokeEllipse(in: CGRect(x: aptPt.x - r, y: aptPt.y - r, width: r * 2, height: r * 2))
-        }
-
-        if legs.count >= 2 {
-            ctx.setStrokeColor(red: 0.08, green: 0.12, blue: 0.18, alpha: 0.95)
-            ctx.setLineWidth(max(size * 0.0048, 2.2))
-            for idx in 1..<legs.count {
-                let p0 = project(legs[idx - 1].latitudeDeg, legs[idx - 1].longitudeDeg)
-                let p1 = project(legs[idx].latitudeDeg, legs[idx].longitudeDeg)
-                ctx.move(to: p0)
-                ctx.addLine(to: p1)
-                ctx.strokePath()
-            }
-        }
-
-        for wp in legs {
-            let pt = project(wp.latitudeDeg, wp.longitudeDeg)
-            let tri = max(size * 0.011, 5.5)
-            ctx.setFillColor(red: 0.10, green: 0.14, blue: 0.22, alpha: 1.0)
-            ctx.beginPath()
-            ctx.move(to: CGPoint(x: pt.x, y: pt.y + tri))
-            ctx.addLine(to: CGPoint(x: pt.x + tri * 0.88, y: pt.y - tri * 0.75))
-            ctx.addLine(to: CGPoint(x: pt.x - tri * 0.88, y: pt.y - tri * 0.75))
-            ctx.closePath()
-            ctx.fillPath()
-
-            let label = wp.altitudeConstraintTag.isEmpty
-                ? wp.ident
-                : "\(wp.ident) (\(wp.altitudeConstraintTag))"
-            drawCenteredLabel(
-                in: ctx,
-                text: label,
-                at: CGPoint(x: pt.x, y: pt.y + tri + size * 0.014),
-                fontSize: max(size * 0.018, 10.0),
-                bold: true
-            )
-        }
-
-        ctx.setFillColor(red: 0.05, green: 0.35, blue: 0.65, alpha: 1.0)
-        let aptR = max(size * 0.010, 5.0)
-        ctx.fillEllipse(in: CGRect(x: aptPt.x - aptR, y: aptPt.y - aptR, width: aptR * 2, height: aptR * 2))
-
-        drawCenteredLabel(
-            in: ctx,
-            text: "\(procedure.airportIdent) · \(procedure.humanTitle)",
-            at: CGPoint(x: size * 0.5, y: size * 0.945),
-            fontSize: max(size * 0.025, 13.0),
-            bold: true
-        )
-        drawCenteredLabel(
-            in: ctx,
-            text: "PROCEDURAL PLANVIEW · NORTH UP · 5 / 10 NM RINGS · NOT FOR REAL FLIGHT",
-            at: CGPoint(x: size * 0.5, y: size * 0.035),
-            fontSize: max(size * 0.014, 8.5),
-            bold: false
-        )
-    }
-
-    private static func drawCenteredLabel(
-        in ctx: CGContext,
-        text: String,
-        at center: CGPoint,
-        fontSize: CGFloat,
-        bold: Bool
-    ) {
-        let fontName = bold ? "Menlo-Bold" : "Menlo"
-        let ctFont = CTFontCreateWithName(fontName as CFString, fontSize, nil)
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        let fg = CGColor(colorSpace: colorSpace, components: [0.06, 0.10, 0.16, 1.0])
-        var attrs: [NSAttributedString.Key: Any] = [
-            NSAttributedString.Key(kCTFontAttributeName as String): ctFont,
-        ]
-        if let fg {
-            attrs[NSAttributedString.Key(kCTForegroundColorAttributeName as String)] = fg
-        }
-        let attrStr = NSAttributedString(string: text, attributes: attrs)
-        let line = CTLineCreateWithAttributedString(attrStr)
-        let bounds = CTLineGetBoundsWithOptions(line, .useOpticalBounds)
-        let padX = fontSize * 0.32
-        let padY = fontSize * 0.18
-        let bgRect = CGRect(
-            x: center.x - bounds.width * 0.5 - padX,
-            y: center.y - bounds.height * 0.5 - padY,
-            width: bounds.width + padX * 2.0,
-            height: bounds.height + padY * 2.0
-        )
-        ctx.setFillColor(red: 1.0, green: 1.0, blue: 0.98, alpha: 0.88)
-        ctx.fill(bgRect)
-        ctx.textPosition = CGPoint(
-            x: center.x - bounds.width * 0.5,
-            y: center.y - bounds.height * 0.35
-        )
-        CTLineDraw(line, ctx)
-    }
-
     private static func writePng(cgImage: CGImage, to url: URL) -> Bool {
         guard let dest = CGImageDestinationCreateWithURL(
             url as CFURL,
@@ -525,7 +284,17 @@ public enum GeoPdfPlateRenderer {
         return CGImageDestinationFinalize(dest)
     }
 
+    private static let purgeLegacySynthOnce: Void = {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FlightDeckProcedurePlates", isDirectory: true)
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return }
+        for entry in entries where entry.hasPrefix("synth_") && entry.hasSuffix(".png") {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(entry))
+        }
+    }()
+
     private static func plateCacheDirectory() -> URL {
+        _ = purgeLegacySynthOnce
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("FlightDeckProcedurePlates", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

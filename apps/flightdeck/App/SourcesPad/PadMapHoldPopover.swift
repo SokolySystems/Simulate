@@ -290,7 +290,7 @@ struct PadMapHoldOverlay: View {
             if let err = saveErrorText {
                 Text(err)
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(PadFplPalette.pastLeg)
+                    .foregroundStyle(PadFplPalette.caution)
             }
 
             HStack(spacing: 8) {

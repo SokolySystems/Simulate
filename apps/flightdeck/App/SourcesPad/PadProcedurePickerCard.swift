@@ -27,7 +27,8 @@ struct PadProcedurePickerCard: View {
     @State private var isVectorsToFinal: Bool = false
     @State private var partialStartFixIdent: String?
     @State private var partialExitFixIdent: String?
-    @State private var includeMissedApproach: Bool = false
+    @State private var includeMissedApproach: Bool = true
+    @State private var pinPlateOnAdd: Bool = true
     @State private var statusBanner: String?
 
     var body: some View {
@@ -41,14 +42,14 @@ struct PadProcedurePickerCard: View {
                 HStack(spacing: 6) {
                     Image(systemName: "link.badge.plus")
                         .font(.caption2)
-                        .foregroundStyle(PadFplPalette.pastLeg)
+                        .foregroundStyle(PadFplPalette.caution)
                     Text(stubNote)
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(PadFplPalette.pastLeg)
+                        .foregroundStyle(PadFplPalette.caution)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(PadFplPalette.pastLeg.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(PadFplPalette.caution.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
 
             if !isUsable {
@@ -82,6 +83,10 @@ struct PadProcedurePickerCard: View {
         .padSheetSectionSurface(cornerRadius: 16)
         .onAppear {
             syncDefaultSelection()
+            pushLivePreview()
+        }
+        .onDisappear {
+            controller.setProcedurePreview(nil)
         }
         .onChange(of: controller.flightPlanWaypoints.map(\.ident)) { _, _ in
             syncDefaultSelection()
@@ -346,16 +351,27 @@ struct PadProcedurePickerCard: View {
                         Button {
                             selectedProcedureId = proc.id
                             syncTransitions(for: proc)
+                            pushLivePreview()
                         } label: {
-                            Text(proc.humanTitle)
-                                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(
-                                    isSelected ? PadFplPalette.plannedRoute.opacity(0.20) : PadFplPalette.surfaceWell,
-                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                )
-                                .foregroundStyle(isSelected ? PadFplPalette.plannedRoute : .primary)
+                            HStack(spacing: 5) {
+                                Text(proc.humanTitle)
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                if let rwy = proc.associatedRunwayDesignator {
+                                    Text("RWY \(rwy)")
+                                        .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1.5)
+                                        .background(PadFplPalette.confirmed.opacity(0.16), in: Capsule())
+                                        .foregroundStyle(PadFplPalette.confirmed)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(
+                                isSelected ? PadFplPalette.plannedRoute.opacity(0.20) : PadFplPalette.surfaceWell,
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            )
+                            .foregroundStyle(isSelected ? PadFplPalette.plannedRoute : .primary)
                         }
                         .buttonStyle(.plain)
                     }
@@ -433,6 +449,7 @@ struct PadProcedurePickerCard: View {
                         ) {
                             isVectorsToFinal = true
                             selectedEnrouteOrFeederTransition = nil
+                            pushLivePreview()
                         }
 
                         if feeders.isEmpty {
@@ -442,6 +459,7 @@ struct PadProcedurePickerCard: View {
                             ) {
                                 isVectorsToFinal = false
                                 selectedEnrouteOrFeederTransition = nil
+                                pushLivePreview()
                             }
                         } else {
                             transitionChip(
@@ -450,6 +468,7 @@ struct PadProcedurePickerCard: View {
                             ) {
                                 isVectorsToFinal = false
                                 selectedEnrouteOrFeederTransition = nil
+                                pushLivePreview()
                             }
 
                             ForEach(feeders) { tr in
@@ -459,6 +478,7 @@ struct PadProcedurePickerCard: View {
                                 ) {
                                     isVectorsToFinal = false
                                     selectedEnrouteOrFeederTransition = tr.ident
+                                    pushLivePreview()
                                 }
                             }
                         }
@@ -530,47 +550,68 @@ struct PadProcedurePickerCard: View {
                         .tint(PadFplPalette.plannedRoute)
                         .toggleStyle(.switch)
                         .controlSize(.mini)
+                        .onChange(of: includeMissedApproach) { _, _ in
+                            pushLivePreview()
+                        }
+                }
+
+                if plateDesc?.supportsMapOverlay == true {
+                    Toggle("Pin Plate", isOn: $pinPlateOnAdd)
+                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .tint(PadFplPalette.confirmed)
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
                 }
 
                 Spacer(minLength: 4)
 
-                Button {
-                    onInspectPlate(
-                        PresentedPlateRequest(
-                            descriptor: plateDesc,
-                            procedure: proc,
-                            runwayTransitionIdent: selectedRunwayTransition,
-                            enrouteOrFeederTransitionIdent: isVectorsToFinal ? nil : selectedEnrouteOrFeederTransition
-                        )
-                    )
-                } label: {
-                    Label("View Plate", systemImage: "doc.text.magnifyingglass")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                }
-                .buttonStyle(.bordered)
-                .tint(PadFplPalette.plannedRoute)
-                .controlSize(.small)
-
-                if plateDesc.supportsMapOverlay {
+                if let plateDesc {
                     Button {
-                        if let pinned = controller.pinPlateToMap(
-                            plateDesc,
-                            procedure: proc,
-                            runwayTransitionIdent: selectedRunwayTransition,
-                            enrouteOrFeederTransitionIdent: isVectorsToFinal ? nil : selectedEnrouteOrFeederTransition
-                        ) {
-                            statusBanner = "Pinned \(proc.airportIdent) \(proc.humanTitle) plate onto moving map"
-                            onPinnedPlateToMap(pinned)
-                        } else {
-                            statusBanner = controller.lastPlatePinError ?? "Unable to georeference \(proc.airportIdent) \(proc.humanTitle)"
-                        }
+                        onInspectPlate(
+                            PresentedPlateRequest(
+                                descriptor: plateDesc,
+                                procedure: proc,
+                                runwayTransitionIdent: selectedRunwayTransition,
+                                enrouteOrFeederTransitionIdent: isVectorsToFinal ? nil : selectedEnrouteOrFeederTransition
+                            )
+                        )
                     } label: {
-                        Label("Plate on Map", systemImage: "map.fill")
+                        Label("View Plate", systemImage: "doc.text.magnifyingglass")
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .tint(PadFplPalette.plannedRoute)
                     .controlSize(.small)
+
+                    if plateDesc.supportsMapOverlay {
+                        Button {
+                            if let pinned = controller.pinPlateToMap(
+                                plateDesc,
+                                procedure: proc,
+                                runwayTransitionIdent: selectedRunwayTransition,
+                                enrouteOrFeederTransitionIdent: isVectorsToFinal ? nil : selectedEnrouteOrFeederTransition
+                            ) {
+                                statusBanner = "Pinned \(proc.airportIdent) \(proc.humanTitle) plate onto moving map"
+                                onPinnedPlateToMap(pinned)
+                            } else {
+                                statusBanner = controller.lastPlatePinError ?? "Unable to georeference \(proc.airportIdent) \(proc.humanTitle)"
+                            }
+                        } label: {
+                            Label("Plate on Map", systemImage: "map.fill")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(PadFplPalette.plannedRoute)
+                        .controlSize(.small)
+                    }
+                } else {
+                    Label("No d-TPP", systemImage: "arrow.down.doc")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(PadFplPalette.surfaceWell, in: Capsule())
                 }
 
                 Button {
@@ -590,7 +631,18 @@ struct PadProcedurePickerCard: View {
                     } else {
                         selectedEnrouteOrFeederTransition ?? selectedRunwayTransition ?? "Core"
                     }
-                    statusBanner = "Loaded \(proc.airportIdent) \(proc.humanTitle) (\(via), \(count) fixes)"
+                    if pinPlateOnAdd, let plateDesc, plateDesc.supportsMapOverlay,
+                       let pinned = controller.pinPlateToMap(
+                           plateDesc,
+                           procedure: proc,
+                           runwayTransitionIdent: selectedRunwayTransition,
+                           enrouteOrFeederTransitionIdent: isVectorsToFinal ? nil : selectedEnrouteOrFeederTransition
+                       ) {
+                        statusBanner = "Loaded & pinned \(proc.airportIdent) \(proc.humanTitle) (\(via), \(count) fixes)"
+                        onPinnedPlateToMap(pinned)
+                    } else {
+                        statusBanner = "Loaded \(proc.airportIdent) \(proc.humanTitle) (\(via), \(count) fixes)"
+                    }
                 } label: {
                     Label("Add to Route", systemImage: "plus.circle.fill")
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
@@ -641,8 +693,8 @@ struct PadProcedurePickerCard: View {
                             .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3.5)
-                            .background(PadFplPalette.pastLeg.opacity(0.18), in: Capsule())
-                            .foregroundStyle(PadFplPalette.pastLeg)
+                            .background(PadFplPalette.caution.opacity(0.18), in: Capsule())
+                            .foregroundStyle(PadFplPalette.caution)
                     }
 
                     ForEach(Array(preview.waypoints.enumerated()), id: \.offset) { idx, wp in
@@ -708,9 +760,9 @@ struct PadProcedurePickerCard: View {
         if controller.plateLibrary.isEmpty {
             Text("No current procedure charts on this iPad — download them in Downloads.")
                 .font(.caption)
-                .foregroundStyle(PadFplPalette.pastLeg)
+                .foregroundStyle(PadFplPalette.caution)
         } else if plates.isEmpty {
-            Text("No procedure charts for \(arrivalAirportCode ?? departureAirportCode ?? "this airport") on this iPad — download its d-TPP volume in Downloads, or select an Approach tab for a procedural planview.")
+            Text("No downloaded d-TPP charts for \(arrivalAirportCode ?? departureAirportCode ?? "this airport") on this iPad — download its d-TPP volume in Downloads.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         } else {
@@ -826,5 +878,19 @@ struct PadProcedurePickerCard: View {
         } else {
             selectedRunwayTransition = proc.runwayTransitions.first?.ident
         }
+        pushLivePreview()
+    }
+
+    private func pushLivePreview() {
+        guard activeTab != .airportPlates, let proc = selectedProcedure else {
+            controller.setProcedurePreview(nil)
+            return
+        }
+        controller.setProcedurePreview(
+            proc,
+            runwayTransitionIdent: selectedRunwayTransition,
+            enrouteOrFeederTransitionIdent: isVectorsToFinal ? nil : selectedEnrouteOrFeederTransition,
+            includeMissedApproach: includeMissedApproach
+        )
     }
 }

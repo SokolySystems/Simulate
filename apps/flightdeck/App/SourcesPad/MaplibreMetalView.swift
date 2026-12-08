@@ -89,6 +89,20 @@ private final class AsyncGeoJsonPipeline: @unchecked Sendable {
     private var airwaysRunning = false
     private var readyAirways: (gen: UInt64, payload: ReadyAirways)?
 
+    var hasActiveOrReadyWork: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return aeroNavRunning
+            || runwaysRunning
+            || airwaysRunning
+            || pendingAeroNav != nil
+            || pendingRunways != nil
+            || pendingAirways != nil
+            || readyAeroNav != nil
+            || readyRunways != nil
+            || readyAirways != nil
+    }
+
     func reset(generation newGen: UInt64, initialJsonBySource: [String: String]) {
         lock.lock()
         generation = newGen
@@ -608,6 +622,8 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var lastOverlayKmlPreviewing: Bool = false
         private var lastOverlayKmlPointCount: Int = -1
         private var lastOverlayVtfKey: String = ""
+        private var lastProfileSampleRevision: UInt64 = .max
+        private var lastProfileSampleMediaTime: CFTimeInterval = -100.0
 
         private struct QuantizedSkyKey: Equatable {
             let bodyRaw: UInt8
@@ -763,6 +779,8 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var lastRunwayFetchLon: Double = .nan
         private var lastAeroNavFetchLat: Double = .nan
         private var lastAeroNavFetchLon: Double = .nan
+        private var lastAeroNavFetchSpanLat: Double = .nan
+        private var lastAeroNavFetchSpanLon: Double = .nan
         private var lastAeroNavFetchZoom: Double = .nan
         private var lastAeroNavBboxZoom: Double = .nan
         private var lastAeroNavZoomBand: Int = Int.min
@@ -840,6 +858,39 @@ struct MaplibreMetalView: UIViewRepresentable {
             let raw = maplibre_visionos_terrain_elevation(mapPtr, latDeg, lonDeg)
             guard raw.isFinite, raw > -500.0, raw < 9_000.0 else { return nil }
             return Double(raw)
+        }
+
+        private func sampleCorridorTerrainProfileIfNeeded(mapPtr: OpaquePointer, nowMedia: CFTimeInterval) {
+            guard parent.controller.primaryBody == .earth else { return }
+            let rev = parent.controller.routeOverlayRevision
+            let needsRefresh = (rev != lastProfileSampleRevision) || (nowMedia - lastProfileSampleMediaTime >= 1.5)
+            guard needsRefresh else { return }
+            lastProfileSampleRevision = rev
+            lastProfileSampleMediaTime = nowMedia
+
+            let coords = parent.controller.alongTrackSampleCoordinates(sampleCount: 48)
+            guard coords.count >= 2 else {
+                if !parent.controller.verticalProfileTerrainSamples.isEmpty {
+                    Task { @MainActor [weak self] in
+                        self?.parent.controller.verticalProfileTerrainSamples = []
+                    }
+                }
+                return
+            }
+
+            var samples: [VerticalProfileTerrainSample] = []
+            samples.reserveCapacity(coords.count)
+            for item in coords {
+                let elevM = maplibre_visionos_terrain_elevation(mapPtr, item.latitudeDeg, item.longitudeDeg)
+                if elevM.isFinite && elevM > -500.0 && elevM < 9_000.0 {
+                    samples.append(VerticalProfileTerrainSample(distanceNm: item.distanceNm, elevationFt: Double(elevM) * 3.28084))
+                }
+            }
+            if !samples.isEmpty {
+                Task { @MainActor [weak self] in
+                    self?.parent.controller.verticalProfileTerrainSamples = samples
+                }
+            }
         }
         private var lastAirwaysIncludeHigh: Bool = false
         private var lastAirwaysStoreRevision: UInt64 = 0
@@ -1946,8 +1997,10 @@ struct MaplibreMetalView: UIViewRepresentable {
                 desiredFps = maxInteractiveFps(for: view)
             } else if liveMoving || parent.followMode != .free || parent.controller.isPreviewingTrack {
                 desiredFps = 60
+            } else if geoJsonPipeline.hasActiveOrReadyWork {
+                desiredFps = 30
             } else if rendererStillLoading {
-                desiredFps = 12
+                desiredFps = 60
             } else {
                 desiredFps = 2
             }
@@ -2027,6 +2080,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 if isUserGestureActive {
                     syncLiveOrbitToBinding(force: false, nowMedia: nowMedia)
                 }
+                sampleCorridorTerrainProfileIfNeeded(mapPtr: mapPtr, nowMedia: nowMedia)
             }
 
             var didCommitMetalFrame = false
@@ -3952,6 +4006,8 @@ struct MaplibreMetalView: UIViewRepresentable {
             lastAeroNavStoreRevision = storeRev
             lastAeroNavFetchLat = centerLat
             lastAeroNavFetchLon = centerLon
+            lastAeroNavFetchSpanLat = .nan
+            lastAeroNavFetchSpanLon = .nan
             lastAeroNavFetchZoom = initOrb.zoom
             lastAeroNavBboxZoom = bboxZoom
             lastAeroNavZoomBand = band
@@ -3959,6 +4015,8 @@ struct MaplibreMetalView: UIViewRepresentable {
             lastAeroNavChartStyleRaw = chartStyle.rawValue
 
             if !desiredBody.isEarthWgs84 {
+                lastAeroNavFetchSpanLat = 180.0
+                lastAeroNavFetchSpanLon = 360.0
                 let pts = desiredLayers.aeroNavOverlay
                     ? parent.controller.aeroPointsGeoJson(
                         minLat: -90,
@@ -3991,6 +4049,13 @@ struct MaplibreMetalView: UIViewRepresentable {
                     viewport: viewport
                 )
             }
+            lastAeroNavFetchSpanLat = max(bbox.maxLat - bbox.minLat, 0.5)
+            lastAeroNavFetchSpanLon = max(
+                bbox.minLon <= bbox.maxLon
+                    ? (bbox.maxLon - bbox.minLon)
+                    : ((360.0 - bbox.minLon) + bbox.maxLon),
+                0.5
+            )
             let onPaperChart = EarthStyleBuilder.hasValidAeroChart(
                 config: desiredLayers,
                 resolvedPacks: desiredPacks ?? currentResolvedPacks(),
@@ -4058,6 +4123,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                     : ((360.0 - bbox.minLon) + bbox.maxLon),
                 0.5
             )
+            let refSpanLat = lastAeroNavFetchSpanLat.isFinite ? min(spanLat, lastAeroNavFetchSpanLat) : spanLat
+            let refSpanLon = lastAeroNavFetchSpanLon.isFinite ? min(spanLon, lastAeroNavFetchSpanLon) : spanLon
             let dLat = abs(refLat - lastAeroNavFetchLat)
             let rawDLon = abs(refLon - lastAeroNavFetchLon)
             let dLon = min(rawDLon, abs(360.0 - rawDLon))
@@ -4065,11 +4132,11 @@ struct MaplibreMetalView: UIViewRepresentable {
             let movedPastSafety = !isOverviewBand && (
                 !lastAeroNavFetchLat.isFinite
                     || !lastAeroNavFetchLon.isFinite
-                    || dLat > spanLat * 0.45
-                    || dLon > spanLon * 0.45
+                    || dLat > refSpanLat * 0.45
+                    || dLon > refSpanLon * 0.45
             )
             let zoomExpandedPastSafety = !lastAeroNavBboxZoom.isFinite || (zoom < lastAeroNavBboxZoom - 0.35)
-            let movedSettled = !isOverviewBand && (dLat > spanLat * 0.40 || dLon > spanLon * 0.40)
+            let movedSettled = !isOverviewBand && (dLat > refSpanLat * 0.40 || dLon > refSpanLon * 0.40)
             let bandChanged = (band != lastAeroNavZoomBand)
             let enteredVisibleBand = (lastAeroNavZoomBand == 0 && band > 0)
             let nextBeaconTier = Self.nextBeaconSplitTier(for: zoom, previousTier: lastBeaconSplitTier)
@@ -4090,6 +4157,8 @@ struct MaplibreMetalView: UIViewRepresentable {
             lastAeroNavChartStyleRaw = chartStyle.rawValue
             lastAeroNavFetchLat = refLat
             lastAeroNavFetchLon = refLon
+            lastAeroNavFetchSpanLat = (!desiredBody.isEarthWgs84 || band > 0) ? spanLat : .nan
+            lastAeroNavFetchSpanLon = (!desiredBody.isEarthWgs84 || band > 0) ? spanLon : .nan
             lastAeroNavFetchZoom = zoom
             lastAeroNavBboxZoom = bboxZoom
             lastAeroNavZoomBand = band
