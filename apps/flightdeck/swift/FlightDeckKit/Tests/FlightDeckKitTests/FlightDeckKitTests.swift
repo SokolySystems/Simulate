@@ -352,8 +352,8 @@ struct FlightDeckKitTests {
         defer { try? FileManager.default.removeItem(at: tempStore) }
 
         let store = AeroDataPackStore(storeDirectory: tempStore)
-        let mid2612 = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-28T12:00:00Z"))
-        store.setReferenceUtcOverride(mid2612)
+        let mid2611 = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-13T12:00:00Z"))
+        store.setReferenceUtcOverride(mid2611)
         let controller = FlightDeckController(body: .earthWgs84Egm96, dataPackStore: store)
 
         let db = try #require(controller.activeCifpDatabase)
@@ -409,15 +409,15 @@ struct FlightDeckKitTests {
         #expect(controller.flightPlanWaypoints.contains { $0.ident == "PORTT" && $0.airwayOrProcedureTag == "SID PORTT4" })
     }
 
-    @Test("GeoPDF terminal procedure plates, multi-provider registry, procedural fallback, and 28-day plate expiration")
+    @Test("GeoPDF terminal procedure plates, multi-provider registry, strict d-TPP only, and 28-day plate expiration")
     func geoPdfPlatesAndMultiProviderService() throws {
         let tempStore = FileManager.default.temporaryDirectory
             .appendingPathComponent("AeroDataStorePlatesTest-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tempStore) }
 
         let store = AeroDataPackStore(storeDirectory: tempStore)
-        let mid2612 = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-28T12:00:00Z"))
-        store.setReferenceUtcOverride(mid2612)
+        let mid2611 = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-13T12:00:00Z"))
+        store.setReferenceUtcOverride(mid2611)
         let controller = FlightDeckController(body: .earthWgs84Egm96, dataPackStore: store)
 
         // 1. Multi-provider registry supports simultaneous services (`FAA AeroNav` + `Jeppesen` + `EUROCONTROL`).
@@ -453,16 +453,25 @@ struct FlightDeckKitTests {
         let adPdf = try #require(controller.loadPlatePdfData(for: kewrAd))
         #expect(adPdf.count > 10_000)
 
-        // 4. Procedural planview fallback (`KISP` approach not in the 13-airport PDF seed) synthesizes both PNG & PDF.
+        // 4. Strictly no CIFP-generated procedural plates when an airport's d-TPP volume is not downloaded.
         let kispApproaches = controller.availableCifpProcedures(forAirport: "KISP", kind: .approach)
         let kispProc = try #require(kispApproaches.first)
-        let synthDesc = controller.resolvePlateDescriptor(for: kispProc)
-        #expect(!synthDesc.isOfficialPdf)
-        #expect(synthDesc.supportsMapOverlay)
-        let synthPinned = try #require(controller.pinPlateToMap(synthDesc, procedure: kispProc))
-        #expect(FileManager.default.fileExists(atPath: synthPinned.pngFileUrl.path))
-        let synthPdf = try #require(controller.loadPlatePdfData(for: synthDesc, procedure: kispProc))
-        #expect(synthPdf.count > 1_000)
+        #expect(controller.resolvePlateDescriptor(for: kispProc) == nil)
+        let unbackedDesc = ProcedurePlateDescriptor(
+            id: "missing:\(kispProc.airportIdent):\(kispProc.procedureIdent)",
+            providerId: ChartProviderRegistry.faaAeroNavId,
+            providerBadge: "FAA AeroNav",
+            airportIdent: kispProc.airportIdent,
+            kind: .approach,
+            title: kispProc.humanTitle,
+            pdfName: nil,
+            cifpIdent: kispProc.procedureIdent,
+            isOfficialPdf: true,
+            supportsMapOverlay: true
+        )
+        #expect(controller.loadPlatePdfData(for: unbackedDesc, procedure: kispProc) == nil)
+        #expect(controller.pinPlateToMap(unbackedDesc, procedure: kispProc) == nil)
+        #expect(controller.lastPlatePinError != nil)
 
         // 5. Advancing past 28-day AIRAC 2612 expiry (`2026-12-25T12:00:00Z`) suppresses `dtpp` & clears pinned map plate!
         _ = controller.pinPlateToMap(r22Plate)
@@ -1244,21 +1253,18 @@ struct FlightDeckKitTests {
         #expect(resolved.ifrHigh != nil)
     }
 
-    @Test("Multi-airport CIFP procedures resolve procedural descriptors even without d-TPP PDF")
+    @Test("Multi-airport CIFP procedures exist without synthesizing procedural plates when d-TPP PDFs are absent")
     @MainActor
-    func testMultiAirportCifpProceduresFallbackDescriptors() throws {
+    func testMultiAirportCifpProceduresWithoutProceduralPlateFallback() throws {
         let controller = FlightDeckController(body: .earthWgs84Egm96)
         controller.dataPackStore.setReferenceUtcOverride(
-            AiracCycleGrid.parseIso8601Utc("2026-11-28T23:00:00Z")
+            AiracCycleGrid.parseIso8601Utc("2026-11-13T12:00:00Z")
         )
         for airport in ["KLAX", "KDEN", "KORD"] {
             let procs = controller.availableCifpProcedures(forAirport: airport)
             #expect(!procs.isEmpty)
             let first = try #require(procs.first)
-            let desc = controller.resolvePlateDescriptor(for: first)
-            #expect(desc.airportIdent == airport)
-            #expect(desc.cifpIdent == first.procedureIdent)
-            #expect(!desc.title.isEmpty)
+            #expect(controller.resolvePlateDescriptor(for: first) == nil)
         }
     }
 
@@ -2577,5 +2583,82 @@ struct FlightDeckKitTests {
         #expect(degenerate.count == 2)
         #expect(degenerate[0].latDeg == 39.1803)
         #expect(degenerate[1].lonDeg == -120.1322)
+    }
+
+    @Test("KJAC ILS Z RWY 19 keeps missed approach after airport, excludes missed distance from ETE & FPN/RI, and emits 3D corridor + vertical profile")
+    @MainActor
+    func kjacApproachMissedSequencingCorridorAndVerticalProfile() throws {
+        let tempStore = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AeroDataStoreKjacTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempStore) }
+
+        let store = AeroDataPackStore(storeDirectory: tempStore)
+        let mid2611 = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-13T12:00:00Z"))
+        store.setReferenceUtcOverride(mid2611)
+        let controller = FlightDeckController(body: .earthWgs84Egm96, dataPackStore: store)
+
+        #expect(CifpProcedureDatabase.parseAltitudeConstraintFeet(from: "+11000 FT") == (11_000, nil))
+        #expect(CifpProcedureDatabase.parseAltitudeConstraintFeet(from: "-10000 FT") == (nil, 10_000))
+        #expect(CifpProcedureDatabase.parseAltitudeConstraintFeet(from: "6200 FT-10000 FT") == (6_200, 10_000))
+        #expect(CifpProcedureDatabase.parseAltitudeConstraintFeet(from: "FL180") == (18_000, nil))
+
+        let kjacApproaches = controller.availableCifpProcedures(forAirport: "KJAC", kind: .approach)
+        let ilsz = try #require(kjacApproaches.first { $0.procedureIdent == "I19-Z" || $0.humanTitle.contains("ILS Z") })
+        #expect(ilsz.associatedRunwayLabel == "RWY 19")
+        let viaMosss = try #require(ilsz.enrouteOrFeederTransitions.first { $0.ident == "MOSSS" }).ident
+
+        controller.setProcedurePreview(ilsz, enrouteOrFeederTransitionIdent: viaMosss, includeMissedApproach: true)
+        let previewJson = controller.flightPlanGeoJson()
+        #expect(previewJson.contains("\"preview_leg\""))
+        #expect(previewJson.contains("\"corridor_wall\""))
+        #expect(previewJson.contains("\"corridor_centerline\""))
+
+        controller.setFlightPlanCodes(["MOSSS", "DNW", "KJAC"])
+        _ = controller.applyCifpProcedure(ilsz, enrouteOrFeederTransitionIdent: viaMosss, includeMissedApproach: false)
+        let distWithoutMissed = controller.totalFlightPlanDistanceNm
+
+        _ = controller.applyCifpProcedure(ilsz, enrouteOrFeederTransitionIdent: viaMosss, includeMissedApproach: true)
+        let distWithMissed = controller.totalFlightPlanDistanceNm
+        #expect(abs(distWithMissed - distWithoutMissed) < 0.05)
+
+        let idents = controller.flightPlanWaypoints.map(\.ident)
+        let kjacIdx = try #require(idents.firstIndex(of: "KJAC"))
+        #expect(idents.filter { $0 == "MOSSS" }.count == 1)
+        #expect(idents.filter { $0 == "DNW" }.count == 1)
+        #expect(controller.flightPlanWaypoints.contains { $0.isMissedApproach })
+        if let firstMissedIdx = controller.flightPlanWaypoints.firstIndex(where: { $0.isMissedApproach }) {
+            #expect(firstMissedIdx > kjacIdx)
+        }
+
+        let summary = controller.compactFlightPlanSummary(from: nil)
+        #expect(summary.hasRoute)
+        let committedJson = controller.flightPlanGeoJson()
+        #expect(committedJson.contains("\"missed_leg\""))
+        #expect(committedJson.contains("\"corridor_wall\""))
+        #expect(committedJson.contains("\"corridor_centerline\""))
+
+        let packets = controller.sendPlanToPanel(mode: .enrouteFixesOnly)
+        #expect(!packets.isEmpty)
+        controller.refreshPanelAndSurveillanceStatus()
+        #expect(controller.panelStatus.panelLastTxFpnRaw.hasPrefix("FPN/RI:F:MOSSS"))
+        #expect(controller.panelStatus.panelLastTxFpnRaw.contains(":F:KJAC"))
+        #expect(!controller.panelStatus.panelLastTxFpnRaw.contains("KICNE"))
+
+        let zibiv = try #require(controller.flightPlanWaypoints.first { $0.ident == "ZIBIV" })
+        let own = OwnshipSnapshot(latitudeDeg: zibiv.latitudeDeg, longitudeDeg: zibiv.longitudeDeg, altitudeMslM: 11_000.0 / 3.28084)
+        let gsSnap = try #require(controller.buildVerticalProfileSnapshot(ownship: own))
+        #expect(gsSnap.fixes.count >= 4)
+        #expect(gsSnap.totalDistanceNm > 10.0)
+        #expect(gsSnap.ownshipDistanceNm != nil)
+        for i in 1..<gsSnap.fixes.count {
+            #expect(gsSnap.fixes[i].distanceNm >= gsSnap.fixes[i - 1].distanceNm)
+        }
+
+        controller.approachGuidanceMode = .nonPrecisionStepdown
+        let stepJson = controller.flightPlanGeoJson()
+        #expect(stepJson.contains("\"stepdown\""))
+        let stepSnap = try #require(controller.buildVerticalProfileSnapshot(ownship: own))
+        #expect(stepSnap.guidanceMode == ApproachVerticalGuidanceMode.nonPrecisionStepdown)
+        #expect(stepSnap.vdpDistanceNm != nil)
     }
 }

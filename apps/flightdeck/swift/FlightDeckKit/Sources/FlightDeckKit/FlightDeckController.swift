@@ -337,6 +337,34 @@ public final class FlightDeckController {
     public var activeArrivalProcedure: LoadedProcedureSelection?
     /// Currently loaded instrument approach selection, if any (`VTF` or `IAF/Feeder`).
     public var activeApproachProcedure: LoadedProcedureSelection?
+    /// Live pre-commit procedure preview rendered on the map & vertical profile strip.
+    public var procedurePreview: ProcedurePreviewState? {
+        didSet {
+            if procedurePreview != oldValue {
+                routeOverlayRevision &+= 1
+            }
+        }
+    }
+    /// Selected vertical guidance mode (`ILS / LPV (GS)` vs `LOC / LNAV (Step-down)`).
+    public var approachGuidanceMode: ApproachVerticalGuidanceMode = .precisionGlideslope {
+        didSet {
+            if approachGuidanceMode != oldValue {
+                routeOverlayRevision &+= 1
+            }
+        }
+    }
+    /// Whether the 3D elevated approach corridor (`fill-extrusion` + `line-elevation`) is rendered on Earth.
+    public var show3dApproachCorridor: Bool = true {
+        didSet {
+            if show3dApproachCorridor != oldValue {
+                routeOverlayRevision &+= 1
+            }
+        }
+    }
+    /// Latest DEM terrain elevation profile (`distanceNm`, `elevationFt`) sampled along the active corridor.
+    public var verticalProfileTerrainSamples: [VerticalProfileTerrainSample] = []
+    /// Waypoint identifier currently focused from the vertical profile strip.
+    public var highlightedProfileWaypointIdent: String?
     /// Garmin Connext `FPN/RI` transfer encoding mode (`Fixes Only` vs. `GFP Procedures`).
     public var panelTransferMode: PanelFlightPlanTransferMode = .enrouteFixesOnly
     /// Multi-provider terminal procedure & chart service registry (`FAA AeroNav` active + `Jeppesen`/`Lido`/`EUROCONTROL`/`Navigraph` stubs).

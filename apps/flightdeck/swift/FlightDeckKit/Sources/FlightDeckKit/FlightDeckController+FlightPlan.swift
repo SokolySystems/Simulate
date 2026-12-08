@@ -518,9 +518,11 @@ extension FlightDeckController {
 
         case .approach:
             current.removeAll {
-                $0.pointKey.hasPrefix("cifp:")
-                    && !$0.airwayOrProcedureTag.hasPrefix("SID ")
-                    && !$0.airwayOrProcedureTag.hasPrefix("STAR ")
+                $0.isMissedApproach || (
+                    $0.pointKey.hasPrefix("cifp:")
+                        && !$0.airwayOrProcedureTag.hasPrefix("SID ")
+                        && !$0.airwayOrProcedureTag.hasPrefix("STAR ")
+                )
             }
             let destIdx: Int
             if let existingDest = current.lastIndex(where: {
@@ -534,21 +536,48 @@ extension FlightDeckController {
                 destIdx = current.count
             }
 
-            var toInsert = rawLegs
-            if destIdx > 0, current[destIdx - 1].ident == toInsert.first?.ident {
-                if !toInsert[0].altitudeConstraintTag.isEmpty {
-                    current[destIdx - 1].altitudeConstraintTag = toInsert[0].altitudeConstraintTag
+            let primaryLegs = rawLegs.filter { !$0.isMissedApproach }
+            let missedLegs = rawLegs.filter { $0.isMissedApproach }
+
+            // Longest common suffix deduplication (up to 4 fixes) so enroute fixes matching feeder/IAF legs merge cleanly.
+            let maxOverlap = min(4, min(destIdx, primaryLegs.count))
+            var overlapCount = 0
+            if maxOverlap > 0 {
+                for k in stride(from: maxOverlap, through: 1, by: -1) {
+                    let tailIdents = current[(destIdx - k)..<destIdx].map(\.ident)
+                    let headIdents = primaryLegs[0..<k].map(\.ident)
+                    if tailIdents == headIdents {
+                        overlapCount = k
+                        break
+                    }
                 }
-                if current[destIdx - 1].altitudeConstraint == .none {
-                    current[destIdx - 1].altitudeConstraint = toInsert[0].altitudeConstraint
-                }
-                if !toInsert[0].procedureRoleTag.isEmpty {
-                    current[destIdx - 1].procedureRoleTag = toInsert[0].procedureRoleTag
-                }
-                current[destIdx - 1].airwayOrProcedureTag = procedure.shortBadge
-                toInsert.removeFirst()
             }
+            for i in 0..<overlapCount {
+                let targetIdx = destIdx - overlapCount + i
+                let src = primaryLegs[i]
+                if !src.altitudeConstraintTag.isEmpty {
+                    if current[targetIdx].altitudeConstraintTag.isEmpty {
+                        current[targetIdx].altitudeConstraintTag = src.altitudeConstraintTag
+                    } else if !current[targetIdx].altitudeConstraintTag.contains(src.altitudeConstraintTag) {
+                        current[targetIdx].altitudeConstraintTag += " · \(src.altitudeConstraintTag)"
+                    }
+                }
+                if current[targetIdx].altitudeConstraint == .none {
+                    current[targetIdx].altitudeConstraint = src.altitudeConstraint
+                }
+                if !src.procedureRoleTag.isEmpty {
+                    current[targetIdx].procedureRoleTag = src.procedureRoleTag
+                }
+                current[targetIdx].airwayOrProcedureTag = procedure.shortBadge
+            }
+
+            let toInsert = Array(primaryLegs.dropFirst(overlapCount))
             current.insert(contentsOf: toInsert, at: destIdx)
+            let updatedDestIdx = destIdx + toInsert.count
+            if !missedLegs.isEmpty {
+                let missedInsertAt = min(updatedDestIdx + 1, current.count)
+                current.insert(contentsOf: missedLegs, at: missedInsertAt)
+            }
 
             if let rwyHint = procedure.associatedRunwayDesignator,
                let destApt = current.last(where: { $0.kind == .airport && !$0.runways.isEmpty }) {
@@ -578,6 +607,7 @@ extension FlightDeckController {
             vtfFafLonDeg: assembled.vtfFafLonDeg,
             vtfInboundCourseTrueDeg: assembled.vtfInboundCourseTrueDeg
         )
+        procedurePreview = nil
         _ = applyFlightPlanAction(
             .applyProcedure(
                 waypoints: current,
@@ -591,6 +621,45 @@ extension FlightDeckController {
     /// Removes the active `SID`, `STAR`, or `Approach` legs and clears its procedure selection badge.
     public func clearLoadedProcedure(kind: CifpProcedureKind) {
         _ = applyFlightPlanAction(.clearProcedure(kind))
+    }
+
+    /// Updates or clears the pre-commit dashed map & vertical-profile preview for a candidate procedure.
+    public func setProcedurePreview(
+        _ procedure: CifpProcedureSummary?,
+        runwayTransitionIdent: String? = nil,
+        enrouteOrFeederTransitionIdent: String? = nil,
+        isVectorsToFinal: Bool = false,
+        partialStartFixIdent: String? = nil,
+        partialExitFixIdent: String? = nil,
+        includeMissedApproach: Bool = false
+    ) {
+        guard let procedure, let db = activeCifpDatabase else {
+            procedurePreview = nil
+            return
+        }
+        let assembled = db.assembleProcedure(
+            for: procedure,
+            runwayTransitionIdent: runwayTransitionIdent,
+            enrouteOrFeederTransitionIdent: enrouteOrFeederTransitionIdent,
+            isVectorsToFinal: isVectorsToFinal,
+            partialStartFixIdent: partialStartFixIdent,
+            partialExitFixIdent: partialExitFixIdent,
+            includeMissedApproach: includeMissedApproach
+        )
+        let primary = assembled.waypoints.filter { !$0.isMissedApproach }
+        let missed = assembled.waypoints.filter { $0.isMissedApproach }
+        guard !primary.isEmpty else {
+            procedurePreview = nil
+            return
+        }
+        procedurePreview = ProcedurePreviewState(
+            procedure: procedure,
+            runwayTransitionIdent: runwayTransitionIdent,
+            enrouteOrFeederTransitionIdent: isVectorsToFinal ? nil : enrouteOrFeederTransitionIdent,
+            includeMissedApproach: includeMissedApproach,
+            primaryWaypoints: primary,
+            missedWaypoints: missed
+        )
     }
 
     /// Inserts a resolved `NavigationPoint` cleanly before `beforeWaypointId`.
@@ -714,6 +783,8 @@ extension FlightDeckController {
 
     /// Clears all flight plan waypoints and session route prioritization.
     public func clearFlightPlan() {
+        procedurePreview = nil
+        verticalProfileTerrainSamples = []
         _ = applyFlightPlanAction(.clearAll)
     }
 
@@ -756,14 +827,16 @@ extension FlightDeckController {
         return "\(first) → ··· (\(flightPlanWaypoints.count)) → \(last)"
     }
 
-    /// Sum of great-circle leg distances across `flightPlanWaypoints` in nautical miles.
+    /// Sum of great-circle leg distances across active primary (non-missed-approach) `flightPlanWaypoints` in nautical miles.
     public var totalFlightPlanDistanceNm: Double {
-        guard flightPlanWaypoints.count >= 2 else { return 0.0 }
+        let activeWps = flightPlanWaypoints.prefix(while: { !$0.isMissedApproach })
+        let wps = activeWps.count >= 2 ? Array(activeWps) : flightPlanWaypoints
+        guard wps.count >= 2 else { return 0.0 }
         let r = bodyParameters.renderRadiusMeters
         var sumM = 0.0
-        for idx in 1..<flightPlanWaypoints.count {
-            let a = flightPlanWaypoints[idx - 1]
-            let b = flightPlanWaypoints[idx]
+        for idx in 1..<wps.count {
+            let a = wps[idx - 1]
+            let b = wps[idx]
             sumM += RouteLegMetrics.between(
                 lat1Deg: a.latitudeDeg,
                 lon1Deg: a.longitudeDeg,
@@ -835,14 +908,19 @@ extension FlightDeckController {
             ])
         }
 
+        let primaryCount = flightPlanWaypoints.prefix(while: { !$0.isMissedApproach }).count
         if flightPlanWaypoints.count >= 2 {
-            let activeIdx = min(max(activeWaypointIndex, 1), flightPlanWaypoints.count - 1)
+            let activeIdx = primaryCount >= 2
+                ? min(max(activeWaypointIndex, 1), primaryCount - 1)
+                : min(max(activeWaypointIndex, 1), flightPlanWaypoints.count - 1)
             let radiusM = bodyParameters.renderRadiusMeters
             for idx in 1..<flightPlanWaypoints.count {
                 let a = flightPlanWaypoints[idx - 1]
                 let b = flightPlanWaypoints[idx]
                 let kind: String
-                if idx < activeIdx {
+                if b.isMissedApproach || a.isMissedApproach {
+                    kind = "missed_leg"
+                } else if idx < activeIdx {
                     kind = "past_leg"
                 } else if idx == activeIdx {
                     kind = "active_leg"
@@ -868,14 +946,16 @@ extension FlightDeckController {
             }
         }
 
-        let clampedActiveIdx = flightPlanWaypoints.count >= 2
-            ? min(max(activeWaypointIndex, 1), flightPlanWaypoints.count - 1)
+        let clampedActiveIdx = primaryCount >= 2
+            ? min(max(activeWaypointIndex, 1), primaryCount - 1)
             : max(activeWaypointIndex, 0)
         for (idx, wp) in flightPlanWaypoints.enumerated() {
             let isActive = (idx == activeWaypointIndex)
-            let seqState: String = if isActive {
+            let seqState: String = if wp.isMissedApproach {
+                "missed"
+            } else if isActive {
                 "active"
-            } else if flightPlanWaypoints.count >= 2 && idx + 1 < clampedActiveIdx {
+            } else if primaryCount >= 2 && idx + 1 < clampedActiveIdx {
                 "past"
             } else {
                 "upcoming"
@@ -901,6 +981,84 @@ extension FlightDeckController {
             ])
         }
 
+        if let preview = procedurePreview, !preview.primaryWaypoints.isEmpty {
+            var previewPrimary = preview.primaryWaypoints
+            if let apt = lookupAirport(preview.procedure.airportIdent),
+               previewPrimary.last?.kind != .airport {
+                previewPrimary.append(
+                    FlightPlanWaypoint(
+                        pointKey: "apt:\(apt.code)",
+                        ident: apt.code,
+                        kind: .airport,
+                        name: apt.name,
+                        latitudeDeg: apt.latitudeDeg,
+                        longitudeDeg: apt.longitudeDeg,
+                        altitudeDatumM: apt.elevationDatumM,
+                        runways: apt.runways
+                    )
+                )
+            }
+            if previewPrimary.count >= 2 {
+                for idx in 1..<previewPrimary.count {
+                    let a = previewPrimary[idx - 1]
+                    let b = previewPrimary[idx]
+                    features.append([
+                        "type": "Feature",
+                        "id": Self.stableGeoJsonFeatureId("preview_leg:\(idx):\(a.ident):\(b.ident)"),
+                        "properties": ["kind": "preview_leg"],
+                        "geometry": [
+                            "type": "LineString",
+                            "coordinates": [
+                                [a.longitudeDeg, a.latitudeDeg],
+                                [b.longitudeDeg, b.latitudeDeg],
+                            ],
+                        ],
+                    ])
+                }
+            }
+            if !preview.missedWaypoints.isEmpty {
+                let missedChain = ([previewPrimary.last].compactMap { $0 }) + preview.missedWaypoints
+                if missedChain.count >= 2 {
+                    for idx in 1..<missedChain.count {
+                        let a = missedChain[idx - 1]
+                        let b = missedChain[idx]
+                        features.append([
+                            "type": "Feature",
+                            "id": Self.stableGeoJsonFeatureId("preview_missed:\(idx):\(a.ident):\(b.ident)"),
+                            "properties": ["kind": "preview_missed_leg"],
+                            "geometry": [
+                                "type": "LineString",
+                                "coordinates": [
+                                    [a.longitudeDeg, a.latitudeDeg],
+                                    [b.longitudeDeg, b.latitudeDeg],
+                                ],
+                            ],
+                        ])
+                    }
+                }
+            }
+            for (idx, wp) in (preview.primaryWaypoints + preview.missedWaypoints).enumerated() {
+                features.append([
+                    "type": "Feature",
+                    "id": Self.stableGeoJsonFeatureId("preview_wp:\(idx):\(wp.ident)"),
+                    "properties": [
+                        "kind": "preview_waypoint",
+                        "ident": wp.ident,
+                        "label": wp.ident,
+                        "is_missed": wp.isMissedApproach,
+                    ],
+                    "geometry": [
+                        "type": "Point",
+                        "coordinates": [wp.longitudeDeg, wp.latitudeDeg],
+                    ],
+                ])
+            }
+        }
+
+        if primaryBody == .earth, show3dApproachCorridor {
+            features.append(contentsOf: buildApproachCorridorFeatures())
+        }
+
         let root: [String: Any] = [
             "type": "FeatureCollection",
             "features": features,
@@ -910,6 +1068,475 @@ extension FlightDeckController {
             return "{\"type\":\"FeatureCollection\",\"features\":[]}"
         }
         return str
+    }
+
+    // MARK: - 3D Elevated Approach Corridor & Along-Track Vertical Profile
+
+    private struct ResolvedCorridorFix {
+        let waypoint: FlightPlanWaypoint
+        let distanceNm: Double
+        let minFt: Double?
+        let maxFt: Double?
+        let glidepathFt: Double
+        let stepdownFt: Double
+        let isIaf: Bool
+        let isFaf: Bool
+        let isMapt: Bool
+    }
+
+    private func resolveCorridorWaypoints() -> (title: String, airportElevFt: Double, waypoints: [FlightPlanWaypoint], isPreview: Bool)? {
+        if let preview = procedurePreview, preview.procedure.kind == .approach, !preview.primaryWaypoints.isEmpty {
+            var wps = preview.primaryWaypoints
+            var elevFt = 0.0
+            if let apt = lookupAirport(preview.procedure.airportIdent) {
+                elevFt = apt.elevationDatumM * 3.28084
+                if wps.last?.kind != .airport {
+                    wps.append(
+                        FlightPlanWaypoint(
+                            pointKey: "apt:\(apt.code)",
+                            ident: apt.code,
+                            kind: .airport,
+                            name: apt.name,
+                            latitudeDeg: apt.latitudeDeg,
+                            longitudeDeg: apt.longitudeDeg,
+                            altitudeDatumM: apt.elevationDatumM,
+                            runways: apt.runways
+                        )
+                    )
+                }
+            } else if let dest = flightPlanWaypoints.last(where: { $0.kind == .airport }) {
+                elevFt = dest.altitudeDatumM * 3.28084
+            }
+            return ("\(preview.procedure.airportIdent) \(preview.procedure.humanTitle)", elevFt, wps, true)
+        }
+
+        let primary = flightPlanWaypoints.filter { !$0.isMissedApproach }
+        guard primary.count >= 2 else { return nil }
+
+        let destApt = primary.last(where: { $0.kind == .airport })
+        let airportElevFt = (destApt?.altitudeDatumM ?? 0.0) * 3.28084
+        let startIdx = primary.firstIndex(where: {
+            $0.pointKey.hasPrefix("cifp:")
+                && !$0.airwayOrProcedureTag.hasPrefix("SID ")
+                && !$0.airwayOrProcedureTag.hasPrefix("STAR ")
+        }) ?? primary.firstIndex(where: { !$0.altitudeConstraintTag.isEmpty || $0.altitudeConstraint.isAssigned }) ?? 0
+
+        let slice = Array(primary[startIdx...])
+        guard slice.count >= 2 else { return nil }
+        let title = activeApproachProcedure?.summaryLabel ?? flightPlanRouteSummary
+        return (title, airportElevFt, slice, false)
+    }
+
+    private func resolveCorridorProfileFixes(
+        waypoints: [FlightPlanWaypoint],
+        airportElevFt: Double
+    ) -> [ResolvedCorridorFix] {
+        guard !waypoints.isEmpty else { return [] }
+        let bodyR = bodyParameters.renderRadiusMeters
+        var cumNm: [Double] = [0.0]
+        for idx in 1..<waypoints.count {
+            let a = waypoints[idx - 1]
+            let b = waypoints[idx]
+            let legNm = RouteLegMetrics.between(
+                lat1Deg: a.latitudeDeg,
+                lon1Deg: a.longitudeDeg,
+                lat2Deg: b.latitudeDeg,
+                lon2Deg: b.longitudeDeg,
+                radiusMeters: bodyR
+            ).distanceNauticalMiles
+            cumNm.append((cumNm.last ?? 0.0) + legNm)
+        }
+
+        let totalNm = cumNm.last ?? 0.0
+        let parsed: [(minFt: Double?, maxFt: Double?, isIaf: Bool, isFaf: Bool, isMapt: Bool)] = waypoints.enumerated().map { idx, wp in
+            let parsedFromTag = CifpProcedureDatabase.parseAltitudeConstraintFeet(from: wp.altitudeConstraintTag)
+            let lo: Double?
+            let hi: Double?
+            switch wp.altitudeConstraint {
+            case .at(let ft):
+                lo = Double(ft)
+                hi = Double(ft)
+            case .atOrAbove(let ft):
+                lo = Double(ft)
+                hi = parsedFromTag.maxFt
+            case .atOrBelow(let ft):
+                lo = parsedFromTag.minFt
+                hi = Double(ft)
+            case .between(let l, let u):
+                lo = Double(l)
+                hi = Double(u)
+            case .none:
+                lo = parsedFromTag.minFt
+                hi = parsedFromTag.maxFt
+            }
+            let combinedRole = "\(wp.procedureRoleTag) \(wp.altitudeConstraintTag)"
+            let isIaf = combinedRole.contains("IAF")
+            let isFaf = combinedRole.contains("FAF")
+            let isMapt = combinedRole.contains("MAPt") || (idx == waypoints.count - 1 && wp.kind == .airport)
+            return (lo, hi, isIaf, isFaf, isMapt)
+        }
+
+        let thresholdFt = airportElevFt + 50.0
+        var baseAlts: [Double?] = parsed.enumerated().map { idx, item in
+            if idx == waypoints.count - 1, waypoints[idx].kind == .airport {
+                return thresholdFt
+            }
+            return item.minFt ?? item.maxFt
+        }
+
+        if waypoints.count >= 2,
+           waypoints[waypoints.count - 1].kind == .airport,
+           waypoints[waypoints.count - 2].ident.hasPrefix("RW"),
+           baseAlts[waypoints.count - 2] == nil {
+            let dToApt = max(totalNm - cumNm[waypoints.count - 2], 0.0)
+            baseAlts[waypoints.count - 2] = thresholdFt + dToApt * 318.4
+        }
+
+        var glideAlts = [Double](repeating: max(thresholdFt, 1_500.0), count: waypoints.count)
+        let knownIndices = baseAlts.indices.filter { baseAlts[$0] != nil }
+        if !knownIndices.isEmpty {
+            let firstKnown = knownIndices[0]
+            for i in 0..<firstKnown {
+                glideAlts[i] = baseAlts[firstKnown] ?? thresholdFt
+            }
+            for k in 0..<(knownIndices.count - 1) {
+                let i0 = knownIndices[k]
+                let i1 = knownIndices[k + 1]
+                let a0 = baseAlts[i0] ?? thresholdFt
+                let a1 = baseAlts[i1] ?? thresholdFt
+                glideAlts[i0] = a0
+                let spanNm = max(cumNm[i1] - cumNm[i0], 1e-4)
+                for i in (i0 + 1)..<i1 {
+                    let t = (cumNm[i] - cumNm[i0]) / spanNm
+                    glideAlts[i] = a0 + (a1 - a0) * t
+                }
+                glideAlts[i1] = a1
+            }
+            let lastKnown = knownIndices[knownIndices.count - 1]
+            for i in lastKnown..<waypoints.count {
+                glideAlts[i] = baseAlts[lastKnown] ?? thresholdFt
+            }
+        }
+
+        var stepAlts = glideAlts
+        let mdaFloorFt = airportElevFt + 270.0
+        let fafIdx = parsed.firstIndex(where: { $0.isFaf })
+        for i in 0..<waypoints.count {
+            if let fafIdx, i > fafIdx, i < waypoints.count - 1 {
+                if let explicit = baseAlts[i] {
+                    stepAlts[i] = max(explicit, mdaFloorFt)
+                } else {
+                    stepAlts[i] = mdaFloorFt
+                }
+            } else if i == waypoints.count - 1 {
+                stepAlts[i] = waypoints[i].kind == .airport ? mdaFloorFt : max(glideAlts[i], mdaFloorFt)
+            }
+        }
+
+        return waypoints.enumerated().map { idx, wp in
+            let p = parsed[idx]
+            return ResolvedCorridorFix(
+                waypoint: wp,
+                distanceNm: cumNm[idx],
+                minFt: p.minFt,
+                maxFt: p.maxFt,
+                glidepathFt: glideAlts[idx],
+                stepdownFt: stepAlts[idx],
+                isIaf: p.isIaf,
+                isFaf: p.isFaf,
+                isMapt: p.isMapt
+            )
+        }
+    }
+
+    private func buildApproachCorridorFeatures() -> [[String: Any]] {
+        guard let resolved = resolveCorridorWaypoints() else { return [] }
+        let fixes = resolveCorridorProfileFixes(waypoints: resolved.waypoints, airportElevFt: resolved.airportElevFt)
+        guard fixes.count >= 2 else { return [] }
+
+        let hasAnyConstraint = fixes.contains { $0.minFt != nil || $0.maxFt != nil || $0.isFaf || $0.isIaf }
+        guard hasAnyConstraint else { return [] }
+
+        let feetToM = 0.3048
+        let floorM = max(resolved.airportElevFt * feetToM - 40.0, -100.0)
+        let roleTag = approachGuidanceMode == .precisionGlideslope ? "precision" : "stepdown"
+        var out: [[String: Any]] = []
+
+        for idx in 1..<fixes.count {
+            let a = fixes[idx - 1]
+            let b = fixes[idx]
+            let legMetrics = RouteLegMetrics.between(
+                lat1Deg: a.waypoint.latitudeDeg,
+                lon1Deg: a.waypoint.longitudeDeg,
+                lat2Deg: b.waypoint.latitudeDeg,
+                lon2Deg: b.waypoint.longitudeDeg,
+                radiusMeters: bodyParameters.renderRadiusMeters
+            )
+            guard legMetrics.distanceMeters >= 40.0 else { continue }
+
+            let altA_m = (approachGuidanceMode == .precisionGlideslope ? a.glidepathFt : a.stepdownFt) * feetToM
+            let altB_m = (approachGuidanceMode == .precisionGlideslope ? b.glidepathFt : b.stepdownFt) * feetToM
+
+            let subSteps = min(max(Int((legMetrics.distanceNauticalMiles * 2.5).rounded()), 3), 10)
+            for s in 0..<subSteps {
+                let t0 = Double(s) / Double(subSteps)
+                let t1 = Double(s + 1) / Double(subSteps)
+                let lat0 = a.waypoint.latitudeDeg + (b.waypoint.latitudeDeg - a.waypoint.latitudeDeg) * t0
+                let lon0 = a.waypoint.longitudeDeg + (b.waypoint.longitudeDeg - a.waypoint.longitudeDeg) * t0
+                let lat1 = a.waypoint.latitudeDeg + (b.waypoint.latitudeDeg - a.waypoint.latitudeDeg) * t1
+                let lon1 = a.waypoint.longitudeDeg + (b.waypoint.longitudeDeg - a.waypoint.longitudeDeg) * t1
+
+                let segElevM: Double
+                if approachGuidanceMode == .precisionGlideslope {
+                    let tMid = 0.5 * (t0 + t1)
+                    segElevM = altA_m + (altB_m - altA_m) * tMid
+                } else {
+                    segElevM = altA_m
+                }
+                let baseM = max(segElevM - 90.0, floorM)
+                let heightM = max(segElevM, baseM + 20.0)
+
+                out.append([
+                    "type": "Feature",
+                    "id": Self.stableGeoJsonFeatureId("corr_line:\(idx):\(s):\(roleTag)"),
+                    "properties": [
+                        "kind": "corridor_centerline",
+                        "corridor_role": roleTag,
+                        "elev_m": heightM,
+                    ],
+                    "geometry": [
+                        "type": "LineString",
+                        "coordinates": [[lon0, lat0], [lon1, lat1]],
+                    ],
+                ])
+
+                if let poly = Self.ribbonPolygon(
+                    lat0: lat0, lon0: lon0,
+                    lat1: lat1, lon1: lon1,
+                    halfWidthMeters: 165.0
+                ) {
+                    out.append([
+                        "type": "Feature",
+                        "id": Self.stableGeoJsonFeatureId("corr_wall:\(idx):\(s):\(roleTag)"),
+                        "properties": [
+                            "kind": "corridor_wall",
+                            "corridor_role": roleTag,
+                            "base_m": baseM,
+                            "height_m": heightM,
+                        ],
+                        "geometry": [
+                            "type": "Polygon",
+                            "coordinates": [poly],
+                        ],
+                    ])
+                }
+            }
+        }
+
+        for (fixIdx, fix) in fixes.enumerated() where fix.minFt != nil || fix.maxFt != nil || fix.isFaf || fix.isIaf {
+            let topM = max((approachGuidanceMode == .precisionGlideslope ? fix.glidepathFt : fix.stepdownFt) * feetToM, floorM + 30.0)
+            let postBaseM = max(topM - 420.0, floorM)
+            if let sq = Self.squarePolygon(lat: fix.waypoint.latitudeDeg, lon: fix.waypoint.longitudeDeg, halfSizeMeters: 75.0) {
+                out.append([
+                    "type": "Feature",
+                    "id": Self.stableGeoJsonFeatureId("corr_post:\(fixIdx):\(fix.waypoint.ident):\(roleTag)"),
+                    "properties": [
+                        "kind": "corridor_post",
+                        "corridor_role": roleTag,
+                        "base_m": postBaseM,
+                        "height_m": topM + 8.0,
+                    ],
+                    "geometry": [
+                        "type": "Polygon",
+                        "coordinates": [sq],
+                    ],
+                ])
+            }
+        }
+        return out
+    }
+
+    /// Samples `(distanceNm, latitudeDeg, longitudeDeg)` evenly along the active corridor for DEM terrain sampling.
+    public func alongTrackSampleCoordinates(sampleCount: Int = 48) -> [(distanceNm: Double, latitudeDeg: Double, longitudeDeg: Double)] {
+        guard sampleCount >= 2, let resolved = resolveCorridorWaypoints(), resolved.waypoints.count >= 2 else {
+            return []
+        }
+        let wps = resolved.waypoints
+        let bodyR = bodyParameters.renderRadiusMeters
+        var cumNm: [Double] = [0.0]
+        for idx in 1..<wps.count {
+            let legNm = RouteLegMetrics.between(
+                lat1Deg: wps[idx - 1].latitudeDeg,
+                lon1Deg: wps[idx - 1].longitudeDeg,
+                lat2Deg: wps[idx].latitudeDeg,
+                lon2Deg: wps[idx].longitudeDeg,
+                radiusMeters: bodyR
+            ).distanceNauticalMiles
+            cumNm.append((cumNm.last ?? 0.0) + legNm)
+        }
+        let totalNm = cumNm.last ?? 0.0
+        guard totalNm > 0.05 else { return [] }
+
+        var samples: [(Double, Double, Double)] = []
+        samples.reserveCapacity(sampleCount)
+        for i in 0..<sampleCount {
+            let targetDist = totalNm * (Double(i) / Double(sampleCount - 1))
+            var segIdx = 0
+            while segIdx + 1 < cumNm.count - 1 && cumNm[segIdx + 1] < targetDist {
+                segIdx += 1
+            }
+            let d0 = cumNm[segIdx]
+            let d1 = cumNm[min(segIdx + 1, cumNm.count - 1)]
+            let t = d1 > d0 ? min(max((targetDist - d0) / (d1 - d0), 0.0), 1.0) : 0.0
+            let a = wps[segIdx]
+            let b = wps[min(segIdx + 1, wps.count - 1)]
+            let lat = a.latitudeDeg + (b.latitudeDeg - a.latitudeDeg) * t
+            let lon = a.longitudeDeg + (b.longitudeDeg - a.longitudeDeg) * t
+            samples.append((targetDist, lat, lon))
+        }
+        return samples
+    }
+
+    /// Builds a complete 2D vertical profile snapshot (`fixes`, `DEM terrain`, `GS/Step-down`, `VDP`, `ownship`)
+    /// synchronized with the 3D corridor and `MaplibreMetalView` terrain samples.
+    public func buildVerticalProfileSnapshot(ownship: OwnshipSnapshot?) -> VerticalProfileSnapshot? {
+        guard let resolved = resolveCorridorWaypoints() else { return nil }
+        let fixes = resolveCorridorProfileFixes(waypoints: resolved.waypoints, airportElevFt: resolved.airportElevFt)
+        guard fixes.count >= 2 else { return nil }
+
+        let totalNm = max(fixes.last?.distanceNm ?? 0.0, 0.1)
+        let activeIdent: String? = (!resolved.isPreview && activeWaypointIndex >= 0 && activeWaypointIndex < flightPlanWaypoints.count)
+            ? flightPlanWaypoints[activeWaypointIndex].ident
+            : nil
+
+        let profileFixes: [VerticalProfileFixPoint] = fixes.enumerated().map { idx, fix in
+            VerticalProfileFixPoint(
+                id: "\(idx):\(fix.waypoint.ident)",
+                ident: fix.waypoint.ident,
+                distanceNm: fix.distanceNm,
+                latitudeDeg: fix.waypoint.latitudeDeg,
+                longitudeDeg: fix.waypoint.longitudeDeg,
+                minAltitudeFt: fix.minFt,
+                maxAltitudeFt: fix.maxFt,
+                glidepathAltitudeFt: fix.glidepathFt,
+                stepdownAltitudeFt: fix.stepdownFt,
+                constraintLabel: fix.waypoint.effectiveAltitudeDisplayTag,
+                isIaf: fix.isIaf,
+                isFaf: fix.isFaf,
+                isMapt: fix.isMapt,
+                isMissed: fix.waypoint.isMissedApproach,
+                isActive: fix.waypoint.ident == activeIdent
+            )
+        }
+
+        let mdaFt = resolved.airportElevFt + 270.0
+        let daFt = resolved.airportElevFt + 200.0
+        let vdpDistanceNm: Double? = {
+            guard let lastDist = fixes.last?.distanceNm, lastDist > 1.5 else { return nil }
+            let thresholdToVdpNm = max((mdaFt - (resolved.airportElevFt + 50.0)) / 318.4, 0.7)
+            let candidate = lastDist - thresholdToVdpNm
+            return (candidate > 0.0 && candidate < lastDist) ? candidate : nil
+        }()
+
+        var ownDistNm: Double?
+        var ownAltFt: Double?
+        if let ownLat = ownship?.latitudeDeg,
+           let ownLon = ownship?.longitudeDeg {
+            var bestDistToTrackM = Double.greatestFiniteMagnitude
+            var bestAlongNm = 0.0
+            for i in 1..<fixes.count {
+                let a = fixes[i - 1]
+                let b = fixes[i]
+                let cosLat = max(cos(a.waypoint.latitudeDeg * .pi / 180.0), 0.15)
+                let mPerLat = 111_132.0
+                let mPerLon = 111_320.0 * cosLat
+                let bx = (b.waypoint.longitudeDeg - a.waypoint.longitudeDeg) * mPerLon
+                let by = (b.waypoint.latitudeDeg - a.waypoint.latitudeDeg) * mPerLat
+                let px = (ownLon - a.waypoint.longitudeDeg) * mPerLon
+                let py = (ownLat - a.waypoint.latitudeDeg) * mPerLat
+                let len2 = bx * bx + by * by
+                let t = len2 > 1.0 ? min(max((px * bx + py * by) / len2, 0.0), 1.0) : 0.0
+                let qx = t * bx
+                let qy = t * by
+                let errM = hypot(px - qx, py - qy)
+                if errM < bestDistToTrackM {
+                    bestDistToTrackM = errM
+                    bestAlongNm = a.distanceNm + t * (b.distanceNm - a.distanceNm)
+                }
+            }
+            if bestDistToTrackM < 18_520.0 {
+                ownDistNm = bestAlongNm
+                if let altM = ownship?.altitudeMslM {
+                    ownAltFt = altM * 3.28084
+                }
+            }
+        }
+
+        let terrain = verticalProfileTerrainSamples.filter { $0.distanceNm >= -0.01 && $0.distanceNm <= totalNm + 0.1 }
+        let allAlts = profileFixes.flatMap { [$0.glidepathAltitudeFt, $0.stepdownAltitudeFt, $0.minAltitudeFt] }.compactMap { $0 }
+            + terrain.map(\.elevationFt)
+            + ([ownAltFt].compactMap { $0 })
+        let rawMin = allAlts.min() ?? resolved.airportElevFt
+        let rawMax = allAlts.max() ?? (resolved.airportElevFt + 5_000.0)
+        let minChartFt = floor(max(rawMin - 400.0, 0.0) / 500.0) * 500.0
+        let maxChartFt = ceil((rawMax + 800.0) / 500.0) * 500.0
+
+        return VerticalProfileSnapshot(
+            title: resolved.title,
+            totalDistanceNm: totalNm,
+            minChartFt: minChartFt,
+            maxChartFt: max(maxChartFt, minChartFt + 2_000.0),
+            fixes: profileFixes,
+            terrainSamples: terrain,
+            ownshipDistanceNm: ownDistNm,
+            ownshipAltitudeFt: ownAltFt,
+            vdpDistanceNm: vdpDistanceNm,
+            decisionAltitudeFt: daFt,
+            minimumDescentAltitudeFt: mdaFt,
+            guidanceMode: approachGuidanceMode,
+            isPreview: resolved.isPreview
+        )
+    }
+
+    private static func ribbonPolygon(
+        lat0: Double,
+        lon0: Double,
+        lat1: Double,
+        lon1: Double,
+        halfWidthMeters: Double
+    ) -> [[Double]]? {
+        let midLat = 0.5 * (lat0 + lat1)
+        let cosLat = max(cos(midLat * .pi / 180.0), 0.15)
+        let mPerLat = 111_132.0
+        let mPerLon = 111_320.0 * cosLat
+        let vx = (lon1 - lon0) * mPerLon
+        let vy = (lat1 - lat0) * mPerLat
+        let len = hypot(vx, vy)
+        guard len > 1.0 else { return nil }
+        let nx = (-vy / len) * halfWidthMeters
+        let ny = (vx / len) * halfWidthMeters
+        let dLon = nx / mPerLon
+        let dLat = ny / mPerLat
+        return [
+            [lon0 + dLon, lat0 + dLat],
+            [lon0 - dLon, lat0 - dLat],
+            [lon1 - dLon, lat1 - dLat],
+            [lon1 + dLon, lat1 + dLat],
+            [lon0 + dLon, lat0 + dLat],
+        ]
+    }
+
+    private static func squarePolygon(lat: Double, lon: Double, halfSizeMeters: Double) -> [[Double]]? {
+        let cosLat = max(cos(lat * .pi / 180.0), 0.15)
+        let dLat = halfSizeMeters / 111_132.0
+        let dLon = halfSizeMeters / (111_320.0 * cosLat)
+        return [
+            [lon - dLon, lat - dLat],
+            [lon + dLon, lat - dLat],
+            [lon + dLon, lat + dLat],
+            [lon - dLon, lat + dLat],
+            [lon - dLon, lat - dLat],
+        ]
     }
 
     /// Returns a `@Sendable` closure that queries active CIFP enroute airways GeoJSON off the main actor.

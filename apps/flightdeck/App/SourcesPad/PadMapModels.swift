@@ -445,6 +445,13 @@ struct NavigationBookmark: Identifiable {
 
     static let earthBookmarks: [NavigationBookmark] = [
         NavigationBookmark(
+            id: "kjac_ils_z_19",
+            title: "KJAC · ILS Z RWY 19 (Grand Tetons)",
+            subtitle: "MOSSS → DNW → ZIBIV → ZOSUV → WOMRU → YUSGU · 3D Valley Profile",
+            routeCodes: ["MOSSS", "DNW", "KJAC"],
+            state: OrbitCameraState(latitude: 43.6550, longitude: -110.7100, zoom: 10.6, pitchDeg: 66.0, bearingDeg: 215.0)
+        ),
+        NavigationBookmark(
             id: "mem_hsv_atl",
             title: "KMEM → MSL → CABAS → KHSV → RMG → KATL",
             subtitle: "Mid-South Airport + VORTAC + RNAV Fix Corridor",

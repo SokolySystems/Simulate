@@ -431,7 +431,7 @@ struct PadWaypointDetailsSheet: View {
         let tint: Color = switch category.uppercased() {
         case "VFR": PadFplPalette.confirmed
         case "MVFR": PadFplPalette.plannedRoute
-        case "IFR": PadFplPalette.pastLeg
+        case "IFR": PadFplPalette.destructive
         case "LIFR": PadFplPalette.activeLeg
         default: .secondary
         }
@@ -514,7 +514,7 @@ struct PadWaypointDetailsSheet: View {
                                 : ""
                             Text(hwTag + xwTag)
                                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(comps.headwindKt < -3 ? PadFplPalette.pastLeg : .secondary)
+                                .foregroundStyle(comps.headwindKt < -3 ? PadFplPalette.caution : .secondary)
                         }
 
                         Spacer()
@@ -554,10 +554,16 @@ struct PadWaypointDetailsSheet: View {
         let plates = controller.availablePlates(forAirport: point.identifier)
         let cifpProcs = controller.availableCifpProcedures(forAirport: point.identifier)
 
-        // Merge official d-TPP plates with all coded ARINC 424 CIFP procedures at this airport
-        // so every US airport shows its published Approaches, STARs, and SIDs even when no PDF is bundled.
+        // Merge downloaded d-TPP plates with coded ARINC 424 CIFP procedures for +FPL loading;
+        // procedures without a downloaded d-TPP plate display "No d-TPP" and never synthesize a chart.
         var seenCifpIdents = Set<String>()
-        var combinedRows: [(plate: ProcedurePlateDescriptor, matchingCifp: CifpProcedureSummary?)] = []
+        var combinedRows: [(
+            id: String,
+            kind: ProcedurePlateKind,
+            title: String,
+            plate: ProcedurePlateDescriptor?,
+            matchingCifp: CifpProcedureSummary?
+        )] = []
         for plate in plates {
             let targetIdent = plate.cifpIdent
             let matchingCifp: CifpProcedureSummary? = targetIdent.isEmpty
@@ -566,11 +572,25 @@ struct PadWaypointDetailsSheet: View {
             if let matchingCifp {
                 seenCifpIdents.insert(matchingCifp.procedureIdent)
             }
-            combinedRows.append((plate, matchingCifp))
+            combinedRows.append((plate.id, plate.kind, plate.title, plate, matchingCifp))
         }
         for proc in cifpProcs where !seenCifpIdents.contains(proc.procedureIdent) {
-            let descriptor = controller.resolvePlateDescriptor(for: proc)
-            combinedRows.append((descriptor, proc))
+            if let plate = controller.resolvePlateDescriptor(for: proc) {
+                combinedRows.append((plate.id, plate.kind, plate.title, plate, proc))
+            } else {
+                let kind: ProcedurePlateKind = switch proc.kind {
+                case .approach: .approach
+                case .star: .arrival
+                case .sid: .departure
+                }
+                combinedRows.append((
+                    "cifp:\(proc.airportIdent):\(proc.procedureIdent)",
+                    kind,
+                    proc.humanTitle,
+                    nil,
+                    proc
+                ))
+            }
         }
 
         return VStack(alignment: .leading, spacing: 12) {
@@ -590,15 +610,19 @@ struct PadWaypointDetailsSheet: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(ProcedurePlateKind.allCases) { kind in
-                    let sectionRows = combinedRows.filter { $0.plate.kind == kind }
+                    let sectionRows = combinedRows.filter { $0.kind == kind }
                     if !sectionRows.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(kind.rawValue.uppercased())
                                 .font(.system(size: 10, weight: .heavy, design: .monospaced))
                                 .foregroundStyle(.secondary)
 
-                            ForEach(sectionRows, id: \.plate.id) { item in
-                                procedurePlateRow(plate: item.plate, matchingCifp: item.matchingCifp)
+                            ForEach(sectionRows, id: \.id) { item in
+                                procedurePlateRow(
+                                    title: item.title,
+                                    plate: item.plate,
+                                    matchingCifp: item.matchingCifp
+                                )
                             }
                         }
                     }
@@ -610,15 +634,16 @@ struct PadWaypointDetailsSheet: View {
     }
 
     private func procedurePlateRow(
-        plate: ProcedurePlateDescriptor,
+        title: String,
+        plate: ProcedurePlateDescriptor?,
         matchingCifp: CifpProcedureSummary?
     ) -> some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(plate.title)
+                Text(title)
                     .font(.system(size: 12, weight: .bold, design: .monospaced))
                     .foregroundStyle(.primary)
-                if let pdf = plate.pdfName {
+                if let pdf = plate?.pdfName {
                     Text(pdf)
                         .font(.system(size: 9.5, design: .monospaced))
                         .foregroundStyle(.secondary)
@@ -635,7 +660,7 @@ struct PadWaypointDetailsSheet: View {
             if let proc = matchingCifp {
                 Button {
                     let legs = controller.applyCifpProcedure(proc)
-                    onBanner("Loaded \(plate.title) (\(legs) legs) at \(point.identifier)")
+                    onBanner("Loaded \(title) (\(legs) legs) at \(point.identifier)")
                     dismiss()
                 } label: {
                     Text("+ FPL")
@@ -648,7 +673,7 @@ struct PadWaypointDetailsSheet: View {
                 .buttonStyle(.plain)
             }
 
-            if plate.supportsMapOverlay {
+            if let plate, plate.supportsMapOverlay {
                 Button {
                     if let pinned = controller.pinPlateToMap(plate, procedure: matchingCifp) {
                         onPinnedPlateToMap(pinned)
@@ -667,26 +692,35 @@ struct PadWaypointDetailsSheet: View {
                 .buttonStyle(.plain)
             }
 
-            Button {
-                let req = PresentedPlateRequest(
-                    descriptor: plate,
-                    procedure: matchingCifp,
-                    runwayTransitionIdent: nil,
-                    enrouteOrFeederTransitionIdent: nil
-                )
-                dismiss()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-                    onInspectPlate(req)
+            if let plate {
+                Button {
+                    let req = PresentedPlateRequest(
+                        descriptor: plate,
+                        procedure: matchingCifp,
+                        runwayTransitionIdent: nil,
+                        enrouteOrFeederTransitionIdent: nil
+                    )
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                        onInspectPlate(req)
+                    }
+                } label: {
+                    Image(systemName: "doc.text.magnifyingglass")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 28, height: 28)
+                        .background(PadFplPalette.surfaceWell, in: Circle())
                 }
-            } label: {
-                Image(systemName: "doc.text.magnifyingglass")
-                    .font(.system(size: 12.5, weight: .bold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 28, height: 28)
-                    .background(PadFplPalette.surfaceWell, in: Circle())
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open \(plate.title) Plate")
+            } else {
+                Text("No d-TPP")
+                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .background(PadFplPalette.surfaceWell, in: Capsule())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open \(plate.title) Plate")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)

@@ -50,22 +50,26 @@ pub(crate) fn append_iac_polygon_features(
         if rwy.surface.is_unpaved() {
             continue;
         }
-        let [end_a, _] = &rwy.ends;
+        let [end_a, end_b] = &rwy.ends;
         let Some(geom) = airport.landing_runway(end_a.designator.as_str(), datum) else {
             continue;
         };
-        append_single_runway_polygons(out, first, code, rwy.id.as_str(), &geom, dest_flag, towered_flag);
+        append_single_runway_polygons(
+            out,
+            first,
+            (code, rwy.id.as_str(), end_a.designator.as_str(), end_b.designator.as_str()),
+            &geom,
+            (dest_flag, towered_flag),
+        );
     }
 }
 
 fn append_single_runway_polygons(
     out: &mut String,
     first: &mut bool,
-    code: &str,
-    rwy_id: &str,
+    (code, rwy_id, desig_a, desig_b): (&str, &str, &str, &str),
     geom: &LandingRunwayGeometry,
-    dest_flag: usize,
-    towered_flag: usize,
+    (dest_flag, towered_flag): (usize, usize),
 ) {
     let a_ecef = geodetic_to_ecef(&Geodetic::from_degrees(
         geom.pavement_start.lat_deg(),
@@ -107,7 +111,7 @@ fn append_single_runway_polygons(
             first,
             (code, rwy_id, "a"),
             (a_ecef, fwd, right),
-            (0.0, disp_a, disp_a, (disp_a + 4.5).min(fill_end)),
+            (0.0, disp_a, disp_a, (disp_a + 3.0).min(fill_end)),
             (half_w, dest_flag, towered_flag),
         );
     }
@@ -117,7 +121,7 @@ fn append_single_runway_polygons(
             first,
             (code, rwy_id, "b"),
             (a_ecef, fwd, right),
-            (len_m - disp_b, len_m, (fill_end - 4.5).max(fill_start), fill_end),
+            (len_m - disp_b, len_m, (fill_end - 3.0).max(fill_start), fill_end),
             (half_w, dest_flag, towered_flag),
         );
     }
@@ -126,7 +130,7 @@ fn append_single_runway_polygons(
     super::runways_markings::append_runway_markings_for_geom(
         out,
         first,
-        (code, rwy_id, dest_flag, towered_flag),
+        (code, rwy_id, desig_a, desig_b, dest_flag, towered_flag),
         (a_ecef, fwd, right, len_m, width_m, disp_a, disp_b, fill_start, fill_end),
         geom,
     );
@@ -268,6 +272,36 @@ pub(crate) fn append_ring_polygon_feature(
         out.push_str(&format!("[{lon:.6},{lat:.6}]"));
     }
     out.push_str("]]}}");
+}
+
+pub(crate) fn append_line_feature(
+    out: &mut String,
+    first: &mut bool,
+    fid_key: &str,
+    kind: &str,
+    dest_flag: usize,
+    towered_flag: usize,
+    coords: &[[f64; 2]],
+) {
+    if coords.len() < 2 {
+        return;
+    }
+    if *first {
+        *first = false;
+    } else {
+        out.push(',');
+    }
+    let fid = stable_fid(fid_key);
+    out.push_str(&format!(
+        "{{\"type\":\"Feature\",\"id\":{fid},\"properties\":{{\"kind\":\"{kind}\",\"dest\":{dest_flag},\"towered\":{towered_flag}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":["
+    ));
+    for (idx, [lon, lat]) in coords.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        out.push_str(&format!("[{lon:.6},{lat:.6}]"));
+    }
+    out.push_str("]}}");
 }
 
 fn stable_fid(key: &str) -> u64 {

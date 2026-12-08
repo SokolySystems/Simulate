@@ -4,11 +4,9 @@
 //! yellow chevrons) serialized into `airport_runways` GeoJSON polygons.
 
 mod chevrons;
+mod designators;
 
-use chevrons::{
-    append_center_stripes, append_side_stripes, arrow_triangle_ring, lead_arrow_ring,
-    strip_offset_ring,
-};
+use chevrons::{append_center_stripes, append_displaced_arrows, append_side_stripes, strip_offset_ring};
 pub(crate) use chevrons::append_emas_chevrons;
 use glam::DVec3;
 use sim_scenery::LandingRunwayGeometry;
@@ -68,6 +66,7 @@ pub(crate) struct RunwayMarkContext<'a> {
 
 struct EndSpec<'a> {
     suffix: &'a str,
+    desig: &'a str,
     start_ecef: DVec3,
     inward_fwd: DVec3,
     inward_right: DVec3,
@@ -80,7 +79,14 @@ struct EndSpec<'a> {
 pub(crate) fn append_runway_markings_for_geom(
     out: &mut String,
     first: &mut bool,
-    (code, rwy_id, dest_flag, towered_flag): (&str, &str, usize, usize),
+    (code, rwy_id, desig_a, desig_b, dest_flag, towered_flag): (
+        &str,
+        &str,
+        &str,
+        &str,
+        usize,
+        usize,
+    ),
     (origin_ecef, fwd, right, len_m, width_m, disp_a, disp_b, fill_start, fill_end): (
         DVec3,
         DVec3,
@@ -110,13 +116,14 @@ pub(crate) fn append_runway_markings_for_geom(
         dest_flag,
         towered_flag,
     };
-    append_runway_markings(out, first, &ctx, geom);
+    append_runway_markings(out, first, &ctx, (desig_a, desig_b), geom);
 }
 
 fn append_runway_markings(
     out: &mut String,
     first: &mut bool,
     ctx: &RunwayMarkContext<'_>,
+    (desig_a, desig_b): (&str, &str),
     geom: &LandingRunwayGeometry,
 ) {
     let usable_len_m = (ctx.fill_end - ctx.fill_start).max(0.0);
@@ -142,6 +149,7 @@ fn append_runway_markings(
 
     let end_a = EndSpec {
         suffix: "a",
+        desig: desig_a,
         start_ecef: ctx.origin_ecef,
         inward_fwd: ctx.fwd,
         inward_right: ctx.right,
@@ -151,6 +159,7 @@ fn append_runway_markings(
     };
     let end_b = EndSpec {
         suffix: "b",
+        desig: desig_b,
         start_ecef: ctx.origin_ecef + ctx.fwd * ctx.len_m,
         inward_fwd: -ctx.fwd,
         inward_right: -ctx.right,
@@ -195,11 +204,18 @@ fn append_end_markings(
     }
     let has_piano = end.class != RunwayMarkingClass::Visual
         || (end.usable_len_m >= 1_219.0 && ctx.width_m >= 23.0);
-    let key_len = if has_piano {
-        append_piano_keys(out, first, ctx, end)
+    let piano_end_offset_m = if has_piano {
+        6.0 + append_piano_keys(out, first, ctx, end)
     } else {
         0.0
     };
+    let desig_end_offset_m = designators::append_designator_markings(
+        out,
+        first,
+        ctx,
+        end,
+        piano_end_offset_m,
+    );
     let has_aim = end.usable_len_m >= 900.0
         && (end.class != RunwayMarkingClass::Visual
             || (end.usable_len_m >= 1_219.0 && ctx.width_m >= 20.0));
@@ -212,132 +228,8 @@ fn append_end_markings(
     {
         append_touchdown_zone(out, first, ctx, end);
     }
-    if has_piano {
-        key_len + 12.0
-    } else if end.disp_m > 1.0 {
-        12.0
-    } else {
-        10.0
-    }
-}
-
-fn append_displaced_arrows(
-    out: &mut String,
-    first: &mut bool,
-    ctx: &RunwayMarkContext<'_>,
-    end: &EndSpec<'_>,
-) {
-    let scale = (ctx.width_m / 30.0).clamp(0.45, 1.0);
-    let tip_gap = 1.5;
-    let th_len = 5.5 * scale;
-    append_transverse_arrowheads(out, first, ctx, end, tip_gap, th_len);
-    append_centerline_lead_arrows(out, first, ctx, end, scale, tip_gap, th_len);
-}
-
-fn append_transverse_arrowheads(
-    out: &mut String,
-    first: &mut bool,
-    ctx: &RunwayMarkContext<'_>,
-    end: &EndSpec<'_>,
-    tip_gap: f64,
-    th_len: f64,
-) {
-    let th_hw = (ctx.width_m * 0.085).clamp(1.1, 2.5);
-    let count: u32 = if ctx.width_m >= 38.0 {
-        4
-    } else if ctx.width_m >= 22.0 {
-        3
-    } else {
-        2
-    };
-    let lat_span = (ctx.half_w * 0.62).max(2.5);
-    for idx in 0..count {
-        let frac = f64::from(idx) / f64::from(count.saturating_sub(1).max(1)) * 2.0 - 1.0;
-        let lat = frac * lat_span;
-        let ring = arrow_triangle_ring(
-            end.start_ecef,
-            end.inward_fwd,
-            end.inward_right,
-            (end.disp_m - tip_gap, th_len, lat, th_hw),
-        );
-        append_ring_polygon_feature(
-            out,
-            first,
-            &format!("disp_th_{}:{}:{}:{}", end.suffix, ctx.code, ctx.rwy_id, idx),
-            "rwy_disp_arrow",
-            ctx.dest_flag,
-            ctx.towered_flag,
-            &ring,
-        );
-    }
-}
-
-fn append_centerline_lead_arrows(
-    out: &mut String,
-    first: &mut bool,
-    ctx: &RunwayMarkContext<'_>,
-    end: &EndSpec<'_>,
-    scale: f64,
-    tip_gap: f64,
-    th_len: f64,
-) {
-    let head_len = 13.7 * scale;
-    let shaft_len = 24.0 * scale;
-    let arrow_total = head_len + shaft_len;
-    let usable_disp = (end.disp_m - tip_gap - th_len - 4.0).max(0.0);
-    let head_hw = (2.75 * scale).min(ctx.half_w * 0.35);
-    let shaft_hw = (0.45 * scale).clamp(0.28, 0.55);
-
-    if usable_disp >= arrow_total {
-        let pitch = 61.0 * scale.max(0.65);
-        let max_arrows = ((usable_disp - arrow_total) / pitch).floor() as u32;
-        let n_arrows = max_arrows.saturating_add(1).min(8);
-        let first_tip = end.disp_m - tip_gap - th_len - 5.0;
-        for idx in 0..n_arrows {
-            let tip = first_tip - f64::from(idx) * pitch;
-            if tip - arrow_total < 2.0 {
-                break;
-            }
-            let ring = lead_arrow_ring(
-                end.start_ecef,
-                end.inward_fwd,
-                end.inward_right,
-                (tip, head_len, shaft_len, head_hw, shaft_hw),
-            );
-            append_ring_polygon_feature(
-                out,
-                first,
-                &format!("disp_cl_{}:{}:{}:{}", end.suffix, ctx.code, ctx.rwy_id, idx),
-                "rwy_disp_arrow",
-                ctx.dest_flag,
-                ctx.towered_flag,
-                &ring,
-            );
-        }
-    } else if usable_disp >= 10.0 {
-        let fit_scale = (usable_disp / arrow_total).clamp(0.32, 1.0);
-        let ring = lead_arrow_ring(
-            end.start_ecef,
-            end.inward_fwd,
-            end.inward_right,
-            (
-                end.disp_m - tip_gap - th_len - 3.0,
-                head_len * fit_scale,
-                shaft_len * fit_scale,
-                head_hw,
-                shaft_hw,
-            ),
-        );
-        append_ring_polygon_feature(
-            out,
-            first,
-            &format!("disp_cl_{}:{}:{}:0", end.suffix, ctx.code, ctx.rwy_id),
-            "rwy_disp_arrow",
-            ctx.dest_flag,
-            ctx.towered_flag,
-            &ring,
-        );
-    }
+    let scale = (ctx.width_m / 30.0).clamp(0.42, 1.0);
+    desig_end_offset_m + 12.0 * scale
 }
 
 fn append_piano_keys(

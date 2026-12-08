@@ -171,12 +171,27 @@ fn n51_final_hud_clears_loc_gs_missing_and_exports_airport_runways_geojson()
         "\"kind\":\"emas_chevron\"",
         "\"kind\":\"rwy_disp_arrow\"",
         "\"kind\":\"rwy_center_stripe\"",
+        "\"kind\":\"rwy_center_stripe_line\"",
+        "\"kind\":\"rwy_designator\"",
         "\"kind\":\"rwy_mark\"",
         "\"kind\":\"rwy_aim_mark\"",
         "\"kind\":\"rwy_tdz_mark\"",
         "\"kind\":\"rwy_side_stripe\"",
+        "\"kind\":\"rwy_side_stripe_line\"",
     ] {
         assert!(kewr_geo.contains(expected), "KEWR geojson missing {expected}");
+    }
+    let disp_arrows: Vec<&str> = kewr_geo
+        .split("{\"type\":\"Feature\"")
+        .filter(|feat| feat.contains("\"kind\":\"rwy_disp_arrow\""))
+        .collect();
+    assert!(!disp_arrows.is_empty(), "KEWR missing rwy_disp_arrow features");
+    for arrow_feat in disp_arrows {
+        let coord_pairs = arrow_feat.matches("],[").count().saturating_add(1);
+        assert!(
+            coord_pairs >= 7,
+            "displaced arrow must be open-back barbed arrowhead (>= 7 coords), got {coord_pairs}: {arrow_feat}"
+        );
     }
     let jfk_meta = session.lookup_airport("KJFK");
     assert!(jfk_meta.contains("\"runway_segments\":["), "KJFK missing runway_segments");
@@ -193,8 +208,12 @@ fn n51_final_hud_clears_loc_gs_missing_and_exports_airport_runways_geojson()
         "47N missing displaced arrows"
     );
     assert!(
-        n47_local.iter().any(|f| f.contains("\"kind\":\"rwy_center_stripe\"")),
-        "47N missing center stripes"
+        n47_local.iter().any(|f| f.contains("\"kind\":\"rwy_center_stripe_line\"")),
+        "47N missing centerline stripes"
+    );
+    assert!(
+        n47_local.iter().any(|f| f.contains("\"kind\":\"rwy_designator\"")),
+        "47N missing painted designators"
     );
     assert!(
         !n47_local.iter().any(|f| f.contains("\"kind\":\"rwy_tdz_mark\"")),

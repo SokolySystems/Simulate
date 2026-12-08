@@ -25,6 +25,7 @@ struct PadCockpitView: View {
     @Binding var inspectedWaypoint: NavigationPoint?
     @Binding var bannerText: String?
     var fplInitialQuery: String = ""
+    @Binding var isProfileExpanded: Bool
 
     @State private var effectiveZoom: Double = 1.55
     @State private var isPlateOptionsPopoverPresented: Bool = false
@@ -302,6 +303,32 @@ struct PadCockpitView: View {
                 } else if primaryMode == .svs {
                     compactSvsSensorChip
                 }
+
+                if primaryMode == .map,
+                   controller.primaryBody == .earth,
+                   (!controller.flightPlanWaypoints.isEmpty || controller.procedurePreview != nil) {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            isProfileExpanded.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "chart.xyaxis.line")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(isProfileExpanded ? PadTheme.commanded : PadTheme.label)
+                            Text("Profile")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundStyle(isProfileExpanded ? PadTheme.commanded : PadTheme.value)
+                        }
+                        .frame(height: PadMetrics.buttonSize)
+                        .padding(.horizontal, 11)
+                        .cockpitFloatingCapsule(
+                            borderTint: isProfileExpanded ? PadTheme.commanded.opacity(0.65) : PadTheme.separator
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Toggle Vertical Profile Strip")
+                }
             }
             .floatingControlPlacement(.topLeading)
 
@@ -332,15 +359,34 @@ struct PadCockpitView: View {
             )
             .floatingControlPlacement(.topTrailing)
 
-            // Bottom-center: Collapsed EFB Flight Plan (`FPL`) + `Sokoly` GCS command & telemetry bar.
+            // Bottom-center: Optional collapsible 2D vertical profile strip + collapsed EFB `FPL` & `Sokoly` GCS bar.
             // Hidden cleanly whenever the planner or receiver sheet is open (`Pilotage` MissionPlannerBar pattern).
-            PadBottomFplGcsBar(
-                controller: controller,
-                primaryMode: $primaryMode,
-                orbit: $orbit,
-                isFplSheetPresented: $isFplSheetPresented,
-                isReceiverSheetPresented: $isReceiverSheetPresented
-            )
+            VStack(spacing: 8) {
+                if isProfileExpanded,
+                   primaryMode == .map,
+                   let profileSnap = controller.buildVerticalProfileSnapshot(ownship: controller.latestFrame?.ownship) {
+                    PadVerticalProfileStrip(
+                        controller: controller,
+                        snapshot: profileSnap,
+                        onFocusFix: { fix in
+                            focusOrbitOnProfileFix(fix, fixes: profileSnap.fixes)
+                        },
+                        onCollapse: {
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                isProfileExpanded = false
+                            }
+                        }
+                    )
+                }
+
+                PadBottomFplGcsBar(
+                    controller: controller,
+                    primaryMode: $primaryMode,
+                    orbit: $orbit,
+                    isFplSheetPresented: $isFplSheetPresented,
+                    isReceiverSheetPresented: $isReceiverSheetPresented
+                )
+            }
             .opacity(isModalSheetPresented ? 0.0 : 1.0)
             .allowsHitTesting(!isModalSheetPresented)
             .animation(.easeOut(duration: 0.16), value: isModalSheetPresented)
@@ -455,6 +501,40 @@ struct PadCockpitView: View {
                 onPinnedToMap: { pinned in
                     applyPinnedPlateSelection(pinned)
                 }
+            )
+        }
+    }
+
+    // MARK: - Vertical Profile Focus Navigation
+
+    private func focusOrbitOnProfileFix(
+        _ fix: VerticalProfileFixPoint,
+        fixes: [VerticalProfileFixPoint]
+    ) {
+        followMode = .free
+        northLocked = false
+        var bearing = orbit.bearingDeg
+        if let idx = fixes.firstIndex(where: { $0.id == fix.id }) {
+            let nextIdx = idx + 1 < fixes.count ? idx + 1 : max(idx - 1, 0)
+            if nextIdx != idx {
+                let from = idx + 1 < fixes.count ? fix : fixes[nextIdx]
+                let to = idx + 1 < fixes.count ? fixes[nextIdx] : fix
+                bearing = RouteLegMetrics.between(
+                    lat1Deg: from.latitudeDeg,
+                    lon1Deg: from.longitudeDeg,
+                    lat2Deg: to.latitudeDeg,
+                    lon2Deg: to.longitudeDeg,
+                    radiusMeters: controller.bodyParameters.renderRadiusMeters
+                ).initialBearingTrueDeg
+            }
+        }
+        withAnimation(.easeInOut(duration: 0.25)) {
+            orbit = OrbitCameraState(
+                latitude: fix.latitudeDeg,
+                longitude: fix.longitudeDeg,
+                zoom: 12.2,
+                pitchDeg: 68.0,
+                bearingDeg: bearing
             )
         }
     }

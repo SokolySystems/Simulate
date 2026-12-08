@@ -5,8 +5,8 @@ use glam::DVec3;
 use sim_geo::{Geodetic, LocalFrame, geodetic_to_ecef};
 use sim_scenery::{AirportRecord, CatalogVerticalDatum};
 
-use super::RunwayMarkContext;
-use super::super::runways_iac::{append_ring_polygon_feature, strip_ring};
+use super::{EndSpec, RunwayMarkContext};
+use super::super::runways_iac::{append_line_feature, append_ring_polygon_feature, strip_ring};
 
 pub(super) fn append_center_stripes(
     out: &mut String,
@@ -17,7 +17,7 @@ pub(super) fn append_center_stripes(
     stripe_w: f64,
 ) {
     let span = end_m - start_m;
-    if span < 36.0 {
+    if span < 26.0 {
         return;
     }
     let ideal_stripe = 36.6_f64;
@@ -47,6 +47,17 @@ pub(super) fn append_center_stripes(
             ctx.towered_flag,
             &ring,
         );
+        let p0 = sim_geo::ecef_to_geodetic(ctx.origin_ecef + ctx.fwd * s0);
+        let p1 = sim_geo::ecef_to_geodetic(ctx.origin_ecef + ctx.fwd * s1);
+        append_line_feature(
+            out,
+            first,
+            &format!("cl_ln:{}:{}:{}", ctx.code, ctx.rwy_id, idx),
+            "rwy_center_stripe_line",
+            ctx.dest_flag,
+            ctx.towered_flag,
+            &[[p0.lon_deg(), p0.lat_deg()], [p1.lon_deg(), p1.lat_deg()]],
+        );
     }
 }
 
@@ -66,6 +77,147 @@ pub(super) fn append_side_stripes(out: &mut String, first: &mut bool, ctx: &Runw
             first,
             &format!("side_{tag}:{}:{}", ctx.code, ctx.rwy_id),
             "rwy_side_stripe",
+            ctx.dest_flag,
+            ctx.towered_flag,
+            &ring,
+        );
+        let mid_x = 0.5 * (x0 + x1);
+        let p0 = sim_geo::ecef_to_geodetic(ctx.origin_ecef + ctx.fwd * y0 + ctx.right * mid_x);
+        let p1 = sim_geo::ecef_to_geodetic(ctx.origin_ecef + ctx.fwd * y1 + ctx.right * mid_x);
+        append_line_feature(
+            out,
+            first,
+            &format!("side_ln_{tag}:{}:{}", ctx.code, ctx.rwy_id),
+            "rwy_side_stripe_line",
+            ctx.dest_flag,
+            ctx.towered_flag,
+            &[[p0.lon_deg(), p0.lat_deg()], [p1.lon_deg(), p1.lat_deg()]],
+        );
+    }
+}
+
+pub(super) fn append_displaced_arrows(
+    out: &mut String,
+    first: &mut bool,
+    ctx: &RunwayMarkContext<'_>,
+    end: &EndSpec<'_>,
+) {
+    let scale = (ctx.width_m / 45.0).clamp(0.45, 1.0);
+    let tip_gap = 1.5;
+    let th_len = (13.7 * scale).min((end.disp_m - tip_gap - 2.0).max(5.5));
+    append_transverse_arrowheads(out, first, ctx, end, scale, tip_gap, th_len);
+    append_centerline_lead_arrows(out, first, ctx, end, scale, tip_gap, th_len);
+}
+
+fn append_transverse_arrowheads(
+    out: &mut String,
+    first: &mut bool,
+    ctx: &RunwayMarkContext<'_>,
+    end: &EndSpec<'_>,
+    scale: f64,
+    tip_gap: f64,
+    th_len: f64,
+) {
+    let count: u32 = if ctx.width_m >= 38.0 {
+        4
+    } else if ctx.width_m >= 22.0 {
+        3
+    } else {
+        2
+    };
+    let lat_span = (ctx.half_w * 0.68).max(2.5);
+    let max_hw = if count > 1 {
+        (lat_span * 2.0 / f64::from(count - 1)) * 0.30
+    } else {
+        ctx.half_w * 0.35
+    };
+    let th_hw = (2.3 * scale).min(max_hw).clamp(1.0, 2.4);
+    let arm_w = (1.05 * scale).clamp(0.55, 1.15);
+    for idx in 0..count {
+        let frac = f64::from(idx) / f64::from(count.saturating_sub(1).max(1)) * 2.0 - 1.0;
+        let lat = frac * lat_span;
+        let ring = barbed_arrowhead_ring(
+            end.start_ecef,
+            end.inward_fwd,
+            end.inward_right,
+            (end.disp_m - tip_gap, th_len, lat, th_hw, arm_w),
+        );
+        append_ring_polygon_feature(
+            out,
+            first,
+            &format!("disp_th_{}:{}:{}:{}", end.suffix, ctx.code, ctx.rwy_id, idx),
+            "rwy_disp_arrow",
+            ctx.dest_flag,
+            ctx.towered_flag,
+            &ring,
+        );
+    }
+}
+
+fn append_centerline_lead_arrows(
+    out: &mut String,
+    first: &mut bool,
+    ctx: &RunwayMarkContext<'_>,
+    end: &EndSpec<'_>,
+    scale: f64,
+    tip_gap: f64,
+    th_len: f64,
+) {
+    let head_len = 13.7 * scale;
+    let shaft_len = 24.4 * scale;
+    let arrow_total = head_len + shaft_len;
+    let clearance = 12.0 * scale.max(0.6);
+    let usable_disp = (end.disp_m - tip_gap - th_len - clearance).max(0.0);
+    let head_hw = (2.75 * scale).min(ctx.half_w * 0.35);
+    let shaft_hw = (0.55 * scale).clamp(0.38, 0.65);
+    let arm_w = (1.05 * scale).clamp(0.55, 1.15);
+
+    if usable_disp >= arrow_total {
+        let pitch = 61.0 * scale.max(0.65);
+        let max_arrows = ((usable_disp - arrow_total) / pitch).floor() as u32;
+        let n_arrows = max_arrows.saturating_add(1).min(8);
+        let first_tip = end.disp_m - tip_gap - th_len - clearance;
+        for idx in 0..n_arrows {
+            let tip = first_tip - f64::from(idx) * pitch;
+            if tip - arrow_total < 2.0 {
+                break;
+            }
+            let ring = lead_arrow_ring(
+                end.start_ecef,
+                end.inward_fwd,
+                end.inward_right,
+                (tip, head_len, shaft_len, head_hw, shaft_hw, arm_w),
+            );
+            append_ring_polygon_feature(
+                out,
+                first,
+                &format!("disp_cl_{}:{}:{}:{}", end.suffix, ctx.code, ctx.rwy_id, idx),
+                "rwy_disp_arrow",
+                ctx.dest_flag,
+                ctx.towered_flag,
+                &ring,
+            );
+        }
+    } else if usable_disp >= 10.0 {
+        let fit_scale = (usable_disp / arrow_total).clamp(0.32, 1.0);
+        let ring = lead_arrow_ring(
+            end.start_ecef,
+            end.inward_fwd,
+            end.inward_right,
+            (
+                end.disp_m - tip_gap - th_len - clearance * 0.5,
+                head_len * fit_scale,
+                shaft_len * fit_scale,
+                head_hw,
+                shaft_hw,
+                arm_w * fit_scale.max(0.65),
+            ),
+        );
+        append_ring_polygon_feature(
+            out,
+            first,
+            &format!("disp_cl_{}:{}:{}:0", end.suffix, ctx.code, ctx.rwy_id),
+            "rwy_disp_arrow",
             ctx.dest_flag,
             ctx.towered_flag,
             &ring,
@@ -214,46 +366,58 @@ pub(super) fn strip_offset_ring(
     [p0, pt(s0, r1), pt(s1, r1), pt(s1, r0), p0]
 }
 
-pub(super) fn arrow_triangle_ring(
+fn barbed_arrowhead_ring(
     origin_ecef: DVec3,
     fwd: DVec3,
     right: DVec3,
-    (tip_a, len, center_r, hw): (f64, f64, f64, f64),
-) -> [[f64; 2]; 4] {
+    (tip_a, len, center_r, hw, arm_w): (f64, f64, f64, f64, f64),
+) -> [[f64; 2]; 7] {
     let pt = |along: f64, across: f64| {
         let g = sim_geo::ecef_to_geodetic(origin_ecef + fwd * along + right * across);
         [g.lon_deg(), g.lat_deg()]
     };
+    let hyp = hw.hypot(len);
+    let horiz_cut = (arm_w * hyp / len.max(0.5)).min(hw * 0.78);
+    let vert_drop = (arm_w * hyp / hw.max(0.5)).min(len * 0.72);
     let tip = pt(tip_a, center_r);
     [
         tip,
         pt(tip_a - len, center_r + hw),
+        pt(tip_a - len, center_r + hw - horiz_cut),
+        pt(tip_a - vert_drop, center_r),
+        pt(tip_a - len, center_r - hw + horiz_cut),
         pt(tip_a - len, center_r - hw),
         tip,
     ]
 }
 
-pub(super) fn lead_arrow_ring(
+fn lead_arrow_ring(
     origin_ecef: DVec3,
     fwd: DVec3,
     right: DVec3,
-    (tip_a, head_len, shaft_len, head_hw, shaft_hw): (f64, f64, f64, f64, f64),
-) -> [[f64; 2]; 8] {
+    (tip_a, head_len, shaft_len, head_hw, shaft_hw, arm_w): (f64, f64, f64, f64, f64, f64),
+) -> [[f64; 2]; 10] {
     let pt = |along: f64, across: f64| {
         let g = sim_geo::ecef_to_geodetic(origin_ecef + fwd * along + right * across);
         [g.lon_deg(), g.lat_deg()]
     };
-    let base_head = tip_a - head_len;
-    let tail = base_head - shaft_len;
+    let hyp = head_hw.hypot(head_len);
+    let horiz_cut = (arm_w * hyp / head_len.max(0.5)).min((head_hw - shaft_hw) * 0.78).max(0.15);
+    let vert_drop = (arm_w * hyp / head_hw.max(0.5)).min(head_len * 0.65);
+    let crotch_a = tip_a - vert_drop;
+    let wing_a = tip_a - head_len;
+    let tail_a = wing_a - shaft_len;
     let tip = pt(tip_a, 0.0);
     [
         tip,
-        pt(base_head, head_hw),
-        pt(base_head, shaft_hw),
-        pt(tail, shaft_hw),
-        pt(tail, -shaft_hw),
-        pt(base_head, -shaft_hw),
-        pt(base_head, -head_hw),
+        pt(wing_a, head_hw),
+        pt(wing_a, head_hw - horiz_cut),
+        pt(crotch_a, shaft_hw),
+        pt(tail_a, shaft_hw),
+        pt(tail_a, -shaft_hw),
+        pt(crotch_a, -shaft_hw),
+        pt(wing_a, -head_hw + horiz_cut),
+        pt(wing_a, -head_hw),
         tip,
     ]
 }

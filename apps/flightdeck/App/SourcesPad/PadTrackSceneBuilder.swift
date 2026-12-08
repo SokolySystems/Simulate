@@ -144,16 +144,17 @@ enum PadTrackSceneBuilder {
         }
 
         let adapt = Float(min(max(scaleProfile.adaptiveScale, 0.75), 1.6))
-        let casingTuple = AvionicsColorSystem.background.rgbaTuple(alpha: 0.88)
+        let casingTuple = AvionicsColorSystem.background.rgbaTuple(alpha: 0.94)
         let casingRgba: [Float] = [casingTuple.0, casingTuple.1, casingTuple.2, casingTuple.3]
-        let pastTuple = AvionicsColorSystem.disabled.rgbaTuple(alpha: 0.88)
-        let plannedTuple = AvionicsColorSystem.commanded.rgbaTuple(alpha: 0.96)
-        let activeTuple = AvionicsColorSystem.plan.rgbaTuple(alpha: 0.98)
+        let pastTuple = AvionicsColorSystem.disabled.rgbaTuple(alpha: 0.82)
+        let commandedTuple = AvionicsColorSystem.commanded.rgbaTuple(alpha: 0.96)
+        let activeTuple = AvionicsColorSystem.plan.rgbaTuple(alpha: 1.0)
+        let whiteTuple = AvionicsColorSystem.value.rgbaTuple(alpha: 0.98)
         let pastRgba: [Float] = [pastTuple.0, pastTuple.1, pastTuple.2, pastTuple.3]
-        let plannedRgba: [Float] = [plannedTuple.0, plannedTuple.1, plannedTuple.2, plannedTuple.3]
+        let plannedRgba: [Float] = [whiteTuple.0, whiteTuple.1, whiteTuple.2, whiteTuple.3]
         let activeRgba: [Float] = [activeTuple.0, activeTuple.1, activeTuple.2, activeTuple.3]
-        let whiteTuple = AvionicsColorSystem.value.rgbaTuple(alpha: 0.96)
-        let whiteRgba: [Float] = [whiteTuple.0, whiteTuple.1, whiteTuple.2, whiteTuple.3]
+        let commandedRgba: [Float] = [commandedTuple.0, commandedTuple.1, commandedTuple.2, commandedTuple.3]
+        let whiteRgba: [Float] = plannedRgba
 
         var polylines: [PadTrackScene.PolylineSpec] = []
         var markers: [PadTrackScene.MarkerSpec] = []
@@ -239,23 +240,23 @@ enum PadTrackSceneBuilder {
             switch leg.role {
             case .past:
                 baseColor = pastRgba
-                coreWidth = 2.8 * adapt
+                coreWidth = 2.6 * adapt
                 casingWidth = 4.8 * adapt
                 zOrder = 10
             case .planned:
                 baseColor = plannedRgba
-                coreWidth = 3.6 * adapt
-                casingWidth = 6.0 * adapt
+                coreWidth = 3.8 * adapt
+                casingWidth = 7.0 * adapt
                 zOrder = 20
             case .active:
                 baseColor = activeRgba
-                coreWidth = 4.2 * adapt
-                casingWidth = 6.8 * adapt
+                coreWidth = 4.6 * adapt
+                casingWidth = 7.8 * adapt
                 zOrder = 30
             case .missedApproach:
                 baseColor = plannedRgba
                 coreWidth = 3.4 * adapt
-                casingWidth = 5.8 * adapt
+                casingWidth = 6.4 * adapt
                 dashPx = 10.0 * adapt
                 gapPx = 6.0 * adapt
                 zOrder = 25
@@ -342,10 +343,10 @@ enum PadTrackSceneBuilder {
                     pointCount: 3,
                     altitudeMode: altClampToGround,
                     interpolation: interpGeodesic,
-                    color: plannedRgba,
+                    color: commandedRgba,
                     casingColor: casingRgba,
-                    widthPx: 3.4 * adapt,
-                    casingWidthPx: 5.8 * adapt,
+                    widthPx: 3.6 * adapt,
+                    casingWidthPx: 6.4 * adapt,
                     dashPx: 8.0 * adapt,
                     gapPx: 5.0 * adapt,
                     dashPhasePx: 0.0,
@@ -360,7 +361,7 @@ enum PadTrackSceneBuilder {
                     altitudeMeters: 0.0,
                     altitudeMode: altClampToGround,
                     radiusPx: 6.5 * adapt,
-                    fillColor: plannedRgba,
+                    fillColor: commandedRgba,
                     strokeColor: casingRgba,
                     strokeWidthPx: 2.2 * adapt,
                     outerRingRadiusPx: 11.0 * adapt,
@@ -378,7 +379,7 @@ enum PadTrackSceneBuilder {
             let isPast = flightPlan.waypoints.count >= 2 && idx + 1 < clampedActive && !isActive
             let fill = isActive ? activeRgba : (isPast ? pastRgba : plannedRgba)
             let stroke = isActive ? whiteRgba : casingRgba
-            let radius = Float(isActive ? 6.6 : (isPast ? 4.8 : 5.8)) * adapt
+            let radius = Float(isActive ? 6.8 : (isPast ? 4.8 : 5.8)) * adapt
             let outerRing = (wp.turnType == .flyOver)
                 ? (radius + 4.4 * adapt)
                 : (isActive ? (radius + 3.6 * adapt) : 0.0)
@@ -392,7 +393,7 @@ enum PadTrackSceneBuilder {
                     radiusPx: radius,
                     fillColor: fill,
                     strokeColor: stroke,
-                    strokeWidthPx: 2.1 * adapt,
+                    strokeWidthPx: (isActive ? 2.2 : 2.4) * adapt,
                     outerRingRadiusPx: outerRing,
                     zOrder: isActive ? 55 : 50
                 )

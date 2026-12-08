@@ -56,59 +56,19 @@ extension FlightDeckController {
         plateLibrary.plates(forAirport: airportCode, kind: kind)
     }
 
-    /// Resolves the best available plate for a published procedure (official FAA GeoPDF first, procedural planview fallback second).
-    public func resolvePlateDescriptor(for procedure: CifpProcedureSummary) -> ProcedurePlateDescriptor {
-        if let official = plateLibrary.matchingPlate(for: procedure) {
-            return official
-        }
-        let kind: ProcedurePlateKind = switch procedure.kind {
-        case .approach: .approach
-        case .star: .arrival
-        case .sid: .departure
-        }
-        return ProcedurePlateDescriptor(
-            id: "procedural:\(procedure.airportIdent):\(procedure.procedureIdent)",
-            providerId: ChartProviderRegistry.faaAeroNavId,
-            providerBadge: "Procedural Planview",
-            airportIdent: procedure.airportIdent,
-            kind: kind,
-            title: procedure.humanTitle,
-            pdfName: nil,
-            cifpIdent: procedure.procedureIdent,
-            isOfficialPdf: false,
-            supportsMapOverlay: procedure.kind == .approach
-        )
+    /// Resolves the official downloaded plate for a published procedure (`nil` if no d-TPP/provider plate is downloaded).
+    public func resolvePlateDescriptor(for procedure: CifpProcedureSummary) -> ProcedurePlateDescriptor? {
+        plateLibrary.matchingPlate(for: procedure)
     }
 
-    /// Loads raw PDF bytes for full-screen `PDFKit` viewing (official `d-TPP` PDF or synthesized procedural planview PDF).
+    /// Loads raw PDF bytes for full-screen `PDFKit` viewing from a downloaded plate archive.
     public func loadPlatePdfData(
         for descriptor: ProcedurePlateDescriptor,
-        procedure: CifpProcedureSummary? = nil,
-        runwayTransitionIdent: String? = nil,
-        enrouteOrFeederTransitionIdent: String? = nil
+        procedure _: CifpProcedureSummary? = nil,
+        runwayTransitionIdent _: String? = nil,
+        enrouteOrFeederTransitionIdent _: String? = nil
     ) -> Data? {
-        if let raw = plateLibrary.pdfData(for: descriptor) {
-            return raw
-        }
-        let resolvedProc = procedure ?? availableCifpProcedures(forAirport: descriptor.airportIdent)
-            .first(where: { $0.procedureIdent == descriptor.cifpIdent })
-        guard let proc = resolvedProc,
-              let db = activeCifpDatabase else {
-            return nil
-        }
-        let legs = db.assembleWaypoints(
-            for: proc,
-            runwayTransitionIdent: runwayTransitionIdent,
-            enrouteOrFeederTransitionIdent: enrouteOrFeederTransitionIdent,
-            includeMissedApproach: true
-        )
-        let (aptLat, aptLon) = airportCoordinates(for: proc.airportIdent, fallbackLegs: legs)
-        return GeoPdfPlateRenderer.renderProceduralPdfData(
-            procedure: proc,
-            airportLatDeg: aptLat,
-            airportLonDeg: aptLon,
-            legs: legs
-        )
+        plateLibrary.pdfData(for: descriptor)
     }
 
     /// Georeferences and drapes `descriptor` directly onto the 2D/3D moving map (`ImageSource` overlay).
@@ -120,8 +80,8 @@ extension FlightDeckController {
         enrouteOrFeederTransitionIdent: String? = nil,
         invertColors: Bool? = nil
     ) -> PinnedMapPlate? {
-        guard primaryBody == .earth, descriptor.supportsMapOverlay else {
-            lastPlatePinError = "Map overlay is only available for supported charts on Earth"
+        guard primaryBody == .earth, descriptor.isOfficialPdf, descriptor.supportsMapOverlay else {
+            lastPlatePinError = "Map overlay is only available for downloaded official charts on Earth"
             return nil
         }
 
@@ -132,66 +92,29 @@ extension FlightDeckController {
             suppressPlateInvertRefresh = false
         }
 
-        if let pdfBytes = plateLibrary.pdfData(for: descriptor) {
-            let pdfName = descriptor.pdfName ?? descriptor.id
-            let fallbackReg: GeoPdfRegistration? = if descriptor.kind == .airportDiagram {
-                solveAirportDiagramRegistration(airportCode: descriptor.airportIdent, pdfBytes: pdfBytes)
-            } else {
-                nil
-            }
-            if let rendered = GeoPdfPlateRenderer.renderGeoPdfOverlayPng(
-                pdfData: pdfBytes,
-                cacheKey: "\(descriptor.airportIdent)_\(pdfName)",
-                fallbackRegistration: fallbackReg,
-                invertColors: pinnedPlateInverted
-            ) {
-                let pinned = PinnedMapPlate(
-                    descriptor: descriptor,
-                    pngFileUrl: rendered.pngUrl,
-                    cornersLonLat: rendered.registration.cornersLonLat,
-                    centerLatitudeDeg: rendered.registration.centerLatitudeDeg,
-                    centerLongitudeDeg: rendered.registration.centerLongitudeDeg,
-                    procedure: procedure,
-                    runwayTransitionIdent: runwayTransitionIdent,
-                    enrouteOrFeederTransitionIdent: enrouteOrFeederTransitionIdent
-                )
-                pinnedMapPlate = pinned
-                pinnedPlateVisible = true
-                lastPlatePinError = nil
-                bumpPlateOverlayRevision()
-                return pinned
-            }
+        guard let pdfBytes = plateLibrary.pdfData(for: descriptor) else {
+            lastPlatePinError = "No downloaded d-TPP plate for \(descriptor.airportIdent) \(descriptor.title) — download its volume in Downloads"
+            return nil
         }
 
-        let resolvedProc = procedure ?? availableCifpProcedures(forAirport: descriptor.airportIdent)
-            .first(where: { $0.procedureIdent == descriptor.cifpIdent })
-        guard let proc = resolvedProc,
-              let db = activeCifpDatabase else {
-            if let pdfBytes = plateLibrary.pdfData(for: descriptor),
-               let doc = PDFDocument(data: pdfBytes),
+        let pdfName = descriptor.pdfName ?? descriptor.id
+        let fallbackReg: GeoPdfRegistration? = if descriptor.kind == .airportDiagram {
+            solveAirportDiagramRegistration(airportCode: descriptor.airportIdent, pdfBytes: pdfBytes)
+        } else {
+            nil
+        }
+        guard let rendered = GeoPdfPlateRenderer.renderGeoPdfOverlayPng(
+            pdfData: pdfBytes,
+            cacheKey: "\(descriptor.airportIdent)_\(pdfName)",
+            fallbackRegistration: fallbackReg,
+            invertColors: pinnedPlateInverted
+        ) else {
+            if let doc = PDFDocument(data: pdfBytes),
                (doc.page(at: 0)?.string ?? "").uppercased().contains("NOT TO SCALE") {
                 lastPlatePinError = "\(descriptor.airportIdent) \(descriptor.title) is marked NOT TO SCALE"
             } else {
                 lastPlatePinError = "Unable to georeference \(descriptor.airportIdent) \(descriptor.title) onto map"
             }
-            return nil
-        }
-        let legs = db.assembleWaypoints(
-            for: proc,
-            runwayTransitionIdent: runwayTransitionIdent,
-            enrouteOrFeederTransitionIdent: enrouteOrFeederTransitionIdent,
-            includeMissedApproach: true
-        )
-        let (aptLat, aptLon) = airportCoordinates(for: proc.airportIdent, fallbackLegs: legs)
-        guard let rendered = GeoPdfPlateRenderer.renderProceduralApproachOverlayPng(
-            procedure: proc,
-            airportLatDeg: aptLat,
-            airportLonDeg: aptLon,
-            legs: legs,
-            cacheKey: "\(proc.airportIdent)_\(proc.procedureIdent)_\(enrouteOrFeederTransitionIdent ?? "core")",
-            invertColors: pinnedPlateInverted
-        ) else {
-            lastPlatePinError = "Unable to synthesize overlay for \(descriptor.airportIdent) \(descriptor.title)"
             return nil
         }
 
@@ -201,7 +124,7 @@ extension FlightDeckController {
             cornersLonLat: rendered.registration.cornersLonLat,
             centerLatitudeDeg: rendered.registration.centerLatitudeDeg,
             centerLongitudeDeg: rendered.registration.centerLongitudeDeg,
-            procedure: proc,
+            procedure: procedure,
             runwayTransitionIdent: runwayTransitionIdent,
             enrouteOrFeederTransitionIdent: enrouteOrFeederTransitionIdent
         )
@@ -354,13 +277,7 @@ extension FlightDeckController {
     /// Suppresses any pinned map plate immediately if its backing 28-day AIRAC pack expires or is offloaded.
     func enforcePinnedPlateValidity() {
         guard let current = pinnedMapPlate else { return }
-        if primaryBody != .earth {
-            clearPinnedMapPlate()
-            return
-        }
-        if current.descriptor.isOfficialPdf && !isDtppUsable {
-            clearPinnedMapPlate()
-        } else if !current.descriptor.isOfficialPdf && !isCifpUsable {
+        if primaryBody != .earth || !current.descriptor.isOfficialPdf || plateLibrary.pdfData(for: current.descriptor) == nil {
             clearPinnedMapPlate()
         }
     }
@@ -440,14 +357,20 @@ extension FlightDeckController {
             return CompactFlightPlanSummary(hasRoute: false)
         }
 
-        let count = flightPlanWaypoints.count
-        let clampedActive = min(max(activeWaypointIndex, 0), count - 1)
-        let currentWp = flightPlanWaypoints[clampedActive]
+        let inMissed = (activeWaypointIndex < flightPlanWaypoints.count) && flightPlanWaypoints[activeWaypointIndex].isMissedApproach
+        let primaryOnly = flightPlanWaypoints.prefix(while: { !$0.isMissedApproach })
+        let activeWps: [FlightPlanWaypoint] = (!inMissed && primaryOnly.count >= 2)
+            ? Array(primaryOnly)
+            : flightPlanWaypoints
 
-        let originIdent: String? = (clampedActive > 0) ? flightPlanWaypoints[0].ident : nil
+        let count = activeWps.count
+        let clampedActive = min(max(activeWaypointIndex, 0), count - 1)
+        let currentWp = activeWps[clampedActive]
+
+        let originIdent: String? = (clampedActive > 0) ? activeWps[0].ident : nil
         let hasGapAfterOrigin = clampedActive > 1
-        let nextIdent: String? = (clampedActive + 1 < count) ? flightPlanWaypoints[clampedActive + 1].ident : nil
-        let destinationIdent: String? = (clampedActive + 2 < count) ? flightPlanWaypoints[count - 1].ident : nil
+        let nextIdent: String? = (clampedActive + 1 < count) ? activeWps[clampedActive + 1].ident : nil
+        let destinationIdent: String? = (clampedActive + 2 < count) ? activeWps[count - 1].ident : nil
         let rwyBadge: String? = (primaryBody == .earth && !(destinationRunway ?? "").isEmpty) ? destinationRunway : nil
 
         let r = bodyParameters.renderRadiusMeters
@@ -461,7 +384,7 @@ extension FlightDeckController {
                     radiusMeters: r
                 )
             } else if clampedActive > 0 {
-                let prev = flightPlanWaypoints[clampedActive - 1]
+                let prev = activeWps[clampedActive - 1]
                 return RouteLegMetrics.between(
                     lat1Deg: prev.latitudeDeg,
                     lon1Deg: prev.longitudeDeg,
@@ -476,8 +399,8 @@ extension FlightDeckController {
         var tailMeters = 0.0
         if clampedActive + 1 < count {
             for idx in (clampedActive + 1)..<count {
-                let a = flightPlanWaypoints[idx - 1]
-                let b = flightPlanWaypoints[idx]
+                let a = activeWps[idx - 1]
+                let b = activeWps[idx]
                 tailMeters += RouteLegMetrics.between(
                     lat1Deg: a.latitudeDeg,
                     lon1Deg: a.longitudeDeg,

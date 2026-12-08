@@ -339,6 +339,48 @@ public struct OwnshipSnapshot: Equatable, Sendable {
     public let activeLeg: String
     public let connextRecords: UInt64
     public let gdl90Frames: UInt64
+
+    public init(
+        gnssValid: Bool = true,
+        groundVectorValid: Bool = true,
+        latitudeDeg: Double? = nil,
+        longitudeDeg: Double? = nil,
+        altitudeMslM: Double? = nil,
+        pressureAltitudeFt: Double? = nil,
+        groundSpeedKt: Double? = nil,
+        indicatedAirspeedKt: Double? = nil,
+        verticalSpeedFpm: Double? = nil,
+        magneticHeadingDeg: Double? = nil,
+        trueHeadingDeg: Double? = nil,
+        groundTrackTrueDeg: Double? = nil,
+        pitchDeg: Double? = nil,
+        rollDeg: Double? = nil,
+        aglFt: Double? = nil,
+        callsign: String = "",
+        activeLeg: String = "",
+        connextRecords: UInt64 = 0,
+        gdl90Frames: UInt64 = 0
+    ) {
+        self.gnssValid = gnssValid
+        self.groundVectorValid = groundVectorValid
+        self.latitudeDeg = latitudeDeg
+        self.longitudeDeg = longitudeDeg
+        self.altitudeMslM = altitudeMslM
+        self.pressureAltitudeFt = pressureAltitudeFt
+        self.groundSpeedKt = groundSpeedKt
+        self.indicatedAirspeedKt = indicatedAirspeedKt
+        self.verticalSpeedFpm = verticalSpeedFpm
+        self.magneticHeadingDeg = magneticHeadingDeg
+        self.trueHeadingDeg = trueHeadingDeg
+        self.groundTrackTrueDeg = groundTrackTrueDeg
+        self.pitchDeg = pitchDeg
+        self.rollDeg = rollDeg
+        self.aglFt = aglFt
+        self.callsign = callsign
+        self.activeLeg = activeLeg
+        self.connextRecords = connextRecords
+        self.gdl90Frames = gdl90Frames
+    }
 }
 
 /// 3D airport/landing runway surface and `3°` Highway-in-the-Sky approach gates in local ENU metres.

@@ -401,9 +401,11 @@ public enum FlightPlanReducer {
             case .approach:
                 next.activeApproachProcedure = nil
                 updated.removeAll {
-                    $0.pointKey.hasPrefix("cifp:")
-                        && !$0.airwayOrProcedureTag.hasPrefix("SID ")
-                        && !$0.airwayOrProcedureTag.hasPrefix("STAR ")
+                    $0.isMissedApproach || (
+                        $0.pointKey.hasPrefix("cifp:")
+                            && !$0.airwayOrProcedureTag.hasPrefix("SID ")
+                            && !$0.airwayOrProcedureTag.hasPrefix("STAR ")
+                    )
                 }
             }
             next.directToOrigin = nil

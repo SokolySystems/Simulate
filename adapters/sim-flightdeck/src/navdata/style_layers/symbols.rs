@@ -457,6 +457,7 @@ fn runway_end_label_layer(source_name: &str, source_layer: Option<&str>, adaptiv
             "type": "symbol",
             "source": source_name,
             "minzoom": 12.0,
+            "maxzoom": 14.5,
             "filter": ["==", ["get", "kind"], "iac_runway_end"],
             "layout": {
                 "text-field": ["get", "desig"],
@@ -468,7 +469,12 @@ fn runway_end_label_layer(source_name: &str, source_layer: Option<&str>, adaptiv
                 "text-allow-overlap": true,
                 "text-ignore-placement": true
             },
-            "paint": { "text-color": "#ffffff", "text-halo-color": "#000000", "text-halo-width": 2.0 }
+            "paint": {
+                "text-color": "#ffffff",
+                "text-halo-color": "#000000",
+                "text-halo-width": 2.0,
+                "text-opacity": ["interpolate", ["linear"], ["zoom"], 12.0, 0.95, 13.6, 0.95, 14.3, 0.0]
+            }
         }),
         source_layer,
     )

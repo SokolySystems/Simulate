@@ -280,6 +280,30 @@ public struct DiscoveredSimulatorPanel: Identifiable, Hashable, Sendable, Decoda
     public let clients: Int
     public let lastSeenMs: UInt64
 
+    public init(
+        id: String,
+        address: String,
+        app: String = "Simulate",
+        protocol: String = "simulate-panel-v1",
+        host: String,
+        vehicle: String = "Aircraft",
+        connextPort: UInt16,
+        gdl90Port: UInt16 = 4000,
+        clients: Int = 0,
+        lastSeenMs: UInt64 = 0
+    ) {
+        self.id = id
+        self.address = address
+        self.app = app
+        self.protocol = `protocol`
+        self.host = host
+        self.vehicle = vehicle
+        self.connextPort = connextPort
+        self.gdl90Port = gdl90Port
+        self.clients = clients
+        self.lastSeenMs = lastSeenMs
+    }
+
     enum CodingKeys: String, CodingKey {
         case id
         case address

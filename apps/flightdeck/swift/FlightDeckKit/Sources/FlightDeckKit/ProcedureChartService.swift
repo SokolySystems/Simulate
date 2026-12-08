@@ -195,7 +195,7 @@ public struct ChartProviderRegistry: Equatable, Sendable {
     }
 }
 
-/// Metadata describing an individual terminal procedure plate (official GeoPDF or procedural fallback).
+/// Metadata describing an individual official downloaded terminal procedure plate.
 public struct ProcedurePlateDescriptor: Equatable, Identifiable, Sendable {
     public let id: String
     public let providerId: String
@@ -377,7 +377,11 @@ public final class DtppPlateArchive: Sendable {
         guard !candidates.isEmpty else { return nil }
 
         let code = procedure.procedureIdent.uppercased()
-        if let exact = candidates.first(where: { $0.cifpIdent == code }) {
+        let compactCode = code.replacingOccurrences(of: "-", with: "")
+        if let exact = candidates.first(where: {
+            let candCode = $0.cifpIdent.uppercased()
+            return candCode == code || (!compactCode.isEmpty && candCode.replacingOccurrences(of: "-", with: "") == compactCode)
+        }) {
             return exact
         }
         // Match prefix/stem for numbered SIDs/STARs (e.g. `EWR5` vs `NEWARK FIVE`) or runway suffix.
@@ -388,8 +392,22 @@ public final class DtppPlateArchive: Sendable {
         if let rwy = procedure.associatedRunwayDesignator {
             let rwyToken = "RWY \(rwy)"
             let navPrefix = String(humanUpper.split(separator: " ").first ?? "")
-            if let rwyMatch = candidates.first(where: {
-                $0.title.uppercased().contains(rwyToken) && $0.title.uppercased().contains(navPrefix)
+            // Preserve approach variant letters (`Z` / `Y` / `X`) when present (e.g., `I19-Z` vs `I19-Y`).
+            let variantSuffix: String? = if let dashIdx = code.lastIndex(of: "-") {
+                String(code[code.index(after: dashIdx)...])
+            } else if let last = code.last, last.isLetter, code.dropLast().contains(where: \.isNumber) {
+                String(last)
+            } else {
+                nil
+            }
+            if let rwyMatch = candidates.first(where: { cand in
+                let upperTitle = cand.title.uppercased()
+                guard upperTitle.contains(rwyToken), upperTitle.contains(navPrefix) else { return false }
+                if let variantSuffix, variantSuffix.count == 1 {
+                    let tokens = upperTitle.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+                    return tokens.contains(variantSuffix)
+                }
+                return true
             }) {
                 return rwyMatch
             }

@@ -271,7 +271,8 @@ enum EarthStyleBuilder {
             ?? ["type": "FeatureCollection", "features": []]
         sources["airport_runways"] = [
             "type": "geojson",
-            "maxzoom": 16,
+            "maxzoom": 18,
+            "tolerance": 0.0,
             "buffer": 128,
             "data": rwyObj,
         ]
@@ -1641,14 +1642,74 @@ enum EarthStyleBuilder {
     ) -> [[String: Any]] {
         let darkCasing = AvionicsColorSystem.background.hex
         let activePlan = AvionicsColorSystem.plan.hex
-        let futureColor = onPaperChart ? AvionicsColorSystem.commanded.hex : AvionicsColorSystem.value.hex
+        let futureColor = AvionicsColorSystem.value.hex
         let pastMuted = AvionicsColorSystem.disabled.hex
+        let cautionAmber = AvionicsColorSystem.caution.hex
+        let missedColor = AvionicsColorSystem.value.hex
+        let stepdownCyan = AvionicsColorSystem.commanded.hex
         let coreW = Double(scaleProfile.routeCoreWidth)
         let casingW = Double(scaleProfile.routeCasingWidth)
 
         let overlayMeta: [String: Any] = ["maplibre-rs:terrain-structure": "overlay"]
 
         return [
+            [
+                "id": "flight-plan-corridor-wall",
+                "type": "fill-extrusion",
+                "source": sourceName,
+                "filter": ["==", ["get", "kind"], "corridor_wall"],
+                "paint": [
+                    "fill-extrusion-translucent": true,
+                    "fill-extrusion-vertical-gradient": true,
+                    "fill-extrusion-base": ["get", "base_m"],
+                    "fill-extrusion-height": ["get", "height_m"],
+                    "fill-extrusion-base-datum": "msl",
+                    "fill-extrusion-height-datum": "msl",
+                    "fill-extrusion-color": [
+                        "match", ["get", "corridor_role"],
+                        "stepdown", stepdownCyan,
+                        activePlan,
+                    ],
+                    "fill-extrusion-opacity": 0.30,
+                ],
+            ],
+            [
+                "id": "flight-plan-corridor-post",
+                "type": "fill-extrusion",
+                "source": sourceName,
+                "filter": ["==", ["get", "kind"], "corridor_post"],
+                "paint": [
+                    "fill-extrusion-translucent": true,
+                    "fill-extrusion-base": ["get", "base_m"],
+                    "fill-extrusion-height": ["get", "height_m"],
+                    "fill-extrusion-base-datum": "msl",
+                    "fill-extrusion-height-datum": "msl",
+                    "fill-extrusion-color": [
+                        "match", ["get", "corridor_role"],
+                        "stepdown", stepdownCyan,
+                        activePlan,
+                    ],
+                    "fill-extrusion-opacity": 0.55,
+                ],
+            ],
+            [
+                "id": "flight-plan-corridor-centerline",
+                "type": "line",
+                "source": sourceName,
+                "filter": ["==", ["get", "kind"], "corridor_centerline"],
+                "layout": ["line-join": "round", "line-cap": "round"],
+                "paint": [
+                    "line-elevation": ["get", "elev_m"],
+                    "line-elevation-datum": "msl",
+                    "line-color": [
+                        "match", ["get", "corridor_role"],
+                        "stepdown", stepdownCyan,
+                        activePlan,
+                    ],
+                    "line-width": 4.2,
+                    "line-opacity": 0.95,
+                ],
+            ],
             [
                 "id": "flight-plan-past-casing",
                 "type": "line",
@@ -1728,6 +1789,48 @@ enum EarthStyleBuilder {
                     "line-opacity": 0.98,
                 ],
             ],
+            [
+                "id": "flight-plan-missed-leg",
+                "type": "line",
+                "source": sourceName,
+                "filter": ["==", ["get", "kind"], "missed_leg"],
+                "metadata": overlayMeta,
+                "layout": ["line-join": "round", "line-cap": "butt"],
+                "paint": [
+                    "line-color": missedColor,
+                    "line-dasharray": [5, 4],
+                    "line-width": coreW * 0.72,
+                    "line-opacity": 0.90,
+                ],
+            ],
+            [
+                "id": "flight-plan-preview-leg",
+                "type": "line",
+                "source": sourceName,
+                "filter": ["==", ["get", "kind"], "preview_leg"],
+                "metadata": overlayMeta,
+                "layout": ["line-join": "round", "line-cap": "butt"],
+                "paint": [
+                    "line-color": cautionAmber,
+                    "line-dasharray": [6, 4],
+                    "line-width": coreW * 0.85,
+                    "line-opacity": 0.94,
+                ],
+            ],
+            [
+                "id": "flight-plan-preview-missed-leg",
+                "type": "line",
+                "source": sourceName,
+                "filter": ["==", ["get", "kind"], "preview_missed_leg"],
+                "metadata": overlayMeta,
+                "layout": ["line-join": "round", "line-cap": "butt"],
+                "paint": [
+                    "line-color": missedColor,
+                    "line-dasharray": [4, 4],
+                    "line-width": coreW * 0.65,
+                    "line-opacity": 0.85,
+                ],
+            ],
         ]
     }
 
@@ -1736,10 +1839,26 @@ enum EarthStyleBuilder {
         onPaperChart: Bool,
         scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default
     ) -> [[String: Any]] {
+        let darkCasing = AvionicsColorSystem.background.hex
         let activePlan = AvionicsColorSystem.plan.hex
-        let futureColor = onPaperChart ? AvionicsColorSystem.commanded.hex : AvionicsColorSystem.value.hex
+        let cautionAmber = AvionicsColorSystem.caution.hex
+        let futureColor = AvionicsColorSystem.value.hex
         let adaptive = Double(scaleProfile.adaptiveScale)
         return [
+            [
+                "id": "flight-plan-preview-dot",
+                "type": "circle",
+                "source": sourceName,
+                "filter": ["==", ["get", "kind"], "preview_waypoint"],
+                "paint": [
+                    "circle-radius": 5.0 * adaptive,
+                    "circle-color": cautionAmber,
+                    "circle-stroke-width": 2.0 * adaptive,
+                    "circle-stroke-color": darkCasing,
+                    "circle-pitch-scale": "viewport",
+                    "circle-pitch-alignment": "viewport",
+                ],
+            ],
             [
                 "id": "flight-plan-waypoint-ring",
                 "type": "circle",
@@ -1896,33 +2015,16 @@ enum EarthStyleBuilder {
                     ],
                 ],
                 [
-                    "id": "airport-runway-disp-arrows",
-                    "type": "fill",
+                    "id": "airport-runway-side-stripes-line",
+                    "type": "line",
                     "source": "airport_runways",
-                    "minzoom": 12.8,
-                    "filter": ["==", ["get", "kind"], "rwy_disp_arrow"],
+                    "minzoom": 13.4,
+                    "filter": ["==", ["get", "kind"], "rwy_side_stripe_line"],
+                    "layout": ["line-cap": "butt"],
                     "paint": [
-                        "fill-color": [
-                            "interpolate", ["linear"], ["zoom"],
-                            13.5, "#1e293b",
-                            14.3, "#f8fafc",
-                        ],
-                        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 12.8, 0.0, 13.4, 0.96],
-                    ],
-                ],
-                [
-                    "id": "airport-runway-center-stripes",
-                    "type": "fill",
-                    "source": "airport_runways",
-                    "minzoom": 13.0,
-                    "filter": ["==", ["get", "kind"], "rwy_center_stripe"],
-                    "paint": [
-                        "fill-color": [
-                            "interpolate", ["linear"], ["zoom"],
-                            13.5, "#475569",
-                            14.3, "#f8fafc",
-                        ],
-                        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 13.0, 0.0, 13.6, 0.95],
+                        "line-color": "#f8fafc",
+                        "line-width": ["interpolate", ["linear"], ["zoom"], 13.4, 0.85, 15.2, 1.35, 17.2, 2.4],
+                        "line-opacity": ["interpolate", ["linear"], ["zoom"], 13.4, 0.0, 14.2, 0.92],
                     ],
                 ],
                 [
@@ -1937,6 +2039,36 @@ enum EarthStyleBuilder {
                     ],
                 ],
                 [
+                    "id": "airport-runway-designators",
+                    "type": "fill",
+                    "source": "airport_runways",
+                    "minzoom": 13.0,
+                    "filter": ["==", ["get", "kind"], "rwy_designator"],
+                    "paint": [
+                        "fill-color": [
+                            "interpolate", ["linear"], ["zoom"],
+                            13.5, "#1e293b",
+                            14.3, "#f8fafc",
+                        ],
+                        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 13.0, 0.0, 13.7, 0.98],
+                    ],
+                ],
+                [
+                    "id": "airport-runway-disp-arrows",
+                    "type": "fill",
+                    "source": "airport_runways",
+                    "minzoom": 12.6,
+                    "filter": ["==", ["get", "kind"], "rwy_disp_arrow"],
+                    "paint": [
+                        "fill-color": [
+                            "interpolate", ["linear"], ["zoom"],
+                            13.5, "#1e293b",
+                            14.3, "#f8fafc",
+                        ],
+                        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 12.6, 0.0, 13.3, 0.98],
+                    ],
+                ],
+                [
                     "id": "airport-runway-iac-threshold",
                     "type": "fill",
                     "source": "airport_runways",
@@ -1944,16 +2076,39 @@ enum EarthStyleBuilder {
                     "filter": ["==", ["get", "kind"], "iac_threshold_bar"],
                     "paint": [
                         "fill-color": [
-                            "case",
-                            ["==", ["get", "dest"], 1],
-                            commandedCyan,
-                            [
-                                "interpolate", ["linear"], ["zoom"],
-                                13.5, "#1d4ed8",
-                                14.3, "#ffffff",
-                            ],
+                            "interpolate", ["linear"], ["zoom"],
+                            13.5, ["case", ["==", ["get", "dest"], 1], commandedCyan, "#1d4ed8"],
+                            14.3, ["case", ["==", ["get", "dest"], 1], commandedCyan, "#ffffff"],
                         ],
                         "fill-opacity": 0.98,
+                    ],
+                ],
+                [
+                    "id": "airport-runway-center-stripes",
+                    "type": "fill",
+                    "source": "airport_runways",
+                    "minzoom": 15.6,
+                    "filter": ["==", ["get", "kind"], "rwy_center_stripe"],
+                    "paint": [
+                        "fill-color": "#ffffff",
+                        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 15.6, 0.0, 16.4, 0.98],
+                    ],
+                ],
+                [
+                    "id": "airport-runway-center-stripes-line",
+                    "type": "line",
+                    "source": "airport_runways",
+                    "minzoom": 12.2,
+                    "filter": ["==", ["get", "kind"], "rwy_center_stripe_line"],
+                    "layout": ["line-cap": "butt"],
+                    "paint": [
+                        "line-color": [
+                            "interpolate", ["linear"], ["zoom"],
+                            13.4, "#334155",
+                            14.2, "#ffffff",
+                        ],
+                        "line-width": ["interpolate", ["linear"], ["zoom"], 12.2, 1.3, 14.0, 2.0, 15.5, 2.7, 17.5, 4.0],
+                        "line-opacity": ["interpolate", ["linear"], ["zoom"], 12.2, 0.0, 12.8, 0.98],
                     ],
                 ],
                 [

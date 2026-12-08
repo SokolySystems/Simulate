@@ -114,25 +114,35 @@ extension View {
 
     @ViewBuilder
     func padLiquidGlassCapsule(tint: Color? = nil, interactive: Bool = true) -> some View {
+        let darkFill = PadTheme.background.opacity(0.86)
         if #available(iOS 26.0, *) {
             let base: Glass = if let tint {
                 Glass.regular.tint(tint)
             } else {
-                Glass.regular
+                Glass.regular.tint(PadTheme.background.opacity(0.76))
             }
-            self.glassEffect(interactive ? base.interactive() : base, in: .capsule)
+            self
+                .background(darkFill, in: Capsule())
+                .glassEffect(interactive ? base.interactive() : base, in: .capsule)
+                .overlay(
+                    Capsule()
+                        .strokeBorder(PadTheme.separator.opacity(0.9), lineWidth: 0.75)
+                )
+                .environment(\.colorScheme, .dark)
         } else {
             self
-                .background(.regularMaterial, in: Capsule())
+                .background(darkFill, in: Capsule())
+                .background(.ultraThinMaterial, in: Capsule())
                 .overlay {
                     if let tint {
-                        Capsule().fill(tint.opacity(0.14))
+                        Capsule().fill(tint.opacity(0.20))
                     }
                 }
                 .overlay(
                     Capsule()
-                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.6)
+                        .strokeBorder(PadTheme.separator, lineWidth: 0.75)
                 )
+                .environment(\.colorScheme, .dark)
         }
     }
 
@@ -159,10 +169,16 @@ extension View {
             self
                 .buttonStyle(.glass)
                 .buttonBorderShape(.capsule)
+                .background(PadTheme.background.opacity(0.86), in: Capsule())
+                .overlay(Capsule().strokeBorder(PadTheme.separator.opacity(0.9), lineWidth: 0.75))
+                .environment(\.colorScheme, .dark)
         } else {
             self
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
+                .background(PadTheme.background.opacity(0.88), in: Capsule())
+                .overlay(Capsule().strokeBorder(PadTheme.separator.opacity(0.9), lineWidth: 0.75))
+                .environment(\.colorScheme, .dark)
         }
     }
 
@@ -195,43 +211,61 @@ extension View {
     }
 
     func padSheetSectionSurface(cornerRadius: CGFloat = 16) -> some View {
-        self.background(
-            .quaternary.opacity(0.45),
-            in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        )
+        self
+            .background(
+                PadTheme.surface.opacity(0.96),
+                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(PadTheme.separator.opacity(0.9), lineWidth: 1)
+            )
     }
 
     func padInteractiveFplSheetPresentation() -> some View {
         self
             .presentationDetents([.height(400), .large])
             .presentationBackgroundInteraction(.enabled(upThrough: .height(400)))
+            .presentationBackground(PadTheme.background.opacity(0.95))
             .presentationDragIndicator(.visible)
+            .preferredColorScheme(.dark)
     }
 }
 
-/// Apple HIG + Pilotage semantic color system for iPad FPL bar, sheet, chips, and hold cards.
+/// Unified FAA Human-Factors & `Sokoly` semantic color system for iPad FPL bar, sheet, chips, and hold cards.
 enum PadFplPalette {
-    static let activeLeg = Color.pink
-    static let uiActiveLeg = UIColor.systemPink
+    /// Active GPS `TO` waypoint & active leg (FAA Avionics Magenta `#E850E8`).
+    static let activeLeg = PadTheme.plan
+    static let uiActiveLeg = PadTheme.uiPlan
 
-    static let plannedRoute = Color.blue
-    static let uiPlannedRoute = UIColor.systemBlue
+    /// Operator-selected / commanded / armed route & airport identity token (FAA Cyan `#00FFFF`).
+    static let plannedRoute = PadTheme.commanded
+    static let uiPlannedRoute = PadTheme.uiCommanded
 
-    static let waypoint = Color.purple
-    static let uiWaypoint = UIColor.systemPurple
+    /// Nominal planned enroute / terminal fixes & waypoints (Quiet Dark Cockpit White `#ECF0F3`).
+    static let waypoint = PadTheme.value
+    static let uiWaypoint = PadTheme.uiValue
 
-    static let pastLeg = Color.orange
-    static let uiPastLeg = UIColor.systemOrange
+    /// Sequenced / passed legs & waypoints (Muted Slate `#68707C` — never Amber/Orange).
+    static let pastLeg = PadTheme.disabled
+    static let uiPastLeg = PadTheme.uiDisabled
 
-    static let confirmed = Color.green
-    static let uiConfirmed = UIColor.systemGreen
+    /// Caution / degraded / waiting status, tailwind/procedure advisory (FAA Amber `#FFB020`).
+    static let caution = PadTheme.caution
+    static let uiCaution = PadTheme.uiCaution
 
-    static let destructive = Color.red
-    static let uiDestructive = UIColor.systemRed
+    /// Confirmed mode / live link / assigned constraint (FAA Green `#48CE88`).
+    static let confirmed = PadTheme.active
+    static let uiConfirmed = PadTheme.uiActive
 
-    static let surfaceWell = Color(uiColor: .quaternarySystemFill)
-    static let uiSurfaceWell = UIColor.quaternarySystemFill
-    static let uiTertiaryWell = UIColor.tertiarySystemFill
+    /// Warning / invalid navdata / destructive action (FAA Red `#FF453A`).
+    static let destructive = PadTheme.warning
+    static let uiDestructive = PadTheme.uiWarning
+
+    /// High-contrast dark cockpit input well & recessed control surface (`#262B33` / `#16191F`).
+    static let surfaceWell = PadTheme.control
+    static let uiSurfaceWell = PadTheme.uiControl
+    static let uiTertiaryWell = PadTheme.uiSurface
 }
 
 /// Hosts grouped Liquid Glass controls on iOS 26+ while rendering cleanly on earlier iPadOS versions.

@@ -350,6 +350,8 @@ public struct FlightPlanWaypoint: Equatable, Identifiable, Sendable {
     public var turnDirection: WaypointTurnDirection
     /// Concise procedure fix role (`"IAF"`, `"FAF"`, `"MAPt"`, `"VTF"`).
     public var procedureRoleTag: String
+    /// Whether this leg belongs to the missed-approach segment (`after` destination airport).
+    public var isMissedApproach: Bool
 
     public var effectiveAltitudeDisplayTag: String {
         let label = altitudeConstraint.conciseLabel
@@ -397,7 +399,8 @@ public struct FlightPlanWaypoint: Equatable, Identifiable, Sendable {
         altitudeConstraint: WaypointAltitudeConstraint = .none,
         turnType: WaypointTurnType = .flyBy,
         turnDirection: WaypointTurnDirection = .auto,
-        procedureRoleTag: String = ""
+        procedureRoleTag: String = "",
+        isMissedApproach: Bool = false
     ) {
         self.id = id
         self.pointKey = pointKey ?? "\(kind.rawValue):\(ident)"
@@ -415,6 +418,7 @@ public struct FlightPlanWaypoint: Equatable, Identifiable, Sendable {
         self.turnType = turnType
         self.turnDirection = turnDirection
         self.procedureRoleTag = procedureRoleTag
+        self.isMissedApproach = isMissedApproach
     }
 
     public init(
@@ -425,7 +429,8 @@ public struct FlightPlanWaypoint: Equatable, Identifiable, Sendable {
         altitudeConstraint: WaypointAltitudeConstraint = .none,
         turnType: WaypointTurnType = .flyBy,
         turnDirection: WaypointTurnDirection = .auto,
-        procedureRoleTag: String = ""
+        procedureRoleTag: String = "",
+        isMissedApproach: Bool = false
     ) {
         self.id = id
         self.pointKey = point.key
@@ -443,6 +448,7 @@ public struct FlightPlanWaypoint: Equatable, Identifiable, Sendable {
         self.turnType = turnType
         self.turnDirection = turnDirection
         self.procedureRoleTag = procedureRoleTag
+        self.isMissedApproach = isMissedApproach
     }
 }
 
@@ -723,5 +729,157 @@ public struct FlightPlanUndoSnapshot: Equatable, Sendable {
         self.activeDepartureProcedure = activeDepartureProcedure
         self.activeArrivalProcedure = activeArrivalProcedure
         self.activeApproachProcedure = activeApproachProcedure
+    }
+}
+
+/// Non-destructive procedure preview rendered on the map & profile strip before committing to FPL.
+public struct ProcedurePreviewState: Equatable, Sendable {
+    public let procedure: CifpProcedureSummary
+    public let runwayTransitionIdent: String?
+    public let enrouteOrFeederTransitionIdent: String?
+    public let includeMissedApproach: Bool
+    public let primaryWaypoints: [FlightPlanWaypoint]
+    public let missedWaypoints: [FlightPlanWaypoint]
+
+    public init(
+        procedure: CifpProcedureSummary,
+        runwayTransitionIdent: String?,
+        enrouteOrFeederTransitionIdent: String?,
+        includeMissedApproach: Bool,
+        primaryWaypoints: [FlightPlanWaypoint],
+        missedWaypoints: [FlightPlanWaypoint]
+    ) {
+        self.procedure = procedure
+        self.runwayTransitionIdent = runwayTransitionIdent
+        self.enrouteOrFeederTransitionIdent = enrouteOrFeederTransitionIdent
+        self.includeMissedApproach = includeMissedApproach
+        self.primaryWaypoints = primaryWaypoints
+        self.missedWaypoints = missedWaypoints
+    }
+}
+
+/// Vertical guidance visualization mode comparing precision continuous glidepath against step-down MDA.
+public enum ApproachVerticalGuidanceMode: String, CaseIterable, Identifiable, Sendable {
+    case precisionGlideslope = "ILS / LPV (GS)"
+    case nonPrecisionStepdown = "LOC / LNAV (Step-down)"
+
+    public var id: String { rawValue }
+
+    public var shortLabel: String {
+        switch self {
+        case .precisionGlideslope: "GS 3.0°"
+        case .nonPrecisionStepdown: "STEP / VDP"
+        }
+    }
+}
+
+/// Sampled DEM terrain height along the active along-track corridor.
+public struct VerticalProfileTerrainSample: Equatable, Sendable {
+    public let distanceNm: Double
+    public let elevationFt: Double
+
+    public init(distanceNm: Double, elevationFt: Double) {
+        self.distanceNm = distanceNm
+        self.elevationFt = elevationFt
+    }
+}
+
+/// Single fix point projected onto the along-track 2D vertical profile strip.
+public struct VerticalProfileFixPoint: Equatable, Identifiable, Sendable {
+    public let id: String
+    public let ident: String
+    public let distanceNm: Double
+    public let latitudeDeg: Double
+    public let longitudeDeg: Double
+    public let minAltitudeFt: Double?
+    public let maxAltitudeFt: Double?
+    public let glidepathAltitudeFt: Double?
+    public let stepdownAltitudeFt: Double?
+    public let constraintLabel: String
+    public let isIaf: Bool
+    public let isFaf: Bool
+    public let isMapt: Bool
+    public let isMissed: Bool
+    public let isActive: Bool
+
+    public init(
+        id: String,
+        ident: String,
+        distanceNm: Double,
+        latitudeDeg: Double,
+        longitudeDeg: Double,
+        minAltitudeFt: Double?,
+        maxAltitudeFt: Double?,
+        glidepathAltitudeFt: Double?,
+        stepdownAltitudeFt: Double?,
+        constraintLabel: String,
+        isIaf: Bool,
+        isFaf: Bool,
+        isMapt: Bool,
+        isMissed: Bool,
+        isActive: Bool
+    ) {
+        self.id = id
+        self.ident = ident
+        self.distanceNm = distanceNm
+        self.latitudeDeg = latitudeDeg
+        self.longitudeDeg = longitudeDeg
+        self.minAltitudeFt = minAltitudeFt
+        self.maxAltitudeFt = maxAltitudeFt
+        self.glidepathAltitudeFt = glidepathAltitudeFt
+        self.stepdownAltitudeFt = stepdownAltitudeFt
+        self.constraintLabel = constraintLabel
+        self.isIaf = isIaf
+        self.isFaf = isFaf
+        self.isMapt = isMapt
+        self.isMissed = isMissed
+        self.isActive = isActive
+    }
+}
+
+/// Complete vertical profile snapshot shared between `FlightDeckController`, `MaplibreMetalView`, and `PadVerticalProfileStrip`.
+public struct VerticalProfileSnapshot: Equatable, Sendable {
+    public let title: String
+    public let totalDistanceNm: Double
+    public let minChartFt: Double
+    public let maxChartFt: Double
+    public let fixes: [VerticalProfileFixPoint]
+    public let terrainSamples: [VerticalProfileTerrainSample]
+    public let ownshipDistanceNm: Double?
+    public let ownshipAltitudeFt: Double?
+    public let vdpDistanceNm: Double?
+    public let decisionAltitudeFt: Double?
+    public let minimumDescentAltitudeFt: Double?
+    public let guidanceMode: ApproachVerticalGuidanceMode
+    public let isPreview: Bool
+
+    public init(
+        title: String,
+        totalDistanceNm: Double,
+        minChartFt: Double,
+        maxChartFt: Double,
+        fixes: [VerticalProfileFixPoint],
+        terrainSamples: [VerticalProfileTerrainSample],
+        ownshipDistanceNm: Double?,
+        ownshipAltitudeFt: Double?,
+        vdpDistanceNm: Double?,
+        decisionAltitudeFt: Double?,
+        minimumDescentAltitudeFt: Double?,
+        guidanceMode: ApproachVerticalGuidanceMode,
+        isPreview: Bool
+    ) {
+        self.title = title
+        self.totalDistanceNm = totalDistanceNm
+        self.minChartFt = minChartFt
+        self.maxChartFt = maxChartFt
+        self.fixes = fixes
+        self.terrainSamples = terrainSamples
+        self.ownshipDistanceNm = ownshipDistanceNm
+        self.ownshipAltitudeFt = ownshipAltitudeFt
+        self.vdpDistanceNm = vdpDistanceNm
+        self.decisionAltitudeFt = decisionAltitudeFt
+        self.minimumDescentAltitudeFt = minimumDescentAltitudeFt
+        self.guidanceMode = guidanceMode
+        self.isPreview = isPreview
     }
 }

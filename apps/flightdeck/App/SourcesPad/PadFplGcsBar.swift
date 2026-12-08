@@ -109,7 +109,7 @@ struct PadBottomFplGcsBar: View {
                             .foregroundStyle(summary.hasSequencedGapAfterOrigin ? Color.secondary : PadFplPalette.activeLeg)
                     }
 
-                    // Active GPS `TO` waypoint in Pilotage Pink (translucent capsule, zero hard stroke).
+                    // Active GPS `TO` waypoint in vivid FAA Avionics Magenta with crisp white ink.
                     HStack(spacing: 3) {
                         if summary.originIdent == nil || summary.hasSequencedGapAfterOrigin {
                             Text("▸")
@@ -118,10 +118,11 @@ struct PadBottomFplGcsBar: View {
                         Text(current)
                             .font(.system(size: 12, weight: .heavy, design: .monospaced))
                     }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(PadFplPalette.activeLeg.opacity(0.18), in: Capsule())
-                    .foregroundStyle(PadFplPalette.activeLeg)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2.5)
+                    .background(Color(.sRGB, red: 0.72, green: 0.12, blue: 0.74, opacity: 1.0), in: Capsule())
+                    .overlay(Capsule().strokeBorder(PadFplPalette.activeLeg, lineWidth: 1))
+                    .foregroundStyle(.white)
 
                     if let next = summary.nextIdent {
                         Text("→")
@@ -129,7 +130,7 @@ struct PadBottomFplGcsBar: View {
                             .foregroundStyle(.secondary)
                         Text(next)
                             .font(.system(size: 12, weight: .bold, design: .monospaced))
-                            .foregroundStyle(PadFplPalette.plannedRoute)
+                            .foregroundStyle(PadTheme.value)
                     }
 
                     if let dest = summary.destinationIdent {
@@ -138,15 +139,16 @@ struct PadBottomFplGcsBar: View {
                             .foregroundStyle(.secondary)
                         Text(dest)
                             .font(.system(size: 12, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(PadTheme.value)
                     }
 
                     if let rwy = summary.runwayBadge {
                         Text("RW\(rwy)")
                             .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                            .padding(.horizontal, 5)
+                            .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(PadFplPalette.plannedRoute.opacity(0.16), in: Capsule())
+                            .background(PadTheme.control, in: Capsule())
+                            .overlay(Capsule().strokeBorder(PadFplPalette.plannedRoute.opacity(0.65), lineWidth: 0.8))
                             .foregroundStyle(PadFplPalette.plannedRoute)
                     }
                 }
@@ -304,7 +306,7 @@ struct PadBottomFplGcsBar: View {
             return PadFplPalette.confirmed
         }
         switch controller.gcsState.receiverFamily {
-        case .wifiGdl90, .usbAdsBStub, .sokolyGcsTcp: return PadFplPalette.pastLeg
+        case .wifiGdl90, .usbAdsBStub, .sokolyGcsTcp: return PadFplPalette.caution
         case .simulationBench: return .secondary
         }
     }
@@ -350,7 +352,7 @@ struct PadBottomFplGcsBar: View {
     private var gcsAuthorityColor: Color {
         if controller.isPreviewingTrack { return PadFplPalette.plannedRoute }
         if controller.gcsState.canActuate(isKmlPreview: false) {
-            return controller.gcsState.armTelegraphArmed ? PadFplPalette.pastLeg : PadFplPalette.confirmed
+            return controller.gcsState.armTelegraphArmed ? PadFplPalette.caution : PadFplPalette.confirmed
         }
         return .secondary
     }
@@ -358,7 +360,7 @@ struct PadBottomFplGcsBar: View {
     private var gcsAuthorityBackground: Color {
         if controller.isPreviewingTrack { return PadFplPalette.plannedRoute.opacity(0.18) }
         if controller.gcsState.canActuate(isKmlPreview: false) {
-            return (controller.gcsState.armTelegraphArmed ? PadFplPalette.pastLeg : PadFplPalette.confirmed).opacity(0.18)
+            return (controller.gcsState.armTelegraphArmed ? PadFplPalette.caution : PadFplPalette.confirmed).opacity(0.20)
         }
         return PadFplPalette.surfaceWell
     }
@@ -742,9 +744,13 @@ struct PadFplAndGcsSheet: View {
                 .padding(.vertical, 7)
                 .background(
                     isActive
-                        ? PadFplPalette.activeLeg.opacity(0.14)
-                        : Color(uiColor: .quaternarySystemFill).opacity(0.45),
+                        ? Color(.sRGB, red: 0.28, green: 0.08, blue: 0.30, opacity: 0.72)
+                        : PadTheme.control.opacity(0.55),
                     in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(isActive ? PadFplPalette.activeLeg.opacity(0.75) : .clear, lineWidth: 1)
                 )
             }
         }
@@ -813,6 +819,30 @@ struct PadFplAndGcsSheet: View {
                         if !bm.routeCodes.isEmpty {
                             controller.setFlightPlanCodes(bm.routeCodes)
                         }
+                        if bm.id == "kjac_ils_z_19" {
+                            let approaches = controller.availableCifpProcedures(forAirport: "KJAC", kind: .approach)
+                            if let ilsz = approaches.first(where: {
+                                $0.procedureIdent == "I19-Z" || $0.procedureIdent == "I19Z" || $0.humanTitle.contains("ILS Z")
+                            }) {
+                                let via = ilsz.enrouteOrFeederTransitions.first(where: { $0.ident == "MOSSS" })?.ident
+                                    ?? ilsz.enrouteOrFeederTransitions.first(where: { $0.ident == "TOCUD" })?.ident
+                                    ?? ilsz.enrouteOrFeederTransitions.first?.ident
+                                _ = controller.applyCifpProcedure(
+                                    ilsz,
+                                    enrouteOrFeederTransitionIdent: via,
+                                    includeMissedApproach: true
+                                )
+                                if let plateDesc = controller.resolvePlateDescriptor(for: ilsz) {
+                                    _ = controller.pinPlateToMap(
+                                        plateDesc,
+                                        procedure: ilsz,
+                                        enrouteOrFeederTransitionIdent: via
+                                    )
+                                } else {
+                                    controller.clearPinnedMapPlate()
+                                }
+                            }
+                        }
                         orbit = bm.state
                         primaryMode = .map
                     } label: {
@@ -876,7 +906,7 @@ struct PadFplAndGcsSheet: View {
                 Toggle("ARM Telegraph", isOn: $controller.gcsState.armTelegraphArmed)
                     .disabled(!canActuate)
                     .font(.caption.weight(.semibold))
-                    .tint(PadFplPalette.pastLeg)
+                    .tint(PadFplPalette.caution)
             }
 
             HStack(spacing: 8) {
@@ -895,7 +925,7 @@ struct PadFplAndGcsSheet: View {
 
             Text(gateNote ?? controller.gcsState.lastCommandNote)
                 .font(.caption2.monospaced())
-                .foregroundStyle(gateNote != nil ? PadFplPalette.pastLeg : .secondary)
+                .foregroundStyle(gateNote != nil ? PadFplPalette.caution : .secondary)
         }
         .padding(12)
         .padSheetSectionSurface(cornerRadius: 16)

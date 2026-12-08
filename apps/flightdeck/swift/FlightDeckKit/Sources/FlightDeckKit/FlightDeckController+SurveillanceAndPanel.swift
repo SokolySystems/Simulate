@@ -414,7 +414,8 @@ extension FlightDeckController {
         mode: PanelFlightPlanTransferMode? = nil
     ) -> (fpnBody: String, note: String) {
         let chosenMode = mode ?? panelTransferMode
-        let wps = flightPlanWaypoints
+        let primaryOnly = flightPlanWaypoints.prefix(while: { !$0.isMissedApproach })
+        let wps = primaryOnly.count >= 2 ? Array(primaryOnly) : flightPlanWaypoints
         guard !wps.isEmpty else { return ("", "Empty route") }
 
         let hasLoadedProc = (activeDepartureProcedure != nil || activeArrivalProcedure != nil || activeApproachProcedure != nil)
@@ -519,13 +520,15 @@ extension FlightDeckController {
         let jsonData: Data?
         let transferNote: String
 
+        let primaryOnly = flightPlanWaypoints.prefix(while: { !$0.isMissedApproach })
+        let exportWps = primaryOnly.count >= 2 ? Array(primaryOnly) : flightPlanWaypoints
         if chosenMode == .garminGfpProcedures, hasLoadedProc {
             let gfp = buildGarminGfpFpnString(mode: .garminGfpProcedures)
             transferNote = gfp.note
             jsonData = try? JSONSerialization.data(withJSONObject: ["fpn_body": gfp.fpnBody])
         } else {
             transferNote = chosenMode == .garminGfpProcedures ? "Fixes Only (:F:) · no procedures loaded" : "Fixes Only (:F:)"
-            let payloadArray: [[String: Any]] = flightPlanWaypoints.map { wp in
+            let payloadArray: [[String: Any]] = exportWps.map { wp in
                 [
                     "ident": wp.ident,
                     "lat": wp.latitudeDeg,
@@ -553,10 +556,10 @@ extension FlightDeckController {
             panelSyncNote = "Unable to encode FPN/RI packet for current route."
             return []
         }
-        let hasLocalAltOrTurn = flightPlanWaypoints.contains {
+        let hasLocalAltOrTurn = exportWps.contains {
             $0.altitudeConstraint.isAssigned || $0.turnType != .flyBy || $0.turnDirection != .auto
         }
-        for wp in flightPlanWaypoints {
+        for wp in exportWps {
             recordPanelWaypointMetadata(wp)
         }
         let hasCachedSpec = hasLocalAltOrTurn
@@ -564,13 +567,13 @@ extension FlightDeckController {
 
         lastAutoSyncedPanelSignature = ""
         pendingPanelSendEchoUntilMediaTime = CACurrentMediaTime() + 14.0
-        pendingPanelSendSentCoords = flightPlanWaypoints.map { ($0.latitudeDeg, $0.longitudeDeg) }
+        pendingPanelSendSentCoords = exportWps.map { ($0.latitudeDeg, $0.longitudeDeg) }
         dispatchConnextWrites(writes)
         schedulePostSendPanelPollIfConnected()
         refreshPanelAndSurveillanceStatus()
         if isGarminAccessoryConnected || isConnextConnected {
             if panelStatus.panelAuthenticated {
-                panelSyncNote = "Sent \(flightPlanWaypoints.count) wpts (\(transferNote)\(specCaveat)) — awaiting panel confirm"
+                panelSyncNote = "Sent \(exportWps.count) wpts (\(transferNote)\(specCaveat)) — awaiting panel confirm"
             } else {
                 panelSyncNote = "Sent FPN/RI (\(transferNote)) but panel CXP auth incomplete (\(panelStatus.panelPhase)) — reconnect"
             }
