@@ -588,6 +588,8 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var lastSkyHasAeroChart: Bool?
         private var needsInitialStarUpload: Bool = true
         private var lastQuantizedSkyKey: QuantizedSkyKey?
+        private var appliedSvsPresentationKey: SvsPresentationKey?
+        private var lastSvsRampUpdateMediaTime: CFTimeInterval = -100.0
         private var cachedCenterElevationMeters: Double = 0.0
         private var lastTrackSceneInputsKey: TrackSceneInputsKey?
         private var lastUploadedTrackScene: PadTrackScene?
@@ -637,6 +639,18 @@ struct MaplibreMetalView: UIViewRepresentable {
             let moonZ: Int
             let nightBrightnessStep: Int
             let atmosphere: Bool
+        }
+
+        private struct SvsPresentationKey: Equatable {
+            let svsTerrainActive: Bool
+            let svsTerrainMode: SvsTerrainColorMode
+            let quantizedAltM: Double
+            let groundInhibited: Bool
+            let aeroChart: EarthAeroChart
+            let chartOpacity: Double
+            let vfrTerminalActive: Bool
+            let plateVisible: Bool
+            let plateOpacity: Double
         }
 
         private struct QuantizedTrafficKey: Equatable {
@@ -1865,7 +1879,9 @@ struct MaplibreMetalView: UIViewRepresentable {
             guard let mapPtr else { return }
             syncAvailableMemoryIfNeeded(mapPtr: mapPtr, nowMedia: nowMedia)
 
-            let hasAero = parent.controller.celestialBody.isEarthWgs84
+            let svsTerrainActiveNow = isSvsTerrainActive(layers: configuredLayers ?? parent.layers)
+            let hasAero = !svsTerrainActiveNow
+                && parent.controller.celestialBody.isEarthWgs84
                 && EarthStyleBuilder.hasValidAeroChart(
                     config: parent.layers,
                     resolvedPacks: cachedPackSet,
@@ -1893,6 +1909,15 @@ struct MaplibreMetalView: UIViewRepresentable {
             var activeFrame = frame
 
             var mapNeedsRender = false
+            syncSvsPresentationIfNeeded(
+                mapPtr: mapPtr,
+                desiredBody: parent.controller.celestialBody,
+                layers: configuredLayers ?? parent.layers,
+                packs: configuredPackSet,
+                ownship: frame?.ownship,
+                nowMedia: nowMedia,
+                force: false
+            )
             switch parent.primaryMode {
             case .map:
                 parent.controller.setCameraViewPose(active: false)
@@ -2795,6 +2820,163 @@ struct MaplibreMetalView: UIViewRepresentable {
             }
         }
 
+        private func isSvsTerrainActive(layers: PadLayerConfiguration) -> Bool {
+            parent.controller.celestialBody.isEarthWgs84
+                && parent.primaryMode == .svs
+                && layers.svsTerrainMode != .mapChart
+        }
+
+        private func setLayerVisibility(
+            mapPtr: OpaquePointer,
+            layerId: String,
+            visible: Bool
+        ) {
+            let valJson = visible ? "\"visible\"" : "\"none\""
+            layerId.withCString { layerCStr in
+                "visibility".withCString { propCStr in
+                    valJson.withCString { valCStr in
+                        _ = maplibre_visionos_set_layout_property(mapPtr, layerCStr, propCStr, valCStr)
+                    }
+                }
+            }
+        }
+
+        private func syncSvsPresentationIfNeeded(
+            mapPtr: OpaquePointer,
+            desiredBody: CelestialBody,
+            layers: PadLayerConfiguration,
+            packs: ResolvedAeroPackSet?,
+            ownship: OwnshipSnapshot?,
+            nowMedia: CFTimeInterval,
+            force: Bool
+        ) {
+            guard desiredBody.isEarthWgs84 else {
+                appliedSvsPresentationKey = nil
+                return
+            }
+            let svsTerrainActive = (parent.primaryMode == .svs && layers.svsTerrainMode != .mapChart)
+            let rawAltM = ownship?.altitudeMslM ?? 914.4
+            let ownDemM: Double? = {
+                guard let own = ownship,
+                      let lat = own.latitudeDeg,
+                      let lon = own.longitudeDeg else {
+                    return nil
+                }
+                let raw = maplibre_visionos_terrain_elevation(mapPtr, lat, lon)
+                return (raw.isFinite && raw > -500.0 && raw < 9_000.0) ? Double(raw) : nil
+            }()
+            let qAltM = SvsTerrainColorRamp.quantizedAltitudeM(rawAltM)
+            let groundInhibited = SvsTerrainColorRamp.isGroundInhibited(
+                ownshipAltitudeMslM: rawAltM,
+                ownshipGroundElevationM: ownDemM
+            )
+            let pinnedPlate = parent.controller.pinnedMapPlate
+            let plateVisible = (pinnedPlate != nil && parent.controller.pinnedPlateVisible)
+            let key = SvsPresentationKey(
+                svsTerrainActive: svsTerrainActive,
+                svsTerrainMode: layers.svsTerrainMode,
+                quantizedAltM: svsTerrainActive ? qAltM : -1.0,
+                groundInhibited: svsTerrainActive ? groundInhibited : false,
+                aeroChart: layers.aeroChart,
+                chartOpacity: layers.chartOpacity,
+                vfrTerminalActive: vfrTerminalActive,
+                plateVisible: plateVisible,
+                plateOpacity: parent.controller.pinnedPlateOpacity
+            )
+            if !force, key == appliedSvsPresentationKey {
+                return
+            }
+
+            let activeChanged = force
+                || (appliedSvsPresentationKey?.svsTerrainActive != key.svsTerrainActive)
+            let modeChanged = force
+                || (appliedSvsPresentationKey?.svsTerrainMode != key.svsTerrainMode)
+            let rampChanged = activeChanged
+                || modeChanged
+                || (appliedSvsPresentationKey?.quantizedAltM != key.quantizedAltM)
+                || (appliedSvsPresentationKey?.groundInhibited != key.groundInhibited)
+
+            if activeChanged {
+                for id in [
+                    EarthStyleBuilder.svsTerrainReliefLayerId,
+                    EarthStyleBuilder.svsTerrainHillshadeLayerId,
+                    EarthStyleBuilder.svsWaterLayerId,
+                    EarthStyleBuilder.svsWaterwayLayerId,
+                ] {
+                    setLayerVisibility(mapPtr: mapPtr, layerId: id, visible: svsTerrainActive)
+                }
+                setLayerVisibility(mapPtr: mapPtr, layerId: "hills", visible: !svsTerrainActive)
+
+                let resolvedPacks = packs ?? currentResolvedPacks()
+                let chartIds = EarthStyleBuilder.chartLayerIds(
+                    for: loadedChartOnMap,
+                    resolvedPacks: resolvedPacks,
+                    hasDrapedSectional: configuredDrapeSectionalManifestUrl != nil
+                )
+                let restoredOpacity = (layers.aeroChart == .none)
+                    ? 0.0
+                    : min(max(layers.chartOpacity, 0.25), 1.0)
+                if svsTerrainActive {
+                    for layerId in chartIds {
+                        layerId.withCString { layerCStr in
+                            _ = maplibre_visionos_set_layer_opacity(mapPtr, layerCStr, 0.0)
+                        }
+                    }
+                    EarthStyleBuilder.nativeSectionalLayerId.withCString { layerCStr in
+                        _ = maplibre_visionos_set_chartpack_opacity(mapPtr, layerCStr, 0.0)
+                    }
+                    appliedVfrTerminalOpacity = 0.0
+                    "procedure-plate-layer".withCString { layerCStr in
+                        _ = maplibre_visionos_set_layer_opacity(mapPtr, layerCStr, 0.0)
+                    }
+                } else {
+                    for layerId in chartIds where layerId != "vfr-terminal-drape" {
+                        layerId.withCString { layerCStr in
+                            _ = maplibre_visionos_set_layer_opacity(mapPtr, layerCStr, restoredOpacity)
+                        }
+                    }
+                    EarthStyleBuilder.nativeSectionalLayerId.withCString { layerCStr in
+                        _ = maplibre_visionos_set_chartpack_opacity(mapPtr, layerCStr, Float(restoredOpacity))
+                    }
+                    syncVfrTerminalVisibility(
+                        mapPtr: mapPtr,
+                        equatorialZoom: activeOrbit.equatorialZoom,
+                        layers: layers,
+                        packs: resolvedPacks
+                    )
+                    syncPlateOverlayInPlace(mapPtr: mapPtr)
+                }
+            }
+
+            if svsTerrainActive && rampChanged {
+                let due = activeChanged
+                    || modeChanged
+                    || (nowMedia - lastSvsRampUpdateMediaTime >= 0.45)
+                if due {
+                    let rampJson = SvsTerrainColorRamp.maplibreExpressionJson(
+                        mode: layers.svsTerrainMode,
+                        ownshipAltitudeMslM: qAltM,
+                        ownshipGroundElevationM: groundInhibited ? (ownDemM ?? rawAltM) : nil
+                    )
+                    EarthStyleBuilder.svsTerrainReliefLayerId.withCString { layerCStr in
+                        "color-relief-color".withCString { propCStr in
+                            rampJson.withCString { valCStr in
+                                _ = maplibre_visionos_set_paint_property(mapPtr, layerCStr, propCStr, valCStr)
+                            }
+                        }
+                    }
+                    lastSvsRampUpdateMediaTime = nowMedia
+                    appliedSvsPresentationKey = key
+                    noteInteractiveActivity()
+                }
+            } else {
+                appliedSvsPresentationKey = key
+                if activeChanged {
+                    noteInteractiveActivity()
+                }
+            }
+        }
+
         private func syncVfrTerminalVisibility(
             mapPtr: OpaquePointer,
             equatorialZoom: Double,
@@ -2802,6 +2984,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             packs: ResolvedAeroPackSet?
         ) {
             guard parent.controller.celestialBody.isEarthWgs84,
+                  !isSvsTerrainActive(layers: layers),
                   loadedChartOnMap == .usVfr,
                   packs?.vfrTerminal != nil else {
                 return
@@ -2828,7 +3011,9 @@ struct MaplibreMetalView: UIViewRepresentable {
             let flat = (pinned?.cornersLonLat.count == 8)
                 ? (pinned?.cornersLonLat ?? EarthStyleBuilder.defaultPlateCornersFlat)
                 : EarthStyleBuilder.defaultPlateCornersFlat
-            let alpha = (pinned != nil && parent.controller.pinnedPlateVisible)
+            let alpha = (!isSvsTerrainActive(layers: configuredLayers ?? parent.layers)
+                && pinned != nil
+                && parent.controller.pinnedPlateVisible)
                 ? min(max(parent.controller.pinnedPlateOpacity, 0.25), 1.0)
                 : 0.0
 
@@ -3378,11 +3563,15 @@ struct MaplibreMetalView: UIViewRepresentable {
             to new: PadLayerConfiguration
         ) -> Bool {
             guard old != new else { return false }
-            guard loadedChartOnMap != .none else { return false }
-            guard new.aeroChart == .none || new.aeroChart == loadedChartOnMap else { return false }
+            let chartChanged = old.aeroChart != new.aeroChart || old.chartOpacity != new.chartOpacity
+            if chartChanged {
+                guard loadedChartOnMap != .none else { return false }
+                guard new.aeroChart == .none || new.aeroChart == loadedChartOnMap else { return false }
+            }
             var normalized = old
             normalized.aeroChart = new.aeroChart
             normalized.chartOpacity = new.chartOpacity
+            normalized.svsTerrainMode = new.svsTerrainMode
             return normalized == new
         }
 
@@ -3414,7 +3603,8 @@ struct MaplibreMetalView: UIViewRepresentable {
             let refUtc = parent.controller.dataPackStore.referenceUtcOverride ?? Date()
             // Keep terrain continuously enabled across 0° nadir through 82° oblique so tiling and
             // draped Retina charts never flush caches or snap elevations on tilt.
-            let wants3DTerrain = parent.layers.terrain3D
+            let svsNeedsTerrainSurface = (parent.primaryMode == .svs && parent.layers.svsTerrainMode != .mapChart)
+            let wants3DTerrain = parent.layers.terrain3D || svsNeedsTerrainSurface
             var desiredLayers = parent.layers
             desiredLayers.terrain3D = wants3DTerrain
             let desiredPacks: ResolvedAeroPackSet? = desiredBody.isEarthWgs84 ? currentResolvedPacks() : nil
@@ -3450,7 +3640,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                !scaleChanged,
                !sizeChanged,
                canApplyLayerChangeInPlace(from: previousLayers, to: desiredLayers) {
-                let targetOpacity = (desiredLayers.aeroChart == .none)
+                let svsTerrainActive = isSvsTerrainActive(layers: desiredLayers)
+                let targetOpacity = (svsTerrainActive || desiredLayers.aeroChart == .none)
                     ? 0.0
                     : min(max(desiredLayers.chartOpacity, 0.25), 1.0)
                 let layerIds = EarthStyleBuilder.chartLayerIds(
@@ -3463,16 +3654,32 @@ struct MaplibreMetalView: UIViewRepresentable {
                         _ = maplibre_visionos_set_layer_opacity(existing, layerCStr, targetOpacity)
                     }
                 }
-                syncVfrTerminalVisibility(
-                    mapPtr: existing,
-                    equatorialZoom: activeOrbit.equatorialZoom,
-                    layers: desiredLayers,
-                    packs: desiredPacks
-                )
+                if svsTerrainActive {
+                    "vfr-terminal-drape".withCString { layerCStr in
+                        _ = maplibre_visionos_set_layer_opacity(existing, layerCStr, 0.0)
+                    }
+                    appliedVfrTerminalOpacity = 0.0
+                } else {
+                    syncVfrTerminalVisibility(
+                        mapPtr: existing,
+                        equatorialZoom: activeOrbit.equatorialZoom,
+                        layers: desiredLayers,
+                        packs: desiredPacks
+                    )
+                }
                 EarthStyleBuilder.nativeSectionalLayerId.withCString { layerCStr in
                     _ = maplibre_visionos_set_chartpack_opacity(existing, layerCStr, Float(targetOpacity))
                 }
                 configuredLayers = desiredLayers
+                syncSvsPresentationIfNeeded(
+                    mapPtr: existing,
+                    desiredBody: desiredBody,
+                    layers: desiredLayers,
+                    packs: desiredPacks,
+                    ownship: parent.controller.latestFrame?.ownship,
+                    nowMedia: CACurrentMediaTime(),
+                    force: false
+                )
                 noteInteractiveActivity()
                 _ = syncTracksIfNeeded(mapPtr: existing)
                 if configuredPlateRevision != desiredPlateRev {
@@ -3575,6 +3782,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                 lastTrackSceneInputsKey = nil
                 lastUploadedTrackScene = nil
                 lastQuantizedSkyKey = nil
+                appliedSvsPresentationKey = nil
+                lastSvsRampUpdateMediaTime = -100.0
                 lastOverlayTelemetryKey = nil
                 lastBeaconSplitTier = 0
                 _ = AeroChartTileProxy.shared.recycleListener()
@@ -3691,11 +3900,22 @@ struct MaplibreMetalView: UIViewRepresentable {
             self.configuredPackSet = desiredPacks
             self.vfrTerminalActive = activeOrbit.equatorialZoom >= EarthStyleBuilder.vfrTerminalEnterEquatorialZoom
             self.appliedVfrTerminalOpacity = -1.0
+            self.appliedSvsPresentationKey = nil
+            self.lastSvsRampUpdateMediaTime = -100.0
             syncVfrTerminalVisibility(
                 mapPtr: created,
                 equatorialZoom: activeOrbit.equatorialZoom,
                 layers: desiredLayers,
                 packs: desiredPacks
+            )
+            syncSvsPresentationIfNeeded(
+                mapPtr: created,
+                desiredBody: desiredBody,
+                layers: desiredLayers,
+                packs: desiredPacks,
+                ownship: parent.controller.latestFrame?.ownship,
+                nowMedia: CACurrentMediaTime(),
+                force: true
             )
             self.configuredPrimaryMode = parent.primaryMode
             self.configuredSymbologyScale = scaleProfile

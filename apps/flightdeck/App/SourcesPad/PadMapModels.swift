@@ -230,6 +230,8 @@ struct PadLayerConfiguration: Equatable {
     // MARK: - Tier 3C: Terrain, Lighting & Safety Secondary Submenu
     /// 3D DEM terrain displacement (`ON` by default).
     var terrain3D: Bool = true
+    /// SVS terrain shading policy (defaults to hypsometric relief + TAWS bands, without paper charts).
+    var svsTerrainMode: SvsTerrainColorMode = .reliefTaws
     /// Solar twilight / night-side darkening (`OFF` by default so night flights never dim paper charts).
     var solarTerminator: Bool = false
     var liveSwimTfrStub: Bool = false

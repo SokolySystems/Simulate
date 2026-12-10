@@ -631,6 +631,20 @@ private struct PadLayersPanelCard: View {
                 subtitle: "Global Terrarium elevation mesh (on by default)",
                 isOn: $layers.terrain3D
             )
+            VStack(alignment: .leading, spacing: 6) {
+                Text("SVS TERRAIN SHADING")
+                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(labelMuted)
+                Picker("SVS Terrain", selection: $layers.svsTerrainMode) {
+                    ForEach(SvsTerrainColorMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Text("Default SVS renders hypsometric elevation relief + TAWS bands (-1,000 ft amber / -100 ft red) instead of paper sectionals.")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(labelMuted)
+            }
             detailToggleRow(
                 title: "Day / Night Solar Terminator",
                 subtitle: "Dim night hemisphere on aeronautical charts",
