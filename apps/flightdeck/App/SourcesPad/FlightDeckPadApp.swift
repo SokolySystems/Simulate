@@ -159,12 +159,17 @@ struct FlightDeckPadApp: App {
     @MainActor
     private func applyCommandLineLaunchOptionsIfPresent() {
         let args = ProcessInfo.processInfo.arguments
-        guard args.count > 1 else { return }
+        var internetAdsbExplicit: Bool? = nil
+        var offlineFlag = false
 
         var idx = 1
         while idx < args.count {
             let flag = args[idx]
             switch flag {
+            case "--offline":
+                offlineFlag = true
+                internetAdsbExplicit = false
+                controller.setInternetAdsbEnabled(false)
             case "--body" where idx + 1 < args.count:
                 let val = args[idx + 1].lowercased()
                 idx += 1
@@ -514,7 +519,9 @@ struct FlightDeckPadApp: App {
             case "--internet-adsb" where idx + 1 < args.count:
                 let v = args[idx + 1].lowercased()
                 idx += 1
-                controller.setInternetAdsbEnabled(v != "off" && v != "false" && v != "0")
+                let enabled = (v != "off" && v != "false" && v != "0")
+                internetAdsbExplicit = enabled
+                controller.setInternetAdsbEnabled(enabled)
             case "--open-downloads":
                 isDownloadsSheetPresented = true
             case "--source" where idx + 1 < args.count:
@@ -604,6 +611,13 @@ struct FlightDeckPadApp: App {
                 break
             }
             idx += 1
+        }
+
+        if internetAdsbExplicit == nil && !offlineFlag {
+            let defaultEnabled = UserDefaults.standard.object(forKey: FlightDeckController.internetAdsbEnabledDefaultsKey) as? Bool ?? true
+            if defaultEnabled {
+                controller.setInternetAdsbEnabled(true)
+            }
         }
     }
 

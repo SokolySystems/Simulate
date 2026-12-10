@@ -750,6 +750,16 @@ private struct PadLayersPanelCard: View {
                 isOn: $layers.adsbTraffic
             )
             detailToggleRow(
+                title: "Internet ADS-B Feed",
+                subtitle: controller.internetAdsbEnabled
+                    ? "\(controller.internetAdsbStatus) · \(controller.panelStatus.internetAdsbTracks) live"
+                    : "Community readsb (adsb.lol / adsb.fi)",
+                isOn: Binding(
+                    get: { controller.internetAdsbEnabled },
+                    set: { controller.setInternetAdsbEnabled($0, persist: true) }
+                )
+            )
+            detailToggleRow(
                 title: "Omit Ownship ADS-B Shadow",
                 subtitle: controller.panelStatus.ownshipBadgeText,
                 isOn: Binding(

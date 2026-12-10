@@ -36,7 +36,7 @@ pub const PANEL_CONNEXT_SOURCE_ID: u32 = 10;
 /// Runtime source ID assigned to portable GDL-90 hardware ADS-B receivers inside `world::surveillance`.
 pub const HARDWARE_GDL90_SOURCE_ID: u32 = 20;
 /// Runtime source ID assigned to external simulator UDP bridges (`X-Plane` / `MSFS` `:49002`).
-pub const EXTERNAL_SIM_UDP_SOURCE_ID: u32 = 30;
+pub const EXTERNAL_SIM_UDP_SOURCE_ID: u32 = 40;
 
 /// Bitmask bit (`0x01`) indicating corroboration from a local GDL-90 hardware receiver.
 pub const SOURCE_MASK_GDL90: u8 = 1 << 0;

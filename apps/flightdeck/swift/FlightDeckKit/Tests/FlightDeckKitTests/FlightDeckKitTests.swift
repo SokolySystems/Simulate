@@ -710,6 +710,39 @@ struct FlightDeckKitTests {
         #expect(controller.panelStatus.panelPhase == "await_greeting")
     }
 
+    @Test("Internet ADS-B endpoints, payload validation, scenario viewport pan anchor, and immediate ingest frame publish")
+    func internetAdsbProviderValidationAndImmediateIngest() throws {
+        let lolUrl = try #require(
+            InternetAdsbProvider.adsbLol.url(latitudeDeg: 40.6925, longitudeDeg: -74.1687, radiusNm: 60)
+        )
+        #expect(lolUrl.absoluteString == "https://api.adsb.lol/v2/point/40.6925/-74.1687/60")
+
+        let fiUrl = try #require(
+            InternetAdsbProvider.adsbFi.url(latitudeDeg: 40.6925, longitudeDeg: -74.1687, radiusNm: 60)
+        )
+        #expect(fiUrl.absoluteString == "https://opendata.adsb.fi/api/v2/lat/40.6925/lon/-74.1687/dist/60")
+
+        #expect(InternetAdsbPoller.isValidReadsbPayload(Data(#"{"ac":[]}"#.utf8)))
+        #expect(InternetAdsbPoller.isValidReadsbPayload(Data(#"{"aircraft":[{"hex":"a44533"}]}"#.utf8)))
+        #expect(!InternetAdsbPoller.isValidReadsbPayload(Data(#"{"message":"Missing or invalid API key"}"#.utf8)))
+        #expect(!InternetAdsbPoller.isValidReadsbPayload(Data("<html>error</html>".utf8)))
+
+        let controller = FlightDeckController(body: .earthWgs84Egm96)
+        controller.updateMapViewportReference(latitudeDeg: 37.6213, longitudeDeg: -122.3790)
+        // Scenario browse mode must anchor Internet ADS-B to the map viewport, not synthetic NJ cruise ownship.
+        let scenarioCenter = controller.resolvedInternetAdsbQueryCenter()
+        #expect(abs(scenarioCenter.lat - 37.6213) < 1e-4)
+        #expect(abs(scenarioCenter.lon - (-122.3790)) < 1e-4)
+
+        let payload = Data(#"{"aircraft":[{"hex":"a44533","flight":"DAL716  ","lat":37.65,"lon":-122.35,"alt_baro":6500,"gs":280.0,"track":285.0,"category":"A3","type":"adsb_icao","nic":8,"nac_p":10,"seen_pos":0.2}]}"#.utf8)
+        let prevRev = controller.trafficOverlayRevision
+        let accepted = controller.ingestInternetAdsbJson(payload, nowMs: 1_500)
+        #expect(accepted == 1)
+        #expect(controller.trafficOverlayRevision != prevRev)
+        #expect(controller.latestFrame?.traffic.contains(where: { $0.callsign == "DAL716" }) == true)
+        #expect(controller.panelStatus.internetAdsbTracks >= 1)
+    }
+
     @Test("ADS-B multi-source deduplication suppresses TIS-B/MLAT ghosts and SvsRealityScene renders directional 3D XR targets and off-boresight cues")
     func adsbDeduplicationAndXrTargetDisplaySymbology() throws {
         let controller = FlightDeckController(body: .earthWgs84Egm96)

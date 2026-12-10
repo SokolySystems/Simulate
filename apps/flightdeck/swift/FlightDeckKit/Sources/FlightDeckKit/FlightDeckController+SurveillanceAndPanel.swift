@@ -249,11 +249,14 @@ extension FlightDeckController {
         }
     }
 
-    /// Enables or disables live community Internet ADS-B (`adsb.lol` / `airplanes.live`) polling into `world-surveillance`.
-    public func setInternetAdsbEnabled(_ enabled: Bool) {
+    /// Enables or disables live community Internet ADS-B (`adsb.lol` / `opendata.adsb.fi`) polling into `world-surveillance`.
+    public func setInternetAdsbEnabled(_ enabled: Bool, persist: Bool = false) {
         internetAdsbEnabled = enabled
+        if persist {
+            UserDefaults.standard.set(enabled, forKey: Self.internetAdsbEnabledDefaultsKey)
+        }
         if enabled, celestialBody.isEarthWgs84 {
-            let center = currentInternetAdsbCenter()
+            let center = resolvedInternetAdsbQueryCenter()
             internetAdsbPoller?.updateQueryCenter(
                 latitudeDeg: center.lat,
                 longitudeDeg: center.lon,
@@ -273,14 +276,39 @@ extension FlightDeckController {
         guard latitudeDeg.isFinite, longitudeDeg.isFinite else { return }
         mapReferenceLatitudeDeg = latitudeDeg
         mapReferenceLongitudeDeg = longitudeDeg
-        if internetAdsbEnabled {
-            let center = currentInternetAdsbCenter()
-            internetAdsbPoller?.updateQueryCenter(
-                latitudeDeg: center.lat,
-                longitudeDeg: center.lon,
-                radiusNm: internetAdsbRadiusNm
-            )
+        syncInternetAdsbQueryCenterIfEnabled()
+    }
+
+    /// Syncs ``internetAdsbPoller`` query center when Internet ADS-B polling is active.
+    func syncInternetAdsbQueryCenterIfEnabled(ownshipOverride: OwnshipSnapshot? = nil) {
+        guard internetAdsbEnabled else { return }
+        let center = resolvedInternetAdsbQueryCenter(ownshipOverride: ownshipOverride)
+        internetAdsbPoller?.updateQueryCenter(
+            latitudeDeg: center.lat,
+            longitudeDeg: center.lon,
+            radiusNm: internetAdsbRadiusNm
+        )
+    }
+
+    /// Whether Internet ADS-B queries should follow ownship GNSS rather than the map viewport center.
+    public var shouldAnchorInternetAdsbToOwnship: Bool {
+        sourceMode == .connextLiveTcp || sourceMode == .gdl90LiveUdp || sourceMode == .kmlReplay
+    }
+
+    /// Resolves the `(latitudeDeg, longitudeDeg)` center used for community Internet ADS-B polling.
+    ///
+    /// Anchors to live GNSS during Panel/GDL-90/Sim/Replay flights so local hardware and Internet tracks
+    /// fuse & deduplicate around the aircraft, while following map pan in synthetic browse modes.
+    public func resolvedInternetAdsbQueryCenter(ownshipOverride: OwnshipSnapshot? = nil) -> (lat: Double, lon: Double) {
+        let own = ownshipOverride ?? latestFrame?.ownship
+        if shouldAnchorInternetAdsbToOwnship,
+           let own,
+           own.gnssValid,
+           let lat = own.latitudeDeg,
+           let lon = own.longitudeDeg {
+            return (lat, lon)
         }
+        return (mapReferenceLatitudeDeg, mapReferenceLongitudeDeg)
     }
 
     /// Updates ownship ADS-B omission (`omit == true` hides ownship's Mode-S/tail shadow) and optional manual ICAO24 hex / N-number.
@@ -301,7 +329,7 @@ extension FlightDeckController {
         refreshPanelAndSurveillanceStatus()
     }
 
-    /// Ingests an Internet ADS-B `readsb` v2 JSON payload (`adsb.lol` / `airplanes.live`) into `world-surveillance`.
+    /// Ingests an Internet ADS-B `readsb` v2 JSON payload (`adsb.lol` / `opendata.adsb.fi`) into `world-surveillance`.
     @discardableResult
     public func ingestInternetAdsbJson(_ data: Data, nowMs: UInt64? = nil) -> UInt32 {
         guard !data.isEmpty, celestialBody.isEarthWgs84 else { return 0 }
@@ -313,6 +341,7 @@ extension FlightDeckController {
             }
         } ?? 0
         if count > 0 {
+            _ = stepPadFrame(nowMs: ts, forcePublishUi: true)
             refreshPanelAndSurveillanceStatus()
             bumpTrafficOverlayRevision()
         }
@@ -1118,16 +1147,7 @@ extension FlightDeckController {
     }
 
     private func currentInternetAdsbCenter() -> (lat: Double, lon: Double) {
-        if let own = latestFrame?.ownship,
-           own.gnssValid,
-           let lat = own.latitudeDeg,
-           let lon = own.longitudeDeg {
-            return (lat, lon)
-        }
-        if let firstWp = flightPlanWaypoints.first {
-            return (firstWp.latitudeDeg, firstWp.longitudeDeg)
-        }
-        return (mapReferenceLatitudeDeg, mapReferenceLongitudeDeg)
+        resolvedInternetAdsbQueryCenter()
     }
 
     private func resolvePanelWaypointItem(

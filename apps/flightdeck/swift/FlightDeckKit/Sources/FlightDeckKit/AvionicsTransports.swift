@@ -363,7 +363,34 @@ public final class SimulatorBeaconReceiver: @unchecked Sendable {
     }
 }
 
-/// Community / Internet ADS-B poller (`adsb.lol` primary + `airplanes.live` fallback) feeding
+/// Community `readsb` v2 JSON ADS-B endpoints supported by ``InternetAdsbPoller``.
+public enum InternetAdsbProvider: String, CaseIterable, Sendable {
+    case adsbLol = "adsb.lol"
+    case adsbFi = "opendata.adsb.fi"
+
+    public var displayName: String {
+        switch self {
+        case .adsbLol: return "adsb.lol"
+        case .adsbFi: return "adsb.fi"
+        }
+    }
+
+    public func url(latitudeDeg: Double, longitudeDeg: Double, radiusNm: Int) -> URL? {
+        let clampedLat = min(max(latitudeDeg, -89.9), 89.9)
+        let clampedLon = min(max(longitudeDeg, -180.0), 180.0)
+        let clampedRadius = min(max(radiusNm, 15), 250)
+        let latStr = String(format: "%.4f", clampedLat)
+        let lonStr = String(format: "%.4f", clampedLon)
+        switch self {
+        case .adsbLol:
+            return URL(string: "https://api.adsb.lol/v2/point/\(latStr)/\(lonStr)/\(clampedRadius)")
+        case .adsbFi:
+            return URL(string: "https://opendata.adsb.fi/api/v2/lat/\(latStr)/lon/\(lonStr)/dist/\(clampedRadius)")
+        }
+    }
+}
+
+/// Community / Internet ADS-B poller (`adsb.lol` primary + `opendata.adsb.fi` fallback) feeding
 /// `world-surveillance` (`DeliveryPath::NetworkProvider`) at a polite `3.5 s` cadence.
 public final class InternetAdsbPoller: @unchecked Sendable {
     private let session: URLSession
@@ -388,6 +415,16 @@ public final class InternetAdsbPoller: @unchecked Sendable {
         self.session = URLSession(configuration: cfg)
         self.onStatus = onStatus
         self.onJsonPayload = onJsonPayload
+    }
+
+    /// Returns `true` when `data` is a `readsb` v2 JSON payload containing an `"ac"` or `"aircraft"` array
+    /// (including valid empty traffic arrays), rejecting API-key error messages or HTML pages.
+    public static func isValidReadsbPayload(_ data: Data) -> Bool {
+        guard !data.isEmpty,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return false
+        }
+        return (obj["ac"] is [Any]) || (obj["aircraft"] is [Any])
     }
 
     public func updateQueryCenter(latitudeDeg: Double, longitudeDeg: Double, radiusNm: Int) {
@@ -437,13 +474,12 @@ public final class InternetAdsbPoller: @unchecked Sendable {
 
     private func fetchOnce() async {
         let q = snapshotQuery()
-        let latStr = String(format: "%.4f", q.lat)
-        let lonStr = String(format: "%.4f", q.lon)
-        let primaryHost = q.fallback ? "api.airplanes.live" : "api.adsb.lol"
-        let secondaryHost = q.fallback ? "api.adsb.lol" : "api.airplanes.live"
+        let providers: [InternetAdsbProvider] = q.fallback
+            ? [.adsbFi, .adsbLol]
+            : [.adsbLol, .adsbFi]
 
-        for (attemptIdx, host) in [primaryHost, secondaryHost].enumerated() {
-            guard let url = URL(string: "https://\(host)/v2/point/\(latStr)/\(lonStr)/\(q.radius)") else {
+        for (attemptIdx, provider) in providers.enumerated() {
+            guard let url = provider.url(latitudeDeg: q.lat, longitudeDeg: q.lon, radiusNm: q.radius) else {
                 continue
             }
             var req = URLRequest(url: url)
@@ -451,9 +487,11 @@ public final class InternetAdsbPoller: @unchecked Sendable {
             req.setValue("application/json", forHTTPHeaderField: "Accept")
             do {
                 let (data, resp) = try await session.data(for: req)
-                if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode), !data.isEmpty {
+                if let http = resp as? HTTPURLResponse,
+                   (200...299).contains(http.statusCode),
+                   Self.isValidReadsbPayload(data) {
                     recordPrimaryOutcome(succeeded: attemptIdx == 0, switchedToFallback: attemptIdx == 1)
-                    onStatus("Internet ADS-B (\(host) · \(q.radius) NM)")
+                    onStatus("Internet ADS-B (\(provider.displayName) · \(q.radius) NM)")
                     onJsonPayload(data)
                     return
                 }
