@@ -31,6 +31,11 @@ enum EarthStyleBuilder {
 
     /// Style layer id of the GPU-drawn Sectional chart pack.
     static let nativeSectionalLayerId = "vfr-sectional-native"
+    /// Dedicated SVS terrain color-relief, hillshade, and water layers (toggled in-place in `.svs`).
+    static let svsTerrainReliefLayerId = "svs-terrain-relief"
+    static let svsTerrainHillshadeLayerId = "svs-terrain-hillshade"
+    static let svsWaterLayerId = "svs-water"
+    static let svsWaterwayLayerId = "svs-waterway"
 
     /// The installed Sectional sheets to draw on the GPU as one chart set, when the US VFR chart
     /// is shown without the 3D terrain drape (which keeps the PMTiles raster); empty for none.
@@ -452,6 +457,11 @@ enum EarthStyleBuilder {
             hasDrapedSectional: hasDrapedChartpack
         ))
 
+        // 3a. Aviation SVS terrain relief + TAWS hazard bands + hydrography (visible in `.svs` without recreating the map).
+        if config.terrain3D || !opaquePaperChart {
+            out.append(contentsOf: svsTerrainLayers(mode: config.svsTerrainMode))
+        }
+
         // 3b. Georeferenced Procedure Plate Overlay (`ImageSource`, updated live via FFI without recreating the map).
         out.append([
             "id": "procedure-plate-layer",
@@ -581,6 +591,67 @@ enum EarthStyleBuilder {
         // 5b. Ownship & traffic are rendered synchronously at 60 Hz by `PadSvsTrafficOverlay`.
 
         return out
+    }
+
+    static func svsTerrainLayers(mode: SvsTerrainColorMode) -> [[String: Any]] {
+        let initialRamp = SvsTerrainColorRamp.maplibreExpressionObject(
+            mode: mode == .mapChart ? .reliefTaws : mode,
+            ownshipAltitudeMslM: 914.4,
+            ownshipGroundElevationM: 0.0
+        )
+        return [
+            [
+                "id": svsTerrainReliefLayerId,
+                "type": "color-relief",
+                "source": "hillshadeSource",
+                "minzoom": 0,
+                "layout": ["visibility": "none"],
+                "paint": [
+                    "color-relief-opacity": 1.0,
+                    "color-relief-color": initialRamp,
+                ],
+            ],
+            [
+                "id": svsTerrainHillshadeLayerId,
+                "type": "hillshade",
+                "source": "hillshadeSource",
+                "minzoom": 0,
+                "layout": ["visibility": "none"],
+                "paint": [
+                    "hillshade-shadow-color": "#09111b",
+                    "hillshade-highlight-color": "#fff8e8",
+                    "hillshade-illumination-direction": 315,
+                    "hillshade-exaggeration": 0.52,
+                ],
+            ],
+            [
+                "id": svsWaterLayerId,
+                "type": "fill",
+                "source": "openmaptiles",
+                "source-layer": "water",
+                "layout": ["visibility": "none"],
+                "paint": [
+                    "fill-color": "#143d6b",
+                ],
+            ],
+            [
+                "id": svsWaterwayLayerId,
+                "type": "line",
+                "source": "openmaptiles",
+                "source-layer": "waterway",
+                "minzoom": 6,
+                "layout": [
+                    "visibility": "none",
+                    "line-join": "round",
+                    "line-cap": "round",
+                ],
+                "paint": [
+                    "line-color": "#1c5087",
+                    "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.8, 12, 2.2],
+                    "line-opacity": 0.90,
+                ],
+            ],
+        ]
     }
 
     static func chartLayerIds(
