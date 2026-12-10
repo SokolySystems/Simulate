@@ -80,6 +80,12 @@ pub enum MenuCommand {
     Rate(RateChoice),
     /// Cycle the sky time mode.
     Sky(Step),
+    /// Cycle the Hillaire atmosphere preset.
+    Atmosphere(Step),
+    /// Cycle the atmosphere surface wind preset.
+    AtmosphereWind(Step),
+    /// Step the exposure compensation bias.
+    Exposure(Step),
     /// Set the instrument fit.
     Layout(AvionicsLayout),
     /// Toggle the docked PFD panel on/off.
@@ -92,6 +98,12 @@ pub enum MenuCommand {
     ToggleCockpitInterior,
     /// Set the tile source.
     Scenery(SceneryMode),
+    /// Paste clipboard contents into the Google 3D Tiles BYOK draft key field.
+    PasteGoogleKey,
+    /// Apply the Google 3D Tiles BYOK draft key for the current session.
+    ApplyGoogleKey,
+    /// Clear and zeroize the active Google 3D Tiles BYOK key and draft buffer.
+    ClearGoogleKey,
     /// Show registry vehicle `index` in the hangar preview.
     PreviewVehicle(usize),
     /// Fly registry airframe `vehicle`, on flight-dynamics `mode` when the operator chose
@@ -211,6 +223,12 @@ pub enum WidgetId {
     Rate(RateChoice),
     /// Sky ephemeris arrows.
     Sky(Step),
+    /// Atmosphere preset arrows.
+    Atmosphere(Step),
+    /// Surface wind preset arrows.
+    AtmosphereWind(Step),
+    /// Exposure compensation arrows.
+    Exposure(Step),
     /// An avionics-layout chip.
     Layout(AvionicsLayout),
     /// Toggle PFD panel chip.
@@ -223,6 +241,14 @@ pub enum WidgetId {
     ToggleCockpitInterior,
     /// A scenery chip.
     Scenery(SceneryMode),
+    /// Masked Google 3D Tiles BYOK API key entry box.
+    GoogleKeyField,
+    /// Paste clipboard text into the Google 3D Tiles BYOK API key box.
+    GoogleKeyPaste,
+    /// Apply the entered Google 3D Tiles BYOK API key for the current session.
+    GoogleKeyApply,
+    /// Clear and zeroize the Google 3D Tiles BYOK API key.
+    GoogleKeyClear,
     /// A registry row (registry index).
     VehicleRow(usize),
     /// Hangar turntable toggle.
@@ -304,12 +330,18 @@ impl WidgetId {
             Self::Scrub(scrub) => MenuCommand::Scrub(scrub),
             Self::Rate(rate) => MenuCommand::Rate(rate),
             Self::Sky(step) => MenuCommand::Sky(step),
+            Self::Atmosphere(step) => MenuCommand::Atmosphere(step),
+            Self::AtmosphereWind(step) => MenuCommand::AtmosphereWind(step),
+            Self::Exposure(step) => MenuCommand::Exposure(step),
             Self::Layout(layout) => MenuCommand::Layout(layout),
             Self::TogglePfd => MenuCommand::TogglePfd,
             Self::ToggleHsi => MenuCommand::ToggleHsi,
             Self::ToggleHud => MenuCommand::ToggleHud,
             Self::ToggleCockpitInterior => MenuCommand::ToggleCockpitInterior,
             Self::Scenery(mode) => MenuCommand::Scenery(mode),
+            Self::GoogleKeyPaste => MenuCommand::PasteGoogleKey,
+            Self::GoogleKeyApply => MenuCommand::ApplyGoogleKey,
+            Self::GoogleKeyClear => MenuCommand::ClearGoogleKey,
             Self::AutoRotate => MenuCommand::ToggleAutoRotate,
             Self::ResetView => MenuCommand::ResetHangarView,
             Self::LiveryChoice(index) => MenuCommand::SelectLivery(index),
@@ -334,6 +366,7 @@ impl WidgetId {
             Self::WeatherRepellent => MenuCommand::ToggleRainRepellent,
             Self::WeatherParam(param, step) => MenuCommand::StepWeatherParam(param, step),
             Self::Tab(_)
+            | Self::GoogleKeyField
             | Self::VehicleRow(_)
             | Self::ApplyVehicle
             | Self::VehicleMode(_)

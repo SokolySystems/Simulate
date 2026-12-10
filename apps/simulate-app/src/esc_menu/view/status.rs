@@ -74,6 +74,12 @@ pub struct MenuStatus {
     pub active_vehicle: Option<FreeFlightVehicle>,
     /// Active sky time mode.
     pub sky: String,
+    /// Active atmosphere preset label.
+    pub atmosphere: String,
+    /// Active surface wind preset label.
+    pub wind: String,
+    /// Active camera exposure bias readout (for example `"+0.00 EV"`).
+    pub exposure: String,
     /// Whether the simulation clock is paused under the hub.
     pub paused: bool,
     /// Simulation rate selected for when the hub closes.
@@ -100,6 +106,10 @@ pub struct MenuStatus {
     pub active_livery_name: Option<String>,
     /// Number of currently active non-player aircraft (ground + flying NPCs).
     pub npc_count: usize,
+    /// True while a Google 3D Tiles BYOK key is active in session memory.
+    pub google_key_active: bool,
+    /// Current status of the OTW Google Photorealistic 3D Tiles streamer.
+    pub google_3dtiles_status: sim_maplibre::GoogleTilesStatus,
     /// Control scheme.
     pub controls: ControlsStatus,
     /// Live 4D atmospheric weather, dead-reckoning, icing, and anti-ice telemetry.
@@ -220,6 +230,9 @@ impl Default for MenuStatus {
             aircraft: String::new(),
             active_vehicle: None,
             sky: String::new(),
+            atmosphere: "FAIR CUMULUS".to_owned(),
+            wind: "BREEZE 9 KT".to_owned(),
+            exposure: "+0.00 EV".to_owned(),
             paused: false,
             rate: RateChoice::Real,
             layout: AvionicsLayout::FullGlass,
@@ -233,6 +246,8 @@ impl Default for MenuStatus {
             active_livery_index: None,
             active_livery_name: None,
             npc_count: 0,
+            google_key_active: false,
+            google_3dtiles_status: sim_maplibre::GoogleTilesStatus::Disabled,
             controls: ControlsStatus::default(),
             weather: WeatherStatus::default(),
         }

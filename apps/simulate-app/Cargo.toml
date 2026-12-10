@@ -74,7 +74,10 @@ wasm-bindgen = { workspace = true }
 web-sys = { workspace = true, features = [
     "AddEventListenerOptions",
     "CanvasRenderingContext2d",
+    "Clipboard",
+    "ClipboardEvent",
     "CssStyleDeclaration",
+    "DataTransfer",
     "DeviceOrientationEvent",
     "Document",
     "DomRect",

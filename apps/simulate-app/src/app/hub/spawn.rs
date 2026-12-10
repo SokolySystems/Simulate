@@ -85,6 +85,7 @@ impl FlightApp {
         match result {
             Ok(()) => {
                 self.after_spawn();
+                self.arm_scenery_warmup();
                 if let Some(rig) = self.cockpit_rig.as_mut() {
                     rig.invalidate_chart();
                     rig.set_efb_airport(efb_airport);

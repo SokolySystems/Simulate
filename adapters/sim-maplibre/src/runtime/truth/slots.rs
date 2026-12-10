@@ -5,6 +5,12 @@
 //! floor unions them into the frame's retention set), so a host may render the sensor
 //! slot only on frames with a sensor exposure without evicting the OTW slot's terrain.
 
+use maplibre::headless::{CoveringPolicy, ViewSlotConfig, ViewSlotId, map::HeadlessMap};
+
+use super::super::validate_size;
+use super::TruthSceneFrame;
+use crate::{ConformalFrameStamp, MapAdapterError, entity_depth_probes};
+
 /// Which built-in [`super::TruthSceneMap`] slots a frame may render.
 ///
 /// A slot renders only when its bit is set *and* the frame supplies its stamp. Slots left
@@ -68,10 +74,99 @@ impl super::TruthSceneMap {
         self.map.last_frame_stats().drape_redraws
     }
 
-    /// Whether background tile workers still have in-flight loads or undelivered arrivals.
-    #[cfg(test)]
-    pub(crate) fn tile_work_pending(&self) -> bool {
-        let reasons = self.map.redraw_reasons();
-        reasons.loading || reasons.worker_results
+    /// Terrain drapes shown on the OTW slot that are still loading or waiting to bake.
+    #[must_use]
+    pub fn otw_pending_drapes(&self) -> usize {
+        self.map
+            .view_slot_pending_drapes(self.otw_slot)
+            .unwrap_or(0)
     }
+
+    pub(super) fn planned_views(
+        &self,
+        frame: &TruthSceneFrame<'_>,
+        plan: SlotPlan,
+    ) -> Vec<(ViewSlotId, [u32; 2], ConformalFrameStamp, CoveringPolicy)> {
+        let mut views = Vec::with_capacity(3_usize.saturating_add(frame.extra_camera_slots.len()));
+        if let Some(otw_stamp) = frame.otw_stamp.filter(|_| plan.otw) {
+            views.push((
+                self.otw_slot,
+                self.otw_size,
+                otw_stamp,
+                CoveringPolicy::Independent,
+            ));
+        }
+        if let (Some(right_slot), Some(right_stamp), true) =
+            (self.otw_right_slot, frame.stereo_right_stamp, plan.stereo)
+        {
+            views.push((
+                right_slot,
+                self.otw_size,
+                right_stamp,
+                CoveringPolicy::StereoReuse(self.otw_slot),
+            ));
+        }
+        if let Some(sensor_stamp) = frame.sensor_stamp.filter(|_| plan.sensor) {
+            views.push((
+                self.sensor_slot,
+                self.sensor_size,
+                sensor_stamp,
+                CoveringPolicy::Independent,
+            ));
+        }
+        for &(slot, stamp) in frame.extra_camera_slots {
+            let size = self
+                .extra_slots
+                .get(&slot)
+                .copied()
+                .unwrap_or(self.sensor_size);
+            views.push((slot, size, stamp, CoveringPolicy::Independent));
+        }
+        views
+    }
+
+    pub(super) fn submit_probes(
+        &mut self,
+        slot: ViewSlotId,
+        viewport_px: [u32; 2],
+        stamp: &ConformalFrameStamp,
+        frame: &TruthSceneFrame<'_>,
+    ) -> Result<(), MapAdapterError> {
+        let probes = entity_depth_probes(stamp, viewport_px, frame.entities, Some(slot));
+        if !probes.is_empty() {
+            let _request = self
+                .map
+                .set_view_slot_depth_probes(slot, probes)
+                .map_err(|source| MapAdapterError::MultiView { source })?;
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn register_core_slots(
+    map: &mut HeadlessMap,
+    otw_size: [u32; 2],
+    sen_size: [u32; 2],
+    stereo_otw: bool,
+    otw_depth_readout: bool,
+) -> Result<(ViewSlotId, Option<ViewSlotId>, ViewSlotId), MapAdapterError> {
+    let [otw_phys, sen_phys] = [
+        validate_size(otw_size[0], otw_size[1])?,
+        validate_size(sen_size[0], sen_size[1])?,
+    ];
+    let otw_slot = map.register_view_slot(ViewSlotConfig {
+        size: otw_phys,
+        depth_readout: otw_depth_readout,
+    });
+    let otw_right_slot = stereo_otw.then(|| {
+        map.register_view_slot(ViewSlotConfig {
+            size: otw_phys,
+            depth_readout: false,
+        })
+    });
+    let sensor_slot = map.register_view_slot(ViewSlotConfig {
+        size: sen_phys,
+        depth_readout: true,
+    });
+    Ok((otw_slot, otw_right_slot, sensor_slot))
 }

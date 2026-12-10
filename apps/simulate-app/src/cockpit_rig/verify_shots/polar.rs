@@ -214,6 +214,8 @@ fn step_and_readback_composite(h: &mut VerifyHarness) -> Result<Vec<u8>, AppSimE
             banner: None,
             efb: chrome.as_ref(),
             space: None,
+            attribution: None,
+            loading: None,
         },
         SHOT_SIZE,
     )?;

@@ -4,12 +4,16 @@
 
 use glam::DVec3;
 use sim_geo::BodyEllipsoid;
-use sim_maplibre::{CelestialSkyInput, CelestialTwilight, MapAdapterError, TruthSceneMap};
+use sim_maplibre::{
+    AtmosphereWeatherParams, CelestialSkyInput, CelestialTwilight, MapAdapterError,
+    RegionalWeatherMap, TruthSceneMap, WaterWeatherParams,
+};
 use sim_navigate::CelestialFrame;
 use sim_render::{
     EnvironmentFrame, SOLAR_ILLUMINANCE_1AU_LUX, Sunlight, TwilightRamp, WeatherRenderFrame,
 };
 
+use crate::atmosphere_rig::{atmosphere_weather_params, water_weather_params};
 use crate::sky_rig::SkyFrame;
 
 #[cfg(test)]
@@ -45,6 +49,12 @@ pub struct TruthSky<'a> {
     pub atmosphere: bool,
     /// GPU volumetric weather, precipitation, haze, and windshield state.
     pub weather: WeatherRenderFrame,
+    /// Sea-surface optical, fog extinction, and sky overcast state linked into OTW water.
+    pub water_weather: WaterWeatherParams,
+    /// Volumetric clouds, haze, precipitation, and HDR exposure settings for OTW atmosphere.
+    pub atmosphere_weather: AtmosphereWeatherParams,
+    /// Optional spatially varying regional radar/weather field uploaded to GPU `weather_2d`.
+    pub regional_weather: Option<&'a RegionalWeatherMap>,
 }
 
 impl<'a> TruthSky<'a> {
@@ -68,11 +78,23 @@ impl<'a> TruthSky<'a> {
             },
             stars: bodies.stars,
         });
+        let atmosphere_weather = atmosphere_weather_params(sky.atmosphere, sky.atmosphere_quality);
+        let mut water_weather = water_weather_params(sky.atmosphere);
+        if environment.cloud_layer.is_some() && water_weather.cloud_cover < 0.55 {
+            water_weather.cloud_cover = 0.55;
+        }
+        if environment.fog.extinction_per_m > 0.0 {
+            let ext = environment.fog.extinction_per_m.max(0.0) as f32;
+            water_weather.fog_extinction_per_m = water_weather.fog_extinction_per_m.max(ext);
+        }
         Self {
             sun_direction_ecef: sun.direction_fixed,
             celestial,
             atmosphere: environment.atmosphere.is_some(),
             weather: environment.weather,
+            water_weather,
+            atmosphere_weather,
+            regional_weather: sky.regional_weather,
         }
     }
 
@@ -83,6 +105,9 @@ impl<'a> TruthSky<'a> {
             Some(celestial) => truth.set_celestial(celestial),
             None => truth.set_sun_direction_ecef(self.sun_direction_ecef)?,
         }
+        truth.set_atmosphere_weather(self.atmosphere_weather);
+        truth.set_regional_weather_map(self.regional_weather.cloned());
+        truth.set_water_weather(self.water_weather);
         truth.set_atmosphere(self.atmosphere);
         truth.set_weather(self.weather);
         Ok(())

@@ -2,8 +2,6 @@
 //! preview, and the commands only the hub issues.
 
 use sim_input::Control;
-use sim_maplibre::HostGpu;
-use sim_render::{OverlayQuad, Renderer, ViewportRect};
 use sim_scenario::SimTimeScale;
 use tracing::info;
 use winit::event_loop::ActiveEventLoop;
@@ -12,21 +10,25 @@ use super::FlightApp;
 use crate::controls::{VehicleClass, control_value};
 use crate::esc_menu::view::TimelineScrub;
 use crate::esc_menu::{
-    AvionicsLayout, HubTab, HubView, MenuCommand, MenuOverlay, MenuStatus, OverlayContent,
-    RateChoice, SceneryMode,
+    AvionicsLayout, HubTab, HubView, MenuCommand, MenuStatus, RateChoice, SceneryMode,
 };
-use crate::hangar::HangarRig;
 use crate::map_rig::{AvionicsPreset, ScenerySource};
 use crate::vehicles::FreeFlightVehicle;
 
 mod controls;
 mod globe;
+mod google_3dtiles;
 mod liveries;
 mod overlay_defaults;
+mod quads;
 mod spawn;
 #[cfg(test)]
 mod tests;
 mod weather;
+
+pub use google_3dtiles::host_gpu;
+use google_3dtiles::overlay_content_for_menu;
+pub use quads::{hub_preview_view, hub_quads};
 
 /// Seconds the scenario takeover hint stays up after the pilot touches the controls.
 const HINT_HOLD_S: f64 = 4.0;
@@ -44,8 +46,10 @@ pub struct HubSettings {
     pub scenery: SceneryMode,
     /// Whether `Shift` is held (for `Shift+Tab`).
     pub shift: bool,
-    /// Whether `Cmd` / `Super` is held (for `Cmd+Q`).
+    /// Whether `Cmd` / `Super` is held (for `Cmd+Q` and `Cmd+V`).
     pub command: bool,
+    /// Whether `Ctrl` is held (for `Ctrl+V`).
+    pub control: bool,
     /// Seconds left on the takeover hint.
     pub hint_s: f64,
     /// What a held left button is dragging.
@@ -66,6 +70,7 @@ impl HubSettings {
             },
             shift: false,
             command: false,
+            control: false,
             hint_s: 0.0,
             drag: None,
             overlays: overlay_defaults::OverlayDefaults::default(),
@@ -182,6 +187,9 @@ impl FlightApp {
             aircraft: self.flight.preferred_vehicle().title().to_owned(),
             active_vehicle: self.flight.free_vehicle(),
             sky: self.sky.mode().label().to_owned(),
+            atmosphere: self.sky.atmosphere().weather_label().to_owned(),
+            wind: self.sky.atmosphere().wind_label().to_owned(),
+            exposure: self.sky.atmosphere().exposure_label(),
             paused: true,
             rate: sup.map_or(RateChoice::Real, |s| RateChoice::of(s.time_scale())),
             layout: self.hub.layout,
@@ -196,6 +204,8 @@ impl FlightApp {
             active_livery_index,
             active_livery_name,
             npc_count: self.flight.npc_count(),
+            google_key_active: self.google_key_active(),
+            google_3dtiles_status: self.google_3dtiles_status(),
             controls: controls::controls_status(&self.controls),
             weather: self.flight.weather_status(),
         }
@@ -254,24 +264,22 @@ impl FlightApp {
             .pick_mode
             .banner_prompt()
             .or_else(|| (self.hub.hint_s > 0.0).then_some(TAKEOVER_HINT));
+        let attribution = self.google_3dtiles_attribution();
+        let loading = self.loading_chrome();
         let overlay_err = {
             let (Some(renderer), Some(overlay)) = (&self.renderer, self.menu_overlay.as_mut())
             else {
                 return;
             };
-            let content = match (&view, hint, &chrome, &space) {
-                (Some(view), _, _, _) => OverlayContent::Hub {
-                    view,
-                    highlights: self.esc_menu.highlights(),
-                },
-                (None, Some(hint), None, None) => OverlayContent::Banner(hint),
-                (None, None, None, None) => OverlayContent::Hidden,
-                (None, banner, efb, space) => OverlayContent::FlightChrome {
-                    banner,
-                    efb: efb.as_ref(),
-                    space: space.as_ref(),
-                },
-            };
+            let content = overlay_content_for_menu(
+                &view,
+                &self.esc_menu,
+                hint,
+                chrome.as_ref(),
+                space.as_ref(),
+                attribution.as_deref(),
+                loading.as_ref(),
+            );
             overlay
                 .render(
                     renderer.device(),
@@ -324,6 +332,8 @@ impl FlightApp {
                 }
             }
             MenuCommand::Scenery(mode) => self.set_scenery(mode),
+            other if let Some(close) = self.apply_google_command(other) => return close,
+            other if self.sky.apply_atmosphere_command(other) => {}
             MenuCommand::PreviewVehicle(_) => {}
             MenuCommand::Scrub(scrub) => self.scrub_timeline(event_loop, scrub),
             MenuCommand::ResetHangarView => {
@@ -430,63 +440,7 @@ impl FlightApp {
         self.sync_ad_hoc_to_rig();
         self.sync_efb_route_to_rig();
         self.hub.scenery = mode;
+        self.apply_google_3dtiles_to_cockpit();
         info!(scenery = mode.label(), "switched scenery source");
-    }
-}
-
-/// The window renderer's GPU as a map host.
-pub fn host_gpu(renderer: &Renderer) -> HostGpu {
-    HostGpu {
-        instance: renderer.instance().clone(),
-        adapter: renderer.adapter().clone(),
-        device: renderer.device().clone(),
-        queue: renderer.queue().clone(),
-    }
-}
-
-/// Appends the tab's live 3D preview (the hangar's sRGB panel or the globe's linear map
-/// texture) underneath the hub vector overlay's transparent preview cutout, so crisp UI
-/// controls placed inside the map's corners draw cleanly over the live globe.
-pub fn hub_quads<'a>(
-    overlay: Option<&'a MenuOverlay>,
-    preview: Option<ViewportRect>,
-    preview_view: Option<HubPreviewView<'a>>,
-    quads: &mut Vec<OverlayQuad<'a>>,
-) {
-    match (preview, preview_view) {
-        (Some(rect), Some(HubPreviewView::Hangar(view))) => {
-            quads.push(OverlayQuad::panel(rect, view, true, false));
-        }
-        (Some(rect), Some(HubPreviewView::Globe(view))) => {
-            quads.push(OverlayQuad::inset_map(rect, view, false));
-        }
-        _ => {}
-    }
-    if let Some(menu) = overlay.and_then(MenuOverlay::view) {
-        quads.push(OverlayQuad::vector_overlay(ViewportRect::FULL, menu));
-    }
-}
-
-/// The live 3D view drawn over the hub's preview card.
-#[derive(Debug, Clone, Copy)]
-pub enum HubPreviewView<'a> {
-    /// The hangar's turntable (an `Indicate`-style sRGB panel).
-    Hangar(&'a wgpu::TextureView),
-    /// The airport globe (a `maplibre` map texture).
-    Globe(&'a wgpu::TextureView),
-}
-
-/// The preview view of `tab`: the hangar's or the globe's last frame.
-#[must_use]
-pub fn hub_preview_view<'a>(
-    tab: HubTab,
-    hangar: Option<&'a HangarRig>,
-    maps: Option<&'a crate::map_rig::MapLibreRig>,
-) -> Option<HubPreviewView<'a>> {
-    match tab {
-        HubTab::World => maps
-            .and_then(crate::map_rig::MapLibreRig::globe_view)
-            .map(HubPreviewView::Globe),
-        _ => hangar.and_then(HangarRig::view).map(HubPreviewView::Hangar),
     }
 }

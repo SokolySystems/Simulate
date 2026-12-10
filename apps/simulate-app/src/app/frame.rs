@@ -46,7 +46,7 @@ impl FlightApp {
                 )
             },
         );
-        let scale = if self.esc_menu.is_open() {
+        let scale = if self.esc_menu.is_open() || self.warmup.is_holding() {
             SimTimeScale::Paused
         } else {
             scale
@@ -232,7 +232,7 @@ impl FlightApp {
         let wall_s;
         match self.flight.advance_to_now(controls, time_scale) {
             Ok(elapsed_s) => {
-                if !self.esc_menu.is_open() {
+                if !self.esc_menu.is_open() && !self.warmup.is_holding() {
                     self.pilot_inputs(elapsed_s, viewport_mode);
                 }
                 self.update_takeover_hint(elapsed_s);
@@ -285,6 +285,7 @@ impl FlightApp {
             && self.has_drawn_world
             && self.page_map.is_none()
         {
+            self.step_scenery_warmup(wall_s);
             self.render_menu(event_loop, wall_s);
             if self.failed {
                 return;
@@ -319,6 +320,7 @@ impl FlightApp {
                 return;
             }
         }
+        self.step_scenery_warmup(wall_s);
         self.render_menu(event_loop, wall_s);
         if self.failed {
             return;

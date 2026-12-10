@@ -26,6 +26,7 @@ pub(crate) mod device_tier;
 mod efb;
 mod frame_input;
 mod globe;
+mod google_3dtiles;
 mod live_ground;
 mod preset;
 mod scenery;

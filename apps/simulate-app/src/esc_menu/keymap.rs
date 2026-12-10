@@ -6,9 +6,15 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use super::{HubTab, MenuInput};
 
 /// Maps a key press to a hub input: `Escape` always, the rest only while the hub is open.
-/// `shift` selects `Shift+Tab`; `text` is the key's typed text, for the aerodrome search.
+/// `shift` selects `Shift+Tab`, and `exact_text` accepts all non-whitespace printable ASCII
+/// characters (`'!'..='~'`, preserving case, `-`, and `_`) for secret/key entry.
 #[must_use]
-pub fn menu_input_for_key(event: &KeyEvent, menu_open: bool, shift: bool) -> Option<MenuInput> {
+pub fn menu_input_for_key_in_text(
+    event: &KeyEvent,
+    menu_open: bool,
+    shift: bool,
+    exact_text: bool,
+) -> Option<MenuInput> {
     if event.state != ElementState::Pressed {
         return None;
     }
@@ -28,9 +34,19 @@ pub fn menu_input_for_key(event: &KeyEvent, menu_open: bool, shift: bool) -> Opt
             MenuInput::NextTab
         });
     }
+    if exact_text
+        && let Some(ch) = event.text.as_ref().and_then(|t| t.chars().next())
+        && ch.is_ascii_graphic()
+    {
+        return Some(MenuInput::Char(ch));
+    }
     menu_input_for_code(code, event.repeat).or_else(|| {
         let ch = event.text.as_ref()?.chars().next()?;
-        (ch.is_ascii_alphanumeric() || ch == ' ').then_some(MenuInput::Char(ch))
+        if exact_text {
+            ch.is_ascii_graphic().then_some(MenuInput::Char(ch))
+        } else {
+            (ch.is_ascii_alphanumeric() || ch == ' ').then_some(MenuInput::Char(ch))
+        }
     })
 }
 

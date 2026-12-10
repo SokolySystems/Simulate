@@ -72,6 +72,7 @@ pub fn run() {
             return;
         }
     };
+    install_paste_listener(event_loop.create_proxy());
     event_loop.spawn_app(app);
 }
 
@@ -89,7 +90,10 @@ pub fn show_world(view: PageView, feed: PageFeed) {
     };
     let app = FlightApp::new_page_mission(event_loop.create_proxy(), host.clone(), feed);
     match app {
-        Ok(app) => event_loop.spawn_app(app),
+        Ok(app) => {
+            install_paste_listener(event_loop.create_proxy());
+            event_loop.spawn_app(app);
+        }
         Err(err) => {
             error!(%err, "starting the world view failed");
             host.report_failure("starting the simulation failed", &err);
@@ -160,6 +164,65 @@ pub fn spawn_renderer(window: Arc<Window>, proxy: EventLoopProxy<AppEvent>, host
             .is_err()
         {
             error!("event loop closed before the renderer was ready");
+        }
+    });
+}
+
+fn install_paste_listener(proxy: EventLoopProxy<AppEvent>) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let cb = Closure::<dyn FnMut(web_sys::ClipboardEvent)>::new(
+        move |event: web_sys::ClipboardEvent| {
+            let Some(data) = event.clipboard_data() else {
+                return;
+            };
+            let Ok(raw) = data.get_data("text/plain") else {
+                return;
+            };
+            let trimmed = raw.trim();
+            if !trimmed.is_empty()
+                && proxy
+                    .send_event(AppEvent::ClipboardPaste(sim_maplibre::SecretString::new(
+                        trimmed,
+                    )))
+                    .is_err()
+            {
+                error!("event loop closed before clipboard paste arrived");
+            }
+        },
+    );
+    if window
+        .add_event_listener_with_callback("paste", cb.as_ref().unchecked_ref())
+        .is_err()
+    {
+        error!("failed to install window paste listener");
+    }
+    cb.forget();
+}
+
+/// Asynchronously reads clipboard plain text on button click (when permitted by the browser)
+/// and forwards it into `AppEvent::ClipboardPaste` without logging or caching the secret.
+pub fn request_clipboard_paste(proxy: EventLoopProxy<AppEvent>) {
+    wasm_bindgen_futures::spawn_local(async move {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let promise = window.navigator().clipboard().read_text();
+        let Ok(val) = wasm_bindgen_futures::JsFuture::from(promise).await else {
+            return;
+        };
+        if let Some(raw) = val.as_string() {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty()
+                && proxy
+                    .send_event(AppEvent::ClipboardPaste(sim_maplibre::SecretString::new(
+                        trimmed,
+                    )))
+                    .is_err()
+            {
+                error!("event loop closed before clipboard read finished");
+            }
         }
     });
 }

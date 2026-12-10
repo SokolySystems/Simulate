@@ -118,7 +118,7 @@ impl CockpitDeviceTier {
     #[must_use]
     pub fn truth_scene_settings(self, format: wgpu::TextureFormat) -> RendererSettings {
         let (buffer_pools, edge_px, msaa) = match self {
-            Self::Desktop => (OTW_DESKTOP_VECTORS, 1024, Msaa { samples: 4 }),
+            Self::Desktop => (OTW_DESKTOP_VECTORS, 2048, Msaa { samples: 4 }),
             Self::Browser => (OTW_COMPACT_VECTORS, 1024, Msaa { samples: 4 }),
             Self::Handheld => (OTW_COMPACT_VECTORS, 512, Msaa { samples: 1 }),
         };

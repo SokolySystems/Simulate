@@ -191,6 +191,7 @@ pub(super) fn build_truth_scene(
     let aux_virtual_camera_slot = (register_aux_sensor && !handheld)
         .then(|| truth.register_virtual_camera(SENSOR_WIDTH_PX, SENSOR_HEIGHT_PX, true))
         .transpose()?;
+    truth.set_water_tilejson_url(endpoints.vector_tilejson.clone());
     if let Some(scenery) = catalog {
         let _supplied = truth.supply_dem_synchronously(scenery)?;
         let _supplied_ortho = truth.supply_ortho_synchronously(scenery)?;

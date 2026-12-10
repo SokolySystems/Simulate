@@ -4,6 +4,7 @@
 //! volumetric scenes, `SimSupervisor`, JSBSim aircraft, and Tier-0 `Aviate`.
 
 mod app;
+mod atmosphere_rig;
 mod avionics;
 mod camera_view;
 mod chain_avionics;

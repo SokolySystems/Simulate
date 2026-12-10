@@ -69,6 +69,8 @@ fn space_flight_chrome_renders_fdai_orrery_and_plume_pixels_on_gpu() -> Result<(
             banner: None,
             efb: None,
             space: Some(&space),
+            attribution: None,
+            loading: None,
         },
         SHOT_SIZE,
     )?;

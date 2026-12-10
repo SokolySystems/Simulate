@@ -2,10 +2,11 @@
 //! scenery, and live pacing.
 
 use indicate_instrument_scene::HAlign;
+use sim_maplibre::GoogleTilesStatus;
 
 use super::{HubView, MenuStatus, Palette, TimelineScrub, WidgetIcon, WidgetId, WidgetStyle};
-use crate::esc_menu::Step;
 use crate::esc_menu::catalog::{AvionicsLayout, RateChoice, SceneryMode};
+use crate::esc_menu::{EscMenu, Step};
 
 /// Steps back offered on the timeline, seconds.
 const BACK_STEPS_S: [u32; 3] = [30, 15, 5];
@@ -19,11 +20,16 @@ const LEFT_W: f32 = 360.0;
 const BUTTON_H: f32 = 44.0;
 const GAP: f32 = 10.0;
 
-pub(super) fn build(view: &mut HubView, status: &MenuStatus, [x, y, w, _h]: [f32; 4]) {
+pub(super) fn build(
+    view: &mut HubView,
+    menu: &EscMenu,
+    status: &MenuStatus,
+    [x, y, w, _h]: [f32; 4],
+) {
     session(view, status, [x, y]);
     timeline(view, status, [x, y + 4.0 * (BUTTON_H + GAP) + 16.0]);
     let rx = x + LEFT_W + 30.0;
-    settings(view, status, [rx, y, w - LEFT_W - 30.0]);
+    settings(view, menu, status, [rx, y, w - LEFT_W - 30.0]);
 }
 
 fn session(view: &mut HubView, status: &MenuStatus, [x, y]: [f32; 2]) {
@@ -140,14 +146,14 @@ impl HubView {
     }
 }
 
-fn settings(view: &mut HubView, status: &MenuStatus, [x, y, w]: [f32; 3]) {
-    let row_h = 58.0;
+fn settings(view: &mut HubView, menu: &EscMenu, status: &MenuStatus, [x, y, w]: [f32; 3]) {
+    let row_h = 46.0;
     let chips = |view: &mut HubView, row: f32, title: &str, items: Vec<(WidgetId, &str, bool)>| {
         let top = y + row * row_h;
-        view.text([x, top + 8.0], 11.0, HAlign::Left, Palette::LABEL, title);
+        view.text([x, top + 4.0], 11.0, HAlign::Left, Palette::LABEL, title);
         let chip_w = ((w - GAP * (items.len() as f32 - 1.0)) / items.len() as f32).min(204.0);
         for (i, (id, label, active)) in items.into_iter().enumerate() {
-            let rect = [x + i as f32 * (chip_w + GAP), top + 20.0, chip_w, 34.0];
+            let rect = [x + i as f32 * (chip_w + GAP), top + 16.0, chip_w, 28.0];
             view.widget(id, rect, label, WidgetStyle::Chip, active);
         }
     };
@@ -156,12 +162,13 @@ fn settings(view: &mut HubView, status: &MenuStatus, [x, y, w]: [f32; 3]) {
         .map(|r| (WidgetId::Rate(r), r.label(), r == status.rate))
         .collect();
     chips(view, 0.0, "SIMULATION RATE", rates);
-    sky(view, status, [x, y + row_h, w]);
+    atmosphere_row(view, status, [x, y + row_h, w]);
+    wind_exposure_row(view, status, [x, y + 2.0 * row_h, w]);
     let layouts = AvionicsLayout::ALL
         .into_iter()
         .map(|l| (WidgetId::Layout(l), l.label(), l == status.layout))
         .collect();
-    chips(view, 2.0, "AVIONICS LAYOUT", layouts);
+    chips(view, 3.0, "AVIONICS LAYOUT", layouts);
     let overlays = vec![
         (WidgetId::TogglePfd, "PFD   F6", status.show_pfd),
         (WidgetId::ToggleHsi, "HSI   F7", status.show_hsi),
@@ -172,49 +179,190 @@ fn settings(view: &mut HubView, status: &MenuStatus, [x, y, w]: [f32; 3]) {
             status.show_cockpit_interior,
         ),
     ];
-    chips(view, 3.0, "COCKPIT OVERLAYS", overlays);
+    chips(view, 4.0, "COCKPIT OVERLAYS", overlays);
     let scenery = [SceneryMode::Online, SceneryMode::Offline]
         .into_iter()
         .map(|m| (WidgetId::Scenery(m), m.label(), m == status.scenery))
         .collect();
-    chips(view, 4.0, "SCENERY", scenery);
-    readouts(view, status, [x, y + 5.0 * row_h + 8.0, w]);
+    chips(view, 5.0, "SCENERY", scenery);
+    google_byok(view, menu, status, [x, y + 6.0 * row_h + 2.0, w]);
+    readouts(view, status, [x, y + 6.0 * row_h + 76.0, w]);
 }
 
-fn sky(view: &mut HubView, status: &MenuStatus, [x, y, w]: [f32; 3]) {
+fn google_byok(view: &mut HubView, menu: &EscMenu, status: &MenuStatus, [x, y, w]: [f32; 3]) {
     view.text(
-        [x, y + 8.0],
+        [x, y + 6.0],
         11.0,
         HAlign::Left,
         Palette::LABEL,
-        "SKY EPHEMERIS",
+        "GOOGLE 3D CITIES BYOK",
     );
-    view.icon_widget(
+    google_byok_status(view, status, [x + 224.0, y + 6.0, w - 224.0]);
+    let btn_y = y + 20.0;
+    let field_label = menu.google_key_field_label(status.google_key_active);
+    view.widget(
+        WidgetId::GoogleKeyField,
+        [x, btn_y, 390.0, 32.0],
+        &field_label,
+        WidgetStyle::Chip,
+        menu.google_key_editing(),
+    );
+    view.widget(
+        WidgetId::GoogleKeyPaste,
+        [x + 400.0, btn_y, 86.0, 32.0],
+        "PASTE",
+        WidgetStyle::Chip,
+        false,
+    );
+    let apply_style = if menu.google_key_draft_len() > 0 {
+        WidgetStyle::Primary
+    } else {
+        WidgetStyle::Chip
+    };
+    view.widget(
+        WidgetId::GoogleKeyApply,
+        [x + 496.0, btn_y, 92.0, 32.0],
+        "APPLY",
+        apply_style,
+        false,
+    );
+    view.widget(
+        WidgetId::GoogleKeyClear,
+        [x + 598.0, btn_y, 92.0, 32.0],
+        "CLEAR",
+        WidgetStyle::Button,
+        false,
+    );
+    let (note_color, note) = if status.google_key_active {
+        (
+            Palette::LABEL,
+            "NO DISK CACHE - OTW VISUAL ONLY - SENSOR ISOLATED",
+        )
+    } else {
+        (
+            Palette::WARN,
+            "PASTE OR TYPE BYOK KEY - DEV ENV SIMULATE_GOOGLE_3DTILES_KEY",
+        )
+    };
+    view.text_fit([x, y + 64.0], 10.0, note_color, w, note);
+}
+
+fn google_byok_status(view: &mut HubView, status: &MenuStatus, [x, y, w]: [f32; 3]) {
+    match &status.google_3dtiles_status {
+        GoogleTilesStatus::Disabled
+            if status.google_key_active && status.scenery == SceneryMode::Offline =>
+        {
+            view.text([x, y], 10.0, HAlign::Left, Palette::WARN, "OFFLINE SCENERY");
+        }
+        GoogleTilesStatus::Disabled if status.google_key_active => {
+            view.text([x, y], 10.0, HAlign::Left, Palette::READOUT, "STANDBY");
+        }
+        GoogleTilesStatus::Disabled => {
+            view.text_fit([x, y], 10.0, Palette::WARN, w, "BYOK KEY NOT SET");
+        }
+        GoogleTilesStatus::Connecting => {
+            view.text([x, y], 10.0, HAlign::Left, Palette::WARN, "CONNECTING...");
+        }
+        GoogleTilesStatus::Active {
+            loaded_tiles,
+            drawn_tiles,
+            ..
+        } => {
+            let text = format!("STREAMING {drawn_tiles}/{loaded_tiles} TILES");
+            view.text_fit([x, y], 10.0, Palette::READOUT, w, &text);
+        }
+        GoogleTilesStatus::Error { .. } => {
+            view.text(
+                [x, y],
+                10.0,
+                HAlign::Left,
+                Palette::WARN,
+                "ERROR - CHECK KEY OR QUOTA",
+            );
+        }
+    }
+}
+
+fn atmosphere_row(view: &mut HubView, status: &MenuStatus, [x, y, w]: [f32; 3]) {
+    let col_w = (w - 12.0) * 0.5;
+    stepper(
+        view,
+        "SKY EPHEMERIS",
+        &status.sky,
         WidgetId::Sky(Step::Prev),
-        [x, y + 20.0, 44.0, 34.0],
+        WidgetId::Sky(Step::Next),
+        [x, y, col_w],
+    );
+    stepper(
+        view,
+        "ATMOSPHERE",
+        &status.atmosphere,
+        WidgetId::Atmosphere(Step::Prev),
+        WidgetId::Atmosphere(Step::Next),
+        [x + col_w + 12.0, y, col_w],
+    );
+}
+
+fn wind_exposure_row(view: &mut HubView, status: &MenuStatus, [x, y, w]: [f32; 3]) {
+    let col_w = (w - 12.0) * 0.5;
+    stepper(
+        view,
+        "ATMOSPHERE WIND",
+        &status.wind,
+        WidgetId::AtmosphereWind(Step::Prev),
+        WidgetId::AtmosphereWind(Step::Next),
+        [x, y, col_w],
+    );
+    stepper(
+        view,
+        "EXPOSURE",
+        &status.exposure,
+        WidgetId::Exposure(Step::Prev),
+        WidgetId::Exposure(Step::Next),
+        [x + col_w + 12.0, y, col_w],
+    );
+}
+
+fn stepper(
+    view: &mut HubView,
+    title: &str,
+    value: &str,
+    prev: WidgetId,
+    next: WidgetId,
+    [x, y, w]: [f32; 3],
+) {
+    let btn_w = 36.0;
+    let gap = 6.0;
+    let val_w = (w - (btn_w + gap) * 2.0).max(80.0);
+    view.text([x, y + 3.0], 11.0, HAlign::Left, Palette::LABEL, title);
+    view.icon_widget(
+        prev,
+        [x, y + 17.0, btn_w, 26.0],
         WidgetIcon::ChevronLeft,
         false,
     );
-    view.panel([x + 52.0, y + 20.0, 260.0, 34.0], Palette::PANEL, None);
+    view.panel(
+        [x + btn_w + gap, y + 17.0, val_w, 26.0],
+        Palette::PANEL,
+        None,
+    );
     view.text(
-        [x + 182.0, y + 37.0],
+        [x + w * 0.5, y + 30.0],
         12.0,
         HAlign::Center,
         Palette::VALUE,
-        &status.sky,
+        value,
     );
-    let next = [x + 320.0, y + 20.0, 44.0, 34.0];
     view.icon_widget(
-        WidgetId::Sky(Step::Next),
         next,
+        [x + w - btn_w, y + 17.0, btn_w, 26.0],
         WidgetIcon::ChevronRight,
         false,
     );
-    let _ = w;
 }
 
 fn readouts(view: &mut HubView, status: &MenuStatus, [x, y, w]: [f32; 3]) {
-    view.panel([x, y, w, 120.0], Palette::PANEL, Some(Palette::EDGE));
+    view.panel([x, y, w, 110.0], Palette::PANEL, Some(Palette::EDGE));
     let p = &status.pacing;
     let lines = [
         format!(
@@ -235,7 +383,7 @@ fn readouts(view: &mut HubView, status: &MenuStatus, [x, y, w]: [f32; 3]) {
         format!("FLYING {}   {}", status.aircraft, status.scenario),
     ];
     for (i, line) in lines.iter().enumerate() {
-        let at = [x + 14.0, y + 22.0 + i as f32 * 26.0];
+        let at = [x + 14.0, y + 20.0 + i as f32 * 24.0];
         view.text_fit(at, 11.0, Palette::READOUT, w - 28.0, line);
     }
 }

@@ -1027,6 +1027,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "draco-core"
+version = "2.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8988cf631934c7cb351b4947a7d41eaca56241ec0670101b517c70aaf071e5c"
+dependencies = [
+ "bytemuck",
+]
+
+[[package]]
 name = "dup-indexer"
 version = "0.4.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5804,7 +5813,9 @@ name = "sim-maplibre"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "bytemuck",
  "cgmath",
+ "draco-core",
  "flightbag",
  "glam 0.33.12",
  "image",
@@ -5815,11 +5826,14 @@ dependencies = [
  "indicate-instrument-state",
  "indicate-instrument-volumes",
  "indicate-interaction",
+ "js-sys",
  "maplibre",
  "mbd-core",
  "openusd",
  "openusd-schemas",
  "pollster 0.4.0",
+ "reqwest",
+ "serde",
  "serde_json",
  "sim-core",
  "sim-flightdeck",
@@ -5832,9 +5846,13 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
  "web-time",
  "wgpu",
  "world",
+ "zeroize",
 ]
 
 [[package]]
@@ -6533,7 +6551,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",

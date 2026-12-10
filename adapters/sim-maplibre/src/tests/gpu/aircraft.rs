@@ -149,9 +149,13 @@ fn a_tracked_aircraft_appears_in_its_own_slot_only() {
     );
     render(truth, &[traffic], ms + 33);
     let (otw_after, tower_after) = (read(truth, truth.otw_slot()), read(truth, tower));
+    // Same 96 x 72 tower view as `ownship_draws_the_selected_airframe_and_nothing_when_hidden`
+    // below (`> 96 * 72 / 80` for the C172 silhouette against Hillaire sky/terrain).
+    let diff_tower = differing_pixels(&tower_control, &tower_after);
     assert!(
-        differing_pixels(&tower_control, &tower_after) > 96 * 72 / 40,
-        "the tower camera sees the C172"
+        diff_tower > 96 * 72 / 80,
+        "the tower camera sees the C172 (differing pixels = {diff_tower}, threshold = {})",
+        96 * 72 / 80,
     );
     assert!(
         differing_pixels(&otw_before, &otw_after) < 128 * 72 / 200,

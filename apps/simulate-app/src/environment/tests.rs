@@ -135,3 +135,20 @@ fn frames_at_two_instants_of_one_epoch_turn_the_sun_with_the_earth() {
         "the Sun moves west in the Earth-fixed frame"
     );
 }
+
+#[test]
+fn truth_sky_propagates_storm_weather_and_exposure_into_atmosphere_and_water() {
+    use sim_atmosphere::{WeatherPreset, WindPreset};
+    use sim_maplibre::AtmosphereQuality;
+
+    let cond = WeatherPreset::Storm.default_conditions(WindPreset::Gale, -0.5);
+    let sky = SkyFrame::of_world(sim_scenario::ScenarioWorld::DelawareCorridor)
+        .with_weather(cond, AtmosphereQuality::High);
+    let truth = TruthSky::of(&sky);
+    assert_eq!(truth.atmosphere_weather.cloud_type, 2);
+    assert!(truth.atmosphere_weather.precipitation > 0.8);
+    assert!(truth.atmosphere_weather.lightning_intensity > 0.8);
+    assert!((truth.atmosphere_weather.exposure_ev - (-0.5)).abs() < 1e-6);
+    assert!(truth.water_weather.wind_speed_m_s >= 23.9);
+    assert!(truth.water_weather.cloud_cover > 0.8);
+}

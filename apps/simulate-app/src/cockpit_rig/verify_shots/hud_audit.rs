@@ -281,6 +281,8 @@ fn settle_and_save_sun(
             banner: None,
             efb: chrome.as_ref(),
             space: None,
+            attribution: None,
+            loading: None,
         },
         SHOT_SIZE,
     )?;

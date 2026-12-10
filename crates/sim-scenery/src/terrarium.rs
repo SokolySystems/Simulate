@@ -1,5 +1,6 @@
 use crate::SceneryError;
 
+mod sanitize;
 #[cfg(test)]
 mod tests;
 

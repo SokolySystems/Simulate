@@ -51,6 +51,9 @@ fn conformal_interval_admits_every_second_60hz_frame() {
 
 #[test]
 fn handheld_tier_scales_down_drapes_caches_shadows_and_dem_capacity() {
+    let desktop = CockpitDeviceTier::Desktop.truth_scene_settings(wgpu::TextureFormat::Rgba8Unorm);
+    assert_eq!(desktop.terrain_drape_size, 2048);
+
     let otw = CockpitDeviceTier::Handheld.truth_scene_settings(wgpu::TextureFormat::Rgba8Unorm);
     assert_eq!(otw.terrain_drape_size, 512);
     assert_eq!(otw.msaa.samples, 1);

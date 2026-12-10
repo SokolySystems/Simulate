@@ -183,7 +183,7 @@ fn fetched_terrarium_tiles_carry_the_runway_datum_to_maps_and_ground() {
         .with_runway_datum(RunwayDatum::builtin())
         .with_live_dem_bridge(bridge.clone());
     let published = terrarium_png_sized(charted + 2.7, 256);
-    let served = loader.stamp_terrarium(&url, published.clone());
+    let served = loader.process_terrarium(&url, published.clone());
     let drawn = TerrariumTile::from_png_bytes(&served).unwrap();
     let height = drawn.sample_bilinear(coord.u, coord.v).unwrap();
     assert!((height - charted).abs() < 0.05, "{height} vs {charted}");
@@ -195,9 +195,41 @@ fn fetched_terrarium_tiles_carry_the_runway_datum_to_maps_and_ground() {
     assert!((sample.orthometric_msl_m.0 - charted).abs() < 0.05);
 
     assert_eq!(
-        loader.stamp_terrarium(TERRARIUM_URL, published.clone()),
+        loader.process_terrarium(TERRARIUM_URL, published.clone()),
         published
     );
+}
+
+#[test]
+fn process_terrarium_sanitizes_kjfk_nodata_tile_and_keeps_clean_tiles_verbatim() {
+    use sim_scenery::TerrariumTile;
+
+    let mut rgb = Vec::with_capacity(16 * 16 * 3);
+    for y in 0..16_u32 {
+        for x in 0..16_u32 {
+            let h = if x < 3 && y < 3 { -32_768.0 } else { 4.5 };
+            rgb.extend_from_slice(&encode_terrarium(h));
+        }
+    }
+    let image = image::RgbImage::from_raw(16, 16, rgb).unwrap();
+    let mut cursor = std::io::Cursor::new(Vec::new());
+    image
+        .write_to(&mut cursor, image::ImageFormat::Png)
+        .unwrap();
+    let kjfk_url = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/9668/12331.png";
+
+    let loader = HybridTileLoader::new(None, None);
+    let sanitized_png = loader.process_terrarium(kjfk_url, cursor.into_inner());
+    let decoded = TerrariumTile::from_png_bytes(&sanitized_png).unwrap();
+    for y in 0..decoded.height() {
+        for x in 0..decoded.width() {
+            let h = decoded.texel(x, y).unwrap();
+            assert!(h >= -10.0, "void remained at ({x},{y}): {h}");
+        }
+    }
+
+    let clean = terrarium_png(12.0);
+    assert_eq!(loader.process_terrarium(kjfk_url, clean.clone()), clean);
 }
 
 #[test]

@@ -11,6 +11,11 @@ mod surface_ids;
 mod web;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{Host, is_handheld_browser, run, spawn_renderer};
+pub use native::{
+    Host, google_3dtiles_key_from_env, is_handheld_browser, launch_options, read_clipboard_secret,
+    run, spawn_renderer,
+};
 #[cfg(target_arch = "wasm32")]
-pub use web::{Host, TouchCockpit, is_handheld_browser, run, spawn_renderer};
+pub use web::{
+    Host, TouchCockpit, is_handheld_browser, request_clipboard_paste, run, spawn_renderer,
+};
