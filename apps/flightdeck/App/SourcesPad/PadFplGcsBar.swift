@@ -998,11 +998,11 @@ struct PadReceiverAndDatumSheet: View {
                         Toggle(
                             isOn: Binding(
                                 get: { controller.internetAdsbEnabled },
-                                set: { controller.setInternetAdsbEnabled($0) }
+                                set: { controller.setInternetAdsbEnabled($0, persist: true) }
                             )
                         ) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Internet ADS-B Feed (adsb.lol / airplanes.live)")
+                                Text("Internet ADS-B Feed (adsb.lol / adsb.fi)")
                                     .font(.subheadline.weight(.semibold))
                                 Text(controller.internetAdsbStatus)
                                     .font(.caption2.monospaced())

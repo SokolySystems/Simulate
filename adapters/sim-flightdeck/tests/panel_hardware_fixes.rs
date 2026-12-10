@@ -268,3 +268,113 @@ fn garmin_gfp_procedures_ident_only_tokens_and_vtf_decode_cleanly() -> Result<()
     assert!(alt_status.contains("\"altitude_constraint\":\"2500-4500\""));
     Ok(())
 }
+
+#[test]
+fn internet_adsb_fi_and_lol_fuse_with_gdl90_dedup_ghosts_and_omit_ownship()
+-> Result<(), Box<dyn Error>> {
+    assert_ne!(
+        sim_flightdeck::traffic::EXTERNAL_SIM_UDP_SOURCE_ID,
+        sim_flightdeck::internet_adsb::INTERNET_ADSB_SOURCE_ID
+    );
+
+    let mut session = FlightDeckSession::new_on(PlanetaryReference::earth_wgs84_egm96())?;
+    session.set_source_mode(TelemetrySourceMode::Gdl90Live);
+
+    let ownship = Gdl90ParticipantReport {
+        namespace: AddressNamespace::Icao,
+        address: 0xAD_99B0,
+        latitude_deg: 40.6925,
+        longitude_deg: -74.1687,
+        pressure_altitude_ft: Some(3_100),
+        track_or_heading_deg: Some(40.0),
+        horizontal_speed_kt: Some(120.0),
+        vertical_speed_fpm: Some(0.0),
+        airborne: true,
+        nic: 10,
+        nac_p: 10,
+        emitter_category: Some(EmitterCategory::LightAircraft),
+        callsign: Some("N9758H".to_owned()),
+        traffic_alert: false,
+    };
+    session.ingest_gdl90_bytes(&encode_participant_frame(0x0A, &ownship), 10_000);
+
+    let gdl_jbu = Gdl90ParticipantReport {
+        namespace: AddressNamespace::Icao,
+        address: 0xA8_FCAA,
+        latitude_deg: 40.6650,
+        longitude_deg: -74.2100,
+        pressure_altitude_ft: Some(2_800),
+        track_or_heading_deg: Some(45.0),
+        horizontal_speed_kt: Some(180.0),
+        vertical_speed_fpm: Some(300.0),
+        airborne: true,
+        nic: 9,
+        nac_p: 9,
+        emitter_category: Some(EmitterCategory::LargeAircraft),
+        callsign: Some("JBU1990".to_owned()),
+        traffic_alert: false,
+    };
+    session.ingest_gdl90_bytes(&encode_participant_frame(0x14, &gdl_jbu), 10_020);
+
+    // `opendata.adsb.fi` uses `"aircraft":[...]`; includes:
+    // 1. `a8fcaa` corroborating GDL-90 `JBU1990` (`SOURCE_MASK_GDL90 | SOURCE_MASK_INTERNET`)
+    // 2. `~331020` TIS-B/MLAT ghost near `JBU1990` (must be suppressed)
+    // 3. `ad99b0` ownship `N9758H` (must be omitted from display)
+    // 4. `a44533` Internet-only traffic beyond local radio (`DAL716`, including `"alt_baro":"ground"` on `a00001`)
+    let adsb_fi_json = br#"{"now":1796877872.0,"aircraft":[
+        {"hex":"a8fcaa","flight":"JBU1990 ","lat":40.6651,"lon":-74.2099,"alt_baro":2800,"gs":180.0,"track":45.0,"type":"adsb_icao","nic":8,"nac_p":9,"seen_pos":0.3,"mlat":[],"tisb":[]},
+        {"hex":"~331020","lat":40.6656,"lon":-74.2092,"alt_baro":2850,"gs":178.0,"track":46.0,"type":"tisb_other","nic":7,"nac_p":7,"seen_pos":0.4},
+        {"hex":"ad99b0","flight":"N9758H  ","lat":40.6925,"lon":-74.1687,"alt_baro":3100,"gs":120.0,"track":40.0,"type":"adsb_icao","nic":9,"nac_p":10,"seen_pos":0.2},
+        {"hex":"a44533","flight":"DAL716  ","lat":40.4950,"lon":-74.7634,"alt_baro":9850,"gs":354.7,"track":111.5,"category":"A3","type":"adsb_icao","nic":8,"nac_p":10,"seen_pos":0.3},
+        {"hex":"a00001","flight":"GND01   ","lat":40.6900,"lon":-74.1700,"alt_baro":"ground","gs":12.0,"track":90.0,"type":"adsb_icao","seen_pos":0.2}
+    ]}"#;
+    assert_eq!(session.ingest_internet_adsb_json(adsb_fi_json, 10_050), 5);
+
+    let snap = session.render_frame(10_100)?;
+    let jbu = snap
+        .traffic
+        .iter()
+        .find(|t| t.address_hex == "A8FCAA")
+        .ok_or("missing JBU1990")?;
+    assert_eq!(jbu.delivery_code, 1, "local GDL-90 must retain authority");
+    assert_ne!(
+        jbu.source_mask & sim_flightdeck::traffic::SOURCE_MASK_GDL90,
+        0
+    );
+    assert_ne!(
+        jbu.source_mask & sim_flightdeck::traffic::SOURCE_MASK_INTERNET,
+        0
+    );
+    assert!(
+        snap.traffic.iter().all(|t| t.address_hex != "AD99B0"),
+        "ownship shadow must be omitted"
+    );
+    assert!(
+        snap.traffic.iter().all(|t| t.address_hex != "331020"),
+        "TIS-B/non-ICAO ghost near JBU1990 must be deduplicated"
+    );
+    let dal = snap
+        .traffic
+        .iter()
+        .find(|t| t.callsign == "DAL716")
+        .ok_or("missing Internet-only DAL716")?;
+    assert_eq!(dal.delivery_code, 3);
+    let gnd = snap
+        .traffic
+        .iter()
+        .find(|t| t.callsign == "GND01")
+        .ok_or("missing ground target GND01")?;
+    assert!(gnd.on_ground);
+
+    assert_eq!(
+        snap.traffic.iter().filter(|t| t.delivery_code == 3).count(),
+        2
+    );
+
+    let status = session.surveillance_and_panel_status_json();
+    assert!(status.contains("\"internet_adsb_tracks\":3"));
+    assert!(status.contains("\"omitted_ownship_tracks\":1"));
+    assert!(status.contains("\"deduped_ghost_tracks\":1"));
+    assert!(status.contains("\"multi_source_tracks\":1"));
+    Ok(())
+}

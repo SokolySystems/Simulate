@@ -2018,12 +2018,13 @@ struct MaplibreMetalView: UIViewRepresentable {
                     || settleWindowActive
             }
 
+            let overlayTrafficChanged = lastOverlayTrafficRev != parent.controller.trafficOverlayRevision
             let desiredFps: Int
             if mapNeedsRender {
                 desiredFps = maxInteractiveFps(for: view)
             } else if liveMoving || parent.followMode != .free || parent.controller.isPreviewingTrack {
                 desiredFps = 60
-            } else if geoJsonPipeline.hasActiveOrReadyWork {
+            } else if geoJsonPipeline.hasActiveOrReadyWork || overlayTrafficChanged {
                 desiredFps = 30
             } else if rendererStillLoading {
                 desiredFps = 60

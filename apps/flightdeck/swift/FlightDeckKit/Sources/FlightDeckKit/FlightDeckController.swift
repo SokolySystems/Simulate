@@ -245,10 +245,22 @@ public final class FlightDeckController {
     public var isGarminAccessoryConnected: Bool = false
     /// Connected physical Garmin accessory name/status summary.
     public private(set) var connectedAccessorySummary: String = "Waiting for Garmin panel"
-    /// Whether community Internet ADS-B (`adsb.lol` / `airplanes.live`) polling is enabled.
+    /// UserDefaults key persisting the pilot's Internet ADS-B toggle across launches.
+    public static let internetAdsbEnabledDefaultsKey = "sokoly.flightdeck.internetAdsbEnabled"
+
+    /// Whether community Internet ADS-B (`adsb.lol` / `opendata.adsb.fi`) polling is enabled.
     public var internetAdsbEnabled: Bool = false
     /// Search radius (`15...250 NM`) for Internet ADS-B queries around ownship or map center.
-    public var internetAdsbRadiusNm: Int = 60
+    public var internetAdsbRadiusNm: Int = 60 {
+        didSet {
+            let clamped = min(max(internetAdsbRadiusNm, 15), 250)
+            if clamped != internetAdsbRadiusNm {
+                internetAdsbRadiusNm = clamped
+                return
+            }
+            syncInternetAdsbQueryCenterIfEnabled()
+        }
+    }
     /// Live status string of the Internet ADS-B poller.
     public var internetAdsbStatus: String = "Off"
     /// Whether ownship's own Mode-S / N-number ADS-B shadow is omitted from 2D/3D displays (default `true`).
@@ -1050,9 +1062,8 @@ public final class FlightDeckController {
             lastPanelStatusPollMs = max(timestampMs, 1)
             refreshPanelAndSurveillanceStatus()
         }
-        if internetAdsbEnabled, decoded.ownship.gnssValid,
-           let lat = decoded.ownship.latitudeDeg, let lon = decoded.ownship.longitudeDeg {
-            internetAdsbPoller?.updateQueryCenter(latitudeDeg: lat, longitudeDeg: lon, radiusNm: internetAdsbRadiusNm)
+        if internetAdsbEnabled {
+            syncInternetAdsbQueryCenterIfEnabled(ownshipOverride: decoded.ownship)
         }
         advanceWaypointSequencingIfNeeded(ownship: decoded.ownship)
         enforcePinnedPlateValidity()
@@ -1108,9 +1119,8 @@ public final class FlightDeckController {
                 lastTrafficSignature = sig
                 trafficOverlayRevision &+= 1
             }
-            if internetAdsbEnabled, decoded.ownship.gnssValid,
-               let lat = decoded.ownship.latitudeDeg, let lon = decoded.ownship.longitudeDeg {
-                internetAdsbPoller?.updateQueryCenter(latitudeDeg: lat, longitudeDeg: lon, radiusNm: internetAdsbRadiusNm)
+            if internetAdsbEnabled {
+                syncInternetAdsbQueryCenterIfEnabled(ownshipOverride: decoded.ownship)
             }
             advanceWaypointSequencingIfNeeded(ownship: decoded.ownship)
             enforcePinnedPlateValidity()
