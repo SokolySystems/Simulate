@@ -36,6 +36,10 @@ enum EarthStyleBuilder {
     static let svsTerrainHillshadeLayerId = "svs-terrain-hillshade"
     static let svsWaterLayerId = "svs-water"
     static let svsWaterwayLayerId = "svs-waterway"
+    /// Bundled regional SVS tiered extruded building source & layers (skyline + midrise).
+    static let svsBuildingsSourceId = "svs_buildings"
+    static let svsBuildingsSkylineLayerId = "svs-buildings-skyline"
+    static let svsBuildingsMidriseLayerId = "svs-buildings-midrise"
 
     /// The installed Sectional sheets to draw on the GPU as one chart set, when the US VFR chart
     /// is shown without the 3D terrain drape (which keeps the PMTiles raster); empty for none.
@@ -226,6 +230,16 @@ enum EarthStyleBuilder {
                 "minzoom": airPack.minZoom,
                 "maxzoom": airPack.maxZoom,
                 "bounds": airPack.bounds,
+            ]
+        }
+
+        if let svsBuildingsPath = Bundle.main.path(forResource: "svs_buildings_nj_nyc", ofType: "pmtiles") {
+            sources[svsBuildingsSourceId] = [
+                "type": "vector",
+                "url": "pmtiles://file://\(svsBuildingsPath)",
+                "minzoom": 10,
+                "maxzoom": 13,
+                "bounds": [-74.85, 40.35, -73.45, 41.20],
             ]
         }
 
@@ -461,6 +475,9 @@ enum EarthStyleBuilder {
         if config.terrain3D || !opaquePaperChart {
             out.append(contentsOf: svsTerrainLayers(mode: config.svsTerrainMode))
         }
+        if Bundle.main.path(forResource: "svs_buildings_nj_nyc", ofType: "pmtiles") != nil {
+            out.append(contentsOf: svsBuildingLayers())
+        }
 
         // 3b. Georeferenced Procedure Plate Overlay (`ImageSource`, updated live via FFI without recreating the map).
         out.append([
@@ -649,6 +666,53 @@ enum EarthStyleBuilder {
                     "line-color": "#1c5087",
                     "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.8, 12, 2.2],
                     "line-opacity": 0.90,
+                ],
+            ],
+        ]
+    }
+
+    static func svsBuildingLayers() -> [[String: Any]] {
+        let initialBuildingRamp = SvsTerrainColorRamp.buildingExpressionObject(
+            ownshipAltitudeMslM: 914.4,
+            ownshipGroundElevationM: 0.0
+        )
+        return [
+            [
+                "id": svsBuildingsSkylineLayerId,
+                "type": "fill-extrusion",
+                "source": svsBuildingsSourceId,
+                "source-layer": "skyline",
+                "minzoom": 9.5,
+                "layout": ["visibility": "none"],
+                "paint": [
+                    "fill-extrusion-height": ["get", "h"],
+                    "fill-extrusion-base": ["get", "b"],
+                    "fill-extrusion-color": initialBuildingRamp,
+                    "fill-extrusion-opacity": [
+                        "interpolate", ["linear"], ["zoom"],
+                        9.5, 0.0,
+                        10.2, 0.92,
+                    ],
+                    "fill-extrusion-vertical-gradient": true,
+                ],
+            ],
+            [
+                "id": svsBuildingsMidriseLayerId,
+                "type": "fill-extrusion",
+                "source": svsBuildingsSourceId,
+                "source-layer": "midrise",
+                "minzoom": 11.5,
+                "layout": ["visibility": "none"],
+                "paint": [
+                    "fill-extrusion-height": ["get", "h"],
+                    "fill-extrusion-base": ["get", "b"],
+                    "fill-extrusion-color": initialBuildingRamp,
+                    "fill-extrusion-opacity": [
+                        "interpolate", ["linear"], ["zoom"],
+                        11.5, 0.0,
+                        12.2, 0.88,
+                    ],
+                    "fill-extrusion-vertical-gradient": true,
                 ],
             ],
         ]

@@ -646,6 +646,11 @@ private struct PadLayersPanelCard: View {
                     .foregroundStyle(labelMuted)
             }
             detailToggleRow(
+                title: "3D SVS Extruded Buildings",
+                subtitle: "Tiered skyline (>=100 ft) & airport / mid-rise",
+                isOn: $layers.svsBuildings3D
+            )
+            detailToggleRow(
                 title: "Day / Night Solar Terminator",
                 subtitle: "Dim night hemisphere on aeronautical charts",
                 isOn: $layers.solarTerminator

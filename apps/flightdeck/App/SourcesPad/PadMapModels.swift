@@ -232,6 +232,8 @@ struct PadLayerConfiguration: Equatable {
     var terrain3D: Bool = true
     /// SVS terrain shading policy (defaults to hypsometric relief + TAWS bands, without paper charts).
     var svsTerrainMode: SvsTerrainColorMode = .reliefTaws
+    /// Extruded 3D SVS buildings (skyline >=100 ft at z10+ and airport/mid-rise at z12+).
+    var svsBuildings3D: Bool = true
     /// Solar twilight / night-side darkening (`OFF` by default so night flights never dim paper charts).
     var solarTerminator: Bool = false
     var liveSwimTfrStub: Bool = false

@@ -643,6 +643,7 @@ struct MaplibreMetalView: UIViewRepresentable {
 
         private struct SvsPresentationKey: Equatable {
             let svsTerrainActive: Bool
+            let svsBuildingsActive: Bool
             let svsTerrainMode: SvsTerrainColorMode
             let quantizedAltM: Double
             let groundInhibited: Bool
@@ -2855,9 +2856,12 @@ struct MaplibreMetalView: UIViewRepresentable {
                 return
             }
             let svsTerrainActive = (parent.primaryMode == .svs && layers.svsTerrainMode != .mapChart)
+            let svsBuildingsActive = (parent.primaryMode == .svs && layers.svsBuildings3D)
+            let svsDynamicAltitudeActive = svsTerrainActive || svsBuildingsActive
             let rawAltM = ownship?.altitudeMslM ?? 914.4
             let ownDemM: Double? = {
-                guard let own = ownship,
+                guard svsDynamicAltitudeActive,
+                      let own = ownship,
                       let lat = own.latitudeDeg,
                       let lon = own.longitudeDeg else {
                     return nil
@@ -2874,9 +2878,10 @@ struct MaplibreMetalView: UIViewRepresentable {
             let plateVisible = (pinnedPlate != nil && parent.controller.pinnedPlateVisible)
             let key = SvsPresentationKey(
                 svsTerrainActive: svsTerrainActive,
+                svsBuildingsActive: svsBuildingsActive,
                 svsTerrainMode: layers.svsTerrainMode,
-                quantizedAltM: svsTerrainActive ? qAltM : -1.0,
-                groundInhibited: svsTerrainActive ? groundInhibited : false,
+                quantizedAltM: svsDynamicAltitudeActive ? qAltM : -1.0,
+                groundInhibited: svsDynamicAltitudeActive ? groundInhibited : false,
                 aeroChart: layers.aeroChart,
                 chartOpacity: layers.chartOpacity,
                 vfrTerminalActive: vfrTerminalActive,
@@ -2889,9 +2894,12 @@ struct MaplibreMetalView: UIViewRepresentable {
 
             let activeChanged = force
                 || (appliedSvsPresentationKey?.svsTerrainActive != key.svsTerrainActive)
+            let buildingsActiveChanged = force
+                || (appliedSvsPresentationKey?.svsBuildingsActive != key.svsBuildingsActive)
             let modeChanged = force
                 || (appliedSvsPresentationKey?.svsTerrainMode != key.svsTerrainMode)
             let rampChanged = activeChanged
+                || buildingsActiveChanged
                 || modeChanged
                 || (appliedSvsPresentationKey?.quantizedAltM != key.quantizedAltM)
                 || (appliedSvsPresentationKey?.groundInhibited != key.groundInhibited)
@@ -2948,20 +2956,51 @@ struct MaplibreMetalView: UIViewRepresentable {
                 }
             }
 
-            if svsTerrainActive && rampChanged {
+            if buildingsActiveChanged {
+                for id in [
+                    EarthStyleBuilder.svsBuildingsSkylineLayerId,
+                    EarthStyleBuilder.svsBuildingsMidriseLayerId,
+                ] {
+                    setLayerVisibility(mapPtr: mapPtr, layerId: id, visible: svsBuildingsActive)
+                }
+            }
+
+            if svsDynamicAltitudeActive && rampChanged {
                 let due = activeChanged
+                    || buildingsActiveChanged
                     || modeChanged
                     || (nowMedia - lastSvsRampUpdateMediaTime >= 0.45)
                 if due {
-                    let rampJson = SvsTerrainColorRamp.maplibreExpressionJson(
-                        mode: layers.svsTerrainMode,
-                        ownshipAltitudeMslM: qAltM,
-                        ownshipGroundElevationM: groundInhibited ? (ownDemM ?? rawAltM) : nil
-                    )
-                    EarthStyleBuilder.svsTerrainReliefLayerId.withCString { layerCStr in
-                        "color-relief-color".withCString { propCStr in
-                            rampJson.withCString { valCStr in
-                                _ = maplibre_visionos_set_paint_property(mapPtr, layerCStr, propCStr, valCStr)
+                    let groundForRamp: Double? = groundInhibited ? (ownDemM ?? rawAltM) : nil
+                    if svsTerrainActive {
+                        let rampJson = SvsTerrainColorRamp.maplibreExpressionJson(
+                            mode: layers.svsTerrainMode,
+                            ownshipAltitudeMslM: qAltM,
+                            ownshipGroundElevationM: groundForRamp
+                        )
+                        EarthStyleBuilder.svsTerrainReliefLayerId.withCString { layerCStr in
+                            "color-relief-color".withCString { propCStr in
+                                rampJson.withCString { valCStr in
+                                    _ = maplibre_visionos_set_paint_property(mapPtr, layerCStr, propCStr, valCStr)
+                                }
+                            }
+                        }
+                    }
+                    if svsBuildingsActive {
+                        let bldRampJson = SvsTerrainColorRamp.buildingExpressionJson(
+                            ownshipAltitudeMslM: qAltM,
+                            ownshipGroundElevationM: groundForRamp
+                        )
+                        for layerId in [
+                            EarthStyleBuilder.svsBuildingsSkylineLayerId,
+                            EarthStyleBuilder.svsBuildingsMidriseLayerId,
+                        ] {
+                            layerId.withCString { layerCStr in
+                                "fill-extrusion-color".withCString { propCStr in
+                                    bldRampJson.withCString { valCStr in
+                                        _ = maplibre_visionos_set_paint_property(mapPtr, layerCStr, propCStr, valCStr)
+                                    }
+                                }
                             }
                         }
                     }
@@ -2971,7 +3010,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 }
             } else {
                 appliedSvsPresentationKey = key
-                if activeChanged {
+                if activeChanged || buildingsActiveChanged {
                     noteInteractiveActivity()
                 }
             }
@@ -3572,6 +3611,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             normalized.aeroChart = new.aeroChart
             normalized.chartOpacity = new.chartOpacity
             normalized.svsTerrainMode = new.svsTerrainMode
+            normalized.svsBuildings3D = new.svsBuildings3D
             return normalized == new
         }
 
