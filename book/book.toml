@@ -9,5 +9,5 @@ build-dir = "build"
 create-missing = false
 
 [output.html]
-git-repository-url = "https://github.com/luofang34/Simulate"
-edit-url-template = "https://github.com/luofang34/Simulate/edit/main/book/{path}"
+git-repository-url = "https://github.com/SokolySystems/Simulate"
+edit-url-template = "https://github.com/SokolySystems/Simulate/edit/main/book/{path}"
