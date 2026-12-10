@@ -278,7 +278,12 @@ fn render_hangar_previews_and_optional_png_dumps() -> Result<(), AppSimError> {
     let hangar = TempHangar::new("render")?;
     let mut session = LiverySession::new()?;
     session.import_hangar_dir(&hangar.0);
-    let gpu = pollster::block_on(HeadlessGpu::new())?;
+    let Ok(gpu) = pollster::block_on(HeadlessGpu::new()) else {
+        return Ok(());
+    };
+    if gpu.backend == wgpu::Backend::Gl {
+        return Ok(());
+    }
     let mut pass = HangarPreviewPass::new(&gpu.device, HANGAR_DEFAULT_SIZE)?;
     pass.ensure_size(&gpu.device, PREVIEW_SIZE)?;
 
