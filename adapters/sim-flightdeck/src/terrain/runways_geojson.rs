@@ -59,7 +59,9 @@ pub fn build_airport_runways_geojson(
     let mut first = true;
     for (is_dest, airport) in airports {
         append_airport_runway_features(&mut out, &mut first, airport, is_dest, datum);
-        super::runways_iac::append_iac_polygon_features(&mut out, &mut first, airport, is_dest, datum);
+        super::runways_iac::append_iac_polygon_features(
+            &mut out, &mut first, airport, is_dest, datum,
+        );
     }
     out.push_str("]}");
     out

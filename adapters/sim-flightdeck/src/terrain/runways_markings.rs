@@ -6,8 +6,10 @@
 mod chevrons;
 mod designators;
 
-use chevrons::{append_center_stripes, append_displaced_arrows, append_side_stripes, strip_offset_ring};
 pub(crate) use chevrons::append_emas_chevrons;
+use chevrons::{
+    append_center_stripes, append_displaced_arrows, append_side_stripes, strip_offset_ring,
+};
 use glam::DVec3;
 use sim_scenery::LandingRunwayGeometry;
 
@@ -170,11 +172,12 @@ fn append_runway_markings(
 
     let clear_a = append_end_markings(out, first, ctx, &end_a);
     let clear_b = append_end_markings(out, first, ctx, &end_b);
-    let stripe_w = if class_a == RunwayMarkingClass::Precision || class_b == RunwayMarkingClass::Precision {
-        0.90
-    } else {
-        0.45
-    };
+    let stripe_w =
+        if class_a == RunwayMarkingClass::Precision || class_b == RunwayMarkingClass::Precision {
+            0.90
+        } else {
+            0.45
+        };
     append_center_stripes(
         out,
         first,
@@ -209,13 +212,8 @@ fn append_end_markings(
     } else {
         0.0
     };
-    let desig_end_offset_m = designators::append_designator_markings(
-        out,
-        first,
-        ctx,
-        end,
-        piano_end_offset_m,
-    );
+    let desig_end_offset_m =
+        designators::append_designator_markings(out, first, ctx, end, piano_end_offset_m);
     let has_aim = end.usable_len_m >= 900.0
         && (end.class != RunwayMarkingClass::Visual
             || (end.usable_len_m >= 1_219.0 && ctx.width_m >= 20.0));
@@ -272,7 +270,10 @@ fn append_piano_keys(
             append_ring_polygon_feature(
                 out,
                 first,
-                &format!("pk_{}_{}:{}:{}:{}", end.suffix, side_tag, ctx.code, ctx.rwy_id, idx),
+                &format!(
+                    "pk_{}_{}:{}:{}:{}",
+                    end.suffix, side_tag, ctx.code, ctx.rwy_id, idx
+                ),
                 "rwy_mark",
                 ctx.dest_flag,
                 ctx.towered_flag,
@@ -314,7 +315,10 @@ fn append_aiming_point(
         append_ring_polygon_feature(
             out,
             first,
-            &format!("aim_{}_{}:{}:{}", end.suffix, side_tag, ctx.code, ctx.rwy_id),
+            &format!(
+                "aim_{}_{}:{}:{}",
+                end.suffix, side_tag, ctx.code, ctx.rwy_id
+            ),
             "rwy_aim_mark",
             ctx.dest_flag,
             ctx.towered_flag,

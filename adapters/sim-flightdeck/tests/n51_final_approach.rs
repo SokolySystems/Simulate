@@ -179,13 +179,19 @@ fn n51_final_hud_clears_loc_gs_missing_and_exports_airport_runways_geojson()
         "\"kind\":\"rwy_side_stripe\"",
         "\"kind\":\"rwy_side_stripe_line\"",
     ] {
-        assert!(kewr_geo.contains(expected), "KEWR geojson missing {expected}");
+        assert!(
+            kewr_geo.contains(expected),
+            "KEWR geojson missing {expected}"
+        );
     }
     let disp_arrows: Vec<&str> = kewr_geo
         .split("{\"type\":\"Feature\"")
         .filter(|feat| feat.contains("\"kind\":\"rwy_disp_arrow\""))
         .collect();
-    assert!(!disp_arrows.is_empty(), "KEWR missing rwy_disp_arrow features");
+    assert!(
+        !disp_arrows.is_empty(),
+        "KEWR missing rwy_disp_arrow features"
+    );
     for arrow_feat in disp_arrows {
         let coord_pairs = arrow_feat.matches("],[").count().saturating_add(1);
         assert!(
@@ -194,29 +200,45 @@ fn n51_final_hud_clears_loc_gs_missing_and_exports_airport_runways_geojson()
         );
     }
     let jfk_meta = session.lookup_airport("KJFK");
-    assert!(jfk_meta.contains("\"runway_segments\":["), "KJFK missing runway_segments");
-    assert!(jfk_meta.contains("\"end_a\":\"04L\""), "KJFK missing 04L segment");
+    assert!(
+        jfk_meta.contains("\"runway_segments\":["),
+        "KJFK missing runway_segments"
+    );
+    assert!(
+        jfk_meta.contains("\"end_a\":\"04L\""),
+        "KJFK missing 04L segment"
+    );
 
     let n47 = session.airport_runways_geojson(40.5245, -74.5985, 4.0);
     // Hub airports (KEWR/KJFK) are always appended globally; filter to features at 47N's coords.
     let n47_local: Vec<&str> = n47
         .split("{\"type\":\"Feature\"")
-        .filter(|feat| feat.contains("40.52") && (feat.contains("-74.59") || feat.contains("-74.60")))
+        .filter(|feat| {
+            feat.contains("40.52") && (feat.contains("-74.59") || feat.contains("-74.60"))
+        })
         .collect();
     assert!(
-        n47_local.iter().any(|f| f.contains("\"kind\":\"rwy_disp_arrow\"")),
+        n47_local
+            .iter()
+            .any(|f| f.contains("\"kind\":\"rwy_disp_arrow\"")),
         "47N missing displaced arrows"
     );
     assert!(
-        n47_local.iter().any(|f| f.contains("\"kind\":\"rwy_center_stripe_line\"")),
+        n47_local
+            .iter()
+            .any(|f| f.contains("\"kind\":\"rwy_center_stripe_line\"")),
         "47N missing centerline stripes"
     );
     assert!(
-        n47_local.iter().any(|f| f.contains("\"kind\":\"rwy_designator\"")),
+        n47_local
+            .iter()
+            .any(|f| f.contains("\"kind\":\"rwy_designator\"")),
         "47N missing painted designators"
     );
     assert!(
-        !n47_local.iter().any(|f| f.contains("\"kind\":\"rwy_tdz_mark\"")),
+        !n47_local
+            .iter()
+            .any(|f| f.contains("\"kind\":\"rwy_tdz_mark\"")),
         "47N visual strip must not emit TDZ bars"
     );
     Ok(())

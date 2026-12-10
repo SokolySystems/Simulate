@@ -121,18 +121,20 @@ fn leo_and_geo_range_rate_match_two_point_and_fourth_order_finite_differences() 
     );
 
     let t_mid = TdbEpoch::new(ref_epoch.j2000_seconds() + 120, 0);
-    for (traj, h_ticks) in [
+    for (traj, h_2pt_ticks, h_4th_ticks) in [
         (
             &leo as &dyn TranslationalTrajectorySource,
             TICKS_PER_SECOND / 200,
+            TICKS_PER_SECOND / 20,
         ),
         (
             &geo as &dyn TranslationalTrajectorySource,
             TICKS_PER_SECOND / 4,
+            TICKS_PER_SECOND / 4,
         ),
     ] {
-        let t_p = TdbEpoch::new(t_mid.j2000_seconds(), h_ticks);
-        let t_m = TdbEpoch::new(t_mid.j2000_seconds() - 1, TICKS_PER_SECOND - h_ticks);
+        let t_p = TdbEpoch::new(t_mid.j2000_seconds(), h_2pt_ticks);
+        let t_m = TdbEpoch::new(t_mid.j2000_seconds() - 1, TICKS_PER_SECOND - h_2pt_ticks);
         let two_h = t_p.signed_offset_seconds_from(t_m);
         for mode in [
             TrackingLinkMode::OneWayDownlink,
@@ -146,7 +148,7 @@ fn leo_and_geo_range_rate_match_two_point_and_fourth_order_finite_differences() 
             let fd_2pt = (plus.range_m - minus.range_m) / two_h;
             assert!((mid.range_rate_m_s - fd_2pt).abs() < 1.0e-7);
         }
-        assert_range_rate_matches_fd(&tracker, traj, &cat, t_mid, h_ticks, 1.0e-7);
+        assert_range_rate_matches_fd(&tracker, traj, &cat, t_mid, h_4th_ticks, 1.0e-7);
     }
 }
 

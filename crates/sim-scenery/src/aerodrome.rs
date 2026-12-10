@@ -264,7 +264,9 @@ impl OsmAerodromeDiagram {
             .iter()
             .filter(|feat| {
                 let props = feat.get("properties");
-                props.and_then(|p| p.get("kind")).and_then(serde_json::Value::as_str)
+                props
+                    .and_then(|p| p.get("kind"))
+                    .and_then(serde_json::Value::as_str)
                     == Some("stopway_pavement")
                     && props
                         .and_then(|p| p.get("ref"))

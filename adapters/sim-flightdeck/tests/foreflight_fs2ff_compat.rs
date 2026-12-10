@@ -148,8 +148,14 @@ fn fs2ff_wire_format_xgps_xatt_xtraffic_and_geomag_heading() -> Result<(), Box<d
     let frame = session.render_pad_frame(1_050)?;
     let pitch = frame.ownship.pitch_deg.ok_or("missing XATT pitch")?;
     let roll = frame.ownship.roll_deg.ok_or("missing XATT roll")?;
-    let true_hdg = frame.ownship.true_heading_deg.ok_or("missing XATT true heading")?;
-    let mag_hdg = frame.ownship.magnetic_heading_deg.ok_or("missing WMM magnetic heading")?;
+    let true_hdg = frame
+        .ownship
+        .true_heading_deg
+        .ok_or("missing XATT true heading")?;
+    let mag_hdg = frame
+        .ownship
+        .magnetic_heading_deg
+        .ok_or("missing WMM magnetic heading")?;
     assert!((pitch - 2.3).abs() < 0.25);
     assert!((roll + 12.5).abs() < 0.25);
     assert!((true_hdg - 44.5).abs() < 0.5);

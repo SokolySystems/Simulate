@@ -806,6 +806,7 @@ extension FlightDeckController {
             lastAirportRouteSignature = rwySignature
             bumpRunwayOverlayRevision()
         }
+        persistActiveRouteSnapshot()
     }
 
     /// Last airport waypoint in the route that carries runway geometry (`nil` if route has no airports).

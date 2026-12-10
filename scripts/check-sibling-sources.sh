@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Every dependency on a sibling repository (any `github.com/<owner>/` repo with
-# owner `luofang34`) is a git dependency pinned to a published commit, so a
+# owner `SokolySystems` or `luofang34`) is a git dependency pinned to a published commit, so a
 # fresh clone or a consumer's git dependency builds the same sources without
 # any checkout beside it:
 #   1. Every `git` dependency in a manifest carries a 40-hex `rev` and no
@@ -28,9 +28,12 @@ import sys
 import tomllib
 from pathlib import Path
 
-OWNER = "luofang34"
+OWNERS = {"sokolysystems": "SokolySystems", "luofang34": "luofang34"}
 REV = re.compile(r"[0-9a-f]{40}")
-SIBLING = re.compile(rf"^(?:git\+)?https://github\.com/{OWNER}/([^/?#]+?)(?:\.git)?/?(?:[?#].*)?$", re.I)
+SIBLING = re.compile(
+    r"^(?:git\+)?https://github\.com/(SokolySystems|luofang34)/([^/?#]+?)(?:\.git)?/?(?:[?#].*)?$",
+    re.I,
+)
 DEP_KEYS = ("dependencies", "dev-dependencies", "build-dependencies")
 OFF = "turn it off with `scripts/use-local-siblings.sh --none`"
 
@@ -41,7 +44,7 @@ errors = []
 def sibling_repo(url):
     """Canonical (lower-case) repository name of a sibling URL, else None."""
     m = SIBLING.match(url)
-    return m.group(1).lower() if m else None
+    return m.group(2).lower() if m else None
 
 
 def dependency_tables(manifest):
@@ -90,7 +93,9 @@ for path in manifests():
             repo = sibling_repo(url)
             if repo is None:
                 continue
-            canonical = f"https://github.com/{OWNER}/{SIBLING.match(url).group(1)}"
+            m = SIBLING.match(url)
+            canon_owner = OWNERS[m.group(1).lower()]
+            canonical = f"https://github.com/{canon_owner}/{m.group(2)}"
             if url != canonical:
                 errors.append(f"{label}: spell the URL `{canonical}`, found `{url}`")
             spelling = spelled.setdefault(repo, (url, label))
@@ -117,6 +122,7 @@ with open(root / "Cargo.toml", "rb") as f:
                     members.add(tomllib.load(mf).get("package", {}).get("name"))
 
 locked = {}  # canonical repo -> {rev: [package, ...]}
+locked_bases = {}  # canonical repo -> {base_url_lower}
 overridden = []
 for package in lock.get("package", []):
     source = package.get("source")
@@ -127,10 +133,17 @@ for package in lock.get("package", []):
     repo = sibling_repo(source)
     if repo is None or not source.startswith("git+"):
         continue
+    m = SIBLING.match(source)
+    base = f"https://github.com/{OWNERS[m.group(1).lower()]}/{m.group(2)}"
+    locked_bases.setdefault(repo, set()).add(base)
     commit = source.rsplit("#", 1)[-1]
     locked.setdefault(repo, {}).setdefault(commit, []).append(package["name"])
 
 for repo, revs in sorted(locked.items()):
+    bases = locked_bases.get(repo, set())
+    if len(bases) > 1:
+        errors.append(f"Cargo.lock builds {repo} from {len(bases)} sources: {', '.join(sorted(bases))}. "
+                      "Every manifest in the graph has to pin one owner")
     if len(revs) > 1:
         detail = "; ".join(f"{rev} ({', '.join(sorted(p))})" for rev, p in sorted(revs.items()))
         errors.append(f"Cargo.lock builds {repo} from {len(revs)} revisions: {detail}. "

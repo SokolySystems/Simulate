@@ -50,8 +50,11 @@ impl FlightDeckSession {
         self.camera_view = camera_view;
         self.onboard_dem_datum_m = onboard_dem_datum_m.filter(|v| v.is_finite());
         let own_ref = self.last_fused_ownship.as_ref().unwrap_or(&self.ownship);
-        self.instruments
-            .update_hud_camera_view(own_ref, self.camera_view, self.onboard_dem_datum_m);
+        self.instruments.update_hud_camera_view(
+            own_ref,
+            self.camera_view,
+            self.onboard_dem_datum_m,
+        );
     }
 
     /// Re-emits the conformal HUD scene into the exact `(width, height)` `DesignFrame` requested.

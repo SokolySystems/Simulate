@@ -14,7 +14,7 @@ export GIT_COMMITTER_NAME=check GIT_COMMITTER_EMAIL=check@example.invalid
 export CARGO_NET_OFFLINE=true
 
 rev=0123456789abcdef0123456789abcdef01234567
-url="https://github.com/luofang34/Fakerepo"
+url="https://github.com/SokolySystems/Fakerepo"
 siblings="$scratch/siblings"
 repo="$scratch/checkout"
 script="$repo/scripts/use-local-siblings.sh"

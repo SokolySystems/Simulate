@@ -2694,4 +2694,260 @@ struct FlightDeckKitTests {
         #expect(stepSnap.guidanceMode == ApproachVerticalGuidanceMode.nonPrecisionStepdown)
         #expect(stepSnap.vdpDistanceNm != nil)
     }
+
+    @Test("NATO phonetic parser normalizes spoken Siri fixes and tail numbers")
+    func phoneticParserNormalizesSpokenIdentifiers() {
+        #expect(AviationPhoneticParser.normalizeIdentifier("November five one") == "N51")
+        #expect(AviationPhoneticParser.normalizeIdentifier("Kilo Delta Oscar Victor") == "KDOV")
+        #expect(AviationPhoneticParser.normalizeIdentifier("four seven november") == "47N")
+        #expect(AviationPhoneticParser.normalizeIdentifier("N51") == "N51")
+        #expect(AviationPhoneticParser.normalizeIdentifier("niner tree fife") == "935")
+    }
+
+    @MainActor
+    @Test("User aircraft fleet store, default tail management, and route briefing draft sync")
+    func aircraftFleetAndRouteDraftSync() throws {
+        let suiteName = "FlightDeckKitTests.fleet.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let fleetStore = AircraftFleetStore(defaults: defaults)
+        let settingsStore = BriefingSettingsStore(defaults: defaults, useKeychain: false)
+        let routeStore = RouteSnapshotStore(defaults: defaults)
+
+        let custom = UserAircraftProfile(
+            tailNumber: "n999sr",
+            icaoType: "sr22",
+            displayName: "Cirrus Demo",
+            cruiseKtas: 172.0,
+            fuelFlowGph: 14.2,
+            defaultCruiseAltitudeFt: 8500,
+            defaultFlightRules: .ifr,
+            isDefault: true
+        )
+        _ = fleetStore.upsert(custom)
+
+        let tempStore = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FlightDeckKitTests.fleetStore.\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempStore, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempStore) }
+
+        let store = AeroDataPackStore(storeDirectory: tempStore)
+        let mid2611 = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-13T12:00:00Z"))
+        store.setReferenceUtcOverride(mid2611)
+
+        let controller = FlightDeckController(
+            body: .earthWgs84Egm96,
+            dataPackStore: store,
+            fleetStore: fleetStore,
+            briefingSettingsStore: settingsStore,
+            routeSnapshotStore: routeStore
+        )
+
+        #expect(controller.selectedAircraft.tailNumber == "N999SR")
+        #expect(controller.plannedCruiseKtas == 172.0)
+        #expect(controller.plannedFuelFlowGph == 14.2)
+
+        controller.setFlightPlanCodes(["KEWR", "SBJ", "N51"])
+        let draft = try #require(controller.buildCurrentRouteBriefingDraft())
+        #expect(draft.departure == "KEWR")
+        #expect(draft.destination == "N51")
+        #expect(draft.routeString == "SBJ")
+        #expect(draft.aircraftTailNumber == "N999SR")
+        #expect(draft.aircraftType == "SR22")
+        #expect(draft.flightRules == .ifr)
+        #expect(draft.altitudeFt == 8500)
+
+        let persisted = try #require(routeStore.load())
+        #expect(persisted.departure == "KEWR")
+        #expect(persisted.destination == "N51")
+    }
+
+    @Test("Leidos NGB Jackson JSON parser extracts TFR polygons, circles, NOTAMs, METARs, and spoken digest")
+    func leidosNgbParserAndGeoJson() throws {
+        let sampleJson: [String: Any] = [
+            "tfr": [
+                "isEmpty": false,
+                "temporaryFlightRestrictionList": [
+                    [
+                        "notamRecord": [
+                            "notamNumber": "4/1234",
+                            "notamTextPlainText": "TFR over Stadium 3000 ft MSL",
+                        ],
+                        "geometry": [
+                            "shape": [
+                                [
+                                    "center": ["latitude": 40.6, "longitude": -74.5],
+                                    "radius": 3.0,
+                                ]
+                            ]
+                        ],
+                    ]
+                ],
+            ],
+            "ddntm": [
+                "isEmpty": false,
+                "closedUnsafeNotam": [
+                    [
+                        "location": "N51",
+                        "notamRecord": [
+                            [
+                                "notamLocation": "N51",
+                                "notamNumber": "12/001",
+                                "notamTextPlainText": "RWY 04/22 CLSD",
+                                "notamTextEncoded": "!N51 12/001 N51 RWY 04/22 CLSD",
+                                "geometry": [
+                                    "location": ["latitude": 40.578, "longitude": -74.736]
+                                ],
+                            ]
+                        ],
+                    ]
+                ],
+            ],
+            "metar": [
+                "isEmpty": false,
+                "metarSection": [
+                    [
+                        "metars": [
+                            [
+                                "airportId": "KDOV",
+                                "geometry": ["location": ["latitude": 39.1295, "longitude": -75.4659]],
+                                "currentMetar": [
+                                    "condition": "VFR",
+                                    "text": [
+                                        "encodedText": "30014G24KT 10SM CLR 10/M02 A2999",
+                                        "plainText": "Wind 300&#176; at 14 knots",
+                                    ],
+                                ],
+                            ]
+                        ]
+                    ]
+                ],
+            ],
+        ]
+
+        let items = LeidosNgbParser.parseAttentionItems(from: sampleJson)
+        #expect(items.count == 3)
+        #expect(items.contains { $0.category == .tfr && $0.title == "TFR 4/1234" })
+        #expect(items.contains { $0.category == .closedUnsafeNotam && $0.code == "N51" })
+        let metar = try #require(items.first { $0.category == .metar })
+        #expect(metar.flightCategory == "VFR")
+        #expect(metar.plainText.contains("300°"))
+
+        let geoJson = BriefingGeoJsonBuilder.buildGeoJson(
+            items: items,
+            visibleGroups: Set(BriefingFilterGroup.allCases)
+        )
+        #expect(geoJson.contains("\"tfr_area\""))
+        #expect(geoJson.contains("\"closed_notam_point\""))
+        #expect(geoJson.contains("\"metar_point\""))
+
+        let digest = RuleBasedBriefingSummarizer().summarize(
+            kind: .area(fixName: "N51", radiusNm: 25),
+            tailNumber: "N172SP",
+            items: items
+        )
+        #expect(digest.tfrCount == 1)
+        #expect(digest.closedUnsafeNotamCount == 1)
+        #expect(digest.spokenSummary.contains("N51"))
+        #expect(digest.spokenSummary.contains("N172SP"))
+        #expect(digest.spokenSummary.contains("KDOV is VFR"))
+    }
+
+    @Test("BriefingSettingsStore tracks auth state and 403 vendor authorization errors surface guidance")
+    func briefingAuthStateAndVendorAuthError() throws {
+        let suiteName = "FlightDeckKitTests.authState.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = BriefingSettingsStore(defaults: defaults, useKeychain: false)
+        #expect(store.currentAuthState() == .signedOut)
+        #expect(store.resolveAuthorizationToken().isEmpty)
+
+        store.saveBearerToken("dev-token-xyz")
+        #expect(store.currentAuthState() == .devStubToken(source: "Test Defaults"))
+        #expect(store.resolveAuthorizationToken() == "dev-token-xyz")
+
+        let err = BriefingClientError.pilotVendorNotAuthorized(message: "Vendor not authorized")
+        let desc = err.errorDescription ?? ""
+        #expect(desc.contains("1800wxbrief.com"))
+        #expect(desc.contains("Service Provider Authorization"))
+    }
+
+    @Test("LeidosBriefingClient omits aircraftIdentifier and webUserName when notABriefing is true")
+    func leidosBriefingPayloadsRespectNotABriefingRule() {
+        let draft = CurrentRouteBriefingDraft(
+            departure: "KDOV",
+            destination: "KPHL",
+            routeString: "DCT",
+            flightDurationIso: "PT35M",
+            altitudeFt: 5500,
+            speedKt: 120,
+            aircraftTailNumber: "N172SP",
+            aircraftType: "C172",
+            flightRules: .vfr
+        )
+        let aircraft = UserAircraftProfile(
+            tailNumber: "N172SP",
+            icaoType: "C172",
+            defaultFlightRules: .vfr
+        )
+        let nonRetainedSettings = BriefingRelaySettings(
+            webUserName: "pilot@example.com",
+            notABriefing: true
+        )
+
+        let routeNonRetained = LeidosBriefingClient.routePayload(
+            draft: draft,
+            settings: nonRetainedSettings,
+            departureUtc: "2026-12-08T15:00:00Z",
+            includeNgbType: true
+        )
+        #expect(routeNonRetained.body["notABriefing"] as? Bool == true)
+        #expect(routeNonRetained.body["aircraftIdentifier"] == nil)
+        #expect(routeNonRetained.body["webUserName"] == nil)
+        #expect(routeNonRetained.headerWebUserName.isEmpty)
+
+        let areaNonRetained = LeidosBriefingClient.areaPayload(
+            fixName: "N51",
+            radiusNm: 25,
+            aircraft: aircraft,
+            settings: nonRetainedSettings,
+            departureUtc: "2026-12-08T15:00:00Z",
+            includeNgbType: false
+        )
+        #expect(areaNonRetained.body["notABriefing"] as? Bool == true)
+        #expect(areaNonRetained.body["aircraftIdentifier"] == nil)
+        #expect(areaNonRetained.body["webUserName"] == nil)
+        #expect(areaNonRetained.headerWebUserName.isEmpty)
+
+        let retainedSettings = BriefingRelaySettings(
+            webUserName: "pilot@example.com",
+            notABriefing: false
+        )
+
+        let routeRetained = LeidosBriefingClient.routePayload(
+            draft: draft,
+            settings: retainedSettings,
+            departureUtc: "2026-12-08T15:00:00Z",
+            includeNgbType: true
+        )
+        #expect(routeRetained.body["notABriefing"] as? Bool == false)
+        #expect(routeRetained.body["aircraftIdentifier"] as? String == "N172SP")
+        #expect(routeRetained.body["webUserName"] as? String == "pilot@example.com")
+        #expect(routeRetained.headerWebUserName == "pilot@example.com")
+
+        let areaRetained = LeidosBriefingClient.areaPayload(
+            fixName: "N51",
+            radiusNm: 25,
+            aircraft: aircraft,
+            settings: retainedSettings,
+            departureUtc: "2026-12-08T15:00:00Z",
+            includeNgbType: false
+        )
+        #expect(areaRetained.body["notABriefing"] as? Bool == false)
+        #expect(areaRetained.body["aircraftIdentifier"] as? String == "N172SP")
+        #expect(areaRetained.body["webUserName"] as? String == "pilot@example.com")
+        #expect(areaRetained.headerWebUserName == "pilot@example.com")
+    }
 }

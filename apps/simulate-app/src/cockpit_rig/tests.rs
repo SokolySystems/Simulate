@@ -81,7 +81,8 @@ fn the_efb_draws_top_right_then_expands_over_the_dock() -> Result<(), AppSimErro
 }
 
 #[test]
-fn hud_forward_second_view_defaults_to_hud_only_and_cockpit_toggles_pfd_hsi() -> Result<(), AppSimError> {
+fn hud_forward_second_view_defaults_to_hud_only_and_cockpit_toggles_pfd_hsi()
+-> Result<(), AppSimError> {
     let Ok(gpu) = pollster::block_on(HeadlessGpu::new()) else {
         return Ok(());
     };
@@ -94,7 +95,12 @@ fn hud_forward_second_view_defaults_to_hud_only_and_cockpit_toggles_pfd_hsi() ->
     let hud_pass = pollster::block_on(VectorScenePass::new(&gpu.device))?;
     let surface = WorldSurfaceHandle::new();
     let mut rig = CockpitRig::new_with_gpu(host_gpu, [640, 360], None, hud_pass, surface)?;
-    assert!(rig.shows_pfd() && rig.shows_hsi() && rig.shows_conformal_hud() && rig.shows_cockpit_interior());
+    assert!(
+        rig.shows_pfd()
+            && rig.shows_hsi()
+            && rig.shows_conformal_hud()
+            && rig.shows_cockpit_interior()
+    );
 
     // Toggle PFD off independently in Cockpit while keeping HSI + HUD on.
     assert!(!rig.toggle_pfd());
@@ -108,8 +114,12 @@ fn hud_forward_second_view_defaults_to_hud_only_and_cockpit_toggles_pfd_hsi() ->
     assert!(!rig.shows_pfd() && !rig.shows_hsi() && rig.shows_conformal_hud());
 
     // Switching back to Cockpit restores the user's cockpit [pfd=false, hsi=true, hud=true] state.
-    rig.supervisor_mut().set_viewport_mode(OperatorViewportMode::Cockpit);
-    rig.on_viewport_mode_changed(OperatorViewportMode::HudForward, OperatorViewportMode::Cockpit);
+    rig.supervisor_mut()
+        .set_viewport_mode(OperatorViewportMode::Cockpit);
+    rig.on_viewport_mode_changed(
+        OperatorViewportMode::HudForward,
+        OperatorViewportMode::Cockpit,
+    );
     assert!(!rig.shows_pfd() && rig.shows_hsi() && rig.shows_conformal_hud());
     Ok(())
 }

@@ -1,8 +1,8 @@
 //! FAA AC 150/5340-1M Appendix A Fig. A-1 / A-2 condensed aviation block
 //! numerals and parallel-runway designator letters (`L` / `C` / `R`).
 
-use super::{EndSpec, RunwayMarkContext};
 use super::super::runways_iac::append_ring_polygon_feature;
+use super::{EndSpec, RunwayMarkContext};
 
 type Quad = [(f64, f64); 4];
 
@@ -150,7 +150,19 @@ pub(super) fn append_designator_markings(
     let mut cur_y = y0;
     if let Some(ltr) = suffix {
         let lw = digit_adv * scale;
-        emit_glyph_char(out, first, ctx, end, "ltr", 0, ltr, cur_y, -0.5 * lw, lw, char_h * scale);
+        emit_glyph_char(
+            out,
+            first,
+            ctx,
+            end,
+            "ltr",
+            0,
+            ltr,
+            cur_y,
+            -0.5 * lw,
+            lw,
+            char_h * scale,
+        );
         cur_y += char_h * scale + row_gap;
     }
 
@@ -159,7 +171,19 @@ pub(super) fn append_designator_markings(
     let row_w = raw_row_w * scale;
     let mut cur_x = -0.5 * row_w;
     for (idx, ch) in digits.chars().enumerate() {
-        emit_glyph_char(out, first, ctx, end, "num", idx, ch, cur_y, cur_x, dw, char_h * scale);
+        emit_glyph_char(
+            out,
+            first,
+            ctx,
+            end,
+            "num",
+            idx,
+            ch,
+            cur_y,
+            cur_x,
+            dw,
+            char_h * scale,
+        );
         cur_x += dw + dgap;
     }
     (cur_y + char_h * scale) - end.disp_m
@@ -228,7 +252,10 @@ fn emit_glyph_char(
         append_ring_polygon_feature(
             out,
             first,
-            &format!("dsg_{}_{}:{}:{}:{}:{}", end.suffix, tag, ctx.code, ctx.rwy_id, char_idx, q_idx),
+            &format!(
+                "dsg_{}_{}:{}:{}:{}:{}",
+                end.suffix, tag, ctx.code, ctx.rwy_id, char_idx, q_idx
+            ),
             "rwy_designator",
             ctx.dest_flag,
             ctx.towered_flag,

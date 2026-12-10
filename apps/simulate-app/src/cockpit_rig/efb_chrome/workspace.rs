@@ -35,9 +35,18 @@ impl EfbChrome {
                 self.buttons.push(EfbButton {
                     command: EfbCommand::Plan(EfbPlanAction::ToggleAutopilot),
                     rect: [fx - 74.0, fy, 70.0, fh],
-                    label: if ap_on { ws.autopilot.phase().badge() } else { "AP NAV" }.to_owned(),
+                    label: if ap_on {
+                        ws.autopilot.phase().badge()
+                    } else {
+                        "AP NAV"
+                    }
+                    .to_owned(),
                     active: ap_on,
-                    tone: if ap_on { EfbButtonTone::Emerald } else { EfbButtonTone::Standard },
+                    tone: if ap_on {
+                        EfbButtonTone::Emerald
+                    } else {
+                        EfbButtonTone::Standard
+                    },
                 });
             }
             return;
@@ -49,9 +58,18 @@ impl EfbChrome {
                 self.buttons.push(EfbButton {
                     command: EfbCommand::Plan(EfbPlanAction::ToggleAutopilot),
                     rect: [mx + 6.0, my + 6.0, 68.0, 18.0],
-                    label: if ap_on { ws.autopilot.phase().badge() } else { "AP NAV" }.to_owned(),
+                    label: if ap_on {
+                        ws.autopilot.phase().badge()
+                    } else {
+                        "AP NAV"
+                    }
+                    .to_owned(),
                     active: ap_on,
-                    tone: if ap_on { EfbButtonTone::Emerald } else { EfbButtonTone::Standard },
+                    tone: if ap_on {
+                        EfbButtonTone::Emerald
+                    } else {
+                        EfbButtonTone::Standard
+                    },
                 });
                 let pill_text = ws.glance_pill_text(own_deg, ground_speed_kt).or_else(|| {
                     (ws.status_banner.starts_with("PANEL ROUTE")

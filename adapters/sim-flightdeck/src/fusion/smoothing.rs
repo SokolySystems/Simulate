@@ -172,8 +172,8 @@ impl LiveKinematicSmoother {
                 let dlon = shortest_deg_delta(pred_lon, lon);
                 let r_m = planet.render_radius_m.max(1_000.0);
                 let cos_lat = lat.to_radians().cos().abs().max(0.05);
-                let jump_m = ((dlat.to_radians() * r_m).hypot(dlon.to_radians() * r_m * cos_lat))
-                    .abs();
+                let jump_m =
+                    ((dlat.to_radians() * r_m).hypot(dlon.to_radians() * r_m * cos_lat)).abs();
                 let d_gnss = match (pred.2, own.gnss_altitude_m) {
                     (Some(p), Some(n)) => p + self.pos_residual.2 * decay - n,
                     _ => 0.0,
@@ -199,14 +199,12 @@ impl LiveKinematicSmoother {
         let raw_age_s = (at_ms.saturating_sub(sample.timestamp_ms) as f64) * 0.001;
         let dt_ext = raw_age_s.clamp(0.0, MAX_ATT_EXTRAP_S);
         let decay = (-raw_age_s / ATT_TAU_S).exp();
-        let hdg = (sample.mag_hdg_deg
-            + self.att_rate_dps.0 * dt_ext
-            + self.att_residual_deg.0 * decay)
-            .rem_euclid(360.0);
-        let pitch = (sample.pitch_deg
-            + self.att_rate_dps.1 * dt_ext
-            + self.att_residual_deg.1 * decay)
-            .clamp(-89.0, 89.0);
+        let hdg =
+            (sample.mag_hdg_deg + self.att_rate_dps.0 * dt_ext + self.att_residual_deg.0 * decay)
+                .rem_euclid(360.0);
+        let pitch =
+            (sample.pitch_deg + self.att_rate_dps.1 * dt_ext + self.att_residual_deg.1 * decay)
+                .clamp(-89.0, 89.0);
         let roll = wrap_signed_180(
             sample.roll_deg + self.att_rate_dps.2 * dt_ext + self.att_residual_deg.2 * decay,
         );
