@@ -11,6 +11,14 @@ use maplibre::celestial::{
 
 use super::TruthSceneMap;
 
+/// Host celestial disc configuration cached so MapLibre's post-weather `TRANSLUCENT_PASS`
+/// sun/moon overlays can stay suppressed under OTW atmosphere and restore in vacuum/space.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct CelestialOverlayCache {
+    pub(super) sun_angular_radius_deg: Option<f64>,
+    pub(super) moon_disc: Option<CelestialDisc>,
+}
+
 /// A body's disc seen from the eye.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CelestialDisc {
@@ -80,25 +88,44 @@ fn direction(v: DVec3) -> Option<EcefDirection> {
 }
 
 impl TruthSceneMap {
+    /// Suppresses MapLibre's post-weather `TRANSLUCENT_PASS` sun/moon overlays when our
+    /// physical [`crate::ATMOSPHERE_SKY_PASS`] draws them behind clouds/rain/fog, and
+    /// restores them in vacuum/space scenes where atmosphere rendering is off.
+    pub(super) fn sync_maplibre_celestial_overlay(&mut self) {
+        if self.atmosphere_enabled {
+            self.map.set_sun_angular_radius(None);
+            self.map.set_moon_disc(None);
+        } else {
+            self.map.set_sun_angular_radius(
+                self.celestial_overlay
+                    .sun_angular_radius_deg
+                    .and_then(|deg| AngularRadius::new(deg).ok()),
+            );
+            self.map
+                .set_moon_disc(self.celestial_overlay.moon_disc.and_then(|moon| {
+                    Disc::new(direction(moon.direction_ecef)?, moon.angular_radius_deg).ok()
+                }));
+        }
+    }
+
     /// Applies the host's sky to every truth slot: atmosphere on, sun direction, disc,
     /// eclipse dimming, moon, Earth's shadow, twilight band, and (when given) stars.
     pub fn set_celestial(&mut self, sky: &CelestialSkyInput<'_>) {
-        self.map.set_atmosphere(true);
+        self.atmosphere_enabled = true;
+        self.map.set_atmosphere(false);
         let sun = direction(sky.sun_direction_ecef);
         if sun.is_some() {
             self.sun_ecef = sky.sun_direction_ecef;
         }
+        self.sun_visible_fraction = sky.sun_visible_fraction.clamp(0.0, 1.0);
+        self.celestial_overlay.sun_angular_radius_deg = sky.sun_angular_radius_deg;
+        self.celestial_overlay.moon_disc = sky.moon;
+        self.moon_ecef = sky.moon.map(|moon| moon.direction_ecef);
         self.map.set_sun_direction(sun);
-        self.map.set_sun_angular_radius(
-            sky.sun_angular_radius_deg
-                .and_then(|deg| AngularRadius::new(deg).ok()),
-        );
+        self.sync_maplibre_celestial_overlay();
         self.map.set_sun_visible_fraction(
             VisibleFraction::new(sky.sun_visible_fraction).unwrap_or_default(),
         );
-        self.map.set_moon_disc(sky.moon.and_then(|moon| {
-            Disc::new(direction(moon.direction_ecef)?, moon.angular_radius_deg).ok()
-        }));
         self.map
             .set_earth_shadow(sky.earth_shadow.and_then(|shadow| {
                 EarthShadow::new(

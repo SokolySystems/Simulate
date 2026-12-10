@@ -20,20 +20,12 @@ struct Shadow {
 @group(1) @binding(1) var shadow_map: texture_depth_2d;
 @group(1) @binding(2) var shadow_sampler: sampler_comparison;
 
-var<private> POISSON: array<vec2<f32>, 12> = array<vec2<f32>, 12>(
-    vec2<f32>(-0.326, -0.406),
-    vec2<f32>(-0.840, -0.074),
-    vec2<f32>(-0.696, 0.457),
-    vec2<f32>(-0.203, 0.621),
-    vec2<f32>(0.962, -0.195),
-    vec2<f32>(0.473, -0.480),
-    vec2<f32>(0.519, 0.767),
-    vec2<f32>(0.185, -0.893),
-    vec2<f32>(0.507, 0.064),
-    vec2<f32>(0.896, 0.412),
-    vec2<f32>(-0.322, -0.933),
-    vec2<f32>(-0.792, -0.598),
-);
+// 16-tap interleaved Vogel disk for smooth blocker-aware PCSS.
+fn vogel_tap(idx: u32, count: u32, phi: f32) -> vec2<f32> {
+    let r = sqrt((f32(idx) + 0.5) / f32(count));
+    let theta = f32(idx) * 2.39996323 + phi;
+    return vec2<f32>(cos(theta), sin(theta)) * r;
+}
 
 @vertex
 fn vs_shadow(in: VertexIn) -> @builtin(position) vec4<f32> {
@@ -61,12 +53,11 @@ fn sun_visibility(world: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> f32 
     let uv_per_m = shadow.params.w;
     let bias = 0.012 / range;
     let angle = interleaved_noise(pixel) * 6.2831853;
-    let rotate = mat2x2<f32>(cos(angle), sin(angle), -sin(angle), cos(angle));
     let size = vec2<f32>(textureDimensions(shadow_map));
     var blocker_sum = 0.0;
     var blockers = 0.0;
-    for (var i = 0u; i < 12u; i++) {
-        let tap = clamp(uv + rotate * POISSON[i] * (0.45 * uv_per_m), vec2<f32>(0.0), vec2<f32>(1.0));
+    for (var i = 0u; i < 16u; i++) {
+        let tap = clamp(uv + vogel_tap(i, 16u, angle) * (0.48 * uv_per_m), vec2<f32>(0.0), vec2<f32>(1.0));
         let d = textureLoad(shadow_map, vec2<i32>(tap * (size - vec2<f32>(1.0))), 0);
         if (d < depth - bias) {
             blocker_sum += d;
@@ -77,12 +68,13 @@ fn sun_visibility(world: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> f32 
         return 1.0;
     }
     let gap_m = (depth - blocker_sum / blockers) * range;
-    let radius = max(shadow.params.x * 1.5, gap_m * shadow.params.z * uv_per_m);
+    let overcast_soft = 1.0 + clamp(sky.horizon.w, 0.0, 1.0) * 2.5;
+    let radius = max(shadow.params.x * 1.5, gap_m * shadow.params.z * uv_per_m) * overcast_soft;
     var lit = 0.0;
-    for (var i = 0u; i < 12u; i++) {
-        lit += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + rotate * POISSON[i] * radius, depth - bias);
+    for (var i = 0u; i < 16u; i++) {
+        lit += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + vogel_tap(i, 16u, angle) * radius, depth - bias);
     }
-    return lit / 12.0;
+    return lit / 16.0;
 }
 
 struct GroundOut {
@@ -105,15 +97,18 @@ fn vs_ground(@builtin(vertex_index) index: u32) -> GroundOut {
 @fragment
 fn fs_ground(in: GroundOut) -> @location(0) vec4<f32> {
     let edge = 1.0 - smoothstep(0.85, 1.0, max(abs(in.quad.x), abs(in.quad.y)));
-    // Shaded ground keeps the sky's share of its light (`sky.ground.w`): a deep shadow
-    // under a high Sun, a faint one when the Sun is low and most light is the sky's.
-    let shaded = 1.0 - (1.0 - sun_visibility(in.world, vec3<f32>(0.0), in.clip.xy)) * shadow.ground_centre.w * edge;
+    let overcast = clamp(sky.horizon.w, 0.0, 1.0);
+    let shadow_strength = shadow.ground_centre.w * (1.0 - 0.72 * overcast);
+    let shaded = 1.0 - (1.0 - sun_visibility(in.world, vec3<f32>(0.0), in.clip.xy)) * shadow_strength * edge;
     var kept = mix(sky.ground.w, 1.0, shaded);
-    // The blend scales what the target holds: for a target that stores encoded colour,
-    // the share of light is taken through the display curve first.
     if (!TARGET_ENCODES) {
         kept = pow(kept, 1.0 / 2.2);
     }
     let dark = 1.0 - kept;
-    return vec4<f32>(0.0, 0.0, 0.0, dark);
+    // Warm taxi/landing-light apron glow beneath the airframe at dusk and night.
+    let dusk_factor = smoothstep(2.2, 4.8, sky.sun.w);
+    let q_r2 = dot(in.quad * vec2<f32>(1.3, 0.85), in.quad * vec2<f32>(1.3, 0.85));
+    let lamp_pool = exp(-q_r2 * 4.2) * edge * dusk_factor * 0.28;
+    let warm_glow = vec3<f32>(1.0, 0.84, 0.56) * lamp_pool;
+    return vec4<f32>(warm_glow, dark);
 }

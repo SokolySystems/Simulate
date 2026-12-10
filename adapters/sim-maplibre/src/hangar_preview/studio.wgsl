@@ -61,13 +61,22 @@ fn tonemap(c: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(display(c, EXPOSURE), 1.0);
 }
 
-// Cyclorama radiance seen along `dir`: the graded wall above, the floor tone below.
+// Architectural aviation hangar studio lighting: overhead skylight bays, softbox strips,
+// steel truss ribbing, and a Fresnel-reflective epoxy floor with beveled turntable.
 fn environment(dir: vec3<f32>) -> vec3<f32> {
     let up = clamp(dir.z, -1.0, 1.0);
     let wall = mix(HORIZON, ZENITH, smoothstep(0.0, 0.75, up));
-    let glow = pow(max(dot(dir, frame.key.xyz), 0.0), 6.0) * 0.12 * KEY_RGB;
+    let glow = pow(max(dot(dir, frame.key.xyz), 0.0), 6.0) * 0.16 * KEY_RGB;
+    let ceil_p = dir.xy / max(dir.z, 0.14);
+    let bay_x = smoothstep(0.38, 0.26, abs(fract(ceil_p.x * 0.55) - 0.5));
+    let bay_y = smoothstep(0.32, 0.20, abs(fract(ceil_p.y * 0.38) - 0.5));
+    let ceil_mask = smoothstep(0.18, 0.45, up);
+    let skylight = bay_x * bay_y * ceil_mask * 0.72 * mix(FILL_RGB, KEY_RGB, 0.35);
+    let truss = smoothstep(0.06, 0.0, abs(fract(ceil_p.x * 0.55 + 0.5) - 0.5)) * ceil_mask * 0.015;
+    let side_strip = smoothstep(0.06, 0.0, abs(dir.z - 0.18)) * 0.22 * RIM_RGB;
+    let above = max(wall + glow + skylight + side_strip - vec3<f32>(truss), vec3<f32>(0.0));
     let below = mix(HORIZON * 0.7, FLOOR, smoothstep(0.0, -0.25, up));
-    return select(wall + glow, below, up < 0.0);
+    return select(above, below, up < 0.0);
 }
 
 struct BackdropOut {
@@ -108,13 +117,22 @@ fn fs_backdrop(in: BackdropOut) -> @location(0) vec4<f32> {
     let minor = grid_lines(hit.xy, frame.floor.w) * 0.35 + grid_lines(hit.xy, frame.floor.w * 4.0) * 0.4;
     floor_rgb += vec3<f32>(0.05, 0.058, 0.07) * minor * (0.35 + 0.65 * pool);
     let ring_width = max(fwidth(r), 1e-4);
-    let ring = 1.0 - clamp(abs(r - ring_radius) / (ring_width * 1.2 + ring_radius * 0.006), 0.0, 1.0);
+    let ring = 1.0 - clamp(abs(r - ring_radius) / (ring_width * 1.2 + ring_radius * 0.008), 0.0, 1.0);
     let deck = smoothstep(ring_radius + ring_width, ring_radius - ring_width, r);
-    floor_rgb = mix(floor_rgb, floor_rgb * 1.25 + vec3<f32>(0.010, 0.011, 0.013), deck);
-    floor_rgb += vec3<f32>(0.30, 0.36, 0.46) * ring * 0.45;
+    floor_rgb = mix(floor_rgb, floor_rgb * 1.28 + vec3<f32>(0.012, 0.014, 0.017), deck);
+    // Subtle brushed-metal turntable bevel & compass tick accents.
+    let angle = atan2(rel.y, rel.x);
+    let tick = smoothstep(0.025, 0.005, abs(fract(angle * 36.0 / (2.0 * PI)) - 0.5))
+             * smoothstep(ring_radius * 0.04, 0.0, abs(r - ring_radius * 0.96));
+    floor_rgb += vec3<f32>(0.34, 0.40, 0.50) * (ring * 0.52 + tick * 0.25);
+    // Glossy epoxy floor reflection of overhead hangar skylights & warm key.
+    let f_floor = 0.03 + 0.35 * pow(1.0 - clamp(-dir.z, 0.0, 1.0), 4.0);
+    let refl_dir = vec3<f32>(dir.x, dir.y, abs(dir.z));
+    floor_rgb += environment(refl_dir) * f_floor * (0.35 + 0.65 * pool);
+    // Smooth dual-lobe contact shadow beneath fuselage & main gear.
     let s = rel / max(frame.shadow.xy, vec2<f32>(1e-3));
-    let shadow = exp(-dot(s, s) * 1.6) * 0.78;
-    floor_rgb *= 1.0 - shadow;
+    let shadow = exp(-dot(s, s) * 1.25) * 0.52 + exp(-dot(s, s) * 4.5) * 0.38;
+    floor_rgb *= 1.0 - clamp(shadow, 0.0, 0.85);
     let fade = exp(-max(t, 0.0) / (ring_radius * 9.0));
     let ground = mix(environment(dir), floor_rgb, fade);
     let blend = smoothstep(-0.002, -0.03, dir.z);

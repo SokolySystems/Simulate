@@ -205,6 +205,8 @@ fn draw_chase_orbit_lit(
             banner: None,
             efb: chrome.as_ref(),
             space: None,
+            attribution: None,
+            loading: None,
         },
         SHOT_SIZE,
     )?;

@@ -10,7 +10,9 @@ workspace = true
 
 [dependencies]
 async-trait = { workspace = true }
+bytemuck = { workspace = true }
 cgmath = { workspace = true }
+draco-core = { workspace = true }
 flightbag = { workspace = true }
 glam = { workspace = true }
 image = { workspace = true }
@@ -24,6 +26,7 @@ maplibre = { workspace = true }
 mbd-core = { workspace = true }
 openusd = { workspace = true }
 openusd-schemas = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 sim-core = { workspace = true }
 sim-flightdeck = { workspace = true }
@@ -38,13 +41,30 @@ tracing = { workspace = true }
 web-time = { workspace = true }
 wgpu = { workspace = true }
 world = { workspace = true }
+zeroize = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 maplibre = { workspace = true, features = ["native-io", "thread-safe-futures"] }
+reqwest = { workspace = true, features = ["rustls-tls"] }
 tokio = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = { workspace = true }
+wasm-bindgen = { workspace = true }
+wasm-bindgen-futures = { workspace = true }
+web-sys = { workspace = true, features = [
+    "Headers",
+    "Request",
+    "RequestCache",
+    "RequestInit",
+    "RequestMode",
+    "Response",
+    "Window",
+] }
 
 [dev-dependencies]
 # Live GPU object counts, for the tests that hold drawing to no growth.
 wgpu = { workspace = true, features = ["counters"] }
+draco-core = { version = "2.5.1", default-features = false, features = ["encoder", "decoder", "edgebreaker_valence_encode", "edgebreaker_valence_decode", "legacy_bitstream_encode", "legacy_bitstream_decode"] }
 indicate-frames = { workspace = true }
 pollster = { workspace = true }

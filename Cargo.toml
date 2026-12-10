@@ -158,6 +158,7 @@ async-trait = "0.1"
 bytemuck = "1.25"
 cgmath = "0.18"
 console_error_panic_hook = "0.1.7"
+draco-core = { version = "2.5.1", default-features = false, features = ["decoder", "edgebreaker_valence_decode", "legacy_bitstream_decode"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 gilrs = "0.11.2"
 glam = "0.33"
@@ -172,6 +173,7 @@ openusd = { version = "0.8.0", default-features = false }
 openusd-schemas = { version = "0.8.0", default-features = false, features = ["geom", "shade", "physics", "lux"] }
 pollster = "0.4"
 rand_chacha = { version = "0.10", default-features = false }
+reqwest = { version = "0.12.28", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sgp4 = { version = "2.4", default-features = false, features = ["alloc", "serde", "libm"] }
@@ -189,6 +191,7 @@ web-sys = "0.3.106"
 web-time = "1"
 wgpu = "30.0.1"
 winit = "0.30.13"
+zeroize = "1.9.1"
 
 # jsbsim-rs is at parity with C++ JSBSim's speed only with one codegen unit.
 [profile.release]

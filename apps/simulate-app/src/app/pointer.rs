@@ -97,6 +97,9 @@ impl FlightApp {
 
     pub(super) fn mouse_pressed(&mut self, event_loop: &ActiveEventLoop) {
         if !self.esc_menu.is_open() {
+            if self.warmup_pressed() {
+                return;
+            }
             if !self.efb_pressed() && self.efb_workspace.ad_hoc.pick_mode.is_world_3d() {
                 self.world_3d_pick_pressed();
             }

@@ -19,8 +19,10 @@ mod isa;
 mod mars;
 mod nrlmsise00;
 mod planetary;
+mod preset;
 mod rarefied;
 mod reentry;
+mod regional;
 mod thermosphere;
 mod vacuum;
 mod weather;
@@ -41,8 +43,13 @@ pub use mars::{
 pub use mbd_core::{AmbientGas, GasComposition, GasSpecies};
 pub use nrlmsise00::{Nrlmsise00Activity, Nrlmsise00Atmosphere};
 pub use planetary::{TitanAtmosphere, VenusAtmosphere};
+pub use preset::{WeatherConditions, WeatherPreset, WindPreset};
 pub use rarefied::FlowRegime;
 pub use reentry::ReentryAtmosphere;
+pub use regional::{
+    RegionalWeatherBounds, RegionalWeatherCell, RegionalWeatherGrid, precip_rate_to_intensity,
+    precip_rate_to_visibility_m, reflectivity_dbz_to_precip_rate_mm_h,
+};
 pub use thermosphere::VleoThermosphereAtmosphere;
 pub use vacuum::{COSMIC_BACKGROUND_K, VacuumAtmosphere};
 pub use weather::{

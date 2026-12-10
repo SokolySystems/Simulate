@@ -27,6 +27,7 @@ use crate::sky_rig::SkyFrame;
 use crate::vehicles::FreeFlightVehicle;
 use crate::world_surface::WorldSurfaceHandle;
 
+mod atmosphere_audit;
 mod c172_mission;
 mod fidelity_audit;
 mod ground_contact;
@@ -124,21 +125,34 @@ impl VerifyHarness {
         out: &Path,
     ) -> Result<(), AppSimError> {
         let sky = SkyFrame::fixed_sun(self.flight.world().body(), sun_ecef);
-        for _ in 0..35 {
+        self.settle_and_draw_flight_with_sky(&sky, 35, out)
+    }
+
+    pub(super) fn settle_and_draw_flight_with_sky(
+        &mut self,
+        sky: &SkyFrame<'_>,
+        frames: usize,
+        out: &Path,
+    ) -> Result<(), AppSimError> {
+        for _ in 0..frames {
             let mode = self.rig.supervisor().viewport_mode();
             let cam = self.flight.display_camera(mode)?;
             self.rig.invalidate_chart();
-            let _globe = self.rig.prepare_frame(
-                &self.gpu.queue,
-                SHOT_SIZE,
-                &self.flight,
-                &cam,
-                &sky,
-                &[],
-            )?;
+            let _globe =
+                self.rig
+                    .prepare_frame(&self.gpu.queue, SHOT_SIZE, &self.flight, &cam, sky, &[])?;
             poll_gpu(&self.gpu)?;
-            std::thread::sleep(std::time::Duration::from_millis(25));
+            std::thread::sleep(std::time::Duration::from_millis(30));
         }
+        self.draw_flight_overlay_to_png(out)
+    }
+
+    pub(super) fn draw_flight_overlay_to_png(&mut self, out: &Path) -> Result<(), AppSimError> {
+        let rgba = self.draw_flight_overlay_rgba()?;
+        save_png(out, SHOT_SIZE, rgba)
+    }
+
+    pub(super) fn draw_flight_overlay_rgba(&mut self) -> Result<Vec<u8>, AppSimError> {
         let chrome = self.rig.efb_chrome(self.flight.world());
         let space = self.flight.space_hud_chrome();
         self.overlay.render(
@@ -148,6 +162,8 @@ impl VerifyHarness {
                 banner: None,
                 efb: chrome.as_ref(),
                 space: space.as_ref(),
+                attribution: None,
+                loading: None,
             },
             SHOT_SIZE,
         )?;
@@ -155,7 +171,7 @@ impl VerifyHarness {
         if let Some(menu) = self.overlay.view() {
             quads.push(OverlayQuad::vector_overlay(ViewportRect::FULL, menu));
         }
-        self.composite_to_png(&quads, out)
+        self.composite_rgba(&quads)
     }
 
     fn draw_hub_tab(
@@ -270,6 +286,9 @@ impl VerifyHarness {
             aircraft: self.flight.preferred_vehicle().title().to_owned(),
             active_vehicle: self.flight.free_vehicle(),
             sky: "14:00 LOCAL".to_owned(),
+            atmosphere: "FAIR CUMULUS".to_owned(),
+            wind: "BREEZE 9 KT".to_owned(),
+            exposure: "+0.00 EV".to_owned(),
             paused: true,
             rate: RateChoice::Real,
             layout: AvionicsLayout::FullGlass,
@@ -283,6 +302,8 @@ impl VerifyHarness {
             active_livery_index: None,
             active_livery_name: None,
             npc_count: 0,
+            google_key_active: false,
+            google_3dtiles_status: sim_maplibre::GoogleTilesStatus::Disabled,
             weather: Default::default(),
             controls: ControlsStatus {
                 preset: self.controls.preset(),

@@ -7,6 +7,9 @@
 //! map's rectangle: the expanded tablet's bezel is four strips around it.
 
 mod efb_paint;
+mod loading_card;
+
+pub use loading_card::{LoadingChrome, flight_chrome_design, hit_loading_action};
 
 use indicate_instrument_scene::{Anchor, HAlign, LayerId, PaintMode, Rgba8, SceneWriter, VAlign};
 use sim_render::{FdaiMarkerDir, VectorVertex};
@@ -20,17 +23,19 @@ use efb_paint::paint_efb;
 
 const CHROME_BYTES: usize = 192 * 1024;
 
-/// Draws the optional takeover `banner`, EFB `chrome`, and spaceflight `space` HUD for a
+/// Draws the optional takeover `banner`, EFB `chrome`, spaceflight `space` HUD, subtle
+/// top-left Google 3D Tiles `attribution` caption, and `loading` warmup progress card for a
 /// `surface_px` window.
 pub fn tessellate_flight_chrome(
     banner: Option<&str>,
     chrome: Option<&EfbChrome>,
     space: Option<&SpaceHudChrome>,
+    attribution: Option<&str>,
+    loading: Option<&LoadingChrome>,
     surface_px: [u32; 2],
 ) -> Result<Vec<VectorVertex>, AppSimError> {
-    let [sw, sh] = surface_px.map(|v| v.max(1) as f32);
-    let design = chrome.map_or([720.0 * sw / sh, 720.0], |c| c.design);
-    let [dw, _] = design;
+    let design = flight_chrome_design(chrome, surface_px);
+    let [dw, _dh] = design;
     let mut buf = vec![0_u8; CHROME_BYTES];
     let mut w = SceneWriter::new(&mut buf)?;
     w.begin_layer(LayerId::Background)?;
@@ -43,9 +48,28 @@ pub fn tessellate_flight_chrome(
     if let Some(text) = banner {
         paint_banner(&mut w, text, dw)?;
     }
+    if let Some(text) = attribution {
+        paint_attribution(&mut w, text)?;
+    }
+    if let Some(card) = loading {
+        loading_card::paint_loading_card(&mut w, card, design)?;
+    }
     w.end_layer(LayerId::Background)?;
     let len = w.finish();
     tessellate(buf.get(..len).unwrap_or_default(), design, surface_px)
+}
+
+fn paint_attribution(w: &mut SceneWriter<'_>, attribution: &str) -> SceneResult {
+    let label = glyph_safe(attribution, 56);
+    if label.is_empty() {
+        return Ok(());
+    }
+    let top_left = Anchor {
+        h: HAlign::Left,
+        v: VAlign::Top,
+    };
+    w.fill_color(Rgba8::rgba(226, 236, 248, 170))?;
+    w.text(10.0, 4.0, 7.5, top_left, &label)
 }
 
 fn paint_space_chrome(
@@ -278,4 +302,26 @@ fn paint_aerospike_plume_box(
         w.circle(PaintMode::Fill, cx, nozzle_y + len_px * 0.45, 3.2)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tessellate_flight_chrome;
+
+    #[test]
+    fn attribution_renders_top_left_without_box_and_omits_when_none() {
+        let none_verts =
+            tessellate_flight_chrome(None, None, None, None, None, [1280, 720]).unwrap();
+        assert!(none_verts.is_empty());
+
+        let verts =
+            tessellate_flight_chrome(None, None, None, Some("Google, Vexcel"), None, [1280, 720])
+                .unwrap();
+        assert!(!verts.is_empty());
+        assert!(
+            verts
+                .iter()
+                .all(|v| v.pos_px[0] < 400.0 && v.pos_px[1] < 24.0)
+        );
+    }
 }

@@ -8,6 +8,7 @@
 
 pub mod catalog;
 mod flight_chrome;
+mod google_key;
 mod keymap;
 mod navigate;
 mod render;
@@ -18,7 +19,8 @@ pub mod view;
 
 use crate::vehicles::FreeFlightVehicle;
 pub use catalog::{AvionicsLayout, HubCatalog, RateChoice, SceneryMode, SpawnMode};
-pub use keymap::{menu_input_for_code, menu_input_for_key};
+pub use flight_chrome::{LoadingChrome, flight_chrome_design, hit_loading_action};
+pub use keymap::{menu_input_for_code, menu_input_for_key_in_text};
 pub use render::{MenuOverlay, OverlayContent};
 pub use scene::Highlights;
 pub use view::{ControlsStatus, HubView, MenuCommand, MenuStatus, WidgetId};
@@ -150,6 +152,7 @@ pub struct EscMenu {
     spawn_mode: Option<SpawnMode>,
     scenario: usize,
     scenario_scroll: usize,
+    google_key_draft: sim_maplibre::SecretString,
 }
 
 impl EscMenu {
@@ -294,7 +297,9 @@ impl EscMenu {
             MenuInput::Tab(tab) => self.set_tab(tab),
             MenuInput::Char(ch) => self.type_char(ch, catalog),
             MenuInput::Backspace => {
-                if self.tab == HubTab::World && self.search.pop().is_some() {
+                if self.google_key_editing() {
+                    self.pop_google_key_char();
+                } else if self.tab == HubTab::World && self.search.pop().is_some() {
                     self.after_search(catalog);
                 }
                 MenuOutcome::Idle
@@ -354,6 +359,10 @@ impl EscMenu {
     }
 
     fn type_char(&mut self, ch: char, catalog: &HubCatalog) -> MenuOutcome {
+        if self.google_key_editing() {
+            self.push_google_key_char(ch);
+            return MenuOutcome::Idle;
+        }
         if self.tab != HubTab::World || ch.is_control() || self.search.len() >= view::SEARCH_MAX {
             return MenuOutcome::Idle;
         }
@@ -414,6 +423,12 @@ impl EscMenu {
         let command = match id {
             WidgetId::Tab(tab) => return self.set_tab(tab),
             WidgetId::Resume => return self.close(),
+            WidgetId::GoogleKeyField => {
+                if self.google_key_draft.is_empty() {
+                    return MenuOutcome::Idle;
+                }
+                MenuCommand::ApplyGoogleKey
+            }
             WidgetId::Search => return MenuOutcome::Idle,
             WidgetId::VehicleRow(index) => {
                 if self.vehicle != index {

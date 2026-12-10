@@ -16,9 +16,7 @@ use crate::camera_view::LookOffset;
 use crate::cockpit_rig::CockpitRig;
 use crate::controls::ControlScheme;
 use crate::error::AppSimError;
-use crate::esc_menu::{
-    EscMenu, HubCatalog, HubTab, MenuOverlay, menu_input_for_code, menu_input_for_key,
-};
+use crate::esc_menu::{EscMenu, HubCatalog, HubTab, MenuOverlay, menu_input_for_code};
 use crate::flight::Flight;
 use crate::gamepad::Gamepads;
 use crate::hangar::HangarRig;
@@ -43,6 +41,7 @@ pub(crate) mod surface_scale;
 mod touch;
 #[cfg(any(target_arch = "wasm32", test))]
 mod touch_dispatch;
+mod warmup;
 
 #[cfg(test)]
 pub use hub::TAKEOVER_HINT;
@@ -59,6 +58,9 @@ const TITLE_INTERVAL_S: f64 = 0.25;
 pub enum AppEvent {
     /// GPU setup finished (or failed).
     RendererReady(Box<Result<GpuReady, sim_render::RenderError>>),
+    /// Asynchronous browser clipboard paste for the BYOK Google 3D Tiles key field.
+    #[cfg(target_arch = "wasm32")]
+    ClipboardPaste(sim_maplibre::SecretString),
 }
 
 /// The application: window, shared-GPU renderer, composite cockpit rig, `Esc` menu, sky,
@@ -106,6 +108,8 @@ pub struct FlightApp {
     /// A browser draws at most every 60 Hz refresh.
     #[cfg(target_arch = "wasm32")]
     cadence: cadence::FrameCadence,
+    warmup: warmup::SceneryWarmup,
+    google_3dtiles_key: Option<sim_maplibre::SecretString>,
 }
 
 impl FlightApp {
@@ -152,7 +156,7 @@ impl FlightApp {
         {
             esc_menu.select_aerodrome(idx);
         }
-        Ok(Self {
+        let mut app = Self {
             proxy,
             window: None,
             renderer: None,
@@ -192,7 +196,14 @@ impl FlightApp {
             panel_bridge: panel_bridge::AppPanelBridge::from_cli_if_enabled(),
             #[cfg(target_arch = "wasm32")]
             cadence: cadence::FrameCadence::default(),
-        })
+            warmup: warmup::SceneryWarmup::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            google_3dtiles_key: platform::google_3dtiles_key_from_env(),
+            #[cfg(target_arch = "wasm32")]
+            google_3dtiles_key: None,
+        };
+        app.apply_launch_options()?;
+        Ok(app)
     }
 
     /// Whether the app stopped because of an error.
@@ -277,6 +288,7 @@ impl FlightApp {
                 self.sync_efb_route_to_rig();
                 self.apply_vehicle_overlays();
                 self.sync_hub_layout();
+                self.apply_google_3dtiles_to_cockpit();
                 self.menu_overlay = Some(MenuOverlay::new(menu_pass));
                 #[cfg(target_arch = "wasm32")]
                 self.mount_mobile_touch_cockpit(page_view);
@@ -312,8 +324,7 @@ impl FlightApp {
         if !open && self.efb_key_input(event) {
             return;
         }
-        if let Some(input) = menu_input_for_key(event, open, self.hub.shift) {
-            self.handle_menu_input(event_loop, input);
+        if self.dispatch_menu_key(event_loop, event) {
             return;
         }
         if open {
@@ -375,6 +386,8 @@ impl ApplicationHandler<AppEvent> for FlightApp {
                 Ok(gpu) => self.gpu_ready(event_loop, gpu),
                 Err(err) => self.fail(event_loop, "GPU setup failed", &err),
             },
+            #[cfg(target_arch = "wasm32")]
+            AppEvent::ClipboardPaste(secret) => self.apply_pasted_google_key(secret),
         }
     }
 
@@ -392,6 +405,7 @@ impl ApplicationHandler<AppEvent> for FlightApp {
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.hub.shift = modifiers.state().shift_key();
                 self.hub.command = modifiers.state().super_key();
+                self.hub.control = modifiers.state().control_key();
             }
             WindowEvent::CursorMoved { position, .. } => {
                 let mapped = self.window_pos_to_surface([position.x, position.y]);

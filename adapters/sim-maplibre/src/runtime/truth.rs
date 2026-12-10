@@ -8,37 +8,30 @@ use std::{cell::RefCell, collections::BTreeMap, rc::Rc, sync::Arc, time::Duratio
 
 use glam::DVec3;
 use maplibre::{
-    background::BackgroundPlugin,
     headless::{
-        CoveringPolicy, MultiViewFrame, SlotView, ViewSlotConfig, ViewSlotEntry, ViewSlotId,
-        environment::HeadlessEnvironment, map::HeadlessMap,
+        MultiViewFrame, SlotView, ViewSlotConfig, ViewSlotEntry, ViewSlotId, map::HeadlessMap,
     },
-    map::{RenderPlugin, TerrainPlugin},
-    overlay::OverlayPlugin,
-    plugin::Plugin,
-    raster::{DefaultRasterTransferables, RasterPlugin},
-    starfield::StarfieldPlugin,
     style::Style,
-    terrain::transferables::DefaultDemTransferables,
-    vector::{DefaultVectorTransferables, VectorPlugin},
 };
 use sim_scenery::CatalogScenery;
 
-use super::{
-    DrapeBudgetPlugin, EARTH_POLAR_ELEVATIONS, PolarElevationsPlugin, SharedMapRuntime,
-    validate_size,
-};
+use super::{SharedMapRuntime, validate_size};
 pub use crate::usd_pass::AircraftInstance;
 use crate::{
-    ConformalFrameStamp, DynamicEntity3D, MapAdapterError, SlotCameraRole, UsdAircraftAsset,
-    entity_depth_probes, supply_catalog_dem_synchronously,
+    AtmosphereWeatherParams, ConformalFrameStamp, DynamicEntity3D, MapAdapterError, SlotCameraRole,
+    UsdAircraftAsset, WaterWeatherParams,
+    atmosphere::{SharedAtmosphereSlots, SharedRegionalWeather},
+    google_3dtiles::{Google3dTilesManager, SharedSlotFrames, SharedTilesManager},
+    supply_catalog_dem_synchronously,
     usd_pass::{
         AircraftLibrary, AircraftSlotView, PolarSkiwayKey, SharedAircraftLibrary, SkyLight,
-        SlotDraws, SlotScene, UsdScene3dPlugin, ownship_shadow, pack_slot_draws, sun_in_anchor_enu,
+        SlotDraws, SlotScene, ownship_shadow, pack_slot_draws, sun_in_anchor_enu,
     },
-    weather_pass::{SlotWeatherDraws, WeatherScene3dPlugin},
+    water::{OsmWaterManager, SharedWaterManager, SharedWaterSlotFrames},
+    weather_pass::SlotWeatherDraws,
 };
 
+mod atmosphere;
 mod celestial;
 mod ground;
 mod ownship;
@@ -73,7 +66,7 @@ impl Default for TruthSceneConfig {
         Self {
             otw_size: [1280, 720],
             stereo_otw: false,
-            otw_depth_readout: false,
+            otw_depth_readout: true,
             sensor_size: [800, 600],
             request_overscan: 1.22,
         }
@@ -124,7 +117,20 @@ pub struct TruthSceneMap {
     weather_draws: SlotWeatherDraws,
     weather: sim_render::WeatherRenderFrame,
     weather_runway: Option<sim_scenery::LandingRunwayGeometry>,
+    tiles3d_manager: SharedTilesManager,
+    tiles3d_slots: SharedSlotFrames,
+    water_manager: SharedWaterManager,
+    water_slots: SharedWaterSlotFrames,
+    water_weather: WaterWeatherParams,
+    atmosphere_slots: SharedAtmosphereSlots,
+    regional_weather: SharedRegionalWeather,
+    atmosphere_weather: AtmosphereWeatherParams,
+    atmosphere_enabled: bool,
+    celestial_overlay: celestial::CelestialOverlayCache,
+    prev_slot_stamps: BTreeMap<ViewSlotId, ConformalFrameStamp>,
     sun_ecef: DVec3,
+    moon_ecef: Option<DVec3>,
+    sun_visible_fraction: f32,
     shutter_s: f64,
     hide_cockpit_controls: bool,
     pixel_ratio: Option<f64>,
@@ -140,41 +146,37 @@ impl TruthSceneMap {
         config: TruthSceneConfig,
         aircraft_asset: Arc<UsdAircraftAsset>,
     ) -> Result<Self, MapAdapterError> {
-        let [otw_phys, sen_phys] = [
-            validate_size(config.otw_size[0], config.otw_size[1])?,
-            validate_size(config.sensor_size[0], config.sensor_size[1])?,
-        ];
-
         let tier = runtime.device_tier();
-        let settings = tier.truth_scene_settings(runtime.color_format());
-        // Minimal 16x16 default head; actual rendering targets the registered ViewSlots.
-        let (kernel, renderer) = runtime.create_renderer(16, 16, settings)?;
         let aircraft_draws: SlotDraws = Rc::new(RefCell::new(BTreeMap::new()));
         let weather_draws: SlotWeatherDraws = Rc::new(RefCell::new(BTreeMap::new()));
         let aircraft_library = Rc::new(RefCell::new(AircraftLibrary::new(aircraft_asset)));
-        let plugins = build_plugins(tier, &aircraft_library, &aircraft_draws, &weather_draws);
-        let mut map = runtime
-            .with_runtime_context(|| HeadlessMap::new(style, renderer, kernel, plugins))
-            .map_err(|source| MapAdapterError::Assemble { source })?;
-        map.set_available_memory(runtime.device_tier().available_memory_bytes());
-        map.set_atmosphere(true);
-        runtime
-            .with_runtime_context(|| crate::scenery_loader::seed_sea_level_root_dem(&mut map))?;
-
-        let otw_slot = map.register_view_slot(ViewSlotConfig {
-            size: otw_phys,
-            depth_readout: config.otw_depth_readout,
-        });
-        let otw_right_slot = config.stereo_otw.then(|| {
-            map.register_view_slot(ViewSlotConfig {
-                size: otw_phys,
-                depth_readout: false,
-            })
-        });
-        let sensor_slot = map.register_view_slot(ViewSlotConfig {
-            size: sen_phys,
-            depth_readout: true,
-        });
+        let tiles3d_manager: SharedTilesManager =
+            Rc::new(RefCell::new(Google3dTilesManager::new()));
+        let tiles3d_slots: SharedSlotFrames = Rc::new(RefCell::new(BTreeMap::new()));
+        let water_manager: SharedWaterManager = Rc::new(RefCell::new(OsmWaterManager::new(None)));
+        let water_slots: SharedWaterSlotFrames = Rc::new(RefCell::new(BTreeMap::new()));
+        let atmosphere_slots: SharedAtmosphereSlots = Rc::new(RefCell::new(BTreeMap::new()));
+        let regional_weather: SharedRegionalWeather = Rc::new(RefCell::new(None));
+        let plugins = views::truth_plugins(
+            tier,
+            &aircraft_library,
+            &aircraft_draws,
+            &weather_draws,
+            &tiles3d_manager,
+            &tiles3d_slots,
+            &water_manager,
+            &water_slots,
+            &atmosphere_slots,
+            &regional_weather,
+        );
+        let mut map = views::assemble_truth_map(runtime, style, tier, plugins)?;
+        let (otw_slot, otw_right_slot, sensor_slot) = slots::register_core_slots(
+            &mut map,
+            config.otw_size,
+            config.sensor_size,
+            config.stereo_otw,
+            config.otw_depth_readout,
+        )?;
 
         Ok(Self {
             runtime: runtime.clone(),
@@ -193,7 +195,20 @@ impl TruthSceneMap {
             weather_draws,
             weather: sim_render::WeatherRenderFrame::CLEAR,
             weather_runway: None,
+            tiles3d_manager,
+            tiles3d_slots,
+            water_manager,
+            water_slots,
+            water_weather: WaterWeatherParams::default(),
+            atmosphere_slots,
+            regional_weather,
+            atmosphere_weather: AtmosphereWeatherParams::default(),
+            atmosphere_enabled: true,
+            celestial_overlay: celestial::CelestialOverlayCache::default(),
+            prev_slot_stamps: BTreeMap::new(),
             sun_ecef: DVec3::Z,
+            moon_ecef: None,
+            sun_visible_fraction: 1.0,
             shutter_s: UsdAircraftAsset::DISPLAY_SHUTTER_S,
             hide_cockpit_controls: false,
             pixel_ratio: None,
@@ -325,16 +340,26 @@ impl TruthSceneMap {
         let mut slots = Vec::with_capacity(views.len());
         let mut draws = BTreeMap::new();
         let mut w_draws = BTreeMap::new();
+        let mut otw_records = views::OtwSlotRecords::new(frame.timestamp.as_secs_f32());
         for (slot, size, stamp, policy) in views {
             self.submit_probes(slot, size, &stamp, &frame)?;
             draws.insert(slot, self.slot_aircraft_draws(slot, &stamp, &frame));
             w_draws.insert(slot, self.slot_weather_frame(slot, size, &stamp, &frame));
+            let is_otw = slot == self.otw_slot || Some(slot) == self.otw_right_slot;
+            if is_otw {
+                self.record_otw_slot(&mut otw_records, slot == self.otw_slot, slot, size, stamp);
+            }
+            if slot != self.sensor_slot {
+                self.record_atmosphere_slot(&mut otw_records, slot, size, stamp);
+            }
+            self.prev_slot_stamps.insert(slot, stamp);
             slots.push(ViewSlotEntry {
                 slot,
                 view: SlotView::External(stamp.external_view),
                 policy,
             });
         }
+        self.step_otw_scenery(otw_records);
         if let Ok(mut shared) = self.aircraft_draws.try_borrow_mut() {
             *shared = draws;
         }
@@ -358,49 +383,6 @@ impl TruthSceneMap {
         Ok(())
     }
 
-    fn planned_views(
-        &self,
-        frame: &TruthSceneFrame<'_>,
-        plan: slots::SlotPlan,
-    ) -> Vec<(ViewSlotId, [u32; 2], ConformalFrameStamp, CoveringPolicy)> {
-        let mut views = Vec::with_capacity(3_usize.saturating_add(frame.extra_camera_slots.len()));
-        if let Some(otw_stamp) = frame.otw_stamp.filter(|_| plan.otw) {
-            views.push((
-                self.otw_slot,
-                self.otw_size,
-                otw_stamp,
-                CoveringPolicy::Independent,
-            ));
-        }
-        if let (Some(right_slot), Some(right_stamp), true) =
-            (self.otw_right_slot, frame.stereo_right_stamp, plan.stereo)
-        {
-            views.push((
-                right_slot,
-                self.otw_size,
-                right_stamp,
-                CoveringPolicy::StereoReuse(self.otw_slot),
-            ));
-        }
-        if let Some(sensor_stamp) = frame.sensor_stamp.filter(|_| plan.sensor) {
-            views.push((
-                self.sensor_slot,
-                self.sensor_size,
-                sensor_stamp,
-                CoveringPolicy::Independent,
-            ));
-        }
-        for &(slot, stamp) in frame.extra_camera_slots {
-            let size = self
-                .extra_slots
-                .get(&slot)
-                .copied()
-                .unwrap_or(self.sensor_size);
-            views.push((slot, size, stamp, CoveringPolicy::Independent));
-        }
-        views
-    }
-
     fn slot_aircraft_draws(
         &self,
         slot: ViewSlotId,
@@ -418,7 +400,12 @@ impl TruthSceneMap {
             return SlotScene {
                 draws: Vec::new(),
                 shadow: None,
-                sky: SkyLight::new(sun_enu, daylight),
+                sky: SkyLight::new_with_weather(
+                    sun_enu,
+                    daylight,
+                    self.atmosphere_weather,
+                    stamp.anchor.altitude_msl_m as f32,
+                ),
             };
         };
         let polar_skiway = frame
@@ -442,49 +429,12 @@ impl TruthSceneMap {
         SlotScene {
             draws: pack_slot_draws(&library, frame.aircraft, polar_skiway, &view),
             shadow: ownship_shadow(&library, frame.aircraft, &view),
-            sky: SkyLight::new(sun_enu, daylight),
+            sky: SkyLight::new_with_weather(
+                sun_enu,
+                daylight,
+                self.atmosphere_weather,
+                stamp.anchor.altitude_msl_m as f32,
+            ),
         }
     }
-
-    fn submit_probes(
-        &mut self,
-        slot: ViewSlotId,
-        viewport_px: [u32; 2],
-        stamp: &ConformalFrameStamp,
-        frame: &TruthSceneFrame<'_>,
-    ) -> Result<(), MapAdapterError> {
-        let probes = entity_depth_probes(stamp, viewport_px, frame.entities, Some(slot));
-        if !probes.is_empty() {
-            let _request = self
-                .map
-                .set_view_slot_depth_probes(slot, probes)
-                .map_err(|source| MapAdapterError::MultiView { source })?;
-        }
-        Ok(())
-    }
-}
-
-fn build_plugins(
-    tier: crate::CockpitDeviceTier,
-    aircraft_library: &Rc<RefCell<AircraftLibrary>>,
-    aircraft_draws: &SlotDraws,
-    weather_draws: &SlotWeatherDraws,
-) -> Vec<Box<dyn Plugin<HeadlessEnvironment>>> {
-    vec![
-        Box::new(RenderPlugin),
-        Box::new(StarfieldPlugin),
-        Box::new(BackgroundPlugin),
-        Box::new(RasterPlugin::<DefaultRasterTransferables>::default()),
-        Box::new(VectorPlugin::<DefaultVectorTransferables>::default()),
-        Box::new(TerrainPlugin::<DefaultDemTransferables>::default()),
-        Box::new(PolarElevationsPlugin(EARTH_POLAR_ELEVATIONS)),
-        Box::new(DrapeBudgetPlugin(tier.otw_drape_budget())),
-        Box::new(OverlayPlugin),
-        Box::new(UsdScene3dPlugin::new(
-            aircraft_library,
-            aircraft_draws,
-            tier.shadow_map_size(),
-        )),
-        Box::new(WeatherScene3dPlugin::new(weather_draws)),
-    ]
 }

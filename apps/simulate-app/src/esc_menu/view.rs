@@ -180,7 +180,7 @@ impl HubView {
         view.frame(menu, status);
         let content = view.content();
         match menu.tab() {
-            HubTab::Flight => flight_tab::build(&mut view, status, content),
+            HubTab::Flight => flight_tab::build(&mut view, menu, status, content),
             HubTab::Hangar => hangar_tab::build(&mut view, menu, catalog, status, content),
             HubTab::World => world_tab::build(&mut view, menu, catalog, content),
             HubTab::Scenarios => scenario_tab::build(&mut view, menu, catalog, status, content),

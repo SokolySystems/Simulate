@@ -179,7 +179,8 @@ impl HybridTileLoader {
                 })
                 .await;
                 match fetched.map(|bytes| TerrariumTile::from_png_bytes(&bytes)) {
-                    Ok(Ok(dem)) => {
+                    Ok(Ok(mut dem)) => {
+                        let _ = dem.sanitize_nodata(PROFILE_ZOOM);
                         terrain.insert(profile_tile, dem);
                     }
                     Ok(Err(error)) => {
@@ -197,29 +198,40 @@ impl HybridTileLoader {
         }
     }
 
-    /// `bytes` with the runway datum laid in, when they are a Terrarium tile it reaches.
-    fn stamp_terrarium(&self, url: &str, bytes: Vec<u8>) -> Vec<u8> {
-        let (Some(datum), Some(tile)) = (&self.runway_datum, terrarium_tile_id(url)) else {
+    /// Sanitizes Terrarium nodata voids and stamps any intersecting `runway_datum`, returning
+    /// the encoded PNG only when modified (leaving clean published tiles byte-for-byte intact).
+    fn process_terrarium(&self, url: &str, bytes: Vec<u8>) -> Vec<u8> {
+        let Some(tile) = terrarium_tile_id(url) else {
             return bytes;
         };
-        if !datum.touches_tile(tile) {
-            return bytes;
-        }
         let mut dem = match TerrariumTile::from_png_bytes(&bytes) {
             Ok(dem) => dem,
             Err(error) => {
-                tracing::warn!(url, %error, "Terrarium tile served without the runway datum");
+                tracing::warn!(url, %error, "Terrarium tile unreadable");
                 return bytes;
             }
         };
-        if !datum.stamp_terrarium(tile, &mut dem) {
+        let sanitized = dem.sanitize_nodata(tile.zoom);
+        if sanitized > 0 {
+            tracing::debug!(
+                url,
+                zoom = tile.zoom,
+                sanitized,
+                "sanitized Terrarium DEM nodata voids"
+            );
+        }
+        let stamped = self
+            .runway_datum
+            .as_ref()
+            .is_some_and(|datum| datum.touches_tile(tile) && datum.stamp_terrarium(tile, &mut dem));
+        if sanitized == 0 && !stamped {
             return bytes;
         }
         let rgba = terrarium_tile_to_rgba_image(&dem);
         match encode_rgba_png(rgba.width(), rgba.height(), rgba.as_raw()) {
-            Ok(stamped) => stamped,
+            Ok(encoded) => encoded,
             Err(error) => {
-                tracing::warn!(url, %error, "Terrarium tile served without the runway datum");
+                tracing::warn!(url, %error, "Terrarium tile re-encode failed");
                 bytes
             }
         }
@@ -280,7 +292,7 @@ impl HttpClient for HybridTileLoader {
                 let fetched =
                     fetch_negative_cached(&self.missing, url, || self.platform.fetch(url)).await?;
                 self.resolve_runway_profiles(url).await;
-                let bytes = self.stamp_terrarium(url, fetched);
+                let bytes = self.process_terrarium(url, fetched);
                 self.forward_terrarium(url, &bytes);
                 Ok(bytes)
             }

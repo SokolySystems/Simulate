@@ -33,6 +33,7 @@ impl FlightApp {
         self.after_spawn();
         self.invalidate_chart();
         self.follow_supervisor_airport();
+        self.arm_scenery_warmup();
     }
 
     /// Points the EFB back at the supervisor's active aerodrome.
@@ -99,6 +100,7 @@ impl FlightApp {
             return;
         }
         self.after_spawn();
+        self.arm_scenery_warmup();
         info!(
             airport = diag.id.code(),
             name = diag.name,

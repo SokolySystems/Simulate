@@ -18,6 +18,7 @@ use crate::world_surface::WorldSurfaceHandle;
 
 mod direct_avionics;
 pub mod efb_chrome;
+mod google_3dtiles;
 mod layout;
 mod page_map;
 mod panels_apart;
@@ -70,6 +71,7 @@ pub struct CockpitRig {
     /// the instruments form the left column, and the overlay folds the corner map.
     handheld: bool,
     allow_efb_solo: bool,
+    google_tiles: Option<sim_maplibre::GoogleTilesConfig>,
 }
 
 impl CockpitRig {
@@ -180,6 +182,7 @@ impl CockpitRig {
             direct_avionics: handheld || cfg!(target_arch = "wasm32"),
             handheld: handheld && !page_view,
             allow_efb_solo: false,
+            google_tiles: None,
         })
     }
 
@@ -256,6 +259,7 @@ impl CockpitRig {
         if let Some(maps) = self.maps.as_mut() {
             maps.set_efb_airport(efb_airport);
         }
+        self.sync_google_3dtiles(source);
         self.supervisor
             .set_vertical_datum(self.surface.vertical_datum());
         let ratio = self.pixel_ratio;

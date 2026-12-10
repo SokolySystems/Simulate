@@ -87,6 +87,30 @@ impl Flight {
         self.respawn_free(FreeSpawn::Delaware)
     }
 
+    /// Respawns the preferred vehicle airborne at `(lat_deg, lon_deg, alt_msl_m)` facing
+    /// `heading_deg` clockwise from true north, converting MSL to WGS84 ellipsoidal height.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn spawn_airborne_at(
+        &mut self,
+        lat_deg: f64,
+        lon_deg: f64,
+        alt_msl_m: f64,
+        heading_deg: f64,
+    ) -> Result<(), AppSimError> {
+        use sim_geo::{Geodetic, egm96_undulation_m};
+        let undulation = egm96_undulation_m(lat_deg.to_radians(), lon_deg.to_radians());
+        let pos = Geodetic::from_degrees(lat_deg, lon_deg, alt_msl_m + undulation);
+        let ground_m = self
+            .surface
+            .ellipsoidal_ground_m(&pos)
+            .unwrap_or(undulation);
+        self.respawn_free(FreeSpawn::At {
+            spawn: pos,
+            heading_rad: heading_deg.to_radians().rem_euclid(std::f64::consts::TAU),
+            field_elev_m: ground_m.min(pos.height_m),
+        })
+    }
+
     /// Whether free flight starts parked on the ground (throttle trims to idle).
     #[must_use]
     pub const fn spawned_on_ground(&self) -> bool {

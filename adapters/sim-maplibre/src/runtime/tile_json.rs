@@ -39,6 +39,11 @@ fn lock_cache() -> std::sync::MutexGuard<'static, BTreeMap<String, Vec<u8>>> {
     }
 }
 
+/// Returns already-cached TileJSON UTF-8 bytes for `url` without network I/O.
+pub(crate) fn cached_tile_json_bytes(url: &str) -> Option<Vec<u8>> {
+    lock_cache().get(url).cloned()
+}
+
 /// Validates raw TileJSON UTF-8 bytes and caches them under `url` so synchronous
 /// map assembly (including on `wasm32`) resolves sources without blocking.
 pub fn cache_tile_json(url: &str, bytes: &[u8]) -> Result<(), MapAdapterError> {

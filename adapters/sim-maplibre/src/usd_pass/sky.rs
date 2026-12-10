@@ -14,6 +14,8 @@
 
 use glam::{DVec3, Vec3};
 
+use crate::AtmosphereWeatherParams;
+
 /// Bytes of the shader's `Sky` uniform block.
 pub(crate) const SKY_BYTES: usize = 208;
 
@@ -61,8 +63,9 @@ pub(crate) struct SkyLight {
     /// Clear-sky radiance at the zenith, and the CIE normaliser for the shader's lookups.
     pub(crate) zenith: Vec3,
     pub(crate) cie_zenith: f32,
-    /// Radiance of the horizon band's colour at the zenith's luminance.
+    /// Radiance of the horizon band's colour at the zenith's luminance, and overcast factor.
     pub(crate) horizon: Vec3,
+    pub(crate) overcast: f32,
     /// Radiance of the sunlit ground below the horizon.
     pub(crate) ground: Vec3,
     /// Exposure relative to a clear noon: a camera, or an eye, opens up as the light on a
@@ -76,15 +79,38 @@ pub(crate) struct SkyLight {
 impl SkyLight {
     /// Daylight with the Sun along `to_sun` (unit, ENU) and the pass's `daylight` factor.
     pub(crate) fn new(to_sun: DVec3, daylight: f32) -> Self {
+        Self::new_with_weather(to_sun, daylight, AtmosphereWeatherParams::default(), 0.0)
+    }
+
+    /// Weather-aware sky dome & solar beam lighting for the current altitude MSL (metres).
+    pub(crate) fn new_with_weather(
+        to_sun: DVec3,
+        daylight: f32,
+        weather: AtmosphereWeatherParams,
+        observer_alt_m: f32,
+    ) -> Self {
+        let weather = weather.sanitized();
         let s = to_sun.normalize_or(DVec3::Z).as_vec3();
         let elevation = s.z.clamp(-1.0, 1.0).asin();
-        let sun = beam(elevation) * daylight;
+        let above_clouds = observer_alt_m >= weather.cloud_top_m;
+        let cover = if above_clouds {
+            0.0
+        } else {
+            weather.cloud_cover
+        };
+        let sun = beam(elevation) * daylight * (1.0 - 0.78 * cover * cover);
         let cie_zenith = cie_clear(Vec3::Z, s);
-        // The dome's shape at unit zenith radiance, then scaled to the target irradiance.
+        let haze_warmth = ((weather.haze_density - 0.14).max(0.0) / 0.86).clamp(0.0, 1.0);
+        let zenith_rgb = Vec3::from(ZENITH_RGB)
+            .lerp(Vec3::new(0.46, 0.54, 0.64), cover * 0.75)
+            .lerp(Vec3::new(0.40, 0.56, 0.88), haze_warmth * 0.35);
+        let horizon_rgb = Vec3::from(HORIZON_RGB)
+            .lerp(Vec3::new(0.58, 0.63, 0.70), cover * 0.80)
+            .lerp(Vec3::new(0.92, 0.80, 0.68), haze_warmth * 0.30);
         let unit = Shape {
             to_sun: s,
-            zenith: Vec3::from(ZENITH_RGB),
-            horizon: Vec3::from(HORIZON_RGB),
+            zenith: zenith_rgb,
+            horizon: horizon_rgb,
             cie_zenith,
         };
         let raw = project(&unit);
@@ -93,18 +119,24 @@ impl SkyLight {
             .zip(&raw)
             .map(|(y, c)| c.y * y)
             .sum::<f32>();
-        let share = sky_share(daylight, elevation.sin());
+        let share =
+            sky_share(daylight, elevation.sin()) * (1.0 + 0.55 * cover * (1.0 - 0.45 * cover));
         let scale = share * SUN_EXTRATERRESTRIAL[1] / horizontal.max(1e-6);
         let irradiance_sh = raw.map(|c| c * scale);
         let sky_on_ground = horizontal * scale;
         let beam_on_ground = sun * s.z.max(0.0);
-        let ground = Vec3::from(GROUND_ALBEDO) * (beam_on_ground + Vec3::splat(sky_on_ground))
-            / std::f32::consts::PI;
+        let cloud_bounce = if above_clouds && weather.cloud_cover > 0.05 {
+            Vec3::new(0.62, 0.66, 0.74) * weather.cloud_cover * daylight * 0.55
+        } else {
+            Vec3::ZERO
+        };
+        let ground = (Vec3::from(GROUND_ALBEDO) * (beam_on_ground + Vec3::splat(sky_on_ground))
+            / std::f32::consts::PI)
+            + cloud_bounce;
         let global = beam_on_ground.y + sky_on_ground;
-        let shaded_ground = sky_on_ground / global.max(1e-6);
+        let shaded_ground = (sky_on_ground / global.max(1e-6)).max(cover * 0.65);
         let exposure =
             (noon_card() / card(sun.y, sky_on_ground).max(1e-4)).clamp(1.0, MAX_EXPOSURE_GAIN);
-        // The light on the ground, by channel, is what a camera or the eye balances to.
         let sky_rgb = basis(Vec3::Z)
             .iter()
             .zip(&irradiance_sh)
@@ -118,6 +150,7 @@ impl SkyLight {
             zenith: unit.zenith * scale * balance,
             cie_zenith,
             horizon: unit.horizon * scale * balance,
+            overcast: cover,
             ground: ground * balance,
             exposure,
             shaded_ground,
@@ -141,7 +174,7 @@ impl SkyLight {
         let rows = self.irradiance_sh.iter().map(|c| c.extend(0.0)).chain([
             self.sun.extend(self.exposure),
             self.zenith.extend(self.cie_zenith),
-            self.horizon.extend(0.0),
+            self.horizon.extend(self.overcast),
             self.ground.extend(self.shaded_ground),
         ]);
         let mut out = [0_u8; SKY_BYTES];

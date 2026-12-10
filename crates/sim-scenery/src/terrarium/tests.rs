@@ -96,3 +96,70 @@ fn f32_raster_storage_preserves_every_terrarium_step_bit_exact() {
         assert_eq!(tile.texel(idx as u32, 0), Some(decode_terrarium(*px)));
     }
 }
+
+#[test]
+fn sanitize_nodata_inpaints_kjfk_corner_void_and_fringe() {
+    let side = 16_u32;
+    let mut heights = Vec::with_capacity((side * side) as usize);
+    for y in 0..side {
+        for x in 0..side {
+            let valid = (x as f64 + y as f64) * 0.4;
+            let h = if x <= 1 && y <= 1 {
+                -32_768.0
+            } else if x <= 2 && y <= 2 {
+                -18_000.0
+            } else if (x == 3 && y <= 3) || (y == 3 && x <= 3) {
+                if (x + y) % 2 == 0 { -1_200.0 } else { -120.0 }
+            } else {
+                valid
+            };
+            heights.push(h);
+        }
+    }
+    let mut tile = TerrariumTile::from_heights(side, side, heights).unwrap();
+    let replaced = tile.sanitize_nodata(15);
+    assert!(
+        replaced >= 16,
+        "expected void + fringe replacement, got {replaced}"
+    );
+    for y in 0..side {
+        for x in 0..side {
+            let h = tile.texel(x, y).unwrap();
+            assert!(
+                (0.0..=12.0).contains(&h),
+                "texel ({x}, {y}) stayed out of coastal range: {h}"
+            );
+        }
+    }
+}
+
+#[test]
+fn sanitize_nodata_preserves_smooth_deep_ocean_bathymetry() {
+    let side = 16_u32;
+    for (zoom, step_y) in [(8_u8, 180.0), (11_u8, 80.0)] {
+        let mut heights = Vec::with_capacity((side * side) as usize);
+        for y in 0..side {
+            for x in 0..side {
+                heights.push(-50.0 - (y as f64) * step_y - (x as f64) * 15.0);
+            }
+        }
+        let original = TerrariumTile::from_heights(side, side, heights).unwrap();
+        let mut tile = original.clone();
+        assert_eq!(tile.sanitize_nodata(zoom), 0, "zoom={zoom}");
+        assert_eq!(tile, original, "zoom={zoom}");
+    }
+}
+
+#[test]
+fn sanitize_nodata_preserves_dead_sea_and_everest() {
+    let mut dead_sea =
+        TerrariumTile::from_heights(4, 1, vec![-430.0, -350.0, -270.0, -190.0]).unwrap();
+    assert_eq!(dead_sea.sanitize_nodata(13), 0);
+    assert_eq!(dead_sea.texel(0, 0), Some(-430.0));
+
+    let mut peak = TerrariumTile::from_heights(3, 1, vec![0.0, 8_849.0, 12_000.0]).unwrap();
+    assert_eq!(peak.sanitize_nodata(13), 1);
+    assert_eq!(peak.texel(0, 0), Some(0.0));
+    assert_eq!(peak.texel(1, 0), Some(8_849.0));
+    assert_eq!(peak.texel(2, 0), Some(8_849.0));
+}
