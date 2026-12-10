@@ -113,10 +113,7 @@ fn append_paved_primary_markings(
     sample_dem_msl: &mut dyn FnMut(f64, f64) -> Option<(f64, f64)>,
 ) {
     append_interior_centreline(mesh, stamp, viewport_px, stations, primary_len_m);
-    if rwy.has_ils
-        || rwy.has_approach_lights
-        || (rwy.width_m >= 23.0 && primary_len_m >= 1_219.0)
-    {
+    if rwy.has_ils || rwy.has_approach_lights || (rwy.width_m >= 23.0 && primary_len_m >= 1_219.0) {
         append_piano_key_bars(
             mesh,
             stamp,
@@ -382,14 +379,7 @@ pub(super) fn append_displaced_zone(
     }
 
     if pre_threshold && zone_len_m > 12.0 {
-        append_pre_threshold_arrows(
-            mesh,
-            stamp,
-            viewport_px,
-            axis,
-            zone_len_m,
-            sample_dem_msl,
-        );
+        append_pre_threshold_arrows(mesh, stamp, viewport_px, axis, zone_len_m, sample_dem_msl);
     }
 
     let cap = if pre_threshold {
@@ -429,7 +419,15 @@ fn append_pre_threshold_arrows(
     let b = sample_station(stamp, &wing_axis, f_base, sample_dem_msl);
     let t = sample_station(stamp, &wing_axis, f_tip, sample_dem_msl);
     for barb in [b.left, b.right] {
-        push_clipped_segment(mesh, stamp, viewport_px, barb, t.center, 1.8, CENTRELINE_GREEN);
+        push_clipped_segment(
+            mesh,
+            stamp,
+            viewport_px,
+            barb,
+            t.center,
+            1.8,
+            CENTRELINE_GREEN,
+        );
     }
 
     let mut d = (zone_len_m - 22.0).max(0.0);
@@ -442,9 +440,25 @@ fn append_pre_threshold_arrows(
         let st = sample_station(stamp, &wing_axis, s_tail, sample_dem_msl);
         let sb = sample_station(stamp, &wing_axis, s_barb, sample_dem_msl);
         let st_tip = sample_station(stamp, &wing_axis, s_tip, sample_dem_msl);
-        push_clipped_segment(mesh, stamp, viewport_px, st.center, st_tip.center, 1.6, CENTRELINE_GREEN);
+        push_clipped_segment(
+            mesh,
+            stamp,
+            viewport_px,
+            st.center,
+            st_tip.center,
+            1.6,
+            CENTRELINE_GREEN,
+        );
         for wing in [sb.left, sb.right] {
-            push_clipped_segment(mesh, stamp, viewport_px, wing, st_tip.center, 1.5, CENTRELINE_GREEN);
+            push_clipped_segment(
+                mesh,
+                stamp,
+                viewport_px,
+                wing,
+                st_tip.center,
+                1.5,
+                CENTRELINE_GREEN,
+            );
         }
         d -= pitch;
         count = count.wrapping_add(1);

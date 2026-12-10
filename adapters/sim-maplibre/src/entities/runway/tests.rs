@@ -177,5 +177,8 @@ fn svs_displaced_threshold_emits_lead_arrows_and_precision_runways_include_tdz_b
         .iter()
         .filter(|v| (v.color[3] - 0.86).abs() < 0.02)
         .count();
-    assert!(n47_mark_verts > 0, "47N 07 must emit displaced-threshold lead arrows");
+    assert!(
+        n47_mark_verts > 0,
+        "47N 07 must emit displaced-threshold lead arrows"
+    );
 }

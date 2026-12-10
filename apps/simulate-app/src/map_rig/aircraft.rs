@@ -166,9 +166,11 @@ pub const fn window_camera_role(
         (OperatorViewportMode::HudForward, _, _) => SlotCameraRole::HudForward,
         (OperatorViewportMode::Cockpit, _, false) => SlotCameraRole::HudForward,
         (OperatorViewportMode::Cockpit, OwnshipVisualKind::P38g, true) => SlotCameraRole::PilotEye,
-        (OperatorViewportMode::Cockpit, OwnshipVisualKind::C172 | OwnshipVisualKind::C172p, true) => {
-            SlotCameraRole::CockpitInterior
-        }
+        (
+            OperatorViewportMode::Cockpit,
+            OwnshipVisualKind::C172 | OwnshipVisualKind::C172p,
+            true,
+        ) => SlotCameraRole::CockpitInterior,
         (OperatorViewportMode::Cockpit, _, true) => SlotCameraRole::HudForward,
         (
             OperatorViewportMode::Chase

@@ -41,4 +41,16 @@ pub enum RpoError {
     /// Underlying `sim_orbital` docking gate rejected the capture geometry or rates.
     #[error("orbital docking gate rejected capture: {0}")]
     DockingGateRejected(#[from] sim_orbital::DockingError),
+    /// Compliant LIDS/SCM docking simulation error.
+    #[error("compliant docking simulation error: {0}")]
+    DockingSimulation(String),
+    /// Multibody solver or model assembly error.
+    #[error("multibody error: {0}")]
+    Multibody(String),
+}
+
+impl From<mbd_multibody::MultibodyError> for RpoError {
+    fn from(err: mbd_multibody::MultibodyError) -> Self {
+        Self::Multibody(err.to_string())
+    }
 }

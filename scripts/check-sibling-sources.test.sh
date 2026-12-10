@@ -11,7 +11,7 @@ ws="$scratch/ws"
 
 a=0123456789abcdef0123456789abcdef01234567
 b=89abcdef0123456789abcdef0123456789abcdef
-nav="https://github.com/luofang34/Navigate"
+nav="https://github.com/SokolySystems/Navigate"
 ind="https://github.com/luofang34/Indicate"
 
 clean_ws() {
@@ -86,8 +86,12 @@ expect_reject "a short rev" 'must be a full 40-hex commit' \
     replace "$root" "s|rev = \"$a\" }$|rev = \"0123456\" }|"
 expect_reject "a .git spelling" 'spell the URL' \
     replace "$root" "s|navigate-fusion = { git = \"$nav\"|navigate-fusion = { git = \"$nav.git\"|"
+expect_reject "wrong owner casing" 'spell the URL' \
+    replace "$root" "s|navigate-fusion = { git = \"$nav\"|navigate-fusion = { git = \"https://github.com/sokolysystems/Navigate\"|"
+expect_reject "two owners of one repository" 'spells navigate' \
+    replace "$root" "s|navigate-fusion = { git = \"$nav\"|navigate-fusion = { git = \"https://github.com/luofang34/Navigate\"|"
 expect_reject "two spellings of one repository" 'spells navigate' \
-    replace "$root" "s|navigate-fusion = { git = \"$nav\"|navigate-fusion = { git = \"https://github.com/luofang34/navigate\"|"
+    replace "$root" "s|navigate-fusion = { git = \"$nav\"|navigate-fusion = { git = \"https://github.com/SokolySystems/navigate\"|"
 expect_reject "two revisions of one repository in the manifest" 'pins navigate at' \
     replace "$root" "s|navigate-fusion = { git = \"$nav\", rev = \"$a\"|navigate-fusion = { git = \"$nav\", rev = \"$b\"|"
 expect_reject "a workspace path leaving the repository" 'leaves the repository' \
@@ -95,13 +99,15 @@ expect_reject "a workspace path leaving the repository" 'leaves the repository' 
 expect_reject "a member path leaving the repository" 'leaves the repository' \
     append "$ws/crates/app/Cargo.toml" 'sibling = { path = "../../../Navigate" }'
 expect_reject "a tracked patch on a sibling" 'a tracked patch redirects a sibling' \
-    append "$root" $'[patch."https://github.com/luofang34/Navigate.git"]\nnavigate-geodesy = { path = "crates/app" }'
+    append "$root" $'[patch."https://github.com/SokolySystems/Navigate.git"]\nnavigate-geodesy = { path = "crates/app" }'
 expect_reject "a lock with two revisions of one repository" 'builds navigate from 2 revisions' \
-    append "$lock" $'\n[[package]]\nname = "navigate-contract"\nversion = "0.1.0"\nsource = "git+https://github.com/luofang34/Navigate.git?rev='"$b#$b"'"'
+    append "$lock" $'\n[[package]]\nname = "navigate-contract"\nversion = "0.1.0"\nsource = "git+https://github.com/SokolySystems/Navigate.git?rev='"$b#$b"'"'
+expect_reject "a lock with two owners of one repository" 'builds navigate from 2 sources' \
+    append "$lock" $'\n[[package]]\nname = "navigate-contract"\nversion = "0.1.0"\nsource = "git+https://github.com/luofang34/Navigate?rev='"$a#$a"'"'
 expect_reject "a lock at another revision than the manifest" 'but Cargo.toml pins' \
     replace "$lock" "s|git+$ind?rev=$b#$b|git+$ind?rev=$a#$a|"
 expect_reject "a lock with an overridden sibling" 'a local sibling override is active' \
-    replace "$lock" "/^source = \"git+https:\/\/github.com\/luofang34\/Navigate/d"
+    replace "$lock" "/^source = \"git+https:\/\/github.com\/SokolySystems\/Navigate/d"
 expect_reject "an active override config" 'use-local-siblings.sh --none' \
     eval "mkdir -p '$ws/.cargo' && printf '[patch.\"%s\"]\nnavigate-geodesy = { path = \"/x\" }\n' '$nav' > '$ws/.cargo/config.toml'"
 

@@ -268,8 +268,8 @@ fn mercator_cell(lat_deg: f64, lon_deg: f64, cells_per_world: f64) -> (i64, i64)
     let clamped_lat = lat_deg.clamp(-85.0511, 85.0511).to_radians();
     let u = ((lon_deg + 180.0) / 360.0).clamp(0.0, 0.999_999_999_999);
     let sin_lat = clamped_lat.sin();
-    let v = (0.5 - ((1.0 + sin_lat) / (1.0 - sin_lat)).ln() / (4.0 * PI))
-        .clamp(0.0, 0.999_999_999_999);
+    let v =
+        (0.5 - ((1.0 + sin_lat) / (1.0 - sin_lat)).ln() / (4.0 * PI)).clamp(0.0, 0.999_999_999_999);
     (
         (u * cells_per_world).floor() as i64,
         (v * cells_per_world).floor() as i64,

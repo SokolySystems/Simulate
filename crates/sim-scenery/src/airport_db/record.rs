@@ -400,27 +400,44 @@ impl AirportRecord {
         let b_ecef = geodetic_to_ecef(&Geodetic::from_degrees(far.lat_deg, far.lon_deg, 0.0));
         let full_length_m = (b_ecef - a_ecef).length();
         let clamp_disp = |raw: f32, span: f64| {
-            if raw.is_finite() { f64::from(raw).clamp(0.0, (span - 60.0).max(0.0)) } else { 0.0 }
+            if raw.is_finite() {
+                f64::from(raw).clamp(0.0, (span - 60.0).max(0.0))
+            } else {
+                0.0
+            }
         };
         let displaced_threshold_m = clamp_disp(end.displaced_threshold_m, full_length_m);
-        let frac = if full_length_m > 1.0 { displaced_threshold_m / full_length_m } else { 0.0 };
+        let frac = if full_length_m > 1.0 {
+            displaced_threshold_m / full_length_m
+        } else {
+            0.0
+        };
         let thr_zero = ecef_to_geodetic(a_ecef + (b_ecef - a_ecef) * frac);
         let (thr_lat, thr_lon) = (thr_zero.lat_deg(), thr_zero.lon_deg());
-        let (start_elevation_msl_m, far_elevation_msl_m) =
-            (f64::from(end.elevation_msl_m), f64::from(far.elevation_msl_m));
+        let (start_elevation_msl_m, far_elevation_msl_m) = (
+            f64::from(end.elevation_msl_m),
+            f64::from(far.elevation_msl_m),
+        );
         let threshold_elevation_msl_m =
             start_elevation_msl_m + (far_elevation_msl_m - start_elevation_msl_m) * frac;
         let (true_bearing_rad, landing_length_m) =
             bearing_and_distance((thr_lat, thr_lon), (far.lat_deg, far.lon_deg));
         let reciprocal_displaced_m = clamp_disp(far.displaced_threshold_m, landing_length_m);
         let gp_deg = f64::from(end.glidepath_deg);
-        let glidepath_rad = if (0.5..=12.0).contains(&gp_deg) { gp_deg } else { DEFAULT_GLIDEPATH_DEG }.to_radians();
+        let glidepath_rad = if (0.5..=12.0).contains(&gp_deg) {
+            gp_deg
+        } else {
+            DEFAULT_GLIDEPATH_DEG
+        }
+        .to_radians();
         let field_elevation_msl_m = if self.elevation_msl_m.is_finite() {
             f64::from(self.elevation_msl_m)
         } else {
             start_elevation_msl_m.max(far_elevation_msl_m)
         };
-        let geo = |lat: f64, lon: f64, msl: f64| Geodetic::from_degrees(lat, lon, ellipsoidal_m(datum, lat, lon, msl));
+        let geo = |lat: f64, lon: f64, msl: f64| {
+            Geodetic::from_degrees(lat, lon, ellipsoidal_m(datum, lat, lon, msl))
+        };
         Some(LandingRunwayGeometry {
             designator: end.designator,
             pavement_start: geo(end.lat_deg, end.lon_deg, start_elevation_msl_m),

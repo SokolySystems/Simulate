@@ -5,8 +5,8 @@ use glam::DVec3;
 use sim_geo::{Geodetic, LocalFrame, geodetic_to_ecef};
 use sim_scenery::{AirportRecord, CatalogVerticalDatum};
 
-use super::{EndSpec, RunwayMarkContext};
 use super::super::runways_iac::{append_line_feature, append_ring_polygon_feature, strip_ring};
+use super::{EndSpec, RunwayMarkContext};
 
 pub(super) fn append_center_stripes(
     out: &mut String,
@@ -241,7 +241,15 @@ pub(crate) fn append_emas_chevrons(
         return;
     }
     for (idx, ring) in overruns.iter().enumerate() {
-        emit_chevrons_for_ring(out, first, code, idx, ring, &axes, (dest_flag, towered_flag));
+        emit_chevrons_for_ring(
+            out,
+            first,
+            code,
+            idx,
+            ring,
+            &axes,
+            (dest_flag, towered_flag),
+        );
     }
 }
 
@@ -402,7 +410,9 @@ fn lead_arrow_ring(
         [g.lon_deg(), g.lat_deg()]
     };
     let hyp = head_hw.hypot(head_len);
-    let horiz_cut = (arm_w * hyp / head_len.max(0.5)).min((head_hw - shaft_hw) * 0.78).max(0.15);
+    let horiz_cut = (arm_w * hyp / head_len.max(0.5))
+        .min((head_hw - shaft_hw) * 0.78)
+        .max(0.15);
     let vert_drop = (arm_w * hyp / head_hw.max(0.5)).min(head_len * 0.65);
     let crotch_a = tip_a - vert_drop;
     let wing_a = tip_a - head_len;

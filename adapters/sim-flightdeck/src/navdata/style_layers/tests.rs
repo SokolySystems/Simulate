@@ -1,5 +1,5 @@
-use serde_json::json;
 use super::*;
+use serde_json::json;
 
 #[test]
 fn emits_iac_runways_and_stratified_airport_layers() {

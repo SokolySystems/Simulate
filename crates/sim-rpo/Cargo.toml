@@ -12,6 +12,8 @@ workspace = true
 [dependencies]
 glam.workspace = true
 libm.workspace = true
+mbd-core.workspace = true
+mbd-multibody.workspace = true
 serde.workspace = true
 sim-orbital.workspace = true
 thiserror.workspace = true

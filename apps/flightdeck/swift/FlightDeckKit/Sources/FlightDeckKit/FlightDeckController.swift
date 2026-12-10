@@ -343,6 +343,26 @@ public final class FlightDeckController {
     public var plannedFuelFlowGph: Double = 9.5
     /// Planned cruise altitude (`feet`) used for NavLog & EFB flight planning (note: Connext `FPN/RI` omits altitude).
     public var plannedCruiseAltitudeFt: Int = 5_500
+    /// Pilot-managed aircraft fleet for EFB flight planning & Leidos briefings.
+    public var aircraftFleet: [UserAircraftProfile] = []
+    /// Currently selected aircraft profile ID for planning and briefings.
+    public var selectedAircraftId: UUID?
+    /// Relay URL, pilot `webUserName`, and Leidos briefing defaults.
+    public var briefingSettings: BriefingRelaySettings = BriefingRelaySettings()
+    /// Most recently fetched route or area Leidos briefing bundle (`PDF` + structured hazards).
+    public var activeBriefing: LeidosBriefingBundle?
+    /// True while a briefing fetch against `leidos-relay` is in flight.
+    public var isFetchingBriefing: Bool = false
+    /// Last briefing fetch or validation error surfaced to the pilot.
+    public var briefingErrorMessage: String?
+    /// True when Leidos rejected a retained briefing because the pilot hasn't authorized our Vendor ID on 1800wxbrief.
+    public var briefingNeedsLeidosVendorAuth: Bool = false
+    /// Master toggle for rendering Leidos briefing hazards on the live moving map.
+    public var briefingOverlayVisible: Bool = true
+    /// Hazard category groups visible on both the side panel and MapLibre overlay.
+    public var briefingVisibleCategories: Set<BriefingFilterGroup> = Set(BriefingFilterGroup.allCases)
+    /// Monotonic revision bumped when `activeBriefing`, `briefingOverlayVisible`, or filters change.
+    public var briefingOverlayRevision: UInt64 = 1
     /// Currently loaded departure (`SID`) selection, if any.
     public var activeDepartureProcedure: LoadedProcedureSelection?
     /// Currently loaded arrival (`STAR`) selection, if any.
@@ -416,6 +436,9 @@ public final class FlightDeckController {
     public var gcsState: GcsControlState = GcsControlState()
     /// Offline aeronautical chart, 3D airspace, and NASR cycle store (`v99n62` + `Flightbag`).
     public let dataPackStore: AeroDataPackStore
+    @ObservationIgnored let fleetStore: AircraftFleetStore
+    @ObservationIgnored let briefingSettingsStore: BriefingSettingsStore
+    @ObservationIgnored let routeSnapshotStore: RouteSnapshotStore
     /// Monotonic revision bumped when typed `FPL` waypoints, active leg, or KML route polylines change.
     public private(set) var routeOverlayRevision: UInt64 = 1
     /// Monotonic revision bumped when airport runway geometry, destination runway, or celestial body changes.
@@ -501,13 +524,31 @@ public final class FlightDeckController {
     @ObservationIgnored var lastConnextStatusRefreshMediaTime: CFTimeInterval = -100.0
 
     /// Creates a controller explicitly bound to `body` (no implicit Earth or `WGS-84` default).
-    public init(body: CelestialBody, dataPackStore: AeroDataPackStore? = nil) {
+    public init(
+        body: CelestialBody,
+        dataPackStore: AeroDataPackStore? = nil,
+        fleetStore: AircraftFleetStore = AircraftFleetStore(),
+        briefingSettingsStore: BriefingSettingsStore = BriefingSettingsStore(),
+        routeSnapshotStore: RouteSnapshotStore = RouteSnapshotStore()
+    ) {
         let sessionPtr = flightdeck_session_new_on(body.rawValue)
         let handle = FfiSessionHandle(ptr: sessionPtr)
         self.sessionHandle = handle
         self.celestialBody = body
         self.bodyParameters = Self.queryBodyParameters(handle: handle, fallback: body)
         self.dataPackStore = dataPackStore ?? AeroDataPackStore()
+        self.fleetStore = fleetStore
+        self.briefingSettingsStore = briefingSettingsStore
+        self.routeSnapshotStore = routeSnapshotStore
+
+        let loadedFleet = fleetStore.load()
+        let defaultAc = loadedFleet.first(where: { $0.isDefault }) ?? loadedFleet[0]
+        self.aircraftFleet = loadedFleet
+        self.selectedAircraftId = defaultAc.id
+        self.plannedCruiseKtas = defaultAc.cruiseKtas
+        self.plannedFuelFlowGph = defaultAc.fuelFlowGph
+        self.plannedCruiseAltitudeFt = defaultAc.defaultCruiseAltitudeFt
+        self.briefingSettings = briefingSettingsStore.loadSettings()
 
         let pack = Self.loadVerifiedGlyphPack()
         let atlas = InstrumentGlyphAtlas(pack: pack)

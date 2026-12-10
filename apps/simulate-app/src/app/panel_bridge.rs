@@ -127,8 +127,8 @@ fn begin_panel_bridge_activity() -> Box<dyn std::any::Any> {
 
     let info = NSProcessInfo::processInfo();
     let reason = NSString::from_str("Streaming real-time avionics telemetry to LAN EFB");
-    let opts =
-        NSActivityOptions::UserInitiatedAllowingIdleSystemSleep | NSActivityOptions::LatencyCritical;
+    let opts = NSActivityOptions::UserInitiatedAllowingIdleSystemSleep
+        | NSActivityOptions::LatencyCritical;
     Box::new(info.beginActivityWithOptions_reason(opts, &reason))
 }
 

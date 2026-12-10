@@ -292,7 +292,10 @@ impl OwnshipSensorFusion {
         let raw_lon = lon + (d_east_m / (r_m * cos_lat)).to_degrees();
         own.longitude_deg = Some((raw_lon + 180.0).rem_euclid(360.0) - 180.0);
 
-        let vsi_fpm = own.vertical_speed_fpm.or(self.derived_vsi_fpm).unwrap_or(0.0);
+        let vsi_fpm = own
+            .vertical_speed_fpm
+            .or(self.derived_vsi_fpm)
+            .unwrap_or(0.0);
         let vz_mps = vsi_fpm * FPM_TO_MPS;
         if let Some(alt_m) = own.gnss_altitude_m {
             own.gnss_altitude_m = Some(alt_m + vz_mps * dt_s);

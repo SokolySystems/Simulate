@@ -57,7 +57,12 @@ pub(crate) fn append_iac_polygon_features(
         append_single_runway_polygons(
             out,
             first,
-            (code, rwy.id.as_str(), end_a.designator.as_str(), end_b.designator.as_str()),
+            (
+                code,
+                rwy.id.as_str(),
+                end_a.designator.as_str(),
+                end_b.designator.as_str(),
+            ),
             &geom,
             (dest_flag, towered_flag),
         );
@@ -91,20 +96,22 @@ fn append_single_runway_polygons(
     let right = fwd.cross(LocalFrame::at(&mid).up()).normalize_or_zero();
     let width_m = geom.width_m.max(18.0);
     let half_w = width_m * 0.5;
-    let lat_pad = (width_m * 0.12).clamp(3.5, 6.5);
-    let end_pad = (width_m * 0.08).clamp(2.5, 5.0);
-
-    let casing = strip_ring(a_ecef, fwd, right, -end_pad, len_m + end_pad, half_w + lat_pad);
-    append_ring_polygon_feature(out, first, &format!("iac_casing:{code}:{rwy_id}"), "iac_casing", dest_flag, towered_flag, &casing);
-
     let disp_a = geom.displaced_threshold_m.max(0.0);
     let disp_b = geom.reciprocal_displaced_m.max(0.0);
     let has_split = disp_a + disp_b + 10.0 < len_m;
-    let (fill_start, fill_end) = if has_split { (disp_a, len_m - disp_b) } else { (0.0, len_m) };
-
-    let fill = strip_ring(a_ecef, fwd, right, fill_start, fill_end, half_w);
-    append_ring_polygon_feature(out, first, &format!("iac_fill:{code}:{rwy_id}"), "iac_fill", dest_flag, towered_flag, &fill);
-
+    let (fill_start, fill_end) = if has_split {
+        (disp_a, len_m - disp_b)
+    } else {
+        (0.0, len_m)
+    };
+    append_runway_casing_and_fill(
+        out,
+        first,
+        (code, rwy_id),
+        (a_ecef, fwd, right),
+        (len_m, width_m, fill_start, fill_end),
+        (dest_flag, towered_flag),
+    );
     if has_split && disp_a > 1.0 {
         append_displaced_end(
             out,
@@ -121,7 +128,12 @@ fn append_single_runway_polygons(
             first,
             (code, rwy_id, "b"),
             (a_ecef, fwd, right),
-            (len_m - disp_b, len_m, (fill_end - 3.0).max(fill_start), fill_end),
+            (
+                len_m - disp_b,
+                len_m,
+                (fill_end - 3.0).max(fill_start),
+                fill_end,
+            ),
             (half_w, dest_flag, towered_flag),
         );
     }
@@ -131,8 +143,50 @@ fn append_single_runway_polygons(
         out,
         first,
         (code, rwy_id, desig_a, desig_b, dest_flag, towered_flag),
-        (a_ecef, fwd, right, len_m, width_m, disp_a, disp_b, fill_start, fill_end),
+        (
+            a_ecef, fwd, right, len_m, width_m, disp_a, disp_b, fill_start, fill_end,
+        ),
         geom,
+    );
+}
+
+fn append_runway_casing_and_fill(
+    out: &mut String,
+    first: &mut bool,
+    (code, rwy_id): (&str, &str),
+    (a_ecef, fwd, right): (glam::DVec3, glam::DVec3, glam::DVec3),
+    (len_m, width_m, fill_start, fill_end): (f64, f64, f64, f64),
+    (dest_flag, towered_flag): (usize, usize),
+) {
+    let half_w = width_m * 0.5;
+    let lat_pad = (width_m * 0.12).clamp(3.5, 6.5);
+    let end_pad = (width_m * 0.08).clamp(2.5, 5.0);
+    let casing = strip_ring(
+        a_ecef,
+        fwd,
+        right,
+        -end_pad,
+        len_m + end_pad,
+        half_w + lat_pad,
+    );
+    append_ring_polygon_feature(
+        out,
+        first,
+        &format!("iac_casing:{code}:{rwy_id}"),
+        "iac_casing",
+        dest_flag,
+        towered_flag,
+        &casing,
+    );
+    let fill = strip_ring(a_ecef, fwd, right, fill_start, fill_end, half_w);
+    append_ring_polygon_feature(
+        out,
+        first,
+        &format!("iac_fill:{code}:{rwy_id}"),
+        "iac_fill",
+        dest_flag,
+        towered_flag,
+        &fill,
     );
 }
 
@@ -187,10 +241,9 @@ pub(crate) fn serialize_runway_segments_json(rec: &AirportRecord) -> String {
             end_b.designator.as_str(),
             CatalogVerticalDatum::EllipsoidWgs84,
         );
-        let (thr_b_lon, thr_b_lat) = gb.map_or(
-            (ga.far_end.lon_deg(), ga.far_end.lat_deg()),
-            |g| (g.threshold.lon_deg(), g.threshold.lat_deg()),
-        );
+        let (thr_b_lon, thr_b_lat) = gb.map_or((ga.far_end.lon_deg(), ga.far_end.lat_deg()), |g| {
+            (g.threshold.lon_deg(), g.threshold.lat_deg())
+        });
         if first {
             first = false;
         } else {

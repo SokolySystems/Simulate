@@ -1,11 +1,18 @@
-//! Reusable autonomous rendezvous and docking (`AR&D`) guidance, safety-corridor
-//! control laws, tumbling-target synchronization, and OpenUSD docking port generators (`54" LIDS` and `APAS-95`).
+//! Reusable autonomous rendezvous and docking (`AR&D`) LVLH/CW guidance,
+//! compliant 3-body `54" LIDS` / `SCM` docking contact dynamics, 6-axis RCS
+//! authority and plume heating, dual-spacecraft SADA tracking, and OpenUSD
+//! docking port generators (`54" LIDS` and `APAS-95`).
 
 mod controller;
 mod cw;
+pub mod docking;
 mod error;
+pub mod lids_scm;
 mod lvlh;
+pub mod plume;
 mod ports;
+pub mod rcs;
+pub mod sada;
 mod scenarios;
 mod state_machine;
 mod tumbling;

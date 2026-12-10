@@ -24,8 +24,8 @@ mod panels_apart;
 mod safe_area;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
-mod touch_anchors;
 mod toggles;
+mod touch_anchors;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod verify_shots;
 

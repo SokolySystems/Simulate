@@ -9,7 +9,7 @@
 #   scripts/use-local-siblings.sh --none              # back to the pinned revisions
 #
 # It writes `.cargo/config.toml` in this checkout (git-ignored, so each
-# worktree chooses for itself) with a `[patch."https://github.com/luofang34/<Repo>"]`
+# worktree chooses for itself) with a `[patch."https://github.com/<owner>/<Repo>"]`
 # path entry for every crate Cargo.lock takes from each named repository,
 # transitive ones included, so the graph keeps one copy of each. `<Repo>=<dir>`
 # builds that repository from <dir> (relative to the current directory, `~`
@@ -67,7 +67,11 @@ from pathlib import Path
 root, siblings_dir, out, marker = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4]
 split = sys.argv.index("--")
 locks, requested = sys.argv[5:split], sys.argv[split + 1:]
-SIBLING = re.compile(r"^(?:git\+)?https://github\.com/luofang34/([^/?#]+?)(?:\.git)?/?(?:[?#].*)?$", re.I)
+OWNERS = {"sokolysystems": "SokolySystems", "luofang34": "luofang34"}
+SIBLING = re.compile(
+    r"^(?:git\+)?https://github\.com/(SokolySystems|luofang34)/([^/?#]+?)(?:\.git)?/?(?:[?#].*)?$",
+    re.I,
+)
 
 
 def fail(message):
@@ -75,20 +79,26 @@ def fail(message):
     sys.exit(1)
 
 
-# Repository name as Cargo.toml spells it -> crates the lock takes from it.
+# Repository name as Cargo.toml spells it -> crates the lock takes from it, plus its canonical URL.
 crates = {}
+urls = {}
 for lock in locks:
     with open(lock, "rb") as f:
         for package in tomllib.load(f).get("package", []):
             m = SIBLING.match(package.get("source", ""))
             if m:
-                crates.setdefault(m.group(1), set()).add(package["name"])
+                repo = m.group(2)
+                crates.setdefault(repo, set()).add(package["name"])
+                urls.setdefault(repo, f"https://github.com/{OWNERS[m.group(1).lower()]}/{repo}")
 with open(root / "Cargo.toml", "rb") as f:
-    pinned = {
-        SIBLING.match(spec["git"]).group(1)
-        for spec in tomllib.load(f).get("workspace", {}).get("dependencies", {}).values()
-        if isinstance(spec, dict) and SIBLING.match(spec.get("git", ""))
-    }
+    pinned = set()
+    for spec in tomllib.load(f).get("workspace", {}).get("dependencies", {}).values():
+        if isinstance(spec, dict):
+            m = SIBLING.match(spec.get("git", ""))
+            if m:
+                repo = m.group(2)
+                pinned.add(repo)
+                urls.setdefault(repo, f"https://github.com/{OWNERS[m.group(1).lower()]}/{repo}")
 
 if requested == ["--all"]:
     dirs = {repo: siblings_dir / repo for repo in pinned}
@@ -124,7 +134,7 @@ for repo in sorted(dirs):
     missing = sorted(crates.get(repo, set()) - set(found))
     if missing:
         fail(f"{checkout} is not a {repo} checkout: it tracks no crate {', '.join(missing)}")
-    sections.append(f'\n[patch."https://github.com/luofang34/{repo}"]')
+    sections.append(f'\n[patch."{urls[repo]}"]')
     sections += [f"{name} = {{ path = {json.dumps(str(found[name]))} }}" for name in sorted(found)]
     report.append(f"use-local-siblings: {repo} builds from {checkout} ({len(found)} crates)")
 out.write_text("\n".join(sections) + "\n")

@@ -52,6 +52,8 @@ targets:
         AccessoryAuthorizationBlobHex: "$(ACCESSORY_AUTHORIZATION_BLOB_HEX)"
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+        SokolyBriefingRelayURL: "$(SOKOLY_BRIEFING_RELAY_URL)"
+        SokolyBriefingStubToken: "$(SOKOLY_BRIEFING_STUB_TOKEN)"
 
   FlightDeckPad:
     type: application
@@ -114,6 +116,7 @@ targets:
       - sdk: Security.framework
       - sdk: SystemConfiguration.framework
       - sdk: UniformTypeIdentifiers.framework
+      - sdk: AppIntents.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.sokolysystems.visionsvs.pad
@@ -168,6 +171,8 @@ targets:
         AccessoryAuthorizationBlobHex: "$(ACCESSORY_AUTHORIZATION_BLOB_HEX)"
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+        SokolyBriefingRelayURL: "$(SOKOLY_BRIEFING_RELAY_URL)"
+        SokolyBriefingStubToken: "$(SOKOLY_BRIEFING_STUB_TOKEN)"
         CFBundleURLTypes:
           - CFBundleURLName: "com.sokolysystems.visionsvs.fpl"
             CFBundleURLSchemes:

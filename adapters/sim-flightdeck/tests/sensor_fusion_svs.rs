@@ -258,10 +258,18 @@ fn smoother_interpolates_attitude_and_pressure_altitude_for_render_pad_frame() {
         FlightDeckSession::new_on(PlanetaryReference::earth_wgs84_egm96()).expect("session");
     session.set_source_mode(TelemetrySourceMode::ConnextLive);
 
-    let feed_sample = |sess: &mut FlightDeckSession, now_ms: u64, roll: f64, pitch: f64, hdg: f64, lat: f64, pa_ft: f32| {
+    let feed_sample = |sess: &mut FlightDeckSession,
+                       now_ms: u64,
+                       roll: f64,
+                       pitch: f64,
+                       hdg: f64,
+                       lat: f64,
+                       pa_ft: f32| {
         let mut pkt = encode_ahrs_record(hdg, pitch, roll);
         pkt.extend_from_slice(&encode_nmea_gga_record(lat, -74.1700, 914.4, 12, 57_600));
-        pkt.extend_from_slice(&encode_nmea_rmc_record(lat, -74.1700, 120.0, 0.0, -13.0, 57_600));
+        pkt.extend_from_slice(&encode_nmea_rmc_record(
+            lat, -74.1700, 120.0, 0.0, -13.0, 57_600,
+        ));
         pkt.extend_from_slice(&encode_pressure_altitude_record(pa_ft));
         let _ = sess.ingest_connext_bytes(&pkt, now_ms);
     };
@@ -300,5 +308,7 @@ fn smoother_interpolates_attitude_and_pressure_altitude_for_render_pad_frame() {
         pad_b.ownship.pressure_altitude_ft.expect("pa_b")
             > pad_a.ownship.pressure_altitude_ft.expect("pa_a")
     );
-    assert!(pad_b.ownship.latitude_deg.expect("lat_b") > pad_a.ownship.latitude_deg.expect("lat_a"));
+    assert!(
+        pad_b.ownship.latitude_deg.expect("lat_b") > pad_a.ownship.latitude_deg.expect("lat_a")
+    );
 }

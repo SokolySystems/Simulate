@@ -1,6 +1,10 @@
 //! Round-trip integration tests for Connext virtual panel sessions, bidirectional `FPN/RI` /
 //! `FPN/RP` route sync, full GDL-90 framing, and real TCP/UDP loopback bridging.
 
+#[cfg(test)]
+#[path = "panel_bridge_roundtrip/traffic.rs"]
+mod traffic;
+
 use std::error::Error;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpStream, UdpSocket};
@@ -11,7 +15,6 @@ use sim_flightdeck::connext::auth::ConnextAuthConfig;
 use sim_flightdeck::connext::device::{ConnextDeviceSession, DeviceAuthMode, DevicePhase};
 use sim_flightdeck::connext::telemetry_encode::{
     encode_nmea_gga_record, encode_nmea_rmc_record, encode_pressure_altitude_record,
-    encode_traffic_record,
 };
 use sim_flightdeck::connext::{
     ConnextEvent, ConnextIngestor, apply_connext_event, encode_ahrs_record,
@@ -209,9 +212,18 @@ fn gdl90_full_frame_encode_decode_roundtrip() -> Result<(), Box<dyn Error>> {
     let mut dec = Gdl90Decoder::new();
     let msgs = dec.ingest(&bytes);
     assert_eq!((dec.crc_failures(), msgs.len()), (0, 6));
-    assert!(matches!(msgs.first(), Some(Gdl90Message::Heartbeat { gps_pos_valid: true, timestamp_s: 71_000 })));
+    assert!(matches!(
+        msgs.first(),
+        Some(Gdl90Message::Heartbeat {
+            gps_pos_valid: true,
+            timestamp_s: 71_000
+        })
+    ));
     assert!(matches!(msgs.get(1), Some(Gdl90Message::Ownship(_))));
-    assert!(matches!(msgs.get(2), Some(Gdl90Message::OwnshipGeometricAltitudeM(_))));
+    assert!(matches!(
+        msgs.get(2),
+        Some(Gdl90Message::OwnshipGeometricAltitudeM(_))
+    ));
     assert!(matches!(msgs.get(3), Some(Gdl90Message::Ahrs(_))));
     assert!(matches!(msgs.get(4), Some(Gdl90Message::Traffic(_))));
     assert!(matches!(msgs.get(5), Some(Gdl90Message::Unknown(0x65))));
@@ -414,80 +426,5 @@ fn discovery_beacon_and_multi_ipad_route_fanout() -> Result<(), Box<dyn Error>> 
         ),
         ("TestSimMac", "C-172P", tcp_addr.port())
     );
-    Ok(())
-}
-
-#[test]
-fn connext_traffic_record_preserves_target_kinematics_and_high_rate_cadence() -> Result<(), Box<dyn Error>> {
-    let target = Gdl90ParticipantReport {
-        namespace: AddressNamespace::Icao,
-        address: 0xA1_2345,
-        latitude_deg: 40.662,
-        longitude_deg: -74.285,
-        pressure_altitude_ft: Some(3_400),
-        track_or_heading_deg: Some(58.0),
-        horizontal_speed_kt: Some(195.0),
-        vertical_speed_fpm: Some(320.0),
-        airborne: true,
-        nic: 9,
-        nac_p: 9,
-        emitter_category: Some(EmitterCategory::LargeAircraft),
-        callsign: Some("UAL1439".to_owned()),
-        traffic_alert: true,
-    };
-    let rec = encode_traffic_record(0xA8_6D90, Some("N642SP"), 40.6925, -74.1687, 2500, &[target]);
-    let mut ctl = ConnextIngestor::new();
-    let batch = ctl.ingest(&rec, 100);
-    let mut decoded_target = None;
-    for ev in batch.events {
-        if let ConnextEvent::Traffic { targets, .. } = ev {
-            decoded_target = targets.into_iter().next();
-        }
-    }
-    let dt = decoded_target.ok_or("missing decoded traffic target")?;
-    assert_eq!((dt.address, dt.callsign.as_deref(), dt.ground_speed_kt), (0xA1_2345, Some("UAL1439"), Some(195.0)));
-    assert!(dt.vertical_speed_fpm.is_some() && dt.track_true_deg.is_some() && dt.traffic_alert);
-
-    let mut frame = sample_telemetry_frame();
-    frame.traffic = vec![Gdl90ParticipantReport {
-        namespace: AddressNamespace::Icao,
-        address: 0xA1_2345,
-        latitude_deg: 40.662,
-        longitude_deg: -74.285,
-        pressure_altitude_ft: Some(3_400),
-        track_or_heading_deg: Some(58.0),
-        horizontal_speed_kt: Some(195.0),
-        vertical_speed_fpm: Some(320.0),
-        airborne: true,
-        nic: 9,
-        nac_p: 9,
-        emitter_category: Some(EmitterCategory::LargeAircraft),
-        callsign: Some("UAL1439".to_owned()),
-        traffic_alert: false,
-    }];
-    let mut server = PanelBridgeServer::bind(PanelBridgeConfig {
-        tcp_bind: Some("127.0.0.1:0".parse()?),
-        auth_mode: DeviceAuthMode::OpenSimulator,
-        ..PanelBridgeConfig::default()
-    })?;
-    let mut client = TcpStream::connect(server.local_tcp_addr().ok_or("missing tcp addr")?)?;
-    client.set_nonblocking(true)?;
-    let (mut ctl, mut ahrs_cnt, mut gnss_cnt) = (ConnextIngestor::new(), 0usize, 0usize);
-    for step_idx in 0..25_u64 {
-        let now_ms = step_idx.saturating_mul(20);
-        let _ = server.step(now_ms, &frame);
-        let mut rx_buf = [0u8; 8192];
-        while let Ok(n) = client.read(&mut rx_buf) {
-            if n == 0 { break; }
-            let b = ctl.ingest(rx_buf.get(..n).unwrap_or(&[]), now_ms);
-            for ev in b.events {
-                if matches!(ev, ConnextEvent::Attitude(_)) { ahrs_cnt = ahrs_cnt.wrapping_add(1); }
-                else if matches!(ev, ConnextEvent::Position(_)) { gnss_cnt = gnss_cnt.wrapping_add(1); }
-            }
-            for w in b.writes { client.write_all(&w)?; }
-        }
-        thread::sleep(Duration::from_millis(2));
-    }
-    assert!(ahrs_cnt >= 10 && gnss_cnt >= 5, "ahrs={ahrs_cnt} gnss={gnss_cnt}");
     Ok(())
 }
