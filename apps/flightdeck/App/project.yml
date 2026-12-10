@@ -76,6 +76,8 @@ targets:
         buildPhase: resources
       - path: ../../../target/ipad-bundle-resources/world_basemap.pmtiles
         buildPhase: resources
+      - path: ../../../target/ipad-bundle-resources/svs_buildings_nj_nyc.pmtiles
+        buildPhase: resources
       - path: ../../../target/ipad-bundle-resources/airport_beacons.json
         buildPhase: resources
       - path: ../../../target/ipad-bundle-resources/fonts

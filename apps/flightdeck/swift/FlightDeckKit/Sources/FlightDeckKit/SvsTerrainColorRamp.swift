@@ -149,6 +149,69 @@ public struct SvsTerrainColorRamp {
         return enforceStrictlyAscending(raw)
     }
 
+    /// Computes a strictly ascending `(elevationM, #RRGGBB)` ramp for SVS 3D extruded buildings.
+    /// Safe structures render in cool cockpit slate-blue (`#4f6378` -> `#7b93ab`), while roof
+    /// and floor tiers encroaching within TAWS caution/warning altitude bands turn amber and red.
+    public static func buildingStops(
+        ownshipAltitudeMslM: Double,
+        ownshipGroundElevationM: Double?
+    ) -> [(elevationM: Double, hex: String)] {
+        let ownAlt = quantizedAltitudeM(ownshipAltitudeMslM)
+        let inhibited = isGroundInhibited(
+            ownshipAltitudeMslM: ownshipAltitudeMslM,
+            ownshipGroundElevationM: ownshipGroundElevationM
+        )
+        let safeLowHex = "#4f6378"
+        let safeHighHex = "#7b93ab"
+
+        var raw: [(Double, String)] = []
+        if inhibited {
+            let cautionStart = ownAlt + groundObstacleWarnAboveM
+            raw.append((-500.0, safeLowHex))
+            raw.append((cautionStart - 15.0, safeHighHex))
+            raw.append((cautionStart, tawsAmberStartHex))
+            raw.append((ownAlt + 120.0, tawsAmberPeakHex))
+            raw.append((ownAlt + 150.0, tawsRedStartHex))
+            raw.append((ownAlt + 450.0, "#ef4444"))
+        } else {
+            let cautionStart = ownAlt - tawsCautionBelowM
+            let warnStart = ownAlt - tawsWarningBelowM
+            raw.append((-500.0, safeLowHex))
+            raw.append((cautionStart - 15.0, safeHighHex))
+            raw.append((cautionStart, tawsAmberStartHex))
+            raw.append((warnStart - 6.0, tawsAmberPeakHex))
+            raw.append((warnStart, tawsRedStartHex))
+            raw.append((ownAlt + 350.0, "#ef4444"))
+        }
+        return enforceStrictlyAscending(raw)
+    }
+
+    /// Returns a MapLibre `fill-extrusion-color` expression over `["elevation"]`.
+    public static func buildingExpressionObject(
+        ownshipAltitudeMslM: Double,
+        ownshipGroundElevationM: Double?
+    ) -> [Any] {
+        let rampStops = buildingStops(
+            ownshipAltitudeMslM: ownshipAltitudeMslM,
+            ownshipGroundElevationM: ownshipGroundElevationM
+        )
+        return expressionArray(from: rampStops)
+    }
+
+    /// Serializes `buildingExpressionObject` to compact UTF-8 JSON for C FFI updates.
+    public static func buildingExpressionJson(
+        ownshipAltitudeMslM: Double,
+        ownshipGroundElevationM: Double?
+    ) -> String {
+        serializeExpression(
+            buildingExpressionObject(
+                ownshipAltitudeMslM: ownshipAltitudeMslM,
+                ownshipGroundElevationM: ownshipGroundElevationM
+            ),
+            fallback: "[\"interpolate\",[\"linear\"],[\"elevation\"],0,\"#4f6378\",3000,\"#7b93ab\"]"
+        )
+    }
+
     /// Returns a MapLibre style expression array (`["interpolate", ["linear"], ["elevation"], ...]`).
     public static func maplibreExpressionObject(
         mode: SvsTerrainColorMode,
@@ -160,6 +223,26 @@ public struct SvsTerrainColorRamp {
             ownshipAltitudeMslM: ownshipAltitudeMslM,
             ownshipGroundElevationM: ownshipGroundElevationM
         )
+        return expressionArray(from: rampStops)
+    }
+
+    /// Serializes `maplibreExpressionObject` to compact UTF-8 JSON for C FFI style updates.
+    public static func maplibreExpressionJson(
+        mode: SvsTerrainColorMode,
+        ownshipAltitudeMslM: Double,
+        ownshipGroundElevationM: Double?
+    ) -> String {
+        serializeExpression(
+            maplibreExpressionObject(
+                mode: mode,
+                ownshipAltitudeMslM: ownshipAltitudeMslM,
+                ownshipGroundElevationM: ownshipGroundElevationM
+            ),
+            fallback: "[\"interpolate\",[\"linear\"],[\"elevation\"],0,\"#33593a\",3000,\"#987c52\"]"
+        )
+    }
+
+    private static func expressionArray(from rampStops: [(elevationM: Double, hex: String)]) -> [Any] {
         var expr: [Any] = ["interpolate", ["linear"], ["elevation"]]
         expr.reserveCapacity(3 + rampStops.count * 2)
         for stop in rampStops {
@@ -169,20 +252,10 @@ public struct SvsTerrainColorRamp {
         return expr
     }
 
-    /// Serializes `maplibreExpressionObject` to compact UTF-8 JSON for C FFI style updates.
-    public static func maplibreExpressionJson(
-        mode: SvsTerrainColorMode,
-        ownshipAltitudeMslM: Double,
-        ownshipGroundElevationM: Double?
-    ) -> String {
-        let obj = maplibreExpressionObject(
-            mode: mode,
-            ownshipAltitudeMslM: ownshipAltitudeMslM,
-            ownshipGroundElevationM: ownshipGroundElevationM
-        )
+    private static func serializeExpression(_ obj: [Any], fallback: String) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: obj),
               let text = String(data: data, encoding: .utf8) else {
-            return "[\"interpolate\",[\"linear\"],[\"elevation\"],0,\"#33593a\",3000,\"#987c52\"]"
+            return fallback
         }
         return text
     }

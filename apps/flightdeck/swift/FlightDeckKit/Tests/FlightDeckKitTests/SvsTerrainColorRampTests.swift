@@ -87,4 +87,38 @@ struct SvsTerrainColorRampTests {
         #expect(array[1] as? [String] == ["linear"])
         #expect(array[2] as? [String] == ["elevation"])
     }
+
+    @Test("Building TAWS ramp stays strictly ascending and flags tall obstacles during ground inhibit")
+    func buildingTawsRamps() throws {
+        for altM in [-80.0, 0.0, 5.0, 100.0, 300.0, 914.4, 2500.0, 6000.0] {
+            for groundM in [nil, altM - 2.0, altM - 500.0] as [Double?] {
+                let stops = SvsTerrainColorRamp.buildingStops(
+                    ownshipAltitudeMslM: altM,
+                    ownshipGroundElevationM: groundM
+                )
+                #expect(stops.count >= 2 && stops.count <= 64)
+                for idx in 1..<stops.count {
+                    #expect(stops[idx].elevationM > stops[idx - 1].elevationM)
+                }
+            }
+        }
+
+        let airborneStops = SvsTerrainColorRamp.buildingStops(
+            ownshipAltitudeMslM: 914.4,
+            ownshipGroundElevationM: 0.0
+        )
+        let amber = try #require(airborneStops.first { $0.hex == "#d99b18" })
+        let red = try #require(airborneStops.first { $0.hex == "#dc2626" })
+        #expect(abs(amber.elevationM - (915.0 - SvsTerrainColorRamp.tawsCautionBelowM)) < 1.0)
+        #expect(abs(red.elevationM - (915.0 - SvsTerrainColorRamp.tawsWarningBelowM)) < 1.0)
+
+        let jsonStr = SvsTerrainColorRamp.buildingExpressionJson(
+            ownshipAltitudeMslM: 914.4,
+            ownshipGroundElevationM: 0.0
+        )
+        let data = try #require(jsonStr.data(using: .utf8))
+        let array = try #require(try JSONSerialization.jsonObject(with: data) as? [Any])
+        #expect(array[0] as? String == "interpolate")
+        #expect(array[2] as? [String] == ["elevation"])
+    }
 }

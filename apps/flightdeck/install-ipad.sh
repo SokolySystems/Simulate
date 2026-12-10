@@ -55,6 +55,10 @@ if [[ ! -f "${RES_DIR}/world_basemap.pmtiles" || ! -d "${RES_DIR}/fonts/Noto San
   echo "==> Building offline global OpenMapTiles basemap (z0..z5) & bundled Noto Sans glyphs..."
   python3 "${REPO_ROOT}/apps/flightdeck/scripts/build-offline-basemap.py" "${RES_DIR}/world_basemap.pmtiles" "${RES_DIR}/fonts"
 fi
+if [[ ! -f "${RES_DIR}/svs_buildings_nj_nyc.pmtiles" ]]; then
+  echo "==> Building local NJ/NYC tiered SVS 3D buildings PMTiles..."
+  uv run --with duckdb python3 "${REPO_ROOT}/apps/flightdeck/scripts/build-svs-buildings.py" "${RES_DIR}/svs_buildings_nj_nyc.pmtiles"
+fi
 if [[ -d "${FLIGHTBAG_DIST}" ]]; then
   # Only seed manifests if missing or older than FLIGHTBAG_DIST so newer AIRAC 2612 JSONs stay intact.
   [[ -f "${FLIGHTBAG_DIST}/manifest.json" && ( ! -f "${RES_DIR}/flightbag_nasr_manifest.json" || "${FLIGHTBAG_DIST}/manifest.json" -nt "${RES_DIR}/flightbag_nasr_manifest.json" ) ]] && cp -f "${FLIGHTBAG_DIST}/manifest.json" "${RES_DIR}/flightbag_nasr_manifest.json"
