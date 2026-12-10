@@ -624,10 +624,10 @@ public struct RemoteAeroManifestEntry: Codable, Equatable, Sendable {
 @Observable
 public final class AeroDataPackStore {
     public static let defaultPrimaryManifestUrl = URL(
-        string: "https://github.com/luofang34/Flightbag/releases/download/flightbag-manifest/manifest.json"
+        string: "https://github.com/SokolySystems/Flightbag/releases/download/flightbag-manifest/manifest.json"
     )
     public static let defaultFallbackManifestUrl = URL(
-        string: "https://luofang34.github.io/Flightbag/manifest.json"
+        string: "https://sokolysystems.github.io/Flightbag/manifest.json"
     )
     /// Complete 8-authority schema-v2 AIRAC + 56-day chart manifest pinned on `claw` Kubo IPFS.
     public static let defaultIpfsManifestCid = "bafkreih6bfkfe3s4nqbyenuggl7xgljpgtvyjkjy4abbtia2yh2jqp2aca"
