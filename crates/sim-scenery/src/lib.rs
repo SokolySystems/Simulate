@@ -45,10 +45,10 @@ pub use aerodrome_registry::{
 };
 pub use airport_db::{
     AerodromeTier, AirportDatabase, AirportFrequency, AirportIds, AirportIdx, AirportRecord,
-    AirportRenewalSource, CompactCode, FaaNasrCsv, FrequencyRole, ICONIC_AIRPORTS,
-    LandingRunwayGeometry, OurAirportsCsv, OurAirportsName, RenewalScope, RunwayEndRecord,
-    RunwayRecord, RunwaySurfaceKind, globe_visible_radius_deg, magnetic_heading_deg,
-    our_airports_us_names, parse_faa_nasr, parse_our_airports,
+    AirportSceneryExt, CompactCode, FrequencyRole, LandingRunwayGeometry, RunwayEndRecord,
+    RunwayEndSceneryExt, RunwayRecord, RunwaySurfaceKind, airport_database_from_pack_file,
+    builtin_airport_database, decode_builtin_airport_database, facility_code_of,
+    globe_visible_radius_deg, magnetic_heading_deg, position_to_geodetic,
 };
 pub use catalog::{CatalogScenery, CatalogVerticalDatum, SyntheticCorridorSpec};
 pub use collision_terrain::{

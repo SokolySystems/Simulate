@@ -297,8 +297,9 @@ fn run_bridge_autoland_loop(
     (max_along_m, half_w_m): (f64, f64),
 ) {
     let dt_s = 1.0 / 60.0;
-    let thr_ecef = geodetic_to_ecef(&rwy.threshold);
-    let thr_frame = LocalFrame::at(&rwy.threshold);
+    let thr_geo = sim_scenery::position_to_geodetic(rwy.threshold);
+    let thr_ecef = geodetic_to_ecef(&thr_geo);
+    let thr_frame = LocalFrame::at(&thr_geo);
     let (sin_b, cos_b) = rwy.true_bearing_rad.sin_cos();
     let mut saw_approach = false;
     let mut saw_rollout = false;
@@ -335,7 +336,8 @@ fn run_bridge_autoland_loop(
 
         let truth = flight.vehicle_state();
         let tg = ecef_to_geodetic(truth.position_ecef);
-        min_deck_clearance_m = min_deck_clearance_m.min(tg.height_m - rwy.threshold.height_m);
+        min_deck_clearance_m =
+            min_deck_clearance_m.min(tg.height_m - rwy.threshold.ellipsoidal_height_m);
         if saw_rollout && truth.velocity_ecef.length() < 0.35 {
             break;
         }
@@ -389,7 +391,7 @@ fn route_leg_split_and_airport_tap_insert_at_expected_positions() {
 #[test]
 fn panel_route_lnav_and_alt_hold_fly_c172_closed_loop() {
     use super::navlog::distance_and_bearing_nm;
-    use sim_flightdeck::RouteWaypoint;
+    use flightdeck_link::RouteWaypoint;
 
     let (catalog, surface) = seeded_catalog_and_surface();
     let mut flight = Flight::with_surface(surface.clone())

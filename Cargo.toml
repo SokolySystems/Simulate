@@ -4,8 +4,10 @@ members = [
     "adapters/sim-aviate",
     "adapters/sim-chain-trial",
     "adapters/sim-flight-chain",
-    "adapters/sim-flightdeck",
     "adapters/sim-indicate",
+    "flightdeck/crates/flightdeck-core",
+    "flightdeck/crates/flightdeck-link",
+    "flightdeck/crates/flightdeck-map",
     "adapters/sim-link-host",
     "adapters/sim-maplibre",
     "adapters/sim-navdata",
@@ -43,7 +45,7 @@ members = [
     "vehicles/raketa",
 ]
 exclude = [
-    "apps/flightdeck/ffi",
+    "flightdeck/crates/flightdeck-ffi",
     "adapters/sim-py",
 ]
 
@@ -70,8 +72,9 @@ sim-aviate = { path = "adapters/sim-aviate" }
 sim-bodies = { path = "crates/sim-bodies" }
 sim-chain-trial = { path = "adapters/sim-chain-trial" }
 sim-flight-chain = { path = "adapters/sim-flight-chain" }
+flightdeck-link = { path = "flightdeck/crates/flightdeck-link" }
+flightdeck-map = { path = "flightdeck/crates/flightdeck-map" }
 sim-devices = { path = "crates/sim-devices" }
-sim-flightdeck = { path = "adapters/sim-flightdeck" }
 sim-geo = { path = "crates/sim-geo" }
 sim-indicate = { path = "adapters/sim-indicate" }
 sim-input = { path = "crates/sim-input" }
@@ -96,8 +99,9 @@ aviate-core = { git = "https://github.com/SokolySystems/Aviate", rev = "65f26473
 aviate-hal-io = { git = "https://github.com/SokolySystems/Aviate", rev = "65f26473fc6d131e26f282b2fe0d7e0f3b606015" }
 aviate-xil-contract = { git = "https://github.com/SokolySystems/Aviate", rev = "65f26473fc6d131e26f282b2fe0d7e0f3b606015" }
 aviate-xil-direct = { git = "https://github.com/SokolySystems/Aviate", rev = "65f26473fc6d131e26f282b2fe0d7e0f3b606015" }
-flightbag = { git = "https://github.com/SokolySystems/Flightbag", rev = "7270d19136b0c06501c9a01c8939bf674f75875d" }
-flightbag-core = { git = "https://github.com/SokolySystems/Flightbag", rev = "7270d19136b0c06501c9a01c8939bf674f75875d" }
+flightbag = { git = "https://github.com/SokolySystems/Flightbag", rev = "615443658704156eb2c008a9a0b38ac25c4e7bea" }
+flightbag-airports = { git = "https://github.com/SokolySystems/Flightbag", rev = "615443658704156eb2c008a9a0b38ac25c4e7bea" }
+flightbag-core = { git = "https://github.com/SokolySystems/Flightbag", rev = "615443658704156eb2c008a9a0b38ac25c4e7bea" }
 world = { git = "https://github.com/SokolySystems/world", rev = "039a4f03c805a839ce5acd1df244b516bef13ea6", features = ["moving"] }
 world-aloft = { git = "https://github.com/SokolySystems/world", rev = "039a4f03c805a839ce5acd1df244b516bef13ea6" }
 world-atmosphere = { git = "https://github.com/SokolySystems/world", rev = "039a4f03c805a839ce5acd1df244b516bef13ea6" }

@@ -1,0 +1,39 @@
+//! C-ABI staticlib bridge exposing [`flightdeck_core`] to Swift, iPadOS, and Apple Vision Pro (`visionOS`).
+
+#![deny(missing_docs)]
+
+/// C-ABI functions and owned byte-buffer types exported to `FlightDeckKit`.
+pub mod bridge;
+
+pub use bridge::{
+    FlightDeckBodyInfo, FlightDeckByteBuffer, FlightDeckKmlStatus, FlightDeckMapSymbologyScale,
+    FlightDeckSkyState, FlightDeckSpriteImage, flightdeck_aero_style_layers_json,
+    flightdeck_byte_buffer_free, flightdeck_compute_map_symbology_scale,
+    flightdeck_discovery_beacon_port, flightdeck_render_aero_sprite_rgba,
+    flightdeck_route_optimal_insertion_index, flightdeck_session_aero_points_geojson,
+    flightdeck_session_body_info, flightdeck_session_cage_attitude_zero,
+    flightdeck_session_clear_discovered_panels, flightdeck_session_clear_kml,
+    flightdeck_session_clear_navdata, flightdeck_session_configure_connext_auth,
+    flightdeck_session_discovered_panels_json, flightdeck_session_emit_hud,
+    flightdeck_session_evaluate_sky, flightdeck_session_free, flightdeck_session_ingest_connext,
+    flightdeck_session_ingest_device_gnss, flightdeck_session_ingest_device_imu,
+    flightdeck_session_ingest_discovery_beacon, flightdeck_session_ingest_gdl90,
+    flightdeck_session_ingest_internet_adsb_json, flightdeck_session_ingest_xplane_udp,
+    flightdeck_session_kml_status,
+    flightdeck_session_kml_track_json, flightdeck_session_load_kml,
+    flightdeck_session_load_navdata_simwpt, flightdeck_session_lookup_airport_json,
+    flightdeck_session_new_on, flightdeck_session_panel_surveillance_json,
+    flightdeck_session_pick_nav_point_json, flightdeck_session_render_frame,
+    flightdeck_session_render_pad_frame, flightdeck_session_request_panel_fpl, flightdeck_session_reset_attitude_cage,
+    flightdeck_session_reset_connext, flightdeck_session_runways_geojson,
+    flightdeck_session_search_nav_points_json, flightdeck_session_seek_kml,
+    flightdeck_session_set_allow_device_gnss, flightdeck_session_set_attitude_fusion_mode,
+    flightdeck_session_set_body, flightdeck_session_set_camera_view,
+    flightdeck_session_set_crown_turn, flightdeck_session_set_designated_track,
+    flightdeck_session_set_flight_plan_route, flightdeck_session_set_head_pose,
+    flightdeck_session_set_hud_fov, flightdeck_session_set_kml_playback,
+    flightdeck_session_set_navdata_clock, flightdeck_session_set_ownship_filter,
+    flightdeck_session_set_source_mode, flightdeck_session_stars_f32,
+    flightdeck_session_tick_connext, flightdeck_session_write_panel_fpl_json,
+    flightdeck_verified_glyph_pack, flightdeck_xplane_udp_port,
+};

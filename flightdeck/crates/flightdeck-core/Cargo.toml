@@ -1,0 +1,31 @@
+[package]
+name = "flightdeck-core"
+description = "FlightDeck EFB/SVS runtime session, sensor fusion, KML replay, Indicate HWD/HUD/panel feeder, and FDKF/FDKG wire codecs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+flightbag = { workspace = true }
+flightbag-airports = { workspace = true }
+flightbag-core = { workspace = true }
+flightdeck-link = { workspace = true }
+flightdeck-map = { workspace = true }
+glam = { workspace = true }
+indicate-instrument-descriptor = { workspace = true }
+indicate-instrument-glyphs = { workspace = true }
+indicate-instrument-hmd = { workspace = true }
+indicate-instrument-hud = { workspace = true }
+indicate-instrument-panels = { workspace = true }
+indicate-instrument-scene = { workspace = true }
+indicate-instrument-state = { workspace = true }
+indicate-instrument-volumes = { workspace = true }
+indicate-interaction = { workspace = true }
+libm = { workspace = true }
+world = { workspace = true }
+world-core = { workspace = true }
+world-geomag = { workspace = true }

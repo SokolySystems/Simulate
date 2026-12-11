@@ -347,12 +347,12 @@ fn nzsp_overhead_stamp(vp: [u32; 2]) -> ConformalFrameStamp {
 
 #[test]
 fn polar_skiway_deck_registers_pixel_for_pixel_with_sphere_and_svs_at_nzsp() {
-    let db = sim_scenery::AirportDatabase::builtin();
+    let db = sim_scenery::builtin_airport_database();
     let (_, nzsp) = db.by_code("NZSP").expect("NZSP");
     let rwy = nzsp
         .landing_runway(
             "02T",
-            sim_scenery::CatalogVerticalDatum::OrthometricMslEgm96,
+            sim_scenery::CatalogVerticalDatum::OrthometricMslEgm96.into(),
         )
         .expect("NZSP 02T");
     let vp = [916_u32, 876_u32];
@@ -411,10 +411,11 @@ fn polar_skiway_deck_registers_pixel_for_pixel_with_sphere_and_svs_at_nzsp() {
         let r = project_part(far_right_v);
         [(l[0] + r[0]) * 0.5, (l[1] + r[1]) * 0.5]
     };
-    let far_msl_geo = Geodetic {
-        height_m: rwy.far_elevation_msl_m + 0.20,
-        ..rwy.far_end
-    };
+    let far_msl_geo = Geodetic::from_degrees(
+        rwy.far_end.latitude_deg,
+        rwy.far_end.longitude_deg,
+        rwy.far_elevation_msl_m + 0.20,
+    );
     let (sphere_far_px, _) = crate::project_geodetic_to_screen(&stamp, &far_msl_geo, 0.0, vp)
         .expect("far_end on screen");
     let err_px = (deck_far_mid[0] - sphere_far_px[0]).hypot(deck_far_mid[1] - sphere_far_px[1]);

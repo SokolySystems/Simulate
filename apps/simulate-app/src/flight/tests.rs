@@ -296,16 +296,18 @@ fn flying_on_after_a_scrub_commits_the_branch() {
 #[test]
 fn stand_in_host_publishes_datum_matched_pattern_altitude_at_kacy() {
     use flightbag::{RunwayDesignator, RunwayEndSpec};
-    use sim_scenery::{AirportDatabase, CatalogVerticalDatum, LandingRunwayGeometry};
+    use sim_scenery::{CatalogVerticalDatum, LandingRunwayGeometry, builtin_airport_database};
     use world::GeodeticPosition;
 
     let flight = Flight::new().expect("flight");
     let mut host = StandInPilotageHost::new();
     let datum = CatalogVerticalDatum::OrthometricMslEgm96;
 
-    let db = AirportDatabase::builtin();
+    let db = builtin_airport_database();
     let (_, kacy) = db.by_code("KACY").expect("KACY");
-    let nasr_rwy = kacy.landing_runway("04", datum).expect("KACY RWY 04");
+    let nasr_rwy = kacy
+        .landing_runway("04", datum.into())
+        .expect("KACY RWY 04");
     let nasr_selected_m = host
         .publish(&flight, Some(&nasr_rwy), 0.0)
         .selections
@@ -328,7 +330,7 @@ fn stand_in_host_publishes_datum_matched_pattern_altitude_at_kacy() {
         length_m: 1_873.0,
         width_m: 46.0,
     };
-    let osm_rwy = LandingRunwayGeometry::from_runway_end_spec_in_datum(&spec, datum);
+    let osm_rwy = LandingRunwayGeometry::from_runway_end_spec_in_datum(&spec, datum.into());
     let osm_selected_m = host
         .publish(&flight, Some(&osm_rwy), 0.0)
         .selections

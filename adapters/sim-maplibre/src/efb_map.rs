@@ -41,6 +41,8 @@ pub use camera::{
     DEFAULT_COMPACT_ZOOM, DEFAULT_EXPANDED_ZOOM, EFB_MAX_PITCH_DEG, EFB_ZOOM_RANGE, EfbDisplayMode,
     EfbFollowMode, EfbLayerFlags, EfbRefreshPolicy,
 };
+pub use flightdeck_map::navdata::builtin_airports::PickedAirport;
+pub use flightdeck_map::route_editor::RouteLegHit;
 pub use hold::HoldPattern;
 pub use hud::HudButton;
 pub use pacing::EfbPacer;
@@ -48,8 +50,6 @@ pub use plan::{EfbBasemap, FixPick, RouteLegDragPreview};
 pub use plan_style::{ACTIVE_MAGENTA, FLOWN_GREY, FUTURE_WHITE, OUTLINE_GREEN};
 pub use plate::ApproachPlateOverlay;
 pub use route::{FixId, FlightPlan, LegState, RouteFix, RouteLeg, RouteProgress, leg_state};
-pub use sim_flightdeck::navdata::builtin_airports::PickedAirport;
-pub use sim_flightdeck::route_editor::RouteLegHit;
 pub use tracks::{
     EfbFrameMarks, EfbTracks, MIN_RING_PX, PointMark, Rgb, SigmaRing, TRUTH_MARK, TrackLine,
     css_colour,

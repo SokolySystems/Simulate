@@ -2,35 +2,30 @@
 //! diagram for a built-in aerodrome, else runway pavement, centrelines,
 //! displaced-threshold segments and threshold bars from the runway records.
 
-use flightbag::{RunwayDesignator, RunwayEndSpec};
+use flightbag::{AirportRecord, RunwayDesignator, RunwayEndSpec, RunwayRecord, RunwaySurfaceKind};
 use serde_json::{Value, json};
 use world_core::GeodeticPosition;
 
-use super::geometry::{bearing_and_distance, offset_deg};
-use super::model::{AirportRecord, RunwayRecord, RunwaySurfaceKind};
+use super::{AirportSceneryExt, bearing_and_distance, offset_deg};
 use crate::aerodrome::geojson::{linestring_feature, polygon_feature, threshold_bar_feature};
 
 /// Width drawn for a runway whose width is unpublished, metres.
 const FALLBACK_WIDTH_M: f64 = 30.0;
 
-impl AirportRecord {
-    /// A GeoJSON `FeatureCollection` of the airport surface in the
-    /// `kind` / `ref` property schema of [`crate::OsmAerodromeDiagram`]:
-    /// `runway_pavement` polygons, `runway_centerline` and
-    /// `displaced_centerline` lines and `threshold_bar` polygons.
-    #[must_use]
-    pub fn to_surface_geojson(&self) -> String {
-        if let Some(diagram) = self.osm_diagram() {
-            return diagram.portrayal_geojson.to_string();
-        }
-        let mut features = Vec::new();
-        append_record_runway_features(self, &mut features);
-        json!({
-            "type": "FeatureCollection",
-            "features": features,
-        })
-        .to_string()
+/// A GeoJSON `FeatureCollection` of the airport surface in the `kind` / `ref`
+/// property schema of [`crate::OsmAerodromeDiagram`].
+#[must_use]
+pub(crate) fn airport_surface_geojson(record: &AirportRecord) -> String {
+    if let Some(diagram) = record.osm_diagram() {
+        return diagram.portrayal_geojson.to_string();
     }
+    let mut features = Vec::new();
+    append_record_runway_features(record, &mut features);
+    json!({
+        "type": "FeatureCollection",
+        "features": features,
+    })
+    .to_string()
 }
 
 /// Appends authoritative runway pavement, stopways/turf, centrelines, displaced centrelines,

@@ -130,7 +130,10 @@ fn compute_approach_vdev_dots(
     own_deg: [f64; 2],
     own_alt_msl_m: f64,
 ) -> Option<f32> {
-    let thr_deg = [runway.threshold.lat_deg(), runway.threshold.lon_deg()];
+    let thr_deg = [
+        runway.threshold.latitude_deg,
+        runway.threshold.longitude_deg,
+    ];
     let (dist_nm, brg_to_thr_deg) = distance_and_bearing_nm(own_deg, thr_deg);
     let rwy_brg_deg = runway.true_bearing_rad.to_degrees();
     let angle_rad = (brg_to_thr_deg - rwy_brg_deg).to_radians();

@@ -188,7 +188,7 @@ fn pilot_selections(
 /// Projects `rwy`'s 3D ECEF centreline into `est_geo`'s local tangent plane so polar
 /// approaches across `±90°` report the runway course relative to ownship's meridian.
 fn local_runway_course_rad(est_geo: &Geodetic, rwy: &LandingRunwayGeometry) -> f64 {
-    let thr_frame = LocalFrame::at(&rwy.threshold);
+    let thr_frame = LocalFrame::at(&sim_scenery::position_to_geodetic(rwy.threshold));
     let (sin_c, cos_c) = rwy.true_bearing_rad.sin_cos();
     let dir_ecef = thr_frame.north() * cos_c + thr_frame.east() * sin_c;
     let own_frame = LocalFrame::at(est_geo);
@@ -205,7 +205,7 @@ fn local_runway_course_rad(est_geo: &Geodetic, rwy: &LandingRunwayGeometry) -> f
 fn runway_nav(runway: &LandingRunwayGeometry) -> RunwayNavGuidance {
     let ident = format!("RW{}", runway.designator);
     RunwayNavGuidance {
-        threshold: runway.threshold,
+        threshold: sim_scenery::position_to_geodetic(runway.threshold),
         course_rad: runway.true_bearing_rad,
         length_m: runway.landing_length_m,
         glide_path_rad: runway.glidepath_rad,

@@ -18,8 +18,11 @@ pub(super) fn append_approach_feather(
     projection: &ChartProjection<'_>,
     runway: &LandingRunwayGeometry,
 ) {
-    let [thr_lon, thr_lat] = [runway.threshold.lon_deg(), runway.threshold.lat_deg()];
-    let [far_lon, far_lat] = [runway.far_end.lon_deg(), runway.far_end.lat_deg()];
+    let [thr_lon, thr_lat] = [
+        runway.threshold.longitude_deg,
+        runway.threshold.latitude_deg,
+    ];
+    let [far_lon, far_lat] = [runway.far_end.longitude_deg, runway.far_end.latitude_deg];
     let thr = [thr_lon, thr_lat];
     let course = if (thr_lon - far_lon).abs() > 1e-7 || (thr_lat - far_lat).abs() > 1e-7 {
         initial_bearing_deg(thr, [far_lon, far_lat])
@@ -61,11 +64,11 @@ fn append_runway_strip(
     let [thr_lon, thr_lat] = thr;
     let (Some(p_start), Some(p_thr), Some(p_far)) = (
         projection.project(
-            runway.pavement_start.lat_deg(),
-            runway.pavement_start.lon_deg(),
+            runway.pavement_start.latitude_deg,
+            runway.pavement_start.longitude_deg,
         ),
         projection.project(thr_lat, thr_lon),
-        projection.project(runway.far_end.lat_deg(), runway.far_end.lon_deg()),
+        projection.project(runway.far_end.latitude_deg, runway.far_end.longitude_deg),
     ) else {
         return;
     };

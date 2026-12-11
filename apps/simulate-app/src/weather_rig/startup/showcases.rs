@@ -167,7 +167,7 @@ impl WeatherShowcaseCase {
 }
 
 fn kdov_active_runway() -> (f64, f64, f64, f64) {
-    let db = sim_scenery::AirportDatabase::builtin();
+    let db = sim_scenery::builtin_airport_database();
     if let Some((_, record)) = db.by_code("KDOV") {
         let first_designator = record
             .runways
@@ -177,11 +177,11 @@ fn kdov_active_runway() -> (f64, f64, f64, f64) {
             .unwrap_or("01");
         if let Some(rwy) = record.landing_runway(
             first_designator,
-            sim_scenery::CatalogVerticalDatum::EllipsoidWgs84,
+            sim_scenery::CatalogVerticalDatum::EllipsoidWgs84.into(),
         ) {
             return (
-                rwy.threshold.lat_rad.to_degrees(),
-                rwy.threshold.lon_rad.to_degrees(),
+                rwy.threshold.latitude_deg,
+                rwy.threshold.longitude_deg,
                 rwy.threshold_elevation_msl_m,
                 rwy.true_bearing_rad,
             );

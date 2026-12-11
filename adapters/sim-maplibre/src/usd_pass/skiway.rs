@@ -7,7 +7,7 @@ use maplibre::{
     headless::{AltitudeReference, Orientation3d, Placement3d, ViewSlotMask},
     projection::body::Body,
 };
-use sim_scenery::LandingRunwayGeometry;
+use sim_scenery::{LandingRunwayGeometry, position_to_geodetic};
 
 use crate::{
     ConformalFrameStamp, PartRole, PbrMaterial, UsdAircraftAsset, UsdMeshPart, UsdMeshVertex,
@@ -63,15 +63,14 @@ impl PolarSkiwayKey {
 /// Spherical `(bearing_rad, threshold_to_far_m, pre_threshold_m)` of `runway` in `threshold`'s
 /// local sphere tangent frame on `render_body`, matching [`globe_ned_between_geodetic`].
 fn spherical_skiway_span(runway: &LandingRunwayGeometry, render_body: Body) -> (f64, f64, f64) {
-    let thr_undul = runway.threshold.height_m - runway.threshold_elevation_msl_m;
-    let far_undul = runway.far_end.height_m - runway.far_elevation_msl_m;
-    let (bearing_rad, horiz_m) = if let Some(far_ned) = globe_ned_between_geodetic(
-        render_body,
-        &runway.threshold,
-        thr_undul,
-        &runway.far_end,
-        far_undul,
-    ) && far_ned.x.hypot(far_ned.y) > 1.0
+    let thr_geo = position_to_geodetic(runway.threshold);
+    let far_geo = position_to_geodetic(runway.far_end);
+    let start_geo = position_to_geodetic(runway.pavement_start);
+    let thr_undul = runway.threshold.ellipsoidal_height_m - runway.threshold_elevation_msl_m;
+    let far_undul = runway.far_end.ellipsoidal_height_m - runway.far_elevation_msl_m;
+    let (bearing_rad, horiz_m) = if let Some(far_ned) =
+        globe_ned_between_geodetic(render_body, &thr_geo, thr_undul, &far_geo, far_undul)
+        && far_ned.x.hypot(far_ned.y) > 1.0
     {
         let h = far_ned.x.hypot(far_ned.y);
         (far_ned.y.atan2(far_ned.x), h)
@@ -81,15 +80,9 @@ fn spherical_skiway_span(runway: &LandingRunwayGeometry, render_body: Body) -> (
     let pre_m = if runway.displaced_threshold_m <= 0.0 {
         0.0
     } else {
-        let start_undul = runway.pavement_start.height_m - runway.start_elevation_msl_m;
-        globe_ned_between_geodetic(
-            render_body,
-            &runway.threshold,
-            thr_undul,
-            &runway.pavement_start,
-            start_undul,
-        )
-        .map_or(runway.displaced_threshold_m, |n| n.x.hypot(n.y))
+        let start_undul = runway.pavement_start.ellipsoidal_height_m - runway.start_elevation_msl_m;
+        globe_ned_between_geodetic(render_body, &thr_geo, thr_undul, &start_geo, start_undul)
+            .map_or(runway.displaced_threshold_m, |n| n.x.hypot(n.y))
     };
     (bearing_rad, horiz_m, pre_m)
 }
@@ -104,7 +97,10 @@ pub(crate) fn skiway_placement(
     let (bearing_rad, _, _) = spherical_skiway_span(runway, stamp.render_body);
     let q = DQuat::from_rotation_z(-bearing_rad);
     Placement3d {
-        position: LatLon::new(runway.threshold.lat_deg(), runway.threshold.lon_deg()),
+        position: LatLon::new(
+            runway.threshold.latitude_deg,
+            runway.threshold.longitude_deg,
+        ),
         altitude_meters: runway.threshold_elevation_msl_m,
         altitude_reference: AltitudeReference::AboveMsl,
         orientation: Orientation3d {

@@ -80,13 +80,13 @@ fn record_landing_runway_ends(
             };
             if let Some(landing) = record.landing_runway(
                 end.designator.as_str(),
-                CatalogVerticalDatum::EllipsoidWgs84,
+                CatalogVerticalDatum::EllipsoidWgs84.into(),
             ) {
                 ends.push(RunwayEndSpec {
                     designator,
                     threshold: GeodeticPosition::wgs84(
-                        landing.threshold.lat_deg(),
-                        landing.threshold.lon_deg(),
+                        landing.threshold.latitude_deg,
+                        landing.threshold.longitude_deg,
                         field_elevation_m,
                     ),
                     true_bearing_rad: landing.true_bearing_rad,
@@ -299,7 +299,7 @@ pub(crate) fn segment_bearing_and_length_m(
     [lon_a, lat_a]: [f64; 2],
     [lon_b, lat_b]: [f64; 2],
 ) -> (f64, f64) {
-    crate::airport_db::geometry::bearing_and_distance((lat_a, lon_a), (lat_b, lon_b))
+    crate::airport_db::bearing_and_distance((lat_a, lon_a), (lat_b, lon_b))
 }
 
 fn designator_nominal_rad(designator: &str) -> Option<f64> {

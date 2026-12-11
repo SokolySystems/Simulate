@@ -1,8 +1,8 @@
-//! Canonical synchronization between avionics panel links (`sim_flightdeck::ActiveRoute` /
+//! Canonical synchronization between avionics panel links (`flightdeck_link::ActiveRoute` /
 //! [`RouteWaypoint`]) and [`super::EfbWorkspace`] route chips.
 
-use sim_flightdeck::route_editor::{format_coordinate_ident, sanitize_route_ident};
-use sim_flightdeck::{ActiveRoute, RouteWaypoint};
+use flightdeck_link::{ActiveRoute, RouteWaypoint};
+use flightdeck_map::route_editor::{format_coordinate_ident, sanitize_route_ident};
 use sim_maplibre::RouteProgress;
 
 use super::EfbWorkspace;
@@ -72,7 +72,7 @@ impl EfbWorkspace {
         true
     }
 
-    /// Exports the current EFB route as a canonical `sim_flightdeck::ActiveRoute` and
+    /// Exports the current EFB route as a canonical `flightdeck_link::ActiveRoute` and
     /// zero-based active leg origin index.
     #[cfg_attr(
         target_arch = "wasm32",

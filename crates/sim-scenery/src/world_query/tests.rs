@@ -1,7 +1,7 @@
 use sim_geo::{egm96_undulation_m, geodetic_to_ecef};
 
 use super::*;
-use crate::{AerodromeId, TerrariumTile, TileId};
+use crate::{AerodromeId, AirportSceneryExt, TerrariumTile, TileId};
 
 const TILE: TileId = TileId {
     zoom: 12,
@@ -307,7 +307,7 @@ fn the_moon_answers_from_the_apollo_site_on_its_own_sphere() {
 
 #[test]
 fn nzsp_runway_strip_and_south_pole_normals_stay_flat_and_finite() {
-    let (_, nzsp) = crate::AirportDatabase::builtin().by_code("NZSP").unwrap();
+    let (_, nzsp) = crate::builtin_airport_database().by_code("NZSP").unwrap();
     let r02t = &nzsp.runways[0].ends[0];
     let origin = Geodetic::from_degrees(r02t.lat_deg, r02t.lon_deg, 0.0);
     let frame = LocalFrame::at(&origin);

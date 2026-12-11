@@ -209,7 +209,7 @@ impl OsmAerodromeDiagram {
             serde_json::from_str(json_text).map_err(|err| SceneryError::InvalidCatalog {
                 detail: format!("OSM aerodrome JSON {}: {err}", id.code()),
             })?;
-        let record = crate::AirportDatabase::builtin()
+        let record = crate::builtin_airport_database()
             .by_code(id.code())
             .map(|(_, rec)| rec);
         conflate::build_from_snapshot(

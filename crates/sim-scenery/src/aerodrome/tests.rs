@@ -88,7 +88,7 @@ fn regional_network_grades_flat_plateaus_under_47n_and_kewr_and_merges_geojson()
 #[test]
 fn builtin_diagrams_conflate_authoritative_nasr_runways_and_displaced_thresholds()
 -> Result<(), Box<dyn Error>> {
-    let db = crate::AirportDatabase::builtin();
+    let db = crate::builtin_airport_database();
     for (id, expected_displaced_rwy, min_disp_m) in [
         (AerodromeId::NewarkKewr, "22L", 500.0),
         (AerodromeId::DoverKdov, "14", 1_200.0),
@@ -99,7 +99,7 @@ fn builtin_diagrams_conflate_authoritative_nasr_runways_and_displaced_thresholds
         let landing = record
             .landing_runway(
                 expected_displaced_rwy,
-                crate::CatalogVerticalDatum::EllipsoidWgs84,
+                crate::CatalogVerticalDatum::EllipsoidWgs84.into(),
             )
             .ok_or("missing landing runway")?;
         assert!(
@@ -117,10 +117,11 @@ fn builtin_diagrams_conflate_authoritative_nasr_runways_and_displaced_thresholds
             end.threshold.latitude_deg,
             end.threshold.longitude_deg,
             0.0,
-        )) - sim_geo::geodetic_to_ecef(&Geodetic {
-            height_m: 0.0,
-            ..landing.threshold
-        }))
+        )) - sim_geo::geodetic_to_ecef(&Geodetic::from_degrees(
+            landing.threshold.latitude_deg,
+            landing.threshold.longitude_deg,
+            0.0,
+        )))
         .length();
         assert!(
             d_thr_m < 0.05,
@@ -140,7 +141,11 @@ fn builtin_diagrams_conflate_authoritative_nasr_runways_and_displaced_thresholds
             "{} portrayal must separate displaced threshold as stopway_pavement",
             id.code(),
         );
-        assert_threshold_bar_matches_landing(features, expected_displaced_rwy, &landing.threshold)?;
+        assert_threshold_bar_matches_landing(
+            features,
+            expected_displaced_rwy,
+            &crate::position_to_geodetic(landing.threshold),
+        )?;
     }
     Ok(())
 }

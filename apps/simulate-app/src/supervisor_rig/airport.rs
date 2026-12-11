@@ -3,7 +3,10 @@
 
 use flightbag::{AirportSurfaceGraph, RunwayDesignator, RunwayEndSpec};
 use sim_scenario::ScenarioProfile;
-use sim_scenery::{AerodromeId, AirportDatabase, AirportIdx, AirportRecord, CatalogVerticalDatum};
+use sim_scenery::{
+    AerodromeId, AirportIdx, AirportRecord, AirportSceneryExt, CatalogVerticalDatum,
+    builtin_airport_database,
+};
 
 use super::SupervisorRig;
 
@@ -30,7 +33,7 @@ impl AirportGraphs {
         free: Option<AirportIdx>,
         custom: Option<&AirportRecord>,
     ) -> Self {
-        let db = AirportDatabase::builtin();
+        let db = builtin_airport_database();
         let featured: Vec<(AerodromeId, AirportIdx)> = FEATURED
             .into_iter()
             .filter_map(|id| Some((id, featured_idx(id)?)))
@@ -72,7 +75,7 @@ impl AirportGraphs {
 
 /// The database index of `id`.
 pub(super) fn featured_idx(id: AerodromeId) -> Option<AirportIdx> {
-    AirportDatabase::builtin()
+    builtin_airport_database()
         .by_code(id.code())
         .map(|(idx, _)| idx)
 }
@@ -104,13 +107,13 @@ impl SupervisorRig {
         self.datum
     }
 
-    /// Selects the free-flight airport from [`AirportDatabase::builtin`] and the runway end
+    /// Selects the free-flight airport from [`sim_scenery::builtin_airport_database`] and the runway end
     /// (an index into its surface graph's runway ends) a flight there lines up on.
     pub fn set_free_airport(&mut self, idx: AirportIdx, runway_end: usize) {
         self.free_airport = Some(idx);
         self.custom_airport = None;
         self.selected_runway_end = runway_end;
-        if let Some(id) = AirportDatabase::builtin()
+        if let Some(id) = builtin_airport_database()
             .get(idx)
             .and_then(AirportRecord::osm_aerodrome)
         {
@@ -154,7 +157,7 @@ impl SupervisorRig {
         {
             return Some(custom);
         }
-        AirportDatabase::builtin().get(self.active_airport_idx(profile)?)
+        builtin_airport_database().get(self.active_airport_idx(profile)?)
     }
 
     /// The code of [`Self::active_airport_record`], else of [`Self::effective_aerodrome`].
@@ -224,7 +227,7 @@ impl SupervisorRig {
             );
         }
         let idx = self.active_airport_idx(profile)?;
-        let record = AirportDatabase::builtin().get(idx)?;
+        let record = builtin_airport_database().get(idx)?;
         pick_end(
             self.graphs.graph(idx)?,
             self.runway_choice(profile),

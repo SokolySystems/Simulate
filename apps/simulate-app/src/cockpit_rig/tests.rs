@@ -142,7 +142,7 @@ fn the_hub_globe_centres_on_the_selection_and_picks_it_back() -> Result<(), AppS
     let surface = WorldSurfaceHandle::new();
     let scenery = Some(ScenerySource::Catalog);
     let mut rig = CockpitRig::new_with_gpu(host_gpu, [640, 360], scenery, hud_pass, surface)?;
-    let database = sim_scenery::AirportDatabase::builtin();
+    let database = sim_scenery::builtin_airport_database();
     let (kewr, record) = database.by_code("KEWR").expect("KEWR");
     let selection = GlobeSelection {
         lat_deg: record.lat_deg,

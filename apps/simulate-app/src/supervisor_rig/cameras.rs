@@ -7,7 +7,7 @@ use glam::DVec3;
 use sim_core::{VirtualCameraPlacement, VirtualCameraSpec};
 use sim_geo::{BodyEllipsoid, Geodetic, LocalFrame};
 use sim_scenario::{ScenarioProfile, scenario_virtual_cameras};
-use sim_scenery::{AirportRecord, CatalogVerticalDatum};
+use sim_scenery::{AirportRecord, AirportSceneryExt, CatalogVerticalDatum};
 
 use super::SupervisorRig;
 

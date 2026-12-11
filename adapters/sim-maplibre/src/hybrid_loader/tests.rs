@@ -160,11 +160,11 @@ fn chart_urls_are_served_from_the_shared_chart_store() {
 fn fetched_terrarium_tiles_carry_the_runway_datum_to_maps_and_ground() {
     use sim_geo::Geodetic;
     use sim_scenery::{
-        AirportDatabase, AuthoritativeWorldSurface, RunwayDatum, TerrariumTile, WorldSurfaceQuery,
-        project_to_tile,
+        AuthoritativeWorldSurface, RunwayDatum, TerrariumTile, WorldSurfaceQuery,
+        builtin_airport_database, project_to_tile,
     };
 
-    let (_, vcbi) = AirportDatabase::builtin().by_code("VCBI").unwrap();
+    let (_, vcbi) = builtin_airport_database().by_code("VCBI").unwrap();
     let [a, b] = &vcbi.runways[0].ends;
     let runway = Geodetic::from_degrees(
         0.5 * (a.lat_deg + b.lat_deg),

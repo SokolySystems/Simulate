@@ -20,7 +20,7 @@ mod landing;
 mod profile;
 mod resolve;
 mod stamp;
-mod strips;
+pub(crate) mod strips;
 #[cfg(test)]
 mod tests;
 
@@ -59,7 +59,7 @@ struct Index {
 /// [`Self::resolve_airport`] gives it the terrain's smoothed centreline, bent to meet
 /// those ends, graded no steeper than 2% and never above the published field elevation.
 /// Heights are charted MSL numbers, read in whatever datum the terrain they blend with
-/// uses, as [`AirportRecord::runway_strips`](crate::AirportRecord::runway_strips) does.
+/// uses, as [`AirportSceneryExt::runway_strips`](crate::AirportSceneryExt::runway_strips) does.
 /// Clones share one lazily built index and its resolved profiles.
 #[derive(Clone)]
 pub struct RunwayDatum {
@@ -134,10 +134,10 @@ impl RunwayDatum {
         self.index.ad_hoc.read().map_or(0, |guard| guard.len())
     }
 
-    /// The runways of [`AirportDatabase::builtin`].
+    /// The runways of [`crate::builtin_airport_database`].
     #[must_use]
     pub fn builtin() -> Self {
-        Self::new(Arc::clone(AirportDatabase::builtin()))
+        Self::new(Arc::clone(crate::builtin_airport_database()))
     }
 
     /// The charted runway height at `position` and how strongly it applies: 1 on the

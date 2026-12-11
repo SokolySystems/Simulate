@@ -1,7 +1,9 @@
 //! Flying a hangar airframe and spawning at a hub aerodrome, including any airport of the
 //! built-in database.
 
-use sim_scenery::{AirportDatabase, AirportRecord, CatalogVerticalDatum};
+use sim_scenery::{
+    AirportRecord, AirportSceneryExt, CatalogVerticalDatum, builtin_airport_database,
+};
 use tracing::info;
 use winit::event_loop::ActiveEventLoop;
 
@@ -136,7 +138,7 @@ impl FlightApp {
         let rig = self.cockpit_rig.as_mut()?;
         rig.supervisor_mut().set_free_aerodrome(id);
         if let Some(idx) = airport_idx
-            && let Some(record) = AirportDatabase::builtin().get(idx)
+            && let Some(record) = builtin_airport_database().get(idx)
         {
             let end =
                 record_runway_end_index(record, rig.supervisor().vertical_datum(), designator);
@@ -160,7 +162,7 @@ impl FlightApp {
             },
             |rig| rig.supervisor().vertical_datum(),
         );
-        let record = AirportDatabase::builtin().get(idx)?;
+        let record = builtin_airport_database().get(idx)?;
         let end = record_runway_end_index(record, datum, designator);
         if let Some(rig) = self.cockpit_rig.as_mut() {
             rig.supervisor_mut().set_free_airport(idx, end);

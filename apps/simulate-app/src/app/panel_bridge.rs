@@ -4,13 +4,13 @@
 use std::net::SocketAddr;
 use std::time::Instant;
 
-use glam::DVec3;
-use sim_flightdeck::connext::device::DeviceAuthMode;
-use sim_flightdeck::gdl90::Gdl90ParticipantReport;
-use sim_flightdeck::panel_bridge::{
+use flightdeck_link::connext::device::DeviceAuthMode;
+use flightdeck_link::gdl90::Gdl90ParticipantReport;
+use flightdeck_link::panel_bridge::{
     PanelBridgeConfig, PanelBridgeServer, PanelTelemetryFrame, decode_hex_seed_48,
     earth_mag_var_east_deg, participant_reports_from_surveillance,
 };
+use glam::DVec3;
 use sim_geo::{BodyEllipsoid, Geodetic, LocalFrame, ecef_to_geodetic};
 use sim_indicate::pressure_altitude_m;
 use tracing::{info, warn};

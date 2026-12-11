@@ -15,12 +15,12 @@ use serde_json::Value;
 use sim_geo::{Geodetic, ecef_to_geodetic, geodetic_to_ecef};
 use world_core::GeodeticPosition;
 
-use crate::airport_db::geometry::{bearing_and_distance, offset_deg};
 use crate::airport_db::portrayal::append_record_runway_features;
+use crate::airport_db::{bearing_and_distance, offset_deg};
 use crate::{
-    AerodromeRecord, AerodromeTier, AirportFrequency, AirportIds, AirportRecord,
+    AerodromeRecord, AerodromeTier, AirportFrequency, AirportIds, AirportRecord, AirportSceneryExt,
     CatalogVerticalDatum, CompactCode, FrequencyRole, RunwayEndRecord, RunwayRecord, RunwayStrip,
-    RunwaySurfaceKind, magnetic_heading_deg,
+    RunwaySurfaceKind, facility_code_of, magnetic_heading_deg,
 };
 
 /// Minimum usable ad-hoc runway chord length, metres.
@@ -364,7 +364,7 @@ fn parse_ad_hoc_codes(
 ) -> Result<(AirportIds, FacilityCode, CompactCode), AdHocRunwayError> {
     let primary = CompactCode::parse(code_str)
         .ok_or_else(|| AdHocRunwayError::InvalidCode(code_str.to_owned()))?;
-    let facility = crate::airport_db::facility_code_of(primary)
+    let facility = facility_code_of(primary)
         .ok_or_else(|| AdHocRunwayError::InvalidCode(code_str.to_owned()))?;
     let ids = if primary.is_icao_like() {
         AirportIds::new(Some(primary), None, None)

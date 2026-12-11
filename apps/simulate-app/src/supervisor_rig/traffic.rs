@@ -8,7 +8,7 @@ use sim_maplibre::{
     AltitudeReference, DynamicEntity3D, ViewSlotMask, entities_from_surveillance_belief,
 };
 use sim_scenario::ScenarioProfile;
-use sim_scenery::CatalogVerticalDatum;
+use sim_scenery::{AirportSceneryExt, CatalogVerticalDatum};
 use world::surveillance::{
     AddressNamespace, AirGroundState, Band, Callsign, DeliveryPath, EmitterCategory,
     ObservationOrigin, ObservationTime, PositionObservation, SourceRef, SurveillanceEngine,

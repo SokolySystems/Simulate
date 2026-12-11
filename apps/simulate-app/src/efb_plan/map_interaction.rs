@@ -1,7 +1,7 @@
 //! Shared EFB moving-map tap, airport pick, and rubber-band leg-drag insertion handlers,
-//! delegating detour/coordinate logic to [`sim_flightdeck::route_editor`].
+//! delegating detour/coordinate logic to [`flightdeck_map::route_editor`].
 
-use sim_flightdeck::route_editor::{
+use flightdeck_map::route_editor::{
     EARTH_MEAN_RADIUS_M, RoutePointCoord, format_coordinate_ident, optimal_insertion_index,
 };
 use sim_maplibre::FixId;

@@ -16,7 +16,8 @@ use sim_maplibre::{
     project_geodetic_to_screen, symmetric_frustum,
 };
 use sim_scenery::{
-    AirportDatabase, AirportRecord, CatalogVerticalDatum, LandingRunwayGeometry, RunwayDatum,
+    AirportRecord, CatalogVerticalDatum, LandingRunwayGeometry, RunwayDatum,
+    builtin_airport_database, position_to_geodetic,
 };
 
 use super::super::*;
@@ -41,11 +42,12 @@ fn build_vehicle_at_station(
     pitch_deg: f64,
     roll_deg: f64,
 ) -> VehicleState {
-    let thr_local = LocalFrame::at(&rwy.threshold);
+    let thr_geo = position_to_geodetic(rwy.threshold);
+    let thr_local = LocalFrame::at(&thr_geo);
     let (sb, cb) = rwy.true_bearing_rad.sin_cos();
     let fwd_thr = thr_local.north() * cb + thr_local.east() * sb;
-    let mut cg_geo = ecef_to_geodetic(geodetic_to_ecef(&rwy.threshold) + fwd_thr * along_m);
-    cg_geo.height_m = rwy.threshold.height_m + agl_m;
+    let mut cg_geo = ecef_to_geodetic(geodetic_to_ecef(&thr_geo) + fwd_thr * along_m);
+    cg_geo.height_m = thr_geo.height_m + agl_m;
     let cg_local = LocalFrame::at(&cg_geo);
     let hdg_cg = fwd_thr
         .dot(cg_local.east())
@@ -130,10 +132,12 @@ impl Pipeline {
         target_px: [u32; 2],
         runway_datum: Option<&RunwayDatum>,
     ) -> Self {
-        let db = AirportDatabase::builtin();
+        let db = builtin_airport_database();
         let (_, rec) = db.by_code(code).expect("airport");
         let datum = CatalogVerticalDatum::OrthometricMslEgm96;
-        let rwy = rec.landing_runway(desig, datum).expect("landing runway");
+        let rwy = rec
+            .landing_runway(desig, datum.into())
+            .expect("landing runway");
         let rwy = runway_datum.map_or(rwy, |runway_datum| {
             runway_datum.touchdown_plane(&rwy, datum)
         });
@@ -154,7 +158,12 @@ impl Pipeline {
         };
         let ctx = hud_context(&vehicle, &view, Some(&rwy), None);
         let hud = ctx.approach.expect("HUD approach runway");
-        let view_from_ned = run_feed_and_tessellate(vehicle, rwy.threshold, &ctx, target_px);
+        let view_from_ned = run_feed_and_tessellate(
+            vehicle,
+            position_to_geodetic(rwy.threshold),
+            &ctx,
+            target_px,
+        );
         let fy_px = (0.5 * f64::from(target_px[1]))
             / (0.5 * f64::from(ctx.projection.value.vertical_fov_rad)).tan();
         let eye_geo = BodyEllipsoid::WGS84.fixed_to_geodetic(cam.pose.position_ecef);
@@ -244,10 +253,18 @@ fn assert_full_pipeline_hud_alignment(
         None,
     );
     for (name, geo, a_m) in [
-        ("threshold", &pipe.rwy.threshold, 0.0_f32),
-        ("far_end", &pipe.rwy.far_end, pipe.hud.length_m),
+        (
+            "threshold",
+            position_to_geodetic(pipe.rwy.threshold),
+            0.0_f32,
+        ),
+        (
+            "far_end",
+            position_to_geodetic(pipe.rwy.far_end),
+            pipe.hud.length_m,
+        ),
     ] {
-        let (Some(otw_px), Some(hud_px)) = (pipe.otw_px(geo), pipe.hud_px(a_m)) else {
+        let (Some(otw_px), Some(hud_px)) = (pipe.otw_px(&geo), pipe.hud_px(a_m)) else {
             continue;
         };
         let err = (hud_px[0] - otw_px[0]).hypot(hud_px[1] - otw_px[1]);
@@ -332,7 +349,7 @@ fn hud_centreline_lands_on_the_drawn_runway_at_threshold_and_1000_m() {
         ("47N", "07"),
         ("N51", "04"),
     ] {
-        let (idx, record) = AirportDatabase::builtin().by_code(code).expect("airport");
+        let (idx, record) = builtin_airport_database().by_code(code).expect("airport");
         // Airports inside the offline catalog already took their profile from it.
         runway_datum.resolve_airport(idx, &crowned_terrain(record, 3.0));
         assert!(runway_datum.is_resolved(idx));
@@ -345,13 +362,14 @@ fn hud_centreline_lands_on_the_drawn_runway_at_threshold_and_1000_m() {
             Some(runway_datum),
         );
         let rwy = &pipe.rwy;
-        let thr_local = LocalFrame::at(&rwy.threshold);
+        let thr_geo = position_to_geodetic(rwy.threshold);
+        let thr_local = LocalFrame::at(&thr_geo);
         let (sb, cb) = rwy.true_bearing_rad.sin_cos();
         let ahead = thr_local.north() * cb + thr_local.east() * sb;
         let hud_scale = f64::from(pipe.hud.length_m) / rwy.landing_length_m;
         // 47N and N51 land on less than 1,100 m past their displaced thresholds.
         for along_m in [0.0, 1_000.0_f64.min(rwy.landing_length_m - 100.0)] {
-            let mut centre = ecef_to_geodetic(geodetic_to_ecef(&rwy.threshold) + ahead * along_m);
+            let mut centre = ecef_to_geodetic(geodetic_to_ecef(&thr_geo) + ahead * along_m);
             centre.height_m = ground.ellipsoidal_ground_m(&centre).expect("runway ground");
             let otw = pipe.otw_px(&centre).expect("centreline in view");
             let hud = pipe

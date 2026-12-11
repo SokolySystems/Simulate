@@ -93,16 +93,16 @@ fn runway_lighting(
     weather: WeatherRenderFrame,
     night_factor: f32,
 ) -> Option<RunwayLightingVisual> {
-    let thr_geo = Geodetic {
-        lat_rad: rwy.threshold.lat_rad,
-        lon_rad: rwy.threshold.lon_rad,
-        height_m: rwy.threshold_elevation_msl_m,
-    };
-    let far_geo = Geodetic {
-        lat_rad: rwy.far_end.lat_rad,
-        lon_rad: rwy.far_end.lon_rad,
-        height_m: rwy.far_elevation_msl_m,
-    };
+    let thr_geo = Geodetic::from_degrees(
+        rwy.threshold.latitude_deg,
+        rwy.threshold.longitude_deg,
+        rwy.threshold_elevation_msl_m,
+    );
+    let far_geo = Geodetic::from_degrees(
+        rwy.far_end.latitude_deg,
+        rwy.far_end.longitude_deg,
+        rwy.far_elevation_msl_m,
+    );
     let thr_enu = local_enu_from_geodetic(stamp, &thr_geo, 0.0)?;
     let far_enu = local_enu_from_geodetic(stamp, &far_geo, 0.0)?;
     if thr_enu.length() > 22_000.0 && far_enu.length() > 22_000.0 {

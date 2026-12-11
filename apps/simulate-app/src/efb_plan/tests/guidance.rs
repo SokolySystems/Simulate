@@ -4,7 +4,7 @@ use super::{seeded_catalog_and_surface, unreachable_in_test};
 use crate::efb_plan::EfbWorkspace;
 use crate::efb_plan::navlog::{active_leg_summary, sequence_progress};
 use crate::flight::Flight;
-use sim_flightdeck::RouteWaypoint;
+use flightdeck_link::RouteWaypoint;
 use sim_geo::ecef_to_geodetic;
 use sim_indicate::{NavFromTo, NavScale};
 

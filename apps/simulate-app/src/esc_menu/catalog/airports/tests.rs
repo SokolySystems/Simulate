@@ -1,7 +1,7 @@
 //! The global aerodrome catalog: every database airport listed, the mapped three kept as
 //! diagrams with surveyed elevations, and ranked code and name searches.
 
-use sim_scenery::{AerodromeId, AirportDatabase, OsmAerodromeDiagram};
+use sim_scenery::{AerodromeId, OsmAerodromeDiagram, builtin_airport_database};
 
 use crate::esc_menu::catalog::{AerodromeEntry, AerodromeKind, HubCatalog};
 
@@ -14,7 +14,7 @@ fn first_code(catalog: &HubCatalog, query: &str) -> Option<String> {
 #[test]
 fn the_global_catalog_lists_every_database_airport_then_the_corridor_and_the_moon() {
     let catalog = HubCatalog::with_global_airports();
-    let database = AirportDatabase::builtin();
+    let database = builtin_airport_database();
     assert!(database.len() > 8_000, "{} airports", database.len());
     assert_eq!(catalog.aerodromes.len(), database.len() + 2);
     let kinds: Vec<AerodromeKind> = catalog

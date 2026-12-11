@@ -3,7 +3,7 @@
 
 use flightbag::{AirportSurfaceGraph, RunwayEndSpec};
 use sim_geo::{Geodetic, LocalFrame, ecef_to_geodetic, geodetic_to_ecef};
-use sim_scenery::{AirportRecord, CatalogVerticalDatum, OsmAerodromeDiagram};
+use sim_scenery::{AirportRecord, AirportSceneryExt, CatalogVerticalDatum, OsmAerodromeDiagram};
 use world::GeodeticPosition;
 
 use super::manual::SpawnMode;

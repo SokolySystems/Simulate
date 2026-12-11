@@ -1,10 +1,10 @@
 use sim_geo::{Geodetic, ecef_to_geodetic, geodetic_to_ecef};
 
 use super::{MIN_STAMP_ZOOM, RunwayDatum};
-use crate::{AirportDatabase, AirportRecord, TerrariumTile, project_to_tile};
+use crate::{AirportRecord, TerrariumTile, builtin_airport_database, project_to_tile};
 
 fn airport(code: &str) -> &'static AirportRecord {
-    AirportDatabase::builtin().by_code(code).unwrap().1
+    builtin_airport_database().by_code(code).unwrap().1
 }
 
 /// Each runway end's point `along` of the way to the other end, with the charted height
@@ -200,7 +200,7 @@ fn bump(t: f64) -> f64 {
 #[test]
 fn a_crowned_runway_follows_its_terrain_crown() {
     let datum = RunwayDatum::builtin();
-    let (idx, n51) = AirportDatabase::builtin().by_code("N51").unwrap();
+    let (idx, n51) = builtin_airport_database().by_code("N51").unwrap();
     let field = f64::from(n51.elevation_msl_m);
     let terrain = |point: &Geodetic| {
         let (line, t, runway) = nearest_line(n51, point);
@@ -248,7 +248,7 @@ fn a_crowned_runway_follows_its_terrain_crown() {
 #[test]
 fn the_runway_that_defines_the_field_elevation_reaches_it() {
     let datum = RunwayDatum::builtin();
-    let (idx, vcbi) = AirportDatabase::builtin().by_code("VCBI").unwrap();
+    let (idx, vcbi) = builtin_airport_database().by_code("VCBI").unwrap();
     let field = f64::from(vcbi.elevation_msl_m);
     let terrain = |point: &Geodetic| {
         let (line, t, _) = nearest_line(vcbi, point);
@@ -270,7 +270,7 @@ fn the_runway_that_defines_the_field_elevation_reaches_it() {
 #[test]
 fn offset_missing_and_overtall_terrain_keep_the_runway_charted() {
     let datum = RunwayDatum::builtin();
-    let db = AirportDatabase::builtin();
+    let db = builtin_airport_database();
     for (code, offset) in [("47N", -4.5), ("KDEN", 1.0)] {
         let (idx, record) = db.by_code(code).unwrap();
         let shifted = |point: &Geodetic| Some(nearest_line(record, point).0 + offset);

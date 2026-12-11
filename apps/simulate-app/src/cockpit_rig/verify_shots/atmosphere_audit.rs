@@ -13,7 +13,6 @@ use sim_geo::{BodyEllipsoid, LocalFrame, ecef_to_geodetic};
 use sim_maplibre::AtmosphereQuality;
 use sim_render::{OverlayQuad, ViewportRect};
 use sim_scenario::{OperatorViewportMode, SimTimeScale};
-use sim_scenery::AirportDatabase;
 
 use super::{SHOT_SIZE, VerifyHarness, poll_gpu};
 use crate::atmosphere_rig::{AtmosphereRig, regional_map_from_grid};
@@ -54,7 +53,7 @@ fn spawn_airborne_at(
     codes: &[&str],
     ticks: usize,
 ) -> Result<(), AppSimError> {
-    let db = AirportDatabase::builtin();
+    let db = sim_scenery::builtin_airport_database();
     let (idx, rec) =
         codes
             .iter()

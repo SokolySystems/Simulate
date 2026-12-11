@@ -29,7 +29,7 @@ use maplibre::{
     projection::body::Body,
 };
 use sim_geo::Geodetic;
-use sim_scenery::{LandingRunwayGeometry, RunwaySurfaceKind};
+use sim_scenery::{LandingRunwayGeometry, RunwaySurfaceKind, position_to_geodetic};
 
 use crate::pose::{
     ConformalFrameStamp, geodetic_zero_from_globe_vec, sphere_enu_basis, unit_sphere_from_geodetic,
@@ -76,14 +76,17 @@ pub(super) fn append_runway_outline(
     sample_dem_msl: &mut dyn FnMut(f64, f64) -> Option<(f64, f64)>,
 ) {
     markings::append_extended_lead_in(mesh, stamp, viewport_px, rwy);
+    let start_geo = position_to_geodetic(rwy.pavement_start);
+    let thr_geo = position_to_geodetic(rwy.threshold);
+    let far_geo = position_to_geodetic(rwy.far_end);
     if rwy.displaced_threshold_m > 10.0 {
         append_zone_segment(
             mesh,
             stamp,
             viewport_px,
             rwy,
-            (&rwy.pavement_start, rwy.start_elevation_msl_m),
-            (&rwy.threshold, rwy.threshold_elevation_msl_m),
+            (&start_geo, rwy.start_elevation_msl_m),
+            (&thr_geo, rwy.threshold_elevation_msl_m),
             rwy.displaced_threshold_m,
             true,
             sample_dem_msl,
@@ -112,7 +115,7 @@ pub(super) fn append_runway_outline(
             viewport_px,
             rwy,
             (&recip_zero, recip_msl_m),
-            (&rwy.far_end, rwy.far_elevation_msl_m),
+            (&far_geo, rwy.far_elevation_msl_m),
             rwy.reciprocal_displaced_m,
             false,
             sample_dem_msl,
@@ -141,8 +144,8 @@ fn primary_strip_axis(
     let primary_len_m = (total_landing_m - rwy.reciprocal_displaced_m.max(0.0))
         .clamp(60.0_f64.min(total_landing_m), total_landing_m);
     let recip_frac = (primary_len_m / total_landing_m).clamp(0.05, 1.0);
-    let thr_globe = sea_globe(render_body, &rwy.threshold);
-    let far_globe = sea_globe(render_body, &rwy.far_end);
+    let thr_globe = sea_globe(render_body, &position_to_geodetic(rwy.threshold));
+    let far_globe = sea_globe(render_body, &position_to_geodetic(rwy.far_end));
     let recip_globe = (thr_globe + (far_globe - thr_globe) * recip_frac)
         .try_normalize()
         .unwrap_or(DVec3::Y)

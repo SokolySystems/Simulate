@@ -4,10 +4,7 @@
 use flightbag::RunwayEndSpec;
 use sim_geo::{Geodetic, geodetic_to_ecef};
 
-use crate::{
-    AirportIdx, AirportRecord, CatalogVerticalDatum, RunwayEndRecord, RunwayStrip,
-    RunwaySurfaceKind,
-};
+use crate::{AirportIdx, AirportRecord, RunwayEndRecord, RunwayStrip, RunwaySurfaceKind};
 
 /// How close a strip's origin must lie to a runway end to be that end's strip.
 const SAME_END_M: f64 = 1.0;
@@ -58,18 +55,11 @@ pub(crate) fn datum_strips(airport: AirportIdx, record: &AirportRecord) -> Vec<D
         .collect()
 }
 
-impl AirportRecord {
-    /// The runway strips an [`crate::AuthoritativeWorldSurface`] read in `datum` should hold
-    /// ([`crate::AuthoritativeWorldSurface::set_extra_runways`]), straight between their
-    /// charted end elevations. A surface reads runway heights as charted — MSL in an
-    /// orthometric world, the same number taken as ellipsoidal in a synthetic one — so
-    /// every strip carries its surveyed MSL elevations in either datum. Water runways are
-    /// not ground and have no strip.
-    #[must_use]
-    pub fn runway_strips(&self, _datum: CatalogVerticalDatum) -> Vec<RunwayStrip> {
-        datum_strips(AirportIdx(0), self)
-            .into_iter()
-            .map(|datum_strip| datum_strip.strip)
-            .collect()
-    }
+/// The [`RunwayStrip`]s of `record` ground runways, straight between charted
+/// end elevations.
+pub(crate) fn airport_runway_strips(record: &AirportRecord) -> Vec<RunwayStrip> {
+    datum_strips(AirportIdx(0), record)
+        .into_iter()
+        .map(|datum_strip| datum_strip.strip)
+        .collect()
 }

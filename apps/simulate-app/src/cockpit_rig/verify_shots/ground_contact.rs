@@ -8,7 +8,7 @@ use sim_core::ControlInputs;
 use sim_geo::{Geodetic, LocalFrame, ecef_to_geodetic, geodetic_to_ecef};
 use sim_maplibre::UsdAircraftAsset;
 use sim_scenario::{OperatorViewportMode, SimTimeScale};
-use sim_scenery::{AirportDatabase, RunwayDatum, project_to_tile};
+use sim_scenery::{RunwayDatum, project_to_tile};
 
 use super::{SHOT_SIZE, VerifyHarness, poll_gpu};
 use crate::error::AppSimError;
@@ -77,7 +77,7 @@ fn assert_parked_wheels_touch(
     let Some(mut h) = chase_harness()? else {
         return Ok(());
     };
-    let db = AirportDatabase::builtin();
+    let db = sim_scenery::builtin_airport_database();
     h.flight.select_vehicle(vehicle)?;
     let lowest_m = f64::from(asset.lowest_point_z_m());
     for code in ["KEWR", "KDEN"] {
@@ -141,7 +141,7 @@ fn live_ground_matches_the_drawn_terrain_through_eviction() -> Result<(), AppSim
     };
     let h = &mut h;
     h.flight.world_surface().set_live_dem_capacity(12);
-    let db = AirportDatabase::builtin();
+    let db = sim_scenery::builtin_airport_database();
     for code in ["KEWR", "KDEN", "KEWR"] {
         let (idx, record) = db.by_code(code).ok_or_else(|| fail(code))?;
         h.rig.supervisor_mut().set_free_airport(idx, 0);

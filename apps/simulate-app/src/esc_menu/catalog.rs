@@ -19,7 +19,7 @@ pub use vehicles::{HangarModel, VehicleDescriptor, VehicleLaunch, mode_label};
 pub enum AerodromeKind {
     /// An OpenStreetMap airport diagram.
     Osm(AerodromeId),
-    /// A surveyed airport of [`sim_scenery::AirportDatabase::builtin`], flown from its
+    /// A surveyed airport of [`sim_scenery::builtin_airport_database`], flown from its
     /// runway records.
     Database(AirportIdx),
     /// A runtime-delineated or historical ad-hoc aerodrome stored in [`HubCatalog::ad_hoc`].
@@ -126,7 +126,7 @@ impl AerodromeEntry {
     #[must_use]
     pub fn from_diagram(diagram: &OsmAerodromeDiagram) -> Self {
         let graph = &diagram.surface_graph;
-        let record = sim_scenery::AirportDatabase::builtin().by_code(diagram.id.code());
+        let record = sim_scenery::builtin_airport_database().by_code(diagram.id.code());
         let mag_var_deg = record.map(|(_, r)| f64::from(r.mag_var_deg));
         Self {
             code: diagram.id.code().to_owned(),

@@ -366,4 +366,4 @@ fn sort_candidates(items: &mut [AutocompleteItem], prefix: &str, near_deg: Optio
     });
 }
 
-pub(super) use sim_flightdeck::route_editor::sanitize_route_ident as sanitize_ident;
+pub(super) use flightdeck_map::route_editor::sanitize_route_ident as sanitize_ident;
