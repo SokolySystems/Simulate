@@ -1,5 +1,7 @@
 //! C-ABI entry points wrapping [`flightdeck_core::FlightDeckSession`] and `FDKF`/`FDKG` wire buffers.
 
+/// aerocred holder entry points: inspect a credential, prepare and finish a presentation.
+pub mod aerocred;
 /// Cycle-gated aeronautical navdata, picking, search, and vector sprite C-ABI entry points.
 pub mod navdata;
 /// Multi-source surveillance, ownship ADS-B omission, and Garmin panel CXP/FPL C-ABI entry points.
@@ -38,6 +40,10 @@ pub use planet::{
     flightdeck_session_evaluate_sky, flightdeck_session_lookup_airport_json, flightdeck_session_new_on,
     flightdeck_session_runways_geojson, flightdeck_session_set_body, flightdeck_session_set_camera_view,
     flightdeck_session_set_flight_plan_route, flightdeck_session_set_hud_fov, flightdeck_session_stars_f32,
+};
+pub use aerocred::{
+    flightdeck_aerocred_finish_presentation, flightdeck_aerocred_inspect_credential,
+    flightdeck_aerocred_prepare_presentation,
 };
 pub use sensors::{
     flightdeck_session_cage_attitude_zero, flightdeck_session_ingest_device_gnss,

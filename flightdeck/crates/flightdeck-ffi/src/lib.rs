@@ -6,6 +6,8 @@
 pub mod bridge;
 
 pub use bridge::{
+    flightdeck_aerocred_finish_presentation, flightdeck_aerocred_inspect_credential,
+    flightdeck_aerocred_prepare_presentation,
     FlightDeckBodyInfo, FlightDeckByteBuffer, FlightDeckKmlStatus, FlightDeckMapSymbologyScale,
     FlightDeckSkyState, FlightDeckSpriteImage, flightdeck_aero_style_layers_json,
     flightdeck_byte_buffer_free, flightdeck_compute_map_symbology_scale,

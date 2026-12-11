@@ -354,6 +354,20 @@ FlightDeckByteBuffer flightdeck_aero_style_layers_json(
     FlightDeckMapSymbologyScale scale
 );
 
+
+/* aerocred holder (design-aerocred-client.md §5.2). Each returns JSON in a
+ * FlightDeckByteBuffer: the result on success, {"error":{"code","message"}} on
+ * failure. Free with flightdeck_byte_buffer_free. */
+FlightDeckByteBuffer flightdeck_aerocred_inspect_credential(const char *credential,
+                                                            const char *device_jwk_json);
+FlightDeckByteBuffer flightdeck_aerocred_prepare_presentation(const char *credential,
+                                                              const char *expected_audience,
+                                                              const char *challenge_json,
+                                                              int64_t now_unix_secs);
+FlightDeckByteBuffer flightdeck_aerocred_finish_presentation(const char *pending,
+                                                             const uint8_t *signature,
+                                                             size_t signature_len);
+
 #ifdef __cplusplus
 }
 #endif
