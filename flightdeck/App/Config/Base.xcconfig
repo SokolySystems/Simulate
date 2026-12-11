@@ -28,7 +28,7 @@ SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(FLIGHTDECK_PERF_TRACE_SWIFT
 MAPLIBRE_VISIONOS_DIR = /Users/fangluo/maplibre-rs-experimental/apple/visionos
 
 // Sokoly Cloud Leidos 1800wxbrief relay (override SOKOLY_BRIEFING_RELAY_URL / SOKOLY_BRIEFING_STUB_TOKEN in gitignored Local.xcconfig).
-SOKOLY_BRIEFING_RELAY_URL = https:/$()/testcloud.sokoly.systems
+SOKOLY_BRIEFING_RELAY_URL = https:/$()/api-test.sokoly.systems
 SOKOLY_BRIEFING_STUB_TOKEN =
 
 #include? "Local.xcconfig"

@@ -30,7 +30,6 @@ struct AreaBriefingIntent: AppIntent {
         let settingsStore = BriefingSettingsStore()
         let aircraft = fleetStore.defaultAircraft()
         let settings = settingsStore.loadSettings()
-        let token = settingsStore.loadBearerToken()
 
         do {
             let bundle = try await LeidosBriefingClient().fetchAreaBriefing(
@@ -38,7 +37,7 @@ struct AreaBriefingIntent: AppIntent {
                 radiusNm: radiusNm,
                 aircraft: aircraft,
                 settings: settings,
-                bearerToken: token
+                authorizer: try settingsStore.makeAuthorizer(for: settings)
             )
             await MainActor.run {
                 BriefingIntentCoordinator.shared.publish(bundle)
@@ -71,7 +70,6 @@ struct CurrentRouteBriefingIntent: AppIntent {
         let settingsStore = BriefingSettingsStore()
         let aircraft = fleetStore.defaultAircraft()
         let settings = settingsStore.loadSettings()
-        let token = settingsStore.loadBearerToken()
 
         let draft = CurrentRouteBriefingDraft(
             departure: route.departure,
@@ -89,7 +87,7 @@ struct CurrentRouteBriefingIntent: AppIntent {
             let bundle = try await LeidosBriefingClient().fetchRouteBriefing(
                 draft: draft,
                 settings: settings,
-                bearerToken: token
+                authorizer: try settingsStore.makeAuthorizer(for: settings)
             )
             await MainActor.run {
                 BriefingIntentCoordinator.shared.publish(bundle)

@@ -1,4 +1,5 @@
 import Foundation
+@_exported import FlightDeckAuth
 
 /// Health check snapshot returned by `GET /healthz` on `sokoly-cloud` `leidos-relay`.
 public struct RelayHealthStatus: Decodable, Equatable, Sendable {
@@ -6,7 +7,12 @@ public struct RelayHealthStatus: Decodable, Equatable, Sendable {
     public let service: String
     public let version: String
     public let authMode: String
-    public let stubTokenRequired: Bool
+    /// Reported by relays older than v0.3.0 (stub token auth).
+    public let stubTokenRequired: Bool?
+    /// Reported from v0.3.0 (aerocred).
+    public let authRequired: Bool?
+    /// The relay's aerocred audience, from v0.3.0.
+    public let audience: String?
     public let leidosConfigured: Bool
     public let leidosHost: String?
 }
@@ -26,7 +32,7 @@ public enum BriefingClientError: Error, LocalizedError, Equatable, Sendable {
         case let .invalidRelayURL(raw):
             return "Invalid Briefing Relay URL: \(raw)"
         case .unauthorized:
-            return "Relay authentication failed (401). Check your Stub Bearer Token in Briefing Settings."
+            return "The briefing server did not accept this device's credential (401). Check the device credential (Shortcuts: Briefing Credential Status) or ask the operator for a new one."
         case let .pilotVendorNotAuthorized(message):
             return "Leidos pilot authorization required: \(message) Open 1800wxbrief.com → Account → Service Provider Authorization to authorize Sokoly Cloud, or enable non-retained demo mode."
         case .leidosNotConfigured:
@@ -79,7 +85,7 @@ public struct LeidosBriefingClient: Sendable {
     public func fetchRouteBriefing(
         draft: CurrentRouteBriefingDraft,
         settings: BriefingRelaySettings,
-        bearerToken: String
+        authorizer: any RelayAuthorizationProvider
     ) async throws -> LeidosBriefingBundle {
         guard let base = settings.normalizedBaseURL else {
             throw BriefingClientError.invalidRelayURL(settings.baseURLString)
@@ -107,13 +113,13 @@ public struct LeidosBriefingClient: Sendable {
         async let ngbTask = postJsonForJsonData(
             url: ngbUrl,
             bodyData: ngbData,
-            bearerToken: bearerToken,
+            authorizer: authorizer,
             webUserName: ngbPayloadSpec.headerWebUserName
         )
         async let pdfTask = postJsonForPdf(
             url: pdfUrl,
             bodyData: pdfPayloadData,
-            bearerToken: bearerToken,
+            authorizer: authorizer,
             webUserName: pdfPayloadSpec.headerWebUserName
         )
 
@@ -144,7 +150,7 @@ public struct LeidosBriefingClient: Sendable {
         radiusNm: Int? = nil,
         aircraft: UserAircraftProfile,
         settings: BriefingRelaySettings,
-        bearerToken: String
+        authorizer: any RelayAuthorizationProvider
     ) async throws -> LeidosBriefingBundle {
         guard let base = settings.normalizedBaseURL else {
             throw BriefingClientError.invalidRelayURL(settings.baseURLString)
@@ -186,13 +192,13 @@ public struct LeidosBriefingClient: Sendable {
         async let ngbTask = postJsonForJsonData(
             url: ngbUrl,
             bodyData: ngbData,
-            bearerToken: bearerToken,
+            authorizer: authorizer,
             webUserName: ngbPayloadSpec.headerWebUserName
         )
         async let pdfTask = postJsonForPdf(
             url: pdfUrl,
             bodyData: pdfPayloadData,
-            bearerToken: bearerToken,
+            authorizer: authorizer,
             webUserName: pdfPayloadSpec.headerWebUserName
         )
 
@@ -313,18 +319,16 @@ public struct LeidosBriefingClient: Sendable {
     private func postJsonForJsonData(
         url: URL,
         bodyData: Data,
-        bearerToken: String,
+        authorizer: any RelayAuthorizationProvider,
         webUserName: String
     ) async throws -> Data {
         let req = makePostRequest(
             url: url,
             bodyData: bodyData,
-            bearerToken: bearerToken,
             webUserName: webUserName,
             timeout: 55
         )
-        let (data, response) = try await performRequest(req)
-        let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let (data, statusCode) = try await sendAuthorized(req, authorizer: authorizer)
         guard (200...299).contains(statusCode) else {
             throw parseErrorEnvelope(statusCode: statusCode, data: data)
         }
@@ -341,18 +345,16 @@ public struct LeidosBriefingClient: Sendable {
     private func postJsonForPdf(
         url: URL,
         bodyData: Data,
-        bearerToken: String,
+        authorizer: any RelayAuthorizationProvider,
         webUserName: String
     ) async throws -> Data {
         let req = makePostRequest(
             url: url,
             bodyData: bodyData,
-            bearerToken: bearerToken,
             webUserName: webUserName,
             timeout: 70
         )
-        let (data, response) = try await performRequest(req)
-        let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let (data, statusCode) = try await sendAuthorized(req, authorizer: authorizer)
         guard (200...299).contains(statusCode) else {
             throw parseErrorEnvelope(statusCode: statusCode, data: data)
         }
@@ -365,7 +367,6 @@ public struct LeidosBriefingClient: Sendable {
     private func makePostRequest(
         url: URL,
         bodyData: Data,
-        bearerToken: String,
         webUserName: String,
         timeout: TimeInterval
     ) -> URLRequest {
@@ -373,16 +374,32 @@ public struct LeidosBriefingClient: Sendable {
         req.httpMethod = "POST"
         req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let trimmedToken = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedToken.isEmpty {
-            req.setValue("Bearer \(trimmedToken)", forHTTPHeaderField: "Authorization")
-        }
         let trimmedUser = webUserName.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedUser.isEmpty {
             req.setValue(trimmedUser, forHTTPHeaderField: "X-Leidos-Web-User")
         }
         req.httpBody = bodyData
         return req
+    }
+
+    /// Authorizes and sends `base`. aerocred nonces are single use, so every attempt
+    /// is authorized afresh; one 401 is retried when the authorizer asks for it.
+    private func sendAuthorized(
+        _ base: URLRequest,
+        authorizer: any RelayAuthorizationProvider
+    ) async throws -> (Data, Int) {
+        var retried = false
+        while true {
+            var req = base
+            try await authorizer.authorize(&req)
+            let (data, response) = try await performRequest(req)
+            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if statusCode == 401, !retried, authorizer.retriesOnUnauthorized {
+                retried = true
+                continue
+            }
+            return (data, statusCode)
+        }
     }
 
     private func performRequest(_ req: URLRequest) async throws -> (Data, URLResponse) {
