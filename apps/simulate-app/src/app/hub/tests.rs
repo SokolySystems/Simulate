@@ -30,12 +30,12 @@ fn hotkey_fits_map_onto_the_hub_layout() {
 
 #[test]
 fn every_listed_runway_end_of_a_database_airport_resolves_in_its_surface_graph() {
-    use sim_scenery::{AirportDatabase, CatalogVerticalDatum};
+    use sim_scenery::{AirportSceneryExt, CatalogVerticalDatum, builtin_airport_database};
 
     use super::spawn::record_runway_end_index;
     use crate::esc_menu::catalog::airports::runway_entries;
 
-    let database = AirportDatabase::builtin();
+    let database = builtin_airport_database();
     for code in ["EGLL", "RJTT", "KSFO", "VNLK", "KEWR"] {
         let (_, record) = database.by_code(code).expect("airport");
         for datum in [

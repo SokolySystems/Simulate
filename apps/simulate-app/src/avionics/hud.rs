@@ -255,9 +255,9 @@ pub(crate) fn hud_runway_for_vehicle(
     rwy: &LandingRunwayGeometry,
 ) -> HudRunway {
     let obs = ConformalObserver::new(vehicle_position_fixed, eye_fixed, surface, datum);
-    let start_ned = obs.ned_to(&rwy.pavement_start);
-    let thr_ned = obs.ned_to(&rwy.threshold);
-    let far_ned = obs.ned_to(&rwy.far_end);
+    let start_ned = obs.ned_to(&sim_scenery::position_to_geodetic(rwy.pavement_start));
+    let thr_ned = obs.ned_to(&sim_scenery::position_to_geodetic(rwy.threshold));
+    let far_ned = obs.ned_to(&sim_scenery::position_to_geodetic(rwy.far_end));
     let dn = far_ned.x - thr_ned.x;
     let de = far_ned.y - thr_ned.y;
     let horiz = dn.hypot(de);

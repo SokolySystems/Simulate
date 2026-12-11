@@ -410,7 +410,7 @@ impl TruthSceneMap {
         };
         let polar_skiway = frame
             .polar_runway
-            .filter(|r| r.threshold.lat_deg().abs() > 85.05)
+            .filter(|r| r.threshold.latitude_deg.abs() > 85.05)
             .map(|r| {
                 (
                     library.ensure_polar_skiway(PolarSkiwayKey::from_runway(r, stamp.render_body)),

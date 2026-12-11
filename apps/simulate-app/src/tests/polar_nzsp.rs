@@ -10,7 +10,7 @@ use sim_indicate::HeadingReference;
 use sim_maplibre::HostGpu;
 use sim_render::{HeadlessGpu, VectorScenePass};
 use sim_scenario::{OperatorViewportMode, SimTimeScale};
-use sim_scenery::{AirportDatabase, AirportIdx, AirportRecord};
+use sim_scenery::{AirportIdx, AirportRecord, builtin_airport_database};
 
 use crate::cockpit_rig::CockpitRig;
 use crate::error::AppSimError;
@@ -148,7 +148,7 @@ fn build_gpu_harness(
     rig.supervisor_mut().set_free_airport(nzsp_idx, 0);
     flight.spawn_at_airport_record(nzsp_rec, 0, SpawnMode::ShortFinal)?;
     if let Some(maps) = rig.maps_mut() {
-        let (kewr_idx, kewr_rec) = AirportDatabase::builtin().by_code("KEWR").expect("KEWR");
+        let (kewr_idx, kewr_rec) = builtin_airport_database().by_code("KEWR").expect("KEWR");
         maps.render_globe_picker(
             [560, 350],
             Some(GlobeSelection {
@@ -227,8 +227,7 @@ fn verify_gpu_polar_cockpit(
 
 fn build_nzsp_runway_frame(nzsp_rec: &AirportRecord, surface: &WorldSurfaceHandle) -> RunwayFrame {
     let datum = surface.vertical_datum();
-    let rwy_spec = *nzsp_rec
-        .to_flightbag_graph(datum)
+    let rwy_spec = *sim_scenery::AirportSceneryExt::to_flightbag_graph(nzsp_rec, datum)
         .runway_ends
         .first()
         .expect("NZSP RWY 02T");
@@ -280,7 +279,7 @@ fn advance_autoland_step(
 fn nzsp_rwy_02t_world_hub_and_closed_loop_crossing_south_pole_to_landing() -> Result<(), AppSimError>
 {
     verify_world_hub_nzsp();
-    let (nzsp_idx, nzsp_rec) = AirportDatabase::builtin().by_code("NZSP").expect("NZSP");
+    let (nzsp_idx, nzsp_rec) = builtin_airport_database().by_code("NZSP").expect("NZSP");
     let surface = WorldSurfaceHandle::new();
     let mut flight = Flight::with_surface(surface.clone())?;
     flight.select_vehicle(FreeFlightVehicle::JsbsimC172)?;

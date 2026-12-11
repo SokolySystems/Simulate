@@ -23,7 +23,7 @@ pub use presets::EfbPresetId;
 pub use tokens::{ChipBadge, RouteToken, autocomplete_candidates, parse_single_token};
 
 use sim_maplibre::{FixId, FlightPlan, RouteProgress};
-use sim_scenery::{AirportDatabase, AirportRecord, LandingRunwayGeometry};
+use sim_scenery::{AirportRecord, LandingRunwayGeometry, builtin_airport_database};
 
 use crate::esc_menu::catalog::HubCatalog;
 use crate::world_surface::WorldSurfaceHandle;
@@ -373,11 +373,11 @@ impl EfbWorkspace {
             .ad_hoc_by_code(code)
             .map(|a| a.airport.clone())
             .or_else(|| {
-                AirportDatabase::builtin()
+                builtin_airport_database()
                     .by_code(code)
                     .map(|(_, r)| r.clone())
             })?;
-        let geom = record.landing_runway(rwy, surface.vertical_datum())?;
+        let geom = record.landing_runway(rwy, surface.vertical_datum().into())?;
         Some((record, geom))
     }
 

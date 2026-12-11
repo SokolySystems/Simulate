@@ -17,7 +17,7 @@ in_scope = [
     "sim-render", "sim-mission", "sim-universe", "sim-pack", "sim-scenario",
     "sim-apollo", "sim-hst", "sim-raketa", "sim-p38g",
     "sim-aviate", "sim-navdata", "sim-indicate", "sim-pilotage", "sim-navigate",
-    "sim-flight-chain", "sim-flightdeck", "sim-maplibre", "sim-chain-trial", "sim-link-host",
+    "sim-flight-chain", "flightdeck-link", "flightdeck-map", "flightdeck-core", "sim-maplibre", "sim-chain-trial", "sim-link-host",
     "ironbird", "link-replay", "nav-trial", "simulate-app",
 ]
 no_out_of_scope_deps = false
@@ -76,8 +76,18 @@ crates = ["sim-aviate", "sim-navdata", "sim-indicate", "sim-pilotage", "sim-navi
 allow_same_layer = false
 
 [[architecture.layers]]
+name = "flightdeck_link"
+crates = ["flightdeck-link"]
+allow_same_layer = false
+
+[[architecture.layers]]
+name = "flightdeck_map"
+crates = ["flightdeck-map"]
+allow_same_layer = false
+
+[[architecture.layers]]
 name = "adapter_composites"
-crates = ["sim-flight-chain", "sim-flightdeck", "sim-maplibre"]
+crates = ["sim-flight-chain", "flightdeck-core", "sim-maplibre"]
 allow_same_layer = false
 
 [[architecture.layers]]

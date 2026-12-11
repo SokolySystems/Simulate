@@ -125,7 +125,7 @@ fn the_ownship_airframe_follows_the_scenario_then_the_free_flight_plant() {
 
 #[test]
 fn the_globe_outlines_both_ends_of_every_runway_and_highlights_the_chosen_one() {
-    let (_, kewr) = sim_scenery::AirportDatabase::builtin()
+    let (_, kewr) = sim_scenery::builtin_airport_database()
         .by_code("KEWR")
         .expect("KEWR");
     let overlays = super::globe::runway_overlays(kewr, Some("22L"));

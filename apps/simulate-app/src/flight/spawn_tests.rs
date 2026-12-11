@@ -3,7 +3,7 @@
 use sim_core::ControlInputs;
 use sim_geo::{Geodetic, LocalFrame, ecef_to_geodetic, egm96_undulation_m, geodetic_to_ecef};
 use sim_scenario::SimTimeScale;
-use sim_scenery::{AerodromeId, OsmAerodromeDiagram};
+use sim_scenery::{AerodromeId, AirportSceneryExt, OsmAerodromeDiagram};
 
 use super::manual::heading_rad;
 use super::*;
@@ -165,7 +165,7 @@ fn assert_stands_on_the_runway_datum(flight: &Flight, label: &str) {
 #[test]
 fn parked_aircraft_rest_on_their_gear_at_airports_worldwide() {
     use crate::vehicles::{C172_GEAR_HEIGHT_M, p38g_gear_height_m};
-    let db = sim_scenery::AirportDatabase::builtin();
+    let db = sim_scenery::builtin_airport_database();
     let mut flight = Flight::with_surface(real_world_surface()).expect("flight");
     assert_eq!(
         flight.surface.vertical_datum(),
@@ -220,7 +220,7 @@ fn kewr_spawns_sit_on_the_charted_field_in_either_datum() {
 
 #[test]
 fn global_airport_spawns_register_its_runways_and_line_up() {
-    let db = sim_scenery::AirportDatabase::builtin();
+    let db = sim_scenery::builtin_airport_database();
     let (_, egll) = db.by_code("EGLL").expect("EGLL");
     let mut flight = Flight::with_surface(real_world_surface()).expect("flight");
     flight

@@ -151,7 +151,7 @@ impl FlightApp {
         catalog.seed_ad_hoc_presets(flight.world_surface());
         catalog.sync_external_vehicles(flight.liveries().externals());
         let mut esc_menu = EscMenu::default();
-        if let Some((kdov, _)) = sim_scenery::AirportDatabase::builtin().by_code("KDOV")
+        if let Some((kdov, _)) = sim_scenery::builtin_airport_database().by_code("KDOV")
             && let Some(idx) = catalog.index_of_airport(kdov)
         {
             esc_menu.select_aerodrome(idx);

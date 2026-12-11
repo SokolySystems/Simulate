@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use sim_core::ControlInputs;
 use sim_geo::{Geodetic, LocalFrame, ecef_to_geodetic, geodetic_to_ecef};
 use sim_scenario::{OperatorViewportMode, SimTimeScale};
-use sim_scenery::{AirportDatabase, LandingRunwayGeometry};
+use sim_scenery::{AirportSceneryExt, LandingRunwayGeometry, builtin_airport_database};
 
 use super::{SHOT_SIZE, VerifyHarness, poll_gpu};
 use crate::error::AppSimError;
@@ -82,7 +82,7 @@ fn audit_airport(
     designator: &str,
     report: &mut String,
 ) -> Result<(), AppSimError> {
-    let (idx, rec) = AirportDatabase::builtin()
+    let (idx, rec) = builtin_airport_database()
         .by_code(code)
         .ok_or_else(|| shot_error(format!("no {code}")))?;
     let datum = h.rig.supervisor().vertical_datum();
@@ -96,7 +96,7 @@ fn audit_airport(
     h.flight
         .spawn_at_airport_record(rec, rwy, SpawnMode::Threshold)?;
     let landing = rec
-        .landing_runway(designator, datum)
+        .landing_runway(designator, datum.into())
         .ok_or_else(|| shot_error(format!("no landing {code} {designator}")))?;
     let sky = SkyFrame::fixed_sun(
         h.flight.world().body(),
@@ -121,10 +121,11 @@ fn audit_airport(
 
 /// The point `along_m` down the runway from its threshold, with its charted MSL height.
 fn along_runway(landing: &LandingRunwayGeometry, along_m: f64) -> (Geodetic, f64) {
-    let frame = LocalFrame::at(&landing.threshold);
+    let thr_geo = sim_scenery::position_to_geodetic(landing.threshold);
+    let frame = LocalFrame::at(&thr_geo);
     let (sin_b, cos_b) = landing.true_bearing_rad.sin_cos();
     let ahead = frame.north() * cos_b + frame.east() * sin_b;
-    let at = ecef_to_geodetic(geodetic_to_ecef(&landing.threshold) + ahead * along_m);
+    let at = ecef_to_geodetic(geodetic_to_ecef(&thr_geo) + ahead * along_m);
     let frac = (along_m / landing.landing_length_m.max(1.0)).clamp(0.0, 1.0);
     let msl = landing.threshold_elevation_msl_m
         + (landing.far_elevation_msl_m - landing.threshold_elevation_msl_m) * frac;
@@ -139,8 +140,9 @@ fn ownship_on_runway(
     live_tiles: usize,
 ) -> (f64, String) {
     let own = ecef_to_geodetic(state.position_ecef);
-    let frame = LocalFrame::at(&landing.threshold);
-    let d = state.position_ecef - geodetic_to_ecef(&landing.threshold);
+    let thr_geo = sim_scenery::position_to_geodetic(landing.threshold);
+    let frame = LocalFrame::at(&thr_geo);
+    let d = state.position_ecef - geodetic_to_ecef(&thr_geo);
     let (sin_b, cos_b) = landing.true_bearing_rad.sin_cos();
     let along = d.dot(frame.north() * cos_b + frame.east() * sin_b);
     let across = d.dot(frame.east() * cos_b - frame.north() * sin_b);

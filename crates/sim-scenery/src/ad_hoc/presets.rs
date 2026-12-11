@@ -4,11 +4,10 @@
 use flightbag::AuthoritySource;
 
 use super::{AdHocAerodrome, AdHocRunwayError, AdHocRunwaySpec};
-use crate::airport_db::facility_code_of;
-use crate::airport_db::geometry::{bearing_and_distance, offset_deg};
+use crate::airport_db::{bearing_and_distance, offset_deg};
 use crate::{
     AerodromeTier, AirportFrequency, AirportIds, AirportRecord, CompactCode, FrequencyRole,
-    RunwayEndRecord, RunwayRecord, RunwaySurfaceKind, magnetic_heading_deg,
+    RunwayEndRecord, RunwayRecord, RunwaySurfaceKind, facility_code_of, magnetic_heading_deg,
 };
 
 /// Historic route waypoints `(ident, lat_deg, lon_deg)` for Mathias Rust's 28 May 1987

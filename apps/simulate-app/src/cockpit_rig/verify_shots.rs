@@ -10,7 +10,7 @@ use sim_render::{
     CompositorPass, CompositorTarget, HeadlessGpu, OverlayQuad, VectorScenePass, ViewportRect,
 };
 use sim_scenario::{OperatorViewportMode, SimTimeScale};
-use sim_scenery::{AerodromeId, AirportDatabase};
+use sim_scenery::AerodromeId;
 
 use super::CockpitRig;
 use crate::controls::{ControlScheme, KeyAction, VehicleClass, key_label};
@@ -360,12 +360,11 @@ fn render_ui_and_efb_verification_shots() -> Result<(), AppSimError> {
         .sync_vehicle(&h.catalog, FreeFlightVehicle::Kinematic);
     h.draw_hub_tab(HubTab::Hangar, None, &dir.join("05_hub_tab2_hangar.png"))?;
 
-    let (kewr_idx, kewr_rec) =
-        AirportDatabase::builtin()
-            .by_code("KEWR")
-            .ok_or_else(|| AppSimError::Screenshot {
-                detail: "missing KEWR in AirportDatabase".to_owned(),
-            })?;
+    let (kewr_idx, kewr_rec) = sim_scenery::builtin_airport_database()
+        .by_code("KEWR")
+        .ok_or_else(|| AppSimError::Screenshot {
+            detail: "missing KEWR in AirportDatabase".to_owned(),
+        })?;
     if let Some(cat_idx) = h.catalog.index_of_airport(kewr_idx) {
         h.menu.select_aerodrome(cat_idx);
     }
@@ -431,7 +430,7 @@ fn render_runway_cockpit_and_hud_verification_shots() -> Result<(), AppSimError>
         ("KEWR", "09_kewr_runway_cockpit_hud.png"),
         ("47N", "10_47n_runway_cockpit_hud.png"),
     ] {
-        if let Some((idx, rec)) = AirportDatabase::builtin().by_code(code) {
+        if let Some((idx, rec)) = sim_scenery::builtin_airport_database().by_code(code) {
             h.rig.supervisor_mut().set_free_airport(idx, 0);
             h.flight
                 .spawn_at_airport_record(rec, 0, SpawnMode::Threshold)?;

@@ -1198,7 +1198,15 @@ dependencies = [
 [[package]]
 name = "flightbag"
 version = "0.1.0"
-source = "git+https://github.com/SokolySystems/Flightbag?rev=7270d19136b0c06501c9a01c8939bf674f75875d#7270d19136b0c06501c9a01c8939bf674f75875d"
+source = "git+https://github.com/SokolySystems/Flightbag?rev=615443658704156eb2c008a9a0b38ac25c4e7bea#615443658704156eb2c008a9a0b38ac25c4e7bea"
+dependencies = [
+ "flightbag-core",
+]
+
+[[package]]
+name = "flightbag-airports"
+version = "0.1.0"
+source = "git+https://github.com/SokolySystems/Flightbag?rev=615443658704156eb2c008a9a0b38ac25c4e7bea#615443658704156eb2c008a9a0b38ac25c4e7bea"
 dependencies = [
  "flightbag-core",
 ]
@@ -1206,9 +1214,71 @@ dependencies = [
 [[package]]
 name = "flightbag-core"
 version = "0.1.0"
-source = "git+https://github.com/SokolySystems/Flightbag?rev=7270d19136b0c06501c9a01c8939bf674f75875d#7270d19136b0c06501c9a01c8939bf674f75875d"
+source = "git+https://github.com/SokolySystems/Flightbag?rev=615443658704156eb2c008a9a0b38ac25c4e7bea#615443658704156eb2c008a9a0b38ac25c4e7bea"
 dependencies = [
+ "libm",
  "world-core",
+]
+
+[[package]]
+name = "flightdeck-core"
+version = "0.1.0"
+dependencies = [
+ "flightbag",
+ "flightbag-airports",
+ "flightbag-core",
+ "flightdeck-link",
+ "flightdeck-map",
+ "glam 0.33.12",
+ "indicate-instrument-descriptor",
+ "indicate-instrument-glyphs",
+ "indicate-instrument-hmd",
+ "indicate-instrument-hud",
+ "indicate-instrument-panels",
+ "indicate-instrument-scene",
+ "indicate-instrument-state",
+ "indicate-instrument-volumes",
+ "indicate-interaction",
+ "libm",
+ "world",
+ "world-core",
+ "world-geomag",
+]
+
+[[package]]
+name = "flightdeck-link"
+version = "0.1.0"
+dependencies = [
+ "flightbag",
+ "flightbag-core",
+ "glam 0.33.12",
+ "indicate-instrument-hud",
+ "indicate-instrument-state",
+ "libm",
+ "navigate-celestial",
+ "serde_json",
+ "thiserror 2.0.21",
+ "world",
+ "world-core",
+ "world-geomag",
+]
+
+[[package]]
+name = "flightdeck-map"
+version = "0.1.0"
+dependencies = [
+ "flightbag",
+ "flightbag-airports",
+ "flightbag-core",
+ "flightdeck-link",
+ "glam 0.33.12",
+ "indicate-instrument-hud",
+ "indicate-instrument-state",
+ "libm",
+ "serde_json",
+ "world",
+ "world-core",
+ "world-notices",
 ]
 
 [[package]]
@@ -5686,34 +5756,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sim-flightdeck"
-version = "0.1.0"
-dependencies = [
- "flightbag",
- "flightbag-core",
- "glam 0.33.12",
- "indicate-instrument-descriptor",
- "indicate-instrument-glyphs",
- "indicate-instrument-hmd",
- "indicate-instrument-hud",
- "indicate-instrument-panels",
- "indicate-instrument-scene",
- "indicate-instrument-state",
- "indicate-instrument-volumes",
- "indicate-interaction",
- "libm",
- "navigate-celestial",
- "serde_json",
- "sim-geo",
- "sim-scenery",
- "thiserror 2.0.21",
- "world",
- "world-core",
- "world-geomag",
- "world-notices",
-]
-
-[[package]]
 name = "sim-geo"
 version = "0.1.0"
 dependencies = [
@@ -5817,6 +5859,7 @@ dependencies = [
  "cgmath",
  "draco-core",
  "flightbag",
+ "flightdeck-map",
  "glam 0.33.12",
  "image",
  "indicate-alerts",
@@ -5836,7 +5879,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sim-core",
- "sim-flightdeck",
  "sim-geo",
  "sim-indicate",
  "sim-p38g",
@@ -6088,6 +6130,7 @@ name = "sim-scenery"
 version = "0.1.0"
 dependencies = [
  "flightbag",
+ "flightbag-airports",
  "glam 0.33.12",
  "image",
  "serde",
@@ -6202,6 +6245,8 @@ dependencies = [
  "aviate-hal-io",
  "console_error_panic_hook",
  "flightbag",
+ "flightdeck-link",
+ "flightdeck-map",
  "gilrs",
  "glam 0.33.12",
  "image",
@@ -6223,7 +6268,6 @@ dependencies = [
  "sim-chain-trial",
  "sim-core",
  "sim-flight-chain",
- "sim-flightdeck",
  "sim-geo",
  "sim-indicate",
  "sim-input",

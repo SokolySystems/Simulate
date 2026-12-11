@@ -3,9 +3,10 @@ use std::sync::Arc;
 use sim_geo::Geodetic;
 
 use crate::{
-    AdHocAerodrome, AdHocRunwayError, AdHocRunwaySpec, AirportDatabase, AuthoritativeWorldSurface,
+    AdHocAerodrome, AdHocRunwayError, AdHocRunwaySpec, AuthoritativeWorldSurface,
     CatalogVerticalDatum, MATHIAS_RUST_1987_WAYPOINTS, RunwayDatum, RunwaySurfaceKind,
-    SurfaceSampleSource, TerrariumTile, WorldSurfaceQuery, project_to_tile,
+    SurfaceSampleSource, TerrariumTile, WorldSurfaceQuery, builtin_airport_database,
+    project_to_tile,
 };
 
 #[test]
@@ -22,7 +23,7 @@ fn bolshoy_moskvoretsky_bridge_and_red_square_plaza_create_valid_strips() {
 
     let r33 = bridge
         .airport
-        .landing_runway("33", CatalogVerticalDatum::OrthometricMslEgm96)
+        .landing_runway("33", CatalogVerticalDatum::OrthometricMslEgm96.into())
         .unwrap();
     assert!((r33.threshold_elevation_msl_m - 128.0).abs() < 1e-3);
     assert!((r33.far_elevation_msl_m - 128.0).abs() < 1e-3);
@@ -39,7 +40,7 @@ fn bolshoy_moskvoretsky_bridge_and_red_square_plaza_create_valid_strips() {
     assert!(
         plaza
             .airport
-            .landing_runway("30", CatalogVerticalDatum::OrthometricMslEgm96)
+            .landing_runway("30", CatalogVerticalDatum::OrthometricMslEgm96.into())
             .is_some()
     );
 
@@ -67,12 +68,12 @@ fn helsinki_malmi_efhf_and_mathias_rust_corridor_are_well_formed() {
     assert_eq!(efhf.airport.runways.len(), 2);
     assert!(
         efhf.airport
-            .landing_runway("18", CatalogVerticalDatum::OrthometricMslEgm96)
+            .landing_runway("18", CatalogVerticalDatum::OrthometricMslEgm96.into())
             .is_some()
     );
     assert!(
         efhf.airport
-            .landing_runway("36", CatalogVerticalDatum::OrthometricMslEgm96)
+            .landing_runway("36", CatalogVerticalDatum::OrthometricMslEgm96.into())
             .is_some()
     );
     assert_eq!(MATHIAS_RUST_1987_WAYPOINTS.len(), 9);
@@ -118,7 +119,7 @@ fn arbitrary_two_point_runway_clamps_excess_terrain_grade_and_validates_bounds()
 #[test]
 fn airport_database_upsert_and_live_dem_restamp_agree_on_ad_hoc_ground() {
     let bridge = AdHocAerodrome::bolshoy_moskvoretsky_bridge().unwrap();
-    let mut db = (**AirportDatabase::builtin()).clone();
+    let mut db = (**builtin_airport_database()).clone();
     let idx = db.upsert(bridge.airport.clone()).unwrap();
     assert_eq!(db.by_code("ZMRS").unwrap().0, idx);
     assert!(db.search("Moskvoretsky", 10).contains(&idx));

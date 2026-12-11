@@ -4,7 +4,9 @@
 use glam::{DQuat, DVec3};
 use sim_core::{CameraMount, SimInstant, VehicleState};
 use sim_geo::{BodyEllipsoid, Geodetic, LocalFrame, egm96_undulation_m};
-use sim_scenery::{AirportDatabase, CatalogVerticalDatum, LandingRunwayGeometry};
+use sim_scenery::{
+    CatalogVerticalDatum, LandingRunwayGeometry, builtin_airport_database, position_to_geodetic,
+};
 
 use crate::{
     DEFAULT_FAR_CLIP_M, DEFAULT_NEAR_CLIP_M, build_conformal_overlay,
@@ -18,9 +20,11 @@ fn pose_over_runway(
     pitch_deg: f64,
     roll_deg: f64,
 ) -> (VehicleState, f64) {
-    let thr_ecef = BodyEllipsoid::WGS84.geodetic_to_fixed(&rwy.threshold);
-    let far_ecef = BodyEllipsoid::WGS84.geodetic_to_fixed(&rwy.far_end);
-    let local = LocalFrame::at(&rwy.threshold);
+    let thr_geo = position_to_geodetic(rwy.threshold);
+    let far_geo = position_to_geodetic(rwy.far_end);
+    let thr_ecef = BodyEllipsoid::WGS84.geodetic_to_fixed(&thr_geo);
+    let far_ecef = BodyEllipsoid::WGS84.geodetic_to_fixed(&far_geo);
+    let local = LocalFrame::at(&thr_geo);
     let chord = far_ecef - thr_ecef;
     let fwd = (chord - local.up() * chord.dot(local.up())).normalize();
     let pos_ecef = thr_ecef + fwd * along_m + local.up() * agl_m;
@@ -51,10 +55,10 @@ fn build_overflight_mesh(
     maplibre::overlay::OverlayMesh,
     Vec<maplibre::overlay::DepthProbe>,
 ) {
-    let db = AirportDatabase::builtin();
+    let db = builtin_airport_database();
     let (_, rec) = db.by_code(code).expect("airport exists");
     let rwy = rec
-        .landing_runway(designator, CatalogVerticalDatum::OrthometricMslEgm96)
+        .landing_runway(designator, CatalogVerticalDatum::OrthometricMslEgm96.into())
         .expect("runway exists");
     let frustum = symmetric_frustum(
         45.0_f64.to_radians(),

@@ -1,8 +1,8 @@
 //! The plan on the EFB map: the flight plan and its progress, what a host draws over it,
 //! the basemap under it, and where its fixes fall on each view, for labels and picking.
 
+use flightdeck_map::route_editor::{RouteLegHit, nearest_route_leg_hit};
 use serde_json::json;
-use sim_flightdeck::route_editor::{RouteLegHit, nearest_route_leg_hit};
 
 use super::airports::AirportOverlayState;
 use super::plan_style::{OUTLINES_SOURCE, SATELLITE_LAYER, TRACKS_SOURCE};

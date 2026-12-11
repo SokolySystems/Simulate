@@ -11,7 +11,7 @@ use sim_maplibre::{
     build_chart_symbology_scaled,
 };
 use sim_scenario::{OperatorViewportMode, ScenarioProfile};
-use sim_scenery::{AerodromeId, LandingRunwayGeometry};
+use sim_scenery::{AerodromeId, AirportSceneryExt, LandingRunwayGeometry};
 
 use super::{AIRPORT_SURFACE_MAP, MapFrameInput, MapLibreRig};
 use crate::error::AppSimError;

@@ -13,7 +13,7 @@ use sim_core::ControlInputs;
 use sim_geo::{BodyEllipsoid, Geodetic, LocalFrame, ecef_to_geodetic, geodetic_to_ecef};
 use sim_maplibre::AtmosphereQuality;
 use sim_scenario::{OperatorViewportMode, SimTimeScale};
-use sim_scenery::{AirportDatabase, CatalogVerticalDatum};
+use sim_scenery::CatalogVerticalDatum;
 
 use super::grid::{settle_scenery_and_draw_rgba, stitch_2x2_grid};
 use super::sun_relative_to_camera;
@@ -51,14 +51,16 @@ pub(super) fn render_kewr_imc_breakout(
     h: &mut VerifyHarness,
     dir: &Path,
 ) -> Result<(), AppSimError> {
-    let (idx, rec) =
-        AirportDatabase::builtin()
-            .by_code("KEWR")
-            .ok_or_else(|| AppSimError::Screenshot {
-                detail: "KEWR not found in AirportDatabase".to_owned(),
-            })?;
+    let (idx, rec) = sim_scenery::builtin_airport_database()
+        .by_code("KEWR")
+        .ok_or_else(|| AppSimError::Screenshot {
+            detail: "KEWR not found in AirportDatabase".to_owned(),
+        })?;
     h.rig.supervisor_mut().set_free_airport(idx, 0);
-    let graph = rec.to_flightbag_graph(CatalogVerticalDatum::OrthometricMslEgm96);
+    let graph = sim_scenery::AirportSceneryExt::to_flightbag_graph(
+        rec,
+        CatalogVerticalDatum::OrthometricMslEgm96,
+    );
     let end = graph
         .runway_ends
         .first()

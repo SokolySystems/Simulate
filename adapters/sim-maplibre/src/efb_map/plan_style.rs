@@ -3,10 +3,10 @@
 //! colours, flown tracks and their marks over the legs they follow, and the plan's fixes
 //! on top.
 
+use flightdeck_map::navdata::style_layers::build_aero_nav_style_layers;
+use flightdeck_map::{DisplayMetrics, compute_map_symbology_scale};
 use maplibre::style::{Style, source::Source};
 use serde_json::{Value, json};
-use sim_flightdeck::navdata::style_layers::build_aero_nav_style_layers;
-use sim_flightdeck::{DisplayMetrics, compute_map_symbology_scale};
 
 use crate::{MapAdapterError, SceneryEndpoints};
 
@@ -14,7 +14,7 @@ use crate::{MapAdapterError, SceneryEndpoints};
 pub(super) const SATELLITE_SOURCE: &str = "efb-satellite";
 /// Raster layer of the satellite basemap, hidden unless chosen.
 pub(super) const SATELLITE_LAYER: &str = "efb-satellite-layer";
-/// GeoJSON source of the shared `sim-flightdeck` airport/navaid symbols and IAC runways.
+/// GeoJSON source of the shared `flightdeck-map` airport/navaid symbols and IAC runways.
 pub(super) const AERO_POINTS_SOURCE: &str = "efb-aero-points";
 /// GeoJSON source of the plan's legs and fixes.
 pub(super) const ROUTE_SOURCE: &str = "efb-route";

@@ -1,0 +1,360 @@
+#ifndef FLIGHTDECK_FFI_H
+#define FLIGHTDECK_FFI_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct FlightDeckSession FlightDeckSession;
+
+typedef struct FlightDeckByteBuffer {
+    uint8_t *ptr;
+    size_t len;
+    size_t cap;
+} FlightDeckByteBuffer;
+
+typedef struct FlightDeckBodyInfo {
+    uint8_t body_code;
+    double render_radius_m;
+    double highest_ground_m;
+    double lowest_ground_m;
+    double semi_major_m;
+    double semi_minor_m;
+    double surface_gravity_mps2;
+    bool has_atmosphere;
+    bool is_earth_wgs84;
+} FlightDeckBodyInfo;
+
+typedef struct FlightDeckSkyState {
+    bool has_sun;
+    double sun_fixed_x;
+    double sun_fixed_y;
+    double sun_fixed_z;
+    double sun_angular_radius_deg;
+    bool has_moon;
+    double moon_fixed_x;
+    double moon_fixed_y;
+    double moon_fixed_z;
+    double moon_angular_radius_deg;
+    float night_brightness;
+    bool atmosphere;
+    bool stars_updated;
+    uint32_t star_count;
+} FlightDeckSkyState;
+
+typedef struct FlightDeckKmlStatus {
+    bool has_track;
+    bool paused;
+    float speed_multiplier;
+    double elapsed_s;
+    double duration_s;
+    uint32_t point_count;
+} FlightDeckKmlStatus;
+
+typedef struct FlightDeckSpriteImage {
+    uint32_t width;
+    uint32_t height;
+    float pixel_ratio;
+    float anchor_x;
+    float anchor_y;
+    FlightDeckByteBuffer buffer;
+} FlightDeckSpriteImage;
+
+FlightDeckSession *flightdeck_session_new_on(uint8_t body_code);
+void flightdeck_session_free(FlightDeckSession *session);
+
+bool flightdeck_session_set_body(FlightDeckSession *session, uint8_t body_code, uint64_t now_ms);
+FlightDeckBodyInfo flightdeck_session_body_info(const FlightDeckSession *session);
+
+bool flightdeck_session_set_source_mode(FlightDeckSession *session, uint8_t mode_code);
+void flightdeck_session_set_crown_turn(FlightDeckSession *session, float turn);
+void flightdeck_session_set_head_pose(
+    FlightDeckSession *session,
+    float yaw_rad,
+    float pitch_rad,
+    float roll_rad
+);
+void flightdeck_session_set_hud_fov(FlightDeckSession *session, float vertical_fov_rad);
+void flightdeck_session_set_camera_view(
+    FlightDeckSession *session,
+    bool active,
+    double latitude_deg,
+    double longitude_deg,
+    double altitude_datum_m,
+    double true_heading_deg,
+    double pitch_deg,
+    double roll_deg,
+    bool has_dem,
+    double dem_datum_m
+);
+FlightDeckByteBuffer flightdeck_session_emit_hud(FlightDeckSession *session, float width, float height);
+FlightDeckByteBuffer flightdeck_session_runways_geojson(
+    const FlightDeckSession *session,
+    double center_lat_deg,
+    double center_lon_deg,
+    double radius_km
+);
+void flightdeck_session_set_flight_plan_route(
+    FlightDeckSession *session,
+    const uint8_t *route_utf8,
+    size_t route_len
+);
+FlightDeckByteBuffer flightdeck_session_lookup_airport_json(
+    const FlightDeckSession *session,
+    const uint8_t *code_utf8,
+    size_t code_len
+);
+void flightdeck_session_set_designated_track(
+    FlightDeckSession *session,
+    bool has_track,
+    uint64_t track_id
+);
+
+FlightDeckSkyState flightdeck_session_evaluate_sky(
+    FlightDeckSession *session,
+    double utc_unix_s,
+    double fallback_lat_deg,
+    double fallback_lon_deg,
+    double fallback_alt_datum_m
+);
+const float *flightdeck_session_stars_f32(const FlightDeckSession *session, uint32_t *out_star_count);
+
+FlightDeckByteBuffer flightdeck_session_ingest_connext(
+    FlightDeckSession *session,
+    const uint8_t *bytes,
+    size_t len,
+    uint64_t now_ms
+);
+FlightDeckByteBuffer flightdeck_session_tick_connext(FlightDeckSession *session, uint64_t now_ms);
+
+void flightdeck_session_ingest_gdl90(
+    FlightDeckSession *session,
+    const uint8_t *bytes,
+    size_t len,
+    uint64_t now_ms
+);
+void flightdeck_session_reset_connext(FlightDeckSession *session);
+void flightdeck_session_configure_connext_auth(
+    FlightDeckSession *session,
+    uint32_t key_slot,
+    const uint8_t *seed_ptr,
+    size_t seed_len,
+    const uint8_t *blob_ptr,
+    size_t blob_len
+);
+FlightDeckByteBuffer flightdeck_session_request_panel_fpl(const FlightDeckSession *session);
+FlightDeckByteBuffer flightdeck_session_write_panel_fpl_json(
+    FlightDeckSession *session,
+    const uint8_t *json_utf8,
+    size_t json_len
+);
+uint32_t flightdeck_session_ingest_internet_adsb_json(
+    FlightDeckSession *session,
+    const uint8_t *bytes,
+    size_t len,
+    uint64_t now_ms
+);
+void flightdeck_session_set_ownship_filter(
+    FlightDeckSession *session,
+    bool omit_ownship,
+    const uint8_t *query_utf8,
+    size_t query_len
+);
+FlightDeckByteBuffer flightdeck_session_panel_surveillance_json(const FlightDeckSession *session);
+uint16_t flightdeck_discovery_beacon_port(void);
+bool flightdeck_session_ingest_discovery_beacon(
+    FlightDeckSession *session,
+    const uint8_t *bytes,
+    size_t len,
+    const uint8_t *sender_utf8,
+    size_t sender_len,
+    uint64_t now_ms
+);
+FlightDeckByteBuffer flightdeck_session_discovered_panels_json(
+    FlightDeckSession *session,
+    uint64_t now_ms
+);
+void flightdeck_session_clear_discovered_panels(FlightDeckSession *session);
+uint16_t flightdeck_xplane_udp_port(void);
+uint32_t flightdeck_session_ingest_xplane_udp(
+    FlightDeckSession *session,
+    const uint8_t *bytes,
+    size_t len,
+    uint64_t now_ms
+);
+size_t flightdeck_route_optimal_insertion_index(
+    const double *lats_ptr,
+    const double *lons_ptr,
+    size_t count,
+    size_t active_index,
+    double new_lat_deg,
+    double new_lon_deg,
+    bool is_airport,
+    double planet_radius_m
+);
+
+void flightdeck_session_set_attitude_fusion_mode(FlightDeckSession *session, uint8_t mode_code);
+void flightdeck_session_set_allow_device_gnss(FlightDeckSession *session, bool allow);
+void flightdeck_session_ingest_device_imu(
+    FlightDeckSession *session,
+    double gx_rps,
+    double gy_rps,
+    double gz_rps,
+    double fx_g,
+    double fy_g,
+    double fz_g,
+    bool has_mag_hdg,
+    double mag_hdg_deg,
+    uint64_t now_ms
+);
+void flightdeck_session_ingest_device_gnss(
+    FlightDeckSession *session,
+    double lat_deg,
+    double lon_deg,
+    double alt_msl_m,
+    bool has_pa_ft,
+    double pa_ft,
+    bool has_gs_kt,
+    double gs_kt,
+    bool has_trk_deg,
+    double trk_deg,
+    bool has_vsi_fpm,
+    double vsi_fpm,
+    uint64_t now_ms
+);
+bool flightdeck_session_cage_attitude_zero(FlightDeckSession *session);
+void flightdeck_session_reset_attitude_cage(FlightDeckSession *session);
+
+bool flightdeck_session_load_kml(
+    FlightDeckSession *session,
+    const uint8_t *bytes,
+    size_t len,
+    uint64_t now_ms
+);
+void flightdeck_session_clear_kml(FlightDeckSession *session);
+void flightdeck_session_set_kml_playback(
+    FlightDeckSession *session,
+    bool paused,
+    float speed_multiplier,
+    uint64_t now_ms
+);
+void flightdeck_session_seek_kml(
+    FlightDeckSession *session,
+    double fraction,
+    uint64_t now_ms
+);
+FlightDeckKmlStatus flightdeck_session_kml_status(const FlightDeckSession *session);
+FlightDeckByteBuffer flightdeck_session_kml_track_json(const FlightDeckSession *session);
+
+FlightDeckByteBuffer flightdeck_session_render_frame(FlightDeckSession *session, uint64_t now_ms);
+FlightDeckByteBuffer flightdeck_session_render_pad_frame(FlightDeckSession *session, uint64_t now_ms);
+FlightDeckByteBuffer flightdeck_verified_glyph_pack(void);
+void flightdeck_byte_buffer_free(FlightDeckByteBuffer buf);
+
+bool flightdeck_session_load_navdata_simwpt(
+    FlightDeckSession *session,
+    const uint8_t *bytes,
+    size_t len,
+    const uint8_t *airac_utf8,
+    size_t airac_len,
+    const uint8_t *eff_date_utf8,
+    size_t eff_date_len,
+    double effective_from_utc_s,
+    double effective_until_utc_s
+);
+uint32_t flightdeck_session_supplement_navdata_simwpt2(
+    FlightDeckSession *session,
+    const uint8_t *bytes,
+    size_t len
+);
+void flightdeck_session_clear_navdata(FlightDeckSession *session);
+void flightdeck_session_set_navdata_clock(
+    FlightDeckSession *session,
+    bool has_override,
+    double utc_s
+);
+FlightDeckByteBuffer flightdeck_session_aero_points_geojson(
+    const FlightDeckSession *session,
+    double min_lat_deg,
+    double min_lon_deg,
+    double max_lat_deg,
+    double max_lon_deg,
+    double zoom,
+    uint32_t category_mask,
+    uint8_t chart_style_code,
+    bool opaque_paper_chart,
+    double now_utc_s
+);
+FlightDeckByteBuffer flightdeck_session_pick_nav_point_json(
+    const FlightDeckSession *session,
+    double lat_deg,
+    double lon_deg,
+    double max_radius_m,
+    double zoom,
+    uint32_t category_mask,
+    double now_utc_s
+);
+FlightDeckByteBuffer flightdeck_session_search_nav_points_json(
+    const FlightDeckSession *session,
+    const uint8_t *query_utf8,
+    size_t query_len,
+    bool has_near,
+    double near_lat_deg,
+    double near_lon_deg,
+    uint32_t limit,
+    double now_utc_s
+);
+typedef struct {
+    float adaptive_scale;
+    float ownship_icon_scale;
+    float traffic_icon_z4;
+    float traffic_icon_z8;
+    float traffic_icon_z12;
+    float traffic_label_scale;
+    float traffic_label_offset_above;
+    float traffic_label_offset_below;
+    float aero_icon_z4;
+    float aero_icon_z7;
+    float aero_icon_z10;
+    float aero_icon_z13;
+    float aero_label_scale;
+    float aero_label_offset_y;
+    float route_core_width;
+    float route_casing_width;
+    float declutter_cell_scale;
+} FlightDeckMapSymbologyScale;
+
+FlightDeckMapSymbologyScale flightdeck_compute_map_symbology_scale(
+    float viewport_width_pt,
+    float viewport_height_pt,
+    float pixels_per_inch,
+    float backing_scale,
+    float viewing_distance_mm,
+    float user_scale
+);
+
+FlightDeckSpriteImage flightdeck_render_aero_sprite_rgba(
+    const uint8_t *spec_utf8,
+    size_t spec_len,
+    float pixel_ratio
+);
+
+FlightDeckByteBuffer flightdeck_aero_style_layers_json(
+    uint8_t kind,
+    const uint8_t *source_name_utf8,
+    size_t source_name_len,
+    const uint8_t *source_layer_utf8,
+    size_t source_layer_len,
+    bool on_paper_chart,
+    FlightDeckMapSymbologyScale scale
+);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* FLIGHTDECK_FFI_H */

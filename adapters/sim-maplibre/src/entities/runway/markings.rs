@@ -2,7 +2,7 @@
 //! bars, and extended approach lead-in dashes for SVS / XVS conformal runways.
 
 use maplibre::overlay::OverlayMesh;
-use sim_scenery::LandingRunwayGeometry;
+use sim_scenery::{LandingRunwayGeometry, position_to_geodetic};
 
 use super::{
     CHORD_DEPTH_CLEARANCE_M, StationProjection, StripAxis, VISUAL_LIFT_M,
@@ -472,10 +472,12 @@ pub(super) fn append_extended_lead_in(
     rwy: &LandingRunwayGeometry,
 ) {
     let render_body = stamp.render_body;
-    let origin_globe = sea_globe(render_body, &rwy.pavement_start);
-    let far_globe = sea_globe(render_body, &rwy.far_end);
-    let [east, north, up] =
-        sphere_enu_basis(rwy.pavement_start.lat_deg(), rwy.pavement_start.lon_deg());
+    let origin_globe = sea_globe(render_body, &position_to_geodetic(rwy.pavement_start));
+    let far_globe = sea_globe(render_body, &position_to_geodetic(rwy.far_end));
+    let [east, north, up] = sphere_enu_basis(
+        rwy.pavement_start.latitude_deg,
+        rwy.pavement_start.longitude_deg,
+    );
     let chord = far_globe - origin_globe;
     let fwd = (chord - up * chord.dot(up))
         .try_normalize()

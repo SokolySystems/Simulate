@@ -235,12 +235,13 @@ impl SupervisorRig {
     ) -> Option<LandingRunwayGeometry> {
         let rwy = self.active_runway(profile)?;
         if let Some(record) = self.active_airport_record(profile)
-            && let Some(landing) = record.landing_runway(rwy.designator.as_str(), self.datum)
+            && let Some(landing) = record.landing_runway(rwy.designator.as_str(), self.datum.into())
         {
             return Some(landing);
         }
         Some(LandingRunwayGeometry::from_runway_end_spec_in_datum(
-            rwy, self.datum,
+            rwy,
+            self.datum.into(),
         ))
     }
 

@@ -61,7 +61,7 @@ fn catalog_source_restores_the_synthetic_regional_ground() {
 
 #[test]
 fn every_charted_runway_has_its_charted_ground_in_either_datum() {
-    let db = sim_scenery::AirportDatabase::builtin();
+    let db = sim_scenery::builtin_airport_database();
     let (_, egll) = db.by_code("EGLL").unwrap();
     let end = &egll.runways[0].ends[0];
     let threshold = Geodetic::from_degrees(end.lat_deg, end.lon_deg, 0.0);

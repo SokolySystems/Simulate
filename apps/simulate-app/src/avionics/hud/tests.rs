@@ -1,5 +1,6 @@
 use super::*;
 mod conformal_alignment;
+mod planetary;
 use crate::camera_view::{pilot_eye_mount, scenario_camera};
 use flightbag::AuthoritySource;
 use sim_core::{CameraPoseEcef, SimInstant};
@@ -7,11 +8,12 @@ use sim_indicate::{
     DisplayAxes, FeedConfig, FlightSample, SourceMonitor, StateFeed, VectorHudPanel,
 };
 use sim_maplibre::{
-    DEFAULT_FAR_CLIP_M, DEFAULT_NEAR_CLIP_M, LUNAR_RENDER_BODY, MARS_RENDER_BODY,
-    conformal_stamp_from_pose_on, project_geodetic_to_screen, symmetric_frustum,
+    DEFAULT_FAR_CLIP_M, DEFAULT_NEAR_CLIP_M, LUNAR_RENDER_BODY, conformal_stamp_from_pose_on,
+    project_geodetic_to_screen, symmetric_frustum,
 };
 use sim_scenery::{
-    AerodromeId, AirportDatabase, CompactCode, OsmAerodromeDiagram, RunwaySurfaceKind,
+    AerodromeId, CompactCode, OsmAerodromeDiagram, RunwaySurfaceKind, builtin_airport_database,
+    position_to_geodetic,
 };
 
 #[test]
@@ -143,12 +145,13 @@ fn polar_hud_runway_course_aligns_across_south_pole() {
 
 #[test]
 fn faa_sloped_and_displaced_runway_carries_exact_far_end_drop() {
-    let (_, a47n) = AirportDatabase::builtin().by_code("47N").expect("47N");
+    let (_, a47n) = builtin_airport_database().by_code("47N").expect("47N");
     let datum = CatalogVerticalDatum::OrthometricMslEgm96;
-    let rwy = a47n.landing_runway("07", datum).expect("RWY 07");
+    let rwy = a47n.landing_runway("07", datum.into()).expect("RWY 07");
+    let thr = position_to_geodetic(rwy.threshold);
     let eye = Geodetic {
-        height_m: rwy.threshold.height_m + 1.4,
-        ..rwy.threshold
+        height_m: thr.height_m + 1.4,
+        ..thr
     };
     let hud = hud_runway(
         BodyEllipsoid::WGS84.geodetic_to_fixed(&eye),
@@ -170,8 +173,8 @@ fn hud_runway_aligns_subpixel_with_maplibre_globe_under_banked_approach() {
     let datum = CatalogVerticalDatum::OrthometricMslEgm96;
     let surface = ConformalSurface::earth_globe();
     for (code, desig) in [("47N", "07"), ("N51", "04"), ("KEWR", "22L")] {
-        let (_, rec) = AirportDatabase::builtin().by_code(code).expect(code);
-        let rwy = rec.landing_runway(desig, datum).expect(desig);
+        let (_, rec) = builtin_airport_database().by_code(code).expect(code);
+        let rwy = rec.landing_runway(desig, datum.into()).expect(desig);
         for range_m in [280.0_f64, 950.0, 5_556.0] {
             assert_banked_sphere_alignment(code, desig, surface, Some(datum), &rwy, range_m);
         }
@@ -203,9 +206,10 @@ fn lunar_hud_runway_aligns_on_moon_without_wgs84_or_egm96_leakage() {
 
     // Passing an Earth EGM96 datum on MOON_IAU must be ignored (0.0 m undulation), and
     // since MOON_IAU has flattening == 0.0, sphere and ellipsoid projections match exactly.
-    let thr_local = LocalFrame::at(&rwy.threshold);
+    let thr_geo = position_to_geodetic(rwy.threshold);
+    let thr_local = LocalFrame::at(&thr_geo);
     let eye_fixed =
-        moon.geodetic_to_fixed(&rwy.threshold) - thr_local.north() * 600.0 + thr_local.up() * 45.0;
+        moon.geodetic_to_fixed(&thr_geo) - thr_local.north() * 600.0 + thr_local.up() * 45.0;
     let clean = hud_runway(eye_fixed, sphere_surface, None, &rwy);
     let with_earth_datum = hud_runway(
         eye_fixed,
@@ -225,46 +229,7 @@ fn lunar_hud_runway_aligns_on_moon_without_wgs84_or_egm96_leakage() {
     );
 }
 
-#[test]
-fn martian_hud_runway_aligns_on_both_mars_sphere_and_oblate_mars_ellipsoid() {
-    let mars = BodyEllipsoid::MARS_IAU;
-    // Jezero Crater sits at ~-2,550 m below the Martian datum, with 1.19% equatorial N/M
-    // oblateness (nearly 2x Earth's). Both rendering surfaces must align sub-pixel, while
-    // differing by ~10+ m at 3 NM as required by their distinct geometries.
-    let rwy = planetary_strip(
-        mars,
-        18.4446,
-        77.4509,
-        -2_550.0,
-        55.0_f64.to_radians(),
-        1_800.0,
-    );
-    let sphere_surface = ConformalSurface::GlobeSphere {
-        physics: mars,
-        render_body: MARS_RENDER_BODY,
-    };
-    let ellip_surface = ConformalSurface::ellipsoid(mars);
-
-    for range_m in [280.0_f64, 950.0, 5_556.0] {
-        assert_banked_sphere_alignment("MARS", "06", sphere_surface, None, &rwy, range_m);
-        assert_banked_ellipsoid_alignment("MARS", "06", ellip_surface, &rwy, range_m);
-    }
-
-    let thr_local = LocalFrame::at(&rwy.threshold);
-    let (sb, cb) = rwy.true_bearing_rad.sin_cos();
-    let eye_fixed = mars.geodetic_to_fixed(&rwy.threshold)
-        - (thr_local.north() * cb + thr_local.east() * sb) * 5_556.0
-        + thr_local.up() * 300.0;
-    let on_sphere = hud_runway(eye_fixed, sphere_surface, None, &rwy);
-    let on_ellip = hud_runway(eye_fixed, ellip_surface, None, &rwy);
-    let lateral_diff_m = (on_sphere.threshold_m[1] - on_ellip.threshold_m[1]).abs();
-    assert!(
-        lateral_diff_m > 10.0,
-        "Mars 1.19% oblateness must separate sphere vs ellipsoid by >10 m at 3 NM (got {lateral_diff_m:.2} m)"
-    );
-}
-
-fn planetary_strip(
+pub(super) fn planetary_strip(
     body: BodyEllipsoid,
     lat_deg: f64,
     lon_deg: f64,
@@ -284,9 +249,13 @@ fn planetary_strip(
     far_end.height_m = elev_m - 3.5;
     LandingRunwayGeometry {
         designator: CompactCode::parse("06").expect("designator"),
-        pavement_start: start,
-        threshold,
-        far_end,
+        pavement_start: world::GeodeticPosition::wgs84(
+            start.lat_deg(),
+            start.lon_deg(),
+            start_elev_m,
+        ),
+        threshold: world::GeodeticPosition::wgs84(threshold.lat_deg(), threshold.lon_deg(), elev_m),
+        far_end: world::GeodeticPosition::wgs84(far_end.lat_deg(), far_end.lon_deg(), elev_m - 3.5),
         full_length_m: length_m + 120.0,
         displaced_threshold_m: 120.0,
         reciprocal_displaced_m: 90.0,
@@ -316,10 +285,11 @@ fn build_banked_camera_on_body(
     rwy: &LandingRunwayGeometry,
     range_m: f64,
 ) -> sim_render::Camera {
-    let thr_local = LocalFrame::at(&rwy.threshold);
+    let thr_geo = position_to_geodetic(rwy.threshold);
+    let thr_local = LocalFrame::at(&thr_geo);
     let (sb, cb) = rwy.true_bearing_rad.sin_cos();
     let along_fixed = thr_local.north() * cb + thr_local.east() * sb;
-    let pos_fixed = body.geodetic_to_fixed(&rwy.threshold) - along_fixed * range_m
+    let pos_fixed = body.geodetic_to_fixed(&thr_geo) - along_fixed * range_m
         + thr_local.up() * (range_m * rwy.glidepath_rad.tan());
     let pos_geo = body.fixed_to_geodetic(pos_fixed);
     let pos_local = LocalFrame::at(&pos_geo);
@@ -376,7 +346,7 @@ fn sphere_stamp(
     .expect("stamp")
 }
 
-fn assert_banked_sphere_alignment(
+pub(super) fn assert_banked_sphere_alignment(
     code: &str,
     desig: &str,
     surface: ConformalSurface,
@@ -396,9 +366,13 @@ fn assert_banked_sphere_alignment(
     );
     let fy = 720.0 / (cam.fov_y_rad * 0.5).tan();
     for (name, geo, a_m) in [
-        ("pavement_start", &rwy.pavement_start, -hud.pre_threshold_m),
-        ("threshold", &rwy.threshold, 0.0_f32),
-        ("far_end", &rwy.far_end, hud.length_m),
+        (
+            "pavement_start",
+            position_to_geodetic(rwy.pavement_start),
+            -hud.pre_threshold_m,
+        ),
+        ("threshold", position_to_geodetic(rwy.threshold), 0.0_f32),
+        ("far_end", position_to_geodetic(rwy.far_end), hud.length_m),
     ] {
         let hud_ned = DVec3::new(
             f64::from(hud.threshold_m[0] + cc * a_m),
@@ -408,8 +382,8 @@ fn assert_banked_sphere_alignment(
         let v_gl = cam_to_ned.transpose() * hud_ned;
         let maybe_otw = project_geodetic_to_screen(
             &stamp,
-            geo,
-            undulation_for_surface(surface, datum, geo),
+            &geo,
+            undulation_for_surface(surface, datum, &geo),
             [2560, 1440],
         );
         if a_m >= 0.0 {
@@ -433,7 +407,7 @@ fn assert_banked_sphere_alignment(
     }
 }
 
-fn assert_banked_ellipsoid_alignment(
+pub(super) fn assert_banked_ellipsoid_alignment(
     code: &str,
     desig: &str,
     surface: ConformalSurface,
@@ -452,9 +426,13 @@ fn assert_banked_ellipsoid_alignment(
     let fixed_to_cam = DMat3::from_quat(cam.pose.orientation.inverse());
     let fy = 720.0 / (cam.fov_y_rad * 0.5).tan();
     for (name, geo, a_m) in [
-        ("pavement_start", &rwy.pavement_start, -hud.pre_threshold_m),
-        ("threshold", &rwy.threshold, 0.0_f32),
-        ("far_end", &rwy.far_end, hud.length_m),
+        (
+            "pavement_start",
+            position_to_geodetic(rwy.pavement_start),
+            -hud.pre_threshold_m,
+        ),
+        ("threshold", position_to_geodetic(rwy.threshold), 0.0_f32),
+        ("far_end", position_to_geodetic(rwy.far_end), hud.length_m),
     ] {
         let hud_ned = DVec3::new(
             f64::from(hud.threshold_m[0] + cc * a_m),
@@ -462,7 +440,7 @@ fn assert_banked_ellipsoid_alignment(
             f64::from(hud.threshold_m[2] + slope * a_m),
         );
         let v_hud = cam_to_ned.transpose() * hud_ned;
-        let v_mesh = fixed_to_cam * (physics.geodetic_to_fixed(geo) - cam.pose.position_ecef);
+        let v_mesh = fixed_to_cam * (physics.geodetic_to_fixed(&geo) - cam.pose.position_ecef);
         if -v_mesh.z <= DEFAULT_NEAR_CLIP_M {
             assert!(-v_hud.z <= DEFAULT_NEAR_CLIP_M);
             continue;

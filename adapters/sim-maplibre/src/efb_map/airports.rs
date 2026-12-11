@@ -1,8 +1,14 @@
 //! Shared FAA / ForeFlight airport symbology and sprite rendering for [`super::EfbMapSurface`],
-//! reusing `sim_flightdeck::navdata` identically across iPad EFB, desktop, and Web/WASM.
+//! reusing `flightdeck_map::navdata` identically across iPad EFB, desktop, and Web/WASM.
 
 use std::sync::Arc;
 
+use flightdeck_map::navdata::builtin_airports::{
+    PickedAirport, builtin_airports_viewport_geojson, pick_nearest_builtin_airport,
+};
+use flightdeck_map::navdata::symbology::AeroChartStyle;
+use flightdeck_map::render_aero_sprite_rgba;
+use flightdeck_map::route_editor::great_circle_distance_m;
 use maplibre::{
     headless::map::HeadlessMap,
     io::source_client::{
@@ -11,12 +17,6 @@ use maplibre::{
     },
     style::StyleImage,
 };
-use sim_flightdeck::navdata::builtin_airports::{
-    PickedAirport, builtin_airports_viewport_geojson, pick_nearest_builtin_airport,
-};
-use sim_flightdeck::navdata::symbology::AeroChartStyle;
-use sim_flightdeck::render_aero_sprite_rgba;
-use sim_flightdeck::route_editor::great_circle_distance_m;
 use sim_scenery::AirportRecord;
 
 use super::plan_style::AERO_POINTS_SOURCE;
@@ -29,7 +29,7 @@ struct AeroSpriteProvider;
 
 impl StyleImageProvider for AeroSpriteProvider {
     fn generation(&self) -> String {
-        "sim-flightdeck-aero-v1".to_owned()
+        "flightdeck-map-aero-v1".to_owned()
     }
 
     fn provide(&self, request: ImageRequest) -> ProvideFuture<'_> {
@@ -51,7 +51,7 @@ impl StyleImageProvider for AeroSpriteProvider {
     }
 }
 
-/// Registers the `"aero"` `sim-flightdeck` vector sprite provider on `map`.
+/// Registers the `"aero"` `flightdeck-map` vector sprite provider on `map`.
 pub(super) fn register_aero_sprite_provider(map: &HeadlessMap) {
     if let Some(providers) = map.image_providers() {
         providers.register("aero", Arc::new(AeroSpriteProvider));
@@ -76,7 +76,7 @@ impl EfbMapSurface {
         }
     }
 
-    /// Updates `AERO_POINTS_SOURCE` with zoom-decluttered `sim-flightdeck` airport symbols and
+    /// Updates `AERO_POINTS_SOURCE` with zoom-decluttered `flightdeck-map` airport symbols and
     /// IAC true runways for `mode`'s current viewport when the quantized query changes.
     pub(super) fn sync_airports_for_view(&mut self, mode: EfbDisplayMode, spec: &ChartCameraSpec) {
         let bbox = self.padded_viewport_bbox(mode, spec);

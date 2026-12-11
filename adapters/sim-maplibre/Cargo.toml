@@ -28,8 +28,8 @@ openusd = { workspace = true }
 openusd-schemas = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+flightdeck-map = { workspace = true }
 sim-core = { workspace = true }
-sim-flightdeck = { workspace = true }
 sim-geo = { workspace = true }
 sim-indicate = { workspace = true }
 sim-p38g = { workspace = true }

@@ -10,7 +10,9 @@ use sim_geo::{Geodetic, LocalFrame, ecef_to_geodetic, geodetic_to_ecef};
 use sim_maplibre::EfbDisplayMode;
 use sim_render::{OverlayQuad, ViewportRect};
 use sim_scenario::OperatorViewportMode;
-use sim_scenery::{AirportDatabase, AirportIdx, AirportRecord, CatalogVerticalDatum};
+use sim_scenery::{
+    AirportIdx, AirportRecord, AirportSceneryExt, CatalogVerticalDatum, builtin_airport_database,
+};
 
 use super::{SHOT_SIZE, VerifyHarness, poll_gpu};
 use crate::error::AppSimError;
@@ -51,7 +53,7 @@ fn render_n51_and_rwy07_svs_data_audit() -> Result<(), AppSimError> {
     render_47n_short_final_realism_pair(&mut h, &dir)?;
 
     // Verify CompactCorner mini-map collapse (`HIDE` -> `MAP` button, map quad hidden).
-    if let Some((idx, rec)) = AirportDatabase::builtin().by_code("N51") {
+    if let Some((idx, rec)) = builtin_airport_database().by_code("N51") {
         select_airport_runway(&mut h, idx, rec, "04")?;
         let local = LocalFrame::at(&Geodetic::from_degrees(rec.lat_deg, rec.lon_deg, 0.0));
         let sun = (local.up() * 0.78 - local.north() * 0.35 - local.east() * 0.52).normalize();
@@ -76,7 +78,7 @@ fn render_47n_short_final_realism_pair(
     h: &mut VerifyHarness,
     dir: &Path,
 ) -> Result<(), AppSimError> {
-    let Some((idx, rec)) = AirportDatabase::builtin().by_code("47N") else {
+    let Some((idx, rec)) = builtin_airport_database().by_code("47N") else {
         return Ok(());
     };
     select_airport_runway(h, idx, rec, "07")?;
@@ -93,7 +95,7 @@ fn render_47n_short_final_realism_pair(
 }
 
 fn dump_nj_rwy07_candidates() {
-    let db = AirportDatabase::builtin();
+    let db = builtin_airport_database();
     tracing::info!("=== Airports near N51 (within ~0.6 deg) with RWY 07 or N* code ===");
     for rec in db.records() {
         let near = (rec.lat_deg - 40.58).abs() < 0.65 && (rec.lon_deg - (-74.74)).abs() < 0.85;
@@ -141,7 +143,7 @@ fn audit_airport_runway(
     slug: &str,
 ) -> Result<(), AppSimError> {
     let (idx, rec) =
-        AirportDatabase::builtin()
+        builtin_airport_database()
             .by_code(code)
             .ok_or_else(|| AppSimError::Screenshot {
                 detail: format!("missing {code} in AirportDatabase"),
@@ -232,7 +234,8 @@ fn dump_airport_record(code: &str, rec: &AirportRecord) {
 }
 
 fn dump_dem_profile(h: &VerifyHarness, rec: &AirportRecord, designator: &str) {
-    let Some(landing) = rec.landing_runway(designator, CatalogVerticalDatum::OrthometricMslEgm96)
+    let Some(landing) =
+        rec.landing_runway(designator, CatalogVerticalDatum::OrthometricMslEgm96.into())
     else {
         return;
     };
@@ -249,13 +252,13 @@ fn dump_dem_profile(h: &VerifyHarness, rec: &AirportRecord, designator: &str) {
         landing.true_bearing_rad.to_degrees(),
     );
     let a = geodetic_to_ecef(&Geodetic::from_degrees(
-        landing.pavement_start.lat_deg(),
-        landing.pavement_start.lon_deg(),
+        landing.pavement_start.latitude_deg,
+        landing.pavement_start.longitude_deg,
         0.0,
     ));
     let b = geodetic_to_ecef(&Geodetic::from_degrees(
-        landing.far_end.lat_deg(),
-        landing.far_end.lon_deg(),
+        landing.far_end.latitude_deg,
+        landing.far_end.longitude_deg,
         0.0,
     ));
     let surface = h.flight.world_surface();

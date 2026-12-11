@@ -5,13 +5,13 @@ use sim_core::{SimInstant, VehicleState, VirtualCameraPlacement};
 use sim_geo::{BodyEllipsoid, Geodetic, LocalFrame, UtcTime, egm96_undulation_m};
 use sim_maplibre::ViewSlotMask;
 use sim_scenario::{OperatorViewportMode, ScenarioProfile};
-use sim_scenery::{AerodromeId, AirportDatabase, CatalogVerticalDatum};
+use sim_scenery::{AerodromeId, AirportSceneryExt, CatalogVerticalDatum, builtin_airport_database};
 
 use super::SupervisorRig;
 use crate::camera_view::camera_from_virtual_spec_on;
 
 fn idx(code: &str) -> sim_scenery::AirportIdx {
-    AirportDatabase::builtin().by_code(code).unwrap().0
+    builtin_airport_database().by_code(code).unwrap().0
 }
 
 #[test]

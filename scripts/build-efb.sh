@@ -11,15 +11,15 @@ cd "$repo_root"
 
 case "$mode" in
     --xcframework)
-        "$repo_root/apps/flightdeck/build-xcframework.sh"
+        "$repo_root/flightdeck/build-xcframework.sh"
         ;;
     --swift-test)
-        "$repo_root/apps/flightdeck/build-xcframework.sh"
-        swift test --package-path "$repo_root/apps/flightdeck/swift/FlightDeckKit" "$@"
+        "$repo_root/flightdeck/build-xcframework.sh"
+        swift test --package-path "$repo_root/flightdeck/swift/FlightDeckKit" "$@"
         ;;
     --ipad)
-        "$repo_root/apps/flightdeck/build-xcframework.sh"
-        "$repo_root/apps/flightdeck/install-ipad.sh" "$@"
+        "$repo_root/flightdeck/build-xcframework.sh"
+        "$repo_root/flightdeck/install-ipad.sh" "$@"
         ;;
     *)
         echo "usage: $0 [--xcframework|--swift-test [swift-test-args]|--ipad [UDID...]]" >&2

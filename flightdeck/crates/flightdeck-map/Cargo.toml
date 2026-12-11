@@ -1,0 +1,24 @@
+[package]
+name = "flightdeck-map"
+description = "EFB aeronautical navdata symbology, SDF sprites, runway GeoJSON/markings, 3D airspace extrusion, terrain overlays, and route editing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+flightbag = { workspace = true }
+flightbag-airports = { workspace = true }
+flightbag-core = { workspace = true }
+flightdeck-link = { workspace = true }
+glam = { workspace = true }
+indicate-instrument-hud = { workspace = true }
+indicate-instrument-state = { workspace = true }
+libm = { workspace = true }
+serde_json = { workspace = true }
+world = { workspace = true }
+world-core = { workspace = true }
+world-notices = { workspace = true }

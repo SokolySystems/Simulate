@@ -1,0 +1,116 @@
+//! J2000 inertial-to-body-fixed transforms and UTC timestamps for celestial sky rendering.
+
+use std::f64::consts::FRAC_PI_2;
+
+use glam::{DQuat, DVec3};
+
+const J2000_UNIX_SECONDS: f64 = 946_728_000.0;
+const SECONDS_PER_DAY: f64 = 86_400.0;
+const DAYS_PER_CENTURY: f64 = 36_525.0;
+
+const LUNAR_TERMS: [[f64; 5]; 13] = [
+    [125.045, -0.052_992_1, -3.8787, 1.5419, 3.5610],
+    [250.089, -0.105_984_2, -0.1204, 0.0239, 0.1208],
+    [260.008, 13.012_000_9, 0.0700, -0.0278, -0.0642],
+    [176.625, 13.340_715_4, -0.0172, 0.0068, 0.0158],
+    [357.529, 0.985_600_3, 0.0, 0.0, 0.0252],
+    [311.589, 26.405_708_4, 0.0072, -0.0029, -0.0066],
+    [134.963, 13.064_993_0, 0.0, 0.0009, -0.0047],
+    [276.617, 0.328_714_6, 0.0, 0.0, -0.0046],
+    [34.226, 1.748_487_7, 0.0, 0.0, 0.0028],
+    [15.134, -0.158_976_3, -0.0052, 0.0008, 0.0052],
+    [119.743, 0.003_609_6, 0.0, 0.0, 0.0040],
+    [239.961, 0.164_357_3, 0.0, 0.0, 0.0019],
+    [25.053, 12.959_008_8, 0.0043, -0.0009, -0.0044],
+];
+
+/// A UTC instant as seconds since the Unix epoch.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub struct UtcTime {
+    unix_seconds: f64,
+}
+
+impl UtcTime {
+    /// An instant `unix_seconds` after 1970-01-01T00:00:00Z.
+    #[must_use]
+    pub fn from_unix_seconds(unix_seconds: f64) -> Self {
+        Self { unix_seconds }
+    }
+
+    /// Seconds since the Unix epoch.
+    #[must_use]
+    pub fn unix_seconds(&self) -> f64 {
+        self.unix_seconds
+    }
+}
+
+/// Rotation between J2000 inertial axes and a celestial body's body-fixed axes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InertialTransform {
+    j2000_to_fixed: DQuat,
+}
+
+impl InertialTransform {
+    /// The Moon's orientation at `utc`, from IAU 2009 pole and libration terms.
+    #[must_use]
+    pub fn moon_at(utc: UtcTime) -> Self {
+        let [right_ascension, declination, prime_meridian] = moon_orientation_rad(utc);
+        Self {
+            j2000_to_fixed: DQuat::from_rotation_z(-prime_meridian)
+                * DQuat::from_rotation_x(declination - FRAC_PI_2)
+                * DQuat::from_rotation_z(-(right_ascension + FRAC_PI_2)),
+        }
+    }
+
+    /// Mars's body-fixed orientation at `utc`, from IAU 2015 pole and prime meridian.
+    #[must_use]
+    pub fn mars_at(utc: UtcTime) -> Self {
+        let days = days_since_j2000(utc);
+        let centuries = days / DAYS_PER_CENTURY;
+        let ra = (317.681_43 - 0.1061 * centuries).to_radians();
+        let dec = (52.886_50 - 0.0609 * centuries).to_radians();
+        let pm = (176.630 + 350.891_982_26 * days)
+            .rem_euclid(360.0)
+            .to_radians();
+        Self {
+            j2000_to_fixed: DQuat::from_rotation_z(-pm)
+                * DQuat::from_rotation_x(dec - FRAC_PI_2)
+                * DQuat::from_rotation_z(-(ra + FRAC_PI_2)),
+        }
+    }
+
+    /// Expresses a J2000 vector in the body-fixed frame.
+    #[must_use]
+    pub fn j2000_to_fixed(&self, inertial: DVec3) -> DVec3 {
+        self.j2000_to_fixed * inertial
+    }
+
+    /// Rotation from body-fixed axes back into J2000 inertial axes.
+    #[must_use]
+    pub fn fixed_to_j2000_rotation(&self) -> DQuat {
+        self.j2000_to_fixed.inverse()
+    }
+}
+
+fn days_since_j2000(utc: UtcTime) -> f64 {
+    (utc.unix_seconds() - J2000_UNIX_SECONDS) / SECONDS_PER_DAY
+}
+
+fn moon_orientation_rad(utc: UtcTime) -> [f64; 3] {
+    let days = days_since_j2000(utc);
+    let centuries = days / DAYS_PER_CENTURY;
+    let mut right_ascension = 269.9949 + 0.0031 * centuries;
+    let mut declination = 66.5392 + 0.0130 * centuries;
+    let mut prime_meridian = 38.3213 + 13.176_358_15 * days - 1.4e-12 * days * days;
+    for [phase, rate, ra_sine, dec_cosine, pm_sine] in LUNAR_TERMS {
+        let (sine, cosine) = (phase + rate * days).to_radians().sin_cos();
+        right_ascension += ra_sine * sine;
+        declination += dec_cosine * cosine;
+        prime_meridian += pm_sine * sine;
+    }
+    [
+        right_ascension.to_radians(),
+        declination.to_radians(),
+        prime_meridian.to_radians(),
+    ]
+}

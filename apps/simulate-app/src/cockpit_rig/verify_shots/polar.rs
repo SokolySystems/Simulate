@@ -7,7 +7,7 @@ use sim_core::ControlInputs;
 use sim_maplibre::EfbDisplayMode;
 use sim_render::{OverlayQuad, ViewportRect};
 use sim_scenario::{OperatorViewportMode, SimTimeScale};
-use sim_scenery::{AerodromeId, AirportDatabase};
+use sim_scenery::AerodromeId;
 
 use super::{SHOT_SIZE, VerifyHarness, poll_gpu};
 use crate::error::AppSimError;
@@ -43,12 +43,11 @@ fn render_polar_nzsp_and_world_tab_verification_shots() -> Result<(), AppSimErro
 }
 
 fn render_nzsp_polar_efb_zoomout(h: &mut VerifyHarness, dir: &Path) -> Result<(), AppSimError> {
-    let (nzsp_idx, nzsp_rec) =
-        AirportDatabase::builtin()
-            .by_code("NZSP")
-            .ok_or_else(|| AppSimError::Screenshot {
-                detail: "missing NZSP in AirportDatabase".to_owned(),
-            })?;
+    let (nzsp_idx, nzsp_rec) = sim_scenery::builtin_airport_database()
+        .by_code("NZSP")
+        .ok_or_else(|| AppSimError::Screenshot {
+            detail: "missing NZSP in AirportDatabase".to_owned(),
+        })?;
     h.rig.supervisor_mut().set_free_airport(nzsp_idx, 0);
     h.flight
         .spawn_at_airport_record(nzsp_rec, 0, SpawnMode::Threshold)?;
@@ -67,12 +66,11 @@ fn render_nzsp_polar_efb_zoomout(h: &mut VerifyHarness, dir: &Path) -> Result<()
 }
 
 fn render_nzsp_shots(h: &mut VerifyHarness, dir: &Path) -> Result<(), AppSimError> {
-    let (nzsp_idx, nzsp_rec) =
-        AirportDatabase::builtin()
-            .by_code("NZSP")
-            .ok_or_else(|| AppSimError::Screenshot {
-                detail: "missing NZSP in AirportDatabase".to_owned(),
-            })?;
+    let (nzsp_idx, nzsp_rec) = sim_scenery::builtin_airport_database()
+        .by_code("NZSP")
+        .ok_or_else(|| AppSimError::Screenshot {
+            detail: "missing NZSP in AirportDatabase".to_owned(),
+        })?;
     h.rig.supervisor_mut().set_free_airport(nzsp_idx, 0);
     h.flight
         .spawn_at_airport_record(nzsp_rec, 0, SpawnMode::ShortFinal)?;
@@ -245,12 +243,11 @@ fn step_and_readback_composite(h: &mut VerifyHarness) -> Result<Vec<u8>, AppSimE
 }
 
 fn render_nzsp_world_tab(h: &mut VerifyHarness, dir: &Path) -> Result<(), AppSimError> {
-    let (nzsp_idx, nzsp_rec) =
-        AirportDatabase::builtin()
-            .by_code("NZSP")
-            .ok_or_else(|| AppSimError::Screenshot {
-                detail: "missing NZSP in AirportDatabase".to_owned(),
-            })?;
+    let (nzsp_idx, nzsp_rec) = sim_scenery::builtin_airport_database()
+        .by_code("NZSP")
+        .ok_or_else(|| AppSimError::Screenshot {
+            detail: "missing NZSP in AirportDatabase".to_owned(),
+        })?;
     h.rig.supervisor_mut().set_free_airport(nzsp_idx, 0);
     let status = h.menu_status();
     let v0 = HubView::build(&h.menu, &h.catalog, &status, SHOT_SIZE);

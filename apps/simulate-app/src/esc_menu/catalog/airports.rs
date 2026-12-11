@@ -3,8 +3,8 @@
 //! after them, and searches ranked by the database's own code and name index.
 
 use sim_scenery::{
-    AdHocAerodrome, AerodromeId, AirportDatabase, AirportIdx, AirportRecord, FrequencyRole,
-    OsmAerodromeDiagram, RunwayStrip,
+    AdHocAerodrome, AerodromeId, AirportIdx, AirportRecord, AirportSceneryExt, FrequencyRole,
+    OsmAerodromeDiagram, RunwayStrip, builtin_airport_database,
 };
 
 use super::{
@@ -16,11 +16,11 @@ const SEARCH_LIMIT: usize = 60;
 
 impl HubCatalog {
     /// The built-in vehicles and scenarios plus every airport of
-    /// [`AirportDatabase::builtin`] in record order (the OpenStreetMap-mapped `47N`,
+    /// [`sim_scenery::builtin_airport_database`] in record order (the OpenStreetMap-mapped `47N`,
     /// `KEWR` and `KDOV` as diagrams with their stands), then the corridor and Tranquility.
     #[must_use]
     pub fn with_global_airports() -> Self {
-        let database = AirportDatabase::builtin();
+        let database = builtin_airport_database();
         let diagrams: Vec<OsmAerodromeDiagram> = AerodromeId::ALL
             .into_iter()
             .filter_map(|id| OsmAerodromeDiagram::builtin(id).ok())
@@ -302,7 +302,7 @@ pub(super) fn ranked_matches(catalog: &HubCatalog, query: &str) -> Vec<usize> {
         specials.partition(|(_, a)| !upper.is_empty() && a.code.starts_with(&upper));
     let mut rows: Vec<usize> = by_code.into_iter().map(|(i, _)| i).collect();
     rows.extend(
-        AirportDatabase::builtin()
+        builtin_airport_database()
             .search(query, SEARCH_LIMIT)
             .into_iter()
             .filter_map(|idx| catalog.index_of_airport(idx)),

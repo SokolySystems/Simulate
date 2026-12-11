@@ -280,10 +280,13 @@ fn conformal_projection_and_xvs_mbd_block_snapshot_restore() {
 
 #[test]
 fn crowned_runway_conforms_to_onboard_dem_and_clears_grazing_facets() {
-    let db = sim_scenery::AirportDatabase::builtin();
+    let db = sim_scenery::builtin_airport_database();
     let (_, n51) = db.by_code("N51").expect("N51");
     let raw = n51
-        .landing_runway("04", sim_scenery::CatalogVerticalDatum::OrthometricMslEgm96)
+        .landing_runway(
+            "04",
+            sim_scenery::CatalogVerticalDatum::OrthometricMslEgm96.into(),
+        )
         .expect("N51 04");
     assert!((raw.displaced_threshold_m - 165.81).abs() < 0.2);
     assert!((raw.reciprocal_displaced_m - 402.03).abs() < 0.2);
@@ -291,7 +294,7 @@ fn crowned_runway_conforms_to_onboard_dem_and_clears_grazing_facets() {
 
     // Simulate a crowned DEM reaching ARP (~57.7 m MSL) near the 04 displaced threshold.
     let refined = raw.with_onboard_dem(
-        sim_scenery::CatalogVerticalDatum::OrthometricMslEgm96,
+        sim_scenery::CatalogVerticalDatum::OrthometricMslEgm96.into(),
         |lat: f64, _lon: f64| {
             let t = ((lat - 40.5784) / (40.5906 - 40.5784)).clamp(0.0, 1.0);
             Some(54.8 + 3.0 * (1.0_f64 - (2.0 * t - 0.35).powi(2)).max(0.0))
@@ -346,7 +349,10 @@ fn crowned_runway_conforms_to_onboard_dem_and_clears_grazing_facets() {
 
     // Unpaved turf runway (`N51 RWY 10`) omits painted centreline/aiming-point segments.
     let turf = n51
-        .landing_runway("10", sim_scenery::CatalogVerticalDatum::OrthometricMslEgm96)
+        .landing_runway(
+            "10",
+            sim_scenery::CatalogVerticalDatum::OrthometricMslEgm96.into(),
+        )
         .expect("N51 10");
     assert!(turf.surface.is_unpaved());
     let (turf_mesh, _) = build_conformal_overlay(&stamp, [800, 600], Some(&turf), &[], None);

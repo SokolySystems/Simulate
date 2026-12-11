@@ -11,7 +11,7 @@ use sim_maplibre::{
     EfbFollowMode, EfbLayerFlags, EfbMapConfig, EfbMapSurface, EfbPacer, EfbRefreshPolicy, FixPick,
     FlightPlan, RouteProgress, SceneryEndpoints, SharedMapRuntime,
 };
-use sim_scenery::{AirportDatabase, AirportRecord};
+use sim_scenery::{AirportRecord, AirportSceneryExt, builtin_airport_database};
 use web_time::Instant;
 
 use crate::error::AppSimError;
@@ -454,7 +454,7 @@ impl EfbRig {
             .cloned();
         let builtin = airport
             .as_ref()
-            .and_then(|(code, _)| AirportDatabase::builtin().by_code(code))
+            .and_then(|(code, _)| builtin_airport_database().by_code(code))
             .map(|(_, record)| record);
         let record = extra.as_ref().or(builtin);
         let mapped = extra.is_some() || record.is_none_or(|r| r.osm_aerodrome().is_some());

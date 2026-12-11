@@ -9,7 +9,9 @@ use sim_geo::{BodyEllipsoid, LocalFrame, ecef_to_geodetic, egm96_undulation_m};
 use sim_maplibre::EfbDisplayMode;
 use sim_render::{OverlayQuad, ViewportRect};
 use sim_scenario::{OperatorViewportMode, SimTimeScale};
-use sim_scenery::{AirportDatabase, AirportIdx, AirportRecord, LandingRunwayGeometry};
+use sim_scenery::{
+    AirportIdx, AirportRecord, AirportSceneryExt, LandingRunwayGeometry, builtin_airport_database,
+};
 
 use super::{SHOT_SIZE, VerifyHarness, poll_gpu};
 use crate::avionics::{ConformalSurface, hud_runway};
@@ -179,9 +181,10 @@ fn format_audit_row(
     landing: &LandingRunwayGeometry,
 ) -> Result<String, AppSimError> {
     let surface = h.flight.world_surface();
-    let dem_msl = surface.orthometric_ground_m(&landing.threshold);
+    let thr_geo = sim_scenery::position_to_geodetic(landing.threshold);
+    let dem_msl = surface.orthometric_ground_m(&thr_geo);
     let dem_minus_faa = dem_msl.map(|d| d - landing.threshold_elevation_msl_m);
-    let geoid_n = egm96_undulation_m(landing.threshold.lat_rad, landing.threshold.lon_rad);
+    let geoid_n = egm96_undulation_m(thr_geo.lat_rad, thr_geo.lon_rad);
 
     let truth = h.flight.display_vehicle_state();
     let est = h.flight.display_estimated_vehicle_state();
@@ -209,8 +212,9 @@ fn format_audit_row(
         landing.effective_ymd[2]
     );
     let dem_str = dem_minus_faa.map_or_else(|| "n/a".to_owned(), |d| format!("{d:+.2}"));
-    let thr_eye_ecef = BodyEllipsoid::WGS84.geodetic_to_fixed(&landing.threshold)
-        + LocalFrame::at(&landing.threshold).up() * 1.4;
+    let thr_geo = sim_scenery::position_to_geodetic(landing.threshold);
+    let thr_eye_ecef =
+        BodyEllipsoid::WGS84.geodetic_to_fixed(&thr_geo) + LocalFrame::at(&thr_geo).up() * 1.4;
     let thr_hud = hud_runway(thr_eye_ecef, hud_surface, datum, landing);
     Ok(format!(
         "| `{code}` | `{}` | {eff} | {:.1} | {:.1} -> {:.1} | {:+.2} | {:.2} | {dem_str} | {:+.2} | `[{:+.2}, {:+.2}, {:+.2}]` | {:+.2} |",
@@ -244,7 +248,7 @@ fn sun_for_airport(rec: &AirportRecord, h: &VerifyHarness) -> DVec3 {
 }
 
 fn lookup_airport(code: &str) -> Result<(AirportIdx, &'static AirportRecord), AppSimError> {
-    AirportDatabase::builtin()
+    builtin_airport_database()
         .by_code(code)
         .ok_or_else(|| AppSimError::Screenshot {
             detail: format!("missing {code} in AirportDatabase"),

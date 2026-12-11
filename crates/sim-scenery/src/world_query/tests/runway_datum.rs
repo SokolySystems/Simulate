@@ -4,14 +4,14 @@
 use sim_geo::Geodetic;
 
 use crate::{
-    AirportDatabase, AuthoritativeWorldSurface, MIN_STAMP_ZOOM, RunwayDatum, TerrariumTile,
-    WorldSurfaceQuery, project_to_tile,
+    AuthoritativeWorldSurface, MIN_STAMP_ZOOM, RunwayDatum, TerrariumTile, WorldSurfaceQuery,
+    builtin_airport_database, project_to_tile,
 };
 
 /// The middle of Colombo's runway 04/22, where the published terrain sits about 2.7 m
 /// above the charted runway and the geoid 101.6 m below the ellipsoid.
 fn colombo_mid_runway() -> (Geodetic, f64) {
-    let (_, vcbi) = AirportDatabase::builtin().by_code("VCBI").unwrap();
+    let (_, vcbi) = builtin_airport_database().by_code("VCBI").unwrap();
     let [a, b] = &vcbi.runways[0].ends;
     let point = Geodetic::from_degrees(
         0.5 * (a.lat_deg + b.lat_deg),

@@ -3,7 +3,7 @@
 //! markers, the selected airport's runways, drag, zoom, and pixel picking.
 
 use sim_maplibre::{GlobeAirportMarker, GlobePickerSurface, GlobeRunwayEndOverlay};
-use sim_scenery::{AerodromeTier, AirportDatabase, AirportIdx, AirportRecord};
+use sim_scenery::{AerodromeTier, AirportIdx, AirportRecord, builtin_airport_database};
 
 use super::MapLibreRig;
 use crate::error::AppSimError;
@@ -133,7 +133,7 @@ impl MapLibreRig {
             let (_, _, zoom) = globe.surface.camera_center_and_zoom();
             let radius_km = pick_radius_km(lat, zoom, reach / self.pixel_ratio);
             let tier = AerodromeTier::max_visible_at_zoom(zoom);
-            AirportDatabase::builtin().nearest(lat, lon, radius_km, tier)
+            builtin_airport_database().nearest(lat, lon, radius_km, tier)
         })
     }
 }
@@ -141,7 +141,7 @@ impl MapLibreRig {
 impl GlobeRig {
     fn select(&mut self, selection: Option<GlobeSelection>) -> Result<(), AppSimError> {
         self.dirty = true;
-        let database = AirportDatabase::builtin();
+        let database = builtin_airport_database();
         if let Some(sel) = &selection {
             let first = self.selection.is_none();
             let moved = self
@@ -193,7 +193,7 @@ impl GlobeRig {
         if fresh {
             return Ok(());
         }
-        let database = AirportDatabase::builtin();
+        let database = builtin_airport_database();
         let shown = database.query_globe_visible_pinned(lat, lon, zoom, MAX_MARKERS, pinned);
         let markers: Vec<GlobeAirportMarker> = shown
             .iter()
