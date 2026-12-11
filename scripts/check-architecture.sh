@@ -231,6 +231,25 @@ if ffi_toml_path.is_file():
 with Path("Cargo.toml").open("rb") as f:
     cargo_toml = tomllib.load(f)
 
+# Core crates under `crates/*` stay FC/GCS-independent; Aviate and Pilotage belong
+# only to `adapters/*` and `apps/*`.
+for member in cargo_toml.get("workspace", {}).get("members", []):
+    if not member.startswith("crates/"):
+        continue
+    with (Path(member) / "Cargo.toml").open("rb") as mf:
+        mt = tomllib.load(mf)
+    crate_name = mt["package"]["name"]
+    if crate_name in id_by_name:
+        bad_fc = sorted(
+            dep
+            for dep in runtime_closure(crate_name)
+            if dep.startswith(("aviate", "pilotage"))
+        )
+        if bad_fc:
+            errors.append(
+                f"core crate `{crate_name}` must stay FC/GCS-independent, found: {bad_fc}"
+            )
+
 required_forbid_clippy = (
     "unwrap_used",
     "expect_used",
