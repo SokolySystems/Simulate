@@ -53,8 +53,26 @@ public enum KeychainError: Error, LocalizedError, Equatable, Sendable {
     }
 }
 
+/// Where an authorizer reads the device's credential from.
+public protocol CredentialSource: Sendable {
+    func load() -> String?
+}
+
+/// A credential held in memory (tests, previews).
+public struct FixedCredential: CredentialSource {
+    private let value: String
+
+    public init(_ value: String) {
+        self.value = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public func load() -> String? {
+        value.isEmpty ? nil : value
+    }
+}
+
 /// The device's aerocred credential string, kept in the Keychain.
-public struct CredentialStore: Sendable {
+public struct CredentialStore: CredentialSource, Sendable {
     private let item = KeychainItem(account: "credential")
 
     public init() {}

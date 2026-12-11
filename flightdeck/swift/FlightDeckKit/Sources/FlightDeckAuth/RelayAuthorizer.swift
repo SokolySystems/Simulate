@@ -63,7 +63,7 @@ public enum RelayAuthorizationError: Error, LocalizedError, Equatable, Sendable 
 public struct AerocredRelayAuthorizer: RelayAuthorizationProvider {
     private let origin: URL
     private let audience: String
-    private let credentials: CredentialStore
+    private let credentials: any CredentialSource
     private let signer: any HolderSigner
     private let bridge: any HolderBridge
     private let session: URLSession
@@ -74,7 +74,7 @@ public struct AerocredRelayAuthorizer: RelayAuthorizationProvider {
     public init(
         serverURL: URL,
         audience: String? = nil,
-        credentials: CredentialStore = CredentialStore(),
+        credentials: any CredentialSource = CredentialStore(),
         signer: any HolderSigner,
         bridge: any HolderBridge = CHolderBridge(),
         session: URLSession = .shared
