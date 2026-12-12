@@ -31,6 +31,14 @@ fn is_airport_bucket(kind: NavPointKind) -> bool {
     )
 }
 
+/// Returns `true` for FAA `VOT` receiver test checkpoints mistakenly packed as `KIND_VOR` (`3`)
+/// in older `SIMWPT02` packs (e.g., `SFO 111 MHz` `733 m` east of the real `SFO VOR/DME`);
+/// real FAA operational `VOR` stations always publish magnetic variation (`aux0 != 0xFFFF`).
+#[must_use]
+pub(crate) const fn is_legacy_vot_record(rec: &NavPointRecord) -> bool {
+    matches!(rec.kind, NavPointKind::Vor) && rec.aux0 == 0xFFFF
+}
+
 /// Filters `candidates` by zoom prominence band & performs deterministic screen-cell decluttering.
 #[must_use]
 pub fn select_viewport_features(
@@ -46,6 +54,9 @@ pub fn select_viewport_features(
     let mut others = Vec::with_capacity(candidates.len().min(512));
 
     for rec in candidates {
+        if is_legacy_vot_record(rec) {
+            continue;
+        }
         let mut feat = classify_record(rec, airport_db, style);
         let admitted = match feat.kind {
             NavPointKind::Airport => {

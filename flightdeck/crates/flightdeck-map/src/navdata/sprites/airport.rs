@@ -13,6 +13,12 @@ const FAA_MAGENTA_DARK: Rgba = Rgba(232.0 / 255.0, 74.0 / 255.0, 168.0 / 255.0, 
 const FAA_CYAN: Rgba = Rgba(14.0 / 255.0, 148.0 / 255.0, 184.0 / 255.0, 1.0);
 const FAA_CYAN_DARK: Rgba = Rgba(48.0 / 255.0, 206.0 / 255.0, 232.0 / 255.0, 1.0);
 const RUNWAY_WHITE: Rgba = Rgba(250.0 / 255.0, 252.0 / 255.0, 1.0, 1.0);
+const APT_THIN_STROKE: Rgba = Rgba(12.0 / 255.0, 16.0 / 255.0, 22.0 / 255.0, 0.90);
+
+fn stroke_and_ink(acc: &mut [f32; 4], sdf: f32, stroke_w: f32, aa: f32, ink: Rgba) {
+    blend_sdf(acc, sdf - stroke_w, aa, APT_THIN_STROKE);
+    blend_sdf(acc, sdf, aa, ink);
+}
 
 #[derive(Clone, Copy)]
 pub(crate) enum AirportInk {
@@ -211,7 +217,7 @@ impl AirportSpriteSpec {
             disc = disc.min(sd_fuel_ticks(x, y, 7.8, 11.4));
         }
         blend_sdf(acc, disc - halo_w, aa, halo);
-        blend_sdf(acc, disc, aa, ink);
+        stroke_and_ink(acc, disc, 0.65, aa, ink);
         let rwy = sd_runway_slots(
             x,
             y,
@@ -258,7 +264,7 @@ impl AirportSpriteSpec {
             outline = outline.min(sd_fuel_ticks(x, y, 5.8, 8.8));
         }
         blend_sdf(acc, outline - halo_w, aa, halo);
-        blend_sdf(acc, outline, aa, ink);
+        stroke_and_ink(acc, outline, 0.65, aa, ink);
         blend_sdf(acc, rwy_inner, aa, RUNWAY_WHITE);
     }
 
@@ -278,7 +284,7 @@ impl AirportSpriteSpec {
             fg = fg.min(sd_fuel_ticks(x, y, 8.1, 11.2));
         }
         blend_sdf(acc, fg - halo_w, aa, halo);
-        blend_sdf(acc, fg, aa, ink);
+        stroke_and_ink(acc, fg, 0.65, aa, ink);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -298,7 +304,7 @@ impl AirportSpriteSpec {
         }
         let combined = ring.min(sd_letter_r(x, y));
         blend_sdf(acc, combined - halo_w, aa, halo);
-        blend_sdf(acc, combined, aa, ink);
+        stroke_and_ink(acc, combined, 0.65, aa, ink);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -318,7 +324,7 @@ impl AirportSpriteSpec {
         }
         let combined = ring.min(sd_letter_h(x, y));
         blend_sdf(acc, combined - halo_w, aa, halo);
-        blend_sdf(acc, combined, aa, ink);
+        stroke_and_ink(acc, combined, 0.65, aa, ink);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -365,7 +371,7 @@ impl AirportSpriteSpec {
         let inner = sd_circle(x, y, 4.45).abs() - 1.05;
         let combined = outer.min(inner);
         blend_sdf(acc, combined - halo_w, aa, halo);
-        blend_sdf(acc, combined, aa, ink);
+        stroke_and_ink(acc, combined, 0.65, aa, ink);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -385,7 +391,7 @@ impl AirportSpriteSpec {
             fg = fg.min(sd_fuel_ticks(x, y, 5.8, 8.4));
         }
         blend_sdf(acc, fg - halo_w, aa, halo);
-        blend_sdf(acc, fg, aa, ink);
+        stroke_and_ink(acc, fg, 0.60, aa, ink);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -403,7 +409,7 @@ impl AirportSpriteSpec {
         let inner = sd_circle(x, y, 3.28).abs() - 0.78;
         let combined = outer.min(inner);
         blend_sdf(acc, combined - halo_w, aa, halo);
-        blend_sdf(acc, combined, aa, ink);
+        stroke_and_ink(acc, combined, 0.60, aa, ink);
     }
 
     #[allow(clippy::too_many_arguments)]

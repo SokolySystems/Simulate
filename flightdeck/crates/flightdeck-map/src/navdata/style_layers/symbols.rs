@@ -362,13 +362,19 @@ fn distant_fallback_layer(ctx: &LayerCtx<'_>) -> Value {
                 "symbol-sort-key": ["coalesce", ["get", "priority"], 500],
                 "icon-image": ["get", "icon_id"],
                 "icon-size": ctx.icon_size,
-                "icon-rotation-alignment": "viewport",
+                "icon-rotation-alignment": "map",
                 "icon-pitch-alignment": "viewport",
                 "icon-allow-overlap": false,
                 "icon-ignore-placement": false,
                 "icon-padding": 2.5
             },
-            "paint": { "icon-opacity": ctx.icon_alpha }
+            "paint": {
+                "icon-opacity": [
+                    "interpolate", ["linear"], ["zoom"],
+                    8.9, ctx.icon_alpha,
+                    9.6, 0.0
+                ]
+            }
         }),
         ctx.source_layer,
     )

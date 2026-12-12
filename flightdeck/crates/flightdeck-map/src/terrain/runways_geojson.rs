@@ -42,13 +42,13 @@ pub fn build_airport_runways_geojson(
         }
     }
     let zoom = if radius_km > 120.0 {
-        7.8
+        9.0
     } else if radius_km > 45.0 {
-        9.8
+        10.5
     } else {
-        11.4
+        12.0
     };
-    for idx in db.query_globe_visible(center_lat_deg, center_lon_deg, zoom, 96) {
+    for idx in db.query_globe_visible(center_lat_deg, center_lon_deg, zoom, 240) {
         if let Some(rec) = db.get(idx) {
             add(false, rec);
         }

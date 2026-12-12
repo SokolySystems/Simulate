@@ -176,6 +176,11 @@ fn aero_sprites_render_hollow_airports_and_beacon_star() -> Result<(), String> {
             && ext_center[2] >= 235
     );
 
+    // Thin dark exterior perimeter stroke on circular airport icons (`r_outer + ~0.4 pt`).
+    let ov_b = render_aero_sprite_rgba("apt_ov_b", 2.0).ok_or("missing apt_ov_b")?;
+    let ov_edge = pixel_at(&ov_b, ov_b.width / 2 + 13, ov_b.height / 2);
+    assert!(ov_edge[3] >= 120 && ov_edge[2] < 40, "expected thin dark outline on apt_ov_b, got {ov_edge:?}");
+
     assert_overview_and_beacon_sprites()
 }
 

@@ -1929,21 +1929,23 @@ enum EarthStyleBuilder {
         let casingColor: Any = ["case", ["==", ["get", "towered"], 1], toweredInk, nonToweredInk]
 
         if suppressRedundantSurface {
-            // Render true-to-scale ground-draped fill polygons from z=10.0 upward (zero
-            // `terrain-structure: "overlay"` screen-space billboarding and zero legacy `iac_runway_line`),
+            // Render true-to-scale ground-draped fill polygons from z=8.4 upward (overlapping
+            // `distant_fallback` cleanly across z8.4..9.6 so there is zero zoom gap),
             // transitioning smoothly from IAC diagram style to detailed asphalt + FAA AC 150/5340-1M markings.
             return [
                 [
                     "id": "airport-runway-iac-casing",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": 10.0,
+                    "minzoom": 8.4,
                     "maxzoom": 13.8,
                     "filter": ["==", ["get", "kind"], "iac_casing"],
                     "paint": [
                         "fill-color": casingColor,
                         "fill-opacity": [
                             "interpolate", ["linear"], ["zoom"],
+                            8.4, 0.0,
+                            8.9, onPaperChart ? 0.92 : 0.98,
                             12.6, onPaperChart ? 0.92 : 0.98,
                             13.6, 0.0,
                         ],
@@ -1953,21 +1955,33 @@ enum EarthStyleBuilder {
                     "id": "airport-runway-iac-midzoom-outline",
                     "type": "line",
                     "source": "airport_runways",
-                    "minzoom": 10.0,
-                    "maxzoom": 12.2,
+                    "minzoom": 8.4,
+                    "maxzoom": 13.8,
                     "filter": ["==", ["get", "kind"], "iac_casing"],
                     "layout": ["line-join": "miter", "line-cap": "butt"],
                     "paint": [
                         "line-color": casingColor,
-                        "line-width": 1.5,
-                        "line-opacity": onPaperChart ? 0.85 : 0.92,
+                        "line-width": [
+                            "interpolate", ["linear"], ["zoom"],
+                            8.4, 2.2,
+                            10.5, 2.6,
+                            12.6, 1.4,
+                            13.6, 0.0,
+                        ],
+                        "line-opacity": [
+                            "interpolate", ["linear"], ["zoom"],
+                            8.4, 0.0,
+                            8.9, onPaperChart ? 0.90 : 0.96,
+                            12.8, onPaperChart ? 0.90 : 0.96,
+                            13.6, 0.0,
+                        ],
                     ],
                 ],
                 [
                     "id": "airport-runway-iac-displaced",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": 10.0,
+                    "minzoom": 8.4,
                     "filter": ["==", ["get", "kind"], "iac_displaced"],
                     "paint": [
                         "fill-color": [
@@ -1975,14 +1989,18 @@ enum EarthStyleBuilder {
                             13.5, "#b8c7dc",
                             14.5, "#333c4a",
                         ],
-                        "fill-opacity": 0.96,
+                        "fill-opacity": [
+                            "interpolate", ["linear"], ["zoom"],
+                            8.4, 0.0,
+                            8.9, 0.96,
+                        ],
                     ],
                 ],
                 [
                     "id": "airport-runway-iac-fill",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": 10.0,
+                    "minzoom": 8.4,
                     "filter": ["==", ["get", "kind"], "iac_fill"],
                     "paint": [
                         "fill-color": [
@@ -1990,7 +2008,11 @@ enum EarthStyleBuilder {
                             13.5, "#f8fbff",
                             14.5, "#262c36",
                         ],
-                        "fill-opacity": 0.98,
+                        "fill-opacity": [
+                            "interpolate", ["linear"], ["zoom"],
+                            8.4, 0.0,
+                            8.9, 0.98,
+                        ],
                     ],
                 ],
                 [
