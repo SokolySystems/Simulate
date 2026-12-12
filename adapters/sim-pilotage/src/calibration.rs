@@ -1,11 +1,10 @@
 use glam::DQuat;
-use indicate_frames::FrameKind;
 use pilotage_calibration_id::CalibrationId;
 use pilotage_camera_calibration::{
     AlignmentAllowances, BodyToCameraExtrinsics, Boresight, BrownConradyDistortion,
     CalibrationError, CalibrationIdentity, CalibrationVersion, CameraCalibration, CameraGeometry,
-    DesignEye, EffectivePeriod, OpticalConvention, PinholeIntrinsics, ProvenanceSource, Residuals,
-    SyntheticTarget, ToolVersion, ValidityStatus, VerifiedCameraModel, Viewport,
+    DesignEye, EffectivePeriod, FrameKind, OpticalConvention, PinholeIntrinsics, ProvenanceSource,
+    Residuals, SyntheticTarget, ToolVersion, ValidityStatus, VerifiedCameraModel, Viewport,
     recover_intrinsics,
 };
 use sim_pack::PackageCamera;
