@@ -178,7 +178,12 @@ impl NavdataStore {
 
         for rec in raw {
             let feat = classify_record(rec, db, AeroChartStyle::Base);
-            if !is_kind_visible_at_zoom(feat.kind, feat.is_private, feat.is_cnf, zoom) {
+            if !is_kind_visible_at_zoom(
+                feat.kind,
+                feat.is_private && !feat.is_military && !feat.towered,
+                feat.is_cnf,
+                zoom,
+            ) {
                 continue;
             }
             let dist_m = great_circle_distance_m(
@@ -291,10 +296,10 @@ fn pick_nearest_planetary(
     best.map(|(feat, dist_m)| build_picked_point_json(&feat, dist_m, None))
 }
 
-fn is_kind_visible_at_zoom(kind: NavPointKind, is_private: bool, is_cnf: bool, zoom: f64) -> bool {
+fn is_kind_visible_at_zoom(kind: NavPointKind, is_minor_private: bool, is_cnf: bool, zoom: f64) -> bool {
     let _ = CATEGORY_BIT_ALL;
     match kind {
-        NavPointKind::Airport => !is_private || zoom >= 9.5,
+        NavPointKind::Airport => !is_minor_private || zoom >= 9.5,
         NavPointKind::Heliport | NavPointKind::SeaplaneBase => zoom >= 9.5,
         NavPointKind::PlanetarySite => true,
         NavPointKind::Vortac | NavPointKind::VorDme | NavPointKind::Vor => zoom >= 5.0,

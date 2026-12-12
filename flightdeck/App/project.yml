@@ -100,7 +100,7 @@ targets:
         script: |
           src="${SRCROOT}/../../target/ipad-bundle-resources"
           dst="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
-          for f in vfr_sectional.pmtiles vfr_terminal.pmtiles ifr_low.pmtiles ifr_high.pmtiles svs_buildings_nj_nyc.pmtiles chart_faa_vfr_sectional.json chart_faa_vfr_terminal.json; do
+          for f in vfr_sectional.pmtiles vfr_terminal.pmtiles ifr_low.pmtiles ifr_high.pmtiles svs_buildings_nj_nyc.pmtiles airport_surface.pmtiles airport_surface_svs.json chart_faa_vfr_sectional.json chart_faa_vfr_terminal.json; do
             if [ -f "${src}/${f}" ]; then
               cp -f "${src}/${f}" "${dst}/${f}"
               echo "bundled optional ${f}"

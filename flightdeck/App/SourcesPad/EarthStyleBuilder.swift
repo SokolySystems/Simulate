@@ -243,6 +243,16 @@ enum EarthStyleBuilder {
             ]
         }
 
+        if let surfPath = Bundle.main.path(forResource: "airport_surface", ofType: "pmtiles") {
+            sources[airportSurfaceSourceId] = [
+                "type": "vector",
+                "url": "pmtiles://file://\(surfPath)",
+                "minzoom": 11,
+                "maxzoom": 15,
+                "bounds": [-179.9, 17.5, -64.0, 71.6],
+            ]
+        }
+
         switch config.aeroChart {
         case .none:
             break
@@ -573,10 +583,20 @@ enum EarthStyleBuilder {
             }
         }
 
-        // 5. Crisp vector IAC runways -> runway centerline/threshold details
+        // 5. Detailed airport aprons/taxiways/centerlines (above paper/digital charts, below runways)
+        //    -> Crisp vector IAC runways -> runway centerline/threshold details
+        //    -> FAA hold-short bars, SPHPS, taxiway badges, hot spots, de-icing pads, ramp freqs, stands
         //    -> flight-plan leg segments & hollow focus rings
-        //    -> Stratified nav symbols & labels (lowest priority first -> major airports on top so
-        //       MapLibre's reverse-layer collision system places foreground major airports FIRST).
+        //    -> Stratified nav symbols & labels.
+        let hasAirportSurface = config.runwaysAndRoute
+            && config.airportRunways
+            && Bundle.main.path(forResource: "airport_surface", ofType: "pmtiles") != nil
+        if hasAirportSurface {
+            out.append(contentsOf: buildAirportSurfaceUnderRunwayLayers(
+                onPaperChart: chartRendered,
+                svsTerrainActive: false
+            ))
+        }
         let hasAeroWaypoints = config.aeroNavOverlay && resolvedPacks.waypoints != nil
         if hasAeroWaypoints {
             out.append(contentsOf: buildAeroIacRunwayStyleLayers(
@@ -589,6 +609,12 @@ enum EarthStyleBuilder {
             out.append(contentsOf: buildAirportRunwayStyleLayers(
                 onPaperChart: chartRendered,
                 suppressRedundantSurface: hasAeroWaypoints
+            ))
+        }
+        if hasAirportSurface {
+            out.append(contentsOf: buildAirportSurfaceOverRunwayLayers(
+                onPaperChart: chartRendered,
+                svsTerrainActive: false
             ))
         }
         // Non-tiled GPU tracks (`maplibre_visionos_set_tracks`) draw in `OVERLAY_PASS` strictly below symbol layers.
@@ -1417,112 +1443,6 @@ enum EarthStyleBuilder {
                 ],
             ],
             [
-                "id": "aero-dark-aeroway-area",
-                "type": "fill",
-                "source": "openmaptiles",
-                "source-layer": "aeroway",
-                "minzoom": 10.5,
-                "filter": ["==", ["get", "class"], "aerodrome"],
-                "paint": [
-                    "fill-color": "#141e2b",
-                    "fill-opacity": 0.72,
-                ],
-            ],
-            [
-                "id": "aero-dark-apron-fill",
-                "type": "fill",
-                "source": "openmaptiles",
-                "source-layer": "aeroway",
-                "minzoom": 11.5,
-                "filter": ["==", ["get", "class"], "apron"],
-                "paint": [
-                    "fill-color": "#212d3f",
-                    "fill-opacity": 0.84,
-                ],
-            ],
-            [
-                "id": "aero-dark-apron-outline",
-                "type": "line",
-                "source": "openmaptiles",
-                "source-layer": "aeroway",
-                "minzoom": 11.8,
-                "filter": ["==", ["get", "class"], "apron"],
-                "paint": [
-                    "line-color": "#3a4d68",
-                    "line-width": 0.85,
-                    "line-opacity": 0.75,
-                ],
-            ],
-            [
-                "id": "aero-dark-taxiway-surface",
-                "type": "line",
-                "source": "openmaptiles",
-                "source-layer": "aeroway",
-                "minzoom": 11.5,
-                "filter": ["==", ["get", "class"], "taxiway"],
-                "layout": ["line-join": "round", "line-cap": "round"],
-                "paint": [
-                    "line-color": "#2d3c52",
-                    "line-width": ["interpolate", ["linear"], ["zoom"], 11.5, 1.5, 13.0, 3.6, 15.0, 9.0],
-                    "line-opacity": 0.90,
-                ],
-            ],
-            [
-                "id": "aero-dark-taxiway-centerline",
-                "type": "line",
-                "source": "openmaptiles",
-                "source-layer": "aeroway",
-                "minzoom": 13.2,
-                "filter": ["==", ["get", "class"], "taxiway"],
-                "layout": ["line-join": "round", "line-cap": "round"],
-                "paint": [
-                    "line-color": "#d4a843",
-                    "line-width": 0.85,
-                    "line-opacity": 0.82,
-                ],
-            ],
-            [
-                "id": "aero-dark-runway-casing",
-                "type": "line",
-                "source": "openmaptiles",
-                "source-layer": "aeroway",
-                "minzoom": 10.5,
-                "filter": ["==", ["get", "class"], "runway"],
-                "layout": ["line-join": "miter", "line-cap": "butt"],
-                "paint": [
-                    "line-color": "#5f7896",
-                    "line-width": ["interpolate", ["linear"], ["zoom"], 10.5, 2.6, 13.0, 7.5, 15.0, 18.0],
-                    "line-opacity": 0.90,
-                ],
-            ],
-            [
-                "id": "aero-dark-runway-surface",
-                "type": "line",
-                "source": "openmaptiles",
-                "source-layer": "aeroway",
-                "minzoom": 10.5,
-                "filter": ["==", ["get", "class"], "runway"],
-                "layout": ["line-join": "miter", "line-cap": "butt"],
-                "paint": [
-                    "line-color": "#16202e",
-                    "line-width": ["interpolate", ["linear"], ["zoom"], 10.5, 1.8, 13.0, 5.8, 15.0, 15.0],
-                    "line-opacity": 0.95,
-                ],
-            ],
-            [
-                "id": "aero-dark-helipad",
-                "type": "line",
-                "source": "openmaptiles",
-                "source-layer": "aeroway",
-                "minzoom": 12.5,
-                "filter": ["==", ["get", "class"], "helipad"],
-                "paint": [
-                    "line-color": "#38bdf8",
-                    "line-width": 1.4,
-                    "line-opacity": 0.85,
-                ],
-            ],
-            [
                 "id": "aero-dark-buildings",
                 "type": "fill",
                 "source": "openmaptiles",
@@ -1532,48 +1452,6 @@ enum EarthStyleBuilder {
                     "fill-color": "#1e2b3d",
                     "fill-outline-color": "#384b66",
                     "fill-opacity": 0.85,
-                ],
-            ],
-            [
-                "id": "aero-dark-taxiway-labels",
-                "type": "symbol",
-                "source": "openmaptiles",
-                "source-layer": "aeroway",
-                "minzoom": 13.0,
-                "filter": ["all", ["==", ["get", "class"], "taxiway"], ["has", "ref"]],
-                "layout": [
-                    "symbol-placement": "line",
-                    "symbol-spacing": 140,
-                    "text-field": ["get", "ref"],
-                    "text-font": ["Noto Sans Bold"],
-                    "text-size": ["interpolate", ["linear"], ["zoom"], 13.0, 9.5, 15.0, 12.5],
-                    "text-keep-upright": true,
-                    "text-pitch-alignment": "viewport",
-                ],
-                "paint": [
-                    "text-color": "#f5c85b",
-                    "text-halo-color": "#090e16",
-                    "text-halo-width": 1.6,
-                ],
-            ],
-            [
-                "id": "aero-dark-gate-labels",
-                "type": "symbol",
-                "source": "openmaptiles",
-                "source-layer": "aeroway",
-                "minzoom": 14.2,
-                "filter": ["all", ["==", ["get", "class"], "gate"], ["has", "ref"]],
-                "layout": [
-                    "text-field": ["get", "ref"],
-                    "text-font": ["Noto Sans Regular"],
-                    "text-size": 9.0,
-                    "text-allow-overlap": false,
-                    "text-pitch-alignment": "viewport",
-                ],
-                "paint": [
-                    "text-color": "#9bb3cf",
-                    "text-halo-color": "#090e16",
-                    "text-halo-width": 1.3,
                 ],
             ],
             [
@@ -2050,59 +1928,25 @@ enum EarthStyleBuilder {
         let nonToweredInk = onPaperChart ? "#b02078" : "#e84aa8"
         let casingColor: Any = ["case", ["==", ["get", "towered"], 1], toweredInk, nonToweredInk]
 
-        let emasLayers: [[String: Any]] = [
-            [
-                "id": "airport-runway-emas-fill",
-                "type": "fill",
-                "source": "airport_runways",
-                "minzoom": 10.0,
-                "filter": ["==", ["get", "kind"], "emas"],
-                "paint": [
-                    "fill-color": "#3d3324",
-                    "fill-opacity": 0.92,
-                ],
-            ],
-            [
-                "id": "airport-runway-emas-outline",
-                "type": "line",
-                "source": "airport_runways",
-                "minzoom": 10.0,
-                "filter": ["==", ["get", "kind"], "emas"],
-                "layout": ["line-join": "miter", "line-cap": "butt"],
-                "paint": [
-                    "line-color": "#f59e0b",
-                    "line-width": 1.35,
-                    "line-opacity": 0.96,
-                ],
-            ],
-            [
-                "id": "airport-runway-emas-chevrons",
-                "type": "fill",
-                "source": "airport_runways",
-                "minzoom": 13.0,
-                "filter": ["==", ["get", "kind"], "emas_chevron"],
-                "paint": [
-                    "fill-color": "#f59e0b",
-                    "fill-opacity": ["interpolate", ["linear"], ["zoom"], 13.0, 0.0, 13.8, 0.96],
-                ],
-            ],
-        ]
-
         if suppressRedundantSurface {
             // Render true-to-scale ground-draped fill polygons from z=10.0 upward (zero
             // `terrain-structure: "overlay"` screen-space billboarding and zero legacy `iac_runway_line`),
             // transitioning smoothly from IAC diagram style to detailed asphalt + FAA AC 150/5340-1M markings.
-            var layers = emasLayers
-            layers.append(contentsOf: [
+            return [
                 [
                     "id": "airport-runway-iac-casing",
                     "type": "fill",
                     "source": "airport_runways",
                     "minzoom": 10.0,
+                    "maxzoom": 13.8,
                     "filter": ["==", ["get", "kind"], "iac_casing"],
                     "paint": [
                         "fill-color": casingColor,
-                        "fill-opacity": onPaperChart ? 0.92 : 0.98,
+                        "fill-opacity": [
+                            "interpolate", ["linear"], ["zoom"],
+                            12.6, onPaperChart ? 0.92 : 0.98,
+                            13.6, 0.0,
+                        ],
                     ],
                 ],
                 [
@@ -2260,8 +2104,7 @@ enum EarthStyleBuilder {
                         "line-opacity": 0.45,
                     ],
                 ],
-            ])
-            return layers
+            ]
         }
 
         let stripOpacity: Any = onPaperChart
@@ -2271,8 +2114,7 @@ enum EarthStyleBuilder {
             ? ["case", ["==", ["get", "dest"], 1], surfaceDark, controlDark]
             : surfaceDark
 
-        var fallbackLayers = emasLayers
-        fallbackLayers.append(contentsOf: [
+        return [
             [
                 "id": "airport-runway-strip",
                 "type": "fill",
@@ -2332,8 +2174,7 @@ enum EarthStyleBuilder {
                     "line-opacity": 0.98,
                 ],
             ],
-        ])
-        return fallbackLayers
+        ]
     }
 
     /// Crisp native GPU vector runways (`maplibre-rs:terrain-structure = "overlay"`). All airport

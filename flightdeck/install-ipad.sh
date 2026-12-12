@@ -58,6 +58,7 @@ echo "==> Staging bundle resources..."
 if [[ -n "${FLIGHTBAG_DIST:-}" && -d "${FLIGHTBAG_DIST}" ]]; then
   for f in airspace.pmtiles cifp_procedures.bin dtpp_plates.bin \
     vfr_sectional.pmtiles vfr_terminal.pmtiles ifr_low.pmtiles ifr_high.pmtiles \
+    airport_surface.pmtiles airport_surface_svs.json \
     cifp_faa_cifp.json dtpp_faa_dtpp.json \
     chart_faa_vfr_sectional.json chart_faa_vfr_terminal.json chart_faa_ifr_low.json chart_faa_ifr_high.json; do
     if [[ -f "${FLIGHTBAG_DIST}/${f}" && ( ! -f "${RES_DIR}/${f}" || "${FLIGHTBAG_DIST}/${f}" -nt "${RES_DIR}/${f}" ) ]]; then
@@ -68,6 +69,10 @@ if [[ -n "${FLIGHTBAG_DIST:-}" && -d "${FLIGHTBAG_DIST}" ]]; then
   if [[ -f "${FLIGHTBAG_DIST}/manifest.json" && ( ! -f "${RES_DIR}/flightbag_nasr_manifest.json" || "${FLIGHTBAG_DIST}/manifest.json" -nt "${RES_DIR}/flightbag_nasr_manifest.json" ) ]]; then
     cp -f "${FLIGHTBAG_DIST}/manifest.json" "${RES_DIR}/flightbag_nasr_manifest.json"
   fi
+fi
+if [[ ( ! -f "${RES_DIR}/airport_surface.pmtiles" || ! -f "${RES_DIR}/airport_surface_svs.json" ) && -f "${HOME}/Flightbag/scripts/build-airport-surface.py" ]]; then
+  echo "==> Building airport surface PMTiles & SVS pack..."
+  python3 "${HOME}/Flightbag/scripts/build-airport-surface.py" --out-dir "${RES_DIR}"
 fi
 
 XCODE_PROFILES_DIR="${HOME}/Library/Developer/Xcode/UserData/Provisioning Profiles"

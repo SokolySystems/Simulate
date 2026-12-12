@@ -69,6 +69,7 @@ final class FfiSessionHandle: @unchecked Sendable {
     private var lastGdl90ModeNotifyMediaTime: CFTimeInterval = -100.0
     private var lastXPlaneNotifyMediaTime: CFTimeInterval = -100.0
     private var lastXPlaneAcceptedSeen: Bool = false
+    private var lastLiveUdpPacketMediaTime: CFTimeInterval = -100.0
 
     init(ptr: OpaquePointer?) {
         self.ptr = ptr
@@ -126,11 +127,31 @@ final class FfiSessionHandle: @unchecked Sendable {
             flightdeck_session_ingest_gdl90(ptr, base, data.count, nowMs)
         }
         guard data.count >= 6 && data.contains(0x7E) else { return false }
+        lastLiveUdpPacketMediaTime = nowMedia
         if (nowMedia - lastGdl90ModeNotifyMediaTime) >= 0.50 {
             lastGdl90ModeNotifyMediaTime = nowMedia
             return true
         }
         return false
+    }
+
+    func noteLiveUdpPacket(nowMedia: CFTimeInterval = CACurrentMediaTime()) {
+        lock.lock()
+        lastLiveUdpPacketMediaTime = nowMedia
+        lock.unlock()
+    }
+
+    func resetLiveUdpPacket() {
+        lock.lock()
+        lastLiveUdpPacketMediaTime = -100.0
+        lock.unlock()
+    }
+
+    func hasRecentLiveUdpPacket(nowMedia: CFTimeInterval = CACurrentMediaTime(), windowSec: CFTimeInterval = 5.0) -> Bool {
+        lock.lock()
+        let delta = nowMedia - lastLiveUdpPacketMediaTime
+        lock.unlock()
+        return delta >= 0.0 && delta < windowSec
     }
 
     func ingestXPlaneUdpBackground(
@@ -147,6 +168,7 @@ final class FfiSessionHandle: @unchecked Sendable {
         }
         guard accepted > 0 else { return (0, false) }
         telemetrySeq &+= UInt64(accepted)
+        lastLiveUdpPacketMediaTime = nowMedia
         let shouldNotify = !lastXPlaneAcceptedSeen || (nowMedia - lastXPlaneNotifyMediaTime) >= 0.50
         if shouldNotify {
             lastXPlaneAcceptedSeen = true
@@ -328,7 +350,7 @@ public final class FlightDeckController {
     /// Whether live external panel, GDL-90, or simulator telemetry is actively streaming.
     public var isLiveTelemetryActive: Bool {
         (sourceMode == .connextLiveTcp || sourceMode == .gdl90LiveUdp)
-            && (isConnextConnected || isGarminAccessoryConnected || isGdl90Listening || externalSimPacketsReceived > 0)
+            && (isConnextConnected || isGarminAccessoryConnected || sessionHandle.hasRecentLiveUdpPacket(windowSec: 5.0))
     }
     /// Active KML / GPX preview state and track polyline.
     public private(set) var kmlPlayback: TrackPlaybackState = TrackPlaybackState()
@@ -892,6 +914,7 @@ public final class FlightDeckController {
         if isGdl90Listening {
             gdl90Listener?.stop()
             isGdl90Listening = false
+            sessionHandle.resetLiveUdpPacket()
             transportStatus = "GDL-90 UDP stopped"
         } else {
             if !isConnextConnected && !isGarminAccessoryConnected && !isPreviewingTrack {
@@ -933,6 +956,9 @@ public final class FlightDeckController {
                 flightdeck_session_ingest_gdl90(session, ptr, data.count, nowMs)
             }
         }
+        if data.count >= 6 && data.contains(0x7E) {
+            sessionHandle.noteLiveUdpPacket()
+        }
     }
 
     /// Ingests raw X-Plane / MSFS bridge ForeFlight-protocol UDP (`:49002`) datagram bytes (`XGPS`,
@@ -955,6 +981,7 @@ public final class FlightDeckController {
             }
         } ?? 0
         guard accepted > 0 else { return 0 }
+        sessionHandle.noteLiveUdpPacket()
         externalSimPacketsReceived &+= UInt64(accepted)
         let label = prefixLabel ?? "External Sim"
         if externalSimLabel != label {

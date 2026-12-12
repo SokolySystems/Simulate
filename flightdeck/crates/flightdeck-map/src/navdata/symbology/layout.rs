@@ -49,8 +49,9 @@ pub fn select_viewport_features(
         let mut feat = classify_record(rec, airport_db, style);
         let admitted = match feat.kind {
             NavPointKind::Airport => {
+                let is_minor_private = feat.is_private && !feat.is_military && !feat.towered;
                 policy.max_apt_tier > 0
-                    && (!feat.is_private || policy.allow_priv_heli)
+                    && (!is_minor_private || policy.allow_priv_heli)
                     && feat.tier <= policy.max_apt_tier
             }
             NavPointKind::Heliport | NavPointKind::SeaplaneBase => policy.allow_priv_heli,
@@ -108,7 +109,7 @@ fn apply_airport_scale_regime(
     };
 
     if feat.hard_surface
-        && !feat.is_private
+        && (!feat.is_private || feat.is_military || feat.towered)
         && true_rwy_pt >= icon_rwy_pt
         && let Some(apt) = lookup_airport(airport_db, &feat.ident)
         && let Some((min_lat, max_lat)) = hard_runway_lat_bounds(apt)
@@ -345,7 +346,7 @@ mod tests {
     fn airport_tiers_and_priorities_follow_strict_hierarchy() {
         use crate::navdata::simwpt::{
             FLAG_APT_HARD_SURFACE, FLAG_APT_HAS_BEACON, FLAG_APT_HAS_FUEL,
-            FLAG_APT_LONG_RWY_OVER_8069, FLAG_APT_PRIVATE, FLAG_APT_TOWERED,
+            FLAG_APT_LONG_RWY_OVER_8069, FLAG_APT_MILITARY, FLAG_APT_PRIVATE, FLAG_APT_TOWERED,
         };
 
         let db = flightbag_airports::builtin();
@@ -362,12 +363,28 @@ mod tests {
             tier_classified(db, "ZT3", FLAG_APT_HARD_SURFACE | FLAG_APT_HAS_BEACON, 30);
         let tier4_turf = tier_classified(db, "ZT4", 0, 22);
         let tier4_priv = tier_classified(db, "ZPRV", FLAG_APT_PRIVATE, 20);
+        let mil_gov_flags = FLAG_APT_PRIVATE
+            | FLAG_APT_MILITARY
+            | FLAG_APT_TOWERED
+            | FLAG_APT_HARD_SURFACE
+            | FLAG_APT_LONG_RWY_OVER_8069;
+        let mil_gov = tier_classified(db, "ZMIL", mil_gov_flags, 113);
+        let nasa_twr = tier_classified(
+            db,
+            "ZWAL",
+            FLAG_APT_PRIVATE | FLAG_APT_TOWERED | FLAG_APT_HARD_SURFACE | FLAG_APT_LONG_RWY_OVER_8069,
+            88,
+        );
         assert_eq!(tier1.tier, 1);
+        assert_eq!(mil_gov.tier, 1);
+        assert_eq!(nasa_twr.tier, 1);
         assert_eq!(tier2_twr.tier, 2);
         assert_eq!(tier2_untwr.tier, 2);
         assert_eq!(tier3_local.tier, 3);
         assert_eq!(tier4_turf.tier, 4);
         assert_eq!(tier4_priv.tier, 4);
+        assert!(mil_gov.priority < tier4_priv.priority);
+        assert!(nasa_twr.priority < tier4_priv.priority);
         assert!(tier1.priority < tier2_twr.priority);
         assert!(tier2_twr.priority < tier2_untwr.priority);
         assert!(tier2_untwr.priority < tier3_local.priority);

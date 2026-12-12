@@ -18,6 +18,7 @@
 //!   rollout, or low overflight.
 
 mod clip;
+mod hold_short;
 mod markings;
 #[cfg(test)]
 mod tests;
@@ -121,6 +122,7 @@ pub(super) fn append_runway_outline(
             sample_dem_msl,
         );
     }
+    hold_short::append_runway_intersection_holds(mesh, stamp, viewport_px, rwy);
     if probes.len() < MAX_PROBES
         && let Some((px, depth)) = primary_stations.iter().find_map(|s| {
             s.center

@@ -186,3 +186,100 @@ fn svs_displaced_threshold_emits_lead_arrows_and_precision_runways_include_tdz_b
         "47N 07 must emit displaced-threshold lead arrows"
     );
 }
+
+#[test]
+fn svs_runway_intersection_emits_pattern_a_without_sphps_or_single_runway_false_positives() {
+    let vp = [1024_u32, 768_u32];
+    // Overflight of KEWR RWY 11 looking across intersecting RWY 04L/22R and RWY 04R/22L.
+    let (kewr_11, _) = build_overflight_mesh("KEWR", "11", 400.0, 90.0, 0.0, vp);
+    let yellow_hold_verts = kewr_11
+        .vertices
+        .iter()
+        .filter(|v| v.color[0] > 0.95 && v.color[1] > 0.80 && v.color[2] < 0.25)
+        .count();
+    let red_sphps_verts = kewr_11
+        .vertices
+        .iter()
+        .filter(|v| v.color[0] > 0.70 && v.color[1] < 0.20 && v.color[2] < 0.20)
+        .count();
+    assert!(
+        yellow_hold_verts > 0,
+        "KEWR RWY 11 crossing 04L/22R and 04R/22L must emit Pattern A hold-short bars"
+    );
+    assert_eq!(
+        red_sphps_verts, 0,
+        "Runway-runway intersections must NOT emit red SPHPS ground signs"
+    );
+
+    // Single-runway 47N 07 must emit zero runway-runway hold-short bars.
+    let (n47_mesh, _) = build_overflight_mesh("47N", "07", -100.0, 60.0, 0.0, vp);
+    let n47_hold_verts = n47_mesh
+        .vertices
+        .iter()
+        .filter(|v| v.color[0] > 0.95 && v.color[1] > 0.80 && v.color[2] < 0.25)
+        .count();
+    assert_eq!(
+        n47_hold_verts, 0,
+        "Single-runway 47N 07 must not emit runway-runway hold-short bars"
+    );
+}
+
+#[test]
+fn svs_taxiway_hold_short_emits_pattern_a_and_sphps_red_box() {
+    let db = builtin_airport_database();
+    let (_, rec) = db.by_code("KEWR").expect("KEWR exists");
+    let rwy = rec
+        .landing_runway("22R", CatalogVerticalDatum::OrthometricMslEgm96.into())
+        .expect("22R exists");
+    let vp = [1024_u32, 768_u32];
+    let frustum = symmetric_frustum(
+        45.0_f64.to_radians(),
+        vp[0],
+        vp[1],
+        DEFAULT_NEAR_CLIP_M,
+        DEFAULT_FAR_CLIP_M,
+    )
+    .expect("frustum");
+    let (vehicle, undul_m) = pose_over_runway(&rwy, -120.0, 45.0, -5.0, 0.0);
+    let stamp = conformal_stamp_from_vehicle_on(
+        SimInstant::START,
+        BodyEllipsoid::WGS84,
+        default_render_body(BodyEllipsoid::WGS84),
+        &vehicle,
+        &CameraMount::forward_nose(DVec3::ZERO),
+        DVec3::ZERO,
+        frustum,
+        undul_m,
+    )
+    .expect("stamp");
+    let mut mesh = maplibre::overlay::OverlayMesh::default();
+    let thr_geo = position_to_geodetic(rwy.threshold);
+    let far_geo = position_to_geodetic(rwy.far_end);
+    let thr_globe = super::sea_globe(stamp.render_body, &thr_geo);
+    let far_globe = super::sea_globe(stamp.render_body, &far_geo);
+    let dir = (far_globe - thr_globe).normalize();
+    let center_globe = thr_globe + dir * 20.0;
+    super::hold_short::append_taxiway_hold_short(
+        &mut mesh,
+        &stamp,
+        vp,
+        center_globe,
+        dir,
+        24.0,
+        rwy.threshold_elevation_msl_m + 0.35,
+        rwy.threshold_elevation_msl_m + 1.0,
+        true,
+        true,
+    );
+    let yellow_count = mesh
+        .vertices
+        .iter()
+        .filter(|v| v.color[0] > 0.95 && v.color[1] > 0.80 && v.color[2] < 0.25)
+        .count();
+    let red_count = mesh
+        .vertices
+        .iter()
+        .filter(|v| v.color[0] > 0.70 && v.color[1] < 0.20 && v.color[2] < 0.20)
+        .count();
+    assert!(yellow_count > 0 && red_count > 0);
+}

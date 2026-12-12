@@ -70,15 +70,16 @@ fn quantize_5(hdg_deg: u16) -> u16 {
 fn airport_tier_and_priority(
     kind: NavPointKind,
     apt: Option<&AirportRecord>,
-    flags_tuple: (bool, bool, bool, bool, bool, bool),
+    flags_tuple: (bool, bool, bool, bool, bool, bool, bool),
     longest_ft: i32,
 ) -> (u8, u16) {
-    let (towered, hard, has_fuel, is_private, over_8069, has_beacon) = flags_tuple;
-    let tier = if is_private || kind == NavPointKind::Heliport {
+    let (towered, hard, has_fuel, is_private, is_military, over_8069, has_beacon) = flags_tuple;
+    let is_minor_private = is_private && !is_military && !towered;
+    let tier = if is_minor_private || kind == NavPointKind::Heliport {
         AerodromeTier::Tier4Minor as u8
     } else if let Some(a) = apt {
         a.tier as u8
-    } else if towered && over_8069 {
+    } else if (towered || is_military) && over_8069 {
         1
     } else if towered || (hard && longest_ft >= 4400) {
         2
@@ -109,7 +110,7 @@ fn airport_tier_and_priority(
                 .saturating_add(if has_beacon { 0 } else { 2 })
         }
         _ => {
-            let base: u16 = if is_private {
+            let base: u16 = if is_minor_private {
                 180
             } else if kind == NavPointKind::Heliport {
                 165
@@ -284,6 +285,7 @@ pub(super) fn classify_airport_like(
             fl.hard,
             fl.has_fuel,
             fl.is_private,
+            fl.is_military,
             over_8069,
             fl.has_beacon,
         ),
