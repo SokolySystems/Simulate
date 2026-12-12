@@ -2657,7 +2657,7 @@ struct FlightDeckKitTests {
         #expect(roseLayout["icon-rotation-alignment"] as? String == "map")
 
         let fallback = try #require(symbols.first { ($0["id"] as? String) == "aero-point-distant-fallback" })
-        #expect(fallback["maxzoom"] as? Double == 9.8)
+        #expect(fallback["maxzoom"] as? Double == 9.0)
 
         let beacons = FlightDeckAeroStyleLayers.physicalBeaconLayers(sourceName: "airport_beacons", onPaperChart: false)
         let labelIdx = try #require(beacons.firstIndex { ($0["id"] as? String) == "aero-airport-beacon-label" })

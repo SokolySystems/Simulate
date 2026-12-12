@@ -249,6 +249,33 @@ extension EarthStyleBuilder {
     ) -> [[String: Any]] {
         let chartOnlyVis = svsTerrainActive ? "none" : "visible"
         return [
+            // FAA AIM FIG 2-3-10 Taxiway Edge Line & Perpendicular Yellow Shoulder Stripes
+            [
+                "id": "airport-surface-taxiway-edge",
+                "type": "line",
+                "source": airportSurfaceSourceId,
+                "source-layer": "markings_line",
+                "filter": ["==", ["get", "kind"], "taxiway_edge"],
+                "minzoom": 14.3,
+                "layout": ["line-cap": "round", "line-join": "round"],
+                "paint": [
+                    "line-color": "#EAB308",
+                    "line-width": ["interpolate", ["linear"], ["zoom"], 14.3, 0.8, 16.5, 1.8],
+                    "line-opacity": ["interpolate", ["linear"], ["zoom"], 14.4, 0.0, 14.9, 0.88],
+                ],
+            ],
+            [
+                "id": "airport-surface-taxiway-shoulder-stripes",
+                "type": "fill",
+                "source": airportSurfaceSourceId,
+                "source-layer": "special",
+                "filter": ["==", ["get", "kind"], "taxiway_shoulder_stripe"],
+                "minzoom": 14.5,
+                "paint": [
+                    "fill-color": "#EAB308",
+                    "fill-opacity": ["interpolate", ["linear"], ["zoom"], 14.6, 0.0, 15.1, 0.86],
+                ],
+            ],
             // Tier 2 (z12.6..13.3): Primary Movement Taxiway Centerlines
             [
                 "id": "airport-surface-taxiway-centerline-primary",
@@ -413,18 +440,59 @@ extension EarthStyleBuilder {
                     "fill-opacity": ["interpolate", ["linear"], ["zoom"], 13.9, 0.0, 14.4, 1.0],
                 ],
             ],
+            // FAA AIM FIG 2-3-16 ILS Critical Area Holding Position ("Ladder") & Boundary
             [
-                "id": "airport-surface-ils-hold",
+                "id": "airport-surface-ils-critical-boundary",
                 "type": "line",
                 "source": airportSurfaceSourceId,
                 "source-layer": "markings_line",
-                "filter": ["==", ["get", "kind"], "ils_hold"],
-                "minzoom": 13.7,
-                "layout": ["line-cap": "round", "line-join": "round"],
+                "filter": ["==", ["get", "kind"], "ils_critical_boundary"],
+                "minzoom": 14.2,
+                "layout": ["visibility": chartOnlyVis, "line-cap": "butt", "line-join": "miter"],
+                "paint": [
+                    "line-color": "rgba(250, 204, 21, 0.55)",
+                    "line-dasharray": [4, 3],
+                    "line-width": 1.1,
+                    "line-opacity": ["interpolate", ["linear"], ["zoom"], 14.2, 0.0, 14.8, 0.72],
+                ],
+            ],
+            [
+                "id": "airport-surface-ils-hold-line",
+                "type": "line",
+                "source": airportSurfaceSourceId,
+                "source-layer": "markings_line",
+                "filter": ["==", ["get", "kind"], "ils_hold_line"],
+                "minzoom": 13.5,
+                "maxzoom": 15.0,
+                "layout": ["line-cap": "butt", "line-join": "miter"],
                 "paint": [
                     "line-color": "#FFD426",
-                    "line-width": AirportSurfaceLineWidths.ilsHold,
-                    "line-opacity": ["interpolate", ["linear"], ["zoom"], 13.8, 0.0, 14.3, 0.95],
+                    "line-width": ["interpolate", ["linear"], ["zoom"], 13.5, 1.5, 14.6, 2.4],
+                    "line-opacity": ["interpolate", ["linear"], ["zoom"], 13.6, 0.0, 14.0, 0.95, 14.4, 0.95, 14.8, 0.0],
+                ],
+            ],
+            [
+                "id": "airport-surface-ils-hold-backing-poly",
+                "type": "fill",
+                "source": airportSurfaceSourceId,
+                "source-layer": "special",
+                "filter": ["==", ["get", "kind"], "ils_hold_backing_poly"],
+                "minzoom": 14.2,
+                "paint": [
+                    "fill-color": "#0F141A",
+                    "fill-opacity": ["interpolate", ["linear"], ["zoom"], 14.3, 0.0, 14.7, 0.96],
+                ],
+            ],
+            [
+                "id": "airport-surface-ils-hold-yellow-poly",
+                "type": "fill",
+                "source": airportSurfaceSourceId,
+                "source-layer": "special",
+                "filter": ["==", ["get", "kind"], "ils_hold_yellow_poly"],
+                "minzoom": 14.2,
+                "paint": [
+                    "fill-color": "#FFD426",
+                    "fill-opacity": ["interpolate", ["linear"], ["zoom"], 14.3, 0.0, 14.7, 1.0],
                 ],
             ],
             [

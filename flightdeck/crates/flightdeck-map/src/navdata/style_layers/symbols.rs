@@ -189,7 +189,7 @@ fn append_airport_tier_layers(
             icon_fade,
             filt.clone(),
             false,
-            pad,
+            1.0,
         ));
         out.push(make_icon_layer(
             ctx,
@@ -198,7 +198,7 @@ fn append_airport_tier_layers(
             icon_fade,
             filt.clone(),
             true,
-            pad,
+            1.0,
         ));
     }
 }
@@ -355,7 +355,7 @@ fn distant_fallback_layer(ctx: &LayerCtx<'_>) -> Value {
             "type": "symbol",
             "source": ctx.source_name,
             "minzoom": 2.0,
-            "maxzoom": 9.8,
+            "maxzoom": 9.0,
             "metadata": { "maplibre-rs:perspective-density": true },
             "filter": ["all", ["has", "icon_id"], ["==", ["get", "use_true_runway"], true]],
             "layout": {
@@ -366,13 +366,13 @@ fn distant_fallback_layer(ctx: &LayerCtx<'_>) -> Value {
                 "icon-pitch-alignment": "viewport",
                 "icon-allow-overlap": false,
                 "icon-ignore-placement": false,
-                "icon-padding": 2.5
+                "icon-padding": 1.0
             },
             "paint": {
                 "icon-opacity": [
                     "interpolate", ["linear"], ["zoom"],
-                    8.9, ctx.icon_alpha,
-                    9.6, 0.0
+                    8.1, ctx.icon_alpha,
+                    8.7, 0.0
                 ]
             }
         }),

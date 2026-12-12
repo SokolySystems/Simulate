@@ -1929,24 +1929,51 @@ enum EarthStyleBuilder {
         let casingColor: Any = ["case", ["==", ["get", "towered"], 1], toweredInk, nonToweredInk]
 
         if suppressRedundantSurface {
-            // Render true-to-scale ground-draped fill polygons from z=8.4 upward (overlapping
-            // `distant_fallback` cleanly across z8.4..9.6 so there is zero zoom gap),
-            // transitioning smoothly from IAC diagram style to detailed asphalt + FAA AC 150/5340-1M markings.
+            // Render true-to-scale ground-draped fill polygons from z=7.8 upward (overlapping
+            // `distant_fallback` cleanly across z7.8..8.7 so there is zero zoom gap),
+            // with bold Sectional-grade category casing transitioning into asphalt + AC 150/5340-1M markings.
             return [
                 [
                     "id": "airport-runway-iac-casing",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": 8.4,
+                    "minzoom": 7.8,
                     "maxzoom": 13.8,
                     "filter": ["==", ["get", "kind"], "iac_casing"],
                     "paint": [
                         "fill-color": casingColor,
                         "fill-opacity": [
                             "interpolate", ["linear"], ["zoom"],
-                            8.4, 0.0,
-                            8.9, onPaperChart ? 0.92 : 0.98,
-                            12.6, onPaperChart ? 0.92 : 0.98,
+                            7.8, 0.0,
+                            8.3, onPaperChart ? 0.94 : 0.98,
+                            12.6, onPaperChart ? 0.94 : 0.98,
+                            13.6, 0.0,
+                        ],
+                    ],
+                ],
+                [
+                    "id": "airport-runway-iac-midzoom-halo",
+                    "type": "line",
+                    "source": "airport_runways",
+                    "minzoom": 7.8,
+                    "maxzoom": 13.8,
+                    "filter": ["==", ["get", "kind"], "iac_casing"],
+                    "layout": ["line-join": "miter", "line-cap": "butt"],
+                    "paint": [
+                        "line-color": "rgba(12, 16, 22, 0.85)",
+                        "line-width": [
+                            "interpolate", ["linear"], ["zoom"],
+                            7.8, 7.0,
+                            10.5, 8.2,
+                            12.2, 5.8,
+                            13.0, 3.0,
+                            13.6, 0.0,
+                        ],
+                        "line-opacity": [
+                            "interpolate", ["linear"], ["zoom"],
+                            7.8, 0.0,
+                            8.3, 0.92,
+                            12.8, 0.92,
                             13.6, 0.0,
                         ],
                     ],
@@ -1955,7 +1982,7 @@ enum EarthStyleBuilder {
                     "id": "airport-runway-iac-midzoom-outline",
                     "type": "line",
                     "source": "airport_runways",
-                    "minzoom": 8.4,
+                    "minzoom": 7.8,
                     "maxzoom": 13.8,
                     "filter": ["==", ["get", "kind"], "iac_casing"],
                     "layout": ["line-join": "miter", "line-cap": "butt"],
@@ -1963,16 +1990,17 @@ enum EarthStyleBuilder {
                         "line-color": casingColor,
                         "line-width": [
                             "interpolate", ["linear"], ["zoom"],
-                            8.4, 2.2,
-                            10.5, 2.6,
-                            12.6, 1.4,
+                            7.8, 5.4,
+                            10.5, 6.6,
+                            12.2, 4.4,
+                            13.0, 2.0,
                             13.6, 0.0,
                         ],
                         "line-opacity": [
                             "interpolate", ["linear"], ["zoom"],
-                            8.4, 0.0,
-                            8.9, onPaperChart ? 0.90 : 0.96,
-                            12.8, onPaperChart ? 0.90 : 0.96,
+                            7.8, 0.0,
+                            8.3, onPaperChart ? 0.94 : 0.98,
+                            12.8, onPaperChart ? 0.94 : 0.98,
                             13.6, 0.0,
                         ],
                     ],
@@ -1981,7 +2009,7 @@ enum EarthStyleBuilder {
                     "id": "airport-runway-iac-displaced",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": 8.4,
+                    "minzoom": 7.8,
                     "filter": ["==", ["get", "kind"], "iac_displaced"],
                     "paint": [
                         "fill-color": [
@@ -1991,8 +2019,8 @@ enum EarthStyleBuilder {
                         ],
                         "fill-opacity": [
                             "interpolate", ["linear"], ["zoom"],
-                            8.4, 0.0,
-                            8.9, 0.96,
+                            7.8, 0.0,
+                            8.3, 0.96,
                         ],
                     ],
                 ],
@@ -2000,7 +2028,7 @@ enum EarthStyleBuilder {
                     "id": "airport-runway-iac-fill",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": 8.4,
+                    "minzoom": 7.8,
                     "filter": ["==", ["get", "kind"], "iac_fill"],
                     "paint": [
                         "fill-color": [
@@ -2010,8 +2038,8 @@ enum EarthStyleBuilder {
                         ],
                         "fill-opacity": [
                             "interpolate", ["linear"], ["zoom"],
-                            8.4, 0.0,
-                            8.9, 0.98,
+                            7.8, 0.0,
+                            8.3, 0.98,
                         ],
                     ],
                 ],
