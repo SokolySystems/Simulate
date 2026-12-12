@@ -47,7 +47,7 @@ fn distant_fallback_shows_horizon_icons_for_true_runway_airports_only() {
         .iter()
         .find(|v| v.get("id").and_then(Value::as_str) == Some("aero-point-distant-fallback"))
         .expect("distant fallback layer");
-    assert_eq!(fallback["maxzoom"], 9.8);
+    assert_eq!(fallback["maxzoom"], 9.0);
     assert_eq!(
         fallback["metadata"]["maplibre-rs:perspective-density"],
         true
