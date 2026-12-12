@@ -11,6 +11,7 @@ let package = Package(
     ],
     products: [
         .library(name: "FlightDeckKit", targets: ["FlightDeckKit"]),
+        .library(name: "FlightDeckAuth", targets: ["FlightDeckAuth"]),
     ],
     dependencies: [
         .package(
@@ -27,9 +28,16 @@ let package = Package(
             name: "flightdeck_ffiFFI",
             dependencies: ["FlightDeckFFI"]
         ),
+        // aerocred device authentication (Secure Enclave key, Keychain credential,
+        // per-request presentation). Depends only on the C module, never on FlightDeckKit.
+        .target(
+            name: "FlightDeckAuth",
+            dependencies: ["flightdeck_ffiFFI"]
+        ),
         .target(
             name: "FlightDeckKit",
             dependencies: [
+                "FlightDeckAuth",
                 "flightdeck_ffiFFI",
                 .product(name: "IndicateAppleDisplay", package: "IndicateAppleDisplay"),
             ]
@@ -38,6 +46,7 @@ let package = Package(
             name: "FlightDeckKitTests",
             dependencies: [
                 "FlightDeckKit",
+                "FlightDeckAuth",
                 .product(name: "IndicateAppleDisplay", package: "IndicateAppleDisplay"),
             ]
         ),

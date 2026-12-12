@@ -1,3 +1,4 @@
+import FlightDeckAuth
 import Foundation
 
 extension FlightDeckController {
@@ -157,11 +158,11 @@ extension FlightDeckController {
 
         do {
             let client = LeidosBriefingClient()
-            let token = briefingSettingsStore.resolveAuthorizationToken()
+            let authorizer = try briefingSettingsStore.makeAuthorizer(for: briefingSettings)
             let bundle = try await client.fetchRouteBriefing(
                 draft: draft,
                 settings: briefingSettings,
-                bearerToken: token
+                authorizer: authorizer
             )
             activeBriefing = bundle
             briefingOverlayVisible = true
@@ -197,13 +198,13 @@ extension FlightDeckController {
 
         do {
             let client = LeidosBriefingClient()
-            let token = briefingSettingsStore.resolveAuthorizationToken()
+            let authorizer = try briefingSettingsStore.makeAuthorizer(for: briefingSettings)
             let bundle = try await client.fetchAreaBriefing(
                 fixName: fix,
                 radiusNm: radiusNm,
                 aircraft: selectedAircraft,
                 settings: briefingSettings,
-                bearerToken: token
+                authorizer: authorizer
             )
             activeBriefing = bundle
             briefingOverlayVisible = true

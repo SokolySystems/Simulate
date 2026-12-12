@@ -13,3 +13,12 @@ crate-type = ["staticlib", "lib"]
 flightdeck-core = { path = "../flightdeck-core" }
 flightdeck-link = { path = "../flightdeck-link" }
 flightdeck-map = { path = "../flightdeck-map" }
+# aerocred holder (design-aerocred-client.md §5).
+aerocred-holder = "0.1.1"
+aerocred-sdjwt = "0.1.1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+serde_json = "1"
+
+[dev-dependencies]
+p256 = { version = "0.13", features = ["ecdsa"] }
+rand_core = { version = "0.6", features = ["getrandom"] }

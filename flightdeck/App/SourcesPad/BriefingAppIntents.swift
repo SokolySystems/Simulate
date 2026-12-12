@@ -30,7 +30,6 @@ struct AreaBriefingIntent: AppIntent {
         let settingsStore = BriefingSettingsStore()
         let aircraft = fleetStore.defaultAircraft()
         let settings = settingsStore.loadSettings()
-        let token = settingsStore.loadBearerToken()
 
         do {
             let bundle = try await LeidosBriefingClient().fetchAreaBriefing(
@@ -38,7 +37,7 @@ struct AreaBriefingIntent: AppIntent {
                 radiusNm: radiusNm,
                 aircraft: aircraft,
                 settings: settings,
-                bearerToken: token
+                authorizer: try settingsStore.makeAuthorizer(for: settings)
             )
             await MainActor.run {
                 BriefingIntentCoordinator.shared.publish(bundle)
@@ -71,7 +70,6 @@ struct CurrentRouteBriefingIntent: AppIntent {
         let settingsStore = BriefingSettingsStore()
         let aircraft = fleetStore.defaultAircraft()
         let settings = settingsStore.loadSettings()
-        let token = settingsStore.loadBearerToken()
 
         let draft = CurrentRouteBriefingDraft(
             departure: route.departure,
@@ -89,7 +87,7 @@ struct CurrentRouteBriefingIntent: AppIntent {
             let bundle = try await LeidosBriefingClient().fetchRouteBriefing(
                 draft: draft,
                 settings: settings,
-                bearerToken: token
+                authorizer: try settingsStore.makeAuthorizer(for: settings)
             )
             await MainActor.run {
                 BriefingIntentCoordinator.shared.publish(bundle)
@@ -125,6 +123,31 @@ struct SokolyBriefingShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Route Brief",
             systemImageName: "doc.text.magnifyingglass"
+        )
+        AppShortcut(
+            intent: ShowBriefingDeviceKeyIntent(),
+            phrases: [
+                "Show briefing device key in \(.applicationName)",
+                "Copy device key in \(.applicationName)",
+            ],
+            shortTitle: "Device Key",
+            systemImageName: "key.horizontal"
+        )
+        AppShortcut(
+            intent: InstallBriefingCredentialIntent(),
+            phrases: [
+                "Install briefing credential in \(.applicationName)",
+            ],
+            shortTitle: "Install Credential",
+            systemImageName: "checkmark.seal"
+        )
+        AppShortcut(
+            intent: BriefingCredentialStatusIntent(),
+            phrases: [
+                "Briefing credential status in \(.applicationName)",
+            ],
+            shortTitle: "Credential Status",
+            systemImageName: "person.badge.shield.checkmark"
         )
     }
 }

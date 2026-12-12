@@ -1,3 +1,4 @@
+import FlightDeckAuth
 import Foundation
 import Security
 
@@ -12,7 +13,7 @@ public struct BriefingRelaySettings: Codable, Equatable, Sendable {
     public var departureLeadMinutes: Int
 
     public init(
-        baseURLString: String = "https://testcloud.sokoly.systems",
+        baseURLString: String = "https://api-test.sokoly.systems",
         webUserName: String = "",
         notABriefing: Bool = true,
         planType: BriefingPlanType = .icao,
@@ -49,6 +50,8 @@ public enum BriefingAuthState: Equatable, Sendable {
     case signedOut
     case devStubToken(source: String)
     case cloudSession(provider: String, subject: String)
+    /// An aerocred credential bound to this device's Secure Enclave key.
+    case deviceCredential(expiresAt: Date?)
 
     public var badgeText: String {
         switch self {
@@ -58,13 +61,18 @@ public enum BriefingAuthState: Equatable, Sendable {
             return "Dev Stub Token (\(source))"
         case let .cloudSession(provider, subject):
             return "\(provider) · \(subject)"
+        case let .deviceCredential(expiresAt):
+            if let expiresAt {
+                return "Device Credential · until \(expiresAt.formatted(date: .abbreviated, time: .omitted))"
+            }
+            return "Device Credential"
         }
     }
 
     public var isAuthenticated: Bool {
         switch self {
         case .signedOut: false
-        case .devStubToken, .cloudSession: true
+        case .devStubToken, .cloudSession, .deviceCredential: true
         }
     }
 }
@@ -73,6 +81,10 @@ public enum BriefingAuthState: Equatable, Sendable {
 public protocol BriefingAuthProvider: Sendable {
     func currentAuthState() -> BriefingAuthState
     func resolveAuthorizationToken() -> String
+    /// How to authenticate requests to the relay in `settings`: the device's aerocred
+    /// credential when one is installed, otherwise a stub token if configured
+    /// (transitional; only old stub relays accept it).
+    func makeAuthorizer(for settings: BriefingRelaySettings) throws -> any RelayAuthorizationProvider
 }
 
 /// Persistent store for relay settings (`UserDefaults`) and `STUB_BEARER_TOKEN` (`Keychain` + optional `Info.plist` dev config).
@@ -104,7 +116,7 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
             return decoded
         }
         let bundledUrl = Self.nonEmptyPlistString("SokolyBriefingRelayURL", in: bundle)
-        return BriefingRelaySettings(baseURLString: bundledUrl ?? "https://testcloud.sokoly.systems")
+        return BriefingRelaySettings(baseURLString: bundledUrl ?? "https://api-test.sokoly.systems")
     }
 
     public func saveSettings(_ settings: BriefingRelaySettings) {
@@ -136,6 +148,9 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
     }
 
     public func currentAuthState() -> BriefingAuthState {
+        if useKeychain, let info = DeviceCredentialManager().status() {
+            return .deviceCredential(expiresAt: info.expiresAt)
+        }
         let userToken = loadUserOverrideToken().trimmingCharacters(in: .whitespacesAndNewlines)
         if !userToken.isEmpty {
             return .devStubToken(source: useKeychain ? "Keychain" : "Test Defaults")
@@ -148,6 +163,18 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
 
     public func resolveAuthorizationToken() -> String {
         loadBearerToken()
+    }
+
+    public func makeAuthorizer(for settings: BriefingRelaySettings) throws -> any RelayAuthorizationProvider {
+        let stub = loadBearerToken().trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasCredential = useKeychain && CredentialStore().load() != nil
+        if !hasCredential, !stub.isEmpty {
+            return StaticBearerAuthorizer(token: stub)
+        }
+        guard let url = settings.normalizedBaseURL else {
+            throw BriefingClientError.invalidRelayURL(settings.baseURLString)
+        }
+        return try AerocredRelayAuthorizer(serverURL: url, signer: DeviceSigningKey.loadOrCreate())
     }
 
     public func saveBearerToken(_ rawToken: String) {
