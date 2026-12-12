@@ -206,6 +206,7 @@ public final class DeviceSensorBridge: NSObject {
         #endif
     }
 
+    #if os(iOS)
     private func ingestBarometer(pressureHpa: Double) {
         guard pressureHpa > 100.0, pressureHpa < 1_200.0 else { return }
         // Standard ICAO atmosphere pressure altitude (`1013.25 hPa` datum).
@@ -227,6 +228,7 @@ public final class DeviceSensorBridge: NSObject {
             self.prevBaroTimeSec = tSec
         }
     }
+    #endif
 
     public func start(enableLocationFallback: Bool = true) {
         guard !isRunning else { return }
