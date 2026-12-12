@@ -24,8 +24,9 @@ FLIGHTDECK_PERF_TRACE_SWIFT_FLAGS_NO =
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(FLIGHTDECK_PERF_TRACE_SWIFT_FLAGS_$(FLIGHTDECK_PERF_TRACE_ENABLED))
 
 // maplibre-rs-experimental's apple/visionos crate (header + per-target static libraries).
-// Point it at another checkout, e.g. a feature-branch worktree, in Local.xcconfig.
-MAPLIBRE_VISIONOS_DIR = /Users/fangluo/maplibre-rs-experimental/apple/visionos
+// Default: a checkout beside this repository (../maplibre-rs-experimental). Point it
+// at another checkout, e.g. a feature-branch worktree, in Local.xcconfig.
+MAPLIBRE_VISIONOS_DIR = $(SRCROOT)/../../../maplibre-rs-experimental/apple/visionos
 
 // Sokoly Cloud Leidos 1800wxbrief relay (override SOKOLY_BRIEFING_RELAY_URL / SOKOLY_BRIEFING_STUB_TOKEN in gitignored Local.xcconfig).
 SOKOLY_BRIEFING_RELAY_URL = https:/$()/testcloud.sokoly.systems
