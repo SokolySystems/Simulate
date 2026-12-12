@@ -170,6 +170,7 @@ public final class DeviceSensorBridge: NSObject {
     private let altimeter = CMAltimeter()
     private let locationManager = CLLocationManager()
     private var latestMagneticHeadingDeg: Double?
+    private var latestTrueHeadingDeg: Double?
     private var latestPressureAltFt: Double?
     private var prevBaroAltM: Double?
     private var prevBaroTimeSec: Double?
@@ -180,6 +181,20 @@ public final class DeviceSensorBridge: NSObject {
     #elseif os(visionOS)
     private let motionManager = CMMotionManager()
     #endif
+
+    public var latestDeviceHeading: (degrees: Double, isTrue: Bool)? {
+        #if os(iOS)
+        if let trueDeg = latestTrueHeadingDeg, trueDeg.isFinite {
+            return (trueDeg, true)
+        }
+        if let magDeg = latestMagneticHeadingDeg, magDeg.isFinite {
+            return (magDeg, false)
+        }
+        return nil
+        #else
+        return nil
+        #endif
+    }
 
     public override init() {
         super.init()
@@ -325,10 +340,12 @@ public final class DeviceSensorBridge: NSObject {
 extension DeviceSensorBridge: CLLocationManagerDelegate {
     nonisolated public func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
         let mag = newHeading.magneticHeading
+        let trueHdg = newHeading.trueHeading
         guard mag >= 0, mag.isFinite else { return }
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.latestMagneticHeadingDeg = mag
+            self.latestTrueHeadingDeg = (trueHdg >= 0 && trueHdg.isFinite) ? trueHdg : nil
             self.imuBox.setMagneticHeading(mag)
             if !self.motionManager.isDeviceMotionAvailable {
                 let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))

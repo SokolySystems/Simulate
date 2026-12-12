@@ -12,6 +12,8 @@ struct PadLayersControlCluster: View {
     let onSelectPrimaryBody: (PrimaryCelestialBody) -> Void
     let onOpenDownloads: () -> Void
 
+    @Namespace private var layersNamespace
+
     private var hasSuppressedLayerAlert: Bool {
         guard controller.primaryBody == .earth else { return false }
         let store = controller.dataPackStore
@@ -31,72 +33,61 @@ struct PadLayersControlCluster: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
-                    isExpanded.toggle()
-                    if !isExpanded {
-                        activeSubmenu = nil
-                    }
-                }
-            } label: {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: controller.primaryBody == .earth ? "square.3.layers.3d" : controller.primaryBody.symbolName)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(isExpanded ? PadTheme.commanded : PadTheme.value)
-                        .frame(width: PadMetrics.buttonSize, height: PadMetrics.buttonSize)
-                        .background {
-                            Circle()
-                                .fill(PadTheme.background.opacity(0.94))
-                                .background(.ultraThinMaterial, in: Circle())
+        PadGlassContainer(spacing: 10) {
+            VStack(alignment: .leading, spacing: 10) {
+                if !isExpanded {
+                    Button {
+                        isExpanded = true
+                    } label: {
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: controller.primaryBody == .earth ? "square.3.layers.3d" : controller.primaryBody.symbolName)
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(PadTheme.value)
+                                .frame(width: PadMetrics.buttonSize, height: PadMetrics.buttonSize)
+                                .contentShape(Circle())
+
+                            if hasSuppressedLayerAlert {
+                                Circle()
+                                    .fill(PadTheme.warning)
+                                    .frame(width: 10, height: 10)
+                                    .offset(x: -1, y: 1)
+                            } else if controller.primaryBody != .earth {
+                                Circle()
+                                    .fill(PadTheme.caution)
+                                    .frame(width: 9, height: 9)
+                                    .offset(x: -2, y: 2)
+                            }
                         }
-                        .overlay(
-                            Circle()
-                                .strokeBorder(
-                                    isExpanded ? PadTheme.commanded : PadTheme.separator,
-                                    lineWidth: 1
-                                )
-                        )
-                        .shadow(color: .black.opacity(0.36), radius: 8, y: 3)
-
-                    if hasSuppressedLayerAlert {
-                        Circle()
-                            .fill(PadTheme.warning)
-                            .frame(width: 10, height: 10)
-                            .offset(x: -1, y: 1)
-                    } else if controller.primaryBody != .earth {
-                        Circle()
-                            .fill(PadTheme.caution)
-                            .frame(width: 9, height: 9)
-                            .offset(x: -2, y: 2)
                     }
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Map Layers and Reference Body")
-
-            if isExpanded {
-                PadLayersPanelCard(
-                    controller: controller,
-                    layers: $layers,
-                    activeSubmenu: $activeSubmenu,
-                    effectiveZoom: effectiveZoom,
-                    onSelectPrimaryBody: onSelectPrimaryBody,
-                    onOpenDownloads: {
-                        isExpanded = false
-                        activeSubmenu = nil
-                        onOpenDownloads()
-                    },
-                    onClose: {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                    .buttonStyle(.plain)
+                    .padClearGlassCircle()
+                    .padGlassEffectID("flightdeck.layers.button", in: layersNamespace)
+                    .transition(.scale(scale: 0.9, anchor: .topLeading).combined(with: .opacity))
+                    .accessibilityLabel("Map Layers and Reference Body")
+                } else {
+                    PadLayersPanelCard(
+                        controller: controller,
+                        layers: $layers,
+                        activeSubmenu: $activeSubmenu,
+                        effectiveZoom: effectiveZoom,
+                        onSelectPrimaryBody: onSelectPrimaryBody,
+                        onOpenDownloads: {
+                            isExpanded = false
+                            activeSubmenu = nil
+                            onOpenDownloads()
+                        },
+                        onClose: {
                             isExpanded = false
                             activeSubmenu = nil
                         }
-                    }
-                )
-                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topLeading)))
+                    )
+                    .padGlassEffectID("flightdeck.layers.card", in: layersNamespace)
+                    .padGlassMatchedGeometryTransition()
+                    .transition(.scale(scale: 0.18, anchor: .topLeading).combined(with: .opacity))
+                }
             }
         }
+        .animation(.spring(response: 0.34, dampingFraction: 0.82), value: isExpanded)
     }
 }
 
@@ -127,7 +118,7 @@ private struct PadLayersPanelCard: View {
         }
         .frame(width: 356)
         .fixedSize(horizontal: false, vertical: true)
-        .cockpitFloatingChrome(cornerRadius: 18)
+        .padGlassPanelSurface(cornerRadius: 18)
     }
 
     private var panelBodyContent: some View {
@@ -191,13 +182,23 @@ private struct PadLayersPanelCard: View {
                 planetMenuButton
             }
 
-            Button(action: onClose) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(iconMuted)
+            if #available(iOS 26.0, *) {
+                Button(role: .close, action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 18, weight: .regular))
+                        .frame(width: 30, height: 30)
+                }
+                .padGlassCloseButtonStyle()
+                .accessibilityLabel("Close Layers Panel")
+            } else {
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 18, weight: .regular))
+                        .frame(width: 30, height: 30)
+                }
+                .padGlassCloseButtonStyle()
+                .accessibilityLabel("Close Layers Panel")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close Layers Panel")
         }
     }
 

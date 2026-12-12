@@ -210,6 +210,106 @@ extension View {
         }
     }
 
+    /// Clear interactive Liquid Glass capsule over live map/chart imagery (`Pilotage` map chrome),
+    /// keeping chart topography legible underneath while preserving tap highlight feedback.
+    @ViewBuilder
+    func padClearGlassCapsule(interactive: Bool = true) -> some View {
+        if #available(iOS 26.0, *) {
+            self
+                .glassEffect(interactive ? .clear.interactive() : .clear, in: .capsule)
+                .environment(\.colorScheme, .dark)
+        } else {
+            self.cockpitFloatingCapsule()
+        }
+    }
+
+    /// Clear interactive Liquid Glass circle for standalone floating map controls (`Layers`, `2D`, `CompassRose`).
+    @ViewBuilder
+    func padClearGlassCircle(interactive: Bool = true) -> some View {
+        if #available(iOS 26.0, *) {
+            self
+                .glassEffect(interactive ? .clear.interactive() : .clear, in: .circle)
+                .environment(\.colorScheme, .dark)
+        } else {
+            self
+                .background(PadTheme.background.opacity(0.92), in: Circle())
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(PadTheme.separator, lineWidth: 1))
+                .shadow(color: .black.opacity(0.36), radius: 8, y: 3)
+                .environment(\.colorScheme, .dark)
+        }
+    }
+
+    /// Clear interactive Liquid Glass rounded stack for vertical floating control pills over SVS/map.
+    @ViewBuilder
+    func padClearGlassRounded(cornerRadius: CGFloat = 20, interactive: Bool = true) -> some View {
+        if #available(iOS 26.0, *) {
+            self
+                .glassEffect(
+                    interactive ? .clear.interactive() : .clear,
+                    in: .rect(cornerRadius: cornerRadius, style: .continuous)
+                )
+                .environment(\.colorScheme, .dark)
+        } else {
+            self.cockpitFloatingChrome(cornerRadius: cornerRadius)
+        }
+    }
+
+    /// Applies regular Liquid Glass card surface only when `active` is true (never double-layering inside sheets).
+    @ViewBuilder
+    func padGlassPanelSurface(cornerRadius: CGFloat = 18, active: Bool = true) -> some View {
+        if active {
+            if #available(iOS 26.0, *) {
+                self
+                    .glassEffect(
+                        .regular,
+                        in: .rect(cornerRadius: cornerRadius, style: .continuous)
+                    )
+                    .environment(\.colorScheme, .dark)
+            } else {
+                self.cockpitFloatingChrome(cornerRadius: cornerRadius)
+            }
+        } else {
+            self
+        }
+    }
+
+    /// Associates a Liquid Glass identity for smooth container morphing on iOS 26+.
+    @ViewBuilder
+    func padGlassEffectID(_ id: String, in namespace: Namespace.ID) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffectID(id, in: namespace)
+        } else {
+            self
+        }
+    }
+
+    /// Applies `.glassEffectTransition(.matchedGeometry)` on iOS 26+ when controls appear or collapse.
+    @ViewBuilder
+    func padGlassMatchedGeometryTransition() -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffectTransition(.matchedGeometry)
+        } else {
+            self
+        }
+    }
+
+    /// Circular glass close button chrome matching `Pilotage` floating panels.
+    @ViewBuilder
+    func padGlassCloseButtonStyle() -> some View {
+        if #available(iOS 26.0, *) {
+            self
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .controlSize(.small)
+                .foregroundStyle(.secondary)
+        } else {
+            self
+                .buttonStyle(.plain)
+                .foregroundStyle(PadTheme.label)
+        }
+    }
+
     func padSheetSectionSurface(cornerRadius: CGFloat = 16) -> some View {
         self
             .background(

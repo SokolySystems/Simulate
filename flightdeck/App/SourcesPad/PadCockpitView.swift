@@ -322,9 +322,7 @@ struct PadCockpitView: View {
                         }
                         .frame(height: PadMetrics.buttonSize)
                         .padding(.horizontal, 11)
-                        .cockpitFloatingCapsule(
-                            borderTint: isProfileExpanded ? PadTheme.commanded.opacity(0.65) : PadTheme.separator
-                        )
+                        .padClearGlassCapsule()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Toggle Vertical Profile Strip")

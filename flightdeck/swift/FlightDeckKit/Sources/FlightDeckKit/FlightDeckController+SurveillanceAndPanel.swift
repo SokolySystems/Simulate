@@ -1099,8 +1099,12 @@ extension FlightDeckController {
         }
         let bodyR = max(bodyParameters.renderRadiusMeters, 1_000.0)
         let gsKt = own.groundSpeedKt ?? 0.0
-        let headingDeg = (gsKt >= 3.0 ? (own.trueHeadingDeg ?? own.groundTrackTrueDeg) : (own.trueHeadingDeg ?? own.groundTrackTrueDeg)) ?? 0.0
-        let trackDeg = own.groundTrackTrueDeg ?? headingDeg
+        let markHeading = OwnshipHeadingPolicy.headingForOwnshipMark(
+            ownship: own,
+            positionSource: .aircraft,
+            deviceHeadingDeg: deviceSensors.latestDeviceHeading?.degrees,
+            deviceHeadingIsTrue: deviceSensors.latestDeviceHeading?.isTrue ?? true
+        )
 
         var features: [[String: Any]] = []
         if is3DPerspective {
@@ -1110,7 +1114,7 @@ extension FlightDeckController {
                 "geometry": ["type": "Point", "coordinates": [lon, lat]],
             ])
         } else {
-            if gsKt >= 5.0 {
+            if gsKt >= 5.0, let trackDeg = own.groundTrackTrueDeg, trackDeg.isFinite {
                 let distM = gsKt * 0.514444 * 60.0
                 let trkRad = trackDeg * .pi / 180.0
                 let cosLat = max(cos(lat * .pi / 180.0), 0.15)
@@ -1122,12 +1126,17 @@ extension FlightDeckController {
                     "geometry": ["type": "LineString", "coordinates": [[lon, lat], [tipLon, tipLat]]],
                 ])
             }
+            var ownProps: [String: Any] = [
+                "kind": "ownship_2d",
+                "heading_valid": markHeading != nil,
+            ]
+            if let markHeading {
+                ownProps["heading_deg"] = markHeading.degrees
+                ownProps["heading_source"] = markHeading.source.rawValue
+            }
             features.append([
                 "type": "Feature",
-                "properties": [
-                    "kind": "ownship_2d",
-                    "heading_deg": headingDeg,
-                ],
+                "properties": ownProps,
                 "geometry": ["type": "Point", "coordinates": [lon, lat]],
             ])
         }

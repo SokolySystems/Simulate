@@ -320,9 +320,15 @@ final class PadTrafficOverlayUIView: UIView {
             if let ownPt = projector.project(latDeg: lat, lonDeg: lon, elevationM: groundRefM, margin: -24.0) {
                 globeOccupiedPts.append(ownPt)
                 let gsKt = own.groundSpeedKt ?? 0.0
-                let headingDeg = own.trueHeadingDeg ?? own.groundTrackTrueDeg ?? effOrbit.bearingDeg
-                let trackDeg = own.groundTrackTrueDeg ?? headingDeg
-                if own.gnssValid, gsKt >= 5.0 {
+                let markHeading = OwnshipHeadingPolicy.headingForOwnshipMark(
+                    ownship: own,
+                    positionSource: .aircraft,
+                    deviceHeadingDeg: nil,
+                    deviceHeadingIsTrue: true
+                )
+                if own.gnssValid, gsKt >= 5.0,
+                   let trackDeg = own.groundTrackTrueDeg,
+                   trackDeg.isFinite {
                     let (tipLat, tipLon) = Self.offsetLatLon(
                         latDeg: lat,
                         lonDeg: lon,
@@ -348,7 +354,7 @@ final class PadTrafficOverlayUIView: UIView {
                 drawOwnship2DIcon(
                     in: ctx,
                     at: ownPt,
-                    headingRelRad: CGFloat((headingDeg - effOrbit.bearingDeg) * .pi / 180.0),
+                    headingRelRad: markHeading.map { CGFloat(($0.degrees - effOrbit.bearingDeg) * .pi / 180.0) },
                     gnssValid: own.gnssValid,
                     scaleProfile: snapshot.scaleProfile
                 )
@@ -597,10 +603,33 @@ final class PadTrafficOverlayUIView: UIView {
     private func drawOwnship2DIcon(
         in _: CGContext,
         at pt: CGPoint,
-        headingRelRad: CGFloat,
+        headingRelRad: CGFloat?,
         gnssValid: Bool,
         scaleProfile: MapSymbologyScaleProfile
     ) {
+        let halo = UIColor(PadTheme.background).withAlphaComponent(0.95)
+        guard let headingRelRad else {
+            // Honest orientation-neutral puck when aircraft position is known but heading is withheld.
+            let r: CGFloat = 7.0 * CGFloat(scaleProfile.ownshipIconScale)
+            let puck = UIBezierPath(ovalIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2))
+            if gnssValid {
+                halo.setStroke()
+                puck.lineWidth = 3.4
+                puck.stroke()
+                UIColor(PadTheme.value).setFill()
+                puck.fill()
+                UIColor(PadTheme.commanded).setStroke()
+                puck.lineWidth = 1.6
+                puck.stroke()
+            } else {
+                UIColor(PadTheme.label).withAlphaComponent(0.85).setStroke()
+                puck.lineWidth = 1.8
+                puck.stroke()
+                drawHaloLabel(text: "NO FIX", at: CGPoint(x: pt.x, y: pt.y + 18), size: 9.0, color: UIColor(PadTheme.caution))
+            }
+            return
+        }
+
         let s: CGFloat = 14.5 * CGFloat(scaleProfile.ownshipIconScale)
         let localPts: [CGPoint] = [
             CGPoint(x: 0, y: -s * 1.12),
@@ -626,7 +655,6 @@ final class PadTrafficOverlayUIView: UIView {
         path.close()
         path.lineJoinStyle = .round
 
-        let halo = UIColor(PadTheme.background).withAlphaComponent(0.95)
         if gnssValid {
             halo.setStroke()
             path.lineWidth = 3.6
