@@ -19,13 +19,16 @@ pub const fn is_handheld_browser() -> bool {
 
 /// Runs the app until its window closes (or renders a headless gallery when `--render-gallery <dir>` is passed).
 pub fn run() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-                tracing_subscriber::EnvFilter::new("info,wgpu_core=warn,wgpu_hal=warn")
-            }),
-        )
-        .init();
+    let logs = tracing_subscriber::fmt().with_env_filter(
+        tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+            tracing_subscriber::EnvFilter::new("info,wgpu_core=warn,wgpu_hal=warn")
+        }),
+    );
+    if std::env::args().any(|arg| arg == "--check-scene") {
+        logs.with_writer(std::io::stderr).init();
+    } else {
+        logs.init();
+    }
     if let Some(dir) = parse_flag_path("--render-gallery") {
         return match gallery::render_gallery(&dir) {
             Ok(count) => {
@@ -66,6 +69,21 @@ pub fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let scene = match prepare_scene(startup_weather.as_ref()) {
+        Ok(Some((_, true))) => return ExitCode::SUCCESS,
+        Ok(scene) => scene,
+        Err(err) => {
+            error!(%err, source = ?std::error::Error::source(&err), "scene launch rejected");
+            return ExitCode::FAILURE;
+        }
+    };
+    run_window(scene.map(|(prepared, _)| prepared), startup_weather)
+}
+
+fn run_window(
+    scene: Option<GroundFlight>,
+    startup_weather: Option<crate::weather_rig::StartupWeatherConfig>,
+) -> ExitCode {
     let event_loop = match EventLoop::<AppEvent>::with_user_event().build() {
         Ok(event_loop) => event_loop,
         Err(err) => {
@@ -73,15 +91,25 @@ pub fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut app =
-        match FlightApp::new_with_startup_weather(event_loop.create_proxy(), Host, startup_weather)
-        {
-            Ok(app) => app,
-            Err(err) => {
-                error!(%err, "starting the flight simulation failed");
-                return ExitCode::FAILURE;
-            }
-        };
+    let proxy = event_loop.create_proxy();
+    let started = if let Some((flight, view)) = scene {
+        FlightApp::new_in_scene(
+            proxy,
+            Host,
+            flight,
+            view,
+            startup_weather.and_then(|s| s.sky_mode),
+        )
+    } else {
+        FlightApp::new_with_startup_weather(proxy, Host, startup_weather)
+    };
+    let mut app = match started {
+        Ok(app) => app,
+        Err(err) => {
+            error!(%err, "starting the flight simulation failed");
+            return ExitCode::FAILURE;
+        }
+    };
     match event_loop.run_app(&mut app) {
         Ok(()) if app.failed() => ExitCode::FAILURE,
         Ok(()) => ExitCode::SUCCESS,
@@ -90,6 +118,27 @@ pub fn run() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+type GroundFlight = (crate::flight::Flight, sim_scenario::OperatorViewportMode);
+
+fn prepare_scene(
+    weather: Option<&crate::weather_rig::StartupWeatherConfig>,
+) -> Result<Option<(GroundFlight, bool)>, crate::error::AppSimError> {
+    use crate::flight::scene::SceneRequest;
+    let Some(request) = SceneRequest::parse(std::env::args().skip(1))? else {
+        return Ok(None);
+    };
+    if weather.is_some_and(|w| w.vehicle.is_some() || w.spawn.is_some() || w.on_ground) {
+        return Err(crate::error::AppSimError::NpcScript {
+            detail: "use the scene to specify the vehicle and ground position".to_owned(),
+        });
+    }
+    let (mut flight, view) = request.load_into(crate::flight::Flight::new()?)?;
+    if let Some(cfg) = weather {
+        flight.seed_startup_weather(cfg);
+    }
+    Ok(Some(((flight, view), request.check)))
 }
 
 /// Where the app is shown: on desktop, always its own window.

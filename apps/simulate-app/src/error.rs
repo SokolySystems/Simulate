@@ -107,6 +107,23 @@ pub enum AppSimError {
         /// Diagnostic description.
         detail: String,
     },
+    /// The requested scene check could not write its JSON result.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error("cannot write scene check")]
+    SceneOutput(#[source] std::io::Error),
+    /// Reading the selected startup scene failed.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error("cannot read scene {path}")]
+    SceneRead {
+        /// Requested scene file.
+        path: std::path::PathBuf,
+        /// Operating system error.
+        source: std::io::Error,
+    },
+    /// The ground scene does not follow its JSON schema.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error("invalid ground scene: {0}")]
+    SceneJson(#[source] serde_json::Error),
     /// Parsing or reading a declarative NPC fleet script failed.
     #[error("NPC fleet script error: {detail}")]
     NpcScript {

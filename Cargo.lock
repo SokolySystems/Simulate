@@ -6259,6 +6259,7 @@ dependencies = [
  "navigate-data",
  "objc2-foundation 0.3.2",
  "pollster 0.4.0",
+ "serde",
  "serde_json",
  "sim-analysis",
  "sim-apollo",

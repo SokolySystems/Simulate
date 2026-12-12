@@ -31,6 +31,7 @@ mod atmosphere_audit;
 mod c172_mission;
 mod fidelity_audit;
 mod ground_contact;
+mod ground_scene;
 mod hud_audit;
 mod n51_audit;
 mod p38g;

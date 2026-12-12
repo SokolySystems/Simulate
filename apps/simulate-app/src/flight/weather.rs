@@ -127,6 +127,12 @@ impl Flight {
         } else {
             self.respawn_free(FreeSpawn::Delaware)?;
         }
+        self.seed_startup_weather(cfg);
+        Ok(())
+    }
+
+    /// Apply weather to an already selected scene without changing its location.
+    pub(crate) fn seed_startup_weather(&mut self, cfg: &StartupWeatherConfig) {
         let state = self.vehicle_state();
         let pos = ecef_to_geodetic(state.position_ecef);
         let utc = self.current_utc_or_epoch();
@@ -148,7 +154,6 @@ impl Flight {
             cfg.icing_seed.pitot_blockage,
             cfg.icing_seed.static_blockage,
         );
-        Ok(())
     }
 
     /// Evaluates the GPU volumetric [`WeatherRenderFrame`] for `observer_fixed_m`.

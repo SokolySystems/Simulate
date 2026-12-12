@@ -72,6 +72,8 @@ pub struct FlightApp {
     /// The surface of a page's own map canvas, when the host has one.
     page_map: Option<sim_render::PanelSurface>,
     cockpit_rig: Option<CockpitRig>,
+    #[cfg(not(target_arch = "wasm32"))]
+    startup_view: Option<sim_scenario::OperatorViewportMode>,
     menu_overlay: Option<MenuOverlay>,
     esc_menu: EscMenu,
     sky: SkyRig,
@@ -162,6 +164,8 @@ impl FlightApp {
             renderer: None,
             page_map: None,
             cockpit_rig: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            startup_view: None,
             menu_overlay: None,
             esc_menu,
             sky: SkyRig::new(),
@@ -279,6 +283,14 @@ impl FlightApp {
                 info!(backend = ?renderer.backend(), scale_factor, handheld = self.handheld, "composite cockpit ready");
                 self.host.startup_done();
                 self.cockpit_rig = Some(rig);
+                #[cfg(not(target_arch = "wasm32"))]
+                if let (Some(rig), Some(view)) =
+                    (self.cockpit_rig.as_mut(), self.startup_view.take())
+                {
+                    let old = rig.supervisor().viewport_mode();
+                    rig.supervisor_mut().set_viewport_mode(view);
+                    rig.on_viewport_mode_changed(old, view);
+                }
                 self.renderer = Some(renderer);
                 self.sync_window_surface();
                 if let (Some(rig), Some(pm)) = (self.cockpit_rig.as_mut(), self.page_map.as_ref()) {

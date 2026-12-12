@@ -34,6 +34,24 @@ impl FlightApp {
         Ok(app)
     }
 
+    /// Enter free flight directly with the scene's aircraft, fleet and initial camera.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn new_in_scene(
+        proxy: EventLoopProxy<AppEvent>,
+        host: platform::Host,
+        flight: Flight,
+        view: sim_scenario::OperatorViewportMode,
+        sky: Option<sim_navigate::SkyTimeMode>,
+    ) -> Result<Self, AppSimError> {
+        let mut app = Self::with_flight(proxy, host, flight)?;
+        app.startup_view = Some(view);
+        app.after_spawn();
+        if let Some(mode) = sky {
+            app.sky.set_mode(mode);
+        }
+        Ok(app)
+    }
+
     /// Handles a weather hub command, returning `true` when consumed.
     pub(super) fn apply_weather_command(&mut self, command: MenuCommand) -> bool {
         match command {

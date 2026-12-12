@@ -35,6 +35,8 @@ mod panel_gauges;
 mod plant_block;
 mod readouts;
 mod rewind;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod scene;
 #[cfg(test)]
 mod sensor_tests;
 mod sensors;

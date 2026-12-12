@@ -57,6 +57,9 @@ pub struct NpcFleet {
     spawns: Vec<NpcSpawnSpec>,
     cached_assets: HashMap<(String, String), Arc<UsdAircraftAsset>>,
     next_apron_seq: u32,
+    // A remote stand must not inherit the supervisor airport's elevation or
+    // a telemetry caller's changing ownship altitude when terrain is absent.
+    scene_anchor: Option<Geodetic>,
 }
 
 impl NpcFleet {
@@ -77,6 +80,40 @@ impl NpcFleet {
             }
         }
         Self::default()
+    }
+
+    /// Use the scene's local origin for missing terrain and subsequent apron additions.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn at_stand(anchor: Geodetic) -> Self {
+        Self {
+            scene_anchor: Some(anchor),
+            ..Self::default()
+        }
+    }
+
+    /// Resolve every requested aircraft strictly before publishing the scene.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn add_parked(
+        &mut self,
+        liveries: &mut LiverySession,
+        spawn: NpcSpawnSpec,
+    ) -> Result<(), AppSimError> {
+        if self
+            .resolve_and_cache_asset(liveries, &spawn.aircraft_id, spawn.livery_id.as_deref())?
+            .is_none()
+        {
+            return Err(AppSimError::NpcScript {
+                detail: format!("{}: no usable model for {}", spawn.id, spawn.aircraft_id),
+            });
+        }
+        self.spawns.push(spawn);
+        Ok(())
+    }
+
+    /// Declaration order, for matching a fully resolved scene to its launch report.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn spawn_ids(&self) -> impl Iterator<Item = &str> {
+        self.spawns.iter().map(|s| s.id.as_str())
     }
 
     /// Number of active scripted or ramp-spawned NPCs.
@@ -176,6 +213,7 @@ impl NpcFleet {
         anchor_msl: Geodetic,
         surface: &WorldSurfaceHandle,
     ) -> Vec<EvaluatedNpc> {
+        let anchor_msl = self.scene_anchor.unwrap_or(anchor_msl);
         let t_s = now.duration_since(SimInstant::START).as_seconds().max(0.0);
         let mut out = Vec::with_capacity(self.spawns.len());
         for spawn in &self.spawns {

@@ -30,6 +30,7 @@ pub fn icing_cases_help() -> String {
     }
     out.push_str(
         "\nWindshield, aircraft & time-of-day flags (combinable with any preset/case/showcase):\n  \
+         --scene FILE [--player ID] [--check-scene] (parked_geodetic fleet)\n  \
          --vehicle <c172s|c172p|p38g|tu-160|tu-95ms|x500>\n  \
          --sky-mode <auto|noon|dawn|dusk|night> --wiper <off|int|slow|fast>\n  \
          --clear-view --rain-repellent --render-weather-showcase <dir>\n\n\
@@ -55,9 +56,7 @@ pub fn parse_startup_args<I: IntoIterator<Item = String>>(
             "--list-icing-cases" | "--list-weather-showcases" => {
                 return Ok(StartupCliAction::ListCases(icing_cases_help()));
             }
-            "--render-gallery" | "--render-weather-showcase" => {
-                let _ = it.next();
-            }
+            _ if skip_app_arg(&arg, &mut it) => {}
             "--icing-case" => {
                 let name = it.next().ok_or("--icing-case requires a case name")?;
                 let case = IcingFailureCase::parse(&name).ok_or_else(|| {
@@ -121,6 +120,25 @@ pub fn parse_startup_args<I: IntoIterator<Item = String>>(
         }
     }
     Ok(StartupCliAction::Run(cfg.map(Box::new)))
+}
+
+// Leave scene selection and missing-value errors to the owning app parser.
+fn skip_app_arg(arg: &str, args: &mut impl Iterator<Item = String>) -> bool {
+    match arg {
+        "--check-scene" => true,
+        "--scene"
+        | "--player"
+        | "--sky"
+        | "--demo"
+        | "--render-gallery"
+        | "--render-weather-showcase" => {
+            let _value = args.next();
+            true
+        }
+        _ => ["--scene=", "--player=", "--sky=", "--demo="]
+            .iter()
+            .any(|prefix| arg.starts_with(prefix)),
+    }
 }
 
 fn ensure_custom(cfg: &mut Option<StartupWeatherConfig>) -> &mut CustomWeatherParams {

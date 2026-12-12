@@ -1,6 +1,8 @@
 //! Hermetic external hangar plugin tests, scripted/ground NPC fleet verification, and
 //! high-resolution offscreen `HangarPreviewPass` screenshot rendering.
 
+mod rudder;
+
 use std::f64::consts::TAU;
 use std::path::{Path, PathBuf};
 

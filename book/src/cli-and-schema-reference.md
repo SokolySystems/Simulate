@@ -103,9 +103,29 @@ All three optional performance assets reside under `performance/` inside a fixed
 |---|---|---|
 | `SIMULATE_IMPORT_LIVERY` | Path list (`:` or `;` separated) | Imports one or more declarative livery JSON bundles (or directories containing a livery JSON spec and an optional OpenUSD ASCII stage) at startup or via the Hangar `IMPORT LIVERY` button. |
 | `SIMULATE_IMPORT_VARIANT` | Path list (`:` or `;` separated) | Loads, SHA-256-verifies, and registers one or more external `syspack.json` vehicle directories into `VariantRegistry` at startup. |
-| `SIMULATE_HANGAR_DIR` | Path list (`:` or `;` separated) | Scans external hangar plugin folders (in addition to `$HOME/hangar` when present) containing `<aircraft>/syspack.json` packages (or standalone variant/livery bundles) and registers them at startup and in the Hub Hangar. |
+| `SIMULATE_HANGAR_DIR` | Path list (`:` or `;` separated) | Scans the listed folders for `<aircraft>/syspack.json` packages (defaults to `$HOME/hangar` when unset) and registers them at startup and in the Hub Hangar. |
 | `SIMULATE_NPC_SCRIPT` | File path | Loads a declarative JSON fleet script (`schema_version`, `spawns[]` supporting `parked_apron`, `parked_geodetic`, `orbit`, and `waypoints` modes with optional `transponder` ADS-B publication) at startup. |
 | `SIMULATE_GOOGLE_3DTILES_KEY` | API key string | Optional Bring-Your-Own-Key (BYOK) credential for streaming Google Photorealistic 3D Tiles directly into the cockpit OTW viewport (`Online` scenery only). Held solely in zeroized process memory for the current session, redacted from logs/errors, never written to disk, and strictly isolated from optical/EVS sensor slots. |
 | `SIMULATE_GOOGLE_3DTILES_NO_SESSION_REUSE` | Non-empty / `1` | Disables local `< 3 h` Google 3D Tiles root-session cache reuse in `session_cache.rs` (`Online` native mode). |
 | `SIMULATE_PANEL_BRIDGE` | `1` / `0` (default enabled) | Enables or disables (`0` / `false`) the native LAN virtual panel TCP/UDP bridge connecting `simulate-app` to FlightDeck EFB clients. |
 | `SIMULATE_PANEL_AUTH_SEED_HEX` | 96-char hex string (48 bytes) | Overrides the PanelConnect Connext MD5 challenge-response authentication seed used by the native virtual panel bridge. |
+
+## 4. Interactive ground scenes
+
+Run `simulate-app --scene scene.json --sky noon` on desktop to enter a flight at the selected stand. Add `--check-scene` to print the resolved player, camera and traffic as JSON and exit before opening a window. Use `--player west` to override `player_id` at launch. The remaining entries are parked traffic. The scene supplies the entire fleet.
+
+```json
+{
+  "schema_version": 1,
+  "player_id": "east",
+  "view": "chase",
+  "spawns": [
+    {"id": "east", "aircraft_id": "c172s", "livery_id": "n642sp",
+     "mode": {"kind": "parked_geodetic", "lat_deg": 40.71, "lon_deg": -74.01, "heading_deg": 90, "props_idle": true}},
+    {"id": "west", "aircraft_id": "c172p", "livery_id": "d-ecjb",
+     "mode": {"kind": "parked_geodetic", "lat_deg": 40.71, "lon_deg": -74.011, "heading_deg": 270}}
+  ]
+}
+```
+
+Use a unique spawn ID for each entry, including copies of the same aircraft. Coordinates are decimal degrees, with headings clockwise from north in [0, 360). Replace the example positions with known stands on your terrain. The loader uses ground height where available and falls back to sea level. Omit `livery_id` for the default paint and `props_idle` for a cold start. The view defaults to `chase` and also accepts `cockpit`. A missing aircraft, unknown livery or invalid stand aborts the launch.
