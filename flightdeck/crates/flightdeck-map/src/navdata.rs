@@ -177,6 +177,9 @@ impl NavdataStore {
         let mut best: Option<(ClassifiedNavFeature, f64, f64)> = None;
 
         for rec in raw {
+            if symbology::is_legacy_vot_record(rec) {
+                continue;
+            }
             let feat = classify_record(rec, db, AeroChartStyle::Base);
             if !is_kind_visible_at_zoom(
                 feat.kind,
@@ -242,11 +245,15 @@ impl NavdataStore {
         let mut results: Vec<ClassifiedNavFeature> = index
             .search_prefix(&query, 180)
             .into_iter()
+            .filter(|r| !symbology::is_legacy_vot_record(r))
             .map(|r| classify_record(r, db, AeroChartStyle::Base))
             .collect();
         if query.len() == 3 {
             let k_pref = format!("K{query}");
             for rec in index.search_prefix(&k_pref, 12) {
+                if symbology::is_legacy_vot_record(rec) {
+                    continue;
+                }
                 let feat = classify_record(rec, db, AeroChartStyle::Base);
                 if !results
                     .iter()
@@ -369,4 +376,47 @@ fn great_circle_distance_m(
     let sin_dlon = (dlon * 0.5).sin();
     let h = sin_dlat * sin_dlat + lat1.cos() * lat2.cos() * sin_dlon * sin_dlon;
     2.0 * radius_m.max(1_000.0) * h.clamp(0.0, 1.0).sqrt().asin()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::navdata::simwpt::{NavPointKind, NavPointRecord};
+    use crate::navdata::symbology::is_legacy_vot_record;
+
+    fn sample_sfo_record(kind: NavPointKind, lat_deg: f64, lon_deg: f64, aux0: u16) -> NavPointRecord {
+        NavPointRecord {
+            ident: "SFO".to_owned(),
+            kind,
+            state: "CA".to_owned(),
+            name: "SAN FRANCISCO".to_owned(),
+            lat_deg,
+            lon_deg,
+            flags: 0,
+            aux0,
+            aux1: 0,
+        }
+    }
+
+    #[test]
+    fn legacy_vot_records_with_missing_magvar_are_filtered_out() {
+        let real_sfo = sample_sfo_record(NavPointKind::VorDme, 37.619_485_13, -122.373_893_47, 197);
+        let vot_sfo = sample_sfo_record(NavPointKind::Vor, 37.620_315_83, -122.365_646_3, 0xFFFF);
+        let real_vor = sample_sfo_record(NavPointKind::Vor, 37.619_485_13, -122.373_893_47, 197);
+
+        assert!(!is_legacy_vot_record(&real_sfo));
+        assert!(is_legacy_vot_record(&vot_sfo));
+        assert!(!is_legacy_vot_record(&real_vor));
+
+        let db = flightbag_airports::builtin();
+        let refs = [&real_sfo, &vot_sfo];
+        let kept = select_viewport_features(&refs, 11.0, false, AeroChartStyle::Base, db);
+        let sfo_navaids: Vec<_> = kept
+            .into_iter()
+            .filter(|f| f.ident == "SFO" && matches!(f.kind, NavPointKind::VorDme | NavPointKind::Vor))
+            .collect();
+        assert_eq!(sfo_navaids.len(), 1);
+        assert_eq!(sfo_navaids[0].kind, NavPointKind::VorDme);
+        assert!((sfo_navaids[0].lon_deg - real_sfo.lon_deg).abs() < 1e-6);
+    }
 }

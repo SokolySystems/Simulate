@@ -302,11 +302,12 @@ extension EarthStyleBuilder {
                 "source-layer": "markings_line",
                 "filter": ["==", ["get", "kind"], "hold_short_backing"],
                 "minzoom": 13.5,
+                "maxzoom": 15.0,
                 "layout": ["line-cap": "butt", "line-join": "miter"],
                 "paint": [
                     "line-color": "#0F141A",
                     "line-width": AirportSurfaceLineWidths.holdShortBacking,
-                    "line-opacity": ["interpolate", ["linear"], ["zoom"], 13.6, 0.0, 14.1, 0.92],
+                    "line-opacity": ["interpolate", ["linear"], ["zoom"], 13.6, 0.0, 14.0, 0.92, 14.4, 0.92, 14.8, 0.0],
                 ],
             ],
             [
@@ -316,11 +317,12 @@ extension EarthStyleBuilder {
                 "source-layer": "markings_line",
                 "filter": ["==", ["get", "kind"], "hold_short_solid"],
                 "minzoom": 13.5,
+                "maxzoom": 15.0,
                 "layout": ["line-cap": "butt", "line-join": "miter"],
                 "paint": [
                     "line-color": "#FFD426",
                     "line-width": AirportSurfaceLineWidths.holdShortStripe,
-                    "line-opacity": ["interpolate", ["linear"], ["zoom"], 13.6, 0.0, 14.1, 1.0],
+                    "line-opacity": ["interpolate", ["linear"], ["zoom"], 13.6, 0.0, 14.0, 1.0, 14.4, 1.0, 14.8, 0.0],
                 ],
             ],
             [
@@ -330,11 +332,49 @@ extension EarthStyleBuilder {
                 "source-layer": "markings_line",
                 "filter": ["==", ["get", "kind"], "hold_short_dash"],
                 "minzoom": 13.5,
+                "maxzoom": 15.0,
                 "layout": ["line-cap": "butt", "line-join": "miter"],
                 "paint": [
                     "line-color": "#FFD426",
                     "line-width": AirportSurfaceLineWidths.holdShortStripe,
-                    "line-opacity": ["interpolate", ["linear"], ["zoom"], 13.6, 0.0, 14.1, 1.0],
+                    "line-opacity": ["interpolate", ["linear"], ["zoom"], 13.6, 0.0, 14.0, 1.0, 14.4, 1.0, 14.8, 0.0],
+                ],
+            ],
+            // High-zoom crisp physical FAA AIM 2-3-5 Pattern A polygons (2 solid + 2 dashed with black gaps)
+            [
+                "id": "airport-surface-hold-backing-poly",
+                "type": "fill",
+                "source": airportSurfaceSourceId,
+                "source-layer": "special",
+                "filter": ["==", ["get", "kind"], "hold_short_backing_poly"],
+                "minzoom": 14.2,
+                "paint": [
+                    "fill-color": "#0F141A",
+                    "fill-opacity": ["interpolate", ["linear"], ["zoom"], 14.3, 0.0, 14.7, 0.96],
+                ],
+            ],
+            [
+                "id": "airport-surface-hold-solid-poly",
+                "type": "fill",
+                "source": airportSurfaceSourceId,
+                "source-layer": "special",
+                "filter": ["==", ["get", "kind"], "hold_short_solid_poly"],
+                "minzoom": 14.2,
+                "paint": [
+                    "fill-color": "#FFD426",
+                    "fill-opacity": ["interpolate", ["linear"], ["zoom"], 14.3, 0.0, 14.7, 1.0],
+                ],
+            ],
+            [
+                "id": "airport-surface-hold-dash-poly",
+                "type": "fill",
+                "source": airportSurfaceSourceId,
+                "source-layer": "special",
+                "filter": ["==", ["get", "kind"], "hold_short_dash_poly"],
+                "minzoom": 14.2,
+                "paint": [
+                    "fill-color": "#FFD426",
+                    "fill-opacity": ["interpolate", ["linear"], ["zoom"], 14.3, 0.0, 14.7, 1.0],
                 ],
             ],
             // Ground-painted FAA AC 150/5340-1M Fig D-5 & Appendix B SPHPS (border -> red bg -> white glyphs)
