@@ -124,5 +124,30 @@ struct SokolyBriefingShortcuts: AppShortcutsProvider {
             shortTitle: "Route Brief",
             systemImageName: "doc.text.magnifyingglass"
         )
+        AppShortcut(
+            intent: ShowBriefingDeviceKeyIntent(),
+            phrases: [
+                "Show briefing device key in \(.applicationName)",
+                "Copy device key in \(.applicationName)",
+            ],
+            shortTitle: "Device Key",
+            systemImageName: "key.horizontal"
+        )
+        AppShortcut(
+            intent: InstallBriefingCredentialIntent(),
+            phrases: [
+                "Install briefing credential in \(.applicationName)",
+            ],
+            shortTitle: "Install Credential",
+            systemImageName: "checkmark.seal"
+        )
+        AppShortcut(
+            intent: BriefingCredentialStatusIntent(),
+            phrases: [
+                "Briefing credential status in \(.applicationName)",
+            ],
+            shortTitle: "Credential Status",
+            systemImageName: "person.badge.shield.checkmark"
+        )
     }
 }
