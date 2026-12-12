@@ -227,6 +227,9 @@ impl EpisodeEnv {
 
 /// `start` moved and turned by the seed's draw of the configured scatter.
 fn scattered(start: &VehicleState, config: &EpisodeConfig, seed: u64) -> VehicleState {
+    if config.start_jitter_m == 0.0 && config.start_heading_jitter_rad == 0.0 {
+        return *start;
+    }
     let draw = WhiteNoise::from_seed(seed).next_vec3(DVec3::new(
         config.start_jitter_m,
         config.start_jitter_m,

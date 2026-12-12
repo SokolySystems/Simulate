@@ -1,4 +1,5 @@
 use glam::{DMat3, DVec3};
+use world_core::{GeodeticPosition, LocalTangentPlane, PositionError};
 
 use crate::Geodetic;
 
@@ -24,6 +25,21 @@ impl LocalFrame {
         Self {
             enu_to_ecef: DMat3::from_cols(east, north, up),
         }
+    }
+
+    /// Builds a [`LocalFrame`] at a `world-core` [`GeodeticPosition`].
+    #[must_use]
+    pub fn from_world_position(position: GeodeticPosition) -> Self {
+        Self::at(&Geodetic::from_world_position(position))
+    }
+
+    /// Constructs the matching `world-core` [`LocalTangentPlane`] at `position`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PositionError::NotWellFormed`] if `position` is outside valid geodetic bounds.
+    pub fn to_world_tangent_plane(position: &Geodetic) -> Result<LocalTangentPlane, PositionError> {
+        LocalTangentPlane::new(position.to_world_position())
     }
 
     /// East axis in ECEF.

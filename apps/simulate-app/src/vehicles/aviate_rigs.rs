@@ -16,7 +16,7 @@ use sim_core::{
 };
 use sim_geo::{BodyEllipsoid, Geodetic, LocalFrame, UtcTime};
 use sim_pack::builtin_c172s_package;
-use world_core::{GeodeticPosition, normal_gravity};
+use world_core::normal_gravity;
 
 use super::jsbsim::{build_jsbsim_fdm, step_jsbsim_with_force};
 use crate::{
@@ -74,12 +74,7 @@ pub(super) fn build_aviate_x500(
     heading_rad: f64,
     wx: &SharedWeatherField,
 ) -> Result<AviateX500Rig, AppSimError> {
-    let g = normal_gravity(GeodeticPosition::wgs84(
-        origin.lat_rad.to_degrees(),
-        origin.lon_rad.to_degrees(),
-        origin.height_m,
-    ))
-    .unwrap_or(9.806_65);
+    let g = normal_gravity(origin.into()).unwrap_or(9.806_65);
     let spec = ComponentSpec {
         name: "X500 Airframe".to_owned(),
         placement: Placement::ROOT,

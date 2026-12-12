@@ -8,7 +8,7 @@ use world_aloft::{AloftModel, CloudGenus, WindModel, dry_air_speed_of_sound_m_s}
 use world_atmosphere::{
     Altitude, AtmosphereError as WorldAtmosphereError, AtmosphereModel, AtmospherePoint, Isa,
 };
-use world_core::{DecimalYear, GeodeticPosition};
+use world_core::DecimalYear;
 
 use crate::content::{AtmosphereContent, feed_kind};
 use crate::{
@@ -22,24 +22,15 @@ mod tests;
 /// Converts [`UtcTime`] (`f64` Unix seconds) into [`DecimalYear`] with sub-second
 /// linear interpolation across the enclosing whole-second boundary.
 pub fn utc_to_decimal_year(utc: UtcTime) -> DecimalYear {
-    let secs = utc.unix_seconds();
-    if !secs.is_finite() {
-        return DecimalYear(f64::NAN);
-    }
-    let whole = secs.floor();
-    let frac = secs - whole;
-    let base_i64 = whole as i64;
-    let y0 = DecimalYear::from_unix_seconds(base_i64).value();
-    let y1 = DecimalYear::from_unix_seconds(base_i64.saturating_add(1)).value();
-    DecimalYear(y0 + (y1 - y0) * frac)
+    utc.to_decimal_year()
 }
 
 fn to_atmosphere_point(position: &Geodetic, utc: UtcTime) -> AtmospherePoint {
     AtmospherePoint {
-        latitude_deg: position.lat_rad.to_degrees(),
-        longitude_deg: position.lon_rad.to_degrees(),
+        latitude_deg: position.lat_deg(),
+        longitude_deg: position.lon_deg(),
         altitude: Altitude::GeometricMsl(position.height_m),
-        at: utc_to_decimal_year(utc),
+        at: utc.to_decimal_year(),
     }
 }
 
@@ -141,12 +132,7 @@ impl AtmosphereField for AloftModel {
 
 impl CloudField for AloftModel {
     fn sample(&self, position: &Geodetic, utc: UtcTime) -> Option<CloudSample> {
-        let pos = GeodeticPosition::wgs84(
-            position.lat_rad.to_degrees(),
-            position.lon_rad.to_degrees(),
-            position.height_m,
-        );
-        let layer = self.cloud_at(pos, utc_to_decimal_year(utc))?;
+        let layer = self.cloud_at((*position).into(), utc.to_decimal_year())?;
         let kind = match layer.genus {
             CloudGenus::Stratiform => CloudKind::Stratiform,
             CloudGenus::Cumuliform => CloudKind::Cumuliform,

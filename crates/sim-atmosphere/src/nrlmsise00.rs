@@ -312,11 +312,7 @@ fn build_msis_input(
             ceiling_m: f64::INFINITY,
         });
     }
-    let geodetic = GeodeticPosition::wgs84(
-        position.lat_rad.to_degrees(),
-        position.lon_rad.to_degrees(),
-        position.height_m,
-    );
+    let geodetic: GeodeticPosition = (*position).into();
     let secs = utc.unix_seconds();
     if !secs.is_finite() {
         return Err(AtmosphereError::Thermosphere(

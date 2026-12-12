@@ -45,11 +45,7 @@ impl From<VerticalDatum> for CatalogVerticalDatum {
 /// Converts a `world-core` [`GeodeticPosition`] to [`sim_geo::Geodetic`].
 #[must_use]
 pub fn position_to_geodetic(pos: GeodeticPosition) -> Geodetic {
-    Geodetic::from_degrees(
-        pos.latitude_deg,
-        pos.longitude_deg,
-        pos.ellipsoidal_height_m,
-    )
+    Geodetic::from_world_position(pos)
 }
 
 /// Process-wide built-in global `SIMAPT01` airport database (`SIMULATE_AIRPORT_PACK` ->

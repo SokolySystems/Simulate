@@ -75,11 +75,7 @@ impl NedWorld {
     /// Converts the anchor origin into `world_core::GeodeticPosition`.
     #[must_use]
     pub fn world_geodetic(&self) -> GeodeticPosition {
-        GeodeticPosition::wgs84(
-            self.origin.lat_rad.to_degrees(),
-            self.origin.lon_rad.to_degrees(),
-            self.origin.height_m,
-        )
+        self.origin.to_world_position()
     }
 
     /// Projects centre-of-gravity kinematics directly into a [`DirectTruthSample`]

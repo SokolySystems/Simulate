@@ -1,3 +1,8 @@
+use world_core::DecimalYear;
+
+#[cfg(test)]
+mod tests;
+
 /// A UTC instant as seconds since the Unix epoch.
 ///
 /// Weather fields, ephemerides, and NOTAM validity are all keyed by wall-clock
@@ -24,5 +29,21 @@ impl UtcTime {
         Self {
             unix_seconds: self.unix_seconds + seconds,
         }
+    }
+
+    /// Converts this UTC instant into a `world-core` [`DecimalYear`] using exact
+    /// enclosing-second calendar bounds and linear sub-second interpolation.
+    #[must_use]
+    pub fn to_decimal_year(&self) -> DecimalYear {
+        let secs = self.unix_seconds;
+        if !secs.is_finite() {
+            return DecimalYear(f64::NAN);
+        }
+        let whole = secs.floor();
+        let frac = secs - whole;
+        let base_i64 = whole as i64;
+        let y0 = DecimalYear::from_unix_seconds(base_i64).value();
+        let y1 = DecimalYear::from_unix_seconds(base_i64.saturating_add(1)).value();
+        DecimalYear(y0 + (y1 - y0) * frac)
     }
 }

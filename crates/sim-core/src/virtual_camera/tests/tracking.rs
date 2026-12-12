@@ -49,7 +49,7 @@ fn on_body(body: &BodyEllipsoid, geo: &Geodetic, heading_rad: f64, speed: f64) -
 #[test]
 fn a_flyby_observer_holds_still_while_the_vehicle_passes_then_steps_ahead() {
     for start in [
-        Geodetic::from_degrees(-12.0, -150.0, 900.0),
+        Geodetic::from_degrees(-12.3, -150.4, 900.0),
         Geodetic::from_degrees(45.3, 7.9, 2_400.0),
     ] {
         assert_flyby_holds_still(&start, 0.6);

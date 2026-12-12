@@ -1,4 +1,5 @@
 use glam::DVec3;
+use world_core::{Ecef, GeodeticPosition, WGS84};
 
 use crate::BodyEllipsoid;
 
@@ -6,9 +7,9 @@ use crate::BodyEllipsoid;
 mod tests;
 
 /// WGS84 semi-major axis, metres.
-pub const WGS84_A: f64 = 6_378_137.0;
+pub const WGS84_A: f64 = WGS84.semi_major_m;
 /// WGS84 flattening.
-pub const WGS84_F: f64 = 1.0 / 298.257_223_563;
+pub const WGS84_F: f64 = WGS84.flattening;
 /// WGS84 semi-minor axis, metres.
 pub const WGS84_B: f64 = WGS84_A * (1.0 - WGS84_F);
 /// WGS84 first eccentricity squared.
@@ -45,6 +46,50 @@ impl Geodetic {
     pub fn lon_deg(&self) -> f64 {
         self.lon_rad.to_degrees()
     }
+
+    /// Converts this coordinate to a WGS84 [`GeodeticPosition`].
+    #[must_use]
+    pub fn to_world_position(&self) -> GeodeticPosition {
+        GeodeticPosition::wgs84(self.lat_deg(), self.lon_deg(), self.height_m)
+    }
+
+    /// Builds a [`Geodetic`] coordinate from a `world-core` [`GeodeticPosition`].
+    #[must_use]
+    pub fn from_world_position(position: GeodeticPosition) -> Self {
+        Self::from_degrees(
+            position.latitude_deg,
+            position.longitude_deg,
+            position.ellipsoidal_height_m,
+        )
+    }
+}
+
+impl From<GeodeticPosition> for Geodetic {
+    fn from(position: GeodeticPosition) -> Self {
+        Self::from_world_position(position)
+    }
+}
+
+impl From<Geodetic> for GeodeticPosition {
+    fn from(position: Geodetic) -> Self {
+        position.to_world_position()
+    }
+}
+
+/// Converts a `glam::DVec3` in ECEF metres to `world_core::Ecef`.
+#[must_use]
+pub const fn vec3_to_ecef(v: DVec3) -> Ecef {
+    Ecef {
+        x_m: v.x,
+        y_m: v.y,
+        z_m: v.z,
+    }
+}
+
+/// Converts a `world_core::Ecef` coordinate in metres to `glam::DVec3`.
+#[must_use]
+pub const fn ecef_to_vec3(e: Ecef) -> DVec3 {
+    DVec3::new(e.x_m, e.y_m, e.z_m)
 }
 
 /// Converts a geodetic position to ECEF metres.

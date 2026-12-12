@@ -240,11 +240,7 @@ impl SimSupervisor {
         }
 
         let own_geo = ecef_to_geodetic(ownship_ecef);
-        let own_world = GeodeticPosition::wgs84(
-            own_geo.lat_rad.to_degrees(),
-            own_geo.lon_rad.to_degrees(),
-            own_geo.height_m,
-        );
+        let own_world = own_geo.to_world_position();
         self.project_surveillance_belief(own_world, now_us);
         let mut delta_seen = false;
         let _belief_adv = self.belief_world.advance(world_now, |_| {
@@ -296,11 +292,7 @@ impl SimSupervisor {
         let spot = graph
             .parking_spot(label)
             .ok_or(RunwaySpawnError::UnknownParkingSpot)?;
-        let pos = Geodetic::from_degrees(
-            spot.position.latitude_deg,
-            spot.position.longitude_deg,
-            spot.position.ellipsoidal_height_m,
-        );
+        let pos = Geodetic::from(spot.position);
         Ok(VehicleState::level_flight(&pos, spot.heading_rad, 0.0))
     }
 
