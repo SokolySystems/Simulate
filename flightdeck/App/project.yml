@@ -66,19 +66,9 @@ targets:
           - Info.plist
       - path: ../../target/ipad-bundle-resources/airspace.pmtiles
         buildPhase: resources
-      - path: ../../target/ipad-bundle-resources/vfr_sectional.pmtiles
-        buildPhase: resources
-      - path: ../../target/ipad-bundle-resources/vfr_terminal.pmtiles
-        buildPhase: resources
-      - path: ../../target/ipad-bundle-resources/ifr_low.pmtiles
-        buildPhase: resources
-      - path: ../../target/ipad-bundle-resources/ifr_high.pmtiles
-        buildPhase: resources
       - path: ../../target/ipad-bundle-resources/airspace_vfr_sectional.json
         buildPhase: resources
       - path: ../../target/ipad-bundle-resources/world_basemap.pmtiles
-        buildPhase: resources
-      - path: ../../target/ipad-bundle-resources/svs_buildings_nj_nyc.pmtiles
         buildPhase: resources
       - path: ../../target/ipad-bundle-resources/airport_beacons.json
         buildPhase: resources
@@ -97,14 +87,27 @@ targets:
         buildPhase: resources
       - path: ../../target/ipad-bundle-resources/dtpp_faa_dtpp.json
         buildPhase: resources
-      - path: ../../target/ipad-bundle-resources/chart_faa_vfr_sectional.json
-        buildPhase: resources
-      - path: ../../target/ipad-bundle-resources/chart_faa_vfr_terminal.json
-        buildPhase: resources
       - path: ../../target/ipad-bundle-resources/chart_faa_ifr_low.json
         buildPhase: resources
       - path: ../../target/ipad-bundle-resources/chart_faa_ifr_high.json
         buildPhase: resources
+    postCompileScripts:
+      # Chart packs and the NJ/NYC buildings are large and change every 28-56 days.
+      # Bundle them when staged in target/ipad-bundle-resources, otherwise build
+      # without them: the app downloads charts at runtime from Downloads.
+      - name: Copy optional bundle resources
+        basedOnDependencyAnalysis: false
+        script: |
+          src="${SRCROOT}/../../target/ipad-bundle-resources"
+          dst="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
+          for f in vfr_sectional.pmtiles vfr_terminal.pmtiles ifr_low.pmtiles ifr_high.pmtiles svs_buildings_nj_nyc.pmtiles chart_faa_vfr_sectional.json chart_faa_vfr_terminal.json; do
+            if [ -f "${src}/${f}" ]; then
+              cp -f "${src}/${f}" "${dst}/${f}"
+              echo "bundled optional ${f}"
+            else
+              echo "skipped optional ${f} (not staged)"
+            fi
+          done
     dependencies:
       - package: FlightDeckKit
         product: FlightDeckKit

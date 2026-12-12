@@ -1,76 +1,74 @@
 #!/usr/bin/env bash
+# Build FlightDeckPad and install it on connected iPads.
+#
+#   flightdeck/install-ipad.sh                       # every connected iPad, project.yml signing
+#   flightdeck/install-ipad.sh <udid> [<udid> ...]   # these devices only
+#
+# Environment (all optional):
+#   DEVELOPMENT_TEAM   signing team ID (default: the team in project.yml)
+#   BUNDLE_ID          bundle identifier (default: the one in project.yml). With a free
+#                      Apple ID use your own, e.g. com.<you>.flightdeck.dev.
+#   CONFIGURATION      Debug | Release (default: Release)
+#   FLIGHTBAG_DIST     a local Flightbag dist/cycles/<date> directory; newer packs and
+#                      chart packs there are staged over the release downloads
+#   LINKPROBE_LOCAL_XCCONFIG  avionics-link LinkProbe Local.xcconfig holding the Garmin
+#                      Connext ACCESSORY_* values (default: ../avionics-link/...)
 set -euo pipefail
-
-if [[ $# -gt 0 ]]; then
-  DEVICE_UDIDS=("$@")
-else
-  DEVICE_UDIDS=(
-    "00008132-001139CA2685001C"
-    "8f2c27b13e027f5444215d3e14394c121ea5ad97"
-  )
-fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 XCF_DIR="${REPO_ROOT}/target/flightdeck-ffi/FlightDeckFFI.xcframework"
 RES_DIR="${REPO_ROOT}/target/ipad-bundle-resources"
-APP_BUNDLE="${REPO_ROOT}/target/ipad-derived/Build/Products/Release-iphoneos/FlightDeckPad.app"
-BUNDLE_ID="com.sokolysystems.visionsvs.pad"
-FLIGHTBAG_DIST="/Users/fangluo/Flightbag/dist/cycles/2026-10-29"
-FLIGHTBAG_NASR_ZIP="/Users/fangluo/Flightbag/data/cache/2026-10-29/28DaySubscription_Effective_2026-10-29.zip"
-FLIGHTBAG_STYLE="/Users/fangluo/Flightbag/styles/airspace_vfr_sectional.json"
-LINKPROBE_LOCAL_XCCONFIG="/Users/fangluo/avionics-link/app/LinkProbe/Config/Local.xcconfig"
+CONFIGURATION="${CONFIGURATION:-Release}"
+DERIVED="${REPO_ROOT}/target/ipad-derived"
+APP_BUNDLE="${DERIVED}/Build/Products/${CONFIGURATION}-iphoneos/FlightDeckPad.app"
+PROJECT_BUNDLE_ID="com.sokolysystems.visionsvs.pad"
+BUNDLE_ID="${BUNDLE_ID:-${PROJECT_BUNDLE_ID}}"
+LINKPROBE_LOCAL_XCCONFIG="${LINKPROBE_LOCAL_XCCONFIG:-${REPO_ROOT}/../avionics-link/app/LinkProbe/Config/Local.xcconfig}"
 PAD_LOCAL_XCCONFIG="${REPO_ROOT}/flightdeck/App/Config/Local.xcconfig"
+
+if [[ $# -gt 0 ]]; then
+  DEVICE_UDIDS=("$@")
+else
+  DEVICE_UDIDS=()
+  while IFS= read -r udid; do
+    DEVICE_UDIDS+=("${udid}")
+  done < <(xcrun devicectl list devices 2>/dev/null \
+    | awk '/connected/ && /iPad/ { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9A-Fa-f-]{24,}$/) print $i }')
+  if [[ ${#DEVICE_UDIDS[@]} -eq 0 ]]; then
+    echo "No connected iPad found; connect one or pass UDIDs as arguments." >&2
+    exit 2
+  fi
+fi
 
 if [[ ! -d "${XCF_DIR}" ]]; then
   echo "==> Building FlightDeckFFI.xcframework..."
   "${REPO_ROOT}/flightdeck/build-xcframework.sh"
 fi
 
-if [[ -f "${LINKPROBE_LOCAL_XCCONFIG}" && ! -f "${PAD_LOCAL_XCCONFIG}" ]]; then
+if [[ -f "${LINKPROBE_LOCAL_XCCONFIG}" ]] && ! grep -q '^ACCESSORY_' "${PAD_LOCAL_XCCONFIG}" 2>/dev/null; then
   mkdir -p "$(dirname "${PAD_LOCAL_XCCONFIG}")"
-  grep '^ACCESSORY_' "${LINKPROBE_LOCAL_XCCONFIG}" > "${PAD_LOCAL_XCCONFIG}" || true
+  grep '^ACCESSORY_' "${LINKPROBE_LOCAL_XCCONFIG}" >> "${PAD_LOCAL_XCCONFIG}" || true
   chmod 600 "${PAD_LOCAL_XCCONFIG}"
   echo "==> Staged local Garmin Connext CXP credentials into gitignored Config/Local.xcconfig"
 fi
 
-mkdir -p "${RES_DIR}"
-if [[ -d "${FLIGHTBAG_DIST}" ]]; then
-  for f in airspace.pmtiles vfr_sectional.pmtiles vfr_terminal.pmtiles ifr_low.pmtiles ifr_high.pmtiles cifp_procedures.bin dtpp_plates.bin; do
-    # Preserve newer AIRAC packs already staged in target/ipad-bundle-resources (e.g. AIRAC 2612 downloads).
-    if [[ ( ! -f "${RES_DIR}/${f}" || "${FLIGHTBAG_DIST}/${f}" -nt "${RES_DIR}/${f}" ) && -f "${FLIGHTBAG_DIST}/${f}" ]]; then
-      echo "==> Staging offline pack ${f}..."
+echo "==> Staging bundle resources..."
+"${REPO_ROOT}/flightdeck/scripts/fetch-bundle-resources.sh" --with-generated
+
+if [[ -n "${FLIGHTBAG_DIST:-}" && -d "${FLIGHTBAG_DIST}" ]]; then
+  for f in airspace.pmtiles cifp_procedures.bin dtpp_plates.bin \
+    vfr_sectional.pmtiles vfr_terminal.pmtiles ifr_low.pmtiles ifr_high.pmtiles \
+    cifp_faa_cifp.json dtpp_faa_dtpp.json \
+    chart_faa_vfr_sectional.json chart_faa_vfr_terminal.json chart_faa_ifr_low.json chart_faa_ifr_high.json; do
+    if [[ -f "${FLIGHTBAG_DIST}/${f}" && ( ! -f "${RES_DIR}/${f}" || "${FLIGHTBAG_DIST}/${f}" -nt "${RES_DIR}/${f}" ) ]]; then
+      echo "==> Staging ${f} from ${FLIGHTBAG_DIST}"
       cp -f "${FLIGHTBAG_DIST}/${f}" "${RES_DIR}/${f}"
     fi
   done
+  if [[ -f "${FLIGHTBAG_DIST}/manifest.json" && ( ! -f "${RES_DIR}/flightbag_nasr_manifest.json" || "${FLIGHTBAG_DIST}/manifest.json" -nt "${RES_DIR}/flightbag_nasr_manifest.json" ) ]]; then
+    cp -f "${FLIGHTBAG_DIST}/manifest.json" "${RES_DIR}/flightbag_nasr_manifest.json"
+  fi
 fi
-if [[ ( ! -f "${RES_DIR}/nasr_waypoints.bin" || "${REPO_ROOT}/flightdeck/scripts/build-nasr-waypoints.py" -nt "${RES_DIR}/nasr_waypoints.bin" ) && -f "${FLIGHTBAG_NASR_ZIP}" ]]; then
-  echo "==> Building offline NASR waypoint index..."
-  python3 "${REPO_ROOT}/flightdeck/scripts/build-nasr-waypoints.py" "${FLIGHTBAG_NASR_ZIP}" "${RES_DIR}/nasr_waypoints.bin"
-fi
-if [[ ! -f "${RES_DIR}/airport_beacons.json" ]]; then
-  echo "==> Fetching surveyed FAA airport beacons (AM_Beacon)..."
-  python3 "${REPO_ROOT}/flightdeck/scripts/build-airport-beacons.py" "${RES_DIR}/airport_beacons.json" || true
-fi
-if [[ ! -f "${RES_DIR}/world_basemap.pmtiles" || ! -d "${RES_DIR}/fonts/Noto Sans Regular" ]]; then
-  echo "==> Building offline global OpenMapTiles basemap (z0..z5) & bundled Noto Sans glyphs..."
-  python3 "${REPO_ROOT}/flightdeck/scripts/build-offline-basemap.py" "${RES_DIR}/world_basemap.pmtiles" "${RES_DIR}/fonts"
-fi
-if [[ ! -f "${RES_DIR}/svs_buildings_nj_nyc.pmtiles" ]]; then
-  echo "==> Building local NJ/NYC tiered SVS 3D buildings PMTiles..."
-  uv run --with duckdb python3 "${REPO_ROOT}/flightdeck/scripts/build-svs-buildings.py" "${RES_DIR}/svs_buildings_nj_nyc.pmtiles"
-fi
-if [[ -d "${FLIGHTBAG_DIST}" ]]; then
-  # Only seed manifests if missing or older than FLIGHTBAG_DIST so newer AIRAC 2612 JSONs stay intact.
-  [[ -f "${FLIGHTBAG_DIST}/manifest.json" && ( ! -f "${RES_DIR}/flightbag_nasr_manifest.json" || "${FLIGHTBAG_DIST}/manifest.json" -nt "${RES_DIR}/flightbag_nasr_manifest.json" ) ]] && cp -f "${FLIGHTBAG_DIST}/manifest.json" "${RES_DIR}/flightbag_nasr_manifest.json"
-  [[ -f "${FLIGHTBAG_DIST}/cifp_faa_cifp.json" && ( ! -f "${RES_DIR}/cifp_faa_cifp.json" || "${FLIGHTBAG_DIST}/cifp_faa_cifp.json" -nt "${RES_DIR}/cifp_faa_cifp.json" ) ]] && cp -f "${FLIGHTBAG_DIST}/cifp_faa_cifp.json" "${RES_DIR}/cifp_faa_cifp.json"
-  [[ -f "${FLIGHTBAG_DIST}/dtpp_faa_dtpp.json" && ( ! -f "${RES_DIR}/dtpp_faa_dtpp.json" || "${FLIGHTBAG_DIST}/dtpp_faa_dtpp.json" -nt "${RES_DIR}/dtpp_faa_dtpp.json" ) ]] && cp -f "${FLIGHTBAG_DIST}/dtpp_faa_dtpp.json" "${RES_DIR}/dtpp_faa_dtpp.json"
-  for cj in chart_faa_vfr_sectional.json chart_faa_vfr_terminal.json chart_faa_ifr_low.json chart_faa_ifr_high.json; do
-    [[ -f "${FLIGHTBAG_DIST}/${cj}" && ( ! -f "${RES_DIR}/${cj}" || "${FLIGHTBAG_DIST}/${cj}" -nt "${RES_DIR}/${cj}" ) ]] && cp -f "${FLIGHTBAG_DIST}/${cj}" "${RES_DIR}/${cj}"
-  done
-fi
-cp -f "${FLIGHTBAG_STYLE}" "${RES_DIR}/airspace_vfr_sectional.json"
-find "${RES_DIR}" -type d -exec chmod 755 {} +
-find "${RES_DIR}" -type f -exec chmod 644 {} +
 
 XCODE_PROFILES_DIR="${HOME}/Library/Developer/Xcode/UserData/Provisioning Profiles"
 mkdir -p "${XCODE_PROFILES_DIR}"
@@ -84,37 +82,23 @@ for dl_prof in "${HOME}"/Downloads/*.mobileprovision; do
 done
 shopt -u nullglob
 
-echo "==> Building signed Release FlightDeckPad.app..."
+SIGNING=()
+[[ -n "${DEVELOPMENT_TEAM:-}" ]] && SIGNING+=("DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM}")
+[[ "${BUNDLE_ID}" != "${PROJECT_BUNDLE_ID}" ]] && SIGNING+=("PRODUCT_BUNDLE_IDENTIFIER=${BUNDLE_ID}")
+
+echo "==> Building signed ${CONFIGURATION} FlightDeckPad.app (bundle ${BUNDLE_ID})..."
 (
   cd "${REPO_ROOT}/flightdeck/App"
   xcodegen generate
-  BUILT_WITH_DEVICE_DEST=0
-  DEV_LIST_OUT="$(xcrun devicectl list devices 2>/dev/null || true)"
-  for REG_UDID in "${DEVICE_UDIDS[@]}"; do
-    if printf '%s\n' "${DEV_LIST_OUT}" | grep "${REG_UDID}.*connected" >/dev/null 2>&1; then
-      if xcodebuild \
-        -project FlightDeck.xcodeproj \
-        -scheme FlightDeckPad \
-        -configuration Release \
-        -destination "platform=iOS,id=${REG_UDID}" \
-        -derivedDataPath "${REPO_ROOT}/target/ipad-derived" \
-        -allowProvisioningUpdates \
-        build; then
-        BUILT_WITH_DEVICE_DEST=1
-      fi
-      break
-    fi
-  done
-  if [[ "${BUILT_WITH_DEVICE_DEST}" -eq 0 ]]; then
-    xcodebuild \
-      -project FlightDeck.xcodeproj \
-      -scheme FlightDeckPad \
-      -configuration Release \
-      -destination 'generic/platform=iOS' \
-      -derivedDataPath "${REPO_ROOT}/target/ipad-derived" \
-      -allowProvisioningUpdates \
-      build
-  fi
+  xcodebuild \
+    -project FlightDeck.xcodeproj \
+    -scheme FlightDeckPad \
+    -configuration "${CONFIGURATION}" \
+    -destination "platform=iOS,id=${DEVICE_UDIDS[0]}" \
+    -derivedDataPath "${DERIVED}" \
+    -allowProvisioningUpdates \
+    ${SIGNING[@]+"${SIGNING[@]}"} \
+    build
 )
 
 EXIT_STATUS=0
@@ -123,7 +107,7 @@ for UDID in "${DEVICE_UDIDS[@]}"; do
   if xcrun devicectl --timeout 180 device install app --device "${UDID}" "${APP_BUNDLE}"; then
     echo "==> Installed on ${UDID}. Launching ${BUNDLE_ID}..."
     xcrun devicectl --timeout 8 device process launch --terminate-existing --device "${UDID}" "${BUNDLE_ID}" \
-      || echo "App installed on ${UDID}; unlock iPad screen to launch interactively."
+      || echo "App installed on ${UDID}; unlock the iPad (and trust the developer once) to launch it."
   else
     echo "WARN: devicectl install failed on ${UDID}"
     EXIT_STATUS=1
