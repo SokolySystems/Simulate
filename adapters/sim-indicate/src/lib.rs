@@ -50,6 +50,7 @@ pub use indicate_instrument_feeder::{
     nav_guidance::Guidance as LaneGuidance,
 };
 pub use indicate_instrument_glyphs::{Face, FaceTable, Typeface};
+pub use indicate_instrument_hmd::GLANCE_HOLD_MS;
 pub use indicate_instrument_hud::{
     Contact as HudContact, Domain as HudContactDomain, HudContext, HudProfile, HudProjection,
     Identity as HudContactIdentity, Runway as HudRunway, TargetPicture, WorldSource,

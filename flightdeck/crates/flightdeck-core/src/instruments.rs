@@ -1,7 +1,9 @@
 //! `Indicate` HWD (`indicate-instrument-hmd`), conformal HUD (`indicate-instrument-hud`),
 //! PFD/HSI (`indicate-instrument-panels`), and 3D Volume (`indicate-instrument-volumes`) emitter.
 
+mod screen;
 mod state;
+use indicate_instrument_hmd::ScreenView;
 
 pub use self::state::{build_aircraft_state, build_aircraft_state_with_approach};
 
@@ -14,7 +16,6 @@ use indicate_instrument_glyphs::{CELL_H, CELL_W, PANEL_GLYPHS};
 use indicate_instrument_hmd::{DisplayContext, HMD_FRAME, directions, draw_hwd, use_compact};
 use indicate_instrument_hud::{
     HudContext, HudProfile, HudProjection, Runway as HudRunway, TargetPicture, WorldSource,
-    draw_hud,
 };
 use indicate_instrument_panels::{BUILTIN_FRAME, PfdConfig, draw_hsi, draw_pfd};
 use indicate_instrument_scene::volume::{
@@ -132,6 +133,7 @@ pub fn verified_glyph_pack() -> VerifiedGlyphPack {
 /// conformal HUD vertical field of view, dynamic `DesignFrame`, and 3D volumetric view pose.
 #[derive(Clone, Debug)]
 pub struct InstrumentSuite {
+    screen: ScreenView,
     was_compact: bool,
     hud_vertical_fov_rad: f32,
     hud_design_frame: DesignFrame,
@@ -153,6 +155,7 @@ impl InstrumentSuite {
     #[must_use]
     pub fn new() -> Self {
         Self {
+            screen: ScreenView::default(),
             was_compact: false,
             hud_vertical_fov_rad: 52.0_f32.to_radians(),
             hud_design_frame: HUD_DESIGN,
@@ -199,9 +202,7 @@ impl InstrumentSuite {
         let (Some(data), Some(ctx)) = (self.last_true_data, self.last_hud_ctx) else {
             return Ok(Vec::new());
         };
-        self.write_2d_scene("hud", |writer| {
-            draw_hud(&data, &ctx, None, frame, writer).map_err(|e| format!("{e:?}"))
-        })
+        self.draw_screen(&data, &ctx, frame)
     }
 
     /// Updates HUD projection and ground elevation in place for iPad EFB/SVS frames without encoding
@@ -338,9 +339,7 @@ impl InstrumentSuite {
             ground_elev_m,
         );
         let hud_frame = self.hud_design_frame;
-        let hud_scene = self.write_2d_scene("hud", |writer| {
-            draw_hud(&true_data, &hud_ctx, None, hud_frame, writer).map_err(|e| format!("{e:?}"))
-        })?;
+        let hud_scene = self.draw_screen(&true_data, &hud_ctx, hud_frame)?;
         self.last_true_data = Some(true_data);
         self.last_hud_ctx = Some(hud_ctx);
 
@@ -433,13 +432,13 @@ fn compute_body_from_view(ownship: &OwnshipState, camera_view: Option<CameraView
     let Some(cam) = camera_view else {
         return Quat::IDENTITY;
     };
-    let (Some(own_roll_deg), Some(own_pitch_deg), Some(own_hdg_deg)) = (
-        ownship.roll_deg,
-        ownship.pitch_deg,
-        ownship.true_heading_deg.or(ownship.ground_track_true_deg),
-    ) else {
-        return Quat::IDENTITY;
-    };
+    // Match the SVS camera's level fallback when attitude samples are absent.
+    let own_roll_deg = ownship.roll_deg.unwrap_or_default();
+    let own_pitch_deg = ownship.pitch_deg.unwrap_or_default();
+    let own_hdg_deg = ownship
+        .true_heading_deg
+        .or(ownship.ground_track_true_deg)
+        .unwrap_or(cam.true_heading_deg);
     let ned_from_body = Quat::from_euler(
         (own_roll_deg as f32).to_radians(),
         (own_pitch_deg as f32).to_radians(),

@@ -37,3 +37,10 @@ pub use bridge::{
     flightdeck_session_tick_connext, flightdeck_session_write_panel_fpl_json,
     flightdeck_verified_glyph_pack, flightdeck_xplane_udp_port,
 };
+
+/// Duration of a released touch glance on flat displays, in milliseconds.
+// SAFETY: FlightDeck owns this unique C symbol. It takes no pointers.
+#[unsafe(no_mangle)]
+pub extern "C" fn flightdeck_glance_hold_ms() -> u32 {
+    flightdeck_core::GLANCE_HOLD_MS
+}

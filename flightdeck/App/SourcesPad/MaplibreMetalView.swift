@@ -1285,16 +1285,21 @@ struct MaplibreMetalView: UIViewRepresentable {
                     break
                 }
             case .svs:
-                guard parent.svsSubMode == .chase || !parent.showHudOverlay else { return }
                 switch gr.state {
                 case .began:
                     parent.onCanvasInteraction()
+                    parent.svsLookOffset.beginLook()
                     lastTrackpadTiltTranslation = gr.translation(in: view)
                 case .changed:
                     let cur = gr.translation(in: view)
                     let dy = Double(cur.y - lastTrackpadTiltTranslation.y)
                     lastTrackpadTiltTranslation = cur
-                    parent.svsLookOffset.pitchDeg = min(max(parent.svsLookOffset.pitchDeg - dy * 0.18, -45.0), 35.0)
+                    parent.svsLookOffset.dragLook(dx: 0, dy: dy)
+                case .ended, .cancelled, .failed:
+                    parent.svsLookOffset.endLook(
+                        temporary: parent.svsSubMode == .fpv && parent.showHudOverlay,
+                        cancelled: gr.state != .ended
+                    )
                 default:
                     break
                 }
@@ -1342,15 +1347,18 @@ struct MaplibreMetalView: UIViewRepresentable {
                 switch gr.state {
                 case .began:
                     parent.onCanvasInteraction()
+                    parent.svsLookOffset.beginLook()
                     lastPanLocation = loc
                 case .changed:
-                    // Keep FPV + HUD strictly slaved to aircraft boresight so conformal symbology stays 1:1.
-                    guard parent.svsSubMode == .chase || !parent.showHudOverlay else { return }
                     let dx = Double(loc.x - lastPanLocation.x)
                     let dy = Double(loc.y - lastPanLocation.y)
                     lastPanLocation = loc
-                    parent.svsLookOffset.yawDeg = min(max(parent.svsLookOffset.yawDeg + dx * 0.22, -170.0), 170.0)
-                    parent.svsLookOffset.pitchDeg = min(max(parent.svsLookOffset.pitchDeg - dy * 0.18, -45.0), 35.0)
+                    parent.svsLookOffset.dragLook(dx: dx, dy: dy)
+                case .ended, .cancelled, .failed:
+                    parent.svsLookOffset.endLook(
+                        temporary: parent.svsSubMode == .fpv && parent.showHudOverlay,
+                        cancelled: gr.state != .ended
+                    )
                 default:
                     break
                 }
@@ -2083,7 +2091,6 @@ struct MaplibreMetalView: UIViewRepresentable {
                         ownship: frame?.ownship,
                         chaseMode: parent.svsSubMode == .chase,
                         lookOffset: parent.svsLookOffset,
-                        hudActive: parent.svsSubMode == .fpv && parent.showHudOverlay,
                         aspect: Double(max(view.drawableSize.width, 1)) / Double(max(view.drawableSize.height, 1)),
                         nowMs: nowMs,
                         elapsedSec: elapsedSec
@@ -2503,7 +2510,6 @@ struct MaplibreMetalView: UIViewRepresentable {
             ownship: OwnshipSnapshot?,
             chaseMode: Bool,
             lookOffset: SvsLookOffset,
-            hudActive: Bool,
             aspect: Double,
             nowMs: UInt64,
             elapsedSec: Double
@@ -2556,12 +2562,11 @@ struct MaplibreMetalView: UIViewRepresentable {
                 eyeLon = ownLon
                 let fpvFloor = (ownDemM ?? 0.0) + 2.2
                 eyeAltM = max(rawAltM, fpvFloor)
-                viewHeadingDeg = hudActive
-                    ? baseHeadingDeg
-                    : Self.normalizeDegrees(baseHeadingDeg + lookOffset.yawDeg)
-                pitchDeg = hudActive
-                    ? (ownship?.pitchDeg ?? 0.0)
-                    : min(max((ownship?.pitchDeg ?? 0.0) + lookOffset.pitchDeg, -65.0), 65.0)
+                viewHeadingDeg = Self.normalizeDegrees(baseHeadingDeg + lookOffset.yawDeg)
+                let aircraftPitch = ownship?.pitchDeg ?? 0
+                pitchDeg = lookOffset.pitchDeg == 0
+                    ? aircraftPitch
+                    : min(max(aircraftPitch + lookOffset.pitchDeg, -89.9), 89.9)
                 rollDeg = ownship?.rollDeg ?? 0.0
                 eyeOffsetFromOwnEnu = SIMD3<Float>(0, 0, Float(eyeAltM - rawAltM))
             }

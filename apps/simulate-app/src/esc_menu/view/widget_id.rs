@@ -88,14 +88,8 @@ pub enum MenuCommand {
     Exposure(Step),
     /// Set the instrument fit.
     Layout(AvionicsLayout),
-    /// Toggle the docked PFD panel on/off.
-    TogglePfd,
-    /// Toggle the docked HSI panel on/off.
-    ToggleHsi,
-    /// Toggle the conformal HUD overlay on/off.
-    ToggleHud,
-    /// Toggle the 3D cockpit airframe geometry on/off.
-    ToggleCockpitInterior,
+    /// Toggle a cockpit display or camera option.
+    ToggleCockpit(CockpitOption),
     /// Set the tile source.
     Scenery(SceneryMode),
     /// Paste clipboard contents into the Google 3D Tiles BYOK draft key field.
@@ -231,14 +225,8 @@ pub enum WidgetId {
     Exposure(Step),
     /// An avionics-layout chip.
     Layout(AvionicsLayout),
-    /// Toggle PFD panel chip.
-    TogglePfd,
-    /// Toggle HSI panel chip.
-    ToggleHsi,
-    /// Toggle conformal HUD chip.
-    ToggleHud,
-    /// Toggle 3D cockpit interior chip.
-    ToggleCockpitInterior,
+    /// Toggle a cockpit display or camera option.
+    ToggleCockpit(CockpitOption),
     /// A scenery chip.
     Scenery(SceneryMode),
     /// Masked Google 3D Tiles BYOK API key entry box.
@@ -334,10 +322,7 @@ impl WidgetId {
             Self::AtmosphereWind(step) => MenuCommand::AtmosphereWind(step),
             Self::Exposure(step) => MenuCommand::Exposure(step),
             Self::Layout(layout) => MenuCommand::Layout(layout),
-            Self::TogglePfd => MenuCommand::TogglePfd,
-            Self::ToggleHsi => MenuCommand::ToggleHsi,
-            Self::ToggleHud => MenuCommand::ToggleHud,
-            Self::ToggleCockpitInterior => MenuCommand::ToggleCockpitInterior,
+            Self::ToggleCockpit(option) => MenuCommand::ToggleCockpit(option),
             Self::Scenery(mode) => MenuCommand::Scenery(mode),
             Self::GoogleKeyPaste => MenuCommand::PasteGoogleKey,
             Self::GoogleKeyApply => MenuCommand::ApplyGoogleKey,
@@ -380,4 +365,19 @@ impl WidgetId {
             | Self::Launch => return None,
         })
     }
+}
+
+/// Independent cockpit display and touch settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CockpitOption {
+    /// Primary flight display.
+    Pfd,
+    /// Horizontal situation indicator.
+    Hsi,
+    /// Head-up display.
+    Hud,
+    /// Render the cabin.
+    Cabin,
+    /// Automatically recenter after touch release.
+    Glance,
 }

@@ -21,23 +21,6 @@ enum SvsSubMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// Interactive look / trail offset for `SVS` (`Chase` orbit or `FPV` head-look when `HUD` is off).
-struct SvsLookOffset: Equatable {
-    var yawDeg: Double = 0.0
-    var pitchDeg: Double = 0.0
-    var chaseDistanceMeters: Double = 220.0
-
-    var isNonDefault: Bool {
-        abs(yawDeg) > 0.5 || abs(pitchDeg) > 0.5 || abs(chaseDistanceMeters - 220.0) > 4.0
-    }
-
-    mutating func reset() {
-        yawDeg = 0.0
-        pitchDeg = 0.0
-        chaseDistanceMeters = 220.0
-    }
-}
-
 /// Map follow and heading-orientation lock matching `Pilotage` iPadOS (`Free`, `North Up`, `Track Up`).
 enum MapFollowMode: String, CaseIterable, Identifiable {
     /// Free pan/zoom/rotate (`northLocked` still holds bearing at `000°T` during 1-finger pan when set).

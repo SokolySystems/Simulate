@@ -169,17 +169,7 @@ fn settings(view: &mut HubView, menu: &EscMenu, status: &MenuStatus, [x, y, w]: 
         .map(|l| (WidgetId::Layout(l), l.label(), l == status.layout))
         .collect();
     chips(view, 3.0, "AVIONICS LAYOUT", layouts);
-    let overlays = vec![
-        (WidgetId::TogglePfd, "PFD   F6", status.show_pfd),
-        (WidgetId::ToggleHsi, "HSI   F7", status.show_hsi),
-        (WidgetId::ToggleHud, "HUD   U", status.show_hud),
-        (
-            WidgetId::ToggleCockpitInterior,
-            "CABIN   F8",
-            status.show_cockpit_interior,
-        ),
-    ];
-    chips(view, 4.0, "COCKPIT OVERLAYS", overlays);
+    chips(view, 4.0, "COCKPIT", cockpit_options(status.cockpit));
     let scenery = [SceneryMode::Online, SceneryMode::Offline]
         .into_iter()
         .map(|m| (WidgetId::Scenery(m), m.label(), m == status.scenery))
@@ -386,4 +376,22 @@ fn readouts(view: &mut HubView, status: &MenuStatus, [x, y, w]: [f32; 3]) {
         let at = [x + 14.0, y + 20.0 + i as f32 * 24.0];
         view.text_fit(at, 11.0, Palette::READOUT, w - 28.0, line);
     }
+}
+
+fn cockpit_options(settings: super::CockpitStatus) -> Vec<(WidgetId, &'static str, bool)> {
+    use super::CockpitOption;
+    [
+        (CockpitOption::Pfd, "PFD F6", settings.show_pfd),
+        (CockpitOption::Hsi, "HSI F7", settings.show_hsi),
+        (CockpitOption::Hud, "HUD U", settings.show_hud),
+        (
+            CockpitOption::Cabin,
+            "CABIN F8",
+            settings.show_cockpit_interior,
+        ),
+        (CockpitOption::Glance, "GLANCE", settings.glance),
+    ]
+    .into_iter()
+    .map(|(kind, label, active)| (WidgetId::ToggleCockpit(kind), label, active))
+    .collect()
 }

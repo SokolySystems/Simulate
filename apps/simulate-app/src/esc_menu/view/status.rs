@@ -86,14 +86,8 @@ pub struct MenuStatus {
     pub rate: RateChoice,
     /// Instrument fit.
     pub layout: AvionicsLayout,
-    /// Whether the docked PFD panel is visible.
-    pub show_pfd: bool,
-    /// Whether the docked HSI panel is visible.
-    pub show_hsi: bool,
-    /// Whether the conformal HUD overlay is visible.
-    pub show_hud: bool,
-    /// Whether the 3D cockpit airframe is visible in Cockpit mode.
-    pub show_cockpit_interior: bool,
+    /// Cockpit display and camera settings.
+    pub cockpit: CockpitStatus,
     /// Tile source.
     pub scenery: SceneryMode,
     /// Hangar turntable on.
@@ -236,10 +230,13 @@ impl Default for MenuStatus {
             paused: false,
             rate: RateChoice::Real,
             layout: AvionicsLayout::FullGlass,
-            show_pfd: true,
-            show_hsi: true,
-            show_hud: true,
-            show_cockpit_interior: true,
+            cockpit: crate::esc_menu::view::CockpitStatus {
+                show_pfd: true,
+                show_hsi: true,
+                show_hud: true,
+                show_cockpit_interior: true,
+                glance: true,
+            },
             scenery: SceneryMode::Online,
             auto_rotate: true,
             hangar_liveries: Vec::new(),
@@ -252,4 +249,19 @@ impl Default for MenuStatus {
             weather: WeatherStatus::default(),
         }
     }
+}
+
+/// Current values for the cockpit controls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CockpitStatus {
+    /// Whether the docked PFD panel is visible.
+    pub show_pfd: bool,
+    /// Whether the docked HSI panel is visible.
+    pub show_hsi: bool,
+    /// Whether the conformal HUD overlay is visible.
+    pub show_hud: bool,
+    /// Whether the 3D cockpit airframe is visible in Cockpit mode.
+    pub show_cockpit_interior: bool,
+    /// Whether a touch glance returns to the nose automatically.
+    pub glance: bool,
 }

@@ -396,29 +396,27 @@ struct CockpitControlView: View {
         let compact = controller.latestFrame?.instruments.hwdCompactMode ?? false
         return VStack(spacing: 12) {
             HStack {
-                Picker("Primary Display", selection: $show3dXrPreview) {
-                    Text("3D XR Targets & SVS").tag(true)
-                    Text("2D Conformal HUD").tag(false)
+                if !isImmersiveOpen {
+                    Picker("Primary Display", selection: $show3dXrPreview) {
+                        Text("3D XR Targets & SVS").tag(true)
+                        Text("2D Conformal HUD").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 320)
                 }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 320)
-
                 Spacer()
-                Text(compact ? "HWD: COMPACT GLANCE (>35°)" : "HWD: FULL CONFORMAL")
+                Text(compact ? "HWD · COMPACT" : "HWD · FORWARD")
                     .font(.caption2.monospaced().bold())
                     .foregroundStyle(xrSwiftColor(compact ? AvionicsColorSystem.caution : AvionicsColorSystem.active))
             }
 
-            if show3dXrPreview && !isImmersiveOpen {
-                XrConformalTargetViewport(controller: controller)
-            } else {
-                TransparentHudOverlay(display: controller.hudDisplay)
-                    .frame(minHeight: 260)
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Vision Pro HWD Peripheral Symbology (`indicate-instrument-hmd`)")
-                    .font(.caption.bold())
+            if !isImmersiveOpen {
+                if show3dXrPreview {
+                    XrConformalTargetViewport(controller: controller)
+                } else {
+                    TransparentHudOverlay(display: controller.hudDisplay)
+                        .frame(minHeight: 260)
+                }
                 TransparentHudOverlay(display: controller.hwdOverlayDisplay)
                     .frame(height: 112)
             }
