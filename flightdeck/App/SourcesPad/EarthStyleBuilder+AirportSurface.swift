@@ -125,8 +125,7 @@ extension EarthStyleBuilder {
                 "filter": ["in", ["get", "kind"], ["literal", ["stopway", "emas", "blastpad"]]],
                 "minzoom": 11,
                 "paint": [
-                    "fill-color": "#343942",
-                    "fill-outline-color": "rgba(245, 184, 46, 0.58)",
+                    "fill-color": "#2E343D",
                     "fill-opacity": baseOpacity,
                 ],
             ],
@@ -139,7 +138,7 @@ extension EarthStyleBuilder {
                 "filter": ["==", ["get", "kind"], "stopway_chevron"],
                 "minzoom": 12.8,
                 "paint": [
-                    "fill-color": "#F5B82E",
+                    "fill-color": "#FFD426",
                     "fill-opacity": ["interpolate", ["linear"], ["zoom"], 12.8, 0.0, 13.4, 0.95],
                 ],
             ],
