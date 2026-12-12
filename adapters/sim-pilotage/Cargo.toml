@@ -15,7 +15,6 @@ sim-pack = { workspace = true }
 sim-render = { workspace = true }
 sim-core = { workspace = true }
 glam = { workspace = true }
-indicate-frames = { workspace = true }
 pilotage-aircraft = { workspace = true }
 pilotage-calibration-id = { workspace = true }
 pilotage-camera-calibration = { workspace = true }
