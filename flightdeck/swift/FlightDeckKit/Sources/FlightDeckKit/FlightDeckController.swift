@@ -173,6 +173,11 @@ final class FfiSessionHandle: @unchecked Sendable {
 @MainActor
 @Observable
 public final class FlightDeckController {
+    /// The same touch hold duration that the desktop simulator uses.
+    public static var glanceHold: Duration {
+        .milliseconds(Int64(flightdeck_glance_hold_ms()))
+    }
+
     /// Explicitly declared celestial body and vertical datum (`WGS-84 / EGM96`, `WGS-84 HAE`, `Moon IAU`, `Mars IAU`).
     public private(set) var celestialBody: CelestialBody
     /// Physical ellipsoid, render radius, and gravity queried from `sim-geo` for `celestialBody`.

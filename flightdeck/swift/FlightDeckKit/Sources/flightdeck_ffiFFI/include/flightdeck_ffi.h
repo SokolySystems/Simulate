@@ -91,6 +91,7 @@ void flightdeck_session_set_camera_view(
     bool has_dem,
     double dem_datum_m
 );
+uint32_t flightdeck_glance_hold_ms(void);
 FlightDeckByteBuffer flightdeck_session_emit_hud(FlightDeckSession *session, float width, float height);
 FlightDeckByteBuffer flightdeck_session_runways_geojson(
     const FlightDeckSession *session,

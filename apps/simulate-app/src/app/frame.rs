@@ -165,7 +165,7 @@ impl FlightApp {
             viewport_mode,
             OperatorViewportMode::Cockpit | OperatorViewportMode::HudForward
         ) {
-            if look_axes != [0.0, 0.0] || !self.touch.is_manual_look() {
+            if look_axes != [0.0, 0.0] || !self.touch.hold_glance(web_time::Instant::now()) {
                 self.look.follow_stick(look_axes, elapsed_s);
             }
         } else {

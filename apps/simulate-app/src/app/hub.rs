@@ -153,6 +153,26 @@ impl FlightApp {
         self.controls.sync_live(self.mapper.controls());
     }
 
+    fn toggle_cockpit(&mut self, option: crate::esc_menu::view::CockpitOption) {
+        use crate::esc_menu::view::CockpitOption;
+        match (option, self.cockpit_rig.as_mut()) {
+            (CockpitOption::Glance, _) => {
+                self.touch.toggle_glance();
+                self.look.reset();
+                return;
+            }
+            (_, None) => return,
+            (CockpitOption::Cabin, Some(rig)) => {
+                rig.toggle_cockpit_interior();
+                return;
+            }
+            (CockpitOption::Pfd, Some(rig)) => rig.toggle_pfd(),
+            (CockpitOption::Hsi, Some(rig)) => rig.toggle_hsi(),
+            (CockpitOption::Hud, Some(rig)) => rig.toggle_conformal_hud(),
+        };
+        self.sync_hub_layout();
+    }
+
     /// What the hub shows about the current flight.
     pub(super) fn menu_status(&self) -> MenuStatus {
         let profile = self.flight.profile();
@@ -193,11 +213,14 @@ impl FlightApp {
             paused: true,
             rate: sup.map_or(RateChoice::Real, |s| RateChoice::of(s.time_scale())),
             layout: self.hub.layout,
-            show_pfd: rig.is_none_or(crate::cockpit_rig::CockpitRig::shows_pfd),
-            show_hsi: rig.is_none_or(crate::cockpit_rig::CockpitRig::shows_hsi),
-            show_hud: rig.is_none_or(crate::cockpit_rig::CockpitRig::shows_conformal_hud),
-            show_cockpit_interior: rig
-                .is_none_or(crate::cockpit_rig::CockpitRig::shows_cockpit_interior),
+            cockpit: crate::esc_menu::view::CockpitStatus {
+                show_pfd: rig.is_none_or(crate::cockpit_rig::CockpitRig::shows_pfd),
+                show_hsi: rig.is_none_or(crate::cockpit_rig::CockpitRig::shows_hsi),
+                show_hud: rig.is_none_or(crate::cockpit_rig::CockpitRig::shows_conformal_hud),
+                show_cockpit_interior: rig
+                    .is_none_or(crate::cockpit_rig::CockpitRig::shows_cockpit_interior),
+                glance: self.touch.automatic_return(),
+            },
             scenery: self.hub.scenery,
             auto_rotate: self.hangar.as_ref().is_none_or(|h| h.auto_rotate()),
             hangar_liveries,
@@ -308,29 +331,7 @@ impl FlightApp {
         match command {
             MenuCommand::Rate(rate) => self.set_rate(rate.time_scale()),
             MenuCommand::Layout(layout) => self.set_layout(event_loop, layout),
-            MenuCommand::TogglePfd => {
-                if let Some(rig) = self.cockpit_rig.as_mut() {
-                    rig.toggle_pfd();
-                    self.sync_hub_layout();
-                }
-            }
-            MenuCommand::ToggleHsi => {
-                if let Some(rig) = self.cockpit_rig.as_mut() {
-                    rig.toggle_hsi();
-                    self.sync_hub_layout();
-                }
-            }
-            MenuCommand::ToggleHud => {
-                if let Some(rig) = self.cockpit_rig.as_mut() {
-                    rig.toggle_conformal_hud();
-                    self.sync_hub_layout();
-                }
-            }
-            MenuCommand::ToggleCockpitInterior => {
-                if let Some(rig) = self.cockpit_rig.as_mut() {
-                    rig.toggle_cockpit_interior();
-                }
-            }
+            MenuCommand::ToggleCockpit(option) => self.toggle_cockpit(option),
             MenuCommand::Scenery(mode) => self.set_scenery(mode),
             other if let Some(close) = self.apply_google_command(other) => return close,
             other if self.sky.apply_atmosphere_command(other) => {}

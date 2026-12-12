@@ -26,11 +26,24 @@ struct SvsImmersiveView: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
             let _ = timeline.date
-            RealityView { content in
+            RealityView { content, attachments in
                 content.add(sceneBuilder.rootEntity)
+                // Numerical readouts follow the eyes. World strokes stay in the scene root.
+                if let overlay = attachments.entity(for: "flight-readouts") {
+                    let head = AnchorEntity(.head, trackingMode: .continuous)
+                    overlay.position = [0, 0, -1.5]
+                    head.addChild(overlay)
+                    content.add(head)
+                }
                 refreshImmersiveFrame()
-            } update: { _ in
+            } update: { _, _ in
                 refreshImmersiveFrame()
+            } attachments: {
+                Attachment(id: "flight-readouts") {
+                    TransparentHudOverlay(display: controller.hwdOverlayDisplay)
+                        .frame(width: 1200, height: 600)
+                        .allowsHitTesting(false)
+                }
             }
             .gesture(
                 SpatialTapGesture()

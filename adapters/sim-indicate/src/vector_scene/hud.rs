@@ -1,6 +1,7 @@
 use indicate_alerts::AlertOutput;
 use indicate_instrument_descriptor::DesignFrame;
-use indicate_instrument_hud::{HudContext, draw_hud};
+use indicate_instrument_hmd::{ScreenView, draw_screen_glance};
+use indicate_instrument_hud::{HudContext, HudProfile, draw_hud};
 use indicate_instrument_scene::SceneWriter;
 use indicate_instrument_state::PanelData;
 use sim_render::VectorVertex;
@@ -23,6 +24,7 @@ pub const VECTOR_HUD_DESIGN_HEIGHT: f32 = 720.0;
 /// the projection carries only the vertical field of view, and the design
 /// frame supplies the horizontal extent.
 pub struct VectorHudPanel {
+    view: ScreenView,
     scene: Vec<u8>,
     vertices: Vec<VectorVertex>,
 }
@@ -38,6 +40,7 @@ impl VectorHudPanel {
     #[must_use]
     pub fn new() -> Self {
         Self {
+            view: ScreenView::default(),
             scene: vec![0; PANEL_SCENE_BYTES],
             vertices: Vec::with_capacity(8_192),
         }
@@ -86,13 +89,14 @@ impl VectorHudPanel {
             capacity,
             cause,
         })?;
-        draw_hud(
-            data,
-            context,
-            alerts,
-            DesignFrame { width, height },
-            &mut writer,
-        )
+        let frame = DesignFrame { width, height };
+        if context.profile == HudProfile::Screen
+            && self.view.update(context.projection.value.body_from_view) == ScreenView::Glance
+        {
+            draw_screen_glance(data, alerts, frame, &mut writer)
+        } else {
+            draw_hud(data, context, alerts, frame, &mut writer)
+        }
         .map_err(|source| PanelError::HudDraw { source })?;
         let scene_bytes = writer.finish();
         let scene = self.scene.get(..scene_bytes).unwrap_or_default();

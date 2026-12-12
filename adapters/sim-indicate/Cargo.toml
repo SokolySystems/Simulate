@@ -20,6 +20,7 @@ indicate-instrument-analog = { workspace = true }
 indicate-instrument-descriptor = { workspace = true }
 indicate-instrument-feeder = { workspace = true }
 indicate-instrument-glyphs = { workspace = true }
+indicate-instrument-hmd = { workspace = true }
 indicate-instrument-hud = { workspace = true }
 indicate-instrument-panels = { workspace = true }
 indicate-instrument-raster = { workspace = true }

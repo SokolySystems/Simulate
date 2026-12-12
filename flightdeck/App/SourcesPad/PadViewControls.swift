@@ -8,7 +8,7 @@ import FlightDeckKit
 ///   dynamic `CompassRose`, and `2D/3D` tilt). Conformal boresight HUD never appears in `Map`.
 /// - `SVS` is the egocentric vehicle viewport (`FPV` 1st-person cockpit camera vs. `Chase` 3rd-person
 ///   trail camera). Conformal `HUD` is strictly a 1st-person boresight instrument (`FPV` only);
-///   `Chase` (and `FPV` with `HUD` off) supports touch look/orbit with 1-tap `Recenter`.
+///   Glance returns the first-person camera after touch release. Chase keeps its orbit.
 struct PadViewControlsCluster: View {
     @Bindable var controller: FlightDeckController
     @Binding var primaryMode: PadPrimaryViewMode
@@ -228,17 +228,12 @@ struct PadViewControlsCluster: View {
     // MARK: - `SVS` Controls (`FPV | Chase` + `HUD` in `FPV` + `Recenter` when offset)
 
     private var svsPerspectivePill: some View {
-        let canLookAround = (svsSubMode == .chase) || !showHudOverlay
-
-        return VStack(spacing: 2) {
+        VStack(spacing: 2) {
             ForEach(SvsSubMode.allCases) { sub in
                 let selected = (svsSubMode == sub)
                 Button {
                     withAnimation(.easeInOut(duration: 0.16)) {
                         svsSubMode = sub
-                        if sub == .fpv && showHudOverlay {
-                            svsLookOffset.reset()
-                        }
                     }
                 } label: {
                     VStack(spacing: 1) {
@@ -262,9 +257,6 @@ struct PadViewControlsCluster: View {
 
                 Button {
                     showHudOverlay.toggle()
-                    if showHudOverlay {
-                        svsLookOffset.reset()
-                    }
                 } label: {
                     VStack(spacing: 1) {
                         Image(systemName: showHudOverlay ? "scope" : "eye.slash")
@@ -305,7 +297,25 @@ struct PadViewControlsCluster: View {
                 }
             }
 
-            if canLookAround, svsLookOffset.isNonDefault {
+            if svsSubMode == .fpv && showHudOverlay {
+                pillDivider
+                Button {
+                    svsLookOffset.automaticReturn.toggle()
+                    svsLookOffset.reset()
+                } label: {
+                    VStack(spacing: 1) {
+                        Image(systemName: "arrow.uturn.backward.circle")
+                        Text("GLANCE").font(.system(size: 9, weight: .bold, design: .monospaced))
+                    }
+                    .foregroundStyle(svsLookOffset.automaticReturn ? PadTheme.active : PadTheme.label)
+                    .frame(width: 54, height: 40)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Return to forward view after a glance")
+                .accessibilityValue(svsLookOffset.automaticReturn ? "On" : "Off")
+            }
+
+            if svsLookOffset.isNonDefault {
                 pillDivider
 
                 Button {

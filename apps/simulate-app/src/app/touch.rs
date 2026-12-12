@@ -49,6 +49,14 @@ struct TwoFingerGesture {
     last_angle_rad: f64,
 }
 
+#[derive(Debug, Default)]
+enum TouchLook {
+    #[default]
+    Idle,
+    Dragging,
+    Held(Instant),
+}
+
 /// Active fingers and gesture state for `WindowEvent::Touch`.
 #[derive(Debug, Default)]
 pub(super) struct TouchTracker {
@@ -56,23 +64,51 @@ pub(super) struct TouchTracker {
     single: SingleTouchMode,
     two: Option<TwoFingerGesture>,
     last_tap: Option<(Instant, [f64; 2])>,
-    manual_look: bool,
+    look: TouchLook,
+    persistent_look: bool,
 }
 
 impl TouchTracker {
-    /// Whether the pilot manually dragged the view via touch and has not re-centered yet.
-    #[must_use]
-    pub(super) const fn is_manual_look(&self) -> bool {
-        self.manual_look
+    pub(super) fn automatic_return(&self) -> bool {
+        !self.persistent_look
     }
 
-    /// Clears the manual-look latch so right-stick spring-centering resumes.
+    pub(super) fn toggle_glance(&mut self) {
+        self.persistent_look = !self.persistent_look;
+        self.clear_manual_look();
+    }
+
+    fn drag_look(&mut self) {
+        self.look = TouchLook::Dragging;
+        self.last_tap = None;
+    }
+
+    fn release_look(&mut self, now: Instant) {
+        if matches!(self.look, TouchLook::Dragging) {
+            self.look = TouchLook::Held(now);
+        }
+    }
+
+    /// Keeps the view steady while dragging and during the release interval.
+    #[must_use]
+    pub(super) fn hold_glance(&mut self, now: Instant) -> bool {
+        let hold = std::time::Duration::from_millis(u64::from(sim_indicate::GLANCE_HOLD_MS));
+        if self.automatic_return()
+            && matches!(self.look, TouchLook::Held(at) if now.saturating_duration_since(at) >= hold)
+        {
+            self.clear_manual_look();
+        }
+        !matches!(self.look, TouchLook::Idle)
+    }
+
+    /// Allows right-stick spring-centering to resume.
     pub(super) fn clear_manual_look(&mut self) {
-        self.manual_look = false;
+        self.look = TouchLook::Idle;
     }
 
     /// Clears any active drag or pinch state (for example when opening the Flight Hub).
     pub(super) fn cancel_active(&mut self) {
+        self.clear_manual_look();
         self.active.clear();
         self.single = SingleTouchMode::Idle;
         self.two = None;
@@ -174,6 +210,7 @@ impl FlightApp {
         self.touch.upsert(id, pos);
         if let Some((a, b)) = self.touch.pair() {
             self.mouse_released();
+            self.touch.clear_manual_look();
             self.touch.single = SingleTouchMode::Idle;
             let (mid, dist, angle) = two_finger_metrics(a, b);
             self.cursor_px = mid;
@@ -258,9 +295,9 @@ impl FlightApp {
                 }
                 let [dyaw, dpitch] =
                     look_delta_rad([pos[0] - last[0], pos[1] - last[1]], self.surface_size());
-                if dyaw != 0.0 || dpitch != 0.0 {
+                if moved && (dyaw != 0.0 || dpitch != 0.0) {
                     self.look.nudge(dyaw, dpitch);
-                    self.touch.manual_look = true;
+                    self.touch.drag_look();
                 }
                 self.touch.single = SingleTouchMode::LookDrag {
                     origin,
@@ -321,6 +358,13 @@ impl FlightApp {
                 self.mouse_pressed(event_loop);
                 self.mouse_released();
             }
+            SingleTouchMode::LookDrag { moved: true, .. } => {
+                if cancelled {
+                    self.touch.clear_manual_look();
+                } else {
+                    self.touch.release_look(Instant::now());
+                }
+            }
             SingleTouchMode::LookDrag {
                 origin,
                 moved: false,
@@ -334,7 +378,7 @@ impl FlightApp {
                 });
                 if is_double {
                     self.look.reset();
-                    self.touch.manual_look = false;
+                    self.touch.clear_manual_look();
                     self.touch.last_tap = None;
                 } else {
                     self.touch.last_tap = Some((now, origin));
@@ -365,5 +409,44 @@ mod tests {
 
         let look = look_delta_rad([100.0, -50.0], [800, 400]);
         assert_eq!(look, [-0.5, 0.25]);
+    }
+}
+
+#[cfg(test)]
+mod glance {
+    use super::{Instant, TouchTracker};
+    use std::time::Duration;
+
+    #[test]
+    fn persistent_look_waits_for_explicit_reset() {
+        let now = Instant::now();
+        let mut touch = TouchTracker::default();
+        touch.toggle_glance();
+        touch.drag_look();
+        touch.release_look(now);
+        assert!(touch.hold_glance(now + Duration::from_secs(60)));
+        touch.clear_manual_look();
+        assert!(!touch.hold_glance(now + Duration::from_secs(60)));
+        assert!(!touch.automatic_return());
+    }
+
+    #[test]
+    fn holding_and_releasing_have_distinct_lifetimes() {
+        let start = Instant::now();
+        let hold = Duration::from_millis(u64::from(sim_indicate::GLANCE_HOLD_MS));
+        let mut touch = TouchTracker::default();
+        touch.drag_look();
+        assert!(touch.hold_glance(start + hold));
+        touch.release_look(start + hold);
+        let expiry = start + hold + hold;
+        assert!(touch.hold_glance(expiry - Duration::from_millis(1)));
+        touch.drag_look();
+        assert!(touch.hold_glance(expiry));
+        touch.release_look(expiry);
+        assert!(!touch.hold_glance(expiry + hold));
+        touch.drag_look();
+        touch.cancel_active();
+        touch.release_look(expiry + hold);
+        assert!(!touch.hold_glance(expiry + hold));
     }
 }

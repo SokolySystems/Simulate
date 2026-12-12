@@ -7,6 +7,7 @@ import FlightDeckKit
 struct FlightDeckPadApp: App {
     /// Explicitly declared reference body and vertical datum at launch (never assumed implicitly).
     @State private var controller = FlightDeckController(body: .earthWgs84Egm96)
+    @Environment(\.scenePhase) private var phase
     @State private var primaryMode: PadPrimaryViewMode = .map
     @State private var svsSubMode: SvsSubMode = .fpv
     @State private var svsLookOffset = SvsLookOffset()
@@ -63,6 +64,23 @@ struct FlightDeckPadApp: App {
                 guard !args.contains("--offline") && !args.contains("--skip-background-sync") else { return }
                 await controller.dataPackStore.syncIfNeededInBackground()
             }
+            .task(id: svsLookOffset.releasedAt) {
+                guard let start = svsLookOffset.releasedAt else { return }
+                do {
+                    try await ContinuousClock().sleep(until: start.advanced(by: FlightDeckController.glanceHold))
+                } catch { return }
+                guard !Task.isCancelled, primaryMode == .svs,
+                      svsSubMode == .fpv, showHudOverlay else { return }
+                svsLookOffset.returnIfCurrent(start)
+            }
+            .onChange(of: phase) { _, next in
+                if next != .active && svsSubMode == .fpv && svsLookOffset.automaticReturn {
+                    svsLookOffset.reset()
+                }
+            }
+            .onChange(of: primaryMode) { _, _ in svsLookOffset.reset() }
+            .onChange(of: svsSubMode) { _, _ in svsLookOffset.reset() }
+            .onChange(of: showHudOverlay) { _, _ in svsLookOffset.reset() }
             .onOpenURL { incomingUrl in
                 handleIncomingUrl(incomingUrl)
             }

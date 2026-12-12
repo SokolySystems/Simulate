@@ -38,6 +38,7 @@ pub use fusion::{
     AttitudeFusionMode, DeviceGnssSample, DeviceImuSample, FusionTelemetrySummary,
     OwnshipSensorFusion,
 };
+pub use indicate_instrument_hmd::GLANCE_HOLD_MS;
 pub use instruments::{
     CameraViewPose, HUD_FRAME_DIMS, HWD_OVERLAY_DIMS, HeadPose, InstrumentScenes, InstrumentSuite,
     PANEL_FRAME_DIMS, VerifiedGlyph, VerifiedGlyphPack, build_aircraft_state,

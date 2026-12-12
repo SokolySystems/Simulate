@@ -23,8 +23,10 @@ mod widget_id;
 mod world_tab;
 
 pub use palette::Palette;
-pub use status::{ControlsStatus, MenuStatus, WeatherStatus};
-pub use widget_id::{MenuCommand, TimelineScrub, WeatherParamId, WidgetIcon, WidgetId};
+pub use status::{CockpitStatus, ControlsStatus, MenuStatus, WeatherStatus};
+pub use widget_id::{
+    CockpitOption, MenuCommand, TimelineScrub, WeatherParamId, WidgetIcon, WidgetId,
+};
 
 /// Logical height of the design frame on landscape windows.
 const DESIGN_HEIGHT: f32 = 760.0;

@@ -230,3 +230,15 @@ fn hangar_npc_and_livery_controls_never_overlap_or_clip() {
         }
     }
 }
+
+#[test]
+fn glance_and_hud_have_separate_controls() {
+    use super::CockpitOption;
+    let mut hub = Hub::opened();
+    for option in [CockpitOption::Glance, CockpitOption::Hud] {
+        assert_eq!(
+            hub.click(WidgetId::ToggleCockpit(option)),
+            MenuOutcome::Command(MenuCommand::ToggleCockpit(option))
+        );
+    }
+}

@@ -401,3 +401,20 @@ fn vector_pfd_and_hsi_tessellate_into_physical_triangles() {
     assert!(pfd.len() > 300 && pfd.len().is_multiple_of(3));
     assert!(hsi.len() > 300 && hsi.len().is_multiple_of(3));
 }
+
+#[test]
+fn flat_screen_glance_tracks_camera_yaw_and_returns_to_the_same_forward_scene() {
+    let (data, mut context) = hud_inputs();
+    let mut hud = VectorHudPanel::new();
+    let mut render = |yaw: f32| {
+        context.projection.value.body_from_view = Quat::from_euler(0.0, 0.0, yaw);
+        hud.tessellate(&data, &context, None, 1280, 720)
+            .expect("screen")
+    };
+    let forward = render(0.0);
+    let side = render(0.65);
+    assert!(!side.is_empty());
+    assert_ne!(side.len(), forward.len());
+    assert_eq!(render(-0.65).len(), side.len());
+    assert_eq!(render(0.0).len(), forward.len());
+}
