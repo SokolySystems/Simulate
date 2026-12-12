@@ -13,7 +13,7 @@ use sim_core::{
 use sim_geo::{BodyEllipsoid, Geodetic, UtcTime, ecef_to_geodetic};
 use sim_pack::{LoadedSyspack, builtin_c172p_package, builtin_c172s_package};
 use sim_xil::XilStimulus;
-use world_core::{GeodeticPosition, normal_gravity};
+use world_core::normal_gravity;
 
 use crate::IronbirdError;
 
@@ -189,12 +189,7 @@ impl X500RigidPlant {
     /// Creates an X500 quadrotor resting level at `origin` with `400 Hz` RK4 step.
     pub fn new_at(origin: Geodetic) -> Result<Self, IronbirdError> {
         let period = TickSpan::from_ticks(TICKS_PER_SECOND / 400);
-        let g = normal_gravity(GeodeticPosition::wgs84(
-            origin.lat_rad.to_degrees(),
-            origin.lon_rad.to_degrees(),
-            origin.height_m,
-        ))
-        .unwrap_or(9.806_65);
+        let g = normal_gravity(origin.into()).unwrap_or(9.806_65);
         let mass_kg = 20.25 / g;
         let spec = ComponentSpec {
             name: "X500 Airframe".to_owned(),

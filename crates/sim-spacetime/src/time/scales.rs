@@ -382,10 +382,7 @@ impl TimeScaleCatalog {
     #[cfg(feature = "world-mbd-bridges")]
     #[must_use]
     pub fn utc_to_decimal_year(utc: UtcTime) -> DecimalYear {
-        let whole_s = utc.unix_seconds().floor() as i64;
-        let frac_s = utc.unix_seconds() - (whole_s as f64);
-        let base = DecimalYear::from_unix_seconds(whole_s);
-        DecimalYear(base.value() + frac_s / (365.2425 * 86_400.0))
+        utc.to_decimal_year()
     }
 
     /// Converts [`TdbEpoch`] into [`world_core::DecimalYear`] via `TDB -> UTC -> DecimalYear`,

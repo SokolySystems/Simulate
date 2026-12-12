@@ -12,8 +12,9 @@
 #   3. Verifies top-level lib.rs in sim-spacetime, sim-orbital, sim-analysis, and sim-mission
 #      use private `mod ...;` and explicit `pub use` (no `pub mod` or `pub use ...::*;`).
 #   4. Keeps one world: `sim-bodies` holds the body catalog and the only adapter onto
-#      `world-potential`'s spherical-harmonic synthesis; `sim-geo` (the field traits) stays
-#      on `glam` alone; the orbital tier, the tier bridge and the devices all read the
+#      `world-potential`'s spherical-harmonic synthesis; `sim-geo` (the field traits and
+#      simulator coordinate/origin extensions over `world-core`) stays on `glam` and
+#      `world-core` alone; the orbital tier, the tier bridge and the devices all read the
 #      catalog; and no crate carries a harmonic evaluator of its own.
 #   5. Rejects process/legacy naming (`gate*`, `audit*`, `probe*`, `gmat*`) in test filenames
 #      and public APIs, as well as misleading `HaloSeed` / `target_l2_halo_orbit` aliases.
@@ -136,7 +137,7 @@ if "sim-analysis" in id_by_name:
 # One world. A body's fields, air and limits are data in sim-bodies' catalog, which sits
 # above the providers it names (sim-atmosphere, sim-spacetime) and below everything that
 # flies or senses. It is the only crate that links world-potential, so gravity and
-# magnetism have one synthesis; sim-geo holds the field traits and nothing else heavy.
+# magnetism have one synthesis; sim-geo holds the field traits and world-core interop alone.
 workspace_ids = set(meta["workspace_members"])
 direct = {
     p["name"]: {d["name"] for d in p["dependencies"]}
@@ -148,9 +149,9 @@ for crate, deps in sorted(direct.items()):
         errors.append(
             f"`{crate}` must not depend on `world-potential`; read fields through sim-bodies"
         )
-if direct.get("sim-geo", set()) != {"glam"}:
+if direct.get("sim-geo", set()) != {"glam", "world-core"}:
     errors.append(
-        f"`sim-geo` must depend on `glam` alone, found: {sorted(direct.get('sim-geo', set()))}"
+        f"`sim-geo` must depend on `glam` and `world-core` alone, found: {sorted(direct.get('sim-geo', set()))}"
     )
 if "sim-bodies" in id_by_name:
     bodies_closure = runtime_closure("sim-bodies")

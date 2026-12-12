@@ -69,3 +69,22 @@ fn height_moves_along_the_geodetic_normal() {
     let normal = DVec3::new(lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin());
     assert!((raised - ground - normal * 1_000.0).length() < 1e-6);
 }
+
+#[test]
+fn world_core_conversions_preserve_coordinates() {
+    let pos = Geodetic::from_degrees(39.1295, -75.4659, 42.5);
+    let world_pos: world_core::GeodeticPosition = pos.into();
+    assert!((world_pos.latitude_deg - 39.1295).abs() < 1e-12);
+    assert!((world_pos.longitude_deg + 75.4659).abs() < 1e-12);
+    assert!((world_pos.ellipsoidal_height_m - 42.5).abs() < 1e-12);
+
+    let round_trip: Geodetic = world_pos.into();
+    assert!((round_trip.lat_rad - pos.lat_rad).abs() < 1e-14);
+    assert!((round_trip.lon_rad - pos.lon_rad).abs() < 1e-14);
+    assert!((round_trip.height_m - pos.height_m).abs() < 1e-12);
+
+    let ecef_vec = geodetic_to_ecef(&pos);
+    let world_ecef = world_core::WGS84.to_ecef(39.1295, -75.4659, 42.5);
+    assert_eq!(vec3_to_ecef(ecef_vec), world_ecef);
+    assert_eq!(ecef_to_vec3(world_ecef), ecef_vec);
+}

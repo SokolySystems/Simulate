@@ -13,7 +13,7 @@ use indicate_instrument_state::{
     Selections, Stamped, VariationSourceId,
 };
 use sim_geo::{BodyEllipsoid, Geodetic, LocalFrame};
-use world_core::{DecimalYear, GeodeticPosition};
+use world_core::DecimalYear;
 use world_geomag::wmm2025;
 
 mod host;
@@ -63,9 +63,8 @@ pub(super) fn heading_and_variation(
     true_heading: Option<f64>,
 ) -> (Option<HeadingSample>, Option<MagneticVariation>) {
     if mode == HeadingMode::EarthMagnetic && *body == BodyEllipsoid::WGS84 {
-        let lat_deg = geodetic.lat_rad.to_degrees();
-        let position =
-            GeodeticPosition::wgs84(lat_deg, geodetic.lon_rad.to_degrees(), geodetic.height_m);
+        let position = geodetic.to_world_position();
+        let lat_deg = position.latitude_deg;
         let in_mag_lat = (POLAR_SOUTH_MAG_LIMIT_DEG..=POLAR_NORTH_MAG_LIMIT_DEG).contains(&lat_deg);
         if in_mag_lat
             && let Ok(field) = wmm2025(position, WMM2025_EPOCH)

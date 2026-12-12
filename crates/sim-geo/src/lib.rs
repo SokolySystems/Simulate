@@ -26,7 +26,8 @@ pub use datum::{
     ellipsoidal_to_msl_egm96, msl_egm96_to_ellipsoidal,
 };
 pub use ellipsoid::{
-    Geodetic, WGS84_A, WGS84_B, WGS84_E2, WGS84_F, ecef_to_geodetic, geodetic_to_ecef,
+    Geodetic, WGS84_A, WGS84_B, WGS84_E2, WGS84_F, ecef_to_geodetic, ecef_to_vec3,
+    geodetic_to_ecef, vec3_to_ecef,
 };
 pub use frame::LocalFrame;
 pub use geoid::egm96_undulation_m;
