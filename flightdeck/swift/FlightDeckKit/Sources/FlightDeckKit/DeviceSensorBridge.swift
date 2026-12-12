@@ -206,6 +206,28 @@ public final class DeviceSensorBridge: NSObject {
         #endif
     }
 
+    private func ingestBarometer(pressureHpa: Double) {
+        guard pressureHpa > 100.0, pressureHpa < 1_200.0 else { return }
+        // Standard ICAO atmosphere pressure altitude (`1013.25 hPa` datum).
+        let paFt = 145_366.45 * (1.0 - pow(pressureHpa / 1_013.25, 0.190_284))
+        self.latestPressureAltFt = paFt
+        let altM = paFt * 0.3048
+        let tSec = CACurrentMediaTime()
+        if let prevM = self.prevBaroAltM, let prevT = self.prevBaroTimeSec {
+            let dt = tSec - prevT
+            if dt >= 0.20 && dt <= 4.0 {
+                let rawFpm = ((altM - prevM) / dt) * 196.8504
+                let clamped = min(max(rawFpm, -6_000.0), 6_000.0)
+                self.latestBaroVsiFpm = self.latestBaroVsiFpm.map { $0 * 0.65 + clamped * 0.35 } ?? clamped
+                self.prevBaroAltM = altM
+                self.prevBaroTimeSec = tSec
+            }
+        } else {
+            self.prevBaroAltM = altM
+            self.prevBaroTimeSec = tSec
+        }
+    }
+
     public func start(enableLocationFallback: Bool = true) {
         guard !isRunning else { return }
         isRunning = true
@@ -234,27 +256,13 @@ public final class DeviceSensorBridge: NSObject {
         }
 
         if CMAltimeter.isRelativeAltitudeAvailable() {
-            altimeter.startRelativeAltitudeUpdates(to: .main) { [weak self] data, _ in
-                guard let self, let data else { return }
+            // CoreMotion may call this off the main thread even with `to: .main` (seen on
+            // iOS 18.6: Swift 6 executor check traps). Read the value here, then hop.
+            altimeter.startRelativeAltitudeUpdates(to: .main) { @Sendable [weak self] data, _ in
+                guard let data else { return }
                 let pressureHpa = data.pressure.doubleValue * 10.0
-                guard pressureHpa > 100.0, pressureHpa < 1_200.0 else { return }
-                // Standard ICAO atmosphere pressure altitude (`1013.25 hPa` datum).
-                let paFt = 145_366.45 * (1.0 - pow(pressureHpa / 1_013.25, 0.190_284))
-                self.latestPressureAltFt = paFt
-                let altM = paFt * 0.3048
-                let tSec = CACurrentMediaTime()
-                if let prevM = self.prevBaroAltM, let prevT = self.prevBaroTimeSec {
-                    let dt = tSec - prevT
-                    if dt >= 0.20 && dt <= 4.0 {
-                        let rawFpm = ((altM - prevM) / dt) * 196.8504
-                        let clamped = min(max(rawFpm, -6_000.0), 6_000.0)
-                        self.latestBaroVsiFpm = self.latestBaroVsiFpm.map { $0 * 0.65 + clamped * 0.35 } ?? clamped
-                        self.prevBaroAltM = altM
-                        self.prevBaroTimeSec = tSec
-                    }
-                } else {
-                    self.prevBaroAltM = altM
-                    self.prevBaroTimeSec = tSec
+                Task { @MainActor [weak self] in
+                    self?.ingestBarometer(pressureHpa: pressureHpa)
                 }
             }
         }
