@@ -341,6 +341,7 @@ struct MaplibreMetalView: UIViewRepresentable {
     var pinnedLegDropPreview: PadRubberBandPreview? = nil
     var onRouteLegDrop: ((Int, CGPoint, Double, Double, Double) -> Void)? = nil
     var onTapNavPoint: ((NavigationPoint) -> Void)? = nil
+    var onTapHotspot: ((String, String, String) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -1001,8 +1002,19 @@ struct MaplibreMetalView: UIViewRepresentable {
         }
 
         private func maxInteractiveFps(for view: MTKView?) -> Int {
+            let thermalLimit: Int = switch ProcessInfo.processInfo.thermalState {
+            case .critical: 30
+            case .serious: 40
+            case .fair: 60
+            default:
+                if (configuredLayers?.terrain3D == true || parent.layers.terrain3D) && parent.primaryMode == .map {
+                    60
+                } else {
+                    120
+                }
+            }
             let raw = view?.window?.screen.maximumFramesPerSecond ?? 60
-            return min(max(raw, 60), 120)
+            return min(max(min(raw, thermalLimit), 30), 120)
         }
 
         private func noteInteractiveActivity() {
@@ -1108,6 +1120,11 @@ struct MaplibreMetalView: UIViewRepresentable {
                 parent.onTapNavPoint?(hit)
                 return
             }
+            if let hsHit = queryRenderedHotspot(at: loc, mapPtr: mapPtr) {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                parent.onTapHotspot?(hsHit.icao, hsHit.label, hsHit.csText)
+                return
+            }
 
             if parent.layers.aeroNavOverlay {
                 var lat = 0.0
@@ -1166,6 +1183,35 @@ struct MaplibreMetalView: UIViewRepresentable {
                    let pt = parent.controller.decodeAeroSymbolHit(properties: props) {
                     return pt
                 }
+            }
+            return nil
+        }
+
+        private func queryRenderedHotspot(
+            at point: CGPoint,
+            mapPtr: OpaquePointer
+        ) -> (icao: String, label: String, csText: String)? {
+            let cap = 16_384
+            var buf = [CChar](repeating: 0, count: cap)
+            let needed = buf.withUnsafeMutableBufferPointer { raw in
+                maplibre_visionos_query_symbols(mapPtr, Double(point.x), Double(point.y), raw.baseAddress, cap)
+            }
+            guard needed > 2, needed <= cap else { return nil }
+            let jsonBytes = buf.prefix(needed - 1).map { UInt8(bitPattern: $0) }
+            guard let array = try? JSONSerialization.jsonObject(with: Data(jsonBytes)) as? [[String: Any]] else {
+                return nil
+            }
+            for item in array {
+                let layer = (item["layer"] as? String) ?? ""
+                guard layer == EarthStyleBuilder.airportSurfaceHotspotBadgeLayerId
+                    || layer == EarthStyleBuilder.airportSurfaceHotspotFillLayerId,
+                    let props = item["properties"] as? [String: Any] else {
+                    continue
+                }
+                let icao = (props["icao"] as? String) ?? ""
+                let label = (props["name"] as? String) ?? (props["label"] as? String) ?? "HS"
+                let csText = (props["cs_text"] as? String) ?? ""
+                return (icao, label, csText)
             }
             return nil
         }
@@ -2023,11 +2069,13 @@ struct MaplibreMetalView: UIViewRepresentable {
             if mapNeedsRender {
                 desiredFps = maxInteractiveFps(for: view)
             } else if liveMoving || parent.followMode != .free || parent.controller.isPreviewingTrack {
-                desiredFps = 60
-            } else if geoJsonPipeline.hasActiveOrReadyWork || overlayTrafficChanged {
+                desiredFps = (parent.primaryMode == .svs || parent.followMode != .free || parent.controller.isPreviewingTrack) ? 60 : 30
+            } else if geoJsonPipeline.hasActiveOrReadyWork {
                 desiredFps = 30
             } else if rendererStillLoading {
-                desiredFps = 60
+                desiredFps = min(maxInteractiveFps(for: view), 60)
+            } else if overlayTrafficChanged {
+                desiredFps = 10
             } else {
                 desiredFps = 2
             }
@@ -2915,6 +2963,9 @@ struct MaplibreMetalView: UIViewRepresentable {
                     setLayerVisibility(mapPtr: mapPtr, layerId: id, visible: svsTerrainActive)
                 }
                 setLayerVisibility(mapPtr: mapPtr, layerId: "hills", visible: !svsTerrainActive)
+                for id in EarthStyleBuilder.airportSurfaceChartOnlyLayerIds {
+                    setLayerVisibility(mapPtr: mapPtr, layerId: id, visible: !svsTerrainActive)
+                }
 
                 let resolvedPacks = packs ?? currentResolvedPacks()
                 let chartIds = EarthStyleBuilder.chartLayerIds(

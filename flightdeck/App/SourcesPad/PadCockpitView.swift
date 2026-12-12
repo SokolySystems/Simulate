@@ -32,6 +32,7 @@ struct PadCockpitView: View {
     @State private var preferredFollowOrientation: MapFollowMode = .northUp
     @State private var legInsertSelection: LegInsertSelection?
     @State private var pinnedLegDropPreview: PadRubberBandPreview?
+    @State private var inspectedHotspot: (icao: String, label: String, csText: String)?
 
     /// Conformal HUD is strictly a 1st-person cockpit (`SVS -> FPV`) boresight instrument;
     /// exiting `SVS` or switching to `Chase` never leaves HUD symbology over the map.
@@ -123,6 +124,9 @@ struct PadCockpitView: View {
                         showHudOverlay: $showHudOverlay,
                         effectiveZoom: $effectiveZoom,
                         onCanvasInteraction: {
+                            if inspectedHotspot != nil {
+                                inspectedHotspot = nil
+                            }
                             if mapHoldSelection != nil {
                                 mapHoldSelection = nil
                             }
@@ -211,6 +215,7 @@ struct PadCockpitView: View {
                             }
                         },
                         onTapNavPoint: { pt in
+                            inspectedHotspot = nil
                             mapHoldSelection = nil
                             legInsertSelection = nil
                             pinnedLegDropPreview = nil
@@ -218,6 +223,16 @@ struct PadCockpitView: View {
                                 isLayersPanelExpanded = false
                                 layersSubmenu = nil
                                 inspectedWaypoint = pt
+                            }
+                        },
+                        onTapHotspot: { icao, label, csText in
+                            mapHoldSelection = nil
+                            legInsertSelection = nil
+                            pinnedLegDropPreview = nil
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                isLayersPanelExpanded = false
+                                layersSubmenu = nil
+                                inspectedHotspot = (icao, label, csText)
                             }
                         }
                     )
@@ -339,6 +354,9 @@ struct PadCockpitView: View {
                 }
                 if let banner = bannerText {
                     statusToast(banner)
+                }
+                if let hs = inspectedHotspot {
+                    hotspotCalloutCard(icao: hs.icao, label: hs.label, csText: hs.csText)
                 }
             }
             .floatingControlPlacement(.top)
@@ -819,6 +837,33 @@ struct PadCockpitView: View {
                 bannerText = nil
             }
         }
+    }
+
+    @ViewBuilder
+    private func hotspotCalloutCard(icao: String, label: String, csText: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("\(icao.isEmpty ? "APT" : icao) · \(label)")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Color.orange)
+                Spacer()
+                Button {
+                    inspectedHotspot = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Text(csText.isEmpty ? "FAA Surface Hot Spot" : csText)
+                .font(.system(size: 12))
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: 420)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.orange.opacity(0.65), lineWidth: 1.2))
+        .shadow(radius: 8)
     }
 
     private func statusToast(_ message: String) -> some View {

@@ -63,20 +63,29 @@ fn distant_fallback_shows_horizon_icons_for_true_runway_airports_only() {
 }
 
 #[test]
-fn physical_beacons_gate_horizon_clutter_and_respect_collision_priority() {
+fn physical_beacons_preserve_star_icon_alongside_text_and_respect_perspective_density() {
     let layers =
         build_physical_beacon_style_layers("airport_beacons", false, MapSymbologyScale::default());
-    let star = layers
+    let star_pos = layers
         .iter()
-        .find(|v| v.get("id").and_then(Value::as_str) == Some("aero-airport-beacon-physical"))
+        .position(|v| v.get("id").and_then(Value::as_str) == Some("aero-airport-beacon-physical"))
         .expect("beacon star layer");
+    let label_pos = layers
+        .iter()
+        .position(|v| v.get("id").and_then(Value::as_str) == Some("aero-airport-beacon-label"))
+        .expect("beacon label layer");
+    assert!(
+        star_pos > label_pos,
+        "beacon star layer must draw after BCN caption so text never suppresses star icon"
+    );
+    let star = &layers[star_pos];
     assert!(
         star["minzoom"].as_f64().is_some_and(|z| z >= 10.5),
         "beacon minzoom must be >= 10.5"
     );
     assert_eq!(star["metadata"]["maplibre-rs:perspective-density"], true);
-    assert_eq!(star["layout"]["icon-allow-overlap"], false);
-    assert_eq!(star["layout"]["icon-ignore-placement"], false);
+    assert_eq!(star["layout"]["icon-allow-overlap"], true);
+    assert_eq!(star["layout"]["icon-ignore-placement"], true);
     assert!(star["layout"].get("symbol-sort-key").is_some());
 }
 

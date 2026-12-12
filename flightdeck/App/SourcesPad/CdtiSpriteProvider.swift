@@ -34,6 +34,11 @@ enum CdtiSpriteProvider {
                 maplibre_visionos_register_image_provider(mapPtr, ns, gen, aeroTagCallback, nil)
             }
         }
+        _ = "surf_badge".withCString { ns in
+            "v1".withCString { gen in
+                maplibre_visionos_register_image_provider(mapPtr, ns, gen, airportSurfaceBadgeCallback, nil)
+            }
+        }
     }
 
     static func colorRgb(for threat: String) -> (CGFloat, CGFloat, CGFloat) {

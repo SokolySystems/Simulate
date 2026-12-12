@@ -80,6 +80,10 @@ targets:
         buildPhase: resources
       - path: ../../target/ipad-bundle-resources/svs_buildings_nj_nyc.pmtiles
         buildPhase: resources
+      - path: ../../target/ipad-bundle-resources/airport_surface.pmtiles
+        buildPhase: resources
+      - path: ../../target/ipad-bundle-resources/airport_surface_svs.json
+        buildPhase: resources
       - path: ../../target/ipad-bundle-resources/airport_beacons.json
         buildPhase: resources
       - path: ../../target/ipad-bundle-resources/fonts

@@ -23,10 +23,37 @@ struct FlightDeckKitTests {
         }
     }
 
+    private static func bundledCycleDates(in store: AeroDataPackStore) -> (
+        airacCode: String,
+        validMidUtc: Date,
+        pre28dValid56dUtc: Date,
+        allExpiredUtc: Date
+    )? {
+        guard let nasr = store.installedPacks.first(where: { $0.authority == .faaNasrWaypoints }),
+              let sec = store.installedPacks.first(where: { $0.authority == .faaVfrSectional }) else {
+            return nil
+        }
+        let validMid = Date(
+            timeIntervalSince1970: 0.5 * (nasr.effectiveFromUtc.timeIntervalSince1970 + nasr.effectiveUntilUtc.timeIntervalSince1970)
+        )
+        let pre28dValid56d: Date
+        if sec.effectiveFromUtc < nasr.effectiveFromUtc {
+            pre28dValid56d = Date(
+                timeIntervalSince1970: 0.5 * (sec.effectiveFromUtc.timeIntervalSince1970 + nasr.effectiveFromUtc.timeIntervalSince1970)
+            )
+        } else {
+            pre28dValid56d = Date(
+                timeIntervalSince1970: 0.5 * (nasr.effectiveUntilUtc.timeIntervalSince1970 + sec.effectiveUntilUtc.timeIntervalSince1970)
+            )
+        }
+        let allExpired = max(nasr.effectiveUntilUtc, sec.effectiveUntilUtc).addingTimeInterval(86_400)
+        return (nasr.airacCode, validMid, pre28dValid56d, allExpired)
+    }
+
     private static func makeActiveCycleStore(tempDir: URL) -> AeroDataPackStore {
         let store = AeroDataPackStore(storeDirectory: tempDir)
-        if let wpt = store.installedPacks.first(where: { $0.authority == .faaNasrWaypoints }) {
-            store.setReferenceUtcOverride(wpt.effectiveFromUtc.addingTimeInterval(86_400))
+        if let dates = bundledCycleDates(in: store) {
+            store.setReferenceUtcOverride(dates.validMidUtc)
         }
         return store
     }
@@ -299,12 +326,12 @@ struct FlightDeckKitTests {
         defer { try? FileManager.default.removeItem(at: tempStore) }
 
         let store = AeroDataPackStore(storeDirectory: tempStore)
+        let dates = try #require(Self.bundledCycleDates(in: store))
         let controller = FlightDeckController(body: .earthWgs84Egm96, dataPackStore: store)
 
-        // 1. Inside AIRAC 2612 (`2026-11-28T12:00:00Z`): all 8 offline Flightbag packs (28d NASR/CIFP/d-TPP + 56d VFR/IFR) are valid!
-        let mid2612 = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-28T12:00:00Z"))
-        #expect(AiracCycleGrid.airacCode(at: mid2612) == "2612")
-        store.setReferenceUtcOverride(mid2612)
+        // 1. Inside active bundled AIRAC cycle: all 8 offline Flightbag packs (28d NASR/CIFP/d-TPP + 56d VFR/IFR) are valid!
+        #expect(AiracCycleGrid.airacCode(at: dates.validMidUtc) == dates.airacCode)
+        store.setReferenceUtcOverride(dates.validMidUtc)
 
         #expect(store.validity(for: .faaNasrAirspace).isValidForUse)
         #expect(store.validity(for: .faaNasrWaypoints).isValidForUse)
@@ -338,10 +365,9 @@ struct FlightDeckKitTests {
             #expect(mappedAuthorities.contains(.faaIfrHigh))
         }
 
-        // 2. Inside 56-day chart window (`2026-10-29..2026-12-24`) but before 28-day AIRAC 2612 (`2026-11-13T12:00:00Z`):
-        //    Airspace, Waypoints, CIFP, and d-TPP are `.notYetEffective` (suppressed), while all four 56d charts remain `.valid`.
-        let pre2612 = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-13T12:00:00Z"))
-        store.setReferenceUtcOverride(pre2612)
+        // 2. Inside 56-day chart window but outside 28-day AIRAC window:
+        //    Airspace, Waypoints, CIFP, and d-TPP are out of cycle (suppressed), while all four 56d charts remain `.valid`.
+        store.setReferenceUtcOverride(dates.pre28dValid56dUtc)
 
         #expect(!store.validity(for: .faaNasrAirspace).isValidForUse)
         #expect(store.validity(for: .faaNasrAirspace).activePack == nil)
@@ -358,9 +384,8 @@ struct FlightDeckKitTests {
         #expect(store.validity(for: .faaIfrLow).isValidForUse)
         #expect(store.validity(for: .faaIfrHigh).isValidForUse)
 
-        // 3. Past 28-day AIRAC 2612 & 56-day chart expiry (`2026-12-25T12:00:00Z`): ALL packs are `.expiredInvalid` (`activePack == nil`).
-        let postCycle = try #require(AiracCycleGrid.parseIso8601Utc("2026-12-25T12:00:00Z"))
-        store.setReferenceUtcOverride(postCycle)
+        // 3. Past 28-day AIRAC & 56-day chart expiry: ALL packs are `.expiredInvalid` (`activePack == nil`).
+        store.setReferenceUtcOverride(dates.allExpiredUtc)
 
         #expect(store.validity(for: .faaNasrAirspace).isExpiredInvalid)
         #expect(store.validity(for: .faaNasrWaypoints).isExpiredInvalid)
@@ -376,7 +401,7 @@ struct FlightDeckKitTests {
         #expect(resolvedExpired.ifrHigh == nil)
 
         // 4. Offloading and restoring a pack at a valid date immediately suppresses and restores it.
-        store.setReferenceUtcOverride(mid2612)
+        store.setReferenceUtcOverride(dates.validMidUtc)
         store.removeOrOffloadPack(for: .faaVfrSectional)
         #expect(store.validity(for: .faaVfrSectional) == .notDownloaded)
         store.restoreBundledSeedIfPresent(for: .faaVfrSectional)
@@ -390,12 +415,12 @@ struct FlightDeckKitTests {
         defer { try? FileManager.default.removeItem(at: tempStore) }
 
         let store = AeroDataPackStore(storeDirectory: tempStore)
-        let mid2611 = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-13T12:00:00Z"))
-        store.setReferenceUtcOverride(mid2611)
+        let dates = try #require(Self.bundledCycleDates(in: store))
+        store.setReferenceUtcOverride(dates.validMidUtc)
         let controller = FlightDeckController(body: .earthWgs84Egm96, dataPackStore: store)
 
         let db = try #require(controller.activeCifpDatabase)
-        #expect(db.airacCode == "2612")
+        #expect(db.airacCode == dates.airacCode)
         #expect(db.airwayCount >= 1_400)
         #expect(db.procedureCount >= 14_000)
 
@@ -1328,12 +1353,12 @@ struct FlightDeckKitTests {
             .appendingPathComponent("aero-test-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         let store = AeroDataPackStore(storeDirectory: tmpDir)
-        let evalUtc = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-28T23:00:00Z"))
-        let resolved = store.resolvedPackSet(at: evalUtc)
-        #expect(resolved.airspace?.airacCode == "2612")
-        #expect(resolved.waypoints?.airacCode == "2612")
-        #expect(resolved.cifpProcedures?.airacCode == "2612")
-        #expect(resolved.dtppPlates?.airacCode == "2612")
+        let dates = try #require(Self.bundledCycleDates(in: store))
+        let resolved = store.resolvedPackSet(at: dates.validMidUtc)
+        #expect(resolved.airspace?.airacCode == dates.airacCode)
+        #expect(resolved.waypoints?.airacCode == dates.airacCode)
+        #expect(resolved.cifpProcedures?.airacCode == dates.airacCode)
+        #expect(resolved.dtppPlates?.airacCode == dates.airacCode)
         #expect(resolved.vfrSectional != nil)
         #expect(resolved.vfrTerminal != nil)
         #expect(resolved.ifrLow != nil)
@@ -1591,8 +1616,8 @@ struct FlightDeckKitTests {
             .appendingPathComponent("rust-navdata-test-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         let store = AeroDataPackStore(storeDirectory: tmpDir)
-        let evalUtc = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-28T23:00:00Z"))
-        store.setReferenceUtcOverride(evalUtc)
+        let dates = try #require(Self.bundledCycleDates(in: store))
+        store.setReferenceUtcOverride(dates.validMidUtc)
 
         let controller = FlightDeckController(body: .earthWgs84Egm96, dataPackStore: store)
         let geo = controller.aeroPointsGeoJson(
@@ -2133,8 +2158,8 @@ struct FlightDeckKitTests {
             .appendingPathComponent("airways-geojson-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         let store = AeroDataPackStore(storeDirectory: tmpDir)
-        let evalUtc = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-28T23:00:00Z"))
-        store.setReferenceUtcOverride(evalUtc)
+        let dates = try #require(Self.bundledCycleDates(in: store))
+        store.setReferenceUtcOverride(dates.validMidUtc)
 
         let controller = FlightDeckController(body: .earthWgs84Egm96, dataPackStore: store)
         let lowAirways = controller.enrouteAirwaysGeoJson(
@@ -2635,12 +2660,15 @@ struct FlightDeckKitTests {
         #expect(fallback["maxzoom"] as? Double == 9.8)
 
         let beacons = FlightDeckAeroStyleLayers.physicalBeaconLayers(sourceName: "airport_beacons", onPaperChart: false)
-        let star = try #require(beacons.first { ($0["id"] as? String) == "aero-airport-beacon-physical" })
+        let labelIdx = try #require(beacons.firstIndex { ($0["id"] as? String) == "aero-airport-beacon-label" })
+        let starIdx = try #require(beacons.firstIndex { ($0["id"] as? String) == "aero-airport-beacon-physical" })
+        #expect(labelIdx < starIdx)
+        let star = beacons[starIdx]
         let starMinZoom = try #require(star["minzoom"] as? Double)
         #expect(starMinZoom >= 10.5)
         let starLayout = try #require(star["layout"] as? [String: Any])
-        #expect(starLayout["icon-allow-overlap"] as? Bool == false)
-        #expect(starLayout["icon-ignore-placement"] as? Bool == false)
+        #expect(starLayout["icon-allow-overlap"] as? Bool == true)
+        #expect(starLayout["icon-ignore-placement"] as? Bool == true)
     }
 
     @Test("RouteLegMetrics.greatCircleSamples bows long arcs north, preserves endpoints, and handles zero-length legs")

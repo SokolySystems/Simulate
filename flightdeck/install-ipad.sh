@@ -35,7 +35,7 @@ fi
 
 mkdir -p "${RES_DIR}"
 if [[ -d "${FLIGHTBAG_DIST}" ]]; then
-  for f in airspace.pmtiles vfr_sectional.pmtiles vfr_terminal.pmtiles ifr_low.pmtiles ifr_high.pmtiles cifp_procedures.bin dtpp_plates.bin; do
+  for f in airspace.pmtiles vfr_sectional.pmtiles vfr_terminal.pmtiles ifr_low.pmtiles ifr_high.pmtiles cifp_procedures.bin dtpp_plates.bin airport_surface.pmtiles airport_surface_svs.json; do
     # Preserve newer AIRAC packs already staged in target/ipad-bundle-resources (e.g. AIRAC 2612 downloads).
     if [[ ( ! -f "${RES_DIR}/${f}" || "${FLIGHTBAG_DIST}/${f}" -nt "${RES_DIR}/${f}" ) && -f "${FLIGHTBAG_DIST}/${f}" ]]; then
       echo "==> Staging offline pack ${f}..."
@@ -58,6 +58,10 @@ fi
 if [[ ! -f "${RES_DIR}/svs_buildings_nj_nyc.pmtiles" ]]; then
   echo "==> Building local NJ/NYC tiered SVS 3D buildings PMTiles..."
   uv run --with duckdb python3 "${REPO_ROOT}/flightdeck/scripts/build-svs-buildings.py" "${RES_DIR}/svs_buildings_nj_nyc.pmtiles"
+fi
+if [[ ! -f "${RES_DIR}/airport_surface.pmtiles" && -f "${HOME}/Flightbag/scripts/build-airport-surface.py" ]]; then
+  echo "==> Building airport surface PMTiles & SVS pack..."
+  python3 "${HOME}/Flightbag/scripts/build-airport-surface.py" --out-dir "${RES_DIR}"
 fi
 if [[ -d "${FLIGHTBAG_DIST}" ]]; then
   # Only seed manifests if missing or older than FLIGHTBAG_DIST so newer AIRAC 2612 JSONs stay intact.

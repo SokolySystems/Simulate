@@ -61,6 +61,8 @@ pub(super) fn build_stratified_symbol_layers(
 }
 
 /// Builds rotating airport beacon star and `BCN` label layers (`minzoom: 10.5`).
+/// Places the star icon after the `BCN` label with overlap enabled so surrounding text
+/// or the `BCN` caption never hides the beacon star symbol.
 pub(super) fn build_beacon_layers(
     source_name: &str,
     on_paper_chart: bool,
@@ -72,6 +74,30 @@ pub(super) fn build_beacon_layers(
     let max_scale = (1.24 * adaptive).max(1.24);
     let max_alpha = if on_paper_chart { 0.92 } else { 0.98 };
     vec![
+        json!({
+            "id": "aero-airport-beacon-label",
+            "type": "symbol",
+            "source": source_name,
+            "minzoom": 13.0,
+            "metadata": { "maplibre-rs:perspective-density": true },
+            "layout": {
+                "symbol-sort-key": ["coalesce", ["get", "priority"], 500],
+                "text-field": "BCN",
+                "text-font": ["Noto Sans Bold"],
+                "text-size": 9.5 * adaptive,
+                "text-anchor": "top",
+                "text-offset": [0, 0.85],
+                "text-rotation-alignment": "viewport",
+                "text-pitch-alignment": "viewport",
+                "text-allow-overlap": false,
+                "text-ignore-placement": true
+            },
+            "paint": {
+                "text-color": "#7cc4ff",
+                "text-halo-color": "#000000",
+                "text-halo-width": 1.8
+            }
+        }),
         json!({
             "id": "aero-airport-beacon-physical",
             "type": "symbol",
@@ -89,9 +115,9 @@ pub(super) fn build_beacon_layers(
                 ],
                 "icon-rotation-alignment": "viewport",
                 "icon-pitch-alignment": "viewport",
-                "icon-allow-overlap": false,
-                "icon-ignore-placement": false,
-                "icon-padding": 4.0
+                "icon-allow-overlap": true,
+                "icon-ignore-placement": true,
+                "icon-padding": 2.0
             },
             "paint": {
                 "icon-opacity": [
@@ -99,30 +125,6 @@ pub(super) fn build_beacon_layers(
                     9.5, 0.0,
                     10.6, max_alpha
                 ]
-            }
-        }),
-        json!({
-            "id": "aero-airport-beacon-label",
-            "type": "symbol",
-            "source": source_name,
-            "minzoom": 13.0,
-            "metadata": { "maplibre-rs:perspective-density": true },
-            "layout": {
-                "symbol-sort-key": ["coalesce", ["get", "priority"], 500],
-                "text-field": "BCN",
-                "text-font": ["Noto Sans Bold"],
-                "text-size": 9.5 * adaptive,
-                "text-anchor": "top",
-                "text-offset": [0, 0.85],
-                "text-rotation-alignment": "viewport",
-                "text-pitch-alignment": "viewport",
-                "text-allow-overlap": false,
-                "text-ignore-placement": false
-            },
-            "paint": {
-                "text-color": "#7cc4ff",
-                "text-halo-color": "#000000",
-                "text-halo-width": 1.8
             }
         }),
     ]
