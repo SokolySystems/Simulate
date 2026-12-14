@@ -86,7 +86,8 @@ enum EarthStyleBuilder {
         pinnedPlate: PinnedMapPlate? = nil,
         pinnedPlateVisible: Bool = true,
         pinnedPlateOpacity: Double = 0.84,
-        scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default
+        scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default,
+        ownshipAltitudeFt: Double? = nil
     ) -> String {
         guard let styleUrl = Bundle.main.url(forResource: "airspace_vfr_sectional", withExtension: "json"),
               let text = try? String(contentsOf: styleUrl, encoding: .utf8),
@@ -135,7 +136,8 @@ enum EarthStyleBuilder {
             nativeSectional: nativeSectional,
             hasDrapedSectional: drapedSectionalManifestUrl != nil,
             initialPlateOpacity: initialPlateAlpha,
-            scaleProfile: scaleProfile
+            scaleProfile: scaleProfile,
+            ownshipAltitudeFt: ownshipAltitudeFt
         )
         root = MapStylePolicy.applyDefaultStylePolicy(root)
 
@@ -313,7 +315,7 @@ enum EarthStyleBuilder {
             ]
         }
 
-        let effectiveRunwayJson = (config.runwaysAndRoute && config.airportRunways)
+        let effectiveRunwayJson = (config.airportSurface && config.airportRunways)
             ? runwaysGeoJson
             : emptyFeatureCollection
         let rwyObj = (effectiveRunwayJson.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) })
@@ -429,7 +431,8 @@ enum EarthStyleBuilder {
         nativeSectional: Bool,
         hasDrapedSectional: Bool,
         initialPlateOpacity: Double,
-        scaleProfile: MapSymbologyScaleProfile
+        scaleProfile: MapSymbologyScaleProfile,
+        ownshipAltitudeFt: Double?
     ) -> [[String: Any]] {
         let isAeroDark = (config.baseSurface == .aeronautical)
         var out: [[String: Any]] = [
@@ -534,7 +537,11 @@ enum EarthStyleBuilder {
 
         // 4. Mode-aware & policy-aware 3D NASR Airspace volumes, rims & altitude labels.
         if config.airspace3D, resolvedPacks.airspace != nil {
-            out.append(contentsOf: buildAirspaceLayers(config: config, chartRendered: chartRendered))
+            out.append(contentsOf: buildAirspaceLayers(
+                config: config,
+                chartRendered: chartRendered,
+                ownshipAltitudeFt: ownshipAltitudeFt
+            ))
         }
 
         // 4b. Enroute CIFP Airways (`V`, `T`, `J`, `Q`) + labels below flight plan legs & nav symbols.
@@ -626,7 +633,7 @@ enum EarthStyleBuilder {
         //    -> FAA hold-short bars, SPHPS, taxiway badges, hot spots, de-icing pads, ramp freqs, stands
         //    -> flight-plan leg segments & hollow focus rings
         //    -> Stratified nav symbols & labels.
-        let hasAirportSurface = config.runwaysAndRoute
+        let hasAirportSurface = config.airportSurface
             && config.airportRunways
             && Bundle.main.path(forResource: "airport_surface", ofType: "pmtiles") != nil
         if hasAirportSurface {
@@ -643,7 +650,7 @@ enum EarthStyleBuilder {
                 onPaperChart: chartRendered
             ))
         }
-        if config.runwaysAndRoute && config.airportRunways {
+        if config.airportSurface && config.airportRunways {
             out.append(contentsOf: buildAirportRunwayStyleLayers(
                 onPaperChart: chartRendered,
                 suppressRedundantSurface: hasAeroWaypoints
@@ -891,7 +898,8 @@ enum EarthStyleBuilder {
 
     private static func buildAirspaceLayers(
         config: PadLayerConfiguration,
-        chartRendered: Bool
+        chartRendered: Bool,
+        ownshipAltitudeFt: Double?
     ) -> [[String: Any]] {
         let isIfr = config.resolvedAirspaceIsIfr
         let isIfrHigh = (config.aeroChart == .ifrHigh && config.airspacePolicy == .autoChart)
@@ -900,6 +908,16 @@ enum EarthStyleBuilder {
             "all",
             ["!", ["get", "is_enroute_blanket"]],
         ]
+
+        if config.airspaceAltitudeCapEnabled {
+            let baseFt = ownshipAltitudeFt ?? 5_000.0
+            let capMslM = (baseFt + Double(config.airspaceAltitudeCapAboveFt)) * 0.3048
+            filterClauses.append([
+                "any",
+                ["match", ["get", "class"], ["P", "R", "W", "TFR"], true, false],
+                ["<=", ["coalesce", ["get", "lower_m"], 0.0], capMslM],
+            ])
+        }
 
         if !config.classG {
             filterClauses.append(["!=", ["get", "class"], "G"])

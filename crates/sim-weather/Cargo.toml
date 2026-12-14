@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+airmass-awc = { workspace = true }
 glam = { workspace = true }
 libm = { workspace = true }
 mbd-core = { workspace = true }

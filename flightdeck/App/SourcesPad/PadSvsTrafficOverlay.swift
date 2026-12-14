@@ -267,9 +267,8 @@ final class PadTrafficOverlayUIView: UIView {
         guard snapshot.showTraffic, snapshot.isEarthWgs84 else { return }
 
         for target in frame.traffic where !target.ownshipShadow {
-            if snapshot.hideDistantOrGround, (target.onGround || abs(target.relAltitudeHundredsFt) > 35) {
-                continue
-            }
+            let isDesignated = snapshot.designatedTrackId == target.trackId
+            guard target.visibleInFilter || isDesignated else { continue }
             let relEnu = target.offsetEnuM - cam.eyeOffsetFromOwnEnu
             guard let screenPt = Self.projectEnuToScreen(
                 enu: relEnu,
@@ -294,7 +293,6 @@ final class PadTrafficOverlayUIView: UIView {
                     clampMargin: -80.0
                 )
             }
-            let isDesignated = snapshot.designatedTrackId == target.trackId
             drawWithTargetAlpha(in: ctx, active: target.active) {
                 drawSvsTarget(
                     in: ctx,
@@ -405,12 +403,8 @@ final class PadTrafficOverlayUIView: UIView {
         }
 
         for target in orderedTraffic {
-            if snapshot.hideDistantOrGround, (target.onGround || abs(target.relAltitudeHundredsFt) > 35) {
-                continue
-            }
-            if target.onGround, effOrbit.zoom < 10.5 {
-                continue
-            }
+            let isDesignated = snapshot.designatedTrackId == target.trackId
+            guard target.visibleInFilter || isDesignated else { continue }
             guard let pt = projector.project(
                 latDeg: target.latitudeDeg,
                 lonDeg: target.longitudeDeg,
@@ -418,7 +412,6 @@ final class PadTrafficOverlayUIView: UIView {
             ) else {
                 continue
             }
-            let isDesignated = snapshot.designatedTrackId == target.trackId
             if isGlobeOverview {
                 if !isDesignated, target.threat < .resolutionAdvisory,
                    globeOccupiedPts.contains(where: { hypot(pt.x - $0.x, pt.y - $0.y) < 26.0 }) {
@@ -558,12 +551,8 @@ final class PadTrafficOverlayUIView: UIView {
         }
 
         for target in orderedTraffic {
-            if snapshot.hideDistantOrGround, (target.onGround || abs(target.relAltitudeHundredsFt) > 35) {
-                continue
-            }
-            if target.onGround, effOrbit.zoom < 10.5 {
-                continue
-            }
+            let isDesignated = snapshot.designatedTrackId == target.trackId
+            guard target.visibleInFilter || isDesignated else { continue }
             let rawAltM = Double(max(target.altitudeMslM, Float(groundRefM + 8.0)))
             let altM = target.onGround ? rawAltM : (groundRefM + (rawAltM - groundRefM) * altBlend)
             guard let pt = projector.project(
@@ -573,7 +562,6 @@ final class PadTrafficOverlayUIView: UIView {
             ) else {
                 continue
             }
-            let isDesignated = snapshot.designatedTrackId == target.trackId
             if isGlobeOverview {
                 if !isDesignated, target.threat < .resolutionAdvisory,
                    globeOccupiedPts.contains(where: { hypot(pt.x - $0.x, pt.y - $0.y) < 26.0 }) {
@@ -750,14 +738,14 @@ final class PadTrafficOverlayUIView: UIView {
             strokeWithHalo(path: symbolPath, fgColor: fgColor, fgWidth: 1.9, haloColor: haloColor, haloWidth: 4.0)
         }
 
-        if !target.ownshipShadow, target.threat == .trafficAdvisory {
-            let er = r * 1.48
-            let ring = UIBezierPath(ovalIn: CGRect(x: pt.x - er, y: pt.y - er, width: er * 2.0, height: er * 2.0))
-            strokeWithHalo(path: ring, fgColor: UIColor(PadTheme.caution), fgWidth: 1.7, haloColor: haloColor, haloWidth: 3.2)
-        } else if !target.ownshipShadow, target.threat == .resolutionAdvisory {
+        if !target.ownshipShadow, target.threat == .resolutionAdvisory {
             let sr = r * 1.45
             let box = UIBezierPath(rect: CGRect(x: pt.x - sr, y: pt.y - sr, width: sr * 2.0, height: sr * 2.0))
             strokeWithHalo(path: box, fgColor: UIColor(PadTheme.warning), fgWidth: 1.8, haloColor: haloColor, haloWidth: 3.2)
+        } else if !target.ownshipShadow, target.threat == .trafficAdvisory || target.displayTier == .runwayOccupancyCandidate {
+            let er = r * 1.48
+            let ring = UIBezierPath(ovalIn: CGRect(x: pt.x - er, y: pt.y - er, width: er * 2.0, height: er * 2.0))
+            strokeWithHalo(path: ring, fgColor: UIColor(PadTheme.caution), fgWidth: 1.7, haloColor: haloColor, haloWidth: 3.2)
         }
 
         if isDesignated {
@@ -769,17 +757,18 @@ final class PadTrafficOverlayUIView: UIView {
         case .descending: "↓"
         case .level: ""
         }
-        let altStr = target.relAltitudeHundredsFt == 0
+        let fallbackAltStr = target.relAltitudeHundredsFt == 0
             ? "00\(arrow)"
             : String(format: "%+03d%@", target.relAltitudeHundredsFt, arrow)
+        let altStr = target.altitudeTag.isEmpty ? fallbackAltStr : target.altitudeTag
         let above = target.relAltitudeHundredsFt >= 0
         let showCs = !target.ownshipShadow
-            && (isDesignated || target.threat >= .proximate || zoom >= 9.0)
+            && (isDesignated || target.threat >= .proximate || target.displayTier == .runwayOccupancyCandidate || zoom >= 9.0)
             && !target.callsign.isEmpty
             && target.callsign != target.addressHex
         let row1Y = above ? (pt.y - r - 10.5 * adapt) : (pt.y + r + 10.5 * adapt)
         let row2Y = above ? (pt.y - r - 22.0 * adapt) : (pt.y + r + 22.0 * adapt)
-        if !suppressLabels, !target.onGround {
+        if !suppressLabels, (!target.onGround || target.displayTier == .runwayOccupancyCandidate) {
             drawHaloLabel(text: altStr, at: CGPoint(x: pt.x, y: row1Y), size: 11.4 * adapt, color: fgColor)
         }
         if !suppressLabels, showCs {
@@ -906,12 +895,13 @@ final class PadTrafficOverlayUIView: UIView {
         case .descending: "↓"
         case .level: ""
         }
-        let altStr = target.relAltitudeHundredsFt == 0
+        let fallbackAltStr = target.relAltitudeHundredsFt == 0
             ? "00\(arrow)"
             : String(format: "%+03d%@", target.relAltitudeHundredsFt, arrow)
+        let altStr = target.altitudeTag.isEmpty ? fallbackAltStr : target.altitudeTag
         let above = target.relAltitudeHundredsFt > 0
         let altY = above ? (pt.y - r - 9.5) : (pt.y + r + 9.5)
-        if !suppressLabels, !target.onGround {
+        if !suppressLabels, (!target.onGround || target.displayTier == .runwayOccupancyCandidate) {
             drawHaloLabel(text: altStr, at: CGPoint(x: pt.x, y: altY), size: 11.5, color: fgColor)
         }
 
@@ -1096,13 +1086,16 @@ final class PadTrafficOverlayUIView: UIView {
         if fadedOwnshipShadow && target.ownshipShadow {
             return UIColor(PadTheme.label).withAlphaComponent(0.65)
         }
+        if target.displayTier == .runwayOccupancyCandidate {
+            return UIColor(PadTheme.caution)
+        }
         if target.onGround {
             return UIColor(PadTheme.label)
         }
         return switch target.threat {
         case .resolutionAdvisory: UIColor(PadTheme.warning)
         case .trafficAdvisory: UIColor(PadTheme.caution)
-        case .proximate: UIColor(PadTheme.commanded)
+        case .proximate: UIColor(PadTheme.accent)
         case .other: UIColor(PadTheme.value)
         }
     }

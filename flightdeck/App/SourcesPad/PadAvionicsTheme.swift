@@ -51,6 +51,10 @@ enum PadTheme {
 
     // MARK: - 5 Chromatic Operational State Tokens (`[ui.state]`)
 
+    /// Calm Apple/aviation sky-blue accent for Liquid Glass UI chrome, selections, and toggles (`#3B9EFF`).
+    static let accent = Color(.sRGB, red: 0.23, green: 0.62, blue: 1.00, opacity: 1.0)
+    static let uiAccent = UIColor(red: 0.23, green: 0.62, blue: 1.00, alpha: 1.0)
+
     /// Operator-selected / armed target, `Next` waypoint, planned legs, selected tab/runway/plate (`#00FFFF`).
     static let commanded = AvionicsColorSystem.commanded.swiftUIColor
     static let uiCommanded = AvionicsColorSystem.commanded.uiColor
@@ -210,25 +214,33 @@ extension View {
         }
     }
 
-    /// Clear interactive Liquid Glass capsule over live map/chart imagery (`Pilotage` map chrome),
-    /// keeping chart topography legible underneath while preserving tap highlight feedback.
+    /// Adaptive smoked Liquid Glass capsule over live map/chart imagery, keeping controls crisp
+    /// on bright yellow VFR Sectionals, white IFR charts, and dark Aero/Satellite basemaps.
     @ViewBuilder
     func padClearGlassCapsule(interactive: Bool = true) -> some View {
+        let smokeTint = Color(.sRGB, red: 0.07, green: 0.09, blue: 0.12, opacity: 0.58)
         if #available(iOS 26.0, *) {
+            let base = Glass.regular.tint(smokeTint)
             self
-                .glassEffect(interactive ? .clear.interactive() : .clear, in: .capsule)
+                .glassEffect(interactive ? base.interactive() : base, in: .capsule)
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.28), radius: 8, y: 2)
                 .environment(\.colorScheme, .dark)
         } else {
             self.cockpitFloatingCapsule()
         }
     }
 
-    /// Clear interactive Liquid Glass circle for standalone floating map controls (`Layers`, `2D`, `CompassRose`).
+    /// Adaptive smoked Liquid Glass circle for standalone floating map controls (`Layers`, `2D`, `CompassRose`).
     @ViewBuilder
     func padClearGlassCircle(interactive: Bool = true) -> some View {
+        let smokeTint = Color(.sRGB, red: 0.07, green: 0.09, blue: 0.12, opacity: 0.58)
         if #available(iOS 26.0, *) {
+            let base = Glass.regular.tint(smokeTint)
             self
-                .glassEffect(interactive ? .clear.interactive() : .clear, in: .circle)
+                .glassEffect(interactive ? base.interactive() : base, in: .circle)
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.28), radius: 8, y: 2)
                 .environment(\.colorScheme, .dark)
         } else {
             self
@@ -240,31 +252,44 @@ extension View {
         }
     }
 
-    /// Clear interactive Liquid Glass rounded stack for vertical floating control pills over SVS/map.
+    /// Adaptive smoked Liquid Glass rounded stack for vertical floating control pills over SVS/map.
     @ViewBuilder
     func padClearGlassRounded(cornerRadius: CGFloat = 20, interactive: Bool = true) -> some View {
+        let smokeTint = Color(.sRGB, red: 0.07, green: 0.09, blue: 0.12, opacity: 0.58)
         if #available(iOS 26.0, *) {
+            let base = Glass.regular.tint(smokeTint)
             self
                 .glassEffect(
-                    interactive ? .clear.interactive() : .clear,
+                    interactive ? base.interactive() : base,
                     in: .rect(cornerRadius: cornerRadius, style: .continuous)
                 )
+                .overlay(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
+                )
+                .shadow(color: .black.opacity(0.28), radius: 8, y: 2)
                 .environment(\.colorScheme, .dark)
         } else {
             self.cockpitFloatingChrome(cornerRadius: cornerRadius)
         }
     }
 
-    /// Applies regular Liquid Glass card surface only when `active` is true (never double-layering inside sheets).
+    /// Applies smoked regular Liquid Glass card surface only when `active` is true (never double-layering inside sheets).
     @ViewBuilder
     func padGlassPanelSurface(cornerRadius: CGFloat = 18, active: Bool = true) -> some View {
         if active {
+            let panelTint = Color(.sRGB, red: 0.08, green: 0.10, blue: 0.13, opacity: 0.72)
             if #available(iOS 26.0, *) {
                 self
                     .glassEffect(
-                        .regular,
+                        Glass.regular.tint(panelTint),
                         in: .rect(cornerRadius: cornerRadius, style: .continuous)
                     )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5)
+                    )
+                    .shadow(color: .black.opacity(0.32), radius: 14, y: 6)
                     .environment(\.colorScheme, .dark)
             } else {
                 self.cockpitFloatingChrome(cornerRadius: cornerRadius)
@@ -272,6 +297,19 @@ extension View {
         } else {
             self
         }
+    }
+
+    /// Translucent grouped container row inside Liquid Glass popovers (no heavy opaque `#16191F` card nesting).
+    func padGlassGroupedSurface(cornerRadius: CGFloat = 11, selected: Bool = false, tint: Color = PadTheme.accent) -> some View {
+        self
+            .background(
+                selected ? tint.opacity(0.18) : Color.white.opacity(0.055),
+                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(selected ? tint.opacity(0.80) : Color.white.opacity(0.10), lineWidth: 0.6)
+            )
     }
 
     /// Associates a Liquid Glass identity for smooth container morphing on iOS 26+.

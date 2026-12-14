@@ -29,11 +29,12 @@ pub use dead_reckoning::{
 };
 pub use error::WeatherError;
 pub use ingest::{
-    AwcAirmet, AwcCloudLayer, AwcHazardType, AwcMetar, AwcPirep, AwcSigmet, AwcTaf, AwcTafForecast,
-    AwcWindTemp, AwcWindTempLevel, DEFAULT_NWP_LAYERS, NotamFeature, NotamFeatureCollection,
-    NotamGeometry, NotamProperties, NotamRecord, NwpColumn, NwpDomain, NwpGridCube, NwpLayerSample,
-    NwpSurfaceCell, RadarMosaicGrid, StormCellReport, WeatherFeedBundle, parse_fd_wind_group,
-    parse_raw_metar, parse_runway_condition_from_notam, synthetic_mid_atlantic_gateway_bundle,
+    AwcAirmet, AwcCloudLayer, AwcHazardType, AwcMetar, AwcMetarSimExt, AwcPirep, AwcSigmet, AwcTaf,
+    AwcTafForecast, AwcWindTemp, AwcWindTempLevel, DEFAULT_NWP_LAYERS, NotamFeature,
+    NotamFeatureCollection, NotamGeometry, NotamProperties, NotamRecord, NwpColumn, NwpDomain,
+    NwpGridCube, NwpLayerSample, NwpSurfaceCell, RadarMosaicGrid, StormCellReport,
+    WeatherFeedBundle, parse_fd_wind_group, parse_raw_metar, parse_runway_condition_from_notam,
+    synthetic_mid_atlantic_gateway_bundle,
 };
 pub use planet::{PlanetaryAtmosphereSpec, VaporPressureModel};
 pub use presets::{CustomWeatherParams, WeatherPreset, surface_wind_ned};

@@ -10,6 +10,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+airmass-awc = { workspace = true }
+airmass-core = { workspace = true }
+airmass-geojson = { workspace = true }
 flightbag = { workspace = true }
 flightbag-core = { workspace = true }
 glam = { workspace = true }

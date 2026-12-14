@@ -19,7 +19,7 @@ public func decodeFlightDeckFrame(
         throw FlightDeckWireError.invalidMagic
     }
     let version = try r.readU32()
-    guard version == 1 || version == 2 || version == 3 else {
+    guard version == 1 || version == 2 || version == 3 || version == 4 else {
         throw FlightDeckWireError.unsupportedVersion(version)
     }
     let modeRaw = try r.readU8()
@@ -39,7 +39,7 @@ public func decodeFlightDeckFrame(
     let ownship = try decodeOwnship(&r, gnssValid: gnssValid, groundVectorValid: groundVectorValid)
     let terrain = try decodeTerrain(&r)
     let (alertLevel, alertMessage, airspaces) = try decodeAirspaces(&r)
-    let traffic = try decodeTraffic(&r, version: version)
+    let (ownshipPhase, traffic) = try decodeTraffic(&r, version: version)
     let instruments = try decodeInstruments(&r, hwdCompactMode: hwdCompactMode)
 
     return FlightDeckFrame(
@@ -52,6 +52,7 @@ public func decodeFlightDeckFrame(
         airspaceAlertMessage: alertMessage,
         airspaces: airspaces,
         traffic: traffic,
+        ownshipPhase: ownshipPhase,
         instruments: instruments
     )
 }
@@ -254,7 +255,12 @@ private func decodeAirspaces(
     return (alertLevel, alertMessage, volumes)
 }
 
-private func decodeTraffic(_ r: inout WireReader, version: UInt32) throws -> [TrafficTarget] {
+private func decodeTraffic(_ r: inout WireReader, version: UInt32) throws -> (OwnshipFlightPhase, [TrafficTarget]) {
+    let ownshipPhase: OwnshipFlightPhase = if version >= 4 {
+        OwnshipFlightPhase(rawValue: try r.readU8()) ?? .noOwnshipFix
+    } else {
+        .noOwnshipFix
+    }
     let count = Int(try r.readU32())
     var out: [TrafficTarget] = []
     out.reserveCapacity(count)
@@ -300,6 +306,17 @@ private func decodeTraffic(_ r: inout WireReader, version: UInt32) throws -> [Tr
         let ownshipShadow = version >= 2 ? ((try r.readU8()) != 0) : false
         let tCpa = try r.readF32()
         let dCpa = try r.readF32()
+        let displayTier: TrafficDisplayTier = if version >= 4 {
+            TrafficDisplayTier(rawValue: try r.readU8()) ?? .backgroundTraffic
+        } else {
+            threat >= .trafficAdvisory ? .collisionThreat : (threat == .proximate ? .proximateAirborne : .backgroundTraffic)
+        }
+        let visibleInFilter = version >= 4 ? ((try r.readU8()) != 0) : true
+        let fallbackAltTag = onGround
+            ? "GND"
+            : (relAlt == 0 ? "00\(trend == .climbing ? "↑" : (trend == .descending ? "↓" : ""))"
+                : String(format: "%+03d%@", relAlt, trend == .climbing ? "↑" : (trend == .descending ? "↓" : "")))
+        let altitudeTag = version >= 4 ? (try r.readString()) : fallbackAltTag
         out.append(
             TrafficTarget(
                 trackId: trackId,
@@ -323,11 +340,14 @@ private func decodeTraffic(_ r: inout WireReader, version: UInt32) throws -> [Tr
                 sourceMask: sourceMask,
                 ownshipShadow: ownshipShadow,
                 timeToCpaS: tCpa,
-                cpaHorizontalM: dCpa
+                cpaHorizontalM: dCpa,
+                displayTier: displayTier,
+                visibleInFilter: visibleInFilter,
+                altitudeTag: altitudeTag
             )
         )
     }
-    return out
+    return (ownshipPhase, out)
 }
 
 private func decodeInstruments(

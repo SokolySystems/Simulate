@@ -1342,8 +1342,7 @@ struct MaplibreMetalView: UIViewRepresentable {
 
             switch gr.state {
             case .began:
-                if parent.layers.runwaysAndRoute,
-                   parent.layers.fplRouteOverlay,
+                if parent.layers.flightPlanRoute,
                    parent.controller.flightPlanWaypoints.count >= 2,
                    let hitLegIdx = hitTestRouteLeg(at: loc, in: view) {
                     parent.onCanvasInteraction()
@@ -1545,8 +1544,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 }
                 let tr = gr.translation(in: view)
                 let startLoc = CGPoint(x: loc.x - tr.x, y: loc.y - tr.y)
-                if parent.layers.runwaysAndRoute,
-                   parent.layers.fplRouteOverlay,
+                if parent.layers.flightPlanRoute,
                    parent.controller.flightPlanWaypoints.count >= 2,
                    let hitLegIdx = hitTestRouteLeg(at: startLoc, in: view) ?? hitTestRouteLeg(at: loc, in: view) {
                     parent.onCanvasInteraction()
@@ -2037,12 +2035,15 @@ struct MaplibreMetalView: UIViewRepresentable {
                 stepPerfBenchIfNeeded(nowMedia: nowMedia, view: view, mapPtr: existingMap)
                 #endif
             }
-            if nowMedia - lastViewportRefSyncMediaTime >= 1.0 {
+            if nowMedia - lastViewportRefSyncMediaTime >= 0.6 {
                 lastViewportRefSyncMediaTime = nowMedia
                 let curOrb = activeOrbit
-                parent.controller.updateMapViewportReference(
-                    latitudeDeg: curOrb.latitude,
-                    longitudeDeg: curOrb.longitude
+                let spanNm = Double(InternetAdsbPoller.radiusNm(forZoom: curOrb.zoom))
+                parent.controller.updateMapViewport(
+                    latDeg: curOrb.latitude,
+                    lonDeg: curOrb.longitude,
+                    spanNm: spanNm,
+                    zoom: curOrb.zoom
                 )
             }
 
@@ -2426,7 +2427,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 let vtfKey = parent.controller.activeApproachProcedure.map {
                     "\($0.procedureIdent):\($0.vtfFafIdent ?? ""):\($0.isVectorsToFinal)"
                 } ?? ""
-                let isPreviewing = parent.layers.runwaysAndRoute && parent.layers.fplRouteOverlay && parent.controller.isPreviewingTrack
+                let isPreviewing = parent.layers.flightPlanRoute && parent.controller.isPreviewingTrack
                 let kmlCount = isPreviewing ? parent.controller.kmlPlayback.coordinates.count : 0
                 let telemetryKey = QuantizedOverlayTelemetryKey(frame: activeFrame)
 
@@ -2513,8 +2514,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                                 inboundCourseTrueDeg: course
                             )
                         }()
-                        let showWaypoints = parent.layers.runwaysAndRoute && parent.layers.fplRouteOverlay
-                        let showAirports = isEarth && parent.layers.runwaysAndRoute && parent.layers.airportRunways
+                        let showWaypoints = parent.layers.flightPlanRoute
+                        let showAirports = isEarth && parent.layers.airportSurface && parent.layers.airportRunways
                         if cachedKmlPreviewing != isPreviewing || cachedKmlPointCount != kmlCount {
                             cachedKmlCoords = isPreviewing
                                 ? parent.controller.kmlPlayback.coordinates.map {
@@ -2550,7 +2551,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                                 bodyRadiusM: max(parent.controller.bodyParameters.renderRadiusMeters, 1_000.0),
                                 designatedTrackId: parent.controller.designatedTrackId,
                                 showTraffic: parent.layers.adsbTraffic,
-                                hideDistantOrGround: parent.layers.hideDistantTrafficStub,
+                                hideDistantOrGround: false,
                                 showRouteWaypoints: showWaypoints,
                                 showAirportLabels: showAirports,
                                 suppressCoalescedAirportLabels: isEarth && parent.layers.aeroNavOverlay && parent.controller.isEarthNavdataUsable,
@@ -2721,7 +2722,7 @@ struct MaplibreMetalView: UIViewRepresentable {
 
         @discardableResult
         private func syncTracksIfNeeded(mapPtr: OpaquePointer) -> Bool {
-            let showRoute = parent.layers.runwaysAndRoute && parent.layers.fplRouteOverlay
+            let showRoute = parent.layers.flightPlanRoute
             let isPreviewing = showRoute && parent.controller.isPreviewingTrack
             let kmlCount = isPreviewing ? parent.controller.kmlPlayback.coordinates.count : 0
             let vtfRay: PadVtfApproachRay? = {
@@ -3072,7 +3073,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 lastRunwayFetchLon = refLon
                 let isCloseZoom = activeOrbit.zoom >= 11.5
                 lastRunwayCloseZoom = isCloseZoom
-                let wantsRunways = desiredLayers.runwaysAndRoute && desiredLayers.airportRunways
+                let wantsRunways = desiredLayers.airportSurface && desiredLayers.airportRunways
                 let emptyJson = EarthStyleBuilder.emptyFeatureCollection
                 let query: @Sendable () -> String
                 if wantsRunways {
@@ -3599,7 +3600,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                 heavy.terrain3D = true
                 heavy.airspace3D = true
                 heavy.aeroNavOverlay = true
-                heavy.runwaysAndRoute = true
+                heavy.airportSurface = true
+                heavy.flightPlanRoute = true
                 heavy.airportRunways = true
                 if parent.layers != heavy {
                     parent.layers = heavy
@@ -4097,7 +4099,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                     return hypot(dNorthM, dEastM) > 35_000.0
                 }()
 
-                if configuredRunwayRevision != desiredRunwayRev || (desiredBody.isEarthWgs84 && desiredLayers.runwaysAndRoute && desiredLayers.airportRunways && runwayMovedFar) {
+                if configuredRunwayRevision != desiredRunwayRev || (desiredBody.isEarthWgs84 && desiredLayers.airportSurface && desiredLayers.airportRunways && runwayMovedFar) {
                     configuredRunwayRevision = desiredRunwayRev
                     enqueueRunwaysRefresh(
                         mapPtr: existing,
@@ -4157,7 +4159,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             let centerLon = (parent.primaryMode == .map)
                 ? initOrbit.longitude
                 : (parent.controller.latestFrame?.ownship.longitudeDeg ?? initOrbit.longitude)
-            let runwaysGeoJson = (desiredBody.isEarthWgs84 && desiredLayers.runwaysAndRoute && desiredLayers.airportRunways)
+            let runwaysGeoJson = (desiredBody.isEarthWgs84 && desiredLayers.airportSurface && desiredLayers.airportRunways)
                 ? parent.controller.runwaysGeoJson(
                     centerLatitudeDeg: centerLat,
                     centerLongitudeDeg: centerLon,
@@ -4193,6 +4195,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 ? parent.controller.briefingHazardsGeoJson()
                 : EarthStyleBuilder.emptyFeatureCollection
 
+            let ownshipAltFt = parent.controller.latestFrame?.ownship.altitudeMslM.map { $0 * 3.28084 }
             let styleJson = desiredBody.isEarthWgs84
                 ? EarthStyleBuilder.buildEarthStyleJson(
                     config: desiredLayers,
@@ -4208,7 +4211,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                     pinnedPlate: parent.controller.pinnedMapPlate,
                     pinnedPlateVisible: parent.controller.pinnedPlateVisible,
                     pinnedPlateOpacity: parent.controller.pinnedPlateOpacity,
-                    scaleProfile: scaleProfile
+                    scaleProfile: scaleProfile,
+                    ownshipAltitudeFt: ownshipAltFt
                 )
                 : EarthStyleBuilder.buildPlanetaryStyleJson(
                     for: desiredBody,

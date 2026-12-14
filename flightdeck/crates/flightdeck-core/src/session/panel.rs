@@ -156,10 +156,10 @@ impl FlightDeckSession {
 
         format!(
             "{{\"omit_ownship_adsb\":{},\"ownship_icao_hex\":\"{}\",\"ownship_callsign\":\"{}\",\
-             \"ownship_source\":\"{}\",\"total_tracks\":{},\"panel_tracks\":{},\
-             \"hardware_adsb_tracks\":{},\"internet_adsb_tracks\":{},\"simulated_tracks\":{},\
+             \"ownship_source\":\"{}\",\"total_tracks\":{},\"visible_tracks\":{},\"ownship_phase\":\"{}\",\
+             \"panel_tracks\":{},\"hardware_adsb_tracks\":{},\"internet_adsb_tracks\":{},\"simulated_tracks\":{},\
              \"omitted_ownship_tracks\":{},\"deduped_ghost_tracks\":{},\"multi_source_tracks\":{},\
-             \"internet_adsb_records\":{},\
+             \"internet_adsb_records\":{},\"airmass_summary\":{},\
              \"panel_phase\":\"{}\",\"panel_authenticated\":{},\"panel_registration_sent\":{},\
              \"panel_connext_records\":{},\"panel_nmea_rx_count\":{},\"panel_ahrs_rx_count\":{},\
              \"panel_ahrs_format_hex\":\"{}\",\"panel_traffic_rx_count\":{},\
@@ -176,6 +176,8 @@ impl FlightDeckSession {
             json_escape(&own_cs),
             own_src,
             counts.total_tracks,
+            counts.visible_tracks,
+            counts.ownship_phase.as_str(),
             counts.panel_tracks,
             counts.hardware_adsb_tracks,
             counts.internet_adsb_tracks,
@@ -184,6 +186,7 @@ impl FlightDeckSession {
             counts.deduped_ghost_tracks,
             counts.multi_source_tracks,
             self.internet_adsb_records,
+            self.airmass_summary_json(),
             self.connext.phase().as_str(),
             self.connext.authenticated(),
             self.connext.registration_sent(),

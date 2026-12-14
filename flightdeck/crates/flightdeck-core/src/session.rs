@@ -3,21 +3,25 @@
 //! 3D terrain, 3D airspace, `world-surveillance` traffic fusion, and `Indicate` instruments.
 
 mod external_sim;
+mod layers_airmass;
 mod navdata;
 mod panel;
 mod sensors;
 mod view;
 
 use crate::blend::{BlendWeights, CrownBlend};
+use crate::flight::FlightStore;
 use crate::fusion::OwnshipSensorFusion;
 use crate::instruments::{CameraViewPose, HeadPose, InstrumentScenes, InstrumentSuite};
 use crate::kml::{KmlFlightTrack, KmlReplayPlayer};
+use crate::layers::LayerConfiguration;
+use flightdeck_link::airmass::AirmassCoordinator;
 use flightdeck_link::connext::{ConnextEvent, ConnextIngestor, apply_connext_event};
 use flightdeck_link::error::FlightDeckError;
 use flightdeck_link::gdl90::Gdl90Decoder;
 use flightdeck_link::planet::{PlanetaryReference, SkyEvaluator, SkySnapshot};
 use flightdeck_link::telemetry::{ActiveRoute, OwnshipIdentity, OwnshipState};
-use flightdeck_link::traffic::{TrafficCoordinator, TrafficDisplayTarget};
+use flightdeck_link::traffic::{OwnshipFlightPhase, TrafficCoordinator, TrafficDisplayTarget};
 use flightdeck_map::airspace::{AirspaceAlert, AirspaceCoordinator, AirspaceRenderVolume};
 use flightdeck_map::navdata::NavdataStore;
 use flightdeck_map::terrain::{TerrainMesh, build_mesh_with_eye};
@@ -89,6 +93,8 @@ pub struct FlightDeckFrameSnapshot {
     pub airspace_alert: AirspaceAlert,
     /// Multi-source `world-surveillance` traffic targets sorted by slant range with callsigns & CPA threats.
     pub traffic: Vec<TrafficDisplayTarget>,
+    /// Classified ownship operational flight phase for traffic tiering.
+    pub ownship_phase: OwnshipFlightPhase,
     /// Emitted `Indicate` HWD, HUD, PFD, HSI, and Terrain Volume scene buffers.
     pub instruments: InstrumentScenes,
     /// Total Connext inner records decoded in this session.
@@ -134,6 +140,10 @@ pub struct FlightDeckSession {
     sky: SkyEvaluator,
     navdata: NavdataStore,
     panel_discovery: flightdeck_link::panel_discovery::PanelDiscoveryRegistry,
+    layers: LayerConfiguration,
+    flights: FlightStore,
+    airmass: AirmassCoordinator,
+    map_viewport_zoom: f32,
 }
 
 impl FlightDeckSession {
@@ -178,6 +188,10 @@ impl FlightDeckSession {
             sky: SkyEvaluator::new(),
             navdata: NavdataStore::default(),
             panel_discovery: flightdeck_link::panel_discovery::PanelDiscoveryRegistry::new(),
+            layers: LayerConfiguration::default(),
+            flights: FlightStore::default(),
+            airmass: AirmassCoordinator::new(),
+            map_viewport_zoom: 10.0,
         })
     }
 
@@ -387,14 +401,6 @@ impl FlightDeckSession {
         );
 
         let extra_ids = self.active_ownship_identities();
-        let (traffic_list, hud_targets) = self.traffic.snapshot(
-            &fused_own,
-            &extra_ids,
-            self.fallback_earth_anchor,
-            &self.planet,
-            self.designated_track_id,
-            now_ms,
-        );
         let route_label = self.effective_route_label();
         let eye_override = self.active_eye_override_for(&fused_own);
         let (terrain_mesh, approach_sel) = build_mesh_with_eye(
@@ -403,6 +409,18 @@ impl FlightDeckSession {
             eye_override,
             route_label.as_deref(),
         );
+        let traffic_ctx = self.build_traffic_context(approach_sel.as_ref());
+        let (traffic_list, hud_targets) = self.traffic.snapshot_with_context(
+            &fused_own,
+            &extra_ids,
+            self.fallback_earth_anchor,
+            &self.planet,
+            self.designated_track_id,
+            terrain_mesh.agl_ft,
+            &traffic_ctx,
+            now_ms,
+        );
+        let ownship_phase = self.traffic.last_counts().ownship_phase;
         let hud_runway = approach_sel.as_ref().map(|a| a.hud_runway);
         let (airspaces, airspace_alert) = self.airspace.snapshot(
             &fused_own,
@@ -433,6 +451,7 @@ impl FlightDeckSession {
             airspaces,
             airspace_alert,
             traffic: traffic_list,
+            ownship_phase,
             instruments,
             connext_records: self.connext.decoded_records(),
             gdl90_frames: self.gdl90.valid_frames(),

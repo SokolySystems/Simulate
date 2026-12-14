@@ -810,6 +810,14 @@ struct FlightDeckKitTests {
         #expect(controller.trafficOverlayRevision != prevRev)
         #expect(controller.latestFrame?.traffic.contains(where: { $0.callsign == "DAL716" }) == true)
         #expect(controller.panelStatus.internetAdsbTracks >= 1)
+        #expect(InternetAdsbPoller.radiusNm(forZoom: 6.0) == 120)
+        #expect(InternetAdsbPoller.radiusNm(forZoom: 9.0) == 60)
+        #expect(InternetAdsbPoller.radiusNm(forZoom: 11.0) == 30)
+        #expect(InternetAdsbPoller.radiusNm(forZoom: 13.0) == 15)
+        let relayUrl = NetworkFeedEndpoint(relayBaseURL: "https://relay.sokoly.systems/").url(
+            latitudeDeg: 40.6925, longitudeDeg: -74.1687, radiusNm: 40
+        )
+        #expect(relayUrl?.absoluteString == "https://relay.sokoly.systems/v2/lat/40.6925/lon/-74.1687/dist/40")
     }
 
     @Test("ADS-B multi-source deduplication suppresses TIS-B/MLAT ghosts and SvsRealityScene renders directional 3D XR targets and off-boresight cues")

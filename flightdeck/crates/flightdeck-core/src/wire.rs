@@ -7,14 +7,14 @@
 use crate::instruments::VerifiedGlyphPack;
 use crate::session::FlightDeckFrameSnapshot;
 use flightdeck_link::error::FlightDeckError;
-use flightdeck_link::traffic::TrafficDisplayTarget;
+use flightdeck_link::traffic::{OwnshipFlightPhase, TrafficDisplayTarget};
 use flightdeck_map::airspace::AirspaceRenderVolume;
 use flightdeck_map::terrain::{RunwayOverlay3D, TerrainMesh};
 
 /// Magic header bytes for an encoded [`FlightDeckFrameSnapshot`].
 pub const FRAME_WIRE_MAGIC: &[u8; 4] = b"FDKF";
-/// Wire schema version for [`encode_frame_snapshot`] (`v3` adds multi-source `source_mask` per traffic target).
-pub const FRAME_WIRE_VERSION: u32 = 3;
+/// Wire schema version for [`encode_frame_snapshot`] (`v4` adds `ownship_phase`, per-target `display_tier`, `visible_in_filter`, and `altitude_tag`).
+pub const FRAME_WIRE_VERSION: u32 = 4;
 /// Magic header bytes for an encoded [`VerifiedGlyphPack`].
 pub const GLYPH_WIRE_MAGIC: &[u8; 4] = b"FDKG";
 /// Wire schema version for [`encode_glyph_pack`].
@@ -59,7 +59,7 @@ pub fn encode_frame_snapshot(snap: &FlightDeckFrameSnapshot) -> Vec<u8> {
         &snap.airspace_alert.message,
         snap.airspace_alert.level as u8,
     );
-    encode_traffic_section(&mut out, &snap.traffic);
+    encode_traffic_section(&mut out, &snap.traffic, snap.ownship_phase);
     encode_instruments_section(&mut out, snap);
     out
 }
@@ -235,7 +235,12 @@ fn encode_airspace_section(
     }
 }
 
-fn encode_traffic_section(out: &mut Vec<u8>, traffic: &[TrafficDisplayTarget]) {
+fn encode_traffic_section(
+    out: &mut Vec<u8>,
+    traffic: &[TrafficDisplayTarget],
+    ownship_phase: OwnshipFlightPhase,
+) {
+    out.push(ownship_phase.code());
     push_u32(out, traffic.len() as u32);
     for t in traffic {
         push_u64(out, t.track_id);
@@ -266,6 +271,9 @@ fn encode_traffic_section(out: &mut Vec<u8>, traffic: &[TrafficDisplayTarget]) {
         out.push(u8::from(t.ownship_shadow));
         push_f32(out, t.time_to_cpa_s);
         push_f32(out, t.cpa_horizontal_m);
+        out.push(t.display_tier as u8);
+        out.push(u8::from(t.visible_in_filter));
+        push_str(out, &t.altitude_tag);
     }
 }
 

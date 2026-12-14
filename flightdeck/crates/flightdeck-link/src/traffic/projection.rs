@@ -1,6 +1,10 @@
 //! Display target and HUD contact projection from [`TrackSnapshot`] records.
 
 use super::dedup::ProjectedCandidate;
+use super::phase::{
+    OwnshipFlightPhase, TrafficContext, TrafficDisplayTier, classify_target_tier,
+    evaluate_visibility, format_altitude_tag,
+};
 use super::{METRES_PER_NM, TrafficDisplayTarget, TrafficThreat};
 use crate::connext::nmea::ConnextTrafficTarget;
 use crate::gdl90::Gdl90ParticipantReport;
@@ -177,17 +181,9 @@ pub(super) fn build_display_target(
         .velocity
         .and_then(|v| v.value.ground_speed_kt)
         .unwrap_or_else(|| libm::hypot(vel_ned.north_m, vel_ned.east_m) / KNOTS_TO_MPS);
-    let (vertical_trend, placard) = format_placard_and_trend(
-        &callsign,
-        rel_altitude_hundreds_ft,
-        slant_range_nm,
-        -vel_ned.down_m,
-    );
-    let base_threat = if is_ownship_shadow {
-        TrafficThreat::Other
-    } else {
-        classify_threat(rel)
-    };
+    let (vertical_trend, placard) =
+        format_placard_and_trend(&callsign, rel_altitude_hundreds_ft, slant_range_nm, -vel_ned.down_m);
+    let base_threat = if is_ownship_shadow { TrafficThreat::Other } else { classify_threat(rel) };
     let threat = if !is_ownship_shadow && panel_ta_override {
         base_threat.max(TrafficThreat::TrafficAdvisory)
     } else {
@@ -205,11 +201,7 @@ pub(super) fn build_display_target(
         altitude_msl_m: alt_msl_m as f32,
         ground_speed_kt: gs_kt as f32,
         offset_enu_m: [rel.east_m as f32, rel.north_m as f32, up_m as f32],
-        velocity_enu_mps: [
-            vel_ned.east_m as f32,
-            vel_ned.north_m as f32,
-            (-vel_ned.down_m) as f32,
-        ],
+        velocity_enu_mps: [vel_ned.east_m as f32, vel_ned.north_m as f32, (-vel_ned.down_m) as f32],
         track_true_deg: track
             .velocity
             .and_then(|v| v.value.track_angle_deg_true.or(v.value.heading_deg))
@@ -225,7 +217,31 @@ pub(super) fn build_display_target(
         delivery_code: delivery_code(delivery),
         source_mask,
         ownship_shadow: is_ownship_shadow,
+        display_tier: TrafficDisplayTier::BackgroundTraffic,
+        visible_in_filter: true,
+        altitude_tag: String::new(),
     }
+}
+
+pub(super) fn apply_phase_tiering(
+    survivors: &mut [ProjectedCandidate],
+    own_phase: OwnshipFlightPhase,
+    ctx: &TrafficContext,
+) -> u32 {
+    let mut visible_count = 0_u32;
+    let runway = ctx.destination_runway.as_ref();
+    for cand in survivors {
+        let tier = classify_target_tier(&cand.target, own_phase, runway);
+        let visible = evaluate_visibility(tier, &cand.target, own_phase, ctx);
+        let alt_tag = format_altitude_tag(&cand.target, own_phase);
+        cand.target.display_tier = tier;
+        cand.target.visible_in_filter = visible;
+        cand.target.altitude_tag = alt_tag;
+        if visible {
+            visible_count = visible_count.wrapping_add(1);
+        }
+    }
+    visible_count
 }
 
 pub(super) const fn vertical_trend_arrow(trend: i8) -> &'static str {

@@ -1,7 +1,6 @@
 //! Decode independent station reports. A malformed or stale station must not
 //! suppress a usable observation elsewhere in the same bounding box.
 
-use serde::{Deserialize, Deserializer};
 use sim_geo::Geodetic;
 
 use super::AwcMetar;
@@ -10,51 +9,48 @@ use crate::{WeatherError, WeatherFeedBundle};
 
 const MAX_AGE_S: i64 = 7_200;
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Field<T> {
-    Number(T),
-    Text(String),
-}
-
-pub(super) fn wind_direction<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u16>, D::Error> {
-    match Option::<Field<u16>>::deserialize(d)? {
-        None => Ok(None),
-        Some(Field::Number(v)) => Ok(Some(v)),
-        Some(Field::Text(s)) if s == "VRB" => Ok(None),
-        Some(Field::Text(s)) => s.parse().map(Some).map_err(serde::de::Error::custom),
-    }
-}
-
-pub(super) fn visibility<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    Ok(Option::<Field<f64>>::deserialize(d)?.map(|v| match v {
-        Field::Number(n) => n.to_string(),
-        Field::Text(s) => s,
-    }))
-}
-
-impl AwcMetar {
+/// Simulator-side geographic selection and feed bundle conversions for [`AwcMetar`].
+pub trait AwcMetarSimExt: Sized {
     /// Chooses the nearest fresh observation from an AWC METAR response,
     /// preferring the newer report when a station has multiple entries.
-    pub fn nearest_from_json(
+    fn nearest_from_json(
+        data: &[u8],
+        pos: &Geodetic,
+        now_utc_s: i64,
+    ) -> Result<Option<Self>, WeatherError>;
+
+    /// Horizontal distance to the observation site in metres.
+    fn distance_m(&self, pos: &Geodetic) -> f64;
+
+    /// Uses the station cloud assimilation radius and tolerates five minutes of clock skew.
+    fn is_current_near(&self, pos: &Geodetic, now_utc_s: i64) -> bool;
+
+    /// Builds a surface-observation-only feed. Unreported products remain empty.
+    fn into_feed(self) -> WeatherFeedBundle;
+}
+
+impl AwcMetarSimExt for AwcMetar {
+    fn nearest_from_json(
         data: &[u8],
         pos: &Geodetic,
         now_utc_s: i64,
     ) -> Result<Option<Self>, WeatherError> {
-        let rows: Vec<serde_json::Value> =
+        let raw_rows: Vec<serde_json::Value> =
             serde_json::from_slice(data).map_err(|e| WeatherError::Json(e.to_string()))?;
+        let positioned: Vec<serde_json::Value> = raw_rows
+            .into_iter()
+            .filter(|row| {
+                row.get("lat").and_then(serde_json::Value::as_f64).is_some()
+                    && row.get("lon").and_then(serde_json::Value::as_f64).is_some()
+            })
+            .collect();
+        let filtered_json =
+            serde_json::to_vec(&positioned).map_err(|e| WeatherError::Json(e.to_string()))?;
+        let rows = airmass_awc::parse_metars_json(&filtered_json)
+            .map_err(|e| WeatherError::Json(e.to_string()))?;
         Ok(rows
             .into_iter()
-            .filter_map(|mut row| {
-                // Archive imports allow default coordinates, current reports require a fix.
-                row.get("lat")?.as_f64()?;
-                row.get("lon")?.as_f64()?;
-                if row.get("clouds").is_some_and(serde_json::Value::is_null) {
-                    row.as_object_mut()?.remove("clouds");
-                }
-                serde_json::from_value::<Self>(row).ok()
-            })
-            .filter(|m| m.valid_fields() && m.is_current_near(pos, now_utc_s))
+            .filter(|m| m.is_current_near(pos, now_utc_s))
             .min_by(|a, b| {
                 a.distance_m(pos)
                     .total_cmp(&b.distance_m(pos))
@@ -63,46 +59,17 @@ impl AwcMetar {
             }))
     }
 
-    fn valid_fields(&self) -> bool {
-        (3..=5).contains(&self.icao_id.len())
-            && self.icao_id.chars().all(|c| c.is_ascii_alphanumeric())
-            && !self.raw_ob.trim().is_empty()
-            && self.raw_ob.len() <= 1_024
-            && (-90.0..=90.0).contains(&self.lat)
-            && (-180.0..=180.0).contains(&self.lon)
-            && (-500.0..=6_000.0).contains(&self.elev)
-            && self.temp.is_none_or(|v| (-100.0..=65.0).contains(&v))
-            && self.dewp.is_none_or(|v| (-110.0..=55.0).contains(&v))
-            && self
-                .altim
-                .or(self.slp)
-                .is_none_or(|v| (800.0..=1_120.0).contains(&v))
-            && self.wdir.is_none_or(|v| v <= 360)
-            && self.wspd.is_none_or(|v| v <= 250)
-            && self.wgst.is_none_or(|v| v <= 300)
-            && self
-                .clouds
-                .iter()
-                .all(|l| l.base.is_none_or(|h| (0..=100_000).contains(&h)))
-    }
-
-    /// Horizontal distance to the observation site in metres.
-    #[must_use]
-    pub fn distance_m(&self, pos: &Geodetic) -> f64 {
+    fn distance_m(&self, pos: &Geodetic) -> f64 {
         horizontal_distance_m(pos, self.lat, self.lon)
     }
 
-    /// Uses the station cloud assimilation radius and tolerates five minutes of clock skew.
-    #[must_use]
-    pub fn is_current_near(&self, pos: &Geodetic, now_utc_s: i64) -> bool {
+    fn is_current_near(&self, pos: &Geodetic, now_utc_s: i64) -> bool {
         self.obs_time > 0
             && (-300..MAX_AGE_S).contains(&now_utc_s.saturating_sub(self.obs_time))
             && self.distance_m(pos) <= 90_000.0
     }
 
-    /// Builds a surface-observation-only feed. Unreported products remain empty.
-    #[must_use]
-    pub fn into_feed(self) -> WeatherFeedBundle {
+    fn into_feed(self) -> WeatherFeedBundle {
         WeatherFeedBundle {
             schema_version: 1,
             source_id: "awc-metar".to_owned(),

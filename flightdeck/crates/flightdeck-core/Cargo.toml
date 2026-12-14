@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+airmass-core = { workspace = true }
 flightbag = { workspace = true }
 flightbag-airports = { workspace = true }
 flightbag-core = { workspace = true }
@@ -26,6 +27,9 @@ indicate-instrument-state = { workspace = true }
 indicate-instrument-volumes = { workspace = true }
 indicate-interaction = { workspace = true }
 libm = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 world = { workspace = true }
 world-core = { workspace = true }
 world-geomag = { workspace = true }
+world-weather = { workspace = true }

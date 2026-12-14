@@ -290,6 +290,14 @@ public final class FlightDeckController {
     }
     /// Live status string of the Internet ADS-B poller.
     public var internetAdsbStatus: String = "Off"
+    /// Optional custom readsb relay URL persisted across launches.
+    public var internetAdsbRelayURL: String = ""
+    /// Active `Airmass` weather provenance & product summary from Rust `WeatherStore`.
+    public var airmassSummary: AirmassSummaryModel = AirmassSummaryModel()
+    /// Monotonic revision bumped when Airmass GeoJSON weather features refresh.
+    public var airmassOverlayRevision: UInt64 = 1
+    /// Currently active `Flight` record (`1 Flight ↔ 1 Briefing`).
+    public var activeFlightRecord: FlightRecordModel?
     /// Whether ownship's own Mode-S / N-number ADS-B shadow is omitted from 2D/3D displays (default `true`).
     public var omitOwnshipAdsb: Bool = true
     /// Optional manual 6-hex ICAO24 (`"AD99B0"`) or US N-number (`"N9758H"`) ownship filter override.
@@ -1438,6 +1446,7 @@ public final class FlightDeckController {
                 }
             }
         )
+        restoreSavedFlightStoreIfPresent()
         simulatorBeaconReceiver = SimulatorBeaconReceiver { [weak self] data, senderHost in
             Task { @MainActor [weak self] in
                 let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))

@@ -374,6 +374,54 @@ FlightDeckByteBuffer flightdeck_aerocred_finish_presentation(const char *pending
                                                              const uint8_t *signature,
                                                              size_t signature_len);
 
+FlightDeckByteBuffer flightdeck_get_layers_json(const FlightDeckSession *session);
+int32_t flightdeck_set_layers_json(
+    FlightDeckSession *session,
+    const uint8_t *json_utf8,
+    size_t json_len
+);
+int32_t flightdeck_set_map_viewport(
+    FlightDeckSession *session,
+    double lat_deg,
+    double lon_deg,
+    double span_nm,
+    float zoom
+);
+int32_t flightdeck_airmass_ingest_awc_json(
+    FlightDeckSession *session,
+    const uint8_t *kind_utf8,
+    size_t kind_len,
+    const uint8_t *data_ptr,
+    size_t data_len,
+    int64_t now_utc_s,
+    uint64_t now_ms
+);
+FlightDeckByteBuffer flightdeck_airmass_geojson(const FlightDeckSession *session);
+FlightDeckByteBuffer flightdeck_airmass_summary_json(const FlightDeckSession *session);
+FlightDeckByteBuffer flightdeck_flights_json(const FlightDeckSession *session);
+FlightDeckByteBuffer flightdeck_flight_upsert_json(
+    FlightDeckSession *session,
+    const uint8_t *json_utf8,
+    size_t json_len
+);
+int32_t flightdeck_flights_restore_json(
+    FlightDeckSession *session,
+    const uint8_t *json_utf8,
+    size_t json_len
+);
+int32_t flightdeck_flight_bind_briefing(
+    FlightDeckSession *session,
+    const uint8_t *flight_id_utf8,
+    size_t flight_id_len,
+    const uint8_t *briefing_id_utf8,
+    size_t briefing_id_len
+);
+FlightDeckByteBuffer flightdeck_profile_slice_json(
+    const FlightDeckSession *session,
+    int32_t cruise_alt_ft,
+    int64_t now_utc_s
+);
+
 #ifdef __cplusplus
 }
 #endif

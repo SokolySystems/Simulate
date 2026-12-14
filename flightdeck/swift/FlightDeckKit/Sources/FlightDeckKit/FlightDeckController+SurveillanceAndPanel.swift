@@ -273,21 +273,28 @@ extension FlightDeckController {
     /// Updates the fallback map viewport center used for `world-surveillance` projection and Internet ADS-B queries
     /// when live ownship GNSS is unavailable.
     public func updateMapViewportReference(latitudeDeg: Double, longitudeDeg: Double) {
-        guard latitudeDeg.isFinite, longitudeDeg.isFinite else { return }
-        mapReferenceLatitudeDeg = latitudeDeg
-        mapReferenceLongitudeDeg = longitudeDeg
-        syncInternetAdsbQueryCenterIfEnabled()
+        updateMapViewport(latDeg: latitudeDeg, lonDeg: longitudeDeg, spanNm: 60.0, zoom: 10.0)
     }
 
     /// Syncs ``internetAdsbPoller`` query center when Internet ADS-B polling is active.
     func syncInternetAdsbQueryCenterIfEnabled(ownshipOverride: OwnshipSnapshot? = nil) {
         guard internetAdsbEnabled else { return }
-        let center = resolvedInternetAdsbQueryCenter(ownshipOverride: ownshipOverride)
-        internetAdsbPoller?.updateQueryCenter(
-            latitudeDeg: center.lat,
-            longitudeDeg: center.lon,
-            radiusNm: internetAdsbRadiusNm
-        )
+        let own = ownshipOverride ?? latestFrame?.ownship
+        if shouldAnchorInternetAdsbToOwnship,
+           let own,
+           own.gnssValid,
+           let lat = own.latitudeDeg,
+           let lon = own.longitudeDeg {
+            internetAdsbPoller?.updateOwnshipCenter(latitudeDeg: lat, longitudeDeg: lon, radiusNm: 40)
+        } else {
+            internetAdsbPoller?.updateOwnshipCenter(latitudeDeg: nil, longitudeDeg: nil, radiusNm: 40)
+            let center = resolvedInternetAdsbQueryCenter(ownshipOverride: ownshipOverride)
+            internetAdsbPoller?.updateQueryCenter(
+                latitudeDeg: center.lat,
+                longitudeDeg: center.lon,
+                radiusNm: internetAdsbRadiusNm
+            )
+        }
     }
 
     /// Whether Internet ADS-B queries should follow ownship GNSS rather than the map viewport center.
@@ -707,6 +714,8 @@ extension FlightDeckController {
         next.ownshipCallsign = (obj["ownship_callsign"] as? String) ?? ""
         next.ownshipSource = (obj["ownship_source"] as? String) ?? "None"
         next.totalTracks = (obj["total_tracks"] as? Int) ?? 0
+        next.visibleTracks = (obj["visible_tracks"] as? Int) ?? next.totalTracks
+        next.ownshipPhase = (obj["ownship_phase"] as? String) ?? "NO FIX"
         next.panelTracks = (obj["panel_tracks"] as? Int) ?? 0
         next.hardwareAdsbTracks = (obj["hardware_adsb_tracks"] as? Int) ?? 0
         next.internetAdsbTracks = (obj["internet_adsb_tracks"] as? Int) ?? 0
@@ -768,6 +777,18 @@ extension FlightDeckController {
         next.mountCaged = (obj["mount_caged"] as? Bool) ?? false
         next.imuActive = (obj["imu_active"] as? Bool) ?? false
         next.allowDeviceGnssFallback = (obj["allow_device_gnss_fallback"] as? Bool) ?? allowDeviceGnssFallback
+        if let amObj = obj["airmass_summary"] as? [String: Any] {
+            next.airmassSummary = AirmassSummaryModel(
+                productCount: (amObj["product_count"] as? Int) ?? 0,
+                stationReportCount: (amObj["station_report_count"] as? Int) ?? 0,
+                advisoryCount: (amObj["advisory_count"] as? Int) ?? 0,
+                lastUpdatedUtcS: (amObj["last_updated_utc_s"] as? NSNumber)?.int64Value ?? 0,
+                primarySource: (amObj["primary_source"] as? String) ?? "Planned"
+            )
+            if airmassSummary != next.airmassSummary {
+                airmassSummary = next.airmassSummary
+            }
+        }
         if next != panelStatus {
             panelStatus = next
             syncDeviceSensorsActivation()

@@ -100,14 +100,6 @@ impl FlightDeckSession {
         );
 
         let extra_ids = self.active_ownship_identities();
-        let (traffic_list, _hud_targets) = self.traffic.snapshot(
-            &fused_own,
-            &extra_ids,
-            self.fallback_earth_anchor,
-            &self.planet,
-            self.designated_track_id,
-            now_ms,
-        );
         let route_label = self.effective_route_label();
         let eye_override = self.active_eye_override_for(&fused_own);
         let (ground_elevation_msl_m, agl_ft, approach_sel) = resolve_pad_surface_and_approach(
@@ -116,6 +108,18 @@ impl FlightDeckSession {
             eye_override,
             route_label.as_deref(),
         );
+        let traffic_ctx = self.build_traffic_context(approach_sel.as_ref());
+        let (traffic_list, _hud_targets) = self.traffic.snapshot_with_context(
+            &fused_own,
+            &extra_ids,
+            self.fallback_earth_anchor,
+            &self.planet,
+            self.designated_track_id,
+            agl_ft,
+            &traffic_ctx,
+            now_ms,
+        );
+        let ownship_phase = self.traffic.last_counts().ownship_phase;
         self.instruments.prepare_hud_state(
             &fused_own,
             &self.planet,
@@ -140,6 +144,7 @@ impl FlightDeckSession {
             airspaces: Vec::new(),
             airspace_alert: AirspaceAlert::default(),
             traffic: traffic_list,
+            ownship_phase,
             instruments: InstrumentScenes::default(),
             connext_records: self.connext.decoded_records(),
             gdl90_frames: self.gdl90.valid_frames(),

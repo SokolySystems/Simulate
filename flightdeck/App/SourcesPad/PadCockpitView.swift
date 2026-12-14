@@ -354,10 +354,10 @@ struct PadCockpitView: View {
                         HStack(spacing: 5) {
                             Image(systemName: "chart.xyaxis.line")
                                 .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(isProfileExpanded ? PadTheme.commanded : PadTheme.label)
+                                .foregroundStyle(isProfileExpanded ? PadTheme.accent : PadTheme.label)
                             Text("Profile")
                                 .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .foregroundStyle(isProfileExpanded ? PadTheme.commanded : PadTheme.value)
+                                .foregroundStyle(isProfileExpanded ? PadTheme.accent : PadTheme.value)
                         }
                         .frame(height: PadMetrics.buttonSize)
                         .padding(.horizontal, 11)
@@ -537,6 +537,25 @@ struct PadCockpitView: View {
         .onAppear {
             // A briefing intent can launch the app before this view exists.
             installPendingSiriBriefing()
+        }
+        .onAppear {
+            if let data = layers.toRustConfigJson(controller: controller) {
+                controller.syncLayerConfigurationJson(data)
+            }
+            controller.setBriefingOverlayVisible(layers.noticesTfrVisible)
+        }
+        .onChange(of: layers) { _, updated in
+            if let data = updated.toRustConfigJson(controller: controller) {
+                controller.syncLayerConfigurationJson(data)
+            }
+            if controller.briefingOverlayVisible != updated.noticesTfrVisible {
+                controller.setBriefingOverlayVisible(updated.noticesTfrVisible)
+            }
+        }
+        .onChange(of: controller.briefingOverlayVisible) { _, visible in
+            if layers.noticesTfrVisible != visible {
+                layers.noticesTfrVisible = visible
+            }
         }
         .onChange(of: controller.briefingErrorMessage) { _, message in
             if let message, !message.isEmpty {

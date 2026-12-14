@@ -2,7 +2,7 @@ import SwiftUI
 import FlightDeckKit
 
 /// Top-leading icon-only Layers button (`square.3.layers.3d`, zero text on the button)
-/// and its hierarchical Surface + Aeronautical Chart + Secondary-Submenu Overlays popover.
+/// and its adaptive 2-column Liquid Glass Surface + Chart + Airmass Weather + Phase Traffic popover.
 struct PadLayersControlCluster: View {
     @Bindable var controller: FlightDeckController
     @Binding var layers: PadLayerConfiguration
@@ -91,9 +91,9 @@ struct PadLayersControlCluster: View {
     }
 }
 
-/// Hierarchical Layers popover separating Base Surface (`Terrain | Satellite`), Aeronautical Chart
-/// (`Off | US VFR | IFR Low | IFR High`), compact header Planet menu, Offline Downloads, and `›` Secondary Submenus.
+/// Adaptive 2-column (landscape/regular) or stacked (compact) Liquid Glass Layers popover.
 private struct PadLayersPanelCard: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Bindable var controller: FlightDeckController
     @Binding var layers: PadLayerConfiguration
     @Binding var activeSubmenu: LayersSubmenuPage?
@@ -102,8 +102,9 @@ private struct PadLayersPanelCard: View {
     let onOpenDownloads: () -> Void
     let onClose: () -> Void
 
-    private let labelMuted = PadTheme.label
-    private let iconMuted = PadTheme.label
+    private var useTwoColumns: Bool {
+        sizeClass == .regular && activeSubmenu == nil && controller.primaryBody == .earth
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -112,25 +113,36 @@ private struct PadLayersPanelCard: View {
                 .padding(.top, 11)
                 .padding(.bottom, 9)
 
-            Divider().overlay(PadTheme.separator)
+            Divider().overlay(Color.white.opacity(0.10))
 
-            panelBodyContent
+            ScrollView(.vertical, showsIndicators: true) {
+                panelBodyContent
+            }
+            .frame(maxHeight: 540)
         }
-        .frame(width: 356)
+        .frame(width: useTwoColumns ? 572 : 356)
         .fixedSize(horizontal: false, vertical: true)
         .padGlassPanelSurface(cornerRadius: 18)
     }
 
+    @ViewBuilder
     private var panelBodyContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let submenu = activeSubmenu {
                 submenuContent(for: submenu)
             } else if controller.primaryBody == .earth {
-                surfaceSection
-                Divider().overlay(PadTheme.separator)
-                aeroChartSection
-                Divider().overlay(PadTheme.separator)
-                overlaysRootSection
+                if useTwoColumns {
+                    HStack(alignment: .top, spacing: 14) {
+                        leftChartsColumn
+                            .frame(maxWidth: .infinity)
+                        rightOverlaysColumn
+                            .frame(maxWidth: .infinity)
+                    }
+                } else {
+                    leftChartsColumn
+                    Divider().overlay(Color.white.opacity(0.10))
+                    rightOverlaysColumn
+                }
             } else {
                 nonEarthNoticeSection
             }
@@ -139,7 +151,7 @@ private struct PadLayersPanelCard: View {
         .padding(.vertical, 12)
     }
 
-    // MARK: - Header Bar (with `< Layers` back navigation + Compact Planet Icon Menu)
+    // MARK: - Header Bar
 
     private var headerBar: some View {
         HStack(spacing: 8) {
@@ -155,7 +167,7 @@ private struct PadLayersPanelCard: View {
                         Text("Layers")
                             .font(.caption.weight(.semibold))
                     }
-                    .foregroundStyle(PadTheme.commanded)
+                    .foregroundStyle(PadTheme.accent)
                 }
                 .buttonStyle(.plain)
 
@@ -178,23 +190,22 @@ private struct PadLayersPanelCard: View {
                     downloadsHeaderButton
                 }
 
-                // Compact low-frequency Celestial Body icon menu (icon-only circle on Earth).
                 planetMenuButton
             }
 
             if #available(iOS 26.0, *) {
                 Button(role: .close, action: onClose) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 18, weight: .regular))
-                        .frame(width: 30, height: 30)
+                        .font(.system(size: 16, weight: .regular))
+                        .frame(width: 28, height: 28)
                 }
                 .padGlassCloseButtonStyle()
                 .accessibilityLabel("Close Layers Panel")
             } else {
                 Button(action: onClose) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 18, weight: .regular))
-                        .frame(width: 30, height: 30)
+                        .font(.system(size: 16, weight: .regular))
+                        .frame(width: 28, height: 28)
                 }
                 .padGlassCloseButtonStyle()
                 .accessibilityLabel("Close Layers Panel")
@@ -208,15 +219,15 @@ private struct PadLayersPanelCard: View {
         return Button(action: onOpenDownloads) {
             HStack(spacing: 4) {
                 Image(systemName: health.hasExpired ? "exclamationmark.arrow.triangle.2.circlepath" : "arrow.down.circle.fill")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                 Text(health.hasExpired ? "EXPIRED" : "Downloads")
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
             }
             .foregroundStyle(tint)
             .padding(.horizontal, 8)
-            .frame(minHeight: 28)
+            .frame(minHeight: 26)
             .background(tint.opacity(0.16), in: Capsule())
-            .overlay(Capsule().strokeBorder(tint.opacity(0.50), lineWidth: 1))
+            .overlay(Capsule().strokeBorder(tint.opacity(0.45), lineWidth: 0.7))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Offline Downloads and AIRAC Cycles")
@@ -267,81 +278,89 @@ private struct PadLayersPanelCard: View {
             }
             .padding(.horizontal, controller.primaryBody == .earth ? 0 : 8)
             .frame(minWidth: 28, minHeight: 28)
-            .background(PadTheme.control, in: Capsule())
+            .background(Color.white.opacity(0.08), in: Capsule())
             .overlay(
                 Capsule()
                     .strokeBorder(
-                        controller.primaryBody == .earth ? PadTheme.separator : PadTheme.caution.opacity(0.65),
-                        lineWidth: 1
+                        controller.primaryBody == .earth ? Color.white.opacity(0.14) : PadTheme.caution.opacity(0.65),
+                        lineWidth: 0.7
                     )
             )
         }
         .accessibilityLabel("Select Celestial Reference Body")
     }
 
-    // MARK: - Tier 1: Base Planet Surface (`Terrain` | `Satellite`)
+    // MARK: - Left Column: Base & Charts
 
-    private var surfaceSection: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Text("BASE SURFACE")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(labelMuted)
-                Spacer()
-                Text(layers.baseSurface.subtitle)
-                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(labelMuted)
-            }
-
-            HStack(spacing: 7) {
-                ForEach(EarthBaseSurface.allCases) { surf in
-                    let selected = (layers.baseSurface == surf)
-                    Button {
-                        layers.baseSurface = surf
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: surf.symbolName)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(selected ? PadTheme.commanded : iconMuted)
-                            Text(surf.rawValue)
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(selected ? PadTheme.commanded : PadTheme.value)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(
-                            selected ? PadTheme.commanded.opacity(0.18) : PadTheme.surface,
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(
-                                    selected ? PadTheme.commanded : PadTheme.separator,
-                                    lineWidth: 1
-                                )
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
+    private var leftChartsColumn: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            aeronauticalToggleRow
+            aeroChartSection
+            surfaceSection
+            if controller.pinnedMapPlate != nil {
+                plateOverlayRow
             }
         }
     }
 
-    // MARK: - Tier 2: Aeronautical Chart Overlay (`Off` | `US VFR` | `IFR Low` | `IFR High`)
+    private var aeronauticalToggleRow: some View {
+        let navValidity = controller.dataPackStore.validity(for: .faaNasrWaypoints)
+        let sub = navValidity.isValidForUse
+            ? "Airports · NAVAIDs · Airways · Fixes"
+            : "\(navValidity.badgeText) — Suppressed"
+        return HStack(spacing: 8) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    activeSubmenu = .trafficRunways
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "airplane.circle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(layers.aeroNavOverlay ? PadTheme.accent : PadTheme.label)
+                        .frame(width: 18)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Aeronautical")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(PadTheme.value)
+                        Text(sub)
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(PadTheme.label)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(PadTheme.label)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Toggle("", isOn: $layers.aeroNavOverlay)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .tint(PadTheme.accent)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .padGlassGroupedSurface(cornerRadius: 11)
+    }
 
     private var aeroChartSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text("AERONAUTICAL CHART")
+                Text("CHART OVERLAY")
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(labelMuted)
+                    .foregroundStyle(PadTheme.label)
                 Spacer()
                 Text(activeScaleDescription.text)
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                     .foregroundStyle(activeScaleDescription.tint)
             }
 
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 7) {
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
                 ForEach(EarthAeroChart.allCases) { chart in
                     let selected = (layers.aeroChart == chart)
                     let packTag = chartPackPill(for: chart)
@@ -352,39 +371,29 @@ private struct PadLayersPanelCard: View {
                             HStack(spacing: 5) {
                                 Image(systemName: chart.symbolName)
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(selected ? PadTheme.commanded : iconMuted)
+                                    .foregroundStyle(selected ? PadTheme.accent : PadTheme.label)
                                 Text(chart.rawValue)
                                     .font(.caption.weight(.bold))
-                                    .foregroundStyle(selected ? PadTheme.commanded : PadTheme.value)
+                                    .foregroundStyle(selected ? PadTheme.value : PadTheme.value.opacity(0.88))
                                     .lineLimit(1)
                                 Spacer(minLength: 0)
                                 if let packTag {
                                     Text(packTag.text)
-                                        .font(.system(size: 8, weight: .heavy, design: .monospaced))
+                                        .font(.system(size: 7.5, weight: .heavy, design: .monospaced))
                                         .padding(.horizontal, 4)
-                                        .padding(.vertical, 1.5)
+                                        .padding(.vertical, 1)
                                         .background(packTag.tint.opacity(0.20), in: Capsule())
                                         .foregroundStyle(packTag.tint)
                                 }
                             }
                             Text(chart.subtitle)
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(labelMuted)
+                                .font(.system(size: 9))
+                                .foregroundStyle(PadTheme.label)
                                 .lineLimit(1)
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(
-                            selected ? PadTheme.commanded.opacity(0.18) : PadTheme.surface,
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(
-                                    selected ? PadTheme.commanded : PadTheme.separator,
-                                    lineWidth: 1
-                                )
-                        )
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6.5)
+                        .padGlassGroupedSurface(cornerRadius: 10, selected: selected, tint: PadTheme.accent)
                     }
                     .buttonStyle(.plain)
                 }
@@ -392,134 +401,364 @@ private struct PadLayersPanelCard: View {
 
             if layers.hasActiveAeroChart {
                 HStack(spacing: 8) {
-                    Text("Chart Opacity")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(labelMuted)
+                    Text("Opacity")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(PadTheme.label)
                     Slider(value: $layers.chartOpacity, in: 0.35...1.0, step: 0.05)
-                        .tint(PadTheme.commanded)
+                        .tint(PadTheme.accent)
                     Text(String(format: "%.0f%%", layers.chartOpacity * 100.0))
-                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
                         .foregroundStyle(PadTheme.value)
-                        .frame(width: 36, alignment: .trailing)
+                        .frame(width: 34, alignment: .trailing)
                 }
-                .padding(.top, 2)
             }
         }
     }
 
-    // MARK: - Tier 3: Operational Overlays with `›` Secondary Submenus
-
-    private var overlaysRootSection: some View {
-        let airValidity = controller.dataPackStore.validity(for: .faaNasrAirspace)
-        let airSubtitle: String = {
-            guard layers.airspace3D else { return "Off" }
-            if !airValidity.isValidForUse {
-                return "\(airValidity.badgeText) — Suppressed"
-            }
-            return layers.airspaceSummaryBadge
-        }()
-
-        return VStack(alignment: .leading, spacing: 6) {
-            Text("OVERLAYS")
+    private var surfaceSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("BASE SURFACE")
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundStyle(labelMuted)
+                .foregroundStyle(PadTheme.label)
 
-            submenuEntryRow(
-                page: .airspace,
-                title: "Airspace",
-                subtitle: airSubtitle,
-                icon: "cube.transparent.fill",
-                stubBadge: false,
-                isOn: $layers.airspace3D
-            )
-
-            submenuEntryRow(
-                page: .weather,
-                title: "Weather",
-                subtitle: "NEXRAD · METAR/TAF · Winds · SIGMET",
-                icon: "cloud.bolt.rain.fill",
-                stubBadge: true,
-                isOn: $layers.weatherMasterStub
-            )
-
-            submenuEntryRow(
-                page: .terrainSafety,
-                title: "Terrain & Safety",
-                subtitle: layers.terrain3D ? "3D DEM Active · Terminator & TFR/DOF" : "Flat Ellipsoid · Safety Overlays",
-                icon: "mountain.2.circle.fill",
-                stubBadge: false,
-                isOn: $layers.terrain3D
-            )
-
-            submenuEntryRow(
-                page: .trafficRunways,
-                title: "Runways, Route & Traffic",
-                subtitle: "Surveyed Thresholds · Typed FPL · ADS-B",
-                icon: "point.bottomleft.forward.to.arrow.triangle.scurvepath.fill",
-                stubBadge: false,
-                isOn: $layers.runwaysAndRoute
-            )
+            HStack(spacing: 6) {
+                ForEach(EarthBaseSurface.allCases) { surf in
+                    let selected = (layers.baseSurface == surf)
+                    Button {
+                        layers.baseSurface = surf
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: surf.symbolName)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(selected ? PadTheme.accent : PadTheme.label)
+                            Text(surf.rawValue)
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(selected ? PadTheme.value : PadTheme.value.opacity(0.86))
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 7)
+                        .padGlassGroupedSurface(cornerRadius: 10, selected: selected, tint: PadTheme.accent)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
     }
 
-    private func submenuEntryRow(
-        page: LayersSubmenuPage,
-        title: String,
-        subtitle: String,
-        icon: String,
-        stubBadge: Bool,
-        isOn: Binding<Bool>
-    ) -> some View {
-        HStack(spacing: 8) {
+    private var plateOverlayRow: some View {
+        Toggle(isOn: Binding(
+            get: { controller.pinnedPlateVisible },
+            set: {
+                controller.pinnedPlateVisible = $0
+                layers.georeferencedPlateVisible = $0
+            }
+        )) {
+            Label("Georeferenced Plate", systemImage: "doc.viewfinder.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(PadTheme.value)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.mini)
+        .tint(PadTheme.accent)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .padGlassGroupedSurface(cornerRadius: 11)
+    }
+
+    // MARK: - Right Column: Operational Overlays
+
+    private var rightOverlaysColumn: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            trafficCardSection
+            weatherAirmassRow
+            airspaceCardSection
+            noticesTfrRow
+            simpleToggleRow(
+                title: "Airport Surface & Runways",
+                icon: "road.lanes",
+                isOn: $layers.airportSurface
+            )
+            simpleToggleRow(
+                title: "Flight Plan Route",
+                icon: "point.topleft.down.to.point.bottomright.curvepath.fill",
+                isOn: $layers.flightPlanRoute
+            )
+            terrainSafetyRow
+        }
+    }
+
+    private var trafficCardSection: some View {
+        let st = controller.panelStatus
+        let total = max(st.totalTracks - st.omittedOwnshipTracks, 0)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "airplane.radar")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(layers.adsbTraffic ? PadTheme.accent : PadTheme.label)
+                    .frame(width: 18)
+                Text("Traffic")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(PadTheme.value)
+                Text("\(st.visibleTracks)/\(total) · \(st.ownshipPhase)")
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(Color.white.opacity(0.09), in: Capsule())
+                    .foregroundStyle(PadTheme.value.opacity(0.88))
+                Spacer(minLength: 4)
+                Toggle("", isOn: $layers.adsbTraffic)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .tint(PadTheme.accent)
+            }
+
+            if layers.adsbTraffic {
+                Picker("Traffic Filter", selection: $layers.trafficFilterMode) {
+                    ForEach(TrafficFilterMode.allCases) { mode in
+                        Text(mode.label).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                HStack(spacing: 8) {
+                    Text("Internet Traffic")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(PadTheme.label)
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { controller.internetAdsbEnabled },
+                        set: { controller.setInternetAdsbEnabled($0, persist: true) }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .tint(PadTheme.accent)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .padGlassGroupedSurface(cornerRadius: 11)
+    }
+
+    private var weatherAirmassRow: some View {
+        let src = controller.airmassSummary.primarySource
+        let isLive = src == "AWC" || src == "Briefing"
+        return HStack(spacing: 8) {
             Button {
                 withAnimation(.easeInOut(duration: 0.18)) {
-                    activeSubmenu = page
+                    activeSubmenu = .weather
                 }
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: icon)
+                    Image(systemName: "cloud.sun.rain.fill")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(isOn.wrappedValue ? (stubBadge ? PadTheme.caution : PadTheme.commanded) : iconMuted)
-                        .frame(width: 20)
-
+                        .foregroundStyle(layers.weatherMasterStub ? PadTheme.accent : PadTheme.label)
+                        .frame(width: 18)
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 5) {
-                            Text(title)
+                            Text("Weather (Airmass)")
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(PadTheme.value)
-                            if stubBadge {
-                                stubPill
-                            }
+                            badgePill(text: src, tint: isLive ? PadTheme.active : PadTheme.caution)
                         }
-                        Text(subtitle)
+                        Text("Radar · METAR · AIRMET/SIGMET")
                             .font(.system(size: 9.5))
-                            .foregroundStyle(labelMuted)
+                            .foregroundStyle(PadTheme.label)
                             .lineLimit(1)
                     }
-
                     Spacer(minLength: 4)
-
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(iconMuted)
+                        .foregroundStyle(PadTheme.label)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
+            Toggle("", isOn: $layers.weatherMasterStub)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .tint(PadTheme.accent)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .padGlassGroupedSurface(cornerRadius: 11)
+    }
+
+    private var airspaceCardSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        activeSubmenu = .airspace
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "cube.transparent.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(layers.airspace3D ? PadTheme.accent : PadTheme.label)
+                            .frame(width: 18)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Airspace")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(PadTheme.value)
+                            Text(layers.airspaceSummaryBadge)
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(PadTheme.label)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(PadTheme.label)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Toggle("", isOn: $layers.airspace3D)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .tint(PadTheme.accent)
+            }
+
+            if layers.airspace3D {
+                HStack(spacing: 6) {
+                    Text("Altitude Cap")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(PadTheme.label)
+                    if layers.airspaceAltitudeCapEnabled {
+                        ForEach([2_000, 3_000, 5_000], id: \.self) { stepFt in
+                            let sel = layers.airspaceAltitudeCapAboveFt == stepFt
+                            Button("+\(stepFt / 1_000)k'") {
+                                layers.airspaceAltitudeCapAboveFt = stepFt
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(sel ? PadTheme.accent.opacity(0.24) : Color.white.opacity(0.06), in: Capsule())
+                            .foregroundStyle(sel ? PadTheme.value : PadTheme.label)
+                        }
+                    } else {
+                        Text("P/R/W/TFR always shown")
+                            .font(.system(size: 9))
+                            .foregroundStyle(PadTheme.label)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 2)
+                    Toggle("", isOn: $layers.airspaceAltitudeCapEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .tint(PadTheme.accent)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .padGlassGroupedSurface(cornerRadius: 11)
+    }
+
+    private var noticesTfrRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.shield.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(layers.noticesTfrVisible ? PadTheme.accent : PadTheme.label)
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 5) {
+                    Text("TFRs & Briefing Hazards")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(PadTheme.value)
+                    if controller.activeBriefing != nil {
+                        badgePill(text: "BRIEFED", tint: PadTheme.active)
+                    }
+                }
+                Text("Temporary flight restrictions & route NOTAMs")
+                    .font(.system(size: 9))
+                    .foregroundStyle(PadTheme.label)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Toggle("", isOn: $layers.noticesTfrVisible)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .tint(PadTheme.accent)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .padGlassGroupedSurface(cornerRadius: 11)
+    }
+
+    private func simpleToggleRow(title: String, icon: String, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(isOn.wrappedValue ? PadTheme.accent : PadTheme.label)
+                .frame(width: 18)
+            Text(title)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(PadTheme.value)
+                .lineLimit(1)
+            Spacer(minLength: 4)
             Toggle("", isOn: isOn)
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.mini)
-                .tint(stubBadge ? PadTheme.caution : PadTheme.commanded)
+                .tint(PadTheme.accent)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(PadTheme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(PadTheme.separator, lineWidth: 1)
-        )
+        .padGlassGroupedSurface(cornerRadius: 11)
+    }
+
+    private var terrainSafetyRow: some View {
+        HStack(spacing: 8) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    activeSubmenu = .terrainSafety
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "mountain.2.circle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(layers.terrain3D ? PadTheme.accent : PadTheme.label)
+                        .frame(width: 18)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Terrain, DOF, Glide & SVS")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(PadTheme.value)
+                            .lineLimit(1)
+                        Text(layers.terrain3D ? "3D DEM · Obstacles · SVS Display" : "Flat Ellipsoid · Safety · SVS")
+                            .font(.system(size: 9))
+                            .foregroundStyle(PadTheme.label)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(PadTheme.label)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Toggle("", isOn: $layers.terrain3D)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .tint(PadTheme.accent)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .padGlassGroupedSurface(cornerRadius: 11)
     }
 
     // MARK: - Secondary Submenu Pages
@@ -534,232 +773,79 @@ private struct PadLayersPanelCard: View {
         case .terrainSafety:
             terrainSafetySubmenu
         case .trafficRunways:
-            trafficRunwaysSubmenu
+            aeronauticalSubmenu
         }
     }
 
     private var airspaceSubmenu: some View {
         VStack(alignment: .leading, spacing: 10) {
-            detailToggleRow(
-                title: "3D NASR Airspace Volumes",
-                subtitle: "Extruded shelves, floors & ceilings",
-                isOn: $layers.airspace3D
-            )
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("EMPHASIS POLICY")
-                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(labelMuted)
-                Picker("Policy", selection: $layers.airspacePolicy) {
-                    ForEach(AirspacePortrayalPolicy.allCases) { pol in
-                        Text(pol.rawValue).tag(pol)
-                    }
+            detailToggleRow(title: "3D NASR Airspace Volumes", subtitle: "Extruded shelves, floors & ceilings", isOn: $layers.airspace3D)
+            detailToggleRow(title: "Dynamic Altitude Cap", subtitle: "Hide controlled floors > +\(layers.airspaceAltitudeCapAboveFt) ft above ownship", isOn: $layers.airspaceAltitudeCapEnabled)
+            Picker("Policy", selection: $layers.airspacePolicy) {
+                ForEach(AirspacePortrayalPolicy.allCases) { pol in
+                    Text(pol.rawValue).tag(pol)
                 }
-                .pickerStyle(.segmented)
-                Text("IFR de-emphasis keeps Prohibited/Restricted/Warning at full intensity while ghosting Class B/C.")
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(labelMuted)
             }
-
+            .pickerStyle(.segmented)
             Divider().overlay(Color.white.opacity(0.10))
-
-            detailToggleRow(
-                title: "Prohibited / Restricted / Warning",
-                subtitle: "P-56, R-areas & offshore warning volumes",
-                isOn: $layers.prohibitedRestrictedWarning
-            )
-            detailToggleRow(
-                title: "MOA & Alert Areas",
-                subtitle: "Military Operations & high-volume training",
-                isOn: $layers.moaAndAlert
-            )
-            detailToggleRow(
-                title: "700 ft Class E5 Transition",
-                subtitle: "Rural magenta vignette shelves (off by default)",
-                isOn: $layers.classE5Transition
-            )
-            detailToggleRow(
-                title: "Class G Uncontrolled",
-                subtitle: "Surface uncontrolled airspace (off by default)",
-                isOn: $layers.classG
-            )
-            stubToggleRow(
-                title: "Dynamic Altitude Cap Filter",
-                detail: "Hide shelves > 3,000 ft above ownship",
-                isOn: $layers.airspaceAltitudeCapStub
-            )
+            detailToggleRow(title: "Prohibited / Restricted / Warning", subtitle: "Exempt from Altitude Cap", isOn: $layers.prohibitedRestrictedWarning)
+            detailToggleRow(title: "MOA & Alert Areas", subtitle: "Military training volumes", isOn: $layers.moaAndAlert)
+            detailToggleRow(title: "700 ft Class E5 Transition", subtitle: "Magenta vignette shelves", isOn: $layers.classE5Transition)
+            detailToggleRow(title: "Class G Uncontrolled", subtitle: "Surface uncontrolled airspace", isOn: $layers.classG)
         }
     }
 
     private var weatherSubmenu: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Planned FIS-B (978 UAT) & AviationWeather.gov overlays share this unified layer pipeline:")
+            Text("Unified Airmass store (`\(controller.airmassSummary.primarySource)` · \(controller.airmassSummary.productCount) products):")
                 .font(.caption2)
-                .foregroundStyle(labelMuted)
-
-            stubToggleRow(
-                title: "NEXRAD Composite Radar",
-                detail: "CONUS + Regional reflectivity mosaic (5 min)",
-                isOn: $layers.nexradRadarStub
-            )
-            stubToggleRow(
-                title: "Flight Categories (METAR / TAF)",
-                detail: "VFR / MVFR / IFR / LIFR airport color rings",
-                isOn: $layers.flightCategoryMetarStub
-            )
-            stubToggleRow(
-                title: "IR Color-Enhanced Satellite Clouds",
-                detail: "GOES cloud-top temperature overlay",
-                isOn: $layers.irCloudsStub
-            )
-            stubToggleRow(
-                title: "Winds & Temperatures Aloft",
-                detail: "FD/GFS wind barbs at planned cruise altitude",
-                isOn: $layers.windsAloftStub
-            )
-            stubToggleRow(
-                title: "AIRMET / SIGMET / Icing / Turbulence",
-                detail: "Active convective & G-AIRMET hazard polygons",
-                isOn: $layers.airmetSigmetStub
-            )
+                .foregroundStyle(PadTheme.label)
+            badgeToggleRow(title: "NEXRAD Composite Radar", detail: "Regional reflectivity mosaic", badge: "Planned", tint: PadTheme.caution, isOn: $layers.nexradRadarStub)
+            badgeToggleRow(title: "Flight Categories (METAR / TAF)", detail: "Station VFR/MVFR/IFR/LIFR rings", badge: controller.airmassSummary.stationReportCount > 0 ? "AWC" : "Planned", tint: controller.airmassSummary.stationReportCount > 0 ? PadTheme.active : PadTheme.caution, isOn: $layers.flightCategoryMetarStub)
+            badgeToggleRow(title: "AIRMET / SIGMET Advisories", detail: "Active icing, turbulence & convective areas", badge: controller.airmassSummary.advisoryCount > 0 ? "AWC" : "Planned", tint: controller.airmassSummary.advisoryCount > 0 ? PadTheme.active : PadTheme.caution, isOn: $layers.airmetSigmetStub)
+            badgeToggleRow(title: "IR Satellite Clouds", detail: "GOES cloud-top overlay", badge: "Planned", tint: PadTheme.caution, isOn: $layers.irCloudsStub)
+            badgeToggleRow(title: "Winds & Temps Aloft", detail: "Wind barbs at cruise altitude", badge: "Planned", tint: PadTheme.caution, isOn: $layers.windsAloftStub)
         }
     }
 
     private var terrainSafetySubmenu: some View {
         VStack(alignment: .leading, spacing: 10) {
-            detailToggleRow(
-                title: "3D DEM Terrain Relief",
-                subtitle: "Global Terrarium elevation mesh (on by default)",
-                isOn: $layers.terrain3D
-            )
-            VStack(alignment: .leading, spacing: 6) {
-                Text("SVS TERRAIN SHADING")
-                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(labelMuted)
-                Picker("SVS Terrain", selection: $layers.svsTerrainMode) {
-                    ForEach(SvsTerrainColorMode.allCases) { mode in
+            detailToggleRow(title: "3D DEM Terrain Relief", subtitle: "Global Terrarium elevation mesh", isOn: $layers.terrain3D)
+            Picker("SVS Terrain", selection: $layers.svsTerrainMode) {
+                ForEach(SvsTerrainColorMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            detailToggleRow(title: "3D SVS Extruded Buildings", subtitle: "Skyline & airport structures", isOn: $layers.svsBuildings3D)
+            detailToggleRow(title: "Day / Night Solar Terminator", subtitle: "Dim night hemisphere on charts", isOn: $layers.solarTerminator)
+            Divider().overlay(Color.white.opacity(0.10))
+            badgeToggleRow(title: "DOF Obstacles (>200 ft AGL)", detail: "FAA Digital Obstacle File towers", badge: "Planned", tint: PadTheme.caution, isOn: $layers.dofObstaclesStub)
+            badgeToggleRow(title: "Terrain-Aware Glide Advisor", detail: "Best-glide reach footprint ring", badge: "Planned", tint: PadTheme.caution, isOn: $layers.glideAdvisorStub)
+        }
+    }
+
+    private var aeronauticalSubmenu: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            detailToggleRow(title: "Aeronautical Points", subtitle: "Airports · NAVAIDs · Fixes", isOn: $layers.aeroNavOverlay)
+            if layers.aeroNavOverlay {
+                detailToggleRow(title: "Airport Vector Icons", subtitle: "Towered / Non-Twr runway axis", isOn: $layers.showAirportSymbols)
+                detailToggleRow(title: "VORTAC / VOR / NDB", subtitle: "Navaid roses & beacons", isOn: $layers.showNavaidSymbols)
+                detailToggleRow(title: "RNAV & Reporting Fixes", subtitle: "Dynamic at z >= 9", isOn: $layers.showWaypointSymbols)
+                Picker("Enroute Airways", selection: $layers.airwaysMode) {
+                    ForEach(PadAirwaysMode.allCases) { mode in
                         Text(mode.rawValue).tag(mode)
                     }
                 }
                 .pickerStyle(.segmented)
-                Text("Default SVS renders hypsometric elevation relief + TAWS bands (-1,000 ft amber / -100 ft red) instead of paper sectionals.")
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(labelMuted)
-            }
-            detailToggleRow(
-                title: "3D SVS Extruded Buildings",
-                subtitle: "Tiered skyline (>=100 ft) & airport / mid-rise",
-                isOn: $layers.svsBuildings3D
-            )
-            detailToggleRow(
-                title: "Day / Night Solar Terminator",
-                subtitle: "Dim night hemisphere on aeronautical charts",
-                isOn: $layers.solarTerminator
-            )
-
-            Divider().overlay(Color.white.opacity(0.10))
-
-            stubToggleRow(
-                title: "Live FAA SWIM Active TFRs",
-                detail: "Real-time NOTAM / stadium / VIP polygons",
-                isOn: $layers.liveSwimTfrStub
-            )
-            stubToggleRow(
-                title: "FAA DOF Obstacles (>200 ft AGL)",
-                detail: "Lighted/unlighted towers & wind turbines",
-                isOn: $layers.dofObstaclesStub
-            )
-            stubToggleRow(
-                title: "Terrain-Aware Glide Advisor Ring",
-                detail: "Best-glide reach footprint given wind & DEM",
-                isOn: $layers.glideAdvisorStub
-            )
-        }
-    }
-
-    private var trafficRunwaysSubmenu: some View {
-        let navValidity = controller.dataPackStore.validity(for: .faaNasrWaypoints)
-        let navSubtitle = navValidity.isValidForUse
-            ? "AIRAC \(navValidity.activePack?.airacCode ?? "") · Tap Any Icon for Details"
-            : "\(navValidity.badgeText) — Suppressed"
-        return VStack(alignment: .leading, spacing: 10) {
-            detailToggleRow(
-                title: "Aeronautical Points (Airports · NAVAIDs · Fixes)",
-                subtitle: navSubtitle,
-                isOn: $layers.aeroNavOverlay
-            )
-            if layers.aeroNavOverlay {
-                detailToggleRow(
-                    title: "Airport Vector Icons (Towered / Non-Twr / Rwy Axis)",
-                    subtitle: "FAA Blue / Magenta circles + oriented runway slot",
-                    isOn: $layers.showAirportSymbols
-                )
-                detailToggleRow(
-                    title: "VORTAC / VOR-DME / VOR / NDB Navaids",
-                    subtitle: "FAA CUG VHF blue roses & LF/MF brown dotted beacons",
-                    isOn: $layers.showNavaidSymbols
-                )
-                detailToggleRow(
-                    title: "RNAV Stars & VFR / IFR Reporting Fixes",
-                    subtitle: "Shown dynamically at enroute & terminal zoom (z >= 9)",
-                    isOn: $layers.showWaypointSymbols
-                )
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Enroute Airways (Victor / T / Jet / Q)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(PadTheme.value)
-                    Picker("Enroute Airways", selection: $layers.airwaysMode) {
-                        ForEach(PadAirwaysMode.allCases) { mode in
-                            Text(mode.rawValue).tag(mode)
-                        }
+                Picker("Symbol & Text Size", selection: $layers.symbolScalePreset) {
+                    ForEach(PadSymbolScalePreset.allCases) { preset in
+                        Text(preset.rawValue).tag(preset)
                     }
-                    .pickerStyle(.segmented)
                 }
-                .padding(.top, 2)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Symbol & Text Size")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(PadTheme.value)
-                    Picker("Symbol & Text Size", selection: $layers.symbolScalePreset) {
-                        ForEach(PadSymbolScalePreset.allCases) { preset in
-                            Text(preset.rawValue).tag(preset)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                }
-                .padding(.top, 2)
+                .pickerStyle(.segmented)
             }
             Divider().overlay(Color.white.opacity(0.10))
-            detailToggleRow(
-                title: "Master Runways & Route Overlay",
-                subtitle: "Show surveyed thresholds & active flight plan",
-                isOn: $layers.runwaysAndRoute
-            )
-            detailToggleRow(
-                title: "Airport Runways & Approach Feathers",
-                subtitle: "Highlight destination threshold & centerlines",
-                isOn: $layers.airportRunways
-            )
-            detailToggleRow(
-                title: "Flight Plan Legs & Waypoint Labels",
-                subtitle: "Magenta active leg + clean ForeFlight identifiers",
-                isOn: $layers.fplRouteOverlay
-            )
-            detailToggleRow(
-                title: "ADS-B / TIS-B Traffic Targets",
-                subtitle: "Garmin Panel · GDL-90 · Internet ADS-B (2D & 3D)",
-                isOn: $layers.adsbTraffic
-            )
-            detailToggleRow(
-                title: "Internet ADS-B Feed",
-                subtitle: controller.internetAdsbEnabled
-                    ? "\(controller.internetAdsbStatus) · \(controller.panelStatus.internetAdsbTracks) live"
-                    : "Community readsb (adsb.lol / adsb.fi)",
-                isOn: Binding(
-                    get: { controller.internetAdsbEnabled },
-                    set: { controller.setInternetAdsbEnabled($0, persist: true) }
-                )
-            )
             detailToggleRow(
                 title: "Omit Ownship ADS-B Shadow",
                 subtitle: controller.panelStatus.ownshipBadgeText,
@@ -767,11 +853,6 @@ private struct PadLayersPanelCard: View {
                     get: { controller.omitOwnshipAdsb },
                     set: { controller.setOwnshipAdsbFilter(omit: $0) }
                 )
-            )
-            detailToggleRow(
-                title: "Hide Distant / Ground Traffic",
-                subtitle: "Filter targets > ±3,500 ft or on taxiways",
-                isOn: $layers.hideDistantTrafficStub
             )
         }
     }
@@ -781,11 +862,13 @@ private struct PadLayersPanelCard: View {
             Label("\(controller.primaryBody.rawValue) Reference Active", systemImage: controller.primaryBody.symbolName)
                 .font(.caption.weight(.bold))
                 .foregroundStyle(PadTheme.caution)
-            Text("Earth-specific FAA charts, NASR airspace, WMM2025 geomagnetic variation, and 1090ES ADS-B layers are suppressed on \(controller.primaryBody.rawValue) (\(controller.primaryBody.figureSummary)). Ephemeris starfield, selenographic/areographic graticules, and planetary SITE waypoints remain active.")
+            Text("Earth-specific FAA charts, NASR airspace, WMM2025 geomagnetic variation, and 1090ES ADS-B layers are suppressed on \(controller.primaryBody.rawValue).")
                 .font(.caption2)
                 .foregroundStyle(PadTheme.label)
         }
     }
+
+    // MARK: - Helpers
 
     private var activeScaleDescription: (text: String, tint: Color) {
         let authority: AeroDataAuthority? = switch layers.aeroChart {
@@ -799,21 +882,18 @@ private struct PadLayersPanelCard: View {
             case .valid:
                 break
             case .expiredInvalid:
-                return (String(format: "z%.1f · EXPIRED INVALID", effectiveZoom), PadTheme.warning)
+                return (String(format: "z%.1f · EXPIRED", effectiveZoom), PadTheme.warning)
             case .notYetEffective:
-                return (String(format: "z%.1f · NOT YET EFFECTIVE", effectiveZoom), PadTheme.caution)
+                return (String(format: "z%.1f · PENDING", effectiveZoom), PadTheme.caution)
             case .notDownloaded:
-                return (String(format: "z%.1f · NOT DOWNLOADED", effectiveZoom), PadTheme.caution)
+                return (String(format: "z%.1f · DL REQ", effectiveZoom), PadTheme.caution)
             }
         }
         switch layers.aeroChart {
         case .none:
             return (String(format: "z%.1f · %@", effectiveZoom, layers.baseSurface.rawValue.uppercased()), PadTheme.label)
         case .usVfr:
-            let label = effectiveZoom >= 9.6
-                ? String(format: "z%.1f · 1:250k TAC", effectiveZoom)
-                : String(format: "z%.1f · 1:500k SEC", effectiveZoom)
-            return (label, PadTheme.label)
+            return (String(format: "z%.1f · %@", effectiveZoom, effectiveZoom >= 9.6 ? "TAC" : "SEC"), PadTheme.label)
         case .ifrLow:
             return (String(format: "z%.1f · IFR LOW", effectiveZoom), PadTheme.label)
         case .ifrHigh:
@@ -825,34 +905,26 @@ private struct PadLayersPanelCard: View {
         let store = controller.dataPackStore
         let val: AeroPackValidity
         switch chart {
-        case .none:
-            return nil
-        case .usVfr:
-            val = store.validity(for: .faaVfrSectional)
-        case .ifrLow:
-            val = store.validity(for: .faaIfrLow)
-        case .ifrHigh:
-            val = store.validity(for: .faaIfrHigh)
+        case .none: return nil
+        case .usVfr: val = store.validity(for: .faaVfrSectional)
+        case .ifrLow: val = store.validity(for: .faaIfrLow)
+        case .ifrHigh: val = store.validity(for: .faaIfrHigh)
         }
         switch val {
-        case .valid(let pack, _, _):
-            return (pack.airacCode, PadTheme.active)
-        case .expiredInvalid:
-            return ("INVALID", PadTheme.warning)
-        case .notYetEffective:
-            return ("PENDING", PadTheme.caution)
-        case .notDownloaded:
-            return ("DL REQ", PadTheme.caution)
+        case .valid(let pack, _, _): return (pack.airacCode, PadTheme.active)
+        case .expiredInvalid: return ("INVALID", PadTheme.warning)
+        case .notYetEffective: return ("PENDING", PadTheme.caution)
+        case .notDownloaded: return ("DL", PadTheme.caution)
         }
     }
 
-    private var stubPill: some View {
-        Text("STUB")
+    private func badgePill(text: String, tint: Color) -> some View {
+        Text(text)
             .font(.system(size: 8, weight: .heavy, design: .monospaced))
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 4.5)
             .padding(.vertical, 1)
-            .background(PadTheme.caution.opacity(0.20), in: Capsule())
-            .foregroundStyle(PadTheme.caution)
+            .background(tint.opacity(0.18), in: Capsule())
+            .foregroundStyle(tint)
     }
 
     private func detailToggleRow(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
@@ -863,33 +935,33 @@ private struct PadLayersPanelCard: View {
                     .foregroundStyle(PadTheme.value)
                 Text(subtitle)
                     .font(.system(size: 9.5))
-                    .foregroundStyle(labelMuted)
+                    .foregroundStyle(PadTheme.label)
             }
         }
         .toggleStyle(.switch)
-        .tint(PadTheme.commanded)
+        .tint(PadTheme.accent)
         .controlSize(.mini)
     }
 
-    private func stubToggleRow(title: String, detail: String, isOn: Binding<Bool>) -> some View {
+    private func badgeToggleRow(title: String, detail: String, badge: String, tint: Color, isOn: Binding<Bool>) -> some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
                     Text(title)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(PadTheme.value)
-                    stubPill
+                    badgePill(text: badge, tint: tint)
                 }
                 Text(detail)
                     .font(.system(size: 9.5))
-                    .foregroundStyle(labelMuted)
+                    .foregroundStyle(PadTheme.label)
             }
             Spacer()
             Toggle("", isOn: isOn)
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.mini)
-                .tint(PadTheme.caution)
+                .tint(tint)
         }
     }
 }

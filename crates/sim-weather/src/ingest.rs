@@ -10,8 +10,8 @@ pub mod notam;
 pub mod nwp;
 
 pub use awc::{
-    AwcAirmet, AwcCloudLayer, AwcHazardType, AwcMetar, AwcPirep, AwcSigmet, AwcTaf, AwcTafForecast,
-    AwcWindTemp, AwcWindTempLevel, parse_fd_wind_group, parse_raw_metar,
+    AwcAirmet, AwcCloudLayer, AwcHazardType, AwcMetar, AwcMetarSimExt, AwcPirep, AwcSigmet, AwcTaf,
+    AwcTafForecast, AwcWindTemp, AwcWindTempLevel, parse_fd_wind_group, parse_raw_metar,
 };
 pub use gateway::{WeatherFeedBundle, synthetic_mid_atlantic_gateway_bundle};
 pub use nexrad::{RadarMosaicGrid, StormCellReport};

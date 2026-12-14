@@ -75,9 +75,6 @@ struct PadBottomFplGcsBar: View {
             if summary.hasRoute, controller.primaryBody == .earth, !controller.isPreviewingTrack {
                 briefButton
             }
-            if controller.activeBriefing != nil, controller.primaryBody == .earth {
-                briefingOverlayToggle
-            }
 
             HStack(spacing: 12) {
                 telemetryItem(
@@ -159,22 +156,6 @@ struct PadBottomFplGcsBar: View {
                 .presentationDetents([.large])
         }
         .accessibilityLabel("Get Leidos briefing for this route")
-    }
-
-    /// Show / hide the briefing overlay without discarding the briefing (potato 12-14).
-    /// Only present once a briefing is loaded; long-press Brief also offers Clear.
-    private var briefingOverlayToggle: some View {
-        Button {
-            controller.setBriefingOverlayVisible(!controller.briefingOverlayVisible)
-        } label: {
-            Image(systemName: controller.briefingOverlayVisible ? "eye" : "eye.slash")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(controller.briefingOverlayVisible ? .primary : .secondary)
-                .padding(.horizontal, 2)
-                .padding(.vertical, 2)
-        }
-        .padGlassPillButtonStyle()
-        .accessibilityLabel(controller.briefingOverlayVisible ? "Hide briefing on map" : "Show briefing on map")
     }
 
     @ViewBuilder
@@ -421,7 +402,10 @@ struct PadBottomFplGcsBar: View {
         }
         if !activeTags.isEmpty {
             let shownCount = max(st.totalTracks - st.omittedOwnshipTracks, 0)
-            return "\(activeTags.joined(separator: "+")) · \(shownCount)"
+            let countBadge = (st.visibleTracks > 0 && st.visibleTracks < shownCount)
+                ? "\(st.visibleTracks)/\(shownCount)"
+                : "\(shownCount)"
+            return "\(activeTags.joined(separator: "+")) · \(countBadge)"
         }
         return controller.gcsState.receiverFamily.badgeLabel
     }

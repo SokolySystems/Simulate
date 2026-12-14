@@ -7,7 +7,11 @@ pub mod bridge;
 
 pub use bridge::{
     flightdeck_aerocred_finish_presentation, flightdeck_aerocred_inspect_credential,
-    flightdeck_aerocred_prepare_presentation,
+    flightdeck_aerocred_prepare_presentation, flightdeck_airmass_geojson,
+    flightdeck_airmass_ingest_awc_json, flightdeck_airmass_summary_json,
+    flightdeck_flight_bind_briefing, flightdeck_flight_upsert_json, flightdeck_flights_json,
+    flightdeck_flights_restore_json, flightdeck_get_layers_json, flightdeck_profile_slice_json,
+    flightdeck_set_layers_json, flightdeck_set_map_viewport,
     FlightDeckBodyInfo, FlightDeckByteBuffer, FlightDeckKmlStatus, FlightDeckMapSymbologyScale,
     FlightDeckSkyState, FlightDeckSpriteImage, flightdeck_aero_style_layers_json,
     flightdeck_byte_buffer_free, flightdeck_compute_map_symbology_scale,

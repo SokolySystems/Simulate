@@ -4,6 +4,7 @@
 
 mod dedup;
 pub mod ownship_icao;
+pub mod phase;
 mod projection;
 
 use crate::connext::nmea::ConnextTrafficTarget;
@@ -16,6 +17,9 @@ use indicate_instrument_hud::TargetPicture;
 use ownship_icao::{
     accumulate_counts, build_participant_observation, is_ownship_track, tuned_engine_config,
     us_n_number_to_icao24,
+};
+pub use phase::{
+    OwnshipFlightPhase, RunwayEnvelope, TrafficContext, TrafficDisplayTier, TrafficFilterMode,
 };
 use projection::{
     build_connext_velocity, build_display_target, build_hud_and_display_lists,
@@ -79,6 +83,10 @@ pub struct SurveillanceSourceCounts {
     pub deduped_ghost_tracks: u32,
     /// Displayed tracks corroborated simultaneously by `>= 2` independent live sources (`PNL+GDL+NET`).
     pub multi_source_tracks: u32,
+    /// Subset of displayed tracks visible under the active [`TrafficFilterMode`].
+    pub visible_tracks: u32,
+    /// Classified ownship operational flight phase at snapshot time.
+    pub ownship_phase: OwnshipFlightPhase,
 }
 
 /// 2D & 3D fused traffic contact with WGS-84 coordinates, ENU relative kinematics, and CPA threat.
@@ -128,6 +136,12 @@ pub struct TrafficDisplayTarget {
     pub source_mask: u8,
     /// Whether this track matched ownship's ADS-B identity (`true` when `omit_ownship_adsb == false`).
     pub ownship_shadow: bool,
+    /// Tactical display tier computed against ownship phase & destination runway.
+    pub display_tier: TrafficDisplayTier,
+    /// Whether this target passes the active [`TrafficFilterMode`] gate.
+    pub visible_in_filter: bool,
+    /// Formatted altitude tag (`"+12↑"`, `"FL340"`, or `"GND"`).
+    pub altitude_tag: String,
 }
 
 /// Multi-source coordinator wrapping [`SurveillanceEngine`] across Panel, GDL-90, Internet, and Sim feeds.
@@ -361,7 +375,7 @@ impl TrafficCoordinator {
     }
 
     /// Advances track aging, projects 2D/3D display targets, deduplicates cross-source ghost tracks,
-    /// and builds the conformal HUD [`TargetPicture`] on `WGS-84` Earth.
+    /// and builds the conformal HUD [`TargetPicture`] on `WGS-84` Earth using default phase context.
     #[must_use]
     pub fn snapshot(
         &mut self,
@@ -372,6 +386,33 @@ impl TrafficCoordinator {
         designated_track_id: Option<u64>,
         now_ms: u64,
     ) -> (Vec<TrafficDisplayTarget>, TargetPicture) {
+        self.snapshot_with_context(
+            ownship,
+            extra_identities,
+            fallback_earth_anchor,
+            planet,
+            designated_track_id,
+            None,
+            &TrafficContext::default(),
+            now_ms,
+        )
+    }
+
+    /// Advances track aging, classifies ownship operational phase and per-target display tiers,
+    /// and returns projected display targets + HUD [`TargetPicture`].
+    #[allow(clippy::too_many_arguments)]
+    #[must_use]
+    pub fn snapshot_with_context(
+        &mut self,
+        ownship: &OwnshipState,
+        extra_identities: &[OwnshipIdentity],
+        fallback_earth_anchor: Option<(f64, f64, f64)>,
+        planet: &PlanetaryReference,
+        designated_track_id: Option<u64>,
+        agl_ft: Option<f64>,
+        ctx: &TrafficContext,
+        now_ms: u64,
+    ) -> (Vec<TrafficDisplayTarget>, TargetPicture) {
         if !planet.is_earth_wgs84() {
             self.last_counts = SurveillanceSourceCounts::default();
             return (Vec::new(), TargetPicture::default());
@@ -379,12 +420,14 @@ impl TrafficCoordinator {
         let now_us = now_ms.saturating_mul(1_000);
         let _adv = self.engine.advance_time(now_us, |_| {});
         self.source_ledger.prune(now_us);
-
         let all_ids = self.prepare_ownship_sync(ownship, extra_identities);
         let (own_world, own_vel_ned, has_live_own_gnss) =
             build_ownship_reference(ownship, fallback_earth_anchor, planet);
-
-        let mut counts = SurveillanceSourceCounts::default();
+        let own_phase = phase::classify_ownship_phase(ownship, agl_ft, ctx.destination_runway.as_ref());
+        let mut counts = SurveillanceSourceCounts {
+            ownship_phase: own_phase,
+            ..SurveillanceSourceCounts::default()
+        };
         let raw_candidates = self.collect_projected_candidates(
             &own_world,
             &all_ids,
@@ -392,14 +435,11 @@ impl TrafficCoordinator {
             now_us,
             &mut counts,
         );
-        let survivors =
+        let mut survivors =
             deduplicate_candidates(raw_candidates, &mut self.source_ledger, now_us, &mut counts);
-        let (display_targets, picture) = build_hud_and_display_lists(
-            survivors,
-            &own_vel_ned,
-            has_live_own_gnss,
-            designated_track_id,
-        );
+        counts.visible_tracks = projection::apply_phase_tiering(&mut survivors, own_phase, ctx);
+        let (display_targets, picture) =
+            build_hud_and_display_lists(survivors, &own_vel_ned, has_live_own_gnss, designated_track_id);
         self.last_counts = counts;
         (display_targets, picture)
     }
@@ -413,11 +453,7 @@ impl TrafficCoordinator {
         if let Some(own_id) = &ownship.identity {
             all_ids.push(own_id.clone());
         }
-        if self.omit_ownship_adsb {
-            self.sync_ownship_identities(&all_ids);
-        } else {
-            self.sync_ownship_identities(&[]);
-        }
+        self.sync_ownship_identities(if self.omit_ownship_adsb { &all_ids } else { &[] });
         all_ids
     }
 
@@ -450,11 +486,8 @@ impl TrafficCoordinator {
             let target = build_display_target(track, &rel, is_shadow, mask, alert);
             out.push(ProjectedCandidate {
                 has_explicit_callsign: track.callsign.is_some(),
-                has_altitude: track.pressure_altitude_ft.is_some()
-                    || track.geometric_altitude_ft.is_some(),
-                has_velocity: track
-                    .velocity
-                    .is_some_and(|v| v.value.ground_speed_kt.is_some()),
+                has_altitude: track.pressure_altitude_ft.is_some() || track.geometric_altitude_ft.is_some(),
+                has_velocity: track.velocity.is_some_and(|v| v.value.ground_speed_kt.is_some()),
                 snapshot: track.clone(),
                 target,
             });

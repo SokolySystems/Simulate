@@ -2,21 +2,25 @@
 //! scene feeder, and compact binary wire codecs (`FDKF` / `FDKG`).
 
 pub mod blend;
+pub mod flight;
 pub mod fusion;
 pub mod instruments;
 pub mod kml;
+pub mod layers;
+pub mod profile;
 pub mod session;
 pub mod wire;
 
 pub use flightdeck_link::{
-    ActiveRoute, ConnextBatch, ConnextEvent, ConnextIngestor, FEET_TO_METRES, FPM_TO_MPS,
-    FlightDeckError, Gdl90AhrsReport, Gdl90Decoder, Gdl90Message, Gdl90ParticipantReport,
-    INTERNET_ADSB_SOURCE_ID, KNOTS_TO_MPS, OwnshipIdentity, OwnshipState, PlanetaryBodyId,
-    PlanetaryReference, RouteWaypoint, SOURCE_MASK_GDL90, SOURCE_MASK_INTERNET, SOURCE_MASK_PANEL,
+    ActiveRoute, AirmassCoordinator, AirmassSummary, ConnextBatch, ConnextEvent, ConnextIngestor,
+    FEET_TO_METRES, FPM_TO_MPS, FlightDeckError, Gdl90AhrsReport, Gdl90Decoder, Gdl90Message,
+    Gdl90ParticipantReport, INTERNET_ADSB_SOURCE_ID, KNOTS_TO_MPS, OwnshipFlightPhase,
+    OwnshipIdentity, OwnshipState, PlanetaryBodyId, PlanetaryReference, RouteWaypoint,
+    RunwayEnvelope, SOURCE_MASK_GDL90, SOURCE_MASK_INTERNET, SOURCE_MASK_PANEL,
     SOURCE_MASK_REPLAY_SIM, STAR_PACKED_STRIDE_F32, SkyEvaluator, SkySnapshot,
-    SurveillanceSourceCounts, TelemetryClock, TelemetryGroup, TrafficCoordinator,
-    TrafficDisplayTarget, TrafficThreat, XPLANE_FOREFLIGHT_UDP_PORT,
-    parse_internet_adsb_observations,
+    SurveillanceSourceCounts, TelemetryClock, TelemetryGroup, TrafficContext, TrafficCoordinator,
+    TrafficDisplayTarget, TrafficDisplayTier, TrafficFilterMode, TrafficThreat,
+    XPLANE_FOREFLIGHT_UDP_PORT, parse_internet_adsb_observations,
 };
 pub use flightdeck_link::{
     connext, error, gdl90, internet_adsb, panel_bridge, panel_discovery, planet, telemetry,
@@ -44,6 +48,9 @@ pub use instruments::{
     PANEL_FRAME_DIMS, VerifiedGlyph, VerifiedGlyphPack, build_aircraft_state,
     build_aircraft_state_with_approach, verified_glyph_pack,
 };
+pub use flight::{FlightRecord, FlightStatus, FlightStore};
+pub use layers::LayerConfiguration;
+pub use profile::{ProfileHazardSpan, ProfileSlice, evaluate_profile_slice};
 pub use kml::{KmlFlightTrack, KmlReplayStatus, KmlTrackPoint};
 pub use session::{FlightDeckFrameSnapshot, FlightDeckSession, TelemetrySourceMode};
 pub use wire::{

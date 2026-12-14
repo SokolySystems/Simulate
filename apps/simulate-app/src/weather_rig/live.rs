@@ -7,7 +7,7 @@ use std::sync::{
 };
 
 use sim_geo::Geodetic;
-use sim_weather::{AwcMetar, WeatherWorld};
+use sim_weather::{AwcMetar, AwcMetarSimExt, WeatherWorld};
 
 use super::WeatherRig;
 

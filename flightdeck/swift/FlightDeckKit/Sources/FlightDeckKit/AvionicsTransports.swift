@@ -390,15 +390,47 @@ public enum InternetAdsbProvider: String, CaseIterable, Sendable {
     }
 }
 
-/// Community / Internet ADS-B poller (`adsb.lol` primary + `opendata.adsb.fi` fallback) feeding
-/// `world-surveillance` (`DeliveryPath::NetworkProvider`) at a polite `3.5 s` cadence.
+/// Configurable network ADS-B feed endpoint supporting public aggregators (`adsb.lol`, `adsb.fi`)
+/// or an optional self-hosted Sokoly readsb Relay URL (`UserDefaults`-backed).
+public struct NetworkFeedEndpoint: Equatable, Sendable {
+    public var relayBaseURL: String?
+
+    public init(relayBaseURL: String? = nil) {
+        let trimmed = relayBaseURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.relayBaseURL = trimmed.isEmpty ? nil : trimmed
+    }
+
+    public func url(latitudeDeg: Double, longitudeDeg: Double, radiusNm: Int) -> URL? {
+        guard let base = relayBaseURL?.trimmingCharacters(in: CharacterSet(charactersIn: "/")),
+              !base.isEmpty else {
+            return nil
+        }
+        let clampedLat = min(max(latitudeDeg, -89.9), 89.9)
+        let clampedLon = min(max(longitudeDeg, -180.0), 180.0)
+        let clampedRadius = min(max(radiusNm, 15), 250)
+        let latStr = String(format: "%.4f", clampedLat)
+        let lonStr = String(format: "%.4f", clampedLon)
+        return URL(string: "\(base)/v2/lat/\(latStr)/lon/\(lonStr)/dist/\(clampedRadius)")
+    }
+}
+
+/// Dual-Zone Internet ADS-B poller (`Zone A`: Ownship 40 NM tactical bubble + `Zone B`: debounced
+/// map-viewport bubble at `zoom`-scaled radius) feeding `world-surveillance` (`NetworkProvider`).
 public final class InternetAdsbPoller: @unchecked Sendable {
     private let session: URLSession
     private var pollTask: Task<Void, Never>?
+    private var viewportDebounceTask: Task<Void, Never>?
     private let lock = NSLock()
     private var centerLatDeg: Double = 40.6925
     private var centerLonDeg: Double = -74.1687
-    private var radiusNm: Int = 60
+    private var radiusNm: Int = 40
+    private var ownshipLatDeg: Double?
+    private var ownshipLonDeg: Double?
+    private var viewportLatDeg: Double = 40.6925
+    private var viewportLonDeg: Double = -74.1687
+    private var viewportRadiusNm: Int = 60
+    private var lastViewportFetchTime: Date = .distantPast
+    private var endpoint: NetworkFeedEndpoint = NetworkFeedEndpoint()
     private var useFallbackProvider: Bool = false
     private var consecutivePrimaryFailures: Int = 0
     private let onStatus: @Sendable (String) -> Void
@@ -427,6 +459,20 @@ public final class InternetAdsbPoller: @unchecked Sendable {
         return (obj["ac"] is [Any]) || (obj["aircraft"] is [Any])
     }
 
+    /// Computes a zoom-scaled Internet ADS-B query radius in nautical miles.
+    public static func radiusNm(forZoom zoom: Double) -> Int {
+        if zoom <= 7.0 { return 120 }
+        if zoom <= 9.0 { return 60 }
+        if zoom <= 11.0 { return 30 }
+        return 15
+    }
+
+    public func setRelayBaseURL(_ urlString: String?) {
+        lock.lock()
+        endpoint = NetworkFeedEndpoint(relayBaseURL: urlString)
+        lock.unlock()
+    }
+
     public func updateQueryCenter(latitudeDeg: Double, longitudeDeg: Double, radiusNm: Int) {
         guard latitudeDeg.isFinite, longitudeDeg.isFinite else { return }
         lock.lock()
@@ -436,13 +482,60 @@ public final class InternetAdsbPoller: @unchecked Sendable {
         lock.unlock()
     }
 
+    /// Updates Zone A (ownship tactical bubble, `40 NM` when GNSS is live).
+    public func updateOwnshipCenter(latitudeDeg: Double?, longitudeDeg: Double?, radiusNm: Int = 40) {
+        lock.lock()
+        if let lat = latitudeDeg, let lon = longitudeDeg, lat.isFinite, lon.isFinite {
+            ownshipLatDeg = min(max(lat, -89.9), 89.9)
+            ownshipLonDeg = min(max(lon, -180.0), 180.0)
+            self.centerLatDeg = ownshipLatDeg ?? self.centerLatDeg
+            self.centerLonDeg = ownshipLonDeg ?? self.centerLonDeg
+            self.radiusNm = min(max(radiusNm, 15), 250)
+        } else {
+            ownshipLatDeg = nil
+            ownshipLonDeg = nil
+        }
+        lock.unlock()
+    }
+
+    /// Updates Zone B (map viewport bubble), debounced ~600 ms on pan/zoom settle when panning >20 NM
+    /// away from ownship or when awaiting a GNSS fix.
+    public func updateViewport(latitudeDeg: Double, longitudeDeg: Double, zoom: Double, isActive: Bool) {
+        guard latitudeDeg.isFinite, longitudeDeg.isFinite else { return }
+        let clampedLat = min(max(latitudeDeg, -89.9), 89.9)
+        let clampedLon = min(max(longitudeDeg, -180.0), 180.0)
+        let rNm = Self.radiusNm(forZoom: zoom)
+        lock.lock()
+        viewportLatDeg = clampedLat
+        viewportLonDeg = clampedLon
+        viewportRadiusNm = rNm
+        let hasOwn = (ownshipLatDeg != nil && ownshipLonDeg != nil)
+        let distFromOwnNm = hasOwn
+            ? Self.approxDistanceNm(lat1: ownshipLatDeg ?? clampedLat, lon1: ownshipLonDeg ?? clampedLon, lat2: clampedLat, lon2: clampedLon)
+            : Double.infinity
+        if !hasOwn {
+            centerLatDeg = clampedLat
+            centerLonDeg = clampedLon
+            radiusNm = rNm
+        }
+        viewportDebounceTask?.cancel()
+        if isActive && (!hasOwn || distFromOwnNm > 20.0) {
+            viewportDebounceTask = Task.detached(priority: .utility) { [weak self] in
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                guard let self, !Task.isCancelled else { return }
+                await self.fetchViewportOnceIfRateAllows()
+            }
+        }
+        lock.unlock()
+    }
+
     public func start() {
         stop()
         pollTask = Task.detached(priority: .utility) { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
                 await self.fetchOnce()
-                try? await Task.sleep(nanoseconds: 3_500_000_000)
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
             }
         }
     }
@@ -450,12 +543,28 @@ public final class InternetAdsbPoller: @unchecked Sendable {
     public func stop() {
         pollTask?.cancel()
         pollTask = nil
+        viewportDebounceTask?.cancel()
+        viewportDebounceTask = nil
     }
 
-    private func snapshotQuery() -> (lat: Double, lon: Double, radius: Int, fallback: Bool) {
+    private static func approxDistanceNm(lat1: Double, lon1: Double, lat2: Double, lon2: Double) -> Double {
+        let p1 = lat1 * .pi / 180.0
+        let p2 = lat2 * .pi / 180.0
+        let dp = p2 - p1
+        let dl = (lon2 - lon1) * .pi / 180.0
+        let a = sin(dp * 0.5) * sin(dp * 0.5) + cos(p1) * cos(p2) * sin(dl * 0.5) * sin(dl * 0.5)
+        return 3440.065 * 2.0 * asin(min(1.0, sqrt(a)))
+    }
+
+    private func snapshotQuery() -> (lat: Double, lon: Double, radius: Int, fallback: Bool, endpoint: NetworkFeedEndpoint, viewportDifferent: Bool, vpLat: Double, vpLon: Double, vpRadius: Int) {
         lock.lock()
         defer { lock.unlock() }
-        return (centerLatDeg, centerLonDeg, radiusNm, useFallbackProvider)
+        let vpDiff: Bool = if let oLat = ownshipLatDeg, let oLon = ownshipLonDeg {
+            Self.approxDistanceNm(lat1: oLat, lon1: oLon, lat2: viewportLatDeg, lon2: viewportLonDeg) > 20.0
+        } else {
+            false
+        }
+        return (centerLatDeg, centerLonDeg, radiusNm, useFallbackProvider, endpoint, vpDiff, viewportLatDeg, viewportLonDeg, viewportRadiusNm)
     }
 
     private func recordPrimaryOutcome(succeeded: Bool, switchedToFallback: Bool) {
@@ -472,34 +581,77 @@ public final class InternetAdsbPoller: @unchecked Sendable {
         lock.unlock()
     }
 
+    private func fetchViewportOnceIfRateAllows() async {
+        let now = Date()
+        let vp: (lat: Double, lon: Double, radius: Int, endpoint: NetworkFeedEndpoint, fallback: Bool)? = lock.withLock {
+            guard now.timeIntervalSince(lastViewportFetchTime) >= 3.0 else { return nil }
+            lastViewportFetchTime = now
+            return (viewportLatDeg, viewportLonDeg, viewportRadiusNm, endpoint, useFallbackProvider)
+        }
+        guard let vp else { return }
+        _ = await performFetch(lat: vp.lat, lon: vp.lon, radius: vp.radius, endpoint: vp.endpoint, fallback: vp.fallback, tag: "Viewport")
+    }
+
     private func fetchOnce() async {
         let q = snapshotQuery()
-        let providers: [InternetAdsbProvider] = q.fallback
-            ? [.adsbFi, .adsbLol]
-            : [.adsbLol, .adsbFi]
+        await performFetch(lat: q.lat, lon: q.lon, radius: q.radius, endpoint: q.endpoint, fallback: q.fallback, tag: nil)
+        if q.viewportDifferent {
+            await fetchViewportOnceIfRateAllows()
+        }
+    }
 
+    @discardableResult
+    private func performFetch(
+        lat: Double,
+        lon: Double,
+        radius: Int,
+        endpoint: NetworkFeedEndpoint,
+        fallback: Bool,
+        tag: String?
+    ) async -> Bool {
+        if let customUrl = endpoint.url(latitudeDeg: lat, longitudeDeg: lon, radiusNm: radius),
+           await fetchUrl(customUrl, label: "Relay", radius: radius, tag: tag, isPrimaryAttempt: true, isFallbackAttempt: false) {
+            return true
+        }
+        let providers: [InternetAdsbProvider] = fallback ? [.adsbFi, .adsbLol] : [.adsbLol, .adsbFi]
         for (attemptIdx, provider) in providers.enumerated() {
-            guard let url = provider.url(latitudeDeg: q.lat, longitudeDeg: q.lon, radiusNm: q.radius) else {
-                continue
-            }
-            var req = URLRequest(url: url)
-            req.setValue("SokolyEFB/0.3", forHTTPHeaderField: "User-Agent")
-            req.setValue("application/json", forHTTPHeaderField: "Accept")
-            do {
-                let (data, resp) = try await session.data(for: req)
-                if let http = resp as? HTTPURLResponse,
-                   (200...299).contains(http.statusCode),
-                   Self.isValidReadsbPayload(data) {
-                    recordPrimaryOutcome(succeeded: attemptIdx == 0, switchedToFallback: attemptIdx == 1)
-                    onStatus("Internet ADS-B (\(provider.displayName) · \(q.radius) NM)")
-                    onJsonPayload(data)
-                    return
-                }
-            } catch {
-                continue
+            guard let url = provider.url(latitudeDeg: lat, longitudeDeg: lon, radiusNm: radius) else { continue }
+            if await fetchUrl(url, label: provider.displayName, radius: radius, tag: tag, isPrimaryAttempt: attemptIdx == 0, isFallbackAttempt: attemptIdx == 1) {
+                return true
             }
         }
         onStatus("Internet ADS-B offline / unreachable")
+        return false
+    }
+
+    private func fetchUrl(
+        _ url: URL,
+        label: String,
+        radius: Int,
+        tag: String?,
+        isPrimaryAttempt: Bool,
+        isFallbackAttempt: Bool
+    ) async -> Bool {
+        var req = URLRequest(url: url)
+        req.setValue("SokolyEFB/0.3", forHTTPHeaderField: "User-Agent")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        do {
+            let (data, resp) = try await session.data(for: req)
+            if let http = resp as? HTTPURLResponse,
+               (200...299).contains(http.statusCode),
+               Self.isValidReadsbPayload(data) {
+                if isPrimaryAttempt || isFallbackAttempt {
+                    recordPrimaryOutcome(succeeded: isPrimaryAttempt, switchedToFallback: isFallbackAttempt)
+                }
+                let suffix = tag.map { " · \($0)" } ?? ""
+                onStatus("Internet ADS-B (\(label) · \(radius) NM\(suffix))")
+                onJsonPayload(data)
+                return true
+            }
+        } catch {
+            return false
+        }
+        return false
     }
 }
 

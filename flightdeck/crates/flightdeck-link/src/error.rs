@@ -61,4 +61,10 @@ pub enum FlightDeckError {
         /// Diagnostic description.
         reason: String,
     },
+    /// Airmass meteorological ingest or encoding error.
+    #[error("airmass weather error: {reason}")]
+    Airmass {
+        /// Diagnostic description.
+        reason: String,
+    },
 }

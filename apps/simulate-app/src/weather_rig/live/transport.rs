@@ -5,7 +5,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use sim_geo::Geodetic;
-use sim_weather::AwcMetar;
+use sim_weather::{AwcMetar, AwcMetarSimExt};
 
 pub(super) type Report = Result<AwcMetar, &'static str>;
 
