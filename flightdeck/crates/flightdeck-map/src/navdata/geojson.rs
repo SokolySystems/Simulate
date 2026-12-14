@@ -132,30 +132,19 @@ fn append_feature_json(
     let north_lat_field = feat
         .beacon_north_lat_deg
         .map_or_else(String::new, |lat| format!(",\"beacon_north_lat\":{lat:.6}"));
-    let display_name_field = if matches!(
-        feat.kind,
-        super::simwpt::NavPointKind::Airport
-            | super::simwpt::NavPointKind::Heliport
-            | super::simwpt::NavPointKind::SeaplaneBase
-    ) {
-        let base_name = feat.name.split(" · ").next().unwrap_or(&feat.name).trim();
-        let up = base_name.to_ascii_uppercase();
-        if !up.is_empty() && up != feat.ident {
-            format!(",\"display_name\":\"{}\"", escape_json(&up))
-        } else {
-            String::new()
-        }
-    } else {
-        String::new()
-    };
+    let rwy_tier_field = feat
+        .rwy_tier
+        .map_or_else(String::new, |t| format!(",\"rwy_tier\":{t}"));
+    let detail_icon_field = format_detail_icon_field(feat);
+    let display_name_field = format_display_name_field(feat);
     out.push_str(&format!(
         "{{\"type\":\"Feature\",\"id\":{fid},\"properties\":{{"
     ));
     append_point_fields(out, feat);
     out.push_str(&format!(
-        ",\"icon_id\":\"aero:{icon_id}\",\"tag_id\":\"{tag_spec}\",\"tag_label\":\"{label_esc}\"{display_name_field},\
+        ",\"icon_id\":\"aero:{icon_id}\",\"tag_id\":\"{tag_spec}\",\"tag_label\":\"{label_esc}\"{display_name_field}{detail_icon_field},\
          \"map_aligned\":{},\"rwy_hdg_deg\":{hdg:.1},\"has_mag_rose\":{},\"mag_var_deg\":{mag_var_deg:.1},\
-         \"use_true_runway\":{}{north_lat_field},\"tier\":{},\"priority\":{},\
+         \"use_true_runway\":{}{rwy_tier_field}{north_lat_field},\"tier\":{},\"priority\":{},\
          \"airac_code\":\"{airac_esc}\",\"effective_date\":\"{eff_esc}\"}},\
          \"geometry\":{{\"type\":\"Point\",\"coordinates\":[{:.6},{:.6}]}}}}",
         feat.map_aligned,
@@ -166,6 +155,36 @@ fn append_feature_json(
         feat.lon_deg,
         feat.lat_deg
     ));
+}
+
+fn format_detail_icon_field(feat: &ClassifiedNavFeature) -> String {
+    feat.detail_symbol_id.as_deref().map_or_else(String::new, |sym| {
+        let escaped = escape_json(sym);
+        let detail_id = if feat.light_halo {
+            format!("{escaped}_lh")
+        } else {
+            escaped
+        };
+        format!(",\"detail_icon_id\":\"aero:{detail_id}\"")
+    })
+}
+
+fn format_display_name_field(feat: &ClassifiedNavFeature) -> String {
+    if !matches!(
+        feat.kind,
+        super::simwpt::NavPointKind::Airport
+            | super::simwpt::NavPointKind::Heliport
+            | super::simwpt::NavPointKind::SeaplaneBase
+    ) {
+        return String::new();
+    }
+    let base_name = feat.name.split(" · ").next().unwrap_or(&feat.name).trim();
+    let up = base_name.to_ascii_uppercase();
+    if !up.is_empty() && up != feat.ident {
+        format!(",\"display_name\":\"{}\"", escape_json(&up))
+    } else {
+        String::new()
+    }
 }
 
 fn append_true_runways_geojson(

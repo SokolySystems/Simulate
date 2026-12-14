@@ -670,12 +670,27 @@ enum EarthStyleBuilder {
                 onPaperChart: chartRendered,
                 scaleProfile: scaleProfile
             ))
-            out.append(contentsOf: buildAeroNavStratifiedLayers(
+            var navLayers = buildAeroNavStratifiedLayers(
                 sourceName: "aero_nav_points",
                 sourceLayer: nil,
                 onPaperChart: chartRendered,
                 scaleProfile: scaleProfile
-            ))
+            )
+            if !(config.airportSurface && config.airportRunways) {
+                navLayers = navLayers.compactMap { layer in
+                    guard let id = layer["id"] as? String else { return layer }
+                    if id == "aero-airport-detail-symbol" {
+                        return nil
+                    }
+                    if id.hasPrefix("aero-airport-pre-") || id == "aero-point-distant-fallback" {
+                        var mutable = layer
+                        mutable.removeValue(forKey: "maxzoom")
+                        return mutable
+                    }
+                    return layer
+                }
+            }
+            out.append(contentsOf: navLayers)
         }
 
         // 5b. Ownship & traffic are rendered synchronously at 60 Hz by `PadSvsTrafficOverlay`.
@@ -2293,156 +2308,94 @@ enum EarthStyleBuilder {
         let casingColor: Any = ["case", ["==", ["get", "towered"], 1], toweredInk, nonToweredInk]
 
         if suppressRedundantSurface {
-            // Render true-to-scale ground-draped fill polygons from z=7.8 upward (overlapping
-            // `distant_fallback` cleanly across z7.8..8.7 so there is zero zoom gap),
-            // with bold Sectional-grade category casing transitioning into asphalt + AC 150/5340-1M markings.
-            return [
-                [
-                    "id": "airport-runway-iac-midzoom-halo",
+            let crossoverZooms: [Double] = [8.5, 9.3, 10.0, 10.5, 11.4]
+            let detailZoom: Double = 13.4
+            var layers: [[String: Any]] = []
+
+            for (tier, crossZ) in crossoverZooms.enumerated() {
+                layers.append([
+                    "id": "airport-runway-iac-halo-t\(tier)",
                     "type": "line",
                     "source": "airport_runways",
-                    "minzoom": 7.8,
-                    "maxzoom": 13.8,
-                    "filter": ["==", ["get", "kind"], "iac_centerline"],
-                    "layout": ["line-join": "round", "line-cap": "square"],
+                    "minzoom": crossZ,
+                    "maxzoom": detailZoom,
+                    "filter": ["all", ["==", ["get", "kind"], "iac_casing"], ["==", ["get", "rwy_tier"], tier]],
+                    "layout": ["line-join": "miter", "line-cap": "butt"],
                     "paint": [
-                        "line-color": "rgba(12, 16, 22, 0.88)",
-                        "line-width": [
-                            "interpolate", ["linear"], ["zoom"],
-                            7.8, 9.6,
-                            10.5, 11.4,
-                            12.2, 9.6,
-                            13.0, 5.0,
-                            13.6, 0.0,
-                        ],
-                        "line-opacity": [
-                            "interpolate", ["linear"], ["zoom"],
-                            7.8, 0.0,
-                            8.3, 0.92,
-                            12.8, 0.92,
-                            13.6, 0.0,
-                        ],
+                        "line-color": "rgba(12, 16, 22, 0.90)",
+                        "line-width": 5.4,
+                        "line-opacity": 1.0,
                     ],
-                ],
-                [
-                    "id": "airport-runway-iac-midzoom-outline",
+                ])
+            }
+            for (tier, crossZ) in crossoverZooms.enumerated() {
+                layers.append([
+                    "id": "airport-runway-iac-casing-t\(tier)",
                     "type": "line",
                     "source": "airport_runways",
-                    "minzoom": 7.8,
-                    "maxzoom": 13.8,
-                    "filter": ["==", ["get", "kind"], "iac_centerline"],
-                    "layout": ["line-join": "round", "line-cap": "square"],
+                    "minzoom": crossZ,
+                    "maxzoom": detailZoom,
+                    "filter": ["all", ["==", ["get", "kind"], "iac_casing"], ["==", ["get", "rwy_tier"], tier]],
+                    "layout": ["line-join": "miter", "line-cap": "butt"],
                     "paint": [
                         "line-color": casingColor,
-                        "line-width": [
-                            "interpolate", ["linear"], ["zoom"],
-                            7.8, 7.4,
-                            10.5, 9.2,
-                            12.2, 7.4,
-                            13.0, 3.0,
-                            13.6, 0.0,
-                        ],
-                        "line-opacity": [
-                            "interpolate", ["linear"], ["zoom"],
-                            7.8, 0.0,
-                            8.3, onPaperChart ? 0.94 : 0.98,
-                            12.8, onPaperChart ? 0.94 : 0.98,
-                            13.6, 0.0,
-                        ],
+                        "line-width": 4.2,
+                        "line-opacity": 1.0,
                     ],
-                ],
-                [
-                    "id": "airport-runway-iac-casing",
-                    "type": "fill",
-                    "source": "airport_runways",
-                    "minzoom": 10.5,
-                    "maxzoom": 13.8,
-                    "filter": ["==", ["get", "kind"], "iac_casing"],
-                    "paint": [
-                        "fill-color": casingColor,
-                        "fill-opacity": [
-                            "interpolate", ["linear"], ["zoom"],
-                            10.5, onPaperChart ? 0.94 : 0.98,
-                            12.6, onPaperChart ? 0.94 : 0.98,
-                            13.6, 0.0,
-                        ],
-                    ],
-                ],
-                [
-                    "id": "airport-runway-iac-midzoom-inner",
+                ])
+            }
+            for (tier, crossZ) in crossoverZooms.enumerated() {
+                layers.append([
+                    "id": "airport-runway-iac-inner-t\(tier)",
                     "type": "line",
                     "source": "airport_runways",
-                    "minzoom": 7.8,
-                    "maxzoom": 12.8,
-                    "filter": ["==", ["get", "kind"], "iac_centerline"],
-                    "layout": ["line-join": "round", "line-cap": "butt"],
+                    "minzoom": crossZ,
+                    "maxzoom": detailZoom,
+                    "filter": ["all", ["==", ["get", "kind"], "iac_centerline"], ["==", ["get", "rwy_tier"], tier]],
+                    "layout": ["line-join": "miter", "line-cap": "butt"],
                     "paint": [
                         "line-color": "#f8fbff",
-                        "line-width": [
-                            "interpolate", ["linear"], ["zoom"],
-                            7.8, 2.0,
-                            10.5, 2.8,
-                            12.0, 2.4,
-                            12.6, 0.0,
-                        ],
-                        "line-opacity": [
-                            "interpolate", ["linear"], ["zoom"],
-                            7.8, 0.0,
-                            8.3, 0.98,
-                            12.0, 0.98,
-                            12.6, 0.0,
-                        ],
+                        "line-width": 1.5,
+                        "line-opacity": 1.0,
                     ],
-                ],
-                [
-                    "id": "airport-runway-iac-displaced",
+                ])
+            }
+            for (tier, crossZ) in crossoverZooms.enumerated() {
+                layers.append([
+                    "id": "airport-runway-iac-displaced-t\(tier)",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": 7.8,
-                    "filter": ["==", ["get", "kind"], "iac_displaced"],
+                    "minzoom": crossZ,
+                    "filter": ["all", ["==", ["get", "kind"], "iac_displaced"], ["==", ["get", "rwy_tier"], tier]],
                     "paint": [
-                        "fill-color": [
-                            "interpolate", ["linear"], ["zoom"],
-                            13.5, "#b8c7dc",
-                            14.5, "#333c4a",
-                        ],
-                        "fill-opacity": [
-                            "interpolate", ["linear"], ["zoom"],
-                            7.8, 0.0,
-                            8.3, 0.96,
-                        ],
+                        "fill-color": ["step", ["zoom"], "#c4d1e2", detailZoom, "#333c4a"],
+                        "fill-opacity": 1.0,
                     ],
-                ],
-                [
-                    "id": "airport-runway-iac-fill",
+                ])
+                layers.append([
+                    "id": "airport-runway-iac-fill-t\(tier)",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": 7.8,
-                    "filter": ["==", ["get", "kind"], "iac_fill"],
+                    "minzoom": crossZ,
+                    "filter": ["all", ["==", ["get", "kind"], "iac_fill"], ["==", ["get", "rwy_tier"], tier]],
                     "paint": [
-                        "fill-color": [
-                            "interpolate", ["linear"], ["zoom"],
-                            13.5, "#f8fbff",
-                            14.5, "#262c36",
-                        ],
-                        "fill-opacity": [
-                            "interpolate", ["linear"], ["zoom"],
-                            7.8, 0.0,
-                            8.3, 0.98,
-                        ],
+                        "fill-color": ["step", ["zoom"], "#f8fbff", detailZoom, "#262c36"],
+                        "fill-opacity": 1.0,
                     ],
-                ],
+                ])
+            }
+            layers.append(contentsOf: [
                 [
                     "id": "airport-runway-side-stripes-line",
                     "type": "line",
                     "source": "airport_runways",
-                    "minzoom": 13.4,
+                    "minzoom": detailZoom,
                     "filter": ["==", ["get", "kind"], "rwy_side_stripe_line"],
                     "layout": ["line-cap": "butt"],
                     "paint": [
                         "line-color": "#f8fafc",
                         "line-width": ["interpolate", ["linear"], ["zoom"], 13.4, 0.85, 15.2, 1.35, 17.2, 2.4],
-                        "line-opacity": ["interpolate", ["linear"], ["zoom"], 13.4, 0.0, 14.2, 0.92],
+                        "line-opacity": 0.92,
                     ],
                 ],
                 [
@@ -2460,44 +2413,32 @@ enum EarthStyleBuilder {
                     "id": "airport-runway-designators",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": 13.0,
+                    "minzoom": detailZoom,
                     "filter": ["==", ["get", "kind"], "rwy_designator"],
                     "paint": [
-                        "fill-color": [
-                            "interpolate", ["linear"], ["zoom"],
-                            13.5, "#1e293b",
-                            14.3, "#f8fafc",
-                        ],
-                        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 13.0, 0.0, 13.7, 0.98],
+                        "fill-color": "#f8fafc",
+                        "fill-opacity": 0.98,
                     ],
                 ],
                 [
                     "id": "airport-runway-disp-arrows",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": 12.6,
+                    "minzoom": detailZoom,
                     "filter": ["==", ["get", "kind"], "rwy_disp_arrow"],
                     "paint": [
-                        "fill-color": [
-                            "interpolate", ["linear"], ["zoom"],
-                            13.5, "#1e293b",
-                            14.3, "#f8fafc",
-                        ],
-                        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 12.6, 0.0, 13.3, 0.98],
+                        "fill-color": "#f8fafc",
+                        "fill-opacity": 0.98,
                     ],
                 ],
                 [
                     "id": "airport-runway-iac-threshold",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": 12.2,
+                    "minzoom": detailZoom,
                     "filter": ["==", ["get", "kind"], "iac_threshold_bar"],
                     "paint": [
-                        "fill-color": [
-                            "interpolate", ["linear"], ["zoom"],
-                            13.5, ["case", ["==", ["get", "dest"], 1], commandedCyan, "#1d4ed8"],
-                            14.3, ["case", ["==", ["get", "dest"], 1], commandedCyan, "#ffffff"],
-                        ],
+                        "fill-color": ["case", ["==", ["get", "dest"], 1], commandedCyan, "#ffffff"],
                         "fill-opacity": 0.98,
                     ],
                 ],
@@ -2516,17 +2457,13 @@ enum EarthStyleBuilder {
                     "id": "airport-runway-center-stripes-line",
                     "type": "line",
                     "source": "airport_runways",
-                    "minzoom": 12.2,
+                    "minzoom": detailZoom,
                     "filter": ["==", ["get", "kind"], "rwy_center_stripe_line"],
                     "layout": ["line-cap": "butt"],
                     "paint": [
-                        "line-color": [
-                            "interpolate", ["linear"], ["zoom"],
-                            13.4, "#334155",
-                            14.2, "#ffffff",
-                        ],
-                        "line-width": ["interpolate", ["linear"], ["zoom"], 12.2, 1.3, 14.0, 2.0, 15.5, 2.7, 17.5, 4.0],
-                        "line-opacity": ["interpolate", ["linear"], ["zoom"], 12.2, 0.0, 12.8, 0.98],
+                        "line-color": "#ffffff",
+                        "line-width": ["interpolate", ["linear"], ["zoom"], 13.4, 1.5, 14.5, 2.2, 16.0, 3.0, 17.5, 4.0],
+                        "line-opacity": 0.98,
                     ],
                 ],
                 [
@@ -2543,7 +2480,8 @@ enum EarthStyleBuilder {
                         "line-opacity": 0.45,
                     ],
                 ],
-            ]
+            ])
+            return layers
         }
 
         let stripOpacity: Any = onPaperChart

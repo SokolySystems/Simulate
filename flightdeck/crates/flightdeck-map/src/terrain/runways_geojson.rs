@@ -41,16 +41,18 @@ pub fn build_airport_runways_geojson(
             add(is_dest, rec);
         }
     }
-    let zoom = if radius_km > 120.0 {
-        9.0
-    } else if radius_km > 45.0 {
-        10.5
+    let queries: &[(f64, usize)] = if radius_km > 100.0 {
+        &[(8.0, 220), (10.5, 180)]
+    } else if radius_km > 40.0 {
+        &[(10.0, 240), (11.5, 140)]
     } else {
-        12.0
+        &[(11.8, 200)]
     };
-    for idx in db.query_globe_visible(center_lat_deg, center_lon_deg, zoom, 240) {
-        if let Some(rec) = db.get(idx) {
-            add(false, rec);
+    for &(zoom, limit) in queries {
+        for idx in db.query_globe_visible(center_lat_deg, center_lon_deg, zoom, limit) {
+            if let Some(rec) = db.get(idx) {
+                add(false, rec);
+            }
         }
     }
 

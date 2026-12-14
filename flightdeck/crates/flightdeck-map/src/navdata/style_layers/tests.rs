@@ -47,7 +47,7 @@ fn distant_fallback_shows_horizon_icons_for_true_runway_airports_only() {
         .iter()
         .find(|v| v.get("id").and_then(Value::as_str) == Some("aero-point-distant-fallback"))
         .expect("distant fallback layer");
-    assert_eq!(fallback["maxzoom"], 9.0);
+    assert_eq!(fallback["maxzoom"], 8.5);
     assert_eq!(
         fallback["metadata"]["maplibre-rs:perspective-density"],
         true
@@ -57,8 +57,45 @@ fn distant_fallback_shows_horizon_icons_for_true_runway_airports_only() {
         json!([
             "all",
             ["has", "icon_id"],
-            ["==", ["get", "use_true_runway"], true]
+            ["==", ["get", "use_true_runway"], true],
+            ["!", ["has", "rwy_tier"]]
         ])
+    );
+}
+
+#[test]
+fn pre_crossover_and_detail_airport_layers_are_mutually_exclusive_without_perspective_shift() {
+    use super::super::symbology::{RWY_CROSSOVER_ZOOMS, RWY_DETAIL_ZOOM};
+
+    let layers = build_aero_nav_symbol_style_layers(
+        "aero_nav_points",
+        None,
+        false,
+        MapSymbologyScale::default(),
+    );
+    for (idx, &cross_z) in RWY_CROSSOVER_ZOOMS.iter().enumerate() {
+        for slug in ["upright", "aligned"] {
+            let id = format!("aero-airport-pre-{slug}-t{idx}");
+            let layer = layers
+                .iter()
+                .find(|v| v.get("id").and_then(Value::as_str) == Some(&id))
+                .unwrap_or_else(|| panic!("missing {id}"));
+            assert_eq!(layer["maxzoom"], cross_z);
+            assert!(
+                layer.get("metadata").is_none(),
+                "{id} must not shift maxzoom under 3D pitch"
+            );
+        }
+    }
+    let detail = layers
+        .iter()
+        .find(|v| v.get("id").and_then(Value::as_str) == Some("aero-airport-detail-symbol"))
+        .expect("aero-airport-detail-symbol layer");
+    assert_eq!(detail["minzoom"], RWY_DETAIL_ZOOM);
+    assert_eq!(detail["layout"]["icon-image"], json!(["get", "detail_icon_id"]));
+    assert!(
+        detail.get("metadata").is_none(),
+        "detail symbol must not shift minzoom under 3D pitch"
     );
 }
 

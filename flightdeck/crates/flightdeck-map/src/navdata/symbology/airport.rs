@@ -322,5 +322,7 @@ pub(super) fn classify_airport_like(
         runways,
         use_true_runway_pattern: false,
         beacon_north_lat_deg: None,
+        rwy_tier: None,
+        detail_symbol_id: None,
     }
 }

@@ -5,7 +5,10 @@ use std::f64::consts::PI;
 
 use flightbag::{AerodromeTier, AirportDatabase, AirportRecord, VerticalDatum};
 
-use super::{AeroChartStyle, ClassifiedNavFeature, classify_record, lookup_airport};
+use super::{
+    AeroChartStyle, ClassifiedNavFeature, RWY_CROSSOVER_ZOOMS, airport_runway_crossover_tier,
+    classify_record, lookup_airport,
+};
 use crate::navdata::simwpt::{NavPointKind, NavPointRecord};
 
 struct ZoomPolicy {
@@ -110,30 +113,44 @@ fn apply_airport_scale_regime(
     zoom: f64,
     airport_db: &AirportDatabase,
 ) {
-    let icon_rwy_pt = 16.8 * icon_scale_for_zoom(zoom);
-    let cos_lat = feat.lat_deg.to_radians().cos().abs().max(0.15);
-    let meters_per_pt = (78_271.517 * cos_lat) / 2.0_f64.powf(zoom);
-    let true_rwy_pt = if feat.longest_rwy_ft > 0 {
-        (f64::from(feat.longest_rwy_ft) * 0.3048) / meters_per_pt.max(1e-3)
-    } else {
-        0.0
-    };
-
     if feat.hard_surface
         && (!feat.is_private || feat.is_military || feat.towered)
-        && true_rwy_pt >= icon_rwy_pt
         && let Some(apt) = lookup_airport(airport_db, &feat.ident)
+        && let Some(rwy_tier) = airport_runway_crossover_tier(apt)
         && let Some((min_lat, max_lat)) = hard_runway_lat_bounds(apt)
     {
-        feat.use_true_runway_pattern = true;
-        feat.map_aligned = false;
+        feat.rwy_tier = Some(rwy_tier);
+        feat.detail_symbol_id = Some(circular_detail_symbol_id(feat));
         let pad_deg = ((max_lat - min_lat) * 0.16).clamp(0.0012, 0.0045);
         feat.beacon_north_lat_deg = Some(max_lat + pad_deg);
-        return;
+        let cross_z = RWY_CROSSOVER_ZOOMS
+            .get(usize::from(rwy_tier))
+            .copied()
+            .unwrap_or(11.4);
+        feat.use_true_runway_pattern = zoom >= cross_z;
+        if feat.use_true_runway_pattern {
+            feat.map_aligned = false;
+            return;
+        }
     }
 
     if zoom < 8.5 {
         simplify_airport_for_overview(feat);
+    }
+}
+
+fn circular_detail_symbol_id(feat: &ClassifiedNavFeature) -> String {
+    if feat.is_military {
+        "apt_ov_mil".to_owned()
+    } else if feat.is_private && !feat.towered {
+        "apt_r_m".to_owned()
+    } else {
+        let color = if feat.towered { "b" } else { "m" };
+        if feat.has_fuel {
+            format!("apt_ov_{color}_f")
+        } else {
+            format!("apt_ov_{color}")
+        }
     }
 }
 
@@ -155,19 +172,6 @@ fn hard_runway_lat_bounds(apt: &AirportRecord) -> Option<(f64, f64)> {
         }));
     }
     bounds
-}
-
-fn icon_scale_for_zoom(zoom: f64) -> f64 {
-    let z = zoom.clamp(4.0, 16.0);
-    if z <= 7.0 {
-        0.82 + ((z - 4.0) / 3.0) * (0.94 - 0.82)
-    } else if z <= 10.0 {
-        0.94 + ((z - 7.0) / 3.0) * (1.05 - 0.94)
-    } else if z <= 13.0 {
-        1.05 + ((z - 10.0) / 3.0) * (1.16 - 1.05)
-    } else {
-        1.16
-    }
 }
 
 fn simplify_airport_for_overview(feat: &mut ClassifiedNavFeature) {

@@ -3080,7 +3080,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                     query = parent.controller.makeRunwaysQuery(
                         centerLatitudeDeg: refLat,
                         centerLongitudeDeg: refLon,
-                        radiusKm: isCloseZoom ? 40.0 : 120.0
+                        radiusKm: isCloseZoom ? 45.0 : 160.0
                     )
                 } else {
                     query = { emptyJson }

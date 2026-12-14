@@ -21,6 +21,9 @@ pub(crate) fn append_iac_polygon_features(
     if !has_paved {
         return;
     }
+    let Some(rwy_tier) = crate::navdata::symbology::airport_runway_crossover_tier(airport) else {
+        return;
+    };
 
     let overruns = super::runways_overruns::stopway_overrun_polygons(airport);
     if !overruns.is_empty() {
@@ -64,7 +67,7 @@ pub(crate) fn append_iac_polygon_features(
                 end_b.designator.as_str(),
             ),
             &geom,
-            (dest_flag, towered_flag),
+            (dest_flag, towered_flag, rwy_tier),
         );
     }
 }
@@ -74,7 +77,7 @@ fn append_single_runway_polygons(
     first: &mut bool,
     (code, rwy_id, desig_a, desig_b): (&str, &str, &str, &str),
     geom: &LandingRunwayGeometry,
-    (dest_flag, towered_flag): (usize, usize),
+    (dest_flag, towered_flag, rwy_tier): (usize, usize, u8),
 ) {
     let a_ecef = geodetic_to_ecef(&Geodetic::from_degrees(
         geom.pavement_start.latitude_deg,
@@ -110,7 +113,7 @@ fn append_single_runway_polygons(
         (code, rwy_id),
         (a_ecef, fwd, right),
         (len_m, width_m, fill_start, fill_end),
-        (dest_flag, towered_flag),
+        (dest_flag, towered_flag, rwy_tier),
     );
     if has_split && disp_a > 1.0 {
         append_displaced_end(
@@ -119,7 +122,7 @@ fn append_single_runway_polygons(
             (code, rwy_id, "a"),
             (a_ecef, fwd, right),
             (0.0, disp_a, disp_a, (disp_a + 3.0).min(fill_end)),
-            (half_w, dest_flag, towered_flag),
+            (half_w, dest_flag, towered_flag, rwy_tier),
         );
     }
     if has_split && disp_b > 1.0 {
@@ -134,7 +137,7 @@ fn append_single_runway_polygons(
                 (fill_end - 3.0).max(fill_start),
                 fill_end,
             ),
-            (half_w, dest_flag, towered_flag),
+            (half_w, dest_flag, towered_flag, rwy_tier),
         );
     }
     let disp_a = if has_split { disp_a } else { 0.0 };
@@ -156,47 +159,41 @@ fn append_runway_casing_and_fill(
     (code, rwy_id): (&str, &str),
     (a_ecef, fwd, right): (glam::DVec3, glam::DVec3, glam::DVec3),
     (len_m, width_m, fill_start, fill_end): (f64, f64, f64, f64),
-    (dest_flag, towered_flag): (usize, usize),
+    (dest_flag, towered_flag, rwy_tier): (usize, usize, u8),
 ) {
     let half_w = width_m * 0.5;
-    let lat_pad = (width_m * 0.12).clamp(3.5, 6.5);
-    let end_pad = (width_m * 0.08).clamp(2.5, 5.0);
-    let casing = strip_ring(
-        a_ecef,
-        fwd,
-        right,
-        -end_pad,
-        len_m + end_pad,
-        half_w + lat_pad,
-    );
-    append_ring_polygon_feature(
+    let casing = strip_ring(a_ecef, fwd, right, 0.0, len_m, half_w);
+    append_ring_polygon_feature_with_tier(
         out,
         first,
         &format!("iac_casing:{code}:{rwy_id}"),
         "iac_casing",
         dest_flag,
         towered_flag,
+        Some(rwy_tier),
         &casing,
     );
     let fill = strip_ring(a_ecef, fwd, right, fill_start, fill_end, half_w);
-    append_ring_polygon_feature(
+    append_ring_polygon_feature_with_tier(
         out,
         first,
         &format!("iac_fill:{code}:{rwy_id}"),
         "iac_fill",
         dest_flag,
         towered_flag,
+        Some(rwy_tier),
         &fill,
     );
     let start_geo = ecef_to_geodetic(a_ecef);
     let end_geo = ecef_to_geodetic(a_ecef + fwd * len_m);
-    append_line_feature(
+    append_line_feature_with_tier(
         out,
         first,
         &format!("iac_centerline:{code}:{rwy_id}"),
         "iac_centerline",
         dest_flag,
         towered_flag,
+        Some(rwy_tier),
         &[
             [
                 start_geo.lon_rad.to_degrees(),
@@ -213,26 +210,28 @@ fn append_displaced_end(
     (code, rwy_id, suffix): (&str, &str, &str),
     (origin_ecef, fwd, right): (glam::DVec3, glam::DVec3, glam::DVec3),
     (disp_s, disp_e, bar_s, bar_e): (f64, f64, f64, f64),
-    (half_w, dest_flag, towered_flag): (f64, usize, usize),
+    (half_w, dest_flag, towered_flag, rwy_tier): (f64, usize, usize, u8),
 ) {
     let disp_ring = strip_ring(origin_ecef, fwd, right, disp_s, disp_e, half_w);
-    append_ring_polygon_feature(
+    append_ring_polygon_feature_with_tier(
         out,
         first,
         &format!("iac_disp_{suffix}:{code}:{rwy_id}"),
         "iac_displaced",
         dest_flag,
         towered_flag,
+        Some(rwy_tier),
         &disp_ring,
     );
     let bar = strip_ring(origin_ecef, fwd, right, bar_s, bar_e, half_w * 0.88);
-    append_ring_polygon_feature(
+    append_ring_polygon_feature_with_tier(
         out,
         first,
         &format!("iac_thr_{suffix}:{code}:{rwy_id}"),
         "iac_threshold_bar",
         dest_flag,
         towered_flag,
+        Some(rwy_tier),
         &bar,
     );
 }
@@ -319,6 +318,29 @@ pub(crate) fn append_ring_polygon_feature(
     towered_flag: usize,
     ring: &[[f64; 2]],
 ) {
+    append_ring_polygon_feature_with_tier(
+        out,
+        first,
+        fid_key,
+        kind,
+        dest_flag,
+        towered_flag,
+        None,
+        ring,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_ring_polygon_feature_with_tier(
+    out: &mut String,
+    first: &mut bool,
+    fid_key: &str,
+    kind: &str,
+    dest_flag: usize,
+    towered_flag: usize,
+    rwy_tier: Option<u8>,
+    ring: &[[f64; 2]],
+) {
     if ring.len() < 4 {
         return;
     }
@@ -328,8 +350,9 @@ pub(crate) fn append_ring_polygon_feature(
         out.push(',');
     }
     let fid = stable_fid(fid_key);
+    let tier_prop = rwy_tier.map_or_else(String::new, |t| format!(",\"rwy_tier\":{t}"));
     out.push_str(&format!(
-        "{{\"type\":\"Feature\",\"id\":{fid},\"properties\":{{\"kind\":\"{kind}\",\"dest\":{dest_flag},\"towered\":{towered_flag}}},\"geometry\":{{\"type\":\"Polygon\",\"coordinates\":[["
+        "{{\"type\":\"Feature\",\"id\":{fid},\"properties\":{{\"kind\":\"{kind}\",\"dest\":{dest_flag},\"towered\":{towered_flag}{tier_prop}}},\"geometry\":{{\"type\":\"Polygon\",\"coordinates\":[["
     ));
     for (idx, [lon, lat]) in ring.iter().enumerate() {
         if idx > 0 {
@@ -349,6 +372,29 @@ pub(crate) fn append_line_feature(
     towered_flag: usize,
     coords: &[[f64; 2]],
 ) {
+    append_line_feature_with_tier(
+        out,
+        first,
+        fid_key,
+        kind,
+        dest_flag,
+        towered_flag,
+        None,
+        coords,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_line_feature_with_tier(
+    out: &mut String,
+    first: &mut bool,
+    fid_key: &str,
+    kind: &str,
+    dest_flag: usize,
+    towered_flag: usize,
+    rwy_tier: Option<u8>,
+    coords: &[[f64; 2]],
+) {
     if coords.len() < 2 {
         return;
     }
@@ -358,8 +404,9 @@ pub(crate) fn append_line_feature(
         out.push(',');
     }
     let fid = stable_fid(fid_key);
+    let tier_prop = rwy_tier.map_or_else(String::new, |t| format!(",\"rwy_tier\":{t}"));
     out.push_str(&format!(
-        "{{\"type\":\"Feature\",\"id\":{fid},\"properties\":{{\"kind\":\"{kind}\",\"dest\":{dest_flag},\"towered\":{towered_flag}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":["
+        "{{\"type\":\"Feature\",\"id\":{fid},\"properties\":{{\"kind\":\"{kind}\",\"dest\":{dest_flag},\"towered\":{towered_flag}{tier_prop}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":["
     ));
     for (idx, [lon, lat]) in coords.iter().enumerate() {
         if idx > 0 {
@@ -412,6 +459,16 @@ mod tests {
             assert_eq!(coords.len(), 2);
             assert!(feat["properties"]["dest"].is_u64());
             assert!(feat["properties"]["towered"].is_u64());
+            assert!(feat["properties"]["rwy_tier"].is_u64());
+        }
+        let casings: Vec<_> = features
+            .iter()
+            .filter(|f| f["properties"]["kind"] == "iac_casing")
+            .collect();
+        assert!(!casings.is_empty(), "expected iac_casing features");
+        for feat in casings {
+            assert_eq!(feat["geometry"]["type"], "Polygon");
+            assert!(feat["properties"]["rwy_tier"].is_u64());
         }
     }
 }

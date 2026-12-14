@@ -8,10 +8,47 @@ mod planetary;
 
 use airport::classify_airport_like;
 pub(crate) use airport::lookup_airport;
-use flightbag::AirportDatabase;
+use flightbag::{AirportDatabase, AirportRecord};
 pub(crate) use layout::is_legacy_vot_record;
 pub use layout::select_viewport_features;
 pub use planetary::planetary_sites;
+
+/// Monotonic MapLibre zoom thresholds at which paved airport symbols transition cleanly
+/// to IAC true-to-scale runway outlines (`0` longest -> `4` shortest).
+pub const RWY_CROSSOVER_ZOOMS: [f64; 5] = [8.5, 9.3, 10.0, 10.5, 11.4];
+
+/// Detail zoom threshold at which Sectional/TAC runway casings turn off and circular
+/// airport reference symbols reappear cleanly inside detailed airport pavement.
+pub const RWY_DETAIL_ZOOM: f64 = 13.4;
+
+/// Longest paved runway length in feet for `apt`, or `0` when unpaved/absent.
+#[must_use]
+pub fn longest_paved_runway_ft(apt: &AirportRecord) -> i32 {
+    let max_m = apt
+        .runways
+        .iter()
+        .filter(|r| !r.surface.is_unpaved())
+        .map(|r| f64::from(r.length_m))
+        .fold(0.0_f64, f64::max);
+    (max_m / 0.3048).round() as i32
+}
+
+/// Deterministic IAC crossover zoom tier (`0..=4`) shared across navdata and `airport_runways`.
+#[must_use]
+pub fn airport_runway_crossover_tier(apt: &AirportRecord) -> Option<u8> {
+    let longest_ft = longest_paved_runway_ft(apt);
+    if longest_ft < 1_000 {
+        return None;
+    }
+    let len_m = f64::from(longest_ft) * 0.3048;
+    let cos_lat = apt.lat_deg.to_radians().cos().abs().max(0.15);
+    let z_exact = ((18.5 * 78_271.517 * cos_lat) / len_m).log2();
+    let idx = RWY_CROSSOVER_ZOOMS
+        .iter()
+        .position(|&z| z_exact <= z)
+        .unwrap_or(RWY_CROSSOVER_ZOOMS.len().saturating_sub(1));
+    u8::try_from(idx).ok()
+}
 
 use super::simwpt::{
     FLAG_FIX_CNF, FLAG_FIX_COMPULSORY, FLAG_FIX_REPORTING, FLAG_FIX_RNAV_WP, NavPointKind,
@@ -112,6 +149,10 @@ pub struct ClassifiedNavFeature {
     pub use_true_runway_pattern: bool,
     /// Conventional north-limit latitude (deg) for IAC 2 §3.9.8.2 rotating beacon placement.
     pub beacon_north_lat_deg: Option<f64>,
+    /// Shared deterministic IAC crossover zoom tier (`0..=4`) when paved airport geometry exists.
+    pub rwy_tier: Option<u8>,
+    /// Circular ARP airport icon suffix shown once runway detail casing turns off at high zoom.
+    pub detail_symbol_id: Option<String>,
 }
 
 /// Enriches and classifies one `SIMWPT01`/`SIMWPT02` record into exact FAA CUG / ForeFlight symbology.
@@ -192,6 +233,8 @@ fn classify_navaid(rec: &NavPointRecord, style: AeroChartStyle) -> ClassifiedNav
         runways: Vec::new(),
         use_true_runway_pattern: false,
         beacon_north_lat_deg: None,
+        rwy_tier: None,
+        detail_symbol_id: None,
     }
 }
 
@@ -281,5 +324,7 @@ fn classify_fix_or_site(rec: &NavPointRecord, style: AeroChartStyle) -> Classifi
         runways: Vec::new(),
         use_true_runway_pattern: false,
         beacon_north_lat_deg: None,
+        rwy_tier: None,
+        detail_symbol_id: None,
     }
 }

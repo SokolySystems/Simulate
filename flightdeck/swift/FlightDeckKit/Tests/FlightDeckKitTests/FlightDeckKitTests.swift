@@ -2673,7 +2673,11 @@ struct FlightDeckKitTests {
         #expect(roseLayout["icon-rotation-alignment"] as? String == "map")
 
         let fallback = try #require(symbols.first { ($0["id"] as? String) == "aero-point-distant-fallback" })
-        #expect(fallback["maxzoom"] as? Double == 9.0)
+        #expect(fallback["maxzoom"] as? Double == 8.5)
+        let preT0 = try #require(symbols.first { ($0["id"] as? String) == "aero-airport-pre-upright-t0" })
+        #expect(preT0["maxzoom"] as? Double == 8.5)
+        let detail = try #require(symbols.first { ($0["id"] as? String) == "aero-airport-detail-symbol" })
+        #expect(detail["minzoom"] as? Double == 13.4)
 
         let beacons = FlightDeckAeroStyleLayers.physicalBeaconLayers(sourceName: "airport_beacons", onPaperChart: false)
         let labelIdx = try #require(beacons.firstIndex { ($0["id"] as? String) == "aero-airport-beacon-label" })

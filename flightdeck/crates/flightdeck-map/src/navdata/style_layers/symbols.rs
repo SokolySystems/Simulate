@@ -3,19 +3,20 @@
 use serde_json::{Value, json};
 
 use super::super::scale::MapSymbologyScale;
+use super::super::symbology::RWY_CROSSOVER_ZOOMS;
 use super::filters::{
     airport_kinds_filter, icon_size_expr, local_airport_filter, major_airport_filter,
     minor_airport_filter,
 };
-use super::with_source_layer;
+use super::{airports, with_source_layer};
 
-struct LayerCtx<'a> {
-    source_name: &'a str,
-    source_layer: Option<&'a str>,
-    adaptive: f64,
-    icon_alpha: f64,
-    icon_size: Value,
-    airport_kinds: Value,
+pub(super) struct LayerCtx<'a> {
+    pub(super) source_name: &'a str,
+    pub(super) source_layer: Option<&'a str>,
+    pub(super) adaptive: f64,
+    pub(super) icon_alpha: f64,
+    pub(super) icon_size: Value,
+    pub(super) airport_kinds: Value,
 }
 
 /// Builds stratified aeronautical symbol, navaid, magnetic rose, fix, and label layers.
@@ -48,6 +49,8 @@ pub(super) fn build_stratified_symbol_layers(
     out.push(point_fixes_layer(&ctx));
     out.push(point_navaids_layer(&ctx));
     out.push(distant_fallback_layer(&ctx));
+    out.push(airports::detail_symbol_layer(&ctx));
+    airports::append_pre_crossover_layers(&ctx, &mut out);
     append_airport_tier_layers(
         &ctx,
         apt_ident_min,
@@ -349,15 +352,16 @@ fn point_navaids_layer(ctx: &LayerCtx<'_>) -> Value {
 }
 
 fn distant_fallback_layer(ctx: &LayerCtx<'_>) -> Value {
+    let cutoff = RWY_CROSSOVER_ZOOMS.first().copied().unwrap_or(8.5);
     with_source_layer(
         json!({
             "id": "aero-point-distant-fallback",
             "type": "symbol",
             "source": ctx.source_name,
             "minzoom": 2.0,
-            "maxzoom": 9.0,
+            "maxzoom": cutoff,
             "metadata": { "maplibre-rs:perspective-density": true },
-            "filter": ["all", ["has", "icon_id"], ["==", ["get", "use_true_runway"], true]],
+            "filter": ["all", ["has", "icon_id"], ["==", ["get", "use_true_runway"], true], ["!", ["has", "rwy_tier"]]],
             "layout": {
                 "symbol-sort-key": ["coalesce", ["get", "priority"], 500],
                 "icon-image": ["get", "icon_id"],
@@ -372,7 +376,7 @@ fn distant_fallback_layer(ctx: &LayerCtx<'_>) -> Value {
                 "icon-opacity": [
                     "interpolate", ["linear"], ["zoom"],
                     8.1, ctx.icon_alpha,
-                    8.7, 0.0
+                    cutoff, 0.0
                 ]
             }
         }),
@@ -401,7 +405,7 @@ fn make_icon_layer(
             "source": ctx.source_name,
             "minzoom": min_zoom,
             "metadata": { "maplibre-rs:perspective-density": true },
-            "filter": ["all", ["has", "icon_id"], aligned_filter, ["!=", ["get", "use_true_runway"], true], extra_filter],
+            "filter": ["all", ["has", "icon_id"], aligned_filter, ["!", ["has", "rwy_tier"]], extra_filter],
             "layout": {
                 "symbol-sort-key": ["coalesce", ["get", "priority"], 500],
                 "icon-image": ["get", "icon_id"],

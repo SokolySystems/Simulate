@@ -99,7 +99,7 @@ extension EarthStyleBuilder {
                 "source": airportSurfaceSourceId,
                 "source-layer": "pavement",
                 "filter": ["==", ["get", "kind"], "runway_fallback"],
-                "minzoom": 11,
+                "minzoom": 11.5,
                 "paint": [
                     "fill-color": "#222933",
                     "fill-opacity": baseOpacity,
