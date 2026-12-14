@@ -107,6 +107,10 @@ struct FlightDeckPadApp: App {
     @MainActor
     private func handleIncomingUrl(_ url: URL) {
         let scheme = url.scheme?.lowercased() ?? ""
+        if scheme == "flightdeck" {
+            // OAuth / passkey redirect callbacks are handled by ASWebAuthenticationSession.
+            return
+        }
         if !scheme.isEmpty, scheme != "file" {
             let res = controller.importExternalFlightPlan(from: url)
             let msg = forwardImportedPlanToPanelIfConnected(res)

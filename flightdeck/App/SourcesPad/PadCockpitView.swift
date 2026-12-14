@@ -375,6 +375,7 @@ struct PadCockpitView: View {
                     PadBriefingResultBar(
                         summary: summary,
                         isPdfLoading: controller.isFetchingBriefingPdf,
+                        isFetching: controller.isFetchingBriefing,
                         onOpen: { openBriefingPanel(airport: nil) },
                         onRebrief: {
                             Task { @MainActor in
@@ -411,8 +412,11 @@ struct PadCockpitView: View {
                         briefingPdfRequest = BriefingPdfRequest(item: item)
                     },
                     isPdfLoading: controller.isFetchingBriefingPdf,
+                    pdfErrorMessage: controller.briefingPdfErrorMessage,
+                    onRetryPdf: { controller.retryBriefingPdf() },
                     onClose: {
                         controller.selectBriefingItem(nil)
+                        briefingFocusGroupId = nil
                         withAnimation(.easeOut(duration: 0.18)) { isBriefingPanelOpen = false }
                     }
                 )

@@ -40,6 +40,20 @@ enum EarthStyleBuilder {
     static let svsBuildingsSourceId = "svs_buildings"
     /// GeoJSON source carrying `BriefingGeoJsonBuilder` output (Leidos briefing hazards).
     static let briefingHazardsSourceId = "briefing_hazards"
+    /// Raster tile source for live CONUS NEXRAD radar mosaic (placed below airspace & routes).
+    static let weatherRadarSourceId = "weather_radar"
+    /// GeoJSON source carrying stage- and altitude-filtered `Airmass` weather advisories.
+    static let weatherAdvisoriesSourceId = "weather_advisories"
+    /// GeoJSON source carrying `Airmass` station weather (`METAR` / `SPECI` / `PIREP`).
+    static let weatherStationsSourceId = "weather_stations"
+    static let weatherRadarLayerId = "weather-nexrad-raster"
+    static let weatherAdvisoryLayerIds = [
+        "weather-advisory-fill", "weather-advisory-line-casing", "weather-advisory-line",
+    ]
+    static let weatherStationLayerIds = [
+        "weather-station-ring", "weather-station-pirep", "weather-station-label",
+    ]
+    static let weatherMapOnlyLayerIds = [weatherRadarLayerId] + weatherAdvisoryLayerIds + weatherStationLayerIds
     /// Briefing layers drawn on the 2D map only: diamonds and METAR rings clutter the SVS, and the
     /// SVS draws airport badges in its own overlay (`PadSvsTrafficOverlay`).
     /// Everything draped on the ground is 2D only: in the SVS a line or ring painted on the terrain
@@ -374,6 +388,29 @@ enum EarthStyleBuilder {
             "data": briefingObj,
         ]
 
+        // Live Airmass Weather sources (NEXRAD raster mosaic + vector advisories + METAR/PIREP stations).
+        sources[weatherRadarSourceId] = [
+            "type": "raster",
+            "tiles": [
+                "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png",
+            ],
+            "tileSize": 256,
+            "minzoom": 2,
+            "maxzoom": 12,
+        ]
+        sources[weatherAdvisoriesSourceId] = [
+            "type": "geojson",
+            "maxzoom": 14,
+            "buffer": 64,
+            "data": ["type": "FeatureCollection", "features": []],
+        ]
+        sources[weatherStationsSourceId] = [
+            "type": "geojson",
+            "maxzoom": 14,
+            "buffer": 64,
+            "data": ["type": "FeatureCollection", "features": []],
+        ]
+
         let plateUrl = (pinnedPlate?.pngFileUrl ?? GeoPdfPlateRenderer.placeholderTransparentPngUrl()).absoluteString
         let flat = (pinnedPlate?.cornersLonLat.count == 8) ? (pinnedPlate?.cornersLonLat ?? defaultPlateCornersFlat) : defaultPlateCornersFlat
         sources["procedure_plate"] = [
@@ -532,6 +569,22 @@ enum EarthStyleBuilder {
             ],
         ])
 
+        // 3c. Live NEXRAD Precipitation Radar Mosaic (below airspace, airways, routes & airports).
+        out.append([
+            "id": weatherRadarLayerId,
+            "type": "raster",
+            "source": weatherRadarSourceId,
+            "minzoom": 2,
+            "layout": [
+                "visibility": (config.showWeatherOverlay && config.showWeatherRadar) ? "visible" : "none",
+            ],
+            "paint": [
+                "raster-opacity": chartRendered ? 0.42 : 0.52,
+                "raster-fade-duration": 0,
+                "raster-resampling": "linear",
+            ],
+        ])
+
         // 4. Mode-aware & policy-aware 3D NASR Airspace volumes, rims & altitude labels.
         if config.airspace3D, resolvedPacks.airspace != nil {
             out.append(contentsOf: buildAirspaceLayers(config: config, chartRendered: chartRendered))
@@ -621,6 +674,12 @@ enum EarthStyleBuilder {
             onPaperChart: chartRendered
         ))
 
+        // 4e. Stage- & altitude-aware Airmass Weather Advisories (SIGMET, Convective, AIRMET, G-AIRMET, CWA).
+        out.append(contentsOf: buildWeatherAdvisoryLayers(
+            sourceName: weatherAdvisoriesSourceId,
+            visible: config.showWeatherOverlay && config.showWeatherAdvisories
+        ))
+
         // 5. Detailed airport aprons/taxiways/centerlines (above paper/digital charts, below runways)
         //    -> Crisp vector IAC runways -> runway centerline/threshold details
         //    -> FAA hold-short bars, SPHPS, taxiway badges, hot spots, de-icing pads, ramp freqs, stands
@@ -651,6 +710,11 @@ enum EarthStyleBuilder {
         }
         // Briefing runway closures go over the runway symbology, or the red line is hidden under it.
         out.append(contentsOf: buildBriefingRunwayClosureLayers(sourceName: briefingHazardsSourceId))
+        // Live Airmass station weather (METAR flight-category rings + PIREPs) above runways.
+        out.append(contentsOf: buildWeatherStationLayers(
+            sourceName: weatherStationsSourceId,
+            visible: config.showWeatherOverlay && config.showWeatherStations
+        ))
         if hasAirportSurface {
             out.append(contentsOf: buildAirportSurfaceOverRunwayLayers(
                 onPaperChart: chartRendered,
@@ -1682,6 +1746,131 @@ enum EarthStyleBuilder {
                     "icon-size": ["interpolate", ["linear"], ["zoom"], 10.0, 0.7, 14.0, 1.1],
                     "icon-allow-overlap": true,
                     "icon-ignore-placement": true,
+                ],
+            ],
+        ]
+    }
+
+    private static func buildWeatherAdvisoryLayers(
+        sourceName: String,
+        visible: Bool
+    ) -> [[String: Any]] {
+        let vis = visible ? "visible" : "none"
+        let advColor: [Any] = [
+            "match", ["get", "advisory_type"],
+            "convective_sigmet", "#ff3b30",
+            "sigmet", "#ff6b35",
+            "cwa", "#bf5af2",
+            "airmet", "#ffb300",
+            "g_airmet", "#f5a623",
+            "#5ac8fa",
+        ]
+        let isArea: [Any] = ["==", ["geometry-type"], "Polygon"]
+        return [
+            [
+                "id": "weather-advisory-fill",
+                "type": "fill",
+                "source": sourceName,
+                "filter": isArea,
+                "layout": ["visibility": vis],
+                "paint": [
+                    "fill-color": advColor,
+                    "fill-opacity": ["coalesce", ["get", "fill_opacity"], 0.16],
+                ],
+            ],
+            [
+                "id": "weather-advisory-line-casing",
+                "type": "line",
+                "source": sourceName,
+                "metadata": ["maplibre-rs:terrain-structure": "overlay"],
+                "layout": ["visibility": vis, "line-join": "round", "line-cap": "round"],
+                "paint": [
+                    "line-color": AvionicsColorSystem.background.hex,
+                    "line-width": ["interpolate", ["linear"], ["zoom"], 4.0, 2.8, 11.0, 4.8],
+                    "line-opacity": ["case", ["==", ["get", "in_band"], true], 0.80, 0.35],
+                ],
+            ],
+            [
+                "id": "weather-advisory-line",
+                "type": "line",
+                "source": sourceName,
+                "metadata": ["maplibre-rs:terrain-structure": "overlay"],
+                "layout": ["visibility": vis, "line-join": "round", "line-cap": "round"],
+                "paint": [
+                    "line-color": advColor,
+                    "line-width": ["interpolate", ["linear"], ["zoom"], 4.0, 1.6, 11.0, 3.0],
+                    "line-opacity": ["case", ["==", ["get", "in_band"], true], 0.95, 0.45],
+                    "line-dasharray": [4.0, 2.5],
+                ],
+            ],
+        ]
+    }
+
+    private static func buildWeatherStationLayers(
+        sourceName: String,
+        visible: Bool
+    ) -> [[String: Any]] {
+        let vis = visible ? "visible" : "none"
+        let flightCatColor: [Any] = [
+            "match", ["get", "flight_cat"],
+            "VFR", "#2fbf5b",
+            "MVFR", "#3b82f6",
+            "IFR", "#ef4444",
+            "LIFR", "#d946ef",
+            "#8c99ad",
+        ]
+        return [
+            [
+                "id": "weather-station-ring",
+                "type": "circle",
+                "source": sourceName,
+                "filter": ["==", ["get", "kind"], "metar_ring"],
+                "minzoom": 5.5,
+                "layout": ["visibility": vis],
+                "paint": [
+                    "circle-radius": ["interpolate", ["linear"], ["zoom"], 5.5, 6.0, 11.0, 11.5],
+                    "circle-color": "rgba(0,0,0,0)",
+                    "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 5.5, 2.2, 11.0, 3.2],
+                    "circle-stroke-color": flightCatColor,
+                    "circle-stroke-opacity": ["case", ["==", ["get", "stale"], true], 0.40, 0.95],
+                    "circle-pitch-scale": "viewport",
+                    "circle-pitch-alignment": "viewport",
+                ],
+            ],
+            [
+                "id": "weather-station-pirep",
+                "type": "circle",
+                "source": sourceName,
+                "filter": ["==", ["get", "kind"], "pirep_diamond"],
+                "minzoom": 6.5,
+                "layout": ["visibility": vis],
+                "paint": [
+                    "circle-radius": ["interpolate", ["linear"], ["zoom"], 6.5, 4.5, 11.0, 7.5],
+                    "circle-color": "#ff9f0a",
+                    "circle-stroke-width": 1.6,
+                    "circle-stroke-color": AvionicsColorSystem.background.hex,
+                    "circle-pitch-scale": "viewport",
+                    "circle-pitch-alignment": "viewport",
+                ],
+            ],
+            [
+                "id": "weather-station-label",
+                "type": "symbol",
+                "source": sourceName,
+                "minzoom": 8.2,
+                "layout": [
+                    "visibility": vis,
+                    "text-field": ["get", "label"],
+                    "text-size": 10.5,
+                    "text-offset": [0, 1.4],
+                    "text-anchor": "top",
+                    "text-optional": true,
+                ],
+                "paint": [
+                    "text-color": flightCatColor,
+                    "text-halo-color": AvionicsColorSystem.background.hex,
+                    "text-halo-width": 1.4,
+                    "text-opacity": ["case", ["==", ["get", "stale"], true], 0.45, 0.92],
                 ],
             ],
         ]

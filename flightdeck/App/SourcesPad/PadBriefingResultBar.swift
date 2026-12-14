@@ -7,6 +7,7 @@ import SwiftUI
 struct PadBriefingResultBar: View {
     let summary: BriefingSummary
     let isPdfLoading: Bool
+    let isFetching: Bool
     let onOpen: () -> Void
     let onRebrief: () -> Void
 
@@ -120,9 +121,10 @@ struct PadBriefingResultBar: View {
                 Text("\(text) · Re-brief")
             }
             .font(.system(size: 10.5, weight: .bold))
-            .foregroundStyle(PadTheme.caution)
+            .foregroundStyle(isFetching ? PadTheme.disabled : PadTheme.caution)
         }
         .buttonStyle(.plain)
+        .disabled(isFetching)
     }
 
     private var icon: String {

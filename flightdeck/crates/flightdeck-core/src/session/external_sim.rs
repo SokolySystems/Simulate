@@ -28,6 +28,15 @@ impl FlightDeckSession {
         let drive_ownship = self.external_udp_drives_ownship(now_ms);
         let mut scratch = OwnshipState::default();
         for msg in &msgs {
+            if let Gdl90Message::UatUplink(uplink) = msg
+                && self.planet.is_earth_wgs84()
+            {
+                let events = self.fisb.ingest_uplink(uplink);
+                if !events.is_empty() {
+                    let utc_ms = self.effective_weather_utc_ms();
+                    self.weather.ingest_fisb_events(&events, utc_ms, now_ms);
+                }
+            }
             if let Gdl90Message::Ownship(rep) = msg {
                 self.gdl90_ownship = Some(OwnshipIdentity {
                     mode_s_code: rep.address,

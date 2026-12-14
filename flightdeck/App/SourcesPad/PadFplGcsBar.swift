@@ -104,9 +104,16 @@ struct PadBottomFplGcsBar: View {
     /// `briefingOverlayRevision` (design-briefing-map §4.9).
     private var briefButton: some View {
         Button {
+            if controller.briefingSettingsStore.oidcSession != nil,
+               !controller.briefingAuthState.isAuthenticated {
+                isCredentialSheetPresented = true
+                return
+            }
             Task { @MainActor in
                 if let bundle = await controller.requestCurrentRouteBriefing() {
                     onBriefingLoaded(bundle)
+                } else if controller.briefingNeedsSignIn {
+                    isCredentialSheetPresented = true
                 }
             }
         } label: {
@@ -148,7 +155,10 @@ struct PadBottomFplGcsBar: View {
             Button {
                 isCredentialSheetPresented = true
             } label: {
-                Label("Briefing credential…", systemImage: "key")
+                Label(
+                    controller.briefingSettingsStore.oidcSession != nil ? "Account…" : "Briefing credential…",
+                    systemImage: "person.badge.key"
+                )
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .openBriefingCredentialPage)) { _ in

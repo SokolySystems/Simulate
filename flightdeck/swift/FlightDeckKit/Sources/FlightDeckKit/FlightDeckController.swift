@@ -378,8 +378,12 @@ public final class FlightDeckController {
     public var briefingSettings: BriefingRelaySettings = BriefingRelaySettings()
     /// Most recently fetched route or area Leidos briefing bundle (`PDF` + structured hazards).
     public var activeBriefing: LeidosBriefingBundle?
-    /// True while a briefing fetch against `leidos-relay` is in flight.
+    /// True when a briefing fetch against `leidos-relay` is in flight.
     public var isFetchingBriefing: Bool = false
+    /// Monotonic generation guard for overlapping briefing fetches.
+    var briefingFetchGeneration: UInt64 = 0
+    /// True when the last briefing request failed because passkey sign-in is required.
+    public var briefingNeedsSignIn: Bool = false
     /// Where the SVS camera currently sits (set by the renderer, rounded to the label's precision).
     public internal(set) var svsViewpoint: SvsViewpoint?
     /// True while the official PDF for `activeBriefing` is still downloading (the map is already drawn).
@@ -388,6 +392,14 @@ public final class FlightDeckController {
     public var briefingPdfErrorMessage: String?
     /// Last briefing fetch or validation error surfaced to the pilot.
     public var briefingErrorMessage: String?
+    /// Monotonic revision bumped whenever `Airmass` weather data changes (AWC / FIS-B / Leidos / clock expiry).
+    public var weatherOverlayRevision: UInt64 = 1
+    /// Last weather status summary from Rust `Airmass` (`snapshot_revision`, counts per source).
+    public var weatherStatusSummary: String = ""
+    /// Last weather radar update timestamp (Unix seconds) when online.
+    public var weatherRadarUpdatedAt: Date?
+    /// Last briefing plan kept for retrying a failed PDF download.
+    @ObservationIgnored var lastBriefingPdfPlan: (bundleId: UUID, plan: LeidosBriefingClient.BriefingRequestPlan, authorizer: any RelayAuthorizationProvider)?
     /// True when Leidos rejected a retained briefing because the pilot hasn't authorized our Vendor ID on 1800wxbrief.
     public var briefingNeedsLeidosVendorAuth: Bool = false
     /// Master toggle for rendering Leidos briefing hazards on the live moving map.

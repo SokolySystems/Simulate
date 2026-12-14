@@ -18,6 +18,8 @@ struct PadBriefingPanel: View {
     /// Opens the official PDF (nil = from the start); nil when the PDF has not arrived yet.
     let onOpenPdf: ((BriefingAttentionItem?) -> Void)?
     let isPdfLoading: Bool
+    let pdfErrorMessage: String?
+    let onRetryPdf: (() -> Void)?
     let onClose: () -> Void
 
     @State private var openFolds: Set<String> = []
@@ -221,6 +223,15 @@ struct PadBriefingPanel: View {
                 Text("PDF").font(.system(size: 11, weight: .bold))
             }
             .foregroundStyle(PadTheme.label)
+            .padding(.trailing, 8)
+        } else if let pdfErrorMessage, let onRetryPdf {
+            Button(action: onRetryPdf) {
+                Label("Retry PDF", systemImage: "arrow.clockwise.circle")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(PadTheme.caution)
+            }
+            .buttonStyle(.plain)
+            .help(pdfErrorMessage)
             .padding(.trailing, 8)
         }
     }

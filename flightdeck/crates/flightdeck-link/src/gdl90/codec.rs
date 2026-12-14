@@ -195,18 +195,50 @@ pub fn encode_foreflight_id_frame(short_name: &str, long_name: &str) -> Vec<u8> 
     encode_gdl90_frame(&p)
 }
 
+/// Encodes a GDL-90 `0x07` UAT Ground Uplink framed packet (3-byte TOR + 432-byte uplink).
+#[must_use]
+pub fn encode_uat_uplink_frame(uplink_432: &[u8]) -> Vec<u8> {
+    let mut p = Vec::with_capacity(436);
+    p.push(0x07);
+    p.extend_from_slice(&[0x00, 0x00, 0x00]);
+    for idx in 0..432 {
+        p.push(*uplink_432.get(idx).unwrap_or(&0));
+    }
+    encode_gdl90_frame(&p)
+}
+
 pub(super) fn decode_unescaped_message(payload: &[u8]) -> Result<Gdl90Message, FlightDeckError> {
     let msg_id = *payload.first().ok_or_else(|| FlightDeckError::Gdl90 {
         reason: "empty payload".to_owned(),
     })?;
     match msg_id {
         0x00 => decode_heartbeat(payload),
+        0x07 => decode_uat_uplink(payload),
         0x0A => decode_participant(payload).map(Gdl90Message::Ownship),
         0x0B => decode_geo_altitude(payload),
         0x14 => decode_participant(payload).map(Gdl90Message::Traffic),
         0x65 => decode_ahrs_extension(payload),
         other => Ok(Gdl90Message::Unknown(other)),
     }
+}
+
+fn decode_uat_uplink(p: &[u8]) -> Result<Gdl90Message, FlightDeckError> {
+    // FAA GDL-90 ICD §3.2: 1-byte ID + 3-byte TOR + 432-byte UAT uplink = 436 bytes.
+    // Some receivers omit the 3-byte TOR (`433` bytes).
+    if let Some(uplink) = p.get(4..436) {
+        return Ok(Gdl90Message::UatUplink(uplink.to_vec()));
+    }
+    if p.len() == 433
+        && let Some(uplink) = p.get(1..433)
+    {
+        return Ok(Gdl90Message::UatUplink(uplink.to_vec()));
+    }
+    Err(FlightDeckError::Gdl90 {
+        reason: format!(
+            "UAT uplink payload length {} invalid (expected 436)",
+            p.len()
+        ),
+    })
 }
 
 fn decode_heartbeat(p: &[u8]) -> Result<Gdl90Message, FlightDeckError> {

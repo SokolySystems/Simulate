@@ -374,6 +374,44 @@ FlightDeckByteBuffer flightdeck_aerocred_finish_presentation(const char *pending
                                                              const uint8_t *signature,
                                                              size_t signature_len);
 
+uint32_t flightdeck_session_ingest_internet_weather_json(
+    FlightDeckSession *session,
+    const uint8_t *utf8,
+    size_t len,
+    int64_t now_utc_ms,
+    uint64_t now_mono_ms
+);
+uint32_t flightdeck_session_ingest_leidos_weather_json(
+    FlightDeckSession *session,
+    const uint8_t *utf8,
+    size_t len,
+    int64_t now_utc_ms,
+    uint64_t now_mono_ms
+);
+void flightdeck_session_advance_weather(
+    FlightDeckSession *session,
+    int64_t now_utc_ms,
+    uint64_t now_mono_ms
+);
+uint64_t flightdeck_session_weather_snapshot_revision(const FlightDeckSession *session);
+FlightDeckByteBuffer flightdeck_session_weather_status_json(const FlightDeckSession *session);
+FlightDeckByteBuffer flightdeck_session_weather_advisories_geojson(
+    const FlightDeckSession *session,
+    uint8_t stage_code,
+    double zoom,
+    bool has_pinned_plate,
+    bool all_altitudes,
+    int64_t now_utc_ms
+);
+FlightDeckByteBuffer flightdeck_session_weather_stations_geojson(
+    const FlightDeckSession *session,
+    uint8_t stage_code,
+    double zoom,
+    bool has_pinned_plate,
+    bool all_altitudes,
+    int64_t now_utc_ms
+);
+
 #ifdef __cplusplus
 }
 #endif

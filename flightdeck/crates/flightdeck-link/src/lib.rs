@@ -3,6 +3,7 @@
 
 pub mod connext;
 pub mod error;
+pub mod fisb;
 pub mod gdl90;
 pub mod internet_adsb;
 pub mod panel_bridge;
@@ -14,6 +15,7 @@ pub mod xplane_udp;
 
 pub use connext::{ConnextBatch, ConnextEvent, ConnextIngestor};
 pub use error::FlightDeckError;
+pub use fisb::{FisBDecodedEvent, FisBProductTime, FisBUplinkDecoder};
 pub use gdl90::{Gdl90AhrsReport, Gdl90Decoder, Gdl90Message, Gdl90ParticipantReport};
 pub use internet_adsb::{INTERNET_ADSB_SOURCE_ID, parse_internet_adsb_observations};
 pub use planet::{

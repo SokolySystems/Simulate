@@ -148,6 +148,9 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
     }
 
     public func currentAuthState() -> BriefingAuthState {
+        if let session = oidcSession, session.isSignedIn {
+            return .cloudSession(provider: "Passkey", subject: "Account")
+        }
         if useKeychain, let info = DeviceCredentialManager().status() {
             return .deviceCredential(expiresAt: info.expiresAt)
         }
@@ -180,10 +183,16 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
     }
 
     public func makeAuthorizer(for settings: BriefingRelaySettings) throws -> any RelayAuthorizationProvider {
-        // Signed in with the identity service: OIDC (design-auth-rauthy §6). Otherwise the
-        // aerocred device credential, which stays until every device has moved over.
-        if let session = oidcSession, session.isSignedIn {
-            return OidcRelayAuthorizer(session: session)
+        // Signed in with the identity service: OIDC / Passkey (design-auth-rauthy §6).
+        if let session = oidcSession {
+            if session.isSignedIn {
+                return OidcRelayAuthorizer(session: session)
+            }
+            // Transitional aerocred fallback only when an explicit device credential is already installed.
+            if useKeychain, CredentialStore().load() != nil, let url = settings.normalizedBaseURL {
+                return try AerocredRelayAuthorizer(serverURL: url, signer: DeviceSigningKey.loadOrCreate())
+            }
+            throw BriefingClientError.signInRequired
         }
         let stub = loadBearerToken().trimmingCharacters(in: .whitespacesAndNewlines)
         let hasCredential = useKeychain && CredentialStore().load() != nil

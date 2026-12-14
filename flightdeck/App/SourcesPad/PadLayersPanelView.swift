@@ -436,10 +436,12 @@ private struct PadLayersPanelCard: View {
             submenuEntryRow(
                 page: .weather,
                 title: "Weather",
-                subtitle: "NEXRAD · METAR/TAF · Winds · SIGMET",
+                subtitle: layers.showWeatherOverlay
+                    ? "Airmass Live (FIS-B · AWC · Briefing)"
+                    : "Off · NEXRAD · METAR · SIGMET/AIRMET",
                 icon: "cloud.bolt.rain.fill",
-                stubBadge: true,
-                isOn: $layers.weatherMasterStub
+                stubBadge: false,
+                isOn: $layers.showWeatherOverlay
             )
 
             submenuEntryRow(
@@ -593,19 +595,34 @@ private struct PadLayersPanelCard: View {
 
     private var weatherSubmenu: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Planned FIS-B (978 UAT) & AviationWeather.gov overlays share this unified layer pipeline:")
+            Text("Airmass fuses live FIS-B (GDL-90 0x07), AviationWeather.gov, and preflight Leidos weather by stage & altitude:")
                 .font(.caption2)
                 .foregroundStyle(labelMuted)
 
-            stubToggleRow(
-                title: "NEXRAD Composite Radar",
-                detail: "CONUS + Regional reflectivity mosaic (5 min)",
-                isOn: $layers.nexradRadarStub
+            detailToggleRow(
+                title: "Show Weather on Map",
+                subtitle: "Master weather overlay toggle",
+                isOn: $layers.showWeatherOverlay
             )
-            stubToggleRow(
-                title: "Flight Categories (METAR / TAF)",
-                detail: "VFR / MVFR / IFR / LIFR airport color rings",
-                isOn: $layers.flightCategoryMetarStub
+            detailToggleRow(
+                title: "NEXRAD Composite Radar",
+                subtitle: "CONUS mosaic below airspace & routes (2D/3D Map)",
+                isOn: $layers.showWeatherRadar
+            )
+            detailToggleRow(
+                title: "Flight Categories (METAR / PIREP)",
+                subtitle: "VFR / MVFR / IFR / LIFR station rings & diamonds",
+                isOn: $layers.showWeatherStations
+            )
+            detailToggleRow(
+                title: "SIGMET / AIRMET / G-AIRMET / CWA",
+                subtitle: "Altitude-filtered hazard areas (outline over plates)",
+                isOn: $layers.showWeatherAdvisories
+            )
+            detailToggleRow(
+                title: "All Altitudes (In-Flight)",
+                subtitle: "Show advisories outside ±4,000 ft of ownship",
+                isOn: $layers.weatherAllAltitudes
             )
             stubToggleRow(
                 title: "IR Color-Enhanced Satellite Clouds",
@@ -616,11 +633,6 @@ private struct PadLayersPanelCard: View {
                 title: "Winds & Temperatures Aloft",
                 detail: "FD/GFS wind barbs at planned cruise altitude",
                 isOn: $layers.windsAloftStub
-            )
-            stubToggleRow(
-                title: "AIRMET / SIGMET / Icing / Turbulence",
-                detail: "Active convective & G-AIRMET hazard polygons",
-                isOn: $layers.airmetSigmetStub
             )
         }
     }

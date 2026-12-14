@@ -402,9 +402,9 @@ public enum LeidosNgbParser {
             } else {
                 continue
             }
-            for section in containers where (section["isEmpty"] as? Bool) != true {
-              for (_, value) in section {
-                guard let list = value as? [[String: Any]] else { continue }
+            for (cIdx, section) in containers.enumerated() where (section["isEmpty"] as? Bool) != true {
+              for key in section.keys.sorted() {
+                guard let list = section[key] as? [[String: Any]] else { continue }
                 for (idx, entry) in list.enumerated() {
                     let geom = parseGeometry(entry["geometry"] as? [String: Any])
                     let center = centroid(of: geom)
@@ -416,7 +416,7 @@ public enum LeidosNgbParser {
                         ?? sectionKey.uppercased()
                     emit(
                         BriefingAttentionItem(
-                            id: "wx-\(sectionKey)-\(code)-\(idx)",
+                            id: "wx-\(sectionKey)-\(cIdx)-\(key)-\(code)-\(idx)",
                             category: .weatherAdvisory,
                             severity: severity,
                             code: code,

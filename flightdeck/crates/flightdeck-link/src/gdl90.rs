@@ -8,7 +8,7 @@ mod codec;
 
 pub use codec::{
     encode_ahrs_frame, encode_foreflight_id_frame, encode_gdl90_frame, encode_geo_altitude_frame,
-    encode_heartbeat_frame, encode_participant_frame,
+    encode_heartbeat_frame, encode_participant_frame, encode_uat_uplink_frame,
 };
 
 use crate::error::FlightDeckError;
@@ -88,6 +88,8 @@ pub enum Gdl90Message {
     Traffic(Gdl90ParticipantReport),
     /// `0x65` (`0x01`) AHRS attitude and airspeed report.
     Ahrs(Gdl90AhrsReport),
+    /// `0x07` UAT Ground Uplink payload (432 bytes: 8-byte UAT header + 424-byte FIS-B frames).
+    UatUplink(Vec<u8>),
     /// Unrecognized but CRC-valid GDL-90 message ID.
     Unknown(u8),
 }
@@ -246,7 +248,7 @@ pub fn apply_gdl90_message(
         }
         Gdl90Message::Ahrs(ahrs) => apply_ahrs_report(ownship, ahrs, now_ms),
         Gdl90Message::Traffic(rep) => return Some(rep.clone()),
-        Gdl90Message::Unknown(_) => {}
+        Gdl90Message::UatUplink(_) | Gdl90Message::Unknown(_) => {}
     }
     None
 }

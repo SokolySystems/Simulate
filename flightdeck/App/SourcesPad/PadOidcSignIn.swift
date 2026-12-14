@@ -58,7 +58,7 @@ struct PadOidcAccountSection: View {
         } header: {
             Text("Account")
         } footer: {
-            Text("Briefings use your account once you sign in. The device credential below is the older method and keeps working until then.")
+            Text("Sign in with your passkey. Your passkey works across both the web and the iPad app with no manual credentials.")
         }
     }
 }

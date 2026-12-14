@@ -10,15 +10,21 @@ pub mod panel;
 pub mod planet;
 /// Host device IMU & internal GPS/baro fusion C-ABI entry points.
 pub mod sensors;
+/// Multi-source Airmass weather aggregation and stage-aware GeoJSON C-ABI entry points.
+pub mod weather;
 
 use core::mem::ManuallyDrop;
 use core::ptr;
 use core::slice;
 use flightdeck_core::{
-    HeadPose, FlightDeckSession, TelemetrySourceMode, encode_frame_snapshot, encode_glyph_pack,
+    FlightDeckSession, HeadPose, TelemetrySourceMode, encode_frame_snapshot, encode_glyph_pack,
     verified_glyph_pack,
 };
 
+pub use aerocred::{
+    flightdeck_aerocred_finish_presentation, flightdeck_aerocred_inspect_credential,
+    flightdeck_aerocred_prepare_presentation,
+};
 pub use navdata::{
     FlightDeckMapSymbologyScale, FlightDeckSpriteImage, flightdeck_aero_style_layers_json,
     flightdeck_compute_map_symbology_scale, flightdeck_render_aero_sprite_rgba,
@@ -36,19 +42,23 @@ pub use panel::{
     flightdeck_session_write_panel_fpl_json, flightdeck_xplane_udp_port,
 };
 pub use planet::{
-    FlightDeckBodyInfo, FlightDeckSkyState, flightdeck_session_body_info, flightdeck_session_clear_kml, flightdeck_session_emit_hud,
-    flightdeck_session_evaluate_sky, flightdeck_session_lookup_airport_json, flightdeck_session_new_on,
-    flightdeck_session_runways_geojson, flightdeck_session_set_body, flightdeck_session_set_camera_view,
-    flightdeck_session_set_flight_plan_route, flightdeck_session_set_hud_fov, flightdeck_session_stars_f32,
-};
-pub use aerocred::{
-    flightdeck_aerocred_finish_presentation, flightdeck_aerocred_inspect_credential,
-    flightdeck_aerocred_prepare_presentation,
+    FlightDeckBodyInfo, FlightDeckSkyState, flightdeck_session_body_info,
+    flightdeck_session_clear_kml, flightdeck_session_emit_hud, flightdeck_session_evaluate_sky,
+    flightdeck_session_lookup_airport_json, flightdeck_session_new_on,
+    flightdeck_session_runways_geojson, flightdeck_session_set_body,
+    flightdeck_session_set_camera_view, flightdeck_session_set_flight_plan_route,
+    flightdeck_session_set_hud_fov, flightdeck_session_stars_f32,
 };
 pub use sensors::{
     flightdeck_session_cage_attitude_zero, flightdeck_session_ingest_device_gnss,
     flightdeck_session_ingest_device_imu, flightdeck_session_reset_attitude_cage,
     flightdeck_session_set_allow_device_gnss, flightdeck_session_set_attitude_fusion_mode,
+};
+pub use weather::{
+    flightdeck_session_advance_weather, flightdeck_session_ingest_internet_weather_json,
+    flightdeck_session_ingest_leidos_weather_json, flightdeck_session_weather_advisories_geojson,
+    flightdeck_session_weather_snapshot_revision, flightdeck_session_weather_stations_geojson,
+    flightdeck_session_weather_status_json,
 };
 
 /// Owned Rust byte buffer transferred across the C ABI and freed via [`flightdeck_byte_buffer_free`].
@@ -145,7 +155,10 @@ pub unsafe extern "C" fn flightdeck_session_set_source_mode(
 ///
 /// `session` must be `NULL` or a valid mutable [`FlightDeckSession`] pointer.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn flightdeck_session_set_crown_turn(session: *mut FlightDeckSession, turn: f32) {
+pub unsafe extern "C" fn flightdeck_session_set_crown_turn(
+    session: *mut FlightDeckSession,
+    turn: f32,
+) {
     // SAFETY: Checked for non-null by `as_mut`.
     if let Some(sess) = unsafe { session.as_mut() } {
         sess.set_crown_turn(turn);
@@ -320,7 +333,9 @@ pub unsafe extern "C" fn flightdeck_session_seek_kml(
 ///
 /// `session` must be `NULL` or a valid [`FlightDeckSession`] pointer.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn flightdeck_session_kml_status(session: *const FlightDeckSession) -> FlightDeckKmlStatus {
+pub unsafe extern "C" fn flightdeck_session_kml_status(
+    session: *const FlightDeckSession,
+) -> FlightDeckKmlStatus {
     let Some(sess) = (unsafe { session.as_ref() }) else {
         return FlightDeckKmlStatus {
             has_track: false,
@@ -348,7 +363,9 @@ pub unsafe extern "C" fn flightdeck_session_kml_status(session: *const FlightDec
 ///
 /// `session` must be `NULL` or a valid [`FlightDeckSession`] pointer.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn flightdeck_session_kml_track_json(session: *const FlightDeckSession) -> FlightDeckByteBuffer {
+pub unsafe extern "C" fn flightdeck_session_kml_track_json(
+    session: *const FlightDeckSession,
+) -> FlightDeckByteBuffer {
     let Some(sess) = (unsafe { session.as_ref() }) else {
         return FlightDeckByteBuffer::empty();
     };

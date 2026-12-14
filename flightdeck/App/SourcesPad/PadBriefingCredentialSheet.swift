@@ -19,69 +19,75 @@ struct PadBriefingCredentialSheet: View {
     @State private var pasted = ""
 
     var body: some View {
+        let oidcSettings = BriefingSettingsStore().oidcSettings()
+        let oidcSession = BriefingSettingsStore().oidcSession
+        let showLegacyDeviceCredential = (oidcSettings == nil || oidcSession == nil || status != nil)
         NavigationStack {
             Form {
-                if let oidcSettings = BriefingSettingsStore().oidcSettings(),
-                   let oidc = BriefingSettingsStore().oidcSession {
-                    PadOidcAccountSection(settings: oidcSettings, oidc: oidc)
+                if let oidcSettings, let oidcSession {
+                    PadOidcAccountSection(settings: oidcSettings, oidc: oidcSession)
                 }
-                Section("Status") {
-                    statusRow
-                }
-
-                Section {
-                    TextField("Label", text: $label)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Button {
-                        requestCredential()
-                    } label: {
-                        Label("Request credential", systemImage: "square.and.arrow.up")
+                if showLegacyDeviceCredential {
+                    Section(oidcSettings == nil ? "Status" : "Legacy Device Credential") {
+                        statusRow
                     }
-                } header: {
-                    Text("1 · Request")
-                } footer: {
-                    Text("Creates a request file with this iPad's public key and the label, then opens the share sheet. AirDrop it to the operator. Nothing secret is in it.")
-                }
 
-                Section {
-                    TextField("Paste credential", text: $pasted, axis: .vertical)
-                        .lineLimit(2...4)
-                        .font(.system(.footnote, design: .monospaced))
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Button {
-                        install(pasted)
-                    } label: {
-                        Label("Install pasted credential", systemImage: "checkmark.seal")
+                    if oidcSettings == nil {
+                        Section {
+                            TextField("Label", text: $label)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            Button {
+                                requestCredential()
+                            } label: {
+                                Label("Request credential", systemImage: "square.and.arrow.up")
+                            }
+                        } header: {
+                            Text("1 · Request")
+                        } footer: {
+                            Text("Creates a request file with this iPad's public key and the label, then opens the share sheet. AirDrop it to the operator. Nothing secret is in it.")
+                        }
+
+                        Section {
+                            TextField("Paste credential", text: $pasted, axis: .vertical)
+                                .lineLimit(2...4)
+                                .font(.system(.footnote, design: .monospaced))
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            Button {
+                                install(pasted)
+                            } label: {
+                                Label("Install pasted credential", systemImage: "checkmark.seal")
+                            }
+                            .disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        } header: {
+                            Text("2 · Install")
+                        } footer: {
+                            Text("Usually you just open the .fdcred file the operator sends back; it installs here. Pasting is the fallback.")
+                        }
                     }
-                    .disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                } header: {
-                    Text("2 · Install")
-                } footer: {
-                    Text("Usually you just open the .fdcred file the operator sends back; it installs here. Pasting is the fallback.")
-                }
 
-                if let message {
-                    Section {
-                        Text(message)
-                            .foregroundStyle(isError ? PadTheme.warning : PadTheme.active)
+                    if let message {
+                        Section {
+                            Text(message)
+                                .foregroundStyle(isError ? PadTheme.warning : PadTheme.active)
+                        }
                     }
-                }
 
-                if status != nil {
-                    Section {
-                        Button(role: .destructive) {
-                            DeviceCredentialManager().removeCredential()
-                            refresh()
-                            show("Credential removed from this iPad.", error: false)
-                        } label: {
-                            Label("Remove credential", systemImage: "trash")
+                    if status != nil {
+                        Section {
+                            Button(role: .destructive) {
+                                DeviceCredentialManager().removeCredential()
+                                refresh()
+                                show("Credential removed from this iPad.", error: false)
+                            } label: {
+                                Label("Remove credential", systemImage: "trash")
+                            }
                         }
                     }
                 }
             }
-            .navigationTitle("Briefing credential")
+            .navigationTitle(oidcSettings != nil ? "Account" : "Briefing credential")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

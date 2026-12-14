@@ -7,13 +7,16 @@ mod navdata;
 mod panel;
 mod sensors;
 mod view;
+mod weather;
 
 use crate::blend::{BlendWeights, CrownBlend};
 use crate::fusion::OwnshipSensorFusion;
 use crate::instruments::{CameraViewPose, HeadPose, InstrumentScenes, InstrumentSuite};
 use crate::kml::{KmlFlightTrack, KmlReplayPlayer};
+use crate::weather::WeatherAggregator;
 use flightdeck_link::connext::{ConnextEvent, ConnextIngestor, apply_connext_event};
 use flightdeck_link::error::FlightDeckError;
+use flightdeck_link::fisb::FisBUplinkDecoder;
 use flightdeck_link::gdl90::Gdl90Decoder;
 use flightdeck_link::planet::{PlanetaryReference, SkyEvaluator, SkySnapshot};
 use flightdeck_link::telemetry::{ActiveRoute, OwnshipIdentity, OwnshipState};
@@ -126,6 +129,9 @@ pub struct FlightDeckSession {
     kml_player: Option<KmlReplayPlayer>,
     kml_raw_bytes: Option<Vec<u8>>,
     gdl90: Gdl90Decoder,
+    fisb: FisBUplinkDecoder,
+    weather: WeatherAggregator,
+    last_utc_ms: i64,
     external_sim_name: Option<String>,
     external_sim_packets: u64,
     traffic: TrafficCoordinator,
@@ -170,6 +176,9 @@ impl FlightDeckSession {
             kml_player: None,
             kml_raw_bytes: None,
             gdl90: Gdl90Decoder::new(),
+            fisb: FisBUplinkDecoder::new(),
+            weather: WeatherAggregator::new(),
+            last_utc_ms: 0,
             external_sim_name: None,
             external_sim_packets: 0,
             traffic: TrafficCoordinator::new()?,
@@ -220,6 +229,9 @@ impl FlightDeckSession {
         fallback_lon_deg: f64,
         fallback_alt_datum_m: f64,
     ) -> SkySnapshot {
+        if utc_unix_s.is_finite() && utc_unix_s > 0.0 {
+            self.last_utc_ms = ((utc_unix_s * 1_000.0).round() as i64).max(self.last_utc_ms);
+        }
         if fallback_lat_deg.is_finite() && fallback_lon_deg.is_finite() {
             self.fallback_earth_anchor = Some((
                 fallback_lat_deg.clamp(-90.0, 90.0),

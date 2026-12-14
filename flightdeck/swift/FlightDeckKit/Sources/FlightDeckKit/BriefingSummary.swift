@@ -119,7 +119,13 @@ public struct BriefingSummary: Equatable, Sendable {
         warningCount = items.filter { $0.severity == .warning }.count
         cautionCount = items.filter { $0.severity == .caution }.count
         advisoryCount = items.filter { $0.severity == .advisory }.count
-        closedUnsafeCount = items.filter { $0.category == .closedUnsafeNotam }.count
+        closedUnsafeCount = items.filter { item in
+            if item.category == .closedUnsafeNotam { return true }
+            guard let dep = routeEnds?.0, let dest = routeEnds?.1 else { return false }
+            guard let closure = BriefingRunwayClosure.parse(item) else { return false }
+            return LeidosNgbParser.sameAirport(closure.airport, dep)
+                || LeidosNgbParser.sameAirport(closure.airport, dest)
+        }.count
         func category(_ airport: String?) -> String? {
             guard let airport else { return nil }
             return items.first { $0.category == .metar && LeidosNgbParser.sameAirport($0.code, airport) }?.flightCategory

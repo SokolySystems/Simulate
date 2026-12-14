@@ -873,6 +873,18 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var lastAirwaysFetchZoom: Double = .nan
         /// `FlightDeckController.briefingOverlayRevision` last pushed to the `briefing_hazards` source.
         private var configuredBriefingRevision: UInt64 = 0
+        private var configuredWeatherSnapshotRevision: UInt64 = 0
+        private var lastWeatherSyncStage: WeatherFlightStage?
+        private var lastWeatherSyncZoom: Double = .nan
+        private var lastWeatherSyncHasPlate: Bool = false
+        private var lastWeatherAllAltitudes: Bool = false
+        private var lastWeatherOverlayEnabled: Bool = false
+        private var lastWeatherVisibilityKey: String = ""
+        private var lastWeatherTickMedia: CFTimeInterval = -100.0
+        private var lastWeatherClockAdvanceMedia: CFTimeInterval = -100.0
+        private var lastAwcPollMedia: CFTimeInterval = -100.0
+        private var lastAwcPollLat: Double = .nan
+        private var lastAwcPollLon: Double = .nan
         private var lastAirwaysIncludeLow: Bool = false
         private var lastUploadedGeoJsonBySource: [String: String] = [:]
         private var isPanningGesture: Bool = false {
@@ -2234,6 +2246,18 @@ struct MaplibreMetalView: UIViewRepresentable {
 
             let appliedAsyncGeoJson = isUserGestureActive ? false : drainPreparedGeoJson(mapPtr: mapPtr)
             let tracksUpdatedThisTick = syncTracksIfNeeded(mapPtr: mapPtr)
+            if !isUserGestureActive,
+               let activeLayers = configuredLayers,
+               activeLayers.showWeatherOverlay,
+               (nowMedia - lastWeatherTickMedia) >= 1.0 {
+                syncWeatherIfNeeded(
+                    mapPtr: mapPtr,
+                    desiredBody: parent.controller.celestialBody,
+                    desiredLayers: activeLayers,
+                    viewport: view.bounds.size,
+                    nowMedia: nowMedia
+                )
+            }
             let rendererReadyToDraw = maplibre_visionos_has_ready_work(mapPtr)
             let rendererStillLoading = rendererReadyToDraw || maplibre_visionos_needs_redraw(mapPtr)
             let stateOrCameraChanged = lastRenderedMapPtr != mapPtr
@@ -3233,6 +3257,25 @@ struct MaplibreMetalView: UIViewRepresentable {
                 for id in EarthStyleBuilder.briefingSvsOnlyLayerIds {
                     setLayerVisibility(mapPtr: mapPtr, layerId: id, visible: svsTerrainActive)
                 }
+                setLayerVisibility(
+                    mapPtr: mapPtr,
+                    layerId: EarthStyleBuilder.weatherRadarLayerId,
+                    visible: !svsTerrainActive && layers.showWeatherOverlay && layers.showWeatherRadar
+                )
+                for id in EarthStyleBuilder.weatherAdvisoryLayerIds {
+                    setLayerVisibility(
+                        mapPtr: mapPtr,
+                        layerId: id,
+                        visible: !svsTerrainActive && layers.showWeatherOverlay && layers.showWeatherAdvisories
+                    )
+                }
+                for id in EarthStyleBuilder.weatherStationLayerIds {
+                    setLayerVisibility(
+                        mapPtr: mapPtr,
+                        layerId: id,
+                        visible: !svsTerrainActive && layers.showWeatherOverlay && layers.showWeatherStations
+                    )
+                }
 
                 let resolvedPacks = packs ?? currentResolvedPacks()
                 let chartIds = EarthStyleBuilder.chartLayerIds(
@@ -3931,6 +3974,11 @@ struct MaplibreMetalView: UIViewRepresentable {
             normalized.chartOpacity = new.chartOpacity
             normalized.svsTerrainMode = new.svsTerrainMode
             normalized.svsBuildings3D = new.svsBuildings3D
+            normalized.showWeatherOverlay = new.showWeatherOverlay
+            normalized.showWeatherRadar = new.showWeatherRadar
+            normalized.showWeatherStations = new.showWeatherStations
+            normalized.showWeatherAdvisories = new.showWeatherAdvisories
+            normalized.weatherAllAltitudes = new.weatherAllAltitudes
             return normalized == new
         }
 
@@ -4060,6 +4108,13 @@ struct MaplibreMetalView: UIViewRepresentable {
                     viewport: view.bounds.size
                 )
                 syncBriefingHazardsIfNeeded(mapPtr: existing, desiredBody: desiredBody)
+                syncWeatherIfNeeded(
+                    mapPtr: existing,
+                    desiredBody: desiredBody,
+                    desiredLayers: desiredLayers,
+                    viewport: view.bounds.size,
+                    nowMedia: CACurrentMediaTime()
+                )
                 return
             }
 
@@ -4126,6 +4181,13 @@ struct MaplibreMetalView: UIViewRepresentable {
                     viewport: view.bounds.size
                 )
                 syncBriefingHazardsIfNeeded(mapPtr: existing, desiredBody: desiredBody)
+                syncWeatherIfNeeded(
+                    mapPtr: existing,
+                    desiredBody: desiredBody,
+                    desiredLayers: desiredLayers,
+                    viewport: view.bounds.size,
+                    nowMedia: CACurrentMediaTime()
+                )
                 return
             }
 
@@ -4874,7 +4936,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                    let bundle = controller.activeBriefing {
                     cachedSvsBadges = BriefingGeoJsonBuilder.airportBadges(
                         items: bundle.attentionItems,
-                        visibleGroups: controller.briefingVisibleCategories
+                        visibleGroups: controller.briefingVisibleCategories,
+                        itemFilters: controller.briefingItemFilters
                     )
                 } else {
                     cachedSvsBadges = []
@@ -4894,6 +4957,158 @@ struct MaplibreMetalView: UIViewRepresentable {
                 mapPtr: mapPtr,
                 sourceName: EarthStyleBuilder.briefingHazardsSourceId,
                 geoJson: parent.controller.briefingHazardsGeoJson()
+            )
+        }
+
+        private func currentWeatherStage(desiredLayers: PadLayerConfiguration) -> WeatherFlightStage {
+            let own = parent.controller.latestFrame?.ownship
+            let airborne = (own?.groundVectorValid ?? false) && (own?.groundSpeedKt ?? 0.0) > 40.0
+            let hasPlate = parent.controller.pinnedMapPlate != nil && parent.controller.pinnedPlateVisible
+            if airborne {
+                if hasPlate || parent.controller.activeApproachProcedure != nil {
+                    return .terminalApproach
+                }
+                if let ownLat = own?.latitudeDeg,
+                   let ownLon = own?.longitudeDeg,
+                   let dest = parent.controller.flightPlanWaypoints.last {
+                    let dLat = (ownLat - dest.latitudeDeg) * 60.0
+                    let dLon = (ownLon - dest.longitudeDeg) * 60.0 * cos(dest.latitudeDeg * .pi / 180.0)
+                    if hypot(dLat, dLon) <= 22.0 {
+                        return .terminalApproach
+                    }
+                }
+                return .enrouteInflight
+            }
+            let liveAvionics = parent.controller.isConnextConnected || parent.controller.isGarminAccessoryConnected
+            if activeOrbit.zoom >= 12.0 || liveAvionics {
+                return .taxiDeparture
+            }
+            return .preflightPlanning
+        }
+
+        private func syncWeatherIfNeeded(
+            mapPtr: OpaquePointer,
+            desiredBody: CelestialBody,
+            desiredLayers: PadLayerConfiguration,
+            viewport: CGSize,
+            nowMedia: CFTimeInterval
+        ) {
+            guard desiredBody.isEarthWgs84 else { return }
+            lastWeatherTickMedia = nowMedia
+            let svsTerrainActive = isSvsTerrainActive(layers: desiredLayers)
+            let visRadar = !svsTerrainActive && desiredLayers.showWeatherOverlay && desiredLayers.showWeatherRadar
+            let visAdv = !svsTerrainActive && desiredLayers.showWeatherOverlay && desiredLayers.showWeatherAdvisories
+            let visStn = !svsTerrainActive && desiredLayers.showWeatherOverlay && desiredLayers.showWeatherStations
+            let visKey = "\(visRadar):\(visAdv):\(visStn)"
+            if visKey != lastWeatherVisibilityKey {
+                lastWeatherVisibilityKey = visKey
+                setLayerVisibility(
+                    mapPtr: mapPtr,
+                    layerId: EarthStyleBuilder.weatherRadarLayerId,
+                    visible: visRadar
+                )
+                for id in EarthStyleBuilder.weatherAdvisoryLayerIds {
+                    setLayerVisibility(mapPtr: mapPtr, layerId: id, visible: visAdv)
+                }
+                for id in EarthStyleBuilder.weatherStationLayerIds {
+                    setLayerVisibility(mapPtr: mapPtr, layerId: id, visible: visStn)
+                }
+            }
+            guard desiredLayers.showWeatherOverlay else {
+                if lastWeatherOverlayEnabled {
+                    lastWeatherOverlayEnabled = false
+                    updateGeoJsonSourceInPlace(
+                        mapPtr: mapPtr,
+                        sourceName: EarthStyleBuilder.weatherAdvisoriesSourceId,
+                        geoJson: EarthStyleBuilder.emptyFeatureCollection
+                    )
+                    updateGeoJsonSourceInPlace(
+                        mapPtr: mapPtr,
+                        sourceName: EarthStyleBuilder.weatherStationsSourceId,
+                        geoJson: EarthStyleBuilder.emptyFeatureCollection
+                    )
+                }
+                return
+            }
+
+            if (nowMedia - lastWeatherClockAdvanceMedia) >= 15.0 {
+                lastWeatherClockAdvanceMedia = nowMedia
+                parent.controller.advanceWeatherClock()
+            }
+
+            let curOrb = activeOrbit
+            let refLat = (parent.primaryMode == .map)
+                ? curOrb.latitude
+                : (parent.controller.latestFrame?.ownship.latitudeDeg ?? curOrb.latitude)
+            let refLon = (parent.primaryMode == .map)
+                ? curOrb.longitude
+                : (parent.controller.latestFrame?.ownship.longitudeDeg ?? curOrb.longitude)
+            let movedFar = !lastAwcPollLat.isFinite || !lastAwcPollLon.isFinite
+                || abs(refLat - lastAwcPollLat) > 1.5
+                || abs(refLon - lastAwcPollLon) > 2.0
+            if (nowMedia - lastAwcPollMedia) >= 120.0 || (movedFar && (nowMedia - lastAwcPollMedia) >= 8.0) {
+                lastAwcPollMedia = nowMedia
+                lastAwcPollLat = refLat
+                lastAwcPollLon = refLon
+                let bbox = Self.viewportBbox(
+                    centerLatDeg: refLat,
+                    centerLonDeg: refLon,
+                    zoom: max(curOrb.zoom, 4.5),
+                    pitchDeg: curOrb.pitchDeg,
+                    viewport: viewport
+                )
+                let ctrl = parent.controller
+                Task { @MainActor in
+                    await ctrl.refreshInternetWeather(
+                        minLat: bbox.minLat,
+                        minLon: bbox.minLon,
+                        maxLat: bbox.maxLat,
+                        maxLon: bbox.maxLon
+                    )
+                }
+            }
+
+            let stage = currentWeatherStage(desiredLayers: desiredLayers)
+            let hasPlate = parent.controller.pinnedMapPlate != nil && parent.controller.pinnedPlateVisible
+            let snapRev = parent.controller.weatherSnapshotRevision()
+            let zoomChanged = !lastWeatherSyncZoom.isFinite || abs(curOrb.zoom - lastWeatherSyncZoom) >= 0.6
+            guard !lastWeatherOverlayEnabled
+                || snapRev != configuredWeatherSnapshotRevision
+                || stage != lastWeatherSyncStage
+                || hasPlate != lastWeatherSyncHasPlate
+                || desiredLayers.weatherAllAltitudes != lastWeatherAllAltitudes
+                || zoomChanged else {
+                return
+            }
+
+            lastWeatherOverlayEnabled = true
+            configuredWeatherSnapshotRevision = snapRev
+            lastWeatherSyncStage = stage
+            lastWeatherSyncZoom = curOrb.zoom
+            lastWeatherSyncHasPlate = hasPlate
+            lastWeatherAllAltitudes = desiredLayers.weatherAllAltitudes
+
+            let advJson = parent.controller.weatherAdvisoriesGeoJson(
+                stage: stage,
+                zoom: curOrb.zoom,
+                hasPinnedPlate: hasPlate,
+                allAltitudes: desiredLayers.weatherAllAltitudes
+            )
+            let stnJson = parent.controller.weatherStationsGeoJson(
+                stage: stage,
+                zoom: curOrb.zoom,
+                hasPinnedPlate: hasPlate,
+                allAltitudes: desiredLayers.weatherAllAltitudes
+            )
+            updateGeoJsonSourceInPlace(
+                mapPtr: mapPtr,
+                sourceName: EarthStyleBuilder.weatherAdvisoriesSourceId,
+                geoJson: advJson
+            )
+            updateGeoJsonSourceInPlace(
+                mapPtr: mapPtr,
+                sourceName: EarthStyleBuilder.weatherStationsSourceId,
+                geoJson: stnJson
             )
         }
 

@@ -210,6 +210,43 @@ impl NavdataStore {
         best.map(|(feat, dist_m, _)| build_picked_point_json(&feat, dist_m, Some(cycle)))
     }
 
+    /// Returns `(lat_deg, lon_deg)` for a weather station / airport / navaid identifier from the
+    /// loaded navdata index or the built-in airport database.
+    #[must_use]
+    pub fn station_position(&self, ident: &str) -> Option<(f64, f64)> {
+        let upper = ident.trim().to_ascii_uppercase();
+        if upper.is_empty() {
+            return None;
+        }
+        let db = flightbag_airports::builtin();
+        if let Some((_, apt)) = db.by_code(&upper).or_else(|| {
+            (upper.len() == 3)
+                .then(|| format!("K{upper}"))
+                .and_then(|k| db.by_code(&k))
+        }) {
+            return Some((apt.lat_deg, apt.lon_deg));
+        }
+        let index = self.index.as_ref()?;
+        if let Some(rec) = index
+            .search_prefix(&upper, 12)
+            .into_iter()
+            .find(|r| r.ident == upper)
+        {
+            return Some((rec.lat_deg, rec.lon_deg));
+        }
+        if upper.len() == 3 {
+            let k_code = format!("K{upper}");
+            if let Some(rec) = index
+                .search_prefix(&k_code, 12)
+                .into_iter()
+                .find(|r| r.ident == k_code)
+            {
+                return Some((rec.lat_deg, rec.lon_deg));
+            }
+        }
+        None
+    }
+
     /// Searches `SIMWPT01`/`SIMWPT02` identifiers by prefix on Earth (empty `"[]"` when expired).
     #[must_use]
     pub fn search_json(

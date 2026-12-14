@@ -203,13 +203,14 @@ struct PadLayerConfiguration: Equatable {
     /// Planned altitude-cap filter stub (`e.g. hide shelves > FL180`).
     var airspaceAltitudeCapStub: Bool = false
 
-    // MARK: - Tier 3B: Weather Secondary Submenu (Planned FIS-B & AviationWeather Feeds)
-    var weatherMasterStub: Bool = false
-    var nexradRadarStub: Bool = false
-    var flightCategoryMetarStub: Bool = false
+    // MARK: - Tier 3B: Weather Secondary Submenu (Airmass: FIS-B UAT 978 + Internet AWC + Leidos Preflight)
+    var showWeatherOverlay: Bool = false
+    var showWeatherRadar: Bool = true
+    var showWeatherStations: Bool = true
+    var showWeatherAdvisories: Bool = true
+    var weatherAllAltitudes: Bool = false
     var irCloudsStub: Bool = false
     var windsAloftStub: Bool = false
-    var airmetSigmetStub: Bool = false
 
     // MARK: - Tier 3C: Terrain, Lighting & Safety Secondary Submenu
     /// 3D DEM terrain displacement (`ON` by default).

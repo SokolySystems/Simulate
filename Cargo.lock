@@ -1240,9 +1240,11 @@ dependencies = [
  "indicate-instrument-volumes",
  "indicate-interaction",
  "libm",
+ "serde_json",
  "world",
  "world-core",
  "world-geomag",
+ "world-notices",
 ]
 
 [[package]]

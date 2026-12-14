@@ -6,6 +6,7 @@ pub mod fusion;
 pub mod instruments;
 pub mod kml;
 pub mod session;
+pub mod weather;
 pub mod wire;
 
 pub use flightdeck_link::{
@@ -46,6 +47,7 @@ pub use instruments::{
 };
 pub use kml::{KmlFlightTrack, KmlReplayStatus, KmlTrackPoint};
 pub use session::{FlightDeckFrameSnapshot, FlightDeckSession, TelemetrySourceMode};
+pub use weather::{FlightStage, WeatherAggregator, WeatherRenderParams};
 pub use wire::{
     DecodedFrameHeader, FRAME_WIRE_MAGIC, FRAME_WIRE_VERSION, GLYPH_WIRE_MAGIC, GLYPH_WIRE_VERSION,
     decode_frame_header, encode_frame_snapshot, encode_glyph_pack,

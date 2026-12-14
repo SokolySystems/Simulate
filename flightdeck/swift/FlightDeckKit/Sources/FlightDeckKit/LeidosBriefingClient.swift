@@ -20,6 +20,7 @@ public struct RelayHealthStatus: Decodable, Equatable, Sendable {
 /// Errors raised when requesting briefings from `sokoly-cloud` `leidos-relay`.
 public enum BriefingClientError: Error, LocalizedError, Equatable, Sendable {
     case invalidRelayURL(String)
+    case signInRequired
     case unauthorized
     case pilotVendorNotAuthorized(message: String)
     case leidosNotConfigured
@@ -31,8 +32,10 @@ public enum BriefingClientError: Error, LocalizedError, Equatable, Sendable {
         switch self {
         case let .invalidRelayURL(raw):
             return "Invalid Briefing Relay URL: \(raw)"
+        case .signInRequired:
+            return "Sign in with your passkey in Account to fetch briefings."
         case .unauthorized:
-            return "The briefing server did not accept this device's credential (401). Check the device credential (Shortcuts: Briefing Credential Status) or ask the operator for a new one."
+            return "Your session expired or is unauthorized (401). Sign in again with your passkey."
         case let .pilotVendorNotAuthorized(message):
             return "Leidos pilot authorization required: \(message) Open 1800wxbrief.com → Account → Service Provider Authorization to authorize Sokoly Cloud, or enable non-retained demo mode."
         case .leidosNotConfigured:
