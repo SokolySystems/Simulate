@@ -42,8 +42,8 @@ impl NavaidSpriteSpec {
 
     pub const fn canvas_points(self) -> f32 {
         match self {
-            Self::Vortac | Self::VorDme | Self::Ndb { .. } | Self::NdbDme { .. } => 32.0,
-            Self::Vor | Self::Tacan | Self::Dme => 30.0,
+            Self::Vortac | Self::VorDme | Self::Ndb { .. } | Self::NdbDme { .. } => 24.0,
+            Self::Vor | Self::Tacan | Self::Dme => 22.0,
             Self::MagRose => 92.0,
         }
     }

@@ -18,6 +18,7 @@ glam = { workspace = true }
 indicate-instrument-hud = { workspace = true }
 indicate-instrument-state = { workspace = true }
 libm = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 world = { workspace = true }
 world-core = { workspace = true }

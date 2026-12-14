@@ -15,6 +15,8 @@ pub mod simwpt;
 pub mod sprites;
 /// Shared MapLibre aeronautical vector/symbol style layer definitions.
 pub mod style_layers;
+/// Centralized map symbology presets (`VFR`, `IFR`, `Briefing`) and bounded overrides.
+pub mod style_preset;
 /// FAA Chart Users' Guide / IAC 1 / ForeFlight symbol taxonomy, zoom admission, and declutter.
 pub mod symbology;
 
@@ -28,6 +30,9 @@ use geojson::{
 pub use scale::{DisplayMetrics, MapSymbologyScale, compute_map_symbology_scale};
 use simwpt::{CATEGORY_BIT_ALL, NavPointKind, SimWptIndex};
 pub use sprites::{RenderedAeroSprite, render_aero_sprite_rgba};
+pub use style_preset::{
+    AirportSymbologyStyle, MapStyleOverrides, MapStylePresetId, ResolvedMapStyleConfig,
+};
 use symbology::{
     AeroChartStyle, ClassifiedNavFeature, classify_record, planetary_sites,
     select_viewport_features,

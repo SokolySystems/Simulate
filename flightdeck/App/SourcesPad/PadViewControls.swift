@@ -55,7 +55,7 @@ struct PadViewControlsCluster: View {
                     HStack(spacing: 5) {
                         Image(systemName: mode == .map ? "map" : "viewfinder")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(active ? PadTheme.commanded : PadTheme.label)
+                            .foregroundStyle(active ? PadTheme.accent : PadTheme.label)
                         Text(mode.rawValue)
                             .font(.caption.weight(.bold))
                             .foregroundStyle(active ? PadTheme.value : PadTheme.label)
@@ -63,12 +63,12 @@ struct PadViewControlsCluster: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
                     .background(
-                        active ? PadTheme.commanded.opacity(0.20) : Color.clear,
+                        active ? PadTheme.accent.opacity(0.20) : Color.clear,
                         in: Capsule()
                     )
                     .overlay(
                         Capsule()
-                            .strokeBorder(active ? PadTheme.commanded.opacity(0.65) : Color.clear, lineWidth: 1)
+                            .strokeBorder(active ? PadTheme.accent.opacity(0.65) : Color.clear, lineWidth: 1)
                     )
                 }
                 .buttonStyle(.plain)
@@ -83,32 +83,21 @@ struct PadViewControlsCluster: View {
 
     private var mapControlsGroup: some View {
         let is3DPitched = orbit.is3DPerspective
-        let isOffOwnship = (followMode == .free)
         let isRotated = abs(orbit.bearingDeg) > 0.5 || followMode == .trackUp
-        let homeSubTag = (preferredFollowOrientation == .trackUp) ? "TRK" : "N-UP"
 
         return VStack(spacing: PadMetrics.controlSpacing) {
             VStack(spacing: 0) {
                 Button {
                     handleFollowOrHomeTap()
                 } label: {
-                    VStack(spacing: 1) {
-                        Image(systemName: isOffOwnship ? "location.viewfinder" : followMode.symbolName)
-                            .font(.system(size: 15, weight: .semibold))
-                        Text(isOffOwnship ? "HOME" : followMode.shortTag)
-                            .font(.system(size: 7.5, weight: .heavy, design: .monospaced))
-                        if isOffOwnship {
-                            Text(homeSubTag)
-                                .font(.system(size: 6.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(PadTheme.label)
-                        }
-                    }
-                    .foregroundStyle(isOffOwnship ? PadTheme.commanded : followTint)
-                    .frame(width: PadMetrics.buttonSize, height: isOffOwnship ? 48 : PadMetrics.buttonSize)
-                    .contentShape(Rectangle())
+                    Image(systemName: followMode.symbolName)
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(followTint)
+                        .frame(width: PadMetrics.buttonSize, height: PadMetrics.buttonSize)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(isOffOwnship ? "Home Back to Ownship" : "Toggle North Up or Track Up")
+                .accessibilityLabel(followAccessibilityLabel)
 
                 if !is3DPitched {
                     pillDivider
@@ -170,44 +159,33 @@ struct PadViewControlsCluster: View {
                 }
             }
 
-            Button {
-                if abs(orbit.bearingDeg) > 0.5 && followMode == .free {
-                    orbit.bearingDeg = 0.0
-                    orbit.globePose = nil
-                    northLocked = true
-                } else if followMode == .trackUp {
-                    preferredFollowOrientation = .northUp
-                    followMode = .northUp
-                    northLocked = true
-                    orbit.bearingDeg = 0.0
-                    orbit.globePose = nil
-                    centerOrbitOnOwnshipIfValid()
-                } else {
-                    preferredFollowOrientation = .trackUp
-                    followMode = .trackUp
-                    northLocked = false
-                    orbit.globePose = nil
-                    applyTrackUpBearingFromOwnship()
-                    centerOrbitOnOwnshipIfValid()
+            if isRotated {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        orbit.bearingDeg = 0.0
+                        orbit.globePose = nil
+                        northLocked = true
+                        if followMode == .trackUp {
+                            followMode = .northUp
+                            preferredFollowOrientation = .northUp
+                            centerOrbitOnOwnshipIfValid()
+                        }
+                    }
+                } label: {
+                    CompassRose(
+                        headingDegrees: orbit.bearingDeg,
+                        northLocked: northLocked || followMode == .northUp,
+                        diameter: PadMetrics.buttonSize
+                    )
+                    .frame(width: PadMetrics.buttonSize, height: PadMetrics.buttonSize)
+                    .contentShape(Circle())
                 }
-            } label: {
-                CompassRose(
-                    headingDegrees: orbit.bearingDeg,
-                    northLocked: northLocked || followMode == .northUp,
-                    diameter: PadMetrics.buttonSize
-                )
-                .frame(width: PadMetrics.buttonSize, height: PadMetrics.buttonSize)
-                .contentShape(Circle())
+                .buttonStyle(.plain)
+                .padClearGlassCircle()
+                .padGlassEffectID("flightdeck.map.compass", in: controlsNamespace)
+                .padGlassMatchedGeometryTransition()
+                .accessibilityLabel("Facing \(CompassHeading.spokenHeading(orbit.bearingDeg)), turn back to north")
             }
-            .buttonStyle(.plain)
-            .padClearGlassCircle()
-            .padGlassEffectID("flightdeck.map.compass", in: controlsNamespace)
-            .padGlassMatchedGeometryTransition()
-            .accessibilityLabel(
-                isRotated
-                    ? "Facing \(CompassHeading.spokenHeading(orbit.bearingDeg)), turn back to north"
-                    : "Map facing north, switch to track up"
-            )
         }
     }
 
@@ -216,7 +194,7 @@ struct PadViewControlsCluster: View {
             if levelLabelShown {
                 Text("2D")
                     .font(.system(size: 13, weight: .heavy, design: .monospaced))
-                    .foregroundStyle(PadTheme.commanded)
+                    .foregroundStyle(PadTheme.accent)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -352,8 +330,15 @@ struct PadViewControlsCluster: View {
     private var followTint: Color {
         switch followMode {
         case .free: PadTheme.value
-        case .northUp: PadTheme.commanded
-        case .trackUp: PadTheme.caution
+        case .northUp, .trackUp: PadTheme.accent
+        }
+    }
+
+    private var followAccessibilityLabel: String {
+        switch followMode {
+        case .free: "Center Map on Ownship (North Up)"
+        case .northUp: "Lock Map Orientation to Track Up"
+        case .trackUp: "Switch Map Orientation to North Up"
         }
     }
 
@@ -383,10 +368,10 @@ struct PadViewControlsCluster: View {
         }
     }
 
-    /// ForeFlight / Garmin Pilot back-homing ergonomics:
-    /// - When panned away (`followMode == .free`), 1 tap **homes straight back to Ownship** in the pilot's
-    ///   remembered `preferredFollowOrientation` (`North Up` or `Track Up`).
-    /// - When already homed on Ownship, tapping toggles cleanly between **`North Up`** and **`Track Up`**.
+    /// Apple Maps location & heading tracking cycle:
+    /// - Off ownship (`free`) -> Center on ownship in `North Up` (`location.fill`).
+    /// - Centered (`northUp`) -> `Track / Heading Up` (`location.north.line.fill`).
+    /// - `Track / Heading Up` -> `North Up` (`location.fill`).
     private func handleFollowOrHomeTap() {
         if controller.latestFrame?.ownship.gnssValid != true,
            (controller.sourceMode == .connextLiveTcp || controller.sourceMode == .gdl90LiveUdp) {
@@ -394,14 +379,11 @@ struct PadViewControlsCluster: View {
             controller.syncDeviceSensorsActivation()
         }
 
-        let targetMode: MapFollowMode
-        if followMode == .free {
-            targetMode = (preferredFollowOrientation == .trackUp) ? .trackUp : .northUp
-        } else {
-            targetMode = (followMode == .northUp) ? .trackUp : .northUp
-            preferredFollowOrientation = targetMode
+        let targetMode: MapFollowMode = switch followMode {
+        case .free, .trackUp: .northUp
+        case .northUp: .trackUp
         }
-
+        preferredFollowOrientation = targetMode
         followMode = targetMode
         switch targetMode {
         case .northUp:
@@ -458,7 +440,7 @@ private struct CompassRose: View {
                 ForEach(0..<16, id: \.self) { tick in
                     Capsule()
                         .fill(
-                            (northLocked && tick == 0 ? PadTheme.commanded : PadTheme.value)
+                            (northLocked && tick == 0 ? PadTheme.accent : PadTheme.value)
                                 .opacity(tick.isMultiple(of: 4) ? 0.85 : 0.42)
                         )
                         .frame(
@@ -477,7 +459,7 @@ private struct CompassRose: View {
 
             Text(CompassHeading.cardinal(headingDegrees))
                 .font(.system(size: diameter * 0.32, weight: .semibold, design: .rounded))
-                .foregroundStyle(northLocked ? PadTheme.commanded : PadTheme.value)
+                .foregroundStyle(northLocked ? PadTheme.accent : PadTheme.value)
         }
         .frame(width: diameter, height: diameter)
     }

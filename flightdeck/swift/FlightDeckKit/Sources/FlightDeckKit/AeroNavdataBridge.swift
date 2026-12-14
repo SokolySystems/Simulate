@@ -9,6 +9,110 @@ public enum AeroChartStyleCode: UInt8, Sendable {
     case ifrHigh = 3
 }
 
+/// Primary view style preset controlling airport symbology weights, opacities, and zoom cutoffs.
+public enum MapStylePreset: UInt8, Codable, CaseIterable, Sendable {
+    case vfr = 0
+    case ifr = 1
+    case briefing = 2
+
+    public var jsonKey: String {
+        switch self {
+        case .vfr: "vfr"
+        case .ifr: "ifr"
+        case .briefing: "briefing"
+        }
+    }
+}
+
+/// Optional bounded user overrides layered atop a `MapStylePreset`.
+public struct MapStyleOverridesModel: Codable, Equatable, Sendable {
+    public var crossoverZoomOffset: Double?
+    public var detailZoomOffset: Double?
+    public var casingWidthScale: Double?
+    public var casingOpacity: Double?
+    public var showDetailArpCircle: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case crossoverZoomOffset = "crossover_zoom_offset"
+        case detailZoomOffset = "detail_zoom_offset"
+        case casingWidthScale = "casing_width_scale"
+        case casingOpacity = "casing_opacity"
+        case showDetailArpCircle = "show_detail_arp_circle"
+    }
+
+    public init(
+        crossoverZoomOffset: Double? = nil,
+        detailZoomOffset: Double? = nil,
+        casingWidthScale: Double? = nil,
+        casingOpacity: Double? = nil,
+        showDetailArpCircle: Bool? = nil
+    ) {
+        self.crossoverZoomOffset = crossoverZoomOffset
+        self.detailZoomOffset = detailZoomOffset
+        self.casingWidthScale = casingWidthScale
+        self.casingOpacity = casingOpacity
+        self.showDetailArpCircle = showDetailArpCircle
+    }
+}
+
+/// Resolved airport symbology stroke widths, opacities, and zoom thresholds exported by Rust.
+public struct AirportSymbologyStyleModel: Codable, Equatable, Sendable {
+    public let crossoverZooms: [Double]
+    public let terminalCircleFadeStart: Double
+    public let terminalCircleFadeEnd: Double
+    public let casingFadeStart: Double
+    public let casingFadeEnd: Double
+    public let casingCenterlineWidthPt: Double
+    public let casingHaloWidthPt: Double
+    public let casingEdgeWidthPt: Double
+    public let casingEdgeHaloWidthPt: Double
+    public let innerWhiteWidthPt: Double
+    public let casingOpacity: Double
+    public let symbolOpacityPaper: Double
+    public let symbolOpacityDark: Double
+    public let showDetailArpCircle: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case crossoverZooms = "crossover_zooms"
+        case terminalCircleFadeStart = "terminal_circle_fade_start"
+        case terminalCircleFadeEnd = "terminal_circle_fade_end"
+        case casingFadeStart = "casing_fade_start"
+        case casingFadeEnd = "casing_fade_end"
+        case casingCenterlineWidthPt = "casing_centerline_width_pt"
+        case casingHaloWidthPt = "casing_halo_width_pt"
+        case casingEdgeWidthPt = "casing_edge_width_pt"
+        case casingEdgeHaloWidthPt = "casing_edge_halo_width_pt"
+        case innerWhiteWidthPt = "inner_white_width_pt"
+        case casingOpacity = "casing_opacity"
+        case symbolOpacityPaper = "symbol_opacity_paper"
+        case symbolOpacityDark = "symbol_opacity_dark"
+        case showDetailArpCircle = "show_detail_arp_circle"
+    }
+
+    public static let vfrFallback = AirportSymbologyStyleModel(
+        crossoverZooms: [8.5, 9.3, 10.0, 10.5, 11.4],
+        terminalCircleFadeStart: 12.2,
+        terminalCircleFadeEnd: 12.8,
+        casingFadeStart: 13.2,
+        casingFadeEnd: 13.8,
+        casingCenterlineWidthPt: 4.6,
+        casingHaloWidthPt: 5.8,
+        casingEdgeWidthPt: 3.4,
+        casingEdgeHaloWidthPt: 4.6,
+        innerWhiteWidthPt: 1.5,
+        casingOpacity: 1.0,
+        symbolOpacityPaper: 0.88,
+        symbolOpacityDark: 0.98,
+        showDetailArpCircle: true
+    )
+}
+
+/// Complete resolved style preset returned from Rust `flightdeck_resolve_style_config_json`.
+public struct ResolvedMapStyleConfigModel: Codable, Equatable, Sendable {
+    public let preset: String
+    public let airport: AirportSymbologyStyleModel
+}
+
 /// Cross-screen constant-visual-angle symbology hierarchy computed in Rust (`flightdeck_map::navdata::scale`).
 public struct MapSymbologyScaleProfile: Equatable, Sendable {
     public let adaptiveScale: Float
@@ -132,6 +236,60 @@ public enum FlightDeckAeroStyleLayers {
             onPaperChart: onPaperChart,
             scale: scaleProfile
         )
+    }
+
+    /// Returns stratified aeronautical symbol layers configured by `preset` and optional `overrides`.
+    public static func symbolLayers(
+        sourceName: String,
+        sourceLayer: String? = nil,
+        onPaperChart: Bool,
+        scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default,
+        preset: MapStylePreset,
+        overrides: MapStyleOverridesModel = MapStyleOverridesModel()
+    ) -> [[String: Any]] {
+        let srcBytes = Array(sourceName.utf8)
+        let slBytes = Array((sourceLayer ?? "").utf8)
+        let ovBytes = Array((try? JSONEncoder().encode(overrides)) ?? Data())
+        let buf = srcBytes.withUnsafeBufferPointer { srcPtr in
+            slBytes.withUnsafeBufferPointer { slPtr in
+                ovBytes.withUnsafeBufferPointer { ovPtr in
+                    flightdeck_aero_symbol_layers_for_preset_json(
+                        srcPtr.baseAddress,
+                        srcPtr.count,
+                        slPtr.baseAddress,
+                        slPtr.count,
+                        onPaperChart ? 1 : 0,
+                        scaleProfile.ffiValue,
+                        preset.rawValue,
+                        ovPtr.baseAddress,
+                        ovPtr.count
+                    )
+                }
+            }
+        }
+        defer { flightdeck_byte_buffer_free(buf) }
+        guard let ptr = buf.ptr, buf.len > 0 else { return [] }
+        let data = Data(bytes: ptr, count: buf.len)
+        return (try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]) ?? []
+    }
+
+    /// Resolves centralized airport & symbology style defaults for `preset` plus optional `overrides`.
+    public static func resolveStyleConfig(
+        preset: MapStylePreset,
+        overrides: MapStyleOverridesModel = MapStyleOverridesModel()
+    ) -> ResolvedMapStyleConfigModel {
+        let ovBytes = Array((try? JSONEncoder().encode(overrides)) ?? Data())
+        let buf = ovBytes.withUnsafeBufferPointer { ovPtr in
+            flightdeck_resolve_style_config_json(preset.rawValue, ovPtr.baseAddress, ovPtr.count)
+        }
+        defer { flightdeck_byte_buffer_free(buf) }
+        if let ptr = buf.ptr, buf.len > 0 {
+            let data = Data(bytes: ptr, count: buf.len)
+            if let decoded = try? JSONDecoder().decode(ResolvedMapStyleConfigModel.self, from: data) {
+                return decoded
+            }
+        }
+        return ResolvedMapStyleConfigModel(preset: preset.jsonKey, airport: .vfrFallback)
     }
 
     /// Returns physical rotating airport beacon star & `BCN` label layers (`minzoom >= 10.5`).

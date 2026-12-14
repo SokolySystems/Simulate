@@ -87,7 +87,8 @@ enum EarthStyleBuilder {
         pinnedPlateVisible: Bool = true,
         pinnedPlateOpacity: Double = 0.84,
         scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default,
-        ownshipAltitudeFt: Double? = nil
+        ownshipAltitudeFt: Double? = nil,
+        briefingReportActive: Bool = false
     ) -> String {
         guard let styleUrl = Bundle.main.url(forResource: "airspace_vfr_sectional", withExtension: "json"),
               let text = try? String(contentsOf: styleUrl, encoding: .utf8),
@@ -137,7 +138,8 @@ enum EarthStyleBuilder {
             hasDrapedSectional: drapedSectionalManifestUrl != nil,
             initialPlateOpacity: initialPlateAlpha,
             scaleProfile: scaleProfile,
-            ownshipAltitudeFt: ownshipAltitudeFt
+            ownshipAltitudeFt: ownshipAltitudeFt,
+            briefingReportActive: briefingReportActive
         )
         root = MapStylePolicy.applyDefaultStylePolicy(root)
 
@@ -432,8 +434,13 @@ enum EarthStyleBuilder {
         hasDrapedSectional: Bool,
         initialPlateOpacity: Double,
         scaleProfile: MapSymbologyScaleProfile,
-        ownshipAltitudeFt: Double?
+        ownshipAltitudeFt: Double?,
+        briefingReportActive: Bool
     ) -> [[String: Any]] {
+        let styleCfg = FlightDeckAeroStyleLayers.resolveStyleConfig(
+            preset: config.resolvedStylePreset(briefingReportActive: briefingReportActive),
+            overrides: config.styleOverrides
+        )
         let isAeroDark = (config.baseSurface == .aeronautical)
         var out: [[String: Any]] = [
             [
@@ -653,7 +660,8 @@ enum EarthStyleBuilder {
         if config.airportSurface && config.airportRunways {
             out.append(contentsOf: buildAirportRunwayStyleLayers(
                 onPaperChart: chartRendered,
-                suppressRedundantSurface: hasAeroWaypoints
+                suppressRedundantSurface: hasAeroWaypoints,
+                styleConfig: styleCfg
             ))
         }
         // Briefing runway closures go over the runway symbology, or the red line is hidden under it.
@@ -674,7 +682,9 @@ enum EarthStyleBuilder {
                 sourceName: "aero_nav_points",
                 sourceLayer: nil,
                 onPaperChart: chartRendered,
-                scaleProfile: scaleProfile
+                scaleProfile: scaleProfile,
+                stylePreset: config.resolvedStylePreset(briefingReportActive: briefingReportActive),
+                styleOverrides: config.styleOverrides
             )
             if !(config.airportSurface && config.airportRunways) {
                 navLayers = navLayers.compactMap { layer in
@@ -2294,7 +2304,8 @@ enum EarthStyleBuilder {
 
     private static func buildAirportRunwayStyleLayers(
         onPaperChart: Bool,
-        suppressRedundantSurface: Bool
+        suppressRedundantSurface: Bool,
+        styleConfig: ResolvedMapStyleConfigModel
     ) -> [[String: Any]] {
         let surfaceDark = AvionicsColorSystem.surface.hex
         let controlDark = AvionicsColorSystem.control.hex
@@ -2308,58 +2319,136 @@ enum EarthStyleBuilder {
         let casingColor: Any = ["case", ["==", ["get", "towered"], 1], toweredInk, nonToweredInk]
 
         if suppressRedundantSurface {
-            let crossoverZooms: [Double] = [8.5, 9.3, 10.0, 10.5, 11.4]
-            let detailZoom: Double = 13.4
+            let aptStyle = styleConfig.airport
+            let crossoverZooms = aptStyle.crossoverZooms
+            let fadeStart = aptStyle.casingFadeStart
+            let fadeEnd = aptStyle.casingFadeEnd
+            let casingMaxZ = fadeEnd + 0.1
+            let casingAlpha = aptStyle.casingOpacity
+            let haloAlphaRamp: [Any] = [
+                "interpolate", ["linear"], ["zoom"],
+                fadeStart, 0.90 * casingAlpha,
+                fadeEnd, 0.0,
+            ]
+            let casingAlphaRamp: [Any] = [
+                "interpolate", ["linear"], ["zoom"],
+                fadeStart, casingAlpha,
+                fadeEnd, 0.0,
+            ]
             var layers: [[String: Any]] = []
 
+            // 1. Dark contrast outer hairlines (strictly 2-point LineStrings, never Polygon line strokes).
             for (tier, crossZ) in crossoverZooms.enumerated() {
                 layers.append([
                     "id": "airport-runway-iac-halo-t\(tier)",
                     "type": "line",
                     "source": "airport_runways",
                     "minzoom": crossZ,
-                    "maxzoom": detailZoom,
-                    "filter": ["all", ["==", ["get", "kind"], "iac_casing"], ["==", ["get", "rwy_tier"], tier]],
-                    "layout": ["line-join": "miter", "line-cap": "butt"],
+                    "maxzoom": casingMaxZ,
+                    "filter": ["all", ["==", ["get", "kind"], "iac_centerline"], ["==", ["get", "rwy_tier"], tier]],
+                    "layout": ["line-join": "round", "line-cap": "square"],
                     "paint": [
                         "line-color": "rgba(12, 16, 22, 0.90)",
-                        "line-width": 5.4,
-                        "line-opacity": 1.0,
+                        "line-width": aptStyle.casingHaloWidthPt,
+                        "line-opacity": haloAlphaRamp,
+                    ],
+                ])
+                layers.append([
+                    "id": "airport-runway-iac-side-halo-t\(tier)",
+                    "type": "line",
+                    "source": "airport_runways",
+                    "minzoom": max(crossZ, 11.2),
+                    "maxzoom": casingMaxZ,
+                    "filter": ["all", ["==", ["get", "kind"], "iac_side"], ["==", ["get", "rwy_tier"], tier]],
+                    "layout": ["line-join": "round", "line-cap": "square"],
+                    "paint": [
+                        "line-color": "rgba(12, 16, 22, 0.90)",
+                        "line-width": aptStyle.casingEdgeHaloWidthPt,
+                        "line-opacity": haloAlphaRamp,
+                    ],
+                ])
+                layers.append([
+                    "id": "airport-runway-iac-end-halo-t\(tier)",
+                    "type": "line",
+                    "source": "airport_runways",
+                    "minzoom": max(crossZ, 11.4),
+                    "maxzoom": casingMaxZ,
+                    "filter": ["all", ["==", ["get", "kind"], "iac_end"], ["==", ["get", "rwy_tier"], tier]],
+                    "layout": ["line-join": "round", "line-cap": "butt"],
+                    "paint": [
+                        "line-color": "rgba(12, 16, 22, 0.90)",
+                        "line-width": aptStyle.casingEdgeHaloWidthPt,
+                        "line-opacity": haloAlphaRamp,
                     ],
                 ])
             }
+            // 2. Category-colored Sectional/TAC casings (constant width across all zooms, fading at detail zoom).
             for (tier, crossZ) in crossoverZooms.enumerated() {
                 layers.append([
                     "id": "airport-runway-iac-casing-t\(tier)",
                     "type": "line",
                     "source": "airport_runways",
                     "minzoom": crossZ,
-                    "maxzoom": detailZoom,
-                    "filter": ["all", ["==", ["get", "kind"], "iac_casing"], ["==", ["get", "rwy_tier"], tier]],
-                    "layout": ["line-join": "miter", "line-cap": "butt"],
+                    "maxzoom": casingMaxZ,
+                    "filter": ["all", ["==", ["get", "kind"], "iac_centerline"], ["==", ["get", "rwy_tier"], tier]],
+                    "layout": ["line-join": "round", "line-cap": "square"],
                     "paint": [
                         "line-color": casingColor,
-                        "line-width": 4.2,
-                        "line-opacity": 1.0,
+                        "line-width": aptStyle.casingCenterlineWidthPt,
+                        "line-opacity": casingAlphaRamp,
+                    ],
+                ])
+                layers.append([
+                    "id": "airport-runway-iac-side-casing-t\(tier)",
+                    "type": "line",
+                    "source": "airport_runways",
+                    "minzoom": max(crossZ, 11.2),
+                    "maxzoom": casingMaxZ,
+                    "filter": ["all", ["==", ["get", "kind"], "iac_side"], ["==", ["get", "rwy_tier"], tier]],
+                    "layout": ["line-join": "round", "line-cap": "square"],
+                    "paint": [
+                        "line-color": casingColor,
+                        "line-width": aptStyle.casingEdgeWidthPt,
+                        "line-opacity": casingAlphaRamp,
+                    ],
+                ])
+                layers.append([
+                    "id": "airport-runway-iac-end-casing-t\(tier)",
+                    "type": "line",
+                    "source": "airport_runways",
+                    "minzoom": max(crossZ, 11.4),
+                    "maxzoom": casingMaxZ,
+                    "filter": ["all", ["==", ["get", "kind"], "iac_end"], ["==", ["get", "rwy_tier"], tier]],
+                    "layout": ["line-join": "round", "line-cap": "butt"],
+                    "paint": [
+                        "line-color": casingColor,
+                        "line-width": aptStyle.casingEdgeWidthPt,
+                        "line-opacity": casingAlphaRamp,
                     ],
                 ])
             }
+            // 3. White interior bar floor.
             for (tier, crossZ) in crossoverZooms.enumerated() {
                 layers.append([
                     "id": "airport-runway-iac-inner-t\(tier)",
                     "type": "line",
                     "source": "airport_runways",
                     "minzoom": crossZ,
-                    "maxzoom": detailZoom,
+                    "maxzoom": fadeEnd,
                     "filter": ["all", ["==", ["get", "kind"], "iac_centerline"], ["==", ["get", "rwy_tier"], tier]],
-                    "layout": ["line-join": "miter", "line-cap": "butt"],
+                    "layout": ["line-join": "round", "line-cap": "butt"],
                     "paint": [
                         "line-color": "#f8fbff",
-                        "line-width": 1.5,
-                        "line-opacity": 1.0,
+                        "line-width": aptStyle.innerWhiteWidthPt,
+                        "line-opacity": [
+                            "interpolate", ["linear"], ["zoom"],
+                            fadeStart, 1.0,
+                            fadeEnd - 0.15, 0.0,
+                        ],
                     ],
                 ])
             }
+            // 4. True-scale pavement fills fading smoothly from IAC paper fill to dark asphalt.
             for (tier, crossZ) in crossoverZooms.enumerated() {
                 layers.append([
                     "id": "airport-runway-iac-displaced-t\(tier)",
@@ -2368,7 +2457,11 @@ enum EarthStyleBuilder {
                     "minzoom": crossZ,
                     "filter": ["all", ["==", ["get", "kind"], "iac_displaced"], ["==", ["get", "rwy_tier"], tier]],
                     "paint": [
-                        "fill-color": ["step", ["zoom"], "#c4d1e2", detailZoom, "#333c4a"],
+                        "fill-color": [
+                            "interpolate", ["linear"], ["zoom"],
+                            fadeStart, "#c4d1e2",
+                            fadeEnd, "#333c4a",
+                        ],
                         "fill-opacity": 1.0,
                     ],
                 ])
@@ -2379,23 +2472,36 @@ enum EarthStyleBuilder {
                     "minzoom": crossZ,
                     "filter": ["all", ["==", ["get", "kind"], "iac_fill"], ["==", ["get", "rwy_tier"], tier]],
                     "paint": [
-                        "fill-color": ["step", ["zoom"], "#f8fbff", detailZoom, "#262c36"],
+                        "fill-color": [
+                            "interpolate", ["linear"], ["zoom"],
+                            fadeStart, "#f8fbff",
+                            fadeEnd, "#262c36",
+                        ],
                         "fill-opacity": 1.0,
                     ],
                 ])
             }
+            let markingFade: [Any] = [
+                "interpolate", ["linear"], ["zoom"],
+                fadeStart, 0.0,
+                fadeEnd, 0.98,
+            ]
             layers.append(contentsOf: [
                 [
                     "id": "airport-runway-side-stripes-line",
                     "type": "line",
                     "source": "airport_runways",
-                    "minzoom": detailZoom,
+                    "minzoom": fadeStart,
                     "filter": ["==", ["get", "kind"], "rwy_side_stripe_line"],
                     "layout": ["line-cap": "butt"],
                     "paint": [
                         "line-color": "#f8fafc",
                         "line-width": ["interpolate", ["linear"], ["zoom"], 13.4, 0.85, 15.2, 1.35, 17.2, 2.4],
-                        "line-opacity": 0.92,
+                        "line-opacity": [
+                            "interpolate", ["linear"], ["zoom"],
+                            fadeStart, 0.0,
+                            fadeEnd, 0.92,
+                        ],
                     ],
                 ],
                 [
@@ -2413,33 +2519,33 @@ enum EarthStyleBuilder {
                     "id": "airport-runway-designators",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": detailZoom,
+                    "minzoom": fadeStart,
                     "filter": ["==", ["get", "kind"], "rwy_designator"],
                     "paint": [
                         "fill-color": "#f8fafc",
-                        "fill-opacity": 0.98,
+                        "fill-opacity": markingFade,
                     ],
                 ],
                 [
                     "id": "airport-runway-disp-arrows",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": detailZoom,
+                    "minzoom": fadeStart,
                     "filter": ["==", ["get", "kind"], "rwy_disp_arrow"],
                     "paint": [
                         "fill-color": "#f8fafc",
-                        "fill-opacity": 0.98,
+                        "fill-opacity": markingFade,
                     ],
                 ],
                 [
                     "id": "airport-runway-iac-threshold",
                     "type": "fill",
                     "source": "airport_runways",
-                    "minzoom": detailZoom,
+                    "minzoom": fadeStart,
                     "filter": ["==", ["get", "kind"], "iac_threshold_bar"],
                     "paint": [
                         "fill-color": ["case", ["==", ["get", "dest"], 1], commandedCyan, "#ffffff"],
-                        "fill-opacity": 0.98,
+                        "fill-opacity": markingFade,
                     ],
                 ],
                 [
@@ -2457,13 +2563,13 @@ enum EarthStyleBuilder {
                     "id": "airport-runway-center-stripes-line",
                     "type": "line",
                     "source": "airport_runways",
-                    "minzoom": detailZoom,
+                    "minzoom": fadeStart,
                     "filter": ["==", ["get", "kind"], "rwy_center_stripe_line"],
                     "layout": ["line-cap": "butt"],
                     "paint": [
                         "line-color": "#ffffff",
                         "line-width": ["interpolate", ["linear"], ["zoom"], 13.4, 1.5, 14.5, 2.2, 16.0, 3.0, 17.5, 4.0],
-                        "line-opacity": 0.98,
+                        "line-opacity": markingFade,
                     ],
                 ],
                 [
@@ -2573,13 +2679,17 @@ enum EarthStyleBuilder {
         sourceName: String,
         sourceLayer: String?,
         onPaperChart: Bool,
-        scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default
+        scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default,
+        stylePreset: MapStylePreset = .vfr,
+        styleOverrides: MapStyleOverridesModel = MapStyleOverridesModel()
     ) -> [[String: Any]] {
         FlightDeckAeroStyleLayers.symbolLayers(
             sourceName: sourceName,
             sourceLayer: sourceLayer,
             onPaperChart: onPaperChart,
-            scaleProfile: scaleProfile
+            scaleProfile: scaleProfile,
+            preset: stylePreset,
+            overrides: styleOverrides
         )
     }
 

@@ -2677,7 +2677,21 @@ struct FlightDeckKitTests {
         let preT0 = try #require(symbols.first { ($0["id"] as? String) == "aero-airport-pre-upright-t0" })
         #expect(preT0["maxzoom"] as? Double == 8.5)
         let detail = try #require(symbols.first { ($0["id"] as? String) == "aero-airport-detail-symbol" })
-        #expect(detail["minzoom"] as? Double == 13.4)
+        #expect(detail["minzoom"] as? Double == 12.2)
+
+        let briefingResolved = FlightDeckAeroStyleLayers.resolveStyleConfig(
+            preset: .briefing,
+            overrides: MapStyleOverridesModel(casingWidthScale: 0.8, showDetailArpCircle: false)
+        )
+        #expect(briefingResolved.preset == "briefing")
+        #expect(!briefingResolved.airport.showDetailArpCircle)
+        let briefingSymbols = FlightDeckAeroStyleLayers.symbolLayers(
+            sourceName: "aero_nav_points",
+            onPaperChart: false,
+            preset: .briefing,
+            overrides: MapStyleOverridesModel(showDetailArpCircle: false)
+        )
+        #expect(!briefingSymbols.contains { ($0["id"] as? String) == "aero-airport-detail-symbol" })
 
         let beacons = FlightDeckAeroStyleLayers.physicalBeaconLayers(sourceName: "airport_beacons", onPaperChart: false)
         let labelIdx = try #require(beacons.firstIndex { ($0["id"] as? String) == "aero-airport-beacon-label" })

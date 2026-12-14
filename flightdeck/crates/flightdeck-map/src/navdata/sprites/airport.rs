@@ -154,9 +154,9 @@ impl AirportSpriteSpec {
     pub const fn canvas_points(self) -> f32 {
         match self.kind {
             AirportGlyphKind::StandaloneBeacon => 28.0,
-            AirportGlyphKind::OverviewCircle | AirportGlyphKind::OverviewMilitary => 32.0,
+            AirportGlyphKind::OverviewCircle | AirportGlyphKind::OverviewMilitary => 20.0,
             _ if self.has_beacon => 38.0,
-            _ => 32.0,
+            _ => 26.0,
         }
     }
 

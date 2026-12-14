@@ -421,6 +421,22 @@ FlightDeckByteBuffer flightdeck_profile_slice_json(
     int32_t cruise_alt_ft,
     int64_t now_utc_s
 );
+FlightDeckByteBuffer flightdeck_resolve_style_config_json(
+    uint8_t preset_code,
+    const uint8_t *overrides_utf8,
+    size_t overrides_len
+);
+FlightDeckByteBuffer flightdeck_aero_symbol_layers_for_preset_json(
+    const uint8_t *source_name_utf8,
+    size_t source_name_len,
+    const uint8_t *source_layer_utf8,
+    size_t source_layer_len,
+    uint8_t on_paper,
+    FlightDeckMapSymbologyScale scale,
+    uint8_t preset_code,
+    const uint8_t *overrides_utf8,
+    size_t overrides_len
+);
 
 #ifdef __cplusplus
 }

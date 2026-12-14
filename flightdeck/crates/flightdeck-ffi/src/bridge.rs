@@ -22,11 +22,11 @@ use flightdeck_core::{
 };
 
 pub use layers_airmass::{
-    flightdeck_airmass_geojson, flightdeck_airmass_ingest_awc_json,
-    flightdeck_airmass_summary_json, flightdeck_flight_bind_briefing,
-    flightdeck_flight_upsert_json, flightdeck_flights_json, flightdeck_flights_restore_json,
-    flightdeck_get_layers_json, flightdeck_profile_slice_json, flightdeck_set_layers_json,
-    flightdeck_set_map_viewport,
+    flightdeck_aero_symbol_layers_for_preset_json, flightdeck_airmass_geojson,
+    flightdeck_airmass_ingest_awc_json, flightdeck_airmass_summary_json,
+    flightdeck_flight_bind_briefing, flightdeck_flight_upsert_json, flightdeck_flights_json,
+    flightdeck_flights_restore_json, flightdeck_get_layers_json, flightdeck_profile_slice_json,
+    flightdeck_resolve_style_config_json, flightdeck_set_layers_json, flightdeck_set_map_viewport,
 };
 pub use navdata::{
     FlightDeckMapSymbologyScale, FlightDeckSpriteImage, flightdeck_aero_style_layers_json,

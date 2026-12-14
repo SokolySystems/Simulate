@@ -1,8 +1,11 @@
 //! Canonical LayerConfiguration, Airmass weather ingestion/snapshot, FlightStore, and map viewport C-ABI entry points.
 
 use super::FlightDeckByteBuffer;
+use super::navdata::FlightDeckMapSymbologyScale;
 use core::slice;
-use flightdeck_core::FlightDeckSession;
+use flightdeck_core::navdata::style_layers::build_aero_nav_symbol_style_layers_for_preset;
+use flightdeck_core::navdata::{MapStylePresetId, ResolvedMapStyleConfig};
+use flightdeck_core::{FlightDeckSession, MapSymbologyScale};
 
 unsafe fn read_utf8_arg<'a>(ptr: *const u8, len: usize) -> Option<&'a str> {
     if ptr.is_null() || len == 0 {
@@ -238,4 +241,58 @@ pub unsafe extern "C" fn flightdeck_profile_slice_json(
         return FlightDeckByteBuffer::empty();
     };
     FlightDeckByteBuffer::from_vec(sess.profile_slice_json(cruise_alt_ft, now_utc_s).into_bytes())
+}
+
+/// Resolves canonical `ResolvedMapStyleConfig` JSON for `preset_code` (`0=vfr,1=ifr,2=briefing`)
+/// merged with optional JSON `overrides_utf8`.
+///
+/// # Safety
+///
+/// When `overrides_len > 0`, `overrides_utf8` must reference `overrides_len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_resolve_style_config_json(
+    preset_code: u8,
+    overrides_utf8: *const u8,
+    overrides_len: usize,
+) -> FlightDeckByteBuffer {
+    let overrides = unsafe { read_utf8_arg(overrides_utf8, overrides_len) }.unwrap_or("");
+    let preset = MapStylePresetId::from_code(preset_code);
+    let resolved = ResolvedMapStyleConfig::resolve_from_overrides_json(preset, overrides);
+    FlightDeckByteBuffer::from_vec(resolved.to_json().into_bytes())
+}
+
+/// Builds aeronautical symbol style layers JSON for a centralized preset and optional overrides.
+///
+/// # Safety
+///
+/// Byte pointers must reference their declared readable byte lengths when non-zero.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_aero_symbol_layers_for_preset_json(
+    source_name_utf8: *const u8,
+    source_name_len: usize,
+    source_layer_utf8: *const u8,
+    source_layer_len: usize,
+    on_paper: u8,
+    scale: FlightDeckMapSymbologyScale,
+    preset_code: u8,
+    overrides_utf8: *const u8,
+    overrides_len: usize,
+) -> FlightDeckByteBuffer {
+    let source_name = unsafe { read_utf8_arg(source_name_utf8, source_name_len) }.unwrap_or("");
+    let source_layer = unsafe { read_utf8_arg(source_layer_utf8, source_layer_len) }
+        .filter(|s| !s.is_empty());
+    let overrides = unsafe { read_utf8_arg(overrides_utf8, overrides_len) }.unwrap_or("");
+    let resolved = ResolvedMapStyleConfig::resolve_from_overrides_json(
+        MapStylePresetId::from_code(preset_code),
+        overrides,
+    );
+    let layers = build_aero_nav_symbol_style_layers_for_preset(
+        source_name,
+        source_layer,
+        on_paper != 0,
+        MapSymbologyScale::from(scale),
+        &resolved,
+    );
+    let json = serde_json::to_string(&layers).unwrap_or_else(|_| "[]".to_owned());
+    FlightDeckByteBuffer::from_vec(json.into_bytes())
 }

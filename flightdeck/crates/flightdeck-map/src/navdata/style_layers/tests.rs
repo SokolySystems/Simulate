@@ -65,7 +65,8 @@ fn distant_fallback_shows_horizon_icons_for_true_runway_airports_only() {
 
 #[test]
 fn pre_crossover_and_detail_airport_layers_are_mutually_exclusive_without_perspective_shift() {
-    use super::super::symbology::{RWY_CROSSOVER_ZOOMS, RWY_DETAIL_ZOOM};
+    use super::super::style_preset::{MapStyleOverrides, MapStylePresetId, ResolvedMapStyleConfig};
+    use super::super::symbology::RWY_CROSSOVER_ZOOMS;
 
     let layers = build_aero_nav_symbol_style_layers(
         "aero_nav_points",
@@ -87,15 +88,47 @@ fn pre_crossover_and_detail_airport_layers_are_mutually_exclusive_without_perspe
             );
         }
     }
+    let ident_pos = layers
+        .iter()
+        .position(|v| v.get("id").and_then(Value::as_str) == Some("aero-airport-ident-major"))
+        .expect("aero-airport-ident-major layer");
+    let pre_pos = layers
+        .iter()
+        .position(|v| v.get("id").and_then(Value::as_str) == Some("aero-airport-pre-upright-t0"))
+        .expect("aero-airport-pre-upright-t0 layer");
+    assert!(
+        pre_pos > ident_pos,
+        "pre-crossover circular airport icon must appear after ident labels for reverse-order placement"
+    );
     let detail = layers
         .iter()
         .find(|v| v.get("id").and_then(Value::as_str) == Some("aero-airport-detail-symbol"))
         .expect("aero-airport-detail-symbol layer");
-    assert_eq!(detail["minzoom"], RWY_DETAIL_ZOOM);
+    assert_eq!(detail["minzoom"], 12.2);
     assert_eq!(detail["layout"]["icon-image"], json!(["get", "detail_icon_id"]));
     assert!(
         detail.get("metadata").is_none(),
         "detail symbol must not shift minzoom under 3D pitch"
+    );
+
+    let suppressed = ResolvedMapStyleConfig::resolve(
+        MapStylePresetId::Briefing,
+        &MapStyleOverrides {
+            show_detail_arp_circle: Some(false),
+            ..MapStyleOverrides::default()
+        },
+    );
+    let sup_layers = build_aero_nav_symbol_style_layers_for_preset(
+        "aero_nav_points",
+        None,
+        false,
+        MapSymbologyScale::default(),
+        &suppressed,
+    );
+    assert!(
+        !sup_layers
+            .iter()
+            .any(|v| v.get("id").and_then(Value::as_str) == Some("aero-airport-detail-symbol"))
     );
 }
 

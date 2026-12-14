@@ -8,6 +8,7 @@ mod symbols;
 use serde_json::Value;
 
 use super::scale::MapSymbologyScale;
+use super::style_preset::{MapStyleOverrides, MapStylePresetId, ResolvedMapStyleConfig};
 
 /// Returns empty vector: legacy low-zoom `iac_runway_line` overlay strokes are retired in
 /// favor of true-to-scale draped `airport_runways` polygons, while retaining the FFI builder entry.
@@ -20,7 +21,8 @@ pub fn build_iac_runway_style_layers(
     Vec::new()
 }
 
-/// Builds MapLibre stratified aeronautical symbol, navaid, magnetic rose, and label layers.
+/// Builds MapLibre stratified aeronautical symbol, navaid, magnetic rose, and label layers
+/// using the default VFR Sectional preset.
 #[must_use]
 pub fn build_aero_nav_symbol_style_layers(
     source_name: &str,
@@ -28,7 +30,32 @@ pub fn build_aero_nav_symbol_style_layers(
     on_paper_chart: bool,
     scale: MapSymbologyScale,
 ) -> Vec<Value> {
-    symbols::build_stratified_symbol_layers(source_name, source_layer, on_paper_chart, scale)
+    let config = ResolvedMapStyleConfig::resolve(MapStylePresetId::Vfr, &MapStyleOverrides::default());
+    symbols::build_stratified_symbol_layers_for_preset(
+        source_name,
+        source_layer,
+        on_paper_chart,
+        scale,
+        &config,
+    )
+}
+
+/// Builds stratified aeronautical symbol layers configured by `config` (`Vfr`/`Ifr`/`Briefing` + overrides).
+#[must_use]
+pub fn build_aero_nav_symbol_style_layers_for_preset(
+    source_name: &str,
+    source_layer: Option<&str>,
+    on_paper_chart: bool,
+    scale: MapSymbologyScale,
+    config: &ResolvedMapStyleConfig,
+) -> Vec<Value> {
+    symbols::build_stratified_symbol_layers_for_preset(
+        source_name,
+        source_layer,
+        on_paper_chart,
+        scale,
+        config,
+    )
 }
 
 /// Builds MapLibre physical airport rotating beacon star and `BCN` label layers.

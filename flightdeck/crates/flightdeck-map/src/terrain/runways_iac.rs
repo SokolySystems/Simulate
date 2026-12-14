@@ -195,13 +195,59 @@ fn append_runway_casing_and_fill(
         towered_flag,
         Some(rwy_tier),
         &[
-            [
-                start_geo.lon_rad.to_degrees(),
-                start_geo.lat_rad.to_degrees(),
-            ],
-            [end_geo.lon_rad.to_degrees(), end_geo.lat_rad.to_degrees()],
+            [start_geo.lon_deg(), start_geo.lat_deg()],
+            [end_geo.lon_deg(), end_geo.lat_deg()],
         ],
     );
+    append_runway_edge_lines(
+        out,
+        first,
+        (code, rwy_id),
+        (a_ecef, fwd, right),
+        (len_m, half_w),
+        (dest_flag, towered_flag, rwy_tier),
+    );
+}
+
+fn append_runway_edge_lines(
+    out: &mut String,
+    first: &mut bool,
+    (code, rwy_id): (&str, &str),
+    (a_ecef, fwd, right): (glam::DVec3, glam::DVec3, glam::DVec3),
+    (len_m, half_w): (f64, f64),
+    (dest_flag, towered_flag, rwy_tier): (usize, usize, u8),
+) {
+    let pt = |along: f64, across: f64| {
+        let g = ecef_to_geodetic(a_ecef + fwd * along + right * across);
+        [g.lon_deg(), g.lat_deg()]
+    };
+    for (tag, coords) in [
+        ("l", [pt(0.0, -half_w), pt(len_m, -half_w)]),
+        ("r", [pt(0.0, half_w), pt(len_m, half_w)]),
+    ] {
+        append_line_feature_with_tier(
+            out,
+            first,
+            &format!("iac_side_{tag}:{code}:{rwy_id}"),
+            "iac_side",
+            dest_flag,
+            towered_flag,
+            Some(rwy_tier),
+            &coords,
+        );
+    }
+    for (tag, along) in [("a", 0.0), ("b", len_m)] {
+        append_line_feature_with_tier(
+            out,
+            first,
+            &format!("iac_end_{tag}:{code}:{rwy_id}"),
+            "iac_end",
+            dest_flag,
+            towered_flag,
+            Some(rwy_tier),
+            &[pt(along, -half_w), pt(along, half_w)],
+        );
+    }
 }
 
 fn append_displaced_end(
@@ -433,42 +479,4 @@ fn escape_json_str(raw: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::terrain::runways::build_airport_runways_geojson;
-    use flightdeck_link::planet::PlanetaryReference;
-
-    #[test]
-    fn emits_iac_centerline_linestrings_for_paved_midzoom_symbols() {
-        let json = build_airport_runways_geojson(
-            &PlanetaryReference::earth_wgs84_egm96(),
-            40.6925,
-            -74.1687,
-            30.0,
-            &["KEWR".to_owned()],
-        );
-        let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid geojson");
-        let features = parsed["features"].as_array().expect("features array");
-        let centerlines: Vec<_> = features
-            .iter()
-            .filter(|f| f["properties"]["kind"] == "iac_centerline")
-            .collect();
-        assert!(!centerlines.is_empty(), "expected iac_centerline features");
-        for feat in centerlines {
-            assert_eq!(feat["geometry"]["type"], "LineString");
-            let coords = feat["geometry"]["coordinates"].as_array().expect("coords");
-            assert_eq!(coords.len(), 2);
-            assert!(feat["properties"]["dest"].is_u64());
-            assert!(feat["properties"]["towered"].is_u64());
-            assert!(feat["properties"]["rwy_tier"].is_u64());
-        }
-        let casings: Vec<_> = features
-            .iter()
-            .filter(|f| f["properties"]["kind"] == "iac_casing")
-            .collect();
-        assert!(!casings.is_empty(), "expected iac_casing features");
-        for feat in casings {
-            assert_eq!(feat["geometry"]["type"], "Polygon");
-            assert!(feat["properties"]["rwy_tier"].is_u64());
-        }
-    }
-}
+mod tests;

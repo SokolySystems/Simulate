@@ -2,6 +2,7 @@
 //! Traffic tiering, and Briefing hazard visibility across Apple and future non-Apple hosts.
 
 use flightdeck_link::TrafficFilterMode;
+use flightdeck_map::navdata::MapStyleOverrides;
 use serde::{Deserialize, Serialize};
 
 /// Canonical EFB layer state shared between Rust (`FlightDeckSession`), MapLibre styling, and SwiftUI.
@@ -44,6 +45,10 @@ pub struct LayerConfiguration {
     pub glide_advisor_enabled: bool,
     /// Georeferenced approach / airport plate overlay enabled.
     pub plate_overlay_enabled: bool,
+    /// Map symbology style preset (`"auto"`, `"vfr"`, `"ifr"`, `"briefing"`).
+    pub style_preset: String,
+    /// Bounded user overrides applied atop the active map symbology preset.
+    pub style_overrides: MapStyleOverrides,
 }
 
 impl Default for LayerConfiguration {
@@ -67,6 +72,8 @@ impl Default for LayerConfiguration {
             dof_obstacles_enabled: false,
             glide_advisor_enabled: false,
             plate_overlay_enabled: false,
+            style_preset: "auto".to_owned(),
+            style_overrides: MapStyleOverrides::default(),
         }
     }
 }

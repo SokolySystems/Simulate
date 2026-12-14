@@ -240,6 +240,22 @@ struct PadLayerConfiguration: Equatable {
     var adsbTraffic: Bool = true
     var trafficFilterMode: TrafficFilterMode = .smart
     var georeferencedPlateVisible: Bool = true
+    var stylePresetOverride: MapStylePreset? = nil
+    var styleOverrides: MapStyleOverridesModel = MapStyleOverridesModel()
+
+    /// Resolves active `MapStylePreset` from explicit override, briefing view, or chart mode.
+    func resolvedStylePreset(briefingReportActive: Bool = false) -> MapStylePreset {
+        if let stylePresetOverride {
+            return stylePresetOverride
+        }
+        if briefingReportActive {
+            return .briefing
+        }
+        if aeroChart == .ifrLow || aeroChart == .ifrHigh {
+            return .ifr
+        }
+        return .vfr
+    }
 
     /// Serializes canonical layer flags for `flightdeck_set_layers_json`.
     @MainActor
@@ -255,6 +271,12 @@ struct PadLayerConfiguration: Equatable {
         case .terrain: "terrain"
         case .satellite: "satellite"
         }
+        var overridesDict: [String: Any] = [:]
+        if let v = styleOverrides.crossoverZoomOffset { overridesDict["crossover_zoom_offset"] = v }
+        if let v = styleOverrides.detailZoomOffset { overridesDict["detail_zoom_offset"] = v }
+        if let v = styleOverrides.casingWidthScale { overridesDict["casing_width_scale"] = v }
+        if let v = styleOverrides.casingOpacity { overridesDict["casing_opacity"] = v }
+        if let v = styleOverrides.showDetailArpCircle { overridesDict["show_detail_arp_circle"] = v }
         let payload: [String: Any] = [
             "chart_overlay": chartId,
             "base_surface": surfaceId,
@@ -274,6 +296,8 @@ struct PadLayerConfiguration: Equatable {
             "dof_obstacles_enabled": dofObstaclesStub,
             "glide_advisor_enabled": glideAdvisorStub,
             "plate_overlay_enabled": controller?.pinnedPlateVisible ?? georeferencedPlateVisible,
+            "style_preset": stylePresetOverride?.jsonKey ?? "auto",
+            "style_overrides": overridesDict,
         ]
         return try? JSONSerialization.data(withJSONObject: payload)
     }

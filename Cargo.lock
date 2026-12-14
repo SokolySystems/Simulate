@@ -1304,6 +1304,7 @@ dependencies = [
  "indicate-instrument-hud",
  "indicate-instrument-state",
  "libm",
+ "serde",
  "serde_json",
  "world",
  "world-core",
