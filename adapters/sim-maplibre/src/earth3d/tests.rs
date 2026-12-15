@@ -32,7 +32,9 @@ fn no_subscription_keeps_local_addresses_off_http() {
     );
 }
 
-fn render(gpu: &HostGpu, buildings: Option<EarthBuildings>) -> [Vec<u8>; 3] {
+type Slots = [Vec<u8>; 3];
+
+fn render(gpu: &HostGpu, buildings: Option<EarthBuildings>) -> [Slots; 3] {
     let mut scenery = CatalogScenery::new();
     let tile = TileId {
         zoom: 0,
@@ -72,13 +74,10 @@ fn render(gpu: &HostGpu, buildings: Option<EarthBuildings>) -> [Vec<u8>; 3] {
     truth.supply_dem_synchronously(&scenery).unwrap();
     truth.supply_ortho_synchronously(&scenery).unwrap();
     truth.set_atmosphere(false);
-    truth
-        .set_sun_direction_ecef(DVec3::new(0.2, -0.8, 0.65))
-        .unwrap();
     draw(gpu, truth)
 }
 
-fn draw(gpu: &HostGpu, mut truth: TruthSceneMap) -> [Vec<u8>; 3] {
+fn draw(gpu: &HostGpu, mut truth: TruthSceneMap) -> [Slots; 3] {
     let aux = truth.register_virtual_camera(320, 180, true).unwrap();
     let pose = DQuat::from_euler(
         EulerRot::ZYX,
@@ -96,25 +95,29 @@ fn draw(gpu: &HostGpu, mut truth: TruthSceneMap) -> [Vec<u8>; 3] {
         0.,
     )
     .unwrap();
-    for i in 0..60 {
-        truth
-            .render_frame(TruthSceneFrame {
-                timestamp: Duration::from_millis(i * 17),
-                otw_stamp: Some(stamp),
-                stereo_right_stamp: None,
-                sensor_stamp: Some(stamp),
-                extra_camera_slots: &[(aux, stamp)],
-                entities: &[],
-                aircraft: &[],
-                ownship_camera_roles: &[],
-                polar_runway: None,
-            })
-            .unwrap();
-        gpu.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .unwrap();
-    }
-    [truth.otw_slot(), truth.sensor_slot(), aux].map(|id| truth.read_slot_rgba(id).unwrap())
+    let sun = DVec3::new(0.2, -0.8, 0.65).normalize();
+    [(0, sun), (60, -sun), (120, sun)].map(|(start, dir)| {
+        truth.set_sun_direction_ecef(dir).unwrap();
+        for i in start..start + 60 {
+            truth
+                .render_frame(TruthSceneFrame {
+                    timestamp: Duration::from_millis(i * 17),
+                    otw_stamp: Some(stamp),
+                    stereo_right_stamp: None,
+                    sensor_stamp: Some(stamp),
+                    extra_camera_slots: &[(aux, stamp)],
+                    entities: &[],
+                    aircraft: &[],
+                    ownship_camera_roles: &[],
+                    polar_runway: None,
+                })
+                .unwrap();
+            gpu.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .unwrap();
+        }
+        [truth.otw_slot(), truth.sensor_slot(), aux].map(|id| truth.read_slot_rgba(id).unwrap())
+    })
 }
 
 fn changed(before: &[u8], after: &[u8]) -> usize {
@@ -168,11 +171,17 @@ fn signed_midtown_only_changes_the_window() {
                 .is_not_found()
         );
     }
+    assert!(layer.windows && layer.curbs);
     let gpu = try_host_gpu().unwrap();
     let base = render(&gpu, None);
     let local = render(&gpu, Some(layer));
     if let Some(dir) = std::env::var_os("SIMULATE_VISUAL_OUT_DIR") {
-        for (name, rgba) in [("base", &base[0]), ("midtown", &local[0])] {
+        for (name, rgba) in [
+            ("base", &base[0][0]),
+            ("midtown", &local[0][0]),
+            ("base-night", &base[1][0]),
+            ("midtown-night", &local[1][0]),
+        ] {
             image::save_buffer(
                 Path::new(&dir).join(format!("{name}.png")),
                 rgba,
@@ -183,10 +192,37 @@ fn signed_midtown_only_changes_the_window() {
             .unwrap();
         }
     }
-    let delta = [0, 1, 2].map(|i| changed(&base[i], &local[i]));
+    verify_slots(&base, &local);
+}
+
+fn verify_slots(base: &[Slots; 3], local: &[Slots; 3]) {
+    for (a, b) in base.iter().zip(local) {
+        let delta = [0, 1, 2].map(|i| changed(&a[i], &b[i]));
+        assert!(
+            delta[0] > 1000,
+            "window / sensor / auxiliary pixel changes {delta:?}"
+        );
+        assert_eq!(&delta[1..], &[0, 0]);
+    }
+    let windows = local[1][0]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(local[0][0].as_chunks::<4>().0)
+        .filter(|(night, day)| night[0].saturating_sub(day[0]) > 40)
+        .count();
     assert!(
-        delta[0] > 1000,
-        "window / sensor / auxiliary pixel changes {delta:?}"
+        windows > 100,
+        "only {windows} brighter samples after nightfall"
     );
-    assert_eq!(&delta[1..], &[0, 0]);
+    assert_eq!(changed(&local[0][0], &local[2][0]), 0);
+}
+
+#[test]
+fn translucent_layers_preserve_their_color_and_alpha() {
+    let original =
+        json!({"paint":{"fill-extrusion-opacity":0.65,"fill-extrusion-color":"#4090ff"}});
+    let mut layer = original.as_object().unwrap().clone();
+    assert!(!apply_opaque_windows(&mut layer));
+    assert_eq!(Value::Object(layer), original);
 }

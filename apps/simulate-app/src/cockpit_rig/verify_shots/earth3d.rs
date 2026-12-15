@@ -50,7 +50,41 @@ fn offline_midtown_cockpit() -> Result<(), AppSimError> {
                     .prepare_frame(&h.gpu.queue, SHOT_SIZE, &h.flight, &cam, &sky, &[])?;
             poll_gpu(&h.gpu)?;
         }
-        h.draw_flight_overlay_to_png(&out.join(format!("cockpit-{label}-{period}.png")))?;
+        let rgba = h.draw_flight_overlay_rgba()?;
+        if period == "night" {
+            check_city_lights(&rgba, signed);
+        }
+        save_png(
+            &out.join(format!("cockpit-{label}-{period}.png")),
+            SHOT_SIZE,
+            rgba,
+        )?;
     }
     Ok(())
+}
+
+// This patch is left of the HUD and clear of the instruments and credits.
+// Both dark surfaces and lit windows must survive the final atmospheric pass.
+fn check_city_lights(rgba: &[u8], signed: bool) {
+    const STRIDE: usize = SHOT_SIZE[0] as usize * 4;
+    let bright = rgba
+        .as_chunks::<STRIDE>()
+        .0
+        .iter()
+        .skip(120)
+        .take(150)
+        .flat_map(|row| row.as_chunks::<4>().0.iter().skip(60).take(400))
+        .filter(|[r, g, b, _]| u32::from(*r) + 2 * u32::from(*g) + u32::from(*b) > 408)
+        .count();
+    if signed {
+        assert!(
+            (600..15000).contains(&bright),
+            "nighttime city detail: {bright} lit pixels"
+        );
+    } else {
+        assert!(
+            bright < 60,
+            "unexpected light on the unpopulated ground: {bright}"
+        );
+    }
 }

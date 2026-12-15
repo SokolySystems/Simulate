@@ -1060,16 +1060,26 @@ dependencies = [
 [[package]]
 name = "earth3d-core"
 version = "0.1.0"
-source = "git+https://github.com/SokolySystems/earth3d?rev=d847feea109d67f369b60e59dc35f3a8e827d9b6#d847feea109d67f369b60e59dc35f3a8e827d9b6"
+source = "git+https://github.com/SokolySystems/earth3d?rev=676a8ee242c105f5b18f61ec86d66e43258ff69d#676a8ee242c105f5b18f61ec86d66e43258ff69d"
 dependencies = [
  "libm",
  "serde",
 ]
 
 [[package]]
+name = "earth3d-maplibre"
+version = "0.1.0"
+source = "git+https://github.com/SokolySystems/earth3d?rev=676a8ee242c105f5b18f61ec86d66e43258ff69d#676a8ee242c105f5b18f61ec86d66e43258ff69d"
+dependencies = [
+ "maplibre",
+ "serde_json",
+ "wgpu",
+]
+
+[[package]]
 name = "earth3d-publish"
 version = "0.1.0"
-source = "git+https://github.com/SokolySystems/earth3d?rev=d847feea109d67f369b60e59dc35f3a8e827d9b6#d847feea109d67f369b60e59dc35f3a8e827d9b6"
+source = "git+https://github.com/SokolySystems/earth3d?rev=676a8ee242c105f5b18f61ec86d66e43258ff69d#676a8ee242c105f5b18f61ec86d66e43258ff69d"
 dependencies = [
  "earth3d-core",
  "flate2",
@@ -5912,6 +5922,7 @@ dependencies = [
  "cgmath",
  "draco-core",
  "earcut",
+ "earth3d-maplibre",
  "earth3d-publish",
  "flightbag",
  "flightdeck-map",

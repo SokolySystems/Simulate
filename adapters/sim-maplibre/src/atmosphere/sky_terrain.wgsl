@@ -316,7 +316,16 @@ fn fs_main(in: FullscreenOut) -> @location(0) vec4<f32> {
     let horizon_m = max(45000.0, sqrt(2.0 * rg_km * h_km) * 1000.0);
     let far_horizon = smoothstep(0.42 * horizon_m, 0.94 * horizon_m, dist_m);
     let scattered = ground_scattering(rd, sun_dir, mix(cloud_sh, 1.0, far_horizon), t_path);
-    var final_hdr = lit_terrain * t_path + scattered;
+    // Only an opaque OTW scene with an explicit lamp mask can treat
+    // alpha as unlit coverage. Emission travels through the same air as
+    // reflected light, independently of the ground's solar irradiance.
+    var emission = vec3<f32>(0.0);
+    if (u_atmo.viewport_and_flags.w > 1.5) {
+        let intensity = clamp(1.0 - raw.a, 0.0, 1.0);
+        let tint = raw_linear / max(0.05, max(raw_linear.r, max(raw_linear.g, raw_linear.b)));
+        emission = tint * intensity * intensity * 2.0;
+    }
+    var final_hdr = (lit_terrain + emission) * t_path + scattered;
     if (far_horizon > 0.0) {
         let sky = render_sky_pixel(rd, vec3<f32>(0.0), sun_dir, h_km, rg_km);
         final_hdr = mix(final_hdr, sky, far_horizon);

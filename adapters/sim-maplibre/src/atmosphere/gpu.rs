@@ -96,6 +96,12 @@ impl Drop for SlotAtmosphereTargets {
 }
 
 impl SlotAtmosphereTargets {
+    fn deactivate(&mut self) {
+        self.active = false;
+        self.history = None;
+        self.history_valid = false;
+    }
+
     pub(super) fn has_clouds(&self) -> bool {
         self.history.is_some()
     }
@@ -329,6 +335,10 @@ pub(crate) fn prepare(
     super::sky_pass::ensure_pipelines(&mut ctx.world, device, format, samples);
     super::clouds::ensure_pipelines(&mut ctx.world, device);
     super::post::ensure_pipelines(&mut ctx.world, device, format, samples);
+    #[cfg(not(target_arch = "wasm32"))]
+    let emission = crate::earth3d::emits(&ctx.world, slot);
+    #[cfg(target_arch = "wasm32")]
+    let emission = false;
     let Some(state) = ctx.world.resources.get_mut::<AtmosphereState>() else {
         return;
     };
@@ -345,9 +355,7 @@ pub(crate) fn prepare(
     };
     let Some(frame) = slot_frames.get(&slot).copied() else {
         if let Some(target) = gpu.slots.get_mut(&slot) {
-            target.active = false;
-            target.history = None;
-            target.history_valid = false;
+            target.deactivate();
         }
         return;
     };
@@ -371,9 +379,17 @@ pub(crate) fn prepare(
         target.has_casters = false;
         target.atmosphere_enabled = frame.atmosphere_enabled;
         target.weather = frame.weather.sanitized();
-        let uniform = pack_uniform(&frame, size, regional_opt, field);
+        let uniform = pack_uniform(&frame, size, regional_opt, field, emission);
         target.sky_inputs = (&uniform).into();
         queue.write_buffer(&target.uniform_buffer, 0, bytemuck::bytes_of(&uniform));
+    }
+}
+
+fn sky_mode(enabled: bool, emission: bool) -> f32 {
+    match (enabled, emission) {
+        (false, _) => 0.0,
+        (true, false) => 1.0,
+        (true, true) => 2.0,
     }
 }
 
@@ -382,6 +398,7 @@ fn pack_uniform(
     [w, h]: [u32; 2],
     regional: Option<&RegionalWeatherMap>,
     field: CloudFieldGpu,
+    emission: bool,
 ) -> AtmosphereUniformGpu {
     let clip_from_enu = clip_from_anchor_enu(&frame.stamp);
     let inv_clip = clip_from_enu.inverse();
@@ -449,7 +466,7 @@ fn pack_uniform(
             w as f32,
             h as f32,
             if weather.precip_is_snow { 1.0 } else { 0.0 },
-            if frame.atmosphere_enabled { 1.0 } else { 0.0 },
+            sky_mode(frame.atmosphere_enabled, emission),
         ],
         cam_vel_and_quality: [origin_x, origin_y, domain_m, qual],
         field,

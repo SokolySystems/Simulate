@@ -1,6 +1,7 @@
 //! Signed local buildings for the visual window. Only the regional vector
 //! archive is addressable. Terrain, charts and aircraft stay with the host.
 
+use earth3d_maplibre::{CityLight, EMISSION, Facades, STREETS};
 use earth3d_publish::library::{Library, OpenMap};
 use maplibre::{
     context::MapContext,
@@ -28,6 +29,8 @@ mod tests;
 
 pub(crate) const PREFIX: &str = "https://earth3d.invalid/";
 pub(crate) const LAYER: &str = "simulate-local-buildings";
+const CURBS: &str = "simulate-local-curbs";
+const LIGHTS: &str = "simulate-local-lights";
 const SOURCE: &str = "simulate-earth3d";
 const MAX_RANGE: u64 = 8 << 20;
 
@@ -40,6 +43,8 @@ pub struct EarthBuildings {
     url: String,
     source: Value,
     layer: Value,
+    windows: bool,
+    curbs: bool,
     reads: Arc<Semaphore>,
 }
 
@@ -109,6 +114,15 @@ impl EarthBuildings {
             .and_then(Value::as_object)
             .ok_or_else(missing)?
             .clone();
+        let windows = layer.get("id").and_then(Value::as_str) == Some("buildings")
+            && buildings.fields.iter().any(|f| f.name == "window_v1")
+            && apply_opaque_windows(&mut layer);
+        let curbs = layer
+            .get("layout")
+            .and_then(|v| v.get("visibility"))
+            .and_then(Value::as_str)
+            != Some("none")
+            && map.has_vector_layer(kind, "street_lights", zoom);
         layer.insert("source".into(), SOURCE.into());
         layer.insert("id".into(), LAYER.into());
         Ok(Self {
@@ -117,6 +131,8 @@ impl EarthBuildings {
             url,
             source,
             layer: Value::Object(layer),
+            windows,
+            curbs,
             reads: Arc::new(Semaphore::new(2)),
         })
     }
@@ -137,6 +153,31 @@ impl EarthBuildings {
         style
             .add_layer(self.layer.clone(), None)
             .map_err(|source| MapAdapterError::EarthStyle { source })?;
+        if self.curbs {
+            style
+                .add_layer(
+                    json!({
+                        "id":CURBS,"source":SOURCE,"source-layer":"street_lights","type":"circle",
+                        "paint":{
+                            "circle-color":["match",["get","class"],"arterial","#ffe5b4","#ffb36d"],
+                            "circle-radius":2.0,
+                            "circle-pitch-alignment":"viewport","circle-pitch-scale":"viewport"
+                        }
+                    }),
+                    None,
+                )
+                .map_err(|source| MapAdapterError::EarthStyle { source })?;
+        }
+        if self.windows || self.curbs {
+            style.set_global_state(
+                LIGHTS,
+                json!([
+                    self.map.verified().manifest().bounds,
+                    self.windows,
+                    self.curbs
+                ]),
+            );
+        }
         Ok(())
     }
 
@@ -174,7 +215,80 @@ impl EarthBuildings {
     }
 }
 
-pub(crate) struct WindowOnly(pub SharedSlotFrames);
+// The window shader uses color alpha as metadata. Translucent and
+// third-party layers must keep their original material.
+fn apply_opaque_windows(layer: &mut serde_json::Map<String, Value>) -> bool {
+    let Some(paint) = layer.get_mut("paint").and_then(Value::as_object_mut) else {
+        return false;
+    };
+    if paint.get("fill-extrusion-opacity").and_then(Value::as_f64) != Some(1.) {
+        return false;
+    }
+    paint.insert("fill-extrusion-color".into(), earth3d_maplibre::paint());
+    true
+}
+
+struct WindowOnly(SharedSlotFrames);
+#[derive(Clone)]
+struct SkyLights(SharedSlotFrames);
+
+pub(crate) fn emits(world: &World, slot: crate::ViewSlotId) -> bool {
+    world
+        .resources
+        .get::<SkyLights>()
+        .is_some_and(|lights| lights.0.try_borrow().is_ok_and(|s| s.contains_key(&slot)))
+}
+
+impl Plugin<HeadlessEnvironment> for SkyLights {
+    fn build(
+        &self,
+        schedule: &mut Schedule,
+        _kernel: Rc<Kernel<HeadlessEnvironment>>,
+        world: &mut World,
+        _renderer: &mut Renderer,
+    ) -> Result<(), PluginError> {
+        world.resources.insert(self.clone());
+        let slots = self.0.clone();
+        let mut last = None;
+        schedule.add_system_to_stage(RenderStageLabel::Queue, move |ctx: &mut MapContext| {
+            let Some(eye) = ctx
+                .world
+                .resources
+                .get::<CurrentViewSlot>()
+                .and_then(|v| v.0)
+            else {
+                return Ok(());
+            };
+            let Some(up) = slots
+                .try_borrow()
+                .ok()
+                .and_then(|s| s.get(&eye).map(|v| v.sun_enu.z))
+            else {
+                return Ok(());
+            };
+            let sky = maplibre::celestial::lighting(&ctx.world);
+            let [_, [lo, hi, _, _]] = sky.daylight_uniforms();
+            let elevation = if sky.sun.is_some() {
+                up.clamp(-1., 1.).asin().to_degrees()
+            } else {
+                f64::NAN
+            };
+            let light = CityLight::at_elevation(
+                elevation,
+                f64::from(lo).asin().to_degrees(),
+                f64::from(hi).asin().to_degrees(),
+            );
+            let gains = (light.emission, light.streets);
+            if last != Some(gains) {
+                ctx.style.set_global_state(EMISSION, json!(light.emission));
+                ctx.style.set_global_state(STREETS, json!(light.streets));
+                last = Some(gains);
+            }
+            Ok(())
+        })?;
+        Ok(())
+    }
+}
 
 impl Plugin<HeadlessEnvironment> for WindowOnly {
     fn build(
@@ -185,7 +299,7 @@ impl Plugin<HeadlessEnvironment> for WindowOnly {
         _renderer: &mut Renderer,
     ) -> Result<(), PluginError> {
         let slots = self.0.clone();
-        let layer = StyleLayerId::intern(LAYER);
+        let layers = [LAYER, CURBS].map(StyleLayerId::intern);
         schedule.add_system_to_stage(
             RenderStageLabel::PhaseSort,
             move |ctx: &mut MapContext| {
@@ -198,14 +312,14 @@ impl Plugin<HeadlessEnvironment> for WindowOnly {
                     eye.is_some_and(|e| slots.try_borrow().is_ok_and(|s| s.contains_key(&e)));
                 if !visible {
                     if let Some(phase) = ctx.world.resources.get_mut::<RenderPhase<LayerItem>>() {
-                        phase.retain(|draw| draw.style_layer != layer);
+                        phase.retain(|draw| !layers.contains(&draw.style_layer));
                     }
                     if let Some(phase) = ctx
                         .world
                         .resources
                         .get_mut::<RenderPhase<TranslucentItem>>()
                     {
-                        phase.retain(|draw| draw.style_layer != layer);
+                        phase.retain(|draw| !layers.contains(&draw.style_layer));
                     }
                 }
                 Ok(())
@@ -221,6 +335,19 @@ pub(crate) fn for_style(
     slots: &SharedSlotFrames,
 ) -> Vec<Box<dyn Plugin<HeadlessEnvironment>>> {
     if style.layers.iter().any(|l| l.id == LAYER) {
+        if let Ok((bounds, windows, curbs)) =
+            serde_json::from_value::<([f64; 4], bool, bool)>(style.global_state_value(LIGHTS))
+        {
+            let mut lights = Facades::new(bounds).with_emission_mask();
+            if windows {
+                lights = lights.with_vector(LAYER);
+            }
+            if curbs {
+                lights = lights.with_curbs(CURBS);
+            }
+            plugins.push(Box::new(SkyLights(slots.clone())));
+            plugins.push(Box::new(lights));
+        }
         plugins.push(Box::new(WindowOnly(slots.clone())));
     }
     plugins
