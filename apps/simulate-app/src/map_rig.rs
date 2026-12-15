@@ -50,6 +50,8 @@ pub(super) const SENSOR_HEIGHT_PX: u32 = 600;
 pub struct MapLibreRig {
     runtime: SharedMapRuntime,
     endpoints: SceneryEndpoints,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) earth3d_attribution: Option<String>,
     aerodrome_geojson: Value,
     catalog: Option<CatalogScenery>,
     live_ground: Option<live_ground::LiveGround>,
@@ -100,6 +102,20 @@ impl MapLibreRig {
         Self::new_with_aux_sensor(gpu, initial_size, source, preset, surface, false)
     }
 
+    fn initial_efb(
+        tier: CockpitDeviceTier,
+        cockpit: bool,
+        preset: AvionicsPreset,
+    ) -> efb::EfbCockpitState {
+        let handheld_cockpit = tier == CockpitDeviceTier::Handheld && cockpit;
+        efb::EfbCockpitState {
+            collapsed: handheld_cockpit,
+            handheld_cockpit,
+            hidden_on_no_map: preset == AvionicsPreset::NoMapGauges,
+            ..efb::EfbCockpitState::default()
+        }
+    }
+
     fn new_with_aux_sensor(
         gpu: HostGpu,
         initial_size: [u32; 2],
@@ -116,6 +132,8 @@ impl MapLibreRig {
             endpoints,
             catalog,
             live_ground,
+            #[cfg(not(target_arch = "wasm32"))]
+            buildings,
         } = source.loader(charts.clone(), surface.runway_datum())?;
         let tier = device_tier::choose_for(&gpu.adapter);
         let runtime = SharedMapRuntime::new(
@@ -131,11 +149,15 @@ impl MapLibreRig {
             catalog.as_ref(),
             window_px,
             register_aux_sensor,
+            #[cfg(not(target_arch = "wasm32"))]
+            buildings.as_ref(),
         )?;
         let mut rig = Self {
             avionics: AvionicsMapSet::default(),
             runtime,
             endpoints,
+            #[cfg(not(target_arch = "wasm32"))]
+            earth3d_attribution: buildings.map(|b| b.attribution().to_owned()),
             aerodrome_geojson,
             catalog,
             live_ground,
@@ -154,12 +176,7 @@ impl MapLibreRig {
             npc_models: std::collections::HashMap::new(),
             charts,
             efb: None,
-            efb_state: efb::EfbCockpitState {
-                collapsed: tier.tier == CockpitDeviceTier::Handheld && register_aux_sensor,
-                handheld_cockpit: tier.tier == CockpitDeviceTier::Handheld && register_aux_sensor,
-                hidden_on_no_map: preset == AvionicsPreset::NoMapGauges,
-                ..efb::EfbCockpitState::default()
-            },
+            efb_state: Self::initial_efb(tier.tier, register_aux_sensor, preset),
             efb_airport: None,
             globe: None,
             tier,

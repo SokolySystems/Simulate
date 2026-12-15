@@ -6,6 +6,14 @@ use thiserror::Error;
 /// and avionics underlays.
 #[derive(Debug, Error)]
 pub enum MapAdapterError {
+    /// Signed local scenery could not be attached to the window style.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error("cannot apply local earth3d building style")]
+    EarthStyle {
+        /// Invalid or duplicate source or layer.
+        #[source]
+        source: maplibre::style::mutation::StyleMutationError,
+    },
     /// Pixel dimensions were zero or exceeded device limits.
     #[error("viewport size {width}x{height} is invalid")]
     InvalidViewportSize {

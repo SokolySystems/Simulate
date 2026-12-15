@@ -47,6 +47,8 @@ type PlatformClient = http_client::WebHttpClient;
 /// [`HttpClient`] that intercepts catalog URLs and fetches real tile servers otherwise.
 #[derive(Clone)]
 pub struct HybridTileLoader {
+    #[cfg(not(target_arch = "wasm32"))]
+    buildings: Option<crate::EarthBuildings>,
     catalog: Option<CatalogTileLoader>,
     platform: PlatformClient,
     missing: Arc<Mutex<NegativeTileCache>>,
@@ -61,6 +63,15 @@ fn new_negative_cache() -> Arc<Mutex<NegativeTileCache>> {
 }
 
 impl HybridTileLoader {
+    /// Bind signed local building ranges to this runtime. Unknown earth3d
+    /// paths cannot escape to the platform HTTP client.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn with_earth_buildings(mut self, buildings: Option<crate::EarthBuildings>) -> Self {
+        self.buildings = buildings;
+        self
+    }
+
     /// Serves catalog URLs from `catalog` (when given) and fetches the rest over HTTP,
     /// keeping responses under `cache_dir` so tiles download once across runs.
     #[cfg(not(target_arch = "wasm32"))]
@@ -68,6 +79,7 @@ impl HybridTileLoader {
     pub fn new(catalog: Option<Arc<CatalogScenery>>, cache_dir: Option<PathBuf>) -> Self {
         Self {
             catalog: catalog.map(CatalogTileLoader::new),
+            buildings: None,
             platform: http_client::ReqwestHttpClient::new(cache_dir),
             missing: new_negative_cache(),
             live_dem: None,
@@ -305,6 +317,10 @@ fn terrarium_tile_id(url: &str) -> Option<TileId> {
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 impl HttpClient for HybridTileLoader {
     async fn fetch(&self, url: &str) -> Result<Vec<u8>, SourceFetchError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if url.starts_with(crate::earth3d::PREFIX) {
+            return Err(SourceFetchError::not_found(url));
+        }
         if url.starts_with(CHART_URL_PREFIX) {
             return self
                 .charts
@@ -341,6 +357,13 @@ impl HttpClient for HybridTileLoader {
     }
 
     async fn fetch_range(&self, url: &str, range: ByteRange) -> Result<Vec<u8>, SourceFetchError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if url.starts_with(crate::earth3d::PREFIX) {
+            let Some(buildings) = &self.buildings else {
+                return Err(SourceFetchError::not_found(url));
+            };
+            return buildings.range(url, range).await;
+        }
         if url.starts_with(CHART_URL_PREFIX) {
             return Err(SourceFetchError::not_found(url));
         }

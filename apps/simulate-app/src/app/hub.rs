@@ -283,7 +283,7 @@ impl FlightApp {
             .pick_mode
             .banner_prompt()
             .or_else(|| (self.hub.hint_s > 0.0).then_some(TAKEOVER_HINT));
-        let attribution = self.google_3dtiles_attribution();
+        let attribution = self.scenery_attribution();
         let loading = self.loading_chrome();
         let performance = self
             .cockpit_rig

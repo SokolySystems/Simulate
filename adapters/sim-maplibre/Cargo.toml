@@ -46,6 +46,7 @@ world = { workspace = true }
 zeroize = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+earth3d-publish = { git = "https://github.com/SokolySystems/earth3d", rev = "d847feea109d67f369b60e59dc35f3a8e827d9b6" }
 maplibre = { workspace = true, features = ["native-io", "thread-safe-futures"] }
 reqwest = { workspace = true, features = ["rustls-tls"] }
 tokio = { workspace = true }

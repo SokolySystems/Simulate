@@ -25,7 +25,7 @@ pub enum OverlayContent<'a> {
     /// A one-line banner over the flight.
     Banner(&'a str),
     /// In-flight chrome: the optional takeover banner, the EFB's bezel and buttons, the
-    /// spaceflight HUD overlay, top-left Google attribution, and scenery warmup progress card.
+    /// spaceflight HUD overlay, top-left scenery attribution, and scenery warmup progress card.
     FlightChrome {
         /// Takeover banner text, if shown.
         banner: Option<&'a str>,
@@ -33,7 +33,7 @@ pub enum OverlayContent<'a> {
         efb: Option<&'a EfbChrome>,
         /// Spaceflight HUD overlay (`FDAI / Navball`, 3D `Orrery`, `AerospikePlumeVisual`), if in spaceflight.
         space: Option<&'a SpaceHudChrome>,
-        /// Subtle Google 3D Tiles attribution caption along the top-left edge, when active.
+        /// Subtle scenery attribution caption along the top-left edge, when active.
         attribution: Option<&'a str>,
         /// Scenery loading progress card shown during startup or teleport warmup.
         loading: Option<&'a LoadingChrome>,

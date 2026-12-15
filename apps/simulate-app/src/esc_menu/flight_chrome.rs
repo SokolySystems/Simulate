@@ -25,7 +25,7 @@ use efb_paint::paint_efb;
 const CHROME_BYTES: usize = 192 * 1024;
 
 /// Draws the optional takeover `banner`, EFB `chrome`, spaceflight `space` HUD, subtle
-/// top-left Google 3D Tiles `attribution`, `loading` card and performance overlay.
+/// top-left scenery `attribution`, `loading` card and performance overlay.
 pub fn tessellate_flight_chrome(
     banner: Option<&str>,
     chrome: Option<&EfbChrome>,
@@ -49,11 +49,16 @@ pub fn tessellate_flight_chrome(
     if let Some(text) = banner {
         paint_banner(&mut w, text, dw)?;
     }
+    let mut panel_top = if banner.is_some() { 102.0_f32 } else { 18.0 };
     if let Some(text) = attribution {
-        paint_attribution(&mut w, text)?;
+        let width = chrome
+            .filter(|c| c.mode == sim_maplibre::EfbDisplayMode::CompactCorner && c.map[0] > 0.0)
+            .map_or(dw, |c| c.map[0]);
+        let bottom = paint_attribution(&mut w, text, width, banner.is_some())?;
+        panel_top = panel_top.max(bottom + 4.0);
     }
     if let Some(report) = performance {
-        paint_performance(&mut w, report, dw, banner.is_some())?;
+        paint_performance(&mut w, report, dw, panel_top)?;
     }
     if let Some(card) = loading {
         loading_card::paint_loading_card(&mut w, card, design)?;
@@ -67,7 +72,7 @@ fn paint_performance(
     w: &mut SceneWriter<'_>,
     report: Performance,
     design_w: f32,
-    banner: bool,
+    top: f32,
 ) -> SceneResult {
     let p = report.rates;
     let [width, height] = report.size;
@@ -85,8 +90,6 @@ fn paint_performance(
         ),
         format!("OPTICAL {optical}   {}", report.drs_label()),
     ];
-    // Leave the top edge for attribution and shift below the takeover banner.
-    let top = if banner { 102.0 } else { 18.0 };
     let panel_w = (design_w - 20.0).clamp(1.0, 342.0);
     let anchor = Anchor {
         h: HAlign::Left,
@@ -113,17 +116,39 @@ fn paint_performance(
     Ok(())
 }
 
-fn paint_attribution(w: &mut SceneWriter<'_>, attribution: &str) -> SceneResult {
-    let label = glyph_safe(attribution, 56);
-    if label.is_empty() {
-        return Ok(());
-    }
+fn paint_attribution(
+    w: &mut SceneWriter<'_>,
+    attribution: &str,
+    width: f32,
+    banner: bool,
+) -> Result<f32, indicate_instrument_scene::SceneError> {
+    let label = glyph_safe(attribution, 1024);
+    let mut rest = label.as_str();
+    let cols = super::view::fit_chars(width - 20.0, 7.5).clamp(1, 220);
+    let mut y = 4.0;
     let top_left = Anchor {
         h: HAlign::Left,
         v: VAlign::Top,
     };
-    w.fill_color(Rgba8::rgba(226, 236, 248, 170))?;
-    w.text(10.0, 4.0, 7.5, top_left, &label)
+    let multiline = rest.chars().count() > cols;
+    while !rest.is_empty() {
+        if banner && (50.0..102.0).contains(&y) {
+            y = 102.0;
+        }
+        let end = rest.char_indices().nth(cols).map_or(rest.len(), |(i, _)| {
+            rest.split_at(i).0.rfind(' ').unwrap_or(i)
+        });
+        let (line, tail) = rest.split_at(end);
+        if multiline {
+            w.fill_color(Rgba8::rgba(6, 14, 25, 175))?;
+            w.rect(PaintMode::Fill, 6.0, y - 1.0, (width - 12.0).max(1.0), 10.0)?;
+        }
+        w.fill_color(Rgba8::rgba(226, 236, 248, 220))?;
+        w.text(10.0, y, 7.5, top_left, line)?;
+        rest = tail.trim_start();
+        y += 10.0;
+    }
+    Ok(y)
 }
 
 fn paint_space_chrome(
@@ -378,6 +403,51 @@ mod tests {
             let [x, y] = v.pos_px;
             (9.5..=352.5).contains(&x) && (17.5..=96.5).contains(&y)
         }));
+        Ok(())
+    }
+
+    #[test]
+    fn regional_credits_continue_across_rows_without_covering_the_banner()
+    -> Result<(), crate::error::AppSimError> {
+        let text = "CITY BUILDINGS AND TERRAIN ".repeat(25);
+        let verts =
+            tessellate_flight_chrome(None, None, None, Some(&text), None, None, [640, 720])?;
+        assert!(verts.iter().any(|v| v.pos_px[1] > 64.0));
+        assert!(verts.iter().all(|v| v.pos_px[0] < 640.0));
+        let map = [490., 10., 140., 100.];
+        let compact = super::EfbChrome {
+            design: [640., 720.],
+            mode: sim_maplibre::EfbDisplayMode::CompactCorner,
+            map,
+            bezel: map,
+            title: Default::default(),
+            buttons: Vec::new(),
+            panels: Vec::new(),
+            labels: Vec::new(),
+        };
+        let with_map = tessellate_flight_chrome(
+            None,
+            Some(&compact),
+            None,
+            Some(&text),
+            None,
+            None,
+            [640, 720],
+        )?;
+        assert!(with_map.iter().all(|v| v.pos_px[0] < 491.0
+            || v.pos_px[1] <= 11.0
+            || v.pos_px[0] >= 629.0
+            || v.pos_px[1] >= 109.0));
+        let banner = tessellate_flight_chrome(
+            Some("TEST"),
+            None,
+            None,
+            Some(&text),
+            None,
+            None,
+            [640, 720],
+        )?;
+        assert!(banner.iter().any(|v| v.pos_px[1] > 102.0));
         Ok(())
     }
 

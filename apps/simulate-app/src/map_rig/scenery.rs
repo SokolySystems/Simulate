@@ -19,6 +19,9 @@ use crate::error::AppSimError;
 pub(super) struct SceneryLoader {
     /// Transport every map fetches tiles through.
     pub loader: SharedLoader,
+    /// Pinned visual-only buildings for this offline selection.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub buildings: Option<sim_maplibre::EarthBuildings>,
     /// Style URLs of the source's tile servers.
     pub endpoints: SceneryEndpoints,
     /// The offline catalog, supplied to the maps synchronously.
@@ -97,11 +100,15 @@ impl ScenerySource {
                     .max()
                     .unwrap_or(14);
                 let max_ortho = scenery.imagery_tiles().map(|t| t.zoom).max().unwrap_or(15);
-                let loader = catalog_transport(Arc::new(scenery.clone()))
-                    .with_chart_store(charts)
-                    .into_shared_loader();
+                let loader = catalog_transport(Arc::new(scenery.clone())).with_chart_store(charts);
+                #[cfg(not(target_arch = "wasm32"))]
+                let buildings = local_buildings_blocking();
+                #[cfg(not(target_arch = "wasm32"))]
+                let loader = loader.with_earth_buildings(buildings.clone());
                 Ok(SceneryLoader {
-                    loader,
+                    loader: loader.into_shared_loader(),
+                    #[cfg(not(target_arch = "wasm32"))]
+                    buildings,
                     endpoints: SceneryEndpoints::catalog(max_dem, max_ortho),
                     catalog: Some(scenery),
                     live_ground: None,
@@ -117,6 +124,28 @@ impl ScenerySource {
                 HybridTileLoader::new(None).with_chart_store(charts),
                 datum,
             )),
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn local_buildings_blocking() -> Option<sim_maplibre::EarthBuildings> {
+    let region = std::env::var("SIMULATE_EARTH3D_REGION").ok()?;
+    let Some(root) = std::env::var_os("SIMULATE_EARTH3D_ROOT").map(PathBuf::from) else {
+        tracing::warn!("earth3d region specified without a library root");
+        return None;
+    };
+    let trust = std::env::var_os("SIMULATE_EARTH3D_TRUST")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join("keys"));
+    match sim_maplibre::EarthBuildings::open_blocking(&root, &trust, &region) {
+        Ok(layer) => {
+            tracing::info!(%region, attribution=layer.attribution(), "offline building credits");
+            Some(layer)
+        }
+        Err(error) => {
+            tracing::warn!(%region, %error, "local buildings unavailable, retaining catalog scenery");
+            None
         }
     }
 }
@@ -143,6 +172,8 @@ fn real_world_loader(transport: HybridTileLoader, datum: &RunwayDatum) -> Scener
     let live_ground = LiveGround::new(bridge, Some(transport.clone()), endpoints.dem_tiles.clone());
     SceneryLoader {
         loader: transport.into_shared_loader(),
+        #[cfg(not(target_arch = "wasm32"))]
+        buildings: None,
         endpoints,
         catalog: None,
         live_ground: Some(live_ground),
@@ -169,13 +200,23 @@ pub(super) fn build_truth_scene(
     catalog: Option<&CatalogScenery>,
     window_px: [u32; 2],
     register_aux_sensor: bool,
+    #[cfg(not(target_arch = "wasm32"))] buildings: Option<&sim_maplibre::EarthBuildings>,
 ) -> Result<(TruthSceneMap, Option<ViewSlotId>), AppSimError> {
     let handheld = runtime.device_tier() == CockpitDeviceTier::Handheld;
     let otw_size = crate::app::surface_scale::capped_otw_size(window_px, handheld);
     let asset = UsdAircraftAsset::builtin(BuiltinAirframe::C172)?;
+    let style = truth_real_world_style(endpoints)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let style = {
+        let mut style = style;
+        if let Some(layer) = buildings {
+            layer.apply(&mut style)?;
+        }
+        style
+    };
     let mut truth = TruthSceneMap::new(
         runtime,
-        truth_real_world_style(endpoints)?,
+        style,
         TruthSceneConfig {
             otw_size,
             stereo_otw: false,

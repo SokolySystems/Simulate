@@ -1,6 +1,4 @@
-//! Headless `1280×720` visual verification shots covering the top-right compact EFB,
-//! expanded EFB approach plate, pure avionics SVS sky, KEWR runway threshold spawn, and
-//! every tab of the `Esc` Flight Hub.
+//! Headless cockpit, navigation and Flight Hub verification shots.
 
 use std::path::{Path, PathBuf};
 
@@ -29,6 +27,7 @@ use crate::world_surface::WorldSurfaceHandle;
 
 mod atmosphere_audit;
 mod c172_mission;
+mod earth3d;
 mod fidelity_audit;
 mod flight_weather;
 mod ground_contact;
@@ -180,7 +179,7 @@ impl VerifyHarness {
                 banner: None,
                 efb: chrome.as_ref(),
                 space: space.as_ref(),
-                attribution: None,
+                attribution: earth3d::credits(&self.rig),
                 loading: None,
             },
             self.size_px,

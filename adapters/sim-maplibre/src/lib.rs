@@ -5,6 +5,10 @@ mod budget;
 mod chart_assets;
 mod chart_layers;
 mod chart_symbology;
+#[cfg(not(target_arch = "wasm32"))]
+mod earth3d;
+#[cfg(not(target_arch = "wasm32"))]
+pub use earth3d::{EarthBuildings, EarthBuildingsError};
 mod efb_map;
 mod entities;
 mod error;

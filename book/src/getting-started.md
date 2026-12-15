@@ -60,6 +60,7 @@ Tiles (Terrarium elevation), and OpenFreeMap vectors.
 | Variable | Platform | Effect |
 |---|---|---|
 | `SIMULATE_OFFLINE_SCENERY` | native | When set to any value, uses the built-in synthetic regional catalog instead of tile servers. No network is used. |
+| `SIMULATE_EARTH3D_REGION` | native | Optional signed building layer for the offline cockpit window. Set `SIMULATE_OFFLINE_SCENERY=1`, the region ID (for example `nyc-midtown`), `SIMULATE_EARTH3D_ROOT` to the shared library and `SIMULATE_EARTH3D_TRUST` to its independent key directory (default `<root>/keys`). Install the region for `simulate` with vector buildings before launch. Missing or untrusted layers leave the built-in catalog active. |
 | `SIMULATE_TILE_CACHE_DIR` | native | Directory where downloaded tiles are kept across runs. Without it, tiles go to `target/simulate-tile-cache` in the workspace. |
 | `SIMULATE_TILE_CACHE` | native | Persistent tile cache directory used by `link-replay` for Mapzen Terrarium DEM and satellite orthoimagery tiles (defaults to `~/.cache/simulate/tiles`). |
 | `SIMULATE_AIRPORT_PACK` | native | Path to a `SIMAPT01` airport pack that replaces the embedded airport database. If the file fails to load, the embedded database is used. |

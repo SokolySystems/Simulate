@@ -173,6 +173,8 @@ impl TruthSceneMap {
             &atmosphere_slots,
             &regional_weather,
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        let plugins = crate::earth3d::for_style(&style, plugins, &tiles3d_slots);
         let mut map = views::assemble_truth_map(runtime, style, tier, plugins)?;
         let (otw_slot, otw_right_slot, sensor_slot) = slots::register_core_slots(
             &mut map,

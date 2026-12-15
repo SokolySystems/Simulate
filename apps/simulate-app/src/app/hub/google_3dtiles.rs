@@ -70,8 +70,17 @@ impl FlightApp {
         )
     }
 
-    /// Top-left Google copyright caption when OTW 3D Tiles are actively enabled and streaming.
-    pub(super) fn google_3dtiles_attribution(&self) -> Option<String> {
+    /// Credits follow the currently mounted visual source.
+    pub(super) fn scenery_attribution(&self) -> Option<String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(source) = self
+            .cockpit_rig
+            .as_ref()
+            .and_then(CockpitRig::maps)
+            .and_then(|maps| maps.earth3d_attribution.as_ref())
+        {
+            return Some(source.clone());
+        }
         if !self.google_key_active() || self.hub.scenery != SceneryMode::Online {
             return None;
         }
