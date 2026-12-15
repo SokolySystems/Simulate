@@ -360,16 +360,33 @@ fn is_kind_visible_at_zoom(
     }
 }
 
+fn search_match_tier(feat: &ClassifiedNavFeature, query: &str, k_query: Option<&str>) -> u8 {
+    if feat.ident == query {
+        return 0;
+    }
+    if let Some(k_ident) = k_query
+        && matches!(feat.kind, NavPointKind::Airport)
+        && feat.ident == k_ident
+    {
+        return 1;
+    }
+    if feat.ident.starts_with(query) {
+        return 2;
+    }
+    3
+}
+
 fn sort_search_results(
     results: &mut [ClassifiedNavFeature],
     query: &str,
     planet: &PlanetaryReference,
     near: Option<(f64, f64)>,
 ) {
+    let k_query = (query.len() == 3).then(|| format!("K{query}"));
     results.sort_by(|a, b| {
-        let a_exact = a.ident == query;
-        let b_exact = b.ident == query;
-        b_exact.cmp(&a_exact).then_with(|| {
+        let tier_a = search_match_tier(a, query, k_query.as_deref());
+        let tier_b = search_match_tier(b, query, k_query.as_deref());
+        tier_a.cmp(&tier_b).then_with(|| {
             if let Some((ref_lat, ref_lon)) = near {
                 let da = great_circle_distance_m(
                     planet.render_radius_m,
@@ -385,10 +402,10 @@ fn sort_search_results(
                     b.lat_deg,
                     b.lon_deg,
                 );
-                if a_exact && b_exact && (da - db).abs() > 1_852.0 {
+                if tier_a <= 1 && (da - db).abs() > 1_852.0 {
                     return da.total_cmp(&db);
                 }
-                if a.kind.prominence_rank() != b.kind.prominence_rank() && !a_exact {
+                if tier_a > 1 && a.kind.prominence_rank() != b.kind.prominence_rank() {
                     return a.kind.prominence_rank().cmp(&b.kind.prominence_rank());
                 }
                 if (da - db).abs() > 500.0 {
@@ -421,51 +438,4 @@ fn great_circle_distance_m(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::navdata::simwpt::{NavPointKind, NavPointRecord};
-    use crate::navdata::symbology::is_legacy_vot_record;
-
-    fn sample_sfo_record(
-        kind: NavPointKind,
-        lat_deg: f64,
-        lon_deg: f64,
-        aux0: u16,
-    ) -> NavPointRecord {
-        NavPointRecord {
-            ident: "SFO".to_owned(),
-            kind,
-            state: "CA".to_owned(),
-            name: "SAN FRANCISCO".to_owned(),
-            lat_deg,
-            lon_deg,
-            flags: 0,
-            aux0,
-            aux1: 0,
-        }
-    }
-
-    #[test]
-    fn legacy_vot_records_with_missing_magvar_are_filtered_out() {
-        let real_sfo = sample_sfo_record(NavPointKind::VorDme, 37.619_485_13, -122.373_893_47, 197);
-        let vot_sfo = sample_sfo_record(NavPointKind::Vor, 37.620_315_83, -122.365_646_3, 0xFFFF);
-        let real_vor = sample_sfo_record(NavPointKind::Vor, 37.619_485_13, -122.373_893_47, 197);
-
-        assert!(!is_legacy_vot_record(&real_sfo));
-        assert!(is_legacy_vot_record(&vot_sfo));
-        assert!(!is_legacy_vot_record(&real_vor));
-
-        let db = flightbag_airports::builtin();
-        let refs = [&real_sfo, &vot_sfo];
-        let kept = select_viewport_features(&refs, 11.0, false, AeroChartStyle::Base, db);
-        let sfo_navaids: Vec<_> = kept
-            .into_iter()
-            .filter(|f| {
-                f.ident == "SFO" && matches!(f.kind, NavPointKind::VorDme | NavPointKind::Vor)
-            })
-            .collect();
-        assert_eq!(sfo_navaids.len(), 1);
-        assert_eq!(sfo_navaids[0].kind, NavPointKind::VorDme);
-        assert!((sfo_navaids[0].lon_deg - real_sfo.lon_deg).abs() < 1e-6);
-    }
-}
+mod tests;

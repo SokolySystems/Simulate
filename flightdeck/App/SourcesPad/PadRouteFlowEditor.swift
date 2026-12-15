@@ -17,6 +17,7 @@ struct PadRouteFlowEditor: View {
     @Binding var primaryMode: PadPrimaryViewMode
     @Binding var orbit: OrbitCameraState
     var initialDraftQuery: String = ""
+    var autoFocusOnAppear: Bool = true
     var onInspectPlate: ((PresentedPlateRequest) -> Void)? = nil
     var onPinnedPlateToMap: ((PinnedMapPlate) -> Void)? = nil
     var onInspectWaypointDetails: ((NavigationPoint) -> Void)? = nil
@@ -49,6 +50,7 @@ struct PadRouteFlowEditor: View {
             PadRouteInputRepresentable(
                 waypoints: controller.flightPlanWaypoints,
                 activeWaypointIndex: controller.activeWaypointIndex,
+                autoFocusOnAppear: autoFocusOnAppear,
                 selectedBubbleIndex: $selectedBubbleIndex,
                 insertionIndex: $insertionIndex,
                 draftToken: $draftToken,
@@ -1212,7 +1214,31 @@ private final class PadRouteInputContainerView: UIView {
     }()
 
     let textField = PadAsciiBackspaceTextField()
+    var autoFocusOnAppear: Bool = true
+    var didDismissInitialFocus: Bool = false
+    private var didPerformInitialFocus: Bool = false
     var measureGeometry: ((CGFloat) -> PadRouteInputGeometry)?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, autoFocusOnAppear, !didPerformInitialFocus else { return }
+        didPerformInitialFocus = true
+        DispatchQueue.main.async { [weak self] in
+            self?.focusTextFieldAtEnd()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+            self?.focusTextFieldAtEnd()
+        }
+    }
+
+    func focusTextFieldAtEnd() {
+        guard window != nil, autoFocusOnAppear, !didDismissInitialFocus else { return }
+        if !textField.isFirstResponder {
+            textField.becomeFirstResponder()
+        }
+        let end = textField.endOfDocument
+        textField.selectedTextRange = textField.textRange(from: end, to: end)
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1256,6 +1282,7 @@ private final class PadRouteInputContainerView: UIView {
 private struct PadRouteInputRepresentable: UIViewRepresentable {
     let waypoints: [FlightPlanWaypoint]
     let activeWaypointIndex: Int
+    let autoFocusOnAppear: Bool
     @Binding var selectedBubbleIndex: Int?
     @Binding var insertionIndex: Int
     @Binding var draftToken: String
@@ -1345,6 +1372,7 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
         container.addGestureRecognizer(tapBg)
 
         coordinator.containerView = container
+        container.autoFocusOnAppear = autoFocusOnAppear
         let effIns = min(max(insertionIndex, 0), waypoints.count)
         coordinator.applyPlaceholder(isEmpty: waypoints.isEmpty, isAtEnd: effIns >= waypoints.count)
         return container
@@ -1352,6 +1380,7 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
 
     func updateUIView(_ container: PadRouteInputContainerView, context: Context) {
         let coordinator = context.coordinator
+        container.autoFocusOnAppear = autoFocusOnAppear
         let chipsChanged = coordinator.cachedWaypoints != waypoints
             || coordinator.cachedActiveIndex != activeWaypointIndex
             || coordinator.cachedSelectedIndex != selectedBubbleIndex
@@ -1604,9 +1633,16 @@ private struct PadRouteInputRepresentable: UIViewRepresentable {
 
         func textFieldShouldReturn(_ textField: UITextField) -> Bool {
             if !parent.onReturnKey() {
+                containerView?.didDismissInitialFocus = true
                 textField.resignFirstResponder()
             }
             return false
+        }
+
+        func textFieldDidEndEditing(_ textField: UITextField) {
+            if containerView?.window != nil {
+                containerView?.didDismissInitialFocus = true
+            }
         }
 
         func handleArrowLeft() -> Bool {

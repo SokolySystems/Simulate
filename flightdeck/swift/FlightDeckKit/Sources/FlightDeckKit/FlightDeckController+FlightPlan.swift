@@ -126,12 +126,14 @@ extension FlightDeckController {
                query: normalized,
                nearLatDeg: refLat,
                nearLonDeg: refLon,
-               limit: limit
+               limit: max(limit, 12)
            ) {
             var merged: [NavigationPoint] = []
-            var seen = Set<String>()
+            var seenKeys = Set<String>()
+            var seenIdentKind = Set<String>()
             let appendUnique = { (pt: NavigationPoint) in
-                if seen.insert(pt.key).inserted {
+                let identKindKey = "\(pt.identifier)|\(pt.kind.rawValue)"
+                if seenKeys.insert(pt.key).inserted && seenIdentKind.insert(identKindKey).inserted {
                     merged.append(pt)
                 }
             }
@@ -141,6 +143,9 @@ extension FlightDeckController {
             for usr in UserWaypointStore.shared.waypoints(for: primaryBody)
                 where usr.identifier.hasPrefix(normalized) || usr.name.uppercased().contains(normalized) {
                 appendUnique(usr.asNavigationPoint)
+            }
+            for pt in rustResults {
+                appendUnique(pt)
             }
             if let apt = lookupAirport(normalized) {
                 appendUnique(
@@ -157,10 +162,14 @@ extension FlightDeckController {
                     )
                 )
             }
-            for pt in rustResults {
-                appendUnique(pt)
-            }
-            return Array(merged.prefix(max(limit, 1)))
+            let ranked = NavigationDatabaseIndex.sortSearchCandidates(
+                merged,
+                query: normalized,
+                nearLatDeg: refLat,
+                nearLonDeg: refLon,
+                radiusMeters: bodyParameters.renderRadiusMeters
+            )
+            return Array(ranked.prefix(max(limit, 1)))
         }
 
         return NavigationDatabaseIndex.shared.search(

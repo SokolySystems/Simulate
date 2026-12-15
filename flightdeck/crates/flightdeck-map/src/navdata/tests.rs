@@ -1,0 +1,128 @@
+use super::*;
+use crate::navdata::simwpt::{NavPointKind, NavPointRecord};
+use crate::navdata::symbology::is_legacy_vot_record;
+
+fn sample_record(
+    ident: &str,
+    kind: NavPointKind,
+    state: &str,
+    name: &str,
+    lat_deg: f64,
+    lon_deg: f64,
+    aux0: u16,
+) -> NavPointRecord {
+    NavPointRecord {
+        ident: ident.to_owned(),
+        kind,
+        state: state.to_owned(),
+        name: name.to_owned(),
+        lat_deg,
+        lon_deg,
+        flags: 0,
+        aux0,
+        aux1: 0,
+    }
+}
+
+#[test]
+fn legacy_vot_records_with_missing_magvar_are_filtered_out() {
+    let real_sfo = sample_record(
+        "SFO",
+        NavPointKind::VorDme,
+        "CA",
+        "SAN FRANCISCO",
+        37.619_485_13,
+        -122.373_893_47,
+        197,
+    );
+    let vot_sfo = sample_record(
+        "SFO",
+        NavPointKind::Vor,
+        "CA",
+        "SAN FRANCISCO",
+        37.620_315_83,
+        -122.365_646_3,
+        0xFFFF,
+    );
+    let real_vor = sample_record(
+        "SFO",
+        NavPointKind::Vor,
+        "CA",
+        "SAN FRANCISCO",
+        37.619_485_13,
+        -122.373_893_47,
+        197,
+    );
+
+    assert!(!is_legacy_vot_record(&real_sfo));
+    assert!(is_legacy_vot_record(&vot_sfo));
+    assert!(!is_legacy_vot_record(&real_vor));
+
+    let db = flightbag_airports::builtin();
+    let refs = [&real_sfo, &vot_sfo];
+    let kept = select_viewport_features(&refs, 11.0, false, AeroChartStyle::Base, db);
+    let sfo_navaids: Vec<_> = kept
+        .into_iter()
+        .filter(|f| f.ident == "SFO" && matches!(f.kind, NavPointKind::VorDme | NavPointKind::Vor))
+        .collect();
+    assert_eq!(sfo_navaids.len(), 1);
+    let first = sfo_navaids.first();
+    assert_eq!(first.map(|f| f.kind), Some(NavPointKind::VorDme));
+    assert!(first.is_some_and(|f| (f.lon_deg - real_sfo.lon_deg).abs() < 1e-6));
+}
+
+#[test]
+fn search_sort_prioritizes_exact_k_match_and_prefix_over_alias_fallback() {
+    let db = flightbag_airports::builtin();
+    let planet = PlanetaryReference::earth_wgs84_egm96();
+    let near_kbwi = Some((39.175, -76.668));
+
+    let palb = classify_record(
+        &sample_record(
+            "PALB",
+            NavPointKind::Airport,
+            "AK",
+            "LARSEN BAY",
+            57.535,
+            -153.977,
+            87,
+        ),
+        db,
+        AeroChartStyle::Base,
+    );
+    let klns = classify_record(
+        &sample_record(
+            "KLNS",
+            NavPointKind::Airport,
+            "PA",
+            "LANCASTER",
+            40.122,
+            -76.294,
+            403,
+        ),
+        db,
+        AeroChartStyle::Base,
+    );
+    let klnn = classify_record(
+        &sample_record(
+            "KLNN",
+            NavPointKind::Airport,
+            "OH",
+            "LAKE COUNTY EXEC",
+            41.684,
+            -81.390,
+            626,
+        ),
+        db,
+        AeroChartStyle::Base,
+    );
+
+    let mut prefix_results = vec![palb.clone(), klnn.clone(), klns.clone()];
+    sort_search_results(&mut prefix_results, "KLN", &planet, near_kbwi);
+    let prefix_idents: Vec<&str> = prefix_results.iter().map(|f| f.ident.as_str()).collect();
+    assert_eq!(prefix_idents, vec!["KLNS", "KLNN", "PALB"]);
+
+    let mut three_letter = vec![palb, klnn, klns];
+    sort_search_results(&mut three_letter, "LNS", &planet, near_kbwi);
+    assert_eq!(three_letter.first().map(|f| f.ident.as_str()), Some("KLNS"));
+}

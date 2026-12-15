@@ -413,30 +413,58 @@ public final class NavigationDatabaseIndex: Sendable {
             }
         }
 
-        let sorted = candidates.sorted { a, b in
-            let aExact = (a.identifier == query)
-            let bExact = (b.identifier == query)
-            if aExact != bExact { return aExact }
+        return Self.sortSearchCandidates(
+            candidates,
+            query: query,
+            nearLatDeg: nearLatDeg,
+            nearLonDeg: nearLonDeg,
+            radiusMeters: radiusMeters
+        ).prefix(max(limit, 1)).map { $0 }
+    }
+
+    /// Ranks navigation search candidates across explicit match tiers (coordinates, exact ID,
+    /// `K`+3-letter US ICAO exact, direct prefix, then alias/IATA/name fallback) and proximity.
+    public static func sortSearchCandidates(
+        _ candidates: [NavigationPoint],
+        query rawQuery: String,
+        nearLatDeg: Double?,
+        nearLonDeg: Double?,
+        radiusMeters: Double
+    ) -> [NavigationPoint] {
+        let query = (RouteAsciiInput.normalized(rawQuery) ?? rawQuery)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+
+        func matchTier(_ pt: NavigationPoint) -> Int {
+            if pt.kind == .coordinate { return 0 }
+            if pt.identifier == query { return 1 }
+            if query.count == 3, pt.kind == .airport, pt.identifier == "K" + query { return 2 }
+            if pt.identifier.hasPrefix(query) { return 3 }
+            return 4
+        }
+
+        func distanceM(_ pt: NavigationPoint, refLat: Double, refLon: Double) -> Double {
+            RouteLegMetrics.between(
+                lat1Deg: refLat,
+                lon1Deg: refLon,
+                lat2Deg: pt.latitudeDeg,
+                lon2Deg: pt.longitudeDeg,
+                radiusMeters: radiusMeters
+            ).distanceMeters
+        }
+
+        return candidates.sorted { a, b in
+            let tierA = matchTier(a)
+            let tierB = matchTier(b)
+            if tierA != tierB { return tierA < tierB }
 
             if let refLat = nearLatDeg, let refLon = nearLonDeg {
-                let dA = RouteLegMetrics.between(
-                    lat1Deg: refLat,
-                    lon1Deg: refLon,
-                    lat2Deg: a.latitudeDeg,
-                    lon2Deg: a.longitudeDeg,
-                    radiusMeters: radiusMeters
-                ).distanceMeters
-                let dB = RouteLegMetrics.between(
-                    lat1Deg: refLat,
-                    lon1Deg: refLon,
-                    lat2Deg: b.latitudeDeg,
-                    lon2Deg: b.longitudeDeg,
-                    radiusMeters: radiusMeters
-                ).distanceMeters
-                if aExact && bExact && abs(dA - dB) > 1_852.0 {
+                let dA = distanceM(a, refLat: refLat, refLon: refLon)
+                let dB = distanceM(b, refLat: refLat, refLon: refLon)
+                if tierA <= 2 && abs(dA - dB) > 1_852.0 {
                     return dA < dB
                 }
-                if a.kind.prominenceRank != b.kind.prominenceRank && !aExact {
+                if a.kind.prominenceRank != b.kind.prominenceRank && tierA > 2 {
                     return a.kind.prominenceRank < b.kind.prominenceRank
                 }
                 if abs(dA - dB) > 500.0 {
@@ -448,8 +476,6 @@ public final class NavigationDatabaseIndex: Sendable {
             }
             return a.identifier < b.identifier
         }
-
-        return Array(sorted.prefix(max(limit, 1)))
     }
 
     private func searchBinaryPrefix(
