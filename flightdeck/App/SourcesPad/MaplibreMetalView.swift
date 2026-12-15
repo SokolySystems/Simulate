@@ -174,15 +174,25 @@ private final class AsyncGeoJsonPipeline: @unchecked Sendable {
         }
     }
 
-    func takeReady(generation expectedGen: UInt64) -> (ReadyAeroNav?, ReadyRunways?, ReadyAirways?) {
+    func takeReady(
+        generation expectedGen: UInt64,
+        includeHeavySources: Bool = true
+    ) -> (ReadyAeroNav?, ReadyRunways?, ReadyAirways?) {
         lock.lock()
         defer { lock.unlock() }
         let a = (readyAeroNav?.gen == expectedGen) ? readyAeroNav?.payload : nil
         readyAeroNav = nil
-        let r = (readyRunways?.gen == expectedGen) ? readyRunways?.payload : nil
-        readyRunways = nil
-        let w = (readyAirways?.gen == expectedGen) ? readyAirways?.payload : nil
-        readyAirways = nil
+        let r: ReadyRunways?
+        let w: ReadyAirways?
+        if includeHeavySources {
+            r = (readyRunways?.gen == expectedGen) ? readyRunways?.payload : nil
+            readyRunways = nil
+            w = (readyAirways?.gen == expectedGen) ? readyAirways?.payload : nil
+            readyAirways = nil
+        } else {
+            r = nil
+            w = nil
+        }
         return (a, r, w)
     }
 
@@ -882,6 +892,7 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var weatherPollTask: Task<Void, Never>?
         private var lastAirwaysIncludeLow: Bool = false
         private var lastUploadedGeoJsonBySource: [String: String] = [:]
+        private var lastAppliedLayerVisibility: [String: Bool] = [:]
         private var isPanningGesture: Bool = false {
             didSet {
                 if isPanningGesture { pitchRampStartTime = nil }
@@ -2164,16 +2175,20 @@ struct MaplibreMetalView: UIViewRepresentable {
                 nowMedia: nowMedia,
                 force: false
             )
+            var closurePulseUpdated = false
+            var closurePulseActive = false
             switch parent.primaryMode {
             case .map:
                 parent.controller.setCameraViewPose(active: false)
                 stepCameraFlight(nowMedia: nowMedia)
-                stepBriefingClosurePulse(
+                let pulseState = stepBriefingClosurePulse(
                     mapPtr: mapPtr,
                     desiredBody: parent.controller.celestialBody,
                     layers: activeLayers,
                     nowMedia: nowMedia
                 )
+                closurePulseUpdated = pulseState.updated
+                closurePulseActive = pulseState.active
                 var orb = activeOrbit
                 let sampledElev = terrainElevationMeters(latDeg: orb.latitude, lonDeg: orb.longitude) ?? cachedCenterElevationMeters
                 cachedCenterElevationMeters = sampledElev
@@ -2246,7 +2261,10 @@ struct MaplibreMetalView: UIViewRepresentable {
                 mapNeedsRender = true
             }
 
-            let appliedAsyncGeoJson = isUserGestureActive ? false : drainPreparedGeoJson(mapPtr: mapPtr)
+            let appliedAsyncGeoJson = drainPreparedGeoJson(
+                mapPtr: mapPtr,
+                includeHeavySources: !isUserGestureActive
+            )
             let tracksUpdatedThisTick = syncTracksIfNeeded(mapPtr: mapPtr)
             let rendererReadyToDraw = maplibre_visionos_has_ready_work(mapPtr)
             let rendererStillLoading = rendererReadyToDraw || maplibre_visionos_needs_redraw(mapPtr)
@@ -2266,6 +2284,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                     || tracksUpdatedThisTick
                     || appliedAsyncGeoJson
                     || skyChangedThisTick
+                    || closurePulseUpdated
                     || rendererReadyToDraw
                     || settleWindowActive
             }
@@ -2280,7 +2299,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 desiredFps = 30
             } else if rendererStillLoading {
                 desiredFps = min(maxInteractiveFps(for: view), 60)
-            } else if overlayTrafficChanged {
+            } else if overlayTrafficChanged || closurePulseActive {
                 desiredFps = 10
             } else {
                 desiredFps = 2
@@ -2998,8 +3017,14 @@ struct MaplibreMetalView: UIViewRepresentable {
             return cachedPackSet
         }
 
-        private func drainPreparedGeoJson(mapPtr: OpaquePointer) -> Bool {
-            let (readyAeroNav, readyRunways, readyAirways) = geoJsonPipeline.takeReady(generation: currentMapGeneration)
+        private func drainPreparedGeoJson(
+            mapPtr: OpaquePointer,
+            includeHeavySources: Bool = true
+        ) -> Bool {
+            let (readyAeroNav, readyRunways, readyAirways) = geoJsonPipeline.takeReady(
+                generation: currentMapGeneration,
+                includeHeavySources: includeHeavySources
+            )
             var applied = false
 
             if let readyRunways {
@@ -3153,6 +3178,8 @@ struct MaplibreMetalView: UIViewRepresentable {
             layerId: String,
             visible: Bool
         ) {
+            guard lastAppliedLayerVisibility[layerId] != visible else { return }
+            lastAppliedLayerVisibility[layerId] = visible
             let valJson = visible ? "\"visible\"" : "\"none\""
             layerId.withCString { layerCStr in
                 "visibility".withCString { propCStr in
@@ -4178,6 +4205,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 mapPtr = nil
                 loadedChartOnMap = .none
                 lastUploadedGeoJsonBySource.removeAll()
+                lastAppliedLayerVisibility.removeAll()
                 lastTrackSceneInputsKey = nil
                 lastUploadedTrackScene = nil
                 lastQuantizedSkyKey = nil
@@ -4357,6 +4385,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 "airport_beacons": airportBeaconsGeoJson,
                 "enroute_airways": airwaysGeoJson,
             ]
+            self.lastAppliedLayerVisibility.removeAll()
             if desiredBody.isEarthWgs84 {
                 self.lastUploadedGeoJsonBySource[EarthStyleBuilder.briefingHazardsSourceId] = briefingGeoJson
                 self.lastUploadedGeoJsonBySource[EarthStyleBuilder.weatherStationsSourceId] = weatherStationsGeoJson
@@ -4789,6 +4818,10 @@ struct MaplibreMetalView: UIViewRepresentable {
             let movedSettled = !isOverviewBand && (dLat > refSpanLat * 0.40 || dLon > refSpanLon * 0.40)
             let bandChanged = (band != lastAeroNavZoomBand)
             let enteredVisibleBand = (lastAeroNavZoomBand == 0 && band > 0)
+            let enteredOverviewBand = (band == 1 || band == 2) && lastAeroNavZoomBand > 2
+            let bboxExpandedPastSafety = lastAeroNavFetchSpanLat.isFinite
+                && lastAeroNavFetchSpanLon.isFinite
+                && (spanLat > lastAeroNavFetchSpanLat * 1.35 || spanLon > lastAeroNavFetchSpanLon * 1.35)
             let nextBeaconTier = Self.nextBeaconSplitTier(for: zoom, previousTier: lastBeaconSplitTier)
             let crossedBeaconSplit = (nextBeaconTier != lastBeaconSplitTier)
             let configChanged = storeRev != lastAeroNavStoreRevision
@@ -4796,10 +4829,10 @@ struct MaplibreMetalView: UIViewRepresentable {
                 || chartStyle.rawValue != lastAeroNavChartStyleRaw
 
             if isUserGestureActive {
-                guard configChanged || movedPastSafety || zoomExpandedPastSafety || enteredVisibleBand else { return }
+                guard configChanged || movedPastSafety || zoomExpandedPastSafety || enteredVisibleBand || enteredOverviewBand || bboxExpandedPastSafety else { return }
             } else {
                 let settledSinceGesture = (CACurrentMediaTime() - lastGestureEndMediaTime) >= 0.22
-                guard configChanged || movedPastSafety || zoomExpandedPastSafety || (settledSinceGesture && (movedSettled || bandChanged || crossedBeaconSplit)) else { return }
+                guard configChanged || movedPastSafety || zoomExpandedPastSafety || enteredOverviewBand || bboxExpandedPastSafety || (settledSinceGesture && (movedSettled || bandChanged || crossedBeaconSplit)) else { return }
             }
 
             lastAeroNavStoreRevision = storeRev
@@ -4947,14 +4980,18 @@ struct MaplibreMetalView: UIViewRepresentable {
             desiredBody: CelestialBody,
             layers: PadLayerConfiguration,
             nowMedia: CFTimeInterval
-        ) {
+        ) -> (updated: Bool, active: Bool) {
             guard desiredBody.isEarthWgs84,
+                  activeOrbit.zoom >= 8.8,
                   (layers.briefingOverlayVisible || layers.noticesTfrVisible),
                   parent.controller.activeBriefing != nil,
                   let geoJson = lastUploadedGeoJsonBySource[EarthStyleBuilder.briefingHazardsSourceId],
-                  geoJson.contains("\"runway_closed\""),
-                  nowMedia - lastRunwayPulseMediaTime >= 0.05 else {
-                return
+                  geoJson.contains("\"runway_closed\"") else {
+                return (false, false)
+            }
+            guard !isUserGestureActive,
+                  nowMedia - lastRunwayPulseMediaTime >= 0.15 else {
+                return (false, !isUserGestureActive)
             }
             lastRunwayPulseMediaTime = nowMedia
             let wave = 0.5 + 0.5 * sin(nowMedia * 2.0 * .pi * 1.4)
@@ -4981,7 +5018,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                     }
                 }
             }
-            noteInteractiveActivity()
+            return (true, true)
         }
 
         /// Pushes Leidos briefing hazards into the `briefing_hazards` source when the controller's
