@@ -104,9 +104,14 @@ struct AeroDownloadsTests {
 
     @Test(
         "Subscriptions stored before built-in editions counted gain them once, and a removal sticks",
-        .enabled(if: FileManager.default.fileExists(
-            atPath: stagedResources.appendingPathComponent("chart_faa_ifr_low.json").path
-        ))
+        .enabled(if:
+            FileManager.default.fileExists(
+                atPath: stagedResources.appendingPathComponent("chart_faa_ifr_low.json").path
+            )
+            && FileManager.default.fileExists(
+                atPath: stagedResources.appendingPathComponent("ifr_low.pmtiles").path
+            )
+        )
     )
     func builtInEditionsMigrate() throws {
         let defaults = try Self.scratchDefaults()
@@ -133,6 +138,106 @@ struct AeroDownloadsTests {
     func downloadableProducts() {
         #expect(!AeroDataPackStore.downloadableProducts.contains(.faaVfrSectional))
         #expect(AeroDataPackStore.downloadableProducts.contains(.faaVfrTerminal))
+    }
+
+    @Test("US VFR chart status reflects installed Sectional sheets without legacy single-file archive")
+    func usVfrChartStatusFromSectionalSheets() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("vfr-status-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: base) }
+        let storeDir = base.appendingPathComponent("store", isDirectory: true)
+        let sectionalRoot = base.appendingPathComponent("chartpack", isDirectory: true)
+        let gateway = base.appendingPathComponent("ipfs", isDirectory: true)
+        try FileManager.default.createDirectory(at: gateway, withIntermediateDirectories: true)
+
+        let body = Data("MLCHART1".utf8) + Data((0..<2048).map { UInt8($0 % 251) })
+        try body.write(to: gateway.appendingPathComponent("bafystatus"))
+        let sha = SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined()
+        let json = "{\"entries\": [" + Self.sheetEntry(
+            "seattle", from: "2026-10-29T09:01:00Z", until: "2026-12-24T09:01:00Z", sha: sha, cid: "bafystatus"
+        ) + "]}"
+        let sheet = try #require(SectionalChartpack.sheets(
+            in: AeroDataPackStore.parseRemoteManifestEntries(Data(json.utf8)), at: Self.now
+        ).first)
+
+        let defaults = try Self.scratchDefaults()
+        let store = AeroDataPackStore(storeDirectory: storeDir, subscriptionDefaults: defaults)
+        store.removeOrOffloadPack(for: .faaVfrSectional)
+        #expect(store.usVfrChartStatus(at: Self.now, sectionalRoot: sectionalRoot) == .notDownloaded)
+
+        let gatewayBase = gateway.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        _ = try await ChartSheets.install(sheet, gatewayBaseUrls: [gatewayBase], root: sectionalRoot)
+
+        let validStatus = store.usVfrChartStatus(at: Self.now, sectionalRoot: sectionalRoot)
+        #expect(validStatus.isValidForUse)
+
+        let beforeEffective = Date(timeIntervalSince1970: 1_793_000_000) // before 2026-10-29
+        #expect(store.usVfrChartStatus(at: beforeEffective, sectionalRoot: sectionalRoot) == .notYetEffective)
+
+        let afterExpiry = Date(timeIntervalSince1970: 1_799_000_000) // after 2026-12-24
+        #expect(store.usVfrChartStatus(at: afterExpiry, sectionalRoot: sectionalRoot).isExpiredInvalid)
+    }
+
+    @Test("Unified download activity tracks monotonic byte-weighted progress, active items, and cancellations")
+    func unifiedDownloadActivityQueue() {
+        let activity = AeroDownloadActivity()
+        let e1 = AeroDownloadQueueEntry(
+            id: "product:faa-cifp:2026-10-29",
+            item: .product(.faaCifp),
+            title: "Procedures & Airways",
+            category: "Navdata",
+            totalBytes: 100
+        )
+        let e2 = AeroDownloadQueueEntry(
+            id: "sheet:seattle:2026-10-29",
+            item: .sheet("seattle"),
+            title: "Seattle",
+            category: "Sectional",
+            totalBytes: 300
+        )
+        let e3 = AeroDownloadQueueEntry(
+            id: "sheet:denver:2026-10-29",
+            item: .sheet("denver"),
+            title: "Denver",
+            category: "Sectional",
+            totalBytes: 200
+        )
+
+        activity.enqueueEntry(e1)
+        activity.enqueueEntry(e2)
+        activity.enqueueEntry(e3)
+        #expect(activity.totalBatchBytes == 600)
+        #expect(activity.totalBatchItems == 3)
+        #expect(activity.queuedTransfers.count == 3)
+        #expect(activity.currentTransfers.isEmpty)
+
+        activity.updateEntryProgress(id: e1.id, fraction: 0.5)
+        #expect(activity.currentTransfers.map(\.id) == [e1.id])
+        #expect(activity.queuedTransfers.map(\.id) == [e2.id, e3.id])
+        #expect(activity.completedBatchBytes == 50)
+        let fracAtHalf = activity.overallFraction
+        #expect(abs(fracAtHalf - (50.0 / 600.0)) < 0.001)
+
+        activity.finishEntry(id: e1.id)
+        #expect(activity.completedBatchItems == 1)
+        #expect(activity.completedBatchBytes == 100)
+        #expect(activity.overallFraction >= fracAtHalf)
+        #expect(abs(activity.overallFraction - (100.0 / 600.0)) < 0.001)
+
+        activity.cancelEntry(id: e3.id)
+        #expect(activity.totalBatchBytes == 400)
+        #expect(activity.totalBatchItems == 2)
+        #expect(activity.queuedTransfers.map(\.id) == [e2.id])
+
+        activity.updateEntryProgress(id: e2.id, fraction: 0.5)
+        #expect(activity.completedBatchBytes == 250)
+        #expect(abs(activity.overallFraction - (250.0 / 400.0)) < 0.001)
+
+        activity.finishEntry(id: e2.id)
+        #expect(!activity.isBusy)
+        #expect(activity.totalBatchBytes == 0)
+        #expect(activity.completedBatchBytes == 0)
+        #expect(activity.totalBatchItems == 0)
+        #expect(activity.completedBatchItems == 0)
     }
 }
 

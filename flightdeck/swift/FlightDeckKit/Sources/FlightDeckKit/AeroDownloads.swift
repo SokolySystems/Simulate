@@ -101,12 +101,62 @@ public final class AeroSubscriptions {
     }
 }
 
+/// One item in the Downloads queue (a product edition or a chart-set member).
+public struct AeroDownloadQueueEntry: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let item: AeroDownloadItem
+    public let title: String
+    public let category: String
+    public let editionLabel: String?
+    public let totalBytes: Int64
+    public var completedBytes: Int64
+    public var phase: AeroDownloadPhase
+
+    public init(
+        id: String,
+        item: AeroDownloadItem,
+        title: String,
+        category: String,
+        editionLabel: String? = nil,
+        totalBytes: Int64,
+        completedBytes: Int64 = 0,
+        phase: AeroDownloadPhase = .queued
+    ) {
+        self.id = id
+        self.item = item
+        self.title = title
+        self.category = category
+        self.editionLabel = editionLabel
+        self.totalBytes = max(totalBytes, 0)
+        self.completedBytes = min(max(completedBytes, 0), max(totalBytes, 0))
+        self.phase = phase
+    }
+
+    public var fraction: Double {
+        switch phase {
+        case .queued, .failed: 0
+        case .downloading(let value): min(max(value, 0), 1)
+        case .verifying: 1
+        }
+    }
+}
+
 /// Download progress of every item, observed by the Downloads screens.
 @MainActor
 @Observable
 public final class AeroDownloadActivity {
     /// Current phase per item; idle items are absent.
     public internal(set) var phases: [AeroDownloadItem: AeroDownloadPhase] = [:]
+    /// Unified FIFO queue of active and waiting transfers across products and chart sets.
+    public internal(set) var queueEntries: [AeroDownloadQueueEntry] = []
+    /// Total bytes across the active download batch (products + chart-set sheets).
+    public internal(set) var totalBatchBytes: Int64 = 0
+    /// Completed bytes across the active download batch.
+    public internal(set) var completedBatchBytes: Int64 = 0
+    /// Total number of items in the active batch.
+    public internal(set) var totalBatchItems: Int = 0
+    /// Number of finished items in the active batch.
+    public internal(set) var completedBatchItems: Int = 0
 
     /// Creates an empty activity record.
     public init() {}
@@ -118,7 +168,38 @@ public final class AeroDownloadActivity {
 
     /// Whether any item is queued or in progress.
     public var isBusy: Bool {
-        phases.values.contains(where: \.isActive)
+        phases.values.contains(where: \.isActive) || !queueEntries.isEmpty
+    }
+
+    /// Overall monotonic progress across the entire batch, from 0 to 1.
+    public var overallFraction: Double {
+        if totalBatchBytes > 0 {
+            return min(max(Double(completedBatchBytes) / Double(totalBatchBytes), 0), 1)
+        }
+        if totalBatchItems > 0 {
+            return min(max(Double(completedBatchItems) / Double(totalBatchItems), 0), 1)
+        }
+        return 0
+    }
+
+    /// Transfers currently downloading or verifying.
+    public var currentTransfers: [AeroDownloadQueueEntry] {
+        queueEntries.filter { entry in
+            switch entry.phase {
+            case .downloading, .verifying: true
+            case .queued, .failed: false
+            }
+        }
+    }
+
+    /// Transfers waiting behind the active item(s).
+    public var queuedTransfers: [AeroDownloadQueueEntry] {
+        queueEntries.filter { $0.phase == .queued }
+    }
+
+    /// Estimated bytes remaining in the active batch.
+    public var remainingBytes: Int64 {
+        max(totalBatchBytes - completedBatchBytes, 0)
     }
 
     /// Bytes of every sheet added to the queue since it was last empty.
@@ -138,5 +219,70 @@ public final class AeroDownloadActivity {
         sheetQueueBytesTotal = 0
         sheetQueueBytesDone = 0
         sheetBytesInFlight = 0
+    }
+
+    func enqueueEntry(_ entry: AeroDownloadQueueEntry) {
+        guard !queueEntries.contains(where: { $0.id == entry.id }) else { return }
+        let normalized = AeroDownloadQueueEntry(
+            id: entry.id,
+            item: entry.item,
+            title: entry.title,
+            category: entry.category,
+            editionLabel: entry.editionLabel,
+            totalBytes: max(entry.totalBytes, 0),
+            completedBytes: 0,
+            phase: entry.phase
+        )
+        queueEntries.append(normalized)
+        totalBatchBytes += normalized.totalBytes
+        totalBatchItems += 1
+    }
+
+    func updateEntryProgress(id: String, fraction: Double) {
+        guard let idx = queueEntries.firstIndex(where: { $0.id == id }) else { return }
+        let clamped = min(max(fraction, 0), 1)
+        let total = queueEntries[idx].totalBytes
+        let targetDone = min(max(Int64(Double(total) * clamped), queueEntries[idx].completedBytes), total)
+        completedBatchBytes += (targetDone - queueEntries[idx].completedBytes)
+        queueEntries[idx].completedBytes = targetDone
+        queueEntries[idx].phase = clamped >= 0.999 ? .verifying : .downloading(clamped)
+    }
+
+    func markEntryVerifying(id: String) {
+        guard let idx = queueEntries.firstIndex(where: { $0.id == id }) else { return }
+        let total = queueEntries[idx].totalBytes
+        let delta = max(total - queueEntries[idx].completedBytes, 0)
+        completedBatchBytes += delta
+        queueEntries[idx].completedBytes = total
+        queueEntries[idx].phase = .verifying
+    }
+
+    func finishEntry(id: String) {
+        if let idx = queueEntries.firstIndex(where: { $0.id == id }) {
+            let entry = queueEntries.remove(at: idx)
+            let delta = max(entry.totalBytes - entry.completedBytes, 0)
+            completedBatchBytes += delta
+            completedBatchItems += 1
+        }
+        resetBatchIfIdle()
+    }
+
+    func cancelEntry(id: String) {
+        if let idx = queueEntries.firstIndex(where: { $0.id == id }) {
+            let entry = queueEntries.remove(at: idx)
+            totalBatchBytes = max(totalBatchBytes - entry.totalBytes, 0)
+            completedBatchBytes = max(completedBatchBytes - entry.completedBytes, 0)
+            totalBatchItems = max(totalBatchItems - 1, completedBatchItems)
+        }
+        resetBatchIfIdle()
+    }
+
+    func resetBatchIfIdle() {
+        let hasActivePhases = phases.values.contains(where: \.isActive)
+        guard queueEntries.isEmpty && !hasActivePhases else { return }
+        totalBatchBytes = 0
+        completedBatchBytes = 0
+        totalBatchItems = 0
+        completedBatchItems = 0
     }
 }

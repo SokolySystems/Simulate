@@ -82,8 +82,62 @@ extension AeroDataPackStore {
 
     /// Brings every subscription up to date now: products first, then sheets.
     public func updateAllSubscriptions() {
-        enqueueProductSync(subscriptions.products)
+        var productTargets = subscriptions.products
+        if !listedSheetIds(in: .dtppVolumes).isEmpty, !installedDtppVolumePaths().isEmpty {
+            productTargets.remove(.faaDtpp)
+        }
+        enqueueProductSync(productTargets)
         startSheetQueue(for: subscribedSheetsMissing())
+    }
+
+    /// Stops downloading `authority` and keeps any remaining product downloads moving.
+    public func stopProductDownload(_ authority: AeroDataAuthority) {
+        stopProductBundleDownload([authority])
+    }
+
+    /// Stops downloading all `authorities` in a bundle and lets the rest of the queue continue.
+    public func stopProductBundleDownload(_ authorities: [AeroDataAuthority]) {
+        let drop = Set(authorities)
+        let remaining = productQueuePending.filter { !drop.contains($0) }
+        productQueueTask?.cancel()
+        productQueueTask = nil
+        productQueuePending = []
+        for authority in drop {
+            if !hasInstalledEdition(of: authority) {
+                subscriptions.set(.product(authority), subscribed: false)
+            }
+            activity.phases[.product(authority)] = nil
+            let entryIds = activity.queueEntries.compactMap { entry -> String? in
+                if case .product(let itemAuth) = entry.item, itemAuth == authority { return entry.id }
+                return nil
+            }
+            for id in entryIds {
+                activity.cancelEntry(id: id)
+            }
+        }
+        activity.resetBatchIfIdle()
+        if !remaining.isEmpty {
+            enqueueProductSync(Set(remaining))
+        }
+    }
+
+    /// Stops all active product and chart-set downloads while keeping subscriptions and installed editions intact.
+    public func stopAllDownloads() {
+        productQueueTask?.cancel()
+        productQueueTask = nil
+        productQueuePending = []
+        for item in activity.phases.keys {
+            if case .product = item { activity.phases[item] = nil }
+        }
+        let productEntryIds = activity.queueEntries.compactMap { entry -> String? in
+            if case .product = entry.item { return entry.id }
+            return nil
+        }
+        for id in productEntryIds {
+            activity.cancelEntry(id: id)
+        }
+        cancelSheetQueue()
+        activity.resetBatchIfIdle()
     }
 
     /// Whether a downloaded or bundled edition of `authority` is installed.
@@ -94,19 +148,60 @@ extension AeroDataPackStore {
         }
     }
 
+    static func productEntryId(_ authority: AeroDataAuthority, edition: String = "pending") -> String {
+        "product:\(authority.rawValue):\(edition)"
+    }
+
+    static func productDisplayTitle(_ authority: AeroDataAuthority) -> String {
+        switch authority {
+        case .faaNasrAirspace: "NASR Airspace"
+        case .faaNasrWaypoints: "NASR Waypoints & Navaids"
+        case .faaAirportSurface: "NASR Airport Surfaces"
+        case .faaCifp: "Procedures & Airways"
+        case .faaDtpp: "Approach Plates & Diagrams"
+        case .faaVfrSectional: "Sectional (whole US)"
+        case .faaVfrTerminal: "Terminal Area Charts"
+        case .faaIfrLow: "IFR Enroute Low"
+        case .faaIfrHigh: "IFR Enroute High"
+        }
+    }
+
+    static func productCategory(_ authority: AeroDataAuthority) -> String {
+        authority.isChartSeries ? "Chart" : "Navdata"
+    }
+
     /// Product syncs run one after another, since each reports through the shared `syncState`.
     private func enqueueProductSync(_ authorities: Set<AeroDataAuthority>) {
-        let wanted = authorities.filter { !(activity.phase(of: .product($0))?.isActive ?? false) }
+        let wanted = AeroDataAuthority.allCases.filter {
+            authorities.contains($0) && !(activity.phase(of: .product($0))?.isActive ?? false)
+        }
         guard !wanted.isEmpty else { return }
-        for authority in wanted { activity.phases[.product(authority)] = .queued }
+        for authority in wanted {
+            if !productQueuePending.contains(authority) {
+                productQueuePending.append(authority)
+            }
+            activity.phases[.product(authority)] = .queued
+            let estBytes = availableCycles(for: authority).first?.bytes ?? 0
+            activity.enqueueEntry(AeroDownloadQueueEntry(
+                id: Self.productEntryId(authority),
+                item: .product(authority),
+                title: Self.productDisplayTitle(authority),
+                category: Self.productCategory(authority),
+                editionLabel: nil,
+                totalBytes: estBytes,
+                phase: .queued
+            ))
+        }
+        let wantedSet = Set(wanted)
         let previous = productQueueTask
         productQueueTask = Task { @MainActor [weak self] in
             await previous?.value
-            guard let self else { return }
-            await self.syncFromManifest(onlyAuthorities: wanted)
+            guard let self, !Task.isCancelled else { return }
+            await self.syncFromManifest(onlyAuthorities: wantedSet)
             for authority in wanted where self.activity.phase(of: .product(authority)) == .queued {
                 self.activity.phases[.product(authority)] = nil
             }
+            self.activity.resetBatchIfIdle()
         }
     }
 

@@ -1,8 +1,73 @@
 import Foundation
 
+/// Combined availability of a chart overlay across per-sheet ChartSets and single-archive packs.
+public enum AeroChartOverlayStatus: Equatable, Sendable {
+    case valid(badge: String, installedCount: Int?, listedCount: Int?)
+    case expired
+    case notYetEffective
+    case notDownloaded
+
+    public var isValidForUse: Bool {
+        if case .valid = self { return true }
+        return false
+    }
+
+    public var isExpiredInvalid: Bool {
+        if case .expired = self { return true }
+        return false
+    }
+}
+
 /// Subscribing to, downloading and removing members of a ``ChartSet``: Sectional sheets and d-TPP
 /// volumes. Members of every set share one queue, so downloads run one at a time.
 extension AeroDataPackStore {
+    /// Summary of verified installed members of `set` at `utc` (defaulting to the store clock).
+    public func chartSetInstallSummary(
+        for set: ChartSet,
+        at utc: Date? = nil,
+        root: URL? = nil
+    ) -> ChartSheets.SetInstallSummary {
+        _ = chartSetRevisions[set]
+        if set == .sectional { _ = sectionalSheetRevision }
+        if set == .dtppVolumes { _ = dtppVolumeRevision }
+        let refUtc = utc ?? effectiveReferenceUtc
+        return ChartSheets.installSummary(at: refUtc, set: set, root: root)
+    }
+
+    /// Unified availability of the US VFR Sectional overlay across downloaded per-sheet ChartPacks
+    /// (`ChartSet.sectional`) and any legacy single-file `.faaVfrSectional` archive.
+    public func usVfrChartStatus(
+        at utc: Date? = nil,
+        sectionalRoot: URL? = nil
+    ) -> AeroChartOverlayStatus {
+        let refUtc = utc ?? effectiveReferenceUtc
+        let summary = chartSetInstallSummary(for: .sectional, at: refUtc, root: sectionalRoot)
+        let legacy = validity(for: .faaVfrSectional, at: refUtc)
+        if summary.validCount > 0 {
+            let listed = currentSheets(of: .sectional).count
+            let airac = AiracCycleGrid.airacCode(at: summary.activeEffectiveFromUtc ?? refUtc)
+            let badge = (listed > 0 && summary.validCount < listed) ? "\(summary.validCount)/\(listed)" : airac
+            return .valid(
+                badge: badge,
+                installedCount: summary.validCount,
+                listedCount: listed > 0 ? listed : nil
+            )
+        }
+        if case .valid(let pack, _, _) = legacy {
+            return .valid(badge: pack.airacCode, installedCount: nil, listedCount: nil)
+        }
+        if summary.expiredCount > 0 || legacy.isExpiredInvalid {
+            return .expired
+        }
+        if summary.upcomingOnlyCount > 0 {
+            return .notYetEffective
+        }
+        if case .notYetEffective = legacy {
+            return .notYetEffective
+        }
+        return .notDownloaded
+    }
+
     /// Listed members of `set` in effect now.
     public func currentSheets(of set: ChartSet) -> [ChartSheets.Sheet] {
         listedChartSetMembers[set] ?? []
@@ -144,6 +209,14 @@ extension AeroDataPackStore {
         for item in activity.phases.keys {
             if case .sheet = item { activity.phases[item] = nil }
         }
+        let sheetEntryIds = activity.queueEntries.compactMap { entry -> String? in
+            if case .sheet = entry.item { return entry.id }
+            return nil
+        }
+        for id in sheetEntryIds {
+            activity.cancelEntry(id: id)
+        }
+        activity.resetBatchIfIdle()
     }
 
     /// Editions of subscribed members of every set, current and next, listed but not installed.
@@ -174,12 +247,37 @@ extension AeroDataPackStore {
         sheetQueuePending.filter { activity.phase(of: .sheet($0.key))?.isActive ?? false }
     }
 
+    private static func categoryLabel(for set: ChartSet) -> String {
+        switch set {
+        case .dtppVolumes: "Procedures"
+        case .terrainGlobal: "World Terrain"
+        case .terrainRegions: "Detailed Terrain"
+        default: "Sectional"
+        }
+    }
+
+    private static func sheetEntryId(_ sheet: ChartSheets.Sheet) -> String {
+        "sheet:\(sheet.key):\(sheet.effectiveDate)"
+    }
+
     /// Appends `sheets` to the download queue. Members download one at a time: public gateways
     /// rate-limit a burst, and a single transfer already fills the link.
     func startSheetQueue(for sheets: [ChartSheets.Sheet]) {
         let pending = sheets.filter { !(activity.phase(of: .sheet($0.key))?.isActive ?? false) }
         guard !pending.isEmpty else { return }
-        for sheet in pending { activity.phases[.sheet(sheet.key)] = .queued }
+        let refUtc = effectiveReferenceUtc
+        for sheet in pending {
+            activity.phases[.sheet(sheet.key)] = .queued
+            activity.enqueueEntry(AeroDownloadQueueEntry(
+                id: Self.sheetEntryId(sheet),
+                item: .sheet(sheet.key),
+                title: sheet.title,
+                category: Self.categoryLabel(for: sheet.chartSet),
+                editionLabel: sheet.effectiveFromUtc > refUtc ? "Next \(sheet.effectiveDate)" : nil,
+                totalBytes: sheet.bytes,
+                phase: .queued
+            ))
+        }
         sheetQueuePending += pending
         activity.sheetQueueBytesTotal += pending.reduce(Int64(0)) { $0 + $1.bytes }
         let previous = sheetQueueTask
@@ -194,21 +292,25 @@ extension AeroDataPackStore {
             if self.activeSheets().isEmpty {
                 self.sheetQueuePending = []
                 self.activity.resetSheetQueueProgress()
+                self.activity.resetBatchIfIdle()
             }
         }
     }
 
     private func downloadQueuedSheet(_ sheet: ChartSheets.Sheet, moreOfSameKey: Bool) async {
         let item = AeroDownloadItem.sheet(sheet.key)
+        let entryId = Self.sheetEntryId(sheet)
         guard subscriptions.sheets.contains(sheet.key) else {
             activity.phases[item] = nil
+            activity.cancelEntry(id: entryId)
             return
         }
         activity.phases[item] = .downloading(0)
+        activity.updateEntryProgress(id: entryId, fraction: 0)
         do {
             _ = try await ChartSheets.install(sheet, gatewayBaseUrls: activeIpfsGatewayBaseUrls) { [weak self] fraction in
                 Task { @MainActor in
-                    self?.recordTransfer(of: sheet, item: item, fraction: fraction)
+                    self?.recordTransfer(of: sheet, item: item, entryId: entryId, fraction: fraction)
                 }
             }
             settleTransfer(of: sheet)
@@ -216,6 +318,7 @@ extension AeroDataPackStore {
                 // Removed while it was transferring: drop what just arrived.
                 try? ChartSheets.removeAllEditions(of: sheet.id, set: sheet.chartSet)
                 activity.phases[item] = nil
+                activity.cancelEntry(id: entryId)
                 return
             }
             activity.phases[item] = moreOfSameKey ? .queued : nil
@@ -224,19 +327,23 @@ extension AeroDataPackStore {
             } catch {
                 activity.phases[item] = .failed("Older edition not removed: \(error.localizedDescription)")
             }
+            activity.finishEntry(id: entryId)
             bumpRevision(of: sheet.chartSet)
         } catch is CancellationError {
             activity.phases[item] = nil
+            activity.cancelEntry(id: entryId)
         } catch {
             // A failed member leaves the queue: count it as done so the bar still reaches the end.
             settleTransfer(of: sheet)
             activity.phases[item] = .failed(error.localizedDescription)
+            activity.finishEntry(id: entryId)
         }
     }
 
-    private func recordTransfer(of sheet: ChartSheets.Sheet, item: AeroDownloadItem, fraction: Double) {
+    private func recordTransfer(of sheet: ChartSheets.Sheet, item: AeroDownloadItem, entryId: String, fraction: Double) {
         guard activity.phase(of: item)?.isActive == true else { return }
         activity.phases[item] = fraction >= 0.999 ? .verifying : .downloading(fraction)
+        activity.updateEntryProgress(id: entryId, fraction: fraction)
         let transferred = Int64(Double(sheet.bytes) * min(max(fraction, 0), 1))
         activity.sheetQueueBytesDone += transferred - activity.sheetBytesInFlight
         activity.sheetBytesInFlight = transferred

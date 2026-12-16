@@ -184,6 +184,72 @@ public enum ChartSheets {
         return record.sha256Hex == sheet.sha256Hex && FileManager.default.fileExists(atPath: file.path)
     }
 
+    /// Aggregate validity counts across distinct member IDs installed for a ``ChartSet``.
+    public struct SetInstallSummary: Equatable, Sendable {
+        public let validCount: Int
+        public let expiredCount: Int
+        public let upcomingOnlyCount: Int
+        public let activeEffectiveFromUtc: Date?
+        public let latestExpiredUntilUtc: Date?
+
+        public init(
+            validCount: Int = 0,
+            expiredCount: Int = 0,
+            upcomingOnlyCount: Int = 0,
+            activeEffectiveFromUtc: Date? = nil,
+            latestExpiredUntilUtc: Date? = nil
+        ) {
+            self.validCount = validCount
+            self.expiredCount = expiredCount
+            self.upcomingOnlyCount = upcomingOnlyCount
+            self.activeEffectiveFromUtc = activeEffectiveFromUtc
+            self.latestExpiredUntilUtc = latestExpiredUntilUtc
+        }
+    }
+
+    /// Summarizes distinct installed member IDs of `set` at `date`.
+    public static func installSummary(at date: Date, set: ChartSet = .sectional, root: URL? = nil) -> SetInstallSummary {
+        var byId: [String: [InstallRecord]] = [:]
+        for (_, record) in installed(set: set, root: root) {
+            byId[record.id, default: []].append(record)
+        }
+        var validCount = 0
+        var expiredCount = 0
+        var upcomingOnlyCount = 0
+        var activeEffectiveFromUtc: Date?
+        var latestExpiredUntilUtc: Date?
+        for records in byId.values {
+            let active = records.filter { $0.effectiveFromUtc <= date && date < $0.effectiveUntilUtc }
+            if let earliestActive = active.map(\.effectiveFromUtc).min() {
+                validCount += 1
+                if let current = activeEffectiveFromUtc {
+                    activeEffectiveFromUtc = min(current, earliestActive)
+                } else {
+                    activeEffectiveFromUtc = earliestActive
+                }
+            } else {
+                let expired = records.filter { date >= $0.effectiveUntilUtc }
+                if let latestExpired = expired.map(\.effectiveUntilUtc).max() {
+                    expiredCount += 1
+                    if let current = latestExpiredUntilUtc {
+                        latestExpiredUntilUtc = max(current, latestExpired)
+                    } else {
+                        latestExpiredUntilUtc = latestExpired
+                    }
+                } else if records.contains(where: { $0.effectiveFromUtc > date }) {
+                    upcomingOnlyCount += 1
+                }
+            }
+        }
+        return SetInstallSummary(
+            validCount: validCount,
+            expiredCount: expiredCount,
+            upcomingOnlyCount: upcomingOnlyCount,
+            activeEffectiveFromUtc: activeEffectiveFromUtc,
+            latestExpiredUntilUtc: latestExpiredUntilUtc
+        )
+    }
+
     /// Paths of every verified installed member of `set` whose edition is in effect at `date`, sorted.
     public static func installedPaths(at date: Date, set: ChartSet = .sectional, root: URL? = nil) -> [String] {
         installed(set: set, root: root)

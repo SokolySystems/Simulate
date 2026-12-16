@@ -87,11 +87,12 @@ struct PadCockpitView: View {
         case .none:
             break
         case .usVfr:
-            let secVal = store.validity(for: .faaVfrSectional)
-            let hasNativeSheets = !store.installedSectionalSheetPaths().isEmpty
-            if secVal.isExpiredInvalid && !hasNativeSheets {
+            switch store.usVfrChartStatus() {
+            case .valid:
+                break
+            case .expired:
                 expiredItems.append("US VFR Chart")
-            } else if !secVal.isValidForUse && !hasNativeSheets {
+            case .notYetEffective, .notDownloaded:
                 missingItems.append("US VFR Chart")
             }
         case .ifrLow:

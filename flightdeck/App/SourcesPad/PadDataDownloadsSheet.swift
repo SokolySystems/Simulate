@@ -10,6 +10,7 @@ struct PadDataDownloadsSheet: View {
     var mapCenterLongitude: Double = -105.0
     @Environment(\.dismiss) private var dismiss
     @State private var path: [PadDownloadsPage] = PadDownloadsPage.launchPath
+    @State private var showQueue = false
 
     private var store: AeroDataPackStore { controller.dataPackStore }
 
@@ -110,19 +111,143 @@ struct PadDataDownloadsSheet: View {
     }
 
     private var overallProgress: some View {
-        let active = store.activity.phases.values.filter(\.isActive)
-        let done = active.reduce(0.0) { sum, phase in
-            if case .downloading(let fraction) = phase { return sum + fraction }
-            if case .verifying = phase { return sum + 1 }
-            return sum
-        }
-        return VStack(alignment: .leading, spacing: 6) {
-            ProgressView(value: active.isEmpty ? 0 : done / Double(active.count))
-            Text("Downloading \(active.count) \(active.count == 1 ? "item" : "items")")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+        let activity = store.activity
+        let totalItems = max(activity.totalBatchItems, activity.queueEntries.count)
+        let pct = Int(activity.overallFraction * 100)
+        let transfers = activity.currentTransfers
+        let queued = activity.queuedTransfers
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(totalItems > 0 ? "Downloading · \(activity.completedBatchItems)/\(totalItems) done · \(pct)%" : "Downloading…")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                    if activity.totalBatchBytes > 0 {
+                        Text("\(PadDownloadProductStyle.size(activity.completedBatchBytes)) of \(PadDownloadProductStyle.size(activity.totalBatchBytes)) · \(PadDownloadProductStyle.size(activity.remainingBytes)) left")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                }
+                Spacer()
+                Button("Stop All", role: .cancel) {
+                    store.stopAllDownloads()
+                }
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+
+            ProgressView(value: activity.overallFraction)
+
+            ForEach(transfers) { entry in
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text("\(entry.category) · \(entry.title)")
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                        if let edition = entry.editionLabel {
+                            Text(edition)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        Text(entryStatusText(entry))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                        Button {
+                            cancelQueueEntry(entry)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Stop \(entry.title)")
+                    }
+                    ProgressView(value: entry.fraction)
+                        .controlSize(.mini)
+                }
+            }
+
+            if !queued.isEmpty {
+                DisclosureGroup(isExpanded: $showQueue) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(queued) { entry in
+                            HStack(spacing: 8) {
+                                Text("\(entry.category) · \(entry.title)")
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                if let edition = entry.editionLabel {
+                                    Text(edition)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 4)
+                                if entry.totalBytes > 0 {
+                                    Text(PadDownloadProductStyle.size(entry.totalBytes))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                }
+                                Button {
+                                    cancelQueueEntry(entry)
+                                } label: {
+                                    Image(systemName: "xmark.circle")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Remove \(entry.title) from queue")
+                            }
+                        }
+                    }
+                    .padding(.top, 4)
+                } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Up Next · \(queued.count) queued")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Text(queuePreviewLine(queued))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
         }
         .padding(.vertical, 2)
+    }
+
+    private func entryStatusText(_ entry: AeroDownloadQueueEntry) -> String {
+        if case .verifying = entry.phase {
+            return "Verifying…"
+        }
+        let pct = Int(entry.fraction * 100)
+        if entry.totalBytes > 0 {
+            return "\(pct)% · \(PadDownloadProductStyle.size(entry.completedBytes)) / \(PadDownloadProductStyle.size(entry.totalBytes))"
+        }
+        return "\(pct)%"
+    }
+
+    private func queuePreviewLine(_ queued: [AeroDownloadQueueEntry]) -> String {
+        let names = queued.prefix(2).map(\.title).joined(separator: ", ")
+        return queued.count > 2 ? "\(names), +\(queued.count - 2) more" : names
+    }
+
+    private func cancelQueueEntry(_ entry: AeroDownloadQueueEntry) {
+        switch entry.item {
+        case .product(let authority):
+            store.stopProductDownload(authority)
+        case .sheet(let key):
+            for set in ChartSet.all where set.ownsKey(key) {
+                store.stopSheetDownload(id: set.memberId(ofKey: key), in: set)
+                break
+            }
+        }
     }
 
     private var statusDetail: String {
@@ -140,8 +265,9 @@ struct PadDataDownloadsSheet: View {
         let nasr = AeroDataPackStore.nasrBundleAuthorities
         let nasrSubscribed = nasr.contains { store.subscriptions.products.contains($0) }
         let nasrMissing = nasr.contains { !isCurrent($0) }
+        let hideDtppProduct = !store.listedSheetIds(in: .dtppVolumes).isEmpty
         let otherProducts = store.subscriptions.products.filter {
-            !nasr.contains($0) && !isCurrent($0)
+            !nasr.contains($0) && !(hideDtppProduct && $0 == .faaDtpp) && !isCurrent($0)
         }.count
         let sheets = ChartSet.all.flatMap { store.currentSheets(of: $0) }.filter {
             store.subscriptions.sheets.contains($0.key) && !store.isSheetInstalled($0)
@@ -164,8 +290,25 @@ struct PadDataDownloadsSheet: View {
         let text = PadChartSetText.of(set)
         let listed = store.currentSheets(of: set)
         let installed = listed.filter(store.isSheetInstalled)
-        let busy = store.isDownloading(in: set)
-        let detail: String = if listed.isEmpty {
+        let setEntries = store.activity.queueEntries.filter { entry in
+            if case .sheet(let key) = entry.item { return set.ownsKey(key) }
+            return false
+        }
+        let activeEntry = setEntries.first {
+            if case .downloading = $0.phase { return true }
+            if case .verifying = $0.phase { return true }
+            return false
+        }
+        let waitingCount = setEntries.filter { $0.phase == .queued }.count
+        let detail: String = if let activeEntry {
+            if case .verifying = activeEntry.phase {
+                "Verifying \(activeEntry.title)…" + (waitingCount > 0 ? " · \(waitingCount) queued" : "")
+            } else {
+                "Downloading \(activeEntry.title) (\(Int(activeEntry.fraction * 100))%)" + (waitingCount > 0 ? " · \(waitingCount) queued" : "")
+            }
+        } else if !setEntries.isEmpty {
+            "\(setEntries.count) \(setEntries.count == 1 ? text.singular : text.plural) waiting in queue"
+        } else if listed.isEmpty {
             store.lastCatalogCheckUtc == nil ? "Checking for \(text.plural)…" : "No \(text.plural) published yet"
         } else if installed.isEmpty {
             "\(listed.count) \(text.plural) · choose which to download"
@@ -173,6 +316,7 @@ struct PadDataDownloadsSheet: View {
             "\(installed.count) of \(listed.count) \(text.plural) · "
                 + PadDownloadProductStyle.size(installed.reduce(Int64(0)) { $0 + $1.bytes })
         }
+        let rowPhase: AeroDownloadPhase? = activeEntry?.phase ?? (setEntries.isEmpty ? (store.isDownloading(in: set) ? .queued : nil) : .queued)
         return HStack(spacing: 12) {
             PadCoverageThumbnail(items: PadCoverageItem.members(of: set, in: store)) {
                 PadDownloadIcon(symbol: text.symbol, tint: text.tint)
@@ -182,10 +326,17 @@ struct PadDataDownloadsSheet: View {
                 Text(detail)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .monospacedDigit()
             }
             Spacer()
-            if busy {
-                ProgressView().controlSize(.small)
+            if let rowPhase {
+                PadDownloadControl(
+                    phase: rowPhase,
+                    isInstalled: false,
+                    download: {},
+                    cancel: nil
+                )
             }
         }
     }
@@ -211,7 +362,7 @@ struct PadDataDownloadsSheet: View {
                 phase: phase,
                 isInstalled: installed,
                 download: { store.downloadProductBundle(authorities) },
-                cancel: nil
+                cancel: { store.stopProductBundleDownload(authorities) }
             )
         }
         .swipeActions(edge: .trailing) {
@@ -312,7 +463,7 @@ struct PadDataDownloadsSheet: View {
                 phase: phase,
                 isInstalled: installed,
                 download: { store.downloadProduct(authority) },
-                cancel: nil
+                cancel: { store.stopProductDownload(authority) }
             )
         }
         .swipeActions(edge: .trailing) {

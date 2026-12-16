@@ -20,11 +20,17 @@ struct PadLayersControlCluster: View {
         if layers.airspace3D, !store.validity(for: .faaNasrAirspace).isValidForUse {
             return true
         }
+        if layers.aeroNavOverlay, store.validity(for: .faaNasrWaypoints).isExpiredInvalid {
+            return true
+        }
+        if layers.airportSurface, layers.airportRunways, store.validity(for: .faaAirportSurface).isExpiredInvalid {
+            return true
+        }
         switch layers.aeroChart {
         case .none:
             return false
         case .usVfr:
-            return !store.validity(for: .faaVfrSectional).isValidForUse
+            return !store.usVfrChartStatus().isValidForUse
         case .ifrLow:
             return !store.validity(for: .faaIfrLow).isValidForUse
         case .ifrHigh:
@@ -214,14 +220,20 @@ private struct PadLayersPanelCard: View {
     }
 
     private var downloadsHeaderButton: some View {
-        let health = controller.dataPackStore.overallHealthSummary()
-        let tint: Color = health.hasExpired ? PadTheme.warning : PadTheme.active
+        let store = controller.dataPackStore
+        let health = store.overallHealthSummary()
+        let isBusy = store.activity.isBusy
+        let pct = Int(store.activity.overallFraction * 100)
+        let tint: Color = health.hasExpired ? PadTheme.warning : (isBusy ? PadTheme.accent : PadTheme.active)
+        let iconName = health.hasExpired ? "exclamationmark.arrow.triangle.2.circlepath" : "arrow.down.circle.fill"
+        let titleText = health.hasExpired ? "EXPIRED" : (isBusy ? "DL \(pct)%" : "Downloads")
         return Button(action: onOpenDownloads) {
             HStack(spacing: 4) {
-                Image(systemName: health.hasExpired ? "exclamationmark.arrow.triangle.2.circlepath" : "arrow.down.circle.fill")
+                Image(systemName: iconName)
                     .font(.system(size: 11, weight: .semibold))
-                Text(health.hasExpired ? "EXPIRED" : "Downloads")
+                Text(titleText)
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .monospacedDigit()
             }
             .foregroundStyle(tint)
             .padding(.horizontal, 8)
@@ -900,16 +912,29 @@ private struct PadLayersPanelCard: View {
     // MARK: - Helpers
 
     private var activeScaleDescription: (text: String, tint: Color) {
-        let authority: AeroDataAuthority? = switch layers.aeroChart {
-        case .none: nil
-        case .usVfr: .faaVfrSectional
-        case .ifrLow: .faaIfrLow
-        case .ifrHigh: .faaIfrHigh
-        }
-        if let authority {
-            switch controller.dataPackStore.validity(for: authority) {
+        let store = controller.dataPackStore
+        switch layers.aeroChart {
+        case .none:
+            return (String(format: "z%.1f · %@", effectiveZoom, layers.baseSurface.rawValue.uppercased()), PadTheme.label)
+        case .usVfr:
+            switch store.usVfrChartStatus() {
             case .valid:
-                break
+                let tacReady = store.validity(for: .faaVfrTerminal).isValidForUse
+                let scaleTag = (effectiveZoom >= 9.6 && tacReady) ? "TAC" : "SEC"
+                return (String(format: "z%.1f · %@", effectiveZoom, scaleTag), PadTheme.label)
+            case .expired:
+                return (String(format: "z%.1f · EXPIRED", effectiveZoom), PadTheme.warning)
+            case .notYetEffective:
+                return (String(format: "z%.1f · PENDING", effectiveZoom), PadTheme.caution)
+            case .notDownloaded:
+                return (String(format: "z%.1f · DL REQ", effectiveZoom), PadTheme.caution)
+            }
+        case .ifrLow, .ifrHigh:
+            let authority: AeroDataAuthority = (layers.aeroChart == .ifrLow) ? .faaIfrLow : .faaIfrHigh
+            switch store.validity(for: authority) {
+            case .valid:
+                let label = (layers.aeroChart == .ifrLow) ? "IFR LOW" : "IFR HIGH"
+                return (String(format: "z%.1f · %@", effectiveZoom, label), PadTheme.label)
             case .expiredInvalid:
                 return (String(format: "z%.1f · EXPIRED", effectiveZoom), PadTheme.warning)
             case .notYetEffective:
@@ -918,32 +943,28 @@ private struct PadLayersPanelCard: View {
                 return (String(format: "z%.1f · DL REQ", effectiveZoom), PadTheme.caution)
             }
         }
-        switch layers.aeroChart {
-        case .none:
-            return (String(format: "z%.1f · %@", effectiveZoom, layers.baseSurface.rawValue.uppercased()), PadTheme.label)
-        case .usVfr:
-            return (String(format: "z%.1f · %@", effectiveZoom, effectiveZoom >= 9.6 ? "TAC" : "SEC"), PadTheme.label)
-        case .ifrLow:
-            return (String(format: "z%.1f · IFR LOW", effectiveZoom), PadTheme.label)
-        case .ifrHigh:
-            return (String(format: "z%.1f · IFR HIGH", effectiveZoom), PadTheme.label)
-        }
     }
 
     private func chartPackPill(for chart: EarthAeroChart) -> (text: String, tint: Color)? {
         let store = controller.dataPackStore
-        let val: AeroPackValidity
         switch chart {
-        case .none: return nil
-        case .usVfr: val = store.validity(for: .faaVfrSectional)
-        case .ifrLow: val = store.validity(for: .faaIfrLow)
-        case .ifrHigh: val = store.validity(for: .faaIfrHigh)
-        }
-        switch val {
-        case .valid(let pack, _, _): return (pack.airacCode, PadTheme.active)
-        case .expiredInvalid: return ("INVALID", PadTheme.warning)
-        case .notYetEffective: return ("PENDING", PadTheme.caution)
-        case .notDownloaded: return ("DL", PadTheme.caution)
+        case .none:
+            return nil
+        case .usVfr:
+            switch store.usVfrChartStatus() {
+            case .valid(let badge, _, _): return (badge, PadTheme.active)
+            case .expired: return ("INVALID", PadTheme.warning)
+            case .notYetEffective: return ("PENDING", PadTheme.caution)
+            case .notDownloaded: return ("DL", PadTheme.caution)
+            }
+        case .ifrLow, .ifrHigh:
+            let authority: AeroDataAuthority = (chart == .ifrLow) ? .faaIfrLow : .faaIfrHigh
+            switch store.validity(for: authority) {
+            case .valid(let pack, _, _): return (pack.airacCode, PadTheme.active)
+            case .expiredInvalid: return ("INVALID", PadTheme.warning)
+            case .notYetEffective: return ("PENDING", PadTheme.caution)
+            case .notDownloaded: return ("DL", PadTheme.caution)
+            }
         }
     }
 

@@ -313,30 +313,34 @@ struct PadChartSetView: View {
         }
     }
 
-    /// Progress of the shared queue, which may also hold members of another set.
-    private func queueProgress(active: [AeroDownloadItem: AeroDownloadPhase]) -> some View {
-        let current = active.first { _, phase in
-            if case .downloading = phase { return true }
-            if case .verifying = phase { return true }
-            return false
-        }
-        let name: String = {
-            guard case .sheet(let key)? = current?.key else { return "Starting" }
-            for other in ChartSet.all where other.ownsKey(key) {
-                let id = other.memberId(ofKey: key)
-                return (store.currentSheet(id: id, in: other) ?? store.upcomingSheet(id: id, in: other))?.title ?? id
-            }
-            return key
-        }()
-        let waiting = active.count - (current == nil ? 0 : 1)
+    /// Progress of the shared queue, which may also hold products or members of another set.
+    private func queueProgress(active _: [AeroDownloadItem: AeroDownloadPhase]) -> some View {
         let activity = store.activity
-        let left = max(activity.sheetQueueBytesTotal - activity.sheetQueueBytesDone, 0)
+        let totalItems = max(activity.totalBatchItems, activity.queueEntries.count)
+        let current = activity.currentTransfers.first
+        let waiting = activity.queuedTransfers.count
+        let currentText: String = if let current {
+            if case .verifying = current.phase {
+                "Verifying \(current.category) · \(current.title)"
+            } else {
+                "\(current.category) · \(current.title) (\(Int(current.fraction * 100))%)"
+            }
+        } else if let firstQueued = activity.queuedTransfers.first {
+            "Waiting: \(firstQueued.category) · \(firstQueued.title)"
+        } else {
+            "Starting…"
+        }
         return VStack(alignment: .leading, spacing: 6) {
-            ProgressView(value: activity.sheetQueueFraction)
+            ProgressView(value: activity.overallFraction)
             HStack {
-                Text(waiting > 0 ? "\(name), then \(waiting) more" : name)
+                Text(waiting > 0 ? "\(currentText) · +\(waiting) queued" : currentText)
+                    .lineLimit(1)
                 Spacer()
-                Text("\(PadDownloadProductStyle.size(left)) left")
+                Text(
+                    totalItems > 0
+                        ? "\(activity.completedBatchItems)/\(totalItems) · \(PadDownloadProductStyle.size(activity.remainingBytes)) left"
+                        : "\(PadDownloadProductStyle.size(activity.remainingBytes)) left"
+                )
             }
             .font(.footnote)
             .foregroundStyle(.secondary)

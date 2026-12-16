@@ -685,6 +685,8 @@ public final class AeroDataPackStore {
     @ObservationIgnored var sheetQueuePending: [ChartSheets.Sheet] = []
     /// The running product download queue; product syncs run one after another.
     @ObservationIgnored var productQueueTask: Task<Void, Never>?
+    /// Authorities currently pending or transferring in the product queue.
+    @ObservationIgnored var productQueuePending: [AeroDataAuthority] = []
     /// Plate providers beyond the FAA d-TPP, such as a linked Jeppesen account, in no particular
     /// order; ``ChartProviderRegistry`` decides which are used and in what order.
     public var additionalPlateSources: [any PlateSource] = []
@@ -910,6 +912,19 @@ public final class AeroDataPackStore {
                 }
             case .notYetEffective, .notDownloaded:
                 break
+            }
+        }
+
+        for set in [ChartSet.sectional, .dtppVolumes] {
+            let summary = chartSetInstallSummary(for: set, at: refUtc)
+            if summary.expiredCount > 0 {
+                let expiredAirac = summary.latestExpiredUntilUtc.map { AiracCycleGrid.airacCode(at: $0.addingTimeInterval(-3600)) } ?? "CHARTSET"
+                if !expiredCodes.contains(expiredAirac) {
+                    expiredCodes.append(expiredAirac)
+                }
+            }
+            if activeCode == nil, summary.validCount > 0, let from = summary.activeEffectiveFromUtc {
+                activeCode = AiracCycleGrid.airacCode(at: from)
             }
         }
 
@@ -1248,8 +1263,33 @@ public final class AeroDataPackStore {
         let refUtc = effectiveReferenceUtc
         let (mergedEntries, fetchErr) = await fetchRemoteManifestCatalog(primaryUrl: primaryUrl, fallbackUrl: fallbackUrl)
 
+        let targetAuthorities = AeroDataAuthority.allCases.filter { auth in
+            onlyAuthorities?.contains(auth) ?? true
+        }
+
+        if Task.isCancelled {
+            for auth in targetAuthorities {
+                activity.cancelEntry(id: Self.productEntryId(auth))
+                if activity.phase(of: .product(auth))?.isActive == true {
+                    activity.phases[.product(auth)] = nil
+                }
+            }
+            productQueuePending.removeAll { targetAuthorities.contains($0) }
+            return
+        }
+
         guard !mergedEntries.isEmpty else {
-            syncState = .failed(message: "Offline / Manifest fetch failed: \(fetchErr ?? "Manifest unreachable")")
+            let errText = "Offline / Manifest fetch failed: \(fetchErr ?? "Manifest unreachable")"
+            syncState = .failed(message: errText)
+            for auth in targetAuthorities {
+                activity.finishEntry(id: Self.productEntryId(auth))
+                if onlyAuthorities != nil {
+                    activity.phases[.product(auth)] = .failed(errText)
+                } else {
+                    activity.phases[.product(auth)] = nil
+                }
+            }
+            productQueuePending.removeAll { targetAuthorities.contains($0) }
             return
         }
 
@@ -1257,20 +1297,31 @@ public final class AeroDataPackStore {
         var verifiedExistingCount = 0
         var authorityErrors: [String] = []
         var missingRemoteAuthorities: [AeroDataAuthority] = []
-        let targetAuthorities = AeroDataAuthority.allCases.filter { auth in
-            onlyAuthorities?.contains(auth) ?? true
+
+        struct PlannedProductDownload {
+            let authority: AeroDataAuthority
+            let remote: RemoteAeroManifestEntry
+            let effFrom: Date
+            let effUntil: Date
+            let entryId: String
         }
 
+        var plansByAuthority: [(authority: AeroDataAuthority, remotes: [PlannedProductDownload])] = []
         for authority in targetAuthorities {
+            activity.cancelEntry(id: Self.productEntryId(authority))
             let matching = mergedEntries.filter {
                 AeroDataAuthority.fromManifestSlug($0.authority, fileName: $0.file ?? $0.url) == authority
             }
             guard !matching.isEmpty else {
                 missingRemoteAuthorities.append(authority)
+                if activity.phase(of: .product(authority)) == .queued {
+                    activity.phases[.product(authority)] = nil
+                }
                 continue
             }
 
             let wanted = Self.selectCurrentAndPrefetch(entries: matching, at: refUtc)
+            var pendingRemotes: [PlannedProductDownload] = []
             for remote in wanted {
                 guard let effFrom = Self.resolveEffectiveFrom(remote),
                       let effUntil = Self.resolveEffectiveUntil(remote) else {
@@ -1280,31 +1331,95 @@ public final class AeroDataPackStore {
                     verifiedExistingCount += 1
                     continue
                 }
+                let entryId = Self.productEntryId(authority, edition: remote.effectiveOn)
+                pendingRemotes.append(
+                    PlannedProductDownload(
+                        authority: authority,
+                        remote: remote,
+                        effFrom: effFrom,
+                        effUntil: effUntil,
+                        entryId: entryId
+                    )
+                )
+            }
+
+            if pendingRemotes.isEmpty {
+                if activity.phase(of: .product(authority))?.isActive == true {
+                    activity.phases[.product(authority)] = nil
+                }
+            } else {
+                activity.phases[.product(authority)] = .queued
+                for planned in pendingRemotes {
+                    activity.enqueueEntry(AeroDownloadQueueEntry(
+                        id: planned.entryId,
+                        item: .product(authority),
+                        title: Self.productDisplayTitle(authority),
+                        category: Self.productCategory(authority),
+                        editionLabel: planned.effFrom > refUtc ? "Next \(planned.remote.effectiveOn)" : nil,
+                        totalBytes: planned.remote.bytes,
+                        phase: .queued
+                    ))
+                }
+                plansByAuthority.append((authority: authority, remotes: pendingRemotes))
+            }
+        }
+
+        for plan in plansByAuthority {
+            let authority = plan.authority
+            for (idx, itemPlan) in plan.remotes.enumerated() {
+                if Task.isCancelled {
+                    for rem in plansByAuthority.flatMap(\.remotes) {
+                        activity.cancelEntry(id: rem.entryId)
+                        if activity.phase(of: .product(rem.authority))?.isActive == true {
+                            activity.phases[.product(rem.authority)] = nil
+                        }
+                    }
+                    productQueuePending.removeAll { targetAuthorities.contains($0) }
+                    activity.resetBatchIfIdle()
+                    return
+                }
                 do {
                     syncState = .downloading(authority: authority, fraction: 0.02)
                     activity.phases[.product(authority)] = .downloading(0)
+                    activity.updateEntryProgress(id: itemPlan.entryId, fraction: 0)
                     let installed = try await downloadAndVerifyPack(
-                        remote: remote,
+                        remote: itemPlan.remote,
                         authority: authority,
-                        effectiveFrom: effFrom,
-                        effectiveUntil: effUntil
+                        effectiveFrom: itemPlan.effFrom,
+                        effectiveUntil: itemPlan.effUntil,
+                        entryId: itemPlan.entryId
                     )
                     installedPacks.removeAll {
                         !$0.isBundledSeed && (
                             $0.id == installed.id
-                                || ($0.authority == authority && $0.effectiveDate == remote.effectiveOn && $0.isOfflineTileCacheSentinel)
+                                || ($0.authority == authority && $0.effectiveDate == itemPlan.remote.effectiveOn && $0.isOfflineTileCacheSentinel)
                         )
                     }
                     installedPacks.append(installed)
                     disabledSeedAuthorities.remove(authority)
                     downloadedCount += 1
-                    activity.phases[.product(authority)] = nil
+                    activity.phases[.product(authority)] = (idx + 1 < plan.remotes.count) ? .queued : nil
+                    activity.finishEntry(id: itemPlan.entryId)
+                } catch is CancellationError {
+                    for rem in plansByAuthority.flatMap(\.remotes) {
+                        activity.cancelEntry(id: rem.entryId)
+                        if activity.phase(of: .product(rem.authority))?.isActive == true {
+                            activity.phases[.product(rem.authority)] = nil
+                        }
+                    }
+                    productQueuePending.removeAll { targetAuthorities.contains($0) }
+                    activity.resetBatchIfIdle()
+                    return
                 } catch {
                     authorityErrors.append("\(authority.title): \(error.localizedDescription)")
                     activity.phases[.product(authority)] = .failed(error.localizedDescription)
+                    activity.finishEntry(id: itemPlan.entryId)
                 }
             }
         }
+
+        productQueuePending.removeAll { targetAuthorities.contains($0) }
+        activity.resetBatchIfIdle()
 
         let pruned = pruneExpiredCycles(at: refUtc)
         persistDownloadedPacks()
@@ -1408,7 +1523,8 @@ public final class AeroDataPackStore {
         remote: RemoteAeroManifestEntry,
         authority: AeroDataAuthority,
         effectiveFrom: Date,
-        effectiveUntil: Date
+        effectiveUntil: Date,
+        entryId: String? = nil
     ) async throws -> InstalledAeroPack {
         let urlsToTry = buildCandidateDownloadUrls(for: remote)
         guard !urlsToTry.isEmpty else {
@@ -1426,6 +1542,7 @@ public final class AeroDataPackStore {
 
         var lastErr: Error?
         for candidateUrl in urlsToTry {
+            try Task.checkCancellation()
             do {
                 let isPrivate = Self.isLocalOrPrivateUrl(candidateUrl)
                 let config = URLSessionConfiguration.ephemeral
@@ -1439,10 +1556,16 @@ public final class AeroDataPackStore {
                     Task { @MainActor [weak self] in
                         self?.syncState = .downloading(authority: authority, fraction: 0.02 + fraction * 0.84)
                         self?.activity.phases[.product(authority)] = .downloading(fraction)
+                        if let entryId {
+                            self?.activity.updateEntryProgress(id: entryId, fraction: fraction)
+                        }
                     }
                 }
                 syncState = .downloading(authority: authority, fraction: 0.90)
                 activity.phases[.product(authority)] = .verifying
+                if let entryId {
+                    activity.markEntryVerifying(id: entryId)
+                }
                 if FileManager.default.fileExists(atPath: tmpUrl.path) {
                     try FileManager.default.removeItem(at: tmpUrl)
                 }
@@ -1506,6 +1629,10 @@ public final class AeroDataPackStore {
                     isBundledSeed: false
                 )
             } catch {
+                if error is CancellationError || (error as? URLError)?.code == .cancelled || Task.isCancelled {
+                    try? FileManager.default.removeItem(at: tmpUrl)
+                    throw CancellationError()
+                }
                 lastErr = error
             }
         }
