@@ -126,8 +126,6 @@
 	<string>Reads onboard gyroscope, accelerometer, and barometer at 60 Hz for Synthetic Vision attitude and Garmin GNSS backup PFD fusion.</string>
 	<key>SokolyBriefingRelayURL</key>
 	<string>$(SOKOLY_BRIEFING_RELAY_URL)</string>
-	<key>SokolyBriefingStubToken</key>
-	<string>$(SOKOLY_BRIEFING_STUB_TOKEN)</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>UILaunchScreen</key>

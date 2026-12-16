@@ -41,8 +41,6 @@
 	<string>Tracks pilot head orientation for conformal Synthetic Vision and off-axis HWD symbology.</string>
 	<key>SokolyBriefingRelayURL</key>
 	<string>$(SOKOLY_BRIEFING_RELAY_URL)</string>
-	<key>SokolyBriefingStubToken</key>
-	<string>$(SOKOLY_BRIEFING_STUB_TOKEN)</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -1,6 +1,5 @@
 import FlightDeckAuth
 import Foundation
-import Security
 
 /// Connection and protocol defaults for the `sokoly-cloud` `leidos-relay` service.
 public struct BriefingRelaySettings: Codable, Equatable, Sendable {
@@ -45,10 +44,9 @@ public struct BriefingRelaySettings: Codable, Equatable, Sendable {
     }
 }
 
-/// Current client-to-Sokoly-Cloud authentication state (Step-1 Dev Stub -> Step-2 Passkey / Sign in with Apple).
+/// Current client-to-Sokoly-Cloud authentication state (OIDC Passkey vs aerocred device credential).
 public enum BriefingAuthState: Equatable, Sendable {
     case signedOut
-    case devStubToken(source: String)
     case cloudSession(provider: String, subject: String)
     /// An aerocred credential bound to this device's Secure Enclave key.
     case deviceCredential(expiresAt: Date?)
@@ -57,8 +55,6 @@ public enum BriefingAuthState: Equatable, Sendable {
         switch self {
         case .signedOut:
             return "Signed Out"
-        case let .devStubToken(source):
-            return "Dev Stub Token (\(source))"
         case let .cloudSession(provider, subject):
             return "\(provider) · \(subject)"
         case let .deviceCredential(expiresAt):
@@ -72,7 +68,7 @@ public enum BriefingAuthState: Equatable, Sendable {
     public var isAuthenticated: Bool {
         switch self {
         case .signedOut: false
-        case .devStubToken, .cloudSession, .deviceCredential: true
+        case .cloudSession, .deviceCredential: true
         }
     }
 }
@@ -89,26 +85,21 @@ public enum FilingAuthStatus: Equatable, Sendable {
     }
 }
 
-/// Token provider boundary so Step-2 Passkey / Sign in with Apple session tokens drop in without altering callers.
+/// Authentication boundary so Passkey / OIDC sessions and aerocred credentials drop in cleanly.
 public protocol BriefingAuthProvider: Sendable {
     func currentAuthState() -> BriefingAuthState
-    func resolveAuthorizationToken() -> String
-    /// How to authenticate requests to the relay in `settings`: the device's aerocred
-    /// credential when one is installed, otherwise a stub token if configured
-    /// (transitional; only old stub relays accept it).
+    /// How to authenticate requests to the relay in `settings`: OIDC when signed in,
+    /// otherwise the device's aerocred credential.
     func makeAuthorizer(for settings: BriefingRelaySettings) throws -> any RelayAuthorizationProvider
 }
 
-/// Persistent store for relay settings (`UserDefaults`) and `STUB_BEARER_TOKEN` (`Keychain` + optional `Info.plist` dev config).
+/// Persistent store for relay settings (`UserDefaults`) and OIDC/aerocred selection.
 public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Sendable {
     private let defaults: UserDefaults
     private let settingsKey: String
-    private let fallbackTokenKey: String
     private let useKeychain: Bool
     private let bundle: Bundle?
     private let identityStore: OidcAccountIdentityStore
-    private let keychainService = "com.sokolysystems.sokolyefb.briefing-relay"
-    private let keychainAccount = "stub-bearer-token"
 
     public init(
         defaults: UserDefaults = .standard,
@@ -118,7 +109,6 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
     ) {
         self.defaults = defaults
         self.settingsKey = settingsKey
-        self.fallbackTokenKey = "\(settingsKey).token"
         self.useKeychain = useKeychain
         self.bundle = bundle ?? (useKeychain ? .main : nil)
         self.identityStore = OidcAccountIdentityStore(
@@ -146,25 +136,6 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
         defaults.set(data, forKey: settingsKey)
     }
 
-    public func loadUserOverrideToken() -> String {
-        if useKeychain, let token = readKeychainToken(), !token.isEmpty {
-            return token
-        }
-        return defaults.string(forKey: fallbackTokenKey) ?? ""
-    }
-
-    public func hasBundledDevToken() -> Bool {
-        Self.nonEmptyPlistString("SokolyBriefingStubToken", in: bundle) != nil
-    }
-
-    public func loadBearerToken() -> String {
-        let userToken = loadUserOverrideToken().trimmingCharacters(in: .whitespacesAndNewlines)
-        if !userToken.isEmpty {
-            return userToken
-        }
-        return Self.nonEmptyPlistString("SokolyBriefingStubToken", in: bundle) ?? ""
-    }
-
     public func cachedOidcIdentity() -> OidcIdentityClaims? {
         guard let settings = oidcSettings() else { return nil }
         return identityStore.load(for: settings)
@@ -179,13 +150,6 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
         }
         if useKeychain, let info = DeviceCredentialManager().status() {
             return .deviceCredential(expiresAt: info.expiresAt)
-        }
-        let userToken = loadUserOverrideToken().trimmingCharacters(in: .whitespacesAndNewlines)
-        if !userToken.isEmpty {
-            return .devStubToken(source: useKeychain ? "Keychain" : "Test Defaults")
-        }
-        if Self.nonEmptyPlistString("SokolyBriefingStubToken", in: bundle) != nil {
-            return .devStubToken(source: "Local Dev Build Config")
         }
         return .signedOut
     }
@@ -267,10 +231,6 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
         )
     }
 
-    public func resolveAuthorizationToken() -> String {
-        loadBearerToken()
-    }
-
     /// OIDC sign-in settings from the app bundle (`FlightDeckOidcIssuer`, `FlightDeckOidcClientId`),
     /// nil when the build has no identity service configured.
     public func oidcSettings() -> OidcSettings? {
@@ -330,11 +290,6 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
             return OidcRelayAuthorizer(session: session)
         }
         guard deviceCredentialsEnabled else { throw BriefingClientError.signInRequired }
-        let stub = loadBearerToken().trimmingCharacters(in: .whitespacesAndNewlines)
-        let hasCredential = useKeychain && CredentialStore().load() != nil
-        if !hasCredential, !stub.isEmpty {
-            return StaticBearerAuthorizer(token: stub)
-        }
         guard let url = settings.normalizedBaseURL else {
             throw BriefingClientError.invalidRelayURL(settings.baseURLString)
         }
@@ -346,19 +301,6 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
         )
     }
 
-    public func saveBearerToken(_ rawToken: String) {
-        let trimmed = rawToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        if useKeychain {
-            writeKeychainToken(trimmed)
-        } else {
-            if trimmed.isEmpty {
-                defaults.removeObject(forKey: fallbackTokenKey)
-            } else {
-                defaults.set(trimmed, forKey: fallbackTokenKey)
-            }
-        }
-    }
-
     private static func nonEmptyPlistString(_ key: String, in bundle: Bundle?) -> String? {
         guard let raw = bundle?.object(forInfoDictionaryKey: key) as? String else {
             return nil
@@ -368,40 +310,6 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
             return nil
         }
         return trimmed
-    }
-
-    private func readKeychainToken() -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: keychainService,
-            kSecAttrAccount as String: keychainAccount,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess,
-              let data = result as? Data,
-              let token = String(data: data, encoding: .utf8) else {
-            return nil
-        }
-        return token
-    }
-
-    private func writeKeychainToken(_ token: String) {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: keychainService,
-            kSecAttrAccount as String: keychainAccount,
-        ]
-        SecItemDelete(query as CFDictionary)
-        guard !token.isEmpty, let data = token.data(using: .utf8) else {
-            return
-        }
-        var add = query
-        add[kSecValueData as String] = data
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
     }
 }
 

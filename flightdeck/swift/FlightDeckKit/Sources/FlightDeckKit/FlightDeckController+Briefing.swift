@@ -324,31 +324,13 @@ extension FlightDeckController {
         }
     }
 
-    /// Persists relay settings and optionally updates the Keychain bearer token.
-    public func saveBriefingSettings(_ updated: BriefingRelaySettings, bearerToken: String?) {
+    /// Persists relay settings.
+    public func saveBriefingSettings(_ updated: BriefingRelaySettings) {
         briefingSettings = updated
         briefingSettingsStore.saveSettings(updated)
-        if let bearerToken {
-            briefingSettingsStore.saveBearerToken(bearerToken)
-        }
     }
 
-    /// Reads the active Stub Bearer Token (Keychain override or bundled local dev config).
-    public func loadBriefingBearerToken() -> String {
-        briefingSettingsStore.loadBearerToken()
-    }
-
-    /// Reads only an explicit user-saved token override (does not expose bundled local dev config in Settings UI).
-    public func loadUserOverrideBriefingToken() -> String {
-        briefingSettingsStore.loadUserOverrideToken()
-    }
-
-    /// True when the local dev build embeds a Stub Bearer Token from `Local.xcconfig`.
-    public var hasBundledBriefingDevToken: Bool {
-        briefingSettingsStore.hasBundledDevToken()
-    }
-
-    /// Current client authentication state (Dev Stub Token vs future Passkey / Sign in with Apple).
+    /// Current client authentication state (OIDC Passkey vs aerocred device credential).
     public var briefingAuthState: BriefingAuthState {
         briefingSettingsStore.currentAuthState()
     }

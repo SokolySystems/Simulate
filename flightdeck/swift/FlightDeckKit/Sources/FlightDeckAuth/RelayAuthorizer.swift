@@ -17,21 +17,6 @@ extension RelayAuthorizationProvider {
     public func didReceiveUnauthorized() async {}
 }
 
-/// Transitional: sends a fixed `Authorization: Bearer` token (the old stub path).
-public struct StaticBearerAuthorizer: RelayAuthorizationProvider {
-    private let token: String
-
-    public init(token: String) {
-        self.token = token.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    public func authorize(_ request: inout URLRequest) async throws {
-        if !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
-    }
-}
-
 public enum RelayAuthorizationError: Error, LocalizedError, Equatable, Sendable {
     case noCredential
     case credentialExpired(Date)

@@ -305,7 +305,7 @@ struct FplFilingTests {
         #expect(store.load(for: s2)?.subject == "sub-prod")
     }
 
-    @Test("Strict OIDC filing gate refuses devStubToken & unsigned state")
+    @Test("Strict OIDC filing gate refuses unsigned state")
     @MainActor
     func strictOidcFilingGateBlocksDevTokenAndSignedOutController() async throws {
         let suiteName = "FplFilingTests.strictOidc.\(UUID().uuidString)"
@@ -313,8 +313,7 @@ struct FplFilingTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let settingsStore = BriefingSettingsStore(defaults: defaults, settingsKey: "test.settings", useKeychain: false)
-        settingsStore.saveBearerToken("dev-stub-token-should-not-unlock-filing")
-        #expect(settingsStore.currentAuthState() == .devStubToken(source: "Test Defaults"))
+        #expect(settingsStore.currentAuthState() == .signedOut)
         if case .oidcNotConfigured = settingsStore.filingAuthStatus() {
             // Expected: OIDC issuer not configured -> fail-closed
         } else {

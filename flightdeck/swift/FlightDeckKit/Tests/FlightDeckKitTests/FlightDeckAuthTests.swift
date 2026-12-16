@@ -39,16 +39,6 @@ struct FlightDeckAuthTests {
         #expect(sig.count == 64)
     }
 
-    @Test("Static bearer authorizer sets the header only when a token is present")
-    func staticBearer() async throws {
-        var req = URLRequest(url: URL(string: "https://example.test")!)
-        try await StaticBearerAuthorizer(token: "  t0k  ").authorize(&req)
-        #expect(req.value(forHTTPHeaderField: "Authorization") == "Bearer t0k")
-        var empty = URLRequest(url: URL(string: "https://example.test")!)
-        try await StaticBearerAuthorizer(token: "").authorize(&empty)
-        #expect(empty.value(forHTTPHeaderField: "Authorization") == nil)
-    }
-
     @Test("Default AerocredRelayAuthorizer uses /v1/auth/challenge without purpose gate")
     func defaultChallengePathHitsLeidosChallenge() async throws {
         let host = "auth-default.example.test"

@@ -3000,11 +3000,6 @@ struct FlightDeckKitTests {
 
         let store = BriefingSettingsStore(defaults: defaults, useKeychain: false)
         #expect(store.currentAuthState() == .signedOut)
-        #expect(store.resolveAuthorizationToken().isEmpty)
-
-        store.saveBearerToken("dev-token-xyz")
-        #expect(store.currentAuthState() == .devStubToken(source: "Test Defaults"))
-        #expect(store.resolveAuthorizationToken() == "dev-token-xyz")
 
         let err = BriefingClientError.pilotVendorNotAuthorized(message: "Vendor not authorized")
         let desc = err.errorDescription ?? ""
