@@ -291,86 +291,7 @@ public enum WaypointAltitudeConstraint: Equatable, Codable, Sendable {
 
     /// Parses user-typed or wire/FPL-encoded altitude constraints (`2000`, `2000'`, `≥2000'`, `>=2000`, `2000+`, `2000A`, `≤3000'`, `<=3000`, `3000-`, `3000B`, `2000-4000`, `FL180+`).
     public static func parse(_ raw: String) -> WaypointAltitudeConstraint? {
-        var clean = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        clean = clean
-            .replacingOccurrences(of: "≥", with: ">=")
-            .replacingOccurrences(of: "≤", with: "<=")
-            .replacingOccurrences(of: "–", with: "-")
-            .replacingOccurrences(of: "—", with: "-")
-            .replacingOccurrences(of: "’", with: "'")
-            .replacingOccurrences(of: "′", with: "'")
-        if clean.hasPrefix("ALT:") {
-            clean = String(clean.dropFirst(4)).trimmingCharacters(in: .whitespaces)
-        }
-        if clean.hasPrefix("@") {
-            clean = String(clean.dropFirst()).trimmingCharacters(in: .whitespaces)
-        }
-        guard !clean.isEmpty else { return nil }
-
-        // Between window: `2000-4000`, `2000'-4000'`, `2000..4000`, `FL180-FL240`.
-        if let dashIdx = clean.firstIndex(of: "-"), dashIdx > clean.startIndex {
-            let loStr = String(clean[..<dashIdx])
-            let hiStr = String(clean[clean.index(after: dashIdx)...])
-            if let lo = parseAltitudeFeet(loStr), let hi = parseAltitudeFeet(hiStr) {
-                return .between(lowerFeet: min(lo, hi), upperFeet: max(lo, hi))
-            }
-        }
-        if let rangeDots = clean.range(of: ".."), rangeDots.lowerBound > clean.startIndex {
-            let loStr = String(clean[..<rangeDots.lowerBound])
-            let hiStr = String(clean[rangeDots.upperBound...])
-            if let lo = parseAltitudeFeet(loStr), let hi = parseAltitudeFeet(hiStr) {
-                return .between(lowerFeet: min(lo, hi), upperFeet: max(lo, hi))
-            }
-        }
-
-        // At or Above: `>=2000`, `>2000`, `+2000`, `2000+`, `2000A`, `A2000A`.
-        for prefix in [">=", ">", "+"] where clean.hasPrefix(prefix) {
-            if let ft = parseAltitudeFeet(String(clean.dropFirst(prefix.count))) {
-                return .atOrAbove(feet: ft)
-            }
-        }
-        if clean.hasSuffix("+"), let ft = parseAltitudeFeet(String(clean.dropLast())) {
-            return .atOrAbove(feet: ft)
-        }
-        if clean.hasSuffix("A"), !clean.hasSuffix("FA"), let ft = parseAltitudeFeet(String(clean.dropLast())) {
-            return .atOrAbove(feet: ft)
-        }
-
-        // At or Below: `<=3000`, `<3000`, `-3000`, `3000-`, `3000B`, `A3000B`.
-        for prefix in ["<=", "<", "-"] where clean.hasPrefix(prefix) {
-            if let ft = parseAltitudeFeet(String(clean.dropFirst(prefix.count))) {
-                return .atOrBelow(feet: ft)
-            }
-        }
-        if (clean.hasSuffix("-") || clean.hasSuffix("B")),
-           let ft = parseAltitudeFeet(String(clean.dropLast())) {
-            return .atOrBelow(feet: ft)
-        }
-
-        // Exact crossing (`@2000`, `2000'`, `FL180`, `A2000`).
-        if let ft = parseAltitudeFeet(clean) {
-            return .at(feet: ft)
-        }
-        return nil
-    }
-
-    private static func parseAltitudeFeet(_ raw: String) -> Int? {
-        var body = raw
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "'", with: "")
-        if body.hasSuffix("FT") {
-            body = String(body.dropLast(2)).trimmingCharacters(in: .whitespaces)
-        }
-        if body.hasPrefix("FL"), let fl = Int(body.dropFirst(2)), (0...999).contains(fl) {
-            return fl * 100
-        }
-        if body.hasPrefix("A"), body.dropFirst().allSatisfy(\.isNumber) {
-            body = String(body.dropFirst())
-        }
-        guard !body.isEmpty, let ft = Int(body), (-2_000...100_000).contains(ft) else {
-            return nil
-        }
-        return ft
+        FlightPlanRustBridge.parseAltitudeConstraint(raw)
     }
 
     private static func formatDisplayAlt(_ ft: Int) -> String {
@@ -627,26 +548,12 @@ public struct RouteLegMetrics: Equatable, Sendable {
         lon2Deg: Double,
         radiusMeters: Double
     ) -> RouteLegMetrics {
-        let phi1 = lat1Deg * .pi / 180.0
-        let phi2 = lat2Deg * .pi / 180.0
-        let dPhi = (lat2Deg - lat1Deg) * .pi / 180.0
-        let dLam = (lon2Deg - lon1Deg) * .pi / 180.0
-        let sinHalfPhi = sin(dPhi * 0.5)
-        let sinHalfLam = sin(dLam * 0.5)
-        let a = min(
-            max(sinHalfPhi * sinHalfPhi + cos(phi1) * cos(phi2) * sinHalfLam * sinHalfLam, 0.0),
-            1.0
-        )
-        let central = 2.0 * atan2(sqrt(a), sqrt(max(1.0 - a, 0.0)))
-        let y = sin(dLam) * cos(phi2)
-        let x = cos(phi1) * sin(phi2) - sin(phi1) * cos(phi2) * cos(dLam)
-        var brg = atan2(y, x) * 180.0 / .pi
-        if brg < 0.0 {
-            brg += 360.0
-        }
-        return RouteLegMetrics(
-            distanceMeters: max(radiusMeters, 1.0) * central,
-            initialBearingTrueDeg: brg
+        FlightPlanRustBridge.computeLegMetrics(
+            fromLatDeg: lat1Deg,
+            fromLonDeg: lon1Deg,
+            toLatDeg: lat2Deg,
+            toLonDeg: lon2Deg,
+            radiusMeters: radiusMeters
         )
     }
 
@@ -662,60 +569,16 @@ public struct RouteLegMetrics: Equatable, Sendable {
         minSteps: Int = 1,
         maxSteps: Int = 128
     ) -> [(latDeg: Double, lonDeg: Double)] {
-        let legNm = between(
-            lat1Deg: fromLatDeg,
-            lon1Deg: fromLonDeg,
-            lat2Deg: toLatDeg,
-            lon2Deg: toLonDeg,
-            radiusMeters: radiusMeters
-        ).distanceNauticalMiles
-        let steps = max(minSteps, min(maxSteps, Int(ceil(legNm / max(stepNauticalMiles, 0.1)))))
-        var result: [(latDeg: Double, lonDeg: Double)] = []
-        result.reserveCapacity(steps + 1)
-
-        let u1Lat = fromLatDeg * .pi / 180.0
-        let u1Lon = fromLonDeg * .pi / 180.0
-        let u2Lat = toLatDeg * .pi / 180.0
-        let u2Lon = toLonDeg * .pi / 180.0
-        let p1x = cos(u1Lat) * cos(u1Lon), p1y = cos(u1Lat) * sin(u1Lon), p1z = sin(u1Lat)
-        let p2x = cos(u2Lat) * cos(u2Lon), p2y = cos(u2Lat) * sin(u2Lon), p2z = sin(u2Lat)
-        let dot = min(max(p1x * p2x + p1y * p2y + p1z * p2z, -1.0), 1.0)
-        let omega = acos(dot)
-        let sinOmega = sin(omega)
-
-        for s in 0...steps {
-            if s == 0 {
-                result.append((fromLatDeg, fromLonDeg))
-                continue
-            }
-            if s == steps {
-                result.append((toLatDeg, toLonDeg))
-                continue
-            }
-            let t = Double(s) / Double(steps)
-            let vx: Double
-            let vy: Double
-            let vz: Double
-            if sinOmega < 1e-6 {
-                let lx = p1x * (1.0 - t) + p2x * t
-                let ly = p1y * (1.0 - t) + p2y * t
-                let lz = p1z * (1.0 - t) + p2z * t
-                let invL = 1.0 / max((lx * lx + ly * ly + lz * lz).squareRoot(), 1e-9)
-                vx = lx * invL
-                vy = ly * invL
-                vz = lz * invL
-            } else {
-                let w1 = sin((1.0 - t) * omega) / sinOmega
-                let w2 = sin(t * omega) / sinOmega
-                vx = p1x * w1 + p2x * w2
-                vy = p1y * w1 + p2y * w2
-                vz = p1z * w1 + p2z * w2
-            }
-            let lat = asin(min(max(vz, -1.0), 1.0)) * 180.0 / .pi
-            let lon = atan2(vy, vx) * 180.0 / .pi
-            result.append((lat, lon))
-        }
-        return result
+        FlightPlanRustBridge.greatCircleSamples(
+            fromLatDeg: fromLatDeg,
+            fromLonDeg: fromLonDeg,
+            toLatDeg: toLatDeg,
+            toLonDeg: toLonDeg,
+            radiusMeters: radiusMeters,
+            stepNm: stepNauticalMiles,
+            minSteps: minSteps,
+            maxSteps: maxSteps
+        ).map { (latDeg: $0.lat, lonDeg: $0.lon) }
     }
 }
 

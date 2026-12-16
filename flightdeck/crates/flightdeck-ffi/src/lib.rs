@@ -5,6 +5,7 @@
 /// C-ABI functions and owned byte-buffer types exported to `FlightDeckKit`.
 pub mod bridge;
 
+pub use bridge::flight_plan::*;
 pub use bridge::fpl::*;
 pub use bridge::{
     FlightDeckBodyInfo, FlightDeckByteBuffer, FlightDeckKmlStatus, FlightDeckMapSymbologyScale,

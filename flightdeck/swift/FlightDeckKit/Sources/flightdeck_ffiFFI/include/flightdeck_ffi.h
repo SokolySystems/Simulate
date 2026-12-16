@@ -662,6 +662,37 @@ FlightDeckByteBuffer flightdeck_connext_encode_fpn_json(const char *input_json);
 FlightDeckByteBuffer flightdeck_connext_decode_fpn_json(const char *fpn_utf8);
 FlightDeckByteBuffer flightdeck_fpl_parse_comment_metadata_json(const char *raw_utf8);
 
+typedef struct FlightDeckRouteLegMetrics {
+    double distance_meters;
+    double initial_bearing_true_deg;
+} FlightDeckRouteLegMetrics;
+
+FlightDeckRouteLegMetrics flightdeck_route_leg_metrics(
+    double lat1_deg,
+    double lon1_deg,
+    double lat2_deg,
+    double lon2_deg,
+    double radius_meters
+);
+FlightDeckByteBuffer flightdeck_route_gc_samples_json(
+    double from_lat_deg,
+    double from_lon_deg,
+    double to_lat_deg,
+    double to_lon_deg,
+    double radius_meters,
+    double step_nm,
+    size_t min_steps,
+    size_t max_steps
+);
+FlightDeckByteBuffer flightdeck_parse_altitude_constraint_json(const char *raw_utf8);
+FlightDeckByteBuffer flightdeck_parse_altitude_constraint_feet_json(const char *tag_utf8);
+FlightDeckByteBuffer flightdeck_flight_plan_reduce_json(
+    const char *state_json,
+    const char *action_json
+);
+FlightDeckByteBuffer flightdeck_flight_plan_normalize_json(const char *state_json);
+FlightDeckByteBuffer flightdeck_flight_plan_geojson(const char *input_json);
+
 #ifdef __cplusplus
 }
 #endif

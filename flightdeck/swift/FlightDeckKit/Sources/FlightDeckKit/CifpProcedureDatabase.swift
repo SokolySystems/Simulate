@@ -919,74 +919,7 @@ public final class CifpProcedureDatabase: Sendable {
 
     /// Parses CIFP / MEA altitude constraints (`"+11000 FT"`, `"@8000 FT"`, `"-10000 FT"`, `"6200 FT-10000 FT"`, `"FL180"`, `"MEA 9000 FT"`, `"7540"`) into `(minFt, maxFt)`.
     public static func parseAltitudeConstraintFeet(from tag: String) -> (minFt: Double?, maxFt: Double?) {
-        let cleaned = tag.uppercased()
-        guard !cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return (nil, nil)
-        }
-        let segments = cleaned.components(separatedBy: "·")
-        var minFt: Double?
-        var maxFt: Double?
-
-        for rawSeg in segments {
-            let seg = rawSeg.trimmingCharacters(in: .whitespacesAndNewlines)
-            if seg.isEmpty || seg == "IAF" || seg == "FAF" || seg == "MAPT" || seg == "MISSED" || seg == "MA" || seg.hasSuffix(" KT") {
-                continue
-            }
-            if !seg.hasPrefix("-"), let dashIdx = seg.firstIndex(of: "-") {
-                let left = String(seg[..<dashIdx])
-                let right = String(seg[seg.index(after: dashIdx)...])
-                if let lo = parseSingleAltitudeValueFeet(left),
-                   let hi = parseSingleAltitudeValueFeet(right) {
-                    let low = min(lo, hi)
-                    let high = max(lo, hi)
-                    minFt = minFt.map { max($0, low) } ?? low
-                    maxFt = maxFt.map { min($0, high) } ?? high
-                    continue
-                }
-            }
-            if seg.hasPrefix("@") {
-                if let v = parseSingleAltitudeValueFeet(String(seg.dropFirst())) {
-                    minFt = v
-                    maxFt = v
-                }
-            } else if seg.hasPrefix("+") {
-                if let v = parseSingleAltitudeValueFeet(String(seg.dropFirst())) {
-                    minFt = minFt.map { max($0, v) } ?? v
-                }
-            } else if seg.hasPrefix("-") {
-                if let v = parseSingleAltitudeValueFeet(String(seg.dropFirst())) {
-                    maxFt = maxFt.map { min($0, v) } ?? v
-                }
-            } else if seg.hasPrefix("MEA ") {
-                if let v = parseSingleAltitudeValueFeet(String(seg.dropFirst(4))) {
-                    minFt = minFt.map { max($0, v) } ?? v
-                }
-            } else if let v = parseSingleAltitudeValueFeet(seg) {
-                minFt = minFt.map { max($0, v) } ?? v
-            }
-        }
-        return (minFt, maxFt)
-    }
-
-    private static func parseSingleAltitudeValueFeet(_ raw: String) -> Double? {
-        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if s.hasSuffix(" FT") {
-            s = String(s.dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines)
-        } else if s.hasSuffix("FT") {
-            s = String(s.dropLast(2)).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        if s.hasPrefix("FL") {
-            let digits = s.dropFirst(2).trimmingCharacters(in: .whitespacesAndNewlines)
-            if let fl = Double(digits), fl.isFinite {
-                return fl * 100.0
-            }
-            return nil
-        }
-        let digitsOnly = s.filter { $0.isNumber || $0 == "." }
-        guard !digitsOnly.isEmpty, let val = Double(digitsOnly), val.isFinite else {
-            return nil
-        }
-        return val
+        FlightPlanRustBridge.parseAltitudeConstraintFeet(from: tag)
     }
 
     // MARK: - Little-Endian Binary Helpers

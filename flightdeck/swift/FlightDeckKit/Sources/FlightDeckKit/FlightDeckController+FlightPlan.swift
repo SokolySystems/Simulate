@@ -903,115 +903,28 @@ extension FlightDeckController {
         return (target.ident, metrics)
     }
 
-    private static func stableGeoJsonFeatureId(_ key: String) -> UInt64 {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in key.utf8 {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x0100_0000_01b3
-        }
-        return (hash & 0x001F_FFFF_FFFF_FFFF) | 1
-    }
-
     /// Generates a GeoJSON `FeatureCollection` of active/planned route legs, typed waypoints, and KML preview polylines.
     public func flightPlanGeoJson() -> String {
-        var features: [[String: Any]] = []
-
+        var kmlCoords: [[Double]] = []
         if isPreviewingTrack, kmlPlayback.coordinates.count >= 2 {
             let step = max(kmlPlayback.coordinates.count / 360, 1)
-            var coords: [[Double]] = []
             var idx = 0
             while idx < kmlPlayback.coordinates.count {
                 let pt = kmlPlayback.coordinates[idx]
-                coords.append([pt.x, pt.y])
+                kmlCoords.append([pt.x, pt.y])
                 idx += step
             }
             if let last = kmlPlayback.coordinates.last,
-               coords.last != [last.x, last.y] {
-                coords.append([last.x, last.y])
-            }
-            features.append([
-                "type": "Feature",
-                "id": Self.stableGeoJsonFeatureId("kml_track"),
-                "properties": ["kind": "kml_track"],
-                "geometry": ["type": "LineString", "coordinates": coords],
-            ])
-        }
-
-        let primaryCount = flightPlanWaypoints.prefix(while: { !$0.isMissedApproach }).count
-        if flightPlanWaypoints.count >= 2 {
-            let activeIdx = primaryCount >= 2
-                ? min(max(activeWaypointIndex, 1), primaryCount - 1)
-                : min(max(activeWaypointIndex, 1), flightPlanWaypoints.count - 1)
-            let radiusM = bodyParameters.renderRadiusMeters
-            for idx in 1..<flightPlanWaypoints.count {
-                let a = flightPlanWaypoints[idx - 1]
-                let b = flightPlanWaypoints[idx]
-                let kind: String
-                if b.isMissedApproach || a.isMissedApproach {
-                    kind = "missed_leg"
-                } else if idx < activeIdx {
-                    kind = "past_leg"
-                } else if idx == activeIdx {
-                    kind = "active_leg"
-                } else {
-                    kind = "planned_leg"
-                }
-                let coords = RouteLegMetrics.greatCircleSamples(
-                    fromLatDeg: a.latitudeDeg,
-                    fromLonDeg: a.longitudeDeg,
-                    toLatDeg: b.latitudeDeg,
-                    toLonDeg: b.longitudeDeg,
-                    radiusMeters: radiusM
-                ).map { [$0.lonDeg, $0.latDeg] }
-                features.append([
-                    "type": "Feature",
-                    "id": Self.stableGeoJsonFeatureId("leg:\(idx):\(a.ident):\(b.ident)"),
-                    "properties": ["kind": kind],
-                    "geometry": [
-                        "type": "LineString",
-                        "coordinates": coords,
-                    ],
-                ])
+               kmlCoords.last != [last.x, last.y] {
+                kmlCoords.append([last.x, last.y])
             }
         }
 
-        let clampedActiveIdx = primaryCount >= 2
-            ? min(max(activeWaypointIndex, 1), primaryCount - 1)
-            : max(activeWaypointIndex, 0)
-        for (idx, wp) in flightPlanWaypoints.enumerated() {
-            let isActive = (idx == activeWaypointIndex)
-            let seqState: String = if wp.isMissedApproach {
-                "missed"
-            } else if isActive {
-                "active"
-            } else if primaryCount >= 2 && idx + 1 < clampedActiveIdx {
-                "past"
-            } else {
-                "upcoming"
-            }
-            let latE6 = Int((wp.latitudeDeg * 1_000_000.0).rounded())
-            let lonE6 = Int((wp.longitudeDeg * 1_000_000.0).rounded())
-            features.append([
-                "type": "Feature",
-                "id": Self.stableGeoJsonFeatureId("wp:\(idx):\(wp.ident):\(latE6):\(lonE6)"),
-                "properties": [
-                    "kind": isActive ? "active_waypoint" : "waypoint",
-                    "seq_state": seqState,
-                    "wp_kind": wp.kind.rawValue,
-                    "is_fly_over": wp.turnType == .flyOver,
-                    "badge": wp.kind.badge,
-                    "ident": wp.ident,
-                    "label": wp.ident,
-                ],
-                "geometry": [
-                    "type": "Point",
-                    "coordinates": [wp.longitudeDeg, wp.latitudeDeg],
-                ],
-            ])
-        }
-
+        var previewPrimary: [FlightPlanWaypoint] = []
+        var previewMissed: [FlightPlanWaypoint] = []
+        var previewPoints: [FlightPlanWaypoint] = []
         if let preview = procedurePreview, !preview.primaryWaypoints.isEmpty {
-            var previewPrimary = preview.primaryWaypoints
+            previewPrimary = preview.primaryWaypoints
             if let apt = lookupAirport(preview.procedure.airportIdent),
                previewPrimary.last?.kind != .airport {
                 previewPrimary.append(
@@ -1027,76 +940,29 @@ extension FlightDeckController {
                     )
                 )
             }
-            if previewPrimary.count >= 2 {
-                for idx in 1..<previewPrimary.count {
-                    let a = previewPrimary[idx - 1]
-                    let b = previewPrimary[idx]
-                    features.append([
-                        "type": "Feature",
-                        "id": Self.stableGeoJsonFeatureId("preview_leg:\(idx):\(a.ident):\(b.ident)"),
-                        "properties": ["kind": "preview_leg"],
-                        "geometry": [
-                            "type": "LineString",
-                            "coordinates": [
-                                [a.longitudeDeg, a.latitudeDeg],
-                                [b.longitudeDeg, b.latitudeDeg],
-                            ],
-                        ],
-                    ])
-                }
-            }
-            if !preview.missedWaypoints.isEmpty {
-                let missedChain = ([previewPrimary.last].compactMap { $0 }) + preview.missedWaypoints
-                if missedChain.count >= 2 {
-                    for idx in 1..<missedChain.count {
-                        let a = missedChain[idx - 1]
-                        let b = missedChain[idx]
-                        features.append([
-                            "type": "Feature",
-                            "id": Self.stableGeoJsonFeatureId("preview_missed:\(idx):\(a.ident):\(b.ident)"),
-                            "properties": ["kind": "preview_missed_leg"],
-                            "geometry": [
-                                "type": "LineString",
-                                "coordinates": [
-                                    [a.longitudeDeg, a.latitudeDeg],
-                                    [b.longitudeDeg, b.latitudeDeg],
-                                ],
-                            ],
-                        ])
-                    }
-                }
-            }
-            for (idx, wp) in (preview.primaryWaypoints + preview.missedWaypoints).enumerated() {
-                features.append([
-                    "type": "Feature",
-                    "id": Self.stableGeoJsonFeatureId("preview_wp:\(idx):\(wp.ident)"),
-                    "properties": [
-                        "kind": "preview_waypoint",
-                        "ident": wp.ident,
-                        "label": wp.ident,
-                        "is_missed": wp.isMissedApproach,
-                    ],
-                    "geometry": [
-                        "type": "Point",
-                        "coordinates": [wp.longitudeDeg, wp.latitudeDeg],
-                    ],
-                ])
-            }
+            previewMissed = preview.missedWaypoints
+            previewPoints = preview.primaryWaypoints + preview.missedWaypoints
         }
 
-        if primaryBody == .earth, show3dApproachCorridor {
-            features.append(contentsOf: buildApproachCorridorFeatures())
+        var corridorInput: FlightPlanRustBridge.CorridorGeoInput?
+        if primaryBody == .earth, show3dApproachCorridor, let resolved = resolveCorridorWaypoints() {
+            corridorInput = FlightPlanRustBridge.CorridorGeoInput(
+                airportElevFt: resolved.airportElevFt,
+                waypoints: resolved.waypoints,
+                precisionGlideslope: approachGuidanceMode == .precisionGlideslope
+            )
         }
 
-        let root: [String: Any] = [
-            "type": "FeatureCollection",
-            "features": features,
-        ]
-        guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]),
-              let str = String(data: data, encoding: .utf8) else {
-            return "{\"type\":\"FeatureCollection\",\"features\":[]}"
-        }
-        return str
+        return FlightPlanRustBridge.buildFlightPlanGeoJson(
+            kmlCoords: kmlCoords,
+            waypoints: flightPlanWaypoints,
+            activeWaypointIndex: activeWaypointIndex,
+            bodyRadiusMeters: bodyParameters.renderRadiusMeters,
+            previewPrimary: previewPrimary,
+            previewMissed: previewMissed,
+            previewPoints: previewPoints,
+            corridor: corridorInput
+        )
     }
 
     // MARK: - 3D Elevated Approach Corridor & Along-Track Vertical Profile
@@ -1278,113 +1144,6 @@ extension FlightDeckController {
         }
     }
 
-    private func buildApproachCorridorFeatures() -> [[String: Any]] {
-        guard let resolved = resolveCorridorWaypoints() else { return [] }
-        let fixes = resolveCorridorProfileFixes(waypoints: resolved.waypoints, airportElevFt: resolved.airportElevFt)
-        guard fixes.count >= 2 else { return [] }
-
-        let hasAnyConstraint = fixes.contains { $0.minFt != nil || $0.maxFt != nil || $0.isFaf || $0.isIaf }
-        guard hasAnyConstraint else { return [] }
-
-        let feetToM = 0.3048
-        let floorM = max(resolved.airportElevFt * feetToM - 40.0, -100.0)
-        let roleTag = approachGuidanceMode == .precisionGlideslope ? "precision" : "stepdown"
-        var out: [[String: Any]] = []
-
-        for idx in 1..<fixes.count {
-            let a = fixes[idx - 1]
-            let b = fixes[idx]
-            let legMetrics = RouteLegMetrics.between(
-                lat1Deg: a.waypoint.latitudeDeg,
-                lon1Deg: a.waypoint.longitudeDeg,
-                lat2Deg: b.waypoint.latitudeDeg,
-                lon2Deg: b.waypoint.longitudeDeg,
-                radiusMeters: bodyParameters.renderRadiusMeters
-            )
-            guard legMetrics.distanceMeters >= 40.0 else { continue }
-
-            let altA_m = (approachGuidanceMode == .precisionGlideslope ? a.glidepathFt : a.stepdownFt) * feetToM
-            let altB_m = (approachGuidanceMode == .precisionGlideslope ? b.glidepathFt : b.stepdownFt) * feetToM
-
-            let subSteps = min(max(Int((legMetrics.distanceNauticalMiles * 2.5).rounded()), 3), 10)
-            for s in 0..<subSteps {
-                let t0 = Double(s) / Double(subSteps)
-                let t1 = Double(s + 1) / Double(subSteps)
-                let lat0 = a.waypoint.latitudeDeg + (b.waypoint.latitudeDeg - a.waypoint.latitudeDeg) * t0
-                let lon0 = a.waypoint.longitudeDeg + (b.waypoint.longitudeDeg - a.waypoint.longitudeDeg) * t0
-                let lat1 = a.waypoint.latitudeDeg + (b.waypoint.latitudeDeg - a.waypoint.latitudeDeg) * t1
-                let lon1 = a.waypoint.longitudeDeg + (b.waypoint.longitudeDeg - a.waypoint.longitudeDeg) * t1
-
-                let segElevM: Double
-                if approachGuidanceMode == .precisionGlideslope {
-                    let tMid = 0.5 * (t0 + t1)
-                    segElevM = altA_m + (altB_m - altA_m) * tMid
-                } else {
-                    segElevM = altA_m
-                }
-                let baseM = max(segElevM - 90.0, floorM)
-                let heightM = max(segElevM, baseM + 20.0)
-
-                out.append([
-                    "type": "Feature",
-                    "id": Self.stableGeoJsonFeatureId("corr_line:\(idx):\(s):\(roleTag)"),
-                    "properties": [
-                        "kind": "corridor_centerline",
-                        "corridor_role": roleTag,
-                        "elev_m": heightM,
-                    ],
-                    "geometry": [
-                        "type": "LineString",
-                        "coordinates": [[lon0, lat0], [lon1, lat1]],
-                    ],
-                ])
-
-                if let poly = Self.ribbonPolygon(
-                    lat0: lat0, lon0: lon0,
-                    lat1: lat1, lon1: lon1,
-                    halfWidthMeters: 165.0
-                ) {
-                    out.append([
-                        "type": "Feature",
-                        "id": Self.stableGeoJsonFeatureId("corr_wall:\(idx):\(s):\(roleTag)"),
-                        "properties": [
-                            "kind": "corridor_wall",
-                            "corridor_role": roleTag,
-                            "base_m": baseM,
-                            "height_m": heightM,
-                        ],
-                        "geometry": [
-                            "type": "Polygon",
-                            "coordinates": [poly],
-                        ],
-                    ])
-                }
-            }
-        }
-
-        for (fixIdx, fix) in fixes.enumerated() where fix.minFt != nil || fix.maxFt != nil || fix.isFaf || fix.isIaf {
-            let topM = max((approachGuidanceMode == .precisionGlideslope ? fix.glidepathFt : fix.stepdownFt) * feetToM, floorM + 30.0)
-            let postBaseM = max(topM - 420.0, floorM)
-            if let sq = Self.squarePolygon(lat: fix.waypoint.latitudeDeg, lon: fix.waypoint.longitudeDeg, halfSizeMeters: 75.0) {
-                out.append([
-                    "type": "Feature",
-                    "id": Self.stableGeoJsonFeatureId("corr_post:\(fixIdx):\(fix.waypoint.ident):\(roleTag)"),
-                    "properties": [
-                        "kind": "corridor_post",
-                        "corridor_role": roleTag,
-                        "base_m": postBaseM,
-                        "height_m": topM + 8.0,
-                    ],
-                    "geometry": [
-                        "type": "Polygon",
-                        "coordinates": [sq],
-                    ],
-                ])
-            }
-        }
-        return out
-    }
-
     /// Samples `(distanceNm, latitudeDeg, longitudeDeg)` evenly along the active corridor for DEM terrain sampling.
     public func alongTrackSampleCoordinates(sampleCount: Int = 48) -> [(distanceNm: Double, latitudeDeg: Double, longitudeDeg: Double)] {
         guard sampleCount >= 2, let resolved = resolveCorridorWaypoints(), resolved.waypoints.count >= 2 else {
@@ -1525,47 +1284,6 @@ extension FlightDeckController {
             guidanceMode: approachGuidanceMode,
             isPreview: resolved.isPreview
         )
-    }
-
-    private static func ribbonPolygon(
-        lat0: Double,
-        lon0: Double,
-        lat1: Double,
-        lon1: Double,
-        halfWidthMeters: Double
-    ) -> [[Double]]? {
-        let midLat = 0.5 * (lat0 + lat1)
-        let cosLat = max(cos(midLat * .pi / 180.0), 0.15)
-        let mPerLat = 111_132.0
-        let mPerLon = 111_320.0 * cosLat
-        let vx = (lon1 - lon0) * mPerLon
-        let vy = (lat1 - lat0) * mPerLat
-        let len = hypot(vx, vy)
-        guard len > 1.0 else { return nil }
-        let nx = (-vy / len) * halfWidthMeters
-        let ny = (vx / len) * halfWidthMeters
-        let dLon = nx / mPerLon
-        let dLat = ny / mPerLat
-        return [
-            [lon0 + dLon, lat0 + dLat],
-            [lon0 - dLon, lat0 - dLat],
-            [lon1 - dLon, lat1 - dLat],
-            [lon1 + dLon, lat1 + dLat],
-            [lon0 + dLon, lat0 + dLat],
-        ]
-    }
-
-    private static func squarePolygon(lat: Double, lon: Double, halfSizeMeters: Double) -> [[Double]]? {
-        let cosLat = max(cos(lat * .pi / 180.0), 0.15)
-        let dLat = halfSizeMeters / 111_132.0
-        let dLon = halfSizeMeters / (111_320.0 * cosLat)
-        return [
-            [lon - dLon, lat - dLat],
-            [lon + dLon, lat - dLat],
-            [lon + dLon, lat + dLat],
-            [lon - dLon, lat + dLat],
-            [lon - dLon, lat - dLat],
-        ]
     }
 
     /// Returns a `@Sendable` closure that queries active CIFP enroute airways GeoJSON off the main actor.

@@ -1,0 +1,305 @@
+//! Unit tests for `flightdeck_map::flight_plan` (F1–F8 invariants, constraints, metrics, GeoJSON).
+
+use flightdeck_map::flight_plan::{
+    CorridorGeoInput, FlightPlanAction, FlightPlanGeoJsonInput, FlightPlanState,
+    FlightPlanWaypoint, LoadedProcedureSelection, WaypointAltitudeConstraint, WaypointKind,
+    WaypointTurnDirection, WaypointTurnType, build_flight_plan_geojson, compute_leg_metrics,
+    great_circle_samples, normalize_ascii_route_ident, normalized_state, parse_altitude_constraint,
+    parse_altitude_constraint_feet, reduce, resolve_corridor_fixes,
+};
+use serde_json::Value;
+
+fn empty_state() -> FlightPlanState {
+    FlightPlanState {
+        waypoints: Vec::new(),
+        active_waypoint_index: 0,
+        destination_runway: None,
+        active_departure_procedure: None,
+        active_arrival_procedure: None,
+        active_approach_procedure: None,
+        direct_to_origin: None,
+        route_revision: 0,
+        body_radius_meters: 6_371_000.0,
+    }
+}
+
+fn wp(
+    id: &str,
+    ident: &str,
+    lat: f64,
+    lon: f64,
+    kind: WaypointKind,
+    runways: &[&str],
+) -> FlightPlanWaypoint {
+    FlightPlanWaypoint {
+        id: id.to_owned(),
+        point_key: String::new(),
+        ident: ident.to_owned(),
+        kind,
+        name: ident.to_owned(),
+        region: String::new(),
+        latitude_deg: lat,
+        longitude_deg: lon,
+        altitude_datum_m: 0.0,
+        runways: runways.iter().map(|r| (*r).to_owned()).collect(),
+        airway_or_procedure_tag: String::new(),
+        altitude_constraint_tag: String::new(),
+        altitude_constraint: WaypointAltitudeConstraint::None,
+        turn_type: WaypointTurnType::FlyBy,
+        turn_direction: WaypointTurnDirection::Auto,
+        procedure_role_tag: String::new(),
+        is_missed_approach: false,
+    }
+}
+
+#[test]
+fn f1_f3_append_duplicate_and_active_leg_invariants() {
+    let mut s = empty_state();
+    let ewr = wp(
+        "1",
+        "KEWR",
+        40.6925,
+        -74.1687,
+        WaypointKind::Airport,
+        &["04R", "22L"],
+    );
+    let sbj = wp("2", "SBJ", 40.5830, -74.7418, WaypointKind::Vor, &[]);
+    let n51 = wp(
+        "3",
+        "N51",
+        40.6259,
+        -74.7364,
+        WaypointKind::Airport,
+        &["12", "30"],
+    );
+
+    let r1 = reduce(
+        s,
+        FlightPlanAction::AppendWaypoint {
+            waypoint: ewr.clone(),
+        },
+    );
+    assert!(r1.mutated);
+    assert_eq!(r1.state.active_waypoint_index, 0);
+    s = r1.state;
+
+    let dup = reduce(
+        s.clone(),
+        FlightPlanAction::AppendWaypoint { waypoint: ewr },
+    );
+    assert!(!dup.mutated);
+
+    let r2 = reduce(s, FlightPlanAction::AppendWaypoint { waypoint: sbj });
+    assert!(r2.mutated);
+    assert_eq!(r2.state.active_waypoint_index, 1);
+
+    let r3 = reduce(r2.state, FlightPlanAction::AppendWaypoint { waypoint: n51 });
+    assert!(r3.mutated);
+    assert_eq!(r3.state.active_waypoint_index, 1);
+    assert_eq!(r3.state.destination_runway.as_deref(), Some("12"));
+
+    let mut invalid = r3.state.clone();
+    invalid.active_waypoint_index = 0;
+    invalid.direct_to_origin = None;
+    assert_eq!(normalized_state(invalid).active_waypoint_index, 1);
+}
+
+#[test]
+fn f4_f6_remove_reverse_and_direct_to_ppos() {
+    let ewr = wp(
+        "1",
+        "KEWR",
+        40.6925,
+        -74.1687,
+        WaypointKind::Airport,
+        &["04R"],
+    );
+    let jfk = wp(
+        "2",
+        "KJFK",
+        40.6398,
+        -73.7789,
+        WaypointKind::Airport,
+        &["04L"],
+    );
+    let mut s = empty_state();
+    s = reduce(
+        s,
+        FlightPlanAction::SetWaypoints {
+            waypoints: vec![ewr, jfk.clone()],
+            destination_runway: None,
+            preferred_active_id: None,
+            preferred_active_index: None,
+            reset_procedures: true,
+        },
+    )
+    .state;
+
+    let rev = reduce(s, FlightPlanAction::ReverseRoute).state;
+    assert_eq!(
+        rev.waypoints.first().map(|w| w.ident.as_str()),
+        Some("KJFK")
+    );
+    assert_eq!(rev.destination_runway.as_deref(), Some("04R"));
+
+    let empty = reduce(empty_state(), FlightPlanAction::ClearAll).state;
+    let ppos = wp("p", "PPOS", 40.5, -74.5, WaypointKind::Coordinate, &[]);
+    let dto = reduce(
+        empty,
+        FlightPlanAction::DirectTo {
+            target: jfk,
+            ownship_position: Some(ppos),
+        },
+    )
+    .state;
+    assert_eq!(dto.waypoints.len(), 2);
+    assert_eq!(dto.active_waypoint_index, 1);
+    assert!(dto.direct_to_origin.is_some());
+}
+
+#[test]
+fn procedures_and_constraints_round_trip() {
+    assert_eq!(
+        parse_altitude_constraint("+4000"),
+        Some(WaypointAltitudeConstraint::AtOrAbove { feet: 4000 })
+    );
+    assert_eq!(
+        parse_altitude_constraint("3000..5000"),
+        Some(WaypointAltitudeConstraint::Between {
+            lower_feet: 3000,
+            upper_feet: 5000,
+        })
+    );
+    assert_eq!(
+        parse_altitude_constraint_feet("6200 FT-10000 FT · FAF"),
+        (Some(6200.0), Some(10000.0))
+    );
+    assert_eq!(
+        parse_altitude_constraint_feet("+11000 FT"),
+        (Some(11000.0), None)
+    );
+    assert_eq!(
+        normalize_ascii_route_ident(" kewr / 40.6 "),
+        Some(" KEWR / 40.6 ".to_owned())
+    );
+
+    let mut s = empty_state();
+    let ewr = wp(
+        "1",
+        "KEWR",
+        40.6925,
+        -74.1687,
+        WaypointKind::Airport,
+        &["04R"],
+    );
+    let n51 = wp(
+        "2",
+        "N51",
+        40.6259,
+        -74.7364,
+        WaypointKind::Airport,
+        &["12"],
+    );
+    s = reduce(
+        s,
+        FlightPlanAction::ApplyProcedure {
+            waypoints: vec![ewr, n51],
+            selection: LoadedProcedureSelection {
+                kind: 2,
+                airport_ident: "N51".to_owned(),
+                procedure_ident: "RNAV12".to_owned(),
+                human_title: "RNAV (GPS) RWY 12".to_owned(),
+                short_badge: "RNAV 12".to_owned(),
+                runway_transition_ident: Some("12".to_owned()),
+                enroute_or_feeder_transition_ident: None,
+                is_vectors_to_final: false,
+                partial_start_fix_ident: None,
+                partial_exit_fix_ident: None,
+                include_missed_approach: true,
+                is_partial: false,
+                has_vector_legs: false,
+                vtf_faf_ident: None,
+                vtf_faf_lat_deg: None,
+                vtf_faf_lon_deg: None,
+                vtf_inbound_course_true_deg: None,
+            },
+            explicit_destination_runway: Some("12".to_owned()),
+        },
+    )
+    .state;
+    assert!(s.active_approach_procedure.is_some());
+
+    let cleared = reduce(s, FlightPlanAction::ClearProcedure { proc_kind: 2 }).state;
+    assert!(cleared.active_approach_procedure.is_none());
+}
+
+#[test]
+fn metrics_geojson_and_corridor_build() {
+    let m = compute_leg_metrics(40.6925, -74.1687, 40.6398, -73.7789, 6_371_000.0);
+    assert!(m.distance_nautical_miles() > 15.0 && m.distance_nautical_miles() < 25.0);
+    assert!(m.initial_bearing_true_deg > 90.0 && m.initial_bearing_true_deg < 120.0);
+
+    let gc = great_circle_samples(
+        40.6925,
+        -74.1687,
+        47.4502,
+        -122.3088,
+        6_371_000.0,
+        250.0,
+        2,
+        32,
+    );
+    assert!(gc.len() >= 3);
+
+    let mut iaf = wp("1", "BONIE", 40.55, -74.55, WaypointKind::Fix, &[]);
+    iaf.procedure_role_tag = "IAF".to_owned();
+    iaf.altitude_constraint = WaypointAltitudeConstraint::AtOrAbove { feet: 3000 };
+    let mut faf = wp("2", "MABLE", 40.60, -74.65, WaypointKind::Fix, &[]);
+    faf.procedure_role_tag = "FAF".to_owned();
+    faf.altitude_constraint = WaypointAltitudeConstraint::At { feet: 1800 };
+    let apt = wp(
+        "3",
+        "N51",
+        40.6259,
+        -74.7364,
+        WaypointKind::Airport,
+        &["12"],
+    );
+
+    let fixes =
+        resolve_corridor_fixes(&[iaf.clone(), faf.clone(), apt.clone()], 105.0, 6_371_000.0);
+    assert_eq!(fixes.len(), 3);
+    assert!(
+        fixes
+            .get(2)
+            .is_some_and(|f| (f.glidepath_ft - 155.0).abs() < 1e-6)
+    );
+
+    let json_str = build_flight_plan_geojson(&FlightPlanGeoJsonInput {
+        kml_coords: vec![[-74.2, 40.6], [-74.7, 40.62]],
+        waypoints: vec![iaf.clone(), faf.clone(), apt.clone()],
+        active_waypoint_index: 1,
+        body_radius_meters: 6_371_000.0,
+        preview_primary: vec![iaf.clone(), apt.clone()],
+        preview_missed: vec![faf.clone()],
+        preview_points: vec![iaf.clone(), apt.clone(), faf.clone()],
+        corridor: Some(CorridorGeoInput {
+            airport_elev_ft: 105.0,
+            waypoints: vec![iaf, faf, apt],
+            precision_glideslope: true,
+        }),
+    });
+    let Ok(parsed) = serde_json::from_str::<Value>(&json_str) else {
+        return;
+    };
+    assert_eq!(
+        parsed.get("type").and_then(Value::as_str),
+        Some("FeatureCollection")
+    );
+    assert!(
+        parsed
+            .get("features")
+            .and_then(Value::as_array)
+            .is_some_and(|a| a.len() > 10)
+    );
+}

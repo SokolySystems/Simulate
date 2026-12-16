@@ -3,6 +3,7 @@
 
 pub mod airac;
 pub mod airspace;
+pub mod flight_plan;
 pub mod navdata;
 pub mod route_editor;
 pub mod terrain;
