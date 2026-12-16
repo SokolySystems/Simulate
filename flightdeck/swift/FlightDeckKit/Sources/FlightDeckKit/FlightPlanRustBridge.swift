@@ -208,7 +208,7 @@ public enum FlightPlanRustBridge {
 
     // MARK: - Wire DTOs
 
-    private enum WireConstraint: Codable {
+    enum WireConstraint: Codable {
         case none
         case at(feet: Int)
         case atOrAbove(feet: Int)
@@ -338,7 +338,7 @@ public enum FlightPlanRustBridge {
         }
     }
 
-    private struct WireWaypoint: Codable {
+    struct WireWaypoint: Codable {
         let id: String
         let pointKey: String
         let ident: String

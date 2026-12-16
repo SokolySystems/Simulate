@@ -693,6 +693,50 @@ FlightDeckByteBuffer flightdeck_flight_plan_reduce_json(
 FlightDeckByteBuffer flightdeck_flight_plan_normalize_json(const char *state_json);
 FlightDeckByteBuffer flightdeck_flight_plan_geojson(const char *input_json);
 
+typedef struct FlightDeckCifpDb FlightDeckCifpDb;
+
+FlightDeckCifpDb *flightdeck_cifp_open_file(const char *path_utf8);
+FlightDeckCifpDb *flightdeck_cifp_open_bytes(const uint8_t *data_ptr, size_t data_len);
+void flightdeck_cifp_free(FlightDeckCifpDb *handle);
+FlightDeckByteBuffer flightdeck_cifp_metadata_json(const FlightDeckCifpDb *handle);
+FlightDeckByteBuffer flightdeck_cifp_lookup_airway_json(
+    const FlightDeckCifpDb *handle,
+    const char *route_ident
+);
+FlightDeckByteBuffer flightdeck_cifp_expand_airway_json(
+    const FlightDeckCifpDb *handle,
+    const char *route_ident,
+    const char *entry_ident,
+    const char *exit_ident,
+    bool include_entry
+);
+FlightDeckByteBuffer flightdeck_cifp_airways_geojson(
+    const FlightDeckCifpDb *handle,
+    double min_lat,
+    double min_lon,
+    double max_lat,
+    double max_lon,
+    bool include_low,
+    bool include_high
+);
+FlightDeckByteBuffer flightdeck_cifp_procedures_json(
+    const FlightDeckCifpDb *handle,
+    const char *airport_code,
+    bool has_kind_filter,
+    uint8_t kind_code
+);
+FlightDeckByteBuffer flightdeck_cifp_transition_legs_json(
+    const FlightDeckCifpDb *handle,
+    size_t first_leg_index,
+    size_t leg_count
+);
+FlightDeckByteBuffer flightdeck_cifp_assemble_procedure_json(
+    const FlightDeckCifpDb *handle,
+    const char *request_json
+);
+FlightDeckByteBuffer flightdeck_cifp_tokenize_route_json(const char *tokens_json);
+FlightDeckByteBuffer flightdeck_cifp_splice_procedure_json(const char *request_json);
+
 #ifdef __cplusplus
 }
 #endif

@@ -327,26 +327,8 @@ extension FlightDeckController {
         onto existing: [FlightPlanWaypoint]
     ) -> (updated: [FlightPlanWaypoint], unresolved: [String], expandedNote: String?) {
         // Normalize and split dot-chained airway expressions (`SBJ.V3.MXE` -> `["SBJ", "V3", "MXE"]`) while
-        // keeping decimal coordinates (`40.58/-74.70` or `38.85N/77.04W`) intact.
-        var flatTokens: [String] = []
-        for raw in rawTokens {
-            guard let norm = RouteAsciiInput.normalized(raw)?.trimmingCharacters(in: .whitespaces),
-                  !norm.isEmpty else {
-                continue
-            }
-            for word in RouteAsciiInput.words(from: norm) {
-                if !word.contains("/"),
-                   word.contains("."),
-                   RouteAsciiInput.parseCoordinate(word) == nil {
-                    let dotParts = word.split(separator: ".").map(String.init).filter { !$0.isEmpty && $0 != "DCT" }
-                    if dotParts.count >= 3 {
-                        flatTokens.append(contentsOf: dotParts)
-                        continue
-                    }
-                }
-                flatTokens.append(word)
-            }
-        }
+        // keeping decimal coordinates (`40.58/-74.70` or `38.85N/77.04W`) intact via Rust.
+        let flatTokens = CifpRustBridge.tokenizeRouteTokens(rawTokens)
 
         var updated = existing
         var unresolved: [String] = []
@@ -486,135 +468,24 @@ extension FlightDeckController {
         let rawLegs = assembled.waypoints
         guard !rawLegs.isEmpty else { return 0 }
 
-        var current = flightPlanWaypoints
-        var explicitRwy: String?
-
-        switch procedure.kind {
-        case .sid:
-            current.removeAll { $0.airwayOrProcedureTag.hasPrefix("SID ") }
-            let insertAt: Int
-            if let depIdx = current.firstIndex(where: { $0.kind == .airport }) {
-                insertAt = depIdx + 1
-            } else {
-                if let aptPt = resolveSingleWaypointToken(procedure.airportIdent, near: nil) {
-                    current.insert(aptPt, at: 0)
-                    insertAt = 1
-                } else {
-                    insertAt = 0
-                }
-            }
-            var toInsert = rawLegs
-            if insertAt > 0, current[insertAt - 1].ident == toInsert.first?.ident {
-                toInsert.removeFirst()
-            }
-            if insertAt < current.count, current[insertAt].ident == toInsert.last?.ident {
-                current[insertAt].airwayOrProcedureTag = procedure.shortBadge
-                if current[insertAt].altitudeConstraintTag.isEmpty, let lastTag = toInsert.last?.altitudeConstraintTag {
-                    current[insertAt].altitudeConstraintTag = lastTag
-                }
-                if current[insertAt].altitudeConstraint == .none, let lastAlt = toInsert.last?.altitudeConstraint {
-                    current[insertAt].altitudeConstraint = lastAlt
-                }
-                toInsert.removeLast()
-            }
-            current.insert(contentsOf: toInsert, at: insertAt)
-
-        case .star:
-            current.removeAll { $0.airwayOrProcedureTag.hasPrefix("STAR ") }
-            let insertAt: Int
-            if let firstIap = current.firstIndex(where: {
-                !$0.airwayOrProcedureTag.isEmpty
-                    && !$0.airwayOrProcedureTag.hasPrefix("SID ")
-                    && !$0.airwayOrProcedureTag.hasPrefix("STAR ")
-                    && $0.pointKey.hasPrefix("cifp:")
-            }) {
-                insertAt = firstIap
-            } else if let destIdx = current.lastIndex(where: { $0.kind == .airport }), destIdx > 0 {
-                insertAt = destIdx
-            } else {
-                insertAt = current.count
-            }
-            var toInsert = rawLegs
-            if insertAt > 0, current[insertAt - 1].ident == toInsert.first?.ident {
-                current[insertAt - 1].airwayOrProcedureTag = procedure.shortBadge
-                toInsert.removeFirst()
-            }
-            if insertAt < current.count, current[insertAt].ident == toInsert.last?.ident {
-                toInsert.removeLast()
-            }
-            current.insert(contentsOf: toInsert, at: insertAt)
-
-        case .approach:
-            current.removeAll {
-                $0.isMissedApproach || (
-                    $0.pointKey.hasPrefix("cifp:")
-                        && !$0.airwayOrProcedureTag.hasPrefix("SID ")
-                        && !$0.airwayOrProcedureTag.hasPrefix("STAR ")
-                )
-            }
-            let destIdx: Int
-            if let existingDest = current.lastIndex(where: {
+        var aptFallback: FlightPlanWaypoint?
+        if procedure.kind == .sid && !flightPlanWaypoints.contains(where: { $0.kind == .airport }) {
+            aptFallback = resolveSingleWaypointToken(procedure.airportIdent, near: nil)
+        } else if procedure.kind == .approach
+            && !flightPlanWaypoints.contains(where: {
                 $0.kind == .airport && ($0.ident == procedure.airportIdent || "K" + $0.ident == procedure.airportIdent)
             }) {
-                destIdx = existingDest
-            } else if let aptPt = resolveSingleWaypointToken(procedure.airportIdent, near: current.last) {
-                current.append(aptPt)
-                destIdx = current.count - 1
-            } else {
-                destIdx = current.count
-            }
-
-            let primaryLegs = rawLegs.filter { !$0.isMissedApproach }
-            let missedLegs = rawLegs.filter { $0.isMissedApproach }
-
-            // Longest common suffix deduplication (up to 4 fixes) so enroute fixes matching feeder/IAF legs merge cleanly.
-            let maxOverlap = min(4, min(destIdx, primaryLegs.count))
-            var overlapCount = 0
-            if maxOverlap > 0 {
-                for k in stride(from: maxOverlap, through: 1, by: -1) {
-                    let tailIdents = current[(destIdx - k)..<destIdx].map(\.ident)
-                    let headIdents = primaryLegs[0..<k].map(\.ident)
-                    if tailIdents == headIdents {
-                        overlapCount = k
-                        break
-                    }
-                }
-            }
-            for i in 0..<overlapCount {
-                let targetIdx = destIdx - overlapCount + i
-                let src = primaryLegs[i]
-                if !src.altitudeConstraintTag.isEmpty {
-                    if current[targetIdx].altitudeConstraintTag.isEmpty {
-                        current[targetIdx].altitudeConstraintTag = src.altitudeConstraintTag
-                    } else if !current[targetIdx].altitudeConstraintTag.contains(src.altitudeConstraintTag) {
-                        current[targetIdx].altitudeConstraintTag += " · \(src.altitudeConstraintTag)"
-                    }
-                }
-                if current[targetIdx].altitudeConstraint == .none {
-                    current[targetIdx].altitudeConstraint = src.altitudeConstraint
-                }
-                if !src.procedureRoleTag.isEmpty {
-                    current[targetIdx].procedureRoleTag = src.procedureRoleTag
-                }
-                current[targetIdx].airwayOrProcedureTag = procedure.shortBadge
-            }
-
-            let toInsert = Array(primaryLegs.dropFirst(overlapCount))
-            current.insert(contentsOf: toInsert, at: destIdx)
-            let updatedDestIdx = destIdx + toInsert.count
-            if !missedLegs.isEmpty {
-                let missedInsertAt = min(updatedDestIdx + 1, current.count)
-                current.insert(contentsOf: missedLegs, at: missedInsertAt)
-            }
-
-            if let rwyHint = procedure.associatedRunwayDesignator,
-               let destApt = current.last(where: { $0.kind == .airport && !$0.runways.isEmpty }) {
-                let strippedHint = rwyHint.hasPrefix("0") ? String(rwyHint.dropFirst()) : rwyHint
-                if let exact = destApt.runways.first(where: { $0 == rwyHint || $0 == strippedHint }) {
-                    explicitRwy = exact
-                }
-            }
+            aptFallback = resolveSingleWaypointToken(procedure.airportIdent, near: flightPlanWaypoints.last)
         }
+
+        let spliced = CifpRustBridge.spliceProcedureWaypoints(
+            currentWaypoints: flightPlanWaypoints,
+            procedure: procedure,
+            rawLegs: rawLegs,
+            airportWaypoint: aptFallback
+        )
+        let current = spliced.waypoints
+        let explicitRwy = spliced.explicitRunway
 
         let selection = LoadedProcedureSelection(
             kind: procedure.kind,
