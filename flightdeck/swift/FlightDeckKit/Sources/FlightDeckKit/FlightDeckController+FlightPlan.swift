@@ -58,6 +58,25 @@ extension FlightDeckController {
                 displacedBM: (seg["disp_b_m"] as? Double) ?? 0.0
             )
         }
+        let rawFreqs = (obj["frequencies"] as? [[String: Any]]) ?? []
+        let frequencies: [CommFrequencyItem] = rawFreqs.compactMap { row in
+            guard let role = row["role"] as? String,
+                  let label = row["label"] as? String,
+                  let mhz = row["freq_mhz"] as? String else {
+                return nil
+            }
+            let khz = (row["freq_khz"] as? Int) ?? (row["freq_khz"] as? NSNumber)?.intValue ?? 0
+            return CommFrequencyItem(
+                role: role,
+                label: label,
+                freqMhz: mhz,
+                freqKhz: khz,
+                callsign: (row["callsign"] as? String) ?? "",
+                sector: (row["sector"] as? String) ?? "",
+                hours: (row["hours"] as? String) ?? "",
+                remark: (row["remark"] as? String) ?? ""
+            )
+        }
         return ResolvedAirport(
             code: primary,
             name: name,
@@ -68,7 +87,8 @@ extension FlightDeckController {
             towered: towered,
             longestRunwayM: longest,
             runways: runways,
-            runwaySegments: runwaySegments
+            runwaySegments: runwaySegments,
+            frequencies: frequencies
         )
     }
 
@@ -108,10 +128,11 @@ extension FlightDeckController {
         return db.isLoaded ? db : nil
     }
 
-    /// Searches airports, VOR/VORTAC/NDB navaids, RNAV/VFR fixes, `LAT/LON` coordinates, or planetary sites.
+    /// Searches airports, VOR/VORTAC/NDB navaids, RNAV/VFR fixes, multi-format `LAT/LON`, PBD, or planetary sites.
     public func searchNavigationPoints(
         _ query: String,
         near reference: FlightPlanWaypoint? = nil,
+        viewportBbox: (minLat: Double, minLon: Double, maxLat: Double, maxLon: Double)? = nil,
         limit: Int = 24
     ) -> [NavigationPoint] {
         let refLat = reference?.latitudeDeg ?? flightPlanWaypoints.last?.latitudeDeg ?? latestFrame?.ownship.latitudeDeg
@@ -126,7 +147,8 @@ extension FlightDeckController {
                query: normalized,
                nearLatDeg: refLat,
                nearLonDeg: refLon,
-               limit: max(limit, 12)
+               viewportBbox: viewportBbox,
+               limit: max(limit, 24)
            ) {
             var merged: [NavigationPoint] = []
             var seenKeys = Set<String>()
@@ -167,7 +189,8 @@ extension FlightDeckController {
                 query: normalized,
                 nearLatDeg: refLat,
                 nearLonDeg: refLon,
-                radiusMeters: bodyParameters.renderRadiusMeters
+                radiusMeters: bodyParameters.renderRadiusMeters,
+                viewportBbox: viewportBbox
             )
             return Array(ranked.prefix(max(limit, 1)))
         }
@@ -1618,6 +1641,19 @@ extension FlightDeckController {
             sourceMode = .connextLiveTcp
             gcsState.lastCommandNote = "Sokoly / Connext TCP link target \(connextHost):\(connextPort)"
         }
+    }
+
+    /// Fetches the along-track Profile weather/terrain/airspace/wind slice from Rust `airmass`.
+    public func corridorProfileSlice(cruiseAltitudeFt: Int = 6_500) -> CorridorProfileSlice {
+        let nowUtcS = Int64((dataPackStore.referenceUtcOverride ?? Date()).timeIntervalSince1970)
+        let buf = sessionHandle.withSession { session in
+            flightdeck_profile_slice_json(session, Int32(cruiseAltitudeFt), nowUtcS)
+        }
+        guard let buf else { return CorridorProfileSlice() }
+        defer { flightdeck_byte_buffer_free(buf) }
+        guard let ptr = buf.ptr, buf.len > 2 else { return CorridorProfileSlice() }
+        let data = Data(bytes: ptr, count: buf.len)
+        return (try? JSONDecoder().decode(CorridorProfileSlice.self, from: data)) ?? CorridorProfileSlice()
     }
 
     /// Executes a `Sokoly-App` GCS guidance command when `gcsState.canActuate` holds.

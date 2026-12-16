@@ -1,7 +1,7 @@
 import SwiftUI
 import FlightDeckKit
 
-/// Active map long-press ("Hold on Map") touch-planning state (`ForeFlight` Add-to-Route popover parity).
+/// Active map long-press ("Hold on Map") Location Inspector & touch-planning state.
 struct MapHoldSelection: Identifiable, Equatable {
     let id = UUID()
     var screenPoint: CGPoint
@@ -10,24 +10,30 @@ struct MapHoldSelection: Identifiable, Equatable {
     var groundElevationMeters: Double
     var heldPoint: NavigationPoint
     var candidates: [NearbyNavigationCandidate]
+    var airspaces: [InspectedAirspace] = []
+    var activeHazards: [BriefingAttentionItem] = []
 }
 
-/// Non-occluding ForeFlight-style Touch-Planning overlay displayed when the pilot presses and holds anywhere on the map:
-/// 1. Draws a crisp `#00FFFF` aviation target crosshair (`⊕`) at the exact held map point.
-/// 2. Displays a floating dark-cockpit card beside (never over) the crosshair with:
-///    - Exact held `LAT/LON` (`DD°MM.MM'` + decimal), ground elevation, and bearing/distance from ownship
-///    - Instant `+ Route` (optimal-leg insert), `Ð Direct`, `Save Wpt` (persistent User Waypoint), and `ⓘ Details`
-///    - Categorized nearby `Airports`, `Nav` (`VOR/VORTAC/NDB`), and `Waypoints` (`Fix/VFR/User/Site`) sorted by distance
+/// Non-occluding Location Inspector displayed when the pilot holds anywhere on the map or focuses a search coordinate:
+/// 1. Draws a crisp `#00FFFF` aviation target crosshair (`⊕`) at the held map point.
+/// 2. Displays a floating Liquid Glass card beside the crosshair with:
+///    - Coordinates, elevation, bearing/distance, `+ Route`, `Ð Direct`, `Save Wpt`, `3D`, and `ⓘ Details`
+///    - Active TFR / Briefing Hazards when present
+///    - **Airspace at Point** (low-to-high with controlling agency & primary VHF freq; blankets collapsed)
+///    - Categorized Nearby (`All | Airports | Nav | Waypoints`)
 struct PadMapHoldOverlay: View {
     @Bindable var controller: FlightDeckController
     let selection: MapHoldSelection
     let viewportSize: CGSize
     let onDismiss: () -> Void
     let onInspectDetails: (NavigationPoint) -> Void
+    var onInspectAirspace: (InspectedAirspace) -> Void = { _ in }
+    var onFocus3D: (Double, Double) -> Void = { _, _ in }
     let onBanner: (String) -> Void
 
     @State private var selectedCategory: NearbyNavigationCategory = .all
     @State private var isSavingUserWaypoint: Bool = false
+    @State private var showBlanketAirspaces: Bool = false
     @State private var customIdentDraft: String = ""
     @State private var customNameDraft: String = ""
     @State private var saveErrorText: String?
@@ -199,9 +205,9 @@ struct PadMapHoldOverlay: View {
                     onBanner("Appended \(selection.heldPoint.identifier) to route")
                     onDismiss()
                 } label: {
-                    Label("Add to Route", systemImage: "plus")
+                    Label("+ Route", systemImage: "plus")
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 6)
                         .background(PadFplPalette.plannedRoute.opacity(0.18), in: Capsule())
                         .foregroundStyle(PadFplPalette.plannedRoute)
@@ -215,7 +221,7 @@ struct PadMapHoldOverlay: View {
                 } label: {
                     Text("Ð Direct")
                         .font(.system(size: 11, weight: .heavy, design: .monospaced))
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 6)
                         .background(PadFplPalette.activeLeg.opacity(0.18), in: Capsule())
                         .foregroundStyle(PadFplPalette.activeLeg)
@@ -233,12 +239,27 @@ struct PadMapHoldOverlay: View {
                     }
                 } label: {
                     let tint = isSavingUserWaypoint ? PadFplPalette.confirmed : PadFplPalette.waypoint
-                    Label("Save Wpt", systemImage: "mappin.and.ellipse")
+                    Label("Save", systemImage: "mappin.and.ellipse")
                         .font(.system(size: 10.5, weight: .bold))
-                        .padding(.horizontal, 9)
+                        .padding(.horizontal, 8)
                         .padding(.vertical, 6)
                         .background(tint.opacity(0.16), in: Capsule())
                         .foregroundStyle(tint)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    let lat = selection.latitudeDeg
+                    let lon = selection.longitudeDeg
+                    onDismiss()
+                    onFocus3D(lat, lon)
+                } label: {
+                    Text("3D")
+                        .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(PadFplPalette.surfaceWell, in: Capsule())
+                        .foregroundStyle(.primary)
                 }
                 .buttonStyle(.plain)
 
@@ -381,36 +402,159 @@ struct PadMapHoldOverlay: View {
     @ViewBuilder
     private var nearbyCandidatesList: some View {
         let list = filteredCandidates
-        if list.isEmpty {
-            Text("No charted \(selectedCategory == .all ? "items" : selectedCategory.rawValue.lowercased()) within range — use Add to Route above to add exact coordinate.")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .padding(.vertical, 8)
-        } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 6) {
-                    if selectedCategory == .all {
-                        // ForeFlight Touch-Planning section order: `Airports` -> `Nav` -> `Waypoints` (sorted by distance in each).
-                        ForEach([NearbyNavigationCategory.airports, .navaids, .waypoints]) { sectionCat in
-                            let group = selection.candidates.filter { $0.category == sectionCat }
-                            if !group.isEmpty {
-                                Text(sectionCat.rawValue.uppercased())
-                                    .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.top, 2)
-                                ForEach(group.prefix(sectionCat == .waypoints ? 6 : 5)) { cand in
-                                    nearbyRow(cand)
-                                }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 6) {
+                if !selection.activeHazards.isEmpty {
+                    hazardsSection
+                }
+                if !selection.airspaces.isEmpty {
+                    airspacesSection
+                }
+                if list.isEmpty {
+                    Text("No charted \(selectedCategory == .all ? "items" : selectedCategory.rawValue.lowercased()) within range — use + Route above to add exact coordinate.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 8)
+                } else if selectedCategory == .all {
+                    ForEach([NearbyNavigationCategory.airports, .navaids, .waypoints]) { sectionCat in
+                        let group = selection.candidates.filter { $0.category == sectionCat }
+                        if !group.isEmpty {
+                            Text(sectionCat.rawValue.uppercased())
+                                .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .padding(.top, 2)
+                            ForEach(group.prefix(sectionCat == .waypoints ? 6 : 5)) { cand in
+                                nearbyRow(cand)
                             }
                         }
-                    } else {
-                        ForEach(list) { cand in
-                            nearbyRow(cand)
-                        }
+                    }
+                } else {
+                    ForEach(list) { cand in
+                        nearbyRow(cand)
                     }
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var hazardsSection: some View {
+        Text("ACTIVE HAZARDS / TFR")
+            .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+            .foregroundStyle(Color.orange)
+            .padding(.top, 2)
+
+        ForEach(selection.activeHazards.prefix(3)) { item in
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(item.severity == .warning ? Color.red : Color.orange)
+                    Text(item.title)
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if let alt = item.altitudeLabel, !alt.isEmpty {
+                        Text(alt)
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Color.orange)
+                    }
+                }
+                Text(item.summary)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+    }
+
+    @ViewBuilder
+    private var airspacesSection: some View {
+        let primary = selection.airspaces.filter { !$0.isEnrouteBlanket }
+        let blankets = selection.airspaces.filter { $0.isEnrouteBlanket }
+
+        Text("AIRSPACE AT POINT")
+            .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .padding(.top, 4)
+
+        ForEach(primary) { air in
+            airspaceRow(air)
+        }
+
+        if !blankets.isEmpty {
+            DisclosureGroup(
+                isExpanded: $showBlanketAirspaces,
+                content: {
+                    VStack(spacing: 5) {
+                        ForEach(blankets) { air in
+                            airspaceRow(air)
+                        }
+                    }
+                    .padding(.top, 4)
+                },
+                label: {
+                    Text("Enroute / Blanket Airspace (\(blankets.count))")
+                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+            )
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(PadFplPalette.surfaceWell.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+    }
+
+    private func airspaceRow(_ air: InspectedAirspace) -> some View {
+        Button {
+            onInspectAirspace(air)
+        } label: {
+            HStack(spacing: 8) {
+                Text(air.classCode)
+                    .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                    .frame(minWidth: 26)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 3)
+                    .background(PadFplPalette.plannedRoute.opacity(0.18), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .foregroundStyle(PadFplPalette.plannedRoute)
+
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text(air.name)
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    let agencyPart = air.agency.isEmpty ? air.altitudeSummary : "\(air.altitudeSummary) · \(air.agency)"
+                    Text(agencyPart)
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                if let freqLabel = air.primaryFrequencyLabel {
+                    Text(freqLabel)
+                        .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2.5)
+                        .background(PadFplPalette.activeLeg.opacity(0.16), in: Capsule())
+                        .foregroundStyle(PadFplPalette.activeLeg)
+                }
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(PadFplPalette.surfaceWell, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func nearbyRow(_ cand: NearbyNavigationCandidate) -> some View {

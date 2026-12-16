@@ -304,6 +304,99 @@ pub unsafe extern "C" fn flightdeck_session_search_nav_points_json(
     FlightDeckByteBuffer::from_vec(json.into_bytes())
 }
 
+/// Searches loaded nav points with active map viewport bias, multi-format coords, PBD, and names.
+///
+/// # Safety
+///
+/// `session` must be `NULL` or valid; if `query_len > 0`, `query_utf8` must reference valid UTF-8.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn flightdeck_session_search_nav_points_viewport_json(
+    session: *const FlightDeckSession,
+    query_utf8: *const u8,
+    query_len: usize,
+    has_near: bool,
+    near_lat_deg: f64,
+    near_lon_deg: f64,
+    has_viewport: bool,
+    min_lat_deg: f64,
+    min_lon_deg: f64,
+    max_lat_deg: f64,
+    max_lon_deg: f64,
+    limit: u32,
+    now_utc_s: f64,
+) -> FlightDeckByteBuffer {
+    let Some(sess) = (unsafe { session.as_ref() }) else {
+        return FlightDeckByteBuffer::empty();
+    };
+    let query = unsafe { read_utf8_arg(query_utf8, query_len) };
+    let near = has_near.then_some((near_lat_deg, near_lon_deg));
+    let bbox = has_viewport.then_some((min_lat_deg, min_lon_deg, max_lat_deg, max_lon_deg));
+    let json = sess.search_nav_points_with_viewport_json(
+        &query, near, bbox, usize::try_from(limit).unwrap_or(24), now_utc_s,
+    );
+    FlightDeckByteBuffer::from_vec(json.into_bytes())
+}
+
+/// Opens or clears the offline `airspace.pmtiles` inspector archive on `session`.
+///
+/// # Safety
+///
+/// `session` must be `NULL` or valid; if `path_len > 0`, `path_utf8` must reference readable UTF-8.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_set_airspace_pmtiles_path(
+    session: *const FlightDeckSession,
+    path_utf8: *const u8,
+    path_len: usize,
+) -> bool {
+    let Some(sess) = (unsafe { session.as_ref() }) else {
+        return false;
+    };
+    let path = unsafe { read_utf8_arg(path_utf8, path_len) };
+    sess.set_airspace_pmtiles_path((!path.is_empty()).then_some(path.as_str()))
+}
+
+/// Returns JSON array of airspaces enclosing `(lat_deg, lon_deg)`, low-to-high with frequencies.
+///
+/// # Safety
+///
+/// `session` must be `NULL` or a valid [`FlightDeckSession`] pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_airspaces_at_point_json(
+    session: *const FlightDeckSession,
+    lat_deg: f64,
+    lon_deg: f64,
+) -> FlightDeckByteBuffer {
+    let Some(sess) = (unsafe { session.as_ref() }) else {
+        return FlightDeckByteBuffer::empty();
+    };
+    FlightDeckByteBuffer::from_vec(sess.airspaces_at_point_json(lat_deg, lon_deg).into_bytes())
+}
+
+/// Searches offline `airspace.pmtiles` volumes by identifier or name (`"[]"` when closed).
+///
+/// # Safety
+///
+/// `session` must be `NULL` or valid; if `query_len > 0`, `query_utf8` must reference valid UTF-8.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_search_airspaces_json(
+    session: *const FlightDeckSession,
+    query_utf8: *const u8,
+    query_len: usize,
+    has_near: bool,
+    near_lat_deg: f64,
+    near_lon_deg: f64,
+    limit: u32,
+) -> FlightDeckByteBuffer {
+    let Some(sess) = (unsafe { session.as_ref() }) else {
+        return FlightDeckByteBuffer::empty();
+    };
+    let query = unsafe { read_utf8_arg(query_utf8, query_len) };
+    let near = has_near.then_some((near_lat_deg, near_lon_deg));
+    let json = sess.search_airspaces_json(&query, near, usize::try_from(limit).unwrap_or(16));
+    FlightDeckByteBuffer::from_vec(json.into_bytes())
+}
+
 /// Computes the cross-screen adaptive symbology hierarchy profile for the given viewport metrics.
 #[unsafe(no_mangle)]
 pub extern "C" fn flightdeck_compute_map_symbology_scale(

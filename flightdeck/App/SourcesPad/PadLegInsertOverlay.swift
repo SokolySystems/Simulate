@@ -28,11 +28,18 @@ struct PadLegInsertOverlay: View {
     let onBanner: (String) -> Void
 
     @State private var searchQuery: String = ""
+    @State private var selectedCategory: NearbyNavigationCategory = .all
 
     private var filteredNearby: [NearbyNavigationCandidate] {
+        let catFiltered: [NearbyNavigationCandidate] = switch selectedCategory {
+        case .all:
+            selection.candidates
+        default:
+            selection.candidates.filter { $0.category == selectedCategory }
+        }
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard !q.isEmpty else { return selection.candidates }
-        return selection.candidates.filter {
+        guard !q.isEmpty else { return catFiltered }
+        return catFiltered.filter {
             $0.point.identifier.uppercased().contains(q) || $0.point.name.uppercased().contains(q)
         }
     }
@@ -105,6 +112,35 @@ struct PadLegInsertOverlay: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
                 .background(PadFplPalette.surfaceWell, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                HStack(spacing: 5) {
+                    ForEach(NearbyNavigationCategory.allCases) { cat in
+                        let count = cat == .all
+                            ? selection.candidates.count
+                            : selection.candidates.filter { $0.category == cat }.count
+                        let isSelected = (selectedCategory == cat)
+                        Button {
+                            selectedCategory = cat
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(cat.rawValue)
+                                    .font(.system(size: 10.5, weight: .bold))
+                                Text("\(count)")
+                                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(isSelected ? PadFplPalette.plannedRoute : .secondary)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4.5)
+                            .background(
+                                isSelected ? PadFplPalette.plannedRoute.opacity(0.18) : PadFplPalette.surfaceWell,
+                                in: Capsule()
+                            )
+                            .foregroundStyle(isSelected ? PadFplPalette.plannedRoute : .primary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer(minLength: 0)
+                }
 
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 6) {

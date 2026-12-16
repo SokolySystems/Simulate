@@ -23,6 +23,7 @@ use flightdeck_link::gdl90::Gdl90Decoder;
 use flightdeck_link::planet::{PlanetaryReference, SkyEvaluator, SkySnapshot};
 use flightdeck_link::telemetry::{ActiveRoute, OwnshipIdentity, OwnshipState};
 use flightdeck_link::traffic::{OwnshipFlightPhase, TrafficCoordinator, TrafficDisplayTarget};
+use flightdeck_map::airspace::query::AirspacePmTilesIndex;
 use flightdeck_map::airspace::{AirspaceAlert, AirspaceCoordinator, AirspaceRenderVolume};
 use flightdeck_map::navdata::NavdataStore;
 use flightdeck_map::terrain::{TerrainMesh, build_mesh_with_eye};
@@ -138,6 +139,7 @@ pub struct FlightDeckSession {
     external_sim_packets: u64,
     traffic: TrafficCoordinator,
     airspace: AirspaceCoordinator,
+    airspace_index: std::sync::Mutex<Option<AirspacePmTilesIndex>>,
     instruments: InstrumentSuite,
     sky: SkyEvaluator,
     navdata: NavdataStore,
@@ -187,6 +189,7 @@ impl FlightDeckSession {
             external_sim_packets: 0,
             traffic: TrafficCoordinator::new()?,
             airspace: AirspaceCoordinator::builtin_ny_nj()?,
+            airspace_index: std::sync::Mutex::new(None),
             instruments: InstrumentSuite::new(),
             sky: SkyEvaluator::new(),
             navdata: NavdataStore::default(),

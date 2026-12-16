@@ -118,11 +118,96 @@ fn search_sort_prioritizes_exact_k_match_and_prefix_over_alias_fallback() {
     );
 
     let mut prefix_results = vec![palb.clone(), klnn.clone(), klns.clone()];
-    sort_search_results(&mut prefix_results, "KLN", &planet, near_kbwi);
+    search::sort_search_results(&mut prefix_results, "KLN", &planet, near_kbwi);
     let prefix_idents: Vec<&str> = prefix_results.iter().map(|f| f.ident.as_str()).collect();
     assert_eq!(prefix_idents, vec!["KLNS", "KLNN", "PALB"]);
 
     let mut three_letter = vec![palb, klnn, klns];
-    sort_search_results(&mut three_letter, "LNS", &planet, near_kbwi);
+    search::sort_search_results(&mut three_letter, "LNS", &planet, near_kbwi);
     assert_eq!(three_letter.first().map(|f| f.ident.as_str()), Some("KLNS"));
+}
+
+#[test]
+fn kil_prefix_ranks_nearby_fix_kilma_and_kilg_ahead_of_distant_kile() {
+    let db = flightbag_airports::builtin();
+    let planet = PlanetaryReference::earth_wgs84_egm96();
+    // Reference near N51 (40.583, -74.736).
+    let near_n51 = Some((40.583, -74.736));
+
+    let kilma = classify_record(
+        &sample_record("KILMA", NavPointKind::Fix, "NJ", "ZNY", 40.520, -74.380, 0),
+        db,
+        AeroChartStyle::Base,
+    );
+    let kilg = classify_record(
+        &sample_record(
+            "KILG",
+            NavPointKind::Airport,
+            "DE",
+            "WILMINGTON",
+            39.679,
+            -75.607,
+            80,
+        ),
+        db,
+        AeroChartStyle::Base,
+    );
+    let kiln = classify_record(
+        &sample_record(
+            "KILN",
+            NavPointKind::Airport,
+            "OH",
+            "WILMINGTON AIRPARK",
+            39.428,
+            -83.792,
+            1077,
+        ),
+        db,
+        AeroChartStyle::Base,
+    );
+    let kile = classify_record(
+        &sample_record(
+            "KILE",
+            NavPointKind::Airport,
+            "TX",
+            "SKYLARK FLD",
+            31.086,
+            -97.686,
+            848,
+        ),
+        db,
+        AeroChartStyle::Base,
+    );
+
+    let mut matches = vec![kile, kiln, kilg, kilma];
+    search::sort_search_results(&mut matches, "KIL", &planet, near_n51);
+    let idents: Vec<&str> = matches.iter().map(|f| f.ident.as_str()).collect();
+    assert_eq!(idents.first().copied(), Some("KILMA"));
+    assert_eq!(idents.get(1).copied(), Some("KILG"));
+    assert_eq!(idents.last().copied(), Some("KILE"));
+}
+
+#[test]
+fn multi_format_coordinates_and_pbd_parse_cleanly() {
+    let db = flightbag_airports::builtin();
+    let planet = PlanetaryReference::earth_wgs84_egm96();
+
+    let comma = search::parse_coordinate_or_pbd("38.39, -119.55", None, db, &planet)
+        .expect("comma lat/lon");
+    assert!((comma.lat_deg - 38.39).abs() < 1e-4);
+    assert!((comma.lon_deg + 119.55).abs() < 1e-4);
+
+    let dm = search::parse_coordinate_or_pbd("N38 23.4 W119 33.0", None, db, &planet)
+        .expect("degrees decimal minutes");
+    assert!((dm.lat_deg - 38.39).abs() < 1e-3);
+    assert!((dm.lon_deg + 119.55).abs() < 1e-3);
+
+    let dms = search::parse_coordinate_or_pbd("38°23'24\"N 119°33'00\"W", None, db, &planet)
+        .expect("DMS");
+    assert!((dms.lat_deg - 38.39).abs() < 1e-3);
+    assert!((dms.lon_deg + 119.55).abs() < 1e-3);
+
+    let pbd = search::parse_coordinate_or_pbd("KEWR090010", None, db, &planet)
+        .expect("PBD 10 NM east of KEWR");
+    assert!(pbd.lon_deg > -74.0 && pbd.lon_deg < -73.8);
 }

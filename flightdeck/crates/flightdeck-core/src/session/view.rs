@@ -9,7 +9,7 @@ use flightdeck_link::telemetry::OwnshipState;
 use flightdeck_map::airspace::AirspaceAlert;
 use flightdeck_map::terrain::runways::{
     RunwayEyeAnchor, build_airport_runways_geojson, extract_route_airport_codes,
-    lookup_airport_json,
+    lookup_airport_json_with_comms,
 };
 use flightdeck_map::terrain::{TerrainMesh, resolve_pad_surface_and_approach};
 
@@ -25,7 +25,7 @@ impl FlightDeckSession {
     /// Resolves an airport identifier (`"KHSV"`, `"KMEM"`, `"N51"`, `"KEWR"`) on `self.planet`.
     #[must_use]
     pub fn lookup_airport(&self, code: &str) -> String {
-        lookup_airport_json(&self.planet, code)
+        lookup_airport_json_with_comms(&self.planet, code, self.navdata.comms())
     }
 
     pub(super) fn effective_route_label(&self) -> Option<String> {

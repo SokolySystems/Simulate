@@ -334,6 +334,16 @@ private final class AsyncGeoJsonPipeline: @unchecked Sendable {
     }
 }
 
+/// Live rubber-band route-leg drag HUD readout rendered beside the finger during drag.
+struct RouteLegDragHudState: Equatable {
+    var screenPoint: CGPoint
+    var fromIdent: String
+    var toIdent: String
+    var deltaNm: Double
+    var piercedAirspaceTitle: String?
+    var piercedAirspaceAltSummary: String?
+}
+
 /// Full-screen 120 Hz Metal globe, terrain, chart, and 3D airspace viewport backed by `libmaplibre_visionos.a`.
 struct MaplibreMetalView: UIViewRepresentable {
     let controller: FlightDeckController
@@ -350,7 +360,10 @@ struct MaplibreMetalView: UIViewRepresentable {
     let onCanvasInteraction: () -> Void
     var onMapLongPress: ((CGPoint, Double, Double, Double) -> Void)? = nil
     var pinnedLegDropPreview: PadRubberBandPreview? = nil
+    var onRouteLegDragChanged: ((RouteLegDragHudState?) -> Void)? = nil
     var onRouteLegDrop: ((Int, CGPoint, Double, Double, Double) -> Void)? = nil
+    /// GeoJSON outline (`FeatureCollection`) highlighting the currently inspected airspace.
+    var inspectedAirspaceOutlineGeoJson: String? = nil
     var onTapNavPoint: ((NavigationPoint) -> Void)? = nil
     var onTapHotspot: ((String, String, String) -> Void)? = nil
     /// A briefing airport badge was tapped (design-briefing-map §5.3): opens that airport's group.
@@ -997,6 +1010,10 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var activeLegDragIndex: Int?
         private var activeLegDragPreview: PadRubberBandPreview?
         private var activeLegDragStartedByLongPress: Bool = false
+        private var lastLegDragAirspaceQueryTime: CFTimeInterval = 0
+        private var lastLegDragAirspaceTitle: String?
+        private var lastLegDragAirspaceAltSummary: String?
+        private var lastInspectedAirspaceGeoJson: String = ""
 
         init(parent: MaplibreMetalView) {
             self.parent = parent
@@ -1352,6 +1369,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                         activeLegDragIndex = nil
                         activeLegDragPreview = nil
                         activeLegDragStartedByLongPress = false
+                        parent.onRouteLegDragChanged?(nil)
                     }
                 }
                 return
@@ -1398,6 +1416,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 activeLegDragIndex = nil
                 activeLegDragPreview = nil
                 activeLegDragStartedByLongPress = false
+                parent.onRouteLegDragChanged?(nil)
                 if let p = finalized {
                     var lat = p.dragLatDeg
                     var lon = p.dragLonDeg
@@ -1414,6 +1433,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                     activeLegDragIndex = nil
                     activeLegDragPreview = nil
                     activeLegDragStartedByLongPress = false
+                    parent.onRouteLegDragChanged?(nil)
                 }
 
             default:
@@ -1647,6 +1667,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                     let finalized = updateLegDragPreview(at: loc, legIndex: legIdx)
                     activeLegDragIndex = nil
                     activeLegDragPreview = nil
+                    parent.onRouteLegDragChanged?(nil)
                     if let p = finalized {
                         var lat = p.dragLatDeg
                         var lon = p.dragLonDeg
@@ -1666,6 +1687,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 if !activeLegDragStartedByLongPress {
                     activeLegDragIndex = nil
                     activeLegDragPreview = nil
+                    parent.onRouteLegDragChanged?(nil)
                 }
             }
         }
@@ -1792,6 +1814,39 @@ struct MaplibreMetalView: UIViewRepresentable {
                 screenPoint: loc
             )
             activeLegDragPreview = preview
+            let rMeters = max(parent.controller.bodyParameters.renderRadiusMeters, 1_000.0)
+            let directNm = RouteLegMetrics.between(
+                lat1Deg: fromWp.latitudeDeg, lon1Deg: fromWp.longitudeDeg,
+                lat2Deg: toWp.latitudeDeg, lon2Deg: toWp.longitudeDeg,
+                radiusMeters: rMeters
+            ).distanceNauticalMiles
+            let viaNm = RouteLegMetrics.between(
+                lat1Deg: fromWp.latitudeDeg, lon1Deg: fromWp.longitudeDeg,
+                lat2Deg: lat, lon2Deg: lon,
+                radiusMeters: rMeters
+            ).distanceNauticalMiles + RouteLegMetrics.between(
+                lat1Deg: lat, lon1Deg: lon,
+                lat2Deg: toWp.latitudeDeg, lon2Deg: toWp.longitudeDeg,
+                radiusMeters: rMeters
+            ).distanceNauticalMiles
+            let nowMedia = CACurrentMediaTime()
+            if (nowMedia - lastLegDragAirspaceQueryTime) >= 0.10 {
+                lastLegDragAirspaceQueryTime = nowMedia
+                let primaryAir = parent.controller.airspacesAtPoint(latitudeDeg: lat, longitudeDeg: lon)
+                    .first { !$0.isEnrouteBlanket }
+                lastLegDragAirspaceTitle = primaryAir?.name
+                lastLegDragAirspaceAltSummary = primaryAir?.altitudeSummary
+            }
+            parent.onRouteLegDragChanged?(
+                RouteLegDragHudState(
+                    screenPoint: loc,
+                    fromIdent: fromWp.ident,
+                    toIdent: toWp.ident,
+                    deltaNm: viaNm - directNm,
+                    piercedAirspaceTitle: lastLegDragAirspaceTitle,
+                    piercedAirspaceAltSummary: lastLegDragAirspaceAltSummary
+                )
+            )
             return preview
         }
 
@@ -4113,6 +4168,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                     viewport: view.bounds.size
                 )
                 syncBriefingHazardsIfNeeded(mapPtr: existing, desiredBody: desiredBody)
+                syncInspectedAirspaceIfNeeded(mapPtr: existing, desiredBody: desiredBody)
                 syncWeatherIfNeeded(
                     mapPtr: existing,
                     desiredBody: desiredBody,
@@ -4185,6 +4241,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                     viewport: view.bounds.size
                 )
                 syncBriefingHazardsIfNeeded(mapPtr: existing, desiredBody: desiredBody)
+                syncInspectedAirspaceIfNeeded(mapPtr: existing, desiredBody: desiredBody)
                 syncWeatherIfNeeded(
                     mapPtr: existing,
                     desiredBody: desiredBody,
@@ -4206,6 +4263,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 loadedChartOnMap = .none
                 lastUploadedGeoJsonBySource.removeAll()
                 lastAppliedLayerVisibility.removeAll()
+                lastInspectedAirspaceGeoJson = ""
                 lastTrackSceneInputsKey = nil
                 lastUploadedTrackScene = nil
                 lastQuantizedSkyKey = nil
@@ -5035,6 +5093,19 @@ struct MaplibreMetalView: UIViewRepresentable {
             )
         }
 
+        private func syncInspectedAirspaceIfNeeded(mapPtr: OpaquePointer, desiredBody: CelestialBody) {
+            let target = (desiredBody.isEarthWgs84 ? parent.inspectedAirspaceOutlineGeoJson : nil)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let effective = (target?.isEmpty == false ? target : nil) ?? EarthStyleBuilder.emptyFeatureCollection
+            guard effective != lastInspectedAirspaceGeoJson else { return }
+            lastInspectedAirspaceGeoJson = effective
+            updateGeoJsonSourceInPlace(
+                mapPtr: mapPtr,
+                sourceName: EarthStyleBuilder.inspectedAirspaceSourceId,
+                geoJson: effective
+            )
+        }
+
         private func syncWeatherIfNeeded(
             mapPtr: OpaquePointer,
             desiredBody: CelestialBody,
@@ -5226,7 +5297,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             )
         }
 
-        private static func viewportBbox(
+        static func viewportBbox(
             centerLatDeg: Double,
             centerLonDeg: Double,
             zoom: Double,

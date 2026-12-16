@@ -91,4 +91,98 @@ struct FlightPlanSearchTests {
             #expect(withCoord.first?.kind == .coordinate)
         }
     }
+
+    @Test("KIL prefix near N51 ranks local KILMA (16 NM) and KILG (67 NM) ahead of distant KILE (1249 NM)")
+    func kilPrefixNearN51RanksLocalFixesAheadOfDistantAirport() {
+        let radius = 6_371_008.8
+        let kilma = NavigationPoint(
+            key: "fix:KILMA",
+            identifier: "KILMA",
+            kind: .fix,
+            name: "KILMA",
+            region: "NJ",
+            latitudeDeg: 40.583,
+            longitudeDeg: -74.517,
+            elevationDatumM: 0.0
+        )
+        let kilg = NavigationPoint(
+            key: "apt:KILG",
+            identifier: "KILG",
+            kind: .airport,
+            name: "Wilmington Airport",
+            region: "DE",
+            latitudeDeg: 39.679,
+            longitudeDeg: -75.607,
+            elevationDatumM: 24.0
+        )
+        let kile = NavigationPoint(
+            key: "apt:KILE",
+            identifier: "KILE",
+            kind: .airport,
+            name: "Skylark Field",
+            region: "TX",
+            latitudeDeg: 31.086,
+            longitudeDeg: -97.686,
+            elevationDatumM: 258.0
+        )
+        let sorted = NavigationDatabaseIndex.sortSearchCandidates(
+            [kile, kilg, kilma],
+            query: "KIL",
+            nearLatDeg: 40.583,
+            nearLonDeg: -74.737,
+            radiusMeters: radius
+        )
+        #expect(sorted.map(\.identifier) == ["KILMA", "KILG", "KILE"])
+    }
+
+    @Test("Multi-format coordinates and CommFrequencyItem/InspectedAirspace decode cleanly")
+    func multiFormatCoordsAndCommsDecodeCleanly() throws {
+        let comma = RouteAsciiInput.parseCoordinate("38.39, -119.55")
+        #expect(comma != nil)
+        #expect(abs((comma?.latitudeDeg ?? 0) - 38.39) < 0.001)
+        #expect(abs((comma?.longitudeDeg ?? 0) - (-119.55)) < 0.001)
+
+        let spacedDm = RouteAsciiInput.parseCoordinate("N38 23.4 W119 33.0")
+        #expect(spacedDm != nil)
+        #expect(abs((spacedDm?.latitudeDeg ?? 0) - 38.39) < 0.001)
+
+        let dms = RouteAsciiInput.parseCoordinate("38°23'24\"N 119°33'00\"W")
+        #expect(dms != nil)
+        #expect(abs((dms?.latitudeDeg ?? 0) - 38.39) < 0.001)
+
+        let json = """
+        [{
+          "airspace_key": "MOA_WALKER_LO",
+          "ident": "WALKER LO*",
+          "name": "WALKER LO* MOA",
+          "class_code": "MOA",
+          "local_type": "MOA",
+          "lower_ft": 0,
+          "upper_ft": 13499,
+          "lower_datum": "sfc",
+          "upper_datum": "msl",
+          "altitude_summary": "Surface - 13,499' MSL",
+          "agency": "OAKLAND ARTCC",
+          "hours": "BY NOTAM",
+          "is_enroute_blanket": false,
+          "center_lat": 38.39,
+          "center_lon": -119.55,
+          "frequencies": [{
+            "role": "CTR",
+            "label": "Center",
+            "freq_mhz": "125.75",
+            "freq_khz": 125750,
+            "callsign": "OAKLAND CENTER",
+            "sector": "LOW",
+            "hours": "24",
+            "remark": ""
+          }],
+          "outline_geojson": "{\\"type\\":\\"FeatureCollection\\",\\"features\\":[]}"
+        }]
+        """
+        let decoded = try JSONDecoder().decode([InspectedAirspace].self, from: Data(json.utf8))
+        #expect(decoded.count == 1)
+        #expect(decoded.first?.primaryFrequencyLabel == "125.75")
+        #expect(decoded.first?.frequencies.first?.bucket == .enroute)
+    }
 }

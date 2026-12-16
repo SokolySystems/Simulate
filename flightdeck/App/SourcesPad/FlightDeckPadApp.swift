@@ -28,7 +28,7 @@ struct FlightDeckPadApp: App {
     @State private var inspectedWaypoint: NavigationPoint?
     @State private var bannerText: String?
     @State private var fplInitialQuery: String = ""
-    @State private var isProfileExpanded: Bool = false
+    @State private var fplInitialTab: PadFplSheetTab = .route
     @State private var didApplyLaunchOptions: Bool = false
 
     var body: some Scene {
@@ -53,7 +53,7 @@ struct FlightDeckPadApp: App {
                 inspectedWaypoint: $inspectedWaypoint,
                 bannerText: $bannerText,
                 fplInitialQuery: fplInitialQuery,
-                isProfileExpanded: $isProfileExpanded
+                fplInitialTab: $fplInitialTab
             )
             .onAppear {
                 guard !didApplyLaunchOptions else { return }
@@ -443,11 +443,13 @@ struct FlightDeckPadApp: App {
                 default: layersSubmenu = nil
                 }
             case "--open-fpl":
+                fplInitialTab = .route
                 isFplSheetPresented = true
             case "--open-receivers", "--open-receiver":
                 isReceiverSheetPresented = true
             case "--open-profile":
-                isProfileExpanded = true
+                fplInitialTab = .profile
+                isFplSheetPresented = true
             case "--guidance" where idx + 1 < args.count:
                 let guidance = args[idx + 1].lowercased()
                 idx += 1

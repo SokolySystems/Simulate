@@ -25,6 +25,7 @@ struct PadWaypointDetailsSheet: View {
 
     enum AirportTab: String, CaseIterable, Identifiable {
         case overview = "Overview & Wx"
+        case comms = "Comms"
         case runways = "Runways"
         case procedures = "Procedures & Plates"
         var id: String { rawValue }
@@ -115,6 +116,8 @@ struct PadWaypointDetailsSheet: View {
                     case .overview:
                         weatherCard
                         coordinatesAndGeodesyCard
+                    case .comms:
+                        airportCommsCard
                     case .runways:
                         airportRunwaysCard
                     case .procedures:
@@ -812,6 +815,38 @@ struct PadWaypointDetailsSheet: View {
                     .font(.system(size: 12, weight: .bold, design: .monospaced))
                     .foregroundStyle(.primary)
                     .textSelection(.enabled)
+            }
+        }
+        .padding(14)
+        .padSheetSectionSurface(cornerRadius: 16)
+    }
+
+    private var airportCommsCard: some View {
+        let freqs = resolvedAirport?.frequencies ?? []
+        return VStack(alignment: .leading, spacing: 10) {
+            Label("Communication Frequencies", systemImage: "antenna.radiowaves.left.and.right")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(PadFplPalette.plannedRoute)
+
+            if freqs.isEmpty {
+                Text("No published VHF/UHF communication frequencies loaded for \(point.identifier). Ensure the current 28-day NASR pack is staged.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 6)
+            } else {
+                ForEach(CommFrequencyBucket.allCases) { bucket in
+                    let group = freqs.filter { $0.bucket == bucket }
+                    if !group.isEmpty {
+                        Text(bucket.rawValue.uppercased())
+                            .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 4)
+
+                        ForEach(group) { freq in
+                            PadCommFrequencyRow(frequency: freq)
+                        }
+                    }
+                }
             }
         }
         .padding(14)

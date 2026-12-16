@@ -7,7 +7,7 @@ struct PadVerticalProfileStrip: View {
     @Bindable var controller: FlightDeckController
     let snapshot: VerticalProfileSnapshot
     let onFocusFix: (VerticalProfileFixPoint) -> Void
-    let onCollapse: () -> Void
+    var onCollapse: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -61,14 +61,16 @@ struct PadVerticalProfileStrip: View {
                 .controlSize(.mini)
                 .fixedSize()
 
-            Button(action: onCollapse) {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(PadTheme.label)
-                    .frame(width: 24, height: 22)
+            if let onCollapse {
+                Button(action: onCollapse) {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(PadTheme.label)
+                        .frame(width: 24, height: 22)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Collapse Vertical Profile")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Collapse Vertical Profile")
         }
     }
 

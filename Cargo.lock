@@ -1220,9 +1220,9 @@ dependencies = [
 [[package]]
 name = "flightbag"
 version = "0.1.0"
-source = "git+https://github.com/SokolySystems/Flightbag?rev=0922b5acfa5fd64959a05c7db945006f06d03537#0922b5acfa5fd64959a05c7db945006f06d03537"
+source = "git+https://github.com/SokolySystems/Flightbag?rev=5d0b5c48392f411c1b5f613fbb211e6c2f70043c#5d0b5c48392f411c1b5f613fbb211e6c2f70043c"
 dependencies = [
- "flightbag-core",
+ "flightbag-core 0.1.0 (git+https://github.com/SokolySystems/Flightbag?rev=5d0b5c48392f411c1b5f613fbb211e6c2f70043c)",
 ]
 
 [[package]]
@@ -1230,13 +1230,30 @@ name = "flightbag-airports"
 version = "0.1.0"
 source = "git+https://github.com/SokolySystems/Flightbag?rev=0922b5acfa5fd64959a05c7db945006f06d03537#0922b5acfa5fd64959a05c7db945006f06d03537"
 dependencies = [
- "flightbag-core",
+ "flightbag-core 0.1.0 (git+https://github.com/SokolySystems/Flightbag?rev=0922b5acfa5fd64959a05c7db945006f06d03537)",
+]
+
+[[package]]
+name = "flightbag-airports"
+version = "0.1.0"
+source = "git+https://github.com/SokolySystems/Flightbag?rev=5d0b5c48392f411c1b5f613fbb211e6c2f70043c#5d0b5c48392f411c1b5f613fbb211e6c2f70043c"
+dependencies = [
+ "flightbag-core 0.1.0 (git+https://github.com/SokolySystems/Flightbag?rev=5d0b5c48392f411c1b5f613fbb211e6c2f70043c)",
 ]
 
 [[package]]
 name = "flightbag-core"
 version = "0.1.0"
 source = "git+https://github.com/SokolySystems/Flightbag?rev=0922b5acfa5fd64959a05c7db945006f06d03537#0922b5acfa5fd64959a05c7db945006f06d03537"
+dependencies = [
+ "libm",
+ "world-core",
+]
+
+[[package]]
+name = "flightbag-core"
+version = "0.1.0"
+source = "git+https://github.com/SokolySystems/Flightbag?rev=5d0b5c48392f411c1b5f613fbb211e6c2f70043c#5d0b5c48392f411c1b5f613fbb211e6c2f70043c"
 dependencies = [
  "libm",
  "world-core",
@@ -1257,8 +1274,8 @@ version = "0.1.0"
 dependencies = [
  "airmass-core",
  "flightbag",
- "flightbag-airports",
- "flightbag-core",
+ "flightbag-airports 0.1.0 (git+https://github.com/SokolySystems/Flightbag?rev=5d0b5c48392f411c1b5f613fbb211e6c2f70043c)",
+ "flightbag-core 0.1.0 (git+https://github.com/SokolySystems/Flightbag?rev=5d0b5c48392f411c1b5f613fbb211e6c2f70043c)",
  "flightdeck-link",
  "flightdeck-map",
  "glam 0.33.12",
@@ -1288,7 +1305,7 @@ dependencies = [
  "airmass-core",
  "airmass-geojson",
  "flightbag",
- "flightbag-core",
+ "flightbag-core 0.1.0 (git+https://github.com/SokolySystems/Flightbag?rev=5d0b5c48392f411c1b5f613fbb211e6c2f70043c)",
  "glam 0.33.12",
  "indicate-instrument-hud",
  "indicate-instrument-state",
@@ -1305,9 +1322,10 @@ dependencies = [
 name = "flightdeck-map"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "flightbag",
- "flightbag-airports",
- "flightbag-core",
+ "flightbag-airports 0.1.0 (git+https://github.com/SokolySystems/Flightbag?rev=5d0b5c48392f411c1b5f613fbb211e6c2f70043c)",
+ "flightbag-core 0.1.0 (git+https://github.com/SokolySystems/Flightbag?rev=5d0b5c48392f411c1b5f613fbb211e6c2f70043c)",
  "flightdeck-link",
  "glam 0.33.12",
  "indicate-instrument-hud",
@@ -4514,8 +4532,8 @@ dependencies = [
  "aerocontext-navdata",
  "aerocontext-planning",
  "chrono",
- "flightbag-airports",
- "flightbag-core",
+ "flightbag-airports 0.1.0 (git+https://github.com/SokolySystems/Flightbag?rev=0922b5acfa5fd64959a05c7db945006f06d03537)",
+ "flightbag-core 0.1.0 (git+https://github.com/SokolySystems/Flightbag?rev=0922b5acfa5fd64959a05c7db945006f06d03537)",
  "navigate-contract",
  "navigate-fusion",
  "navigate-geodesy",
@@ -6183,7 +6201,7 @@ name = "sim-scenery"
 version = "0.1.0"
 dependencies = [
  "flightbag",
- "flightbag-airports",
+ "flightbag-airports 0.1.0 (git+https://github.com/SokolySystems/Flightbag?rev=5d0b5c48392f411c1b5f613fbb211e6c2f70043c)",
  "glam 0.33.12",
  "image",
  "serde",

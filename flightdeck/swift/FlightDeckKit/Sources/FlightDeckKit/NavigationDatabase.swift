@@ -140,8 +140,12 @@ public enum RouteAsciiInput {
         output.reserveCapacity(raw.utf8.count)
         for scalar in raw.unicodeScalars {
             switch scalar.value {
-            case 65...90, 48...57, 43, 45, 46, 47, 64, 39, 60, 61, 62:
+            case 65...90, 48...57, 43, 44, 45, 46, 47, 64, 34, 39, 60, 61, 62:
                 output.unicodeScalars.append(scalar)
+            case 0x00B0, 0x00BA: // ° º
+                output.append("°")
+            case 0x201C, 0x201D, 0x2033: // “ ” ″
+                output.append("\"")
             case 97...122:
                 if let upper = UnicodeScalar(scalar.value - 32) {
                     output.unicodeScalars.append(upper)
@@ -188,17 +192,21 @@ public enum RouteAsciiInput {
             .filter { !$0.isEmpty && $0 != "DCT" }
     }
 
-    /// Parses decimal slash (`40.58/-74.70`, `38.85N/77.04W`) or ICAO compact (`3851N07702W`, `3851N/07702W`) coordinates.
+    /// Parses decimal slash/comma pairs (`40.58/-74.70`, `38.39, -119.55`), ICAO compact
+    /// (`3851N07702W`), and spaced DM/DMS (`N38 23.4 W119 33.0`, `38°23'24"N 119°33'00"W`).
     public static func parseCoordinate(_ rawToken: String) -> NavigationPoint? {
         let token = rawToken.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !token.isEmpty else { return nil }
 
-        if token.contains("/") {
-            let parts = token.split(separator: "/", omittingEmptySubsequences: false)
-            if parts.count == 2,
-               let lat = parseSignedAngle(String(parts[0]), isLatitude: true),
-               let lon = parseSignedAngle(String(parts[1]), isLatitude: false) {
-                return makeCoordinatePoint(lat: lat, lon: lon)
+        for sep in ["/", ","] {
+            if token.contains(sep) {
+                let parts = token.split(separator: Character(sep), omittingEmptySubsequences: false)
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                if parts.count == 2,
+                   let lat = parseSignedAngle(parts[0], isLatitude: true),
+                   let lon = parseSignedAngle(parts[1], isLatitude: false) {
+                    return makeCoordinatePoint(lat: lat, lon: lon)
+                }
             }
         }
 
@@ -221,24 +229,49 @@ public enum RouteAsciiInput {
                 }
             }
         }
+
+        // Spaced DM/DMS pair (`N38 23.4 W119 33.0`, `38°23'24"N 119°33'00"W`).
+        let spaceTokens = token.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        if spaceTokens.count >= 2 {
+            for split in 1..<spaceTokens.count {
+                let lhs = spaceTokens[..<split].joined(separator: " ")
+                let rhs = spaceTokens[split...].joined(separator: " ")
+                if let lat = parseSignedAngle(lhs, isLatitude: true),
+                   let lon = parseSignedAngle(rhs, isLatitude: false) {
+                    return makeCoordinatePoint(lat: lat, lon: lon)
+                }
+            }
+        }
         return nil
     }
 
     private static func parseSignedAngle(_ part: String, isLatitude: Bool) -> Double? {
-        guard !part.isEmpty else { return nil }
-        var body = part
+        var body = part.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return nil }
         var sign = 1.0
-        if let last = body.last {
-            if isLatitude && (last == "N" || last == "S") {
-                sign = (last == "S") ? -1.0 : 1.0
-                body.removeLast()
-            } else if !isLatitude && (last == "E" || last == "W") {
-                sign = (last == "W") ? -1.0 : 1.0
-                body.removeLast()
+        var sawHem = false
+        let hemSign: (Character) -> Double? = { ch in
+            switch (isLatitude, ch) {
+            case (true, "N"): 1.0
+            case (true, "S"): -1.0
+            case (false, "E"): 1.0
+            case (false, "W"): -1.0
+            default: nil
             }
         }
-        // Support `3851` (`DDMM`) or `07702` (`DDDMM`) when hemisphere letter was stripped and no decimal point is present.
-        if !body.contains("."), !body.hasPrefix("-"), !body.hasPrefix("+") {
+        if let first = body.first, let h = hemSign(first) {
+            sign = h
+            body.removeFirst()
+            sawHem = true
+        } else if let last = body.last, let h = hemSign(last) {
+            sign = h
+            body.removeLast()
+            sawHem = true
+        }
+        body = body.trimmingCharacters(in: .whitespaces)
+        // Support `3851` (`DDMM`) or `07702` (`DDDMM`) when hemisphere letter was stripped.
+        if !body.contains("."), !body.hasPrefix("-"), !body.hasPrefix("+"), !body.contains("°"),
+           !body.contains(" ") {
             if isLatitude, body.count == 4,
                let deg = Double(body.prefix(2)),
                let min = Double(body.suffix(2)),
@@ -254,8 +287,20 @@ public enum RouteAsciiInput {
                 return (-180.0...180.0).contains(val) ? val : nil
             }
         }
-        guard let numeric = Double(body) else { return nil }
-        let val = numeric * sign
+        let cleaned = body
+            .replacingOccurrences(of: "°", with: " ")
+            .replacingOccurrences(of: "'", with: " ")
+            .replacingOccurrences(of: "\"", with: " ")
+        let nums = cleaned.split(whereSeparator: { $0.isWhitespace }).compactMap { Double($0) }
+        guard !nums.isEmpty, nums.count <= 3, nums.allSatisfy(\.isFinite) else { return nil }
+        if nums.count >= 2 && !sawHem && !body.hasPrefix("-") && !part.contains("°") {
+            return nil
+        }
+        let localSign = (nums[0] < 0.0 && !sawHem) ? -1.0 : sign
+        let minVal = nums.count > 1 ? nums[1] : 0.0
+        let secVal = nums.count > 2 ? nums[2] : 0.0
+        guard minVal >= 0.0 && minVal < 60.0 && secVal >= 0.0 && secVal < 60.0 else { return nil }
+        let val = (abs(nums[0]) + minVal / 60.0 + secVal / 3600.0) * localSign
         let limit = isLatitude ? 90.0 : 180.0
         return (-limit...limit).contains(val) ? val : nil
     }
@@ -423,13 +468,15 @@ public final class NavigationDatabaseIndex: Sendable {
     }
 
     /// Ranks navigation search candidates across explicit match tiers (coordinates, exact ID,
-    /// `K`+3-letter US ICAO exact, direct prefix, then alias/IATA/name fallback) and proximity.
+    /// `K`+3-letter US ICAO exact, prefix, then name fallback) using viewport-aware effective-distance
+    /// weighting matching Rust `flightdeck-map` (no cross-country airport domination).
     public static func sortSearchCandidates(
         _ candidates: [NavigationPoint],
         query rawQuery: String,
         nearLatDeg: Double?,
         nearLonDeg: Double?,
-        radiusMeters: Double
+        radiusMeters: Double,
+        viewportBbox: (minLat: Double, minLon: Double, maxLat: Double, maxLon: Double)? = nil
     ) -> [NavigationPoint] {
         let query = (RouteAsciiInput.normalized(rawQuery) ?? rawQuery)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -443,14 +490,32 @@ public final class NavigationDatabaseIndex: Sendable {
             return 4
         }
 
-        func distanceM(_ pt: NavigationPoint, refLat: Double, refLon: Double) -> Double {
-            RouteLegMetrics.between(
+        func kindDistanceWeight(_ pt: NavigationPoint) -> (weight: Double, biasNm: Double) {
+            switch pt.kind {
+            case .airport: (1.0, 0.0)
+            case .vortac, .vorDme, .vor, .tacan, .ndb: (1.15, 8.0)
+            case .fix, .vfrWaypoint, .planetarySite, .coordinate: (1.35, 15.0)
+            }
+        }
+
+        func effectiveDistanceNm(_ pt: NavigationPoint, tier: Int, refLat: Double, refLon: Double) -> Double {
+            let distNm = RouteLegMetrics.between(
                 lat1Deg: refLat,
                 lon1Deg: refLon,
                 lat2Deg: pt.latitudeDeg,
                 lon2Deg: pt.longitudeDeg,
                 radiusMeters: radiusMeters
-            ).distanceMeters
+            ).distanceMeters / 1_852.0
+            if tier <= 2 {
+                return distNm + Double(pt.kind.prominenceRank) * 0.05
+            }
+            let (weight, biasNm) = kindDistanceWeight(pt)
+            let insideViewport = viewportBbox.map { bb in
+                pt.latitudeDeg >= bb.minLat && pt.latitudeDeg <= bb.maxLat
+                    && pt.longitudeDeg >= bb.minLon && pt.longitudeDeg <= bb.maxLon
+            } ?? false
+            let vpMult = insideViewport ? 0.7 : 1.0
+            return (distNm * weight + biasNm) * vpMult
         }
 
         return candidates.sorted { a, b in
@@ -459,17 +524,9 @@ public final class NavigationDatabaseIndex: Sendable {
             if tierA != tierB { return tierA < tierB }
 
             if let refLat = nearLatDeg, let refLon = nearLonDeg {
-                let dA = distanceM(a, refLat: refLat, refLon: refLon)
-                let dB = distanceM(b, refLat: refLat, refLon: refLon)
-                if tierA <= 2 && abs(dA - dB) > 1_852.0 {
-                    return dA < dB
-                }
-                if a.kind.prominenceRank != b.kind.prominenceRank && tierA > 2 {
-                    return a.kind.prominenceRank < b.kind.prominenceRank
-                }
-                if abs(dA - dB) > 500.0 {
-                    return dA < dB
-                }
+                let effA = effectiveDistanceNm(a, tier: tierA, refLat: refLat, refLon: refLon)
+                let effB = effectiveDistanceNm(b, tier: tierB, refLat: refLat, refLon: refLon)
+                if effA != effB { return effA < effB }
             }
             if a.kind.prominenceRank != b.kind.prominenceRank {
                 return a.kind.prominenceRank < b.kind.prominenceRank

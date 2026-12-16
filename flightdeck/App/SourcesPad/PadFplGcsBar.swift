@@ -461,16 +461,26 @@ struct PadBottomFplGcsBar: View {
     }
 }
 
-/// Interactive EFB Flight Plan bubble editor + Typed NavLog + Destination 3D Runway + `Sokoly` GCS sheet.
+enum PadFplSheetTab: String, CaseIterable, Identifiable {
+    case route = "Route & NavLog"
+    case profile = "Profile"
+    var id: String { rawValue }
+}
+
+/// Interactive EFB Flight Plan bubble editor + Typed NavLog + Embedded Vertical Profile + Destination 3D Runway + `Sokoly` GCS sheet.
 struct PadFplAndGcsSheet: View {
     @Bindable var controller: FlightDeckController
     @Binding var primaryMode: PadPrimaryViewMode
     @Binding var orbit: OrbitCameraState
     var initialDraftQuery: String = ""
+    var initialTab: PadFplSheetTab = .route
     var onInspectPlate: (PresentedPlateRequest) -> Void = { _ in }
     var onPinnedPlateToMap: ((PinnedMapPlate) -> Void)? = nil
     var onInspectWaypointDetails: ((NavigationPoint) -> Void)? = nil
+    var onFocusProfileFix: ((VerticalProfileFixPoint, [VerticalProfileFixPoint]) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @State private var selectedTab: PadFplSheetTab = .route
+    @State private var profileSlice: CorridorProfileSlice = CorridorProfileSlice()
     @State private var editedNavLogWaypointItem: EditedRouteWaypointItem?
     @State private var focusedProcedureAirport: String?
     @State private var inlineDetailsWaypoint: NavigationPoint?
@@ -485,53 +495,78 @@ struct PadFplAndGcsSheet: View {
             ScrollViewReader { scrollProxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        PadRouteFlowEditor(
-                            controller: controller,
-                            primaryMode: $primaryMode,
-                            orbit: $orbit,
-                            initialDraftQuery: initialDraftQuery,
-                            onInspectPlate: onInspectPlate,
-                            onPinnedPlateToMap: { pinned in
-                                focusCameraOnPinnedPlate(pinned)
-                                dismiss()
-                            },
-                            onInspectWaypointDetails: { pt in
-                                inlineDetailsWaypoint = pt
-                            },
-                            onFocusAirportProcedures: { airportCode in
-                                focusedProcedureAirport = airportCode
-                                withAnimation(.easeInOut(duration: 0.22)) {
-                                    scrollProxy.scrollTo("proceduresPickerAnchor", anchor: .top)
-                                }
+                        Picker("Flight Plan View", selection: $selectedTab) {
+                            ForEach(PadFplSheetTab.allCases) { tab in
+                                Text(tab.rawValue).tag(tab)
                             }
-                        )
+                        }
+                        .pickerStyle(.segmented)
 
-                        if controller.primaryBody == .earth {
-                            cruisePerformanceStrip
-                            PadProcedurePickerCard(
+                        if selectedTab == .profile {
+                            embeddedProfileSection
+                        } else {
+                            PadRouteFlowEditor(
                                 controller: controller,
-                                focusedAirportCode: $focusedProcedureAirport,
+                                primaryMode: $primaryMode,
+                                orbit: $orbit,
+                                initialDraftQuery: initialDraftQuery,
                                 onInspectPlate: onInspectPlate,
                                 onPinnedPlateToMap: { pinned in
                                     focusCameraOnPinnedPlate(pinned)
                                     dismiss()
+                                },
+                                onInspectWaypointDetails: { pt in
+                                    inlineDetailsWaypoint = pt
+                                },
+                                onFocusAirportProcedures: { airportCode in
+                                    focusedProcedureAirport = airportCode
+                                    withAnimation(.easeInOut(duration: 0.22)) {
+                                        scrollProxy.scrollTo("proceduresPickerAnchor", anchor: .top)
+                                    }
                                 }
                             )
-                            .id("proceduresPickerAnchor")
-                        }
 
-                        if !controller.flightPlanWaypoints.isEmpty {
-                            routeNavLogSection
-                        }
+                            if controller.primaryBody == .earth {
+                                cruisePerformanceStrip
+                                PadProcedurePickerCard(
+                                    controller: controller,
+                                    focusedAirportCode: $focusedProcedureAirport,
+                                    onInspectPlate: onInspectPlate,
+                                    onPinnedPlateToMap: { pinned in
+                                        focusCameraOnPinnedPlate(pinned)
+                                        dismiss()
+                                    }
+                                )
+                                .id("proceduresPickerAnchor")
+                            }
 
-                        if controller.primaryBody == .earth {
-                            destinationRunwaySection
-                        }
+                            if !controller.flightPlanWaypoints.isEmpty {
+                                routeNavLogSection
+                            }
 
-                        corridorBookmarksSection
-                        sokolyGcsControlSection
+                            if controller.primaryBody == .earth {
+                                destinationRunwaySection
+                            }
+
+                            corridorBookmarksSection
+                            sokolyGcsControlSection
+                        }
                     }
                     .padding(16)
+                }
+            }
+            .onAppear {
+                selectedTab = initialTab
+                profileSlice = controller.corridorProfileSlice(cruiseAltitudeFt: controller.plannedCruiseAltitudeFt)
+            }
+            .onChange(of: selectedTab) { _, tab in
+                if tab == .profile {
+                    profileSlice = controller.corridorProfileSlice(cruiseAltitudeFt: controller.plannedCruiseAltitudeFt)
+                }
+            }
+            .onChange(of: controller.plannedCruiseAltitudeFt) { _, alt in
+                if selectedTab == .profile {
+                    profileSlice = controller.corridorProfileSlice(cruiseAltitudeFt: alt)
                 }
             }
             .navigationTitle("Flight Plan & Sokoly GCS")
@@ -637,6 +672,108 @@ struct PadFplAndGcsSheet: View {
                 )
             }
         }
+    }
+
+    @ViewBuilder
+    private var embeddedProfileSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            cruisePerformanceStrip
+
+            if let profileSnap = controller.buildVerticalProfileSnapshot(ownship: controller.latestFrame?.ownship) {
+                PadVerticalProfileStrip(
+                    controller: controller,
+                    snapshot: profileSnap,
+                    onFocusFix: { fix in
+                        onFocusProfileFix?(fix, profileSnap.fixes)
+                        dismiss()
+                    }
+                )
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("No Active Route Corridor", systemImage: "chart.xyaxis.line")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(PadFplPalette.plannedRoute)
+                    Text("Add at least two waypoints in Route & NavLog (or preview an instrument procedure) to display terrain elevation, hazards, and vertical corridor profile.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padSheetSectionSurface(cornerRadius: 16)
+            }
+
+            // Future-ready vertical Profile corridor slices backed by `flightdeck_core::profile::ProfileSlice`.
+            VStack(alignment: .leading, spacing: 10) {
+                Text("CORRIDOR LAYERS")
+                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 8) {
+                    profileLayerChip(
+                        title: "Terrain",
+                        detail: controller.verticalProfileTerrainSamples.isEmpty ? "DEM Idle" : "\(controller.verticalProfileTerrainSamples.count) pts",
+                        active: !controller.verticalProfileTerrainSamples.isEmpty
+                    )
+                    profileLayerChip(
+                        title: "Weather",
+                        detail: profileSlice.hazards.isEmpty ? "No Advisories" : "\(profileSlice.hazards.count) Hazard(s)",
+                        active: !profileSlice.hazards.isEmpty
+                    )
+                    profileLayerChip(
+                        title: "Airspace",
+                        detail: profileSlice.airspaces.isEmpty ? "Slice Ready" : "\(profileSlice.airspaces.count) Vol",
+                        active: !profileSlice.airspaces.isEmpty
+                    )
+                    profileLayerChip(
+                        title: "Winds & Fuel Opt",
+                        detail: profileSlice.windGrid.isEmpty ? "Aloft Hook" : "\(profileSlice.windGrid.count) Lvls",
+                        active: !profileSlice.windGrid.isEmpty
+                    )
+                }
+
+                if !profileSlice.hazards.isEmpty {
+                    ForEach(profileSlice.hazards) { hz in
+                        HStack(spacing: 8) {
+                            Text(hz.kind.uppercased())
+                                .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.orange.opacity(0.20), in: Capsule())
+                                .foregroundStyle(Color.orange)
+                            Text(hz.summary)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Spacer()
+                            Text(String(format: "%.0f–%.0f NM", hz.startNm, hz.endNm))
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .padding(14)
+            .padSheetSectionSurface(cornerRadius: 16)
+        }
+    }
+
+    private func profileLayerChip(title: String, detail: String, active: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(active ? PadFplPalette.plannedRoute : .primary)
+            Text(detail)
+                .font(.system(size: 9.5, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            active ? PadFplPalette.plannedRoute.opacity(0.14) : PadFplPalette.surfaceWell,
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
     }
 
     private var cruisePerformanceStrip: some View {

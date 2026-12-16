@@ -4,6 +4,8 @@
 pub mod catalog;
 mod extrude;
 pub mod pmtiles;
+mod pmtiles_wire;
+pub mod query;
 
 use crate::airspace::catalog::{builtin_ny_nj_airspaces, builtin_ny_nj_notices};
 use crate::airspace::extrude::{

@@ -27,6 +27,51 @@ pub struct ProfileHazardSpan {
     pub ceiling_ft: Option<i32>,
 }
 
+/// Along-track terrain elevation sample reserved for vertical Profile terrain cutaways.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProfileTerrainSample {
+    /// Route distance in nautical miles from departure.
+    pub distance_nm: f64,
+    /// Terrain elevation in feet MSL.
+    pub elevation_ft: f32,
+}
+
+/// Along-track airspace intersection span reserved for vertical Profile airspace bands.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProfileAirspaceSpan {
+    /// Airspace name (`"NEW YORK CLASS B"`, `"WALKER LO* MOA"`).
+    pub name: String,
+    /// Single-token class (`"B"`, `"C"`, `"D"`, `"E"`, `"R"`, `"MOA"`, etc.).
+    pub class_code: String,
+    /// Route entry distance in nautical miles from departure.
+    pub start_nm: f64,
+    /// Route exit distance in nautical miles from departure.
+    pub end_nm: f64,
+    /// Floor altitude in feet.
+    pub floor_ft: i32,
+    /// Ceiling altitude in feet.
+    pub ceiling_ft: i32,
+}
+
+/// Multi-altitude wind/temperature/fuel-optimization grid sample (`world-aloft` integration hook).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProfileWindLayerSample {
+    /// Route distance in nautical miles from departure.
+    pub distance_nm: f64,
+    /// Pressure altitude in feet.
+    pub altitude_ft: i32,
+    /// True wind direction in degrees.
+    pub wind_dir_deg: f32,
+    /// Wind speed in knots.
+    pub wind_speed_kt: f32,
+    /// Headwind component in knots (`> 0` headwind, `< 0` tailwind).
+    pub headwind_kt: f32,
+    /// Optional outside air temperature in degrees Celsius.
+    pub oat_c: Option<f32>,
+    /// Optional relative fuel burn change vs. filed altitude (`%`, negative saves fuel).
+    pub fuel_burn_delta_pct: Option<f32>,
+}
+
 /// Complete vertical Profile along-track weather slice response.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProfileSlice {
@@ -34,6 +79,15 @@ pub struct ProfileSlice {
     pub total_distance_nm: f64,
     /// Ordered hazard intervals intersected along the planned route corridor.
     pub hazards: Vec<ProfileHazardSpan>,
+    /// Reserved along-track DEM terrain elevation profile samples.
+    #[serde(default)]
+    pub terrain_samples: Vec<ProfileTerrainSample>,
+    /// Reserved along-track airspace corridor spans.
+    #[serde(default)]
+    pub airspaces: Vec<ProfileAirspaceSpan>,
+    /// Reserved multi-altitude winds aloft / FAA fuel-optimization grid samples.
+    #[serde(default)]
+    pub wind_grid: Vec<ProfileWindLayerSample>,
 }
 
 /// Evaluates `airmass` advisories along a planned horizontal & vertical corridor using `world_weather`.
@@ -51,7 +105,7 @@ pub fn evaluate_profile_slice(
     let Some(handle) = airmass else {
         return ProfileSlice {
             total_distance_nm,
-            hazards: Vec::new(),
+            ..ProfileSlice::default()
         };
     };
 
@@ -70,7 +124,7 @@ pub fn evaluate_profile_slice(
     ) else {
         return ProfileSlice {
             total_distance_nm,
-            hazards: Vec::new(),
+            ..ProfileSlice::default()
         };
     };
 
@@ -84,6 +138,7 @@ pub fn evaluate_profile_slice(
     ProfileSlice {
         total_distance_nm,
         hazards,
+        ..ProfileSlice::default()
     }
 }
 

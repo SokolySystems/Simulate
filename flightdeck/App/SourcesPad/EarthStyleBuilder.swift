@@ -40,6 +40,8 @@ enum EarthStyleBuilder {
     static let svsBuildingsSourceId = "svs_buildings"
     /// GeoJSON source carrying `BriefingGeoJsonBuilder` output (Leidos briefing hazards).
     static let briefingHazardsSourceId = "briefing_hazards"
+    /// GeoJSON source highlighting a tapped or searched airspace polygon boundary.
+    static let inspectedAirspaceSourceId = "inspected_airspace_highlight"
     /// GeoJSON source carrying fail-closed Airmass `METAR` / `SPECI` / `PIREP` station features.
     static let weatherStationsSourceId = "weather_stations"
     /// GeoJSON source carrying altitude-filtered Airmass `AIRMET` / `SIGMET` / `G-AIRMET` / `CWA` advisories.
@@ -397,6 +399,12 @@ enum EarthStyleBuilder {
             "buffer": 64,
             "data": briefingObj,
         ]
+        sources[inspectedAirspaceSourceId] = [
+            "type": "geojson",
+            "maxzoom": 14,
+            "buffer": 64,
+            "data": ["type": "FeatureCollection", "features": []],
+        ]
 
         // Live Airmass station METAR/PIREP rings and altitude-filtered AIRMET/SIGMET advisories.
         let weatherStationsObj = (weatherStationsGeoJson.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) })
@@ -680,6 +688,27 @@ enum EarthStyleBuilder {
             sourceName: weatherStationsSourceId,
             config: config
         ))
+        out.append(contentsOf: [
+            [
+                "id": "inspected-airspace-fill",
+                "type": "fill",
+                "source": inspectedAirspaceSourceId,
+                "paint": [
+                    "fill-color": "#22d3ee",
+                    "fill-opacity": 0.14,
+                ],
+            ],
+            [
+                "id": "inspected-airspace-outline",
+                "type": "line",
+                "source": inspectedAirspaceSourceId,
+                "paint": [
+                    "line-color": "#38bdf8",
+                    "line-width": 2.8,
+                    "line-opacity": 0.95,
+                ],
+            ],
+        ])
 
         // 5. Detailed airport aprons/taxiways/centerlines (above paper/digital charts, below runways)
         //    -> Crisp vector IAC runways -> runway centerline/threshold details

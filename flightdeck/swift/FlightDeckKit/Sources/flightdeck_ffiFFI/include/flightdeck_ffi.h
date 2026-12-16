@@ -315,6 +315,40 @@ FlightDeckByteBuffer flightdeck_session_search_nav_points_json(
     uint32_t limit,
     double now_utc_s
 );
+FlightDeckByteBuffer flightdeck_session_search_nav_points_viewport_json(
+    const FlightDeckSession *session,
+    const uint8_t *query_utf8,
+    size_t query_len,
+    bool has_near,
+    double near_lat_deg,
+    double near_lon_deg,
+    bool has_viewport,
+    double min_lat_deg,
+    double min_lon_deg,
+    double max_lat_deg,
+    double max_lon_deg,
+    uint32_t limit,
+    double now_utc_s
+);
+bool flightdeck_session_set_airspace_pmtiles_path(
+    const FlightDeckSession *session,
+    const uint8_t *path_utf8,
+    size_t path_len
+);
+FlightDeckByteBuffer flightdeck_session_airspaces_at_point_json(
+    const FlightDeckSession *session,
+    double lat_deg,
+    double lon_deg
+);
+FlightDeckByteBuffer flightdeck_session_search_airspaces_json(
+    const FlightDeckSession *session,
+    const uint8_t *query_utf8,
+    size_t query_len,
+    bool has_near,
+    double near_lat_deg,
+    double near_lon_deg,
+    uint32_t limit
+);
 typedef struct {
     float adaptive_scale;
     float ownship_icon_scale;

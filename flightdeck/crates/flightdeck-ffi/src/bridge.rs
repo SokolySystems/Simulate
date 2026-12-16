@@ -39,9 +39,11 @@ pub use layers_airmass::{
 pub use navdata::{
     FlightDeckMapSymbologyScale, FlightDeckSpriteImage, flightdeck_aero_style_layers_json,
     flightdeck_compute_map_symbology_scale, flightdeck_render_aero_sprite_rgba,
-    flightdeck_session_aero_points_geojson, flightdeck_session_clear_navdata,
-    flightdeck_session_load_navdata_simwpt, flightdeck_session_pick_nav_point_json,
-    flightdeck_session_search_nav_points_json, flightdeck_session_set_navdata_clock,
+    flightdeck_session_aero_points_geojson, flightdeck_session_airspaces_at_point_json,
+    flightdeck_session_clear_navdata, flightdeck_session_load_navdata_simwpt,
+    flightdeck_session_pick_nav_point_json, flightdeck_session_search_airspaces_json,
+    flightdeck_session_search_nav_points_json, flightdeck_session_search_nav_points_viewport_json,
+    flightdeck_session_set_airspace_pmtiles_path, flightdeck_session_set_navdata_clock,
 };
 pub use panel::{
     flightdeck_discovery_beacon_port, flightdeck_route_optimal_insertion_index,

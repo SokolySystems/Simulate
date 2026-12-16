@@ -90,4 +90,84 @@ impl FlightDeckSession {
         self.navdata
             .search_json(&self.planet, query, near, limit, now_utc_s)
     }
+
+    /// Searches nav points with active map viewport bias, multi-format coords, PBD, and names.
+    #[must_use]
+    pub fn search_nav_points_with_viewport_json(
+        &self,
+        query: &str,
+        near: Option<(f64, f64)>,
+        viewport_bbox: Option<(f64, f64, f64, f64)>,
+        limit: usize,
+        now_utc_s: f64,
+    ) -> String {
+        self.navdata.search_json_with_viewport(
+            &self.planet,
+            query,
+            near,
+            viewport_bbox,
+            limit,
+            now_utc_s,
+        )
+    }
+
+    /// Opens or clears the offline `airspace.pmtiles` inspector archive backing point and catalog queries.
+    #[must_use]
+    pub fn set_airspace_pmtiles_path(&self, path: Option<&str>) -> bool {
+        let Ok(mut guard) = self.airspace_index.lock() else {
+            return false;
+        };
+        let clean = path.map(str::trim).filter(|s| !s.is_empty());
+        let Some(p) = clean else {
+            *guard = None;
+            return true;
+        };
+        if guard
+            .as_ref()
+            .is_some_and(|idx| idx.path() == std::path::Path::new(p))
+        {
+            return true;
+        }
+        match flightdeck_map::airspace::query::AirspacePmTilesIndex::open(std::path::Path::new(p)) {
+            Ok(idx) => {
+                *guard = Some(idx);
+                true
+            }
+            Err(_) => {
+                *guard = None;
+                false
+            }
+        }
+    }
+
+    /// Returns JSON array of all airspaces enclosing `(lat_deg, lon_deg)`, low-to-high with frequencies.
+    #[must_use]
+    pub fn airspaces_at_point_json(&self, lat_deg: f64, lon_deg: f64) -> String {
+        let Ok(mut guard) = self.airspace_index.lock() else {
+            return String::from("[]");
+        };
+        let Some(ref mut idx) = *guard else {
+            return String::from("[]");
+        };
+        let hits = idx.airspaces_at_point(lat_deg, lon_deg, self.navdata.comms());
+        serde_json::to_string(&hits).unwrap_or_else(|_| String::from("[]"))
+    }
+
+    /// Searches offline `airspace.pmtiles` volumes by identifier or name (`"[]"` when closed).
+    #[must_use]
+    pub fn search_airspaces_json(
+        &self,
+        query: &str,
+        near: Option<(f64, f64)>,
+        limit: usize,
+    ) -> String {
+        let Ok(mut guard) = self.airspace_index.lock() else {
+            return String::from("[]");
+        };
+        let Some(ref mut idx) = *guard else {
+            return String::from("[]");
+        };
+        let hits = idx.search_airspaces(query, near, self.navdata.comms(), limit);
+        serde_json::to_string(&hits).unwrap_or_else(|_| String::from("[]"))
+    }
 }

@@ -1,7 +1,9 @@
 //! Surveyed airport runway GeoJSON `FeatureCollection` builder backed by
 //! `flightbag_airports::builtin()` on `WGS-84` Earth.
 
-use flightbag::{AirportRecord, VerticalDatum};
+use crate::airspace::query::{CommFrequencyJson, comm_records_to_json};
+use flightbag::{AirportRecord, FrequencyRole, VerticalDatum};
+use flightbag_core::{CommFrequencyRecord, CommFrequencyRole, CommIndex};
 use flightdeck_link::planet::PlanetaryReference;
 
 /// Generates a GeoJSON `FeatureCollection` of surveyed airport runways (surface polygons, perimeter outlines,
@@ -218,10 +220,21 @@ fn push_sep(out: &mut String, first: &mut bool) {
 
 /// Resolves an airport identifier (`"N51"`, `"KEWR"`, `"KHSV"`, `"EWR"`, etc.) from
 /// `AirportDatabase::builtin()` on `WGS-84` Earth, returning UTF-8 JSON metadata with surveyed
-/// coordinates, field elevation (`m` above declared datum), towered flag, and runway designators
-/// (`"{}"` when unknown or on a non-Earth body).
+/// coordinates, field elevation (`m` above declared datum), towered flag, runway designators,
+/// and communication frequencies (`"{}"` when unknown or on a non-Earth body).
 #[must_use]
 pub fn lookup_airport_json(planet: &PlanetaryReference, query_code: &str) -> String {
+    lookup_airport_json_with_comms(planet, query_code, None)
+}
+
+/// Resolves an airport identifier with optional NASR [`CommIndex`] frequencies (`FBCOMM01`),
+/// falling back to the built-in airport database frequencies when `comms` has no entry.
+#[must_use]
+pub fn lookup_airport_json_with_comms(
+    planet: &PlanetaryReference,
+    query_code: &str,
+    comms: Option<&CommIndex>,
+) -> String {
     if !planet.is_earth_wgs84() {
         return "{}".to_owned();
     }
@@ -266,13 +279,60 @@ pub fn lookup_airport_json(planet: &PlanetaryReference, query_code: &str) -> Str
     let name = escape_json_ascii(&rec.name);
     let city = escape_json_ascii(&rec.municipality);
     let segments_json = super::runways_iac::serialize_runway_segments_json(rec);
+    let freqs = resolve_airport_frequencies(rec, &clean, comms);
+    let freqs_json = serde_json::to_string(&freqs).unwrap_or_else(|_| String::from("[]"));
     format!(
         "{{\"code\":\"{code}\",\"name\":\"{name}\",\"municipality\":\"{city}\",\
          \"latitude\":{:.6},\"longitude\":{:.6},\"elevation_m\":{:.2},\
          \"towered\":{},\"longest_runway_m\":{:.1},\"runways\":[{rwy_list}],\
-         \"runway_segments\":{segments_json}}}",
+         \"runway_segments\":{segments_json},\"frequencies\":{freqs_json}}}",
         rec.lat_deg, rec.lon_deg, elev_datum_m, rec.towered, rec.longest_runway_m,
     )
+}
+
+fn resolve_airport_frequencies(
+    rec: &AirportRecord,
+    clean_query: &str,
+    comms: Option<&CommIndex>,
+) -> Vec<CommFrequencyJson> {
+    if let Some(idx) = comms {
+        let candidates = [
+            rec.ids.faa_lid.map(|c| c.as_str().to_owned()),
+            Some(rec.ids.primary.as_str().to_owned()),
+            Some(clean_query.to_owned()),
+        ];
+        for cand in candidates.into_iter().flatten() {
+            let recs = idx.airport_frequencies(&cand);
+            if !recs.is_empty() {
+                return comm_records_to_json(recs);
+            }
+        }
+    }
+    let fallback: Vec<CommFrequencyRecord> = rec
+        .frequencies
+        .iter()
+        .map(|f| {
+            let role = match f.role {
+                FrequencyRole::Ctaf => CommFrequencyRole::Ctaf,
+                FrequencyRole::Unicom => CommFrequencyRole::Unicom,
+                FrequencyRole::Atis => CommFrequencyRole::Atis,
+                FrequencyRole::Awos => CommFrequencyRole::Awos,
+                FrequencyRole::Ground => CommFrequencyRole::Ground,
+                FrequencyRole::Tower => CommFrequencyRole::Tower,
+                FrequencyRole::Approach => CommFrequencyRole::Approach,
+                FrequencyRole::Departure => CommFrequencyRole::Departure,
+            };
+            CommFrequencyRecord {
+                role,
+                freq_khz: f.khz,
+                callsign: String::new(),
+                sector: String::new(),
+                hours: String::new(),
+                remark: String::new(),
+            }
+        })
+        .collect();
+    comm_records_to_json(&fallback)
 }
 
 fn escape_json_ascii(raw: &str) -> String {

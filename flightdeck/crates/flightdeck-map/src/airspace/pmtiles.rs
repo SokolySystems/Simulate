@@ -3,6 +3,9 @@
 //! Reads compiled `Flightbag` `airspace.pmtiles` headers and uncompressed `.mvt` tile payloads
 //! into [`flightbag_core::AirspaceVolume`] values without external protobuf/archive dependencies.
 
+use super::pmtiles_wire::{
+    PmResult, read_fixed, read_len_bytes, read_packed_varints, read_varint, skip_field,
+};
 use core::f64::consts::PI;
 use flightbag_core::{
     AirspaceClassification, AirspacePolygon, AirspaceVolume, AltitudeDatum,
@@ -12,78 +15,28 @@ use world_core::GeodeticPosition;
 
 use flightdeck_link::error::FlightDeckError;
 
-const PMTILES_V3_MAGIC: &[u8; 8] = b"PMTiles\x03";
-const PMTILES_HEADER_BYTES: usize = 127;
+pub use super::pmtiles_wire::{PmTilesHeader, parse_pmtiles_header};
 
-/// Parsed 127-byte `PMTiles` v3 archive header (`Flightbag` `airspace.pmtiles`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PmTilesHeader {
-    /// Byte offset of the root directory.
-    pub root_dir_offset: u64,
-    /// Byte length of the root directory.
-    pub root_dir_bytes: u64,
-    /// Byte offset of the JSON metadata block.
-    pub metadata_offset: u64,
-    /// Byte length of the JSON metadata block.
-    pub metadata_bytes: u64,
-    /// Byte offset of tile data payloads.
-    pub tile_data_offset: u64,
-    /// Byte length of tile data payloads.
-    pub tile_data_bytes: u64,
-    /// Number of addressed tiles in the archive.
-    pub addressed_tiles_count: u64,
-    /// Tile payload type (`1` = MVT).
-    pub tile_type: u8,
-    /// Tile compression (`1` = None, `2` = Gzip).
-    pub tile_compression: u8,
-    /// Minimum zoom level.
-    pub min_zoom: u8,
-    /// Maximum zoom level.
-    pub max_zoom: u8,
-    /// Geographic bounds `[min_lon, min_lat, max_lon, max_lat]` in degrees.
-    pub bounds_deg: [f64; 4],
-}
-
-/// Parses and validates a 127-byte `PMTiles` v3 header prefix.
-///
-/// # Errors
-///
-/// Returns [`FlightDeckError::PmTiles`] if `bytes` is shorter than 127 bytes or lacks `PMTiles\x03`.
-pub fn parse_pmtiles_header(bytes: &[u8]) -> Result<PmTilesHeader, FlightDeckError> {
-    if bytes.len() < PMTILES_HEADER_BYTES {
-        return Err(pm_err(format!(
-            "header shorter than 127 bytes ({})",
-            bytes.len()
-        )));
-    }
-    if bytes.get(0..8) != Some(PMTILES_V3_MAGIC) {
-        return Err(pm_err("invalid PMTiles v3 magic"));
-    }
-    let min_lon = f64::from(i32_le(bytes, 102)?) * 1e-7;
-    let min_lat = f64::from(i32_le(bytes, 106)?) * 1e-7;
-    let max_lon = f64::from(i32_le(bytes, 110)?) * 1e-7;
-    let max_lat = f64::from(i32_le(bytes, 114)?) * 1e-7;
-    Ok(PmTilesHeader {
-        root_dir_offset: u64_le(bytes, 8)?,
-        root_dir_bytes: u64_le(bytes, 16)?,
-        metadata_offset: u64_le(bytes, 24)?,
-        metadata_bytes: u64_le(bytes, 32)?,
-        tile_data_offset: u64_le(bytes, 56)?,
-        tile_data_bytes: u64_le(bytes, 64)?,
-        addressed_tiles_count: u64_le(bytes, 72)?,
-        tile_compression: *bytes.get(98).unwrap_or(&0),
-        tile_type: *bytes.get(99).unwrap_or(&0),
-        min_zoom: *bytes.get(100).unwrap_or(&0),
-        max_zoom: *bytes.get(101).unwrap_or(&0),
-        bounds_deg: [min_lon, min_lat, max_lon, max_lat],
-    })
+/// Decoded MVT 2.1 `airspace` polygon feature paired with its unmangled `airspace_key` and tags.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DecodedAirspaceFeature {
+    /// Extrudable 3D airspace volume with `controlling_agency` and `hours_of_use`.
+    pub volume: AirspaceVolume,
+    /// Raw MVT `airspace_key` without manifold `part` / tile coordinates.
+    pub raw_airspace_key: String,
+    /// Compact encoded VHF frequency list (`"mhz|role|callsign|sector;..."`), if embedded.
+    pub freqs_raw: String,
+    /// Whether this feature is a continental/enroute Class E blanket.
+    pub is_enroute_blanket: bool,
+    /// Effective display ceiling datum (`msl`, `agl`, etc.).
+    pub display_upper_datum: AltitudeDatum,
 }
 
 #[derive(Clone, Debug)]
 enum MvtVal {
     Str(String),
     Num(f64),
-    Bool,
+    Bool(bool),
 }
 
 #[derive(Default)]
@@ -106,6 +59,21 @@ pub fn decode_mvt_airspace_tile(
     tile_x: u32,
     tile_y: u32,
 ) -> Result<Vec<AirspaceVolume>, FlightDeckError> {
+    decode_mvt_airspace_features(mvt_bytes, zoom, tile_x, tile_y)
+        .map(|items| items.into_iter().map(|item| item.volume).collect())
+}
+
+/// Decodes rich `airspace` features including `freqs`, `agency`, `hours`, and blanket status.
+///
+/// # Errors
+///
+/// Returns [`FlightDeckError::PmTiles`] on malformed protobuf varints or wire tags.
+pub fn decode_mvt_airspace_features(
+    mvt_bytes: &[u8],
+    zoom: u8,
+    tile_x: u32,
+    tile_y: u32,
+) -> Result<Vec<DecodedAirspaceFeature>, FlightDeckError> {
     let mut cursor = 0usize;
     let mut out = Vec::new();
     while cursor < mvt_bytes.len() {
@@ -124,8 +92,6 @@ pub fn decode_mvt_airspace_tile(
     }
     Ok(out)
 }
-
-type PmResult<T> = Result<T, FlightDeckError>;
 
 fn decode_layer(bytes: &[u8]) -> PmResult<RawLayer<'_>> {
     let mut layer = RawLayer {
@@ -180,8 +146,7 @@ fn decode_mvt_value(bytes: &[u8]) -> Result<MvtVal, FlightDeckError> {
                 result = MvtVal::Num(signed as f64);
             }
             (7, 0) => {
-                let _ = read_varint(bytes, &mut cursor)?;
-                result = MvtVal::Bool;
+                result = MvtVal::Bool(read_varint(bytes, &mut cursor)? != 0);
             }
             (_, wire) => skip_field(bytes, &mut cursor, wire)?,
         }
@@ -194,7 +159,7 @@ fn decode_layer_volumes(
     zoom: u8,
     tile_x: u32,
     tile_y: u32,
-    out: &mut Vec<AirspaceVolume>,
+    out: &mut Vec<DecodedAirspaceFeature>,
 ) -> Result<(), FlightDeckError> {
     for &feat_bytes in &layer.features {
         let mut cursor = 0usize;
@@ -226,70 +191,121 @@ fn decode_layer_volumes(
     Ok(())
 }
 
+struct ParsedVolumeTags {
+    airspace_key: String,
+    ident: String,
+    name: String,
+    class_code: String,
+    local_type: String,
+    lower_ft: i32,
+    upper_ft: i32,
+    display_upper_ft: Option<i32>,
+    lower_datum: AltitudeDatum,
+    upper_datum: AltitudeDatum,
+    display_upper_datum: AltitudeDatum,
+    part: String,
+    agency: Option<String>,
+    hours: Option<String>,
+    freqs_raw: String,
+    is_enroute_blanket: bool,
+}
+
+impl Default for ParsedVolumeTags {
+    fn default() -> Self {
+        Self {
+            airspace_key: String::from("MVT-AIRSPACE"),
+            ident: String::from("AIRSPACE"),
+            name: String::from("AIRSPACE"),
+            class_code: String::from("E"),
+            local_type: String::from("CLASS_E5"),
+            lower_ft: 0,
+            upper_ft: 5_000,
+            display_upper_ft: None,
+            lower_datum: AltitudeDatum::Msl,
+            upper_datum: AltitudeDatum::Msl,
+            display_upper_datum: AltitudeDatum::Msl,
+            part: String::from("full"),
+            agency: None,
+            hours: None,
+            freqs_raw: String::new(),
+            is_enroute_blanket: false,
+        }
+    }
+}
+
+fn parse_volume_tag_kv(st: &mut ParsedVolumeTags, key: &str, val: &MvtVal) {
+    match (key, val) {
+        ("airspace_key", MvtVal::Str(s)) if !s.is_empty() => st.airspace_key.clone_from(s),
+        ("ident", MvtVal::Str(s)) if !s.is_empty() => st.ident.clone_from(s),
+        ("name", MvtVal::Str(s)) if !s.is_empty() => st.name.clone_from(s),
+        ("class", MvtVal::Str(s)) => st.class_code.clone_from(s),
+        ("local_type", MvtVal::Str(s)) => st.local_type.clone_from(s),
+        ("part", MvtVal::Str(s)) if !s.is_empty() => st.part.clone_from(s),
+        ("agency", MvtVal::Str(s)) if !s.is_empty() => st.agency = Some(s.clone()),
+        ("hours", MvtVal::Str(s)) if !s.is_empty() => st.hours = Some(s.clone()),
+        ("freqs", MvtVal::Str(s)) if !s.is_empty() => st.freqs_raw.clone_from(s),
+        ("is_enroute_blanket", MvtVal::Bool(b)) => st.is_enroute_blanket = *b,
+        ("lower_ft", MvtVal::Num(n)) => st.lower_ft = n.round() as i32,
+        ("upper_ft", MvtVal::Num(n)) => st.upper_ft = n.round() as i32,
+        ("display_upper_m", MvtVal::Num(m)) if *m > 0.0 => {
+            st.display_upper_ft = Some((m / 0.3048).round() as i32);
+        }
+        ("lower_datum", MvtVal::Str(s)) => st.lower_datum = parse_datum(s),
+        ("upper_datum", MvtVal::Str(s)) => st.upper_datum = parse_datum(s),
+        ("display_upper_datum", MvtVal::Str(s)) => {
+            st.display_upper_datum = parse_datum(s);
+            st.upper_datum = st.display_upper_datum;
+        }
+        _ => {}
+    }
+}
+
 fn build_volume_from_tags(
     layer: &RawLayer<'_>,
     tags: &[u64],
     (zoom, tile_x, tile_y): (u8, u32, u32),
     polygons: Vec<AirspacePolygon>,
-) -> Option<AirspaceVolume> {
-    let mut airspace_key = String::from("MVT-AIRSPACE");
-    let mut ident = String::from("AIRSPACE");
-    let mut name = String::from("AIRSPACE");
-    let mut class_code = String::from("E");
-    let mut local_type = String::from("CLASS_E5");
-    let mut lower_ft = 0i32;
-    let mut upper_ft = 5_000i32;
-    let mut display_upper_ft: Option<i32> = None;
-    let mut lower_datum = AltitudeDatum::Msl;
-    let mut upper_datum = AltitudeDatum::Msl;
-    let mut part = String::from("full");
-
+) -> Option<DecodedAirspaceFeature> {
+    let mut st = ParsedVolumeTags::default();
     let mut idx = 0usize;
     while let (Some(&k_idx), Some(&v_idx)) = (tags.get(idx), tags.get(idx.saturating_add(1))) {
         idx = idx.saturating_add(2);
-        let Some(&key) = layer.keys.get(k_idx as usize) else {
-            continue;
-        };
-        let Some(val) = layer.values.get(v_idx as usize) else {
-            continue;
-        };
-        match (key, val) {
-            ("airspace_key", MvtVal::Str(s)) if !s.is_empty() => airspace_key.clone_from(s),
-            ("ident", MvtVal::Str(s)) if !s.is_empty() => ident.clone_from(s),
-            ("name", MvtVal::Str(s)) if !s.is_empty() => name.clone_from(s),
-            ("class", MvtVal::Str(s)) => class_code.clone_from(s),
-            ("local_type", MvtVal::Str(s)) => local_type.clone_from(s),
-            ("part", MvtVal::Str(s)) if !s.is_empty() => part.clone_from(s),
-            ("lower_ft", MvtVal::Num(n)) => lower_ft = n.round() as i32,
-            ("upper_ft", MvtVal::Num(n)) => upper_ft = n.round() as i32,
-            ("display_upper_m", MvtVal::Num(m)) if *m > 0.0 => {
-                display_upper_ft = Some((m / 0.3048).round() as i32);
-            }
-            ("lower_datum", MvtVal::Str(s)) => lower_datum = parse_datum(s),
-            ("upper_datum" | "display_upper_datum", MvtVal::Str(s)) => upper_datum = parse_datum(s),
-            _ => {}
+        if let (Some(&key), Some(val)) = (
+            layer.keys.get(k_idx as usize),
+            layer.values.get(v_idx as usize),
+        ) {
+            parse_volume_tag_kv(&mut st, key, val);
         }
     }
-    let eff_upper_ft = display_upper_ft.unwrap_or(upper_ft).max(lower_ft);
-    let unique_key =
-        format!("{airspace_key}#{part}@{lower_ft}..{eff_upper_ft}@{zoom}/{tile_x}/{tile_y}");
-    Some(AirspaceVolume {
-        airspace_key: unique_key,
-        ident,
-        name,
-        sector: Some(format!("mvt:{part}:{zoom}:{tile_x}:{tile_y}")),
-        classification: parse_classification(&class_code, &local_type),
+    let eff_upper_ft = st.display_upper_ft.unwrap_or(st.upper_ft).max(st.lower_ft);
+    let raw_airspace_key = st.airspace_key.clone();
+    let volume = AirspaceVolume {
+        airspace_key: format!(
+            "{}#{}@{}..{}@{zoom}/{tile_x}/{tile_y}",
+            st.airspace_key, st.part, st.lower_ft, eff_upper_ft
+        ),
+        ident: st.ident,
+        name: st.name,
+        sector: Some(format!("mvt:{}:{zoom}:{tile_x}:{tile_y}", st.part)),
+        classification: parse_classification(&st.class_code, &st.local_type),
         lower: VerticalLimit {
-            datum: lower_datum,
-            value_ft: lower_ft,
+            datum: st.lower_datum,
+            value_ft: st.lower_ft,
         },
         upper: VerticalLimit {
-            datum: upper_datum,
+            datum: st.upper_datum,
             value_ft: eff_upper_ft,
         },
-        hours_of_use: None,
-        controlling_agency: None,
+        hours_of_use: st.hours,
+        controlling_agency: st.agency,
         polygons,
+    };
+    Some(DecodedAirspaceFeature {
+        volume,
+        raw_airspace_key,
+        freqs_raw: st.freqs_raw,
+        is_enroute_blanket: st.is_enroute_blanket,
+        display_upper_datum: st.display_upper_datum,
     })
 }
 
@@ -425,74 +441,4 @@ fn parse_classification(class_code: &str, local_type: &str) -> AirspaceClassific
 fn unzigzag32(v: u64) -> i32 {
     let v32 = v as u32;
     ((v32 >> 1) as i32) ^ -((v32 & 1) as i32)
-}
-
-fn pm_err(reason: impl Into<String>) -> FlightDeckError {
-    FlightDeckError::PmTiles {
-        reason: reason.into(),
-    }
-}
-
-fn read_varint(bytes: &[u8], cursor: &mut usize) -> Result<u64, FlightDeckError> {
-    let mut val = 0u64;
-    let mut shift = 0u32;
-    loop {
-        let b = *bytes
-            .get(*cursor)
-            .ok_or_else(|| pm_err("unexpected EOF in varint"))?;
-        *cursor = cursor.saturating_add(1);
-        val |= u64::from(b & 0x7f) << shift;
-        if (b & 0x80) == 0 {
-            return Ok(val);
-        }
-        shift = shift.saturating_add(7);
-        if shift >= 64 {
-            return Err(pm_err("varint overflow"));
-        }
-    }
-}
-
-fn read_len_bytes<'a>(bytes: &'a [u8], cursor: &mut usize) -> PmResult<&'a [u8]> {
-    let len = read_varint(bytes, cursor)? as usize;
-    read_fixed(bytes, cursor, len)
-}
-
-fn read_fixed<'a>(bytes: &'a [u8], cursor: &mut usize, len: usize) -> PmResult<&'a [u8]> {
-    let end = cursor.saturating_add(len);
-    let slice = bytes
-        .get(*cursor..end)
-        .ok_or_else(|| pm_err("field exceeds buffer"))?;
-    *cursor = end;
-    Ok(slice)
-}
-
-fn read_packed_varints(bytes: &[u8]) -> Result<Vec<u64>, FlightDeckError> {
-    let mut cursor = 0usize;
-    let mut out = Vec::new();
-    while cursor < bytes.len() {
-        out.push(read_varint(bytes, &mut cursor)?);
-    }
-    Ok(out)
-}
-
-fn skip_field(bytes: &[u8], cursor: &mut usize, wire: u64) -> Result<(), FlightDeckError> {
-    match wire {
-        0 => read_varint(bytes, cursor).map(|_| ()),
-        1 => read_fixed(bytes, cursor, 8).map(|_| ()),
-        2 => read_len_bytes(bytes, cursor).map(|_| ()),
-        5 => read_fixed(bytes, cursor, 4).map(|_| ()),
-        other => Err(pm_err(format!("unsupported wire type {other}"))),
-    }
-}
-
-fn u64_le(bytes: &[u8], offset: usize) -> Result<u64, FlightDeckError> {
-    let mut c = offset;
-    let arr = <[u8; 8]>::try_from(read_fixed(bytes, &mut c, 8)?).unwrap_or([0; 8]);
-    Ok(u64::from_le_bytes(arr))
-}
-
-fn i32_le(bytes: &[u8], offset: usize) -> Result<i32, FlightDeckError> {
-    let mut c = offset;
-    let arr = <[u8; 4]>::try_from(read_fixed(bytes, &mut c, 4)?).unwrap_or([0; 4]);
-    Ok(i32::from_le_bytes(arr))
 }

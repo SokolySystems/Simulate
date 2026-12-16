@@ -374,4 +374,6 @@ pub fn project_hud_runway_from_eye(
     })
 }
 
-pub use super::runways_geojson::{build_airport_runways_geojson, lookup_airport_json};
+pub use super::runways_geojson::{
+    build_airport_runways_geojson, lookup_airport_json, lookup_airport_json_with_comms,
+};

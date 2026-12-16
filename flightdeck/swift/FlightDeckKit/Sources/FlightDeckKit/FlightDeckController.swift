@@ -594,6 +594,7 @@ public final class FlightDeckController {
     @ObservationIgnored private var lastUiFramePublishMediaTime: CFTimeInterval = -100.0
     @ObservationIgnored internal var syncedNavdataPackPath: String?
     @ObservationIgnored internal var syncedNavdataEffectiveDate: String?
+    @ObservationIgnored internal var syncedAirspacePmTilesPath: String?
     @ObservationIgnored var briefingPdfTask: Task<Void, Never>?
     /// Inputs to download the active briefing's PDF again (`retryBriefingPdf`).
     @ObservationIgnored var briefingPdfRetry: (plan: LeidosBriefingClient.BriefingRequestPlan, bundleId: UUID)?

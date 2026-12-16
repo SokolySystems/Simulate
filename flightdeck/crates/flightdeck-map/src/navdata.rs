@@ -9,6 +9,8 @@ pub mod cycle;
 pub mod geojson;
 /// Cross-screen constant-visual-angle avionics map symbology scaling engine.
 pub mod scale;
+/// Unified search, multi-format coordinates, PBD radials, and effective-distance ranking.
+pub mod search;
 /// Binary `SIMWPT01`/`SIMWPT02` (`nasr_waypoints.bin`) parser and spatial bucket index.
 pub mod simwpt;
 /// Pure-Rust analytical SDF RGBA vector sprite rasterizer.
@@ -113,6 +115,12 @@ impl NavdataStore {
         self.index.as_ref().map_or(0, SimWptIndex::record_count)
     }
 
+    /// Returns embedded NASR communication frequencies (`FBCOMM01`), when loaded.
+    #[must_use]
+    pub fn comms(&self) -> Option<&flightbag_core::CommIndex> {
+        self.index.as_ref().and_then(SimWptIndex::comms)
+    }
+
     /// Builds a zoom-decluttered MapLibre GeoJSON `FeatureCollection` of airports, navaids, and fixes.
     ///
     /// Fails closed (returns empty `FeatureCollection`) on Earth whenever no valid cycle is loaded or expired.
@@ -215,7 +223,7 @@ impl NavdataStore {
         best.map(|(feat, dist_m, _)| build_picked_point_json(&feat, dist_m, Some(cycle)))
     }
 
-    /// Searches `SIMWPT01`/`SIMWPT02` identifiers by prefix on Earth (empty `"[]"` when expired).
+    /// Searches `SIMWPT01`/`SIMWPT02` identifiers, names, coordinates, and PBD radials (empty `"[]"` when expired).
     #[must_use]
     pub fn search_json(
         &self,
@@ -225,18 +233,38 @@ impl NavdataStore {
         limit: usize,
         now_utc_s: f64,
     ) -> String {
+        self.search_json_with_viewport(planet, raw_query, near, None, limit, now_utc_s)
+    }
+
+    /// Variant of [`Self::search_json`] biasing candidates inside the active map `viewport_bbox`.
+    #[must_use]
+    pub fn search_json_with_viewport(
+        &self,
+        planet: &PlanetaryReference,
+        raw_query: &str,
+        near: Option<(f64, f64)>,
+        viewport_bbox: Option<(f64, f64, f64, f64)>,
+        limit: usize,
+        now_utc_s: f64,
+    ) -> String {
         let query = raw_query.trim().to_ascii_uppercase();
         if query.is_empty() || limit == 0 {
             return "[]".to_owned();
         }
+        let db = flightbag_airports::builtin();
         if !planet.is_earth_wgs84() {
-            let matches: Vec<ClassifiedNavFeature> = planetary_sites(planet)
-                .into_iter()
-                .filter(|s| {
-                    s.ident.starts_with(&query) || s.name.to_ascii_uppercase().contains(&query)
-                })
-                .take(limit)
-                .collect();
+            let mut matches: Vec<ClassifiedNavFeature> = Vec::new();
+            if let Some(coord) = search::parse_coordinate_or_pbd(&query, None, db, planet) {
+                matches.push(coord);
+            }
+            for s in planetary_sites(planet) {
+                if s.ident.starts_with(&query) || s.name.to_ascii_uppercase().contains(&query) {
+                    matches.push(s);
+                    if matches.len() >= limit {
+                        break;
+                    }
+                }
+            }
             return build_search_results_json(&matches);
         }
         let effective_utc = self.effective_utc(now_utc_s);
@@ -246,30 +274,8 @@ impl NavdataStore {
         if !cycle.is_valid_at(effective_utc) {
             return "[]".to_owned();
         }
-        let db = flightbag_airports::builtin();
-        let mut results: Vec<ClassifiedNavFeature> = index
-            .search_prefix(&query, 180)
-            .into_iter()
-            .filter(|r| !symbology::is_legacy_vot_record(r))
-            .map(|r| classify_record(r, db, AeroChartStyle::Base))
-            .collect();
-        if query.len() == 3 {
-            let k_pref = format!("K{query}");
-            for rec in index.search_prefix(&k_pref, 12) {
-                if symbology::is_legacy_vot_record(rec) {
-                    continue;
-                }
-                let feat = classify_record(rec, db, AeroChartStyle::Base);
-                if !results
-                    .iter()
-                    .any(|r| r.ident == feat.ident && r.kind == feat.kind)
-                {
-                    results.push(feat);
-                }
-            }
-        }
-        sort_search_results(&mut results, &query, planet, near);
-        results.truncate(limit);
+        let results =
+            search::search_nav_candidates(index, db, planet, &query, near, viewport_bbox, limit);
         build_search_results_json(&results)
     }
 
@@ -363,66 +369,6 @@ fn is_kind_visible_at_zoom(
         NavPointKind::VfrWaypoint => zoom >= 9.0,
         NavPointKind::Fix => zoom >= if is_cnf { 11.5 } else { 10.5 },
     }
-}
-
-fn search_match_tier(feat: &ClassifiedNavFeature, query: &str, k_query: Option<&str>) -> u8 {
-    if feat.ident == query {
-        return 0;
-    }
-    if let Some(k_ident) = k_query
-        && matches!(feat.kind, NavPointKind::Airport)
-        && feat.ident == k_ident
-    {
-        return 1;
-    }
-    if feat.ident.starts_with(query) {
-        return 2;
-    }
-    3
-}
-
-fn sort_search_results(
-    results: &mut [ClassifiedNavFeature],
-    query: &str,
-    planet: &PlanetaryReference,
-    near: Option<(f64, f64)>,
-) {
-    let k_query = (query.len() == 3).then(|| format!("K{query}"));
-    results.sort_by(|a, b| {
-        let tier_a = search_match_tier(a, query, k_query.as_deref());
-        let tier_b = search_match_tier(b, query, k_query.as_deref());
-        tier_a.cmp(&tier_b).then_with(|| {
-            if let Some((ref_lat, ref_lon)) = near {
-                let da = great_circle_distance_m(
-                    planet.render_radius_m,
-                    ref_lat,
-                    ref_lon,
-                    a.lat_deg,
-                    a.lon_deg,
-                );
-                let db = great_circle_distance_m(
-                    planet.render_radius_m,
-                    ref_lat,
-                    ref_lon,
-                    b.lat_deg,
-                    b.lon_deg,
-                );
-                if tier_a <= 1 && (da - db).abs() > 1_852.0 {
-                    return da.total_cmp(&db);
-                }
-                if tier_a > 1 && a.kind.prominence_rank() != b.kind.prominence_rank() {
-                    return a.kind.prominence_rank().cmp(&b.kind.prominence_rank());
-                }
-                if (da - db).abs() > 500.0 {
-                    return da.total_cmp(&db);
-                }
-            }
-            a.kind
-                .prominence_rank()
-                .cmp(&b.kind.prominence_rank())
-                .then_with(|| a.ident.cmp(&b.ident))
-        })
-    });
 }
 
 fn great_circle_distance_m(

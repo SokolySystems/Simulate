@@ -695,11 +695,12 @@ extension FlightDeckController {
         }
     }
 
-    /// Executes identifier prefix search across the Rust FFI boundary when binary `SIMWPT01` is active.
+    /// Executes multi-format aeronautical search across the Rust FFI boundary when `SIMWPT01`/`02` is active.
     internal func rustSearchNavigationPoints(
         query: String,
         nearLatDeg: Double?,
         nearLonDeg: Double?,
+        viewportBbox: (minLat: Double, minLon: Double, maxLat: Double, maxLon: Double)? = nil,
         limit: Int
     ) -> [NavigationPoint]? {
         syncNavdataPackToRust()
@@ -709,16 +710,26 @@ extension FlightDeckController {
         let hasNear = nearLatDeg != nil && nearLonDeg != nil
         let nearLat = nearLatDeg ?? 0.0
         let nearLon = nearLonDeg ?? 0.0
+        let hasVp = viewportBbox != nil
+        let minLat = viewportBbox?.minLat ?? 0.0
+        let minLon = viewportBbox?.minLon ?? 0.0
+        let maxLat = viewportBbox?.maxLat ?? 0.0
+        let maxLon = viewportBbox?.maxLon ?? 0.0
         let nowUtcS = (dataPackStore.referenceUtcOverride ?? Date()).timeIntervalSince1970
         let buf = sessionHandle.withSession { session in
             queryBytes.withUnsafeBufferPointer { qBuf in
-                flightdeck_session_search_nav_points_json(
+                flightdeck_session_search_nav_points_viewport_json(
                     session,
                     qBuf.baseAddress,
                     qBuf.count,
                     hasNear,
                     nearLat,
                     nearLon,
+                    hasVp,
+                    minLat,
+                    minLon,
+                    maxLat,
+                    maxLon,
                     UInt32(max(limit, 1)),
                     nowUtcS
                 )
@@ -731,5 +742,74 @@ extension FlightDeckController {
         return AeroNavJsonDecoder.decodePointArray(from: data) { [weak self] code in
             self?.lookupAirport(code)
         }
+    }
+
+    /// Synchronizes the active offline `airspace.pmtiles` path into Rust for point/catalog queries.
+    public func syncAirspacePmTilesPathIfNeeded() {
+        let resolvedPath: String? = primaryBody == .earth
+            ? (dataPackStore.resolvedPackSet(at: dataPackStore.referenceUtcOverride ?? Date()).airspace?.filePath
+                ?? Bundle.main.url(forResource: "airspace", withExtension: "pmtiles")?.path)
+            : nil
+        if syncedAirspacePmTilesPath == resolvedPath {
+            return
+        }
+        let ok: Bool = sessionHandle.withSession { session in
+            if let path = resolvedPath {
+                let bytes = Array(path.utf8)
+                return bytes.withUnsafeBufferPointer { buf in
+                    flightdeck_session_set_airspace_pmtiles_path(session, buf.baseAddress, buf.count)
+                }
+            }
+            return flightdeck_session_set_airspace_pmtiles_path(session, nil, 0)
+        } ?? false
+        syncedAirspacePmTilesPath = ok ? resolvedPath : nil
+    }
+
+    /// Returns all offline FAA NASR airspaces enclosing `(latitudeDeg, longitudeDeg)` sorted low-to-high.
+    public func airspacesAtPoint(latitudeDeg: Double, longitudeDeg: Double) -> [InspectedAirspace] {
+        guard primaryBody == .earth else { return [] }
+        syncAirspacePmTilesPathIfNeeded()
+        guard syncedAirspacePmTilesPath != nil else { return [] }
+        let buf = sessionHandle.withSession { session in
+            flightdeck_session_airspaces_at_point_json(session, latitudeDeg, longitudeDeg)
+        }
+        guard let buf else { return [] }
+        defer { flightdeck_byte_buffer_free(buf) }
+        guard let ptr = buf.ptr, buf.len > 2 else { return [] }
+        let data = Data(bytes: ptr, count: buf.len)
+        return (try? JSONDecoder().decode([InspectedAirspace].self, from: data)) ?? []
+    }
+
+    /// Searches offline FAA NASR airspaces by identifier or name (`"WALKER"`, `"CLASS B"`, etc.).
+    public func searchAirspaces(
+        _ query: String,
+        near reference: FlightPlanWaypoint? = nil,
+        limit: Int = 12
+    ) -> [InspectedAirspace] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard primaryBody == .earth, trimmed.count >= 2 else { return [] }
+        syncAirspacePmTilesPathIfNeeded()
+        guard syncedAirspacePmTilesPath != nil else { return [] }
+        let nearLat = reference?.latitudeDeg ?? mapReferenceLatitudeDeg
+        let nearLon = reference?.longitudeDeg ?? mapReferenceLongitudeDeg
+        let qBytes = Array(trimmed.utf8)
+        let buf = sessionHandle.withSession { session in
+            qBytes.withUnsafeBufferPointer { qBuf in
+                flightdeck_session_search_airspaces_json(
+                    session,
+                    qBuf.baseAddress,
+                    qBuf.count,
+                    nearLat.isFinite && nearLon.isFinite,
+                    nearLat,
+                    nearLon,
+                    UInt32(max(limit, 1))
+                )
+            }
+        }
+        guard let buf else { return [] }
+        defer { flightdeck_byte_buffer_free(buf) }
+        guard let ptr = buf.ptr, buf.len > 2 else { return [] }
+        let data = Data(bytes: ptr, count: buf.len)
+        return (try? JSONDecoder().decode([InspectedAirspace].self, from: data)) ?? []
     }
 }
