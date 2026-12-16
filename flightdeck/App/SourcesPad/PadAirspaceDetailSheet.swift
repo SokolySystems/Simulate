@@ -154,46 +154,70 @@ struct PadCommFrequencyRow: View {
     let frequency: CommFrequencyItem
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Text(frequency.freqMhz)
-                .font(.system(size: 14, weight: .heavy, design: .monospaced))
-                .foregroundStyle(PadFplPalette.plannedRoute)
-                .frame(minWidth: 74, alignment: .leading)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(PadFplPalette.plannedRoute.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(frequency.label.uppercased())
-                        .font(.system(size: 10, weight: .heavy, design: .monospaced))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(PadFplPalette.surfaceWell, in: Capsule())
+                    Text(frequency.displayTitle)
+                        .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(.primary)
+                        .lineLimit(2)
 
-                    if !frequency.callsign.isEmpty {
-                        Text(frequency.callsign)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
+                    if frequency.isUhf {
+                        badgePill("UHF", tint: .orange)
+                    } else if frequency.isPhoneOnly {
+                        badgePill("PHONE", tint: .secondary)
                     }
                 }
 
-                let details = [frequency.sector, frequency.hours, frequency.remark]
-                    .filter { !$0.isEmpty }
-                    .joined(separator: " · ")
-                if !details.isEmpty {
-                    Text(details)
-                        .font(.system(size: 10.5, design: .monospaced))
+                if let hrs = frequency.formattedHours {
+                    Text(hrs)
+                        .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                }
+
+                ForEach(frequency.formattedPhones, id: \.self) { phone in
+                    HStack(spacing: 4) {
+                        Image(systemName: "phone.fill")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.secondary)
+                        Text(phone)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                }
+
+                if let detail = frequency.detailSubtitle {
+                    Text(detail)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 0)
+
+            Spacer(minLength: 8)
+
+            if !frequency.displayFrequency.isEmpty {
+                Text(frequency.displayFrequency)
+                    .font(.system(size: 14.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(PadFplPalette.plannedRoute)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(PadFplPalette.plannedRoute.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .textSelection(.enabled)
+            }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
         .background(PadFplPalette.surfaceWell.opacity(0.65), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func badgePill(_ text: String, tint: Color) -> some View {
+        Text(text)
+            .font(.system(size: 9, weight: .heavy, design: .monospaced))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1.5)
+            .background(tint.opacity(0.16), in: Capsule())
+            .foregroundStyle(tint)
     }
 }

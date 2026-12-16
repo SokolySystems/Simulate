@@ -823,6 +823,8 @@ struct PadWaypointDetailsSheet: View {
 
     private var airportCommsCard: some View {
         let freqs = resolvedAirport?.frequencies ?? []
+        let vhfFreqs = freqs.filter { !$0.isUhf }
+        let uhfFreqs = freqs.filter(\.isUhf)
         return VStack(alignment: .leading, spacing: 10) {
             Label("Communication Frequencies", systemImage: "antenna.radiowaves.left.and.right")
                 .font(.subheadline.weight(.bold))
@@ -835,7 +837,7 @@ struct PadWaypointDetailsSheet: View {
                     .padding(.vertical, 6)
             } else {
                 ForEach(CommFrequencyBucket.allCases) { bucket in
-                    let group = freqs.filter { $0.bucket == bucket }
+                    let group = vhfFreqs.filter { $0.bucket == bucket }
                     if !group.isEmpty {
                         Text(bucket.rawValue.uppercased())
                             .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
@@ -846,6 +848,20 @@ struct PadWaypointDetailsSheet: View {
                             PadCommFrequencyRow(frequency: freq)
                         }
                     }
+                }
+
+                if !uhfFreqs.isEmpty {
+                    DisclosureGroup("MILITARY UHF (\(uhfFreqs.count))") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(uhfFreqs) { freq in
+                                PadCommFrequencyRow(frequency: freq)
+                            }
+                        }
+                        .padding(.top, 6)
+                    }
+                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 4)
                 }
             }
         }

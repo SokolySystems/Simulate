@@ -105,9 +105,9 @@ aviate-core = { git = "https://github.com/SokolySystems/Aviate", rev = "35531ad0
 aviate-hal-io = { git = "https://github.com/SokolySystems/Aviate", rev = "35531ad095c087f7eb8294c6b731a8b8044e8298" }
 aviate-xil-contract = { git = "https://github.com/SokolySystems/Aviate", rev = "35531ad095c087f7eb8294c6b731a8b8044e8298" }
 aviate-xil-direct = { git = "https://github.com/SokolySystems/Aviate", rev = "35531ad095c087f7eb8294c6b731a8b8044e8298" }
-flightbag = { git = "https://github.com/SokolySystems/Flightbag", rev = "5d0b5c48392f411c1b5f613fbb211e6c2f70043c" }
-flightbag-airports = { git = "https://github.com/SokolySystems/Flightbag", rev = "5d0b5c48392f411c1b5f613fbb211e6c2f70043c" }
-flightbag-core = { git = "https://github.com/SokolySystems/Flightbag", rev = "5d0b5c48392f411c1b5f613fbb211e6c2f70043c" }
+flightbag = { git = "https://github.com/SokolySystems/Flightbag", rev = "15db8694c8721d9cde1b18382aca864cc15e9e13" }
+flightbag-airports = { git = "https://github.com/SokolySystems/Flightbag", rev = "15db8694c8721d9cde1b18382aca864cc15e9e13" }
+flightbag-core = { git = "https://github.com/SokolySystems/Flightbag", rev = "15db8694c8721d9cde1b18382aca864cc15e9e13" }
 world = { git = "https://github.com/SokolySystems/world", rev = "b7f18d2f09064624efe98d81517c636bdab50427", features = ["moving"] }
 world-aloft = { git = "https://github.com/SokolySystems/world", rev = "b7f18d2f09064624efe98d81517c636bdab50427" }
 world-atmosphere = { git = "https://github.com/SokolySystems/world", rev = "b7f18d2f09064624efe98d81517c636bdab50427" }

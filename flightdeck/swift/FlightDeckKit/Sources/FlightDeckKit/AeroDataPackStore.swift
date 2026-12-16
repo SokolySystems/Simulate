@@ -822,6 +822,13 @@ public final class AeroDataPackStore {
                 if a.isFullArchive != b.isFullArchive {
                     return a.isFullArchive
                 }
+                if authority == .faaNasrWaypoints {
+                    let aComm = Self.hasFbcomm01Trailer(atPath: a.filePath)
+                    let bComm = Self.hasFbcomm01Trailer(atPath: b.filePath)
+                    if aComm != bComm {
+                        return aComm
+                    }
+                }
                 if a.isBundledSeed != b.isBundledSeed {
                     return !a.isBundledSeed
                 }
@@ -1668,6 +1675,15 @@ public final class AeroDataPackStore {
         }
         let digest = hasher.finalize()
         return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    nonisolated static func hasFbcomm01Trailer(atPath path: String) -> Bool {
+        guard let handle = FileHandle(forReadingAtPath: path) else { return false }
+        defer { try? handle.close() }
+        guard let endOffset = try? handle.seekToEnd(), endOffset >= 16 else { return false }
+        try? handle.seek(toOffset: endOffset - 8)
+        let tail = (try? handle.read(upToCount: 8)) ?? Data()
+        return tail == Data("FBCOMM01".utf8)
     }
 
     private func persistDownloadedPacks() {

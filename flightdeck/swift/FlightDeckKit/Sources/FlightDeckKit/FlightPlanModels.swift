@@ -54,10 +54,12 @@ public struct SurveyedRunwaySegment: Equatable, Sendable {
 /// Grouping bucket for displaying ATC & airport communication frequencies.
 public enum CommFrequencyBucket: String, CaseIterable, Identifiable, Sendable {
     case weather = "Weather"
-    case tower = "Clearance / Ground / Tower"
-    case ctaf = "CTAF / UNICOM"
+    case clearance = "Clearance"
+    case ground = "Ground"
+    case tower = "Tower"
+    case common = "Common"
     case approach = "Approach / Departure"
-    case enroute = "Enroute / FSS / Emergency"
+    case enroute = "Center / FSS / Other"
 
     public var id: String { rawValue }
 }
@@ -109,11 +111,182 @@ public struct CommFrequencyItem: Identifiable, Hashable, Codable, Sendable {
     public var bucket: CommFrequencyBucket {
         switch role.uppercased() {
         case "ATIS", "AWOS", "ASOS": .weather
-        case "CLNC", "CD", "GND", "TWR": .tower
-        case "CTAF", "UNICOM", "MULTICOM": .ctaf
+        case "CLNC", "CD": .clearance
+        case "GND": .ground
+        case "TWR": .tower
+        case "CTAF", "UNICOM", "MULTICOM": .common
         case "APCH", "DEP": .approach
         default: .enroute
         }
+    }
+
+    public var isUhf: Bool {
+        freqKhz >= 225_000
+    }
+
+    public var isPhoneOnly: Bool {
+        freqKhz == 0
+    }
+
+    public var isDatis: Bool {
+        role.uppercased() == "ATIS"
+            && (sector.localizedCaseInsensitiveContains("D-ATIS") || remark.localizedCaseInsensitiveContains("D-ATIS"))
+    }
+
+    public var displayFrequency: String {
+        freqMhz.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// ForeFlight-style service/facility callsign title (e.g. `Caldwell Clearance Delivery`, `ASOS`, `D-ATIS`).
+    public var displayTitle: String {
+        let roleCode = role.uppercased()
+        let formattedCall = Self.formatTitleCallsign(callsign)
+        switch roleCode {
+        case "ATIS":
+            return isDatis ? "D-ATIS" : "ATIS"
+        case "AWOS", "ASOS":
+            let upper = callsign.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if upper.hasPrefix("ASOS") || upper.hasPrefix("AWOS") {
+                return upper
+            }
+            return label.isEmpty ? "AWOS / ASOS" : label
+        case "CTAF", "UNICOM", "MULTICOM":
+            return roleCode
+        case "CLNC", "CD":
+            return Self.appendRoleSuffix(
+                to: formattedCall,
+                roleWord: "Clearance Delivery",
+                skipIfContains: ["CLEARANCE", "CLNC", "APPROACH", "CENTER", "ARTCC", "TRACON", "RAPCON", "CERAP", "FSS"]
+            )
+        case "GND":
+            return Self.appendRoleSuffix(to: formattedCall, roleWord: "Ground", skipIfContains: ["GROUND", "GND"])
+        case "TWR":
+            return Self.appendRoleSuffix(to: formattedCall, roleWord: "Tower", skipIfContains: ["TOWER", "TWR"])
+        case "APCH":
+            return Self.appendRoleSuffix(to: formattedCall, roleWord: "Approach", skipIfContains: ["APPROACH", "APCH"])
+        case "DEP":
+            return Self.appendRoleSuffix(to: formattedCall, roleWord: "Departure", skipIfContains: ["DEPARTURE", "DEP"])
+        case "CTR":
+            return Self.appendRoleSuffix(to: formattedCall, roleWord: "Center", skipIfContains: ["CENTER", "ARTCC"])
+        default:
+            return formattedCall.isEmpty ? (label.isEmpty ? roleCode : label) : formattedCall
+        }
+    }
+
+    /// Formatted US 10-digit telephone numbers found in `remark`, rendered as `(NNN) NNN-NNNN`.
+    public var formattedPhones: [String] {
+        Self.extractFormattedPhones(from: remark)
+    }
+
+    /// Operating hours when published and non-continuous (`nil` for empty or `24`).
+    public var formattedHours: String? {
+        let trimmed = hours.trimmingCharacters(in: .whitespacesAndNewlines)
+        let upper = trimmed.uppercased()
+        if trimmed.isEmpty || upper == "24" || upper == "24 HRS" || upper == "24HR" {
+            return nil
+        }
+        return trimmed
+    }
+
+    /// Supplemental sector / agency / lighting note with already-rendered `Tel:` phone prefixes removed.
+    public var detailSubtitle: String? {
+        var parts: [String] = []
+        let sec = sector.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !sec.isEmpty,
+           sec.caseInsensitiveCompare("D-ATIS") != .orderedSame,
+           sec.caseInsensitiveCompare("Phone") != .orderedSame {
+            parts.append(sec)
+        }
+        let cleanedRemark = Self.stripPhoneNumbers(from: remark)
+        if !cleanedRemark.isEmpty {
+            parts.append(cleanedRemark)
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private static func appendRoleSuffix(
+        to base: String,
+        roleWord: String,
+        skipIfContains: [String]
+    ) -> String {
+        guard !base.isEmpty else { return roleWord }
+        let upper = base.uppercased()
+        if skipIfContains.contains(where: { upper.contains($0) }) {
+            return base
+        }
+        return "\(base) \(roleWord)"
+    }
+
+    private static func formatTitleCallsign(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        let keepUpper: Set<String> = [
+            "ATIS", "D-ATIS", "ASOS", "AWOS", "AWOS-1", "AWOS-2", "AWOS-3",
+            "AWOS-3P", "AWOS-3PT", "CTAF", "UNICOM", "MULTICOM", "FSS", "RCO",
+            "VHF", "UHF", "ARTCC", "TRACON", "RAPCON", "CERAP", "USAF", "AFB",
+            "AAF", "NAS", "MCAS", "CGAS", "INTL", "GCO", "STAR",
+        ]
+        return trimmed
+            .split(whereSeparator: \.isWhitespace)
+            .map { token -> String in
+                let word = String(token)
+                let up = word.uppercased()
+                if keepUpper.contains(up) { return up }
+                if word == word.uppercased() || word == word.lowercased() {
+                    return word.prefix(1).uppercased() + word.dropFirst().lowercased()
+                }
+                return word
+            }
+            .joined(separator: " ")
+    }
+
+    private static func extractFormattedPhones(from raw: String) -> [String] {
+        guard !raw.isEmpty else { return [] }
+        let patterns = [
+            #"\((\d{3})\)\s*(\d{3})-(\d{4})"#,
+            #"\b(\d{3})-(\d{3})-(\d{4})\b"#,
+        ]
+        var seen: Set<String> = []
+        var ordered: [String] = []
+        let ns = raw as NSString
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            let matches = regex.matches(in: raw, range: NSRange(location: 0, length: ns.length))
+            for m in matches where m.numberOfRanges == 4 {
+                let area = ns.substring(with: m.range(at: 1))
+                let prefix = ns.substring(with: m.range(at: 2))
+                let line = ns.substring(with: m.range(at: 3))
+                let formatted = "(\(area)) \(prefix)-\(line)"
+                if seen.insert(formatted).inserted {
+                    ordered.append(formatted)
+                }
+            }
+        }
+        return ordered
+    }
+
+    private static func stripPhoneNumbers(from raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        let patterns = [
+            #"(?:Tel:\s*)?\(\d{3}\)\s*\d{3}-\d{4}"#,
+            #"(?:Tel:\s*)?\b\d{3}-\d{3}-\d{4}\b"#,
+        ]
+        var text = trimmed
+        for pattern in patterns {
+            if let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) {
+                text = regex.stringByReplacingMatches(
+                    in: text,
+                    range: NSRange(location: 0, length: (text as NSString).length),
+                    withTemplate: ""
+                )
+            }
+        }
+        return text
+            .components(separatedBy: "·")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
     }
 }
 
