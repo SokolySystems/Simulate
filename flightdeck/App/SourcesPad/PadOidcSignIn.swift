@@ -10,6 +10,7 @@ struct PadOidcAccountSection: View {
     let settings: OidcSettings
     let oidc: OidcSession
     var showsDeviceCredentialNote = true
+    var onSignInSuccess: (() -> Void)? = nil
     @State private var signedIn: Bool
     @State private var identityLabel: String?
     @State private var emailUnverified: Bool
@@ -17,10 +18,16 @@ struct PadOidcAccountSection: View {
     @State private var message: String?
     @State private var signIn = AuthgateWebSignIn()
 
-    init(settings: OidcSettings, oidc: OidcSession, showsDeviceCredentialNote: Bool = true) {
+    init(
+        settings: OidcSettings,
+        oidc: OidcSession,
+        showsDeviceCredentialNote: Bool = true,
+        onSignInSuccess: (() -> Void)? = nil
+    ) {
         self.settings = settings
         self.oidc = oidc
         self.showsDeviceCredentialNote = showsDeviceCredentialNote
+        self.onSignInSuccess = onSignInSuccess
         _signedIn = State(initialValue: oidc.isSignedIn)
         let cached = OidcAccountIdentityStore().load(for: settings)
         _identityLabel = State(initialValue: cached?.displayLabel)
@@ -80,6 +87,9 @@ struct PadOidcAccountSection: View {
                             emailUnverified = (claims != nil && claims?.email == nil)
                             message = nil
                             NotificationCenter.default.post(name: .oidcSessionDidChange, object: nil)
+                            if signedIn {
+                                onSignInSuccess?()
+                            }
                         } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
                             message = nil
                         } catch {

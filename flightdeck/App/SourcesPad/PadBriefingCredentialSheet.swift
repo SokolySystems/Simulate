@@ -23,8 +23,12 @@ struct PadBriefingCredentialSheet: View {
         NavigationStack {
             Form {
                 if let oidcSettings = store.oidcSettings(), let oidc = store.oidcSession {
-                    PadOidcAccountSection(settings: oidcSettings, oidc: oidc,
-                                          showsDeviceCredentialNote: store.deviceCredentialsEnabled)
+                    PadOidcAccountSection(
+                        settings: oidcSettings,
+                        oidc: oidc,
+                        showsDeviceCredentialNote: store.deviceCredentialsEnabled,
+                        onSignInSuccess: { dismiss() }
+                    )
                 } else {
                     Section("Account") {
                         Label("OIDC Sign-In Not Configured", systemImage: "person.crop.circle.badge.exclamationmark")

@@ -23,7 +23,6 @@ struct PadMapSearchBar: View {
     @State private var recentItems: [RecentSearchEntry] = RecentSearchEntry.loadAll()
     @State private var accountSignedIn = false
     @State private var accountInitial: String?
-    @State private var accountEmailUnverified = false
     @FocusState private var isSearchFocused: Bool
 
     private var detectedRouteTokens: [String]? {
@@ -146,34 +145,30 @@ struct PadMapSearchBar: View {
         Button {
             onOpenAccount()
         } label: {
-            ZStack(alignment: .bottomTrailing) {
-                Circle()
-                    .fill(accountSignedIn ? Color.green.opacity(0.24) : Color.white.opacity(0.12))
-                    .frame(width: 32, height: 32)
-                    .overlay(
-                        Circle().strokeBorder(
-                            accountSignedIn ? Color.green.opacity(0.48) : Color.white.opacity(0.18),
-                            lineWidth: 0.75
-                        )
+            Circle()
+                .fill(
+                    accountSignedIn
+                        ? Color(red: 0.46, green: 0.56, blue: 0.68).opacity(0.26)
+                        : Color.white.opacity(0.10)
+                )
+                .frame(width: 32, height: 32)
+                .overlay(
+                    Circle().strokeBorder(
+                        accountSignedIn ? Color.white.opacity(0.24) : Color.white.opacity(0.16),
+                        lineWidth: 0.6
                     )
-                    .overlay {
-                        if accountSignedIn, let accountInitial {
-                            Text(accountInitial)
-                                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                                .foregroundStyle(.white)
-                        } else {
-                            Image(systemName: accountSignedIn ? "person.fill" : "person.crop.circle")
-                                .font(.system(size: accountSignedIn ? 14 : 16, weight: .medium))
-                                .foregroundStyle(.white.opacity(accountSignedIn ? 0.95 : 0.78))
-                        }
+                )
+                .overlay {
+                    if accountSignedIn, let accountInitial {
+                        Text(accountInitial)
+                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.90))
+                    } else {
+                        Image(systemName: accountSignedIn ? "person.fill" : "person.crop.circle")
+                            .font(.system(size: accountSignedIn ? 13.5 : 16, weight: .medium))
+                            .foregroundStyle(.white.opacity(accountSignedIn ? 0.86 : 0.72))
                     }
-                if accountSignedIn {
-                    Circle()
-                        .fill(accountEmailUnverified ? Color.orange : Color.green)
-                        .frame(width: 8, height: 8)
-                        .overlay(Circle().strokeBorder(Color.black.opacity(0.65), lineWidth: 1))
                 }
-            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accountSignedIn ? "Account signed in" : "Account sign in")
@@ -185,14 +180,12 @@ struct PadMapSearchBar: View {
         if case let .cloudSession(_, subject) = auth {
             accountSignedIn = true
             let cached = store.cachedOidcIdentity()
-            accountEmailUnverified = (cached != nil && cached?.email == nil)
             let trimmed = (cached?.displayLabel ?? subject)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             accountInitial = trimmed.first.map { String($0).uppercased() }
         } else {
             accountSignedIn = false
             accountInitial = nil
-            accountEmailUnverified = false
         }
     }
 

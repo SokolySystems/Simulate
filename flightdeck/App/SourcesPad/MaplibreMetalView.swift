@@ -71,7 +71,7 @@ private final class AsyncGeoJsonPipeline: @unchecked Sendable {
     }
 
     private let queue = DispatchQueue(
-        label: "com.sokolysystems.visionsvs.pad.geojson-prep",
+        label: "systems.sokoly.efb.geojson-prep",
         qos: .userInitiated
     )
     private let lock = NSLock()
@@ -589,8 +589,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                 }
             }
         }
-        private static let perfSignpostLog = OSLog(subsystem: "com.sokolysystems.visionsvs.pad", category: "Perf")
-        private static let perfWriteQueue = DispatchQueue(label: "com.sokolysystems.visionsvs.pad.perfwrite", qos: .utility)
+        private static let perfSignpostLog = OSLog(subsystem: "systems.sokoly.efb", category: "Perf")
+        private static let perfWriteQueue = DispatchQueue(label: "systems.sokoly.efb.perfwrite", qos: .utility)
         private var perfLastDrawStartMedia: CFTimeInterval = 0.0
         private var perfUpdateUIViewCount: UInt32 = 0
         private var perfGestureEventCount: UInt32 = 0

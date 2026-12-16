@@ -1,6 +1,6 @@
 name: FlightDeck
 options:
-  bundleIdPrefix: sim.fsgame
+  bundleIdPrefix: systems.sokoly
   deploymentTarget:
     visionOS: "2.0"
     iOS: "17.0"
@@ -25,7 +25,7 @@ targets:
         product: FlightDeckKit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: sim.fsgame.FlightDeckXR
+        PRODUCT_BUNDLE_IDENTIFIER: systems.sokoly.efb
         PRODUCT_NAME: FlightDeckXR
         SWIFT_VERSION: "6.0"
         MARKETING_VERSION: "0.2.0"
@@ -121,7 +121,7 @@ targets:
       - sdk: AppIntents.framework
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.sokolysystems.visionsvs.pad
+        PRODUCT_BUNDLE_IDENTIFIER: systems.sokoly.efb
         PRODUCT_NAME: FlightDeckPad
         SWIFT_VERSION: "6.0"
         MARKETING_VERSION: "0.3.0"
@@ -178,10 +178,10 @@ targets:
         FlightDeckOidcClientId: "$(FLIGHTDECK_OIDC_CLIENT_ID)"
         FlightDeckDeviceCredentials: "$(FLIGHTDECK_DEVICE_CREDENTIALS)"
         CFBundleURLTypes:
-          - CFBundleURLName: "com.sokolysystems.visionsvs.fpl"
+          - CFBundleURLName: "systems.sokoly.efb.fpl"
             CFBundleURLSchemes:
               - sokolyefb
-          - CFBundleURLName: "com.sokolysystems.flightdeck.oauth"
+          - CFBundleURLName: "systems.sokoly.efb.oauth"
             CFBundleURLSchemes:
               - flightdeck
         LSApplicationQueriesSchemes:
