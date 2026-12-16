@@ -3087,4 +3087,115 @@ struct FlightDeckKitTests {
         #expect(areaRetained.body["webUserName"] as? String == "pilot@example.com")
         #expect(areaRetained.headerWebUserName == "pilot@example.com")
     }
+
+    @Test("PR 5A FFI helpers: BriefingGeometry ring, FPL comment metadata, AIRAC 56d cycle, and 503 auth_unavailable")
+    func pr5aRustMigrationsAndAuthUnavailable() async throws {
+        let ring = try #require(
+            BriefingGeometry.circle(centerLatitudeDeg: 40.7, centerLongitudeDeg: -74.2, radiusNm: 5.0)
+                .closedPolygonRingLonLat(segments: 12)
+        )
+        #expect(ring.count == 13)
+        #expect(BriefingGeometry.point(latitudeDeg: 40.7, longitudeDeg: -74.2).closedPolygonRingLonLat() == nil)
+
+        let meta = FlightPlanExchange.parseFplCommentMetadata("Fix | ALT:>=3000 | TURN:FO·L")
+        #expect(meta.cleanName == "Fix")
+        #expect(meta.turnType == .flyOver)
+        #expect(meta.turnDirection == .left)
+
+        let oct29 = Date(timeIntervalSince1970: 1_793_264_460)
+        let cycle56 = AiracCycleGrid.current56DayChartCycle(at: oct29)
+        #expect(cycle56.airacCode == "2611")
+        #expect(cycle56.effectiveDate == "2026-10-29")
+        #expect(cycle56.expiresDate == "2026-12-24")
+
+        let host = "leidos-auth-unavail.example.test"
+        final class ModeBox: @unchecked Sendable {
+            var code = "auth_unavailable"
+        }
+        final class CountingAuth: RelayAuthorizationProvider, @unchecked Sendable {
+            var unauthorizedCount = 0
+            var retriesOnUnauthorized: Bool { true }
+            func authorize(_ request: inout URLRequest) async throws {
+                request.setValue("Bearer stub", forHTTPHeaderField: "Authorization")
+            }
+            func didReceiveUnauthorized() async { unauthorizedCount += 1 }
+        }
+        let box = ModeBox()
+        MockRelayURLProtocol.register(host: host) { _ in
+            if box.code == "auth_unavailable" {
+                return (503, ["Retry-After": "9"], #"{"error":{"code":"auth_unavailable","message":"oidc jwks unavailable"}}"#)
+            }
+            return (503, [:], #"{"error":{"code":"leidos_not_configured","message":"not configured"}}"#)
+        }
+        defer { MockRelayURLProtocol.unregister(host: host) }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockRelayURLProtocol.self]
+        let client = LeidosBriefingClient(session: URLSession(configuration: config))
+        let auth = CountingAuth()
+        let settings = BriefingRelaySettings(baseURLString: "https://\(host)")
+
+        await #expect(throws: BriefingClientError.authUnavailable(retryAfterSecs: 9, message: "oidc jwks unavailable")) {
+            _ = try await client.checkHealth(settings: settings)
+        }
+        let draft = CurrentRouteBriefingDraft(
+            departure: "KTEB", destination: "KPHL", routeString: "DCT",
+            flightDurationIso: "PT35M", altitudeFt: 5500, speedKt: 120,
+            aircraftTailNumber: "N172SP", aircraftType: "C172", flightRules: .vfr
+        )
+        let plan = try client.planRouteBriefing(draft: draft, settings: settings)
+        await #expect(throws: BriefingClientError.authUnavailable(retryAfterSecs: 9, message: "oidc jwks unavailable")) {
+            _ = try await client.fetchNgb(plan, authorizer: auth)
+        }
+        #expect(auth.unauthorizedCount == 0)
+
+        box.code = "leidos_not_configured"
+        await #expect(throws: BriefingClientError.leidosNotConfigured) {
+            _ = try await client.fetchNgb(plan, authorizer: auth)
+        }
+    }
+}
+
+private final class MockRelayURLProtocol: URLProtocol, @unchecked Sendable {
+    private final class HandlerStore: @unchecked Sendable {
+        let lock = NSLock()
+        var handlers: [String: (URLRequest) -> (Int, [String: String], String)] = [:]
+    }
+    private static let store = HandlerStore()
+
+    static func register(host: String, handler: @escaping (URLRequest) -> (Int, [String: String], String)) {
+        store.lock.lock()
+        store.handlers[host] = handler
+        store.lock.unlock()
+    }
+
+    static func unregister(host: String) {
+        store.lock.lock()
+        store.handlers.removeValue(forKey: host)
+        store.lock.unlock()
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url, let host = url.host else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        Self.store.lock.lock()
+        let handler = Self.store.handlers[host]
+        Self.store.lock.unlock()
+        guard let handler else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
+            return
+        }
+        let (status, headers, body) = handler(request)
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

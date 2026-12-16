@@ -1,4 +1,8 @@
-//! Cycle-gated aeronautical navdata, tap picking, prefix search, and vector sprite C-ABI bridge.
+//! Cycle-gated aeronautical navdata, tap picking, prefix search, AIRAC cycles, and vector sprite C-ABI bridge.
+
+pub mod airac_ffi;
+
+pub use airac_ffi::{flightdeck_airac_code_at_unix, flightdeck_chart_56day_cycle_json};
 
 use super::FlightDeckByteBuffer;
 use core::slice;
@@ -300,7 +304,12 @@ pub unsafe extern "C" fn flightdeck_session_search_nav_points_json(
     };
     let query = unsafe { read_utf8_arg(query_utf8, query_len) };
     let near = has_near.then_some((near_lat_deg, near_lon_deg));
-    let json = sess.search_nav_points_json(&query, near, usize::try_from(limit).unwrap_or(24), now_utc_s);
+    let json = sess.search_nav_points_json(
+        &query,
+        near,
+        usize::try_from(limit).unwrap_or(24),
+        now_utc_s,
+    );
     FlightDeckByteBuffer::from_vec(json.into_bytes())
 }
 
@@ -333,7 +342,11 @@ pub unsafe extern "C" fn flightdeck_session_search_nav_points_viewport_json(
     let near = has_near.then_some((near_lat_deg, near_lon_deg));
     let bbox = has_viewport.then_some((min_lat_deg, min_lon_deg, max_lat_deg, max_lon_deg));
     let json = sess.search_nav_points_with_viewport_json(
-        &query, near, bbox, usize::try_from(limit).unwrap_or(24), now_utc_s,
+        &query,
+        near,
+        bbox,
+        usize::try_from(limit).unwrap_or(24),
+        now_utc_s,
     );
     FlightDeckByteBuffer::from_vec(json.into_bytes())
 }
@@ -464,13 +477,8 @@ pub unsafe extern "C" fn flightdeck_aero_style_layers_json(
     let source_layer_owned = unsafe { read_utf8_arg(source_layer_utf8, source_layer_len) };
     let source_layer = (!source_layer_owned.is_empty()).then_some(source_layer_owned.as_str());
     let scale = MapSymbologyScale::from(scale);
-    let json = build_aero_style_layers_json(
-        kind,
-        &source_name,
-        source_layer,
-        on_paper_chart,
-        scale,
-    );
+    let json =
+        build_aero_style_layers_json(kind, &source_name, source_layer, on_paper_chart, scale);
     FlightDeckByteBuffer::from_vec(json.into_bytes())
 }
 

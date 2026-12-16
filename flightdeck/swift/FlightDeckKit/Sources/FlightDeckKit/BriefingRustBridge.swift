@@ -395,6 +395,28 @@ public enum BriefingRustBridge {
         return (try? decoder.decode([BriefingRunwayClosureLine].self, from: outData)) ?? []
     }
 
+    /// Classifies `item` into its canonical `BriefingItemFilter` chip via Rust `flightdeck-briefing`.
+    public static func itemFilter(of item: BriefingAttentionItem) -> BriefingItemFilter {
+        guard let itemData = try? encoder.encode(item) else { return .airport }
+        let outData = withBytes(itemData) { ptr, len in
+            takeBuffer(flightdeck_briefing_item_filter_json(ptr, len))
+        }
+        return (try? decoder.decode(BriefingItemFilter.self, from: outData)) ?? .airport
+    }
+
+    /// Expands a `BriefingGeometry` circle or polygon into closed `[[lon, lat], ...]` coordinates via Rust.
+    public static func closedPolygonRingLonLat(
+        _ geometry: BriefingGeometry,
+        circleSegments: Int = 36
+    ) -> [[Double]]? {
+        guard let geomData = try? encoder.encode(geometry) else { return nil }
+        let outData = withBytes(geomData) { ptr, len in
+            takeBuffer(flightdeck_briefing_geometry_polygon_ring_json(ptr, len, max(circleSegments, 12)))
+        }
+        guard !outData.isEmpty else { return nil }
+        return try? decoder.decode([[Double]].self, from: outData)
+    }
+
     /// Builds deterministic panel summary, status bar state, closure banner, and route groups in Rust.
     static func buildPanelSummary(
         kind: BriefingKind,

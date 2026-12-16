@@ -482,6 +482,8 @@ public enum NmsClientError: Error, LocalizedError, Equatable, Sendable {
     case rateLimited(retryAfterSecs: Int?, message: String)
     /// `503 notams_unavailable`: nothing has been loaded from FAA NMS yet; never treat as an empty NOTAM list.
     case notamsUnavailable(retryAfterSecs: Int?, message: String)
+    /// `503 auth_unavailable`: relay could not reach OIDC JWKS keys; retry without signing out.
+    case authUnavailable(retryAfterSecs: Int?, message: String)
     case serverError(statusCode: Int, code: String, message: String)
     case transportError(String)
     case invalidResponse(String)
@@ -503,6 +505,9 @@ public enum NmsClientError: Error, LocalizedError, Equatable, Sendable {
             return "NMS relay rate limit exceeded (429): \(message).\(wait)"
         case let .notamsUnavailable(_, message):
             return "NOTAMs are temporarily unavailable (503 · notams_unavailable): \(message)"
+        case let .authUnavailable(retryAfter, message):
+            let wait = retryAfter.map { " Retry after \($0)s." } ?? ""
+            return "Authentication keys are temporarily unavailable (503 · auth_unavailable): \(message).\(wait)"
         case let .serverError(statusCode, code, message):
             return "NMS request failed (\(statusCode) · \(code)): \(message)"
         case let .transportError(detail):
@@ -920,6 +925,8 @@ public struct NmsNotamClient: Sendable {
             return .badRequest(message: message)
         case (429, _), (_, "rate_limited"):
             return .rateLimited(retryAfterSecs: retryAfter, message: message)
+        case (503, "auth_unavailable"), (_, "auth_unavailable"):
+            return .authUnavailable(retryAfterSecs: retryAfter, message: message)
         case (503, _), (_, "notams_unavailable"):
             return .notamsUnavailable(retryAfterSecs: retryAfter, message: message)
         default:

@@ -5,6 +5,7 @@ pub mod summary_ffi;
 
 pub use summary_ffi::{
     flightdeck_briefing_airport_key, flightdeck_briefing_build_panel_summary_json,
+    flightdeck_briefing_geometry_polygon_ring_json, flightdeck_briefing_item_filter_json,
     flightdeck_briefing_parse_runway_closures_json,
     flightdeck_briefing_runway_closure_line_on_json, flightdeck_briefing_runway_closure_lines_json,
     flightdeck_briefing_same_airport, flightdeck_briefing_same_runway_end,

@@ -32,8 +32,8 @@ MAPLIBRE_VISIONOS_DIR = $(SRCROOT)/../../../maplibre-rs-experimental/apple/visio
 SOKOLY_BRIEFING_RELAY_URL = https:/$()/api-test.sokoly.systems
 
 // Identity service (Rauthy OIDC, pilot design-auth-rauthy). Empty = sign-in hidden; set both in
-// Local.xcconfig, e.g. FLIGHTDECK_OIDC_ISSUER = https:/$()/<auth-domain>/auth/v1/
-FLIGHTDECK_OIDC_ISSUER =
+// Local.xcconfig, e.g. FLIGHTDECK_OIDC_ISSUER = https:/$()/auth-staging.sokoly.systems/auth/v1/ https:/$()/<auth-domain>/auth/v1/
+FLIGHTDECK_OIDC_ISSUER = https:/$()/auth-staging.sokoly.systems/auth/v1/
 FLIGHTDECK_OIDC_CLIENT_ID = flightdeck-ipad
 // Per-device aerocred credentials (.fdreq / .fdcred). YES until passkey sign-in is live for every
 // tester; a production build with an issuer sets NO: passkey only, no manual credential UI.

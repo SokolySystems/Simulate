@@ -23,7 +23,7 @@ use super::FlightDeckByteBuffer;
 pub use phase2::{
     flightdeck_connext_decode_fpn_json, flightdeck_connext_encode_fpn_json,
     flightdeck_fpl_build_briefing_payload_json, flightdeck_fpl_exchange_export_fpl_xml,
-    flightdeck_fpl_exchange_import_json,
+    flightdeck_fpl_exchange_import_json, flightdeck_fpl_parse_comment_metadata_json,
 };
 pub use protocol::{
     flightdeck_fpl_apply_wire_response_json, flightdeck_fpl_prepare_wire_request_json,

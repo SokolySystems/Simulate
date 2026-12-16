@@ -1,10 +1,13 @@
 //! Aeronautical navigation symbology, SDF sprites, runway GeoJSON/markings, 3D airspace
-//! extrusion, terrain overlays, and map-hold route editing.
+//! extrusion, terrain overlays, AIRAC cycle arithmetic, and map-hold route editing.
 
+pub mod airac;
 pub mod airspace;
 pub mod navdata;
 pub mod route_editor;
 pub mod terrain;
+
+pub use airac::{Chart56DayCycle, airac_code_at_unix, chart_56day_cycle_at_unix};
 
 pub use airspace::{
     AirspaceAlert, AirspaceAlertLevel, AirspaceClassStyle, AirspaceCoordinator,

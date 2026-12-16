@@ -581,6 +581,17 @@ FlightDeckByteBuffer flightdeck_briefing_build_panel_summary_json(
     const uint8_t *request_utf8,
     size_t request_len
 );
+FlightDeckByteBuffer flightdeck_briefing_item_filter_json(
+    const uint8_t *item_utf8,
+    size_t item_len
+);
+FlightDeckByteBuffer flightdeck_briefing_geometry_polygon_ring_json(
+    const uint8_t *geom_utf8,
+    size_t geom_len,
+    size_t circle_segments
+);
+FlightDeckByteBuffer flightdeck_airac_code_at_unix(int64_t unix_secs);
+FlightDeckByteBuffer flightdeck_chart_56day_cycle_json(int64_t unix_secs);
 
 /* ICAO flight plan filing, user-bound pilot/vehicle store, ViewModels,
  * briefing request payloads, .fpl/.gpx exchange, and Connext FPN/RI.
@@ -649,6 +660,7 @@ FlightDeckByteBuffer flightdeck_fpl_exchange_export_fpl_xml(const char *waypoint
                                                             const char *created_iso_utc);
 FlightDeckByteBuffer flightdeck_connext_encode_fpn_json(const char *input_json);
 FlightDeckByteBuffer flightdeck_connext_decode_fpn_json(const char *fpn_utf8);
+FlightDeckByteBuffer flightdeck_fpl_parse_comment_metadata_json(const char *raw_utf8);
 
 #ifdef __cplusplus
 }

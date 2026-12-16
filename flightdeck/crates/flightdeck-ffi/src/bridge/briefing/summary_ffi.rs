@@ -3,9 +3,9 @@
 use super::{SessionGeoLookup, json_buffer, read_utf8_arg};
 use crate::bridge::FlightDeckByteBuffer;
 use flightdeck_briefing::{
-    BriefingAttentionItem, BriefingItemFilter, BriefingKind, BriefingMapRunwayClosure,
-    BriefingRunwaySegment, airport_key, build_panel_summary, compute_runway_closure_lines,
-    same_airport, same_runway_end,
+    BriefingAttentionItem, BriefingGeometry, BriefingItemFilter, BriefingKind,
+    BriefingMapRunwayClosure, BriefingRunwaySegment, airport_key, build_panel_summary,
+    compute_runway_closure_lines, same_airport, same_runway_end,
 };
 use flightdeck_core::FlightDeckSession;
 use serde::Deserialize;
@@ -197,4 +197,48 @@ pub unsafe extern "C" fn flightdeck_briefing_build_panel_summary_json(
         &req.item_filters,
     );
     json_buffer(&summary)
+}
+
+/// Classifies a [`BriefingAttentionItem`] into its canonical [`BriefingItemFilter`] JSON string.
+///
+/// # Safety
+///
+/// `item_utf8` must reference `item_len` readable UTF-8 bytes when non-null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_briefing_item_filter_json(
+    item_utf8: *const u8,
+    item_len: usize,
+) -> FlightDeckByteBuffer {
+    let Some(raw) = (unsafe { read_utf8_arg(item_utf8, item_len) }) else {
+        return FlightDeckByteBuffer::empty();
+    };
+    let Ok(item) = serde_json::from_str::<BriefingAttentionItem>(raw) else {
+        return FlightDeckByteBuffer::empty();
+    };
+    json_buffer(&item.item_filter())
+}
+
+/// Expands a [`BriefingGeometry`] circle or polygon into closed `[[lon, lat], ...]` coordinates JSON.
+///
+/// Returns an empty buffer for point geometries or invalid polygons.
+///
+/// # Safety
+///
+/// `geom_utf8` must reference `geom_len` readable UTF-8 bytes when non-null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_briefing_geometry_polygon_ring_json(
+    geom_utf8: *const u8,
+    geom_len: usize,
+    circle_segments: usize,
+) -> FlightDeckByteBuffer {
+    let Some(raw) = (unsafe { read_utf8_arg(geom_utf8, geom_len) }) else {
+        return FlightDeckByteBuffer::empty();
+    };
+    let Ok(geom) = serde_json::from_str::<BriefingGeometry>(raw) else {
+        return FlightDeckByteBuffer::empty();
+    };
+    match geom.closed_polygon_ring_lon_lat(circle_segments) {
+        Some(ring) => json_buffer(&ring),
+        None => FlightDeckByteBuffer::empty(),
+    }
 }

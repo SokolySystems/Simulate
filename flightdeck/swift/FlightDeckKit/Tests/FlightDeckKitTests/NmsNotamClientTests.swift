@@ -393,6 +393,9 @@ struct NmsNotamClientTests {
             if modeBox.value == "429" {
                 return (429, ["Retry-After": "12"], #"{"error":{"code":"rate_limited","message":"too many requests"}}"#)
             }
+            if modeBox.value == "503_auth" {
+                return (503, ["Retry-After": "15"], #"{"error":{"code":"auth_unavailable","message":"jwks fetch failed"}}"#)
+            }
             return (403, [:], #"{"error":{"code":"access_denied","message":"issuer not allowed"}}"#)
         }
         defer { NmsMockURLProtocol.unregister(host: errHost) }
@@ -415,6 +418,10 @@ struct NmsNotamClientTests {
         }
         modeBox.value = "403"
         await #expect(throws: NmsClientError.accessDenied(message: "issuer not allowed")) {
+            _ = try await errClient.fetchFacilityNotams(facility: "KEWR", settings: errSettings, authorizer: errAuth)
+        }
+        modeBox.value = "503_auth"
+        await #expect(throws: NmsClientError.authUnavailable(retryAfterSecs: 15, message: "jwks fetch failed")) {
             _ = try await errClient.fetchFacilityNotams(facility: "KEWR", settings: errSettings, authorizer: errAuth)
         }
     }

@@ -8,7 +8,9 @@ use flightdeck_link::connext::plan::{
 };
 use flightdeck_link::telemetry::RouteWaypoint;
 use icao_fpl::briefing_payload::{build_area_briefing_payload, build_route_briefing_payload};
-use icao_fpl::exchange::{ExportWaypoint, export_garmin_fpl_xml, parse_route_text_or_url};
+use icao_fpl::exchange::{
+    ExportWaypoint, export_garmin_fpl_xml, parse_comment_metadata, parse_route_text_or_url,
+};
 use icao_fpl::plan::IcaoFlightPlan;
 use icao_fpl::vehicle::UserVehicle;
 use serde::Deserialize;
@@ -421,4 +423,19 @@ pub unsafe extern "C" fn flightdeck_connext_decode_fpn_json(
         "arrivalTag": parsed.arrival_tag,
         "approachTag": parsed.approach_tag,
     }))
+}
+
+/// Parses `.fpl` waypoint `<comment>` metadata (`Name | ALT:... | TURN:...`) via `icao-fpl`.
+///
+/// # Safety
+///
+/// `raw_utf8` must be null or a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_fpl_parse_comment_metadata_json(
+    raw_utf8: *const c_char,
+) -> FlightDeckByteBuffer {
+    let Some(raw) = (unsafe { read_str(raw_utf8) }) else {
+        return json_err("InvalidArgument", "raw_utf8 is null or invalid UTF-8");
+    };
+    json_ok(&parse_comment_metadata(raw))
 }

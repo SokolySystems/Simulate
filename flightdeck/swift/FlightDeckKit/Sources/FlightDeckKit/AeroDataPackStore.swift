@@ -2,6 +2,7 @@ import CryptoKit
 import Darwin
 import Foundation
 import Observation
+import flightdeck_ffiFFI
 
 /// Pure ICAO AIRAC (28-day, Annex 15 §6.2 / FAA AIM 1-1-17) and FAA Aeronautical Chart (56-day)
 /// UTC cycle grid anchored at `AIRAC 2601` (`2026-01-22T09:01:00Z`), matching `v99n62`'s `aerocontext-navdata`.
@@ -131,53 +132,46 @@ public enum AiracCycleGrid {
         return formatter.string(from: date)
     }
 
-    /// Derives the 4-digit AIRAC cycle code (`"2611"`) containing `utcDate`.
+    /// Derives the 4-digit AIRAC cycle code (`"2611"`) containing `utcDate` via Rust `flightdeck-map`.
     public static func airacCode(at utcDate: Date) -> String {
-        let delta = utcDate.timeIntervalSince1970 - anchor2601UnixSeconds
-        let cycleSteps = Int(floor(delta / airac28DaySeconds))
-        let cycleStart = Date(timeIntervalSince1970: anchor2601UnixSeconds + Double(cycleSteps) * airac28DaySeconds)
-
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
-        let targetYear = cal.component(.year, from: cycleStart)
-
-        var ordinal = 1
-        var cursor = cycleStart
-        while true {
-            let prev = cursor.addingTimeInterval(-airac28DaySeconds)
-            if cal.component(.year, from: prev) != targetYear {
-                break
-            }
-            ordinal += 1
-            cursor = prev
-        }
-        let yy = ((targetYear % 100) + 100) % 100
-        return String(format: "%02d%02d", yy, ordinal)
+        let secs = Int64(floor(utcDate.timeIntervalSince1970))
+        let buf = flightdeck_airac_code_at_unix(secs)
+        defer { flightdeck_byte_buffer_free(buf) }
+        guard let ptr = buf.ptr, buf.len > 0 else { return "" }
+        return String(data: Data(bytes: ptr, count: buf.len), encoding: .utf8) ?? ""
     }
 
     /// 56-day FAA Visual / Enroute chart edition anchor (`2026-10-29T09:01:00Z`).
     public static let chart56DayAnchorUnixSeconds: TimeInterval = 1_793_264_460.0
 
-    /// Returns the active 56-day FAA chart cycle window containing `utcDate`.
+    /// Returns the active 56-day FAA chart cycle window containing `utcDate` via Rust `flightdeck-map`.
     public static func current56DayChartCycle(
         at utcDate: Date
     ) -> (airacCode: String, effectiveDate: String, expiresDate: String, effectiveFromUtc: Date, effectiveUntilUtc: Date) {
+        struct WireChartCycle: Decodable {
+            let airacCode: String
+            let effectiveDate: String
+            let expiresDate: String
+            let effectiveFromUnix: Int64
+            let effectiveUntilUnix: Int64
+        }
+        let secs = Int64(floor(utcDate.timeIntervalSince1970))
+        let buf = flightdeck_chart_56day_cycle_json(secs)
+        defer { flightdeck_byte_buffer_free(buf) }
+        if let ptr = buf.ptr, buf.len > 0,
+           let wire = try? JSONDecoder().decode(WireChartCycle.self, from: Data(bytes: ptr, count: buf.len)) {
+            return (
+                airacCode: wire.airacCode,
+                effectiveDate: wire.effectiveDate,
+                expiresDate: wire.expiresDate,
+                effectiveFromUtc: Date(timeIntervalSince1970: TimeInterval(wire.effectiveFromUnix)),
+                effectiveUntilUtc: Date(timeIntervalSince1970: TimeInterval(wire.effectiveUntilUnix))
+            )
+        }
         let delta = utcDate.timeIntervalSince1970 - chart56DayAnchorUnixSeconds
         let step = Int(floor(delta / chart56DaySeconds))
         let start = Date(timeIntervalSince1970: chart56DayAnchorUnixSeconds + Double(step) * chart56DaySeconds)
-        let end = start.addingTimeInterval(chart56DaySeconds)
-        let fmt = DateFormatter()
-        fmt.calendar = Calendar(identifier: .gregorian)
-        fmt.locale = Locale(identifier: "en_US_POSIX")
-        fmt.timeZone = TimeZone(secondsFromGMT: 0)
-        fmt.dateFormat = "yyyy-MM-dd"
-        return (
-            airacCode: airacCode(at: start),
-            effectiveDate: fmt.string(from: start),
-            expiresDate: fmt.string(from: end),
-            effectiveFromUtc: start,
-            effectiveUntilUtc: end
-        )
+        return ("", "", "", start, start.addingTimeInterval(chart56DaySeconds))
     }
 }
 

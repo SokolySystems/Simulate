@@ -245,7 +245,12 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
     public func oidcSettings() -> OidcSettings? {
         guard let issuer = Self.nonEmptyPlistString("FlightDeckOidcIssuer", in: bundle).flatMap(URL.init(string:)),
               let clientId = Self.nonEmptyPlistString("FlightDeckOidcClientId", in: bundle) else { return nil }
-        return OidcSettings(issuer: issuer, clientId: clientId, redirectUri: URL(string: "flightdeck://oauth/callback")!)
+        return OidcSettings(
+            issuer: issuer,
+            clientId: clientId,
+            redirectUri: URL(string: "flightdeck://oauth/callback")!,
+            scopes: ["openid", "email"]
+        )
     }
 
     /// Whether per-device aerocred credentials may be used (`FLIGHTDECK_DEVICE_CREDENTIALS`).
@@ -468,18 +473,7 @@ public enum BriefingItemFilter: String, Codable, CaseIterable, Identifiable, Sen
     public var id: String { rawValue }
 
     public static func of(_ item: BriefingAttentionItem) -> BriefingItemFilter {
-        switch item.category {
-        case .closedUnsafeNotam: return .closed
-        case .tfr: return .tfr
-        case .weatherAdvisory, .metar, .taf, .pirep: return .weather
-        case .notam, .unclassified:
-            if item.notamKeyword == "OBST" { return .obstacles }
-            if item.notamKeyword == "AIRSPACE" || item.sections.contains("uoa")
-                || item.geometry?.closedPolygonRingLonLat() != nil {
-                return .areas
-            }
-            return .airport
-        }
+        BriefingRustBridge.itemFilter(of: item)
     }
 }
 
@@ -519,36 +513,7 @@ public enum BriefingGeometry: Codable, Equatable, Sendable {
 
     /// Expands circle or returns polygon ring as `[[lon, lat], ...]` closed GeoJSON coordinates.
     public func closedPolygonRingLonLat(segments: Int = 36) -> [[Double]]? {
-        switch self {
-        case .point:
-            return nil
-        case let .polygon(ring):
-            guard ring.count >= 3 else { return nil }
-            var out = ring
-            if let first = ring.first, let last = ring.last, first != last {
-                out.append(first)
-            }
-            return out
-        case let .circle(latDeg, lonDeg, radiusNm):
-            let clampedSteps = max(segments, 12)
-            let earthRadiusNm = 3440.065
-            let angDist = max(radiusNm, 0.25) / earthRadiusNm
-            let lat1 = latDeg * .pi / 180.0
-            let lon1 = lonDeg * .pi / 180.0
-            var ring: [[Double]] = []
-            ring.reserveCapacity(clampedSteps + 1)
-            for idx in 0...clampedSteps {
-                let brg = 2.0 * .pi * Double(idx % clampedSteps) / Double(clampedSteps)
-                let sinLat2 = sin(lat1) * cos(angDist) + cos(lat1) * sin(angDist) * cos(brg)
-                let lat2 = asin(min(max(sinLat2, -1.0), 1.0))
-                let lon2 = lon1 + atan2(
-                    sin(brg) * sin(angDist) * cos(lat1),
-                    cos(angDist) - sin(lat1) * sin(lat2)
-                )
-                ring.append([lon2 * 180.0 / .pi, lat2 * 180.0 / .pi])
-            }
-            return ring
-        }
+        BriefingRustBridge.closedPolygonRingLonLat(self, circleSegments: segments)
     }
 }
 

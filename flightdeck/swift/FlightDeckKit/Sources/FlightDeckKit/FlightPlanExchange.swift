@@ -215,39 +215,21 @@ public enum FlightPlanExchange {
         turnType: WaypointTurnType?,
         turnDirection: WaypointTurnDirection?
     ) {
-        let parts = rawComment
-            .split(separator: "|")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        var nameParts: [String] = []
-        var alt: WaypointAltitudeConstraint?
-        var turnType: WaypointTurnType?
-        var turnDir: WaypointTurnDirection?
-
-        for part in parts {
-            let upper = part.uppercased()
-            if upper.hasPrefix("ALT:") {
-                let rawAlt = String(part.dropFirst(4)).trimmingCharacters(in: .whitespaces)
-                if let parsed = WaypointAltitudeConstraint.parse(rawAlt) {
-                    alt = parsed
-                }
-            } else if upper.hasPrefix("TURN:") {
-                let rawTurn = String(part.dropFirst(5)).trimmingCharacters(in: .whitespaces).uppercased()
-                if rawTurn.contains("FO") || rawTurn.contains("OVER") || rawTurn.contains("◎") {
-                    turnType = .flyOver
-                } else if rawTurn.contains("BY") {
-                    turnType = .flyBy
-                }
-                if rawTurn.hasSuffix("·L") || rawTurn == "L" || rawTurn.contains("LEFT") {
-                    turnDir = .left
-                } else if rawTurn.hasSuffix("·R") || rawTurn == "R" || rawTurn.contains("RIGHT") {
-                    turnDir = .right
-                }
-            } else {
-                nameParts.append(part)
-            }
+        guard let dto = try? FplBridge.parseCommentMetadata(rawComment) else {
+            return (rawComment.trimmingCharacters(in: .whitespacesAndNewlines), nil, nil, nil)
         }
-        return (nameParts.joined(separator: " | "), alt, turnType, turnDir)
+        let alt = dto.altitudeRaw.flatMap(WaypointAltitudeConstraint.parse)
+        let turnType: WaypointTurnType? = switch dto.turnType {
+        case "fly_over": .flyOver
+        case "fly_by": .flyBy
+        default: nil
+        }
+        let turnDir: WaypointTurnDirection? = switch dto.turnDirection {
+        case "left": .left
+        case "right": .right
+        default: nil
+        }
+        return (dto.cleanName, alt, turnType, turnDir)
     }
 
 }

@@ -33,6 +33,7 @@ pub use briefing::{
     flightdeck_briefing_airport_badges_json, flightdeck_briefing_airport_key,
     flightdeck_briefing_build_geojson_json, flightdeck_briefing_build_panel_summary_json,
     flightdeck_briefing_execute_tool_json, flightdeck_briefing_fallback_qa_json,
+    flightdeck_briefing_geometry_polygon_ring_json, flightdeck_briefing_item_filter_json,
     flightdeck_briefing_parse_ngb_json, flightdeck_briefing_parse_runway_closures_json,
     flightdeck_briefing_plan_tour_bundle_json, flightdeck_briefing_runway_closure_line_on_json,
     flightdeck_briefing_runway_closure_lines_json, flightdeck_briefing_same_airport,
@@ -52,6 +53,7 @@ pub use layers_airmass::{
 };
 pub use navdata::{
     FlightDeckMapSymbologyScale, FlightDeckSpriteImage, flightdeck_aero_style_layers_json,
+    flightdeck_airac_code_at_unix, flightdeck_chart_56day_cycle_json,
     flightdeck_compute_map_symbology_scale, flightdeck_render_aero_sprite_rgba,
     flightdeck_session_aero_points_geojson, flightdeck_session_airspaces_at_point_json,
     flightdeck_session_clear_navdata, flightdeck_session_load_navdata_simwpt,

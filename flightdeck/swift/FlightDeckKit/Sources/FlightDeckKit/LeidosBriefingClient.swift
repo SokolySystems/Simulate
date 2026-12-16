@@ -26,6 +26,8 @@ public enum BriefingClientError: Error, LocalizedError, Equatable, Sendable {
     case authenticationRequired(String)
     case pilotVendorNotAuthorized(message: String)
     case leidosNotConfigured
+    /// `503 auth_unavailable`: relay could not reach OIDC JWKS keys; retry without signing out.
+    case authUnavailable(retryAfterSecs: Int?, message: String)
     case serverError(statusCode: Int, code: String, message: String)
     case transportError(String)
     case invalidResponse(String)
@@ -44,6 +46,9 @@ public enum BriefingClientError: Error, LocalizedError, Equatable, Sendable {
             return "Flight Service pilot authorization required: \(message) Open your Flight Service Account → Service Provider Authorization to authorize Sokoly Cloud, or enable non-retained demo mode."
         case .leidosNotConfigured:
             return "Flight Service upstream is not configured on the relay server."
+        case let .authUnavailable(retryAfter, message):
+            let wait = retryAfter.map { " Retry after \($0)s." } ?? ""
+            return "Sign-in keys are temporarily unavailable on the relay (503 · auth_unavailable): \(message).\(wait)"
         case let .serverError(statusCode, code, message):
             return "Briefing request failed (\(statusCode) · \(code)): \(message)"
         case let .transportError(detail):
@@ -78,8 +83,11 @@ public struct LeidosBriefingClient: Sendable {
         req.timeoutInterval = 12
         let (data, response) = try await performRequest(req)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-            throw parseErrorEnvelope(statusCode: code, data: data)
+            let http = response as? HTTPURLResponse
+            let code = http?.statusCode ?? 0
+            let retryAfter = http?.value(forHTTPHeaderField: "Retry-After")
+                .flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            throw parseErrorEnvelope(statusCode: code, data: data, retryAfterSecs: retryAfter)
         }
         do {
             return try JSONDecoder().decode(RelayHealthStatus.self, from: data)
@@ -377,9 +385,9 @@ public struct LeidosBriefingClient: Sendable {
             webUserName: settings.webUserName,
             timeout: 55
         )
-        let (resData, statusCode) = try await sendAuthorized(req, authorizer: authorizer)
+        let (resData, statusCode, retryAfter) = try await sendAuthorized(req, authorizer: authorizer)
         guard (200...299).contains(statusCode) else {
-            throw parseErrorEnvelope(statusCode: statusCode, data: resData)
+            throw parseErrorEnvelope(statusCode: statusCode, data: resData, retryAfterSecs: retryAfter)
         }
         return try FplBridge.applyWireResponse(
             record: record,
@@ -537,9 +545,9 @@ public struct LeidosBriefingClient: Sendable {
             webUserName: webUserName,
             timeout: 55
         )
-        let (data, statusCode) = try await sendAuthorized(req, authorizer: authorizer)
+        let (data, statusCode, retryAfter) = try await sendAuthorized(req, authorizer: authorizer)
         guard (200...299).contains(statusCode) else {
-            throw parseErrorEnvelope(statusCode: statusCode, data: data)
+            throw parseErrorEnvelope(statusCode: statusCode, data: data, retryAfterSecs: retryAfter)
         }
         return data
     }
@@ -563,9 +571,9 @@ public struct LeidosBriefingClient: Sendable {
             webUserName: webUserName,
             timeout: 70
         )
-        let (data, statusCode) = try await sendAuthorized(req, authorizer: authorizer)
+        let (data, statusCode, retryAfter) = try await sendAuthorized(req, authorizer: authorizer)
         guard (200...299).contains(statusCode) else {
-            throw parseErrorEnvelope(statusCode: statusCode, data: data)
+            throw parseErrorEnvelope(statusCode: statusCode, data: data, retryAfterSecs: retryAfter)
         }
         guard data.starts(with: Data("%PDF-".utf8)) else {
             throw BriefingClientError.invalidResponse("Relay PDF response did not begin with %PDF-")
@@ -616,19 +624,22 @@ public struct LeidosBriefingClient: Sendable {
     private func sendAuthorized(
         _ base: URLRequest,
         authorizer: any RelayAuthorizationProvider
-    ) async throws -> (Data, Int) {
+    ) async throws -> (Data, Int, Int?) {
         var retried = false
         while true {
             var req = base
             try await authorizer.authorize(&req)
             let (data, response) = try await performRequest(req)
-            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let http = response as? HTTPURLResponse
+            let statusCode = http?.statusCode ?? 0
             if statusCode == 401, !retried, authorizer.retriesOnUnauthorized {
                 retried = true
                 await authorizer.didReceiveUnauthorized()
                 continue
             }
-            return (data, statusCode)
+            let retryAfter = http?.value(forHTTPHeaderField: "Retry-After")
+                .flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            return (data, statusCode, retryAfter)
         }
     }
 
@@ -640,21 +651,31 @@ public struct LeidosBriefingClient: Sendable {
         }
     }
 
-    private func parseErrorEnvelope(statusCode: Int, data: Data) -> BriefingClientError {
+    private func parseErrorEnvelope(
+        statusCode: Int,
+        data: Data,
+        retryAfterSecs: Int? = nil
+    ) -> BriefingClientError {
         if statusCode == 401 {
             return .unauthorized
-        }
-        if statusCode == 503 {
-            return .leidosNotConfigured
         }
         if let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
            let err = root["error"] as? [String: Any] {
             let code = (err["code"] as? String) ?? "error"
             let msg = (err["message"] as? String) ?? "HTTP \(statusCode)"
+            if code == "auth_unavailable" {
+                return .authUnavailable(retryAfterSecs: retryAfterSecs, message: msg)
+            }
+            if statusCode == 503 {
+                return .leidosNotConfigured
+            }
             if statusCode == 403 || code == "pilot_vendor_not_authorized" {
                 return .pilotVendorNotAuthorized(message: msg)
             }
             return .serverError(statusCode: statusCode, code: code, message: msg)
+        }
+        if statusCode == 503 {
+            return .leidosNotConfigured
         }
         if statusCode == 403 {
             return .pilotVendorNotAuthorized(message: "Vendor is not authorized on pilot account")

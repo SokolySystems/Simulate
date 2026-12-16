@@ -2,15 +2,17 @@
 
 use core::{ptr, slice};
 use flightdeck_ffi::{
-    FlightDeckByteBuffer, flightdeck_briefing_airport_badges_json, flightdeck_briefing_airport_key,
-    flightdeck_briefing_build_geojson_json, flightdeck_briefing_build_panel_summary_json,
-    flightdeck_briefing_execute_tool_json, flightdeck_briefing_fallback_qa_json,
-    flightdeck_briefing_parse_ngb_json, flightdeck_briefing_parse_runway_closures_json,
-    flightdeck_briefing_plan_tour_bundle_json, flightdeck_briefing_runway_closure_line_on_json,
-    flightdeck_briefing_runway_closure_lines_json, flightdeck_briefing_same_airport,
-    flightdeck_briefing_same_runway_end, flightdeck_briefing_validate_tour_json,
-    flightdeck_byte_buffer_free, flightdeck_decode_aviation_text_json, flightdeck_session_free,
-    flightdeck_session_new_on,
+    FlightDeckByteBuffer, flightdeck_airac_code_at_unix, flightdeck_briefing_airport_badges_json,
+    flightdeck_briefing_airport_key, flightdeck_briefing_build_geojson_json,
+    flightdeck_briefing_build_panel_summary_json, flightdeck_briefing_execute_tool_json,
+    flightdeck_briefing_fallback_qa_json, flightdeck_briefing_geometry_polygon_ring_json,
+    flightdeck_briefing_item_filter_json, flightdeck_briefing_parse_ngb_json,
+    flightdeck_briefing_parse_runway_closures_json, flightdeck_briefing_plan_tour_bundle_json,
+    flightdeck_briefing_runway_closure_line_on_json, flightdeck_briefing_runway_closure_lines_json,
+    flightdeck_briefing_same_airport, flightdeck_briefing_same_runway_end,
+    flightdeck_briefing_validate_tour_json, flightdeck_byte_buffer_free,
+    flightdeck_chart_56day_cycle_json, flightdeck_decode_aviation_text_json,
+    flightdeck_fpl_parse_comment_metadata_json, flightdeck_session_free, flightdeck_session_new_on,
 };
 use serde_json::{Value, json};
 
@@ -400,5 +402,64 @@ fn panel_summary_and_airport_key_c_abi_round_trip() {
     assert_eq!(
         sum_val.get("runwayClosureCount").and_then(Value::as_u64),
         Some(1)
+    );
+}
+
+#[test]
+fn filter_geometry_airac_and_comment_metadata_c_abi_round_trip() {
+    let items_val = sample_teb_rwy_items();
+    let item = items_val
+        .as_array()
+        .and_then(|a| a.first())
+        .cloned()
+        .unwrap_or_default()
+        .to_string();
+    let filter_str = unsafe {
+        take_utf8_and_free(flightdeck_briefing_item_filter_json(
+            item.as_ptr(),
+            item.len(),
+        ))
+    };
+    assert_eq!(filter_str, "\"Airport\"");
+
+    let circle = json!({"circle": {"centerLatitudeDeg": 40.7, "centerLongitudeDeg": -74.2, "radiusNm": 5.0}}).to_string();
+    let ring_str = unsafe {
+        take_utf8_and_free(flightdeck_briefing_geometry_polygon_ring_json(
+            circle.as_ptr(),
+            circle.len(),
+            12,
+        ))
+    };
+    let ring_val: Value = serde_json::from_str(&ring_str).unwrap_or_default();
+    assert_eq!(ring_val.as_array().map(Vec::len), Some(13));
+
+    let airac = unsafe { take_utf8_and_free(flightdeck_airac_code_at_unix(1_793_264_460)) };
+    assert_eq!(airac, "2611");
+    let chart_str = unsafe { take_utf8_and_free(flightdeck_chart_56day_cycle_json(1_793_264_460)) };
+    let chart_val: Value = serde_json::from_str(&chart_str).unwrap_or_default();
+    assert_eq!(
+        chart_val.get("effectiveDate").and_then(Value::as_str),
+        Some("2026-10-29")
+    );
+
+    let comment = std::ffi::CString::new("Fix | ALT:>=3000 | TURN:FO·L").unwrap_or_default();
+    let meta_str =
+        unsafe { take_utf8_and_free(flightdeck_fpl_parse_comment_metadata_json(comment.as_ptr())) };
+    let meta_val: Value = serde_json::from_str(&meta_str).unwrap_or_default();
+    assert_eq!(
+        meta_val.get("cleanName").and_then(Value::as_str),
+        Some("Fix")
+    );
+    assert_eq!(
+        meta_val.get("altitudeRaw").and_then(Value::as_str),
+        Some(">=3000")
+    );
+    assert_eq!(
+        meta_val.get("turnType").and_then(Value::as_str),
+        Some("fly_over")
+    );
+    assert_eq!(
+        meta_val.get("turnDirection").and_then(Value::as_str),
+        Some("left")
     );
 }

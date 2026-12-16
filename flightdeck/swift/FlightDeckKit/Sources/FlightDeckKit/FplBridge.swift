@@ -558,6 +558,18 @@ public enum FplBridge {
         return try decodeJSON(DecodedConnextFpnResult.self, from: data)
     }
 
+    public struct ExchangeCommentMetadataDto: Decodable, Equatable, Sendable {
+        public let cleanName: String
+        public let altitudeRaw: String?
+        public let turnType: String?
+        public let turnDirection: String?
+    }
+
+    public static func parseCommentMetadata(_ rawComment: String) throws -> ExchangeCommentMetadataDto {
+        let data = try readBuffer { rawComment.withCString { flightdeck_fpl_parse_comment_metadata_json($0) } }
+        return try decodeJSON(ExchangeCommentMetadataDto.self, from: data)
+    }
+
     // MARK: - Private C-ABI Buffer Helpers
 
     private static func encodeString<T: Encodable>(_ value: T) throws -> String {
