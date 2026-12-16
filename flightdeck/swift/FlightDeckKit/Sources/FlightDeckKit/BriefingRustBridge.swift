@@ -279,6 +279,39 @@ public enum BriefingRustBridge {
         return (try? decoder.decode([BriefingAirportBadge].self, from: outData)) ?? []
     }
 
+    /// Computes a deterministic briefing digest via Rust `flightdeck-briefing`.
+    public static func summarizeDeterministic(
+        title: String,
+        tailNumber: String,
+        items: [BriefingAttentionItem]
+    ) -> BriefingDigest {
+        struct Request: Encodable {
+            let items: [BriefingAttentionItem]
+            let title: String
+            let tailNumber: String
+        }
+        let req = Request(items: items, title: title, tailNumber: tailNumber)
+        if let reqData = try? encoder.encode(req) {
+            let outData = withBytes(reqData) { ptr, len in
+                takeBuffer(flightdeck_briefing_summarize_deterministic_json(ptr, len))
+            }
+            if let decoded = try? decoder.decode(BriefingDigest.self, from: outData) {
+                return decoded
+            }
+        }
+        return BriefingDigest(
+            headline: "Briefing ready for \(title)",
+            spokenSummary: "Briefing for \(title), aircraft \(tailNumber).",
+            tfrCount: 0,
+            closedUnsafeNotamCount: 0,
+            weatherHazardCount: 0,
+            notamCount: 0,
+            stationCategories: [:],
+            topAttentionSummaries: [],
+            aiPromptContext: ""
+        )
+    }
+
     private static func jsonObject<T: Encodable>(_ value: T) throws -> Any {
         let data = try encoder.encode(value)
         return try JSONSerialization.jsonObject(with: data)

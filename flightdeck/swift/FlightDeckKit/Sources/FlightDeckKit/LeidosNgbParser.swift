@@ -13,31 +13,12 @@ public enum LeidosNgbParser {
         return BriefingRustBridge.parseAttentionItems(ngbJsonData: data, context: context)
     }
 
-    /// Resolves canonical NOTAM ID (`!EWR 12/069` or `KZNY-429`) via Rust `flightdeck-briefing`.
-    static func notamId(_ record: [String: Any]) -> String {
-        var normalized = record
-        if normalized["notamNumber"] == nil {
-            normalized["notamNumber"] = "?"
-        }
-        let items = parseAttentionItems(from: ["ntmrwy": ["notamRecord": [normalized]]])
-        return items.first?.id ?? "?"
-    }
-
     /// `KEWR` and `EWR` name the same airport; NOTAM locations drop the ICAO `K`.
     static func sameAirport(_ lhs: String, _ rhs: String) -> Bool {
         let a = lhs.uppercased()
         let b = rhs.uppercased()
         guard !a.isEmpty, !b.isEmpty else { return false }
         return a == b || "K" + a == b || a == "K" + b
-    }
-
-    /// Parses G-AIRMET altitude tokens (`SFC` -> `(0, nil)`, `050-090` -> `(5000, 9000)`).
-    static func parseHundreds(_ raw: String) -> (low: Int?, high: Int?) {
-        let t = raw.trimmingCharacters(in: .whitespaces).uppercased()
-        if t == "SFC" || t == "SURFACE" { return (0, nil) }
-        let parts = t.split(separator: "-").compactMap { Int($0).map { $0 * 100 } }
-        guard let first = parts.first, parts.count == t.split(separator: "-").count else { return (nil, nil) }
-        return (first, parts.count > 1 ? parts.last : nil)
     }
 }
 
@@ -81,14 +62,6 @@ public enum BriefingGeoJsonBuilder {
             visibleGroups: visibleGroups,
             itemFilters: itemFilters
         )
-    }
-
-    /// SVS volume metadata (`baseM`, `topM`, `datum`) for TFR / UOA / AIRSPACE areas.
-    static func volume(_ item: BriefingAttentionItem) -> (baseM: Double, topM: Double, datum: String)? {
-        guard item.category == .tfr || item.sections.contains("uoa") || item.notamKeyword == "AIRSPACE",
-              let alt = item.altitude, let top = alt.upperFt, top > (alt.lowerFt ?? 0) else { return nil }
-        let ftToM = 0.3048
-        return (Double(alt.lowerFt ?? 0) * ftToM, Double(top) * ftToM, alt.datum == .agl ? "agl" : "msl")
     }
 
     /// `KEWR` and `EWR` normalize to `EWR`.

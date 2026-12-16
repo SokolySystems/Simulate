@@ -93,14 +93,24 @@ struct BriefingPdfTargetTests {
 
     @Test("International NOTAMs are found by their printed id")
     func internationalNotam() {
-        let id = LeidosNgbParser.notamId([
-            "encodedText": "KZNY A0429/09 KZNY 20090629175200 PERM QXXXX BEACON CODE",
-            "notamLocation": "KZNY", "notamNumber": "429",
+        let intlItems = LeidosNgbParser.parseAttentionItems(from: [
+            "ntmaero": ["notamRecord": [[
+                "encodedText": "KZNY A0429/09 KZNY 20090629175200 PERM QXXXX BEACON CODE",
+                "notamLocation": "KZNY", "notamNumber": "429",
+            ]]],
         ])
+        let id = intlItems.first?.id ?? ""
         #expect(id == "KZNY A0429/09")
         let t = BriefingPdfTarget.of(Self.item(id, .notam))
         #expect(t.terms == ["KZNY A0429/09"] && t.highlight)
         #expect(BriefingPdfTarget.of(Self.item("KZNY-429", .notam)).terms.isEmpty)
-        #expect(LeidosNgbParser.notamId(["encodedText": "SECURITY..UNITED STATES", "notamLocation": "KICZ", "notamNumber": "5"]) == "KICZ-5")
+        let secItems = LeidosNgbParser.parseAttentionItems(from: [
+            "ntmaero": ["notamRecord": [[
+                "encodedText": "SECURITY..UNITED STATES",
+                "notamLocation": "KICZ",
+                "notamNumber": "5",
+            ]]],
+        ])
+        #expect(secItems.first?.id == "KICZ-5")
     }
 }

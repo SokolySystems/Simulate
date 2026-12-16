@@ -134,11 +134,29 @@ struct BriefingA2ParseTests {
         #expect(ice.effective?.start != nil)
     }
 
-    @Test("Altitude text that is not a number leaves the bound open")
+    @Test("Altitude text that is not a number leaves the bound open via Rust parser")
     func unknownAltitudeText() {
-        #expect(LeidosNgbParser.parseHundreds("SFC") == (0, nil))
-        #expect(LeidosNgbParser.parseHundreds("FRZLVL") == (nil, nil))
-        #expect(LeidosNgbParser.parseHundreds("300") == (30_000, nil))
+        let parsed = LeidosNgbParser.parseAttentionItems(from: [
+            "gicing": [[
+                "airmets": [
+                    "isEmpty": false,
+                    "airmetList": [[
+                        "altitudeRange": [
+                            "conditionBase": ["encodedText": "FRZLVL"],
+                            "conditionTop": ["encodedText": "300"],
+                        ],
+                        "geometry": ["shape": [["point": [
+                            ["latitude": 41, "longitude": -75], ["latitude": 41, "longitude": -73],
+                            ["latitude": 40, "longitude": -73],
+                        ]]]],
+                        "text": ["encodedText": "MOD ICE FRZLVL-FL300"],
+                    ]],
+                ],
+            ]],
+        ])
+        let airmet = parsed.first { $0.category == .weatherAdvisory }
+        #expect(airmet?.altitude?.lowerFt == nil)
+        #expect(airmet?.altitude?.upperFt == 30_000)
         #expect(BriefingAltitudeRange(lowerFt: 30_000, upperFt: 42_000, datum: .msl).label == "FL300–FL420")
     }
 
@@ -181,15 +199,14 @@ struct BriefingVolumeTests {
             notamKeyword: "AIRSPACE", sections: ["uoa"],
             altitude: BriefingAltitudeRange(lowerFt: 0, upperFt: 200, datum: .agl)
         )
-        let v = try #require(BriefingGeoJsonBuilder.volume(uas))
-        #expect(v.baseM == 0 && abs(v.topM - 60.96) < 0.01 && v.datum == "agl")
         let ice = BriefingAttentionItem(
             id: "wx", category: .weatherAdvisory, severity: .caution, code: "GICING", title: "", summary: "",
+            geometry: .polygon(ringLonLat: [[-75, 41], [-73, 41], [-73, 40], [-75, 41]]),
             altitude: BriefingAltitudeRange(lowerFt: 5_000, upperFt: 19_000, datum: .msl)
         )
-        #expect(BriefingGeoJsonBuilder.volume(ice) == nil)
-        let json = BriefingGeoJsonBuilder.buildGeoJson(items: [uas], visibleGroups: Set(BriefingFilterGroup.allCases))
+        let json = BriefingGeoJsonBuilder.buildGeoJson(items: [uas, ice], visibleGroups: Set(BriefingFilterGroup.allCases))
         #expect(json.contains("\"volume\":true") && json.contains("\"datum\":\"agl\""))
+        #expect(!json.contains("\"id\":\"wx\""))
     }
 }
 

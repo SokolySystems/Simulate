@@ -2980,7 +2980,7 @@ struct FlightDeckKitTests {
         )
         #expect(!hiddenTfr.contains("\"tfr_area\""))
 
-        let digest = RuleBasedBriefingSummarizer().summarize(
+        let digest = RustBriefingSummarizer().summarize(
             kind: .area(fixName: "N51", radiusNm: 25),
             tailNumber: "N172SP",
             items: items
@@ -3009,7 +3009,7 @@ struct FlightDeckKitTests {
     }
 
     @Test("LeidosBriefingClient omits aircraftIdentifier and webUserName when notABriefing is true")
-    func leidosBriefingPayloadsRespectNotABriefingRule() {
+    func leidosBriefingPayloadsRespectNotABriefingRule() throws {
         let draft = CurrentRouteBriefingDraft(
             departure: "KDOV",
             destination: "KPHL",
@@ -3030,27 +3030,30 @@ struct FlightDeckKitTests {
             webUserName: "pilot@example.com",
             notABriefing: true
         )
+        let depUnix = Int64(try #require(ISO8601DateFormatter().date(from: "2026-12-08T15:00:00Z")).timeIntervalSince1970)
 
-        let routeNonRetained = LeidosBriefingClient.routePayload(
+        let routeNonRetained = try LeidosBriefingClient.routePayload(
             draft: draft,
             settings: nonRetainedSettings,
-            departureUtc: "2026-12-08T15:00:00Z",
+            departureUnix: depUnix,
             includeNgbType: true
         )
         #expect(routeNonRetained.body["notABriefing"] as? Bool == true)
+        #expect(routeNonRetained.body["departureInstant"] as? String == "2026-12-08T15:00:00Z")
         #expect(routeNonRetained.body["aircraftIdentifier"] == nil)
         #expect(routeNonRetained.body["webUserName"] == nil)
         #expect(routeNonRetained.headerWebUserName.isEmpty)
 
-        let areaNonRetained = LeidosBriefingClient.areaPayload(
+        let areaNonRetained = try LeidosBriefingClient.areaPayload(
             fixName: "N51",
             radiusNm: 25,
             aircraft: aircraft,
             settings: nonRetainedSettings,
-            departureUtc: "2026-12-08T15:00:00Z",
+            departureUnix: depUnix,
             includeNgbType: false
         )
         #expect(areaNonRetained.body["notABriefing"] as? Bool == true)
+        #expect(areaNonRetained.body["departureInstant"] as? String == "2026-12-08T15:00:00Z")
         #expect(areaNonRetained.body["aircraftIdentifier"] == nil)
         #expect(areaNonRetained.body["webUserName"] == nil)
         #expect(areaNonRetained.headerWebUserName.isEmpty)
@@ -3060,10 +3063,10 @@ struct FlightDeckKitTests {
             notABriefing: false
         )
 
-        let routeRetained = LeidosBriefingClient.routePayload(
+        let routeRetained = try LeidosBriefingClient.routePayload(
             draft: draft,
             settings: retainedSettings,
-            departureUtc: "2026-12-08T15:00:00Z",
+            departureUnix: depUnix,
             includeNgbType: true
         )
         #expect(routeRetained.body["notABriefing"] as? Bool == false)
@@ -3071,12 +3074,12 @@ struct FlightDeckKitTests {
         #expect(routeRetained.body["webUserName"] as? String == "pilot@example.com")
         #expect(routeRetained.headerWebUserName == "pilot@example.com")
 
-        let areaRetained = LeidosBriefingClient.areaPayload(
+        let areaRetained = try LeidosBriefingClient.areaPayload(
             fixName: "N51",
             radiusNm: 25,
             aircraft: aircraft,
             settings: retainedSettings,
-            departureUtc: "2026-12-08T15:00:00Z",
+            departureUnix: depUnix,
             includeNgbType: false
         )
         #expect(areaRetained.body["notABriefing"] as? Bool == false)

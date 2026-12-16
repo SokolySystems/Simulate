@@ -151,9 +151,89 @@ fn has_content(value: &Value) -> bool {
     }
 }
 
+/// Produces a deterministic English aviation digest for a parsed item list, route/area title, and tail number.
+#[must_use]
+pub fn summarize_deterministic_for_flight(
+    items: &[BriefingAttentionItem],
+    title: &str,
+    tail_number: &str,
+) -> BriefingDigest {
+    let metrics = collect_digest_metrics(items);
+    let headline = build_flight_headline(title, &metrics);
+    let spoken = build_flight_spoken_summary(title, tail_number, &metrics);
+    let mut ctx = vec![spoken.clone()];
+    ctx.extend(metrics.top_summaries.iter().cloned());
+    BriefingDigest {
+        headline,
+        spoken_summary: spoken,
+        tfr_count: metrics.tfr_count,
+        closed_unsafe_notam_count: metrics.closed_unsafe_count,
+        weather_hazard_count: metrics.wx_count,
+        notam_count: metrics.notam_count,
+        station_categories: metrics.stations,
+        top_attention_summaries: metrics.top_summaries,
+        ai_prompt_context: ctx.join("\n- "),
+    }
+}
+
 /// Produces a deterministic English aviation digest for a parsed item list.
 #[must_use]
 pub fn summarize_deterministic(items: &[BriefingAttentionItem], title: &str) -> BriefingDigest {
+    let metrics = collect_digest_metrics(items);
+    let headline = build_headline(
+        title,
+        metrics.tfr_count,
+        metrics.closed_unsafe_count,
+        metrics.wx_count,
+        metrics.notam_count,
+    );
+    let spoken = build_spoken_summary(
+        items,
+        title,
+        metrics.tfr_count,
+        metrics.closed_unsafe_count,
+        metrics.wx_count,
+        &metrics.stations,
+    );
+    let top_warning_caution: Vec<String> = items
+        .iter()
+        .filter(|i| {
+            matches!(
+                i.severity,
+                BriefingSeverity::Warning | BriefingSeverity::Caution
+            )
+        })
+        .take(5)
+        .map(|i| format!("{}: {}", i.title, i.summary))
+        .collect();
+    let mut context_lines = top_warning_caution.clone();
+    for (st, cat) in &metrics.stations {
+        context_lines.push(format!("{st} METAR {cat}"));
+    }
+
+    BriefingDigest {
+        headline,
+        spoken_summary: spoken,
+        tfr_count: metrics.tfr_count,
+        closed_unsafe_notam_count: metrics.closed_unsafe_count,
+        weather_hazard_count: metrics.wx_count,
+        notam_count: metrics.notam_count,
+        station_categories: metrics.stations,
+        top_attention_summaries: top_warning_caution,
+        ai_prompt_context: context_lines.join("\n"),
+    }
+}
+
+struct DigestMetrics {
+    tfr_count: usize,
+    closed_unsafe_count: usize,
+    wx_count: usize,
+    notam_count: usize,
+    stations: BTreeMap<String, String>,
+    top_summaries: Vec<String>,
+}
+
+fn collect_digest_metrics(items: &[BriefingAttentionItem]) -> DigestMetrics {
     let tfr_count = items
         .iter()
         .filter(|i| i.category == BriefingHazardCategory::Tfr)
@@ -177,52 +257,87 @@ pub fn summarize_deterministic(items: &[BriefingAttentionItem], title: &str) -> 
             i.category == BriefingHazardCategory::Notam && i.severity != BriefingSeverity::Info
         })
         .count();
-
     let mut stations = BTreeMap::new();
     for item in items {
         if item.category == BriefingHazardCategory::Metar
             && let Some(cat) = &item.flight_category
+            && !cat.is_empty()
+            && !item.code.is_empty()
         {
             stations.insert(item.code.clone(), cat.clone());
         }
     }
-
-    let headline = build_headline(title, tfr_count, closed_unsafe_count, wx_count, notam_count);
-    let spoken = build_spoken_summary(
-        items,
-        title,
-        tfr_count,
-        closed_unsafe_count,
-        wx_count,
-        &stations,
-    );
-    let top_summaries: Vec<String> = items
+    let mut alerts: Vec<&BriefingAttentionItem> = items
         .iter()
         .filter(|i| {
-            matches!(
-                i.severity,
-                BriefingSeverity::Warning | BriefingSeverity::Caution
+            !matches!(
+                i.category,
+                BriefingHazardCategory::Metar | BriefingHazardCategory::Taf
             )
         })
+        .collect();
+    alerts.sort_by(|a, b| a.severity.cmp(&b.severity).then(a.title.cmp(&b.title)));
+    let top_summaries = alerts
+        .into_iter()
         .take(5)
         .map(|i| format!("{}: {}", i.title, i.summary))
         .collect();
-    let mut context_lines: Vec<String> = top_summaries.clone();
-    for (st, cat) in &stations {
-        context_lines.push(format!("{st} METAR {cat}"));
-    }
-
-    BriefingDigest {
-        headline,
-        spoken_summary: spoken,
+    DigestMetrics {
         tfr_count,
-        closed_unsafe_notam_count: closed_unsafe_count,
-        weather_hazard_count: wx_count,
+        closed_unsafe_count,
+        wx_count,
         notam_count,
-        station_categories: stations,
-        top_attention_summaries: top_summaries,
-        ai_prompt_context: context_lines.join("\n"),
+        stations,
+        top_summaries,
     }
+}
+
+fn build_flight_headline(title: &str, m: &DigestMetrics) -> String {
+    let mut parts = Vec::new();
+    if m.tfr_count > 0 {
+        parts.push(format!("{} TFR", m.tfr_count));
+    }
+    if m.closed_unsafe_count > 0 {
+        parts.push(format!("{} Closed/Unsafe", m.closed_unsafe_count));
+    }
+    if m.wx_count > 0 {
+        parts.push(format!("{} WX Adv", m.wx_count));
+    }
+    if m.notam_count > 0 {
+        parts.push(format!("{} NOTAM", m.notam_count));
+    }
+    let cats: Vec<String> = m
+        .stations
+        .iter()
+        .take(3)
+        .map(|(k, v)| format!("{k} {v}"))
+        .collect();
+    if !cats.is_empty() {
+        parts.push(cats.join(", "));
+    }
+    if parts.is_empty() {
+        format!("Briefing ready for {title}")
+    } else {
+        parts.join(" \u{00b7} ")
+    }
+}
+
+fn build_flight_spoken_summary(title: &str, tail_number: &str, m: &DigestMetrics) -> String {
+    let metar_pairs: Vec<String> = m
+        .stations
+        .iter()
+        .take(3)
+        .map(|(k, v)| format!("{k} is {v}"))
+        .collect();
+    let metar_phrase = if metar_pairs.is_empty() {
+        String::new()
+    } else {
+        format!("{}. ", metar_pairs.join(", "))
+    };
+    format!(
+        "Briefing for {title}, aircraft {tail_number}. {metar_phrase}{} TFRs, {} closed or unsafe NOTAMs, {} weather advisories, and {} general NOTAMs.",
+        m.tfr_count, m.closed_unsafe_count, m.wx_count, m.notam_count
+    )
 }
 
 fn build_headline(

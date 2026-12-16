@@ -57,7 +57,7 @@ struct BriefingFetchPlanTests {
             briefingIdentifier: nil,
             pdfData: nil,
             attentionItems: [],
-            digest: RuleBasedBriefingSummarizer().summarize(
+            digest: RustBriefingSummarizer().summarize(
                 kind: .area(fixName: "N51", radiusNm: 25), tailNumber: "N172SP", items: []
             ),
             upstreamLatencyMs: 900

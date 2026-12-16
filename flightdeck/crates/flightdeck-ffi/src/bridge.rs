@@ -21,20 +21,30 @@ use core::mem::ManuallyDrop;
 use core::ptr;
 use core::slice;
 use flightdeck_core::{
-    HeadPose, FlightDeckSession, TelemetrySourceMode, encode_frame_snapshot, encode_glyph_pack,
+    FlightDeckSession, HeadPose, TelemetrySourceMode, encode_frame_snapshot, encode_glyph_pack,
     verified_glyph_pack,
 };
 
+pub use aerocred::{
+    flightdeck_aerocred_finish_presentation, flightdeck_aerocred_inspect_credential,
+    flightdeck_aerocred_prepare_presentation,
+};
+pub use briefing::{
+    flightdeck_briefing_airport_badges_json, flightdeck_briefing_build_geojson_json,
+    flightdeck_briefing_execute_tool_json, flightdeck_briefing_fallback_qa_json,
+    flightdeck_briefing_parse_ngb_json, flightdeck_briefing_plan_tour_bundle_json,
+    flightdeck_briefing_summarize_deterministic_json, flightdeck_briefing_validate_tour_json,
+};
+pub use fpl::*;
 pub use layers_airmass::{
     flightdeck_aero_symbol_layers_for_preset_json, flightdeck_airmass_advisories_geojson,
     flightdeck_airmass_geojson, flightdeck_airmass_ingest_awc_json,
     flightdeck_airmass_ingest_leidos_json, flightdeck_airmass_stations_geojson,
-    flightdeck_airmass_summary_json, flightdeck_flight_bind_briefing,
-    flightdeck_flight_upsert_json, flightdeck_flights_json, flightdeck_flights_restore_json,
-    flightdeck_get_layers_json, flightdeck_metar_flight_category, flightdeck_decode_aviation_text_json,
-    flightdeck_profile_slice_json,
-    flightdeck_resolve_style_config_json, flightdeck_session_ingest_gdl90_at,
-    flightdeck_set_layers_json, flightdeck_set_map_viewport,
+    flightdeck_airmass_summary_json, flightdeck_decode_aviation_text_json,
+    flightdeck_flight_bind_briefing, flightdeck_flight_upsert_json, flightdeck_flights_json,
+    flightdeck_flights_restore_json, flightdeck_get_layers_json, flightdeck_metar_flight_category,
+    flightdeck_profile_slice_json, flightdeck_resolve_style_config_json,
+    flightdeck_session_ingest_gdl90_at, flightdeck_set_layers_json, flightdeck_set_map_viewport,
 };
 pub use navdata::{
     FlightDeckMapSymbologyScale, FlightDeckSpriteImage, flightdeck_aero_style_layers_json,
@@ -55,22 +65,13 @@ pub use panel::{
     flightdeck_session_write_panel_fpl_json, flightdeck_xplane_udp_port,
 };
 pub use planet::{
-    FlightDeckBodyInfo, FlightDeckSkyState, flightdeck_session_body_info, flightdeck_session_clear_kml, flightdeck_session_emit_hud,
-    flightdeck_session_evaluate_sky, flightdeck_session_lookup_airport_json, flightdeck_session_new_on,
-    flightdeck_session_runways_geojson, flightdeck_session_set_body, flightdeck_session_set_camera_view,
-    flightdeck_session_set_flight_plan_route, flightdeck_session_set_hud_fov, flightdeck_session_stars_f32,
+    FlightDeckBodyInfo, FlightDeckSkyState, flightdeck_session_body_info,
+    flightdeck_session_clear_kml, flightdeck_session_emit_hud, flightdeck_session_evaluate_sky,
+    flightdeck_session_lookup_airport_json, flightdeck_session_new_on,
+    flightdeck_session_runways_geojson, flightdeck_session_set_body,
+    flightdeck_session_set_camera_view, flightdeck_session_set_flight_plan_route,
+    flightdeck_session_set_hud_fov, flightdeck_session_stars_f32,
 };
-pub use aerocred::{
-    flightdeck_aerocred_finish_presentation, flightdeck_aerocred_inspect_credential,
-    flightdeck_aerocred_prepare_presentation,
-};
-pub use briefing::{
-    flightdeck_briefing_airport_badges_json, flightdeck_briefing_build_geojson_json,
-    flightdeck_briefing_execute_tool_json, flightdeck_briefing_fallback_qa_json,
-    flightdeck_briefing_parse_ngb_json, flightdeck_briefing_plan_tour_bundle_json,
-    flightdeck_briefing_validate_tour_json,
-};
-pub use fpl::*;
 pub use sensors::{
     flightdeck_session_cage_attitude_zero, flightdeck_session_ingest_device_gnss,
     flightdeck_session_ingest_device_imu, flightdeck_session_reset_attitude_cage,
@@ -171,7 +172,10 @@ pub unsafe extern "C" fn flightdeck_session_set_source_mode(
 ///
 /// `session` must be `NULL` or a valid mutable [`FlightDeckSession`] pointer.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn flightdeck_session_set_crown_turn(session: *mut FlightDeckSession, turn: f32) {
+pub unsafe extern "C" fn flightdeck_session_set_crown_turn(
+    session: *mut FlightDeckSession,
+    turn: f32,
+) {
     // SAFETY: Checked for non-null by `as_mut`.
     if let Some(sess) = unsafe { session.as_mut() } {
         sess.set_crown_turn(turn);
@@ -346,7 +350,9 @@ pub unsafe extern "C" fn flightdeck_session_seek_kml(
 ///
 /// `session` must be `NULL` or a valid [`FlightDeckSession`] pointer.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn flightdeck_session_kml_status(session: *const FlightDeckSession) -> FlightDeckKmlStatus {
+pub unsafe extern "C" fn flightdeck_session_kml_status(
+    session: *const FlightDeckSession,
+) -> FlightDeckKmlStatus {
     let Some(sess) = (unsafe { session.as_ref() }) else {
         return FlightDeckKmlStatus {
             has_track: false,
@@ -374,7 +380,9 @@ pub unsafe extern "C" fn flightdeck_session_kml_status(session: *const FlightDec
 ///
 /// `session` must be `NULL` or a valid [`FlightDeckSession`] pointer.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn flightdeck_session_kml_track_json(session: *const FlightDeckSession) -> FlightDeckByteBuffer {
+pub unsafe extern "C" fn flightdeck_session_kml_track_json(
+    session: *const FlightDeckSession,
+) -> FlightDeckByteBuffer {
     let Some(sess) = (unsafe { session.as_ref() }) else {
         return FlightDeckByteBuffer::empty();
     };

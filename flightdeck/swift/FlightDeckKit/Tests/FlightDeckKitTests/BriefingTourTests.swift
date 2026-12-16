@@ -394,7 +394,7 @@ struct BriefingTourTests {
             sections: ["metar"]
         )
         let kind = BriefingKind.route(departure: "KEWR", destination: "KBWI", routeString: "KEWR KBWI", corridorWidthNm: 25)
-        let digest = RuleBasedBriefingSummarizer().summarize(kind: kind, tailNumber: "N172SP", items: [tfrItem, metarItem])
+        let digest = RustBriefingSummarizer().summarize(kind: kind, tailNumber: "N172SP", items: [tfrItem, metarItem])
         controller.activeBriefing = LeidosBriefingBundle(
             kind: kind,
             aircraftTailNumber: "N172SP",

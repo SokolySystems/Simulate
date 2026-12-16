@@ -61,7 +61,7 @@ public struct LeidosBriefingClient: Sendable {
 
     public init(
         session: URLSession = .shared,
-        summarizer: any BriefingSummaryProvider = RuleBasedBriefingSummarizer()
+        summarizer: any BriefingSummaryProvider = RustBriefingSummarizer()
     ) {
         self.session = session
         self.summarizer = summarizer
@@ -112,9 +112,12 @@ public struct LeidosBriefingClient: Sendable {
         guard let base = settings.normalizedBaseURL else {
             throw BriefingClientError.invalidRelayURL(settings.baseURLString)
         }
-        let depUtc = Self.leidosDepartureUtc(leadMinutes: settings.departureLeadMinutes)
-        let ngbSpec = Self.routePayload(draft: draft, settings: settings, departureUtc: depUtc, includeNgbType: true)
-        let pdfSpec = Self.routePayload(draft: draft, settings: settings, departureUtc: depUtc, includeNgbType: false)
+        let depUnix = Int64(Date().timeIntervalSince1970) + Int64(settings.departureLeadMinutes) * 60
+        let ngbSpec = try Self.routePayload(draft: draft, settings: settings, departureUnix: depUnix, includeNgbType: true)
+        let pdfSpec = try Self.routePayload(draft: draft, settings: settings, departureUnix: depUnix, includeNgbType: false)
+        guard let depUtc = ngbSpec.body["departureInstant"] as? String else {
+            throw BriefingClientError.invalidResponse("Rust route briefing payload omitted departureInstant")
+        }
         return BriefingRequestPlan(
             kind: .route(
                 departure: draft.departure,
@@ -154,15 +157,18 @@ public struct LeidosBriefingClient: Sendable {
             )
         }
         let effectiveRadius = min(max(radiusNm ?? settings.areaRadiusNm, 2), 100)
-        let depUtc = Self.leidosDepartureUtc(leadMinutes: settings.departureLeadMinutes)
-        let ngbSpec = Self.areaPayload(
+        let depUnix = Int64(Date().timeIntervalSince1970) + Int64(settings.departureLeadMinutes) * 60
+        let ngbSpec = try Self.areaPayload(
             fixName: normalizedFix, radiusNm: effectiveRadius, aircraft: aircraft,
-            settings: settings, departureUtc: depUtc, includeNgbType: true
+            settings: settings, departureUnix: depUnix, includeNgbType: true
         )
-        let pdfSpec = Self.areaPayload(
+        let pdfSpec = try Self.areaPayload(
             fixName: normalizedFix, radiusNm: effectiveRadius, aircraft: aircraft,
-            settings: settings, departureUtc: depUtc, includeNgbType: false
+            settings: settings, departureUnix: depUnix, includeNgbType: false
         )
+        guard let depUtc = ngbSpec.body["departureInstant"] as? String else {
+            throw BriefingClientError.invalidResponse("Rust area briefing payload omitted departureInstant")
+        }
         return BriefingRequestPlan(
             kind: .area(fixName: normalizedFix, radiusNm: effectiveRadius),
             tailNumber: aircraft.tailNumber,
@@ -248,40 +254,70 @@ public struct LeidosBriefingClient: Sendable {
 
     // MARK: - Internals
 
-    /// Builds the JSON payload and optional `X-Leidos-Web-User` header for route briefings,
-    /// omitting `aircraftIdentifier` and `webUserName` when `notABriefing` is `true` per Leidos `WebService.xml`.
+    /// Builds the JSON payload and optional `X-Leidos-Web-User` header for route briefings via Rust `icao-fpl`.
     static func routePayload(
         draft: CurrentRouteBriefingDraft,
         settings: BriefingRelaySettings,
-        departureUtc: String,
+        departureUnix: Int64,
         includeNgbType: Bool
-    ) -> (body: [String: Any], headerWebUserName: String) {
-        var body: [String: Any] = [
-            "type": settings.planType.rawValue,
-            "flightRules": draft.flightRules.rawValue,
-            "aircraftType": draft.aircraftType,
-            "departure": draft.departure,
-            "destination": draft.destination,
-            "departureInstant": departureUtc,
-            "flightDuration": draft.flightDurationIso,
-            "route": draft.routeString,
-            "altitude": ["kind": "feet", "value": draft.altitudeFt],
-            "speed": ["kind": "knots", "value": draft.speedKt],
-            "routeCorridorWidth": settings.corridorWidthNm,
-            "notABriefing": settings.notABriefing,
-            "includeCodedMessages": true,
-        ]
-        if !settings.notABriefing {
-            body["aircraftIdentifier"] = draft.aircraftTailNumber
-            if !settings.webUserName.isEmpty {
-                body["webUserName"] = settings.webUserName
-            }
-        }
-        if includeNgbType {
-            body["briefingType"] = "NGB"
+    ) throws -> (body: [String: Any], headerWebUserName: String) {
+        let eetMinutes = parseIsoDurationMinutes(draft.flightDurationIso)
+        let depToken = draft.departure.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let destToken = draft.destination.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let tail = draft.aircraftTailNumber.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let acType = draft.aircraftType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let plan = IcaoFlightPlan(
+            aircraftId: .registration(tail.isEmpty ? "N172SP" : tail),
+            flightRules: draft.flightRules == .ifr ? .ifr : .vfr,
+            flightType: .G,
+            aircraftCount: 1,
+            aircraftType: .icao(acType.isEmpty ? "C172" : acType),
+            wakeTurbulence: .light,
+            equipment10a: ComNavEquipment(),
+            surveillance10b: SurveillanceEquipment(),
+            departure: depToken.isEmpty ? nil : .airportIdentifier(depToken),
+            departureSchedule: DepartureSchedule(departureUtcUnix: departureUnix),
+            cruisingSpeed: .knots(UInt16(clamping: max(draft.speedKt, 1))),
+            cruisingLevel: .altitudeHundredsFt(UInt16(clamping: max(draft.altitudeFt, 0) / 100)),
+            routeRaw: draft.routeString.isEmpty ? "DCT" : draft.routeString,
+            destination: destToken.isEmpty ? nil : .airportIdentifier(destToken),
+            totalEet: DurationHm(totalMinutes: eetMinutes),
+            etaUtcUnix: nil,
+            alternate1: nil,
+            alternate2: nil,
+            field18: Field18(),
+            supplementary: SupplementaryInfo(),
+            pilotData: PilotContact()
+        )
+        var body = try FplBridge.buildBriefingPayload(.route(
+            plan: plan,
+            corridorWidthNm: UInt16(clamping: settings.corridorWidthNm),
+            notABriefing: settings.notABriefing,
+            webUserName: settings.webUserName,
+            includeNgbType: includeNgbType,
+            nowUnix: departureUnix
+        ))
+        if settings.planType != .icao {
+            body["type"] = settings.planType.rawValue
         }
         let headerUser = (!settings.notABriefing && !settings.webUserName.isEmpty) ? settings.webUserName : ""
         return (body, headerUser)
+    }
+
+    private static func parseIsoDurationMinutes(_ iso: String) -> UInt16 {
+        let up = iso.uppercased()
+        guard up.hasPrefix("PT") else { return 60 }
+        var body = up.dropFirst(2)
+        var hours = 0
+        if let hIdx = body.firstIndex(of: "H") {
+            hours = Int(body[..<hIdx]) ?? 0
+            body = body[body.index(after: hIdx)...]
+        }
+        var mins = 0
+        if let mIdx = body.firstIndex(of: "M") {
+            mins = Int(body[..<mIdx]) ?? 0
+        }
+        return UInt16(clamping: max(hours * 60 + mins, 1))
     }
 
     /// Builds the JSON payload and optional `X-Leidos-Web-User` header for area briefings via Rust `icao-fpl`.
@@ -290,27 +326,19 @@ public struct LeidosBriefingClient: Sendable {
         radiusNm: Int,
         aircraft: UserAircraftProfile,
         settings: BriefingRelaySettings,
-        departureUtc: String,
+        departureUnix: Int64,
         includeNgbType: Bool
-    ) -> (body: [String: Any], headerWebUserName: String) {
-        let nowUnix = Int64(Date().timeIntervalSince1970)
-        let depUnix = nowUnix + Int64(settings.departureLeadMinutes) * 60
+    ) throws -> (body: [String: Any], headerWebUserName: String) {
         let vehicle = aircraft.toUserVehicle(ownerUserId: settings.webUserName.isEmpty ? "local-draft-user" : settings.webUserName)
-        var body = (try? FplBridge.buildBriefingPayload(.area(
+        let body = try FplBridge.buildBriefingPayload(.area(
             fixName: fixName,
             radiusNm: UInt16(clamping: radiusNm),
             vehicle: vehicle,
             notABriefing: settings.notABriefing,
             webUserName: settings.webUserName,
             includeNgbType: includeNgbType,
-            departureUtcUnix: depUnix
-        ))) ?? [
-            "fixName": fixName,
-            "briefingRadius": radiusNm,
-            "notABriefing": settings.notABriefing,
-            "includeCodedMessages": true,
-        ]
-        body["departureInstant"] = departureUtc
+            departureUtcUnix: departureUnix
+        ))
         let headerUser = (!settings.notABriefing && !settings.webUserName.isEmpty) ? settings.webUserName : ""
         return (body, headerUser)
     }
@@ -635,11 +663,4 @@ public struct LeidosBriefingClient: Sendable {
         return .serverError(statusCode: statusCode, code: "http_error", message: raw)
     }
 
-    private static func leidosDepartureUtc(leadMinutes: Int) -> String {
-        let target = Date().addingTimeInterval(TimeInterval(leadMinutes * 60))
-        let fmt = ISO8601DateFormatter()
-        fmt.formatOptions = [.withInternetDateTime]
-        fmt.timeZone = TimeZone(secondsFromGMT: 0)
-        return fmt.string(from: target)
-    }
 }

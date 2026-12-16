@@ -33,7 +33,7 @@ pub use models::{
 };
 pub use ngb::{
     is_procedure_notam, notam_id, notam_severity, parse_attention_items, parse_hundreds,
-    same_airport, summarize_deterministic,
+    same_airport, summarize_deterministic, summarize_deterministic_for_flight,
 };
 pub use runway::{
     BriefingRunwayAdequacy, ParsedClosureExtent, RunwayEndAdequacy, RunwayOperationRequirements,

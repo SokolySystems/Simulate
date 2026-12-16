@@ -696,31 +696,6 @@ public struct BriefingAttentionItem: Codable, Equatable, Identifiable, Sendable 
         self.effective = effective
     }
 
-    /// The same item with `uoa` data merged in: geometry, altitude, passing and effective time
-    /// come from the `uoa` entry; id, text, keyword and severity stay with the NOTAM.
-    func mergingUoa(_ uoa: BriefingAttentionItem) -> BriefingAttentionItem {
-        BriefingAttentionItem(
-            id: id,
-            category: category,
-            severity: min(severity, uoa.severity),
-            code: code,
-            title: title,
-            summary: summary,
-            encodedText: encodedText,
-            plainText: plainText,
-            flightCategory: flightCategory,
-            latitudeDeg: uoa.latitudeDeg ?? latitudeDeg,
-            longitudeDeg: uoa.longitudeDeg ?? longitudeDeg,
-            geometry: uoa.geometry ?? geometry,
-            altitudeLabel: uoa.altitudeLabel ?? altitudeLabel,
-            notamKeyword: notamKeyword,
-            sections: sections.contains("uoa") ? sections : sections + ["uoa"],
-            altitude: uoa.altitude ?? altitude,
-            passing: uoa.passing ?? passing,
-            effective: effective ?? uoa.effective
-        )
-    }
-
     public var hasLocation: Bool {
         latitudeDeg != nil && longitudeDeg != nil
     }
@@ -783,8 +758,8 @@ public protocol BriefingSummaryProvider: Sendable {
     ) -> BriefingDigest
 }
 
-/// Fast, deterministic on-device summarizer that also prepares `aiPromptContext` for Foundation Models.
-public struct RuleBasedBriefingSummarizer: BriefingSummaryProvider {
+/// Deterministic briefing summary provider backed directly by Rust `flightdeck-briefing`.
+public struct RustBriefingSummarizer: BriefingSummaryProvider {
     public init() {}
 
     public func summarize(
@@ -792,74 +767,10 @@ public struct RuleBasedBriefingSummarizer: BriefingSummaryProvider {
         tailNumber: String,
         items: [BriefingAttentionItem]
     ) -> BriefingDigest {
-        let tfrCount = items.filter { $0.category == .tfr }.count
-        let closedCount = items.filter { $0.category == .closedUnsafeNotam }.count
-        let wxCount = items.filter {
-            $0.category == .weatherAdvisory || $0.category == .pirep
-        }.count
-        let notamCount = items.filter { $0.category == .notam && $0.severity != .info }.count
-
-        var stationCats: [String: String] = [:]
-        for item in items where item.category == .metar {
-            if let cat = item.flightCategory, !cat.isEmpty, !item.code.isEmpty {
-                stationCats[item.code] = cat
-            }
-        }
-
-        let sortedAlerts = items
-            .filter { $0.category != .metar && $0.category != .taf }
-            .sorted { lhs, rhs in
-                if lhs.severity != rhs.severity {
-                    return lhs.severity < rhs.severity
-                }
-                return lhs.title < rhs.title
-            }
-        let topSummaries = Array(sortedAlerts.prefix(5).map { "\($0.title): \($0.summary)" })
-
-        var headlineParts: [String] = []
-        if tfrCount > 0 { headlineParts.append("\(tfrCount) TFR") }
-        if closedCount > 0 { headlineParts.append("\(closedCount) Closed/Unsafe") }
-        if wxCount > 0 { headlineParts.append("\(wxCount) WX Adv") }
-        if notamCount > 0 { headlineParts.append("\(notamCount) NOTAM") }
-        if !stationCats.isEmpty {
-            let catText = stationCats.keys.sorted().prefix(3).compactMap { key in
-                stationCats[key].map { "\(key) \($0)" }
-            }.joined(separator: ", ")
-            if !catText.isEmpty {
-                headlineParts.append(catText)
-            }
-        }
-
-        let headline = headlineParts.isEmpty
-            ? "Briefing ready for \(kind.displayTitle)"
-            : headlineParts.joined(separator: " · ")
-
-        let metarPhrase: String = {
-            guard !stationCats.isEmpty else { return "" }
-            let pairs = stationCats.keys.sorted().prefix(3).compactMap { key in
-                stationCats[key].map { "\(key) is \($0)" }
-            }
-            return pairs.isEmpty ? "" : pairs.joined(separator: ", ") + ". "
-        }()
-
-        let spokenSummary =
-            "Briefing for \(kind.displayTitle), aircraft \(tailNumber). "
-            + metarPhrase
-            + "\(tfrCount) TFRs, \(closedCount) closed or unsafe NOTAMs, "
-            + "\(wxCount) weather advisories, and \(notamCount) general NOTAMs."
-
-        let contextLines = ([spokenSummary] + topSummaries).joined(separator: "\n- ")
-
-        return BriefingDigest(
-            headline: headline,
-            spokenSummary: spokenSummary,
-            tfrCount: tfrCount,
-            closedUnsafeNotamCount: closedCount,
-            weatherHazardCount: wxCount,
-            notamCount: notamCount,
-            stationCategories: stationCats,
-            topAttentionSummaries: topSummaries,
-            aiPromptContext: contextLines
+        BriefingRustBridge.summarizeDeterministic(
+            title: kind.displayTitle,
+            tailNumber: tailNumber,
+            items: items
         )
     }
 }

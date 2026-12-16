@@ -198,7 +198,7 @@ struct BriefingSeverityTests {
     @Test("Spoken digest counts one closed/unsafe NOTAM, not every CLSD text")
     func digestUsesNewClassification() {
         let items = LeidosNgbParser.parseAttentionItems(from: Self.sample(), context: Self.context)
-        let digest = RuleBasedBriefingSummarizer().summarize(
+        let digest = RustBriefingSummarizer().summarize(
             kind: .route(departure: "KEWR", destination: "N51", routeString: "DCT", corridorWidthNm: 25),
             tailNumber: "N172SP",
             items: items
@@ -209,8 +209,14 @@ struct BriefingSeverityTests {
 
     @Test("NOTAM id is the PDF spelling when available, else location-number")
     func notamIds() {
-        #expect(LeidosNgbParser.notamId(["encodedText": "!EWR 12/069 KEWR AD AP CLSD"]) == "!EWR 12/069")
-        #expect(LeidosNgbParser.notamId(["notamLocation": "KZNY", "notamNumber": "429"]) == "KZNY-429")
+        let withPdfId = LeidosNgbParser.parseAttentionItems(from: [
+            "ntmrwy": ["notamRecord": [["encodedText": "!EWR 12/069 KEWR AD AP CLSD", "notamNumber": "12/069"]]],
+        ])
+        let locNumOnly = LeidosNgbParser.parseAttentionItems(from: [
+            "ntmrwy": ["notamRecord": [["notamLocation": "KZNY", "notamNumber": "429", "encodedText": "TWY B CLSD"]]],
+        ])
+        #expect(withPdfId.first?.id == "!EWR 12/069")
+        #expect(locNumOnly.first?.id == "KZNY-429")
         #expect(LeidosNgbParser.sameAirport("KEWR", "EWR"))
         #expect(!LeidosNgbParser.sameAirport("KEWR", "KTEB"))
     }

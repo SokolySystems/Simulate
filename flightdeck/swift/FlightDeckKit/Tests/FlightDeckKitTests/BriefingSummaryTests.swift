@@ -27,7 +27,7 @@ struct BriefingSummaryTests {
             aircraftTailNumber: "N172SP", aircraftType: "C172", flightRules: .vfr,
             departureInstantUtc: "", briefingIdentifier: nil, pdfData: nil,
             attentionItems: items,
-            digest: RuleBasedBriefingSummarizer().summarize(kind: .area(fixName: "N51", radiusNm: 25), tailNumber: "N172SP", items: []),
+            digest: RustBriefingSummarizer().summarize(kind: .area(fixName: "N51", radiusNm: 25), tailNumber: "N172SP", items: []),
             upstreamLatencyMs: 0
         )
     }

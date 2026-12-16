@@ -544,6 +544,10 @@ FlightDeckByteBuffer flightdeck_briefing_airport_badges_json(
     const uint8_t *request_utf8,
     size_t request_len
 );
+FlightDeckByteBuffer flightdeck_briefing_summarize_deterministic_json(
+    const uint8_t *request_utf8,
+    size_t request_len
+);
 
 /* ICAO flight plan filing, user-bound pilot/vehicle store, ViewModels,
  * briefing request payloads, .fpl/.gpx exchange, and Connext FPN/RI.
