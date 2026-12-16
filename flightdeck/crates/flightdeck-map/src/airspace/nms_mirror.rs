@@ -126,18 +126,26 @@ pub fn parse_airspace_key_or_alias(raw: &str) -> Result<AirspaceKey, NmsMirrorEr
 }
 
 /// Converts a JSON [`Value`] representing `item.world_notice` into [`NmsWorldNotice`].
+///
+/// Expects `sokoly-cloud` `nms-relay`'s externally-tagged `WorldNotice` shape:
+/// `{"surface_closure": ...}`, `{"sua_activation": ...}`, or `{"tfr": ...}`.
 pub fn parse_world_notice_value(value: &Value) -> Result<NmsWorldNotice, NmsMirrorError> {
     let obj = value
         .as_object()
         .ok_or(NmsMirrorError::MissingOrInvalidField("root"))?;
-    if obj.contains_key("facility") || obj.contains_key("element") {
-        return Ok(NmsWorldNotice::SurfaceClosure(parse_surface_closure(obj)?));
+    if obj.len() != 1 {
+        return Err(NmsMirrorError::MissingOrInvalidField("notice_variant"));
     }
-    if obj.contains_key("airspace") {
-        return Ok(NmsWorldNotice::SuaActivation(parse_sua_activation(obj)?));
+    if let Some(inner) = obj.get("surface_closure").and_then(Value::as_object) {
+        return Ok(NmsWorldNotice::SurfaceClosure(parse_surface_closure(
+            inner,
+        )?));
     }
-    if obj.contains_key("lateral") {
-        return Ok(NmsWorldNotice::Tfr(parse_tfr(obj)?));
+    if let Some(inner) = obj.get("sua_activation").and_then(Value::as_object) {
+        return Ok(NmsWorldNotice::SuaActivation(parse_sua_activation(inner)?));
+    }
+    if let Some(inner) = obj.get("tfr").and_then(Value::as_object) {
+        return Ok(NmsWorldNotice::Tfr(parse_tfr(inner)?));
     }
     Err(NmsMirrorError::MissingOrInvalidField("notice_variant"))
 }
@@ -337,39 +345,33 @@ fn parse_lateral_shape(val: &Value) -> Result<LateralShape, NmsMirrorError> {
     let obj = val
         .as_object()
         .ok_or(NmsMirrorError::MissingOrInvalidField("lateral"))?;
-    if let Some(circle) = obj
-        .get("circle")
-        .or_else(|| obj.get("Circle"))
-        .and_then(Value::as_object)
-    {
+    if obj.len() != 1 {
+        return Err(NmsMirrorError::MissingOrInvalidField("lateral"));
+    }
+    if let Some(circle) = obj.get("circle").and_then(Value::as_object) {
         return parse_circle(circle);
     }
-    if obj.contains_key("center") && obj.contains_key("radius_m") {
-        return parse_circle(obj);
-    }
-    if let Some(polygon) = obj
-        .get("polygon")
-        .or_else(|| obj.get("Polygon"))
-        .and_then(Value::as_object)
-    {
+    if let Some(polygon) = obj.get("polygon").and_then(Value::as_object) {
         return parse_polygon(polygon);
-    }
-    if obj.contains_key("vertices") {
-        return parse_polygon(obj);
     }
     Err(NmsMirrorError::MissingOrInvalidField("lateral"))
 }
 
 fn parse_circle(obj: &serde_json::Map<String, Value>) -> Result<LateralShape, NmsMirrorError> {
-    let center_val = obj
-        .get("center")
-        .ok_or(NmsMirrorError::MissingOrInvalidField("lateral.center"))?;
-    let center = parse_geodetic(center_val, "lateral.center")?;
+    let lat = obj.get("latitude_deg").and_then(Value::as_f64).ok_or(
+        NmsMirrorError::MissingOrInvalidField("lateral.latitude_deg"),
+    )?;
+    let lon = obj.get("longitude_deg").and_then(Value::as_f64).ok_or(
+        NmsMirrorError::MissingOrInvalidField("lateral.longitude_deg"),
+    )?;
     let radius_m = obj
         .get("radius_m")
         .and_then(Value::as_f64)
         .ok_or(NmsMirrorError::MissingOrInvalidField("lateral.radius_m"))?;
-    Ok(LateralShape::Circle { center, radius_m })
+    Ok(LateralShape::Circle {
+        center: GeodeticPosition::wgs84(lat, lon, 0.0),
+        radius_m,
+    })
 }
 
 fn parse_polygon(obj: &serde_json::Map<String, Value>) -> Result<LateralShape, NmsMirrorError> {
@@ -379,31 +381,27 @@ fn parse_polygon(obj: &serde_json::Map<String, Value>) -> Result<LateralShape, N
         .ok_or(NmsMirrorError::MissingOrInvalidField("lateral.vertices"))?;
     let mut vertices = Vec::with_capacity(arr.len());
     for item in arr {
-        vertices.push(parse_geodetic(item, "lateral.vertices")?);
+        vertices.push(parse_lat_lon_pair(item)?);
     }
     Ok(LateralShape::Polygon { vertices })
 }
 
-fn parse_geodetic(val: &Value, field: &'static str) -> Result<GeodeticPosition, NmsMirrorError> {
-    let obj = val
-        .as_object()
-        .ok_or(NmsMirrorError::MissingOrInvalidField(field))?;
-    let lat = obj
-        .get("lat")
-        .or_else(|| obj.get("latitude_deg"))
+fn parse_lat_lon_pair(val: &Value) -> Result<GeodeticPosition, NmsMirrorError> {
+    let pair = val
+        .as_array()
+        .ok_or(NmsMirrorError::MissingOrInvalidField("lateral.vertices"))?;
+    if pair.len() != 2 {
+        return Err(NmsMirrorError::MissingOrInvalidField("lateral.vertices"));
+    }
+    let lat = pair
+        .first()
         .and_then(Value::as_f64)
-        .ok_or(NmsMirrorError::MissingOrInvalidField(field))?;
-    let lon = obj
-        .get("lon")
-        .or_else(|| obj.get("longitude_deg"))
+        .ok_or(NmsMirrorError::MissingOrInvalidField("lateral.vertices"))?;
+    let lon = pair
+        .get(1)
         .and_then(Value::as_f64)
-        .ok_or(NmsMirrorError::MissingOrInvalidField(field))?;
-    let alt = obj
-        .get("alt_m")
-        .or_else(|| obj.get("altitude_m"))
-        .and_then(Value::as_f64)
-        .unwrap_or(0.0);
-    Ok(GeodeticPosition::wgs84(lat, lon, alt))
+        .ok_or(NmsMirrorError::MissingOrInvalidField("lateral.vertices"))?;
+    Ok(GeodeticPosition::wgs84(lat, lon, 0.0))
 }
 
 fn require_str<'a>(
