@@ -76,7 +76,8 @@ struct PadOidcAccountSection: View {
                                 into: oidc,
                                 prefersEphemeralWebBrowserSession: true,
                                 prompt: "login",
-                                extraQueryItems: Self.extraAuthorizeItems(for: settings)
+                                extraQueryItems: Self.extraAuthorizeItems(for: settings),
+                                preferNativePasskey: true
                             )
                             let claims = try? await OidcAccountIdentityStore.refreshAndCacheIdentity(
                                 session: oidc,
@@ -90,6 +91,8 @@ struct PadOidcAccountSection: View {
                             if signedIn {
                                 onSignInSuccess?()
                             }
+                        } catch let e as ASAuthorizationError where e.code == .canceled {
+                            message = nil
                         } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
                             message = nil
                         } catch {
