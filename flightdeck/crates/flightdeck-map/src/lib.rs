@@ -5,11 +5,16 @@ pub mod airac;
 pub mod airspace;
 pub mod cifp;
 pub mod flight_plan;
+pub mod georef;
 pub mod navdata;
 pub mod route_editor;
 pub mod terrain;
 
 pub use airac::{Chart56DayCycle, airac_code_at_unix, chart_56day_cycle_at_unix};
+pub use georef::{
+    solve_apd_from_graticule, solve_apd_from_thresholds, solve_apd_from_vector_runways,
+    solve_geopdf_viewport, wgs84_meters_per_degree,
+};
 
 pub use airspace::{
     AirspaceAlert, AirspaceAlertLevel, AirspaceClassStyle, AirspaceCoordinator,

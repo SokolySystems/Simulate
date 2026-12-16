@@ -10,6 +10,8 @@ pub mod cifp;
 pub mod flight_plan;
 /// ICAO flight plan filing, user-bound pilot/vehicle store, ViewModels, `.fpl`/`.gpx` exchange, and Connext FPN.
 pub mod fpl;
+/// GeoPDF `/VP` affine and FAA Airport Diagram (`APD`) georeferencing C-ABI entry points.
+pub mod georef;
 /// Canonical layer config, Airmass weather, FlightStore, and map viewport C-ABI entry points.
 pub mod layers_airmass;
 /// Cycle-gated aeronautical navdata, picking, search, and vector sprite C-ABI entry points.
@@ -47,6 +49,7 @@ pub use briefing::{
 pub use cifp::*;
 pub use flight_plan::*;
 pub use fpl::*;
+pub use georef::*;
 pub use layers_airmass::{
     flightdeck_aero_symbol_layers_for_preset_json, flightdeck_airmass_advisories_geojson,
     flightdeck_airmass_geojson, flightdeck_airmass_ingest_awc_json,

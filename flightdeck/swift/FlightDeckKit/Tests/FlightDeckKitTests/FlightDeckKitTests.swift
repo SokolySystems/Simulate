@@ -624,8 +624,17 @@ struct FlightDeckKitTests {
             .appendingPathComponent("AeroDataStoreDiagramsTest-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tempStore) }
         let store = AeroDataPackStore(storeDirectory: tempStore)
-        let mid2611 = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-15T12:00:00Z"))
-        store.setReferenceUtcOverride(mid2611)
+        if let dates = Self.bundledCycleDates(in: store) {
+            store.setReferenceUtcOverride(dates.validMidUtc)
+        } else if let dtppPack = store.installedPacks.first(where: { $0.authority == .faaDtpp }) {
+            let mid = Date(
+                timeIntervalSince1970: 0.5 * (
+                    dtppPack.effectiveFromUtc.timeIntervalSince1970
+                        + dtppPack.effectiveUntilUtc.timeIntervalSince1970
+                )
+            )
+            store.setReferenceUtcOverride(mid)
+        }
         let controller = FlightDeckController(body: .earthWgs84Egm96, dataPackStore: store)
 
         // 1. KEWR Airport Diagram (`00285AD.PDF` — exact vector runway polygon similarity).

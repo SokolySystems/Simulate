@@ -8,6 +8,7 @@ pub mod bridge;
 pub use bridge::cifp::*;
 pub use bridge::flight_plan::*;
 pub use bridge::fpl::*;
+pub use bridge::georef::*;
 pub use bridge::{
     FlightDeckBodyInfo, FlightDeckByteBuffer, FlightDeckKmlStatus, FlightDeckMapSymbologyScale,
     FlightDeckSkyState, FlightDeckSpriteImage, flightdeck_aero_style_layers_json,

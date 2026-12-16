@@ -738,6 +738,10 @@ FlightDeckByteBuffer flightdeck_cifp_assemble_procedure_json(
 );
 FlightDeckByteBuffer flightdeck_cifp_tokenize_route_json(const char *tokens_json);
 FlightDeckByteBuffer flightdeck_cifp_splice_procedure_json(const char *request_json);
+FlightDeckByteBuffer flightdeck_georef_solve_geopdf_vp_json(const char *input_json);
+FlightDeckByteBuffer flightdeck_georef_solve_apd_vectors_json(const char *input_json);
+FlightDeckByteBuffer flightdeck_georef_solve_apd_thresholds_json(const char *input_json);
+FlightDeckByteBuffer flightdeck_georef_solve_apd_graticule_json(const char *input_json);
 
 #ifdef __cplusplus
 }
