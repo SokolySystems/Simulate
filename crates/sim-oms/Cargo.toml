@@ -1,0 +1,21 @@
+[package]
+name = "sim-oms"
+description = "Sans-IO OMS Standard v2.5 state machines, UCI message contracts, CAL bus, VCRM verifier, and hardware-resource fabric"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+portable-math = ["sim-spacetime/portable-math"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sim-geo.workspace = true
+sim-spacetime = { path = "../sim-spacetime", default-features = false }
+thiserror.workspace = true

@@ -19,6 +19,7 @@ members = [
     "apps/link-replay",
     "apps/nav-trial",
     "apps/simulate-app",
+    "apps/wargame-harness",
     "crates/ccsds-ndm",
     "crates/sim-airspace",
     "crates/sim-analysis",
@@ -30,6 +31,7 @@ members = [
     "crates/sim-input",
     "crates/sim-link",
     "crates/sim-mission",
+    "crates/sim-oms",
     "crates/sim-orbital",
     "crates/sim-pack",
     "crates/sim-render",
@@ -68,6 +70,7 @@ sim-apollo = { path = "vehicles/apollo-11" }
 sim-hst = { path = "vehicles/hst" }
 sim-p38g = { path = "vehicles/p38g" }
 sim-raketa = { path = "vehicles/raketa" }
+sim-airspace = { path = "crates/sim-airspace" }
 sim-analysis = { path = "crates/sim-analysis" }
 sim-analysis-contract = { path = "crates/sim-analysis-contract" }
 sim-atmosphere = { path = "crates/sim-atmosphere" }
@@ -86,6 +89,7 @@ sim-link-host = { path = "adapters/sim-link-host" }
 sim-maplibre = { path = "adapters/sim-maplibre" }
 sim-navdata = { path = "adapters/sim-navdata" }
 sim-navigate = { path = "adapters/sim-navigate" }
+sim-oms = { path = "crates/sim-oms" }
 sim-orbital = { path = "crates/sim-orbital" }
 sim-pack = { path = "crates/sim-pack" }
 sim-render = { path = "crates/sim-render" }

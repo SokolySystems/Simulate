@@ -6040,6 +6040,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-oms"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sim-geo",
+ "sim-spacetime",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "sim-orbital"
 version = "0.1.0"
 dependencies = [
@@ -7240,6 +7251,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ec4cdd0dd910afe868b7ef477227d8d538b46b3075031afee8a9f2acb0a2ed0b"
 dependencies = [
  "try-lock",
+]
+
+[[package]]
+name = "wargame-harness"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sim-airspace",
+ "sim-core",
+ "sim-geo",
+ "sim-oms",
+ "sim-spacetime",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

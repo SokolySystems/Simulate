@@ -12,6 +12,7 @@
 # Architecture
 
 - [Architecture](architecture.md)
+- [OMS v2.5 & Hardware-in-the-Loop Resource Fabric](oms-and-hardware-fabric.md)
 - [Instrument Cadence and Latency](instrument-cadence.md)
 - [Atmospheric & Weather System](weather-system.md)
 
