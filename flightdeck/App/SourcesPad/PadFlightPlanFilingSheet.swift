@@ -19,7 +19,7 @@ struct PadFlightPlanFilingSheet: View {
                 if let vm {
                     if let blocked = vm.authBlockedReason {
                         let statusMessage: String = switch controller.filingAuthStatus {
-                        case let .signInRequired(reason), let .oidcNotConfigured(reason):
+                        case let .emailUnverified(_, _, _, reason), let .signInRequired(reason), let .oidcNotConfigured(reason):
                             reason
                         case .authenticated:
                             blocked

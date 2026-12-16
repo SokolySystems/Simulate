@@ -262,22 +262,74 @@ struct FplFilingTests {
         #expect(decoded.waypoints.map(\.ident) == ["KEWR", "N51"])
     }
 
-    @Test("OidcJwtDecoder and OidcAccountIdentityStore extract sub/email and isolate issuers")
+    @Test("OidcJwtDecoder and OidcAccountIdentityStore enforce email_verified, preserve preferred_username for display, and isolate issuers")
     func oidcJwtAndCrossIssuerIsolation() throws {
-        let payloadJson = #"{"sub":"pilot-sub-42","email":"pilot@example.com","iss":"https://auth1.example.test/auth/v1/","exp":1900000000}"#
-        let b64 = Data(payloadJson.utf8)
-            .base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-        let jwt = "eyJhbGciOiJFZERTQSJ9.\(b64).c2ln"
-        let claims = try #require(
-            OidcJwtDecoder.decodeClaims(from: jwt, fallbackIssuer: "https://fallback.test/")
+        func makeJwt(_ json: String) -> String {
+            let b64 = Data(json.utf8)
+                .base64EncodedString()
+                .replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: "=", with: "")
+            return "eyJhbGciOiJFZERTQSJ9.\(b64).c2ln"
+        }
+
+        // 1. Verified email + preferred_username -> verified email wins and populates email
+        let verifiedClaims = try #require(
+            OidcJwtDecoder.decodeClaims(
+                from: makeJwt(#"{"sub":"pilot-sub-42","email":"pilot@example.com","email_verified":true,"preferred_username":"cptpilot","iss":"https://auth1.example.test/auth/v1/","exp":1900000000}"#),
+                fallbackIssuer: "https://fallback.test/"
+            )
         )
-        #expect(claims.subject == "pilot-sub-42")
-        #expect(claims.email == "pilot@example.com")
-        #expect(claims.issuer == "https://auth1.example.test/auth/v1/")
-        #expect(claims.expiresAtUnix == 1_900_000_000)
+        #expect(verifiedClaims.subject == "pilot-sub-42")
+        #expect(verifiedClaims.email == "pilot@example.com")
+        #expect(verifiedClaims.emailVerified == true)
+        #expect(verifiedClaims.preferredUsername == "cptpilot")
+        #expect(verifiedClaims.displayLabel == "pilot@example.com")
+        #expect(verifiedClaims.issuer == "https://auth1.example.test/auth/v1/")
+        #expect(verifiedClaims.expiresAtUnix == 1_900_000_000)
+
+        // 2. Email present but unverified (false / omitted / non-bool) -> email nil, display falls back
+        for payload in [
+            #"{"sub":"u1","email":"unverified@example.com","email_verified":false,"preferred_username":"nick"}"#,
+            #"{"sub":"u1","email":"unverified@example.com","preferred_username":"nick"}"#,
+            #"{"sub":"u1","email":"unverified@example.com","email_verified":1,"preferred_username":"nick"}"#,
+        ] {
+            let unverified = try #require(OidcJwtDecoder.decodeClaims(from: makeJwt(payload), fallbackIssuer: "https://fallback.test/"))
+            #expect(unverified.email == nil)
+            #expect(unverified.preferredUsername == "nick")
+            #expect(unverified.displayLabel == "nick")
+        }
+
+        // 3. preferred_username only (no email) -> never masquerades as email
+        let prefOnly = try #require(
+            OidcJwtDecoder.decodeClaims(
+                from: makeJwt(#"{"sub":"u2","preferred_username":"fo-only"}"#),
+                fallbackIssuer: "https://fallback.test/"
+            )
+        )
+        #expect(prefOnly.email == nil)
+        #expect(prefOnly.preferredUsername == "fo-only")
+        #expect(prefOnly.displayLabel == "fo-only")
+
+        // 4. sub only -> display falls back to subject
+        let subOnly = try #require(
+            OidcJwtDecoder.decodeClaims(
+                from: makeJwt(#"{"sub":"sub-only-99"}"#),
+                fallbackIssuer: "https://fallback.test/"
+            )
+        )
+        #expect(subOnly.email == nil)
+        #expect(subOnly.preferredUsername == nil)
+        #expect(subOnly.displayLabel == "sub-only-99")
+
+        // 5. Legacy Keychain JSON (before emailVerified/preferredUsername existed) still decodes
+        let legacyJson = #"{"subject":"old-sub","email":"old@example.com","issuer":"https://legacy.test"}"#
+        let decodedLegacy = try JSONDecoder().decode(OidcIdentityClaims.self, from: Data(legacyJson.utf8))
+        #expect(decodedLegacy.subject == "old-sub")
+        #expect(decodedLegacy.email == "old@example.com")
+        #expect(decodedLegacy.emailVerified == nil)
+        #expect(decodedLegacy.preferredUsername == nil)
+        #expect(decodedLegacy.displayLabel == "old@example.com")
 
         #expect(OidcJwtDecoder.decodeClaims(from: "not-a-jwt", fallbackIssuer: "x") == nil)
 
@@ -296,8 +348,8 @@ struct FplFilingTests {
             clientId: "flightdeck-ipad",
             redirectUri: URL(string: "flightdeck://oauth/callback")!
         )
-        store.save(OidcIdentityClaims(subject: "sub-staging", email: "s@test", issuer: s1.issuer.absoluteString), for: s1)
-        store.save(OidcIdentityClaims(subject: "sub-prod", email: "p@test", issuer: s2.issuer.absoluteString), for: s2)
+        store.save(OidcIdentityClaims(subject: "sub-staging", email: "s@test", emailVerified: true, issuer: s1.issuer.absoluteString), for: s1)
+        store.save(OidcIdentityClaims(subject: "sub-prod", email: "p@test", emailVerified: true, issuer: s2.issuer.absoluteString), for: s2)
         #expect(store.load(for: s1)?.subject == "sub-staging")
         #expect(store.load(for: s2)?.subject == "sub-prod")
         store.clear(for: s1)

@@ -5,18 +5,30 @@ import Security
 /// Identity claims extracted from an OIDC access or ID token JWT.
 public struct OidcIdentityClaims: Codable, Equatable, Sendable {
     public let subject: String
+    /// Verified email only (`email_verified == true`), matching `sokoly-cloud` `oidc-verifier`.
     public let email: String?
+    public let emailVerified: Bool?
+    public let preferredUsername: String?
     public let issuer: String
     public let expiresAtUnix: Int64?
+
+    /// Display label preference: verified email, then `preferred_username`, then `subject`.
+    public var displayLabel: String {
+        email ?? preferredUsername ?? subject
+    }
 
     public init(
         subject: String,
         email: String? = nil,
+        emailVerified: Bool? = nil,
+        preferredUsername: String? = nil,
         issuer: String,
         expiresAtUnix: Int64? = nil
     ) {
         self.subject = subject
         self.email = email
+        self.emailVerified = emailVerified
+        self.preferredUsername = preferredUsername
         self.issuer = issuer
         self.expiresAtUnix = expiresAtUnix
     }
@@ -24,7 +36,7 @@ public struct OidcIdentityClaims: Codable, Equatable, Sendable {
 
 /// Decodes unencrypted JWT payload claims locally after the OIDC token exchange/refresh.
 /// Cryptographic signature verification happens server-side in `authgate` `oidc-verifier`;
-/// this extracts display identity and per-user partition keys (`sub` / `email` / `exp`).
+/// this extracts display identity and per-user partition keys (`sub` / verified `email` / `exp`).
 public enum OidcJwtDecoder {
     public static func decodeClaims(from jwt: String, fallbackIssuer: String) -> OidcIdentityClaims? {
         let parts = jwt.split(separator: ".", omittingEmptySubsequences: false)
@@ -38,9 +50,16 @@ public enum OidcJwtDecoder {
         guard !rawSubject.isEmpty else {
             return nil
         }
-        let email = (obj["email"] as? String ?? obj["preferred_username"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let nonEmptyEmail = (email?.isEmpty == false) ? email : nil
+        let emailVerified: Bool? = if let num = obj["email_verified"] as? NSNumber,
+                                        CFGetTypeID(num) == CFBooleanGetTypeID() {
+            num.boolValue
+        } else {
+            nil
+        }
+        let rawEmail = (obj["email"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let verifiedEmail = (emailVerified == true && rawEmail?.isEmpty == false) ? rawEmail : nil
+        let rawPreferred = (obj["preferred_username"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let preferredUsername = (rawPreferred?.isEmpty == false) ? rawPreferred : nil
         let issuer = ((obj["iss"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines))
             .flatMap { $0.isEmpty ? nil : $0 } ?? fallbackIssuer
         let exp: Int64? = if let n = obj["exp"] as? NSNumber {
@@ -50,7 +69,9 @@ public enum OidcJwtDecoder {
         }
         return OidcIdentityClaims(
             subject: rawSubject,
-            email: nonEmptyEmail,
+            email: verifiedEmail,
+            emailVerified: emailVerified,
+            preferredUsername: preferredUsername,
             issuer: issuer,
             expiresAtUnix: exp
         )

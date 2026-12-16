@@ -179,7 +179,7 @@ extension FlightDeckController {
         switch gate {
         case .signedOut:
             let reason: String = switch filingAuthStatus {
-            case let .signInRequired(msg), let .oidcNotConfigured(msg):
+            case let .emailUnverified(_, _, _, msg), let .signInRequired(msg), let .oidcNotConfigured(msg):
                 msg
             case .authenticated:
                 "Sign in with your OIDC account to file or manage flight plans."

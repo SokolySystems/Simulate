@@ -12,6 +12,7 @@ struct PadOidcAccountSection: View {
     var showsDeviceCredentialNote = true
     @State private var signedIn: Bool
     @State private var identityLabel: String?
+    @State private var emailUnverified: Bool
     @State private var working = false
     @State private var message: String?
     @State private var signIn = AuthgateWebSignIn()
@@ -22,7 +23,8 @@ struct PadOidcAccountSection: View {
         self.showsDeviceCredentialNote = showsDeviceCredentialNote
         _signedIn = State(initialValue: oidc.isSignedIn)
         let cached = OidcAccountIdentityStore().load(for: settings)
-        _identityLabel = State(initialValue: cached?.email ?? cached?.subject)
+        _identityLabel = State(initialValue: cached?.displayLabel)
+        _emailUnverified = State(initialValue: cached != nil && cached?.email == nil)
     }
 
     var body: some View {
@@ -37,6 +39,11 @@ struct PadOidcAccountSection: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    if signedIn, emailUnverified {
+                        Text("Email not verified — verify your email before filing flight plans.")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
                 }
                 Spacer()
                 if working { ProgressView() }
@@ -47,6 +54,7 @@ struct PadOidcAccountSection: View {
                         await OidcAccountIdentityStore.signOutAndClearIdentity(session: oidc, settings: settings)
                         signedIn = false
                         identityLabel = nil
+                        emailUnverified = false
                         NotificationCenter.default.post(name: .oidcSessionDidChange, object: nil)
                     }
                 }
@@ -62,7 +70,8 @@ struct PadOidcAccountSection: View {
                                 settings: settings
                             )
                             signedIn = oidc.isSignedIn
-                            identityLabel = claims?.email ?? claims?.subject
+                            identityLabel = claims?.displayLabel
+                            emailUnverified = (claims != nil && claims?.email == nil)
                             message = nil
                             NotificationCenter.default.post(name: .oidcSessionDidChange, object: nil)
                         } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
@@ -89,12 +98,14 @@ struct PadOidcAccountSection: View {
         .onAppear {
             signedIn = oidc.isSignedIn
             let cached = OidcAccountIdentityStore().load(for: settings)
-            identityLabel = cached?.email ?? cached?.subject
+            identityLabel = cached?.displayLabel
+            emailUnverified = (cached != nil && cached?.email == nil)
         }
         .onReceive(NotificationCenter.default.publisher(for: .briefingSignInRequired)) { _ in
             signedIn = oidc.isSignedIn
             let cached = OidcAccountIdentityStore().load(for: settings)
-            identityLabel = cached?.email ?? cached?.subject
+            identityLabel = cached?.displayLabel
+            emailUnverified = (cached != nil && cached?.email == nil)
         }
     }
 }

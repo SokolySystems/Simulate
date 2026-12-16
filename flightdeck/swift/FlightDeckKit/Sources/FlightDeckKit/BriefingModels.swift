@@ -73,9 +73,10 @@ public enum BriefingAuthState: Equatable, Sendable {
     }
 }
 
-/// Strict OIDC authentication status required for ICAO flight plan filing (fail-closed; never uses aerocred or stub tokens).
+/// Strict OIDC authentication status required for ICAO flight plan filing (fail-closed; never uses aerocred).
 public enum FilingAuthStatus: Equatable, Sendable {
     case authenticated(userId: String, displayName: String, provider: String, expiresAtUnix: Int64?)
+    case emailUnverified(userId: String, displayName: String, provider: String, reason: String)
     case signInRequired(reason: String)
     case oidcNotConfigured(reason: String)
 
@@ -145,7 +146,7 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
         // Same order as `makeAuthorizer`: a passkey sign-in wins over everything else.
         if let session = oidcSession, session.isSignedIn, let settings = oidcSettings() {
             let claims = identityStore.load(for: settings)
-            let subject = claims?.email ?? claims?.subject ?? (settings.issuer.host ?? settings.issuer.absoluteString)
+            let subject = claims?.displayLabel ?? (settings.issuer.host ?? settings.issuer.absoluteString)
             return .cloudSession(provider: "Passkey", subject: subject)
         }
         if useKeychain, let info = DeviceCredentialManager().status() {
@@ -169,7 +170,15 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
         let issuerHost = settings.issuer.host ?? settings.issuer.absoluteString
         if let claims = identityStore.load(for: settings) {
             let userId = "oidc:\(issuerHost):\(claims.subject)"
-            let displayName = claims.email ?? claims.subject
+            let displayName = claims.displayLabel
+            guard claims.email != nil else {
+                return .emailUnverified(
+                    userId: userId,
+                    displayName: displayName,
+                    provider: "OIDC",
+                    reason: "Verify your email address in your account settings before filing flight plans."
+                )
+            }
             return .authenticated(
                 userId: userId,
                 displayName: displayName,
@@ -190,7 +199,7 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
         switch filingAuthStatus() {
         case let .authenticated(userId, _, _, expiresAtUnix):
             return .authenticated(userId: userId, expiresAtUnix: expiresAtUnix)
-        case .signInRequired, .oidcNotConfigured:
+        case .emailUnverified, .signInRequired, .oidcNotConfigured:
             return .signedOut
         }
     }
