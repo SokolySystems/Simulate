@@ -300,6 +300,30 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
     }
 
     public func makeAuthorizer(for settings: BriefingRelaySettings) throws -> any RelayAuthorizationProvider {
+        try makeAuthorizer(
+            for: settings,
+            challengePath: AerocredRelayAuthorizer.defaultChallengePath,
+            expectedPurpose: nil
+        )
+    }
+
+    /// Authorizer targeting `sokoly-cloud` `nms-relay` (`/v1/nms/auth/challenge`, purpose `nms-notams`).
+    ///
+    /// A challenge nonce issued by `leidos-relay` (`/v1/auth/challenge`) is rejected by `nms-relay`
+    /// with 401 (and vice versa), so NMS requests must never share a Leidos authorizer.
+    public func makeNmsAuthorizer(for settings: BriefingRelaySettings) throws -> any RelayAuthorizationProvider {
+        try makeAuthorizer(
+            for: settings,
+            challengePath: AerocredRelayAuthorizer.nmsChallengePath,
+            expectedPurpose: AerocredRelayAuthorizer.nmsPurpose
+        )
+    }
+
+    private func makeAuthorizer(
+        for settings: BriefingRelaySettings,
+        challengePath: String,
+        expectedPurpose: String?
+    ) throws -> any RelayAuthorizationProvider {
         // Signed in with the identity service: OIDC (design-auth-rauthy §6). Otherwise the
         // aerocred device credential, which stays until every device has moved over.
         if let session = oidcSession, session.isSignedIn {
@@ -314,7 +338,12 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
         guard let url = settings.normalizedBaseURL else {
             throw BriefingClientError.invalidRelayURL(settings.baseURLString)
         }
-        return try AerocredRelayAuthorizer(serverURL: url, signer: DeviceSigningKey.loadOrCreate())
+        return try AerocredRelayAuthorizer(
+            serverURL: url,
+            challengePath: challengePath,
+            expectedPurpose: expectedPurpose,
+            signer: DeviceSigningKey.loadOrCreate()
+        )
     }
 
     public func saveBearerToken(_ rawToken: String) {

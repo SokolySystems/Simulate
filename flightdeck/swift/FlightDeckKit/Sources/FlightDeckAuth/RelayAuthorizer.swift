@@ -38,6 +38,7 @@ public enum RelayAuthorizationError: Error, LocalizedError, Equatable, Sendable 
     case credentialNotForThisDevice
     case serverNotHttps(String)
     case challengeFailed(statusCode: Int)
+    case purposeMismatch(expected: String, actual: String?)
     case audienceMismatch(String)
 
     public var errorDescription: String? {
@@ -52,6 +53,9 @@ public enum RelayAuthorizationError: Error, LocalizedError, Equatable, Sendable 
             return "Briefing server must be https: \(url)"
         case let .challengeFailed(code):
             return "Could not get an authentication challenge from the briefing server (HTTP \(code))."
+        case let .purposeMismatch(expected, actual):
+            let seen = actual ?? "<missing>"
+            return "The challenge purpose (\(seen)) did not match the expected service purpose (\(expected))."
         case let .audienceMismatch(detail):
             return "The briefing server identified itself differently from the configured address; not signing. \(detail)"
         }
@@ -65,8 +69,17 @@ public enum RelayAuthorizationError: Error, LocalizedError, Equatable, Sendable 
 /// used for the challenge URL; a challenge reporting anything else is refused
 /// in Rust before anything is signed.
 public struct AerocredRelayAuthorizer: RelayAuthorizationProvider {
+    /// Challenge path for `leidos-relay`.
+    public static let defaultChallengePath = "v1/auth/challenge"
+    /// Challenge path for `nms-relay` (`/v1/auth/challenge` belongs to `leidos-relay`).
+    public static let nmsChallengePath = "v1/nms/auth/challenge"
+    /// Challenge `purpose` claim required by `nms-relay`.
+    public static let nmsPurpose = "nms-notams"
+
     private let origin: URL
     private let audience: String
+    private let challengePath: String
+    private let expectedPurpose: String?
     private let credentials: any CredentialSource
     private let signer: any HolderSigner
     private let bridge: any HolderBridge
@@ -75,9 +88,13 @@ public struct AerocredRelayAuthorizer: RelayAuthorizationProvider {
     /// - Parameters:
     ///   - serverURL: relay base URL; only its origin is used.
     ///   - audience: defaults to the origin of `serverURL` (`https://host[:port]`).
+    ///   - challengePath: relative path to the challenge endpoint (defaults to `v1/auth/challenge`).
+    ///   - expectedPurpose: when non-nil, requires the challenge JSON `purpose` field to match.
     public init(
         serverURL: URL,
         audience: String? = nil,
+        challengePath: String = AerocredRelayAuthorizer.defaultChallengePath,
+        expectedPurpose: String? = nil,
         credentials: any CredentialSource = CredentialStore(),
         signer: any HolderSigner,
         bridge: any HolderBridge = CHolderBridge(),
@@ -88,6 +105,8 @@ public struct AerocredRelayAuthorizer: RelayAuthorizationProvider {
         else { throw RelayAuthorizationError.serverNotHttps(serverURL.absoluteString) }
         self.origin = origin
         self.audience = audience ?? origin.absoluteString
+        self.challengePath = challengePath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        self.expectedPurpose = expectedPurpose
         self.credentials = credentials
         self.signer = signer
         self.bridge = bridge
@@ -120,12 +139,20 @@ public struct AerocredRelayAuthorizer: RelayAuthorizationProvider {
             throw RelayAuthorizationError.credentialExpired(exp)
         }
 
-        var challengeRequest = URLRequest(url: origin.appendingPathComponent("v1/auth/challenge"))
+        let challengeURL = challengePath.isEmpty ? origin : origin.appendingPathComponent(challengePath)
+        var challengeRequest = URLRequest(url: challengeURL)
         challengeRequest.timeoutInterval = 12
         let (body, response) = try await session.data(for: challengeRequest)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200, let challengeJson = String(data: body, encoding: .utf8) else {
             throw RelayAuthorizationError.challengeFailed(statusCode: status)
+        }
+        if let expectedPurpose {
+            let parsed = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+            let actual = parsed?["purpose"] as? String
+            guard actual == expectedPurpose else {
+                throw RelayAuthorizationError.purposeMismatch(expected: expectedPurpose, actual: actual)
+            }
         }
 
         let prepared: PreparedPresentation

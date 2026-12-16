@@ -3,6 +3,7 @@
 
 pub mod catalog;
 mod extrude;
+pub mod nms_mirror;
 pub mod pmtiles;
 mod pmtiles_wire;
 pub mod query;
