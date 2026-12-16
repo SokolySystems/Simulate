@@ -312,9 +312,268 @@ public enum BriefingRustBridge {
         )
     }
 
+    /// True when two airport identifiers refer to the same airport (`KEWR` == `EWR`).
+    public static func sameAirport(_ lhs: String, _ rhs: String) -> Bool {
+        withUtf8(lhs) { lp, ll in
+            withUtf8(rhs) { rp, rl in
+                flightdeck_briefing_same_airport(lp, ll, rp, rl)
+            }
+        }
+    }
+
+    /// Normalizes `KEWR` / `EWR` -> `EWR` via Rust `flightdeck-briefing`.
+    public static func airportKey(_ code: String) -> String {
+        let out = withUtf8(code) { ptr, len in
+            takeBuffer(flightdeck_briefing_airport_key(ptr, len))
+        }
+        return String(data: out, encoding: .utf8) ?? code.uppercased()
+    }
+
+    /// True when two runway end designators refer to the same end (`06` == `6`, `6L` != `6R`).
+    public static func sameRunwayEnd(_ lhs: String, _ rhs: String) -> Bool {
+        withUtf8(lhs) { lp, ll in
+            withUtf8(rhs) { rp, rl in
+                flightdeck_briefing_same_runway_end(lp, ll, rp, rl)
+            }
+        }
+    }
+
+    /// Parses active or scheduled map runway closures from `BriefingAttentionItem`s via Rust.
+    public static func parseRunwayClosures(_ items: [BriefingAttentionItem]) -> [BriefingRunwayClosure] {
+        guard let reqData = try? encoder.encode(items) else { return [] }
+        let outData = withBytes(reqData) { ptr, len in
+            takeBuffer(flightdeck_briefing_parse_runway_closures_json(ptr, len))
+        }
+        guard let decoded = try? decoder.decode([WireRunwayClosure].self, from: outData) else { return [] }
+        return decoded.compactMap { $0.toModel() }
+    }
+
+    /// Projects one `BriefingRunwayClosure` onto a `SurveyedRunwaySegment` at `departure`.
+    public static func runwayClosureLine(
+        closure: BriefingRunwayClosure,
+        segment: SurveyedRunwaySegment,
+        departure: Date
+    ) -> BriefingRunwayClosureLine? {
+        struct Request: Encodable {
+            let closure: WireRunwayClosure
+            let segment: WireRunwaySegment
+            let departureUnixSecs: Double
+        }
+        let req = Request(
+            closure: WireRunwayClosure(closure),
+            segment: WireRunwaySegment(segment),
+            departureUnixSecs: departure.timeIntervalSince1970
+        )
+        guard let reqData = try? encoder.encode(req) else { return nil }
+        let outData = withBytes(reqData) { ptr, len in
+            takeBuffer(flightdeck_briefing_runway_closure_line_on_json(ptr, len))
+        }
+        return try? decoder.decode(BriefingRunwayClosureLine.self, from: outData)
+    }
+
+    /// Computes placed map runway closure lines across all briefing items in a single C-ABI call.
+    public static func runwayClosureLines(
+        items: [BriefingAttentionItem],
+        departure: Date,
+        showAll: Bool,
+        sessionPtr: OpaquePointer?
+    ) -> [BriefingRunwayClosureLine] {
+        struct Request: Encodable {
+            let items: [BriefingAttentionItem]
+            let departureUnixSecs: Double
+            let showAll: Bool
+        }
+        let req = Request(
+            items: items,
+            departureUnixSecs: departure.timeIntervalSince1970,
+            showAll: showAll
+        )
+        guard let reqData = try? encoder.encode(req) else { return [] }
+        let outData = withBytes(reqData) { ptr, len in
+            takeBuffer(flightdeck_briefing_runway_closure_lines_json(sessionPtr, ptr, len))
+        }
+        return (try? decoder.decode([BriefingRunwayClosureLine].self, from: outData)) ?? []
+    }
+
+    /// Builds deterministic panel summary, status bar state, closure banner, and route groups in Rust.
+    static func buildPanelSummary(
+        kind: BriefingKind,
+        fetchedAt: Date,
+        now: Date,
+        currentRoute: (String, String)?,
+        items: [BriefingAttentionItem],
+        itemFilters: Set<BriefingItemFilter>
+    ) -> WirePanelSummary? {
+        struct Request: Encodable {
+            let kind: WireBriefingKind
+            let fetchedAtUnix: Double
+            let nowUnix: Double
+            let currentRoute: [String]?
+            let items: [BriefingAttentionItem]
+            let itemFilters: [BriefingItemFilter]
+        }
+        let req = Request(
+            kind: WireBriefingKind(kind),
+            fetchedAtUnix: fetchedAt.timeIntervalSince1970,
+            nowUnix: now.timeIntervalSince1970,
+            currentRoute: currentRoute.map { [$0.0, $0.1] },
+            items: items,
+            itemFilters: Array(itemFilters)
+        )
+        guard let reqData = try? encoder.encode(req) else { return nil }
+        let outData = withBytes(reqData) { ptr, len in
+            takeBuffer(flightdeck_briefing_build_panel_summary_json(ptr, len))
+        }
+        guard !outData.isEmpty else { return nil }
+        return try? decoder.decode(WirePanelSummary.self, from: outData)
+    }
+
+    private struct WireRunwayExtent: Codable {
+        let kind: String
+        let side: String?
+        let lengthFt: Int?
+        let startMinute: Int?
+        let endMinute: Int?
+    }
+
+    private struct WireRunwayClosure: Codable {
+        let itemId: String
+        let airport: String
+        let endA: String
+        let endB: String
+        let extent: WireRunwayExtent
+
+        init(_ c: BriefingRunwayClosure) {
+            itemId = c.itemId
+            airport = c.airport
+            endA = c.endA
+            endB = c.endB
+            switch c.extent {
+            case .whole:
+                extent = WireRunwayExtent(kind: "whole", side: nil, lengthFt: nil, startMinute: nil, endMinute: nil)
+            case let .partial(side, lengthFt):
+                extent = WireRunwayExtent(kind: "partial", side: side, lengthFt: lengthFt, startMinute: nil, endMinute: nil)
+            case let .daily(startMinute, endMinute):
+                extent = WireRunwayExtent(kind: "daily", side: nil, lengthFt: nil, startMinute: startMinute, endMinute: endMinute)
+            case let .partialDaily(side, lengthFt, startMinute, endMinute):
+                extent = WireRunwayExtent(kind: "partialDaily", side: side, lengthFt: lengthFt, startMinute: startMinute, endMinute: endMinute)
+            }
+        }
+
+        func toModel() -> BriefingRunwayClosure? {
+            let parsedExtent: BriefingRunwayClosure.Extent
+            switch extent.kind {
+            case "whole":
+                parsedExtent = .whole
+            case "partial":
+                guard let side = extent.side, let lengthFt = extent.lengthFt else { return nil }
+                parsedExtent = .partial(side: side, lengthFt: lengthFt)
+            case "daily":
+                guard let start = extent.startMinute, let end = extent.endMinute else { return nil }
+                parsedExtent = .daily(startMinute: start, endMinute: end)
+            case "partialDaily":
+                guard let side = extent.side, let lengthFt = extent.lengthFt,
+                      let start = extent.startMinute, let end = extent.endMinute else { return nil }
+                parsedExtent = .partialDaily(side: side, lengthFt: lengthFt, startMinute: start, endMinute: end)
+            default:
+                return nil
+            }
+            return BriefingRunwayClosure(itemId: itemId, airport: airport, endA: endA, endB: endB, extent: parsedExtent)
+        }
+    }
+
+    private struct WireRunwaySegment: Encodable {
+        let endA: String
+        let lonA: Double
+        let latA: Double
+        let endB: String
+        let lonB: Double
+        let latB: Double
+        let lengthM: Double
+
+        init(_ seg: SurveyedRunwaySegment) {
+            endA = seg.endA
+            lonA = seg.lonA
+            latA = seg.latA
+            endB = seg.endB
+            lonB = seg.lonB
+            latB = seg.latB
+            lengthM = seg.lengthM
+        }
+    }
+
+    private struct WireBriefingKind: Encodable {
+        let kind: String
+        let departure: String?
+        let destination: String?
+        let routeString: String?
+        let corridorWidthNm: Int?
+        let fixName: String?
+        let radiusNm: Int?
+
+        init(_ value: BriefingKind) {
+            switch value {
+            case let .route(dep, dest, routeStr, corridorNm):
+                kind = "route"
+                departure = dep
+                destination = dest
+                routeString = routeStr
+                corridorWidthNm = corridorNm
+                fixName = nil
+                radiusNm = nil
+            case let .area(fix, radius):
+                kind = "area"
+                departure = nil
+                destination = nil
+                routeString = nil
+                corridorWidthNm = nil
+                fixName = fix
+                radiusNm = radius
+            }
+        }
+    }
+
+    struct WirePanelSummaryState: Decodable {
+        let kind: String
+        let minutes: Int?
+    }
+
+    struct WirePanelGroup: Decodable {
+        let id: String
+        let kind: String
+        let title: String
+        let attention: [BriefingAttentionItem]
+        let other: [BriefingAttentionItem]
+        let otherBreakdown: String
+    }
+
+    struct WirePanelSummary: Decodable {
+        let state: WirePanelSummaryState
+        let title: String
+        let fetchedAtUnix: Double
+        let warningCount: Int
+        let cautionCount: Int
+        let advisoryCount: Int
+        let closedUnsafeCount: Int
+        let runwayClosureCount: Int
+        let departureCategory: String?
+        let destinationCategory: String?
+        let departureAirport: String?
+        let destinationAirport: String?
+        let closureLine: String?
+        let groups: [WirePanelGroup]
+    }
+
     private static func jsonObject<T: Encodable>(_ value: T) throws -> Any {
         let data = try encoder.encode(value)
         return try JSONSerialization.jsonObject(with: data)
+    }
+
+    private static func withUtf8<R>(
+        _ string: String,
+        _ body: (UnsafePointer<UInt8>?, Int) -> R
+    ) -> R {
+        withBytes(Data(string.utf8), body)
     }
 
     private static func withBytes<R>(

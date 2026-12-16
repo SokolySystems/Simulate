@@ -878,17 +878,14 @@ extension FlightDeckController {
     func briefingRunwayClosureLines(_ bundle: LeidosBriefingBundle) -> [BriefingRunwayClosureLine] {
         let iso = ISO8601DateFormatter()
         let departure = iso.date(from: bundle.departureInstantUtc) ?? bundle.fetchedAt
-        var airports: [String: ResolvedAirport?] = [:]
-        return bundle.attentionItems.compactMap { item in
-            guard let closure = BriefingRunwayClosure.parse(item),
-                  briefingShowAllRunwayClosures || (item.effective?.isActive(at: departure) ?? true) else { return nil }
-            let code = closure.airport
-            if airports[code] == nil {
-                airports[code] = .some(lookupAirport(code) ?? (code.count == 3 ? lookupAirport("K" + code) : nil))
-            }
-            guard let airport = airports[code] ?? nil, let seg = closure.segment(in: airport.runwaySegments) else { return nil }
-            return closure.line(on: seg, departure: departure)
-        }
+        return sessionHandle.withSession { session in
+            BriefingRustBridge.runwayClosureLines(
+                items: bundle.attentionItems,
+                departure: departure,
+                showAll: briefingShowAllRunwayClosures,
+                sessionPtr: session
+            )
+        } ?? []
     }
 
     /// Persists the active route snapshot so Siri `CurrentRouteBriefingIntent` works even from the lock screen.

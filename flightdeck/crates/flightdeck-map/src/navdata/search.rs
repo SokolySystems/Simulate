@@ -73,6 +73,18 @@ pub fn sort_search_results(
     rank_candidates(results, query, planet.render_radius_m, near, None);
 }
 
+/// Sorts candidates with an explicit viewport bounding box `(min_lat, min_lon, max_lat, max_lon)`.
+#[cfg(test)]
+pub(crate) fn sort_search_results_with_viewport(
+    results: &mut [ClassifiedNavFeature],
+    query: &str,
+    planet: &PlanetaryReference,
+    near: Option<(f64, f64)>,
+    viewport_bbox: Option<(f64, f64, f64, f64)>,
+) {
+    rank_candidates(results, query, planet.render_radius_m, near, viewport_bbox);
+}
+
 fn collect_prefix_candidates(
     index: &SimWptIndex,
     db: &AirportDatabase,

@@ -211,3 +211,72 @@ fn multi_format_coordinates_and_pbd_parse_cleanly() {
         .expect("PBD 10 NM east of KEWR");
     assert!(pbd.lon_deg > -74.0 && pbd.lon_deg < -73.8);
 }
+
+#[test]
+fn coordinate_candidate_outranks_airport_matches() {
+    let db = flightbag_airports::builtin();
+    let planet = PlanetaryReference::earth_wgs84_egm96();
+    let coord = search::parse_coordinate_or_pbd("40.58/-74.70", None, db, &planet)
+        .expect("coordinate candidate");
+    let klns = classify_record(
+        &sample_record(
+            "KLNS",
+            NavPointKind::Airport,
+            "PA",
+            "LANCASTER",
+            40.122,
+            -76.294,
+            403,
+        ),
+        db,
+        AeroChartStyle::Base,
+    );
+    let mut mixed = vec![klns, coord];
+    search::sort_search_results(&mut mixed, "40.58/-74.70", &planet, Some((39.175, -76.668)));
+    assert_eq!(mixed.first().map(|f| f.tag_palette), Some("coord"));
+}
+
+#[test]
+fn viewport_bbox_boosts_visible_candidate_ahead_of_closer_offscreen_match() {
+    let db = flightbag_airports::builtin();
+    let planet = PlanetaryReference::earth_wgs84_egm96();
+    // Reference near N51 (40.583, -74.736).
+    let near = Some((40.583, -74.736));
+    // Slightly closer airport (~49 NM SW) outside the viewport.
+    let closer_outside = classify_record(
+        &sample_record(
+            "KPHL",
+            NavPointKind::Airport,
+            "PA",
+            "PHILADELPHIA",
+            39.872,
+            -75.241,
+            36,
+        ),
+        db,
+        AeroChartStyle::Base,
+    );
+    // Slightly farther airport (~55 NM NE) inside the viewport gets 0.7x effective-distance boost (~38.5 NM).
+    let visible_inside = classify_record(
+        &sample_record(
+            "KHPN",
+            NavPointKind::Airport,
+            "NY",
+            "WESTCHESTER",
+            41.067,
+            -73.708,
+            439,
+        ),
+        db,
+        AeroChartStyle::Base,
+    );
+    let mut ranked = vec![closer_outside, visible_inside];
+    search::sort_search_results_with_viewport(
+        &mut ranked,
+        "K",
+        &planet,
+        near,
+        Some((40.8, -74.2, 41.4, -73.3)),
+    );
+    assert_eq!(ranked.first().map(|f| f.ident.as_str()), Some("KHPN"));
+}

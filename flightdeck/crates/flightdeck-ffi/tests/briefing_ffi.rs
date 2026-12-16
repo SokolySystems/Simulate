@@ -2,10 +2,13 @@
 
 use core::{ptr, slice};
 use flightdeck_ffi::{
-    FlightDeckByteBuffer, flightdeck_briefing_airport_badges_json,
-    flightdeck_briefing_build_geojson_json, flightdeck_briefing_execute_tool_json,
-    flightdeck_briefing_fallback_qa_json, flightdeck_briefing_parse_ngb_json,
-    flightdeck_briefing_plan_tour_bundle_json, flightdeck_briefing_validate_tour_json,
+    FlightDeckByteBuffer, flightdeck_briefing_airport_badges_json, flightdeck_briefing_airport_key,
+    flightdeck_briefing_build_geojson_json, flightdeck_briefing_build_panel_summary_json,
+    flightdeck_briefing_execute_tool_json, flightdeck_briefing_fallback_qa_json,
+    flightdeck_briefing_parse_ngb_json, flightdeck_briefing_parse_runway_closures_json,
+    flightdeck_briefing_plan_tour_bundle_json, flightdeck_briefing_runway_closure_line_on_json,
+    flightdeck_briefing_runway_closure_lines_json, flightdeck_briefing_same_airport,
+    flightdeck_briefing_same_runway_end, flightdeck_briefing_validate_tour_json,
     flightdeck_byte_buffer_free, flightdeck_decode_aviation_text_json, flightdeck_session_free,
     flightdeck_session_new_on,
 };
@@ -293,5 +296,109 @@ fn decode_aviation_text_json_handles_metar_and_taf() {
         fields
             .iter()
             .any(|f| f.get("label").and_then(|v| v.as_str()) == Some("From 15/06:00Z"))
+    );
+}
+
+fn sample_teb_rwy_items() -> Value {
+    json!([{
+        "id": "!TEB 12/054",
+        "category": "notam",
+        "severity": "warning",
+        "code": "KTEB",
+        "title": "KTEB RWY 06/24",
+        "summary": "",
+        "encodedText": "!TEB 12/054 KTEB RWY 06/24 CLSD 202612161100-202612161700",
+        "plainText": "",
+        "notamKeyword": "RWY",
+        "sections": ["ntmdep"]
+    }])
+}
+
+#[test]
+fn closure_c_abi_round_trip() {
+    let items = sample_teb_rwy_items();
+    let items_str = items.to_string();
+    let closures_str = unsafe {
+        take_utf8_and_free(flightdeck_briefing_parse_runway_closures_json(
+            items_str.as_ptr(),
+            items_str.len(),
+        ))
+    };
+    let closures: Value = serde_json::from_str(&closures_str).unwrap_or_default();
+    let first = closures
+        .as_array()
+        .and_then(|a| a.first())
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(first.get("endA").and_then(Value::as_str), Some("06"));
+
+    let line_req = json!({
+        "closure": first,
+        "segment": { "endA": "6", "endB": "24", "lonA": -74.06, "latA": 40.85, "lonB": -74.05, "latB": 40.86, "lengthM": 1500.0 },
+        "departureUnixSecs": 1797238000.0
+    })
+    .to_string();
+    let line_str = unsafe {
+        take_utf8_and_free(flightdeck_briefing_runway_closure_line_on_json(
+            line_req.as_ptr(),
+            line_req.len(),
+        ))
+    };
+    let line_val: Value = serde_json::from_str(&line_str).unwrap_or_default();
+    assert_eq!(
+        line_val.get("markEnds").and_then(Value::as_bool),
+        Some(true)
+    );
+
+    let sess = flightdeck_session_new_on(0);
+    let lines_req =
+        json!({ "items": items, "departureUnixSecs": 1797238000.0, "showAll": true }).to_string();
+    let lines_str = unsafe {
+        take_utf8_and_free(flightdeck_briefing_runway_closure_lines_json(
+            sess,
+            lines_req.as_ptr(),
+            lines_req.len(),
+        ))
+    };
+    unsafe { flightdeck_session_free(sess) };
+    let lines_arr: Value = serde_json::from_str(&lines_str).unwrap_or_default();
+    assert!(!lines_arr.as_array().is_none_or(Vec::is_empty));
+}
+
+#[test]
+fn panel_summary_and_airport_key_c_abi_round_trip() {
+    let kewr = "KEWR";
+    let ewr = "ewr";
+    assert!(unsafe {
+        flightdeck_briefing_same_airport(kewr.as_ptr(), kewr.len(), ewr.as_ptr(), ewr.len())
+    });
+    assert!(unsafe { flightdeck_briefing_same_runway_end("06".as_ptr(), 2, "6".as_ptr(), 1) });
+    assert!(!unsafe { flightdeck_briefing_same_runway_end("6L".as_ptr(), 2, "6R".as_ptr(), 2) });
+    let key = unsafe { take_utf8_and_free(flightdeck_briefing_airport_key(kewr.as_ptr(), 4)) };
+    assert_eq!(key, "EWR");
+
+    let sum_req = json!({
+        "kind": { "kind": "route", "departure": "KTEB", "destination": "N51", "routeString": "DCT", "corridorWidthNm": 25 },
+        "fetchedAtUnix": 1797238000.0,
+        "nowUnix": 1797238060.0,
+        "currentRoute": ["KTEB", "N51"],
+        "items": sample_teb_rwy_items(),
+        "itemFilters": ["Closed", "TFR", "Areas", "Airport", "Obstacles", "Weather"]
+    })
+    .to_string();
+    let sum_str = unsafe {
+        take_utf8_and_free(flightdeck_briefing_build_panel_summary_json(
+            sum_req.as_ptr(),
+            sum_req.len(),
+        ))
+    };
+    let sum_val: Value = serde_json::from_str(&sum_str).unwrap_or_default();
+    assert_eq!(
+        sum_val.get("title").and_then(Value::as_str),
+        Some("KTEB→N51")
+    );
+    assert_eq!(
+        sum_val.get("runwayClosureCount").and_then(Value::as_u64),
+        Some(1)
     );
 }

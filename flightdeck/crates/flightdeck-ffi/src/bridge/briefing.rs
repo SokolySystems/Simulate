@@ -1,6 +1,15 @@
 //! C-ABI entry points for deterministic Leidos NGB parsing, spatial anchoring, guided tour
 //! validation, tool execution, and GeoJSON map overlays via `flightdeck-briefing`.
 
+pub mod summary_ffi;
+
+pub use summary_ffi::{
+    flightdeck_briefing_airport_key, flightdeck_briefing_build_panel_summary_json,
+    flightdeck_briefing_parse_runway_closures_json,
+    flightdeck_briefing_runway_closure_line_on_json, flightdeck_briefing_runway_closure_lines_json,
+    flightdeck_briefing_same_airport, flightdeck_briefing_same_runway_end,
+};
+
 use super::FlightDeckByteBuffer;
 use core::slice;
 use flightdeck_briefing::{
@@ -17,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
-unsafe fn read_utf8_arg<'a>(ptr: *const u8, len: usize) -> Option<&'a str> {
+pub(super) unsafe fn read_utf8_arg<'a>(ptr: *const u8, len: usize) -> Option<&'a str> {
     if ptr.is_null() || len == 0 {
         return None;
     }
@@ -26,7 +35,7 @@ unsafe fn read_utf8_arg<'a>(ptr: *const u8, len: usize) -> Option<&'a str> {
     core::str::from_utf8(bytes).ok()
 }
 
-fn json_buffer<T: Serialize>(value: &T) -> FlightDeckByteBuffer {
+pub(super) fn json_buffer<T: Serialize>(value: &T) -> FlightDeckByteBuffer {
     match serde_json::to_vec(value) {
         Ok(bytes) => FlightDeckByteBuffer::from_vec(bytes),
         Err(_) => FlightDeckByteBuffer::empty(),
@@ -34,8 +43,8 @@ fn json_buffer<T: Serialize>(value: &T) -> FlightDeckByteBuffer {
 }
 
 /// Navdata lookup adapter over an optional live [`FlightDeckSession`].
-struct SessionGeoLookup<'a> {
-    session: Option<&'a FlightDeckSession>,
+pub(super) struct SessionGeoLookup<'a> {
+    pub(super) session: Option<&'a FlightDeckSession>,
 }
 
 impl BriefingGeoLookup for SessionGeoLookup<'_> {

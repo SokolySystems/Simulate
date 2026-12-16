@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the result bar and the briefing panel show for one briefing (design-briefing-map §5.1,
-/// §5.3, §7.2). Pure: built from a bundle plus the current time and route, so it can be tested.
+/// §5.3, §7.2). Computation lives in Rust `flightdeck-briefing`.
 public struct BriefingSummary: Equatable, Sendable {
     /// The five result-bar states (§5.1). Only `.normal` may show counts in colour and only
     /// `.normal` may say "no closures"; the stale states grey the counts and never make a
@@ -28,27 +28,8 @@ public struct BriefingSummary: Equatable, Sendable {
         public let attention: [BriefingAttentionItem]
         /// Advisory and info items: folded into one line until the pilot opens it.
         public let other: [BriefingAttentionItem]
-
         /// `TWY 8 · OBST 20 · …` for the folded line, most frequent first.
-        public var otherBreakdown: String {
-            var counts: [String: Int] = [:]
-            for item in other { counts[Self.label(item), default: 0] += 1 }
-            return counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
-                .map { "\($0.key) \($0.value)" }
-                .joined(separator: " · ")
-        }
-
-        private static func label(_ item: BriefingAttentionItem) -> String {
-            if let kw = item.notamKeyword { return kw }
-            switch item.category {
-            case .metar: return "METAR"
-            case .taf: return "TAF"
-            case .pirep: return "PIREP"
-            case .weatherAdvisory: return "WX"
-            case .tfr: return "TFR"
-            default: return "NOTAM"
-            }
-        }
+        public let otherBreakdown: String
     }
 
     public let state: State
@@ -67,6 +48,8 @@ public struct BriefingSummary: Equatable, Sendable {
     public let departureAirport: String?
     public let destinationAirport: String?
     public let groups: [Group]
+    /// `No closures at departure or destination (Flight Service)` — only in `.normal` (§5.1).
+    public let closureLine: String?
 
     /// Briefings older than this are stale (§5.1, tentative).
     public static let staleAfter: TimeInterval = 60 * 60
@@ -93,6 +76,7 @@ public struct BriefingSummary: Equatable, Sendable {
         departureAirport = nil
         destinationAirport = nil
         groups = []
+        closureLine = nil
     }
 
     /// - Parameters:
@@ -104,96 +88,49 @@ public struct BriefingSummary: Equatable, Sendable {
         currentRoute: (String, String)?,
         itemFilters: Set<BriefingItemFilter> = Set(BriefingItemFilter.allCases)
     ) {
-        let items = bundle.attentionItems
-        let routeEnds: (String, String)?
-        if case let .route(dep, dest, _, _) = bundle.kind { routeEnds = (dep, dest) } else { routeEnds = nil }
-
-        let age = now.timeIntervalSince(bundle.fetchedAt)
-        if let routeEnds, let currentRoute,
-           !LeidosNgbParser.sameAirport(routeEnds.0, currentRoute.0) || !LeidosNgbParser.sameAirport(routeEnds.1, currentRoute.1) {
-            state = .routeChanged
-        } else if age > Self.staleAfter {
-            state = .stale(minutes: Int(age / 60))
-        } else {
-            state = .normal
+        guard let wire = BriefingRustBridge.buildPanelSummary(
+            kind: bundle.kind,
+            fetchedAt: bundle.fetchedAt,
+            now: now,
+            currentRoute: currentRoute,
+            items: bundle.attentionItems,
+            itemFilters: itemFilters
+        ) else {
+            self = BriefingSummary(state: .failed("Briefing summary unavailable"), title: bundle.kind.displayTitle)
+            return
         }
-        title = routeEnds.map { "\($0.0)→\($0.1)" } ?? bundle.kind.displayTitle
-        fetchedAt = bundle.fetchedAt
-        warningCount = items.filter { $0.severity == .warning }.count
-        cautionCount = items.filter { $0.severity == .caution }.count
-        advisoryCount = items.filter { $0.severity == .advisory }.count
-        closedUnsafeCount = items.filter { $0.category == .closedUnsafeNotam }.count
-        // Leidos' closed/unsafe list (ddntm) can leave out partial or daily runway closures that
-        // are listed with the airport; the map draws those, so the bar must not say "none".
-        let ends = [routeEnds?.0, routeEnds?.1].compactMap { $0 }
-        runwayClosureCount = items.filter { item in
-            item.category != .closedUnsafeNotam && Self.isRunwayClosure(item)
-                && ends.contains { LeidosNgbParser.sameAirport($0, item.code) }
-        }.count
-        func category(_ airport: String?) -> String? {
-            guard let airport else { return nil }
-            return items.first { $0.category == .metar && LeidosNgbParser.sameAirport($0.code, airport) }?.flightCategory
+        switch wire.state.kind {
+        case "routeChanged": state = .routeChanged
+        case "stale": state = .stale(minutes: wire.state.minutes ?? 0)
+        default: state = .normal
         }
-        departureAirport = routeEnds?.0
-        destinationAirport = routeEnds?.1
-        departureCategory = category(routeEnds?.0)
-        destinationCategory = category(routeEnds?.1)
-        // Counts always describe the whole briefing; the chips only narrow the list.
-        groups = Self.group(
-            items.filter { itemFilters.contains(BriefingItemFilter.of($0)) },
-            departure: routeEnds?.0, destination: routeEnds?.1
-        )
-    }
-
-    /// Groups by airport (NOTAM location / station), departure first and destination last,
-    /// en-route airports and areas in between, items without a location in "Other".
-    static func group(_ items: [BriefingAttentionItem], departure: String?, destination: String?) -> [Group] {
-        var byKey: [String: [BriefingAttentionItem]] = [:]
-        var order: [String] = []
-        for item in items {
-            let key = groupKey(item, departure: departure, destination: destination)
-            if byKey[key] == nil { order.append(key) }
-            byKey[key, default: []].append(item)
-        }
-        let groups: [Group] = order.compactMap { key in
-            guard let members = byKey[key] else { return nil }
-            let sorted = members.sorted { $0.severity != $1.severity ? $0.severity < $1.severity : $0.title < $1.title }
-            let kind: Group.Kind
-            if key == "dep" { kind = .departure } else if key == "dest" { kind = .destination } else if key == "other" { kind = .other } else { kind = .enroute }
-            let title: String = switch kind {
-            case .departure: "Departure · \(departure ?? "")"
-            case .destination: "Destination · \(destination ?? "")"
-            case .other: "Other (no position)"
-            case .enroute: key
+        title = wire.title
+        fetchedAt = Date(timeIntervalSince1970: wire.fetchedAtUnix)
+        warningCount = wire.warningCount
+        cautionCount = wire.cautionCount
+        advisoryCount = wire.advisoryCount
+        closedUnsafeCount = wire.closedUnsafeCount
+        runwayClosureCount = wire.runwayClosureCount
+        departureCategory = wire.departureCategory
+        destinationCategory = wire.destinationCategory
+        departureAirport = wire.departureAirport
+        destinationAirport = wire.destinationAirport
+        closureLine = wire.closureLine
+        groups = wire.groups.map { g in
+            let kind: Group.Kind = switch g.kind {
+            case "departure": .departure
+            case "destination": .destination
+            case "other": .other
+            default: .enroute
             }
             return Group(
-                id: key, kind: kind, title: title,
-                attention: sorted.filter { $0.severity <= .caution },
-                other: sorted.filter { $0.severity > .caution }
+                id: g.id,
+                kind: kind,
+                title: g.title,
+                attention: g.attention,
+                other: g.other,
+                otherBreakdown: g.otherBreakdown
             )
-        }
-        return groups.sorted { a, b in
-            if a.kind != b.kind { return a.kind < b.kind }
-            // Worse groups first among en-route airports, then alphabetical.
-            let wa = a.attention.first?.severity ?? .info, wb = b.attention.first?.severity ?? .info
-            if a.attention.isEmpty != b.attention.isEmpty { return !a.attention.isEmpty }
-            if wa != wb { return wa < wb }
-            return a.title < b.title
-        }
-    }
-
-    static func groupKey(_ item: BriefingAttentionItem, departure: String?, destination: String?) -> String {
-        if item.sections.contains("ntmdep") { return "dep" }
-        if item.sections.contains("ntmdest") { return "dest" }
-        let code = item.code
-        if let departure, LeidosNgbParser.sameAirport(code, departure) { return "dep" }
-        if let destination, LeidosNgbParser.sameAirport(code, destination) { return "dest" }
-        guard item.hasLocation else { return "other" }
-        switch item.category {
-        case .notam, .closedUnsafeNotam, .unclassified, .metar, .taf:
-            return BriefingGeoJsonBuilder.airportKey(code)
-        case .tfr: return "TFR"
-        case .weatherAdvisory, .pirep: return "Weather"
         }
     }
 
@@ -203,22 +140,5 @@ public struct BriefingSummary: Equatable, Sendable {
         if let dep = departureAirport, BriefingGeoJsonBuilder.airportKey(dep) == key { return "dep" }
         if let dest = destinationAirport, BriefingGeoJsonBuilder.airportKey(dest) == key { return "dest" }
         return groups.first { $0.id == key }?.id
-    }
-
-    /// `No closures at departure or destination (Flight Service)` — only in `.normal` (§5.1), and only
-    /// when no runway-closure NOTAM is listed for either airport either.
-    public var closureLine: String? {
-        guard state == .normal else { return nil }
-        if closedUnsafeCount > 0 { return "\(closedUnsafeCount) closed / unsafe" }
-        if runwayClosureCount > 0 {
-            return runwayClosureCount == 1 ? "1 runway closure at departure / destination"
-                : "\(runwayClosureCount) runway closures at departure / destination"
-        }
-        return "No closures at departure or destination (Flight Service)"
-    }
-
-    /// A RWY NOTAM that closes a runway in any way (whole, part, some hours, to crossing, …).
-    static func isRunwayClosure(_ item: BriefingAttentionItem) -> Bool {
-        item.notamKeyword == "RWY" && item.encodedText.uppercased().contains(" CLSD")
     }
 }

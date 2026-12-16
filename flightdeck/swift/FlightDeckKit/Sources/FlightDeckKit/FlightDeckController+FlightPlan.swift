@@ -159,15 +159,19 @@ extension FlightDeckController {
                     merged.append(pt)
                 }
             }
+            let matchingUser = UserWaypointStore.shared.waypoints(for: primaryBody)
+                .filter { $0.identifier.hasPrefix(normalized) || $0.name.uppercased().contains(normalized) }
             if let coordPt = RouteAsciiInput.parseCoordinate(normalized) {
                 appendUnique(coordPt)
             }
-            for usr in UserWaypointStore.shared.waypoints(for: primaryBody)
-                where usr.identifier.hasPrefix(normalized) || usr.name.uppercased().contains(normalized) {
+            for usr in matchingUser where usr.identifier.uppercased() == normalized {
                 appendUnique(usr.asNavigationPoint)
             }
             for pt in rustResults {
                 appendUnique(pt)
+            }
+            for usr in matchingUser where usr.identifier.uppercased() != normalized {
+                appendUnique(usr.asNavigationPoint)
             }
             if let apt = lookupAirport(normalized) {
                 appendUnique(
@@ -184,15 +188,7 @@ extension FlightDeckController {
                     )
                 )
             }
-            let ranked = NavigationDatabaseIndex.sortSearchCandidates(
-                merged,
-                query: normalized,
-                nearLatDeg: refLat,
-                nearLonDeg: refLon,
-                radiusMeters: bodyParameters.renderRadiusMeters,
-                viewportBbox: viewportBbox
-            )
-            return Array(ranked.prefix(max(limit, 1)))
+            return Array(merged.prefix(max(limit, 1)))
         }
 
         return NavigationDatabaseIndex.shared.search(

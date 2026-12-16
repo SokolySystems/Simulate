@@ -1,7 +1,13 @@
 //! Deterministic runway closure parsing, remaining runway adequacy, and Tier-0 security airspace checks.
 
 mod assess;
+mod map_closure;
 mod parser;
+
+pub use map_closure::{
+    BriefingMapRunwayClosure, MapClosureExtent, compute_runway_closure_lines, same_runway_end,
+};
+pub use parser::normalize_runway_end;
 
 use crate::models::{
     BriefingAttentionItem, BriefingGeoLookup, BriefingHazardCategory, BriefingProjectedItem,

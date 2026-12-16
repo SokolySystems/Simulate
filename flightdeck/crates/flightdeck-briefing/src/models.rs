@@ -41,6 +41,7 @@ pub enum BriefingFlightRules {
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum BriefingKind {
     /// Route corridor briefing.
+    #[serde(rename_all = "camelCase")]
     Route {
         /// Departure airport identifier.
         departure: String,
@@ -52,6 +53,7 @@ pub enum BriefingKind {
         corridor_width_nm: i32,
     },
     /// Area briefing centered on a fix or airport.
+    #[serde(rename_all = "camelCase")]
     Area {
         /// Center fix or airport identifier.
         fix_name: String,

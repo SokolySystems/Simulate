@@ -5,6 +5,7 @@ mod decode;
 mod geojson;
 mod models;
 mod ngb;
+mod panel_summary;
 mod runway;
 mod tools;
 mod tour;
@@ -35,10 +36,16 @@ pub use ngb::{
     is_procedure_notam, notam_id, notam_severity, parse_attention_items, parse_hundreds,
     same_airport, summarize_deterministic, summarize_deterministic_for_flight,
 };
+pub use panel_summary::{
+    BriefingPanelGroup, BriefingPanelSummary, PanelGroupKind, PanelSummaryState,
+    build_panel_summary, panel_group_id_for_airport,
+};
 pub use runway::{
-    BriefingRunwayAdequacy, ParsedClosureExtent, RunwayEndAdequacy, RunwayOperationRequirements,
-    assess_airport_runway_adequacy, assess_airport_runway_adequacy_with_requirements,
-    is_special_security_airspace, parse_runway_closure_extent,
+    BriefingMapRunwayClosure, BriefingRunwayAdequacy, MapClosureExtent, ParsedClosureExtent,
+    RunwayEndAdequacy, RunwayOperationRequirements, assess_airport_runway_adequacy,
+    assess_airport_runway_adequacy_with_requirements, compute_runway_closure_lines,
+    is_special_security_airspace, normalize_runway_end, parse_runway_closure_extent,
+    same_runway_end,
 };
 pub use tools::BriefingToolExecutor;
 pub use tour::{

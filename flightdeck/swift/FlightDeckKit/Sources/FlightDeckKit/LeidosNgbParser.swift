@@ -15,10 +15,7 @@ public enum LeidosNgbParser {
 
     /// `KEWR` and `EWR` name the same airport; NOTAM locations drop the ICAO `K`.
     static func sameAirport(_ lhs: String, _ rhs: String) -> Bool {
-        let a = lhs.uppercased()
-        let b = rhs.uppercased()
-        guard !a.isEmpty, !b.isEmpty else { return false }
-        return a == b || "K" + a == b || a == "K" + b
+        BriefingRustBridge.sameAirport(lhs, rhs)
     }
 }
 
@@ -66,8 +63,7 @@ public enum BriefingGeoJsonBuilder {
 
     /// `KEWR` and `EWR` normalize to `EWR`.
     public static func airportKey(_ code: String) -> String {
-        let c = code.uppercased()
-        return (c.count == 4 && c.hasPrefix("K")) ? String(c.dropFirst()) : c
+        BriefingRustBridge.airportKey(code)
     }
 }
 

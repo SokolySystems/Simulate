@@ -548,6 +548,39 @@ FlightDeckByteBuffer flightdeck_briefing_summarize_deterministic_json(
     const uint8_t *request_utf8,
     size_t request_len
 );
+bool flightdeck_briefing_same_airport(
+    const uint8_t *lhs_utf8,
+    size_t lhs_len,
+    const uint8_t *rhs_utf8,
+    size_t rhs_len
+);
+FlightDeckByteBuffer flightdeck_briefing_airport_key(
+    const uint8_t *code_utf8,
+    size_t code_len
+);
+bool flightdeck_briefing_same_runway_end(
+    const uint8_t *lhs_utf8,
+    size_t lhs_len,
+    const uint8_t *rhs_utf8,
+    size_t rhs_len
+);
+FlightDeckByteBuffer flightdeck_briefing_parse_runway_closures_json(
+    const uint8_t *items_utf8,
+    size_t items_len
+);
+FlightDeckByteBuffer flightdeck_briefing_runway_closure_line_on_json(
+    const uint8_t *request_utf8,
+    size_t request_len
+);
+FlightDeckByteBuffer flightdeck_briefing_runway_closure_lines_json(
+    const FlightDeckSession *session,
+    const uint8_t *request_utf8,
+    size_t request_len
+);
+FlightDeckByteBuffer flightdeck_briefing_build_panel_summary_json(
+    const uint8_t *request_utf8,
+    size_t request_len
+);
 
 /* ICAO flight plan filing, user-bound pilot/vehicle store, ViewModels,
  * briefing request payloads, .fpl/.gpx exchange, and Connext FPN/RI.
