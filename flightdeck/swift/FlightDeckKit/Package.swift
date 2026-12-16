@@ -18,10 +18,10 @@ let package = Package(
             url: "https://github.com/luofang34/IndicateAppleDisplay.git",
             revision: "e3f3207c00230f383899386e97e6e0840ba9b9c8"
         ),
-        // OIDC sign-in (Rauthy): PKCE, Keychain refresh token, web sign-in.
+        // OIDC sign-in (Rauthy): PKCE, persistent access+refresh token, ephemeral web sign-in.
         .package(
             url: "https://github.com/SokolySystems/authgate.git",
-            revision: "63f24e47b8e0bcd53f185e7dd23b0a715b5b118e"
+            revision: "fd133b36c146d1929dca36b908cccaedb83b0259"
         ),
     ],
     targets: [

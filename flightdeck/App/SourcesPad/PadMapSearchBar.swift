@@ -1,5 +1,6 @@
-import SwiftUI
+import FlightDeckAuth
 import FlightDeckKit
+import SwiftUI
 
 /// Unified Apple Maps iOS 26 Liquid Glass search bar & floating explorer dropdown
 /// anchored beside `[Layers]` in the top-left map corner (`⌘K`).
@@ -14,11 +15,15 @@ struct PadMapSearchBar: View {
     let onFocusPoint: (NavigationPoint) -> Void
     let onInspectAirspace: (InspectedAirspace) -> Void
     let onLoadRouteTokens: ([String]) -> Void
+    let onOpenAccount: () -> Void
 
     @State private var queryText: String = ""
     @State private var navResults: [NavigationPoint] = []
     @State private var airspaceResults: [InspectedAirspace] = []
     @State private var recentItems: [RecentSearchEntry] = RecentSearchEntry.loadAll()
+    @State private var accountSignedIn = false
+    @State private var accountInitial: String?
+    @State private var accountEmailUnverified = false
     @FocusState private var isSearchFocused: Bool
 
     private var detectedRouteTokens: [String]? {
@@ -31,13 +36,22 @@ struct PadMapSearchBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             searchBarChrome
-                .frame(width: isExpanded ? 368 : 292)
+                .frame(width: isExpanded ? 404 : 336)
 
             if isExpanded {
                 expandedResultsCard
-                    .frame(width: 368)
+                    .frame(width: 404)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
+        }
+        .onAppear {
+            refreshAccountBadge()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .oidcSessionDidChange)) { _ in
+            refreshAccountBadge()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .briefingSignInRequired)) { _ in
+            refreshAccountBadge()
         }
         .onChange(of: isExpanded) { _, expanded in
             if expanded {
@@ -56,24 +70,7 @@ struct PadMapSearchBar: View {
     // MARK: - iOS 26 Apple Maps Smoked Liquid Glass Chrome
 
     private var searchBarChrome: some View {
-        VStack(spacing: 4) {
-            Capsule()
-                .fill(Color.white.opacity(0.32))
-                .frame(width: 36, height: 3.5)
-                .padding(.top, 5)
-                .gesture(
-                    DragGesture(minimumDistance: 12)
-                        .onEnded { val in
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                if val.translation.height < -14 {
-                                    isExpanded = false
-                                } else if val.translation.height > 14 {
-                                    isExpanded = true
-                                }
-                            }
-                        }
-                )
-
+        HStack(spacing: 6) {
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 13.5, weight: .semibold))
@@ -131,8 +128,6 @@ struct PadMapSearchBar: View {
             .padding(.vertical, 7)
             .background(Color.white.opacity(0.10), in: Capsule())
             .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5))
-            .padding(.horizontal, 6)
-            .padding(.bottom, 6)
             .contentShape(Rectangle())
             .onTapGesture {
                 guard !isExpanded else { return }
@@ -140,8 +135,65 @@ struct PadMapSearchBar: View {
                     isExpanded = true
                 }
             }
+
+            accountCircleButton
         }
+        .padding(5)
         .padClearGlassRounded(cornerRadius: 24, interactive: true)
+    }
+
+    private var accountCircleButton: some View {
+        Button {
+            onOpenAccount()
+        } label: {
+            ZStack(alignment: .bottomTrailing) {
+                Circle()
+                    .fill(accountSignedIn ? Color.green.opacity(0.24) : Color.white.opacity(0.12))
+                    .frame(width: 32, height: 32)
+                    .overlay(
+                        Circle().strokeBorder(
+                            accountSignedIn ? Color.green.opacity(0.48) : Color.white.opacity(0.18),
+                            lineWidth: 0.75
+                        )
+                    )
+                    .overlay {
+                        if accountSignedIn, let accountInitial {
+                            Text(accountInitial)
+                                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(.white)
+                        } else {
+                            Image(systemName: accountSignedIn ? "person.fill" : "person.crop.circle")
+                                .font(.system(size: accountSignedIn ? 14 : 16, weight: .medium))
+                                .foregroundStyle(.white.opacity(accountSignedIn ? 0.95 : 0.78))
+                        }
+                    }
+                if accountSignedIn {
+                    Circle()
+                        .fill(accountEmailUnverified ? Color.orange : Color.green)
+                        .frame(width: 8, height: 8)
+                        .overlay(Circle().strokeBorder(Color.black.opacity(0.65), lineWidth: 1))
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accountSignedIn ? "Account signed in" : "Account sign in")
+    }
+
+    private func refreshAccountBadge() {
+        let store = BriefingSettingsStore()
+        let auth = store.currentAuthState()
+        if case let .cloudSession(_, subject) = auth {
+            accountSignedIn = true
+            let cached = store.cachedOidcIdentity()
+            accountEmailUnverified = (cached != nil && cached?.email == nil)
+            let trimmed = (cached?.displayLabel ?? subject)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            accountInitial = trimmed.first.map { String($0).uppercased() }
+        } else {
+            accountSignedIn = false
+            accountInitial = nil
+            accountEmailUnverified = false
+        }
     }
 
     // MARK: - Floating Results Dropdown Card

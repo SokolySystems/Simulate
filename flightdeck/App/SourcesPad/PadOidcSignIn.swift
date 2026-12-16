@@ -64,7 +64,13 @@ struct PadOidcAccountSection: View {
                         working = true
                         defer { working = false }
                         do {
-                            try await signIn.signIn(settings: settings, into: oidc)
+                            try await signIn.signIn(
+                                settings: settings,
+                                into: oidc,
+                                prefersEphemeralWebBrowserSession: true,
+                                prompt: "login",
+                                extraQueryItems: Self.extraAuthorizeItems(for: settings)
+                            )
                             let claims = try? await OidcAccountIdentityStore.refreshAndCacheIdentity(
                                 session: oidc,
                                 settings: settings
@@ -102,10 +108,24 @@ struct PadOidcAccountSection: View {
             emailUnverified = (cached != nil && cached?.email == nil)
         }
         .onReceive(NotificationCenter.default.publisher(for: .briefingSignInRequired)) { _ in
-            signedIn = oidc.isSignedIn
-            let cached = OidcAccountIdentityStore().load(for: settings)
-            identityLabel = cached?.displayLabel
-            emailUnverified = (cached != nil && cached?.email == nil)
+            syncDisplayedState()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .oidcSessionDidChange)) { _ in
+            syncDisplayedState()
+        }
+    }
+
+    private func syncDisplayedState() {
+        signedIn = oidc.isSignedIn
+        let cached = OidcAccountIdentityStore().load(for: settings)
+        identityLabel = cached?.displayLabel
+        emailUnverified = (cached != nil && cached?.email == nil)
+    }
+
+    private static func extraAuthorizeItems(for settings: OidcSettings) -> [URLQueryItem] {
+        if settings.issuer.host?.lowercased().hasSuffix("sokoly.systems") == true {
+            return [URLQueryItem(name: "passkey", value: "auto")]
+        }
+        return []
     }
 }

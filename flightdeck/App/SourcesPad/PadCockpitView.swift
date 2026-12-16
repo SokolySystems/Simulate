@@ -431,6 +431,9 @@ struct PadCockpitView: View {
                         onLoadRouteTokens: { tokens in
                             controller.setFlightPlanCodes(tokens)
                             showQuickBanner("Loaded route: \(tokens.joined(separator: " → "))")
+                        },
+                        onOpenAccount: {
+                            NotificationCenter.default.post(name: .openBriefingCredentialPage, object: nil)
                         }
                     )
                 }
