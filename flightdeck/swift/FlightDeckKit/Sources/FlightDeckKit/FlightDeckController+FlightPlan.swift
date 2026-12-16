@@ -838,18 +838,6 @@ extension FlightDeckController {
 
     // MARK: - 3D Elevated Approach Corridor & Along-Track Vertical Profile
 
-    private struct ResolvedCorridorFix {
-        let waypoint: FlightPlanWaypoint
-        let distanceNm: Double
-        let minFt: Double?
-        let maxFt: Double?
-        let glidepathFt: Double
-        let stepdownFt: Double
-        let isIaf: Bool
-        let isFaf: Bool
-        let isMapt: Bool
-    }
-
     private func resolveCorridorWaypoints() -> (title: String, airportElevFt: Double, waypoints: [FlightPlanWaypoint], isPreview: Bool)? {
         if let preview = procedurePreview, preview.procedure.kind == .approach, !preview.primaryWaypoints.isEmpty {
             var wps = preview.primaryWaypoints
@@ -893,265 +881,35 @@ extension FlightDeckController {
         return (title, airportElevFt, slice, false)
     }
 
-    private func resolveCorridorProfileFixes(
-        waypoints: [FlightPlanWaypoint],
-        airportElevFt: Double
-    ) -> [ResolvedCorridorFix] {
-        guard !waypoints.isEmpty else { return [] }
-        let bodyR = bodyParameters.renderRadiusMeters
-        var cumNm: [Double] = [0.0]
-        for idx in 1..<waypoints.count {
-            let a = waypoints[idx - 1]
-            let b = waypoints[idx]
-            let legNm = RouteLegMetrics.between(
-                lat1Deg: a.latitudeDeg,
-                lon1Deg: a.longitudeDeg,
-                lat2Deg: b.latitudeDeg,
-                lon2Deg: b.longitudeDeg,
-                radiusMeters: bodyR
-            ).distanceNauticalMiles
-            cumNm.append((cumNm.last ?? 0.0) + legNm)
-        }
-
-        let totalNm = cumNm.last ?? 0.0
-        let parsed: [(minFt: Double?, maxFt: Double?, isIaf: Bool, isFaf: Bool, isMapt: Bool)] = waypoints.enumerated().map { idx, wp in
-            let parsedFromTag = CifpProcedureDatabase.parseAltitudeConstraintFeet(from: wp.altitudeConstraintTag)
-            let lo: Double?
-            let hi: Double?
-            switch wp.altitudeConstraint {
-            case .at(let ft):
-                lo = Double(ft)
-                hi = Double(ft)
-            case .atOrAbove(let ft):
-                lo = Double(ft)
-                hi = parsedFromTag.maxFt
-            case .atOrBelow(let ft):
-                lo = parsedFromTag.minFt
-                hi = Double(ft)
-            case .between(let l, let u):
-                lo = Double(l)
-                hi = Double(u)
-            case .none:
-                lo = parsedFromTag.minFt
-                hi = parsedFromTag.maxFt
-            }
-            let combinedRole = "\(wp.procedureRoleTag) \(wp.altitudeConstraintTag)"
-            let isIaf = combinedRole.contains("IAF")
-            let isFaf = combinedRole.contains("FAF")
-            let isMapt = combinedRole.contains("MAPt") || (idx == waypoints.count - 1 && wp.kind == .airport)
-            return (lo, hi, isIaf, isFaf, isMapt)
-        }
-
-        let thresholdFt = airportElevFt + 50.0
-        var baseAlts: [Double?] = parsed.enumerated().map { idx, item in
-            if idx == waypoints.count - 1, waypoints[idx].kind == .airport {
-                return thresholdFt
-            }
-            return item.minFt ?? item.maxFt
-        }
-
-        if waypoints.count >= 2,
-           waypoints[waypoints.count - 1].kind == .airport,
-           waypoints[waypoints.count - 2].ident.hasPrefix("RW"),
-           baseAlts[waypoints.count - 2] == nil {
-            let dToApt = max(totalNm - cumNm[waypoints.count - 2], 0.0)
-            baseAlts[waypoints.count - 2] = thresholdFt + dToApt * 318.4
-        }
-
-        var glideAlts = [Double](repeating: max(thresholdFt, 1_500.0), count: waypoints.count)
-        let knownIndices = baseAlts.indices.filter { baseAlts[$0] != nil }
-        if !knownIndices.isEmpty {
-            let firstKnown = knownIndices[0]
-            for i in 0..<firstKnown {
-                glideAlts[i] = baseAlts[firstKnown] ?? thresholdFt
-            }
-            for k in 0..<(knownIndices.count - 1) {
-                let i0 = knownIndices[k]
-                let i1 = knownIndices[k + 1]
-                let a0 = baseAlts[i0] ?? thresholdFt
-                let a1 = baseAlts[i1] ?? thresholdFt
-                glideAlts[i0] = a0
-                let spanNm = max(cumNm[i1] - cumNm[i0], 1e-4)
-                for i in (i0 + 1)..<i1 {
-                    let t = (cumNm[i] - cumNm[i0]) / spanNm
-                    glideAlts[i] = a0 + (a1 - a0) * t
-                }
-                glideAlts[i1] = a1
-            }
-            let lastKnown = knownIndices[knownIndices.count - 1]
-            for i in lastKnown..<waypoints.count {
-                glideAlts[i] = baseAlts[lastKnown] ?? thresholdFt
-            }
-        }
-
-        var stepAlts = glideAlts
-        let mdaFloorFt = airportElevFt + 270.0
-        let fafIdx = parsed.firstIndex(where: { $0.isFaf })
-        for i in 0..<waypoints.count {
-            if let fafIdx, i > fafIdx, i < waypoints.count - 1 {
-                if let explicit = baseAlts[i] {
-                    stepAlts[i] = max(explicit, mdaFloorFt)
-                } else {
-                    stepAlts[i] = mdaFloorFt
-                }
-            } else if i == waypoints.count - 1 {
-                stepAlts[i] = waypoints[i].kind == .airport ? mdaFloorFt : max(glideAlts[i], mdaFloorFt)
-            }
-        }
-
-        return waypoints.enumerated().map { idx, wp in
-            let p = parsed[idx]
-            return ResolvedCorridorFix(
-                waypoint: wp,
-                distanceNm: cumNm[idx],
-                minFt: p.minFt,
-                maxFt: p.maxFt,
-                glidepathFt: glideAlts[idx],
-                stepdownFt: stepAlts[idx],
-                isIaf: p.isIaf,
-                isFaf: p.isFaf,
-                isMapt: p.isMapt
-            )
-        }
-    }
-
     /// Samples `(distanceNm, latitudeDeg, longitudeDeg)` evenly along the active corridor for DEM terrain sampling.
     public func alongTrackSampleCoordinates(sampleCount: Int = 48) -> [(distanceNm: Double, latitudeDeg: Double, longitudeDeg: Double)] {
         guard sampleCount >= 2, let resolved = resolveCorridorWaypoints(), resolved.waypoints.count >= 2 else {
             return []
         }
-        let wps = resolved.waypoints
-        let bodyR = bodyParameters.renderRadiusMeters
-        var cumNm: [Double] = [0.0]
-        for idx in 1..<wps.count {
-            let legNm = RouteLegMetrics.between(
-                lat1Deg: wps[idx - 1].latitudeDeg,
-                lon1Deg: wps[idx - 1].longitudeDeg,
-                lat2Deg: wps[idx].latitudeDeg,
-                lon2Deg: wps[idx].longitudeDeg,
-                radiusMeters: bodyR
-            ).distanceNauticalMiles
-            cumNm.append((cumNm.last ?? 0.0) + legNm)
-        }
-        let totalNm = cumNm.last ?? 0.0
-        guard totalNm > 0.05 else { return [] }
-
-        var samples: [(Double, Double, Double)] = []
-        samples.reserveCapacity(sampleCount)
-        for i in 0..<sampleCount {
-            let targetDist = totalNm * (Double(i) / Double(sampleCount - 1))
-            var segIdx = 0
-            while segIdx + 1 < cumNm.count - 1 && cumNm[segIdx + 1] < targetDist {
-                segIdx += 1
-            }
-            let d0 = cumNm[segIdx]
-            let d1 = cumNm[min(segIdx + 1, cumNm.count - 1)]
-            let t = d1 > d0 ? min(max((targetDist - d0) / (d1 - d0), 0.0), 1.0) : 0.0
-            let a = wps[segIdx]
-            let b = wps[min(segIdx + 1, wps.count - 1)]
-            let lat = a.latitudeDeg + (b.latitudeDeg - a.latitudeDeg) * t
-            let lon = a.longitudeDeg + (b.longitudeDeg - a.longitudeDeg) * t
-            samples.append((targetDist, lat, lon))
-        }
-        return samples
+        return FlightPlanRustBridge.alongTrackSampleCoordinates(
+            waypoints: resolved.waypoints,
+            bodyRadiusMeters: bodyParameters.renderRadiusMeters,
+            sampleCount: sampleCount
+        )
     }
 
     /// Builds a complete 2D vertical profile snapshot (`fixes`, `DEM terrain`, `GS/Step-down`, `VDP`, `ownship`)
     /// synchronized with the 3D corridor and `MaplibreMetalView` terrain samples.
     public func buildVerticalProfileSnapshot(ownship: OwnshipSnapshot?) -> VerticalProfileSnapshot? {
-        guard let resolved = resolveCorridorWaypoints() else { return nil }
-        let fixes = resolveCorridorProfileFixes(waypoints: resolved.waypoints, airportElevFt: resolved.airportElevFt)
-        guard fixes.count >= 2 else { return nil }
-
-        let totalNm = max(fixes.last?.distanceNm ?? 0.0, 0.1)
+        guard let resolved = resolveCorridorWaypoints(), resolved.waypoints.count >= 2 else {
+            return nil
+        }
         let activeIdent: String? = (!resolved.isPreview && activeWaypointIndex >= 0 && activeWaypointIndex < flightPlanWaypoints.count)
             ? flightPlanWaypoints[activeWaypointIndex].ident
             : nil
-
-        let profileFixes: [VerticalProfileFixPoint] = fixes.enumerated().map { idx, fix in
-            VerticalProfileFixPoint(
-                id: "\(idx):\(fix.waypoint.ident)",
-                ident: fix.waypoint.ident,
-                distanceNm: fix.distanceNm,
-                latitudeDeg: fix.waypoint.latitudeDeg,
-                longitudeDeg: fix.waypoint.longitudeDeg,
-                minAltitudeFt: fix.minFt,
-                maxAltitudeFt: fix.maxFt,
-                glidepathAltitudeFt: fix.glidepathFt,
-                stepdownAltitudeFt: fix.stepdownFt,
-                constraintLabel: fix.waypoint.effectiveAltitudeDisplayTag,
-                isIaf: fix.isIaf,
-                isFaf: fix.isFaf,
-                isMapt: fix.isMapt,
-                isMissed: fix.waypoint.isMissedApproach,
-                isActive: fix.waypoint.ident == activeIdent
-            )
-        }
-
-        let mdaFt = resolved.airportElevFt + 270.0
-        let daFt = resolved.airportElevFt + 200.0
-        let vdpDistanceNm: Double? = {
-            guard let lastDist = fixes.last?.distanceNm, lastDist > 1.5 else { return nil }
-            let thresholdToVdpNm = max((mdaFt - (resolved.airportElevFt + 50.0)) / 318.4, 0.7)
-            let candidate = lastDist - thresholdToVdpNm
-            return (candidate > 0.0 && candidate < lastDist) ? candidate : nil
-        }()
-
-        var ownDistNm: Double?
-        var ownAltFt: Double?
-        if let ownLat = ownship?.latitudeDeg,
-           let ownLon = ownship?.longitudeDeg {
-            var bestDistToTrackM = Double.greatestFiniteMagnitude
-            var bestAlongNm = 0.0
-            for i in 1..<fixes.count {
-                let a = fixes[i - 1]
-                let b = fixes[i]
-                let cosLat = max(cos(a.waypoint.latitudeDeg * .pi / 180.0), 0.15)
-                let mPerLat = 111_132.0
-                let mPerLon = 111_320.0 * cosLat
-                let bx = (b.waypoint.longitudeDeg - a.waypoint.longitudeDeg) * mPerLon
-                let by = (b.waypoint.latitudeDeg - a.waypoint.latitudeDeg) * mPerLat
-                let px = (ownLon - a.waypoint.longitudeDeg) * mPerLon
-                let py = (ownLat - a.waypoint.latitudeDeg) * mPerLat
-                let len2 = bx * bx + by * by
-                let t = len2 > 1.0 ? min(max((px * bx + py * by) / len2, 0.0), 1.0) : 0.0
-                let qx = t * bx
-                let qy = t * by
-                let errM = hypot(px - qx, py - qy)
-                if errM < bestDistToTrackM {
-                    bestDistToTrackM = errM
-                    bestAlongNm = a.distanceNm + t * (b.distanceNm - a.distanceNm)
-                }
-            }
-            if bestDistToTrackM < 18_520.0 {
-                ownDistNm = bestAlongNm
-                if let altM = ownship?.altitudeMslM {
-                    ownAltFt = altM * 3.28084
-                }
-            }
-        }
-
-        let terrain = verticalProfileTerrainSamples.filter { $0.distanceNm >= -0.01 && $0.distanceNm <= totalNm + 0.1 }
-        let allAlts = profileFixes.flatMap { [$0.glidepathAltitudeFt, $0.stepdownAltitudeFt, $0.minAltitudeFt] }.compactMap { $0 }
-            + terrain.map(\.elevationFt)
-            + ([ownAltFt].compactMap { $0 })
-        let rawMin = allAlts.min() ?? resolved.airportElevFt
-        let rawMax = allAlts.max() ?? (resolved.airportElevFt + 5_000.0)
-        let minChartFt = floor(max(rawMin - 400.0, 0.0) / 500.0) * 500.0
-        let maxChartFt = ceil((rawMax + 800.0) / 500.0) * 500.0
-
-        return VerticalProfileSnapshot(
+        return FlightPlanRustBridge.buildVerticalProfileSnapshot(
             title: resolved.title,
-            totalDistanceNm: totalNm,
-            minChartFt: minChartFt,
-            maxChartFt: max(maxChartFt, minChartFt + 2_000.0),
-            fixes: profileFixes,
-            terrainSamples: terrain,
-            ownshipDistanceNm: ownDistNm,
-            ownshipAltitudeFt: ownAltFt,
-            vdpDistanceNm: vdpDistanceNm,
-            decisionAltitudeFt: daFt,
-            minimumDescentAltitudeFt: mdaFt,
+            airportElevFt: resolved.airportElevFt,
+            waypoints: resolved.waypoints,
+            activeIdent: activeIdent,
+            bodyRadiusMeters: bodyParameters.renderRadiusMeters,
+            ownship: ownship,
+            terrainSamples: verticalProfileTerrainSamples,
             guidanceMode: approachGuidanceMode,
             isPreview: resolved.isPreview
         )

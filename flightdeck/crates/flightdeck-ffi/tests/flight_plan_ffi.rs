@@ -4,10 +4,12 @@ use core::{ptr, slice};
 use std::ffi::CString;
 
 use flightdeck_ffi::{
-    FlightDeckByteBuffer, flightdeck_byte_buffer_free, flightdeck_flight_plan_geojson,
-    flightdeck_flight_plan_normalize_json, flightdeck_flight_plan_reduce_json,
-    flightdeck_parse_altitude_constraint_feet_json, flightdeck_parse_altitude_constraint_json,
-    flightdeck_route_gc_samples_json, flightdeck_route_leg_metrics,
+    FlightDeckByteBuffer, flightdeck_along_track_samples_json,
+    flightdeck_build_vertical_profile_snapshot_json, flightdeck_byte_buffer_free,
+    flightdeck_flight_plan_geojson, flightdeck_flight_plan_normalize_json,
+    flightdeck_flight_plan_reduce_json, flightdeck_parse_altitude_constraint_feet_json,
+    flightdeck_parse_altitude_constraint_json, flightdeck_route_gc_samples_json,
+    flightdeck_route_leg_metrics,
 };
 use serde_json::{Value, json};
 
@@ -127,4 +129,81 @@ fn reduce_normalize_and_geojson_work() {
         serde_json::from_str(&unsafe { take_utf8_and_free(geo_buf) }).unwrap_or_default();
     assert_eq!(geo["type"], "FeatureCollection");
     assert_eq!(geo["features"].as_array().map(Vec::len), Some(1));
+}
+
+#[test]
+fn along_track_and_vertical_profile_ffi_work() {
+    let wps = json!([
+        {
+            "id": "00000000-0000-0000-0000-000000000001",
+            "pointKey": "cifp:N51:R12:BONIE",
+            "ident": "BONIE",
+            "kind": "fix",
+            "name": "BONIE",
+            "region": "",
+            "latitudeDeg": 40.55,
+            "longitudeDeg": -74.55,
+            "altitudeDatumM": 0.0,
+            "runways": [],
+            "airwayOrProcedureTag": "RNAV 12",
+            "altitudeConstraintTag": "+3000 FT",
+            "altitudeConstraint": { "kind": "atOrAbove", "feet": 3000 },
+            "turnType": "Fly-By",
+            "turnDirection": "Auto",
+            "procedureRoleTag": "IAF",
+            "isMissedApproach": false
+        },
+        {
+            "id": "00000000-0000-0000-0000-000000000002",
+            "pointKey": "apt:N51",
+            "ident": "N51",
+            "kind": "airport",
+            "name": "Solberg",
+            "region": "",
+            "latitudeDeg": 40.6259,
+            "longitudeDeg": -74.7364,
+            "altitudeDatumM": 32.0,
+            "runways": ["12"],
+            "airwayOrProcedureTag": "",
+            "altitudeConstraintTag": "",
+            "altitudeConstraint": { "kind": "none" },
+            "turnType": "Fly-By",
+            "turnDirection": "Auto",
+            "procedureRoleTag": "",
+            "isMissedApproach": false
+        }
+    ]);
+
+    let samp_in = cstr(
+        &json!({ "waypoints": wps, "bodyRadiusMeters": 6_371_000.0, "sampleCount": 8 }).to_string(),
+    );
+    let samp_raw =
+        unsafe { take_utf8_and_free(flightdeck_along_track_samples_json(samp_in.as_ptr())) };
+    let samp: Value = serde_json::from_str(&samp_raw).unwrap_or(Value::Null);
+    assert_eq!(samp.as_array().map(Vec::len), Some(8));
+
+    let prof_in = cstr(
+        &json!({
+            "title": "N51 RNAV 12",
+            "airportElevFt": 105.0,
+            "waypoints": wps,
+            "activeIdent": "BONIE",
+            "bodyRadiusMeters": 6_371_000.0,
+            "ownshipLatDeg": 40.58,
+            "ownshipLonDeg": -74.62,
+            "ownshipAltitudeMslM": 900.0,
+            "terrainSamples": [],
+            "precisionGlideslope": true,
+            "isPreview": false
+        })
+        .to_string(),
+    );
+    let prof_raw = unsafe {
+        take_utf8_and_free(flightdeck_build_vertical_profile_snapshot_json(
+            prof_in.as_ptr(),
+        ))
+    };
+    let prof: Value = serde_json::from_str(&prof_raw).unwrap_or(Value::Null);
+    assert_eq!(prof["title"], "N51 RNAV 12");
+    assert_eq!(prof["fixes"].as_array().map(Vec::len), Some(2));
 }

@@ -4,9 +4,10 @@
 use core::ffi::c_char;
 
 use flightdeck_map::flight_plan::{
-    FlightPlanAction, FlightPlanGeoJsonInput, FlightPlanState, build_flight_plan_geojson,
-    compute_leg_metrics, great_circle_samples, normalized_state, parse_altitude_constraint,
-    parse_altitude_constraint_feet, reduce,
+    AlongTrackSamplesInput, FlightPlanAction, FlightPlanGeoJsonInput, FlightPlanState,
+    VerticalProfileInput, along_track_sample_coordinates, build_flight_plan_geojson,
+    build_vertical_profile_snapshot, compute_leg_metrics, great_circle_samples, normalized_state,
+    parse_altitude_constraint, parse_altitude_constraint_feet, reduce,
 };
 use serde::Serialize;
 
@@ -179,4 +180,46 @@ pub unsafe extern "C" fn flightdeck_flight_plan_geojson(
         Err(err) => return json_err("ParseError", err),
     };
     FlightDeckByteBuffer::from_vec(build_flight_plan_geojson(&input).into_bytes())
+}
+
+/// Computes evenly spaced along-track corridor coordinates for terrain DEM elevation sampling.
+///
+/// # Safety
+///
+/// `input_json` must be null or a valid NUL-terminated UTF-8 JSON `AlongTrackSamplesInput`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_along_track_samples_json(
+    input_json: *const c_char,
+) -> FlightDeckByteBuffer {
+    let Some(raw_input) = (unsafe { read_str(input_json) }) else {
+        return json_err("InvalidInput", "input_json is null or invalid UTF-8");
+    };
+    let input: AlongTrackSamplesInput = match serde_json::from_str(raw_input) {
+        Ok(v) => v,
+        Err(err) => return json_err("ParseError", err),
+    };
+    json_ok(&along_track_sample_coordinates(
+        &input.waypoints,
+        input.body_radius_meters,
+        input.sample_count,
+    ))
+}
+
+/// Builds a 2D [`flightdeck_map::flight_plan::VerticalProfileSnapshot`] from serialized `VerticalProfileInput`.
+///
+/// # Safety
+///
+/// `input_json` must be null or a valid NUL-terminated UTF-8 JSON `VerticalProfileInput`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_build_vertical_profile_snapshot_json(
+    input_json: *const c_char,
+) -> FlightDeckByteBuffer {
+    let Some(raw_input) = (unsafe { read_str(input_json) }) else {
+        return json_err("InvalidInput", "input_json is null or invalid UTF-8");
+    };
+    let input: VerticalProfileInput = match serde_json::from_str(raw_input) {
+        Ok(v) => v,
+        Err(err) => return json_err("ParseError", err),
+    };
+    json_ok(&build_vertical_profile_snapshot(&input))
 }

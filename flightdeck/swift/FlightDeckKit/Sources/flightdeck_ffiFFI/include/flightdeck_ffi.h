@@ -692,6 +692,8 @@ FlightDeckByteBuffer flightdeck_flight_plan_reduce_json(
 );
 FlightDeckByteBuffer flightdeck_flight_plan_normalize_json(const char *state_json);
 FlightDeckByteBuffer flightdeck_flight_plan_geojson(const char *input_json);
+FlightDeckByteBuffer flightdeck_along_track_samples_json(const char *input_json);
+FlightDeckByteBuffer flightdeck_build_vertical_profile_snapshot_json(const char *input_json);
 
 typedef struct FlightDeckCifpDb FlightDeckCifpDb;
 

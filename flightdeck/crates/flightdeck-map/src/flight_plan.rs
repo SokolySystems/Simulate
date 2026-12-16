@@ -8,6 +8,7 @@ pub mod constraints;
 pub mod geojson;
 pub mod metrics;
 pub mod models;
+pub mod profile;
 pub mod reducer;
 
 pub use constraints::{
@@ -20,5 +21,10 @@ pub use models::{
     FlightPlanAction, FlightPlanReduceResult, FlightPlanState, FlightPlanUndoSnapshot,
     FlightPlanWaypoint, LoadedProcedureSelection, WaypointAltitudeConstraint, WaypointKind,
     WaypointTurnDirection, WaypointTurnType,
+};
+pub use profile::{
+    AlongTrackSamplePoint, AlongTrackSamplesInput, VerticalProfileFixPoint, VerticalProfileInput,
+    VerticalProfileSnapshot, VerticalProfileTerrainSample, along_track_sample_coordinates,
+    build_vertical_profile_snapshot,
 };
 pub use reducer::{normalized_state, reduce};

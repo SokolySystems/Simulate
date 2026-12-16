@@ -479,8 +479,17 @@ struct FlightDeckKitTests {
         defer { try? FileManager.default.removeItem(at: tempStore) }
 
         let store = AeroDataPackStore(storeDirectory: tempStore)
-        let mid2611 = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-13T12:00:00Z"))
-        store.setReferenceUtcOverride(mid2611)
+        if let dates = Self.bundledCycleDates(in: store) {
+            store.setReferenceUtcOverride(dates.validMidUtc)
+        } else if let cifpPack = store.installedPacks.first(where: { $0.authority == .faaCifp }) {
+            let mid = Date(
+                timeIntervalSince1970: 0.5 * (
+                    cifpPack.effectiveFromUtc.timeIntervalSince1970
+                        + cifpPack.effectiveUntilUtc.timeIntervalSince1970
+                )
+            )
+            store.setReferenceUtcOverride(mid)
+        }
         let controller = FlightDeckController(body: .earthWgs84Egm96, dataPackStore: store)
 
         // 1. Multi-provider registry supports simultaneous services (`FAA AeroNav` + `Jeppesen` + `EUROCONTROL`).
@@ -2745,8 +2754,17 @@ struct FlightDeckKitTests {
         defer { try? FileManager.default.removeItem(at: tempStore) }
 
         let store = AeroDataPackStore(storeDirectory: tempStore)
-        let mid2611 = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-13T12:00:00Z"))
-        store.setReferenceUtcOverride(mid2611)
+        if let dates = Self.bundledCycleDates(in: store) {
+            store.setReferenceUtcOverride(dates.validMidUtc)
+        } else if let cifpPack = store.installedPacks.first(where: { $0.authority == .faaCifp }) {
+            let mid = Date(
+                timeIntervalSince1970: 0.5 * (
+                    cifpPack.effectiveFromUtc.timeIntervalSince1970
+                        + cifpPack.effectiveUntilUtc.timeIntervalSince1970
+                )
+            )
+            store.setReferenceUtcOverride(mid)
+        }
         let controller = FlightDeckController(body: .earthWgs84Egm96, dataPackStore: store)
 
         #expect(CifpProcedureDatabase.parseAltitudeConstraintFeet(from: "+11000 FT") == (11_000, nil))

@@ -13,6 +13,8 @@ const FEET_TO_METRES: f64 = 0.3048;
 pub struct CorridorFix {
     /// Source waypoint.
     pub wp: FlightPlanWaypoint,
+    /// Cumulative along-track distance in nautical miles from corridor start.
+    pub distance_nm: f64,
     /// Minimum altitude constraint in feet MSL, if any.
     pub min_ft: Option<f64>,
     /// Maximum altitude constraint in feet MSL, if any.
@@ -25,6 +27,8 @@ pub struct CorridorFix {
     pub is_iaf: bool,
     /// Whether this fix is labeled as an FAF.
     pub is_faf: bool,
+    /// Whether this fix is labeled as a MAPt or final airport threshold.
+    pub is_mapt: bool,
 }
 
 /// Resolves per-fix vertical corridor constraints, precision glideslope, and stepdown levels.
@@ -53,14 +57,19 @@ pub fn resolve_corridor_fixes(
                 .get(idx)
                 .copied()
                 .unwrap_or((None, None, false, false));
+            let is_mapt = wp.procedure_role_tag.contains("MAPt")
+                || wp.altitude_constraint_tag.contains("MAPt")
+                || (idx.wrapping_add(1) == waypoints.len() && wp.kind == WaypointKind::Airport);
             CorridorFix {
                 wp: wp.clone(),
+                distance_nm: cum_nm.get(idx).copied().unwrap_or(0.0),
                 min_ft: p.0,
                 max_ft: p.1,
                 glidepath_ft: glide_alts.get(idx).copied().unwrap_or(threshold_ft),
                 stepdown_ft: step_alts.get(idx).copied().unwrap_or(threshold_ft),
                 is_iaf: p.2,
                 is_faf: p.3,
+                is_mapt,
             }
         })
         .collect()
@@ -213,7 +222,7 @@ fn append_corridor_posts(
     }
 }
 
-fn cumulative_nm(waypoints: &[FlightPlanWaypoint], body_radius_m: f64) -> Vec<f64> {
+pub(super) fn cumulative_nm(waypoints: &[FlightPlanWaypoint], body_radius_m: f64) -> Vec<f64> {
     let mut cum_nm = Vec::with_capacity(waypoints.len());
     cum_nm.push(0.0);
     for idx in 1..waypoints.len() {

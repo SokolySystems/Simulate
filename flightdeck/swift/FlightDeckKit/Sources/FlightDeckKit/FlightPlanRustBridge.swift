@@ -206,6 +206,165 @@ public enum FlightPlanRustBridge {
         return String(data: data, encoding: .utf8) ?? "{\"type\":\"FeatureCollection\",\"features\":[]}"
     }
 
+    // MARK: - Along-Track Terrain Samples & 2D Vertical Profile Snapshot
+
+    private struct AlongTrackSamplesInputDto: Encodable {
+        let waypoints: [WireWaypoint]
+        let bodyRadiusMeters: Double
+        let sampleCount: Int
+    }
+
+    private struct AlongTrackSampleDto: Decodable {
+        let distanceNm: Double
+        let latitudeDeg: Double
+        let longitudeDeg: Double
+    }
+
+    private struct WireTerrainSample: Codable {
+        let distanceNm: Double
+        let elevationFt: Double
+    }
+
+    private struct VerticalProfileInputDto: Encodable {
+        let title: String
+        let airportElevFt: Double
+        let waypoints: [WireWaypoint]
+        let activeIdent: String?
+        let bodyRadiusMeters: Double
+        let ownshipLatDeg: Double?
+        let ownshipLonDeg: Double?
+        let ownshipAltitudeMslM: Double?
+        let terrainSamples: [WireTerrainSample]
+        let precisionGlideslope: Bool
+        let isPreview: Bool
+    }
+
+    private struct VerticalProfileFixDto: Decodable {
+        let id: String
+        let ident: String
+        let distanceNm: Double
+        let latitudeDeg: Double
+        let longitudeDeg: Double
+        let minAltitudeFt: Double?
+        let maxAltitudeFt: Double?
+        let glidepathAltitudeFt: Double
+        let stepdownAltitudeFt: Double
+        let constraintLabel: String
+        let isIaf: Bool
+        let isFaf: Bool
+        let isMapt: Bool
+        let isMissed: Bool
+        let isActive: Bool
+    }
+
+    private struct VerticalProfileSnapshotDto: Decodable {
+        let title: String
+        let totalDistanceNm: Double
+        let minChartFt: Double
+        let maxChartFt: Double
+        let fixes: [VerticalProfileFixDto]
+        let terrainSamples: [WireTerrainSample]
+        let ownshipDistanceNm: Double?
+        let ownshipAltitudeFt: Double?
+        let vdpDistanceNm: Double?
+        let decisionAltitudeFt: Double?
+        let minimumDescentAltitudeFt: Double?
+        let precisionGlideslope: Bool
+        let isPreview: Bool
+    }
+
+    public static func alongTrackSampleCoordinates(
+        waypoints: [FlightPlanWaypoint],
+        bodyRadiusMeters: Double,
+        sampleCount: Int
+    ) -> [(distanceNm: Double, latitudeDeg: Double, longitudeDeg: Double)] {
+        guard sampleCount >= 2, waypoints.count >= 2 else { return [] }
+        let input = AlongTrackSamplesInputDto(
+            waypoints: waypoints.map(WireWaypoint.init),
+            bodyRadiusMeters: bodyRadiusMeters,
+            sampleCount: sampleCount
+        )
+        guard let jsonStr = encodeUtf8(input) else { return [] }
+        let data = jsonStr.withCString { ptr in
+            takeBuffer(flightdeck_along_track_samples_json(ptr))
+        }
+        guard let rows = try? decoder.decode([AlongTrackSampleDto].self, from: data) else {
+            return []
+        }
+        return rows.map { ($0.distanceNm, $0.latitudeDeg, $0.longitudeDeg) }
+    }
+
+    public static func buildVerticalProfileSnapshot(
+        title: String,
+        airportElevFt: Double,
+        waypoints: [FlightPlanWaypoint],
+        activeIdent: String?,
+        bodyRadiusMeters: Double,
+        ownship: OwnshipSnapshot?,
+        terrainSamples: [VerticalProfileTerrainSample],
+        guidanceMode: ApproachVerticalGuidanceMode,
+        isPreview: Bool
+    ) -> VerticalProfileSnapshot? {
+        guard waypoints.count >= 2 else { return nil }
+        let input = VerticalProfileInputDto(
+            title: title,
+            airportElevFt: airportElevFt,
+            waypoints: waypoints.map(WireWaypoint.init),
+            activeIdent: activeIdent,
+            bodyRadiusMeters: bodyRadiusMeters,
+            ownshipLatDeg: ownship?.latitudeDeg,
+            ownshipLonDeg: ownship?.longitudeDeg,
+            ownshipAltitudeMslM: ownship?.altitudeMslM,
+            terrainSamples: terrainSamples.map {
+                WireTerrainSample(distanceNm: $0.distanceNm, elevationFt: $0.elevationFt)
+            },
+            precisionGlideslope: guidanceMode == .precisionGlideslope,
+            isPreview: isPreview
+        )
+        guard let jsonStr = encodeUtf8(input) else { return nil }
+        let data = jsonStr.withCString { ptr in
+            takeBuffer(flightdeck_build_vertical_profile_snapshot_json(ptr))
+        }
+        guard let dto = try? decoder.decode(VerticalProfileSnapshotDto.self, from: data) else {
+            return nil
+        }
+        return VerticalProfileSnapshot(
+            title: dto.title,
+            totalDistanceNm: dto.totalDistanceNm,
+            minChartFt: dto.minChartFt,
+            maxChartFt: dto.maxChartFt,
+            fixes: dto.fixes.map {
+                VerticalProfileFixPoint(
+                    id: $0.id,
+                    ident: $0.ident,
+                    distanceNm: $0.distanceNm,
+                    latitudeDeg: $0.latitudeDeg,
+                    longitudeDeg: $0.longitudeDeg,
+                    minAltitudeFt: $0.minAltitudeFt,
+                    maxAltitudeFt: $0.maxAltitudeFt,
+                    glidepathAltitudeFt: $0.glidepathAltitudeFt,
+                    stepdownAltitudeFt: $0.stepdownAltitudeFt,
+                    constraintLabel: $0.constraintLabel,
+                    isIaf: $0.isIaf,
+                    isFaf: $0.isFaf,
+                    isMapt: $0.isMapt,
+                    isMissed: $0.isMissed,
+                    isActive: $0.isActive
+                )
+            },
+            terrainSamples: dto.terrainSamples.map {
+                VerticalProfileTerrainSample(distanceNm: $0.distanceNm, elevationFt: $0.elevationFt)
+            },
+            ownshipDistanceNm: dto.ownshipDistanceNm,
+            ownshipAltitudeFt: dto.ownshipAltitudeFt,
+            vdpDistanceNm: dto.vdpDistanceNm,
+            decisionAltitudeFt: dto.decisionAltitudeFt,
+            minimumDescentAltitudeFt: dto.minimumDescentAltitudeFt,
+            guidanceMode: dto.precisionGlideslope ? .precisionGlideslope : .nonPrecisionStepdown,
+            isPreview: dto.isPreview
+        )
+    }
+
     // MARK: - Wire DTOs
 
     enum WireConstraint: Codable {

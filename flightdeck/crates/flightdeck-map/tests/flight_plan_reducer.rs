@@ -2,9 +2,11 @@
 
 use flightdeck_map::flight_plan::{
     CorridorGeoInput, FlightPlanAction, FlightPlanGeoJsonInput, FlightPlanState,
-    FlightPlanWaypoint, LoadedProcedureSelection, WaypointAltitudeConstraint, WaypointKind,
-    WaypointTurnDirection, WaypointTurnType, build_flight_plan_geojson, compute_leg_metrics,
-    great_circle_samples, normalize_ascii_route_ident, normalized_state, parse_altitude_constraint,
+    FlightPlanWaypoint, LoadedProcedureSelection, VerticalProfileInput,
+    VerticalProfileTerrainSample, WaypointAltitudeConstraint, WaypointKind, WaypointTurnDirection,
+    WaypointTurnType, along_track_sample_coordinates, build_flight_plan_geojson,
+    build_vertical_profile_snapshot, compute_leg_metrics, great_circle_samples,
+    normalize_ascii_route_ident, normalized_state, parse_altitude_constraint,
     parse_altitude_constraint_feet, reduce, resolve_corridor_fixes,
 };
 use serde_json::Value;
@@ -302,4 +304,45 @@ fn metrics_geojson_and_corridor_build() {
             .and_then(Value::as_array)
             .is_some_and(|a| a.len() > 10)
     );
+}
+
+#[test]
+fn along_track_samples_and_vertical_profile_build() {
+    let faf = wp("1", "DNW", 43.8, -110.2, WaypointKind::Fix, &[]);
+    let rwy = wp(
+        "2",
+        "KJAC",
+        43.607,
+        -110.737,
+        WaypointKind::Airport,
+        &["19"],
+    );
+    let corridor = vec![faf, rwy];
+    let samples = along_track_sample_coordinates(&corridor, 6_371_000.0, 12);
+    assert_eq!(samples.len(), 12);
+    assert!(samples.last().is_some_and(|s| s.distance_nm > 10.0));
+    let maybe_snap = build_vertical_profile_snapshot(&VerticalProfileInput {
+        title: "ILS Z RWY 19".to_owned(),
+        airport_elev_ft: 6451.0,
+        waypoints: corridor,
+        active_ident: Some("DNW".to_owned()),
+        body_radius_meters: 6_371_000.0,
+        ownship_lat_deg: Some(43.7),
+        ownship_lon_deg: Some(-110.45),
+        ownship_altitude_msl_m: Some(2800.0),
+        terrain_samples: vec![VerticalProfileTerrainSample {
+            distance_nm: 0.0,
+            elevation_ft: 6451.0,
+        }],
+        precision_glideslope: true,
+        is_preview: false,
+    });
+    assert!(maybe_snap.is_some());
+    if let Some(snap) = maybe_snap {
+        assert!(snap.total_distance_nm > 10.0);
+        assert!(snap.max_chart_ft >= snap.min_chart_ft + 2000.0);
+        assert_eq!(snap.fixes.len(), 2);
+        assert!(snap.decision_altitude_ft.is_some());
+        assert!(snap.ownship_distance_nm.is_some());
+    }
 }
