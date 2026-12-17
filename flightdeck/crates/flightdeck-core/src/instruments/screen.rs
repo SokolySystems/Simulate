@@ -3,7 +3,7 @@ use super::{
     CameraViewPose, DesignFrame, FlightDeckError, HudContext, InstrumentSuite, OwnshipState,
     PanelData, Quat, ScreenView,
 };
-use indicate_instrument_hmd::draw_screen_glance;
+use indicate_instrument_hmd::{ScreenProjection, draw_screen_glance_projected};
 use indicate_instrument_hud::draw_hud;
 
 impl InstrumentSuite {
@@ -17,7 +17,13 @@ impl InstrumentSuite {
         self.write_2d_scene("hud", |writer| {
             match view {
                 ScreenView::Forward => draw_hud(data, context, None, frame, writer),
-                ScreenView::Glance => draw_screen_glance(data, None, frame, writer),
+                ScreenView::Glance => {
+                    let proj = ScreenProjection {
+                        body_from_view: context.projection.value.body_from_view,
+                        vertical_fov_rad: context.projection.value.vertical_fov_rad,
+                    };
+                    draw_screen_glance_projected(data, proj, None, frame, writer)
+                }
             }
             .map_err(|error| format!("{error:?}"))
         })

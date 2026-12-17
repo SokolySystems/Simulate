@@ -184,5 +184,64 @@ struct FlightPlanSearchTests {
         #expect(decoded.count == 1)
         #expect(decoded.first?.primaryFrequencyLabel == "125.75")
         #expect(decoded.first?.frequencies.first?.bucket == .enroute)
+        #expect(decoded.first?.remarks == "")
+
+        let withRemarksJson = """
+        [{
+          "airspace_key": "MMU D",
+          "ident": "MMU",
+          "name": "MORRISTOWN CLASS D",
+          "class_code": "D",
+          "local_type": "CLASS_D",
+          "lower_ft": 0,
+          "upper_ft": 1800,
+          "lower_datum": "sfc",
+          "upper_datum": "msl",
+          "altitude_summary": "SFC - 1,799' MSL",
+          "agency": "NEW YORK APCH",
+          "hours": "NOTAM",
+          "is_enroute_blanket": false,
+          "center_lat": 40.78,
+          "center_lon": -74.34,
+          "frequencies": [],
+          "remarks": "Excludes overlying NEW YORK CLASS B (14 CFR § 71.9); published ceiling 2,700' MSL.",
+          "outline_geojson": "{\\"type\\":\\"FeatureCollection\\",\\"features\\":[]}"
+        }]
+        """
+        let decodedRemarks = try JSONDecoder().decode([InspectedAirspace].self, from: Data(withRemarksJson.utf8))
+        #expect(decodedRemarks.first?.remarks.contains("14 CFR § 71.9") == true)
+        #expect(decodedRemarks.first?.cruiseTable == nil)
+
+        let firJson = """
+        [{
+          "airspace_key": "ZNY FIR",
+          "ident": "KZNY",
+          "name": "NEW YORK FIR",
+          "class_code": "FIR",
+          "local_type": "ARTCC_FIR",
+          "lower_ft": 0,
+          "upper_ft": 17999,
+          "lower_datum": "sfc",
+          "upper_datum": "msl",
+          "altitude_summary": "SFC - 17,999' MSL",
+          "agency": "ZNY ARTCC",
+          "hours": "H24",
+          "is_enroute_blanket": false,
+          "center_lat": 40.5,
+          "center_lon": -74.2,
+          "frequencies": [],
+          "cruise_table": {
+            "course_basis": "Magnetic Course (14 CFR § 91.159 / § 91.179)",
+            "bands": [{
+              "stratum": "VFR (> 3,000' AGL – 17,999' MSL)",
+              "eastbound": "Odd + 500' (3,500' – 17,500')",
+              "westbound": "Even + 500' (4,500' – 16,500')"
+            }]
+          },
+          "outline_geojson": "{\\"type\\":\\"FeatureCollection\\",\\"features\\":[]}"
+        }]
+        """
+        let decodedFir = try JSONDecoder().decode([InspectedAirspace].self, from: Data(firJson.utf8))
+        #expect(decodedFir.first?.cruiseTable?.bands.count == 1)
     }
 }

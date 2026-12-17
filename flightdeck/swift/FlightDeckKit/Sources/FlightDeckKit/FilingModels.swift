@@ -1132,6 +1132,96 @@ public enum PilotProfileEditorAction: Encodable, Sendable {
     }
 }
 
+public struct IcaoCodeDoc: Codable, Sendable, Equatable, Identifiable {
+    public var code: String
+    public var title: String
+    public var detail: String
+    public var reference: String
+    public var common: Bool
+
+    public var id: String { code }
+
+    public init(code: String, title: String, detail: String, reference: String, common: Bool) {
+        self.code = code
+        self.title = title
+        self.detail = detail
+        self.reference = reference
+        self.common = common
+    }
+}
+
+public struct IcaoCodeCatalog: Codable, Sendable, Equatable {
+    public var wakeTurbulence: [IcaoCodeDoc]
+    public var comNav: [IcaoCodeDoc]
+    public var transponder: [IcaoCodeDoc]
+    public var adsb1090: [IcaoCodeDoc]
+    public var adsbUat: [IcaoCodeDoc]
+    public var adsbVdl4: [IcaoCodeDoc]
+    public var adsc: [IcaoCodeDoc]
+    public var surveillanceNil: IcaoCodeDoc
+    public var fieldGuides: [IcaoCodeDoc]
+
+    public init(
+        wakeTurbulence: [IcaoCodeDoc],
+        comNav: [IcaoCodeDoc],
+        transponder: [IcaoCodeDoc],
+        adsb1090: [IcaoCodeDoc],
+        adsbUat: [IcaoCodeDoc],
+        adsbVdl4: [IcaoCodeDoc],
+        adsc: [IcaoCodeDoc],
+        surveillanceNil: IcaoCodeDoc,
+        fieldGuides: [IcaoCodeDoc]
+    ) {
+        self.wakeTurbulence = wakeTurbulence
+        self.comNav = comNav
+        self.transponder = transponder
+        self.adsb1090 = adsb1090
+        self.adsbUat = adsbUat
+        self.adsbVdl4 = adsbVdl4
+        self.adsc = adsc
+        self.surveillanceNil = surveillanceNil
+        self.fieldGuides = fieldGuides
+    }
+
+    public static let empty = IcaoCodeCatalog(
+        wakeTurbulence: [],
+        comNav: [],
+        transponder: [],
+        adsb1090: [],
+        adsbUat: [],
+        adsbVdl4: [],
+        adsc: [],
+        surveillanceNil: IcaoCodeDoc(
+            code: "N",
+            title: "NIL",
+            detail: "",
+            reference: "",
+            common: true
+        ),
+        fieldGuides: []
+    )
+
+    public func wakeDoc(for category: WakeTurbulenceCategory) -> IcaoCodeDoc? {
+        wakeTurbulence.first { $0.code == category.rawValue }
+    }
+
+    public func comNavDoc(for code: ComNavCode) -> IcaoCodeDoc? {
+        comNav.first { $0.code == code.rawValue }
+    }
+
+    public func transponderDoc(for code: TransponderCode) -> IcaoCodeDoc? {
+        transponder.first { $0.code == code.rawValue }
+    }
+
+    public func adsb1090Doc(for code: Adsb1090Code) -> IcaoCodeDoc? {
+        adsb1090.first { $0.code == code.rawValue }
+    }
+
+    public func adsbUatDoc(for code: AdsbUatCode) -> IcaoCodeDoc? {
+        adsbUat.first { $0.code == code.rawValue }
+    }
+}
+
 public struct VehicleEditorState: Codable, Sendable, Equatable {
     public var vehicle: UserVehicle
     public var requiresTypDescription: Bool

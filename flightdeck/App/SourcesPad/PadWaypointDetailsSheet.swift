@@ -74,12 +74,12 @@ struct PadWaypointDetailsSheet: View {
         Group {
             if embeddedInParentStack {
                 detailsScrollContent
-                    .navigationTitle("\(point.identifier) Details")
+                    .navigationTitle(point.identifier)
                     .navigationBarTitleDisplayMode(.inline)
             } else {
                 NavigationStack {
                     detailsScrollContent
-                        .navigationTitle("\(point.identifier) Details")
+                        .navigationTitle(point.identifier)
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) {

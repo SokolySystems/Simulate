@@ -71,6 +71,39 @@ struct FplFilingTests {
         #expect(vState.encoded10bPreview == "CU1")
     }
 
+    @Test("ICAO vehicle code catalog covers all enum codes with non-empty docs")
+    func vehicleCodeCatalogCoversAllCodes() throws {
+        let catalog = try FplBridge.vehicleCodeCatalog()
+        #expect(catalog.wakeTurbulence.count == WakeTurbulenceCategory.allCases.count)
+        #expect(catalog.comNav.count == ComNavCode.allCases.count)
+        #expect(catalog.transponder.count == TransponderCode.allCases.count)
+        #expect(catalog.adsb1090.count == Adsb1090Code.allCases.count)
+        #expect(catalog.adsbUat.count == AdsbUatCode.allCases.count)
+
+        for w in WakeTurbulenceCategory.allCases {
+            let doc = try #require(catalog.wakeDoc(for: w))
+            #expect(!doc.title.isEmpty && !doc.detail.isEmpty)
+        }
+        for c in ComNavCode.allCases {
+            let doc = try #require(catalog.comNavDoc(for: c))
+            #expect(!doc.title.isEmpty && !doc.detail.isEmpty)
+        }
+        for t in TransponderCode.allCases {
+            let doc = try #require(catalog.transponderDoc(for: t))
+            #expect(!doc.title.isEmpty && !doc.detail.isEmpty)
+        }
+        for b in Adsb1090Code.allCases {
+            let doc = try #require(catalog.adsb1090Doc(for: b))
+            #expect(!doc.title.isEmpty && !doc.detail.isEmpty)
+        }
+        for u in AdsbUatCode.allCases {
+            let doc = try #require(catalog.adsbUatDoc(for: u))
+            #expect(!doc.title.isEmpty && !doc.detail.isEmpty)
+        }
+        #expect(catalog.surveillanceNil.code == "N")
+        #expect(!catalog.fieldGuides.isEmpty)
+    }
+
     @Test("FlightPlanForm, lifecycle transition C-18 lock, per-user store & F-03 removal guard")
     func planFormLifecycleAndStore() throws {
         let dir = try makeTempStoreDir()

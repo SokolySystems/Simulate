@@ -243,3 +243,47 @@ fn headless_viewmodels_drive_all_editors_and_forms() {
             .enabled
     );
 }
+
+#[test]
+fn vehicle_editor_preserves_bundeswehr_tail_and_sanitizes_appearance() {
+    let uid = UserId::new("u-bw").unwrap();
+    let v = UserVehicle {
+        id: VehicleId::new("v-bw").unwrap(),
+        owner_user_id: uid.clone(),
+        display_name: "Tornado".to_owned(),
+        is_default: false,
+        identity: VehicleIdentity {
+            registration: "N172SP".to_owned(),
+            default_callsign: None,
+            aircraft_type: AircraftTypeDesignator::Icao("TOR".to_owned()),
+            wake_turbulence: WakeTurbulenceCategory::Medium,
+            icao24_hex: None,
+            home_base: None,
+        },
+        avionics: AvionicsEquipment::default(),
+        field18_defaults: Field18Defaults::default(),
+        sar: SurvivalAndAppearance::default(),
+        performance: VehiclePerformance::default(),
+    };
+    let vm = VehicleEditorState::new(v)
+        .reduce(VehicleEditorAction::SetRegistration {
+            value: " 30+45 ".to_owned(),
+        })
+        .reduce(VehicleEditorAction::SetColorAndMarkings {
+            value: "white：blue 中文!".to_owned(),
+        });
+    assert_eq!(vm.vehicle.identity.registration, "30+45");
+    assert_eq!(vm.vehicle.sar.color_and_markings, "WHITE:BLUE");
+    assert!(vm.can_save);
+    assert!(vm.vehicle.validate(true).is_empty());
+    let mut pilot = PilotProfile::new(uid.clone());
+    pilot.contact = PilotContact {
+        full_name: "Max".to_owned(),
+        phone: "555".to_owned(),
+        home_base: "ETSL".to_owned(),
+        home_base_phone: None,
+    };
+    let plan =
+        FlightPlanRecord::new_draft(PlanId::new("bw-p1").unwrap(), uid, &vm.vehicle, &pilot, T0);
+    assert_eq!(plan.plan.aircraft_id.item7_code(), "3045");
+}

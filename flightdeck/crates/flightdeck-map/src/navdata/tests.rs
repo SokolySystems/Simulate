@@ -1,6 +1,6 @@
 use super::*;
 use crate::navdata::simwpt::{NavPointKind, NavPointRecord};
-use crate::navdata::symbology::is_legacy_vot_record;
+use crate::navdata::symbology::{is_legacy_vot_record, select_viewport_features};
 
 fn sample_record(
     ident: &str,

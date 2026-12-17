@@ -3,7 +3,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::ValidationIssue;
-use crate::icao::{CruisingLevel, CruisingSpeed, Field18, FlightRules, normalize_alnum};
+use crate::icao::{
+    CruisingLevel, CruisingSpeed, Field18, FlightRules, normalize_alnum,
+    normalize_color_and_markings, normalize_registration_display,
+};
 use crate::vehicle::{
     Adsb1090Code, AdsbUatCode, AdsbVdl4Code, AircraftTypeDesignator, ComNavCode, Dinghies,
     EquipmentToggle, TransponderCode, UserVehicle, WakeTurbulenceCategory,
@@ -226,7 +229,7 @@ fn apply_identity_action(vehicle: &mut UserVehicle, action: VehicleEditorAction)
     match action {
         VehicleEditorAction::SetDisplayName { value } => vehicle.display_name = value,
         VehicleEditorAction::SetRegistration { value } => {
-            vehicle.identity.registration = normalize_alnum(&value, 7);
+            vehicle.identity.registration = normalize_registration_display(&value, 10);
         }
         VehicleEditorAction::SetDefaultCallsign { value } => {
             let norm = normalize_alnum(&value, 7);
@@ -284,7 +287,7 @@ fn apply_equipment_or_sar_action(vehicle: &mut UserVehicle, action: VehicleEdito
             vehicle.avionics.surveillance.adsc_atn_g1 = state
         }
         VehicleEditorAction::SetColorAndMarkings { value } => {
-            vehicle.sar.color_and_markings = value
+            vehicle.sar.color_and_markings = normalize_color_and_markings(&value, 40);
         }
         VehicleEditorAction::SetEmergencyRadios { vhf, uhf, elba } => {
             vehicle.sar.emergency_radios.vhf = vhf;

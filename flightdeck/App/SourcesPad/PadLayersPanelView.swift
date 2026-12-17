@@ -817,9 +817,21 @@ private struct PadLayersPanelCard: View {
     }
 
     private var airspaceSubmenu: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let resolvedAir = FlightDeckAeroStyleLayers.resolveStyleConfig(
+            preset: layers.resolvedStylePreset(briefingReportActive: false),
+            overrides: layers.styleOverrides
+        ).airspace
+        return VStack(alignment: .leading, spacing: 10) {
             detailToggleRow(title: "3D NASR Airspace Volumes", subtitle: "Extruded shelves, floors & ceilings", isOn: $layers.airspace3D)
             detailToggleRow(title: "Dynamic Altitude Cap", subtitle: "Hide controlled floors > +\(layers.airspaceAltitudeCapAboveFt) ft above ownship", isOn: $layers.airspaceAltitudeCapEnabled)
+            detailToggleRow(
+                title: "Class B/C/D Altitude Labels",
+                subtitle: "VFR charts show B/C fraction & D corner boxes; IFR hides by default",
+                isOn: Binding(
+                    get: { layers.styleOverrides.showControlledAirspaceLabels ?? resolvedAir.showControlledAltitudeLabels },
+                    set: { layers.styleOverrides.showControlledAirspaceLabels = $0 }
+                )
+            )
             Picker("Policy", selection: $layers.airspacePolicy) {
                 ForEach(AirspacePortrayalPolicy.allCases) { pol in
                     Text(pol.rawValue).tag(pol)
@@ -867,7 +879,11 @@ private struct PadLayersPanelCard: View {
     }
 
     private var aeronauticalSubmenu: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let resolvedCfg = FlightDeckAeroStyleLayers.resolveStyleConfig(
+            preset: layers.resolvedStylePreset(briefingReportActive: false),
+            overrides: layers.styleOverrides
+        )
+        return VStack(alignment: .leading, spacing: 10) {
             detailToggleRow(title: "Aeronautical Points", subtitle: "Airports · NAVAIDs · Fixes", isOn: $layers.aeroNavOverlay)
             if layers.aeroNavOverlay {
                 detailToggleRow(title: "Airport Vector Icons", subtitle: "Towered / Non-Twr runway axis", isOn: $layers.showAirportSymbols)
@@ -885,6 +901,67 @@ private struct PadLayersPanelCard: View {
                     }
                 }
                 .pickerStyle(.segmented)
+
+                Divider().overlay(Color.white.opacity(0.10))
+                Text("CHART PRESET & OVERRIDES")
+                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(PadTheme.label)
+                Picker("Chart Style Preset", selection: $layers.stylePresetOverride) {
+                    Text("Auto").tag(Optional<MapStylePreset>.none)
+                    ForEach(MapStylePreset.allCases, id: \.self) { preset in
+                        Text(preset.shortLabel).tag(Optional(preset))
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Picker("Min Runway", selection: Binding<Int>(
+                    get: {
+                        if let ov = layers.styleOverrides.minAirportRunwayFt {
+                            return Int(ov)
+                        }
+                        return -1
+                    },
+                    set: { val in
+                        layers.styleOverrides.minAirportRunwayFt = (val < 0) ? nil : UInt32(val)
+                    }
+                )) {
+                    Text("Auto").tag(-1)
+                    Text("All").tag(0)
+                    Text("3k'").tag(3_000)
+                    Text("5k'").tag(5_000)
+                }
+                .pickerStyle(.segmented)
+
+                detailToggleRow(
+                    title: "VFR Waypoints & Checkpoints",
+                    subtitle: "Hidden on IFR Low/High presets by default",
+                    isOn: Binding(
+                        get: { layers.styleOverrides.showVfrWaypoints ?? resolvedCfg.navdata.showVfrWaypoints },
+                        set: { layers.styleOverrides.showVfrWaypoints = $0 }
+                    )
+                )
+                detailToggleRow(
+                    title: "Hide Private Strips & Heliports",
+                    subtitle: "Enabled on IFR Low/High presets by default",
+                    isOn: Binding(
+                        get: { layers.styleOverrides.hidePrivateAndHeliports ?? resolvedCfg.navdata.hidePrivateAndHeliports },
+                        set: { layers.styleOverrides.hidePrivateAndHeliports = $0 }
+                    )
+                )
+                if layers.stylePresetOverride != nil || !layers.styleOverrides.isEmpty {
+                    Button {
+                        layers.stylePresetOverride = nil
+                        layers.styleOverrides = MapStyleOverridesModel()
+                    } label: {
+                        Label("Reset to Preset Defaults", systemImage: "arrow.counterclockwise")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(PadTheme.accent)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                            .padGlassGroupedSurface(cornerRadius: 9)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             Divider().overlay(Color.white.opacity(0.10))
             detailToggleRow(

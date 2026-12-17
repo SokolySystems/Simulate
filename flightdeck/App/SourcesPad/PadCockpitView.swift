@@ -37,6 +37,7 @@ struct PadCockpitView: View {
     @State private var routeLegDragHud: RouteLegDragHudState?
     @State private var isMapSearchExpanded: Bool = false
     @State private var inspectedAirspace: InspectedAirspace?
+    @State private var selectedHoldAirspaceId: String?
     @State private var highlightedAirspaceOutlineGeoJson: String?
     @State private var keepAirspaceHighlightOnDismiss: Bool = false
     @State private var lastViewportSize: CGSize = CGSize(width: 1194, height: 834)
@@ -49,6 +50,7 @@ struct PadCockpitView: View {
     @State private var isBriefingAssistantOpen = false
     @State private var isBriefingStopDetailOpen = false
     @State private var isAccountSheetPresented = false
+    @State private var liveMapOrientation = PadLiveMapOrientation()
 
     /// Conformal HUD is strictly a 1st-person cockpit (`SVS -> FPV`) boresight instrument;
     /// exiting `SVS` or switching to `Chase` never leaves HUD symbology over the map.
@@ -166,15 +168,13 @@ struct PadCockpitView: View {
                         northLocked: $northLocked,
                         layers: $layers,
                         orbit: $orbit,
+                        liveOrientation: liveMapOrientation,
                         showHudOverlay: $showHudOverlay,
                         effectiveZoom: $effectiveZoom,
                         isSvsGlanceHudActive: $isSvsGlanceHudActive,
                         onCanvasInteraction: {
                             if inspectedHotspot != nil {
                                 inspectedHotspot = nil
-                            }
-                            if mapHoldSelection != nil {
-                                mapHoldSelection = nil
                             }
                             if legInsertSelection != nil {
                                 legInsertSelection = nil
@@ -185,8 +185,39 @@ struct PadCockpitView: View {
                                     isMapSearchExpanded = false
                                 }
                             }
-                            if highlightedAirspaceOutlineGeoJson != nil && inspectedAirspace == nil {
+                            if isLayersPanelExpanded {
+                                withAnimation(.easeOut(duration: 0.16)) {
+                                    isLayersPanelExpanded = false
+                                    layersSubmenu = nil
+                                }
+                            }
+                        },
+                        onTapBlankMap: {
+                            if inspectedHotspot != nil {
+                                inspectedHotspot = nil
+                            }
+                            if mapHoldSelection != nil {
+                                mapHoldSelection = nil
+                            }
+                            if legInsertSelection != nil {
+                                legInsertSelection = nil
+                                pinnedLegDropPreview = nil
+                            }
+                            if inspectedAirspace != nil {
+                                inspectedAirspace = nil
+                            }
+                            if inspectedWaypoint != nil {
+                                inspectedWaypoint = nil
+                            }
+                            selectedHoldAirspaceId = nil
+                            keepAirspaceHighlightOnDismiss = false
+                            if highlightedAirspaceOutlineGeoJson != nil {
                                 highlightedAirspaceOutlineGeoJson = nil
+                            }
+                            if isMapSearchExpanded {
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.88)) {
+                                    isMapSearchExpanded = false
+                                }
                             }
                             if isLayersPanelExpanded {
                                 withAnimation(.easeOut(duration: 0.16)) {
@@ -279,6 +310,10 @@ struct PadCockpitView: View {
                         inspectedAirspaceOutlineGeoJson: highlightedAirspaceOutlineGeoJson,
                         onTapNavPoint: { pt in
                             inspectedHotspot = nil
+                            inspectedAirspace = nil
+                            selectedHoldAirspaceId = nil
+                            keepAirspaceHighlightOnDismiss = false
+                            highlightedAirspaceOutlineGeoJson = nil
                             mapHoldSelection = nil
                             legInsertSelection = nil
                             pinnedLegDropPreview = nil
@@ -289,6 +324,10 @@ struct PadCockpitView: View {
                             }
                         },
                         onTapHotspot: { icao, label, csText in
+                            inspectedAirspace = nil
+                            selectedHoldAirspaceId = nil
+                            keepAirspaceHighlightOnDismiss = false
+                            highlightedAirspaceOutlineGeoJson = nil
                             mapHoldSelection = nil
                             legInsertSelection = nil
                             pinnedLegDropPreview = nil
@@ -299,6 +338,10 @@ struct PadCockpitView: View {
                             }
                         },
                         onTapBriefingAirport: { airport in
+                            inspectedAirspace = nil
+                            selectedHoldAirspaceId = nil
+                            keepAirspaceHighlightOnDismiss = false
+                            highlightedAirspaceOutlineGeoJson = nil
                             openBriefingPanel(airport: airport)
                             // Select the badge's worst item: highlights it and animates the view
                             // there (SVS: turns the look; map: flies on the ground).
@@ -322,12 +365,23 @@ struct PadCockpitView: View {
                             onDismiss: {
                                 withAnimation(.easeOut(duration: 0.14)) {
                                     mapHoldSelection = nil
+                                    selectedHoldAirspaceId = nil
+                                    if inspectedAirspace == nil && !keepAirspaceHighlightOnDismiss {
+                                        highlightedAirspaceOutlineGeoJson = nil
+                                    }
                                 }
                             },
                             onInspectDetails: { pt in
                                 inspectedWaypoint = pt
                             },
+                            selectedAirspaceId: selectedHoldAirspaceId,
+                            onSelectAirspace: { air in
+                                selectedHoldAirspaceId = air?.id
+                                keepAirspaceHighlightOnDismiss = false
+                                highlightedAirspaceOutlineGeoJson = air?.outlineGeoJson
+                            },
                             onInspectAirspace: { air in
+                                selectedHoldAirspaceId = air.id
                                 keepAirspaceHighlightOnDismiss = false
                                 highlightedAirspaceOutlineGeoJson = air.outlineGeoJson
                                 mapHoldSelection = nil
@@ -520,6 +574,7 @@ struct PadCockpitView: View {
                 preferredFollowOrientation: $preferredFollowOrientation,
                 northLocked: $northLocked,
                 orbit: $orbit,
+                liveOrientation: liveMapOrientation,
                 showHudOverlay: $showHudOverlay,
                 layers: layers,
                 effectiveZoom: effectiveZoom
@@ -843,6 +898,19 @@ struct PadCockpitView: View {
         .sheet(isPresented: $isFplSheetPresented, onDismiss: {
             fplInitialTab = .route
         }, content: fplSheetContent)
+        .onChange(of: mapHoldSelection?.id) { oldId, newId in
+            guard oldId != newId else { return }
+            if newId == nil {
+                selectedHoldAirspaceId = nil
+                if inspectedAirspace == nil && !keepAirspaceHighlightOnDismiss {
+                    highlightedAirspaceOutlineGeoJson = nil
+                }
+            } else {
+                selectedHoldAirspaceId = nil
+                keepAirspaceHighlightOnDismiss = false
+                highlightedAirspaceOutlineGeoJson = nil
+            }
+        }
         .sheet(item: $inspectedAirspace, onDismiss: handleInspectedAirspaceDismiss, content: inspectedAirspaceSheetContent)
         .sheet(item: $inspectedWaypoint) { wpPoint in
             PadWaypointDetailsSheet(
@@ -959,9 +1027,8 @@ struct PadCockpitView: View {
                 )
             }
         )
-        .presentationDetents([.medium, .large])
+        .padInteractiveFplSheetPresentation()
         .pageSheetSizingIfAvailable()
-        .presentationDragIndicator(.visible)
     }
 
     private func focusSearchNavigationPoint(_ pt: NavigationPoint) {

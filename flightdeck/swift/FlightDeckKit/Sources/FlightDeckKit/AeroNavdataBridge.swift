@@ -9,17 +9,28 @@ public enum AeroChartStyleCode: UInt8, Sendable {
     case ifrHigh = 3
 }
 
-/// Primary view style preset controlling airport symbology weights, opacities, and zoom cutoffs.
+/// Primary view style preset controlling airport, airspace, and navdata portrayal rules.
 public enum MapStylePreset: UInt8, Codable, CaseIterable, Sendable {
     case vfr = 0
-    case ifr = 1
-    case briefing = 2
+    case ifrLow = 1
+    case ifrHigh = 2
+    case briefing = 3
 
     public var jsonKey: String {
         switch self {
         case .vfr: "vfr"
-        case .ifr: "ifr"
+        case .ifrLow: "ifr_low"
+        case .ifrHigh: "ifr_high"
         case .briefing: "briefing"
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .vfr: "VFR"
+        case .ifrLow: "IFR L"
+        case .ifrHigh: "IFR H"
+        case .briefing: "Brief"
         }
     }
 }
@@ -31,6 +42,10 @@ public struct MapStyleOverridesModel: Codable, Equatable, Sendable {
     public var casingWidthScale: Double?
     public var casingOpacity: Double?
     public var showDetailArpCircle: Bool?
+    public var showControlledAirspaceLabels: Bool?
+    public var minAirportRunwayFt: UInt32?
+    public var showVfrWaypoints: Bool?
+    public var hidePrivateAndHeliports: Bool?
 
     enum CodingKeys: String, CodingKey {
         case crossoverZoomOffset = "crossover_zoom_offset"
@@ -38,6 +53,10 @@ public struct MapStyleOverridesModel: Codable, Equatable, Sendable {
         case casingWidthScale = "casing_width_scale"
         case casingOpacity = "casing_opacity"
         case showDetailArpCircle = "show_detail_arp_circle"
+        case showControlledAirspaceLabels = "show_controlled_airspace_labels"
+        case minAirportRunwayFt = "min_airport_runway_ft"
+        case showVfrWaypoints = "show_vfr_waypoints"
+        case hidePrivateAndHeliports = "hide_private_and_heliports"
     }
 
     public init(
@@ -45,14 +64,81 @@ public struct MapStyleOverridesModel: Codable, Equatable, Sendable {
         detailZoomOffset: Double? = nil,
         casingWidthScale: Double? = nil,
         casingOpacity: Double? = nil,
-        showDetailArpCircle: Bool? = nil
+        showDetailArpCircle: Bool? = nil,
+        showControlledAirspaceLabels: Bool? = nil,
+        minAirportRunwayFt: UInt32? = nil,
+        showVfrWaypoints: Bool? = nil,
+        hidePrivateAndHeliports: Bool? = nil
     ) {
         self.crossoverZoomOffset = crossoverZoomOffset
         self.detailZoomOffset = detailZoomOffset
         self.casingWidthScale = casingWidthScale
         self.casingOpacity = casingOpacity
         self.showDetailArpCircle = showDetailArpCircle
+        self.showControlledAirspaceLabels = showControlledAirspaceLabels
+        self.minAirportRunwayFt = minAirportRunwayFt
+        self.showVfrWaypoints = showVfrWaypoints
+        self.hidePrivateAndHeliports = hidePrivateAndHeliports
     }
+
+    public var isEmpty: Bool {
+        crossoverZoomOffset == nil
+            && detailZoomOffset == nil
+            && casingWidthScale == nil
+            && casingOpacity == nil
+            && showDetailArpCircle == nil
+            && showControlledAirspaceLabels == nil
+            && minAirportRunwayFt == nil
+            && showVfrWaypoints == nil
+            && hidePrivateAndHeliports == nil
+    }
+}
+
+/// Airspace portrayal & altitude callout rules resolved from Rust.
+public struct AirspaceSymbologyStyleModel: Codable, Equatable, Sendable {
+    public let showControlledAltitudeLabels: Bool
+    public let ifrDeemphasis: Bool
+    public let highAltitudeSuaOnly: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case showControlledAltitudeLabels = "show_controlled_altitude_labels"
+        case ifrDeemphasis = "ifr_deemphasis"
+        case highAltitudeSuaOnly = "high_altitude_sua_only"
+    }
+
+    public static let vfrFallback = AirspaceSymbologyStyleModel(
+        showControlledAltitudeLabels: true,
+        ifrDeemphasis: false,
+        highAltitudeSuaOnly: false
+    )
+}
+
+/// Aeronautical feature admission & airway defaults resolved from Rust.
+public struct NavdataFilterStyleModel: Codable, Equatable, Sendable {
+    public let minAirportRunwayFt: UInt32
+    public let hardSurfaceAirportsOnly: Bool
+    public let hidePrivateAndHeliports: Bool
+    public let showVfrWaypoints: Bool
+    public let defaultAirwaysLow: Bool
+    public let defaultAirwaysHigh: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case minAirportRunwayFt = "min_airport_runway_ft"
+        case hardSurfaceAirportsOnly = "hard_surface_airports_only"
+        case hidePrivateAndHeliports = "hide_private_and_heliports"
+        case showVfrWaypoints = "show_vfr_waypoints"
+        case defaultAirwaysLow = "default_airways_low"
+        case defaultAirwaysHigh = "default_airways_high"
+    }
+
+    public static let vfrFallback = NavdataFilterStyleModel(
+        minAirportRunwayFt: 0,
+        hardSurfaceAirportsOnly: false,
+        hidePrivateAndHeliports: false,
+        showVfrWaypoints: true,
+        defaultAirwaysLow: false,
+        defaultAirwaysHigh: false
+    )
 }
 
 /// Resolved airport symbology stroke widths, opacities, and zoom thresholds exported by Rust.
@@ -117,6 +203,8 @@ public struct AirportSymbologyStyleModel: Codable, Equatable, Sendable {
 public struct ResolvedMapStyleConfigModel: Codable, Equatable, Sendable {
     public let preset: String
     public let airport: AirportSymbologyStyleModel
+    public let airspace: AirspaceSymbologyStyleModel
+    public let navdata: NavdataFilterStyleModel
 }
 
 /// Cross-screen constant-visual-angle symbology hierarchy computed in Rust (`flightdeck_map::navdata::scale`).
@@ -295,7 +383,12 @@ public enum FlightDeckAeroStyleLayers {
                 return decoded
             }
         }
-        return ResolvedMapStyleConfigModel(preset: preset.jsonKey, airport: .vfrFallback)
+        return ResolvedMapStyleConfigModel(
+            preset: preset.jsonKey,
+            airport: .vfrFallback,
+            airspace: .vfrFallback,
+            navdata: .vfrFallback
+        )
     }
 
     /// Returns physical rotating airport beacon star & `BCN` label layers (`minzoom >= 10.5`).

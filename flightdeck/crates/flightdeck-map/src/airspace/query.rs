@@ -1,7 +1,8 @@
 //! Offline `PMTiles` v3 point-in-polygon inspector and catalog search for FAA NASR airspaces.
 
-mod geom;
-mod types;
+pub(in crate::airspace) mod geom;
+mod merge;
+pub(in crate::airspace) mod types;
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -12,13 +13,17 @@ use flightbag_core::{AirspacePolygon, AltitudeDatum, CommIndex};
 use flightdeck_link::error::FlightDeckError;
 
 use geom::{
-    DirEntry, METRES_PER_NM, binary_search_dir, datum_tag, format_alt_summary, great_circle_m,
-    lon_lat_to_tile, maybe_gunzip, parse_directory, point_in_polygons, polygons_centroid,
-    polygons_to_geojson, read_slice_at, zxy_to_tile_id,
+    DirEntry, METRES_PER_NM, OutlineGeoJsonProps, binary_search_dir, datum_tag, format_alt_summary,
+    great_circle_m, lon_lat_to_tile, maybe_gunzip, parse_directory, point_in_polygons,
+    polygons_centroid, polygons_to_outline_geojson, read_slice_at, zxy_to_tile_id,
 };
-use types::{build_hit_from_feature, resolve_freqs};
+use merge::{enrich_operational_notes, merge_point_hits};
+use types::{is_background_class_e, resolve_freqs};
 
-pub use types::{CommFrequencyJson, InspectedAirspaceHit, comm_records_to_json};
+pub use types::{
+    CommFrequencyJson, CruiseTableBandJson, CruiseTableJson, InspectedAirspaceHit,
+    comm_records_to_json,
+};
 
 use super::pmtiles::{
     DecodedAirspaceFeature, PmTilesHeader, decode_mvt_airspace_features, parse_pmtiles_header,
@@ -41,6 +46,7 @@ struct CatalogEntry {
     agency: String,
     hours: String,
     freqs_raw: String,
+    notes_raw: String,
     is_enroute_blanket: bool,
     center_lat: f64,
     center_lon: f64,
@@ -102,26 +108,22 @@ impl AirspacePmTilesIndex {
         if !lat_deg.is_finite() || !lon_deg.is_finite() {
             return Vec::new();
         }
-        let target_z = self.header.max_zoom.clamp(self.header.min_zoom, 8);
+        let target_z = self.header.max_zoom.min(8).max(self.header.min_zoom);
         let features = self.load_covering_tile(target_z, lat_deg, lon_deg);
-        let mut dedup: BTreeMap<(String, i32, i32), &DecodedAirspaceFeature> = BTreeMap::new();
-        for feat in &features {
-            if point_in_polygons(&feat.volume.polygons, lat_deg, lon_deg) {
-                let k = (
-                    feat.raw_airspace_key.clone(),
-                    feat.volume.lower.value_ft,
-                    feat.volume.upper.value_ft,
-                );
-                dedup.entry(k).or_insert(feat);
+        let containing: Vec<&DecodedAirspaceFeature> = features
+            .iter()
+            .filter(|feat| point_in_polygons(&feat.volume.polygons, lat_deg, lon_deg))
+            .collect();
+        let mut hits = merge_point_hits(&containing, (lat_deg, lon_deg), comms);
+        for extra in super::fir_adiz::query_fir_uir_adiz(lat_deg, lon_deg, comms) {
+            if !hits.iter().any(|h| h.airspace_key == extra.airspace_key) {
+                hits.push(extra);
             }
         }
-        let mut hits: Vec<InspectedAirspaceHit> = dedup
-            .into_values()
-            .map(|feat| build_hit_from_feature(feat, Some((lat_deg, lon_deg)), comms))
-            .collect();
         hits.sort_by(|a, b| {
             a.is_enroute_blanket
                 .cmp(&b.is_enroute_blanket)
+                .then_with(|| point_display_tier(a).cmp(&point_display_tier(b)))
                 .then_with(|| a.lower_ft.cmp(&b.lower_ft))
                 .then_with(|| a.upper_ft.cmp(&b.upper_ft))
                 .then_with(|| a.name.cmp(&b.name))
@@ -149,10 +151,19 @@ impl AirspacePmTilesIndex {
 
         let mut ranked = rank_catalog_matches(catalog, &query, near);
         ranked.truncate(limit);
-        ranked
+        let mut out: Vec<InspectedAirspaceHit> = ranked
             .into_iter()
             .map(|(_, _, entry)| self.hit_from_catalog_entry(entry, comms))
-            .collect()
+            .collect();
+        for extra in super::fir_adiz::search_fir_uir_adiz(&query, near, comms, limit) {
+            if !out.iter().any(|h| h.airspace_key == extra.airspace_key) {
+                out.push(extra);
+            }
+        }
+        if out.len() > limit {
+            out.truncate(limit);
+        }
+        out
     }
 
     fn hit_from_catalog_entry(
@@ -162,8 +173,11 @@ impl AirspacePmTilesIndex {
     ) -> InspectedAirspaceHit {
         let outline = self.lookup_outline_geojson(
             &entry.airspace_key,
+            &entry.class_code,
             entry.lower_ft,
             entry.upper_ft,
+            entry.lower_datum,
+            entry.upper_datum,
             entry.tile_z,
             entry.tile_x,
             entry.tile_y,
@@ -176,6 +190,24 @@ impl AirspacePmTilesIndex {
             entry.center_lon,
             entry.lower_ft,
             entry.upper_ft,
+            comms,
+        );
+        let mut hours = entry.hours;
+        let mut remarks = String::new();
+        let mvt_notes: Vec<String> = entry
+            .notes_raw
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect();
+        enrich_operational_notes(
+            &entry.class_code,
+            &entry.ident,
+            &mut hours,
+            None,
+            &mvt_notes,
+            &mut remarks,
             comms,
         );
         InspectedAirspaceHit {
@@ -195,11 +227,13 @@ impl AirspacePmTilesIndex {
                 entry.upper_datum,
             ),
             agency: entry.agency,
-            hours: entry.hours,
+            hours,
             is_enroute_blanket: entry.is_enroute_blanket,
             center_lat: entry.center_lat,
             center_lon: entry.center_lon,
             frequencies: freqs,
+            remarks,
+            cruise_table: None,
             outline_geojson: outline,
         }
     }
@@ -229,7 +263,9 @@ impl AirspacePmTilesIndex {
         if self.catalog.is_some() {
             return;
         }
-        let scan_z = 4_u8.clamp(self.header.min_zoom, self.header.max_zoom);
+        let scan_z = 4_u8
+            .max(self.header.min_zoom)
+            .min(self.header.max_zoom.max(self.header.min_zoom));
         let grid_n = 1_u32 << scan_z;
         let mut map: BTreeMap<(String, i32, i32), CatalogEntry> = BTreeMap::new();
         for tx in 0..grid_n {
@@ -259,7 +295,9 @@ impl AirspacePmTilesIndex {
                         agency: feat.volume.controlling_agency.clone().unwrap_or_default(),
                         hours: feat.volume.hours_of_use.clone().unwrap_or_default(),
                         freqs_raw: feat.freqs_raw,
-                        is_enroute_blanket: feat.is_enroute_blanket,
+                        notes_raw: feat.notes,
+                        is_enroute_blanket: feat.is_enroute_blanket
+                            || is_background_class_e(feat.volume.classification),
                         center_lat: clat,
                         center_lon: clon,
                         tile_z: scan_z,
@@ -272,11 +310,15 @@ impl AirspacePmTilesIndex {
         self.catalog = Some(map.into_values().collect());
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn lookup_outline_geojson(
         &mut self,
         raw_key: &str,
+        class_code: &str,
         lower_ft: i32,
         upper_ft: i32,
+        lower_datum: AltitudeDatum,
+        upper_datum: AltitudeDatum,
         z: u8,
         x: u32,
         y: u32,
@@ -296,7 +338,16 @@ impl AirspacePmTilesIndex {
         if matching.is_empty() {
             return String::new();
         }
-        polygons_to_geojson(&matching)
+        polygons_to_outline_geojson(
+            &matching,
+            OutlineGeoJsonProps {
+                class_code,
+                lower_ft,
+                upper_ft,
+                lower_datum,
+                upper_datum,
+            },
+        )
     }
 
     fn read_tile(
@@ -379,6 +430,14 @@ fn rank_catalog_matches(
             .then_with(|| a.2.lower_ft.cmp(&b.2.lower_ft))
     });
     ranked
+}
+
+fn point_display_tier(hit: &InspectedAirspaceHit) -> u8 {
+    match hit.class_code.as_str() {
+        "FIR" => 1,
+        "UIR" => 2,
+        _ => 0,
+    }
 }
 
 #[cfg(test)]

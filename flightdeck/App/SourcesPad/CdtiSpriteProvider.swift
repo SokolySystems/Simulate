@@ -39,6 +39,11 @@ enum CdtiSpriteProvider {
                 maplibre_visionos_register_image_provider(mapPtr, ns, gen, airportSurfaceBadgeCallback, nil)
             }
         }
+        _ = "airspace_tag".withCString { ns in
+            "v1".withCString { gen in
+                maplibre_visionos_register_image_provider(mapPtr, ns, gen, airspaceTagCallback, nil)
+            }
+        }
     }
 
     static func colorRgb(for threat: String) -> (CGFloat, CGFloat, CGFloat) {
@@ -611,6 +616,197 @@ private let aeroTagCallback: MaplibreVisionOSImageCallback = { _, idPtr, rawRati
     CTLineDraw(strokeLine, ctx)
     ctx.textPosition = CGPoint(x: x, y: baselineY)
     CTLineDraw(line, ctx)
+
+    return CdtiSpriteProvider.exportStraightRgba(
+        from: ctx,
+        width: w,
+        height: h,
+        scale: scale,
+        anchor: nil,
+        into: outPtr
+    )
+}
+
+/// Renders `"airspace_tag:<class>|<theme>|<top>|<bottom>"` FAA IAC 2 controlled airspace
+/// altitude callout sprites offline (`B`/`C` single unbroken horizontal fraction bar;
+/// `D` 4-corner dashed square bracket box).
+private let airspaceTagCallback: MaplibreVisionOSImageCallback = { _, idPtr, rawRatio, outPtr in
+    guard let idPtr, let outPtr else { return MAPLIBRE_VISIONOS_IMAGE_FAILED }
+    let raw = String(cString: idPtr)
+    let parts = raw.split(separator: "|", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+    guard parts.count >= 3 else { return MAPLIBRE_VISIONOS_IMAGE_ABSENT }
+    let airClass = parts[0]
+    let isPaper = parts[1] == "paper"
+    let topText = parts[2].trimmingCharacters(in: .whitespacesAndNewlines)
+    let bottomText = parts.count >= 4 ? parts[3].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    guard !topText.isEmpty else { return MAPLIBRE_VISIONOS_IMAGE_ABSENT }
+
+    let isClassD = airClass == "D"
+    let scale = min(max(rawRatio, 2.0), 3.0)
+    let s = CGFloat(scale)
+    let fontSize = (isClassD ? 15.2 : 14.4) * s
+    #if canImport(UIKit)
+    let uiFont = UIFont.systemFont(ofSize: fontSize, weight: isClassD ? .heavy : .bold)
+    let ctFont = CTFontCreateWithFontDescriptor(uiFont.fontDescriptor as CTFontDescriptor, fontSize, nil)
+    #else
+    let ctFont = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, fontSize, nil)
+    #endif
+
+    let fgColor: CGColor = switch (airClass, isPaper) {
+    case ("C", true):
+        CGColor(srgbRed: 0.620, green: 0.165, blue: 0.486, alpha: 1.0)
+    case ("C", false):
+        CGColor(srgbRed: 0.745, green: 0.245, blue: 0.575, alpha: 1.0)
+    case (_, true):
+        CGColor(srgbRed: 0.086, green: 0.420, blue: 0.710, alpha: 1.0)
+    case (_, false):
+        CGColor(srgbRed: 0.165, green: 0.510, blue: 0.840, alpha: 1.0)
+    }
+    let haloColor = CGColor(srgbRed: 0.027, green: 0.051, blue: 0.086, alpha: 0.94)
+
+    let makePair = { (text: String) -> (fill: CTLine, stroke: CTLine, width: CGFloat) in
+        let fill = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): ctFont,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): fgColor,
+        ]))
+        let stroke = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): ctFont,
+            NSAttributedString.Key(kCTStrokeColorAttributeName as String): haloColor,
+            NSAttributedString.Key(kCTStrokeWidthAttributeName as String): 4.2,
+        ]))
+        let width = CGFloat(CTLineGetTypographicBounds(fill, nil, nil, nil))
+        return (fill, stroke, width)
+    }
+
+    let topPair = makePair(topText)
+    let bottomPair = bottomText.isEmpty ? nil : makePair(bottomText)
+    let capH = max(CTFontGetCapHeight(ctFont), 10.0 * s)
+    let hasStack = bottomPair != nil
+    let maxTextW = max(topPair.width, bottomPair?.width ?? 0.0)
+    let barGap = 3.0 * s
+    let padX = (isClassD ? 8.0 : 5.5) * s
+    let padY = (isClassD ? 7.2 : 3.8) * s
+    let contentH = hasStack ? (capH * 2.0 + barGap * 2.0) : capH
+    let barW = maxTextW + (isClassD ? 5.0 : 7.0) * s
+    let rawW = max(maxTextW, hasStack ? barW : 0.0) + padX * 2.0
+    let rawH = contentH + padY * 2.0
+    let canvasW: CGFloat = isClassD && !hasStack ? max(maxTextW + 17.0 * s, capH + 18.0 * s) : rawW
+    let canvasH: CGFloat = isClassD && !hasStack ? max(rawH, canvasW * 0.90) : rawH
+    let w = max(Int(ceil(canvasW)), 22)
+    let h = max(Int(ceil(canvasH)), 22)
+
+    guard let ctx = CGContext(
+        data: nil,
+        width: w,
+        height: h,
+        bitsPerComponent: 8,
+        bytesPerRow: w * 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else {
+        return MAPLIBRE_VISIONOS_IMAGE_FAILED
+    }
+    ctx.clear(CGRect(x: 0, y: 0, width: w, height: h))
+    ctx.setAllowsAntialiasing(true)
+    ctx.setShouldAntialias(true)
+
+    let cx = CGFloat(w) * 0.5
+    let cy = CGFloat(h) * 0.5
+    let barLineWidth = (isClassD ? 2.45 : 2.35) * s
+    let haloLineWidth = (isClassD ? 3.9 : 3.8) * s
+
+    let cornerPath = CGMutablePath()
+    if isClassD {
+        let inset = 2.6 * s
+        let box = CGRect(
+            x: inset,
+            y: inset,
+            width: CGFloat(w) - inset * 2.0,
+            height: CGFloat(h) - inset * 2.0
+        )
+        let leg = min(7.2 * s, min(box.width, box.height) * 0.34)
+        // Top-left, top-right, bottom-left, bottom-right L-brackets (FAA IAC 2 Class D).
+        cornerPath.move(to: CGPoint(x: box.minX, y: box.maxY - leg))
+        cornerPath.addLine(to: CGPoint(x: box.minX, y: box.maxY))
+        cornerPath.addLine(to: CGPoint(x: box.minX + leg, y: box.maxY))
+
+        cornerPath.move(to: CGPoint(x: box.maxX - leg, y: box.maxY))
+        cornerPath.addLine(to: CGPoint(x: box.maxX, y: box.maxY))
+        cornerPath.addLine(to: CGPoint(x: box.maxX, y: box.maxY - leg))
+
+        cornerPath.move(to: CGPoint(x: box.minX, y: box.minY + leg))
+        cornerPath.addLine(to: CGPoint(x: box.minX, y: box.minY))
+        cornerPath.addLine(to: CGPoint(x: box.minX + leg, y: box.minY))
+
+        cornerPath.move(to: CGPoint(x: box.maxX - leg, y: box.minY))
+        cornerPath.addLine(to: CGPoint(x: box.maxX, y: box.minY))
+        cornerPath.addLine(to: CGPoint(x: box.maxX, y: box.minY + leg))
+
+        ctx.saveGState()
+        ctx.setLineJoin(.miter)
+        ctx.setLineCap(.butt)
+        ctx.addPath(cornerPath)
+        ctx.setStrokeColor(haloColor)
+        ctx.setLineWidth(haloLineWidth)
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    let bottomBaseline = hasStack ? (cy - contentH * 0.5) : (cy - capH * 0.5)
+    let barY = bottomBaseline + capH + barGap
+    let topBaseline = hasStack ? (barY + barGap) : (cy - capH * 0.5)
+
+    if hasStack {
+        let barStart = CGPoint(x: cx - barW * 0.5, y: barY)
+        let barEnd = CGPoint(x: cx + barW * 0.5, y: barY)
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        ctx.setStrokeColor(haloColor)
+        ctx.setLineWidth(haloLineWidth)
+        ctx.move(to: barStart)
+        ctx.addLine(to: barEnd)
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    ctx.setLineJoin(.round)
+    ctx.textPosition = CGPoint(x: cx - topPair.width * 0.5, y: topBaseline)
+    CTLineDraw(topPair.stroke, ctx)
+    if let bottomPair {
+        ctx.textPosition = CGPoint(x: cx - bottomPair.width * 0.5, y: bottomBaseline)
+        CTLineDraw(bottomPair.stroke, ctx)
+    }
+
+    if isClassD {
+        ctx.saveGState()
+        ctx.setLineJoin(.miter)
+        ctx.setLineCap(.butt)
+        ctx.addPath(cornerPath)
+        ctx.setStrokeColor(fgColor)
+        ctx.setLineWidth(barLineWidth)
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    if hasStack {
+        let barStart = CGPoint(x: cx - barW * 0.5, y: barY)
+        let barEnd = CGPoint(x: cx + barW * 0.5, y: barY)
+        ctx.saveGState()
+        ctx.setLineCap(.butt)
+        ctx.setStrokeColor(fgColor)
+        ctx.setLineWidth(barLineWidth)
+        ctx.move(to: barStart)
+        ctx.addLine(to: barEnd)
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    ctx.textPosition = CGPoint(x: cx - topPair.width * 0.5, y: topBaseline)
+    CTLineDraw(topPair.fill, ctx)
+    if let bottomPair {
+        ctx.textPosition = CGPoint(x: cx - bottomPair.width * 0.5, y: bottomBaseline)
+        CTLineDraw(bottomPair.fill, ctx)
+    }
 
     return CdtiSpriteProvider.exportStraightRgba(
         from: ctx,

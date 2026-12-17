@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::icao::{DurationHm, RouteField};
+use crate::icao::{DurationHm, RouteField, normalize_alnum};
 use crate::plan::{IcaoFlightPlan, time_util::unix_to_civil};
 use crate::vehicle::UserVehicle;
 
@@ -103,7 +103,7 @@ pub fn build_area_briefing_payload(
     if !not_a_briefing {
         body.insert(
             "aircraftIdentifier".to_owned(),
-            Value::String(vehicle.identity.registration.clone()),
+            Value::String(normalize_alnum(&vehicle.identity.registration, 7)),
         );
         let user = web_user_name.trim();
         if !user.is_empty() {

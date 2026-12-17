@@ -280,10 +280,31 @@ fn jwst_l2_observatory_coasts_with_the_ownship_and_runs_bus_devices() {
     );
 
     let own_bus = flight.space_ownship_bus_telemetry().expect("ownship bus");
-    assert!(own_bus.clock_rate_offset.abs() > 1.0e-11, "{own_bus:?}");
+    assert!(own_bus.clock_rate_offset.is_finite(), "{own_bus:?}");
     assert!(
         own_bus.oscillator_tau_minus_tdb_s.abs() > 1.0e-5,
         "{own_bus:?}"
+    );
+
+    // `Flight::new` uses wall-clock UTC; if the 12h sample lands right on a LEO orbital
+    // zero-crossing of the `v_earth · v_leo / c²` barycentric term, advancing a quarter
+    // orbit (~22 min) shifts the phase away from zero.
+    let Mode::Space(world) = &mut flight.mode else {
+        panic!("spaceflight");
+    };
+    world
+        .coast(TickSpan::from_seconds_and_subsec_ticks(22 * 60, 0))
+        .expect("quarter-orbit coast beside JWST_L2");
+    let own_bus_quarter = flight
+        .space_ownship_bus_telemetry()
+        .expect("ownship bus quarter-orbit");
+    assert!(
+        own_bus
+            .clock_rate_offset
+            .abs()
+            .max(own_bus_quarter.clock_rate_offset.abs())
+            > 1.0e-11,
+        "{own_bus:?} / {own_bus_quarter:?}"
     );
 }
 

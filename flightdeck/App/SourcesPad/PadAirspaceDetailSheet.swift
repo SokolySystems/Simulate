@@ -14,9 +14,21 @@ struct PadAirspaceDetailSheet: View {
         case "B": Color.blue
         case "C": Color.purple
         case "D": Color.cyan
-        case "P", "R", "TFR": Color.red
+        case "P", "R", "TFR", "ADIZ", "SFRA", "FRZ": Color.red
+        case "FIR": Color.teal
+        case "UIR": Color.indigo
         case "MOA", "W", "A": Color.orange
         default: Color.teal
+        }
+    }
+
+    private var classBadgeTitle: String {
+        let code = airspace.classCode.uppercased()
+        switch code {
+        case "FIR", "UIR", "ADIZ", "SFRA", "FRZ", "MOA", "NSA", "TFR":
+            return code
+        default:
+            return "CLASS \(code)"
         }
     }
 
@@ -25,6 +37,9 @@ struct PadAirspaceDetailSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     headerCard
+                    if let cruiseTable = airspace.cruiseTable, !cruiseTable.bands.isEmpty {
+                        cruiseTableSection(cruiseTable)
+                    }
                     frequenciesSection
                 }
                 .padding(16)
@@ -43,7 +58,7 @@ struct PadAirspaceDetailSheet: View {
     private var headerCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text("CLASS \(airspace.classCode)")
+                Text(classBadgeTitle)
                     .font(.system(size: 10, weight: .heavy, design: .monospaced))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3.5)
@@ -60,7 +75,6 @@ struct PadAirspaceDetailSheet: View {
 
                 Button {
                     onFocusOnMap(airspace)
-                    dismiss()
                 } label: {
                     Label("Focus on Map", systemImage: "scope")
                         .font(.system(size: 11.5, weight: .bold))
@@ -110,6 +124,78 @@ struct PadAirspaceDetailSheet: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(.primary)
                 }
+            }
+
+            let noteLines = airspace.remarks
+                .split(separator: "\n")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            if !noteLines.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("OPERATIONAL NOTES")
+                        .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                    ForEach(Array(noteLines.enumerated()), id: \.offset) { _, line in
+                        HStack(alignment: .top, spacing: 6) {
+                            Text("•")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(classTint)
+                            Text(line)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .padSheetSectionSurface(cornerRadius: 16)
+    }
+
+    @ViewBuilder
+    private func cruiseTableSection(_ table: AirspaceCruiseTable) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Label("Cruise Table", systemImage: "arrow.up.and.down.text.horizontal")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(classTint)
+                Spacer(minLength: 4)
+                Text(table.courseBasis)
+                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            HStack(spacing: 8) {
+                Text("STRATUM")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("000°–179°")
+                    .frame(width: 112, alignment: .leading)
+                Text("180°–359°")
+                    .frame(width: 112, alignment: .leading)
+            }
+            .font(.system(size: 9, weight: .heavy, design: .monospaced))
+            .foregroundStyle(.secondary)
+
+            ForEach(Array(table.bands.enumerated()), id: \.offset) { _, band in
+                HStack(alignment: .top, spacing: 8) {
+                    Text(band.stratum)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(band.eastbound)
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.primary)
+                        .frame(width: 112, alignment: .leading)
+                    Text(band.westbound)
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.primary)
+                        .frame(width: 112, alignment: .leading)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(PadFplPalette.surfaceWell.opacity(0.65), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
         }
         .padding(14)

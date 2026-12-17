@@ -1,5 +1,6 @@
 import QuartzCore
 import Foundation
+import Observation
 import FlightDeckKit
 
 /// Top-level viewport mode separating exocentric situational `Map` navigation from egocentric `SVS`.
@@ -253,10 +254,14 @@ struct PadLayerConfiguration: Equatable {
         if briefingReportActive {
             return .briefing
         }
-        if aeroChart == .ifrLow || aeroChart == .ifrHigh {
-            return .ifr
+        switch aeroChart {
+        case .ifrLow:
+            return .ifrLow
+        case .ifrHigh:
+            return .ifrHigh
+        case .none, .usVfr:
+            return .vfr
         }
-        return .vfr
     }
 
     /// Serializes canonical layer flags for `flightdeck_set_layers_json`.
@@ -279,6 +284,10 @@ struct PadLayerConfiguration: Equatable {
         if let v = styleOverrides.casingWidthScale { overridesDict["casing_width_scale"] = v }
         if let v = styleOverrides.casingOpacity { overridesDict["casing_opacity"] = v }
         if let v = styleOverrides.showDetailArpCircle { overridesDict["show_detail_arp_circle"] = v }
+        if let v = styleOverrides.showControlledAirspaceLabels { overridesDict["show_controlled_airspace_labels"] = v }
+        if let v = styleOverrides.minAirportRunwayFt { overridesDict["min_airport_runway_ft"] = v }
+        if let v = styleOverrides.showVfrWaypoints { overridesDict["show_vfr_waypoints"] = v }
+        if let v = styleOverrides.hidePrivateAndHeliports { overridesDict["hide_private_and_heliports"] = v }
         let payload: [String: Any] = [
             "chart_overlay": chartId,
             "base_surface": surfaceId,
@@ -316,13 +325,13 @@ struct PadLayerConfiguration: Equatable {
         case .high:
             return (false, true)
         case .auto:
-            switch aeroChart {
-            case .none, .ifrLow:
+            switch resolvedStylePreset() {
+            case .ifrLow:
                 return (true, false)
             case .ifrHigh:
                 return (false, true)
-            case .usVfr:
-                return (false, false)
+            case .vfr, .briefing:
+                return aeroChart == .none ? (true, false) : (false, false)
             }
         }
     }
@@ -602,4 +611,36 @@ struct MapFlyRequest: Equatable {
     var duration: CFTimeInterval = 0.9
     var pitchDeg: Double = 0.0
     var bearingDeg: Double = 0.0
+}
+
+/// Live 60/120 Hz map orientation pushed synchronously from `MaplibreMetalView.Coordinator`
+/// without invalidating `PadCockpitView` or throttling during active touch gestures.
+@Observable
+@MainActor
+final class PadLiveMapOrientation {
+    var bearingDeg: Double = 0.0
+    var pitchDeg: Double = 0.0
+
+    var is3DPerspective: Bool { pitchDeg >= 12.0 }
+
+    func update(bearingDeg: Double, pitchDeg: Double) {
+        let normBearing = Self.normalizeDegrees(bearingDeg)
+        if abs(self.bearingDeg - normBearing) > 1e-4 {
+            self.bearingDeg = normBearing
+        }
+        if abs(self.pitchDeg - pitchDeg) > 1e-4 {
+            self.pitchDeg = pitchDeg
+        }
+    }
+
+    static func shortestSignedAngleToNorth(_ bearingDeg: Double) -> Double {
+        let diff = (-bearingDeg).truncatingRemainder(dividingBy: 360.0)
+        return (diff + 540.0).truncatingRemainder(dividingBy: 360.0) - 180.0
+    }
+
+    private static func normalizeDegrees(_ raw: Double) -> Double {
+        var v = raw.truncatingRemainder(dividingBy: 360.0)
+        if v < 0.0 { v += 360.0 }
+        return v
+    }
 }

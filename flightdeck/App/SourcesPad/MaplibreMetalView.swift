@@ -356,10 +356,12 @@ struct MaplibreMetalView: UIViewRepresentable {
     @Binding var northLocked: Bool
     @Binding var layers: PadLayerConfiguration
     @Binding var orbit: OrbitCameraState
+    let liveOrientation: PadLiveMapOrientation
     @Binding var showHudOverlay: Bool
     @Binding var effectiveZoom: Double
     @Binding var isSvsGlanceHudActive: Bool
     let onCanvasInteraction: () -> Void
+    var onTapBlankMap: (() -> Void)? = nil
     var onMapLongPress: ((CGPoint, Double, Double, Double) -> Void)? = nil
     var pinnedLegDropPreview: PadRubberBandPreview? = nil
     var onRouteLegDragChanged: ((RouteLegDragHudState?) -> Void)? = nil
@@ -407,6 +409,7 @@ struct MaplibreMetalView: UIViewRepresentable {
         context.coordinator.recordUpdateUIViewCall()
         #endif
         context.coordinator.noteHostStateChanged()
+        context.coordinator.syncLiveOrientationIfIdle()
     }
 
     @MainActor
@@ -804,6 +807,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             var orb = liveOrbit ?? parent.orbit
             body(&orb)
             liveOrbit = orb
+            parent.liveOrientation.update(bearingDeg: orb.bearingDeg, pitchDeg: orb.pitchDeg)
         }
 
         /// Starts a flight when the host asks for one (`MapFlyRequest`), and advances it each frame:
@@ -845,11 +849,20 @@ struct MaplibreMetalView: UIViewRepresentable {
             if dBrg > 180 { dBrg -= 360 } else if dBrg < -180 { dBrg += 360 }
             orb.bearingDeg = Self.normalizeDegrees(flight.from.bearingDeg + dBrg * t)
             liveOrbit = orb
+            parent.liveOrientation.update(bearingDeg: orb.bearingDeg, pitchDeg: orb.pitchDeg)
             noteInteractiveActivity()
             if raw >= 1.0 {
                 cameraFlight = nil
                 syncLiveOrbitToBinding(force: true, nowMedia: nowMedia)
             }
+        }
+
+        func syncLiveOrientationIfIdle() {
+            guard !isUserGestureActive, bearingRampStartTime == nil, pitchRampStartTime == nil, cameraFlight == nil else {
+                return
+            }
+            let orb = activeOrbit
+            parent.liveOrientation.update(bearingDeg: orb.bearingDeg, pitchDeg: orb.pitchDeg)
         }
 
         private func syncLiveOrbitToBinding(force: Bool, nowMedia: CFTimeInterval) {
@@ -894,6 +907,8 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var lastAeroNavZoomBand: Int = Int.min
         private var lastAeroNavMaskRaw: UInt32 = 0
         private var lastAeroNavChartStyleRaw: UInt8 = 0
+        private var lastAeroNavStylePreset: MapStylePreset = .vfr
+        private var lastAeroNavStyleOverrides = MapStyleOverridesModel()
         private var lastAeroNavStoreRevision: UInt64 = 0
         private var lastBeaconSplitTier: Int = 0
         private var lastAirwaysFetchLat: Double = .nan
@@ -1342,7 +1357,11 @@ struct MaplibreMetalView: UIViewRepresentable {
                     }
                 }
             }
-            parent.onCanvasInteraction()
+            if let onTapBlankMap = parent.onTapBlankMap {
+                onTapBlankMap()
+            } else {
+                parent.onCanvasInteraction()
+            }
         }
 
         private func queryRenderedAeroSymbol(at point: CGPoint, mapPtr: OpaquePointer) -> NavigationPoint? {
@@ -2090,8 +2109,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                 hapticDetent.prepare()
             case .changed:
                 if !rotationUnlockedDeadzone {
-                    // Require ~10.3° twist to break North-Up lock so two-finger pinch never rotates accidentally.
-                    guard abs(gr.rotation) > 0.18 else { return }
+                    // Require ~5.2° twist to break North-Up lock so two-finger pinch never rotates accidentally.
+                    guard abs(gr.rotation) > 0.09 else { return }
                     rotationUnlockedDeadzone = true
                     if parent.northLocked {
                         parent.northLocked = false
@@ -2119,17 +2138,28 @@ struct MaplibreMetalView: UIViewRepresentable {
                 }
             case .ended, .cancelled:
                 let distFromNorth = abs(Self.shortestSignedAngleDeg(from: 0.0, to: activeOrbit.bearingDeg))
-                let snapThreshold = rotationStartedNorthLocked ? 16.0 : 12.0
+                let snapThreshold = rotationStartedNorthLocked ? 8.0 : 6.5
                 if !parent.northLocked,
                    parent.followMode == .free,
                    distFromNorth > 0.1,
                    distFromNorth <= snapThreshold {
                     hapticDetent.impactOccurred()
-                    startBearingRamp(to: 0.0, duration: 0.24, lockNorthOnFinish: true)
+                    startBearingRamp(to: 0.0, duration: 0.30, lockNorthOnFinish: true)
                 }
             default:
                 break
             }
+        }
+
+        /// Lightly underdamped spring curve (`~3%` gentle overshoot around `t = 0.42`, settled at `1.0`).
+        private static func appleSnapSpringEase(_ t: Double) -> Double {
+            let x = min(max(t, 0.0), 1.0)
+            if x <= 0.0 { return 0.0 }
+            if x >= 1.0 { return 1.0 }
+            let raw: (Double) -> Double = { u in
+                1.0 - exp(-8.14 * u) * (cos(7.40 * u) + 1.10 * sin(7.40 * u))
+            }
+            return raw(x) / raw(1.0)
         }
 
         private static func shortestSignedAngleDeg(from: Double, to: Double) -> Double {
@@ -2422,23 +2452,26 @@ struct MaplibreMetalView: UIViewRepresentable {
 
                 if let bStart = bearingRampStartTime {
                     let t = min(max((nowMedia - bStart) / bearingRampDuration, 0.0), 1.0)
-                    let ease = 1.0 - pow(1.0 - t, 3.0)
-                    let stepFraction = (t >= 1.0 || bearingRampPrevEase >= 0.9999)
-                        ? 1.0
-                        : min(max((ease - bearingRampPrevEase) / (1.0 - bearingRampPrevEase), 0.0), 1.0)
-                    bearingRampPrevEase = ease
+                    let ease = Self.appleSnapSpringEase(t)
                     let finished = t >= 1.0
                     let lockNorth = finished && bearingRampLockNorthOnFinish
+                    let desiredBearing = Self.normalizeDegrees(bearingRampFromDeg + bearingRampDeltaDeg * ease)
                     if orb.globePose != nil {
                         let maxPitch = Self.maxAllowedPitch(forEquatorialZoom: orb.equatorialZoom)
                         var outPose = MaplibreVisionOSGlobePose()
-                        if maplibre_visionos_snap_globe_toward(
+                        if !finished {
+                            let stepDelta = Self.shortestSignedAngleDeg(from: orb.bearingDeg, to: desiredBearing)
+                            if maplibre_visionos_orbit_globe(mapPtr, stepDelta, 0.0, maxPitch, &outPose) {
+                                applyGlobePose(outPose, forceZeroBearing: false)
+                                orb = activeOrbit
+                            }
+                        } else if maplibre_visionos_snap_globe_toward(
                             mapPtr,
                             true,
                             bearingRampTargetDeg,
                             false,
                             0.0,
-                            stepFraction,
+                            1.0,
                             maxPitch,
                             &outPose
                         ) {
@@ -2446,22 +2479,17 @@ struct MaplibreMetalView: UIViewRepresentable {
                             orb = activeOrbit
                         }
                         if lockNorth {
-                            Task { @MainActor [weak self] in
-                                self?.parent.northLocked = true
-                            }
+                            parent.northLocked = true
                         }
                     } else {
-                        let curBearing = Self.normalizeDegrees(bearingRampFromDeg + bearingRampDeltaDeg * ease)
-                        orb.bearingDeg = (finished && bearingRampLockNorthOnFinish) ? 0.0 : curBearing
+                        orb.bearingDeg = lockNorth ? 0.0 : desiredBearing
                         orb.globePose = nil
                         liveOrbit = orb
-                        let syncedBearing = orb.bearingDeg
-                        Task { @MainActor [weak self] in
-                            guard let self else { return }
-                            self.parent.orbit.bearingDeg = syncedBearing
-                            self.parent.orbit.globePose = nil
+                        parent.liveOrientation.update(bearingDeg: orb.bearingDeg, pitchDeg: orb.pitchDeg)
+                        if finished {
+                            syncLiveOrbitToBinding(force: true, nowMedia: nowMedia)
                             if lockNorth {
-                                self.parent.northLocked = true
+                                parent.northLocked = true
                             }
                         }
                     }
@@ -2477,6 +2505,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                     orb.globePose = nil
                 }
                 orb.pitchDeg = clampedPitch
+                parent.liveOrientation.update(bearingDeg: orb.bearingDeg, pitchDeg: orb.pitchDeg)
                 orbitToRender = orb
                 clampedPitchRendered = clampedPitch
             case .svs:
@@ -4199,6 +4228,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             to new: PadLayerConfiguration
         ) -> Bool {
             guard old != new else { return false }
+            guard old.resolvedStylePreset() == new.resolvedStylePreset() else { return false }
             let chartChanged = old.aeroChart != new.aeroChart || old.chartOpacity != new.chartOpacity
             if chartChanged {
                 guard loadedChartOnMap != .none else { return false }
@@ -5017,6 +5047,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                 : min(zoom, queryZoom)
             let maskRaw = desiredLayers.aeroNavCategoryMask.rawValue
             let chartStyle = Self.chartStyleCode(for: desiredLayers)
+            let resolvedPreset = desiredLayers.resolvedStylePreset()
+            let styleOverrides = desiredLayers.styleOverrides
 
             let bbox: (minLat: Double, minLon: Double, maxLat: Double, maxLon: Double)
             if band == 1 || band == 2 {
@@ -5062,6 +5094,8 @@ struct MaplibreMetalView: UIViewRepresentable {
             let configChanged = storeRev != lastAeroNavStoreRevision
                 || maskRaw != lastAeroNavMaskRaw
                 || chartStyle.rawValue != lastAeroNavChartStyleRaw
+                || resolvedPreset != lastAeroNavStylePreset
+                || styleOverrides != lastAeroNavStyleOverrides
 
             if isUserGestureActive {
                 guard configChanged || movedPastSafety || zoomExpandedPastSafety || enteredVisibleBand || enteredOverviewBand || bboxExpandedPastSafety else { return }
@@ -5070,9 +5104,14 @@ struct MaplibreMetalView: UIViewRepresentable {
                 guard configChanged || movedPastSafety || zoomExpandedPastSafety || enteredOverviewBand || bboxExpandedPastSafety || (settledSinceGesture && (movedSettled || bandChanged || crossedBeaconSplit)) else { return }
             }
 
+            if configChanged, let cfgData = desiredLayers.toRustConfigJson(controller: parent.controller) {
+                parent.controller.syncLayerConfigurationJson(cfgData)
+            }
             lastAeroNavStoreRevision = storeRev
             lastAeroNavMaskRaw = maskRaw
             lastAeroNavChartStyleRaw = chartStyle.rawValue
+            lastAeroNavStylePreset = resolvedPreset
+            lastAeroNavStyleOverrides = styleOverrides
             lastAeroNavFetchLat = refLat
             lastAeroNavFetchLon = refLon
             lastAeroNavFetchSpanLat = (!desiredBody.isEarthWgs84 || band > 0) ? spanLat : .nan

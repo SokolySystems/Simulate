@@ -19,14 +19,36 @@ pub enum RegistryAuthority {
     MacauAacm,
     /// Germany Luftfahrt-Bundesamt (`D-xxxx`).
     GermanyLba,
+    /// German Armed Forces — Bundeswehr (`NN+NN` tactical registration).
+    GermanyBundeswehr,
+    /// France DGAC (`F-xxxx`).
+    FranceDgac,
+    /// Switzerland FOCA (`HB-xxx`).
+    SwitzerlandFoca,
+    /// Austria Austro Control (`OE-xxx`).
+    AustriaAustroControl,
+    /// Netherlands ILT (`PH-xxx`).
+    NetherlandsIlt,
+    /// Italy ENAC (`I-xxxx`).
+    ItalyEnac,
+    /// Spain AESA (`EC-xxx`).
+    SpainAesa,
     /// Transport Canada Civil Aviation (`C-Fxxx`, `C-Gxxx`, `C-Ixxx`).
     CanadaTc,
     /// United Kingdom Civil Aviation Authority (`G-xxxx`).
     UkCaa,
     /// Australia Civil Aviation Safety Authority (`VH-xxx`).
     AustraliaCasa,
+    /// New Zealand CAA (`ZK-xxx`).
+    NewZealandCaa,
     /// Japan Civil Aviation Bureau (`JAxxxx`).
     JapanJcab,
+    /// South Korea MOLIT (`HLxxxx`).
+    SouthKoreaMolit,
+    /// Singapore CAAS (`9V-xxx`).
+    SingaporeCaas,
+    /// Brazil ANAC (`PP/PR/PS/PT/PU-xxx`).
+    BrazilAnac,
     /// Unrecognized or unsupported registration prefix.
     Unknown,
 }
@@ -42,10 +64,21 @@ impl RegistryAuthority {
             Self::HongKongCad => "HKCAD Registry (HK)",
             Self::MacauAacm => "AACM Registry (MO)",
             Self::GermanyLba => "LBA Registry (DE)",
+            Self::GermanyBundeswehr => "Bundeswehr (DE)",
+            Self::FranceDgac => "DGAC Registry (FR)",
+            Self::SwitzerlandFoca => "FOCA Registry (CH)",
+            Self::AustriaAustroControl => "Austro Control (AT)",
+            Self::NetherlandsIlt => "ILT Registry (NL)",
+            Self::ItalyEnac => "ENAC Registry (IT)",
+            Self::SpainAesa => "AESA Registry (ES)",
             Self::CanadaTc => "Transport Canada (CA)",
             Self::UkCaa => "UK CAA Registry (GB)",
             Self::AustraliaCasa => "CASA Registry (AU)",
+            Self::NewZealandCaa => "NZ CAA Registry (NZ)",
             Self::JapanJcab => "JCAB Registry (JP)",
+            Self::SouthKoreaMolit => "MOLIT Registry (KR)",
+            Self::SingaporeCaas => "CAAS Registry (SG)",
+            Self::BrazilAnac => "ANAC Registry (BR)",
             Self::Unknown => "Unclassified Prefix",
         }
     }
@@ -59,11 +92,21 @@ impl RegistryAuthority {
             Self::TaiwanCaa => Some("TW"),
             Self::HongKongCad => Some("HK"),
             Self::MacauAacm => Some("MO"),
-            Self::GermanyLba => Some("DE"),
+            Self::GermanyLba | Self::GermanyBundeswehr => Some("DE"),
+            Self::FranceDgac => Some("FR"),
+            Self::SwitzerlandFoca => Some("CH"),
+            Self::AustriaAustroControl => Some("AT"),
+            Self::NetherlandsIlt => Some("NL"),
+            Self::ItalyEnac => Some("IT"),
+            Self::SpainAesa => Some("ES"),
             Self::CanadaTc => Some("CA"),
             Self::UkCaa => Some("GB"),
             Self::AustraliaCasa => Some("AU"),
+            Self::NewZealandCaa => Some("NZ"),
             Self::JapanJcab => Some("JP"),
+            Self::SouthKoreaMolit => Some("KR"),
+            Self::SingaporeCaas => Some("SG"),
+            Self::BrazilAnac => Some("BR"),
             Self::Unknown => None,
         }
     }

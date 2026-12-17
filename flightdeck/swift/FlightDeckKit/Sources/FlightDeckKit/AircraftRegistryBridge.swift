@@ -9,10 +9,21 @@ public enum RegistryAuthority: String, Codable, Sendable, Equatable {
     case hongKongCad = "hong_kong_cad"
     case macauAacm = "macau_aacm"
     case germanyLba = "germany_lba"
+    case germanyBundeswehr = "germany_bundeswehr"
+    case franceDgac = "france_dgac"
+    case switzerlandFoca = "switzerland_foca"
+    case austriaAustroControl = "austria_austro_control"
+    case netherlandsIlt = "netherlands_ilt"
+    case italyEnac = "italy_enac"
+    case spainAesa = "spain_aesa"
     case canadaTc = "canada_tc"
     case ukCaa = "uk_caa"
     case australiaCasa = "australia_casa"
+    case newZealandCaa = "new_zealand_caa"
     case japanJcab = "japan_jcab"
+    case southKoreaMolit = "south_korea_molit"
+    case singaporeCaas = "singapore_caas"
+    case brazilAnac = "brazil_anac"
     case unknown
 }
 
