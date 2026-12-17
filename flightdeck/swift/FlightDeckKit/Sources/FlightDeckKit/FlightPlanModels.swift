@@ -345,6 +345,23 @@ public struct InspectedAirspace: Identifiable, Hashable, Codable, Sendable {
     public let cruiseTable: AirspaceCruiseTable?
     public let outlineGeoJson: String
 
+    /// The NASR special-use code A denotes an alert area. Only controlled types use CLASS.
+    public var categoryTitle: String {
+        let type = localType.uppercased()
+        switch type {
+        case "ALERT", "RESTRICTED", "PROHIBITED", "WARNING":
+            return type
+        default:
+            let code = classCode.uppercased()
+            return type.hasPrefix("CLASS_") ? "CLASS \(code)" : code
+        }
+    }
+
+    /// Short chart code for a row where the full category may not fit.
+    public var compactCategoryTitle: String {
+        localType.uppercased() == "ALERT" ? "ALERT" : classCode
+    }
+
     public var id: String {
         let floor = "\(lowerDatum)\(lowerFt)|\(lowerExclusive)|\(lowerMinAglFt ?? -1)"
         let ceiling = "\(upperDatum)\(upperFt)|\(upperExclusive)|\(upperMinAglFt ?? -1)"

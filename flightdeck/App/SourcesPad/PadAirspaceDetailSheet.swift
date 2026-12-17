@@ -22,16 +22,6 @@ struct PadAirspaceDetailSheet: View {
         }
     }
 
-    private var classBadgeTitle: String {
-        let code = airspace.classCode.uppercased()
-        switch code {
-        case "ARTCC", "FIR", "UIR", "ADIZ", "SFRA", "FRZ", "MOA", "NSA", "TFR":
-            return code
-        default:
-            return "CLASS \(code)"
-        }
-    }
-
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -58,7 +48,7 @@ struct PadAirspaceDetailSheet: View {
     private var headerCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text(classBadgeTitle)
+                Text(airspace.categoryTitle)
                     .font(.system(size: 10, weight: .heavy, design: .monospaced))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3.5)
@@ -66,8 +56,9 @@ struct PadAirspaceDetailSheet: View {
                     .overlay(Capsule().strokeBorder(classTint.opacity(0.65), lineWidth: 0.8))
                     .foregroundStyle(classTint)
 
-                if !airspace.localType.isEmpty {
-                    Text(airspace.localType.replacingOccurrences(of: "_", with: " "))
+                let detail = airspace.localType.replacingOccurrences(of: "_", with: " ")
+                if !detail.isEmpty, detail != airspace.categoryTitle {
+                    Text(detail)
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
@@ -232,6 +223,70 @@ struct PadAirspaceDetailSheet: View {
         }
         .padding(14)
         .padSheetSectionSurface(cornerRadius: 16)
+    }
+}
+
+/// Keep the frequency beside the name so a compound altitude has the entire line to wrap.
+struct PadAirspaceRowLabel: View {
+    let airspace: InspectedAirspace
+    let tint: Color
+    var selected = false
+    var showNote = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(airspace.compactCategoryTitle)
+                .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                .frame(minWidth: 26)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 3)
+                .background(tint.opacity(selected ? 0.34 : 0.18), in: RoundedRectangle(cornerRadius: 6))
+                .foregroundStyle(selected ? Color.white : tint)
+                .fixedSize()
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(airspace.name)
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if let frequency = airspace.primaryFrequencyLabel {
+                        Text(frequency)
+                            .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2.5)
+                            .background(PadFplPalette.activeLeg.opacity(0.16), in: Capsule())
+                            .foregroundStyle(PadFplPalette.activeLeg)
+                            .fixedSize()
+                    }
+                }
+                ViewThatFits(in: .horizontal) {
+                    if !airspace.agency.isEmpty {
+                        Text("\(airspace.altitudeSummary) · \(airspace.agency)").fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(airspace.altitudeSummary)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if !airspace.agency.isEmpty {
+                            Text(airspace.agency).lineLimit(1)
+                        }
+                    }
+                }
+                .font(.system(size: 9.5, design: .monospaced))
+                .foregroundStyle(selected ? Color.primary.opacity(0.88) : .secondary)
+
+                if showNote, let note = airspace.remarks.split(separator: "\n").first {
+                    Text(note)
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .contentShape(Rectangle())
     }
 }
 

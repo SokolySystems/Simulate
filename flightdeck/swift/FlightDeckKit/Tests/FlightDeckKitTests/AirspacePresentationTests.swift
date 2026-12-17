@@ -49,6 +49,7 @@ struct AirspacePresentationTests {
         let hudson = controller.airspacesAtPoint(latitudeDeg: 40.775, longitudeDeg: -73.999)
         let center = hudson.filter { $0.classCode == "ARTCC" && $0.ident == "KZNY" }
         #expect(center.map(\.altitudeSummary) == ["LOW", "HIGH"])
+        #expect(center.allSatisfy { $0.categoryTitle == "ARTCC" })
         #expect(center.allSatisfy { $0.upperDatum == "unspecified" && !$0.outlineGeoJson.contains("upper_m") })
         #expect(Set(center.map(\.id)).count == 2)
         let occasional = try #require(controller.searchAirspaces("EGLIN A WEST").first)
@@ -56,12 +57,14 @@ struct AirspacePresentationTests {
         #expect(occasional.lowerMinAglFt == nil && occasional.remarks.contains("200 ft AGL"))
         let cape = controller.airspacesAtPoint(latitudeDeg: 28.4475, longitudeDeg: -80.690165)
         let unlimited = try #require(cape.first { $0.ident == "R-2934" })
+        #expect(unlimited.categoryTitle == "RESTRICTED" && unlimited.compactCategoryTitle == "R")
         #expect(unlimited.altitudeSummary == "1,200' MSL - UNL")
         #expect(unlimited.remarks.contains("1200 ft AGL"))
         let west = controller.airspacesAtPoint(latitudeDeg: 32.683889, longitudeDeg: -113.949855)
         let high = try #require(west.first { $0.ident == "R-2301W" })
         #expect(high.upperDatum == "msl" && high.upperFt == 80000 && high.remarks.contains("FL800"))
         let luke = try #require(controller.searchAirspaces("A-231").first { $0.lowerFt == 4000 })
+        #expect(luke.categoryTitle == "ALERT" && luke.compactCategoryTitle == "ALERT")
         #expect(luke.lowerDatum == "msl" && luke.remarks.contains("4000 ft AGL"))
         let inner = controller.airspacesAtPoint(latitudeDeg: 31.2877775, longitudeDeg: -88.9125)
         let deSoto = inner.filter { $0.ident == "DE SOTO 1 MOA" }
@@ -82,6 +85,7 @@ struct AirspacePresentationTests {
             for (longitude, floor) in [(-74.015, 1800), (-73.999, 1300), (-73.989, 0)] {
                 let hits = controller.airspacesAtPoint(latitudeDeg: 40.775, longitudeDeg: longitude)
                 let b = try #require(hits.first { $0.classCode == "B" })
+                #expect(b.categoryTitle == "CLASS B" && b.compactCategoryTitle == "B")
                 #expect(b.lowerFt == floor)
                 #expect(b.upperFt == 7000)
                 #expect(b.upperDatum == "msl")

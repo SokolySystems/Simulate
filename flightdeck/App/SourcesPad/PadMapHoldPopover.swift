@@ -527,49 +527,7 @@ struct PadMapHoldOverlay: View {
             Button {
                 onSelectAirspace(isSelected ? nil : air)
             } label: {
-                HStack(spacing: 8) {
-                    Text(air.classCode)
-                        .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                        .frame(minWidth: 26)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 3)
-                        .background(tint.opacity(isSelected ? 0.34 : 0.18), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .foregroundStyle(isSelected ? Color.white : tint)
-
-                    VStack(alignment: .leading, spacing: 1.5) {
-                        Text(air.name)
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        let agencyPart = air.agency.isEmpty ? air.altitudeSummary : "\(air.altitudeSummary) · \(air.agency)"
-                        Text(agencyPart)
-                            .font(.system(size: 9.5, design: .monospaced))
-                            .foregroundStyle(isSelected ? Color.primary.opacity(0.88) : .secondary)
-                            .lineLimit(1)
-                        if let firstNote = air.remarks
-                            .split(separator: "\n")
-                            .map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
-                            .first(where: { !$0.isEmpty })
-                        {
-                            Text(firstNote)
-                                .font(.system(size: 8.8))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-
-                    Spacer(minLength: 4)
-
-                    if let freqLabel = air.primaryFrequencyLabel {
-                        Text(freqLabel)
-                            .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2.5)
-                            .background(PadFplPalette.activeLeg.opacity(0.16), in: Capsule())
-                            .foregroundStyle(PadFplPalette.activeLeg)
-                    }
-                }
-                .contentShape(Rectangle())
+                PadAirspaceRowLabel(airspace: air, tint: tint, selected: isSelected, showNote: true)
             }
             .buttonStyle(.plain)
 

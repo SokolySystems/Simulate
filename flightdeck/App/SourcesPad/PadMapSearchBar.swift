@@ -280,7 +280,7 @@ struct PadMapSearchBar: View {
                                 Text(rec.subtitle)
                                     .font(.system(size: 10.5))
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                    .lineLimit(rec.kind == "airspace" ? nil : 1)
                             }
                         }
                         Spacer(minLength: 0)
@@ -421,42 +421,11 @@ struct PadMapSearchBar: View {
             }
             onInspectAirspace(air)
         } label: {
-            HStack(spacing: 8) {
-                Text(air.classCode)
-                    .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                    .frame(minWidth: 26)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 3)
-                    .background(PadFplPalette.plannedRoute.opacity(0.18), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .foregroundStyle(PadFplPalette.plannedRoute)
-
-                VStack(alignment: .leading, spacing: 1.5) {
-                    Text(air.name)
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    let sub = air.agency.isEmpty ? air.altitudeSummary : "\(air.altitudeSummary) · \(air.agency)"
-                    Text(sub)
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 4)
-
-                if let freqLabel = air.primaryFrequencyLabel {
-                    Text(freqLabel)
-                        .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2.5)
-                        .background(PadFplPalette.activeLeg.opacity(0.16), in: Capsule())
-                        .foregroundStyle(PadFplPalette.activeLeg)
-                }
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 6.5)
-            .background(PadFplPalette.surfaceWell.opacity(0.75), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(Rectangle())
+            PadAirspaceRowLabel(airspace: air, tint: PadFplPalette.plannedRoute)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6.5)
+                .background(PadFplPalette.surfaceWell.opacity(0.75), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
