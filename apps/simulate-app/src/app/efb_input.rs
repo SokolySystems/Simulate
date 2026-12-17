@@ -184,12 +184,14 @@ impl FlightApp {
             ),
             None => (None, None, None),
         };
-        if self.efb_workspace.handle_efb_map_click_with_airport(
+        let consumed = self.efb_workspace.handle_efb_map_click_with_airport(
             picked_fix,
             picked_airport.as_deref(),
             geo_deg,
             &self.catalog,
-        ) {
+        );
+        self.efb_command(EfbCommand::InspectAirspace(geo_deg.filter(|_| !consumed)));
+        if consumed {
             self.sync_efb_route_to_rig();
         }
     }

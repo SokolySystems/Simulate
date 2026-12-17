@@ -26,6 +26,7 @@ mod airspace_tag;
 mod camera;
 mod hold;
 mod hud;
+mod inspection;
 mod pacing;
 mod plan;
 mod plan_style;
@@ -99,6 +100,7 @@ pub struct EfbMapSurface {
     layers: EfbLayerFlags,
     aerodrome_layers: Vec<String>,
     airspace_layers: Vec<String>,
+    inspection: Option<inspection::Inspection>,
     plate: Option<ApproachPlateOverlay>,
     plate_opacity: f32,
     pixel_ratio: Option<f64>,
@@ -167,6 +169,7 @@ impl EfbMapSurface {
             layers: EfbLayerFlags::default(),
             aerodrome_layers,
             airspace_layers,
+            inspection: inspection::Inspection::new(endpoints),
             plate: None,
             plate_opacity: style::DEFAULT_PLATE_OPACITY,
             pixel_ratio: None,

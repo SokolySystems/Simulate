@@ -56,8 +56,9 @@ pub enum EfbCommand {
     Recenter,
     /// Pan the shown view by `[dx, dy]` texture pixels and stop following ownship.
     PanPixels([f32; 2]),
-    /// Pick the plan's fix nearest this point of the shown view, texture pixels, or
-    /// none when no fix is near. Only a host that shows the picked fix, the page, picks.
+    /// Inspect NASR airspace at `[latitude, longitude]` in degrees, or clear the selection.
+    InspectAirspace(Option<[f64; 2]>),
+    /// Pick a route fix or inspect a NASR sector at a point in texture pixels.
     #[cfg(any(target_arch = "wasm32", test))]
     Pick([f32; 2]),
     /// Draw the plan over this basemap.
@@ -308,6 +309,7 @@ impl EfbRig {
             }
             EfbCommand::Recenter => self.surface.recenter_ownship(),
             EfbCommand::PanPixels([dx, dy]) => self.surface.pan_by_pixels(dx, dy),
+            EfbCommand::InspectAirspace(at) => self.surface.request_airspace_inspection(at),
             #[cfg(any(target_arch = "wasm32", test))]
             EfbCommand::Pick(at_px) => self.pick(at_px),
             EfbCommand::SetBasemap(basemap) => self.surface.set_basemap(basemap)?,
@@ -331,6 +333,7 @@ impl EfbRig {
             self.dirty = false;
             return Ok(false);
         }
+        self.dirty |= self.surface.poll_airspace_inspection()?;
         let ready = self.surface.has_ready_work();
         Ok(self.pacer.should_render(
             now,

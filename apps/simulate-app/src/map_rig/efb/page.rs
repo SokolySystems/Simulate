@@ -44,8 +44,7 @@ impl EfbRig {
         });
     }
 
-    /// Picks the fix nearest `at_px` on the shown view, or activates a MapLibre
-    /// navigation HUD control when `at_px` lands inside the floating capsule.
+    /// The map controls and route fixes take priority over the airspace under a tap.
     #[cfg(any(target_arch = "wasm32", test))]
     pub(super) fn pick(&mut self, at_px: [f32; 2]) {
         if self
@@ -58,6 +57,12 @@ impl EfbRig {
         }
         let radius = PICK_RADIUS_CSS_PX * self.surface.pixel_ratio() as f32;
         self.picked = self.surface.pick_fix(self.mode(), at_px, radius);
+        let point = if self.picked.is_none() {
+            self.screen_to_geodetic(at_px)
+        } else {
+            None
+        };
+        self.surface.request_airspace_inspection(point);
     }
 
     /// The shown view's fix labels and the picked fix.
