@@ -1,18 +1,27 @@
 use super::query_fir_uir_adiz;
 
 #[test]
-fn fir_uir_cruise_tables_and_dc_sfra_resolve_with_valid_geojson() {
+fn artcc_structures_and_dc_sfra_resolve_with_valid_geojson() {
     let ny = query_fir_uir_adiz(40.525, -74.273, None);
-    assert!(ny.iter().any(|h| {
-        h.name == "NEW YORK FIR"
-            && h.altitude_summary == "SFC - 17,999' MSL"
-            && h.cruise_table.as_ref().is_some_and(|t| t.bands.len() >= 2)
-    }));
-    assert!(ny.iter().any(|h| {
-        h.name == "NEW YORK UIR"
-            && h.altitude_summary == "18,000' MSL - FL600"
-            && h.cruise_table.as_ref().is_some_and(|t| t.bands.len() >= 2)
-    }));
+    for tier in ["LOW", "HIGH"] {
+        let hit = ny
+            .iter()
+            .find(|h| h.name == "NEW YORK ARTCC" && h.altitude_summary == tier)
+            .unwrap();
+        assert_eq!(hit.class_code, "ARTCC");
+        assert_eq!(hit.local_type, format!("ARTCC_{tier}"));
+        assert_eq!(hit.lower_datum, "unspecified");
+        assert_eq!(hit.upper_datum, "unspecified");
+        assert!(
+            hit.cruise_table
+                .as_ref()
+                .is_some_and(|t| t.bands.len() >= 2)
+        );
+        let outline: serde_json::Value = serde_json::from_str(&hit.outline_geojson).unwrap();
+        let props = &outline["features"][0]["properties"];
+        assert_eq!(props["altitude_structure"], tier);
+        assert!(props.get("lower_m").is_none() && props.get("upper_m").is_none());
+    }
     assert!(!ny.iter().any(|h| h.class_code == "ADIZ"));
 
     let dc_inner = query_fir_uir_adiz(38.85, -77.04, None);
@@ -26,8 +35,16 @@ fn fir_uir_cruise_tables_and_dc_sfra_resolve_with_valid_geojson() {
             .iter()
             .any(|h| h.name == "WASHINGTON DC FRZ" && h.class_code == "FRZ")
     );
-    assert!(dc_inner.iter().any(|h| h.name == "WASHINGTON FIR"));
-    assert!(dc_inner.iter().any(|h| h.name == "WASHINGTON UIR"));
+    assert!(
+        dc_inner
+            .iter()
+            .any(|h| h.name == "WASHINGTON ARTCC" && h.altitude_summary == "LOW")
+    );
+    assert!(
+        dc_inner
+            .iter()
+            .any(|h| h.name == "WASHINGTON ARTCC" && h.altitude_summary == "HIGH")
+    );
 
     let dc_outer = query_fir_uir_adiz(39.15, -77.25, None);
     assert!(
@@ -40,7 +57,7 @@ fn fir_uir_cruise_tables_and_dc_sfra_resolve_with_valid_geojson() {
     for h in ny.iter().chain(dc_inner.iter()).chain(dc_outer.iter()) {
         assert!(
             serde_json::from_str::<serde_json::Value>(&h.outline_geojson).is_ok(),
-            "invalid FIR/UIR/SFRA GeoJSON for {}",
+            "invalid ARTCC/FIR/SFRA GeoJSON for {}",
             h.name
         );
     }
@@ -106,4 +123,17 @@ fn adiz_polygons_match_part99_coastal_and_island_annulus_bounds() {
             h.name
         );
     }
+}
+
+#[test]
+fn oceanic_boundary_categories_do_not_extrude_a_surface_or_an_open_wall() {
+    let hits = super::search_fir_uir_adiz("KZWY", None, None, 8);
+    let hit = hits.first().unwrap();
+    assert_eq!(hit.altitude_summary, "UNLIMITED");
+    assert_eq!(hit.class_code, "FIR");
+    let outline: serde_json::Value = serde_json::from_str(&hit.outline_geojson).unwrap();
+    let props = &outline["features"][0]["properties"];
+    assert_eq!(props["altitude_structure"], "UNLIMITED");
+    assert!(props.get("source_upper_datum").is_none());
+    assert!(props.get("lower_m").is_none() && props.get("upper_m").is_none());
 }

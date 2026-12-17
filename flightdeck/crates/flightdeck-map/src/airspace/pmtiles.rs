@@ -20,7 +20,7 @@ use world_core::GeodeticPosition;
 use flightdeck_link::error::FlightDeckError;
 
 pub use super::pmtiles_wire::{PmTilesHeader, parse_pmtiles_header};
-pub use limits::CeilingSource;
+pub use limits::{CeilingSource, TerrainLimits};
 
 /// Decoded MVT 2.1 `airspace` polygon feature paired with its unmangled `airspace_key` and tags.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,6 +37,8 @@ pub struct DecodedAirspaceFeature {
     pub sector_upper_datum: Option<AltitudeDatum>,
     /// Non-numeric Class E limits must remain distinguishable from their chart steps.
     pub ceiling_source: CeilingSource,
+    /// Secondary terrain limits on the published MSL planes, in feet.
+    pub terrain_limits: TerrainLimits,
     /// Compact encoded VHF frequency list (`"mhz|role|callsign|sector;..."`), if embedded.
     pub freqs_raw: String,
     /// Optional FAA NASR operational notes embedded in MVT tiles (`TWR8`/`TWR6`).
@@ -328,6 +330,7 @@ fn build_volume_from_tags(
         is_enroute_blanket: st.is_enroute_blanket,
         sector_upper_datum: st.limits.sector_upper_datum,
         ceiling_source: st.limits.ceiling_source,
+        terrain_limits: st.limits.terrain_limits,
         display_upper_ft: st.limits.display_upper_ft,
         display_upper_datum: st.limits.display_upper_datum.unwrap_or(upper.datum),
     })

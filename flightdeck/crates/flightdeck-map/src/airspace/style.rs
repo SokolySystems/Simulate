@@ -6,7 +6,7 @@ mod overlay;
 mod tests;
 mod volumes;
 
-pub use overlay::{airspace_geojson_layers, inspected_airspace_layers};
+pub use overlay::{airspace_geojson_layers, briefing_volume_layers, inspected_airspace_layers};
 
 use crate::navdata::{AirspaceSymbologyStyle, MapStylePresetId};
 use serde_json::{Value, json};
@@ -194,6 +194,7 @@ impl AirspaceStyle {
             "layout":{"line-join":"round","line-cap":"round"},
             "paint":{
                 "line-elevation":elevation,"line-elevation-datum":datum,
+                "line-elevation-min-agl":volumes::min_agl(role=="ceiling"),
                 "line-color":["match",class(),"B","#004c99","C","#881d69","P","#a80f2b",
                     ["R","W"],"#223b8a",["A","MOA","NSA"],"#881d69","#004c99"],
                 "line-width":["match",class(),["B","C"],bc_width,"P",2.6,["R","W"],2.0,1.45],
@@ -236,6 +237,7 @@ impl AirspaceStyle {
             "filter":["all",filter,closed_top(),["==",["get","boundary_role"],"ceiling"],classes],
             "layout":{"line-join":"round","line-cap":"butt"},
             "paint":{"line-elevation":top(),"line-elevation-datum":top_datum(),
+                "line-elevation-min-agl":volumes::min_agl(true),
                 "line-color":color,"line-dasharray":[4,3],"line-width":width,
                 "line-opacity":["interpolate",["linear"],["zoom"],8.0,0.0,8.9,opacity]}
         })

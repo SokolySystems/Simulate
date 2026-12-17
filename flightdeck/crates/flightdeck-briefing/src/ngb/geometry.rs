@@ -1,8 +1,8 @@
 //! Geometry, altitude, passing-window, effective-time, and geodetic helpers for Leidos NGB.
 
 use crate::models::{
-    BriefingAltitudeDatum, BriefingAltitudeRange, BriefingEffectiveTime, BriefingGeometry,
-    BriefingPassing,
+    BriefingAltitudeDatum, BriefingAltitudeRange, BriefingAltitudeReference as Reference,
+    BriefingEffectiveTime, BriefingGeometry, BriefingPassing,
 };
 use serde_json::Value;
 
@@ -158,21 +158,27 @@ pub fn closed_polygon_ring_lon_lat(
 #[must_use]
 pub fn parse_altitude(val: Option<&Value>) -> Option<BriefingAltitudeRange> {
     let dict = val?.as_object()?;
-    let min_ft = double_value(dict.get("minimum"));
-    let max_ft = double_value(dict.get("maximum"));
-    if min_ft.is_some() || max_ft.is_some() {
-        let is_agl = dict
-            .get("qualifier")
-            .and_then(Value::as_str)
-            .is_some_and(|s| s.eq_ignore_ascii_case("AGL"));
+    if dict.contains_key("minimum") || dict.contains_key("maximum") {
+        let qualifier = match dict.get("qualifier") {
+            Some(text) => text.as_str()?.trim().to_ascii_uppercase(),
+            None => String::new(),
+        };
+        let datum = match qualifier.as_str() {
+            "AGL" => BriefingAltitudeDatum::Agl,
+            "" | "MSL" | "AMSL" => BriefingAltitudeDatum::Msl,
+            _ => return None,
+        };
+        let (lower_ft, lower_reference) = limit(dict.get("minimum"), &qualifier, false);
+        let (upper_ft, upper_reference) = limit(dict.get("maximum"), &qualifier, true);
+        if lower_ft.is_none() && upper_ft.is_none() && upper_reference != Some(Reference::Unl) {
+            return None;
+        }
         return Some(BriefingAltitudeRange {
-            lower_ft: min_ft.map(|v| v.round() as i32),
-            upper_ft: max_ft.map(|v| v.round() as i32),
-            datum: if is_agl {
-                BriefingAltitudeDatum::Agl
-            } else {
-                BriefingAltitudeDatum::Msl
-            },
+            lower_ft,
+            upper_ft,
+            datum,
+            lower_reference,
+            upper_reference,
             lower_upper_ft: None,
         });
     }
@@ -184,35 +190,89 @@ pub fn parse_altitude(val: Option<&Value>) -> Option<BriefingAltitudeRange> {
             .or_else(|| obj.get("plainText").and_then(Value::as_str))?;
         Some(raw.trim().to_ascii_uppercase())
     };
-    let base = cond_text("conditionBase").map(|s| parse_hundreds(&s));
-    let top = cond_text("conditionTop").map(|s| parse_hundreds(&s));
+    let floor = cond_text("conditionBase");
+    let base = floor.as_deref().map(parse_hundreds);
+    let ceiling = cond_text("conditionTop");
+    let upper_unlimited = ceiling.as_deref().is_some_and(unlimited);
+    let top = ceiling.as_deref().map(parse_hundreds);
     let base_low = base.as_ref().and_then(|b| b.0);
     let top_low = top.as_ref().and_then(|t| t.0);
-    if base_low.is_none() && top_low.is_none() {
+    if base_low.is_none() && top_low.is_none() && !upper_unlimited {
         return None;
     }
     Some(BriefingAltitudeRange {
         lower_ft: base_low,
+        lower_reference: floor.as_deref().and_then(encoded_reference),
+        upper_reference: ceiling.as_deref().and_then(encoded_reference),
         upper_ft: top.as_ref().and_then(|t| t.1.or(t.0)),
         datum: BriefingAltitudeDatum::Msl,
         lower_upper_ft: base.and_then(|b| b.1),
     })
 }
 
+fn limit(raw: Option<&Value>, qualifier: &str, upper: bool) -> (Option<i32>, Option<Reference>) {
+    if let Some(ft) = double_value(raw)
+        .filter(|v| (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(v))
+        .map(|v| v.round() as i32)
+    {
+        return match qualifier {
+            "AGL" if ft < 0 => (None, None),
+            "AGL" | "" if ft == 0 => (Some(0), None),
+            "AGL" => (Some(ft), None),
+            _ => (Some(ft), Some(Reference::Msl)),
+        };
+    }
+    let Some(value) = raw.and_then(Value::as_str) else {
+        return (None, None);
+    };
+    let value = value.trim().to_ascii_uppercase();
+    match encoded_reference(&value) {
+        Some(Reference::Sfc) if !upper => (Some(0), Some(Reference::Sfc)),
+        Some(Reference::Unl) if upper => (None, Some(Reference::Unl)),
+        Some(Reference::Fl) if !value.contains('-') => {
+            (parse_hundreds(&value).0, Some(Reference::Fl))
+        }
+        _ => (None, None),
+    }
+}
+
+fn encoded_reference(value: &str) -> Option<Reference> {
+    match value {
+        "SFC" | "SURFACE" | "GND" => Some(Reference::Sfc),
+        s if unlimited(s) => Some(Reference::Unl),
+        s if s.starts_with("FL") => Some(Reference::Fl),
+        _ => None,
+    }
+}
+
+fn unlimited(s: &str) -> bool {
+    matches!(
+        s.trim().to_ascii_uppercase().as_str(),
+        "UNL" | "UNLTD" | "UNLIMITED"
+    )
+}
+
 /// Parses `SFC` -> `(Some(0), None)`, `190` -> `(Some(19000), None)`, `050-090` -> `(Some(5000), Some(9000))`.
 #[must_use]
 pub fn parse_hundreds(raw: &str) -> (Option<i32>, Option<i32>) {
     let trimmed = raw.trim().to_ascii_uppercase();
-    if trimmed == "SFC" || trimmed == "SURFACE" {
+    if matches!(trimmed.as_str(), "SFC" | "SURFACE" | "GND") {
         return (Some(0), None);
     }
     let parts: Vec<&str> = trimmed.split('-').collect();
+    if parts.len() > 2 {
+        return (None, None);
+    }
     let mut values = Vec::with_capacity(parts.len());
     for part in &parts {
-        let Ok(v) = part.trim().parse::<i32>() else {
+        let level = part.trim().strip_prefix("FL").unwrap_or(part).trim();
+        if level.len() > 3 || !level.bytes().all(|c| c.is_ascii_digit()) {
+            return (None, None);
+        }
+        let Some(v) = level.parse::<i32>().ok().and_then(|v| v.checked_mul(100)) else {
             return (None, None);
         };
-        values.push(v.saturating_mul(100));
+        values.push(v);
     }
     let Some(&first) = values.first() else {
         return (None, None);
@@ -222,6 +282,9 @@ pub fn parse_hundreds(raw: &str) -> (Option<i32>, Option<i32>) {
     } else {
         None
     };
+    if second.is_some_and(|last| last < first) {
+        return (None, None);
+    }
     (Some(first), second)
 }
 

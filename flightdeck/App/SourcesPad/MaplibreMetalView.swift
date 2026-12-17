@@ -2928,18 +2928,18 @@ struct MaplibreMetalView: UIViewRepresentable {
 
         @discardableResult
         private func syncCelestialSkyAndStarfield(mapPtr: OpaquePointer, hasAero: Bool) -> Bool {
-            let utcUnixSec = Date().timeIntervalSince1970
+            // A fixed replay clock lets the same shelf be inspected against daylight and night skies.
+            // A chart-cycle override must never change celestial lighting in live flight.
+            let utc = parent.controller.isPreviewingTrack ? parent.controller.dataPackStore.effectiveReferenceUtc : Date()
             let curOrbSky = activeOrbit
             let fallbackAltM = parent.controller.latestFrame?.ownship.cameraHeightM ?? 0.0
             let sky = parent.controller.evaluateSky(
-                utcUnixSeconds: utcUnixSec,
+                utcUnixSeconds: utc.timeIntervalSince1970,
                 fallbackLatitudeDeg: curOrbSky.latitude,
                 fallbackLongitudeDeg: curOrbSky.longitude,
                 fallbackAltitudeDatumM: fallbackAltM
             )
-            // Always supply real UTC Sun direction so Sun glare, Moon phase, twilight scattering,
-            // and daytime star fade work accurately in both SVS and Main Map. Night-side ground/chart
-            // luminance is governed solely by `nightBright`.
+            // Ground and chart luminance can stay legible independently of the sky.
             let useHostSunTerminator = sky.hasSun
             let nightBright: Float = {
                 guard parent.controller.celestialBody.isEarthWgs84 else {

@@ -393,6 +393,7 @@ typedef struct FlightDeckAirspaceStyle {
 
 FlightDeckByteBuffer flightdeck_airspace_style_layers_json(FlightDeckAirspaceStyle input);
 FlightDeckByteBuffer flightdeck_inspected_airspace_layers_json(void);
+FlightDeckByteBuffer flightdeck_briefing_volume_layers_json(void);
 
 FlightDeckByteBuffer flightdeck_aero_style_layers_json(
     uint8_t kind,

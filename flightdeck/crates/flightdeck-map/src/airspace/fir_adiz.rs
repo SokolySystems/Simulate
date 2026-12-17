@@ -1,17 +1,17 @@
-//! Official FAA NASR ARTCC/FIR/UIR (`ARB_BASE`/`ARB_SEG`), U.S. ADIZ (`14 CFR Part 99`),
+//! Official FAA NASR ARTCC/FIR (`ARB_BASE`/`ARB_SEG`), U.S. ADIZ (`14 CFR Part 99`),
 //! Washington DC SFRA/FRZ (`14 CFR Part 93 Subpart V`), and ICAO/FAA hemispheric cruise tables.
 
 use std::sync::OnceLock;
 
-use flightbag_core::{AirspacePolygon, AltitudeDatum, CommIndex};
+use flightbag_core::{AirspacePolygon, CommIndex, VerticalLimit};
 use serde::Deserialize;
 use world_core::GeodeticPosition;
 
 mod zones;
 
 use super::query::geom::{
-    METRES_PER_NM, OutlineGeoJsonProps, format_alt_summary_exclusive, great_circle_m,
-    point_in_polygons, polygons_to_outline_geojson,
+    METRES_PER_NM, OutlineGeoJsonProps, format_alt_summary, great_circle_m, point_in_polygons,
+    polygons_to_outline_geojson, regional_outline,
 };
 use super::query::types::{
     CruiseTableBandJson, CruiseTableJson, InspectedAirspaceHit, resolve_freqs,
@@ -34,14 +34,10 @@ struct FirAdizVolume {
     name: String,
     class_code: String,
     local_type: String,
-    lower_ft: i32,
-    upper_ft: i32,
-    lower_datum: AltitudeDatum,
-    upper_datum: AltitudeDatum,
+    extent: Extent,
     agency: String,
     hours: String,
     remarks: String,
-    cruise_kind: CruiseKind,
     center_lat: f64,
     center_lon: f64,
     min_lat: f64,
@@ -52,11 +48,48 @@ struct FirAdizVolume {
 }
 
 #[derive(Clone, Copy)]
-enum CruiseKind {
-    None,
-    FirLow,
-    UirHigh,
-    OceanicAll,
+enum Extent {
+    Structure(Structure),
+    Limits {
+        lower: VerticalLimit,
+        upper: VerticalLimit,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Structure {
+    Low,
+    High,
+    Unlimited,
+}
+
+impl Extent {
+    fn structure(self) -> Option<Structure> {
+        match self {
+            Self::Structure(s) => Some(s),
+            Self::Limits { .. } => None,
+        }
+    }
+}
+
+impl Structure {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Low => "LOW",
+            Self::High => "HIGH",
+            Self::Unlimited => "UNLIMITED",
+        }
+    }
+
+    fn frequency_band(self) -> (i32, i32) {
+        // CommIndex selects LOW and HIGH radios by testing either side of 18,000 ft.
+        // These sample points are solely for the frequency filter.
+        match self {
+            Self::Low => (0, 0),
+            Self::High => (18_000, 18_000),
+            Self::Unlimited => (0, 18_000),
+        }
+    }
 }
 
 static VOLUMES: OnceLock<Vec<FirAdizVolume>> = OnceLock::new();
@@ -65,7 +98,7 @@ fn volumes() -> &'static [FirAdizVolume] {
     VOLUMES.get_or_init(build_all_volumes).as_slice()
 }
 
-/// Returns all FIR, UIR, ADIZ, and DC SFRA/FRZ airspaces containing `(lat_deg, lon_deg)`.
+/// Returns all ARTCC, FIR, ADIZ, and DC SFRA/FRZ airspaces containing `(lat_deg, lon_deg)`.
 pub(super) fn query_fir_uir_adiz(
     lat_deg: f64,
     lon_deg: f64,
@@ -87,7 +120,7 @@ pub(super) fn query_fir_uir_adiz(
         .collect()
 }
 
-/// Searches static FIR, UIR, ADIZ, and DC SFRA/FRZ airspaces by identifier or name.
+/// Searches static ARTCC, FIR, ADIZ, and DC SFRA/FRZ airspaces by identifier or name.
 pub(super) fn search_fir_uir_adiz(
     raw_query: &str,
     near: Option<(f64, f64)>,
@@ -119,7 +152,7 @@ pub(super) fn search_fir_uir_adiz(
     ranked.sort_by(|a, b| {
         a.0.cmp(&b.0)
             .then_with(|| a.1.total_cmp(&b.1))
-            .then_with(|| a.2.lower_ft.cmp(&b.2.lower_ft))
+            .then_with(|| a.2.extent.structure().cmp(&b.2.extent.structure()))
     });
     ranked.truncate(limit);
     ranked
@@ -135,39 +168,57 @@ fn hit_from_volume(
 ) -> InspectedAirspaceHit {
     let (q_lat, q_lon) = query_pt.unwrap_or((vol.center_lat, vol.center_lon));
     let refs: Vec<&AirspacePolygon> = vol.polygons.iter().collect();
-    let freqs = if matches!(vol.class_code.as_str(), "FIR" | "UIR") {
-        resolve_freqs(
-            "",
-            &vol.agency,
-            &vol.ident,
-            q_lat,
-            q_lon,
-            vol.lower_ft,
-            vol.upper_ft,
-            comms,
-        )
-    } else {
-        Vec::new()
-    };
+    let freqs = vol.extent.structure().map_or_else(Vec::new, |s| {
+        let (low, high) = s.frequency_band();
+        resolve_freqs("", &vol.agency, &vol.ident, q_lat, q_lon, low, high, comms)
+    });
+    let (lower_ft, upper_ft, lower_datum, upper_datum, altitude_summary, outline_geojson) =
+        match vol.extent {
+            Extent::Limits { lower, upper } => (
+                lower.value_ft,
+                upper.value_ft,
+                lower.datum.tag(),
+                upper.datum.tag(),
+                format_alt_summary(lower.value_ft, lower.datum, upper.value_ft, upper.datum),
+                polygons_to_outline_geojson(
+                    &refs,
+                    OutlineGeoJsonProps {
+                        class_code: &vol.class_code,
+                        lower,
+                        upper,
+                        terrain_limits: Default::default(),
+                        ceiling_source: super::pmtiles::CeilingSource::Defined,
+                        transition: None,
+                    },
+                ),
+            ),
+            Extent::Structure(s) => {
+                let label = s.label();
+                (
+                    0,
+                    0,
+                    "unspecified",
+                    "unspecified",
+                    label.to_owned(),
+                    regional_outline(&refs, &vol.class_code, label),
+                )
+            }
+        };
     InspectedAirspaceHit {
         airspace_key: vol.airspace_key.clone(),
         ident: vol.ident.clone(),
         name: vol.name.clone(),
         class_code: vol.class_code.clone(),
         local_type: vol.local_type.clone(),
-        lower_ft: vol.lower_ft,
-        upper_ft: vol.upper_ft,
-        lower_datum: vol.lower_datum.tag().to_owned(),
-        upper_datum: vol.upper_datum.tag().to_owned(),
-        altitude_summary: format_alt_summary_exclusive(
-            vol.lower_ft,
-            vol.lower_datum,
-            false,
-            vol.upper_ft,
-            vol.upper_datum,
-            false,
-            super::pmtiles::CeilingSource::Defined,
-        ),
+        lower_ft,
+        upper_ft,
+        lower_datum: lower_datum.to_owned(),
+        upper_datum: upper_datum.to_owned(),
+        lower_exclusive: false,
+        upper_exclusive: false,
+        lower_min_agl_ft: None,
+        upper_min_agl_ft: None,
+        altitude_summary,
         agency: vol.agency.clone(),
         hours: vol.hours.clone(),
         is_enroute_blanket: false,
@@ -175,23 +226,12 @@ fn hit_from_volume(
         center_lon: vol.center_lon,
         frequencies: freqs,
         remarks: vol.remarks.clone(),
-        cruise_table: build_cruise_table(vol.cruise_kind),
-        outline_geojson: polygons_to_outline_geojson(
-            &refs,
-            OutlineGeoJsonProps {
-                class_code: &vol.class_code,
-                lower_ft: vol.lower_ft,
-                upper_ft: vol.upper_ft,
-                lower_datum: vol.lower_datum,
-                upper_datum: vol.upper_datum,
-                ceiling_source: super::pmtiles::CeilingSource::Defined,
-                transition: None,
-            },
-        ),
+        cruise_table: vol.extent.structure().map(build_cruise_table),
+        outline_geojson,
     }
 }
 
-fn build_cruise_table(kind: CruiseKind) -> Option<CruiseTableJson> {
+fn build_cruise_table(kind: Structure) -> CruiseTableJson {
     let vfr_band = CruiseTableBandJson {
         stratum: "VFR (> 3,000' AGL – 17,999' MSL)".to_owned(),
         eastbound: "Odd + 500' (3,500' – 17,500')".to_owned(),
@@ -214,24 +254,23 @@ fn build_cruise_table(kind: CruiseKind) -> Option<CruiseTableJson> {
     };
 
     let (basis, bands) = match kind {
-        CruiseKind::None => return None,
-        CruiseKind::FirLow => (
+        Structure::Low => (
             "Magnetic Course (14 CFR § 91.159 / § 91.179)".to_owned(),
             vec![vfr_band, ifr_low_band],
         ),
-        CruiseKind::UirHigh => (
+        Structure::High => (
             "Magnetic Course (14 CFR § 91.179)".to_owned(),
             vec![ifr_rvsm_band, ifr_non_rvsm_band],
         ),
-        CruiseKind::OceanicAll => (
+        Structure::Unlimited => (
             "Magnetic Course (14 CFR § 91.159 / § 91.179)".to_owned(),
             vec![vfr_band, ifr_low_band, ifr_rvsm_band, ifr_non_rvsm_band],
         ),
     };
-    Some(CruiseTableJson {
+    CruiseTableJson {
         course_basis: basis,
         bands,
-    })
+    }
 }
 
 fn build_all_volumes() -> Vec<FirAdizVolume> {
@@ -256,40 +295,16 @@ fn volume_from_fir_record(rec: RawFirRecord) -> Option<FirAdizVolume> {
         return None;
     }
     let clean_name = rec.name.trim().trim_end_matches(" ARTCC").to_owned();
-    let (class_code, suffix, lower_ft, lower_datum, upper_ft, upper_datum, cruise_kind) =
-        match rec.altitude.as_str() {
-            "HIGH" => (
-                "UIR",
-                "UIR",
-                18_000,
-                AltitudeDatum::Msl,
-                60_000,
-                AltitudeDatum::FlightLevel,
-                CruiseKind::UirHigh,
-            ),
-            "UNLIMITED" => (
-                "FIR",
-                "FIR",
-                0,
-                AltitudeDatum::Surface,
-                60_000,
-                AltitudeDatum::Unlimited,
-                CruiseKind::OceanicAll,
-            ),
-            _ => (
-                "FIR",
-                "FIR",
-                0,
-                AltitudeDatum::Surface,
-                17_999,
-                AltitudeDatum::Msl,
-                CruiseKind::FirLow,
-            ),
-        };
-    let display_name = if clean_name.ends_with("FIR") || clean_name.ends_with("UIR") {
+    let (class_code, extent) = match rec.altitude.as_str() {
+        "HIGH" => ("ARTCC", Structure::High),
+        "LOW" => ("ARTCC", Structure::Low),
+        "UNLIMITED" => ("FIR", Structure::Unlimited),
+        _ => return None,
+    };
+    let display_name = if clean_name.ends_with(class_code) {
         clean_name
     } else {
-        format!("{clean_name} {suffix}")
+        format!("{clean_name} {class_code}")
     };
     let ident = if rec.icao.is_empty() {
         rec.id.clone()
@@ -298,19 +313,15 @@ fn volume_from_fir_record(rec: RawFirRecord) -> Option<FirAdizVolume> {
     };
     zones::make_volume(
         zones::VolumeSpec {
-            airspace_key: format!("{} {}", rec.id, suffix),
+            airspace_key: format!("{} {class_code} {}", rec.id, rec.altitude),
             ident,
             name: display_name,
             class_code: class_code.to_owned(),
-            local_type: format!("ARTCC_{suffix}"),
-            lower_ft,
-            upper_ft,
-            lower_datum,
-            upper_datum,
+            local_type: format!("{class_code}_{}", rec.altitude),
+            extent: Extent::Structure(extent),
             agency: format!("{} ARTCC", rec.id),
-            hours: String::from("H24"),
+            hours: String::new(),
             remarks: String::new(),
-            cruise_kind,
         },
         vec![AirspacePolygon {
             exterior: coords,

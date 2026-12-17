@@ -73,9 +73,7 @@ enum EarthStyleBuilder {
         "briefing-runway-closed-x-flash", "briefing-runway-closed-x",
     ]
     /// Briefing layers drawn in the SVS only: TFR / UAS volumes (§6.2) and the selected volume.
-    static let briefingSvsOnlyLayerIds = [
-        "briefing-volume-agl", "briefing-volume-msl", "briefing-volume-selected-agl", "briefing-volume-selected-msl",
-    ]
+    static let briefingSvsOnlyLayerIds = FlightDeckAeroStyleLayers.briefingVolumes().compactMap { $0["id"] as? String }
     static let svsBuildingsSkylineLayerId = "svs-buildings-skyline"
     static let svsBuildingsMidriseLayerId = "svs-buildings-midrise"
 
@@ -1397,77 +1395,7 @@ enum EarthStyleBuilder {
                     "line-opacity": 1.0,
                 ],
             ],
-            // SVS only (§6.2): translucent volumes with a floor and a ceiling for TFRs and UAS areas.
-            // "agl" puts each vertex on the terrain under it (renderer ElevationDatum::VertexAgl).
-            [
-                "id": "briefing-volume-agl",
-                "type": "fill-extrusion",
-                "source": sourceName,
-                "filter": ["all", isArea, ["==", ["get", "volume"], true], ["==", ["get", "datum"], "agl"]],
-                "layout": ["visibility": "none"],
-                "paint": [
-                    "fill-extrusion-translucent": true,
-                    "fill-extrusion-vertical-gradient": true,
-                    "fill-extrusion-base": ["get", "base_m"],
-                    "fill-extrusion-height": ["get", "top_m"],
-                    "fill-extrusion-base-datum": "agl",
-                    "fill-extrusion-height-datum": "agl",
-                    "fill-extrusion-color": severityColor,
-                    "fill-extrusion-opacity": 0.32,
-                ],
-            ],
-            [
-                "id": "briefing-volume-msl",
-                "type": "fill-extrusion",
-                "source": sourceName,
-                "filter": ["all", isArea, ["==", ["get", "volume"], true], ["==", ["get", "datum"], "msl"]],
-                "layout": ["visibility": "none"],
-                "paint": [
-                    "fill-extrusion-translucent": true,
-                    "fill-extrusion-vertical-gradient": true,
-                    "fill-extrusion-base": ["get", "base_m"],
-                    "fill-extrusion-height": ["get", "top_m"],
-                    "fill-extrusion-base-datum": "msl",
-                    "fill-extrusion-height-datum": "msl",
-                    "fill-extrusion-color": severityColor,
-                    "fill-extrusion-opacity": 0.32,
-                ],
-            ],
-            // SVS: the selected volume in cyan, drawn over its severity volume.
-            [
-                "id": "briefing-volume-selected-agl",
-                "type": "fill-extrusion",
-                "source": sourceName,
-                "filter": ["all", isArea, ["==", ["get", "volume"], true], ["==", ["get", "datum"], "agl"],
-                           ["==", ["get", "selected"], true]],
-                "layout": ["visibility": "none"],
-                "paint": [
-                    "fill-extrusion-translucent": true,
-                    "fill-extrusion-base": ["get", "base_m"],
-                    "fill-extrusion-height": ["get", "top_m"],
-                    "fill-extrusion-base-datum": "agl",
-                    "fill-extrusion-height-datum": "agl",
-                    "fill-extrusion-color": AvionicsColorSystem.commanded.hex,
-                    "fill-extrusion-opacity": 0.45,
-                ],
-            ],
-            [
-                "id": "briefing-volume-selected-msl",
-                "type": "fill-extrusion",
-                "source": sourceName,
-                "filter": ["all", isArea, ["==", ["get", "volume"], true], ["==", ["get", "datum"], "msl"],
-                           ["==", ["get", "selected"], true]],
-                "layout": ["visibility": "none"],
-                "paint": [
-                    "fill-extrusion-translucent": true,
-                    "fill-extrusion-base": ["get", "base_m"],
-                    "fill-extrusion-height": ["get", "top_m"],
-                    "fill-extrusion-base-datum": "msl",
-                    "fill-extrusion-height-datum": "msl",
-                    "fill-extrusion-color": AvionicsColorSystem.commanded.hex,
-                    "fill-extrusion-opacity": 0.45,
-                ],
-            ],
+        ] + FlightDeckAeroStyleLayers.briefingVolumes() + [
             // Route segment inside an area during the flight (§5.4): a casing plus a severity line,
             // drawn over the magenta route so the pilot sees where it applies.
             [

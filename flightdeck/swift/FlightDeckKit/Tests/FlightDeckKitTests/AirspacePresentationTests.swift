@@ -19,7 +19,53 @@ struct AirspacePresentationTests {
             #expect(unbounded["fill-extrusion-part"] as? String == "walls")
             #expect(unbounded["fill-extrusion-height"] as? Double == 100_000)
             #expect(paints.contains { $0["fill-extrusion-translucent-profile"] as? String == "underside-grid" })
+            #expect(paints.contains { $0["fill-extrusion-base-min-agl"] != nil && $0["fill-extrusion-height-min-agl"] != nil })
+            #expect(paints.contains { $0["line-elevation-min-agl"] != nil })
         }
+    }
+
+    @Test("AIXM terrain limits and source disagreements survive iPad search and point selection")
+    func specialUseLimits() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AeroDataPackStore(storeDirectory: dir)
+        let seed = try #require(store.installedPacks.first { $0.authority == .faaNasrAirspace })
+        guard seed.airacCode == "2612" else { return }
+        store.setReferenceUtcOverride(seed.effectiveFromUtc.addingTimeInterval(60))
+        let controller = FlightDeckController(body: .earthWgs84Egm96, dataPackStore: store)
+        let point = controller.airspacesAtPoint(latitudeDeg: 32.83313, longitudeDeg: -110.00849)
+        for hits in [point, controller.searchAirspaces("JACKAL")] {
+            let low = try #require(hits.first { $0.ident == "JACKAL LOW MOA" && $0.lowerFt == 100 })
+            let high = try #require(hits.first { $0.ident == "JACKAL MOA" })
+            #expect(low.upperMinAglFt == 3000)
+            #expect(low.upperMinAglFt == high.lowerMinAglFt)
+            #expect(low.upperFt == 11000 && high.lowerFt == 11000)
+            #expect(low.upperExclusive && !high.lowerExclusive && high.upperExclusive)
+            #expect(low.altitudeSummary == "100' AGL - <MAX(11,000' MSL, 3,000' AGL)")
+            #expect(high.altitudeSummary == "MAX(11,000' MSL, 3,000' AGL) - <FL180")
+            #expect(low.outlineGeoJson.contains("\"upper_min_agl_ft\":3000"))
+            #expect(high.outlineGeoJson.contains("\"lower_min_agl_ft\":3000"))
+        }
+        let hudson = controller.airspacesAtPoint(latitudeDeg: 40.775, longitudeDeg: -73.999)
+        let center = hudson.filter { $0.classCode == "ARTCC" && $0.ident == "KZNY" }
+        #expect(center.map(\.altitudeSummary) == ["LOW", "HIGH"])
+        #expect(center.allSatisfy { $0.upperDatum == "unspecified" && !$0.outlineGeoJson.contains("upper_m") })
+        #expect(Set(center.map(\.id)).count == 2)
+        let occasional = try #require(controller.searchAirspaces("EGLIN A WEST").first)
+        #expect(occasional.lowerFt == 1000 && occasional.lowerDatum == "agl")
+        #expect(occasional.lowerMinAglFt == nil && occasional.remarks.contains("200 ft AGL"))
+        let cape = controller.airspacesAtPoint(latitudeDeg: 28.4475, longitudeDeg: -80.690165)
+        let unlimited = try #require(cape.first { $0.ident == "R-2934" })
+        #expect(unlimited.altitudeSummary == "1,200' MSL - UNL")
+        #expect(unlimited.remarks.contains("1200 ft AGL"))
+        let west = controller.airspacesAtPoint(latitudeDeg: 32.683889, longitudeDeg: -113.949855)
+        let high = try #require(west.first { $0.ident == "R-2301W" })
+        #expect(high.upperDatum == "msl" && high.upperFt == 80000 && high.remarks.contains("FL800"))
+        let luke = try #require(controller.searchAirspaces("A-231").first { $0.lowerFt == 4000 })
+        #expect(luke.lowerDatum == "msl" && luke.remarks.contains("4000 ft AGL"))
+        let inner = controller.airspacesAtPoint(latitudeDeg: 31.2877775, longitudeDeg: -88.9125)
+        let deSoto = inner.filter { $0.ident == "DE SOTO 1 MOA" }
+        #expect(deSoto.map(\.altitudeSummary) == ["3,000' AGL - 10,000' MSL"])
     }
 
     @Test("Point and catalog inspection use the same active NASR cycle as the globe")

@@ -513,7 +513,7 @@ struct PadMapHoldOverlay: View {
         case "D": Color.cyan
         case "E": Color.green
         case "P", "R", "TFR", "ADIZ", "SFRA", "FRZ": Color.red
-        case "FIR": Color.teal
+        case "FIR", "ARTCC": Color.teal
         case "UIR": Color.indigo
         case "MOA", "W", "A": Color.orange
         default: PadFplPalette.plannedRoute

@@ -1,11 +1,11 @@
 //! Washington DC SFRA/FRZ (`14 CFR Part 93 Subpart V`) and U.S. ADIZ (`14 CFR Part 99`) geometry.
 
-use flightbag_core::{AirspacePolygon, AltitudeDatum};
+use flightbag_core::{AirspacePolygon, VerticalLimit};
 use serde::Deserialize;
 use world_core::GeodeticPosition;
 
 use super::super::query::geom::polygons_centroid;
-use super::{CruiseKind, FirAdizVolume};
+use super::{Extent, FirAdizVolume};
 
 const US_ADIZ_SFRA_JSON: &str = include_str!("../data/us_adiz_sfra.json");
 
@@ -45,10 +45,15 @@ pub(super) fn append_special_security_zones(out: &mut Vec<FirAdizVolume>) {
         if polys.is_empty() {
             continue;
         }
-        let upper_datum = if rec.upper_unlimited {
-            AltitudeDatum::Unlimited
+        let lower = if rec.lower_ft == 0 {
+            VerticalLimit::SURFACE
         } else {
-            AltitudeDatum::Msl
+            VerticalLimit::msl_ft(rec.lower_ft)
+        };
+        let upper = if rec.upper_unlimited {
+            VerticalLimit::unlimited(rec.upper_ft)
+        } else {
+            VerticalLimit::msl_ft(rec.upper_ft)
         };
         if let Some(vol) = make_volume(
             VolumeSpec {
@@ -57,14 +62,10 @@ pub(super) fn append_special_security_zones(out: &mut Vec<FirAdizVolume>) {
                 name: rec.name,
                 class_code: rec.class_code,
                 local_type: rec.local_type,
-                lower_ft: rec.lower_ft,
-                upper_ft: rec.upper_ft,
-                lower_datum: AltitudeDatum::Surface,
-                upper_datum,
+                extent: Extent::Limits { lower, upper },
                 agency: rec.agency,
                 hours: rec.hours,
                 remarks: rec.remarks,
-                cruise_kind: CruiseKind::None,
             },
             polys,
         ) {
@@ -102,14 +103,10 @@ pub(super) struct VolumeSpec {
     pub(super) name: String,
     pub(super) class_code: String,
     pub(super) local_type: String,
-    pub(super) lower_ft: i32,
-    pub(super) upper_ft: i32,
-    pub(super) lower_datum: AltitudeDatum,
-    pub(super) upper_datum: AltitudeDatum,
+    pub(super) extent: Extent,
     pub(super) agency: String,
     pub(super) hours: String,
     pub(super) remarks: String,
-    pub(super) cruise_kind: CruiseKind,
 }
 
 pub(super) fn make_volume(
@@ -139,14 +136,10 @@ pub(super) fn make_volume(
         name: spec.name,
         class_code: spec.class_code,
         local_type: spec.local_type,
-        lower_ft: spec.lower_ft,
-        upper_ft: spec.upper_ft,
-        lower_datum: spec.lower_datum,
-        upper_datum: spec.upper_datum,
+        extent: spec.extent,
         agency: spec.agency,
         hours: spec.hours,
         remarks: spec.remarks,
-        cruise_kind: spec.cruise_kind,
         center_lat,
         center_lon,
         min_lat,

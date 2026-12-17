@@ -3,6 +3,7 @@
 pub(in crate::airspace) mod geom;
 mod merge;
 mod notes;
+mod point;
 pub(in crate::airspace) mod types;
 
 use std::collections::BTreeMap;
@@ -17,11 +18,11 @@ use flightdeck_link::error::FlightDeckError;
 
 use geom::{
     DirEntry, METRES_PER_NM, OutlineGeoJsonProps, binary_search_dir, format_alt_summary_exclusive,
-    great_circle_m, lon_lat_to_tile, maybe_gunzip, parse_directory, point_in_polygons,
-    polygons_centroid, polygons_to_outline_geojson, read_slice_at, zxy_to_tile_id,
+    great_circle_m, maybe_gunzip, parse_directory, polygons_centroid, polygons_to_outline_geojson,
+    read_slice_at, zxy_to_tile_id,
 };
-use merge::merge_point_hits;
 use notes::enrich_operational_notes;
+pub use point::AirspacePoint;
 use types::{is_background_class_e, resolve_freqs};
 
 pub use types::{
@@ -30,8 +31,8 @@ pub use types::{
 };
 
 use super::pmtiles::{
-    CeilingSource, DecodedAirspaceFeature, PmTilesHeader, decode_mvt_airspace_features,
-    parse_pmtiles_header,
+    CeilingSource, DecodedAirspaceFeature, PmTilesHeader, TerrainLimits,
+    decode_mvt_airspace_features, parse_pmtiles_header,
 };
 use super::pmtiles_wire::pm_err;
 
@@ -47,6 +48,7 @@ struct CatalogEntry {
     lower: VerticalLimit,
     upper: VerticalLimit,
     ceiling_source: CeilingSource,
+    terrain_limits: TerrainLimits,
     part: String,
     agency: String,
     hours: String,
@@ -112,30 +114,15 @@ impl AirspacePmTilesIndex {
         lon_deg: f64,
         comms: Option<&CommIndex>,
     ) -> Vec<InspectedAirspaceHit> {
-        if !lat_deg.is_finite() || !lon_deg.is_finite() {
+        let Some(point) = AirspacePoint::new(lat_deg, lon_deg) else {
             return Vec::new();
-        }
-        let target_z = self.header.max_zoom.min(8).max(self.header.min_zoom);
-        let features = self.load_covering_tile(target_z, lat_deg, lon_deg);
-        let containing: Vec<&DecodedAirspaceFeature> = features
-            .iter()
-            .filter(|feat| point_in_polygons(&feat.volume.polygons, lat_deg, lon_deg))
-            .collect();
-        let mut hits = merge_point_hits(&containing, (lat_deg, lon_deg), comms);
-        for extra in super::fir_adiz::query_fir_uir_adiz(lat_deg, lon_deg, comms) {
-            if !hits.iter().any(|h| h.airspace_key == extra.airspace_key) {
-                hits.push(extra);
-            }
-        }
-        hits.sort_by(|a, b| {
-            a.is_enroute_blanket
-                .cmp(&b.is_enroute_blanket)
-                .then_with(|| point_display_tier(a).cmp(&point_display_tier(b)))
-                .then_with(|| a.lower_ft.cmp(&b.lower_ft))
-                .then_with(|| a.upper_ft.cmp(&b.upper_ft))
-                .then_with(|| a.name.cmp(&b.name))
-        });
-        hits
+        };
+        let features = point
+            .tiles(self.header.min_zoom, self.header.max_zoom)
+            .find_map(|(z, x, y)| self.read_tile(z, x, y).ok().filter(|tile| !tile.is_empty()))
+            .unwrap_or_default();
+        let regions = super::fir_adiz::query_fir_uir_adiz(lat_deg, lon_deg, comms);
+        point.merged_hits(&features, comms, regions)
     }
 
     /// Searches airspaces by `ident` or `name` across the cached overview catalog.
@@ -217,13 +204,14 @@ impl AirspacePmTilesIndex {
             upper_ft: entry.upper.value_ft,
             lower_datum: entry.lower.datum.tag().to_owned(),
             upper_datum: entry.ceiling_source.tag(entry.upper.datum).to_owned(),
+            lower_exclusive: entry.lower.exclusive,
+            upper_exclusive: entry.upper.exclusive,
+            lower_min_agl_ft: entry.terrain_limits.lower_min_agl_ft,
+            upper_min_agl_ft: entry.terrain_limits.upper_min_agl_ft,
             altitude_summary: format_alt_summary_exclusive(
-                entry.lower.value_ft,
-                entry.lower.datum,
-                entry.lower.exclusive,
-                entry.upper.value_ft,
-                entry.upper.datum,
-                entry.upper.exclusive,
+                entry.lower,
+                entry.upper,
+                entry.terrain_limits,
                 entry.ceiling_source,
             ),
             agency: entry.agency,
@@ -235,27 +223,6 @@ impl AirspacePmTilesIndex {
             remarks,
             cruise_table: None,
             outline_geojson: outline,
-        }
-    }
-
-    fn load_covering_tile(
-        &mut self,
-        max_z: u8,
-        lat_deg: f64,
-        lon_deg: f64,
-    ) -> Vec<DecodedAirspaceFeature> {
-        let mut z = max_z;
-        loop {
-            let (tx, ty) = lon_lat_to_tile(lon_deg, lat_deg, z);
-            if let Ok(feats) = self.read_tile(z, tx, ty)
-                && !feats.is_empty()
-            {
-                return feats;
-            }
-            if z <= self.header.min_zoom {
-                return Vec::new();
-            }
-            z = z.saturating_sub(1);
         }
     }
 
@@ -294,6 +261,7 @@ impl AirspacePmTilesIndex {
                         feat.volume.lower,
                         upper,
                         feat.ceiling_source,
+                        feat.terrain_limits,
                     );
                     map.entry(key).or_insert_with(|| CatalogEntry {
                         airspace_key: feat.raw_airspace_key.clone(),
@@ -304,6 +272,7 @@ impl AirspacePmTilesIndex {
                         lower: feat.volume.lower,
                         upper,
                         ceiling_source: feat.ceiling_source,
+                        terrain_limits: feat.terrain_limits,
                         part: feat.part,
                         agency: feat.volume.controlling_agency.clone().unwrap_or_default(),
                         hours: feat.volume.hours_of_use.clone().unwrap_or_default(),
@@ -335,6 +304,7 @@ impl AirspacePmTilesIndex {
                     && f.part == entry.part
                     && f.volume.lower == entry.lower
                     && f.ceiling_source == entry.ceiling_source
+                    && f.terrain_limits == entry.terrain_limits
                     && f.sector_ceiling() == entry.upper
             })
             .peekable();
@@ -347,10 +317,9 @@ impl AirspacePmTilesIndex {
             &polygons,
             OutlineGeoJsonProps {
                 class_code: &entry.class_code,
-                lower_ft: entry.lower.value_ft,
-                upper_ft: entry.upper.value_ft,
-                lower_datum: entry.lower.datum,
-                upper_datum: entry.upper.datum,
+                lower: entry.lower,
+                upper: entry.upper,
+                terrain_limits: entry.terrain_limits,
                 ceiling_source: entry.ceiling_source,
                 transition,
             },
@@ -444,14 +413,6 @@ fn rank_catalog_matches(
             .then_with(|| a.2.lower.value_ft.cmp(&b.2.lower.value_ft))
     });
     ranked
-}
-
-fn point_display_tier(hit: &InspectedAirspaceHit) -> u8 {
-    match hit.class_code.as_str() {
-        "FIR" => 1,
-        "UIR" => 2,
-        _ => 0,
-    }
 }
 
 #[cfg(test)]

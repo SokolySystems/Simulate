@@ -191,6 +191,45 @@ struct BriefingA2ParseTests {
 
 @Suite("Briefing SVS volumes")
 struct BriefingVolumeTests {
+    @Test("An unlimited TFR keeps its AGL floor and open top through Swift and the SVS bridge")
+    func unlimitedRestriction() throws {
+        let restriction: [String: Any] = [
+            "notamRecord": ["altitudeRange": ["minimum": 1500, "maximum": "UNL", "qualifier": "AGL"]],
+            "geometry": ["shape": [["center": ["latitude": 32.1, "longitude": -111.2], "radius": 5]]]
+        ]
+        let items = LeidosNgbParser.parseAttentionItems(from: [
+            "tfr": ["temporaryFlightRestrictionList": [restriction]]
+        ])
+        let tfr = try #require(items.first { $0.category == .tfr })
+        #expect(tfr.altitude?.upperReference == .unl)
+        #expect(tfr.altitudeLabel == "1,500 ft AGL–UNL")
+        #expect(tfr.altitude?.label == tfr.altitudeLabel)
+        let geoJson = BriefingGeoJsonBuilder.buildGeoJson(
+            items: [tfr], visibleGroups: Set(BriefingFilterGroup.allCases), selectedItemId: tfr.id
+        )
+        #expect(geoJson.contains("\"source_lower_datum\":\"agl\""))
+        #expect(geoJson.contains("\"source_upper_datum\":\"unl\""))
+        let paints = FlightDeckAeroStyleLayers.briefingVolumes().compactMap { $0["paint"] as? [String: Any] }
+        #expect(paints.contains { $0["fill-extrusion-translucent-profile"] as? String == "fade-top" })
+    }
+
+    @Test("MSL zero, the surface, and a published flight level keep their original references")
+    func references() throws {
+        for (lower, upper, label) in [
+            ("0", "60000", "0 ft MSL–60,000 ft MSL"),
+            ("SFC", "FL600", "SFC–FL600"),
+            ("FL050", "UNLTD", "FL050–UNL")
+        ] {
+            let range = ["minimum": lower, "maximum": upper, "qualifier": "MSL"]
+            let items = LeidosNgbParser.parseAttentionItems(from: [
+                "tfr": ["temporaryFlightRestrictionList": [["altitudeRange": range]]]
+            ])
+            let item = try #require(items.first)
+            #expect(item.altitudeLabel == label)
+            #expect(item.altitude?.label == label)
+        }
+    }
+
     @Test("UAS areas get an AGL volume in metres; G-AIRMETs stay flat")
     func volumes() throws {
         let uas = BriefingAttentionItem(

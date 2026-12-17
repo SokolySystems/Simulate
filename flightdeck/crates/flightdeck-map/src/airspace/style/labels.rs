@@ -1,7 +1,7 @@
 //! IAC sector callouts and SUA limits. A number alone never determines a reference.
 
 use super::AirspaceStyle;
-use super::volumes::{class, part, source_datum};
+use super::volumes::{class, clearance_ft, part, source_datum};
 use serde_json::{Value, json};
 
 fn feet(upper: bool) -> Value {
@@ -21,11 +21,11 @@ fn feet(upper: bool) -> Value {
     }
 }
 
-fn signed(label: Value, upper: bool) -> Value {
+fn signed(label: Value, upper: bool, sua: bool) -> Value {
     let (key, sign) = if upper {
-        ("upper_exclusive", "-")
+        ("upper_exclusive", if sua { "<" } else { "-" })
     } else {
-        ("lower_exclusive", "+")
+        ("lower_exclusive", if sua { ">" } else { "+" })
     };
     json!([
         "case",
@@ -55,10 +55,20 @@ fn tag(upper: bool, sua: bool) -> Value {
     ]);
     let mut value = padded;
     if sua {
+        let clearance = clearance_ft(upper);
         // Fractional hundreds need their exact feet to distinguish, for example,
         // 17,999 ft MSL from a flight level at the next hundred.
         value = json!([
             "case",
+            ["has", clearance],
+            [
+                "concat",
+                "MAX(",
+                ["to-string", ["round", ft]],
+                "' MSL, ",
+                ["to-string", ["get", clearance]],
+                "' AGL)"
+            ],
             ["==", datum, "fl"],
             ["concat", "FL", value],
             ["==", datum, "agl"],
@@ -68,7 +78,7 @@ fn tag(upper: bool, sua: bool) -> Value {
             value
         ]);
     }
-    let value = signed(value, upper);
+    let value = signed(value, upper, sua);
     if upper {
         json!([
             "case",

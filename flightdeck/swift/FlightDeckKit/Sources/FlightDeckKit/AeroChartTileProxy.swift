@@ -90,7 +90,8 @@ public final class PmtilesArchiveReader: @unchecked Sendable {
               let fields = layers.first(where: { $0["id"] as? String == "airspace" })?["fields"] as? [String: Any]
         else { return false }
         return ["source_lower_datum", "source_upper_datum", "sector_upper_datum",
-                "sector_upper_ft", "lower_exclusive", "upper_exclusive", "sector_upper_descriptor"].allSatisfy { fields[$0] != nil }
+                "sector_upper_ft", "lower_exclusive", "upper_exclusive", "sector_upper_descriptor",
+                "lower_min_agl_ft", "upper_min_agl_ft", "notes"].allSatisfy { fields[$0] != nil }
     }
 
     /// Reads and returns the decompressed image payload for `(z, x, y)`, or `nil` if absent.

@@ -23,11 +23,11 @@ pub use geojson::{
 };
 pub use models::{
     BriefingAirportBadge, BriefingAirportInfo, BriefingAltitudeDatum, BriefingAltitudeRange,
-    BriefingAssistantFallbackReply, BriefingAttentionItem, BriefingCameraPreset, BriefingDigest,
-    BriefingEffectiveTime, BriefingError, BriefingFilterGroup, BriefingFlightPhase,
-    BriefingFlightRules, BriefingFlightTour, BriefingGeoLookup, BriefingGeometry,
-    BriefingHazardCategory, BriefingItemFilter, BriefingKind, BriefingPassing,
-    BriefingPlanPromptBundle, BriefingProjectedItem, BriefingRouteWaypoint,
+    BriefingAltitudeReference, BriefingAssistantFallbackReply, BriefingAttentionItem,
+    BriefingCameraPreset, BriefingDigest, BriefingEffectiveTime, BriefingError,
+    BriefingFilterGroup, BriefingFlightPhase, BriefingFlightRules, BriefingFlightTour,
+    BriefingGeoLookup, BriefingGeometry, BriefingHazardCategory, BriefingItemFilter, BriefingKind,
+    BriefingPassing, BriefingPlanPromptBundle, BriefingProjectedItem, BriefingRouteWaypoint,
     BriefingRunwayClosureLine, BriefingRunwaySegment, BriefingSeverity, BriefingShortKeyMapping,
     BriefingStopAnchor, BriefingToolRequest, BriefingToolResponse, BriefingTourProvenance,
     BriefingTourStop, EmptyGeoLookup, NgbParseContext, RawTourStopDraft,

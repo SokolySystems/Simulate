@@ -3,8 +3,9 @@
 mod point_layers;
 
 use crate::models::{
-    BriefingAirportBadge, BriefingAltitudeDatum, BriefingAttentionItem, BriefingFilterGroup,
-    BriefingHazardCategory, BriefingItemFilter, BriefingRunwayClosureLine, BriefingSeverity,
+    BriefingAirportBadge, BriefingAltitudeDatum, BriefingAltitudeReference, BriefingAttentionItem,
+    BriefingFilterGroup, BriefingHazardCategory, BriefingItemFilter, BriefingRunwayClosureLine,
+    BriefingSeverity,
 };
 use point_layers::{
     append_diamond_features, append_runway_closure_features, group_name, is_single_point,
@@ -18,10 +19,14 @@ use std::collections::{HashMap, HashSet};
 pub struct BriefingVolume {
     /// Floor in metres.
     pub base_m: f64,
-    /// Ceiling in metres.
-    pub top_m: f64,
+    /// Finite ceiling in metres, absent only for an explicitly unlimited volume.
+    pub top_m: Option<f64>,
     /// Vertical datum (`"agl"` or `"msl"`).
     pub datum: &'static str,
+    /// Floor reference for per-vertex placement.
+    pub lower_reference: BriefingAltitudeReference,
+    /// Ceiling reference, retaining the difference between UNL, FL, and MSL.
+    pub upper_reference: BriefingAltitudeReference,
 }
 
 /// Builds an RFC 7946 `FeatureCollection` JSON string matching MapLibre & SVS overlay schemas.
@@ -165,7 +170,13 @@ fn append_area_features(
         if let Some(vol) = volume_for_item(item) {
             props.insert("volume".to_owned(), Value::Bool(true));
             props.insert("base_m".to_owned(), json!(vol.base_m));
-            props.insert("top_m".to_owned(), json!(vol.top_m));
+            props.insert("lower_m".to_owned(), json!(vol.base_m));
+            props.insert("source_lower_datum".to_owned(), json!(vol.lower_reference));
+            props.insert("source_upper_datum".to_owned(), json!(vol.upper_reference));
+            if let Some(top) = vol.top_m {
+                props.insert("top_m".to_owned(), json!(top));
+                props.insert("upper_m".to_owned(), json!(top));
+            }
             props.insert("datum".to_owned(), Value::String(vol.datum.to_owned()));
         }
         mark_selected(&mut props, &item.id, selected_ids, sub_selected_id);
@@ -383,15 +394,24 @@ pub fn volume_for_item(item: &BriefingAttentionItem) -> Option<BriefingVolume> {
         return None;
     }
     let alt = item.altitude.as_ref()?;
-    let top = alt.upper_ft?;
-    let lower = alt.lower_ft.unwrap_or(0);
-    if top <= lower {
+    let lower = alt.lower_ft?;
+    let lower_reference = alt.reference(false);
+    let upper_reference = alt.reference(true);
+    let unlimited = upper_reference == BriefingAltitudeReference::Unl;
+    // Unknown or contradictory vertical limits still have a usable lateral footprint.
+    if alt.upper_ft.is_some() == unlimited
+        || lower_reference == BriefingAltitudeReference::Unl
+        || upper_reference == BriefingAltitudeReference::Sfc
+        || alt.upper_ft.is_some_and(|top| top <= lower)
+    {
         return None;
     }
     let ft_to_m = 0.3048;
     Some(BriefingVolume {
+        lower_reference,
+        upper_reference,
         base_m: f64::from(lower) * ft_to_m,
-        top_m: f64::from(top) * ft_to_m,
+        top_m: alt.upper_ft.map(|top| f64::from(top) * ft_to_m),
         datum: if alt.datum == BriefingAltitudeDatum::Agl {
             "agl"
         } else {

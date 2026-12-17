@@ -14,9 +14,10 @@ import sys
 import tempfile
 
 # Build-time Flightbag CLI. The runtime decodes the tile attributes directly.
-COMPILER_REV = "d26e7bbae5f5de2c09f4d94f98487ed46e64432f"
+COMPILER_REV = "cd29a16fdd4a711084b8da842d9be5a7f98052b3"
 FIELDS = {"source_lower_datum", "source_upper_datum", "sector_upper_datum",
-          "sector_upper_ft", "lower_exclusive", "upper_exclusive", "sector_upper_descriptor"}
+          "sector_upper_ft", "lower_exclusive", "upper_exclusive", "sector_upper_descriptor",
+          "lower_min_agl_ft", "upper_min_agl_ft", "notes"}
 
 
 def verify(file, record):

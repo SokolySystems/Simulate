@@ -357,9 +357,12 @@ pub fn has_altitude_conflict(
     let Some(alt) = &item.altitude else {
         return false;
     };
-    let low = alt.lower_ft.unwrap_or(0).saturating_sub(1000);
-    let high = alt.upper_ft.unwrap_or(60_000).saturating_add(1000);
-    cruise >= low && cruise <= high
+    // A partially reported band cannot rule out a cruise-level encounter on its open side.
+    alt.lower_ft
+        .is_none_or(|lower| cruise >= lower.saturating_sub(1000))
+        && alt
+            .upper_ft
+            .is_none_or(|upper| cruise <= upper.saturating_add(1000))
 }
 
 /// Extracts tamper-proof deterministic badges for display in tour stops and Q&A.

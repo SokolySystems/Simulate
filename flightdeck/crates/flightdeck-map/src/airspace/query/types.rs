@@ -40,14 +40,24 @@ pub struct InspectedAirspaceHit {
     pub class_code: String,
     /// Specific FAA subtype (`"CLASS_B"`, `"MOA"`, `"CLASS_E2"`, etc.).
     pub local_type: String,
-    /// Lower altitude bound in feet.
+    /// Lower altitude in feet, unused for an unspecified datum.
     pub lower_ft: i32,
     /// Upper altitude in feet, nominal only for `unl`, `aa` and `unspecified`.
     pub upper_ft: i32,
-    /// Lower datum string (`"sfc"`, `"agl"`, `"msl"`, `"fl"`).
+    /// Lower datum, or `unspecified` when only a boundary structure is known.
     pub lower_datum: String,
     /// Upper datum string.
     pub upper_datum: String,
+    /// True when the published lower boundary is open.
+    pub lower_exclusive: bool,
+    /// True when the published upper boundary is open.
+    pub upper_exclusive: bool,
+    /// Terrain-relative minimum on the MSL floor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lower_min_agl_ft: Option<i32>,
+    /// Terrain-relative minimum on the MSL ceiling.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upper_min_agl_ft: Option<i32>,
     /// Preformatted cockpit altitude summary (`"SFC - 13,499' MSL"`).
     pub altitude_summary: String,
     /// Controlling ATC facility or agency.

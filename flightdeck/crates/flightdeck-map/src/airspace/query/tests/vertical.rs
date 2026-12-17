@@ -28,6 +28,28 @@ fn special_use(key: &str, name: &str, lower: i32, upper: VerticalLimit) -> Decod
 }
 
 #[test]
+fn tile_inspection_resolves_only_the_bands_containing_the_pick() {
+    use super::super::AirspacePoint;
+    let point = AirspacePoint::new(37.86, -75.49).unwrap();
+    let levels: Vec<u8> = point.tiles(2, 10).map(|(z, _, _)| z).collect();
+    assert_eq!(levels, [8, 7, 6, 5, 4, 3, 2]);
+    assert_eq!(point.tiles(9, 10).next().unwrap().0, 9);
+    assert_eq!(point.tiles(2, 6).next().unwrap().0, 6);
+    assert!(point.tiles(8, 7).next().is_none());
+    assert!(AirspacePoint::new(f64::NAN, 0.0).is_none());
+    let features = [
+        special_use("R-6604B", "HIGH", 10000, VerticalLimit::unlimited(60_000)),
+        special_use("W-155A", "LOW", 0, VerticalLimit::flight_level(600)),
+    ];
+    let hits = point.nasr_hits(&features);
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0].upper_datum, "fl");
+    assert_eq!(hits[1].upper_datum, "unl");
+    let outside = AirspacePoint::new(40.77, -73.99).unwrap();
+    assert!(outside.nasr_hits(&features).is_empty());
+}
+
+#[test]
 fn identical_numeric_tops_retain_distinct_aviation_references() {
     for (id, upper, expected) in [
         ("R-6604B", VerticalLimit::unlimited(60_000), "UNL"),
@@ -158,4 +180,34 @@ fn non_numeric_top_never_labels_the_chart_step_as_a_ceiling() {
         assert_eq!(p["display_upper_m"], 365.76);
         assert_eq!(p["display_upper_datum"], "agl");
     }
+}
+
+#[test]
+fn point_inspection_preserves_clearance_and_exact_exclusive_height() {
+    let mut special = special_use(
+        "R-TEST",
+        "TEST",
+        11000,
+        VerticalLimit::flight_level(180).with_exclusive(true),
+    );
+    special.terrain_limits.lower_min_agl_ft = Some(3000);
+    let mut other = special.clone();
+    other.terrain_limits.lower_min_agl_ft = Some(500);
+    let hits = merge_point_hits(&[&special, &other], (37.86, -75.49), None);
+    assert_eq!(hits.len(), 2);
+    let hit = hits
+        .iter()
+        .find(|h| h.altitude_summary.contains("3,000' AGL"))
+        .unwrap();
+    assert_eq!(
+        hit.altitude_summary,
+        "MAX(11,000' MSL, 3,000' AGL) - <FL180"
+    );
+    let geo: Value = serde_json::from_str(&hit.outline_geojson).unwrap();
+    let props = &geo["features"][0]["properties"];
+    assert_eq!(props["lower_min_agl_ft"], 3000);
+    assert!(props.get("upper_min_agl_ft").is_none());
+    assert_eq!(props["lower_exclusive"], false);
+    assert_eq!(props["upper_exclusive"], true);
+    assert_eq!(props["source_upper_datum"], "fl");
 }

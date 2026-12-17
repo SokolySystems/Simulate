@@ -330,6 +330,10 @@ public struct InspectedAirspace: Identifiable, Hashable, Codable, Sendable {
     public let upperFt: Int
     public let lowerDatum: String
     public let upperDatum: String
+    public let lowerExclusive: Bool
+    public let upperExclusive: Bool
+    public let lowerMinAglFt: Int?
+    public let upperMinAglFt: Int?
     public let altitudeSummary: String
     public let agency: String
     public let hours: String
@@ -341,7 +345,11 @@ public struct InspectedAirspace: Identifiable, Hashable, Codable, Sendable {
     public let cruiseTable: AirspaceCruiseTable?
     public let outlineGeoJson: String
 
-    public var id: String { "\(airspaceKey)|\(name)|\(lowerDatum)\(lowerFt)|\(upperDatum)\(upperFt)" }
+    public var id: String {
+        let floor = "\(lowerDatum)\(lowerFt)|\(lowerExclusive)|\(lowerMinAglFt ?? -1)"
+        let ceiling = "\(upperDatum)\(upperFt)|\(upperExclusive)|\(upperMinAglFt ?? -1)"
+        return "\(airspaceKey)|\(name)|\(floor)|\(ceiling)"
+    }
 
     enum CodingKeys: String, CodingKey {
         case airspaceKey = "airspace_key"
@@ -353,6 +361,10 @@ public struct InspectedAirspace: Identifiable, Hashable, Codable, Sendable {
         case upperFt = "upper_ft"
         case lowerDatum = "lower_datum"
         case upperDatum = "upper_datum"
+        case lowerExclusive = "lower_exclusive"
+        case upperExclusive = "upper_exclusive"
+        case lowerMinAglFt = "lower_min_agl_ft"
+        case upperMinAglFt = "upper_min_agl_ft"
         case altitudeSummary = "altitude_summary"
         case agency
         case hours
@@ -376,6 +388,10 @@ public struct InspectedAirspace: Identifiable, Hashable, Codable, Sendable {
         self.upperFt = try c.decode(Int.self, forKey: .upperFt)
         self.lowerDatum = try c.decode(String.self, forKey: .lowerDatum)
         self.upperDatum = try c.decode(String.self, forKey: .upperDatum)
+        self.lowerExclusive = try c.decodeIfPresent(Bool.self, forKey: .lowerExclusive) ?? false
+        self.upperExclusive = try c.decodeIfPresent(Bool.self, forKey: .upperExclusive) ?? false
+        self.lowerMinAglFt = try c.decodeIfPresent(Int.self, forKey: .lowerMinAglFt)
+        self.upperMinAglFt = try c.decodeIfPresent(Int.self, forKey: .upperMinAglFt)
         self.altitudeSummary = try c.decode(String.self, forKey: .altitudeSummary)
         self.agency = try c.decode(String.self, forKey: .agency)
         self.hours = try c.decode(String.self, forKey: .hours)
@@ -398,6 +414,10 @@ public struct InspectedAirspace: Identifiable, Hashable, Codable, Sendable {
         upperFt: Int,
         lowerDatum: String,
         upperDatum: String,
+        lowerExclusive: Bool = false,
+        upperExclusive: Bool = false,
+        lowerMinAglFt: Int? = nil,
+        upperMinAglFt: Int? = nil,
         altitudeSummary: String,
         agency: String,
         hours: String,
@@ -418,6 +438,10 @@ public struct InspectedAirspace: Identifiable, Hashable, Codable, Sendable {
         self.upperFt = upperFt
         self.lowerDatum = lowerDatum
         self.upperDatum = upperDatum
+        self.lowerExclusive = lowerExclusive
+        self.upperExclusive = upperExclusive
+        self.lowerMinAglFt = lowerMinAglFt
+        self.upperMinAglFt = upperMinAglFt
         self.altitudeSummary = altitudeSummary
         self.agency = agency
         self.hours = hours

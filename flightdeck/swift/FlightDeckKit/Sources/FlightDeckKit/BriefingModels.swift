@@ -517,39 +517,64 @@ public enum BriefingGeometry: Codable, Equatable, Sendable {
     }
 }
 
-/// Vertical extent of a briefing item, in feet. Either bound may be open (nil).
+/// Vertical extent of a briefing item. Only an explicit UNL defines an open ceiling.
 public struct BriefingAltitudeRange: Codable, Equatable, Sendable {
     public enum Datum: String, Codable, Sendable {
         case agl, msl
     }
 
-    /// Lower bound; 0 means the surface.
+    /// An explicit reference takes precedence over the range-wide datum.
+    public enum Reference: String, Codable, Sendable {
+        case sfc, agl, msl, fl, unl
+    }
+
     public let lowerFt: Int?
     public let upperFt: Int?
     public let datum: Datum
     /// When the lower bound is itself a range (a G-AIRMET icing base "FRZLVL 050-090"), its top.
     public let lowerUpperFt: Int?
+    public let lowerReference: Reference?
+    public let upperReference: Reference?
 
-    public init(lowerFt: Int?, upperFt: Int?, datum: Datum, lowerUpperFt: Int? = nil) {
+    public init(
+        lowerFt: Int?, upperFt: Int?, datum: Datum, lowerUpperFt: Int? = nil,
+        lowerReference: Reference? = nil, upperReference: Reference? = nil
+    ) {
         self.lowerFt = lowerFt
         self.upperFt = upperFt
         self.datum = datum
         self.lowerUpperFt = lowerUpperFt
+        self.lowerReference = lowerReference
+        self.upperReference = upperReference
     }
 
-    /// `SFC–200 ft AGL`, `5,000–9,000 ft–FL190`, `FL300–FL420`.
+    private func reference(_ explicit: Reference?, _ feet: Int?) -> Reference {
+        if let explicit { return explicit }
+        if feet == 0 { return .sfc }
+        if datum == .agl { return .agl }
+        if let feet, feet >= 18_000, feet.isMultiple(of: 100) { return .fl }
+        return .msl
+    }
+
+    /// Formats the structured range using the reference for each end.
     public var label: String {
-        func ft(_ v: Int) -> String {
-            if v == 0 { return "SFC" }
-            if datum == .msl, v >= 18_000 { return String(format: "FL%03d", v / 100) }
-            return v.formatted(.number.grouping(.automatic)) + " ft"
+        let low = reference(lowerReference, lowerFt)
+        let high = reference(upperReference, upperFt)
+        func ft(_ v: Int, _ source: Reference, explicit: Bool) -> String {
+            if source == .sfc { return "SFC" }
+            if source == .fl, v.isMultiple(of: 100) { return String(format: "FL%03d", v / 100) }
+            let suffix = source == .msl && explicit ? " ft MSL" : " ft"
+            return v.formatted(.number.locale(Locale(identifier: "en_US")).grouping(.automatic)) + suffix
         }
-        var lower = lowerFt.map(ft) ?? "?"
+        func floor(_ v: Int) -> String { ft(v, low, explicit: lowerReference != nil) }
+        var lower = lowerFt.map(floor) ?? "?"
         if let lowerUpperFt, let lowerFt, lowerUpperFt > lowerFt {
-            lower = "\(lower)…\(ft(lowerUpperFt))"
+            lower = "\(lower)…\(floor(lowerUpperFt))"
         }
-        let upper = upperFt.map(ft) ?? "?"
-        return "\(lower)–\(upper)" + (datum == .agl ? " AGL" : "")
+        if low == .agl, high != .agl, lowerFt != nil { lower += " AGL" }
+        var upper = upperFt.map { ft($0, high, explicit: upperReference != nil) } ?? (high == .unl ? "UNL" : "?")
+        if high == .agl { upper += " AGL" }
+        return "\(lower)–\(upper)"
     }
 }
 

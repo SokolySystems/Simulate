@@ -15,7 +15,7 @@ struct PadAirspaceDetailSheet: View {
         case "C": Color.purple
         case "D": Color.cyan
         case "P", "R", "TFR", "ADIZ", "SFRA", "FRZ": Color.red
-        case "FIR": Color.teal
+        case "FIR", "ARTCC": Color.teal
         case "UIR": Color.indigo
         case "MOA", "W", "A": Color.orange
         default: Color.teal
@@ -25,7 +25,7 @@ struct PadAirspaceDetailSheet: View {
     private var classBadgeTitle: String {
         let code = airspace.classCode.uppercased()
         switch code {
-        case "FIR", "UIR", "ADIZ", "SFRA", "FRZ", "MOA", "NSA", "TFR":
+        case "ARTCC", "FIR", "UIR", "ADIZ", "SFRA", "FRZ", "MOA", "NSA", "TFR":
             return code
         default:
             return "CLASS \(code)"

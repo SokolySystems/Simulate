@@ -8,7 +8,7 @@ use flightbag_core::{AirspacePolygon, AltitudeDatum, VerticalLimit};
 use flightdeck_link::error::FlightDeckError;
 use world_core::GeodeticPosition;
 
-use super::super::pmtiles::CeilingSource;
+use super::super::pmtiles::{CeilingSource, TerrainLimits};
 use super::super::pmtiles_wire::{pm_err, read_varint};
 
 pub(in crate::airspace) const METRES_PER_NM: f64 = 1_852.0;
@@ -186,10 +186,9 @@ const METRES_PER_FOOT: f64 = 0.3048;
 
 pub(in crate::airspace) struct OutlineGeoJsonProps<'a> {
     pub(in crate::airspace) class_code: &'a str,
-    pub(in crate::airspace) lower_ft: i32,
-    pub(in crate::airspace) upper_ft: i32,
-    pub(in crate::airspace) lower_datum: AltitudeDatum,
-    pub(in crate::airspace) upper_datum: AltitudeDatum,
+    pub(in crate::airspace) lower: VerticalLimit,
+    pub(in crate::airspace) upper: VerticalLimit,
+    pub(in crate::airspace) terrain_limits: TerrainLimits,
     pub(in crate::airspace) ceiling_source: CeilingSource,
     pub(in crate::airspace) transition: Option<VerticalLimit>,
 }
@@ -199,25 +198,37 @@ pub(in crate::airspace) fn polygons_to_outline_geojson(
     props: OutlineGeoJsonProps<'_>,
 ) -> String {
     let escaped_cls = props.class_code.replace('\\', "\\\\").replace('"', "\\\"");
-    let lower_m = f64::from(props.lower_ft) * METRES_PER_FOOT;
-    let upper_m = f64::from(props.upper_ft) * METRES_PER_FOOT;
-    let lower_datum = props.lower_datum.renderer_datum();
-    let upper_datum = props.upper_datum.renderer_datum();
-    let source_lower = props.lower_datum.tag();
-    let source_upper = props.ceiling_source.tag(props.upper_datum);
+    let lower_m = f64::from(props.lower.value_ft) * METRES_PER_FOOT;
+    let upper_m = f64::from(props.upper.value_ft) * METRES_PER_FOOT;
+    let lower_datum = props.lower.datum.renderer_datum();
+    let upper_datum = props.upper.datum.renderer_datum();
+    let source_lower = props.lower.datum.tag();
+    let source_upper = props.ceiling_source.tag(props.upper.datum);
     let display_m = props.transition.map_or(upper_m, |l| l.metres());
     let display_datum = props
         .transition
         .map_or(upper_datum, |l| l.datum.renderer_datum());
-    let has_floor_rim = props.lower_datum != AltitudeDatum::Surface
-        && !(props.lower_ft == 0 && lower_datum == "agl");
-    let mut out = format!(
+    let has_floor_rim = props.lower.datum != AltitudeDatum::Surface
+        && !(props.lower.value_ft == 0 && lower_datum == "agl");
+    let mut extra = format!(
+        ",\"lower_exclusive\":{},\"upper_exclusive\":{}",
+        props.lower.exclusive, props.upper.exclusive
+    );
+    for (role, clearance) in [
+        ("lower", props.terrain_limits.lower_min_agl_ft),
+        ("upper", props.terrain_limits.upper_min_agl_ft),
+    ] {
+        if let Some(ft) = clearance {
+            extra.push_str(&format!(",\"{role}_min_agl_ft\":{ft}"));
+        }
+    }
+    let out = format!(
         concat!(
             "{{\"type\":\"FeatureCollection\",\"features\":[{{\"type\":\"Feature\",\"properties\":{{",
             "\"class_code\":\"{0}\",\"class\":\"{0}\",\"part\":\"full\",",
             "\"lower_m\":{1:.2},\"upper_m\":{2:.2},\"lower_datum\":\"{3}\",\"upper_datum\":\"{4}\",",
             "\"source_lower_datum\":\"{5}\",\"source_upper_datum\":\"{6}\",",
-            "\"display_upper_m\":{7:.2},\"display_upper_datum\":\"{8}\",\"has_floor_rim\":{9}",
+            "\"display_upper_m\":{7:.2},\"display_upper_datum\":\"{8}\",\"has_floor_rim\":{9}{10}",
             "}},\"geometry\":{{\"type\":\"MultiPolygon\",\"coordinates\":["
         ),
         escaped_cls,
@@ -229,8 +240,28 @@ pub(in crate::airspace) fn polygons_to_outline_geojson(
         source_upper,
         display_m,
         display_datum,
-        has_floor_rim
+        has_floor_rim,
+        extra
     );
+    finish_outline(out, polys)
+}
+
+/// ARB_SEG describes the horizontal boundary of a structure without numeric vertical limits.
+pub(in crate::airspace) fn regional_outline(
+    polys: &[&AirspacePolygon],
+    class: &str,
+    structure: &str,
+) -> String {
+    let props = serde_json::json!({
+        "class_code":class, "class":class, "altitude_structure":structure
+    });
+    let out = format!(
+        r#"{{"type":"FeatureCollection","features":[{{"type":"Feature","properties":{props},"geometry":{{"type":"MultiPolygon","coordinates":["#
+    );
+    finish_outline(out, polys)
+}
+
+fn finish_outline(mut out: String, polys: &[&AirspacePolygon]) -> String {
     for (pi, poly) in polys.iter().enumerate() {
         if pi > 0 {
             out.push(',');
@@ -267,69 +298,65 @@ fn append_ring_json(out: &mut String, ring: &[GeodeticPosition]) {
     out.push(']');
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
-pub(super) fn format_alt_summary(
+pub(in crate::airspace) fn format_alt_summary(
     lo: i32,
     lo_d: AltitudeDatum,
     hi: i32,
     hi_d: AltitudeDatum,
 ) -> String {
-    format_alt_summary_exclusive(lo, lo_d, false, hi, hi_d, false, CeilingSource::Defined)
+    format_alt_summary_exclusive(
+        VerticalLimit {
+            value_ft: lo,
+            datum: lo_d,
+            exclusive: false,
+        },
+        VerticalLimit {
+            value_ft: hi,
+            datum: hi_d,
+            exclusive: false,
+        },
+        TerrainLimits::default(),
+        CeilingSource::Defined,
+    )
 }
 
 pub(in crate::airspace) fn format_alt_summary_exclusive(
-    lo: i32,
-    lo_d: AltitudeDatum,
-    lo_excl: bool,
-    hi: i32,
-    hi_d: AltitudeDatum,
-    hi_excl: bool,
+    lower: VerticalLimit,
+    upper: VerticalLimit,
+    terrain: TerrainLimits,
     ceiling_source: CeilingSource,
 ) -> String {
-    let lo_eff = if lo_excl
-        && lo > 0
-        && !matches!(lo_d, AltitudeDatum::Surface | AltitudeDatum::FlightLevel)
-    {
-        lo.saturating_add(1)
-    } else {
-        lo
-    };
-    let hi_eff = if hi_excl
-        && hi > 0
-        && !matches!(hi_d, AltitudeDatum::Unlimited | AltitudeDatum::FlightLevel)
-    {
-        hi.saturating_sub(1)
-    } else {
-        hi
-    };
-    let lo_s = if lo_eff == 0 && matches!(lo_d, AltitudeDatum::Surface | AltitudeDatum::Agl) {
-        "SFC".to_owned()
-    } else if matches!(lo_d, AltitudeDatum::FlightLevel) {
-        format!("FL{}", lo_eff / 100)
-    } else {
-        format!(
-            "{}' {}",
-            format_commas(lo_eff),
-            lo_d.tag().to_ascii_uppercase()
-        )
-    };
+    let lo = limit_text(lower, terrain.lower_min_agl_ft, ">");
     match ceiling_source {
-        CeilingSource::AndAbove => return format!("{lo_s} and above"),
-        CeilingSource::Unspecified => return format!("{lo_s} - ceiling unspecified"),
-        CeilingSource::Defined => {}
+        CeilingSource::AndAbove => format!("{lo} and above"),
+        CeilingSource::Unspecified => format!("{lo} - ceiling unspecified"),
+        CeilingSource::Defined => {
+            let hi = limit_text(upper, terrain.upper_min_agl_ft, "<");
+            format!("{lo} - {hi}")
+        }
     }
-    let hi_s = if matches!(hi_d, AltitudeDatum::Unlimited) {
-        "UNL".to_owned()
-    } else if matches!(hi_d, AltitudeDatum::FlightLevel) {
-        format!("FL{}", hi_eff / 100)
-    } else {
-        format!(
+}
+
+fn limit_text(limit: VerticalLimit, minimum: Option<i32>, sign: &str) -> String {
+    let ft = limit.value_ft;
+    let mut value = match limit.datum {
+        AltitudeDatum::Surface => "SFC".to_owned(),
+        AltitudeDatum::Agl if ft == 0 => "SFC".to_owned(),
+        AltitudeDatum::Unlimited => return "UNL".to_owned(),
+        AltitudeDatum::FlightLevel => format!("FL{}", ft / 100),
+        datum => format!(
             "{}' {}",
-            format_commas(hi_eff),
-            hi_d.tag().to_ascii_uppercase()
-        )
+            format_commas(ft),
+            datum.tag().to_ascii_uppercase()
+        ),
     };
-    format!("{lo_s} - {hi_s}")
+    if let Some(agl) = minimum {
+        value = format!("MAX({value}, {}' AGL)", format_commas(agl));
+    }
+    if limit.exclusive {
+        value.insert_str(0, sign);
+    }
+    value
 }
 
 pub(super) fn format_commas(n: i32) -> String {

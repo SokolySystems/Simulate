@@ -1,7 +1,7 @@
 //! The selected sector and inline EFB overlays share the same faces and limits.
 
 use super::volumes::{
-    Shell, base, base_datum, class, closed_top, floating, open_top, top, top_datum,
+    Shell, base, base_datum, class, closed_top, floating, min_agl, open_top, top, top_datum,
 };
 use serde_json::{Value, json};
 
@@ -25,7 +25,7 @@ pub fn inspected_airspace_layers(source: &str) -> Vec<Value> {
         "#d946ef",
         ["SFRA", "FRZ"],
         "#f43f5e",
-        "FIR",
+        ["FIR", "ARTCC"],
         "#14b8a6",
         "UIR",
         "#818cf8",
@@ -46,6 +46,44 @@ pub fn inspected_airspace_layers(source: &str) -> Vec<Value> {
         outline("inspected-airspace-outline", source, &color, 3.4, 0.92),
     ];
     layers.extend(overlay_shell(source, "inspected-airspace", &color, true));
+    layers
+}
+
+/// Briefing TFRs and UAS areas share sector geometry and open-wall fading in synthetic vision.
+#[must_use]
+pub fn briefing_volume_layers(source: &str) -> Vec<Value> {
+    let selected = json!(["==", ["get", "selected"], true]);
+    let shell = Shell {
+        id: "briefing-volume",
+        source,
+        tiled: false,
+        filter: json!([
+            "all",
+            ["==", ["geometry-type"], "Polygon"],
+            ["==", ["get", "volume"], true]
+        ]),
+        color: json!([
+            "case",
+            selected,
+            "#00ffff",
+            [
+                "match",
+                ["get", "severity"],
+                "warning",
+                "#ff453a",
+                "caution",
+                "#ffb020",
+                "#8c99ad"
+            ]
+        ]),
+        opacity: json!(["case", selected, 0.45, 0.32]),
+    };
+    let mut layers = shell.layers(false, true);
+    for layer in &mut layers {
+        if let Some(obj) = layer.as_object_mut() {
+            obj.insert("layout".into(), json!({"visibility":"none"}));
+        }
+    }
     layers
 }
 
@@ -81,7 +119,16 @@ fn overlay_shell(source: &str, prefix: &str, color: &Value, selected: bool) -> V
     let filter = json!([
         "all",
         ["any", open_top(), [">", top(), 0]],
-        ["!", ["match", class(), ["ADIZ", "FIR", "UIR"], true, false]]
+        [
+            "!",
+            [
+                "match",
+                class(),
+                ["ADIZ", "FIR", "UIR", "ARTCC"],
+                true,
+                false
+            ]
+        ]
     ]);
     let shell = Shell {
         id: &format!("{prefix}-volume"),
@@ -114,6 +161,7 @@ fn overlay_shell(source: &str, prefix: &str, color: &Value, selected: bool) -> V
             "filter":["all",filter,predicate],
             "layout":{"line-cap":"round","line-join":"round"},
             "paint":{"line-elevation":elevation,"line-elevation-datum":datum,
+                "line-elevation-min-agl":min_agl(!floor),
                 "line-color":color,"line-width":if selected {width} else {2.15},
                 "line-opacity":if selected {opacity} else {0.9}}
         }));

@@ -424,6 +424,11 @@ public enum FlightDeckAeroStyleLayers {
         decodeLayers(flightdeck_inspected_airspace_layers_json())
     }
 
+    /// Synthetic-vision volumes for structured TFR and UAS briefing limits.
+    public static func briefingVolumes() -> [[String: Any]] {
+        decodeLayers(flightdeck_briefing_volume_layers_json())
+    }
+
     private static func fetchLayers(
         kind: UInt8,
         sourceName: String,

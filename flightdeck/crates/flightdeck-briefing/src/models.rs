@@ -1,6 +1,9 @@
 //! Canonical data models, traits, and error types for Leidos briefings and guided tours.
 
+mod altitude;
 mod tour_types;
+
+pub use altitude::{BriefingAltitudeDatum, BriefingAltitudeRange, BriefingAltitudeReference};
 
 pub use tour_types::{
     BriefingAirportBadge, BriefingAirportInfo, BriefingAssistantFallbackReply,
@@ -257,73 +260,6 @@ impl BriefingGeometry {
     pub fn closed_polygon_ring_lon_lat(&self, circle_segments: usize) -> Option<Vec<[f64; 2]>> {
         crate::ngb::geometry::closed_polygon_ring_lon_lat(self, circle_segments)
     }
-}
-
-/// Altitude datum (`AGL` vs `MSL`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum BriefingAltitudeDatum {
-    /// Above ground level.
-    Agl,
-    /// Mean sea level.
-    Msl,
-}
-
-/// Vertical extent of a briefing item in feet.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BriefingAltitudeRange {
-    /// Lower bound (`0` = surface).
-    pub lower_ft: Option<i32>,
-    /// Upper bound.
-    pub upper_ft: Option<i32>,
-    /// Vertical datum.
-    pub datum: BriefingAltitudeDatum,
-    /// Top of a freezing-level base range (e.g. `050-090`).
-    pub lower_upper_ft: Option<i32>,
-}
-
-impl BriefingAltitudeRange {
-    /// Formats `SFC–200 ft AGL`, `5,000 ft…9,000 ft–FL190`, `FL300–FL420`.
-    #[must_use]
-    pub fn label(&self) -> String {
-        let fmt_ft = |v: i32| -> String {
-            if v == 0 {
-                return "SFC".to_owned();
-            }
-            if self.datum == BriefingAltitudeDatum::Msl && v >= 18_000 {
-                return format!("FL{:03}", v / 100);
-            }
-            format!("{} ft", format_grouped_int(v))
-        };
-        let mut lower = self.lower_ft.map_or_else(|| "?".to_owned(), fmt_ft);
-        if let (Some(lo_hi), Some(lo)) = (self.lower_upper_ft, self.lower_ft)
-            && lo_hi > lo
-        {
-            lower = format!("{lower}\u{2026}{}", fmt_ft(lo_hi));
-        }
-        let upper = self.upper_ft.map_or_else(|| "?".to_owned(), fmt_ft);
-        let suffix = if self.datum == BriefingAltitudeDatum::Agl {
-            " AGL"
-        } else {
-            ""
-        };
-        format!("{lower}\u{2013}{upper}{suffix}")
-    }
-}
-
-fn format_grouped_int(value: i32) -> String {
-    let neg = value < 0;
-    let digits = value.unsigned_abs().to_string();
-    let mut out = String::with_capacity(digits.len() + 4);
-    let len = digits.len();
-    for (idx, ch) in digits.chars().enumerate() {
-        if idx > 0 && (len - idx).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    if neg { format!("-{out}") } else { out }
 }
 
 /// When and where the planned flight traverses an area hazard (`passingInformation`).

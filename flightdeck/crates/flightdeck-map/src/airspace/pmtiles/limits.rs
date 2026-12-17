@@ -26,8 +26,18 @@ impl CeilingSource {
     }
 }
 
+/// Terrain clearances applied in addition to the published MSL plane.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct TerrainLimits {
+    /// Raise the floor where the local ground plus this clearance exceeds its MSL value.
+    pub lower_min_agl_ft: Option<i32>,
+    /// Raise the ceiling where the local ground plus this clearance exceeds its MSL value.
+    pub upper_min_agl_ft: Option<i32>,
+}
+
 #[derive(Default)]
 pub(super) struct LimitTags {
+    pub(super) terrain_limits: TerrainLimits,
     lower_ft: Option<i32>,
     upper_ft: Option<i32>,
     lower_m: Option<i32>,
@@ -51,6 +61,14 @@ impl LimitTags {
         match (key, val) {
             ("lower_ft", MvtVal::Num(ft)) => self.lower_ft = feet(*ft),
             ("upper_ft", MvtVal::Num(ft)) => self.upper_ft = feet(*ft),
+            ("lower_min_agl_ft", MvtVal::Num(ft)) => {
+                self.terrain_limits.lower_min_agl_ft = feet(*ft).filter(|v| *v >= 0);
+                self.invalid_source |= self.terrain_limits.lower_min_agl_ft.is_none();
+            }
+            ("upper_min_agl_ft", MvtVal::Num(ft)) => {
+                self.terrain_limits.upper_min_agl_ft = feet(*ft).filter(|v| *v >= 0);
+                self.invalid_source |= self.terrain_limits.upper_min_agl_ft.is_none();
+            }
             ("lower_m", MvtVal::Num(m)) => self.lower_m = feet(*m / 0.3048),
             ("upper_m", MvtVal::Num(m)) => self.upper_m = feet(*m / 0.3048),
             ("sector_upper_ft", MvtVal::Num(ft)) => self.sector_upper_ft = feet(*ft),
@@ -92,7 +110,11 @@ impl LimitTags {
             .source_upper
             .or(self.upper_datum)
             .or(self.sector_upper_datum)?;
-        if base == AltitudeDatum::Unlimited || top == AltitudeDatum::Surface {
+        if base == AltitudeDatum::Unlimited
+            || top == AltitudeDatum::Surface
+            || (self.terrain_limits.lower_min_agl_ft.is_some() && base != AltitudeDatum::Msl)
+            || (self.terrain_limits.upper_min_agl_ft.is_some() && top != AltitudeDatum::Msl)
+        {
             return None;
         }
         // Only SFC and UNL have meaning without a numeric placement. Never

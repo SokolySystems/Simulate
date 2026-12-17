@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use flightbag_core::{AirspacePolygon, AltitudeDatum, CommIndex, VerticalLimit};
 
-use super::super::pmtiles::{CeilingSource, DecodedAirspaceFeature};
+use super::super::pmtiles::{CeilingSource, DecodedAirspaceFeature, TerrainLimits};
 use super::geom::{
     OutlineGeoJsonProps, format_alt_summary_exclusive, polygons_centroid,
     polygons_to_outline_geojson,
@@ -15,12 +15,8 @@ use super::types::{InspectedAirspaceHit, is_background_class_e, resolve_freqs};
 struct BandDraft<'a> {
     band: Vec<&'a DecodedAirspaceFeature>,
     rep: &'a DecodedAirspaceFeature,
-    min_lower_ft: i32,
-    lower_datum: AltitudeDatum,
-    lower_exclusive: bool,
-    max_upper_ft: i32,
-    upper_datum: AltitudeDatum,
-    upper_exclusive: bool,
+    lower: VerticalLimit,
+    upper: VerticalLimit,
     ceiling_source: CeilingSource,
     overlying_exclusion: Option<String>,
     superseded: bool,
@@ -32,6 +28,7 @@ type GroupKey = (
     String,
     String,
     CeilingSource,
+    TerrainLimits,
     Option<(VerticalLimit, VerticalLimit)>,
 );
 
@@ -54,6 +51,7 @@ pub(super) fn merge_point_hits(
             cls.class_code().to_owned(),
             cls.local_type_tag().to_owned(),
             feat.ceiling_source,
+            feat.terrain_limits,
             limits,
         );
         groups.entry(key).or_default().push(feat);
@@ -131,7 +129,6 @@ fn build_band_draft<'a>(band: Vec<&'a DecodedAirspaceFeature>) -> Option<BandDra
             f.volume.lower.value_ft,
         )
     })?;
-    let min_lower_ft = floor_rep.volume.lower.value_ft;
     let upper = if band
         .iter()
         .any(|f| matches!(f.part.as_str(), "roof" | "full"))
@@ -140,15 +137,10 @@ fn build_band_draft<'a>(band: Vec<&'a DecodedAirspaceFeature>) -> Option<BandDra
     } else {
         floor_rep.sector_ceiling()
     };
-    let max_upper_ft = upper.value_ft;
     Some(BandDraft {
         rep: floor_rep,
-        min_lower_ft,
-        lower_datum: floor_rep.volume.lower.datum,
-        lower_exclusive: floor_rep.volume.lower.exclusive,
-        max_upper_ft,
-        upper_datum: upper.datum,
-        upper_exclusive: upper.exclusive,
+        lower: floor_rep.volume.lower,
+        upper,
         ceiling_source: floor_rep.ceiling_source,
         overlying_exclusion: None,
         superseded: false,
@@ -159,9 +151,10 @@ fn build_band_draft<'a>(band: Vec<&'a DecodedAirspaceFeature>) -> Option<BandDra
 fn enforce_regulatory_precedence(drafts: &mut [BandDraft<'_>]) {
     // AGL and pressure levels cannot establish overlap with an MSL shelf.
     let comparable = |d: &BandDraft<'_>| {
-        matches!(d.lower_datum, AltitudeDatum::Msl | AltitudeDatum::Surface)
-            && d.upper_datum == AltitudeDatum::Msl
+        matches!(d.lower.datum, AltitudeDatum::Msl | AltitudeDatum::Surface)
+            && d.upper.datum == AltitudeDatum::Msl
             && d.ceiling_source == CeilingSource::Defined
+            && d.rep.terrain_limits == TerrainLimits::default()
     };
     let snap: Vec<_> = drafts
         .iter()
@@ -170,9 +163,9 @@ fn enforce_regulatory_precedence(drafts: &mut [BandDraft<'_>]) {
             (
                 d.rep.volume.classification.class_code(),
                 d.rep.volume.name.clone(),
-                d.min_lower_ft,
-                d.max_upper_ft,
-                d.lower_exclusive,
+                d.lower.value_ft,
+                d.upper.value_ft,
+                d.lower.exclusive,
             )
         })
         .collect();
@@ -185,23 +178,23 @@ fn enforce_regulatory_precedence(drafts: &mut [BandDraft<'_>]) {
             .iter()
             .filter(|(cls, _, lo, hi, _)| {
                 is_higher_precedence(cls, u_cls)
-                    && *lo < under.max_upper_ft
-                    && *hi > under.min_lower_ft
+                    && *lo < under.upper.value_ft
+                    && *hi > under.lower.value_ft
             })
             .min_by_key(|(_, _, lo, _, _)| *lo);
         if let Some((_, name, lo, hi, exclusive)) = best_overlap {
-            if *lo <= under.min_lower_ft && *hi >= under.max_upper_ft {
+            if *lo <= under.lower.value_ft && *hi >= under.upper.value_ft {
                 under.superseded = true;
-            } else if *lo > under.min_lower_ft {
-                under.max_upper_ft = *lo;
-                under.upper_exclusive = !exclusive;
+            } else if *lo > under.lower.value_ft {
+                under.upper.value_ft = *lo;
+                under.upper.exclusive = !exclusive;
                 under.overlying_exclusion = Some(name.clone());
             }
             continue;
         }
-        if under.upper_exclusive
+        if under.upper.exclusive
             && let Some((_, name, _, _, _)) = snap.iter().find(|(cls, _, lo, _, _)| {
-                is_higher_precedence(cls, u_cls) && *lo == under.max_upper_ft
+                is_higher_precedence(cls, u_cls) && *lo == under.upper.value_ft
             })
         {
             under.overlying_exclusion = Some(name.clone());
@@ -217,18 +210,17 @@ fn build_band_outline(
     let highlight_polys = select_highlight_polygons(
         &draft.band,
         class_code,
-        draft.min_lower_ft,
-        draft.max_upper_ft,
+        draft.lower.value_ft,
+        draft.upper.value_ft,
     );
     let (clat, clon) = first_centroid(&highlight_polys).unwrap_or(query_pt);
     let outline_geojson = polygons_to_outline_geojson(
         &highlight_polys,
         OutlineGeoJsonProps {
             class_code,
-            lower_ft: draft.min_lower_ft,
-            upper_ft: draft.max_upper_ft,
-            lower_datum: draft.lower_datum,
-            upper_datum: draft.upper_datum,
+            lower: draft.lower,
+            upper: draft.upper,
+            terrain_limits: draft.rep.terrain_limits,
             ceiling_source: draft.ceiling_source,
             transition: draft.rep.transition_ceiling(),
         },
@@ -269,8 +261,8 @@ fn finalize_band(
         &draft.rep.volume.ident,
         query_pt.0,
         query_pt.1,
-        draft.min_lower_ft,
-        draft.max_upper_ft,
+        draft.lower.value_ft,
+        draft.upper.value_ft,
         comms,
     );
     let mut remarks = String::new();
@@ -290,17 +282,18 @@ fn finalize_band(
         name: draft.rep.volume.name.clone(),
         class_code: class_code.to_owned(),
         local_type: cls.local_type_tag().to_owned(),
-        lower_ft: draft.min_lower_ft,
-        upper_ft: draft.max_upper_ft,
-        lower_datum: draft.lower_datum.tag().to_owned(),
-        upper_datum: draft.ceiling_source.tag(draft.upper_datum).to_owned(),
+        lower_ft: draft.lower.value_ft,
+        upper_ft: draft.upper.value_ft,
+        lower_datum: draft.lower.datum.tag().to_owned(),
+        upper_datum: draft.ceiling_source.tag(draft.upper.datum).to_owned(),
+        lower_exclusive: draft.lower.exclusive,
+        upper_exclusive: draft.upper.exclusive,
+        lower_min_agl_ft: draft.rep.terrain_limits.lower_min_agl_ft,
+        upper_min_agl_ft: draft.rep.terrain_limits.upper_min_agl_ft,
         altitude_summary: format_alt_summary_exclusive(
-            draft.min_lower_ft,
-            draft.lower_datum,
-            draft.lower_exclusive,
-            draft.max_upper_ft,
-            draft.upper_datum,
-            draft.upper_exclusive,
+            draft.lower,
+            draft.upper,
+            draft.rep.terrain_limits,
             draft.ceiling_source,
         ),
         agency,

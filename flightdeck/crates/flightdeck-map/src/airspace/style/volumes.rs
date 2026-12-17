@@ -42,6 +42,19 @@ pub(super) fn base() -> Value {
     ])
 }
 
+pub(super) fn clearance_ft(upper: bool) -> &'static str {
+    if upper {
+        "upper_min_agl_ft"
+    } else {
+        "lower_min_agl_ft"
+    }
+}
+
+pub(super) fn min_agl(upper: bool) -> Value {
+    let key = clearance_ft(upper);
+    json!(["case", ["has", key], ["*", ["get", key], 0.3048], -1])
+}
+
 pub(super) fn base_datum() -> Value {
     placement(source_datum(false))
 }
@@ -132,6 +145,7 @@ impl Shell<'_> {
             "fill-extrusion-translucent":true, "fill-extrusion-vertical-gradient":true,
             "fill-extrusion-part":part, "fill-extrusion-base":base(), "fill-extrusion-height":height,
             "fill-extrusion-base-datum":base_datum(),"fill-extrusion-height-datum":datum,
+            "fill-extrusion-base-min-agl":min_agl(false),"fill-extrusion-height-min-agl":min_agl(true),
             "fill-extrusion-color":self.color,"fill-extrusion-opacity":self.opacity,
         });
         if let Some(mode) = profile

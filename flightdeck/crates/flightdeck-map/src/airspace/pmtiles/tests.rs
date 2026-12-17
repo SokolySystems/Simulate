@@ -113,3 +113,24 @@ fn missing_numbers_and_bad_references_cannot_masquerade_as_zero_msl() {
     assert_eq!(unl.volume.lower, VerticalLimit::SURFACE);
     assert_eq!(unl.volume.upper.datum, AltitudeDatum::Unlimited);
 }
+
+#[test]
+fn agl_clearance_supplements_only_an_msl_limit() {
+    let mut fields = [
+        ("source_lower_datum", tag("msl")),
+        ("lower_ft", MvtVal::Num(11000.0)),
+        ("lower_min_agl_ft", MvtVal::Num(3000.0)),
+        ("source_upper_datum", tag("msl")),
+        ("upper_ft", MvtVal::Num(18000.0)),
+        ("upper_min_agl_ft", MvtVal::Num(5000.0)),
+    ];
+    let f = decode(&fields);
+    assert_eq!(f.volume.lower, VerticalLimit::msl_ft(11000));
+    assert_eq!(f.terrain_limits.lower_min_agl_ft, Some(3000));
+    assert_eq!(f.terrain_limits.upper_min_agl_ft, Some(5000));
+    fields[0].1 = tag("fl");
+    assert!(try_decode(&fields).is_none());
+    fields[0].1 = tag("msl");
+    fields[2].1 = MvtVal::Num(-2.);
+    assert!(try_decode(&fields).is_none());
+}

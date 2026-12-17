@@ -255,3 +255,66 @@ fn an_and_above_or_unknown_top_has_no_nominal_ceiling_or_rim() {
         }
     }
 }
+
+#[test]
+fn msl_and_agl_limits_reach_terrain_paint_for_tiles_and_selections() {
+    for layers in [
+        tiled(false),
+        inspected_airspace_layers("pick"),
+        airspace_geojson_layers("inline"),
+    ] {
+        for (key, plane, role, absent) in [
+            ("lower_min_agl_ft", "base", "floor", "height"),
+            ("upper_min_agl_ft", "height", "ceiling", "base"),
+        ] {
+            let mut p = json!({"class":"MOA","part":"full","lower_ft":11000,"lower_datum":"msl",
+                "upper_ft":16000,"upper_datum":"msl", "boundary_role":role,"rim_m":3352.8,"rim_datum":"msl"});
+            p[key] = json!(3000);
+            let shell = &selected(&layers, &p, "fill-extrusion")[0]["paint"];
+            let rims = selected(&layers, &p, "line");
+            let rim = rims
+                .iter()
+                .find(|r| r["id"].as_str().unwrap().contains(role))
+                .unwrap();
+            for expression in [
+                &shell[format!("fill-extrusion-{plane}-min-agl")],
+                &rim["paint"]["line-elevation-min-agl"],
+            ] {
+                assert!((property(expression, &p).as_f64().unwrap() - 914.4).abs() < 1e-5);
+            }
+            assert_eq!(
+                property(&shell[format!("fill-extrusion-{absent}-min-agl")], &p).as_f64(),
+                Some(-1.)
+            );
+        }
+    }
+    let layers = tiled(false);
+    let p = json!({"ident":"JACKAL","class":"MOA","lower_ft":11000,"source_lower_datum":"msl","lower_min_agl_ft":3000,
+            "upper_ft":18000,"source_upper_datum":"fl","upper_exclusive":true});
+    let label = &selected(&layers, &p, "symbol")[0]["layout"]["text-field"];
+    assert_eq!(
+        property(label, &p),
+        "JACKAL\nMAX(11000' MSL, 3000' AGL)–<FL180"
+    );
+}
+
+#[test]
+fn selected_briefing_volumes_share_the_open_top_and_keep_surface_placement() {
+    let layers = flightdeck_map::airspace::style::briefing_volume_layers("briefing_hazards");
+    for active in [true, false] {
+        let p = json!({"volume":true,"severity":"warning","selected":active,"source_lower_datum":"sfc",
+            "lower_m":0.0,"source_upper_datum":"unl"});
+        let faces = selected(&layers, &p, "fill-extrusion");
+        assert_eq!(faces.len(), 1);
+        let paint = &faces[0]["paint"];
+        assert_eq!(paint["fill-extrusion-translucent-profile"], "fade-top");
+        assert_eq!(paint["fill-extrusion-height"], 100000.);
+        assert_eq!(property(&paint["fill-extrusion-base-datum"], &p), "agl");
+        assert_eq!(
+            property(&paint["fill-extrusion-color"], &p),
+            if active { "#00ffff" } else { "#ff453a" }
+        );
+    }
+    let missing = json!({"lower_m":0.,"source_lower_datum":"sfc"});
+    assert!(selected(&layers, &missing, "fill-extrusion").is_empty());
+}

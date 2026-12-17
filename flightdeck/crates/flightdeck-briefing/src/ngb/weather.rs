@@ -48,7 +48,10 @@ pub fn parse_tfrs(section: Option<&Value>, emit: &mut dyn FnMut(BriefingAttentio
                 .or_else(|| raw.get("encodedText").and_then(Value::as_str))
                 .unwrap_or(&plain),
         );
-        let altitude = parse_altitude(raw.get("altitudeRange"));
+        let altitude = parse_altitude(
+            raw.get("altitudeRange")
+                .or_else(|| record?.get("altitudeRange")),
+        );
         emit(BriefingAttentionItem {
             id: format!("tfr-{idx}-{number}"),
             category: BriefingHazardCategory::Tfr,

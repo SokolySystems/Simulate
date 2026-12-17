@@ -1,7 +1,9 @@
 //! Inputs from the iPad chart controls. Layer construction lives in FlightDeck Map.
 
 use super::FlightDeckByteBuffer;
-use flightdeck_map::airspace::style::{AirspaceStyle, inspected_airspace_layers};
+use flightdeck_map::airspace::style::{
+    AirspaceStyle, briefing_volume_layers, inspected_airspace_layers,
+};
 use flightdeck_map::navdata::AirspaceSymbologyStyle;
 
 /// Host chart options for an airspace layer set.
@@ -53,6 +55,12 @@ pub extern "C" fn flightdeck_airspace_style_layers_json(
 #[unsafe(no_mangle)]
 pub extern "C" fn flightdeck_inspected_airspace_layers_json() -> FlightDeckByteBuffer {
     layers_buffer(inspected_airspace_layers("inspected_airspace_highlight"))
+}
+
+/// Builds the synthetic-vision shell for selected and unselected briefing hazards.
+#[unsafe(no_mangle)]
+pub extern "C" fn flightdeck_briefing_volume_layers_json() -> FlightDeckByteBuffer {
+    layers_buffer(briefing_volume_layers("briefing_hazards"))
 }
 
 fn layers_buffer(layers: Vec<serde_json::Value>) -> FlightDeckByteBuffer {
