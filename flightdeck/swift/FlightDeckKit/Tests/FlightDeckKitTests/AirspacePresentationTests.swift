@@ -82,8 +82,15 @@ struct AirspacePresentationTests {
         #expect(PmtilesArchiveReader.preservesAirspaceDatums(atPath: active.filePath))
         let controller = FlightDeckController(body: .earthWgs84Egm96, dataPackStore: store)
         if active.airacCode == "2612" {
-            for (longitude, floor) in [(-74.015, 1800), (-73.999, 1300), (-73.989, 0)] {
-                let hits = controller.airspacesAtPoint(latitudeDeg: 40.775, longitudeDeg: longitude)
+            // Paired points roughly eight metres either side of the NASR Area K edges
+            // catch coarse tiles that move a selected point to a different shelf.
+            for (latitude, longitude, floor) in [
+                (40.775, -74.015, 1800), (40.775, -73.999, 1300), (40.775, -73.989, 0),
+                (40.775, -73.9918693, 1300), (40.775, -73.9916555, 0),
+                (40.765, -74.0171196, 1800), (40.765, -74.0169058, 1300),
+                (40.765, -73.9981479, 1300), (40.765, -73.9979341, 1500)
+            ] {
+                let hits = controller.airspacesAtPoint(latitudeDeg: latitude, longitudeDeg: longitude)
                 let b = try #require(hits.first { $0.classCode == "B" })
                 #expect(b.categoryTitle == "CLASS B" && b.compactCategoryTitle == "B")
                 #expect(b.lowerFt == floor)
