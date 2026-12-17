@@ -5926,6 +5926,7 @@ dependencies = [
  "indicate-alerts",
  "indicate-frames",
  "indicate-instrument-descriptor",
+ "indicate-instrument-glyphs",
  "indicate-instrument-scene",
  "indicate-instrument-state",
  "indicate-instrument-volumes",

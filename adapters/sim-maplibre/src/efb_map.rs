@@ -22,6 +22,7 @@ use crate::{
 };
 
 mod airports;
+mod airspace_tag;
 mod camera;
 mod hold;
 mod hud;
@@ -56,9 +57,7 @@ pub use tracks::{
 };
 
 use camera::EfbCamera;
-use style::{
-    AERODROME_SOURCE, AIRSPACE_LAYER, AIRSPACE_SOURCE, NO_PLATE_CHART_ID, PLATE_LAYER, PLATE_SOURCE,
-};
+use style::{AERODROME_SOURCE, AIRSPACE_SOURCE, NO_PLATE_CHART_ID, PLATE_LAYER, PLATE_SOURCE};
 
 /// Frame interval of the EFB's own frame clock.
 const FRAME_INTERVAL: Duration = Duration::from_millis(33);
@@ -99,6 +98,7 @@ pub struct EfbMapSurface {
     shown: Option<[bool; 2]>,
     layers: EfbLayerFlags,
     aerodrome_layers: Vec<String>,
+    airspace_layers: Vec<String>,
     plate: Option<ApproachPlateOverlay>,
     plate_opacity: f32,
     pixel_ratio: Option<f64>,
@@ -130,7 +130,8 @@ impl EfbMapSurface {
         )?;
         let mut style = style::efb_style(endpoints, aerodrome_geojson)?;
         resolve_or_strip_tile_json(runtime, &mut style, kernel.source_client());
-        let aerodrome_layers = style::aerodrome_layer_ids(&style);
+        let aerodrome_layers = style::source_layers(&style, AERODROME_SOURCE);
+        let airspace_layers = style::airspace_layers(&style);
         let tier = runtime.device_tier();
         let mut map = runtime
             .with_runtime_context(|| {
@@ -165,6 +166,7 @@ impl EfbMapSurface {
             shown: None,
             layers: EfbLayerFlags::default(),
             aerodrome_layers,
+            airspace_layers,
             plate: None,
             plate_opacity: style::DEFAULT_PLATE_OPACITY,
             pixel_ratio: None,
@@ -348,7 +350,7 @@ impl EfbMapSurface {
         self.set_geojson(AERODROME_SOURCE, geojson)
     }
 
-    /// Replaces the airspace boundaries with the GeoJSON document `geojson`.
+    /// Replaces the airspace boundaries and altitude-tagged volumes in the EFB.
     pub fn set_airspace_geojson(&mut self, geojson: &str) -> Result<(), MapAdapterError> {
         self.set_geojson(AIRSPACE_SOURCE, geojson)
     }
@@ -446,10 +448,9 @@ impl EfbMapSurface {
 
     fn apply_visibility(&mut self) -> Result<(), MapAdapterError> {
         let plate = self.layers.approach_plate && self.plate.is_some();
-        let mut targets = vec![
-            (PLATE_LAYER.to_owned(), plate),
-            (AIRSPACE_LAYER.to_owned(), self.layers.airspace),
-        ];
+        let mut targets = vec![(PLATE_LAYER.to_owned(), plate)];
+        let enabled = self.layers.airspace;
+        targets.extend(self.airspace_layers.iter().map(|id| (id.clone(), enabled)));
         let diagram = self.layers.airport_diagram;
         targets.extend(self.aerodrome_layers.iter().map(|id| (id.clone(), diagram)));
         for (layer, visible) in targets {

@@ -23,22 +23,25 @@
 
 ## Build & Verify
 
-From the repository root:
+Run these commands from the repository root. Resource staging needs authenticated `gh` access to Flightbag. After `cargo clean`, stage the resources again before running Swift tests or building the iPad app. Trunk uses the same staged NASR archive for the browser EFB when present.
 
 ```bash
-# 1. Build multi-arch FlightDeckFFI.xcframework (macOS + visionOS + visionOS Simulator)
+# 1. Stage the iPad resources, then build the Apple FFI and pinned iPad renderer.
+./flightdeck/scripts/fetch-bundle-resources.sh --with-generated
 ./flightdeck/build-xcframework.sh
 
 # 2. Run FlightDeckKit end-to-end Swift tests (FFI + Connext + RealityKit + Indicate)
 swift test --package-path flightdeck/swift/FlightDeckKit --scratch-path target/swift-build
 
-# 3. Generate Xcode project and build FlightDeckXR for Apple Vision Pro Simulator
+# 3. Generate the shared Xcode project and build FlightDeckPad for iPad Simulator.
 (cd flightdeck/App && xcodegen generate)
 xcodebuild \
-  -project flightdeck/App/FlightDeckXR.xcodeproj \
-  -scheme FlightDeckXR \
-  -destination 'generic/platform=visionOS Simulator' \
+  -project flightdeck/App/FlightDeck.xcodeproj \
+  -scheme FlightDeckPad -configuration Release \
+  -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath target/xcode-derived \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
+
+For the Vision Pro simulator, use `-scheme FlightDeckXR` and `-destination 'generic/platform=visionOS Simulator'`.

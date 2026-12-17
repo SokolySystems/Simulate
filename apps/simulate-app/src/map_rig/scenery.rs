@@ -4,6 +4,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+#[cfg(any(test, target_arch = "wasm32"))]
+mod airspace;
+
 use sim_geo::Geodetic;
 use sim_maplibre::{
     BuiltinAirframe, ChartAssetStore, CockpitDeviceTier, HybridTileLoader, SceneryEndpoints,
@@ -136,6 +139,11 @@ fn catalog_transport(scenery: Arc<CatalogScenery>) -> HybridTileLoader {
 fn real_world_loader(transport: HybridTileLoader, datum: &RunwayDatum) -> SceneryLoader {
     let bridge = LiveDemBridge::new();
     let endpoints = SceneryEndpoints::real_world();
+    #[cfg(target_arch = "wasm32")]
+    let endpoints = SceneryEndpoints {
+        nasr_airspace: airspace::bundled_source(),
+        ..endpoints
+    };
     let transport = transport
         .with_ocean_drape(endpoints.vector_tilejson.clone())
         .with_runway_datum(datum.clone())

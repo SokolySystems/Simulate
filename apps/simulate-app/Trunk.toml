@@ -2,3 +2,8 @@
 # relay scoped to the same METAR path used by the desktop client.
 [[proxy]]
 backend = "https://aviationweather.gov/api/data/metar"
+
+[[hooks]]
+stage = "post_build"
+command = "python3"
+command_arguments = ["../../flightdeck/scripts/stage-airspace.py", "--web"]

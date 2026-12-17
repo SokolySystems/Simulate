@@ -29,6 +29,8 @@ pub struct SceneryEndpoints {
     pub ortho_maxzoom: u8,
     /// OpenMapTiles-schema vector TileJSON, when vector basemap layers are available.
     pub vector_tilejson: Option<String>,
+    /// Validated Flightbag vector source for the EFB, independent of the physical scene.
+    pub nasr_airspace: Option<Value>,
 }
 
 impl SceneryEndpoints {
@@ -40,6 +42,7 @@ impl SceneryEndpoints {
             dem_maxzoom: 15,
             ortho_tiles: ESRI_WORLD_IMAGERY_URL_TEMPLATE.to_owned(),
             ortho_maxzoom: 18,
+            nasr_airspace: None,
             vector_tilejson: Some(OPENFREEMAP_PLANET_TILEJSON_URL.to_owned()),
         }
     }
@@ -52,6 +55,7 @@ impl SceneryEndpoints {
             dem_maxzoom,
             ortho_tiles: CATALOG_ORTHO_URL_TEMPLATE.to_owned(),
             ortho_maxzoom,
+            nasr_airspace: None,
             vector_tilejson: None,
         }
     }

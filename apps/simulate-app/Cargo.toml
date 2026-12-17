@@ -97,6 +97,7 @@ web-sys = { workspace = true, features = [
     "HtmlInputElement",
     "ImageData",
     "Location",
+    "Url",
     "MediaQueryList",
     "MouseEvent",
     "Navigator",

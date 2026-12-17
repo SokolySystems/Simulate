@@ -25,16 +25,27 @@ use crate::ChartCameraSpec;
 
 const EARTH_RADIUS_M: f64 = 6_371_008.8;
 
-struct AeroSpriteProvider;
+enum AeroSpriteProvider {
+    Aerodrome,
+    AirspaceTag,
+}
 
 impl StyleImageProvider for AeroSpriteProvider {
     fn generation(&self) -> String {
-        "flightdeck-map-aero-v1".to_owned()
+        match self {
+            Self::Aerodrome => "flightdeck-map-aero-v1",
+            Self::AirspaceTag => "flightdeck-map-airspace-tag-v1",
+        }
+        .to_owned()
     }
 
     fn provide(&self, request: ImageRequest) -> ProvideFuture<'_> {
         Box::pin(async move {
-            let Some(rendered) = render_aero_sprite_rgba(&request.id, request.pixel_ratio) else {
+            let render = match self {
+                Self::Aerodrome => render_aero_sprite_rgba,
+                Self::AirspaceTag => super::airspace_tag::render,
+            };
+            let Some(rendered) = render(&request.id, request.pixel_ratio) else {
                 return Ok(ImageResolution::Absent);
             };
             Ok::<ImageResolution, ImageProviderError>(ImageResolution::Image(ProvidedImage {
@@ -51,10 +62,11 @@ impl StyleImageProvider for AeroSpriteProvider {
     }
 }
 
-/// Registers the `"aero"` `flightdeck-map` vector sprite provider on `map`.
+/// The two namespaces match the iPad style image callbacks.
 pub(super) fn register_aero_sprite_provider(map: &HeadlessMap) {
     if let Some(providers) = map.image_providers() {
-        providers.register("aero", Arc::new(AeroSpriteProvider));
+        providers.register("aero", Arc::new(AeroSpriteProvider::Aerodrome));
+        providers.register("airspace_tag", Arc::new(AeroSpriteProvider::AirspaceTag));
     }
 }
 

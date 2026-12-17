@@ -1,3 +1,5 @@
+mod airspace;
+
 use std::sync::Arc;
 
 use glam::DVec3;
