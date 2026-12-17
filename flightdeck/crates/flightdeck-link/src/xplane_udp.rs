@@ -6,7 +6,7 @@
 //! SimBridge) emit `XGPS` / `XATT` / `XTRAFFIC` alongside or instead of GDL-90 (`:4000`).
 
 use crate::gdl90::Gdl90ParticipantReport;
-use crate::telemetry::{FEET_TO_METRES, OwnshipState, TelemetryGroup};
+use crate::telemetry::{OwnshipState, TelemetryGroup};
 use world::surveillance::{AddressNamespace, EmitterCategory};
 
 /// Standard X-Plane / ForeFlight LAN UDP listener port (`XGPS` / `XATT` / `XTRA`).
@@ -111,14 +111,12 @@ pub fn apply_xplane_message(
         XPlaneUdpMessage::Gps(gps) => {
             ownship.latitude_deg = Some(gps.latitude_deg);
             ownship.longitude_deg = Some(gps.longitude_deg);
-            ownship.gnss_altitude_m = Some(gps.altitude_msl_m);
-            ownship.pressure_altitude_ft = Some(gps.altitude_msl_m / FEET_TO_METRES);
+            ownship.set_geometric_altitude(Some(gps.altitude_msl_m), now_ms);
             ownship.gnss_valid = true;
             ownship.ground_track_true_deg = Some(gps.track_true_deg);
             ownship.ground_speed_kt = Some(gps.ground_speed_kt);
             ownship.ground_vector_valid = true;
             ownship.clock.mark(TelemetryGroup::Position, now_ms);
-            ownship.clock.mark(TelemetryGroup::PressureAltitude, now_ms);
             ownship.clock.mark(TelemetryGroup::GroundVector, now_ms);
             None
         }

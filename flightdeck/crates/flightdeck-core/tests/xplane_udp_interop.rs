@@ -67,6 +67,9 @@ fn session_xplane_udp_drives_ownship_geomag_and_traffic() -> Result<(), Box<dyn 
     assert_eq!(sess.external_sim_packets(), 3);
 
     let snap = sess.render_frame(10_020)?;
+    assert_eq!(snap.ownship.navigation_height_m(), Some(1524.0));
+    assert_eq!(snap.ownship.camera_height_m(), Some(1524.0));
+    assert_eq!(snap.ownship.pressure_altitude_ft, None);
     assert!(
         snap.ownship
             .latitude_deg

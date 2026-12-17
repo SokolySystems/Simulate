@@ -10,7 +10,8 @@ pub(super) struct RawSample {
     pub timestamp_s: Option<f64>,
     pub latitude_deg: f64,
     pub longitude_deg: f64,
-    pub altitude_msl_m: f64,
+    pub altitude_msl_m: Option<f64>,
+    pub baro_candidate: bool,
 }
 
 /// Raw document metadata and samples extracted from KML or GPX text.
@@ -117,14 +118,14 @@ fn parse_gpx_doc(xml: &str) -> Result<ParsedTrackDoc, FlightDeckError> {
         {
             let altitude_msl_m = first_tag_body(body, "ele")
                 .and_then(|s| s.trim().parse::<f64>().ok())
-                .filter(|v| v.is_finite())
-                .unwrap_or(0.0);
+                .filter(|v| v.is_finite());
             let timestamp_s = first_tag_body(body, "time").and_then(parse_iso8601_utc_seconds);
             samples.push(RawSample {
                 timestamp_s,
                 latitude_deg,
                 longitude_deg,
                 altitude_msl_m,
+                baro_candidate: false,
             });
         }
     }
@@ -147,26 +148,37 @@ fn parse_gpx_doc(xml: &str) -> Result<ParsedTrackDoc, FlightDeckError> {
     })
 }
 
+// Untagged flight recordings can carry Mode C heights. Explicit absolute
+// heights must survive replay unchanged. Terrain-relative modes require a DEM.
+fn altitude_mode(scope: &str) -> Option<&str> {
+    extract_tag_bodies_ns(scope, "altitudeMode")
+        .into_iter()
+        .next()
+        .map(str::trim)
+}
+
 fn parse_gx_tracks_in(scope: &str) -> Vec<RawSample> {
     let mut out = Vec::new();
     for track_body in extract_tag_bodies_ns(scope, "Track") {
+        let mode = altitude_mode(track_body);
         let mut whens = Vec::new();
         for w in extract_tag_bodies(track_body, "when") {
             whens.push(parse_iso8601_utc_seconds(w));
         }
-        let mut coords = Vec::new();
-        for c in extract_tag_bodies_ns(track_body, "coord") {
-            if let Some(xyz) = parse_space_coord(c) {
-                coords.push(xyz);
-            }
-        }
-        for (idx, &(lon, lat, alt)) in coords.iter().enumerate() {
+        for (idx, coord) in extract_tag_bodies_ns(track_body, "coord")
+            .into_iter()
+            .enumerate()
+        {
+            let Some((lon, lat, alt)) = parse_space_coord(coord) else {
+                continue;
+            };
             let timestamp_s = whens.get(idx).copied().flatten();
             out.push(RawSample {
                 timestamp_s,
                 latitude_deg: lat,
                 longitude_deg: lon,
-                altitude_msl_m: alt,
+                altitude_msl_m: alt.filter(|_| mode.is_none_or(|m| m == "absolute")),
+                baro_candidate: mode.is_none(),
             });
         }
     }
@@ -174,6 +186,7 @@ fn parse_gx_tracks_in(scope: &str) -> Vec<RawSample> {
 }
 
 fn parse_linestring_coords(scope: &str) -> Vec<RawSample> {
+    let mode = altitude_mode(scope);
     let Some(coords_body) = first_tag_body(scope, "coordinates") else {
         return Vec::new();
     };
@@ -184,7 +197,8 @@ fn parse_linestring_coords(scope: &str) -> Vec<RawSample> {
                 timestamp_s: None,
                 latitude_deg: lat,
                 longitude_deg: lon,
-                altitude_msl_m: alt,
+                altitude_msl_m: alt.filter(|_| mode.is_none_or(|m| m == "absolute")),
+                baro_candidate: mode.is_none(),
             });
         }
     }
@@ -212,27 +226,25 @@ fn parse_point_waypoint(pm_name: &str, point_body: &str) -> Option<RouteWaypoint
     })
 }
 
-fn parse_space_coord(raw: &str) -> Option<(f64, f64, f64)> {
+fn parse_space_coord(raw: &str) -> Option<(f64, f64, Option<f64>)> {
     let mut parts = raw.split_whitespace();
     let lon = parts.next()?.parse::<f64>().ok()?;
     let lat = parts.next()?.parse::<f64>().ok()?;
     let alt = parts
         .next()
         .and_then(|s| s.parse::<f64>().ok())
-        .filter(|v| v.is_finite())
-        .unwrap_or(0.0);
+        .filter(|v| v.is_finite());
     valid_lat_lon(lat, lon).then_some((lon, lat, alt))
 }
 
-fn parse_comma_coord(raw: &str) -> Option<(f64, f64, f64)> {
+fn parse_comma_coord(raw: &str) -> Option<(f64, f64, Option<f64>)> {
     let mut parts = raw.split(',');
     let lon = parts.next()?.trim().parse::<f64>().ok()?;
     let lat = parts.next()?.trim().parse::<f64>().ok()?;
     let alt = parts
         .next()
         .and_then(|s| s.trim().parse::<f64>().ok())
-        .filter(|v| v.is_finite())
-        .unwrap_or(0.0);
+        .filter(|v| v.is_finite());
     valid_lat_lon(lat, lon).then_some((lon, lat, alt))
 }
 

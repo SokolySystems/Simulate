@@ -115,7 +115,7 @@ fn encode_ownship_section(out: &mut Vec<u8>, snap: &FlightDeckFrameSnapshot) {
     let own = &snap.ownship;
     push_opt_f64(out, own.latitude_deg);
     push_opt_f64(out, own.longitude_deg);
-    push_opt_f64(out, own.best_altitude_m());
+    push_opt_f64(out, own.navigation_height_m());
     push_opt_f64(out, own.pressure_altitude_ft);
     push_opt_f64(out, own.ground_speed_kt);
     push_opt_f64(out, own.indicated_airspeed_kt);

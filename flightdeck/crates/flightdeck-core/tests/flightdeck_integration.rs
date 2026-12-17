@@ -349,3 +349,83 @@ fn explicit_lunar_body_never_assumes_earth_wgs84_or_egm96() -> Result<(), Box<dy
     assert!(session.sky_star_count() > 4_000);
     Ok(())
 }
+
+#[test]
+fn horizontal_reports_cannot_keep_an_old_msl_height_alive() -> Result<(), Box<dyn Error>> {
+    use flightdeck_core::gdl90::{encode_foreflight_id_frame, encode_geo_altitude_frame};
+
+    let mut session = FlightDeckSession::new_on(PlanetaryReference::earth_wgs84_egm96())?;
+    session.set_source_mode(TelemetrySourceMode::Gdl90Live);
+    let (own, _) = sample_gdl90_stream();
+    let horizontal = encode_participant_frame(0x0A, &own);
+    let height = encode_geo_altitude_frame(335.28);
+    session.ingest_gdl90_bytes(&encode_foreflight_id_frame("EFB", "EFB"), 1_000);
+    session.ingest_gdl90_bytes(&horizontal, 1_000);
+    session.ingest_gdl90_bytes(&height, 1_000);
+    let fix = session.render_pad_frame(1_010)?.ownship;
+    assert_eq!(fix.navigation_height_m(), Some(1100.0 * 0.3048));
+    session.ingest_gdl90_bytes(&horizontal, 6_000);
+    let stale = session.render_pad_frame(6_001)?.ownship;
+    assert!(stale.gnss_valid);
+    assert_eq!(stale.navigation_height_m(), None);
+    assert_eq!(stale.camera_height_m(), Some(2400.0 * 0.3048));
+    session.ingest_gdl90_bytes(&height, 6_010);
+    assert_eq!(
+        session
+            .render_pad_frame(6_020)?
+            .ownship
+            .navigation_height_m(),
+        Some(1100.0 * 0.3048)
+    );
+    session.ingest_gdl90_bytes(&height, 11_010);
+    let expired = session.render_pad_frame(11_020)?.ownship;
+    assert!(expired.navigation_height_m().is_none());
+    assert!(expired.camera_height_m().is_none());
+    Ok(())
+}
+
+#[test]
+fn unavailable_pressure_withdraws_the_camera_fallback() -> Result<(), Box<dyn Error>> {
+    let mut session = FlightDeckSession::new_on(PlanetaryReference::earth_wgs84_egm96())?;
+    session.set_source_mode(TelemetrySourceMode::Gdl90Live);
+    let (mut own, _) = sample_gdl90_stream();
+    session.ingest_gdl90_bytes(&encode_participant_frame(0x0A, &own), 1_000);
+    let before = session.render_pad_frame(1_001)?.ownship;
+    assert_eq!(before.camera_height_m(), Some(2400.0 * 0.3048));
+    own.pressure_altitude_ft = None;
+    session.ingest_gdl90_bytes(&encode_participant_frame(0x0A, &own), 2_000);
+    let after = session.render_pad_frame(2_001)?.ownship;
+    assert!(after.gnss_valid);
+    assert_eq!(after.camera_height_m(), None);
+    Ok(())
+}
+
+#[test]
+fn gga_reports_msl_validity_and_rmc_only_updates_position() -> Result<(), Box<dyn Error>> {
+    use flightdeck_core::connext::encode_data_record;
+    let mut session = FlightDeckSession::new_on(PlanetaryReference::earth_wgs84_egm96())?;
+    session.set_source_mode(TelemetrySourceMode::ConnextLive);
+    let gga = |value: &str| {
+        let body =
+            format!("$GPGGA,160000.00,4046.5000,N,07400.0000,W,1,10,0.8,{value},-34.0,M,,\r\n");
+        encode_data_record(0x0c, 0, 0x20, 0, body.as_bytes())
+    };
+    let rmc = encode_data_record(
+        0x0c,
+        2,
+        0x20,
+        0,
+        b"$GPRMC,160000.00,A,4046.5000,N,07400.0000,W,0.0,0.0,171226,13.0,W,A\r\n",
+    );
+    for (time, invalid) in [(1_000, ",M"), (2_000, "300.0,F"), (3_000, "NaN,M")] {
+        session.ingest_connext_bytes(&gga("335.28,M"), time);
+        session.ingest_connext_bytes(&rmc, time + 10);
+        let valid = session.render_pad_frame(time + 20)?.ownship;
+        assert_eq!(valid.navigation_height_m(), Some(335.28));
+        session.ingest_connext_bytes(&gga(invalid), time + 500);
+        let lost = session.render_pad_frame(time + 510)?.ownship;
+        assert!(lost.gnss_valid);
+        assert_eq!(lost.navigation_height_m(), None);
+    }
+    Ok(())
+}

@@ -9,6 +9,59 @@ use flightdeck_core::{
 };
 
 #[test]
+fn replay_keeps_absolute_heights_and_withholds_terrain_relative_values()
+-> Result<(), Box<dyn Error>> {
+    let earth = PlanetaryReference::earth_wgs84_egm96();
+    let track = |mode: &str| {
+        format!(
+            "<kml><Placemark><gx:Track><altitudeMode>{mode}</altitudeMode>\
+         <gx:coord>-74.73871 40.57530 -10</gx:coord>\
+         <gx:coord>-74.74048 40.57072 0</gx:coord></gx:Track></Placemark></kml>"
+        )
+    };
+    let absolute = KmlFlightTrack::parse_str_on(&track("absolute"), &earth)?;
+    assert_eq!(
+        absolute.points.first().and_then(|pt| pt.altitude_msl_m),
+        Some(-10.0)
+    );
+    assert_eq!(
+        absolute.points.last().and_then(|pt| pt.altitude_msl_m),
+        Some(0.0)
+    );
+    let mut session = FlightDeckSession::new_on(earth)?;
+    for mode in ["relativeToGround", "clampToGround", "relativeToSeaFloor"] {
+        session.load_kml_bytes(track(mode).as_bytes(), 1000)?;
+        let own = session.render_pad_frame(1001)?.ownship;
+        assert!(own.gnss_valid);
+        assert!(own.navigation_height_m().is_none());
+        assert!(own.vertical_speed_fpm.is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn replay_never_interpolates_an_unknown_elevation_as_zero() -> Result<(), Box<dyn Error>> {
+    let mut session = FlightDeckSession::new_on(PlanetaryReference::earth_wgs84_egm96())?;
+    for track in [
+        r#"<gpx><trkpt lat="40.77" lon="-74"><ele>335.28</ele></trkpt>
+             <trkpt lat="40.78" lon="-74"></trkpt></gpx>"#,
+        "<kml><Placemark><LineString><altitudeMode>absolute</altitudeMode>
+             <coordinates>-74,40.77,335.28 -74,40.78</coordinates></LineString></Placemark></kml>",
+    ] {
+        session.load_kml_bytes(track.as_bytes(), 1_000)?;
+        let start = session.render_pad_frame(1_000)?.ownship;
+        assert_eq!(start.navigation_height_m(), Some(335.28));
+        session.seek_kml_fraction(0.5, 2_000);
+        let between = session.render_pad_frame(2_000)?.ownship;
+        assert!(between.gnss_valid);
+        assert_eq!(between.navigation_height_m(), None);
+        assert_eq!(between.camera_height_m(), None);
+        assert!(session.kml_track_json().contains("[-74.000000,40.780000]"));
+    }
+    Ok(())
+}
+
+#[test]
 fn pmtiles_v3_header_and_mvt_airspace_decoder_parse_valid_tiles() -> Result<(), Box<dyn Error>> {
     let mut header = vec![0u8; 127];
     if let Some(magic) = header.get_mut(0..8) {

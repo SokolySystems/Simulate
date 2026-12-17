@@ -260,7 +260,7 @@ impl FlightDeckSession {
             Some(RunwayEyeAnchor {
                 latitude_deg: lat,
                 longitude_deg: lon,
-                altitude_datum_m: own.best_altitude_m().unwrap_or(dem_m + 2.5),
+                altitude_datum_m: own.camera_height_m().unwrap_or(dem_m + 2.5),
                 onboard_dem_datum_m: Some(dem_m),
             })
         } else {

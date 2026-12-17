@@ -26,8 +26,8 @@ pub struct KmlTrackPoint {
     pub latitude_deg: f64,
     /// Planetographic longitude in degrees on the declared body.
     pub longitude_deg: f64,
-    /// Geometric altitude above the declared vertical datum in metres.
-    pub altitude_msl_m: f64,
+    /// Metres above the declared vertical datum, absent for a horizontal-only fix.
+    pub altitude_msl_m: Option<f64>,
     /// Smoothed horizontal ground speed in knots.
     pub ground_speed_kt: f64,
     /// True ground track in degrees `[0, 360)`.
@@ -114,7 +114,9 @@ impl KmlFlightTrack {
             });
         }
         let mut points = build_smoothed_points(&timed, planet);
-        calibrate_baro_qnh_offset(&mut points, &doc.waypoints, &doc.route_label, planet);
+        if timed.iter().all(|(_, sample)| sample.baro_candidate) {
+            calibrate_baro_qnh_offset(&mut points, &doc.waypoints, &doc.route_label, planet);
+        }
         let duration_s = points.last().map_or(0.0, |p| p.offset_s);
         Ok(Self {
             callsign: doc.callsign,
@@ -143,14 +145,14 @@ impl KmlFlightTrack {
 
         ownship.latitude_deg = Some(interp.latitude_deg);
         ownship.longitude_deg = Some(interp.longitude_deg);
-        ownship.gnss_altitude_m = Some(interp.altitude_msl_m);
+        ownship.set_geometric_altitude(interp.altitude_msl_m, now_ms);
         ownship.satellites = Some(12);
         ownship.gnss_valid = true;
         ownship.pressure_altitude_ft = None;
         ownship.ground_track_true_deg = Some(interp.ground_track_true_deg);
         ownship.ground_speed_kt = Some(interp.ground_speed_kt);
         ownship.ground_vector_valid = true;
-        ownship.vertical_speed_fpm = Some(interp.vertical_speed_fpm);
+        ownship.vertical_speed_fpm = interp.altitude_msl_m.map(|_| interp.vertical_speed_fpm);
         ownship.indicated_airspeed_kt = None;
         ownship.true_heading_deg = Some(interp.ground_track_true_deg);
         ownship.pitch_deg = Some(interp.pitch_deg);
@@ -171,13 +173,15 @@ impl KmlFlightTrack {
             TelemetryGroup::Position,
             TelemetryGroup::GroundVector,
             TelemetryGroup::Attitude,
-            TelemetryGroup::VerticalSpeed,
         ] {
             ownship.clock.mark(group, now_ms);
         }
+        if ownship.vertical_speed_fpm.is_some() {
+            ownship.clock.mark(TelemetryGroup::VerticalSpeed, now_ms);
+        }
     }
 
-    /// Serializes track metadata and `[lon, lat, alt_m]` polyline coordinates as compact JSON.
+    /// Serializes track metadata and `[lon, lat]` positions with an optional height in metres.
     #[must_use]
     pub fn to_summary_json(&self) -> String {
         let mut out =
@@ -197,10 +201,11 @@ impl KmlFlightTrack {
             if idx > 0 {
                 out.push(',');
             }
-            out.push_str(&format!(
-                "[{:.6},{:.6},{:.1}]",
-                pt.longitude_deg, pt.latitude_deg, pt.altitude_msl_m
-            ));
+            out.push_str(&format!("[{:.6},{:.6}", pt.longitude_deg, pt.latitude_deg));
+            if let Some(height) = pt.altitude_msl_m {
+                out.push_str(&format!(",{height:.1}"));
+            }
+            out.push(']');
         }
         out.push_str("]}");
         out
@@ -217,6 +222,9 @@ impl KmlFlightTrack {
         }
         let upper_idx = self.points.partition_point(|p| p.offset_s <= offset_s);
         let a = *self.points.get(upper_idx.saturating_sub(1))?;
+        if offset_s == a.offset_s {
+            return Some(a);
+        }
         let b = *self.points.get(upper_idx)?;
         let span = (b.offset_s - a.offset_s).max(1e-6);
         let u = ((offset_s - a.offset_s) / span).clamp(0.0, 1.0);
@@ -235,7 +243,10 @@ impl KmlFlightTrack {
             offset_s,
             latitude_deg: lerp(a.latitude_deg, b.latitude_deg, u),
             longitude_deg: lerp_lon_deg(a.longitude_deg, b.longitude_deg, u),
-            altitude_msl_m: lerp(a.altitude_msl_m, b.altitude_msl_m, u),
+            altitude_msl_m: a
+                .altitude_msl_m
+                .zip(b.altitude_msl_m)
+                .map(|(lo, hi)| lerp(lo, hi, u)),
             ground_speed_kt: horiz_mps * MPS_TO_KNOTS,
             ground_track_true_deg: track_deg,
             vertical_speed_fpm: vu * MPS_TO_FPM,

@@ -88,7 +88,7 @@ pub struct DeviceGnssSample {
     pub latitude_deg: f64,
     /// Longitude (`deg`).
     pub longitude_deg: f64,
-    /// Geometric altitude above MSL (`m`).
+    /// Geometric altitude above MSL (`m`), or NaN for a horizontal-only fix.
     pub gnss_altitude_m: f64,
     /// Optional barometric pressure altitude (`ft`, `CMAltimeter`).
     pub pressure_altitude_ft: Option<f64>,
@@ -350,14 +350,16 @@ impl OwnshipSensorFusion {
         }
         self.device_gnss.latitude_deg = Some(sample.latitude_deg.clamp(-90.0, 90.0));
         self.device_gnss.longitude_deg = Some(sample.longitude_deg.clamp(-180.0, 180.0));
-        self.device_gnss.gnss_altitude_m = Some(sample.gnss_altitude_m);
+        self.device_gnss
+            .set_geometric_altitude(Some(sample.gnss_altitude_m), now_ms);
         self.device_gnss.gnss_valid = true;
         self.device_gnss
             .clock
             .mark(TelemetryGroup::Position, now_ms);
 
-        if let Some(pa_ft) = sample.pressure_altitude_ft.filter(|v| v.is_finite()) {
-            self.device_gnss.pressure_altitude_ft = Some(pa_ft);
+        self.device_gnss.pressure_altitude_ft =
+            sample.pressure_altitude_ft.filter(|v| v.is_finite());
+        if self.device_gnss.pressure_altitude_ft.is_some() {
             self.device_gnss
                 .clock
                 .mark(TelemetryGroup::PressureAltitude, now_ms);
@@ -372,8 +374,8 @@ impl OwnshipSensorFusion {
             self.device_gnss.ground_track_true_deg = Some(trk.rem_euclid(360.0));
             self.device_gnss.ground_vector_valid = true;
         }
-        if let Some(vsi) = sample.vertical_speed_fpm.filter(|v| v.is_finite()) {
-            self.device_gnss.vertical_speed_fpm = Some(vsi);
+        self.device_gnss.vertical_speed_fpm = sample.vertical_speed_fpm.filter(|v| v.is_finite());
+        if self.device_gnss.vertical_speed_fpm.is_some() {
             self.device_gnss
                 .clock
                 .mark(TelemetryGroup::VerticalSpeed, now_ms);

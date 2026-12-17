@@ -2,9 +2,11 @@
 //!
 //! Supports standard FAA GDL-90 Public ICD messages (`0x00` Heartbeat, `0x0A` Ownship Report,
 //! `0x0B` Ownship Geometric Altitude, `0x14` Traffic Report) plus the ForeFlight / Sentry / Stratux
-//! AHRS extension (`0x65`, sub-ID `0x01`).
+//! identification and AHRS extensions (`0x65`, sub-IDs `0x00` and `0x01`).
 
 mod codec;
+#[cfg(test)]
+mod tests;
 
 pub use codec::{
     encode_ahrs_frame, encode_foreflight_id_frame, encode_gdl90_frame, encode_geo_altitude_frame,
@@ -82,8 +84,17 @@ pub enum Gdl90Message {
     },
     /// `0x0A` Ownship kinematic report.
     Ownship(Gdl90ParticipantReport),
-    /// `0x0B` Ownship geometric altitude above MSL in metres.
+    /// `0x0B` Height above the WGS-84 ellipsoid in metres (the GDL-90 default).
     OwnshipGeometricAltitudeM(f64),
+    /// `0x0B` Orthometric altitude in metres from a sender explicitly declaring MSL.
+    OwnshipMslAltitudeM(f64),
+    /// `0x0B` The receiver set its vertical warning indicator.
+    InvalidGeometricAltitude,
+    /// `0x65` (`0x00`) ForeFlight version 1 identification.
+    Identification {
+        /// Bit zero of the big-endian capabilities mask selects MSL for geometric heights.
+        geometric_altitude_msl: bool,
+    },
     /// `0x14` ADS-B / TIS-B traffic report.
     Traffic(Gdl90ParticipantReport),
     /// `0x65` (`0x01`) AHRS attitude and airspeed report.
@@ -102,6 +113,7 @@ pub struct Gdl90Decoder {
     frame_buf: Vec<u8>,
     valid_frames: u64,
     crc_failures: u64,
+    geometric_altitude_msl: bool,
 }
 
 impl Gdl90Decoder {
@@ -114,6 +126,7 @@ impl Gdl90Decoder {
             frame_buf: Vec::new(),
             valid_frames: 0,
             crc_failures: 0,
+            geometric_altitude_msl: false,
         }
     }
 
@@ -204,7 +217,19 @@ impl Gdl90Decoder {
             });
         }
         self.valid_frames = self.valid_frames.wrapping_add(1);
-        decode_unescaped_message(payload)
+        let message = decode_unescaped_message(payload)?;
+        match message {
+            Gdl90Message::Identification {
+                geometric_altitude_msl,
+            } => {
+                self.geometric_altitude_msl = geometric_altitude_msl;
+            }
+            Gdl90Message::OwnshipGeometricAltitudeM(m) if self.geometric_altitude_msl => {
+                return Ok(Gdl90Message::OwnshipMslAltitudeM(m));
+            }
+            _ => {}
+        }
+        Ok(message)
     }
 }
 
@@ -237,15 +262,24 @@ pub fn apply_gdl90_message(
         Gdl90Message::Heartbeat { gps_pos_valid, .. } => {
             if !gps_pos_valid {
                 ownship.gnss_valid = false;
+                ownship.set_geometric_altitude(None, now_ms);
             }
         }
         Gdl90Message::Ownship(rep) => apply_ownship_report(ownship, rep, now_ms),
         Gdl90Message::OwnshipGeometricAltitudeM(alt_m) => {
-            ownship.gnss_altitude_m = Some(*alt_m);
-            if ownship.gnss_valid {
-                ownship.clock.mark(TelemetryGroup::Position, now_ms);
-            }
+            // h = H + N. A height packet alone cannot refresh a stale horizontal fix.
+            let height = ownship
+                .latitude_deg
+                .zip(ownship.longitude_deg)
+                .filter(|(lat, lon)| ownship.gnss_valid && lat.is_finite() && lon.is_finite())
+                .map(|(lat, lon)| {
+                    *alt_m - crate::planet::egm96_undulation_m(lat.to_radians(), lon.to_radians())
+                });
+            ownship.set_geometric_altitude(height, now_ms);
         }
+        Gdl90Message::OwnshipMslAltitudeM(m) => ownship.set_geometric_altitude(Some(*m), now_ms),
+        Gdl90Message::InvalidGeometricAltitude => ownship.set_geometric_altitude(None, now_ms),
+        Gdl90Message::Identification { .. } => {}
         Gdl90Message::Ahrs(ahrs) => apply_ahrs_report(ownship, ahrs, now_ms),
         Gdl90Message::Traffic(rep) => return Some(rep.clone()),
         Gdl90Message::UatUplink(_) | Gdl90Message::Unknown(_) => {}
@@ -259,9 +293,12 @@ fn apply_ownship_report(ownship: &mut OwnshipState, rep: &Gdl90ParticipantReport
     ownship.gnss_valid = rep.nic > 0 || rep.nac_p > 0 || rep.latitude_deg.abs() > 1e-4;
     if ownship.gnss_valid {
         ownship.clock.mark(TelemetryGroup::Position, now_ms);
+    } else {
+        ownship.set_geometric_altitude(None, now_ms);
     }
-    if let Some(alt_ft) = rep.pressure_altitude_ft {
-        ownship.pressure_altitude_ft = Some(f64::from(alt_ft));
+    // 0xFFF explicitly withdraws the pressure solution.
+    ownship.pressure_altitude_ft = rep.pressure_altitude_ft.map(f64::from);
+    if ownship.pressure_altitude_ft.is_some() {
         ownship.clock.mark(TelemetryGroup::PressureAltitude, now_ms);
     }
     if let (Some(trk), Some(gs)) = (rep.track_or_heading_deg, rep.horizontal_speed_kt) {

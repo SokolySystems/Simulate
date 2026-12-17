@@ -70,7 +70,7 @@ pub(super) fn build_smoothed_points(
         let sample_geo = planet.geodetic_from_datum(
             sample.latitude_deg,
             sample.longitude_deg,
-            sample.altitude_msl_m,
+            sample.altitude_msl_m.unwrap_or_default(),
         );
         let g_local = planet.gravity_mps2(&sample_geo);
         let roll_deg =
@@ -174,10 +174,15 @@ fn turn_rate_rad_s(timed: &[(f64, RawSample)], tracks_deg: &[f64], idx: usize) -
 }
 
 fn enu_delta(from: &RawSample, to: &RawSample, planet: &PlanetaryReference) -> (f64, f64, f64) {
-    let a = planet.geodetic_from_datum(from.latitude_deg, from.longitude_deg, from.altitude_msl_m);
-    let b = planet.geodetic_from_datum(to.latitude_deg, to.longitude_deg, to.altitude_msl_m);
+    // Compute horizontal distance in a common plane across a missing height.
+    let (h0, h1) = from
+        .altitude_msl_m
+        .zip(to.altitude_msl_m)
+        .unwrap_or_default();
+    let a = planet.geodetic_from_datum(from.latitude_deg, from.longitude_deg, h0);
+    let b = planet.geodetic_from_datum(to.latitude_deg, to.longitude_deg, h1);
     let enu = planet.enu_between(&a, &b);
-    (enu.x, enu.y, to.altitude_msl_m - from.altitude_msl_m)
+    (enu.x, enu.y, h1 - h0)
 }
 
 /// Calibrates a single constant barometric QNH offset when a Mode-C pressure-altitude KML track
@@ -217,18 +222,18 @@ pub(super) fn calibrate_baro_qnh_offset(
     if let Some(dest) = dest_rec {
         offset_m = offset_m.max(arrival_qnh_deficit_m(dest, &last, datum, planet));
     }
-    if let Some(orig) = orig_rec {
+    if let (Some(orig), Some(departure_height)) = (orig_rec, first.altitude_msl_m) {
         let orig_arp = planet.geodetic_from_datum(orig.lat_deg, orig.lon_deg, 0.0);
         let first_geo = planet.geodetic_from_datum(first.latitude_deg, first.longitude_deg, 0.0);
         if planet.enu_between(&orig_arp, &first_geo).length() <= 3_800.0 {
             let min_dep_m = f64::from(orig.elevation_msl_m) + 4.0;
-            offset_m = offset_m.max(min_dep_m - first.altitude_msl_m);
+            offset_m = offset_m.max(min_dep_m - departure_height);
         }
     }
     let clamped = offset_m.clamp(0.0, 420.0);
     if clamped >= 8.0 {
         for pt in points.iter_mut() {
-            pt.altitude_msl_m += clamped;
+            pt.altitude_msl_m = pt.altitude_msl_m.map(|m| m + clamped);
         }
     }
 }
@@ -275,6 +280,9 @@ fn arrival_qnh_deficit_m(
     datum: VerticalDatum,
     planet: &PlanetaryReference,
 ) -> f64 {
+    let Some(height) = last.altitude_msl_m else {
+        return 0.0;
+    };
     let arp_flat = planet.geodetic_from_datum(airport.lat_deg, airport.lon_deg, 0.0);
     let last_flat = planet.geodetic_from_datum(last.latitude_deg, last.longitude_deg, 0.0);
     if planet.enu_between(&arp_flat, &last_flat).length() > 4_800.0 {
@@ -305,10 +313,10 @@ fn arrival_qnh_deficit_m(
                 if (-4_500.0..=150.0).contains(&along_m) {
                     let slope = (-last.up_mps / horiz_mps).clamp(0.03, 0.075);
                     let expected_m = geom.threshold_elevation_msl_m + ((-along_m) + 180.0) * slope;
-                    return (expected_m - last.altitude_msl_m).max(0.0);
+                    return (expected_m - height).max(0.0);
                 }
             }
         }
     }
-    (f64::from(airport.elevation_msl_m) - last.altitude_msl_m).max(0.0)
+    (f64::from(airport.elevation_msl_m) - height).max(0.0)
 }

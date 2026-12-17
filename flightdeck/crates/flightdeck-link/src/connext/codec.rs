@@ -158,8 +158,10 @@ fn apply_position_fix(
         ownship.longitude_deg = Some(fix.longitude_deg);
         ownship.gnss_valid = fix.fix_valid;
     }
-    if fix.altitude_m.is_some() {
-        ownship.gnss_altitude_m = fix.altitude_m;
+    if fix.reports_altitude {
+        ownship.set_geometric_altitude(fix.altitude_m.filter(|_| fix.fix_valid), now_ms);
+    } else if !ownship.gnss_valid {
+        ownship.set_geometric_altitude(None, now_ms);
     }
     if fix.satellites.is_some() {
         ownship.satellites = fix.satellites;

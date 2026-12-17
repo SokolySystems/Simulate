@@ -226,7 +226,12 @@ fn gdl90_full_frame_encode_decode_roundtrip() -> Result<(), Box<dyn Error>> {
     ));
     assert!(matches!(msgs.get(3), Some(Gdl90Message::Ahrs(_))));
     assert!(matches!(msgs.get(4), Some(Gdl90Message::Traffic(_))));
-    assert!(matches!(msgs.get(5), Some(Gdl90Message::Unknown(0x65))));
+    assert!(matches!(
+        msgs.get(5),
+        Some(Gdl90Message::Identification {
+            geometric_altitude_msl: true
+        })
+    ));
     Ok(())
 }
 

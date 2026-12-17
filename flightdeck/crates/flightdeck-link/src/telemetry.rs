@@ -20,8 +20,10 @@ pub const FPM_TO_MPS: f64 = 0.3048 / 60.0;
 /// Sensor group tracked independently for freshness aging.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TelemetryGroup {
-    /// Horizontal GNSS position and geometric altitude.
+    /// Horizontal GNSS position.
     Position,
+    /// Height in the body's vertical datum, which can arrive separately from position.
+    GeometricAltitude,
     /// GNSS ground track and ground speed vector.
     GroundVector,
     /// Barometric / pressure altitude.
@@ -38,6 +40,7 @@ pub enum TelemetryGroup {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TelemetryClock {
     position_ms: Option<u64>,
+    geometric_altitude_ms: Option<u64>,
     ground_vector_ms: Option<u64>,
     pressure_altitude_ms: Option<u64>,
     attitude_ms: Option<u64>,
@@ -80,6 +83,7 @@ impl TelemetryClock {
     const fn slot(&self, group: TelemetryGroup) -> &Option<u64> {
         match group {
             TelemetryGroup::Position => &self.position_ms,
+            TelemetryGroup::GeometricAltitude => &self.geometric_altitude_ms,
             TelemetryGroup::GroundVector => &self.ground_vector_ms,
             TelemetryGroup::PressureAltitude => &self.pressure_altitude_ms,
             TelemetryGroup::Attitude => &self.attitude_ms,
@@ -91,6 +95,7 @@ impl TelemetryClock {
     fn slot_mut(&mut self, group: TelemetryGroup) -> &mut Option<u64> {
         match group {
             TelemetryGroup::Position => &mut self.position_ms,
+            TelemetryGroup::GeometricAltitude => &mut self.geometric_altitude_ms,
             TelemetryGroup::GroundVector => &mut self.ground_vector_ms,
             TelemetryGroup::PressureAltitude => &mut self.pressure_altitude_ms,
             TelemetryGroup::Attitude => &mut self.attitude_ms,
@@ -218,6 +223,32 @@ impl OwnshipState {
         None
     }
 
+    /// Records a vertical solution independently of the horizontal position clock.
+    pub fn set_geometric_altitude(&mut self, height_m: Option<f64>, now_ms: u64) {
+        self.gnss_altitude_m = height_m.filter(|m| m.is_finite());
+        if self.gnss_altitude_m.is_some() {
+            self.clock.mark(TelemetryGroup::GeometricAltitude, now_ms);
+        }
+    }
+
+    /// Geometric navigation height for map filters, in metres above the declared datum.
+    #[must_use]
+    pub fn navigation_height_m(&self) -> Option<f64> {
+        self.gnss_altitude_m
+            .filter(|m| self.gnss_valid && m.is_finite())
+    }
+
+    /// Camera height, using nominal pressure feet only when the geometric fix is unavailable.
+    /// Use [`Self::navigation_height_m`] for comparison with an MSL limit.
+    #[must_use]
+    pub fn camera_height_m(&self) -> Option<f64> {
+        self.navigation_height_m().or_else(|| {
+            self.pressure_altitude_ft
+                .filter(|ft| ft.is_finite())
+                .map(|ft| ft * FEET_TO_METRES)
+        })
+    }
+
     /// Flight-valid [`Geodetic`] on the explicitly declared [`PlanetaryReference`].
     #[must_use]
     pub fn valid_body_geodetic(&self, planet: &PlanetaryReference) -> Option<Geodetic> {
@@ -233,10 +264,7 @@ impl OwnshipState {
         {
             return None;
         }
-        let alt_datum_m = self
-            .gnss_altitude_m
-            .or_else(|| self.pressure_altitude_ft.map(|ft| ft * FEET_TO_METRES))
-            .unwrap_or(0.0);
+        let alt_datum_m = self.camera_height_m().unwrap_or(0.0);
         Some(planet.geodetic_from_datum(lat, lon, alt_datum_m))
     }
 

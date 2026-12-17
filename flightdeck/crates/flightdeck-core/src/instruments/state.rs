@@ -45,7 +45,11 @@ pub fn build_aircraft_state_with_approach(
             &[
                 TelemetryGroup::Position,
                 TelemetryGroup::GroundVector,
-                TelemetryGroup::PressureAltitude,
+                if ownship.pressure_altitude_ft.is_some() {
+                    TelemetryGroup::PressureAltitude
+                } else {
+                    TelemetryGroup::GeometricAltitude
+                },
             ],
             now_ms,
         )

@@ -95,10 +95,12 @@ fn foreflight_beacon_auto_discovers_and_streams_unicast_gdl90() -> Result<(), Bo
                 for msg in dec.ingest(buf.get(..n).unwrap_or(&[])) {
                     match msg {
                         Gdl90Message::Heartbeat { .. } => saw_hb = true,
-                        Gdl90Message::Unknown(0x65) => saw_ff_id = true,
+                        Gdl90Message::Identification {
+                            geometric_altitude_msl: true,
+                        } => saw_ff_id = true,
                         Gdl90Message::Ahrs(_) => saw_ahrs = true,
                         Gdl90Message::Ownship(_) => saw_ownship = true,
-                        Gdl90Message::OwnshipGeometricAltitudeM(_) => saw_geo = true,
+                        Gdl90Message::OwnshipMslAltitudeM(_) => saw_geo = true,
                         Gdl90Message::Traffic(_) => saw_traffic = true,
                         _ => {}
                     }

@@ -294,7 +294,7 @@ fn gdl90_foreflight_stream_uses_valid_vfom_utc_ok_per_frame_datagrams_and_5hz_ow
                 );
                 saw_hb_utc_ok = true;
             }
-            Some(Gdl90Message::OwnshipGeometricAltitudeM(_)) => {
+            Some(Gdl90Message::OwnshipMslAltitudeM(_)) => {
                 let payload = unescaped.get(..5).unwrap_or(&[]);
                 let crc = crc16_gdl90(payload).to_le_bytes();
                 assert_eq!(unescaped.get(5..7), Some(crc.as_slice()));

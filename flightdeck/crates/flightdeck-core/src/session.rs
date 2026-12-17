@@ -256,7 +256,7 @@ impl FlightDeckSession {
                 self.ownship.latitude_deg.unwrap_or(fallback_lat_deg),
                 self.ownship.longitude_deg.unwrap_or(fallback_lon_deg),
                 self.ownship
-                    .best_altitude_m()
+                    .camera_height_m()
                     .unwrap_or(fallback_alt_datum_m),
             )
         } else {

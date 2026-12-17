@@ -17,6 +17,8 @@ pub struct ConnextPositionFix {
     pub longitude_deg: f64,
     /// Geometric / MSL altitude in metres when carried (`GGA`).
     pub altitude_m: Option<f64>,
+    /// A GGA sentence reports altitude validity. RMC has no vertical field.
+    pub reports_altitude: bool,
     /// Tracked satellite count when carried (`GGA`).
     pub satellites: Option<u8>,
     /// Fix validity (`quality > 0` for `GGA`, status `'A'` for `RMC`).
@@ -232,11 +234,17 @@ fn decode_gga(fields: &[&str]) -> Option<ConnextPositionFix> {
     let lon = parse_nmea_coord(fields.get(4)?, fields.get(5)?)?;
     let quality: u8 = fields.get(6)?.parse().ok()?;
     let satellites: Option<u8> = fields.get(7).and_then(|s| s.parse().ok());
-    let altitude_m: Option<f64> = fields.get(9).and_then(|s| s.parse().ok());
+    // GGA field 9 is already orthometric. Field 11 is the geoid separation.
+    let altitude_m = fields
+        .get(9)
+        .filter(|_| fields.get(10) == Some(&"M"))
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|m| m.is_finite());
     Some(ConnextPositionFix {
         latitude_deg: lat,
         longitude_deg: lon,
         altitude_m,
+        reports_altitude: true,
         satellites,
         fix_valid: quality > 0,
     })
@@ -253,6 +261,7 @@ fn decode_rmc_position(fields: &[&str]) -> Option<ConnextPositionFix> {
         latitude_deg: lat,
         longitude_deg: lon,
         altitude_m: None,
+        reports_altitude: false,
         satellites: None,
         fix_valid: status == "A",
     })

@@ -217,6 +217,14 @@ pub(super) fn decode_unescaped_message(payload: &[u8]) -> Result<Gdl90Message, F
         0x0A => decode_participant(payload).map(Gdl90Message::Ownship),
         0x0B => decode_geo_altitude(payload),
         0x14 => decode_participant(payload).map(Gdl90Message::Traffic),
+        0x65 if payload.starts_with(&[0x65, 0x00, 0x01]) => {
+            let flags = payload.get(38).ok_or_else(|| FlightDeckError::Gdl90 {
+                reason: "truncated ForeFlight capabilities mask".to_owned(),
+            })?;
+            Ok(Gdl90Message::Identification {
+                geometric_altitude_msl: flags & 1 != 0,
+            })
+        }
         0x65 => decode_ahrs_extension(payload),
         other => Ok(Gdl90Message::Unknown(other)),
     }
@@ -256,13 +264,15 @@ fn decode_heartbeat(p: &[u8]) -> Result<Gdl90Message, FlightDeckError> {
 }
 
 fn decode_geo_altitude(p: &[u8]) -> Result<Gdl90Message, FlightDeckError> {
-    let hi = *p.get(1).ok_or_else(|| FlightDeckError::Gdl90 {
-        reason: "truncated geometric altitude".to_owned(),
-    })?;
-    let lo = *p.get(2).ok_or_else(|| FlightDeckError::Gdl90 {
-        reason: "truncated geometric altitude".to_owned(),
-    })?;
-    let raw_five_ft = i16::from_be_bytes([hi, lo]);
+    let [_, hi, lo, vertical, _] = p else {
+        return Err(FlightDeckError::Gdl90 {
+            reason: "truncated geometric altitude".to_owned(),
+        });
+    };
+    if vertical & 0x80 != 0 {
+        return Ok(Gdl90Message::InvalidGeometricAltitude);
+    }
+    let raw_five_ft = i16::from_be_bytes([*hi, *lo]);
     Ok(Gdl90Message::OwnshipGeometricAltitudeM(
         f64::from(raw_five_ft) * 5.0 * FEET_TO_METRES,
     ))

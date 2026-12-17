@@ -7,6 +7,26 @@ use flightdeck_link::planet::PlanetaryReference;
 use flightdeck_link::telemetry::{FPM_TO_MPS, KNOTS_TO_MPS, OwnshipState, TelemetryGroup};
 use world_core::DecimalYear;
 
+const EXTERNAL_FIX_FRESH_MS: f64 = 5_000.0;
+
+fn fresh_external_state(primary: &OwnshipState, now_ms: u64) -> OwnshipState {
+    // Horizontal sentences can continue after either height stream stops.
+    let stale = |group| {
+        primary
+            .clock
+            .age_ms(group, now_ms)
+            .is_none_or(|age| age > EXTERNAL_FIX_FRESH_MS)
+    };
+    let mut state = primary.clone();
+    if stale(TelemetryGroup::GeometricAltitude) {
+        state.gnss_altitude_m = None;
+    }
+    if stale(TelemetryGroup::PressureAltitude) {
+        state.pressure_altitude_ft = None;
+    }
+    state
+}
+
 impl OwnshipSensorFusion {
     /// Produces the fused, `60–90 Hz`-interpolated [`OwnshipState`] for rendering at `now_ms`.
     #[must_use]
@@ -77,7 +97,7 @@ impl OwnshipSensorFusion {
             && primary
                 .clock
                 .age_ms(TelemetryGroup::Position, now_ms)
-                .is_some_and(|a| a <= 5_000.0);
+                .is_some_and(|a| a <= EXTERNAL_FIX_FRESH_MS);
         let dev_pos_fresh = self.allow_device_gnss_fallback
             && self.device_gnss.gnss_valid
             && self
@@ -90,7 +110,7 @@ impl OwnshipSensorFusion {
             } else {
                 "GDL-90 WAAS"
             };
-            let mut merged = primary.clone();
+            let mut merged = fresh_external_state(primary, now_ms);
             self.supplement_missing_vertical_sensors(&mut merged, now_ms);
             (merged, true)
         } else if dev_pos_fresh {
@@ -101,7 +121,7 @@ impl OwnshipSensorFusion {
             if primary
                 .clock
                 .age_ms(TelemetryGroup::PressureAltitude, now_ms)
-                .is_some_and(|a| a <= 5_000.0)
+                .is_some_and(|a| a <= EXTERNAL_FIX_FRESH_MS)
                 && let Some(pa_ft) = primary.pressure_altitude_ft
             {
                 merged.pressure_altitude_ft = Some(pa_ft);
@@ -137,7 +157,8 @@ impl OwnshipSensorFusion {
                 } else {
                     "NO GNSS"
                 };
-            let mut fallback = primary.clone();
+            let mut fallback = fresh_external_state(primary, now_ms);
+            fallback.gnss_valid = false;
             fallback.refresh_geomag_on(epoch, planet);
             (fallback, false)
         }
