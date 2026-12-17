@@ -4,10 +4,11 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
 use flate2::read::GzDecoder;
-use flightbag_core::{AirspacePolygon, AltitudeDatum};
+use flightbag_core::{AirspacePolygon, AltitudeDatum, VerticalLimit};
 use flightdeck_link::error::FlightDeckError;
 use world_core::GeodeticPosition;
 
+use super::super::pmtiles::CeilingSource;
 use super::super::pmtiles_wire::{pm_err, read_varint};
 
 pub(in crate::airspace) const METRES_PER_NM: f64 = 1_852.0;
@@ -182,7 +183,6 @@ pub(in crate::airspace) fn polygons_centroid(polys: &[AirspacePolygon]) -> Optio
 }
 
 const METRES_PER_FOOT: f64 = 0.3048;
-const MAX_HIGHLIGHT_ALT_FT: i32 = 60_000;
 
 pub(in crate::airspace) struct OutlineGeoJsonProps<'a> {
     pub(in crate::airspace) class_code: &'a str,
@@ -190,6 +190,8 @@ pub(in crate::airspace) struct OutlineGeoJsonProps<'a> {
     pub(in crate::airspace) upper_ft: i32,
     pub(in crate::airspace) lower_datum: AltitudeDatum,
     pub(in crate::airspace) upper_datum: AltitudeDatum,
+    pub(in crate::airspace) ceiling_source: CeilingSource,
+    pub(in crate::airspace) transition: Option<VerticalLimit>,
 }
 
 pub(in crate::airspace) fn polygons_to_outline_geojson(
@@ -197,30 +199,37 @@ pub(in crate::airspace) fn polygons_to_outline_geojson(
     props: OutlineGeoJsonProps<'_>,
 ) -> String {
     let escaped_cls = props.class_code.replace('\\', "\\\\").replace('"', "\\\"");
-    let low_ft = props.lower_ft.clamp(0, MAX_HIGHLIGHT_ALT_FT);
-    let high_ft = props.upper_ft.clamp(low_ft, MAX_HIGHLIGHT_ALT_FT);
-    let lower_m = if low_ft == 0 {
-        0.0
-    } else {
-        f64::from(low_ft) * METRES_PER_FOOT
-    };
-    let upper_m = f64::from(high_ft) * METRES_PER_FOOT;
-    let lower_datum = if matches!(
-        props.lower_datum,
-        AltitudeDatum::Surface | AltitudeDatum::Agl
-    ) {
-        "agl"
-    } else {
-        "msl"
-    };
-    let upper_datum = if matches!(props.upper_datum, AltitudeDatum::Agl) {
-        "agl"
-    } else {
-        "msl"
-    };
-    let has_floor_rim = low_ft > 0;
+    let lower_m = f64::from(props.lower_ft) * METRES_PER_FOOT;
+    let upper_m = f64::from(props.upper_ft) * METRES_PER_FOOT;
+    let lower_datum = props.lower_datum.renderer_datum();
+    let upper_datum = props.upper_datum.renderer_datum();
+    let source_lower = props.lower_datum.tag();
+    let source_upper = props.ceiling_source.tag(props.upper_datum);
+    let display_m = props.transition.map_or(upper_m, |l| l.metres());
+    let display_datum = props
+        .transition
+        .map_or(upper_datum, |l| l.datum.renderer_datum());
+    let has_floor_rim = props.lower_datum != AltitudeDatum::Surface
+        && !(props.lower_ft == 0 && lower_datum == "agl");
     let mut out = format!(
-        "{{\"type\":\"FeatureCollection\",\"features\":[{{\"type\":\"Feature\",\"properties\":{{\"class_code\":\"{escaped_cls}\",\"lower_m\":{lower_m:.2},\"upper_m\":{upper_m:.2},\"lower_datum\":\"{lower_datum}\",\"upper_datum\":\"{upper_datum}\",\"has_floor_rim\":{has_floor_rim}}},\"geometry\":{{\"type\":\"MultiPolygon\",\"coordinates\":["
+        concat!(
+            "{{\"type\":\"FeatureCollection\",\"features\":[{{\"type\":\"Feature\",\"properties\":{{",
+            "\"class_code\":\"{0}\",\"class\":\"{0}\",\"part\":\"full\",",
+            "\"lower_m\":{1:.2},\"upper_m\":{2:.2},\"lower_datum\":\"{3}\",\"upper_datum\":\"{4}\",",
+            "\"source_lower_datum\":\"{5}\",\"source_upper_datum\":\"{6}\",",
+            "\"display_upper_m\":{7:.2},\"display_upper_datum\":\"{8}\",\"has_floor_rim\":{9}",
+            "}},\"geometry\":{{\"type\":\"MultiPolygon\",\"coordinates\":["
+        ),
+        escaped_cls,
+        lower_m,
+        upper_m,
+        lower_datum,
+        upper_datum,
+        source_lower,
+        source_upper,
+        display_m,
+        display_datum,
+        has_floor_rim
     );
     for (pi, poly) in polys.iter().enumerate() {
         if pi > 0 {
@@ -258,16 +267,6 @@ fn append_ring_json(out: &mut String, ring: &[GeodeticPosition]) {
     out.push(']');
 }
 
-pub(in crate::airspace) const fn datum_tag(datum: AltitudeDatum) -> &'static str {
-    match datum {
-        AltitudeDatum::Surface => "sfc",
-        AltitudeDatum::Agl => "agl",
-        AltitudeDatum::FlightLevel => "fl",
-        AltitudeDatum::Unlimited => "unl",
-        AltitudeDatum::Msl => "msl",
-    }
-}
-
 #[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn format_alt_summary(
     lo: i32,
@@ -275,7 +274,7 @@ pub(super) fn format_alt_summary(
     hi: i32,
     hi_d: AltitudeDatum,
 ) -> String {
-    format_alt_summary_exclusive(lo, lo_d, false, hi, hi_d, false)
+    format_alt_summary_exclusive(lo, lo_d, false, hi, hi_d, false, CeilingSource::Defined)
 }
 
 pub(in crate::airspace) fn format_alt_summary_exclusive(
@@ -285,6 +284,7 @@ pub(in crate::airspace) fn format_alt_summary_exclusive(
     hi: i32,
     hi_d: AltitudeDatum,
     hi_excl: bool,
+    ceiling_source: CeilingSource,
 ) -> String {
     let lo_eff = if lo_excl
         && lo > 0
@@ -310,25 +310,30 @@ pub(in crate::airspace) fn format_alt_summary_exclusive(
         format!(
             "{}' {}",
             format_commas(lo_eff),
-            datum_tag(lo_d).to_ascii_uppercase()
+            lo_d.tag().to_ascii_uppercase()
         )
     };
+    match ceiling_source {
+        CeilingSource::AndAbove => return format!("{lo_s} and above"),
+        CeilingSource::Unspecified => return format!("{lo_s} - ceiling unspecified"),
+        CeilingSource::Defined => {}
+    }
     let hi_s = if matches!(hi_d, AltitudeDatum::Unlimited) {
         "UNL".to_owned()
-    } else if matches!(hi_d, AltitudeDatum::FlightLevel) || hi_eff >= 18_000 {
+    } else if matches!(hi_d, AltitudeDatum::FlightLevel) {
         format!("FL{}", hi_eff / 100)
     } else {
         format!(
             "{}' {}",
             format_commas(hi_eff),
-            datum_tag(hi_d).to_ascii_uppercase()
+            hi_d.tag().to_ascii_uppercase()
         )
     };
     format!("{lo_s} - {hi_s}")
 }
 
 pub(super) fn format_commas(n: i32) -> String {
-    let abs = n.abs();
+    let abs = n.unsigned_abs();
     let prefix = if n < 0 { "-" } else { "" };
     if abs >= 1_000 {
         format!("{prefix}{},{:03}", abs / 1_000, abs % 1_000)

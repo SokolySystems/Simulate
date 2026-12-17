@@ -3,6 +3,10 @@
 //! Reads compiled `Flightbag` `airspace.pmtiles` headers and uncompressed `.mvt` tile payloads
 //! into [`flightbag_core::AirspaceVolume`] values without external protobuf/archive dependencies.
 
+mod limits;
+#[cfg(test)]
+mod tests;
+
 use super::pmtiles_wire::{
     PmResult, read_fixed, read_len_bytes, read_packed_varints, read_varint, skip_field,
 };
@@ -16,6 +20,7 @@ use world_core::GeodeticPosition;
 use flightdeck_link::error::FlightDeckError;
 
 pub use super::pmtiles_wire::{PmTilesHeader, parse_pmtiles_header};
+pub use limits::CeilingSource;
 
 /// Decoded MVT 2.1 `airspace` polygon feature paired with its unmangled `airspace_key` and tags.
 #[derive(Clone, Debug, PartialEq)]
@@ -28,14 +33,43 @@ pub struct DecodedAirspaceFeature {
     pub part: String,
     /// Published sector ceiling in feet when encoded by `Flightbag`, else `None`.
     pub sector_upper_ft: Option<i32>,
+    /// Original sector ceiling datum on a shelf whose top may be an internal slab plane.
+    pub sector_upper_datum: Option<AltitudeDatum>,
+    /// Non-numeric Class E limits must remain distinguishable from their chart steps.
+    pub ceiling_source: CeilingSource,
     /// Compact encoded VHF frequency list (`"mhz|role|callsign|sector;..."`), if embedded.
     pub freqs_raw: String,
     /// Optional FAA NASR operational notes embedded in MVT tiles (`TWR8`/`TWR6`).
     pub notes: String,
     /// Whether this feature is a continental/enroute Class E blanket.
     pub is_enroute_blanket: bool,
+    /// Chart portrayal in feet, independent of the published limit.
+    pub display_upper_ft: Option<i32>,
     /// Effective display ceiling datum (`msl`, `agl`, etc.).
     pub display_upper_datum: AltitudeDatum,
+}
+
+impl DecodedAirspaceFeature {
+    /// Ceiling used by shelf labels and catalog entries. Wall segments keep their own
+    /// geometric top so stacked slabs can still be reassembled at a specific point.
+    #[must_use]
+    pub fn sector_ceiling(&self) -> VerticalLimit {
+        let upper = self.volume.upper;
+        VerticalLimit {
+            value_ft: self.sector_upper_ft.unwrap_or(upper.value_ft),
+            datum: self.sector_upper_datum.unwrap_or(upper.datum),
+            exclusive: upper.exclusive,
+        }
+    }
+
+    pub(super) fn transition_ceiling(&self) -> Option<VerticalLimit> {
+        if self.volume.classification.class_code() != "E"
+            || self.display_upper_datum != AltitudeDatum::Agl
+        {
+            return None;
+        }
+        self.display_upper_ft.map(VerticalLimit::agl_ft)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -203,15 +237,7 @@ struct ParsedVolumeTags {
     name: String,
     class_code: String,
     local_type: String,
-    lower_ft: i32,
-    upper_ft: i32,
-    sector_upper_ft: Option<i32>,
-    display_upper_ft: Option<i32>,
-    lower_exclusive: bool,
-    upper_exclusive: bool,
-    lower_datum: AltitudeDatum,
-    upper_datum: AltitudeDatum,
-    display_upper_datum: AltitudeDatum,
+    limits: limits::LimitTags,
     part: String,
     agency: Option<String>,
     hours: Option<String>,
@@ -228,15 +254,7 @@ impl Default for ParsedVolumeTags {
             name: String::from("AIRSPACE"),
             class_code: String::from("E"),
             local_type: String::from("CLASS_E5"),
-            lower_ft: 0,
-            upper_ft: 5_000,
-            sector_upper_ft: None,
-            display_upper_ft: None,
-            lower_exclusive: false,
-            upper_exclusive: false,
-            lower_datum: AltitudeDatum::Msl,
-            upper_datum: AltitudeDatum::Msl,
-            display_upper_datum: AltitudeDatum::Msl,
+            limits: limits::LimitTags::default(),
             part: String::from("full"),
             agency: None,
             hours: None,
@@ -260,21 +278,7 @@ fn parse_volume_tag_kv(st: &mut ParsedVolumeTags, key: &str, val: &MvtVal) {
         ("freqs", MvtVal::Str(s)) if !s.is_empty() => st.freqs_raw.clone_from(s),
         ("notes", MvtVal::Str(s)) if !s.is_empty() => st.notes.clone_from(s),
         ("is_enroute_blanket", MvtVal::Bool(b)) => st.is_enroute_blanket = *b,
-        ("lower_ft", MvtVal::Num(n)) => st.lower_ft = n.round() as i32,
-        ("upper_ft", MvtVal::Num(n)) => st.upper_ft = n.round() as i32,
-        ("sector_upper_ft", MvtVal::Num(n)) => st.sector_upper_ft = Some(n.round() as i32),
-        ("lower_exclusive", MvtVal::Bool(b)) => st.lower_exclusive = *b,
-        ("upper_exclusive", MvtVal::Bool(b)) => st.upper_exclusive = *b,
-        ("display_upper_m", MvtVal::Num(m)) if *m > 0.0 => {
-            st.display_upper_ft = Some((m / 0.3048).round() as i32);
-        }
-        ("lower_datum", MvtVal::Str(s)) => st.lower_datum = parse_datum(s),
-        ("upper_datum", MvtVal::Str(s)) => st.upper_datum = parse_datum(s),
-        ("display_upper_datum", MvtVal::Str(s)) => {
-            st.display_upper_datum = parse_datum(s);
-            st.upper_datum = st.display_upper_datum;
-        }
-        _ => {}
+        _ => st.limits.read(key, val),
     }
 }
 
@@ -295,33 +299,21 @@ fn build_volume_from_tags(
             parse_volume_tag_kv(&mut st, key, val);
         }
     }
-    let eff_upper_ft = st
-        .display_upper_ft
-        .or(st.sector_upper_ft)
-        .unwrap_or(st.upper_ft)
-        .max(st.lower_ft);
+    let (lower, upper) = st.limits.limits()?;
     let raw_airspace_key = st.airspace_key.clone();
     let part = st.part.clone();
-    let sector_upper_ft = st.sector_upper_ft;
+    let sector_upper_ft = st.limits.sector_upper_ft;
     let volume = AirspaceVolume {
         airspace_key: format!(
             "{}#{}@{}..{}@{zoom}/{tile_x}/{tile_y}",
-            st.airspace_key, st.part, st.lower_ft, eff_upper_ft
+            st.airspace_key, st.part, lower.value_ft, upper.value_ft
         ),
         ident: st.ident,
         name: st.name,
         sector: Some(format!("mvt:{}:{zoom}:{tile_x}:{tile_y}", st.part)),
         classification: parse_classification(&st.class_code, &st.local_type),
-        lower: VerticalLimit {
-            datum: st.lower_datum,
-            value_ft: st.lower_ft,
-            exclusive: st.lower_exclusive,
-        },
-        upper: VerticalLimit {
-            datum: st.upper_datum,
-            value_ft: eff_upper_ft,
-            exclusive: st.upper_exclusive,
-        },
+        lower,
+        upper,
         hours_of_use: st.hours,
         controlling_agency: st.agency,
         polygons,
@@ -334,7 +326,10 @@ fn build_volume_from_tags(
         freqs_raw: st.freqs_raw,
         notes: st.notes,
         is_enroute_blanket: st.is_enroute_blanket,
-        display_upper_datum: st.display_upper_datum,
+        sector_upper_datum: st.limits.sector_upper_datum,
+        ceiling_source: st.limits.ceiling_source,
+        display_upper_ft: st.limits.display_upper_ft,
+        display_upper_datum: st.limits.display_upper_datum.unwrap_or(upper.datum),
     })
 }
 
@@ -435,16 +430,6 @@ fn tile_px_to_geodetic(
     GeodeticPosition::wgs84(lat_deg, lon_deg, 0.0)
 }
 
-fn parse_datum(s: &str) -> AltitudeDatum {
-    match s {
-        "sfc" => AltitudeDatum::Surface,
-        "agl" => AltitudeDatum::Agl,
-        "fl" => AltitudeDatum::FlightLevel,
-        "unl" => AltitudeDatum::Unlimited,
-        _ => AltitudeDatum::Msl,
-    }
-}
-
 fn parse_classification(class_code: &str, local_type: &str) -> AirspaceClassification {
     let controlled = |class, lt| AirspaceClassification::Controlled {
         class,
@@ -459,6 +444,7 @@ fn parse_classification(class_code: &str, local_type: &str) -> AirspaceClassific
         "W" => AirspaceClassification::SpecialUse(SuaKind::Warning),
         "MOA" => AirspaceClassification::SpecialUse(SuaKind::Moa),
         "A" => AirspaceClassification::SpecialUse(SuaKind::Alert),
+        "NSA" => AirspaceClassification::SpecialUse(SuaKind::NationalSecurityArea),
         _ => {
             let lt = match local_type {
                 "CLASS_E2" => ControlledLocalType::ClassE2Surface,

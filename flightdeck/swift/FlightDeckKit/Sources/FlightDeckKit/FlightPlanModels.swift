@@ -341,7 +341,7 @@ public struct InspectedAirspace: Identifiable, Hashable, Codable, Sendable {
     public let cruiseTable: AirspaceCruiseTable?
     public let outlineGeoJson: String
 
-    public var id: String { "\(airspaceKey)|\(lowerFt)|\(upperFt)" }
+    public var id: String { "\(airspaceKey)|\(name)|\(lowerDatum)\(lowerFt)|\(upperDatum)\(upperFt)" }
 
     enum CodingKeys: String, CodingKey {
         case airspaceKey = "airspace_key"

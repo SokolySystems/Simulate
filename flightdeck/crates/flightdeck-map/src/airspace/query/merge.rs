@@ -2,13 +2,14 @@
 
 use std::collections::BTreeMap;
 
-use flightbag_core::{AirspacePolygon, AltitudeDatum, CommFrequencyRole, CommIndex};
+use flightbag_core::{AirspacePolygon, AltitudeDatum, CommIndex, VerticalLimit};
 
-use super::super::pmtiles::DecodedAirspaceFeature;
+use super::super::pmtiles::{CeilingSource, DecodedAirspaceFeature};
 use super::geom::{
-    OutlineGeoJsonProps, datum_tag, format_alt_summary_exclusive, polygons_centroid,
+    OutlineGeoJsonProps, format_alt_summary_exclusive, polygons_centroid,
     polygons_to_outline_geojson,
 };
+use super::notes::{collect_mvt_notes, enrich_operational_notes, first_non_empty};
 use super::types::{InspectedAirspaceHit, is_background_class_e, resolve_freqs};
 
 struct BandDraft<'a> {
@@ -20,11 +21,19 @@ struct BandDraft<'a> {
     max_upper_ft: i32,
     upper_datum: AltitudeDatum,
     upper_exclusive: bool,
+    ceiling_source: CeilingSource,
     overlying_exclusion: Option<String>,
     superseded: bool,
 }
 
-type GroupKey = (String, String, String, bool);
+type GroupKey = (
+    String,
+    String,
+    String,
+    String,
+    CeilingSource,
+    Option<(VerticalLimit, VerticalLimit)>,
+);
 
 /// Groups MVT manifold slabs, enforces 14 CFR § 71.9 overlying boundaries, emits volumetric
 /// highlight outlines, and enriches hours/operational remarks from raw FAA NASR fields.
@@ -36,12 +45,16 @@ pub(super) fn merge_point_hits(
     let mut groups: BTreeMap<GroupKey, Vec<&DecodedAirspaceFeature>> = BTreeMap::new();
     for &feat in features {
         let cls = feat.volume.classification;
-        let is_agl_upper = matches!(feat.display_upper_datum, AltitudeDatum::Agl);
+        // Only manifold faces may be recombined. Full volumes can have coincident
+        // numeric limits with different reference planes or boundary ownership.
+        let limits = (feat.part == "full").then_some((feat.volume.lower, feat.volume.upper));
         let key = (
             feat.raw_airspace_key.clone(),
+            feat.volume.name.clone(),
             cls.class_code().to_owned(),
             cls.local_type_tag().to_owned(),
-            is_agl_upper,
+            feat.ceiling_source,
+            limits,
         );
         groups.entry(key).or_default().push(feat);
     }
@@ -70,6 +83,14 @@ pub(super) fn merge_point_hits(
         .collect()
 }
 
+fn ceiling_order(feat: &DecodedAirspaceFeature) -> i32 {
+    if feat.volume.upper.datum == AltitudeDatum::Unlimited {
+        i32::MAX
+    } else {
+        feat.volume.upper.value_ft
+    }
+}
+
 fn partition_vertical_bands<'a>(
     sorted: &[&'a DecodedAirspaceFeature],
 ) -> Vec<Vec<&'a DecodedAirspaceFeature>> {
@@ -79,7 +100,7 @@ fn partition_vertical_bands<'a>(
 
     for &feat in sorted {
         let lo = feat.volume.lower.value_ft;
-        let hi = feat.volume.upper.value_ft.max(lo);
+        let hi = ceiling_order(feat);
         if cur_band.is_empty() || lo <= cur_max_upper {
             cur_max_upper = cur_max_upper.max(hi);
             cur_band.push(feat);
@@ -105,21 +126,30 @@ fn build_band_draft<'a>(band: Vec<&'a DecodedAirspaceFeature>) -> Option<BandDra
     })?;
     let roof_rep = band.iter().copied().min_by_key(|f| {
         (
-            std::cmp::Reverse(f.volume.upper.value_ft),
+            std::cmp::Reverse(ceiling_order(f)),
             part_roof_rank(&f.part),
             f.volume.lower.value_ft,
         )
     })?;
     let min_lower_ft = floor_rep.volume.lower.value_ft;
-    let max_upper_ft = roof_rep.volume.upper.value_ft.max(min_lower_ft);
+    let upper = if band
+        .iter()
+        .any(|f| matches!(f.part.as_str(), "roof" | "full"))
+    {
+        roof_rep.volume.upper
+    } else {
+        floor_rep.sector_ceiling()
+    };
+    let max_upper_ft = upper.value_ft;
     Some(BandDraft {
         rep: floor_rep,
         min_lower_ft,
         lower_datum: floor_rep.volume.lower.datum,
         lower_exclusive: floor_rep.volume.lower.exclusive,
         max_upper_ft,
-        upper_datum: roof_rep.display_upper_datum,
-        upper_exclusive: roof_rep.volume.upper.exclusive,
+        upper_datum: upper.datum,
+        upper_exclusive: upper.exclusive,
+        ceiling_source: floor_rep.ceiling_source,
         overlying_exclusion: None,
         superseded: false,
         band,
@@ -127,55 +157,54 @@ fn build_band_draft<'a>(band: Vec<&'a DecodedAirspaceFeature>) -> Option<BandDra
 }
 
 fn enforce_regulatory_precedence(drafts: &mut [BandDraft<'_>]) {
-    let snap: Vec<(String, String, i32, i32, AltitudeDatum, AltitudeDatum)> = drafts
+    // AGL and pressure levels cannot establish overlap with an MSL shelf.
+    let comparable = |d: &BandDraft<'_>| {
+        matches!(d.lower_datum, AltitudeDatum::Msl | AltitudeDatum::Surface)
+            && d.upper_datum == AltitudeDatum::Msl
+            && d.ceiling_source == CeilingSource::Defined
+    };
+    let snap: Vec<_> = drafts
         .iter()
+        .filter(|d| comparable(d))
         .map(|d| {
             (
-                d.rep.volume.classification.class_code().to_owned(),
+                d.rep.volume.classification.class_code(),
                 d.rep.volume.name.clone(),
                 d.min_lower_ft,
                 d.max_upper_ft,
-                d.lower_datum,
-                d.upper_datum,
+                d.lower_exclusive,
             )
         })
         .collect();
-
     for under in drafts {
         let u_cls = under.rep.volume.classification.class_code();
-        if !matches!(u_cls, "C" | "D" | "E") || matches!(under.upper_datum, AltitudeDatum::Agl) {
+        if !matches!(u_cls, "C" | "D" | "E") || !comparable(under) {
             continue;
         }
         let best_overlap = snap
             .iter()
-            .filter(|(o_cls, _, o_lo, o_hi, _, _)| {
-                is_higher_precedence(o_cls, u_cls)
-                    && *o_lo < under.max_upper_ft
-                    && *o_hi > under.min_lower_ft
+            .filter(|(cls, _, lo, hi, _)| {
+                is_higher_precedence(cls, u_cls)
+                    && *lo < under.max_upper_ft
+                    && *hi > under.min_lower_ft
             })
-            .min_by_key(|(_, _, o_lo, _, _, _)| *o_lo);
-
-        if let Some((_, over_name, o_lo, o_hi, o_lo_d, _)) = best_overlap {
-            if *o_lo <= under.min_lower_ft && *o_hi >= under.max_upper_ft {
+            .min_by_key(|(_, _, lo, _, _)| *lo);
+        if let Some((_, name, lo, hi, exclusive)) = best_overlap {
+            if *lo <= under.min_lower_ft && *hi >= under.max_upper_ft {
                 under.superseded = true;
-            } else if *o_lo > under.min_lower_ft && *o_lo < under.max_upper_ft {
-                under.max_upper_ft = *o_lo;
-                under.upper_exclusive = true;
-                if matches!(*o_lo_d, AltitudeDatum::Msl | AltitudeDatum::FlightLevel) {
-                    under.upper_datum = *o_lo_d;
-                }
-                under.overlying_exclusion = Some(over_name.clone());
+            } else if *lo > under.min_lower_ft {
+                under.max_upper_ft = *lo;
+                under.upper_exclusive = !exclusive;
+                under.overlying_exclusion = Some(name.clone());
             }
             continue;
         }
-
         if under.upper_exclusive
-            && let Some((_, over_name, _, _, _, _)) =
-                snap.iter().find(|(o_cls, _, o_lo, _, _, _)| {
-                    is_higher_precedence(o_cls, u_cls) && *o_lo == under.max_upper_ft
-                })
+            && let Some((_, name, _, _, _)) = snap.iter().find(|(cls, _, lo, _, _)| {
+                is_higher_precedence(cls, u_cls) && *lo == under.max_upper_ft
+            })
         {
-            under.overlying_exclusion = Some(over_name.clone());
+            under.overlying_exclusion = Some(name.clone());
         }
     }
 }
@@ -200,6 +229,8 @@ fn build_band_outline(
             upper_ft: draft.max_upper_ft,
             lower_datum: draft.lower_datum,
             upper_datum: draft.upper_datum,
+            ceiling_source: draft.ceiling_source,
+            transition: draft.rep.transition_ceiling(),
         },
     );
     (clat, clon, outline_geojson)
@@ -261,8 +292,8 @@ fn finalize_band(
         local_type: cls.local_type_tag().to_owned(),
         lower_ft: draft.min_lower_ft,
         upper_ft: draft.max_upper_ft,
-        lower_datum: datum_tag(draft.lower_datum).to_owned(),
-        upper_datum: datum_tag(draft.upper_datum).to_owned(),
+        lower_datum: draft.lower_datum.tag().to_owned(),
+        upper_datum: draft.ceiling_source.tag(draft.upper_datum).to_owned(),
         altitude_summary: format_alt_summary_exclusive(
             draft.min_lower_ft,
             draft.lower_datum,
@@ -270,6 +301,7 @@ fn finalize_band(
             draft.max_upper_ft,
             draft.upper_datum,
             draft.upper_exclusive,
+            draft.ceiling_source,
         ),
         agency,
         hours,
@@ -281,54 +313,6 @@ fn finalize_band(
         cruise_table: None,
         outline_geojson,
     }
-}
-
-/// Enriches airspace `hours` and `remarks` from raw FAA NASR fields (`notes`, `TWR_HRS`, `FRQ.csv`).
-pub(super) fn enrich_operational_notes(
-    class_code: &str,
-    ident: &str,
-    hours: &mut String,
-    overlying_exclusion: Option<&str>,
-    mvt_notes: &[String],
-    remarks_out: &mut String,
-    comms: Option<&CommIndex>,
-) {
-    let mut lines: Vec<String> = Vec::new();
-    for note in mvt_notes {
-        push_unique_line(&mut lines, note);
-    }
-    if let Some(over_name) = overlying_exclusion {
-        push_unique_line(
-            &mut lines,
-            &format!("Excludes overlying {over_name} (14 CFR § 71.9)."),
-        );
-    }
-    if !ident.is_empty()
-        && matches!(class_code, "B" | "C" | "D" | "E")
-        && let Some(idx) = comms
-    {
-        let recs = idx.airport_frequencies(ident);
-        if is_notam_hours_stub(hours)
-            && let Some(twr_hrs) = recs
-                .iter()
-                .find(|r| r.role == CommFrequencyRole::Tower && !r.hours.trim().is_empty())
-                .map(|r| r.hours.trim())
-        {
-            *hours = format!("{twr_hrs} (NOTAM)");
-        }
-        for rec in recs {
-            if !is_relevant_comm_role(rec.role) || rec.remark.trim().is_empty() {
-                continue;
-            }
-            for clause in rec.remark.split(';') {
-                let cleaned = clause.trim();
-                if is_operational_remark_clause(cleaned) {
-                    push_unique_line(&mut lines, cleaned);
-                }
-            }
-        }
-    }
-    *remarks_out = lines.join("\n");
 }
 
 fn select_highlight_polygons<'a>(
@@ -378,87 +362,12 @@ fn select_highlight_polygons<'a>(
         .unwrap_or_default()
 }
 
-fn collect_mvt_notes(band: &[&DecodedAirspaceFeature]) -> Vec<String> {
-    let mut out = Vec::new();
-    for feat in band {
-        for line in feat.notes.lines() {
-            push_unique_line(&mut out, line.trim());
-        }
-    }
-    out
-}
-
-fn push_unique_line(lines: &mut Vec<String>, candidate: &str) {
-    let trimmed = candidate.trim();
-    if trimmed.is_empty() {
-        return;
-    }
-    let up = trimmed.to_ascii_uppercase();
-    if !lines
-        .iter()
-        .any(|existing| existing.to_ascii_uppercase() == up)
-    {
-        lines.push(trimmed.to_owned());
-    }
-}
-
-fn is_notam_hours_stub(hours: &str) -> bool {
-    let t = hours.trim();
-    t.is_empty()
-        || t.eq_ignore_ascii_case("NOTAM")
-        || t.to_ascii_uppercase().contains("REFERENCES NOTAM")
-}
-
-const fn is_relevant_comm_role(role: CommFrequencyRole) -> bool {
-    matches!(
-        role,
-        CommFrequencyRole::Tower
-            | CommFrequencyRole::Clearance
-            | CommFrequencyRole::Ctaf
-            | CommFrequencyRole::Approach
-            | CommFrequencyRole::Departure
-            | CommFrequencyRole::Ground
-            | CommFrequencyRole::Atis
-    )
-}
-
-fn is_operational_remark_clause(clause: &str) -> bool {
-    if clause.is_empty() {
-        return false;
-    }
-    let up = clause.to_ascii_uppercase();
-    let is_field_lighting_or_arff = up.starts_with("ACTVT ")
-        || up == "DUSK-DAWN"
-        || up.starts_with("ARFF ")
-        || up.starts_with("FOR ARFF ")
-        || up.starts_with("CTAF OR ");
-    if is_field_lighting_or_arff {
-        return false;
-    }
-    up.contains("TWR")
-        || up.contains("CLSD")
-        || up.contains("CTAF")
-        || up.contains("CLASS ")
-        || up.contains("AIRSPACE")
-        || up.contains("RADAR")
-        || up.contains("PPR")
-        || up.contains("HRS")
-        || up.contains("NOT AVBL")
-        || up.contains("NOT AVAILABLE")
-        || up.contains("WHEN ")
-        || up.contains("FOR CD")
-}
-
 fn is_higher_precedence(over_class: &str, under_class: &str) -> bool {
     match under_class {
         "C" => over_class == "B",
         "D" | "E" => matches!(over_class, "B" | "C"),
         _ => false,
     }
-}
-
-fn first_non_empty<'a>(mut iter: impl Iterator<Item = &'a str>) -> String {
-    iter.find(|s| !s.is_empty()).unwrap_or("").to_owned()
 }
 
 fn first_centroid(polys: &[&AirspacePolygon]) -> Option<(f64, f64)> {

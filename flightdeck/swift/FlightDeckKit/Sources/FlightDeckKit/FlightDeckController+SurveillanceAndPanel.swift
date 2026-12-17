@@ -101,7 +101,7 @@ extension FlightDeckController {
     public func ingestDeviceGnss(
         latitudeDeg: Double,
         longitudeDeg: Double,
-        gnssAltitudeM: Double,
+        gnssAltitudeM: Double?,
         pressureAltitudeFt: Double? = nil,
         groundSpeedKt: Double? = nil,
         groundTrackTrueDeg: Double? = nil,
@@ -118,7 +118,7 @@ extension FlightDeckController {
                 session,
                 latitudeDeg,
                 longitudeDeg,
-                gnssAltitudeM,
+                gnssAltitudeM ?? .nan,
                 hasPa,
                 pressureAltitudeFt ?? 0.0,
                 hasGs,

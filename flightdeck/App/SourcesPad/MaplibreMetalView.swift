@@ -634,6 +634,8 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var needsInitialStarUpload: Bool = true
         private var lastQuantizedSkyKey: QuantizedSkyKey?
         private var appliedSvsPresentationKey: SvsPresentationKey?
+        private var appliedAirspaceCapFt: Double?
+        private var airspaceCapUpdateTime: CFTimeInterval = 0
         private var lastSvsRampUpdateMediaTime: CFTimeInterval = -100.0
         private var cachedCenterElevationMeters: Double = 0.0
         private var lastTrackSceneInputsKey: TrackSceneInputsKey?
@@ -687,6 +689,7 @@ struct MaplibreMetalView: UIViewRepresentable {
         }
 
         private struct SvsPresentationKey: Equatable {
+            let svsActive: Bool
             let svsTerrainActive: Bool
             let svsBuildingsActive: Bool
             let svsTerrainMode: SvsTerrainColorMode
@@ -726,7 +729,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 self.hasOwnLatLon = (own.latitudeDeg != nil && own.longitudeDeg != nil)
                 self.ownLatE5 = Int(((own.latitudeDeg ?? 0.0) * 1_000_000.0).rounded())
                 self.ownLonE5 = Int(((own.longitudeDeg ?? 0.0) * 1_000_000.0).rounded())
-                self.ownAlt5m = Int((own.altitudeMslM ?? 0.0).rounded())
+                self.ownAlt5m = Int((own.cameraHeightM ?? 0.0).rounded())
                 self.ownHdgHalfDeg = Int(((own.trueHeadingDeg ?? 0.0) * 10.0).rounded())
                 self.ownTrkHalfDeg = Int(((own.groundTrackTrueDeg ?? 0.0) * 10.0).rounded())
                 self.ownGsKt = Int((own.groundSpeedKt ?? 0.0).rounded())
@@ -2927,7 +2930,7 @@ struct MaplibreMetalView: UIViewRepresentable {
         private func syncCelestialSkyAndStarfield(mapPtr: OpaquePointer, hasAero: Bool) -> Bool {
             let utcUnixSec = Date().timeIntervalSince1970
             let curOrbSky = activeOrbit
-            let fallbackAltM = parent.controller.latestFrame?.ownship.altitudeMslM ?? 0.0
+            let fallbackAltM = parent.controller.latestFrame?.ownship.cameraHeightM ?? 0.0
             let sky = parent.controller.evaluateSky(
                 utcUnixSeconds: utcUnixSec,
                 fallbackLatitudeDeg: curOrbSky.latitude,
@@ -3060,6 +3063,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 rubberBandPreview: currentRubberBand,
                 isPreviewingTrack: isPreviewing,
                 kmlCoordinates: isPreviewing ? parent.controller.kmlPlayback.coordinates : [],
+                kmlHasAltitudeProfile: parent.controller.kmlPlayback.hasAltitudeProfile,
                 bodyRadiusMeters: bodyRadiusM,
                 scaleProfile: currentSymbologyProfile
             )
@@ -3088,7 +3092,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                 : SvsDepartureViewpoint.make(waypoints: parent.controller.flightPlanWaypoints)
             let ownLat = ownship?.latitudeDeg ?? departureView?.latitudeDeg ?? curOrbSvs.latitude
             let ownLon = ownship?.longitudeDeg ?? departureView?.longitudeDeg ?? curOrbSvs.longitude
-            let rawAltM = max(ownship?.altitudeMslM ?? 280.0, 12.0)
+            let rawAltM = ownship?.cameraHeightM ?? 280.0
             let baseHeadingDeg = departureView?.courseDeg
                 ?? ownship?.trueHeadingDeg ?? ownship?.groundTrackTrueDeg ?? curOrbSvs.bearingDeg
 
@@ -3447,6 +3451,22 @@ struct MaplibreMetalView: UIViewRepresentable {
             }
         }
 
+        private func syncAirspaceCap(
+            _ map: OpaquePointer, capFt: Double?, now: CFTimeInterval, force: Bool
+        ) {
+            if force { appliedAirspaceCapFt = nil }
+            guard appliedAirspaceCapFt != capFt else { return }
+            // Filtering can invalidate vector tiles. Apply fix acquisition and loss immediately.
+            if appliedAirspaceCapFt != nil, capFt != nil, now - airspaceCapUpdateTime < 1 { return }
+            let changed = "airspace-cap-msl-ft".withCString {
+                maplibre_visionos_set_global_state_number(map, $0, capFt ?? .nan)
+            }
+            if changed {
+                appliedAirspaceCapFt = capFt
+                airspaceCapUpdateTime = now
+            }
+        }
+
         private func syncSvsPresentationIfNeeded(
             mapPtr: OpaquePointer,
             desiredBody: CelestialBody,
@@ -3461,10 +3481,13 @@ struct MaplibreMetalView: UIViewRepresentable {
                 appliedSvsPresentationKey = nil
                 return
             }
+            let filterEnabled = layers.airspace3D && layers.airspaceAltitudeCapEnabled && packs?.airspace != nil
+            let cap = filterEnabled ? ownship?.airspaceCapFt(aboveFt: layers.airspaceAltitudeCapAboveFt) : nil
+            syncAirspaceCap(mapPtr, capFt: cap, now: nowMedia, force: force)
             let svsTerrainActive = (parent.primaryMode == .svs && layers.svsTerrainMode != .mapChart)
             let svsBuildingsActive = (parent.primaryMode == .svs && layers.svsBuildings3D)
             let svsDynamicAltitudeActive = svsTerrainActive || svsBuildingsActive
-            let rawAltM = ownship?.altitudeMslM ?? 914.4
+            let rawAltM = ownship?.cameraHeightM ?? 280.0
             let ownDemM: Double? = {
                 if let cachedOwnDemM { return cachedOwnDemM }
                 guard svsDynamicAltitudeActive,
@@ -3484,6 +3507,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             let pinnedPlate = parent.controller.pinnedMapPlate
             let plateVisible = (pinnedPlate != nil && parent.controller.pinnedPlateVisible)
             let key = SvsPresentationKey(
+                svsActive: parent.primaryMode == .svs,
                 svsTerrainActive: svsTerrainActive,
                 svsBuildingsActive: svsBuildingsActive,
                 svsTerrainMode: layers.svsTerrainMode,
@@ -3499,6 +3523,11 @@ struct MaplibreMetalView: UIViewRepresentable {
                 return
             }
 
+            if force || appliedSvsPresentationKey?.svsActive != key.svsActive {
+                for id in EarthStyleBuilder.airspaceMapOnlyLayerIds {
+                    setLayerVisibility(mapPtr: mapPtr, layerId: id, visible: !key.svsActive)
+                }
+            }
             let activeChanged = force
                 || (appliedSvsPresentationKey?.svsTerrainActive != key.svsTerrainActive)
             let buildingsActiveChanged = force
@@ -4533,7 +4562,6 @@ struct MaplibreMetalView: UIViewRepresentable {
                 )
                 : EarthStyleBuilder.emptyFeatureCollection
 
-            let ownshipAltFt = parent.controller.latestFrame?.ownship.altitudeMslM.map { $0 * 3.28084 }
             let styleJson = desiredBody.isEarthWgs84
                 ? EarthStyleBuilder.buildEarthStyleJson(
                     config: desiredLayers,
@@ -4551,8 +4579,7 @@ struct MaplibreMetalView: UIViewRepresentable {
                     pinnedPlate: parent.controller.pinnedMapPlate,
                     pinnedPlateVisible: parent.controller.pinnedPlateVisible,
                     pinnedPlateOpacity: parent.controller.pinnedPlateOpacity,
-                    scaleProfile: scaleProfile,
-                    ownshipAltitudeFt: ownshipAltFt
+                    scaleProfile: scaleProfile
                 )
                 : EarthStyleBuilder.buildPlanetaryStyleJson(
                     for: desiredBody,

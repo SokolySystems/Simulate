@@ -1350,9 +1350,10 @@ public final class FlightDeckController {
         kmlPlayback.route = (obj["route"] as? String) ?? ""
         kmlPlayback.title = (obj["title"] as? String) ?? ""
         if let rawCoords = obj["coordinates"] as? [[Double]] {
+            kmlPlayback.hasAltitudeProfile = !rawCoords.isEmpty && rawCoords.allSatisfy { $0.count >= 3 }
             kmlPlayback.coordinates = rawCoords.compactMap { arr in
-                guard arr.count >= 3 else { return nil }
-                return SIMD3<Double>(arr[0], arr[1], arr[2])
+                guard arr.count >= 2 else { return nil }
+                return SIMD3<Double>(arr[0], arr[1], arr.count >= 3 ? arr[2] : 0)
             }
         }
     }

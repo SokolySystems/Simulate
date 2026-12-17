@@ -42,6 +42,11 @@ enum EarthStyleBuilder {
     static let briefingHazardsSourceId = "briefing_hazards"
     /// GeoJSON source highlighting a tapped or searched airspace polygon boundary.
     static let inspectedAirspaceSourceId = "inspected_airspace_highlight"
+    /// Chart callouts and footprint strokes are ground-anchored. SVS uses the elevated rims and faces.
+    static let airspaceMapOnlyLayerIds = [
+        "airspace-label-class-b", "airspace-label-class-c", "airspace-label-class-d", "airspace-label-sua",
+        "inspected-airspace-fill", "inspected-airspace-outline-casing", "inspected-airspace-outline",
+    ]
     /// GeoJSON source carrying fail-closed Airmass `METAR` / `SPECI` / `PIREP` station features.
     static let weatherStationsSourceId = "weather_stations"
     /// GeoJSON source carrying altitude-filtered Airmass `AIRMET` / `SIGMET` / `G-AIRMET` / `CWA` advisories.
@@ -105,7 +110,6 @@ enum EarthStyleBuilder {
         pinnedPlateVisible: Bool = true,
         pinnedPlateOpacity: Double = 0.84,
         scaleProfile: MapSymbologyScaleProfile = .ipadPro11Default,
-        ownshipAltitudeFt: Double? = nil,
         briefingReportActive: Bool = false
     ) -> String {
         guard let styleUrl = Bundle.main.url(forResource: "airspace_vfr_sectional", withExtension: "json"),
@@ -158,7 +162,6 @@ enum EarthStyleBuilder {
             hasDrapedSectional: drapedSectionalManifestUrl != nil,
             initialPlateOpacity: initialPlateAlpha,
             scaleProfile: scaleProfile,
-            ownshipAltitudeFt: ownshipAltitudeFt,
             briefingReportActive: briefingReportActive
         )
         root = MapStylePolicy.applyDefaultStylePolicy(root)
@@ -481,7 +484,6 @@ enum EarthStyleBuilder {
         hasDrapedSectional: Bool,
         initialPlateOpacity: Double,
         scaleProfile: MapSymbologyScaleProfile,
-        ownshipAltitudeFt: Double?,
         briefingReportActive: Bool
     ) -> [[String: Any]] {
         let styleCfg = FlightDeckAeroStyleLayers.resolveStyleConfig(
@@ -594,7 +596,6 @@ enum EarthStyleBuilder {
             out.append(contentsOf: buildAirspaceLayers(
                 config: config,
                 chartRendered: chartRendered,
-                ownshipAltitudeFt: ownshipAltitudeFt,
                 styleConfig: styleCfg
             ))
         }
@@ -690,123 +691,7 @@ enum EarthStyleBuilder {
             sourceName: weatherStationsSourceId,
             config: config
         ))
-        let highlightClassColor: [Any] = [
-            "match",
-            ["coalesce", ["get", "class_code"], ""],
-            "B", "#0088ff",
-            "C", "#c026d3",
-            "D", "#0ea5e9",
-            "E", "#22c55e",
-            ["P", "R", "TFR"], "#ef4444",
-            "ADIZ", "#d946ef",
-            ["SFRA", "FRZ"], "#f43f5e",
-            "FIR", "#14b8a6",
-            "UIR", "#818cf8",
-            ["MOA", "W", "A"], "#f97316",
-            "#38bdf8",
-        ]
-        let highlightCasingColor = "#070d16"
-        let hasExtrudedHighlightVolume: [Any] = [
-            "all",
-            [">", ["get", "upper_m"], 0.0],
-            ["!", ["match", ["get", "class_code"], ["ADIZ", "FIR", "UIR"], true, false]],
-        ]
-        out.append(contentsOf: [
-            [
-                "id": "inspected-airspace-fill",
-                "type": "fill",
-                "source": inspectedAirspaceSourceId,
-                "paint": [
-                    "fill-color": highlightClassColor,
-                    "fill-opacity": 0.16,
-                ],
-            ],
-            [
-                "id": "inspected-airspace-outline-casing",
-                "type": "line",
-                "source": inspectedAirspaceSourceId,
-                "metadata": ["maplibre-rs:terrain-structure": "overlay"],
-                "layout": [
-                    "line-cap": "round",
-                    "line-join": "round",
-                ],
-                "paint": [
-                    "line-color": highlightCasingColor,
-                    "line-width": 6.0,
-                    "line-opacity": 0.65,
-                ],
-            ],
-            [
-                "id": "inspected-airspace-outline",
-                "type": "line",
-                "source": inspectedAirspaceSourceId,
-                "metadata": ["maplibre-rs:terrain-structure": "overlay"],
-                "layout": [
-                    "line-cap": "round",
-                    "line-join": "round",
-                ],
-                "paint": [
-                    "line-color": highlightClassColor,
-                    "line-width": 3.4,
-                    "line-opacity": 0.92,
-                ],
-            ],
-            [
-                "id": "inspected-airspace-volume",
-                "type": "fill-extrusion",
-                "source": inspectedAirspaceSourceId,
-                "filter": hasExtrudedHighlightVolume,
-                "paint": [
-                    "fill-extrusion-translucent": true,
-                    "fill-extrusion-vertical-gradient": true,
-                    "fill-extrusion-part": "full",
-                    "fill-extrusion-base": ["get", "lower_m"],
-                    "fill-extrusion-height": ["get", "upper_m"],
-                    "fill-extrusion-base-datum": ["get", "lower_datum"],
-                    "fill-extrusion-height-datum": ["get", "upper_datum"],
-                    "fill-extrusion-color": highlightClassColor,
-                    "fill-extrusion-opacity": 0.36,
-                ],
-            ],
-            [
-                "id": "inspected-airspace-rim-floor",
-                "type": "line",
-                "source": inspectedAirspaceSourceId,
-                "filter": [
-                    "all",
-                    hasExtrudedHighlightVolume,
-                    ["==", ["get", "has_floor_rim"], true],
-                ],
-                "layout": [
-                    "line-cap": "round",
-                    "line-join": "round",
-                ],
-                "paint": [
-                    "line-elevation": ["get", "lower_m"],
-                    "line-elevation-datum": ["get", "lower_datum"],
-                    "line-color": highlightClassColor,
-                    "line-width": 3.6,
-                    "line-opacity": 0.96,
-                ],
-            ],
-            [
-                "id": "inspected-airspace-rim-ceiling",
-                "type": "line",
-                "source": inspectedAirspaceSourceId,
-                "filter": hasExtrudedHighlightVolume,
-                "layout": [
-                    "line-cap": "round",
-                    "line-join": "round",
-                ],
-                "paint": [
-                    "line-elevation": ["get", "upper_m"],
-                    "line-elevation-datum": ["get", "upper_datum"],
-                    "line-color": highlightClassColor,
-                    "line-width": 4.0,
-                    "line-opacity": 0.98,
-                ],
-            ],
-        ])
+        out.append(contentsOf: FlightDeckAeroStyleLayers.inspectedAirspace())
 
         // 5. Detailed airport aprons/taxiways/centerlines (above paper/digital charts, below runways)
         //    -> Crisp vector IAC runways -> runway centerline/threshold details
@@ -1097,7 +982,6 @@ enum EarthStyleBuilder {
     private static func buildAirspaceLayers(
         config: PadLayerConfiguration,
         chartRendered: Bool,
-        ownshipAltitudeFt: Double?,
         styleConfig: ResolvedMapStyleConfigModel
     ) -> [[String: Any]] {
         let isIfr: Bool
@@ -1114,498 +998,13 @@ enum EarthStyleBuilder {
             isIfrHigh = (config.aeroChart == .ifrHigh)
         }
 
-        var filterClauses: [Any] = [
-            "all",
-            ["!", ["get", "is_enroute_blanket"]],
-        ]
-
-        if config.airspaceAltitudeCapEnabled {
-            let baseFt = ownshipAltitudeFt ?? 5_000.0
-            let capMslM = (baseFt + Double(config.airspaceAltitudeCapAboveFt)) * 0.3048
-            filterClauses.append([
-                "any",
-                ["match", ["get", "class"], ["P", "R", "W", "TFR"], true, false],
-                ["<=", ["coalesce", ["get", "lower_m"], 0.0], capMslM],
-            ])
-        }
-
-        if !config.classG {
-            filterClauses.append(["!=", ["get", "class"], "G"])
-            filterClauses.append(["!=", ["get", "local_type"], "CLASS_G"])
-        }
-        if !config.prohibitedRestrictedWarning {
-            filterClauses.append(["!", ["match", ["get", "class"], ["P", "R", "W"], true, false]])
-        }
-        if !config.moaAndAlert {
-            filterClauses.append(["!", ["match", ["get", "class"], ["MOA", "A"], true, false]])
-        }
-
-        if isIfrHigh {
-            filterClauses.append(["match", ["get", "class"], ["P", "R", "W"], true, false])
-        } else if isIfr {
-            var ifrClasses = ["B", "C", "NSA"]
-            if config.prohibitedRestrictedWarning { ifrClasses.append(contentsOf: ["P", "R", "W"]) }
-            if config.moaAndAlert { ifrClasses.append(contentsOf: ["MOA", "A"]) }
-            if config.classG { ifrClasses.append("G") }
-            filterClauses.append(["match", ["get", "class"], ifrClasses, true, false])
-        } else if !config.classE5Transition {
-            filterClauses.append([
-                "!",
-                [
-                    "match",
-                    ["get", "local_type"],
-                    ["CLASS_E5", "CLASS_E6", "CLASS_E_OTHER"],
-                    true,
-                    false,
-                ],
-            ])
-        }
-
-        let isPaperChart = chartRendered
-        let bcFillOpacity: Double = isIfr ? 0.04 : (isPaperChart ? 0.13 : 0.23)
-        let dFillOpacity: Double = isPaperChart ? 0.10 : 0.19
-        let eFillOpacity: Double = isPaperChart ? 0.10 : 0.17
-        let moaFillOpacity: Double = isIfr ? 0.025 : (isPaperChart ? 0.03 : 0.10)
-        let bcRimOpacity: Double = isIfr ? 0.24 : 0.90
-        let bcRimWidth: Double = isIfr ? 1.05 : 2.15
-
-        let volumeColor: [Any] = [
-            "match", ["get", "class"],
-            "B", "#0072ce",
-            "C", "#9e2a7b",
-            "D", "#0060b8",
-            "E", "#9e2a7b",
-            "G", "#475569",
-            "P", "#c81d3c",
-            "R", "#29489e",
-            "W", "#3457b2",
-            "A", "#8f3270",
-            "MOA", "#8f3270",
-            "NSA", "#b02376",
-            "#0072ce",
-        ]
-        let volumeOpacity: [Any] = [
-            "match", ["get", "class"],
-            "B", bcFillOpacity,
-            "C", bcFillOpacity,
-            "D", dFillOpacity,
-            "E", ["match", ["get", "local_type"], "CLASS_E5", 0.06, eFillOpacity],
-            "G", 0.05,
-            "P", 0.32,
-            "R", 0.22,
-            "W", 0.16,
-            "A", moaFillOpacity,
-            "MOA", moaFillOpacity,
-            "NSA", 0.22,
-            0.14,
-        ]
-
-        let rimColor: [Any] = [
-            "match", ["get", "class"],
-            "B", "#004c99",
-            "C", "#881d69",
-            "P", "#a80f2b",
-            ["R", "W"], "#223b8a",
-            ["A", "MOA", "NSA"], "#881d69",
-            "#004c99",
-        ]
-        let rimWidth: [Any] = [
-            "match", ["get", "class"],
-            ["B", "C"], bcRimWidth,
-            "P", 2.6,
-            ["R", "W"], 2.0,
-            1.45,
-        ]
-        let rimOpacity: [Any] = [
-            "match", ["get", "class"],
-            ["B", "C"], bcRimOpacity,
-            "P", 0.98,
-            ["R", "W", "NSA"], 0.94,
-            isIfr ? 0.48 : 0.88,
-        ]
-
-        // Stage airspaces progressively across zoom instead of popping every class at z6:
-        // Tier 1 (z5.0+): Class B & hazard SUA (P/R/W/TFR)
-        // Tier 2 (z6.6+): Class C & military (MOA/A/TRSA)
-        // Tier 3 (z8.0+): Class D, NSA, E transition, G
-        let tier1Classes: [Any] = ["match", ["get", "class"], ["B", "P", "R", "W", "TFR"], true, false]
-        let tier2Classes: [Any] = ["match", ["get", "class"], ["C", "MOA", "A", "TRSA"], true, false]
-        let tier3Classes: [Any] = ["!", ["match", ["get", "class"], ["B", "P", "R", "W", "TFR", "C", "MOA", "A", "TRSA"], true, false]]
-        let tiers: [(suffix: String, minZoom: Double, fadeEnd: Double, predicate: [Any])] = [
-            ("tier1", 5.0, 5.9, tier1Classes),
-            ("tier2", 6.6, 7.5, tier2Classes),
-            ("tier3", 8.0, 8.9, tier3Classes),
-        ]
-
-        var layers: [[String: Any]] = []
-        for tier in tiers {
-            let tierFilter: [Any] = ["all", filterClauses, tier.predicate]
-            let tieredVolumeOpacity: [Any] = [
-                "interpolate", ["linear"], ["zoom"],
-                tier.minZoom, 0.0,
-                tier.fadeEnd, volumeOpacity,
-            ]
-            let tieredRimOpacity: [Any] = [
-                "interpolate", ["linear"], ["zoom"],
-                tier.minZoom, 0.0,
-                tier.fadeEnd, rimOpacity,
-            ]
-            layers.append(contentsOf: [
-                [
-                    "id": "airspace-rim-surface-solid-\(tier.suffix)",
-                    "type": "line",
-                    "source": "airspace",
-                    "source-layer": "airspace_boundary",
-                    "minzoom": tier.minZoom,
-                    "filter": [
-                        "all",
-                        tierFilter,
-                        ["==", ["get", "boundary_role"], "surface_floor"],
-                    ],
-                    "layout": ["line-join": "round", "line-cap": "round"],
-                    "paint": [
-                        "line-elevation": 3.0,
-                        "line-elevation-datum": "agl",
-                        "line-color": rimColor,
-                        "line-width": rimWidth,
-                        "line-opacity": tieredRimOpacity,
-                    ],
-                ],
-                [
-                    "id": "airspace-rim-floor-solid-\(tier.suffix)",
-                    "type": "line",
-                    "source": "airspace",
-                    "source-layer": "airspace_boundary",
-                    "minzoom": tier.minZoom,
-                    "filter": [
-                        "all",
-                        tierFilter,
-                        ["==", ["get", "boundary_role"], "floor"],
-                    ],
-                    "layout": ["line-join": "round", "line-cap": "round"],
-                    "paint": [
-                        "line-elevation": ["get", "rim_m"],
-                        "line-elevation-datum": ["get", "rim_datum"],
-                        "line-color": rimColor,
-                        "line-width": rimWidth,
-                        "line-opacity": tieredRimOpacity,
-                    ],
-                ],
-                [
-                    "id": "airspace-volumes-vfr-\(tier.suffix)",
-                    "type": "fill-extrusion",
-                    "source": "airspace",
-                    "source-layer": "airspace",
-                    "minzoom": tier.minZoom,
-                    "filter": tierFilter,
-                    "paint": [
-                        "fill-extrusion-translucent": true,
-                        "fill-extrusion-vertical-gradient": true,
-                        "fill-extrusion-part": ["get", "part"],
-                        "fill-extrusion-base": ["get", "lower_m"],
-                        "fill-extrusion-height": ["get", "display_upper_m"],
-                        "fill-extrusion-base-datum": ["get", "lower_datum"],
-                        "fill-extrusion-height-datum": ["get", "display_upper_datum"],
-                        "fill-extrusion-color": volumeColor,
-                        "fill-extrusion-opacity": tieredVolumeOpacity,
-                    ],
-                ],
-                [
-                    "id": "airspace-rim-ceiling-solid-\(tier.suffix)",
-                    "type": "line",
-                    "source": "airspace",
-                    "source-layer": "airspace_boundary",
-                    "minzoom": tier.minZoom,
-                    "filter": [
-                        "all",
-                        tierFilter,
-                        ["==", ["get", "boundary_role"], "ceiling"],
-                        ["match", ["get", "class"], ["B", "C", "P", "R", "W", "A", "MOA"], true, false],
-                    ],
-                    "layout": ["line-join": "round", "line-cap": "round"],
-                    "paint": [
-                        "line-elevation": ["get", "rim_m"],
-                        "line-elevation-datum": ["get", "rim_datum"],
-                        "line-color": rimColor,
-                        "line-width": rimWidth,
-                        "line-opacity": tieredRimOpacity,
-                    ],
-                ],
-            ])
-        }
-
-        if !isIfr {
-            layers.append([
-                "id": "airspace-rim-ceiling-dashed",
-                "type": "line",
-                "source": "airspace",
-                "source-layer": "airspace_boundary",
-                "minzoom": 8.0,
-                "filter": [
-                    "all",
-                    filterClauses,
-                    ["==", ["get", "boundary_role"], "ceiling"],
-                    [
-                        "any",
-                        ["match", ["get", "class"], ["D", "NSA"], true, false],
-                        ["match", ["get", "local_type"], ["CLASS_E2", "CLASS_E3", "CLASS_E4"], true, false],
-                    ],
-                ],
-                "layout": ["line-join": "round", "line-cap": "butt"],
-                "paint": [
-                    "line-elevation": ["get", "rim_m"],
-                    "line-elevation-datum": ["get", "rim_datum"],
-                    "line-color": ["match", ["get", "class"], "D", "#004c99", "#881d69"],
-                    "line-dasharray": [4, 3],
-                    "line-width": 1.9,
-                    "line-opacity": ["interpolate", ["linear"], ["zoom"], 8.0, 0.0, 8.9, 0.90],
-                ],
-            ])
-        } else if !isIfrHigh {
-            layers.append([
-                "id": "airspace-rim-nsa-ifr",
-                "type": "line",
-                "source": "airspace",
-                "source-layer": "airspace_boundary",
-                "minzoom": 8.0,
-                "filter": [
-                    "all",
-                    filterClauses,
-                    ["==", ["get", "boundary_role"], "ceiling"],
-                    ["==", ["get", "class"], "NSA"],
-                ],
-                "layout": ["line-join": "round", "line-cap": "butt"],
-                "paint": [
-                    "line-elevation": ["get", "rim_m"],
-                    "line-elevation-datum": ["get", "rim_datum"],
-                    "line-color": "#9e1c68",
-                    "line-dasharray": [4, 3],
-                    "line-width": 2.1,
-                    "line-opacity": ["interpolate", ["linear"], ["zoom"], 8.0, 0.0, 8.9, 0.94],
-                ],
-            ])
-        }
-
-        let textHaloColor = "#070d16"
-        let labelOpacity = isPaperChart ? 0.94 : 0.96
-        let themeTag = isPaperChart ? "paper" : "dark"
-
-        // FAA IAC 2 §3.9.4 & Appendix 7 (A-26):
-        // - Place sector altitude callouts inside airspace polygons (`pole_of_inaccessibility`),
-        //   not straddling perimeter boundary lines.
-        // - Show values in hundreds of feet MSL, zero-padded to at least 2 digits (`700' -> 07`).
-        // - Prefix `-` ONLY for "to, but not including" (`upper_exclusive`) and `+` ONLY for
-        //   "above, not including" (`lower_exclusive`). Surface floor is `SFC`.
-        let upperFtExpr: [Any] = [
-            "coalesce",
-            ["get", "sector_upper_ft"],
-            ["get", "upper_ft"],
-            ["*", ["coalesce", ["get", "upper_m"], 0], 3.28084],
-        ]
-        let lowerFtExpr: [Any] = [
-            "coalesce",
-            ["get", "lower_ft"],
-            ["*", ["coalesce", ["get", "lower_m"], 0], 3.28084],
-        ]
-        let upperHundredsNum: [Any] = ["round", ["/", upperFtExpr, 100]]
-        let lowerHundredsNum: [Any] = ["round", ["/", lowerFtExpr, 100]]
-        let pad2: ([Any]) -> [Any] = { numExpr in
-            [
-                "case",
-                ["all", [">=", numExpr, 0], ["<", numExpr, 10]],
-                ["concat", "0", ["to-string", numExpr]],
-                ["to-string", numExpr],
-            ]
-        }
-        let upperHundreds = pad2(upperHundredsNum)
-        let lowerHundreds = pad2(lowerHundredsNum)
-        let ceilingTag: [Any] = [
-            "case",
-            ["==", ["get", "upper_exclusive"], true],
-            ["concat", "-", upperHundreds],
-            upperHundreds,
-        ]
-        let bcFloorTag: [Any] = [
-            "case",
-            ["<=", lowerFtExpr, 1.0],
-            "SFC",
-            ["==", ["get", "lower_exclusive"], true],
-            ["concat", "+", lowerHundreds],
-            lowerHundreds,
-        ]
-        let suaLowerTag: [Any] = [
-            "case",
-            ["<=", lowerFtExpr, 1.0],
-            "SFC",
-            [">=", lowerFtExpr, 18_000.0],
-            ["concat", "FL", lowerHundreds],
-            ["==", ["get", "lower_datum"], "agl"],
-            ["concat", ["to-string", ["round", lowerFtExpr]], "' AGL"],
-            ["==", ["get", "lower_exclusive"], true],
-            ["concat", "+", lowerHundreds],
-            lowerHundreds,
-        ]
-        let suaUpperTag: [Any] = [
-            "case",
-            [">=", upperFtExpr, 60_000.0],
-            "UNL",
-            [">=", upperFtExpr, 18_000.0],
-            ["concat", "FL", upperHundreds],
-            ["==", ["get", "upper_exclusive"], true],
-            ["concat", "-", upperHundreds],
-            upperHundreds,
-        ]
-
-        if styleConfig.airspace.showControlledAltitudeLabels, !isIfrHigh {
-            let bcShelfOrCoreFilter: ([String]) -> [Any] = { _ in
-                [
-                    "any",
-                    ["match", ["get", "part"], ["full", "floor"], true, false],
-                    [
-                        "all",
-                        ["==", ["get", "part"], "walls"],
-                        ["<=", ["coalesce", ["get", "lower_ft"], 1], 0],
-                    ],
-                ]
-            }
-
-            layers.append([
-                "id": "airspace-label-class-d",
-                "type": "symbol",
-                "source": "airspace",
-                "source-layer": "airspace",
-                "minzoom": 8.8,
-                "filter": [
-                    "all",
-                    filterClauses,
-                    ["==", ["get", "class"], "D"],
-                    [
-                        "any",
-                        ["==", ["get", "part"], "full"],
-                        [
-                            "all",
-                            ["==", ["get", "part"], "walls"],
-                            ["<=", ["coalesce", ["get", "lower_ft"], 1], 0],
-                        ],
-                    ],
-                ],
-                "layout": [
-                    "symbol-placement": "point",
-                    "icon-image": [
-                        "case",
-                        ["all", ["==", ["get", "part"], "full"], [">", lowerFtExpr, 1.0]],
-                        ["concat", "airspace_tag:D|\(themeTag)|", ceilingTag, "|", bcFloorTag],
-                        ["concat", "airspace_tag:D|\(themeTag)|", ceilingTag, "|"],
-                    ],
-                    "icon-size": ["interpolate", ["linear"], ["zoom"], 8.8, 0.88, 11.5, 1.08],
-                    "icon-rotation-alignment": "viewport",
-                    "icon-pitch-alignment": "viewport",
-                    "icon-padding": 6,
-                    "icon-allow-overlap": false,
-                ],
-                "paint": [
-                    "icon-opacity": ["interpolate", ["linear"], ["zoom"], 8.8, 0.0, 9.5, labelOpacity],
-                ],
-            ])
-
-            layers.append([
-                "id": "airspace-label-class-b",
-                "type": "symbol",
-                "source": "airspace",
-                "source-layer": "airspace",
-                "minzoom": 7.4,
-                "filter": [
-                    "all",
-                    filterClauses,
-                    ["==", ["get", "class"], "B"],
-                    bcShelfOrCoreFilter(["B"]),
-                ],
-                "layout": [
-                    "symbol-placement": "point",
-                    "icon-image": ["concat", "airspace_tag:B|\(themeTag)|", ceilingTag, "|", bcFloorTag],
-                    "icon-size": ["interpolate", ["linear"], ["zoom"], 7.4, 0.88, 11.5, 1.08],
-                    "icon-rotation-alignment": "viewport",
-                    "icon-pitch-alignment": "viewport",
-                    "icon-padding": 6,
-                    "icon-allow-overlap": false,
-                ],
-                "paint": [
-                    "icon-opacity": ["interpolate", ["linear"], ["zoom"], 7.4, 0.0, 8.2, labelOpacity],
-                ],
-            ])
-
-            layers.append([
-                "id": "airspace-label-class-c",
-                "type": "symbol",
-                "source": "airspace",
-                "source-layer": "airspace",
-                "minzoom": 8.0,
-                "filter": [
-                    "all",
-                    filterClauses,
-                    ["==", ["get", "class"], "C"],
-                    bcShelfOrCoreFilter(["C"]),
-                ],
-                "layout": [
-                    "symbol-placement": "point",
-                    "icon-image": ["concat", "airspace_tag:C|\(themeTag)|", ceilingTag, "|", bcFloorTag],
-                    "icon-size": ["interpolate", ["linear"], ["zoom"], 8.0, 0.88, 11.5, 1.08],
-                    "icon-rotation-alignment": "viewport",
-                    "icon-pitch-alignment": "viewport",
-                    "icon-padding": 6,
-                    "icon-allow-overlap": false,
-                ],
-                "paint": [
-                    "icon-opacity": ["interpolate", ["linear"], ["zoom"], 8.0, 0.0, 8.8, labelOpacity],
-                ],
-            ])
-        }
-
-        let suaColor: [Any] = [
-            "match", ["get", "class"],
-            "P", chartRendered ? "#dc2626" : "#ef4444",
-            ["R", "W"], chartRendered ? "#2952b3" : "#4e7fe8",
-            chartRendered ? "#9e2a7b" : "#c74ca3",
-        ]
-        layers.append([
-            "id": "airspace-label-sua",
-            "type": "symbol",
-            "source": "airspace",
-            "source-layer": "airspace",
-            "minzoom": 7.4,
-            "filter": [
-                "all",
-                filterClauses,
-                ["match", ["get", "class"], ["P", "R", "W", "MOA", "A", "NSA"], true, false],
-                ["match", ["get", "part"], ["full", "roof"], true, false],
-            ],
-            "layout": [
-                "symbol-placement": "point",
-                "text-field": [
-                    "concat",
-                    ["coalesce", ["get", "ident"], ["get", "class"]],
-                    "\n",
-                    suaLowerTag,
-                    "\u{2013}",
-                    suaUpperTag,
-                ],
-                "text-font": ["Noto Sans Bold"],
-                "text-size": ["interpolate", ["linear"], ["zoom"], 7.4, 9.5, 12.0, 11.5],
-                "text-line-height": 1.05,
-                "text-justify": "center",
-                "text-rotation-alignment": "viewport",
-                "text-pitch-alignment": "viewport",
-                "text-padding": 6,
-            ],
-            "paint": [
-                "text-color": suaColor,
-                "text-halo-color": textHaloColor,
-                "text-halo-width": 1.6,
-                "text-opacity": ["interpolate", ["linear"], ["zoom"], 7.4, 0.0, 8.2, labelOpacity],
-            ],
-        ])
-
-        return layers
+        return FlightDeckAeroStyleLayers.airspace(
+            paper: chartRendered, ifr: isIfr, high: isIfrHigh,
+            labels: styleConfig.airspace.showControlledAltitudeLabels,
+            classG: config.classG, transition: config.classE5Transition,
+            restricted: config.prohibitedRestrictedWarning, military: config.moaAndAlert,
+            capEnabled: config.airspaceAltitudeCapEnabled
+        )
     }
 
     // MARK: - Global Dark Aeronautical Vector Basemap (`openmaptiles`) & Enroute CIFP Airways

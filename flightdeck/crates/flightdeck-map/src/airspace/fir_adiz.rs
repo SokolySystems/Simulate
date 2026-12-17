@@ -10,7 +10,7 @@ use world_core::GeodeticPosition;
 mod zones;
 
 use super::query::geom::{
-    METRES_PER_NM, OutlineGeoJsonProps, datum_tag, format_alt_summary_exclusive, great_circle_m,
+    METRES_PER_NM, OutlineGeoJsonProps, format_alt_summary_exclusive, great_circle_m,
     point_in_polygons, polygons_to_outline_geojson,
 };
 use super::query::types::{
@@ -157,8 +157,8 @@ fn hit_from_volume(
         local_type: vol.local_type.clone(),
         lower_ft: vol.lower_ft,
         upper_ft: vol.upper_ft,
-        lower_datum: datum_tag(vol.lower_datum).to_owned(),
-        upper_datum: datum_tag(vol.upper_datum).to_owned(),
+        lower_datum: vol.lower_datum.tag().to_owned(),
+        upper_datum: vol.upper_datum.tag().to_owned(),
         altitude_summary: format_alt_summary_exclusive(
             vol.lower_ft,
             vol.lower_datum,
@@ -166,6 +166,7 @@ fn hit_from_volume(
             vol.upper_ft,
             vol.upper_datum,
             false,
+            super::pmtiles::CeilingSource::Defined,
         ),
         agency: vol.agency.clone(),
         hours: vol.hours.clone(),
@@ -183,6 +184,8 @@ fn hit_from_volume(
                 upper_ft: vol.upper_ft,
                 lower_datum: vol.lower_datum,
                 upper_datum: vol.upper_datum,
+                ceiling_source: super::pmtiles::CeilingSource::Defined,
+                transition: None,
             },
         ),
     }
@@ -270,7 +273,7 @@ fn volume_from_fir_record(rec: RawFirRecord) -> Option<FirAdizVolume> {
                 0,
                 AltitudeDatum::Surface,
                 60_000,
-                AltitudeDatum::FlightLevel,
+                AltitudeDatum::Unlimited,
                 CruiseKind::OceanicAll,
             ),
             _ => (

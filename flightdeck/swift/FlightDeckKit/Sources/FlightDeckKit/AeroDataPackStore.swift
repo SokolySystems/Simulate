@@ -653,6 +653,7 @@ public final class AeroDataPackStore {
 
     /// Installed offline packs across bundled seeds and downloaded cycles.
     public private(set) var installedPacks: [InstalledAeroPack] = []
+    @ObservationIgnored private var airspaceDatumsByDigest: [String: Bool] = [:]
     /// Authorities explicitly evicted/disabled locally by the user for testing or storage management.
     public private(set) var disabledSeedAuthorities: Set<AeroDataAuthority> = []
     /// Optional deterministic UTC clock override (`nil` = live system UTC `Date()`).
@@ -798,6 +799,13 @@ public final class AeroDataPackStore {
         AeroChartTileProxy.shared.configureActivePacks(resolvedPackSet(), referenceUtcOverride: referenceUtcOverride)
     }
 
+    private func preservesAirspaceDatums(_ pack: InstalledAeroPack) -> Bool {
+        if let known = airspaceDatumsByDigest[pack.sha256Hex] { return known }
+        let supported = PmtilesArchiveReader.preservesAirspaceDatums(atPath: pack.filePath)
+        if !pack.sha256Hex.isEmpty { airspaceDatumsByDigest[pack.sha256Hex] = supported }
+        return supported
+    }
+
     /// Evaluates strict offline availability and AIRAC / FAA cycle validity for `authority` at `utc`.
     public func validity(for authority: AeroDataAuthority, at utc: Date? = nil) -> AeroPackValidity {
         let refUtc = utc ?? effectiveReferenceUtc
@@ -807,6 +815,7 @@ public final class AeroDataPackStore {
                 return false
             }
             return FileManager.default.fileExists(atPath: pack.filePath)
+                && (authority != .faaNasrAirspace || preservesAirspaceDatums(pack))
         }
 
         guard !candidates.isEmpty else {
@@ -875,6 +884,7 @@ public final class AeroDataPackStore {
                     && pack.effectiveFromUtc > refUtc
                     && !(pack.isBundledSeed && disabledSeedAuthorities.contains(authority))
                     && FileManager.default.fileExists(atPath: pack.filePath)
+                    && (authority != .faaNasrAirspace || preservesAirspaceDatums(pack))
             }
             .sorted { $0.effectiveFromUtc < $1.effectiveFromUtc }
             .first
@@ -1500,6 +1510,7 @@ public final class AeroDataPackStore {
             }
             if authority.isPmtilesArchive {
                 return PmtilesArchiveReader(filePath: pack.filePath) != nil
+                    && (authority != .faaNasrAirspace || preservesAirspaceDatums(pack))
             }
             return true
         }
@@ -1603,6 +1614,14 @@ public final class AeroDataPackStore {
                         userInfo: [
                             NSLocalizedDescriptionKey: "Invalid PMTiles v3 header in downloaded \(authority.expectedFileName)",
                         ]
+                    )
+                }
+                if authority == .faaNasrAirspace && !PmtilesArchiveReader.preservesAirspaceDatums(atPath: tmpUrl.path) {
+                    try? FileManager.default.removeItem(at: tmpUrl)
+                    throw NSError(
+                        domain: "AeroDataStore",
+                        code: 5,
+                        userInfo: [NSLocalizedDescriptionKey: "The airspace archive lacks published NASR altitude references."]
                     )
                 }
                 syncState = .downloading(authority: authority, fraction: 0.98)

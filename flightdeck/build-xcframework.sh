@@ -48,4 +48,5 @@ xcodebuild -create-xcframework \
     -library "$out_dir/aarch64-apple-visionos-sim/release/libflightdeck_ffi.a" \
     -output "$xcf_path"
 
+"$repo_root/flightdeck/scripts/build-ipad-renderer.sh"
 echo "==> Ready: $xcf_path"

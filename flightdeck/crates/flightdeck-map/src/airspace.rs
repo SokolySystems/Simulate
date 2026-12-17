@@ -8,6 +8,7 @@ pub mod nms_mirror;
 pub mod pmtiles;
 mod pmtiles_wire;
 pub mod query;
+pub mod style;
 
 use crate::airspace::catalog::{builtin_ny_nj_airspaces, builtin_ny_nj_notices};
 use crate::airspace::extrude::{
@@ -176,7 +177,7 @@ impl AirspaceCoordinator {
             return (Vec::new(), AirspaceAlert::default());
         };
         let own_alt_msl_m = ownship
-            .best_altitude_m()
+            .camera_height_m()
             .unwrap_or(own_geo.ellipsoidal_height_m);
         let flat_origin = GeodeticPosition::wgs84(own_geo.latitude_deg, own_geo.longitude_deg, 0.0);
         let Ok(plane) = LocalTangentPlane::new(flat_origin) else {

@@ -493,7 +493,7 @@ final class PadTrafficOverlayUIView: UIView {
         var globeOccupiedPts: [CGPoint] = []
         let own = frame.ownship
         if own.gnssValid, let lat = own.latitudeDeg, let lon = own.longitudeDeg {
-            let ownAltM = max(own.altitudeMslM ?? groundRefM, groundRefM + 2.0)
+            let ownAltM = max(own.cameraHeightM ?? groundRefM, groundRefM + 2.0)
             let ownRenderAltM = groundRefM + (ownAltM - groundRefM) * altBlend
             if let ownPt = projector.project(latDeg: lat, lonDeg: lon, elevationM: ownRenderAltM) {
                 globeOccupiedPts.append(ownPt)
@@ -809,8 +809,9 @@ final class PadTrafficOverlayUIView: UIView {
         wings.lineJoinStyle = .round
         strokeWithHalo(path: wings, fgColor: cmdColor, fgWidth: 2.4, haloColor: halo, haloWidth: 4.8)
 
-        let altFt = Int(((ownship.altitudeMslM ?? 0.0) * 3.28084).rounded())
-        let tag = callsign.isEmpty ? "\(altFt)FT" : "\(callsign) · \(altFt)FT"
+        let tag = [callsign, ownship.mapAltitudeLabel].compactMap { $0 }
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+        guard !tag.isEmpty else { return }
         drawHaloLabel(text: tag, at: CGPoint(x: pt.x, y: pt.y - 17), size: 10.0, color: cmdColor)
     }
 

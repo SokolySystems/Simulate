@@ -136,6 +136,7 @@ enum PadTrackSceneBuilder {
         rubberBandPreview: PadRubberBandPreview?,
         isPreviewingTrack: Bool,
         kmlCoordinates: [SIMD3<Double>],
+        kmlHasAltitudeProfile: Bool,
         bodyRadiusMeters: Double,
         scaleProfile: MapSymbologyScaleProfile
     ) -> PadTrackScene {
@@ -163,12 +164,10 @@ enum PadTrackSceneBuilder {
         if isPreviewingTrack, kmlCoordinates.count >= 2 {
             let strideStep = max(kmlCoordinates.count / 900, 1)
             var packed: [Double] = []
-            var has3DAlt = false
             var idx = 0
             while idx < kmlCoordinates.count {
                 let pt = kmlCoordinates[idx]
                 packed.append(contentsOf: [pt.y, pt.x, pt.z])
-                if abs(pt.z) > 5.0 { has3DAlt = true }
                 idx += strideStep
             }
             if let last = kmlCoordinates.last,
@@ -183,7 +182,7 @@ enum PadTrackSceneBuilder {
                         id: 0x4B4D_4C01,
                         packedPoints: packed,
                         pointCount: count,
-                        altitudeMode: has3DAlt ? altAbsoluteMeters : altClampToGround,
+                        altitudeMode: kmlHasAltitudeProfile ? altAbsoluteMeters : altClampToGround,
                         interpolation: interpPiecewise,
                         color: plannedRgba,
                         casingColor: casingRgba,

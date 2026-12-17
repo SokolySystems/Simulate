@@ -72,6 +72,7 @@ pub unsafe extern "C" fn flightdeck_session_ingest_device_imu(
 }
 
 /// Ingests a fallback internal device GPS/baro sample (`CoreLocation` + `CMAltimeter`).
+/// Pass NaN for `alt_msl_m` when only the horizontal GNSS solution is available.
 ///
 /// # Safety
 ///

@@ -89,10 +89,15 @@ fn pmtiles_v3_header_and_mvt_airspace_decoder_parse_valid_tiles() -> Result<(), 
     let empty = decode_mvt_airspace_tile(&[], 8, 75, 96)?;
     assert!(empty.is_empty());
 
-    let mvt_tile = build_minimal_mvt_airspace_tile();
+    let no_limits = build_minimal_mvt_airspace_tile(false);
+    assert!(decode_mvt_airspace_tile(&no_limits, 8, 75, 96)?.is_empty());
+    let mvt_tile = build_minimal_mvt_airspace_tile(true);
     let vols = decode_mvt_airspace_tile(&mvt_tile, 8, 75, 96)?;
     assert_eq!(vols.len(), 1);
     assert_eq!(vols.first().map(|v| v.name.as_str()), Some("EWR TEST"));
+    assert_eq!(vols.first().map(|v| v.lower.datum.tag()), Some("sfc"));
+    assert_eq!(vols.first().map(|v| v.upper.datum.tag()), Some("msl"));
+    assert_eq!(vols.first().map(|v| v.upper.value_ft), Some(7_000));
     assert_eq!(
         vols.first().map(|v| v.classification.class_code()),
         Some("B")
@@ -100,10 +105,12 @@ fn pmtiles_v3_header_and_mvt_airspace_decoder_parse_valid_tiles() -> Result<(), 
     Ok(())
 }
 
-fn build_minimal_mvt_airspace_tile() -> Vec<u8> {
-    // Feature: tags = [0, 0, 1, 1], type = 3 (POLYGON),
+fn build_minimal_mvt_airspace_tile(with_limits: bool) -> Vec<u8> {
     // geometry = [MoveTo(1)=9, +100(200), +100(200), LineTo(3)=26, +200(400), 0, 0, +200(400), -200(399), 0, ClosePath(1)=15]
-    let tags_packed = [0_u8, 0, 1, 1];
+    let mut tags_packed = vec![0_u8, 0, 1, 1];
+    if with_limits {
+        tags_packed.extend_from_slice(&[2, 2, 3, 3, 4, 4]);
+    }
     let geom_packed = [
         9_u8, 0xC8, 0x01, 0xC8, 0x01, 26, 0x90, 0x03, 0, 0, 0x90, 0x03, 0x8F, 0x03, 0, 15,
     ];
@@ -123,8 +130,17 @@ fn build_minimal_mvt_airspace_tile() -> Vec<u8> {
     push_proto_bytes(&mut layer, 2, &feat);
     push_proto_bytes(&mut layer, 3, b"class");
     push_proto_bytes(&mut layer, 3, b"name");
+    push_proto_bytes(&mut layer, 3, b"source_lower_datum");
+    push_proto_bytes(&mut layer, 3, b"source_upper_datum");
+    push_proto_bytes(&mut layer, 3, b"upper_ft");
     push_proto_bytes(&mut layer, 4, &val_class);
     push_proto_bytes(&mut layer, 4, &val_name);
+    for text in [b"sfc", b"msl"] {
+        let mut value = Vec::new();
+        push_proto_bytes(&mut value, 1, text);
+        push_proto_bytes(&mut layer, 4, &value);
+    }
+    push_proto_bytes(&mut layer, 4, &[4 << 3, 0xd8, 0x36]); // int_value = 7,000 feet
     layer.extend_from_slice(&[(5 << 3), 0x80, 0x20]); // extent = 4096
 
     let mut tile = Vec::new();

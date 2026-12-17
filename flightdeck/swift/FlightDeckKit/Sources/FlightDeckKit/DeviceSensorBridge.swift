@@ -160,10 +160,16 @@ public final class DeviceSensorBridge: NSObject {
             imuBox.setCallback(onImuSample)
         }
     }
-    public var onGnssSample: ((Double, Double, Double, Double?, Double?, Double?, Double?, UInt64) -> Void)?
+    public var onGnssSample: ((Double, Double, Double?, Double?, Double?, Double?, Double?, UInt64) -> Void)?
     public private(set) var isRunning: Bool = false
 
     private let imuBox = ImuDispatchBox()
+
+    /// Core Location can supply a horizontal fix without a usable altitude.
+    static func mslHeight(_ metres: Double, verticalAccuracy: Double) -> Double? {
+        guard verticalAccuracy.isFinite, verticalAccuracy > 0, metres.isFinite else { return nil }
+        return metres
+    }
 
     #if os(iOS)
     private let motionManager = CMMotionManager()
@@ -216,7 +222,11 @@ public final class DeviceSensorBridge: NSObject {
         let tSec = CACurrentMediaTime()
         if let prevM = self.prevBaroAltM, let prevT = self.prevBaroTimeSec {
             let dt = tSec - prevT
-            if dt >= 0.20 && dt <= 4.0 {
+            if dt > 4.0 {
+                self.latestBaroVsiFpm = nil
+                self.prevBaroAltM = altM
+                self.prevBaroTimeSec = tSec
+            } else if dt >= 0.20 {
                 let rawFpm = ((altM - prevM) / dt) * 196.8504
                 let clamped = min(max(rawFpm, -6_000.0), 6_000.0)
                 self.latestBaroVsiFpm = self.latestBaroVsiFpm.map { $0 * 0.65 + clamped * 0.35 } ?? clamped
@@ -308,6 +318,11 @@ public final class DeviceSensorBridge: NSObject {
         }
         gnssHeartbeatTimer?.invalidate()
         gnssHeartbeatTimer = nil
+        latestValidLocation = nil
+        latestPressureAltFt = nil
+        latestBaroVsiFpm = nil
+        prevBaroAltM = nil
+        prevBaroTimeSec = nil
         motionManager.stopDeviceMotionUpdates()
         altimeter.stopRelativeAltitudeUpdates()
         locationManager.stopUpdatingLocation()
@@ -381,19 +396,24 @@ extension DeviceSensorBridge: CLLocationManagerDelegate {
         guard isRunning, let loc = latestValidLocation else { return }
         let lat = loc.coordinate.latitude
         let lon = loc.coordinate.longitude
-        let altM = loc.verticalAccuracy >= 0 ? loc.altitude : ((latestPressureAltFt ?? 0.0) * 0.3048)
+        let altM = Self.mslHeight(loc.altitude, verticalAccuracy: loc.verticalAccuracy)
         let gsKt: Double = loc.speed >= 0 ? (loc.speed * 1.943844) : 0.0
         let trkDeg: Double? = (loc.course >= 0 && loc.speed >= 1.2) ? loc.course : nil
-        let nowMs = UInt64(max(CACurrentMediaTime() * 1000.0, 0))
+        // Heading and barometer callbacks can replay this location. Preserve the
+        // fix time so replay cannot indefinitely renew the GNSS fallback.
+        let now = CACurrentMediaTime()
+        let baroFresh = prevBaroTimeSec.map { now - $0 <= 4.0 } ?? false
+        let fixTime = now + min(0, loc.timestamp.timeIntervalSinceNow)
+        let fixMs = UInt64(max(fixTime * 1000.0, 0))
         onGnssSample?(
             lat,
             lon,
             altM,
-            latestPressureAltFt,
+            baroFresh ? latestPressureAltFt : nil,
             gsKt,
             trkDeg,
-            latestBaroVsiFpm,
-            nowMs
+            baroFresh ? latestBaroVsiFpm : nil,
+            fixMs
         )
     }
 }

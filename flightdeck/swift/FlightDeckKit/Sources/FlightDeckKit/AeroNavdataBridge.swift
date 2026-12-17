@@ -406,6 +406,24 @@ public enum FlightDeckAeroStyleLayers {
         )
     }
 
+    /// Returns the shared airspace style for both moving map and synthetic vision.
+    public static func airspace(
+        paper: Bool, ifr: Bool, high: Bool, labels: Bool,
+        classG: Bool, transition: Bool, restricted: Bool, military: Bool, capEnabled: Bool
+    ) -> [[String: Any]] {
+        let input = FlightDeckAirspaceStyle(
+            paper: paper, ifr: ifr, high: high, labels: labels, class_g: classG,
+            transition: transition, restricted: restricted, military: military,
+            cap_enabled: capEnabled
+        )
+        return decodeLayers(flightdeck_airspace_style_layers_json(input))
+    }
+
+    /// Returns the selected sector layers used by point inspection and catalog search.
+    public static func inspectedAirspace() -> [[String: Any]] {
+        decodeLayers(flightdeck_inspected_airspace_layers_json())
+    }
+
     private static func fetchLayers(
         kind: UInt8,
         sourceName: String,
@@ -428,6 +446,10 @@ public enum FlightDeckAeroStyleLayers {
                 )
             }
         }
+        return decodeLayers(buf)
+    }
+
+    private static func decodeLayers(_ buf: FlightDeckByteBuffer) -> [[String: Any]] {
         defer { flightdeck_byte_buffer_free(buf) }
         guard let ptr = buf.ptr, buf.len > 0 else { return [] }
         let data = Data(bytes: ptr, count: buf.len)
@@ -840,8 +862,7 @@ extension FlightDeckController {
     /// Synchronizes the active offline `airspace.pmtiles` path into Rust for point/catalog queries.
     public func syncAirspacePmTilesPathIfNeeded() {
         let resolvedPath: String? = primaryBody == .earth
-            ? (dataPackStore.resolvedPackSet(at: dataPackStore.referenceUtcOverride ?? Date()).airspace?.filePath
-                ?? Bundle.main.url(forResource: "airspace", withExtension: "pmtiles")?.path)
+            ? dataPackStore.validity(for: .faaNasrAirspace).activePack?.filePath
             : nil
         if syncedAirspacePmTilesPath == resolvedPath {
             return

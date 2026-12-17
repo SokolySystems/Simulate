@@ -6,8 +6,9 @@
 #   FLIGHTBAG_TAG=airac-2026-12-24 flightdeck/scripts/fetch-bundle-resources.sh
 #   flightdeck/scripts/fetch-bundle-resources.sh --with-generated   # also basemap/fonts/beacons
 #
-# Needs `gh` (authenticated) for release downloads. Existing files are kept unless
-# --force is given, so a newer pack staged by hand is not overwritten.
+# Needs authenticated `gh` for releases. Use --force to download again. Archives
+# missing NASR vertical references are rebuilt from the verified same-cycle FAA
+# subscription. FLIGHTBAG_NASR_ZIP can point to a local copy of that subscription.
 #
 # Optional (not fetched here; the app copies them if present, else downloads charts
 # at runtime from Downloads): vfr_sectional/vfr_terminal/ifr_low/ifr_high .pmtiles,
@@ -25,14 +26,14 @@ for arg in "$@"; do
   case "${arg}" in
     --force) FORCE=1 ;;
     --with-generated) WITH_GENERATED=1 ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h|--help) sed -n '1d; /^#/!q; p' "$0"; exit 0 ;;
     *) echo "unknown argument: ${arg}" >&2; exit 2 ;;
   esac
 done
 
 mkdir -p "${RES_DIR}"
 work="$(mktemp -d)"
-trap 'rm -rf "${work}"' EXIT
+trap '\rm -rf "${work}"' EXIT
 
 need() { [[ "${FORCE}" -eq 1 || ! -s "${RES_DIR}/$1" ]]; }
 
@@ -54,12 +55,29 @@ fetch() {
   mv -f "${work}/${asset}" "${RES_DIR}/${dest}"
 }
 
-fetch "${FLIGHTBAG_TAG}" airspace.pmtiles
+# Always verify a complete archive/manifest pair before replacing bundled data.
+stage_airspace() {
+  local script="${REPO_ROOT}/flightdeck/scripts/stage-airspace.py"
+  local dist="${FLIGHTBAG_DIST:-}"
+  if [[ "$FORCE" -eq 0 && -n "$dist" && -f "$dist/airspace.pmtiles" && -f "$dist/manifest.json" ]] &&
+    [[ "$dist/airspace.pmtiles" -nt "$RES_DIR/airspace.pmtiles" ||
+       "$dist/manifest.json" -nt "$RES_DIR/flightbag_nasr_manifest.json" ]]; then
+    python3 "$script" "$RES_DIR" "$dist"
+  elif need airspace.pmtiles || need flightbag_nasr_manifest.json; then
+    mkdir "$work/nasr"
+    RES_DIR="$work/nasr" fetch "$FLIGHTBAG_TAG" airspace.pmtiles
+    RES_DIR="$work/nasr" fetch "$FLIGHTBAG_TAG" manifest.json
+    python3 "$script" "$RES_DIR" "$work/nasr"
+  else
+    python3 "$script" "$RES_DIR"
+  fi
+}
+
+stage_airspace
 fetch "${FLIGHTBAG_TAG}" nasr_waypoints.bin
 fetch "${FLIGHTBAG_TAG}" airport_surface.pmtiles
 fetch "${FLIGHTBAG_TAG}" cifp_procedures.bin
 fetch "${FLIGHTBAG_TAG}" dtpp_plates.bin
-fetch "${FLIGHTBAG_TAG}" manifest.json flightbag_nasr_manifest.json
 fetch "${FLIGHTBAG_TAG}" airport_surface_faa_airport_surface.json
 fetch "${FLIGHTBAG_TAG}" cifp_faa_cifp.json
 fetch "${FLIGHTBAG_TAG}" dtpp_faa_dtpp.json

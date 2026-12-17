@@ -57,7 +57,7 @@ echo "==> Staging bundle resources..."
 "${REPO_ROOT}/flightdeck/scripts/fetch-bundle-resources.sh" --with-generated
 
 if [[ -n "${FLIGHTBAG_DIST:-}" && -d "${FLIGHTBAG_DIST}" ]]; then
-  for f in airspace.pmtiles cifp_procedures.bin dtpp_plates.bin \
+  for f in cifp_procedures.bin dtpp_plates.bin \
     vfr_sectional.pmtiles vfr_terminal.pmtiles ifr_low.pmtiles ifr_high.pmtiles \
     airport_surface.pmtiles airport_surface_faa_airport_surface.json \
     cifp_faa_cifp.json dtpp_faa_dtpp.json \
@@ -67,9 +67,6 @@ if [[ -n "${FLIGHTBAG_DIST:-}" && -d "${FLIGHTBAG_DIST}" ]]; then
       cp -f "${FLIGHTBAG_DIST}/${f}" "${RES_DIR}/${f}"
     fi
   done
-  if [[ -f "${FLIGHTBAG_DIST}/manifest.json" && ( ! -f "${RES_DIR}/flightbag_nasr_manifest.json" || "${FLIGHTBAG_DIST}/manifest.json" -nt "${RES_DIR}/flightbag_nasr_manifest.json" ) ]]; then
-    cp -f "${FLIGHTBAG_DIST}/manifest.json" "${RES_DIR}/flightbag_nasr_manifest.json"
-  fi
 fi
 
 XCODE_PROFILES_DIR="${HOME}/Library/Developer/Xcode/UserData/Provisioning Profiles"

@@ -2,6 +2,7 @@
 
 pub(in crate::airspace) mod geom;
 mod merge;
+mod notes;
 pub(in crate::airspace) mod types;
 
 use std::collections::BTreeMap;
@@ -9,15 +10,18 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use flightbag_core::{AirspacePolygon, AltitudeDatum, CommIndex};
+#[cfg(test)]
+use flightbag_core::AltitudeDatum;
+use flightbag_core::{AirspacePolygon, CommIndex, VerticalLimit};
 use flightdeck_link::error::FlightDeckError;
 
 use geom::{
-    DirEntry, METRES_PER_NM, OutlineGeoJsonProps, binary_search_dir, datum_tag, format_alt_summary,
+    DirEntry, METRES_PER_NM, OutlineGeoJsonProps, binary_search_dir, format_alt_summary_exclusive,
     great_circle_m, lon_lat_to_tile, maybe_gunzip, parse_directory, point_in_polygons,
     polygons_centroid, polygons_to_outline_geojson, read_slice_at, zxy_to_tile_id,
 };
-use merge::{enrich_operational_notes, merge_point_hits};
+use merge::merge_point_hits;
+use notes::enrich_operational_notes;
 use types::{is_background_class_e, resolve_freqs};
 
 pub use types::{
@@ -26,7 +30,8 @@ pub use types::{
 };
 
 use super::pmtiles::{
-    DecodedAirspaceFeature, PmTilesHeader, decode_mvt_airspace_features, parse_pmtiles_header,
+    CeilingSource, DecodedAirspaceFeature, PmTilesHeader, decode_mvt_airspace_features,
+    parse_pmtiles_header,
 };
 use super::pmtiles_wire::pm_err;
 
@@ -39,10 +44,10 @@ struct CatalogEntry {
     name: String,
     class_code: String,
     local_type: String,
-    lower_ft: i32,
-    upper_ft: i32,
-    lower_datum: AltitudeDatum,
-    upper_datum: AltitudeDatum,
+    lower: VerticalLimit,
+    upper: VerticalLimit,
+    ceiling_source: CeilingSource,
+    part: String,
     agency: String,
     hours: String,
     freqs_raw: String,
@@ -62,6 +67,7 @@ pub struct AirspacePmTilesIndex {
     file: File,
     header: PmTilesHeader,
     root_dir: Vec<DirEntry>,
+    cached_leaf: Option<(u64, Vec<DirEntry>)>,
     tile_cache: Vec<((u8, u32, u32), Vec<DecodedAirspaceFeature>)>,
     catalog: Option<Vec<CatalogEntry>>,
 }
@@ -86,6 +92,7 @@ impl AirspacePmTilesIndex {
             file,
             header,
             root_dir,
+            cached_leaf: None,
             tile_cache: Vec::with_capacity(MAX_CACHED_TILES),
             catalog: None,
         })
@@ -171,25 +178,15 @@ impl AirspacePmTilesIndex {
         entry: CatalogEntry,
         comms: Option<&CommIndex>,
     ) -> InspectedAirspaceHit {
-        let outline = self.lookup_outline_geojson(
-            &entry.airspace_key,
-            &entry.class_code,
-            entry.lower_ft,
-            entry.upper_ft,
-            entry.lower_datum,
-            entry.upper_datum,
-            entry.tile_z,
-            entry.tile_x,
-            entry.tile_y,
-        );
+        let outline = self.lookup_outline_geojson(&entry);
         let freqs = resolve_freqs(
             &entry.freqs_raw,
             &entry.agency,
             &entry.ident,
             entry.center_lat,
             entry.center_lon,
-            entry.lower_ft,
-            entry.upper_ft,
+            entry.lower.value_ft,
+            entry.upper.value_ft,
             comms,
         );
         let mut hours = entry.hours;
@@ -216,15 +213,18 @@ impl AirspacePmTilesIndex {
             name: entry.name,
             class_code: entry.class_code,
             local_type: entry.local_type,
-            lower_ft: entry.lower_ft,
-            upper_ft: entry.upper_ft,
-            lower_datum: datum_tag(entry.lower_datum).to_owned(),
-            upper_datum: datum_tag(entry.upper_datum).to_owned(),
-            altitude_summary: format_alt_summary(
-                entry.lower_ft,
-                entry.lower_datum,
-                entry.upper_ft,
-                entry.upper_datum,
+            lower_ft: entry.lower.value_ft,
+            upper_ft: entry.upper.value_ft,
+            lower_datum: entry.lower.datum.tag().to_owned(),
+            upper_datum: entry.ceiling_source.tag(entry.upper.datum).to_owned(),
+            altitude_summary: format_alt_summary_exclusive(
+                entry.lower.value_ft,
+                entry.lower.datum,
+                entry.lower.exclusive,
+                entry.upper.value_ft,
+                entry.upper.datum,
+                entry.upper.exclusive,
+                entry.ceiling_source,
             ),
             agency: entry.agency,
             hours,
@@ -263,11 +263,14 @@ impl AirspacePmTilesIndex {
         if self.catalog.is_some() {
             return;
         }
-        let scan_z = 4_u8
+        // Flightbag first emits Class D and NSAs at z5, E2–4 at z6 and E5 at z7.
+        let scan_z = 7_u8
             .max(self.header.min_zoom)
             .min(self.header.max_zoom.max(self.header.min_zoom));
-        let grid_n = 1_u32 << scan_z;
-        let mut map: BTreeMap<(String, i32, i32), CatalogEntry> = BTreeMap::new();
+        let Some(grid_n) = 1_u32.checked_shl(u32::from(scan_z)) else {
+            return;
+        };
+        let mut map: BTreeMap<_, CatalogEntry> = BTreeMap::new();
         for tx in 0..grid_n {
             for ty in 0..grid_n {
                 let Ok(feats) = self.read_tile(scan_z, tx, ty) else {
@@ -277,10 +280,20 @@ impl AirspacePmTilesIndex {
                     let Some((clat, clon)) = polygons_centroid(&feat.volume.polygons) else {
                         continue;
                     };
+                    // The lowest wall carries the surface core. Floating terraces carry
+                    // their own sector ceiling, unrelated to the top of the first slab.
+                    if !matches!(feat.part.as_str(), "floor" | "full")
+                        && !(feat.part == "walls" && feat.volume.lower.value_ft == 0)
+                    {
+                        continue;
+                    }
+                    let upper = feat.sector_ceiling();
                     let key = (
                         feat.raw_airspace_key.clone(),
-                        feat.volume.lower.value_ft,
-                        feat.volume.upper.value_ft,
+                        feat.volume.name.clone(),
+                        feat.volume.lower,
+                        upper,
+                        feat.ceiling_source,
                     );
                     map.entry(key).or_insert_with(|| CatalogEntry {
                         airspace_key: feat.raw_airspace_key.clone(),
@@ -288,10 +301,10 @@ impl AirspacePmTilesIndex {
                         name: feat.volume.name.clone(),
                         class_code: feat.volume.classification.class_code().to_owned(),
                         local_type: feat.volume.classification.local_type_tag().to_owned(),
-                        lower_ft: feat.volume.lower.value_ft,
-                        upper_ft: feat.volume.upper.value_ft,
-                        lower_datum: feat.volume.lower.datum,
-                        upper_datum: feat.display_upper_datum,
+                        lower: feat.volume.lower,
+                        upper,
+                        ceiling_source: feat.ceiling_source,
+                        part: feat.part,
                         agency: feat.volume.controlling_agency.clone().unwrap_or_default(),
                         hours: feat.volume.hours_of_use.clone().unwrap_or_default(),
                         freqs_raw: feat.freqs_raw,
@@ -310,42 +323,36 @@ impl AirspacePmTilesIndex {
         self.catalog = Some(map.into_values().collect());
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn lookup_outline_geojson(
-        &mut self,
-        raw_key: &str,
-        class_code: &str,
-        lower_ft: i32,
-        upper_ft: i32,
-        lower_datum: AltitudeDatum,
-        upper_datum: AltitudeDatum,
-        z: u8,
-        x: u32,
-        y: u32,
-    ) -> String {
-        let Ok(feats) = self.read_tile(z, x, y) else {
+    fn lookup_outline_geojson(&mut self, entry: &CatalogEntry) -> String {
+        let Ok(feats) = self.read_tile(entry.tile_z, entry.tile_x, entry.tile_y) else {
             return String::new();
         };
-        let matching: Vec<&AirspacePolygon> = feats
+        let mut matching = feats
             .iter()
             .filter(|f| {
-                f.raw_airspace_key == raw_key
-                    && f.volume.lower.value_ft == lower_ft
-                    && f.volume.upper.value_ft == upper_ft
+                f.raw_airspace_key == entry.airspace_key
+                    && f.volume.name == entry.name
+                    && f.part == entry.part
+                    && f.volume.lower == entry.lower
+                    && f.ceiling_source == entry.ceiling_source
+                    && f.sector_ceiling() == entry.upper
             })
-            .flat_map(|f| f.volume.polygons.iter())
-            .collect();
-        if matching.is_empty() {
+            .peekable();
+        let transition = matching.peek().and_then(|f| f.transition_ceiling());
+        let polygons: Vec<&AirspacePolygon> = matching.flat_map(|f| &f.volume.polygons).collect();
+        if polygons.is_empty() {
             return String::new();
         }
         polygons_to_outline_geojson(
-            &matching,
+            &polygons,
             OutlineGeoJsonProps {
-                class_code,
-                lower_ft,
-                upper_ft,
-                lower_datum,
-                upper_datum,
+                class_code: &entry.class_code,
+                lower_ft: entry.lower.value_ft,
+                upper_ft: entry.upper.value_ft,
+                lower_datum: entry.lower.datum,
+                upper_datum: entry.upper.datum,
+                ceiling_source: entry.ceiling_source,
+                transition,
             },
         )
     }
@@ -387,6 +394,11 @@ impl AirspacePmTilesIndex {
         if root_match.run_length > 0 {
             return Ok(Some(root_match));
         }
+        if let Some((offset, entries)) = &self.cached_leaf
+            && *offset == root_match.offset
+        {
+            return Ok(binary_search_dir(entries, tile_id));
+        }
         let leaf_raw = read_slice_at(
             &mut self.file,
             self.header
@@ -396,7 +408,9 @@ impl AirspacePmTilesIndex {
         )?;
         let leaf_bytes = maybe_gunzip(&leaf_raw, self.header.internal_compression)?;
         let leaf_dir = parse_directory(&leaf_bytes)?;
-        Ok(binary_search_dir(&leaf_dir, tile_id))
+        let entry = binary_search_dir(&leaf_dir, tile_id);
+        self.cached_leaf = Some((root_match.offset, leaf_dir));
+        Ok(entry)
     }
 }
 
@@ -427,7 +441,7 @@ fn rank_catalog_matches(
         a.0.cmp(&b.0)
             .then_with(|| a.2.is_enroute_blanket.cmp(&b.2.is_enroute_blanket))
             .then_with(|| a.1.total_cmp(&b.1))
-            .then_with(|| a.2.lower_ft.cmp(&b.2.lower_ft))
+            .then_with(|| a.2.lower.value_ft.cmp(&b.2.lower.value_ft))
     });
     ranked
 }

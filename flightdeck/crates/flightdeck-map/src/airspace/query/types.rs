@@ -42,7 +42,7 @@ pub struct InspectedAirspaceHit {
     pub local_type: String,
     /// Lower altitude bound in feet.
     pub lower_ft: i32,
-    /// Upper altitude bound in feet.
+    /// Upper altitude in feet, nominal only for `unl`, `aa` and `unspecified`.
     pub upper_ft: i32,
     /// Lower datum string (`"sfc"`, `"agl"`, `"msl"`, `"fl"`).
     pub lower_datum: String,

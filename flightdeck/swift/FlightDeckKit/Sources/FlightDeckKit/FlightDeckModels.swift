@@ -240,7 +240,9 @@ public struct TrackPlaybackState: Equatable, Sendable {
     public var callsign: String
     public var route: String
     public var title: String
-    /// Polyline coordinates `[lon, lat, alt_m]` in planetographic degrees and metres above declared datum.
+    /// A partial height profile is draped so gaps cannot draw a descent to zero MSL.
+    public internal(set) var hasAltitudeProfile: Bool
+    /// Longitude, latitude, and metres above the declared datum when the profile is complete.
     public var coordinates: [SIMD3<Double>]
 
     public init(
@@ -264,6 +266,7 @@ public struct TrackPlaybackState: Equatable, Sendable {
         self.callsign = callsign
         self.route = route
         self.title = title
+        self.hasAltitudeProfile = !coordinates.isEmpty
         self.coordinates = coordinates
     }
 
@@ -310,6 +313,31 @@ public struct OwnshipSnapshot: Equatable, Sendable {
     public let longitudeDeg: Double?
     public let altitudeMslM: Double?
     public let pressureAltitudeFt: Double?
+
+    private var navigationHeightM: Double? {
+        guard gnssValid, let altitudeMslM, altitudeMslM.isFinite else { return nil }
+        return altitudeMslM
+    }
+
+    /// Keep a pressure-only feed usable for the camera without claiming it measures MSL.
+    public var cameraHeightM: Double? {
+        if let navigationHeightM { return navigationHeightM }
+        guard let pressureAltitudeFt, pressureAltitudeFt.isFinite else { return nil }
+        return pressureAltitudeFt * 0.3048
+    }
+
+    /// Tag for the projected aircraft marker, including the pressure-only fallback.
+    public var mapAltitudeLabel: String? {
+        guard let height = cameraHeightM else { return nil }
+        return String(format: "%.0fFT", height / 0.3048) + (navigationHeightM == nil ? " PA" : "")
+    }
+
+    /// Published MSL floors are integral feet. No MSL solution leaves all floors visible.
+    public func airspaceCapFt(aboveFt: Int) -> Double? {
+        guard let navigationHeightM else { return nil }
+        return floor(navigationHeightM / 0.3048 + Double(aboveFt) + 1e-8)
+    }
+
     public let groundSpeedKt: Double?
     public let indicatedAirspeedKt: Double?
     public let verticalSpeedFpm: Double?

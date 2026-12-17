@@ -73,6 +73,26 @@ public final class PmtilesArchiveReader: @unchecked Sendable {
         close(fd)
     }
 
+    /// Distinguish original vertical references from placement-only MSL/AGL tags.
+    static func preservesAirspaceDatums(atPath path: String) -> Bool {
+        let fd = open(path, O_RDONLY)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        guard let header = preadData(fd: fd, offset: 0, length: 127),
+              header.prefix(8) == Data("PMTiles\u{3}".utf8) else { return false }
+        let offset = readUInt64LE(header, at: 24)
+        let length = readUInt64LE(header, at: 32)
+        guard length > 0, length <= 1_048_576, offset <= UInt64(Int64.max) - length,
+              let raw = preadData(fd: fd, offset: offset, length: Int(length)),
+              let json = decompressIfNeeded(raw, compression: header[97]),
+              let metadata = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
+              let layers = metadata["vector_layers"] as? [[String: Any]],
+              let fields = layers.first(where: { $0["id"] as? String == "airspace" })?["fields"] as? [String: Any]
+        else { return false }
+        return ["source_lower_datum", "source_upper_datum", "sector_upper_datum",
+                "sector_upper_ft", "lower_exclusive", "upper_exclusive", "sector_upper_descriptor"].allSatisfy { fields[$0] != nil }
+    }
+
     /// Reads and returns the decompressed image payload for `(z, x, y)`, or `nil` if absent.
     public func tileData(z: Int, x: Int, y: Int) -> Data? {
         guard z >= minZoom, z <= maxZoom, z >= 0, z <= 22 else { return nil }

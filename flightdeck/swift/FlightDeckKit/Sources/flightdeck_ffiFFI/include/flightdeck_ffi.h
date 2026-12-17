@@ -218,6 +218,7 @@ void flightdeck_session_ingest_device_imu(
     double mag_hdg_deg,
     uint64_t now_ms
 );
+/* alt_msl_m is NaN for a horizontal-only GNSS fix. */
 void flightdeck_session_ingest_device_gnss(
     FlightDeckSession *session,
     double lat_deg,
@@ -383,6 +384,15 @@ FlightDeckSpriteImage flightdeck_render_aero_sprite_rgba(
     size_t spec_len,
     float pixel_ratio
 );
+
+typedef struct FlightDeckAirspaceStyle {
+    bool paper, ifr, high, labels;
+    bool class_g, transition, restricted, military;
+    bool cap_enabled;
+} FlightDeckAirspaceStyle;
+
+FlightDeckByteBuffer flightdeck_airspace_style_layers_json(FlightDeckAirspaceStyle input);
+FlightDeckByteBuffer flightdeck_inspected_airspace_layers_json(void);
 
 FlightDeckByteBuffer flightdeck_aero_style_layers_json(
     uint8_t kind,

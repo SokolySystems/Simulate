@@ -1,3 +1,5 @@
+mod vertical;
+
 use std::path::Path;
 
 use flightbag_core::{
@@ -135,6 +137,9 @@ fn synth_feat(
         raw_airspace_key: raw_key.to_owned(),
         part: part.to_owned(),
         sector_upper_ft,
+        sector_upper_datum: None,
+        ceiling_source: super::CeilingSource::Defined,
+        display_upper_ft: None,
         freqs_raw: String::new(),
         notes: String::new(),
         is_enroute_blanket: false,
@@ -366,14 +371,13 @@ fn preserves_vertical_gaps_and_distinguishes_class_e_subtypes() {
 
 #[test]
 fn queries_ipad_bundle_airspace_merges_kmmu_ny_b_and_kecg_when_present() {
-    let pmtiles = Path::new("/Users/fangluo/FSgame/target/ipad-bundle-resources/airspace.pmtiles");
-    let wpt = Path::new("/Users/fangluo/FSgame/target/ipad-bundle-resources/nasr_waypoints.bin");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/ipad-bundle-resources");
+    let pmtiles = dir.join("airspace.pmtiles");
+    let wpt = dir.join("nasr_waypoints.bin");
     if !pmtiles.exists() {
         return;
     }
-    let Ok(mut air) = AirspacePmTilesIndex::open(pmtiles) else {
-        return;
-    };
+    let mut air = AirspacePmTilesIndex::open(&pmtiles).unwrap();
     let wpt_idx = std::fs::read(wpt)
         .ok()
         .and_then(|bytes| flightbag_core::waypoints::SimWptIndex::from_bytes(&bytes));
@@ -401,6 +405,12 @@ fn queries_ipad_bundle_airspace_merges_kmmu_ny_b_and_kecg_when_present() {
         }));
     }
 
+    let catalog = air.search_airspaces("MORRISTOWN CLASS D", None, comms, 8);
+    assert!(
+        catalog
+            .iter()
+            .any(|hit| hit.class_code == "D" && hit.upper_ft == 2700)
+    );
     let east = air.airspaces_at_point(40.7757, -74.3362, comms);
     assert_eq!(
         east.iter()
@@ -462,30 +472,4 @@ fn high_altitude_airspace_never_panics_on_clamp_and_produces_valid_geojson() {
     assert!(serde_json::from_str::<serde_json::Value>(&hits[0].outline_geojson).is_ok());
     assert!(hits[0].outline_geojson.contains("\"lower_m\":7315.20"));
     assert!(hits[0].outline_geojson.contains("\"upper_m\":18288.00"));
-}
-
-#[test]
-fn sfc_to_fl600_restricted_highlight_is_not_truncated_at_18000_ft() {
-    let mut f = synth_feat(
-        "R-6604B",
-        "R-6604B",
-        "R-6604B CHINCOTEAGUE INLET, VA",
-        ControlledAirspaceClass::ClassB,
-        ControlledLocalType::ClassB,
-        "full",
-        0,
-        false,
-        60_000,
-        false,
-        None,
-        rect_poly(37.78, -75.52, 37.95, -75.41),
-    );
-    f.volume.classification = AirspaceClassification::SpecialUse(flightbag_core::SuaKind::Restricted);
-    let hits = merge_point_hits(&[&f], (37.86, -75.49), None);
-    assert_eq!(hits.len(), 1);
-    assert!(hits[0].outline_geojson.contains("\"lower_m\":0.00"));
-    assert!(hits[0].outline_geojson.contains("\"upper_m\":18288.00"));
-    assert!(hits[0].outline_geojson.contains("\"lower_datum\":\"agl\""));
-    assert!(hits[0].outline_geojson.contains("\"upper_datum\":\"msl\""));
-    assert!(hits[0].outline_geojson.contains("\"has_floor_rim\":false"));
 }

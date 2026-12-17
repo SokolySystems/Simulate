@@ -2,6 +2,7 @@
 
 /// aerocred holder entry points: inspect a credential, prepare and finish a presentation.
 pub mod aerocred;
+pub mod airspace;
 /// Leidos NGB briefing parsing, anchoring, guided tour planning/validation, tool execution, and GeoJSON.
 pub mod briefing;
 /// `FBCIFP01` airway/procedure lookup, assembly, GeoJSON, and route splicing C-ABI entry points.
