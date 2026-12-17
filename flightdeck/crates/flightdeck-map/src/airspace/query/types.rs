@@ -1,10 +1,10 @@
 //! Data transfer types and frequency resolution helpers for airspace & airport inspection.
 
-use flightbag_core::{AirspacePolygon, CommFrequencyRecord, CommFrequencyRole, CommIndex};
+use flightbag_core::{
+    AirspaceClassification, CommFrequencyRecord, CommFrequencyRole, CommIndex,
+    ControlledAirspaceClass, ControlledLocalType,
+};
 use serde::Serialize;
-
-use super::super::pmtiles::DecodedAirspaceFeature;
-use super::geom::{datum_tag, format_alt_summary, polygons_centroid, polygons_to_geojson};
 
 /// JSON-serializable communication frequency row attached to an inspected airspace or airport.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -62,8 +62,48 @@ pub struct InspectedAirspaceHit {
     pub center_lon: f64,
     /// Relevant VHF/UHF ATC frequencies (`6` max).
     pub frequencies: Vec<CommFrequencyJson>,
+    /// Supplemental operational or 14 CFR § 71.9 exclusion remark when applicable.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub remarks: String,
+    /// Applicable hemispheric cruising altitude table for FIR/UIR volumes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cruise_table: Option<CruiseTableJson>,
     /// Compact GeoJSON `FeatureCollection` highlighting the airspace polygon(s).
     pub outline_geojson: String,
+}
+
+/// Hemispheric cruising altitude rule band (`14 CFR § 91.159` / `§ 91.179` / `ICAO Annex 2`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CruiseTableBandJson {
+    /// Flight rules & stratum label (`"VFR (> 3,000' AGL – 17,999' MSL)"`, etc.).
+    pub stratum: String,
+    /// Eastbound (`000° – 179°`) cruising altitudes.
+    pub eastbound: String,
+    /// Westbound (`180° – 359°`) cruising altitudes.
+    pub westbound: String,
+}
+
+/// Applicable cruising altitude table for an FIR / UIR volume.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CruiseTableJson {
+    /// Course reference (`"Magnetic Course (14 CFR § 91.159 / § 91.179)"`).
+    pub course_basis: String,
+    /// Altitude rule bands for this FIR/UIR.
+    pub bands: Vec<CruiseTableBandJson>,
+}
+
+/// Returns `true` for generic transition/enroute Class E (`CLASS_E5`/`E6`/`OTHER`), while
+/// keeping airport surface/extension Class E (`CLASS_E2`/`E3`/`E4`) visible in primary lists.
+pub(super) const fn is_background_class_e(classification: AirspaceClassification) -> bool {
+    matches!(
+        classification,
+        AirspaceClassification::Controlled {
+            class: ControlledAirspaceClass::ClassE,
+            local_type: ControlledLocalType::ClassE5Transition
+                | ControlledLocalType::ClassE6Enroute
+                | ControlledLocalType::ClassEOther,
+        }
+    )
 }
 
 /// Converts [`CommFrequencyRecord`] values from `FBCOMM01` into JSON-ready rows.
@@ -83,55 +123,8 @@ pub fn comm_records_to_json(recs: &[CommFrequencyRecord]) -> Vec<CommFrequencyJs
         .collect()
 }
 
-pub(super) fn build_hit_from_feature(
-    feat: &DecodedAirspaceFeature,
-    query_pt: Option<(f64, f64)>,
-    comms: Option<&CommIndex>,
-) -> InspectedAirspaceHit {
-    let vol = &feat.volume;
-    let agency = vol.controlling_agency.clone().unwrap_or_default();
-    let hours = vol.hours_of_use.clone().unwrap_or_default();
-    let (clat, clon) = polygons_centroid(&vol.polygons).unwrap_or(query_pt.unwrap_or((0.0, 0.0)));
-    let (q_lat, q_lon) = query_pt.unwrap_or((clat, clon));
-    let freqs = resolve_freqs(
-        &feat.freqs_raw,
-        &agency,
-        &vol.ident,
-        q_lat,
-        q_lon,
-        vol.lower.value_ft,
-        vol.upper.value_ft,
-        comms,
-    );
-    let refs: Vec<&AirspacePolygon> = vol.polygons.iter().collect();
-    InspectedAirspaceHit {
-        airspace_key: feat.raw_airspace_key.clone(),
-        ident: vol.ident.clone(),
-        name: vol.name.clone(),
-        class_code: vol.classification.class_code().to_owned(),
-        local_type: vol.classification.local_type_tag().to_owned(),
-        lower_ft: vol.lower.value_ft,
-        upper_ft: vol.upper.value_ft,
-        lower_datum: datum_tag(vol.lower.datum).to_owned(),
-        upper_datum: datum_tag(feat.display_upper_datum).to_owned(),
-        altitude_summary: format_alt_summary(
-            vol.lower.value_ft,
-            vol.lower.datum,
-            vol.upper.value_ft,
-            feat.display_upper_datum,
-        ),
-        agency,
-        hours,
-        is_enroute_blanket: feat.is_enroute_blanket,
-        center_lat: clat,
-        center_lon: clon,
-        frequencies: freqs,
-        outline_geojson: polygons_to_geojson(&refs),
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
-pub(super) fn resolve_freqs(
+pub(in crate::airspace) fn resolve_freqs(
     freqs_raw: &str,
     agency: &str,
     ident: &str,

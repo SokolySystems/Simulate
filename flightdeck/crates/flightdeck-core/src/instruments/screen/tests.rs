@@ -1,5 +1,5 @@
 use crate::{CameraViewPose, InstrumentSuite, OwnshipState, PlanetaryReference};
-use indicate_instrument_scene::{Cmd, SceneCmds};
+use indicate_instrument_scene::{Cmd, LayerId, SceneCmds};
 
 #[test]
 fn pad_camera_motion_replaces_the_hud_and_returns_without_a_telemetry_tick() {
@@ -122,4 +122,44 @@ fn fpv_look_offset_stays_forward_under_rapid_roll_and_transitions_monotonically(
     }
     assert_eq!(back_transitions, 1);
     assert!(!prev_glance);
+}
+
+#[test]
+fn off_nose_glance_projects_horizon_compass_into_attitude_layer() {
+    let mut suite = InstrumentSuite::new();
+    let mut own = OwnshipState {
+        true_heading_deg: Some(0.0),
+        roll_deg: Some(0.0),
+        pitch_deg: Some(0.0),
+        ..OwnshipState::default()
+    };
+    own.clock
+        .mark(flightdeck_link::TelemetryGroup::Attitude, 10);
+    suite.prepare_hud_state(
+        &own,
+        &PlanetaryReference::earth_wgs84_egm96(),
+        None,
+        None,
+        0.0,
+        10,
+    );
+    suite.set_fpv_look_offset(&own, None, Some((45.0, 0.0)));
+    let bytes = suite.emit_hud_for_frame(1024.0, 768.0).expect("scene");
+    assert!(hud_is_glance(&bytes));
+    let mut in_attitude = false;
+    let mut attitude_lines = 0usize;
+    for cmd in SceneCmds::new(&bytes).expect("commands") {
+        match cmd.expect("command") {
+            Cmd::BeginLayer { layer } => in_attitude = layer == LayerId::Attitude,
+            Cmd::EndLayer {
+                layer: LayerId::Attitude,
+            } => in_attitude = false,
+            Cmd::Line { .. } if in_attitude => attitude_lines = attitude_lines.wrapping_add(1),
+            _ => {}
+        }
+    }
+    assert!(
+        attitude_lines > 0,
+        "expected projected HWD horizon compass strokes in Attitude layer on off-nose glance"
+    );
 }

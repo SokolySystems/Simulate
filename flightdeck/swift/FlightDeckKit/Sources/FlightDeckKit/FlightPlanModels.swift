@@ -290,6 +290,35 @@ public struct CommFrequencyItem: Identifiable, Hashable, Codable, Sendable {
     }
 }
 
+/// Hemispheric cruising altitude rule band (`14 CFR § 91.159` / `§ 91.179`).
+public struct AirspaceCruiseBand: Hashable, Codable, Sendable {
+    public let stratum: String
+    public let eastbound: String
+    public let westbound: String
+
+    public init(stratum: String, eastbound: String, westbound: String) {
+        self.stratum = stratum
+        self.eastbound = eastbound
+        self.westbound = westbound
+    }
+}
+
+/// Applicable hemispheric cruising altitude table attached to FIR / UIR volumes.
+public struct AirspaceCruiseTable: Hashable, Codable, Sendable {
+    public let courseBasis: String
+    public let bands: [AirspaceCruiseBand]
+
+    enum CodingKeys: String, CodingKey {
+        case courseBasis = "course_basis"
+        case bands
+    }
+
+    public init(courseBasis: String, bands: [AirspaceCruiseBand]) {
+        self.courseBasis = courseBasis
+        self.bands = bands
+    }
+}
+
 /// Airspace volume hit returned by offline `airspace.pmtiles` point inspection or catalog search.
 public struct InspectedAirspace: Identifiable, Hashable, Codable, Sendable {
     public let airspaceKey: String
@@ -308,6 +337,8 @@ public struct InspectedAirspace: Identifiable, Hashable, Codable, Sendable {
     public let centerLat: Double
     public let centerLon: Double
     public let frequencies: [CommFrequencyItem]
+    public let remarks: String
+    public let cruiseTable: AirspaceCruiseTable?
     public let outlineGeoJson: String
 
     public var id: String { "\(airspaceKey)|\(lowerFt)|\(upperFt)" }
@@ -329,7 +360,32 @@ public struct InspectedAirspace: Identifiable, Hashable, Codable, Sendable {
         case centerLat = "center_lat"
         case centerLon = "center_lon"
         case frequencies
+        case remarks
+        case cruiseTable = "cruise_table"
         case outlineGeoJson = "outline_geojson"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.airspaceKey = try c.decode(String.self, forKey: .airspaceKey)
+        self.ident = try c.decode(String.self, forKey: .ident)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.classCode = try c.decode(String.self, forKey: .classCode)
+        self.localType = try c.decode(String.self, forKey: .localType)
+        self.lowerFt = try c.decode(Int.self, forKey: .lowerFt)
+        self.upperFt = try c.decode(Int.self, forKey: .upperFt)
+        self.lowerDatum = try c.decode(String.self, forKey: .lowerDatum)
+        self.upperDatum = try c.decode(String.self, forKey: .upperDatum)
+        self.altitudeSummary = try c.decode(String.self, forKey: .altitudeSummary)
+        self.agency = try c.decode(String.self, forKey: .agency)
+        self.hours = try c.decode(String.self, forKey: .hours)
+        self.isEnrouteBlanket = try c.decode(Bool.self, forKey: .isEnrouteBlanket)
+        self.centerLat = try c.decode(Double.self, forKey: .centerLat)
+        self.centerLon = try c.decode(Double.self, forKey: .centerLon)
+        self.frequencies = try c.decode([CommFrequencyItem].self, forKey: .frequencies)
+        self.remarks = try c.decodeIfPresent(String.self, forKey: .remarks) ?? ""
+        self.cruiseTable = try c.decodeIfPresent(AirspaceCruiseTable.self, forKey: .cruiseTable)
+        self.outlineGeoJson = try c.decode(String.self, forKey: .outlineGeoJson)
     }
 
     public init(
@@ -349,6 +405,8 @@ public struct InspectedAirspace: Identifiable, Hashable, Codable, Sendable {
         centerLat: Double,
         centerLon: Double,
         frequencies: [CommFrequencyItem],
+        remarks: String = "",
+        cruiseTable: AirspaceCruiseTable? = nil,
         outlineGeoJson: String
     ) {
         self.airspaceKey = airspaceKey
@@ -367,6 +425,8 @@ public struct InspectedAirspace: Identifiable, Hashable, Codable, Sendable {
         self.centerLat = centerLat
         self.centerLon = centerLon
         self.frequencies = frequencies
+        self.remarks = remarks
+        self.cruiseTable = cruiseTable
         self.outlineGeoJson = outlineGeoJson
     }
 

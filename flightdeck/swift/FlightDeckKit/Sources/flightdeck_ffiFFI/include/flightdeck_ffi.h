@@ -748,6 +748,7 @@ FlightDeckByteBuffer flightdeck_aircraft_parse_lookup_json(
     const char *tail_utf8,
     const char *body_utf8
 );
+FlightDeckByteBuffer flightdeck_fpl_vehicle_code_catalog_json(void);
 
 #ifdef __cplusplus
 }

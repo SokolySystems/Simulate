@@ -49,7 +49,8 @@ pub use traits::{
 };
 pub use vehicle::{
     Adsb1090Code, AdsbUatCode, AdsbVdl4Code, AircraftTypeDesignator, AvionicsEquipment, ComNavCode,
-    ComNavEquipment, Dinghies, EmergencyRadios, EquipmentToggle, Field18Defaults, LifeJackets,
-    SurveillanceEquipment, SurvivalAndAppearance, SurvivalEquipment, TransponderCode, UserVehicle,
-    VehicleId, VehicleIdentity, VehiclePerformance, WakeTurbulenceCategory,
+    ComNavEquipment, Dinghies, EmergencyRadios, EquipmentToggle, Field18Defaults, IcaoCodeCatalog,
+    IcaoCodeDoc, LifeJackets, SurveillanceEquipment, SurvivalAndAppearance, SurvivalEquipment,
+    TransponderCode, UserVehicle, VehicleId, VehicleIdentity, VehiclePerformance,
+    WakeTurbulenceCategory, vehicle_code_catalog,
 };

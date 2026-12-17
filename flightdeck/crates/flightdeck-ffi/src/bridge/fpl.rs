@@ -309,6 +309,12 @@ pub unsafe extern "C" fn flightdeck_fpl_plan_form_reduce_json(
     }
 }
 
+/// Returns the authoritative ICAO/FAA documentation catalog for aircraft editor codes.
+#[unsafe(no_mangle)]
+pub extern "C" fn flightdeck_fpl_vehicle_code_catalog_json() -> FlightDeckByteBuffer {
+    json_ok(&icao_fpl::vehicle_code_catalog())
+}
+
 /// Projects user [`FlightPlanRecord`] JSON array into a sorted [`FlightPlanListView`] (F-01..F-04).
 ///
 /// # Safety
@@ -362,5 +368,16 @@ mod tests {
         let list =
             take_json(unsafe { flightdeck_fpl_plan_list_view_json(empty.as_ptr(), 1_700_000_000) });
         assert_eq!(list["items"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn vehicle_code_catalog_exposes_all_code_groups() {
+        let cat = take_json(flightdeck_fpl_vehicle_code_catalog_json());
+        assert_eq!(cat["wakeTurbulence"].as_array().unwrap().len(), 3);
+        assert_eq!(cat["comNav"].as_array().unwrap().len(), 37);
+        assert_eq!(cat["transponder"].as_array().unwrap().len(), 9);
+        assert_eq!(cat["adsb1090"].as_array().unwrap().len(), 2);
+        assert_eq!(cat["adsbUat"].as_array().unwrap().len(), 2);
+        assert_eq!(cat["surveillanceNil"]["code"], "N");
     }
 }

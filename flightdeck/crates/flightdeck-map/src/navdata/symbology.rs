@@ -10,7 +10,7 @@ use airport::classify_airport_like;
 pub(crate) use airport::lookup_airport;
 use flightbag::{AirportDatabase, AirportRecord};
 pub(crate) use layout::is_legacy_vot_record;
-pub use layout::select_viewport_features;
+pub use layout::{select_viewport_features, select_viewport_features_with_filter};
 pub use planetary::planetary_sites;
 
 /// Monotonic MapLibre zoom thresholds at which paved airport symbols transition cleanly

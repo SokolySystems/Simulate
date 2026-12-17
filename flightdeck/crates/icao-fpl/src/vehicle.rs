@@ -1,5 +1,6 @@
 //! User-bound aircraft profile combining ICAO equipment, MEL state, Field 18 defaults, SAR, and performance.
 
+pub mod code_docs;
 pub mod equipment;
 pub mod sar;
 pub mod surveillance;
@@ -11,6 +12,8 @@ use crate::icao::{
     CruisingLevel, CruisingSpeed, DurationHm, Field18, FlightRules, normalize_alnum,
 };
 use crate::identity::UserId;
+
+pub use code_docs::{IcaoCodeCatalog, IcaoCodeDoc, vehicle_code_catalog};
 
 pub use equipment::{ComNavCode, ComNavEquipment, EquipmentToggle};
 pub use sar::{Dinghies, EmergencyRadios, LifeJackets, SurvivalAndAppearance, SurvivalEquipment};

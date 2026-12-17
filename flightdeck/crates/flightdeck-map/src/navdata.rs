@@ -33,11 +33,12 @@ pub use scale::{DisplayMetrics, MapSymbologyScale, compute_map_symbology_scale};
 use simwpt::{CATEGORY_BIT_ALL, NavPointKind, SimWptIndex};
 pub use sprites::{RenderedAeroSprite, render_aero_sprite_rgba};
 pub use style_preset::{
-    AirportSymbologyStyle, MapStyleOverrides, MapStylePresetId, ResolvedMapStyleConfig,
+    AirportSymbologyStyle, AirspaceSymbologyStyle, MapStyleOverrides, MapStylePresetId,
+    NavdataFilterStyle, ResolvedMapStyleConfig,
 };
 use symbology::{
     AeroChartStyle, ClassifiedNavFeature, classify_record, planetary_sites,
-    select_viewport_features,
+    select_viewport_features_with_filter,
 };
 
 use flightdeck_link::planet::PlanetaryReference;
@@ -57,6 +58,8 @@ pub struct AeroViewportQuery {
     pub opaque_paper_chart: bool,
     /// UTC evaluation timestamp in Unix seconds.
     pub now_utc_s: f64,
+    /// Optional resolved navdata filter overriding chart defaults.
+    pub navdata_filter: Option<NavdataFilterStyle>,
 }
 
 /// Stateful navigation-data store owned by `FlightDeckSession`, executing across the Rust FFI boundary.
@@ -144,11 +147,15 @@ impl NavdataStore {
         let (min_lat, min_lon, max_lat, max_lon) = query.bbox;
         let candidates = index.query_bbox(min_lat, min_lon, max_lat, max_lon, query.category_mask);
         let airport_db = flightbag_airports::builtin();
-        let kept = select_viewport_features(
+        let filter = query
+            .navdata_filter
+            .unwrap_or_else(|| NavdataFilterStyle::for_chart_style(query.chart_style));
+        let kept = select_viewport_features_with_filter(
             &candidates,
             query.zoom,
             query.opaque_paper_chart,
             query.chart_style,
+            &filter,
             airport_db,
         );
         build_aero_points_geojson(&kept, Some(cycle), Some(airport_db))

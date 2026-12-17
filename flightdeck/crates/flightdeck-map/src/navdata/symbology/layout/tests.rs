@@ -230,3 +230,102 @@ fn colocated_vors_within_paved_airport_radius_are_flagged_white_dot() {
     assert!(jfk_vor.colocated_vor);
     assert!(!dpk_vor.colocated_vor);
 }
+
+fn ifr_test_rec(
+    ident: &str,
+    kind: NavPointKind,
+    flags: u32,
+    aux1: u16,
+    lat_deg: f64,
+    lon_deg: f64,
+) -> NavPointRecord {
+    NavPointRecord {
+        ident: ident.to_owned(),
+        kind,
+        state: "PA".to_owned(),
+        name: ident.to_owned(),
+        lat_deg,
+        lon_deg,
+        flags,
+        aux0: 0xFFFF,
+        aux1,
+    }
+}
+
+#[test]
+fn ifr_high_and_ifr_low_filters_enforce_iac_airport_and_vfr_waypoint_rules() {
+    use crate::navdata::simwpt::{FLAG_APT_HARD_SURFACE, FLAG_APT_PRIVATE, FLAG_APT_TOWERED};
+
+    let db = flightbag_airports::builtin();
+    let long_paved = ifr_test_rec(
+        "ZLNG",
+        NavPointKind::Airport,
+        FLAG_APT_TOWERED | FLAG_APT_HARD_SURFACE,
+        55,
+        40.10,
+        -75.10,
+    );
+    let short_paved = ifr_test_rec(
+        "ZSHT",
+        NavPointKind::Airport,
+        FLAG_APT_HARD_SURFACE,
+        32,
+        40.20,
+        -75.20,
+    );
+    let long_turf = ifr_test_rec("ZTRF", NavPointKind::Airport, 0, 60, 40.30, -75.30);
+    let heli = ifr_test_rec(
+        "ZHEL",
+        NavPointKind::Heliport,
+        FLAG_APT_HARD_SURFACE,
+        1,
+        40.40,
+        -75.40,
+    );
+    let vfr_wp = ifr_test_rec("VPTST", NavPointKind::VfrWaypoint, 0, 0, 40.50, -75.50);
+    let priv_strip = ifr_test_rec(
+        "ZPRV",
+        NavPointKind::Airport,
+        FLAG_APT_PRIVATE,
+        25,
+        40.60,
+        -75.60,
+    );
+    let refs = vec![
+        &long_paved,
+        &short_paved,
+        &long_turf,
+        &heli,
+        &vfr_wp,
+        &priv_strip,
+    ];
+
+    let ifr_high = select_viewport_features(&refs, 10.5, true, AeroChartStyle::IfrHigh, db);
+    let high_idents: Vec<&str> = ifr_high.iter().map(|f| f.ident.as_str()).collect();
+    assert!(high_idents.contains(&"ZLNG"));
+    for hidden in ["ZSHT", "ZTRF", "ZHEL", "VPTST", "ZPRV"] {
+        assert!(
+            !high_idents.contains(&hidden),
+            "IFR High must hide {hidden}"
+        );
+    }
+
+    let ifr_low = select_viewport_features(&refs, 10.5, true, AeroChartStyle::IfrLow, db);
+    let low_idents: Vec<&str> = ifr_low.iter().map(|f| f.ident.as_str()).collect();
+    assert!(low_idents.contains(&"ZLNG") && low_idents.contains(&"ZSHT"));
+    for hidden in ["ZHEL", "VPTST", "ZPRV"] {
+        assert!(!low_idents.contains(&hidden), "IFR Low must hide {hidden}");
+    }
+
+    let mut custom_filter = NavdataFilterStyle::for_chart_style(AeroChartStyle::IfrHigh);
+    custom_filter.min_airport_runway_ft = 3_000;
+    let overridden = select_viewport_features_with_filter(
+        &refs,
+        10.5,
+        true,
+        AeroChartStyle::IfrHigh,
+        &custom_filter,
+        db,
+    );
+    assert!(overridden.iter().any(|f| f.ident == "ZSHT"));
+}

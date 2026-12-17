@@ -15,6 +15,11 @@ struct PadVehicleEditorSheet: View {
     @State private var isLookingUp: Bool = false
     @State private var lookupError: String?
     @State private var appliedRegistryTail: String?
+    @State private var referenceSection: PadIcaoReferenceSection?
+    @State private var showExtendedComNav: Bool = false
+    @State private var inspectedCodeDoc: IcaoCodeDoc?
+
+    private let catalog = FplBridge.cachedVehicleCodeCatalog
 
     var body: some View {
         NavigationStack {
@@ -67,9 +72,11 @@ struct PadVehicleEditorSheet: View {
                 }
 
                 if let vm {
-                    Section("Airframe Identity (Items 7, 9, CODE/)") {
-                        TextField("Tail Registration (e.g. N172SP)", text: textBinding({ vm.vehicle.identity.registration }) { .setRegistration($0) })
+                    Section {
+                        TextField("Tail Registration (e.g. N172SP, D-EABC, 30+45)", text: textBinding({ vm.vehicle.identity.registration }) { .setRegistration($0) })
                             .textInputAutocapitalization(.characters)
+                            .keyboardType(.asciiCapable)
+                            .autocorrectionDisabled(true)
 
                         registryLookupBar(vm: vm)
 
@@ -103,6 +110,8 @@ struct PadVehicleEditorSheet: View {
                             }
                         ))
                         .textInputAutocapitalization(.characters)
+                        .keyboardType(.asciiCapable)
+                        .autocorrectionDisabled(true)
 
                         if vm.requiresTypDescription {
                             TextField("TYP/ Non-standard Aircraft Description", text: Binding(
@@ -113,55 +122,82 @@ struct PadVehicleEditorSheet: View {
                             ))
                         }
 
-                        Picker("Wake Turbulence (Item 9)", selection: Binding(
-                            get: { vm.vehicle.identity.wakeTurbulence },
-                            set: { dispatch(.setWakeTurbulence($0)) }
-                        )) {
-                            ForEach(WakeTurbulenceCategory.allCases, id: \.self) { w in
-                                Text(w.rawValue).tag(w)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Picker("Wake Turbulence (Item 9)", selection: Binding(
+                                get: { vm.vehicle.identity.wakeTurbulence },
+                                set: { dispatch(.setWakeTurbulence($0)) }
+                            )) {
+                                ForEach(WakeTurbulenceCategory.allCases, id: \.self) { w in
+                                    Text(wakeOptionLabel(w)).tag(w)
+                                }
+                            }
+                            if let wakeDoc = catalog.wakeDoc(for: vm.vehicle.identity.wakeTurbulence) {
+                                Text(wakeDoc.detail)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
                         }
                         TextField("Callsign (Optional — auto-sets REG/)", text: textBinding({ vm.vehicle.identity.defaultCallsign ?? "" }) { .setDefaultCallsign($0) })
                             .textInputAutocapitalization(.characters)
+                            .keyboardType(.asciiCapable)
+                            .autocorrectionDisabled(true)
                         TextField("ICAO 24-bit Hex (CODE/)", text: textBinding({ vm.vehicle.identity.icao24Hex ?? "" }) { .setIcao24Hex($0) })
                             .textInputAutocapitalization(.characters)
+                            .keyboardType(.asciiCapable)
+                            .autocorrectionDisabled(true)
                         TextField("Display Name (Optional)", text: textBinding({ vm.vehicle.displayName }) { .setDisplayName($0) })
+                    } header: {
+                        sectionHeader("Airframe Identity (Items 7, 9, CODE/)", section: .general)
+                    } footer: {
+                        Text("Item 7 files Tail Registration unless Callsign overrides it (auto-adding REG/). Item 9 uses ICAO Doc 8643 type + wake category (L/M/H), or ZZZZ with Field 18 TYP/.")
                     }
 
-                    Section("Field 10a Com/Nav & MEL (\(vm.encoded10aPreview))") {
-                        ForEach([ComNavCode.S, .G, .D, .O, .L, .B, .R, .Z, .Y, .W, .H, .I, .N], id: \.self) { code in
-                            let entry = vm.vehicle.avionics.comNav.entries.first { $0.code == code }
-                            HStack {
-                                Text(code.rawValue)
-                                    .font(.body.monospaced().bold())
-                                Spacer()
-                                Toggle("Installed", isOn: Binding(
-                                    get: { entry != nil },
-                                    set: { on in dispatch(.setComNavCode(code: code, installed: on, serviceable: entry?.serviceable ?? true)) }
-                                ))
-                                .labelsHidden()
-                                if let entry {
-                                    Toggle(entry.serviceable ? "OK" : "INOP", isOn: Binding(
-                                        get: { entry.serviceable },
-                                        set: { srv in dispatch(.setComNavCode(code: code, installed: true, serviceable: srv)) }
-                                    ))
-                                    .toggleStyle(.button)
-                                    .tint(entry.serviceable ? .green : .orange)
-                                }
+                    Section {
+                        let primaryDocs = primaryComNavDocs(vm: vm)
+                        let extendedDocs = extendedComNavDocs(vm: vm)
+                        ForEach(primaryDocs) { doc in
+                            if let code = ComNavCode(rawValue: doc.code) {
+                                comNavRow(doc: doc, code: code, vm: vm)
                             }
                         }
+                        if !extendedDocs.isEmpty {
+                            DisclosureGroup("More Field 10a Codes (\(extendedDocs.count))", isExpanded: $showExtendedComNav) {
+                                ForEach(extendedDocs) { doc in
+                                    if let code = ComNavCode(rawValue: doc.code) {
+                                        comNavRow(doc: doc, code: code, vm: vm)
+                                    }
+                                }
+                            }
+                            .font(.subheadline)
+                        }
+                    } header: {
+                        sectionHeader("Field 10a Com/Nav & MEL (\(vm.encoded10aPreview))", section: .comNav)
+                    } footer: {
+                        Text("Tap a code for full ICAO Doc 4444 / FAA AIM details. Toggle OK / INOP for MEL: inoperative units are omitted from filed plans without changing your saved airframe. N (NIL) is mutually exclusive.")
                     }
 
-                    Section("Field 10b Surveillance & MEL (\(vm.encoded10bPreview))") {
-                        Picker("Transponder", selection: Binding(
-                            get: { vm.vehicle.avionics.surveillance.transponder?.code },
-                            set: { code in
-                                dispatch(.setTransponder(code.map { EquipmentToggle(code: $0, serviceable: true) }))
+                    Section {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Picker("Transponder", selection: Binding(
+                                get: { vm.vehicle.avionics.surveillance.transponder?.code },
+                                set: { code in
+                                    dispatch(.setTransponder(code.map { EquipmentToggle(code: $0, serviceable: true) }))
+                                }
+                            )) {
+                                Text("None (N — \(catalog.surveillanceNil.title))").tag(TransponderCode?.none)
+                                ForEach(orderedTransponders(), id: \.self) { c in
+                                    Text(transponderOptionLabel(c)).tag(TransponderCode?.some(c))
+                                }
                             }
-                        )) {
-                            Text("None").tag(TransponderCode?.none)
-                            ForEach(TransponderCode.allCases, id: \.self) { c in
-                                Text(c.rawValue).tag(TransponderCode?.some(c))
+                            if let xpdr = vm.vehicle.avionics.surveillance.transponder,
+                               let xpdrDoc = catalog.transponderDoc(for: xpdr.code) {
+                                Text(xpdrDoc.detail)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else if !catalog.surveillanceNil.detail.isEmpty {
+                                Text(catalog.surveillanceNil.detail)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
                         }
                         if let xpdr = vm.vehicle.avionics.surveillance.transponder {
@@ -170,33 +206,64 @@ struct PadVehicleEditorSheet: View {
                                 set: { srv in dispatch(.setTransponder(EquipmentToggle(code: xpdr.code, serviceable: srv))) }
                             ))
                         }
-                        Picker("1090ES ADS-B", selection: Binding(
-                            get: { vm.vehicle.avionics.surveillance.adsb1090?.code },
-                            set: { code in
-                                dispatch(.setAdsb1090(code.map { EquipmentToggle(code: $0, serviceable: true) }))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Picker("1090ES ADS-B", selection: Binding(
+                                get: { vm.vehicle.avionics.surveillance.adsb1090?.code },
+                                set: { code in
+                                    dispatch(.setAdsb1090(code.map { EquipmentToggle(code: $0, serviceable: true) }))
+                                }
+                            )) {
+                                Text("None").tag(Adsb1090Code?.none)
+                                ForEach(Adsb1090Code.allCases, id: \.self) { c in
+                                    Text(adsb1090OptionLabel(c)).tag(Adsb1090Code?.some(c))
+                                }
                             }
-                        )) {
-                            Text("None").tag(Adsb1090Code?.none)
-                            ForEach(Adsb1090Code.allCases, id: \.self) { c in
-                                Text(c.rawValue).tag(Adsb1090Code?.some(c))
-                            }
-                        }
-                        Picker("UAT ADS-B", selection: Binding(
-                            get: { vm.vehicle.avionics.surveillance.adsbUat?.code },
-                            set: { code in
-                                dispatch(.setAdsbUat(code.map { EquipmentToggle(code: $0, serviceable: true) }))
-                            }
-                        )) {
-                            Text("None").tag(AdsbUatCode?.none)
-                            ForEach(AdsbUatCode.allCases, id: \.self) { c in
-                                Text(c.rawValue).tag(AdsbUatCode?.some(c))
+                            if let b = vm.vehicle.avionics.surveillance.adsb1090,
+                               let doc = catalog.adsb1090Doc(for: b.code) {
+                                Text(doc.detail)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
                         }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Picker("UAT ADS-B", selection: Binding(
+                                get: { vm.vehicle.avionics.surveillance.adsbUat?.code },
+                                set: { code in
+                                    dispatch(.setAdsbUat(code.map { EquipmentToggle(code: $0, serviceable: true) }))
+                                }
+                            )) {
+                                Text("None").tag(AdsbUatCode?.none)
+                                ForEach(AdsbUatCode.allCases, id: \.self) { c in
+                                    Text(adsbUatOptionLabel(c)).tag(AdsbUatCode?.some(c))
+                                }
+                            }
+                            if let u = vm.vehicle.avionics.surveillance.adsbUat,
+                               let doc = catalog.adsbUatDoc(for: u.code) {
+                                Text(doc.detail)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } header: {
+                        sectionHeader("Field 10b Surveillance & MEL (\(vm.encoded10bPreview))", section: .surveillance)
+                    } footer: {
+                        Text("Encoded in canonical order: Transponder + ADS-B + ADS-C, or N when none are serviceable. Filing ADS-B or ADS-C requires a transponder letter (FAA AIM TBL 5-1-5).")
                     }
 
-                    Section("Appearance & Survival Equipment (Item 19 / H-04)") {
-                        TextField("Aircraft Color & Markings (Required, e.g. WHITE:BLUE)", text: textBinding({ vm.vehicle.sar.colorAndMarkings }) { .setColorAndMarkings($0) })
-                            .textInputAutocapitalization(.characters)
+                    Section {
+                        TextField(
+                            "Aircraft Color & Markings (Required, e.g. WHITE:BLUE)",
+                            text: Binding(
+                                get: { vm.vehicle.sar.colorAndMarkings },
+                                set: { raw in
+                                    let sanitized = Self.sanitizeAppearanceInput(raw)
+                                    dispatch(.setColorAndMarkings(sanitized))
+                                }
+                            )
+                        )
+                        .textInputAutocapitalization(.characters)
+                        .keyboardType(.asciiCapable)
+                        .autocorrectionDisabled(true)
                         Toggle("ELT / ELBA Emergency Beacon", isOn: Binding(
                             get: { vm.vehicle.sar.emergencyRadios.elba },
                             set: { v in
@@ -204,6 +271,10 @@ struct PadVehicleEditorSheet: View {
                                 dispatch(.setEmergencyRadios(vhf: r.vhf, uhf: r.uhf, elba: v))
                             }
                         ))
+                    } header: {
+                        Text("Appearance & Survival Equipment (Item 19 / H-04)")
+                    } footer: {
+                        Text("A/ exterior color & markings (separate colors with ':', e.g. WHITE:BLUE). ELBA enables R/E in Item 19 when a 406/121.5 MHz beacon is carried.")
                     }
 
                     if !vm.issues.isEmpty {
@@ -229,6 +300,13 @@ struct PadVehicleEditorSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        referenceSection = .comNav
+                    } label: {
+                        Label("ICAO Guide", systemImage: "info.circle")
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         guard let v = vm?.vehicle else { return }
@@ -241,6 +319,21 @@ struct PadVehicleEditorSheet: View {
                     }
                     .disabled(vm?.canSave != true)
                 }
+            }
+            .sheet(item: $referenceSection) { section in
+                PadIcaoCodeReferenceSheet(catalog: catalog, section: section)
+            }
+            .alert(
+                inspectedCodeDoc.map { "\($0.code) — \($0.title)" } ?? "",
+                isPresented: Binding(
+                    get: { inspectedCodeDoc != nil },
+                    set: { if !$0 { inspectedCodeDoc = nil } }
+                ),
+                presenting: inspectedCodeDoc
+            ) { _ in
+                Button("OK", role: .cancel) { inspectedCodeDoc = nil }
+            } message: { doc in
+                Text("\(doc.detail)\n\n\(doc.reference)")
             }
             .onAppear {
                 let target = initialVehicle ?? controller.selectedUserVehicle
@@ -419,8 +512,142 @@ struct PadVehicleEditorSheet: View {
         lookupRecord = nil
     }
 
+    private func sectionHeader(_ title: String, section: PadIcaoReferenceSection) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Button {
+                referenceSection = section
+            } label: {
+                Image(systemName: "info.circle")
+                    .font(.caption)
+                    .textCase(nil)
+            }
+            .accessibilityLabel("Explain \(title)")
+        }
+    }
+
+    @ViewBuilder
+    private func comNavRow(doc: IcaoCodeDoc, code: ComNavCode, vm: VehicleEditorState) -> some View {
+        let entry = vm.vehicle.avionics.comNav.entries.first { $0.code == code }
+        HStack(alignment: .center, spacing: 10) {
+            Button {
+                inspectedCodeDoc = doc
+            } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    Text(doc.code)
+                        .font(.subheadline.monospaced().bold())
+                        .frame(minWidth: 28)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(
+                            entry != nil ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 6)
+                        )
+                        .foregroundStyle(entry != nil ? Color.accentColor : Color.primary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(doc.title)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                        if !doc.detail.isEmpty {
+                            Text(doc.detail)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Spacer(minLength: 6)
+            Toggle("Installed", isOn: Binding(
+                get: { entry != nil },
+                set: { on in dispatch(.setComNavCode(code: code, installed: on, serviceable: entry?.serviceable ?? true)) }
+            ))
+            .labelsHidden()
+            if let entry {
+                Toggle(entry.serviceable ? "OK" : "INOP", isOn: Binding(
+                    get: { entry.serviceable },
+                    set: { srv in dispatch(.setComNavCode(code: code, installed: true, serviceable: srv)) }
+                ))
+                .toggleStyle(.button)
+                .tint(entry.serviceable ? .green : .orange)
+            }
+        }
+    }
+
+    private func primaryComNavDocs(vm: VehicleEditorState) -> [IcaoCodeDoc] {
+        let installed = Set(vm.vehicle.avionics.comNav.entries.map(\.code))
+        if catalog.comNav.isEmpty {
+            return [ComNavCode.S, .G, .D, .O, .L, .B, .R, .Z, .Y, .W, .H, .I, .N].map {
+                IcaoCodeDoc(code: $0.rawValue, title: $0.rawValue, detail: "", reference: "", common: true)
+            }
+        }
+        return catalog.comNav.filter { doc in
+            doc.common || (ComNavCode(rawValue: doc.code).map { installed.contains($0) } ?? false)
+        }
+    }
+
+    private func extendedComNavDocs(vm: VehicleEditorState) -> [IcaoCodeDoc] {
+        let installed = Set(vm.vehicle.avionics.comNav.entries.map(\.code))
+        return catalog.comNav.filter { doc in
+            !doc.common && !(ComNavCode(rawValue: doc.code).map { installed.contains($0) } ?? false)
+        }
+    }
+
+    private func wakeOptionLabel(_ w: WakeTurbulenceCategory) -> String {
+        if let doc = catalog.wakeDoc(for: w) {
+            return "\(w.rawValue) — \(doc.title)"
+        }
+        return w.rawValue
+    }
+
+    private func orderedTransponders() -> [TransponderCode] {
+        let fromCatalog = catalog.transponder.compactMap { TransponderCode(rawValue: $0.code) }
+        return fromCatalog.isEmpty ? TransponderCode.allCases : fromCatalog
+    }
+
+    private func transponderOptionLabel(_ c: TransponderCode) -> String {
+        if let doc = catalog.transponderDoc(for: c) {
+            return "\(c.rawValue) — \(doc.title)"
+        }
+        return c.rawValue
+    }
+
+    private func adsb1090OptionLabel(_ c: Adsb1090Code) -> String {
+        if let doc = catalog.adsb1090Doc(for: c) {
+            return "\(c.rawValue) — \(doc.title)"
+        }
+        return c.rawValue
+    }
+
+    private func adsbUatOptionLabel(_ c: AdsbUatCode) -> String {
+        if let doc = catalog.adsbUatDoc(for: c) {
+            return "\(c.rawValue) — \(doc.title)"
+        }
+        return c.rawValue
+    }
+
     private func textBinding(_ get: @escaping () -> String, _ action: @escaping (String) -> VehicleEditorAction) -> Binding<String> {
         Binding(get: get, set: { dispatch(action($0)) })
+    }
+
+    private static func sanitizeAppearanceInput(_ raw: String) -> String {
+        var out = ""
+        out.reserveCapacity(min(raw.count, 40))
+        for ch in raw.replacingOccurrences(of: "：", with: ":") {
+            for scalar in String(ch).uppercased().unicodeScalars {
+                let v = scalar.value
+                let isUpperAscii = (v >= 65 && v <= 90)
+                let isDigit = (v >= 48 && v <= 57)
+                if isUpperAscii || isDigit || v == 32 || v == 58 {
+                    out.unicodeScalars.append(scalar)
+                }
+            }
+            if out.count >= 40 { break }
+        }
+        return out
     }
 
     private func dispatch(_ action: VehicleEditorAction) {

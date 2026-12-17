@@ -177,6 +177,41 @@ pub fn normalize_alnum(raw: &str, max_len: usize) -> String {
         .collect()
 }
 
+/// Normalizes a display tail registration preserving `-` and `+` (e.g. `D-EABC`, `30+45`).
+#[must_use]
+pub fn normalize_registration_display(raw: &str, max_len: usize) -> String {
+    raw.trim()
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '+')
+        .map(|ch| ch.to_ascii_uppercase())
+        .take(max_len)
+        .collect()
+}
+
+/// Sanitizes ICAO Item 19 `A/` exterior color & markings to uppercase ASCII alnum, `:`, and single spaces.
+#[must_use]
+pub fn normalize_color_and_markings(raw: &str, max_len: usize) -> String {
+    let mut out = String::with_capacity(raw.len().min(max_len));
+    let mut prev_space = false;
+    for ch in raw.chars() {
+        let mapped = if ch == '：' { ':' } else { ch };
+        if mapped.is_ascii_alphanumeric() || mapped == ':' {
+            out.push(mapped.to_ascii_uppercase());
+            prev_space = false;
+        } else if mapped.is_whitespace() && !out.is_empty() && !prev_space {
+            out.push(' ');
+            prev_space = true;
+        }
+        if out.len() >= max_len {
+            break;
+        }
+    }
+    while out.ends_with(' ') {
+        out.pop();
+    }
+    out
+}
+
 /// Helper validating Item 9 aircraft count, type, and wake turbulence category.
 #[must_use]
 pub fn validate_item9(

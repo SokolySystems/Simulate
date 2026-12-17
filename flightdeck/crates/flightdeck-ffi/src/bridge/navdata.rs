@@ -383,7 +383,11 @@ pub unsafe extern "C" fn flightdeck_session_airspaces_at_point_json(
     let Some(sess) = (unsafe { session.as_ref() }) else {
         return FlightDeckByteBuffer::empty();
     };
-    FlightDeckByteBuffer::from_vec(sess.airspaces_at_point_json(lat_deg, lon_deg).into_bytes())
+    let bytes = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        sess.airspaces_at_point_json(lat_deg, lon_deg).into_bytes()
+    }))
+    .unwrap_or_else(|_| b"[]".to_vec());
+    FlightDeckByteBuffer::from_vec(bytes)
 }
 
 /// Searches offline `airspace.pmtiles` volumes by identifier or name (`"[]"` when closed).
@@ -406,8 +410,12 @@ pub unsafe extern "C" fn flightdeck_session_search_airspaces_json(
     };
     let query = unsafe { read_utf8_arg(query_utf8, query_len) };
     let near = has_near.then_some((near_lat_deg, near_lon_deg));
-    let json = sess.search_airspaces_json(&query, near, usize::try_from(limit).unwrap_or(16));
-    FlightDeckByteBuffer::from_vec(json.into_bytes())
+    let bytes = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        sess.search_airspaces_json(&query, near, usize::try_from(limit).unwrap_or(16))
+            .into_bytes()
+    }))
+    .unwrap_or_else(|_| b"[]".to_vec());
+    FlightDeckByteBuffer::from_vec(bytes)
 }
 
 /// Computes the cross-screen adaptive symbology hierarchy profile for the given viewport metrics.

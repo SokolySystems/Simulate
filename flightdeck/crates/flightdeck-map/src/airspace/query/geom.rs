@@ -10,7 +10,7 @@ use world_core::GeodeticPosition;
 
 use super::super::pmtiles_wire::{pm_err, read_varint};
 
-pub(super) const METRES_PER_NM: f64 = 1_852.0;
+pub(in crate::airspace) const METRES_PER_NM: f64 = 1_852.0;
 const EARTH_RADIUS_M: f64 = 6_371_000.0;
 
 #[derive(Clone, Copy, Debug)]
@@ -134,7 +134,11 @@ pub(super) fn zxy_to_tile_id(zoom: u8, mut x: u32, mut y: u32) -> u64 {
     base.saturating_add(d)
 }
 
-pub(super) fn point_in_polygons(polys: &[AirspacePolygon], lat_deg: f64, lon_deg: f64) -> bool {
+pub(in crate::airspace) fn point_in_polygons(
+    polys: &[AirspacePolygon],
+    lat_deg: f64,
+    lon_deg: f64,
+) -> bool {
     polys.iter().any(|poly| {
         point_in_ring(&poly.exterior, lat_deg, lon_deg)
             && !poly
@@ -166,7 +170,7 @@ fn point_in_ring(ring: &[GeodeticPosition], lat: f64, lon: f64) -> bool {
     inside
 }
 
-pub(super) fn polygons_centroid(polys: &[AirspacePolygon]) -> Option<(f64, f64)> {
+pub(in crate::airspace) fn polygons_centroid(polys: &[AirspacePolygon]) -> Option<(f64, f64)> {
     let ring = &polys.first()?.exterior;
     if ring.is_empty() {
         return None;
@@ -177,9 +181,46 @@ pub(super) fn polygons_centroid(polys: &[AirspacePolygon]) -> Option<(f64, f64)>
     Some((lat, lon))
 }
 
-pub(super) fn polygons_to_geojson(polys: &[&AirspacePolygon]) -> String {
-    let mut out = String::from(
-        "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"MultiPolygon\",\"coordinates\":[",
+const METRES_PER_FOOT: f64 = 0.3048;
+const MAX_HIGHLIGHT_ALT_FT: i32 = 60_000;
+
+pub(in crate::airspace) struct OutlineGeoJsonProps<'a> {
+    pub(in crate::airspace) class_code: &'a str,
+    pub(in crate::airspace) lower_ft: i32,
+    pub(in crate::airspace) upper_ft: i32,
+    pub(in crate::airspace) lower_datum: AltitudeDatum,
+    pub(in crate::airspace) upper_datum: AltitudeDatum,
+}
+
+pub(in crate::airspace) fn polygons_to_outline_geojson(
+    polys: &[&AirspacePolygon],
+    props: OutlineGeoJsonProps<'_>,
+) -> String {
+    let escaped_cls = props.class_code.replace('\\', "\\\\").replace('"', "\\\"");
+    let low_ft = props.lower_ft.clamp(0, MAX_HIGHLIGHT_ALT_FT);
+    let high_ft = props.upper_ft.clamp(low_ft, MAX_HIGHLIGHT_ALT_FT);
+    let lower_m = if low_ft == 0 {
+        0.0
+    } else {
+        f64::from(low_ft) * METRES_PER_FOOT
+    };
+    let upper_m = f64::from(high_ft) * METRES_PER_FOOT;
+    let lower_datum = if matches!(
+        props.lower_datum,
+        AltitudeDatum::Surface | AltitudeDatum::Agl
+    ) {
+        "agl"
+    } else {
+        "msl"
+    };
+    let upper_datum = if matches!(props.upper_datum, AltitudeDatum::Agl) {
+        "agl"
+    } else {
+        "msl"
+    };
+    let has_floor_rim = low_ft > 0;
+    let mut out = format!(
+        "{{\"type\":\"FeatureCollection\",\"features\":[{{\"type\":\"Feature\",\"properties\":{{\"class_code\":\"{escaped_cls}\",\"lower_m\":{lower_m:.2},\"upper_m\":{upper_m:.2},\"lower_datum\":\"{lower_datum}\",\"upper_datum\":\"{upper_datum}\",\"has_floor_rim\":{has_floor_rim}}},\"geometry\":{{\"type\":\"MultiPolygon\",\"coordinates\":["
     );
     for (pi, poly) in polys.iter().enumerate() {
         if pi > 0 {
@@ -210,14 +251,14 @@ fn append_ring_json(out: &mut String, ring: &[GeodeticPosition]) {
             || (first.longitude_deg - last.longitude_deg).abs() > 1e-6)
     {
         out.push_str(&format!(
-            "[{:.5},{:.5}]",
+            ",[{:.5},{:.5}]",
             first.longitude_deg, first.latitude_deg
         ));
     }
     out.push(']');
 }
 
-pub(super) const fn datum_tag(datum: AltitudeDatum) -> &'static str {
+pub(in crate::airspace) const fn datum_tag(datum: AltitudeDatum) -> &'static str {
     match datum {
         AltitudeDatum::Surface => "sfc",
         AltitudeDatum::Agl => "agl",
@@ -227,38 +268,66 @@ pub(super) const fn datum_tag(datum: AltitudeDatum) -> &'static str {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn format_alt_summary(
     lo: i32,
     lo_d: AltitudeDatum,
     hi: i32,
     hi_d: AltitudeDatum,
 ) -> String {
-    let lo_s = if lo == 0 && matches!(lo_d, AltitudeDatum::Surface | AltitudeDatum::Agl) {
+    format_alt_summary_exclusive(lo, lo_d, false, hi, hi_d, false)
+}
+
+pub(in crate::airspace) fn format_alt_summary_exclusive(
+    lo: i32,
+    lo_d: AltitudeDatum,
+    lo_excl: bool,
+    hi: i32,
+    hi_d: AltitudeDatum,
+    hi_excl: bool,
+) -> String {
+    let lo_eff = if lo_excl
+        && lo > 0
+        && !matches!(lo_d, AltitudeDatum::Surface | AltitudeDatum::FlightLevel)
+    {
+        lo.saturating_add(1)
+    } else {
+        lo
+    };
+    let hi_eff = if hi_excl
+        && hi > 0
+        && !matches!(hi_d, AltitudeDatum::Unlimited | AltitudeDatum::FlightLevel)
+    {
+        hi.saturating_sub(1)
+    } else {
+        hi
+    };
+    let lo_s = if lo_eff == 0 && matches!(lo_d, AltitudeDatum::Surface | AltitudeDatum::Agl) {
         "SFC".to_owned()
     } else if matches!(lo_d, AltitudeDatum::FlightLevel) {
-        format!("FL{}", lo / 100)
+        format!("FL{}", lo_eff / 100)
     } else {
         format!(
             "{}' {}",
-            format_commas(lo),
+            format_commas(lo_eff),
             datum_tag(lo_d).to_ascii_uppercase()
         )
     };
     let hi_s = if matches!(hi_d, AltitudeDatum::Unlimited) {
         "UNL".to_owned()
-    } else if matches!(hi_d, AltitudeDatum::FlightLevel) || hi >= 18_000 {
-        format!("FL{}", hi / 100)
+    } else if matches!(hi_d, AltitudeDatum::FlightLevel) || hi_eff >= 18_000 {
+        format!("FL{}", hi_eff / 100)
     } else {
         format!(
             "{}' {}",
-            format_commas(hi),
+            format_commas(hi_eff),
             datum_tag(hi_d).to_ascii_uppercase()
         )
     };
     format!("{lo_s} - {hi_s}")
 }
 
-fn format_commas(n: i32) -> String {
+pub(super) fn format_commas(n: i32) -> String {
     let abs = n.abs();
     let prefix = if n < 0 { "-" } else { "" };
     if abs >= 1_000 {
@@ -268,7 +337,12 @@ fn format_commas(n: i32) -> String {
     }
 }
 
-pub(super) fn great_circle_m(lat1_deg: f64, lon1_deg: f64, lat2_deg: f64, lon2_deg: f64) -> f64 {
+pub(in crate::airspace) fn great_circle_m(
+    lat1_deg: f64,
+    lon1_deg: f64,
+    lat2_deg: f64,
+    lon2_deg: f64,
+) -> f64 {
     let (lat1, lat2) = (lat1_deg.to_radians(), lat2_deg.to_radians());
     let dlat = lat2 - lat1;
     let dlon = (lon2_deg - lon1_deg).to_radians();

@@ -27,6 +27,8 @@ struct PadMapHoldOverlay: View {
     let viewportSize: CGSize
     let onDismiss: () -> Void
     let onInspectDetails: (NavigationPoint) -> Void
+    var selectedAirspaceId: String? = nil
+    var onSelectAirspace: (InspectedAirspace?) -> Void = { _ in }
     var onInspectAirspace: (InspectedAirspace) -> Void = { _ in }
     var onFocus3D: (Double, Double) -> Void = { _, _ in }
     let onBanner: (String) -> Void
@@ -64,13 +66,6 @@ struct PadMapHoldOverlay: View {
         )
 
         ZStack {
-            // Tap anywhere outside the popover card to dismiss cleanly without blocking map view.
-            Color.black.opacity(0.001)
-                .ignoresSafeArea()
-                .onTapGesture {
-                    onDismiss()
-                }
-
             // Crisp aviation crosshair reticle (`⊕`) anchored at the held screen point.
             heldLocationCrosshair
                 .position(selection.screenPoint)
@@ -477,13 +472,15 @@ struct PadMapHoldOverlay: View {
         let primary = selection.airspaces.filter { !$0.isEnrouteBlanket }
         let blankets = selection.airspaces.filter { $0.isEnrouteBlanket }
 
-        Text("AIRSPACE AT POINT")
-            .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-            .foregroundStyle(.secondary)
-            .padding(.top, 4)
+        if !primary.isEmpty {
+            Text("AIRSPACE AT POINT")
+                .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .padding(.top, 4)
 
-        ForEach(primary) { air in
-            airspaceRow(air)
+            ForEach(primary) { air in
+                airspaceRow(air)
+            }
         }
 
         if !blankets.isEmpty {
@@ -509,52 +506,96 @@ struct PadMapHoldOverlay: View {
         }
     }
 
-    private func airspaceRow(_ air: InspectedAirspace) -> some View {
-        Button {
-            onInspectAirspace(air)
-        } label: {
-            HStack(spacing: 8) {
-                Text(air.classCode)
-                    .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                    .frame(minWidth: 26)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 3)
-                    .background(PadFplPalette.plannedRoute.opacity(0.18), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .foregroundStyle(PadFplPalette.plannedRoute)
-
-                VStack(alignment: .leading, spacing: 1.5) {
-                    Text(air.name)
-                        .font(.system(size: 11.5, weight: .bold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    let agencyPart = air.agency.isEmpty ? air.altitudeSummary : "\(air.altitudeSummary) · \(air.agency)"
-                    Text(agencyPart)
-                        .font(.system(size: 9.5, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 4)
-
-                if let freqLabel = air.primaryFrequencyLabel {
-                    Text(freqLabel)
-                        .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2.5)
-                        .background(PadFplPalette.activeLeg.opacity(0.16), in: Capsule())
-                        .foregroundStyle(PadFplPalette.activeLeg)
-                }
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(PadFplPalette.surfaceWell, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(Rectangle())
+    private func airspaceClassTint(for classCode: String) -> Color {
+        switch classCode.uppercased() {
+        case "B": Color.blue
+        case "C": Color.purple
+        case "D": Color.cyan
+        case "E": Color.green
+        case "P", "R", "TFR", "ADIZ", "SFRA", "FRZ": Color.red
+        case "FIR": Color.teal
+        case "UIR": Color.indigo
+        case "MOA", "W", "A": Color.orange
+        default: PadFplPalette.plannedRoute
         }
-        .buttonStyle(.plain)
+    }
+
+    private func airspaceRow(_ air: InspectedAirspace) -> some View {
+        let isSelected = (selectedAirspaceId == air.id)
+        let tint = airspaceClassTint(for: air.classCode)
+        return HStack(spacing: 8) {
+            Button {
+                onSelectAirspace(isSelected ? nil : air)
+            } label: {
+                HStack(spacing: 8) {
+                    Text(air.classCode)
+                        .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                        .frame(minWidth: 26)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 3)
+                        .background(tint.opacity(isSelected ? 0.34 : 0.18), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .foregroundStyle(isSelected ? Color.white : tint)
+
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text(air.name)
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        let agencyPart = air.agency.isEmpty ? air.altitudeSummary : "\(air.altitudeSummary) · \(air.agency)"
+                        Text(agencyPart)
+                            .font(.system(size: 9.5, design: .monospaced))
+                            .foregroundStyle(isSelected ? Color.primary.opacity(0.88) : .secondary)
+                            .lineLimit(1)
+                        if let firstNote = air.remarks
+                            .split(separator: "\n")
+                            .map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+                            .first(where: { !$0.isEmpty })
+                        {
+                            Text(firstNote)
+                                .font(.system(size: 8.8))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if let freqLabel = air.primaryFrequencyLabel {
+                        Text(freqLabel)
+                            .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2.5)
+                            .background(PadFplPalette.activeLeg.opacity(0.16), in: Capsule())
+                            .foregroundStyle(PadFplPalette.activeLeg)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                onInspectAirspace(air)
+            } label: {
+                Text("Details")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(isSelected ? Color.white : tint)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(tint.opacity(isSelected ? 0.38 : 0.15), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(air.name) Details")
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(
+            (isSelected ? tint.opacity(0.28) : PadFplPalette.surfaceWell),
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(isSelected ? tint.opacity(0.92) : Color.clear, lineWidth: 1.2)
+        )
     }
 
     private func nearbyRow(_ cand: NearbyNavigationCandidate) -> some View {

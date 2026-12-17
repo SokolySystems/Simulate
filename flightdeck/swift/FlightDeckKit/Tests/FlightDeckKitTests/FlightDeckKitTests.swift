@@ -29,24 +29,30 @@ struct FlightDeckKitTests {
         pre28dValid56dUtc: Date,
         allExpiredUtc: Date
     )? {
-        guard let nasr = store.installedPacks.first(where: { $0.authority == .faaNasrWaypoints }),
-              let sec = store.installedPacks.first(where: { $0.authority == .faaVfrSectional }) else {
+        guard let nasr = store.installedPacks.first(where: { $0.authority == .faaNasrWaypoints }) else {
             return nil
         }
+        let sec = store.installedPacks.first(where: { $0.authority == .faaVfrSectional })
         let validMid = Date(
             timeIntervalSince1970: 0.5 * (nasr.effectiveFromUtc.timeIntervalSince1970 + nasr.effectiveUntilUtc.timeIntervalSince1970)
         )
         let pre28dValid56d: Date
-        if sec.effectiveFromUtc < nasr.effectiveFromUtc {
-            pre28dValid56d = Date(
-                timeIntervalSince1970: 0.5 * (sec.effectiveFromUtc.timeIntervalSince1970 + nasr.effectiveFromUtc.timeIntervalSince1970)
-            )
+        let allExpired: Date
+        if let sec {
+            if sec.effectiveFromUtc < nasr.effectiveFromUtc {
+                pre28dValid56d = Date(
+                    timeIntervalSince1970: 0.5 * (sec.effectiveFromUtc.timeIntervalSince1970 + nasr.effectiveFromUtc.timeIntervalSince1970)
+                )
+            } else {
+                pre28dValid56d = Date(
+                    timeIntervalSince1970: 0.5 * (nasr.effectiveUntilUtc.timeIntervalSince1970 + sec.effectiveUntilUtc.timeIntervalSince1970)
+                )
+            }
+            allExpired = max(nasr.effectiveUntilUtc, sec.effectiveUntilUtc).addingTimeInterval(86_400)
         } else {
-            pre28dValid56d = Date(
-                timeIntervalSince1970: 0.5 * (nasr.effectiveUntilUtc.timeIntervalSince1970 + sec.effectiveUntilUtc.timeIntervalSince1970)
-            )
+            pre28dValid56d = nasr.effectiveUntilUtc.addingTimeInterval(14 * 86_400)
+            allExpired = nasr.effectiveUntilUtc.addingTimeInterval(35 * 86_400)
         }
-        let allExpired = max(nasr.effectiveUntilUtc, sec.effectiveUntilUtc).addingTimeInterval(86_400)
         return (nasr.airacCode, validMid, pre28dValid56d, allExpired)
     }
 
@@ -340,10 +346,13 @@ struct FlightDeckKitTests {
         #expect(AeroDataAuthority.fromManifestSlug("faa_cifp") == .faaCifp)
         #expect(AeroDataAuthority.fromManifestSlug("faa_cifp_arinc424") == .faaCifp)
         #expect(AeroDataAuthority.faaCifp.expectedFileName == "cifp_procedures.bin")
-        #expect(store.validity(for: .faaVfrSectional).isValidForUse)
-        #expect(store.validity(for: .faaVfrTerminal).isValidForUse)
-        #expect(store.validity(for: .faaIfrLow).isValidForUse)
-        #expect(store.validity(for: .faaIfrHigh).isValidForUse)
+        let hasLegacyChartSeeds = store.installedPacks.contains { $0.authority == .faaVfrSectional }
+        if hasLegacyChartSeeds {
+            #expect(store.validity(for: .faaVfrSectional).isValidForUse)
+            #expect(store.validity(for: .faaVfrTerminal).isValidForUse)
+            #expect(store.validity(for: .faaIfrLow).isValidForUse)
+            #expect(store.validity(for: .faaIfrHigh).isValidForUse)
+        }
         #expect(controller.isEarthNavdataUsable)
         #expect(controller.isCifpUsable)
         #expect(!controller.searchNavigationPoints("KMEM").isEmpty)
@@ -379,10 +388,12 @@ struct FlightDeckKitTests {
         // Out-of-cycle NASR database identifiers are refused, whereas pure mathematical LAT/LON still parses.
         #expect(controller.searchNavigationPoints("KMEM").isEmpty)
         #expect(controller.searchNavigationPoints("40.58/-74.70").count == 1)
-        #expect(store.validity(for: .faaVfrSectional).isValidForUse)
-        #expect(store.validity(for: .faaVfrTerminal).isValidForUse)
-        #expect(store.validity(for: .faaIfrLow).isValidForUse)
-        #expect(store.validity(for: .faaIfrHigh).isValidForUse)
+        if hasLegacyChartSeeds {
+            #expect(store.validity(for: .faaVfrSectional).isValidForUse)
+            #expect(store.validity(for: .faaVfrTerminal).isValidForUse)
+            #expect(store.validity(for: .faaIfrLow).isValidForUse)
+            #expect(store.validity(for: .faaIfrHigh).isValidForUse)
+        }
 
         // 3. Past 28-day AIRAC & 56-day chart expiry: ALL packs are `.expiredInvalid` (`activePack == nil`).
         store.setReferenceUtcOverride(dates.allExpiredUtc)
@@ -402,10 +413,11 @@ struct FlightDeckKitTests {
 
         // 4. Offloading and restoring a pack at a valid date immediately suppresses and restores it.
         store.setReferenceUtcOverride(dates.validMidUtc)
-        store.removeOrOffloadPack(for: .faaVfrSectional)
-        #expect(store.validity(for: .faaVfrSectional) == .notDownloaded)
-        store.restoreBundledSeedIfPresent(for: .faaVfrSectional)
-        #expect(store.validity(for: .faaVfrSectional).isValidForUse)
+        let offloadAuthority: AeroDataAuthority = hasLegacyChartSeeds ? .faaVfrSectional : .faaNasrAirspace
+        store.removeOrOffloadPack(for: offloadAuthority)
+        #expect(store.validity(for: offloadAuthority) == .notDownloaded)
+        store.restoreBundledSeedIfPresent(for: offloadAuthority)
+        #expect(store.validity(for: offloadAuthority).isValidForUse)
     }
 
     @Test("FAA CIFP FBCIFP01 database decodes airways, SID/STAR/IAP legs, expands V3, and aligns arrival runway")
@@ -1391,21 +1403,23 @@ struct FlightDeckKitTests {
         let resolved = store.resolvedPackSet(at: dates.validMidUtc)
         #expect(resolved.airspace?.airacCode == dates.airacCode)
         #expect(resolved.waypoints?.airacCode == dates.airacCode)
+        #expect(resolved.airportSurface?.airacCode == dates.airacCode)
         #expect(resolved.cifpProcedures?.airacCode == dates.airacCode)
         #expect(resolved.dtppPlates?.airacCode == dates.airacCode)
-        #expect(resolved.vfrSectional != nil)
-        #expect(resolved.vfrTerminal != nil)
-        #expect(resolved.ifrLow != nil)
-        #expect(resolved.ifrHigh != nil)
+        if store.installedPacks.contains(where: { $0.authority == .faaVfrSectional }) {
+            #expect(resolved.vfrSectional != nil)
+            #expect(resolved.vfrTerminal != nil)
+            #expect(resolved.ifrLow != nil)
+            #expect(resolved.ifrHigh != nil)
+        }
     }
 
     @Test("Multi-airport CIFP procedures exist without synthesizing procedural plates when d-TPP PDFs are absent")
     @MainActor
     func testMultiAirportCifpProceduresWithoutProceduralPlateFallback() throws {
         let controller = FlightDeckController(body: .earthWgs84Egm96)
-        controller.dataPackStore.setReferenceUtcOverride(
-            AiracCycleGrid.parseIso8601Utc("2026-11-13T12:00:00Z")
-        )
+        let dates = try #require(Self.bundledCycleDates(in: controller.dataPackStore))
+        controller.dataPackStore.setReferenceUtcOverride(dates.validMidUtc)
         for airport in ["KLAX", "KDEN", "KORD"] {
             let procs = controller.availableCifpProcedures(forAirport: airport)
             #expect(!procs.isEmpty)
@@ -1421,22 +1435,30 @@ struct FlightDeckKitTests {
             .appendingPathComponent("pmtiles-reader-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         let store = AeroDataPackStore(storeDirectory: tmpDir)
-        let evalUtc = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-28T23:00:00Z"))
-        let secPack = try #require(store.resolvedPackSet(at: evalUtc).vfrSectional)
-        let reader = try #require(PmtilesArchiveReader(filePath: secPack.filePath))
+        let dates = try #require(Self.bundledCycleDates(in: store))
+        let resolved = store.resolvedPackSet(at: dates.validMidUtc)
+        if let secPack = resolved.vfrSectional {
+            let reader = try #require(PmtilesArchiveReader(filePath: secPack.filePath))
 
-        // EWR (40.6895, -74.1745) -> z12 (1204, 1541)
-        let ewrZ12 = try #require(reader.tileData(z: 12, x: 1204, y: 1541))
-        #expect(ewrZ12.count > 1_000)
+            // EWR (40.6895, -74.1745) -> z12 (1204, 1541)
+            let ewrZ12 = try #require(reader.tileData(z: 12, x: 1204, y: 1541))
+            #expect(ewrZ12.count > 1_000)
 
-        // KDEN (39.8561, -104.6737) -> z12 (857, 1554)
-        let kdenZ12 = try #require(reader.tileData(z: 12, x: 857, y: 1554))
-        #expect(kdenZ12.count > 1_000)
+            // KDEN (39.8561, -104.6737) -> z12 (857, 1554)
+            let kdenZ12 = try #require(reader.tileData(z: 12, x: 857, y: 1554))
+            #expect(kdenZ12.count > 1_000)
 
-        // Sierra / Mammoth (37.6240, -118.8378) -> z9 (86, 198) present, z12 (695, 1585) absent in bundled PMTiles
-        let sierraZ9 = try #require(reader.tileData(z: 9, x: 86, y: 198))
-        #expect(sierraZ9.count > 1_000)
-        #expect(reader.tileData(z: 12, x: 695, y: 1585) == nil)
+            // Sierra / Mammoth (37.6240, -118.8378) -> z9 (86, 198) present, z12 (695, 1585) absent in bundled PMTiles
+            let sierraZ9 = try #require(reader.tileData(z: 9, x: 86, y: 198))
+            #expect(sierraZ9.count > 1_000)
+            #expect(reader.tileData(z: 12, x: 695, y: 1585) == nil)
+        } else {
+            let airPack = try #require(resolved.airspace)
+            let reader = try #require(PmtilesArchiveReader(filePath: airPack.filePath))
+            let conusZ4 = try #require(reader.tileData(z: 4, x: 4, y: 6))
+            #expect(conusZ4.count > 1_000)
+            #expect(reader.tileData(z: 15, x: 0, y: 0) == nil)
+        }
     }
 
     @Test("AeroChartTileProxy serves Tier-1 PMTiles, Tier-2 disk cache, 503 offline, and 410 expired cycle")
@@ -1447,9 +1469,13 @@ struct FlightDeckKitTests {
         defer { try? FileManager.default.removeItem(at: tmpDir) }
 
         let store = AeroDataPackStore(storeDirectory: tmpDir.appendingPathComponent("store", isDirectory: true))
-        let evalUtc = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-28T23:00:00Z"))
-        let packs = store.resolvedPackSet(at: evalUtc)
-        let secPack = try #require(packs.vfrSectional)
+        let dates = try #require(Self.bundledCycleDates(in: store))
+        let evalUtc = dates.validMidUtc
+        let (packs, secPack, tier1Coord) = try Self.resolveOrSynthesizeSectionalPackSet(
+            basePacks: store.resolvedPackSet(at: evalUtc),
+            referenceDates: dates,
+            directory: tmpDir
+        )
 
         let cacheRoot = tmpDir.appendingPathComponent("tiles-cache", isDirectory: true)
         let proxy = AeroChartTileProxy(cacheRootDirectory: cacheRoot, enableUpstreamFetch: false)
@@ -1469,8 +1495,8 @@ struct FlightDeckKitTests {
         try FileManager.default.createDirectory(at: seededUrl.deletingLastPathComponent(), withIntermediateDirectories: true)
         try seededPng.write(to: seededUrl)
 
-        // 1. Tier 1 (.pmtiles): EWR z12 -> 200 OK
-        let ewrUrl = try #require(URL(string: "http://127.0.0.1:\(port)/tiles/\(AeroDataAuthority.faaVfrSectional.rawValue)/\(secPack.effectiveDate)/12/1204/1541"))
+        // 1. Tier 1 (.pmtiles): -> 200 OK
+        let ewrUrl = try #require(URL(string: "http://127.0.0.1:\(port)/tiles/\(AeroDataAuthority.faaVfrSectional.rawValue)/\(secPack.effectiveDate)/\(tier1Coord)"))
         let (ewrData, ewrResp) = try await URLSession.shared.data(from: ewrUrl)
         let ewrHttp = try #require(ewrResp as? HTTPURLResponse)
         #expect(ewrHttp.statusCode == 200)
@@ -1490,7 +1516,7 @@ struct FlightDeckKitTests {
         #expect(slcHttp.statusCode == 503)
 
         // 4. Mismatched / expired cycle effectiveDate -> 410 Gone
-        let expiredUrl = try #require(URL(string: "http://127.0.0.1:\(port)/tiles/\(AeroDataAuthority.faaVfrSectional.rawValue)/1999-01-01/12/1204/1541"))
+        let expiredUrl = try #require(URL(string: "http://127.0.0.1:\(port)/tiles/\(AeroDataAuthority.faaVfrSectional.rawValue)/1999-01-01/\(tier1Coord)"))
         let (_, expResp) = try await URLSession.shared.data(from: expiredUrl)
         let expHttp = try #require(expResp as? HTTPURLResponse)
         #expect(expHttp.statusCode == 410)
@@ -1500,7 +1526,7 @@ struct FlightDeckKitTests {
         let (_, validAtEvalResp) = try await URLSession.shared.data(from: ewrUrl)
         #expect((validAtEvalResp as? HTTPURLResponse)?.statusCode == 200)
 
-        let postExpiry = try #require(AiracCycleGrid.parseIso8601Utc("2026-12-25T12:00:00Z"))
+        let postExpiry = secPack.effectiveUntilUtc.addingTimeInterval(86_400)
         proxy.setReferenceUtcOverride(postExpiry)
         let (_, blockedAfterExpiryResp) = try await URLSession.shared.data(from: ewrUrl)
         #expect((blockedAfterExpiryResp as? HTTPURLResponse)?.statusCode == 410)
@@ -1513,7 +1539,7 @@ struct FlightDeckKitTests {
             proxy.tileTemplateUrl(for: .faaVfrSectional, effectiveDate: secPack.effectiveDate)
         )
         #expect(recycledTemplate == "http://127.0.0.1:\(newPort)/tiles/faa-vfr-sectional/\(secPack.effectiveDate)/{z}/{x}/{y}")
-        let recycledEwr = try #require(URL(string: "http://127.0.0.1:\(newPort)/tiles/\(AeroDataAuthority.faaVfrSectional.rawValue)/\(secPack.effectiveDate)/12/1204/1541"))
+        let recycledEwr = try #require(URL(string: "http://127.0.0.1:\(newPort)/tiles/\(AeroDataAuthority.faaVfrSectional.rawValue)/\(secPack.effectiveDate)/\(tier1Coord)"))
         let recycledSierra = try #require(URL(string: "http://127.0.0.1:\(newPort)/tiles/\(AeroDataAuthority.faaVfrSectional.rawValue)/\(secPack.effectiveDate)/12/695/1585"))
         try await withThrowingTaskGroup(of: Int.self) { group in
             for idx in 0..<16 {
@@ -1733,9 +1759,13 @@ struct FlightDeckKitTests {
             .appendingPathComponent("chart-proxy-keepalive-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         let store = AeroDataPackStore(storeDirectory: tmpDir.appendingPathComponent("store", isDirectory: true))
-        let evalUtc = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-28T23:00:00Z"))
-        let packs = store.resolvedPackSet(at: evalUtc)
-        let secPack = try #require(packs.vfrSectional)
+        let dates = try #require(Self.bundledCycleDates(in: store))
+        let evalUtc = dates.validMidUtc
+        let (packs, secPack, tier1Coord) = try Self.resolveOrSynthesizeSectionalPackSet(
+            basePacks: store.resolvedPackSet(at: evalUtc),
+            referenceDates: dates,
+            directory: tmpDir
+        )
 
         let cacheRoot = tmpDir.appendingPathComponent("ChartTileCache", isDirectory: true)
         let proxy = AeroChartTileProxy(cacheRootDirectory: cacheRoot, enableUpstreamFetch: true)
@@ -1753,7 +1783,7 @@ struct FlightDeckKitTests {
         #expect(elapsed < .seconds(6))
 
         // 3. Persistent HTTP/1.1 keep-alive over a SINGLE TCP socket + server-side LRU mem-cache hit.
-        let path1 = "/tiles/\(AeroDataAuthority.faaVfrSectional.rawValue)/\(secPack.effectiveDate)/12/1204/1541"
+        let path1 = "/tiles/\(AeroDataAuthority.faaVfrSectional.rawValue)/\(secPack.effectiveDate)/\(tier1Coord)"
         let (hdr1, body1) = try await Self.sendRawHttpOnSingleKeepAliveConnection(
             port: port,
             requests: [path1, path1]
@@ -1771,7 +1801,7 @@ struct FlightDeckKitTests {
         #expect(body1[0].count > 1_000)
 
         // 4. Advancing UTC past 09:01Z must immediately reject even mem-cached tiles with 410 Gone + no-store.
-        let postExpiry = try #require(AiracCycleGrid.parseIso8601Utc("2026-12-25T12:00:00Z"))
+        let postExpiry = secPack.effectiveUntilUtc.addingTimeInterval(86_400)
         proxy.setReferenceUtcOverride(postExpiry)
         let reqUrl = try #require(URL(string: "http://127.0.0.1:\(port)\(path1)"))
         let (_, expResp) = try await URLSession.shared.data(from: reqUrl)
@@ -1962,8 +1992,15 @@ struct FlightDeckKitTests {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    private static func makeMinimalValidPmtilesData(maxZoom: UInt8, saltByte: UInt8 = 0x00) -> Data {
-        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, saltByte])
+    private static func makeMinimalValidPmtilesData(
+        maxZoom: UInt8,
+        saltByte: UInt8 = 0x00,
+        extraPayloadBytes: Int = 0
+    ) -> Data {
+        var png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, saltByte])
+        if extraPayloadBytes > 0 {
+            png.append(Data(repeating: 0xAA, count: extraPayloadBytes))
+        }
         func appendVarint(_ v: UInt64, to buf: inout Data) {
             var x = v
             while true {
@@ -2001,6 +2038,41 @@ struct FlightDeckKitTests {
         out.append(rootDir)
         out.append(png)
         return out
+    }
+
+    private static func resolveOrSynthesizeSectionalPackSet(
+        basePacks: ResolvedAeroPackSet,
+        referenceDates: (airacCode: String, validMidUtc: Date, pre28dValid56dUtc: Date, allExpiredUtc: Date),
+        directory: URL
+    ) throws -> (packs: ResolvedAeroPackSet, secPack: InstalledAeroPack, tier1Coord: String) {
+        if let realSec = basePacks.vfrSectional {
+            return (basePacks, realSec, "12/1204/1541")
+        }
+        var template = try #require(basePacks.airspace ?? basePacks.waypoints)
+        let data = makeMinimalValidPmtilesData(maxZoom: 12, extraPayloadBytes: 1_200)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let pmtilesUrl = directory.appendingPathComponent("synthetic_vfr_sec.pmtiles")
+        try data.write(to: pmtilesUrl)
+        template.authority = .faaVfrSectional
+        template.filePath = pmtilesUrl.path
+        template.sizeBytes = Int64(data.count)
+        template.sha256Hex = sha256Hex(data)
+        template.minZoom = 0
+        template.maxZoom = 12
+        template.bounds = [-180.0, -85.0, 180.0, 85.0]
+        _ = referenceDates
+        let updated = ResolvedAeroPackSet(
+            airspace: basePacks.airspace,
+            waypoints: basePacks.waypoints,
+            airportSurface: basePacks.airportSurface,
+            cifpProcedures: basePacks.cifpProcedures,
+            dtppPlates: basePacks.dtppPlates,
+            vfrSectional: template,
+            vfrTerminal: basePacks.vfrTerminal,
+            ifrLow: basePacks.ifrLow,
+            ifrHigh: basePacks.ifrHigh
+        )
+        return (updated, template, "0/0/0")
     }
 
     private static func sendRawHttpOnSingleKeepAliveConnection(
@@ -2703,6 +2775,25 @@ struct FlightDeckKitTests {
         )
         #expect(briefingResolved.preset == "briefing")
         #expect(!briefingResolved.airport.showDetailArpCircle)
+        #expect(briefingResolved.airspace.showControlledAltitudeLabels)
+
+        let ifrHighResolved = FlightDeckAeroStyleLayers.resolveStyleConfig(preset: .ifrHigh)
+        #expect(ifrHighResolved.preset == "ifr_high")
+        #expect(!ifrHighResolved.airspace.showControlledAltitudeLabels)
+        #expect(ifrHighResolved.airspace.highAltitudeSuaOnly)
+        #expect(ifrHighResolved.navdata.minAirportRunwayFt == 5_000)
+        #expect(ifrHighResolved.navdata.hardSurfaceAirportsOnly)
+        #expect(!ifrHighResolved.navdata.showVfrWaypoints)
+
+        let ifrOverrideResolved = FlightDeckAeroStyleLayers.resolveStyleConfig(
+            preset: .ifrLow,
+            overrides: MapStyleOverridesModel(
+                showControlledAirspaceLabels: true,
+                minAirportRunwayFt: 3_000
+            )
+        )
+        #expect(ifrOverrideResolved.airspace.showControlledAltitudeLabels)
+        #expect(ifrOverrideResolved.navdata.minAirportRunwayFt == 3_000)
         let briefingSymbols = FlightDeckAeroStyleLayers.symbolLayers(
             sourceName: "aero_nav_points",
             onPaperChart: false,
@@ -2879,8 +2970,8 @@ struct FlightDeckKitTests {
         defer { try? FileManager.default.removeItem(at: tempStore) }
 
         let store = AeroDataPackStore(storeDirectory: tempStore)
-        let mid2611 = try #require(AiracCycleGrid.parseIso8601Utc("2026-11-13T12:00:00Z"))
-        store.setReferenceUtcOverride(mid2611)
+        let dates = try #require(Self.bundledCycleDates(in: store))
+        store.setReferenceUtcOverride(dates.validMidUtc)
 
         let controller = FlightDeckController(
             body: .earthWgs84Egm96,

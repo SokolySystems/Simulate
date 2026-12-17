@@ -5,6 +5,7 @@ use std::f64::consts::PI;
 
 use flightbag::{AerodromeTier, AirportDatabase, AirportRecord, VerticalDatum};
 
+use super::super::style_preset::NavdataFilterStyle;
 use super::{
     AeroChartStyle, ClassifiedNavFeature, RWY_CROSSOVER_ZOOMS, airport_runway_crossover_tier,
     classify_record, lookup_airport,
@@ -51,6 +52,27 @@ pub fn select_viewport_features(
     style: AeroChartStyle,
     airport_db: &AirportDatabase,
 ) -> Vec<ClassifiedNavFeature> {
+    let filter = NavdataFilterStyle::for_chart_style(style);
+    select_viewport_features_with_filter(
+        candidates,
+        zoom,
+        opaque_paper_chart,
+        style,
+        &filter,
+        airport_db,
+    )
+}
+
+/// Filters `candidates` using explicit [`NavdataFilterStyle`] chart rules and declutters by zoom.
+#[must_use]
+pub fn select_viewport_features_with_filter(
+    candidates: &[&NavPointRecord],
+    zoom: f64,
+    opaque_paper_chart: bool,
+    style: AeroChartStyle,
+    filter: &NavdataFilterStyle,
+    airport_db: &AirportDatabase,
+) -> Vec<ClassifiedNavFeature> {
     let policy = zoom_policy(zoom);
     let allow_cnf = zoom >= 11.5;
     let mut airports = Vec::with_capacity(candidates.len().min(512));
@@ -61,23 +83,7 @@ pub fn select_viewport_features(
             continue;
         }
         let mut feat = classify_record(rec, airport_db, style);
-        let admitted = match feat.kind {
-            NavPointKind::Airport => {
-                let is_minor_private = feat.is_private && !feat.is_military && !feat.towered;
-                policy.max_apt_tier > 0
-                    && (!is_minor_private || policy.allow_priv_heli)
-                    && feat.tier <= policy.max_apt_tier
-            }
-            NavPointKind::Heliport | NavPointKind::SeaplaneBase => policy.allow_priv_heli,
-            NavPointKind::Vortac | NavPointKind::VorDme | NavPointKind::Vor => policy.allow_vhf,
-            NavPointKind::Tacan | NavPointKind::Dme | NavPointKind::Ndb | NavPointKind::NdbDme => {
-                policy.allow_all_nav
-            }
-            NavPointKind::VfrWaypoint => policy.allow_vfr,
-            NavPointKind::Fix => policy.allow_fixes && (!feat.is_cnf || allow_cnf),
-            NavPointKind::PlanetarySite => true,
-        };
-        if admitted {
+        if admit_feature(&feat, &policy, filter, allow_cnf) {
             if feat.kind == NavPointKind::Airport {
                 apply_airport_scale_regime(&mut feat, zoom, airport_db);
             }
@@ -104,6 +110,44 @@ pub fn select_viewport_features(
     kept.extend(kept_others);
     let _ = opaque_paper_chart;
     kept
+}
+
+fn admit_feature(
+    feat: &ClassifiedNavFeature,
+    policy: &ZoomPolicy,
+    filter: &NavdataFilterStyle,
+    allow_cnf: bool,
+) -> bool {
+    match feat.kind {
+        NavPointKind::Airport => {
+            let is_minor_private = feat.is_private && !feat.is_military && !feat.towered;
+            if filter.hide_private_and_heliports && is_minor_private {
+                return false;
+            }
+            if filter.hard_surface_airports_only && !feat.hard_surface {
+                return false;
+            }
+            if filter.min_airport_runway_ft > 0 {
+                let longest = u32::try_from(feat.longest_rwy_ft.max(0)).unwrap_or(0);
+                if longest < filter.min_airport_runway_ft {
+                    return false;
+                }
+            }
+            policy.max_apt_tier > 0
+                && (!is_minor_private || policy.allow_priv_heli)
+                && feat.tier <= policy.max_apt_tier
+        }
+        NavPointKind::Heliport | NavPointKind::SeaplaneBase => {
+            !filter.hide_private_and_heliports && policy.allow_priv_heli
+        }
+        NavPointKind::Vortac | NavPointKind::VorDme | NavPointKind::Vor => policy.allow_vhf,
+        NavPointKind::Tacan | NavPointKind::Dme | NavPointKind::Ndb | NavPointKind::NdbDme => {
+            policy.allow_all_nav
+        }
+        NavPointKind::VfrWaypoint => filter.show_vfr_waypoints && policy.allow_vfr,
+        NavPointKind::Fix => policy.allow_fixes && (!feat.is_cnf || allow_cnf),
+        NavPointKind::PlanetarySite => true,
+    }
 }
 
 /// Marks radio NAVAIDs within `1.6 km` of any admitted paved airport for IAC 2 white-dot portrayal.

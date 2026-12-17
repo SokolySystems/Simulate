@@ -82,10 +82,23 @@ fn classify_b_prefix(raw: &str, compact_no_dash: &str) -> Option<RegistrationCla
     None
 }
 
-fn classify_europe_and_apac(
-    raw: &str,
-    compact_no_dash: &str,
-) -> Option<RegistrationClassification> {
+fn classify_military(raw: &str, compact: &str) -> Option<RegistrationClassification> {
+    let bytes = compact.as_bytes();
+    if let [a, b, b'+', c, d] = *bytes
+        && [a, b, c, d].iter().all(u8::is_ascii_digit)
+    {
+        let mut out = build_classification(
+            raw,
+            compact.to_string(),
+            RegistryAuthority::GermanyBundeswehr,
+        );
+        out.class_hint = Some("German Armed Forces (Bundeswehr)".to_string());
+        return Some(out);
+    }
+    None
+}
+
+fn classify_europe_dash(raw: &str, compact_no_dash: &str) -> Option<RegistrationClassification> {
     if let Some(suffix) = compact_no_dash.strip_prefix('D')
         && suffix.len() == 4
         && suffix.chars().all(|c| c.is_ascii_alphabetic())
@@ -99,6 +112,62 @@ fn classify_europe_and_apac(
         }
         return Some(out);
     }
+    if let Some(suffix) = compact_no_dash.strip_prefix('F')
+        && suffix.len() == 4
+        && suffix.chars().all(|c| c.is_ascii_alphabetic())
+    {
+        return Some(build_classification(
+            raw,
+            format!("F-{suffix}"),
+            RegistryAuthority::FranceDgac,
+        ));
+    }
+    if let Some(suffix) = compact_no_dash.strip_prefix('I')
+        && suffix.len() == 4
+        && suffix.chars().all(|c| c.is_ascii_alphabetic())
+    {
+        return Some(build_classification(
+            raw,
+            format!("I-{suffix}"),
+            RegistryAuthority::ItalyEnac,
+        ));
+    }
+    if let Some(suffix) = compact_no_dash.strip_prefix('G')
+        && suffix.len() == 4
+        && suffix.chars().all(|c| c.is_ascii_alphabetic())
+    {
+        return Some(build_classification(
+            raw,
+            format!("G-{suffix}"),
+            RegistryAuthority::UkCaa,
+        ));
+    }
+    for (prefix, auth, digits_ok) in [
+        ("HB", RegistryAuthority::SwitzerlandFoca, true),
+        ("OE", RegistryAuthority::AustriaAustroControl, false),
+        ("PH", RegistryAuthority::NetherlandsIlt, true),
+        ("EC", RegistryAuthority::SpainAesa, false),
+    ] {
+        if let Some(suffix) = compact_no_dash.strip_prefix(prefix)
+            && suffix.len() == 3
+            && suffix
+                .chars()
+                .all(|c| c.is_ascii_alphabetic() || (digits_ok && c.is_ascii_digit()))
+        {
+            return Some(build_classification(
+                raw,
+                format!("{prefix}-{suffix}"),
+                auth,
+            ));
+        }
+    }
+    None
+}
+
+fn classify_americas_and_apac(
+    raw: &str,
+    compact_no_dash: &str,
+) -> Option<RegistrationClassification> {
     if let Some(suffix) = compact_no_dash.strip_prefix('C')
         && suffix.len() == 4
         && suffix
@@ -113,24 +182,34 @@ fn classify_europe_and_apac(
             RegistryAuthority::CanadaTc,
         ));
     }
-    if let Some(suffix) = compact_no_dash.strip_prefix('G')
-        && suffix.len() == 4
-        && suffix.chars().all(|c| c.is_ascii_alphabetic())
-    {
-        return Some(build_classification(
-            raw,
-            format!("G-{suffix}"),
-            RegistryAuthority::UkCaa,
-        ));
+    for (prefix, auth) in [
+        ("VH", RegistryAuthority::AustraliaCasa),
+        ("ZK", RegistryAuthority::NewZealandCaa),
+        ("PP", RegistryAuthority::BrazilAnac),
+        ("PR", RegistryAuthority::BrazilAnac),
+        ("PS", RegistryAuthority::BrazilAnac),
+        ("PT", RegistryAuthority::BrazilAnac),
+        ("PU", RegistryAuthority::BrazilAnac),
+    ] {
+        if let Some(suffix) = compact_no_dash.strip_prefix(prefix)
+            && suffix.len() == 3
+            && suffix.chars().all(|c| c.is_ascii_alphabetic())
+        {
+            return Some(build_classification(
+                raw,
+                format!("{prefix}-{suffix}"),
+                auth,
+            ));
+        }
     }
-    if let Some(suffix) = compact_no_dash.strip_prefix("VH")
+    if let Some(suffix) = compact_no_dash.strip_prefix("9V")
         && suffix.len() == 3
         && suffix.chars().all(|c| c.is_ascii_alphabetic())
     {
         return Some(build_classification(
             raw,
-            format!("VH-{suffix}"),
-            RegistryAuthority::AustraliaCasa,
+            format!("9V-{suffix}"),
+            RegistryAuthority::SingaporeCaas,
         ));
     }
     if let Some(suffix) = compact_no_dash.strip_prefix("JA")
@@ -143,6 +222,16 @@ fn classify_europe_and_apac(
             RegistryAuthority::JapanJcab,
         ));
     }
+    if let Some(suffix) = compact_no_dash.strip_prefix("HL")
+        && suffix.len() == 4
+        && suffix.chars().all(|c| c.is_ascii_digit())
+    {
+        return Some(build_classification(
+            raw,
+            format!("HL{suffix}"),
+            RegistryAuthority::SouthKoreaMolit,
+        ));
+    }
     None
 }
 
@@ -152,9 +241,14 @@ pub fn classify_registration(raw: &str) -> RegistrationClassification {
     let trimmed_upper = raw.trim().to_ascii_uppercase();
     let compact: String = trimmed_upper
         .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '+')
         .collect();
-    let compact_no_dash: String = compact.chars().filter(|c| *c != '-').collect();
+
+    if let Some(out) = classify_military(raw, &compact) {
+        return out;
+    }
+
+    let compact_no_dash: String = compact.chars().filter(|c| *c != '-' && *c != '+').collect();
 
     if let Some(suffix) = compact_no_dash.strip_prefix('N')
         && let Some(hex) = nnumber_to_icao24(&compact_no_dash)
@@ -171,7 +265,10 @@ pub fn classify_registration(raw: &str) -> RegistrationClassification {
     if let Some(out) = classify_b_prefix(raw, &compact_no_dash) {
         return out;
     }
-    if let Some(out) = classify_europe_and_apac(raw, &compact_no_dash) {
+    if let Some(out) = classify_europe_dash(raw, &compact_no_dash) {
+        return out;
+    }
+    if let Some(out) = classify_americas_and_apac(raw, &compact_no_dash) {
         return out;
     }
 
@@ -209,5 +306,34 @@ mod tests {
         assert_eq!(de.normalized, "D-EABC");
         assert_eq!(de.class_hint.as_deref(), Some("Single-engine < 2t MTOW"));
         assert_eq!(de.wake_hint.as_deref(), Some("L"));
+    }
+
+    #[test]
+    fn classifies_bundeswehr_and_expanded_global_prefixes() {
+        let bw1 = classify_registration("30+45");
+        assert_eq!(bw1.authority, RegistryAuthority::GermanyBundeswehr);
+        assert_eq!(bw1.normalized, "30+45");
+        assert_eq!(bw1.country_iso2.as_deref(), Some("DE"));
+
+        let bw2 = classify_registration(" 54+01 ");
+        assert_eq!(bw2.authority, RegistryAuthority::GermanyBundeswehr);
+        assert_eq!(bw2.normalized, "54+01");
+
+        for (raw, expected_norm, expected_auth) in [
+            ("F-GABC", "F-GABC", RegistryAuthority::FranceDgac),
+            ("HB-SIA", "HB-SIA", RegistryAuthority::SwitzerlandFoca),
+            ("OE-ABC", "OE-ABC", RegistryAuthority::AustriaAustroControl),
+            ("PH-KLM", "PH-KLM", RegistryAuthority::NetherlandsIlt),
+            ("I-ABCE", "I-ABCE", RegistryAuthority::ItalyEnac),
+            ("EC-MNO", "EC-MNO", RegistryAuthority::SpainAesa),
+            ("ZK-NZL", "ZK-NZL", RegistryAuthority::NewZealandCaa),
+            ("HL7428", "HL7428", RegistryAuthority::SouthKoreaMolit),
+            ("9V-SIA", "9V-SIA", RegistryAuthority::SingaporeCaas),
+            ("PR-GXA", "PR-GXA", RegistryAuthority::BrazilAnac),
+        ] {
+            let res = classify_registration(raw);
+            assert_eq!(res.authority, expected_auth, "raw={raw}");
+            assert_eq!(res.normalized, expected_norm, "raw={raw}");
+        }
     }
 }

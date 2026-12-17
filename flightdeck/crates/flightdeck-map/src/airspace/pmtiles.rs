@@ -24,8 +24,14 @@ pub struct DecodedAirspaceFeature {
     pub volume: AirspaceVolume,
     /// Raw MVT `airspace_key` without manifold `part` / tile coordinates.
     pub raw_airspace_key: String,
+    /// MVT 3D manifold part tag (`"full"`, `"walls"`, `"floor"`, `"roof"`).
+    pub part: String,
+    /// Published sector ceiling in feet when encoded by `Flightbag`, else `None`.
+    pub sector_upper_ft: Option<i32>,
     /// Compact encoded VHF frequency list (`"mhz|role|callsign|sector;..."`), if embedded.
     pub freqs_raw: String,
+    /// Optional FAA NASR operational notes embedded in MVT tiles (`TWR8`/`TWR6`).
+    pub notes: String,
     /// Whether this feature is a continental/enroute Class E blanket.
     pub is_enroute_blanket: bool,
     /// Effective display ceiling datum (`msl`, `agl`, etc.).
@@ -210,6 +216,7 @@ struct ParsedVolumeTags {
     agency: Option<String>,
     hours: Option<String>,
     freqs_raw: String,
+    notes: String,
     is_enroute_blanket: bool,
 }
 
@@ -234,6 +241,7 @@ impl Default for ParsedVolumeTags {
             agency: None,
             hours: None,
             freqs_raw: String::new(),
+            notes: String::new(),
             is_enroute_blanket: false,
         }
     }
@@ -250,6 +258,7 @@ fn parse_volume_tag_kv(st: &mut ParsedVolumeTags, key: &str, val: &MvtVal) {
         ("agency", MvtVal::Str(s)) if !s.is_empty() => st.agency = Some(s.clone()),
         ("hours", MvtVal::Str(s)) if !s.is_empty() => st.hours = Some(s.clone()),
         ("freqs", MvtVal::Str(s)) if !s.is_empty() => st.freqs_raw.clone_from(s),
+        ("notes", MvtVal::Str(s)) if !s.is_empty() => st.notes.clone_from(s),
         ("is_enroute_blanket", MvtVal::Bool(b)) => st.is_enroute_blanket = *b,
         ("lower_ft", MvtVal::Num(n)) => st.lower_ft = n.round() as i32,
         ("upper_ft", MvtVal::Num(n)) => st.upper_ft = n.round() as i32,
@@ -292,6 +301,8 @@ fn build_volume_from_tags(
         .unwrap_or(st.upper_ft)
         .max(st.lower_ft);
     let raw_airspace_key = st.airspace_key.clone();
+    let part = st.part.clone();
+    let sector_upper_ft = st.sector_upper_ft;
     let volume = AirspaceVolume {
         airspace_key: format!(
             "{}#{}@{}..{}@{zoom}/{tile_x}/{tile_y}",
@@ -318,7 +329,10 @@ fn build_volume_from_tags(
     Some(DecodedAirspaceFeature {
         volume,
         raw_airspace_key,
+        part,
+        sector_upper_ft,
         freqs_raw: st.freqs_raw,
+        notes: st.notes,
         is_enroute_blanket: st.is_enroute_blanket,
         display_upper_datum: st.display_upper_datum,
     })
@@ -432,7 +446,10 @@ fn parse_datum(s: &str) -> AltitudeDatum {
 }
 
 fn parse_classification(class_code: &str, local_type: &str) -> AirspaceClassification {
-    let controlled = |class, local_type| AirspaceClassification::Controlled { class, local_type };
+    let controlled = |class, lt| AirspaceClassification::Controlled {
+        class,
+        local_type: lt,
+    };
     match class_code {
         "B" => controlled(ControlledAirspaceClass::ClassB, ControlledLocalType::ClassB),
         "C" => controlled(ControlledAirspaceClass::ClassC, ControlledLocalType::ClassC),
@@ -442,14 +459,17 @@ fn parse_classification(class_code: &str, local_type: &str) -> AirspaceClassific
         "W" => AirspaceClassification::SpecialUse(SuaKind::Warning),
         "MOA" => AirspaceClassification::SpecialUse(SuaKind::Moa),
         "A" => AirspaceClassification::SpecialUse(SuaKind::Alert),
-        _ => controlled(
-            ControlledAirspaceClass::ClassE,
-            if local_type == "CLASS_E2" {
-                ControlledLocalType::ClassE2Surface
-            } else {
-                ControlledLocalType::ClassE5Transition
-            },
-        ),
+        _ => {
+            let lt = match local_type {
+                "CLASS_E2" => ControlledLocalType::ClassE2Surface,
+                "CLASS_E3" => ControlledLocalType::ClassE3Extension,
+                "CLASS_E4" => ControlledLocalType::ClassE4Extension,
+                "CLASS_E5" => ControlledLocalType::ClassE5Transition,
+                "CLASS_E6" => ControlledLocalType::ClassE6Enroute,
+                _ => ControlledLocalType::ClassEOther,
+            };
+            controlled(ControlledAirspaceClass::ClassE, lt)
+        }
     }
 }
 

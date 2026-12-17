@@ -401,7 +401,8 @@ enum EarthStyleBuilder {
         ]
         sources[inspectedAirspaceSourceId] = [
             "type": "geojson",
-            "maxzoom": 14,
+            "maxzoom": 10,
+            "tolerance": 0.0,
             "buffer": 64,
             "data": ["type": "FeatureCollection", "features": []],
         ]
@@ -593,7 +594,8 @@ enum EarthStyleBuilder {
             out.append(contentsOf: buildAirspaceLayers(
                 config: config,
                 chartRendered: chartRendered,
-                ownshipAltitudeFt: ownshipAltitudeFt
+                ownshipAltitudeFt: ownshipAltitudeFt,
+                styleConfig: styleCfg
             ))
         }
 
@@ -688,24 +690,120 @@ enum EarthStyleBuilder {
             sourceName: weatherStationsSourceId,
             config: config
         ))
+        let highlightClassColor: [Any] = [
+            "match",
+            ["coalesce", ["get", "class_code"], ""],
+            "B", "#0088ff",
+            "C", "#c026d3",
+            "D", "#0ea5e9",
+            "E", "#22c55e",
+            ["P", "R", "TFR"], "#ef4444",
+            "ADIZ", "#d946ef",
+            ["SFRA", "FRZ"], "#f43f5e",
+            "FIR", "#14b8a6",
+            "UIR", "#818cf8",
+            ["MOA", "W", "A"], "#f97316",
+            "#38bdf8",
+        ]
+        let highlightCasingColor = "#070d16"
+        let hasExtrudedHighlightVolume: [Any] = [
+            "all",
+            [">", ["get", "upper_m"], 0.0],
+            ["!", ["match", ["get", "class_code"], ["ADIZ", "FIR", "UIR"], true, false]],
+        ]
         out.append(contentsOf: [
             [
                 "id": "inspected-airspace-fill",
                 "type": "fill",
                 "source": inspectedAirspaceSourceId,
                 "paint": [
-                    "fill-color": "#22d3ee",
-                    "fill-opacity": 0.14,
+                    "fill-color": highlightClassColor,
+                    "fill-opacity": 0.16,
+                ],
+            ],
+            [
+                "id": "inspected-airspace-outline-casing",
+                "type": "line",
+                "source": inspectedAirspaceSourceId,
+                "metadata": ["maplibre-rs:terrain-structure": "overlay"],
+                "layout": [
+                    "line-cap": "round",
+                    "line-join": "round",
+                ],
+                "paint": [
+                    "line-color": highlightCasingColor,
+                    "line-width": 6.0,
+                    "line-opacity": 0.65,
                 ],
             ],
             [
                 "id": "inspected-airspace-outline",
                 "type": "line",
                 "source": inspectedAirspaceSourceId,
+                "metadata": ["maplibre-rs:terrain-structure": "overlay"],
+                "layout": [
+                    "line-cap": "round",
+                    "line-join": "round",
+                ],
                 "paint": [
-                    "line-color": "#38bdf8",
-                    "line-width": 2.8,
-                    "line-opacity": 0.95,
+                    "line-color": highlightClassColor,
+                    "line-width": 3.4,
+                    "line-opacity": 0.92,
+                ],
+            ],
+            [
+                "id": "inspected-airspace-volume",
+                "type": "fill-extrusion",
+                "source": inspectedAirspaceSourceId,
+                "filter": hasExtrudedHighlightVolume,
+                "paint": [
+                    "fill-extrusion-translucent": true,
+                    "fill-extrusion-vertical-gradient": true,
+                    "fill-extrusion-part": "full",
+                    "fill-extrusion-base": ["get", "lower_m"],
+                    "fill-extrusion-height": ["get", "upper_m"],
+                    "fill-extrusion-base-datum": ["get", "lower_datum"],
+                    "fill-extrusion-height-datum": ["get", "upper_datum"],
+                    "fill-extrusion-color": highlightClassColor,
+                    "fill-extrusion-opacity": 0.36,
+                ],
+            ],
+            [
+                "id": "inspected-airspace-rim-floor",
+                "type": "line",
+                "source": inspectedAirspaceSourceId,
+                "filter": [
+                    "all",
+                    hasExtrudedHighlightVolume,
+                    ["==", ["get", "has_floor_rim"], true],
+                ],
+                "layout": [
+                    "line-cap": "round",
+                    "line-join": "round",
+                ],
+                "paint": [
+                    "line-elevation": ["get", "lower_m"],
+                    "line-elevation-datum": ["get", "lower_datum"],
+                    "line-color": highlightClassColor,
+                    "line-width": 3.6,
+                    "line-opacity": 0.96,
+                ],
+            ],
+            [
+                "id": "inspected-airspace-rim-ceiling",
+                "type": "line",
+                "source": inspectedAirspaceSourceId,
+                "filter": hasExtrudedHighlightVolume,
+                "layout": [
+                    "line-cap": "round",
+                    "line-join": "round",
+                ],
+                "paint": [
+                    "line-elevation": ["get", "upper_m"],
+                    "line-elevation-datum": ["get", "upper_datum"],
+                    "line-color": highlightClassColor,
+                    "line-width": 4.0,
+                    "line-opacity": 0.98,
                 ],
             ],
         ])
@@ -999,10 +1097,22 @@ enum EarthStyleBuilder {
     private static func buildAirspaceLayers(
         config: PadLayerConfiguration,
         chartRendered: Bool,
-        ownshipAltitudeFt: Double?
+        ownshipAltitudeFt: Double?,
+        styleConfig: ResolvedMapStyleConfigModel
     ) -> [[String: Any]] {
-        let isIfr = config.resolvedAirspaceIsIfr
-        let isIfrHigh = (config.aeroChart == .ifrHigh && config.airspacePolicy == .autoChart)
+        let isIfr: Bool
+        let isIfrHigh: Bool
+        switch config.airspacePolicy {
+        case .autoChart:
+            isIfr = styleConfig.airspace.ifrDeemphasis
+            isIfrHigh = styleConfig.airspace.highAltitudeSuaOnly
+        case .vfrFull:
+            isIfr = false
+            isIfrHigh = false
+        case .ifrDeemphasized:
+            isIfr = true
+            isIfrHigh = (config.aeroChart == .ifrHigh)
+        }
 
         var filterClauses: [Any] = [
             "all",
@@ -1276,77 +1386,88 @@ enum EarthStyleBuilder {
             ])
         }
 
-        if !isIfrHigh {
-            let textHaloColor = isPaperChart ? "#f6f1e7" : "#070d16"
-            let labelOpacity = isPaperChart ? 0.86 : 0.96
-            let classBColor = isPaperChart ? "#004c99" : "#5cb3ff"
-            let classCColor = isPaperChart ? "#881d69" : "#ef72cc"
-            let classDColor = isPaperChart ? "#004c99" : "#5ea4ff"
+        let textHaloColor = "#070d16"
+        let labelOpacity = isPaperChart ? 0.94 : 0.96
+        let themeTag = isPaperChart ? "paper" : "dark"
 
-            // FAA IAC 2 §3.9.4 & Appendix 7 (A-26):
-            // - Place sector altitude callouts inside airspace polygons (`pole_of_inaccessibility`),
-            //   not straddling perimeter boundary lines.
-            // - Show values in hundreds of feet MSL, zero-padded to at least 2 digits (`700' -> 07`).
-            // - Prefix `-` ONLY for "to, but not including" (`upper_exclusive`) and `+` ONLY for
-            //   "above, not including" (`lower_exclusive`). Surface floor is `SFC`.
-            let upperFtExpr: [Any] = [
-                "coalesce",
-                ["get", "upper_ft"],
-                ["*", ["coalesce", ["get", "upper_m"], 0], 3.28084],
+        // FAA IAC 2 §3.9.4 & Appendix 7 (A-26):
+        // - Place sector altitude callouts inside airspace polygons (`pole_of_inaccessibility`),
+        //   not straddling perimeter boundary lines.
+        // - Show values in hundreds of feet MSL, zero-padded to at least 2 digits (`700' -> 07`).
+        // - Prefix `-` ONLY for "to, but not including" (`upper_exclusive`) and `+` ONLY for
+        //   "above, not including" (`lower_exclusive`). Surface floor is `SFC`.
+        let upperFtExpr: [Any] = [
+            "coalesce",
+            ["get", "sector_upper_ft"],
+            ["get", "upper_ft"],
+            ["*", ["coalesce", ["get", "upper_m"], 0], 3.28084],
+        ]
+        let lowerFtExpr: [Any] = [
+            "coalesce",
+            ["get", "lower_ft"],
+            ["*", ["coalesce", ["get", "lower_m"], 0], 3.28084],
+        ]
+        let upperHundredsNum: [Any] = ["round", ["/", upperFtExpr, 100]]
+        let lowerHundredsNum: [Any] = ["round", ["/", lowerFtExpr, 100]]
+        let pad2: ([Any]) -> [Any] = { numExpr in
+            [
+                "case",
+                ["all", [">=", numExpr, 0], ["<", numExpr, 10]],
+                ["concat", "0", ["to-string", numExpr]],
+                ["to-string", numExpr],
             ]
-            let lowerFtExpr: [Any] = [
-                "coalesce",
-                ["get", "lower_ft"],
-                ["*", ["coalesce", ["get", "lower_m"], 0], 3.28084],
-            ]
-            let upperHundredsNum: [Any] = ["round", ["/", upperFtExpr, 100]]
-            let lowerHundredsNum: [Any] = ["round", ["/", lowerFtExpr, 100]]
-            let pad2: ([Any]) -> [Any] = { numExpr in
+        }
+        let upperHundreds = pad2(upperHundredsNum)
+        let lowerHundreds = pad2(lowerHundredsNum)
+        let ceilingTag: [Any] = [
+            "case",
+            ["==", ["get", "upper_exclusive"], true],
+            ["concat", "-", upperHundreds],
+            upperHundreds,
+        ]
+        let bcFloorTag: [Any] = [
+            "case",
+            ["<=", lowerFtExpr, 1.0],
+            "SFC",
+            ["==", ["get", "lower_exclusive"], true],
+            ["concat", "+", lowerHundreds],
+            lowerHundreds,
+        ]
+        let suaLowerTag: [Any] = [
+            "case",
+            ["<=", lowerFtExpr, 1.0],
+            "SFC",
+            [">=", lowerFtExpr, 18_000.0],
+            ["concat", "FL", lowerHundreds],
+            ["==", ["get", "lower_datum"], "agl"],
+            ["concat", ["to-string", ["round", lowerFtExpr]], "' AGL"],
+            ["==", ["get", "lower_exclusive"], true],
+            ["concat", "+", lowerHundreds],
+            lowerHundreds,
+        ]
+        let suaUpperTag: [Any] = [
+            "case",
+            [">=", upperFtExpr, 60_000.0],
+            "UNL",
+            [">=", upperFtExpr, 18_000.0],
+            ["concat", "FL", upperHundreds],
+            ["==", ["get", "upper_exclusive"], true],
+            ["concat", "-", upperHundreds],
+            upperHundreds,
+        ]
+
+        if styleConfig.airspace.showControlledAltitudeLabels, !isIfrHigh {
+            let bcShelfOrCoreFilter: ([String]) -> [Any] = { _ in
                 [
-                    "case",
-                    ["all", [">=", numExpr, 0], ["<", numExpr, 10]],
-                    ["concat", "0", ["to-string", numExpr]],
-                    ["to-string", numExpr],
+                    "any",
+                    ["match", ["get", "part"], ["full", "floor"], true, false],
+                    [
+                        "all",
+                        ["==", ["get", "part"], "walls"],
+                        ["<=", ["coalesce", ["get", "lower_ft"], 1], 0],
+                    ],
                 ]
             }
-            let upperHundreds = pad2(upperHundredsNum)
-            let lowerHundreds = pad2(lowerHundredsNum)
-            let ceilingTag: [Any] = [
-                "case",
-                ["==", ["get", "upper_exclusive"], true],
-                ["concat", "-", upperHundreds],
-                upperHundreds,
-            ]
-            let bcFloorTag: [Any] = [
-                "case",
-                ["<=", lowerFtExpr, 1.0],
-                "SFC",
-                ["==", ["get", "lower_exclusive"], true],
-                ["concat", "+", lowerHundreds],
-                lowerHundreds,
-            ]
-            let suaLowerTag: [Any] = [
-                "case",
-                ["<=", lowerFtExpr, 1.0],
-                "SFC",
-                [">=", lowerFtExpr, 18_000.0],
-                ["concat", "FL", lowerHundreds],
-                ["==", ["get", "lower_datum"], "agl"],
-                ["concat", ["to-string", ["round", lowerFtExpr]], "' AGL"],
-                ["==", ["get", "lower_exclusive"], true],
-                ["concat", "+", lowerHundreds],
-                lowerHundreds,
-            ]
-            let suaUpperTag: [Any] = [
-                "case",
-                [">=", upperFtExpr, 60_000.0],
-                "UNL",
-                [">=", upperFtExpr, 18_000.0],
-                ["concat", "FL", upperHundreds],
-                ["==", ["get", "upper_exclusive"], true],
-                ["concat", "-", upperHundreds],
-                upperHundreds,
-            ]
 
             layers.append([
                 "id": "airspace-label-class-d",
@@ -1358,101 +1479,9 @@ enum EarthStyleBuilder {
                     "all",
                     filterClauses,
                     ["==", ["get", "class"], "D"],
-                    ["match", ["get", "part"], ["full", "roof"], true, false],
-                ],
-                "layout": [
-                    "symbol-placement": "point",
-                    "text-field": ["concat", "[", ceilingTag, "]"],
-                    "text-font": ["Noto Sans Bold"],
-                    "text-size": ["interpolate", ["linear"], ["zoom"], 8.8, 10.5, 12.0, 12.5],
-                    "text-justify": "center",
-                    "text-rotation-alignment": "viewport",
-                    "text-pitch-alignment": "viewport",
-                    "text-padding": 6,
-                ],
-                "paint": [
-                    "text-color": classDColor,
-                    "text-halo-color": textHaloColor,
-                    "text-halo-width": 1.6,
-                    "text-opacity": ["interpolate", ["linear"], ["zoom"], 8.8, 0.0, 9.5, labelOpacity],
-                ],
-            ])
-
-            layers.append([
-                "id": "airspace-label-class-b-top",
-                "type": "symbol",
-                "source": "airspace",
-                "source-layer": "airspace",
-                "minzoom": 7.4,
-                "filter": [
-                    "all",
-                    filterClauses,
-                    ["==", ["get", "class"], "B"],
-                    ["match", ["get", "part"], ["full", "roof"], true, false],
-                ],
-                "layout": [
-                    "symbol-placement": "point",
-                    "text-field": ["concat", ceilingTag, "\n\u{2014}\u{2014}\n", bcFloorTag],
-                    "text-font": ["Noto Sans Bold"],
-                    "text-size": ["interpolate", ["linear"], ["zoom"], 7.4, 10.5, 12.0, 13.0],
-                    "text-line-height": 0.90,
-                    "text-justify": "center",
-                    "text-rotation-alignment": "viewport",
-                    "text-pitch-alignment": "viewport",
-                    "text-padding": 6,
-                ],
-                "paint": [
-                    "text-color": classBColor,
-                    "text-halo-color": textHaloColor,
-                    "text-halo-width": 1.6,
-                    "text-opacity": ["interpolate", ["linear"], ["zoom"], 7.4, 0.0, 8.2, labelOpacity],
-                ],
-            ])
-
-            layers.append([
-                "id": "airspace-label-class-c-top",
-                "type": "symbol",
-                "source": "airspace",
-                "source-layer": "airspace",
-                "minzoom": 8.0,
-                "filter": [
-                    "all",
-                    filterClauses,
-                    ["==", ["get", "class"], "C"],
-                    ["match", ["get", "part"], ["full", "roof"], true, false],
-                ],
-                "layout": [
-                    "symbol-placement": "point",
-                    "text-field": ["concat", ceilingTag, "\n\u{2014}\u{2014}\n", bcFloorTag],
-                    "text-font": ["Noto Sans Bold"],
-                    "text-size": ["interpolate", ["linear"], ["zoom"], 8.0, 10.5, 12.0, 13.0],
-                    "text-line-height": 0.90,
-                    "text-justify": "center",
-                    "text-rotation-alignment": "viewport",
-                    "text-pitch-alignment": "viewport",
-                    "text-padding": 6,
-                ],
-                "paint": [
-                    "text-color": classCColor,
-                    "text-halo-color": textHaloColor,
-                    "text-halo-width": 1.6,
-                    "text-opacity": ["interpolate", ["linear"], ["zoom"], 8.0, 0.0, 8.8, labelOpacity],
-                ],
-            ])
-
-            layers.append([
-                "id": "airspace-label-class-bc-shelf",
-                "type": "symbol",
-                "source": "airspace",
-                "source-layer": "airspace",
-                "minzoom": 8.4,
-                "filter": [
-                    "all",
-                    filterClauses,
-                    ["match", ["get", "class"], ["B", "C"], true, false],
                     [
                         "any",
-                        ["==", ["get", "part"], "floor"],
+                        ["==", ["get", "part"], "full"],
                         [
                             "all",
                             ["==", ["get", "part"], "walls"],
@@ -1462,31 +1491,25 @@ enum EarthStyleBuilder {
                 ],
                 "layout": [
                     "symbol-placement": "point",
-                    "text-field": ["concat", ["get", "class"], "\n\u{2014}\u{2014}\n", bcFloorTag],
-                    "text-font": ["Noto Sans Bold"],
-                    "text-size": ["interpolate", ["linear"], ["zoom"], 8.4, 9.5, 12.0, 11.5],
-                    "text-line-height": 0.90,
-                    "text-justify": "center",
-                    "text-rotation-alignment": "viewport",
-                    "text-pitch-alignment": "viewport",
-                    "text-padding": 6,
+                    "icon-image": [
+                        "case",
+                        ["all", ["==", ["get", "part"], "full"], [">", lowerFtExpr, 1.0]],
+                        ["concat", "airspace_tag:D|\(themeTag)|", ceilingTag, "|", bcFloorTag],
+                        ["concat", "airspace_tag:D|\(themeTag)|", ceilingTag, "|"],
+                    ],
+                    "icon-size": ["interpolate", ["linear"], ["zoom"], 8.8, 0.88, 11.5, 1.08],
+                    "icon-rotation-alignment": "viewport",
+                    "icon-pitch-alignment": "viewport",
+                    "icon-padding": 6,
+                    "icon-allow-overlap": false,
                 ],
                 "paint": [
-                    "text-color": ["match", ["get", "class"], "B", classBColor, classCColor],
-                    "text-halo-color": textHaloColor,
-                    "text-halo-width": 1.5,
-                    "text-opacity": ["interpolate", ["linear"], ["zoom"], 8.4, 0.0, 9.1, labelOpacity],
+                    "icon-opacity": ["interpolate", ["linear"], ["zoom"], 8.8, 0.0, 9.5, labelOpacity],
                 ],
             ])
 
-            let suaColor: [Any] = [
-                "match", ["get", "class"],
-                "P", isPaperChart ? "#a80f2b" : "#ff6b81",
-                ["R", "W"], isPaperChart ? "#223b8a" : "#7b9cff",
-                isPaperChart ? "#881d69" : "#e07ac4",
-            ]
             layers.append([
-                "id": "airspace-label-sua",
+                "id": "airspace-label-class-b",
                 "type": "symbol",
                 "source": "airspace",
                 "source-layer": "airspace",
@@ -1494,35 +1517,93 @@ enum EarthStyleBuilder {
                 "filter": [
                     "all",
                     filterClauses,
-                    ["match", ["get", "class"], ["P", "R", "W", "MOA", "A", "NSA"], true, false],
-                    ["match", ["get", "part"], ["full", "roof"], true, false],
+                    ["==", ["get", "class"], "B"],
+                    bcShelfOrCoreFilter(["B"]),
                 ],
                 "layout": [
                     "symbol-placement": "point",
-                    "text-field": [
-                        "concat",
-                        ["coalesce", ["get", "ident"], ["get", "class"]],
-                        "\n",
-                        suaLowerTag,
-                        "\u{2013}",
-                        suaUpperTag,
-                    ],
-                    "text-font": ["Noto Sans Bold"],
-                    "text-size": ["interpolate", ["linear"], ["zoom"], 7.4, 9.5, 12.0, 11.5],
-                    "text-line-height": 1.05,
-                    "text-justify": "center",
-                    "text-rotation-alignment": "viewport",
-                    "text-pitch-alignment": "viewport",
-                    "text-padding": 6,
+                    "icon-image": ["concat", "airspace_tag:B|\(themeTag)|", ceilingTag, "|", bcFloorTag],
+                    "icon-size": ["interpolate", ["linear"], ["zoom"], 7.4, 0.88, 11.5, 1.08],
+                    "icon-rotation-alignment": "viewport",
+                    "icon-pitch-alignment": "viewport",
+                    "icon-padding": 6,
+                    "icon-allow-overlap": false,
                 ],
                 "paint": [
-                    "text-color": suaColor,
-                    "text-halo-color": textHaloColor,
-                    "text-halo-width": 1.6,
-                    "text-opacity": ["interpolate", ["linear"], ["zoom"], 7.4, 0.0, 8.2, labelOpacity],
+                    "icon-opacity": ["interpolate", ["linear"], ["zoom"], 7.4, 0.0, 8.2, labelOpacity],
+                ],
+            ])
+
+            layers.append([
+                "id": "airspace-label-class-c",
+                "type": "symbol",
+                "source": "airspace",
+                "source-layer": "airspace",
+                "minzoom": 8.0,
+                "filter": [
+                    "all",
+                    filterClauses,
+                    ["==", ["get", "class"], "C"],
+                    bcShelfOrCoreFilter(["C"]),
+                ],
+                "layout": [
+                    "symbol-placement": "point",
+                    "icon-image": ["concat", "airspace_tag:C|\(themeTag)|", ceilingTag, "|", bcFloorTag],
+                    "icon-size": ["interpolate", ["linear"], ["zoom"], 8.0, 0.88, 11.5, 1.08],
+                    "icon-rotation-alignment": "viewport",
+                    "icon-pitch-alignment": "viewport",
+                    "icon-padding": 6,
+                    "icon-allow-overlap": false,
+                ],
+                "paint": [
+                    "icon-opacity": ["interpolate", ["linear"], ["zoom"], 8.0, 0.0, 8.8, labelOpacity],
                 ],
             ])
         }
+
+        let suaColor: [Any] = [
+            "match", ["get", "class"],
+            "P", chartRendered ? "#dc2626" : "#ef4444",
+            ["R", "W"], chartRendered ? "#2952b3" : "#4e7fe8",
+            chartRendered ? "#9e2a7b" : "#c74ca3",
+        ]
+        layers.append([
+            "id": "airspace-label-sua",
+            "type": "symbol",
+            "source": "airspace",
+            "source-layer": "airspace",
+            "minzoom": 7.4,
+            "filter": [
+                "all",
+                filterClauses,
+                ["match", ["get", "class"], ["P", "R", "W", "MOA", "A", "NSA"], true, false],
+                ["match", ["get", "part"], ["full", "roof"], true, false],
+            ],
+            "layout": [
+                "symbol-placement": "point",
+                "text-field": [
+                    "concat",
+                    ["coalesce", ["get", "ident"], ["get", "class"]],
+                    "\n",
+                    suaLowerTag,
+                    "\u{2013}",
+                    suaUpperTag,
+                ],
+                "text-font": ["Noto Sans Bold"],
+                "text-size": ["interpolate", ["linear"], ["zoom"], 7.4, 9.5, 12.0, 11.5],
+                "text-line-height": 1.05,
+                "text-justify": "center",
+                "text-rotation-alignment": "viewport",
+                "text-pitch-alignment": "viewport",
+                "text-padding": 6,
+            ],
+            "paint": [
+                "text-color": suaColor,
+                "text-halo-color": textHaloColor,
+                "text-halo-width": 1.6,
+                "text-opacity": ["interpolate", ["linear"], ["zoom"], 7.4, 0.0, 8.2, labelOpacity],
+            ],
+        ])
 
         return layers
     }

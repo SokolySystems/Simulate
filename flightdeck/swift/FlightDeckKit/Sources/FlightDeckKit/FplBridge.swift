@@ -336,6 +336,13 @@ public enum FplBridge {
         return try decodeJSON(VehicleEditorState.self, from: data)
     }
 
+    public static func vehicleCodeCatalog() throws -> IcaoCodeCatalog {
+        let data = try readBuffer { flightdeck_fpl_vehicle_code_catalog_json() }
+        return try decodeJSON(IcaoCodeCatalog.self, from: data)
+    }
+
+    public static let cachedVehicleCodeCatalog: IcaoCodeCatalog = (try? vehicleCodeCatalog()) ?? .empty
+
     private struct PlanFormInitPayload: Encodable {
         var record: FlightPlanRecord
         var authGate: AuthSessionGate

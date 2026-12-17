@@ -3,7 +3,9 @@
 
 use super::FlightDeckSession;
 use flightdeck_map::navdata::symbology::AeroChartStyle;
-use flightdeck_map::navdata::{AeroViewportQuery, NavdataCycleWindow};
+use flightdeck_map::navdata::{
+    AeroViewportQuery, MapStylePresetId, NavdataCycleWindow, ResolvedMapStyleConfig,
+};
 
 impl FlightDeckSession {
     /// Installs and parses a `SIMWPT01`/`SIMWPT02` binary buffer under strict UTC AIRAC cycle bounds.
@@ -44,15 +46,20 @@ impl FlightDeckSession {
         opaque_paper_chart: bool,
         now_utc_s: f64,
     ) -> String {
+        let chart_style = AeroChartStyle::from_code(chart_style_code);
+        let preset = MapStylePresetId::from_name(&self.layers.style_preset)
+            .unwrap_or_else(|| MapStylePresetId::from_chart_style(chart_style));
+        let resolved = ResolvedMapStyleConfig::resolve(preset, &self.layers.style_overrides);
         self.navdata.viewport_geojson(
             &self.planet,
             AeroViewportQuery {
                 bbox,
                 zoom,
                 category_mask,
-                chart_style: AeroChartStyle::from_code(chart_style_code),
+                chart_style,
                 opaque_paper_chart,
                 now_utc_s,
+                navdata_filter: Some(resolved.navdata),
             },
         )
     }
