@@ -332,6 +332,29 @@ extension View {
         }
     }
 
+    /// Pure Apple Maps-style Liquid Glass circle on iOS 26+ (`Glass.regular` without muddy tints,
+    /// outer strokes, or outer shadows that disrupt `GlassEffectContainer` morphing).
+    @ViewBuilder
+    func padAppleMapGlassCircle(
+        id: String,
+        in namespace: Namespace.ID,
+        colorScheme: ColorScheme,
+        interactive: Bool = true
+    ) -> some View {
+        if #available(iOS 26.0, *) {
+            let glass: Glass = interactive ? .regular.interactive() : .regular
+            self
+                .glassEffect(glass, in: .circle)
+                .glassEffectID(id, in: namespace)
+                .glassEffectTransition(.matchedGeometry)
+                .environment(\.colorScheme, colorScheme)
+        } else {
+            self
+                .background(.regularMaterial, in: Circle())
+                .environment(\.colorScheme, colorScheme)
+        }
+    }
+
     /// Circular glass close button chrome matching `Pilotage` floating panels.
     @ViewBuilder
     func padGlassCloseButtonStyle() -> some View {

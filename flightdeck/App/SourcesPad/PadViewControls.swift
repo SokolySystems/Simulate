@@ -23,22 +23,43 @@ struct PadViewControlsCluster: View {
     let effectiveZoom: Double
 
     @Namespace private var controlsNamespace
-    @State private var levelLabelShown: Bool = false
+    @State private var levelTransitionState: LevelPillState = .idle
+    @State private var levelResetTask: Task<Void, Never>?
+
+    private enum LevelPillState {
+        case idle
+        case flippingTo3D
+        case hidingWhileFlattening
+    }
 
     var body: some View {
-        PadGlassContainer(spacing: PadMetrics.controlSpacing) {
-            VStack(alignment: .trailing, spacing: 10) {
-                primaryModeCapsule
+        VStack(alignment: .trailing, spacing: 12) {
+            primaryModeCapsule
 
-                if primaryMode == .map {
-                    mapControlsGroup
-                } else {
+            if primaryMode == .map {
+                mapControlsGroup
+            } else {
+                PadGlassContainer(spacing: PadMetrics.controlSpacing) {
                     svsPerspectivePill
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: orbit.is3DPerspective)
-        .animation(.easeInOut(duration: 0.25), value: followMode)
+        .onChange(of: orbit.is3DPerspective) { _, is3D in
+            if !is3D {
+                levelResetTask?.cancel()
+                levelResetTask = nil
+                levelTransitionState = .idle
+            }
+        }
+        .onChange(of: orbit.pitchDeg) { oldPitch, newPitch in
+            if levelTransitionState == .hidingWhileFlattening, newPitch > oldPitch + 0.8 {
+                levelResetTask?.cancel()
+                levelResetTask = nil
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                    levelTransitionState = .idle
+                }
+            }
+        }
     }
 
     // MARK: - Top `Map | SVS` Switcher
@@ -79,128 +100,125 @@ struct PadViewControlsCluster: View {
         .padGlassEffectID("flightdeck.view.switcher", in: controlsNamespace)
     }
 
-    // MARK: - `Map` Controls (`Back-Homing` / `North Up <-> Track Up` + contextual `2D` level + `CompassRose`)
+    // MARK: - `Map` Controls (Apple Maps iOS 26: isolated Liquid Glass circles + animated emergence)
+
+    private var mapControlsScheme: ColorScheme {
+        (controller.primaryBody == .earth && layers.aeroChart != .none) ? .light : .dark
+    }
 
     private var mapControlsGroup: some View {
         let is3DPitched = orbit.is3DPerspective
+        let showLevelCircle = (is3DPitched && levelTransitionState != .hidingWhileFlattening)
+            || levelTransitionState == .flippingTo3D
         let isRotated = abs(orbit.bearingDeg) > 0.5 || followMode == .trackUp
+        let scheme = mapControlsScheme
 
-        return VStack(spacing: PadMetrics.controlSpacing) {
-            VStack(spacing: 0) {
+        return PadGlassContainer(spacing: 4) {
+            VStack(spacing: 11) {
                 Button {
                     handleFollowOrHomeTap()
                 } label: {
                     Image(systemName: followMode.symbolName)
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(followTint)
-                        .frame(width: PadMetrics.buttonSize, height: PadMetrics.buttonSize)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(followAccessibilityLabel)
-
-                if !is3DPitched {
-                    pillDivider
-
-                    Button {
-                        NotificationCenter.default.post(
-                            name: .flightDeckAnimatePitch,
-                            object: nil,
-                            userInfo: [
-                                "pitchDeg": 58.0,
-                                "zoom": max(orbit.zoom, 6.5),
-                            ]
-                        )
-                    } label: {
-                        Text("3D")
-                            .font(.system(size: 13, weight: .heavy, design: .monospaced))
-                            .foregroundStyle(PadTheme.value)
-                            .frame(width: PadMetrics.buttonSize, height: 38)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Tilt Map to 3D Perspective")
-                }
-            }
-            .padding(3)
-            .padClearGlassCapsule()
-            .padGlassEffectID("flightdeck.map.pill", in: controlsNamespace)
-
-            if is3DPitched {
-                // Rising `2D` level badge clipped to its circle (`Pilotage` MapControlsView pattern).
-                Button {
-                    NotificationCenter.default.post(
-                        name: .flightDeckAnimatePitch,
-                        object: nil,
-                        userInfo: [
-                            "pitchDeg": 0.0,
-                            "zoom": orbit.zoom,
-                        ]
-                    )
-                } label: {
-                    Color.clear
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(followMode == .free ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.blue))
+                        .contentTransition(.symbolEffect(.replace.downUp))
                         .frame(width: PadMetrics.buttonSize, height: PadMetrics.buttonSize)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .overlay {
-                    risingLevelLabel
-                }
-                .padClearGlassCircle()
-                .padGlassEffectID("flightdeck.map.level", in: controlsNamespace)
-                .padGlassMatchedGeometryTransition()
-                .accessibilityLabel("Look straight down, return to 2D")
-                .task(id: is3DPitched) {
-                    levelLabelShown = false
-                    try? await Task.sleep(for: .milliseconds(180))
-                    withAnimation(.easeOut(duration: 0.25)) {
-                        levelLabelShown = true
+                .padAppleMapGlassCircle(id: "flightdeck.map.location", in: controlsNamespace, colorScheme: scheme)
+                .accessibilityLabel(followAccessibilityLabel)
+
+                if showLevelCircle {
+                    Button {
+                        triggerFlattenTo2D()
+                    } label: {
+                        Text(levelTransitionState == .flippingTo3D ? "3D" : "2D")
+                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.primary)
+                            .contentTransition(.numericText())
+                            .rotation3DEffect(
+                                .degrees(levelTransitionState == .flippingTo3D ? 360 : 0),
+                                axis: (x: 0, y: 1, z: 0),
+                                perspective: 0.45
+                            )
+                            .frame(width: PadMetrics.buttonSize, height: PadMetrics.buttonSize)
+                            .contentShape(Circle())
                     }
+                    .buttonStyle(.plain)
+                    .padAppleMapGlassCircle(id: "flightdeck.map.level", in: controlsNamespace, colorScheme: scheme)
+                    .transition(.offset(y: -55).combined(with: .scale(scale: 0.72)).combined(with: .opacity))
+                    .accessibilityLabel("Look straight down, return to 2D")
+                }
+
+                if isRotated {
+                    Button {
+                        triggerResetToNorth()
+                    } label: {
+                        CompassRose(
+                            headingDegrees: orbit.bearingDeg,
+                            diameter: PadMetrics.buttonSize
+                        )
+                        .frame(width: PadMetrics.buttonSize, height: PadMetrics.buttonSize)
+                        .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .padAppleMapGlassCircle(id: "flightdeck.map.compass", in: controlsNamespace, colorScheme: scheme)
+                    .transition(.offset(y: -55).combined(with: .scale(scale: 0.72)).combined(with: .opacity))
+                    .accessibilityLabel("Facing \(CompassHeading.spokenHeading(orbit.bearingDeg)), turn back to north")
                 }
             }
+        }
+        .animation(.spring(response: 0.34, dampingFraction: 0.82), value: showLevelCircle)
+        .animation(.spring(response: 0.34, dampingFraction: 0.82), value: isRotated)
+        .animation(.spring(response: 0.32, dampingFraction: 0.84), value: followMode)
+    }
 
-            if isRotated {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        orbit.bearingDeg = 0.0
-                        orbit.globePose = nil
-                        northLocked = true
-                        if followMode == .trackUp {
-                            followMode = .northUp
-                            preferredFollowOrientation = .northUp
-                            centerOrbitOnOwnshipIfValid()
-                        }
-                    }
-                } label: {
-                    CompassRose(
-                        headingDegrees: orbit.bearingDeg,
-                        northLocked: northLocked || followMode == .northUp,
-                        diameter: PadMetrics.buttonSize
-                    )
-                    .frame(width: PadMetrics.buttonSize, height: PadMetrics.buttonSize)
-                    .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .padClearGlassCircle()
-                .padGlassEffectID("flightdeck.map.compass", in: controlsNamespace)
-                .padGlassMatchedGeometryTransition()
-                .accessibilityLabel("Facing \(CompassHeading.spokenHeading(orbit.bearingDeg)), turn back to north")
+    private func triggerFlattenTo2D() {
+        levelResetTask?.cancel()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.80)) {
+            levelTransitionState = .flippingTo3D
+        }
+        NotificationCenter.default.post(
+            name: .flightDeckAnimatePitch,
+            object: nil,
+            userInfo: [
+                "pitchDeg": 0.0,
+                "zoom": orbit.zoom,
+            ]
+        )
+        levelResetTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(170))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                levelTransitionState = .hidingWhileFlattening
             }
         }
     }
 
-    private var risingLevelLabel: some View {
-        ZStack {
-            if levelLabelShown {
-                Text("2D")
-                    .font(.system(size: 13, weight: .heavy, design: .monospaced))
-                    .foregroundStyle(PadTheme.accent)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+    private func triggerResetToNorth() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+            if followMode == .trackUp {
+                followMode = .northUp
+                preferredFollowOrientation = .northUp
+                northLocked = true
+                orbit.bearingDeg = 0.0
+                orbit.globePose = nil
+                centerOrbitOnOwnshipIfValid()
+            } else {
+                NotificationCenter.default.post(
+                    name: .flightDeckAnimateBearing,
+                    object: nil,
+                    userInfo: [
+                        "bearingDeg": 0.0,
+                        "lockNorth": true,
+                        "duration": 0.28,
+                    ]
+                )
             }
         }
-        .frame(width: PadMetrics.buttonSize, height: PadMetrics.buttonSize)
-        .clipShape(.circle)
-        .allowsHitTesting(false)
     }
 
     // MARK: - `SVS` Controls (`FPV | Chase` + `HUD` in `FPV` + `Recenter` when offset)
@@ -327,13 +345,6 @@ struct PadViewControlsCluster: View {
             .frame(width: 28, height: 1)
     }
 
-    private var followTint: Color {
-        switch followMode {
-        case .free: PadTheme.value
-        case .northUp, .trackUp: PadTheme.accent
-        }
-    }
-
     private var followAccessibilityLabel: String {
         switch followMode {
         case .free: "Center Map on Ownship (North Up)"
@@ -425,11 +436,9 @@ struct PadViewControlsCluster: View {
     }
 }
 
-/// Sixteen-tick rotating compass rose with red north needle and upright rounded cardinal letter
-/// (`N`, `NE`, ..., `NW`), ported from `Pilotage`'s `CompassRose`.
+/// Apple Maps-inspired subtle rotating compass rose with crisp red north needle and upright cardinal label.
 private struct CompassRose: View {
     let headingDegrees: Double
-    let northLocked: Bool
     var diameter: CGFloat = PadMetrics.buttonSize
 
     private var radius: CGFloat { diameter / 2 }
@@ -438,28 +447,30 @@ private struct CompassRose: View {
         ZStack {
             ZStack {
                 ForEach(0..<16, id: \.self) { tick in
+                    let isCardinal = tick.isMultiple(of: 4)
                     Capsule()
                         .fill(
-                            (northLocked && tick == 0 ? PadTheme.accent : PadTheme.value)
-                                .opacity(tick.isMultiple(of: 4) ? 0.85 : 0.42)
+                            tick == 0
+                                ? AnyShapeStyle(Color(red: 1.0, green: 0.23, blue: 0.19).opacity(0.92))
+                                : AnyShapeStyle(Color.primary.opacity(isCardinal ? 0.52 : 0.22))
                         )
                         .frame(
-                            width: diameter * 0.03,
-                            height: diameter * (tick.isMultiple(of: 4) ? 0.13 : 0.08)
+                            width: isCardinal ? 1.15 : 0.75,
+                            height: isCardinal ? diameter * 0.10 : diameter * 0.06
                         )
-                        .offset(y: -radius * 0.74)
+                        .offset(y: -radius * 0.78)
                         .rotationEffect(.degrees(Double(tick) * 22.5))
                 }
                 TrianglePointer()
-                    .fill(PadTheme.warning)
-                    .frame(width: diameter * 0.13, height: diameter * 0.11)
-                    .offset(y: -radius * 0.78)
+                    .fill(Color(red: 1.0, green: 0.23, blue: 0.19))
+                    .frame(width: diameter * 0.125, height: diameter * 0.105)
+                    .offset(y: -radius * 0.81)
             }
             .rotationEffect(.degrees(-headingDegrees))
 
             Text(CompassHeading.cardinal(headingDegrees))
-                .font(.system(size: diameter * 0.32, weight: .semibold, design: .rounded))
-                .foregroundStyle(northLocked ? PadTheme.accent : PadTheme.value)
+                .font(.system(size: diameter * 0.26, weight: .semibold, design: .rounded))
+                .foregroundStyle(.primary)
         }
         .frame(width: diameter, height: diameter)
     }

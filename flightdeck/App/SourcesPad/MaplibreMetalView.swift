@@ -13,6 +13,8 @@ extension Notification.Name {
     static let flightDeckSimulateOffLimbPan = Notification.Name("FlightDeckSimulateOffLimbPan")
     /// Smoothly animates the globe camera pitch (and optional zoom) without rebuilding the Metal map.
     static let flightDeckAnimatePitch = Notification.Name("FlightDeckAnimatePitch")
+    /// Smoothly animates the globe camera bearing along the shortest arc (optionally locking North-Up on finish).
+    static let flightDeckAnimateBearing = Notification.Name("FlightDeckAnimateBearing")
 }
 
 private final class SendableSnapshotBox: @unchecked Sendable {
@@ -625,6 +627,7 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var lastSkySyncMediaTime: CFTimeInterval = -100.0
         private var lastSkyTerminatorState: Bool?
         private var lastSkyHasAeroChart: Bool?
+        private var lastSkyPrimaryMode: PadPrimaryViewMode?
         private var needsInitialStarUpload: Bool = true
         private var lastQuantizedSkyKey: QuantizedSkyKey?
         private var appliedSvsPresentationKey: SvsPresentationKey?
@@ -790,6 +793,8 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var rotationStartBearing: Double = 0.0
         private var lastRotationRad: CGFloat = 0.0
         private var rotationUnlockedDeadzone: Bool = false
+        private var rotationStartedNorthLocked: Bool = false
+        private let hapticDetent = UIImpactFeedbackGenerator(style: .light)
 
         private var activeOrbit: OrbitCameraState {
             liveOrbit ?? parent.orbit
@@ -908,7 +913,10 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var lastAppliedLayerVisibility: [String: Bool] = [:]
         private var isPanningGesture: Bool = false {
             didSet {
-                if isPanningGesture { pitchRampStartTime = nil }
+                if isPanningGesture {
+                    pitchRampStartTime = nil
+                    bearingRampStartTime = nil
+                }
                 if oldValue && !isPanningGesture {
                     let now = CACurrentMediaTime()
                     lastGestureEndMediaTime = now
@@ -918,7 +926,10 @@ struct MaplibreMetalView: UIViewRepresentable {
         }
         private var isPinchingGesture: Bool = false {
             didSet {
-                if isPinchingGesture { pitchRampStartTime = nil }
+                if isPinchingGesture {
+                    pitchRampStartTime = nil
+                    bearingRampStartTime = nil
+                }
                 if oldValue && !isPinchingGesture {
                     let now = CACurrentMediaTime()
                     lastGestureEndMediaTime = now
@@ -928,7 +939,10 @@ struct MaplibreMetalView: UIViewRepresentable {
         }
         private var isRotatingGesture: Bool = false {
             didSet {
-                if isRotatingGesture { pitchRampStartTime = nil }
+                if isRotatingGesture {
+                    pitchRampStartTime = nil
+                    bearingRampStartTime = nil
+                }
                 if oldValue && !isRotatingGesture {
                     let now = CACurrentMediaTime()
                     lastGestureEndMediaTime = now
@@ -938,7 +952,10 @@ struct MaplibreMetalView: UIViewRepresentable {
         }
         private var isTiltingGesture: Bool = false {
             didSet {
-                if isTiltingGesture { pitchRampStartTime = nil }
+                if isTiltingGesture {
+                    pitchRampStartTime = nil
+                    bearingRampStartTime = nil
+                }
                 if oldValue && !isTiltingGesture {
                     let now = CACurrentMediaTime()
                     lastGestureEndMediaTime = now
@@ -953,6 +970,14 @@ struct MaplibreMetalView: UIViewRepresentable {
         private var pitchRampToPitch: Double = 0.0
         private var pitchRampFromZoom: Double = 0.0
         private var pitchRampToZoom: Double = 0.0
+        private var pitchRampPrevEase: Double = 0.0
+        private var bearingRampStartTime: CFTimeInterval?
+        private var bearingRampDuration: CFTimeInterval = 0.26
+        private var bearingRampFromDeg: Double = 0.0
+        private var bearingRampDeltaDeg: Double = 0.0
+        private var bearingRampTargetDeg: Double = 0.0
+        private var bearingRampPrevEase: Double = 0.0
+        private var bearingRampLockNorthOnFinish: Bool = false
         private var isUserGestureActive: Bool {
             let base = isPanningGesture
                 || isPinchingGesture
@@ -1030,6 +1055,12 @@ struct MaplibreMetalView: UIViewRepresentable {
                 name: .flightDeckAnimatePitch,
                 object: nil
             )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleAnimateBearing(_:)),
+                name: .flightDeckAnimateBearing,
+                object: nil
+            )
         }
 
         nonisolated deinit {
@@ -1040,12 +1071,42 @@ struct MaplibreMetalView: UIViewRepresentable {
             let curOrbit = activeOrbit
             let targetPitch = (note.userInfo?["pitchDeg"] as? Double) ?? curOrbit.pitchDeg
             let targetZoom = (note.userInfo?["zoom"] as? Double) ?? curOrbit.zoom
+            let duration = (note.userInfo?["duration"] as? Double) ?? 0.28
+            startPitchRamp(toPitch: targetPitch, toZoom: targetZoom, duration: duration)
+        }
+
+        @objc private func handleAnimateBearing(_ note: Notification) {
+            let targetBearing = (note.userInfo?["bearingDeg"] as? Double) ?? 0.0
+            let lockNorth = (note.userInfo?["lockNorth"] as? Bool) ?? false
+            let duration = (note.userInfo?["duration"] as? Double) ?? 0.26
+            startBearingRamp(to: targetBearing, duration: duration, lockNorthOnFinish: lockNorth)
+        }
+
+        private func startPitchRamp(toPitch targetPitch: Double, toZoom targetZoom: Double, duration: CFTimeInterval = 0.28) {
+            let curOrbit = activeOrbit
             let now = CACurrentMediaTime()
+            pitchRampDuration = max(duration, 0.08)
             pitchRampFromPitch = curOrbit.pitchDeg
             pitchRampToPitch = targetPitch
             pitchRampFromZoom = curOrbit.zoom
             pitchRampToZoom = targetZoom
+            pitchRampPrevEase = 0.0
             pitchRampStartTime = now
+            lastActiveInteractionMediaTime = now
+        }
+
+        private func startBearingRamp(to targetDeg: Double, duration: CFTimeInterval = 0.26, lockNorthOnFinish: Bool) {
+            let curOrbit = activeOrbit
+            let fromDeg = Self.normalizeDegrees(curOrbit.bearingDeg)
+            let delta = Self.shortestSignedAngleDeg(from: fromDeg, to: targetDeg)
+            let now = CACurrentMediaTime()
+            bearingRampDuration = max(duration, 0.08)
+            bearingRampFromDeg = fromDeg
+            bearingRampDeltaDeg = delta
+            bearingRampTargetDeg = targetDeg
+            bearingRampPrevEase = 0.0
+            bearingRampLockNorthOnFinish = lockNorthOnFinish
+            bearingRampStartTime = now
             lastActiveInteractionMediaTime = now
         }
 
@@ -1997,6 +2058,12 @@ struct MaplibreMetalView: UIViewRepresentable {
                     }
                     syncLiveOrbitToBinding(force: !isUserGestureActive, nowMedia: CACurrentMediaTime())
                 }
+            case .ended, .cancelled:
+                if parent.primaryMode == .map,
+                   activeOrbit.pitchDeg > 0.2,
+                   activeOrbit.pitchDeg < 6.0 {
+                    startPitchRamp(toPitch: 0.0, toZoom: activeOrbit.zoom, duration: 0.20)
+                }
             default:
                 break
             }
@@ -2014,12 +2081,17 @@ struct MaplibreMetalView: UIViewRepresentable {
             switch gr.state {
             case .began:
                 parent.onCanvasInteraction()
+                bearingRampStartTime = nil
                 rotationStartBearing = activeOrbit.bearingDeg
                 lastRotationRad = 0.0
+                rotationStartedNorthLocked = parent.northLocked
+                    || abs(Self.shortestSignedAngleDeg(from: 0.0, to: activeOrbit.bearingDeg)) < 0.5
                 rotationUnlockedDeadzone = !parent.northLocked && parent.followMode == .free
+                hapticDetent.prepare()
             case .changed:
                 if !rotationUnlockedDeadzone {
-                    guard abs(gr.rotation) > 0.07 else { return }
+                    // Require ~10.3° twist to break North-Up lock so two-finger pinch never rotates accidentally.
+                    guard abs(gr.rotation) > 0.18 else { return }
                     rotationUnlockedDeadzone = true
                     if parent.northLocked {
                         parent.northLocked = false
@@ -2045,9 +2117,25 @@ struct MaplibreMetalView: UIViewRepresentable {
                     }
                     syncLiveOrbitToBinding(force: !isUserGestureActive, nowMedia: CACurrentMediaTime())
                 }
+            case .ended, .cancelled:
+                let distFromNorth = abs(Self.shortestSignedAngleDeg(from: 0.0, to: activeOrbit.bearingDeg))
+                let snapThreshold = rotationStartedNorthLocked ? 16.0 : 12.0
+                if !parent.northLocked,
+                   parent.followMode == .free,
+                   distFromNorth > 0.1,
+                   distFromNorth <= snapThreshold {
+                    hapticDetent.impactOccurred()
+                    startBearingRamp(to: 0.0, duration: 0.24, lockNorthOnFinish: true)
+                }
             default:
                 break
             }
+        }
+
+        private static func shortestSignedAngleDeg(from: Double, to: Double) -> Double {
+            let diff = (to - from).truncatingRemainder(dividingBy: 360.0)
+            let wrapped = (diff + 540.0).truncatingRemainder(dividingBy: 360.0) - 180.0
+            return wrapped
         }
 
         private static func normalizeDegrees(_ raw: Double) -> Double {
@@ -2188,16 +2276,18 @@ struct MaplibreMetalView: UIViewRepresentable {
                 )
             let skyConfigChanged = (lastSkyTerminatorState != parent.layers.solarTerminator)
                 || (lastSkyHasAeroChart != hasAero)
-            let skySyncInterval: CFTimeInterval = (parent.layers.solarTerminator || !parent.controller.celestialBody.isEarthWgs84)
+                || (lastSkyPrimaryMode != parent.primaryMode)
+            let skySyncInterval: CFTimeInterval = (parent.primaryMode == .svs || parent.layers.solarTerminator || !parent.controller.celestialBody.isEarthWgs84)
                 ? 5.0
-                : 30.0
+                : 15.0
             var skyChangedThisTick = false
             if nowMedia - lastSkySyncMediaTime >= skySyncInterval || needsInitialStarUpload || skyConfigChanged {
-                let skyOrStarsUpdated = syncCelestialSkyAndStarfield(mapPtr: mapPtr)
+                let skyOrStarsUpdated = syncCelestialSkyAndStarfield(mapPtr: mapPtr, hasAero: hasAero)
                 skyChangedThisTick = skyConfigChanged || skyOrStarsUpdated
                 lastSkySyncMediaTime = nowMedia
                 lastSkyTerminatorState = parent.layers.solarTerminator
                 lastSkyHasAeroChart = hasAero
+                lastSkyPrimaryMode = parent.primaryMode
             }
 
             let elapsedSec = max(nowMedia - startMediaTime, 0.0)
@@ -2290,18 +2380,95 @@ struct MaplibreMetalView: UIViewRepresentable {
                     let ease = t < 0.5
                         ? 4.0 * t * t * t
                         : 1.0 - pow(-2.0 * t + 2.0, 3.0) / 2.0
-                    orb.pitchDeg = pitchRampFromPitch + (pitchRampToPitch - pitchRampFromPitch) * ease
-                    orb.zoom = pitchRampFromZoom + (pitchRampToZoom - pitchRampFromZoom) * ease
-                    orb.globePose = nil
-                    let syncedPitch = orb.pitchDeg
-                    let syncedZoom = orb.zoom
-                    Task { @MainActor [weak self] in
-                        self?.parent.orbit.pitchDeg = syncedPitch
-                        self?.parent.orbit.zoom = syncedZoom
-                        self?.parent.orbit.globePose = nil
+                    let stepFraction = (t >= 1.0 || pitchRampPrevEase >= 0.9999)
+                        ? 1.0
+                        : min(max((ease - pitchRampPrevEase) / (1.0 - pitchRampPrevEase), 0.0), 1.0)
+                    pitchRampPrevEase = ease
+                    if orb.globePose != nil,
+                       abs(pitchRampToZoom - pitchRampFromZoom) < 0.02 {
+                        let maxPitch = Self.maxAllowedPitch(forEquatorialZoom: orb.equatorialZoom)
+                        var outPose = MaplibreVisionOSGlobePose()
+                        if maplibre_visionos_snap_globe_toward(
+                            mapPtr,
+                            false,
+                            0.0,
+                            true,
+                            pitchRampToPitch,
+                            stepFraction,
+                            maxPitch,
+                            &outPose
+                        ) {
+                            applyGlobePose(outPose, forceZeroBearing: parent.northLocked)
+                            orb = activeOrbit
+                        }
+                    } else {
+                        orb.pitchDeg = pitchRampFromPitch + (pitchRampToPitch - pitchRampFromPitch) * ease
+                        orb.zoom = pitchRampFromZoom + (pitchRampToZoom - pitchRampFromZoom) * ease
+                        orb.globePose = nil
+                        liveOrbit = orb
+                        let syncedPitch = orb.pitchDeg
+                        let syncedZoom = orb.zoom
+                        Task { @MainActor [weak self] in
+                            self?.parent.orbit.pitchDeg = syncedPitch
+                            self?.parent.orbit.zoom = syncedZoom
+                            self?.parent.orbit.globePose = nil
+                        }
                     }
                     if t >= 1.0 {
                         pitchRampStartTime = nil
+                        pitchRampPrevEase = 0.0
+                    }
+                }
+
+                if let bStart = bearingRampStartTime {
+                    let t = min(max((nowMedia - bStart) / bearingRampDuration, 0.0), 1.0)
+                    let ease = 1.0 - pow(1.0 - t, 3.0)
+                    let stepFraction = (t >= 1.0 || bearingRampPrevEase >= 0.9999)
+                        ? 1.0
+                        : min(max((ease - bearingRampPrevEase) / (1.0 - bearingRampPrevEase), 0.0), 1.0)
+                    bearingRampPrevEase = ease
+                    let finished = t >= 1.0
+                    let lockNorth = finished && bearingRampLockNorthOnFinish
+                    if orb.globePose != nil {
+                        let maxPitch = Self.maxAllowedPitch(forEquatorialZoom: orb.equatorialZoom)
+                        var outPose = MaplibreVisionOSGlobePose()
+                        if maplibre_visionos_snap_globe_toward(
+                            mapPtr,
+                            true,
+                            bearingRampTargetDeg,
+                            false,
+                            0.0,
+                            stepFraction,
+                            maxPitch,
+                            &outPose
+                        ) {
+                            applyGlobePose(outPose, forceZeroBearing: lockNorth)
+                            orb = activeOrbit
+                        }
+                        if lockNorth {
+                            Task { @MainActor [weak self] in
+                                self?.parent.northLocked = true
+                            }
+                        }
+                    } else {
+                        let curBearing = Self.normalizeDegrees(bearingRampFromDeg + bearingRampDeltaDeg * ease)
+                        orb.bearingDeg = (finished && bearingRampLockNorthOnFinish) ? 0.0 : curBearing
+                        orb.globePose = nil
+                        liveOrbit = orb
+                        let syncedBearing = orb.bearingDeg
+                        Task { @MainActor [weak self] in
+                            guard let self else { return }
+                            self.parent.orbit.bearingDeg = syncedBearing
+                            self.parent.orbit.globePose = nil
+                            if lockNorth {
+                                self.parent.northLocked = true
+                            }
+                        }
+                    }
+                    if finished {
+                        bearingRampStartTime = nil
+                        bearingRampPrevEase = 0.0
+                        bearingRampLockNorthOnFinish = false
                     }
                 }
 
@@ -2335,6 +2502,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             if parent.primaryMode == .map {
                 mapNeedsRender = isUserGestureActive
                     || pitchRampStartTime != nil
+                    || bearingRampStartTime != nil
                     || stateOrCameraChanged
                     || tracksUpdatedThisTick
                     || appliedAsyncGeoJson
@@ -2727,29 +2895,34 @@ struct MaplibreMetalView: UIViewRepresentable {
         // MARK: - Ephemeris Sky, Daylight Chart Luminance, and 6-DoF Pose Sync
 
         @discardableResult
-        private func syncCelestialSkyAndStarfield(mapPtr: OpaquePointer) -> Bool {
+        private func syncCelestialSkyAndStarfield(mapPtr: OpaquePointer, hasAero: Bool) -> Bool {
             let utcUnixSec = Date().timeIntervalSince1970
             let curOrbSky = activeOrbit
+            let fallbackAltM = parent.controller.latestFrame?.ownship.altitudeMslM ?? 0.0
             let sky = parent.controller.evaluateSky(
                 utcUnixSeconds: utcUnixSec,
                 fallbackLatitudeDeg: curOrbSky.latitude,
                 fallbackLongitudeDeg: curOrbSky.longitude,
-                fallbackAltitudeDatumM: 0.0
+                fallbackAltitudeDatumM: fallbackAltM
             )
-            let useHostSunTerminator: Bool = {
-                guard parent.controller.celestialBody.isEarthWgs84 else {
-                    return sky.hasSun
-                }
-                if parent.layers.solarTerminator {
-                    return sky.hasSun
-                }
-                return !parent.layers.hasActiveAeroChart && sky.hasSun
-            }()
+            // Always supply real UTC Sun direction so Sun glare, Moon phase, twilight scattering,
+            // and daytime star fade work accurately in both SVS and Main Map. Night-side ground/chart
+            // luminance is governed solely by `nightBright`.
+            let useHostSunTerminator = sky.hasSun
             let nightBright: Float = {
                 guard parent.controller.celestialBody.isEarthWgs84 else {
-                    return max(sky.nightBrightness, 0.28)
+                    return max(sky.nightBrightness, 0.25)
                 }
-                return max(sky.nightBrightness, 0.55)
+                if parent.primaryMode == .svs {
+                    if hasAero && !parent.layers.solarTerminator {
+                        return 0.78
+                    }
+                    return 0.38
+                }
+                if parent.layers.solarTerminator {
+                    return 0.50
+                }
+                return hasAero ? 1.0 : 0.55
             }()
 
             let qKey = QuantizedSkyKey(
@@ -4488,7 +4661,11 @@ struct MaplibreMetalView: UIViewRepresentable {
                 }
                 view.drawableSize = CGSize(width: Int(width), height: Int(height))
             }
-            syncCelestialSkyAndStarfield(mapPtr: created)
+            let hasAero =
+                parent.layers.hasActiveAeroChart
+                && parent.controller.celestialBody.isEarthWgs84
+                && !isSvsTerrainActive(layers: parent.layers)
+            syncCelestialSkyAndStarfield(mapPtr: created, hasAero: hasAero)
             noteInteractiveActivity()
         }
 

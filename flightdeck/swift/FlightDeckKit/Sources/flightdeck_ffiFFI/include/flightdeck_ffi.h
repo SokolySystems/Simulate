@@ -742,6 +742,12 @@ FlightDeckByteBuffer flightdeck_georef_solve_geopdf_vp_json(const char *input_js
 FlightDeckByteBuffer flightdeck_georef_solve_apd_vectors_json(const char *input_json);
 FlightDeckByteBuffer flightdeck_georef_solve_apd_thresholds_json(const char *input_json);
 FlightDeckByteBuffer flightdeck_georef_solve_apd_graticule_json(const char *input_json);
+FlightDeckByteBuffer flightdeck_aircraft_classify_json(const char *tail_utf8);
+FlightDeckByteBuffer flightdeck_aircraft_parse_lookup_json(
+    const char *authority_utf8,
+    const char *tail_utf8,
+    const char *body_utf8
+);
 
 #ifdef __cplusplus
 }

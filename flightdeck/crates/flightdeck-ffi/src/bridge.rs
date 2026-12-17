@@ -20,6 +20,8 @@ pub mod navdata;
 pub mod panel;
 /// Planetary reference, sky ephemeris, starfield, and conformal HUD FOV C-ABI entry points.
 pub mod planet;
+/// Aircraft tail registration classification and civil registry parser C-ABI entry points.
+pub mod registry;
 /// Host device IMU & internal GPS/baro fusion C-ABI entry points.
 pub mod sensors;
 
@@ -87,6 +89,7 @@ pub use planet::{
     flightdeck_session_set_camera_view, flightdeck_session_set_flight_plan_route,
     flightdeck_session_set_hud_fov, flightdeck_session_stars_f32,
 };
+pub use registry::{flightdeck_aircraft_classify_json, flightdeck_aircraft_parse_lookup_json};
 pub use sensors::{
     flightdeck_session_cage_attitude_zero, flightdeck_session_ingest_device_gnss,
     flightdeck_session_ingest_device_imu, flightdeck_session_reset_attitude_cage,

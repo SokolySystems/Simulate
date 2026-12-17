@@ -10,6 +10,7 @@ description = "C-ABI staticlib bridge exposing flightdeck crates to Swift, iPadO
 crate-type = ["staticlib", "lib"]
 
 [dependencies]
+aircraft-registry = { path = "../aircraft-registry" }
 flightdeck-briefing = { path = "../flightdeck-briefing" }
 flightdeck-core = { path = "../flightdeck-core" }
 flightdeck-link = { path = "../flightdeck-link" }

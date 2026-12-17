@@ -158,6 +158,24 @@ extension FlightDeckController {
         return removed
     }
 
+    /// Returns the most relevant active/filed/overdue `FlightPlanRecord` matching the current Earth route, if any.
+    public func activeMatchingFlightPlanRecord() -> FlightPlanRecord? {
+        guard let comp = activeBriefingRouteComponents() else { return nil }
+        let dep = comp.departure.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let dest = comp.destination.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let matching = flightPlanRecords.filter { rec in
+            let rDep = rec.plan.departure?.icaoString.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
+            let rDest = rec.plan.destination?.icaoString.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
+            return rDep == dep && rDest == dest
+        }
+        return matching.first(where: {
+            if case let .filed(meta) = $0.filing {
+                return meta.status == .overdue || meta.status == .active || meta.status == .proposed
+            }
+            return false
+        }) ?? matching.sorted(by: { $0.updatedAtUnix > $1.updatedAtUnix }).first
+    }
+
     /// Executes an OIDC-authenticated lifecycle transition (`file`/`amend`/`activate`/`cancel`/`close`) via relay + Rust.
     public func applyFlightPlanLifecycle(
         record: FlightPlanRecord,

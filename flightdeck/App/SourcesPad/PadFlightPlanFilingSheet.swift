@@ -267,7 +267,7 @@ struct PadFlightPlanFilingSheet: View {
                 }
             }
             .sheet(isPresented: $isAccountSheetPresented) {
-                PadBriefingCredentialSheet()
+                PadBriefingCredentialSheet(controller: controller)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }

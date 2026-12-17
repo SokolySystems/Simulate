@@ -89,6 +89,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "aircraft-registry"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "airmass-awc"
 version = "0.1.0"
 source = "git+https://github.com/SokolySystems/Airmass?rev=0230216833ab875c7a8ed3ce407b8df6cd2d8500#0230216833ab875c7a8ed3ce407b8df6cd2d8500"
@@ -3180,7 +3188,7 @@ dependencies = [
 [[package]]
 name = "maplibre"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=141ae4d4e8e0029350230d5f0dda577a2c48766f#141ae4d4e8e0029350230d5f0dda577a2c48766f"
+source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=273fc5d268a511f161c65c0957b9ff5b790311a6#273fc5d268a511f161c65c0957b9ff5b790311a6"
 dependencies = [
  "async-trait",
  "bytemuck",
@@ -3238,7 +3246,7 @@ dependencies = [
 [[package]]
 name = "maplibre-build-tools"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=141ae4d4e8e0029350230d5f0dda577a2c48766f#141ae4d4e8e0029350230d5f0dda577a2c48766f"
+source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=273fc5d268a511f161c65c0957b9ff5b790311a6#273fc5d268a511f161c65c0957b9ff5b790311a6"
 dependencies = [
  "flate2",
  "log",
@@ -3251,7 +3259,7 @@ dependencies = [
 [[package]]
 name = "maplibre-coords"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=141ae4d4e8e0029350230d5f0dda577a2c48766f#141ae4d4e8e0029350230d5f0dda577a2c48766f"
+source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=273fc5d268a511f161c65c0957b9ff5b790311a6#273fc5d268a511f161c65c0957b9ff5b790311a6"
 dependencies = [
  "bytemuck",
  "bytemuck_derive",
@@ -3263,7 +3271,7 @@ dependencies = [
 [[package]]
 name = "maplibre-tcs"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=141ae4d4e8e0029350230d5f0dda577a2c48766f#141ae4d4e8e0029350230d5f0dda577a2c48766f"
+source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=273fc5d268a511f161c65c0957b9ff5b790311a6#273fc5d268a511f161c65c0957b9ff5b790311a6"
 dependencies = [
  "downcast-rs 2.0.2",
  "maplibre-coords",
@@ -6681,7 +6689,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",

@@ -1,0 +1,16 @@
+[package]
+name = "aircraft-registry"
+description = "AGPL-3.0-or-later aircraft tail registration classifier, offline Mode S hex solver, ICAO Doc 8643 normalizer, and civil registry response parsers"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+publish = true
+keywords = ["aviation", "aircraft", "faa", "registration", "mode-s"]
+categories = ["aerospace", "encoding", "parser-implementations"]
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+thiserror = { workspace = true }

@@ -10,6 +10,7 @@ import UIKit
 ///    the file back; opening it installs it (`FlightDeckPadApp.handleIncomingUrl`). Pasting the
 ///    credential text here works too.
 struct PadBriefingCredentialSheet: View {
+    var controller: FlightDeckController? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var label: String = UIDevice.current.name
     @State private var status: CredentialInfo? = DeviceCredentialManager().status()
@@ -17,6 +18,8 @@ struct PadBriefingCredentialSheet: View {
     @State private var message: String?
     @State private var isError = false
     @State private var pasted = ""
+    @State private var isPilotSheetPresented = false
+    @State private var isVehicleSheetPresented = false
     private let store = BriefingSettingsStore()
 
     var body: some View {
@@ -41,6 +44,9 @@ struct PadBriefingCredentialSheet: View {
                 if store.deviceCredentialsEnabled {
                     deviceCredentialSections
                 }
+                if let controller {
+                    pilotAndAircraftHubSections(controller: controller)
+                }
             }
             .navigationTitle(store.deviceCredentialsEnabled ? "Briefing credential" : "Account")
             .navigationBarTitleDisplayMode(.inline)
@@ -55,6 +61,83 @@ struct PadBriefingCredentialSheet: View {
             .onReceive(NotificationCenter.default.publisher(for: .briefingCredentialInstalled)) { _ in
                 refresh()
             }
+            .onReceive(NotificationCenter.default.publisher(for: .oidcSessionDidChange)) { _ in
+                controller?.reloadUserFilingStore()
+            }
+            .sheet(isPresented: $isPilotSheetPresented) {
+                if let controller {
+                    PadPilotProfileSheet(controller: controller)
+                        .presentationDetents([.large])
+                        .presentationDragIndicator(.visible)
+                }
+            }
+            .sheet(isPresented: $isVehicleSheetPresented) {
+                if let controller {
+                    PadVehicleEditorSheet(controller: controller)
+                        .presentationDetents([.large])
+                        .presentationDragIndicator(.visible)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func pilotAndAircraftHubSections(controller: FlightDeckController) -> some View {
+        let pic = controller.pilotProfile.contact
+        let picConfigured = !pic.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !pic.phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        Section("Pilot in Command (Item 19)") {
+            Button {
+                isPilotSheetPresented = true
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(pic.fullName.isEmpty ? "Pilot Profile" : pic.fullName)
+                            .foregroundStyle(.primary)
+                        if picConfigured {
+                            let base = pic.homeBase.isEmpty ? "" : " · \(pic.homeBase)"
+                            Text("\(pic.phone)\(base)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("Not set — required for ICAO flight plan filing")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .buttonStyle(.plain)
+        }
+
+        let activeAircraft = controller.selectedUserVehicle
+        Section("My Aircraft") {
+            Button {
+                isVehicleSheetPresented = true
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(activeAircraft.identity.registration) · \(activeAircraft.identity.aircraftType.displayCode)")
+                            .font(.body.monospaced().bold())
+                            .foregroundStyle(.primary)
+                        let subtitle = activeAircraft.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? "\(controller.userVehicles.count) saved"
+                            : "\(activeAircraft.displayName) · \(controller.userVehicles.count) saved"
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .buttonStyle(.plain)
         }
     }
 

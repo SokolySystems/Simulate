@@ -10,6 +10,11 @@ struct PadVehicleEditorSheet: View {
     @State private var selectedId: String = ""
     @State private var vm: VehicleEditorState?
     @State private var errorMessage: String?
+    @State private var classification: RegistrationClassification?
+    @State private var lookupRecord: AircraftRegistryRecord?
+    @State private var isLookingUp: Bool = false
+    @State private var lookupError: String?
+    @State private var appliedRegistryTail: String?
 
     var body: some View {
         NavigationStack {
@@ -17,13 +22,19 @@ struct PadVehicleEditorSheet: View {
                 Section("Saved Aircraft") {
                     Picker("Aircraft", selection: $selectedId) {
                         ForEach(controller.userVehicles) { v in
-                            Text("\(v.identity.registration) · \(v.identity.aircraftType.displayCode)\(v.isDefault ? " ★" : "")")
+                            let tailLabel = v.identity.registration.isEmpty ? "New Aircraft" : v.identity.registration
+                            let typeLabel = v.identity.aircraftType.displayCode.isEmpty ? "—" : v.identity.aircraftType.displayCode
+                            Text("\(tailLabel) · \(typeLabel)\(v.isDefault ? " ★" : "")")
                                 .tag(v.id)
                         }
                     }
                     .onChange(of: selectedId) { _, newId in
                         if let found = controller.userVehicles.first(where: { $0.id == newId }) {
                             vm = try? FplBridge.vehicleEditorInit(found)
+                            appliedRegistryTail = nil
+                            lookupRecord = nil
+                            lookupError = nil
+                            refreshClassification()
                         }
                     }
                     HStack {
@@ -31,12 +42,19 @@ struct PadVehicleEditorSheet: View {
                             let fresh = UserVehicle(
                                 id: UUID().uuidString,
                                 ownerUserId: controller.activeUserId,
-                                displayName: "New Aircraft",
+                                displayName: "",
                                 isDefault: false,
-                                identity: VehicleIdentity(registration: "N")
+                                identity: VehicleIdentity(
+                                    registration: "",
+                                    aircraftType: .icao("")
+                                )
                             )
                             selectedId = fresh.id
+                            appliedRegistryTail = nil
+                            lookupRecord = nil
+                            lookupError = nil
                             vm = try? FplBridge.vehicleEditorInit(fresh)
+                            refreshClassification()
                         }
                         Spacer()
                         if let v = vm?.vehicle, controller.userVehicles.contains(where: { $0.id == v.id && !$0.isDefault }) {
@@ -50,11 +68,34 @@ struct PadVehicleEditorSheet: View {
 
                 if let vm {
                     Section("Airframe Identity (Items 7, 9, CODE/)") {
-                        TextField("Display Name", text: textBinding({ vm.vehicle.displayName }) { .setDisplayName($0) })
                         TextField("Tail Registration (e.g. N172SP)", text: textBinding({ vm.vehicle.identity.registration }) { .setRegistration($0) })
                             .textInputAutocapitalization(.characters)
-                        TextField("Callsign (Optional — auto-sets REG/)", text: textBinding({ vm.vehicle.identity.defaultCallsign ?? "" }) { .setDefaultCallsign($0) })
-                            .textInputAutocapitalization(.characters)
+
+                        registryLookupBar(vm: vm)
+
+                        if let rec = lookupRecord {
+                            registryConfirmationCard(rec)
+                        } else if let lookupError {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.circle")
+                                    .foregroundStyle(.orange)
+                                Text(lookupError)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        if lookupRecord == nil,
+                           let offlineHex = classification?.modeSHexOffline,
+                           (vm.vehicle.identity.icao24Hex ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Button {
+                                dispatch(.setIcao24Hex(offlineHex))
+                            } label: {
+                                Label("Use Offline Mode S Hex (\(offlineHex))", systemImage: "cpu")
+                                    .font(.caption)
+                            }
+                        }
+
                         TextField("ICAO Type (e.g. C172 or ZZZZ)", text: Binding(
                             get: { vm.vehicle.identity.aircraftType.displayCode },
                             set: { code in
@@ -80,8 +121,11 @@ struct PadVehicleEditorSheet: View {
                                 Text(w.rawValue).tag(w)
                             }
                         }
+                        TextField("Callsign (Optional — auto-sets REG/)", text: textBinding({ vm.vehicle.identity.defaultCallsign ?? "" }) { .setDefaultCallsign($0) })
+                            .textInputAutocapitalization(.characters)
                         TextField("ICAO 24-bit Hex (CODE/)", text: textBinding({ vm.vehicle.identity.icao24Hex ?? "" }) { .setIcao24Hex($0) })
                             .textInputAutocapitalization(.characters)
+                        TextField("Display Name (Optional)", text: textBinding({ vm.vehicle.displayName }) { .setDisplayName($0) })
                     }
 
                     Section("Field 10a Com/Nav & MEL (\(vm.encoded10aPreview))") {
@@ -201,9 +245,178 @@ struct PadVehicleEditorSheet: View {
             .onAppear {
                 let target = initialVehicle ?? controller.selectedUserVehicle
                 selectedId = target.id
+                appliedRegistryTail = nil
                 vm = try? FplBridge.vehicleEditorInit(target)
+                refreshClassification()
+            }
+            .onChange(of: vm?.vehicle.identity.registration) { oldReg, newReg in
+                lookupRecord = nil
+                lookupError = nil
+                refreshClassification()
+                let prev = (oldReg ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                let next = (newReg ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                if let applied = appliedRegistryTail,
+                   next != applied.uppercased() || next.count < prev.count {
+                    clearAppliedRegistryFields()
+                }
             }
         }
+    }
+
+    @ViewBuilder
+    private func registryLookupBar(vm: VehicleEditorState) -> some View {
+        let trimmed = vm.vehicle.identity.registration.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let cls = classification {
+                        HStack(spacing: 6) {
+                            Text(cls.normalized)
+                                .font(.caption.monospaced().bold())
+                            Text(cls.authorityLabel)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let hint = cls.classHint {
+                            Text(hint)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                Spacer()
+                if classification?.supportsOnlineLookup == true {
+                    Button {
+                        runLookup(for: vm.vehicle.identity.registration)
+                    } label: {
+                        if isLookingUp {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Label("Look up FAA", systemImage: "magnifyingglass")
+                                .font(.caption.bold())
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(isLookingUp)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func registryConfirmationCard(_ rec: AircraftRegistryRecord) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if rec.status == .reserved {
+                Label("Reserved N-Number (no active airframe on file)", systemImage: "bookmark")
+                    .font(.caption.bold())
+                    .foregroundStyle(.orange)
+                HStack {
+                    if let hex = rec.modeSHex {
+                        Button("Apply Mode S Hex (\(hex))") {
+                            dispatch(.setRegistration(rec.registration))
+                            dispatch(.setIcao24Hex(hex))
+                            appliedRegistryTail = rec.registration
+                            lookupRecord = nil
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                    Button("Dismiss") { lookupRecord = nil }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+            } else {
+                Text(rec.suggestedDisplayName ?? [rec.mfrYear, rec.manufacturer, rec.model].compactMap { $0 }.joined(separator: " "))
+                    .font(.subheadline.bold())
+                let detailParts = [rec.aircraftTypeDesc, rec.engineTypeDesc, rec.classification].compactMap { $0 }
+                if !detailParts.isEmpty {
+                    Text(detailParts.joined(separator: " · "))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                HStack(spacing: 10) {
+                    if let hex = rec.modeSHex {
+                        Text("Mode S: \(hex)")
+                            .font(.caption2.monospaced())
+                    }
+                    if let icao = rec.suggestedIcaoType {
+                        Text("ICAO: \(icao) (\(rec.suggestedWake ?? "L"))")
+                            .font(.caption2.monospaced())
+                    }
+                }
+                .foregroundStyle(.secondary)
+
+                Text("Avionics (10a/10b) & color remain unchanged.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                HStack {
+                    Button("Apply") {
+                        applyRegistryRecord(rec)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    Button("Dismiss") {
+                        lookupRecord = nil
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func refreshClassification() {
+        let reg = vm?.vehicle.identity.registration ?? ""
+        classification = try? AircraftRegistryBridge.classify(reg)
+    }
+
+    private func runLookup(for rawTail: String) {
+        isLookingUp = true
+        lookupError = nil
+        lookupRecord = nil
+        Task { @MainActor in
+            defer { isLookingUp = false }
+            do {
+                lookupRecord = try await AircraftRegistryBridge.lookup(tail: rawTail)
+            } catch {
+                lookupError = error.localizedDescription
+            }
+        }
+    }
+
+    private func clearAppliedRegistryFields() {
+        dispatch(.setDisplayName(""))
+        dispatch(.setAircraftType(code: "", typDescription: nil, autoWake: false))
+        dispatch(.setWakeTurbulence(.light))
+        dispatch(.setIcao24Hex(""))
+        appliedRegistryTail = nil
+    }
+
+    private func applyRegistryRecord(_ rec: AircraftRegistryRecord) {
+        dispatch(.setRegistration(rec.registration))
+        if let name = rec.suggestedDisplayName, !name.isEmpty {
+            dispatch(.setDisplayName(name))
+        }
+        if let icao = rec.suggestedIcaoType, !icao.isEmpty {
+            dispatch(.setAircraftType(
+                code: icao,
+                typDescription: rec.suggestedTypDescription,
+                autoWake: true
+            ))
+        }
+        if let wakeRaw = rec.suggestedWake,
+           let wake = WakeTurbulenceCategory(rawValue: wakeRaw) {
+            dispatch(.setWakeTurbulence(wake))
+        }
+        if let hex = rec.modeSHex, !hex.isEmpty {
+            dispatch(.setIcao24Hex(hex))
+        }
+        appliedRegistryTail = rec.registration
+        lookupRecord = nil
     }
 
     private func textBinding(_ get: @escaping () -> String, _ action: @escaping (String) -> VehicleEditorAction) -> Binding<String> {

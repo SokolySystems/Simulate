@@ -10,9 +10,6 @@ struct PadBottomFplGcsBar: View {
     @Binding var orbit: OrbitCameraState
     @Binding var isFplSheetPresented: Bool
     @Binding var isReceiverSheetPresented: Bool
-    /// Called with the bundle after a successful Brief tap so the cockpit can frame it on the map.
-    var onBriefingLoaded: (LeidosBriefingBundle) -> Void = { _ in }
-    @State private var isCredentialSheetPresented = false
 
     var body: some View {
         PadGlassContainer(spacing: 10) {
@@ -70,11 +67,7 @@ struct PadBottomFplGcsBar: View {
                     .padding(.vertical, 1)
             }
             .padGlassPillButtonStyle()
-            .accessibilityLabel("Open Flight Plan and GCS Drawer")
-
-            if summary.hasRoute, controller.primaryBody == .earth, !controller.isPreviewingTrack {
-                briefButton
-            }
+            .accessibilityLabel("Open Flight Plan Drawer")
 
             HStack(spacing: 12) {
                 telemetryItem(
@@ -95,76 +88,6 @@ struct PadBottomFplGcsBar: View {
             .padding(.vertical, 7)
             .padLiquidGlassCapsule(interactive: false)
         }
-    }
-
-    /// Fetches a Leidos route briefing for the current flight plan; hazards land on the map through
-    /// `briefingOverlayRevision` (design-briefing-map §4.9).
-    private var briefButton: some View {
-        Button {
-            // Passkey-only build and nobody signed in: open the account page instead of failing.
-            if BriefingSettingsStore().needsSignIn {
-                isCredentialSheetPresented = true
-                return
-            }
-            Task { @MainActor in
-                if let bundle = await controller.requestCurrentRouteBriefing() {
-                    onBriefingLoaded(bundle)
-                }
-            }
-        } label: {
-            HStack(spacing: 5) {
-                if controller.isFetchingBriefing {
-                    ProgressView()
-                        .controlSize(.mini)
-                } else {
-                    // A document, not a warning triangle: the button fetches a briefing, it is not an alert.
-                    Image(systemName: controller.activeBriefing == nil ? "doc.text" : "doc.text.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
-                Text("Brief")
-                    .font(.system(size: 12, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.primary)
-            }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
-        }
-        .padGlassPillButtonStyle()
-        .disabled(controller.isFetchingBriefing)
-        .contextMenu {
-            if controller.activeBriefing != nil {
-                Button {
-                    controller.setBriefingOverlayVisible(!controller.briefingOverlayVisible)
-                } label: {
-                    Label(
-                        controller.briefingOverlayVisible ? "Hide briefing on map" : "Show briefing on map",
-                        systemImage: controller.briefingOverlayVisible ? "eye.slash" : "eye"
-                    )
-                }
-                Button(role: .destructive) {
-                    controller.clearActiveBriefing()
-                } label: {
-                    Label("Clear briefing", systemImage: "xmark.circle")
-                }
-            }
-            Button {
-                isCredentialSheetPresented = true
-            } label: {
-                Label(BriefingSettingsStore().deviceCredentialsEnabled ? "Briefing credential…" : "Account…",
-                      systemImage: BriefingSettingsStore().deviceCredentialsEnabled ? "key" : "person.crop.circle")
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .openBriefingCredentialPage)) { _ in
-            isCredentialSheetPresented = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .briefingSignInRequired)) { _ in
-            isCredentialSheetPresented = true
-        }
-        .sheet(isPresented: $isCredentialSheetPresented) {
-            PadBriefingCredentialSheet()
-                .presentationDetents([.large])
-        }
-        .accessibilityLabel("Get Flight Service briefing for this route")
     }
 
     @ViewBuilder
@@ -274,12 +197,14 @@ struct PadBottomFplGcsBar: View {
                 }
             }
 
-            Text(gcsAuthorityShortBadge)
-                .font(.system(size: 9, weight: .heavy, design: .monospaced))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(gcsAuthorityBackground, in: Capsule())
-                .foregroundStyle(gcsAuthorityColor)
+            if let badge = compactFplStatusBadge(summary: summary) {
+                Text(badge.label)
+                    .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(badge.tint.opacity(0.20), in: Capsule())
+                    .foregroundStyle(badge.tint)
+            }
 
             Image(systemName: "chevron.up")
                 .font(.system(size: 9.5, weight: .bold))
@@ -419,29 +344,28 @@ struct PadBottomFplGcsBar: View {
         return controller.gcsState.receiverFamily.badgeLabel
     }
 
-    private var gcsAuthorityShortBadge: String {
-        if controller.isPreviewingTrack { return "REPLAY" }
-        if controller.gcsState.canActuate(isKmlPreview: false) {
-            let armTag = controller.gcsState.armTelegraphArmed ? "ARM" : "SAFE"
-            return "LEASE · \(armTag)"
+    private func compactFplStatusBadge(summary: CompactFlightPlanSummary) -> (label: String, tint: Color)? {
+        if controller.isPreviewingTrack {
+            return ("REPLAY", PadFplPalette.plannedRoute)
         }
-        return "OBS"
-    }
-
-    private var gcsAuthorityColor: Color {
-        if controller.isPreviewingTrack { return PadFplPalette.plannedRoute }
-        if controller.gcsState.canActuate(isKmlPreview: false) {
-            return controller.gcsState.armTelegraphArmed ? PadFplPalette.caution : PadFplPalette.confirmed
+        guard summary.hasRoute, controller.primaryBody == .earth else { return nil }
+        if let active = controller.activeMatchingFlightPlanRecord() {
+            switch active.filing {
+            case let .filed(meta):
+                switch meta.status {
+                case .overdue: return ("OVERDUE", PadFplPalette.caution)
+                case .active: return ("ACTIVE", PadFplPalette.confirmed)
+                case .proposed: return ("FILED", PadFplPalette.plannedRoute)
+                case .closed, .cancelled: break
+                }
+            case .draft:
+                break
+            }
         }
-        return .secondary
-    }
-
-    private var gcsAuthorityBackground: Color {
-        if controller.isPreviewingTrack { return PadFplPalette.plannedRoute.opacity(0.18) }
-        if controller.gcsState.canActuate(isKmlPreview: false) {
-            return (controller.gcsState.armTelegraphArmed ? PadFplPalette.caution : PadFplPalette.confirmed).opacity(0.20)
+        if controller.activeBriefing != nil {
+            return ("BRIEFED", PadTheme.accent)
         }
-        return PadFplPalette.surfaceWell
+        return nil
     }
 
     private func telemetryItem(label: String, value: String) -> some View {
@@ -467,13 +391,14 @@ enum PadFplSheetTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// Interactive EFB Flight Plan bubble editor + Typed NavLog + Embedded Vertical Profile + Destination 3D Runway + `Sokoly` GCS sheet.
+/// Interactive EFB Flight Plan bubble editor + Typed NavLog + Embedded Vertical Profile + Destination 3D Runway + Lifecycle sheet.
 struct PadFplAndGcsSheet: View {
     @Bindable var controller: FlightDeckController
     @Binding var primaryMode: PadPrimaryViewMode
     @Binding var orbit: OrbitCameraState
     var initialDraftQuery: String = ""
     var initialTab: PadFplSheetTab = .route
+    var onBriefingLoaded: (LeidosBriefingBundle) -> Void = { _ in }
     var onInspectPlate: (PresentedPlateRequest) -> Void = { _ in }
     var onPinnedPlateToMap: ((PinnedMapPlate) -> Void)? = nil
     var onInspectWaypointDetails: ((NavigationPoint) -> Void)? = nil
@@ -527,6 +452,7 @@ struct PadFplAndGcsSheet: View {
                             )
 
                             if controller.primaryBody == .earth {
+                                flightLifecycleAndAircraftStrip
                                 cruisePerformanceStrip
                                 PadProcedurePickerCard(
                                     controller: controller,
@@ -549,7 +475,6 @@ struct PadFplAndGcsSheet: View {
                             }
 
                             corridorBookmarksSection
-                            sokolyGcsControlSection
                         }
                     }
                     .padding(16)
@@ -569,49 +494,12 @@ struct PadFplAndGcsSheet: View {
                     profileSlice = controller.corridorProfileSlice(cruiseAltitudeFt: alt)
                 }
             }
-            .navigationTitle("Flight Plan & Sokoly GCS")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Button {
-                            if let draft = try? controller.createFlightPlanDraftFromActiveRoute() {
-                                filingDraftRecord = draft
-                            }
-                        } label: {
-                            Label("File / Manage ICAO Plan…", systemImage: "paperplane")
-                        }
-                        Button {
-                            isPlanListSheetPresented = true
-                        } label: {
-                            Label("Saved & Filed Plans…", systemImage: "list.bullet.rectangle")
-                        }
-                        Button {
-                            isVehicleSheetPresented = true
-                        } label: {
-                            Label("Aircraft & Equipment…", systemImage: "airplane")
-                        }
-                        Button {
-                            isPilotSheetPresented = true
-                        } label: {
-                            Label("Pilot Profile…", systemImage: "person.text.rectangle")
-                        }
-                        Divider()
-                        Button {
-                            isAccountSheetPresented = true
-                        } label: {
-                            let isSignedIn: Bool = if case .authenticated = controller.authSessionGate {
-                                true
-                            } else {
-                                false
-                            }
-                            Label(
-                                isSignedIn ? "Account (Signed In)…" : "Sign In to File…",
-                                systemImage: isSignedIn ? "person.crop.circle.badge.checkmark" : "person.badge.key"
-                            )
-                        }
+                    Button {
+                        isPlanListSheetPresented = true
                     } label: {
-                        Label("Filing", systemImage: "doc.badge.gearshape")
+                        Label("Saved Plans", systemImage: "list.bullet.rectangle")
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -644,7 +532,7 @@ struct PadFplAndGcsSheet: View {
                     .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $isAccountSheetPresented) {
-                PadBriefingCredentialSheet()
+                PadBriefingCredentialSheet(controller: controller)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }
@@ -1164,64 +1052,168 @@ struct PadFplAndGcsSheet: View {
         .padSheetSectionSurface(cornerRadius: 16)
     }
 
-    private var sokolyGcsControlSection: some View {
-        let canActuate = controller.gcsState.canActuate(isKmlPreview: controller.isPreviewingTrack)
-        let gateNote = controller.gcsState.gatingReason(isKmlPreview: controller.isPreviewingTrack)
+    @ViewBuilder
+    private var flightLifecycleAndAircraftStrip: some View {
+        let vehicle = controller.selectedUserVehicle
+        let hasRoute = controller.flightPlanWaypoints.count >= 2
+        let matchingRecord = controller.activeMatchingFlightPlanRecord()
+        let pic = controller.pilotProfile.contact
+        let picIncomplete = pic.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || pic.phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("Sokoly GCS Control Plane", systemImage: "dot.radiowaves.left.and.right")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.primary)
-                Spacer()
-                Text(canActuate ? "ACTIVE LEASE" : "OBSERVING")
-                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(canActuate ? PadFplPalette.confirmed.opacity(0.18) : PadFplPalette.surfaceWell, in: Capsule())
-                    .foregroundStyle(canActuate ? PadFplPalette.confirmed : .secondary)
+        let statusBadge: (label: String, tint: Color) = {
+            if let rec = matchingRecord, case let .filed(meta) = rec.filing {
+                switch meta.status {
+                case .overdue: return ("OVERDUE", PadFplPalette.caution)
+                case .active: return ("ACTIVE", PadFplPalette.confirmed)
+                case .proposed: return ("FILED", PadFplPalette.plannedRoute)
+                case .closed: return ("CLOSED", .secondary)
+                case .cancelled: return ("CANCELLED", .secondary)
+                }
             }
+            if controller.activeBriefing != nil {
+                return ("BRIEFED", PadTheme.accent)
+            }
+            return ("DRAFT", .secondary)
+        }()
 
-            HStack(spacing: 12) {
-                Toggle(
-                    "Acquire Control Lease",
-                    isOn: Binding(
-                        get: { controller.gcsState.hasControlLease },
-                        set: { want in
-                            if controller.gcsState.receiverFamily.supportsControlUplink, !controller.isPreviewingTrack {
-                                controller.gcsState.hasControlLease = want
-                                if !want { controller.gcsState.armTelegraphArmed = false }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(controller.userVehicles) { v in
+                        Button {
+                            if let uuid = UUID(uuidString: v.id) {
+                                controller.selectAircraft(id: uuid)
+                            }
+                        } label: {
+                            Label(
+                                "\(v.identity.registration) · \(v.identity.aircraftType.displayCode)",
+                                systemImage: v.id == vehicle.id ? "checkmark" : "airplane"
+                            )
+                        }
+                    }
+                    Divider()
+                    Button {
+                        isVehicleSheetPresented = true
+                    } label: {
+                        Label("Manage Aircraft…", systemImage: "slider.horizontal.3")
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "airplane")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("\(vehicle.identity.registration) · \(vehicle.identity.aircraftType.displayCode)")
+                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(PadFplPalette.surfaceWell, in: Capsule())
+                }
+                .buttonStyle(.plain)
+
+                if hasRoute {
+                    Text(statusBadge.label)
+                        .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(statusBadge.tint.opacity(0.18), in: Capsule())
+                        .foregroundStyle(statusBadge.tint)
+                }
+
+                Spacer(minLength: 4)
+
+                if hasRoute {
+                    HStack(spacing: 6) {
+                        Button {
+                            if BriefingSettingsStore().needsSignIn {
+                                isAccountSheetPresented = true
+                                return
+                            }
+                            Task { @MainActor in
+                                if let bundle = await controller.requestCurrentRouteBriefing() {
+                                    onBriefingLoaded(bundle)
+                                    dismiss()
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                if controller.isFetchingBriefing {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Image(systemName: controller.activeBriefing == nil ? "doc.text" : "doc.text.fill")
+                                        .font(.system(size: 11, weight: .semibold))
+                                }
+                                Text(controller.activeBriefing == nil ? "Brief" : "Re-brief")
+                                    .font(.caption.bold())
                             }
                         }
-                    )
-                )
-                .disabled(!controller.gcsState.receiverFamily.supportsControlUplink || controller.isPreviewingTrack)
-                .font(.caption.weight(.semibold))
-                .tint(PadFplPalette.confirmed)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(controller.isFetchingBriefing)
 
-                Toggle("ARM Telegraph", isOn: $controller.gcsState.armTelegraphArmed)
-                    .disabled(!canActuate)
-                    .font(.caption.weight(.semibold))
-                    .tint(PadFplPalette.caution)
-            }
+                        if controller.activeBriefing != nil {
+                            Menu {
+                                Button {
+                                    controller.setBriefingOverlayVisible(!controller.briefingOverlayVisible)
+                                } label: {
+                                    Label(
+                                        controller.briefingOverlayVisible ? "Hide Briefing on Map" : "Show Briefing on Map",
+                                        systemImage: controller.briefingOverlayVisible ? "eye.slash" : "eye"
+                                    )
+                                }
+                                Button(role: .destructive) {
+                                    controller.clearActiveBriefing()
+                                } label: {
+                                    Label("Clear Briefing", systemImage: "xmark.circle")
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                                    .font(.subheadline)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
 
-            HStack(spacing: 8) {
-                ForEach(["NAV FPL", "HOLD", "ALT HOLD", "RTL"], id: \.self) { cmd in
-                    let engaged = (controller.gcsState.activeGuidanceMode == cmd)
-                    Button(cmd) {
-                        controller.executeGcsCommand(cmd)
+                        Button {
+                            if let existing = matchingRecord {
+                                filingDraftRecord = existing
+                            } else if let draft = try? controller.createFlightPlanDraftFromActiveRoute() {
+                                filingDraftRecord = draft
+                            }
+                        } label: {
+                            Label(matchingRecord == nil ? "File" : "Manage", systemImage: "paperplane")
+                                .font(.caption.bold())
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .tint(PadFplPalette.plannedRoute)
                     }
-                    .disabled(!canActuate)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .tint(engaged ? PadFplPalette.confirmed : PadFplPalette.plannedRoute)
-                    .font(.caption.monospaced().bold())
                 }
             }
 
-            Text(gateNote ?? controller.gcsState.lastCommandNote)
-                .font(.caption2.monospaced())
-                .foregroundStyle(gateNote != nil ? PadFplPalette.caution : .secondary)
+            if hasRoute && picIncomplete {
+                Button {
+                    isPilotSheetPresented = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "person.text.rectangle")
+                            .font(.caption2)
+                        Text("Complete Pilot Profile (name & phone) before filing")
+                            .font(.caption2.weight(.semibold))
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption2)
+                    }
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(12)
         .padSheetSectionSurface(cornerRadius: 16)

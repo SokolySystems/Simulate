@@ -48,6 +48,7 @@ struct PadCockpitView: View {
     @State private var briefingPdfRequest: BriefingPdfRequest?
     @State private var isBriefingAssistantOpen = false
     @State private var isBriefingStopDetailOpen = false
+    @State private var isAccountSheetPresented = false
 
     /// Conformal HUD is strictly a 1st-person cockpit (`SVS -> FPV`) boresight instrument;
     /// exiting `SVS` or switching to `Chase` never leaves HUD symbology over the map.
@@ -58,7 +59,7 @@ struct PadCockpitView: View {
     /// Hide the collapsed bottom dock whenever an editor/receiver/downloads/plate modal sheet is presented (`Pilotage` pattern)
     /// so the planner sheet and bottom controls never overlap.
     private var isModalSheetPresented: Bool {
-        isFplSheetPresented || isReceiverSheetPresented || isDownloadsSheetPresented
+        isFplSheetPresented || isReceiverSheetPresented || isDownloadsSheetPresented || isAccountSheetPresented
             || presentedPlateRequest != nil || inspectedWaypoint != nil || inspectedAirspace != nil
     }
 
@@ -593,10 +594,7 @@ struct PadCockpitView: View {
                     primaryMode: $primaryMode,
                     orbit: $orbit,
                     isFplSheetPresented: $isFplSheetPresented,
-                    isReceiverSheetPresented: $isReceiverSheetPresented,
-                    onBriefingLoaded: { bundle in
-                        showBriefingOnMap(bundle)
-                    }
+                    isReceiverSheetPresented: $isReceiverSheetPresented
                 )
             }
             .opacity(isModalSheetPresented ? 0.0 : 1.0)
@@ -711,6 +709,12 @@ struct PadCockpitView: View {
             if let item = listed.first(where: { $0.passing != nil }) ?? listed.first(where: { $0.hasLocation }) {
                 selectBriefingItem(item)
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openBriefingCredentialPage)) { _ in
+            isAccountSheetPresented = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .briefingSignInRequired)) { _ in
+            isAccountSheetPresented = true
         }
         .onAppear {
             // A briefing intent can launch the app before this view exists.
@@ -875,6 +879,11 @@ struct PadCockpitView: View {
             .pageSheetSizingIfAvailable()
             .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $isAccountSheetPresented) {
+            PadBriefingCredentialSheet(controller: controller)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
         .fullScreenCover(item: $briefingPdfRequest) { req in
             if let data = controller.activeBriefing?.pdfData {
                 PadBriefingPdfViewer(pdfData: data, item: req.item) { briefingPdfRequest = nil }
@@ -901,6 +910,9 @@ struct PadCockpitView: View {
             orbit: $orbit,
             initialDraftQuery: fplInitialQuery,
             initialTab: fplInitialTab,
+            onBriefingLoaded: { bundle in
+                showBriefingOnMap(bundle)
+            },
             onInspectPlate: { req in
                 isFplSheetPresented = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
