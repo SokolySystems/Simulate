@@ -17,9 +17,8 @@ pub use bridge::user_store::*;
 pub use bridge::{
     FlightDeckBodyInfo, FlightDeckByteBuffer, FlightDeckKmlStatus, FlightDeckMapSymbologyScale,
     FlightDeckSkyState, FlightDeckSpriteImage, flightdeck_aero_style_layers_json,
-    flightdeck_aero_symbol_layers_for_preset_json, flightdeck_aerocred_finish_presentation,
-    flightdeck_aerocred_inspect_credential, flightdeck_aerocred_prepare_presentation,
-    flightdeck_airac_code_at_unix, flightdeck_aircraft_classify_json,
+    flightdeck_aero_symbol_layers_for_preset_json, flightdeck_airac_code_at_unix,
+    flightdeck_aircraft_classify_json,
     flightdeck_aircraft_parse_lookup_json, flightdeck_airmass_advisories_geojson,
     flightdeck_airmass_geojson, flightdeck_airmass_ingest_awc_json,
     flightdeck_airmass_ingest_leidos_json, flightdeck_airmass_stations_geojson,

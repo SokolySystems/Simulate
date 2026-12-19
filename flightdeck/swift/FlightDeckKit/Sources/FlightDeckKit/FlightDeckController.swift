@@ -506,6 +506,8 @@ public final class FlightDeckController {
     var cachedNoticeOverlay: NoticeTfrOverlay?
     var cachedNoticeStatus: NoticeStatusSummary?
     var inspectedNoticeFacility: String?
+    @ObservationIgnored var immediateNoticeSyncTask: Task<Void, Never>?
+    @ObservationIgnored var noticesOnline: Bool = false
     /// Triggers an update of open inspector rows and selected notices when the painted feed changes.
     public internal(set) var graphicTfrRevision: UInt64 = 0
     /// Unified FAA TFR + NMS freshness status for the iPad layer controls.

@@ -100,17 +100,6 @@ public enum FlightDeckBuildGate {
         }
     }
 
-    /// Device credentials (`aerocred`) are strictly forbidden in production builds.
-    public static func isDeviceCredentialsAllowed(
-        plistFlag: Bool,
-        hasOidc: Bool,
-        for environment: FlightDeckEnvironment
-    ) -> Bool {
-        _ = hasOidc
-        guard environment == .staging else { return false }
-        return plistFlag
-    }
-
     private static func validateHTTPSURL(_ url: URL, for environment: FlightDeckEnvironment) throws {
         guard let scheme = url.scheme?.lowercased() else {
             throw EnvironmentPolicyViolation.malformedURL(url.absoluteString)

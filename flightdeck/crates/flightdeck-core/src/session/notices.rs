@@ -206,6 +206,12 @@ impl FlightDeckSession {
         self.flush_cache_only();
     }
 
+    /// Clears persisted backoff and planner debounces for `source_id` and flushes cache metadata.
+    pub fn clear_notice_backoff(&mut self, source_id: &str) {
+        self.notam.clear_source_backoff(source_id);
+        self.flush_cache_only();
+    }
+
     /// Archives an official Leidos briefing record, updates 3D/2D enrichment, and flushes cache.
     pub fn ingest_briefing_archive(
         &mut self,

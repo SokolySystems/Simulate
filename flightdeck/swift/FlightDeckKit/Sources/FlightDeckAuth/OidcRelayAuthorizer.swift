@@ -14,7 +14,6 @@ public struct OidcRelayAuthorizer: RelayAuthorizationProvider {
 
     public func authorize(_ request: inout URLRequest) async throws {
         let token = try await session.accessToken()
-        request.setValue(nil, forHTTPHeaderField: "x-aerocred-nonce")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
     }
 

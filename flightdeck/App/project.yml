@@ -210,7 +210,6 @@ targets:
         FlightDeckOidcIssuer: "$(FLIGHTDECK_OIDC_ISSUER)"
         FlightDeckOidcRpId: "$(FLIGHTDECK_OIDC_RP_ID)"
         FlightDeckOidcClientId: "$(FLIGHTDECK_OIDC_CLIENT_ID)"
-        FlightDeckDeviceCredentials: "$(FLIGHTDECK_DEVICE_CREDENTIALS)"
         FlightDeckSyncKeychainGroup: "$(DEVELOPMENT_TEAM).systems.sokoly.efb.sync"
         CFBundleURLTypes:
           - CFBundleURLName: "$(PRODUCT_BUNDLE_IDENTIFIER).fpl"
@@ -233,32 +232,11 @@ targets:
             LSHandlerRank: Default
             LSItemContentTypes:
               - com.google.earth.kml
-          - CFBundleTypeName: "Flight Deck Briefing Credential"
-            CFBundleTypeRole: Viewer
-            LSHandlerRank: Owner
-            LSItemContentTypes:
-              - systems.sokoly.flightdeck.credential
           - CFBundleTypeName: "GPX Flight Plan or Track"
             CFBundleTypeRole: Viewer
             LSHandlerRank: Default
             LSItemContentTypes:
               - com.topografix.gpx
-        UTExportedTypeDeclarations:
-          - UTTypeIdentifier: systems.sokoly.flightdeck.credential
-            UTTypeDescription: "Flight Deck Briefing Credential"
-            UTTypeConformsTo:
-              - public.data
-            UTTypeTagSpecification:
-              public.filename-extension:
-                - fdcred
-          - UTTypeIdentifier: systems.sokoly.flightdeck.credential-request
-            UTTypeDescription: "Flight Deck Credential Request"
-            UTTypeConformsTo:
-              - public.json
-              - public.data
-            UTTypeTagSpecification:
-              public.filename-extension:
-                - fdreq
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: com.garmin.fpl
             UTTypeDescription: "Garmin / ForeFlight Flight Plan"

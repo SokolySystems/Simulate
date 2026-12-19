@@ -205,3 +205,55 @@ fn offline_advance_time_transitions_scheduled_to_active_to_expired_without_netwo
         0
     );
 }
+
+#[test]
+fn clear_source_backoff_unblocks_immediate_retry_after_signin() {
+    let mut coord = NotamCoordinator::new();
+    coord.update_context(test_context(true));
+    for _ in 0..5 {
+        coord.ingest_nms_error("faa_nms", "layers", 401, None, "unauthorized", CAPE_START);
+    }
+    let blocked = coord.plan_sync(CAPE_START + 5);
+    assert!(
+        !blocked
+            .iter()
+            .any(|a| matches!(a, SyncAction::FetchNmsLayers { .. }))
+    );
+
+    coord.clear_source_backoff("faa_nms");
+    let unblocked = coord.plan_sync(CAPE_START + 5);
+    assert!(
+        unblocked
+            .iter()
+            .any(|a| matches!(a, SyncAction::FetchNmsLayers { .. }))
+    );
+    let nms = coord
+        .status(CAPE_START + 5)
+        .sources
+        .into_iter()
+        .find(|s| s.source_id == "faa_nms")
+        .unwrap();
+    assert_eq!(nms.consecutive_errors, 0);
+    assert!(nms.backoff_until_utc_s.is_none());
+    assert!(nms.last_error.is_none());
+}
+
+#[test]
+fn viewport_point_uses_viewport_center_when_panned_far_from_ownship() {
+    let mut coord = NotamCoordinator::new();
+    let mut ctx = test_context(true);
+    ctx.ownship = Some([40.64, -73.78]); // JFK
+    ctx.viewport_bbox = Some([46.0, 24.5, 49.0, 27.5]); // Europe (Romania/LRSV)
+    coord.update_context(ctx);
+
+    let actions = coord.plan_sync(CAPE_START);
+    let point = actions
+        .iter()
+        .find_map(|a| match a {
+            SyncAction::FetchNmsPoint { lat, lon, .. } => Some((*lat, *lon)),
+            _ => None,
+        })
+        .expect("expected point sync action");
+    assert!((point.0 - 47.5).abs() <= 0.5, "got lat {}", point.0);
+    assert!((point.1 - 26.0).abs() <= 0.5, "got lon {}", point.1);
+}

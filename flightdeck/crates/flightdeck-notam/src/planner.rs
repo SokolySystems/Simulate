@@ -39,7 +39,7 @@ pub struct SyncContext {
     /// Airport currently open in the details sheet, triggering priority on-demand fetch.
     #[serde(default)]
     pub inspected_facility: Option<String>,
-    /// Whether the user has a valid OIDC/aerocred token for `sokoly-cloud` NMS calls.
+    /// Whether the user has a valid OIDC token for `sokoly-cloud` NMS calls.
     #[serde(default)]
     pub authenticated: bool,
     /// Whether network connectivity is available.
@@ -186,6 +186,14 @@ impl SyncPlanner {
             entry.cursor_utc = None;
             entry.etag = None;
         }
+    }
+
+    /// Clears all per-scope backoffs and planner trigger debounces for immediate retry (e.g. post-sign-in).
+    pub fn clear_backoffs_and_debounces(&mut self) {
+        for entry in self.scopes.values_mut() {
+            entry.backoff_until_utc_s = None;
+        }
+        self.last_planned_utc_s.clear();
     }
 
     /// Computes ordered, debounced sync actions without issuing any I/O.
@@ -342,12 +350,20 @@ impl SyncPlanner {
         ctx: &SyncContext,
         actions: &mut Vec<SyncAction>,
     ) {
-        let center = ctx.ownship.or_else(|| {
-            ctx.viewport_bbox
-                .map(|[min_lat, min_lon, max_lat, max_lon]| {
-                    [(min_lat + max_lat) * 0.5, (min_lon + max_lon) * 0.5]
-                })
-        });
+        let viewport_center = ctx
+            .viewport_bbox
+            .map(|[min_lat, min_lon, max_lat, max_lon]| {
+                [(min_lat + max_lat) * 0.5, (min_lon + max_lon) * 0.5]
+            });
+        let center = match (ctx.ownship, viewport_center) {
+            (Some([olat, olon]), Some([vlat, vlon]))
+                if (vlat - olat).abs() > 1.5 || (vlon - olon).abs() > 1.5 =>
+            {
+                Some([vlat, vlon])
+            }
+            (Some(own), _) => Some(own),
+            (None, vp) => vp,
+        };
         let Some([lat, lon]) = center else {
             return;
         };

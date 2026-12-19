@@ -9,9 +9,9 @@ public struct RelayHealthStatus: Decodable, Equatable, Sendable {
     public let authMode: String
     /// Reported by relays older than v0.3.0 (stub token auth).
     public let stubTokenRequired: Bool?
-    /// Reported from v0.3.0 (aerocred).
+    /// Reported from v0.3.0.
     public let authRequired: Bool?
-    /// The relay's aerocred audience, from v0.3.0.
+    /// Legacy optional audience field from pre-OIDC relays.
     public let audience: String?
     public let leidosConfigured: Bool
     public let leidosHost: String?
@@ -622,8 +622,7 @@ public struct LeidosBriefingClient: Sendable {
         return req
     }
 
-    /// Authorizes and sends `base`. aerocred nonces are single use, so every attempt
-    /// is authorized afresh; one 401 is retried when the authorizer asks for it.
+    /// Authorizes and sends `base`; one 401 is retried when the authorizer asks for it.
     private func sendAuthorized(
         _ base: URLRequest,
         authorizer: any RelayAuthorizationProvider

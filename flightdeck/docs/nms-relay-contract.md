@@ -1,35 +1,30 @@
 # NMS Relay (`nms-relay`) Client API Contract
 
-`nms-relay` (in `SokolySystems/sokoly-cloud`, PR #27 / #30 / #31) shares the same API domain as
-`leidos-relay`. The reverse proxy routes **only** `/v1/nms/*` to `nms-relay`; `/healthz`,
-`/v1/auth/challenge`, and `/v1/leidos/*` belong to `leidos-relay`.
+`nms-relay` (in `SokolySystems/sokoly-cloud`) shares the same API domain as `leidos-relay`.
+The reverse proxy routes **only** `/v1/nms/*` to `nms-relay`; `/healthz` and `/v1/leidos/*` belong
+to `leidos-relay`.
 
-Because nonces issued by one service cannot be consumed by the other, `FlightDeckKit` keeps
-the two auth flows strictly separated (`BriefingSettingsStore.makeAuthorizer(for:)` for Leidos
-vs. `BriefingSettingsStore.makeNmsAuthorizer(for:)` for NMS).
+All three `sokoly-cloud` services (`leidos-relay`, `nms-relay`, and `doc-sync`) authenticate callers
+with OIDC Bearer access tokens issued by Rauthy (`Authorization: Bearer <JWT>`). Legacy `aerocred`
+challenge/nonce and `stub` token modes have been retired.
 
 ## 1. Health & Authentication
 
 | Endpoint | Service | Response / Purpose | Client entry point |
 | --- | --- | --- | --- |
-| `GET /healthz` | `leidos-relay` | `leidosConfigured`, `leidosHost`, … | `LeidosBriefingClient.checkHealth` |
-| `GET /v1/auth/challenge` | `leidos-relay` | — | `BriefingSettingsStore.makeAuthorizer(for:)` |
-| `GET /v1/nms/healthz` | `nms-relay` | `status`, `service`, `version`, `nmsConfigured`, `authMode`, `activeNotamCount`, `lastSyncUtc`, `stale`, `lastUpstreamError` | `NmsNotamClient.checkHealth` |
-| `GET /v1/nms/auth/challenge` | `nms-relay` | `{nonce, audience, purpose: "nms-notams", expiresInSecs}` | `BriefingSettingsStore.makeNmsAuthorizer(for:)` |
+| `GET /healthz` | `leidos-relay` | `leidosConfigured`, `leidosHost`, `authMode: "oidc"`, … | `LeidosBriefingClient.checkHealth` |
+| `GET /v1/nms/healthz` | `nms-relay` | `status`, `service`, `version`, `nmsConfigured`, `authMode: "oidc"`, `activeNotamCount`, `lastSyncUtc`, `stale`, `lastUpstreamError` | `NmsNotamClient.checkHealth` |
 
-Client rules enforced by `AerocredRelayAuthorizer`:
+Client rules enforced by `OidcRelayAuthorizer`:
 
-1. Every NMS data request fetches its own fresh single-use nonce from `GET /v1/nms/auth/challenge`.
-2. When `expectedPurpose` is `"nms-notams"`, `AerocredRelayAuthorizer` fails closed with
-   `RelayAuthorizationError.purposeMismatch` if the challenge `purpose` does not match `"nms-notams"`.
-3. Each outgoing request sends both:
-   - `Authorization: Bearer <aerocred SD-JWT presentation bound to nonce and audience>`
-   - `x-aerocred-nonce: <nonce>`
-4. Server status & error mapping (`{ "error": { "code", "message" } }`):
-   - `401 unauthorized`: cross-service or replayed nonce (`NmsClientError.unauthorized`).
-   - `403 access_denied`: issuer not on allow-list (`NmsClientError.accessDenied`).
+1. Each outgoing request sends `Authorization: Bearer <OIDC access token>`.
+2. On `401 unauthorized`, the client drops the cached access token (`didReceiveUnauthorized`) and retries once with a refreshed token.
+3. Server status & error mapping (`{ "error": { "code", "message" } }`):
+   - `401 unauthorized`: missing, expired, or rejected token (`NmsClientError.unauthorized`).
+   - `403 access_denied`: subject denied (`NmsClientError.accessDenied`).
    - `400 bad_request`: invalid query/body (`NmsClientError.badRequest`).
-   - `429 rate_limited`: per-holder rate exceeded; carries `Retry-After` (`NmsClientError.rateLimited`).
+   - `429 rate_limited`: per-account rate exceeded; carries `Retry-After` (`NmsClientError.rateLimited`).
+   - `503 auth_unavailable`: OIDC JWKS keys could not be fetched; retry without signing out (`NmsClientError.authUnavailable`).
    - `503 notams_unavailable`: nothing has been loaded from FAA NMS yet (`Retry-After: 30`); **never treat as an empty NOTAM list or display "no NOTAMs"** (`NmsClientError.notamsUnavailable`).
 
 ## 2. Data Endpoints & Query / Body Contract

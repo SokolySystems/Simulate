@@ -73,10 +73,13 @@ struct FlightDeckPadApp: App {
                 guard !args.contains("--offline") && !args.contains("--skip-background-sync") else { return }
                 await controller.dataPackStore.syncIfNeededInBackground()
             }
-            .task(id: phase == .active && layers.noticesTfrVisible && controller.primaryBody == .earth) {
+            .task(id: "\(phase == .active && layers.noticesTfrVisible && controller.primaryBody == .earth):\(controller.activeUserId)") {
                 guard phase == .active, layers.noticesTfrVisible, controller.primaryBody == .earth else { return }
                 let args = ProcessInfo.processInfo.arguments
                 let online = !args.contains("--offline") && !args.contains("--skip-background-sync")
+                if BriefingSettingsStore().oidcSession?.isSignedIn == true {
+                    controller.clearNmsBackoff()
+                }
                 await controller.monitorNotices(online: online)
             }
             .task(id: controller.nextGraphicTfrChangeUtc) {
@@ -150,18 +153,6 @@ struct FlightDeckPadApp: App {
         }
 
         let ext = url.pathExtension.lowercased()
-        if ext == CredentialRequest.credentialFileExtension {
-            // A briefing credential the operator AirDropped back (`flightdeck-issuer issue --out`).
-            do {
-                let info = try DeviceCredentialManager().install(fileAt: url)
-                let until = info.expiresAt.map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "no expiry"
-                scheduleBanner("Briefing credential installed · valid until \(until)")
-                NotificationCenter.default.post(name: .briefingCredentialInstalled, object: nil)
-            } catch {
-                scheduleBanner("Credential not installed: \(error.localizedDescription)")
-            }
-            return
-        }
         if ext == "fpl" {
             let res = controller.importExternalFlightPlan(from: url)
             let msg = forwardImportedPlanToPanelIfConnected(res)

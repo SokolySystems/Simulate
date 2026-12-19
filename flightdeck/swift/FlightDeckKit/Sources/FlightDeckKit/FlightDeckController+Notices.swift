@@ -120,11 +120,37 @@ extension FlightDeckController {
     /// Updates the airport currently inspected in `PadWaypointDetailsSheet` to trigger immediate facility fetch.
     public func setInspectedNoticeFacility(_ code: String?) {
         let normalized = code?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        inspectedNoticeFacility = (normalized?.isEmpty == false) ? normalized : nil
+        let next = (normalized?.isEmpty == false) ? normalized : nil
+        let changed = next != inspectedNoticeFacility
+        inspectedNoticeFacility = next
+        if changed, next != nil, noticesOnline {
+            triggerImmediateNoticeSync()
+        }
+    }
+
+    /// Clears persisted NMS backoff/error state (e.g. immediately after Passkey sign-in).
+    public func clearNmsBackoff() {
+        sessionHandle.withSession { session in
+            "faa_nms".withCString { cSrc in
+                flightdeck_session_notices_clear_backoff(session, cSrc)
+            }
+        }
+        refreshCachedNoticeProjections(nowUtcS: noticeReferenceUnixS)
+    }
+
+    /// Triggers a coalesced single-flight notice sync cycle without waiting for the 60s poll timer.
+    public func triggerImmediateNoticeSync() {
+        guard noticesOnline, immediateNoticeSyncTask == nil else { return }
+        immediateNoticeSyncTask = Task { [weak self] in
+            defer { self?.immediateNoticeSyncTask = nil }
+            guard let self else { return }
+            await self.runNoticeSyncCycle(online: true)
+        }
     }
 
     /// Monitors FAA Graphic TFR + `sokoly-cloud` NMS relay using Rust `SyncPlanner`.
     public func monitorNotices(online: Bool) async {
+        noticesOnline = online
         refreshCachedNoticeProjections(nowUtcS: noticeReferenceUnixS)
         guard online else { return }
         let graphicTransport = GraphicTfrTransport()
@@ -562,7 +588,7 @@ extension FlightDeckController {
             authenticated: authenticated,
             online: online,
             tfrEnabled: tfrOverlayVisible,
-            notamsEnabled: briefingOverlayVisible,
+            notamsEnabled: tfrOverlayVisible || briefingOverlayVisible || inspectedNoticeFacility != nil,
             routeRevision: routeOverlayRevision
         )
         guard let data = try? JSONEncoder().encode(ctx),

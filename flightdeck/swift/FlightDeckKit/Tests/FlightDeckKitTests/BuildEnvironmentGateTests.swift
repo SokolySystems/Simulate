@@ -75,23 +75,8 @@ struct BuildEnvironmentGateTests {
             environment: .production
         )
         #expect(prodStore.loadSettings().baseURLString.isEmpty)
-        #expect(!prodStore.deviceCredentialsEnabled)
         #expect(prodStore.oidcSettings() == nil)
         #expect(prodStore.oidcRelyingPartyId() == nil)
-
-        #expect(!FlightDeckBuildGate.isDeviceCredentialsAllowed(plistFlag: true, hasOidc: false, for: .production))
-        #expect(!FlightDeckBuildGate.isDeviceCredentialsAllowed(plistFlag: true, hasOidc: true, for: .production))
-        #expect(FlightDeckBuildGate.isDeviceCredentialsAllowed(plistFlag: true, hasOidc: true, for: .staging))
-        #expect(!FlightDeckBuildGate.isDeviceCredentialsAllowed(plistFlag: false, hasOidc: false, for: .staging))
-        #expect(!FlightDeckBuildGate.isDeviceCredentialsAllowed(plistFlag: false, hasOidc: true, for: .staging))
-        let stagingUnset = BriefingSettingsStore(
-            defaults: defaults,
-            settingsKey: "stagingUnset",
-            useKeychain: false,
-            bundle: nil,
-            environment: .staging
-        )
-        #expect(!stagingUnset.deviceCredentialsEnabled)
     }
 
     @Test("Production briefing and NMS clients refuse staging URLs before sending HTTP")

@@ -1,7 +1,5 @@
 //! C-ABI entry points wrapping [`flightdeck_core::FlightDeckSession`] and `FDKF`/`FDKG` wire buffers.
 
-/// aerocred holder entry points: inspect a credential, prepare and finish a presentation.
-pub mod aerocred;
 pub mod airspace;
 /// Leidos NGB briefing parsing, anchoring, guided tour planning/validation, tool execution, and GeoJSON.
 pub mod briefing;
@@ -43,10 +41,6 @@ use flightdeck_core::{
     verified_glyph_pack,
 };
 
-pub use aerocred::{
-    flightdeck_aerocred_finish_presentation, flightdeck_aerocred_inspect_credential,
-    flightdeck_aerocred_prepare_presentation,
-};
 pub use briefing::{
     flightdeck_briefing_airport_badges_json, flightdeck_briefing_airport_key,
     flightdeck_briefing_build_geojson_json, flightdeck_briefing_build_panel_summary_json,

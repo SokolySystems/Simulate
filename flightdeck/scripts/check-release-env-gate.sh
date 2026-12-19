@@ -20,8 +20,13 @@ fail() {
 
 grep -q '^FLIGHTDECK_ENV = production$' "${prod_xcconfig}" || fail "Production.xcconfig missing FLIGHTDECK_ENV = production"
 grep -q '^FLIGHTDECK_BUNDLE_ID = systems\.sokoly\.efb$' "${prod_xcconfig}" || fail "Production.xcconfig missing FLIGHTDECK_BUNDLE_ID = systems.sokoly.efb"
-grep -q '^FLIGHTDECK_DEVICE_CREDENTIALS = NO$' "${prod_xcconfig}" || fail "Production.xcconfig missing FLIGHTDECK_DEVICE_CREDENTIALS = NO"
 grep -q '^CODE_SIGN_ENTITLEMENTS = SourcesPad/FlightDeckPad\.Production\.entitlements$' "${prod_xcconfig}" || fail "Production.xcconfig missing production entitlements"
+
+for cfg_file in "${prod_xcconfig}" "${repo_root}/flightdeck/App/Config/Staging.xcconfig" "${repo_root}/flightdeck/App/SourcesPad/Info.plist"; do
+    if grep -iE 'FLIGHTDECK_DEVICE_CREDENTIALS|FlightDeckDeviceCredentials|aerocred' "${cfg_file}"; then
+        fail "${cfg_file} contains removed device credential / aerocred reference"
+    fi
+done
 
 if grep -iE 'api-test|auth-staging|ffspelabs|FLIGHTDECK_STAGING|staging' "${prod_xcconfig}"; then
     fail "Production.xcconfig contains forbidden staging/test token"

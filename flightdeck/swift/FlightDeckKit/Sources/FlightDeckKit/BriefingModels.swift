@@ -44,12 +44,10 @@ public struct BriefingRelaySettings: Codable, Equatable, Sendable {
     }
 }
 
-/// Current client-to-Sokoly-Cloud authentication state (OIDC Passkey vs aerocred device credential).
+/// Current client-to-Sokoly-Cloud authentication state (OIDC Passkey session).
 public enum BriefingAuthState: Equatable, Sendable {
     case signedOut
     case cloudSession(provider: String, subject: String)
-    /// An aerocred credential bound to this device's Secure Enclave key.
-    case deviceCredential(expiresAt: Date?)
 
     public var badgeText: String {
         switch self {
@@ -57,23 +55,18 @@ public enum BriefingAuthState: Equatable, Sendable {
             return "Signed Out"
         case let .cloudSession(provider, subject):
             return "\(provider) · \(subject)"
-        case let .deviceCredential(expiresAt):
-            if let expiresAt {
-                return "Device Credential · until \(expiresAt.formatted(date: .abbreviated, time: .omitted))"
-            }
-            return "Device Credential"
         }
     }
 
     public var isAuthenticated: Bool {
         switch self {
         case .signedOut: false
-        case .cloudSession, .deviceCredential: true
+        case .cloudSession: true
         }
     }
 }
 
-/// Strict OIDC authentication status required for ICAO flight plan filing (fail-closed; never uses aerocred).
+/// Strict OIDC authentication status required for ICAO flight plan filing (fail-closed).
 public enum FilingAuthStatus: Equatable, Sendable {
     case authenticated(userId: String, displayName: String, provider: String, expiresAtUnix: Int64?)
     case emailUnverified(userId: String, displayName: String, provider: String, reason: String)
@@ -86,15 +79,14 @@ public enum FilingAuthStatus: Equatable, Sendable {
     }
 }
 
-/// Authentication boundary so Passkey / OIDC sessions and aerocred credentials drop in cleanly.
+/// Authentication boundary for Passkey / OIDC sessions.
 public protocol BriefingAuthProvider: Sendable {
     func currentAuthState() -> BriefingAuthState
-    /// How to authenticate requests to the relay in `settings`: OIDC when signed in,
-    /// otherwise the device's aerocred credential.
+    /// How to authenticate requests to the relay in `settings` (OIDC bearer token).
     func makeAuthorizer(for settings: BriefingRelaySettings) throws -> any RelayAuthorizationProvider
 }
 
-/// Persistent store for relay settings (`UserDefaults`) and OIDC/aerocred selection.
+/// Persistent store for relay settings (`UserDefaults`) and OIDC session access.
 public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Sendable {
     public let environment: FlightDeckEnvironment
     private let defaults: UserDefaults
@@ -164,19 +156,15 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
     }
 
     public func currentAuthState() -> BriefingAuthState {
-        // Same order as `makeAuthorizer`: a passkey sign-in wins over everything else.
         if let session = oidcSession, session.isSignedIn, let settings = oidcSettings() {
             let claims = identityStore.load(for: settings)
             let subject = claims?.displayLabel ?? (settings.issuer.host ?? settings.issuer.absoluteString)
             return .cloudSession(provider: "Passkey", subject: subject)
         }
-        if useKeychain, let info = DeviceCredentialManager().status() {
-            return .deviceCredential(expiresAt: info.expiresAt)
-        }
         return .signedOut
     }
 
-    /// Strict fail-closed OIDC filing gate: device credentials (`aerocred`) and dev stub tokens never unlock filing.
+    /// Strict fail-closed OIDC filing gate.
     public func filingAuthStatus() -> FilingAuthStatus {
         guard let settings = oidcSettings(), let session = oidcSession else {
             return .oidcNotConfigured(
@@ -227,7 +215,7 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
         }
     }
 
-    /// Strict OIDC authorizer for flight plan filing (never falls back to aerocred or stub tokens).
+    /// Strict OIDC authorizer for flight plan filing.
     public func makeOidcFilingAuthorizer() throws -> OidcRelayAuthorizer {
         guard let session = oidcSession, session.isSignedIn else {
             throw BriefingClientError.signInRequired
@@ -290,22 +278,10 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
         return rpId
     }
 
-    /// Whether per-device aerocred credentials may be used (`FLIGHTDECK_DEVICE_CREDENTIALS`).
-    /// Strictly disabled in production builds regardless of Info.plist values.
-    public var deviceCredentialsEnabled: Bool {
-        let raw = Self.nonEmptyPlistString("FlightDeckDeviceCredentials", in: bundle)?.uppercased()
-        let plistFlag = raw.map { ["YES", "1", "TRUE"].contains($0) } ?? false
-        return FlightDeckBuildGate.isDeviceCredentialsAllowed(
-            plistFlag: plistFlag,
-            hasOidc: oidcSettings() != nil,
-            for: environment
-        )
-    }
-
     /// Passkey sign-in is configured and the user has not signed in (Brief should sign in first).
     public var needsSignIn: Bool {
         guard let session = oidcSession else { return false }
-        return !session.isSignedIn && !deviceCredentialsEnabled
+        return !session.isSignedIn
     }
 
     /// The app's one OIDC session (refresh token in the Keychain), nil without OIDC settings.
@@ -315,52 +291,28 @@ public final class BriefingSettingsStore: BriefingAuthProvider, @unchecked Senda
     }
 
     public func makeAuthorizer(for settings: BriefingRelaySettings) throws -> any RelayAuthorizationProvider {
-        try makeAuthorizer(
-            for: settings,
-            challengePath: AerocredRelayAuthorizer.defaultChallengePath,
-            expectedPurpose: nil
-        )
+        _ = settings
+        return try makeOidcAuthorizer()
     }
 
-    /// Authorizer targeting `sokoly-cloud` `nms-relay` (`/v1/nms/auth/challenge`, purpose `nms-notams`).
-    ///
-    /// A challenge nonce issued by `leidos-relay` (`/v1/auth/challenge`) is rejected by `nms-relay`
-    /// with 401 (and vice versa), so NMS requests must never share a Leidos authorizer.
+    /// Authorizer targeting `sokoly-cloud` `nms-relay` (OIDC bearer token).
     public func makeNmsAuthorizer(for settings: BriefingRelaySettings) throws -> any RelayAuthorizationProvider {
-        try makeAuthorizer(
-            for: settings,
-            challengePath: AerocredRelayAuthorizer.nmsChallengePath,
-            expectedPurpose: AerocredRelayAuthorizer.nmsPurpose
-        )
+        _ = settings
+        return try makeOidcAuthorizer()
     }
 
     /// Authorizer targeting `sokoly-cloud` `doc-sync` (OIDC sign-in only; returns `nil` when signed out).
     public func makeDocSyncAuthorizer(for settings: BriefingRelaySettings) -> (any RelayAuthorizationProvider)? {
+        _ = settings
         guard let session = oidcSession, session.isSignedIn else { return nil }
         return OidcRelayAuthorizer(session: session)
     }
 
-    private func makeAuthorizer(
-        for settings: BriefingRelaySettings,
-        challengePath: String,
-        expectedPurpose: String?
-    ) throws -> any RelayAuthorizationProvider {
-        // Signed in with the identity service: OIDC (design-auth-rauthy §6). Otherwise the
-        // aerocred device credential, which stays until every device has moved over.
-        if let session = oidcSession, session.isSignedIn {
-            return OidcRelayAuthorizer(session: session)
+    private func makeOidcAuthorizer() throws -> any RelayAuthorizationProvider {
+        guard let session = oidcSession, session.isSignedIn else {
+            throw BriefingClientError.signInRequired
         }
-        guard deviceCredentialsEnabled else { throw BriefingClientError.signInRequired }
-        guard let url = settings.normalizedBaseURL,
-              (try? FlightDeckBuildGate.validateRelayURL(url, for: environment)) != nil else {
-            throw BriefingClientError.invalidRelayURL(settings.baseURLString)
-        }
-        return try AerocredRelayAuthorizer(
-            serverURL: url,
-            challengePath: challengePath,
-            expectedPurpose: expectedPurpose,
-            signer: DeviceSigningKey.loadOrCreate()
-        )
+        return OidcRelayAuthorizer(session: session)
     }
 
     private static func nonEmptyPlistString(_ key: String, in bundle: Bundle?) -> String? {

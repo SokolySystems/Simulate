@@ -297,8 +297,6 @@ struct PadBriefingCredentialSheet: View {
 }
 
 extension Notification.Name {
-    /// Posted after a `.fdcred` file was installed from outside the account page.
-    static let briefingCredentialInstalled = Notification.Name("briefingCredentialInstalled")
     /// Opens the account page (launch flag `--open-credential`, for device checks).
     static let openBriefingCredentialPage = Notification.Name("openBriefingCredentialPage")
     /// Opens the briefing panel (launch flag `--open-briefing-panel`, for device checks).

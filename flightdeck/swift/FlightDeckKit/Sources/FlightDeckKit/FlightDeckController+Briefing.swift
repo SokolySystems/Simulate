@@ -2,7 +2,7 @@ import FlightDeckAuth
 import Foundation
 
 extension FlightDeckController {
-    /// Strict OIDC authentication status for ICAO flight plan filing (fail-closed; never uses aerocred or stub tokens).
+    /// Strict OIDC authentication status for ICAO flight plan filing (fail-closed).
     public var filingAuthStatus: FilingAuthStatus {
         if let override = filingAuthGateOverride {
             switch override {
@@ -451,7 +451,7 @@ extension FlightDeckController {
         briefingSettingsStore.saveSettings(updated)
     }
 
-    /// Current client authentication state (OIDC Passkey vs aerocred device credential).
+    /// Current client authentication state (OIDC Passkey session).
     public var briefingAuthState: BriefingAuthState {
         briefingSettingsStore.currentAuthState()
     }

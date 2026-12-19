@@ -227,6 +227,7 @@ public struct NmsNotamClient: Sendable {
             method: "GET",
             body: nil,
             ifNoneMatch: ifNoneMatch,
+            timeoutInterval: 30,
             authorizer: authorizer
         )
     }
@@ -492,11 +493,12 @@ public struct NmsNotamClient: Sendable {
         method: String,
         body: Data?,
         ifNoneMatch: String?,
+        timeoutInterval: TimeInterval = 12,
         authorizer: any RelayAuthorizationProvider
     ) async throws -> NmsRawFetchResult {
         var baseReq = URLRequest(url: url)
         baseReq.httpMethod = method
-        baseReq.timeoutInterval = 12
+        baseReq.timeoutInterval = timeoutInterval
         if let ifNoneMatch, !ifNoneMatch.isEmpty {
             baseReq.setValue(ifNoneMatch, forHTTPHeaderField: "If-None-Match")
         }

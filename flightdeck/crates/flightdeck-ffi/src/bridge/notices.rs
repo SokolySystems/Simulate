@@ -276,6 +276,24 @@ pub unsafe extern "C" fn flightdeck_session_notices_ingest_nms_error(
     sess.ingest_nms_error(src, scope, status_code, retry, reason, now_utc_s);
 }
 
+/// Clears persisted backoff/error state and planner debounces for `source_id` (e.g. `"faa_nms"`).
+///
+/// # Safety
+///
+/// `session` must be `NULL` or a valid mutable [`FlightDeckSession`] pointer; `source_id` must be
+/// a valid NUL-terminated UTF-8 string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_notices_clear_backoff(
+    session: *mut FlightDeckSession,
+    source_id: *const c_char,
+) {
+    let (Some(sess), Some(src)) = (unsafe { session.as_mut() }, unsafe { read_str(source_id) })
+    else {
+        return;
+    };
+    sess.clear_notice_backoff(src);
+}
+
 /// Archives a serialized [`BriefingArchiveEntry`] JSON payload (retaining max 3 / 24h) and returns delta JSON.
 ///
 /// # Safety

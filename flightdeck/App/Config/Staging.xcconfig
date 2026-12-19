@@ -9,6 +9,5 @@ SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) FLIGHTDECK_STAGING $(FLIGHTDE
 SOKOLY_BRIEFING_RELAY_URL = https:/$()/api-test.sokoly.systems
 FLIGHTDECK_OIDC_ISSUER = https:/$()/auth-staging.sokoly.systems/auth/v1/
 FLIGHTDECK_OIDC_RP_ID = auth-staging.sokoly.systems
-FLIGHTDECK_DEVICE_CREDENTIALS = NO
 
 #include? "Local.Staging.xcconfig"

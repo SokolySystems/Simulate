@@ -33,8 +33,8 @@ let package = Package(
             name: "flightdeck_ffiFFI",
             dependencies: ["FlightDeckFFI"]
         ),
-        // aerocred device authentication (Secure Enclave key, Keychain credential,
-        // per-request presentation). Depends only on the C module, never on FlightDeckKit.
+        // Passkey / OIDC authentication for `sokoly-cloud` relays.
+        // Depends only on the C module and AuthgateKit, never on FlightDeckKit.
         .target(
             name: "FlightDeckAuth",
             dependencies: [

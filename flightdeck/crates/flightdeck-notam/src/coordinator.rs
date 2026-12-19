@@ -180,6 +180,21 @@ impl NotamCoordinator {
         self.meta_dirty = true;
     }
 
+    /// Clears persisted backoff/error state for `source_id` and resets planner debounces so the
+    /// next sync cycle fetches immediately (for example right after Passkey sign-in).
+    pub fn clear_source_backoff(&mut self, source_id: &str) {
+        if let Some(health) = self.health.get_mut(source_id) {
+            health.backoff_until_utc_s = None;
+            health.consecutive_errors = 0;
+            health.last_error = None;
+            if health.upstream_status != "ok" {
+                health.upstream_status = "pending".to_owned();
+            }
+        }
+        self.planner.clear_backoffs_and_debounces();
+        self.meta_dirty = true;
+    }
+
     /// Archives an official Leidos briefing record (enforcing max 3 entries & 24h auto-GC).
     pub fn ingest_briefing(
         &mut self,

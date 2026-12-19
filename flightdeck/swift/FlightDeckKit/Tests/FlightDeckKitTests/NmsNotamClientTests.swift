@@ -17,7 +17,7 @@ struct NmsNotamClientTests {
               "service": "nms-relay",
               "version": "0.1.0",
               "nmsConfigured": true,
-              "authMode": "aerocred",
+              "authMode": "oidc",
               "activeNotamCount": 89009,
               "lastSyncUtc": "2026-12-16T08:00:00Z",
               "stale": false,
@@ -36,7 +36,7 @@ struct NmsNotamClientTests {
         #expect(health.status == "ok")
         #expect(health.service == "nms-relay")
         #expect(health.nmsConfigured)
-        #expect(health.authMode == "aerocred")
+        #expect(health.authMode == "oidc")
         #expect(health.activeNotamCount == 89_009)
         #expect(health.lastSyncUtc == "2026-12-16T08:00:00Z")
         #expect(!health.stale)
@@ -44,10 +44,9 @@ struct NmsNotamClientTests {
     }
 
     @Test("NMS facility, point, bbox, and corridor endpoints match sokoly-cloud wire schemas & externally-tagged world_notice")
-    func allDataEndpointsUseFreshNoncesAndDecodeLiveWireFormat() async throws {
+    func allDataEndpointsUseBearerAuthAndDecodeLiveWireFormat() async throws {
         let host = "nms-data.example.test"
         let requests = LockedRequestLog()
-        let nonceBox = LockedNonceSequence(["nms-1", "nms-2", "nms-3", "nms-4", "nms-5"])
 
         NmsMockURLProtocol.register(host: host) { request in
             let url = request.url!
@@ -57,17 +56,8 @@ struct NmsNotamClientTests {
                 path: url.path,
                 query: url.query,
                 body: bodyText,
-                nonceHeader: request.value(forHTTPHeaderField: "x-aerocred-nonce"),
                 authHeader: request.value(forHTTPHeaderField: "Authorization")
             )
-            if url.path == "/v1/nms/auth/challenge" {
-                let n = nonceBox.next()
-                return (
-                    200,
-                    [:],
-                    #"{"nonce":"\#(n)","audience":"https://\#(host)","purpose":"nms-notams","expiresInSecs":60}"#
-                )
-            }
             if url.query?.contains("format=geojson") == true {
                 return (
                     200,
@@ -208,15 +198,7 @@ struct NmsNotamClientTests {
 
         let session = NmsMockURLProtocol.session()
         let settings = BriefingRelaySettings(baseURLString: "https://\(host)")
-        let authorizer = try AerocredRelayAuthorizer(
-            serverURL: URL(string: "https://\(host)")!,
-            challengePath: AerocredRelayAuthorizer.nmsChallengePath,
-            expectedPurpose: AerocredRelayAuthorizer.nmsPurpose,
-            credentials: FixedCredential("stub-cred"),
-            signer: SoftwareSigner(),
-            bridge: MockNmsHolderBridge(),
-            session: session
-        )
+        let authorizer = MockBearerAuthorizer(tokens: ["tok-1", "tok-2", "tok-3", "tok-4", "tok-5"])
         let client = NmsNotamClient(session: session, environment: .staging)
 
         let facilityRaw = try await client.fetchFacilityRaw(
@@ -303,10 +285,7 @@ struct NmsNotamClientTests {
             upstreamStatus: "http_429"
         ))
 
-        let logged = requests.all
-        let challengeCalls = logged.filter { $0.path == "/v1/nms/auth/challenge" }
-        let dataCalls = logged.filter { $0.path != "/v1/nms/auth/challenge" }
-        #expect(challengeCalls.count == 5)
+        let dataCalls = requests.all
         #expect(dataCalls.map(\.path) == [
             "/v1/nms/notams/facility/KEWR",
             "/v1/nms/notams/point",
@@ -327,29 +306,25 @@ struct NmsNotamClientTests {
         #expect(corridorObj["waypoints"] != nil)
         #expect(corridorObj["points"] == nil)
         #expect(corridorObj["airspaceKeys"] == nil)
-        #expect(dataCalls.compactMap(\.nonceHeader) == ["nms-1", "nms-2", "nms-3", "nms-4", "nms-5"])
+        #expect(dataCalls.compactMap(\.authHeader) == [
+            "Bearer tok-1",
+            "Bearer tok-2",
+            "Bearer tok-3",
+            "Bearer tok-4",
+            "Bearer tok-5",
+        ])
     }
 
     @Test("NMS error codes map 503 notams_unavailable, 429 Retry-After, 403 access_denied, and 401 retry cleanly")
     func mapsErrorsAndRetriesOn401() async throws {
         let retryHost = "nms-retry-v2.example.test"
-        let nonceBox = LockedNonceSequence(["wrong-service-nonce", "fresh-nms-2"])
-        let seenNonces = LockedStringList()
+        let seenTokens = LockedStringList()
 
         NmsMockURLProtocol.register(host: retryHost) { request in
-            let url = request.url!
-            if url.path == "/v1/nms/auth/challenge" {
-                let n = nonceBox.next()
-                return (
-                    200,
-                    [:],
-                    #"{"nonce":"\#(n)","audience":"https://\#(retryHost)","purpose":"nms-notams","expiresInSecs":60}"#
-                )
-            }
-            let nonce = request.value(forHTTPHeaderField: "x-aerocred-nonce") ?? ""
-            seenNonces.append(nonce)
-            if nonce == "wrong-service-nonce" {
-                return (401, [:], #"{"error":{"code":"unauthorized","message":"wrong service nonce"}}"#)
+            let token = request.value(forHTTPHeaderField: "Authorization") ?? ""
+            seenTokens.append(token)
+            if token == "Bearer expired-tok" {
+                return (401, [:], #"{"error":{"code":"unauthorized","message":"token expired"}}"#)
             }
             return (
                 503,
@@ -360,15 +335,7 @@ struct NmsNotamClientTests {
         defer { NmsMockURLProtocol.unregister(host: retryHost) }
 
         let retrySession = NmsMockURLProtocol.session()
-        let authorizer = try AerocredRelayAuthorizer(
-            serverURL: URL(string: "https://\(retryHost)")!,
-            challengePath: AerocredRelayAuthorizer.nmsChallengePath,
-            expectedPurpose: AerocredRelayAuthorizer.nmsPurpose,
-            credentials: FixedCredential("stub-cred"),
-            signer: SoftwareSigner(),
-            bridge: MockNmsHolderBridge(),
-            session: retrySession
-        )
+        let authorizer = MockBearerAuthorizer(tokens: ["expired-tok", "fresh-tok-2"], retriesOnUnauthorized: true)
         let client = NmsNotamClient(session: retrySession, environment: .staging)
 
         await #expect(throws: NmsClientError.notamsUnavailable(
@@ -381,15 +348,12 @@ struct NmsNotamClientTests {
                 authorizer: authorizer
             )
         }
-        #expect(seenNonces.all == ["wrong-service-nonce", "fresh-nms-2"])
+        #expect(seenTokens.all == ["Bearer expired-tok", "Bearer fresh-tok-2"])
+        #expect(authorizer.didInvalidateCount == 1)
 
         let errHost = "nms-errs.example.test"
         let modeBox = LockedStringBox("429")
-        NmsMockURLProtocol.register(host: errHost) { request in
-            let url = request.url!
-            if url.path == "/v1/nms/auth/challenge" {
-                return (200, [:], #"{"nonce":"n-err","audience":"https://\#(errHost)","purpose":"nms-notams","expiresInSecs":60}"#)
-            }
+        NmsMockURLProtocol.register(host: errHost) { _ in
             if modeBox.value == "429" {
                 return (429, ["Retry-After": "12"], #"{"error":{"code":"rate_limited","message":"too many requests"}}"#)
             }
@@ -401,15 +365,7 @@ struct NmsNotamClientTests {
         defer { NmsMockURLProtocol.unregister(host: errHost) }
 
         let errSession = NmsMockURLProtocol.session()
-        let errAuth = try AerocredRelayAuthorizer(
-            serverURL: URL(string: "https://\(errHost)")!,
-            challengePath: AerocredRelayAuthorizer.nmsChallengePath,
-            expectedPurpose: AerocredRelayAuthorizer.nmsPurpose,
-            credentials: FixedCredential("stub-cred"),
-            signer: SoftwareSigner(),
-            bridge: MockNmsHolderBridge(),
-            session: errSession
-        )
+        let errAuth = MockBearerAuthorizer(tokens: ["tok-err"])
         let errClient = NmsNotamClient(session: errSession, environment: .staging)
         let errSettings = BriefingRelaySettings(baseURLString: "https://\(errHost)")
 
@@ -433,9 +389,6 @@ struct NmsNotamClientTests {
         let capturedIfNoneMatch = LockedStringBox("")
         NmsMockURLProtocol.register(host: host) { request in
             let url = request.url!
-            if url.path == "/v1/nms/auth/challenge" {
-                return (200, [:], #"{"nonce":"n-304","audience":"https://\#(host)","purpose":"nms-notams","expiresInSecs":60}"#)
-            }
             capturedSince.value = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first(where: { $0.name == "since" })?.value ?? ""
             capturedIfNoneMatch.value = request.value(forHTTPHeaderField: "If-None-Match") ?? ""
@@ -453,15 +406,7 @@ struct NmsNotamClientTests {
         defer { NmsMockURLProtocol.unregister(host: host) }
 
         let session = NmsMockURLProtocol.session()
-        let auth = try AerocredRelayAuthorizer(
-            serverURL: URL(string: "https://\(host)")!,
-            challengePath: AerocredRelayAuthorizer.nmsChallengePath,
-            expectedPurpose: AerocredRelayAuthorizer.nmsPurpose,
-            credentials: FixedCredential("stub-cred"),
-            signer: SoftwareSigner(),
-            bridge: MockNmsHolderBridge(),
-            session: session
-        )
+        let auth = MockBearerAuthorizer(tokens: ["tok-304"])
         let client = NmsNotamClient(session: session, environment: .staging)
         let res = try await client.fetchLayersRaw(
             sinceUtc: "2026-12-16T08:00:00Z",
@@ -481,28 +426,33 @@ struct NmsNotamClientTests {
     }
 }
 
-private struct MockNmsHolderBridge: HolderBridge {
-    func inspect(credential: String, deviceJwkJson: String?) throws -> CredentialInfo {
-        CredentialInfo(
-            issuer: "https://issuer.example.test",
-            vct: "aerocred",
-            validFrom: nil,
-            expiresAt: nil,
-            holderThumbprint: "thumb",
-            boundToDevice: true
-        )
+private final class MockBearerAuthorizer: RelayAuthorizationProvider, @unchecked Sendable {
+    private let lock = NSLock()
+    private let tokens: [String]
+    private var idx = 0
+    private var invalidated = 0
+    let retriesOnUnauthorized: Bool
+
+    init(tokens: [String], retriesOnUnauthorized: Bool = false) {
+        self.tokens = tokens
+        self.retriesOnUnauthorized = retriesOnUnauthorized
     }
 
-    func prepare(credential: String, expectedAudience: String, challengeJson: String, now: Date) throws
-        -> PreparedPresentation
-    {
-        let obj = try JSONSerialization.jsonObject(with: Data(challengeJson.utf8)) as? [String: Any]
-        let nonce = (obj?["nonce"] as? String) ?? "unknown"
-        return PreparedPresentation(nonce: nonce, pending: nonce, signingInput: "header.\(nonce)")
+    var didInvalidateCount: Int {
+        lock.withLock { invalidated }
     }
 
-    func finish(pending: String, signature: Data) throws -> String {
-        "pres-\(pending)"
+    func authorize(_ request: inout URLRequest) async throws {
+        let token = lock.withLock {
+            let value = idx < tokens.count ? tokens[idx] : (tokens.last ?? "tok")
+            idx += 1
+            return value
+        }
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    }
+
+    func didReceiveUnauthorized() async {
+        lock.withLock { invalidated += 1 }
     }
 }
 
@@ -554,7 +504,6 @@ private struct RecordedNmsRequest: Sendable {
     let path: String
     let query: String?
     let body: String?
-    let nonceHeader: String?
     let authHeader: String?
 }
 
@@ -567,7 +516,6 @@ private final class LockedRequestLog: @unchecked Sendable {
         path: String,
         query: String?,
         body: String?,
-        nonceHeader: String?,
         authHeader: String?
     ) {
         lock.withLock {
@@ -576,7 +524,6 @@ private final class LockedRequestLog: @unchecked Sendable {
                 path: path,
                 query: query,
                 body: body,
-                nonceHeader: nonceHeader,
                 authHeader: authHeader
             ))
         }
@@ -584,24 +531,6 @@ private final class LockedRequestLog: @unchecked Sendable {
 
     var all: [RecordedNmsRequest] {
         lock.withLock { entries }
-    }
-}
-
-private final class LockedNonceSequence: @unchecked Sendable {
-    private let lock = NSLock()
-    private let values: [String]
-    private var idx = 0
-
-    init(_ values: [String]) {
-        self.values = values
-    }
-
-    func next() -> String {
-        lock.withLock {
-            let value = idx < values.count ? values[idx] : "nonce-\(idx)"
-            idx += 1
-            return value
-        }
     }
 }
 
