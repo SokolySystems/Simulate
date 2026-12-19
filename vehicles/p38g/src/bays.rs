@@ -268,7 +268,7 @@ fn bay_prims(path: &str, opening: &[Vec<Vec3>], bay: Bay) -> Vec<P38MeshPrim> {
     let columns = opening.first().map_or(0, Vec::len);
     let mid = columns / 2;
     for (name, from, to) in [("A", 0, mid), ("B", mid, columns.saturating_sub(1))] {
-        prims.push(door(
+        prims.extend(door(
             &format!("{path}/GearDoor{name}"),
             opening,
             from,
@@ -287,7 +287,7 @@ fn door(
     from: usize,
     to: usize,
     hinge_first: bool,
-) -> P38MeshPrim {
+) -> [P38MeshPrim; 2] {
     let hinge_col = if hinge_first { from } else { to };
     let free_col = if hinge_first { to } else { from };
     let mid_row = opening.get(opening.len() / 2);
@@ -313,7 +313,6 @@ fn door(
     mesh.loft_open(&local, Inside::Point(Vec3::new(0.0, 0.0, 1.0)));
     let rest = DMat4::from_translation(pivot.as_dvec3());
     let mut prim = part(path, P38PartRole::CabinExterior, NEUTRAL_GRAY, rest, mesh);
-    prim.double_sided = true;
     // Opening swings the free edge down until it hangs straight under the hinge, as the
     // doors do in photographs: about +y when the door reaches towards +x. The axis
     // carries that angle, radians, as its length.
@@ -324,8 +323,55 @@ fn door(
         .first()
         .and_then(|row| row.get(hinge_col))
         .map_or(DVec3::Y, |p| (*p - pivot).as_dvec3().normalize_or(DVec3::Y));
-    prim.custom_hinge_axis = Some(rail * f64::from(sign * hang));
-    prim
+    let axis = rail * f64::from(sign * hang);
+    prim.custom_hinge_axis = Some(axis);
+    let mut liner = part(
+        &format!("{path}Liner"),
+        P38PartRole::CabinExterior,
+        WHEEL_WELL_ZINC,
+        rest,
+        door_liner(&local),
+    );
+    liner.custom_hinge_axis = Some(axis);
+    [prim, liner]
+}
+
+// Give the rendered door a separately shaded inside and a return at its edge.
+// This is a visual shell, not a measured skin gauge or a reconstruction of
+// the hidden ribs. Its depth is bounded by the existing stowed-tread check.
+// Keep the exterior skin and hinge line on the original loft.
+const DOOR_VISUAL_THICKNESS_M: f32 = 0.0006;
+
+fn door_liner(outer: &[Vec<Vec3>]) -> MeshBuilder {
+    let inward = Vec3::Z * DOOR_VISUAL_THICKNESS_M;
+    let inner: Vec<Vec<Vec3>> = outer
+        .iter()
+        .map(|row| row.iter().map(|&p| p + inward).collect())
+        .collect();
+    let mut shell = MeshBuilder::new();
+    shell.loft_open(&inner, Inside::Point(-Vec3::Z));
+    let row_centre = |row: &[Vec3]| row.iter().copied().sum::<Vec3>() / row.len().max(1) as f32;
+    let (Some(front), Some(aft)) = (outer.first(), outer.last()) else {
+        return shell;
+    };
+    for (row, out) in [(front, Vec3::Y), (aft, -Vec3::Y)] {
+        for edge in row.windows(2) {
+            if let [a, b] = edge {
+                shell.polygon(&[*a, *b, *b + inward, *a + inward], out);
+            }
+        }
+    }
+    for pair in outer.windows(2) {
+        if let [a, b] = pair {
+            for (a_edge, b_edge) in [(a.first(), b.first()), (a.last(), b.last())] {
+                if let Some((&p, &q)) = a_edge.zip(b_edge) {
+                    let out = (p + q - row_centre(a) - row_centre(b)).with_z(0.0);
+                    shell.polygon(&[p, q, q + inward, p + inward], out);
+                }
+            }
+        }
+    }
+    shell
 }
 
 /// The nose-gear bay in the gondola keel (stations scaled from the Lightning I station

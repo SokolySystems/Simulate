@@ -1,5 +1,7 @@
 //! The open landing-gear bays and their doors, measured on the built mesh.
 
+mod sweep;
+
 use glam::Vec3;
 
 use crate::bays::{NOSE_BAY, main_bay};
@@ -44,7 +46,10 @@ fn each_bay_has_two_doors_that_close_its_opening() {
         );
         let doors: Vec<&P38MeshPrim> = prims
             .iter()
-            .filter(|p| p.prim_path.starts_with(&format!("{path}/GearDoor")))
+            .filter(|p| {
+                p.prim_path.starts_with(&format!("{path}/GearDoor"))
+                    && !p.prim_path.ends_with("Liner")
+            })
             .collect();
         assert_eq!(doors.len(), 2, "{path}");
         let closed: Vec<Vec3> = doors.iter().flat_map(|d| points(d)).collect();
@@ -188,7 +193,7 @@ fn open_doors_hang_under_their_hinges() {
     let prims = p38g_mesh_prims();
     let doors: Vec<&P38MeshPrim> = prims
         .iter()
-        .filter(|p| p.prim_path.contains("/GearDoor"))
+        .filter(|p| p.prim_path.contains("/GearDoor") && !p.prim_path.ends_with("Liner"))
         .collect();
     assert_eq!(doors.len(), 6);
     for door in doors {
@@ -343,6 +348,33 @@ fn the_nose_tread_passes_under_the_trim_stand_at_any_phase() {
                 let gap = crate::bays::nose_well_roof(pt.x, pt.y) - pt.z;
                 assert!(gap > 0.005, "{angle} rad at {pt:?}, roof gap {gap}");
             }
+        }
+    }
+}
+
+#[test]
+fn each_door_has_a_liner_sharing_its_hinge_but_not_its_paint() {
+    let prims = p38g_mesh_prims();
+    let outer = prims
+        .iter()
+        .filter(|p| p.prim_path.contains("/GearDoor") && !p.prim_path.ends_with("Liner"));
+    assert_eq!(outer.clone().count(), 6);
+    for door in outer {
+        let liner = prims
+            .iter()
+            .find(|p| p.prim_path == format!("{}Liner", door.prim_path))
+            .expect("door liner");
+        assert!(!door.double_sided && !liner.double_sided);
+        assert_eq!(door.rest_to_aircraft, liner.rest_to_aircraft);
+        assert_eq!(door.custom_hinge_axis, liner.custom_hinge_axis);
+        assert!(crate::P38Skin::paints(&door.prim_path));
+        assert!(!crate::P38Skin::paints(&liner.prim_path));
+        // The first grid is the reversed face, with its edges bridged back to the skin.
+        assert!(liner.vertices.len() > door.vertices.len());
+        for (outside, inside) in door.vertices.iter().zip(&liner.vertices) {
+            let offset = Vec3::from(inside.position) - Vec3::from(outside.position);
+            assert!((offset - 0.0006 * Vec3::Z).length() < 1e-6);
+            assert!(Vec3::from(outside.normal).dot(Vec3::from(inside.normal)) < -0.99);
         }
     }
 }

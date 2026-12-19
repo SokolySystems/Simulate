@@ -1,6 +1,6 @@
 //! Panel breaks traced from M. L. Watts's CC0 vector 3-view of the P-38
-//! (Wikimedia Commons `File:Lockheed_P-38_Lightning_3-view.svg`): every path
-//! drawn at the 1 px panel-line weight, registered by the plan view's 52 ft
+//! (Wikimedia Commons `File:Lockheed_P-38_Lightning_3-view.svg`): 1 px paths
+//! except joints modeled in geometry, registered by the plan view's 52 ft
 //! span and 453.94 in length and the side view's nose-to-rudder length
 //! (AN 01-75F-2 p.2), with the gondola nose tip on the FRL. The drawing is
 //! of a P-38F, externally all but identical to the G, and undimensioned, so
@@ -17,25 +17,15 @@ pub(crate) const WING: &[&[[f32; 2]]] = &[
     &[[-288.4, -0.0004], [-288.4, 1.0039]],
     &[[-119.2, -0.0013], [-119.2, 0.9987]],
     &[[-119.2, 0.3184], [-288.6, 0.3270]],
-    &[[-182.3, 0.7326], [-182.3, 1.0013]],
-    &[
-        [-208.7, 0.9973],
-        [-208.7, 0.9195],
-        [-227.8, 0.9142],
-        [-227.8, 0.9971],
-    ],
+    &[],
+    &[],
     &[[-34.5, 0.0001], [-29.3, 0.0203], [-24.7, 0.0575]],
     &[[-300.3, 0.4194], [-300.3, 0.4194]],
     &[[288.4, -0.0004], [288.4, 1.0039]],
     &[[119.2, -0.0013], [119.2, 0.9987]],
     &[[119.2, 0.3184], [288.6, 0.3270]],
-    &[[182.3, 0.7326], [182.3, 1.0013]],
-    &[
-        [208.7, 0.9973],
-        [208.7, 0.9195],
-        [227.8, 0.9142],
-        [227.8, 0.9971],
-    ],
+    &[],
+    &[],
     &[[34.5, 0.0001], [29.3, 0.0203], [24.7, 0.0575]],
     &[[300.3, 0.4194], [300.3, 0.4194]],
 ];

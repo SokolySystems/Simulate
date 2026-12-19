@@ -104,7 +104,10 @@ impl P38Skin {
             return false;
         };
         // A bay's interior is bare structure; its closed doors are part of the skin.
-        if path.ends_with("/BayInterior") || path.starts_with("Wing/FowlerRail") {
+        if path.ends_with("/BayInterior")
+            || (path.contains("/GearDoor") && path.ends_with("Liner"))
+            || path.starts_with("Wing/FowlerRail")
+        {
             return false;
         }
         matches!(

@@ -165,7 +165,16 @@ def simplify(pts, tol):
     return [pts[0], pts[-1]]
 
 out = {k: [] for k in ['wing', 'tail', 'boom_top', 'gondola_top', 'boom_side', 'gondola_side', 'fin_side']}
+# The outer wing drawing outlines each aileron's inboard edge and its
+# trim tab. The articulated meshes already cut these joints. Do not also
+# paint the proxy's version, shifted relative to the modeled joints.
+GEOMETRIC_PLAN_JOINTS = {'path3788', 'path3790', 'path3912', 'path3914'}
+
 for l in plan:
+    if l['id'] in GEOMETRIC_PLAN_JOINTS:
+        # Repaint variation is seeded by line index; do not renumber the rest.
+        out['wing'].append([])
+        continue
     if abs(l['w'] - 1.0) > 0.3:
         continue
     run, reg = [], None
@@ -207,8 +216,8 @@ names = {'wing': ('WING', 'signed wing station (in, starboard +), fraction of th
          'gondola_side': ('GONDOLA_SIDE', 'fuselage station (in), waterline above the FRL (in), port side'),
          'fin_side': ('FIN_SIDE', 'fuselage station (in), waterline above the FRL (in), port fin outboard side')}
 print('//! Panel breaks traced from M. L. Watts\'s CC0 vector 3-view of the P-38')
-print('//! (Wikimedia Commons `File:Lockheed_P-38_Lightning_3-view.svg`): every path')
-print('//! drawn at the 1 px panel-line weight, registered by the plan view\'s 52 ft')
+print('//! (Wikimedia Commons `File:Lockheed_P-38_Lightning_3-view.svg`): 1 px paths')
+print('//! except joints modeled in geometry, registered by the plan view\'s 52 ft')
 print('//! span and 453.94 in length and the side view\'s nose-to-rudder length')
 print('//! (AN 01-75F-2 p.2), with the gondola nose tip on the FRL. The drawing is')
 print('//! of a P-38F, externally all but identical to the G, and undimensioned, so')
@@ -229,7 +238,7 @@ def keep(k, run):
     return True
 
 for k in out:
-    out[k] = [r for r in out[k] if keep(k, r)]
+    out[k] = [r for r in out[k] if not r or keep(k, r)]
 # The tailplane's only line is the elevator tab, which the airframe models.
 out.pop('tail')
 for k, lines in out.items():

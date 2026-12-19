@@ -55,6 +55,34 @@ fn traced_wing_joints_land_on_the_drawings_wing_stations() {
 }
 
 #[test]
+fn articulated_aileron_and_tab_joints_are_not_also_painted() {
+    let anchors = Anchors::measure(&crate::p38g_mesh_prims()).unwrap();
+    let seams = super::seams::Seams::new(&anchors);
+    let sample = |side: f32, ws: f32, chord: f32| {
+        let x = side * ws * M_PER_IN;
+        let (lead, trail) = anchors.wing_chord(x).unwrap();
+        seams.relief(
+            &anchors,
+            "/P38g/Wing/AileronLeft",
+            Vec3::new(x, lead + chord * (trail - lead), 0.0),
+            Vec3::Z,
+            0.004 / M_PER_IN,
+        )
+    };
+    for side in [-1.0, 1.0] {
+        // Samples on the original Watts outlines, measured in its registered
+        // plan view rather than at a point on the actual model's mesh cuts.
+        for (ws, chord) in [(182.3, 0.85), (218.25, 0.91685)] {
+            let old_trace = sample(side, ws, chord);
+            assert_eq!(old_trace.seam, 0.0);
+            assert_eq!(old_trace.rivet, 0.0);
+        }
+        // The same correction must leave the genuine spanwise panel break.
+        assert!(sample(side, 119.2, 0.16).seam > 0.0);
+    }
+}
+
+#[test]
 fn the_nose_number_reads_forward_from_starboard_and_aft_from_port() {
     let anchors = Anchors::measure(&crate::p38g_mesh_prims()).unwrap();
     let number = |side: f32| Marking {

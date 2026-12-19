@@ -269,6 +269,75 @@ fn fowler_rollers_follow_the_hinge_without_pitching_with_the_flap() {
 }
 
 #[test]
+fn p38g_control_surface_shells_share_their_visual_pivots() {
+    let asset = UsdAircraftAsset::p38g_shared().unwrap();
+    let neutral = AirframeArticulation::default();
+    for sign in [-1.0, 1.0] {
+        let art = AirframeArticulation {
+            elevator_rad: sign * 0.24,
+            rudder_rad: sign * 0.29,
+            left_aileron_rad: sign * 0.17,
+            right_aileron_rad: -sign * 0.22,
+            ..neutral
+        };
+        for path in [
+            "Wing/AileronLeft",
+            "Wing/AileronRight",
+            "Empennage/Elevator",
+            "Empennage/RudderLeft",
+            "Empennage/RudderRight",
+        ] {
+            let path = format!("/P38g/{path}");
+            let (part, rest) = pose(&asset, &neutral, &path);
+            let (_, moved) = pose(&asset, &art, &path);
+            for t in [-0.5, 0.0, 0.5] {
+                let pivot = part.custom_hinge_axis.unwrap() * t;
+                assert!(
+                    moved
+                        .transform_point3(pivot)
+                        .distance(rest.transform_point3(pivot))
+                        < 1e-7,
+                    "{path}, {sign}"
+                );
+            }
+            assert!(!moved.abs_diff_eq(rest, 1e-4), "{path}, {sign}");
+            if !path.contains("Rudder") {
+                let (_, lower) = pose(&asset, &art, &format!("{path}Underside"));
+                assert!(lower.abs_diff_eq(moved, 1e-7), "{path}, {sign}");
+            }
+        }
+    }
+}
+
+#[test]
+fn p38g_fowler_flap_and_its_carriage_stop_together_at_both_visual_limits() {
+    let asset = UsdAircraftAsset::p38g_shared().unwrap();
+    for (raw, limit) in [(-5.0, 0.0), (47.0, 40.0)] {
+        let state = |flap_deg| AirframeArticulation {
+            flap_deg,
+            ..Default::default()
+        };
+        for name in [
+            "InboardLeft",
+            "OutboardLeft",
+            "InboardRight",
+            "OutboardRight",
+        ] {
+            for piece in [
+                format!("Flap{name}"),
+                format!("Flap{name}Underside"),
+                format!("FowlerRail{name}"),
+            ] {
+                let path = format!("/P38g/Wing/{piece}");
+                let (_, beyond) = pose(&asset, &state(raw), &path);
+                let (_, at_limit) = pose(&asset, &state(limit), &path);
+                assert!(beyond.abs_diff_eq(at_limit, 1e-7), "{path}, {raw}");
+            }
+        }
+    }
+}
+
+#[test]
 fn the_rudder_crank_and_geared_scale_track_both_tabs() {
     let asset = UsdAircraftAsset::p38g_shared().unwrap();
     for t in [-1., -0.5, 0., 0.5, 1.] {
@@ -315,5 +384,57 @@ fn the_rudder_crank_and_geared_scale_track_both_tabs() {
         let spindle = DVec3::new(-0.221, -0.124, 1.).normalize();
         let expected = glam::DQuat::from_axis_angle(spindle, t * 2.36) * DVec3::Y;
         assert!(hand.abs_diff_eq(expected, 1e-6));
+    }
+}
+
+#[test]
+fn p38g_door_liners_follow_the_exterior_through_the_rendered_cycle() {
+    let asset = UsdAircraftAsset::p38g().unwrap();
+    let rest = asset.evaluate_draws(
+        &AirframeArticulation {
+            gear_pos_norm: 0.0,
+            ..AirframeArticulation::default()
+        },
+        SlotCameraRole::External,
+    );
+    for extension in [0.0, 0.08, 0.16, 0.5, 1.0] {
+        let draws = asset.evaluate_draws(
+            &AirframeArticulation {
+                gear_pos_norm: extension,
+                ..AirframeArticulation::default()
+            },
+            SlotCameraRole::External,
+        );
+        let mut pairs = 0;
+        for draw in &draws {
+            let path = &asset.parts()[draw.part_index].prim_path;
+            if !path.contains("/GearDoor") || path.ends_with("Liner") {
+                continue;
+            }
+            let liner_path = format!("{path}Liner");
+            let liner = draws
+                .iter()
+                .find(|d| asset.parts()[d.part_index].prim_path == liner_path)
+                .expect("visible door liner");
+            assert!(
+                draw.part_to_aircraft
+                    .abs_diff_eq(liner.part_to_aircraft, 1e-8),
+                "{path}: detached liner at {extension}"
+            );
+            let closed = rest
+                .iter()
+                .find(|d| d.part_index == draw.part_index)
+                .unwrap();
+            if extension > 0.0 {
+                assert!(
+                    !draw
+                        .part_to_aircraft
+                        .abs_diff_eq(closed.part_to_aircraft, 1e-4),
+                    "{path}: stays closed at {extension}"
+                );
+            }
+            pairs += 1;
+        }
+        assert_eq!(pairs, 6);
     }
 }

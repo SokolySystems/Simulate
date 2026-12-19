@@ -160,9 +160,9 @@ fn articulation_roles_are_tagged_on_each_builtin() {
     let doors = p38
         .parts()
         .iter()
-        .filter(|p| p.prim_path.contains("/GearDoor") && p.custom_hinge_axis.is_some())
-        .count();
-    assert_eq!(doors, 6);
+        .filter(|p| p.prim_path.contains("/GearDoor") && p.custom_hinge_axis.is_some());
+    assert_eq!(doors.clone().count(), 12);
+    assert_eq!(doors.filter(|p| p.prim_path.ends_with("Liner")).count(), 6);
     assert!(count(&lander, PartRole::GearStruts) >= 1);
     assert_eq!(count(&lander, PartRole::CabinGlass), 1);
 }

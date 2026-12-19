@@ -281,6 +281,59 @@ fn render_fidelity_audit_shots() -> Result<(), AppSimError> {
     Ok(())
 }
 
+#[test]
+#[ignore = "writes targeted P-38G outer-wing and tail material-audit PNGs"]
+fn render_p38g_control_finish_audit() -> Result<(), AppSimError> {
+    let Some(dir) = out_dir()? else {
+        return Ok(());
+    };
+    let Some(mut h) = VerifyHarness::new()? else {
+        return Ok(());
+    };
+    h.flight.select_vehicle(FreeFlightVehicle::JsbsimP38g)?;
+    h.rig.set_show_instruments(false);
+    h.rig.set_show_conformal_hud(false);
+    h.rig
+        .supervisor_mut()
+        .set_viewport_mode(OperatorViewportMode::Chase);
+    spawn(&mut h, SpawnMode::Overhead)?;
+    h.flight.update_system_controls(|sys| sys.gear_down = true);
+    settle(&mut h, 10)?;
+    let plan = far_views(
+        ["p38g_far_top", "", "", "", ""],
+        [0.0, -2.2, 0.3],
+        11.53,
+        15.85,
+    );
+    if let Some(top) = plan.first() {
+        draw_shot(&mut h, top, &dir)?;
+    }
+    for s in [
+        shot(
+            "p38g_aileron_port",
+            [-5.9, -1.15, 0.45],
+            [0.0, -0.6, 3.6],
+            47.0,
+        ),
+        shot(
+            "p38g_aileron_starboard",
+            [5.9, -1.15, 0.45],
+            [0.0, -0.6, 3.6],
+            47.0,
+        ),
+        shot(
+            "p38g_tail_seams",
+            [0.0, -7.25, 0.4],
+            [-1.0, -3.5, 3.9],
+            54.0,
+        ),
+    ] {
+        draw_shot(&mut h, &s, &dir)?;
+    }
+    h.gpu.check_device()?;
+    Ok(())
+}
+
 /// Model-frame extremes of the drawn (non-disc) geometry: `(min, max)`.
 fn drawn_bounds(asset: &UsdAircraftAsset) -> (DVec3, DVec3) {
     let mut lo = DVec3::splat(f64::INFINITY);
