@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "packs": [
+    {
+      "id": "c172p",
+      "name": "Cessna 172P Skyhawk II",
+      "family": "c172",
+      "family_name": "Cessna 172 Skyhawk",
+      "file": "c172p.simpack",
+      "bytes": 2793268,
+      "sha256": "c4ea0ebdd4a1483f121d684a0b9f583db3b50b5592814e5a825ca472490cd170"
+    },
+    {
+      "id": "p38g",
+      "name": "Lockheed P-38G-13-LO Lightning",
+      "family": "p38",
+      "family_name": "Lockheed P-38 Lightning",
+      "file": "p38g.simpack",
+      "bytes": 2424596,
+      "sha256": "eeca39542e868a4fefb390535bc5ddcd7ce28b881da1e525bf8656e88d7e6099"
+    },
+    {
+      "id": "x500",
+      "name": "Holybro X500 V2 Quadrotor",
+      "family": "x500",
+      "family_name": "Holybro X500 V2",
+      "file": "x500.simpack",
+      "bytes": 478893,
+      "sha256": "12c0bbe24b2531a26395dbc46ced336603e5aa03e36982c74793662d908f1b1e"
+    },
+    {
+      "id": "raketa",
+      "name": "Raketa V4 Interplanetary Test Rocket",
+      "family": "raketa",
+      "family_name": "Raketa",
+      "file": "raketa.simpack",
+      "bytes": 1801973,
+      "sha256": "1511d47713a23beb35e13f9c1ec2bf3f9032139f89a179ec776aba771561fc55"
+    },
+    {
+      "id": "hst",
+      "name": "Hubble Space Telescope (Post-SM4 / STS-125)",
+      "family": "hst",
+      "family_name": "Hubble Space Telescope",
+      "file": "hst.simpack",
+      "bytes": 390802,
+      "sha256": "5505c51815c1fa6e30ef60798cadf7faec41040c6661fdec2b6587736e5eecbd"
+    }
+  ]
+}
