@@ -45,6 +45,8 @@ pub enum PointerDrag {
         /// Cursor at the last move.
         last: [f64; 2],
     },
+    /// Something on the glass panel, which keeps what the cursor has hold of.
+    Glass,
 }
 
 impl FlightApp {
@@ -86,6 +88,7 @@ impl FlightApp {
                     last: position,
                 });
             }
+            Some(PointerDrag::Glass) => self.glass_dragged(position),
             None => {}
         }
         self.cursor_px = position;
@@ -100,7 +103,10 @@ impl FlightApp {
             if self.warmup_pressed() {
                 return;
             }
-            if !self.efb_pressed() && self.efb_workspace.ad_hoc.pick_mode.is_world_3d() {
+            if !self.efb_pressed()
+                && !self.glass_pressed()
+                && self.efb_workspace.ad_hoc.pick_mode.is_world_3d()
+            {
                 self.world_3d_pick_pressed();
             }
             return;
@@ -126,6 +132,7 @@ impl FlightApp {
 
     pub(super) fn mouse_released(&mut self) {
         match self.hub.drag.take() {
+            Some(PointerDrag::Glass) => self.glass_released(),
             Some(PointerDrag::Globe { origin, .. }) if self.esc_menu.is_open() => {
                 self.release_globe(origin, self.cursor_px);
             }
@@ -147,7 +154,7 @@ impl FlightApp {
             MouseScrollDelta::PixelDelta(p) => -p.y / WHEEL_PIXELS_PER_ROW,
         };
         if !self.esc_menu.is_open() {
-            let _taken = self.efb_wheel(rows);
+            let _taken = self.efb_wheel(rows) || self.glass_wheel(rows);
             return;
         }
         if self.cursor_in_preview() {

@@ -306,10 +306,7 @@ impl Flight {
         }
         let now_s = seconds(self.now());
         let shown = self.history.scrub_by_seconds(delta_s, now_s);
-        let moved = restore(
-            (&mut self.mode, &mut self.sensors, &mut self.glass),
-            shown,
-        )?;
+        let moved = restore((&mut self.mode, &mut self.sensors, &mut self.glass), shown)?;
         self.after_restore(moved)
     }
 
@@ -318,10 +315,7 @@ impl Flight {
     pub fn scrub_to_fraction(&mut self, fraction: f64) -> Result<bool, AppSimError> {
         self.pin_live_head();
         let shown = self.history.scrub_to_fraction(fraction);
-        let moved = restore(
-            (&mut self.mode, &mut self.sensors, &mut self.glass),
-            shown,
-        )?;
+        let moved = restore((&mut self.mode, &mut self.sensors, &mut self.glass), shown)?;
         self.after_restore(moved)
     }
 
@@ -329,10 +323,7 @@ impl Flight {
     /// returns whether it moved.
     pub fn scrub_to_live(&mut self) -> Result<bool, AppSimError> {
         let shown = self.history.scrub_to_live();
-        let moved = restore(
-            (&mut self.mode, &mut self.sensors, &mut self.glass),
-            shown,
-        )?;
+        let moved = restore((&mut self.mode, &mut self.sensors, &mut self.glass), shown)?;
         self.after_restore(moved)
     }
 

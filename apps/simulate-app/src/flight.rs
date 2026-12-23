@@ -56,8 +56,8 @@ mod views;
 mod weather;
 
 use free_world::SolarSystem;
-pub(crate) use glass::GLASS_PERIOD;
 pub use free_world::SolarSystemError;
+pub(crate) use glass::GLASS_PERIOD;
 pub use manual::SpawnMode;
 use mode::{FreeSpawn, Mode};
 pub use pacing::{PacingMonitor, PacingSession, PacingStats};
@@ -433,7 +433,8 @@ impl Flight {
         if steps > 0
             && self.page.is_none()
             && self.history.due(self.now())
-            && let Some(checkpoint) = FlightCheckpoint::capture(&self.mode, &self.sensors, &self.glass)
+            && let Some(checkpoint) =
+                FlightCheckpoint::capture(&self.mode, &self.sensors, &self.glass)
         {
             self.history.push(checkpoint);
         }

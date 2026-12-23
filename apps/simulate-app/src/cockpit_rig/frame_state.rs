@@ -34,14 +34,16 @@ impl CockpitRig {
         sky: &SkyFrame<'_>,
         sensor_exposures: &[SensorExposureEvent],
     ) -> Result<bool, AppSimError> {
-        self.advance_cockpit(
+        let globe = self.advance_cockpit(
             Some(queue),
             surface_size,
             flight,
             camera,
             sky,
             sensor_exposures,
-        )
+        )?;
+        self.draw_glass(queue, flight);
+        Ok(globe)
     }
 
     /// Advances the receivers, guidance, lighting and alerts without a render queue.

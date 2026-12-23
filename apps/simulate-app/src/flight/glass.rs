@@ -18,10 +18,10 @@ use sim3x_aircraft::Installation;
 use sim3x_navdata::{Parts, Sim3xNavDb};
 
 use super::Flight;
-use readings::Heard;
 use super::mode::{self, Mode};
 use crate::error::AppSimError;
 use crate::vehicles::FreeFlightVehicle;
+use readings::Heard;
 
 /// The avionics' step.
 pub(crate) const GLASS_PERIOD: TickSpan = TickSpan::from_ticks(TICKS_PER_SECOND / 50);
@@ -37,6 +37,8 @@ pub(super) struct GlassBay {
     heard: Heard,
     /// The crew holds the autopilot disconnect button on the yoke.
     disconnect_held: bool,
+    /// How many flight decks have been installed.
+    number: u32,
 }
 
 impl GlassBay {
@@ -46,6 +48,7 @@ impl GlassBay {
             database: None,
             heard: Heard::default(),
             disconnect_held: false,
+            number: 0,
         }
     }
 
@@ -105,12 +108,26 @@ impl Flight {
         };
         let suite = Suite::new(sim3x::aircraft::c172s("N642SP"));
         self.glass.deck = Some(Box::new(Installation::new(suite, on_for_s)));
+        self.glass.number = self.glass.number.wrapping_add(1);
+        let _embedded = self.glass_database();
     }
 
     /// The avionics of the glass panel; none in an aircraft without one.
     #[must_use]
     pub fn glass(&self) -> Option<&Suite> {
         Some(&self.glass.deck.as_ref()?.suite)
+    }
+
+    /// The avionics and their database, as a display needs them to draw.
+    #[must_use]
+    pub fn glass_in_use(&self) -> Option<(&Suite, &Sim3xNavDb)> {
+        Some((self.glass()?, self.glass.database.as_deref()?))
+    }
+
+    /// Which installation of the avionics this is; a new one starts with nothing entered.
+    #[must_use]
+    pub const fn glass_number(&self) -> u32 {
+        self.glass.number
     }
 
     /// Does what a display of the glass panel asks.

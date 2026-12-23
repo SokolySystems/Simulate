@@ -219,6 +219,18 @@ impl MapLibreRig {
         &self.tier
     }
 
+    /// The map engine every map of the rig is drawn by.
+    #[must_use]
+    pub const fn runtime(&self) -> &SharedMapRuntime {
+        &self.runtime
+    }
+
+    /// The deepest terrain zoom of the offline catalog; `None` with real-world tiles.
+    #[must_use]
+    pub fn offline_dem_zoom(&self) -> Option<u8> {
+        self.catalog.as_ref().map(|_| self.endpoints.dem_maxzoom)
+    }
+
     /// The simulator's physical scene.
     #[must_use]
     pub const fn truth(&self) -> &TruthSceneMap {

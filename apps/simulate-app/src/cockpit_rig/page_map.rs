@@ -16,6 +16,7 @@ use tracing::warn;
 
 use super::CockpitRig;
 use super::efb_chrome::{EfbChrome, EfbPlacement, efb_map_rect, rect_px};
+use super::glass_panel::{GlassPanel, GlassSize};
 use crate::error::AppSimError;
 use crate::flight::Flight;
 use crate::map_rig::{EfbAirport, EfbCommand, EfbStatus, MapFrameInput, MapLibreRig};
@@ -73,6 +74,12 @@ impl CockpitRig {
         // A handheld's folded map leaves nothing on the window: the page's touch overlay
         // unfolds it.
         if self.handheld && status.collapsed {
+            return None;
+        }
+        // A glass panel that fills the window has a map of its own, which the corner map
+        // would lie over.
+        let fills = |panel: &GlassPanel| panel.size() == GlassSize::Whole;
+        if status.mode == EfbDisplayMode::CompactCorner && self.glass_shown().is_some_and(fills) {
             return None;
         }
         Some(self.inset_chrome(EfbChrome::new(

@@ -192,6 +192,15 @@ impl FlightApp {
     /// EFB tap/pan, or single-finger cockpit/chase camera look.
     pub(super) fn touch_event(&mut self, event_loop: &ActiveEventLoop, touch: Touch) {
         let pos = self.window_pos_to_surface([touch.location.x, touch.location.y]);
+        let on_glass = match touch.phase {
+            TouchPhase::Started => sim_glass::TouchPhase::Down,
+            TouchPhase::Moved => sim_glass::TouchPhase::Move,
+            TouchPhase::Ended => sim_glass::TouchPhase::Up,
+            TouchPhase::Cancelled => sim_glass::TouchPhase::Cancel,
+        };
+        if self.glass_touch(touch.id, on_glass, pos) {
+            return;
+        }
         match touch.phase {
             TouchPhase::Started => self.touch_started(event_loop, touch.id, pos),
             TouchPhase::Moved => self.touch_moved(event_loop, touch.id, pos),

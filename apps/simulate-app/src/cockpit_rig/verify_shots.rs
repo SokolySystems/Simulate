@@ -29,6 +29,7 @@ mod atmosphere_audit;
 mod c172_mission;
 mod fidelity_audit;
 mod flight_weather;
+mod glass_panel;
 mod ground_contact;
 mod hud_audit;
 mod n51_audit;
@@ -470,10 +471,7 @@ fn render_runway_cockpit_and_hud_verification_shots() -> Result<(), AppSimError>
             h.settle_and_draw_flight(&dir.join(file))?;
             h.flight
                 .spawn_at_airport_record(rec, 0, SpawnMode::Threshold)?;
-            for _ in 0..30 {
-                h.flight
-                    .advance_by(0.05, ControlInputs::default(), SimTimeScale::RealTime)?;
-            }
+            h.fly(1.5, ControlInputs::default())?;
             h.settle_and_draw_flight(&dir.join(file))?;
         }
     }

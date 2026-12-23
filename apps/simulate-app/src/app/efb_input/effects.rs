@@ -211,9 +211,15 @@ impl FlightApp {
         manual: ControlInputs,
         time_scale: SimTimeScale,
     ) -> ControlInputs {
+        self.hand_autopilot_to_glass();
         let (own_deg, _) = self.ownship_deg_and_gs_kt();
         let prev_progress = self.efb_workspace.progress;
         self.efb_workspace.update_sequencing(own_deg);
+        if let Some(suite) = self.flight.glass()
+            && suite.fms.plan.points.len() == self.efb_workspace.tokens.len()
+        {
+            self.efb_workspace.progress.to_fix = suite.fms.active_index();
+        }
         if self.efb_workspace.progress != prev_progress {
             self.sync_efb_route_to_rig();
         }

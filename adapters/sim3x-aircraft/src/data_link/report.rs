@@ -80,7 +80,9 @@ fn text(metar: &Metar, ground: &AtmosphereSample, utc: UtcTime) -> String {
         Some(from) => {
             let tens = (from / 10.0).round().rem_euclid(36.0) * 10.0;
             let from = if tens == 0.0 { 360.0 } else { tens };
-            let gust = metar.gust_kt.map_or(String::new(), |kt| format!("G{kt:02.0}"));
+            let gust = metar
+                .gust_kt
+                .map_or(String::new(), |kt| format!("G{kt:02.0}"));
             format!("{from:03.0}{:02.0}{gust}KT", metar.wind_kt)
         }
     };
@@ -98,9 +100,10 @@ fn text(metar: &Metar, ground: &AtmosphereSample, utc: UtcTime) -> String {
         _ if ground.weather.precip_rate_mm_h < 7.6 => " RA",
         _ => " +RA",
     };
-    let sky = metar
-        .ceiling_ft
-        .map_or_else(|| "CLR".to_owned(), |feet| format!("OVC{:03.0}", feet / 100.0));
+    let sky = metar.ceiling_ft.map_or_else(
+        || "CLR".to_owned(),
+        |feet| format!("OVC{:03.0}", feet / 100.0),
+    );
     let degrees = |c: f64| {
         let sign = if c.round() < 0.0 { "M" } else { "" };
         format!("{sign}{:02.0}", c.abs())

@@ -57,6 +57,9 @@ sim-raketa = { workspace = true }
 sim-render = { workspace = true }
 sim-scenario = { workspace = true, default-features = true }
 sim-scenery = { workspace = true }
+sim-glass = { workspace = true }
+sim-glass-maps = { workspace = true }
+sim-glass-view = { workspace = true }
 sim-weather = { workspace = true }
 sim3x = { workspace = true }
 sim3x-aircraft = { workspace = true }

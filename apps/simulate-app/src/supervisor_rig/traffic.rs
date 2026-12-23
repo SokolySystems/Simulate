@@ -50,8 +50,7 @@ impl SupervisorRig {
     }
 
     /// Direct access to the operator's `belief_world` surveillance engine (shared by the
-    /// cockpit minimap and external LAN panel broadcasts).
-    #[cfg(not(target_arch = "wasm32"))]
+    /// cockpit minimap, the glass panel and external LAN panel broadcasts).
     #[must_use]
     pub fn belief_surveillance(&self) -> &SurveillanceEngine {
         &self.supervisor.operator_view().belief_world.surveillance

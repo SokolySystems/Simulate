@@ -4,10 +4,11 @@ use sim_core::ControlInputs;
 use sim_scenario::SimTimeScale;
 use sim3x::command::{Command, Select};
 use sim3x::earth::{LatLon, wrap_180, wrap_360};
-use sim3x::navdata::{NavDb, PointKind};
+use sim3x::navdata::NavDb;
 use sim3x::suite::afcs::{AfcsKey, Lateral};
 
 use super::*;
+use crate::flight::SpawnMode;
 
 /// The Cessna 172 under `livery`, in the air.
 fn cessna(livery: &str) -> Flight {
@@ -53,7 +54,9 @@ fn engage_heading(flight: &mut Flight, turn_deg: f64) -> f64 {
 fn only_the_glass_tail_has_the_flight_deck() {
     let mut flight = cessna("n642sp");
     assert_eq!(
-        flight.glass().map(|suite| suite.aircraft.registration.as_str()),
+        flight
+            .glass()
+            .map(|suite| suite.aircraft.registration.as_str()),
         Some("N642SP")
     );
     flight.select_livery("c172s", "n172sp").unwrap();
@@ -97,14 +100,16 @@ fn the_autopilot_of_the_panel_flies_the_aircraft() {
 
 #[test]
 fn the_avionics_do_not_depend_on_the_length_of_a_frame() {
-    let flown = |frame_s: f64| {
-        let mut flight = cessna("n642sp");
-        fly(&mut flight, 1.0, 0.25);
-        engage_heading(&mut flight, 30.0);
-        fly(&mut flight, 8.0, frame_s);
-        (flight.glass().cloned(), flight.vehicle_state())
-    };
-    assert_eq!(flown(0.25), flown(0.125));
+    let mut flight = cessna("n642sp");
+    fly(&mut flight, 1.0, 0.25);
+    engage_heading(&mut flight, 30.0);
+    fly(&mut flight, 8.5, 0.25);
+    let long_frames = (flight.glass().cloned(), flight.vehicle_state());
+    // The same flight over again, as each one starts at the hour it is flown.
+    let back_s = flight.rewind_by_seconds(8.0).unwrap();
+    fly(&mut flight, back_s, 0.125);
+    let short_frames = (flight.glass().cloned(), flight.vehicle_state());
+    assert_eq!(short_frames, long_frames);
 }
 
 #[test]
@@ -124,18 +129,20 @@ fn rewinding_takes_the_avionics_and_the_servos_back() {
 }
 
 #[test]
-fn the_database_stands_on_the_terrain_flown_over() {
+fn the_database_stands_on_the_ground_the_wheels_stand_on() {
     let mut flight = cessna("n642sp");
-    let database = flight.glass_database();
-    let field = database
-        .named("KDOV", LatLon::new(39.13, -75.47))
-        .into_iter()
-        .find(|point| point.kind == PointKind::Airport)
+    let (_, dover) = sim_scenery::builtin_airport_database()
+        .by_code("KDOV")
         .unwrap();
-    let ground_ft = database.terrain_ft(field.at).unwrap();
-    let charted_ft = field.elevation_ft.unwrap();
+    flight
+        .spawn_at_airport_record(dover, 0, SpawnMode::Threshold)
+        .unwrap();
+    fly(&mut flight, 1.0, 0.05);
+    let shown = flight.glass().unwrap().sensed.gps.unwrap();
+    let ground_ft = flight.glass_database().terrain_ft(shown.at).unwrap();
+    let above_ft = shown.altitude_ft - ground_ft;
     assert!(
-        (ground_ft - charted_ft).abs() < 30.0,
-        "ground at {ground_ft} ft under a field at {charted_ft} ft"
+        (0.0..25.0).contains(&above_ft),
+        "standing {above_ft} ft above the terrain model"
     );
 }

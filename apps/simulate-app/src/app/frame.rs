@@ -251,6 +251,7 @@ impl FlightApp {
             self.pilot_inputs(wall_s, viewport_mode);
         }
         self.step_gimbal_and_remote(wall_s);
+        self.step_glass_panel();
         let controls = self.step_efb_guidance(self.mapper.controls(), time_scale);
         self.flight.poll_live_weather();
         let flown_s = self.pace.advance(wall_s);

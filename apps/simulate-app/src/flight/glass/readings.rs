@@ -1,7 +1,7 @@
 //! What the glass flight deck is given to read at one step.
 
 use sim_atmosphere::{AtmosphereError, AtmosphereField, AtmosphereSample};
-use sim_core::{SimInstant, SystemControls};
+use sim_core::SimInstant;
 use sim_geo::{Geodetic, UtcTime, ecef_to_geodetic};
 use sim3x::earth::{FEET_PER_METRE, LatLon};
 use sim3x::sensed::{Servos, Traffic};

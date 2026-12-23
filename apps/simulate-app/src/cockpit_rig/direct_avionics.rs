@@ -296,7 +296,9 @@ impl CockpitRig {
             let view = maps.and_then(|m| self.inset_view(m))?;
             Some(OverlayQuad::inset_map(chrome.map_viewport(), view, true))
         });
-        if self.shows_instruments() && self.sources.avionics && self.panels_apart.is_none() {
+        if let Some(glass) = self.glass_shown() {
+            layers.over_quads.extend(glass.quads());
+        } else if self.shows_instruments() && self.sources.avionics && self.panels_apart.is_none() {
             self.push_instrument_layers(maps, mode, &mut layers);
         }
         layers.over_quads.extend(efb);

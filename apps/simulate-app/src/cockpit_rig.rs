@@ -15,6 +15,7 @@ use crate::world_surface::WorldSurfaceHandle;
 mod direct_avionics;
 pub mod efb_chrome;
 mod frame_state;
+mod glass_panel;
 mod google_3dtiles;
 mod layout;
 mod page_map;
@@ -77,6 +78,8 @@ pub struct CockpitRig {
     handheld: bool,
     allow_efb_solo: bool,
     google_tiles: Option<sim_maplibre::GoogleTilesConfig>,
+    /// The panel of an aircraft with a glass one, in place of the PFD and HSI.
+    glass: glass_panel::Fitting,
     pub(crate) airport_lighting: crate::airport_lighting_rig::AirportLightingRig,
 }
 
@@ -194,6 +197,7 @@ impl CockpitRig {
             handheld: handheld && !page_view,
             allow_efb_solo: false,
             google_tiles: None,
+            glass: glass_panel::Fitting::default(),
             airport_lighting: crate::airport_lighting_rig::AirportLightingRig::new(),
         })
     }
@@ -252,6 +256,9 @@ impl CockpitRig {
         let efb_airport = self.maps.as_ref().and_then(MapLibreRig::efb_airport);
         self.presentation.invalidate_window();
         self.maps = None;
+        if let Some(panel) = self.glass.panel_mut() {
+            panel.drop_maps();
+        }
         let page_view = self.panels_apart.is_some();
         self.maps = source.and_then(|source| {
             layout::try_build_maps(

@@ -31,6 +31,7 @@ mod actions;
 pub(crate) mod cadence;
 mod efb_input;
 mod frame;
+mod glass;
 mod hub;
 mod occlusion;
 mod pace;
@@ -45,6 +46,8 @@ mod touch;
 mod touch_dispatch;
 mod warmup;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) use glass::navdata_directories;
 #[cfg(test)]
 pub use hub::TAKEOVER_HINT;
 #[cfg(test)]
@@ -116,6 +119,7 @@ pub struct FlightApp {
     warmup: warmup::SceneryWarmup,
     google_3dtiles_key: Option<sim_maplibre::SecretString>,
     remote: remote_x500::RemoteX500State,
+    glass: glass::GlassExchange,
 }
 
 impl FlightApp {
@@ -211,6 +215,7 @@ impl FlightApp {
             #[cfg(target_arch = "wasm32")]
             google_3dtiles_key: None,
             remote: remote_x500::initial_remote_state(),
+            glass: glass::GlassExchange::default(),
         };
         app.apply_launch_options()?;
         Ok(app)

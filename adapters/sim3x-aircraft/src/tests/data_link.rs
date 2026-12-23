@@ -16,7 +16,8 @@ impl AtmosphereField for Front {
         utc: UtcTime,
     ) -> Result<AtmosphereSample, AtmosphereError> {
         let mut sample = GeoidStandardAtmosphere::new().sample(position, utc)?;
-        sample.wind_ned_m_s = DVec3::new(1.0, 1.0, 0.0) * (20.0 * 1_852.0 / 3_600.0 / 2.0_f64.sqrt());
+        sample.wind_ned_m_s =
+            DVec3::new(1.0, 1.0, 0.0) * (20.0 * 1_852.0 / 3_600.0 / 2.0_f64.sqrt());
         sample.weather.visibility_m = 4_828.0;
         sample.weather.sea_level_pressure_pa = 101_000.0;
         sample.weather.dewpoint_k = 271.15;
@@ -58,7 +59,10 @@ fn a_broadcast_arrives_whole_with_the_weather_it_observed() {
         let row = ((FIELD.lat_deg - picture.south_west.lat_deg) / picture.cell_lat_deg) as usize;
         picture.levels[row * usize::from(picture.columns) + column]
     };
-    assert_eq!([level(FIELD.lon_deg - 0.5), level(FIELD.lon_deg + 0.5)], [0, 8]);
+    assert_eq!(
+        [level(FIELD.lon_deg - 0.5), level(FIELD.lon_deg + 0.5)],
+        [0, 8]
+    );
 }
 
 #[test]
@@ -75,6 +79,12 @@ fn a_held_broadcast_grows_old_until_the_next_is_complete() {
             ages.push(age);
         }
     }
-    assert!((2.0..2.2).contains(&oldest), "{oldest} minutes at the oldest");
-    assert!(ages.windows(2).any(|pair| pair[1] < pair[0]), "a new broadcast replaced it");
+    assert!(
+        (2.0..2.2).contains(&oldest),
+        "{oldest} minutes at the oldest"
+    );
+    assert!(
+        ages.windows(2).any(|pair| pair[1] < pair[0]),
+        "a new broadcast replaced it"
+    );
 }
