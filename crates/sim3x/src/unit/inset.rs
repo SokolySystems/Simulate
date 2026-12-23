@@ -74,6 +74,8 @@ fn map(p: &mut Painter<'_>, view: &View<'_>, index: usize, rect: Rect) -> Result
     };
     let look = super::state::MapLook::default();
     let projection = page::frame(view.suite, &look, framing);
+    // The instruments beneath are not to show through where the host has no map.
+    p.scene(|ui| ui.canvas.fill(inside, Theme::BLACK))?;
     if let Some(projection) = &projection {
         let name = MAPS.get(index).copied().unwrap_or("inset-0");
         p.map(page::ground(view, name, *projection));
@@ -81,7 +83,6 @@ fn map(p: &mut Painter<'_>, view: &View<'_>, index: usize, rect: Rect) -> Result
     p.scene(|ui| {
         let inside = frame(ui, rect, "Map", Act::Show(Page::Map));
         let Some(projection) = &projection else {
-            ui.canvas.fill(inside, Theme::BLACK);
             ui.lines(inside, "No Position", bold(12.0, Theme::YELLOW));
             return;
         };

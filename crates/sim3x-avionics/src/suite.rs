@@ -267,16 +267,23 @@ impl Suite {
     }
 
     fn fly(&mut self, dt_s: f64) {
-        let mut afcs = core::mem::take(&mut self.afcs);
+        let mut afcs = self.afcs.clone();
         let mut selections = self.selections;
-        let (was_engaged, was_down) = (afcs.engaged, afcs.disconnect);
         afcs.step(&self.situation(), &mut selections, dt_s);
         self.selections = selections;
-        if afcs.disconnect.is_some() && was_down.is_none() {
+        if afcs.engaged && !self.afcs.engaged {
+            self.alerts.play(Sound::EngagingAutopilot);
+        }
+        self.go_on_with(afcs);
+    }
+
+    /// Takes the director as it now is, and tells aloud what has let go of the controls.
+    fn go_on_with(&mut self, afcs: Afcs) {
+        if afcs.disconnect.is_some() && self.afcs.disconnect.is_none() {
             self.alerts.play(Sound::Disconnect);
         }
-        if afcs.engaged && !was_engaged {
-            self.alerts.play(Sound::EngagingAutopilot);
+        if afcs.yaw_disconnect.is_some() && self.afcs.yaw_disconnect.is_none() {
+            self.alerts.play(Sound::YawDamper);
         }
         self.afcs = afcs;
     }

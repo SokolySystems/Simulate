@@ -16,7 +16,6 @@ use libm::round;
 
 use super::Suite;
 use super::afcs::AfcsKey;
-use super::alerts::Sound;
 use super::flight::altimeter_for;
 use super::fms::{PlanCommand, PointOrigin};
 use super::messages::Notice;
@@ -104,10 +103,7 @@ impl Suite {
     fn press(&mut self, key: AfcsKey) -> Result<(), Refusal> {
         let mut afcs = self.afcs.clone();
         afcs.press(key, &self.situation())?;
-        if afcs.disconnect.is_some() && self.afcs.disconnect.is_none() {
-            self.alerts.play(Sound::Disconnect);
-        }
-        self.afcs = afcs;
+        self.go_on_with(afcs);
         if key == AfcsKey::TakeoffGoAround && !self.sensed.on_ground {
             self.go_missed();
         }

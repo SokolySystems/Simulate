@@ -122,7 +122,7 @@ pub(super) fn window(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect, id
     let written = position::written(point.at, view.suite.settings.position);
     let rows = [
         Row::typed("Altitude", altitude, Entry::UserAltitude(ident.into())),
-        Row::typed("Location", written.join("  "), place),
+        Row::typed("Location", written.join(" "), place),
     ];
     let (rows_at, rest) = body.split_top(2.0 * forms::ROW + 6.0);
     forms::form(ui, view.state, ListId::Popup, rows_at, &rows);

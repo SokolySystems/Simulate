@@ -107,9 +107,7 @@ impl Afcs {
                 if !situation.limits.yaw_damper {
                     return Err(Refusal::NoYawDamper);
                 }
-                if self.yaw_damper {
-                    self.yaw_disconnect = Some(Disconnect::Manual(0.0));
-                }
+                self.yaw_disconnect = self.yaw_damper.then_some(Disconnect::Manual(0.0));
                 self.yaw_damper = !self.yaw_damper;
             }
             AfcsKey::Level if self.engaged && self.lateral == Lateral::Level => {

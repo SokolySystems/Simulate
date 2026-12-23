@@ -16,6 +16,8 @@ use super::{square, triangle};
 const BLUE: Rgba8 = Rgba8::rgb(72, 118, 188);
 /// Purple of an airport without a tower.
 pub(super) const PURPLE: Rgba8 = Rgba8::rgb(158, 112, 180);
+/// The same for what is finely drawn.
+const LILAC: Rgba8 = Rgba8::rgb(202, 158, 224);
 /// Brown of an airport for flight by sight, on a white ground.
 const BROWN: Rgba8 = Rgba8::rgb(124, 92, 78);
 /// Colour of a navaid.
@@ -218,9 +220,10 @@ fn beacon(c: &mut Canvas<'_>, at: Point, half: f32, ground: Ground) {
         BROWN
     } else {
         c.disc(at, half, DARK);
-        PURPLE
+        LILAC
     };
-    let dot = half * 0.075;
+    // Smaller dots than this fade into the ground.
+    let dot = (half * 0.075).max(0.85);
     for (count, radius) in [(6_u8, 0.38_f32), (12, 0.6), (18, 0.84)] {
         for step in 0..count {
             let turn = (f32::from(step) + 0.5) * TAU / f32::from(count);

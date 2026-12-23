@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::suite::afcs::Disconnect;
+use crate::suite::alerts::Sound;
 
 fn engaged() -> Flier {
     let mut flier = cruise();
@@ -192,6 +193,13 @@ fn without_an_attitude_there_is_no_director() {
     ]);
 }
 
+/// The number of the newest tone of the yaw damper.
+fn last_tone(flier: &Flier) -> Option<u32> {
+    let sounds = flier.suite.alerts.sounds.iter();
+    let tones = sounds.filter(|(_, sound)| *sound == Sound::YawDamper);
+    tones.map(|(number, _)| *number).max()
+}
+
 #[test]
 fn the_yaw_damper_outlives_the_autopilot() {
     use super::super::super::YawDamperStatus;
@@ -199,13 +207,18 @@ fn the_yaw_damper_outlives_the_autopilot() {
     flier.suite.aircraft.autopilot.yaw_damper = true;
     press(&mut flier, &[AfcsKey::Autopilot, AfcsKey::Autopilot]);
     assert_eq!(flier.suite.afcs.yaw_status(), YawDamperStatus::Engaged);
+    assert_eq!(last_tone(&flier), None);
     press(&mut flier, &[AfcsKey::YawDamper]);
     assert_eq!(flier.suite.afcs.yaw_status(), YawDamperStatus::Disengaged);
+    assert!(last_tone(&flier).is_some());
     flier.fly(5.1);
     assert_eq!(flier.suite.afcs.yaw_status(), YawDamperStatus::Off);
     press(&mut flier, &[AfcsKey::YawDamper, AfcsKey::Disconnect]);
     assert!(!flier.suite.afcs.yaw_damper);
     press(&mut flier, &[AfcsKey::YawDamper]);
+    assert_eq!(flier.suite.afcs.yaw_status(), YawDamperStatus::Engaged);
+    let before = last_tone(&flier);
     without_servos(&mut flier);
     assert_eq!(flier.suite.afcs.yaw_disconnect, Some(Disconnect::Automatic));
+    assert!(last_tone(&flier) > before, "a failed damper is heard too");
 }

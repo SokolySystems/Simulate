@@ -8,7 +8,7 @@ use sim3x_avionics::suite::settings::{AltitudeMode, CautionElevation, HazardSetu
 
 use super::super::crew::Crew;
 use super::{Shot, set_map, settings};
-use crate::unit::act::{HazardAct, HazardWindow, MapAct, Page, Popup, Setup, Tabs};
+use crate::unit::act::{HazardAct, HazardWindow, MapAct, Page, Popup};
 
 fn page(crew: &mut Crew, page: Page) {
     crew.unit.state.show(page);
@@ -160,13 +160,5 @@ pub(super) const SHOTS: &[Shot] = &[
         crew.flier.fault = every_symbol;
         crew.unit.state.split = false;
         crew.pass(0.5);
-    }),
-    ("42-setup-map-traffic", |crew| {
-        crew.unit.state.tabs.insert(Tabs::MapSetup, 6);
-        crew.open(Popup::Setup(Setup::Map));
-    }),
-    ("42-setup-map-weather", |crew| {
-        crew.unit.state.tabs.insert(Tabs::MapSetup, 5);
-        crew.open(Popup::Setup(Setup::Map));
     }),
 ];

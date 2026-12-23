@@ -10,6 +10,7 @@ use sim3x_avionics::navdata::{NavPoint, PointKind, ProcedureKind};
 
 use super::super::View;
 use super::super::act::{Act, Entry, ListId, MapAct, PointFor, Popup, Tabs};
+use super::super::detail::Shows;
 use super::super::fields::magnetic;
 use super::super::forms::{self, Row};
 use super::super::painter::Painter;
@@ -174,6 +175,9 @@ fn about(
     p.scene(|ui| {
         ui.clip(rect, |ui| {
             let at = map.project(point.at.lat_deg, point.at.lon_deg);
+            // The map may leave it out, or draw an airport over a station that stands there.
+            let ground = Shows::on(view, &map).ground();
+            symbols::known(ui.canvas, view.db, (at, 11.0), point, ground);
             ui.canvas.ring(at, 15.0, 2.0, Theme::WHITE);
             chart_frame::chrome(ui, view, &map);
             features::draw(ui, view, &map);
