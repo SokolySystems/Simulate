@@ -6,6 +6,7 @@ mod exchange;
 mod link;
 #[cfg(not(target_arch = "wasm32"))]
 mod navdata;
+mod sound;
 #[cfg(test)]
 mod tests;
 
@@ -170,6 +171,7 @@ impl FlightApp {
 
     /// Everything that passes between the panel and the rest of the app in one frame.
     pub(super) fn step_glass_panel(&mut self) {
+        self.glass.sound.step(&self.flight);
         #[cfg(not(target_arch = "wasm32"))]
         self.glass.load_navdata(&mut self.flight);
         if self.flight.glass().is_none() {

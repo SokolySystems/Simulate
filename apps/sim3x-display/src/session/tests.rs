@@ -8,7 +8,7 @@ use sim3x_avionics::command::{Command, Select};
 use sim3x_avionics::demo::Flier;
 use sim3x_panel::{CrewAction, PROTOCOL, Published, Survey};
 
-use super::{Session, Status};
+use super::{Session, Status, Whose};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -126,6 +126,25 @@ fn the_demonstration_flies_without_anyone() {
     };
     let before = distance(&session);
     until(&mut session, || {}, |session| distance(session) > before);
+}
+
+#[test]
+fn it_tells_whose_avionics_are_to_be_heard_and_when_they_are_others() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut simulator = Simulator::on("127.0.0.1:0");
+    let mut session = begin(folder.path(), simulator.host.address().port());
+    assert!(session.heard().is_none());
+    until(&mut session, || simulator.step(), is_linked);
+    let first = session.heard().unwrap();
+    assert_eq!(first.whose, Whose::Simulator);
+    let mut numbers = vec![first.number];
+    for _ in 0..2 {
+        session.demonstrate();
+        let heard = session.heard().unwrap();
+        assert_eq!(heard.whose, Whose::Demonstration);
+        assert!(!numbers.contains(&heard.number));
+        numbers.push(heard.number);
+    }
 }
 
 #[test]

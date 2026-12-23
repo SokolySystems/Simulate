@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use sim_glass_link::{Fetched, Found, LinkError, Station, search};
 use sim_glass_maps::Charts;
+use sim3x_avionics::Suite;
 use sim3x_avionics::demo::Flier;
 use sim3x_panel::{CrewAction, PROTOCOL, Received, Shown};
 use tracing::{info, warn};
@@ -63,7 +64,7 @@ enum Otherwise {
 
 struct Linked {
     station: Link,
-    shown: Option<Box<sim3x_avionics::Suite>>,
+    shown: Option<Box<Suite>>,
     heard: Instant,
 }
 
@@ -83,11 +84,28 @@ pub(crate) enum Status {
     Idle(String),
 }
 
+/// Whose avionics are shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Whose {
+    Simulator,
+    Demonstration,
+}
+
+/// Avionics that can be heard.
+pub(crate) struct Heard<'a> {
+    pub(crate) whose: Whose,
+    /// The number of the link or the demonstration, another for each.
+    pub(crate) number: u32,
+    pub(crate) suite: &'a Suite,
+}
+
 /// What shows the avionics and finds them.
 pub(crate) struct Session {
     folder: PathBuf,
     port: u16,
     doing: Doing,
+    /// How many simulators and demonstrations it has shown.
+    number: u32,
     library: Library,
 }
 
@@ -101,6 +119,7 @@ impl Session {
             library: Library::new(folder.join("data")),
             folder,
             port,
+            number: 0,
             doing: known.map_or_else(|| look(port), |address| call(address, Otherwise::Look)),
         }
     }
@@ -125,6 +144,7 @@ impl Session {
     /// Flies the demonstration.
     pub(crate) fn demonstrate(&mut self) {
         let flier = Box::new(Flier::touring());
+        self.number = self.number.wrapping_add(1);
         self.doing = Doing::Demonstration(flier, Instant::now());
     }
 
@@ -157,6 +177,20 @@ impl Session {
             Doing::Demonstration(flier, _) => Some((&flier.suite, &flier.world)),
             _ => None,
         }
+    }
+
+    /// The avionics as they are now, for whoever makes them heard.
+    pub(crate) fn heard(&self) -> Option<Heard<'_>> {
+        let (suite, _) = self.shown()?;
+        let whose = match self.doing {
+            Doing::Demonstration(..) => Whose::Demonstration,
+            _ => Whose::Simulator,
+        };
+        Some(Heard {
+            whose,
+            number: self.number,
+            suite,
+        })
     }
 
     /// The charts at hand, once whenever they have changed.
@@ -221,6 +255,7 @@ impl Session {
             warn!(%error, "the simulator's address is not kept");
         }
         self.library.fetch_from(&station);
+        self.number = self.number.wrapping_add(1);
         Doing::Linked(Box::new(Linked {
             station,
             shown: None,

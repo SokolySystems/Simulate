@@ -9,6 +9,7 @@ mod app;
 mod error;
 mod notice;
 mod session;
+mod sound;
 mod stage;
 #[cfg(test)]
 mod tests;

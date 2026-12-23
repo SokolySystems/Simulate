@@ -20,6 +20,7 @@ sim3x = { workspace = true }
 sim3x-avionics = { workspace = true, features = ["demo"] }
 sim3x-navdata = { workspace = true }
 sim3x-panel = { workspace = true }
+sim3x-speaker = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

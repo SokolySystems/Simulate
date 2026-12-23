@@ -32,6 +32,7 @@ pub(in crate::app) struct GlassExchange {
     panel: Vec<Place>,
     tablet: Vec<Place>,
     heard: Option<SimInstant>,
+    pub(super) sound: super::sound::GlassSound,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) navdata: super::navdata::Loading,
     #[cfg(not(target_arch = "wasm32"))]

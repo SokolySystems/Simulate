@@ -14,6 +14,7 @@ use winit::window::{Window, WindowAttributes, WindowId};
 
 use crate::error::DisplayError;
 use crate::session::{Session, Status};
+use crate::sound::Sound;
 use crate::stage::Stage;
 
 /// The mouse, among the fingers.
@@ -37,6 +38,7 @@ pub fn run() -> Result<(), DisplayError> {
     }
     let mut app = App {
         session: Session::begin(folder, DEFAULT_PORT),
+        sound: Sound::new(),
         tiles: library.join("Caches/Sim3X Display/tiles"),
         stage: None,
         cursor: [0.0; 2],
@@ -53,6 +55,7 @@ pub fn run() -> Result<(), DisplayError> {
 
 struct App {
     session: Session,
+    sound: Sound,
     tiles: PathBuf,
     stage: Option<Stage>,
     cursor: [f64; 2],
@@ -105,6 +108,7 @@ impl App {
 
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         self.session.step();
+        self.sound.follow(&self.session);
         let Some(stage) = &mut self.stage else {
             return;
         };
@@ -168,6 +172,7 @@ impl ApplicationHandler for App {
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
         // A tablet's system ends programs that draw while they are put away.
         self.active = false;
+        self.sound.rest();
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
