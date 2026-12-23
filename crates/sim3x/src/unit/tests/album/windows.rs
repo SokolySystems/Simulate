@@ -1,7 +1,6 @@
 //! The windows and the keypads.
 
 use sim3x_avionics::Command;
-use sim3x_avionics::command::TunerId;
 use sim3x_avionics::navdata::ProcedureKind;
 use sim3x_avionics::suite::fms::PlanCommand;
 
@@ -18,12 +17,12 @@ fn tool(crew: &mut Crew, tool: Tool) {
     crew.open(Popup::Tool(tool));
 }
 
-fn tab(crew: &mut Crew, popup: Popup, tabs: Tabs, tab: usize) {
+pub(super) fn tab(crew: &mut Crew, popup: Popup, tabs: Tabs, tab: usize) {
     crew.unit.state.tabs.insert(tabs, tab);
     crew.open(popup);
 }
 
-fn keypad(crew: &mut Crew, entry: Entry) {
+pub(super) fn keypad(crew: &mut Crew, entry: Entry) {
     let Crew { unit, flier, .. } = crew;
     let act = Act::Enter(entry);
     unit.act(act, &flier.suite, &flier.world, &mut Vec::new());
@@ -85,25 +84,6 @@ pub(super) const SHOTS: &[Shot] = &[
     ("42-setup-director", |crew| setup(crew, Setup::Director)),
     ("42-setup-navigation", |crew| setup(crew, Setup::Navigation)),
     ("42-setup-keyboard", |crew| setup(crew, Setup::Keyboard)),
-    ("43-audio-0", |crew| tab(crew, Popup::Audio, Tabs::Audio, 0)),
-    ("43-audio-1", |crew| tab(crew, Popup::Audio, Tabs::Audio, 1)),
-    ("43-audio-2", |crew| tab(crew, Popup::Audio, Tabs::Audio, 2)),
-    ("43-find-frequency-0", |crew| {
-        tab(crew, Popup::FindFrequency(TunerId::Com(0)), Tabs::Find, 0);
-    }),
-    ("43-find-frequency-1", |crew| {
-        tab(crew, Popup::FindFrequency(TunerId::Com(0)), Tabs::Find, 1);
-    }),
-    ("43-find-frequency-2", |crew| {
-        tab(crew, Popup::FindFrequency(TunerId::Com(0)), Tabs::Find, 2);
-    }),
-    ("43-tune-com", |crew| {
-        keypad(crew, Entry::Frequency(TunerId::Com(0)))
-    }),
-    ("43-tune-nav", |crew| {
-        keypad(crew, Entry::Frequency(TunerId::Nav(0)))
-    }),
-    ("43-transponder-code", |crew| keypad(crew, Entry::Code)),
     ("44-mode-controller", |crew| {
         crew.open(Popup::ModeController)
     }),

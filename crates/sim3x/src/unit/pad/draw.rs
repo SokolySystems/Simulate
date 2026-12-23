@@ -3,14 +3,13 @@
 use sim_glass::{Align, ButtonLook, Rect, Theme, Ui, pt};
 
 use sim3x_avionics::Suite;
-use sim3x_avionics::command::{Command, RadioCommand, Select, TunerId};
+use sim3x_avionics::command::{Command, Select};
 use sim3x_avionics::navdata::NavPoint;
-use sim3x_avionics::suite::radios::TransponderMode;
 
 use super::super::act::{Act, Entry, KeyCap, NumberFor, Pad, Popup, TextFor};
 use super::super::style::{bold, plain};
 use super::super::symbols;
-use super::Keys;
+use super::{Keys, radio};
 
 /// Gap between keys.
 const GAP: f32 = 6.0;
@@ -19,11 +18,8 @@ const GAP: f32 = 6.0;
 pub(crate) fn size(pad: &Pad) -> [f32; 2] {
     match pad.entry.keys() {
         Keys::Letters => [548.0, 560.0],
-        Keys::Digits { .. } => match pad.entry {
-            Entry::Code => [430.0, 440.0],
-            Entry::Frequency(_) => [430.0, 600.0],
-            _ => [380.0, 510.0],
-        },
+        Keys::Digits { .. } if radio::has_window(&pad.entry) => radio::size(&pad.entry),
+        Keys::Digits { .. } => [380.0, 510.0],
     }
 }
 
@@ -34,12 +30,12 @@ fn title(entry: &Entry) -> &'static str {
         Entry::Baro => "Baro Setting",
         Entry::Course => "Selected Course",
         Entry::Minimums => "Minimums",
-        Entry::Code => "Transponder Code",
-        Entry::Frequency(TunerId::Com(_)) => "COM Standby Frequency",
-        Entry::Frequency(TunerId::Nav(_)) => "NAV Standby Frequency",
+        Entry::Code => "Transponder",
+        Entry::Frequency(_) | Entry::OwnFrequency(..) => "Frequency",
         Entry::Point(_) => "Waypoint Identifier",
         Entry::Text(text) => match text {
             TextFor::FlightId => "Flight ID",
+            TextFor::FrequencyName(_) => "Name",
             TextFor::PlanName(_) => "Flight Plan Name",
             TextFor::UserName(_) => "Waypoint Name",
             TextFor::SearchName => "Search Name",
@@ -91,7 +87,7 @@ fn unit(entry: &Entry, suite: &Suite) -> &'static str {
 fn written(pad: &Pad, suite: &Suite) -> String {
     let typed = pad.typed.as_str();
     let split = match pad.entry {
-        Entry::Frequency(_) => 3,
+        Entry::Frequency(_) | Entry::OwnFrequency(..) => 3,
         Entry::Baro if !suite.settings.units.hectopascals => 2,
         _ => return typed.to_owned(),
     };
@@ -102,7 +98,7 @@ fn written(pad: &Pad, suite: &Suite) -> String {
 }
 
 /// Draws the keypad inside `window`. `found` are the points an identifier may mean.
-pub(crate) fn draw(
+pub(super) fn draw(
     ui: &mut Ui<'_, '_, Act>,
     suite: &Suite,
     pad: &Pad,
@@ -117,16 +113,7 @@ pub(crate) fn draw(
     if letters {
         letter_keys(ui, suite, keys);
     } else {
-        let (figures, controls) = match pad.entry {
-            Entry::Code | Entry::Frequency(_) => keys.split_bottom(62.0),
-            _ => (keys, Rect::new(0.0, 0.0, 0.0, 0.0)),
-        };
-        digit_keys(ui, pad, figures);
-        match pad.entry {
-            Entry::Code => transponder_modes(ui, suite, controls.inset(3.0)),
-            Entry::Frequency(id) => radio_controls(ui, suite, id, controls.inset(3.0)),
-            _ => {}
-        }
+        digit_keys(ui, pad, keys);
     }
     let look = ButtonLook::default();
     let cancel = Rect::new(bottom.x, bottom.y + 6.0, 96.0, 50.0);
@@ -234,7 +221,7 @@ fn letter_keys(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect) {
 }
 
 /// A round key, as the figures of a keypad are.
-fn round_key(ui: &mut Ui<'_, '_, Act>, cell: Rect, label: &str, act: Option<Act>) {
+pub(super) fn round_key(ui: &mut Ui<'_, '_, Act>, cell: Rect, label: &str, act: Option<Act>) {
     let centre = cell.centre();
     let radius = cell.h.min(cell.w) / 2.0;
     let place = Rect::centred(centre, radius * 2.0, radius * 2.0);
@@ -268,16 +255,6 @@ fn round_key(ui: &mut Ui<'_, '_, Act>, cell: Rect, label: &str, act: Option<Act>
 
 fn digit_keys(ui: &mut Ui<'_, '_, Act>, pad: &Pad, area: Rect) {
     let digit = |digit: char| Some(Act::Key(KeyCap::Type(digit)));
-    if pad.entry == Entry::Code {
-        // A transponder code has no figure above seven.
-        for index in 0..8_u8 {
-            let place = [usize::from(index % 4), usize::from(index / 4)];
-            let figure = char::from(b'0' + index);
-            let cell = area.cell([4, 2], place, GAP);
-            round_key(ui, cell, &figure.to_string(), digit(figure));
-        }
-        return;
-    }
     for index in 0..9_u8 {
         let place = [usize::from(index % 3), usize::from(index / 3)];
         let figure = char::from(b'1' + index);
@@ -295,67 +272,6 @@ fn digit_keys(ui: &mut Ui<'_, '_, Act>, pad: &Pad, area: Rect) {
         let act = Some(Act::Key(KeyCap::Sign));
         round_key(ui, area.cell([3, 4], [0, 3], GAP), "±", act);
     }
-}
-
-/// The controls of a radio beneath its keypad.
-fn radio_controls(ui: &mut Ui<'_, '_, Act>, suite: &Suite, id: TunerId, area: Rect) {
-    let (set, index) = match id {
-        TunerId::Com(index) => (&suite.radios.com, index),
-        TunerId::Nav(index) => (&suite.radios.nav, index),
-    };
-    let Some(tuner) = set.get(usize::from(index)) else {
-        return;
-    };
-    let send = |command| Act::Send(Command::Radio(command));
-    let quieter = RadioCommand::Volume(id, (tuner.volume - 0.05).max(0.0));
-    let louder = RadioCommand::Volume(id, (tuner.volume + 0.05).min(1.0));
-    let look = ButtonLook::default().sized(11.0);
-    let cell = |column| area.cell([5, 1], [column, 0], GAP);
-    ui.toggle(
-        cell(0),
-        "Squelch",
-        tuner.squelch_open,
-        look,
-        send(RadioCommand::Squelch(id, !tuner.squelch_open)),
-    );
-    let com = matches!(id, TunerId::Com(_));
-    ui.toggle(
-        cell(1),
-        "Monitor",
-        tuner.monitoring,
-        look.enabled(com),
-        send(RadioCommand::Monitor(id, !tuner.monitoring)),
-    );
-    ui.button(cell(2), "Vol -", look, send(quieter));
-    let level = cell(3);
-    let text = format!("{:.0}%", tuner.volume * 100.0);
-    ui.lines(level, &format!("Volume\n{text}"), bold(11.0, Theme::CYAN));
-    ui.button(cell(4), "Vol +", look, send(louder));
-}
-
-/// The transponder's modes beneath its keypad.
-fn transponder_modes(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect) {
-    let transponder = &suite.radios.transponder;
-    let modes = [
-        ("STBY", TransponderMode::Standby),
-        ("ON", TransponderMode::On),
-        ("ALT", TransponderMode::Altitude),
-    ];
-    let look = ButtonLook::default().sized(12.0);
-    for (index, (name, mode)) in modes.into_iter().enumerate() {
-        let cell = area.cell([4, 1], [index, 0], GAP);
-        let act = Act::Send(Command::Radio(RadioCommand::Transponder(mode)));
-        ui.toggle(cell, name, transponder.mode == mode, look, act);
-    }
-    let cell = area.cell([4, 1], [3, 0], GAP);
-    let enter = Act::Enter(Entry::Text(TextFor::FlightId));
-    ui.setting(
-        cell,
-        "Flight ID",
-        &transponder.flight_id,
-        look.sized(10.0),
-        enter,
-    );
 }
 
 /// What the present values offer beside typing.
@@ -377,26 +293,6 @@ fn shortcuts(ui: &mut Ui<'_, '_, Act>, suite: &Suite, pad: &Pad, area: Rect) {
         ],
         Entry::Course => vec![("Center\nCDI", select(Select::CentreCourse), true)],
         Entry::Minimums => vec![("Off", select(Select::Minimums(None)), true)],
-        Entry::Code => vec![
-            (
-                "VFR",
-                Act::SendClose(Command::Radio(RadioCommand::VisualCode)),
-                true,
-            ),
-            (
-                "IDENT",
-                Act::SendClose(Command::Radio(RadioCommand::Ident)),
-                true,
-            ),
-        ],
-        Entry::Frequency(id) => vec![
-            ("Find", Act::Open(Popup::FindFrequency(*id)), true),
-            (
-                "XFER",
-                Act::All(vec![Act::Key(KeyCap::Enter), swap(*id)]),
-                true,
-            ),
-        ],
         Entry::Number(NumberFor::LimitAt(index)) => vec![(
             "Remove",
             Act::SendClose(Command::Plan(
@@ -415,8 +311,4 @@ fn shortcuts(ui: &mut Ui<'_, '_, Act>, suite: &Suite, pad: &Pad, area: Rect) {
         let look = ButtonLook::default().sized(11.0).enabled(enabled);
         ui.button(cell, label, look, act);
     }
-}
-
-const fn swap(id: TunerId) -> Act {
-    Act::Send(Command::Radio(RadioCommand::Swap(id)))
 }

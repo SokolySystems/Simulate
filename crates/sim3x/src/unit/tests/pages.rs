@@ -1,7 +1,7 @@
 //! What the pages show and let the crew do.
 
 use super::crew::Crew;
-use crate::unit::act::{Act, MapAct, Nearest, Page, PointFor, Popup, Tabs};
+use crate::unit::act::{Act, MapAct, Nearest, Page, PointFor, Popup, RadioWindow, Tabs};
 use crate::unit::state::{main_pages, nearest_pages};
 use sim3x_avionics::command::{Command, RadioCommand, Setting, TunerId};
 use sim3x_avionics::suite::engine::EngineCommand;
@@ -61,7 +61,7 @@ fn a_nearest_airport_leads_to_its_page_and_its_channels_to_a_radio() {
     let mut crew = Crew::aboard();
     crew.unit.state.show(Page::Nearest(Nearest::Airport));
     crew.look();
-    crew.tap_on(|act| matches!(act, Act::Open(Popup::Choices(_))));
+    crew.tap_on(|act| matches!(act, Act::Open(Popup::Radio(RadioWindow::Choose(_)))));
     crew.tap_on(|act| {
         matches!(
             act,

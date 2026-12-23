@@ -11,7 +11,6 @@ use sim3x_avionics::suite::afcs::AfcsKey;
 use sim3x_avionics::suite::engine::EngineCommand;
 use sim3x_avionics::suite::fms::PlanCommand;
 use sim3x_avionics::suite::nav::{BearingSource, NavSource};
-use sim3x_avionics::suite::radios::TransponderMode;
 use sim3x_avionics::suite::settings::{GMeterView, Inset, Units, WindView};
 use sim3x_avionics::suite::vnav::VnavProfile;
 
@@ -317,37 +316,6 @@ pub(super) const SHOTS: &[Shot] = &[
         crew.pass(3.0);
         crew.flier.send(Command::Alert(AlertCommand::Acknowledge));
         crew.pass(1.0);
-    }),
-    ("09-transponder-standby", |crew| {
-        crew.flier.send(Command::Radio(RadioCommand::Transponder(
-            TransponderMode::Standby,
-        )));
-        crew.pass(0.5);
-    }),
-    ("09-transponder-ident-1200", |crew| {
-        crew.flier.send(Command::Radio(RadioCommand::Code(4_321)));
-        crew.flier.send(Command::Radio(RadioCommand::Ident));
-        crew.pass(0.5);
-    }),
-    ("09-on-the-ground", |crew| {
-        crew.flier.fault = |sensed| {
-            sensed.on_ground = true;
-            if let Some(air) = &mut sensed.air {
-                air.ias_kt = 0.0;
-                air.vs_fpm = 0.0;
-            }
-            if let Some(gps) = &mut sensed.gps {
-                gps.ground_speed_kt = 0.0;
-            }
-        };
-        crew.pass(3.0);
-    }),
-    ("09-radio-transmitting-and-receiving", |crew| {
-        crew.flier.fault = |sensed| {
-            sensed.com_transmitting = [true, false];
-            sensed.com_receiving = [false, true];
-        };
-        crew.pass(0.5);
     }),
     ("10-lean-assist-begun", |crew| {
         crew.flier

@@ -112,17 +112,21 @@ fn cdi_scale(view: &View<'_>) -> Row {
 
 pub(super) fn transponder(view: &View<'_>) -> Vec<Row> {
     let transponder = &view.suite.radios.transponder;
-    let broadcast = RadioCommand::Broadcast(!transponder.broadcasts);
     vec![
         Row::typed(
             "Flight ID",
             transponder.flight_id.clone(),
             Entry::Text(TextFor::FlightId),
         ),
-        Row::switch(
+        Row::choice(
             "ADS-B Transmit",
-            transponder.broadcasts,
-            Act::Send(Command::Radio(broadcast)),
+            usize::from(!transponder.broadcasts),
+            [("Enabled", true), ("Disabled", false)]
+                .map(|(name, on)| {
+                    let command = Command::Radio(RadioCommand::Broadcast(on));
+                    (name.to_owned(), Act::SendClose(command))
+                })
+                .to_vec(),
         ),
     ]
 }

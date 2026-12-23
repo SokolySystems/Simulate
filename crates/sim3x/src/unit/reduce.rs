@@ -6,14 +6,14 @@ use sim3x_avionics::navdata::{NavDb, NavPoint};
 use sim3x_avionics::suite::fms::PlanCommand;
 
 use super::DisplayUnit;
-use super::act::{Act, KeyCap, MapAct, Pad, Page, PointFor, Popup};
+use super::act::{Act, Entry, KeyCap, MapAct, Pad, Page, PointFor, Popup};
 
 impl DisplayUnit {
     /// Does `act`, adding what it asks of the avionics to `out`.
     pub(super) fn act(&mut self, act: Act, suite: &Suite, db: &dyn NavDb, out: &mut Vec<Command>) {
         let state = &mut self.state;
         match act {
-            Act::Nothing | Act::Scroll(..) => {}
+            Act::Nothing | Act::Scroll(..) | Act::Slide(_) => {}
             Act::Send(command) => out.push(command),
             Act::SendClose(command) => {
                 out.push(command);
@@ -30,6 +30,7 @@ impl DisplayUnit {
                 state.focus = None;
             }
             Act::Show(page) => state.show(page),
+            Act::Open(Popup::Audio) => state.turn_over(Popup::Audio),
             Act::Open(popup) => {
                 let messages = popup == Popup::Messages;
                 state.open(popup);
@@ -42,6 +43,9 @@ impl DisplayUnit {
             Act::Instead(popup) => {
                 state.popups.pop();
                 state.open(popup);
+            }
+            Act::Enter(entry @ (Entry::Code | Entry::Frequency(_))) => {
+                state.turn_over(Popup::Pad(Pad::new(entry, suite)));
             }
             Act::Enter(entry) => state.open(Popup::Pad(Pad::new(entry, suite))),
             Act::Close => state.close(),
@@ -76,11 +80,11 @@ impl DisplayUnit {
         let Some(Popup::Pad(pad)) = self.state.popups.last_mut() else {
             return;
         };
-        if key != KeyCap::Enter {
+        if !matches!(key, KeyCap::Enter | KeyCap::Transfer | KeyCap::EnterIdent) {
             pad.press(key);
             return;
         }
-        match pad.enter(suite, db) {
+        match pad.enter(key, suite, db) {
             Ok(act) => self.act(act, suite, db, out),
             Err(why) => self.state.refused = Some(why),
         }
@@ -100,6 +104,7 @@ impl DisplayUnit {
                 state.fresh_popup();
                 out.push(Command::Plan(PlanCommand::Insert(index, Box::new(point))));
             }
+            PointFor::Tune(id) => state.open_airport(id, &point),
             PointFor::Look => {
                 state.looked_up = Some(point);
                 state.map.act(MapAct::Recentre);

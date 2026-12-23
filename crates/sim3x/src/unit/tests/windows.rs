@@ -4,7 +4,8 @@ use sim_glass::Knob;
 
 use super::crew::Crew;
 use crate::unit::Key;
-use crate::unit::act::{Act, Entry, Page, PointFor, Popup, Setup, Tool};
+use crate::unit::act::{Act, Entry, Page, PointFor, Popup, RadioWindow, Setup, Tool};
+use crate::unit::level::Level;
 use sim3x_avionics::command::{CheckCommand, Command, TunerId};
 use sim3x_avionics::navdata::ProcedureKind;
 use sim3x_avionics::suite::afcs::{AfcsKey, Lateral, Vertical};
@@ -40,7 +41,20 @@ fn all_windows() -> Vec<Popup> {
         Popup::Checklist(0),
         Popup::LeanAssist,
         Popup::Find(PointFor::Look),
+        crate::unit::popup::choose_radio("KTST  TWR", 118_300),
     ];
+    let com = TunerId::Com(0);
+    windows.extend(
+        [
+            RadioWindow::MoreRadios,
+            RadioWindow::MoreIntercom,
+            RadioWindow::Volume(Level::Com(0)),
+            RadioWindow::Volume(Level::Intercom(2)),
+            RadioWindow::Airport(com, "KTST".to_owned()),
+            RadioWindow::Own(com),
+        ]
+        .map(Popup::Radio),
+    );
     windows.extend(
         [
             Setup::DataBar,

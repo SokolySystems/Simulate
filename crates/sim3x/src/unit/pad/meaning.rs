@@ -8,6 +8,7 @@ use sim3x_avionics::navdata::{AltitudeLimit, NavDb, NavPoint};
 use sim3x_avionics::suite::Suite;
 use sim3x_avionics::suite::engine::EngineCommand;
 use sim3x_avionics::suite::fms::{PlanCommand, Transition};
+use sim3x_avionics::suite::radios::UserFrequencyCommand;
 use sim3x_avionics::suite::settings::NextWaypointAlarm;
 use sim3x_avionics::suite::vnav::VnavProfile;
 
@@ -93,6 +94,7 @@ pub(super) fn of(pad: &Pad, suite: &Suite, db: &dyn NavDb) -> Result<Act, &'stat
             Ok(Act::SendClose(Command::Radio(RadioCommand::Code(code))))
         }
         Entry::Frequency(id) => tuned(*id, typed, suite),
+        Entry::OwnFrequency(index, band) => super::radio::own(*index, *band, typed),
         Entry::Number(what) => measured(*what, typed, suite),
         Entry::Point(what) => {
             let found = matches(typed, suite, db);
@@ -104,11 +106,7 @@ pub(super) fn of(pad: &Pad, suite: &Suite, db: &dyn NavDb) -> Result<Act, &'stat
 }
 
 fn tuned(id: TunerId, typed: &str, suite: &Suite) -> Result<Act, &'static str> {
-    let set = match id {
-        TunerId::Com(_) => &suite.radios.com,
-        TunerId::Nav(_) => &suite.radios.nav,
-    };
-    let band = set.first().map(|tuner| tuner.band);
+    let band = suite.radios.tuner(id).map(|tuner| tuner.band);
     let khz = khz(typed)
         .filter(|khz| band.is_some_and(|band| band.tunes(*khz)))
         .ok_or("Invalid frequency")?;
@@ -197,13 +195,18 @@ fn lettered(
     db: &dyn NavDb,
 ) -> Result<Act, &'static str> {
     let typed = typed.trim();
+    if *what == TextFor::FlightId {
+        return flight_id(typed);
+    }
     if typed.is_empty() {
         return Err("Enter a name");
     }
     match what {
-        TextFor::FlightId => Ok(Act::SendClose(Command::Radio(RadioCommand::FlightId(
-            typed.to_owned(),
-        )))),
+        TextFor::FlightId => flight_id(typed),
+        TextFor::FrequencyName(index) => {
+            let name = UserFrequencyCommand::Name(*index, typed.to_owned());
+            Ok(Act::SendClose(Command::Radio(RadioCommand::User(name))))
+        }
         TextFor::PlanName(index) => Ok(Act::SendClose(Command::Plan(PlanCommand::RenameStored(
             *index,
             typed.to_owned(),
@@ -223,6 +226,15 @@ fn lettered(
         }
         TextFor::Airway(index) => airway(typed, *index, suite, db),
     }
+}
+
+/// The flight identification typed; none takes it away.
+fn flight_id(typed: &str) -> Result<Act, &'static str> {
+    if typed.contains(' ') {
+        return Err("Enter letters and figures");
+    }
+    let id = RadioCommand::FlightId(typed.to_owned());
+    Ok(Act::SendClose(Command::Radio(id)))
 }
 
 fn found_by_name(

@@ -3,7 +3,7 @@
 use sim3x_avionics::Suite;
 use sim3x_avionics::command::TunerId;
 use sim3x_avionics::suite::nav::NavSource;
-use sim3x_avionics::suite::radios::written;
+use sim3x_avionics::suite::radios::{UserFrequency, written};
 
 use super::super::act::{Entry, NumberFor, TextFor};
 use super::super::pfd::HPA_PER_INHG;
@@ -28,10 +28,16 @@ pub(super) fn present(entry: &Entry, suite: &Suite) -> String {
         },
         Entry::Code => format!("{:04o}", suite.radios.transponder.code),
         Entry::Frequency(id) => frequency(suite, *id),
+        Entry::OwnFrequency(index, band) => own(suite, *index)
+            .and_then(|one| one.khz)
+            .map_or_else(String::new, |khz| written(khz, *band).replace('.', "")),
         Entry::Number(number) => present_number(*number, suite),
         Entry::Point(_) => String::new(),
         Entry::Text(text) => match text {
             TextFor::FlightId => suite.radios.transponder.flight_id.clone(),
+            TextFor::FrequencyName(index) => {
+                own(suite, *index).map_or_else(String::new, |one| one.name.clone())
+            }
             TextFor::PlanName(index) => suite
                 .fms
                 .stored
@@ -45,14 +51,14 @@ pub(super) fn present(entry: &Entry, suite: &Suite) -> String {
 }
 
 fn frequency(suite: &Suite, id: TunerId) -> String {
-    let (set, index) = match id {
-        TunerId::Com(index) => (&suite.radios.com, index),
-        TunerId::Nav(index) => (&suite.radios.nav, index),
-    };
-    set.get(usize::from(index))
-        .map_or_else(String::new, |tuner| {
-            written(tuner.standby_khz, tuner.band).replace('.', "")
-        })
+    suite.radios.tuner(id).map_or_else(String::new, |tuner| {
+        written(tuner.standby_khz, tuner.band).replace('.', "")
+    })
+}
+
+/// A frequency of the crew's own.
+fn own(suite: &Suite, index: usize) -> Option<&UserFrequency> {
+    suite.radios.user.get(index)
 }
 
 fn present_number(number: NumberFor, suite: &Suite) -> String {

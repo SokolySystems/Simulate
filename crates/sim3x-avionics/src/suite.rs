@@ -153,7 +153,7 @@ impl Suite {
         self.look_around(dt_s, db);
         self.flight
             .step(&self.sensed, self.selections.baro_inhg, dt_s);
-        self.radios.step(dt_s);
+        self.radios.step(&mut self.sensed, dt_s);
         self.navigate();
         self.fly(dt_s);
         self.engine.step(

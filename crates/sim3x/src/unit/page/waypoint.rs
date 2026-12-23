@@ -2,7 +2,7 @@
 
 use sim_glass::{ButtonLook, GlassError, MapProjection, Rect, Rgba8, Theme, Ui, pt};
 
-use sim3x_avionics::command::{Command, TunerId};
+use sim3x_avionics::command::Command;
 use sim3x_avionics::earth::wrap_360;
 use sim3x_avionics::navdata::{NavPoint, PointKind, ProcedureKind};
 use sim3x_avionics::suite::fms::PlanCommand;
@@ -11,7 +11,7 @@ use super::super::View;
 use super::super::act::{Act, Entry, ListId, MapAct, PointFor, Popup, Tabs, TextFor};
 use super::super::forms::{self, Row};
 use super::super::painter::Painter;
-use super::super::popup::frequency;
+use super::super::popup::{choose_radio, frequency};
 use super::super::style::{bold, compass, distance, plain};
 use super::super::symbols;
 use super::chart_frame::{self, Framing};
@@ -236,25 +236,7 @@ fn frequencies(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, point: &Na
 
 /// Which radio a frequency goes to.
 pub(crate) fn radios(name: &str, khz: u32) -> Act {
-    use super::super::act::Choices;
-    use sim3x_avionics::command::RadioCommand;
-    let nav = khz < 118_000;
-    let options = [0_u8, 1]
-        .map(|index| {
-            let (label, id) = if nav {
-                (format!("NAV {}", index + 1), TunerId::Nav(index))
-            } else {
-                (format!("COM {}", index + 1), TunerId::Com(index))
-            };
-            let tune = Command::Radio(RadioCommand::Standby(id, khz));
-            (label, Act::SendClose(tune))
-        })
-        .to_vec();
-    Act::Open(Popup::Choices(Box::new(Choices {
-        title: format!("{name}  {:.3}", f64::from(khz) / 1_000.0),
-        options,
-        chosen: None,
-    })))
+    Act::Open(choose_radio(name, khz))
 }
 
 /// The airport's procedures.

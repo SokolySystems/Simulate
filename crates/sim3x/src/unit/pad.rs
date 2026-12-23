@@ -3,14 +3,29 @@
 mod draw;
 mod meaning;
 mod prefill;
+mod radio;
 
-pub(crate) use draw::{draw, size};
+pub(crate) use draw::size;
 pub(crate) use meaning::matches;
+pub(crate) use radio::name as radio_name;
+
+use sim_glass::{Rect, Ui};
 
 use sim3x_avionics::Suite;
 use sim3x_avionics::navdata::NavDb;
+use sim3x_avionics::suite::radios::USER_NAME;
 
-use super::act::{Act, Entry, KeyCap, NumberFor, Pad};
+use super::View;
+use super::act::{Act, Entry, KeyCap, NumberFor, Pad, TextFor};
+
+/// Draws the keypad of `pad` inside `window`.
+pub(crate) fn show(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, pad: &Pad, window: Rect) {
+    if radio::has_window(&pad.entry) {
+        radio::draw(ui, view, pad, window);
+    } else {
+        draw::draw(ui, view.suite, pad, window, &view.cache.matches);
+    }
+}
 
 /// What a keypad accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,8 +71,10 @@ impl Entry {
             Self::Heading | Self::Course => 3,
             Self::Baro | Self::Code => 4,
             Self::Altitude | Self::Minimums | Self::Number(_) => 5,
-            Self::Frequency(_) => 6,
+            Self::Frequency(_) | Self::OwnFrequency(..) => 6,
             Self::Point(_) => 6,
+            Self::Text(TextFor::FlightId) => 8,
+            Self::Text(TextFor::FrequencyName(_)) => USER_NAME,
             Self::Text(_) => 16,
         }
     }
@@ -97,13 +114,16 @@ impl Pad {
                     self.typed.insert(0, '-');
                 }
             }
-            KeyCap::Enter => return,
+            KeyCap::Enter | KeyCap::Transfer | KeyCap::EnterIdent => return,
         }
         self.fresh = false;
     }
 
     /// Turns the last character with the knob's inner ring.
     pub(crate) fn turn(&mut self, detents: i32) {
+        if self.tune(true, detents) {
+            return;
+        }
         const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ";
         const DIGITS: &str = "0123456789";
         let set = if self.entry.keys() == Keys::Letters {
@@ -129,6 +149,9 @@ impl Pad {
 
     /// Moves the cursor with the knob's outer ring: on to a new character, or back.
     pub(crate) fn step(&mut self, detents: i32) {
+        if self.tune(false, detents) {
+            return;
+        }
         if detents > 0 {
             if self.typed.len() < self.entry.longest() {
                 let same = self.typed.chars().last().unwrap_or('0');
@@ -141,8 +164,18 @@ impl Pad {
         self.fresh = false;
     }
 
-    /// What entering it does, or why it cannot be entered.
-    pub(crate) fn enter(&self, suite: &Suite, db: &dyn NavDb) -> Result<Act, &'static str> {
-        meaning::of(self, suite, db)
+    /// What entering it with `key` does, or why it cannot be entered.
+    pub(crate) fn enter(
+        &self,
+        key: KeyCap,
+        suite: &Suite,
+        db: &dyn NavDb,
+    ) -> Result<Act, &'static str> {
+        let act = meaning::of(self, suite, db)?;
+        Ok(match key {
+            KeyCap::Transfer => radio::transfer(act),
+            KeyCap::EnterIdent => radio::with_ident(act),
+            _ => act,
+        })
     }
 }

@@ -17,7 +17,7 @@ pub(crate) use find::row as find_row;
 pub(crate) use menus::procedures_airport;
 pub(crate) use options::chooser;
 pub(crate) use plan::limit;
-pub(crate) use radios::frequency;
+pub(crate) use radios::{choose_radio, frequency, group};
 pub(crate) use tools::{databases, mark_here};
 
 use sim_glass::{ButtonLook, Rect, Theme, Ui, pt};
@@ -53,8 +53,9 @@ fn size(popup: &Popup) -> [f32; 2] {
             [360.0, 56.0 + rows * forms::ROW]
         }
         Popup::Confirm { .. } => [380.0, 210.0],
-        Popup::Timer => [340.0, 210.0],
+        Popup::Timer => [300.0, 126.0],
         Popup::Hazard(about) => hazards::size(*about),
+        Popup::Radio(which) => radios::size(which),
         Popup::PlanPoint(_) => [400.0, 520.0],
         Popup::ModeController => [420.0, 456.0],
         Popup::PfdOptions => [440.0, 560.0],
@@ -75,7 +76,7 @@ pub(crate) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, popup: &Popup) {
     ui.hit(area, Act::Nothing);
     match popup {
         Popup::Pad(pad) => {
-            super::pad::draw(ui, view.suite, pad, window, &view.cache.matches);
+            super::pad::show(ui, view, pad, window);
             refusal(ui, view, window);
         }
         Popup::Choices(choices) => choose(ui, view, window, choices),
@@ -91,6 +92,7 @@ pub(crate) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, popup: &Popup) {
         Popup::ModeController => modes::draw(ui, view, window),
         Popup::Audio => radios::audio(ui, view, window),
         Popup::FindFrequency(id) => radios::find(ui, view, window, *id),
+        Popup::Radio(which) => radios::draw(ui, view, window, which),
         Popup::Setup(page) => setup::draw(ui, view, window, *page),
         Popup::Tool(tool) => tools::draw(ui, view, window, *tool),
         Popup::Checklist(index) => tools::checklist(ui, view, window, *index),

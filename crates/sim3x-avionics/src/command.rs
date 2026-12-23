@@ -7,7 +7,7 @@ use crate::suite::afcs::AfcsKey;
 use crate::suite::engine::EngineCommand;
 use crate::suite::fms::PlanCommand;
 use crate::suite::nav::{BearingSource, NavSource};
-use crate::suite::radios::TransponderMode;
+use crate::suite::radios::{Isolation, TransponderMode, UserFrequencyCommand};
 use crate::suite::settings::{
     AlarmSetup, DataBarSetup, DisplaySetup, HazardSetup, InfoFields, MapSetup, PfdSetup,
     SoundSetup, TimeSetup, Units,
@@ -103,25 +103,31 @@ pub enum RadioCommand {
     FlightId(String),
     /// Broadcasts position.
     Broadcast(bool),
+    /// Keeps somebody off the common intercom.
+    Isolate(Isolation),
+    /// Changes the crew's own frequencies.
+    User(UserFrequencyCommand),
 }
 
 /// A switch of the audio panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AudioSwitch {
+    /// The first radio for the pilot and the second for the copilot.
+    Split,
     /// The cabin speaker.
     Speaker,
-    /// The marker beacon receiver.
+    /// The marker beacon's audio.
     Marker,
-    /// Its high sensitivity.
+    /// The marker beacon receiver's high sensitivity.
     MarkerHigh,
-    /// Passengers on the pilot's intercom.
-    Passengers,
-    /// Copilot on the pilot's intercom.
-    Copilot,
-    /// Music.
-    Music,
-    /// Automatic squelch.
-    AutoSquelch,
+    /// Silence for the radio only listened to while the other is received.
+    MonitorMute,
+    /// Silence for the passengers while the radio in use is received.
+    RadioMutesIntercom,
+    /// A direction for each radio.
+    Radio3d,
+    /// A direction for each seat.
+    Intercom3d,
 }
 
 /// Works vertical navigation.

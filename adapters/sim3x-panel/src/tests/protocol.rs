@@ -8,6 +8,7 @@ use sim3x_avionics::command::{
     Setting, TunerId, VnavCommand,
 };
 use sim3x_avionics::navdata::{AltitudeLimit, ApproachGuidance, FixRole, PointKind, ProcedureKind};
+use sim3x_avionics::sensed::units::{ComFault, NavFault, TransponderFault};
 use sim3x_avionics::sensed::{AdvisoryKind, NavGuidance};
 use sim3x_avionics::suite::Reversion;
 use sim3x_avionics::suite::afcs::{AfcsKey, Disconnect, Lateral, SpeedLimit, Vertical};
@@ -18,7 +19,7 @@ use sim3x_avionics::suite::fms::{
 };
 use sim3x_avionics::suite::hazards::{HazardKind, Nearness, Threat};
 use sim3x_avionics::suite::nav::{BearingSource, NavSource, SourceKind, ToFrom, VerticalKind};
-use sim3x_avionics::suite::radios::{Band, TransponderMode};
+use sim3x_avionics::suite::radios::{Band, Isolation, TransponderMode, UserFrequencyCommand};
 use sim3x_avionics::suite::settings::{
     ColourMode, DataField, FlightField, FuelField, GMeterView, Inset, KnobAction, MapOrientation,
     NextWaypointAlarm, PlaceField, PlanField, Side, TimeFormat, WindView,
@@ -40,13 +41,13 @@ fn types_on_the_link() -> Registry {
     }
     trace! {
         AdvisoryKind, AfcsKey, AlertCommand, AlertLevel, AltitudeLimit, ApproachGuidance,
-        AudioSwitch, Band, BandKind, BearingSource, CdiScale, CheckCommand, ColourMode, Command,
+        AudioSwitch, Band, BandKind, BearingSource, CdiScale, CheckCommand, ColourMode, ComFault, Command,
         DataField, Disconnect, EngineCommand, FixRole, FlightField, FlightPhase, FuelField,
-        GMeterView, HazardKind, Inset, KnobAction, Lateral, LegKind, LoadCommand,
-        MapOrientation, NavCommand, NavGuidance, NavSource, Nearness, NextWaypointAlarm, PlaceField,
+        GMeterView, HazardKind, Inset, Isolation, KnobAction, Lateral, LegKind, LoadCommand,
+        MapOrientation, NavCommand, NavFault, NavGuidance, NavSource, Nearness, NextWaypointAlarm, PlaceField,
         PlanCommand, PlanField, PlanSource, PointKind, PointOrigin, ProcedureKind, RadioCommand,
         Reversion, Select, Setting, Side, Sound, SourceKind, SpeedLimit, StationKind, Threat,
-        TimeFormat, TimerCommand, ToFrom, Transition, TransponderMode, TunerId, Vertical,
+        TimeFormat, TimerCommand, ToFrom, Transition, TransponderFault, TransponderMode, TunerId, UserFrequencyCommand, Vertical,
         VerticalKind, VnavCommand, WindView, CrewAction, Received
     }
     // The altitude alerter and the autopilot keep these to themselves, and are in every

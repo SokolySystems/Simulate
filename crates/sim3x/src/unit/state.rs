@@ -11,6 +11,7 @@ use sim3x_avionics::navdata::{NavPoint, PointKind};
 use sim3x_avionics::suite::settings::Side;
 
 use super::act::{ListId, MapAct, Nearest, Page, Popup, Tabs};
+use super::level::VolumeWatch;
 
 pub(crate) use hazards::{HazardLook, look_ahead_s};
 
@@ -167,6 +168,8 @@ pub(crate) struct State {
     pub(crate) terrain: bool,
     /// What it shows of the hazards.
     pub(crate) hazards: HazardLook,
+    /// The volumes that changed lately.
+    pub(crate) volumes: VolumeWatch,
 }
 
 impl State {
@@ -188,6 +191,7 @@ impl State {
             refused: None,
             terrain: false,
             hazards: HazardLook::default(),
+            volumes: VolumeWatch::default(),
         }
     }
 

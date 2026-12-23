@@ -1,19 +1,40 @@
-//! The bar along the top: radios, transponder and data fields.
+//! The bar along the top: radios, audio panel, transponder and data fields.
+
+mod audio;
+mod radio;
+mod status;
+mod transponder;
+
+pub(crate) use status::{Hints, STATUS_H, status};
 
 use sim_glass::{Align, ButtonLook, LayerId, Point, Rect, Theme, Ui, pt};
 
 use sim3x_avionics::Suite;
-use sim3x_avionics::command::TunerId;
-use sim3x_avionics::suite::radios::{TransponderMode, Tuner, written};
+use sim3x_avionics::suite::settings::{BAR_FIELDS, Side};
 
-use super::act::{Act, Entry, Popup};
+use super::act::{Act, Popup};
 use super::fields;
-use super::style::{BAR, bold, narrow, plain};
+use super::level::VolumeWatch;
+use super::state::instruments_left;
+use super::style::{BAR, bold};
+use audio::Format;
 
 /// Height of the bar.
 pub(crate) const HEIGHT: f32 = 60.0;
-/// Width of a radio.
-const RADIO_W: f32 = 238.0;
+/// Width of a communication radio.
+const COM_W: f32 = 238.0;
+/// Width of a navigation receiver.
+const NAV_W: f32 = 144.0;
+/// Width of the transponder.
+const TRANSPONDER_W: f32 = 196.0;
+/// Width of the button that splits the screen.
+const MODE_W: f32 = 80.0;
+/// Width of the timer's button.
+const TIMER_W: f32 = 80.0;
+/// Width a field has when there is room.
+const FIELD_W: f32 = 84.0;
+/// Width it can do with.
+const NARROW_FIELD_W: f32 = 58.0;
 
 /// What the bar needs besides the avionics.
 #[derive(Clone, Copy)]
@@ -22,6 +43,32 @@ pub(crate) struct BarLook<'a> {
     pub(crate) split: bool,
     /// Name of the station on a frequency, when the database has one.
     pub(crate) station: &'a dyn Fn(u32) -> Option<String>,
+    /// The volumes that changed lately.
+    pub(crate) volumes: VolumeWatch,
+}
+
+/// Cuts pieces off both ends of the bar.
+struct Room(Rect);
+
+impl Room {
+    fn take(&mut self, side: Side, width: f32) -> Rect {
+        let (piece, rest) = match side {
+            Side::Left => self.0.split_left(width),
+            Side::Right => {
+                let (rest, piece) = self.0.split_left(self.0.w - width);
+                (piece, rest)
+            }
+        };
+        self.0 = rest;
+        piece
+    }
+}
+
+/// How many fields are asked for: as many as there are, and no more than was set up.
+fn asked(suite: &Suite) -> u8 {
+    let setup = &suite.settings.data_bar;
+    let there = u8::try_from(setup.fields.len()).unwrap_or(BAR_FIELDS);
+    setup.most_fields.min(there).min(BAR_FIELDS)
 }
 
 pub(crate) fn draw(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect, look: BarLook<'_>) {
@@ -34,55 +81,63 @@ pub(crate) fn draw(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect, look: Ba
         Theme::RULE,
     );
     ui.canvas.layer(LayerId::Annunciation);
-    let (body, corner) = area.split_left(area.w - 80.0);
-    corner_button(ui, corner, look.split);
-    let (first, rest) = body.split_left(RADIO_W);
-    radio(ui, suite, 0, first.inset(2.0), look);
-    let (transponder, rest) = rest.split_left(196.0);
-    self::transponder(ui, suite, transponder.inset(2.0));
-    let (middle, second) = rest.split_left(rest.w - RADIO_W);
-    radio(ui, suite, 1, second.inset(2.0), look);
-    let (mut middle, audio) = if suite.settings.data_bar.audio {
-        middle.split_left(middle.w - 62.0)
+    let setup = &suite.settings.data_bar;
+    let mut room = Room(area);
+    // The button stands on the side of the page it brings and takes away.
+    let page_side = if instruments_left(suite) {
+        Side::Right
     } else {
-        (middle, Rect::new(0.0, 0.0, 0.0, 0.0))
+        Side::Left
     };
-    if audio.w > 0.0 {
-        let look = ButtonLook::default().sized(10.0);
-        ui.button(
-            audio.inset(3.0),
-            "Audio\nPanel",
-            look,
-            Act::Open(Popup::Audio),
-        );
-    }
-    if suite.settings.data_bar.timer {
-        let (timer, others) = middle.split_left(86.0);
-        middle = others;
+    let corner = room.take(setup.mode_side.unwrap_or(page_side), MODE_W);
+    corner_button(ui, corner, look.split);
+    let first = room.take(Side::Left, COM_W);
+    radio::com(ui, suite, 0, first.inset(2.0), look);
+    let second = room.take(Side::Right, COM_W);
+    radio::com(ui, suite, 1, second.inset(2.0), look);
+
+    let timer = setup.timer.map_or(0.0, |_| TIMER_W);
+    let fields = f32::from(asked(suite));
+    let free = room.0.w - TRANSPONDER_W - timer - fields * NARROW_FIELD_W;
+    let format = Format::fitting(setup.audio_minimized, free);
+    let panel = room.take(setup.audio_side, format.width());
+    audio::draw(ui, suite, panel.inset(2.0), format);
+    let place = room.take(setup.transponder_side, TRANSPONDER_W);
+    transponder::draw(ui, suite, place.inset(2.0));
+    if let Some(side) = setup.timer {
+        let place = room.take(side, TIMER_W);
         let elapsed = super::style::duration(suite.timers.user.elapsed_s);
         let look = ButtonLook::default().sized(11.0);
-        ui.setting(
-            timer.inset(3.0),
-            "Timer",
-            &elapsed,
-            look,
-            Act::Open(Popup::Timer),
-        );
+        let act = Act::Open(Popup::Timer);
+        ui.setting(place.inset(3.0), "Timer", &elapsed, look, act);
     }
-    data_fields(ui, suite, middle);
+    // The navigation receivers have what the fields leave.
+    for index in [0_u8, 1] {
+        if room.0.w - fields * FIELD_W >= NAV_W {
+            let side = if index == 0 { Side::Left } else { Side::Right };
+            let place = room.take(side, NAV_W);
+            radio::nav(ui, suite, index, place.inset(2.0), look);
+        }
+    }
+    data_fields(ui, suite, room.0);
 }
 
 fn data_fields(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect) {
     let chosen = &suite.settings.data_bar.fields;
-    // The bar shows as many of the chosen fields as it has room for.
-    let count = chosen.len().min((area.w / 84.0) as usize).max(1);
+    let count = usize::from(asked(suite)).min((area.w / NARROW_FIELD_W) as usize);
+    if count == 0 {
+        return;
+    }
+    let tight = area.w / (count as f32) < FIELD_W - 8.0;
+    let [size, unit] = if tight { [11.5, 7.0] } else { [14.5, 8.5] };
     for (index, field) in chosen.iter().take(count).enumerate() {
         let cell = area.cell([count, 1], [index, 0], 0.0);
         ui.hit(cell, Act::Open(Popup::BarField(index)));
         let middle = cell.centre().x;
-        ui.canvas.text(
+        ui.canvas.text_within(
             pt(middle, cell.y + 15.0),
             bold(11.0, Theme::WHITE),
+            cell.w - 4.0,
             field.label(),
         );
         let shown = fields::value(suite, *field);
@@ -90,11 +145,26 @@ fn data_fields(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect) {
             pt(middle, cell.y + 38.0),
             Align::Centre,
             &[
-                (bold(14.5, Theme::MAGENTA), &shown.text),
-                (bold(8.5, Theme::MAGENTA), shown.unit),
+                (bold(size, Theme::MAGENTA), &shown.text),
+                (bold(unit, Theme::MAGENTA), shown.unit),
             ],
         );
     }
+}
+
+/// A box of the bar, split `at` pixels from its left in two that do things of their own.
+fn halves(ui: &mut Ui<'_, '_, Act>, area: Rect, at: f32) -> [Rect; 2] {
+    ui.canvas
+        .rounded(area, 4.0, Some(Theme::PANEL), Some((1.5, Theme::EDGE)));
+    let (left, right) = area.split_left(at);
+    divide(ui, right);
+    [left, right]
+}
+
+/// The line between what is left of `area` and `area`.
+fn divide(ui: &mut Ui<'_, '_, Act>, area: Rect) {
+    let [top, bottom] = [area.y + 3.0, area.bottom() - 3.0].map(|y| pt(area.x, y));
+    ui.canvas.line(top, bottom, 1.5, Theme::RULE);
 }
 
 /// The button that splits or joins the screen.
@@ -137,207 +207,4 @@ fn arrowhead(ui: &mut Ui<'_, '_, Act>, tip: Point, toward: f32, colour: sim_glas
     let back = tip.x - toward * 7.0;
     ui.canvas
         .polygon(&[tip, pt(back, tip.y - 5.0), pt(back, tip.y + 5.0)], colour);
-}
-
-fn radio(ui: &mut Ui<'_, '_, Act>, suite: &Suite, index: u8, area: Rect, look: BarLook<'_>) {
-    let Some(tuner) = suite.radios.com.get(usize::from(index)) else {
-        return;
-    };
-    ui.canvas
-        .rounded(area, 4.0, Some(Theme::PANEL), Some((1.5, Theme::EDGE)));
-    let (active, standby) = area.split_left(area.w / 2.0);
-    ui.canvas.line(
-        pt(active.right(), area.y + 3.0),
-        pt(active.right(), area.bottom() - 3.0),
-        1.5,
-        Theme::RULE,
-    );
-    let sending = flag(&suite.sensed.com_transmitting, index);
-    let hearing = flag(&suite.sensed.com_receiving, index);
-    let mark = match (sending, hearing) {
-        (true, _) => " TX",
-        (_, true) => " RX",
-        _ => "",
-    };
-    let selected = suite.radios.audio.mic == index;
-    let title = format!("COM {}", index + 1);
-    let lit = if selected { Theme::WHITE } else { Theme::LABEL };
-    ui.canvas.runs(
-        pt(active.centre().x, area.y + 11.0),
-        Align::Centre,
-        &[
-            (bold(10.5, lit), title.as_str()),
-            (bold(9.0, Theme::GREEN), mark),
-        ],
-    );
-    let monitored = if tuner.monitoring { "STBY MON" } else { "STBY" };
-    ui.canvas.text(
-        pt(standby.centre().x, area.y + 11.0),
-        bold(10.5, Theme::WHITE),
-        monitored,
-    );
-    let tuned = |tuner: &Tuner, khz: u32| written(khz, tuner.band);
-    let sides = [
-        (active, tuner.active_khz, Theme::GREEN),
-        (standby, tuner.standby_khz, Theme::CYAN),
-    ];
-    for (side, khz, colour) in sides {
-        ui.canvas.text(
-            pt(side.centre().x, area.y + 29.0),
-            bold(15.0, colour),
-            &tuned(tuner, khz),
-        );
-        if let Some(name) = (look.station)(khz) {
-            ui.canvas.text_within(
-                pt(side.centre().x, area.bottom() - 9.0),
-                narrow(8.5, Theme::WHITE),
-                side.w - 8.0,
-                &name,
-            );
-        }
-    }
-    let id = TunerId::Com(index);
-    ui.hit(
-        active,
-        Act::Send(sim3x_avionics::Command::Radio(
-            sim3x_avionics::command::RadioCommand::Swap(id),
-        )),
-    );
-    ui.hit(standby, Act::Enter(Entry::Frequency(id)));
-}
-
-fn flag(flags: &[bool; 2], index: u8) -> bool {
-    flags.get(usize::from(index)).copied().unwrap_or(false)
-}
-
-fn transponder(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect) {
-    let transponder = &suite.radios.transponder;
-    ui.canvas
-        .rounded(area, 4.0, Some(Theme::PANEL), Some((1.5, Theme::EDGE)));
-    let (code, ident) = area.split_left(area.w - 66.0);
-    ui.canvas.line(
-        pt(code.right(), area.y + 3.0),
-        pt(code.right(), area.bottom() - 3.0),
-        1.5,
-        Theme::RULE,
-    );
-    ui.canvas.text(
-        pt(code.centre().x, area.y + 13.0),
-        bold(10.5, Theme::WHITE),
-        &transponder.flight_id,
-    );
-    let mode = match transponder.mode {
-        TransponderMode::Standby => "SBY",
-        TransponderMode::On => "ON",
-        TransponderMode::Altitude => "ALT",
-    };
-    let colour = if transponder.mode == TransponderMode::Standby {
-        Theme::WHITE
-    } else {
-        Theme::GREEN
-    };
-    ui.canvas.text(
-        pt(code.x + 38.0, area.y + 36.0),
-        bold(14.5, colour),
-        &format!("{:04o}", transponder.code),
-    );
-    ui.canvas.text(
-        pt(code.right() - 26.0, area.y + 36.0),
-        bold(11.5, colour),
-        mode,
-    );
-    ui.hit(code, Act::Enter(Entry::Code));
-    let identing = transponder.ident_s > 0.0;
-    let style = if identing { Theme::GREEN } else { Theme::WHITE };
-    ui.canvas.text(
-        pt(ident.centre().x, area.y + 22.0),
-        bold(11.0, style),
-        "IDENT",
-    );
-    let lamp = Rect::centred(pt(ident.centre().x, area.y + 39.0), 40.0, 5.0);
-    ui.canvas
-        .fill(lamp, if identing { Theme::GREEN } else { Theme::RULE });
-    ui.hit(
-        ident,
-        Act::Send(sim3x_avionics::Command::Radio(
-            sim3x_avionics::command::RadioCommand::Ident,
-        )),
-    );
-}
-
-/// Height of the bar along the bottom.
-pub(crate) const STATUS_H: f32 = 24.0;
-
-/// What the status bar says beside the knobs.
-#[derive(Clone, Copy)]
-pub(crate) struct Hints<'a> {
-    pub(crate) left: [&'a str; 2],
-    pub(crate) right: [&'a str; 2],
-    pub(crate) now_s: f64,
-}
-
-/// The bar along the bottom: what the knobs do, the timer, the air temperature, the time,
-/// and whether there are messages.
-pub(crate) fn status(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect, hints: Hints<'_>) {
-    ui.canvas.layer(LayerId::Background);
-    ui.canvas.fill(area, BAR);
-    ui.canvas.layer(LayerId::Annunciation);
-    let y = area.centre().y;
-    knob_hint(ui, pt(area.x + 8.0, y), Align::Left, hints.left);
-    knob_hint(ui, pt(area.right() - 8.0, y), Align::Right, hints.right);
-    let elapsed = super::style::duration(suite.timers.user.elapsed_s);
-    let air = fields::value(
-        suite,
-        sim3x_avionics::suite::settings::DataField::Flight(
-            sim3x_avionics::suite::settings::FlightField::AirTemperature,
-        ),
-    );
-    let clock = fields::clock(suite);
-    let label = bold(9.5, Theme::LABEL);
-    let white = plain(10.5, Theme::WHITE);
-    let air_text = format!(" {}{}    ", air.text, air.unit);
-    ui.canvas.runs(
-        pt(area.x + area.w * 0.43, y),
-        Align::Centre,
-        &[
-            (label, "TMR "),
-            (white, &elapsed),
-            (white, "    "),
-            (label, "OAT"),
-            (white, &air_text),
-            (label, clock.label),
-            (white, " "),
-            (white, &clock.text),
-        ],
-    );
-    let unseen = suite.alerts.messages.iter().any(|message| !message.seen);
-    if suite.alerts.messages.is_empty() {
-        return;
-    }
-    let button = Rect::new(area.x + area.w * 0.64, area.y, 104.0, area.h);
-    let lit = !unseen || super::style::flash(hints.now_s);
-    let colour = if unseen { Theme::YELLOW } else { Theme::LABEL };
-    if lit {
-        ui.canvas
-            .text(button.centre(), bold(10.5, colour), "Messages");
-    }
-    ui.hit(button.inset(-6.0), Act::Open(Popup::Messages));
-}
-
-/// The two rings of a knob: inner, then outer.
-fn knob_hint(ui: &mut Ui<'_, '_, Act>, at: Point, align: Align, [inner, outer]: [&str; 2]) {
-    let white = bold(10.0, Theme::WHITE);
-    let widths = [ui.canvas.width(white, inner), ui.canvas.width(white, outer)];
-    let gap = 22.0;
-    let [first, second] = widths;
-    let start = match align {
-        Align::Right => at.x - first - second - gap,
-        _ => at.x,
-    };
-    ui.canvas.text(pt(start, at.y), white.left(), inner);
-    let middle = pt(start + first + gap / 2.0, at.y);
-    ui.canvas.ring(middle, 6.0, 1.5, Theme::CYAN);
-    ui.canvas.disc(middle, 2.5, Theme::CYAN);
-    ui.canvas
-        .text(pt(start + first + gap, at.y), white.left(), outer);
 }

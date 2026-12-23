@@ -5,8 +5,8 @@
 //! command finds it, however soon it comes.
 
 use crate::command::{
-    AlertCommand, AudioSwitch, CheckCommand, Command, LoadCommand, NavCommand, RadioCommand,
-    Select, Setting, TunerId, VnavCommand,
+    AlertCommand, CheckCommand, Command, LoadCommand, NavCommand, RadioCommand, Select, Setting,
+    TunerId, VnavCommand,
 };
 use crate::earth::wrap_360;
 use crate::navdata::{FixRole, NavDb, ProcedureKind};
@@ -20,7 +20,6 @@ use super::alerts::Sound;
 use super::flight::altimeter_for;
 use super::fms::{PlanCommand, PointOrigin};
 use super::nav::{NavSource, SourceKind};
-use super::radios::{TransponderMode, Tuner};
 
 /// `value`, if it is a number at all: a command may come over a network.
 fn number(value: f64) -> Result<f64, Refusal> {
@@ -286,14 +285,6 @@ impl Suite {
         self.afcs = afcs;
     }
 
-    fn tuner(&mut self, id: TunerId) -> Result<&mut Tuner, Refusal> {
-        match id {
-            TunerId::Com(n) => self.radios.com.get_mut(usize::from(n)),
-            TunerId::Nav(n) => self.radios.nav.get_mut(usize::from(n)),
-        }
-        .ok_or(Refusal::NoSuchRadio)
-    }
-
     fn retuned(&mut self, id: TunerId) {
         if let (TunerId::Nav(n), NavSource::Vloc(selected)) = (id, self.nav.source)
             && n == selected
@@ -304,75 +295,13 @@ impl Suite {
     }
 
     fn command_radio(&mut self, radio: RadioCommand) -> Result<(), Refusal> {
-        match radio {
-            RadioCommand::Swap(id) => {
-                self.tuner(id)?.swap();
-                self.retuned(id);
-            }
-            RadioCommand::Standby(id, khz) => self.tuner(id)?.set_standby(khz)?,
-            RadioCommand::Active(id, khz) => {
-                let tuner = self.tuner(id)?;
-                tuner.set_standby(khz)?;
-                tuner.swap();
-                self.retuned(id);
-            }
-            RadioCommand::Monitor(id, on) => self.tuner(id)?.monitoring = on,
-            RadioCommand::Volume(id, volume) => {
-                self.tuner(id)?.volume = volume.clamp(0.0, 1.0);
-            }
-            RadioCommand::Squelch(id, open) => self.tuner(id)?.squelch_open = open,
-            RadioCommand::Code(code) => self.radios.transponder.set_code(code)?,
-            RadioCommand::VisualCode => self.radios.transponder.toggle_vfr(),
-            RadioCommand::Transponder(mode) => self.radios.transponder.mode = mode,
-            RadioCommand::Ident => {
-                if self.radios.transponder.mode == TransponderMode::Standby {
-                    return Err(Refusal::KeyInhibited);
-                }
-                self.radios.transponder.ident();
-            }
-            RadioCommand::FlightId(id) => self.radios.transponder.flight_id = id,
-            RadioCommand::Broadcast(on) => self.radios.transponder.broadcasts = on,
-            RadioCommand::Hear(..)
-            | RadioCommand::Microphone(_)
-            | RadioCommand::Audio(_)
-            | RadioCommand::Intercom(..) => return self.command_audio(radio),
-        }
-        Ok(())
-    }
-
-    fn command_audio(&mut self, radio: RadioCommand) -> Result<(), Refusal> {
-        let audio = &mut self.radios.audio;
-        match radio {
-            RadioCommand::Hear(TunerId::Com(n), on) => {
-                let heard = audio.com_heard.get_mut(usize::from(n));
-                *heard.ok_or(Refusal::NoSuchRadio)? = on;
-            }
-            RadioCommand::Hear(TunerId::Nav(n), on) => {
-                let heard = audio.nav_heard.get_mut(usize::from(n));
-                *heard.ok_or(Refusal::NoSuchRadio)? = on;
-            }
-            RadioCommand::Microphone(n) => {
-                let heard = audio.com_heard.get_mut(usize::from(n));
-                *heard.ok_or(Refusal::NoSuchRadio)? = true;
-                audio.mic = n;
-            }
-            RadioCommand::Audio(switch) => {
-                let on = match switch {
-                    AudioSwitch::Speaker => &mut audio.speaker,
-                    AudioSwitch::Marker => &mut audio.marker_heard,
-                    AudioSwitch::MarkerHigh => &mut audio.marker_high,
-                    AudioSwitch::Passengers => &mut audio.passengers_joined,
-                    AudioSwitch::Copilot => &mut audio.copilot_joined,
-                    AudioSwitch::Music => &mut audio.music_muted,
-                    AudioSwitch::AutoSquelch => &mut audio.auto_squelch,
-                };
-                *on = !*on;
-            }
-            RadioCommand::Intercom(who, volume) => {
-                let level = audio.intercom_volume.get_mut(usize::from(who));
-                *level.ok_or(Refusal::NoSuchItem)? = volume.clamp(0.0, 1.0);
-            }
-            _ => return Err(Refusal::NoSuchItem),
+        let tuned = match radio {
+            RadioCommand::Swap(id) | RadioCommand::Active(id, _) => Some(id),
+            _ => None,
+        };
+        self.radios.command(radio)?;
+        if let Some(id) = tuned {
+            self.retuned(id);
         }
         Ok(())
     }

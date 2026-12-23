@@ -45,6 +45,8 @@ pub enum Refusal {
     NoMissedApproach,
     /// The memory of flight plans is full.
     MemoryFull,
+    /// The memory of the crew's own frequencies is full.
+    FrequenciesFull,
     /// The memory has no such flight plan.
     NoSuchPlan,
     /// The value is not a number the control can take.
@@ -81,6 +83,7 @@ impl Refusal {
             Self::NoFinalCourse => "The approach has no final course",
             Self::NoMissedApproach => "No missed approach is loaded",
             Self::MemoryFull => "Flight plan memory is full",
+            Self::FrequenciesFull => "User frequency memory is full",
             Self::NoSuchPlan => "No such flight plan",
             Self::ValueOutOfRange => "Value out of range",
         })

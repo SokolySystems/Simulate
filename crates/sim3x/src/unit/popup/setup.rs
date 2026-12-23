@@ -2,12 +2,13 @@
 
 use sim_glass::{Rect, Ui};
 
+mod bar;
 mod flying;
 
 use sim3x_avionics::command::{Command, Setting};
 use sim3x_avionics::suite::settings::{
-    AlarmSetup, ColourMode, DataBarSetup, DisplaySetup, NextWaypointAlarm, Side, SoundSetup,
-    TimeFormat, TimeSetup, Units,
+    AlarmSetup, ColourMode, DisplaySetup, NextWaypointAlarm, Side, SoundSetup, TimeFormat,
+    TimeSetup, Units,
 };
 
 use super::super::View;
@@ -18,7 +19,7 @@ use super::super::page;
 /// Draws a page of the setup.
 pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect, page: Setup) {
     let (title, rows) = match page {
-        Setup::DataBar => ("Data Bar Setup", data_bar(view)),
+        Setup::DataBar => ("Data Bar Setup", bar::rows(view)),
         Setup::Display => ("Display Setup", display(view)),
         Setup::Sound => ("Sound Setup", sound(view)),
         Setup::Units => ("Units Setup", units(view)),
@@ -64,36 +65,6 @@ fn choice<G: Clone, T: Copy + PartialEq>(
         })
         .collect();
     Row::choice(name, chosen.unwrap_or(0), options)
-}
-
-fn data_bar(view: &View<'_>) -> Vec<Row> {
-    let setup = &view.suite.settings.data_bar;
-    let with = |change: fn(&mut DataBarSetup)| {
-        let mut changed = setup.clone();
-        change(&mut changed);
-        set(Setting::DataBar(changed))
-    };
-    let mut rows = vec![
-        Row::switch(
-            "User Timer Button",
-            setup.timer,
-            with(|s| s.timer = !s.timer),
-        ),
-        Row::switch(
-            "Audio Panel Button",
-            setup.audio,
-            with(|s| s.audio = !s.audio),
-        ),
-        Row::Heading("Data Fields"),
-    ];
-    for (index, field) in setup.fields.iter().enumerate() {
-        rows.push(Row::Value(
-            format!("Field {}", index + 1),
-            field.title().to_owned(),
-            Act::Open(Popup::BarField(index)),
-        ));
-    }
-    rows
 }
 
 fn display(view: &View<'_>) -> Vec<Row> {

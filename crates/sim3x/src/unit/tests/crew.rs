@@ -2,9 +2,11 @@
 
 use std::time::Duration;
 
+use indicate_instrument_scene::{Cmd, SceneCmds};
 use sim_glass::{Faces, Knob, KnobRing, Point, TouchPhase, UnitFrame, UnitInput, pt};
 
 use crate::unit::act::{Act, KeyCap, Popup};
+use crate::unit::data_bar::HEIGHT;
 use crate::unit::{DisplayUnit, Key};
 use sim3x_avionics::demo::Flier;
 
@@ -64,6 +66,18 @@ impl Crew {
         let scenes = self.frame().sheets.iter().flat_map(|sheet| &sheet.scenes);
         let places = scenes.flat_map(|slot| slot.scene.windows(text.len()));
         places.filter(|place| *place == text.as_bytes()).count()
+    }
+
+    /// How often `text` alone is lettered on the bar along the top.
+    pub(super) fn marked(&self, text: &str) -> usize {
+        let scenes = self.frame().sheets.iter().flat_map(|sheet| &sheet.scenes);
+        let drawn = scenes.flat_map(|slot| SceneCmds::new(&slot.scene).unwrap());
+        drawn
+            .filter(|command| {
+                matches!(command, Ok(Cmd::Text { y, text: lettered, .. })
+                    if *y < HEIGHT && *lettered == text)
+            })
+            .count()
     }
 
     pub(super) fn top(&self) -> Option<&Popup> {

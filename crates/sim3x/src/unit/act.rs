@@ -1,14 +1,21 @@
 //! What pressing something on the screen does.
 
 mod hazards;
+mod radio;
+
+use sim_glass::Rect;
 
 use sim3x_avionics::Command;
 use sim3x_avionics::command::TunerId;
 use sim3x_avionics::earth::LatLon;
 use sim3x_avionics::navdata::{NavPoint, ProcedureKind};
+use sim3x_avionics::suite::radios::Band;
 use sim3x_avionics::suite::settings::DataField;
 
 pub(crate) use hazards::{HazardAct, HazardWindow};
+pub(crate) use radio::{Channel, RadioWindow};
+
+use super::level::Level;
 
 /// A page of the multi-function side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -101,12 +108,16 @@ pub(crate) enum PointFor {
     Insert(usize),
     /// Looking at it.
     Look,
+    /// Tuning a radio to one of its frequencies.
+    Tune(TunerId),
 }
 
 /// What a text typed on a keypad is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TextFor {
     FlightId,
+    /// The name of a frequency of the crew's own.
+    FrequencyName(usize),
     PlanName(usize),
     UserName(Box<str>),
     SearchName,
@@ -124,6 +135,8 @@ pub(crate) enum Entry {
     Minimums,
     Code,
     Frequency(TunerId),
+    /// A frequency of the crew's own.
+    OwnFrequency(usize, Band),
     Number(NumberFor),
     Point(PointFor),
     Text(TextFor),
@@ -137,6 +150,10 @@ pub(crate) enum KeyCap {
     /// Changes the sign.
     Sign,
     Enter,
+    /// Enters a frequency and puts it into use.
+    Transfer,
+    /// Enters a code and identifies.
+    EnterIdent,
 }
 
 /// What a map does.
@@ -211,6 +228,7 @@ pub(crate) enum Popup {
     Timer,
     Audio,
     FindFrequency(TunerId),
+    Radio(RadioWindow),
     Messages,
     BarField(usize),
     InfoField(usize),
@@ -273,6 +291,8 @@ pub(crate) enum Act {
     Map(MapAct),
     /// A list: dragging scrolls it, as far as this many pixels.
     Scroll(ListId, u32),
+    /// Sets a volume by where the finger is.
+    Slide(Level),
     /// Turns to a tab.
     Tab(Tabs, usize),
     /// Takes a waypoint for what it was looked up for.
@@ -294,6 +314,8 @@ pub(crate) enum Dragging {
     Map,
     /// A list, and how far it scrolls.
     List(ListId, u32),
+    /// The slider of a volume, over its track.
+    Level(Level, Rect),
     /// Something that does not move.
     Nothing,
 }

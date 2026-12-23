@@ -12,6 +12,7 @@ use sim3x_avionics::suite::settings::KnobAction;
 use sim3x_avionics::{Suite, command::AlertCommand};
 
 use super::act::{Act, Dragging, HazardAct, MapAct, Nearest, Page, Popup};
+use super::level::Level;
 use super::state::instruments_left;
 use super::{DisplayUnit, Key};
 
@@ -29,6 +30,12 @@ pub(super) enum KnobJob {
     Other(KnobAction),
     /// The page, or the window over it.
     Page,
+    /// The slider on top.
+    Volume(Level),
+    /// The volume and the squelch of the radio being tuned.
+    Com(u8),
+    /// The volumes of the intercom.
+    Intercom,
 }
 
 impl DisplayUnit {
@@ -70,6 +77,7 @@ impl DisplayUnit {
         match gesture {
             Gesture::Down(at) => {
                 self.dragging = self.movable(at);
+                self.slide(at, out);
                 self.spread = 1.0;
                 self.state.focus = None;
             }
@@ -81,7 +89,10 @@ impl DisplayUnit {
                     None => {}
                 }
             }
-            Gesture::Drag { by, .. } => self.drag(by),
+            Gesture::Drag { at, by, .. } => {
+                self.drag(by);
+                self.slide(at, out);
+            }
             Gesture::Pinch { about, scale } => self.pinch(about, scale),
             Gesture::DragEnd { .. } | Gesture::Release | Gesture::Hold(_) => {
                 self.dragging = Dragging::Nothing;
@@ -96,6 +107,7 @@ impl DisplayUnit {
             match hit.action {
                 Act::Scroll(list, limit) => return Dragging::List(list, limit),
                 Act::Map(MapAct::Look) => return Dragging::Map,
+                Act::Slide(level) => return Dragging::Level(level, hit.rect),
                 Act::Nothing => return Dragging::Nothing,
                 _ => {}
             }
@@ -119,7 +131,7 @@ impl DisplayUnit {
                     ..map
                 });
             }
-            Dragging::Nothing => {}
+            Dragging::Level(..) | Dragging::Nothing => {}
         }
     }
 
@@ -151,6 +163,9 @@ impl DisplayUnit {
         let other = KnobJob::Other(suite.settings.pfd.other_knob);
         let left = instruments_left(suite);
         let main_side = (knob == Knob::Left) == left;
+        if let Some(job) = self.radio_job(main_side, suite) {
+            return job;
+        }
         let windowed = !self.state.popups.is_empty() || self.state.split;
         if !main_side {
             return if windowed { KnobJob::Page } else { other };
@@ -171,6 +186,9 @@ impl DisplayUnit {
         out: &mut Vec<Command>,
     ) {
         let job = self.job(ring.knob, suite, now_s);
+        if Self::turn_level(job, ring.ring == KnobRing::Inner, detents, suite, out) {
+            return;
+        }
         if matches!(job, KnobJob::Other(_)) && self.state.other_until_s.is_some() {
             self.state.other_until_s = Some(now_s + OTHER_KNOB_S);
         }
@@ -184,6 +202,8 @@ impl DisplayUnit {
             return;
         }
         match (job, inner) {
+            // What these work is done above.
+            (KnobJob::Volume(_) | KnobJob::Com(_) | KnobJob::Intercom, _) => {}
             (KnobJob::Page, _) => self.turn_page_knob(inner, detents, suite),
             (KnobJob::Main | KnobJob::Other(KnobAction::HeadingAltitude), true) => {
                 out.push(select(Select::TurnHeading(detents)));
@@ -282,7 +302,11 @@ impl DisplayUnit {
         now_s: f64,
         out: &mut Vec<Command>,
     ) {
-        if self.job(knob, suite, now_s) == KnobJob::Page {
+        let job = self.job(knob, suite, now_s);
+        if self.press_level(job, suite, out) {
+            return;
+        }
+        if job == KnobJob::Page {
             if matches!(self.state.popups.last(), Some(Popup::Pad(_))) {
                 self.act(Act::Key(super::act::KeyCap::Enter), suite, db, out);
                 return;

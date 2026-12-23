@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::earth::LatLon;
 
 mod data_link;
+pub mod units;
 mod validity;
 
 pub use data_link::{DataLink, GroundStation, ReceiverState, Traffic, TrafficService};
@@ -299,6 +300,8 @@ pub struct Sensed {
     pub weather: Option<Weather>,
     /// The aircraft's weight is on its wheels.
     pub on_ground: bool,
+    /// What the radio units report of themselves.
+    pub units: units::RadioUnits,
     /// The marker beacon being received: 0 outer, 1 middle, 2 inner.
     pub marker: Option<u8>,
     /// The autopilot servos.

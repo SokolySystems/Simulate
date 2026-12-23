@@ -297,11 +297,28 @@ impl Default for AlarmSetup {
 pub struct DataBarSetup {
     /// The fields, left to right.
     pub fields: Vec<DataField>,
-    /// The timer's button is shown.
-    pub timer: bool,
-    /// The audio panel's button is shown.
-    pub audio: bool,
+    /// How many of them are shown at most.
+    pub most_fields: u8,
+    /// The side of the button that splits the screen; none for the side of the page.
+    pub mode_side: Option<Side>,
+    /// A volume is shown on its radio for a moment after it changed.
+    pub com_volume: bool,
+    /// A knob works the volume and the squelch while a communication radio is tuned.
+    pub com_shortcut: bool,
+    /// The side of the transponder.
+    pub transponder_side: Side,
+    /// The side of the audio panel.
+    pub audio_side: Side,
+    /// The audio panel only shows its selections.
+    pub audio_minimized: bool,
+    /// A knob works the intercom's volume while the audio panel's window is open.
+    pub audio_shortcut: bool,
+    /// The side of the timer's button, when it is shown.
+    pub timer: Option<Side>,
 }
+
+/// Fields the bar has at most.
+pub const BAR_FIELDS: u8 = 8;
 
 impl Default for DataBarSetup {
     fn default() -> Self {
@@ -311,9 +328,20 @@ impl Default for DataBarSetup {
                 DataField::Plan(PlanField::Bearing),
                 DataField::Plan(PlanField::Distance),
                 DataField::Plan(PlanField::TimeEnroute),
+                DataField::Flight(FlightField::GroundSpeed),
+                DataField::Flight(FlightField::Track),
+                DataField::Plan(PlanField::ArrivalTime),
+                DataField::Plan(PlanField::DistanceToDestination),
             ],
-            timer: false,
-            audio: true,
+            most_fields: 4,
+            mode_side: None,
+            com_volume: true,
+            com_shortcut: false,
+            transponder_side: Side::Left,
+            audio_side: Side::Left,
+            audio_minimized: false,
+            audio_shortcut: false,
+            timer: None,
         }
     }
 }

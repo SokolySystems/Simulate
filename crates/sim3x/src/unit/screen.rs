@@ -8,12 +8,12 @@ use sim3x_avionics::Suite;
 use sim3x_avionics::navdata::NavDb;
 use sim3x_avionics::suite::settings::KnobAction;
 
-use super::act::{Act, Popup};
+use super::act::{Act, Entry, Popup};
 use super::input::KnobJob;
 use super::painter::{Painter, SCREEN};
 use super::state::instruments_left;
 use super::style::{bold, plain};
-use super::{DisplayUnit, View, data_bar, eis, inset, page, pfd, popup};
+use super::{DisplayUnit, View, data_bar, eis, inset, level, page, pfd, popup};
 
 /// Where the parts stand.
 struct Panes {
@@ -48,11 +48,17 @@ fn panes(suite: &Suite, split: bool) -> Panes {
 
 /// What the rings of `knob` do, inner and then outer.
 fn hint(unit: &DisplayUnit, knob: Knob, suite: &Suite, now_s: f64) -> [&'static str; 2] {
-    match unit.job(knob, suite, now_s) {
+    let job = unit.job(knob, suite, now_s);
+    if let Some(words) = level::hint(job) {
+        return words;
+    }
+    match job {
+        KnobJob::Volume(_) | KnobJob::Com(_) | KnobJob::Intercom => ["", ""],
         KnobJob::Main | KnobJob::Other(KnobAction::HeadingAltitude) => ["HDG", "ALT"],
         KnobJob::Other(KnobAction::CourseBaro) => ["CRS", "BARO"],
         KnobJob::Other(KnobAction::DirectorBaro) => ["FD", "BARO"],
         KnobJob::Page => match unit.state.popups.last() {
+            Some(Popup::Pad(pad)) if matches!(pad.entry, Entry::Frequency(_)) => ["kHz", "MHz"],
             Some(Popup::Pad(_)) => ["Enter", "Cursor"],
             Some(_) => ["Scroll", "Scroll"],
             None if unit.maps() => ["Zoom Map", "Select Page"],
@@ -69,6 +75,7 @@ pub(super) fn draw(
     now_s: f64,
 ) -> Result<UnitFrame, GlassError> {
     unit.state.follow(suite);
+    unit.state.volumes.follow(suite, now_s);
     unit.cache.refresh(suite, db, &unit.state, now_s);
     let hints = [Knob::Left, Knob::Right].map(|knob| hint(unit, knob, suite, now_s));
     let view = View {
@@ -116,6 +123,7 @@ fn compose(
     let look = data_bar::BarLook {
         split: view.state.split,
         station: &station,
+        volumes: view.state.volumes,
     };
     let [left, right] = hints;
     let hints = data_bar::Hints {
@@ -144,6 +152,9 @@ fn compose(
     }
     let page = panes.page.map(|area| area.split_bottom(page::BAR_H).0);
     page::warn(p, view, page.unwrap_or(panes.instruments))?;
+    if level::has_shortcut(view) {
+        p.scene(|ui| level::shortcut(ui, view))?;
+    }
     for open in &view.state.popups {
         top_from = p.hits.len();
         p.scene(|ui| popup::draw(ui, view, open))?;

@@ -15,6 +15,7 @@ use crate::unit::act::Page;
 mod autopilot;
 mod flying;
 mod pages;
+mod radios;
 mod windows;
 
 /// A name, and how to get there from the map with the instruments beside it.
@@ -55,6 +56,7 @@ fn write_frames() {
         flying::SHOTS,
         autopilot::SHOTS,
         pages::SHOTS,
+        radios::SHOTS,
         windows::SHOTS,
     ]
     .concat();

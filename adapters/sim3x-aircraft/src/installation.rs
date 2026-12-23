@@ -7,6 +7,7 @@ use sim_geo::{Geodetic, LocalFrame, ecef_to_geodetic, egm96_undulation_m};
 use sim3x_avionics::Suite;
 use sim3x_avionics::earth::{FEET_PER_METRE, LatLon, METRES_PER_NM, wrap_360};
 use sim3x_avionics::navdata::NavDb;
+use sim3x_avionics::sensed::units::RadioUnits;
 use sim3x_avionics::sensed::{Ages, Attitude, GpsFix, Sensed, Servos, Traffic};
 use sim3x_avionics::suite::afcs::ServoCommands;
 
@@ -123,6 +124,7 @@ impl Installation {
             com_receiving: [false; 2],
             com_transmitting: [false; 2],
             data_link: receiver,
+            units: RadioUnits::default(),
             traffic,
             weather,
             on_ground,

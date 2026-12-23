@@ -1,7 +1,7 @@
 //! The options of the flight instruments, the timer, the messages and the choice of a
 //! data field.
 
-use sim_glass::{Rect, Theme, Ui, pt};
+use sim_glass::{ButtonLook, Rect, Theme, Ui, pt};
 
 use sim3x_avionics::command::{AlertCommand, Command, NavCommand, Setting};
 use sim3x_avionics::suite::nav::BearingSource;
@@ -112,19 +112,20 @@ pub(super) fn pfd(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
 
 /// The timer.
 pub(super) fn timer(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
-    let inside = ui.window(window, "User Timer", Some(Act::Nothing));
+    let inside = ui.window(window, "Timer", Some(Act::Nothing));
     let timer = view.suite.timers.user;
-    let command = |command| Act::Send(Command::Timer(command));
-    let toggle = if timer.running {
-        Tile::new("Stop", command(TimerCommand::Stop))
+    let (name, command) = if timer.running {
+        ("Stop", TimerCommand::Stop)
     } else {
-        Tile::new("Start", command(TimerCommand::Start))
+        ("Start", TimerCommand::Start)
     };
-    let tiles = vec![toggle, Tile::new("Reset", command(TimerCommand::Reset))];
-    let body = super::footer(ui, inside, tiles);
-    let text = duration(timer.elapsed_s);
-    ui.canvas
-        .text(body.centre(), bold(30.0, Theme::WHITE), &text);
+    let (run, reset) = inside.inset(5.0).split_left(inside.w * 0.62);
+    let time = duration(timer.elapsed_s);
+    let look = ButtonLook::default().sized(17.0);
+    let act = Act::Send(Command::Timer(command));
+    ui.setting(run.inset(3.0), name, &time, look, act);
+    let act = Act::Send(Command::Timer(TimerCommand::Reset));
+    ui.button(reset.inset(3.0), "Reset", look, act);
 }
 
 /// The messages, latest first.

@@ -1,6 +1,7 @@
 //! The display worked by a crew: every test touches what is drawn, as a finger would.
 
 mod album;
+mod bar;
 mod crew;
 mod drawn;
 mod entering;
@@ -8,6 +9,7 @@ mod hazards;
 mod ink;
 mod maps;
 mod pages;
+mod radios;
 mod windows;
 
 use sim_glass::Knob;
