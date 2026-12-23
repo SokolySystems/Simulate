@@ -7150,6 +7150,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim3x-navdata"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "flightbag-core",
+ "flightdeck-map",
+ "i_overlay",
+ "serde_json",
+ "sim-geo",
+ "sim-scenery",
+ "sim3x",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "world-core",
+ "world-geomag",
+]
+
+[[package]]
 name = "simba"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

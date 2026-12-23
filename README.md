@@ -108,6 +108,7 @@ cargo run -p simulate-app --release -- --render-flock-videos videos
 | `sim-navdata` | `adapters/sim-navdata` | Host side of Navigate's data ports: tile sources, persistent tile cache, package plan and budget, prefetch with progress, sealing through Navigate's `prepare`; browser fetch and OPFS bindings |
 | `sim-navigate` | `adapters/sim-navigate` | Navigate visual navigation and fusion |
 | `sim-pilotage` | `adapters/sim-pilotage` | Pilotage vehicle and camera bridge |
+| `sim3x-navdata` | `adapters/sim3x-navdata` | Navigation database of the Sim3X flight deck: the embedded airports with the compiled FAA waypoint, procedure and airspace packs, obstacles, terrain and magnetic variation behind `sim3x`'s `NavDb` |
 | `ironbird` | `apps/ironbird` | Headless XIL, calibration, and design-estimation runner |
 | `link-replay` | `apps/link-replay` | Native headless simulation-link runner with persistent tile cache, offscreen wgpu terrain camera, and NEES/RNP telemetry recorder |
 | `nav-trial` | `apps/nav-trial` | Headless route navigation trial: Navigate's filter scored per sensor set |
