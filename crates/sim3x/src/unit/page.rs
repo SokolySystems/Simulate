@@ -11,6 +11,7 @@ mod layers;
 mod map;
 mod map_setup;
 mod nearest;
+mod picking;
 mod plan;
 mod runways;
 mod terrain;
@@ -30,14 +31,18 @@ use super::style::{BAR, bold};
 use super::symbols;
 
 pub(crate) use alerting::sensitivity;
-pub(crate) use chart_frame::{Framing, frame, ground, night, scale, scale_nm, zoom_buttons};
+pub(crate) use chart_frame::{
+    Framing, frame, ground, looking_at, night, scale, scale_nm, zoom_buttons,
+};
 pub(crate) use engine::cylinders;
 #[cfg(test)]
 pub(crate) use layers::Bands;
 pub(crate) use layers::Shading;
+pub(crate) use layers::flown;
 pub(crate) use map::{more as more_of_map, small as small_map};
 pub(crate) use map_setup::{map_setup, menu as map_setup_menu};
 pub(crate) use nearest::figures;
+pub(crate) use picking::picked;
 pub(crate) use traffic::Scope;
 pub(crate) use warning::draw as warn;
 pub(crate) use weather::{

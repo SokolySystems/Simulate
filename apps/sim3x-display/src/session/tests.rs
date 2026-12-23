@@ -148,6 +148,24 @@ fn it_tells_whose_avionics_are_to_be_heard_and_when_they_are_others() {
 }
 
 #[test]
+fn the_demonstration_says_that_it_is_one_and_logs_its_flight_where_it_is_told_to() {
+    let folder = tempfile::tempdir().unwrap();
+    let logged = tempfile::tempdir().unwrap();
+    let mut session = begin(folder.path(), 1);
+    session.log_to(logged.path().to_owned());
+    session.demonstrate();
+    let told = |session: &Session| {
+        let (suite, _) = session.shown().unwrap();
+        let mut messages = suite.alerts.messages.iter();
+        messages.any(|message| message.text.starts_with("Demo Mode"))
+    };
+    until(&mut session, || {}, told);
+    let file = logged.path().join("log_0001.csv");
+    let text = std::fs::read_to_string(file).unwrap();
+    assert!(text.lines().count() >= 2, "{text}");
+}
+
+#[test]
 fn what_is_no_address_is_said_to_be_none() {
     let folder = tempfile::tempdir().unwrap();
     let mut session = begin(folder.path(), 1);

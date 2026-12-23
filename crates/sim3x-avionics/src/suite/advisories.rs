@@ -1,4 +1,4 @@
-//! Messages about the flight: the next turn, the arrival, stored waypoints and the tanks.
+//! Messages about the flight: the next turn, the arrival, the descent and the tanks.
 
 use alloc::format;
 use alloc::string::String;
@@ -11,21 +11,35 @@ use crate::sensed::GpsFix;
 
 use super::alerts::Alerts;
 use super::fms::Fms;
+use super::messages::{Cause, Notice};
 use super::selections::compass;
 use super::settings::{AlarmSetup, NextWaypointAlarm};
+use super::vnav::{Vnav, VnavEvent};
 
-/// A stored waypoint is announced this near, nautical miles.
-const PROXIMITY_NM: f64 = 1.0;
 /// Bank a turn may need before it is called steep, degrees.
 const STEEP_BANK_DEG: f64 = 25.0;
+/// The descent has begun once the aircraft is no further below the path than this, feet.
+const BEGUN_FT: f64 = 10.0;
 
-/// What has been told already.
+/// The turn that has been announced.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Turn {
+    /// The waypoint it is at.
+    ident: String,
+    text: String,
+    steep: bool,
+}
+
+/// What has been told already, and what of it still holds.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Advisories {
-    turn_told: Option<String>,
-    arrival_told: Option<String>,
-    near_told: Vec<String>,
-    had_position: bool,
+    turn: Option<Turn>,
+    /// The destination that is near.
+    arrival: Option<String>,
+    /// The descent is about to begin.
+    descent: bool,
+    /// Its end is near.
+    target: bool,
 }
 
 /// What the advisories are judged from.
@@ -46,91 +60,95 @@ impl Advisories {
         alarms: &AlarmSetup,
         alerts: &mut Alerts,
     ) {
-        let now = progress.uptime_s;
         if progress.tanks_due {
-            alerts.tell("Switch Fuel Tanks", now);
+            alerts.tell(Notice::SwitchTanks.text(), progress.uptime_s);
         }
-        let Some(fix) = progress.fix else {
-            if self.had_position {
-                alerts.tell("Lost Satellite Reception", now);
-            }
-            self.had_position = false;
-            return;
-        };
-        self.had_position = true;
-        if progress.flying {
-            self.next_turn(progress, fix, alarms, alerts);
-            self.arrival(progress, alarms, alerts);
-        }
-        if alarms.proximity {
-            self.proximity(progress, fix, alerts);
-        }
+        let flown = progress.fix.filter(|_| progress.flying);
+        self.turn = flown.and_then(|fix| self.next_turn(progress, fix, alarms));
+        self.arrival = flown.and_then(|_| arrival(progress, alarms));
     }
 
+    /// Follows the vertical profile and what just happened on it.
+    pub(super) fn follow_descent(&mut self, vnav: &Vnav, event: Option<VnavEvent>) {
+        match event {
+            Some(VnavEvent::Approaching) => self.descent = true,
+            Some(VnavEvent::NearTarget) => self.target = true,
+            None => {}
+        }
+        let above_ft = vnav.path.and_then(|path| path.above_ft);
+        self.descent &= above_ft.is_some_and(|above| above < -BEGUN_FT) && !self.target;
+        self.target &= above_ft.is_some();
+    }
+
+    /// What holds a message now.
+    pub(super) fn causes(&self) -> Vec<Cause> {
+        let mut causes = Vec::new();
+        if let Some(turn) = &self.turn {
+            causes.push(Cause::new(turn.text.clone()));
+            if turn.steep {
+                causes.push(Notice::SteepTurn.into());
+            }
+        }
+        if let Some(ident) = &self.arrival {
+            causes.push(Cause::new(format!("Arriving at {ident}")));
+        }
+        if self.descent {
+            causes.push(Notice::ApproachingProfile.into());
+        }
+        if self.target {
+            causes.push(Notice::ApproachingTarget.into());
+        }
+        causes
+    }
+
+    /// The turn at the next waypoint, once it is due and until it is flown.
     fn next_turn(
-        &mut self,
+        &self,
         progress: &Progress<'_>,
         fix: &GpsFix,
         alarms: &AlarmSetup,
-        alerts: &mut Alerts,
-    ) {
-        let (Some(guidance), [now, next, ..]) = (progress.fms.guidance, progress.fms.ahead())
-        else {
-            return;
+    ) -> Option<Turn> {
+        let guidance = progress.fms.guidance?;
+        let [now, next, ..] = progress.fms.ahead() else {
+            return None;
         };
+        let ident = &now.point.ident;
         let due = match alarms.next_waypoint {
-            NextWaypointAlarm::Off => false,
+            NextWaypointAlarm::Off => return None,
             NextWaypointAlarm::Distance(nm) => guidance.distance_nm <= nm,
             NextWaypointAlarm::Time(s) => guidance.ete_s.is_some_and(|ete| ete <= f64::from(s)),
         };
-        let ident = &now.point.ident;
-        if !due || self.turn_told.as_ref() == Some(ident) {
-            return;
+        // Announced once, it holds until the turn is over, however the speed changes.
+        if let Some(told) = self.turn.as_ref().filter(|told| told.ident == *ident) {
+            return Some(told.clone());
         }
-        self.turn_told = Some(ident.clone());
+        if !due {
+            return None;
+        }
         let course = now.point.at.course_deg(next.point.at);
         let magnetic = compass(course - progress.variation_deg);
-        alerts.tell(format!("Next DTK {magnetic:03.0}°"), progress.uptime_s);
         // The bank that turns in no more room than the leg leaves.
         let turn = wrap_180(course - guidance.course_deg).abs().min(150.0);
         let length = now.point.at.distance_nm(next.point.at);
         let radius = length / tan((turn / 2.0).to_radians()).max(0.05);
         let speed = fix.ground_speed_kt;
         let bank = atan(speed * speed / (68_625.0 * radius.max(0.05)));
-        if bank.to_degrees() > STEEP_BANK_DEG {
-            alerts.tell("Steep Turn Ahead", progress.uptime_s);
-        }
+        Some(Turn {
+            ident: ident.clone(),
+            text: format!("Next DTK {magnetic:03.0}°"),
+            steep: bank.to_degrees() > STEEP_BANK_DEG,
+        })
     }
+}
 
-    fn arrival(&mut self, progress: &Progress<'_>, alarms: &AlarmSetup, alerts: &mut Alerts) {
-        let (Some(within), Some(guidance)) = (alarms.arrival_nm, progress.fms.guidance) else {
-            return;
-        };
-        let ahead = progress.fms.ahead();
-        let last = match (ahead, &progress.fms.leg) {
-            ([only], _) => &only.point.ident,
-            ([], Some(leg)) => &leg.to.point.ident,
-            _ => return,
-        };
-        if guidance.distance_nm <= within && self.arrival_told.as_ref() != Some(last) {
-            self.arrival_told = Some(last.clone());
-            alerts.tell(format!("Arriving at {last}"), progress.uptime_s);
-        }
-    }
-
-    fn proximity(&mut self, progress: &Progress<'_>, fix: &GpsFix, alerts: &mut Alerts) {
-        let near: Vec<String> = progress
-            .fms
-            .user_points
-            .iter()
-            .filter(|point| point.at.distance_nm(fix.at) <= PROXIMITY_NM)
-            .map(|point| point.ident.clone())
-            .collect();
-        for ident in &near {
-            if !self.near_told.contains(ident) {
-                alerts.tell(format!("Proximity Alarm {ident}"), progress.uptime_s);
-            }
-        }
-        self.near_told = near;
-    }
+/// The destination, while the aircraft in the air is near it.
+fn arrival(progress: &Progress<'_>, alarms: &AlarmSetup) -> Option<String> {
+    let within = alarms.arrival_nm?;
+    let guidance = progress.fms.guidance?;
+    let last = match (progress.fms.ahead(), &progress.fms.leg) {
+        ([only], _) => &only.point.ident,
+        ([], Some(leg)) => &leg.to.point.ident,
+        _ => return None,
+    };
+    (guidance.distance_nm <= within).then(|| last.clone())
 }

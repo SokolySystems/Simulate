@@ -59,7 +59,13 @@ impl DisplayUnit {
                     state.scrolls.clear();
                 }
             }
-            Act::Take(what, point) => self.take(what, *point, out),
+            Act::Take(what, point) => self.take(what, *point, suite, out),
+            Act::Pick(what) => state.pick(what, suite),
+            Act::PickNothing => {
+                state.picking = None;
+                state.map.act(MapAct::Recentre);
+            }
+            Act::Landmark(kind) => state.landmark = kind,
             Act::Field(field) => self.put_field(field, suite, out),
             Act::ZoomInset(inset, steps) => {
                 let last = super::state::RANGES_NM.len() as i32 - 1;
@@ -94,7 +100,7 @@ impl DisplayUnit {
     }
 
     /// Uses a waypoint for what it was looked up for.
-    fn take(&mut self, what: PointFor, point: NavPoint, out: &mut Vec<Command>) {
+    fn take(&mut self, what: PointFor, point: NavPoint, suite: &Suite, out: &mut Vec<Command>) {
         let state = &mut self.state;
         match what {
             PointFor::Direct => {
@@ -108,6 +114,10 @@ impl DisplayUnit {
                 out.push(Command::Plan(PlanCommand::Insert(index, Box::new(point))));
             }
             PointFor::Tune(id) => state.open_airport(id, &point),
+            PointFor::Proximity | PointFor::Location => {
+                out.extend(super::page::picked(what, point, suite));
+                state.picked(what);
+            }
             PointFor::Look => {
                 state.looked_up = Some(point);
                 state.map.act(MapAct::Recentre);

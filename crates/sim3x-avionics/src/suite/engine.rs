@@ -11,7 +11,7 @@ use crate::refusal::Refusal;
 use crate::sensed::EngineSensors;
 
 /// Speed above which the engine is running, revolutions per minute.
-const RUNNING_RPM: f64 = 400.0;
+pub(super) const RUNNING_RPM: f64 = 400.0;
 /// Oil pressure that closes the switch of the hour meter, pounds per square inch.
 const HOUR_METER_PSI: f64 = 20.0;
 /// Fuel flow below which it says nothing about how long the fuel lasts, gallons per hour.

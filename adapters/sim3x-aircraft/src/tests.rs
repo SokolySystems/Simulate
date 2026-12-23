@@ -17,13 +17,14 @@ use sim3x_avionics::earth::{FEET_PER_METRE, LatLon, wrap_180};
 use sim3x_avionics::sensed::Yoke;
 use sim3x_avionics::suite::afcs::{AfcsKey, ServoCommands};
 
-use crate::{AttitudeServos, Installation, Readings};
+use crate::{AttitudeServos, Installation, Readings, StandbyReadings};
 
 mod data_link;
 mod modes;
 mod protection;
 mod receiver;
 mod sensing;
+mod standby;
 
 /// Cycles of the flight controller between two steps of the avionics.
 const CYCLES: u64 = 5;
@@ -31,8 +32,18 @@ const STEP_S: f64 = CYCLES as f64 / C172_RATE_HZ as f64;
 const START_UNIX_S: f64 = 1_783_000_000.0;
 const START_FT: f64 = 3_000.0;
 const CRUISE_M_S: f64 = 55.0;
-/// How long the avionics have been on when a flight begins, seconds.
-const ON_FOR_S: f64 = 60.0;
+/// Seconds the power has been on when a flight begins: long enough to have aligned.
+const WARM_S: f64 = 60.0;
+
+/// Units that have failed.
+#[derive(Debug, Clone, Copy, Default)]
+struct Broken {
+    reference: bool,
+    satellites: bool,
+    static_port: bool,
+    /// What the pitot tube loses of the airspeed, metres per second.
+    pitot_m_s: f64,
+}
 
 /// The aeroplane, its flight deck and its pilot.
 struct Flown {
@@ -45,6 +56,7 @@ struct Flown {
     hands: ControlInputs,
     asked: ServoCommands,
     air: Option<AirDataSample>,
+    broken: Broken,
     elapsed_s: f64,
 }
 
@@ -74,13 +86,14 @@ impl Flown {
         let hands = board.airframe().trim();
         let mut flown = Self {
             board,
-            deck: Installation::new(Suite::new(c172s("N12345")), ON_FOR_S),
+            deck: Installation::new(Suite::new(c172s("N12345")), WARM_S),
             servos: AttitudeServos::default(),
             yoke: Yoke::default(),
             world: World::default(),
             hands,
             asked: ServoCommands::default(),
             air: None,
+            broken: Broken::default(),
             elapsed_s: 0.0,
         };
         flown.fly(10.0);
@@ -107,16 +120,26 @@ impl Flown {
         self.elapsed_s += STEP_S;
         let avionics = self.board.avionics();
         let airframe = self.board.airframe().fdm().articulation();
+        let broken = self.broken;
+        let indicated_m_s = self
+            .air
+            .and_then(|air| air.differential_pressure_pa)
+            .map(indicated_airspeed_m_s);
+        let static_pa = self.air.map(|air| air.static_pressure_pa);
         let readings = Readings {
             utc_s: START_UNIX_S + self.elapsed_s,
             solution: avionics.estimate,
-            fix: true,
+            reference: !broken.reference,
+            fix: !broken.satellites,
             specific_force_m_s2: avionics.specific_force_body_m_s2,
-            indicated_m_s: self
-                .air
-                .and_then(|air| air.differential_pressure_pa)
-                .map(indicated_airspeed_m_s),
-            static_pa: self.air.map(|air| air.static_pressure_pa),
+            indicated_m_s: indicated_m_s.map(|m_s| m_s - broken.pitot_m_s),
+            static_pa: static_pa.filter(|_| !broken.static_port),
+            standby: Some(StandbyReadings {
+                motion: self.board.true_state(),
+                specific_force_m_s2: avionics.specific_force_body_m_s2,
+                indicated_m_s,
+                static_pa,
+            }),
             outside_air_k: self.air.map(|air| air.static_temperature_k),
             airframe: &airframe,
             antenna: self.position(),

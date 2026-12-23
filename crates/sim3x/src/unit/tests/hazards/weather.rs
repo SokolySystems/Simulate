@@ -310,7 +310,6 @@ fn all_changed() -> MapSetup {
         fuel_reserve_min: made.fuel_reserve_min + 5,
         glide_ring: !made.glide_ring,
         altitude_arc: !made.altitude_arc,
-        track_vector_s: None,
         track_log: !made.track_log,
         best_airport_line: !made.best_airport_line,
         layers: MapLayers {

@@ -110,9 +110,7 @@ fn every_tab_sets_what_it_names() {
             map.detail == DetailLevel::Least
         }),
         (1, "Map Type", "IFR", |map| map.map_type == MapType::Ifr),
-        (2, "Track Vector", "5 Minutes", |map| {
-            map.track_vector_s == Some(300)
-        }),
+        (2, "Track Log", "Hide", |map| !map.track_log),
         (3, "Small Airports", "20 NM", |map| {
             map.airports.small == Shown::UpTo(20)
         }),

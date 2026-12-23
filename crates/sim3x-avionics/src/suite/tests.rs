@@ -1,6 +1,10 @@
 mod engine;
+mod health;
 mod instruments;
+mod load;
+mod messages;
 mod outcomes;
+mod proximity;
 mod validity;
 
 use super::Suite;
@@ -9,7 +13,6 @@ use super::fms::PlanCommand;
 use super::hazards::{HazardKind, Threat};
 use super::load::Balance;
 use super::status::Reversion;
-use super::timers::TimerCommand;
 use crate::aircraft::{BandKind, c172s};
 use crate::command::{AlertCommand, Command, NavCommand, RadioCommand, Select, TunerId};
 use crate::demo::{FIELD, Flier, STEP_S, VOR_KHZ, point};
@@ -64,7 +67,11 @@ fn the_standby_stands_in_and_is_compared() {
         ias_kt,
         ..AirData::default()
     };
-    let level = Attitude::default();
+    // The magnetometer and air data keep the attitude without satellites.
+    let level = Attitude {
+        heading_deg: Some(90.0),
+        ..Attitude::default()
+    };
     let banked = Attitude {
         roll_deg: 12.0,
         ..level
@@ -260,32 +267,9 @@ fn gauges_and_the_envelope_judge() {
     assert!(!aircraft.mass.allows(at(2_560.0, 44.0)));
     assert!(!aircraft.mass.allows(at(2_400.0, 36.0)));
     let suite = Suite::new(aircraft);
-    let loading = suite.load.balance(&suite.aircraft, 40.0);
-    assert!((loading.now.weight_lb - 2_101.0).abs() < 0.1);
-    assert!(suite.aircraft.mass.allows(loading.now));
-}
-
-#[test]
-fn a_flight_is_logged() {
-    let mut flier = Flier::at(270.0, 5.0, 90.0);
-    flier.fly(120.0);
-    assert!(flier.suite.timers.flying);
-    assert!(flier.suite.timers.track.len() > 20);
-    let mut sensed = flier.suite.sensed.clone();
-    sensed.on_ground = true;
-    sensed.gps = sensed.gps.map(|fix| crate::sensed::GpsFix {
-        ground_speed_kt: 5.0,
-        at: FIELD,
-        ..fix
-    });
-    for _ in 0..30 {
-        flier.suite.step(sensed.clone(), 1.0, &flier.world);
-    }
-    let flight = &flier.suite.timers.flights[0];
-    assert_eq!((flight.from.as_str(), flight.to.as_str()), ("KTST", "KTST"));
-    assert!((flight.lasted_s - 121.0).abs() < 3.0, "{}", flight.lasted_s);
-    flier.send(Command::Timer(TimerCommand::DeleteFlight(0)));
-    assert!(flier.suite.timers.flights.is_empty());
+    let balance = suite.load.balance(&suite.aircraft, 40.0);
+    assert!((balance.weight_lb - 2_101.0).abs() < 0.1);
+    assert!(suite.aircraft.mass.allows(balance));
 }
 
 #[test]

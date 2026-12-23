@@ -13,6 +13,7 @@ use super::state::State;
 
 mod ahead;
 mod around;
+mod landmark;
 mod relief;
 
 pub(crate) use ahead::Ahead;
@@ -45,6 +46,9 @@ pub(crate) struct Cache {
     /// What stands on the ground ahead.
     pub(crate) ahead: Ahead,
     nearest_of: Option<(Nearest, f64)>,
+    /// What the information page gives the present position from.
+    pub(crate) landmark: Option<NavPoint>,
+    landmark_of: Option<(Option<PointKind>, f64)>,
     /// The list of the page of what is nearest.
     pub(crate) nearest: Vec<NavPoint>,
     /// The airspaces near, for their page.
@@ -90,6 +94,9 @@ impl Cache {
             }
             if let Page::Nearest(nearest) = state.page {
                 self.refresh_nearest(nearest, here, db, now_s);
+            }
+            if state.page == Page::Info {
+                self.refresh_landmark(state.landmark, here, (suite, db), now_s);
             }
         }
         if let Some(sight) = state.sight(suite) {

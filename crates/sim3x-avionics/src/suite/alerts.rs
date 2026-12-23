@@ -7,10 +7,15 @@ use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 
+use super::messages::Cause;
+
 /// Sounds kept for a display that missed them.
 const SOUNDS_KEPT: usize = 16;
 /// Messages kept.
 const MESSAGES_KEPT: usize = 60;
+/// A message about something that is over goes this long after the pilot has read it,
+/// seconds.
+const READ_S: f64 = 60.0;
 /// Seconds the selected altitude flashes.
 const FLASH_S: f64 = 5.0;
 /// The first alert comes this far from the selected altitude, feet.
@@ -55,6 +60,11 @@ pub struct Message {
     pub at_s: f64,
     /// The pilot has seen it.
     pub seen: bool,
+    /// What it is about, while a cause that lasts holds it.
+    about: Option<String>,
+    urgency: u8,
+    /// Seconds since the pilot has read it.
+    read_s: f64,
 }
 
 /// A sound for the headset.
@@ -236,16 +246,53 @@ impl Alerts {
         if repeated {
             return;
         }
-        self.messages.insert(
-            0,
-            Message {
-                text,
-                at_s,
-                seen: false,
-            },
-        );
+        self.put(Message {
+            text,
+            at_s,
+            seen: false,
+            about: None,
+            urgency: 0,
+            read_s: 0.0,
+        });
+    }
+
+    fn put(&mut self, message: Message) {
+        self.messages.insert(0, message);
         self.messages.truncate(MESSAGES_KEPT);
         self.play(Sound::Chime);
+    }
+
+    /// Holds the messages whose causes are in `causes`, and takes away those whose cause has
+    /// ended or that were read `dt_s` too long ago.
+    pub(super) fn hold_messages(&mut self, causes: &[Cause], at_s: f64, dt_s: f64) {
+        self.messages.retain_mut(|message| {
+            let Some(about) = &message.about else {
+                message.read_s += if message.seen { dt_s } else { 0.0 };
+                return message.read_s < READ_S;
+            };
+            let cause = causes.iter().find(|cause| cause.about == *about);
+            // One that has become more urgent comes again, as a new message.
+            let Some(cause) = cause.filter(|cause| cause.urgency <= message.urgency) else {
+                return false;
+            };
+            message.text.clone_from(&cause.text);
+            message.urgency = cause.urgency;
+            true
+        });
+        for cause in causes {
+            let mut held = self.messages.iter().filter_map(|m| m.about.as_ref());
+            if held.any(|about| *about == cause.about) {
+                continue;
+            }
+            self.put(Message {
+                text: cause.text.clone(),
+                at_s,
+                seen: false,
+                about: Some(cause.about.clone()),
+                urgency: cause.urgency,
+                read_s: 0.0,
+            });
+        }
     }
 
     /// The pilot has looked at the messages.
@@ -264,8 +311,15 @@ impl Alerts {
 
     /// Holds the crew alerts whose causes are in `causes`.
     pub(super) fn hold(&mut self, causes: &[(&str, AlertLevel)]) {
-        self.crew
-            .retain(|alert| causes.iter().any(|(text, _)| *text == alert.text));
+        // An alert that has become more urgent comes again, to be acknowledged again.
+        self.crew.retain_mut(|alert| {
+            let cause = causes.iter().find(|(text, _)| *text == alert.text);
+            let Some((_, level)) = cause.filter(|(_, level)| *level <= alert.level) else {
+                return false;
+            };
+            alert.level = *level;
+            true
+        });
         let mut warned = false;
         for (text, level) in causes {
             if self.crew.iter().any(|alert| alert.text == *text) {

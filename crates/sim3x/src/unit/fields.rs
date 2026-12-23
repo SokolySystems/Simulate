@@ -1,11 +1,14 @@
 //! The values of the data fields.
 
 use sim3x_avionics::Suite;
+use sim3x_avionics::calendar::Date;
 use sim3x_avionics::earth::wrap_360;
+use sim3x_avionics::sensed::Metar;
 use sim3x_avionics::suite::fms::GpsGuidance;
 use sim3x_avionics::suite::settings::{
     DataField, FlightField, FuelField, PlaceField, PlanField, TimeFormat,
 };
+use sim3x_avionics::sun::rise_and_set;
 
 use super::style::{compass, distance};
 
@@ -62,8 +65,9 @@ pub(crate) fn offset_s(suite: &Suite) -> f64 {
     if let Some(minutes) = suite.settings.time.offset_min {
         return f64::from(minutes) * 60.0;
     }
-    // A time zone is fifteen degrees of longitude.
-    let lon = suite.sensed.gps.map_or(0.0, |fix| fix.at.lon_deg);
+    // A time zone is fifteen degrees of longitude. The clock does not jump when the
+    // position is lost.
+    let lon = suite.receiver.last_at.map_or(0.0, |at| at.lon_deg);
     (lon / 15.0).round() * 3_600.0
 }
 
@@ -90,6 +94,23 @@ pub(crate) fn time_of_day(suite: &Suite, utc_s: f64) -> Clock {
         label: if local { "LCL" } else { "UTC" },
         text,
     }
+}
+
+/// The day at `unix_s`, as `07-MAR-19`.
+pub(crate) fn dated(unix_s: f64) -> String {
+    const MONTHS: [&str; 12] = [
+        "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+    ];
+    let Date { year, month, day } = Date::of(unix_s);
+    let named = usize::from(month).checked_sub(1);
+    let month = named.and_then(|index| MONTHS.get(index)).unwrap_or(&"");
+    format!("{day:02}-{month}-{:02}", year.rem_euclid(100))
+}
+
+/// The day at `utc_s` by the pilot's clock.
+pub(crate) fn day(suite: &Suite, utc_s: f64) -> String {
+    let universal = suite.settings.time.format == TimeFormat::Utc;
+    dated(utc_s + if universal { 0.0 } else { offset_s(suite) })
 }
 
 /// The present time.
@@ -231,6 +252,9 @@ fn flight(suite: &Suite, field: FlightField) -> Shown {
             temperature(suite, ram)
         }
         FlightField::Track => direction(suite.flight.track_deg),
+        FlightField::VerticalSpeed => known(fix.map(|f| f.vertical_fpm), "FPM", |fpm| {
+            whole((fpm / 10.0).round() * 10.0 + 0.0)
+        }),
     }
 }
 
@@ -271,18 +295,37 @@ fn fuel(suite: &Suite, field: FuelField) -> Shown {
     }
 }
 
-/// The nearest station whose report has an altimeter setting.
-fn reported(suite: &Suite) -> Option<&sim3x_avionics::sensed::Metar> {
+/// The nearest station whose report gives a value.
+fn reported(suite: &Suite, given: impl Fn(&Metar) -> bool) -> Option<&Metar> {
     let here = suite.sensed.gps?.at;
     let weather = suite.sensed.weather.as_ref()?;
-    weather
-        .metars
-        .iter()
-        .filter(|metar| metar.altimeter_inhg.is_some())
-        .min_by(|a, b| {
-            let reach = |m: &sim3x_avionics::sensed::Metar| m.at.distance_nm(here);
-            reach(a).total_cmp(&reach(b))
-        })
+    let given = weather.metars.iter().filter(|metar| given(metar));
+    given.min_by(|a, b| {
+        let reach = |metar: &Metar| metar.at.distance_nm(here);
+        reach(a).total_cmp(&reach(b))
+    })
+}
+
+/// A value of the nearest report that has it.
+fn reported_value(suite: &Suite, value: fn(&Metar) -> Option<f64>) -> Option<f64> {
+    reported(suite, |metar| value(metar).is_some()).and_then(value)
+}
+
+/// Relative humidity from the temperature and the dew point, percent.
+fn humidity(metar: &Metar) -> Option<f64> {
+    // Magnus's formula for the pressure of water vapour over water.
+    let vapour = |celsius: f64| (17.625 * celsius / (243.04 + celsius)).exp();
+    let (air, dew) = metar.temperature_c.zip(metar.dewpoint_c)?;
+    Some((vapour(dew) / vapour(air) * 100.0).min(100.0))
+}
+
+/// When the sun rises or sets here today, by the pilot's clock.
+fn sun(suite: &Suite, choose: fn([f64; 2]) -> f64) -> Shown {
+    let here = suite.sensed.gps.map(|fix| fix.at);
+    let times = here
+        .zip(suite.sensed.utc_s)
+        .and_then(|(at, now)| rise_and_set(at, now));
+    known(times.map(choose), "", |at| time_of_day(suite, at).text)
 }
 
 fn place(suite: &Suite, field: PlaceField) -> Shown {
@@ -297,11 +340,11 @@ fn place(suite: &Suite, field: PlaceField) -> Shown {
         }),
         PlaceField::SafeAltitude => known(suite.safe.around_ft, "FT", whole),
         PlaceField::ReportedAltimeter => {
-            let inhg = reported(suite).and_then(|metar| metar.altimeter_inhg);
+            let inhg = reported_value(suite, |metar| metar.altimeter_inhg);
             known(inhg, "IN", |inhg| format!("{inhg:.2}"))
         }
         PlaceField::ReportedWind => {
-            let wind = reported(suite).map(|metar| {
+            let wind = reported(suite, |_| true).map(|metar| {
                 let from = metar
                     .wind_deg
                     .map_or_else(|| "VRB".to_owned(), |deg| format!("{deg:03.0}°"));
@@ -312,6 +355,15 @@ fn place(suite: &Suite, field: PlaceField) -> Shown {
                 unit: "KT",
             }
         }
+        PlaceField::ReportedDewPoint => {
+            temperature(suite, reported_value(suite, |metar| metar.dewpoint_c))
+        }
+        PlaceField::ReportedHumidity => known(reported_value(suite, humidity), "%", whole),
+        PlaceField::ReportedTemperature => {
+            temperature(suite, reported_value(suite, |metar| metar.temperature_c))
+        }
+        PlaceField::Sunrise => sun(suite, |[rise, _]| rise),
+        PlaceField::Sunset => sun(suite, |[_, set]| set),
         PlaceField::Accuracy => known(suite.sensed.gps.map(|fix| fix.accuracy_ft), "FT", whole),
     }
 }

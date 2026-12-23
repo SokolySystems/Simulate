@@ -265,6 +265,10 @@ impl<'c, 'b, A> Ui<'c, 'b, A> {
         self.clip(window, |ui| {
             for index in (first..count).take(shown) {
                 let y = window.y + index as f32 * look.row - scroll;
+                // Nothing can be pressed of a row that is wholly out of sight.
+                if y >= window.bottom() {
+                    break;
+                }
                 draw(ui, index, Rect::new(window.x, y, window.w - bar, look.row));
             }
         });

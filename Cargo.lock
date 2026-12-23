@@ -7453,6 +7453,7 @@ dependencies = [
  "sim-render",
  "sim3x",
  "sim3x-avionics",
+ "tempfile",
  "thiserror 2.0.21",
  "tracing",
  "web-time",

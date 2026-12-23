@@ -22,12 +22,12 @@ mod vnav;
 
 pub(crate) use databases::draw as databases;
 pub(crate) use find::row as find_row;
-pub(crate) use menus::procedures_airport;
+pub(crate) use menus::{has_menu, procedures_airport};
 pub(crate) use options::chooser;
 pub(crate) use plan::limit;
 pub(crate) use radios::{choose_radio, frequency, group};
 pub(crate) use setup::position_menu;
-pub(crate) use tools::mark_here;
+pub(crate) use tools::{draw_flight_map, flight_look, mark_here, new_user_point};
 
 use sim_glass::{ButtonLook, Rect, Theme, Ui, pt};
 
@@ -35,6 +35,7 @@ use sim3x_avionics::Suite;
 
 use super::View;
 use super::act::{Act, Choices, ListId, Popup, Setup, Tool};
+use super::eis;
 use super::forms::{self, GAP, Tile};
 use super::painter::SCREEN;
 use super::screen;
@@ -44,6 +45,16 @@ use super::style::{bold, plain};
 pub(crate) fn area(suite: &Suite) -> Rect {
     let page = screen::panes(suite, true).page;
     page.unwrap_or(SCREEN)
+}
+
+/// Where `popup` stands. The graph and the stations of weight and balance lie side by side
+/// over the whole of the flight instruments.
+fn place(view: &View<'_>, popup: &Popup) -> Rect {
+    let half = area(view.suite);
+    if view.state.split || *popup != Popup::Tool(Tool::WeightBalance) {
+        return half;
+    }
+    Rect::new(eis::WIDTH, half.y, SCREEN.w - eis::WIDTH, half.h)
 }
 
 /// Size of a window, pixels, no larger than its area.
@@ -66,13 +77,16 @@ fn size(popup: &Popup) -> [f32; 2] {
         }
         Popup::Tool(Tool::Databases) => [548.0, 560.0],
         Popup::Tool(Tool::FlowCalibration) => [440.0, 240.0],
+        Popup::Tool(Tool::WeightBalance) => [SCREEN.w, 660.0],
+        Popup::Tool(Tool::SaveTrack(_) | Tool::SavedTrack(_) | Tool::Marked) => [460.0, 330.0],
+        Popup::WindowMenu => [420.0, 480.0],
         _ => [548.0, 660.0],
     }
 }
 
 /// Draws `popup`.
 pub(crate) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, popup: &Popup) {
-    let area = area(view.suite);
+    let area = place(view, popup);
     let [w, h] = size(popup);
     let window = Rect::centred(area.centre(), w.min(area.w - 8.0), h.min(area.h - 8.0));
     // Nothing beneath the window is reached past its edge.
@@ -86,10 +100,11 @@ pub(crate) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, popup: &Popup) {
         Popup::Confirm { question, act } => confirm(ui, window, question, act),
         Popup::PfdOptions => options::pfd(ui, view, window),
         Popup::Timer => options::timer(ui, view, window),
-        Popup::Messages => options::messages(ui, view, window),
+        Popup::Messages => tools::messages(ui, view, window),
         Popup::BarField(_) | Popup::InfoField(_) => options::fields(ui, view, window),
         Popup::MainMenu => menus::main(ui, view, window),
         Popup::PageMenu => menus::page(ui, view, window),
+        Popup::WindowMenu => menus::of_window(ui, view, window),
         Popup::SelectPage => menus::select_page(ui, view, window),
         Popup::SetupMenu => menus::setup(ui, window),
         Popup::ModeController => modes::draw(ui, view, window),

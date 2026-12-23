@@ -11,11 +11,11 @@ use sim3x_avionics::earth::{LatLon, wrap_180};
 use sim3x_avionics::navdata::{NavPoint, PointKind};
 use sim3x_avionics::suite::settings::{DisplaySetup, Inset, Side, StartupPage};
 
-use super::act::{ListId, Nearest, Page, Popup, Tabs};
+use super::act::{ListId, Nearest, Page, PointFor, Popup, Tabs};
 use super::level::VolumeWatch;
 
 pub(crate) use hazards::{HazardLook, look_ahead_s};
-pub(crate) use look::{MapLook, RANGES_NM, nearest_range};
+pub(crate) use look::{BARS, MapLook, RANGES_NM, nearest_range};
 
 /// What half the width of a small map spans at first, by its place in the list of ranges:
 /// 8 nautical miles.
@@ -97,6 +97,10 @@ pub(crate) struct State {
     pub(crate) g_away: bool,
     /// When the present traffic alert began, seconds.
     pub(crate) traffic_since_s: Option<f64>,
+    /// What the pilot is looking for a waypoint on the map for.
+    pub(crate) picking: Option<PointFor>,
+    /// The kind of landmark the present position is given from.
+    pub(crate) landmark: Option<PointKind>,
 }
 
 impl State {
@@ -124,6 +128,8 @@ impl State {
             heading: None,
             g_away: false,
             traffic_since_s: None,
+            picking: None,
+            landmark: None,
         }
     }
 
@@ -163,6 +169,9 @@ impl State {
 
     /// What the maps on the screen look at.
     pub(crate) fn sight(&self, suite: &Suite) -> Option<Sight> {
+        if let Some(look) = super::popup::flight_look(self, suite) {
+            return Some(look);
+        }
         let here = suite.sensed.gps.map(|fix| fix.at);
         if !self.split {
             let insets = suite.settings.pfd.insets.iter().zip(self.inset_range);
@@ -262,6 +271,7 @@ impl State {
         }
         self.page = screen.page;
         self.split = screen.split;
+        self.picking = None;
         self.popups.clear();
         self.scrolls.remove(&ListId::Page);
         self.focus = None;

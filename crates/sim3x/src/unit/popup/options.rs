@@ -3,7 +3,7 @@
 
 use sim_glass::{ButtonLook, Rect, Theme, Ui, pt};
 
-use sim3x_avionics::command::{AlertCommand, Command, NavCommand, Setting};
+use sim3x_avionics::command::{Command, NavCommand, Setting};
 use sim3x_avionics::suite::nav::{BearingSource, NavSource};
 use sim3x_avionics::suite::settings::{DataField, Inset, PfdSetup};
 use sim3x_avionics::suite::timers::TimerCommand;
@@ -11,7 +11,7 @@ use sim3x_avionics::suite::timers::TimerCommand;
 use super::super::View;
 use super::super::act::{Act, Choices, Entry, ListId, Popup, Setup};
 use super::super::fields;
-use super::super::forms::{self, Row, Tile};
+use super::super::forms::{self, Row};
 use super::super::style::{bold, duration, plain};
 
 /// A choice among the values of a setting of the flight display.
@@ -142,47 +142,6 @@ pub(super) fn timer(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
     ui.setting(run.inset(3.0), name, &time, look, act);
     let act = Act::Send(Command::Timer(TimerCommand::Reset));
     ui.button(reset.inset(3.0), "Reset", look, act);
-}
-
-/// The messages, latest first.
-pub(super) fn messages(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
-    let inside = ui.window(window, "Messages", Some(Act::Nothing));
-    let messages = &view.suite.alerts.messages;
-    let clear = Act::Send(Command::Alert(AlertCommand::ClearMessages));
-    let tiles = vec![Tile::new("Clear All", clear).enabled(!messages.is_empty())];
-    let body = super::footer(ui, inside, tiles);
-    if messages.is_empty() {
-        forms::nothing(ui, body, "No Messages");
-        return;
-    }
-    let place = (ListId::Popup, body, 40.0);
-    let count = messages.len();
-    forms::list(ui, view.state, place, count, |ui, index, cell| {
-        let Some(message) = messages.iter().rev().nth(index) else {
-            return;
-        };
-        let ago = duration((view.suite.sensed.uptime_s - message.at_s).max(0.0));
-        let y = cell.centre().y;
-        let colour = if message.seen {
-            Theme::WHITE
-        } else {
-            Theme::YELLOW
-        };
-        ui.canvas.text_within(
-            pt(cell.x + 6.0, y),
-            bold(12.0, colour).left(),
-            cell.w - 90.0,
-            &message.text,
-        );
-        ui.canvas.text(
-            pt(cell.right() - 6.0, y),
-            plain(11.0, Theme::LABEL).right(),
-            &format!("-{ago}"),
-        );
-        let line = cell.bottom() - 1.0;
-        ui.canvas
-            .line(pt(cell.x, line), pt(cell.right(), line), 1.0, Theme::RULE);
-    });
 }
 
 /// Every data field with its present value, to put one in the place that was pressed.

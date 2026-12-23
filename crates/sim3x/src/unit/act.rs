@@ -6,9 +6,10 @@ mod radio;
 use sim_glass::Rect;
 
 use sim3x_avionics::Command;
+use sim3x_avionics::calendar::Date;
 use sim3x_avionics::command::TunerId;
 use sim3x_avionics::earth::LatLon;
-use sim3x_avionics::navdata::{NavPoint, ProcedureKind};
+use sim3x_avionics::navdata::{NavPoint, PointKind, ProcedureKind};
 use sim3x_avionics::suite::radios::Band;
 use sim3x_avionics::suite::settings::DataField;
 
@@ -87,6 +88,26 @@ pub(crate) enum Tool {
     /// The crew alerts, more than fit beside the compass.
     CrewAlerts,
     FlowCalibration,
+    /// The path of a flight, by its line in the log, seen from this many steps nearer.
+    FlightMap(usize, i32),
+    /// What of the track to save.
+    SaveTrack(SavePart),
+    /// A saved track.
+    SavedTrack(usize),
+    /// The waypoint that has just been marked.
+    Marked,
+}
+
+/// Which part of the flown track is to be saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum SavePart {
+    Entire,
+    PastDay,
+    PastWeek,
+    /// A flight, by its line in the log.
+    Flight(usize),
+    /// From one day through another.
+    Dates([Date; 2]),
 }
 
 /// What a number typed on a keypad is for.
@@ -96,7 +117,11 @@ pub(crate) enum NumberFor {
     FuelUsed,
     ActualFuel,
     Station(usize),
-    Burn,
+    /// The fuel to plan the load with.
+    LoadedFuel,
+    ProximityRadius(usize),
+    TrackEvery,
+    VectorLength,
     LimitAt(usize),
     VnavAltitude,
     VnavRate,
@@ -121,6 +146,10 @@ pub(crate) enum PointFor {
     Look,
     /// Tuning a radio to one of its frequencies.
     Tune(TunerId),
+    /// Putting a proximity circle around it.
+    Proximity,
+    /// Telling the satellite receiver that the aircraft is there.
+    Location,
 }
 
 /// What a text typed on a keypad is for.
@@ -131,6 +160,7 @@ pub(crate) enum TextFor {
     FrequencyName(usize),
     PlanName(usize),
     UserName(Box<str>),
+    TrackName(usize),
     SearchName,
     SearchCity,
     Airway(usize),
@@ -207,6 +237,7 @@ pub(crate) enum Tabs {
     Procedures,
     Plan,
     Sky(WeatherChoice),
+    UserPoints,
 }
 
 /// A list that scrolls.
@@ -266,6 +297,8 @@ pub(crate) enum Popup {
     PfdOptions,
     MainMenu,
     PageMenu,
+    /// The menu of the window beneath it.
+    WindowMenu,
     SelectPage,
     ModeController,
     Timer,
@@ -305,6 +338,16 @@ pub(crate) enum Popup {
     Pad(Pad),
 }
 
+impl Popup {
+    /// Asks `question` and does `act` when the answer is yes.
+    pub(crate) fn asking(question: impl Into<String>, act: Act) -> Self {
+        Self::Confirm {
+            question: question.into(),
+            act: Box::new(act),
+        }
+    }
+}
+
 /// What pressing something does.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Act {
@@ -342,6 +385,12 @@ pub(crate) enum Act {
     Tab(Tabs, usize),
     /// Takes a waypoint for what it was looked up for.
     Take(PointFor, Box<NavPoint>),
+    /// Looks for a waypoint on the map.
+    Pick(PointFor),
+    /// Stops looking for one.
+    PickNothing,
+    /// The kind of landmark the present position is given from; none is the best there is.
+    Landmark(Option<PointKind>),
     /// Puts a field in the bar or on the information page.
     Field(DataField),
     /// Changes the range of an inset map by steps.

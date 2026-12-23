@@ -2,7 +2,7 @@ use flightbag_core::waypoints::{FLAG_APT_HARD_SURFACE, FLAG_APT_HAS_FUEL, FLAG_A
 use flightbag_core::{CommFrequencyRecord, CommFrequencyRole, CommIndex};
 use sim3x_avionics::earth::LatLon;
 use sim3x_avionics::navdata::{
-    AirportMark, AirwayLevel, ApproachGuidance, FixRole, LandingPlace, NavDb, NavaidKind,
+    AirportMark, AirwayLevel, ApproachGuidance, Database, FixRole, LandingPlace, NavDb, NavaidKind,
     PointKind, Surface,
 };
 
@@ -96,6 +96,17 @@ fn parts() -> Parts {
 
 fn near(a: f64, b: f64, within: f64) -> bool {
     (a - b).abs() <= within
+}
+
+#[test]
+fn a_database_that_is_not_installed_is_missing() {
+    use Database::{Navigation, Obstacle, Terrain};
+    assert_eq!(
+        Sim3xNavDb::default().missing(),
+        [Navigation, Terrain, Obstacle]
+    );
+    let db = Sim3xNavDb::new(parts()).unwrap();
+    assert_eq!(db.missing(), [Terrain]);
 }
 
 #[test]

@@ -1,12 +1,13 @@
 //! A command is done whole or refused whole.
 
 use super::*;
-use crate::command::{CheckCommand, LoadCommand, VnavCommand};
+use crate::command::{CheckCommand, VnavCommand};
 use crate::demo::LOCALIZER_KHZ;
 use crate::refusal::Refusal;
 use crate::suite::afcs::{AfcsKey, Lateral};
 use crate::suite::engine::EngineCommand;
 use crate::suite::fms::FlightPlan;
+use crate::suite::load::LoadCommand;
 use crate::suite::vnav::VnavProfile;
 use alloc::boxed::Box;
 use alloc::string::String;

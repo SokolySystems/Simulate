@@ -5,17 +5,23 @@ use sim_atmosphere::AtmosphereField;
 use sim_core::{AirframeArticulation, VehicleState};
 use sim_geo::{Geodetic, LocalFrame, ecef_to_geodetic, egm96_undulation_m};
 use sim3x_avionics::Suite;
+use sim3x_avionics::calendar::Date;
 use sim3x_avionics::command::Command;
 use sim3x_avionics::earth::{FEET_PER_METRE, LatLon, METRES_PER_NM, wrap_360};
 use sim3x_avionics::navdata::NavDb;
 use sim3x_avionics::sensed::units::RadioUnits;
-use sim3x_avionics::sensed::{Ages, Attitude, GpsFix, Sensed, Servos, Traffic};
+use sim3x_avionics::sensed::{
+    Ages, Attitude, Fault, FaultKind, GpsFix, Sensed, Servos, Traffic, Unit,
+};
 use sim3x_avionics::suite::afcs::ServoCommands;
 use sim3x_avionics::suite::engine::EngineCommand;
 
 use crate::air_data::{AirDataComputer, Pressures, in_g, upward};
+use crate::alignment::{ALIGN_S, Alignment};
 use crate::data_link::{self, DataLink};
+use crate::marker::MarkerReceiver;
 use crate::radio::Receivers;
+use crate::standby::{StandbyInstrument, StandbyReadings};
 use crate::{daylight, engine, satellites};
 
 const SECONDS_PER_HOUR: f64 = 3_600.0;
@@ -24,6 +30,9 @@ const FIX_ACCURACY_FT: f64 = 6.0;
 /// Slower than this over the ground a track means nothing, knots.
 const LEAST_TRACK_KT: f64 = 1.0;
 
+/// The last year the databases' model of the Earth's magnetic field is made for.
+const FIELD_MODEL_UNTIL: i32 = 2029;
+
 /// What the aircraft's sensors give at one moment.
 #[derive(Clone)]
 pub struct Readings<'a> {
@@ -31,6 +40,8 @@ pub struct Readings<'a> {
     pub utc_s: f64,
     /// The navigation solution of the attitude reference and the satellite receiver.
     pub solution: Option<VehicleState>,
+    /// The attitude reference works.
+    pub reference: bool,
     /// The satellite receiver has a fix.
     pub fix: bool,
     /// Specific force at the accelerometers, body axes, metres per second squared.
@@ -39,6 +50,8 @@ pub struct Readings<'a> {
     pub indicated_m_s: Option<f64>,
     /// Pressure at the static port, pascals.
     pub static_pa: Option<f64>,
+    /// What the standby instrument measures; absent when it does not work.
+    pub standby: Option<StandbyReadings>,
     /// Temperature of the outside air, kelvin.
     pub outside_air_k: Option<f64>,
     /// The engine, the tanks, the surfaces and the wheels.
@@ -60,7 +73,10 @@ pub struct Installation {
     /// The avionics.
     pub suite: Suite,
     air: AirDataComputer,
+    alignment: Alignment,
+    standby: StandbyInstrument,
     receivers: Receivers,
+    markers: MarkerReceiver,
     data_link: DataLink,
     uptime_s: f64,
 }
@@ -72,7 +88,10 @@ impl Installation {
         Self {
             suite,
             air: AirDataComputer::default(),
+            alignment: Alignment::new(uptime_s),
+            standby: StandbyInstrument::default(),
             receivers: Receivers::default(),
+            markers: MarkerReceiver::default(),
             data_link: DataLink::default(),
             uptime_s,
         }
@@ -121,22 +140,27 @@ impl Installation {
         let weather = readings
             .ground_weather
             .map(|air| self.data_link.listen(place, readings.utc_s, air, db));
-        let (utc_s, air) = (readings.utc_s, readings.ground_weather);
+        let air = readings.ground_weather;
         let heard = readings.traffic;
         let receiver = data_link::receiver(heard.is_some(), readings.fix, air.is_some());
-        let traffic = heard.map(|heard| data_link::transponding(heard, utc_s, air));
-        let aligning = (self.uptime_s < ALIGN_S).then_some(self.uptime_s / ALIGN_S);
+        let traffic = heard.map(|heard| data_link::transponding(heard, readings.utc_s, air));
+        let reference = motion.filter(|_| readings.reference);
+        let measured = reference.map(|m| m.attitude(db));
+        let (attitude, aligning) = self.alignment.step(measured, dt_s);
+        let standby_level = self.uptime_s >= ALIGN_S;
+        let standby = readings
+            .standby
+            .map(|standby| self.standby.step(standby, standby_level, db, dt_s));
+        let utc_s = readings.fix.then_some(readings.utc_s);
         Sensed {
             uptime_s: self.uptime_s,
-            utc_s: readings.fix.then_some(readings.utc_s),
+            utc_s,
             air: self.air.step(pressures, stall_kt, dt_s),
-            attitude: motion
-                .filter(|_| aligning.is_none())
-                .map(|m| m.attitude(db)),
+            attitude,
             aligning,
-            standby: None,
+            standby,
             gps: motion.filter(|_| readings.fix).map(|m| m.fix()),
-            satellites: satellites::in_view(readings.antenna, readings.utc_s),
+            satellites: satellites::in_view(readings.antenna, readings.utc_s, readings.fix),
             engine: engine::sense(readings.airframe),
             nav: self.receivers.receive(&self.suite, readings.antenna),
             com_receiving: [false; 2],
@@ -146,24 +170,44 @@ impl Installation {
             traffic,
             weather,
             on_ground,
-            marker: None,
+            marker: self
+                .markers
+                .receive(readings.antenna, self.suite.radios.audio.marker_high),
             servos: readings.servos,
             light_bus: None,
             cockpit_lux: Some(daylight::on_the_panel_lux(readings.antenna, readings.utc_s)),
+            faults: faults(reference.is_none(), utc_s),
+            demonstration: false,
             // The host samples every unit for this very step.
             ages: Ages::default(),
         }
     }
 }
 
-/// Time from power-up until the attitude reference has aligned itself, seconds.
-const ALIGN_S: f64 = 30.0;
 /// Flap angle of the landing stall speed, degrees.
 const FULL_FLAPS_DEG: f64 = 30.0;
 
+/// What the units report about themselves.
+fn faults(reference_silent: bool, utc_s: Option<f64>) -> Vec<Fault> {
+    let mut faults = Vec::new();
+    if reference_silent {
+        faults.push(Fault {
+            unit: Unit::Adahrs,
+            kind: FaultKind::Hardware,
+        });
+    }
+    if utc_s.is_some_and(|utc| Date::of(utc).year > FIELD_MODEL_UNTIL) {
+        faults.push(Fault {
+            unit: Unit::Adahrs,
+            kind: FaultKind::FieldModelOutOfDate,
+        });
+    }
+    faults
+}
+
 /// The navigation solution in the terms the displays use.
 #[derive(Debug, Clone, Copy)]
-struct Motion {
+pub(crate) struct Motion {
     position: Geodetic,
     /// Velocity north, east and down, metres per second.
     velocity: DVec3,
@@ -175,7 +219,7 @@ struct Motion {
 }
 
 impl Motion {
-    fn of(state: &VehicleState, specific_force_m_s2: Option<DVec3>) -> Self {
+    pub(crate) fn of(state: &VehicleState, specific_force_m_s2: Option<DVec3>) -> Self {
         let position = ecef_to_geodetic(state.position_ecef);
         let frame = LocalFrame::at(&position);
         let axis = |body: DVec3| frame.ecef_to_ned_vector(state.attitude * body);
@@ -202,7 +246,12 @@ impl Motion {
         )
     }
 
-    fn attitude(&self, db: &dyn NavDb) -> Attitude {
+    /// Acceleration upward, gravity removed, metres per second squared.
+    pub(crate) const fn upward_m_s2(&self) -> Option<f64> {
+        self.upward_m_s2
+    }
+
+    pub(crate) fn attitude(&self, db: &dyn NavDb) -> Attitude {
         let (roll, pitch) = (self.angles.x, self.angles.y);
         let turn = (self.rates.y * roll.sin() + self.rates.z * roll.cos()) / pitch.cos().max(0.1);
         let force = self.force_g.unwrap_or(DVec3::new(0.0, 0.0, -1.0));
@@ -236,5 +285,27 @@ impl Motion {
             accuracy_ft: FIX_ACCURACY_FT,
             augmented: true,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_field_model_older_than_its_time_is_reported() {
+        let in_year = |year| {
+            let day = Date {
+                year,
+                month: 7,
+                day: 1,
+            };
+            let utc_s = Some(day.begins_s().unwrap());
+            let faults = faults(false, utc_s);
+            faults.first().map(|fault| fault.text())
+        };
+        assert_eq!(in_year(2029), None);
+        let told = in_year(2030);
+        assert_eq!(told.as_deref(), Some("AHRS IGRF data out of date"));
     }
 }

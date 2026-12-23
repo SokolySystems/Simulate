@@ -16,8 +16,13 @@ pub mod fms;
 pub mod glide;
 pub mod hazards;
 pub mod load;
+pub mod log_row;
+pub mod logs;
+pub mod messages;
 pub mod nav;
+pub mod proximity;
 pub mod radios;
+pub mod receiver;
 pub mod safe;
 pub mod selections;
 pub mod settings;
@@ -44,12 +49,16 @@ use fms::Fms;
 use glide::{Glide, Start};
 use hazards::{Hazards, Surroundings};
 use load::Load;
+use logs::Logs;
+use messages::Installed;
 use nav::{Airports, Nav};
+use proximity::Proximity;
 use radios::Radios;
+use receiver::Receiver;
 use safe::SafeAltitudes;
 use selections::Selections;
 use settings::Settings;
-pub use status::{Reversion, Status};
+pub use status::{AhrsInput, Reversion, Status};
 use tanks::TankTimer;
 use timers::{Motion, Timers};
 use vnav::{Vnav, VnavEvent};
@@ -88,10 +97,16 @@ pub struct Suite {
     pub alerts: Alerts,
     /// Terrain, obstacles and traffic.
     pub hazards: Hazards,
-    /// Timers and logs.
+    /// The timers.
     pub timers: Timers,
     /// The reminder to change tanks.
     pub tanks: TankTimer,
+    /// The logs of flights and tracks.
+    pub logs: Logs,
+    /// The waypoints the pilot is warned of coming near.
+    pub proximity: Proximity,
+    /// The display's own satellite receiver.
+    pub receiver: Receiver,
     /// What the pilot has set up.
     pub settings: Settings,
     /// The load.
@@ -107,6 +122,7 @@ pub struct Suite {
     /// The health of the sensors.
     pub status: Status,
     advisories: Advisories,
+    installed: Installed,
     since_around_s: f64,
 }
 
@@ -128,6 +144,9 @@ impl Suite {
             hazards: Hazards::default(),
             timers: Timers::default(),
             tanks: TankTimer::default(),
+            logs: Logs::default(),
+            proximity: Proximity::default(),
+            receiver: Receiver::default(),
             settings: Settings::default(),
             load: Load::new(&aircraft.mass),
             checked: aircraft
@@ -140,6 +159,7 @@ impl Suite {
             safe: SafeAltitudes::default(),
             status: Status::default(),
             advisories: Advisories::default(),
+            installed: Installed::default(),
             since_around_s: AROUND_EVERY_S,
             aircraft,
         }
@@ -154,6 +174,7 @@ impl Suite {
         };
         self.sensed = sensed;
         self.sensed.discard_invalid();
+        self.receiver.step(&self.sensed);
         self.status.stand_in(&mut self.sensed);
         self.look_around(dt_s, db);
         self.flight
@@ -174,6 +195,11 @@ impl Suite {
     /// What the database has about the place the aircraft is at.
     fn look_around(&mut self, dt_s: f64, db: &dyn NavDb) {
         self.since_around_s += dt_s;
+        let due = self.since_around_s >= AROUND_EVERY_S;
+        if due {
+            self.since_around_s = 0.0;
+            self.installed = Installed::look(&self.fms, db);
+        }
         let Some(fix) = self.sensed.gps else {
             self.flight.above_ground_ft = None;
             return;
@@ -181,10 +207,9 @@ impl Suite {
         self.flight.above_ground_ft = db
             .terrain_ft(fix.at)
             .map(|ground| (fix.altitude_ft - ground).max(0.0));
-        if self.since_around_s < AROUND_EVERY_S {
+        if !due {
             return;
         }
-        self.since_around_s = 0.0;
         self.flight.variation_deg = db.variation_deg(fix.at);
         self.nearest_airport = db.nearest(PointKind::Airport, fix.at, 1).into_iter().next();
         let start = Start {
@@ -204,15 +229,10 @@ impl Suite {
         self.fms.step(fix.as_ref(), variation);
         let speed = fix.map(|fix| fix.ground_speed_kt);
         let event = self.vnav.step(&self.fms, speed, self.flight.altitude_ft);
-        if let Some(event) = event.filter(|_| self.vnav.messages) {
-            let now = self.sensed.uptime_s;
-            match event {
-                VnavEvent::Approaching => {
-                    self.alerts.tell("Approaching VNAV Profile", now);
-                    self.alerts.play(Sound::VerticalTrack);
-                }
-                VnavEvent::NearTarget => self.alerts.tell("Approaching Target Altitude", now),
-            }
+        let event = event.filter(|_| self.vnav.messages);
+        self.advisories.follow_descent(&self.vnav, event);
+        if event == Some(VnavEvent::Approaching) {
+            self.alerts.play(Sound::VerticalTrack);
         }
         let airports = Airports {
             nearest: self.nearest_airport.as_ref(),
@@ -266,14 +286,25 @@ impl Suite {
             .gps
             .map(|fix| fix.ground_speed_kt)
             .or(self.sensed.air.map(|air| air.ias_kt));
+        let speed_kt = speed.unwrap_or(0.0);
         let motion = Motion {
-            at: self.sensed.gps.map(|fix| fix.at),
-            speed_kt: speed.unwrap_or(0.0),
+            speed_kt,
             on_ground: self.sensed.on_ground,
-            utc_s: self.sensed.utc_s,
-            airport: self.nearest_airport.as_ref().map(|a| a.ident.as_str()),
         };
         self.timers.step(motion, dt_s);
+        // Without a tachometer the flight itself tells that the engine runs.
+        let rpm = self.sensed.engine.rpm;
+        let progress = logs::Progress {
+            at: self.sensed.gps.map(|fix| fix.at),
+            speed_kt,
+            track_deg: self.sensed.gps.map_or(0.0, |fix| fix.track_deg),
+            utc_s: self.sensed.utc_s,
+            airport: self.nearest_airport.as_ref().map(|a| a.ident.as_str()),
+            engine_runs: rpm.map_or(self.timers.flying, |rpm| rpm > engine::RUNNING_RPM),
+            flying: self.timers.flying,
+        };
+        self.logs.step(&progress, &self.settings.track, dt_s);
+        self.proximity.follow(&self.fms.user_points);
     }
 
     fn watch(&mut self, dt_s: f64, db: &dyn NavDb) {
@@ -299,7 +330,6 @@ impl Suite {
             service: self.sensed.traffic_service(),
             airport: self.nearest_airport.as_ref(),
             destination: hazards::destination(&self.fms),
-            uptime_s: self.sensed.uptime_s,
         };
         self.hazards
             .step(&around, &self.settings, db, &mut self.alerts, dt_s);
@@ -322,5 +352,8 @@ impl Suite {
             self.afcs.protection.enabled,
         );
         self.alerts.hold(&causes);
+        let messages = self.message_causes();
+        self.alerts
+            .hold_messages(&messages, self.sensed.uptime_s, dt_s);
     }
 }

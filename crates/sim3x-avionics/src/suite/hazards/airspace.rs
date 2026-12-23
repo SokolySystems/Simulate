@@ -39,6 +39,16 @@ impl Nearness {
             Self::Inside => "Inside Airspace",
         }
     }
+
+    /// The pilot is told again when it grows.
+    pub(super) const fn urgency(self) -> u8 {
+        match self {
+            Self::Near => 0,
+            Self::Ahead => 1,
+            Self::NearAndAhead => 2,
+            Self::Inside => 3,
+        }
+    }
 }
 
 /// Position of an airspace's class among the alarm switches.

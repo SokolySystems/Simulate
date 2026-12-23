@@ -13,8 +13,8 @@ use flightbag_core::{AirportDatabase, CommIndex, SimWptIndex};
 use flightdeck_map::cifp::CifpDatabase;
 use sim3x_avionics::earth::{FEET_PER_METRE, LatLon};
 use sim3x_avionics::navdata::{
-    Airport, AirportMark, Airspace, AirwayLeg, AirwayLevel, Edition, NavDb, NavPoint, NavaidMark,
-    Obstacle, PointKind, ProcedureFix, ProcedureHead,
+    Airport, AirportMark, Airspace, AirwayLeg, AirwayLevel, Database, Edition, NavDb, NavPoint,
+    NavaidMark, Obstacle, PointKind, ProcedureFix, ProcedureHead,
 };
 use world_core::{DecimalYear, GeodeticPosition};
 
@@ -61,6 +61,7 @@ pub struct Sim3xNavDb {
     terrain: Option<Arc<dyn TerrainHeights>>,
     year: DecimalYear,
     editions: Vec<Edition>,
+    missing: Vec<Database>,
 }
 
 impl std::fmt::Debug for Sim3xNavDb {
@@ -156,8 +157,14 @@ impl Sim3xNavDb {
         let obstacles = parts
             .obstacles
             .and_then(|text| sound(Obstacles::read(&text), &mut problems))
-            .inspect(|read| editions.push(read.edition()))
-            .unwrap_or_default();
+            .inspect(|read| editions.push(read.edition()));
+
+        let installed = [
+            (Database::Navigation, pack.is_some()),
+            (Database::Terrain, parts.terrain.is_some()),
+            (Database::Obstacle, obstacles.is_some()),
+        ];
+        let absent = installed.into_iter().filter(|(_, there)| !there);
 
         let date = parts
             .date_unix_s
@@ -174,10 +181,11 @@ impl Sim3xNavDb {
             procedures,
             airways,
             airspaces,
-            obstacles,
+            obstacles: obstacles.unwrap_or_default(),
             terrain: parts.terrain,
             year: DecimalYear(year),
             editions,
+            missing: absent.map(|(database, _)| database).collect(),
             airports: parts.airports,
         };
         (db, problems)
@@ -267,6 +275,10 @@ fn read_procedures(bytes: Vec<u8>) -> Result<(CifpDatabase, Airways), NavDataErr
 impl NavDb for Sim3xNavDb {
     fn editions(&self) -> Vec<Edition> {
         self.editions.clone()
+    }
+
+    fn missing(&self) -> Vec<Database> {
+        self.missing.clone()
     }
 
     fn airport(&self, ident: &str) -> Option<Airport> {

@@ -289,10 +289,37 @@ impl Edition {
     }
 }
 
+/// One of the databases a display flies with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Database {
+    /// Airports, navaids, airspaces and procedures.
+    Navigation,
+    /// Heights of the ground.
+    Terrain,
+    /// Obstacles.
+    Obstacle,
+}
+
+impl Database {
+    /// What it is called in a message.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Navigation => "navigation",
+            Self::Terrain => "terrain",
+            Self::Obstacle => "obstacle",
+        }
+    }
+}
+
 /// A navigation database.
 pub trait NavDb {
     /// The database's editions, one row per kind of data.
     fn editions(&self) -> Vec<Edition>;
+    /// The databases that are not installed; none by default.
+    fn missing(&self) -> Vec<Database> {
+        Vec::new()
+    }
     /// The airport `ident`.
     fn airport(&self, ident: &str) -> Option<Airport>;
     /// The points called exactly `ident`, nearest to `near` first.
@@ -360,6 +387,10 @@ pub struct EmptyNavDb;
 impl NavDb for EmptyNavDb {
     fn editions(&self) -> Vec<Edition> {
         Vec::new()
+    }
+    fn missing(&self) -> Vec<Database> {
+        use Database::{Navigation, Obstacle, Terrain};
+        [Navigation, Terrain, Obstacle].to_vec()
     }
     fn airport(&self, _ident: &str) -> Option<Airport> {
         None

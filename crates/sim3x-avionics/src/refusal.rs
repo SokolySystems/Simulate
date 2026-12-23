@@ -55,6 +55,40 @@ pub enum Refusal {
     NothingMeasured,
     /// There is no such item.
     NoSuchItem,
+    /// The logs or the proximity waypoints cannot take it.
+    Log(LogRefusal),
+}
+
+/// Why the logs or the list of proximity waypoints did not take a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LogRefusal {
+    /// Another saved track has the name.
+    TrackExists,
+    /// There is no room for another saved track.
+    TrackMemoryFull,
+    /// Nothing was recorded in the time asked for.
+    NothingRecorded,
+    /// There is no room for another proximity waypoint.
+    ProximityMemoryFull,
+}
+
+impl From<LogRefusal> for Refusal {
+    fn from(why: LogRefusal) -> Self {
+        Self::Log(why)
+    }
+}
+
+impl LogRefusal {
+    /// What the crew is told.
+    #[must_use]
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::TrackExists => "Track Already Exists",
+            Self::TrackMemoryFull => "Track Memory Full",
+            Self::NothingRecorded => "No track was recorded then",
+            Self::ProximityMemoryFull => "Proximity Alarm Memory Full",
+        }
+    }
 }
 
 impl Refusal {
@@ -86,6 +120,7 @@ impl Refusal {
             Self::FrequenciesFull => "User frequency memory is full",
             Self::NoSuchPlan => "No such flight plan",
             Self::ValueOutOfRange => "Value out of range",
+            Self::Log(why) => why.message(),
         })
     }
 }

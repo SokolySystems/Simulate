@@ -3,11 +3,11 @@
 use sim3x_avionics::Suite;
 use sim3x_avionics::command::TunerId;
 use sim3x_avionics::suite::radios::{UserFrequency, written};
-use sim3x_avionics::suite::settings::NextWaypointAlarm;
+use sim3x_avionics::suite::settings::{NextWaypointAlarm, TrackInterval, TrackVector};
 
 use super::super::act::{Entry, NumberFor, TextFor};
 use super::super::pfd::HPA_PER_INHG;
-use super::super::style::compass;
+use super::super::style::{LB_PER_KG, compass};
 
 /// The present value of what `entry` sets, as it would be typed.
 pub(super) fn present(entry: &Entry, suite: &Suite) -> String {
@@ -46,6 +46,10 @@ pub(super) fn present(entry: &Entry, suite: &Suite) -> String {
                 .and_then(|plan| plan.name.clone())
                 .unwrap_or_default(),
             TextFor::UserName(name) => name.to_string(),
+            TextFor::TrackName(index) => {
+                let track = suite.logs.track.saved.get(*index);
+                track.map(|track| track.name.clone()).unwrap_or_default()
+            }
             _ => String::new(),
         },
     }
@@ -71,9 +75,27 @@ fn present_number(number: NumberFor, suite: &Suite) -> String {
         NumberFor::FuelRemaining => engine.fuel_remaining().map_or_else(String::new, tenth),
         NumberFor::FuelUsed | NumberFor::ActualFuel => tenth(engine.fuel_used_gal),
         NumberFor::Station(index) => {
-            whole(suite.load.stations_lb.get(index).copied().unwrap_or(0.0))
+            let lb = suite.load.stations_lb.get(index).copied();
+            let pounds = lb.unwrap_or(0.0);
+            tenth(if suite.settings.units.kilograms {
+                pounds / LB_PER_KG
+            } else {
+                pounds
+            })
         }
-        NumberFor::Burn => tenth(suite.load.burn_gal),
+        NumberFor::LoadedFuel => tenth(suite.load.fuel_gal.unwrap_or(engine.fuel_remaining_gal)),
+        NumberFor::ProximityRadius(index) => {
+            let kept = suite.proximity.points.get(index);
+            kept.map_or_else(String::new, |kept| tenth(kept.radius_nm))
+        }
+        NumberFor::TrackEvery => match suite.settings.track.interval {
+            TrackInterval::Distance(nm) => format!("{nm:.2}"),
+            _ => String::new(),
+        },
+        NumberFor::VectorLength => match suite.settings.track.vector {
+            TrackVector::Distance(nm) => format!("{nm:.2}"),
+            _ => String::new(),
+        },
         NumberFor::VnavAltitude => profile.map_or_else(String::new, |p| whole(p.altitude_ft)),
         NumberFor::VnavRate => profile.map_or_else(|| "500".to_owned(), |p| whole(p.rate_fpm)),
         NumberFor::VnavBefore => {

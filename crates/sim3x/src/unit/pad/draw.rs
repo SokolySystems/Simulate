@@ -43,6 +43,7 @@ fn title(entry: &Entry) -> &'static str {
             TextFor::FrequencyName(_) => "Name",
             TextFor::PlanName(_) => "Flight Plan Name",
             TextFor::UserName(_) => "Waypoint Name",
+            TextFor::TrackName(_) => "Track Name",
             TextFor::SearchName => "Search Name",
             TextFor::SearchCity => "Search City",
             TextFor::Airway(_) => "Airway",
@@ -52,7 +53,9 @@ fn title(entry: &Entry) -> &'static str {
             NumberFor::FuelUsed => "Fuel Used",
             NumberFor::ActualFuel => "Actual Fuel Used",
             NumberFor::Station(_) => "Weight",
-            NumberFor::Burn => "Estimated Fuel Burn",
+            NumberFor::LoadedFuel => "Fuel",
+            NumberFor::ProximityRadius(_) => "Radius",
+            NumberFor::TrackEvery | NumberFor::VectorLength => "Distance",
             NumberFor::LimitAt(_) | NumberFor::VnavAltitude => "Altitude",
             NumberFor::VnavRate => "Descent Rate",
             NumberFor::VnavBefore => "Distance",
@@ -81,7 +84,11 @@ fn unit(entry: &Entry, suite: &Suite) -> &'static str {
             NumberFor::VnavBefore
             | NumberFor::ArrivalAlarm
             | NumberFor::WaypointDistance
-            | NumberFor::TransitionDistance => "NM",
+            | NumberFor::TransitionDistance
+            | NumberFor::ProximityRadius(_)
+            | NumberFor::TrackEvery
+            | NumberFor::VectorLength => "NM",
+            NumberFor::LoadedFuel => "GAL",
             NumberFor::TankInterval => "MIN",
             NumberFor::FlowAdjustment => "%",
             _ => "GAL",

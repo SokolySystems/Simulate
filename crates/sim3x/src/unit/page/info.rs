@@ -1,22 +1,39 @@
 //! Where the aircraft is, how it is known, and fields of the pilot's choosing.
 
-use sim_glass::{ButtonLook, Rect, Rgba8, Theme, Ui, polar, pt};
+mod satellites;
+
+use sim_glass::{Align, ButtonLook, Rect, Theme, Ui, pt};
 
 use sim3x_avionics::Suite;
 use sim3x_avionics::command::Command;
 use sim3x_avionics::earth::wrap_360;
+use sim3x_avionics::navdata::{NavPoint, PointKind};
+use sim3x_avionics::sensed::GpsFix;
+use sim3x_avionics::suite::receiver::GpsCommand;
 use sim3x_avionics::suite::timers::TimerCommand;
 
 use super::super::View;
-use super::super::act::{Act, Popup, Tabs};
+use super::super::act::{Act, Choices, Entry, PointFor, Popup, Tabs, Tool};
 use super::super::fields;
 use super::super::forms::{self, Row};
 use super::super::popup::mark_here;
 use super::super::position::written;
-use super::super::style::{bold, compass, plain};
+use super::super::style::{bold, compass, distance};
+use super::super::symbols;
 
 /// The eight points of the compass, from north.
 const POINTS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+
+/// The kinds of landmark the present position can be given from, and their names.
+const LANDMARKS: [(&str, Option<PointKind>); 7] = [
+    ("Automatic", None),
+    ("Airport", Some(PointKind::Airport)),
+    ("VOR", Some(PointKind::Vor)),
+    ("NDB", Some(PointKind::Ndb)),
+    ("Intersection", Some(PointKind::Fix)),
+    ("City", Some(PointKind::City)),
+    ("Waypoint", Some(PointKind::User)),
+];
 
 /// The page.
 pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
@@ -25,10 +42,19 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
     let names = ["Satellite Status", "Data Fields"];
     let body = forms::tabs(ui, view.state, rest, Tabs::Info, &names);
     if view.state.tab(Tabs::Info) == 0 {
-        satellites(ui, view.suite, body);
+        satellites::draw(ui, view.suite, body);
     } else {
         data_fields(ui, view.suite, body);
     }
+}
+
+/// Asks whether to store the present position, then offers to name it.
+fn mark(view: &View<'_>, fix: GpsFix) -> Popup {
+    let store = Act::All(vec![
+        mark_here(view, fix.at),
+        Act::Open(Popup::Tool(Tool::Marked)),
+    ]);
+    Popup::asking("Store a waypoint at the present position?", store)
 }
 
 fn position(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
@@ -36,134 +62,65 @@ fn position(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
     let top = pt(area.centre().x, area.y + 14.0);
     ui.canvas
         .text(top, bold(14.0, Theme::WHITE), "Current Position");
-    let box_at = Rect::new(area.x + 8.0, area.y + 32.0, area.w * 0.46, 62.0);
+    let box_at = Rect::new(area.x + 8.0, area.y + 30.0, area.w * 0.46, 58.0);
     ui.button_body(box_at, ButtonLook::default());
+    let right = pt(area.right() - 10.0, box_at.y + 14.0);
+    let (label, value) = (bold(12.0, Theme::WHITE), bold(15.0, Theme::WHITE));
     let Some(fix) = suite.sensed.gps else {
-        ui.lines(box_at, "__°__.___'\n___°__.___'", bold(14.0, Theme::WHITE));
+        ui.lines(box_at, "___°__.___'\n___°__.___'", value);
+        let accuracy = [(label, "Accuracy   "), (value, "____"), (label, " FT")];
+        ui.canvas.runs(right, Align::Right, &accuracy);
         return;
     };
     ui.lines(
         box_at,
         &written(fix.at, suite.settings.position).join("\n"),
-        bold(15.0, Theme::WHITE),
+        value,
     );
-    let sure = Act::Open(Popup::Confirm {
-        question: "Store a waypoint at the present position?".to_owned(),
-        act: Box::new(mark_here(view, fix.at)),
-    });
-    ui.hit(box_at, sure);
-    let x = box_at.right() + 18.0;
-    let label = plain(12.0, Theme::LABEL).left();
-    ui.canvas.text(pt(x, box_at.y + 14.0), label, "Accuracy");
-    ui.canvas.text(
-        pt(x, box_at.y + 38.0),
-        bold(15.0, Theme::WHITE).left(),
-        &format!("{:.0} FT", fix.accuracy_ft),
-    );
-    let Some(airport) = &suite.nearest_airport else {
-        return;
+    ui.hit(box_at, Act::Open(mark(view, fix)));
+    let accuracy = format!("{:.0}", fix.accuracy_ft);
+    let accuracy = [(label, "Accuracy   "), (value, &accuracy), (label, " FT")];
+    ui.canvas.runs(right, Align::Right, &accuracy);
+    if let Some(landmark) = &view.cache.landmark {
+        let below = Rect::new(area.x + 10.0, box_at.bottom() + 4.0, area.w - 20.0, 56.0);
+        from_landmark(ui, suite, fix, landmark, below);
+    }
+}
+
+/// The present position as it lies from a landmark.
+fn from_landmark(
+    ui: &mut Ui<'_, '_, Act>,
+    suite: &Suite,
+    fix: GpsFix,
+    landmark: &NavPoint,
+    area: Rect,
+) {
+    let named = if landmark.name.is_empty() || landmark.name == landmark.ident {
+        landmark.ident.clone()
+    } else if landmark.kind == PointKind::City {
+        landmark.name.clone()
+    } else {
+        format!("{} ({})", landmark.name, landmark.ident)
     };
-    let bearing = airport.at.course_deg(fix.at);
-    let toward = (wrap_360(bearing + 22.5) / 45.0) as usize;
-    let text = format!(
-        "From {}:   {}°   {:.1} NM   {}",
-        airport.ident,
-        compass(bearing - suite.flight.variation_deg),
-        airport.at.distance_nm(fix.at),
-        POINTS.get(toward).copied().unwrap_or("N")
-    );
-    ui.canvas.text(
-        pt(area.x + 10.0, area.y + 118.0),
-        bold(13.0, Theme::WHITE).left(),
-        &text,
-    );
-}
-
-/// What the receiver has made of the satellites.
-fn fix_status(suite: &Suite) -> &'static str {
-    match suite.sensed.gps {
-        Some(fix) if fix.augmented => "3D Differential Location",
-        Some(_) => "3D GPS Location",
-        None if suite.sensed.satellites.is_empty() => "Searching the Sky",
-        None => "Acquiring Satellites",
-    }
-}
-
-fn satellites(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect) {
-    let radius = (area.h * 0.27).min(area.w * 0.27);
-    let centre = pt(area.x + radius + 26.0, area.y + radius + 22.0);
-    ui.canvas.ring(centre, radius, 2.0, Theme::EDGE);
-    ui.canvas.ring(centre, radius * 0.5, 1.5, Theme::RULE);
-    for (name, angle) in ["N", "E", "S", "W"].into_iter().zip(0_u8..) {
-        let angle = f32::from(angle) * std::f32::consts::FRAC_PI_2;
-        let at = polar(centre, radius + 11.0, angle);
-        ui.canvas.text(at, bold(11.0, Theme::WHITE), name);
-    }
-    let sky = &suite.sensed.satellites;
-    for satellite in sky {
-        let out = radius * (1.0 - satellite.elevation_deg / 90.0).clamp(0.0, 1.0);
-        let at = polar(centre, out, satellite.azimuth_deg.to_radians());
-        let colour = if satellite.used {
-            Theme::GREEN
-        } else {
-            Theme::DISABLED
-        };
-        ui.canvas.disc(at, 10.0, colour);
-        let prn = satellite.prn.to_string();
-        ui.canvas.text(at, bold(9.0, Theme::BLACK), &prn);
-    }
-    let x = centre.x + radius + 34.0;
-    let clock = fields::clock(suite);
-    let used = sky.iter().filter(|satellite| satellite.used).count();
-    let altitude = suite.sensed.gps.map(|fix| fix.altitude_ft);
-    let altitude = altitude.map_or_else(|| "____ FT".to_owned(), |ft| format!("{ft:.0} FT"));
-    let facts = [
-        ("Status", fix_status(suite).to_owned()),
-        ("Time", format!("{} {}", clock.text, clock.label)),
-        ("GPS Altitude", altitude),
-        ("Satellites Used", format!("{used} of {}", sky.len())),
-    ];
-    for (index, (name, value)) in (0_u8..).zip(facts) {
-        let y = area.y + 14.0 + f32::from(index) * 44.0;
-        ui.canvas
-            .text(pt(x, y), plain(11.0, Theme::LABEL).left(), name);
-        let room = area.right() - x;
-        ui.canvas.text_within(
-            pt(x, y + 19.0),
-            bold(13.0, Theme::WHITE).left(),
-            room,
-            &value,
-        );
-    }
-    let foot = centre.y + radius + 34.0;
-    signals(
-        ui,
-        suite,
-        Rect::new(area.x, foot, area.w, area.bottom() - foot),
-    );
-}
-
-/// A bar of each satellite's signal strength.
-fn signals(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect) {
-    let sky = &suite.sensed.satellites;
-    let count = sky.len().max(12);
-    let base = area.bottom() - 20.0;
+    let title = format!("From {named}:");
+    let style = bold(13.0, Theme::WHITE).left();
     ui.canvas
-        .line(pt(area.x, base), pt(area.right(), base), 1.5, Theme::EDGE);
-    let wide = area.w / count as f32;
-    for (index, satellite) in sky.iter().enumerate() {
-        let x = area.x + index as f32 * wide;
-        let tall = (area.h - 26.0) * satellite.signal.clamp(0.0, 1.0);
-        let bar = Rect::new(x + 3.0, base - tall, wide - 6.0, tall);
-        if satellite.used {
-            ui.canvas.fill(bar, Theme::GREEN);
-        } else {
-            ui.canvas.frame(bar, 1.5, Rgba8::rgb(120, 160, 126));
-        }
-        let prn = satellite.prn.to_string();
-        let at = pt(x + wide / 2.0, base + 10.0);
-        ui.canvas.text(at, bold(9.5, Theme::WHITE), &prn);
-    }
+        .text_within(pt(area.x, area.y + 12.0), style, area.w, &title);
+    let y = area.y + 38.0;
+    symbols::point(ui.canvas, pt(area.x + 14.0, y), 11.0, landmark);
+    let course = landmark.at.course_deg(fix.at);
+    let toward = (wrap_360(course + 22.5) / 45.0) as usize;
+    let far = distance(landmark.at.distance_nm(fix.at));
+    let bearing = compass(course - suite.flight.variation_deg);
+    let toward = POINTS.get(toward).copied().unwrap_or("N");
+    ui.canvas.runs(
+        pt(area.x + 42.0, y),
+        Align::Left,
+        &[(style, &far), (style.sized(9.0), "NM")],
+    );
+    ui.canvas.text(pt(area.x + 150.0, y), style, toward);
+    let bearing = format!("{bearing}°");
+    ui.canvas.text(pt(area.x + 210.0, y), style, &bearing);
 }
 
 fn data_fields(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect) {
@@ -181,16 +138,58 @@ fn data_fields(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect) {
     }
 }
 
+/// Where the receiver is to look for the satellites that should be over the aircraft.
+fn new_location() -> Popup {
+    let automatic = Act::SendClose(Command::Gps(GpsCommand::Automatic));
+    let options = vec![
+        ("Automatic".to_owned(), automatic),
+        ("Use Map".to_owned(), Act::Pick(PointFor::Location)),
+        (
+            "Use Identifier".to_owned(),
+            Act::All(vec![
+                Act::Close,
+                Act::Enter(Entry::Point(PointFor::Location)),
+            ]),
+        ),
+    ];
+    Popup::Choices(Box::new(Choices {
+        title: "New Location".to_owned(),
+        options,
+        chosen: None,
+    }))
+}
+
 /// The page's menu.
 pub(super) fn menu(view: &View<'_>) -> Vec<Row> {
     let mut rows = Vec::new();
     if let Some(fix) = view.suite.sensed.gps {
-        let mark = mark_here(view, fix.at);
         rows.push(Row::Button(
             "Mark Waypoint".to_owned(),
-            Act::All(vec![mark, Act::Close]),
+            Act::Instead(mark(view, fix)),
         ));
     }
+    if view.suite.receiver.searches() {
+        rows.push(Row::Button(
+            "New Location".to_owned(),
+            Act::Instead(new_location()),
+        ));
+    }
+    let chosen = LANDMARKS
+        .iter()
+        .position(|(_, kind)| *kind == view.state.landmark);
+    let options = LANDMARKS.map(|(name, kind)| {
+        let act = Act::All(vec![Act::Landmark(kind), Act::Close]);
+        (name.to_owned(), act)
+    });
+    let types = Popup::Choices(Box::new(Choices {
+        title: "Nearest Type".to_owned(),
+        options: options.to_vec(),
+        chosen,
+    }));
+    rows.push(Row::Button(
+        "Change Nearest Type".to_owned(),
+        Act::Instead(types),
+    ));
     let reset = Command::Timer(TimerCommand::ResetFlight);
     rows.push(Row::Button(
         "Reset Flight Timer".to_owned(),

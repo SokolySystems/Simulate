@@ -4,27 +4,40 @@ use serde_reflection::{ContainerFormat, Registry, Samples, Tracer, TracerConfig}
 use sim3x_avionics::Command;
 use sim3x_avionics::aircraft::{BandKind, StationKind};
 use sim3x_avionics::command::{
-    AlertCommand, AudioSwitch, CheckCommand, LoadCommand, NavCommand, RadioCommand, Select,
-    Setting, TunerId, VnavCommand,
+    AlertCommand, AudioSwitch, CheckCommand, NavCommand, RadioCommand, Select, Setting, TunerId,
+    VnavCommand,
 };
-use sim3x_avionics::navdata::{AltitudeLimit, ApproachGuidance, FixRole, PointKind, ProcedureKind};
+use sim3x_avionics::navdata::{
+    AltitudeLimit, ApproachGuidance, Database, FixRole, PointKind, ProcedureKind,
+};
 use sim3x_avionics::sensed::units::{ComFault, NavFault, TransponderFault};
-use sim3x_avionics::sensed::{AdvisoryKind, NavGuidance};
-use sim3x_avionics::suite::Reversion;
+use sim3x_avionics::sensed::{
+    AdvisoryKind, AirmetKind, FaultKind, Intensity, NavGuidance, ReceiverState, Reported, SkyCover,
+    TrafficService, Unit,
+};
 use sim3x_avionics::suite::afcs::{AfcsKey, Disconnect, Lateral, SpeedLimit, Vertical};
-use sim3x_avionics::suite::alerts::{AlertLevel, Sound};
+use sim3x_avionics::suite::alerts::{AlertLevel, MinimumsStage, Sound};
 use sim3x_avionics::suite::engine::EngineCommand;
 use sim3x_avionics::suite::fms::{
     CdiScale, FlightPhase, LegKind, PlanCommand, PlanSource, PointOrigin, Transition,
 };
 use sim3x_avionics::suite::hazards::{HazardKind, Nearness, Threat};
+use sim3x_avionics::suite::load::LoadCommand;
+use sim3x_avionics::suite::logs::LogCommand;
+use sim3x_avionics::suite::logs::track::{TrackCommand, TrackPart};
+use sim3x_avionics::suite::messages::Notice;
 use sim3x_avionics::suite::nav::{BearingSource, NavSource, SourceKind, ToFrom, VerticalKind};
+use sim3x_avionics::suite::proximity::ProximityCommand;
 use sim3x_avionics::suite::radios::{Band, Isolation, TransponderMode, UserFrequencyCommand};
+use sim3x_avionics::suite::receiver::{GpsCommand, GpsState};
 use sim3x_avionics::suite::settings::{
-    BacklightControl, ColourMode, DataField, FlightField, FuelField, GMeterView, Inset, KnobAction,
-    LocationFormat, MapDatum, MapOrientation, NextWaypointAlarm, PlaceField, PlanField,
-    PressureUnit, Side, StartupPage, TimeFormat, WindView,
+    Airways, AltitudeMode, BacklightControl, CautionElevation, ColourMode, DataField, DetailLevel,
+    FlightField, FuelField, GMeterView, Inset, KnobAction, LocationFormat, LookAhead, MapDatum,
+    MapOrientation, MapType, NextWaypointAlarm, PlaceField, PlanField, PressureUnit, RecordMode,
+    Sensitivity, Shown, Side, StartupPage, TextSize, TimeFormat, TrackColour, TrackInterval,
+    TrackVector, WindView,
 };
+use sim3x_avionics::suite::{AhrsInput, Reversion};
 
 use sim3x_avionics::suite::timers::TimerCommand;
 
@@ -41,16 +54,23 @@ fn types_on_the_link() -> Registry {
         };
     }
     trace! {
-        AdvisoryKind, AfcsKey, AlertCommand, AlertLevel, AltitudeLimit, ApproachGuidance,
-        AudioSwitch, Band, BandKind, BearingSource, CdiScale, CheckCommand, ColourMode, ComFault, Command,
-        DataField, Disconnect, EngineCommand, FixRole, FlightField, FlightPhase, FuelField,
-        GMeterView, HazardKind, Inset, Isolation, KnobAction, Lateral, LegKind, LoadCommand,
-        MapOrientation, NavCommand, NavFault, NavGuidance, NavSource, Nearness, NextWaypointAlarm, PlaceField,
-        PlanCommand, PlanField, PlanSource, PointKind, PointOrigin, ProcedureKind, RadioCommand,
-        Reversion, Select, Setting, Side, Sound, SourceKind, SpeedLimit, StationKind, Threat,
-        TimeFormat, TimerCommand, ToFrom, Transition, TransponderFault, TransponderMode, TunerId, UserFrequencyCommand, Vertical,
-        VerticalKind, VnavCommand, WindView, CrewAction, Received, BacklightControl,
-        LocationFormat, MapDatum, PressureUnit, StartupPage
+        AdvisoryKind, AfcsKey, AhrsInput, AirmetKind, Airways, AlertCommand, AlertLevel,
+        AltitudeLimit, AltitudeMode, ApproachGuidance, AudioSwitch, BacklightControl,
+        Band, BandKind, BearingSource, CautionElevation, CdiScale, CheckCommand,
+        ColourMode, ComFault, Command, CrewAction, DataField, Database, DetailLevel,
+        Disconnect, EngineCommand, FaultKind, FixRole, FlightField, FlightPhase,
+        FuelField, GMeterView, GpsCommand, GpsState, HazardKind, Inset, Intensity,
+        Isolation, KnobAction, Lateral, LegKind, LoadCommand, LocationFormat,
+        LogCommand, LookAhead, MapDatum, MapOrientation, MapType, MinimumsStage,
+        NavCommand, NavFault, NavGuidance, NavSource, Nearness, NextWaypointAlarm,
+        Notice, PlaceField, PlanCommand, PlanField, PlanSource, PointKind, PointOrigin,
+        PressureUnit, ProcedureKind, ProximityCommand, RadioCommand, Received,
+        ReceiverState, RecordMode, Reported, Reversion, Select, Sensitivity, Setting,
+        Shown, Side, SkyCover, Sound, SourceKind, SpeedLimit, StartupPage, StationKind, TextSize,
+        Threat, TimeFormat, TimerCommand, ToFrom, TrackColour, TrackCommand,
+        TrackInterval, TrackPart, TrackVector, TrafficService, Transition,
+        TransponderFault, TransponderMode, TunerId, Unit, UserFrequencyCommand,
+        Vertical, VerticalKind, VnavCommand, WindView,
     }
     // The altitude alerter and the autopilot keep these to themselves, and are in every
     // state.
@@ -80,8 +100,5 @@ fn the_version_goes_up_with_every_change_to_what_is_sent() {
     let number = types.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     });
-    assert_eq!(
-        (PROTOCOL.version(), number),
-        (1, 18_002_611_576_792_638_488)
-    );
+    assert_eq!((PROTOCOL.version(), number), (2, 8_854_643_968_558_568_630));
 }

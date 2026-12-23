@@ -67,7 +67,7 @@ fn the_fuel_computer_begins_with_the_tanks_and_then_keeps_its_own_count() {
     kept.fuel_remaining_gal = Some(12.0);
     let mut suite = Suite::new(c172s("N12345"));
     suite.engine.restore(&kept);
-    flown.deck = Installation::new(suite, ON_FOR_S);
+    flown.deck = Installation::new(suite, WARM_S);
     flown.fly(5.0);
     let counted = flown.deck.suite.engine.fuel_remaining().unwrap();
     assert!((11.9..=12.0).contains(&counted), "{counted}");
@@ -86,7 +86,7 @@ fn the_sky_holds_enough_satellites_everywhere_all_day() {
     for latitude in [-60.0, 0.0, 39.0, 70.0] {
         for hour in 0..24 {
             let antenna = Geodetic::from_degrees(latitude, -75.0, 0.0);
-            let sky = satellites::in_view(antenna, START_UNIX_S + f64::from(hour) * 3_600.0);
+            let sky = satellites::in_view(antenna, START_UNIX_S + f64::from(hour) * 3_600.0, true);
             let used = sky.iter().filter(|satellite| satellite.used).count();
             assert!(
                 (5..=14).contains(&used),
@@ -104,10 +104,12 @@ fn a_failed_static_port_takes_the_air_data_and_the_autopilot_away() {
     let readings = Readings {
         utc_s: START_UNIX_S,
         solution: Some(flown.board.true_state()),
+        reference: true,
         fix: true,
         specific_force_m_s2: None,
         indicated_m_s: None,
         static_pa: None,
+        standby: None,
         outside_air_k: None,
         airframe: &airframe,
         antenna: flown.position(),
@@ -135,4 +137,25 @@ fn the_tanks_and_the_probes_are_read_in_the_displays_units() {
     assert_eq!(engine.fuel_right_gal, Some(10.0));
     assert!((engine.manifold_inhg.unwrap() - 24.0).abs() < 1e-9);
     assert_eq!(engine.pitch_trim, Some(0.25));
+}
+
+#[test]
+fn the_outer_marker_sounds_as_the_aeroplane_passes_over_it() {
+    const OUTER: LatLon = LatLon::new(39.581_21, -75.613_89);
+    const APPROACH_DEG: f64 = 5.0;
+    let mut flown = Flown::at(OUTER.moved(APPROACH_DEG + 180.0, 1.5), APPROACH_DEG);
+    let mut heard = Vec::new();
+    flown.watch(60.0, |flown| {
+        let marker = flown.deck.suite.sensed.marker;
+        heard.push((marker, flown.place().distance_nm(OUTER)));
+    });
+    assert!(
+        heard
+            .iter()
+            .all(|(marker, _)| marker.is_none_or(|m| m == 0))
+    );
+    let over = heard.iter().filter(|(marker, _)| marker.is_some());
+    let seconds = over.clone().count() as f64 * STEP_S;
+    assert!((3.0..20.0).contains(&seconds), "{seconds} s");
+    assert!(over.clone().all(|(_, nm)| *nm < 0.35));
 }

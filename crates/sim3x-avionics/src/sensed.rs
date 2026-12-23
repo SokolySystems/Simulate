@@ -11,11 +11,13 @@ use serde::{Deserialize, Serialize};
 use crate::earth::LatLon;
 
 mod data_link;
+mod faults;
 pub mod units;
 mod validity;
 mod weather;
 
 pub use data_link::{DataLink, GroundStation, ReceiverState, Traffic, TrafficService};
+pub use faults::{Fault, FaultKind, Unit};
 pub use validity::Ages;
 pub use weather::{
     Advisory, AdvisoryKind, AirmetKind, Aloft, AloftStation, Forecast, Intensity, Metar, Notam,
@@ -239,6 +241,10 @@ pub struct Sensed {
     pub light_bus: Option<f32>,
     /// The light that falls on the bezel, lux.
     pub cockpit_lux: Option<f32>,
+    /// What the units report about themselves.
+    pub faults: Vec<Fault>,
+    /// Nothing here comes from an aircraft: the display is being demonstrated.
+    pub demonstration: bool,
     /// How long ago all this was measured.
     pub ages: Ages,
 }

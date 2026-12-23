@@ -5,6 +5,7 @@ mod found;
 use sim_glass::{Align, ButtonLook, Canvas, MapProjection, Point, Rect, Rgba8, Theme, Ui, pt};
 
 use sim3x_avionics::earth::{LatLon, wrap_360};
+use sim3x_avionics::navdata::NavPoint;
 
 use super::super::View;
 use super::super::act::{Act, MapAct, PointFor, Popup};
@@ -69,6 +70,16 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, map: &MapProjectio
     if let Some(feature) = shown {
         balloon(ui, map.rect, pointer, &feature.lines());
     }
+}
+
+/// The waypoint at the pointer, if there is one.
+pub(super) fn waypoint_at(view: &View<'_>, map: &MapProjection, at: LatLon) -> Option<NavPoint> {
+    found::found(view, map, at)
+        .iter()
+        .find_map(|feature| match feature {
+            Feature::Point(point) => Some((*point).clone()),
+            _ => None,
+        })
 }
 
 /// Sets a feature off from what lies round it.

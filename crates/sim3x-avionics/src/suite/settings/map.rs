@@ -62,8 +62,6 @@ pub struct MapSetup {
     pub glide_ring: bool,
     /// The arc on which the selected altitude is reached is drawn.
     pub altitude_arc: bool,
-    /// Length of the vector ahead of the aircraft, seconds of flight.
-    pub track_vector_s: Option<u16>,
     /// The flown track is drawn.
     pub track_log: bool,
     /// The line to the best airport is drawn.
@@ -113,7 +111,6 @@ impl Default for MapSetup {
             fuel_reserve_min: 45,
             glide_ring: false,
             altitude_arc: true,
-            track_vector_s: Some(60),
             track_log: true,
             best_airport_line: false,
             layers: MapLayers::default(),

@@ -13,7 +13,7 @@ use sim_glass_link::{Fetched, Found, LinkError, Station, search};
 use sim_glass_maps::Charts;
 use sim3x_avionics::Suite;
 use sim3x_avionics::demo::Flier;
-use sim3x_panel::{CrewAction, PROTOCOL, Received, Shown};
+use sim3x_panel::{CrewAction, DataLog, PROTOCOL, Received, Shown};
 use tracing::{info, warn};
 
 use library::Library;
@@ -107,6 +107,8 @@ pub(crate) struct Session {
     /// How many simulators and demonstrations it has shown.
     number: u32,
     library: Library,
+    /// Where flight data is logged to.
+    data_log: Option<DataLog>,
 }
 
 impl Session {
@@ -117,11 +119,17 @@ impl Session {
         let known = known.and_then(|text| text.trim().parse().ok());
         Self {
             library: Library::new(folder.join("data")),
+            data_log: None,
             folder,
             port,
             number: 0,
             doing: known.map_or_else(|| look(port), |address| call(address, Otherwise::Look)),
         }
+    }
+
+    /// Logs the data of the flights it shows to files in `folder`.
+    pub(crate) fn log_to(&mut self, folder: PathBuf) {
+        self.data_log = Some(DataLog::new(folder));
     }
 
     /// Looks for simulators on the network.
@@ -143,7 +151,8 @@ impl Session {
 
     /// Flies the demonstration.
     pub(crate) fn demonstrate(&mut self) {
-        let flier = Box::new(Flier::touring());
+        let mut flier = Box::new(Flier::touring());
+        flier.fault = |sensed| sensed.demonstration = true;
         self.number = self.number.wrapping_add(1);
         self.doing = Doing::Demonstration(flier, Instant::now());
     }
@@ -246,6 +255,24 @@ impl Session {
         };
         if let Some(next) = next {
             self.doing = next;
+        }
+        self.log_blocking();
+    }
+
+    /// Logs a row of the flight that is shown. A log that cannot be written is given up.
+    fn log_blocking(&mut self) {
+        let Some(mut data_log) = self.data_log.take() else {
+            return;
+        };
+        let logged = self
+            .shown()
+            .map_or(Ok(()), |(suite, _)| data_log.step_blocking(suite));
+        match logged {
+            Ok(()) => self.data_log = Some(data_log),
+            Err(error) => {
+                let error = &error as &dyn std::error::Error;
+                warn!(error, "flight data is no longer logged");
+            }
         }
     }
 

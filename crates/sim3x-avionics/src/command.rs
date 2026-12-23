@@ -6,11 +6,15 @@ use serde::{Deserialize, Serialize};
 use crate::suite::afcs::AfcsKey;
 use crate::suite::engine::EngineCommand;
 use crate::suite::fms::PlanCommand;
+use crate::suite::load::LoadCommand;
+use crate::suite::logs::LogCommand;
 use crate::suite::nav::{BearingSource, NavSource};
+use crate::suite::proximity::ProximityCommand;
 use crate::suite::radios::{Isolation, TransponderMode, UserFrequencyCommand};
+use crate::suite::receiver::GpsCommand;
 use crate::suite::settings::{
     AlarmSetup, DataBarSetup, DisplaySetup, HazardSetup, InfoFields, MapSetup, PfdSetup,
-    PositionSetup, SoundSetup, TimeSetup, Units,
+    PositionSetup, SoundSetup, TimeSetup, TrackSetup, Units,
 };
 use crate::suite::timers::TimerCommand;
 use crate::suite::vnav::VnavProfile;
@@ -148,8 +152,6 @@ pub enum AlertCommand {
     Acknowledge,
     /// The messages have been looked at.
     SeeMessages,
-    /// Clears the messages.
-    ClearMessages,
     /// Puts away the voice and the window of the terrain alert.
     SilenceTerrain,
     /// Puts away the window of the traffic alerts.
@@ -181,6 +183,8 @@ pub enum Setting {
     Hazards(HazardSetup),
     /// The fields of the information page.
     Info(InfoFields),
+    /// The track log and the track vector.
+    Track(TrackSetup),
 }
 
 /// Works the checklists.
@@ -192,15 +196,6 @@ pub enum CheckCommand {
     ResetList(usize),
     /// Clears every list.
     ResetAll,
-}
-
-/// Enters the load.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub enum LoadCommand {
-    /// Weight at a station, pounds.
-    Station(usize, f64),
-    /// Fuel expected to be burnt, gallons.
-    Burn(f64),
 }
 
 /// Something the pilot asks for.
@@ -220,8 +215,14 @@ pub enum Command {
     Afcs(AfcsKey),
     /// Answers the alerts.
     Alert(AlertCommand),
-    /// Works a timer or a log.
+    /// Works a timer.
     Timer(TimerCommand),
+    /// Works the logs.
+    Log(LogCommand),
+    /// Works the proximity waypoints.
+    Proximity(ProximityCommand),
+    /// Works the satellite receiver.
+    Gps(GpsCommand),
     /// Replaces settings.
     Set(Setting),
     /// Works the engine monitor.

@@ -1,19 +1,22 @@
 //! What a typed value means once it is entered.
 
-use sim3x_avionics::command::{
-    Command, LoadCommand, RadioCommand, Select, Setting, TunerId, VnavCommand,
-};
+use sim3x_avionics::command::{Command, RadioCommand, Select, Setting, TunerId, VnavCommand};
 use sim3x_avionics::earth::LatLon;
 use sim3x_avionics::navdata::{AltitudeLimit, NavDb, NavPoint};
 use sim3x_avionics::suite::Suite;
 use sim3x_avionics::suite::engine::EngineCommand;
 use sim3x_avionics::suite::fms::{PlanCommand, Transition};
+use sim3x_avionics::suite::load::LoadCommand;
+use sim3x_avionics::suite::logs::LogCommand;
+use sim3x_avionics::suite::logs::track::TrackCommand;
+use sim3x_avionics::suite::proximity::ProximityCommand;
 use sim3x_avionics::suite::radios::UserFrequencyCommand;
-use sim3x_avionics::suite::settings::NextWaypointAlarm;
+use sim3x_avionics::suite::settings::{NextWaypointAlarm, TrackInterval, TrackVector};
 use sim3x_avionics::suite::vnav::VnavProfile;
 
 use super::super::act::{Act, Entry, NumberFor, Pad, PointFor, Popup, TextFor};
 use super::super::pfd::HPA_PER_INHG;
+use super::super::style::LB_PER_KG;
 
 /// The points that start with what has been typed, the nearest first: exact names before
 /// longer ones, stored waypoints among them.
@@ -123,6 +126,7 @@ fn measured(what: NumberFor, typed: &str, suite: &Suite) -> Result<Act, &'static
     let value = number(typed)?;
     let engine = |command| Ok(Act::SendClose(Command::Engine(command)));
     let plan = |command| Ok(Act::SendClose(Command::Plan(command)));
+    let load = |command| Ok(Act::SendClose(Command::Load(command)));
     match what {
         NumberFor::FuelRemaining => engine(EngineCommand::FuelRemaining(value)),
         NumberFor::FuelUsed => engine(EngineCommand::FuelUsed(value)),
@@ -135,15 +139,21 @@ fn measured(what: NumberFor, typed: &str, suite: &Suite) -> Result<Act, &'static
         }
         NumberFor::Station(index) => {
             let pounds = if suite.settings.units.kilograms {
-                value * 2.204_622_6
+                value * LB_PER_KG
             } else {
                 value
             };
-            Ok(Act::SendClose(Command::Load(LoadCommand::Station(
-                index, pounds,
-            ))))
+            load(LoadCommand::Station(index, pounds))
         }
-        NumberFor::Burn => Ok(Act::SendClose(Command::Load(LoadCommand::Burn(value)))),
+        NumberFor::LoadedFuel => load(LoadCommand::Fuel(value)),
+        NumberFor::ProximityRadius(index) => {
+            if !(0.1..=99.9).contains(&value) {
+                return Err("Enter 0.1 to 99.9");
+            }
+            let radius = ProximityCommand::Radius(index, value);
+            Ok(Act::SendClose(Command::Proximity(radius)))
+        }
+        NumberFor::TrackEvery | NumberFor::VectorLength => track(what, value, suite),
         NumberFor::LimitAt(index) => plan(PlanCommand::Limit(
             index,
             (!typed.is_empty()).then_some(AltitudeLimit::At(value)),
@@ -182,6 +192,20 @@ fn measured(what: NumberFor, typed: &str, suite: &Suite) -> Result<Act, &'static
             Ok(Act::SendClose(Command::Set(Setting::Alarms(alarms))))
         }
     }
+}
+
+/// The track log or the track vector with its distance changed.
+fn track(what: NumberFor, value: f64, suite: &Suite) -> Result<Act, &'static str> {
+    if !(0.01..=99.99).contains(&value) {
+        return Err("Enter 0.01 to 99.99");
+    }
+    let mut track = suite.settings.track;
+    if what == NumberFor::TrackEvery {
+        track.interval = TrackInterval::Distance(value);
+    } else {
+        track.vector = TrackVector::Distance(value);
+    }
+    Ok(Act::SendClose(Command::Set(Setting::Track(track))))
 }
 
 /// The descent with one of its values changed.
@@ -230,6 +254,10 @@ fn lettered(
             *index,
             typed.to_owned(),
         )))),
+        TextFor::TrackName(index) => {
+            let rename = TrackCommand::Rename(*index, typed.to_owned());
+            Ok(Act::SendClose(Command::Log(LogCommand::Track(rename))))
+        }
         TextFor::UserName(old) => {
             let found = suite.fms.user_points.iter().find(|p| p.ident == **old);
             let mut point = found.cloned().ok_or("No such waypoint")?;

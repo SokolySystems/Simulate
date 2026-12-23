@@ -3,13 +3,13 @@
 use sim_atmosphere::{AtmosphereError, AtmosphereField, AtmosphereSample};
 use sim_core::SimInstant;
 use sim_geo::{Geodetic, UtcTime, ecef_to_geodetic};
-use sim3x_aircraft::{Installation, Readings};
+use sim3x_aircraft::{Installation, Readings, StandbyReadings};
 use sim3x_avionics::earth::{FEET_PER_METRE, LatLon};
 use sim3x_avionics::sensed::{Servos, Traffic};
 use sim3x_avionics::suite::afcs::ServoCommands;
 
 use super::{Flight, GLASS_PERIOD, Mode};
-use crate::sensor_bus::sensed_specific_force;
+use crate::sensor_bus::{SensorErrors, sensed_specific_force};
 use crate::weather_rig::SharedWeatherField;
 use crate::world_surface::WorldSurfaceHandle;
 
@@ -45,6 +45,16 @@ impl Flight {
         let truth = self.vehicle_state();
         let errors = self.sensor_errors(false).unwrap_or_default();
         let air = self.air_data_of(&truth, &errors).map(|air| air.value);
+        // The standby instrument has sensors of its own: what the primary ones err by is
+        // not in what it measures.
+        let own = SensorErrors::default();
+        let standby_air = self.air_data_of(&truth, &own).map(|air| air.value);
+        let standby = StandbyReadings {
+            motion: truth,
+            specific_force_m_s2: sensed_specific_force(self.specific_force_frd_m_s2(), &own),
+            indicated_m_s: standby_air.map(|air| air.indicated_airspeed_m_s()),
+            static_pa: standby_air.and_then(|air| air.static_pressure_pa),
+        };
         let weather = Observed {
             field: self.weather.shared(),
             utc: self.weather.effective_utc(utc),
@@ -52,10 +62,12 @@ impl Flight {
         let readings = Readings {
             utc_s: utc.unix_seconds(),
             solution: Some(self.estimated_vehicle_state()),
+            reference: true,
             fix: true,
             specific_force_m_s2: sensed_specific_force(self.specific_force_frd_m_s2(), &errors),
             indicated_m_s: air.map(|air| air.indicated_airspeed_m_s()),
             static_pa: air.and_then(|air| air.static_pressure_pa),
+            standby: Some(standby),
             outside_air_k: air.and_then(|air| {
                 Some(air.static_pressure_pa? / (air.density_kg_m3 * AIR_GAS_J_KG_K))
             }),

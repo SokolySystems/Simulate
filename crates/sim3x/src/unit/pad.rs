@@ -45,7 +45,11 @@ impl Entry {
                 NumberFor::FuelRemaining
                 | NumberFor::FuelUsed
                 | NumberFor::ActualFuel
-                | NumberFor::Burn
+                | NumberFor::LoadedFuel
+                | NumberFor::Station(_)
+                | NumberFor::ProximityRadius(_)
+                | NumberFor::TrackEvery
+                | NumberFor::VectorLength
                 | NumberFor::VnavBefore
                 | NumberFor::ArrivalAlarm
                 | NumberFor::WaypointDistance

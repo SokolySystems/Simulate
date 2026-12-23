@@ -26,3 +26,4 @@ wgpu = { workspace = true }
 postcard = { version = "1.1.3", features = ["use-std"] }
 serde-reflection = "0.6.0"
 sim3x-avionics = { workspace = true, features = ["demo"] }
+tempfile = { workspace = true }

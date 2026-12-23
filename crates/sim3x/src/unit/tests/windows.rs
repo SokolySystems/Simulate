@@ -4,7 +4,7 @@ use sim_glass::Knob;
 
 use super::crew::Crew;
 use crate::unit::Key;
-use crate::unit::act::{Act, Entry, Page, PointFor, Popup, RadioWindow, Setup, Tool};
+use crate::unit::act::{Act, Entry, Page, PointFor, Popup, RadioWindow, SavePart, Setup, Tool};
 use crate::unit::level::Level;
 use sim3x_avionics::command::{CheckCommand, Command, TunerId};
 use sim3x_avionics::navdata::ProcedureKind;
@@ -75,21 +75,25 @@ fn all_windows() -> Vec<Popup> {
         ]
         .map(Popup::Setup),
     );
-    windows.extend(
-        [
-            Tool::StoredPlans,
-            Tool::UserPoints,
-            Tool::TrackLog,
-            Tool::FlightLog,
-            Tool::WeightBalance,
-            Tool::Databases,
-            Tool::More,
-            Tool::CrewAlerts,
-            Tool::FlowCalibration,
-        ]
-        .map(Popup::Tool),
-    );
+    windows.extend(all_tools().map(Popup::Tool));
     windows
+}
+
+fn all_tools() -> [Tool; 12] {
+    [
+        Tool::StoredPlans,
+        Tool::UserPoints,
+        Tool::TrackLog,
+        Tool::FlightLog,
+        Tool::WeightBalance,
+        Tool::Databases,
+        Tool::More,
+        Tool::CrewAlerts,
+        Tool::FlowCalibration,
+        Tool::SaveTrack(SavePart::Entire),
+        Tool::SavedTrack(0),
+        Tool::Marked,
+    ]
 }
 
 #[test]

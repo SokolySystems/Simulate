@@ -159,8 +159,15 @@ fn compose(
     })?;
     let mut top_from = p.hits.len();
     let mut projection = None;
+    let mut windows = view.state.popups.as_slice();
     if let Some(area) = panes.page {
-        projection = page::draw(p, view, area)?;
+        // A window with a map of its own stands in the page's place: the scenes of a page
+        // or a window beneath would lie over that map.
+        if let Some(over) = popup::draw_flight_map(p, view, area)? {
+            windows = over;
+        } else {
+            projection = page::draw(p, view, area)?;
+        }
         let edge = if instruments_left(suite) {
             area.x
         } else {
@@ -176,7 +183,7 @@ fn compose(
     if level::has_shortcut(view) {
         p.scene(|ui| level::shortcut(ui, view))?;
     }
-    for open in &view.state.popups {
+    for open in windows {
         top_from = p.hits.len();
         p.scene(|ui| popup::draw(ui, view, open))?;
     }

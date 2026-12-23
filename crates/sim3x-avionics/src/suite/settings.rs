@@ -10,6 +10,7 @@ mod hazards;
 mod map;
 mod position;
 mod shown;
+mod track;
 
 pub use alarms::{AlarmSetup, NextWaypointAlarm};
 pub use display::{BacklightControl, ColourMode, DisplaySetup, Side, StartupPage};
@@ -23,6 +24,7 @@ pub use map::{
 };
 pub use position::{LocationFormat, MapDatum, PositionSetup};
 pub use shown::{Shown, TrafficOnMap, WeatherOnMap};
+pub use track::{RecordMode, TrackColour, TrackInterval, TrackSetup, TrackVector};
 
 use serde::{Deserialize, Serialize};
 
@@ -302,6 +304,8 @@ pub struct Settings {
     pub hazards: HazardSetup,
     /// The fields of the information page.
     pub info_fields: InfoFields,
+    /// The track log and the track vector.
+    pub track: TrackSetup,
 }
 
 /// The fields of the information page.

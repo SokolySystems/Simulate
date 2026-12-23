@@ -22,7 +22,8 @@ use crate::sensed::{GpsFix, Traffic, TrafficService};
 
 use super::alerts::{AlertLevel, Alerts, Sound};
 use super::fms::{Fms, LegKind};
-use super::settings::Settings;
+use super::messages::Cause;
+use super::settings::{AlarmSetup, Settings};
 
 /// Seconds between two looks at the terrain ahead.
 const TERRAIN_EVERY_S: f64 = 1.0;
@@ -133,7 +134,6 @@ pub(super) struct Surroundings<'a> {
     pub(super) airport: Option<&'a NavPoint>,
     /// The airport it is flying to.
     pub(super) destination: Option<&'a NavPoint>,
-    pub(super) uptime_s: f64,
 }
 
 /// The airport the aircraft is flying to: the one it flies direct to, else the last of the
@@ -174,8 +174,16 @@ impl Hazards {
         }
         if self.since_airspace_s >= AIRSPACE_EVERY_S {
             self.since_airspace_s = 0.0;
-            self.watch_airspaces(around, &settings.alarms, db, alerts);
+            self.watch_airspaces(around, &settings.alarms, db);
         }
+    }
+
+    /// What the airspaces around hold a message with.
+    pub(super) fn airspace_causes(&self) -> impl Iterator<Item = Cause> + '_ {
+        self.airspaces_told.iter().map(|(name, nearness)| {
+            let text = format!("{}: {name}", nearness.text());
+            Cause::about(name, text, nearness.urgency())
+        })
     }
 
     fn give(&mut self, found: Option<HazardAlert>, alerts: &mut Alerts) {
@@ -216,27 +224,11 @@ impl Hazards {
         }
     }
 
-    fn watch_airspaces(
-        &mut self,
-        around: &Surroundings<'_>,
-        alarms: &super::settings::AlarmSetup,
-        db: &dyn NavDb,
-        alerts: &mut Alerts,
-    ) {
-        let (Some(fix), Some(altitude)) = (around.fix, around.altitude_ft) else {
-            return;
-        };
-        if around.on_ground {
-            self.airspaces_told.clear();
-            return;
-        }
-        let near = airspace::near(fix, altitude, alarms.airspace, db);
-        for (name, nearness) in &near {
-            let was = self.airspaces_told.iter().find(|(told, _)| told == name);
-            if was.is_none_or(|(_, before)| nearness > before) {
-                alerts.tell(format!("{}: {name}", nearness.text()), around.uptime_s);
-            }
-        }
-        self.airspaces_told = near;
+    fn watch_airspaces(&mut self, around: &Surroundings<'_>, alarms: &AlarmSetup, db: &dyn NavDb) {
+        let flown = around.fix.zip(around.altitude_ft);
+        self.airspaces_told = flown
+            .filter(|_| !around.on_ground)
+            .map(|(fix, altitude)| airspace::near(fix, altitude, alarms.airspace, db))
+            .unwrap_or_default();
     }
 }

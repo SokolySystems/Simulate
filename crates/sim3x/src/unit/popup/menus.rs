@@ -7,7 +7,7 @@ use sim3x_avionics::navdata::ProcedureKind;
 
 use super::super::View;
 use super::super::act::{Act, Entry, HazardWindow, ListId, Page, Popup, Setup, Tool};
-use super::super::forms::{self, GAP, Tile};
+use super::super::forms::{self, GAP, Row, Tile};
 use super::super::page;
 use super::super::state::{main_pages, nearest_pages, page_names};
 use super::super::style::bold;
@@ -50,8 +50,9 @@ pub(super) fn main(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
         open("Flight Plan\nList", Popup::Tool(Tool::StoredPlans)),
         open("User\nWaypoints", Popup::Tool(Tool::UserPoints)),
         open("User\nTimer", Popup::Timer),
-        open("Track\nLog", Popup::Tool(Tool::TrackLog)),
-        open("Flight\nLog", Popup::Tool(Tool::FlightLog)),
+        // With the instruments on the whole screen there is no page to put them on.
+        open("Track\nLog", Popup::Tool(Tool::TrackLog)).enabled(view.state.split),
+        open("Flight\nLog", Popup::Tool(Tool::FlightLog)).enabled(view.state.split),
         open("Weight &\nBalance", Popup::Tool(Tool::WeightBalance)),
         Tile::new("Checklists", Act::Show(Page::Checklists)),
         open("Data\nLink", Popup::Hazard(HazardWindow::DataLink)),
@@ -71,6 +72,42 @@ pub(super) fn page(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
         return;
     }
     forms::form(ui, view.state, ListId::Popup, inside, &rows);
+}
+
+/// Whether `window` has a menu of its own, which the MENU key opens before the main menu.
+pub(crate) const fn has_menu(window: &Popup) -> bool {
+    matches!(
+        window,
+        Popup::Tool(
+            Tool::TrackLog
+                | Tool::SavedTrack(_)
+                | Tool::FlightLog
+                | Tool::FlightMap(..)
+                | Tool::WeightBalance
+                | Tool::UserPoints
+        )
+    )
+}
+
+/// The menu of the window beneath: what it offers besides its own buttons.
+fn window_rows(view: &View<'_>) -> Vec<Row> {
+    let mut beneath = view.state.popups.iter().rev();
+    match beneath.find(|popup| **popup != Popup::WindowMenu) {
+        Some(Popup::Tool(tool)) => super::tools::menu(view, *tool),
+        _ => Vec::new(),
+    }
+}
+
+/// Draws it.
+pub(super) fn of_window(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
+    let inside = ui.window(window, "Options", Some(Act::Nothing));
+    let (body, foot) = inside.split_bottom(32.0);
+    let rows = window_rows(view);
+    if rows.is_empty() {
+        forms::nothing(ui, body, "No Options");
+    }
+    forms::form(ui, view.state, ListId::Popup, body, &rows);
+    ui.lines(foot, "MENU for Main Menu", bold(12.0, Theme::LABEL));
 }
 
 /// Every page of the present group.

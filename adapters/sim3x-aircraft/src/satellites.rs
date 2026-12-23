@@ -16,7 +16,8 @@ const SIDEREAL_DAY_S: f64 = 86_164.1;
 const MASK_DEG: f64 = 7.5;
 
 /// The satellites above the horizon of `antenna` at `utc_s`, in order of their numbers.
-pub(crate) fn in_view(antenna: Geodetic, utc_s: f64) -> Vec<Satellite> {
+/// Without a `fix` the receiver hears them and uses none.
+pub(crate) fn in_view(antenna: Geodetic, utc_s: f64, fix: bool) -> Vec<Satellite> {
     let here = geodetic_to_ecef(&antenna);
     let frame = LocalFrame::at(&antenna);
     (0..PLANES * PER_PLANE)
@@ -28,7 +29,7 @@ pub(crate) fn in_view(antenna: Geodetic, utc_s: f64) -> Vec<Satellite> {
                 elevation_deg: elevation_deg as f32,
                 azimuth_deg: sight.y.atan2(sight.x).to_degrees().rem_euclid(360.0) as f32,
                 signal: (0.25 + 0.7 * elevation_deg.to_radians().sin()) as f32,
-                used: elevation_deg >= MASK_DEG,
+                used: fix && elevation_deg >= MASK_DEG,
             })
         })
         .collect()

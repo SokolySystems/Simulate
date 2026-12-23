@@ -57,6 +57,11 @@ impl Row {
         )
     }
 
+    /// A value with a button on each side that makes it less or more.
+    pub(crate) fn stepped(name: &'static str, value: String, acts: [Act; 2]) -> Self {
+        Self::Steps(name, value, Box::new(acts), None)
+    }
+
     /// A value typed on a keypad.
     pub(crate) fn typed(name: &str, value: String, entry: Entry) -> Self {
         Self::Value(name.to_owned(), value, Act::Enter(entry))

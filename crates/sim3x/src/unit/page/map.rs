@@ -12,7 +12,7 @@ use super::super::forms::Row;
 use super::super::painter::Painter;
 use super::super::style::bold;
 use super::chart_frame::{self, Framing};
-use super::{features, layers, terrain, traffic, weather};
+use super::{features, layers, picking, terrain, traffic, weather};
 
 /// The page.
 pub(super) fn draw(
@@ -42,6 +42,7 @@ pub(super) fn draw(
             chart_frame::chrome(ui, view, &map);
             traffic::status(ui.canvas, suite, &map);
             features::draw(ui, view, &map);
+            picking::strip(ui, view, &map);
             let foot = plan_info(ui, view, area).max(features::strip_h(view));
             weather::ages(ui, view, &map, &weather::shown(view, &map), foot);
         });
@@ -88,7 +89,6 @@ pub(super) fn over(
     map: &MapProjection,
 ) -> Result<(), GlassError> {
     let suite = view.suite;
-    let setup = suite.settings.map;
     let products = weather::shown(view, map);
     p.scene(|ui| {
         ui.clip(map.rect, |ui| {
@@ -105,9 +105,8 @@ pub(super) fn over(
     p.scene(|ui| {
         ui.clip(map.rect, |ui| {
             let c = &mut *ui.canvas;
-            if setup.track_log {
-                layers::track_log(c, suite, map);
-            }
+            layers::flown::proximity(c, suite, map);
+            layers::flown::tracks(c, suite, map);
             layers::rings(c, suite, map);
             layers::plan(c, view, map);
             traffic::on_map(c, suite, map);

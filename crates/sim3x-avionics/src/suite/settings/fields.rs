@@ -66,6 +66,8 @@ pub enum FlightField {
     RamTemperature,
     /// Ground track.
     Track,
+    /// Rate of climb by the satellites.
+    VerticalSpeed,
 }
 
 /// A field about fuel and time flown.
@@ -102,8 +104,18 @@ pub enum PlaceField {
     ReportedAltimeter,
     /// Wind at the nearest reporting station.
     ReportedWind,
+    /// Dew point at the nearest reporting station.
+    ReportedDewPoint,
+    /// Relative humidity at the nearest reporting station.
+    ReportedHumidity,
+    /// Temperature at the nearest reporting station.
+    ReportedTemperature,
     /// Accuracy of the position.
     Accuracy,
+    /// When the sun rises here today.
+    Sunrise,
+    /// When it sets.
+    Sunset,
 }
 
 /// A data field.
@@ -175,12 +187,18 @@ fields! {
     Place PlaceField Accuracy "ACC" "Position Accuracy";
     Flight FlightField RamTemperature "RAT" "Ram Air Temperature";
     Fuel FuelField Remaining "REM" "Fuel Remaining";
+    Place PlaceField Sunrise "SUNRISE" "Sunrise";
+    Place PlaceField Sunset "SUNSET" "Sunset";
     Flight FlightField Track "TRK" "Ground Track";
     Fuel FuelField Used "USD" "Fuel Used";
     Place PlaceField Universal "UTC" "Universal Time";
+    Flight FlightField VerticalSpeed "VS" "Vertical Speed";
     Plan PlanField RequiredVerticalSpeed "VSR" "Vertical Speed Required";
     Plan PlanField Waypoint "WPT" "Next Waypoint";
     Place PlaceField ReportedAltimeter "WX ALTIM" "Reported Altimeter Setting";
+    Place PlaceField ReportedDewPoint "WX DEW PT" "Wx (Dew Point)";
+    Place PlaceField ReportedHumidity "WX HUMIDITY" "Wx (Rel. Humidity)";
+    Place PlaceField ReportedTemperature "WX TEMP" "Wx (Temperature)";
     Place PlaceField ReportedWind "WX WIND" "Reported Wind";
     Plan PlanField CrossTrack "XTK" "Crosstrack Error";
 }

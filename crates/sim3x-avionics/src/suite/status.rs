@@ -1,18 +1,17 @@
-//! The health of the sensors and the engine, and the crew alerts it causes.
+//! The health of the sensors, and the crew alerts it causes.
+
+mod engine;
 
 use alloc::borrow::ToOwned;
 use alloc::string::String;
 use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 
-use crate::aircraft::{BandKind, EngineLimits};
+use crate::aircraft::EngineLimits;
 use crate::earth::wrap_180;
 use crate::sensed::{Sensed, Standby};
 
 use super::alerts::AlertLevel;
-
-/// Speed above which the engine is running, revolutions per minute.
-const RUNNING_RPM: f64 = 500.0;
 
 /// Whether the standby instrument stands in for a primary sensor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -144,31 +143,8 @@ impl Status {
         limits: &EngineLimits,
         protected: bool,
     ) -> Vec<(&'static str, AlertLevel)> {
-        use AlertLevel::{Advisory, Caution, Warning};
-        let mut causes = Vec::new();
-        let engine = &sensed.engine;
-        let running = engine.rpm.is_some_and(|rpm| rpm > RUNNING_RPM);
-        let bad = |gauge: &crate::aircraft::Gauge, value: Option<f64>| {
-            value.is_some_and(|value| gauge.judge(value) == BandKind::Warning)
-        };
-        if running && bad(&limits.oil_pressure, engine.oil_psi) {
-            causes.push(("OIL PRESS", Warning));
-        }
-        if bad(&limits.oil_temperature, engine.oil_f) {
-            causes.push(("OIL TEMP", Warning));
-        }
-        if running && bad(&limits.volts, engine.volts) {
-            let low = engine.volts.is_some_and(|volts| volts < 27.0);
-            causes.push((if low { "LOW VOLTS" } else { "HIGH VOLTS" }, Warning));
-        }
-        for (name, tank) in [
-            ("L FUEL LOW", engine.fuel_left_gal),
-            ("R FUEL LOW", engine.fuel_right_gal),
-        ] {
-            if tank.is_some_and(|gal| limits.fuel.judge(gal) != BandKind::Normal) {
-                causes.push((name, Caution));
-            }
-        }
+        use AlertLevel::{Advisory, Caution};
+        let mut causes = engine::causes(&sensed.engine, limits);
         // A reference that is still finding its level has not failed: the attitude indicator
         // itself tells how far it is.
         if !self.aligning && self.attitude != Reversion::Primary {

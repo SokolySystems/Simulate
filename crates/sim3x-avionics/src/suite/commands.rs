@@ -5,8 +5,8 @@
 //! command finds it, however soon it comes.
 
 use crate::command::{
-    AlertCommand, CheckCommand, Command, LoadCommand, NavCommand, RadioCommand, Select, Setting,
-    TunerId, VnavCommand,
+    AlertCommand, CheckCommand, Command, NavCommand, RadioCommand, Select, Setting, TunerId,
+    VnavCommand,
 };
 use crate::earth::wrap_360;
 use crate::navdata::{FixRole, NavDb, ProcedureKind};
@@ -19,6 +19,7 @@ use super::afcs::AfcsKey;
 use super::alerts::Sound;
 use super::flight::altimeter_for;
 use super::fms::{PlanCommand, PointOrigin};
+use super::messages::Notice;
 use super::nav::{NavSource, SourceKind};
 
 /// `value`, if it is a number at all: a command may come over a network.
@@ -43,12 +44,14 @@ impl Suite {
                 | Command::Plan(_)
                 | Command::Vnav(_)
         );
+        let asked = command.clone();
         let done = self.act(command, db);
         match done {
             Ok(()) if steers => self.navigate(),
             Ok(()) => {}
             Err(refusal) => {
-                if let Some(message) = refusal.message() {
+                let notice = Notice::of(refusal, &asked).map(Notice::text);
+                if let Some(message) = notice.or(refusal.message()) {
                     self.alerts.tell(message, self.sensed.uptime_s);
                 }
             }
@@ -64,7 +67,10 @@ impl Suite {
             Command::Plan(plan) => return self.command_plan(plan, db),
             Command::Afcs(key) => return self.press(key),
             Command::Check(check) => return self.check(check),
-            Command::Load(load) => return self.command_load(load),
+            Command::Load(load) => return self.load.command(load),
+            Command::Log(log) => return self.logs.command(log, self.sensed.utc_s),
+            Command::Proximity(proximity) => return self.proximity.command(proximity),
+            Command::Gps(gps) => return self.receiver.command(gps),
             Command::Vnav(vnav) => return self.command_vnav(vnav),
             Command::Engine(engine) => return self.engine.command(engine, &self.aircraft),
             Command::Alert(AlertCommand::Acknowledge) => {
@@ -72,7 +78,6 @@ impl Suite {
                 self.afcs.acknowledge();
             }
             Command::Alert(AlertCommand::SeeMessages) => self.alerts.see_messages(),
-            Command::Alert(AlertCommand::ClearMessages) => self.alerts.messages.clear(),
             Command::Alert(AlertCommand::SilenceTerrain) => {
                 self.hazards.terrain_silenced = self.hazards.terrain.is_some();
             }
@@ -143,7 +148,8 @@ impl Suite {
         let profile = self.vnav.profile.as_ref();
         if profile.is_some_and(|profile| !flown(&profile.waypoint)) {
             self.vnav.set(None);
-            self.alerts.tell("VNAV Cancelled", self.sensed.uptime_s);
+            let cancelled = Notice::VnavCancelled.text();
+            self.alerts.tell(cancelled, self.sensed.uptime_s);
         }
         Ok(())
     }
@@ -161,18 +167,6 @@ impl Suite {
                 }
             }
             VnavCommand::Messages(on) => self.vnav.messages = on,
-        }
-        Ok(())
-    }
-
-    fn command_load(&mut self, load: LoadCommand) -> Result<(), Refusal> {
-        match load {
-            LoadCommand::Station(index, lb) => {
-                let lb = number(lb)?.max(0.0);
-                let station = self.load.stations_lb.get_mut(index);
-                *station.ok_or(Refusal::NoSuchItem)? = lb;
-            }
-            LoadCommand::Burn(gal) => self.load.burn_gal = number(gal)?.max(0.0),
         }
         Ok(())
     }
@@ -325,6 +319,7 @@ impl Suite {
             Setting::Map(map) => settings.map = map,
             Setting::Hazards(hazards) => settings.hazards = hazards,
             Setting::Info(fields) => settings.info_fields = fields,
+            Setting::Track(track) => settings.track = track,
         }
     }
 

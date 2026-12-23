@@ -24,7 +24,11 @@ const FRAME: Duration = Duration::from_micros(16_667);
 /// Pixels of a trackpad for a row of a mouse wheel.
 const ROW_PX: f64 = 24.0;
 
-/// Shows the display until its window is closed.
+/// Names the folder flight data is logged to. Without it none is.
+const DATA_LOG: &str = "SIM3X_DATA_LOG";
+
+/// Shows the display until its window is closed. With the environment variable
+/// `SIM3X_DATA_LOG` naming a folder, the data of every flight is logged to a file in it.
 ///
 /// # Errors
 ///
@@ -37,8 +41,12 @@ pub fn run() -> Result<(), DisplayError> {
         tracing::warn!(%error, "nothing will be kept for the next time");
     }
     let pictures = folder.join("Screenshots");
+    let mut session = Session::begin(folder, DEFAULT_PORT);
+    if let Some(folder) = std::env::var_os(DATA_LOG) {
+        session.log_to(PathBuf::from(folder));
+    }
     let mut app = App {
-        session: Session::begin(folder, DEFAULT_PORT),
+        session,
         sound: Sound::new(),
         tiles: library.join("Caches/Sim3X Display/tiles"),
         pictures,

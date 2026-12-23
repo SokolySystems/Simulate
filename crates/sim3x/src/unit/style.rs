@@ -22,6 +22,9 @@ pub(crate) const fn narrow(size: f32, colour: Rgba8) -> Text {
     Text::new(FaceId::Condensed, size, colour)
 }
 
+/// Pounds in a kilogram.
+pub(crate) const LB_PER_KG: f64 = 2.204_622_6;
+
 /// The see-through plate behind the tapes.
 pub(crate) const TAPE: Rgba8 = Rgba8::rgba(0, 0, 0, 92);
 /// The darker plate behind a readout.

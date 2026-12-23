@@ -4,6 +4,7 @@ mod airports;
 mod airspace;
 mod aloft;
 mod cells;
+pub(crate) mod flown;
 mod points;
 mod relief;
 mod reports;
@@ -109,26 +110,10 @@ pub(crate) fn ownship(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
     if !map.rect.contains(at) {
         return;
     }
-    let vector = suite.settings.map.track_vector_s;
-    if let Some(seconds) = vector.filter(|_| fix.ground_speed_kt > 30.0) {
-        let ahead = fix.ground_speed_kt * f64::from(seconds) / 3_600.0;
-        let end = fix.at.moved(fix.track_deg, ahead);
-        let end = map.project(end.lat_deg, end.lon_deg);
-        c.edged_line(at, end, 2.0, Theme::CYAN);
-    }
+    flown::vector(c, suite, map);
     let heading = suite.sensed.attitude.and_then(|a| a.heading_deg);
     let nose = heading.map_or(fix.track_deg, |deg| deg + suite.flight.variation_deg);
     symbols::ownship(c, at, map.screen_angle(nose), 21.0);
-}
-
-/// The flown track.
-pub(crate) fn track_log(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
-    const POINTS: usize = 700;
-    let track = &suite.timers.track;
-    let every = track.len().div_ceil(POINTS).max(1);
-    let points: Vec<LatLon> = track.iter().step_by(every).copied().collect();
-    let points = traced(map, &points);
-    c.path(&points, 2.0, Rgba8::rgb(120, 214, 232));
 }
 
 /// The words over a map that has no position to look from.

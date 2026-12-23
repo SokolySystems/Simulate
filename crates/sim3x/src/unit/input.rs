@@ -15,7 +15,7 @@ use super::act::{
     Act, Dragging, HazardAct, HazardWindow, MapAct, Nearest, Page, Popup, Setup, Tool,
 };
 use super::level::Level;
-use super::popup::position_menu;
+use super::popup::{has_menu, position_menu};
 use super::state::instruments_left;
 use super::{DisplayUnit, Key, forms};
 
@@ -367,6 +367,7 @@ impl DisplayUnit {
                 Some(open) if let Some(menu) = HazardWindow::menu_of(open) => {
                     state.open(Popup::Hazard(menu));
                 }
+                Some(window) if has_menu(window) => state.open(Popup::WindowMenu),
                 Some(_) => {
                     state.popups.clear();
                     state.open(Popup::MainMenu);
@@ -388,9 +389,15 @@ impl DisplayUnit {
         if suite.alerts.crew.iter().any(|alert| !alert.acknowledged) {
             out.push(Command::Alert(AlertCommand::Acknowledge));
         }
+        if state.popups.last() == Some(&Popup::Messages) {
+            // What came while they were on the screen has been read too.
+            out.push(Command::Alert(AlertCommand::SeeMessages));
+        }
         if !state.popups.is_empty() {
             state.close();
-        } else if state.split && (state.map.centre.is_some() || state.map.points()) {
+        } else if state.picking.take().is_some()
+            || (state.split && (state.map.centre.is_some() || state.map.points()))
+        {
             state.map.act(MapAct::Recentre);
         } else if suite.settings.display.back_splits {
             state.toggle_split();

@@ -1,14 +1,16 @@
 //! How the map is set up.
 
+mod track;
 mod traffic;
 mod weather;
 
 use sim_glass::{Rect, Ui};
 
+use sim3x_avionics::Suite;
 use sim3x_avionics::command::Command;
 use sim3x_avionics::command::Setting;
 use sim3x_avionics::suite::settings::{
-    Airways, DetailLevel, MapLayers, MapOrientation, MapSetup, MapType, Shown, TextSize,
+    Airways, DetailLevel, MapLayers, MapOrientation, MapSetup, MapType, Shown, TextSize, TrackSetup,
 };
 
 use super::super::View;
@@ -28,6 +30,9 @@ type Tab = (
     fn(&View<'_>) -> Vec<Row>,
     fn(&mut MapSetup, &MapSetup),
 );
+
+/// The place of the tab of the lines.
+const LINE: usize = 2;
 
 const TABS: [Tab; 8] = [
     (
@@ -64,9 +69,8 @@ const TABS: [Tab; 8] = [
     ),
     (
         "Line",
-        |view| lines(view.suite.settings.map),
+        |view| lines(view.suite),
         |now, made| {
-            now.track_vector_s = made.track_vector_s;
             now.track_log = made.track_log;
             now.best_airport_line = made.best_airport_line;
         },
@@ -112,7 +116,11 @@ pub(crate) fn menu(view: &View<'_>) -> Vec<Row> {
         let restored = changed(view.suite.settings.map, |setup| {
             restore(setup, &MapSetup::default());
         });
-        let act = Act::All(vec![Act::Close, restored]);
+        // The recording of the track belongs to the lines, and is no part of the map's setup.
+        let line = view.state.tab(Tabs::MapSetup) == LINE;
+        let track = line.then(|| Act::Send(Command::Set(Setting::Track(TrackSetup::default()))));
+        let acts = [Act::Close, restored].into_iter().chain(track);
+        let act = Act::All(acts.collect());
         Row::Button("Restore Category Defaults".to_owned(), act)
     });
     restore.into_iter().collect()
@@ -281,26 +289,12 @@ fn ground(setup: MapSetup) -> Vec<Row> {
     ]
 }
 
-fn lines(setup: MapSetup) -> Vec<Row> {
-    let vectors = [
-        ("Off", None),
-        ("30 Seconds", Some(30)),
-        ("60 Seconds", Some(60)),
-        ("2 Minutes", Some(120)),
-        ("5 Minutes", Some(300)),
-        ("10 Minutes", Some(600)),
-    ];
-    vec![
-        named(
-            setup,
-            "Track Vector",
-            setup.track_vector_s,
-            vectors,
-            |s, v| s.track_vector_s = v,
-        ),
-        switch(setup, "Track Log", |s| &mut s.track_log),
-        switch(setup, "Best Airport Line", |s| &mut s.best_airport_line),
-    ]
+fn lines(suite: &Suite) -> Vec<Row> {
+    let mut rows = track::rows(suite);
+    rows.push(switch(suite.settings.map, "Best Airport Line", |s| {
+        &mut s.best_airport_line
+    }));
+    rows
 }
 
 fn airports(setup: MapSetup) -> Vec<Row> {

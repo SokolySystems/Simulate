@@ -20,7 +20,7 @@ const NAVAID_PX: f32 = 8.5;
 const FIX_PX: f32 = 7.0;
 
 /// A name on a shaded plate, so it reads over the ground.
-fn label(c: &mut Canvas<'_>, at: Point, size: f32, colour: Rgba8, text: &str) {
+pub(super) fn label(c: &mut Canvas<'_>, at: Point, size: f32, colour: Rgba8, text: &str) {
     let style = narrow(size, colour);
     let wide = c.width(style, text) + 5.0;
     c.fill(Rect::centred(at, wide, size + 4.0), Theme::SHADE);
