@@ -37,6 +37,7 @@ members = [
     "crates/sim-flock",
     "crates/sim-geo",
     "crates/sim-glass",
+    "crates/sim3x",
     "crates/sim-input",
     "crates/sim-link",
     "crates/sim-logistics",
@@ -99,6 +100,7 @@ sim-devices = { path = "crates/sim-devices" }
 sim-flock = { path = "crates/sim-flock" }
 sim-geo = { path = "crates/sim-geo" }
 sim-glass = { path = "crates/sim-glass" }
+sim3x = { path = "crates/sim3x" }
 sim-glass-view = { path = "adapters/sim-glass-view" }
 sim-indicate = { path = "adapters/sim-indicate" }
 sim-input = { path = "crates/sim-input" }

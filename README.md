@@ -73,6 +73,7 @@ cargo run -p simulate-app --release -- --render-flock-videos videos
 | `sim-xil` | `crates/sim-xil` | External SITL/HITL wire protocols: MAVLink v2 HIL and Betaflight SITL |
 | `sim-pack` | `crates/sim-pack` | Binds verified vehicle packages to the simulator; calibration and performance estimation |
 | `sim-glass` | `crates/sim-glass` | Touch display units: anti-aliased lettering, widgets, touch gestures and map windows, drawn as Indicate scenes |
+| `sim3x` | `crates/sim3x` | Sim3X integrated flight deck: avionics, flight plan, flight director, alerts and the 10.6-inch touch display drawn from them |
 | `sim-input` | `crates/sim-input` | Gamepad, joystick, and yoke mapping |
 | `sim-link` | `crates/sim-link` | The shareable simulation link: one URL fragment describing a navigation simulation, decoded and encoded with typed refusals |
 | `sim-scenery` | `crates/sim-scenery` | Elevation, imagery, and airport data |

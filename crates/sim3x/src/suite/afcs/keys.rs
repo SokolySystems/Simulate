@@ -1,0 +1,316 @@
+//! The keys of the mode controller.
+
+use serde::{Deserialize, Serialize};
+
+use super::laws::State;
+use super::{Afcs, Lateral, Situation, Vertical};
+use crate::suite::selections::Selections;
+use crate::suite::vnav::VnavPath;
+
+/// Farthest the wheel moves altitude hold from where it began, feet.
+const ALTITUDE_TRIM_FT: f64 = 200.0;
+/// Limits of the vertical speed reference, feet per minute.
+const VS_LIMIT_FPM: f64 = 2_000.0;
+
+/// A key of the mode controller, or a button on the yoke.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AfcsKey {
+    /// Engages or disengages the autopilot.
+    Autopilot,
+    /// Turns the flight director on or off.
+    Director,
+    /// Levels the aircraft.
+    Level,
+    /// Heading select.
+    Heading,
+    /// Track select.
+    Track,
+    /// Navigation.
+    Nav,
+    /// Approach.
+    Approach,
+    /// Altitude hold.
+    Altitude,
+    /// Vertical speed.
+    VerticalSpeed,
+    /// Indicated airspeed.
+    Airspeed,
+    /// Vertical navigation.
+    VerticalNav,
+    /// The nose up/down wheel, in clicks, nose up positive.
+    Wheel(i32),
+    /// The bank reference of roll hold, in clicks, right positive.
+    Bank(i32),
+    /// The yaw damper.
+    YawDamper,
+    /// Takeoff or go-around.
+    TakeoffGoAround,
+    /// The disconnect button on the yoke.
+    Disconnect,
+    /// Turns envelope protection on or off.
+    Protection,
+}
+
+impl Afcs {
+    /// Does what pressing `key` does. Returns why it could not.
+    pub(in crate::suite) fn press(
+        &mut self,
+        key: AfcsKey,
+        situation: &Situation<'_>,
+        selections: &Selections,
+    ) -> Result<(), &'static str> {
+        match key {
+            AfcsKey::Protection => {
+                self.protection.enabled = !self.protection.enabled;
+                return Ok(());
+            }
+            AfcsKey::Disconnect => {
+                if self.engaged {
+                    self.disconnect_by_hand();
+                } else {
+                    self.acknowledge();
+                }
+                return Ok(());
+            }
+            _ => {}
+        }
+        let state = situation.state().ok_or("Attitude or air data invalid")?;
+        match key {
+            AfcsKey::Autopilot if self.engaged => self.disconnect_by_hand(),
+            AfcsKey::Autopilot => return self.engage(situation, &state),
+            AfcsKey::Director => self.toggle_director(&state),
+            AfcsKey::YawDamper => {
+                if !situation.limits.yaw_damper {
+                    return Err("Yaw damper not installed");
+                }
+                self.yaw_damper = !self.yaw_damper;
+            }
+            AfcsKey::Level => {
+                self.clear_modes();
+                self.turn_on(&state);
+                self.select_lateral(Lateral::Level, &state);
+                self.select_vertical(Vertical::Level, &state);
+                if !self.engaged {
+                    return self.engage(situation, &state);
+                }
+            }
+            AfcsKey::TakeoffGoAround => self.takeoff_go_around(situation, &state),
+            AfcsKey::Heading => self.toggle_lateral(Lateral::Heading, &state),
+            AfcsKey::Track => self.toggle_lateral(Lateral::Track, &state),
+            AfcsKey::Nav => return self.navigate(situation, &state),
+            AfcsKey::Approach => return self.approach(situation, &state),
+            AfcsKey::Altitude => self.toggle_vertical(Vertical::Altitude, &state),
+            AfcsKey::VerticalSpeed => self.toggle_vertical(Vertical::VerticalSpeed, &state),
+            AfcsKey::Airspeed => {
+                self.toggle_vertical(Vertical::Airspeed, &state);
+                if situation.sensed.on_ground {
+                    self.reference.ias_kt = situation.limits.climb_kt;
+                }
+            }
+            AfcsKey::VerticalNav => return self.descend(situation, &state, selections),
+            AfcsKey::Wheel(clicks) => self.wheel(clicks, situation),
+            AfcsKey::Bank(clicks) if self.lateral == Lateral::Roll => {
+                let turned = self.reference.roll_deg + f64::from(clicks);
+                self.reference.roll_deg = turned.clamp(-20.0, 20.0);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn engage(&mut self, situation: &Situation<'_>, state: &State) -> Result<(), &'static str> {
+        let servos = situation.sensed.servos;
+        if !servos.available || servos.disconnect_held {
+            return Err("Autopilot servos not available");
+        }
+        if self.testing {
+            return Err("Autopilot preflight test in progress");
+        }
+        self.turn_on(state);
+        self.engaged = true;
+        self.yaw_damper = situation.limits.yaw_damper;
+        self.disconnect = None;
+        Ok(())
+    }
+
+    /// Turns the director on in its default modes, if it is off.
+    fn turn_on(&mut self, state: &State) {
+        if !self.director {
+            self.director = true;
+            self.clear_modes();
+            self.select_lateral(Lateral::Roll, state);
+            self.select_vertical(Vertical::Pitch, state);
+        }
+    }
+
+    fn clear_modes(&mut self) {
+        self.lateral_armed = None;
+        self.path_armed = None;
+        self.altitude_armed = None;
+    }
+
+    fn toggle_director(&mut self, state: &State) {
+        // The key is dead while the autopilot follows the director.
+        if self.engaged {
+            return;
+        }
+        if self.director {
+            self.director = false;
+            self.clear_modes();
+        } else {
+            self.turn_on(state);
+        }
+    }
+
+    fn toggle_lateral(&mut self, mode: Lateral, state: &State) {
+        self.turn_on(state);
+        let chosen = if self.lateral == mode {
+            Lateral::Roll
+        } else {
+            mode
+        };
+        self.leave_path(state);
+        self.select_lateral(chosen, state);
+    }
+
+    fn toggle_vertical(&mut self, mode: Vertical, state: &State) {
+        self.turn_on(state);
+        // A descent another mode interrupts waits to be captured again.
+        if self.vertical == Vertical::Profile {
+            self.path_armed = Some(Vertical::Profile);
+        }
+        let chosen = if self.vertical == mode {
+            Vertical::Pitch
+        } else {
+            mode
+        };
+        self.select_vertical(chosen, state);
+    }
+
+    /// A glide slope means nothing off its localizer.
+    fn leave_path(&mut self, state: &State) {
+        if matches!(self.vertical, Vertical::Glidepath | Vertical::Glideslope) {
+            self.select_vertical(Vertical::Pitch, state);
+        }
+    }
+
+    fn navigate(&mut self, situation: &Situation<'_>, state: &State) -> Result<(), &'static str> {
+        let on_path = matches!(self.vertical, Vertical::Glidepath | Vertical::Glideslope);
+        let path_armed = matches!(
+            self.path_armed,
+            Some(Vertical::Glidepath | Vertical::Glideslope)
+        );
+        if on_path || path_armed {
+            self.path_armed = self.path_armed.filter(|mode| *mode == Vertical::Profile);
+            self.leave_path(state);
+            return Ok(());
+        }
+        if self.lateral.navigates() && self.lateral_armed.is_none() {
+            self.select_lateral(Lateral::Roll, state);
+            return Ok(());
+        }
+        if self.lateral_armed.take().is_some() {
+            return Ok(());
+        }
+        let mode = Self::lateral_for_source(situation, state, false)
+            .ok_or("No valid navigation signal")?;
+        self.turn_on(state);
+        self.lateral_armed = Some(mode);
+        self.capture_lateral(situation, state);
+        self.flashing.lateral_s = 0.0;
+        Ok(())
+    }
+
+    fn approach(&mut self, situation: &Situation<'_>, state: &State) -> Result<(), &'static str> {
+        let selected = matches!(
+            self.path_armed,
+            Some(Vertical::Glidepath | Vertical::Glideslope)
+        ) || matches!(self.vertical, Vertical::Glidepath | Vertical::Glideslope);
+        if selected {
+            self.path_armed = None;
+            self.lateral_armed = None;
+            self.leave_path(state);
+            if self.lateral.navigates() {
+                self.select_lateral(Lateral::Roll, state);
+            }
+            return Ok(());
+        }
+        let Some((lateral, vertical)) = Self::approach_path(situation) else {
+            return self.navigate(situation, state);
+        };
+        if situation.nav.cdi.right.is_none() {
+            return Err("No valid navigation signal");
+        }
+        self.turn_on(state);
+        if self.lateral != lateral {
+            self.lateral_armed = Some(lateral);
+            self.capture_lateral(situation, state);
+            self.flashing.lateral_s = 0.0;
+        }
+        self.path_armed = Some(vertical);
+        Ok(())
+    }
+
+    fn descend(
+        &mut self,
+        situation: &Situation<'_>,
+        state: &State,
+        selections: &Selections,
+    ) -> Result<(), &'static str> {
+        if self.vertical == Vertical::Profile {
+            self.select_vertical(Vertical::Pitch, state);
+            return Ok(());
+        }
+        if self.path_armed == Some(Vertical::Profile) {
+            self.path_armed = None;
+            return Ok(());
+        }
+        let path: VnavPath = situation.vnav.path.ok_or("No vertical profile")?;
+        if selections.altitude_ft >= state.altitude_ft && path.target_ft >= state.altitude_ft {
+            return Err("Selected altitude is not below");
+        }
+        self.turn_on(state);
+        self.path_armed = Some(Vertical::Profile);
+        Ok(())
+    }
+
+    fn takeoff_go_around(&mut self, situation: &Situation<'_>, state: &State) {
+        self.turn_on(state);
+        self.clear_modes();
+        let (lateral, vertical) = if situation.sensed.on_ground {
+            (Lateral::Takeoff, Vertical::Takeoff)
+        } else {
+            (Lateral::GoAround, Vertical::GoAround)
+        };
+        self.select_lateral(lateral, state);
+        self.select_vertical(vertical, state);
+    }
+
+    fn wheel(&mut self, clicks: i32, situation: &Situation<'_>) {
+        let clicks = f64::from(clicks);
+        let limits = situation.limits;
+        let reference = &mut self.reference;
+        match self.vertical {
+            Vertical::Pitch => {
+                let turned = reference.pitch_deg + clicks * 0.5;
+                reference.pitch_deg = turned.clamp(limits.pitch_deg[0], limits.pitch_deg[1]);
+            }
+            Vertical::Altitude => {
+                let begun = reference.altitude_begun_ft;
+                let turned = reference.altitude_ft + clicks * 10.0;
+                reference.altitude_ft =
+                    turned.clamp(begun - ALTITUDE_TRIM_FT, begun + ALTITUDE_TRIM_FT);
+            }
+            Vertical::VerticalSpeed => {
+                let turned = reference.vs_fpm + clicks * 100.0;
+                reference.vs_fpm = turned.clamp(-VS_LIMIT_FPM, VS_LIMIT_FPM);
+            }
+            // Nose up is slower.
+            Vertical::Airspeed => {
+                let turned = reference.ias_kt - clicks;
+                reference.ias_kt = turned.clamp(limits.speed_kt[0], limits.speed_kt[1]);
+            }
+            _ => {}
+        }
+    }
+}

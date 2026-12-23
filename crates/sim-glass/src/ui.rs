@@ -8,7 +8,7 @@ const CORNER: f32 = 6.0;
 const LEADING: f32 = 1.55;
 
 /// A touch region and what pressing it does.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct HitRegion<A> {
     /// Where, in the coordinates of the scene that registered it.
     pub rect: Rect,
@@ -95,7 +95,8 @@ impl ListLook {
     }
 }
 
-/// A canvas with the touch regions of what is drawn on it. `A` is what pressing does.
+/// A canvas with the touch regions of what is drawn on it. `A` is what pressing does; it
+/// may carry the whole request, so a page needs no table from button to request.
 pub struct Ui<'c, 'b, A> {
     /// The canvas.
     pub canvas: &'c mut Canvas<'b>,
@@ -103,7 +104,7 @@ pub struct Ui<'c, 'b, A> {
     pressed: Option<Point>,
 }
 
-impl<'c, 'b, A: Copy> Ui<'c, 'b, A> {
+impl<'c, 'b, A> Ui<'c, 'b, A> {
     /// Widgets on `canvas`, registering in `hits`. What is under `pressed` is lit.
     pub const fn new(
         canvas: &'c mut Canvas<'b>,

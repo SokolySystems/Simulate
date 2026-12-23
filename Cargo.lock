@@ -7124,6 +7124,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim3x"
+version = "0.1.0"
+dependencies = [
+ "postcard",
+ "serde",
+ "sim-glass",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "simba"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
