@@ -1,5 +1,7 @@
 //! Why the display could not be shown.
 
+use std::path::PathBuf;
+
 /// Why the display could not be shown.
 #[derive(Debug, thiserror::Error)]
 pub enum DisplayError {
@@ -24,6 +26,22 @@ pub enum DisplayError {
     /// The link to a simulator cannot be prepared.
     #[error("the link to a simulator cannot be prepared")]
     Link(#[from] sim_glass_link::LinkError),
+    /// There is no folder for pictures of the screen.
+    #[error("no folder for pictures of the screen at {folder}", folder = folder.display())]
+    Folder {
+        /// Where it was to be.
+        folder: PathBuf,
+        /// What the system says.
+        source: std::io::Error,
+    },
+    /// A picture of the screen could not be written.
+    #[error("no picture of the screen at {path}", path = path.display())]
+    Picture {
+        /// Where it was to be.
+        path: PathBuf,
+        /// What went wrong.
+        source: image::ImageError,
+    },
     /// The system has no windows to give.
     #[error("no event loop")]
     EventLoop(#[from] winit::error::EventLoopError),

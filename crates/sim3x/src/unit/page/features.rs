@@ -9,6 +9,7 @@ use sim3x_avionics::earth::{LatLon, wrap_360};
 use super::super::View;
 use super::super::act::{Act, MapAct, PointFor, Popup};
 use super::super::popup::mark_here;
+use super::super::position::written;
 use super::super::style::{bold, compass, distance, plain};
 use super::super::symbols::{self, Ground};
 
@@ -207,7 +208,7 @@ fn facts(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, cell: Rect, start: Option<La
     ui.button_body(button, ButtonLook::default());
     let elevation = view.db.terrain_ft(on);
     let height = elevation.map_or_else(|| "___".to_owned(), |ft| format!("{ft:.0}"));
-    for (index, line) in (0_u8..).zip(written(on)) {
+    for (index, line) in (0_u8..).zip(written(on, view.suite.settings.position)) {
         let at = pt(button.centre().x, button.y + 11.0 + f32::from(index) * 15.0);
         ui.canvas.text(at, plain(11.5, Theme::CYAN), &line);
     }
@@ -221,21 +222,6 @@ fn facts(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, cell: Rect, start: Option<La
         ],
     );
     ui.hit(button, mark_here(view, on));
-}
-
-/// A latitude and a longitude in degrees and minutes.
-pub(crate) fn written(at: LatLon) -> [String; 2] {
-    let part = |deg: f64, [plus, minus]: [char; 2], figures: usize| {
-        let letter = if deg < 0.0 { minus } else { plus };
-        let minutes = (deg.abs() * 60_000.0).round() / 1_000.0;
-        let whole = (minutes / 60.0).floor();
-        let rest = minutes - whole * 60.0;
-        format!("{letter}{whole:0figures$.0}°{rest:06.3}'")
-    };
-    [
-        part(at.lat_deg, ['N', 'S'], 2),
-        part(at.lon_deg, ['E', 'W'], 3),
-    ]
 }
 
 /// The white box with what is known of the feature, clear of the pointer.

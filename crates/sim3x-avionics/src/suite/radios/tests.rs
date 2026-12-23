@@ -130,7 +130,7 @@ fn the_crew_keeps_frequencies_under_names_of_its_own() {
 
 #[test]
 fn full_radio_memories_still_cross_the_wire() {
-    let mut flier = Flier::touring();
+    let mut flier = level();
     let name: String = "W".repeat(40);
     for index in 0..super::USER_FREQUENCIES {
         for command in [

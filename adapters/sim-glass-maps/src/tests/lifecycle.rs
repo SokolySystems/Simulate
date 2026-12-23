@@ -234,3 +234,32 @@ fn a_finer_screen_gets_a_finer_picture() {
         .expect("it reads back");
     assert_eq!(rgba.len(), 320 * 240 * 4);
 }
+
+/// At night the land gives less light and a lake stands out from it more.
+#[test]
+fn a_map_for_the_night_is_darker_and_its_marks_stand_out_more() {
+    let gpu = gpu();
+    let world = World {
+        zoom: 9.0,
+        ponds: vec![[39.68, -75.61]],
+        ..plain("night")
+    };
+    let mut maps = maps(&gpu, world.loader(), world.sources());
+    let mut look = |night: bool| {
+        let detail = MapDetail {
+            night,
+            ..MapDetail::default()
+        };
+        settle(&gpu, &mut maps, &frame_of(vec![moving_map("map", detail)]));
+        let picture = Picture::of(&maps, "map", RECT);
+        let light = |[r, g, b]: [f64; 3]| r + g + b;
+        (light(picture.at(5, 5)), light(picture.at(80, 60)))
+    };
+    let (land, lake) = look(false);
+    let (dark_land, dark_lake) = look(true);
+    assert!(dark_land < land * 0.6, "{dark_land} {land}");
+    let stands_out = |land: f64, lake: f64| (lake + 1.0) / (land + 1.0);
+    let (by_day, at_night) = (stands_out(land, lake), stands_out(dark_land, dark_lake));
+    assert!(at_night > by_day * 1.2, "{at_night} {by_day}");
+    assert_eq!(look(false), (land, lake), "and back");
+}

@@ -5,8 +5,10 @@ fn a_cycle_knows_its_dates() {
     let edition = of_cycle("Procedures", "2611");
     assert_eq!(edition.coverage, "Procedures");
     assert_eq!(edition.cycle, "2611");
-    assert_eq!(edition.effective, "29-OCT-26");
-    assert_eq!(edition.expires, "26-NOV-26");
+    assert_eq!(edition.effective, "29-OCT-2026");
+    assert_eq!(edition.expires, "26-NOV-2026");
+    let ends = unix_noon([2026, 11, 26]).unwrap() as f64;
+    assert!(!edition.expired(ends - 86_400.0) && edition.expired(ends + 86_400.0));
 }
 
 #[test]
@@ -39,10 +41,7 @@ fn a_day_is_found_in_any_month() {
         assert_eq!(noon % 86_400, 43_200);
         let written = date(noon);
         assert!(written.starts_with(&format!("{:02}-", day[2])), "{written}");
-        assert!(
-            written.ends_with(&format!("{:02}", day[0] % 100)),
-            "{written}"
-        );
+        assert!(written.ends_with(&day[0].to_string()), "{written}");
     }
     assert_eq!(unix_noon([2026, 2, 30]), None);
 }
@@ -50,7 +49,11 @@ fn a_day_is_found_in_any_month() {
 #[test]
 fn a_dated_file_is_effective_on_its_day() {
     let edition = of_day("Obstacles", "05/21/26");
-    assert_eq!(edition.effective, "21-MAY-26");
+    assert_eq!(edition.effective, "21-MAY-2026");
     assert_eq!((edition.cycle.as_str(), edition.expires.as_str()), ("", ""));
+    assert!(
+        !edition.expired(f64::MAX),
+        "what has no end does not expire"
+    );
     assert_eq!(of_day("Obstacles", "a heading").effective, "");
 }

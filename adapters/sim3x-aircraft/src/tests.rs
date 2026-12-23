@@ -31,6 +31,8 @@ const STEP_S: f64 = CYCLES as f64 / C172_RATE_HZ as f64;
 const START_UNIX_S: f64 = 1_783_000_000.0;
 const START_FT: f64 = 3_000.0;
 const CRUISE_M_S: f64 = 55.0;
+/// How long the avionics have been on when a flight begins, seconds.
+const ON_FOR_S: f64 = 60.0;
 
 /// The aeroplane, its flight deck and its pilot.
 struct Flown {
@@ -45,9 +47,6 @@ struct Flown {
     air: Option<AirDataSample>,
     elapsed_s: f64,
 }
-
-/// How long the avionics have been on when a flight begins, seconds: all units are up.
-const ON_FOR_S: f64 = 120.0;
 
 impl Flown {
     /// In trimmed flight at `at` on the true heading `heading_deg`, the avionics up and the

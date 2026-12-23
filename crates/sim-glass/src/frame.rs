@@ -31,6 +31,8 @@ pub struct MapDetail {
     pub borders: bool,
     /// Taxiways, aprons and buildings of an airport.
     pub airport_surface: bool,
+    /// Drawn for the night: darker ground with brighter marks on it.
+    pub night: bool,
 }
 
 impl Default for MapDetail {
@@ -43,6 +45,7 @@ impl Default for MapDetail {
             places: true,
             borders: true,
             airport_surface: true,
+            night: false,
         }
     }
 }

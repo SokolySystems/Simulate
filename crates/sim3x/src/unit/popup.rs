@@ -1,9 +1,15 @@
 //! Windows over the page.
 
+mod checklist;
+mod cleaning;
+mod crew_alerts;
+mod databases;
 mod direct;
 mod feature;
 mod find;
+mod fuel_flow;
 mod hazards;
+mod lean;
 mod menus;
 mod modes;
 mod options;
@@ -14,35 +20,30 @@ mod setup;
 mod tools;
 mod vnav;
 
+pub(crate) use databases::draw as databases;
 pub(crate) use find::row as find_row;
 pub(crate) use menus::procedures_airport;
 pub(crate) use options::chooser;
 pub(crate) use plan::limit;
 pub(crate) use radios::{choose_radio, frequency, group};
-pub(crate) use tools::{databases, mark_here};
+pub(crate) use setup::position_menu;
+pub(crate) use tools::mark_here;
 
 use sim_glass::{ButtonLook, Rect, Theme, Ui, pt};
+
+use sim3x_avionics::Suite;
 
 use super::View;
 use super::act::{Act, Choices, ListId, Popup, Setup, Tool};
 use super::forms::{self, GAP, Tile};
 use super::painter::SCREEN;
-use super::state::instruments_left;
+use super::screen;
 use super::style::{bold, plain};
-use super::{data_bar, eis};
 
-/// Where windows stand: over the page when there is one, else over the flight
-/// instruments.
-pub(crate) fn area(view: &View<'_>) -> Rect {
-    let top = data_bar::HEIGHT;
-    let height = SCREEN.h - top - data_bar::STATUS_H;
-    let half = (SCREEN.w - eis::WIDTH) / 2.0;
-    let left = if view.state.split && !instruments_left(view.suite) {
-        eis::WIDTH
-    } else {
-        eis::WIDTH + half
-    };
-    Rect::new(left, top, half, height)
+/// Where windows stand: over the page, or where one would be.
+pub(crate) fn area(suite: &Suite) -> Rect {
+    let page = screen::panes(suite, true).page;
+    page.unwrap_or(SCREEN)
 }
 
 /// Size of a window, pixels, no larger than its area.
@@ -63,14 +64,15 @@ fn size(popup: &Popup) -> [f32; 2] {
         Popup::Setup(Setup::Keyboard | Setup::Units | Setup::Position | Setup::Autopilot) => {
             [500.0, 330.0]
         }
-        Popup::Tool(Tool::Databases) => [540.0, 440.0],
+        Popup::Tool(Tool::Databases) => [548.0, 560.0],
+        Popup::Tool(Tool::FlowCalibration) => [440.0, 240.0],
         _ => [548.0, 660.0],
     }
 }
 
 /// Draws `popup`.
 pub(crate) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, popup: &Popup) {
-    let area = area(view);
+    let area = area(view.suite);
     let [w, h] = size(popup);
     let window = Rect::centred(area.centre(), w.min(area.w - 8.0), h.min(area.h - 8.0));
     // Nothing beneath the window is reached past its edge.
@@ -96,8 +98,8 @@ pub(crate) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, popup: &Popup) {
         Popup::Radio(which) => radios::draw(ui, view, window, which),
         Popup::Setup(page) => setup::draw(ui, view, window, *page),
         Popup::Tool(tool) => tools::draw(ui, view, window, *tool),
-        Popup::Checklist(index) => tools::checklist(ui, view, window, *index),
-        Popup::LeanAssist => tools::lean(ui, view, window),
+        Popup::Checklist(index) => checklist::draw(ui, view, window, *index),
+        Popup::LeanAssist => lean::draw(ui, view, window),
         Popup::Hazard(about) => hazards::draw(ui, view, window, about),
         Popup::Direct => direct::draw(ui, view, window),
         Popup::Vnav => vnav::draw(ui, view, window),

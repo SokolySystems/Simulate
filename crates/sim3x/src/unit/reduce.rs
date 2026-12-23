@@ -24,11 +24,7 @@ impl DisplayUnit {
                     self.act(act, suite, db, out);
                 }
             }
-            Act::ToggleSplit => {
-                state.split = !state.split;
-                state.popups.clear();
-                state.focus = None;
-            }
+            Act::ToggleSplit => state.toggle_split(),
             Act::Show(page) => state.show(page),
             Act::Open(Popup::Audio) => state.turn_over(Popup::Audio),
             Act::Open(popup) => {
@@ -79,10 +75,7 @@ impl DisplayUnit {
                     pad.fresh = true;
                 }
             }
-            Act::Continue => {
-                state.starting = false;
-                state.split = suite.settings.display.starts_split;
-            }
+            Act::Continue => state.begin(&suite.settings.display),
         }
     }
 

@@ -49,10 +49,15 @@ impl Entry {
                 | NumberFor::VnavBefore
                 | NumberFor::ArrivalAlarm
                 | NumberFor::WaypointDistance
+                | NumberFor::TankFuel
                 | NumberFor::TransitionDistance,
             ) => Keys::Digits {
                 point: true,
                 sign: false,
+            },
+            Self::Number(NumberFor::FlowAdjustment) => Keys::Digits {
+                point: true,
+                sign: true,
             },
             Self::Altitude | Self::Minimums => Keys::Digits {
                 point: false,
@@ -86,6 +91,7 @@ impl Pad {
         let typed = prefill::present(&entry, suite);
         Self {
             entry,
+            cursor: typed.chars().count(),
             typed,
             fresh: true,
         }
@@ -96,22 +102,27 @@ impl Pad {
         match key {
             KeyCap::Type(letter) => {
                 if self.fresh {
-                    self.typed.clear();
+                    self.clear();
                 }
-                let length = self.typed.trim_start_matches('-').len();
                 let second_point = letter == '.' && self.typed.contains('.');
-                if length < self.entry.longest() && !second_point {
-                    self.typed.push(letter);
+                if !second_point && self.put(letter) {
+                    self.cursor = self.cursor.wrapping_add(1);
                 }
             }
             KeyCap::Backspace => {
-                self.typed.pop();
+                let before = self.cursor.checked_sub(1).filter(|at| *at >= self.first());
+                if let Some(at) = before {
+                    self.typed = without(&self.typed, at);
+                    self.cursor = at;
+                }
             }
             KeyCap::Sign => {
                 if let Some(rest) = self.typed.strip_prefix('-') {
                     self.typed = rest.to_owned();
+                    self.cursor = self.cursor.saturating_sub(1);
                 } else {
                     self.typed.insert(0, '-');
+                    self.cursor = self.cursor.wrapping_add(1);
                 }
             }
             KeyCap::Enter | KeyCap::Transfer | KeyCap::EnterIdent => return,
@@ -119,49 +130,83 @@ impl Pad {
         self.fresh = false;
     }
 
-    /// Turns the last character with the knob's inner ring.
+    /// Changes the character under the cursor with the knob's inner ring, which begins a
+    /// new value when the present one has not been touched yet.
     pub(crate) fn turn(&mut self, detents: i32) {
         if self.tune(true, detents) {
             return;
         }
         const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ";
         const DIGITS: &str = "0123456789";
-        let set = if self.entry.keys() == Keys::Letters {
-            LETTERS
-        } else {
-            DIGITS
+        const DECIMALS: &str = "0123456789.";
+        let set = match self.entry.keys() {
+            Keys::Letters => LETTERS,
+            Keys::Digits { point: true, .. } => DECIMALS,
+            Keys::Digits { .. } => DIGITS,
         };
         if self.fresh {
-            self.typed.clear();
+            self.clear();
             self.fresh = false;
         }
-        let last = self.typed.pop();
-        let now = last.and_then(|letter| set.find(letter));
-        let step = match now {
-            Some(at) => at as i32 + detents,
-            None => 0,
+        let under = self.typed.chars().nth(self.cursor);
+        let elsewhere = |letter: char| {
+            let mut others = self.typed.chars().enumerate();
+            letter == '.' && others.any(|(at, other)| other == '.' && at != self.cursor)
         };
-        let at = step.rem_euclid(set.len() as i32) as usize;
-        if let Some(letter) = set.chars().nth(at) {
-            self.typed.push(letter);
+        let last = set.chars().count() as i32;
+        let mut at = under.and_then(|letter| set.find(letter)).map_or_else(
+            || if detents < 0 { last - 1 } else { 0 },
+            |now| (now as i32 + detents).rem_euclid(last),
+        );
+        let letter = |at: i32| set.chars().nth(at as usize);
+        if letter(at).is_some_and(elsewhere) {
+            at = (at + detents.signum()).rem_euclid(last);
+        }
+        if let Some(letter) = letter(at) {
+            self.put(letter);
         }
     }
 
-    /// Moves the cursor with the knob's outer ring: on to a new character, or back.
+    /// Moves the cursor with the knob's outer ring, as far as the place after the last
+    /// character.
     pub(crate) fn step(&mut self, detents: i32) {
         if self.tune(false, detents) {
             return;
         }
-        if detents > 0 {
-            if self.typed.len() < self.entry.longest() {
-                let same = self.typed.chars().last().unwrap_or('0');
-                let next = if same.is_ascii_digit() { '0' } else { 'A' };
-                self.typed.push(next);
-            }
-        } else {
-            self.typed.pop();
+        let end = self.typed.chars().count().min(self.last());
+        if self.fresh {
+            self.fresh = false;
+            self.cursor = if detents > 0 { self.first() } else { end };
+            return;
         }
-        self.fresh = false;
+        let to = self.cursor as i32 + detents;
+        self.cursor = usize::try_from(to).unwrap_or(0).clamp(self.first(), end);
+    }
+
+    fn clear(&mut self) {
+        self.typed.clear();
+        self.cursor = 0;
+    }
+
+    /// The first place the cursor can stand: after the sign.
+    fn first(&self) -> usize {
+        usize::from(self.typed.starts_with('-'))
+    }
+
+    /// The last place a character can stand.
+    fn last(&self) -> usize {
+        self.first() + self.entry.longest().saturating_sub(1)
+    }
+
+    /// Puts a character under the cursor. False when there is no room for it.
+    fn put(&mut self, letter: char) -> bool {
+        if self.cursor > self.last() {
+            return false;
+        }
+        let before = self.typed.chars().take(self.cursor);
+        let after = self.typed.chars().skip(self.cursor.wrapping_add(1));
+        self.typed = before.chain([letter]).chain(after).collect();
+        true
     }
 
     /// What entering it with `key` does, or why it cannot be entered.
@@ -178,4 +223,10 @@ impl Pad {
             _ => act,
         })
     }
+}
+
+/// `text` without its character `at`.
+fn without(text: &str, at: usize) -> String {
+    let others = text.chars().enumerate().filter(|(index, _)| *index != at);
+    others.map(|(_, letter)| letter).collect()
 }

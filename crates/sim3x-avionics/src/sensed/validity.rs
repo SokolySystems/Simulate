@@ -165,5 +165,9 @@ impl Sensed {
         if let Some(weather) = &mut self.weather {
             weather.discard_expired();
         }
+        self.aligning = self.aligning.filter(|done| done.is_finite());
+        for part in [&mut self.light_bus, &mut self.cockpit_lux] {
+            *part = part.filter(|value| value.is_finite());
+        }
     }
 }

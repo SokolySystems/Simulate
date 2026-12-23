@@ -5,7 +5,7 @@ use sim_glass::{Align, GroupId, LayerId, Rect, Theme, Ui, polar, pt};
 use sim3x_avionics::suite::alerts::AlertLevel;
 use sim3x_avionics::suite::settings::WindView;
 
-use super::super::act::{Act, Entry};
+use super::super::act::{Act, Entry, Popup, Tool};
 use super::super::style::{PLATE, compass, flash, flight};
 use super::Scene;
 use sim3x_avionics::command::{AlertCommand, Command};
@@ -132,13 +132,28 @@ pub(super) fn alerts(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
         return;
     }
     let centre = scene.at.compass;
-    let shown = alerts.len().min(ALERTS_SHOWN);
-    let more = alerts.len() > shown;
-    let height = shown as f32 * ALERT_PX + if more { 24.0 } else { 10.0 };
+    // The last line says there are more.
+    let more = alerts.len() > ALERTS_SHOWN;
+    let lines = alerts.len().min(ALERTS_SHOWN);
+    let shown = lines - usize::from(more);
+    let height = lines as f32 * ALERT_PX + 10.0;
     let window = Rect::new(centre.x + 146.0, centre.y - 78.0, 128.0, height);
     ui.canvas
         .rounded(window, 5.0, Some(Theme::BLACK), Some((2.0, Theme::EDGE)));
-    ui.hit(window, Act::Send(Command::Alert(AlertCommand::Acknowledge)));
+    let seen = Act::Send(Command::Alert(AlertCommand::Acknowledge));
+    if more {
+        let every = Act::Open(Popup::Tool(Tool::CrewAlerts));
+        ui.hit(window, Act::All(vec![seen, every]));
+        let foot = pt(window.centre().x, window.bottom() - 6.0);
+        let down = [
+            foot,
+            pt(foot.x - 10.0, foot.y - 13.0),
+            pt(foot.x + 10.0, foot.y - 13.0),
+        ];
+        ui.canvas.polygon(&down, Theme::WHITE);
+    } else {
+        ui.hit(window, seen);
+    }
     for (index, alert) in alerts.iter().take(shown).enumerate() {
         let y = window.y + 5.0 + (index as f32 + 0.5) * ALERT_PX;
         let (colour, urgent) = match alert.level {
@@ -153,14 +168,5 @@ pub(super) fn alerts(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
             style = style.coloured(Theme::WHITE);
         }
         ui.canvas.text(pt(window.x + 8.0, y), style, &alert.text);
-    }
-    if more {
-        let at = pt(window.centre().x, window.bottom() - 9.0);
-        let down = [
-            pt(at.x - 8.0, at.y - 5.0),
-            pt(at.x + 8.0, at.y - 5.0),
-            pt(at.x, at.y + 5.0),
-        ];
-        ui.canvas.polygon(&down, Theme::YELLOW);
     }
 }

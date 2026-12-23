@@ -1,6 +1,7 @@
 //! What the avionics do with readings that are not to be believed.
 
 use super::*;
+use crate::sensed::EngineSensors;
 use crate::suite::afcs::{AfcsKey, Disconnect, Lateral};
 use alloc::boxed::Box;
 
@@ -108,9 +109,9 @@ fn servos_not_heard_from_are_not_engaged() {
 fn an_interruption_is_not_flown_through() {
     let mut flier = flown_with(|_| {}, STEP_S);
     let sensed = flier.suite.sensed.clone();
-    let before = flier.suite.timers.clone();
+    let (before, tanks) = (flier.suite.timers.clone(), flier.suite.tanks);
     flier.suite.step(sensed.clone(), f64::NAN, &EmptyNavDb);
     assert_eq!(flier.suite.timers, before);
     flier.suite.step(sensed, 3_600.0, &EmptyNavDb);
-    assert!(flier.suite.timers.tank_s - before.tank_s <= 1.0);
+    assert!(flier.suite.tanks.elapsed_s - tanks.elapsed_s <= 1.0);
 }

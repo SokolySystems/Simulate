@@ -65,6 +65,8 @@ pub(crate) struct Shows {
     /// It is the map of the terrain.
     terrain: bool,
     ground: Ground,
+    /// It is coloured for the night.
+    night: bool,
 }
 
 impl Shows {
@@ -89,6 +91,7 @@ impl Shows {
             } else {
                 Ground::Coloured
             },
+            night: super::page::night(suite, suite.settings.display.map_colours),
         }
     }
 
@@ -231,6 +234,7 @@ impl Shows {
         MapDetail {
             topography: layers.topography && !white,
             white,
+            night: self.night,
             water: true,
             roads: layers.roads && self.shows(Shown::Auto, ROADS),
             places: layers.cities && self.step == 0,

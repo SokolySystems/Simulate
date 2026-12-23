@@ -145,7 +145,13 @@ fn airports(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
 }
 
 /// The bearing and the distance of a place.
-fn figures(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, cell: Rect, at: LatLon, columns: [f32; 3]) {
+pub(crate) fn figures(
+    ui: &mut Ui<'_, '_, Act>,
+    view: &View<'_>,
+    cell: Rect,
+    at: LatLon,
+    columns: [f32; 3],
+) {
     let Some(fix) = view.suite.sensed.gps else {
         return;
     };
@@ -222,6 +228,7 @@ fn airspaces(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
             AirspaceClass::Alert => "Alert",
             AirspaceClass::Military => "MOA",
             AirspaceClass::Other => "Other",
+            AirspaceClass::EuroAirway => "Airway",
         };
         let limits = format!(
             "{class}   {:.0} - {:.0} FT",
@@ -240,34 +247,4 @@ fn airspaces(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
         let at = pt(cell.right() - 12.0, cell.centre().y);
         ui.canvas.text(at, bold(12.0, colour).right(), words);
     });
-}
-
-/// The nearest airports in a small window. Pressing one opens its page.
-pub(crate) fn brief(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
-    let airports = &view.cache.airports;
-    if airports.is_empty() {
-        forms::nothing(ui, area, "None Within 200 NM");
-        return;
-    }
-    let rows = (area.h / 40.0) as usize;
-    for (index, airport) in airports.iter().take(rows).enumerate() {
-        let cell = Rect::new(area.x, area.y + index as f32 * 40.0, area.w, 38.0);
-        let point = &airport.point;
-        let y = cell.centre().y;
-        ui.canvas.text(
-            pt(cell.x + 8.0, y),
-            bold(13.0, Theme::CYAN).left(),
-            &point.ident,
-        );
-        figures(ui, view, cell, point.at, [0.52, 0.76, 1.0]);
-        let feet = point
-            .longest_runway_ft
-            .map_or_else(String::new, |ft| format!("{ft:.0}"));
-        ui.canvas.text(
-            pt(cell.right() - 6.0, y),
-            bold(11.0, Theme::WHITE).right(),
-            &feet,
-        );
-        ui.hit(cell, Act::Take(PointFor::Look, Box::new(point.clone())));
-    }
 }

@@ -10,7 +10,7 @@ use sim_glass::{
 
 use sim3x_avionics::Suite;
 use sim3x_avionics::earth::{FEET_PER_NM, LatLon, METRES_PER_NM, wrap_360};
-use sim3x_avionics::suite::settings::MapOrientation;
+use sim3x_avionics::suite::settings::{ColourMode, MapOrientation};
 
 use super::super::View;
 use super::super::act::{Act, MapAct};
@@ -105,6 +105,22 @@ pub(crate) fn looking_at(centre: LatLon, up_true_deg: f64, framing: Framing) -> 
         zoom: MapProjection::zoom_for(centre.lat_deg, metres, f64::from(rect.w) / 2.0),
         up_true_deg,
         rect,
+    }
+}
+
+/// Whether a map or a chart coloured by `mode` is drawn for the night now. By itself it is
+/// between seven in the evening and six by the sun where the aircraft is.
+pub(crate) fn night(suite: &Suite, mode: ColourMode) -> bool {
+    match mode {
+        ColourMode::Day => false,
+        ColourMode::Night => true,
+        ColourMode::Auto => {
+            let here = suite.sensed.utc_s.zip(suite.sensed.gps);
+            here.is_some_and(|(utc_s, fix)| {
+                let hour = (utc_s / 3_600.0 + fix.at.lon_deg / 15.0).rem_euclid(24.0);
+                !(6.0..19.0).contains(&hour)
+            })
+        }
     }
 }
 

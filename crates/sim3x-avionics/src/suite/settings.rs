@@ -3,11 +3,16 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+mod alarms;
+mod display;
 mod fields;
 mod hazards;
 mod map;
+mod position;
 mod shown;
 
+pub use alarms::{AlarmSetup, NextWaypointAlarm};
+pub use display::{BacklightControl, ColourMode, DisplaySetup, Side, StartupPage};
 pub use fields::{DataField, FlightField, FuelField, PlaceField, PlanField};
 pub use hazards::{
     AltitudeMode, CautionElevation, HazardSetup, LookAhead, Sensitivity, TerrainSetup, TrafficSetup,
@@ -16,17 +21,48 @@ pub use map::{
     AirportFeatures, AirspaceFeatures, Airways, DetailLevel, MapLayers, MapOrientation, MapSetup,
     MapType, NavaidFeatures, TextSize,
 };
+pub use position::{LocationFormat, MapDatum, PositionSetup};
 pub use shown::{Shown, TrafficOnMap, WeatherOnMap};
 
 use serde::{Deserialize, Serialize};
+
+/// What the altimeter setting is shown in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum PressureUnit {
+    /// Inches of mercury.
+    #[default]
+    Inches,
+    /// Millibars.
+    Millibars,
+    /// Hectopascals, which are millibars by another name.
+    Hectopascals,
+}
+
+impl PressureUnit {
+    /// Whether a setting has four figures before the point instead of two.
+    #[must_use]
+    pub const fn is_metric(self) -> bool {
+        !matches!(self, Self::Inches)
+    }
+
+    /// How it is lettered.
+    #[must_use]
+    pub const fn letters(self) -> &'static str {
+        match self {
+            Self::Inches => "IN",
+            Self::Millibars => "MB",
+            Self::Hectopascals => "HPA",
+        }
+    }
+}
 
 /// Units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Units {
     /// Air temperature is shown in Fahrenheit.
     pub fahrenheit: bool,
-    /// The altimeter setting is shown in hectopascals.
-    pub hectopascals: bool,
+    /// The altimeter setting.
+    pub pressure: PressureUnit,
     /// Weights are shown in kilograms.
     pub kilograms: bool,
 }
@@ -142,73 +178,6 @@ impl Default for PfdSetup {
     }
 }
 
-/// Which side of a display the flight instruments are on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum Side {
-    /// The left.
-    #[default]
-    Left,
-    /// The right.
-    Right,
-}
-
-/// How a day and a night palette are chosen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum ColourMode {
-    /// Full colour.
-    #[default]
-    Day,
-    /// High contrast.
-    Night,
-    /// By the time of day.
-    Auto,
-}
-
-/// The displays themselves.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct DisplaySetup {
-    /// Backlight, zero to one.
-    pub backlight: f32,
-    /// The backlight follows the light in the cockpit.
-    pub photocell: bool,
-    /// The side the flight instruments take when the screen is split.
-    pub split_side: Side,
-    /// The flight display starts with its screen split.
-    pub starts_split: bool,
-    /// Holding `BACK` splits or joins the screen; otherwise pressing it does.
-    pub back_splits: bool,
-    /// Zoom buttons are drawn on maps.
-    pub zoom_buttons: bool,
-    /// Turning the knob clockwise zooms out.
-    pub zoom_reversed: bool,
-    /// The map's palette.
-    pub map_colours: ColourMode,
-    /// The charts' palette.
-    pub chart_colours: ColourMode,
-    /// The checklists are among the main pages.
-    pub checklist_page: bool,
-    /// The keyboard is laid out in alphabetical order instead of a typewriter's.
-    pub alphabetical_keys: bool,
-}
-
-impl Default for DisplaySetup {
-    fn default() -> Self {
-        Self {
-            backlight: 1.0,
-            photocell: false,
-            split_side: Side::Left,
-            starts_split: true,
-            back_splits: true,
-            zoom_buttons: true,
-            zoom_reversed: false,
-            map_colours: ColourMode::Day,
-            chart_colours: ColourMode::Day,
-            checklist_page: true,
-            alphabetical_keys: true,
-        }
-    }
-}
-
 /// Sounds.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SoundSetup {
@@ -252,47 +221,6 @@ pub struct TimeSetup {
     pub format: TimeFormat,
     /// Local time less universal time, minutes; none is by the longitude.
     pub offset_min: Option<i16>,
-}
-
-/// When the next waypoint is announced.
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
-pub enum NextWaypointAlarm {
-    /// Never.
-    Off,
-    /// This far before it, nautical miles.
-    Distance(f64),
-    /// This long before it, seconds.
-    Time(f64),
-    /// When the turn is near.
-    #[default]
-    Turn,
-}
-
-/// The alarms.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct AlarmSetup {
-    /// The destination is announced this far out, nautical miles.
-    pub arrival_nm: Option<f64>,
-    /// The next waypoint.
-    pub next_waypoint: NextWaypointAlarm,
-    /// Stored waypoints with a radius are announced.
-    pub proximity: bool,
-    /// Changing tanks is called for this often, minutes.
-    pub fuel_tank_min: Option<u16>,
-    /// Airspaces are announced, one switch per class.
-    pub airspace: [bool; 6],
-}
-
-impl Default for AlarmSetup {
-    fn default() -> Self {
-        Self {
-            arrival_nm: Some(1.0),
-            next_waypoint: NextWaypointAlarm::Turn,
-            proximity: true,
-            fuel_tank_min: None,
-            airspace: [true, true, true, true, true, false],
-        }
-    }
 }
 
 /// The bar along the top.
@@ -362,6 +290,8 @@ pub struct Settings {
     pub sound: SoundSetup,
     /// The clock.
     pub time: TimeSetup,
+    /// How positions are written.
+    pub position: PositionSetup,
     /// The alarms.
     pub alarms: AlarmSetup,
     /// The bar along the top.

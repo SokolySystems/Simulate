@@ -12,8 +12,8 @@ use super::super::act::{Act, Popup, Tabs};
 use super::super::fields;
 use super::super::forms::{self, Row};
 use super::super::popup::mark_here;
+use super::super::position::written;
 use super::super::style::{bold, compass, plain};
-use super::features::written;
 
 /// The eight points of the compass, from north.
 const POINTS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
@@ -44,7 +44,7 @@ fn position(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
     };
     ui.lines(
         box_at,
-        &written(fix.at).join("\n"),
+        &written(fix.at, suite.settings.position).join("\n"),
         bold(15.0, Theme::WHITE),
     );
     let sure = Act::Open(Popup::Confirm {

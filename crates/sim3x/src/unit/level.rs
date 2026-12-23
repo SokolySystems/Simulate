@@ -1,12 +1,12 @@
 //! Volumes: sliders a finger moves, and the knobs that work them.
 
-use sim_glass::{ButtonLook, Point, Rect, Theme, Ui, pt};
+use sim_glass::{ButtonLook, Rect, Theme, Ui, pt};
 
 use sim3x_avionics::Suite;
 use sim3x_avionics::command::{Command, RadioCommand, TunerId};
 use sim3x_avionics::suite::radios::Tuner;
 
-use super::act::{Act, Dragging, Entry, Pad, Popup, RadioWindow};
+use super::act::{Act, Entry, Pad, Popup, RadioWindow, Slider};
 use super::input::KnobJob;
 use super::style::bold;
 use super::{DisplayUnit, View, popup};
@@ -106,7 +106,7 @@ fn wedge_slider(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, level: Le
         .text(pt(track.x + 4.0, track.y + 9.0), white.left(), &shown);
     let at = pt(track.right() - 5.0, track.bottom() - 9.0);
     ui.canvas.text(at, white.right(), label);
-    ui.hit(track, Act::Slide(level));
+    ui.hit(track, Act::Slide(Slider::Volume(level)));
 }
 
 /// The slider in the middle of its window, between a button for less and one for more.
@@ -134,7 +134,7 @@ pub(super) fn slider(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, leve
     let x = track.x + track.w * level.now(suite);
     let thumb = Rect::centred(pt(x, track.centre().y), 14.0, 34.0);
     ui.canvas.rounded(thumb, 6.0, Some(Theme::GREEN), None);
-    ui.hit(track, Act::Slide(level));
+    ui.hit(track, Act::Slide(Slider::Volume(level)));
 }
 
 /// The radio tuned on the window on top.
@@ -196,13 +196,6 @@ impl DisplayUnit {
         true
     }
 
-    /// Sets the volume whose slider the finger at `at` came down on.
-    pub(super) fn slide(&self, at: Point, out: &mut Vec<Command>) {
-        if let Dragging::Level(level, track) = self.dragging {
-            out.push(level.slid(track, at.x));
-        }
-    }
-
     /// Does what pressing a knob that works a volume does; `false` when it works none.
     pub(super) fn press_level(
         &mut self,
@@ -241,7 +234,7 @@ pub(super) fn has_shortcut(view: &View<'_>) -> bool {
 
 /// The panel for the free knob, at the foot of the half without the window.
 pub(super) fn shortcut(ui: &mut Ui<'_, '_, Act>, view: &View<'_>) {
-    let window = popup::area(view);
+    let window = popup::area(view.suite);
     let left = super::eis::WIDTH;
     let x = if window.x > left {
         left

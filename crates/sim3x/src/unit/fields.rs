@@ -51,8 +51,14 @@ pub(crate) fn enroute(seconds: f64) -> String {
     }
 }
 
+/// Minutes and seconds, however many.
+fn minutes(seconds: f64) -> String {
+    let total = seconds.max(0.0) as u64;
+    format!("{:02}:{:02}", total / 60, total % 60)
+}
+
 /// The local time's offset from universal time, seconds.
-fn offset_s(suite: &Suite) -> f64 {
+pub(crate) fn offset_s(suite: &Suite) -> f64 {
     if let Some(minutes) = suite.settings.time.offset_min {
         return f64::from(minutes) * 60.0;
     }
@@ -259,9 +265,9 @@ fn fuel(suite: &Suite, field: FuelField) -> Shown {
         }
         FuelField::FlightTime => known(Some(suite.timers.flight_s), "", enroute),
         FuelField::Flow => known(flow, "GPH", tenth),
-        FuelField::Remaining => known(Some(engine.fuel_remaining_gal), "GAL", tenth),
+        FuelField::Remaining => known(engine.fuel_remaining(), "GAL", tenth),
         FuelField::Used => known(Some(engine.fuel_used_gal), "GAL", tenth),
-        FuelField::TankTimer => known(Some(suite.timers.tank_s), "", enroute),
+        FuelField::TankTimer => known(Some(suite.tanks.elapsed_s), "", minutes),
     }
 }
 

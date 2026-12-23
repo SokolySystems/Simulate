@@ -10,7 +10,7 @@ use crate::suite::nav::{BearingSource, NavSource};
 use crate::suite::radios::{Isolation, TransponderMode, UserFrequencyCommand};
 use crate::suite::settings::{
     AlarmSetup, DataBarSetup, DisplaySetup, HazardSetup, InfoFields, MapSetup, PfdSetup,
-    SoundSetup, TimeSetup, Units,
+    PositionSetup, SoundSetup, TimeSetup, Units,
 };
 use crate::suite::timers::TimerCommand;
 use crate::suite::vnav::VnavProfile;
@@ -169,6 +169,8 @@ pub enum Setting {
     Sound(SoundSetup),
     /// The clock.
     Time(TimeSetup),
+    /// How positions are written.
+    Position(PositionSetup),
     /// The alarms.
     Alarms(AlarmSetup),
     /// The bar along the top.

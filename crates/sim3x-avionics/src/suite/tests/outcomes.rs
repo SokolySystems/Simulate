@@ -5,6 +5,7 @@ use crate::command::{CheckCommand, LoadCommand, VnavCommand};
 use crate::demo::LOCALIZER_KHZ;
 use crate::refusal::Refusal;
 use crate::suite::afcs::{AfcsKey, Lateral};
+use crate::suite::engine::EngineCommand;
 use crate::suite::fms::FlightPlan;
 use crate::suite::vnav::VnavProfile;
 use alloc::boxed::Box;
@@ -93,6 +94,9 @@ fn commands() -> Vec<Command> {
         Command::Vnav(VnavCommand::Set(Some(profile(f64::NAN)))),
         Command::Check(CheckCommand::Item(90, 0, true)),
         Command::Load(LoadCommand::Station(90, 1.0)),
+        Command::Engine(EngineCommand::FuelRemaining(f64::NAN)),
+        Command::Engine(EngineCommand::CalibrateFlow(1.0)),
+        Command::Engine(EngineCommand::AdjustFlow(4.0)),
     ];
     let keys = KEYS.map(Command::Afcs);
     plans

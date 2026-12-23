@@ -12,6 +12,7 @@ use super::super::act::{Act, Entry, ListId, MapAct, PointFor, Popup, Tabs, TextF
 use super::super::forms::{self, Row};
 use super::super::painter::Painter;
 use super::super::popup::{choose_radio, frequency};
+use super::super::position::written;
 use super::super::style::{bold, compass, distance, plain};
 use super::super::symbols;
 use super::chart_frame::{self, Framing};
@@ -207,7 +208,7 @@ fn position(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, foot: Rect, point: &NavPo
         let at = pt(foot.x + 4.0, foot.centre().y);
         ui.canvas.text(at, bold(12.0, Theme::WHITE).left(), &text);
     }
-    let [north, east] = features::written(point.at);
+    let [north, east] = written(point.at, view.suite.settings.position);
     for (index, line) in (0_u8..).zip([north, east]) {
         let at = pt(foot.right() - 4.0, foot.y + 8.0 + f32::from(index) * 16.0);
         ui.canvas.text(at, plain(11.0, Theme::WHITE).right(), &line);

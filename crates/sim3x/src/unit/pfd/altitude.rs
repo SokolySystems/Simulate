@@ -272,19 +272,20 @@ fn setting(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
     ui.hit(plate, Act::Enter(Entry::Baro));
     let inhg = suite.selections.baro_inhg;
     let centre = plate.centre();
+    let letters = suite.settings.units.pressure.letters();
     let style = flight(13.0, Theme::CYAN).of(GroupId::Air);
     if (inhg - STANDARD_INHG).abs() < 0.001 && suite.flight.altitude_ft > Some(17_500.0) {
         ui.canvas
             .text(centre, flight(13.0, Theme::CYAN), "STD BARO");
-    } else if suite.settings.units.hectopascals {
+    } else if suite.settings.units.pressure.is_metric() {
         let text = format!("{:.0}", inhg * HPA_PER_INHG);
         let unit = flight(8.0, Theme::CYAN);
         ui.canvas
-            .runs(centre, Align::Centre, &[(style, &text), (unit, "HPA")]);
+            .runs(centre, Align::Centre, &[(style, &text), (unit, letters)]);
     } else {
         let text = format!("{inhg:.2}");
         let unit = flight(8.0, Theme::CYAN);
         ui.canvas
-            .runs(centre, Align::Centre, &[(style, &text), (unit, "IN")]);
+            .runs(centre, Align::Centre, &[(style, &text), (unit, letters)]);
     }
 }

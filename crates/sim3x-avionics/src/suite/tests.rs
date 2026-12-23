@@ -1,10 +1,10 @@
+mod engine;
 mod instruments;
 mod outcomes;
 mod validity;
 
 use super::Suite;
 use super::alerts::{AlertLevel, MinimumsStage, Sound};
-use super::engine::EngineCommand;
 use super::fms::PlanCommand;
 use super::hazards::{HazardKind, Threat};
 use super::load::Balance;
@@ -14,7 +14,7 @@ use crate::aircraft::{BandKind, c172s};
 use crate::command::{AlertCommand, Command, NavCommand, RadioCommand, Select, TunerId};
 use crate::demo::{FIELD, Flier, STEP_S, VOR_KHZ, point};
 use crate::navdata::{Airspace, AirspaceClass, EmptyNavDb, Obstacle, PointKind};
-use crate::sensed::{AirData, Attitude, EngineSensors, GpsFix, Sensed, Standby, Traffic};
+use crate::sensed::{AirData, Attitude, GpsFix, Sensed, Standby, Traffic};
 use crate::suite::nav::{BearingSource, NavSource, ToFrom};
 use alloc::borrow::ToOwned;
 use alloc::vec;
@@ -245,60 +245,6 @@ fn an_airspace_ahead_is_told_once_until_it_is_entered() {
     flier.at = FIELD.moved(270.0, 2.0);
     flier.fly(10.0);
     assert!(told(&flier.suite, "Inside Airspace: TEST CLASS D"));
-}
-
-#[test]
-fn the_fuel_computer_counts_and_is_calibrated() {
-    let mut suite = Suite::new(c172s("N12345"));
-    let tabs = Command::Engine(EngineCommand::FuelTabs);
-    suite.command(tabs, &EmptyNavDb).unwrap();
-    let sensed = Sensed {
-        engine: EngineSensors {
-            rpm: Some(2_400.0),
-            manifold_inhg: Some(24.0),
-            fuel_flow_gph: Some(10.0),
-            ..EngineSensors::default()
-        },
-        ..Sensed::default()
-    };
-    for _ in 0..3_600 {
-        suite.step(sensed.clone(), 1.0, &EmptyNavDb);
-    }
-    assert!((suite.engine.fuel_used_gal - 10.0).abs() < 0.01);
-    assert!((suite.engine.fuel_remaining_gal - 25.0).abs() < 0.01);
-    let hours = suite.engine.endurance_h(&sensed.engine).unwrap();
-    assert!((hours - 2.5).abs() < 0.01);
-    assert!((0.6..0.8).contains(&suite.engine.power.unwrap()));
-    let calibrate = Command::Engine(EngineCommand::CalibrateFlow(11.0));
-    suite.command(calibrate, &EmptyNavDb).unwrap();
-    let flow = suite.engine.flow_gph(&sensed.engine).unwrap();
-    assert!((flow - 11.0).abs() < 0.01);
-}
-
-#[test]
-fn lean_assist_finds_the_first_and_last_peak() {
-    let mut suite = Suite::new(c172s("N12345"));
-    let assist = Command::Engine(EngineCommand::LeanAssist(true));
-    suite.command(assist, &EmptyNavDb).unwrap();
-    // Each cylinder's temperature rises to its own peak as the fuel flow falls.
-    let peaks = [9.6, 9.0, 8.5, 8.8];
-    let mut flow = 13.0;
-    while flow > 7.5 {
-        let sensed = Sensed {
-            engine: EngineSensors {
-                fuel_flow_gph: Some(flow),
-                egt_f: peaks.map(|peak: f64| Some(1_480.0 - (flow - peak).abs() * 45.0)),
-                ..EngineSensors::default()
-            },
-            ..Sensed::default()
-        };
-        suite.step(sensed, 0.2, &EmptyNavDb);
-        flow -= 0.02;
-    }
-    let lean = suite.engine.lean.unwrap();
-    assert_eq!((lean.first, lean.last), (Some(0), Some(2)));
-    let at_peak = lean.flow_at_peak_gph.unwrap();
-    assert!((at_peak - 9.6).abs() < 0.25, "{at_peak}");
 }
 
 #[test]

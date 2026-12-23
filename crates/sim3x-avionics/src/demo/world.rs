@@ -33,9 +33,22 @@ pub fn point(ident: &str, kind: PointKind, course_deg: f64, nm: f64) -> NavPoint
     }
 }
 
+/// The database of the demonstration, which is current in its year.
+fn edition() -> Edition {
+    Edition {
+        coverage: "Demonstration Country".to_owned(),
+        cycle: "2701".to_owned(),
+        effective: "01-JAN-2027".to_owned(),
+        expires: "31-DEC-2027".to_owned(),
+        expires_utc_s: Some(1_830_211_200),
+    }
+}
+
 /// One airport with a runway toward the east, its approaches, a station and an airway.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct World {
+    /// The databases it stands for.
+    pub editions: Vec<Edition>,
     /// Height of the ground from ten miles east on, feet.
     pub ridge_ft: f64,
     /// Obstacles.
@@ -48,6 +61,20 @@ pub struct World {
     pub airways: Vec<AirwayLeg>,
     /// The ground rolls, and rises to hills in the west.
     pub hilly: bool,
+}
+
+impl Default for World {
+    fn default() -> Self {
+        Self {
+            editions: vec![edition()],
+            ridge_ft: 0.0,
+            obstacles: Vec::new(),
+            airspaces: Vec::new(),
+            more: Vec::new(),
+            airways: Vec::new(),
+            hilly: false,
+        }
+    }
 }
 
 impl World {
@@ -81,12 +108,7 @@ impl World {
 
 impl NavDb for World {
     fn editions(&self) -> Vec<Edition> {
-        vec![Edition {
-            coverage: "Demonstration country".to_owned(),
-            cycle: "0000".to_owned(),
-            effective: "01-JAN".to_owned(),
-            expires: "31-DEC".to_owned(),
-        }]
+        self.editions.clone()
     }
     fn airport(&self, ident: &str) -> Option<Airport> {
         let point = self

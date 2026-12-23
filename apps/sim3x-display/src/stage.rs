@@ -14,6 +14,7 @@ use winit::window::Window;
 
 use crate::error::DisplayError;
 use crate::notice::{Ask, Notice};
+use crate::screenshot;
 use crate::session::Session;
 
 /// How bright the panel stays behind the card while it shows nothing live.
@@ -25,10 +26,17 @@ pub(crate) struct Stage {
     renderer: Renderer,
     panel: Panel,
     notice: Notice,
-    /// Where map tiles are kept.
-    tiles: PathBuf,
+    folders: Folders,
     /// The panel has been drawn, so there is a last picture.
     drawn: bool,
+}
+
+/// Where the display keeps what it draws from and what it draws.
+pub(crate) struct Folders {
+    /// Map tiles.
+    pub(crate) tiles: PathBuf,
+    /// Pictures of the screen.
+    pub(crate) pictures: PathBuf,
 }
 
 /// How much of the device the map engine may use.
@@ -39,9 +47,8 @@ const TIER: CockpitDeviceTier = if cfg!(target_os = "ios") {
 };
 
 impl Stage {
-    /// The panel in `window`, without maps until it is given charts. Map tiles are to be
-    /// kept in `tiles`.
-    pub(crate) fn new(window: Arc<Window>, tiles: PathBuf) -> Result<Self, DisplayError> {
+    /// The panel in `window`, without maps until it is given charts.
+    pub(crate) fn new(window: Arc<Window>, folders: Folders) -> Result<Self, DisplayError> {
         let [width, height] = whole(&window);
         let mut renderer = pollster::block_on(Renderer::new(Arc::clone(&window), width, height))?;
         renderer.set_backdrop(wgpu::Color::BLACK);
@@ -53,14 +60,14 @@ impl Stage {
             renderer,
             panel,
             notice,
-            tiles,
+            folders,
             drawn: false,
         })
     }
 
     /// Draws the maps anew, with `charts` among them.
     pub(crate) fn use_charts(&mut self, charts: Charts) {
-        let maps = maps(&self.renderer, &self.tiles, charts);
+        let maps = maps(&self.renderer, &self.folders.tiles, charts);
         if let Err(error) = &maps {
             warn!(
                 error = error as &dyn std::error::Error,
@@ -88,6 +95,7 @@ impl Stage {
         let shown = session.shown();
         if let Some(shown) = shown {
             self.panel.draw(gpu, shown);
+            screenshot::serve_blocking(&mut self.panel, gpu, &self.folders.pictures);
             self.drawn = true;
         } else {
             self.notice.show(true);

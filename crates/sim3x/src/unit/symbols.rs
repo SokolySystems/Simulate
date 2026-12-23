@@ -1,15 +1,15 @@
 //! Map symbols.
 
 mod chart;
+mod pages;
 
 use sim_glass::{Canvas, Point, Rgba8, Theme, polar, pt};
 
 use sim3x_avionics::navdata::{NavPoint, NavaidKind, PointKind};
 
-use super::style::bold;
-
+use chart::NAVAID;
 pub(crate) use chart::{Ground, airport, known, navaid, place};
-use chart::{NAVAID, PURPLE};
+pub(crate) use pages::page;
 
 /// Draws what `point` is, `half` its size, as far as the point itself tells.
 pub(crate) fn point(c: &mut Canvas<'_>, at: Point, half: f32, point: &NavPoint) {
@@ -86,68 +86,6 @@ pub(crate) fn tower(
         }
         c.line(pt(0.0, -high - 2.0), pt(0.0, -high - 6.0), 1.5, colour);
     });
-}
-
-/// The sign of a page, in the bar that names it.
-pub(crate) fn page(c: &mut Canvas<'_>, at: Point, half: f32, page: super::act::Page) {
-    use super::act::Page;
-    const BLUE: Rgba8 = Rgba8::rgb(96, 186, 236);
-    let place = |x: f32, y: f32| pt(at.x + x * half, at.y + y * half);
-    match page {
-        Page::Map | Page::Charts | Page::Plan => {
-            let fold = [
-                place(-1.0, -0.6),
-                place(-0.33, -0.9),
-                place(0.33, -0.6),
-                place(1.0, -0.9),
-                place(1.0, 0.6),
-                place(0.33, 0.9),
-                place(-0.33, 0.6),
-                place(-1.0, 0.9),
-            ];
-            c.edged_polygon(&fold, BLUE, 1.2, Theme::WHITE);
-            let route = [place(-0.7, 0.4), place(-0.1, -0.2), place(0.7, 0.1)];
-            c.path(&route, 2.0, Theme::MAGENTA);
-        }
-        Page::Waypoint | Page::Nearest(_) => {
-            c.disc(at, half * 0.95, PURPLE);
-            c.line(place(-0.5, 0.5), place(0.5, -0.5), 3.0, Theme::WHITE);
-        }
-        Page::Weather => {
-            c.disc(place(-0.35, 0.1), half * 0.45, Theme::WHITE);
-            c.disc(place(0.3, -0.05), half * 0.6, Theme::WHITE);
-            c.line(place(-0.3, 0.6), place(-0.5, 1.0), 2.0, BLUE);
-            c.line(place(0.3, 0.6), place(0.1, 1.0), 2.0, BLUE);
-        }
-        Page::Terrain => {
-            let far = [place(-0.2, 0.8), place(0.4, -0.7), place(1.0, 0.8)];
-            let near = [place(-1.0, 0.8), place(-0.4, -0.2), place(0.4, 0.8)];
-            c.polygon(&far, Theme::YELLOW);
-            c.polygon(&near, Theme::RED);
-        }
-        Page::Traffic => {
-            let shape = [
-                place(0.0, -0.9),
-                place(0.9, 0.0),
-                place(0.0, 0.9),
-                place(-0.9, 0.0),
-            ];
-            c.outline(&shape, 2.5, Theme::WHITE);
-        }
-        Page::Info => {
-            c.disc(at, half * 0.95, BLUE);
-            c.text(at, bold(half * 1.1, Theme::WHITE), "i");
-        }
-        Page::Engine => {
-            c.arc(at, half * 0.85, [-2.3, 4.6], 3.0, Theme::GREEN);
-            c.line(at, place(0.5, -0.5), 2.5, Theme::WHITE);
-        }
-        Page::Checklists => {
-            c.outline(&square(at, half * 0.8), 2.0, Theme::WHITE);
-            let tick = [place(-0.45, 0.0), place(-0.1, 0.4), place(0.5, -0.45)];
-            c.path(&tick, 2.5, Theme::GREEN);
-        }
-    }
 }
 
 /// The sign of a tab of the waypoint page.

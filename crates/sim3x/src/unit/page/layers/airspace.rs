@@ -57,7 +57,9 @@ const fn line_of(class: AirspaceClass) -> Line {
         }
         AirspaceClass::Military => (Edge::Toothed, 1.6, Rgba8::rgb(170, 116, 196), DARK_PURPLE),
         AirspaceClass::Alert => (Edge::Blocks, 3.0, Rgba8::rgb(104, 128, 204), DARK_BLUE),
-        AirspaceClass::Other => (Edge::Blocks, 3.0, Rgba8::rgb(150, 98, 168), DARK_PURPLE),
+        AirspaceClass::Other | AirspaceClass::EuroAirway => {
+            (Edge::Blocks, 3.0, Rgba8::rgb(150, 98, 168), DARK_PURPLE)
+        }
     };
     Line {
         edge,

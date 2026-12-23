@@ -83,10 +83,11 @@ fn what_has_no_data_is_crossed_with_its_name() {
 }
 
 #[test]
-fn more_alerts_than_lines_have_a_sign_under_the_last() {
+fn more_alerts_than_lines_have_a_sign_in_place_of_the_last() {
     let sign = |crew: &Crew| {
-        let below = pt(layout().compass.x + 210.0, layout().compass.y + 70.0);
-        let marks = crew.painted_in(Rect::centred(below, 60.0, 30.0), Theme::YELLOW);
+        let compass = layout().compass;
+        let last = pt(compass.x + 210.0, compass.y + 50.0);
+        let marks = crew.painted_in(Rect::centred(last, 60.0, 40.0), Theme::WHITE);
         let mut arrows = marks.iter().filter(|mark| mark.shape == Shape::Filled);
         arrows.any(|mark| mark.at.len() == 3)
     };
@@ -94,7 +95,7 @@ fn more_alerts_than_lines_have_a_sign_under_the_last() {
     let alerts = &crew.flier.suite.alerts.crew;
     assert!(alerts.len() > 7);
     let shown = alerts.iter().filter(|a| !crew.words(&a.text).is_empty());
-    assert_eq!(shown.count(), 7);
+    assert_eq!(shown.count(), 6);
     assert!(sign(&crew));
     assert!(!sign(&faulty(|sensed| sensed.air = None)));
 }

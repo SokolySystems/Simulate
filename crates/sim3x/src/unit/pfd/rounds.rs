@@ -189,11 +189,13 @@ fn altimeter(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, centre: Point) {
     ui.canvas.frame(setting, 1.0, Theme::EDGE);
     ui.hit(setting.inset(-8.0), Act::Enter(Entry::Baro));
     let inhg = suite.selections.baro_inhg;
-    let (text, unit) = if suite.settings.units.hectopascals {
-        (format!("{:.0}", inhg * HPA_PER_INHG), "HPA")
+    let pressure = suite.settings.units.pressure;
+    let text = if pressure.is_metric() {
+        format!("{:.0}", inhg * HPA_PER_INHG)
     } else {
-        (format!("{inhg:.2}"), "IN")
+        format!("{inhg:.2}")
     };
+    let unit = pressure.letters();
     let cyan = flight(12.0, Theme::CYAN);
     ui.canvas.runs(
         setting.centre(),

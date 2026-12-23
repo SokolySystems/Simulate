@@ -123,6 +123,7 @@ fn attitude(record: &Record) -> Option<Attitude> {
         pitch_deg: number("/orientation/pitch-deg")?,
         roll_deg: number("/orientation/roll-deg")?,
         heading_deg: number("/orientation/heading-magnetic-deg").map(wrap_360),
+        heading_doubtful: false,
         turn_rate_dps: number("/orientation/yaw-rate-degps").unwrap_or_default(),
         lateral_g: across.unwrap_or_default() / FEET_PER_S2_IN_G,
         normal_g: down.map_or(1.0, |down| -down / FEET_PER_S2_IN_G),

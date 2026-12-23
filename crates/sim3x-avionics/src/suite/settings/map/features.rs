@@ -222,7 +222,7 @@ impl AirspaceFeatures {
             AirspaceClass::Military => self.military,
             AirspaceClass::Warning => self.warning,
             AirspaceClass::Alert => self.alert,
-            AirspaceClass::Other => self.other,
+            AirspaceClass::Other | AirspaceClass::EuroAirway => self.other,
         }
     }
 }

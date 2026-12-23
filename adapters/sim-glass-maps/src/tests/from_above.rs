@@ -88,6 +88,7 @@ fn nothing_but(water: bool, topography: bool) -> MapDetail {
         places: false,
         borders: false,
         airport_surface: false,
+        night: false,
     }
 }
 

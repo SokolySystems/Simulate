@@ -21,8 +21,9 @@ use sim3x_avionics::suite::hazards::{HazardKind, Nearness, Threat};
 use sim3x_avionics::suite::nav::{BearingSource, NavSource, SourceKind, ToFrom, VerticalKind};
 use sim3x_avionics::suite::radios::{Band, Isolation, TransponderMode, UserFrequencyCommand};
 use sim3x_avionics::suite::settings::{
-    ColourMode, DataField, FlightField, FuelField, GMeterView, Inset, KnobAction, MapOrientation,
-    NextWaypointAlarm, PlaceField, PlanField, Side, TimeFormat, WindView,
+    BacklightControl, ColourMode, DataField, FlightField, FuelField, GMeterView, Inset, KnobAction,
+    LocationFormat, MapDatum, MapOrientation, NextWaypointAlarm, PlaceField, PlanField,
+    PressureUnit, Side, StartupPage, TimeFormat, WindView,
 };
 
 use sim3x_avionics::suite::timers::TimerCommand;
@@ -48,7 +49,8 @@ fn types_on_the_link() -> Registry {
         PlanCommand, PlanField, PlanSource, PointKind, PointOrigin, ProcedureKind, RadioCommand,
         Reversion, Select, Setting, Side, Sound, SourceKind, SpeedLimit, StationKind, Threat,
         TimeFormat, TimerCommand, ToFrom, Transition, TransponderFault, TransponderMode, TunerId, UserFrequencyCommand, Vertical,
-        VerticalKind, VnavCommand, WindView, CrewAction, Received
+        VerticalKind, VnavCommand, WindView, CrewAction, Received, BacklightControl,
+        LocationFormat, MapDatum, PressureUnit, StartupPage
     }
     // The altitude alerter and the autopilot keep these to themselves, and are in every
     // state.

@@ -15,11 +15,13 @@ mod forms;
 mod input;
 mod inset;
 mod level;
+mod notice;
 mod pad;
 mod page;
 mod painter;
 mod pfd;
 mod popup;
+mod position;
 mod reduce;
 mod screen;
 mod state;
@@ -54,7 +56,7 @@ pub enum Key {
     DirectTo,
     /// The page's menu, and then the main menu.
     Menu,
-    /// Back to what was there before. Holding it splits the screen or joins it.
+    /// Back to the screen before. Holding it splits the screen or joins it.
     Back,
 }
 
@@ -73,6 +75,8 @@ pub struct DisplayUnit {
     cache: Cache,
     projection: Option<MapProjection>,
     screenshot: bool,
+    /// What tells that the picture was saved.
+    saved: notice::Saved,
 }
 
 /// What drawing and pressing work with.
@@ -101,6 +105,7 @@ impl DisplayUnit {
             cache: Cache::default(),
             projection: None,
             screenshot: false,
+            saved: notice::Saved::Not,
         }
     }
 
@@ -112,12 +117,17 @@ impl DisplayUnit {
 
     /// Passes the start-up page, as pressing its button does.
     pub const fn pass_startup(&mut self) {
-        self.state.starting = false;
+        self.state.passing = true;
     }
 
     /// Whether the crew asked for a picture of the screen since this was last asked.
     pub const fn take_screenshot_request(&mut self) -> bool {
         std::mem::replace(&mut self.screenshot, false)
+    }
+
+    /// Tells the crew that the picture they asked for has been saved.
+    pub const fn screenshot_saved(&mut self) {
+        self.saved = notice::Saved::Just;
     }
 
     /// Draws the display at `now`, counted from any fixed moment.

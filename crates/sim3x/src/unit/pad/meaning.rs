@@ -80,13 +80,13 @@ pub(super) fn of(pad: &Pad, suite: &Suite, db: &dyn NavDb) -> Result<Act, &'stat
         Entry::Minimums => select(Select::Minimums(Some(number(typed)?))),
         Entry::Baro => {
             let value = number(typed)?;
-            let inhg = if suite.settings.units.hectopascals {
-                value / HPA_PER_INHG
+            let (inhg, reach) = if suite.settings.units.pressure.is_metric() {
+                (value / HPA_PER_INHG, "Enter 932 to 1066")
             } else {
-                value / 100.0
+                (value / 100.0, "Enter 27.50 to 31.50")
             };
             if !(27.5..=31.5).contains(&inhg) {
-                return Err("Enter 27.50 to 31.50");
+                return Err(reach);
             }
             select(Select::Baro(inhg))
         }
@@ -126,7 +126,13 @@ fn measured(what: NumberFor, typed: &str, suite: &Suite) -> Result<Act, &'static
     match what {
         NumberFor::FuelRemaining => engine(EngineCommand::FuelRemaining(value)),
         NumberFor::FuelUsed => engine(EngineCommand::FuelUsed(value)),
-        NumberFor::ActualFuel => engine(EngineCommand::CalibrateFlow(value)),
+        NumberFor::ActualFuel => {
+            let estimated = suite.engine.fuel_estimated_gal();
+            if !(estimated * 0.5..=estimated * 2.0).contains(&value) {
+                return Err("Too far from the estimate");
+            }
+            engine(EngineCommand::CalibrateFlow(value))
+        }
         NumberFor::Station(index) => {
             let pounds = if suite.settings.units.kilograms {
                 value * 2.204_622_6
@@ -156,14 +162,22 @@ fn measured(what: NumberFor, typed: &str, suite: &Suite) -> Result<Act, &'static
         NumberFor::VnavAltitude | NumberFor::VnavRate | NumberFor::VnavBefore => {
             Ok(profile(what, value, suite)?)
         }
-        NumberFor::ArrivalAlarm | NumberFor::WaypointDistance | NumberFor::TankInterval => {
+        NumberFor::FlowAdjustment if (-50.0..=100.0).contains(&value) => {
+            engine(EngineCommand::AdjustFlow(value / 100.0))
+        }
+        NumberFor::FlowAdjustment => Err("Enter -50 to 100"),
+        NumberFor::ArrivalAlarm
+        | NumberFor::WaypointDistance
+        | NumberFor::TankInterval
+        | NumberFor::TankFuel => {
             let mut alarms = suite.settings.alarms;
             match what {
                 NumberFor::ArrivalAlarm => alarms.arrival_nm = Some(value),
                 NumberFor::WaypointDistance => {
                     alarms.next_waypoint = NextWaypointAlarm::Distance(value);
                 }
-                _ => alarms.fuel_tank_min = Some(value.clamp(1.0, 600.0) as u16),
+                NumberFor::TankFuel => alarms.fuel_tank_gal = Some(value.max(0.1)),
+                _ => alarms.fuel_tank_min = Some(value.clamp(1.0, 300.0) as u16),
             }
             Ok(Act::SendClose(Command::Set(Setting::Alarms(alarms))))
         }

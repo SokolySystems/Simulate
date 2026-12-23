@@ -86,7 +86,7 @@ pub(super) enum Grip {
     Case,
 }
 
-pub(super) const fn knob_centre(knob: Knob) -> Point {
+pub(crate) const fn knob_centre(knob: Knob) -> Point {
     match knob {
         Knob::Left => pt(112.0, KNOBS_Y),
         Knob::Right => pt(1_248.0, KNOBS_Y),

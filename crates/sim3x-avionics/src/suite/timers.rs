@@ -78,8 +78,6 @@ pub struct Timers {
     pub flights: Vec<Flight>,
     /// The flight under way.
     pub current: Flight,
-    /// Seconds since the tanks were last to be changed.
-    pub tank_s: f64,
     /// Greatest ground speed, knots.
     pub top_speed_kt: f64,
     slow_s: f64,
@@ -96,7 +94,6 @@ impl Default for Timers {
             recording: true,
             flights: Vec::new(),
             current: Flight::default(),
-            tank_s: 0.0,
             top_speed_kt: 0.0,
             slow_s: 0.0,
             last_at: None,
@@ -125,7 +122,6 @@ impl Timers {
         if !self.flying && moving && !motion.on_ground {
             self.flying = true;
             self.slow_s = 0.0;
-            self.tank_s = 0.0;
             self.current = Flight {
                 began_utc_s: motion.utc_s,
                 from: airport.to_owned(),
@@ -140,7 +136,6 @@ impl Timers {
 
     fn fly(&mut self, motion: Motion<'_>, moving: bool, airport: &str, dt_s: f64) {
         self.flight_s += dt_s;
-        self.tank_s += dt_s;
         self.current.lasted_s += dt_s;
         self.current.distance_nm += motion.speed_kt * dt_s / 3_600.0;
         self.slow_s = if motion.on_ground && !moving {

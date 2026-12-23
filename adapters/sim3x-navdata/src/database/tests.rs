@@ -339,7 +339,7 @@ fn every_part_adds_what_it_has() {
         .map(|e| (e.coverage, e.cycle, e.effective, e.expires))
         .collect();
     let of_cycle = |coverage: &str| {
-        let words = [coverage, "2611", "29-OCT-26", "26-NOV-26"];
+        let words = [coverage, "2611", "29-OCT-2026", "26-NOV-2026"];
         let [coverage, cycle, effective, expires] = words.map(str::to_owned);
         (coverage, cycle, effective, expires)
     };
@@ -349,7 +349,7 @@ fn every_part_adds_what_it_has() {
     );
     assert_eq!(
         (editions[3].0.as_str(), editions[3].2.as_str()),
-        ("Obstacles", "26-NOV-26")
+        ("Obstacles", "26-NOV-2026")
     );
 }
 

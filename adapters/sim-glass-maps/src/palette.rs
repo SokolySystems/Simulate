@@ -1,7 +1,8 @@
 //! The colours of the ground.
 //!
 //! From above the ground is dark, so that white, magenta and cyan symbols stand out over
-//! any height of it. Through the windscreen it is lighter: it stands in for the outside.
+//! any height of it. At night it is darker still, and what is drawn on it brighter. Through
+//! the windscreen it is lighter: it stands in for the outside.
 
 use serde_json::{Value, json};
 
@@ -27,6 +28,60 @@ pub(crate) const FROM_ABOVE: [(f64, &str); 10] = [
     (3800.0, "#6a5a52"),
     (5000.0, "#8e8c8a"),
 ];
+
+/// What a map from above is painted with.
+pub(crate) struct Paint {
+    pub(crate) ground: &'static str,
+    pub(crate) water: &'static str,
+    /// Heights, metres, and the colour of the ground there.
+    pub(crate) heights: [(f64, &'static str); 10],
+    /// The sunlit and the shaded side of a slope.
+    pub(crate) slopes: [&'static str; 2],
+    /// Railways and roads, the smallest road first.
+    pub(crate) roads: [&'static str; 5],
+    /// The borders of states and of nations.
+    pub(crate) borders: [&'static str; 2],
+    /// The names of towns.
+    pub(crate) names: &'static str,
+}
+
+/// All colours, for the day.
+const DAY: Paint = Paint {
+    ground: GROUND,
+    water: WATER,
+    heights: FROM_ABOVE,
+    slopes: ["#8f7650", "#050805"],
+    roads: ["#5c5f63", "#4b4a42", "#5b574a", "#6e6855", "#8c8269"],
+    borders: ["#a9aca6", "#cfd2cb"],
+    names: "#d6d8d0",
+};
+
+/// High contrast, for the night: the ground gives little light, and the marks on it more.
+const NIGHT: Paint = Paint {
+    ground: "#000000",
+    water: "#0a2468",
+    heights: [
+        (-100.0, "#09130c"),
+        (0.0, "#0b180e"),
+        (100.0, "#112010"),
+        (250.0, "#1b2611"),
+        (500.0, "#242611"),
+        (1000.0, "#2c230f"),
+        (1800.0, "#2e1c0e"),
+        (2800.0, "#25150d"),
+        (3800.0, "#2a2421"),
+        (5000.0, "#393837"),
+    ],
+    slopes: ["#39301f", "#000000"],
+    roads: ["#878b90", "#77766c", "#8f8a78", "#ada58a", "#d1c49e"],
+    borders: ["#d8dbd4", "#ffffff"],
+    names: "#ffffff",
+};
+
+/// What a map from above is painted with by day or at `night`.
+pub(crate) const fn from_above(night: bool) -> &'static Paint {
+    if night { &NIGHT } else { &DAY }
+}
 
 /// The same for the terrain ahead.
 const AHEAD: [(f64, &str); 10] = [
@@ -71,8 +126,8 @@ fn ramp(stops: &[(f64, &str)], sea: Option<&str>) -> Value {
 
 /// Colour by height for a map from above; `sea_by_height` draws ground at sea level as
 /// water.
-pub(crate) fn heights_from_above(sea_by_height: bool) -> Value {
-    ramp(&FROM_ABOVE, sea_by_height.then_some(WATER))
+pub(crate) fn heights_from_above(paint: &Paint, sea_by_height: bool) -> Value {
+    ramp(&paint.heights, sea_by_height.then_some(paint.water))
 }
 
 /// Colour by height for the terrain ahead. Ground not yet known stands there at sea level,

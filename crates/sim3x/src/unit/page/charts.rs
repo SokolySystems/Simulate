@@ -10,31 +10,12 @@ use super::super::popup::procedures_airport;
 use super::chart_frame::{self, Framing};
 use super::{features, layers, traffic};
 use sim3x_avionics::navdata::ProcedureKind;
-use sim3x_avionics::suite::settings::ColourMode;
 
 const CHARTS: [(&str, Chart); 3] = [
     ("VFR", Chart::Visual),
     ("IFR Low", Chart::LowEnroute),
     ("IFR High", Chart::HighEnroute),
 ];
-
-/// Whether the charts are drawn for the night now.
-fn night(view: &View<'_>) -> bool {
-    match view.suite.settings.display.chart_colours {
-        ColourMode::Day => false,
-        ColourMode::Night => true,
-        ColourMode::Auto => dark(view),
-    }
-}
-
-/// By the clock where the aircraft is, between seven in the evening and six.
-fn dark(view: &View<'_>) -> bool {
-    let (Some(utc), Some(fix)) = (view.suite.sensed.utc_s, view.suite.sensed.gps) else {
-        return false;
-    };
-    let hour = (utc / 3_600.0 + fix.at.lon_deg / 15.0).rem_euclid(24.0);
-    !(6.0..19.0).contains(&hour)
-}
 
 /// The page.
 pub(super) fn draw(
@@ -71,7 +52,7 @@ pub(super) fn draw(
     let content = MapContent::Chart(ChartView {
         projection: map,
         chart,
-        night: night(view),
+        night: chart_frame::night(suite, suite.settings.display.chart_colours),
     });
     p.map(MapView {
         id: "chart".to_owned(),

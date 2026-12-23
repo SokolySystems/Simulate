@@ -11,7 +11,7 @@ use sim_render::HeadlessGpu;
 use sim3x::face::{FACE_PX, Face};
 use sim3x_avionics::suite::afcs::Afcs;
 
-use super::readback;
+use crate::screenshot::pixels_blocking;
 
 type Picture<'a> = (&'a HeadlessGpu, &'a mut UnitView);
 

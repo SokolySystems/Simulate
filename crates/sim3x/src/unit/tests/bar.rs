@@ -3,7 +3,7 @@
 use sim_glass::{Knob, Rect};
 
 use super::crew::Crew;
-use crate::unit::act::{Act, Entry, Popup, RadioWindow, Setup, Tabs};
+use crate::unit::act::{Act, Entry, Popup, RadioWindow, Setup, Slider, Tabs};
 use crate::unit::level::Level;
 use sim3x_avionics::command::{AudioSwitch, Command, RadioCommand, Setting, TunerId};
 use sim3x_avionics::sensed::units::{ComFault, NavFault, TransponderFault};
@@ -238,7 +238,7 @@ fn the_free_knob_works_the_intercom_when_it_is_set_up_to() {
     let after = audio(&crew).intercom_volume;
     assert!((after[0] - pilot - 0.05).abs() < 1e-3);
     assert!((after[1] - copilot - 0.1).abs() < 1e-3);
-    let slider = Act::Slide(Level::Intercom(1));
+    let slider = Act::Slide(Slider::Volume(Level::Intercom(1)));
     let at = crew.place(|act| *act == slider).unwrap();
     crew.finger(&[at]);
     assert!((audio(&crew).intercom_volume[1] - 0.5).abs() < 0.02);

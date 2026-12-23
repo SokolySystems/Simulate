@@ -19,6 +19,7 @@ use crate::sensed::{
     Ages, AirData, Attitude, DataLink, EngineSensors, GpsFix, NavGuidance, NavSignal,
     ReceiverState, Sensed, Servos, Weather,
 };
+use crate::suite::engine::EngineLog;
 use crate::suite::fms::PlanCommand;
 
 pub use world::{World, point};
@@ -35,6 +36,17 @@ pub const FIELD_FT: f64 = 50.0;
 pub const LOCALIZER_KHZ: u32 = 110_300;
 /// A station a hundred miles of sky around, kilohertz.
 pub const VOR_KHZ: u32 = 114_100;
+
+/// What the engine monitor of an aircraft that has flown before has kept.
+const FLOWN: EngineLog = EngineLog {
+    fuel_remaining_gal: Some(39.6),
+    fuel_used_gal: 4.9,
+    flow_factor: 1.0,
+    tach_h: 1_212.4,
+    total_h: 1_460.8,
+};
+/// Light on the bezel by day, lux.
+const DAYLIGHT_LUX: f32 = 5_000.0;
 
 /// The avionics in a light aircraft that does what the director asks.
 #[derive(Debug)]
@@ -117,6 +129,7 @@ impl Flier {
         flier.weather = Some(surroundings::weather());
         flier.wind = [-6.0, 11.0];
         flier.uptime_s = 1_900.0;
+        flier.suite.engine.restore(&FLOWN);
         for (index, ident) in ["VPBRG", "KTST"].into_iter().enumerate() {
             if let Some(point) = flier.world.named(ident, FIELD).into_iter().next() {
                 let insert = PlanCommand::Insert(index, Box::new(point));
@@ -126,6 +139,7 @@ impl Flier {
         flier.send(Command::Plan(PlanCommand::ActivateLeg(0)));
         flier.send(Command::Select(Select::Altitude(3_000.0)));
         flier.send(Command::Select(Select::HeadingToCurrent));
+        flier.fly(1.0);
         flier
     }
 
@@ -189,6 +203,7 @@ impl Flier {
             },
             traffic: Some(Vec::new()),
             servos: self.servos,
+            cockpit_lux: Some(DAYLIGHT_LUX),
             ages: Ages::default(),
             ..Sensed::default()
         };

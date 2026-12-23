@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use sim3x_avionics::Suite;
 use sim3x_avionics::earth::{LatLon, wrap_180};
 use sim3x_avionics::navdata::{NavPoint, PointKind};
-use sim3x_avionics::suite::settings::{Inset, Side};
+use sim3x_avionics::suite::settings::{DisplaySetup, Inset, Side, StartupPage};
 
 use super::act::{ListId, Nearest, Page, Popup, Tabs};
 use super::level::VolumeWatch;
@@ -45,16 +45,30 @@ struct HeadingDrawn {
     until_s: f64,
 }
 
+/// Screens the display can go back through.
+const REMEMBERED: usize = 24;
+
+/// What is on the screen, less the windows over it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Screen {
+    split: bool,
+    page: Page,
+}
+
 /// What a display remembers for itself.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct State {
     /// The start-up page is still up.
     pub(crate) starting: bool,
+    /// The host passes the start-up page.
+    pub(crate) passing: bool,
     /// The flight instruments share the screen with a page.
     pub(crate) split: bool,
     pub(crate) page: Page,
     /// The last page that was not among the nearest.
     pub(crate) main_page: Page,
+    /// The screens before this one, the last at the end.
+    pub(crate) before: Vec<Screen>,
     pub(crate) popups: Vec<Popup>,
     pub(crate) map: MapLook,
     /// What half the width of the inset maps spans, by window, as places in the list of
@@ -89,9 +103,11 @@ impl State {
     pub(crate) fn new() -> Self {
         Self {
             starting: true,
+            passing: false,
             split: true,
             page: Page::Map,
             main_page: Page::Map,
+            before: Vec::new(),
             popups: Vec::new(),
             map: MapLook::default(),
             inset_range: [FIRST_INSET; 2],
@@ -113,6 +129,9 @@ impl State {
 
     /// Follows what the avionics did since the last frame.
     pub(crate) fn follow(&mut self, suite: &Suite, now_s: f64) {
+        if std::mem::take(&mut self.passing) && self.starting {
+            self.begin(&suite.settings.display);
+        }
         self.map.follow(suite);
         self.follow_heading(suite, now_s);
         self.g_away &= super::pfd::calls_for_g(suite);
@@ -197,11 +216,52 @@ impl State {
 
     /// Turns to `page`, splitting the screen when the flight instruments fill it.
     pub(crate) fn show(&mut self, page: Page) {
-        if !matches!(page, Page::Nearest(_)) {
-            self.main_page = page;
+        self.turn_to(Screen { split: true, page });
+    }
+
+    /// Splits the screen or joins it.
+    pub(crate) fn toggle_split(&mut self) {
+        self.turn_to(Screen {
+            split: !self.split,
+            page: self.page,
+        });
+    }
+
+    /// Returns to the screen before this one, if there was one.
+    pub(crate) fn return_to_last(&mut self) {
+        if let Some(screen) = self.before.pop() {
+            self.put(screen);
         }
-        self.page = page;
-        self.split = true;
+    }
+
+    /// Goes from the start-up page to what the pilot has chosen to begin with.
+    pub(crate) fn begin(&mut self, setup: &DisplaySetup) {
+        self.starting = false;
+        self.put(Screen {
+            split: setup.starts_split,
+            page: first_page(setup.startup_page),
+        });
+    }
+
+    fn turn_to(&mut self, screen: Screen) {
+        let now = Screen {
+            split: self.split,
+            page: self.page,
+        };
+        if screen != now {
+            self.before.push(now);
+            let forgotten = self.before.len().saturating_sub(REMEMBERED);
+            self.before.drain(..forgotten);
+        }
+        self.put(screen);
+    }
+
+    fn put(&mut self, screen: Screen) {
+        if !matches!(screen.page, Page::Nearest(_)) {
+            self.main_page = screen.page;
+        }
+        self.page = screen.page;
+        self.split = screen.split;
         self.popups.clear();
         self.scrolls.remove(&ListId::Page);
         self.focus = None;
@@ -246,6 +306,18 @@ impl State {
         if let Some(page) = pages.get(next) {
             self.show(*page);
         }
+    }
+}
+
+/// The page the display begins with.
+const fn first_page(chosen: StartupPage) -> Page {
+    match chosen {
+        StartupPage::Auto | StartupPage::Map => Page::Map,
+        StartupPage::Charts => Page::Charts,
+        StartupPage::Plan => Page::Plan,
+        StartupPage::Weather => Page::Weather,
+        StartupPage::Terrain => Page::Terrain,
+        StartupPage::Info => Page::Info,
     }
 }
 

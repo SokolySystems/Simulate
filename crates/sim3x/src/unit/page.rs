@@ -30,20 +30,19 @@ use super::style::{BAR, bold};
 use super::symbols;
 
 pub(crate) use alerting::sensitivity;
-pub(crate) use chart_frame::{Framing, frame, ground, scale, scale_nm, zoom_buttons};
+pub(crate) use chart_frame::{Framing, frame, ground, night, scale, scale_nm, zoom_buttons};
 pub(crate) use engine::cylinders;
 #[cfg(test)]
 pub(crate) use layers::Bands;
 pub(crate) use layers::Shading;
 pub(crate) use map::{more as more_of_map, small as small_map};
 pub(crate) use map_setup::{map_setup, menu as map_setup_menu};
-pub(crate) use nearest::brief as nearest_brief;
-pub(crate) use plan::brief as plan_brief;
+pub(crate) use nearest::figures;
 pub(crate) use traffic::Scope;
 pub(crate) use warning::draw as warn;
 pub(crate) use weather::{
-    advisory as weather_advisory, data_link, data_link_menu, legend as weather_legend,
-    products as weather_products, stations as ground_stations,
+    data_link, data_link_menu, legend as weather_legend, products as weather_products,
+    stations as ground_stations,
 };
 
 /// Height of the bar that names the pages.

@@ -50,9 +50,9 @@ fn its_range_is_its_own_and_goes_through_four_settings() {
     assert_eq!(crew.unit.state.hazards.rings_nm(), [2.0, 6.0]);
     crew.tap(&Act::Hazard(HazardAct::ZoomTraffic(-1)));
     assert_eq!(crew.unit.state.hazards.rings_nm(), [6.0, 12.0]);
-    crew.turn(Knob::Right, true, 5);
+    crew.turn(Knob::Right, true, -5);
     assert_eq!(crew.unit.state.hazards.rings_nm(), [12.0, 40.0]);
-    crew.turn(Knob::Right, true, -9);
+    crew.turn(Knob::Right, true, 9);
     assert_eq!(crew.unit.state.hazards.rings_nm(), [0.5, 2.0]);
     assert_eq!(crew.unit.state.map.range_nm().to_bits(), map.to_bits());
 }

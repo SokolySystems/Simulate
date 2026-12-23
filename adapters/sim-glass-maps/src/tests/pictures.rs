@@ -166,6 +166,32 @@ fn pictures_of_real_ground() {
     }
 }
 
+/// The same ground by day and at night.
+#[test]
+#[ignore = "draws real tiles for a person to look at"]
+fn pictures_of_the_night() {
+    let gpu = gpu();
+    let (loader, sources) = real_world();
+    let mut maps = maps(&gpu, loader, sources);
+    for (name, place, range_nm) in [
+        ("wilmington-3nm", [39.68, -75.61], 3.0),
+        ("wilmington-10nm", [39.68, -75.61], 10.0),
+        ("alps-20nm", [46.22, 7.33], 20.0),
+    ] {
+        for (time, night) in [("day", false), ("night", true)] {
+            let detail = MapDetail {
+                night,
+                ..MapDetail::default()
+            };
+            let view = above(MAP, projection(place, range_nm, 0.0), detail);
+            let frame = frame_of(vec![view.clone()]);
+            let patience = (Instant::now(), Duration::from_secs(40), 1.0);
+            wait_for_tiles(&gpu, &mut maps, &frame, patience);
+            save(&maps, &view, &format!("{name}-{time}"));
+        }
+    }
+}
+
 #[test]
 #[ignore = "draws published charts for a person to look at"]
 fn pictures_of_published_charts() {

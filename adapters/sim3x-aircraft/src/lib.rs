@@ -9,6 +9,7 @@
 
 mod air_data;
 mod data_link;
+mod daylight;
 mod engine;
 mod installation;
 mod radio;

@@ -3,7 +3,11 @@
 
 use sim_glass::{Align, ButtonLook, ListLook, Rect, Rgba8, Theme, Ui, pt};
 
-use super::act::{Act, Choices, Entry, ListId, Popup, Tabs};
+use sim3x_avionics::Suite;
+use sim3x_avionics::command::{Command, Setting};
+use sim3x_avionics::suite::settings::DisplaySetup;
+
+use super::act::{Act, Choices, Entry, ListId, Popup, Slider, Tabs};
 use super::state::State;
 use super::style::{bold, plain};
 
@@ -27,6 +31,11 @@ pub(crate) enum Row {
     Button(String, Act),
     /// A name and buttons side by side, each lit or not.
     Buttons(String, Vec<(String, bool, Act)>),
+    /// A name and a value between a button that lowers it and one that raises it. Pressing
+    /// the value may do something too.
+    Steps(&'static str, String, Box<[Act; 2]>, Option<Act>),
+    /// A name and a slider that stands at this part of its track.
+    Slider(&'static str, Slider, f32),
 }
 
 impl Row {
@@ -124,7 +133,96 @@ fn draw_row(ui: &mut Ui<'_, '_, Act>, cell: Rect, row: &Row) {
                 ui.button(place, name, look.selected(*lit), act.clone());
             }
         }
+        Row::Steps(name, shown, acts, act) => {
+            named(ui, name, Theme::WHITE);
+            let [less, more] = &**acts;
+            steps(ui, value, shown, [less, more], act.as_ref());
+        }
+        Row::Slider(name, slider, at) => {
+            named(ui, name, Theme::WHITE);
+            draw_slider(ui, value, *slider, *at);
+        }
     }
+}
+
+/// A value between a button that lowers it and one that raises it.
+pub(crate) fn steps(
+    ui: &mut Ui<'_, '_, Act>,
+    area: Rect,
+    shown: &str,
+    [less, more]: [&Act; 2],
+    act: Option<&Act>,
+) {
+    let look = ButtonLook::default().sized(15.0);
+    let side = (area.w * 0.24).min(52.0);
+    let (minus, rest) = area.split_left(side);
+    let (middle, plus) = rest.split_left(rest.w - side);
+    ui.button(minus, "-", look, less.clone());
+    ui.button(plus, "+", look, more.clone());
+    let middle = Rect::new(middle.x + 2.0, middle.y, middle.w - 4.0, middle.h);
+    let value = look.sized(12.0).coloured(Theme::CYAN);
+    if let Some(act) = act {
+        ui.button(middle, shown, value, act.clone());
+    } else {
+        let style = bold(12.0, Theme::CYAN);
+        ui.canvas
+            .text_within(middle.centre(), style, middle.w, shown);
+    }
+}
+
+/// The part of a slider's place that its handle runs along.
+fn track(place: Rect) -> Rect {
+    Rect::new(place.x + 14.0, place.centre().y - 3.0, place.w - 84.0, 6.0)
+}
+
+fn draw_slider(ui: &mut Ui<'_, '_, Act>, place: Rect, slider: Slider, at: f32) {
+    let track = track(place);
+    let x = track.x + track.w * at.clamp(0.0, 1.0);
+    ui.canvas.rounded(track, 3.0, Some(Theme::RULE), None);
+    let filled = Rect::new(track.x, track.y, x - track.x, track.h);
+    ui.canvas.fill(filled, Theme::CYAN);
+    let handle = Rect::centred(pt(x, track.centre().y), 18.0, 30.0);
+    let edge = Some((1.5, Theme::EDGE));
+    ui.canvas
+        .rounded(handle, 5.0, Some(Theme::BUTTON_TOP), edge);
+    let shown = format!("{:.0}%", at * 100.0);
+    let right = pt(place.right() - 4.0, track.centre().y);
+    ui.canvas
+        .text(right, bold(12.0, Theme::CYAN).right(), &shown);
+    ui.hit(place, Act::Slide(slider));
+}
+
+/// What a finger at `x` on `slider`, which stands at `place`, sets.
+pub(crate) fn slid(slider: Slider, place: Rect, x: f32, suite: &Suite) -> Command {
+    let track = track(place);
+    let part = ((x - track.x) / track.w).clamp(0.0, 1.0);
+    let part = (part * 100.0).round() / 100.0;
+    let settings = &suite.settings;
+    match slider {
+        Slider::Volume(level) => level.slid(place, x),
+        Slider::Backlight => {
+            let mut display = settings.display;
+            display.backlight = part.max(DisplaySetup::DIMMEST);
+            Command::Set(Setting::Display(display))
+        }
+        Slider::MessageVolume => {
+            let mut sound = settings.sound;
+            sound.messages = part;
+            Command::Set(Setting::Sound(sound))
+        }
+    }
+}
+
+/// A frame with its title set into the top edge. Returns what lies inside it.
+pub(crate) fn group(ui: &mut Ui<'_, '_, Act>, area: Rect, title: &str) -> Rect {
+    let r = Rect::new(area.x, area.y + 8.0, area.w, area.h - 8.0);
+    ui.canvas.rounded(r, 6.0, None, Some((1.5, Theme::EDGE)));
+    let style = bold(11.0, Theme::WHITE);
+    let wide = ui.canvas.width(style, title) + 14.0;
+    let at = pt(r.centre().x, r.y);
+    ui.canvas.fill(Rect::centred(at, wide, 14.0), Theme::PANEL);
+    ui.canvas.text(at, style, title);
+    r.inset(8.0)
 }
 
 /// A button of a grid.

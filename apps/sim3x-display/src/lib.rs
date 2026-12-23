@@ -8,6 +8,7 @@
 mod app;
 mod error;
 mod notice;
+mod screenshot;
 mod session;
 mod sound;
 mod stage;

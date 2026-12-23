@@ -13,6 +13,7 @@ use super::crew::Crew;
 use crate::unit::act::Page;
 
 mod autopilot;
+mod engine;
 mod flying;
 mod hazards;
 pub(super) mod instruments;
@@ -56,6 +57,7 @@ fn settings(crew: &Crew) -> Settings {
 fn write_frames() {
     let folder = PathBuf::from(std::env::var_os("SIM3X_FRAMES").unwrap());
     let shots = [
+        engine::SHOTS,
         flying::SHOTS,
         instruments::SHOTS,
         autopilot::SHOTS,

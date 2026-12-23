@@ -1,15 +1,17 @@
 //! The menus.
 
-use sim_glass::{Rect, Ui};
+use sim_glass::{ButtonLook, Rect, Theme, Ui, pt};
 
 use sim3x_avionics::command::TunerId;
 use sim3x_avionics::navdata::ProcedureKind;
 
 use super::super::View;
 use super::super::act::{Act, Entry, HazardWindow, ListId, Page, Popup, Setup, Tool};
-use super::super::forms::{self, Tile};
+use super::super::forms::{self, GAP, Tile};
 use super::super::page;
 use super::super::state::{main_pages, nearest_pages, page_names};
+use super::super::style::bold;
+use super::super::symbols;
 
 /// The airport whose procedures are offered first: the destination, else the nearest.
 pub(crate) fn procedures_airport(view: &View<'_>) -> Option<String> {
@@ -52,10 +54,9 @@ pub(super) fn main(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
         open("Flight\nLog", Popup::Tool(Tool::FlightLog)),
         open("Weight &\nBalance", Popup::Tool(Tool::WeightBalance)),
         Tile::new("Checklists", Act::Show(Page::Checklists)),
-        open("Messages", Popup::Messages),
-        open("Databases", Popup::Tool(Tool::Databases)),
         open("Data\nLink", Popup::Hazard(HazardWindow::DataLink)),
-        open("Setup", Popup::SetupMenu),
+        Tile::new("Tools", Act::Open(Popup::Tool(Tool::More))),
+        Tile::new("Setup", Act::Open(Popup::SetupMenu)),
     ];
     forms::grid(ui, inside, 4, 92.0, tiles);
 }
@@ -86,14 +87,53 @@ pub(super) fn select_page(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rec
     } else {
         main_pages(view.suite)
     };
-    let tiles = pages
-        .into_iter()
-        .map(|page| {
+    const TALL: f32 = 96.0;
+    for (index, page) in pages.into_iter().enumerate() {
+        let wide = (inside.w - 3.0 * GAP) / 4.0;
+        let cell = Rect::new(
+            inside.x + (index % 4) as f32 * (wide + GAP),
+            inside.y + (index / 4) as f32 * (TALL + GAP),
+            wide,
+            TALL,
+        );
+        let here = page == view.state.page;
+        ui.button_body(cell, ButtonLook::default());
+        symbols::page(ui.canvas, pt(cell.centre().x, cell.y + 34.0), 20.0, page);
+        let name = Rect::new(cell.x, cell.y + 58.0, cell.w, 34.0);
+        ui.lines(name, tile_name(page), bold(11.0, Theme::WHITE));
+        if here {
+            ui.canvas.frame(cell, 3.0, Theme::CYAN);
+        }
+        ui.hit(cell, Act::Show(page));
+    }
+}
+
+/// The name of a page beneath its sign.
+const fn tile_name(page: Page) -> &'static str {
+    match page {
+        Page::Charts => "Enroute\nCharts",
+        Page::Plan => "Active\nFlight Plan",
+        page => {
             let [name, _] = page_names(page);
-            Tile::new(name, Act::Show(page)).selected(page == view.state.page)
-        })
-        .collect();
-    forms::grid(ui, inside, 3, 84.0, tiles);
+            name
+        }
+    }
+}
+
+/// The tools.
+pub(super) fn tools(ui: &mut Ui<'_, '_, Act>, area: Rect) {
+    let open = |label: &str, popup: Popup| Tile::new(label, Act::Open(popup));
+    let tiles = vec![
+        open("Messages", Popup::Messages),
+        open("Data\nLink", Popup::Hazard(HazardWindow::DataLink)),
+        open("CAS\nMessages", Popup::Tool(Tool::CrewAlerts)),
+        open("Database\nInformation", Popup::Tool(Tool::Databases)),
+        open(
+            "Screen\nCleaning",
+            Popup::Tool(Tool::Cleaning { right: true }),
+        ),
+    ];
+    forms::grid(ui, area, 3, 84.0, tiles);
 }
 
 /// The pages of the setup.

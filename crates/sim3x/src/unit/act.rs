@@ -78,6 +78,15 @@ pub(crate) enum Tool {
     FlightLog,
     WeightBalance,
     Databases,
+    /// The other tools.
+    More,
+    /// Half of the screen dark and dead, to wipe it: the right one, or the left.
+    Cleaning {
+        right: bool,
+    },
+    /// The crew alerts, more than fit beside the compass.
+    CrewAlerts,
+    FlowCalibration,
 }
 
 /// What a number typed on a keypad is for.
@@ -96,6 +105,8 @@ pub(crate) enum NumberFor {
     WaypointDistance,
     TransitionDistance,
     TankInterval,
+    TankFuel,
+    FlowAdjustment,
     DirectCourse,
 }
 
@@ -205,6 +216,17 @@ pub(crate) enum ListId {
     Page,
     /// The window's on top.
     Popup,
+    /// The small window beside the compass, by its place.
+    Inset(usize),
+}
+
+/// Something set by sliding a finger along it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Slider {
+    Backlight,
+    MessageVolume,
+    /// A volume of the radios or the intercom.
+    Volume(Level),
 }
 
 /// A choice between named things.
@@ -232,6 +254,8 @@ pub(crate) struct Told {
 pub(crate) struct Pad {
     pub(crate) entry: Entry,
     pub(crate) typed: String,
+    /// The character the next one replaces, counted from the first.
+    pub(crate) cursor: usize,
     /// What is shown is the present value: the first key replaces it.
     pub(crate) fresh: bool,
 }
@@ -312,8 +336,8 @@ pub(crate) enum Act {
     Map(MapAct),
     /// A list: dragging scrolls it, as far as this many pixels.
     Scroll(ListId, u32),
-    /// Sets a volume by where the finger is.
-    Slide(Level),
+    /// A slider: it goes to where the finger is.
+    Slide(Slider),
     /// Turns to a tab.
     Tab(Tabs, usize),
     /// Takes a waypoint for what it was looked up for.
@@ -339,8 +363,8 @@ pub(crate) enum Dragging {
     Map,
     /// A list, and how far it scrolls.
     List(ListId, u32),
-    /// The slider of a volume, over its track.
-    Level(Level, Rect),
+    /// A slider, and where it stands.
+    Slider(Slider, Rect),
     /// Something that does not move.
     Nothing,
 }

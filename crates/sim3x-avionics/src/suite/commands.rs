@@ -66,6 +66,7 @@ impl Suite {
             Command::Check(check) => return self.check(check),
             Command::Load(load) => return self.command_load(load),
             Command::Vnav(vnav) => return self.command_vnav(vnav),
+            Command::Engine(engine) => return self.engine.command(engine, &self.aircraft),
             Command::Alert(AlertCommand::Acknowledge) => {
                 self.alerts.acknowledge();
                 self.afcs.acknowledge();
@@ -80,7 +81,6 @@ impl Suite {
             }
             Command::Timer(timer) => self.timers.command(timer),
             Command::Set(setting) => self.set(setting),
-            Command::Engine(engine) => self.engine.command(engine, &self.aircraft),
         }
         Ok(())
     }
@@ -319,6 +319,7 @@ impl Suite {
             Setting::Display(display) => settings.display = display,
             Setting::Sound(sound) => settings.sound = sound,
             Setting::Time(time) => settings.time = time,
+            Setting::Position(position) => settings.position = position,
             Setting::Alarms(alarms) => settings.alarms = alarms,
             Setting::DataBar(bar) => settings.data_bar = bar,
             Setting::Map(map) => settings.map = map,

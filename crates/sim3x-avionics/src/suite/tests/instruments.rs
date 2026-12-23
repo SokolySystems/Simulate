@@ -45,17 +45,17 @@ fn a_reference_that_first_finds_its_level_has_not_failed() {
         let mut crew = flier.suite.alerts.crew.iter();
         crew.any(|alert| alert.text == text)
     };
-    assert!(told(&flier, "AHRS ALIGN") && !told(&flier, "AHRS FAIL"));
+    assert!(!told(&flier, "AHRS FAIL"));
     assert_eq!(flier.suite.sensed.attitude, None);
     let refused = flier.ask(Command::Afcs(AfcsKey::Autopilot));
     assert!(refused.is_err() && !flier.suite.afcs.engaged);
     // One that aligns again in flight goes on giving an attitude, to be checked.
     flier.fault = |sensed| sensed.aligning = Some(0.4);
     flier.fly(0.1);
-    assert!(told(&flier, "AHRS ALIGN") && flier.suite.sensed.attitude.is_some());
-    flier.fault = |_| {};
+    assert!(flier.suite.sensed.attitude.is_some() && !told(&flier, "AHRS FAIL"));
+    flier.fault = |sensed| sensed.attitude = None;
     flier.fly(0.1);
-    assert!(!told(&flier, "AHRS ALIGN"));
+    assert!(told(&flier, "AHRS FAIL"));
 }
 
 #[test]

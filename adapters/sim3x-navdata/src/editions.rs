@@ -11,6 +11,8 @@ const MONTHS: [&str; 12] = [
     "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
 ];
 const SECONDS_PER_DAY: i64 = 86_400;
+/// The years a date with two figures for its year counts from.
+const CENTURY: usize = 2_000;
 
 /// The cycle a code such as `2611` names: the eleventh of 2026.
 pub(crate) fn cycle_of(code: &str) -> Option<AiracCycle> {
@@ -32,6 +34,7 @@ pub(crate) fn of_cycle(coverage: &str, code: &str) -> Edition {
         cycle: code.to_owned(),
         effective: window.map(|(from, _)| date(from)).unwrap_or_default(),
         expires: window.map(|(_, until)| date(until)).unwrap_or_default(),
+        expires_utc_s: window.map(|(_, until)| until),
     }
 }
 
@@ -39,7 +42,7 @@ pub(crate) fn of_cycle(coverage: &str, code: &str) -> Edition {
 pub(crate) fn of_day(coverage: &str, month_day_year: &str) -> Edition {
     let mut parts = month_day_year.split('/').map(str::parse::<usize>);
     let day = match [parts.next(), parts.next(), parts.next()] {
-        [Some(Ok(month)), Some(Ok(day)), Some(Ok(year))] => day_of(year, month, day),
+        [Some(Ok(month)), Some(Ok(day)), Some(Ok(year))] => day_of(CENTURY + year, month, day),
         _ => String::new(),
     };
     Edition {
@@ -47,6 +50,7 @@ pub(crate) fn of_day(coverage: &str, month_day_year: &str) -> Edition {
         cycle: String::new(),
         effective: day,
         expires: String::new(),
+        expires_utc_s: None,
     }
 }
 
@@ -67,7 +71,7 @@ pub(crate) fn airports_effective(airports: &AirportDatabase) -> Option<i64> {
     unix_noon(newest)
 }
 
-/// `29-OCT-26`.
+/// `29-OCT-2026`.
 fn date(unix_s: i64) -> String {
     let (year, month, day) = utc_ymd_from_unix(unix_s);
     day_of(year.unsigned_abs() as usize, month as usize, day as usize)
@@ -75,7 +79,7 @@ fn date(unix_s: i64) -> String {
 
 fn day_of(year: usize, month: usize, day: usize) -> String {
     let month = MONTHS.get(month.wrapping_sub(1)).copied();
-    format!("{day:02}-{}-{:02}", month.unwrap_or("???"), year % 100)
+    format!("{day:02}-{}-{year:04}", month.unwrap_or("???"))
 }
 
 /// Noon of a calendar day. Cycles change at 09:01, so noon is inside the day's own cycle.

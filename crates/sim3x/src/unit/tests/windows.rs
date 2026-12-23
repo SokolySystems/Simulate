@@ -83,6 +83,9 @@ fn all_windows() -> Vec<Popup> {
             Tool::FlightLog,
             Tool::WeightBalance,
             Tool::Databases,
+            Tool::More,
+            Tool::CrewAlerts,
+            Tool::FlowCalibration,
         ]
         .map(Popup::Tool),
     );

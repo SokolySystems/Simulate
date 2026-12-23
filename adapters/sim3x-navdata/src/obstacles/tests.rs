@@ -44,7 +44,7 @@ fn a_record_is_read_by_its_columns() {
     let both = obstacles.near(LatLon::new(39.67, -75.5), 20.0);
     let lighted: Vec<bool> = both.iter().map(|obstacle| obstacle.lighted).collect();
     assert_eq!(lighted, [false, true], "nearest first");
-    assert_eq!(obstacles.edition().effective, "26-NOV-26");
+    assert_eq!(obstacles.edition().effective, "26-NOV-2026");
 }
 
 #[test]

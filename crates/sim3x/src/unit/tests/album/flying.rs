@@ -3,21 +3,17 @@
 use sim_glass::Knob;
 use sim3x_avionics::Command;
 use sim3x_avionics::command::TunerId;
-use sim3x_avionics::command::{
-    AlertCommand, NavCommand, RadioCommand, Select, Setting, VnavCommand,
-};
+use sim3x_avionics::command::{NavCommand, RadioCommand, Select, Setting, VnavCommand};
 use sim3x_avionics::demo::{FIELD, Flier, LOCALIZER_KHZ, VOR_KHZ};
 use sim3x_avionics::suite::afcs::AfcsKey;
-use sim3x_avionics::suite::engine::EngineCommand;
 use sim3x_avionics::suite::fms::PlanCommand;
 use sim3x_avionics::suite::nav::{BearingSource, NavSource};
-use sim3x_avionics::suite::settings::{GMeterView, Inset, Units, WindView};
+use sim3x_avionics::suite::settings::{GMeterView, Inset, PressureUnit, Units, WindView};
 use sim3x_avionics::suite::vnav::VnavProfile;
 
 use super::super::crew::Crew;
 use super::{Shot, set_pfd};
 use crate::unit::Key;
-use crate::unit::act::Popup;
 
 pub(super) fn full(crew: &mut Crew) {
     crew.hold(Key::Back);
@@ -122,7 +118,7 @@ pub(super) const SHOTS: &[Shot] = &[
         full(crew);
         crew.flier.send(Command::Select(Select::Baro(30.42)));
         let units = Units {
-            hectopascals: true,
+            pressure: PressureUnit::Hectopascals,
             ..Units::default()
         };
         crew.flier.send(Command::Set(Setting::Units(units)));
@@ -309,22 +305,6 @@ pub(super) const SHOTS: &[Shot] = &[
         crew.flier.hands = Some([0.0, -16.0]);
         crew.pass(6.0);
     }),
-    ("08-crew-alerts-new", |crew| {
-        crew.flier.fault = sick_engine;
-        crew.pass(3.0);
-    }),
-    ("08-crew-alerts-acknowledged", |crew| {
-        crew.flier.fault = sick_engine;
-        crew.pass(3.0);
-        crew.flier.send(Command::Alert(AlertCommand::Acknowledge));
-        crew.pass(1.0);
-    }),
-    ("10-lean-assist-begun", |crew| {
-        crew.flier
-            .send(Command::Engine(EngineCommand::LeanAssist(true)));
-        crew.pass(2.0);
-        crew.open(Popup::LeanAssist);
-    }),
 ];
 
 fn marker(crew: &mut Crew, which: u8) {
@@ -335,13 +315,6 @@ fn marker(crew: &mut Crew, which: u8) {
         _ => |sensed| sensed.marker = Some(2),
     };
     crew.pass(0.5);
-}
-
-fn sick_engine(sensed: &mut sim3x_avionics::sensed::Sensed) {
-    sensed.engine.oil_psi = Some(12.0);
-    sensed.engine.volts = Some(23.0);
-    sensed.engine.oil_f = Some(249.0);
-    sensed.engine.fuel_left_gal = Some(3.0);
 }
 
 pub(super) fn descend(crew: &mut Crew, before_nm: f64) {

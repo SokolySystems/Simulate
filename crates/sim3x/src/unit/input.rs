@@ -11,10 +11,13 @@ use sim3x_avionics::suite::afcs::{AfcsKey, Lateral, Vertical};
 use sim3x_avionics::suite::settings::KnobAction;
 use sim3x_avionics::{Suite, command::AlertCommand};
 
-use super::act::{Act, Dragging, HazardAct, HazardWindow, MapAct, Nearest, Page, Popup};
+use super::act::{
+    Act, Dragging, HazardAct, HazardWindow, MapAct, Nearest, Page, Popup, Setup, Tool,
+};
 use super::level::Level;
+use super::popup::position_menu;
 use super::state::instruments_left;
-use super::{DisplayUnit, Key};
+use super::{DisplayUnit, Key, forms};
 
 /// Seconds the knobs keep their other job after they were last used for it.
 const OTHER_KNOB_S: f64 = 10.0;
@@ -63,11 +66,11 @@ impl DisplayUnit {
             } => self.turn(Ring { knob, ring }, detents, suite, now_s, &mut out),
             UnitInput::Press(knob) => self.press(knob, suite, db, now_s, &mut out),
             UnitInput::Key(key) => self.key(key, suite, &mut out),
-            UnitInput::HoldKey(Key::Back) if suite.settings.display.back_splits => {
-                self.state.split = !self.state.split;
-                self.state.focus = None;
+            // The start-up page is left with its button and with any key, held or not.
+            UnitInput::HoldKey(Key::Back) if !self.state.starting => self.state.toggle_split(),
+            UnitInput::HoldKey(Key::Menu) => {
+                self.screenshot = suite.settings.display.screenshots;
             }
-            UnitInput::HoldKey(Key::Menu) => self.screenshot = true,
             UnitInput::HoldKey(key) => self.key(key, suite, &mut out),
         }
         out
@@ -77,9 +80,9 @@ impl DisplayUnit {
         match gesture {
             Gesture::Down(at) => {
                 self.dragging = self.movable(at);
-                self.slide(at, out);
                 self.spread = 1.0;
                 self.state.focus = None;
+                self.slide(at, suite, out);
             }
             Gesture::Tap(at) => {
                 let under = self.hits.iter().rev().find(|hit| hit.rect.contains(at));
@@ -89,9 +92,9 @@ impl DisplayUnit {
                     None => {}
                 }
             }
-            Gesture::Drag { at, by, .. } => {
+            Gesture::Drag { by, at, .. } => {
                 self.drag(by);
-                self.slide(at, out);
+                self.slide(at, suite, out);
             }
             Gesture::Pinch { about, scale } => self.pinch(about, scale),
             Gesture::DragEnd { .. } | Gesture::Release | Gesture::Hold(_) => {
@@ -106,8 +109,8 @@ impl DisplayUnit {
         for hit in self.hits.iter().rev().filter(|hit| hit.rect.contains(at)) {
             match hit.action {
                 Act::Scroll(list, limit) => return Dragging::List(list, limit),
+                Act::Slide(slider) => return Dragging::Slider(slider, hit.rect),
                 Act::Map(MapAct::Look) => return Dragging::Map,
-                Act::Slide(level) => return Dragging::Level(level, hit.rect),
                 Act::Nothing => return Dragging::Nothing,
                 _ => {}
             }
@@ -131,7 +134,14 @@ impl DisplayUnit {
                     ..map
                 });
             }
-            Dragging::Level(..) | Dragging::Nothing => {}
+            Dragging::Slider(..) | Dragging::Nothing => {}
+        }
+    }
+
+    /// Sets the slider that the finger is on to where the finger is.
+    fn slide(&self, at: Point, suite: &Suite, out: &mut Vec<Command>) {
+        if let Dragging::Slider(slider, track) = self.dragging {
+            out.push(forms::slid(slider, track, at.x, suite));
         }
     }
 
@@ -238,7 +248,7 @@ impl DisplayUnit {
             self.move_focus(detents);
         } else if inner {
             let reversed = suite.settings.display.zoom_reversed;
-            let steps = if reversed { detents } else { -detents };
+            let steps = if reversed { -detents } else { detents };
             if self.state.page == Page::Traffic {
                 self.state.hazards.act(HazardAct::ZoomTraffic(steps));
             } else {
@@ -289,7 +299,7 @@ impl DisplayUnit {
         self.hits.iter().skip(self.top_from).filter(|hit| {
             !matches!(
                 hit.action,
-                Act::Nothing | Act::Scroll(..) | Act::Map(MapAct::Look)
+                Act::Nothing | Act::Scroll(..) | Act::Slide(_) | Act::Map(MapAct::Look)
             )
         })
     }
@@ -333,7 +343,9 @@ impl DisplayUnit {
 
     fn key(&mut self, key: Key, suite: &Suite, out: &mut Vec<Command>) {
         let state = &mut self.state;
-        state.starting = false;
+        if state.starting {
+            state.begin(&suite.settings.display);
+        }
         match key {
             Key::Nearest => {
                 let there = matches!(state.page, Page::Nearest(_)) && state.popups.is_empty();
@@ -348,8 +360,10 @@ impl DisplayUnit {
                 state.popups.clear();
                 state.open(Popup::Direct);
             }
-            Key::Menu => match state.popups.last() {
+            Key::Menu => match state.popups.last_mut() {
                 Some(Popup::MainMenu) => state.close(),
+                Some(Popup::Tool(Tool::Cleaning { right })) => *right = !*right,
+                Some(Popup::Setup(Setup::Position)) => state.open(position_menu()),
                 Some(open) if let Some(menu) = HazardWindow::menu_of(open) => {
                     state.open(Popup::Hazard(menu));
                 }
@@ -378,13 +392,10 @@ impl DisplayUnit {
             state.close();
         } else if state.split && (state.map.centre.is_some() || state.map.points()) {
             state.map.act(MapAct::Recentre);
-        } else if state.split && matches!(state.page, Page::Nearest(_)) {
-            let page = state.main_page;
-            state.show(page);
-        } else if !suite.settings.display.back_splits {
-            state.split = !state.split;
-        } else if state.split && state.page != Page::Map {
-            state.show(Page::Map);
+        } else if suite.settings.display.back_splits {
+            state.toggle_split();
+        } else {
+            state.return_to_last();
         }
     }
 }

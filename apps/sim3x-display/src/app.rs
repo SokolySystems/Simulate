@@ -15,7 +15,7 @@ use winit::window::{Window, WindowAttributes, WindowId};
 use crate::error::DisplayError;
 use crate::session::{Session, Status};
 use crate::sound::Sound;
-use crate::stage::Stage;
+use crate::stage::{Folders, Stage};
 
 /// The mouse, among the fingers.
 const MOUSE: u32 = u32::MAX;
@@ -36,10 +36,12 @@ pub fn run() -> Result<(), DisplayError> {
     if let Err(error) = std::fs::create_dir_all(&folder) {
         tracing::warn!(%error, "nothing will be kept for the next time");
     }
+    let pictures = folder.join("Screenshots");
     let mut app = App {
         session: Session::begin(folder, DEFAULT_PORT),
         sound: Sound::new(),
         tiles: library.join("Caches/Sim3X Display/tiles"),
+        pictures,
         stage: None,
         cursor: [0.0; 2],
         pressed: false,
@@ -57,6 +59,8 @@ struct App {
     session: Session,
     sound: Sound,
     tiles: PathBuf,
+    /// Where pictures of the screen are saved.
+    pictures: PathBuf,
     stage: Option<Stage>,
     cursor: [f64; 2],
     pressed: bool,
@@ -143,7 +147,13 @@ impl ApplicationHandler for App {
             let stage = event_loop
                 .create_window(attributes())
                 .map_err(DisplayError::from)
-                .and_then(|window| Stage::new(Arc::new(window), self.tiles.clone()));
+                .and_then(|window| {
+                    let folders = Folders {
+                        tiles: self.tiles.clone(),
+                        pictures: self.pictures.clone(),
+                    };
+                    Stage::new(Arc::new(window), folders)
+                });
             match stage {
                 Ok(stage) => self.stage = Some(stage),
                 Err(error) => return self.stop(event_loop, error),

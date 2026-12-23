@@ -5,16 +5,18 @@ use sim_atmosphere::AtmosphereField;
 use sim_core::{AirframeArticulation, VehicleState};
 use sim_geo::{Geodetic, LocalFrame, ecef_to_geodetic, egm96_undulation_m};
 use sim3x_avionics::Suite;
+use sim3x_avionics::command::Command;
 use sim3x_avionics::earth::{FEET_PER_METRE, LatLon, METRES_PER_NM, wrap_360};
 use sim3x_avionics::navdata::NavDb;
 use sim3x_avionics::sensed::units::RadioUnits;
 use sim3x_avionics::sensed::{Ages, Attitude, GpsFix, Sensed, Servos, Traffic};
 use sim3x_avionics::suite::afcs::ServoCommands;
+use sim3x_avionics::suite::engine::EngineCommand;
 
 use crate::air_data::{AirDataComputer, Pressures, in_g, upward};
 use crate::data_link::{self, DataLink};
 use crate::radio::Receivers;
-use crate::{engine, satellites};
+use crate::{daylight, engine, satellites};
 
 const SECONDS_PER_HOUR: f64 = 3_600.0;
 /// Horizontal error the receiver estimates for itself with corrections in use, feet.
@@ -80,8 +82,20 @@ impl Installation {
     pub fn step(&mut self, readings: Readings<'_>, db: &dyn NavDb, dt_s: f64) -> ServoCommands {
         self.uptime_s += dt_s;
         let sensed = self.sense(readings, db, dt_s);
+        self.fuelled(&sensed, db);
         self.suite.step(sensed, dt_s, db);
         self.suite.afcs.servo_commands()
+    }
+
+    /// Tells a fuel computer that was never set what is in the tanks, as whoever filled them
+    /// did.
+    fn fuelled(&mut self, sensed: &Sensed, db: &dyn NavDb) {
+        let engine = &sensed.engine;
+        let tanks = engine.fuel_left_gal.zip(engine.fuel_right_gal);
+        if let (false, Some((left, right))) = (self.suite.engine.fuel_set, tanks) {
+            let filled = EngineCommand::FuelRemaining(left + right);
+            self.suite.command(Command::Engine(filled), db).ok();
+        }
     }
 
     fn sense(&mut self, readings: Readings<'_>, db: &dyn NavDb, dt_s: f64) -> Sensed {
@@ -134,6 +148,8 @@ impl Installation {
             on_ground,
             marker: None,
             servos: readings.servos,
+            light_bus: None,
+            cockpit_lux: Some(daylight::on_the_panel_lux(readings.antenna, readings.utc_s)),
             // The host samples every unit for this very step.
             ages: Ages::default(),
         }

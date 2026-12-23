@@ -233,6 +233,8 @@ pub enum AirspaceClass {
     Military,
     /// Any other, including identification zones.
     Other,
+    /// An airway that is controlled airspace, as in Europe.
+    EuroAirway,
 }
 
 /// An airspace near the aircraft.
@@ -270,10 +272,21 @@ pub struct Edition {
     pub coverage: String,
     /// Its cycle, `2611`.
     pub cycle: String,
-    /// First day it is effective, `29-OCT-26`.
+    /// First day it is effective, `29-OCT-2026`.
     pub effective: String,
     /// Day it expires.
     pub expires: String,
+    /// The moment it does, seconds since 1970.
+    pub expires_utc_s: Option<i64>,
+}
+
+impl Edition {
+    /// Whether it is out of date at `utc_s`.
+    #[must_use]
+    pub fn expired(&self, utc_s: f64) -> bool {
+        self.expires_utc_s
+            .is_some_and(|expires| utc_s >= expires as f64)
+    }
 }
 
 /// A navigation database.

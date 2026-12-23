@@ -1,10 +1,8 @@
-//! Stored plans and waypoints, logs, weight and balance, databases, checklists and lean
-//! assist.
+//! Stored plans and waypoints, logs, and weight and balance; and the menu of the tools.
 
-use sim_glass::{Align, ButtonLook, Rect, Rgba8, Theme, Ui, pt};
+use sim_glass::{ButtonLook, Rect, Rgba8, Theme, Ui, pt};
 
-use sim3x_avionics::command::{CheckCommand, Command};
-use sim3x_avionics::suite::engine::EngineCommand;
+use sim3x_avionics::command::Command;
 use sim3x_avionics::suite::fms::PlanCommand;
 use sim3x_avionics::suite::load::Balance;
 use sim3x_avionics::suite::timers::TimerCommand;
@@ -14,7 +12,7 @@ use super::super::act::{Act, Entry, ListId, NumberFor, PointFor, Popup, TextFor,
 use super::super::fields::{enroute, time_of_day};
 use super::super::forms::{self, Row, Tile};
 use super::super::style::{bold, distance, plain};
-use super::find;
+use super::{cleaning, crew_alerts, databases, find, fuel_flow, menus};
 
 /// Pounds in a kilogram.
 const LB_PER_KG: f64 = 2.204_622_6;
@@ -28,6 +26,10 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect, tool
         Tool::FlightLog => ("Flight Log", Vec::new()),
         Tool::WeightBalance => ("Weight & Balance", Vec::new()),
         Tool::Databases => ("Databases", Vec::new()),
+        Tool::More => ("Tools", Vec::new()),
+        Tool::CrewAlerts => ("CAS Messages", Vec::new()),
+        Tool::FlowCalibration => ("Fuel Flow Calibration", Vec::new()),
+        Tool::Cleaning { right } => return cleaning::draw(ui, right),
     };
     let inside = ui.window(window, title, Some(Act::Nothing));
     let body = super::footer(ui, inside, tiles);
@@ -37,7 +39,11 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect, tool
         Tool::TrackLog => track(ui, view, body),
         Tool::FlightLog => flights(ui, view, body),
         Tool::WeightBalance => weight(ui, view, body),
-        Tool::Databases => databases(ui, view, body),
+        Tool::Databases => databases::draw(ui, view, body),
+        Tool::More => menus::tools(ui, body),
+        Tool::CrewAlerts => crew_alerts::draw(ui, view, body),
+        Tool::FlowCalibration => fuel_flow::draw(ui, view, body),
+        Tool::Cleaning { .. } => {}
     }
 }
 
@@ -306,124 +312,5 @@ fn envelope(
     if balances.iter().any(|(_, b, _)| !layout.allows(*b)) {
         let at = pt(words.centre().x, words.bottom() - 12.0);
         ui.canvas.text(at, bold(12.0, Theme::RED), "OUTSIDE LIMITS");
-    }
-}
-
-/// The editions of the databases aboard.
-pub(crate) fn databases(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
-    let editions = view.db.editions();
-    if editions.is_empty() {
-        forms::nothing(ui, area, "No databases found");
-        return;
-    }
-    for (index, edition) in editions.iter().take(9).enumerate() {
-        let y = area.y + 22.0 + index as f32 * 38.0;
-        ui.canvas.text_within(
-            pt(area.x + 8.0, y),
-            bold(12.0, Theme::WHITE).left(),
-            area.w * 0.42,
-            &edition.coverage,
-        );
-        ui.canvas.text(
-            pt(area.x + area.w * 0.52, y),
-            plain(12.0, Theme::CYAN),
-            &edition.cycle,
-        );
-        let dates = format!("{} - {}", edition.effective, edition.expires);
-        ui.canvas.runs(
-            pt(area.right() - 8.0, y),
-            Align::Right,
-            &[(plain(11.5, Theme::WHITE), &dates)],
-        );
-    }
-}
-
-/// A checklist: pressing an item ticks it.
-pub(super) fn checklist(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect, index: usize) {
-    let suite = view.suite;
-    let Some(list) = suite.aircraft.checklists.get(index) else {
-        let inside = ui.window(window, "Checklist", Some(Act::Nothing));
-        forms::nothing(ui, inside, "No such checklist");
-        return;
-    };
-    let inside = ui.window(window, &list.title, Some(Act::Nothing));
-    let ticks = suite.checked.get(index);
-    let done = |item: usize| {
-        ticks
-            .and_then(|ticks| ticks.get(item))
-            .copied()
-            .unwrap_or(false)
-    };
-    let send = |command| Act::Send(Command::Check(command));
-    let next = index.wrapping_add(1);
-    let more = next < suite.aircraft.checklists.len();
-    let tiles = vec![
-        Tile::new("Reset", send(CheckCommand::ResetList(index))),
-        Tile::new("Next\nChecklist", Act::Instead(Popup::Checklist(next))).enabled(more),
-    ];
-    let body = super::footer(ui, inside, tiles);
-    let place = (ListId::Popup, body, 46.0);
-    forms::list(ui, view.state, place, list.items.len(), |ui, item, cell| {
-        let Some(check) = list.items.get(item) else {
-            return;
-        };
-        let cell = cell.inset(2.0);
-        let ticked = done(item);
-        ui.button_body(cell, ButtonLook::default());
-        let square = Rect::centred(pt(cell.x + 22.0, cell.centre().y), 22.0, 22.0);
-        ui.canvas.frame(square, 2.0, Theme::WHITE);
-        if ticked {
-            let tick = [
-                pt(square.x + 4.0, square.y + 11.0),
-                pt(square.x + 9.0, square.y + 17.0),
-                pt(square.x + 18.0, square.y + 4.0),
-            ];
-            ui.canvas.path(&tick, 3.0, Theme::GREEN);
-        }
-        let colour = if ticked { Theme::GREEN } else { Theme::WHITE };
-        let y = cell.centre().y;
-        ui.canvas.text_within(
-            pt(cell.x + 44.0, y),
-            plain(12.5, colour).left(),
-            cell.w * 0.46,
-            &check.challenge,
-        );
-        ui.canvas.text_within(
-            pt(cell.right() - 10.0, y),
-            bold(11.5, colour).right(),
-            cell.w * 0.42,
-            &check.response,
-        );
-        ui.hit(cell, send(CheckCommand::Item(index, item, !ticked)));
-    });
-}
-
-/// Lean assist: the exhaust temperatures and which cylinder peaked.
-pub(super) fn lean(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
-    let inside = ui.window(window, "Lean Assist", Some(Act::Nothing));
-    let engine = &view.suite.engine;
-    let on = engine.lean.is_some();
-    let act = Act::Send(Command::Engine(EngineCommand::LeanAssist(!on)));
-    let body = super::footer(ui, inside, vec![Tile::new("Lean Assist", act).lamp(on)]);
-    super::super::page::cylinders(ui, view, Rect::new(body.x, body.y, body.w, 320.0));
-    let Some(lean) = engine.lean else {
-        let foot = pt(body.centre().x, body.bottom() - 60.0);
-        ui.canvas
-            .text(foot, plain(13.0, Theme::LABEL), "Turn on, then lean slowly");
-        return;
-    };
-    let peak = lean.first.map_or_else(
-        || "No cylinder has peaked".to_owned(),
-        |first| format!("Cylinder {} peaked first", first + 1),
-    );
-    let flow = lean
-        .flow_at_peak_gph
-        .map_or_else(String::new, |gph| format!("Fuel flow at peak {gph:.1} GPH"));
-    for (index, line) in (0_u8..).zip([peak, flow]) {
-        let at = pt(
-            body.centre().x,
-            body.bottom() - 80.0 + f32::from(index) * 26.0,
-        );
-        ui.canvas.text(at, bold(13.0, Theme::CYAN), &line);
     }
 }

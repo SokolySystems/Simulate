@@ -1,12 +1,14 @@
 //! The two windows beside the compass when the flight instruments fill the screen.
 
+mod lists;
+
 use sim_glass::{GlassError, LayerId, Rect, Theme, Ui};
 
 use sim3x_avionics::command::{Command, Select};
 use sim3x_avionics::suite::settings::Inset;
 
 use super::View;
-use super::act::{Act, Page};
+use super::act::{Act, ListId, Page};
 use super::page::{self, Framing};
 use super::painter::Painter;
 use super::pfd;
@@ -52,7 +54,10 @@ fn range(view: &View<'_>, index: usize) -> f64 {
     RANGES_NM.get(at).copied().unwrap_or(8.0)
 }
 
-fn zoom(ui: &mut Ui<'_, '_, Act>, index: usize, inside: Rect) {
+fn zoom(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, index: usize, inside: Rect) {
+    if !view.suite.settings.display.zoom_buttons {
+        return;
+    }
     let acts = [Act::ZoomInset(index, 1), Act::ZoomInset(index, -1)];
     page::zoom_buttons(ui, inside, acts);
 }
@@ -84,7 +89,7 @@ fn map(p: &mut Painter<'_>, view: &View<'_>, index: usize, rect: Rect) -> Result
             page::small_map(c, view, projection);
         });
         page::scale(ui, projection);
-        zoom(ui, index, inside);
+        zoom(ui, view, index, inside);
     })
 }
 
@@ -117,10 +122,10 @@ fn plain(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, (index, kind): (usize, Inset
                 };
                 scope.draw(ui.canvas, suite);
             });
-            zoom(ui, index, inside);
+            zoom(ui, view, index, inside);
         }
-        Inset::FlightPlan => page::plan_brief(ui, suite, inside),
+        Inset::FlightPlan => lists::plan(ui, view, ListId::Inset(index), inside),
         Inset::GMeter => pfd::draw_g(ui, suite, inside.centre(), radius),
-        _ => page::nearest_brief(ui, view, inside),
+        _ => lists::airports(ui, view, ListId::Inset(index), inside),
     }
 }

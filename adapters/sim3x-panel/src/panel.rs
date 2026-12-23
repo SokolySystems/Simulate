@@ -70,6 +70,24 @@ impl Panel {
         self.display.pass_startup();
     }
 
+    /// Whether the crew asked for a picture of the screen since this was last asked. The
+    /// host saves [`screen`](Self::screen) and then says so with
+    /// [`screenshot_saved`](Self::screenshot_saved).
+    pub const fn take_screenshot_request(&mut self) -> bool {
+        self.display.take_screenshot_request()
+    }
+
+    /// Has the display tell the crew that their picture was saved.
+    pub const fn screenshot_saved(&mut self) {
+        self.display.screenshot_saved();
+    }
+
+    /// The display's screen as it was last drawn, without the bezel, and its size, pixels.
+    #[must_use]
+    pub fn screen(&self) -> (&wgpu::TextureView, [u32; 2]) {
+        (self.screen_view.screen(), self.screen_view.size())
+    }
+
     /// Whether it waits to be told what draws its maps.
     #[must_use]
     pub const fn wants_maps(&self) -> bool {

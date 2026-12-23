@@ -3,6 +3,7 @@
 use sim3x_avionics::Suite;
 use sim3x_avionics::command::TunerId;
 use sim3x_avionics::suite::radios::{UserFrequency, written};
+use sim3x_avionics::suite::settings::NextWaypointAlarm;
 
 use super::super::act::{Entry, NumberFor, TextFor};
 use super::super::pfd::HPA_PER_INHG;
@@ -17,7 +18,7 @@ pub(super) fn present(entry: &Entry, suite: &Suite) -> String {
         Entry::Minimums => selections
             .minimums_ft
             .map_or_else(String::new, |ft| format!("{ft:.0}")),
-        Entry::Baro if suite.settings.units.hectopascals => {
+        Entry::Baro if suite.settings.units.pressure.is_metric() => {
             format!("{:.0}", selections.baro_inhg * HPA_PER_INHG)
         }
         Entry::Baro => format!("{:.0}", selections.baro_inhg * 100.0),
@@ -67,7 +68,7 @@ fn present_number(number: NumberFor, suite: &Suite) -> String {
     let whole = |value: f64| format!("{value:.0}");
     let profile = suite.vnav.profile.as_ref();
     match number {
-        NumberFor::FuelRemaining => tenth(engine.fuel_remaining_gal),
+        NumberFor::FuelRemaining => engine.fuel_remaining().map_or_else(String::new, tenth),
         NumberFor::FuelUsed | NumberFor::ActualFuel => tenth(engine.fuel_used_gal),
         NumberFor::Station(index) => {
             whole(suite.load.stations_lb.get(index).copied().unwrap_or(0.0))
@@ -85,9 +86,14 @@ fn present_number(number: NumberFor, suite: &Suite) -> String {
             .fuel_tank_min
             .unwrap_or(30)
             .to_string(),
-        NumberFor::LimitAt(_)
-        | NumberFor::WaypointDistance
-        | NumberFor::TransitionDistance
-        | NumberFor::DirectCourse => String::new(),
+        NumberFor::TankFuel => tenth(suite.settings.alarms.fuel_tank_gal.unwrap_or(5.0)),
+        NumberFor::FlowAdjustment => tenth((engine.flow_factor - 1.0) * 100.0),
+        NumberFor::WaypointDistance => match suite.settings.alarms.next_waypoint {
+            NextWaypointAlarm::Distance(nm) => tenth(nm),
+            _ => String::new(),
+        },
+        NumberFor::LimitAt(_) | NumberFor::TransitionDistance | NumberFor::DirectCourse => {
+            String::new()
+        }
     }
 }

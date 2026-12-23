@@ -50,6 +50,7 @@ const fn switch(class: AirspaceClass) -> usize {
         AirspaceClass::Restricted | AirspaceClass::Prohibited => 3,
         AirspaceClass::Military => 4,
         AirspaceClass::Warning | AirspaceClass::Alert | AirspaceClass::Other => 5,
+        AirspaceClass::EuroAirway => 6,
     }
 }
 
@@ -57,7 +58,7 @@ const fn switch(class: AirspaceClass) -> usize {
 pub(super) fn near(
     fix: &GpsFix,
     altitude_ft: f64,
-    switches: [bool; 6],
+    switches: [bool; 7],
     db: &dyn NavDb,
 ) -> Vec<(String, Nearness)> {
     let reach = (fix.ground_speed_kt * AHEAD_MIN / 60.0).max(NEAR_NM);

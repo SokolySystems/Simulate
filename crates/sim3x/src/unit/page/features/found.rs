@@ -139,6 +139,7 @@ const fn airspace_kind(class: AirspaceClass) -> &'static str {
         AirspaceClass::Alert => "Alert",
         AirspaceClass::Military => "MOA",
         AirspaceClass::Other => "Other",
+        AirspaceClass::EuroAirway => "Airway",
     }
 }
 

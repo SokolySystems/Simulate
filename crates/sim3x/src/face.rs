@@ -6,7 +6,7 @@
 //! the controller.
 
 mod draw;
-mod layout;
+pub(crate) mod layout;
 #[cfg(test)]
 mod tests;
 

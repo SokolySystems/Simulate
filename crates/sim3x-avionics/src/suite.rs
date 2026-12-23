@@ -22,6 +22,7 @@ pub mod safe;
 pub mod selections;
 pub mod settings;
 mod status;
+pub mod tanks;
 pub mod timers;
 pub mod vnav;
 
@@ -49,6 +50,7 @@ use safe::SafeAltitudes;
 use selections::Selections;
 use settings::Settings;
 pub use status::{Reversion, Status};
+use tanks::TankTimer;
 use timers::{Motion, Timers};
 use vnav::{Vnav, VnavEvent};
 
@@ -88,6 +90,8 @@ pub struct Suite {
     pub hazards: Hazards,
     /// Timers and logs.
     pub timers: Timers,
+    /// The reminder to change tanks.
+    pub tanks: TankTimer,
     /// What the pilot has set up.
     pub settings: Settings,
     /// The load.
@@ -119,10 +123,11 @@ impl Suite {
             fms: Fms::default(),
             vnav: Vnav::default(),
             afcs: Afcs::default(),
-            engine: EngineMonitor::new(&aircraft),
+            engine: EngineMonitor::default(),
             alerts: Alerts::default(),
             hazards: Hazards::default(),
             timers: Timers::default(),
+            tanks: TankTimer::default(),
             settings: Settings::default(),
             load: Load::new(&aircraft.mass),
             checked: aircraft
@@ -298,11 +303,14 @@ impl Suite {
         };
         self.hazards
             .step(&around, &self.settings, db, &mut self.alerts, dt_s);
+        let used_gal = self.engine.flow_gph(&self.sensed.engine).unwrap_or(0.0) * dt_s / 3_600.0;
         let progress = Progress {
             fix: self.sensed.gps.as_ref(),
             fms: &self.fms,
             variation_deg: self.flight.variation_deg,
-            tank_s: self.timers.tank_s,
+            tanks_due: self
+                .tanks
+                .step(self.timers.flying, (dt_s, used_gal), &self.settings.alarms),
             flying: self.timers.flying,
             uptime_s: self.sensed.uptime_s,
         };

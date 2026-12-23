@@ -1,5 +1,7 @@
 //! How a keypad looks.
 
+use std::cmp::Ordering;
+
 use sim_glass::{Align, ButtonLook, Rect, Theme, Ui, pt};
 
 use sim3x_avionics::Suite;
@@ -58,6 +60,8 @@ fn title(entry: &Entry) -> &'static str {
             | NumberFor::WaypointDistance
             | NumberFor::TransitionDistance => "Distance",
             NumberFor::TankInterval => "Interval",
+            NumberFor::TankFuel => "Fuel Used Interval",
+            NumberFor::FlowAdjustment => "Fuel Flow Adjustment",
             NumberFor::DirectCourse => "Course",
         },
     }
@@ -68,8 +72,7 @@ fn unit(entry: &Entry, suite: &Suite) -> &'static str {
     match entry {
         Entry::Heading | Entry::Course | Entry::Obs | Entry::Number(NumberFor::DirectCourse) => "°",
         Entry::Altitude | Entry::Minimums => "FT",
-        Entry::Baro if units.hectopascals => "HPA",
-        Entry::Baro => "IN",
+        Entry::Baro => units.pressure.letters(),
         Entry::Number(number) => match number {
             NumberFor::Station(_) if units.kilograms => "KG",
             NumberFor::Station(_) => "LB",
@@ -80,24 +83,40 @@ fn unit(entry: &Entry, suite: &Suite) -> &'static str {
             | NumberFor::WaypointDistance
             | NumberFor::TransitionDistance => "NM",
             NumberFor::TankInterval => "MIN",
+            NumberFor::FlowAdjustment => "%",
             _ => "GAL",
         },
         _ => "",
     }
 }
 
-/// What has been typed, with the point where the value has one.
-fn written(pad: &Pad, suite: &Suite) -> String {
-    let typed = pad.typed.as_str();
-    let split = match pad.entry {
-        Entry::Frequency(_) | Entry::OwnFrequency(..) => 3,
-        Entry::Baro if !suite.settings.units.hectopascals => 2,
-        _ => return typed.to_owned(),
+/// What has been typed, before the cursor, under it and after it, with the point where the
+/// value has one.
+fn written(pad: &Pad, suite: &Suite) -> [String; 3] {
+    let point = match pad.entry {
+        Entry::Frequency(_) | Entry::OwnFrequency(..) => Some(3),
+        Entry::Baro if !suite.settings.units.pressure.is_metric() => Some(2),
+        _ => None,
     };
-    match (typed.get(..split), typed.get(split..)) {
-        (Some(whole), Some(rest)) if !rest.is_empty() => format!("{whole}.{rest}"),
-        _ => typed.to_owned(),
+    let mut parts = [const { String::new() }; 3];
+    let [before, under, after] = &mut parts;
+    for (at, letter) in pad.typed.chars().enumerate() {
+        if point == Some(at) {
+            let part = if at > pad.cursor {
+                &mut *after
+            } else {
+                &mut *before
+            };
+            part.push('.');
+        }
+        let part = match at.cmp(&pad.cursor) {
+            Ordering::Less => &mut *before,
+            Ordering::Equal => &mut *under,
+            Ordering::Greater => &mut *after,
+        };
+        part.push(letter);
     }
+    parts
 }
 
 /// Draws the keypad inside `window`. `found` are the points an identifier may mean.
@@ -146,16 +165,25 @@ fn field(ui: &mut Ui<'_, '_, Act>, suite: &Suite, pad: &Pad, area: Rect, found: 
     let line = Rect::new(left, area.y + 2.0, back.x - left - GAP, 36.0);
     ui.canvas.fill(line, sim_glass::Rgba8::rgb(64, 68, 72));
     ui.canvas.frame(line, 1.5, Theme::EDGE);
-    let shown = written(pad, suite);
+    let [before, under, after] = written(pad, suite);
     let unit = unit(&pad.entry, suite);
     let style = bold(19.0, Theme::CYAN).left();
     let y = line.centre().y;
     let predicted = found
         .first()
         .filter(|_| matches!(pad.entry, Entry::Point(_)) && !pad.typed.is_empty());
-    let wide = ui.canvas.width(style, &shown);
-    if pad.fresh && !shown.is_empty() {
-        let behind = Rect::new(line.x + 5.0, line.y + 4.0, wide + 8.0, line.h - 8.0);
+    let left = line.x + 9.0;
+    let wide = |ui: &mut Ui<'_, '_, Act>, text: &str| ui.canvas.width(style, text);
+    let cursor_x = left + wide(ui, &before);
+    // The next character replaces what is marked: all of the present value at first.
+    let marked = if pad.fresh {
+        [left, wide(ui, &format!("{before}{under}{after}"))]
+    } else {
+        [cursor_x, wide(ui, &under)]
+    };
+    let [from, width] = marked;
+    if width > 0.0 {
+        let behind = Rect::new(from - 1.5, line.y + 4.0, width + 3.0, line.h - 8.0);
         ui.canvas.fill(behind, sim_glass::Rgba8::rgb(0, 86, 104));
     }
     // What the database completes is lettered dimmer than what was typed.
@@ -163,16 +191,18 @@ fn field(ui: &mut Ui<'_, '_, Act>, suite: &Suite, pad: &Pad, area: Rect, found: 
         .and_then(|point| point.ident.strip_prefix(pad.typed.as_str()))
         .unwrap_or("");
     ui.canvas.runs(
-        pt(line.x + 9.0, y),
+        pt(left, y),
         Align::Left,
         &[
-            (style, shown.as_str()),
+            (style, before.as_str()),
+            (style, under.as_str()),
+            (style, after.as_str()),
             (style.coloured(Theme::with_alpha(Theme::CYAN, 130)), rest),
             (style.sized(11.0), unit),
         ],
     );
-    let caret = Rect::new(line.x + 11.0 + wide, line.y + 6.0, 2.5, line.h - 12.0);
-    if !pad.fresh {
+    let caret = Rect::new(cursor_x + 2.0, line.y + 6.0, 2.5, line.h - 12.0);
+    if !pad.fresh && under.is_empty() {
         ui.canvas.fill(caret, Theme::WHITE);
     }
     if let Some(point) = predicted {

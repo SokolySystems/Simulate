@@ -5,7 +5,7 @@ use sim3x_avionics::sensed::{ReceiverState, TrafficService, WeatherProduct};
 use super::super::super::View;
 use super::super::super::act::{Act, HazardWindow, Popup};
 use super::super::super::forms::Row;
-use super::super::features::written as place;
+use super::super::super::position;
 use super::sky::written;
 
 /// The products held and their ages.
@@ -62,7 +62,7 @@ pub(crate) fn stations(view: &View<'_>) -> Vec<Row> {
     let mut heard: Vec<_> = view.suite.sensed.data_link.stations.iter().collect();
     heard.sort_by(|a, b| b.signal.total_cmp(&a.signal));
     let row = |station: &&sim3x_avionics::sensed::GroundStation| {
-        let [north, east] = place(station.at);
+        let [north, east] = position::written(station.at, view.suite.settings.position);
         let away = here.map(|here| format!("{:.0} NM   ", here.distance_nm(station.at)));
         let signal = format!("{:.0}%", station.signal * 100.0);
         Row::Fact(

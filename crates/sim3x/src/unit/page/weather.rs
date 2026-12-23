@@ -1,6 +1,5 @@
 //! Weather received over the data link.
 
-mod advisory;
 mod choice;
 mod legend;
 mod pointed;
@@ -20,7 +19,6 @@ use super::chart_frame::{self, Framing};
 use super::{features, layers};
 use product::Product;
 
-pub(crate) use advisory::draw as advisory;
 pub(crate) use legend::draw as legend;
 pub(crate) use pointed::{Pointed, pointed};
 pub(crate) use reports::{nearest, notices, report};

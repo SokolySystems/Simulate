@@ -39,16 +39,46 @@ fn the_displays_show_the_flight_the_aeroplane_makes() {
 }
 
 #[test]
-fn the_attitude_comes_once_its_reference_has_found_its_level() {
+fn the_attitude_reference_aligns_itself_within_the_first_minute() {
     let mut flown = Flown::at(FIELD, 0.0);
     flown.deck = Installation::new(Suite::new(c172s("N12345")), 0.0);
-    flown.fly(6.0);
-    let sensed = &flown.deck.suite.sensed;
-    assert!(sensed.attitude.is_none() && sensed.air.is_some());
-    assert!((sensed.aligning.unwrap() - 0.2).abs() < 0.01);
-    flown.fly(26.0);
-    let sensed = &flown.deck.suite.sensed;
-    assert!(sensed.attitude.is_some() && sensed.aligning.is_none());
+    flown.fly(5.0);
+    let suite = &flown.deck.suite;
+    let done = suite.sensed.aligning.unwrap();
+    assert!((0.1..0.4).contains(&done), "{done}");
+    assert!(suite.sensed.attitude.is_none() && suite.sensed.air.is_some());
+    let failed = |suite: &Suite| suite.alerts.crew.iter().any(|a| a.text == "AHRS FAIL");
+    assert!(!failed(suite), "it has not failed");
+    flown.fly(55.0);
+    let suite = &flown.deck.suite;
+    assert_eq!(suite.sensed.aligning, None);
+    assert!(suite.sensed.attitude.is_some() && !failed(suite));
+}
+
+#[test]
+fn the_fuel_computer_begins_with_the_tanks_and_then_keeps_its_own_count() {
+    let mut flown = Flown::at(FIELD, 0.0);
+    let engine = &flown.deck.suite.sensed.engine;
+    let tanks = engine.fuel_left_gal.unwrap() + engine.fuel_right_gal.unwrap();
+    let counted = flown.deck.suite.engine.fuel_remaining().unwrap();
+    assert!((counted - tanks).abs() < 0.2, "{counted} {tanks}");
+    // What was kept from the last flight stands, whatever the tanks say.
+    let mut kept = flown.deck.suite.engine.log();
+    kept.fuel_remaining_gal = Some(12.0);
+    let mut suite = Suite::new(c172s("N12345"));
+    suite.engine.restore(&kept);
+    flown.deck = Installation::new(suite, ON_FOR_S);
+    flown.fly(5.0);
+    let counted = flown.deck.suite.engine.fuel_remaining().unwrap();
+    assert!((11.9..=12.0).contains(&counted), "{counted}");
+}
+
+#[test]
+fn the_photocell_feels_the_day() {
+    let flown = Flown::at(FIELD, 0.0);
+    let lux = flown.deck.suite.sensed.cockpit_lux.unwrap();
+    let place = flown.position();
+    assert!((lux - crate::daylight::on_the_panel_lux(place, START_UNIX_S)).abs() < 0.1 * lux);
 }
 
 #[test]

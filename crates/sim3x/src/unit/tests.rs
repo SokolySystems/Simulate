@@ -2,8 +2,10 @@
 
 mod album;
 mod bar;
+mod bezel;
 mod crew;
 mod drawn;
+mod engine;
 mod entering;
 mod hazards;
 mod ink;
@@ -12,6 +14,7 @@ mod maps;
 mod pages;
 mod painted;
 mod radios;
+mod setup;
 mod windows;
 
 use sim_glass::Knob;
@@ -83,7 +86,7 @@ fn the_knobs_turn_the_bugs_and_the_pages() {
     assert!((crew.flier.suite.selections.heading_deg - now).abs() < 1.1);
     let range = crew.unit.state.map.range_nm();
     crew.turn(Knob::Right, true, 1);
-    assert!(crew.unit.state.map.range_nm() > range);
+    assert!(crew.unit.state.map.range_nm() < range);
     crew.turn(Knob::Right, false, 1);
     assert_eq!(crew.unit.state.page, Page::Charts);
 }

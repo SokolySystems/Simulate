@@ -235,6 +235,10 @@ pub struct Sensed {
     pub marker: Option<u8>,
     /// The autopilot servos.
     pub servos: Servos,
+    /// The dimmer of the cockpit's lights, zero to one, where it is wired to the displays.
+    pub light_bus: Option<f32>,
+    /// The light that falls on the bezel, lux.
+    pub cockpit_lux: Option<f32>,
     /// How long ago all this was measured.
     pub ages: Ages,
 }

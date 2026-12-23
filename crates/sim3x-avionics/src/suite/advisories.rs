@@ -3,7 +3,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use libm::{atan, floor, tan};
+use libm::{atan, tan};
 use serde::{Deserialize, Serialize};
 
 use crate::earth::wrap_180;
@@ -14,8 +14,6 @@ use super::fms::Fms;
 use super::selections::compass;
 use super::settings::{AlarmSetup, NextWaypointAlarm};
 
-/// Seconds before the turn its alarm comes.
-const TURN_NOTICE_S: f64 = 15.0;
 /// A stored waypoint is announced this near, nautical miles.
 const PROXIMITY_NM: f64 = 1.0;
 /// Bank a turn may need before it is called steep, degrees.
@@ -27,7 +25,6 @@ pub struct Advisories {
     turn_told: Option<String>,
     arrival_told: Option<String>,
     near_told: Vec<String>,
-    tank_told: u32,
     had_position: bool,
 }
 
@@ -36,7 +33,8 @@ pub(super) struct Progress<'a> {
     pub(super) fix: Option<&'a GpsFix>,
     pub(super) fms: &'a Fms,
     pub(super) variation_deg: f64,
-    pub(super) tank_s: f64,
+    /// The tanks are to be changed now.
+    pub(super) tanks_due: bool,
     pub(super) flying: bool,
     pub(super) uptime_s: f64,
 }
@@ -49,6 +47,9 @@ impl Advisories {
         alerts: &mut Alerts,
     ) {
         let now = progress.uptime_s;
+        if progress.tanks_due {
+            alerts.tell("Switch Fuel Tanks", now);
+        }
         let Some(fix) = progress.fix else {
             if self.had_position {
                 alerts.tell("Lost Satellite Reception", now);
@@ -60,7 +61,6 @@ impl Advisories {
         if progress.flying {
             self.next_turn(progress, fix, alarms, alerts);
             self.arrival(progress, alarms, alerts);
-            self.tanks(progress, alarms, alerts);
         }
         if alarms.proximity {
             self.proximity(progress, fix, alerts);
@@ -81,11 +81,7 @@ impl Advisories {
         let due = match alarms.next_waypoint {
             NextWaypointAlarm::Off => false,
             NextWaypointAlarm::Distance(nm) => guidance.distance_nm <= nm,
-            NextWaypointAlarm::Time(s) => guidance.ete_s.is_some_and(|ete| ete <= s),
-            NextWaypointAlarm::Turn => {
-                let lead = fix.ground_speed_kt * TURN_NOTICE_S / 3_600.0;
-                guidance.distance_nm <= lead + 0.3
-            }
+            NextWaypointAlarm::Time(s) => guidance.ete_s.is_some_and(|ete| ete <= f64::from(s)),
         };
         let ident = &now.point.ident;
         if !due || self.turn_told.as_ref() == Some(ident) {
@@ -120,17 +116,6 @@ impl Advisories {
             self.arrival_told = Some(last.clone());
             alerts.tell(format!("Arriving at {last}"), progress.uptime_s);
         }
-    }
-
-    fn tanks(&mut self, progress: &Progress<'_>, alarms: &AlarmSetup, alerts: &mut Alerts) {
-        let Some(every_min) = alarms.fuel_tank_min.filter(|minutes| *minutes > 0) else {
-            return;
-        };
-        let due = floor(progress.tank_s / (f64::from(every_min) * 60.0)) as u32;
-        if due > self.tank_told {
-            alerts.tell("Switch Fuel Tanks", progress.uptime_s);
-        }
-        self.tank_told = due;
     }
 
     fn proximity(&mut self, progress: &Progress<'_>, fix: &GpsFix, alerts: &mut Alerts) {

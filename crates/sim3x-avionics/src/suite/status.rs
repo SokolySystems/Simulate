@@ -169,10 +169,9 @@ impl Status {
                 causes.push((name, Caution));
             }
         }
-        // A reference that is still finding its level has not failed.
-        if self.aligning {
-            causes.push(("AHRS ALIGN", Caution));
-        } else if self.attitude != Reversion::Primary {
+        // A reference that is still finding its level has not failed: the attitude indicator
+        // itself tells how far it is.
+        if !self.aligning && self.attitude != Reversion::Primary {
             causes.push(("AHRS FAIL", Caution));
         }
         if self.attitude == Reversion::Standby {

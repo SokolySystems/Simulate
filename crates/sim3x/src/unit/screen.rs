@@ -6,26 +6,32 @@ use sim_glass::{
 
 use sim3x_avionics::Suite;
 use sim3x_avionics::navdata::NavDb;
-use sim3x_avionics::suite::settings::KnobAction;
+use sim3x_avionics::suite::nav::NavSource;
+use sim3x_avionics::suite::settings::{KnobAction, Side};
 
 use super::act::{Act, Entry, Popup};
 use super::input::KnobJob;
 use super::painter::{Painter, SCREEN};
 use super::state::instruments_left;
 use super::style::{bold, plain};
-use super::{DisplayUnit, View, data_bar, eis, inset, level, page, pfd, popup};
+use super::{DisplayUnit, View, data_bar, eis, inset, level, notice, page, pfd, popup};
 
 /// Where the parts stand.
-struct Panes {
-    engine: Rect,
+pub(super) struct Panes {
+    pub(super) engine: Rect,
     instruments: Rect,
-    page: Option<Rect>,
+    pub(super) page: Option<Rect>,
 }
 
-fn panes(suite: &Suite, split: bool) -> Panes {
+pub(super) fn panes(suite: &Suite, split: bool) -> Panes {
     let (_, rest) = SCREEN.split_top(data_bar::HEIGHT);
     let (middle, _) = rest.split_bottom(data_bar::STATUS_H);
-    let (engine, rest) = middle.split_left(eis::WIDTH);
+    let (engine, rest) = if suite.settings.display.engine_side == Side::Left {
+        middle.split_left(eis::WIDTH)
+    } else {
+        let (rest, engine) = middle.split_left(middle.w - eis::WIDTH);
+        (engine, rest)
+    };
     if !split {
         return Panes {
             engine,
@@ -46,6 +52,15 @@ fn panes(suite: &Suite, split: bool) -> Panes {
     }
 }
 
+/// Whether the pilot sets the course: a receiver's always, the flight plan's only while its
+/// sequence is suspended to fly one.
+const fn course_is_set(suite: &Suite) -> bool {
+    match suite.nav.source {
+        NavSource::Vloc(_) => true,
+        NavSource::Gps => suite.fms.obs_deg.is_some(),
+    }
+}
+
 /// What the rings of `knob` do, inner and then outer.
 fn hint(unit: &DisplayUnit, knob: Knob, suite: &Suite, now_s: f64) -> [&'static str; 2] {
     let job = unit.job(knob, suite, now_s);
@@ -54,9 +69,10 @@ fn hint(unit: &DisplayUnit, knob: Knob, suite: &Suite, now_s: f64) -> [&'static 
     }
     match job {
         KnobJob::Volume(_) | KnobJob::Com(_) | KnobJob::Intercom => ["", ""],
-        KnobJob::Main | KnobJob::Other(KnobAction::HeadingAltitude) => ["HDG", "ALT"],
-        KnobJob::Other(KnobAction::CourseBaro) => ["CRS", "BARO"],
-        KnobJob::Other(KnobAction::DirectorBaro) => ["FD", "BARO"],
+        KnobJob::Main | KnobJob::Other(KnobAction::HeadingAltitude) => ["Heading", "Altitude"],
+        KnobJob::Other(KnobAction::CourseBaro) if course_is_set(suite) => ["Course", "Baro"],
+        KnobJob::Other(KnobAction::DirectorBaro) if suite.afcs.director => ["FD Bug", "Baro"],
+        KnobJob::Other(_) => ["", "Baro"],
         KnobJob::Page => match unit.state.popups.last() {
             Some(Popup::Pad(pad)) if matches!(pad.entry, Entry::Frequency(_)) => ["kHz", "MHz"],
             Some(Popup::Pad(_)) => ["Enter", "Cursor"],
@@ -86,7 +102,11 @@ pub(super) fn draw(
         now_s,
     };
     let mut p = Painter::new(&mut unit.buffers, unit.touch.pressing());
-    p.frame.brightness = suite.settings.display.backlight;
+    let sensed = &suite.sensed;
+    p.frame.brightness = suite
+        .settings
+        .display
+        .brightness(sensed.light_bus, sensed.cockpit_lux);
     let (projection, top_from) = if view.state.starting {
         startup(&mut p, &view)?;
         (None, 0)
@@ -97,7 +117,8 @@ pub(super) fn draw(
     unit.hits = hits;
     unit.top_from = top_from;
     unit.projection = projection;
-    focus(unit, frame)
+    let frame = focus(unit, frame)?;
+    notice::draw(unit, frame, now_s)
 }
 
 type Composed = (Option<sim_glass::MapProjection>, usize);
@@ -132,7 +153,7 @@ fn compose(
         now_s: view.now_s,
     };
     p.scene(|ui| {
-        eis::draw(ui, suite, panes.engine, view.now_s);
+        eis::draw(ui, view, panes.engine);
         data_bar::draw(ui, suite, bar, look);
         data_bar::status(ui, suite, foot, hints);
     })?;
@@ -202,12 +223,10 @@ fn startup(p: &mut Painter<'_>, view: &View<'_>) -> Result<(), GlassError> {
         let words = "For simulation only. Not for navigation.";
         ui.canvas
             .text(pt(middle, 146.0), bold(14.0, Theme::YELLOW), words);
-        let window = Rect::centred(pt(middle, 390.0), 780.0, 400.0);
+        let window = Rect::centred(pt(middle, 410.0), 780.0, 480.0);
         let inside = ui.window(window, "Databases", None);
-        let (list, advisory) = inside.split_bottom(150.0);
-        popup::databases(ui, view, list);
-        page::weather_advisory(ui, advisory);
-        let button = Rect::centred(pt(middle, 670.0), 260.0, 72.0);
+        popup::databases(ui, view, inside);
+        let button = Rect::centred(pt(middle, 706.0), 260.0, 72.0);
         let look = ButtonLook::default().sized(18.0);
         ui.button(button, "Continue", look, Act::Continue);
     })

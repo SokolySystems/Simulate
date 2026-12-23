@@ -4,7 +4,9 @@ use sim_glass::Knob;
 
 use super::crew::Crew;
 use crate::unit::Key;
-use crate::unit::act::{Act, Entry, KeyCap, PointFor, Popup, RadioWindow, Setup, Tabs, TextFor};
+use crate::unit::act::{
+    Act, Entry, KeyCap, PointFor, Popup, RadioWindow, Setup, Slider, Tabs, TextFor,
+};
 use crate::unit::level::Level;
 use sim3x_avionics::command::{Command, RadioCommand, Setting, TunerId};
 use sim3x_avionics::suite::radios::{
@@ -127,7 +129,9 @@ fn the_volume_slides_under_a_finger_and_turns_with_a_knob() {
     let volume = Act::Open(Popup::Radio(RadioWindow::Volume(level)));
     crew.tap(&Act::Enter(Entry::Frequency(COM)));
     crew.tap(&volume);
-    let from = crew.place(|act| *act == Act::Slide(level)).unwrap();
+    let from = crew
+        .place(|act| *act == Act::Slide(Slider::Volume(level)))
+        .unwrap();
     let mut to = from;
     to.x -= 60.0;
     crew.finger(&[from, to]);
@@ -150,7 +154,7 @@ fn the_free_knob_works_the_volume_and_the_squelch_when_it_is_set_up_to() {
     let mut crew = Crew::aboard();
     let heading = crew.flier.suite.selections.heading_deg;
     crew.tap(&Act::Enter(Entry::Frequency(COM)));
-    assert!(!crew.offers(|act| *act == Act::Slide(Level::Com(0))));
+    assert!(!crew.offers(|act| *act == Act::Slide(Slider::Volume(Level::Com(0)))));
     let mut bar = crew.flier.suite.settings.data_bar.clone();
     bar.com_shortcut = true;
     crew.flier.send(Command::Set(Setting::DataBar(bar)));
@@ -162,7 +166,7 @@ fn the_free_knob_works_the_volume_and_the_squelch_when_it_is_set_up_to() {
     let tuned = tuner(&crew, COM);
     assert!((tuned.volume - before - 0.1).abs() < 1e-3);
     assert!(tuned.squelch_open);
-    assert!(crew.offers(|act| *act == Act::Slide(Level::Com(0))));
+    assert!(crew.offers(|act| *act == Act::Slide(Slider::Volume(Level::Com(0)))));
     let still = crew.flier.suite.selections.heading_deg;
     assert!((still - heading).abs() < 0.01, "the heading stays");
 }

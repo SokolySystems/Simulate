@@ -125,10 +125,9 @@ fn all_traffic_of_known_height_is_in_the_view() {
     // The word of the alert no longer flashes.
     crew.pass(6.0);
     let shown = |crew: &Crew| {
-        let marks = crew.painted();
         let of = |colour: Rgba8, wanted: fn(&Mark) -> bool| {
-            let found = marks.iter().filter(|mark| mark.colour == colour);
-            found.filter(|mark| wanted(mark)).count()
+            let marks = crew.painted_in(layout().between_tapes(), colour);
+            marks.iter().filter(|mark| wanted(mark)).count()
         };
         let diamond = |mark: &Mark| mark.shape == Shape::Filled && mark.at.len() == 4;
         let alert = |mark: &Mark| matches!(mark.shape, Shape::Disc(_));
