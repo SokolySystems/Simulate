@@ -5,8 +5,6 @@ use serde::{Deserialize, Serialize};
 use super::laws::State;
 use super::{Afcs, Lateral, Situation, Vertical};
 use crate::refusal::Refusal;
-use crate::suite::selections::Selections;
-use crate::suite::vnav::VnavPath;
 
 /// Farthest the wheel moves altitude hold from where it began, feet.
 const ALTITUDE_TRIM_FT: f64 = 200.0;
@@ -52,6 +50,21 @@ pub enum AfcsKey {
     Protection,
 }
 
+impl AfcsKey {
+    /// The key asks for something that air data are needed for.
+    const fn needs_air_data(self) -> bool {
+        matches!(
+            self,
+            Self::Autopilot
+                | Self::Level
+                | Self::Altitude
+                | Self::VerticalSpeed
+                | Self::Airspeed
+                | Self::VerticalNav
+        )
+    }
+}
+
 impl Afcs {
     /// Does what pressing `key` does, or tells why it cannot. The caller keeps what the
     /// director was when it cannot.
@@ -59,7 +72,6 @@ impl Afcs {
         &mut self,
         key: AfcsKey,
         situation: &Situation<'_>,
-        selections: &Selections,
     ) -> Result<(), Refusal> {
         match key {
             AfcsKey::Protection => {
@@ -67,7 +79,7 @@ impl Afcs {
                 return Ok(());
             }
             AfcsKey::Disconnect => {
-                if self.engaged {
+                if self.engaged || self.yaw_damper {
                     self.disconnect_by_hand();
                 } else {
                     self.acknowledge();
@@ -77,8 +89,11 @@ impl Afcs {
             _ => {}
         }
         let state = situation.state().ok_or(Refusal::AttitudeOrAirDataInvalid)?;
+        if state.air.is_none() && key.needs_air_data() {
+            return Err(Refusal::AttitudeOrAirDataInvalid);
+        }
         match key {
-            AfcsKey::Autopilot if self.engaged => self.disconnect_by_hand(),
+            AfcsKey::Autopilot if self.engaged => self.disengage(),
             AfcsKey::Autopilot => return self.engage(situation, &state),
             AfcsKey::Director => return self.toggle_director(&state),
             AfcsKey::YawDamper => {
@@ -86,6 +101,10 @@ impl Afcs {
                     return Err(Refusal::NoYawDamper);
                 }
                 self.yaw_damper = !self.yaw_damper;
+            }
+            AfcsKey::Level if self.engaged && self.lateral == Lateral::Level => {
+                self.select_lateral(Lateral::Roll, &state);
+                self.select_vertical(Vertical::Pitch, &state);
             }
             AfcsKey::Level => {
                 self.clear_modes();
@@ -105,11 +124,12 @@ impl Afcs {
             AfcsKey::VerticalSpeed => self.toggle_vertical(Vertical::VerticalSpeed, &state),
             AfcsKey::Airspeed => {
                 self.toggle_vertical(Vertical::Airspeed, &state);
+                // Before the takeoff the only speed worth holding is the one to climb at.
                 if situation.sensed.on_ground {
                     self.reference.ias_kt = situation.limits.climb_kt;
                 }
             }
-            AfcsKey::VerticalNav => return self.descend(situation, &state, selections),
+            AfcsKey::VerticalNav => return self.descend(situation, &state),
             AfcsKey::Wheel(clicks) => return self.wheel(clicks, situation),
             AfcsKey::Bank(clicks) if self.lateral == Lateral::Roll => {
                 let turned = self.reference.roll_deg + f64::from(clicks);
@@ -175,6 +195,7 @@ impl Afcs {
         };
         self.leave_path(state);
         self.select_lateral(chosen, state);
+        self.drop_stray_path();
     }
 
     fn toggle_vertical(&mut self, mode: Vertical, state: &State) {
@@ -193,19 +214,15 @@ impl Afcs {
 
     /// A glide slope means nothing off its localizer.
     fn leave_path(&mut self, state: &State) {
-        if matches!(self.vertical, Vertical::Glidepath | Vertical::Glideslope) {
+        if self.vertical.is_approach_path() {
             self.select_vertical(Vertical::Pitch, state);
         }
     }
 
     fn navigate(&mut self, situation: &Situation<'_>, state: &State) -> Result<(), Refusal> {
-        let on_path = matches!(self.vertical, Vertical::Glidepath | Vertical::Glideslope);
-        let path_armed = matches!(
-            self.path_armed,
-            Some(Vertical::Glidepath | Vertical::Glideslope)
-        );
-        if on_path || path_armed {
-            self.path_armed = self.path_armed.filter(|mode| *mode == Vertical::Profile);
+        // The first press gives up the path of the approach and keeps its course.
+        if self.on_approach_path() {
+            self.path_armed = self.path_armed.filter(|mode| !mode.is_approach_path());
             self.leave_path(state);
             return Ok(());
         }
@@ -216,7 +233,7 @@ impl Afcs {
         if self.lateral_armed.take().is_some() {
             return Ok(());
         }
-        let mode = Self::lateral_for_source(situation, state, false).ok_or(Refusal::NoGuidance)?;
+        let mode = Self::lateral_for_source(situation, state).ok_or(Refusal::NoGuidance)?;
         self.turn_on(state);
         self.lateral_armed = Some(mode);
         self.capture_lateral(situation, state);
@@ -225,15 +242,13 @@ impl Afcs {
     }
 
     fn approach(&mut self, situation: &Situation<'_>, state: &State) -> Result<(), Refusal> {
-        let selected = matches!(
-            self.path_armed,
-            Some(Vertical::Glidepath | Vertical::Glideslope)
-        ) || matches!(self.vertical, Vertical::Glidepath | Vertical::Glideslope);
-        if selected {
+        if self.on_approach_path() {
+            // A satellite course on the way to a localizer is not part of the approach.
+            let on_the_way = self.lateral_armed == Some(Lateral::Localizer);
             self.path_armed = None;
             self.lateral_armed = None;
             self.leave_path(state);
-            if self.lateral.navigates() {
+            if self.lateral.navigates() && !on_the_way {
                 self.select_lateral(Lateral::Roll, state);
             }
             return Ok(());
@@ -254,12 +269,14 @@ impl Afcs {
         Ok(())
     }
 
-    fn descend(
-        &mut self,
-        situation: &Situation<'_>,
-        state: &State,
-        selections: &Selections,
-    ) -> Result<(), Refusal> {
+    /// The glide slope or glidepath of an approach is being flown or waited for.
+    fn on_approach_path(&self) -> bool {
+        let armed = self.path_armed.is_some_and(Vertical::is_approach_path);
+        armed || self.vertical.is_approach_path()
+    }
+
+    /// Arms the descent, which is captured where it begins.
+    fn descend(&mut self, situation: &Situation<'_>, state: &State) -> Result<(), Refusal> {
         if self.vertical == Vertical::Profile {
             self.select_vertical(Vertical::Pitch, state);
             return Ok(());
@@ -268,10 +285,7 @@ impl Afcs {
             self.path_armed = None;
             return Ok(());
         }
-        let path: VnavPath = situation.vnav.path.ok_or(Refusal::NoVerticalProfile)?;
-        if selections.altitude_ft >= state.altitude_ft && path.target_ft >= state.altitude_ft {
-            return Err(Refusal::SelectedAltitudeNotBelow);
-        }
+        situation.vnav.path.ok_or(Refusal::NoVerticalProfile)?;
         self.turn_on(state);
         self.path_armed = Some(Vertical::Profile);
         Ok(())

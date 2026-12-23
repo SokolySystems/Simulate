@@ -83,20 +83,37 @@ impl Suite {
     /// Presses a key on a copy of the director, which is kept if the key did something.
     fn press(&mut self, key: AfcsKey) -> Result<(), Refusal> {
         let mut afcs = self.afcs.clone();
-        afcs.press(key, &self.situation(), &self.selections)?;
+        afcs.press(key, &self.situation())?;
         if afcs.disconnect.is_some() && self.afcs.disconnect.is_none() {
             self.alerts.play(Sound::Disconnect);
         }
         self.afcs = afcs;
+        if key == AfcsKey::TakeoffGoAround && !self.sensed.on_ground {
+            self.go_missed();
+        }
         Ok(())
+    }
+
+    /// Going around on a satellite approach starts its missed approach.
+    fn go_missed(&mut self) {
+        let mut fms = self.fms.clone();
+        let steers = self.nav.source == NavSource::Gps && self.nav.cdi.right.is_some();
+        if steers && fms.fly_missed(self.here().at).is_ok() {
+            self.fms = fms;
+            self.navigate();
+        }
+    }
+
+    fn here(&self) -> super::fms::Here {
+        super::fms::Here {
+            at: self.sensed.gps.map(|fix| fix.at),
+            variation_deg: self.flight.variation_deg,
+        }
     }
 
     /// Changes a copy of the plan, which is kept if all of it could be done.
     fn command_plan(&mut self, plan: PlanCommand, db: &dyn NavDb) -> Result<(), Refusal> {
-        let here = super::fms::Here {
-            at: self.sensed.gps.map(|fix| fix.at),
-            variation_deg: self.flight.variation_deg,
-        };
+        let here = self.here();
         let mut fms = self.fms.clone();
         fms.command(plan, here, db)?;
         self.fms = fms;
@@ -218,6 +235,7 @@ impl Suite {
 
     fn command_nav(&mut self, nav: NavCommand) -> Result<(), Refusal> {
         let fitted = self.aircraft.nav_receivers;
+        let before = self.nav.source;
         match nav {
             NavCommand::NextSource => {
                 self.nav.next_source();
@@ -237,7 +255,17 @@ impl Suite {
                 *chosen.ok_or(Refusal::NoSuchItem)? = source;
             }
         }
+        if self.nav.source != before {
+            self.source_changed();
+        }
         Ok(())
+    }
+
+    /// The director must not go on along a course that is no longer the one shown.
+    fn source_changed(&mut self) {
+        let mut afcs = self.afcs.clone();
+        afcs.source_changed(&self.situation());
+        self.afcs = afcs;
     }
 
     fn tuner(&mut self, id: TunerId) -> Result<&mut Tuner, Refusal> {
@@ -248,13 +276,12 @@ impl Suite {
         .ok_or(Refusal::NoSuchRadio)
     }
 
-    /// A director following a station that is no longer tuned must not chase the new one.
     fn retuned(&mut self, id: TunerId) {
         if let (TunerId::Nav(n), NavSource::Vloc(selected)) = (id, self.nav.source)
             && n == selected
             && self.nav.cdi.kind != SourceKind::Gps
         {
-            self.afcs.retuned();
+            self.source_changed();
         }
     }
 

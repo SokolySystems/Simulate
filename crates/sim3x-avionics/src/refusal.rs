@@ -21,8 +21,6 @@ pub enum Refusal {
     NoGuidance,
     /// No descent is planned.
     NoVerticalProfile,
-    /// The descent would be stopped by the selected altitude.
-    SelectedAltitudeNotBelow,
     /// The aircraft has no such radio.
     NoSuchRadio,
     /// The radio does not cover the frequency, or it is not one of its channels.
@@ -71,7 +69,6 @@ impl Refusal {
             Self::NoYawDamper => "Yaw damper not installed",
             Self::NoGuidance => "No valid navigation signal",
             Self::NoVerticalProfile => "No vertical profile",
-            Self::SelectedAltitudeNotBelow => "Selected altitude is not below",
             Self::NoSuchRadio => "No such radio",
             Self::FrequencyOutOfRange => "Frequency out of range",
             Self::CodeOutOfRange => "Invalid transponder code",

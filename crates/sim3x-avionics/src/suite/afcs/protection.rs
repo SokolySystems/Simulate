@@ -118,7 +118,13 @@ fn past(value: f64, engage: f64, release: f64, pushing: bool) -> bool {
 }
 
 impl Afcs {
+    /// Pushes back at the edge of the envelope, which only the attitude and the airspeed
+    /// together show.
     pub(super) fn protect(&mut self, situation: &Situation<'_>, state: &State, dt_s: f64) {
+        let Some(air) = &state.air else {
+            self.protection.release();
+            return;
+        };
         let servos = situation.sensed.servos;
         let guard = &mut self.protection;
         guard.arm(situation.above_ground_ft);
@@ -154,9 +160,9 @@ impl Afcs {
         let pushing = was.pitch_deg.is_some();
         let [slowest, fastest] = limits.protected_speed_kt;
         let nose_high = past(state.pitch_deg, high, high - 2.0, pushing)
-            || past(-state.ias_kt, -slowest, -slowest - 5.0, pushing);
+            || past(-air.ias_kt, -slowest, -slowest - 5.0, pushing);
         let nose_low = past(-state.pitch_deg, -low, -low - 2.0, pushing)
-            || past(state.ias_kt, fastest, fastest - 5.0, pushing);
+            || past(air.ias_kt, fastest, fastest - 5.0, pushing);
         guard.push.pitch_deg = match (nose_high, nose_low) {
             (true, false) => Some(state.pitch_deg.min(high) - 5.0),
             (false, true) => Some(state.pitch_deg.max(low) + 5.0),

@@ -152,7 +152,7 @@ impl Fms {
             }
             PlanCommand::ActivateApproach => return self.activate_approach(here),
             PlanCommand::VectorsToFinal => return self.vectors_to_final(),
-            PlanCommand::MissedApproach => return self.missed_approach(here),
+            PlanCommand::MissedApproach => return self.fly_missed(here.at),
             PlanCommand::Obs(course) => self.obs_deg = course.map(wrap_360),
             PlanCommand::Resume => self.suspended = false,
             PlanCommand::Source(source) => self.source = source,
@@ -382,11 +382,12 @@ impl Fms {
         Ok(())
     }
 
-    fn missed_approach(&mut self, here: Here) -> Result<(), Refusal> {
+    /// Flies the missed approach of the approach in the plan.
+    pub(in crate::suite) fn fly_missed(&mut self, here: Option<LatLon>) -> Result<(), Refusal> {
         let index = self
             .first_with(|p| p.role == FixRole::Missed)
             .ok_or(Refusal::NoMissedApproach)?;
-        self.fly_leg(index, here.at);
+        self.fly_leg(index, here);
         Ok(())
     }
 

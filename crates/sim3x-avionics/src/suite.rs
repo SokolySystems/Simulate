@@ -231,6 +231,7 @@ impl Suite {
             accel_kt_s: self.flight.accel_kt_s,
             above_ground_ft: self.flight.above_ground_ft,
             variation_deg: self.flight.variation_deg,
+            selected_ft: self.selections.altitude_ft,
             nav: &self.nav,
             fms: &self.fms,
             vnav: &self.vnav,

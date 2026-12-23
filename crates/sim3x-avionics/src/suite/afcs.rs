@@ -4,10 +4,12 @@
 //! autopilot couples the servos to them; without it the pilot flies the command bars.
 //! The aircraft's own control law moves the surfaces.
 
+mod capture;
 mod keys;
 mod laws;
 mod modes;
 mod protection;
+mod reversion;
 #[cfg(test)]
 mod tests;
 
@@ -24,7 +26,7 @@ use super::fms::Fms;
 use super::nav::Nav;
 use super::selections::Selections;
 use super::vnav::Vnav;
-use laws::{Laws, State};
+use laws::{AirState, Laws, State};
 
 /// Seconds a mode change is flashed.
 const FLASH_S: f64 = 10.0;
@@ -135,6 +137,7 @@ pub(super) struct Situation<'a> {
     pub(super) accel_kt_s: f64,
     pub(super) above_ground_ft: Option<f64>,
     pub(super) variation_deg: f64,
+    pub(super) selected_ft: f64,
     pub(super) nav: &'a Nav,
     pub(super) fms: &'a Fms,
     pub(super) vnav: &'a Vnav,
@@ -142,20 +145,27 @@ pub(super) struct Situation<'a> {
 }
 
 impl Situation<'_> {
-    /// What the laws read, once attitude and air data are both good.
+    /// What the laws read, while there is an attitude.
     fn state(&self) -> Option<State> {
-        let (attitude, air) = (self.sensed.attitude?, self.sensed.air?);
+        let attitude = self.sensed.attitude?;
         Some(State {
             pitch_deg: attitude.pitch_deg,
             roll_deg: attitude.roll_deg,
             heading_deg: attitude.heading_deg,
             track_deg: self.track_deg,
+            ground_speed_kt: self.sensed.gps.map(|fix| fix.ground_speed_kt),
+            air: self.air(),
+        })
+    }
+
+    fn air(&self) -> Option<AirState> {
+        let air = self.sensed.air?;
+        Some(AirState {
             ias_kt: air.ias_kt,
             tas_kt: self.tas_kt?,
             accel_kt_s: self.accel_kt_s,
             vs_fpm: air.vs_fpm,
             altitude_ft: self.altitude_ft?,
-            ground_speed_kt: self.sensed.gps.map(|fix| fix.ground_speed_kt),
         })
     }
 }
@@ -174,7 +184,7 @@ impl Afcs {
             self.lose_attitude();
             return;
         };
-        if self.engaged && !servos.available {
+        if self.engaged && !(servos.available && state.air.is_some()) {
             self.drop_out();
         }
         if servos.disconnect_held {
@@ -195,11 +205,10 @@ impl Afcs {
         if let Some(now) = bug_from {
             selections.follow_heading(now);
         }
-        self.check_lateral(situation, &state);
-        self.check_vertical(situation);
+        self.check_modes(situation, &state);
         self.capture_lateral(situation, &state);
         self.capture_path(situation, &state);
-        self.capture_altitude(situation, &state, selections.altitude_ft);
+        self.capture_altitude(situation, &state);
         self.commands = Some(self.fly(situation, &state, selections, dt_s));
     }
 
@@ -240,11 +249,15 @@ impl Afcs {
         self.disconnect = Some(Disconnect::Automatic);
     }
 
-    /// The disconnect button: disconnects, and acknowledges the alert of a disconnection.
+    /// The disconnect button on the yoke, which lets go of the yaw damper too.
     pub(super) fn disconnect_by_hand(&mut self) {
+        self.yaw_damper = false;
+        self.disengage();
+    }
+
+    fn disengage(&mut self) {
         if self.engaged {
             self.engaged = false;
-            self.yaw_damper = false;
             self.disconnect = Some(Disconnect::Manual(0.0));
         }
     }

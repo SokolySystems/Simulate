@@ -37,8 +37,6 @@ fn engages_in_roll_and_pitch_hold() {
     press(&mut flier, AfcsKey::Autopilot);
     assert!(flier.suite.afcs.engaged && flier.suite.afcs.director);
     assert_eq!(modes(&flier), (Lateral::Roll, Vertical::Pitch));
-    assert_eq!(flier.suite.afcs.altitude_armed, None);
-    flier.fly(1.0);
     assert_eq!(
         flier.suite.afcs.altitude_armed,
         Some(Vertical::SelectedCapture)
