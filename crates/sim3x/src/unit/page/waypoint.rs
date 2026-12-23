@@ -1,20 +1,22 @@
 //! What is known of a waypoint.
 
+mod facts;
+mod frequencies;
+mod morse;
+
 use sim_glass::{ButtonLook, GlassError, MapProjection, Rect, Rgba8, Theme, Ui, pt};
 
-use sim3x_avionics::command::Command;
-use sim3x_avionics::earth::wrap_360;
 use sim3x_avionics::navdata::{NavPoint, PointKind, ProcedureKind};
-use sim3x_avionics::suite::fms::PlanCommand;
 
 use super::super::View;
-use super::super::act::{Act, Entry, ListId, MapAct, PointFor, Popup, Tabs, TextFor};
+use super::super::act::{Act, Entry, ListId, MapAct, PointFor, Popup, Tabs};
+use super::super::fields::magnetic;
 use super::super::forms::{self, Row};
 use super::super::painter::Painter;
-use super::super::popup::{choose_radio, frequency};
+use super::super::popup::{choose_radio, deleting, editing, is_stored};
 use super::super::position::written;
-use super::super::style::{bold, compass, distance, plain};
-use super::super::symbols;
+use super::super::style::{bold, distance, plain};
+use super::super::symbols::{self, Ground};
 use super::chart_frame::{self, Framing};
 use super::{features, map, runways, weather};
 
@@ -41,7 +43,7 @@ pub(super) fn draw(
     };
     p.scene(|ui| {
         ui.canvas.fill(head, Theme::PANEL);
-        header(ui, head.inset(3.0), point);
+        header(ui, view, head.inset(3.0), point);
         if airport {
             side_tabs(ui, view, Rect::new(body.right(), rest.y, TABS_W, rest.h));
         }
@@ -61,7 +63,7 @@ pub(super) fn draw(
     p.scene(|ui| {
         ui.canvas.fill(body, Theme::PANEL);
         match tab {
-            1 => frequencies(ui, view, body, point),
+            1 => frequencies::draw(ui, view, body, point),
             2 => runways::draw(ui, view, body, point),
             3 => weather::report(ui, view, body, &point.ident),
             5 => weather::notices(ui, view, body, &point.ident),
@@ -72,14 +74,19 @@ pub(super) fn draw(
 }
 
 /// The identifier and the names, which are pressed to look at another waypoint.
-fn header(ui: &mut Ui<'_, '_, Act>, head: Rect, point: Option<&NavPoint>) {
+fn header(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, head: Rect, point: Option<&NavPoint>) {
     ui.button_body(head, ButtonLook::default());
     ui.hit(head, Act::Enter(Entry::Point(PointFor::Look)));
     let Some(point) = point else {
         ui.lines(head, "Enter Waypoint", bold(14.0, Theme::CYAN));
         return;
     };
-    symbols::point(ui.canvas, pt(head.x + 24.0, head.centre().y), 11.0, point);
+    let detail = view.cache.detail(&point.ident);
+    let airport = detail
+        .map(|detail| &detail.airport)
+        .filter(|_| point.kind == PointKind::Airport);
+    let place = (pt(head.x + 24.0, head.centre().y), 11.0);
+    symbols::known(ui.canvas, view.db, place, point, Ground::Coloured);
     let left = head.x + 48.0;
     ui.canvas.text(
         pt(left, head.y + 17.0),
@@ -94,25 +101,16 @@ fn header(ui: &mut Ui<'_, '_, Act>, head: Rect, point: Option<&NavPoint>) {
         &point.name,
     );
     let right = head.right() - 10.0;
-    let kind = match point.kind {
-        PointKind::Airport => "Public Airport",
-        PointKind::Vor => "VOR",
-        PointKind::Ndb => "NDB",
-        PointKind::Fix => "Intersection",
-        PointKind::VisualPoint => "Visual Point",
-        PointKind::User => "User Waypoint",
-        PointKind::Runway => "Runway",
-        PointKind::City => "City",
-        PointKind::Centre => "ARTCC",
-        PointKind::FlightService => "Flight Service",
-    };
-    ui.canvas
-        .text(pt(right, head.y + 17.0), white.right(), kind);
+    ui.canvas.text(
+        pt(right, head.y + 17.0),
+        white.right(),
+        &facts::kind(point, airport),
+    );
     ui.canvas.text_within(
         pt(right, head.y + 38.0),
         white.right(),
         head.w * 0.34,
-        &point.region,
+        &facts::whereabouts(point, airport),
     );
 }
 
@@ -157,8 +155,9 @@ fn about(
     let airport = view
         .cache
         .detail(&point.ident)
-        .map(|detail| &detail.airport);
-    let (facts, rest) = area.split_top(46.0);
+        .map(|detail| &detail.airport)
+        .filter(|_| point.kind == PointKind::Airport);
+    let (facts_at, rest) = area.split_top(46.0);
     let (rect, foot) = rest.split_bottom(40.0);
     let range_nm = view.state.map.range_nm();
     let framing = Framing {
@@ -179,18 +178,7 @@ fn about(
             chart_frame::chrome(ui, view, &map);
             features::draw(ui, view, &map);
         });
-        ui.canvas.fill(facts, Theme::PANEL);
-        let elevation = point
-            .elevation_ft
-            .map_or_else(String::new, |ft| format!("{ft:.0}FT MSL"));
-        let fuel = airport.map_or("", |a| if a.fuel { "Fuel available" } else { "No fuel" });
-        let city = airport.map_or("", |a| a.city.as_str());
-        let khz = point.khz.map_or_else(String::new, |khz| {
-            format!("{:.3} MHZ", f64::from(khz) / 1_000.0)
-        });
-        let (upper, lower) = facts.inset(4.0).split_top(19.0);
-        forms::facing(ui, upper, &elevation, city);
-        forms::facing(ui, lower, if khz.is_empty() { fuel } else { &khz }, "");
+        facts::draw(ui, view, facts_at, (point, airport));
         ui.canvas.fill(foot, Theme::PANEL);
         position(ui, view, foot.inset(4.0), point);
     })?;
@@ -199,10 +187,9 @@ fn about(
 
 fn position(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, foot: Rect, point: &NavPoint) {
     if let Some(fix) = view.suite.sensed.gps {
-        let bearing = wrap_360(fix.at.course_deg(point.at) - view.suite.flight.variation_deg);
         let text = format!(
-            "Brg {}°   Dis {}NM",
-            compass(bearing),
+            "Brg {}   Dist {}NM",
+            magnetic(view.suite, fix.at.course_deg(point.at)),
             distance(fix.at.distance_nm(point.at))
         );
         let at = pt(foot.x + 4.0, foot.centre().y);
@@ -213,28 +200,6 @@ fn position(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, foot: Rect, point: &NavPo
         let at = pt(foot.right() - 4.0, foot.y + 8.0 + f32::from(index) * 16.0);
         ui.canvas.text(at, plain(11.0, Theme::WHITE).right(), &line);
     }
-}
-
-/// The airport's frequencies; pressing one offers it to a radio.
-fn frequencies(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, point: &NavPoint) {
-    let detail = view.cache.detail(&point.ident);
-    let rows = detail.map_or(&[][..], |detail| &detail.airport.frequencies);
-    if rows.is_empty() {
-        forms::nothing(ui, area, "No Frequencies");
-        return;
-    }
-    let place = (ListId::Page, area.inset(4.0), 46.0);
-    forms::list(ui, view.state, place, rows.len(), |ui, index, cell| {
-        if let Some(row) = rows.get(index) {
-            let cell = cell.inset(2.0);
-            let name = if row.receive_only {
-                format!("{}  RX", row.service)
-            } else {
-                row.service.clone()
-            };
-            frequency(ui, cell, &name, row.khz, radios(&name, row.khz));
-        }
-    });
 }
 
 /// Which radio a frequency goes to.
@@ -290,21 +255,14 @@ pub(super) fn menu(view: &View<'_>) -> Vec<Row> {
         Row::Button("Direct-To".to_owned(), take(PointFor::Direct)),
         Row::Button("Add to Flight Plan".to_owned(), take(PointFor::Insert(end))),
     ];
-    if point.kind == PointKind::User {
-        let ident = point.ident.clone();
-        let rename = TextFor::UserName(ident.clone().into_boxed_str());
+    if is_stored(view, point) {
         rows.push(Row::Button(
-            "Rename Waypoint".to_owned(),
-            Act::Enter(Entry::Text(rename)),
+            "Edit Waypoint".to_owned(),
+            Act::Instead(editing(point)),
         ));
         rows.push(Row::Button(
             "Delete Waypoint".to_owned(),
-            Act::Open(Popup::Confirm {
-                question: format!("Delete {ident}?"),
-                act: Box::new(Act::SendClose(Command::Plan(PlanCommand::DeleteUser(
-                    ident,
-                )))),
-            }),
+            Act::Instead(deleting(point)),
         ));
     } else {
         rows.push(Row::Button(

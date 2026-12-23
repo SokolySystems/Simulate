@@ -159,21 +159,11 @@ fn plan_of(tokens: &[RouteToken], database: &dyn NavDb) -> FlightPlan {
         let (ident, at) = (token.ident(), LatLon::new(token.lat_deg, token.lon_deg));
         let known = database.named(&ident, at);
         let near = |point: &NavPoint| at.distance_nm(point.at) < SAME_PLACE_NM;
-        PlanPoint::new(known.into_iter().find(near).unwrap_or_else(|| NavPoint {
-            ident,
-            name: String::new(),
-            region: String::new(),
-            kind: PointKind::User,
-            at,
-            elevation_ft: None,
-            khz: None,
-            longest_runway_ft: None,
-            towered: false,
-        }))
+        let unknown = || NavPoint::new(ident, PointKind::User, at);
+        PlanPoint::new(known.into_iter().find(near).unwrap_or_else(unknown))
     };
     FlightPlan {
-        name: None,
         points: tokens.iter().map(point).collect(),
-        procedures: Vec::new(),
+        ..FlightPlan::default()
     }
 }

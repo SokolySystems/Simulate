@@ -13,7 +13,7 @@ use sim3x_avionics::suite::settings::{
 use super::super::crew::Crew;
 use super::super::drawn::{on_screen, projection};
 use super::{Shot, set_map, settings, show_page as page};
-use crate::unit::act::{Act, MapAct, Page, Popup};
+use crate::unit::act::{Act, MapAct, Page, Popup, Tabs};
 
 fn zoom(crew: &mut Crew, steps: i32) {
     crew.unit.state.map.act(MapAct::Zoom(steps));
@@ -190,7 +190,12 @@ pub(super) const SHOTS: &[Shot] = &[
         crew.pass(0.5);
         let weather = crew.flier.suite.sensed.weather.as_ref();
         let at = weather.unwrap().metars[0].at;
-        open(crew, at, "Weather");
+        look_at(crew, at);
+        crew.finger(&[on_screen(&projection(crew), at)]);
+        let report = |act: &Act| matches!(act, Act::All(acts) if acts.contains(&Act::Tab(Tabs::Waypoint, 3)));
+        while !crew.offers(report) {
+            crew.tap(&Act::Map(MapAct::TurnFeature(1)));
+        }
     }),
     ("46-feature-traffic", |crew| {
         crew.pass(0.5);

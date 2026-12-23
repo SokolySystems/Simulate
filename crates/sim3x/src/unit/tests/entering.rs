@@ -73,6 +73,7 @@ fn an_unknown_identifier_is_refused() {
     crew.open(Popup::Pad(crate::unit::act::Pad::new(
         Entry::Point(PointFor::Insert(end)),
         &crew.flier.suite,
+        crate::unit::planning::Worked::Active,
     )));
     crew.enter("QQQ");
     assert!(crew.unit.state.refused.is_some());

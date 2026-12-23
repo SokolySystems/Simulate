@@ -3,7 +3,7 @@
 use sim_flight_chain::servo_controls;
 use sim3x_avionics::navdata::PointKind;
 use sim3x_avionics::suite::afcs::{Disconnect, Lateral, SpeedLimit, Vertical};
-use sim3x_avionics::suite::fms::PlanCommand;
+use sim3x_avionics::suite::fms::{PlanCommand, PlanEdit};
 
 use super::*;
 
@@ -64,7 +64,10 @@ fn a_leg_of_the_plan_is_intercepted_and_tracked() {
         ))
     };
     for (index, (course, nm)) in [(270.0, 5.0), (90.0, 40.0)].into_iter().enumerate() {
-        flown.send(Command::Plan(PlanCommand::Insert(index, point(course, nm))));
+        flown.send(Command::Plan(PlanCommand::Edit(PlanEdit::Insert(
+            index,
+            point(course, nm),
+        ))));
     }
     flown.send(Command::Plan(PlanCommand::ActivateLeg(1)));
     flown.engage_level();
@@ -96,6 +99,9 @@ fn an_approach_is_flown_down_its_path_to_the_runway() {
     };
     flown.send(Command::Plan(load));
     flown.engage_level();
+    // Without a transition the final course is met on a heading the controller gives.
+    let vector = sim3x_avionics::earth::wrap_360(flown.heading_deg() - 40.0);
+    flown.send(Command::Select(Select::Heading(vector)));
     flown.send(Command::Select(Select::Altitude(2_000.0)));
     flown.press(AfcsKey::VerticalSpeed);
     flown.press(AfcsKey::Wheel(-5));

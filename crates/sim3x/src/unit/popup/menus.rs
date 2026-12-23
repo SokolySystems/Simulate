@@ -6,23 +6,23 @@ use sim3x_avionics::command::TunerId;
 use sim3x_avionics::navdata::ProcedureKind;
 
 use super::super::View;
-use super::super::act::{Act, Entry, HazardWindow, ListId, Page, Popup, Setup, Tool};
+use super::super::act::{Act, Entry, HazardWindow, ListId, Page, PlanWindow, Popup, Setup, Tool};
 use super::super::forms::{self, GAP, Row, Tile};
 use super::super::page;
 use super::super::state::{main_pages, nearest_pages, page_names};
 use super::super::style::bold;
 use super::super::symbols;
 
-/// The airport whose procedures are offered first: the destination, else the nearest.
+/// The airport whose procedures are offered first: that of the approach in the plan, else
+/// the destination, else the nearest.
 pub(crate) fn procedures_airport(view: &View<'_>) -> Option<String> {
-    let points = &view.suite.fms.plan.points;
-    let airport = points
-        .iter()
-        .rev()
-        .find(|p| p.point.kind == sim3x_avionics::navdata::PointKind::Airport)
-        .map(|p| p.point.ident.clone());
-    let nearest = view.suite.nearest_airport.as_ref();
-    airport.or_else(|| nearest.map(|point| point.ident.clone()))
+    let plan = &view.suite.fms.plan;
+    let loaded = plan.approach().map(|loaded| loaded.airport.clone());
+    let airport = plan
+        .destination()
+        .or(view.suite.nearest_airport.as_ref())
+        .map(|point| point.ident.clone());
+    loaded.or(airport)
 }
 
 /// The main menu.
@@ -44,7 +44,7 @@ pub(super) fn main(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
         Tile::new("XPDR", Act::Enter(Entry::Code)),
         open("Flight\nControls", Popup::ModeController),
         open("PFD", Popup::PfdOptions),
-        open("Direct-To", Popup::Direct),
+        Tile::new("Direct-To", Act::DirectTo),
         open("Procedures", procedures).enabled(airport.is_some()),
         open("VNAV", Popup::Vnav),
         open("Flight Plan\nList", Popup::Tool(Tool::StoredPlans)),
@@ -78,14 +78,17 @@ pub(super) fn page(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
 pub(crate) const fn has_menu(window: &Popup) -> bool {
     matches!(
         window,
-        Popup::Tool(
-            Tool::TrackLog
-                | Tool::SavedTrack(_)
-                | Tool::FlightLog
-                | Tool::FlightMap(..)
-                | Tool::WeightBalance
-                | Tool::UserPoints
-        )
+        Popup::Direct
+            | Popup::Plan(PlanWindow::Options(_) | PlanWindow::Stored(_))
+            | Popup::Tool(
+                Tool::StoredPlans
+                    | Tool::TrackLog
+                    | Tool::SavedTrack(_)
+                    | Tool::FlightLog
+                    | Tool::FlightMap(..)
+                    | Tool::WeightBalance
+                    | Tool::UserPoints
+            )
     )
 }
 
@@ -93,7 +96,11 @@ pub(crate) const fn has_menu(window: &Popup) -> bool {
 fn window_rows(view: &View<'_>) -> Vec<Row> {
     let mut beneath = view.state.popups.iter().rev();
     match beneath.find(|popup| **popup != Popup::WindowMenu) {
+        Some(Popup::Direct) => super::direct::menu(view),
         Some(Popup::Tool(tool)) => super::tools::menu(view, *tool),
+        Some(Popup::Plan(PlanWindow::Options(index) | PlanWindow::Stored(index))) => {
+            super::stored::plan_menu(view, *index)
+        }
         _ => Vec::new(),
     }
 }

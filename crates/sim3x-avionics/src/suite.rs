@@ -18,6 +18,7 @@ pub mod hazards;
 pub mod load;
 pub mod log_row;
 pub mod logs;
+pub mod memory;
 pub mod messages;
 pub mod nav;
 pub mod proximity;

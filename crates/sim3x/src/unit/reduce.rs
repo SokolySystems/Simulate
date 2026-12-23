@@ -1,12 +1,13 @@
 //! Does what was pressed.
 
 use sim3x_avionics::Suite;
-use sim3x_avionics::command::{Command, Setting};
-use sim3x_avionics::navdata::{NavDb, NavPoint};
-use sim3x_avionics::suite::fms::PlanCommand;
+use sim3x_avionics::command::{AlertCommand, Command, Setting};
+use sim3x_avionics::navdata::{NavDb, NavPoint, PointKind};
+use sim3x_avionics::suite::fms::{PlanCommand, PlanEdit, UserCommand};
 
-use super::DisplayUnit;
 use super::act::{Act, Entry, KeyCap, MapAct, Pad, Page, PointFor, Popup, Tabs};
+use super::page::pointed;
+use super::{DisplayUnit, View};
 
 impl DisplayUnit {
     /// Does `act`, adding what it asks of the avionics to `out`.
@@ -14,11 +15,17 @@ impl DisplayUnit {
         let state = &mut self.state;
         match act {
             Act::Nothing | Act::Scroll(..) | Act::Slide(_) => {}
-            Act::Send(command) => out.push(command),
-            Act::SendClose(command) => {
+            Act::Send(command) => {
+                self.follow_user(&command);
                 out.push(command);
+            }
+            Act::SendClose(command) => {
+                self.follow_user(&command);
+                out.push(command);
+                let state = &mut self.state;
                 state.close();
             }
+            Act::Edit(edit) => out.push(state.worked_on().edit(edit)),
             Act::All(acts) => {
                 for act in acts {
                     self.act(act, suite, db, out);
@@ -28,29 +35,29 @@ impl DisplayUnit {
             Act::Show(page) => state.show(page),
             Act::Open(Popup::Audio) => state.turn_over(Popup::Audio),
             Act::Open(popup) => {
-                let messages = popup == Popup::Messages;
-                state.open(popup);
-                if messages {
-                    out.push(Command::Alert(
-                        sim3x_avionics::command::AlertCommand::SeeMessages,
-                    ));
+                if popup == Popup::Messages {
+                    out.push(Command::Alert(AlertCommand::SeeMessages));
                 }
+                state.open(popup);
             }
             Act::Instead(popup) => {
                 state.popups.pop();
                 state.open(popup);
             }
-            Act::Enter(entry @ (Entry::Code | Entry::Frequency(_))) => {
-                state.turn_over(Popup::Pad(Pad::new(entry, suite)));
+            Act::Enter(entry) => {
+                let over = matches!(entry, Entry::Code | Entry::Frequency(_));
+                let pad = Popup::Pad(Pad::new(entry, suite, state.worked_on()));
+                if over {
+                    state.turn_over(pad);
+                } else {
+                    state.open(pad);
+                }
             }
-            Act::Enter(entry) => state.open(Popup::Pad(Pad::new(entry, suite))),
             Act::Close => state.close(),
-            Act::CloseAll => {
-                state.popups.clear();
-                state.fresh_popup();
-            }
+            Act::CloseAll => state.back_to_plan(),
             Act::Key(key) => self.key_cap(key, suite, db, out),
             Act::Map(map) => state.map.act(map),
+            Act::Draft(act) => self.draft(act, suite, db, out),
             Act::Tab(tabs, index) => {
                 state.tabs.insert(tabs, index);
                 state.focus = None;
@@ -59,6 +66,7 @@ impl DisplayUnit {
                     state.scrolls.clear();
                 }
             }
+            Act::DirectTo => self.direct_to(suite, db),
             Act::Take(what, point) => self.take(what, *point, suite, out),
             Act::Pick(what) => state.pick(what, suite),
             Act::PickNothing => {
@@ -67,12 +75,7 @@ impl DisplayUnit {
             }
             Act::Landmark(kind) => state.landmark = kind,
             Act::Field(field) => self.put_field(field, suite, out),
-            Act::ZoomInset(inset, steps) => {
-                let last = super::state::RANGES_NM.len() as i32 - 1;
-                if let Some(range) = state.inset_range.get_mut(inset) {
-                    *range = (*range as i32 - steps).clamp(0, last) as usize;
-                }
-            }
+            Act::ZoomInset(inset, steps) => state.zoom_inset(inset, steps),
             Act::Hazard(act) => state.hazards.act(act),
             Act::PutGAway => state.g_away = true,
             Act::Fill(value) => {
@@ -109,9 +112,9 @@ impl DisplayUnit {
                 state.open(Popup::Direct);
             }
             PointFor::Insert(index) => {
-                state.popups.clear();
-                state.fresh_popup();
-                out.push(Command::Plan(PlanCommand::Insert(index, Box::new(point))));
+                let edit = PlanEdit::Insert(index, Box::new(point));
+                out.push(state.worked_on().edit(edit));
+                state.back_to_plan();
             }
             PointFor::Tune(id) => state.open_airport(id, &point),
             PointFor::Proximity | PointFor::Location => {
@@ -122,6 +125,53 @@ impl DisplayUnit {
                 state.looked_up = Some(point);
                 state.map.act(MapAct::Recentre);
                 state.show(Page::Waypoint);
+            }
+            PointFor::Procedures(kind) => {
+                let list = |popup: &Popup| matches!(popup, Popup::Procedures { .. });
+                let beneath = state.popups.iter().rposition(list);
+                state.popups.truncate(beneath.unwrap_or(0));
+                let airport = point.ident;
+                state.open(Popup::Procedures { airport, kind });
+            }
+        }
+    }
+
+    /// Opens the direct-to window on the waypoint of the page, or on what the map's pointer
+    /// is on. With neither it offers the active waypoint.
+    pub(super) fn direct_to(&mut self, suite: &Suite, db: &dyn NavDb) {
+        let view = View {
+            suite,
+            db,
+            state: &self.state,
+            cache: &self.cache,
+            now_s: 0.0,
+        };
+        let point = match self.state.page {
+            _ if !self.state.split => None,
+            Page::Waypoint => self.state.subject(suite).cloned(),
+            _ => self.projection.and_then(|map| pointed(&view, &map)),
+        };
+        self.state.direct = point;
+        self.state.popups.clear();
+        self.state.open(Popup::Direct);
+    }
+
+    /// Keeps looking at a stored waypoint that is being changed, and no longer at one that
+    /// is being deleted.
+    fn follow_user(&mut self, command: &Command) {
+        let Command::Plan(PlanCommand::User(command)) = command else {
+            return;
+        };
+        let (ident, next) = match command {
+            UserCommand::Change(ident, point) => (ident, Some(point.as_ref())),
+            UserCommand::Delete(ident) => (ident, None),
+            UserCommand::Store(_) => return,
+        };
+        let state = &mut self.state;
+        for looked_at in [&mut state.looked_up, &mut state.direct] {
+            let same = |point: &NavPoint| point.kind == PointKind::User && point.ident == *ident;
+            if looked_at.as_ref().is_some_and(same) {
+                *looked_at = next.cloned();
             }
         }
     }

@@ -8,6 +8,7 @@ mod act;
 mod cache;
 mod data_bar;
 mod detail;
+mod draft;
 mod drum;
 mod eis;
 mod fields;
@@ -20,6 +21,7 @@ mod pad;
 mod page;
 mod painter;
 mod pfd;
+mod planning;
 mod popup;
 mod position;
 mod reduce;
@@ -27,6 +29,7 @@ mod screen;
 mod state;
 mod style;
 mod symbols;
+mod user_symbols;
 
 #[cfg(test)]
 mod tests;

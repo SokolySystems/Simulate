@@ -5,7 +5,7 @@ use crate::command::VnavCommand;
 use crate::demo::LOCALIZER_KHZ;
 use crate::refusal::Refusal;
 use crate::suite::afcs::{AfcsKey, Vertical};
-use crate::suite::fms::{CdiScale, FlightPhase};
+use crate::suite::fms::{CdiScale, FlightPhase, PlanEdit};
 use crate::suite::nav::{Vdi, VerticalKind};
 use crate::suite::vnav::VnavProfile;
 use alloc::boxed::Box;
@@ -14,7 +14,10 @@ type Fault = fn(&mut Sensed);
 
 fn insert(flier: &mut Flier, ident: &str, nm: f64) {
     let point = Box::new(point(ident, PointKind::Fix, 270.0, nm));
-    flier.send(Command::Plan(PlanCommand::Insert(usize::MAX, point)));
+    flier.send(Command::Plan(PlanCommand::Edit(PlanEdit::Insert(
+        usize::MAX,
+        point,
+    ))));
 }
 
 /// On the approach `key`, `nm` before the airport on its way to the fix after that place.

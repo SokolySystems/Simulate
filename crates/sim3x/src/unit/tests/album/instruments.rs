@@ -15,6 +15,7 @@ use super::super::crew::Crew;
 use super::Shot;
 use crate::unit::Key;
 use crate::unit::act::{Act, Entry, Pad, Popup};
+use crate::unit::planning::Worked;
 
 /// On the approach `key` over the country, `nm` out and `off_nm` left of its middle.
 pub(in crate::unit::tests) fn approaching(key: &str, nm: f64, off_nm: f64, high: f64) -> Crew {
@@ -265,7 +266,11 @@ pub(super) const SHOTS: &[Shot] = &[
         let obs = PlanCommand::Obs(Some(75.0));
         crew.flier.send(Command::Plan(obs));
         crew.pass(0.5);
-        crew.open(Popup::Pad(Pad::new(Entry::Obs, &crew.flier.suite)));
+        crew.open(Popup::Pad(Pad::new(
+            Entry::Obs,
+            &crew.flier.suite,
+            Worked::Active,
+        )));
     }),
     ("14-course-keypad", |crew| {
         let tune = RadioCommand::Active(TunerId::Nav(0), VOR_KHZ);

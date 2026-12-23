@@ -13,8 +13,8 @@ use crate::suite::proximity::ProximityCommand;
 use crate::suite::radios::{Isolation, TransponderMode, UserFrequencyCommand};
 use crate::suite::receiver::GpsCommand;
 use crate::suite::settings::{
-    AlarmSetup, DataBarSetup, DisplaySetup, HazardSetup, InfoFields, MapSetup, PfdSetup,
-    PositionSetup, SoundSetup, TimeSetup, TrackSetup, Units,
+    AlarmSetup, DataBarSetup, DisplaySetup, HazardSetup, InfoFields, MapSetup, NearestSetup,
+    PfdSetup, PositionSetup, SoundSetup, TimeSetup, TrackSetup, Units,
 };
 use crate::suite::timers::TimerCommand;
 use crate::suite::vnav::VnavProfile;
@@ -185,6 +185,8 @@ pub enum Setting {
     Info(InfoFields),
     /// The track log and the track vector.
     Track(TrackSetup),
+    /// The nearest airports.
+    Nearest(NearestSetup),
 }
 
 /// Works the checklists.

@@ -1,5 +1,8 @@
 //! Airspaces the aircraft is in, near or heading for.
 
+#[cfg(test)]
+mod tests;
+
 use alloc::string::String;
 use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
@@ -14,6 +17,8 @@ const NEAR_NM: f64 = 2.0;
 const AHEAD_MIN: f64 = 10.0;
 /// Places looked at along the track.
 const LOOKS: u8 = 40;
+/// Times the stretch of track across an edge is halved, to find where it crosses.
+const HALVINGS: u8 = 8;
 /// Height margin above and below an airspace, feet.
 const MARGIN_FT: f64 = 200.0;
 
@@ -51,6 +56,15 @@ impl Nearness {
     }
 }
 
+/// How an airspace stands to the aircraft.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Standing {
+    /// How near it is.
+    pub nearness: Nearness,
+    /// Seconds until it is entered, if the track leads into it.
+    pub entry_s: Option<f64>,
+}
+
 /// Position of an airspace's class among the alarm switches.
 const fn switch(class: AirspaceClass) -> usize {
     match class {
@@ -74,33 +88,63 @@ pub(super) fn near(
     let reach = (fix.ground_speed_kt * AHEAD_MIN / 60.0).max(NEAR_NM);
     db.airspaces(fix.at, reach)
         .into_iter()
-        .filter(|space| {
-            switches.get(switch(space.class)).copied().unwrap_or(false)
-                && altitude_ft > space.floor_ft - MARGIN_FT
-                && altitude_ft < space.ceiling_ft + MARGIN_FT
-        })
+        .filter(|space| switches.get(switch(space.class)).copied().unwrap_or(false))
         .filter_map(|space| {
-            let nearness = judge(&space, fix, reach)?;
-            Some((space.name, nearness))
+            let standing = standing(&space, fix, altitude_ft)?;
+            Some((space.name, standing.nearness))
         })
         .collect()
 }
 
-fn judge(space: &Airspace, fix: &GpsFix, reach_nm: f64) -> Option<Nearness> {
-    if contains(&space.outline, fix.at) {
-        return Some(Nearness::Inside);
+/// How `space` stands to an aircraft at `altitude_ft` that keeps its track, its speed and
+/// its altitude; none when it need not know of it.
+#[must_use]
+pub fn standing(space: &Airspace, fix: &GpsFix, altitude_ft: f64) -> Option<Standing> {
+    let close =
+        altitude_ft > space.floor_ft - MARGIN_FT && altitude_ft < space.ceiling_ft + MARGIN_FT;
+    if !close {
+        return None;
     }
-    let ahead = (1..=LOOKS).any(|look| {
-        let nm = reach_nm * f64::from(look) / f64::from(LOOKS);
-        contains(&space.outline, fix.at.moved(fix.track_deg, nm))
-    });
-    let near = distance_nm(&space.outline, fix.at) <= NEAR_NM;
-    match (near, ahead) {
-        (true, true) => Some(Nearness::NearAndAhead),
-        (false, true) => Some(Nearness::Ahead),
-        (true, false) => Some(Nearness::Near),
-        (false, false) => None,
+    let level = (space.floor_ft..=space.ceiling_ft).contains(&altitude_ft);
+    let over = contains(&space.outline, fix.at);
+    if over && level {
+        return Some(Standing {
+            nearness: Nearness::Inside,
+            entry_s: None,
+        });
     }
+    let entry_s = entry_s(&space.outline, fix).filter(|_| level);
+    let near = over || distance_nm(&space.outline, fix.at) <= NEAR_NM;
+    let nearness = match (near, entry_s.is_some()) {
+        (true, true) => Nearness::NearAndAhead,
+        (false, true) => Nearness::Ahead,
+        (true, false) => Nearness::Near,
+        (false, false) => return None,
+    };
+    Some(Standing { nearness, entry_s })
+}
+
+/// Seconds until the track enters `outline`, within the time looked ahead.
+fn entry_s(outline: &[LatLon], fix: &GpsFix) -> Option<f64> {
+    let ahead_s = AHEAD_MIN * 60.0;
+    let within = |seconds: f64| {
+        let nm = fix.ground_speed_kt * seconds / 3_600.0;
+        contains(outline, fix.at.moved(fix.track_deg, nm))
+    };
+    let step_s = ahead_s / f64::from(LOOKS);
+    let inside_s = (1..=LOOKS)
+        .map(|look| f64::from(look) * step_s)
+        .find(|seconds| within(*seconds))?;
+    let [_, crossing_s] =
+        (0..HALVINGS).fold([inside_s - step_s, inside_s], |[out, within_s], _| {
+            let middle = f64::midpoint(out, within_s);
+            if within(middle) {
+                [out, middle]
+            } else {
+                [middle, within_s]
+            }
+        });
+    Some(crossing_s)
 }
 
 fn edges(outline: &[LatLon]) -> impl Iterator<Item = (LatLon, LatLon)> + '_ {

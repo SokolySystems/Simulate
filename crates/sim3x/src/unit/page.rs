@@ -35,14 +35,20 @@ pub(crate) use chart_frame::{
     Framing, frame, ground, looking_at, night, scale, scale_nm, zoom_buttons,
 };
 pub(crate) use engine::cylinders;
+pub(crate) use features::{pointed, waypoints_at};
 #[cfg(test)]
 pub(crate) use layers::Bands;
 pub(crate) use layers::Shading;
 pub(crate) use layers::flown;
 pub(crate) use map::{more as more_of_map, small as small_map};
 pub(crate) use map_setup::{map_setup, menu as map_setup_menu};
+pub(crate) use nearest::airspaces::{
+    class as airspace_class, limits as airspace_limits, standing_of as airspace_standing,
+    status as airspace_status,
+};
 pub(crate) use nearest::figures;
 pub(crate) use picking::picked;
+pub(crate) use plan::{Listed, of_approach, plan_list, source as plan_source};
 pub(crate) use traffic::Scope;
 pub(crate) use warning::draw as warn;
 pub(crate) use weather::{
@@ -62,7 +68,10 @@ pub(crate) fn draw(
 ) -> Result<Option<MapProjection>, GlassError> {
     let (body, bar) = area.split_bottom(BAR_H);
     let map = match view.state.page {
-        Page::Map => map::draw(p, view, body)?,
+        Page::Map => match &view.state.draft {
+            Some(draft) => plan::on_map::draw(p, view, body, draft)?,
+            None => map::draw(p, view, body)?,
+        },
         Page::Charts => charts::draw(p, view, body)?,
         Page::Waypoint => waypoint::draw(p, view, body)?,
         Page::Plan => plan::draw(p, view, body)?,
@@ -99,7 +108,7 @@ pub(crate) fn menu(view: &View<'_>) -> Vec<Row> {
         Page::Info => info::menu(view),
         Page::Engine => engine::menu(view),
         Page::Checklists => checklists::menu(),
-        Page::Nearest(_) => Vec::new(),
+        Page::Nearest(nearest) => nearest::menu(view, nearest),
     }
 }
 

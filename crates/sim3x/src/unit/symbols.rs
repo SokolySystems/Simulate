@@ -5,24 +5,9 @@ mod pages;
 
 use sim_glass::{Canvas, Point, Rect, Rgba8, Theme, polar, pt};
 
-use sim3x_avionics::navdata::{NavPoint, NavaidKind, PointKind};
-
 use chart::NAVAID;
 pub(crate) use chart::{Ground, airport, known, navaid, place};
 pub(crate) use pages::page;
-
-/// Draws what `point` is, `half` its size, as far as the point itself tells.
-pub(crate) fn point(c: &mut Canvas<'_>, at: Point, half: f32, point: &NavPoint) {
-    let ground = Ground::Coloured;
-    match point.kind {
-        PointKind::Airport | PointKind::Runway => {
-            chart::airport(c, at, half, &chart::unknown(point), ground);
-        }
-        PointKind::Vor => chart::navaid(c, at, half, NavaidKind::Vor, ground),
-        PointKind::Ndb => chart::navaid(c, at, half, NavaidKind::Ndb, ground),
-        _ => chart::place(c, at, half, point.kind, ground),
-    }
-}
 
 fn triangle(at: Point, half: f32) -> [Point; 3] {
     [0.0_f32, 120.0, 240.0].map(|deg| polar(at, half, deg.to_radians()))

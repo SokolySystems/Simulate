@@ -11,8 +11,10 @@ use sim3x_avionics::earth::{LatLon, wrap_180};
 use sim3x_avionics::navdata::{NavPoint, PointKind};
 use sim3x_avionics::suite::settings::{DisplaySetup, Inset, Side, StartupPage};
 
-use super::act::{ListId, Nearest, Page, PointFor, Popup, Tabs};
+use super::act::{ListId, Nearest, Page, PlanWindow, PointFor, Popup, Tabs};
+use super::draft::Draft;
 use super::level::VolumeWatch;
+use super::planning::Worked;
 
 pub(crate) use hazards::{HazardLook, look_ahead_s};
 pub(crate) use look::{BARS, MapLook, RANGES_NM, nearest_range, north_is_set};
@@ -71,6 +73,8 @@ pub(crate) struct State {
     pub(crate) before: Vec<Screen>,
     pub(crate) popups: Vec<Popup>,
     pub(crate) map: MapLook,
+    /// The flight plan that is being changed on the map.
+    pub(crate) draft: Option<Draft>,
     /// What half the width of the inset maps spans, by window, as places in the list of
     /// ranges.
     pub(crate) inset_range: [usize; 2],
@@ -114,6 +118,7 @@ impl State {
             before: Vec::new(),
             popups: Vec::new(),
             map: MapLook::default(),
+            draft: None,
             inset_range: [FIRST_INSET; 2],
             tabs: HashMap::new(),
             scrolls: HashMap::new(),
@@ -137,6 +142,12 @@ impl State {
     pub(crate) fn follow(&mut self, suite: &Suite, now_s: f64) {
         if std::mem::take(&mut self.passing) && self.starting {
             self.begin(&suite.settings.display);
+        }
+        // A waypoint the pilot chose stays until the display would choose it too.
+        let chosen = Self::chosen(suite).map(|point| (&point.ident, point.kind));
+        let looked_up = self.looked_up.as_ref();
+        if looked_up.map(|point| (&point.ident, point.kind)) == chosen {
+            self.looked_up = None;
         }
         self.map.follow(suite);
         self.follow_heading(suite, now_s);
@@ -194,19 +205,47 @@ impl State {
         })
     }
 
-    /// The waypoint its page shows: the one looked up, else the nearer of the airports of
-    /// the plan, else the nearest airport.
+    /// The flight plan the window on top works on.
+    pub(crate) fn worked_on(&self) -> Worked {
+        Worked::beneath(&self.popups)
+    }
+
+    /// Closes the windows over the plan being worked on: all of them when it is the
+    /// active one.
+    pub(crate) fn back_to_plan(&mut self) {
+        let stored = |popup: &Popup| {
+            use PlanWindow::{Options, Stored};
+            matches!(popup, Popup::Plan(Stored(_) | Options(_)))
+        };
+        let kept = self.popups.iter().rposition(stored);
+        self.popups.truncate(kept.map_or(0, |last| last + 1));
+        self.fresh_popup();
+    }
+
+    /// The waypoint its page shows: the one looked up, else the one the display chooses.
     pub(crate) fn subject<'a>(&'a self, suite: &'a Suite) -> Option<&'a NavPoint> {
+        self.looked_up.as_ref().or_else(|| Self::chosen(suite))
+    }
+
+    /// The nearer of the airports of the plan, else the nearest airport.
+    fn chosen(suite: &Suite) -> Option<&NavPoint> {
         let here = suite.sensed.gps.map(|fix| fix.at);
         let far = |point: &NavPoint| here.map_or(0.0, |at| at.distance_nm(point.at));
-        let points = suite.fms.plan.points.iter().map(|planned| &planned.point);
+        let plan = &suite.fms.plan;
+        let points = plan.points.iter().map(|planned| &planned.point);
         let planned = points
+            .chain(plan.destination())
             .filter(|point| point.kind == PointKind::Airport)
             .min_by(|a, b| far(a).total_cmp(&far(b)));
-        self.looked_up
-            .as_ref()
-            .or(planned)
-            .or(suite.nearest_airport.as_ref())
+        planned.or(suite.nearest_airport.as_ref())
+    }
+
+    /// Zooms an inset map in, or out when negative.
+    pub(crate) fn zoom_inset(&mut self, inset: usize, steps: i32) {
+        let last = RANGES_NM.len() as i32 - 1;
+        if let Some(range) = self.inset_range.get_mut(inset) {
+            *range = (*range as i32 - steps).clamp(0, last) as usize;
+        }
     }
 
     pub(crate) fn tab(&self, tabs: Tabs) -> usize {
@@ -272,6 +311,7 @@ impl State {
         self.page = screen.page;
         self.split = screen.split;
         self.picking = None;
+        self.draft = None;
         self.popups.clear();
         self.scrolls.remove(&ListId::Page);
         self.focus = None;
@@ -359,11 +399,11 @@ pub(crate) fn nearest_pages(_suite: &Suite) -> Vec<Page> {
         Nearest::Vor,
         Nearest::Ndb,
         Nearest::Fix,
-        Nearest::VisualPoint,
         Nearest::User,
         Nearest::City,
         Nearest::Centre,
         Nearest::FlightService,
+        Nearest::VisualPoint,
         Nearest::Airspace,
     ]
     .map(Page::Nearest)

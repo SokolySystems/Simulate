@@ -3,8 +3,11 @@
 mod album;
 mod bar;
 mod bezel;
+mod card;
 mod choosing;
 mod crew;
+mod direct;
+mod draft;
 mod drawn;
 mod engine;
 mod entering;
@@ -16,11 +19,15 @@ mod loading;
 mod logs;
 mod maps;
 mod messages;
+mod nearest;
 mod pages;
 mod painted;
+mod plan_windows;
+mod plans;
 mod proximity;
 mod radios;
 mod setup;
+mod waypoints;
 mod windows;
 
 use sim_glass::Knob;

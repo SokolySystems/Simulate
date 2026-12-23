@@ -12,7 +12,7 @@ use sim3x_avionics::suite::settings::KnobAction;
 use sim3x_avionics::{Suite, command::AlertCommand};
 
 use super::act::{
-    Act, Dragging, HazardAct, HazardWindow, MapAct, Nearest, Page, Popup, Setup, Tool,
+    Act, DraftAct, Dragging, HazardAct, HazardWindow, MapAct, Nearest, Page, Popup, Setup, Tool,
 };
 use super::level::Level;
 use super::popup::{has_menu, position_menu};
@@ -65,13 +65,13 @@ impl DisplayUnit {
                 detents,
             } => self.turn(Ring { knob, ring }, detents, suite, now_s, &mut out),
             UnitInput::Press(knob) => self.press(knob, suite, db, now_s, &mut out),
-            UnitInput::Key(key) => self.key(key, suite, &mut out),
+            UnitInput::Key(key) => self.key(key, suite, db, &mut out),
             // The start-up page is left with its button and with any key, held or not.
             UnitInput::HoldKey(Key::Back) if !self.state.starting => self.state.toggle_split(),
             UnitInput::HoldKey(Key::Menu) => {
                 self.screenshot = suite.settings.display.screenshots;
             }
-            UnitInput::HoldKey(key) => self.key(key, suite, &mut out),
+            UnitInput::HoldKey(key) => self.key(key, suite, db, &mut out),
         }
         out
     }
@@ -88,15 +88,20 @@ impl DisplayUnit {
                 let under = self.hits.iter().rev().find(|hit| hit.rect.contains(at));
                 match under.map(|hit| hit.action.clone()) {
                     Some(Act::Map(MapAct::Look)) => self.look_at(at),
+                    Some(Act::Draft(DraftAct::Touch)) => self.touch_draft(at, suite, db),
                     Some(act) => self.act(act, suite, db, out),
                     None => {}
                 }
             }
             Gesture::Drag { by, at, .. } => {
-                self.drag(by);
+                self.drag(by, at);
                 self.slide(at, suite, out);
             }
             Gesture::Pinch { about, scale } => self.pinch(about, scale),
+            Gesture::DragEnd { .. } if matches!(self.dragging, Dragging::Leg(_)) => {
+                self.dragging = Dragging::Nothing;
+                self.drop_leg(suite, db);
+            }
             Gesture::DragEnd { .. } | Gesture::Release | Gesture::Hold(_) => {
                 self.dragging = Dragging::Nothing;
             }
@@ -111,6 +116,9 @@ impl DisplayUnit {
                 Act::Scroll(list, limit) => return Dragging::List(list, limit),
                 Act::Slide(slider) => return Dragging::Slider(slider, hit.rect),
                 Act::Map(MapAct::Look) => return Dragging::Map,
+                Act::Draft(DraftAct::Touch) => {
+                    return self.leg_under(at).map_or(Dragging::Map, Dragging::Leg);
+                }
                 Act::Nothing => return Dragging::Nothing,
                 _ => {}
             }
@@ -118,8 +126,9 @@ impl DisplayUnit {
         Dragging::Nothing
     }
 
-    fn drag(&mut self, by: Point) {
+    fn drag(&mut self, by: Point, at: Point) {
         match self.dragging {
+            Dragging::Leg(leg) => self.pull_leg(leg, at),
             Dragging::List(list, limit) => self.state.scroll_by(list, -by.y, limit),
             Dragging::Map => {
                 let Some(map) = self.projection else { return };
@@ -146,7 +155,7 @@ impl DisplayUnit {
     }
 
     fn pinch(&mut self, about: Point, scale: f32) {
-        if self.movable(about) != Dragging::Map {
+        if !matches!(self.movable(about), Dragging::Map | Dragging::Leg(_)) {
             return;
         }
         self.spread *= scale;
@@ -341,7 +350,7 @@ impl DisplayUnit {
         out.push(Command::Select(synced));
     }
 
-    fn key(&mut self, key: Key, suite: &Suite, out: &mut Vec<Command>) {
+    fn key(&mut self, key: Key, suite: &Suite, db: &dyn NavDb, out: &mut Vec<Command>) {
         let state = &mut self.state;
         if state.starting {
             state.begin(&suite.settings.display);
@@ -351,15 +360,14 @@ impl DisplayUnit {
                 let there = matches!(state.page, Page::Nearest(_)) && state.popups.is_empty();
                 let page = if there {
                     state.main_page
+                } else if suite.hazards.airspace_alert(&suite.alerts) {
+                    Page::Nearest(Nearest::Airspace)
                 } else {
                     Page::Nearest(Nearest::Airport)
                 };
                 state.show(page);
             }
-            Key::DirectTo => {
-                state.popups.clear();
-                state.open(Popup::Direct);
-            }
+            Key::DirectTo => self.direct_to(suite, db),
             Key::Menu => match state.popups.last_mut() {
                 Some(Popup::MainMenu) => state.close(),
                 Some(Popup::Tool(Tool::Cleaning { right })) => *right = !*right,
@@ -395,6 +403,8 @@ impl DisplayUnit {
         }
         if !state.popups.is_empty() {
             state.close();
+        } else if state.draft.is_some() {
+            self.leave_draft();
         } else if state.picking.take().is_some()
             || (state.split && (state.map.centre.is_some() || state.map.points()))
         {

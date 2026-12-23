@@ -5,7 +5,6 @@ mod real_files;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -13,8 +12,9 @@ use flightbag_core::{AirportDatabase, CommIndex, SimWptIndex};
 use flightdeck_map::cifp::CifpDatabase;
 use sim3x_avionics::earth::{FEET_PER_METRE, LatLon};
 use sim3x_avionics::navdata::{
-    Airport, AirportMark, Airspace, AirwayLeg, AirwayLevel, Database, Edition, NavDb, NavPoint,
-    NavaidMark, Obstacle, PointKind, ProcedureFix, ProcedureHead,
+    AIRPORTS_JUDGED, Airport, AirportCriteria, AirportMark, Airspace, AirwayLeg, AirwayLevel,
+    Database, Edition, NavDb, NavPoint, NavaidMark, Obstacle, PointKind, ProcedureFix,
+    ProcedureHead, Surface, UserSymbol,
 };
 use world_core::{DecimalYear, GeodeticPosition};
 
@@ -24,7 +24,8 @@ use crate::airways::{AirwayFix, Airways};
 use crate::editions;
 use crate::error::NavDataError;
 use crate::grid::Bounds;
-use crate::marks::Marks;
+use crate::landings::Landings;
+use crate::marks::Navaids;
 use crate::navaids::{self, Supplement};
 use crate::obstacles::Obstacles;
 use crate::parts::Parts;
@@ -50,9 +51,8 @@ const MAGNETIC_YEARS: [f64; 2] = [2025.0, 2029.99];
 pub struct Sim3xNavDb {
     airports: Arc<AirportDatabase>,
     places: Places,
-    /// Embedded airports that sell fuel.
-    fuelled: BTreeSet<String>,
-    marks: Marks,
+    landings: Landings,
+    navaids: Navaids,
     comms: Option<CommIndex>,
     procedures: Option<Procedures>,
     airways: Airways,
@@ -133,6 +133,9 @@ impl Sim3xNavDb {
             editions.push(editions::of_cycle("Navaids and Fixes", &cycle));
             navaids::supplement(pack, &parts.airports)
         });
+        let landings = pack.as_ref().map_or_else(Landings::default, |pack| {
+            Landings::read(pack, &parts.airports)
+        });
         let mut places: Vec<_> = airports::places(&parts.airports).collect();
         places.extend(supplement.places);
 
@@ -175,8 +178,8 @@ impl Sim3xNavDb {
         });
         let db = Self {
             places: Places::new(places),
-            fuelled: supplement.fuelled,
-            marks: supplement.marks.into(),
+            landings,
+            navaids: supplement.marks.into(),
             comms: pack.and_then(|pack| pack.comms().cloned()),
             procedures,
             airways,
@@ -209,6 +212,7 @@ impl Sim3xNavDb {
                 khz: None,
                 longest_runway_ft: None,
                 towered: false,
+                symbol: UserSymbol::Waypoint,
             },
         }
     }
@@ -283,31 +287,25 @@ impl NavDb for Sim3xNavDb {
 
     fn airport(&self, ident: &str) -> Option<Airport> {
         let ident = ident.trim().to_ascii_uppercase();
-        if let Some(record) = airports::by_code(&self.airports, &ident) {
-            return Some(airports::airport(
-                record,
-                self.comms.as_ref(),
-                &self.fuelled,
-            ));
-        }
-        let place = self
-            .places
-            .called(&ident)
-            .find(|place| place.point.kind == PointKind::Airport)?;
         let comms = self.comms.as_ref();
-        Some(Airport {
-            point: place.point.clone(),
-            city: place.city.clone(),
-            fuel: false,
-            runways: Vec::new(),
-            frequencies: comms
-                .map(|comms| airports::frequencies(comms, &ident))
-                .unwrap_or_default(),
-        })
+        let mut airport = if let Some(record) = airports::by_code(&self.airports, &ident) {
+            airports::airport(record, comms)
+        } else {
+            let mut called = self.places.called(&ident);
+            let place = called
+                .find(|place| place.point.kind == PointKind::Airport)
+                .or_else(|| self.landings.others().called(&ident).next())?;
+            airports::unsurveyed(place, comms)
+        };
+        self.landings.complete(&mut airport);
+        Some(airport)
     }
 
     fn named(&self, ident: &str, near: LatLon) -> Vec<NavPoint> {
-        self.places.named(&ident.trim().to_ascii_uppercase(), near)
+        let ident = ident.trim().to_ascii_uppercase();
+        let mut found = self.places.named(&ident, near);
+        found.extend(self.landings.others().named(&ident, near));
+        found
     }
 
     fn starting_with(&self, prefix: &str, near: LatLon, limit: usize) -> Vec<NavPoint> {
@@ -321,6 +319,21 @@ impl NavDb for Sim3xNavDb {
 
     fn nearest(&self, kind: PointKind, near: LatLon, limit: usize) -> Vec<NavPoint> {
         self.places.nearest(kind, near, limit)
+    }
+
+    fn nearest_airports(
+        &self,
+        near: LatLon,
+        criteria: &AirportCriteria,
+        limit: usize,
+    ) -> Vec<Airport> {
+        let mut points = self.places.nearest_measured(near, AIRPORTS_JUDGED);
+        let others = self.landings.others();
+        points.extend(others.nearest(PointKind::Airport, near, AIRPORTS_JUDGED));
+        points.sort_by(|a, b| a.at.distance_nm(near).total_cmp(&b.at.distance_nm(near)));
+        let airports = points.iter().filter_map(|point| self.airport(&point.ident));
+        let admitted = airports.filter(|airport| criteria.admit(airport));
+        admitted.take(limit).collect()
     }
 
     fn within(&self, corners: [LatLon; 2], kinds: &[PointKind], limit: usize) -> Vec<NavPoint> {
@@ -337,19 +350,21 @@ impl NavDb for Sim3xNavDb {
                 let approaches = self.procedures.as_ref();
                 let instrument = approaches.is_some_and(|all| all.has_approach(&point.ident));
                 let mut mark = AirportMark::of(&airport, instrument);
-                self.marks.complete(&mut mark);
+                if mark.surface == Surface::Unknown && point.longest_runway_ft.is_some() {
+                    mark.surface = self.landings.surface(&point.ident);
+                }
                 Some(mark)
             })
             .collect();
         let [sw, ne] = corners;
         let room = limit.saturating_sub(marks.len());
-        marks.extend(self.marks.others(&Bounds::between(sw, ne), room));
+        marks.extend(self.landings.marks(&Bounds::between(sw, ne), room));
         marks
     }
 
     fn navaid_marks(&self, corners: [LatLon; 2], limit: usize) -> Vec<NavaidMark> {
         let [sw, ne] = corners;
-        self.marks.navaids(&Bounds::between(sw, ne), limit)
+        self.navaids.within(&Bounds::between(sw, ne), limit)
     }
 
     fn procedures(&self, ident: &str) -> Vec<ProcedureHead> {

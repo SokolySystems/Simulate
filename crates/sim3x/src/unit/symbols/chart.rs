@@ -5,7 +5,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use sim_glass::{Canvas, Point, Rgba8, Theme, polar, pt};
 
 use sim3x_avionics::navdata::{
-    AirportMark, LandingPlace, NavDb, NavPoint, NavaidKind, NavaidMark, PointKind, Surface,
+    AirportMark, NavDb, NavPoint, NavaidKind, NavaidMark, PointKind, Site, Surface, Usage,
 };
 
 use super::super::style::bold;
@@ -75,7 +75,7 @@ pub(crate) fn airport(
         Ground::White if mark.instrument => BLUE,
         Ground::White => BROWN,
     };
-    let runways = mark.place == LandingPlace::Runways && !mark.private;
+    let runways = mark.site == Site::Land && !mark.usage.is_restricted();
     let soft = mark.surface == Surface::Soft;
     let served = runways && mark.serviced;
     let radius = half
@@ -107,20 +107,20 @@ pub(crate) fn airport(
     let letter = |c: &mut Canvas<'_>, text: &str| {
         c.text(at, bold(radius * 1.35, Theme::WHITE), text);
     };
-    match mark.place {
-        LandingPlace::Heliport => {
+    match mark.site {
+        Site::Heliport => {
             c.disc(at, radius * 0.72, DARK);
             letter(c, "H");
         }
-        LandingPlace::SeaplaneBase => anchor(c, at, radius * 0.72),
-        LandingPlace::Runways if mark.private => {
+        Site::Water => anchor(c, at, radius * 0.72),
+        Site::Land if mark.usage.is_restricted() => {
             if soft {
                 c.disc(at, radius * 0.72, DARK);
             }
             letter(c, "R");
         }
-        LandingPlace::Runways if mark.surface == Surface::Hard => runway(c, at, radius),
-        LandingPlace::Runways => {}
+        Site::Land if mark.surface == Surface::Hard => runway(c, at, radius),
+        Site::Land => {}
     }
 }
 
@@ -231,8 +231,8 @@ fn beacon(c: &mut Canvas<'_>, at: Point, half: f32, ground: Ground) {
 }
 
 /// A fix, a reporting point, a stored waypoint or a place, `half` its size.
-pub(crate) fn place(c: &mut Canvas<'_>, at: Point, half: f32, kind: PointKind, ground: Ground) {
-    match kind {
+pub(crate) fn place(c: &mut Canvas<'_>, at: Point, half: f32, point: &NavPoint, ground: Ground) {
+    match point.kind {
         PointKind::VisualPoint => {
             for step in 0..7_u8 {
                 let from = f32::from(step) * TAU / 7.0 - 0.22;
@@ -240,10 +240,7 @@ pub(crate) fn place(c: &mut Canvas<'_>, at: Point, half: f32, kind: PointKind, g
             }
             c.polygon(&triangle(at, half * 0.6), ORANGE);
         }
-        PointKind::User => {
-            c.edged_polygon(&square(at, half * 0.8), Theme::WHITE, 1.0, Theme::BLACK);
-            c.text(at, bold(half, Theme::BLACK), "U");
-        }
+        PointKind::User => super::super::user_symbols::draw(c, at, half, point.symbol),
         PointKind::City => {
             c.disc(at, half * 0.5, Theme::BLACK);
             c.disc(at, half * 0.36, Theme::WHITE);
@@ -292,7 +289,7 @@ pub(crate) fn known(
             let kind = mark.unwrap_or_else(|| NavaidMark::of(point.clone())).kind;
             navaid(c, at, half * 0.8, kind, ground);
         }
-        _ => place(c, at, half * 0.8, point.kind, ground),
+        _ => place(c, at, half * 0.8, point, ground),
     }
 }
 
@@ -300,10 +297,10 @@ pub(crate) fn known(
 pub(super) fn unknown(point: &NavPoint) -> AirportMark {
     AirportMark {
         point: point.clone(),
-        place: LandingPlace::Runways,
+        site: Site::Land,
         surface: Surface::Unknown,
         serviced: false,
-        private: false,
+        usage: Usage::Unknown,
         instrument: false,
     }
 }

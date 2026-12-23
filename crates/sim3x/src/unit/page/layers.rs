@@ -27,7 +27,7 @@ pub(crate) use airports::{diagram, diagrams, extensions, miles};
 pub(crate) use airspace::{airspace_altitudes, airspaces, draw_airspaces, in_scenes};
 pub(crate) use aloft::{barb, temperatures, winds};
 pub(crate) use cells::Shading;
-pub(crate) use points::{plan, points};
+pub(crate) use points::{label, plan, points};
 pub(crate) use relief::{Bands, relief};
 pub(crate) use reports::{
     bolt, conditions, flag, flight_conditions, metars, pilot_report, pilot_reports, strikes,

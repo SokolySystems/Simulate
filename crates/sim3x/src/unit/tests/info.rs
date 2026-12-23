@@ -8,7 +8,7 @@ use sim3x_avionics::suite::settings::{DataField, FlightField, PlaceField};
 use super::choosing::{asks, opens_list};
 use super::crew::Crew;
 use crate::unit::Key;
-use crate::unit::act::{Act, Entry, Page, PointFor, Popup, Tabs, TextFor, Tool};
+use crate::unit::act::{Act, Entry, Page, PointFor, PointWindow, Popup, Tabs, TextFor};
 use crate::unit::fields;
 
 fn on_the_page() -> Crew {
@@ -126,15 +126,16 @@ fn a_waypoint_is_marked_here_after_a_question_and_given_a_name() {
     from_menu(&mut crew, |act| asks(act, "Store a waypoint"));
     let here = crew.flier.at;
     crew.confirm();
-    assert_eq!(crew.top(), Some(&Popup::Tool(Tool::Marked)));
+    let window = |name: &str| Popup::Point(PointWindow::User(name.to_owned()));
     let stored = crew.flier.suite.fms.user_points.last().unwrap();
     assert!(stored.at.distance_nm(here) < 0.05);
+    assert_eq!(crew.top(), Some(&window(&stored.ident)));
     let named = |act: &Act| matches!(act, Act::Enter(Entry::Text(TextFor::UserName(_))));
     crew.tap_on(named);
     crew.enter("FARM");
     let stored = crew.flier.suite.fms.user_points.last().unwrap();
     assert_eq!(stored.ident, "FARM");
-    assert_eq!(crew.top(), Some(&Popup::Tool(Tool::Marked)));
+    assert_eq!(crew.top(), Some(&window("FARM")));
     assert!(crew.lettered("FARM") >= 1);
 }
 

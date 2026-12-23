@@ -15,6 +15,7 @@ use crate::earth::LatLon;
 use crate::navdata::{
     Airport, AirportMark, Airspace, AirwayLeg, AirwayLevel, ApproachGuidance, Edition, FixRole,
     NavDb, NavPoint, NavaidMark, Obstacle, PointKind, ProcedureFix, ProcedureHead, ProcedureKind,
+    UserSymbol,
 };
 
 /// A point of the world, by its true bearing and distance from the airport.
@@ -30,6 +31,7 @@ pub fn point(ident: &str, kind: PointKind, course_deg: f64, nm: f64) -> NavPoint
         khz: (kind == PointKind::Vor).then_some(VOR_KHZ),
         longest_runway_ft: (kind == PointKind::Airport).then_some(6_000.0),
         towered: false,
+        symbol: UserSymbol::Waypoint,
     }
 }
 
@@ -158,9 +160,8 @@ impl NavDb for World {
         let points = self.within(corners, &[PointKind::Airport], limit);
         let airports = points.into_iter().map(country::airport);
         let known = airports.map(|airport| {
-            let mut mark = AirportMark::of(&airport, airport.point.towered);
-            mark.private = charted::is_private(&mark.point.ident);
-            mark
+            let instrument = airport.point.towered;
+            AirportMark::of(&airport, instrument)
         });
         known
             .chain(charted::others().filter(|_| self.hilly))

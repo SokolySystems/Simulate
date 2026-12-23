@@ -233,6 +233,7 @@ fn an_airspace_ahead_is_told_once_until_it_is_entered() {
     let mut flier = Flier::at(270.0, 20.0, 90.0);
     let corner = |course, nm| FIELD.moved(course, nm);
     flier.world.airspaces.push(Airspace {
+        agency: None,
         name: "TEST CLASS D".to_owned(),
         class: AirspaceClass::D,
         floor_ft: 0.0,

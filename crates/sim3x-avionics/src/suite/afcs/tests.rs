@@ -4,7 +4,7 @@ use crate::demo::{FIELD, FIELD_FT, Flier, LOCALIZER_KHZ, VOR_KHZ, point};
 use crate::earth::wrap_180;
 use crate::navdata::PointKind;
 use crate::suite::alerts::Sound;
-use crate::suite::fms::PlanCommand;
+use crate::suite::fms::{PlanCommand, PlanEdit};
 use crate::suite::nav::{NavSource, SourceKind};
 use crate::suite::vnav::VnavProfile;
 use alloc::borrow::ToOwned;
@@ -144,10 +144,10 @@ fn follows_the_plan_in_a_crosswind() {
             _ => 0.0,
         };
         let kind = PointKind::Fix;
-        flier.send(Command::Plan(PlanCommand::Insert(
+        flier.send(Command::Plan(PlanCommand::Edit(PlanEdit::Insert(
             usize::MAX,
             Box::new(point(ident, kind, at, nm)),
-        )));
+        ))));
     }
     assert!(flier.suite.fms.leg.is_some());
     flier.fly(0.1);
@@ -230,10 +230,10 @@ fn descends_on_the_vertical_profile() {
     let mut flier = Flier::at(270.0, 34.0, 90.0);
     flier.altitude_ft = 5_000.0;
     for (ident, nm) in [("ALPHA", 35.0), ("BRAVO", 5.0), ("KTST", 0.0)] {
-        flier.send(Command::Plan(PlanCommand::Insert(
+        flier.send(Command::Plan(PlanCommand::Edit(PlanEdit::Insert(
             usize::MAX,
             Box::new(point(ident, PointKind::Fix, 270.0, nm)),
-        )));
+        ))));
     }
     flier.send(Command::Vnav(VnavCommand::Set(Some(VnavProfile {
         waypoint: "BRAVO".to_owned(),

@@ -57,6 +57,8 @@ pub enum Refusal {
     NoSuchItem,
     /// The logs or the proximity waypoints cannot take it.
     Log(LogRefusal),
+    /// The plan or the memory does not allow it.
+    Plan(PlanRefusal),
 }
 
 /// Why the logs or the list of proximity waypoints did not take a change.
@@ -91,6 +93,50 @@ impl LogRefusal {
     }
 }
 
+/// Why a plan or the memory did not take a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PlanRefusal {
+    /// A plan with an approach is flown one way only.
+    HasApproach,
+    /// The points of an approach stay together.
+    PartOfApproach,
+    /// The plan has as many waypoints as one can have.
+    PlanFull,
+    /// The display's own receiver flies no departures, arrivals or approaches.
+    NavigatorOnly,
+    /// Another stored waypoint has the name.
+    WaypointExists,
+    /// Another stored flight plan has the name.
+    PlanExists,
+    /// No memory card is in the unit.
+    NoCard,
+    /// The memory card is being read or written.
+    CardBusy,
+}
+
+impl From<PlanRefusal> for Refusal {
+    fn from(why: PlanRefusal) -> Self {
+        Self::Plan(why)
+    }
+}
+
+impl PlanRefusal {
+    /// What the crew is told.
+    #[must_use]
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::HasApproach => "Remove the approach first",
+            Self::PartOfApproach => "The approach cannot be changed",
+            Self::PlanFull => "Route Waypoint Memory Full",
+            Self::NavigatorOnly => "Select FPL Source External for procedures",
+            Self::WaypointExists => "Waypoint Already Exists",
+            Self::PlanExists => "Route Already Exists",
+            Self::NoCard => "No memory card",
+            Self::CardBusy => "The memory card is in use",
+        }
+    }
+}
+
 impl Refusal {
     /// What the crew is told; nothing when the control is simply dead at the moment.
     #[must_use]
@@ -121,6 +167,7 @@ impl Refusal {
             Self::NoSuchPlan => "No such flight plan",
             Self::ValueOutOfRange => "Value out of range",
             Self::Log(why) => why.message(),
+            Self::Plan(why) => why.message(),
         })
     }
 }

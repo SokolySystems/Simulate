@@ -4,11 +4,12 @@ use sim_glass::{ButtonLook, Rect, Theme, Ui, pt};
 
 use sim3x_avionics::command::Command;
 use sim3x_avionics::navdata::{ApproachGuidance, FixRole, ProcedureFix, ProcedureKind};
-use sim3x_avionics::suite::fms::PlanCommand;
+use sim3x_avionics::suite::fms::{PlanCommand, PlanEdit, PlanSource, StoredCommand};
 
 use super::super::View;
-use super::super::act::{Act, ListId, Popup, Tabs};
+use super::super::act::{Act, Entry, ListId, PointFor, Popup, Tabs};
 use super::super::forms::{self, Tile};
+use super::super::planning::Worked;
 use super::super::style::{bold, plain};
 
 const KINDS: [(ProcedureKind, &str); 3] = [
@@ -40,11 +41,14 @@ pub(super) fn list(
     airport: &str,
     kind: ProcedureKind,
 ) {
-    let inside = ui.window(
-        window,
-        &format!("Procedures  {airport}"),
-        Some(Act::Nothing),
-    );
+    let inside = ui.window(window, "Procedures", Some(Act::Nothing));
+    let (top, inside) = inside.split_top(50.0);
+    let detail = view.cache.detail(airport);
+    let named = detail.map_or("", |detail| detail.airport.point.name.as_str());
+    let look = ButtonLook::default().sized(13.0).coloured(Theme::CYAN);
+    let button = Rect::new(top.x, top.y, top.w, 44.0);
+    let other = Act::Enter(Entry::Point(PointFor::Procedures(kind)));
+    ui.button(button, &format!("{airport}  {named}"), look, other);
     let (bar, body) = inside.split_top(50.0);
     let tiles = KINDS
         .map(|(each, name)| {
@@ -57,19 +61,7 @@ pub(super) fn list(
         .to_vec();
     forms::grid(ui, bar, 3, 42.0, tiles);
     let loaded = view.suite.fms.plan.procedure(kind);
-    let remove = Act::Send(Command::Plan(PlanCommand::RemoveProcedure(kind)));
-    let mut foot = vec![Tile::new("Remove\nLoaded", remove).enabled(loaded.is_some())];
-    if kind == ProcedureKind::Approach {
-        let plan = |command| Act::All(vec![Act::Send(Command::Plan(command)), Act::CloseAll]);
-        let has = loaded.is_some();
-        foot.push(
-            Tile::new("Activate\nApproach", plan(PlanCommand::ActivateApproach)).enabled(has),
-        );
-        foot.push(Tile::new("Activate\nVectors", plan(PlanCommand::VectorsToFinal)).enabled(has));
-        foot.push(Tile::new("Activate\nMissed", plan(PlanCommand::MissedApproach)).enabled(has));
-    }
-    let body = super::footer(ui, body, foot);
-    let detail = view.cache.detail(airport);
+    let body = super::footer(ui, body, loaded_tiles(kind, loaded.is_some()));
     let heads: Vec<_> = detail
         .map(|detail| {
             detail
@@ -111,6 +103,62 @@ pub(super) fn list(
     });
 }
 
+/// What can be done with the procedure of a kind that is in the active plan.
+fn loaded_tiles(kind: ProcedureKind, has: bool) -> Vec<Tile> {
+    let remove = PlanCommand::Edit(PlanEdit::RemoveProcedure(kind));
+    let remove = Act::Send(Command::Plan(remove));
+    let mut foot = vec![Tile::new("Remove\nLoaded", remove).enabled(has)];
+    if kind == ProcedureKind::Approach {
+        let plan = |command| Act::All(vec![Act::Send(Command::Plan(command)), Act::CloseAll]);
+        let acts = [
+            ("Activate\nApproach", PlanCommand::ActivateApproach),
+            ("Activate\nVectors", PlanCommand::VectorsToFinal),
+            ("Activate\nMissed", PlanCommand::MissedApproach),
+        ];
+        let tiles = acts.map(|(name, command)| Tile::new(name, plan(command)).enabled(has));
+        foot.extend(tiles);
+    }
+    foot
+}
+
+/// The buttons that load a procedure into the plan being worked on. The active plan takes
+/// one only while the external navigator steers.
+fn loading(
+    view: &View<'_>,
+    [airport, key]: [&str; 2],
+    transition: Option<String>,
+    approach: bool,
+) -> Vec<Tile> {
+    let external = view.suite.fms.source == PlanSource::Navigator;
+    let load = |activate| {
+        let (airport, key, transition) = (airport.to_owned(), key.to_owned(), transition.clone());
+        let command = match view.state.worked_on() {
+            Worked::Active => PlanCommand::Load {
+                airport,
+                key,
+                transition,
+                activate,
+            },
+            Worked::Stored(index) => PlanCommand::Stored(StoredCommand::Load {
+                index,
+                airport,
+                key,
+                transition,
+            }),
+        };
+        Act::All(vec![Act::Send(Command::Plan(command)), Act::CloseAll])
+    };
+    match (view.state.worked_on(), approach) {
+        (Worked::Stored(_), true) => vec![Tile::new("Select\nApproach", load(false))],
+        (Worked::Stored(_), false) => vec![Tile::new("Load", load(false))],
+        (Worked::Active, true) => vec![
+            Tile::new("Load\nApproach", load(false)).enabled(external),
+            Tile::new("Activate\nApproach", load(true)).enabled(external),
+        ],
+        (Worked::Active, false) => vec![Tile::new("Load", load(false)).enabled(external)],
+    }
+}
+
 /// One procedure: its transitions, its fixes and loading it.
 pub(super) fn one(
     ui: &mut Ui<'_, '_, Act>,
@@ -139,20 +187,15 @@ pub(super) fn one(
         .get(chosen)
         .filter(|name| !matches!(name.as_str(), "VECTORS" | "NONE"))
         .cloned();
-    let load = |activate| {
-        let command = Command::Plan(PlanCommand::Load {
-            airport: airport.to_owned(),
-            key: key.to_owned(),
-            transition: transition.clone(),
-            activate,
-        });
-        Act::All(vec![Act::Send(command), Act::CloseAll])
-    };
-    let mut foot = vec![Tile::new("Load", load(false))];
-    if approach {
-        foot.push(Tile::new("Load &\nActivate", load(true)));
+    let external = view.suite.fms.source == PlanSource::Navigator;
+    let foot = loading(view, [airport, key], transition.clone(), approach);
+    let mut body = super::footer(ui, inside, foot);
+    if !external && view.state.worked_on() == Worked::Active {
+        let (rest, note) = body.split_bottom(24.0);
+        let words = "Set FPL Source to External to load a procedure";
+        ui.lines(note, words, plain(12.0, Theme::YELLOW));
+        body = rest;
     }
-    let body = super::footer(ui, inside, foot);
     let (top, fixes) = body.split_top(64.0);
     let options = names
         .iter()

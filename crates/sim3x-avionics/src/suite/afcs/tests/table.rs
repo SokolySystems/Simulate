@@ -15,7 +15,7 @@ use super::super::{AfcsKey, AutopilotStatus, Lateral, Vertical};
 use crate::command::{Command, NavCommand, RadioCommand, Select, TunerId, VnavCommand};
 use crate::demo::{Flier, LOCALIZER_KHZ, VOR_KHZ, point};
 use crate::navdata::PointKind;
-use crate::suite::fms::PlanCommand;
+use crate::suite::fms::{PlanCommand, PlanEdit};
 use crate::suite::nav::NavSource;
 use crate::suite::vnav::VnavProfile;
 
@@ -136,10 +136,9 @@ pub(super) fn cruise() -> Flier {
 /// Follows a plan along the course the aircraft is on, or beside it.
 fn planned(mut flier: Flier) -> Flier {
     for (ident, nm) in [("ALPHA", 40.0), ("BRAVO", 5.0), ("KTST", 0.0)] {
-        flier.send(Command::Plan(PlanCommand::Insert(
-            usize::MAX,
-            Box::new(point(ident, PointKind::Fix, 270.0, nm)),
-        )));
+        let point = Box::new(point(ident, PointKind::Fix, 270.0, nm));
+        let insert = PlanEdit::Insert(usize::MAX, point);
+        flier.send(Command::Plan(PlanCommand::Edit(insert)));
     }
     select_altitude(&mut flier, 5_000.0);
     flier.fly(0.1);

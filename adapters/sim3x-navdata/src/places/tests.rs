@@ -1,7 +1,7 @@
 use super::{Place, Places};
 use crate::grid::Bounds;
 use sim3x_avionics::earth::LatLon;
-use sim3x_avionics::navdata::{NavPoint, PointKind};
+use sim3x_avionics::navdata::{NavPoint, PointKind, UserSymbol};
 
 const HERE: LatLon = LatLon::new(40.0, -75.0);
 
@@ -17,6 +17,7 @@ fn place(ident: &str, kind: PointKind, east_nm: f64) -> Place {
             khz: None,
             longest_runway_ft: None,
             towered: false,
+            symbol: UserSymbol::Waypoint,
         },
         city: String::new(),
         unlisted: false,

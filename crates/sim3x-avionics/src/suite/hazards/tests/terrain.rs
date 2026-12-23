@@ -4,7 +4,7 @@ use crate::command::{AlertCommand, Command, Setting};
 use crate::demo::{FIELD, FIELD_FT, Flier};
 use crate::navdata::{NavDb, Obstacle};
 use crate::suite::alerts::{AlertLevel, Sound};
-use crate::suite::fms::PlanCommand;
+use crate::suite::fms::{PlanCommand, PlanEdit};
 use crate::suite::settings::{CautionElevation, HazardSetup, LookAhead, Sensitivity, TerrainSetup};
 
 fn set_up(flier: &mut Flier, terrain: TerrainSetup) {
@@ -204,7 +204,7 @@ fn five_hundred_is_called_above_the_destination_and_no_other_airport() {
         let mut flier = Flier::at(270.0, 4.5, 90.0);
         for (index, ident) in plan.iter().enumerate() {
             let point = crate::navdata::NavDb::named(&flier.world, ident, FIELD).remove(0);
-            let insert = PlanCommand::Insert(index, alloc::boxed::Box::new(point));
+            let insert = PlanCommand::Edit(PlanEdit::Insert(index, alloc::boxed::Box::new(point)));
             flier.send(Command::Plan(insert));
         }
         flier.altitude_ft = FIELD_FT + 800.0;

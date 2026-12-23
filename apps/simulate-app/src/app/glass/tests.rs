@@ -1,7 +1,7 @@
 //! One route on the panel and the tablet, and the panel on another device.
 
 use sim3x_avionics::command::Command;
-use sim3x_avionics::suite::fms::PlanCommand;
+use sim3x_avionics::suite::fms::{PlanCommand, PlanEdit};
 
 use super::GlassExchange;
 use crate::efb_plan::{EfbWorkspace, parse_single_token};
@@ -40,7 +40,7 @@ fn a_change_of_the_route_on_one_reaches_the_other() {
     assert!(!both.share_route(&mut flight, &mut tablet, &catalog));
     assert_eq!(on_panel(&flight), ["KDOV", "ENO", "KPHL"]);
 
-    let remove = Command::Plan(PlanCommand::Remove(1));
+    let remove = Command::Plan(PlanCommand::Edit(PlanEdit::Remove(1)));
     flight.command_glass(remove).unwrap();
     assert!(both.share_route(&mut flight, &mut tablet, &catalog));
     assert_eq!(on_tablet(&tablet), ["KDOV", "KPHL"]);

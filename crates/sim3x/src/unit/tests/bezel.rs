@@ -160,6 +160,7 @@ fn the_knob_enters_characters_and_moves_the_cursor_over_them() {
     crew.open(Popup::Pad(crate::unit::act::Pad::new(
         entry,
         &crew.flier.suite,
+        crate::unit::planning::Worked::Active,
     )));
     let typed = |crew: &Crew| match crew.top() {
         Some(Popup::Pad(pad)) => (pad.typed.clone(), pad.cursor),
@@ -197,7 +198,11 @@ fn a_present_value_is_changed_in_one_place() {
     assert!((crew.flier.suite.selections.altitude_ft - 3_500.0).abs() < 0.01);
     // Typing at the cursor replaces what is there, and backspace takes what is before it.
     let flight = Entry::Text(TextFor::FlightId);
-    let mut pad = crate::unit::act::Pad::new(flight, &crew.flier.suite);
+    let mut pad = crate::unit::act::Pad::new(
+        flight,
+        &crew.flier.suite,
+        crate::unit::planning::Worked::Active,
+    );
     pad.typed = "N12345".to_owned();
     pad.step(1);
     pad.step(2);

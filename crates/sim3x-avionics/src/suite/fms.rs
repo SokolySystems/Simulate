@@ -4,17 +4,30 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 mod approach;
+mod card;
 mod command;
+mod direct;
+mod edit;
+mod file;
 mod guidance;
+mod memory;
 mod plan;
+mod procedure;
+mod stored;
 #[cfg(test)]
 mod tests;
+mod user;
 
 pub use approach::{FinalPath, GlidepathSignal};
+pub use card::{Card, CardCommand, CardFile, CardJob, CardOutcome};
 pub(super) use command::Here;
-pub use command::PlanCommand;
+pub use command::{PlanCommand, PlanEdit, StoredCommand, UserCommand};
+pub use file::FileFault;
 pub use guidance::{CdiScale, FlightPhase, GpsGuidance, Transition};
+pub use memory::PlanMemory;
 pub use plan::{FlightPlan, LoadedProcedure, PlanPoint, PointOrigin};
+pub use stored::MAX_STORED;
+pub use user::MAX_USER;
 
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +43,9 @@ pub enum LegKind {
     DirectToPlan(usize),
     /// A course direct to a point outside the plan.
     DirectTo,
+    /// The final course of the approach, flown to from vectors, to the final approach fix
+    /// at this index.
+    Vectors(usize),
 }
 
 /// The leg being flown.
@@ -89,6 +105,8 @@ pub struct Fms {
     /// The receiver has not the corrections the approach's glidepath needs, which leaves
     /// lateral guidance alone.
     pub downgraded: bool,
+    /// The memory card.
+    pub card: Card,
 }
 
 /// Points the recent list holds.
@@ -99,9 +117,25 @@ impl Fms {
     #[must_use]
     pub fn active_index(&self) -> Option<usize> {
         match self.leg.as_ref()?.kind {
-            LegKind::Plan(index) | LegKind::DirectToPlan(index) => Some(index),
+            LegKind::Plan(index) | LegKind::DirectToPlan(index) | LegKind::Vectors(index) => {
+                Some(index)
+            }
             LegKind::DirectTo => None,
         }
+    }
+
+    /// The final course is being flown to from vectors.
+    #[must_use]
+    pub fn on_vectors(&self) -> bool {
+        let kind = self.leg.as_ref().map(|leg| leg.kind);
+        matches!(kind, Some(LegKind::Vectors(_)))
+    }
+
+    /// The approach is being flown: the active leg ends at one of its points.
+    #[must_use]
+    pub fn approach_active(&self) -> bool {
+        let leg = self.leg.as_ref();
+        leg.is_some_and(|leg| leg.to.origin == PointOrigin::Procedure(ProcedureKind::Approach))
     }
 
     /// The approach in the plan.
@@ -110,9 +144,13 @@ impl Fms {
         self.plan.procedure(ProcedureKind::Approach)
     }
 
-    /// The guidance the approach gives now, once its final segment is being flown to.
+    /// The guidance the approach gives now, once its final segment is being flown to. The
+    /// display's own receiver has none that an approach may be flown by.
     #[must_use]
     pub fn approach_guidance(&self) -> Option<ApproachGuidance> {
+        if self.source == PlanSource::Internal {
+            return None;
+        }
         let role = self.leg.as_ref()?.to.role;
         matches!(role, FixRole::Final | FixRole::MissedApproachPoint)
             .then(|| self.approach().map(|loaded| loaded.guidance))
@@ -125,6 +163,18 @@ impl Fms {
         self.active_index()
             .and_then(|index| self.plan.points.get(index..))
             .unwrap_or_default()
+    }
+
+    /// Place in [`Self::ahead`] of the point the flight ends at: the missed approach point
+    /// while an approach leads to it, else the last.
+    #[must_use]
+    pub fn landing(&self) -> Option<usize> {
+        let ahead = self.ahead();
+        let missed = |p: &PlanPoint| p.role == FixRole::MissedApproachPoint;
+        ahead
+            .iter()
+            .position(missed)
+            .or_else(|| ahead.len().checked_sub(1))
     }
 
     pub(super) fn remember(&mut self, point: &NavPoint) {
@@ -167,29 +217,5 @@ impl Fms {
             from_ident: String::new(),
             to,
         });
-    }
-
-    /// Sets the active leg right after the plan changed: the point it ends at is found
-    /// again in the changed plan, and a leg whose point has gone ends.
-    pub(super) fn follow_edit(&mut self, moved_to: Option<usize>, here: Option<LatLon>) {
-        let Some(leg) = self.leg.clone() else {
-            return;
-        };
-        match (leg.kind, moved_to) {
-            (LegKind::DirectTo, _) => {}
-            (LegKind::Plan(_), Some(index)) => {
-                let (obs, suspended) = (self.obs_deg, self.suspended);
-                self.fly_leg(index, here);
-                self.obs_deg = obs;
-                self.suspended = suspended;
-            }
-            (LegKind::DirectToPlan(_), Some(index)) => {
-                self.leg = Some(ActiveLeg {
-                    kind: LegKind::DirectToPlan(index),
-                    ..leg
-                });
-            }
-            (_, None) => self.leg = None,
-        }
     }
 }

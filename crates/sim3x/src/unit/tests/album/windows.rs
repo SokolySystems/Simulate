@@ -3,7 +3,7 @@
 use sim3x_avionics::Command;
 use sim3x_avionics::command::Setting;
 use sim3x_avionics::navdata::ProcedureKind;
-use sim3x_avionics::suite::fms::PlanCommand;
+use sim3x_avionics::suite::fms::{PlanCommand, StoredCommand, UserCommand};
 use sim3x_avionics::suite::settings::{AlarmSetup, NextWaypointAlarm, Side};
 
 use sim_glass::pt;
@@ -12,7 +12,9 @@ use super::super::bezel::set_display;
 use super::super::crew::Crew;
 use super::Shot;
 use crate::unit::Key;
-use crate::unit::act::{Act, Entry, NumberFor, Page, PointFor, Popup, Setup, Tabs, TextFor, Tool};
+use crate::unit::act::{
+    Act, Entry, NumberFor, Page, PlanWindow, PointFor, Popup, Setup, Tabs, TextFor, Tool,
+};
 
 fn setup(crew: &mut Crew, page: Setup) {
     crew.open(Popup::Setup(page));
@@ -163,23 +165,28 @@ pub(super) const SHOTS: &[Shot] = &[
         keypad(crew, Entry::Point(PointFor::Direct));
         crew.tap(&Act::Key(crate::unit::act::KeyCap::Type('K')));
     }),
-    ("45-plan-point", |crew| crew.open(Popup::PlanPoint(1))),
+    ("45-plan-point", |crew| {
+        crew.open(Popup::Plan(PlanWindow::Point(1)))
+    }),
     ("45-plan-airway", |crew| {
         keypad(crew, Entry::Text(TextFor::Airway(0)))
     }),
     ("45-stored-plans", |crew| {
-        crew.flier.send(Command::Plan(PlanCommand::Store(None)));
+        crew.flier
+            .send(Command::Plan(PlanCommand::Stored(StoredCommand::Save(
+                None,
+            ))));
         tool(crew, Tool::StoredPlans);
     }),
     ("45-user-waypoints", |crew| {
         crew.flier
-            .send(Command::Plan(PlanCommand::StoreUser(Box::new(
-                sim3x_avionics::demo::point(
+            .send(Command::Plan(PlanCommand::User(UserCommand::Store(
+                Box::new(sim3x_avionics::demo::point(
                     "FARM",
                     sim3x_avionics::navdata::PointKind::User,
                     200.0,
                     12.0,
-                ),
+                )),
             ))));
         tool(crew, Tool::UserPoints);
     }),

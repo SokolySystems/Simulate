@@ -4,15 +4,19 @@
 //! plan, copied out of it, so a plan stays flyable when the database changes under it.
 
 mod chart;
+mod facts;
 
 use alloc::string::String;
 use alloc::vec::Vec;
+pub use facts::{
+    AirportCriteria, RunwayLights, RunwaySurface, Site, Usage, UserSymbol, WantedSurface,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::earth::LatLon;
 
 pub use chart::{
-    AirportMark, AirportSize, AirwayLeg, AirwayLevel, LandingPlace, NavaidKind, NavaidMark, Surface,
+    AirportMark, AirportSize, AirwayLeg, AirwayLevel, NavaidKind, NavaidMark, Surface,
 };
 
 /// What kind of point a waypoint is.
@@ -61,17 +65,42 @@ pub struct NavPoint {
     pub longest_runway_ft: Option<f64>,
     /// An airport with a control tower.
     pub towered: bool,
+    /// The symbol the pilot gave a stored waypoint.
+    pub symbol: UserSymbol,
+}
+
+impl NavPoint {
+    /// A place of which nothing but its identifier is known.
+    #[must_use]
+    pub const fn new(ident: String, kind: PointKind, at: LatLon) -> Self {
+        Self {
+            ident,
+            name: String::new(),
+            region: String::new(),
+            kind,
+            at,
+            elevation_ft: None,
+            khz: None,
+            longest_runway_ft: None,
+            towered: false,
+            symbol: UserSymbol::Waypoint,
+        }
+    }
 }
 
 /// What a frequency of an airport is for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AirportFrequency {
-    /// The service: `TWR`, `GND`, `ATIS` and so on.
+    /// The service: `Tower`, `Ground`, `ATIS` and so on.
     pub service: String,
     /// The frequency, kilohertz.
     pub khz: u32,
     /// The service can only be received, as a weather broadcast is.
     pub receive_only: bool,
+    /// The service works for part of the day.
+    pub part_time: bool,
+    /// What else is published: its call sign, its sector, its hours, remarks.
+    pub notes: Vec<String>,
 }
 
 /// One end of a runway.
@@ -98,10 +127,10 @@ pub struct Runway {
     pub length_ft: f64,
     /// Width, feet.
     pub width_ft: f64,
-    /// Surface, as a word.
-    pub surface: String,
-    /// Edge lights are installed.
-    pub lighted: bool,
+    /// What it is made of.
+    pub surface: RunwaySurface,
+    /// Its edge lights.
+    pub lights: RunwayLights,
     /// The two ends.
     pub ends: [RunwayEnd; 2],
 }
@@ -113,8 +142,12 @@ pub struct Airport {
     pub point: NavPoint,
     /// The city it serves.
     pub city: String,
-    /// Fuel is sold there.
-    pub fuel: bool,
+    /// Who may use it.
+    pub usage: Usage,
+    /// What lands there.
+    pub site: Site,
+    /// Whether fuel is sold there, where the database says.
+    pub fuel: Option<bool>,
     /// Its runways, longest first.
     pub runways: Vec<Runway>,
     /// Its frequencies.
@@ -153,6 +186,14 @@ pub enum ApproachGuidance {
     Ndb,
     /// No instrument guidance: a visual or unclassified procedure.
     Visual,
+}
+
+impl ApproachGuidance {
+    /// It is published with vertical satellite guidance.
+    #[must_use]
+    pub const fn has_glidepath(self) -> bool {
+        matches!(self, Self::Lpv | Self::LnavVnav | Self::LnavPlusV)
+    }
 }
 
 /// A procedure in the database.
@@ -250,6 +291,8 @@ pub struct Airspace {
     pub ceiling_ft: f64,
     /// Its outline.
     pub outline: Vec<LatLon>,
+    /// Who controls it, where the database says.
+    pub agency: Option<String>,
 }
 
 /// An obstacle on the ground.
@@ -312,6 +355,9 @@ impl Database {
     }
 }
 
+/// Airports looked at for those a pilot's criteria admit.
+pub const AIRPORTS_JUDGED: usize = 400;
+
 /// A navigation database.
 pub trait NavDb {
     /// The database's editions, one row per kind of data.
@@ -330,6 +376,18 @@ pub trait NavDb {
     fn searching(&self, text: &str, city: bool, near: LatLon, limit: usize) -> Vec<NavPoint>;
     /// Up to `limit` points of `kind`, nearest first.
     fn nearest(&self, kind: PointKind, near: LatLon, limit: usize) -> Vec<NavPoint>;
+    /// Up to `limit` of the airports that `criteria` admit, nearest first.
+    fn nearest_airports(
+        &self,
+        near: LatLon,
+        criteria: &AirportCriteria,
+        limit: usize,
+    ) -> Vec<Airport> {
+        let points = self.nearest(PointKind::Airport, near, AIRPORTS_JUDGED);
+        let airports = points.iter().filter_map(|point| self.airport(&point.ident));
+        let admitted = airports.filter(|airport| criteria.admit(airport));
+        admitted.take(limit).collect()
+    }
     /// The points of `kinds` between the south-west and north-east corners, the more
     /// important first, up to `limit`.
     fn within(&self, corners: [LatLon; 2], kinds: &[PointKind], limit: usize) -> Vec<NavPoint>;

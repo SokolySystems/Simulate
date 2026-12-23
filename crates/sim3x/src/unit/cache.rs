@@ -5,7 +5,9 @@ use std::collections::HashMap;
 
 use sim3x_avionics::Suite;
 use sim3x_avionics::earth::LatLon;
-use sim3x_avionics::navdata::{Airport, Airspace, NavDb, NavPoint, PointKind, ProcedureHead};
+use sim3x_avionics::navdata::{
+    Airport, AirportCriteria, Airspace, NavDb, NavPoint, PointKind, ProcedureHead,
+};
 
 use super::act::{Entry, Nearest, Page, Popup};
 use super::detail::Shows;
@@ -23,7 +25,11 @@ pub(crate) use relief::{Relief, SIDE as RELIEF_SIDE};
 /// Seconds a list of what is near holds.
 const NEAR_S: f64 = 5.0;
 /// Entries of a list of what is nearest.
-const NEAREST: usize = 25;
+const NEAREST: usize = 15;
+/// How far away the nearest may be, nautical miles.
+pub(crate) const NEAREST_NM: f64 = 200.0;
+/// Airports whose frequencies are named.
+const NAMED: usize = 25;
 /// How far round the aircraft the heights are looked at when it is warned of them,
 /// nautical miles.
 const WARNED_NM: f64 = 3.0;
@@ -38,7 +44,7 @@ pub(crate) struct Detail {
 /// What the pages last asked the database.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Cache {
-    near_at_s: Option<f64>,
+    near_of: Option<(AirportCriteria, f64)>,
     /// Name of the station on a frequency.
     pub(crate) stations: HashMap<u32, String>,
     /// The nearest airports, whole.
@@ -84,7 +90,7 @@ impl Cache {
     pub(crate) fn refresh(&mut self, suite: &Suite, db: &dyn NavDb, state: &State, now_s: f64) {
         let here = suite.sensed.gps.map(|fix| fix.at);
         if let Some(here) = here {
-            self.refresh_near(here, db, now_s);
+            self.refresh_near(here, suite, db, now_s);
             if suite.hazards.terrain.is_some() {
                 self.warned.refresh(here, WARNED_NM, db, now_s);
             }
@@ -93,7 +99,7 @@ impl Cache {
                 self.ahead.refresh(&fix, db, now_s);
             }
             if let Page::Nearest(nearest) = state.page {
-                self.refresh_nearest(nearest, here, db, now_s);
+                self.refresh_nearest(nearest, suite, db, now_s);
             }
             if state.page == Page::Info {
                 self.refresh_landmark(state.landmark, here, (suite, db), now_s);
@@ -117,19 +123,21 @@ impl Cache {
         }
     }
 
-    fn refresh_near(&mut self, here: LatLon, db: &dyn NavDb, now_s: f64) {
-        if self.near_at_s.is_some_and(|at| now_s - at < NEAR_S) {
+    fn refresh_near(&mut self, here: LatLon, suite: &Suite, db: &dyn NavDb, now_s: f64) {
+        let criteria = suite.settings.nearest.criteria;
+        let holds = |(of, at): (AirportCriteria, f64)| of == criteria && now_s - at < NEAR_S;
+        if self.near_of.is_some_and(holds) {
             return;
         }
-        self.near_at_s = Some(now_s);
-        self.airports = db
-            .nearest(PointKind::Airport, here, NEAREST)
-            .iter()
-            .filter_map(|point| db.airport(&point.ident))
-            .collect();
+        self.near_of = Some((criteria, now_s));
+        self.airports = db.nearest_airports(here, &criteria, NEAREST);
+        self.airports
+            .retain(|airport| airport.point.at.distance_nm(here) <= NEAREST_NM);
         self.stations.clear();
+        let named = db.nearest(PointKind::Airport, here, NAMED);
+        let named: Vec<Airport> = named.iter().filter_map(|p| db.airport(&p.ident)).collect();
         // The nearest station of a frequency two share is the one heard.
-        for airport in self.airports.iter().rev() {
+        for airport in named.iter().rev() {
             for frequency in &airport.frequencies {
                 let name = format!("{} {}", airport.point.ident, frequency.service);
                 self.stations.insert(frequency.khz, name);
@@ -146,7 +154,10 @@ impl Cache {
         );
     }
 
-    fn refresh_nearest(&mut self, nearest: Nearest, here: LatLon, db: &dyn NavDb, now_s: f64) {
+    fn refresh_nearest(&mut self, nearest: Nearest, suite: &Suite, db: &dyn NavDb, now_s: f64) {
+        let Some(here) = suite.sensed.gps.map(|fix| fix.at) else {
+            return;
+        };
         let holds = self
             .nearest_of
             .is_some_and(|(of, at)| of == nearest && now_s - at < NEAR_S);
@@ -157,8 +168,12 @@ impl Cache {
         self.nearest = kind_of(nearest)
             .map(|kind| db.nearest(kind, here, NEAREST))
             .unwrap_or_default();
+        self.nearest
+            .retain(|point| point.at.distance_nm(here) <= NEAREST_NM);
         if nearest == Nearest::Airspace {
-            self.airspaces = db.airspaces(here, 30.0);
+            // As far as ten minutes go, and what is flown before the next look.
+            let speed_kt = suite.sensed.gps.map_or(0.0, |fix| fix.ground_speed_kt);
+            self.airspaces = db.airspaces(here, speed_kt / 6.0 + 4.0);
         }
     }
 

@@ -7,7 +7,7 @@ use crate::earth::{FEET_PER_NM, LatLon, wrap_180};
 use crate::navdata::{Airport, ApproachGuidance, FixRole, ProcedureKind, RunwayEnd};
 use crate::sensed::GpsFix;
 
-use super::{Fms, PlanPoint, PointOrigin};
+use super::{Fms, PlanPoint, PlanSource, PointOrigin};
 
 /// Glide path angle where none is published, degrees.
 const DEFAULT_ANGLE_DEG: f64 = 3.0;
@@ -101,9 +101,7 @@ pub(super) fn runway_end<'a>(airport: &'a Airport, ident: &str) -> Option<&'a Ru
 
 impl Fms {
     pub(super) fn vertical(&self, fix: &GpsFix) -> Option<GlidepathSignal> {
-        let role = self.leg.as_ref()?.to.role;
-        let inbound = matches!(role, FixRole::Final | FixRole::MissedApproachPoint);
-        if !self.has_glidepath() || !inbound || self.suspended || self.downgraded {
+        if !self.approach_guidance()?.has_glidepath() || self.suspended || self.downgraded {
             return None;
         }
         self.final_path?.deviation(fix)
@@ -136,12 +134,9 @@ impl Fms {
 
     /// The loaded approach is published with vertical satellite guidance.
     pub(super) fn has_glidepath(&self) -> bool {
-        self.approach().is_some_and(|loaded| {
-            matches!(
-                loaded.guidance,
-                ApproachGuidance::Lpv | ApproachGuidance::LnavVnav | ApproachGuidance::LnavPlusV
-            )
-        })
+        let loaded = self.approach();
+        self.source == PlanSource::Navigator
+            && loaded.is_some_and(|loaded| loaded.guidance.has_glidepath())
     }
 
     /// The glidepath was lost with the final approach fix behind.

@@ -104,8 +104,12 @@ fn an_ifr_map_marks_airports_by_their_approaches() {
     crew.pass(0.5);
     let everywhere = [FIELD.moved(225.0, 90.0), FIELD.moved(45.0, 90.0)];
     let marks = crew.flier.world.airport_marks(everywhere, 99);
-    let equipped = marks.iter().find(|mark| mark.instrument && !mark.private);
-    let other = marks.iter().find(|mark| !mark.instrument && !mark.private);
+    let equipped = marks
+        .iter()
+        .find(|mark| mark.instrument && !mark.usage.is_restricted());
+    let other = marks
+        .iter()
+        .find(|mark| !mark.instrument && !mark.usage.is_restricted());
     let (Some(equipped), Some(other)) = (equipped, other) else {
         panic!("{marks:?}");
     };
@@ -143,6 +147,7 @@ fn airspace_far_above_or_below_is_faint_unless_the_crew_wants_it_plain() {
         class: AirspaceClass::C,
         floor_ft,
         ceiling_ft,
+        agency: None,
         outline: (0..36)
             .map(|side| centre.moved(f64::from(side) * 10.0, 4.0))
             .collect(),

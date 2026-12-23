@@ -159,6 +159,7 @@ fn with_airspace(class: AirspaceClass, outline: Vec<LatLon>) -> (Crew, MapProjec
         class,
         floor_ft: 0.0,
         ceiling_ft: 3_000.0,
+        agency: None,
         outline,
     }];
     crew.unit.state.map.zoom(1);
@@ -266,6 +267,7 @@ fn a_sky_full_of_toothed_airspace_is_drawn_whole() {
         class: AirspaceClass::Restricted,
         floor_ft: 0.0,
         ceiling_ft: 18_000.0,
+        agency: None,
         outline: circle(2.0 + f64::from(index) * 0.2, 90),
     };
     crew.flier.world.airspaces = (0..80).map(area).collect();

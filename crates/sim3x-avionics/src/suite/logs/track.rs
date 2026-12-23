@@ -95,6 +95,16 @@ pub struct TrackLog {
 }
 
 impl TrackLog {
+    /// Takes out what no unit has written.
+    pub(super) fn keep_sound(&mut self) {
+        if self.active.len() > TRACK_KEPT || !self.active.is_sound() {
+            self.active = Trail::default();
+            self.last = None;
+        }
+        self.saved.retain(|track| track.trail.is_sound());
+        self.saved.truncate(TRACKS_SAVED);
+    }
+
     /// How much of its memory the active track takes, percent.
     #[must_use]
     pub fn used_percent(&self) -> f64 {

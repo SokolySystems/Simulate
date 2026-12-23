@@ -145,10 +145,10 @@ impl Advisories {
 fn arrival(progress: &Progress<'_>, alarms: &AlarmSetup) -> Option<String> {
     let within = alarms.arrival_nm?;
     let guidance = progress.fms.guidance?;
-    let last = match (progress.fms.ahead(), &progress.fms.leg) {
-        ([only], _) => &only.point.ident,
-        ([], Some(leg)) => &leg.to.point.ident,
-        _ => return None,
-    };
+    // The active leg is the one the flight ends with, or leads to a point by itself.
+    if progress.fms.landing().is_some_and(|last| last > 0) {
+        return None;
+    }
+    let last = &progress.fms.leg.as_ref()?.to.point.ident;
     (guidance.distance_nm <= within).then(|| last.clone())
 }

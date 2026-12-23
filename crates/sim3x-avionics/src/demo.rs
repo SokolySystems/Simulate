@@ -20,7 +20,7 @@ use crate::sensed::{
     ReceiverState, Sensed, Servos, Weather,
 };
 use crate::suite::engine::EngineLog;
-use crate::suite::fms::PlanCommand;
+use crate::suite::fms::{PlanCommand, PlanEdit};
 
 pub use world::{World, point};
 
@@ -132,7 +132,7 @@ impl Flier {
         flier.suite.engine.restore(&FLOWN);
         for (index, ident) in ["VPBRG", "KTST"].into_iter().enumerate() {
             if let Some(point) = flier.world.named(ident, FIELD).into_iter().next() {
-                let insert = PlanCommand::Insert(index, Box::new(point));
+                let insert = PlanCommand::Edit(PlanEdit::Insert(index, Box::new(point)));
                 flier.send(Command::Plan(insert));
             }
         }

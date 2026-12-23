@@ -1,21 +1,23 @@
 //! What is nearest.
 
+pub(crate) mod airspaces;
+
 use sim_glass::{Align, ButtonLook, Rect, Theme, Ui, pt};
 
-use sim3x_avionics::earth::{LatLon, wrap_360};
-use sim3x_avionics::navdata::{Airport, Airspace, AirspaceClass, NavPoint};
+use sim3x_avionics::command::{Command, Setting};
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::{Airport, NavPoint, WantedSurface};
+use sim3x_avionics::suite::settings::NearestSetup;
 
 use super::super::View;
-use super::super::act::{Act, ListId, Nearest, PointFor};
-use super::super::fields::enroute;
-use super::super::forms;
+use super::super::act::{Act, Entry, ListId, Nearest, NumberFor, PointFor};
+use super::super::cache::NEAREST_NM;
+use super::super::fields::{self, magnetic};
+use super::super::forms::{self, Row};
 use super::super::popup::find_row;
-use super::super::style::{bold, compass, distance, plain};
-use super::super::symbols;
+use super::super::style::{bold, distance, plain};
+use super::super::symbols::{self, Ground};
 use super::{waypoint, weather};
-
-/// An airspace is told of when it is entered within this time, seconds.
-const SOON_S: f64 = 600.0;
 
 /// The page.
 pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, nearest: Nearest) {
@@ -23,17 +25,74 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, neares
     match nearest {
         Nearest::Airport => airports(ui, view, body),
         Nearest::Weather => weather::nearest(ui, view, body),
-        Nearest::Airspace => airspaces(ui, view, body),
+        Nearest::Airspace => airspaces::draw(ui, view, body),
         Nearest::User => {
             let mut points = view.suite.fms.user_points.clone();
             if let Some(fix) = view.suite.sensed.gps {
                 let far = |p: &NavPoint| fix.at.distance_nm(p.at);
+                points.retain(|point| far(point) <= NEAREST_NM);
                 points.sort_by(|a, b| far(a).total_cmp(&far(b)));
             }
             list(ui, view, body, &points);
         }
         _ => list(ui, view, body, &view.cache.nearest),
     }
+}
+
+/// The page's menu: which airports are offered.
+pub(super) fn menu(view: &View<'_>, nearest: Nearest) -> Vec<Row> {
+    if nearest != Nearest::Airport {
+        return Vec::new();
+    }
+    let now = view.suite.settings.nearest;
+    let set = |change: fn(&mut NearestSetup)| {
+        let mut setup = now;
+        change(&mut setup);
+        Act::Send(Command::Set(Setting::Nearest(setup)))
+    };
+    let surfaces = [
+        ("Any", WantedSurface::Any),
+        ("Hard only", WantedSurface::HardOnly),
+        ("Hard/Soft", WantedSurface::HardOrSoft),
+        ("Water only", WantedSurface::WaterOnly),
+    ];
+    let chosen = surfaces.map(|(_, surface)| surface);
+    let chosen = chosen.iter().position(|s| *s == now.criteria.surface);
+    let options = surfaces.map(|(name, surface)| {
+        let mut setup = now;
+        setup.criteria.surface = surface;
+        let act = Act::SendClose(Command::Set(Setting::Nearest(setup)));
+        (name.to_owned(), act)
+    });
+    let length = format!("{:.0} FT", now.criteria.runway_ft);
+    vec![
+        Row::choice("Runway Surface", chosen.unwrap_or(0), options.to_vec()),
+        Row::typed(
+            "Min Runway Length",
+            length,
+            Entry::Number(NumberFor::RunwayLength),
+        ),
+        Row::switch(
+            "Private Airports",
+            now.criteria.private,
+            set(|setup| setup.criteria.private = !setup.criteria.private),
+        ),
+        Row::switch(
+            "Heliports",
+            now.criteria.heliports,
+            set(|setup| setup.criteria.heliports = !setup.criteria.heliports),
+        ),
+        Row::Lamp(
+            "Facility Names".to_owned(),
+            !now.city_names,
+            set(|setup| setup.city_names = false),
+        ),
+        Row::Lamp(
+            "City Names".to_owned(),
+            now.city_names,
+            set(|setup| setup.city_names = true),
+        ),
+    ]
 }
 
 fn list(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, points: &[NavPoint]) {
@@ -63,11 +122,7 @@ fn list(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, points: &[NavPoin
 fn tune(ui: &mut Ui<'_, '_, Act>, cell: Rect, name: &str, khz: u32) {
     let place = Rect::new(cell.x + 4.0, cell.y, cell.w - 4.0, cell.h);
     let beacon = khz < 108_000;
-    let text = if beacon {
-        format!("{khz}")
-    } else {
-        format!("{:.3}", f64::from(khz) / 1_000.0)
-    };
+    let (text, _) = fields::frequency(khz);
     let look = ButtonLook::default().sized(13.0).coloured(Theme::CYAN);
     let act = waypoint::radios(name, khz);
     ui.button(place, &text, look.enabled(!beacon), act);
@@ -82,7 +137,7 @@ fn called(airport: &Airport) -> Option<(&str, u32)> {
             .find(|f| names.iter().any(|name| f.service.contains(name)))
             .map(|f| (f.service.as_str(), f.khz))
     };
-    named(&["TWR", "Tower"]).or_else(|| named(&["CTAF", "UNICOM", "Unicom"]))
+    named(&["Tower"]).or_else(|| named(&["CTAF", "Unicom", "Multicom"]))
 }
 
 fn airports(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
@@ -108,7 +163,8 @@ fn airports(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
         ui.button_body(named, ButtonLook::default());
         let point = &airport.point;
         let y = named.centre().y;
-        symbols::point(ui.canvas, pt(named.x + 18.0, y), 9.0, point);
+        let place = (pt(named.x + 18.0, y), 9.0);
+        symbols::known(ui.canvas, view.db, place, point, Ground::Coloured);
         let left = named.x + 36.0;
         ui.canvas.text(
             pt(left, y - 10.0),
@@ -119,7 +175,11 @@ fn airports(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
             pt(left, y + 11.0),
             plain(10.0, Theme::WHITE).left(),
             named.w * 0.44,
-            &point.name,
+            if view.suite.settings.nearest.city_names {
+                &airport.city
+            } else {
+                &point.name
+            },
         );
         figures(ui, view, cell, point.at, columns);
         let feet = point
@@ -157,12 +217,11 @@ pub(crate) fn figures(
     };
     let [bearing_x, distance_x, _] = columns;
     let y = cell.centre().y;
-    let bearing = wrap_360(fix.at.course_deg(at) - view.suite.flight.variation_deg);
     let style = bold(12.5, Theme::WHITE);
     ui.canvas.text(
         pt(cell.x + cell.w * bearing_x, y),
         style.right(),
-        &format!("{}°", compass(bearing)),
+        &magnetic(view.suite, fix.at.course_deg(at)),
     );
     let nm = distance(fix.at.distance_nm(at));
     ui.canvas.runs(
@@ -170,81 +229,4 @@ pub(crate) fn figures(
         Align::Right,
         &[(style, &nm), (style.sized(8.0), "NM")],
     );
-}
-
-/// How an airspace stands to the aircraft, in words, and the seconds until it is entered.
-fn standing(view: &View<'_>, space: &Airspace) -> Option<(String, f64)> {
-    let fix = view.suite.sensed.gps?;
-    let inside = |at: LatLon| super::features::inside(&space.outline, at);
-    let within = (space.floor_ft..=space.ceiling_ft).contains(&fix.altitude_ft);
-    if inside(fix.at) {
-        let words = if within { "Inside" } else { "Above or Below" };
-        return Some((words.to_owned(), 0.0));
-    }
-    // Along the track in steps of ten seconds.
-    let speed = fix.ground_speed_kt / 3_600.0;
-    let entered = (1..=60_u8)
-        .map(|step| f64::from(step) * SOON_S / 60.0)
-        .find(|seconds| inside(fix.at.moved(fix.track_deg, speed * seconds)))?;
-    Some((format!("Ahead {}", enroute(entered)), entered))
-}
-
-fn airspaces(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
-    let mut near: Vec<(&Airspace, String, f64)> = view
-        .cache
-        .airspaces
-        .iter()
-        .filter_map(|space| {
-            let (words, seconds) = standing(view, space)?;
-            Some((space, words, seconds))
-        })
-        .collect();
-    near.sort_by(|a, b| a.2.total_cmp(&b.2));
-    if near.is_empty() {
-        forms::nothing(ui, area, "No Immediate Airspace");
-        return;
-    }
-    let place = (ListId::Page, area, 58.0);
-    forms::list(ui, view.state, place, near.len(), |ui, index, cell| {
-        let Some((space, words, seconds)) = near.get(index) else {
-            return;
-        };
-        let cell = cell.inset(2.0);
-        ui.button_body(cell, ButtonLook::default());
-        let left = cell.x + 12.0;
-        ui.canvas.text_within(
-            pt(left, cell.y + 17.0),
-            bold(13.0, Theme::WHITE).left(),
-            cell.w - 160.0,
-            &space.name,
-        );
-        let class = match space.class {
-            AirspaceClass::B => "Class B",
-            AirspaceClass::C => "Class C",
-            AirspaceClass::D => "Class D",
-            AirspaceClass::Restricted => "Restricted",
-            AirspaceClass::Prohibited => "Prohibited",
-            AirspaceClass::Warning => "Warning",
-            AirspaceClass::Alert => "Alert",
-            AirspaceClass::Military => "MOA",
-            AirspaceClass::Other => "Other",
-            AirspaceClass::EuroAirway => "Airway",
-        };
-        let limits = format!(
-            "{class}   {:.0} - {:.0} FT",
-            space.floor_ft, space.ceiling_ft
-        );
-        ui.canvas.text(
-            pt(left, cell.y + 39.0),
-            plain(11.0, Theme::LABEL).left(),
-            &limits,
-        );
-        let colour = if *seconds < 1.0 {
-            Theme::YELLOW
-        } else {
-            Theme::CYAN
-        };
-        let at = pt(cell.right() - 12.0, cell.centre().y);
-        ui.canvas.text(at, bold(12.0, colour).right(), words);
-    });
 }

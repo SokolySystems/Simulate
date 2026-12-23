@@ -7,13 +7,13 @@ use sim_glass::{Align, ButtonLook, Rect, Theme, Ui, pt};
 use sim3x_avionics::Suite;
 use sim3x_avionics::command::{Command, Select};
 use sim3x_avionics::earth::wrap_360;
-use sim3x_avionics::navdata::NavPoint;
-use sim3x_avionics::suite::fms::PlanCommand;
+use sim3x_avionics::suite::fms::{PlanCommand, PlanEdit};
 
-use super::super::act::{Act, Entry, KeyCap, NumberFor, Pad, Popup, TextFor};
+use super::super::View;
+use super::super::act::{Act, Entry, KeyCap, NumberFor, Pad, PointFor, Popup, TextFor};
 use super::super::style::{bold, compass, plain};
-use super::super::symbols;
-use super::{Keys, radio};
+use super::super::symbols::{self, Ground};
+use super::{Keys, place, radio};
 
 /// Gap between keys.
 const GAP: f32 = 6.0;
@@ -23,6 +23,7 @@ pub(crate) fn size(pad: &Pad) -> [f32; 2] {
     match pad.entry.keys() {
         Keys::Letters => [548.0, 560.0],
         Keys::Digits { .. } if radio::has_window(&pad.entry) => radio::size(&pad.entry),
+        Keys::Digits { .. } if matches!(pad.entry, Entry::Place(_)) => [430.0, 600.0],
         Keys::Digits { .. } => [380.0, 510.0],
     }
 }
@@ -37,15 +38,18 @@ fn title(entry: &Entry) -> &'static str {
         Entry::Minimums => "Minimums",
         Entry::Code => "Transponder",
         Entry::Frequency(_) | Entry::OwnFrequency(..) => "Frequency",
+        Entry::Point(PointFor::Procedures(_)) => "Airport Identifier",
         Entry::Point(_) => "Waypoint Identifier",
+        Entry::Place(_) => "Location",
+        Entry::UserAltitude(_) => "Waypoint Altitude",
         Entry::Text(text) => match text {
             TextFor::FlightId => "Flight ID",
             TextFor::FrequencyName(_) => "Name",
-            TextFor::PlanName(_) => "Flight Plan Name",
+            TextFor::PlanName => "Flight Plan Name",
             TextFor::UserName(_) => "Waypoint Name",
             TextFor::TrackName(_) => "Track Name",
-            TextFor::SearchName => "Search Name",
-            TextFor::SearchCity => "Search City",
+            TextFor::SearchName(_) => "Search Name",
+            TextFor::SearchCity(_) => "Search City",
             TextFor::Airway(_) => "Airway",
         },
         Entry::Number(number) => match number {
@@ -66,6 +70,9 @@ fn title(entry: &Entry) -> &'static str {
             NumberFor::TankFuel => "Fuel Used Interval",
             NumberFor::FlowAdjustment => "Fuel Flow Adjustment",
             NumberFor::DirectCourse => "Course",
+            NumberFor::PlanFuel => "Plan Fuel",
+            NumberFor::PlanSpeed => "Plan Speed",
+            NumberFor::RunwayLength => "Min Runway Length",
         },
     }
 }
@@ -74,12 +81,12 @@ fn unit(entry: &Entry, suite: &Suite) -> &'static str {
     let units = &suite.settings.units;
     match entry {
         Entry::Heading | Entry::Course | Entry::Obs | Entry::Number(NumberFor::DirectCourse) => "°",
-        Entry::Altitude | Entry::Minimums => "FT",
+        Entry::Altitude | Entry::Minimums | Entry::UserAltitude(_) => "FT",
         Entry::Baro => units.pressure.letters(),
         Entry::Number(number) => match number {
             NumberFor::Station(_) if units.kilograms => "KG",
             NumberFor::Station(_) => "LB",
-            NumberFor::LimitAt(_) | NumberFor::VnavAltitude => "FT",
+            NumberFor::LimitAt(_) | NumberFor::VnavAltitude | NumberFor::RunwayLength => "FT",
             NumberFor::VnavRate => "FPM",
             NumberFor::VnavBefore
             | NumberFor::ArrivalAlarm
@@ -91,6 +98,8 @@ fn unit(entry: &Entry, suite: &Suite) -> &'static str {
             NumberFor::LoadedFuel => "GAL",
             NumberFor::TankInterval => "MIN",
             NumberFor::FlowAdjustment => "%",
+            NumberFor::PlanFuel => "GAL/HR",
+            NumberFor::PlanSpeed => "KT",
             _ => "GAL",
         },
         _ => "",
@@ -126,23 +135,24 @@ fn written(pad: &Pad, suite: &Suite) -> [String; 3] {
     parts
 }
 
-/// Draws the keypad inside `window`. `found` are the points an identifier may mean.
-pub(super) fn draw(
-    ui: &mut Ui<'_, '_, Act>,
-    suite: &Suite,
-    pad: &Pad,
-    window: Rect,
-    found: &[NavPoint],
-) {
+/// Draws the keypad inside `window`.
+pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, pad: &Pad, window: Rect) {
+    let suite = view.suite;
     let inside = ui.window(window, title(&pad.entry), Some(Act::Nothing));
     let (top, rest) = inside.split_top(74.0);
     let (keys, bottom) = rest.split_bottom(58.0);
     let letters = pad.entry.keys() == Keys::Letters;
-    field(ui, suite, pad, top, found);
+    field(ui, view, pad, top);
     if letters {
         letter_keys(ui, suite, keys);
     } else {
-        digit_keys(ui, pad, keys);
+        if matches!(pad.entry, Entry::Place(_)) {
+            let (figures, controls) = keys.split_bottom(62.0);
+            digit_keys(ui, pad, figures);
+            place::arrows(ui, controls.inset(3.0));
+        } else {
+            digit_keys(ui, pad, keys);
+        }
     }
     let look = ButtonLook::default();
     let cancel = Rect::new(bottom.x, bottom.y + 6.0, 96.0, 50.0);
@@ -159,7 +169,7 @@ pub(super) fn draw(
 }
 
 /// The value being typed, the backspace key, and the point an identifier means.
-fn field(ui: &mut Ui<'_, '_, Act>, suite: &Suite, pad: &Pad, area: Rect, found: &[NavPoint]) {
+fn field(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, pad: &Pad, area: Rect) {
     let look = ButtonLook::default().sized(11.0);
     let back = Rect::new(area.right() - 82.0, area.y + 2.0, 82.0, 62.0);
     ui.button(back, "Backspace", look, Act::Key(KeyCap::Backspace));
@@ -169,14 +179,22 @@ fn field(ui: &mut Ui<'_, '_, Act>, suite: &Suite, pad: &Pad, area: Rect, found: 
         ui.button(find, "Find", look, Act::Open(Popup::Find(*what)));
         left = find.right() + GAP;
     }
+    if matches!(pad.entry, Entry::Place(_)) {
+        let lines = Rect::new(left, area.y + 2.0, back.x - left - GAP, 62.0);
+        place::field(ui, pad, lines);
+        return;
+    }
     let line = Rect::new(left, area.y + 2.0, back.x - left - GAP, 36.0);
     ui.canvas.fill(line, sim_glass::Rgba8::rgb(64, 68, 72));
     ui.canvas.frame(line, 1.5, Theme::EDGE);
-    let [before, under, after] = written(pad, suite);
-    let unit = unit(&pad.entry, suite);
+    let [before, under, after] = written(pad, view.suite);
+    let unit = unit(&pad.entry, view.suite);
     let style = bold(19.0, Theme::CYAN).left();
     let y = line.centre().y;
-    let predicted = found
+    // The points the identifier may mean, the likeliest first.
+    let predicted = view
+        .cache
+        .matches
         .first()
         .filter(|_| matches!(pad.entry, Entry::Point(_)) && !pad.typed.is_empty());
     let left = line.x + 9.0;
@@ -213,7 +231,8 @@ fn field(ui: &mut Ui<'_, '_, Act>, suite: &Suite, pad: &Pad, area: Rect, found: 
         ui.canvas.fill(caret, Theme::WHITE);
     }
     if let Some(point) = predicted {
-        symbols::point(ui.canvas, pt(line.right() - 18.0, y), 9.0, point);
+        let place = (pt(line.right() - 18.0, y), 9.0);
+        symbols::known(ui.canvas, view.db, place, point, Ground::Coloured);
         let name = format!("{}  {}", point.name, point.region);
         ui.canvas.text_within(
             pt(line.x + 4.0, line.bottom() + 15.0),
@@ -302,6 +321,13 @@ fn digit_keys(ui: &mut Ui<'_, '_, Act>, pad: &Pad, area: Rect) {
         round_key(ui, cell, &figure.to_string(), digit(figure));
     }
     round_key(ui, area.cell([3, 4], [1, 3], GAP), "0", digit('0'));
+    if matches!(pad.entry, Entry::Place(_)) {
+        for (column, name, longitude) in [(0, "N/S", false), (2, "E/W", true)] {
+            let cell = area.cell([3, 4], [column, 3], GAP);
+            round_key(ui, cell, name, digit(pad.side(longitude)));
+        }
+        return;
+    }
     let Keys::Digits { point, sign } = pad.entry.keys() else {
         return;
     };
@@ -365,7 +391,7 @@ fn shortcuts(ui: &mut Ui<'_, '_, Act>, suite: &Suite, pad: &Pad, area: Rect) {
         Entry::Minimums => vec![("Off", select(Select::Minimums(None)), true)],
         Entry::Number(NumberFor::LimitAt(index)) => vec![(
             "Remove",
-            Act::SendClose(Command::Plan(PlanCommand::Limit(*index, None))),
+            Act::All(vec![Act::Edit(PlanEdit::Limit(*index, None)), Act::Close]),
             true,
         )],
         _ => Vec::new(),

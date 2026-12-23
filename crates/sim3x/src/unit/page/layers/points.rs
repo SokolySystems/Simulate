@@ -20,7 +20,7 @@ const NAVAID_PX: f32 = 8.5;
 const FIX_PX: f32 = 7.0;
 
 /// A name on a shaded plate, so it reads over the ground.
-pub(super) fn label(
+pub(crate) fn label(
     c: &mut Canvas<'_>,
     (at, size): (Point, f32),
     colour: Rgba8,
@@ -82,8 +82,11 @@ pub(crate) fn points(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection) {
     let shows = Shows::on(view, map);
     let around = &view.cache.around;
     // The plan letters its own points over these, and keeps the room around them.
-    let planned = drawn_with_the_plan(view.suite).map(|(_, planned)| planned.point.at);
+    let changed = view.state.draft.iter().flat_map(|draft| &draft.plan.points);
+    let planned = drawn_with_the_plan(view.suite).map(|(_, planned)| planned);
     let taken = planned
+        .chain(changed)
+        .map(|planned| planned.point.at)
         .map(|at| map.project(at.lat_deg, at.lon_deg))
         .collect();
     let mut placed = Placed {
@@ -114,7 +117,7 @@ pub(crate) fn points(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection) {
             NAVAID_PX
         };
         placed.put(point, half, |c, at, half, ground| {
-            symbols::place(c, at, half, point.kind, ground);
+            symbols::place(c, at, half, point, ground);
         });
     }
 }

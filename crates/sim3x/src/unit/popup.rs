@@ -1,5 +1,6 @@
 //! Windows over the page.
 
+mod card;
 mod checklist;
 mod cleaning;
 mod crew_alerts;
@@ -14,10 +15,13 @@ mod menus;
 mod modes;
 mod options;
 mod plan;
+mod point;
 mod procedures;
 mod radios;
 mod setup;
+mod stored;
 mod tools;
+mod user_points;
 mod vnav;
 
 pub(crate) use databases::draw as databases;
@@ -27,14 +31,15 @@ pub(crate) use options::chooser;
 pub(crate) use plan::limit;
 pub(crate) use radios::{choose_radio, frequency, group};
 pub(crate) use setup::position_menu;
-pub(crate) use tools::{draw_flight_map, flight_look, mark_here, new_user_point};
+pub(crate) use tools::{draw_flight_map, flight_look};
+pub(crate) use user_points::{deleting, editing, is_stored, mark_here, new_user_point, storing};
 
 use sim_glass::{ButtonLook, Rect, Theme, Ui, pt};
 
 use sim3x_avionics::Suite;
 
 use super::View;
-use super::act::{Act, Choices, ListId, Popup, Setup, Tool};
+use super::act::{Act, Choices, ListId, PlanWindow, PointWindow, Popup, Setup, Tool};
 use super::eis;
 use super::forms::{self, GAP, Tile};
 use super::painter::SCREEN;
@@ -66,20 +71,25 @@ fn size(popup: &Popup) -> [f32; 2] {
             [360.0, 56.0 + rows * forms::ROW]
         }
         Popup::Confirm { .. } => [380.0, 210.0],
+        Popup::WindowMenu => [420.0, 480.0],
         Popup::Timer => [300.0, 126.0],
         Popup::Hazard(about) => hazards::size(about),
         Popup::Radio(which) => radios::size(which),
-        Popup::PlanPoint(_) => [400.0, 520.0],
+        Popup::Plan(PlanWindow::Point(_)) => [400.0, 520.0],
+        Popup::Plan(PlanWindow::Approach | PlanWindow::Options(_)) => [380.0, 340.0],
+        Popup::Card(_) => [440.0, 420.0],
         Popup::ModeController => [420.0, 456.0],
         Popup::PfdOptions => [440.0, 560.0],
         Popup::Setup(Setup::Keyboard | Setup::Units | Setup::Position | Setup::Autopilot) => {
             [500.0, 330.0]
         }
+        Popup::Point(PointWindow::Airspace(_) | PointWindow::Frequency(..)) => [440.0, 360.0],
+        Popup::Point(PointWindow::User(_)) => [500.0, 330.0],
+        Popup::Point(PointWindow::Symbols(_)) => [420.0, 380.0],
         Popup::Tool(Tool::Databases) => [548.0, 560.0],
         Popup::Tool(Tool::FlowCalibration) => [440.0, 240.0],
         Popup::Tool(Tool::WeightBalance) => [SCREEN.w, 660.0],
-        Popup::Tool(Tool::SaveTrack(_) | Tool::SavedTrack(_) | Tool::Marked) => [460.0, 330.0],
-        Popup::WindowMenu => [420.0, 480.0],
+        Popup::Tool(Tool::SaveTrack(_) | Tool::SavedTrack(_)) => [460.0, 330.0],
         _ => [548.0, 660.0],
     }
 }
@@ -109,7 +119,6 @@ pub(crate) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, popup: &Popup) {
         Popup::SetupMenu => menus::setup(ui, window),
         Popup::ModeController => modes::draw(ui, view, window),
         Popup::Audio => radios::audio(ui, view, window),
-        Popup::FindFrequency(id) => radios::find(ui, view, window, *id),
         Popup::Radio(which) => radios::draw(ui, view, window, which),
         Popup::Setup(page) => setup::draw(ui, view, window, *page),
         Popup::Tool(tool) => tools::draw(ui, view, window, *tool),
@@ -118,13 +127,15 @@ pub(crate) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, popup: &Popup) {
         Popup::Hazard(about) => hazards::draw(ui, view, window, about),
         Popup::Direct => direct::draw(ui, view, window),
         Popup::Vnav => vnav::draw(ui, view, window),
-        Popup::PlanPoint(index) => plan::point(ui, view, window, *index),
+        Popup::Plan(plan) => plan::draw(ui, view, window, *plan),
+        Popup::Card(which) => card::draw(ui, view, window, *which),
         Popup::Procedures { airport, kind } => {
             procedures::list(ui, view, window, airport, *kind);
         }
         Popup::Procedure { airport, key } => procedures::one(ui, view, window, airport, key),
         Popup::Find(what) => find::draw(ui, view, window, *what),
         Popup::Feature(told) => feature::draw(ui, view, window, told),
+        Popup::Point(point) => point::draw(ui, view, window, point),
     }
 }
 

@@ -2,8 +2,8 @@ use flightbag_core::waypoints::{FLAG_APT_HARD_SURFACE, FLAG_APT_HAS_FUEL, FLAG_A
 use flightbag_core::{CommFrequencyRecord, CommFrequencyRole, CommIndex};
 use sim3x_avionics::earth::LatLon;
 use sim3x_avionics::navdata::{
-    AirportMark, AirwayLevel, ApproachGuidance, Database, FixRole, LandingPlace, NavDb, NavaidKind,
-    PointKind, Surface,
+    AirportCriteria, AirportMark, AirwayLevel, ApproachGuidance, Database, FixRole, NavDb,
+    NavaidKind, PointKind, Site, Surface, Usage,
 };
 
 use super::Sim3xNavDb;
@@ -135,7 +135,7 @@ fn airports_need_no_files() {
         airport
             .frequencies
             .iter()
-            .any(|f| f.service == "TWR" && f.khz == 126_000)
+            .any(|f| f.service == "Tower" && f.khz == 126_000)
     );
 
     let ends = || airport.runways.iter().flat_map(|runway| &runway.ends);
@@ -182,8 +182,8 @@ fn a_part_that_is_missing_has_no_answers() {
     assert_eq!(db.terrain_ft(WILMINGTON), None);
 }
 
-#[test]
-fn a_chart_marks_what_the_pack_knows_of_airports_and_navaids() {
+/// A database with one of each kind of airport and of navaid.
+fn one_of_each() -> Sim3xNavDb {
     let paved = FLAG_APT_PRIVATE | FLAG_APT_HARD_SURFACE;
     let pack = waypoint_pack(
         &[
@@ -214,12 +214,17 @@ fn a_chart_marks_what_the_pack_knows_of_airports_and_navaids() {
         ],
         None,
     );
-    let db = Sim3xNavDb::new(Parts {
+    Sim3xNavDb::new(Parts {
         waypoints: Some(pack),
         procedures: Some(delaware_pack()),
         ..Parts::default()
     })
-    .expect("the parts are sound");
+    .expect("the parts are sound")
+}
+
+#[test]
+fn a_chart_marks_what_the_pack_knows_of_airports_and_navaids() {
+    let db = one_of_each();
     let marks = db.airport_marks(AROUND_WILMINGTON, 500);
     let of = |ident: &str| -> &AirportMark {
         let found = marks.iter().find(|mark| mark.point.ident == ident);
@@ -228,19 +233,29 @@ fn a_chart_marks_what_the_pack_knows_of_airports_and_navaids() {
     let kilg = of("KILG");
     assert_eq!((kilg.surface, kilg.instrument), (Surface::Hard, true));
     assert_eq!(
-        (of("DE98").surface, of("DE98").private),
-        (Surface::Hard, true)
+        (of("DE98").surface, of("DE98").usage),
+        (Surface::Hard, Usage::Private)
     );
     assert_eq!(
-        (of("DE99").surface, of("DE99").private),
-        (Surface::Soft, false)
+        (of("DE99").surface, of("DE99").usage),
+        (Surface::Soft, Usage::Public)
     );
     assert_eq!(of("DE97").surface, Surface::Unknown);
-    assert_eq!(of("0DE1").place, LandingPlace::Heliport);
-    assert_eq!(of("0DE2").place, LandingPlace::SeaplaneBase);
+    assert_eq!(of("0DE1").site, Site::Heliport);
+    assert_eq!(of("0DE2").site, Site::Water);
     assert_eq!(of("0DE2").point.name, "A Cove");
-    // A heliport is no airport for an aeroplane to look for.
-    assert!(db.named("0DE1", WILMINGTON).is_empty());
+    // It is found by its name, and offered as the nearest only to those who want heliports.
+    assert_eq!(db.named("0DE1", WILMINGTON).len(), 1);
+    let offered = |heliports: bool| {
+        let criteria = AirportCriteria {
+            private: true,
+            heliports,
+            ..AirportCriteria::default()
+        };
+        let near = db.nearest_airports(WILMINGTON, &criteria, 99);
+        near.iter().any(|airport| airport.point.ident == "0DE1")
+    };
+    assert_eq!([offered(true), offered(false)], [true, false]);
 
     let navaids = db.navaid_marks(AROUND_WILMINGTON, 9);
     let kinds: Vec<_> = navaids
@@ -331,7 +346,7 @@ fn every_part_adds_what_it_has() {
     assert_eq!(db.terrain_ft(WILMINGTON), Some(120.0));
     assert_eq!(db.terrain_ft(LatLon::new(38.0, -75.0)), None);
     let airport = db.airport("KILG").expect("Wilmington");
-    assert!(airport.fuel);
+    assert_eq!((airport.fuel, airport.usage), (Some(true), Usage::Public));
     let told: Vec<_> = airport.frequencies.iter().map(|f| f.khz).collect();
     assert_eq!(told, [125_950], "the pack has its own");
     let strip = db.airport("DE99").expect("a strip of the waypoint pack");

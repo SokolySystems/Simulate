@@ -6,11 +6,10 @@ use crate::demo::LOCALIZER_KHZ;
 use crate::refusal::Refusal;
 use crate::suite::afcs::{AfcsKey, Lateral};
 use crate::suite::engine::EngineCommand;
-use crate::suite::fms::FlightPlan;
+use crate::suite::fms::{FlightPlan, PlanEdit, StoredCommand};
 use crate::suite::load::LoadCommand;
 use crate::suite::vnav::VnavProfile;
 use alloc::boxed::Box;
-use alloc::string::String;
 
 const KEYS: [AfcsKey; 20] = [
     AfcsKey::Autopilot,
@@ -51,30 +50,30 @@ fn commands() -> Vec<Command> {
     let mut broken = nowhere.clone();
     broken.at.lat_deg = f64::NAN;
     let plans = [
-        PlanCommand::Remove(40),
-        PlanCommand::Move(40, 0),
-        PlanCommand::Limit(40, None),
+        PlanCommand::Edit(PlanEdit::Remove(40)),
+        PlanCommand::Edit(PlanEdit::Move(40, 0)),
+        PlanCommand::Edit(PlanEdit::Limit(40, None)),
         PlanCommand::ActivateLeg(40),
         PlanCommand::ActivateApproach,
         PlanCommand::VectorsToFinal,
         PlanCommand::MissedApproach,
-        PlanCommand::Recall(3),
-        PlanCommand::DeleteStored(3),
-        PlanCommand::RenameStored(3, String::new()),
+        PlanCommand::Stored(StoredCommand::Activate(3)),
+        PlanCommand::Stored(StoredCommand::Delete(3)),
+        PlanCommand::Stored(StoredCommand::Edit(3, PlanEdit::Name(None))),
         PlanCommand::DirectTo(nowhere.clone(), Some(f64::NAN)),
         PlanCommand::DirectTo(nowhere, None),
-        PlanCommand::Insert(0, broken),
+        PlanCommand::Edit(PlanEdit::Insert(0, broken)),
         PlanCommand::Load {
             airport: "KTST".to_owned(),
             key: "NONE".to_owned(),
             transition: None,
             activate: true,
         },
-        PlanCommand::InsertAirway {
+        PlanCommand::Edit(PlanEdit::InsertAirway {
             index: 0,
             route: "V1".to_owned(),
             exit: "NONE".to_owned(),
-        },
+        }),
     ];
     let others = [
         Command::Select(Select::Altitude(f64::NAN)),

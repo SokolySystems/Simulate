@@ -6,7 +6,7 @@ use sim3x_avionics::command::Command;
 use sim3x_avionics::earth::LatLon;
 use sim3x_avionics::navdata::{NavPoint, PointKind};
 use sim3x_avionics::suite::Suite;
-use sim3x_avionics::suite::fms::PlanCommand;
+use sim3x_avionics::suite::fms::{PlanCommand, UserCommand};
 use sim3x_avionics::suite::proximity::ProximityCommand;
 use sim3x_avionics::suite::receiver::GpsCommand;
 
@@ -61,7 +61,7 @@ pub(crate) fn picked(what: PointFor, point: NavPoint, suite: &Suite) -> Vec<Comm
     let known = suite.fms.user_points.iter();
     let new = point.kind == PointKind::User && !known.clone().any(|p| p.ident == point.ident);
     if new {
-        let store = PlanCommand::StoreUser(Box::new(point.clone()));
+        let store = PlanCommand::User(UserCommand::Store(Box::new(point.clone())));
         asked.push(Command::Plan(store));
     }
     let add = ProximityCommand::Add(Box::new(point));
@@ -75,7 +75,8 @@ pub(super) fn strip(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, map: &MapProjecti
     let (Some(what), Some(at)) = (view.state.picking, view.state.map.cursor) else {
         return;
     };
-    let point = features::waypoint_at(view, map, at).unwrap_or_else(|| new_user_point(view, at));
+    let point = features::waypoints_at(view, map, at).into_iter().next();
+    let point = point.unwrap_or_else(|| new_user_point(&view.suite.fms, at, view.db));
     let (_, foot) = map.rect.split_bottom(96.0);
     ui.canvas.fill(foot, Theme::WINDOW);
     ui.hit(foot, Act::Nothing);

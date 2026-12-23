@@ -8,8 +8,8 @@ use std::time::Instant;
 
 use sim3x_avionics::earth::LatLon;
 use sim3x_avionics::navdata::{
-    AirportMark, AirspaceClass, AirwayLevel, ApproachGuidance, FixRole, LandingPlace, NavDb,
-    NavaidKind, PointKind, ProcedureFix, ProcedureKind, Surface,
+    AirportMark, AirspaceClass, AirwayLevel, ApproachGuidance, FixRole, NavDb, NavaidKind,
+    PointKind, ProcedureFix, ProcedureKind, Site, Surface,
 };
 
 use super::Sim3xNavDb;
@@ -48,7 +48,7 @@ fn check_airports(db: &Sim3xNavDb) {
             .collect();
         tracing::info!("{ident} {}: {}", airport.point.name, services.join(", "));
         assert!(airport.point.towered && !airport.runways.is_empty());
-        assert!(services.iter().any(|service| service.starts_with("TWR")));
+        assert!(services.iter().any(|service| service.starts_with("Tower")));
     }
 }
 
@@ -123,9 +123,9 @@ fn check_marks(db: &Sim3xNavDb) {
     let marks = db.airport_marks(corners, 2_000);
     let count = |is: fn(&AirportMark) -> bool| marks.iter().filter(|mark| is(mark)).count();
     let kinds = [
-        ("heliports", count(|m| m.place == LandingPlace::Heliport)),
-        ("private", count(|m| m.private)),
-        ("public", count(|m| !m.private)),
+        ("heliports", count(|m| m.site == Site::Heliport)),
+        ("private", count(|m| m.usage.is_restricted())),
+        ("public", count(|m| !m.usage.is_restricted())),
         ("serviced", count(|m| m.serviced)),
         ("hard", count(|m| m.surface == Surface::Hard)),
         ("soft", count(|m| m.surface == Surface::Soft)),

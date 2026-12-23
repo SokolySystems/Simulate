@@ -3,18 +3,7 @@
 use alloc::string::String;
 use serde::{Deserialize, Serialize};
 
-use super::{Airport, NavPoint, PointKind};
-
-/// What an airport is made for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum LandingPlace {
-    /// Aeroplanes with wheels.
-    Runways,
-    /// Helicopters.
-    Heliport,
-    /// Aeroplanes on floats.
-    SeaplaneBase,
-}
+use super::{Airport, NavPoint, PointKind, RunwaySurface, Site, Usage};
 
 /// What the runways of an airport are made of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,17 +17,13 @@ pub enum Surface {
 }
 
 impl Surface {
-    /// The surface a word such as `Asphalt` or `Turf` stands for.
+    /// What a chart makes of a runway of `surface`.
     #[must_use]
-    pub fn named(word: &str) -> Self {
-        let word = word.to_ascii_uppercase();
-        let has = |names: &[&str]| names.iter().any(|name| word.contains(name));
-        if has(&["ASPH", "CONC", "PAVED"]) {
-            Self::Hard
-        } else if has(&["TURF", "GRASS", "DIRT", "GRAVEL", "WATER", "SOFT"]) {
-            Self::Soft
-        } else {
-            Self::Unknown
+    pub const fn of(surface: RunwaySurface) -> Self {
+        match surface {
+            RunwaySurface::Unknown => Self::Unknown,
+            surface if surface.is_hard() => Self::Hard,
+            _ => Self::Soft,
         }
     }
 }
@@ -48,14 +33,14 @@ impl Surface {
 pub struct AirportMark {
     /// The airport as a point.
     pub point: NavPoint,
-    /// What it is made for.
-    pub place: LandingPlace,
+    /// What lands there.
+    pub site: Site,
     /// What its runways are made of.
     pub surface: Surface,
     /// Fuel is sold there.
     pub serviced: bool,
-    /// Only those its owner lets may land there.
-    pub private: bool,
+    /// Who may use it.
+    pub usage: Usage,
     /// It has an instrument approach.
     pub instrument: bool,
 }
@@ -75,7 +60,7 @@ impl AirportMark {
     /// What the database's page on `airport` tells a chart.
     #[must_use]
     pub fn of(airport: &Airport, instrument: bool) -> Self {
-        let surfaces = airport.runways.iter().map(|r| Surface::named(&r.surface));
+        let surfaces = airport.runways.iter().map(|r| Surface::of(r.surface));
         let surface = surfaces.reduce(|best, next| match (best, next) {
             (Surface::Hard, _) | (_, Surface::Hard) => Surface::Hard,
             (Surface::Soft, _) | (_, Surface::Soft) => Surface::Soft,
@@ -83,10 +68,10 @@ impl AirportMark {
         });
         Self {
             point: airport.point.clone(),
-            place: LandingPlace::Runways,
+            site: airport.site,
             surface: surface.unwrap_or(Surface::Unknown),
-            serviced: airport.fuel,
-            private: false,
+            serviced: airport.fuel == Some(true),
+            usage: airport.usage,
             instrument,
         }
     }

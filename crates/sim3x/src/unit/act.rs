@@ -1,5 +1,6 @@
 //! What pressing something on the screen does.
 
+mod entry;
 mod hazards;
 mod radio;
 
@@ -7,12 +8,12 @@ use sim_glass::Rect;
 
 use sim3x_avionics::Command;
 use sim3x_avionics::calendar::Date;
-use sim3x_avionics::command::TunerId;
 use sim3x_avionics::earth::LatLon;
-use sim3x_avionics::navdata::{NavPoint, PointKind, ProcedureKind};
-use sim3x_avionics::suite::radios::Band;
+use sim3x_avionics::navdata::{Airspace, NavPoint, PointKind, ProcedureKind};
+use sim3x_avionics::suite::fms::PlanEdit;
 use sim3x_avionics::suite::settings::DataField;
 
+pub(crate) use entry::{Entry, KeyCap, NumberFor, Pad, PlaceFor, PointFor, TextFor};
 pub(crate) use hazards::{HazardAct, HazardWindow, WeatherChoice};
 pub(crate) use radio::{Channel, RadioWindow};
 
@@ -94,8 +95,6 @@ pub(crate) enum Tool {
     SaveTrack(SavePart),
     /// A saved track.
     SavedTrack(usize),
-    /// The waypoint that has just been marked.
-    Marked,
 }
 
 /// Which part of the flown track is to be saved.
@@ -108,95 +107,6 @@ pub(crate) enum SavePart {
     Flight(usize),
     /// From one day through another.
     Dates([Date; 2]),
-}
-
-/// What a number typed on a keypad is for.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum NumberFor {
-    FuelRemaining,
-    FuelUsed,
-    ActualFuel,
-    Station(usize),
-    /// The fuel to plan the load with.
-    LoadedFuel,
-    ProximityRadius(usize),
-    TrackEvery,
-    VectorLength,
-    LimitAt(usize),
-    VnavAltitude,
-    VnavRate,
-    VnavBefore,
-    ArrivalAlarm,
-    WaypointDistance,
-    TransitionDistance,
-    TankInterval,
-    TankFuel,
-    FlowAdjustment,
-    DirectCourse,
-}
-
-/// What a waypoint found on a keypad is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PointFor {
-    /// Flying direct to it.
-    Direct,
-    /// Putting it before a point of the plan.
-    Insert(usize),
-    /// Looking at it.
-    Look,
-    /// Tuning a radio to one of its frequencies.
-    Tune(TunerId),
-    /// Putting a proximity circle around it.
-    Proximity,
-    /// Telling the satellite receiver that the aircraft is there.
-    Location,
-}
-
-/// What a text typed on a keypad is for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum TextFor {
-    FlightId,
-    /// The name of a frequency of the crew's own.
-    FrequencyName(usize),
-    PlanName(usize),
-    UserName(Box<str>),
-    TrackName(usize),
-    SearchName,
-    SearchCity,
-    Airway(usize),
-}
-
-/// What is being entered.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Entry {
-    Heading,
-    Altitude,
-    Baro,
-    Course,
-    /// The course held through the active waypoint.
-    Obs,
-    Minimums,
-    Code,
-    Frequency(TunerId),
-    /// A frequency of the crew's own.
-    OwnFrequency(usize, Band),
-    Number(NumberFor),
-    Point(PointFor),
-    Text(TextFor),
-}
-
-/// A key of a keypad.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum KeyCap {
-    Type(char),
-    Backspace,
-    /// Changes the sign.
-    Sign,
-    Enter,
-    /// Enters a frequency and puts it into use.
-    Transfer,
-    /// Enters a code and identifies.
-    EnterIdent,
 }
 
 /// What a map does.
@@ -220,6 +130,21 @@ pub(crate) enum MapAct {
     Declutter(u8),
     /// Looks at a place.
     Go(LatLon),
+}
+
+/// Changing a flight plan on the map.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum DraftAct {
+    /// Begins with the plan being worked on.
+    Begin,
+    /// Touches the map: selects a leg, or enters what is there. Dragging a leg moves it.
+    Touch,
+    /// Enters a waypoint.
+    Insert(Box<NavPoint>),
+    /// Makes the changes in the plan.
+    Save,
+    /// Forgets them.
+    Cancel,
 }
 
 /// A tab of a page, a window or a list, by its place.
@@ -280,15 +205,51 @@ pub(crate) struct Told {
     pub(crate) points: Vec<NavPoint>,
 }
 
-/// A keypad and what has been typed on it.
+/// A window about a flight plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PlanWindow {
+    /// What can be done with a point of the plan being worked on.
+    Point(usize),
+    /// What can be done with a plan in memory.
+    Options(usize),
+    /// A plan in memory, to be changed.
+    Stored(usize),
+    /// What can be done with the approach in the active plan.
+    Approach,
+}
+
+/// A window about the memory card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CardWindow {
+    /// A flight plan to import, and how that went.
+    Plans,
+    /// A file of user waypoints to import, and how that went.
+    Points,
+    /// How writing a file went.
+    Written,
+}
+
+/// Waypoints to choose from, and what the chosen one is for.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Pad {
-    pub(crate) entry: Entry,
-    pub(crate) typed: String,
-    /// The character the next one replaces, counted from the first.
-    pub(crate) cursor: usize,
-    /// What is shown is the present value: the first key replaces it.
-    pub(crate) fresh: bool,
+pub(crate) struct Found {
+    pub(crate) title: &'static str,
+    pub(crate) what: PointFor,
+    pub(crate) points: Vec<NavPoint>,
+}
+
+/// A window about a waypoint, or something else the database knows.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum PointWindow {
+    /// Several waypoints that what was typed may mean.
+    Found(Box<Found>),
+    /// What is known of an airspace.
+    Airspace(Box<Airspace>),
+    /// What is known of a frequency beyond its service: a title and lines beneath it.
+    Frequency(String, Vec<String>),
+    /// A stored waypoint, to be changed, by its name.
+    User(String),
+    /// The symbols it can have.
+    Symbols(String),
 }
 
 /// Something over the page.
@@ -303,7 +264,6 @@ pub(crate) enum Popup {
     ModeController,
     Timer,
     Audio,
-    FindFrequency(TunerId),
     Radio(RadioWindow),
     Messages,
     BarField(usize),
@@ -313,7 +273,9 @@ pub(crate) enum Popup {
     Tool(Tool),
     Direct,
     Vnav,
-    PlanPoint(usize),
+    Plan(PlanWindow),
+    Card(CardWindow),
+    Point(PointWindow),
     /// The procedures of a kind at an airport.
     Procedures {
         airport: String,
@@ -357,6 +319,8 @@ pub(crate) enum Act {
     Send(Command),
     /// Asks, and closes the window.
     SendClose(Command),
+    /// Changes the flight plan being worked on.
+    Edit(PlanEdit),
     /// Several of these, in order.
     All(Vec<Act>),
     /// Splits the screen or joins it.
@@ -371,18 +335,22 @@ pub(crate) enum Act {
     Enter(Entry),
     /// Closes the window on top.
     Close,
-    /// Closes every window.
+    /// Closes every window, down to a stored flight plan being worked on.
     CloseAll,
     /// Presses a key of the keypad.
     Key(KeyCap),
     /// Works the map.
     Map(MapAct),
+    /// Changes a flight plan on the map.
+    Draft(DraftAct),
     /// A list: dragging scrolls it, as far as this many pixels.
     Scroll(ListId, u32),
     /// A slider: it goes to where the finger is.
     Slide(Slider),
     /// Turns to a tab.
     Tab(Tabs, usize),
+    /// Opens the direct-to window on what the pilot is looking at.
+    DirectTo,
     /// Takes a waypoint for what it was looked up for.
     Take(PointFor, Box<NavPoint>),
     /// Looks for a waypoint on the map.
@@ -410,6 +378,8 @@ pub(crate) enum Act {
 pub(crate) enum Dragging {
     /// The map.
     Map,
+    /// The leg of the plan being changed that ends at the index.
+    Leg(usize),
     /// A list, and how far it scrolls.
     List(ListId, u32),
     /// A slider, and where it stands.

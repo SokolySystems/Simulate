@@ -107,7 +107,9 @@ fn a_narrow_channel_is_typed_and_a_knob_dials_the_wide_ones() {
 fn squelch_and_monitor_are_switched_beside_the_keys() {
     let mut crew = Crew::aboard();
     crew.tap(&Act::Enter(Entry::Frequency(COM)));
-    let marks = |crew: &Crew| [crew.marked("SQ"), crew.marked("M")];
+    // The unit of the track is an M as well.
+    let track = crew.marked("M");
+    let marks = |crew: &Crew| [crew.marked("SQ"), crew.marked("M") - track];
     assert_eq!(marks(&crew), [0, 0]);
     crew.tap(&send(RadioCommand::Squelch(COM, true)));
     crew.tap(&send(RadioCommand::Monitor(COM, true)));
@@ -189,7 +191,7 @@ fn both_knobs_tune_when_the_screen_is_not_split() {
 fn a_frequency_is_found_at_an_airport() {
     let mut crew = Crew::aboard();
     crew.tap(&Act::Enter(Entry::Frequency(COM)));
-    crew.tap(&Act::Open(Popup::FindFrequency(COM)));
+    crew.tap(&Act::Open(Popup::Radio(RadioWindow::Find(COM))));
     crew.tap(&Act::Tab(Tabs::Find, 1));
     crew.tap(&Act::Open(Popup::Radio(RadioWindow::Airport(
         COM,
@@ -205,7 +207,7 @@ fn a_frequency_is_found_at_an_airport() {
     // Its use makes it one of the recent ones.
     crew.tap(&send(RadioCommand::Swap(COM)));
     crew.tap(&Act::Enter(Entry::Frequency(COM)));
-    crew.tap(&Act::Open(Popup::FindFrequency(COM)));
+    crew.tap(&Act::Open(Popup::Radio(RadioWindow::Find(COM))));
     crew.tap(&Act::Tab(Tabs::Find, 0));
     let tune = send(RadioCommand::Standby(COM, found));
     assert!(crew.offers(|act| matches!(act, Act::All(all) if all[0] == tune)));
@@ -214,7 +216,7 @@ fn a_frequency_is_found_at_an_airport() {
 #[test]
 fn an_airport_is_typed_to_find_its_frequencies() {
     let mut crew = Crew::aboard();
-    crew.open(Popup::FindFrequency(COM));
+    crew.open(Popup::Radio(RadioWindow::Find(COM)));
     crew.tap(&Act::Tab(Tabs::Find, 2));
     crew.tap(&Act::Enter(Entry::Point(PointFor::Tune(COM))));
     crew.enter("KTST");
@@ -225,7 +227,7 @@ fn an_airport_is_typed_to_find_its_frequencies() {
 #[test]
 fn the_crew_keeps_frequencies_of_its_own() {
     let mut crew = Crew::aboard();
-    crew.open(Popup::FindFrequency(COM));
+    crew.open(Popup::Radio(RadioWindow::Find(COM)));
     crew.tap(&Act::Tab(Tabs::Find, 3));
     crew.tap(&Act::Open(Popup::Radio(RadioWindow::Own(COM))));
     let own = |command| send(RadioCommand::User(command));
@@ -265,10 +267,10 @@ fn each_band_has_frequencies_of_its_own() {
         let wanted = tune(id);
         crew.offers(|act| matches!(act, Act::All(all) if all[0] == wanted))
     };
-    crew.open(Popup::FindFrequency(COM));
+    crew.open(Popup::Radio(RadioWindow::Find(COM)));
     crew.tap(&Act::Tab(Tabs::Find, 3));
     assert!(!offers(&crew, COM));
-    crew.open(Popup::FindFrequency(NAV));
+    crew.open(Popup::Radio(RadioWindow::Find(NAV)));
     assert!(offers(&crew, NAV));
 }
 

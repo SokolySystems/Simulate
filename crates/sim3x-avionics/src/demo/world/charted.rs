@@ -3,8 +3,8 @@
 use super::super::FIELD;
 use super::point;
 use crate::navdata::{
-    AirportMark, AirwayLeg, AirwayLevel, LandingPlace, NavPoint, NavaidKind, NavaidMark, PointKind,
-    Surface,
+    AirportMark, AirwayLeg, AirwayLevel, NavPoint, NavaidKind, NavaidMark, PointKind, Site,
+    Surface, Usage,
 };
 use alloc::borrow::ToOwned;
 use alloc::vec::Vec;
@@ -14,20 +14,10 @@ const PRIVATE: [&str; 2] = ["KFOR", "KHAL"];
 
 /// Places only a chart shows an aeroplane: identifier, name, what lands there, bearing and
 /// distance from the airport.
-const OTHERS: [(&str, &str, LandingPlace, [f64; 2]); 3] = [
-    (
-        "XH1",
-        "COUNTY HOSPITAL",
-        LandingPlace::Heliport,
-        [265.0, 13.0],
-    ),
-    (
-        "XS1",
-        "MILL LAKE",
-        LandingPlace::SeaplaneBase,
-        [300.0, 17.0],
-    ),
-    ("XU1", "OLD STRIP", LandingPlace::Runways, [240.0, 15.0]),
+const OTHERS: [(&str, &str, Site, [f64; 2]); 3] = [
+    ("XH1", "COUNTY HOSPITAL", Site::Heliport, [265.0, 13.0]),
+    ("XS1", "MILL LAKE", Site::Water, [300.0, 17.0]),
+    ("XU1", "OLD STRIP", Site::Land, [240.0, 15.0]),
 ];
 
 /// Stations that send no radial.
@@ -67,12 +57,12 @@ fn placed(ident: &str, name: &str, kind: PointKind, [course, nm]: [f64; 2]) -> N
 pub(super) fn others() -> impl Iterator<Item = AirportMark> {
     OTHERS
         .into_iter()
-        .map(|(ident, name, place, at)| AirportMark {
+        .map(|(ident, name, site, at)| AirportMark {
             point: placed(ident, name, PointKind::Airport, at),
-            place,
+            site,
             surface: Surface::Unknown,
             serviced: false,
-            private: false,
+            usage: Usage::Public,
             instrument: false,
         })
 }

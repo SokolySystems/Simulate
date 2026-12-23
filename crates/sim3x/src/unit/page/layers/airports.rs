@@ -46,7 +46,7 @@ fn pavement(c: &mut Canvas<'_>, runway: &Runway, map: &MapProjection) {
     let ends = runway.ends.each_ref();
     let [from, to] = ends.map(|end| map.project(end.threshold.lat_deg, end.threshold.lon_deg));
     let width = (runway.width_ft / feet_per_px).clamp(3.0, 40.0) as f32;
-    let surface = if Surface::named(&runway.surface) == Surface::Soft {
+    let surface = if Surface::of(runway.surface) == Surface::Soft {
         Rgba8::rgb(106, 142, 84)
     } else {
         Rgba8::rgb(196, 200, 204)

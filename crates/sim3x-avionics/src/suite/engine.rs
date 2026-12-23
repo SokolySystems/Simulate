@@ -34,6 +34,20 @@ pub struct EngineLog {
     pub total_h: f64,
 }
 
+impl EngineLog {
+    /// Its values are such as a monitor writes: what kept it may have damaged it.
+    pub(super) fn is_sound(&self) -> bool {
+        let kept = [
+            self.fuel_remaining_gal.unwrap_or_default(),
+            self.fuel_used_gal,
+            self.flow_factor,
+            self.tach_h,
+            self.total_h,
+        ];
+        kept.iter().all(|value| value.is_finite() && *value >= 0.0)
+    }
+}
+
 /// The engine monitor.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EngineMonitor {

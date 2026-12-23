@@ -1,19 +1,23 @@
 //! Airports, their runways and their frequencies, as the embedded database has them.
 
-use std::collections::BTreeSet;
-
+use flightbag_core::airport::{AirportLightingPolicy, LightingSchedule};
 use flightbag_core::{
     AirportDatabase, AirportRecord, CommFrequencyRecord, CommFrequencyRole, CommIndex,
     FrequencyRole, RunwayEndRecord, RunwayRecord, RunwaySurfaceKind, VgsiSystem,
 };
 use sim3x_avionics::earth::{FEET_PER_METRE, LatLon, METRES_PER_NM};
-use sim3x_avionics::navdata::{Airport, AirportFrequency, NavPoint, PointKind, Runway, RunwayEnd};
+use sim3x_avionics::navdata::{
+    Airport, AirportFrequency, NavPoint, PointKind, Runway, RunwayEnd, RunwayLights, RunwaySurface,
+    Site, Usage, UserSymbol,
+};
 
 use crate::places::Place;
 
 /// An airport of another database is the embedded one of that code when it is no farther
 /// away than this, nautical miles. Elsewhere the code means another airport.
 const SAME_AIRPORT_NM: f64 = 5.0;
+/// The hours of a service that never closes, as the waypoint pack writes them.
+const CONTINUOUS: &str = "24";
 
 /// The embedded airport that answers to `code`.
 pub(crate) fn by_code<'a>(airports: &'a AirportDatabase, code: &str) -> Option<&'a AirportRecord> {
@@ -39,18 +43,18 @@ pub(crate) fn places(airports: &AirportDatabase) -> impl Iterator<Item = Place> 
 }
 
 /// Everything the database has on an airport.
-pub(crate) fn airport(
-    record: &AirportRecord,
-    comms: Option<&CommIndex>,
-    fuelled: &BTreeSet<String>,
-) -> Airport {
-    let mut runways: Vec<Runway> = record.runways.iter().map(runway).collect();
+pub(crate) fn airport(record: &AirportRecord, comms: Option<&CommIndex>) -> Airport {
+    let policy = &record.lighting;
+    let runways = record.runways.iter();
+    let mut runways: Vec<Runway> = runways.map(|record| runway(record, policy)).collect();
     runways.sort_by(|a, b| b.length_ft.total_cmp(&a.length_ft));
     let point = point(record);
     let published = comms.map_or_else(Vec::new, |comms| frequencies(comms, &point.ident));
     Airport {
         city: record.municipality.to_string(),
-        fuel: fuelled.contains(&point.ident),
+        usage: Usage::Unknown,
+        site: Site::Land,
+        fuel: None,
         runways,
         frequencies: if published.is_empty() {
             embedded_frequencies(record)
@@ -58,6 +62,20 @@ pub(crate) fn airport(
             published
         },
         point,
+    }
+}
+
+/// An airport of which only the waypoint pack knows.
+pub(crate) fn unsurveyed(place: &Place, comms: Option<&CommIndex>) -> Airport {
+    let ident = &place.point.ident;
+    Airport {
+        point: place.point.clone(),
+        city: place.city.clone(),
+        usage: Usage::Unknown,
+        site: Site::Land,
+        fuel: None,
+        runways: Vec::new(),
+        frequencies: comms.map_or_else(Vec::new, |comms| frequencies(comms, ident)),
     }
 }
 
@@ -70,32 +88,74 @@ pub(crate) fn frequencies(comms: &CommIndex, ident: &str) -> Vec<AirportFrequenc
         .collect();
     records.sort_by_key(|record| record.role.sort_rank());
     distinct(records.into_iter().map(|record| AirportFrequency {
-        service: record.role.code().to_owned(),
+        service: service(record.role).to_owned(),
         khz: record.freq_khz,
         receive_only: matches!(
             record.role,
             CommFrequencyRole::Atis | CommFrequencyRole::Awos
         ),
+        part_time: !record.hours.is_empty() && record.hours != CONTINUOUS,
+        notes: notes(record),
     }))
+}
+
+/// What a service is called on the frequency list of an airport.
+const fn service(role: CommFrequencyRole) -> &'static str {
+    match role {
+        CommFrequencyRole::Atis => "ATIS",
+        CommFrequencyRole::Awos => "AWOS",
+        CommFrequencyRole::Clearance => "Clearance",
+        CommFrequencyRole::Ground => "Ground",
+        CommFrequencyRole::Tower => "Tower",
+        CommFrequencyRole::Ctaf => "CTAF",
+        CommFrequencyRole::Unicom => "Unicom",
+        CommFrequencyRole::Multicom => "Multicom",
+        CommFrequencyRole::Approach => "Approach",
+        CommFrequencyRole::Departure => "Departure",
+        CommFrequencyRole::Center => "Center",
+        CommFrequencyRole::Fss => "FSS",
+        CommFrequencyRole::Emergency => "Emergency",
+        CommFrequencyRole::Other => "Other",
+    }
+}
+
+/// What a frequency's record says beyond its service.
+fn notes(record: &CommFrequencyRecord) -> Vec<String> {
+    let hours = if record.hours == CONTINUOUS {
+        "Continuous"
+    } else {
+        record.hours.as_str()
+    };
+    let told = [
+        ("Call Sign", record.callsign.as_str()),
+        ("Sector", record.sector.as_str()),
+        ("Hours", hours),
+        ("Remarks", record.remark.as_str()),
+    ];
+    let known = told.into_iter().filter(|(_, words)| !words.is_empty());
+    known
+        .map(|(what, words)| format!("{what}: {words}"))
+        .collect()
 }
 
 fn embedded_frequencies(record: &AirportRecord) -> Vec<AirportFrequency> {
     distinct(record.frequencies.iter().map(|frequency| {
-        // The words the waypoint pack uses, so a service reads the same from either.
-        let (service, receive_only) = match frequency.role {
-            FrequencyRole::Ctaf => ("CTAF", false),
-            FrequencyRole::Unicom => ("UNICOM", false),
-            FrequencyRole::Atis => ("ATIS", true),
-            FrequencyRole::Awos => ("AWOS", true),
-            FrequencyRole::Ground => ("GND", false),
-            FrequencyRole::Tower => ("TWR", false),
-            FrequencyRole::Approach => ("APCH", false),
-            FrequencyRole::Departure => ("DEP", false),
+        let role = match frequency.role {
+            FrequencyRole::Ctaf => CommFrequencyRole::Ctaf,
+            FrequencyRole::Unicom => CommFrequencyRole::Unicom,
+            FrequencyRole::Atis => CommFrequencyRole::Atis,
+            FrequencyRole::Awos => CommFrequencyRole::Awos,
+            FrequencyRole::Ground => CommFrequencyRole::Ground,
+            FrequencyRole::Tower => CommFrequencyRole::Tower,
+            FrequencyRole::Approach => CommFrequencyRole::Approach,
+            FrequencyRole::Departure => CommFrequencyRole::Departure,
         };
         AirportFrequency {
-            service: service.to_owned(),
+            service: service(role).to_owned(),
             khz: frequency.khz,
-            receive_only,
+            receive_only: matches!(role, CommFrequencyRole::Atis | CommFrequencyRole::Awos),
+            part_time: false,
+            notes: Vec::new(),
         }
     }))
 }
@@ -129,6 +189,7 @@ fn point(record: &AirportRecord) -> NavPoint {
         khz: None,
         longest_runway_ft: (!record.runways.is_empty()).then(|| feet(record.longest_runway_m)),
         towered: record.towered,
+        symbol: UserSymbol::Waypoint,
     }
 }
 
@@ -141,12 +202,12 @@ fn region(record: &AirportRecord) -> String {
     }
 }
 
-fn runway(record: &RunwayRecord) -> Runway {
+fn runway(record: &RunwayRecord, policy: &AirportLightingPolicy) -> Runway {
     Runway {
         length_ft: feet(record.length_m),
         width_ft: feet(record.width_m),
-        surface: surface(record.surface).to_owned(),
-        lighted: record.is_lighted(),
+        surface: surface(record.surface),
+        lights: lights(record, policy),
         ends: [end(&record.ends[0]), end(&record.ends[1])],
     }
 }
@@ -166,16 +227,31 @@ fn end(record: &RunwayEndRecord) -> RunwayEnd {
     }
 }
 
-const fn surface(kind: RunwaySurfaceKind) -> &'static str {
+const fn lights(record: &RunwayRecord, policy: &AirportLightingPolicy) -> RunwayLights {
+    if !record.is_lighted() {
+        return RunwayLights::None;
+    }
+    if let Some(khz) = policy.pcl_freq_khz {
+        return RunwayLights::Piloted(khz);
+    }
+    match policy.schedule {
+        LightingSchedule::Continuous | LightingSchedule::DuskToDawn => RunwayLights::FullTime,
+        LightingSchedule::SeeRemarks => RunwayLights::PartTime,
+        LightingSchedule::Unknown | LightingSchedule::None => RunwayLights::Unknown,
+    }
+}
+
+const fn surface(kind: RunwaySurfaceKind) -> RunwaySurface {
     match kind {
-        RunwaySurfaceKind::Asphalt => "Asphalt",
-        RunwaySurfaceKind::Concrete => "Concrete",
-        RunwaySurfaceKind::Paved => "Paved",
-        RunwaySurfaceKind::Turf => "Turf",
-        RunwaySurfaceKind::Gravel => "Gravel",
-        RunwaySurfaceKind::Dirt => "Dirt",
-        RunwaySurfaceKind::Water => "Water",
-        RunwaySurfaceKind::Unknown => "Unknown",
-        RunwaySurfaceKind::PavedTurf => "Paved and turf",
+        RunwaySurfaceKind::Asphalt | RunwaySurfaceKind::Concrete | RunwaySurfaceKind::Paved => {
+            RunwaySurface::Hard
+        }
+        RunwaySurfaceKind::Turf => RunwaySurface::Turf,
+        RunwaySurfaceKind::Gravel => RunwaySurface::Gravel,
+        RunwaySurfaceKind::Dirt => RunwaySurface::Dirt,
+        RunwaySurfaceKind::Water => RunwaySurface::Water,
+        // Paved in part: a pilot who wants pavement alone is not to be sent there.
+        RunwaySurfaceKind::PavedTurf => RunwaySurface::Soft,
+        RunwaySurfaceKind::Unknown => RunwaySurface::Unknown,
     }
 }

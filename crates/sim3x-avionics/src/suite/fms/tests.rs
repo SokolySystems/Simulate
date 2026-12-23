@@ -1,23 +1,33 @@
-use super::{LegKind, PlanCommand, PointOrigin};
+use super::{LegKind, PlanCommand, PlanEdit, PointOrigin};
 use crate::command::Command;
 use crate::demo::{Flier, point};
-use crate::navdata::{FixRole, PointKind, ProcedureKind};
+use crate::navdata::PointKind;
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+mod card;
+mod memory;
+mod procedures;
+
 fn insert(flier: &mut Flier, ident: &str, course: f64, nm: f64) {
     let point = point(ident, PointKind::Fix, course, nm);
-    flier.send(Command::Plan(PlanCommand::Insert(
+    flier.send(Command::Plan(PlanCommand::Edit(PlanEdit::Insert(
         usize::MAX,
         Box::new(point),
-    )));
+    ))));
 }
 
 fn idents(flier: &Flier) -> Vec<String> {
     let points = flier.suite.fms.plan.points.iter();
     points.map(|p| p.point.ident.clone()).collect()
+}
+
+fn insert_airport(flier: &mut Flier) {
+    let point = point("KTST", PointKind::Airport, 0.0, 0.0);
+    let insert = PlanEdit::Insert(usize::MAX, Box::new(point));
+    flier.send(Command::Plan(PlanCommand::Edit(insert)));
 }
 
 /// A plan along the parallel of the airport, flown toward the east.
@@ -43,13 +53,13 @@ fn a_leg_gives_way_to_the_next() {
 #[test]
 fn the_active_leg_survives_an_edit() {
     let mut flier = eastbound();
-    flier.send(Command::Plan(PlanCommand::Insert(
+    flier.send(Command::Plan(PlanCommand::Edit(PlanEdit::Insert(
         0,
         Box::new(point("FIRST", PointKind::Fix, 270.0, 50.0)),
-    )));
+    ))));
     assert_eq!(idents(&flier), ["FIRST", "ALPHA", "BRAVO", "CHARL"]);
     assert_eq!(flier.suite.fms.active_index(), Some(2));
-    flier.send(Command::Plan(PlanCommand::Remove(1)));
+    flier.send(Command::Plan(PlanCommand::Edit(PlanEdit::Remove(1))));
     assert_eq!(flier.suite.fms.active_index(), Some(1));
 }
 
@@ -82,11 +92,11 @@ fn direct_to_on_a_course_starts_on_that_course() {
 fn an_airway_brings_its_points() {
     let mut flier = eastbound();
     let airway = |exit: &str| {
-        Command::Plan(PlanCommand::InsertAirway {
+        Command::Plan(PlanCommand::Edit(PlanEdit::InsertAirway {
             index: 2,
             route: "V1".to_owned(),
             exit: exit.to_owned(),
-        })
+        }))
     };
     flier.send(airway("NOWHERE"));
     assert_eq!(
@@ -100,32 +110,6 @@ fn an_airway_brings_its_points() {
 }
 
 #[test]
-fn an_approach_is_loaded_replaced_and_removed() {
-    let mut flier = eastbound();
-    let load = |key: &str, transition: Option<&str>| {
-        Command::Plan(PlanCommand::Load {
-            airport: "KTST".to_owned(),
-            key: key.to_owned(),
-            transition: transition.map(str::to_owned),
-            activate: false,
-        })
-    };
-    flier.send(load("I09", Some("ALPHA")));
-    assert_eq!(flier.suite.fms.plan.points.len(), 8);
-    assert!(flier.suite.fms.final_path.is_some());
-    flier.send(load("R09", None));
-    assert_eq!(flier.suite.fms.plan.points.len(), 7);
-    let title = flier.suite.fms.approach().map(|loaded| loaded.key.clone());
-    assert_eq!(title.as_deref(), Some("R09"));
-    flier.send(Command::Plan(PlanCommand::VectorsToFinal));
-    let to = flier.suite.fms.leg.clone().unwrap().to;
-    assert_eq!(to.role, FixRole::Final);
-    let remove = PlanCommand::RemoveProcedure(ProcedureKind::Approach);
-    flier.send(Command::Plan(remove));
-    assert_eq!(idents(&flier), ["ALPHA", "BRAVO", "CHARL"]);
-}
-
-#[test]
 fn a_held_course_stops_the_sequence() {
     let mut flier = eastbound();
     flier.send(Command::Plan(PlanCommand::Obs(Some(101.0))));
@@ -136,19 +120,6 @@ fn a_held_course_stops_the_sequence() {
     flier.send(Command::Plan(PlanCommand::Obs(None)));
     flier.fly(1.0);
     assert_eq!(flier.suite.fms.active_index(), Some(2));
-}
-
-#[test]
-fn plans_are_stored_and_recalled() {
-    let mut flier = eastbound();
-    flier.send(Command::Plan(PlanCommand::Store(Some("HOME".to_owned()))));
-    flier.send(Command::Plan(PlanCommand::Clear));
-    assert!(flier.suite.fms.leg.is_none());
-    flier.send(Command::Plan(PlanCommand::Recall(0)));
-    assert_eq!(idents(&flier), ["ALPHA", "BRAVO", "CHARL"]);
-    assert_eq!(flier.suite.fms.stored[0].title(), "HOME");
-    flier.send(Command::Plan(PlanCommand::Invert));
-    assert_eq!(idents(&flier), ["CHARL", "BRAVO", "ALPHA"]);
 }
 
 #[test]

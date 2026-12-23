@@ -4,7 +4,7 @@ use super::*;
 use crate::command::{Setting, VnavCommand};
 use crate::navdata::{Database, Edition, NavDb, NavPoint};
 use crate::sensed::{Fault, FaultKind, Unit};
-use crate::suite::fms::FlightPlan;
+use crate::suite::fms::{FlightPlan, PlanEdit, StoredCommand};
 use crate::suite::logs::LogCommand;
 use crate::suite::logs::track::{TRACK_KEPT, TRACKS_SAVED, TrackCommand, TrackPart};
 use crate::suite::receiver::{GpsCommand, GpsState};
@@ -19,7 +19,7 @@ fn held(flier: &Flier, text: &str) -> bool {
 
 fn insert(flier: &mut Flier, points: &[NavPoint]) {
     for (index, point) in points.iter().enumerate() {
-        let insert = PlanCommand::Insert(index, Box::new(point.clone()));
+        let insert = PlanCommand::Edit(PlanEdit::Insert(index, Box::new(point.clone())));
         flier.ask(Command::Plan(insert)).unwrap();
     }
     flier
@@ -350,7 +350,8 @@ fn a_waypoint_the_database_no_longer_has_is_told() {
     let bravo = point("BRAVO", PointKind::Fix, 270.0, 20.0);
     let gone = point("GONE", PointKind::Vor, 270.0, 10.0);
     insert(&mut flier, core::slice::from_ref(&bravo));
-    flier.ask(Command::Plan(PlanCommand::Store(None))).unwrap();
+    let save = PlanCommand::Stored(StoredCommand::Save(None));
+    flier.ask(Command::Plan(save)).unwrap();
     flier.fly(6.0);
     assert!(!held(&flier, "Aviation waypoint"));
     let plan = FlightPlan {
@@ -384,9 +385,28 @@ fn a_waypoint_the_database_no_longer_has_is_told() {
 fn a_full_memory_is_told_in_its_own_words() {
     let mut flier = Flier::at(270.0, 40.0, 90.0);
     insert(&mut flier, &[point("BRAVO", PointKind::Fix, 270.0, 20.0)]);
-    let store = Command::Plan(PlanCommand::Store(None));
+    let store = Command::Plan(PlanCommand::Stored(StoredCommand::Save(None)));
     assert!((0..2_000).any(|_| flier.ask(store.clone()).is_err()));
     assert!(held(&flier, "Route Memory Full"));
+}
+
+#[test]
+fn a_name_that_is_taken_is_told() {
+    let save = |name: &str| PlanCommand::Stored(StoredCommand::Save(Some(name.to_owned())));
+    let name = |index: usize, name: &str| {
+        let edit = PlanEdit::Name(Some(name.to_owned()));
+        PlanCommand::Stored(StoredCommand::Edit(index, edit))
+    };
+    for taken in [save("HOME"), name(1, "HOME")] {
+        let mut flier = Flier::at(270.0, 40.0, 90.0);
+        for command in [save("HOME"), save("AWAY"), name(1, "AWAY")] {
+            flier.ask(Command::Plan(command)).unwrap();
+        }
+        assert!(!held(&flier, "Route Already Exists"));
+        flier.ask(Command::Plan(taken)).unwrap_err();
+        assert!(held(&flier, "Route Already Exists"));
+        assert_eq!(flier.suite.fms.stored.len(), 2);
+    }
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Rows of names, values and switches, and grids of buttons: what most windows are made
 //! of.
 
-use sim_glass::{Align, ButtonLook, ListLook, Rect, Rgba8, Theme, Ui, pt};
+use sim_glass::{Align, ButtonLook, ListLook, Point, Rect, Rgba8, Theme, Ui, pt};
 
 use sim3x_avionics::Suite;
 use sim3x_avionics::command::{Command, Setting};
@@ -36,6 +36,8 @@ pub(crate) enum Row {
     Steps(&'static str, String, Box<[Act; 2]>, Option<Act>),
     /// A name and a slider that stands at this part of its track.
     Slider(&'static str, Slider, f32),
+    /// A button across the row with a lamp that is green while something is on.
+    Lamp(String, bool, Act),
 }
 
 impl Row {
@@ -65,6 +67,11 @@ impl Row {
     /// A value typed on a keypad.
     pub(crate) fn typed(name: &str, value: String, entry: Entry) -> Self {
         Self::Value(name.to_owned(), value, Act::Enter(entry))
+    }
+
+    /// A button that asks `question` and does `act` when the answer is yes.
+    pub(crate) fn sure(name: &str, question: &str, act: Act) -> Self {
+        Self::Button(name.to_owned(), Act::Instead(Popup::asking(question, act)))
     }
 
     /// A switch.
@@ -147,6 +154,7 @@ fn draw_row(ui: &mut Ui<'_, '_, Act>, cell: Rect, row: &Row) {
             named(ui, name, Theme::WHITE);
             draw_slider(ui, value, *slider, *at);
         }
+        Row::Lamp(name, on, act) => ui.toggle(cell, name, *on, look, act.clone()),
     }
 }
 
@@ -330,8 +338,12 @@ pub(crate) fn tabs(
         ui.canvas.polygon(&shape, ground);
         let edge = if lit { Theme::CYAN } else { Theme::EDGE };
         ui.canvas.path(&shape, if lit { 2.5 } else { 1.5 }, edge);
-        ui.canvas
-            .text_within(cell.centre(), bold(11.5, letters), cell.w - 12.0, name);
+        if name.contains('\n') {
+            ui.lines(cell, name, bold(9.5, letters));
+        } else {
+            ui.canvas
+                .text_within(cell.centre(), bold(11.5, letters), cell.w - 12.0, name);
+        }
         ui.hit(cell, Act::Tab(set, index));
     }
     ui.canvas.line(
@@ -381,6 +393,37 @@ pub(crate) fn facing(ui: &mut Ui<'_, '_, Act>, cell: Rect, left: &str, right: &s
         Align::Right,
         &[(bold(12.5, Theme::WHITE), right)],
     );
+}
+
+/// A figure that ends at `right`, with its unit after it: one of two letters stands on
+/// its side, the first over the second.
+pub(crate) fn measured(
+    ui: &mut Ui<'_, '_, Act>,
+    right: Point,
+    style: sim_glass::Text,
+    (text, unit): (&str, &str),
+) {
+    let small = style.sized(style.size * 0.62);
+    let mut letters = unit.chars();
+    let (Some(first), Some(second), None) = (letters.next(), letters.next(), letters.next()) else {
+        let runs = [(style, text), (small, unit)];
+        ui.canvas.runs(right, Align::Right, &runs);
+        return;
+    };
+    let wide = ui.canvas.width(small, "M");
+    let middle = right.x - wide / 2.0;
+    let apart = style.size * 0.32;
+    for (letter, y) in [(first, right.y - apart), (second, right.y + apart)] {
+        let letter = if first == '°' {
+            letter
+        } else {
+            letter.to_ascii_lowercase()
+        };
+        let letter = letter.to_string();
+        ui.canvas.text(pt(middle, y), small, &letter);
+    }
+    ui.canvas
+        .text(pt(right.x - wide - 1.0, right.y), style.right(), text);
 }
 
 /// What a page or a list says when there is nothing to show.

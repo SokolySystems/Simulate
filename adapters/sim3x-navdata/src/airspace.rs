@@ -61,6 +61,7 @@ struct Volume {
     floor: Limit,
     ceiling: Limit,
     outline: Vec<LatLon>,
+    agency: Option<String>,
     bounds: Bounds,
 }
 
@@ -86,6 +87,7 @@ struct Shelf {
 struct Pieces {
     limits: Option<(AirspaceClass, Limit, Limit)>,
     rings: Vec<Vec<[f64; 2]>>,
+    agency: Option<String>,
 }
 
 impl Airspaces {
@@ -154,6 +156,7 @@ impl Airspaces {
                     floor_ft: volume.floor.msl_ft(ground),
                     ceiling_ft: volume.ceiling.msl_ft(ground),
                     outline: volume.outline.clone(),
+                    agency: volume.agency.clone(),
                 }
             })
             .collect()
@@ -234,6 +237,10 @@ fn collect(shelves: &mut BTreeMap<Shelf, Pieces>, feature: &DecodedAirspaceFeatu
         ceiling: said.then(|| (ceiling.value_ft, ceiling.datum.tag())),
     };
     let pieces = shelves.entry(shelf).or_default();
+    let agency = volume.controlling_agency.as_ref();
+    if let Some(agency) = agency.filter(|agency| !agency.trim().is_empty()) {
+        pieces.agency = Some(agency.trim().to_owned());
+    }
     pieces.limits = Some((class, limit(volume.lower), limit(ceiling)));
     let rings = volume
         .polygons
@@ -263,6 +270,7 @@ fn volumes(shelf: &Shelf, pieces: Pieces, top: Option<Limit>) -> Vec<Volume> {
                 floor,
                 ceiling: top.unwrap_or(ceiling),
                 bounds: Bounds::of(&outline)?,
+                agency: pieces.agency.clone(),
                 outline,
             })
         })

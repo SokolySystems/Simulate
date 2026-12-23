@@ -58,6 +58,8 @@ impl PressureUnit {
     }
 }
 
+use crate::navdata::AirportCriteria;
+
 /// Units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Units {
@@ -306,6 +308,17 @@ pub struct Settings {
     pub info_fields: InfoFields,
     /// The track log and the track vector.
     pub track: TrackSetup,
+    /// The nearest airports.
+    pub nearest: NearestSetup,
+}
+
+/// Which airports are offered as the nearest, and how they are named.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct NearestSetup {
+    /// Which are offered.
+    pub criteria: AirportCriteria,
+    /// Beneath an identifier stands the city, not the airport's name.
+    pub city_names: bool,
 }
 
 /// The fields of the information page.

@@ -111,7 +111,10 @@ pub(super) fn over(
             layers::flown::proximity(c, view, map);
             layers::flown::tracks(c, suite, map);
             layers::rings(c, suite, map);
-            layers::plan(c, view, map);
+            // A plan that is being changed is drawn as it will be.
+            if view.state.draft.is_none() {
+                layers::plan(c, view, map);
+            }
             traffic::on_map(c, view, map);
             layers::ownship(c, suite, map);
         });

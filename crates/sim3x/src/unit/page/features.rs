@@ -9,6 +9,7 @@ use sim3x_avionics::navdata::NavPoint;
 
 use super::super::View;
 use super::super::act::{Act, MapAct, PointFor, Popup};
+use super::super::pad::place::unnamed;
 use super::super::popup::mark_here;
 use super::super::position::written;
 use super::super::style::{bold, compass, distance, plain};
@@ -38,9 +39,7 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, map: &MapProjectio
         return;
     };
     let features = found::found(view, map, at);
-    let count = i32::try_from(features.len()).unwrap_or(1).max(1);
-    let chosen = usize::try_from(look.feature.rem_euclid(count)).unwrap_or(0);
-    let feature = features.get(chosen);
+    let feature = features.get(chosen(view, features.len()));
     // The pointer stands on what it found.
     let on = feature.and_then(Feature::at).unwrap_or(at);
     let place = |at: LatLon| map.project(at.lat_deg, at.lon_deg);
@@ -72,14 +71,34 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, map: &MapProjectio
     }
 }
 
-/// The waypoint at the pointer, if there is one.
-pub(super) fn waypoint_at(view: &View<'_>, map: &MapProjection, at: LatLon) -> Option<NavPoint> {
-    found::found(view, map, at)
-        .iter()
-        .find_map(|feature| match feature {
-            Feature::Point(point) => Some((*point).clone()),
-            _ => None,
-        })
+/// The waypoints at a place on the map, the nearest first.
+pub(crate) fn waypoints_at(view: &View<'_>, map: &MapProjection, at: LatLon) -> Vec<NavPoint> {
+    let there = found::found(view, map, at).into_iter();
+    let points = there.filter_map(|feature| match feature {
+        Feature::Point(point) => Some(point.clone()),
+        _ => None,
+    });
+    points.collect()
+}
+
+/// The waypoint the pointer is on: of several things there the one being looked at first,
+/// and of a bare place a waypoint made there.
+pub(crate) fn pointed(view: &View<'_>, map: &MapProjection) -> Option<NavPoint> {
+    let at = view.state.map.cursor?;
+    let mut there = found::found(view, map, at);
+    let first = chosen(view, there.len()).min(there.len());
+    there.rotate_left(first);
+    let point = there.into_iter().find_map(|feature| match feature {
+        Feature::Point(point) => Some(point.clone()),
+        _ => None,
+    });
+    Some(point.unwrap_or_else(|| unnamed(at, view.db)))
+}
+
+/// Which of `count` things at the pointer is looked at.
+fn chosen(view: &View<'_>, count: usize) -> usize {
+    let count = i32::try_from(count).unwrap_or(1).max(1);
+    usize::try_from(view.state.map.feature.rem_euclid(count)).unwrap_or(0)
 }
 
 /// Sets a feature off from what lies round it.

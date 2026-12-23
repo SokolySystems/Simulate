@@ -45,7 +45,7 @@ fn find(crew: &mut Crew, id: TunerId, index: usize) {
     ];
     radio(crew, own.map(RadioCommand::User));
     radio(crew, [RadioCommand::Swap(id), RadioCommand::Swap(id)]);
-    tab(crew, Popup::FindFrequency(id), Tabs::Find, index);
+    tab(crew, Popup::Radio(RadioWindow::Find(id)), Tabs::Find, index);
 }
 
 pub(super) const SHOTS: &[Shot] = &[

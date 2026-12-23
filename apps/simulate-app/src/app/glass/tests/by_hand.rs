@@ -63,9 +63,8 @@ fn fly_up_the_bay(flight: &mut Flight) {
         known.into_iter().next().map(PlanPoint::new)
     });
     let plan = FlightPlan {
-        name: None,
         points: points.collect(),
-        procedures: Vec::new(),
+        ..FlightPlan::default()
     };
     for command in [
         Command::Plan(PlanCommand::Replace(Box::new(plan))),

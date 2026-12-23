@@ -168,12 +168,29 @@ impl Places {
 
     /// Up to `limit` points of `kind`, nearest first.
     pub(crate) fn nearest(&self, kind: PointKind, near: LatLon, limit: usize) -> Vec<NavPoint> {
+        self.nearest_that(kind, near, limit, |place| !place.unlisted)
+    }
+
+    /// Up to `limit` airports of which at least the longest runway is known, nearest first.
+    pub(crate) fn nearest_measured(&self, near: LatLon, limit: usize) -> Vec<NavPoint> {
+        self.nearest_that(PointKind::Airport, near, limit, |place| {
+            !place.unlisted || place.point.longest_runway_ft.is_some()
+        })
+    }
+
+    fn nearest_that(
+        &self,
+        kind: PointKind,
+        near: LatLon,
+        limit: usize,
+        wanted: impl Fn(&Place) -> bool,
+    ) -> Vec<NavPoint> {
         let Some(grid) = self.by_kind.get(&kind) else {
             return Vec::new();
         };
         let place = |item| {
             let place = self.get(item)?;
-            (!place.unlisted).then_some(place.point.at)
+            wanted(place).then_some(place.point.at)
         };
         self.points(&grid.nearest(near, limit, place))
     }

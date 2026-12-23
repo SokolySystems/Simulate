@@ -13,13 +13,13 @@ use sim3x_avionics::suite::receiver::GpsCommand;
 use sim3x_avionics::suite::timers::TimerCommand;
 
 use super::super::View;
-use super::super::act::{Act, Choices, Entry, PointFor, Popup, Tabs, Tool};
+use super::super::act::{Act, Choices, Entry, PointFor, Popup, Tabs};
 use super::super::fields;
 use super::super::forms::{self, Row};
 use super::super::popup::mark_here;
 use super::super::position::written;
 use super::super::style::{bold, compass, distance};
-use super::super::symbols;
+use super::super::symbols::{self, Ground};
 
 /// The eight points of the compass, from north.
 const POINTS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
@@ -50,11 +50,8 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
 
 /// Asks whether to store the present position, then offers to name it.
 fn mark(view: &View<'_>, fix: GpsFix) -> Popup {
-    let store = Act::All(vec![
-        mark_here(view, fix.at),
-        Act::Open(Popup::Tool(Tool::Marked)),
-    ]);
-    Popup::asking("Store a waypoint at the present position?", store)
+    let question = "Store a waypoint at the present position?";
+    Popup::asking(question, mark_here(view, fix.at))
 }
 
 fn position(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
@@ -83,14 +80,14 @@ fn position(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
     ui.canvas.runs(right, Align::Right, &accuracy);
     if let Some(landmark) = &view.cache.landmark {
         let below = Rect::new(area.x + 10.0, box_at.bottom() + 4.0, area.w - 20.0, 56.0);
-        from_landmark(ui, suite, fix, landmark, below);
+        from_landmark(ui, view, fix, landmark, below);
     }
 }
 
 /// The present position as it lies from a landmark.
 fn from_landmark(
     ui: &mut Ui<'_, '_, Act>,
-    suite: &Suite,
+    view: &View<'_>,
     fix: GpsFix,
     landmark: &NavPoint,
     area: Rect,
@@ -107,11 +104,12 @@ fn from_landmark(
     ui.canvas
         .text_within(pt(area.x, area.y + 12.0), style, area.w, &title);
     let y = area.y + 38.0;
-    symbols::point(ui.canvas, pt(area.x + 14.0, y), 11.0, landmark);
+    let place = (pt(area.x + 14.0, y), 11.0);
+    symbols::known(ui.canvas, view.db, place, landmark, Ground::Coloured);
     let course = landmark.at.course_deg(fix.at);
     let toward = (wrap_360(course + 22.5) / 45.0) as usize;
     let far = distance(landmark.at.distance_nm(fix.at));
-    let bearing = compass(course - suite.flight.variation_deg);
+    let bearing = compass(course - view.suite.flight.variation_deg);
     let toward = POINTS.get(toward).copied().unwrap_or("N");
     ui.canvas.runs(
         pt(area.x + 42.0, y),

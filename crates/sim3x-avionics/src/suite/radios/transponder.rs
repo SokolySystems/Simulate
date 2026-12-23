@@ -101,6 +101,16 @@ const REPLY_S: f64 = 0.5;
 const FLIGHT_ID: usize = 8;
 
 impl Transponder {
+    /// It as power is applied again, in `mode`: what it sent before is over.
+    pub(in crate::suite) fn restarted(self, mode: TransponderMode) -> Self {
+        Self {
+            mode,
+            ident_s: 0.0,
+            reply_s: 0.0,
+            ..self
+        }
+    }
+
     pub(super) fn new(flight_id: &str) -> Self {
         Self {
             code: VFR_CODE,

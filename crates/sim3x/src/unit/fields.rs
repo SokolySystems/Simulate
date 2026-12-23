@@ -33,9 +33,32 @@ fn known(value: Option<f64>, unit: &'static str, write: impl Fn(f64) -> String) 
     }
 }
 
-/// A direction.
+/// A magnetic direction, marked so.
 fn direction(value: Option<f64>) -> Shown {
-    known(value, "", |deg| format!("{}°", compass(deg)))
+    known(value, "M", |deg| format!("{}°", compass(deg)))
+}
+
+/// A true direction turned to the north the pilot steers by.
+pub(crate) fn to_magnetic(suite: &Suite, true_deg: f64) -> f64 {
+    wrap_360(true_deg - suite.flight.variation_deg)
+}
+
+/// A true direction as the pilot reads it: `112°M`.
+pub(crate) fn magnetic(suite: &Suite, true_deg: f64) -> String {
+    format!("{}°M", compass(to_magnetic(suite, true_deg)))
+}
+
+/// A frequency as it is published, and its unit: beacons in kilohertz, navigation
+/// stations and radios in megahertz.
+pub(crate) fn frequency(khz: u32) -> (String, &'static str) {
+    let mhz = f64::from(khz) / 1_000.0;
+    if khz < 2_000 {
+        (khz.to_string(), "KHZ")
+    } else if khz < 118_000 {
+        (format!("{mhz:.2}"), "MHZ")
+    } else {
+        (format!("{mhz:.3}"), "MHZ")
+    }
 }
 
 fn whole(value: f64) -> String {
@@ -134,15 +157,17 @@ pub(crate) fn value(suite: &Suite, field: DataField) -> Shown {
     }
 }
 
-/// Distance and time to the last point of the plan.
+/// Distance and time to where the flight ends.
 pub(crate) fn to_destination(suite: &Suite) -> Option<(f64, Option<f64>)> {
     let ground_speed = suite.sensed.gps?.ground_speed_kt;
-    suite.fms.cumulative(ground_speed).last().copied()
+    let landing = suite.fms.landing()?;
+    suite.fms.cumulative(ground_speed).get(landing).copied()
 }
 
 fn plan(suite: &Suite, field: PlanField) -> Shown {
     let guidance = suite.fms.guidance;
     let from = |get: fn(&GpsGuidance) -> f64| guidance.as_ref().map(get);
+    let toward = |true_deg: Option<f64>| direction(true_deg.map(|deg| to_magnetic(suite, deg)));
     let destination = to_destination(suite);
     let arrival = |ete: Option<f64>| {
         let at = suite.sensed.utc_s.zip(ete).map(|(now, ete)| now + ete);
@@ -150,11 +175,11 @@ fn plan(suite: &Suite, field: PlanField) -> Shown {
     };
     let path = suite.vnav.path;
     match field {
-        PlanField::Bearing => direction(from(|g| g.bearing_deg)),
+        PlanField::Bearing => toward(from(|g| g.bearing_deg)),
         PlanField::Distance => known(from(|g| g.distance_nm), "NM", distance),
         PlanField::DistanceToDestination => known(destination.map(|(nm, _)| nm), "NM", distance),
-        PlanField::DesiredTrack => direction(from(|g| g.course_deg)),
-        PlanField::CourseToSteer => direction(guidance.map(|g| steer(&g))),
+        PlanField::DesiredTrack => toward(from(|g| g.course_deg)),
+        PlanField::CourseToSteer => toward(guidance.map(|g| steer(&g))),
         PlanField::ArrivalTime => arrival(guidance.and_then(|g| g.ete_s)),
         PlanField::ArrivalAtDestination => arrival(destination.and_then(|(_, s)| s)),
         PlanField::TimeEnroute => known(guidance.and_then(|g| g.ete_s), "", enroute),

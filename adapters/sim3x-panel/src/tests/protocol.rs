@@ -10,6 +10,7 @@ use sim3x_avionics::command::{
 use sim3x_avionics::navdata::{
     AltitudeLimit, ApproachGuidance, Database, FixRole, PointKind, ProcedureKind,
 };
+use sim3x_avionics::navdata::{UserSymbol, WantedSurface};
 use sim3x_avionics::sensed::units::{ComFault, NavFault, TransponderFault};
 use sim3x_avionics::sensed::{
     AdvisoryKind, AirmetKind, FaultKind, Intensity, NavGuidance, ReceiverState, Reported, SkyCover,
@@ -19,7 +20,8 @@ use sim3x_avionics::suite::afcs::{AfcsKey, Disconnect, Lateral, SpeedLimit, Vert
 use sim3x_avionics::suite::alerts::{AlertLevel, MinimumsStage, Sound};
 use sim3x_avionics::suite::engine::EngineCommand;
 use sim3x_avionics::suite::fms::{
-    CdiScale, FlightPhase, LegKind, PlanCommand, PlanSource, PointOrigin, Transition,
+    CardCommand, CardFile, CardJob, CardOutcome, CdiScale, FileFault, FlightPhase, LegKind,
+    PlanCommand, PlanEdit, PlanSource, PointOrigin, StoredCommand, Transition, UserCommand,
 };
 use sim3x_avionics::suite::hazards::{HazardKind, Nearness, Threat};
 use sim3x_avionics::suite::load::LoadCommand;
@@ -54,23 +56,7 @@ fn types_on_the_link() -> Registry {
         };
     }
     trace! {
-        AdvisoryKind, AfcsKey, AhrsInput, AirmetKind, Airways, AlertCommand, AlertLevel,
-        AltitudeLimit, AltitudeMode, ApproachGuidance, AudioSwitch, BacklightControl,
-        Band, BandKind, BearingSource, CautionElevation, CdiScale, CheckCommand,
-        ColourMode, ComFault, Command, CrewAction, DataField, Database, DetailLevel,
-        Disconnect, EngineCommand, FaultKind, FixRole, FlightField, FlightPhase,
-        FuelField, GMeterView, GpsCommand, GpsState, HazardKind, Inset, Intensity,
-        Isolation, KnobAction, Lateral, LegKind, LoadCommand, LocationFormat,
-        LogCommand, LookAhead, MapDatum, MapOrientation, MapType, MinimumsStage,
-        NavCommand, NavFault, NavGuidance, NavSource, Nearness, NextWaypointAlarm,
-        Notice, PlaceField, PlanCommand, PlanField, PlanSource, PointKind, PointOrigin,
-        PressureUnit, ProcedureKind, ProximityCommand, RadioCommand, Received,
-        ReceiverState, RecordMode, Reported, Reversion, Select, Sensitivity, Setting,
-        Shown, Side, SkyCover, Sound, SourceKind, SpeedLimit, StartupPage, StationKind, TextSize,
-        Threat, TimeFormat, TimerCommand, ToFrom, TrackColour, TrackCommand,
-        TrackInterval, TrackPart, TrackVector, TrafficService, Transition,
-        TransponderFault, TransponderMode, TunerId, Unit, UserFrequencyCommand,
-        Vertical, VerticalKind, VnavCommand, WindView,
+        AdvisoryKind, AfcsKey, AhrsInput, AirmetKind, Airways, AlertCommand, AlertLevel, AltitudeLimit, AltitudeMode, ApproachGuidance, AudioSwitch, BacklightControl, Band, BandKind, BearingSource, CardCommand, CardFile, CardJob, CardOutcome, CautionElevation, CdiScale, CheckCommand, ColourMode, ComFault, Command, CrewAction, DataField, Database, DetailLevel, Disconnect, EngineCommand, FaultKind, FileFault, FixRole, FlightField, FlightPhase, FuelField, GMeterView, GpsCommand, GpsState, HazardKind, Inset, Intensity, Isolation, KnobAction, Lateral, LegKind, LoadCommand, LocationFormat, LogCommand, LookAhead, MapDatum, MapOrientation, MapType, MinimumsStage, NavCommand, NavFault, NavGuidance, NavSource, Nearness, NextWaypointAlarm, Notice, PlaceField, PlanCommand, PlanEdit, PlanField, PlanSource, PointKind, PointOrigin, PressureUnit, ProcedureKind, ProximityCommand, RadioCommand, Received, ReceiverState, RecordMode, Reported, Reversion, Select, Sensitivity, Setting, Shown, Side, SkyCover, Sound, SourceKind, SpeedLimit, StartupPage, StationKind, StoredCommand, TextSize, Threat, TimeFormat, TimerCommand, ToFrom, TrackColour, TrackCommand, TrackInterval, TrackPart, TrackVector, TrafficService, Transition, TransponderFault, TransponderMode, TunerId, Unit, UserCommand, UserFrequencyCommand, UserSymbol, Vertical, VerticalKind, VnavCommand, WantedSurface, WindView,
     }
     // The altitude alerter and the autopilot keep these to themselves, and are in every
     // state.
@@ -100,5 +86,5 @@ fn the_version_goes_up_with_every_change_to_what_is_sent() {
     let number = types.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     });
-    assert_eq!((PROTOCOL.version(), number), (2, 8_854_643_968_558_568_630));
+    assert_eq!((PROTOCOL.version(), number), (1, 5_217_932_420_177_396_003));
 }

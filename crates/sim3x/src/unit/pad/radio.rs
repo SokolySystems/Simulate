@@ -42,7 +42,7 @@ pub(crate) fn name(id: TunerId) -> String {
 
 /// Whether something else than the present value has been dialled.
 fn changed(pad: &Pad, suite: &Suite) -> bool {
-    pad.typed != super::prefill::present(&pad.entry, suite)
+    pad.typed != super::prefill::present(&pad.entry, suite, pad.worked)
 }
 
 /// Draws the window of `pad`.
@@ -140,7 +140,7 @@ fn frequency(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, pad: &Pad, id: TunerId, 
         note: station.map_or("", String::as_str),
         lit: tuner.squelch_open,
     };
-    let find = ("Find", Act::Open(Popup::FindFrequency(id)));
+    let find = ("Find", Act::Open(Popup::Radio(RadioWindow::Find(id))));
     head(ui, pad, top, find, &what);
     let middle = Rect::centred(keys.centre(), 270.0, keys.h);
     for index in 0..9_u8 {

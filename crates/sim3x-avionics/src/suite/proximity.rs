@@ -62,6 +62,16 @@ impl Proximity {
         })
     }
 
+    /// Without circles no unit has drawn: what kept them may have damaged them.
+    pub(super) fn sound(mut self) -> Self {
+        let whole = |kept: &ProximityPoint| {
+            kept.point.at.is_on_earth() && RADII_NM.contains(&kept.radius_nm)
+        };
+        self.points.retain(whole);
+        self.points.truncate(PROXIMITY_KEPT);
+        self
+    }
+
     /// The circle of a waypoint the pilot has `stored` lies around it wherever it is moved
     /// to, and is gone when the waypoint is.
     pub(super) fn follow(&mut self, stored: &[NavPoint]) {

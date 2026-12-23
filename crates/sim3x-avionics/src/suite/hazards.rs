@@ -11,7 +11,7 @@ mod tests;
 mod threat;
 mod traffic;
 
-pub use airspace::Nearness;
+pub use airspace::{Nearness, Standing, standing};
 pub use traffic::{Threat, TrafficTrack};
 
 use serde::{Deserialize, Serialize};
@@ -180,8 +180,7 @@ impl Hazards {
     /// What the airspaces around hold a message with.
     pub(super) fn airspace_causes(&self) -> impl Iterator<Item = Cause> + '_ {
         self.airspaces_told.iter().map(|(name, nearness)| {
-            let text = format!("{}: {name}", nearness.text());
-            Cause::about(name, text, nearness.urgency())
+            Cause::about(name, told_of(name, *nearness), nearness.urgency())
         })
     }
 
@@ -223,6 +222,17 @@ impl Hazards {
         }
     }
 
+    /// The pilot was told of an airspace the aircraft is still near, and has not yet looked
+    /// at the message.
+    #[must_use]
+    pub fn airspace_alert(&self, alerts: &Alerts) -> bool {
+        let mut unseen = alerts.messages.iter().filter(|message| !message.seen);
+        unseen.any(|message| {
+            let mut told = self.airspaces_told.iter();
+            told.any(|(name, nearness)| message.text == told_of(name, *nearness))
+        })
+    }
+
     fn watch_airspaces(&mut self, around: &Surroundings<'_>, alarms: &AlarmSetup, db: &dyn NavDb) {
         let flown = around.fix.zip(around.altitude_ft);
         self.airspaces_told = flown
@@ -230,4 +240,8 @@ impl Hazards {
             .map(|(fix, altitude)| airspace::near(fix, altitude, alarms.airspace, db))
             .unwrap_or_default();
     }
+}
+
+fn told_of(name: &str, nearness: Nearness) -> String {
+    format!("{}: {name}", nearness.text())
 }

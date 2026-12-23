@@ -63,7 +63,7 @@ pub(super) fn size(window: &RadioWindow) -> [f32; 2] {
         RadioWindow::Choose(_) => [400.0, 250.0],
         RadioWindow::MoreRadios => [440.0, 236.0],
         RadioWindow::MoreIntercom => [440.0, 380.0],
-        RadioWindow::Airport(..) | RadioWindow::Own(_) => [548.0, 660.0],
+        RadioWindow::Find(_) | RadioWindow::Airport(..) | RadioWindow::Own(_) => [548.0, 660.0],
     }
 }
 
@@ -73,6 +73,7 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect, whic
         RadioWindow::MoreRadios => more_radios(ui, view, window),
         RadioWindow::MoreIntercom => more_intercom(ui, view, window),
         RadioWindow::Volume(level) => volume(ui, view, window, *level),
+        RadioWindow::Find(id) => find(ui, view, window, *id),
         RadioWindow::Choose(channel) => choose(ui, window, channel),
         RadioWindow::Airport(id, ident) => find::airport(ui, view, window, *id, ident),
         RadioWindow::Own(id) => own::edit(ui, view, window, *id),

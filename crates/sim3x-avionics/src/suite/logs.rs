@@ -54,6 +54,13 @@ pub(super) struct Progress<'a> {
 }
 
 impl Logs {
+    /// Without what no unit has written: what kept the logs may have damaged them.
+    pub(super) fn sound(mut self) -> Self {
+        self.flights.keep_sound();
+        self.track.keep_sound();
+        self
+    }
+
     pub(super) fn step(&mut self, progress: &Progress<'_>, setup: &TrackSetup, dt_s: f64) {
         self.flights.step(progress, dt_s);
         self.track.step(progress, setup, dt_s);

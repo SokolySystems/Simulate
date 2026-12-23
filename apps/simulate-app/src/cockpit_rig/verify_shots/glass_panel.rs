@@ -121,9 +121,8 @@ fn enter_flight(h: &mut VerifyHarness) {
         known.into_iter().next().map(PlanPoint::new)
     });
     let plan = FlightPlan {
-        name: None,
         points: points.collect(),
-        procedures: Vec::new(),
+        ..FlightPlan::default()
     };
     for command in [
         Command::Plan(PlanCommand::Replace(Box::new(plan))),

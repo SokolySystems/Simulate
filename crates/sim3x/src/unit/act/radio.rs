@@ -20,6 +20,8 @@ pub(crate) enum RadioWindow {
     MoreIntercom,
     /// The slider of a volume.
     Volume(Level),
+    /// Finds a frequency for a radio.
+    Find(TunerId),
     /// Asks which radio gets a frequency.
     Choose(Channel),
     /// The frequencies of an airport, for a radio.

@@ -85,6 +85,10 @@ impl Suite {
                 self.hazards.traffic_silenced = self.hazards.traffic_alert().is_some();
             }
             Command::Timer(timer) => self.timers.command(timer),
+            Command::Set(Setting::Nearest(nearest)) => {
+                number(nearest.criteria.runway_ft)?;
+                self.settings.nearest = nearest;
+            }
             Command::Set(setting) => self.set(setting),
         }
         Ok(())
@@ -320,6 +324,7 @@ impl Suite {
             Setting::Hazards(hazards) => settings.hazards = hazards,
             Setting::Info(fields) => settings.info_fields = fields,
             Setting::Track(track) => settings.track = track,
+            Setting::Nearest(nearest) => settings.nearest = nearest,
         }
     }
 

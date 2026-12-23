@@ -3,6 +3,7 @@
 use sim_glass::{MapContent, Point, pt};
 use sim3x_avionics::command::{Command, RadioCommand, Setting, TunerId};
 use sim3x_avionics::navdata::{Airspace, AirspaceClass};
+use sim3x_avionics::suite::fms::{PlanCommand, PlanEdit};
 use sim3x_avionics::suite::settings::{
     AlarmSetup, BacklightControl, ColourMode, DisplaySetup, Inset, LocationFormat, MapDatum,
     NextWaypointAlarm, PositionSetup, PressureUnit,
@@ -294,6 +295,7 @@ fn told_of_airspace(index: usize, class: AirspaceClass, on: bool) -> bool {
         class,
         floor_ft: 0.0,
         ceiling_ft: 18_000.0,
+        agency: None,
         outline: outline.to_vec(),
     }];
     crew.open(Popup::Setup(Setup::Airspace));
@@ -380,11 +382,9 @@ fn the_small_lists_beside_the_compass_scroll_under_a_finger() {
             90.0,
             20.0 + 5.0 * f64::from(index),
         );
-        let insert = sim3x_avionics::suite::fms::PlanCommand::Insert(
-            crew.flier.suite.fms.plan.points.len(),
-            Box::new(point),
-        );
-        crew.flier.send(Command::Plan(insert));
+        let end = crew.flier.suite.fms.plan.points.len();
+        let insert = PlanEdit::Insert(end, Box::new(point));
+        crew.flier.send(Command::Plan(PlanCommand::Edit(insert)));
     }
     crew.hold(Key::Back);
     crew.flier.suite.settings.pfd.insets = [Inset::FlightPlan, Inset::NearestAirports];

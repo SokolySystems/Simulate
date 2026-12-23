@@ -91,6 +91,22 @@ pub struct FlightLog {
 }
 
 impl FlightLog {
+    /// Takes out what no unit has written.
+    pub(super) fn keep_sound(&mut self) {
+        let sound = |flight: &Flight| {
+            let kept = [
+                flight.lasted_s,
+                flight.distance_nm,
+                flight.path_step_nm,
+                flight.since_place_nm,
+            ];
+            kept.iter().all(|value| value.is_finite()) && flight.path.is_sound()
+        };
+        self.flights.retain(sound);
+        self.flights.truncate(FLIGHTS_KEPT);
+        self.current = self.current.take().filter(sound);
+    }
+
     /// The flight in line `index` of the list, which the one under way heads.
     #[must_use]
     pub fn listed(&self, index: usize) -> Option<&Flight> {

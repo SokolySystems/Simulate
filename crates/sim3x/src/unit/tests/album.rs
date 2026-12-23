@@ -19,6 +19,7 @@ mod hazards;
 pub(super) mod instruments;
 mod maps;
 mod pages;
+mod plans;
 mod radios;
 mod tools;
 mod weather;
@@ -66,6 +67,7 @@ fn write_frames() {
         hazards::SHOTS,
         maps::SHOTS,
         pages::SHOTS,
+        plans::SHOTS,
         radios::SHOTS,
         tools::SHOTS,
         weather::SHOTS,

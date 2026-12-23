@@ -89,7 +89,6 @@ fn the_pack_adds_only_what_the_embedded_airports_lack() {
     let pack = SimWptIndex::from_bytes(&pack).expect("the fixture is a pack");
     let added = supplement(&pack, sim_scenery::builtin_airport_database());
     let of = |ident: &str| added.places.iter().find(|place| place.point.ident == ident);
-    assert!(added.fuelled.contains("KILG"));
     assert!(of("KILG").is_none(), "the embedded airport is the one");
     assert!(
         of("0DE1").is_none(),

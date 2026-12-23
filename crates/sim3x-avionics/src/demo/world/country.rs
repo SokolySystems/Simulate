@@ -4,7 +4,7 @@ use super::super::{FIELD, FIELD_FT, VARIATION_DEG};
 use crate::earth::{LatLon, wrap_360};
 use crate::navdata::{
     Airport, AirportFrequency, Airspace, AirspaceClass, NavPoint, Obstacle, PointKind, Runway,
-    RunwayEnd,
+    RunwayEnd, RunwayLights, RunwaySurface, Site, Usage, UserSymbol,
 };
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -145,6 +145,7 @@ pub(super) fn points() -> Vec<NavPoint> {
             khz: None,
             longest_runway_ft: Some(*length),
             towered: *towered,
+            symbol: UserSymbol::Waypoint,
         },
     );
     let places = PLACES
@@ -159,11 +160,20 @@ pub(super) fn points() -> Vec<NavPoint> {
             khz: (*khz > 0).then_some(*khz),
             longest_runway_ft: None,
             towered: false,
+            symbol: UserSymbol::Waypoint,
         });
     fields.chain(places).collect()
 }
 
 fn runway(point: &NavPoint, [course, length_ft]: [f64; 2], width_ft: f64) -> Runway {
+    // Grass is dark, and paved runways of middling length are lit on request.
+    let (surface, lights) = if GRASS.contains(&point.ident.as_str()) {
+        (RunwaySurface::Turf, RunwayLights::None)
+    } else if length_ft < 5_000.0 {
+        (RunwaySurface::Hard, RunwayLights::Piloted(122_800))
+    } else {
+        (RunwaySurface::Hard, RunwayLights::FullTime)
+    };
     let half_nm = length_ft / crate::earth::FEET_PER_NM / 2.0;
     let elevation_ft = point.elevation_ft.unwrap_or(FIELD_FT);
     let end = |course: f64| {
@@ -180,12 +190,8 @@ fn runway(point: &NavPoint, [course, length_ft]: [f64; 2], width_ft: f64) -> Run
     Runway {
         length_ft,
         width_ft,
-        surface: if GRASS.contains(&point.ident.as_str()) {
-            "TURF".to_owned()
-        } else {
-            "ASPH".to_owned()
-        },
-        lighted: true,
+        surface,
+        lights,
         ends: [end(course), end(course + 180.0)],
     }
 }
@@ -197,6 +203,8 @@ pub(super) fn airport(point: NavPoint) -> Airport {
         service: service.to_owned(),
         khz,
         receive_only,
+        part_time: false,
+        notes: Vec::new(),
     };
     // Each field has channels of its own.
     let step = point.ident.bytes().map(u32::from).sum::<u32>() % 40 * 25;
@@ -204,8 +212,11 @@ pub(super) fn airport(point: NavPoint) -> Airport {
     let runways = match known {
         Some((_, _, towered, _, [course, length, _])) => {
             if *towered {
-                frequencies.push(channel("TWR", 118_000 + step, false));
-                frequencies.push(channel("GND", 121_700, false));
+                let mut tower = channel("Tower", 118_000 + step, false);
+                tower.part_time = true;
+                tower.notes = vec!["Hours 0600-2200".to_owned()];
+                frequencies.push(tower);
+                frequencies.push(channel("Ground", 121_700, false));
             } else {
                 frequencies.push(channel("CTAF", 122_800 + step % 300, false));
             }
@@ -222,7 +233,13 @@ pub(super) fn airport(point: NavPoint) -> Airport {
     };
     Airport {
         city: format!("{} TOWN", point.ident.trim_start_matches('K')),
-        fuel: !DRY.contains(&point.ident.as_str()),
+        usage: if super::charted::is_private(&point.ident) {
+            Usage::Private
+        } else {
+            Usage::Public
+        },
+        site: Site::Land,
+        fuel: Some(!DRY.contains(&point.ident.as_str())),
         runways,
         frequencies,
         point,
@@ -234,6 +251,18 @@ pub(crate) fn ring(centre: LatLon, nm: f64, sides: u8) -> Vec<LatLon> {
     (0..sides)
         .map(|side| centre.moved(360.0 * f64::from(side) / f64::from(sides), nm))
         .collect()
+}
+
+/// Who controls the airspace `name`.
+fn agency(name: &str) -> Option<&'static str> {
+    let agencies = [
+        ("COLEMAN", "COLEMAN APPROACH"),
+        ("ELMWOOD", "ELMWOOD TOWER"),
+        ("IVYDALE", "IVYDALE TOWER"),
+        ("HILLS", "TEST CENTER"),
+    ];
+    let known = agencies.iter().find(|(start, _)| name.starts_with(start));
+    known.map(|(_, agency)| *agency)
 }
 
 /// An airspace: its name and class, its floor and ceiling, the bearing and distance of its
@@ -267,6 +296,7 @@ pub(super) fn airspaces() -> Vec<Airspace> {
             floor_ft,
             ceiling_ft,
             outline: ring(FIELD.moved(course, nm), reach_nm, sides),
+            agency: agency(name).map(str::to_owned),
         }
     };
     SPACES.iter().map(space).collect()

@@ -73,6 +73,11 @@ impl Trail {
         })
     }
 
+    /// Every place is on the Earth.
+    pub(super) fn is_sound(&self) -> bool {
+        self.points().all(|point| point.at.is_on_earth())
+    }
+
     /// How many places there are.
     #[must_use]
     pub const fn len(&self) -> usize {

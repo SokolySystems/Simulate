@@ -15,7 +15,7 @@ use super::crew::Crew;
 use crate::unit::Key;
 use crate::unit::act::{Act, MapAct, Page, PointFor};
 use sim3x_avionics::command::Command;
-use sim3x_avionics::suite::fms::PlanCommand;
+use sim3x_avionics::suite::fms::{PlanCommand, UserCommand};
 use sim3x_avionics::suite::settings::{Inset, MapOrientation};
 
 #[test]
@@ -71,10 +71,13 @@ fn touching_the_elevation_stores_a_waypoint_there() {
     crew.finger(&[pt(900.0, 250.0)]);
     let at = crew.unit.state.map.cursor.unwrap();
     let stores = |act: &Act| match act {
-        Act::Send(Command::Plan(PlanCommand::StoreUser(_))) => true,
-        Act::All(acts) => acts
-            .iter()
-            .any(|act| matches!(act, Act::Send(Command::Plan(PlanCommand::StoreUser(_))))),
+        Act::Send(Command::Plan(PlanCommand::User(UserCommand::Store(_)))) => true,
+        Act::All(acts) => acts.iter().any(|act| {
+            matches!(
+                act,
+                Act::Send(Command::Plan(PlanCommand::User(UserCommand::Store(_))))
+            )
+        }),
         _ => false,
     };
     crew.tap_on(stores);

@@ -3,28 +3,22 @@
 use sim_glass::{Align, ButtonLook, Rect, Theme, Ui, pt};
 
 use sim3x_avionics::command::Command;
-use sim3x_avionics::earth::wrap_360;
 use sim3x_avionics::navdata::{NavPoint, PointKind, ProcedureKind};
 use sim3x_avionics::suite::fms::{LegKind, PlanCommand};
 
 use super::super::View;
-use super::super::act::{Act, Entry, NumberFor, PointFor, Popup};
-use super::super::forms::{self, Tile};
-use super::super::style::{bold, compass, distance, plain};
-use super::super::symbols;
+use super::super::act::{Act, Entry, NumberFor, PlaceFor, PointFor, Popup};
+use super::super::fields::{self, magnetic};
+use super::super::forms::{self, Row, Tile};
+use super::super::page;
+use super::super::style::{bold, distance, plain};
+use super::super::symbols::{self, Ground};
+use super::menus::procedures_airport;
 
-/// The waypoint offered: the one entered, else the one being flown to, else the
-/// nearest airport.
+/// The waypoint offered: the one chosen, else the one being flown to.
 fn offered<'a>(view: &View<'a>) -> Option<&'a NavPoint> {
-    let suite = view.suite;
-    let flown = suite.fms.leg.as_ref().map(|leg| &leg.to.point);
-    let looked = view.state.map.cursor.and(view.state.looked_up.as_ref());
-    view.state
-        .direct
-        .as_ref()
-        .or(looked)
-        .or(flown)
-        .or(suite.nearest_airport.as_ref())
+    let flown = view.suite.fms.leg.as_ref().map(|leg| &leg.to.point);
+    view.state.direct.as_ref().or(flown)
 }
 
 /// Draws the window.
@@ -34,51 +28,43 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
     let (head, rest) = inside.split_top(76.0);
     ui.button_body(head, ButtonLook::default());
     ui.hit(head, Act::Enter(Entry::Point(PointFor::Direct)));
-    let Some(point) = point else {
-        ui.lines(head, "Touch to enter a waypoint", bold(14.0, Theme::CYAN));
-        return;
-    };
-    symbols::point(ui.canvas, pt(head.x + 28.0, head.centre().y), 13.0, point);
     let left = head.x + 56.0;
-    ui.canvas.text(
-        pt(left, head.y + 26.0),
-        bold(20.0, Theme::CYAN).left(),
-        &point.ident,
-    );
-    let name = format!("{}  {}", point.name, point.region);
-    ui.canvas.text_within(
-        pt(left, head.y + 54.0),
-        plain(12.5, Theme::WHITE).left(),
-        head.w - 70.0,
-        &name,
-    );
+    let ident = bold(20.0, Theme::CYAN).left();
+    if let Some(point) = point {
+        let place = (pt(head.x + 28.0, head.centre().y), 13.0);
+        symbols::known(ui.canvas, view.db, place, point, Ground::Coloured);
+        ui.canvas.text(pt(left, head.y + 26.0), ident, &point.ident);
+        let name = format!("{}  {}", point.name, point.region);
+        ui.canvas.text_within(
+            pt(left, head.y + 54.0),
+            plain(12.5, Theme::WHITE).left(),
+            head.w - 70.0,
+            &name,
+        );
+    } else {
+        ui.canvas.text(pt(left, head.centre().y), ident, "_____");
+    }
     let body = facts(ui, view, rest, point);
     buttons(ui, view, body, point);
 }
 
-fn facts(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, point: &NavPoint) -> Rect {
+fn facts(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, point: Option<&NavPoint>) -> Rect {
     let (facts, rest) = area.split_top(150.0);
     let suite = view.suite;
     let here = suite.sensed.gps.map(|fix| fix.at);
-    let bearing = here.map_or_else(
-        || "___".to_owned(),
-        |at| {
-            let bearing = at.course_deg(point.at) - suite.flight.variation_deg;
-            format!("{}°", compass(wrap_360(bearing)))
-        },
-    );
-    let reach = here.map_or_else(|| "___".to_owned(), |at| distance(at.distance_nm(point.at)));
-    let elevation = point
-        .elevation_ft
-        .map_or_else(|| "___".to_owned(), |ft| format!("{ft:.0}"));
-    let khz = point.khz.map_or_else(String::new, |khz| {
-        format!("{:.2}", f64::from(khz) / 1_000.0)
-    });
+    let nothing = || "___".to_owned();
+    let to = here.zip(point);
+    let bearing = to.map_or_else(nothing, |(at, p)| magnetic(suite, at.course_deg(p.at)));
+    let reach = to.map_or_else(nothing, |(at, p)| distance(at.distance_nm(p.at)));
+    let height = point.and_then(|p| p.elevation_ft);
+    let elevation = height.map_or_else(nothing, |ft| format!("{ft:.0}"));
+    let tuned = point.and_then(|p| p.khz);
+    let (frequency, unit) = tuned.map_or_else(Default::default, fields::frequency);
     let cells = [
         ("Bearing", bearing, ""),
         ("Distance", reach, "NM"),
         ("Elevation", elevation, "FT"),
-        ("Frequency", khz, ""),
+        ("Frequency", frequency, unit),
     ];
     let grid = Rect::new(facts.x, facts.y + 10.0, facts.w, 130.0);
     for (index, (name, value, unit)) in cells.into_iter().enumerate() {
@@ -98,38 +84,65 @@ fn facts(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, point: &NavPoint
     rest
 }
 
-fn buttons(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, point: &NavPoint) {
+fn buttons(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, point: Option<&NavPoint>) {
     let plan = |command| Act::All(vec![Act::Send(Command::Plan(command)), Act::CloseAll]);
     let fms = &view.suite.fms;
-    let direct = matches!(
-        fms.leg.as_ref().map(|leg| leg.kind),
-        Some(LegKind::DirectTo | LegKind::DirectToPlan(_))
-    );
-    let there = fms
-        .leg
-        .as_ref()
-        .is_some_and(|leg| leg.to.point.ident == point.ident);
-    let airport = point.kind == PointKind::Airport;
-    let approach = Popup::Procedures {
-        airport: point.ident.clone(),
-        kind: ProcedureKind::Approach,
+    let leg = fms.leg.as_ref();
+    let direct =
+        leg.is_some_and(|leg| matches!(leg.kind, LegKind::DirectTo | LegKind::DirectToPlan(_)));
+    let there = leg
+        .zip(point)
+        .is_some_and(|(leg, point)| leg.to.point.ident == point.ident);
+    let with = |act: fn(Box<NavPoint>) -> Act| {
+        point.map_or(Act::Nothing, |point| act(Box::new(point.clone())))
     };
-    let go = PlanCommand::DirectTo(Box::new(point.clone()), None);
+    let go = with(|point| {
+        let command = Command::Plan(PlanCommand::DirectTo(point, None));
+        Act::All(vec![Act::Send(command), Act::CloseAll])
+    });
     let tiles = vec![
-        Tile::new("Activate\nDirect-To", plan(go)).selected(true),
+        Tile::new("Activate", go)
+            .selected(point.is_some())
+            .enabled(point.is_some()),
+        Tile::new("Resume\nFlight Plan", plan(PlanCommand::CancelDirect))
+            .enabled(direct && !fms.plan.points.is_empty()),
+        Tile::new("Stop\nNavigation", plan(PlanCommand::Clear)).enabled(leg.is_some()),
+        page::plan_source(view),
         Tile::new(
             "Set Course",
             Act::Enter(Entry::Number(NumberFor::DirectCourse)),
         )
         .enabled(direct && there),
-        Tile::new("Resume\nFlight Plan", plan(PlanCommand::CancelDirect)).enabled(direct),
-        Tile::new("Select\nApproach", Act::Open(approach)).enabled(airport),
         Tile::new(
             "Waypoint\nInfo",
-            Act::Take(PointFor::Look, Box::new(point.clone())),
-        ),
-        Tile::new("VNAV", Act::Open(Popup::Vnav)).enabled(fms.leg.is_some()),
+            with(|point| Act::Take(PointFor::Look, point)),
+        )
+        .enabled(point.is_some()),
     ];
     let place = Rect::new(area.x, area.y + 12.0, area.w, area.h);
     forms::grid(ui, place, 3, 76.0, tiles);
+}
+
+/// The window's menu.
+pub(super) fn menu(view: &View<'_>) -> Vec<Row> {
+    let place = Act::Enter(Entry::Place(PlaceFor::Direct));
+    let mut rows = vec![Row::Button(
+        "Enter Coordinates".to_owned(),
+        Act::All(vec![Act::Close, place]),
+    )];
+    let airport = offered(view)
+        .filter(|point| point.kind == PointKind::Airport)
+        .map(|point| point.ident.clone())
+        .or_else(|| procedures_airport(view));
+    if let Some(airport) = airport {
+        let approaches = Popup::Procedures {
+            airport,
+            kind: ProcedureKind::Approach,
+        };
+        rows.push(Row::Button(
+            "Select Approach".to_owned(),
+            Act::Instead(approaches),
+        ));
+    }
+    rows
 }

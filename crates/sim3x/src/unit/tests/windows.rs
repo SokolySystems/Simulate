@@ -4,7 +4,9 @@ use sim_glass::Knob;
 
 use super::crew::Crew;
 use crate::unit::Key;
-use crate::unit::act::{Act, Entry, Page, PointFor, Popup, RadioWindow, SavePart, Setup, Tool};
+use crate::unit::act::{
+    Act, CardWindow, Entry, Page, PlanWindow, PointFor, Popup, RadioWindow, SavePart, Setup, Tool,
+};
 use crate::unit::level::Level;
 use sim3x_avionics::command::{CheckCommand, Command, TunerId};
 use sim3x_avionics::navdata::ProcedureKind;
@@ -20,16 +22,20 @@ fn all_windows() -> Vec<Popup> {
         Popup::ModeController,
         Popup::Timer,
         Popup::Audio,
-        Popup::FindFrequency(TunerId::Com(0)),
-        Popup::FindFrequency(TunerId::Nav(0)),
+        Popup::Radio(RadioWindow::Find(TunerId::Com(0))),
+        Popup::Radio(RadioWindow::Find(TunerId::Nav(0))),
         Popup::Messages,
         Popup::BarField(0),
         Popup::InfoField(0),
         Popup::SetupMenu,
         Popup::Direct,
         Popup::Vnav,
-        Popup::PlanPoint(0),
-        Popup::PlanPoint(9),
+        Popup::Plan(PlanWindow::Point(0)),
+        Popup::Plan(PlanWindow::Point(9)),
+        Popup::Plan(PlanWindow::Approach),
+        Popup::Plan(PlanWindow::Options(0)),
+        Popup::Plan(PlanWindow::Stored(0)),
+        Popup::WindowMenu,
         Popup::Procedures {
             airport: "KTST".to_owned(),
             kind: ProcedureKind::Approach,
@@ -76,10 +82,12 @@ fn all_windows() -> Vec<Popup> {
         .map(Popup::Setup),
     );
     windows.extend(all_tools().map(Popup::Tool));
+    let card = [CardWindow::Plans, CardWindow::Points, CardWindow::Written];
+    windows.extend(card.map(Popup::Card));
     windows
 }
 
-fn all_tools() -> [Tool; 12] {
+fn all_tools() -> [Tool; 11] {
     [
         Tool::StoredPlans,
         Tool::UserPoints,
@@ -92,7 +100,6 @@ fn all_tools() -> [Tool; 12] {
         Tool::FlowCalibration,
         Tool::SaveTrack(SavePart::Entire),
         Tool::SavedTrack(0),
-        Tool::Marked,
     ]
 }
 
@@ -158,7 +165,7 @@ fn a_leg_is_activated_after_a_question() {
     let mut crew = Crew::aboard();
     crew.unit.state.show(Page::Plan);
     crew.look();
-    crew.tap(&Act::Open(Popup::PlanPoint(1)));
+    crew.tap(&Act::Open(Popup::Plan(PlanWindow::Point(1))));
     let leg = Act::Send(Command::Plan(PlanCommand::ActivateLeg(1)));
     crew.tap_on(|act| matches!(act, Act::Instead(Popup::Confirm { act, .. }) if **act == leg));
     crew.tap_on(|act| match act {

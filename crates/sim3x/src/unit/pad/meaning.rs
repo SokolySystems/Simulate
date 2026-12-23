@@ -5,7 +5,7 @@ use sim3x_avionics::earth::LatLon;
 use sim3x_avionics::navdata::{AltitudeLimit, NavDb, NavPoint};
 use sim3x_avionics::suite::Suite;
 use sim3x_avionics::suite::engine::EngineCommand;
-use sim3x_avionics::suite::fms::{PlanCommand, Transition};
+use sim3x_avionics::suite::fms::{FlightPlan, PlanCommand, PlanEdit, Transition, UserCommand};
 use sim3x_avionics::suite::load::LoadCommand;
 use sim3x_avionics::suite::logs::LogCommand;
 use sim3x_avionics::suite::logs::track::TrackCommand;
@@ -14,9 +14,13 @@ use sim3x_avionics::suite::radios::UserFrequencyCommand;
 use sim3x_avionics::suite::settings::{NextWaypointAlarm, TrackInterval, TrackVector};
 use sim3x_avionics::suite::vnav::VnavProfile;
 
-use super::super::act::{Act, Entry, NumberFor, Pad, PointFor, Popup, TextFor};
+use super::super::act::{
+    Act, Entry, Found, NumberFor, Pad, PlaceFor, PointFor, PointWindow, Popup, TextFor,
+};
 use super::super::pfd::HPA_PER_INHG;
+use super::super::planning::Worked;
 use super::super::style::LB_PER_KG;
+use super::place;
 
 /// The points that start with what has been typed, the nearest first: exact names before
 /// longer ones, stored waypoints among them.
@@ -103,13 +107,60 @@ pub(super) fn of(pad: &Pad, suite: &Suite, db: &dyn NavDb) -> Result<Act, &'stat
         Entry::Frequency(id) => tuned(*id, typed, suite),
         Entry::OwnFrequency(index, band) => super::radio::own(*index, *band, typed),
         Entry::Number(what) => measured(*what, typed, suite),
-        Entry::Point(what) => {
-            let found = matches(typed, suite, db);
-            let point = found.into_iter().next().ok_or("No matches found")?;
-            Ok(Act::Take(*what, Box::new(point)))
+        Entry::Point(what) => identified(typed, *what, suite, db),
+        Entry::Text(what) => lettered(what, (typed, pad.worked), suite, db),
+        Entry::Place(what) => {
+            let at = place::meant(typed)?;
+            match what {
+                PlaceFor::Direct => {
+                    let point = Box::new(place::unnamed(at, db));
+                    Ok(Act::Take(PointFor::Direct, point))
+                }
+                PlaceFor::User(ident) => changed(ident, suite, |point| point.at = at),
+            }
         }
-        Entry::Text(what) => lettered(what, typed, suite, db),
+        Entry::UserAltitude(ident) => {
+            let ft = match typed {
+                "" => None,
+                typed => Some(number(typed)?),
+            };
+            if ft.is_some_and(|ft| !(-1_500.0..=60_000.0).contains(&ft)) {
+                return Err("Enter -1500 to 60000");
+            }
+            changed(ident, suite, |point| point.elevation_ft = ft)
+        }
     }
+}
+
+/// The waypoint an identifier means. Which of several of the same name is for the pilot
+/// to say.
+fn identified(
+    typed: &str,
+    what: PointFor,
+    suite: &Suite,
+    db: &dyn NavDb,
+) -> Result<Act, &'static str> {
+    let mut found = matches(typed, suite, db);
+    found.retain(|point| what.takes(point));
+    let ident = found.into_iter().next().ok_or("No matches found")?.ident;
+    let alike = matches(&ident, suite, db).into_iter();
+    let mut same = alike.filter(|point| point.ident == ident && what.takes(point));
+    match (same.next(), same.next()) {
+        (Some(only), None) => Ok(Act::Take(what, Box::new(only))),
+        (first, second) => {
+            let points = first.into_iter().chain(second).chain(same).collect();
+            Ok(choose("Duplicates Found", what, points))
+        }
+    }
+}
+
+/// Lets the pilot choose among `points`.
+fn choose(title: &'static str, what: PointFor, points: Vec<NavPoint>) -> Act {
+    Act::Instead(Popup::Point(PointWindow::Found(Box::new(Found {
+        title,
+        what,
+        points,
+    }))))
 }
 
 fn tuned(id: TunerId, typed: &str, suite: &Suite) -> Result<Act, &'static str> {
@@ -122,11 +173,17 @@ fn tuned(id: TunerId, typed: &str, suite: &Suite) -> Result<Act, &'static str> {
     ))))
 }
 
+/// Changes the plan being worked on and closes the keypad.
+fn edited(edit: PlanEdit) -> Act {
+    Act::All(vec![Act::Edit(edit), Act::Close])
+}
+
 fn measured(what: NumberFor, typed: &str, suite: &Suite) -> Result<Act, &'static str> {
     let value = number(typed)?;
     let engine = |command| Ok(Act::SendClose(Command::Engine(command)));
     let plan = |command| Ok(Act::SendClose(Command::Plan(command)));
     let load = |command| Ok(Act::SendClose(Command::Load(command)));
+    let edit = |edit| Ok(edited(edit));
     match what {
         NumberFor::FuelRemaining => engine(EngineCommand::FuelRemaining(value)),
         NumberFor::FuelUsed => engine(EngineCommand::FuelUsed(value)),
@@ -154,10 +211,14 @@ fn measured(what: NumberFor, typed: &str, suite: &Suite) -> Result<Act, &'static
             Ok(Act::SendClose(Command::Proximity(radius)))
         }
         NumberFor::TrackEvery | NumberFor::VectorLength => track(what, value, suite),
-        NumberFor::LimitAt(index) => plan(PlanCommand::Limit(
-            index,
-            (!typed.is_empty()).then_some(AltitudeLimit::At(value)),
-        )),
+        NumberFor::LimitAt(index) => edit(PlanEdit::Limit(index, Some(AltitudeLimit::At(value)))),
+        NumberFor::PlanFuel => edit(PlanEdit::Fuel(Some(value))),
+        NumberFor::PlanSpeed => edit(PlanEdit::Speed(Some(value))),
+        NumberFor::RunwayLength => {
+            let mut nearest = suite.settings.nearest;
+            nearest.criteria.runway_ft = value;
+            Ok(Act::SendClose(Command::Set(Setting::Nearest(nearest))))
+        }
         NumberFor::TransitionDistance => {
             plan(PlanCommand::SetTransition(Transition::Distance(value)))
         }
@@ -233,7 +294,7 @@ fn profile(what: NumberFor, value: f64, suite: &Suite) -> Result<Act, &'static s
 
 fn lettered(
     what: &TextFor,
-    typed: &str,
+    (typed, worked): (&str, Worked),
     suite: &Suite,
     db: &dyn NavDb,
 ) -> Result<Act, &'static str> {
@@ -250,28 +311,15 @@ fn lettered(
             let name = UserFrequencyCommand::Name(*index, typed.to_owned());
             Ok(Act::SendClose(Command::Radio(RadioCommand::User(name))))
         }
-        TextFor::PlanName(index) => Ok(Act::SendClose(Command::Plan(PlanCommand::RenameStored(
-            *index,
-            typed.to_owned(),
-        )))),
+        TextFor::PlanName => Ok(edited(PlanEdit::Name(Some(typed.to_owned())))),
+        TextFor::UserName(old) => renamed(old, typed, suite),
         TextFor::TrackName(index) => {
             let rename = TrackCommand::Rename(*index, typed.to_owned());
             Ok(Act::SendClose(Command::Log(LogCommand::Track(rename))))
         }
-        TextFor::UserName(old) => {
-            let found = suite.fms.user_points.iter().find(|p| p.ident == **old);
-            let mut point = found.cloned().ok_or("No such waypoint")?;
-            point.ident = typed.chars().take(10).collect();
-            Ok(Act::All(vec![
-                Act::Send(Command::Plan(PlanCommand::DeleteUser(old.to_string()))),
-                Act::SendClose(Command::Plan(PlanCommand::StoreUser(Box::new(point)))),
-            ]))
-        }
-        TextFor::SearchName | TextFor::SearchCity => {
-            let city = *what == TextFor::SearchCity;
-            found_by_name(typed, city, suite, db)
-        }
-        TextFor::Airway(index) => airway(typed, *index, suite, db),
+        TextFor::SearchName(what) => found_by_name(typed, (false, *what), suite, db),
+        TextFor::SearchCity(what) => found_by_name(typed, (true, *what), suite, db),
+        TextFor::Airway(index) => airway(typed, *index, worked.plan(suite), db),
     }
 }
 
@@ -284,36 +332,54 @@ fn flight_id(typed: &str) -> Result<Act, &'static str> {
     Ok(Act::SendClose(Command::Radio(id)))
 }
 
+/// Changes a stored waypoint and closes the keypad.
+fn changed(
+    ident: &str,
+    suite: &Suite,
+    change: impl FnOnce(&mut NavPoint),
+) -> Result<Act, &'static str> {
+    let found = suite.fms.user_points.iter().find(|p| p.ident == ident);
+    let mut point = found.cloned().ok_or("No such waypoint")?;
+    change(&mut point);
+    let change = UserCommand::Change(ident.to_owned(), Box::new(point));
+    Ok(Act::SendClose(Command::Plan(PlanCommand::User(change))))
+}
+
+/// Gives a stored waypoint another name; its window goes on with the waypoint.
+fn renamed(old: &str, typed: &str, suite: &Suite) -> Result<Act, &'static str> {
+    let taken = |name: &str| suite.fms.user_points.iter().any(|p| p.ident == name);
+    if typed != old && taken(typed) {
+        return Err("Waypoint already exists");
+    }
+    let change = changed(old, suite, |point| typed.clone_into(&mut point.ident))?;
+    let window = Popup::Point(PointWindow::User(typed.to_owned()));
+    Ok(Act::All(vec![change, Act::Instead(window)]))
+}
+
 fn found_by_name(
     typed: &str,
-    city: bool,
+    (city, what): (bool, PointFor),
     suite: &Suite,
     db: &dyn NavDb,
 ) -> Result<Act, &'static str> {
     let near = suite.sensed.gps.ok_or("No position")?.at;
-    let found = db.searching(typed, city, near, 20);
+    let mut found = db.searching(typed, city, near, 20);
+    found.retain(|point| what.takes(point));
     if found.is_empty() {
         return Err("No matches found");
     }
-    let options = found
-        .into_iter()
-        .map(|point| {
-            let line = format!("{}  {}", point.ident, point.name);
-            (line, Act::Take(PointFor::Look, Box::new(point)))
-        })
-        .collect();
-    Ok(Act::Instead(Popup::Choices(Box::new(
-        super::super::act::Choices {
-            title: "Search Results".to_owned(),
-            options,
-            chosen: None,
-        },
-    ))))
+    Ok(choose("Search Results", what, found))
 }
 
 /// The points an airway joined at a point of the plan can be left at.
-fn airway(route: &str, index: usize, suite: &Suite, db: &dyn NavDb) -> Result<Act, &'static str> {
-    let entry = suite.fms.plan.points.get(index).ok_or("No entry point")?;
+fn airway(
+    route: &str,
+    index: usize,
+    plan: Option<&FlightPlan>,
+    db: &dyn NavDb,
+) -> Result<Act, &'static str> {
+    let points = plan.map(|plan| &plan.points).ok_or("No flight plan")?;
+    let entry = points.get(index).ok_or("No entry point")?;
     let points = db.airway_through(route, &entry.point.ident);
     if points.is_empty() {
         return Err("Airway does not pass the entry");
@@ -322,12 +388,12 @@ fn airway(route: &str, index: usize, suite: &Suite, db: &dyn NavDb) -> Result<Ac
         .into_iter()
         .filter(|point| point.ident != entry.point.ident)
         .map(|point| {
-            let load = PlanCommand::InsertAirway {
+            let load = PlanEdit::InsertAirway {
                 index,
                 route: route.to_owned(),
                 exit: point.ident.clone(),
             };
-            (point.ident, Act::SendClose(Command::Plan(load)))
+            (point.ident, Act::All(vec![Act::Edit(load), Act::CloseAll]))
         })
         .collect();
     Ok(Act::Instead(Popup::Choices(Box::new(

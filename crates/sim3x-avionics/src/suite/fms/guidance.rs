@@ -177,13 +177,15 @@ impl Fms {
         if on_final {
             return FlightPhase::Approach;
         }
-        let airport_near = self
-            .plan
-            .points
-            .iter()
-            .chain(core::iter::once(&leg.to))
-            .filter(|p| p.point.kind == PointKind::Airport)
-            .any(|p| here.distance_nm(p.point.at) <= TERMINAL_NM);
+        let points = self.plan.points.iter().chain(core::iter::once(&leg.to));
+        let runway = self.final_path.map(|path| path.threshold);
+        let airport_near = points
+            .map(|p| &p.point)
+            .chain(self.plan.destination())
+            .filter(|point| point.kind == PointKind::Airport)
+            .map(|point| point.at)
+            .chain(runway)
+            .any(|at| here.distance_nm(at) <= TERMINAL_NM);
         let in_procedure = leg.to.role != FixRole::Enroute;
         if airport_near || in_procedure {
             FlightPhase::Terminal
@@ -229,7 +231,9 @@ impl Fms {
         }
         let ident = leg.to.point.ident.clone();
         let next = match leg.kind {
-            LegKind::Plan(index) | LegKind::DirectToPlan(index) => index + 1,
+            LegKind::Plan(index) | LegKind::DirectToPlan(index) | LegKind::Vectors(index) => {
+                index + 1
+            }
             LegKind::DirectTo => return None,
         };
         if next >= self.plan.points.len() {

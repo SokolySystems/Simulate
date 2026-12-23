@@ -218,6 +218,13 @@ impl MapLook {
         smallest.unwrap_or(RANGES_NM.len() - 1)
     }
 
+    /// Looks at the country within so many miles of a place.
+    pub(crate) fn show(&mut self, middle: LatLon, reach_nm: f64) {
+        self.act(MapAct::Recentre);
+        self.centre = Some(middle);
+        self.range = self.smallest_showing(reach_nm);
+    }
+
     /// Does what a map button does.
     pub(crate) fn act(&mut self, act: MapAct) {
         match act {

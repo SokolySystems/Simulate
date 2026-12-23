@@ -80,7 +80,7 @@ impl Notice {
     /// The guide's own words for a command refused for want of memory.
     pub(super) const fn of(refusal: Refusal, command: &Command) -> Option<Self> {
         match (refusal, command) {
-            (Refusal::MemoryFull, Command::Plan(PlanCommand::StoreUser(_))) => {
+            (Refusal::MemoryFull, Command::Plan(PlanCommand::User(_))) => {
                 Some(Self::WaypointMemoryFull)
             }
             (Refusal::MemoryFull, Command::Plan(_)) => Some(Self::RouteMemoryFull),

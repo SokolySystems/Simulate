@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::aircraft::Aircraft;
 use crate::earth::{FEET_PER_NM, LatLon, wrap_180, wrap_360};
-use crate::navdata::{Airport, NavDb, NavPoint, Obstacle, PointKind, Surface};
+use crate::navdata::{Airport, NavDb, NavPoint, Obstacle, PointKind};
 
 use super::flight::Wind;
 
@@ -202,9 +202,8 @@ struct Merit {
 
 impl Merit {
     fn of(airport: &Airport, above_ft: f64, wind: Option<Wind>) -> Option<Self> {
-        let hard = |surface: &str| Surface::named(surface) == Surface::Hard;
         let runway = airport.runways.iter().max_by(|a, b| {
-            let paved = hard(&a.surface).cmp(&hard(&b.surface));
+            let paved = a.surface.is_hard().cmp(&b.surface.is_hard());
             paved.then(a.length_ft.total_cmp(&b.length_ft))
         })?;
         let head_wind = |wind: Wind| {
@@ -214,7 +213,7 @@ impl Merit {
         };
         Some(Self {
             ample: above_ft >= AMPLE_FT,
-            hard: hard(&runway.surface),
+            hard: runway.surface.is_hard(),
             length_ft: runway.length_ft,
             head_wind_kt: wind.map_or(0.0, head_wind),
         })
