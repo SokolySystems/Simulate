@@ -1,14 +1,15 @@
 //! The vertical speed scale, and the vertical deviation left of the altitude tape.
 
-use sim_glass::{GroupId, LayerId, Point, Rect, Theme, Ui, pt};
+use sim_glass::{GroupId, LayerId, Point, Rect, Rgba8, Theme, Ui, pt};
 
 use sim3x_avionics::suite::afcs::Vertical;
-use sim3x_avionics::suite::nav::VerticalKind;
-use sim3x_avionics::suite::vnav::FULL_SCALE_FT;
+use sim3x_avionics::suite::nav::{Vdi, VerticalKind};
+use sim3x_avionics::suite::vnav::{FULL_SCALE_FT, VnavPath};
 
 use super::super::act::Act;
 use super::super::style::{PLATE, TAPE, flight};
 use super::Scene;
+use super::airspeed::crossed;
 
 /// Height of the scale at 500, 1000 and 2000 feet per minute, pixels.
 const SCALE: [(f64, f32); 4] = [(0.0, 0.0), (500.0, 45.0), (1_000.0, 88.0), (2_000.0, 118.0)];
@@ -35,6 +36,10 @@ fn speed(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
     let area = scene.at.vertical;
     let middle = scene.at.centre.y;
     ui.canvas.layer(LayerId::Tapes);
+    if scene.suite.sensed.air.is_none() {
+        crossed(ui, area, "");
+        return;
+    }
     let notch = [
         pt(area.x, area.y),
         pt(area.right(), area.y),
@@ -93,7 +98,8 @@ fn pointers(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
         ];
         ui.canvas.polygon(&bug, Theme::CYAN);
     }
-    if let Some(path) = suite.vnav.path.filter(|path| path.above_ft.is_some()) {
+    let descending = |path: &VnavPath| path.shown_above_ft().is_some();
+    if let Some(path) = suite.vnav.path.filter(descending) {
         let y = middle - height(path.required_fpm);
         chevron(ui, pt(area.x + 1.0, y));
     }
@@ -133,23 +139,20 @@ fn chevron(ui: &mut Ui<'_, '_, Act>, tip: Point) {
     ui.canvas.path(&shape, 3.0, Theme::MAGENTA);
 }
 
-/// The deviation from a descent, a glidepath or a glide slope.
+/// The deviations from a descent of the plan and from a glide slope or a glidepath, each
+/// with its own mark on the one scale.
 fn deviation(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
     let suite = scene.suite;
-    let profile = suite
-        .vnav
-        .path
-        .and_then(|path| path.above_ft)
-        .map(|above| -above / FULL_SCALE_FT);
-    let shown = match suite.nav.vdi {
-        Some(vdi) => vdi.up.map(|up| (vdi.kind, up, vdi.preview)),
-        None => profile.map(|up| (VerticalKind::Glidepath, up, false)),
-    };
-    let on_profile = suite.nav.vdi.is_none();
-    let Some((kind, up, preview)) = shown else {
-        target(ui, scene);
+    let path = suite.vnav.path.and_then(|path| path.shown_above_ft());
+    let profile = path.map(|above| -above / FULL_SCALE_FT);
+    let signal = suite.nav.vdi;
+    if super::unusual(suite) {
         return;
-    };
+    }
+    target(ui, scene);
+    if profile.is_none() && signal.is_none() {
+        return;
+    }
     let middle = scene.at.centre.y;
     let x = scene.at.altitude.x - 17.0;
     ui.canvas.layer(LayerId::Tapes);
@@ -159,40 +162,56 @@ fn deviation(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
         ui.canvas
             .ring(pt(x, middle + dot * 40.0), 4.5, 1.8, Theme::WHITE);
     }
-    let (letter, colour) = match (on_profile, kind) {
-        (true, _) => ("V", Theme::MAGENTA),
-        (_, VerticalKind::Glideslope) => ("G", Theme::GREEN),
-        (_, VerticalKind::Glidepath) => ("G", Theme::MAGENTA),
+    let (letter, colour) = match (signal, profile) {
+        (Some(vdi), _) if !vdi.preview => ("G", signal_colour(vdi)),
+        (_, Some(_)) => ("V", Theme::MAGENTA),
+        _ => ("G", Theme::WHITE),
     };
-    let colour = if preview { Theme::WHITE } else { colour };
-    ui.canvas.fill(
-        Rect::centred(pt(x, plate.y + 10.0), 18.0, 18.0),
-        Theme::BLACK,
-    );
+    let head = pt(x, plate.y + 10.0);
     ui.canvas
-        .text(pt(x, plate.y + 10.0), flight(11.0, colour), letter);
-    let y = middle - (up as f32).clamp(-1.1, 1.1) * 80.0;
-    if kind == VerticalKind::Glidepath {
-        let shape = [pt(x + 8.0, y - 11.0), pt(x - 8.0, y), pt(x + 8.0, y + 11.0)];
-        if preview {
-            ui.canvas.path(&shape, 2.0, colour);
-        } else {
-            ui.canvas.path(&shape, 4.0, colour);
-        }
-    } else {
-        let shape = [
-            pt(x, y - 9.0),
-            pt(x + 8.0, y),
-            pt(x, y + 9.0),
-            pt(x - 8.0, y),
-        ];
-        if preview {
-            ui.canvas.outline(&shape, 2.0, colour);
-        } else {
-            ui.canvas.edged_polygon(&shape, colour, 1.0, Theme::BLACK);
+        .fill(Rect::centred(head, 18.0, 18.0), Theme::BLACK);
+    ui.canvas.text(head, flight(11.0, colour), letter);
+    let y = |up: f64| middle - (up as f32).clamp(-1.1, 1.1) * 80.0;
+    if let Some(vdi) = signal {
+        match vdi.up {
+            Some(up) => diamond(ui, pt(x, y(up)), signal_colour(vdi), vdi.preview),
+            None => lost(ui, pt(x, middle), vdi.kind),
         }
     }
-    target(ui, scene);
+    if let Some(up) = profile {
+        chevron(ui, pt(x - 8.0, y(up)));
+    }
+}
+
+fn signal_colour(vdi: Vdi) -> Rgba8 {
+    match vdi.kind {
+        _ if vdi.preview => Theme::WHITE,
+        VerticalKind::Glideslope => Theme::GREEN,
+        VerticalKind::Glidepath => Theme::MAGENTA,
+    }
+}
+
+/// The mark of a glide slope or a glidepath; one that is only a preview is small and white.
+fn diamond(ui: &mut Ui<'_, '_, Act>, at: Point, colour: Rgba8, preview: bool) {
+    let half = if preview { 6.0 } else { 9.0 };
+    let shape = [
+        pt(at.x, at.y - half),
+        pt(at.x + half - 1.0, at.y),
+        pt(at.x, at.y + half),
+        pt(at.x - half + 1.0, at.y),
+    ];
+    ui.canvas.edged_polygon(&shape, colour, 1.0, Theme::BLACK);
+}
+
+/// The words for guidance that ought to be there.
+fn lost(ui: &mut Ui<'_, '_, Act>, at: Point, kind: VerticalKind) {
+    let words = match kind {
+        VerticalKind::Glideslope => "NO\nGS",
+        VerticalKind::Glidepath => "NO\nGP",
+    };
+    let plate = Rect::centred(at, 22.0, 30.0);
+    ui.canvas.fill(plate, Theme::BLACK);
+    ui.lines(plate, words, flight(8.5, Theme::YELLOW));
 }
 
 /// The altitude a vertical profile descends to, over the selected altitude.

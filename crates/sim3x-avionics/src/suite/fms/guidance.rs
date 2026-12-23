@@ -109,6 +109,7 @@ impl Fms {
         let Some(fix) = fix else {
             self.guidance = None;
             self.glidepath = None;
+            self.downgraded = false;
             return Vec::new();
         };
         let mut passed = Vec::new();
@@ -120,11 +121,12 @@ impl Fms {
             };
             passed.push(ident);
         }
+        self.downgraded = self.has_glidepath() && !fix.augmented;
         self.glidepath = self.vertical(fix);
         passed
     }
 
-    fn along(&self, fix: &GpsFix, variation: f64) -> Option<GpsGuidance> {
+    fn along(&mut self, fix: &GpsFix, variation: f64) -> Option<GpsGuidance> {
         let leg = self.leg.as_ref()?;
         let to = leg.to.point.at;
         let distance = fix.at.distance_nm(to);
@@ -140,6 +142,10 @@ impl Fms {
             (course, fix.at.about(leg.from, start).across_nm)
         };
         let phase = self.phase(fix.at);
+        // A scale set by hand gives way to the automatic one once the two agree.
+        if self.scale == CdiScale::Fixed(phase) {
+            self.scale = CdiScale::Auto;
+        }
         let scale = match self.scale {
             CdiScale::Auto => phase,
             CdiScale::Fixed(held) => held,
@@ -265,7 +271,14 @@ impl Fms {
         if self.obs_deg.is_some() {
             return "OBS";
         }
+        self.phase_name()
+    }
+
+    /// The phase of flight or the approach guidance itself, whatever holds the sequence.
+    #[must_use]
+    pub fn phase_name(&self) -> &'static str {
         match (self.guidance.map(|g| g.phase), self.approach_guidance()) {
+            (Some(FlightPhase::Approach), Some(_)) if self.downgraded => "LNAV",
             (Some(FlightPhase::Approach), Some(guidance)) => match guidance {
                 ApproachGuidance::Lpv => "LPV",
                 ApproachGuidance::LnavVnav => "L/VNAV",

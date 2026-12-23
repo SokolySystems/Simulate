@@ -15,6 +15,29 @@ const WIND_TAU_S: f64 = 4.0;
 /// Slowest true airspeed the wind is worked out at, knots.
 const WIND_MIN_TAS_KT: f64 = 30.0;
 
+/// The angles of attack the gauge changes at, shares of that of the stall.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct IncidenceMarks {
+    /// The gauge shows from here on.
+    pub visible: f64,
+    /// Best for an approach.
+    pub approach: f64,
+    /// The pilot is cautioned.
+    pub caution: f64,
+    /// The pilot is warned of the stall.
+    pub stall: f64,
+}
+
+/// How the probe is calibrated. An approach is flown at 1.3 times the stall speed, where
+/// the wing gives 0.59 of the lift it can; the warning comes five to ten knots above the
+/// stall.
+pub const INCIDENCE: IncidenceMarks = IncidenceMarks {
+    visible: 0.4,
+    approach: 0.59,
+    caution: 0.72,
+    stall: 0.85,
+};
+
 /// Wind where the aircraft is.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Wind {

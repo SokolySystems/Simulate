@@ -65,6 +65,10 @@ pub(super) fn of(pad: &Pad, suite: &Suite, db: &dyn NavDb) -> Result<Act, &'stat
     match &pad.entry {
         Entry::Heading => select(Select::Heading(compass(typed)?)),
         Entry::Course => select(Select::Course(compass(typed)?)),
+        Entry::Obs => {
+            let hold = PlanCommand::Obs(Some(compass(typed)?));
+            Ok(Act::SendClose(Command::Plan(hold)))
+        }
         Entry::Altitude => {
             let ft = number(typed)?;
             if !(-1_000.0..=50_000.0).contains(&ft) {
@@ -181,7 +185,8 @@ fn profile(what: NumberFor, value: f64, suite: &Suite) -> Result<Act, &'static s
     match what {
         NumberFor::VnavAltitude => profile.altitude_ft = value,
         NumberFor::VnavRate => profile.rate_fpm = value.clamp(100.0, 2_000.0),
-        _ => profile.before_nm = value,
+        // Before or after the waypoint stays as it was chosen.
+        _ => profile.before_nm = value.copysign(profile.before_nm),
     }
     Ok(Act::SendClose(Command::Vnav(VnavCommand::Set(Some(
         profile,

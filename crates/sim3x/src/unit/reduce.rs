@@ -72,6 +72,13 @@ impl DisplayUnit {
                 }
             }
             Act::Hazard(act) => state.hazards.act(act),
+            Act::PutGAway => state.g_away = true,
+            Act::Fill(value) => {
+                if let Some(Popup::Pad(pad)) = state.popups.last_mut() {
+                    pad.typed = value;
+                    pad.fresh = true;
+                }
+            }
             Act::Continue => {
                 state.starting = false;
                 state.split = suite.settings.display.starts_split;

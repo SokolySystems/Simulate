@@ -1,12 +1,11 @@
-//! The slip ball, the lateral deviation beneath it, and the alerts beside the attitude.
+//! The slip ball and the lateral deviation beneath it.
 
 use sim_glass::{LayerId, Rect, Theme, Ui, pt};
 
-use sim3x_avionics::suite::afcs::SpeedLimit;
 use sim3x_avionics::suite::nav::{SourceKind, ToFrom};
 
 use super::super::act::Act;
-use super::super::style::{PLATE, bold, flash};
+use super::super::style::PLATE;
 use super::Scene;
 
 /// Pixels the ball moves for a tenth of a g.
@@ -35,11 +34,9 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
             );
         }
     }
-    if scene.suite.settings.pfd.lateral_deviation {
+    if scene.suite.settings.pfd.lateral_deviation && !super::unusual(scene.suite) {
         lateral(ui, scene);
     }
-    ui.canvas.layer(LayerId::Annunciation);
-    alerts(ui, scene);
 }
 
 /// The course deviation again, where the eyes are.
@@ -70,48 +67,4 @@ fn lateral(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
         pt(x - 8.0, centre.y + up),
     ];
     ui.canvas.edged_polygon(&tip, colour, 1.0, Theme::BLACK);
-}
-
-/// Terrain and traffic, and what the autopilot cannot do, over the attitude.
-fn alerts(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
-    let suite = scene.suite;
-    let centre = scene.at.centre;
-    let top = scene.at.area.y + 40.0;
-    if let Some(alert) = suite.hazards.terrain {
-        let warning = alert.level == sim3x_avionics::suite::alerts::AlertLevel::Warning;
-        let (ground, letters) = if warning {
-            (Theme::RED, Theme::WHITE)
-        } else {
-            (Theme::YELLOW, Theme::BLACK)
-        };
-        let plate = Rect::centred(pt(centre.x - 98.0, top), 118.0, 18.0);
-        ui.canvas.fill(plate, ground);
-        let text = match (warning, alert.kind) {
-            (true, _) => "PULL UP",
-            (_, sim3x_avionics::suite::hazards::HazardKind::Terrain) => "TERRAIN",
-            (_, sim3x_avionics::suite::hazards::HazardKind::Obstacle) => "OBSTACLE",
-            (_, sim3x_avionics::suite::hazards::HazardKind::DescentRate) => "SINK RATE",
-        };
-        ui.canvas.text(plate.centre(), bold(11.0, letters), text);
-    }
-    if suite.hazards.traffic_alert().is_some() {
-        let plate = Rect::centred(pt(centre.x + 98.0, top), 106.0, 18.0);
-        ui.canvas.fill(plate, Theme::YELLOW);
-        ui.canvas
-            .text(plate.centre(), bold(11.0, Theme::BLACK), "TRAFFIC");
-    }
-    let effort = suite.sensed.servos.pitch_effort;
-    let told = match suite.afcs.limit {
-        Some(SpeedLimit::Minimum) => Some("MIN SPEED"),
-        Some(SpeedLimit::Maximum) => Some("MAX SPEED"),
-        None if suite.afcs.engaged && effort > 0.8 => Some("TRIM UP"),
-        None if suite.afcs.engaged && effort < -0.8 => Some("TRIM DOWN"),
-        None => None,
-    };
-    if let Some(text) = told.filter(|_| flash(scene.now_s)) {
-        let plate = Rect::centred(pt(centre.x, centre.y - 58.0), 130.0, 22.0);
-        ui.canvas.fill(plate, Theme::BLACK);
-        ui.canvas
-            .text(plate.centre(), bold(14.0, Theme::YELLOW), text);
-    }
 }

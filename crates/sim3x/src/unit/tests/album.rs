@@ -15,6 +15,7 @@ use crate::unit::act::Page;
 mod autopilot;
 mod flying;
 mod hazards;
+pub(super) mod instruments;
 mod pages;
 mod radios;
 mod weather;
@@ -56,6 +57,7 @@ fn write_frames() {
     let folder = PathBuf::from(std::env::var_os("SIM3X_FRAMES").unwrap());
     let shots = [
         flying::SHOTS,
+        instruments::SHOTS,
         autopilot::SHOTS,
         hazards::SHOTS,
         pages::SHOTS,

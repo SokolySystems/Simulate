@@ -50,6 +50,8 @@ pub struct Attitude {
     pub roll_deg: f64,
     /// Magnetic heading, degrees, while the magnetometer is valid.
     pub heading_deg: Option<f64>,
+    /// The heading is valid, yet it may be outside the reference's own accuracy.
+    pub heading_doubtful: bool,
     /// Rate of turn, degrees per second, right positive.
     pub turn_rate_dps: f64,
     /// Lateral acceleration, g, positive when the ball is displaced to the left.
@@ -201,6 +203,10 @@ pub struct Sensed {
     pub air: Option<AirData>,
     /// Attitude and heading.
     pub attitude: Option<Attitude>,
+    /// While the attitude reference is finding its level: the share of that it has done, zero
+    /// to one. An attitude it gives meanwhile is usable, but to be checked against the
+    /// standby's; until it first knows its level it gives none.
+    pub aligning: Option<f64>,
     /// The independent standby instrument.
     pub standby: Option<Standby>,
     /// Satellite navigation.

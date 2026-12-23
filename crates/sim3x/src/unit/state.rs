@@ -79,6 +79,10 @@ pub(crate) struct State {
     /// The volumes that changed lately.
     pub(crate) volumes: VolumeWatch,
     heading: Option<HeadingDrawn>,
+    /// The accelerometer that came up by itself was put away.
+    pub(crate) g_away: bool,
+    /// When the present traffic alert began, seconds.
+    pub(crate) traffic_since_s: Option<f64>,
 }
 
 impl State {
@@ -102,6 +106,8 @@ impl State {
             hazards: HazardLook::default(),
             volumes: VolumeWatch::default(),
             heading: None,
+            g_away: false,
+            traffic_since_s: None,
         }
     }
 
@@ -109,6 +115,9 @@ impl State {
     pub(crate) fn follow(&mut self, suite: &Suite, now_s: f64) {
         self.map.follow(suite);
         self.follow_heading(suite, now_s);
+        self.g_away &= super::pfd::calls_for_g(suite);
+        let traffic = suite.hazards.traffic_alert();
+        self.traffic_since_s = traffic.map(|_| self.traffic_since_s.unwrap_or(now_s));
     }
 
     /// The heading comes up on the compass arc with the map, and again after a turn.

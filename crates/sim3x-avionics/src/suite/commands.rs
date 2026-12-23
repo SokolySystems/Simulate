@@ -205,7 +205,12 @@ impl Suite {
                 NavSource::Vloc(receiver) => {
                     selections.set_course(usize::from(receiver), number(deg)?);
                 }
-                NavSource::Gps => self.fms.obs_deg = Some(wrap_360(number(deg)?)),
+                // Setting a course through a point ends the sequence of the plan, which
+                // the pilot asks for by itself.
+                NavSource::Gps => {
+                    let held = self.fms.obs_deg.as_mut().ok_or(Refusal::NoReference)?;
+                    *held = wrap_360(number(deg)?);
+                }
             },
             Select::TurnCourse(clicks) => return self.turn_course(clicks),
             Select::CentreCourse => return self.centre_course(),

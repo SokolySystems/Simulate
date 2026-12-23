@@ -70,7 +70,7 @@ impl Afcs {
         }
         let signal = |kind| {
             let vdi = situation.nav.vdi;
-            vdi.is_some_and(|vdi| vdi.kind == kind && vdi.up.is_some())
+            vdi.is_some_and(|vdi| vdi.kind == kind && !vdi.preview && vdi.up.is_some())
         };
         match self.vertical {
             Vertical::Glidepath => signal(VerticalKind::Glidepath),

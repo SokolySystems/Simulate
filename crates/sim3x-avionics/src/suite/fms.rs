@@ -86,6 +86,9 @@ pub struct Fms {
     pub guidance: Option<GpsGuidance>,
     /// Vertical guidance of a satellite approach.
     pub glidepath: Option<GlidepathSignal>,
+    /// The receiver has not the corrections the approach's glidepath needs, which leaves
+    /// lateral guidance alone.
+    pub downgraded: bool,
 }
 
 /// Points the recent list holds.

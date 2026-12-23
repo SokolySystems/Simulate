@@ -114,7 +114,7 @@ fn compose(
     let at = pfd::Layout::new(panes.instruments);
     instruments(p, view, &at)?;
     p.next_sheet();
-    if at.wide {
+    if at.wide && !pfd::unusual(suite) {
         inset::draw(p, view, &at)?;
     }
     let (bar, _) = SCREEN.split_top(data_bar::HEIGHT);
@@ -166,9 +166,13 @@ fn instruments(p: &mut Painter<'_>, view: &View<'_>, at: &pfd::Layout) -> Result
     let ahead = pfd::terrain_ahead(view.suite, at).filter(|_| view.state.terrain);
     let scene = pfd::Scene {
         suite: view.suite,
+        db: view.db,
+        cache: view.cache,
         at: *at,
         now_s: view.now_s,
         terrain_drawn: ahead.is_some(),
+        g_away: view.state.g_away,
+        traffic_since_s: view.state.traffic_since_s,
     };
     if let Some(ahead) = ahead {
         p.map(MapView {
@@ -177,6 +181,7 @@ fn instruments(p: &mut Painter<'_>, view: &View<'_>, at: &pfd::Layout) -> Result
             content: MapContent::Conformal(ahead),
         });
     }
+    p.scene(|ui| ui.clip(at.area, |ui| pfd::draw_behind(ui, &scene)))?;
     p.scene(|ui| ui.clip(at.area, |ui| pfd::draw_upper(ui, &scene)))?;
     p.scene(|ui| ui.clip(at.area, |ui| pfd::draw_lower(ui, &scene)))
 }

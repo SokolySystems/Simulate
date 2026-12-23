@@ -59,6 +59,35 @@ pub(crate) fn ownship(c: &mut Canvas<'_>, at: Point, clockwise_rad: f32, size: f
     });
 }
 
+/// A tower seen from the side: its foot at `foot`, `high` pixels tall and leaning by
+/// `leaning_rad` with the horizon, with rays at the top when it is lighted.
+pub(crate) fn tower(
+    c: &mut Canvas<'_>,
+    foot: Point,
+    high: f32,
+    leaning_rad: f32,
+    colour: Rgba8,
+    lighted: bool,
+) {
+    let half = (high * 0.28).clamp(3.0, 14.0);
+    c.placed(foot, -leaning_rad, |c| {
+        let shape = [pt(-half, 0.0), pt(0.0, -high), pt(half, 0.0)];
+        c.path(&shape, 4.0, Theme::BLACK);
+        c.path(&shape, 2.0, colour);
+        c.disc(pt(0.0, -1.0), 2.0, colour);
+        if !lighted {
+            return;
+        }
+        for side in [-1.0_f32, 1.0] {
+            for (x, y) in [(5.0, -3.0), (5.5, 1.0)] {
+                let from = pt(side * 2.0, -high + y * 0.4);
+                c.line(from, pt(side * x, -high + y), 1.5, colour);
+            }
+        }
+        c.line(pt(0.0, -high - 2.0), pt(0.0, -high - 6.0), 1.5, colour);
+    });
+}
+
 /// The sign of a page, in the bar that names it.
 pub(crate) fn page(c: &mut Canvas<'_>, at: Point, half: f32, page: super::act::Page) {
     use super::act::Page;

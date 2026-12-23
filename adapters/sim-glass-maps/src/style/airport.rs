@@ -8,7 +8,6 @@ const APRON: &str = "#4b5058";
 const TAXIWAY: &str = "#6a7079";
 const RUNWAY: &str = "#c9ccd0";
 const RUNWAY_AHEAD: &str = "#6d7075";
-const RUNWAY_EDGE_AHEAD: &str = "#f2f2f2";
 
 /// Width in pixels at each zoom of a strip `metres` wide in the middle latitudes, where the
 /// tiles hold only its centreline.
@@ -121,9 +120,9 @@ pub(super) fn names(shown: bool) -> [Value; 1] {
     .shown(shown)]
 }
 
-/// The pavement seen through the windscreen: runways edged in white, so that they stand out
-/// from far, and the taxiways between them.
-pub(super) fn ahead() -> [Value; 5] {
+/// The pavement seen through the windscreen. The instruments outline the runways, since
+/// only they know which one the approach is to.
+pub(super) fn ahead() -> [Value; 4] {
     [
         Layer::fill("aprons", "aeroway", APRON)
             .only(areas(&["apron", "taxiway"]))
@@ -135,7 +134,6 @@ pub(super) fn ahead() -> [Value; 5] {
         Layer::fill("runway-areas", "aeroway", RUNWAY_AHEAD)
             .only(areas(&["runway"]))
             .shown(true),
-        strips("runway-edges", "runway", RUNWAY_EDGE_AHEAD, 60.0).shown(true),
         strips("runways", "runway", RUNWAY_AHEAD, 45.0).shown(true),
     ]
 }

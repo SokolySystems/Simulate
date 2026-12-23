@@ -2,7 +2,6 @@
 
 use sim3x_avionics::Suite;
 use sim3x_avionics::command::TunerId;
-use sim3x_avionics::suite::nav::NavSource;
 use sim3x_avionics::suite::radios::{UserFrequency, written};
 
 use super::super::act::{Entry, NumberFor, TextFor};
@@ -22,10 +21,11 @@ pub(super) fn present(entry: &Entry, suite: &Suite) -> String {
             format!("{:.0}", selections.baro_inhg * HPA_PER_INHG)
         }
         Entry::Baro => format!("{:.0}", selections.baro_inhg * 100.0),
-        Entry::Course => match suite.nav.source {
-            NavSource::Gps => compass(suite.fms.obs_deg.unwrap_or(suite.nav.cdi.course_deg)),
-            NavSource::Vloc(_) => compass(suite.nav.cdi.course_deg),
-        },
+        Entry::Course => compass(suite.nav.cdi.course_deg),
+        Entry::Obs => {
+            let course = suite.fms.obs_deg.or(suite.nav.cdi.course());
+            course.map_or_else(String::new, compass)
+        }
         Entry::Code => format!("{:04o}", suite.radios.transponder.code),
         Entry::Frequency(id) => frequency(suite, *id),
         Entry::OwnFrequency(index, band) => own(suite, *index)
@@ -75,7 +75,9 @@ fn present_number(number: NumberFor, suite: &Suite) -> String {
         NumberFor::Burn => tenth(suite.load.burn_gal),
         NumberFor::VnavAltitude => profile.map_or_else(String::new, |p| whole(p.altitude_ft)),
         NumberFor::VnavRate => profile.map_or_else(|| "500".to_owned(), |p| whole(p.rate_fpm)),
-        NumberFor::VnavBefore => profile.map_or_else(|| "5".to_owned(), |p| tenth(p.before_nm)),
+        NumberFor::VnavBefore => {
+            profile.map_or_else(|| "5".to_owned(), |p| tenth(p.before_nm.abs()))
+        }
         NumberFor::ArrivalAlarm => tenth(suite.settings.alarms.arrival_nm.unwrap_or(1.0)),
         NumberFor::TankInterval => suite
             .settings

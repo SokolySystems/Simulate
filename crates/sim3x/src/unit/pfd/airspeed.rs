@@ -1,6 +1,6 @@
 //! The airspeed tape.
 
-use sim_glass::{Align, GroupId, LayerId, Rect, Rgba8, Theme, Ui, pt};
+use sim_glass::{Align, GroupId, LayerId, Point, Rect, Rgba8, Theme, Ui, pt};
 
 use sim3x_avionics::aircraft::SpeedMarks;
 
@@ -11,8 +11,12 @@ use super::Scene;
 
 /// Pixels a knot takes.
 const PX_PER_KT: f32 = 4.05;
-/// Below this the airspeed is not known, knots.
-const ALIVE_KT: f64 = 20.0;
+/// Below this the airspeed is not known, knots; the scale begins with it.
+const ALIVE_KT: f64 = 30.0;
+/// Where the scale rests while there is no airspeed, knots.
+const RESTS_KT: f64 = 23.0;
+/// Height of a line of the reference speeds listed on the scale.
+const LISTED_PX: f32 = 17.0;
 
 pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
     let tape = scene.at.airspeed;
@@ -39,7 +43,8 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
         return;
     };
     let ias = air.ias_kt;
-    let y = |kt: f64| middle - (kt - ias) as f32 * PX_PER_KT;
+    let shown = ias.max(RESTS_KT);
+    let y = |kt: f64| middle - (kt - shown) as f32 * PX_PER_KT;
     let speeds = &suite.aircraft.speeds;
     let edge = tape.right();
     ui.canvas.clipped(tape, |c| {
@@ -52,7 +57,7 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
             );
             c.fill(strip, colour);
         }
-        let first = (((ias - 40.0) / 5.0).floor() * 5.0).max(20.0) as i32;
+        let first = (((shown - 40.0) / 5.0).floor() * 5.0).max(ALIVE_KT) as i32;
         for step in 0..18 {
             let kt = first + step * 5;
             let at = y(f64::from(kt));
@@ -67,7 +72,12 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
     });
     barber(ui, scene, y(speeds.never_exceed_kt));
     trend(ui, scene, ias);
-    flags(ui, scene, &y);
+    if ias < ALIVE_KT {
+        listed(ui, scene);
+    } else {
+        flags(ui, scene, &y);
+    }
+    reference(ui, scene, &y);
     pointer(ui, scene, ias);
 }
 
@@ -146,7 +156,7 @@ fn trend(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, ias: f64) {
     ui.canvas.fill(bar, Theme::MAGENTA);
 }
 
-/// The lettered flags of the reference speeds, and the director's airspeed reference.
+/// The lettered flags of the reference speeds, each at its place on the scale.
 fn flags(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, y: &impl Fn(f64) -> f32) {
     let tape = scene.at.airspeed;
     let suite = scene.suite;
@@ -155,19 +165,45 @@ fn flags(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, y: &impl Fn(f64) -> f32) {
         if at < tape.y || at > tape.bottom() {
             continue;
         }
-        let left = tape.right() + 6.0;
-        let body = [
-            pt(left, at),
-            pt(left + 6.0, at - 8.0),
-            pt(left + 24.0, at - 8.0),
-            pt(left + 24.0, at + 8.0),
-            pt(left + 6.0, at + 8.0),
-        ];
-        ui.canvas.polygon(&body, Theme::BLACK);
-        let letter = flag.letter.to_string();
-        ui.canvas
-            .text(pt(left + 14.0, at), flight(9.0, Theme::CYAN), &letter);
+        lettered(ui, pt(tape.right() + 6.0, at), flag.letter);
     }
+}
+
+fn lettered(ui: &mut Ui<'_, '_, Act>, tip: Point, letter: char) {
+    let body = [
+        tip,
+        pt(tip.x + 6.0, tip.y - 8.0),
+        pt(tip.x + 24.0, tip.y - 8.0),
+        pt(tip.x + 24.0, tip.y + 8.0),
+        pt(tip.x + 6.0, tip.y + 8.0),
+    ];
+    ui.canvas.polygon(&body, Theme::BLACK);
+    let style = flight(9.0, Theme::CYAN);
+    ui.canvas
+        .text(pt(tip.x + 14.0, tip.y), style, &letter.to_string());
+}
+
+/// The reference speeds with their values, the fastest first, while there is no airspeed
+/// to show them beside.
+fn listed(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
+    let tape = scene.at.airspeed;
+    let mut flags: Vec<_> = scene.suite.aircraft.flags.iter().collect();
+    flags.sort_by(|a, b| b.kt.total_cmp(&a.kt));
+    let first = tape.bottom() - (flags.len() as f32 - 0.5) * LISTED_PX - 3.0;
+    for (index, flag) in flags.into_iter().enumerate() {
+        let y = first + index as f32 * LISTED_PX;
+        let style = flight(11.0, Theme::CYAN).right();
+        let right = tape.right() - 34.0;
+        ui.canvas
+            .text(pt(right, y), style, &format!("{:.0}", flag.kt));
+        lettered(ui, pt(right + 3.0, y), flag.letter);
+    }
+}
+
+/// The airspeed the director holds.
+fn reference(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, y: &impl Fn(f64) -> f32) {
+    let tape = scene.at.airspeed;
+    let suite = scene.suite;
     if suite.afcs.director && suite.afcs.vertical == sim3x_avionics::suite::afcs::Vertical::Airspeed
     {
         let at = y(suite.afcs.reference.ias_kt).clamp(tape.y, tape.bottom());
@@ -215,7 +251,7 @@ fn pointer(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, ias: f64) {
     let tail = Rect::new(tape.right() - 37.0, middle - 25.0, 18.0, 50.0);
     if ias < ALIVE_KT {
         let dashes = flight(19.0, colour);
-        ui.canvas.text(pt(tape.x + 46.0, middle), dashes, "---");
+        ui.canvas.text(pt(tape.x + 46.0, middle), dashes, "--");
         return;
     }
     let head = Rect::new(tape.x + 6.0, middle - 16.0, tail.x - tape.x - 7.0, 32.0);
@@ -230,6 +266,10 @@ fn readout(
     value: Option<String>,
     colour: Rgba8,
 ) {
+    let Some(value) = value else {
+        crossed(ui, plate, name);
+        return;
+    };
     ui.canvas.rounded(plate, 4.0, Some(PLATE), None);
     let y = plate.centre().y;
     ui.canvas.text(
@@ -237,36 +277,54 @@ fn readout(
         flight(10.5, Theme::LABEL).left(),
         name,
     );
-    let (text, style) = match &value {
-        Some(value) => (value.as_str(), flight(13.0, colour).of(GroupId::Air)),
-        None => ("---", flight(13.0, colour)),
-    };
+    let style = flight(13.0, colour).of(GroupId::Air);
     ui.canvas.runs(
         pt(plate.right() - 5.0, y),
         Align::Right,
-        &[(style, text), (flight(9.0, colour), "KT")],
+        &[(style, &value), (flight(9.0, colour), "KT")],
     );
 }
 
-/// The cross over an instrument that has no data.
+/// The cross over an instrument that has no data, with its name.
 pub(super) fn failed(ui: &mut Ui<'_, '_, Act>, area: Rect, words: &str) {
+    crossed(ui, area, "");
     ui.canvas.layer(LayerId::Failure);
-    ui.canvas.line(
-        pt(area.x, area.y),
-        pt(area.right(), area.bottom()),
-        4.0,
-        Theme::RED,
-    );
-    ui.canvas.line(
-        pt(area.right(), area.y),
-        pt(area.x, area.bottom()),
-        4.0,
-        Theme::RED,
-    );
-    let plate = Rect::centred(area.centre(), area.w.min(92.0), 40.0);
-    ui.canvas.fill(plate, Theme::BLACK);
-    ui.lines(plate.inset(3.0), words, flight(11.0, Theme::YELLOW));
+    let centre = area.centre();
+    if area.h > 2.0 * area.w {
+        // Down a tape each word is a column.
+        for (word, x) in words.lines().zip([-16.0_f32, 16.0]) {
+            for (index, letter) in (0_u8..).zip(word.chars()) {
+                let at = pt(centre.x + x, area.y + 62.0 + f32::from(index) * 20.0);
+                let style = flight(15.0, Theme::YELLOW);
+                ui.canvas.text(at, style, letter.encode_utf8(&mut [0; 4]));
+            }
+        }
+    } else {
+        let plate = Rect::centred(centre, area.w.min(92.0), 40.0);
+        ui.canvas.fill(plate, Theme::BLACK);
+        ui.lines(plate.inset(3.0), words, flight(11.0, Theme::YELLOW));
+    }
     ui.canvas.layer(LayerId::Annunciation);
+}
+
+/// A red cross on dark red, with the name of what is lost across it.
+pub(in crate::unit) fn crossed(ui: &mut Ui<'_, '_, Act>, area: Rect, name: &str) {
+    ui.canvas.layer(LayerId::Failure);
+    ui.canvas.fill(area, super::FAILED);
+    let wide = if area.w.min(area.h) < 40.0 { 2.5 } else { 4.0 };
+    cross(ui, area, wide);
+    let style = flight(12.5, Theme::YELLOW);
+    ui.canvas.text(area.centre(), style, name);
+    ui.canvas.layer(LayerId::Annunciation);
+}
+
+/// A red cross from corner to corner of `area`.
+pub(super) fn cross(ui: &mut Ui<'_, '_, Act>, area: Rect, wide: f32) {
+    let (left, right) = (area.x + 2.0, area.right() - 2.0);
+    let (top, bottom) = (area.y + 2.0, area.bottom() - 2.0);
+    for (a, b) in [(left, right), (right, left)] {
+        ui.canvas.line(pt(a, top), pt(b, bottom), wide, Theme::RED);
+    }
 }
 
 /// Whether a caution that flashes until something changes is lit.

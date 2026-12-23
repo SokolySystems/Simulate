@@ -68,7 +68,7 @@ impl Entry {
     /// Most characters it takes.
     const fn longest(&self) -> usize {
         match self {
-            Self::Heading | Self::Course => 3,
+            Self::Heading | Self::Course | Self::Obs => 3,
             Self::Baro | Self::Code => 4,
             Self::Altitude | Self::Minimums | Self::Number(_) => 5,
             Self::Frequency(_) | Self::OwnFrequency(..) => 6,

@@ -111,11 +111,15 @@ impl Installation {
         let heard = readings.traffic;
         let receiver = data_link::receiver(heard.is_some(), readings.fix, air.is_some());
         let traffic = heard.map(|heard| data_link::transponding(heard, utc_s, air));
+        let aligning = (self.uptime_s < ALIGN_S).then_some(self.uptime_s / ALIGN_S);
         Sensed {
             uptime_s: self.uptime_s,
             utc_s: readings.fix.then_some(readings.utc_s),
             air: self.air.step(pressures, stall_kt, dt_s),
-            attitude: motion.map(|m| m.attitude(db)),
+            attitude: motion
+                .filter(|_| aligning.is_none())
+                .map(|m| m.attitude(db)),
+            aligning,
             standby: None,
             gps: motion.filter(|_| readings.fix).map(|m| m.fix()),
             satellites: satellites::in_view(readings.antenna, readings.utc_s),
@@ -136,6 +140,8 @@ impl Installation {
     }
 }
 
+/// Time from power-up until the attitude reference has aligned itself, seconds.
+const ALIGN_S: f64 = 30.0;
 /// Flap angle of the landing stall speed, degrees.
 const FULL_FLAPS_DEG: f64 = 30.0;
 
@@ -189,6 +195,7 @@ impl Motion {
             pitch_deg: pitch.to_degrees(),
             roll_deg: roll.to_degrees(),
             heading_deg: Some(wrap_360(heading_true - db.variation_deg(self.at()))),
+            heading_doubtful: false,
             turn_rate_dps: turn.to_degrees(),
             lateral_g: force.y,
             normal_g: -force.z,

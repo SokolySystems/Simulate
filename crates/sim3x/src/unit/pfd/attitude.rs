@@ -2,15 +2,13 @@
 
 use sim_glass::{GroupId, LayerId, Point, Rect, Theme, Ui, polar, pt};
 
-use sim3x_avionics::earth::wrap_180;
-use sim3x_avionics::suite::hazards::Threat;
+use sim3x_avionics::sensed::Attitude;
 
-use super::super::act::Act;
+use super::super::act::{Act, Popup};
 use super::super::style::flight;
-use super::{PX_PER_DEG, Scene, director, pathways};
+use super::eye::Eye;
+use super::{FAILED, PX_PER_DEG, Scene, chevrons, director, incidence, outside, roll};
 
-/// Radius of the roll scale.
-const ROLL_RADIUS: f32 = 127.0;
 /// Farthest the pitch scale reaches from the aircraft symbol.
 const LADDER_REACH: f32 = 86.0;
 
@@ -23,6 +21,24 @@ pub(super) struct Horizon {
 }
 
 impl Horizon {
+    /// The horizon of `attitude` round the aircraft symbol at `centre`.
+    fn of(centre: Point, attitude: &Attitude) -> Self {
+        Self {
+            centre,
+            pitch: attitude.pitch_deg as f32,
+            roll: attitude.roll_deg as f32,
+        }
+    }
+
+    /// The direction that appears at `at`: degrees right of the nose and above the
+    /// horizon.
+    fn direction(&self, at: Point) -> [f32; 2] {
+        let (x, y) = (at.x - self.centre.x, at.y - self.centre.y);
+        let (sin, cos) = self.roll.to_radians().sin_cos();
+        let (right, down) = (x * cos - y * sin, x * sin + y * cos);
+        [right / PX_PER_DEG, self.pitch - down / PX_PER_DEG]
+    }
+
     /// Where a direction `right_deg` of the nose and `up_deg` above the horizon appears.
     pub(super) fn place(&self, right_deg: f32, up_deg: f32) -> Point {
         let (x, y) = (right_deg * PX_PER_DEG, (self.pitch - up_deg) * PX_PER_DEG);
@@ -34,70 +50,181 @@ impl Horizon {
     }
 }
 
-/// The attitude indicator, or the cross that says there is none.
-pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
+/// What lies behind the instruments: the sky, the ground and what is on it. Where the
+/// host draws the terrain, that shows through.
+pub(super) fn behind(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, eye: Option<&Eye>) {
     let at = &scene.at;
     let round = scene.suite.settings.pfd.round_attitude && at.wide;
+    ui.canvas.layer(LayerId::Background);
     let Some(attitude) = scene.suite.sensed.attitude else {
-        ui.canvas.layer(LayerId::Background);
         ui.canvas.fill(at.area, Theme::BLACK);
-        failed(ui, at.centre);
         return;
     };
-    let horizon = Horizon {
-        centre: at.centre,
-        pitch: attitude.pitch_deg as f32,
-        roll: attitude.roll_deg as f32,
-    };
-    ui.canvas.layer(LayerId::Background);
+    let horizon = Horizon::of(at.centre, &attitude);
     if round {
         ui.canvas.fill(at.area, Theme::BLACK);
         ball(ui, &horizon);
-    } else if !scene.terrain_drawn {
+        return;
+    }
+    if !scene.terrain_drawn {
         sky_and_ground(ui, at.area, &horizon);
     }
+    edge_band(ui, scene, &horizon, eye);
     ui.canvas.layer(LayerId::Attitude);
-    if !round {
+    let flat = horizon.place(0.0, 0.0);
+    // The terrain is drawn as an eye sees it, which the line must agree with.
+    let seen = eye.filter(|_| scene.terrain_drawn);
+    let flat = seen.map_or(Some(flat), |eye| eye.sight(0.0, 0.0));
+    if let Some(flat) = flat {
         let far = at.area.w;
-        ui.canvas.line(
-            polar(horizon.place(0.0, 0.0), far, level(&horizon, -90.0)),
-            polar(horizon.place(0.0, 0.0), far, level(&horizon, 90.0)),
-            2.0,
-            Theme::WHITE,
-        );
+        let end = |deg: f32| polar(flat, far, level(&horizon, deg));
+        ui.canvas.line(end(-90.0), end(90.0), 2.0, Theme::WHITE);
     }
+    if let Some(eye) = eye {
+        outside::draw(ui, scene, eye);
+    }
+}
+
+/// The attitude indicator, or the words and the cross that say there is none.
+pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, eye: Option<&Eye>) {
+    let at = &scene.at;
+    // Beneath everything else there is to touch.
+    ui.hit(at.between_tapes(), Act::Open(Popup::PfdOptions));
+    let Some(attitude) = scene.suite.sensed.attitude else {
+        without(ui, scene);
+        return;
+    };
+    let horizon = Horizon::of(at.centre, &attitude);
+    ui.canvas.layer(LayerId::Attitude);
+    chevrons::draw(ui, scene, &horizon);
     ladder(ui, &horizon);
-    if !round {
-        outside(ui, scene, &horizon);
+    ui.canvas.layer(LayerId::Guidance);
+    roll::draw(ui, scene, horizon.roll);
+    let usual = !super::unusual(scene.suite);
+    if usual {
+        director::draw(ui, scene, &horizon);
+    }
+    incidence::draw(ui, scene);
+    symbol(ui, at.centre);
+    if let Some(eye) = eye.filter(|_| usual) {
+        outside::flight_path(ui, scene, eye);
+    }
+    aligning(ui, scene);
+}
+
+/// No attitude: the roll scale and the aircraft symbol stay, over the words that say why.
+fn without(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
+    let at = &scene.at;
+    let between = at.between_tapes();
+    let level_sought = scene.suite.sensed.aligning.is_some();
+    if !level_sought {
+        ui.canvas.layer(LayerId::Background);
+        ui.canvas.fill(between, FAILED);
     }
     ui.canvas.layer(LayerId::Guidance);
-    roll_scale(ui, scene, &horizon);
-    director::draw(ui, scene, &horizon);
+    roll::draw(ui, scene, 0.0);
     symbol(ui, at.centre);
+    if level_sought {
+        aligning(ui, scene);
+        return;
+    }
+    ui.canvas.layer(LayerId::Failure);
+    super::airspeed::cross(ui, between, 5.0);
+    let word = pt(at.centre.x, at.centre.y - WORD_PX);
+    ui.canvas
+        .text(word, flight(16.0, Theme::YELLOW), "ATTITUDE FAIL");
+}
+
+/// How far above the aircraft symbol the state of the attitude reference stands, pixels.
+const WORD_PX: f32 = 62.0;
+
+/// That the attitude reference finds its level, how far it has got, and, while it gives no
+/// attitude in flight, what helps it.
+fn aligning(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
+    let sensed = &scene.suite.sensed;
+    let Some(done) = sensed.aligning else { return };
+    let centre = scene.at.centre;
+    let word = pt(centre.x, centre.y - WORD_PX);
+    ui.canvas
+        .text(word, flight(16.0, Theme::YELLOW), "AHRS ALIGN");
+    let bar = Rect::centred(pt(centre.x, word.y + 23.0), 176.0, 15.0);
+    let (share, _) = bar.split_left(bar.w * done.clamp(0.0, 1.0) as f32);
+    let dim = Theme::mix(Theme::YELLOW, Theme::BLACK, 0.55);
+    ui.canvas.fill(share, dim);
+    ui.canvas.frame(bar, 1.5, Theme::YELLOW);
+    if sensed.attitude.is_none() && !sensed.on_ground {
+        let below = pt(centre.x, bar.bottom() + 14.0);
+        let style = flight(12.0, Theme::YELLOW);
+        ui.canvas.text(below, style, "KEEP WINGS LEVEL");
+    }
+}
+
+/// How wide the band of the hidden half is, pixels: at the top it must show below the
+/// mode annunciator.
+const BAND_PX: [f32; 2] = [56.0, 26.0];
+
+/// When the ground or the sky fills the view, a band of the other at the edge that is
+/// nearer to it, so that neither is lost from sight.
+fn edge_band(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, horizon: &Horizon, eye: Option<&Eye>) {
+    let area = scene.at.area;
+    let corners = [
+        pt(area.x, area.y),
+        pt(area.right(), area.y),
+        pt(area.right(), area.bottom()),
+        pt(area.x, area.bottom()),
+    ];
+    let ups = corners.map(|corner| horizon.direction(corner)[1]);
+    let highest = ups.into_iter().fold(f32::MIN, f32::max);
+    let lowest = ups.into_iter().fold(f32::MAX, f32::min);
+    let relief = eye.filter(|_| scene.terrain_drawn);
+    let covered = |eye: &Eye| {
+        let above = corners
+            .iter()
+            .filter(|corner| horizon.direction(**corner)[1] > 0.0);
+        let mut above = above.map(|corner| horizon.direction(*corner));
+        above.all(|[right, up]| eye.skyline_deg(right, &scene.cache.ahead) > f64::from(up))
+    };
+    // Across the view, as far in from its edge as seen from the aircraft symbol.
+    let edge = |toward: f32| {
+        let way = polar(pt(0.0, 0.0), 1.0, level(horizon, toward));
+        let reach = |room: f32, step: f32| {
+            if step.abs() < 1e-3 {
+                f32::MAX
+            } else {
+                room / step.abs()
+            }
+        };
+        let (centre, across) = (horizon.centre, area.w / 2.0);
+        let room = if way.y < 0.0 {
+            centre.y - area.y
+        } else {
+            area.bottom() - centre.y
+        };
+        reach(across, way.x).min(reach(room, way.y)) / PX_PER_DEG
+    };
+    let [below_modes, at_foot] = BAND_PX.map(|px| px / PX_PER_DEG);
+    let (colour, from, to) = if highest < 0.0 || relief.is_some_and(covered) {
+        let from = horizon.pitch + edge(0.0) - below_modes;
+        (Theme::SKY_LOW, from, highest + 10.0)
+    } else if lowest > 0.0 {
+        let from = horizon.pitch - edge(180.0) + at_foot;
+        (Theme::GROUND_FAR, from, lowest - 10.0)
+    } else {
+        return;
+    };
+    let band = [
+        horizon.place(-180.0, from),
+        horizon.place(180.0, from),
+        horizon.place(180.0, to),
+        horizon.place(-180.0, to),
+    ];
+    ui.canvas.clipped(area, |c| c.polygon(&band, colour));
 }
 
 /// The screen angle, radians clockwise from up, of the direction `deg` from the
 /// aircraft's up when the wings are level with the earth.
 fn level(horizon: &Horizon, deg: f32) -> f32 {
     (deg - horizon.roll).to_radians()
-}
-
-fn failed(ui: &mut Ui<'_, '_, Act>, centre: Point) {
-    ui.canvas.layer(LayerId::Failure);
-    let cross = Rect::centred(centre, 250.0, 200.0);
-    let corners = [
-        [pt(cross.x, cross.y), pt(cross.right(), cross.bottom())],
-        [pt(cross.right(), cross.y), pt(cross.x, cross.bottom())],
-    ];
-    for [a, b] in corners {
-        ui.canvas.line(a, b, 5.0, Theme::RED);
-    }
-    let plate = Rect::centred(centre, 170.0, 34.0);
-    ui.canvas.fill(plate, Theme::BLACK);
-    ui.canvas.frame(plate, 2.0, Theme::YELLOW);
-    ui.canvas
-        .text(centre, flight(16.0, Theme::YELLOW), "ATTITUDE FAIL");
-    ui.canvas.layer(LayerId::Annunciation);
 }
 
 /// Bands of colour between the horizon and where the colour no longer changes.
@@ -181,165 +308,6 @@ fn ladder(ui: &mut Ui<'_, '_, Act>, horizon: &Horizon) {
                 c.text(pt(0.0, 0.0), style, &label);
             });
         }
-    }
-    unusual(ui, horizon);
-}
-
-/// Chevrons that point back to the horizon at steep pitches.
-fn unusual(ui: &mut Ui<'_, '_, Act>, horizon: &Horizon) {
-    let toward: f32 = if horizon.pitch > 30.0 {
-        1.0
-    } else if horizon.pitch < -20.0 {
-        -1.0
-    } else {
-        return;
-    };
-    for step in 1..=3_u8 {
-        let deg = toward * (20.0 + 15.0 * f32::from(step));
-        if (deg - horizon.pitch).abs() * PX_PER_DEG > LADDER_REACH {
-            continue;
-        }
-        let tip = horizon.place(0.0, deg - toward * 1.8);
-        for side in [-2.4_f32, 2.4] {
-            let wing = horizon.place(side, deg + toward * 1.8);
-            ui.canvas.line(tip, wing, 7.0, Theme::RED);
-        }
-    }
-}
-
-fn roll_scale(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, horizon: &Horizon) {
-    let pfd = &scene.suite.settings.pfd;
-    let centre = horizon.centre;
-    // The scale turns with the sky, or stays while its pointer does.
-    let scale_deg = if pfd.sky_pointer { 0.0 } else { -horizon.roll };
-    let at = |deg: f32, radius: f32| polar(centre, radius, (scale_deg + deg).to_radians());
-    let canvas = &mut *ui.canvas;
-    canvas.arc(
-        centre,
-        ROLL_RADIUS,
-        [(scale_deg - 60.0).to_radians(), 120.0_f32.to_radians()],
-        2.0,
-        Theme::WHITE,
-    );
-    for mark in [10.0_f32, 20.0, 30.0, 45.0, 60.0] {
-        let long = if mark == 30.0 || mark == 60.0 {
-            18.0
-        } else {
-            9.0
-        };
-        for deg in [-mark, mark] {
-            canvas.line(
-                at(deg, ROLL_RADIUS),
-                at(deg, ROLL_RADIUS + long),
-                2.0,
-                Theme::WHITE,
-            );
-        }
-    }
-    let triangle = |deg: f32, tip: f32, base: f32, half: f32, turn: f32| {
-        let angle = (turn + deg).to_radians();
-        let foot = polar(centre, base, angle);
-        let side = |s: f32| polar(foot, half, angle + s * std::f32::consts::FRAC_PI_2);
-        [polar(centre, tip, angle), side(1.0), side(-1.0)]
-    };
-    let zero = triangle(0.0, ROLL_RADIUS + 1.0, ROLL_RADIUS + 16.0, 8.0, scale_deg);
-    canvas.polygon(&zero, Theme::WHITE);
-    let pointer_deg = if pfd.sky_pointer { -horizon.roll } else { 0.0 };
-    let pointer = triangle(0.0, ROLL_RADIUS - 1.0, ROLL_RADIUS - 16.0, 8.0, pointer_deg);
-    canvas.polygon(&pointer, Theme::WHITE);
-    if let (true, Some(tas)) = (pfd.standard_rate, scene.suite.flight.tas_kt) {
-        // Bank of a three-degree-a-second turn at this speed.
-        let bank = (tas.max(40.0) * 0.002_746).atan().to_degrees() as f32;
-        for deg in [-bank, bank] {
-            let mark = triangle(deg, ROLL_RADIUS + 1.0, ROLL_RADIUS + 12.0, 6.0, scale_deg);
-            canvas.polygon(&mark, Theme::GREEN);
-        }
-    }
-    if scene.suite.afcs.protection.armed && scene.suite.afcs.protection.enabled {
-        protection_marks(ui, scene, &at);
-    }
-}
-
-/// Double bars where envelope protection starts pushing, and lets go once it does.
-fn protection_marks(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, at: &impl Fn(f32, f32) -> Point) {
-    let afcs = &scene.suite.afcs;
-    let [on, off] = scene.suite.aircraft.autopilot.protected_bank_deg;
-    let pushing = afcs.protection.push().roll.map(|push| push.toward_deg);
-    for side in [-1.0_f64, 1.0] {
-        let pushed = pushing.is_some_and(|deg| deg * side > 0.0);
-        let bank = (if pushed { off } else { on } * side) as f32;
-        for apart in [-1.6_f32, 1.6] {
-            ui.canvas.line(
-                at(bank + apart, ROLL_RADIUS - 11.0),
-                at(bank + apart, ROLL_RADIUS + 18.0),
-                3.0,
-                Theme::GREEN,
-            );
-        }
-    }
-}
-
-/// What is outside: the flight path, the airport's traffic and the gates of the plan.
-fn outside(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, horizon: &Horizon) {
-    let suite = scene.suite;
-    let pfd = &suite.settings.pfd;
-    let Some(fix) = suite.sensed.gps else { return };
-    let heading = suite.sensed.attitude.and_then(|a| a.heading_deg);
-    let Some(heading) = heading else { return };
-    let heading_true = heading + suite.flight.variation_deg;
-    ui.canvas.layer(LayerId::Guidance);
-    if pfd.pathways {
-        pathways::draw(ui, suite, scene.at.area, horizon);
-    }
-    if pfd.traffic {
-        for track in &suite.hazards.traffic {
-            let Some(above) = track.above_ft.filter(|_| track.threat > Threat::Other) else {
-                continue;
-            };
-            let right = wrap_180(track.bearing_deg - heading_true);
-            if right.abs() > 38.0 {
-                continue;
-            }
-            let along = track.distance_nm.max(0.05) * sim3x_avionics::earth::FEET_PER_NM;
-            let place = horizon.place(right as f32, (above / along).atan().to_degrees() as f32);
-            let near = (10.0 / track.distance_nm.max(0.5)).clamp(4.0, 12.0) as f32;
-            if track.threat == Threat::Alert {
-                ui.canvas.disc(place, near, Theme::YELLOW);
-            } else {
-                diamond(ui, place, near);
-            }
-        }
-    }
-    if pfd.flight_path_marker && fix.ground_speed_kt > 30.0 {
-        let along_fpm = fix.ground_speed_kt * sim3x_avionics::earth::FEET_PER_NM / 60.0;
-        let up = (fix.vertical_fpm / along_fpm).atan().to_degrees();
-        let right = wrap_180(fix.track_deg - heading_true).clamp(-14.0, 14.0);
-        marker(ui, horizon.place(right as f32, up as f32));
-    }
-}
-
-fn diamond(ui: &mut Ui<'_, '_, Act>, at: Point, half: f32) {
-    let corners = [
-        pt(at.x, at.y - half),
-        pt(at.x + half, at.y),
-        pt(at.x, at.y + half),
-        pt(at.x - half, at.y),
-    ];
-    ui.canvas.polygon(&corners, Theme::WHITE);
-}
-
-/// The flight path marker: a ring with wings and a fin.
-fn marker(ui: &mut Ui<'_, '_, Act>, at: Point) {
-    let canvas = &mut *ui.canvas;
-    let strokes = [
-        (pt(at.x - 21.0, at.y), pt(at.x - 9.0, at.y)),
-        (pt(at.x + 9.0, at.y), pt(at.x + 21.0, at.y)),
-        (pt(at.x, at.y - 18.0), pt(at.x, at.y - 9.0)),
-    ];
-    canvas.ring(at, 9.0, 5.0, Theme::with_alpha(Theme::BLACK, 170));
-    canvas.ring(at, 9.0, 2.5, Theme::GREEN);
-    for (a, b) in strokes {
-        canvas.edged_line(a, b, 2.5, Theme::GREEN);
     }
 }
 

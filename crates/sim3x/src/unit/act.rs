@@ -132,6 +132,8 @@ pub(crate) enum Entry {
     Altitude,
     Baro,
     Course,
+    /// The course held through the active waypoint.
+    Obs,
     Minimums,
     Code,
     Frequency(TunerId),
@@ -322,6 +324,10 @@ pub(crate) enum Act {
     ZoomInset(usize, i32),
     /// Works what the display shows of the hazards.
     Hazard(HazardAct),
+    /// Puts the accelerometer away that came up by itself.
+    PutGAway,
+    /// Writes a value on the keypad, to be entered.
+    Fill(String),
     /// Leaves the page that shows the databases as power comes on.
     Continue,
 }

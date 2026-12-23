@@ -4,7 +4,7 @@
 use sim_glass::{ButtonLook, Rect, Theme, Ui, pt};
 
 use sim3x_avionics::command::{AlertCommand, Command, NavCommand, Setting};
-use sim3x_avionics::suite::nav::BearingSource;
+use sim3x_avionics::suite::nav::{BearingSource, NavSource};
 use sim3x_avionics::suite::settings::{DataField, Inset, PfdSetup};
 use sim3x_avionics::suite::timers::TimerCommand;
 
@@ -64,6 +64,21 @@ fn bearing(name: &str, index: u8, now: BearingSource) -> Row {
     Row::choice(name, chosen.unwrap_or(0), options)
 }
 
+/// What the course needle follows.
+fn course_source(now: NavSource) -> Row {
+    let sources = [
+        ("GPS", NavSource::Gps),
+        ("VLOC1", NavSource::Vloc(0)),
+        ("VLOC2", NavSource::Vloc(1)),
+    ];
+    let chosen = sources.iter().position(|(_, source)| *source == now);
+    let options = sources.map(|(label, source)| {
+        let command = Command::Nav(NavCommand::Source(source));
+        (label.to_owned(), Act::SendClose(command))
+    });
+    Row::choice("CDI Source", chosen.unwrap_or(0), options.to_vec())
+}
+
 /// The options of the flight instruments.
 pub(super) fn pfd(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
     let inside = ui.window(window, "PFD Options", Some(Act::Nothing));
@@ -74,7 +89,7 @@ pub(super) fn pfd(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
     let minimums = suite
         .selections
         .minimums_ft
-        .map_or_else(|| "Off".to_owned(), |ft| format!("{ft:.0} FT"));
+        .map_or_else(|| "Set...".to_owned(), |ft| format!("{ft:.0} FT"));
     let running = suite.timers.user.running;
     let toggle = if running {
         TimerCommand::Stop
@@ -93,6 +108,7 @@ pub(super) fn pfd(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
         pfd_choice(setup, "Right Inset Window", right, &INSETS, |s, inset| {
             s.insets = [s.insets[0], inset];
         }),
+        course_source(suite.nav.source),
         bearing("Bearing Pointer 1", 0, first),
         bearing("Bearing Pointer 2", 1, second),
         Row::Value("Timer".to_owned(), timer, Act::Send(Command::Timer(toggle))),

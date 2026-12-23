@@ -241,7 +241,9 @@ pub(super) const SHOTS: &[Shot] = &[
             1.0,
         );
         crew.flier.send(Command::Select(Select::Altitude(1_200.0)));
-        crew.pass(230.0);
+        crew.flier
+            .fly_until(900.0, |flier| flier.altitude_ft < 2_700.0);
+        crew.pass(1.0);
     }),
     ("07-failed-attitude", |crew| {
         full(crew);

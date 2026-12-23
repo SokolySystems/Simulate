@@ -161,12 +161,13 @@ impl Flier {
                 pressure_alt_ft: self.altitude_ft,
                 vs_fpm: self.vs_fpm,
                 oat_c: Some(15.0 - 0.002 * self.altitude_ft),
-                aoa: Some(0.4),
+                aoa: Some(self.lift_used(ias)),
             }),
             attitude: Some(Attitude {
                 pitch_deg: self.pitch_deg,
                 roll_deg: self.roll_deg,
                 heading_deg: Some(wrap_360(self.heading_true - VARIATION_DEG)),
+                heading_doubtful: false,
                 turn_rate_dps: self.turn_rate(),
                 lateral_g: 0.0,
                 normal_g: 1.0 / cos(self.roll_deg.to_radians()),
@@ -197,6 +198,13 @@ impl Flier {
         };
         (self.fault)(&mut sensed);
         sensed
+    }
+
+    /// How much of the lift the wing can give at `ias_kt` it is giving, one at the stall.
+    fn lift_used(&self, ias_kt: f64) -> f64 {
+        const STALL_KT: f64 = 48.0;
+        let load = 1.0 / cos(self.roll_deg.to_radians());
+        load * pow(STALL_KT / ias_kt.max(25.0), 2.0)
     }
 
     fn receive(&self, receiver: usize) -> Option<NavSignal> {

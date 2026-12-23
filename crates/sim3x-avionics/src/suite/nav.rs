@@ -69,6 +69,15 @@ pub struct Cdi {
     pub across_nm: Option<f64>,
 }
 
+impl Cdi {
+    /// The course there is to show, degrees magnetic: a receiver's is the pilot's own, that
+    /// of a plan is known only while the plan is being followed.
+    #[must_use]
+    pub fn course(&self) -> Option<f64> {
+        (self.kind != SourceKind::Gps || self.right.is_some()).then_some(self.course_deg)
+    }
+}
+
 /// Which signal the vertical deviation shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VerticalKind {
@@ -133,6 +142,8 @@ pub struct Nav {
     pub bearing_sources: [BearingSource; 2],
     /// The course deviation.
     pub cdi: Cdi,
+    /// The course the first receiver receives while the plan is still followed.
+    pub ahead: Option<Cdi>,
     /// The vertical deviation.
     pub vdi: Option<Vdi>,
     /// The bearing pointers.
@@ -161,19 +172,22 @@ impl Nav {
         airports: Airports<'_>,
     ) {
         self.switch_to_localizer(sensed, fms);
-        self.cdi = match self.source {
-            NavSource::Gps => gps_cdi(fms, variation),
-            NavSource::Vloc(receiver) => {
-                let receiver = usize::from(receiver);
-                let signal = sensed.nav.get(receiver).and_then(Option::as_ref);
-                // A localizer has one course; its needle is slewed to it.
-                if let Some(NavGuidance::Localizer { course_deg, .. }) = signal.map(|s| s.guidance)
-                {
-                    selections.set_course(receiver, course_deg);
-                }
-                let course = selections.course_deg.get(receiver).copied();
-                receiver_cdi(signal, course.unwrap_or(360.0))
+        let mut received = |receiver: usize| {
+            let signal = sensed.nav.get(receiver).and_then(Option::as_ref);
+            // A localizer has one course; its needle is slewed to it.
+            if let Some(NavGuidance::Localizer { course_deg, .. }) = signal.map(|s| s.guidance) {
+                selections.set_course(receiver, course_deg);
             }
+            let course = selections.course_deg.get(receiver).copied();
+            receiver_cdi(signal, course.unwrap_or(360.0))
+        };
+        (self.cdi, self.ahead) = match self.source {
+            NavSource::Gps => {
+                let ahead = received(0);
+                let ahead = ahead.right.is_some().then_some(ahead);
+                (gps_cdi(fms, variation), ahead)
+            }
+            NavSource::Vloc(receiver) => (received(usize::from(receiver)), None),
         };
         self.vdi = self.vertical(sensed, fms);
         let here = sensed.gps.map(|fix| fix.at);
@@ -232,14 +246,22 @@ impl Nav {
         };
         match self.source {
             NavSource::Gps => {
-                if let Some(path) = fms.glidepath {
+                if fms.glidepath.is_some() || fms.glidepath_lost() {
                     return Some(Vdi {
                         kind: VerticalKind::Glidepath,
-                        up: Some(path.up),
+                        up: fms.glidepath.map(|path| path.up),
                         preview: false,
                     });
                 }
-                // The glide slope waiting on the tuned localizer is shown ahead of time.
+                // The path not yet flown is shown ahead of time: that of the plan's
+                // approach, or the glide slope waiting on the tuned localizer.
+                if let Some(path) = sensed.gps.and_then(|fix| fms.vertical_ahead(&fix)) {
+                    return Some(Vdi {
+                        kind: VerticalKind::Glidepath,
+                        up: Some(path.up),
+                        preview: true,
+                    });
+                }
                 slope(0)?.map(|up| Vdi {
                     kind: VerticalKind::Glideslope,
                     up: Some(up / GLIDESLOPE_FULL_DEG),

@@ -4,10 +4,10 @@ use libm::tan;
 use serde::{Deserialize, Serialize};
 
 use crate::earth::{FEET_PER_NM, LatLon, wrap_180};
-use crate::navdata::{Airport, ApproachGuidance, FixRole, RunwayEnd};
+use crate::navdata::{Airport, ApproachGuidance, FixRole, ProcedureKind, RunwayEnd};
 use crate::sensed::GpsFix;
 
-use super::Fms;
+use super::{Fms, PlanPoint, PointOrigin};
 
 /// Glide path angle where none is published, degrees.
 const DEFAULT_ANGLE_DEG: f64 = 3.0;
@@ -59,6 +59,13 @@ impl FinalPath {
         }
     }
 
+    /// Altitude of the path `out_nm` nautical miles before the threshold, feet.
+    #[must_use]
+    pub fn height_ft(&self, out_nm: f64) -> f64 {
+        let slope = tan(self.angle_deg.to_radians());
+        self.elevation_ft + THRESHOLD_CROSSING_FT + out_nm * FEET_PER_NM * slope
+    }
+
     /// Where the aircraft at `fix` is about the path.
     #[must_use]
     pub fn deviation(&self, fix: &GpsFix) -> Option<GlidepathSignal> {
@@ -72,8 +79,7 @@ impl FinalPath {
             return None;
         }
         let slope = tan(self.angle_deg.to_radians());
-        let path_ft = self.elevation_ft + THRESHOLD_CROSSING_FT + out_nm * FEET_PER_NM * slope;
-        let up_ft = path_ft - fix.altitude_ft;
+        let up_ft = self.height_ft(out_nm) - fix.altitude_ft;
         let full = (out_nm * FEET_PER_NM * slope * FULL_SCALE_RATIO).max(MIN_FULL_SCALE_FT);
         Some(GlidepathSignal {
             up_ft,
@@ -95,15 +101,52 @@ pub(super) fn runway_end<'a>(airport: &'a Airport, ident: &str) -> Option<&'a Ru
 
 impl Fms {
     pub(super) fn vertical(&self, fix: &GpsFix) -> Option<GlidepathSignal> {
-        let guided = matches!(
-            self.approach()?.guidance,
-            ApproachGuidance::Lpv | ApproachGuidance::LnavVnav | ApproachGuidance::LnavPlusV
-        );
         let role = self.leg.as_ref()?.to.role;
         let inbound = matches!(role, FixRole::Final | FixRole::MissedApproachPoint);
-        if !guided || !inbound || self.suspended {
+        if !self.has_glidepath() || !inbound || self.suspended || self.downgraded {
             return None;
         }
         self.final_path?.deviation(fix)
+    }
+
+    /// The deviation from the path of an approach whose first legs are being flown, before
+    /// that path guides.
+    pub(in crate::suite) fn vertical_ahead(&self, fix: &GpsFix) -> Option<GlidepathSignal> {
+        let to = &self.leg.as_ref()?.to;
+        let before = matches!(to.role, FixRole::Initial | FixRole::Enroute)
+            && to.origin == PointOrigin::Procedure(ProcedureKind::Approach);
+        if !self.has_glidepath() || !before || self.suspended || self.downgraded {
+            return None;
+        }
+        self.final_path?.deviation(fix)
+    }
+
+    /// Altitude of the published descent over `at` on the leg that ends at `to`, feet; none
+    /// where the approach has no vertical guidance or that has been lost.
+    #[must_use]
+    pub fn published_ft(&self, to: &PlanPoint, at: LatLon) -> Option<f64> {
+        let inbound = matches!(to.role, FixRole::Final | FixRole::MissedApproachPoint);
+        let slope = self.has_glidepath() && !self.downgraded
+            || self
+                .approach()
+                .is_some_and(|loaded| loaded.guidance == ApproachGuidance::Ils);
+        let path = self.final_path.filter(|_| inbound && slope)?;
+        Some(path.height_ft(path.threshold.distance_nm(at)))
+    }
+
+    /// The loaded approach is published with vertical satellite guidance.
+    pub(super) fn has_glidepath(&self) -> bool {
+        self.approach().is_some_and(|loaded| {
+            matches!(
+                loaded.guidance,
+                ApproachGuidance::Lpv | ApproachGuidance::LnavVnav | ApproachGuidance::LnavPlusV
+            )
+        })
+    }
+
+    /// The glidepath was lost with the final approach fix behind.
+    pub(in crate::suite) fn glidepath_lost(&self) -> bool {
+        let past_final = |leg: &super::ActiveLeg| leg.to.role == FixRole::MissedApproachPoint;
+        self.downgraded && !self.suspended && self.leg.as_ref().is_some_and(past_final)
     }
 }

@@ -4,12 +4,11 @@ use sim_glass::{GroupId, LayerId, Point, Rect, Theme, Ui, polar, pt};
 
 use sim3x_avionics::earth::{wrap_180, wrap_360};
 use sim3x_avionics::suite::afcs::Lateral;
-use sim3x_avionics::suite::fms::PlanSource;
-use sim3x_avionics::suite::nav::{NavSource, SourceKind};
 
 use super::super::act::{Act, Entry, Popup};
-use super::super::style::{PLATE, PLATE_EDGE, compass, distance, flight};
-use super::{Scene, needles};
+use super::super::style::{PLATE, PLATE_EDGE, compass, flight};
+use super::airspeed::crossed;
+use super::{Scene, needles, source};
 
 /// Radius of the compass card.
 pub(super) const RADIUS: f32 = 129.0;
@@ -42,28 +41,36 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
     ui.canvas
         .disc(centre, RADIUS, sim_glass::Rgba8::rgba(0, 0, 0, 104));
     let heading = suite.sensed.attitude.and_then(|a| a.heading_deg);
-    // Without a heading the card is turned by the ground track.
+    // Without a heading the card is turned by the ground track. Without either it says
+    // nothing about directions.
+    let up_deg = heading.or(suite.flight.track_deg);
     let card = Card {
         centre,
-        up_deg: heading.or(suite.flight.track_deg).unwrap_or(0.0),
+        up_deg: up_deg.unwrap_or(0.0),
     };
     ui.hit(
         Rect::centred(centre, RADIUS * 1.6, RADIUS * 1.6),
         Act::Open(Popup::PfdOptions),
     );
-    rose(ui, &card);
+    ticks(ui, &card);
     lubber_marks(ui, centre);
+    if up_deg.is_none() {
+        source::draw(ui, scene);
+        aircraft(ui, centre);
+        return;
+    }
+    letters(ui, &card);
     turn_rate(ui, scene);
     bug(ui, scene, &card);
-    annunciations(ui, scene);
     needles::bearings(ui, scene, &card);
+    needles::preview(ui, scene, &card);
     needles::course(ui, scene, &card);
     track(ui, scene, &card);
+    source::draw(ui, scene);
     aircraft(ui, centre);
-    readout(ui, scene, heading);
 }
 
-fn rose(ui: &mut Ui<'_, '_, Act>, card: &Card) {
+fn ticks(ui: &mut Ui<'_, '_, Act>, card: &Card) {
     for tick in 0..72_u8 {
         let deg = f64::from(tick) * 5.0;
         let major = tick % 2 == 0;
@@ -75,6 +82,9 @@ fn rose(ui: &mut Ui<'_, '_, Act>, card: &Card) {
             Theme::WHITE,
         );
     }
+}
+
+fn letters(ui: &mut Ui<'_, '_, Act>, card: &Card) {
     let labels = [
         "N", "3", "6", "E", "12", "15", "S", "21", "24", "W", "30", "33",
     ];
@@ -214,74 +224,31 @@ fn aircraft(ui: &mut Ui<'_, '_, Act>, at: Point) {
     ui.canvas.layer(LayerId::Tapes);
 }
 
-/// What the needle follows, its scale, and what stands out of the ordinary.
-fn annunciations(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
-    let suite = scene.suite;
+/// The heading over the lubber line, and the selections beside it. They stay when the
+/// accelerometer takes the compass's place.
+pub(super) fn readout(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
     let centre = scene.at.compass;
-    let (source, colour) = match (suite.nav.source, suite.nav.cdi.kind) {
-        (NavSource::Gps, _) => ("GPS".to_owned(), Theme::MAGENTA),
-        (NavSource::Vloc(n), SourceKind::Localizer) => (format!("LOC{}", n + 1), Theme::GREEN),
-        (NavSource::Vloc(n), _) => (format!("VOR{}", n + 1), Theme::GREEN),
-    };
-    let left = centre.x - 38.0;
-    let right = centre.x + 38.0;
-    let above = centre.y - 38.0;
-    let below = centre.y - 17.0;
-    ui.canvas
-        .text(pt(left, above), flight(11.0, colour), &source);
-    let gps = suite.nav.source == NavSource::Gps;
-    if gps {
-        let label = suite.fms.phase_label();
-        let caution = label == "SUSP" || label == "OBS";
-        let shade = if caution { Theme::YELLOW } else { colour };
-        ui.canvas.text(pt(left, below), flight(10.0, shade), label);
-        if suite.fms.source == PlanSource::Internal {
-            ui.canvas
-                .text(pt(right, below), flight(10.0, Theme::MAGENTA), "VFR");
-        }
-        if let Some(guidance) = suite.fms.guidance {
-            let scale = format!("{:.2}", guidance.full_scale_nm);
-            let scale = scale.trim_end_matches('0').trim_end_matches('.');
-            ui.canvas.runs(
-                pt(right, above),
-                sim_glass::Align::Centre,
-                &[
-                    (flight(10.0, colour).of(GroupId::Nav), scale),
-                    (flight(7.0, colour), "NM"),
-                ],
-            );
-        }
-    }
-    let off_scale = suite.nav.cdi.right.is_some_and(|right| right.abs() > 1.0);
-    if let Some(across) = suite.nav.cdi.across_nm.filter(|_| gps && off_scale) {
-        let text = distance(across.abs());
-        ui.canvas.runs(
-            pt(centre.x, centre.y + 44.0),
-            sim_glass::Align::Centre,
-            &[
-                (flight(8.5, Theme::MAGENTA), "XTK "),
-                (flight(11.0, Theme::MAGENTA).of(GroupId::Nav), &text),
-                (flight(7.0, Theme::MAGENTA), "NM"),
-            ],
-        );
-    }
-    let lost = suite.sensed.gps.is_none();
-    if lost && gps {
-        ui.canvas.text(
-            pt(centre.x, centre.y + 26.0),
-            flight(11.0, Theme::YELLOW),
-            "LOI",
-        );
-    }
+    let suite = scene.suite;
+    let (x, y) = (centre.x, centre.y - RADIUS - 32.0);
+    heading_box(ui, scene, pt(x, y));
+    let tracking = suite.afcs.director && suite.afcs.lateral == Lateral::Track;
+    let name = if tracking { "TRK" } else { "HDG" };
+    let selected = format!("{}°", compass(suite.selections.heading_deg));
+    let plate = Rect::new(x - 146.0, y + 2.0, 90.0, 29.0);
+    let act = Act::Enter(Entry::Heading);
+    selection(ui, plate, name, Some(&selected), Theme::CYAN, act);
+    let course = source::course_deg(suite);
+    let course = course.map(|deg| format!("{}°", compass(wrap_360(deg))));
+    let plate = Rect::new(x + 56.0, y + 2.0, 90.0, 29.0);
+    let (name, act) = source::course_button(suite);
+    let colour = source::colour(suite);
+    selection(ui, plate, name, course.as_deref(), colour, act);
 }
 
-/// The heading over the lubber line, and the selections beside it.
-fn readout(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, heading: Option<f64>) {
-    let centre = scene.at.compass;
-    let suite = scene.suite;
+/// The heading, or the cross that says there is none.
+fn heading_box(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, at: Point) {
     ui.canvas.layer(LayerId::Annunciation);
-    let y = centre.y - RADIUS - 32.0;
-    let x = centre.x;
+    let (x, y) = (at.x, at.y);
     let body = [
         pt(x - 29.0, y - 15.0),
         pt(x + 29.0, y - 15.0),
@@ -293,70 +260,41 @@ fn readout(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, heading: Option<f64>) {
     ];
     ui.canvas
         .edged_polygon(&body, Theme::BLACK, 1.0, PLATE_EDGE);
-    if let Some(heading) = heading {
-        let text = format!("{}°", compass(heading));
-        let style = flight(15.0, Theme::WHITE).of(GroupId::Heading);
-        ui.canvas.text(pt(x, y), style, &text);
-    } else {
-        ui.canvas.layer(LayerId::Failure);
-        for (a, b) in [(-29.0, 29.0), (29.0, -29.0)] {
-            let line = (pt(x + a, y - 15.0), pt(x + b, y + 15.0));
-            ui.canvas.line(line.0, line.1, 3.0, Theme::RED);
-        }
-        ui.canvas.layer(LayerId::Annunciation);
-    }
-    let tracking = suite.afcs.director && suite.afcs.lateral == Lateral::Track;
-    let name = if tracking { "TRK" } else { "HDG" };
-    let selected = format!("{}°", compass(suite.selections.heading_deg));
-    let plate = Rect::new(x - 146.0, y + 2.0, 90.0, 29.0);
-    selection(
-        ui,
-        plate,
-        name,
-        &selected,
-        Theme::CYAN,
-        Act::Enter(Entry::Heading),
-    );
-    let shown = suite.fms.leg.is_some().then_some(suite.nav.cdi.course_deg);
-    let shown = match suite.nav.source {
-        NavSource::Gps => suite.fms.obs_deg.or(shown),
-        NavSource::Vloc(_) => Some(suite.nav.cdi.course_deg),
+    let attitude = scene.suite.sensed.attitude;
+    let Some(heading) = attitude.and_then(|attitude| attitude.heading_deg) else {
+        crossed(ui, Rect::centred(at, 58.0, 30.0), "HDG");
+        return;
     };
-    let course = shown.map_or("---°".to_owned(), |deg| {
-        format!("{}°", compass(wrap_360(deg)))
-    });
-    let colour = if suite.nav.source == NavSource::Gps {
-        Theme::MAGENTA
+    let doubtful = attitude.is_some_and(|attitude| attitude.heading_doubtful);
+    let colour = if doubtful {
+        Theme::YELLOW
     } else {
-        Theme::GREEN
+        Theme::WHITE
     };
-    let plate = Rect::new(x + 56.0, y + 2.0, 90.0, 29.0);
-    selection(ui, plate, "CRS", &course, colour, Act::Enter(Entry::Course));
+    let text = format!("{}°", compass(heading));
+    let style = flight(15.0, colour).of(GroupId::Heading);
+    ui.canvas.text(at, style, &text);
 }
 
+/// A selected value, or the place it stands in without its frame.
 fn selection(
     ui: &mut Ui<'_, '_, Act>,
     plate: Rect,
     name: &str,
-    value: &str,
+    value: Option<&str>,
     colour: sim_glass::Rgba8,
     act: Act,
 ) {
-    ui.canvas
-        .rounded(plate, 5.0, Some(PLATE), Some((1.5, Theme::EDGE)));
+    let edge = value.map(|_| (1.5, Theme::EDGE));
+    ui.canvas.rounded(plate, 5.0, Some(PLATE), edge);
     let y = plate.centre().y;
-    ui.canvas.text(
-        pt(plate.x + 6.0, y),
-        flight(10.0, Theme::WHITE).left(),
-        name,
-    );
-    let known = !value.starts_with('-');
+    let label = flight(10.0, Theme::WHITE).left();
+    ui.canvas.text(pt(plate.x + 6.0, y), label, name);
     let style = flight(12.5, colour).right();
-    let style = if known {
-        style.of(GroupId::Selections)
-    } else {
-        style
-    };
-    ui.canvas.text(pt(plate.right() - 5.0, y), style, value);
+    let at = pt(plate.right() - 5.0, y);
+    match value {
+        Some(value) => ui.canvas.text(at, style.of(GroupId::Selections), value),
+        None => ui.canvas.text(at, style, "___°"),
+    }
     ui.hit(plate, act);
 }

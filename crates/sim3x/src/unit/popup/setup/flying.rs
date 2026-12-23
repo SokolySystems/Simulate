@@ -1,9 +1,9 @@
 //! The setup of what the aircraft is flown by.
 
-use sim3x_avionics::command::{Command, RadioCommand, Setting};
+use sim3x_avionics::command::{Command, RadioCommand, Select, Setting};
 use sim3x_avionics::suite::afcs::AfcsKey;
 use sim3x_avionics::suite::fms::{CdiScale, FlightPhase, PlanCommand, Transition};
-use sim3x_avionics::suite::settings::{GMeterView, KnobAction, Side, WindView};
+use sim3x_avionics::suite::settings::{GMeterView, KnobAction, PfdSetup, Side, WindView};
 
 use super::super::super::View;
 use super::super::super::act::{Act, Entry, NumberFor, TextFor};
@@ -19,18 +19,11 @@ pub(super) fn pfd(view: &View<'_>) -> Vec<Row> {
     } else {
         "Left Side Knob Action"
     };
-    let switch = |name, now, put: fn(&mut sim3x_avionics::suite::settings::PfdSetup, bool)| {
-        pfd_choice(setup, name, now, &on, put)
-    };
+    let switch = |name, now, put: fn(&mut PfdSetup, bool)| pfd_choice(setup, name, now, &on, put);
     let winds = [
         ("Off", WindView::Off),
         ("Speed/Dir", WindView::SpeedAndDirection),
         ("Head/X-wind", WindView::Components),
-    ];
-    let meters = [
-        ("Off", GMeterView::Off),
-        ("Auto Display", GMeterView::Auto),
-        ("On (Replace HSI)", GMeterView::On),
     ];
     let knobs = [
         ("Course/Baro", KnobAction::CourseBaro),
@@ -39,6 +32,7 @@ pub(super) fn pfd(view: &View<'_>) -> Vec<Row> {
     ];
     let looks = [("Tapes", false), ("Round Gauges", true)];
     let attitudes = [("Full Screen", false), ("Round Gauge", true)];
+    let [meter, reset] = g_meter(setup);
     vec![
         pfd_choice(
             setup,
@@ -64,9 +58,8 @@ pub(super) fn pfd(view: &View<'_>) -> Vec<Row> {
         switch("Press To Toggle Knob", setup.press_toggles_knob, |s, v| {
             s.press_toggles_knob = v;
         }),
-        pfd_choice(setup, "G Meter", setup.g_meter, &meters, |s, v| {
-            s.g_meter = v
-        }),
+        meter,
+        reset,
         switch("Lateral Deviation", setup.lateral_deviation, |s, v| {
             s.lateral_deviation = v;
         }),
@@ -89,6 +82,20 @@ pub(super) fn pfd(view: &View<'_>) -> Vec<Row> {
             |s, v| s.sky_pointer = v,
         ),
     ]
+}
+
+/// When the G meter stands in the compass's place, and its marks put back.
+fn g_meter(setup: PfdSetup) -> [Row; 2] {
+    let meters = [
+        ("Off", GMeterView::Off),
+        ("Auto Display", GMeterView::Auto),
+        ("On (Replace HSI)", GMeterView::On),
+    ];
+    let shown = pfd_choice(setup, "G Meter", setup.g_meter, &meters, |s, v| {
+        s.g_meter = v
+    });
+    let reset = Act::Send(Command::Select(Select::ResetG));
+    [shown, Row::Button("Reset G Meter".to_owned(), reset)]
 }
 
 fn cdi_scale(view: &View<'_>) -> Row {

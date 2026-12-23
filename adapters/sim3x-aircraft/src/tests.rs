@@ -46,6 +46,9 @@ struct Flown {
     elapsed_s: f64,
 }
 
+/// How long the avionics have been on when a flight begins, seconds: all units are up.
+const ON_FOR_S: f64 = 120.0;
+
 impl Flown {
     /// In trimmed flight at `at` on the true heading `heading_deg`, the avionics up and the
     /// flight controller ready.
@@ -72,7 +75,7 @@ impl Flown {
         let hands = board.airframe().trim();
         let mut flown = Self {
             board,
-            deck: Installation::new(Suite::new(c172s("N12345")), 0.0),
+            deck: Installation::new(Suite::new(c172s("N12345")), ON_FOR_S),
             servos: AttitudeServos::default(),
             yoke: Yoke::default(),
             world: World::default(),

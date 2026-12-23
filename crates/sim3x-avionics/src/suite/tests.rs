@@ -1,8 +1,9 @@
+mod instruments;
 mod outcomes;
 mod validity;
 
 use super::Suite;
-use super::alerts::{AlertLevel, Sound};
+use super::alerts::{AlertLevel, MinimumsStage, Sound};
 use super::engine::EngineCommand;
 use super::fms::PlanCommand;
 use super::hazards::{HazardKind, Threat};
@@ -13,7 +14,7 @@ use crate::aircraft::{BandKind, c172s};
 use crate::command::{AlertCommand, Command, NavCommand, RadioCommand, Select, TunerId};
 use crate::demo::{FIELD, Flier, STEP_S, VOR_KHZ, point};
 use crate::navdata::{Airspace, AirspaceClass, EmptyNavDb, Obstacle, PointKind};
-use crate::sensed::{AirData, Attitude, EngineSensors, Sensed, Standby, Traffic};
+use crate::sensed::{AirData, Attitude, EngineSensors, GpsFix, Sensed, Standby, Traffic};
 use crate::suite::nav::{BearingSource, NavSource, ToFrom};
 use alloc::borrow::ToOwned;
 use alloc::vec;
@@ -71,6 +72,7 @@ fn the_standby_stands_in_and_is_compared() {
     let sensed = |primary: Option<Attitude>| Sensed {
         attitude: primary,
         air: Some(air(100.0)),
+        gps: Some(GpsFix::default()),
         standby: Some(Standby {
             air: Some(air(85.0)),
             attitude: Some(banked),
@@ -82,6 +84,9 @@ fn the_standby_stands_in_and_is_compared() {
     suite.step(sensed(None), STEP_S, &EmptyNavDb);
     assert_eq!(suite.status.attitude, Reversion::Standby);
     assert_eq!(suite.sensed.attitude, Some(banked));
+    assert!(suite.status.uncompared.iter().any(|name| name == "ATT"));
+    let texts: Vec<_> = suite.alerts.crew.iter().map(|a| a.text.as_str()).collect();
+    assert_eq!(texts, ["AHRS FAIL", "AHRS REVERT"]);
 }
 
 #[test]
@@ -132,7 +137,7 @@ fn minimums_are_called_once_going_down() {
     flier.send(Command::Select(Select::Minimums(Some(2_900.0))));
     flier.hands = Some([0.0, -4.0]);
     flier.fly(30.0);
-    assert!(flier.suite.alerts.at_minimums);
+    assert_eq!(flier.suite.alerts.minimums, MinimumsStage::Reached);
     assert_eq!(heard(&flier.suite, Sound::Minimums), 1);
 }
 

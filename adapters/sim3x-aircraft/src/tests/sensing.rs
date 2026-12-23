@@ -39,6 +39,19 @@ fn the_displays_show_the_flight_the_aeroplane_makes() {
 }
 
 #[test]
+fn the_attitude_comes_once_its_reference_has_found_its_level() {
+    let mut flown = Flown::at(FIELD, 0.0);
+    flown.deck = Installation::new(Suite::new(c172s("N12345")), 0.0);
+    flown.fly(6.0);
+    let sensed = &flown.deck.suite.sensed;
+    assert!(sensed.attitude.is_none() && sensed.air.is_some());
+    assert!((sensed.aligning.unwrap() - 0.2).abs() < 0.01);
+    flown.fly(26.0);
+    let sensed = &flown.deck.suite.sensed;
+    assert!(sensed.attitude.is_some() && sensed.aligning.is_none());
+}
+
+#[test]
 fn the_sky_holds_enough_satellites_everywhere_all_day() {
     for latitude in [-60.0, 0.0, 39.0, 70.0] {
         for hour in 0..24 {

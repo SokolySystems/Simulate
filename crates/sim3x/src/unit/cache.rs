@@ -11,9 +11,11 @@ use super::act::{Entry, Nearest, Page, Popup};
 use super::detail::Shows;
 use super::state::State;
 
+mod ahead;
 mod around;
 mod relief;
 
+pub(crate) use ahead::Ahead;
 pub(crate) use around::Around;
 pub(crate) use relief::{Relief, SIDE as RELIEF_SIDE};
 
@@ -40,6 +42,8 @@ pub(crate) struct Cache {
     pub(crate) stations: HashMap<u32, String>,
     /// The nearest airports, whole.
     pub(crate) airports: Vec<Airport>,
+    /// What stands on the ground ahead.
+    pub(crate) ahead: Ahead,
     nearest_of: Option<(Nearest, f64)>,
     /// The list of the page of what is nearest.
     pub(crate) nearest: Vec<NavPoint>,
@@ -79,6 +83,10 @@ impl Cache {
             self.refresh_near(here, db, now_s);
             if suite.hazards.terrain.is_some() {
                 self.warned.refresh(here, WARNED_NM, db, now_s);
+            }
+            let fix = suite.sensed.gps;
+            if let Some(fix) = fix.filter(|_| suite.settings.pfd.synthetic_vision) {
+                self.ahead.refresh(&fix, db, now_s);
             }
             if let Page::Nearest(nearest) = state.page {
                 self.refresh_nearest(nearest, here, db, now_s);

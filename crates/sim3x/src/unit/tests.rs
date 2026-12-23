@@ -7,8 +7,10 @@ mod drawn;
 mod entering;
 mod hazards;
 mod ink;
+mod instruments;
 mod maps;
 mod pages;
+mod painted;
 mod radios;
 mod windows;
 

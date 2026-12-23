@@ -47,6 +47,16 @@ pub struct VnavPath {
     pub required_fpm: f64,
     /// Vertical speed of the path itself at the present ground speed, feet per minute.
     pub path_fpm: f64,
+    /// The target altitude is so near that the deviation is no longer shown.
+    pub near_target: bool,
+}
+
+impl VnavPath {
+    /// Height of the aircraft above the path while the deviation from it is shown, feet.
+    #[must_use]
+    pub fn shown_above_ft(&self) -> Option<f64> {
+        self.above_ft.filter(|_| !self.near_target)
+    }
 }
 
 /// The state of vertical navigation.
@@ -141,6 +151,7 @@ impl Vnav {
                 .map(|held| altitude - (target + held * to_target)),
             required_fpm: -(altitude - target).max(0.0) / minutes.max(0.05),
             path_fpm: -slope * speed / 60.0,
+            near_target: near,
         });
         event
     }
@@ -159,6 +170,15 @@ fn distance_to(fms: &Fms, ident: &str, speed: f64) -> Option<(f64, Option<f64>)>
     {
         let guidance = fms.guidance?;
         return Some((guidance.distance_nm, leg.to.point.elevation_ft));
+    }
+    // The target may lie after a waypoint the active leg has started at.
+    let index = fms.active_index().and_then(|index| index.checked_sub(1));
+    if let Some(behind) = index.and_then(|index| fms.plan.points.get(index))
+        && behind.point.ident == ident
+    {
+        let to = fms.leg.as_ref()?.to.point.at;
+        let flown = behind.point.at.distance_nm(to) - fms.guidance?.distance_nm;
+        return Some((-flown, behind.point.elevation_ft));
     }
     let along = fms.cumulative(speed);
     fms.ahead()

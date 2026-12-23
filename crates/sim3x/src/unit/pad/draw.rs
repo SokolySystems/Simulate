@@ -4,10 +4,12 @@ use sim_glass::{Align, ButtonLook, Rect, Theme, Ui, pt};
 
 use sim3x_avionics::Suite;
 use sim3x_avionics::command::{Command, Select};
+use sim3x_avionics::earth::wrap_360;
 use sim3x_avionics::navdata::NavPoint;
+use sim3x_avionics::suite::fms::PlanCommand;
 
 use super::super::act::{Act, Entry, KeyCap, NumberFor, Pad, Popup, TextFor};
-use super::super::style::{bold, plain};
+use super::super::style::{bold, compass, plain};
 use super::super::symbols;
 use super::{Keys, radio};
 
@@ -29,6 +31,7 @@ fn title(entry: &Entry) -> &'static str {
         Entry::Altitude => "Selected Altitude",
         Entry::Baro => "Baro Setting",
         Entry::Course => "Selected Course",
+        Entry::Obs => "OBS Course",
         Entry::Minimums => "Minimums",
         Entry::Code => "Transponder",
         Entry::Frequency(_) | Entry::OwnFrequency(..) => "Frequency",
@@ -50,7 +53,7 @@ fn title(entry: &Entry) -> &'static str {
             NumberFor::Burn => "Estimated Fuel Burn",
             NumberFor::LimitAt(_) | NumberFor::VnavAltitude => "Altitude",
             NumberFor::VnavRate => "Descent Rate",
-            NumberFor::VnavBefore => "Distance Before",
+            NumberFor::VnavBefore => "Distance",
             NumberFor::ArrivalAlarm
             | NumberFor::WaypointDistance
             | NumberFor::TransitionDistance => "Distance",
@@ -63,7 +66,7 @@ fn title(entry: &Entry) -> &'static str {
 fn unit(entry: &Entry, suite: &Suite) -> &'static str {
     let units = &suite.settings.units;
     match entry {
-        Entry::Heading | Entry::Course | Entry::Number(NumberFor::DirectCourse) => "°",
+        Entry::Heading | Entry::Course | Entry::Obs | Entry::Number(NumberFor::DirectCourse) => "°",
         Entry::Altitude | Entry::Minimums => "FT",
         Entry::Baro if units.hectopascals => "HPA",
         Entry::Baro => "IN",
@@ -274,13 +277,43 @@ fn digit_keys(ui: &mut Ui<'_, '_, Act>, pad: &Pad, area: Rect) {
     }
 }
 
+/// A button that writes `value` on the keypad, when there is one.
+fn filled(label: &str, value: Option<String>) -> (&str, Act, bool) {
+    let known = value.is_some();
+    (label, value.map_or(Act::Nothing, Act::Fill), known)
+}
+
+fn current(value: Option<String>) -> (&'static str, Act, bool) {
+    filled("Set To\nCurrent", value)
+}
+
 /// What the present values offer beside typing.
 fn shortcuts(ui: &mut Ui<'_, '_, Act>, suite: &Suite, pad: &Pad, area: Rect) {
     let select = |select| Act::SendClose(Command::Select(select));
     let grounded = suite.sensed.on_ground;
     let mut offered: Vec<(&str, Act, bool)> = match &pad.entry {
-        Entry::Heading => vec![("Set To\nCurrent", select(Select::HeadingToCurrent), true)],
-        Entry::Altitude => vec![("Set To\nCurrent", select(Select::AltitudeToCurrent), true)],
+        Entry::Heading => {
+            let attitude = suite.sensed.attitude;
+            let heading = attitude.and_then(|attitude| attitude.heading_deg);
+            vec![current(heading.map(compass))]
+        }
+        Entry::Altitude => {
+            let altitude = suite.flight.altitude_ft;
+            vec![current(
+                altitude.map(|ft| format!("{:.0}", (ft / 10.0).round() * 10.0)),
+            )]
+        }
+        Entry::Obs => {
+            let to_waypoint = suite.fms.guidance.map(|guidance| {
+                compass(wrap_360(guidance.bearing_deg - suite.flight.variation_deg))
+            });
+            let release = Act::SendClose(Command::Plan(PlanCommand::Obs(None)));
+            let mut offered = vec![filled("Sync\nCourse", to_waypoint)];
+            if suite.fms.obs_deg.is_some() {
+                offered.push(("Release\nOBS Hold", release, true));
+            }
+            offered
+        }
         Entry::Baro => vec![
             ("Set For\nField", select(Select::BaroForField), grounded),
             (
@@ -295,9 +328,7 @@ fn shortcuts(ui: &mut Ui<'_, '_, Act>, suite: &Suite, pad: &Pad, area: Rect) {
         Entry::Minimums => vec![("Off", select(Select::Minimums(None)), true)],
         Entry::Number(NumberFor::LimitAt(index)) => vec![(
             "Remove",
-            Act::SendClose(Command::Plan(
-                sim3x_avionics::suite::fms::PlanCommand::Limit(*index, None),
-            )),
+            Act::SendClose(Command::Plan(PlanCommand::Limit(*index, None))),
             true,
         )],
         _ => Vec::new(),

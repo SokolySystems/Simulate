@@ -1,8 +1,10 @@
 //! The altitude tape, with the selected altitude above it and the altimeter setting
 //! below.
 
-use sim_glass::{Align, GroupId, LayerId, Rect, Theme, Ui, pt};
+use sim_glass::{Align, GroupId, LayerId, Rect, Rgba8, Theme, Ui, pt};
 
+use sim3x_avionics::Suite;
+use sim3x_avionics::suite::alerts::MinimumsStage;
 use sim3x_avionics::suite::selections::STANDARD_INHG;
 
 use super::super::act::{Act, Entry};
@@ -11,8 +13,8 @@ use super::super::style::{PLATE, PLATE_EDGE, TAPE, flash, flight};
 use super::Scene;
 use super::airspeed::{failed, lit};
 
-/// Pixels a foot takes.
-const PX_PER_FT: f32 = 0.6;
+/// Pixels a foot takes: the tape shows four hundred.
+const PX_PER_FT: f32 = 0.695;
 /// Hectopascals in an inch of mercury.
 pub(crate) const HPA_PER_INHG: f64 = 33.863_9;
 
@@ -53,7 +55,13 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
             } else {
                 format!("{rest:.0}")
             };
-            let style = flight(14.0, Theme::WHITE).of(GroupId::Altitude);
+            // The figure the bug is on wears the bug's colour.
+            let colour = if (ft - suite.selections.altitude_ft).abs() < 10.0 {
+                Theme::CYAN
+            } else {
+                Theme::WHITE
+            };
+            let style = flight(14.0, colour).of(GroupId::Altitude);
             c.runs(
                 pt(tape.x + 20.0, at),
                 Align::Left,
@@ -62,7 +70,6 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
         }
     });
     ground(ui, scene, &y);
-    trend(ui, scene);
     bug(ui, scene, y(suite.selections.altitude_ft));
     minimums(ui, scene, &y);
     pointer(ui, scene, altitude);
@@ -87,12 +94,12 @@ fn ground(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, y: &impl Fn(f64) -> f32) 
         tape.bottom() - top.max(tape.y),
     );
     ui.canvas.clipped(soil, |c| {
-        c.fill(soil, sim_glass::Rgba8::rgba(104, 70, 28, 190));
+        c.fill(soil, Rgba8::rgba(104, 70, 28, 190));
         c.line(
             pt(soil.x, top),
             pt(soil.right(), top),
             3.0,
-            sim_glass::Rgba8::rgb(214, 150, 70),
+            Rgba8::rgb(214, 150, 70),
         );
         let mut x = soil.x - soil.h;
         while x < soil.right() {
@@ -100,25 +107,11 @@ fn ground(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, y: &impl Fn(f64) -> f32) 
                 pt(x, soil.bottom()),
                 pt(x + soil.h, soil.y),
                 1.0,
-                sim_glass::Rgba8::rgb(168, 116, 52),
+                Rgba8::rgb(168, 116, 52),
             );
             x += 14.0;
         }
     });
-}
-
-/// Where the altitude will be in six seconds.
-fn trend(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
-    let tape = scene.at.altitude;
-    let vs = scene.suite.sensed.air.map_or(0.0, |air| air.vs_fpm);
-    let reach = (vs / 10.0) as f32 * PX_PER_FT;
-    if reach.abs() < 4.0 {
-        return;
-    }
-    let middle = scene.at.centre.y;
-    let reach = reach.clamp(-(tape.bottom() - middle), middle - tape.y);
-    let bar = Rect::new(tape.x - 6.0, middle - reach.max(0.0), 5.0, reach.abs());
-    ui.canvas.fill(bar, Theme::MAGENTA);
 }
 
 fn bug(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, at: f32) {
@@ -139,6 +132,15 @@ fn bug(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, at: f32) {
     });
 }
 
+/// Colour of the minimums' bug and value.
+pub(super) const fn minimums_colour(suite: &Suite) -> Rgba8 {
+    match suite.alerts.minimums {
+        MinimumsStage::Away => Theme::CYAN,
+        MinimumsStage::Near => Theme::WHITE,
+        MinimumsStage::Reached => Theme::YELLOW,
+    }
+}
+
 fn minimums(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, y: &impl Fn(f64) -> f32) {
     let Some(minimums) = scene.suite.selections.minimums_ft else {
         return;
@@ -148,11 +150,7 @@ fn minimums(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, y: &impl Fn(f64) -> f32
     if at < tape.y || at > tape.bottom() {
         return;
     }
-    let colour = if scene.suite.alerts.at_minimums {
-        Theme::YELLOW
-    } else {
-        Theme::CYAN
-    };
+    let colour = minimums_colour(scene.suite);
     let x = tape.x;
     let bracket = [
         pt(x + 10.0, at - 18.0),
@@ -184,13 +182,7 @@ fn pointer(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, altitude: f64) {
     ];
     ui.canvas
         .edged_polygon(&body, Theme::BLACK, 1.0, PLATE_EDGE);
-    let deviated = scene.suite.alerts.altitude.deviated();
-    let colour = if deviated {
-        Theme::YELLOW
-    } else {
-        Theme::WHITE
-    };
-    let style = flight(18.0, colour).of(GroupId::Altitude);
+    let style = flight(18.0, Theme::WHITE).of(GroupId::Altitude);
     drum::altitude(
         ui.canvas,
         Rect::new(left, y - 16.0, split - left - 1.0, 32.0),
@@ -216,14 +208,14 @@ fn selected(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
         pt(plate.x + 15.0, y + 9.0),
         pt(plate.x + 6.0, y + 9.0),
     ];
-    ui.canvas.polygon(&mark, Theme::CYAN);
     let alerter = &suite.alerts.altitude;
+    let colour = if alerter.deviated() {
+        Theme::YELLOW
+    } else {
+        Theme::CYAN
+    };
+    ui.canvas.polygon(&mark, colour);
     if lit(scene.now_s, alerter.flash_s) {
-        let colour = if alerter.deviated() {
-            Theme::YELLOW
-        } else {
-            Theme::CYAN
-        };
         let ft = suite.selections.altitude_ft;
         let thousands = (ft / 1_000.0).floor();
         let front = if thousands >= 1.0 {
@@ -260,8 +252,8 @@ fn marker_beacon(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, plate: Rect) {
         return;
     }
     let (ground, letter) = match marker {
-        0 => (sim_glass::Rgba8::rgb(40, 90, 230), "O"),
-        1 => (sim_glass::Rgba8::rgb(240, 160, 0), "M"),
+        0 => (Theme::CYAN, "O"),
+        1 => (Theme::YELLOW, "M"),
         _ => (Theme::WHITE, "I"),
     };
     let body = Rect::new(plate.x - 30.0, plate.y + 2.0, 24.0, 24.0);

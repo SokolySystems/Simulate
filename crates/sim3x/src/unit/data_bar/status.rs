@@ -33,18 +33,21 @@ pub(crate) fn status(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect, hints:
     let clock = fields::clock(suite);
     let label = bold(9.5, Theme::LABEL);
     let white = plain(10.5, Theme::WHITE);
-    let air_text = format!(" {}{}    ", air.text, air.unit);
-    ui.canvas.runs(
-        pt(area.x + area.w * 0.46, y),
-        Align::Centre,
-        &[
-            (label, "OAT"),
-            (white, &air_text),
-            (label, clock.label),
-            (white, " "),
-            (white, &clock.text),
-        ],
-    );
+    let probe = Rect::centred(pt(area.x + area.w * 0.42, y), 76.0, area.h - 4.0);
+    if suite.sensed.air.is_some_and(|air| air.oat_c.is_some()) {
+        let text = format!(" {}{}", air.text, air.unit);
+        let runs = [(label, "OAT"), (white, text.as_str())];
+        ui.canvas.runs(probe.centre(), Align::Centre, &runs);
+    } else {
+        super::super::pfd::crossed(ui, probe, "OAT");
+    }
+    let runs = [
+        (label, clock.label),
+        (white, " "),
+        (white, clock.text.as_str()),
+    ];
+    let at = pt(area.x + area.w * 0.515, y);
+    ui.canvas.runs(at, Align::Centre, &runs);
     let elapsed = duration(suite.timers.user.elapsed_s);
     let timer = Rect::centred(pt(area.x + area.w * 0.32, y), 100.0, area.h);
     ui.canvas.runs(
