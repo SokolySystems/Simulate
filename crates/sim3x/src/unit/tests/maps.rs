@@ -163,3 +163,15 @@ fn the_busiest_rain_is_drawn_whole() {
     // A patch is four corners of two four-byte numbers each.
     assert!(crew.scene_bytes() - drawn > cells * 32);
 }
+
+#[test]
+fn an_airport_flown_to_is_lettered_once() {
+    let mut crew = Crew::aboard();
+    let around = &crew.unit.cache.around.points;
+    let airport = around.iter().find(|point| point.ident == "KABL");
+    let direct = PlanCommand::DirectTo(Box::new(airport.unwrap().clone()), None);
+    crew.flier.send(Command::Plan(direct));
+    crew.pass(0.1);
+    // Once on the map, and once in the data bar as where the leg leads.
+    assert_eq!(crew.lettered("KABL"), 2);
+}

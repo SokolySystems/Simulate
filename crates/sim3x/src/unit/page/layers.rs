@@ -9,6 +9,7 @@ use sim_glass::{Canvas, MapProjection, Point, Rect, Rgba8, Theme, pt};
 use crate::Suite;
 use crate::earth::LatLon;
 use crate::navdata::{AirspaceClass, NavPoint, PointKind};
+use crate::suite::fms::PlanPoint;
 
 use super::super::View;
 use super::super::cache::Around;
@@ -147,7 +148,11 @@ pub(crate) fn points(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection, r
     let layers = &view.suite.settings.map.layers;
     let users = view.suite.fms.user_points.iter();
     let users = users.filter(|_| layers.user_points && range_nm <= 80.0);
-    let mut taken: Vec<Point> = Vec::new();
+    // The plan letters its own points over these, and keeps the room around them.
+    let planned = || drawn_with_the_plan(view.suite).map(|(_, planned)| planned.point.at);
+    let mut taken: Vec<Point> = planned()
+        .map(|at| map.project(at.lat_deg, at.lon_deg))
+        .collect();
     for point in view.cache.around.points.iter().chain(users) {
         let at = map.project(point.at.lat_deg, point.at.lon_deg);
         let crowded = taken
@@ -197,12 +202,7 @@ pub(crate) fn plan(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
             extension(c, suite, map);
         }
     }
-    let direct = fms
-        .leg
-        .iter()
-        .map(|leg| &leg.to)
-        .filter(|_| active.is_none());
-    for (index, planned) in points.iter().chain(direct).enumerate() {
+    for (index, planned) in drawn_with_the_plan(suite) {
         let at = place(planned.point.at);
         if !map.rect.inset(4.0).contains(at) {
             continue;
@@ -218,6 +218,14 @@ pub(crate) fn plan(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
             &planned.point.ident,
         );
     }
+}
+
+/// The points of the plan, and the one flown direct to that is not in it, with their places.
+fn drawn_with_the_plan(suite: &Suite) -> impl Iterator<Item = (usize, &PlanPoint)> {
+    let fms = &suite.fms;
+    let direct = fms.leg.iter().map(|leg| &leg.to);
+    let direct = direct.filter(|_| fms.active_index().is_none());
+    fms.plan.points.iter().chain(direct).enumerate()
 }
 
 /// The course to the active point, drawn back beyond its start.

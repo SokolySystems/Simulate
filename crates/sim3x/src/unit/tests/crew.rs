@@ -59,6 +59,13 @@ impl Crew {
         scenes.map(|slot| slot.scene.len()).sum()
     }
 
+    /// How often `text` is lettered on the whole display.
+    pub(super) fn lettered(&self, text: &str) -> usize {
+        let scenes = self.frame().sheets.iter().flat_map(|sheet| &sheet.scenes);
+        let places = scenes.flat_map(|slot| slot.scene.windows(text.len()));
+        places.filter(|place| *place == text.as_bytes()).count()
+    }
+
     pub(super) fn top(&self) -> Option<&Popup> {
         self.unit.state.popups.last()
     }
