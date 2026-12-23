@@ -2,8 +2,8 @@
 
 use sim_glass::{Knob, KnobRing, Point, Rect, pt};
 
-use crate::suite::afcs::AfcsKey;
 use crate::unit::Key;
+use sim3x_avionics::suite::afcs::AfcsKey;
 
 /// Width and height of the face, pixels of the display.
 pub const FACE_PX: [u32; 2] = [1_360, 1_068];

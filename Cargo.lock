@@ -7200,6 +7200,7 @@ dependencies = [
  "postcard",
  "serde",
  "sim-glass",
+ "sim3x-avionics",
  "thiserror 2.0.21",
 ]
 
@@ -7217,7 +7218,16 @@ dependencies = [
  "sim-geo",
  "sim-indicate",
  "sim-scenery",
- "sim3x",
+ "sim3x-avionics",
+]
+
+[[package]]
+name = "sim3x-avionics"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "postcard",
+ "serde",
 ]
 
 [[package]]
@@ -7236,6 +7246,7 @@ dependencies = [
  "sim-maplibre",
  "sim-render",
  "sim3x",
+ "sim3x-avionics",
  "sim3x-navdata",
  "sim3x-panel",
  "tempfile",
@@ -7257,7 +7268,7 @@ dependencies = [
  "serde_json",
  "sim-geo",
  "sim-scenery",
- "sim3x",
+ "sim3x-avionics",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
@@ -7278,6 +7289,7 @@ dependencies = [
  "sim-glass-view",
  "sim-render",
  "sim3x",
+ "sim3x-avionics",
  "thiserror 2.0.21",
  "tracing",
  "web-time",
@@ -7376,8 +7388,8 @@ dependencies = [
  "sim-spacetime",
  "sim-universe",
  "sim-weather",
- "sim3x",
  "sim3x-aircraft",
+ "sim3x-avionics",
  "sim3x-navdata",
  "sim3x-panel",
  "syspack",

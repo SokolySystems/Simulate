@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use sim_glass::{Faces, Knob, KnobRing, Point, TouchPhase, UnitFrame, UnitInput, pt};
 
-use crate::demo::Flier;
 use crate::unit::act::{Act, KeyCap, Popup};
 use crate::unit::{DisplayUnit, Key};
+use sim3x_avionics::demo::Flier;
 
 /// The crew, its display and the aircraft it flies in.
 pub(super) struct Crew {

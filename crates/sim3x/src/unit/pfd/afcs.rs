@@ -2,7 +2,7 @@
 
 use sim_glass::{Align, GroupId, LayerId, Rect, Theme, Ui, pt};
 
-use crate::suite::afcs::{Afcs, Disconnect, Lateral, Vertical};
+use sim3x_avionics::suite::afcs::{Afcs, Disconnect, Lateral, Vertical};
 
 use super::super::act::{Act, Popup};
 use super::super::style::{MODE_BOTTOM, MODE_TOP, flash, flight};

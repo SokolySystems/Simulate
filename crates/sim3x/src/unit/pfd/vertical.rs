@@ -2,9 +2,9 @@
 
 use sim_glass::{GroupId, LayerId, Point, Rect, Theme, Ui, pt};
 
-use crate::suite::afcs::Vertical;
-use crate::suite::nav::VerticalKind;
-use crate::suite::vnav::FULL_SCALE_FT;
+use sim3x_avionics::suite::afcs::Vertical;
+use sim3x_avionics::suite::nav::VerticalKind;
+use sim3x_avionics::suite::vnav::FULL_SCALE_FT;
 
 use super::super::act::Act;
 use super::super::style::{PLATE, TAPE, flight};

@@ -2,8 +2,8 @@
 
 use sim_glass::{GlassError, MapProjection, Point, Rect, Rgba8, Theme, Ui, pt};
 
-use crate::command::{Command, Setting};
-use crate::suite::settings::HazardSetup;
+use sim3x_avionics::command::{Command, Setting};
+use sim3x_avionics::suite::settings::HazardSetup;
 
 use super::super::View;
 use super::super::act::{Act, MapAct};
@@ -155,7 +155,7 @@ fn profile(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, range_nm: f64)
 
 fn flight_path(
     ui: &mut Ui<'_, '_, Act>,
-    fix: crate::sensed::GpsFix,
+    fix: sim3x_avionics::sensed::GpsFix,
     plot: Rect,
     range_nm: f64,
     y: &impl Fn(f64) -> f32,

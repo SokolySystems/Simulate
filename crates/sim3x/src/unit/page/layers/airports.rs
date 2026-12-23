@@ -2,8 +2,8 @@
 
 use sim_glass::{Canvas, MapProjection, Rgba8, Theme, pt};
 
-use crate::earth::FEET_PER_NM;
-use crate::navdata::{Airport, PointKind};
+use sim3x_avionics::earth::FEET_PER_NM;
+use sim3x_avionics::navdata::{Airport, PointKind};
 
 use super::super::super::View;
 use super::super::super::style::narrow;
@@ -21,7 +21,7 @@ pub(crate) fn diagrams(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection)
 
 /// One airport's runways with their numbers.
 pub(crate) fn diagram(c: &mut Canvas<'_>, airport: &Airport, map: &MapProjection) {
-    let feet_per_px = map.metres_per_pixel() * crate::earth::FEET_PER_METRE;
+    let feet_per_px = map.metres_per_pixel() * sim3x_avionics::earth::FEET_PER_METRE;
     for runway in &airport.runways {
         let [a, b] = &runway.ends;
         let ends = [a, b].map(|end| map.project(end.threshold.lat_deg, end.threshold.lon_deg));

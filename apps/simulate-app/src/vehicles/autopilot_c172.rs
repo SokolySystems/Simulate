@@ -20,9 +20,9 @@ use sim_flight_chain::{
 use sim_geo::{Geodetic, UtcTime, ecef_to_geodetic};
 use sim_pack::LoadedSyspack;
 use sim_spacetime::TimeScaleCatalog;
-use sim3x::sensed::Servos;
-use sim3x::suite::afcs::ServoCommands;
 use sim3x_aircraft::AttitudeServos;
+use sim3x_avionics::sensed::Servos;
+use sim3x_avionics::suite::afcs::ServoCommands;
 use tracing::error;
 
 use super::C172_GEAR_HEIGHT_M;

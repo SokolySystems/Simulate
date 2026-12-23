@@ -1,12 +1,12 @@
 //! The windows over the pages.
 
 use super::crew::Crew;
-use crate::command::{CheckCommand, Command, TunerId};
-use crate::navdata::ProcedureKind;
-use crate::suite::afcs::{AfcsKey, Lateral, Vertical};
-use crate::suite::fms::{LegKind, PlanCommand};
 use crate::unit::Key;
 use crate::unit::act::{Act, Entry, Page, PointFor, Popup, Setup, Tool};
+use sim3x_avionics::command::{CheckCommand, Command, TunerId};
+use sim3x_avionics::navdata::ProcedureKind;
+use sim3x_avionics::suite::afcs::{AfcsKey, Lateral, Vertical};
+use sim3x_avionics::suite::fms::{LegKind, PlanCommand};
 
 fn all_windows() -> Vec<Popup> {
     let mut windows = vec![

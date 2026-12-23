@@ -11,10 +11,10 @@ mod tests;
 use std::sync::Arc;
 
 use sim_core::{SimInstant, TICKS_PER_SECOND, TickSpan};
-use sim3x::Suite;
-use sim3x::command::Command;
-use sim3x::sensed::Traffic;
 use sim3x_aircraft::Installation;
+use sim3x_avionics::Suite;
+use sim3x_avionics::command::Command;
+use sim3x_avionics::sensed::Traffic;
 use sim3x_navdata::{Parts, Sim3xNavDb};
 use sim3x_panel::CrewAction;
 
@@ -107,7 +107,7 @@ impl Flight {
         } else {
             ON_BEFORE_FLIGHT_S
         };
-        let suite = Suite::new(sim3x::aircraft::c172s("N642SP"));
+        let suite = Suite::new(sim3x_avionics::aircraft::c172s("N642SP"));
         self.glass.deck = Some(Box::new(Installation::new(suite, on_for_s)));
         self.glass.number = self.glass.number.wrapping_add(1);
         let _embedded = self.glass_database();

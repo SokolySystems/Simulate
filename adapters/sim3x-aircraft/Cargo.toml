@@ -18,7 +18,7 @@ sim-flight-chain = { workspace = true }
 sim-geo = { workspace = true }
 sim-indicate = { workspace = true }
 sim-scenery = { workspace = true }
-sim3x = { workspace = true }
+sim3x-avionics = { workspace = true }
 
 [dev-dependencies]
 sim-devices = { workspace = true }

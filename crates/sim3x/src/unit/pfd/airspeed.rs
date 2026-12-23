@@ -2,7 +2,7 @@
 
 use sim_glass::{Align, GroupId, LayerId, Rect, Rgba8, Theme, Ui, pt};
 
-use crate::aircraft::SpeedMarks;
+use sim3x_avionics::aircraft::SpeedMarks;
 
 use super::super::act::Act;
 use super::super::drum;
@@ -168,7 +168,8 @@ fn flags(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, y: &impl Fn(f64) -> f32) {
         ui.canvas
             .text(pt(left + 14.0, at), flight(9.0, Theme::CYAN), &letter);
     }
-    if suite.afcs.director && suite.afcs.vertical == crate::suite::afcs::Vertical::Airspeed {
+    if suite.afcs.director && suite.afcs.vertical == sim3x_avionics::suite::afcs::Vertical::Airspeed
+    {
         let at = y(suite.afcs.reference.ias_kt).clamp(tape.y, tape.bottom());
         let edge = tape.right();
         let bug = [

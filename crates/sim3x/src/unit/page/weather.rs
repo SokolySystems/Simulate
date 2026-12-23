@@ -2,7 +2,7 @@
 
 use sim_glass::{ButtonLook, GlassError, MapProjection, Rect, Rgba8, Theme, Ui, pt};
 
-use crate::sensed::AdvisoryKind;
+use sim3x_avionics::sensed::AdvisoryKind;
 
 use super::super::View;
 use super::super::act::{Act, ListId, MapAct, Popup, Tabs};

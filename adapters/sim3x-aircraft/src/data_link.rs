@@ -8,9 +8,9 @@ mod report;
 
 use sim_atmosphere::AtmosphereField;
 use sim_geo::{Geodetic, UtcTime};
-use sim3x::earth::{FEET_PER_METRE, LatLon};
-use sim3x::navdata::{NavDb, NavPoint, PointKind};
-use sim3x::sensed::{Metar, Precipitation, Weather};
+use sim3x_avionics::earth::{FEET_PER_METRE, LatLon};
+use sim3x_avionics::navdata::{NavDb, NavPoint, PointKind};
+use sim3x_avionics::sensed::{Metar, Precipitation, Weather};
 
 /// Seconds between two broadcasts.
 const EVERY_S: f64 = 120.0;

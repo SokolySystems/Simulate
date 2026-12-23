@@ -6,8 +6,8 @@ use flightbag_core::{
     AirportDatabase, AirportRecord, CommFrequencyRecord, CommFrequencyRole, CommIndex,
     FrequencyRole, RunwayEndRecord, RunwayRecord, RunwaySurfaceKind, VgsiSystem,
 };
-use sim3x::earth::{FEET_PER_METRE, LatLon, METRES_PER_NM};
-use sim3x::navdata::{Airport, AirportFrequency, NavPoint, PointKind, Runway, RunwayEnd};
+use sim3x_avionics::earth::{FEET_PER_METRE, LatLon, METRES_PER_NM};
+use sim3x_avionics::navdata::{Airport, AirportFrequency, NavPoint, PointKind, Runway, RunwayEnd};
 
 use crate::places::Place;
 

@@ -9,8 +9,8 @@ mod tests;
 use std::collections::BTreeMap;
 
 use flightbag_core::AirwayRouteClass;
-use sim3x::earth::LatLon;
-use sim3x::navdata::AirwayLeg;
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::AirwayLeg;
 
 use crate::grid::{Bounds, Grid, keep_nearest};
 

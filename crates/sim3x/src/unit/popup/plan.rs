@@ -2,9 +2,9 @@
 
 use sim_glass::{Rect, Theme, Ui, pt};
 
-use crate::command::Command;
-use crate::navdata::{AltitudeLimit, PointKind, ProcedureKind};
-use crate::suite::fms::{PlanCommand, PlanPoint, PointOrigin};
+use sim3x_avionics::command::Command;
+use sim3x_avionics::navdata::{AltitudeLimit, PointKind, ProcedureKind};
+use sim3x_avionics::suite::fms::{PlanCommand, PlanPoint, PointOrigin};
 
 use super::super::View;
 use super::super::act::{Act, Entry, NumberFor, PointFor, Popup, TextFor};

@@ -1,9 +1,9 @@
 //! The values of the data fields.
 
-use crate::Suite;
-use crate::earth::wrap_360;
-use crate::suite::fms::GpsGuidance;
-use crate::suite::settings::{
+use sim3x_avionics::Suite;
+use sim3x_avionics::earth::wrap_360;
+use sim3x_avionics::suite::fms::GpsGuidance;
+use sim3x_avionics::suite::settings::{
     DataField, FlightField, FuelField, PlaceField, PlanField, TimeFormat,
 };
 
@@ -190,7 +190,7 @@ fn flight(suite: &Suite, field: FlightField) -> Shown {
         FlightField::AboveGround => known(suite.flight.above_ground_ft, "FT", whole),
         FlightField::ClimbPerMile => known(climb, "FT/NM", whole),
         FlightField::ClimbPercent => {
-            let percent = climb.map(|ft| ft / crate::earth::FEET_PER_NM * 100.0);
+            let percent = climb.map(|ft| ft / sim3x_avionics::earth::FEET_PER_NM * 100.0);
             known(percent, "%", |p| format!("{p:.1}"))
         }
         FlightField::DensityAltitude => known(suite.flight.density_alt_ft, "FT", whole),
@@ -204,7 +204,7 @@ fn flight(suite: &Suite, field: FlightField) -> Shown {
         FlightField::GlideRatio => {
             let ratio = climb
                 .filter(|ft| *ft < -20.0)
-                .map(|ft| -crate::earth::FEET_PER_NM / ft);
+                .map(|ft| -sim3x_avionics::earth::FEET_PER_NM / ft);
             known(ratio, ":1", |r| format!("{:.0}", r.min(999.0)))
         }
         FlightField::GroundSpeed => known(fix.map(|f| f.ground_speed_kt), "KT", whole),
@@ -264,7 +264,7 @@ fn fuel(suite: &Suite, field: FuelField) -> Shown {
 }
 
 /// The nearest station whose report has an altimeter setting.
-fn reported(suite: &Suite) -> Option<&crate::sensed::Metar> {
+fn reported(suite: &Suite) -> Option<&sim3x_avionics::sensed::Metar> {
     let here = suite.sensed.gps?.at;
     let weather = suite.sensed.weather.as_ref()?;
     weather
@@ -272,7 +272,7 @@ fn reported(suite: &Suite) -> Option<&crate::sensed::Metar> {
         .iter()
         .filter(|metar| metar.altimeter_inhg.is_some())
         .min_by(|a, b| {
-            let reach = |m: &crate::sensed::Metar| m.at.distance_nm(here);
+            let reach = |m: &sim3x_avionics::sensed::Metar| m.at.distance_nm(here);
             reach(a).total_cmp(&reach(b))
         })
 }

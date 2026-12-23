@@ -3,12 +3,12 @@
 
 use flightdeck_link::RouteWaypoint;
 use sim_core::{SimInstant, TICKS_PER_SECOND, TickSpan};
-use sim3x::Suite;
-use sim3x::command::Command;
-use sim3x::earth::LatLon;
-use sim3x::navdata::{NavDb, NavPoint, PointKind};
-use sim3x::sensed::Traffic;
-use sim3x::suite::fms::{FlightPlan, PlanCommand, PlanPoint};
+use sim3x_avionics::Suite;
+use sim3x_avionics::command::Command;
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::{NavDb, NavPoint, PointKind};
+use sim3x_avionics::sensed::Traffic;
+use sim3x_avionics::suite::fms::{FlightPlan, PlanCommand, PlanPoint};
 
 use crate::efb_plan::{EfbWorkspace, RouteToken};
 use crate::esc_menu::HubCatalog;

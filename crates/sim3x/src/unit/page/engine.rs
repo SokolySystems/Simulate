@@ -2,9 +2,9 @@
 
 use sim_glass::{Align, ButtonLook, Canvas, GroupId, Rect, Rgba8, Theme, Ui, pt};
 
-use crate::aircraft::Gauge;
-use crate::command::Command;
-use crate::suite::engine::{EngineCommand, LeanAssist};
+use sim3x_avionics::aircraft::Gauge;
+use sim3x_avionics::command::Command;
+use sim3x_avionics::suite::engine::{EngineCommand, LeanAssist};
 
 use super::super::View;
 use super::super::act::{Act, Entry, NumberFor, Popup, Tabs};
@@ -147,8 +147,8 @@ fn column(
             continue;
         };
         let colour = match gauge.judge(value) {
-            crate::aircraft::BandKind::Warning => Theme::RED,
-            crate::aircraft::BandKind::Caution => Theme::YELLOW,
+            sim3x_avionics::aircraft::BandKind::Warning => Theme::RED,
+            sim3x_avionics::aircraft::BandKind::Caution => Theme::YELLOW,
             _ => Theme::WHITE,
         };
         let text = format!("{value:.decimals$}");
@@ -187,7 +187,7 @@ pub(crate) fn cylinders(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
         let (from, to) = (cht_y(band.from), cht_y(band.to));
         let part = Rect::new(plot.x - 14.0, to, 7.0, from - to);
         ui.canvas.fill(part, band_colour(band.kind));
-        if band.kind == crate::aircraft::BandKind::Warning {
+        if band.kind == sim3x_avionics::aircraft::BandKind::Warning {
             let y = cht_y(band.from);
             ui.canvas
                 .line(pt(plot.x, y), pt(plot.right(), y), 1.5, Theme::RED);

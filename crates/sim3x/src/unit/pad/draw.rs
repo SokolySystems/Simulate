@@ -2,10 +2,10 @@
 
 use sim_glass::{Align, ButtonLook, Rect, Theme, Ui, pt};
 
-use crate::Suite;
-use crate::command::{Command, RadioCommand, Select, TunerId};
-use crate::navdata::NavPoint;
-use crate::suite::radios::TransponderMode;
+use sim3x_avionics::Suite;
+use sim3x_avionics::command::{Command, RadioCommand, Select, TunerId};
+use sim3x_avionics::navdata::NavPoint;
+use sim3x_avionics::suite::radios::TransponderMode;
 
 use super::super::act::{Act, Entry, KeyCap, NumberFor, Pad, Popup, TextFor};
 use super::super::style::{bold, plain};
@@ -369,7 +369,9 @@ fn shortcuts(ui: &mut Ui<'_, '_, Act>, suite: &Suite, pad: &Pad, area: Rect) {
             ("Set For\nField", select(Select::BaroForField), grounded),
             (
                 "Set To\nStandard",
-                select(Select::Baro(crate::suite::selections::STANDARD_INHG)),
+                select(Select::Baro(
+                    sim3x_avionics::suite::selections::STANDARD_INHG,
+                )),
                 true,
             ),
         ],
@@ -397,9 +399,9 @@ fn shortcuts(ui: &mut Ui<'_, '_, Act>, suite: &Suite, pad: &Pad, area: Rect) {
         ],
         Entry::Number(NumberFor::LimitAt(index)) => vec![(
             "Remove",
-            Act::SendClose(Command::Plan(crate::suite::fms::PlanCommand::Limit(
-                *index, None,
-            ))),
+            Act::SendClose(Command::Plan(
+                sim3x_avionics::suite::fms::PlanCommand::Limit(*index, None),
+            )),
             true,
         )],
         _ => Vec::new(),

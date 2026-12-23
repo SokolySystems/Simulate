@@ -3,7 +3,7 @@
 #[cfg(test)]
 mod tests;
 
-use sim3x::earth::LatLon;
+use sim3x_avionics::earth::LatLon;
 
 const ROWS: usize = 180;
 const COLUMNS: usize = 360;

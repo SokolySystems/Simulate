@@ -5,10 +5,10 @@ use std::time::{Duration, Instant};
 
 use sim_core::ControlInputs;
 use sim_scenario::SimTimeScale;
-use sim3x::command::{Command, Select};
-use sim3x::navdata::NavDb;
-use sim3x::suite::afcs::AfcsKey;
-use sim3x::suite::fms::{FlightPlan, PlanCommand, PlanPoint};
+use sim3x_avionics::command::{Command, Select};
+use sim3x_avionics::navdata::NavDb;
+use sim3x_avionics::suite::afcs::AfcsKey;
+use sim3x_avionics::suite::fms::{FlightPlan, PlanCommand, PlanPoint};
 use sim3x_navdata::{Parts, Sim3xNavDb};
 
 use super::super::link::GlassLink;

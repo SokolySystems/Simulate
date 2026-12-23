@@ -1,7 +1,7 @@
 use flightbag_core::waypoints::FLAG_APT_HAS_FUEL;
 use flightbag_core::{CommFrequencyRecord, CommFrequencyRole, CommIndex};
-use sim3x::earth::LatLon;
-use sim3x::navdata::{ApproachGuidance, FixRole, NavDb, PointKind};
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::{ApproachGuidance, FixRole, NavDb, PointKind};
 
 use super::Sim3xNavDb;
 use crate::error::NavDataError;

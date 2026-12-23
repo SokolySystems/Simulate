@@ -4,9 +4,9 @@ use sim_glass::{
     ButtonLook, GlassError, Knob, LayerId, MapContent, MapView, Rect, Theme, Ui, UnitFrame, pt,
 };
 
-use crate::Suite;
-use crate::navdata::NavDb;
-use crate::suite::settings::KnobAction;
+use sim3x_avionics::Suite;
+use sim3x_avionics::navdata::NavDb;
+use sim3x_avionics::suite::settings::KnobAction;
 
 use super::act::{Act, Popup};
 use super::input::KnobJob;

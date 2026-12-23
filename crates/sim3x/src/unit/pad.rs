@@ -7,8 +7,8 @@ mod prefill;
 pub(crate) use draw::{draw, size};
 pub(crate) use meaning::matches;
 
-use crate::Suite;
-use crate::navdata::NavDb;
+use sim3x_avionics::Suite;
+use sim3x_avionics::navdata::NavDb;
 
 use super::act::{Act, Entry, KeyCap, NumberFor, Pad};
 

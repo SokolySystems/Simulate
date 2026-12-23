@@ -3,11 +3,11 @@
 use sim_glass::{TouchPhase, pt};
 
 use super::crew::Crew;
-use crate::command::Command;
-use crate::suite::fms::PlanCommand;
-use crate::suite::settings::Inset;
 use crate::unit::Key;
 use crate::unit::act::{Act, MapAct, Page, PointFor};
+use sim3x_avionics::command::Command;
+use sim3x_avionics::suite::fms::PlanCommand;
+use sim3x_avionics::suite::settings::Inset;
 
 #[test]
 fn a_drag_pans_the_map_with_the_finger_and_back_follows_again() {
@@ -157,7 +157,7 @@ fn the_busiest_rain_is_drawn_whole() {
     let reach = (north - middle[0]).abs().min((west - middle[1]).abs()) / 2.0;
     rain.cell_lat_deg = reach / f64::from(side);
     rain.cell_lon_deg = reach / f64::from(side);
-    rain.south_west = crate::earth::LatLon::new(middle[0], middle[1]);
+    rain.south_west = sim3x_avionics::earth::LatLon::new(middle[0], middle[1]);
     let cells = rain.levels.len();
     crew.look();
     // A patch is four corners of two four-byte numbers each.

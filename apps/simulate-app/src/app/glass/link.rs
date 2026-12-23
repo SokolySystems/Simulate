@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use sim_glass_link::{DEFAULT_PORT, Heard, Host, LinkError};
 use sim_glass_maps::Charts;
-use sim3x::navdata::NavDb;
+use sim3x_avionics::navdata::NavDb;
 use sim3x_navdata::Parts;
 use sim3x_panel::{CrewAction, PROTOCOL, Published, Survey};
 use tracing::{info, warn};

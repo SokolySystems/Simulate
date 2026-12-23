@@ -4,12 +4,12 @@ use std::time::Duration;
 
 use sim_glass::{Gesture, Knob, KnobRing, Point, UnitInput, pt};
 
-use crate::command::{Command, Select};
-use crate::earth::LatLon;
-use crate::navdata::NavDb;
-use crate::suite::afcs::{AfcsKey, Vertical};
-use crate::suite::settings::KnobAction;
-use crate::{Suite, command::AlertCommand};
+use sim3x_avionics::command::{Command, Select};
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::NavDb;
+use sim3x_avionics::suite::afcs::{AfcsKey, Vertical};
+use sim3x_avionics::suite::settings::KnobAction;
+use sim3x_avionics::{Suite, command::AlertCommand};
 
 use super::act::{Act, Dragging, MapAct, Nearest, Page, Popup};
 use super::state::instruments_left;

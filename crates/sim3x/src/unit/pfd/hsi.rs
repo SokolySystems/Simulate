@@ -2,10 +2,10 @@
 
 use sim_glass::{GroupId, LayerId, Point, Rect, Theme, Ui, polar, pt};
 
-use crate::earth::{wrap_180, wrap_360};
-use crate::suite::afcs::Lateral;
-use crate::suite::fms::PlanSource;
-use crate::suite::nav::{NavSource, SourceKind};
+use sim3x_avionics::earth::{wrap_180, wrap_360};
+use sim3x_avionics::suite::afcs::Lateral;
+use sim3x_avionics::suite::fms::PlanSource;
+use sim3x_avionics::suite::nav::{NavSource, SourceKind};
 
 use super::super::act::{Act, Entry, Popup};
 use super::super::style::{PLATE, PLATE_EDGE, compass, distance, flight};

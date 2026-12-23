@@ -16,8 +16,8 @@ use sim_glass::{
     CanvasBuffers, Faces, GlassError, Knob, KnobRing, Point, SceneSlot, TouchPhase, UnitInput, pt,
 };
 
-use crate::suite::afcs::{Afcs, AfcsKey};
 use crate::unit::{Key, SCREEN_PX};
+use sim3x_avionics::suite::afcs::{Afcs, AfcsKey};
 
 use draw::Look;
 pub use layout::{FACE_PX, SCREEN};

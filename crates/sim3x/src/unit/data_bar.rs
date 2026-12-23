@@ -2,9 +2,9 @@
 
 use sim_glass::{Align, ButtonLook, LayerId, Point, Rect, Theme, Ui, pt};
 
-use crate::Suite;
-use crate::command::TunerId;
-use crate::suite::radios::{TransponderMode, Tuner, written};
+use sim3x_avionics::Suite;
+use sim3x_avionics::command::TunerId;
+use sim3x_avionics::suite::radios::{TransponderMode, Tuner, written};
 
 use super::act::{Act, Entry, Popup};
 use super::fields;
@@ -199,9 +199,9 @@ fn radio(ui: &mut Ui<'_, '_, Act>, suite: &Suite, index: u8, area: Rect, look: B
     let id = TunerId::Com(index);
     ui.hit(
         active,
-        Act::Send(crate::Command::Radio(crate::command::RadioCommand::Swap(
-            id,
-        ))),
+        Act::Send(sim3x_avionics::Command::Radio(
+            sim3x_avionics::command::RadioCommand::Swap(id),
+        )),
     );
     ui.hit(standby, Act::Enter(Entry::Frequency(id)));
 }
@@ -259,7 +259,9 @@ fn transponder(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect) {
         .fill(lamp, if identing { Theme::GREEN } else { Theme::RULE });
     ui.hit(
         ident,
-        Act::Send(crate::Command::Radio(crate::command::RadioCommand::Ident)),
+        Act::Send(sim3x_avionics::Command::Radio(
+            sim3x_avionics::command::RadioCommand::Ident,
+        )),
     );
 }
 
@@ -286,8 +288,8 @@ pub(crate) fn status(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect, hints:
     let elapsed = super::style::duration(suite.timers.user.elapsed_s);
     let air = fields::value(
         suite,
-        crate::suite::settings::DataField::Flight(
-            crate::suite::settings::FlightField::AirTemperature,
+        sim3x_avionics::suite::settings::DataField::Flight(
+            sim3x_avionics::suite::settings::FlightField::AirTemperature,
         ),
     );
     let clock = fields::clock(suite);

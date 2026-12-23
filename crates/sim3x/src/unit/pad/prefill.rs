@@ -1,9 +1,9 @@
 //! What a keypad shows before anything is typed.
 
-use crate::Suite;
-use crate::command::TunerId;
-use crate::suite::nav::NavSource;
-use crate::suite::radios::written;
+use sim3x_avionics::Suite;
+use sim3x_avionics::command::TunerId;
+use sim3x_avionics::suite::nav::NavSource;
+use sim3x_avionics::suite::radios::written;
 
 use super::super::act::{Entry, NumberFor, TextFor};
 use super::super::pfd::HPA_PER_INHG;

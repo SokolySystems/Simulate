@@ -2,11 +2,11 @@
 
 use sim_glass::{Align, ButtonLook, GlassError, MapProjection, Rect, Theme, Ui, pt};
 
-use crate::Suite;
-use crate::command::Command;
-use crate::earth::wrap_360;
-use crate::navdata::{FixRole, NavPoint, ProcedureKind};
-use crate::suite::fms::{PlanCommand, PlanPoint, PlanSource};
+use sim3x_avionics::Suite;
+use sim3x_avionics::command::Command;
+use sim3x_avionics::earth::wrap_360;
+use sim3x_avionics::navdata::{FixRole, NavPoint, ProcedureKind};
+use sim3x_avionics::suite::fms::{PlanCommand, PlanPoint, PlanSource};
 
 use super::super::View;
 use super::super::act::{Act, Entry, ListId, PointFor, Popup, Tabs, Tool};

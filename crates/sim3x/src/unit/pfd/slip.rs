@@ -2,8 +2,8 @@
 
 use sim_glass::{LayerId, Rect, Theme, Ui, pt};
 
-use crate::suite::afcs::SpeedLimit;
-use crate::suite::nav::{SourceKind, ToFrom};
+use sim3x_avionics::suite::afcs::SpeedLimit;
+use sim3x_avionics::suite::nav::{SourceKind, ToFrom};
 
 use super::super::act::Act;
 use super::super::style::{PLATE, bold, flash};
@@ -78,7 +78,7 @@ fn alerts(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
     let centre = scene.at.centre;
     let top = scene.at.area.y + 40.0;
     if let Some(alert) = suite.hazards.terrain {
-        let warning = alert.level == crate::suite::alerts::AlertLevel::Warning;
+        let warning = alert.level == sim3x_avionics::suite::alerts::AlertLevel::Warning;
         let (ground, letters) = if warning {
             (Theme::RED, Theme::WHITE)
         } else {
@@ -88,9 +88,9 @@ fn alerts(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
         ui.canvas.fill(plate, ground);
         let text = match (warning, alert.kind) {
             (true, _) => "PULL UP",
-            (_, crate::suite::hazards::HazardKind::Terrain) => "TERRAIN",
-            (_, crate::suite::hazards::HazardKind::Obstacle) => "OBSTACLE",
-            (_, crate::suite::hazards::HazardKind::DescentRate) => "SINK RATE",
+            (_, sim3x_avionics::suite::hazards::HazardKind::Terrain) => "TERRAIN",
+            (_, sim3x_avionics::suite::hazards::HazardKind::Obstacle) => "OBSTACLE",
+            (_, sim3x_avionics::suite::hazards::HazardKind::DescentRate) => "SINK RATE",
         };
         ui.canvas.text(plate.centre(), bold(11.0, letters), text);
     }

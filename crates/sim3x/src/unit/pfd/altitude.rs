@@ -3,7 +3,7 @@
 
 use sim_glass::{Align, GroupId, LayerId, Rect, Theme, Ui, pt};
 
-use crate::suite::selections::STANDARD_INHG;
+use sim3x_avionics::suite::selections::STANDARD_INHG;
 
 use super::super::act::{Act, Entry};
 use super::super::drum;

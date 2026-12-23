@@ -5,7 +5,7 @@ mod tests;
 
 use flightbag_core::{AiracCycle, AirportDatabase};
 use flightdeck_map::airac::{airac_code_at_unix, utc_ymd_from_unix};
-use sim3x::navdata::Edition;
+use sim3x_avionics::navdata::Edition;
 
 const MONTHS: [&str; 12] = [
     "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",

@@ -33,8 +33,8 @@ use sim_glass::{
     CanvasBuffers, Faces, GlassError, HitRegion, MapProjection, TouchTracker, UnitFrame,
 };
 
-use crate::Suite;
-use crate::navdata::NavDb;
+use sim3x_avionics::Suite;
+use sim3x_avionics::navdata::NavDb;
 
 use act::{Act, Dragging};
 use cache::Cache;

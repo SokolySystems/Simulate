@@ -10,8 +10,8 @@ mod navdata;
 mod tests;
 
 use sim_glass::TouchPhase;
-use sim3x::command::{Command, Select};
-use sim3x::suite::afcs::{AfcsKey, Lateral};
+use sim3x_avionics::command::{Command, Select};
+use sim3x_avionics::suite::afcs::{AfcsKey, Lateral};
 use sim3x_panel::{CrewAction, Panel, Shown};
 use tracing::info;
 

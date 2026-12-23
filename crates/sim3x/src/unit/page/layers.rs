@@ -6,10 +6,10 @@ mod sky;
 
 use sim_glass::{Canvas, MapProjection, Point, Rect, Rgba8, Theme, pt};
 
-use crate::Suite;
-use crate::earth::LatLon;
-use crate::navdata::{AirspaceClass, NavPoint, PointKind};
-use crate::suite::fms::PlanPoint;
+use sim3x_avionics::Suite;
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::{AirspaceClass, NavPoint, PointKind};
+use sim3x_avionics::suite::fms::PlanPoint;
 
 use super::super::View;
 use super::super::cache::Around;
@@ -198,7 +198,7 @@ pub(crate) fn plan(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
     if let Some(leg) = &fms.leg {
         let (from, to) = (place(leg.from), place(leg.to.point.at));
         c.edged_line(from, to, 4.0, Theme::MAGENTA);
-        if fms.obs_deg.is_some() || matches!(leg.to.role, crate::navdata::FixRole::Final) {
+        if fms.obs_deg.is_some() || matches!(leg.to.role, sim3x_avionics::navdata::FixRole::Final) {
             extension(c, suite, map);
         }
     }

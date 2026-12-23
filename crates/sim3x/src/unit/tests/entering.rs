@@ -1,8 +1,8 @@
 //! Keypads.
 
 use super::crew::Crew;
-use crate::command::{Command, RadioCommand, TunerId};
 use crate::unit::act::{Act, Entry, KeyCap, NumberFor, Page, PointFor, Popup};
+use sim3x_avionics::command::{Command, RadioCommand, TunerId};
 
 #[test]
 fn a_frequency_is_typed_into_standby_and_swapped() {

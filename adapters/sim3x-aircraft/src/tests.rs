@@ -9,12 +9,12 @@ use sim_flight_chain::{
     C172_RATE_HZ, C172Board, C172Setup, SharedAir, VehicleId, c172_board, c172_sensor_suite,
 };
 use sim_geo::{Geodetic, UtcTime, ecef_to_geodetic, egm96_undulation_m};
-use sim3x::Suite;
-use sim3x::aircraft::c172s;
-use sim3x::command::{Command, Select};
-use sim3x::demo::{FIELD, World};
-use sim3x::earth::{FEET_PER_METRE, LatLon, wrap_180};
-use sim3x::suite::afcs::{AfcsKey, ServoCommands};
+use sim3x_avionics::Suite;
+use sim3x_avionics::aircraft::c172s;
+use sim3x_avionics::command::{Command, Select};
+use sim3x_avionics::demo::{FIELD, World};
+use sim3x_avionics::earth::{FEET_PER_METRE, LatLon, wrap_180};
+use sim3x_avionics::suite::afcs::{AfcsKey, ServoCommands};
 
 use crate::{AttitudeServos, Installation, Readings};
 

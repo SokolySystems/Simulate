@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use sim_glass_link::{Fetched, Found, LinkError, Station, search};
 use sim_glass_maps::Charts;
-use sim3x::demo::Flier;
+use sim3x_avionics::demo::Flier;
 use sim3x_panel::{CrewAction, PROTOCOL, Received, Shown};
 use tracing::{info, warn};
 
@@ -63,7 +63,7 @@ enum Otherwise {
 
 struct Linked {
     station: Link,
-    shown: Option<Box<sim3x::Suite>>,
+    shown: Option<Box<sim3x_avionics::Suite>>,
     heard: Instant,
 }
 
@@ -291,7 +291,7 @@ fn looked(found: &Receiver<Found>, other: &mut Option<Found>) -> Option<Doing> {
 
 /// Flies `flier` as far as the clock has gone since it was `flown`.
 fn demonstrate(flier: &mut Flier, flown: &mut Instant) {
-    let step = Duration::from_secs_f64(sim3x::demo::STEP_S);
+    let step = Duration::from_secs_f64(sim3x_avionics::demo::STEP_S);
     let owed = flown.elapsed();
     if owed > CATCH_UP {
         *flown = Instant::now();

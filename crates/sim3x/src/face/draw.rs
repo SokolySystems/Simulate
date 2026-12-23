@@ -4,8 +4,8 @@ use std::f32::consts::TAU;
 
 use sim_glass::{Canvas, FaceId, Knob, LayerId, Point, Rect, Rgba8, Text, polar, pt};
 
-use crate::suite::afcs::{Afcs, AfcsKey, Lateral, Vertical};
 use crate::unit::Key;
+use sim3x_avionics::suite::afcs::{Afcs, AfcsKey, Lateral, Vertical};
 
 use super::layout::{
     CARD, CONTROLLER, DISCONNECT, DISPLAY, Grip, INNER_RADIUS, KEYS, MODE_KEYS, OUTER_RADIUS,

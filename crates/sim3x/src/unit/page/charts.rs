@@ -9,8 +9,8 @@ use super::super::painter::Painter;
 use super::super::popup::procedures_airport;
 use super::chart_frame::{self, Framing};
 use super::{features, layers};
-use crate::navdata::ProcedureKind;
-use crate::suite::settings::ColourMode;
+use sim3x_avionics::navdata::ProcedureKind;
+use sim3x_avionics::suite::settings::ColourMode;
 
 const CHARTS: [(&str, Chart); 3] = [
     ("VFR", Chart::Visual),

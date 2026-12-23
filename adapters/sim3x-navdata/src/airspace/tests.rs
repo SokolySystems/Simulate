@@ -1,5 +1,5 @@
-use sim3x::earth::LatLon;
-use sim3x::navdata::AirspaceClass;
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::AirspaceClass;
 
 use super::{Airspaces, area_nm2, distance_nm};
 use crate::error::NavDataError;

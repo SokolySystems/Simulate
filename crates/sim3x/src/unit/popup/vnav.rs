@@ -2,8 +2,8 @@
 
 use sim_glass::{Rect, Theme, Ui, pt};
 
-use crate::command::{Command, VnavCommand};
-use crate::suite::vnav::VnavProfile;
+use sim3x_avionics::command::{Command, VnavCommand};
+use sim3x_avionics::suite::vnav::VnavProfile;
 
 use super::super::View;
 use super::super::act::{Act, Entry, ListId, NumberFor};

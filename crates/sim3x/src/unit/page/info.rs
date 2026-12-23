@@ -2,10 +2,10 @@
 
 use sim_glass::{ButtonLook, Rect, Rgba8, Theme, Ui, polar, pt};
 
-use crate::Suite;
-use crate::command::Command;
-use crate::earth::wrap_360;
-use crate::suite::timers::TimerCommand;
+use sim3x_avionics::Suite;
+use sim3x_avionics::command::Command;
+use sim3x_avionics::earth::wrap_360;
+use sim3x_avionics::suite::timers::TimerCommand;
 
 use super::super::View;
 use super::super::act::{Act, Popup, Tabs};

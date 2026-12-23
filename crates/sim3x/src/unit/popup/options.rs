@@ -3,10 +3,10 @@
 
 use sim_glass::{Rect, Theme, Ui, pt};
 
-use crate::command::{AlertCommand, Command, NavCommand, Setting};
-use crate::suite::nav::BearingSource;
-use crate::suite::settings::{DataField, Inset, PfdSetup};
-use crate::suite::timers::TimerCommand;
+use sim3x_avionics::command::{AlertCommand, Command, NavCommand, Setting};
+use sim3x_avionics::suite::nav::BearingSource;
+use sim3x_avionics::suite::settings::{DataField, Inset, PfdSetup};
+use sim3x_avionics::suite::timers::TimerCommand;
 
 use super::super::View;
 use super::super::act::{Act, Choices, Entry, ListId, Popup, Setup};

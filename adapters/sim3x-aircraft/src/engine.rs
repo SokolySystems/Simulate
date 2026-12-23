@@ -1,7 +1,7 @@
 //! The engine monitor's probes.
 
 use sim_core::AirframeArticulation;
-use sim3x::sensed::EngineSensors;
+use sim3x_avionics::sensed::EngineSensors;
 
 const PASCALS_PER_INHG: f64 = 3_386.389;
 const POUNDS_PER_GALLON: f64 = 6.0;

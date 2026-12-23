@@ -2,8 +2,8 @@
 
 use sim_glass::{Point, Rect, Theme, Ui, polar, pt};
 
-use crate::Suite;
-use crate::suite::hazards::Threat;
+use sim3x_avionics::Suite;
+use sim3x_avionics::suite::hazards::Threat;
 
 use super::super::View;
 use super::super::act::{Act, MapAct};

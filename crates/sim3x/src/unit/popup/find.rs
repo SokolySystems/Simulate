@@ -2,8 +2,8 @@
 
 use sim_glass::{ButtonLook, Rect, Theme, Ui, pt};
 
-use crate::earth::wrap_360;
-use crate::navdata::NavPoint;
+use sim3x_avionics::earth::wrap_360;
+use sim3x_avionics::navdata::NavPoint;
 
 use super::super::View;
 use super::super::act::{Act, Entry, ListId, PointFor, Tabs, TextFor};

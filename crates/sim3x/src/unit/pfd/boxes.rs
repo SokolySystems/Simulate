@@ -2,14 +2,14 @@
 
 use sim_glass::{Align, GroupId, LayerId, Rect, Theme, Ui, polar, pt};
 
-use crate::suite::alerts::AlertLevel;
-use crate::suite::nav::BearingSource;
-use crate::suite::settings::WindView;
+use sim3x_avionics::suite::alerts::AlertLevel;
+use sim3x_avionics::suite::nav::BearingSource;
+use sim3x_avionics::suite::settings::WindView;
 
 use super::super::act::{Act, Entry};
 use super::super::style::{PLATE, compass, distance, flash, flight};
 use super::Scene;
-use crate::command::{AlertCommand, Command};
+use sim3x_avionics::command::{AlertCommand, Command};
 
 /// Crew alerts shown at once.
 const ALERTS_SHOWN: usize = 7;

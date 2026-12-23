@@ -2,8 +2,8 @@
 
 use sim_glass::{GroupId, LayerId, Point, Rect, Theme, Ui, polar, pt};
 
-use crate::earth::wrap_180;
-use crate::suite::hazards::Threat;
+use sim3x_avionics::earth::wrap_180;
+use sim3x_avionics::suite::hazards::Threat;
 
 use super::super::act::Act;
 use super::super::style::flight;
@@ -300,7 +300,7 @@ fn outside(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, horizon: &Horizon) {
             if right.abs() > 38.0 {
                 continue;
             }
-            let along = track.distance_nm.max(0.05) * crate::earth::FEET_PER_NM;
+            let along = track.distance_nm.max(0.05) * sim3x_avionics::earth::FEET_PER_NM;
             let place = horizon.place(right as f32, (above / along).atan().to_degrees() as f32);
             let near = (10.0 / track.distance_nm.max(0.5)).clamp(4.0, 12.0) as f32;
             if track.threat == Threat::Alert {
@@ -311,7 +311,7 @@ fn outside(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, horizon: &Horizon) {
         }
     }
     if pfd.flight_path_marker && fix.ground_speed_kt > 30.0 {
-        let along_fpm = fix.ground_speed_kt * crate::earth::FEET_PER_NM / 60.0;
+        let along_fpm = fix.ground_speed_kt * sim3x_avionics::earth::FEET_PER_NM / 60.0;
         let up = (fix.vertical_fpm / along_fpm).atan().to_degrees();
         let right = wrap_180(fix.track_deg - heading_true).clamp(-14.0, 14.0);
         marker(ui, horizon.place(right as f32, up as f32));

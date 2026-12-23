@@ -2,7 +2,7 @@
 
 use sim_glass::{Rgba8, Theme, Ui, pt};
 
-use crate::suite::nav::{BearingSource, SourceKind, ToFrom};
+use sim3x_avionics::suite::nav::{BearingSource, SourceKind, ToFrom};
 
 use super::super::act::Act;
 use super::Scene;
@@ -22,7 +22,7 @@ pub(super) fn course(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, card: &Card) {
     // The second receiver's needle is a double line.
     let double = matches!(
         scene.suite.nav.source,
-        crate::suite::nav::NavSource::Vloc(1)
+        sim3x_avionics::suite::nav::NavSource::Vloc(1)
     );
     ui.canvas
         .ring(card.centre, 73.0, 1.5, sim_glass::Rgba8::rgb(196, 200, 204));

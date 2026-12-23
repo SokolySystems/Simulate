@@ -1,30 +1,30 @@
 //! The version of the types on the link.
 
 use serde_reflection::{ContainerFormat, Registry, Samples, Tracer, TracerConfig};
-use sim3x::Command;
-use sim3x::aircraft::{BandKind, StationKind};
-use sim3x::command::{
+use sim3x_avionics::Command;
+use sim3x_avionics::aircraft::{BandKind, StationKind};
+use sim3x_avionics::command::{
     AlertCommand, AudioSwitch, CheckCommand, LoadCommand, NavCommand, RadioCommand, Select,
     Setting, TunerId, VnavCommand,
 };
-use sim3x::navdata::{AltitudeLimit, ApproachGuidance, FixRole, PointKind, ProcedureKind};
-use sim3x::sensed::{AdvisoryKind, NavGuidance};
-use sim3x::suite::Reversion;
-use sim3x::suite::afcs::{AfcsKey, Disconnect, Lateral, SpeedLimit, Vertical};
-use sim3x::suite::alerts::{AlertLevel, Sound};
-use sim3x::suite::engine::EngineCommand;
-use sim3x::suite::fms::{
+use sim3x_avionics::navdata::{AltitudeLimit, ApproachGuidance, FixRole, PointKind, ProcedureKind};
+use sim3x_avionics::sensed::{AdvisoryKind, NavGuidance};
+use sim3x_avionics::suite::Reversion;
+use sim3x_avionics::suite::afcs::{AfcsKey, Disconnect, Lateral, SpeedLimit, Vertical};
+use sim3x_avionics::suite::alerts::{AlertLevel, Sound};
+use sim3x_avionics::suite::engine::EngineCommand;
+use sim3x_avionics::suite::fms::{
     CdiScale, FlightPhase, LegKind, PlanCommand, PlanSource, PointOrigin, Transition,
 };
-use sim3x::suite::hazards::{HazardKind, Nearness, Threat};
-use sim3x::suite::nav::{BearingSource, NavSource, SourceKind, ToFrom, VerticalKind};
-use sim3x::suite::radios::{Band, TransponderMode};
-use sim3x::suite::settings::{
+use sim3x_avionics::suite::hazards::{HazardKind, Nearness, Threat};
+use sim3x_avionics::suite::nav::{BearingSource, NavSource, SourceKind, ToFrom, VerticalKind};
+use sim3x_avionics::suite::radios::{Band, TransponderMode};
+use sim3x_avionics::suite::settings::{
     ColourMode, DataField, FlightField, FuelField, GMeterView, Inset, KnobAction, MapOrientation,
     NextWaypointAlarm, PlaceField, PlanField, Side, TimeFormat, WindView,
 };
 
-use sim3x::suite::timers::TimerCommand;
+use sim3x_avionics::suite::timers::TimerCommand;
 
 use crate::{CrewAction, PROTOCOL, Received};
 

@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 use sim_core::ControlInputs;
 use sim_glass::TouchPhase;
 use sim_scenario::SimTimeScale;
-use sim3x::command::{Command, Select};
-use sim3x::suite::afcs::AfcsKey;
-use sim3x::suite::fms::{FlightPlan, PlanCommand, PlanPoint};
+use sim3x_avionics::command::{Command, Select};
+use sim3x_avionics::suite::afcs::AfcsKey;
+use sim3x_avionics::suite::fms::{FlightPlan, PlanCommand, PlanPoint};
 use sim3x_navdata::{Parts, Sim3xNavDb};
 
 use super::VerifyHarness;
@@ -118,7 +118,7 @@ fn enter_flight(h: &mut VerifyHarness) {
         return;
     };
     let points = ["KDOV", "ENO", "KILG", "KPHL"].iter().filter_map(|ident| {
-        let known = sim3x::navdata::NavDb::named(database.as_ref(), ident, here);
+        let known = sim3x_avionics::navdata::NavDb::named(database.as_ref(), ident, here);
         known.into_iter().next().map(PlanPoint::new)
     });
     let plan = FlightPlan {

@@ -2,9 +2,9 @@
 
 use sim_glass::{Rect, Ui};
 
-use crate::command::Command;
-use crate::command::Setting;
-use crate::suite::settings::{MapOrientation, MapSetup};
+use sim3x_avionics::command::Command;
+use sim3x_avionics::command::Setting;
+use sim3x_avionics::suite::settings::{MapOrientation, MapSetup};
 
 use super::super::View;
 use super::super::act::{Act, ListId, Tabs};

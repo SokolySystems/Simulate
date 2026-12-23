@@ -3,9 +3,9 @@
 
 use std::collections::HashMap;
 
-use crate::Suite;
-use crate::earth::LatLon;
-use crate::navdata::{
+use sim3x_avionics::Suite;
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::{
     Airport, Airspace, AirwayLeg, NavDb, NavPoint, Obstacle, PointKind, ProcedureHead,
 };
 
@@ -134,8 +134,10 @@ impl Cache {
                 self.stations.insert(khz, vor.ident);
             }
         }
-        self.stations
-            .insert(crate::suite::radios::GUARD_KHZ, "EMERGENCY".to_owned());
+        self.stations.insert(
+            sim3x_avionics::suite::radios::GUARD_KHZ,
+            "EMERGENCY".to_owned(),
+        );
     }
 
     fn refresh_nearest(&mut self, nearest: Nearest, here: LatLon, db: &dyn NavDb, now_s: f64) {

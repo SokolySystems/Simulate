@@ -5,8 +5,8 @@ mod tests;
 
 use std::collections::BTreeMap;
 
-use sim3x::earth::LatLon;
-use sim3x::navdata::{NavPoint, PointKind};
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::{NavPoint, PointKind};
 
 use crate::grid::{Bounds, Grid, keep_nearest};
 

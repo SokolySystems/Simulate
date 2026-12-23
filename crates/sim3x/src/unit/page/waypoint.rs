@@ -2,10 +2,10 @@
 
 use sim_glass::{ButtonLook, GlassError, MapProjection, Rect, Rgba8, Theme, Ui, pt};
 
-use crate::command::{Command, TunerId};
-use crate::earth::wrap_360;
-use crate::navdata::{NavPoint, PointKind, ProcedureKind};
-use crate::suite::fms::PlanCommand;
+use sim3x_avionics::command::{Command, TunerId};
+use sim3x_avionics::earth::wrap_360;
+use sim3x_avionics::navdata::{NavPoint, PointKind, ProcedureKind};
+use sim3x_avionics::suite::fms::PlanCommand;
 
 use super::super::View;
 use super::super::act::{Act, Entry, ListId, MapAct, PointFor, Popup, Tabs, TextFor};
@@ -237,7 +237,7 @@ fn frequencies(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, point: &Na
 /// Which radio a frequency goes to.
 pub(crate) fn radios(name: &str, khz: u32) -> Act {
     use super::super::act::Choices;
-    use crate::command::RadioCommand;
+    use sim3x_avionics::command::RadioCommand;
     let nav = khz < 118_000;
     let options = [0_u8, 1]
         .map(|index| {

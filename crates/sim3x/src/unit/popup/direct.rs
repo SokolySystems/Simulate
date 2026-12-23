@@ -2,10 +2,10 @@
 
 use sim_glass::{Align, ButtonLook, Rect, Theme, Ui, pt};
 
-use crate::command::Command;
-use crate::earth::wrap_360;
-use crate::navdata::{NavPoint, PointKind, ProcedureKind};
-use crate::suite::fms::{LegKind, PlanCommand};
+use sim3x_avionics::command::Command;
+use sim3x_avionics::earth::wrap_360;
+use sim3x_avionics::navdata::{NavPoint, PointKind, ProcedureKind};
+use sim3x_avionics::suite::fms::{LegKind, PlanCommand};
 
 use super::super::View;
 use super::super::act::{Act, Entry, NumberFor, PointFor, Popup};

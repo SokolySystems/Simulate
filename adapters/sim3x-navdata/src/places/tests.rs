@@ -1,7 +1,7 @@
 use super::{Place, Places};
 use crate::grid::Bounds;
-use sim3x::earth::LatLon;
-use sim3x::navdata::{NavPoint, PointKind};
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::{NavPoint, PointKind};
 
 const HERE: LatLon = LatLon::new(40.0, -75.0);
 

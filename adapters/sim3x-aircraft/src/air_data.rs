@@ -2,8 +2,8 @@
 //! pressure altitude and vertical speed out.
 
 use sim_indicate::pressure_altitude_m;
-use sim3x::earth::FEET_PER_METRE;
-use sim3x::sensed::AirData;
+use sim3x_avionics::earth::FEET_PER_METRE;
+use sim3x_avionics::sensed::AirData;
 
 const KNOTS_PER_M_S: f64 = 3_600.0 / 1_852.0;
 const STANDARD_GRAVITY_M_S2: f64 = 9.806_65;

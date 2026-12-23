@@ -2,8 +2,8 @@
 
 use sim_glass::{GroupId, LayerId, Point, Rect, Theme, Ui, polar, pt};
 
-use crate::Suite;
-use crate::command::{Command, Select};
+use sim3x_avionics::Suite;
+use sim3x_avionics::command::{Command, Select};
 
 use super::super::act::Act;
 use super::super::style::flight;

@@ -4,7 +4,7 @@
 //! approaches to one runway apart (`I22L`, `R22LZ`, `R01-Z`). One that serves no runway
 //! has a word and a letter (`VOR-A`), or a course flown by helicopters (`R027`).
 
-use sim3x::navdata::ApproachGuidance;
+use sim3x_avionics::navdata::ApproachGuidance;
 
 /// The name of an approach.
 #[derive(Debug, Clone, PartialEq)]

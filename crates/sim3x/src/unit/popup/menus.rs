@@ -2,8 +2,8 @@
 
 use sim_glass::{Rect, Ui};
 
-use crate::command::TunerId;
-use crate::navdata::ProcedureKind;
+use sim3x_avionics::command::TunerId;
+use sim3x_avionics::navdata::ProcedureKind;
 
 use super::super::View;
 use super::super::act::{Act, Entry, ListId, Page, Popup, Setup, Tool};
@@ -17,7 +17,7 @@ pub(crate) fn procedures_airport(view: &View<'_>) -> Option<String> {
     let airport = points
         .iter()
         .rev()
-        .find(|p| p.point.kind == crate::navdata::PointKind::Airport)
+        .find(|p| p.point.kind == sim3x_avionics::navdata::PointKind::Airport)
         .map(|p| p.point.ident.clone());
     let nearest = view.suite.nearest_airport.as_ref();
     airport.or_else(|| nearest.map(|point| point.ident.clone()))

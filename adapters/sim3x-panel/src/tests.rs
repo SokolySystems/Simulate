@@ -2,9 +2,9 @@
 
 mod protocol;
 
-use sim3x::demo::Flier;
-use sim3x::earth::LatLon;
 use sim3x::face::FACE_PX;
+use sim3x_avionics::demo::Flier;
+use sim3x_avionics::earth::LatLon;
 
 use crate::placement::{GlassSize, Placement, standard_margin_px};
 use crate::{Published, Received, Survey};

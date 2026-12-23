@@ -1,7 +1,7 @@
 use super::{EllipsoidalTerrain, TerrainHeights};
 use sim_geo::Geodetic;
 use sim_scenery::{ElevationSource, SceneryError};
-use sim3x::earth::LatLon;
+use sim3x_avionics::earth::LatLon;
 
 const WILMINGTON: LatLon = LatLon::new(39.679, -75.607);
 

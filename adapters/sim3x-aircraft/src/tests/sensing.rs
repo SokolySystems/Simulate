@@ -28,7 +28,7 @@ fn the_displays_show_the_flight_the_aeroplane_makes() {
     let attitude = suite.sensed.attitude.unwrap();
     assert!((attitude.normal_g - 1.0).abs() < 0.1);
     assert!(attitude.lateral_g.abs() < 0.05);
-    let heading_true = attitude.heading_deg.unwrap() + sim3x::demo::VARIATION_DEG;
+    let heading_true = attitude.heading_deg.unwrap() + sim3x_avionics::demo::VARIATION_DEG;
     let track = velocity.y.atan2(velocity.x).to_degrees();
     assert!(wrap_180(heading_true - track).abs() < 6.0);
     let engine = &suite.sensed.engine;

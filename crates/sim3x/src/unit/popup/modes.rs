@@ -2,8 +2,8 @@
 
 use sim_glass::{Rect, Theme, Ui, pt};
 
-use crate::command::Command;
-use crate::suite::afcs::{AfcsKey, Lateral, Vertical};
+use sim3x_avionics::command::Command;
+use sim3x_avionics::suite::afcs::{AfcsKey, Lateral, Vertical};
 
 use super::super::View;
 use super::super::act::Act;
@@ -66,8 +66,8 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
     ui.canvas.text(foot, plain(12.0, Theme::LABEL), words);
     if let Some(limit) = afcs.limit {
         let words = match limit {
-            crate::suite::afcs::SpeedLimit::Minimum => "MIN SPEED",
-            crate::suite::afcs::SpeedLimit::Maximum => "MAX SPEED",
+            sim3x_avionics::suite::afcs::SpeedLimit::Minimum => "MIN SPEED",
+            sim3x_avionics::suite::afcs::SpeedLimit::Maximum => "MAX SPEED",
         };
         ui.canvas
             .text(pt(foot.x, foot.y + 20.0), bold(12.0, Theme::YELLOW), words);

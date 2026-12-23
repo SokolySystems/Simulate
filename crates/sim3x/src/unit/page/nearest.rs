@@ -2,8 +2,8 @@
 
 use sim_glass::{Align, ButtonLook, Rect, Theme, Ui, pt};
 
-use crate::earth::{LatLon, wrap_360};
-use crate::navdata::{Airport, Airspace, AirspaceClass, NavPoint};
+use sim3x_avionics::earth::{LatLon, wrap_360};
+use sim3x_avionics::navdata::{Airport, Airspace, AirspaceClass, NavPoint};
 
 use super::super::View;
 use super::super::act::{Act, ListId, Nearest, PointFor};

@@ -16,9 +16,9 @@ mod vertical;
 
 use sim_glass::{ConformalView, Point, Rect, Ui, pt};
 
-use crate::Suite;
-use crate::earth::FEET_PER_METRE;
-use crate::suite::settings::GMeterView;
+use sim3x_avionics::Suite;
+use sim3x_avionics::earth::FEET_PER_METRE;
+use sim3x_avionics::suite::settings::GMeterView;
 
 use super::act::Act;
 

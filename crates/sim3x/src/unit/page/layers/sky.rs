@@ -2,9 +2,9 @@
 
 use sim_glass::{Canvas, MapProjection, Point, Rgba8, Theme, pt};
 
-use crate::Suite;
-use crate::earth::LatLon;
-use crate::sensed::{AdvisoryKind, Metar, Precipitation};
+use sim3x_avionics::Suite;
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::sensed::{AdvisoryKind, Metar, Precipitation};
 
 use super::super::super::cache::Relief;
 use super::{may_show, traced};

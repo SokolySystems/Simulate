@@ -11,7 +11,7 @@ use sim_core::{
     TurbulenceInput, TurbulenceSnapshot, VehicleState,
 };
 use sim_geo::{BodyEllipsoid, LocalFrame, UtcTime, ecef_to_geodetic};
-use sim3x::suite::afcs::ServoCommands;
+use sim3x_avionics::suite::afcs::ServoCommands;
 use tracing::error;
 
 use crate::error::AppSimError;

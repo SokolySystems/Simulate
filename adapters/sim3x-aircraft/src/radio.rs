@@ -2,8 +2,8 @@
 
 use sim_geo::{Geodetic, egm96_undulation_m};
 use sim_scenery::radio::{Field, Listener};
-use sim3x::Suite;
-use sim3x::sensed::{NavGuidance, NavSignal};
+use sim3x_avionics::Suite;
+use sim3x_avionics::sensed::{NavGuidance, NavSignal};
 
 /// The receivers' memory: the station each has locked on to.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]

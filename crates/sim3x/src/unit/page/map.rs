@@ -2,9 +2,9 @@
 
 use sim_glass::{Align, Canvas, GlassError, MapProjection, Rect, Theme, Ui, pt};
 
-use crate::command::{Command, Setting};
-use crate::suite::fms::LegKind;
-use crate::suite::settings::{MapLayers, MapSetup};
+use sim3x_avionics::command::{Command, Setting};
+use sim3x_avionics::suite::fms::LegKind;
+use sim3x_avionics::suite::settings::{MapLayers, MapSetup};
 
 use super::super::View;
 use super::super::act::{Act, MapAct, Page, Popup, Setup};

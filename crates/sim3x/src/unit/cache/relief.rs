@@ -1,7 +1,7 @@
 //! Terrain heights beneath the map, sampled on a grid.
 
-use crate::earth::LatLon;
-use crate::navdata::NavDb;
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::NavDb;
 
 /// Rows and columns of the grid.
 pub(crate) const SIDE: usize = 72;

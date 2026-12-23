@@ -10,8 +10,8 @@ use sim_glass::Knob;
 
 use super::Key;
 use super::act::{Act, MapAct, Page, Popup};
-use crate::command::{Command, Setting};
 use crew::Crew;
+use sim3x_avionics::command::{Command, Setting};
 
 #[test]
 fn power_comes_on_with_the_databases_and_goes_on_to_the_instruments() {

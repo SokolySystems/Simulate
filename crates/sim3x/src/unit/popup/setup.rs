@@ -4,8 +4,8 @@ use sim_glass::{Rect, Ui};
 
 mod flying;
 
-use crate::command::{Command, Setting};
-use crate::suite::settings::{
+use sim3x_avionics::command::{Command, Setting};
+use sim3x_avionics::suite::settings::{
     AlarmSetup, ColourMode, DataBarSetup, DisplaySetup, NextWaypointAlarm, Side, SoundSetup,
     TimeFormat, TimeSetup, Units,
 };

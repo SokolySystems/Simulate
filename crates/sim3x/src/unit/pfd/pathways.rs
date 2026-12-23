@@ -2,8 +2,8 @@
 
 use sim_glass::{Rect, Theme, Ui};
 
-use crate::Suite;
-use crate::earth::{FEET_PER_NM, LatLon, wrap_180};
+use sim3x_avionics::Suite;
+use sim3x_avionics::earth::{FEET_PER_NM, LatLon, wrap_180};
 
 use super::super::act::Act;
 use super::attitude::Horizon;

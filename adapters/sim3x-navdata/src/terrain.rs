@@ -6,13 +6,13 @@ mod tests;
 use flightbag_core::egm96_undulation_deg;
 use sim_geo::Geodetic;
 use sim_scenery::ElevationSource;
-use sim3x::earth::{FEET_PER_METRE, LatLon};
+use sim3x_avionics::earth::{FEET_PER_METRE, LatLon};
 
 /// Terrain heights above mean sea level. A closure is one, so a host can pass whatever it
 /// already draws and flies over:
 ///
 /// ```
-/// use sim3x::earth::LatLon;
+/// use sim3x_avionics::earth::LatLon;
 /// use sim3x_navdata::{Parts, Sim3xNavDb};
 ///
 /// let plateau = |_: LatLon| Some(5_280.0);

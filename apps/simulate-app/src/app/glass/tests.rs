@@ -1,7 +1,7 @@
 //! One route on the panel and the tablet, and the panel on another device.
 
-use sim3x::command::Command;
-use sim3x::suite::fms::PlanCommand;
+use sim3x_avionics::command::Command;
+use sim3x_avionics::suite::fms::PlanCommand;
 
 use super::GlassExchange;
 use crate::efb_plan::{EfbWorkspace, parse_single_token};
@@ -80,7 +80,7 @@ mod on_another_device {
     use sim_core::ControlInputs;
     use sim_glass_link::Station;
     use sim_scenario::SimTimeScale;
-    use sim3x::command::{Command, Select};
+    use sim3x_avionics::command::{Command, Select};
     use sim3x_panel::{CrewAction, PROTOCOL, Received};
 
     use super::super::link::GlassLink;

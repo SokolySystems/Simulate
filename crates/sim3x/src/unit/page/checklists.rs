@@ -2,7 +2,7 @@
 
 use sim_glass::{ButtonLook, Rect, Theme, Ui, pt};
 
-use crate::command::{CheckCommand, Command};
+use sim3x_avionics::command::{CheckCommand, Command};
 
 use super::super::View;
 use super::super::act::{Act, ListId, Popup};

@@ -6,8 +6,8 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use sim_glass_link::{Fetched, Station};
 use sim_glass_maps::Charts;
-use sim3x::earth::LatLon;
-use sim3x::navdata::NavDb;
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::NavDb;
 use sim3x_navdata::{Parts, Sim3xNavDb};
 use sim3x_panel::Ground;
 use tracing::{info, warn};

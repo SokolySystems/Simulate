@@ -2,7 +2,7 @@ use flightbag_core::waypoints::{FLAG_APT_HAS_FUEL, FLAG_FIX_CNF};
 use flightbag_core::{
     AgencyFreqSite, CommFrequencyRecord, CommFrequencyRole, CommIndex, SimWptIndex,
 };
-use sim3x::navdata::PointKind;
+use sim3x_avionics::navdata::PointKind;
 
 use super::{station, supplement};
 use crate::fixtures::{Waypoint, waypoint_pack};

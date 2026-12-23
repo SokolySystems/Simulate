@@ -1,4 +1,4 @@
-use sim3x::earth::LatLon;
+use sim3x_avionics::earth::LatLon;
 
 use super::Obstacles;
 use crate::error::NavDataError;

@@ -3,7 +3,7 @@
 
 use glam::{DMat3, DVec3};
 use sim_geo::{Geodetic, LocalFrame, geodetic_to_ecef};
-use sim3x::sensed::Satellite;
+use sim3x_avionics::sensed::Satellite;
 
 const PLANES: u8 = 6;
 const PER_PLANE: u8 = 5;

@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use flightbag_core::{AirportDatabase, CommIndex, SimWptIndex};
 use flightdeck_map::cifp::CifpDatabase;
-use sim3x::earth::{FEET_PER_METRE, LatLon};
-use sim3x::navdata::{
+use sim3x_avionics::earth::{FEET_PER_METRE, LatLon};
+use sim3x_avionics::navdata::{
     Airport, Airspace, AirwayLeg, Edition, NavDb, NavPoint, Obstacle, PointKind, ProcedureFix,
     ProcedureHead,
 };
@@ -37,13 +37,13 @@ const MAGNETIC_YEARS: [f64; 2] = [2025.0, 2029.99];
 /// The navigation database of the Sim3X flight deck. See the crate for what it holds.
 ///
 /// ```no_run
-/// use sim3x::earth::LatLon;
-/// use sim3x::navdata::NavDb;
+/// use sim3x_avionics::earth::LatLon;
+/// use sim3x_avionics::navdata::NavDb;
 /// use sim3x_navdata::Sim3xNavDb;
 ///
 /// let db = Sim3xNavDb::open(&["target/ipad-bundle-resources".into()]);
 /// let approaches = db.procedures("KILG");
-/// let near = db.nearest(sim3x::navdata::PointKind::Airport, LatLon::new(39.7, -75.6), 5);
+/// let near = db.nearest(sim3x_avionics::navdata::PointKind::Airport, LatLon::new(39.7, -75.6), 5);
 /// ```
 #[derive(Clone)]
 pub struct Sim3xNavDb {

@@ -7,8 +7,8 @@ use aviate_core::types::NormalizedThrust;
 use aviate_hal_io::SystemCommand;
 use glam::{DQuat, EulerRot};
 use sim_flight_chain::{C172Board, ServoShares};
-use sim3x::sensed::Servos;
-use sim3x::suite::afcs::ServoCommands;
+use sim3x_avionics::sensed::Servos;
+use sim3x_avionics::suite::afcs::ServoCommands;
 
 /// Share of a control that envelope protection takes: enough to feel and to fly back
 /// with, and less than a pilot's arm.

@@ -7,8 +7,8 @@
 #[cfg(test)]
 mod tests;
 
-use sim3x::earth::LatLon;
-use sim3x::navdata::{Edition, Obstacle};
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::{Edition, Obstacle};
 
 use crate::editions;
 use crate::error::NavDataError;

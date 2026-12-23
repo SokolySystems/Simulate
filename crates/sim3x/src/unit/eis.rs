@@ -2,8 +2,8 @@
 
 use sim_glass::{Align, Canvas, GroupId, LayerId, Point, Rect, Rgba8, Theme, Ui, polar, pt};
 
-use crate::Suite;
-use crate::aircraft::{BandKind, Gauge};
+use sim3x_avionics::Suite;
+use sim3x_avionics::aircraft::{BandKind, Gauge};
 
 use super::act::{Act, Page};
 use super::style::{BAR, bold, flash};

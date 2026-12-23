@@ -1,10 +1,10 @@
 //! What pressing something on the screen does.
 
-use crate::Command;
-use crate::command::TunerId;
-use crate::earth::LatLon;
-use crate::navdata::{NavPoint, ProcedureKind};
-use crate::suite::settings::DataField;
+use sim3x_avionics::Command;
+use sim3x_avionics::command::TunerId;
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::{NavPoint, ProcedureKind};
+use sim3x_avionics::suite::settings::DataField;
 
 /// A page of the multi-function side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

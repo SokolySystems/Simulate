@@ -1,9 +1,9 @@
 //! The setup of what the aircraft is flown by.
 
-use crate::command::{Command, RadioCommand, Setting};
-use crate::suite::afcs::AfcsKey;
-use crate::suite::fms::{CdiScale, FlightPhase, PlanCommand, Transition};
-use crate::suite::settings::{GMeterView, KnobAction, Side, WindView};
+use sim3x_avionics::command::{Command, RadioCommand, Setting};
+use sim3x_avionics::suite::afcs::AfcsKey;
+use sim3x_avionics::suite::fms::{CdiScale, FlightPhase, PlanCommand, Transition};
+use sim3x_avionics::suite::settings::{GMeterView, KnobAction, Side, WindView};
 
 use super::super::super::View;
 use super::super::super::act::{Act, Entry, NumberFor, TextFor};
@@ -19,7 +19,7 @@ pub(super) fn pfd(view: &View<'_>) -> Vec<Row> {
     } else {
         "Left Side Knob Action"
     };
-    let switch = |name, now, put: fn(&mut crate::suite::settings::PfdSetup, bool)| {
+    let switch = |name, now, put: fn(&mut sim3x_avionics::suite::settings::PfdSetup, bool)| {
         pfd_choice(setup, name, now, &on, put)
     };
     let winds = [

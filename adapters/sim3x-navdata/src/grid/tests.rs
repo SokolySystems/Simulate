@@ -1,5 +1,5 @@
 use super::{Bounds, Grid};
-use sim3x::earth::LatLon;
+use sim3x_avionics::earth::LatLon;
 
 fn scattered() -> Vec<LatLon> {
     // A low-discrepancy scatter over the whole sphere, the poles and 180 degrees included.

@@ -10,8 +10,8 @@ use flightbag_core::{
     AgencyFreqSite, AirportDatabase, CommFrequencyRole, CommIndex, NavPointKind, NavPointRecord,
     SimWptIndex,
 };
-use sim3x::earth::LatLon;
-use sim3x::navdata::{NavPoint, PointKind};
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::{NavPoint, PointKind};
 
 use crate::airports::by_code_at;
 use crate::places::Place;

@@ -9,8 +9,8 @@ use sim_glass::{Faces, Knob, KnobRing, TouchPhase, UnitInput, pt};
 use sim_glass_view::UnitView;
 use sim_render::HeadlessGpu;
 use sim3x::DisplayUnit;
-use sim3x::demo::Flier;
 use sim3x::unit::{Key, SCREEN_PX};
+use sim3x_avionics::demo::Flier;
 
 use super::readback;
 

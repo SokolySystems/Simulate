@@ -1,4 +1,4 @@
-use sim3x::earth::LatLon;
+use sim3x_avionics::earth::LatLon;
 
 use super::{AirwayFix, Airways};
 use crate::fixtures::delaware_pack;

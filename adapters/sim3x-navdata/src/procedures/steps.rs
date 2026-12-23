@@ -2,8 +2,8 @@
 
 use flightdeck_map::cifp::{CifpAltitudeConstraint, CifpLegSummary};
 use flightdeck_map::flight_plan::WaypointKind;
-use sim3x::earth::LatLon;
-use sim3x::navdata::{AltitudeLimit, FixRole, PointKind};
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::{AltitudeLimit, FixRole, PointKind};
 
 /// Two legs end at one fix when they end no farther apart than this, nautical miles.
 const SAME_FIX_NM: f64 = 0.1;

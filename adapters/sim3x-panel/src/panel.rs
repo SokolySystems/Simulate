@@ -6,12 +6,13 @@ use sim_glass::{Faces, Point, SHEETS, SceneSlot, Sheet, TouchPhase, UnitFrame};
 use sim_glass_maps::GlassMaps;
 use sim_glass_view::UnitView;
 use sim_render::OverlayQuad;
-use sim3x::command::Command;
+use sim3x::DisplayUnit;
 use sim3x::face::{FACE_PX, Face, Worked};
-use sim3x::navdata::NavDb;
-use sim3x::suite::afcs::AfcsKey;
 use sim3x::unit::SCREEN_PX;
-use sim3x::{DisplayUnit, Suite};
+use sim3x_avionics::Suite;
+use sim3x_avionics::command::Command;
+use sim3x_avionics::navdata::NavDb;
+use sim3x_avionics::suite::afcs::AfcsKey;
 use tracing::{debug, warn};
 use web_time::Instant;
 

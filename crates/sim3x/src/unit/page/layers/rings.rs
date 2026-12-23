@@ -2,8 +2,8 @@
 
 use sim_glass::{Canvas, MapProjection, Point, Theme, polar, pt};
 
-use crate::Suite;
-use crate::earth::LatLon;
+use sim3x_avionics::Suite;
+use sim3x_avionics::earth::LatLon;
 
 use super::super::chart_frame::dashed;
 use super::traced;

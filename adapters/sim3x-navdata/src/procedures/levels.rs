@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use sim3x::navdata::ApproachGuidance;
+use sim3x_avionics::navdata::ApproachGuidance;
 
 use crate::error::NavDataError;
 

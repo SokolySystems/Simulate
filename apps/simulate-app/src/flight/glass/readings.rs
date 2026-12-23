@@ -3,10 +3,10 @@
 use sim_atmosphere::{AtmosphereError, AtmosphereField, AtmosphereSample};
 use sim_core::SimInstant;
 use sim_geo::{Geodetic, UtcTime, ecef_to_geodetic};
-use sim3x::earth::{FEET_PER_METRE, LatLon};
-use sim3x::sensed::{Servos, Traffic};
-use sim3x::suite::afcs::ServoCommands;
 use sim3x_aircraft::{Installation, Readings};
+use sim3x_avionics::earth::{FEET_PER_METRE, LatLon};
+use sim3x_avionics::sensed::{Servos, Traffic};
+use sim3x_avionics::suite::afcs::ServoCommands;
 
 use super::{Flight, GLASS_PERIOD, Mode};
 use crate::sensor_bus::sensed_specific_force;

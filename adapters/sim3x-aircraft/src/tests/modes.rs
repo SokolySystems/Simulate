@@ -1,9 +1,9 @@
 //! The autopilot's modes, closed through the aeroplane.
 
 use sim_flight_chain::servo_controls;
-use sim3x::navdata::PointKind;
-use sim3x::suite::afcs::{Lateral, SpeedLimit, Vertical};
-use sim3x::suite::fms::PlanCommand;
+use sim3x_avionics::navdata::PointKind;
+use sim3x_avionics::suite::afcs::{Lateral, SpeedLimit, Vertical};
+use sim3x_avionics::suite::fms::PlanCommand;
 
 use super::*;
 
@@ -12,7 +12,7 @@ fn a_heading_is_turned_to_and_held_at_the_altitude() {
     let mut flown = Flown::at(FIELD, 0.0);
     flown.engage_level();
     let start_ft = flown.height_ft();
-    let selected = sim3x::earth::wrap_360(flown.heading_deg() + 90.0);
+    let selected = sim3x_avionics::earth::wrap_360(flown.heading_deg() + 90.0);
     flown.send(Command::Select(Select::Heading(selected)));
     let (mut steepest, mut strayed) = (0.0_f64, 0.0_f64);
     flown.watch(60.0, |flown| {
@@ -55,13 +55,20 @@ fn a_climb_at_a_vertical_speed_captures_the_selected_altitude() {
 #[test]
 fn a_leg_of_the_plan_is_intercepted_and_tracked() {
     let mut flown = Flown::at(FIELD.moved(0.0, 3.0), 60.0);
-    let point = |course, nm| Box::new(sim3x::demo::point("WAYPT", PointKind::Fix, course, nm));
+    let point = |course, nm| {
+        Box::new(sim3x_avionics::demo::point(
+            "WAYPT",
+            PointKind::Fix,
+            course,
+            nm,
+        ))
+    };
     for (index, (course, nm)) in [(270.0, 5.0), (90.0, 40.0)].into_iter().enumerate() {
         flown.send(Command::Plan(PlanCommand::Insert(index, point(course, nm))));
     }
     flown.send(Command::Plan(PlanCommand::ActivateLeg(1)));
     flown.engage_level();
-    let toward = sim3x::earth::wrap_360(flown.heading_deg() + 60.0);
+    let toward = sim3x_avionics::earth::wrap_360(flown.heading_deg() + 60.0);
     flown.send(Command::Select(Select::Heading(toward)));
     flown.press(AfcsKey::Nav);
     flown.fly(300.0);
@@ -76,10 +83,10 @@ fn a_leg_of_the_plan_is_intercepted_and_tracked() {
 #[test]
 fn an_approach_is_flown_down_its_path_to_the_runway() {
     let mut flown = Flown::at(FIELD.moved(262.0, 24.0), 90.0);
-    let procedures = sim3x::navdata::NavDb::procedures(&flown.world, "KTST");
+    let procedures = sim3x_avionics::navdata::NavDb::procedures(&flown.world, "KTST");
     let approach = procedures
         .iter()
-        .find(|head| head.guidance == sim3x::navdata::ApproachGuidance::Lpv)
+        .find(|head| head.guidance == sim3x_avionics::navdata::ApproachGuidance::Lpv)
         .expect("a satellite approach with a path");
     let load = PlanCommand::Load {
         airport: "KTST".to_owned(),
@@ -98,7 +105,7 @@ fn an_approach_is_flown_down_its_path_to_the_runway() {
     for _ in 0..(1_200.0 / STEP_S) as usize {
         flown.throttle_for(90.0);
         flown.step();
-        let height = flown.height_ft() - sim3x::demo::FIELD_FT;
+        let height = flown.height_ft() - sim3x_avionics::demo::FIELD_FT;
         if height < 250.0 {
             let place = flown.place().about(threshold, 90.0);
             lowest = Some((height, place.along_nm, place.across_nm));
@@ -108,7 +115,8 @@ fn an_approach_is_flown_down_its_path_to_the_runway() {
     let (height_ft, along_nm, across_nm) = lowest.expect("the path was followed down");
     assert_eq!(flown.deck.suite.afcs.vertical, Vertical::Glidepath);
     assert!(across_nm.abs() < 0.03, "{across_nm} nm beside the course");
-    let path_ft = -along_nm * sim3x::earth::FEET_PER_NM * 3.0_f64.to_radians().tan() + 50.0;
+    let path_ft =
+        -along_nm * sim3x_avionics::earth::FEET_PER_NM * 3.0_f64.to_radians().tan() + 50.0;
     assert!(
         (height_ft - path_ft).abs() < 60.0,
         "{height_ft} ft where the path is at {path_ft}"

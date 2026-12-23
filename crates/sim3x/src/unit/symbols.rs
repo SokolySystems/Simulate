@@ -2,8 +2,8 @@
 
 use sim_glass::{Canvas, Point, Rgba8, Theme, polar, pt};
 
-use crate::navdata::{NavPoint, PointKind};
-use crate::suite::hazards::{Threat, TrafficTrack};
+use sim3x_avionics::navdata::{NavPoint, PointKind};
+use sim3x_avionics::suite::hazards::{Threat, TrafficTrack};
 
 use super::style::bold;
 

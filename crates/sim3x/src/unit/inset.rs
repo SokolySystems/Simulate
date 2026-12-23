@@ -2,8 +2,8 @@
 
 use sim_glass::{GlassError, LayerId, Rect, Theme, Ui, pt};
 
-use crate::command::{Command, Select};
-use crate::suite::settings::Inset;
+use sim3x_avionics::command::{Command, Select};
+use sim3x_avionics::suite::settings::Inset;
 
 use super::View;
 use super::act::{Act, Page};

@@ -1,11 +1,11 @@
 //! What the pages show and let the crew do.
 
 use super::crew::Crew;
-use crate::command::{Command, RadioCommand, Setting, TunerId};
-use crate::navdata::NavDb;
-use crate::suite::engine::EngineCommand;
 use crate::unit::act::{Act, MapAct, Nearest, Page, PointFor, Popup, Tabs};
 use crate::unit::state::{main_pages, nearest_pages};
+use sim3x_avionics::command::{Command, RadioCommand, Setting, TunerId};
+use sim3x_avionics::navdata::NavDb;
+use sim3x_avionics::suite::engine::EngineCommand;
 
 /// Whether every region that is on top can be touched somewhere.
 fn all_within_reach(crew: &Crew) -> Result<(), Act> {
@@ -120,7 +120,7 @@ fn the_waypoint_page_starts_with_an_airport_and_has_it_whole() {
 fn an_alert_brings_up_a_window_until_it_is_touched() {
     let mut crew = Crew::aboard();
     // Just over the hills, and they rise ahead.
-    let hills = crate::demo::FIELD.moved(270.0, 30.0);
+    let hills = sim3x_avionics::demo::FIELD.moved(270.0, 30.0);
     crew.flier.at = hills;
     crew.flier.altitude_ft = crew.flier.world.terrain_ft(hills).unwrap() + 80.0;
     crew.pass(5.0);

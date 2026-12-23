@@ -2,9 +2,9 @@
 
 use sim_atmosphere::{AtmosphereField, AtmosphereSample, PrecipitationKind};
 use sim_geo::{Geodetic, UtcTime, egm96_undulation_m};
-use sim3x::earth::FEET_PER_METRE;
-use sim3x::navdata::NavPoint;
-use sim3x::sensed::Metar;
+use sim3x_avionics::earth::FEET_PER_METRE;
+use sim3x_avionics::navdata::NavPoint;
+use sim3x_avionics::sensed::Metar;
 
 const KNOTS_PER_M_S: f64 = 3_600.0 / 1_852.0;
 const METRES_PER_MILE: f64 = 1_609.344;

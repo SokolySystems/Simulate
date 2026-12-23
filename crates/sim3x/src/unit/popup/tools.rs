@@ -3,11 +3,11 @@
 
 use sim_glass::{Align, ButtonLook, Rect, Rgba8, Theme, Ui, pt};
 
-use crate::command::{CheckCommand, Command};
-use crate::suite::engine::EngineCommand;
-use crate::suite::fms::PlanCommand;
-use crate::suite::load::Balance;
-use crate::suite::timers::TimerCommand;
+use sim3x_avionics::command::{CheckCommand, Command};
+use sim3x_avionics::suite::engine::EngineCommand;
+use sim3x_avionics::suite::fms::PlanCommand;
+use sim3x_avionics::suite::load::Balance;
+use sim3x_avionics::suite::timers::TimerCommand;
 
 use super::super::View;
 use super::super::act::{Act, Entry, ListId, NumberFor, PointFor, Popup, TextFor, Tool};
@@ -104,16 +104,16 @@ fn user_buttons(view: &View<'_>) -> Vec<Tile> {
 }
 
 /// Stores a waypoint at a place under the next free name.
-pub(crate) fn mark_here(view: &View<'_>, at: crate::earth::LatLon) -> Act {
+pub(crate) fn mark_here(view: &View<'_>, at: sim3x_avionics::earth::LatLon) -> Act {
     let taken = &view.suite.fms.user_points;
     let free = (1..1_000_u16)
         .map(|number| format!("USR{number:03}"))
         .find(|name| !taken.iter().any(|point| point.ident == *name));
-    let point = crate::navdata::NavPoint {
+    let point = sim3x_avionics::navdata::NavPoint {
         ident: free.unwrap_or_else(|| "USR".to_owned()),
         name: "User waypoint".to_owned(),
         region: String::new(),
-        kind: crate::navdata::PointKind::User,
+        kind: sim3x_avionics::navdata::PointKind::User,
         at,
         elevation_ft: view.db.terrain_ft(at),
         khz: None,
@@ -235,7 +235,7 @@ fn weight(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
     let fuel = suite.engine.fuel_remaining_gal;
     let mut rows = vec![Row::Fact("Empty".to_owned(), weighed(layout.empty_lb))];
     for (index, station) in layout.stations.iter().enumerate() {
-        if station.kind == crate::aircraft::StationKind::Fuel {
+        if station.kind == sim3x_avionics::aircraft::StationKind::Fuel {
             let fuel_lb = fuel * suite.aircraft.fuel_lb_per_gal;
             rows.push(Row::Fact(station.name.clone(), weighed(fuel_lb)));
             continue;

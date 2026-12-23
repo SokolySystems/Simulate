@@ -2,8 +2,8 @@
 
 use sim_glass::{ButtonLook, Rect, Theme, Ui, pt};
 
-use crate::earth::wrap_180;
-use crate::navdata::{NavPoint, Runway};
+use sim3x_avionics::earth::wrap_180;
+use sim3x_avionics::navdata::{NavPoint, Runway};
 
 use super::super::View;
 use super::super::act::{Act, Tabs};
@@ -60,13 +60,13 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, point:
     facts(ui, view, below, point, runway);
 }
 
-fn middle(airport: &crate::navdata::Airport) -> crate::earth::LatLon {
+fn middle(airport: &sim3x_avionics::navdata::Airport) -> sim3x_avionics::earth::LatLon {
     let ends = || airport.runways.iter().flat_map(|runway| &runway.ends);
     let count = ends().count().max(1) as f64;
-    let mean = |get: fn(crate::earth::LatLon) -> f64| {
+    let mean = |get: fn(sim3x_avionics::earth::LatLon) -> f64| {
         ends().map(|end| get(end.threshold)).sum::<f64>() / count
     };
-    crate::earth::LatLon::new(mean(|at| at.lat_deg), mean(|at| at.lon_deg))
+    sim3x_avionics::earth::LatLon::new(mean(|at| at.lat_deg), mean(|at| at.lon_deg))
 }
 
 fn facts(

@@ -27,7 +27,7 @@ pub(super) fn draw(p: &mut Painter<'_>, view: &View<'_>, body: Rect) -> Result<(
     let (head, inside) = window.split_top(22.0);
     let (title, colour) = match (hazards.terrain, hazards.traffic_alert()) {
         (Some(alert), _) if page != Page::Terrain => {
-            let warning = alert.level == crate::suite::alerts::AlertLevel::Warning;
+            let warning = alert.level == sim3x_avionics::suite::alerts::AlertLevel::Warning;
             let colour = if warning { Theme::RED } else { Theme::YELLOW };
             ("Terrain", colour)
         }

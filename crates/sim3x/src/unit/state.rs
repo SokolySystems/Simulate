@@ -3,10 +3,10 @@
 
 use std::collections::HashMap;
 
-use crate::Suite;
-use crate::earth::LatLon;
-use crate::navdata::{NavPoint, PointKind};
-use crate::suite::settings::Side;
+use sim3x_avionics::Suite;
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::{NavPoint, PointKind};
+use sim3x_avionics::suite::settings::Side;
 
 use super::act::{ListId, MapAct, Nearest, Page, Popup, Tabs};
 

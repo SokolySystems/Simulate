@@ -2,8 +2,8 @@
 
 use sim_glass::{Align, MapProjection, Point, Rect, Theme, Ui, pt};
 
-use crate::earth::{LatLon, wrap_360};
-use crate::navdata::{Airspace, NavPoint};
+use sim3x_avionics::earth::{LatLon, wrap_360};
+use sim3x_avionics::navdata::{Airspace, NavPoint};
 
 use super::super::View;
 use super::super::act::{Act, MapAct, PointFor};
@@ -18,7 +18,7 @@ const REACH_PX: f32 = 20.0;
 enum Feature<'a> {
     Point(&'a NavPoint),
     Traffic(Vec<String>),
-    Weather(&'a crate::sensed::Metar),
+    Weather(&'a sim3x_avionics::sensed::Metar),
     Advisory(&'a str),
     Obstacle(Vec<String>),
     Airspace(&'a Airspace),

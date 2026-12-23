@@ -4,8 +4,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use sim_glass_link::{Heard, Host, Protocol};
-use sim3x::command::{Command, Select};
-use sim3x::demo::Flier;
+use sim3x_avionics::command::{Command, Select};
+use sim3x_avionics::demo::Flier;
 use sim3x_panel::{CrewAction, PROTOCOL, Published, Survey};
 
 use super::{Session, Status};

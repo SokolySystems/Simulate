@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use sim3x::earth::LatLon;
-use sim3x::navdata::{
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::{
     AirspaceClass, ApproachGuidance, FixRole, NavDb, PointKind, ProcedureFix, ProcedureKind,
 };
 

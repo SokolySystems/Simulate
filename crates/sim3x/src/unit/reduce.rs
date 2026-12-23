@@ -1,9 +1,9 @@
 //! Does what was pressed.
 
-use crate::Suite;
-use crate::command::{Command, Setting};
-use crate::navdata::{NavDb, NavPoint};
-use crate::suite::fms::PlanCommand;
+use sim3x_avionics::Suite;
+use sim3x_avionics::command::{Command, Setting};
+use sim3x_avionics::navdata::{NavDb, NavPoint};
+use sim3x_avionics::suite::fms::PlanCommand;
 
 use super::DisplayUnit;
 use super::act::{Act, KeyCap, MapAct, Pad, Page, PointFor, Popup};
@@ -34,7 +34,9 @@ impl DisplayUnit {
                 let messages = popup == Popup::Messages;
                 state.open(popup);
                 if messages {
-                    out.push(Command::Alert(crate::command::AlertCommand::SeeMessages));
+                    out.push(Command::Alert(
+                        sim3x_avionics::command::AlertCommand::SeeMessages,
+                    ));
                 }
             }
             Act::Instead(popup) => {
@@ -109,7 +111,7 @@ impl DisplayUnit {
     /// Puts a field where the open list of fields was opened for.
     fn put_field(
         &mut self,
-        field: crate::suite::settings::DataField,
+        field: sim3x_avionics::suite::settings::DataField,
         suite: &Suite,
         out: &mut Vec<Command>,
     ) {

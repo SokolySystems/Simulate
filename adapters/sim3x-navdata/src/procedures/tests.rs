@@ -1,7 +1,7 @@
 use flightdeck_map::cifp::CifpDatabase;
-use sim3x::navdata::AltitudeLimit::{At, AtOrAbove, AtOrBelow, Between};
-use sim3x::navdata::FixRole::{Enroute, Final, Initial, Missed, MissedApproachPoint};
-use sim3x::navdata::{AltitudeLimit, ApproachGuidance, FixRole, PointKind, ProcedureKind};
+use sim3x_avionics::navdata::AltitudeLimit::{At, AtOrAbove, AtOrBelow, Between};
+use sim3x_avionics::navdata::FixRole::{Enroute, Final, Initial, Missed, MissedApproachPoint};
+use sim3x_avionics::navdata::{AltitudeLimit, ApproachGuidance, FixRole, PointKind, ProcedureKind};
 
 use super::title::approach;
 use super::{Procedures, ServiceLevels};

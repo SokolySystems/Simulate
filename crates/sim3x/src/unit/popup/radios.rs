@@ -2,9 +2,9 @@
 
 use sim_glass::{Align, ButtonLook, Rect, Theme, Ui, pt};
 
-use crate::command::{AudioSwitch, Command, RadioCommand, TunerId};
-use crate::navdata::{Airport, PointKind};
-use crate::suite::radios::{Band, written};
+use sim3x_avionics::command::{AudioSwitch, Command, RadioCommand, TunerId};
+use sim3x_avionics::navdata::{Airport, PointKind};
+use sim3x_avionics::suite::radios::{Band, written};
 
 use super::super::View;
 use super::super::act::{Act, ListId, Tabs};

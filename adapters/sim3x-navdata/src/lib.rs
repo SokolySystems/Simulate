@@ -1,6 +1,6 @@
 //! The navigation database of the Sim3X flight deck, over the data a simulator host has.
 //!
-//! [`Sim3xNavDb`] answers `sim3x`'s [`NavDb`](sim3x::navdata::NavDb). Airports, runways,
+//! [`Sim3xNavDb`] answers `sim3x`'s [`NavDb`](sim3x_avionics::navdata::NavDb). Airports, runways,
 //! frequencies and magnetic variation come from data embedded in the program. The rest is
 //! optional and comes in [`Parts`]: a waypoint pack, a procedure pack, an airspace archive,
 //! an obstacle file and a source of terrain heights. A query a missing part would answer

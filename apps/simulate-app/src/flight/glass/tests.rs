@@ -2,10 +2,10 @@
 
 use sim_core::ControlInputs;
 use sim_scenario::SimTimeScale;
-use sim3x::command::{Command, Select};
-use sim3x::earth::{LatLon, wrap_180, wrap_360};
-use sim3x::navdata::NavDb;
-use sim3x::suite::afcs::{AfcsKey, Lateral};
+use sim3x_avionics::command::{Command, Select};
+use sim3x_avionics::earth::{LatLon, wrap_180, wrap_360};
+use sim3x_avionics::navdata::NavDb;
+use sim3x_avionics::suite::afcs::{AfcsKey, Lateral};
 
 use super::*;
 use crate::flight::SpawnMode;
@@ -78,7 +78,7 @@ fn the_displayed_flight_is_the_one_flown() {
     let shown = suite.sensed.gps.unwrap();
     assert!(shown.at.distance_nm(at) < 0.02, "{:?} at {at:?}", shown.at);
     let geoid_m = sim_geo::egm96_undulation_m(place.lat_rad, place.lon_rad);
-    let height_ft = (place.height_m - geoid_m) * sim3x::earth::FEET_PER_METRE;
+    let height_ft = (place.height_m - geoid_m) * sim3x_avionics::earth::FEET_PER_METRE;
     assert!((shown.altitude_ft - height_ft).abs() < 60.0);
     let air = suite.sensed.air.unwrap();
     assert!(air.ias_kt > 60.0, "{} knots", air.ias_kt);

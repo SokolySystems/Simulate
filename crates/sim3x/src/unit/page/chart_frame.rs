@@ -6,9 +6,9 @@ use sim_glass::{
     TopDownView, Ui, polar, pt,
 };
 
-use crate::Suite;
-use crate::earth::{LatLon, METRES_PER_NM, wrap_360};
-use crate::suite::settings::MapOrientation;
+use sim3x_avionics::Suite;
+use sim3x_avionics::earth::{LatLon, METRES_PER_NM, wrap_360};
+use sim3x_avionics::suite::settings::MapOrientation;
 
 use super::super::View;
 use super::super::act::{Act, MapAct};

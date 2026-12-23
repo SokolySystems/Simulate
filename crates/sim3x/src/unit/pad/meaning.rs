@@ -1,13 +1,15 @@
 //! What a typed value means once it is entered.
 
-use crate::command::{Command, LoadCommand, RadioCommand, Select, Setting, TunerId, VnavCommand};
-use crate::earth::LatLon;
-use crate::navdata::{AltitudeLimit, NavDb, NavPoint};
-use crate::suite::Suite;
-use crate::suite::engine::EngineCommand;
-use crate::suite::fms::{PlanCommand, Transition};
-use crate::suite::settings::NextWaypointAlarm;
-use crate::suite::vnav::VnavProfile;
+use sim3x_avionics::command::{
+    Command, LoadCommand, RadioCommand, Select, Setting, TunerId, VnavCommand,
+};
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::{AltitudeLimit, NavDb, NavPoint};
+use sim3x_avionics::suite::Suite;
+use sim3x_avionics::suite::engine::EngineCommand;
+use sim3x_avionics::suite::fms::{PlanCommand, Transition};
+use sim3x_avionics::suite::settings::NextWaypointAlarm;
+use sim3x_avionics::suite::vnav::VnavProfile;
 
 use super::super::act::{Act, Entry, NumberFor, Pad, PointFor, Popup, TextFor};
 use super::super::pfd::HPA_PER_INHG;

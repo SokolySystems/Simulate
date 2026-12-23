@@ -9,7 +9,7 @@ mod title;
 use flightdeck_map::cifp::{
     CifpDatabase, CifpLegSummary, CifpProcedureSummary, CifpTransitionSummary,
 };
-use sim3x::navdata::{ApproachGuidance, ProcedureHead, ProcedureKind};
+use sim3x_avionics::navdata::{ApproachGuidance, ProcedureHead, ProcedureKind};
 
 pub(crate) use levels::ServiceLevels;
 pub(crate) use steps::Step;

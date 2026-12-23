@@ -17,6 +17,7 @@ sim-glass-view = { workspace = true }
 sim-maplibre = { workspace = true }
 sim-render = { workspace = true }
 sim3x = { workspace = true }
+sim3x-avionics = { workspace = true, features = ["demo"] }
 sim3x-navdata = { workspace = true }
 sim3x-panel = { workspace = true }
 thiserror = { workspace = true }

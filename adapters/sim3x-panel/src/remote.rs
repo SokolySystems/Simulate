@@ -6,8 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 use sim_glass_link::Protocol;
-use sim3x::Suite;
-use sim3x::earth::LatLon;
+use sim3x_avionics::Suite;
+use sim3x_avionics::earth::LatLon;
 
 /// Rows and columns of a sheet.
 const SIDE: usize = 64;

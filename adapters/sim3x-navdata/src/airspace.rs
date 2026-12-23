@@ -16,8 +16,8 @@ use flightbag_core::{
 use flightdeck_map::airspace::pmtiles::{DecodedAirspaceFeature, decode_mvt_airspace_features};
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::float::simplify::SimplifyShape;
-use sim3x::earth::LatLon;
-use sim3x::navdata::{Airspace, AirspaceClass};
+use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::{Airspace, AirspaceClass};
 use world_core::GeodeticPosition;
 
 use crate::error::NavDataError;

@@ -4,11 +4,11 @@ use glam::DVec3;
 use sim_atmosphere::AtmosphereField;
 use sim_core::{AirframeArticulation, VehicleState};
 use sim_geo::{Geodetic, LocalFrame, ecef_to_geodetic, egm96_undulation_m};
-use sim3x::Suite;
-use sim3x::earth::{FEET_PER_METRE, LatLon, METRES_PER_NM, wrap_360};
-use sim3x::navdata::NavDb;
-use sim3x::sensed::{Attitude, GpsFix, Sensed, Servos, Traffic};
-use sim3x::suite::afcs::ServoCommands;
+use sim3x_avionics::Suite;
+use sim3x_avionics::earth::{FEET_PER_METRE, LatLon, METRES_PER_NM, wrap_360};
+use sim3x_avionics::navdata::NavDb;
+use sim3x_avionics::sensed::{Attitude, GpsFix, Sensed, Servos, Traffic};
+use sim3x_avionics::suite::afcs::ServoCommands;
 
 use crate::air_data::{AirDataComputer, Pressures, in_g, upward};
 use crate::data_link::DataLink;

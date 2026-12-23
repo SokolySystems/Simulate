@@ -2,9 +2,9 @@
 
 use sim_glass::{ButtonLook, Rect, Theme, Ui, pt};
 
-use crate::command::Command;
-use crate::navdata::{ApproachGuidance, FixRole, ProcedureFix, ProcedureKind};
-use crate::suite::fms::PlanCommand;
+use sim3x_avionics::command::Command;
+use sim3x_avionics::navdata::{ApproachGuidance, FixRole, ProcedureFix, ProcedureKind};
+use sim3x_avionics::suite::fms::PlanCommand;
 
 use super::super::View;
 use super::super::act::{Act, ListId, Popup, Tabs};
