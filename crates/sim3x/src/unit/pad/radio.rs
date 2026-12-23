@@ -180,16 +180,19 @@ fn leave(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, pad: &Pad, cell: Rect) {
 fn frequency_foot(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, pad: &Pad, id: TunerId, area: Rect) {
     let look = ButtonLook::default().sized(12.0);
     let foot = Rect::new(area.x, area.y + 4.0, area.w, FOOT);
-    let cell = |column| foot.cell([4, 1], [column, 0], GAP);
+    // A navigation receiver has nothing to monitor.
+    let columns = if matches!(id, TunerId::Com(_)) { 4 } else { 3 };
+    let cell = |column| foot.cell([columns, 1], [column, 0], GAP);
     leave(ui, view, pad, cell(0));
     if let (TunerId::Com(_), Some(tuner)) = (id, view.suite.radios.tuner(id)) {
         let listen = RadioCommand::Monitor(id, !tuner.monitoring);
         let act = Act::Send(Command::Radio(listen));
         ui.toggle(cell(1), "Monitor", tuner.monitoring, look, act);
     }
-    ui.button(cell(2), "XFER", look, Act::Key(KeyCap::Transfer));
+    let transfer = Act::Key(KeyCap::Transfer);
+    ui.button(cell(columns - 2), "XFER", look, transfer);
     let enter = Act::Key(KeyCap::Enter);
-    ui.button(cell(3), "Enter", look.focused(true), enter);
+    ui.button(cell(columns - 1), "Enter", look.focused(true), enter);
 }
 
 fn transponder(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, pad: &Pad, window: Rect) {

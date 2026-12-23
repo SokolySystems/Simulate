@@ -168,6 +168,20 @@ fn the_free_knob_works_the_volume_and_the_squelch_when_it_is_set_up_to() {
 }
 
 #[test]
+fn both_knobs_tune_when_the_screen_is_not_split() {
+    let mut crew = Crew::aboard();
+    crew.tap(&Act::ToggleSplit);
+    crew.tap(&Act::Enter(Entry::Frequency(COM)));
+    let heading = crew.flier.suite.selections.heading_deg;
+    crew.turn(Knob::Left, false, 1);
+    crew.turn(Knob::Right, true, 2);
+    crew.press(Knob::Left);
+    assert_eq!(tuner(&crew, COM).standby_khz, 122_550);
+    let after = crew.flier.suite.selections.heading_deg;
+    assert!((after - heading).abs() < 0.01);
+}
+
+#[test]
 fn a_frequency_is_found_at_an_airport() {
     let mut crew = Crew::aboard();
     crew.tap(&Act::Enter(Entry::Frequency(COM)));
@@ -232,6 +246,40 @@ fn the_crew_keeps_frequencies_of_its_own() {
     let delete = own(UserFrequencyCommand::Delete(0));
     crew.tap_on(|act| *act == delete || matches!(act, Act::All(all) if all.contains(&delete)));
     assert!(crew.flier.suite.radios.user.is_empty());
+}
+
+#[test]
+fn each_band_has_frequencies_of_its_own() {
+    let mut crew = Crew::aboard();
+    let own = |command| send(RadioCommand::User(command));
+    crew.open(Popup::Radio(RadioWindow::Own(NAV)));
+    crew.tap(&own(UserFrequencyCommand::Add(Band::Nav)));
+    crew.tap(&Act::Enter(Entry::OwnFrequency(0, Band::Nav)));
+    crew.enter("11050");
+    let tune = |id| send(RadioCommand::Standby(id, 110_500));
+    let offers = |crew: &Crew, id| {
+        let wanted = tune(id);
+        crew.offers(|act| matches!(act, Act::All(all) if all[0] == wanted))
+    };
+    crew.open(Popup::FindFrequency(COM));
+    crew.tap(&Act::Tab(Tabs::Find, 3));
+    assert!(!offers(&crew, COM));
+    crew.open(Popup::FindFrequency(NAV));
+    assert!(offers(&crew, NAV));
+}
+
+#[test]
+fn the_main_menu_leads_to_every_radio() {
+    let radios = [COM, TunerId::Com(1), NAV, TunerId::Nav(1)];
+    let entries = radios.map(Entry::Frequency);
+    for entry in entries.into_iter().chain([Entry::Code]) {
+        let mut crew = Crew::aboard();
+        crew.key(Key::Menu);
+        crew.key(Key::Menu);
+        assert_eq!(crew.top(), Some(&Popup::MainMenu));
+        crew.tap(&Act::Enter(entry.clone()));
+        assert!(matches!(crew.top(), Some(Popup::Pad(pad)) if pad.entry == entry));
+    }
 }
 
 #[test]

@@ -52,9 +52,11 @@ pub(super) const SHOTS: &[Shot] = &[
     ("43-audio-0", |crew| tab(crew, Popup::Audio, Tabs::Audio, 0)),
     ("43-audio-1", |crew| tab(crew, Popup::Audio, Tabs::Audio, 1)),
     ("43-audio-more-radios", |crew| {
+        crew.open(Popup::Audio);
         window(crew, RadioWindow::MoreRadios);
     }),
     ("43-audio-more-intercom", |crew| {
+        crew.open(Popup::Audio);
         window(crew, RadioWindow::MoreIntercom);
     }),
     ("43-audio-volume", |crew| {

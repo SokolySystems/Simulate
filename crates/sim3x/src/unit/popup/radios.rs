@@ -61,7 +61,8 @@ pub(super) fn size(window: &RadioWindow) -> [f32; 2] {
     match window {
         RadioWindow::Volume(_) => [420.0, 118.0],
         RadioWindow::Choose(_) => [400.0, 250.0],
-        RadioWindow::MoreRadios | RadioWindow::MoreIntercom => [440.0, 420.0],
+        RadioWindow::MoreRadios => [440.0, 236.0],
+        RadioWindow::MoreIntercom => [440.0, 380.0],
         RadioWindow::Airport(..) | RadioWindow::Own(_) => [548.0, 660.0],
     }
 }
@@ -91,18 +92,16 @@ pub(super) fn audio(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
     }
 }
 
-/// `Back` at the left and what else there is at the right of the foot of the panel.
-fn foot(ui: &mut Ui<'_, '_, Act>, area: Rect, more: Option<RadioWindow>) {
+/// `Back` at the left and the way to what else there is at the right of the foot.
+fn foot(ui: &mut Ui<'_, '_, Act>, area: Rect, more: RadioWindow) {
     let (_, strip) = area.split_bottom(60.0);
     let look = sim_glass::ButtonLook::default().sized(12.0);
     let wide = 150.0;
     let left = Rect::new(strip.x + 6.0, strip.y, wide, strip.h);
     ui.button(left, "Back", look, Act::Close);
-    if let Some(more) = more {
-        let right = Rect::new(strip.right() - wide - 6.0, strip.y, wide, strip.h);
-        let act = Act::Open(Popup::Radio(more));
-        ui.button(right, "More\nOptions...", look, act);
-    }
+    let right = Rect::new(strip.right() - wide - 6.0, strip.y, wide, strip.h);
+    let act = Act::Open(Popup::Radio(more));
+    ui.button(right, "More\nOptions...", look, act);
 }
 
 fn radios(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
@@ -137,7 +136,7 @@ fn radios(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
     let act = switch(AudioSwitch::Marker);
     let tile = Tile::new("Marker\nBeacon", act).lamp(audio.marker_heard);
     tile.draw(ui, marker);
-    foot(ui, area, Some(RadioWindow::MoreRadios));
+    foot(ui, area, RadioWindow::MoreRadios);
 }
 
 fn more_radios(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
@@ -151,11 +150,10 @@ fn more_radios(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
             switch(AudioSwitch::MonitorMute),
         )
         .lamp(audio.monitor_mute),
+        Tile::new("Back", Act::Close),
         Tile::new("Speaker", switch(AudioSwitch::Speaker)).lamp(audio.speaker),
     ];
-    let column = Rect::centred(inside.centre(), 240.0, inside.h);
-    forms::grid(ui, column, 1, 84.0, tiles);
-    foot(ui, inside, None);
+    forms::grid(ui, inside.inset(6.0), 2, 84.0, tiles);
 }
 
 fn intercom(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
@@ -186,7 +184,7 @@ fn intercom(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
     ];
     let below = Rect::new(area.x, area.y + 222.0, area.w, 116.0);
     group(ui, below, "ICS Isolation", 2, tiles);
-    foot(ui, area, Some(RadioWindow::MoreIntercom));
+    foot(ui, area, RadioWindow::MoreIntercom);
 }
 
 fn more_intercom(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
@@ -199,10 +197,13 @@ fn more_intercom(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
     let above = Rect::new(inside.x, inside.y, inside.w, 122.0);
     group(ui, above, "3D Audio", 2, directions);
     let act = switch(AudioSwitch::RadioMutesIntercom);
-    let muting = vec![Tile::new("Radio\nMutes ICS", act).lamp(audio.radio_mutes_intercom)];
+    let muting = Tile::new("Radio\nMutes ICS", act).lamp(audio.radio_mutes_intercom);
     let below = Rect::new(inside.x, inside.y + 134.0, inside.w, 122.0);
-    group(ui, below, "Muting", 1, muting);
-    foot(ui, inside, None);
+    let framed = frame(ui, below, "Muting");
+    let wide = framed.w / 2.0;
+    muting.draw(ui, Rect::centred(framed.centre(), wide, framed.h));
+    let back = pt(inside.centre().x, inside.bottom() - 32.0);
+    Tile::new("Back", Act::Close).draw(ui, Rect::centred(back, 150.0, 56.0));
 }
 
 fn volume(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect, level: Level) {
