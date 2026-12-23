@@ -6,7 +6,9 @@ use sim_glass::{Align, GroupId, LayerId, Point, Rect, Rgba8, Theme, Ui, polar, p
 use super::super::act::{Act, Entry};
 use super::super::style::flight;
 use super::Scene;
+use super::airspeed::held_kt;
 use super::altitude::HPA_PER_INHG;
+use super::vertical::held_fpm;
 
 /// Radius of the large dials.
 const LARGE: f32 = 128.0;
@@ -148,7 +150,22 @@ fn airspeed(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, centre: Point) {
             ],
         );
     }
+    if let Some(kt) = held_kt(scene.suite) {
+        held(ui, &dial, kt, &format!("{kt:.0}"), "KT");
+    }
     dial.hand(ui, dial.angle(air.ias_kt), LARGE - 20.0, 5.0);
+}
+
+/// What the director holds: a mark at the rim, and the figure above the gauge.
+fn held(ui: &mut Ui<'_, '_, Act>, dial: &Dial, value: f64, text: &str, unit: &str) {
+    ui.canvas.disc(dial.at(value, 4.0), 6.0, Theme::CYAN);
+    let above = pt(dial.centre.x, dial.centre.y - dial.radius - 15.0);
+    let plate = Rect::centred(above, 84.0, 22.0);
+    ui.canvas.fill(plate, Theme::BLACK);
+    ui.canvas.frame(plate, 1.5, Theme::EDGE);
+    let cyan = flight(12.0, Theme::CYAN);
+    let runs = [(cyan.of(GroupId::ApTargets), text), (cyan.sized(7.5), unit)];
+    ui.canvas.runs(above, Align::Centre, &runs);
 }
 
 fn value(ui: &mut Ui<'_, '_, Act>, at: Point, text: &str, unit: &str, group: GroupId) {
@@ -302,6 +319,9 @@ fn climb(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, centre: Point) {
         "100 FPM",
     );
     if let Some(air) = scene.suite.sensed.air {
+        if let Some(fpm) = held_fpm(scene.suite) {
+            held(ui, &dial, fpm, &format!("{fpm:+.0}"), "FPM");
+        }
         dial.hand(ui, dial.angle(air.vs_fpm), SMALL - 16.0, 4.5);
         let text = format!("{:.0}", (air.vs_fpm / 50.0).round() * 50.0);
         value(

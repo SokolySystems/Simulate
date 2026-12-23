@@ -5,12 +5,14 @@ mod airspace;
 mod aloft;
 mod cells;
 pub(crate) mod flown;
+mod lost;
 mod points;
 mod relief;
 mod reports;
 mod rings;
 mod room;
 mod sky;
+mod view_ahead;
 
 use sim_glass::{Canvas, MapProjection, Point, Rect, Rgba8, Theme, pt};
 
@@ -27,6 +29,7 @@ pub(crate) use airports::{diagram, diagrams, extensions, miles};
 pub(crate) use airspace::{airspace_altitudes, airspaces, draw_airspaces, in_scenes};
 pub(crate) use aloft::{barb, temperatures, winds};
 pub(crate) use cells::Shading;
+pub(crate) use lost::crossed;
 pub(crate) use points::{label, plan, points};
 pub(crate) use relief::{Bands, relief};
 pub(crate) use reports::{
@@ -38,6 +41,7 @@ pub(crate) use sky::{
     LARGE_DROPS, NOT_COVERED, advisories, advisory_colour, chosen_advisory, cloud_colour,
     ice_colour, radar, rain_colour, top_ft, turbulence_colour, weather_cells,
 };
+pub(crate) use view_ahead::view_ahead;
 
 /// Outline points nearer than this to the last are left out, pixels.
 const CLOSE_PX: f32 = 2.5;
@@ -109,9 +113,11 @@ pub(crate) fn airways(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection, 
     }
 }
 
-/// The aircraft and the vector along its track.
+/// The aircraft and the vector along its track, or a cross where it was last known to be.
 pub(crate) fn ownship(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
-    let Some(fix) = suite.sensed.gps else { return };
+    let Some(fix) = suite.sensed.gps else {
+        return lost::draw(c, suite, map);
+    };
     let at = map.project(fix.at.lat_deg, fix.at.lon_deg);
     if !map.rect.contains(at) {
         return;
@@ -122,7 +128,7 @@ pub(crate) fn ownship(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
     symbols::ownship(c, at, map.screen_angle(nose), 21.0);
 }
 
-/// The words over a map that has no position to look from.
+/// The words in place of a map while no position has been received yet.
 pub(crate) fn no_position(c: &mut Canvas<'_>, area: Rect) {
     c.fill(area, Theme::BLACK);
     c.text(area.centre(), bold(17.0, Theme::YELLOW), "NO GPS POSITION");

@@ -68,6 +68,10 @@ pub(super) fn draw(
                 let words = bold(11.0, Theme::YELLOW);
                 ui.canvas.text(at, words, "ALERTS INHIBITED");
             }
+            // Without a height nothing here can be compared with the ground.
+            if suite.sensed.gps.is_none() {
+                layers::crossed(ui.canvas, rect, 3.0);
+            }
         });
         if side.h > 1.0 {
             profile::draw(ui, view, side, range_nm);

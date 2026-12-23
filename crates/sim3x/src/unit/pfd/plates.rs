@@ -23,6 +23,11 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, eye: Option<&Eye
     terrain(ui, scene, eye);
     traffic(ui, scene, eye);
     autopilot(ui, scene);
+    if scene.suite.sensed.servos.trim_failed {
+        let centre = scene.at.centre;
+        let at = Rect::centred(pt(centre.x, centre.y + 88.0), 66.0, 18.0);
+        plate(ui, at, [Theme::RED, Theme::WHITE], "PTRIM", 0.0);
+    }
     comparator(ui, scene);
 }
 
@@ -65,9 +70,16 @@ fn arrow(ui: &mut Ui<'_, '_, Act>, tip: Point, way: Point, colour: Rgba8) {
         .polygon(&[tip, along(7.0, 6.0), along(7.0, -6.0)], colour);
 }
 
-/// Upper left: what the ground or an obstacle threatens.
+/// Upper left: what the ground or an obstacle threatens, or that nothing watches them.
 fn terrain(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, eye: Option<&Eye>) {
+    let centre = scene.at.centre;
+    let at = Rect::centred(pt(centre.x - 98.0, scene.at.area.y + 40.0), 118.0, 18.0);
     let Some(alert) = scene.suite.hazards.terrain else {
+        // The ground is watched from a known position over known ground.
+        let fix = scene.suite.sensed.gps;
+        if fix.and_then(|fix| scene.db.terrain_ft(fix.at)).is_none() {
+            plate(ui, at, [Theme::BLACK, Theme::YELLOW], "TAWS N/A", 0.0);
+        }
         return;
     };
     let colours = if alert.level == AlertLevel::Warning {
@@ -79,8 +91,6 @@ fn terrain(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, eye: Option<&Eye>) {
         HazardKind::Obstacle => "OBSTACLE",
         HazardKind::Terrain | HazardKind::DescentRate => "TERRAIN",
     };
-    let centre = scene.at.centre;
-    let at = Rect::centred(pt(centre.x - 98.0, scene.at.area.y + 40.0), 118.0, 18.0);
     let toward = alert.at.zip(eye).map_or(0.0, |(place, eye)| {
         let ground = scene.db.terrain_ft(place).unwrap_or(eye.altitude_ft);
         look_to(scene, eye, place, ground)

@@ -4,7 +4,7 @@ use libm::{atan2, cos, exp, hypot, pow, sin, sqrt};
 use serde::{Deserialize, Serialize};
 
 use crate::earth::{wrap_180, wrap_360};
-use crate::sensed::{AirData, Sensed};
+use crate::sensed::{AirData, GpsFix, Sensed};
 
 /// Seconds the airspeed and turn trends look ahead.
 const TREND_S: f64 = 6.0;
@@ -92,6 +92,9 @@ pub struct FlightData {
     pub variation_deg: f64,
     /// Height above the terrain in the database, feet.
     pub above_ground_ft: Option<f64>,
+    /// The last fix the satellites gave. It stays while they give none, so that a map still
+    /// has a place to show.
+    pub last_fix: Option<GpsFix>,
     /// Least and greatest normal acceleration recorded, g.
     pub g_extremes: Option<[f64; 2]>,
     last_ias_kt: Option<f64>,
@@ -140,6 +143,7 @@ impl FlightData {
 
     pub(super) fn step(&mut self, sensed: &Sensed, baro_inhg: f64, dt_s: f64) {
         let air = sensed.air;
+        self.last_fix = sensed.gps.or(self.last_fix);
         self.altitude_ft = air.map(|a| indicated_altitude_ft(a.pressure_alt_ft, baro_inhg));
         self.tas_kt = air.as_ref().map(true_airspeed_kt);
         self.density_alt_ft = air.and_then(|a| {

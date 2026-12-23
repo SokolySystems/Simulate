@@ -223,11 +223,12 @@ fn the_attitude_tells_how_far_its_reference_has_aligned() {
         sensed.aligning = Some(0.4);
     };
     crew.pass(0.5);
-    assert_eq!(crew.lettered("AHRS ALIGN"), 1);
+    let said = ["ALIGNING", "KEEP WINGS LEVEL"].map(|words| crew.lettered(words));
+    assert_eq!(said, [1, 1]);
     crew.flier.fault = |sensed| sensed.attitude = None;
     crew.pass(0.5);
-    assert_eq!(crew.lettered("AHRS ALIGN"), 0, "it has failed");
+    assert_eq!(crew.lettered("ALIGNING"), 0, "it has failed");
     crew.flier.fault = |_| {};
     crew.pass(0.5);
-    assert_eq!(crew.lettered("AHRS ALIGN"), 0);
+    assert_eq!(crew.lettered("ALIGNING"), 0);
 }

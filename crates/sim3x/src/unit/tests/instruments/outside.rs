@@ -239,6 +239,42 @@ fn a_band_of_the_other_half_stays_in_the_view() {
     assert_eq!(last_over(&crew, head), Theme::SKY_LOW);
 }
 
+/// Over drawn terrain, where the lines of the view must lie on the picture.
+fn over_terrain(roll: f64, pitch: f64) -> Crew {
+    let mut crew = full();
+    crew.unit.set_terrain(true);
+    hold_attitude(&mut crew, roll, pitch);
+    crew
+}
+
+/// How often the line of the horizon shows, and a band of the ground or of the sky in its
+/// stead. All of them reach across the whole view.
+fn horizons(crew: &Crew) -> [usize; 3] {
+    let painted = crew.painted();
+    let count = |shape: Shape, colour: Rgba8| {
+        let same = |mark: &&Mark| mark.shape == shape && mark.colour == colour;
+        let across = |mark: &&Mark| {
+            let xs = mark.at.iter().map(|at| at.x);
+            xs.clone().fold(f32::MIN, f32::max) - xs.fold(f32::MAX, f32::min) > view().w
+        };
+        painted.iter().filter(same).filter(across).count()
+    };
+    [
+        count(Shape::Stroke, Theme::WHITE),
+        count(Shape::Filled, Theme::GROUND_FAR),
+        count(Shape::Filled, Theme::SKY_LOW),
+    ]
+}
+
+#[test]
+fn over_drawn_terrain_the_horizon_or_a_band_in_its_stead_always_shows() {
+    let missed: Vec<_> = (-100..=100_i32)
+        .map(|half| f64::from(half) / 2.0)
+        .filter(|pitch| horizons(&over_terrain(0.0, *pitch)).iter().sum::<usize>() != 1)
+        .collect();
+    assert!(missed.is_empty(), "nose at {missed:?}");
+}
+
 /// Whether `at` is inside the polygon `corners`.
 fn inside(corners: &[sim_glass::Point], at: sim_glass::Point) -> bool {
     let next = corners.iter().cycle().skip(1);

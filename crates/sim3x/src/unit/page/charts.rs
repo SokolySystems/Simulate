@@ -37,12 +37,12 @@ pub(super) fn draw(
         range_nm,
         ahead: false,
     };
-    let Some(fix) = suite.sensed.gps.map(|fix| fix.at) else {
+    let Some(last) = suite.flight.last_fix.map(|fix| fix.at) else {
         p.scene(|ui| layers::no_position(ui.canvas, body))?;
         return Ok(None);
     };
     // A chart is read with its lettering upright.
-    let centre = view.state.map.centre.unwrap_or(fix);
+    let centre = view.state.map.centre.unwrap_or(last);
     let map = chart_frame::looking_at(centre, 0.0, framing);
     let chosen = view.state.tab(Tabs::Chart).min(CHARTS.len() - 1);
     let chart = CHARTS

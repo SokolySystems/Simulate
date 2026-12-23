@@ -76,6 +76,39 @@ fn the_memory_and_a_plan_have_their_limits() {
 }
 
 #[test]
+fn three_thousand_waypoints_are_kept_each_with_a_name_of_its_own() {
+    let mut flier = eastbound();
+    let mut store = || {
+        let name = flier.suite.fms.free_name();
+        let place = Box::new(point(&name, PointKind::User, 0.0, 5.0));
+        flier.ask(user(UserCommand::Store(place)))
+    };
+    assert!((0..3_000).all(|_| store() == Ok(())));
+    assert_eq!(store(), Err(Refusal::MemoryFull));
+    let kept = &flier.suite.fms.user_points;
+    assert_eq!(kept.len(), 3_000);
+    assert_eq!(kept.last().unwrap().ident, "USR3000");
+}
+
+#[test]
+fn two_stored_plans_are_not_given_one_name() {
+    let mut flier = eastbound();
+    let named = |name: &str| Some(name.to_owned());
+    flier.send(stored(StoredCommand::Save(named("HOME"))));
+    let again = flier.ask(stored(StoredCommand::Save(named("HOME"))));
+    assert_eq!(again, Err(PlanRefusal::PlanExists.into()));
+    assert_eq!(again.unwrap_err().message(), Some("Route Already Exists"));
+    flier.send(stored(StoredCommand::New));
+    let name = |index, name| stored(StoredCommand::Edit(index, PlanEdit::Name(named(name))));
+    assert!(flier.ask(name(1, "HOME")).is_err());
+    assert_eq!(flier.suite.fms.stored[1].name, None);
+    // A plan may be given the name it has.
+    flier.send(name(0, "HOME"));
+    flier.send(name(1, "WORK"));
+    assert_eq!(flier.suite.fms.stored[1].name, named("WORK"));
+}
+
+#[test]
 fn stopping_navigation_takes_the_plan_away() {
     let mut flier = eastbound();
     let far = Box::new(point("KFAR", PointKind::Airport, 0.0, 60.0));

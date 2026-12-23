@@ -1,12 +1,15 @@
 //! What a host shows its avionics to.
 
+mod device;
+mod making;
+
 use sim3x_avionics::Suite;
 use sim3x_sound::Listener;
 use tracing::{info, warn};
 
-use crate::device::{DeviceError, Found, Playing, find};
 use crate::line::Health;
-use crate::making::Making;
+use device::{DeviceError, Found, Playing, find};
+use making::Making;
 
 /// Frames between two looks for a device while there is none.
 const LOOK_AGAIN: u32 = 600;

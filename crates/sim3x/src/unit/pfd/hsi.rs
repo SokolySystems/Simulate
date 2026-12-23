@@ -2,6 +2,7 @@
 
 use sim_glass::{GroupId, LayerId, Point, Rect, Theme, Ui, polar, pt};
 
+use sim3x_avionics::Suite;
 use sim3x_avionics::earth::{wrap_180, wrap_360};
 use sim3x_avionics::suite::afcs::Lateral;
 
@@ -40,10 +41,9 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
     ui.canvas.layer(LayerId::Tapes);
     ui.canvas
         .disc(centre, RADIUS, sim_glass::Rgba8::rgba(0, 0, 0, 104));
-    let heading = suite.sensed.attitude.and_then(|a| a.heading_deg);
     // Without a heading the card is turned by the ground track. Without either it says
     // nothing about directions.
-    let up_deg = heading.or(suite.flight.track_deg);
+    let up_deg = heading(suite).or(moving_along(suite));
     let card = Card {
         centre,
         up_deg: up_deg.unwrap_or(0.0),
@@ -172,22 +172,31 @@ fn bug(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, card: &Card) {
     });
 }
 
-/// The ground track: a dashed line out to a small triangle.
+fn heading(suite: &Suite) -> Option<f64> {
+    suite.sensed.attitude?.heading_deg
+}
+
+/// The ground track. One who hardly moves has none.
+fn moving_along(suite: &Suite) -> Option<f64> {
+    let moving = suite.sensed.gps?.ground_speed_kt > 5.0;
+    suite.flight.track_deg.filter(|_| moving)
+}
+
+/// The ground track: a dashed line out to a small triangle. When it turns the card for want
+/// of a heading, all of it is magenta and its figure stands in it, so that nobody takes the
+/// card for one that shows the heading.
 fn track(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, card: &Card) {
-    let suite = scene.suite;
-    let moving = suite
-        .sensed
-        .gps
-        .is_some_and(|fix| fix.ground_speed_kt > 5.0);
-    let Some(track) = suite.flight.track_deg.filter(|_| moving) else {
+    let Some(track) = moving_along(scene.suite) else {
         return;
     };
+    let alone = heading(scene.suite).is_none();
+    let line = if alone { Theme::MAGENTA } else { Theme::WHITE };
     ui.canvas.placed(card.centre, card.angle(track), |c| {
         let mut y = -24.0_f32;
         while y > -RADIUS + 12.0 {
             let end = (y - 7.0).max(-RADIUS + 12.0);
             c.line(pt(0.0, y), pt(0.0, end), 4.0, Theme::BLACK);
-            c.line(pt(0.0, y), pt(0.0, end), 2.0, Theme::WHITE);
+            c.line(pt(0.0, y), pt(0.0, end), 2.0, line);
             y -= 13.0;
         }
         let tip = [
@@ -197,6 +206,11 @@ fn track(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, card: &Card) {
         ];
         c.edged_polygon(&tip, Theme::MAGENTA, 1.0, Theme::BLACK);
     });
+    if alone {
+        let text = format!("TRK {}°", compass(track));
+        let y = card.centre.y - 66.0;
+        source::word(ui, card.centre.x, y, &text, Theme::MAGENTA);
+    }
 }
 
 fn aircraft(ui: &mut Ui<'_, '_, Act>, at: Point) {
@@ -261,7 +275,7 @@ fn heading_box(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, at: Point) {
     ui.canvas
         .edged_polygon(&body, Theme::BLACK, 1.0, PLATE_EDGE);
     let attitude = scene.suite.sensed.attitude;
-    let Some(heading) = attitude.and_then(|attitude| attitude.heading_deg) else {
+    let Some(heading) = heading(scene.suite) else {
         crossed(ui, Rect::centred(at, 58.0, 30.0), "HDG");
         return;
     };

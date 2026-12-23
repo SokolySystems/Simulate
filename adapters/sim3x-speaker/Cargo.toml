@@ -8,16 +8,33 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Plays on Linux too. Building it needs the headers of the system's ALSA library.
+linux-sound = ["dep:cpal", "dep:dasp_sample", "dep:rtrb", "dep:sim3x-sound", "dep:thiserror"]
+
 [dependencies]
-cpal = { workspace = true }
-rtrb = { workspace = true }
 sim3x-avionics = { workspace = true }
+tracing = { workspace = true }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "windows", target_arch = "wasm32"))'.dependencies]
+cpal = { workspace = true }
+dasp_sample = { workspace = true }
+rtrb = { workspace = true }
 sim3x-sound = { workspace = true }
 thiserror = { workspace = true }
-tracing = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 cpal = { workspace = true, features = ["wasm-bindgen"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { workspace = true, optional = true }
+dasp_sample = { workspace = true, optional = true }
+rtrb = { workspace = true, optional = true }
+sim3x-sound = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+
 [dev-dependencies]
+dasp_sample = { workspace = true }
+rtrb = { workspace = true }
 sim3x-avionics = { workspace = true, features = ["demo"] }
+sim3x-sound = { workspace = true }

@@ -2,14 +2,15 @@
 
 use sim_glass::{GroupId, LayerId, Point, Rect, Rgba8, Theme, Ui, pt};
 
+use sim3x_avionics::Suite;
 use sim3x_avionics::suite::afcs::Vertical;
 use sim3x_avionics::suite::nav::{Vdi, VerticalKind};
 use sim3x_avionics::suite::vnav::{FULL_SCALE_FT, VnavPath};
 
 use super::super::act::Act;
 use super::super::style::{PLATE, TAPE, flight};
-use super::Scene;
 use super::airspeed::crossed;
+use super::{Layout, Scene};
 
 /// Height of the scale at 500, 1000 and 2000 feet per minute, pixels.
 const SCALE: [(f64, f32); 4] = [(0.0, 0.0), (500.0, 45.0), (1_000.0, 88.0), (2_000.0, 118.0)];
@@ -78,14 +79,53 @@ fn speed(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
     pointers(ui, scene);
 }
 
+/// The vertical speed the director holds, feet per minute.
+pub(super) fn held_fpm(suite: &Suite) -> Option<f64> {
+    let afcs = &suite.afcs;
+    let holds = afcs.director && afcs.vertical == Vertical::VerticalSpeed;
+    holds.then_some(afcs.reference.vs_fpm)
+}
+
+/// The figure of the vertical speed the director holds, above the scale, with an arrow for
+/// up or down: over the figure where the pane ends beside the scale.
+fn held(ui: &mut Ui<'_, '_, Act>, at: &Layout, fpm: f64) {
+    let scale = at.vertical;
+    let [wide, high, size, over] = if at.wide {
+        [46.0, 17.0, 9.5, 0.0]
+    } else {
+        [30.0, 28.0, 8.0, 7.0]
+    };
+    let plate = Rect::new(scale.x, scale.y - high - 3.0, wide, high);
+    ui.canvas.rounded(plate, 4.0, Some(PLATE), None);
+    let y = plate.centre().y;
+    let style = flight(size, Theme::CYAN).right().of(GroupId::ApTargets);
+    let text = format!("{:.0}", fpm.abs());
+    let figure = pt(plate.right() - if at.wide { 4.0 } else { 1.5 }, y + over);
+    ui.canvas.text(figure, style, &text);
+    if fpm == 0.0 {
+        return;
+    }
+    let (y, up) = (y - over, if fpm > 0.0 { 1.0 } else { -1.0 });
+    let x = if at.wide {
+        plate.x + 8.0
+    } else {
+        plate.centre().x
+    };
+    let neck = y - up;
+    ui.canvas
+        .line(pt(x, y + up * 5.5), pt(x, neck), 2.0, Theme::CYAN);
+    let head = [pt(x, y - up * 6.0), pt(x - 3.5, neck), pt(x + 3.5, neck)];
+    ui.canvas.polygon(&head, Theme::CYAN);
+}
+
 /// The reference, the descent asked for and the speed itself.
 fn pointers(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
     let area = scene.at.vertical;
     let middle = scene.at.centre.y;
     let suite = scene.suite;
     let Some(air) = suite.sensed.air else { return };
-    if suite.afcs.director && suite.afcs.vertical == Vertical::VerticalSpeed {
-        let y = middle - height(suite.afcs.reference.vs_fpm);
+    if let Some(fpm) = held_fpm(suite) {
+        let y = middle - height(fpm);
         let x = area.x;
         let bug = [
             pt(x, y - 11.0),
@@ -97,6 +137,7 @@ fn pointers(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
             pt(x, y + 11.0),
         ];
         ui.canvas.polygon(&bug, Theme::CYAN);
+        held(ui, &scene.at, fpm);
     }
     let descending = |path: &VnavPath| path.shown_above_ft().is_some();
     if let Some(path) = suite.vnav.path.filter(descending) {
@@ -105,8 +146,9 @@ fn pointers(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
     }
     let y = middle - height(air.vs_fpm);
     let x = area.x + 3.0;
-    let steep = air.vs_fpm.abs() >= 100.0;
-    let body = if steep {
+    // A narrow pane ends beside the scale and would cut the figure off.
+    let figured = scene.at.wide && air.vs_fpm.abs() >= 100.0;
+    let body = if figured {
         vec![
             pt(x, y),
             pt(x + 9.0, y - 8.0),
@@ -117,7 +159,7 @@ fn pointers(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
     } else {
         vec![pt(x, y), pt(x + 19.0, y - 9.0), pt(x + 19.0, y + 9.0)]
     };
-    if steep {
+    if figured {
         ui.canvas
             .edged_polygon(&body, Theme::BLACK, 1.0, Theme::WHITE);
         let style = flight(9.5, Theme::WHITE).of(GroupId::Air);

@@ -7,12 +7,20 @@ use sim3x_avionics::sensed::Attitude;
 use super::super::act::{Act, Popup};
 use super::super::style::flight;
 use super::eye::Eye;
-use super::{FAILED, PX_PER_DEG, Scene, chevrons, director, incidence, outside, roll};
+use super::{FAILED, FOCAL_PX, PX_PER_DEG, Scene, chevrons, director, incidence, outside, roll};
+
+#[cfg(test)]
+mod tests;
 
 /// Farthest the pitch scale reaches from the aircraft symbol.
 const LADDER_REACH: f32 = 86.0;
 
-/// The attitude the horizon is drawn by.
+/// Farthest from the nose a pitch is still placed, degrees: a right angle away has no place
+/// in a flat view, and this is far outside it already.
+const FARTHEST_DEG: f32 = 85.0;
+
+/// The attitude the horizon is drawn by. Pitches lie where [`Eye`] sees them, so that the
+/// horizon and the scale agree with the terrain and with all that stands on it.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Horizon {
     pub(super) centre: Point,
@@ -30,23 +38,41 @@ impl Horizon {
         }
     }
 
+    /// The place `across` to the right of the symbol and `down` below it, pixels, as the
+    /// bank turns it.
+    fn turned(&self, across: f32, down: f32) -> Point {
+        let (sin, cos) = (-self.roll).to_radians().sin_cos();
+        pt(
+            self.centre.x + across * cos - down * sin,
+            self.centre.y + across * sin + down * cos,
+        )
+    }
+
+    /// How far below the symbol the pitch `up_deg` lies while the wings are level, pixels.
+    fn below(&self, up_deg: f32) -> f32 {
+        let deg = (self.pitch - up_deg).clamp(-FARTHEST_DEG, FARTHEST_DEG);
+        deg.to_radians().tan() * FOCAL_PX
+    }
+
     /// The direction that appears at `at`: degrees right of the nose and above the
     /// horizon.
     fn direction(&self, at: Point) -> [f32; 2] {
         let (x, y) = (at.x - self.centre.x, at.y - self.centre.y);
         let (sin, cos) = self.roll.to_radians().sin_cos();
-        let (right, down) = (x * cos - y * sin, x * sin + y * cos);
-        [right / PX_PER_DEG, self.pitch - down / PX_PER_DEG]
+        let right = (x * cos - y * sin) / FOCAL_PX;
+        let down = (x * sin + y * cos) / FOCAL_PX;
+        let (dip, along) = self.pitch.to_radians().sin_cos();
+        let ahead = along + down * dip;
+        [
+            right.atan2(ahead).to_degrees(),
+            (dip - down * along).atan2(right.hypot(ahead)).to_degrees(),
+        ]
     }
 
-    /// Where a direction `right_deg` of the nose and `up_deg` above the horizon appears.
+    /// Where the pitch `up_deg` lies on the scale, and beside it: `right_deg` is as wide
+    /// there as it is over the nose.
     pub(super) fn place(&self, right_deg: f32, up_deg: f32) -> Point {
-        let (x, y) = (right_deg * PX_PER_DEG, (self.pitch - up_deg) * PX_PER_DEG);
-        let (sin, cos) = (-self.roll).to_radians().sin_cos();
-        pt(
-            self.centre.x + x * cos - y * sin,
-            self.centre.y + x * sin + y * cos,
-        )
+        self.turned(right_deg * PX_PER_DEG, self.below(up_deg))
     }
 }
 
@@ -72,14 +98,8 @@ pub(super) fn behind(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, eye: Option<&E
     edge_band(ui, scene, &horizon, eye);
     ui.canvas.layer(LayerId::Attitude);
     let flat = horizon.place(0.0, 0.0);
-    // The terrain is drawn as an eye sees it, which the line must agree with.
-    let seen = eye.filter(|_| scene.terrain_drawn);
-    let flat = seen.map_or(Some(flat), |eye| eye.sight(0.0, 0.0));
-    if let Some(flat) = flat {
-        let far = at.area.w;
-        let end = |deg: f32| polar(flat, far, level(&horizon, deg));
-        ui.canvas.line(end(-90.0), end(90.0), 2.0, Theme::WHITE);
-    }
+    let end = |deg: f32| polar(flat, at.area.w, level(&horizon, deg));
+    ui.canvas.line(end(-90.0), end(90.0), 2.0, Theme::WHITE);
     if let Some(eye) = eye {
         outside::draw(ui, scene, eye);
     }
@@ -138,21 +158,22 @@ fn without(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
 /// How far above the aircraft symbol the state of the attitude reference stands, pixels.
 const WORD_PX: f32 = 62.0;
 
-/// That the attitude reference finds its level, how far it has got, and, while it gives no
-/// attitude in flight, what helps it.
+/// That the attitude reference finds its level and how far it has got. In flight, while it
+/// gives no attitude, other words say so and what helps it.
 fn aligning(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
     let sensed = &scene.suite.sensed;
     let Some(done) = sensed.aligning else { return };
     let centre = scene.at.centre;
     let word = pt(centre.x, centre.y - WORD_PX);
-    ui.canvas
-        .text(word, flight(16.0, Theme::YELLOW), "AHRS ALIGN");
+    let blind = sensed.attitude.is_none() && !sensed.on_ground;
+    let text = if blind { "ALIGNING" } else { "AHRS ALIGN" };
+    ui.canvas.text(word, flight(16.0, Theme::YELLOW), text);
     let bar = Rect::centred(pt(centre.x, word.y + 23.0), 176.0, 15.0);
     let (share, _) = bar.split_left(bar.w * done.clamp(0.0, 1.0) as f32);
     let dim = Theme::mix(Theme::YELLOW, Theme::BLACK, 0.55);
     ui.canvas.fill(share, dim);
     ui.canvas.frame(bar, 1.5, Theme::YELLOW);
-    if sensed.attitude.is_none() && !sensed.on_ground {
+    if blind {
         let below = pt(centre.x, bar.bottom() + 14.0);
         let style = flight(12.0, Theme::YELLOW);
         ui.canvas.text(below, style, "KEEP WINGS LEVEL");
@@ -184,7 +205,7 @@ fn edge_band(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, horizon: &Horizon, eye
         let mut above = above.map(|corner| horizon.direction(*corner));
         above.all(|[right, up]| eye.skyline_deg(right, &scene.cache.ahead) > f64::from(up))
     };
-    // Across the view, as far in from its edge as seen from the aircraft symbol.
+    // How far the view reaches from the aircraft symbol toward its own up or down.
     let edge = |toward: f32| {
         let way = polar(pt(0.0, 0.0), 1.0, level(horizon, toward));
         let reach = |room: f32, step: f32| {
@@ -200,23 +221,22 @@ fn edge_band(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, horizon: &Horizon, eye
         } else {
             area.bottom() - centre.y
         };
-        reach(across, way.x).min(reach(room, way.y)) / PX_PER_DEG
+        reach(across, way.x).min(reach(room, way.y))
     };
-    let [below_modes, at_foot] = BAND_PX.map(|px| px / PX_PER_DEG);
+    let [below_modes, at_foot] = BAND_PX;
+    let far = 2.0 * area.w;
     let (colour, from, to) = if highest < 0.0 || relief.is_some_and(covered) {
-        let from = horizon.pitch + edge(0.0) - below_modes;
-        (Theme::SKY_LOW, from, highest + 10.0)
+        (Theme::SKY_LOW, below_modes - edge(0.0), -far)
     } else if lowest > 0.0 {
-        let from = horizon.pitch - edge(180.0) + at_foot;
-        (Theme::GROUND_FAR, from, lowest - 10.0)
+        (Theme::GROUND_FAR, edge(180.0) - at_foot, far)
     } else {
         return;
     };
     let band = [
-        horizon.place(-180.0, from),
-        horizon.place(180.0, from),
-        horizon.place(180.0, to),
-        horizon.place(-180.0, to),
+        horizon.turned(-far, from),
+        horizon.turned(far, from),
+        horizon.turned(far, to),
+        horizon.turned(-far, to),
     ];
     ui.canvas.clipped(area, |c| c.polygon(&band, colour));
 }
@@ -260,7 +280,7 @@ fn ball(ui: &mut Ui<'_, '_, Act>, horizon: &Horizon) {
     const POINTS: u16 = 40;
     let centre = horizon.centre;
     ui.canvas.disc(centre, RADIUS, Theme::SKY_HIGH);
-    let sunk = (horizon.pitch * PX_PER_DEG).clamp(-RADIUS + 1.0, RADIUS - 1.0);
+    let sunk = horizon.below(0.0).clamp(-RADIUS + 1.0, RADIUS - 1.0);
     // The ground is the part of the disc beyond the horizon's chord.
     let half = (sunk / RADIUS).acos();
     let down = std::f32::consts::PI - horizon.roll.to_radians();

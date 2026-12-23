@@ -226,7 +226,7 @@ fn a_marker_beacon_is_heard_when_it_is_listened_to() {
 }
 
 #[test]
-fn the_angle_of_attack_is_told_in_the_air_only() {
+fn the_angle_of_attack_is_told_from_the_caution_to_the_stall_warning_and_in_the_air_only() {
     let mut flier = Flier::at(270.0, 20.0, 90.0);
     let mut listener = Listener::default();
     let mut stalling = |flier: &mut Flier, fault| {
@@ -235,10 +235,15 @@ fn the_angle_of_attack_is_told_in_the_air_only() {
         held(&orders(&mut listener, flier)).unwrap().stalling
     };
     assert_eq!(stalling(&mut flier, |_| {}), None);
-    let near = stalling(&mut flier, |sensed| angle(sensed, 0.9));
-    assert!(matches!(near, Some(Stalling::Near(part)) if (0.1..0.9).contains(&part)));
-    let now = stalling(&mut flier, |sensed| angle(sensed, 1.05));
-    assert_eq!(now, Some(Stalling::Now));
+    let below = stalling(&mut flier, |sensed| angle(sensed, 0.71));
+    assert_eq!(below, None);
+    let caution = stalling(&mut flier, |sensed| angle(sensed, 0.725));
+    assert!(matches!(caution, Some(Stalling::Near(part)) if part < 0.1));
+    let nearer = stalling(&mut flier, |sensed| angle(sensed, 0.845));
+    assert!(matches!(nearer, Some(Stalling::Near(part)) if part > 0.8));
+    // The warning comes well before the wing stalls.
+    let warning = stalling(&mut flier, |sensed| angle(sensed, 0.85));
+    assert_eq!(warning, Some(Stalling::Now));
     let parked = stalling(&mut flier, |sensed| {
         angle(sensed, 1.05);
         sensed.on_ground = true;

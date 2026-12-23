@@ -40,8 +40,11 @@ use eye::Eye;
 pub(in crate::unit) use airspeed::crossed;
 pub(crate) use altitude::HPA_PER_INHG;
 
-/// Pixels a degree of pitch takes.
+/// Pixels a degree of pitch takes at the aircraft symbol.
 const PX_PER_DEG: f32 = 14.6;
+/// The same a radian: how far behind the glass the eye is that sees everything outside,
+/// pixels.
+const FOCAL_PX: f32 = PX_PER_DEG.to_degrees();
 /// Name of the picture of the terrain ahead.
 pub(crate) const TERRAIN_AHEAD: &str = "terrain-ahead";
 /// The dark red behind what has failed.
@@ -230,4 +233,15 @@ pub(crate) fn terrain_ahead(suite: &Suite, at: &Layout) -> Option<ConformalView>
             f64::from(at.centre.y - at.area.y),
         ],
     })
+}
+
+/// The true directions of the left and the right side of the view of the terrain ahead.
+pub(crate) fn sides_of_view(suite: &Suite, at: &Layout) -> Option<[f64; 2]> {
+    let ahead = terrain_ahead(suite, at)?;
+    // Pixels from the symbol to a side are the tangent of the angle between them.
+    let focal_px = ahead.pixels_per_degree.to_degrees();
+    let [left, _] = ahead.boresight;
+    let right = f64::from(at.area.w) - left;
+    let side = |px: f64| ahead.heading_true_deg + (px / focal_px).atan().to_degrees();
+    Some([side(-left), side(right)])
 }

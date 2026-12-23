@@ -4,13 +4,20 @@ use sim_glass::{Theme, pt};
 
 use sim3x_avionics::Command;
 use sim3x_avionics::command::{Select, VnavCommand};
+use sim3x_avionics::demo::Flier;
+use sim3x_avionics::navdata::NavDb;
 use sim3x_avionics::sensed::NavGuidance;
+use sim3x_avionics::suite::afcs::AfcsKey;
+use sim3x_avionics::suite::fms::PlanCommand;
 use sim3x_avionics::suite::vnav::VnavProfile;
 
 use super::super::album::instruments::approaching;
 use super::super::painted::Shape;
-use super::{Crew, follow_localizer, full, layout};
+use super::{Crew, follow_localizer, full, layout, set_up};
 use crate::unit::act::{Act, Entry, KeyCap, NumberFor, Popup};
+use crate::unit::painter::SCREEN;
+use crate::unit::pfd::Layout;
+use crate::unit::{data_bar, eis};
 
 #[test]
 fn a_parked_airspeed_tape_lists_the_reference_speeds() {
@@ -213,6 +220,117 @@ fn a_descent_goes_two_hundred_feet_above_its_end() {
     crew.flier.altitude_ft = 990.0;
     crew.pass(0.2);
     assert_eq!(on_scale(&crew, Theme::MAGENTA, 3), 0);
+}
+
+#[test]
+fn a_descent_can_be_set_up_on_a_course_direct_to_a_point() {
+    let mut crew = full();
+    crew.flier = Flier::at(270.0, 9.0, 90.0);
+    crew.flier.altitude_ft = 3_000.0;
+    crew.pass(0.3);
+    crew.open(Popup::Vnav);
+    assert_eq!(crew.words("No active flight plan").len(), 1);
+    crew.unit.state.popups.clear();
+    let field = crew.flier.world.named("KTST", crew.flier.at).remove(0);
+    let direct = PlanCommand::DirectTo(Box::new(field), None);
+    crew.flier.send(Command::Plan(direct));
+    crew.pass(0.3);
+    assert!(crew.flier.suite.fms.plan.points.is_empty());
+    crew.open(Popup::Vnav);
+    crew.tap(&Act::Enter(Entry::Number(NumberFor::VnavAltitude)));
+    crew.enter("800");
+    crew.unit.state.popups.clear();
+    crew.pass(0.3);
+    let profile = crew.flier.suite.vnav.profile.clone().unwrap();
+    assert_eq!(
+        (profile.waypoint.as_str(), profile.altitude_ft),
+        ("KTST", 800.0)
+    );
+    assert!(crew.flier.suite.vnav.path.is_some(), "it leads there");
+    // Five miles before the field and 2200 feet lower are too near for 500 feet a minute:
+    // the descent has begun.
+    assert_eq!(on_scale(&crew, Theme::MAGENTA, 3), 1, "{profile:?}");
+}
+
+/// The cyan figure close above `at`.
+fn figure_above(crew: &Crew, at: sim_glass::Rect) -> Option<String> {
+    let above = sim_glass::Rect::new(at.x, at.y - 24.0, at.w.max(50.0), 24.0);
+    let marks = crew.painted_in(above, Theme::CYAN);
+    let mut words = marks.into_iter().filter_map(|mark| match mark.shape {
+        Shape::Word(word) if word != "KT" => Some(word),
+        _ => None,
+    });
+    words.next()
+}
+
+#[test]
+fn the_speed_the_director_holds_stands_above_its_scale() {
+    let mut crew = full();
+    let scales = |crew: &Crew| {
+        // The true airspeed stands between the tape and the figure.
+        let tape = layout().airspeed;
+        let over_tas = sim_glass::Rect::new(tape.x, tape.y - 28.0, tape.w, 1.0);
+        (
+            figure_above(crew, over_tas),
+            figure_above(crew, layout().vertical),
+        )
+    };
+    assert_eq!(scales(&crew), (None, None));
+    // Far above, so that the altitude is not captured meanwhile.
+    crew.flier.send(Command::Select(Select::Altitude(9_000.0)));
+    for key in [AfcsKey::Director, AfcsKey::VerticalSpeed] {
+        crew.flier.send(Command::Afcs(key));
+    }
+    crew.flier.suite.afcs.reference.vs_fpm = -400.0;
+    crew.look();
+    assert_eq!(scales(&crew), (None, Some("400".to_owned())));
+    crew.flier.send(Command::Afcs(AfcsKey::Airspeed));
+    crew.flier.suite.afcs.reference.ias_kt = 92.0;
+    crew.look();
+    assert_eq!(scales(&crew), (Some("92".to_owned()), None));
+    // Round gauges say the same.
+    set_up(&mut crew, |pfd| pfd.round_gauges = true);
+    crew.flier.suite.afcs.reference.ias_kt = 92.0;
+    crew.look();
+    assert!(crew.reads("92", Theme::CYAN));
+    crew.flier.send(Command::Afcs(AfcsKey::VerticalSpeed));
+    crew.flier.suite.afcs.reference.vs_fpm = -400.0;
+    crew.look();
+    assert!(!crew.reads("92", Theme::CYAN) && crew.reads("-400", Theme::CYAN));
+}
+
+#[test]
+fn beside_a_page_the_vertical_speed_is_an_arrow_without_a_figure() {
+    let climbing = |crew: &mut Crew| {
+        crew.flier.fault = |sensed| {
+            if let Some(air) = &mut sensed.air {
+                air.vs_fpm = 900.0;
+            }
+        };
+        crew.pass(0.3);
+    };
+    // Marks right of the altitude tape and level with the arrow of a climb of 900.
+    let mut split = Crew::aboard();
+    climbing(&mut split);
+    let (_, rest) = SCREEN.split_top(data_bar::HEIGHT);
+    let pane = rest.split_left(eis::WIDTH).1.split_left(562.0).0;
+    let at = Layout::new(pane);
+    let above = sim_glass::Rect::new(at.vertical.x, at.vertical.y, 60.0, at.vertical.h / 2.0);
+    let arrows = split.painted_in(above, Theme::WHITE);
+    let arrow = arrows.iter().find(|mark| mark.shape == Shape::Filled);
+    let corners = &arrow.unwrap().at;
+    assert!(corners.len() == 3 && corners.iter().all(|corner| pane.contains(*corner)));
+    assert!(
+        split
+            .words("900")
+            .iter()
+            .all(|word| !above.contains(word.at[0]))
+    );
+    // The whole screen has room for it.
+    let mut whole = full();
+    climbing(&mut whole);
+    let beside = |word: &&super::super::painted::Mark| word.at[0].x > layout().vertical.x;
+    assert_eq!(whole.words("900").iter().filter(beside).count(), 1);
 }
 
 #[test]

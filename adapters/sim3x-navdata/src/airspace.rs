@@ -5,6 +5,7 @@
 //! one level of the pyramid is read in full, once, and its clipped pieces are joined.
 
 mod archive;
+mod frequencies;
 #[cfg(test)]
 mod tests;
 
@@ -17,7 +18,7 @@ use flightdeck_map::airspace::pmtiles::{DecodedAirspaceFeature, decode_mvt_airsp
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::float::simplify::SimplifyShape;
 use sim3x_avionics::earth::LatLon;
-use sim3x_avionics::navdata::{Airspace, AirspaceClass};
+use sim3x_avionics::navdata::{AirportFrequency, Airspace, AirspaceClass};
 use world_core::GeodeticPosition;
 
 use crate::error::NavDataError;
@@ -62,6 +63,8 @@ struct Volume {
     ceiling: Limit,
     outline: Vec<LatLon>,
     agency: Option<String>,
+    /// The frequencies the archive has with it, as it writes them.
+    published: String,
     bounds: Bounds,
 }
 
@@ -88,6 +91,7 @@ struct Pieces {
     limits: Option<(AirspaceClass, Limit, Limit)>,
     rings: Vec<Vec<[f64; 2]>>,
     agency: Option<String>,
+    published: String,
 }
 
 impl Airspaces {
@@ -160,6 +164,13 @@ impl Airspaces {
                 }
             })
             .collect()
+    }
+
+    /// The frequencies of the volume an airspace was made of.
+    pub(crate) fn frequencies(&self, space: &Airspace) -> Vec<AirportFrequency> {
+        let same = |volume: &&Volume| volume.name == space.name && volume.outline == space.outline;
+        let volume = self.volumes.iter().find(same);
+        volume.map_or_else(Vec::new, |volume| frequencies::read(&volume.published))
     }
 }
 
@@ -241,6 +252,9 @@ fn collect(shelves: &mut BTreeMap<Shelf, Pieces>, feature: &DecodedAirspaceFeatu
     if let Some(agency) = agency.filter(|agency| !agency.trim().is_empty()) {
         pieces.agency = Some(agency.trim().to_owned());
     }
+    if !feature.freqs_raw.is_empty() {
+        pieces.published.clone_from(&feature.freqs_raw);
+    }
     pieces.limits = Some((class, limit(volume.lower), limit(ceiling)));
     let rings = volume
         .polygons
@@ -271,6 +285,7 @@ fn volumes(shelf: &Shelf, pieces: Pieces, top: Option<Limit>) -> Vec<Volume> {
                 ceiling: top.unwrap_or(ceiling),
                 bounds: Bounds::of(&outline)?,
                 agency: pieces.agency.clone(),
+                published: pieces.published.clone(),
                 outline,
             })
         })

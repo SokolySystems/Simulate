@@ -67,7 +67,7 @@ fn find_in_list(crew: &mut Crew, what: &str, wanted: impl Fn(&Act) -> bool) {
     panic!("{what} is not in the list");
 }
 
-fn turn_to(crew: &mut Crew, tab: usize) {
+pub(super) fn turn_to(crew: &mut Crew, tab: usize) {
     crew.key(Key::Menu);
     let setup = |act: &Act| matches!(act, Act::Instead(Popup::Setup(Setup::Map)));
     find_in_list(crew, "the setup", setup);

@@ -133,10 +133,14 @@ fn the_knob_moves_over_a_menu_and_presses_what_it_is_on() {
 #[test]
 fn a_flag_shows_where_a_failed_sensor_was() {
     let mut crew = Crew::aboard();
-    let drawn = crew.scene_bytes();
+    let crossed = |crew: &Crew| {
+        let ink = ink::Ink::of(crew.frame());
+        ink.says(crew.unit.projection.unwrap().rect, "GPS")
+    };
+    assert!(!crossed(&crew));
     crew.flier.gps = false;
     crew.pass(3.0);
-    assert!(crew.scene_bytes() < drawn);
-    // Nothing on the map can be looked at without a position.
-    assert!(!crew.offers(|act| *act == Act::Map(MapAct::Look)));
+    assert!(crossed(&crew));
+    // The map itself stays, and can be looked at.
+    assert!(crew.offers(|act| *act == Act::Map(MapAct::Look)));
 }

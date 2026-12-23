@@ -49,7 +49,7 @@ impl Framing {
 /// want north.
 fn upward(suite: &Suite, look: &MapLook, scale_nm: f64) -> (f64, bool) {
     let setup = &suite.settings.map;
-    let Some(fix) = suite.sensed.gps else {
+    let Some(fix) = suite.flight.last_fix else {
         return (0.0, true);
     };
     let north = look.turned_north;
@@ -76,8 +76,9 @@ pub(crate) fn up(suite: &Suite, look: &MapLook, framing: Framing) -> f64 {
 }
 
 /// The projection of a map that follows the aircraft, or looks where it was dragged to.
+/// Without a position it stays where the aircraft was last known to be.
 pub(crate) fn frame(suite: &Suite, look: &MapLook, framing: Framing) -> Option<MapProjection> {
-    let here = suite.sensed.gps.map(|fix| fix.at);
+    let here = suite.flight.last_fix.map(|fix| fix.at);
     let (up, north) = upward(suite, look, framing.scale_nm());
     let centre = match (look.centre, here) {
         (Some(centre), _) => centre,

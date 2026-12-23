@@ -271,16 +271,9 @@ fn track(what: NumberFor, value: f64, suite: &Suite) -> Result<Act, &'static str
 
 /// The descent with one of its values changed.
 fn profile(what: NumberFor, value: f64, suite: &Suite) -> Result<Act, &'static str> {
-    let last = suite.fms.plan.points.last();
-    let waypoint = last.map(|p| p.point.ident.clone());
-    let start = VnavProfile {
-        waypoint: waypoint.ok_or("No active flight plan")?,
-        rate_fpm: 500.0,
-        altitude_ft: 1_000.0,
-        above_waypoint: true,
-        before_nm: 5.0,
-    };
-    let mut profile = suite.vnav.profile.clone().unwrap_or(start);
+    let set_up = suite.vnav.profile.clone();
+    let start = set_up.or_else(|| VnavProfile::first(&suite.fms));
+    let mut profile = start.ok_or("No active flight plan")?;
     match what {
         NumberFor::VnavAltitude => profile.altitude_ft = value,
         NumberFor::VnavRate => profile.rate_fpm = value.clamp(100.0, 2_000.0),

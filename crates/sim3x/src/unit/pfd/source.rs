@@ -110,7 +110,7 @@ fn across(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
 }
 
 /// A word with a dark ground, so that the needle and the dots do not run through it.
-fn word(ui: &mut Ui<'_, '_, Act>, x: f32, y: f32, text: &str, colour: Rgba8) {
+pub(super) fn word(ui: &mut Ui<'_, '_, Act>, x: f32, y: f32, text: &str, colour: Rgba8) {
     let style = flight(10.5, colour);
     let wide = ui.canvas.width(style, text);
     ground(ui, x, y, wide + 6.0);

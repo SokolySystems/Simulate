@@ -38,7 +38,14 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect, abou
     };
     let inside = ui.window(window, title, Some(Act::Nothing));
     if rows.is_empty() {
-        forms::nothing(ui, inside, "None Received");
+        // Something may be heard without the receiver telling from where.
+        let hears = view.suite.sensed.data_link.uplink;
+        let said = if hears {
+            "Not Identified"
+        } else {
+            "None Received"
+        };
+        forms::nothing(ui, inside, said);
         return;
     }
     forms::form(ui, view.state, ListId::Popup, inside, &rows);

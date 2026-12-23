@@ -21,6 +21,8 @@ use super::super::symbols::{self, Ground};
 use super::chart_frame::{self, Framing};
 use super::{features, map, runways, weather};
 
+pub(crate) use frequencies::list as frequency_list;
+
 /// Height of the box with the name.
 const HEAD_H: f32 = 58.0;
 /// Width of the column of tabs.

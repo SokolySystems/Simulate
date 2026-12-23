@@ -183,7 +183,7 @@ impl State {
         if let Some(look) = super::popup::flight_look(self, suite) {
             return Some(look);
         }
-        let here = suite.sensed.gps.map(|fix| fix.at);
+        let here = suite.flight.last_fix.map(|fix| fix.at);
         if !self.split {
             let insets = suite.settings.pfd.insets.iter().zip(self.inset_range);
             let maps = insets.filter(|(kind, _)| **kind == Inset::Map);

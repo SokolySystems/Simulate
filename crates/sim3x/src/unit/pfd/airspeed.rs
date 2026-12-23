@@ -2,7 +2,9 @@
 
 use sim_glass::{Align, GroupId, LayerId, Point, Rect, Rgba8, Theme, Ui, pt};
 
+use sim3x_avionics::Suite;
 use sim3x_avionics::aircraft::SpeedMarks;
+use sim3x_avionics::suite::afcs::Vertical;
 
 use super::super::act::Act;
 use super::super::drum;
@@ -200,13 +202,18 @@ fn listed(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
     }
 }
 
-/// The airspeed the director holds.
+/// The airspeed the director holds, knots.
+pub(super) fn held_kt(suite: &Suite) -> Option<f64> {
+    let afcs = &suite.afcs;
+    let holds = afcs.director && afcs.vertical == Vertical::Airspeed;
+    holds.then_some(afcs.reference.ias_kt)
+}
+
+/// The airspeed the director holds: a bug on the scale, and its figure above.
 fn reference(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, y: &impl Fn(f64) -> f32) {
     let tape = scene.at.airspeed;
-    let suite = scene.suite;
-    if suite.afcs.director && suite.afcs.vertical == sim3x_avionics::suite::afcs::Vertical::Airspeed
-    {
-        let at = y(suite.afcs.reference.ias_kt).clamp(tape.y, tape.bottom());
+    if let Some(held) = held_kt(scene.suite) {
+        let at = y(held).clamp(tape.y, tape.bottom());
         let edge = tape.right();
         let bug = [
             pt(edge - 8.0, at),
@@ -218,6 +225,16 @@ fn reference(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, y: &impl Fn(f64) -> f3
             pt(edge, at + 7.0),
         ];
         ui.canvas.polygon(&bug, Theme::CYAN);
+        let above = Rect::new(tape.x, tape.y - 48.0, 84.0, 18.0);
+        ui.canvas.rounded(above, 4.0, Some(PLATE), None);
+        let text = format!("{held:.0}");
+        let style = flight(12.0, Theme::CYAN).of(GroupId::ApTargets);
+        let runs = [(style, text.as_str()), (flight(8.0, Theme::CYAN), "KT")];
+        ui.canvas.runs(
+            pt(above.right() - 5.0, above.centre().y),
+            Align::Right,
+            &runs,
+        );
     }
 }
 

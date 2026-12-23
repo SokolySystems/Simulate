@@ -4,7 +4,8 @@ use super::crew::Crew;
 use crate::unit::act::{Act, Entry, Page, PointFor, PointWindow, Popup, Tabs};
 use crate::unit::popup::choose_radio;
 use sim3x_avionics::demo::point;
-use sim3x_avionics::navdata::PointKind;
+use sim3x_avionics::earth::wrap_180;
+use sim3x_avionics::navdata::{NavDb, PointKind};
 
 /// Types an identifier on the waypoint page.
 fn look_up(crew: &mut Crew, ident: &str) {
@@ -117,4 +118,41 @@ fn the_radial_of_a_station_is_the_one_the_aircraft_is_on() {
     look_up(&mut crew, "TSV");
     // East of the station by true north, where the variation is eleven degrees west.
     assert_eq!(crew.lettered("Radial 101°M"), 1);
+}
+
+#[test]
+fn the_wind_is_told_along_and_across_each_end_with_its_gusts() {
+    let mut crew = Crew::aboard();
+    crew.pass(1.0);
+    look_up(&mut crew, "KABL");
+    crew.tap(&Act::Tab(Tabs::Waypoint, 2));
+    let weather = crew.flier.suite.sensed.weather.as_mut().unwrap();
+    let report = weather.metars.iter_mut().find(|m| m.ident == "KABL");
+    let report = report.unwrap();
+    report.gust_kt = Some(21.0);
+    let (from, kt) = (report.wind_deg.unwrap(), report.wind_kt);
+    crew.look();
+    let runway = crew.flier.world.airport("KABL").unwrap().runways.remove(0);
+    let off = wrap_180(from - runway.ends[0].course_deg).to_radians();
+    // The two ends have the same parts of the wind, from opposite sides.
+    for share in [off.cos().abs(), off.sin().abs()] {
+        let part = format!("{:.0}G{:.0}", kt * share, 21.0 * share);
+        assert_eq!(crew.lettered(&part), 2, "{part}");
+    }
+}
+
+#[test]
+fn what_the_database_does_not_know_is_not_made_up() {
+    let mut crew = Crew::aboard();
+    for (ident, unknown) in [
+        ("KABL", "UTC ____"),
+        ("ELM", "Class ____"),
+        ("FD", "Type ____"),
+    ] {
+        look_up(&mut crew, ident);
+        assert_eq!(crew.lettered(unknown), 1, "{ident}");
+    }
+    look_up(&mut crew, "KABL");
+    crew.tap(&Act::Tab(Tabs::Waypoint, 2));
+    assert_eq!(crew.lettered("____ Traffic"), 1);
 }

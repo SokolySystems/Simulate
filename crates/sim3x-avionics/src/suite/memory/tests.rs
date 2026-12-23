@@ -69,6 +69,33 @@ fn plans_waypoints_and_settings_are_there_when_the_power_comes_back() {
 }
 
 #[test]
+fn whatever_leg_was_being_flown_is_flown_on() {
+    let ident = |flier: &Flier, ident| flier.world.named(ident, flier.at).remove(0);
+    let planned = Flier::touring();
+    let mut elsewhere = Flier::touring();
+    let far = Box::new(ident(&elsewhere, "KFAR"));
+    elsewhere.send(Command::Plan(PlanCommand::DirectTo(far, None)));
+    let mut in_the_plan = Flier::touring();
+    let field = Box::new(ident(&in_the_plan, "KTST"));
+    in_the_plan.send(Command::Plan(PlanCommand::DirectTo(field, Some(80.0))));
+    let mut on_vectors = under_way();
+    on_vectors.send(Command::Plan(PlanCommand::VectorsToFinal));
+    for (name, flier) in [
+        ("the first leg", planned),
+        ("direct to a point that is not in the plan", elsewhere),
+        ("direct to a point of the plan", in_the_plan),
+        ("vectors", on_vectors),
+    ] {
+        let before = &flier.suite.fms;
+        assert!(before.leg.is_some(), "{name}");
+        let after = power_cycle(&flier, &flier.world).fms;
+        assert_eq!(after.leg, before.leg, "{name}");
+        assert_eq!(after.plan, before.plan, "{name}");
+        assert_eq!(after.final_path, before.final_path, "{name}");
+    }
+}
+
+#[test]
 fn what_is_only_for_one_flight_is_as_new() {
     let mut flier = under_way();
     flier.suite.settings.hazards.traffic.alerts = false;
@@ -99,6 +126,18 @@ fn a_plan_flown_to_its_end_is_gone_and_the_stored_ones_are_not() {
     let field = flier.suite.fms.plan.points[last].point.at;
     flier.at = LatLon::new(field.lat_deg + 0.005, field.lon_deg);
     flier.fly(1.0);
+    // The power may fail on the final approach, too: the flight is not over.
+    assert_eq!(
+        power_cycle(&flier, &flier.world).fms.plan,
+        flier.suite.fms.plan
+    );
+    flier.fault = |sensed| {
+        sensed.on_ground = true;
+        if let Some(fix) = &mut sensed.gps {
+            fix.ground_speed_kt = 0.0;
+        }
+    };
+    flier.fly(25.0);
     let after = power_cycle(&flier, &flier.world);
     assert!(after.fms.plan.points.is_empty());
     assert_eq!(after.fms.leg, None);

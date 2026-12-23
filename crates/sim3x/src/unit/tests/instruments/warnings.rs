@@ -4,12 +4,13 @@ use sim_glass::{Rect, Theme, pt};
 
 use sim3x_avionics::Command;
 use sim3x_avionics::command::NavCommand;
+use sim3x_avionics::navdata::EmptyNavDb;
 use sim3x_avionics::sensed::{Sensed, Standby};
-use sim3x_avionics::suite::afcs::AfcsKey;
+use sim3x_avionics::suite::afcs::{AfcsKey, SpeedLimit};
 use sim3x_avionics::suite::nav::BearingSource;
 
 use super::super::album::instruments::{much_fails, ridge};
-use super::super::painted::Shape;
+use super::super::painted::{Shape, marks};
 use super::{Crew, card, faulty, full, hold_attitude, layout};
 use crate::unit::act::{Act, Entry, Popup};
 
@@ -27,24 +28,25 @@ fn a_reference_that_finds_its_level_says_how_far_it_is() {
     assert!(crew.reads("AHRS ALIGN", Theme::YELLOW));
     assert!(crew.words("KEEP WINGS LEVEL").is_empty() && crew.words("ATTITUDE FAIL").is_empty());
     assert_eq!(pitch_scale(&crew), 0);
-    let bar = |crew: &Crew| {
-        let word = crew.words("AHRS ALIGN")[0].middle();
+    let bar = |crew: &Crew, word: &str| {
+        let word = crew.words(word)[0].middle();
         let at = Rect::centred(pt(word.x, word.y + 23.0), 180.0, 18.0);
         let dim = Theme::mix(Theme::YELLOW, Theme::BLACK, 0.55);
         let done = crew.painted_in(at, dim);
         let edges = done[0].at.iter().map(|at| at.x);
         edges.clone().fold(0.0, f32::max) - edges.fold(f32::MAX, f32::min)
     };
-    let quarter = bar(&crew);
+    let quarter = bar(&crew, "AHRS ALIGN");
     crew.flier.fault = |sensed| (sensed.attitude, sensed.aligning) = (None, Some(0.75));
     crew.pass(0.5);
-    assert!((bar(&crew) / quarter - 3.0).abs() < 0.05);
-    assert!(crew.reads("KEEP WINGS LEVEL", Theme::YELLOW), "in flight");
+    // In flight without an attitude the words are others.
+    assert!((bar(&crew, "ALIGNING") / quarter - 3.0).abs() < 0.05);
+    assert!(crew.reads("ALIGNING", Theme::YELLOW) && crew.reads("KEEP WINGS LEVEL", Theme::YELLOW));
     // One that aligns again gives an attitude meanwhile, and it is shown.
     crew.flier.fault = |sensed| sensed.aligning = Some(0.5);
     crew.pass(0.5);
     assert!(crew.reads("AHRS ALIGN", Theme::YELLOW) && pitch_scale(&crew) > 0);
-    assert!(crew.words("KEEP WINGS LEVEL").is_empty());
+    assert!(crew.words("KEEP WINGS LEVEL").is_empty() && crew.words("ALIGNING").is_empty());
 }
 
 #[test]
@@ -231,6 +233,50 @@ fn trim_is_asked_for_below_the_symbol_with_an_arrow_at_each_side() {
     };
     assert_eq!(asked(0.9, "TRIM UP"), (2, 2));
     assert_eq!(asked(-0.9, "TRIM DOWN"), (2, 0));
+}
+
+#[test]
+fn a_failed_pitch_trim_is_told_whatever_the_autopilot_does() {
+    let mut crew = full();
+    assert!(crew.words("PTRIM").is_empty());
+    let plate = |crew: &Crew| {
+        let word = crew.words("PTRIM")[0].clone();
+        let at = Rect::centred(word.middle(), 66.0, 18.0);
+        assert!(word.colour == Theme::WHITE && word.middle().y > layout().centre.y);
+        !crew.painted_in(at, Theme::RED).is_empty()
+    };
+    crew.flier.servos.trim_failed = true;
+    crew.pass(0.3);
+    assert!(plate(&crew), "with the autopilot off");
+    crew.flier.send(Command::Afcs(AfcsKey::Autopilot));
+    crew.flier.servos.pitch_effort = -0.9;
+    crew.pass(0.3);
+    assert!(plate(&crew) && crew.reads("TRIM DOWN", Theme::BLACK));
+    crew.flier.suite.afcs.limit = Some(SpeedLimit::Minimum);
+    crew.look();
+    assert!(plate(&crew), "with the speed at its limit");
+}
+
+#[test]
+fn ground_that_nothing_watches_is_told() {
+    let mut crew = full();
+    assert!(crew.words("TAWS N/A").is_empty());
+    crew.flier.gps = false;
+    crew.pass(3.0);
+    assert!(crew.reads("TAWS N/A", Theme::YELLOW), "without a position");
+    crew.flier.gps = true;
+    crew.pass(3.0);
+    assert!(crew.words("TAWS N/A").is_empty());
+    let Crew {
+        unit, flier, now, ..
+    } = &mut crew;
+    let frame = unit.draw(&flier.suite, &EmptyNavDb, *now).unwrap();
+    let told = marks(&frame);
+    let word = Shape::Word("TAWS N/A".to_owned());
+    assert!(
+        told.iter().any(|mark| mark.shape == word),
+        "over ground not aboard"
+    );
 }
 
 #[test]

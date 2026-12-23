@@ -13,9 +13,9 @@ pub(super) use country::ring;
 use super::{FIELD, FIELD_FT, VARIATION_DEG, VOR_KHZ};
 use crate::earth::LatLon;
 use crate::navdata::{
-    Airport, AirportMark, Airspace, AirwayLeg, AirwayLevel, ApproachGuidance, Edition, FixRole,
-    NavDb, NavPoint, NavaidMark, Obstacle, PointKind, ProcedureFix, ProcedureHead, ProcedureKind,
-    UserSymbol,
+    Airport, AirportFrequency, AirportMark, Airspace, AirwayLeg, AirwayLevel, ApproachGuidance,
+    Edition, FixRole, NavDb, NavPoint, NavaidMark, Obstacle, PointKind, ProcedureFix,
+    ProcedureHead, ProcedureKind, UserSymbol,
 };
 
 /// A point of the world, by its true bearing and distance from the airport.
@@ -222,6 +222,10 @@ impl NavDb for World {
     }
     fn airspaces(&self, _near: LatLon, _radius_nm: f64) -> Vec<Airspace> {
         self.airspaces.clone()
+    }
+    fn airspace_frequencies(&self, space: &Airspace) -> Vec<AirportFrequency> {
+        let agency = space.agency.as_deref();
+        agency.map_or_else(Vec::new, country::controllers)
     }
     fn obstacles(&self, _near: LatLon, _radius_nm: f64) -> Vec<Obstacle> {
         self.obstacles.clone()

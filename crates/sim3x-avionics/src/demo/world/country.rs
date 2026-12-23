@@ -265,6 +265,21 @@ fn agency(name: &str) -> Option<&'static str> {
     known.map(|(_, agency)| *agency)
 }
 
+/// The frequencies of an agency that controls airspace.
+pub(super) fn controllers(agency: &str) -> Vec<AirportFrequency> {
+    let channel = |service: &str, khz: u32, notes: &[&str]| AirportFrequency {
+        service: format!("{agency} {service}"),
+        khz,
+        receive_only: false,
+        part_time: false,
+        notes: notes.iter().map(|&note| note.to_owned()).collect(),
+    };
+    vec![
+        channel("Low", 124_350, &["Sector: LOW"]),
+        channel("High", 133_475, &[]),
+    ]
+}
+
 /// An airspace: its name and class, its floor and ceiling, the bearing and distance of its
 /// middle, and the distance and number of its corners.
 type Space = (&'static str, AirspaceClass, [f64; 2], [f64; 2], (f64, u8));

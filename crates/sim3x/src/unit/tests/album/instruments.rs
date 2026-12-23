@@ -2,11 +2,12 @@
 //! ready, and what the pilot is warned of.
 
 use sim3x_avionics::Command;
-use sim3x_avionics::command::{NavCommand, RadioCommand, Select, TunerId, VnavCommand};
+use sim3x_avionics::command::{NavCommand, RadioCommand, Select, Setting, TunerId, VnavCommand};
 use sim3x_avionics::demo::{FIELD, Flier, LOCALIZER_KHZ, VOR_KHZ, World};
 use sim3x_avionics::earth::LatLon;
-use sim3x_avionics::navdata::Obstacle;
+use sim3x_avionics::navdata::{NavDb, Obstacle};
 use sim3x_avionics::sensed::{Attitude, Sensed, Standby, Traffic};
+use sim3x_avionics::suite::afcs::AfcsKey;
 use sim3x_avionics::suite::fms::{PlanCommand, PlanSource};
 use sim3x_avionics::suite::nav::NavSource;
 use sim3x_avionics::suite::vnav::VnavProfile;
@@ -246,6 +247,30 @@ pub(super) const SHOTS: &[Shot] = &[
         full_with(crew, much_fails);
         crew.pass(3.0);
     }),
+    ("04-round-gauges-holding-airspeed", |crew| {
+        round_gauges_holding(crew, AfcsKey::Airspeed);
+    }),
+    ("04-round-gauges-holding-vertical-speed", |crew| {
+        round_gauges_holding(crew, AfcsKey::VerticalSpeed);
+    }),
+    ("06-afcs-climbing-in-the-split-view", |crew| {
+        crew.flier.send(Command::Select(Select::Altitude(9_000.0)));
+        for key in [
+            AfcsKey::Autopilot,
+            AfcsKey::VerticalSpeed,
+            AfcsKey::Wheel(10),
+        ] {
+            crew.flier.send(Command::Afcs(key));
+        }
+        crew.pass(12.0);
+    }),
+    ("12-pitch-trim-failed", |crew| {
+        crew.hold(Key::Back);
+        crew.flier.send(Command::Afcs(AfcsKey::Autopilot));
+        crew.flier.servos.trim_failed = true;
+        crew.flier.servos.pitch_effort = -0.9;
+        crew.pass(1.0);
+    }),
     ("13-incidence-on-approach", |crew| {
         full_with(crew, |sensed| incidence(sensed, 0.6));
     }),
@@ -314,6 +339,18 @@ pub(super) const SHOTS: &[Shot] = &[
         crew.flier.send(Command::Nav(source));
         crew.pass(1.0);
     }),
+    ("14-descent-on-a-direct-to", |crew| {
+        crew.flier = Flier::at(270.0, 24.0, 90.0);
+        crew.flier.altitude_ft = 5_500.0;
+        crew.pass(0.3);
+        let field = crew.flier.world.named("KTST", crew.flier.at).remove(0);
+        let direct = PlanCommand::DirectTo(Box::new(field), None);
+        crew.flier.send(Command::Plan(direct));
+        crew.hold(Key::Back);
+        crew.open(Popup::Vnav);
+        crew.tap_on(|act| matches!(act, Act::Send(Command::Vnav(VnavCommand::Set(Some(_))))));
+        crew.pass(0.5);
+    }),
     ("14-descent-beside-a-glide-slope", |crew| {
         *crew = approaching("I09", 8.5, 0.0, 2_300.0);
         let profile = VnavProfile {
@@ -335,6 +372,18 @@ pub(super) const SHOTS: &[Shot] = &[
         crew.pass(2.0);
     }),
 ];
+
+fn round_gauges_holding(crew: &mut Crew, key: AfcsKey) {
+    crew.hold(Key::Back);
+    let mut setup = crew.flier.suite.settings.pfd;
+    setup.round_gauges = true;
+    crew.flier.send(Command::Set(Setting::Pfd(setup)));
+    crew.flier.send(Command::Select(Select::Altitude(5_000.0)));
+    for key in [AfcsKey::Autopilot, key, AfcsKey::Wheel(3)] {
+        crew.flier.send(Command::Afcs(key));
+    }
+    crew.pass(3.0);
+}
 
 fn incidence(sensed: &mut Sensed, aoa: f64) {
     if let Some(air) = &mut sensed.air {

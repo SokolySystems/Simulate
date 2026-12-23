@@ -66,6 +66,8 @@ pub struct MapSetup {
     pub track_log: bool,
     /// The line to the best airport is drawn.
     pub best_airport_line: bool,
+    /// Two lines show how much of the ground ahead the synthetic view shows.
+    pub field_of_view: bool,
     /// The ground, the weather and the traffic.
     pub layers: MapLayers,
     /// The airports and what belongs to them.
@@ -113,6 +115,7 @@ impl Default for MapSetup {
             altitude_arc: true,
             track_log: true,
             best_airport_line: false,
+            field_of_view: false,
             layers: MapLayers::default(),
             airports: AirportFeatures::default(),
             navaids: NavaidFeatures::default(),

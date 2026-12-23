@@ -1,6 +1,6 @@
 //! The pointer on the map, what it finds, and distances measured with it.
 
-use sim_glass::{Point, Rect, Theme, pt};
+use sim_glass::{Point, Rect, Rgba8, Theme, pt};
 
 use super::super::album::set_map;
 use super::super::crew::Crew;
@@ -11,7 +11,7 @@ use crate::unit::act::{Act, MapAct, Page, PointFor, Popup, Told};
 use sim3x_avionics::demo::FIELD;
 use sim3x_avionics::earth::LatLon;
 use sim3x_avionics::navdata::NavDb;
-use sim3x_avionics::suite::settings::Airways;
+use sim3x_avionics::suite::settings::{Airways, MapType};
 
 fn look_near(crew: &mut Crew, at: LatLon) {
     crew.unit.state.map.act(MapAct::Go(at));
@@ -220,15 +220,15 @@ fn airspace_traffic_and_obstacles_open_what_is_known_of_them() {
     assert_eq!(height, format!("{:.0}FT AGL", obstacle.height_ft));
 }
 
-/// The dots between the two points of a measured distance.
-fn dotted(crew: &Crew, [from, to]: [Point; 2]) -> usize {
+/// The dots of `colour` between the two points of a measured distance.
+fn dotted(crew: &Crew, [from, to]: [Point; 2], colour: Rgba8) -> usize {
     let ink = Ink::of(crew.frame());
     let length = (to.x - from.x).hypot(to.y - from.y);
     let off = |at: &Point| {
         let across = (at.x - from.x) * (to.y - from.y) - (at.y - from.y) * (to.x - from.x);
         across.abs() / length
     };
-    let dots = ink.lines_of(Theme::WHITE);
+    let dots = ink.lines_of(colour);
     let dots = dots.filter(|line| line.width < 3.0 && line.points.iter().all(|p| off(p) < 0.5));
     dots.count()
 }
@@ -259,7 +259,15 @@ fn a_distance_is_measured_from_the_place_that_is_set() {
     let map = projection(&crew);
     let ends = measured.map(|at| on_screen(&map, at));
     assert!((ends[0].x - from.x).hypot(ends[0].y - from.y) < 21.0);
-    assert!(dotted(&crew, ends) > 20, "{}", dotted(&crew, ends));
+    let dots = dotted(&crew, ends, Theme::WHITE);
+    assert!(dots > 20, "{dots}");
+    // On white ground the dots are black.
+    set_map(&mut crew, |map| map.map_type = MapType::Ifr);
+    crew.look();
+    assert_eq!(dotted(&crew, ends, Theme::BLACK), dots);
+    assert_eq!(dotted(&crew, ends, Theme::WHITE), 0);
+    set_map(&mut crew, |map| map.map_type = MapType::Vfr);
+    crew.look();
     let nm = measured[0].distance_nm(measured[1]);
     let ink = Ink::of(crew.frame());
     let told: Vec<f64> = ink

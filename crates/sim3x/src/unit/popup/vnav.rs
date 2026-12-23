@@ -3,7 +3,7 @@
 use sim_glass::{Rect, Theme, Ui, pt};
 
 use sim3x_avionics::command::{Command, VnavCommand};
-use sim3x_avionics::suite::vnav::VnavProfile;
+use sim3x_avionics::suite::vnav::{VnavProfile, route};
 
 use super::super::View;
 use super::super::act::{Act, Entry, ListId, NumberFor};
@@ -15,21 +15,14 @@ use super::super::style::{bold, distance};
 pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
     let inside = ui.window(window, "Vertical Navigation", Some(Act::Nothing));
     let suite = view.suite;
-    let points = &suite.fms.plan.points;
-    let Some(last) = points.last() else {
+    let points = route(&suite.fms);
+    let Some(first) = VnavProfile::first(&suite.fms) else {
         forms::nothing(ui, inside, "No active flight plan");
         return;
     };
-    let elevation = last.point.elevation_ft;
-    let start = VnavProfile {
-        waypoint: last.point.ident.clone(),
-        rate_fpm: 500.0,
-        altitude_ft: 1_000.0,
-        above_waypoint: elevation.is_some(),
-        before_nm: 5.0,
-    };
+    let elevation = points.last().and_then(|last| last.point.elevation_ft);
     let on = suite.vnav.profile.is_some();
-    let profile = suite.vnav.profile.clone().unwrap_or(start);
+    let profile = suite.vnav.profile.clone().unwrap_or(first);
     let set = |profile| Act::Send(Command::Vnav(VnavCommand::Set(profile)));
     let waypoints = points
         .iter()

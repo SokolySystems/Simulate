@@ -5,6 +5,7 @@ use sim_glass::{Rect, Theme, pt};
 use sim3x_avionics::Command;
 use sim3x_avionics::command::{NavCommand, Select};
 use sim3x_avionics::demo::Flier;
+use sim3x_avionics::sensed::Sensed;
 use sim3x_avionics::suite::fms::{CdiScale, FlightPhase, PlanCommand, PlanSource};
 use sim3x_avionics::suite::nav::{BearingSource, NavSource};
 use sim3x_avionics::suite::settings::GMeterView;
@@ -34,6 +35,44 @@ fn a_heading_in_doubt_is_yellow_and_one_lost_is_crossed() {
     let above = pt(layout().compass.x, layout().compass.y - 160.0);
     let crossed = crew.painted_in(Rect::centred(above, 60.0, 32.0), Theme::RED);
     assert_eq!(crossed.len(), 2, "both arms of the cross");
+}
+
+fn without_heading(sensed: &mut Sensed) {
+    if let Some(attitude) = &mut sensed.attitude {
+        attitude.heading_deg = None;
+    }
+}
+
+#[test]
+fn a_card_turned_by_the_track_says_so_in_magenta() {
+    let dashes = |crew: &Crew, colour| {
+        let mut lines = crew.painted_in(card(), colour);
+        let up = layout().compass.x;
+        lines.retain(|mark| {
+            mark.shape == Shape::Stroke && mark.at.iter().all(|at| (at.x - up).abs() < 0.5)
+        });
+        lines.len()
+    };
+    let mut crew = faulty(without_heading);
+    let track = crew.flier.suite.flight.track_deg.unwrap();
+    let words = format!("TRK {track:03.0}°");
+    assert!(crew.reads(&words, Theme::MAGENTA));
+    assert!(dashes(&crew, Theme::MAGENTA) >= 6 && dashes(&crew, Theme::WHITE) < 3);
+    // The heading is back, and the figure over the card is the heading again.
+    crew.flier.fault = |_| {};
+    crew.pass(0.5);
+    assert!(crew.words(&words).is_empty() && dashes(&crew, Theme::MAGENTA) == 0);
+}
+
+#[test]
+fn an_aircraft_that_stands_still_has_no_track_to_turn_the_card_by() {
+    let crew = faulty(|sensed| {
+        without_heading(sensed);
+        if let Some(fix) = &mut sensed.gps {
+            fix.ground_speed_kt = 0.4;
+        }
+    });
+    assert!(crew.words("W").is_empty() && crew.words("N").is_empty());
 }
 
 #[test]

@@ -1,9 +1,9 @@
 //! The reports and the notices of airports in words.
 
-use sim_glass::{ButtonLook, Rect, Theme, Ui, pt};
+use sim_glass::{Rect, Theme, Ui, pt};
 
 use super::super::super::View;
-use super::super::super::act::{Act, ListId, PointFor, Tabs};
+use super::super::super::act::Act;
 use super::super::super::forms;
 use super::super::super::style::{bold, plain};
 use super::super::layers;
@@ -75,60 +75,4 @@ pub(crate) fn notices(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, ide
         };
         y = next;
     }
-}
-
-/// The reports nearest the aircraft, in the group of what is nearest.
-pub(crate) fn nearest(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
-    let (Some(weather), Some(fix)) = (&view.suite.sensed.weather, view.suite.sensed.gps) else {
-        forms::nothing(ui, area, "No Weather Data");
-        return;
-    };
-    let mut reports: Vec<_> = weather
-        .metars
-        .iter()
-        .map(|metar| (metar, fix.at.distance_nm(metar.at)))
-        .collect();
-    reports.sort_by(|a, b| a.1.total_cmp(&b.1));
-    if reports.is_empty() {
-        forms::nothing(ui, area, "None Within 200 NM");
-        return;
-    }
-    let place = (ListId::Page, area, 92.0);
-    forms::list(ui, view.state, place, reports.len(), |ui, index, cell| {
-        let Some((metar, nm)) = reports.get(index) else {
-            return;
-        };
-        let cell = cell.inset(2.0);
-        ui.button_body(cell, ButtonLook::default());
-        let flag = pt(cell.x + 29.0, cell.y + 11.0);
-        layers::flag(ui.canvas, flag, layers::conditions(metar));
-        ui.canvas.text(
-            pt(cell.x + 36.0, cell.y + 16.0),
-            bold(14.0, Theme::CYAN).left(),
-            &metar.ident,
-        );
-        ui.canvas.text(
-            pt(cell.right() - 10.0, cell.y + 16.0),
-            bold(12.0, Theme::WHITE).right(),
-            &format!("{nm:.1} NM"),
-        );
-        let style = plain(11.0, Theme::WHITE);
-        let lines = forms::wrapped(ui, style, cell.w - 20.0, &metar.text);
-        for (line, y) in lines.iter().take(3).zip([38.0, 55.0, 72.0]) {
-            ui.canvas
-                .text(pt(cell.x + 10.0, cell.y + y), style.left(), line);
-        }
-        let found = view
-            .cache
-            .airports
-            .iter()
-            .find(|a| a.point.ident == metar.ident);
-        if let Some(airport) = found {
-            let act = Act::All(vec![
-                Act::Tab(Tabs::Waypoint, 3),
-                Act::Take(PointFor::Look, Box::new(airport.point.clone())),
-            ]);
-            ui.hit(cell, act);
-        }
-    });
 }

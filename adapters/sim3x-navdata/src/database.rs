@@ -12,8 +12,8 @@ use flightbag_core::{AirportDatabase, CommIndex, SimWptIndex};
 use flightdeck_map::cifp::CifpDatabase;
 use sim3x_avionics::earth::{FEET_PER_METRE, LatLon};
 use sim3x_avionics::navdata::{
-    AIRPORTS_JUDGED, Airport, AirportCriteria, AirportMark, Airspace, AirwayLeg, AirwayLevel,
-    Database, Edition, NavDb, NavPoint, NavaidMark, Obstacle, PointKind, ProcedureFix,
+    AIRPORTS_JUDGED, Airport, AirportCriteria, AirportFrequency, AirportMark, Airspace, AirwayLeg,
+    AirwayLevel, Database, Edition, NavDb, NavPoint, NavaidMark, Obstacle, PointKind, ProcedureFix,
     ProcedureHead, Surface, UserSymbol,
 };
 use world_core::{DecimalYear, GeodeticPosition};
@@ -419,6 +419,10 @@ impl NavDb for Sim3xNavDb {
     fn airspaces(&self, near: LatLon, radius_nm: f64) -> Vec<Airspace> {
         self.airspaces
             .near(near, radius_nm, |at| self.ground_ft(at))
+    }
+
+    fn airspace_frequencies(&self, space: &Airspace) -> Vec<AirportFrequency> {
+        self.airspaces.frequencies(space)
     }
 
     fn obstacles(&self, near: LatLon, radius_nm: f64) -> Vec<Obstacle> {

@@ -2,9 +2,14 @@
 
 use super::crew::Crew;
 use crate::unit::Key;
-use crate::unit::act::{Act, Entry, Nearest, NumberFor, Page, PointFor, PointWindow, Popup};
+use crate::unit::act::{
+    Act, Entry, Nearest, NumberFor, Page, PointFor, PointWindow, Popup, RadioWindow, Tabs,
+};
+use crate::unit::fields::magnetic;
+use crate::unit::style::distance;
+use sim3x_avionics::command::{Command, RadioCommand, TunerId};
 use sim3x_avionics::demo::{FIELD, point};
-use sim3x_avionics::navdata::{Airspace, AirspaceClass, PointKind};
+use sim3x_avionics::navdata::{Airspace, AirspaceClass, NavDb, PointKind};
 
 fn airports(crew: &Crew) -> Vec<&str> {
     let airports = crew.unit.cache.airports.iter();
@@ -118,6 +123,41 @@ fn an_airspace_is_listed_by_how_it_stands_to_the_aircraft() {
         matches!(act, Act::Open(Popup::Point(PointWindow::Airspace(space))) if space.name == "AHEAD")
     });
     assert_eq!(crew.lettered("Controlling Agency"), 1);
+    crew.tap_on(|act| matches!(act, Act::Open(Popup::Point(PointWindow::Controllers(_)))));
+    tune(&mut crew, "SQUARE TOWER Low");
+    assert_eq!(crew.flier.suite.radios.com[0].standby_khz, 124_350);
+}
+
+/// Presses the frequency of what is called `name`, and gives it to the first radio.
+fn tune(crew: &mut Crew, name: &str) {
+    crew.tap_on(|act| {
+        matches!(act, Act::Open(Popup::Radio(RadioWindow::Choose(channel))) if channel.name.starts_with(name))
+    });
+    crew.tap_on(|act| {
+        let Act::SendClose(Command::Radio(RadioCommand::Standby(id, _))) = act else {
+            return false;
+        };
+        *id == TunerId::Com(0)
+    });
+}
+
+#[test]
+fn a_report_near_tells_where_its_field_is_and_where_it_is_heard() {
+    let mut crew = Crew::aboard();
+    crew.unit.state.show(Page::Nearest(Nearest::Weather));
+    crew.pass(1.0);
+    let suite = &crew.flier.suite;
+    let here = suite.sensed.gps.unwrap().at;
+    let coleman = crew.flier.world.airport("KCOL").unwrap();
+    let bearing = magnetic(suite, here.course_deg(coleman.point.at));
+    let miles = distance(here.distance_nm(coleman.point.at));
+    assert_eq!((crew.lettered(&bearing), crew.lettered(&miles)), (1, 1));
+    let heard = coleman.frequencies.iter().find(|f| f.service == "ATIS");
+    let khz = heard.unwrap().khz;
+    tune(&mut crew, "KCOL ATIS");
+    assert_eq!(crew.flier.suite.radios.com[0].standby_khz, khz);
+    crew.tap_on(|act| matches!(act, Act::All(acts) if acts.contains(&Act::Tab(Tabs::Waypoint, 3))));
+    assert_eq!(crew.unit.state.page, Page::Waypoint);
 }
 
 #[test]

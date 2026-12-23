@@ -7,7 +7,7 @@ use sim3x_avionics::navdata::ProcedureKind;
 use sim3x_avionics::suite::fms::{PlanCommand, PlanEdit, PlanSource, StoredCommand};
 
 use super::super::View;
-use super::super::act::{Act, DraftAct, ListId, PlanWindow, Popup, Tool};
+use super::super::act::{Act, DraftAct, Entry, ListId, PlanWindow, Popup, Tool};
 use super::super::fields::enroute;
 use super::super::forms::{Row, Tile};
 use super::super::painter::Painter;
@@ -106,6 +106,7 @@ pub(super) fn menu(view: &View<'_>) -> Vec<Row> {
             rows.push(Row::sure("Invert", "Invert the active flight plan?", act));
         }
     }
+    rows.extend(course_hold(view));
     if fms.leg.is_some() {
         rows.push(plan("Resume Flight Plan", PlanCommand::CancelDirect));
         rows.push(plan("Stop Navigation", PlanCommand::Clear));
@@ -115,6 +116,20 @@ pub(super) fn menu(view: &View<'_>) -> Vec<Row> {
         Act::Instead(Popup::Tool(Tool::StoredPlans)),
     ));
     rows
+}
+
+/// Holding a course through the waypoint flown to. The course on a final approach is not the
+/// pilot's to choose.
+fn course_hold(view: &View<'_>) -> Option<Row> {
+    let fms = &view.suite.fms;
+    let name = match fms.obs_deg {
+        Some(_) => "OBS Course",
+        None if fms.guidance.is_some() && !fms.on_vectors() => "Set OBS and Hold",
+        None => return None,
+    };
+    // The keypad takes the menu's place.
+    let enter = Act::All(vec![Act::Close, Act::Enter(Entry::Obs)]);
+    Some(Row::Button(name.to_owned(), enter))
 }
 
 /// What the menu offers for the approach in the plan: once it is flown vectors, with a

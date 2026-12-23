@@ -51,6 +51,7 @@ pub(crate) use picking::picked;
 pub(crate) use plan::{Listed, of_approach, plan_list, source as plan_source};
 pub(crate) use traffic::Scope;
 pub(crate) use warning::draw as warn;
+pub(crate) use waypoint::frequency_list;
 pub(crate) use weather::{
     data_link, data_link_menu, legend as weather_legend, products as weather_products,
     stations as ground_stations,

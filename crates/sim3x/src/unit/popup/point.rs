@@ -5,10 +5,12 @@ use sim_glass::{Rect, Theme, Ui, pt};
 use sim3x_avionics::navdata::Airspace;
 
 use super::super::View;
-use super::super::act::{Act, ListId, PointWindow};
+use super::super::act::{Act, ListId, PointWindow, Popup};
 use super::super::fields::enroute;
 use super::super::forms::{self, Row};
-use super::super::page::{airspace_class, airspace_limits, airspace_standing, airspace_status};
+use super::super::page::{
+    airspace_class, airspace_limits, airspace_standing, airspace_status, frequency_list,
+};
 use super::super::style::plain;
 use super::{find, user_points};
 
@@ -18,6 +20,7 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect, what
         PointWindow::Found(found) => find::found(ui, view, window, found),
         PointWindow::Airspace(space) => airspace(ui, view, window, space),
         PointWindow::Frequency(title, lines) => told(ui, window, title, lines),
+        PointWindow::Controllers(space) => controllers(ui, view, window, space),
         PointWindow::User(ident) => user_points::window(ui, view, window, ident),
         PointWindow::Symbols(ident) => user_points::symbols(ui, view, window, ident),
     }
@@ -42,8 +45,21 @@ fn airspace(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect, space: &Air
             "Time to Entry",
             &entry.map_or_else(|| "__:__".to_owned(), enroute),
         ),
+        Row::Button(
+            "Frequencies".to_owned(),
+            Act::Open(Popup::Point(PointWindow::Controllers(Box::new(
+                space.clone(),
+            )))),
+        ),
     ];
     forms::form(ui, view.state, ListId::Popup, inside, &rows);
+}
+
+/// The frequencies of whoever controls an airspace. Pressing one offers it to a radio.
+fn controllers(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect, space: &Airspace) {
+    let inside = ui.window(window, &space.name, Some(Act::Nothing));
+    let tuned = view.db.airspace_frequencies(space);
+    frequency_list(ui, view, (ListId::Popup, inside), "", &tuned);
 }
 
 /// A title and lines beneath it.

@@ -9,6 +9,7 @@ use sim3x_avionics::navdata::NavPoint;
 
 use super::super::View;
 use super::super::act::{Act, MapAct, PointFor, Popup};
+use super::super::detail::Shows;
 use super::super::pad::place::unnamed;
 use super::super::popup::mark_here;
 use super::super::position::written;
@@ -44,11 +45,12 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, map: &MapProjectio
     let on = feature.and_then(Feature::at).unwrap_or(at);
     let place = |at: LatLon| map.project(at.lat_deg, at.lon_deg);
     let pointer = place(on);
+    let ground = Shows::on(view, map).ground();
     if let Some(feature) = feature {
-        light(ui.canvas, view, map, feature);
+        light(ui.canvas, view, map, feature, ground);
     }
     if let Some(from) = look.measured_from {
-        measured(ui.canvas, [place(from), pointer]);
+        measured(ui.canvas, [place(from), pointer], ground);
     }
     arrow(ui, pointer);
     let strip = Rect::new(map.rect.x, map.rect.bottom() - STRIP_H, map.rect.w, STRIP_H);
@@ -102,12 +104,18 @@ fn chosen(view: &View<'_>, count: usize) -> usize {
 }
 
 /// Sets a feature off from what lies round it.
-fn light(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection, feature: &Feature<'_>) {
+fn light(
+    c: &mut Canvas<'_>,
+    view: &View<'_>,
+    map: &MapProjection,
+    feature: &Feature<'_>,
+    ground: Ground,
+) {
     let place = |at: LatLon| map.project(at.lat_deg, at.lon_deg);
     match feature {
         Feature::Airway(leg) => {
             let [from, to] = leg.ends.each_ref().map(|end| place(end.at));
-            c.edged_line(from, to, 3.0, Theme::WHITE);
+            c.edged_line(from, to, 3.0, ground.ink());
         }
         Feature::Sky(part) if part.area.is_some() => {
             if let Some(area) = part.area {
@@ -129,10 +137,10 @@ fn light(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection, feature: &Fea
     }
 }
 
-/// The line between the two points a distance is measured between: black and white dots.
-fn measured(c: &mut Canvas<'_>, ends: [Point; 2]) {
-    c.path(&ends, 3.4, Theme::BLACK);
-    super::chart_frame::dotted(c, &ends, 2.4, Theme::WHITE);
+/// The dotted line between the two points a distance is measured between.
+fn measured(c: &mut Canvas<'_>, ends: [Point; 2], ground: Ground) {
+    c.path(&ends, 3.4, ground.edge());
+    super::chart_frame::dotted(c, &ends, 2.4, ground.ink());
 }
 
 /// The button that measures from the place of the pointer.

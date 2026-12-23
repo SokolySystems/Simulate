@@ -25,9 +25,9 @@ pub enum Marker {
 /// How near the wing is to its stall.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Stalling {
-    /// From zero, where the tone begins, to one, where the wing stalls.
+    /// From zero, where the tone begins, to one, where it no longer pauses.
     Near(f64),
-    /// It stalls.
+    /// So near that the tone does not pause.
     Now,
 }
 

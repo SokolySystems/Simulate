@@ -1,5 +1,6 @@
 //! How the map is set up.
 
+mod misc;
 mod track;
 mod traffic;
 mod weather;
@@ -34,7 +35,7 @@ type Tab = (
 /// The place of the tab of the lines.
 const LINE: usize = 2;
 
-const TABS: [Tab; 8] = [
+const TABS: [Tab; 9] = [
     (
         "General",
         |view| general(view.suite.settings.map),
@@ -98,6 +99,13 @@ const TABS: [Tab; 8] = [
         now.weather = made.weather;
         now.layers.weather = made.layers.weather;
     }),
+    (
+        "Misc",
+        |view| misc::rows(view.suite.settings.map),
+        |now, made| {
+            now.field_of_view = made.field_of_view;
+        },
+    ),
 ];
 
 /// The setup window's inside.

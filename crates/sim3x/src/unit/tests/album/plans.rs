@@ -155,6 +155,18 @@ pub(super) const SHOTS: &[Shot] = &[
         crew.open(Popup::Tool(Tool::StoredPlans));
         crew.open(Popup::Card(CardWindow::Written));
     }),
+    ("45-import-waypoints", |crew| {
+        let files = ["CAMPS.GPX", "waypoints.gpx"].map(str::to_owned).to_vec();
+        plan(crew, PlanCommand::Card(CardCommand::Inserted(files)));
+        crew.open(Popup::Tool(Tool::UserPoints));
+        crew.open(Popup::Card(CardWindow::Points));
+    }),
+    ("45-import-waypoints-question", |crew| {
+        card(crew);
+        crew.open(Popup::Tool(Tool::UserPoints));
+        crew.key(Key::Menu);
+        crew.tap_on(|act| matches!(act, Act::Instead(Popup::Confirm { question, .. }) if question.starts_with("Import")));
+    }),
     ("45-user-waypoints-menu", |crew| {
         crew.open(Popup::Tool(Tool::UserPoints));
         crew.key(Key::Menu);
@@ -195,6 +207,27 @@ pub(super) const SHOTS: &[Shot] = &[
         crew.unit.state.show(Page::Nearest(Nearest::Airspace));
         crew.look();
         crew.tap_on(|act| matches!(act, Act::Open(Popup::Point(_))));
+    }),
+    ("30-nearest-airspace-frequencies", |crew| {
+        for space in &mut crew.flier.world.airspaces {
+            space.agency = Some("TEST CENTER".to_owned());
+        }
+        crew.pass(1.0);
+        crew.unit.state.show(Page::Nearest(Nearest::Airspace));
+        crew.look();
+        crew.tap_on(|act| matches!(act, Act::Open(Popup::Point(_))));
+        crew.tap_on(|act| matches!(act, Act::Open(Popup::Point(PointWindow::Controllers(_)))));
+    }),
+    ("41-menu-plan-obs", |crew| {
+        crew.flier.send(Command::Plan(PlanCommand::Obs(Some(95.0))));
+        crew.unit.state.show(Page::Plan);
+        crew.key(Key::Menu);
+    }),
+    ("43-pad-obs-course", |crew| {
+        crew.flier.send(Command::Plan(PlanCommand::Obs(Some(95.0))));
+        crew.unit.state.show(Page::Plan);
+        crew.key(Key::Menu);
+        crew.tap(&Act::All(vec![Act::Close, Act::Enter(Entry::Obs)]));
     }),
     ("45-direct-to-blank", |crew| {
         crew.flier.send(Command::Plan(PlanCommand::Clear));

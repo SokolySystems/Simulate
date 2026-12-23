@@ -116,6 +116,11 @@ fn check_airspace(db: &Sim3xNavDb) {
     }
     assert!(shelves.len() >= 5);
     assert_eq!(shelves[0].floor_ft, 0.0, "the airport is under the core");
+    let around = db.airspaces(WILMINGTON, 1.0);
+    let field = around.iter().find(|a| a.class == AirspaceClass::D);
+    let tuned = db.airspace_frequencies(field.expect("the tower's airspace"));
+    tracing::info!("around Wilmington: {tuned:?}");
+    assert!(tuned.iter().any(|f| f.service == "WILMINGTON Tower"));
 }
 
 fn check_marks(db: &Sim3xNavDb) {

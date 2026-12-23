@@ -153,3 +153,37 @@ fn a_damaged_archive_is_refused() {
         assert!(matches!(refused, Err(NavDataError::Airspace { .. })));
     }
 }
+
+#[test]
+fn an_airspace_has_the_frequencies_of_who_controls_it() {
+    let mut tower = shelf("full", "D", 0, 2_600);
+    let published = "123.95|ATIS|WILMINGTON|;126.00|TWR|WILMINGTON|;\
+                     118.35|APCH|PHILADELPHIA|LOW;285.60|APCH|PHILADELPHIA|;?|TWR|X|";
+    tower.words.push(("freqs", published));
+    let mut silent = shelf("full", "D", 0, 2_600);
+    silent.words.push(("airspace_key", "OTHER"));
+    silent.words.push(("name", "OTHER"));
+    let airspaces = read(&[tower, silent]);
+    let near = airspaces.near(MIDDLE, 1.0, |_| 0.0);
+    let of = |name: &str| {
+        let space = near.iter().find(|space| space.name == name).unwrap();
+        airspaces.frequencies(space)
+    };
+    let offered = of("TESTVILLE");
+    let called: Vec<_> = offered
+        .iter()
+        .map(|f| (f.service.as_str(), f.khz))
+        .collect();
+    // The military one is for no radio here.
+    assert_eq!(
+        called,
+        [
+            ("WILMINGTON ATIS", 123_950),
+            ("WILMINGTON Tower", 126_000),
+            ("PHILADELPHIA Approach", 118_350),
+        ]
+    );
+    assert!(offered[0].receive_only && !offered[1].receive_only);
+    assert_eq!(offered[2].notes, ["Sector: LOW"]);
+    assert_eq!(of("OTHER"), []);
+}

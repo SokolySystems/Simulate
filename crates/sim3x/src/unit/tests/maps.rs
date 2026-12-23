@@ -1,6 +1,8 @@
 //! The map under a finger.
 
+mod ahead;
 mod lettering;
+mod lost;
 mod marks;
 mod pointing;
 mod ranging;

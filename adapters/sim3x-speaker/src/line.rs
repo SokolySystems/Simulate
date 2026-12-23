@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use cpal::{FromSample, Sample};
+use dasp_sample::{FromSample, Sample};
 use rtrb::{Consumer, Producer, RingBuffer};
 use sim3x_sound::{Bank, Mixer, Order};
 

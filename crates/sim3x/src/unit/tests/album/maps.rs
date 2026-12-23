@@ -123,6 +123,30 @@ pub(super) const SHOTS: &[Shot] = &[
         crew.unit.state.map.cursor = Some(airport.at);
         crew.pass(0.5);
     }),
+    ("20-map-field-of-view", |crew| {
+        set_map(crew, |map| {
+            map.field_of_view = true;
+            map.orientation = MapOrientation::TrackUp;
+        });
+        page(crew, Page::Map);
+    }),
+    ("20-map-ifr-no-satellites", |crew| {
+        ifr(crew);
+        crew.flier.gps = false;
+        crew.pass(8.0);
+    }),
+    ("20-map-ifr-measuring", |crew| {
+        set_map(crew, |map| {
+            map.map_type = MapType::Ifr;
+            map.navaids.airways = Airways::Low;
+        });
+        crew.unit.state.map.act(MapAct::Go(FIELD));
+        crew.unit.state.map.act(MapAct::Measure);
+        crew.unit.state.map.act(MapAct::Reference(FIELD));
+        // Between the ends of an airway.
+        crew.unit.state.map.cursor = Some(FIELD.moved(115.0, 9.0));
+        crew.pass(0.5);
+    }),
     ("20-map-everything-on", |crew| {
         set_map(crew, |map| {
             map.glide_ring = true;

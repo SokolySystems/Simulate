@@ -46,6 +46,14 @@ impl Ground {
         }
     }
 
+    /// What sets a line in its ink off from what lies beneath.
+    pub(crate) const fn edge(self) -> Rgba8 {
+        match self {
+            Self::Coloured => Theme::BLACK,
+            Self::White => Theme::WHITE,
+        }
+    }
+
     /// A shade of it, for what is drawn in its ink.
     pub(crate) const fn shade(self) -> Rgba8 {
         match self {

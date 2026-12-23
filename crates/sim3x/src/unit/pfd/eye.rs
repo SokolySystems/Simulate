@@ -6,7 +6,7 @@ use sim3x_avionics::Suite;
 use sim3x_avionics::earth::{FEET_PER_NM, LatLon, wrap_180};
 
 use super::super::cache::Ahead;
-use super::{Layout, PX_PER_DEG};
+use super::{FOCAL_PX, Layout};
 
 /// Least share of a sight line that must lie ahead: beside and behind nothing is seen.
 const AHEAD: f64 = 0.2;
@@ -73,7 +73,7 @@ impl Eye {
         if ahead < AHEAD {
             return None;
         }
-        let focal = f64::from(PX_PER_DEG).to_degrees();
+        let focal = f64::from(FOCAL_PX);
         let x = (level * side / ahead * focal) as f32;
         let y = (-(up * along - level * forth * dip) / ahead * focal) as f32;
         let (sin, cos) = (-self.roll_rad).sin_cos();

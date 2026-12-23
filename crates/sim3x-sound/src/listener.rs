@@ -7,8 +7,11 @@ use sim3x_avionics::suite::alerts::Sound;
 use crate::held::{Held, Marker, Stalling};
 use crate::mixer::{Levels, Order};
 
-/// The part of the stall's angle of attack at which its tone begins.
-const NEAR_STALL: f64 = 0.8;
+/// Where the tone of the angle of attack begins and where it no longer pauses, as parts of
+/// the stall's angle: at the lowest chevron of the gauge, which is its caution, and at the
+/// highest, its warning of the stall.
+const CAUTION: f64 = 0.72;
+const STALL_WARNING: f64 = 0.85;
 
 /// Seconds of the avionics' time after which what was missed is no longer told: by then the
 /// aircraft is elsewhere.
@@ -119,8 +122,10 @@ fn held(suite: &Suite) -> Held {
         stalling: angle
             .filter(|_| !suite.sensed.on_ground)
             .and_then(|angle| match angle {
-                a if a >= 1.0 => Some(Stalling::Now),
-                a if a >= NEAR_STALL => Some(Stalling::Near((a - NEAR_STALL) / (1.0 - NEAR_STALL))),
+                a if a >= STALL_WARNING => Some(Stalling::Now),
+                a if a >= CAUTION => {
+                    Some(Stalling::Near((a - CAUTION) / (STALL_WARNING - CAUTION)))
+                }
                 _ => None,
             }),
     }

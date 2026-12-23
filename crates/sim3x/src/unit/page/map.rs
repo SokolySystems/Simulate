@@ -32,6 +32,7 @@ pub(super) fn draw(
     };
     p.map(chart_frame::ground(view, "page", map));
     under(p, view, &map)?;
+    p.scene(|ui| ui.clip(area, |ui| layers::view_ahead(ui.canvas, view, &map)))?;
     over(p, view, &map)?;
     let setup = suite.settings.map;
     p.scene(|ui| {

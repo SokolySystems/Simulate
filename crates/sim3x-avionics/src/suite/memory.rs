@@ -86,8 +86,11 @@ impl Suite {
         suite
     }
 
-    /// The aircraft is where the active flight plan ends, and flies no more of it.
+    /// The aircraft has landed where the active flight plan ends.
     fn has_arrived(&self) -> bool {
+        if self.timers.flying {
+            return false;
+        }
         let Some((fix, leg)) = self.sensed.gps.zip(self.fms.leg.as_ref()) else {
             return false;
         };

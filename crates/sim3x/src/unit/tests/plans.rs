@@ -2,7 +2,7 @@
 
 use super::crew::Crew;
 use crate::unit::Key;
-use crate::unit::act::{Act, Entry, Page, PointFor, Popup, Tabs, TextFor};
+use crate::unit::act::{Act, Entry, KeyCap, Page, PointFor, Popup, Tabs, TextFor};
 use crate::unit::style::compass;
 use sim3x_avionics::command::Command;
 use sim3x_avionics::navdata::ProcedureKind;
@@ -155,4 +155,37 @@ fn a_waypoint_found_by_name_is_entered_where_it_was_looked_for() {
     let last = crew.flier.suite.fms.plan.points.last().unwrap();
     assert_eq!(last.point.ident, "KDUN");
     assert_eq!((crew.top(), crew.unit.state.page), (None, Page::Plan));
+}
+
+#[test]
+fn a_course_is_held_through_the_waypoint_from_the_menu_of_the_plan() {
+    let mut crew = Crew::aboard();
+    crew.unit.state.show(Page::Plan);
+    let hold = Act::All(vec![Act::Close, Act::Enter(Entry::Obs)]);
+    crew.key(Key::Menu);
+    assert_eq!(crew.lettered("Set OBS and Hold"), 1);
+    crew.tap(&hold);
+    // The course to the waypoint is offered, and entered by the pilot.
+    crew.tap_on(|act| matches!(act, Act::Fill(_)));
+    assert_eq!(crew.flier.suite.fms.obs_deg, None);
+    crew.tap(&Act::Key(KeyCap::Enter));
+    let suite = &crew.flier.suite;
+    let bearing = suite.fms.guidance.unwrap().bearing_deg - suite.flight.variation_deg;
+    let held = suite.fms.obs_deg.unwrap();
+    assert!((held - bearing.rem_euclid(360.0)).abs() < 1.0);
+    crew.key(Key::Menu);
+    assert_eq!(crew.lettered("OBS Course"), 1);
+    crew.tap(&hold);
+    crew.enter("095");
+    assert_eq!(crew.flier.suite.fms.obs_deg, Some(95.0));
+    assert_eq!(crew.top(), None);
+    crew.key(Key::Menu);
+    crew.tap(&hold);
+    crew.tap(&Act::SendClose(Command::Plan(PlanCommand::Obs(None))));
+    assert_eq!(crew.flier.suite.fms.obs_deg, None);
+    // Without a waypoint to fly to there is no course to hold.
+    crew.flier.send(Command::Plan(PlanCommand::Clear));
+    crew.pass(0.5);
+    crew.key(Key::Menu);
+    assert_eq!(crew.lettered("Set OBS and Hold"), 0);
 }

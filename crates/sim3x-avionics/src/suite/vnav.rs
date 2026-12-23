@@ -1,11 +1,12 @@
 //! Vertical navigation: a descent to an altitude at a place along the plan.
 
 use alloc::string::String;
+use core::slice;
 use serde::{Deserialize, Serialize};
 
 use crate::earth::LatLon;
 
-use super::fms::Fms;
+use super::fms::{Fms, LegKind, PlanPoint};
 
 /// Slowest ground speed a profile is flown at, knots.
 const MIN_GROUND_SPEED_KT: f64 = 35.0;
@@ -30,6 +31,32 @@ pub struct VnavProfile {
     /// The target is this far before the waypoint, nautical miles; after it when
     /// negative.
     pub before_nm: f64,
+}
+
+impl VnavProfile {
+    /// The descent the pilot begins with who has set up none on this route: to the last of
+    /// its points, 1000 feet above it where its elevation is known.
+    #[must_use]
+    pub fn first(fms: &Fms) -> Option<Self> {
+        let last = &route(fms).last()?.point;
+        Some(Self {
+            waypoint: last.ident.clone(),
+            rate_fpm: 500.0,
+            altitude_ft: 1_000.0,
+            above_waypoint: last.elevation_ft.is_some(),
+            before_nm: 5.0,
+        })
+    }
+}
+
+/// The points a descent can end at: those of the plan, or the one alone that the aircraft
+/// flies direct to outside it.
+#[must_use]
+pub fn route(fms: &Fms) -> &[PlanPoint] {
+    match &fms.leg {
+        Some(leg) if leg.kind == LegKind::DirectTo => slice::from_ref(&leg.to),
+        _ => &fms.plan.points,
+    }
 }
 
 /// Where the aircraft is about the descent.

@@ -87,7 +87,12 @@ pub(crate) fn frequencies(comms: &CommIndex, ident: &str) -> Vec<AirportFrequenc
         .filter(|record| record.freq_khz > 0 && record.is_vhf())
         .collect();
     records.sort_by_key(|record| record.role.sort_rank());
-    distinct(records.into_iter().map(|record| AirportFrequency {
+    distinct(records.into_iter().map(offered))
+}
+
+/// A frequency as the avionics show it.
+pub(crate) fn offered(record: &CommFrequencyRecord) -> AirportFrequency {
+    AirportFrequency {
         service: service(record.role).to_owned(),
         khz: record.freq_khz,
         receive_only: matches!(
@@ -96,7 +101,7 @@ pub(crate) fn frequencies(comms: &CommIndex, ident: &str) -> Vec<AirportFrequenc
         ),
         part_time: !record.hours.is_empty() && record.hours != CONTINUOUS,
         notes: notes(record),
-    }))
+    }
 }
 
 /// What a service is called on the frequency list of an airport.

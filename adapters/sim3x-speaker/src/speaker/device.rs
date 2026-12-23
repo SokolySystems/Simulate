@@ -8,7 +8,7 @@ use crate::line::{Fault, Filler, Health, Line, line};
 
 /// Why nothing can be heard.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum DeviceError {
+pub(super) enum DeviceError {
     #[error("the system has no device to play sound on")]
     None,
     #[error("the sound device does not say what it plays")]
@@ -22,19 +22,19 @@ pub(crate) enum DeviceError {
 }
 
 /// A device, and how it wants its samples.
-pub(crate) struct Found {
+pub(super) struct Found {
     device: cpal::Device,
     config: SupportedStreamConfig,
 }
 
 /// A device that plays.
-pub(crate) struct Playing {
+pub(super) struct Playing {
     stream: Stream,
-    pub(crate) line: Line,
+    pub(super) line: Line,
 }
 
 /// The device the system plays sound on now.
-pub(crate) fn find() -> Result<Found, DeviceError> {
+pub(super) fn find() -> Result<Found, DeviceError> {
     let device = cpal::default_host()
         .default_output_device()
         .ok_or(DeviceError::None)?;
@@ -46,12 +46,12 @@ pub(crate) fn find() -> Result<Found, DeviceError> {
 
 impl Found {
     /// Samples it takes in a second.
-    pub(crate) fn rate_hz(&self) -> u32 {
+    pub(super) fn rate_hz(&self) -> u32 {
         self.config.sample_rate()
     }
 
     /// Begins to play the sounds in `bank`, which must have the device's rate.
-    pub(crate) fn play(self, bank: Bank) -> Result<Playing, DeviceError> {
+    pub(super) fn play(self, bank: Bank) -> Result<Playing, DeviceError> {
         let channels = usize::from(self.config.channels());
         let (line, filler, fault) = line(bank, channels);
         let stream = match self.config.sample_format() {
@@ -89,7 +89,7 @@ impl Found {
 
 impl Playing {
     /// Looks after the device, once for every frame, and asks it to play when it sleeps.
-    pub(crate) fn look(&mut self) -> Health {
+    pub(super) fn look(&mut self) -> Health {
         let health = self.line.look();
         if health == (Health::Asleep { knock: true }) && self.stream.play().is_err() {
             return Health::Lost;

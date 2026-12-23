@@ -1,10 +1,11 @@
-//! The range the display chooses by itself.
+//! The range of the map: as the crew sets it, and as the display chooses it.
 
 use super::super::album::set_map;
 use super::super::crew::Crew;
 use super::super::drawn::{on_screen, projection};
 use crate::unit::act::{Act, MapAct};
 use crate::unit::state::RANGES_NM;
+use sim_glass::Knob;
 use sim3x_avionics::command::Command;
 use sim3x_avionics::demo::{FIELD, FIELD_FT};
 use sim3x_avionics::suite::fms::PlanCommand;
@@ -38,6 +39,32 @@ fn shows_waypoint(crew: &Crew) -> bool {
     let to = crew.flier.suite.fms.leg.as_ref().unwrap().to.point.at;
     let map = projection(crew);
     map.rect.contains(on_screen(&map, to))
+}
+
+#[test]
+fn the_buttons_and_the_knob_change_how_much_ground_is_shown() {
+    let mut crew = Crew::aboard();
+    // What the width of the map spans on the ground.
+    let spans = |crew: &Crew| {
+        let map = projection(crew);
+        f64::from(map.rect.w) * map.metres_per_pixel()
+    };
+    let start = spans(&crew);
+    crew.tap(&Act::Map(MapAct::Zoom(1)));
+    let less = spans(&crew);
+    assert!(less < start);
+    crew.tap(&Act::Map(MapAct::Zoom(-1)));
+    crew.tap(&Act::Map(MapAct::Zoom(-1)));
+    assert!(spans(&crew) > start);
+    // Clockwise is in, unless it is reversed.
+    for (reversed, detents) in [(false, -1), (true, 1)] {
+        let mut crew = Crew::aboard();
+        crew.flier.suite.settings.display.zoom_reversed = reversed;
+        crew.turn(Knob::Right, true, detents);
+        assert!(spans(&crew) > start, "reversed: {reversed}");
+        crew.turn(Knob::Right, true, -2 * detents);
+        assert!((spans(&crew) - less).abs() < 1.0, "reversed: {reversed}");
+    }
 }
 
 #[test]

@@ -1,11 +1,12 @@
 //! Whether what is lettered and drawn on a map can be read there.
 
-use sim_glass::{Point, Rgba8, Theme};
+use sim_glass::{Point, Rgba8, Theme, pt};
 
 use super::super::album::set_map;
 use super::super::crew::Crew;
 use super::super::drawn::projection;
 use super::super::ink::{Fill, Ink, Line, Word};
+use crate::unit::state::RANGES_NM;
 use sim3x_avionics::suite::settings::{Airways, DetailLevel, MapOrientation, MapType, Shown};
 
 /// The least contrast at which small letters are read with ease.
@@ -36,7 +37,7 @@ fn over_white(Rgba8 { r, g, b, a }: Rgba8) -> Rgba8 {
 
 /// Looks at the map at each range from close by to far out.
 fn at_each_range(crew: &mut Crew, mut look: impl FnMut(&Crew, &Ink)) {
-    for range in 0..crate::unit::state::RANGES_NM.len() {
+    for range in 0..RANGES_NM.len() {
         crew.unit.state.map.range = range;
         crew.pass(0.5);
         look(crew, &Ink::of(crew.frame()));
@@ -147,5 +148,52 @@ fn the_scale_is_white_on_dark_ground_and_black_on_white() {
             line.points.len() == 4 && line.points.iter().all(|at| at.y > units[0].at.y)
         };
         assert_eq!(drawn.lines_of(ink).filter(bar).count(), 1, "{map_type:?}");
+    }
+}
+
+/// How much the rays round the tops of the lighted obstacles on the map stand out from
+/// `ground`, by their colour or by the edge drawn round it.
+fn rays(crew: &Crew, ground: Rgba8) -> Vec<f32> {
+    let map = projection(crew);
+    let ink = Ink::of(crew.frame());
+    let around = crew.unit.cache.around.obstacles.iter();
+    let lit = around.filter(|obstacle| obstacle.lighted).map(|obstacle| {
+        let high = if obstacle.height_ft > 1_000.0 {
+            21.0
+        } else {
+            12.0
+        };
+        let foot = map.project(obstacle.at.lat_deg, obstacle.at.lon_deg);
+        pt(foot.x, foot.y - high)
+    });
+    lit.filter(|top| map.rect.inset(20.0).contains(*top))
+        .map(|top| {
+            let upright = [pt(top.x, top.y - 4.0), pt(top.x, top.y - 8.0)];
+            let is_ray = |line: &&Line| {
+                let ends = line.points.iter().zip(upright);
+                line.points.len() == 2
+                    && ends.fold(true, |all, (a, b)| all && near(*a, b, [0.5; 2]))
+            };
+            let seen = ink.lines.iter().filter(is_ray);
+            seen.map(|ray| contrast(ray.colour, ground))
+                .fold(0.0, f32::max)
+        })
+        .collect()
+}
+
+#[test]
+fn the_light_of_an_obstacle_is_seen_on_either_ground() {
+    let mut crew = Crew::aboard();
+    let close_by = RANGES_NM.iter().position(|range| *range == 1.2);
+    crew.unit.state.map.range = close_by.unwrap();
+    for (map_type, ground) in [(MapType::Vfr, Theme::BLACK), (MapType::Ifr, Theme::WHITE)] {
+        set_map(&mut crew, |map| map.map_type = map_type);
+        crew.pass(0.5);
+        let rays = rays(&crew, ground);
+        assert!(!rays.is_empty(), "{map_type:?}");
+        assert!(
+            rays.iter().all(|seen| *seen > 3.0),
+            "{map_type:?}: {rays:?}"
+        );
     }
 }

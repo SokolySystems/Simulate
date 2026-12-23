@@ -1,6 +1,7 @@
 //! What is nearest.
 
 pub(crate) mod airspaces;
+mod reports;
 
 use sim_glass::{Align, ButtonLook, Rect, Theme, Ui, pt};
 
@@ -17,14 +18,14 @@ use super::super::forms::{self, Row};
 use super::super::popup::find_row;
 use super::super::style::{bold, distance, plain};
 use super::super::symbols::{self, Ground};
-use super::{waypoint, weather};
+use super::waypoint;
 
 /// The page.
 pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, nearest: Nearest) {
     let body = area.inset(4.0);
     match nearest {
         Nearest::Airport => airports(ui, view, body),
-        Nearest::Weather => weather::nearest(ui, view, body),
+        Nearest::Weather => reports::draw(ui, view, body),
         Nearest::Airspace => airspaces::draw(ui, view, body),
         Nearest::User => {
             let mut points = view.suite.fms.user_points.clone();

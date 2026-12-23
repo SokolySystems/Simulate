@@ -83,7 +83,9 @@ fn size(popup: &Popup) -> [f32; 2] {
         Popup::Setup(Setup::Keyboard | Setup::Units | Setup::Position | Setup::Autopilot) => {
             [500.0, 330.0]
         }
-        Popup::Point(PointWindow::Airspace(_) | PointWindow::Frequency(..)) => [440.0, 360.0],
+        Popup::Point(
+            PointWindow::Airspace(_) | PointWindow::Frequency(..) | PointWindow::Controllers(_),
+        ) => [440.0, 360.0],
         Popup::Point(PointWindow::User(_)) => [500.0, 330.0],
         Popup::Point(PointWindow::Symbols(_)) => [420.0, 380.0],
         Popup::Tool(Tool::Databases) => [548.0, 560.0],

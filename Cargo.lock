@@ -7474,6 +7474,7 @@ name = "sim3x-speaker"
 version = "0.1.0"
 dependencies = [
  "cpal",
+ "dasp_sample",
  "rtrb",
  "sim3x-avionics",
  "sim3x-sound",

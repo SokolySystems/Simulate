@@ -246,6 +246,8 @@ pub(crate) enum PointWindow {
     Airspace(Box<Airspace>),
     /// What is known of a frequency beyond its service: a title and lines beneath it.
     Frequency(String, Vec<String>),
+    /// The frequencies of whoever controls an airspace.
+    Controllers(Box<Airspace>),
     /// A stored waypoint, to be changed, by its name.
     User(String),
     /// The symbols it can have.

@@ -101,6 +101,7 @@ impl Fms {
         };
         let was_flying = fms.active_index();
         let flown = was_flying.and_then(|index| fms.plan.points.get(index).cloned());
+        let points = fms.plan.points.clone();
         let plans = core::iter::once(&mut fms.plan).chain(&mut fms.stored);
         let mut lost = false;
         for plan in plans {
@@ -110,7 +111,12 @@ impl Fms {
             at: None,
             variation_deg: 0.0,
         };
-        fms.settle(flown.as_ref(), was_flying, nowhere, db);
+        if fms.plan.points == points {
+            // The leg stands as it was flown, from where it was begun.
+            fms.final_path = fms.final_path_from(db);
+        } else {
+            fms.settle(flown.as_ref(), was_flying, nowhere, db);
+        }
         (fms, lost)
     }
 }

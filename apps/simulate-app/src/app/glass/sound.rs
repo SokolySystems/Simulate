@@ -1,5 +1,8 @@
 //! The panel's voices and tones.
 
+#[cfg(test)]
+mod tests;
+
 use sim3x_speaker::Speaker;
 
 use crate::flight::Flight;
@@ -44,15 +47,4 @@ fn volume(wanted: &str) -> f32 {
     let percent = wanted.trim().trim_end_matches('%').parse::<f32>();
     let percent = percent.ok().filter(|percent| percent.is_finite());
     percent.map_or(1.0, |percent| (percent / 100.0).clamp(0.0, 1.0))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::volume;
-
-    #[test]
-    fn a_percentage_or_off_sets_the_volume() {
-        let set = ["", "off", "35", "35%", "250", "loud"].map(volume);
-        assert_eq!(set, [1.0, 0.0, 0.35, 0.35, 1.0, 1.0]);
-    }
 }

@@ -21,7 +21,7 @@ use product::Product;
 
 pub(crate) use legend::draw as legend;
 pub(crate) use pointed::{Pointed, pointed};
-pub(crate) use reports::{nearest, notices, report};
+pub(crate) use reports::{notices, report};
 pub(crate) use sky::{ages, areas, ground, shown, symbols};
 pub(crate) use status::{data_link, data_link_menu, products, stations};
 

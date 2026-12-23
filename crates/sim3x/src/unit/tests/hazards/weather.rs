@@ -4,7 +4,7 @@ use sim3x_avionics::Command;
 use sim3x_avionics::command::Setting;
 use sim3x_avionics::demo::FIELD;
 use sim3x_avionics::earth::LatLon;
-use sim3x_avionics::sensed::{RadarLoop, Weather};
+use sim3x_avionics::sensed::{DataLink, RadarLoop, Weather};
 use sim3x_avionics::suite::settings::{
     AirportFeatures, AirspaceFeatures, DetailLevel, MapLayers, MapOrientation, MapSetup, MapType,
     NavaidFeatures, Shown, TrafficOnMap, WeatherOnMap,
@@ -312,6 +312,7 @@ fn all_changed() -> MapSetup {
         altitude_arc: !made.altitude_arc,
         track_log: !made.track_log,
         best_airport_line: !made.best_airport_line,
+        field_of_view: !made.field_of_view,
         layers: MapLayers {
             topography: !made.layers.topography,
             terrain: !made.layers.terrain,
@@ -362,7 +363,8 @@ fn the_menu_of_a_tab_of_the_setup_puts_back_that_tab_alone() {
     assert_eq!(map.weather, made.weather);
     assert_eq!(map.layers.weather, made.layers.weather);
     assert_eq!(map.traffic, all_changed().traffic);
-    let all = (0..7)
+    let others = (0..7).chain([8]);
+    let all = others
         .map(|tab| restore(&mut crew, tab))
         .collect::<Vec<_>>();
     assert_eq!(all.last(), Some(&made));
@@ -403,6 +405,9 @@ fn the_data_link_page_tells_of_the_receiver_its_products_and_its_stations() {
     assert!(heard > 0);
     assert_eq!(crew.lettered(" NM   "), heard);
     crew.flier.fault = |sensed| sensed.data_link.stations.clear();
+    crew.pass(0.2);
+    assert_eq!(crew.lettered("Not Identified"), 1);
+    crew.flier.fault = |sensed| sensed.data_link = DataLink::default();
     crew.pass(0.2);
     assert_eq!(crew.lettered("None Received"), 1);
 }
