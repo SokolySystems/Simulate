@@ -26,6 +26,7 @@ members = [
     "adapters/sim3x-flightgear",
     "adapters/sim3x-navdata",
     "adapters/sim3x-panel",
+    "adapters/sim3x-speaker",
     "apps/ironbird",
     "apps/link-replay",
     "apps/nav-trial",
@@ -46,6 +47,7 @@ members = [
     "crates/sim-glass",
     "crates/sim3x",
     "crates/sim3x-avionics",
+    "crates/sim3x-sound",
     "crates/sim-input",
     "crates/sim-link",
     "crates/sim-logistics",
@@ -110,6 +112,7 @@ sim-geo = { path = "crates/sim-geo" }
 sim-glass = { path = "crates/sim-glass" }
 sim3x = { path = "crates/sim3x" }
 sim3x-avionics = { path = "crates/sim3x-avionics" }
+sim3x-sound = { path = "crates/sim3x-sound" }
 sim-glass-link = { path = "adapters/sim-glass-link" }
 sim-glass-maps = { path = "adapters/sim-glass-maps" }
 sim-glass-view = { path = "adapters/sim-glass-view" }
@@ -122,6 +125,7 @@ sim-navdata = { path = "adapters/sim-navdata" }
 sim3x-aircraft = { path = "adapters/sim3x-aircraft" }
 sim3x-navdata = { path = "adapters/sim3x-navdata" }
 sim3x-panel = { path = "adapters/sim3x-panel" }
+sim3x-speaker = { path = "adapters/sim3x-speaker" }
 sim-navigate = { path = "adapters/sim-navigate" }
 sim-oms = { path = "crates/sim-oms" }
 sim-orbital = { path = "crates/sim-orbital" }
@@ -212,6 +216,7 @@ cgmath = "0.18"
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
 earcut = "0.4.5"
 console_error_panic_hook = "0.1.7"
+cpal = "0.18.2"
 draco-core = { version = "2.5.1", default-features = false, features = ["decoder", "edgebreaker_valence_decode", "legacy_bitstream_decode"] }
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
@@ -234,6 +239,7 @@ rand_chacha = { version = "0.10", default-features = false }
 redb = "2"
 reqwest = { version = "0.12.28", default-features = false }
 roxmltree = "0.21.2"
+rtrb = "0.4.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sgp4 = { version = "2.4", default-features = false, features = ["alloc", "serde", "libm"] }

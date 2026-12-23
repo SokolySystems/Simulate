@@ -75,6 +75,7 @@ cargo run -p simulate-app --release -- --render-flock-videos videos
 | `sim-glass` | `crates/sim-glass` | Touch display units: anti-aliased lettering, widgets, touch gestures and map windows, drawn as Indicate scenes |
 | `sim3x` | `crates/sim3x` | Sim3X integrated flight deck: the pages and touch controls of its 10.6-inch display, drawn from a copy of the avionics |
 | `sim3x-avionics` | `crates/sim3x-avionics` | The avionics of Sim3X: flight plan, navigation, flight director, engine monitor and alerts, without a display, a clock or an operating system |
+| `sim3x-sound` | `crates/sim3x-sound` | The voices and tones of Sim3X, worked out without a recording: a formant speech synthesizer, the alert tones, and what is heard first |
 | `sim-input` | `crates/sim-input` | Gamepad, joystick, and yoke mapping |
 | `sim-link` | `crates/sim-link` | The shareable simulation link: one URL fragment describing a navigation simulation, decoded and encoded with typed refusals |
 | `sim-scenery` | `crates/sim-scenery` | Elevation, imagery, and airport data |
@@ -115,6 +116,7 @@ cargo run -p simulate-app --release -- --render-flock-videos videos
 | `sim3x-flightgear` | `adapters/sim3x-flightgear` | Installs the Sim3X flight deck in an aircraft FlightGear flies: its properties into the avionics, the servos and radio settings back; `flightgear` holds the protocol files, named to FlightGear with `--data` |
 | `sim3x-navdata` | `adapters/sim3x-navdata` | Navigation database of the Sim3X flight deck: the embedded airports with the compiled FAA waypoint, procedure and airspace packs, obstacles, terrain and magnetic variation behind `sim3x-avionics`'s `NavDb` |
 | `sim3x-panel` | `adapters/sim3x-panel` | The Sim3X panel for a window: display, bezel and mode controller with their maps, worked by touch, in the simulator and on other devices |
+| `sim3x-speaker` | `adapters/sim3x-speaker` | Plays `sim3x-sound` on the system's sound device, in step with the avionics it is shown |
 | `ironbird` | `apps/ironbird` | Headless XIL, calibration, and design-estimation runner |
 | `link-replay` | `apps/link-replay` | Native headless simulation-link runner with persistent tile cache, offscreen wgpu terrain camera, and NEES/RNP telemetry recorder |
 | `nav-trial` | `apps/nav-trial` | Headless route navigation trial: Navigate's filter scored per sensor set |
