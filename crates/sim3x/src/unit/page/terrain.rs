@@ -54,7 +54,7 @@ pub(super) fn draw(
         ui.clip(rect, |ui| {
             layers::points(ui.canvas, view, &map, range_nm);
             layers::plan(ui.canvas, suite, &map);
-            if range_nm <= OBSTACLES_NM {
+            if chart_frame::scale_nm(&map) <= OBSTACLES_NM {
                 obstacle::draw(ui.canvas, view, &map);
             }
         });

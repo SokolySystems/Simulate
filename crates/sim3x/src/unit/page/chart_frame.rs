@@ -185,11 +185,16 @@ fn north_arrow(ui: &mut Ui<'_, '_, Act>, map: &MapProjection) {
     ui.hit(Rect::centred(at, 46.0, 46.0), Act::Map(MapAct::ToggleNorth));
 }
 
+/// The range a map is set to, nautical miles: what its scale bar spans.
+pub(crate) fn scale_nm(map: &MapProjection) -> f64 {
+    nearest_range(BAR_PX * map.metres_per_pixel() / METRES_PER_NM)
+}
+
 /// The range, and a bar that spans as much of the ground as it says.
 pub(crate) fn scale(ui: &mut Ui<'_, '_, Act>, map: &MapProjection) {
     let rect = map.rect;
     let px_per_nm = METRES_PER_NM / map.metres_per_pixel();
-    let range = nearest_range(BAR_PX / px_per_nm);
+    let range = scale_nm(map);
     let long = (range * px_per_nm) as f32;
     let (number, unit) = scale_text(range);
     let plate = Rect::new(

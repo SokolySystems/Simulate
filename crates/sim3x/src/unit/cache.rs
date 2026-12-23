@@ -238,7 +238,7 @@ impl Around {
         } else {
             Vec::new()
         };
-        self.obstacles = if layers.obstacles && range_nm <= 12.0 {
+        self.obstacles = if layers.obstacles && range_nm <= 60.0 {
             db.obstacles(centre, reach)
         } else {
             Vec::new()

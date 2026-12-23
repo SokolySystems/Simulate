@@ -109,7 +109,7 @@ pub(super) fn over(
             if let Some(reports) = reports.filter(|_| setup.layers.weather) {
                 layers::metars(c, map, reports);
             }
-            if range_nm <= OBSTACLES_NM {
+            if chart_frame::scale_nm(map) <= OBSTACLES_NM {
                 terrain::obstacles(c, view, map);
             }
         });

@@ -1,6 +1,7 @@
 //! Every combination of modes that can be reached, by any key and any change of what is
 //! received, keeps the rules that hold for all of them.
 
+use alloc::collections::btree_map::Entry;
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::format;
 use alloc::string::String;
@@ -121,25 +122,45 @@ fn losses(whole: &Suite) -> Vec<Suite> {
         .collect()
 }
 
-/// What tells two states apart; times and references do not.
-fn modes(afcs: &Afcs) -> String {
+/// What tells two states apart; times and references do not. The search meets most states
+/// thousands of times, so this is no text.
+type Key = [u8; 11];
+
+fn key_of(afcs: &Afcs) -> Key {
+    let lateral = |mode: Option<Lateral>| mode.map_or(0, |mode| mode as u8 + 1);
+    let vertical = |mode: Option<Vertical>| mode.map_or(0, |mode| mode as u8 + 1);
     let alert = match afcs.disconnect {
-        None => "",
-        Some(Disconnect::Manual(_)) => "yellow",
-        Some(Disconnect::Automatic) => "red",
+        None => 0,
+        Some(Disconnect::Manual(_)) => 1,
+        Some(Disconnect::Automatic) => 2,
     };
+    [
+        afcs.director.into(),
+        afcs.engaged.into(),
+        lateral(afcs.lateral_armed),
+        lateral(Some(afcs.lateral)),
+        vertical(Some(afcs.vertical)),
+        vertical(afcs.altitude_armed),
+        vertical(afcs.path_armed),
+        alert,
+        afcs.rejoin as u8,
+        afcs.began_at_ft.is_some().into(),
+        afcs.source_switched.into(),
+    ]
+}
+
+/// The modes of a state in words.
+fn modes(afcs: &Afcs) -> String {
     format!(
-        "{} {} {:?} {:?} {:?} {:?} {:?} {alert} {:?} {} {}",
+        "director {} autopilot {} {:?}, armed {:?} | {:?}, armed {:?} {:?} | {:?}",
         afcs.director,
         afcs.engaged,
-        afcs.lateral_armed,
         afcs.lateral,
+        afcs.lateral_armed,
         afcs.vertical,
         afcs.altitude_armed,
         afcs.path_armed,
-        afcs.rejoin,
-        afcs.began_at_ft.is_some(),
-        afcs.source_switched,
+        afcs.disconnect,
     )
 }
 
@@ -232,21 +253,21 @@ fn broken_rule_of_step(afcs: &Afcs, suite: &Suite) -> Option<&'static str> {
 /// The states found so far, with the way to each.
 #[derive(Default)]
 struct Search {
-    found: BTreeMap<String, (Afcs, String)>,
-    open: VecDeque<String>,
+    found: BTreeMap<Key, (Afcs, String)>,
+    open: VecDeque<Key>,
     wrong: Vec<String>,
 }
 
 impl Search {
-    fn add(&mut self, afcs: Afcs, way: String, broken: Option<&str>) {
+    fn add(&mut self, afcs: &Afcs, way: impl Fn() -> String, broken: Option<&str>) {
         if let Some(rule) = broken {
             self.wrong
-                .push(format!("{rule}: {way} -> {}", modes(&afcs)));
+                .push(format!("{rule}: {} -> {}", way(), modes(afcs)));
         }
-        let key = modes(&afcs);
-        if !self.found.contains_key(&key) {
-            self.open.push_back(key.clone());
-            self.found.insert(key, (afcs, way));
+        let key = key_of(afcs);
+        if let Entry::Vacant(place) = self.found.entry(key) {
+            place.insert((afcs.clone(), way()));
+            self.open.push_back(key);
         }
     }
 }
@@ -254,7 +275,7 @@ impl Search {
 /// From every state, every key and one step in each of the surroundings.
 fn explore(worlds: &[Suite]) -> Search {
     let mut search = Search::default();
-    search.add(Afcs::default(), String::new(), None);
+    search.add(&Afcs::default(), String::new, None);
     while let Some(key) = search.open.pop_front() {
         let (afcs, way) = search.found[&key].clone();
         for (place, suite) in worlds.iter().enumerate() {
@@ -263,12 +284,12 @@ fn explore(worlds: &[Suite]) -> Search {
             let mut stepped = afcs.clone();
             stepped.step(&situation, &mut selections, STEP_S);
             let broken = broken_rule(&stepped).or_else(|| broken_rule_of_step(&stepped, suite));
-            search.add(stepped.clone(), format!("{way} @{place}"), broken);
+            search.add(&stepped, || format!("{way} @{place}"), broken);
             for key in KEYS {
                 let mut pressed = stepped.clone();
                 if pressed.press(key, &situation).is_ok() {
                     let broken = broken_rule(&pressed);
-                    search.add(pressed, format!("{way} @{place} {key:?}"), broken);
+                    search.add(&pressed, || format!("{way} @{place} {key:?}"), broken);
                 }
             }
         }

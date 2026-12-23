@@ -8,16 +8,17 @@ use sim3x_avionics::sensed::TrafficService;
 use sim3x_avionics::suite::hazards::{Threat, TrafficTrack};
 
 use super::super::super::state::look_ahead_s;
+use super::super::scale_nm;
 use super::symbol::{self, Mark, Vector};
 
 /// The symbols, their labels and their names can be told apart up to these ranges,
 /// nautical miles.
-const READABLE_NM: [f64; 3] = [50.0, 20.0, 12.0];
+const READABLE_NM: [f64; 3] = [12.0, 5.0, 3.0];
 /// Traffic on the ground matters to an aircraft lower than this above it, feet.
 const NEAR_GROUND_FT: f64 = 1_500.0;
 
-/// The range a map is set to: what half of its width spans, nautical miles.
-pub(crate) fn range_nm(map: &MapProjection) -> f64 {
+/// What half of the width of a map spans, nautical miles.
+fn half_width_nm(map: &MapProjection) -> f64 {
     map.metres_per_pixel() * f64::from(map.rect.w) / 2.0 / METRES_PER_NM
 }
 
@@ -36,14 +37,14 @@ fn is_drawn(suite: &Suite, range_nm: f64) -> bool {
 
 /// The traffic, as the map is set up to show it.
 pub(crate) fn draw(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
-    let range_nm = range_nm(map);
+    let range_nm = scale_nm(map);
     let Some(fix) = suite.sensed.gps.filter(|_| is_drawn(suite, range_nm)) else {
         return;
     };
     let setup = suite.settings.map.traffic;
     let [_, labels, idents] = READABLE_NM;
     let ends = |track: &TrafficTrack| {
-        let [north, east] = track.place_in_nm(look_ahead_s(range_nm))?;
+        let [north, east] = track.place_in_nm(look_ahead_s(half_width_nm(map)))?;
         let course = east.atan2(north).to_degrees();
         let end = fix.at.moved(course, north.hypot(east));
         Some(Vector::Relative(map.project(end.lat_deg, end.lon_deg)))
@@ -77,7 +78,7 @@ pub(crate) fn draw(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
 
 /// What is received of the traffic, beside the zoom buttons of a map that shows it.
 pub(crate) fn status(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
-    if is_drawn(suite, range_nm(map)) {
+    if is_drawn(suite, scale_nm(map)) {
         service(c, pt(map.rect.right() - 74.0, map.rect.y + 8.0), suite);
     }
 }

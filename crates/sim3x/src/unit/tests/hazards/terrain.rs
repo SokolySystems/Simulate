@@ -101,11 +101,22 @@ fn every_obstacle_is_lettered_with_its_heights_on_both_maps() {
     crew.unit.cache.around.obstacles = vec![obstacle];
     crew.look();
     assert_eq!(crew.lettered("1234(321)"), 1, "far below the aircraft too");
-    crew.unit.state.show(Page::Map);
-    crew.look();
+    let mut at_scale = |page, steps, nm| {
+        crew.unit.state.show(page);
+        crew.unit.state.map.zoom(steps);
+        assert_eq!(crew.unit.state.map.scale_nm(), nm);
+        // The display first asks its database what is about at this range.
+        crew.look();
+        crew.unit.cache.around.obstacles = vec![obstacle];
+        crew.look();
+        crew.lettered("1234(321)")
+    };
+    assert_eq!(at_scale(Page::Map, 0, 3.0), 1);
     assert_eq!(
-        crew.lettered("1234(321)"),
+        at_scale(Page::Map, -1, 5.0),
         0,
-        "not at twelve miles on the map"
+        "the map shows them up to 3"
     );
+    assert_eq!(at_scale(Page::Terrain, -2, 12.0), 1);
+    assert_eq!(at_scale(Page::Terrain, -1, 20.0), 0, "this page up to 12");
 }
