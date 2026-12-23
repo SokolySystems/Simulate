@@ -1,0 +1,279 @@
+//! What a typed value means once it is entered.
+
+use crate::command::{Command, LoadCommand, RadioCommand, Select, Setting, TunerId, VnavCommand};
+use crate::earth::LatLon;
+use crate::navdata::{AltitudeLimit, NavDb, NavPoint};
+use crate::suite::Suite;
+use crate::suite::engine::EngineCommand;
+use crate::suite::fms::{PlanCommand, Transition};
+use crate::suite::settings::NextWaypointAlarm;
+use crate::suite::vnav::VnavProfile;
+
+use super::super::act::{Act, Entry, NumberFor, Pad, PointFor, Popup, TextFor};
+use super::super::pfd::HPA_PER_INHG;
+
+/// The points that start with what has been typed, the nearest first: exact names before
+/// longer ones, stored waypoints among them.
+pub(crate) fn matches(typed: &str, suite: &Suite, db: &dyn NavDb) -> Vec<NavPoint> {
+    if typed.is_empty() {
+        return Vec::new();
+    }
+    let near = suite
+        .sensed
+        .gps
+        .map_or_else(|| LatLon::new(0.0, 0.0), |fix| fix.at);
+    let mut found = db.named(typed, near);
+    let user = &suite.fms.user_points;
+    found.extend(user.iter().filter(|p| p.ident == typed).cloned());
+    let longer = db.starting_with(typed, near, 6);
+    found.extend(longer.into_iter().filter(|p| p.ident != typed));
+    found.extend(
+        user.iter()
+            .filter(|p| p.ident != typed && p.ident.starts_with(typed))
+            .cloned(),
+    );
+    found
+}
+
+/// The value typed, or why it is none.
+fn number(typed: &str) -> Result<f64, &'static str> {
+    typed.parse().map_err(|_| "Enter a value")
+}
+
+fn compass(typed: &str) -> Result<f64, &'static str> {
+    let deg = number(typed)?;
+    if (0.0..=360.0).contains(&deg) {
+        Ok(deg)
+    } else {
+        Err("Enter 001 to 360")
+    }
+}
+
+/// The frequency typed: `1265` is 126.5 MHz.
+pub(super) fn khz(typed: &str) -> Option<u32> {
+    let padded = format!("{typed:0<6}");
+    padded.get(..6)?.parse().ok()
+}
+
+/// What entering `pad` does.
+pub(super) fn of(pad: &Pad, suite: &Suite, db: &dyn NavDb) -> Result<Act, &'static str> {
+    let typed = pad.typed.as_str();
+    let select = |select| Ok(Act::SendClose(Command::Select(select)));
+    match &pad.entry {
+        Entry::Heading => select(Select::Heading(compass(typed)?)),
+        Entry::Course => select(Select::Course(compass(typed)?)),
+        Entry::Altitude => {
+            let ft = number(typed)?;
+            if !(-1_000.0..=50_000.0).contains(&ft) {
+                return Err("Enter -1000 to 50000");
+            }
+            select(Select::Altitude(ft))
+        }
+        Entry::Minimums if typed.is_empty() => select(Select::Minimums(None)),
+        Entry::Minimums => select(Select::Minimums(Some(number(typed)?))),
+        Entry::Baro => {
+            let value = number(typed)?;
+            let inhg = if suite.settings.units.hectopascals {
+                value / HPA_PER_INHG
+            } else {
+                value / 100.0
+            };
+            if !(27.5..=31.5).contains(&inhg) {
+                return Err("Enter 27.50 to 31.50");
+            }
+            select(Select::Baro(inhg))
+        }
+        Entry::Code => {
+            let code = u16::from_str_radix(typed, 8).map_err(|_| "Enter four digits 0 to 7")?;
+            if typed.len() != 4 {
+                return Err("Enter four digits 0 to 7");
+            }
+            Ok(Act::SendClose(Command::Radio(RadioCommand::Code(code))))
+        }
+        Entry::Frequency(id) => tuned(*id, typed, suite),
+        Entry::Number(what) => measured(*what, typed, suite),
+        Entry::Point(what) => {
+            let found = matches(typed, suite, db);
+            let point = found.into_iter().next().ok_or("No matches found")?;
+            Ok(Act::Take(*what, Box::new(point)))
+        }
+        Entry::Text(what) => lettered(what, typed, suite, db),
+    }
+}
+
+fn tuned(id: TunerId, typed: &str, suite: &Suite) -> Result<Act, &'static str> {
+    let set = match id {
+        TunerId::Com(_) => &suite.radios.com,
+        TunerId::Nav(_) => &suite.radios.nav,
+    };
+    let band = set.first().map(|tuner| tuner.band);
+    let khz = khz(typed)
+        .filter(|khz| band.is_some_and(|band| band.tunes(*khz)))
+        .ok_or("Invalid frequency")?;
+    Ok(Act::SendClose(Command::Radio(RadioCommand::Standby(
+        id, khz,
+    ))))
+}
+
+fn measured(what: NumberFor, typed: &str, suite: &Suite) -> Result<Act, &'static str> {
+    let value = number(typed)?;
+    let engine = |command| Ok(Act::SendClose(Command::Engine(command)));
+    let plan = |command| Ok(Act::SendClose(Command::Plan(command)));
+    match what {
+        NumberFor::FuelRemaining => engine(EngineCommand::FuelRemaining(value)),
+        NumberFor::FuelUsed => engine(EngineCommand::FuelUsed(value)),
+        NumberFor::ActualFuel => engine(EngineCommand::CalibrateFlow(value)),
+        NumberFor::Station(index) => {
+            let pounds = if suite.settings.units.kilograms {
+                value * 2.204_622_6
+            } else {
+                value
+            };
+            Ok(Act::SendClose(Command::Load(LoadCommand::Station(
+                index, pounds,
+            ))))
+        }
+        NumberFor::Burn => Ok(Act::SendClose(Command::Load(LoadCommand::Burn(value)))),
+        NumberFor::LimitAt(index) => plan(PlanCommand::Limit(
+            index,
+            (!typed.is_empty()).then_some(AltitudeLimit::At(value)),
+        )),
+        NumberFor::TransitionDistance => {
+            plan(PlanCommand::SetTransition(Transition::Distance(value)))
+        }
+        NumberFor::DirectCourse => {
+            let point = suite.fms.leg.as_ref().map(|leg| leg.to.point.clone());
+            let point = point.ok_or("No direct-to waypoint")?;
+            plan(PlanCommand::DirectTo(
+                Box::new(point),
+                Some(compass(typed)?),
+            ))
+        }
+        NumberFor::VnavAltitude | NumberFor::VnavRate | NumberFor::VnavBefore => {
+            Ok(profile(what, value, suite)?)
+        }
+        NumberFor::ArrivalAlarm | NumberFor::WaypointDistance | NumberFor::TankInterval => {
+            let mut alarms = suite.settings.alarms;
+            match what {
+                NumberFor::ArrivalAlarm => alarms.arrival_nm = Some(value),
+                NumberFor::WaypointDistance => {
+                    alarms.next_waypoint = NextWaypointAlarm::Distance(value);
+                }
+                _ => alarms.fuel_tank_min = Some(value.clamp(1.0, 600.0) as u16),
+            }
+            Ok(Act::SendClose(Command::Set(Setting::Alarms(alarms))))
+        }
+    }
+}
+
+/// The descent with one of its values changed.
+fn profile(what: NumberFor, value: f64, suite: &Suite) -> Result<Act, &'static str> {
+    let last = suite.fms.plan.points.last();
+    let waypoint = last.map(|p| p.point.ident.clone());
+    let start = VnavProfile {
+        waypoint: waypoint.ok_or("No active flight plan")?,
+        rate_fpm: 500.0,
+        altitude_ft: 1_000.0,
+        above_waypoint: true,
+        before_nm: 5.0,
+    };
+    let mut profile = suite.vnav.profile.clone().unwrap_or(start);
+    match what {
+        NumberFor::VnavAltitude => profile.altitude_ft = value,
+        NumberFor::VnavRate => profile.rate_fpm = value.clamp(100.0, 2_000.0),
+        _ => profile.before_nm = value,
+    }
+    Ok(Act::SendClose(Command::Vnav(VnavCommand::Set(Some(
+        profile,
+    )))))
+}
+
+fn lettered(
+    what: &TextFor,
+    typed: &str,
+    suite: &Suite,
+    db: &dyn NavDb,
+) -> Result<Act, &'static str> {
+    let typed = typed.trim();
+    if typed.is_empty() {
+        return Err("Enter a name");
+    }
+    match what {
+        TextFor::FlightId => Ok(Act::SendClose(Command::Radio(RadioCommand::FlightId(
+            typed.to_owned(),
+        )))),
+        TextFor::PlanName(index) => Ok(Act::SendClose(Command::Plan(PlanCommand::RenameStored(
+            *index,
+            typed.to_owned(),
+        )))),
+        TextFor::UserName(old) => {
+            let found = suite.fms.user_points.iter().find(|p| p.ident == **old);
+            let mut point = found.cloned().ok_or("No such waypoint")?;
+            point.ident = typed.chars().take(10).collect();
+            Ok(Act::All(vec![
+                Act::Send(Command::Plan(PlanCommand::DeleteUser(old.to_string()))),
+                Act::SendClose(Command::Plan(PlanCommand::StoreUser(Box::new(point)))),
+            ]))
+        }
+        TextFor::SearchName | TextFor::SearchCity => {
+            let city = *what == TextFor::SearchCity;
+            found_by_name(typed, city, suite, db)
+        }
+        TextFor::Airway(index) => airway(typed, *index, suite, db),
+    }
+}
+
+fn found_by_name(
+    typed: &str,
+    city: bool,
+    suite: &Suite,
+    db: &dyn NavDb,
+) -> Result<Act, &'static str> {
+    let near = suite.sensed.gps.ok_or("No position")?.at;
+    let found = db.searching(typed, city, near, 20);
+    if found.is_empty() {
+        return Err("No matches found");
+    }
+    let options = found
+        .into_iter()
+        .map(|point| {
+            let line = format!("{}  {}", point.ident, point.name);
+            (line, Act::Take(PointFor::Look, Box::new(point)))
+        })
+        .collect();
+    Ok(Act::Instead(Popup::Choices(Box::new(
+        super::super::act::Choices {
+            title: "Search Results".to_owned(),
+            options,
+            chosen: None,
+        },
+    ))))
+}
+
+/// The points an airway joined at a point of the plan can be left at.
+fn airway(route: &str, index: usize, suite: &Suite, db: &dyn NavDb) -> Result<Act, &'static str> {
+    let entry = suite.fms.plan.points.get(index).ok_or("No entry point")?;
+    let points = db.airway_through(route, &entry.point.ident);
+    if points.is_empty() {
+        return Err("Airway does not pass the entry");
+    }
+    let options = points
+        .into_iter()
+        .filter(|point| point.ident != entry.point.ident)
+        .map(|point| {
+            let load = PlanCommand::InsertAirway {
+                index,
+                route: route.to_owned(),
+                exit: point.ident.clone(),
+            };
+            (point.ident, Act::SendClose(Command::Plan(load)))
+        })
+        .collect();
+    Ok(Act::Instead(Popup::Choices(Box::new(
+        super::super::act::Choices {
+            title: format!("{route} Exit"),
+            options,
+            chosen: None,
+        },
+    ))))
+}

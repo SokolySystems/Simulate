@@ -25,8 +25,8 @@ pub use canvas::{Align, Canvas, CanvasBuffers, Text};
 pub use error::GlassError;
 pub use faces::{FaceId, Faces};
 pub use frame::{
-    Chart, ChartView, ConformalView, MapContent, MapDetail, MapView, SceneSlot, TopDownView,
-    UnitFrame,
+    Chart, ChartView, ConformalView, MapContent, MapDetail, MapView, SHEETS, SceneSlot, Sheet,
+    TopDownView, UnitFrame,
 };
 pub use geometry::{Point, Rect, polar, pt};
 pub use indicate_instrument_scene::{LayerId, Rgba8};

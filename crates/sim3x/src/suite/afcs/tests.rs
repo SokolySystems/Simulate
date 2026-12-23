@@ -1,9 +1,9 @@
 use super::{AfcsKey, Disconnect, Lateral, Vertical};
 use crate::command::{Command, NavCommand, RadioCommand, Select, TunerId, VnavCommand};
+use crate::demo::{FIELD, FIELD_FT, Flier, LOCALIZER_KHZ, VOR_KHZ, point};
 use crate::earth::wrap_180;
 use crate::navdata::PointKind;
 use crate::suite::alerts::Sound;
-use crate::suite::flier::{FIELD, FIELD_FT, Flier, LOCALIZER_KHZ, VOR_KHZ, point};
 use crate::suite::fms::PlanCommand;
 use crate::suite::nav::{NavSource, SourceKind};
 use crate::suite::vnav::VnavProfile;

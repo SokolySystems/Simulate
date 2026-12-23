@@ -7134,6 +7134,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim3x-display"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "pollster 0.4.0",
+ "sim-glass",
+ "sim-glass-view",
+ "sim-render",
+ "sim3x",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "wgpu",
+]
+
+[[package]]
 name = "simba"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

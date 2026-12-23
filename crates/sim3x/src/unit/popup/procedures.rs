@@ -1,0 +1,202 @@
+//! Choosing a departure, an arrival or an approach.
+
+use sim_glass::{ButtonLook, Rect, Theme, Ui, pt};
+
+use crate::command::Command;
+use crate::navdata::{ApproachGuidance, ProcedureKind};
+use crate::suite::fms::PlanCommand;
+
+use super::super::View;
+use super::super::act::{Act, ListId, Popup, Tabs};
+use super::super::forms::{self, Tile};
+use super::super::style::{bold, plain};
+
+const KINDS: [(ProcedureKind, &str); 3] = [
+    (ProcedureKind::Approach, "Approach"),
+    (ProcedureKind::Arrival, "Arrival"),
+    (ProcedureKind::Departure, "Departure"),
+];
+
+/// The best guidance an approach has, as it is written.
+pub(crate) const fn guidance(guidance: ApproachGuidance) -> &'static str {
+    match guidance {
+        ApproachGuidance::Lpv => "LPV",
+        ApproachGuidance::LnavVnav => "LNAV/VNAV",
+        ApproachGuidance::LnavPlusV => "LNAV+V",
+        ApproachGuidance::Lnav => "LNAV",
+        ApproachGuidance::Ils => "ILS",
+        ApproachGuidance::Localizer => "LOC",
+        ApproachGuidance::Vor => "VOR",
+        ApproachGuidance::Ndb => "NDB",
+        ApproachGuidance::Visual => "VISUAL",
+    }
+}
+
+/// The procedures of a kind at an airport.
+pub(super) fn list(
+    ui: &mut Ui<'_, '_, Act>,
+    view: &View<'_>,
+    window: Rect,
+    airport: &str,
+    kind: ProcedureKind,
+) {
+    let inside = ui.window(
+        window,
+        &format!("Procedures  {airport}"),
+        Some(Act::Nothing),
+    );
+    let (bar, body) = inside.split_top(50.0);
+    let tiles = KINDS
+        .map(|(each, name)| {
+            let popup = Popup::Procedures {
+                airport: airport.to_owned(),
+                kind: each,
+            };
+            Tile::new(name, Act::Instead(popup)).selected(each == kind)
+        })
+        .to_vec();
+    forms::grid(ui, bar, 3, 42.0, tiles);
+    let loaded = view.suite.fms.plan.procedure(kind);
+    let remove = Act::Send(Command::Plan(PlanCommand::RemoveProcedure(kind)));
+    let mut foot = vec![Tile::new("Remove\nLoaded", remove).enabled(loaded.is_some())];
+    if kind == ProcedureKind::Approach {
+        let plan = |command| Act::All(vec![Act::Send(Command::Plan(command)), Act::CloseAll]);
+        let has = loaded.is_some();
+        foot.push(
+            Tile::new("Activate\nApproach", plan(PlanCommand::ActivateApproach)).enabled(has),
+        );
+        foot.push(Tile::new("Activate\nVectors", plan(PlanCommand::VectorsToFinal)).enabled(has));
+        foot.push(Tile::new("Activate\nMissed", plan(PlanCommand::MissedApproach)).enabled(has));
+    }
+    let body = super::footer(ui, body, foot);
+    let detail = view.cache.detail(airport);
+    let heads: Vec<_> = detail
+        .map(|detail| {
+            detail
+                .procedures
+                .iter()
+                .filter(|p| p.kind == kind)
+                .collect()
+        })
+        .unwrap_or_default();
+    if heads.is_empty() {
+        forms::nothing(ui, body, "No procedures available");
+        return;
+    }
+    let place = (ListId::Popup, body, 48.0);
+    forms::list(ui, view.state, place, heads.len(), |ui, index, cell| {
+        let Some(head) = heads.get(index) else { return };
+        let cell = cell.inset(2.0);
+        let lit = loaded.is_some_and(|l| l.key == head.key && l.airport == airport);
+        ui.button_body(cell, ButtonLook::default().selected(lit));
+        let y = cell.centre().y;
+        ui.canvas.text_within(
+            pt(cell.x + 12.0, y),
+            bold(13.5, Theme::WHITE).left(),
+            cell.w - 130.0,
+            &head.title,
+        );
+        if kind == ProcedureKind::Approach {
+            ui.canvas.text(
+                pt(cell.right() - 12.0, y),
+                plain(11.5, Theme::GREEN).right(),
+                guidance(head.guidance),
+            );
+        }
+        let popup = Popup::Procedure {
+            airport: airport.to_owned(),
+            key: head.key.clone(),
+        };
+        ui.hit(cell, Act::Open(popup));
+    });
+}
+
+/// One procedure: its transitions, its fixes and loading it.
+pub(super) fn one(
+    ui: &mut Ui<'_, '_, Act>,
+    view: &View<'_>,
+    window: Rect,
+    airport: &str,
+    key: &str,
+) {
+    let detail = view.cache.detail(airport);
+    let head = detail.and_then(|detail| detail.procedures.iter().find(|p| p.key == key));
+    let Some(head) = head else {
+        let inside = ui.window(window, "Procedure", Some(Act::Nothing));
+        forms::nothing(ui, inside, "Not in the database");
+        return;
+    };
+    let title = format!("{airport}  {}", head.title);
+    let inside = ui.window(window, &title, Some(Act::Nothing));
+    let approach = head.kind == ProcedureKind::Approach;
+    // The first choice of an approach is vectors to its final course.
+    let mut names = head.transitions.clone();
+    if approach || names.is_empty() {
+        names.insert(0, if approach { "VECTORS" } else { "NONE" }.to_owned());
+    }
+    let chosen = view.state.tab(Tabs::Procedures).min(names.len() - 1);
+    let transition = names
+        .get(chosen)
+        .filter(|name| !matches!(name.as_str(), "VECTORS" | "NONE"))
+        .cloned();
+    let load = |activate| {
+        let command = Command::Plan(PlanCommand::Load {
+            airport: airport.to_owned(),
+            key: key.to_owned(),
+            transition: transition.clone(),
+            activate,
+        });
+        Act::All(vec![Act::Send(command), Act::CloseAll])
+    };
+    let mut foot = vec![Tile::new("Load", load(false))];
+    if approach {
+        foot.push(Tile::new("Load &\nActivate", load(true)));
+    }
+    let body = super::footer(ui, inside, foot);
+    let (top, fixes) = body.split_top(64.0);
+    let options = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let act = Act::All(vec![Act::Close, Act::Tab(Tabs::Procedures, index)]);
+            (name.clone(), act)
+        })
+        .collect();
+    let shown = names.get(chosen).cloned().unwrap_or_default();
+    let pick = Tile::new("Transition", super::options::chooser("Transition", options)).value(shown);
+    forms::grid(
+        ui,
+        Rect::new(top.x, top.y, top.w, 54.0),
+        1,
+        54.0,
+        vec![pick],
+    );
+    let legs = view.db.procedure(airport, key, transition.as_deref());
+    let place = (ListId::Popup, fixes, 32.0);
+    forms::list(ui, view.state, place, legs.len(), |ui, index, cell| {
+        let Some(leg) = legs.get(index) else { return };
+        let y = cell.centre().y;
+        let role = match leg.role {
+            crate::navdata::FixRole::Initial => "iaf",
+            crate::navdata::FixRole::Final => "faf",
+            crate::navdata::FixRole::MissedApproachPoint => "map",
+            crate::navdata::FixRole::Missed => "missed",
+            crate::navdata::FixRole::Enroute => "",
+        };
+        ui.canvas.runs(
+            pt(cell.x + 12.0, y),
+            sim_glass::Align::Left,
+            &[
+                (bold(13.0, Theme::WHITE), &leg.point.ident),
+                (plain(10.0, Theme::LABEL), "  "),
+                (plain(10.0, Theme::LABEL), role),
+            ],
+        );
+        if let Some(limit) = leg.limit {
+            let text = super::plan::limit(limit);
+            let right = pt(cell.right() - 12.0, y);
+            ui.canvas
+                .text(right, bold(12.0, Theme::WHITE).right(), &text);
+        }
+    });
+}

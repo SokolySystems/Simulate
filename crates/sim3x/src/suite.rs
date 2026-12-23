@@ -23,8 +23,6 @@ pub mod timers;
 pub mod vnav;
 
 #[cfg(test)]
-mod flier;
-#[cfg(test)]
 mod tests;
 
 use serde::{Deserialize, Serialize};

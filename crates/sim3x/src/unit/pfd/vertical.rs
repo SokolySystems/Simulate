@@ -1,0 +1,209 @@
+//! The vertical speed scale, and the vertical deviation left of the altitude tape.
+
+use sim_glass::{GroupId, LayerId, Point, Rect, Theme, Ui, pt};
+
+use crate::suite::afcs::Vertical;
+use crate::suite::nav::VerticalKind;
+use crate::suite::vnav::FULL_SCALE_FT;
+
+use super::super::act::Act;
+use super::super::style::{PLATE, TAPE, flight};
+use super::Scene;
+
+/// Height of the scale at 500, 1000 and 2000 feet per minute, pixels.
+const SCALE: [(f64, f32); 4] = [(0.0, 0.0), (500.0, 45.0), (1_000.0, 88.0), (2_000.0, 118.0)];
+
+/// Height of a vertical speed on the scale, up positive.
+fn height(fpm: f64) -> f32 {
+    let size = fpm.abs().min(2_000.0);
+    let below = SCALE.iter().rev().find(|(at, _)| *at <= size);
+    let above = SCALE.iter().find(|(at, _)| *at >= size);
+    let (Some((a, low)), Some((b, high))) = (below, above) else {
+        return 0.0;
+    };
+    let share = if b > a { (size - a) / (b - a) } else { 0.0 };
+    let px = low + (high - low) * share as f32;
+    if fpm < 0.0 { -px } else { px }
+}
+
+pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
+    speed(ui, scene);
+    deviation(ui, scene);
+}
+
+fn speed(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
+    let area = scene.at.vertical;
+    let middle = scene.at.centre.y;
+    ui.canvas.layer(LayerId::Tapes);
+    let notch = [
+        pt(area.x, area.y),
+        pt(area.right(), area.y),
+        pt(area.right(), middle - 22.0),
+        pt(area.x + 9.0, middle),
+        pt(area.right(), middle + 22.0),
+        pt(area.right(), area.bottom()),
+        pt(area.x, area.bottom()),
+    ];
+    let [a, b, c, d, e, f, g] = notch;
+    ui.canvas.polygon(&[a, b, c, d, pt(area.x, middle)], TAPE);
+    ui.canvas.polygon(&[pt(area.x, middle), d, e, f, g], TAPE);
+    for hundreds in 1..=20_u8 {
+        // Marks every hundred to a thousand, then at each five hundred.
+        if hundreds > 10 && hundreds % 5 != 0 {
+            continue;
+        }
+        let long = if hundreds % 5 == 0 { 9.0 } else { 5.0 };
+        for sign in [-1.0, 1.0] {
+            let y = middle - height(f64::from(hundreds) * 100.0 * sign);
+            ui.canvas.line(
+                pt(area.x + 1.0, y),
+                pt(area.x + 1.0 + long, y),
+                1.5,
+                Theme::WHITE,
+            );
+        }
+    }
+    for (fpm, label) in [(500.0, ".5"), (1_000.0, "1"), (2_000.0, "2")] {
+        for sign in [-1.0, 1.0] {
+            let y = middle - height(fpm * sign);
+            let style = flight(8.5, Theme::WHITE).of(GroupId::Air);
+            ui.canvas.text(pt(area.x + 18.0, y), style, label);
+        }
+    }
+    let suite = scene.suite;
+    let Some(air) = suite.sensed.air else { return };
+    if suite.afcs.director && suite.afcs.vertical == Vertical::VerticalSpeed {
+        let y = middle - height(suite.afcs.reference.vs_fpm);
+        let x = area.x;
+        let bug = [
+            pt(x, y - 11.0),
+            pt(x + 10.0, y - 11.0),
+            pt(x + 10.0, y - 5.0),
+            pt(x + 5.0, y),
+            pt(x + 10.0, y + 5.0),
+            pt(x + 10.0, y + 11.0),
+            pt(x, y + 11.0),
+        ];
+        ui.canvas.polygon(&bug, Theme::CYAN);
+    }
+    if let Some(path) = suite.vnav.path.filter(|path| path.above_ft.is_some()) {
+        let y = middle - height(path.required_fpm);
+        chevron(ui, pt(area.x + 1.0, y));
+    }
+    let y = middle - height(air.vs_fpm);
+    let x = area.x + 3.0;
+    let steep = air.vs_fpm.abs() >= 100.0;
+    let body = if steep {
+        vec![
+            pt(x, y),
+            pt(x + 9.0, y - 8.0),
+            pt(x + 46.0, y - 8.0),
+            pt(x + 46.0, y + 8.0),
+            pt(x + 9.0, y + 8.0),
+        ]
+    } else {
+        vec![pt(x, y), pt(x + 19.0, y - 9.0), pt(x + 19.0, y + 9.0)]
+    };
+    if steep {
+        ui.canvas
+            .edged_polygon(&body, Theme::BLACK, 1.0, Theme::WHITE);
+        let style = flight(9.5, Theme::WHITE).of(GroupId::Air);
+        let text = format!("{:.0}", (air.vs_fpm / 50.0).round() * 50.0);
+        ui.canvas.text(pt(x + 27.0, y), style, &text);
+    } else {
+        ui.canvas
+            .edged_polygon(&body, Theme::WHITE, 1.0, Theme::BLACK);
+    }
+}
+
+/// An open magenta chevron pointing left.
+fn chevron(ui: &mut Ui<'_, '_, Act>, tip: Point) {
+    let shape = [
+        pt(tip.x + 13.0, tip.y - 10.0),
+        tip,
+        pt(tip.x + 13.0, tip.y + 10.0),
+    ];
+    ui.canvas.path(&shape, 3.0, Theme::MAGENTA);
+}
+
+/// The deviation from a descent, a glidepath or a glide slope.
+fn deviation(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
+    let suite = scene.suite;
+    let profile = suite
+        .vnav
+        .path
+        .and_then(|path| path.above_ft)
+        .map(|above| -above / FULL_SCALE_FT);
+    let shown = match suite.nav.vdi {
+        Some(vdi) => vdi.up.map(|up| (vdi.kind, up, vdi.preview)),
+        None => profile.map(|up| (VerticalKind::Glidepath, up, false)),
+    };
+    let on_profile = suite.nav.vdi.is_none();
+    let Some((kind, up, preview)) = shown else {
+        target(ui, scene);
+        return;
+    };
+    let middle = scene.at.centre.y;
+    let x = scene.at.altitude.x - 17.0;
+    ui.canvas.layer(LayerId::Tapes);
+    let plate = Rect::centred(pt(x, middle - 9.0), 20.0, 214.0);
+    ui.canvas.rounded(plate, 4.0, Some(TAPE), None);
+    for dot in [-2.0_f32, -1.0, 1.0, 2.0] {
+        ui.canvas
+            .ring(pt(x, middle + dot * 40.0), 4.5, 1.8, Theme::WHITE);
+    }
+    let (letter, colour) = match (on_profile, kind) {
+        (true, _) => ("V", Theme::MAGENTA),
+        (_, VerticalKind::Glideslope) => ("G", Theme::GREEN),
+        (_, VerticalKind::Glidepath) => ("G", Theme::MAGENTA),
+    };
+    let colour = if preview { Theme::WHITE } else { colour };
+    ui.canvas.fill(
+        Rect::centred(pt(x, plate.y + 10.0), 18.0, 18.0),
+        Theme::BLACK,
+    );
+    ui.canvas
+        .text(pt(x, plate.y + 10.0), flight(11.0, colour), letter);
+    let y = middle - (up as f32).clamp(-1.1, 1.1) * 80.0;
+    if kind == VerticalKind::Glidepath {
+        let shape = [pt(x + 8.0, y - 11.0), pt(x - 8.0, y), pt(x + 8.0, y + 11.0)];
+        if preview {
+            ui.canvas.path(&shape, 2.0, colour);
+        } else {
+            ui.canvas.path(&shape, 4.0, colour);
+        }
+    } else {
+        let shape = [
+            pt(x, y - 9.0),
+            pt(x + 8.0, y),
+            pt(x, y + 9.0),
+            pt(x - 8.0, y),
+        ];
+        if preview {
+            ui.canvas.outline(&shape, 2.0, colour);
+        } else {
+            ui.canvas.edged_polygon(&shape, colour, 1.0, Theme::BLACK);
+        }
+    }
+    target(ui, scene);
+}
+
+/// The altitude a vertical profile descends to, over the selected altitude.
+fn target(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
+    let Some(path) = scene.suite.vnav.path else {
+        return;
+    };
+    let tape = scene.at.altitude;
+    let plate = Rect::new(tape.x + 14.0, tape.y - 52.0, tape.w - 14.0, 20.0);
+    ui.canvas.layer(LayerId::Tapes);
+    ui.canvas.rounded(plate, 5.0, Some(PLATE), None);
+    let text = format!("{:.0}", path.target_ft);
+    ui.canvas.runs(
+        pt(plate.right() - 6.0, plate.centre().y),
+        sim_glass::Align::Right,
+        &[
+            (flight(12.0, Theme::MAGENTA).of(GroupId::Nav), &text),
+            (flight(8.0, Theme::MAGENTA), "FT"),
+        ],
+    );
+}

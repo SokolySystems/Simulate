@@ -169,8 +169,6 @@ pub struct DisplaySetup {
     pub zoom_buttons: bool,
     /// Turning the knob clockwise zooms out.
     pub zoom_reversed: bool,
-    /// The side the engine strip is on.
-    pub engine_side: Side,
     /// The map's palette.
     pub map_colours: ColourMode,
     /// The charts' palette.
@@ -191,7 +189,6 @@ impl Default for DisplaySetup {
             back_splits: true,
             zoom_buttons: true,
             zoom_reversed: false,
-            engine_side: Side::Left,
             map_colours: ColourMode::Day,
             chart_colours: ColourMode::Day,
             checklist_page: true,

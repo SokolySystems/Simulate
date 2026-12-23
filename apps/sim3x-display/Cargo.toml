@@ -1,0 +1,21 @@
+[package]
+name = "sim3x-display"
+description = "The Sim3X display on a screen of its own, beside a simulator or flying its demonstration"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+image = { workspace = true }
+pollster = { workspace = true }
+sim-glass = { workspace = true }
+sim-glass-view = { workspace = true }
+sim-render = { workspace = true }
+sim3x = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+wgpu = { workspace = true }

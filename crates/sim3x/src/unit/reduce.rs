@@ -1,0 +1,135 @@
+//! Does what was pressed.
+
+use crate::Suite;
+use crate::command::{Command, Setting};
+use crate::navdata::{NavDb, NavPoint};
+use crate::suite::fms::PlanCommand;
+
+use super::DisplayUnit;
+use super::act::{Act, KeyCap, MapAct, Pad, Page, PointFor, Popup};
+
+impl DisplayUnit {
+    /// Does `act`, adding what it asks of the avionics to `out`.
+    pub(super) fn act(&mut self, act: Act, suite: &Suite, db: &dyn NavDb, out: &mut Vec<Command>) {
+        let state = &mut self.state;
+        match act {
+            Act::Nothing | Act::Scroll(..) => {}
+            Act::Send(command) => out.push(command),
+            Act::SendClose(command) => {
+                out.push(command);
+                state.close();
+            }
+            Act::All(acts) => {
+                for act in acts {
+                    self.act(act, suite, db, out);
+                }
+            }
+            Act::ToggleSplit => {
+                state.split = !state.split;
+                state.popups.clear();
+                state.focus = None;
+            }
+            Act::Show(page) => state.show(page),
+            Act::Open(popup) => {
+                let messages = popup == Popup::Messages;
+                state.open(popup);
+                if messages {
+                    out.push(Command::Alert(crate::command::AlertCommand::SeeMessages));
+                }
+            }
+            Act::Instead(popup) => {
+                state.popups.pop();
+                state.open(popup);
+            }
+            Act::Enter(entry) => state.open(Popup::Pad(Pad::new(entry, suite))),
+            Act::Close => state.close(),
+            Act::CloseAll => {
+                state.popups.clear();
+                state.fresh_popup();
+            }
+            Act::Key(key) => self.key_cap(key, suite, db, out),
+            Act::Map(map) => state.map.act(map),
+            Act::Tab(tabs, index) => {
+                state.tabs.insert(tabs, index);
+                state.focus = None;
+                state.scrolls.clear();
+            }
+            Act::Take(what, point) => self.take(what, *point, out),
+            Act::Field(field) => self.put_field(field, suite, out),
+            Act::ZoomInset(inset, steps) => {
+                let last = super::state::RANGES_NM.len() as i32 - 1;
+                if let Some(range) = state.inset_range.get_mut(inset) {
+                    *range = (*range as i32 - steps).clamp(0, last) as usize;
+                }
+            }
+            Act::Hush => state.hushed = true,
+            Act::Continue => {
+                state.starting = false;
+                state.split = suite.settings.display.starts_split;
+            }
+        }
+    }
+
+    fn key_cap(&mut self, key: KeyCap, suite: &Suite, db: &dyn NavDb, out: &mut Vec<Command>) {
+        let Some(Popup::Pad(pad)) = self.state.popups.last_mut() else {
+            return;
+        };
+        if key != KeyCap::Enter {
+            pad.press(key);
+            return;
+        }
+        match pad.enter(suite, db) {
+            Ok(act) => self.act(act, suite, db, out),
+            Err(why) => self.state.refused = Some(why),
+        }
+    }
+
+    /// Uses a waypoint for what it was looked up for.
+    fn take(&mut self, what: PointFor, point: NavPoint, out: &mut Vec<Command>) {
+        let state = &mut self.state;
+        match what {
+            PointFor::Direct => {
+                state.direct = Some(point);
+                state.popups.clear();
+                state.open(Popup::Direct);
+            }
+            PointFor::Insert(index) => {
+                state.popups.clear();
+                state.fresh_popup();
+                out.push(Command::Plan(PlanCommand::Insert(index, Box::new(point))));
+            }
+            PointFor::Look => {
+                state.looked_up = Some(point);
+                state.map.act(MapAct::Recentre);
+                state.show(Page::Waypoint);
+            }
+        }
+    }
+
+    /// Puts a field where the open list of fields was opened for.
+    fn put_field(
+        &mut self,
+        field: crate::suite::settings::DataField,
+        suite: &Suite,
+        out: &mut Vec<Command>,
+    ) {
+        match self.state.popups.last() {
+            Some(Popup::BarField(index)) => {
+                let mut bar = suite.settings.data_bar.clone();
+                if let Some(place) = bar.fields.get_mut(*index) {
+                    *place = field;
+                }
+                out.push(Command::Set(Setting::DataBar(bar)));
+            }
+            Some(Popup::InfoField(index)) => {
+                let mut fields = suite.settings.info_fields.clone();
+                if let Some(place) = fields.0.get_mut(*index) {
+                    *place = field;
+                }
+                out.push(Command::Set(Setting::Info(fields)));
+            }
+            _ => return,
+        }
+        self.state.close();
+    }
+}

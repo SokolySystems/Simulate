@@ -1,0 +1,85 @@
+//! What a keypad shows before anything is typed.
+
+use crate::Suite;
+use crate::command::TunerId;
+use crate::suite::nav::NavSource;
+use crate::suite::radios::written;
+
+use super::super::act::{Entry, NumberFor, TextFor};
+use super::super::pfd::HPA_PER_INHG;
+use super::super::style::compass;
+
+/// The present value of what `entry` sets, as it would be typed.
+pub(super) fn present(entry: &Entry, suite: &Suite) -> String {
+    let selections = &suite.selections;
+    match entry {
+        Entry::Heading => compass(selections.heading_deg),
+        Entry::Altitude => format!("{:.0}", selections.altitude_ft),
+        Entry::Minimums => selections
+            .minimums_ft
+            .map_or_else(String::new, |ft| format!("{ft:.0}")),
+        Entry::Baro if suite.settings.units.hectopascals => {
+            format!("{:.0}", selections.baro_inhg * HPA_PER_INHG)
+        }
+        Entry::Baro => format!("{:.0}", selections.baro_inhg * 100.0),
+        Entry::Course => match suite.nav.source {
+            NavSource::Gps => compass(suite.fms.obs_deg.unwrap_or(suite.nav.cdi.course_deg)),
+            NavSource::Vloc(_) => compass(suite.nav.cdi.course_deg),
+        },
+        Entry::Code => format!("{:04o}", suite.radios.transponder.code),
+        Entry::Frequency(id) => frequency(suite, *id),
+        Entry::Number(number) => present_number(*number, suite),
+        Entry::Point(_) => String::new(),
+        Entry::Text(text) => match text {
+            TextFor::FlightId => suite.radios.transponder.flight_id.clone(),
+            TextFor::PlanName(index) => suite
+                .fms
+                .stored
+                .get(*index)
+                .and_then(|plan| plan.name.clone())
+                .unwrap_or_default(),
+            TextFor::UserName(name) => name.to_string(),
+            _ => String::new(),
+        },
+    }
+}
+
+fn frequency(suite: &Suite, id: TunerId) -> String {
+    let (set, index) = match id {
+        TunerId::Com(index) => (&suite.radios.com, index),
+        TunerId::Nav(index) => (&suite.radios.nav, index),
+    };
+    set.get(usize::from(index))
+        .map_or_else(String::new, |tuner| {
+            written(tuner.standby_khz, tuner.band).replace('.', "")
+        })
+}
+
+fn present_number(number: NumberFor, suite: &Suite) -> String {
+    let engine = &suite.engine;
+    let tenth = |value: f64| format!("{value:.1}");
+    let whole = |value: f64| format!("{value:.0}");
+    let profile = suite.vnav.profile.as_ref();
+    match number {
+        NumberFor::FuelRemaining => tenth(engine.fuel_remaining_gal),
+        NumberFor::FuelUsed | NumberFor::ActualFuel => tenth(engine.fuel_used_gal),
+        NumberFor::Station(index) => {
+            whole(suite.load.stations_lb.get(index).copied().unwrap_or(0.0))
+        }
+        NumberFor::Burn => tenth(suite.load.burn_gal),
+        NumberFor::VnavAltitude => profile.map_or_else(String::new, |p| whole(p.altitude_ft)),
+        NumberFor::VnavRate => profile.map_or_else(|| "500".to_owned(), |p| whole(p.rate_fpm)),
+        NumberFor::VnavBefore => profile.map_or_else(|| "5".to_owned(), |p| tenth(p.before_nm)),
+        NumberFor::ArrivalAlarm => tenth(suite.settings.alarms.arrival_nm.unwrap_or(1.0)),
+        NumberFor::TankInterval => suite
+            .settings
+            .alarms
+            .fuel_tank_min
+            .unwrap_or(30)
+            .to_string(),
+        NumberFor::LimitAt(_)
+        | NumberFor::WaypointDistance
+        | NumberFor::TransitionDistance
+        | NumberFor::DirectCourse => String::new(),
+    }
+}

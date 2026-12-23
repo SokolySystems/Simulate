@@ -119,15 +119,33 @@ pub struct MapView {
     pub content: MapContent,
 }
 
-/// What a display unit shows in one frame. Maps are drawn first, then scenes in order.
+/// Maps, and scenes over all of them in order.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Sheet {
+    /// The maps.
+    pub maps: Vec<MapView>,
+    /// The scenes.
+    pub scenes: Vec<SceneSlot>,
+}
+
+/// How many sheets a frame has: one for a screenful of instruments, and one for the
+/// windows over it, whose maps cover what lies beneath them.
+pub const SHEETS: usize = 2;
+
+/// What a display unit shows in one frame. Each sheet lies over the one before it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct UnitFrame {
     /// Width and height of the screen, pixels.
     pub size: [u32; 2],
     /// Backlight, 0 off to 1 full.
     pub brightness: f32,
-    /// The maps.
-    pub maps: Vec<MapView>,
-    /// The scenes.
-    pub scenes: Vec<SceneSlot>,
+    /// The sheets, the lowest first.
+    pub sheets: [Sheet; SHEETS],
+}
+
+impl UnitFrame {
+    /// Every map of the frame.
+    pub fn maps(&self) -> impl Iterator<Item = &MapView> {
+        self.sheets.iter().flat_map(|sheet| &sheet.maps)
+    }
 }

@@ -8,10 +8,13 @@
 
 pub mod aircraft;
 pub mod command;
+pub mod demo;
 pub mod earth;
 pub mod navdata;
 pub mod sensed;
 pub mod suite;
+pub mod unit;
 
 pub use command::Command;
 pub use suite::Suite;
+pub use unit::DisplayUnit;

@@ -67,6 +67,7 @@ impl CanvasBuffers {
                 saved: Vec::new(),
             }),
             active: LayerId::Annunciation as usize,
+            frames: Vec::new(),
             faces: &self.faces,
             refused: None,
         };
@@ -104,16 +105,51 @@ struct Paint {
     face: Option<FaceId>,
 }
 
+/// A change of the coordinates or of what can be drawn on, until it is left again.
+#[derive(Debug, Clone, Copy)]
+enum Frame {
+    Clip(Rect),
+    Place(Point, f32),
+}
+
 struct Layer<'b> {
     writer: Result<SceneWriter<'b>, SceneError>,
     paint: Paint,
+    /// The paint each entered frame began with, outermost first.
     saved: Vec<Paint>,
+}
+
+impl Layer<'_> {
+    fn enter(&mut self, frame: Frame) -> Result<(), SceneError> {
+        self.saved.push(self.paint);
+        let writer = self.writer.as_mut().map_err(|refused| *refused)?;
+        writer.save()?;
+        match frame {
+            Frame::Clip(window) => writer.clip_rect(window.x, window.y, window.w, window.h),
+            Frame::Place(at, 0.0) => writer.translate(at.x, at.y),
+            Frame::Place(at, clockwise_rad) => {
+                writer.translate(at.x, at.y)?;
+                writer.rotate(clockwise_rad)
+            }
+        }
+    }
+
+    fn leave(&mut self) -> Result<(), SceneError> {
+        self.paint = self.saved.pop().unwrap_or_default();
+        self.writer
+            .as_mut()
+            .map_err(|refused| *refused)
+            .and_then(SceneWriter::restore)
+    }
 }
 
 /// One scene being drawn.
 pub struct Canvas<'b> {
     layers: [Layer<'b>; LAYERS],
     active: usize,
+    /// The frames being drawn in, outermost first. A layer enters them when something is
+    /// first drawn on it there.
+    frames: Vec<Frame>,
     faces: &'b Faces,
     refused: Option<GlassError>,
 }
@@ -151,8 +187,19 @@ impl<'b> Canvas<'b> {
         }
     }
 
+    /// Brings the active layer into the frames being drawn in.
+    fn enter_frames(&mut self) {
+        let Some(layer) = self.layers.get_mut(self.active) else {
+            return;
+        };
+        let missing = self.frames.iter().skip(layer.saved.len());
+        let outcome = missing.copied().try_for_each(|frame| layer.enter(frame));
+        self.note(outcome.map_err(GlassError::from));
+    }
+
     /// Runs `write` on the active layer.
     fn write(&mut self, write: impl FnOnce(&mut SceneWriter<'b>) -> Result<(), SceneError>) {
+        self.enter_frames();
         let outcome = match self.layers.get_mut(self.active) {
             Some(Layer {
                 writer: Ok(writer), ..
@@ -166,7 +213,9 @@ impl<'b> Canvas<'b> {
         self.note(outcome.map_err(GlassError::from));
     }
 
+    /// The active layer's paint, in the frame being drawn in.
     fn paint(&mut self) -> Option<&mut Paint> {
+        self.enter_frames();
         self.layers
             .get_mut(self.active)
             .map(|layer| &mut layer.paint)
@@ -199,42 +248,32 @@ impl<'b> Canvas<'b> {
         }
     }
 
-    fn save(&mut self) {
-        if let Some(layer) = self.layers.get_mut(self.active) {
-            layer.saved.push(layer.paint);
+    fn within(&mut self, frame: Frame, inside: impl FnOnce(&mut Self)) {
+        let layer = self.active;
+        self.frames.push(frame);
+        inside(self);
+        self.frames.pop();
+        self.active = layer;
+        let depth = self.frames.len();
+        for index in 0..LAYERS {
+            let Some(layer) = self.layers.get_mut(index) else {
+                continue;
+            };
+            if layer.saved.len() > depth {
+                let outcome = layer.leave();
+                self.note(outcome.map_err(GlassError::from));
+            }
         }
-        self.write(SceneWriter::save);
     }
 
-    fn restore(&mut self) {
-        if let Some(layer) = self.layers.get_mut(self.active) {
-            layer.paint = layer.saved.pop().unwrap_or_default();
-        }
-        self.write(SceneWriter::restore);
-    }
-
-    /// Draws `inside` clipped to `window`. `inside` must stay in the layer it starts in.
+    /// Draws `inside` clipped to `window`, on whatever layers it draws.
     pub fn clipped(&mut self, window: Rect, inside: impl FnOnce(&mut Self)) {
-        let layer = self.active;
-        self.save();
-        self.write(|w| w.clip_rect(window.x, window.y, window.w, window.h));
-        inside(self);
-        self.active = layer;
-        self.restore();
+        self.within(Frame::Clip(window), inside);
     }
 
-    /// Draws `inside` with its origin at `at` and turned `clockwise_rad`. `inside` must
-    /// stay in the layer it starts in.
+    /// Draws `inside` with its origin at `at` and turned `clockwise_rad`.
     pub fn placed(&mut self, at: Point, clockwise_rad: f32, inside: impl FnOnce(&mut Self)) {
-        let layer = self.active;
-        self.save();
-        self.write(|w| w.translate(at.x, at.y));
-        if clockwise_rad != 0.0 {
-            self.write(|w| w.rotate(clockwise_rad));
-        }
-        inside(self);
-        self.active = layer;
-        self.restore();
+        self.within(Frame::Place(at, clockwise_rad), inside);
     }
 }
 

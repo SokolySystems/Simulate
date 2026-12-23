@@ -1,7 +1,7 @@
 use super::{LegKind, PlanCommand, PointOrigin};
 use crate::command::Command;
+use crate::demo::{Flier, point};
 use crate::navdata::{FixRole, PointKind, ProcedureKind};
-use crate::suite::flier::{Flier, point};
 
 fn insert(flier: &mut Flier, ident: &str, course: f64, nm: f64) {
     let point = point(ident, PointKind::Fix, course, nm);

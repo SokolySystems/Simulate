@@ -1,6 +1,6 @@
 //! One display unit's texture and the passes that fill it.
 
-use sim_glass::{Faces, Rect, UnitFrame};
+use sim_glass::{Faces, Rect, SHEETS, UnitFrame};
 use sim_indicate::{PlacedScene, tessellate_placed_scenes_into};
 use sim_render::{
     CompositorPass, CompositorTarget, OverlayQuad, VECTOR_COLOUR_FORMAT, VectorScenePass,
@@ -19,11 +19,25 @@ pub struct MapPicture<'a> {
     pub view: &'a wgpu::TextureView,
 }
 
+/// The scenes of one sheet, drawn together.
+struct Symbols {
+    pass: VectorScenePass,
+    target: VectorTarget,
+}
+
+impl Symbols {
+    async fn new(device: &wgpu::Device, [width, height]: [u32; 2]) -> Result<Self, GlassViewError> {
+        Ok(Self {
+            pass: VectorScenePass::new(device).await?,
+            target: VectorTarget::new(device, "glass unit symbols", width, height)?,
+        })
+    }
+}
+
 /// One display unit's texture and the passes that fill it.
 pub struct UnitView {
     faces: Faces,
-    vectors: VectorScenePass,
-    symbols: VectorTarget,
+    symbols: [Symbols; SHEETS],
     compositor: CompositorPass,
     vertices: Vec<VectorVertex>,
     screen: wgpu::Texture,
@@ -74,8 +88,10 @@ impl UnitView {
         let screen = screen_texture(device, size);
         Ok(Self {
             faces,
-            vectors: VectorScenePass::new(device).await?,
-            symbols: VectorTarget::new(device, "glass unit symbols", width, height)?,
+            symbols: [
+                Symbols::new(device, size).await?,
+                Symbols::new(device, size).await?,
+            ],
             compositor: CompositorPass::new(device, VECTOR_COLOUR_FORMAT).await?,
             vertices: Vec::new(),
             screen_view: screen.create_view(&wgpu::TextureViewDescriptor::default()),
@@ -110,7 +126,9 @@ impl UnitView {
         if width == 0 || height == 0 {
             return Err(GlassViewError::EmptyFrame { width, height });
         }
-        self.symbols.ensure_size(device, width, height)?;
+        for symbols in &mut self.symbols {
+            symbols.target.ensure_size(device, width, height)?;
+        }
         self.screen = screen_texture(device, size);
         self.screen_view = self
             .screen
@@ -133,36 +151,45 @@ impl UnitView {
         if width == 0 || height == 0 {
             return Err(GlassViewError::EmptyFrame { width, height });
         }
-        let scenes = frame.scenes.iter().map(|slot| PlacedScene {
-            scene: &slot.scene,
-            rect: [slot.rect.x, slot.rect.y, slot.rect.w, slot.rect.h],
-        });
-        tessellate_placed_scenes_into(
-            scenes,
-            [width as f32, height as f32],
-            self.size(),
-            &self.faces.table(),
-            &mut self.vertices,
-        )
-        .map_err(GlassViewError::Scene)?;
-        self.vectors
-            .encode(device, queue, encoder, &mut self.symbols, &self.vertices)?;
+        for (sheet, symbols) in frame.sheets.iter().zip(&mut self.symbols) {
+            if sheet.scenes.is_empty() {
+                continue;
+            }
+            let scenes = sheet.scenes.iter().map(|slot| PlacedScene {
+                scene: &slot.scene,
+                rect: [slot.rect.x, slot.rect.y, slot.rect.w, slot.rect.h],
+            });
+            tessellate_placed_scenes_into(
+                scenes,
+                [width as f32, height as f32],
+                [self.screen.width(), self.screen.height()],
+                &self.faces.table(),
+                &mut self.vertices,
+            )
+            .map_err(GlassViewError::Scene)?;
+            let Symbols { pass, target } = symbols;
+            pass.encode(device, queue, encoder, target, &self.vertices)?;
+        }
         let brightness = frame.brightness.clamp(0.0, 1.0);
-        let mut quads: Vec<OverlayQuad<'_>> = frame
-            .maps
-            .iter()
-            .filter_map(|asked| {
-                let drawn = maps.iter().find(|drawn| drawn.id == asked.id)?;
-                let mut quad =
-                    OverlayQuad::inset_map(fraction(asked.rect, frame.size), drawn.view, false);
+        let mut quads: Vec<OverlayQuad<'_>> = Vec::new();
+        for (sheet, symbols) in frame.sheets.iter().zip(&self.symbols) {
+            for asked in &sheet.maps {
+                let Some(drawn) = maps.iter().find(|drawn| drawn.id == asked.id) else {
+                    continue;
+                };
+                let place = fraction(asked.rect, frame.size);
+                let mut quad = OverlayQuad::inset_map(place, drawn.view, false);
                 quad.opacity = brightness;
                 quad.opaque = false;
-                Some(quad)
-            })
-            .collect();
-        let mut symbols = OverlayQuad::vector_overlay(ViewportRect::FULL, self.symbols.view());
-        symbols.opacity = brightness;
-        quads.push(symbols);
+                quads.push(quad);
+            }
+            if !sheet.scenes.is_empty() {
+                let view = symbols.target.view();
+                let mut quad = OverlayQuad::vector_overlay(ViewportRect::FULL, view);
+                quad.opacity = brightness;
+                quads.push(quad);
+            }
+        }
         self.compositor.encode(
             device,
             queue,

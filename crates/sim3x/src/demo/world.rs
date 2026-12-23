@@ -1,0 +1,190 @@
+//! What the demonstration's database knows.
+
+mod country;
+
+pub(super) use country::round;
+
+use super::{FIELD, FIELD_FT, VARIATION_DEG, VOR_KHZ};
+use crate::earth::LatLon;
+use crate::navdata::{
+    Airport, Airspace, AirwayLeg, ApproachGuidance, Edition, FixRole, NavDb, NavPoint, Obstacle,
+    PointKind, ProcedureFix, ProcedureHead, ProcedureKind,
+};
+
+/// A point of the world, by its true bearing and distance from the airport.
+#[must_use]
+pub fn point(ident: &str, kind: PointKind, course_deg: f64, nm: f64) -> NavPoint {
+    NavPoint {
+        ident: ident.to_owned(),
+        name: format!("{ident} POINT"),
+        region: "XX".to_owned(),
+        kind,
+        at: FIELD.moved(course_deg, nm),
+        elevation_ft: (kind == PointKind::Airport).then_some(FIELD_FT),
+        khz: (kind == PointKind::Vor).then_some(VOR_KHZ),
+        longest_runway_ft: (kind == PointKind::Airport).then_some(6_000.0),
+        towered: false,
+    }
+}
+
+/// One airport with a runway toward the east, its approaches, a station and an airway.
+#[derive(Debug, Default)]
+pub struct World {
+    /// Height of the ground from ten miles east on, feet.
+    pub ridge_ft: f64,
+    /// Obstacles.
+    pub obstacles: Vec<Obstacle>,
+    /// Airspaces.
+    pub airspaces: Vec<Airspace>,
+    /// Points besides the airport and what its procedures need.
+    pub more: Vec<NavPoint>,
+    /// Legs of airways.
+    pub airways: Vec<AirwayLeg>,
+    /// The ground rolls, and rises to hills in the west.
+    pub hilly: bool,
+}
+
+impl World {
+    fn points(&self) -> Vec<NavPoint> {
+        let mut points = vec![
+            point("KTST", PointKind::Airport, 0.0, 0.0),
+            point("KFAR", PointKind::Airport, 0.0, 60.0),
+            point("TSV", PointKind::Vor, 180.0, 10.0),
+            point("ALPHA", PointKind::Fix, 270.0, 30.0),
+            point("BRAVO", PointKind::Fix, 270.0, 20.0),
+            point("CHARL", PointKind::Fix, 315.0, 25.0),
+        ];
+        points.extend(self.more.iter().cloned());
+        points
+    }
+
+    /// A country with towns, other airports, airways, airspaces and hills.
+    #[must_use]
+    pub fn country() -> Self {
+        Self {
+            obstacles: country::obstacles(),
+            airspaces: country::airspaces(),
+            more: country::points(),
+            airways: country::airways(),
+            hilly: true,
+            ..Self::default()
+        }
+    }
+}
+
+impl NavDb for World {
+    fn editions(&self) -> Vec<Edition> {
+        vec![Edition {
+            coverage: "Demonstration country".to_owned(),
+            cycle: "0000".to_owned(),
+            effective: "01-JAN".to_owned(),
+            expires: "31-DEC".to_owned(),
+        }]
+    }
+    fn airport(&self, ident: &str) -> Option<Airport> {
+        let point = self
+            .points()
+            .into_iter()
+            .find(|p| p.ident == ident && p.kind == PointKind::Airport)?;
+        Some(country::airport(point))
+    }
+    fn named(&self, ident: &str, _near: LatLon) -> Vec<NavPoint> {
+        let named = |p: &NavPoint| p.ident == ident;
+        self.points().into_iter().filter(named).collect()
+    }
+    fn starting_with(&self, prefix: &str, _near: LatLon, limit: usize) -> Vec<NavPoint> {
+        let starts = |p: &NavPoint| p.ident.starts_with(prefix);
+        self.points()
+            .into_iter()
+            .filter(starts)
+            .take(limit)
+            .collect()
+    }
+    fn searching(&self, text: &str, _city: bool, _near: LatLon, limit: usize) -> Vec<NavPoint> {
+        let named = |p: &NavPoint| p.name.contains(text);
+        let points = self.points().into_iter().filter(named);
+        points.take(limit).collect()
+    }
+    fn nearest(&self, kind: PointKind, near: LatLon, limit: usize) -> Vec<NavPoint> {
+        let mut found: Vec<_> = self
+            .points()
+            .into_iter()
+            .filter(|p| p.kind == kind)
+            .collect();
+        found.sort_by(|a, b| a.at.distance_nm(near).total_cmp(&b.at.distance_nm(near)));
+        found.truncate(limit);
+        found
+    }
+    fn within(&self, corners: [LatLon; 2], kinds: &[PointKind], limit: usize) -> Vec<NavPoint> {
+        let [low, high] = corners;
+        let inside = |p: &NavPoint| {
+            (low.lat_deg..=high.lat_deg).contains(&p.at.lat_deg)
+                && (low.lon_deg..=high.lon_deg).contains(&p.at.lon_deg)
+                && kinds.contains(&p.kind)
+        };
+        let points = self.points().into_iter().filter(inside);
+        points.take(limit).collect()
+    }
+    fn procedures(&self, _ident: &str) -> Vec<ProcedureHead> {
+        let head = |key: &str, title: &str, guidance| ProcedureHead {
+            key: key.to_owned(),
+            title: title.to_owned(),
+            kind: ProcedureKind::Approach,
+            runway: Some("09".to_owned()),
+            guidance,
+            transitions: vec!["ALPHA".to_owned()],
+        };
+        vec![
+            head("I09", "ILS 09", ApproachGuidance::Ils),
+            head("R09", "RNAV 09", ApproachGuidance::Lpv),
+        ]
+    }
+    fn procedure(&self, _: &str, _: &str, transition: Option<&str>) -> Vec<ProcedureFix> {
+        let fix = |ident: &str, course, nm, role| ProcedureFix {
+            point: point(ident, PointKind::Fix, course, nm),
+            limit: None,
+            role,
+        };
+        let mut fixes = vec![
+            fix("INTER", 270.0, 12.0, FixRole::Enroute),
+            fix("FINAL", 270.0, 6.5, FixRole::Final),
+            fix("RW09", 270.0, 0.5, FixRole::MissedApproachPoint),
+            fix("MISSD", 90.0, 8.0, FixRole::Missed),
+        ];
+        if transition.is_some() {
+            fixes.insert(0, fix("ALPHA", 270.0, 30.0, FixRole::Initial));
+        }
+        fixes
+    }
+    fn airway_through(&self, route: &str, _through: &str) -> Vec<NavPoint> {
+        self.airway(route, "CHARL", "TSV")
+    }
+    fn airway_legs(&self, _near: LatLon, _radius_nm: f64, _limit: usize) -> Vec<AirwayLeg> {
+        self.airways.clone()
+    }
+    fn airway(&self, route: &str, from: &str, to: &str) -> Vec<NavPoint> {
+        if route != "V1" || from != "CHARL" || to != "TSV" {
+            return Vec::new();
+        }
+        ["CHARL", "BRAVO", "TSV"]
+            .iter()
+            .flat_map(|ident| self.named(ident, FIELD))
+            .collect()
+    }
+    fn airspaces(&self, _near: LatLon, _radius_nm: f64) -> Vec<Airspace> {
+        self.airspaces.clone()
+    }
+    fn obstacles(&self, _near: LatLon, _radius_nm: f64) -> Vec<Obstacle> {
+        self.obstacles.clone()
+    }
+    fn terrain_ft(&self, at: LatLon) -> Option<f64> {
+        if self.hilly {
+            return Some(country::ground_ft(at));
+        }
+        let east = at.lon_deg > FIELD.moved(90.0, 10.0).lon_deg;
+        Some(if east { self.ridge_ft } else { FIELD_FT })
+    }
+    fn variation_deg(&self, _at: LatLon) -> f64 {
+        VARIATION_DEG
+    }
+}

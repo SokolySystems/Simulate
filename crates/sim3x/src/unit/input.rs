@@ -1,0 +1,355 @@
+//! Fingers, knobs and keys.
+
+use std::time::Duration;
+
+use sim_glass::{Gesture, Knob, KnobRing, Point, UnitInput, pt};
+
+use crate::command::{Command, Select};
+use crate::earth::LatLon;
+use crate::navdata::NavDb;
+use crate::suite::afcs::{AfcsKey, Vertical};
+use crate::suite::settings::KnobAction;
+use crate::{Suite, command::AlertCommand};
+
+use super::act::{Act, Dragging, MapAct, Nearest, Page, Popup};
+use super::state::instruments_left;
+use super::{DisplayUnit, Key};
+
+/// Seconds the knobs keep their other job after they were last used for it.
+const OTHER_KNOB_S: f64 = 10.0;
+/// Spread of two fingers that changes the range by a step.
+const PINCH_STEP: f32 = 1.35;
+
+/// What a knob works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum KnobJob {
+    /// Heading and altitude.
+    Main,
+    /// What the pilot chose for the other set.
+    Other(KnobAction),
+    /// The page, or the window over it.
+    Page,
+}
+
+impl DisplayUnit {
+    /// Takes one input at `now`, on the clock [`Self::draw`] is given, and returns what
+    /// it asks of the avionics.
+    pub fn handle(
+        &mut self,
+        input: &UnitInput<Key>,
+        suite: &Suite,
+        db: &dyn NavDb,
+        now: Duration,
+    ) -> Vec<Command> {
+        let mut out = Vec::new();
+        let now_s = now.as_secs_f64();
+        match *input {
+            UnitInput::Touch { finger, phase, at } => {
+                if let Some(gesture) = self.touch.touch(finger, phase, at, now) {
+                    self.gesture(gesture, suite, db, &mut out);
+                }
+            }
+            UnitInput::Turn {
+                knob,
+                ring,
+                detents,
+            } => self.turn(Ring { knob, ring }, detents, suite, now_s, &mut out),
+            UnitInput::Press(knob) => self.press(knob, suite, db, now_s, &mut out),
+            UnitInput::Key(key) => self.key(key, suite, &mut out),
+            UnitInput::HoldKey(Key::Back) if suite.settings.display.back_splits => {
+                self.state.split = !self.state.split;
+                self.state.focus = None;
+            }
+            UnitInput::HoldKey(Key::Menu) => self.screenshot = true,
+            UnitInput::HoldKey(key) => self.key(key, suite, &mut out),
+        }
+        out
+    }
+
+    fn gesture(&mut self, gesture: Gesture, suite: &Suite, db: &dyn NavDb, out: &mut Vec<Command>) {
+        match gesture {
+            Gesture::Down(at) => {
+                self.dragging = self.movable(at);
+                self.spread = 1.0;
+                self.state.focus = None;
+            }
+            Gesture::Tap(at) => {
+                let under = self.hits.iter().rev().find(|hit| hit.rect.contains(at));
+                match under.map(|hit| hit.action.clone()) {
+                    Some(Act::Map(MapAct::Look)) => self.look_at(at),
+                    Some(act) => self.act(act, suite, db, out),
+                    None => {}
+                }
+            }
+            Gesture::Drag { by, .. } => self.drag(by),
+            Gesture::Pinch { about, scale } => self.pinch(about, scale),
+            Gesture::DragEnd { .. } | Gesture::Release | Gesture::Hold(_) => {
+                self.dragging = Dragging::Nothing;
+            }
+        }
+    }
+
+    /// What a finger that comes down at `at` can move: the topmost list or map, unless a
+    /// window lies over it.
+    fn movable(&self, at: Point) -> Dragging {
+        for hit in self.hits.iter().rev().filter(|hit| hit.rect.contains(at)) {
+            match hit.action {
+                Act::Scroll(list, limit) => return Dragging::List(list, limit),
+                Act::Map(MapAct::Look) => return Dragging::Map,
+                Act::Nothing => return Dragging::Nothing,
+                _ => {}
+            }
+        }
+        Dragging::Nothing
+    }
+
+    fn drag(&mut self, by: Point) {
+        match self.dragging {
+            Dragging::List(list, limit) => self.state.scroll_by(list, -by.y, limit),
+            Dragging::Map => {
+                let Some(map) = self.projection else { return };
+                let middle = map.rect.centre();
+                let [lat, lon] = map.unproject(pt(middle.x - by.x, middle.y - by.y));
+                let centre = LatLon::new(lat, lon);
+                self.state.map.centre = Some(centre);
+                self.state.map.cursor = Some(centre);
+                self.projection = Some(sim_glass::MapProjection {
+                    lat_deg: lat,
+                    lon_deg: lon,
+                    ..map
+                });
+            }
+            Dragging::Nothing => {}
+        }
+    }
+
+    fn pinch(&mut self, about: Point, scale: f32) {
+        if self.movable(about) != Dragging::Map {
+            return;
+        }
+        self.spread *= scale;
+        if self.spread > PINCH_STEP {
+            self.state.map.zoom(1);
+            self.spread = 1.0;
+        } else if self.spread < 1.0 / PINCH_STEP {
+            self.state.map.zoom(-1);
+            self.spread = 1.0;
+        }
+    }
+
+    fn look_at(&mut self, at: Point) {
+        let Some(map) = self.projection else { return };
+        let [lat, lon] = map.unproject(at);
+        // The map stands still while something on it is looked at.
+        self.state.map.centre = Some(LatLon::new(map.lat_deg, map.lon_deg));
+        self.state.map.cursor = Some(LatLon::new(lat, lon));
+        self.state.map.feature = 0;
+    }
+
+    /// What `knob` works now.
+    pub(super) fn job(&self, knob: Knob, suite: &Suite, now_s: f64) -> KnobJob {
+        let other = KnobJob::Other(suite.settings.pfd.other_knob);
+        let left = instruments_left(suite);
+        let main_side = (knob == Knob::Left) == left;
+        let windowed = !self.state.popups.is_empty() || self.state.split;
+        if !main_side {
+            return if windowed { KnobJob::Page } else { other };
+        }
+        if self.state.other_until_s.is_some_and(|until| now_s < until) {
+            other
+        } else {
+            KnobJob::Main
+        }
+    }
+
+    fn turn(
+        &mut self,
+        ring: Ring,
+        detents: i32,
+        suite: &Suite,
+        now_s: f64,
+        out: &mut Vec<Command>,
+    ) {
+        let job = self.job(ring.knob, suite, now_s);
+        if matches!(job, KnobJob::Other(_)) && self.state.other_until_s.is_some() {
+            self.state.other_until_s = Some(now_s + OTHER_KNOB_S);
+        }
+        let select = |select| Command::Select(select);
+        let inner = ring.ring == KnobRing::Inner;
+        match (job, inner) {
+            (KnobJob::Page, _) => self.turn_page_knob(inner, detents, suite),
+            (KnobJob::Main | KnobJob::Other(KnobAction::HeadingAltitude), true) => {
+                out.push(select(Select::TurnHeading(detents)));
+            }
+            (KnobJob::Main | KnobJob::Other(KnobAction::HeadingAltitude), false) => {
+                out.push(select(Select::TurnAltitude(detents)));
+            }
+            (KnobJob::Other(_), false) => out.push(select(Select::TurnBaro(detents))),
+            (KnobJob::Other(KnobAction::CourseBaro), true) => {
+                out.push(select(Select::TurnCourse(detents)));
+            }
+            (KnobJob::Other(KnobAction::DirectorBaro), true) => {
+                // The wheel's sense is nose down for a faster airspeed.
+                let faster = suite.afcs.vertical == Vertical::Airspeed;
+                let clicks = if faster { -detents } else { detents };
+                out.push(Command::Afcs(AfcsKey::Wheel(clicks)));
+            }
+        }
+    }
+
+    fn turn_page_knob(&mut self, inner: bool, detents: i32, suite: &Suite) {
+        if let Some(Popup::Pad(pad)) = self.state.popups.last_mut() {
+            if inner {
+                pad.turn(detents);
+            } else {
+                pad.step(detents);
+            }
+            return;
+        }
+        let windowed = !self.state.popups.is_empty();
+        if windowed || (inner && !self.maps()) {
+            self.move_focus(detents);
+        } else if inner {
+            let reversed = suite.settings.display.zoom_reversed;
+            self.state
+                .map
+                .zoom(if reversed { detents } else { -detents });
+        } else {
+            self.state.turn_page(detents, suite);
+        }
+    }
+
+    /// Whether the page's inner ring changes a map's range.
+    pub(super) fn maps(&self) -> bool {
+        matches!(
+            self.state.page,
+            Page::Map | Page::Charts | Page::Terrain | Page::Traffic | Page::Weather
+        )
+    }
+
+    /// Moves the knob's cursor over what can be pressed on top.
+    fn move_focus(&mut self, by: i32) {
+        let count = self.focusable().count();
+        if count == 0 {
+            return;
+        }
+        let last = count as i32 - 1;
+        let next = match self.state.focus {
+            Some(at) => at as i32 + by,
+            None if by > 0 => 0,
+            None => last,
+        };
+        if (0..=last).contains(&next) {
+            self.state.focus = Some(next as usize);
+            return;
+        }
+        // Past the last row in sight the list moves instead.
+        self.state.focus = Some(next.clamp(0, last) as usize);
+        let list = self.hits.iter().rev().find_map(|hit| match hit.action {
+            Act::Scroll(list, limit) => Some((list, limit)),
+            _ => None,
+        });
+        if let Some((list, limit)) = list {
+            self.state.scroll_by(list, by.signum() as f32 * 48.0, limit);
+        }
+    }
+
+    /// The regions the knob's cursor moves over, topmost window only.
+    pub(super) fn focusable(&self) -> impl Iterator<Item = &sim_glass::HitRegion<Act>> {
+        self.hits.iter().skip(self.top_from).filter(|hit| {
+            !matches!(
+                hit.action,
+                Act::Nothing | Act::Scroll(..) | Act::Map(MapAct::Look)
+            )
+        })
+    }
+
+    fn press(
+        &mut self,
+        knob: Knob,
+        suite: &Suite,
+        db: &dyn NavDb,
+        now_s: f64,
+        out: &mut Vec<Command>,
+    ) {
+        if self.job(knob, suite, now_s) == KnobJob::Page {
+            if matches!(self.state.popups.last(), Some(Popup::Pad(_))) {
+                self.act(Act::Key(super::act::KeyCap::Enter), suite, db, out);
+                return;
+            }
+            let at = self.state.focus;
+            let focused = at.and_then(|at| self.focusable().nth(at));
+            if let Some(act) = focused.map(|hit| hit.action.clone()) {
+                self.act(act, suite, db, out);
+            }
+            return;
+        }
+        if suite.settings.pfd.press_toggles_knob {
+            let other = self.state.other_until_s.is_some_and(|until| now_s < until);
+            self.state.other_until_s = (!other).then_some(now_s + OTHER_KNOB_S);
+            return;
+        }
+        let synced = match self.job(knob, suite, now_s) {
+            KnobJob::Other(KnobAction::CourseBaro) => Select::CentreCourse,
+            KnobJob::Other(KnobAction::DirectorBaro) | KnobJob::Page => return,
+            _ => Select::HeadingToCurrent,
+        };
+        out.push(Command::Select(synced));
+    }
+
+    fn key(&mut self, key: Key, suite: &Suite, out: &mut Vec<Command>) {
+        let state = &mut self.state;
+        state.starting = false;
+        match key {
+            Key::Nearest => {
+                let there = matches!(state.page, Page::Nearest(_)) && state.popups.is_empty();
+                let page = if there {
+                    state.main_page
+                } else {
+                    Page::Nearest(Nearest::Airport)
+                };
+                state.show(page);
+            }
+            Key::DirectTo => {
+                state.popups.clear();
+                state.open(Popup::Direct);
+            }
+            Key::Menu => match state.popups.last() {
+                Some(Popup::MainMenu) => state.close(),
+                Some(_) => {
+                    state.popups.clear();
+                    state.open(Popup::MainMenu);
+                }
+                None if state.split => state.open(Popup::PageMenu),
+                None => state.open(Popup::PfdOptions),
+            },
+            Key::Back => self.back(suite, out),
+        }
+    }
+
+    fn back(&mut self, suite: &Suite, out: &mut Vec<Command>) {
+        let state = &mut self.state;
+        if suite.alerts.crew.iter().any(|alert| !alert.acknowledged) {
+            out.push(Command::Alert(AlertCommand::Acknowledge));
+        }
+        if !state.popups.is_empty() {
+            state.close();
+        } else if state.split && (state.map.centre.is_some() || state.map.cursor.is_some()) {
+            state.map.act(MapAct::Recentre);
+        } else if state.split && matches!(state.page, Page::Nearest(_)) {
+            let page = state.main_page;
+            state.show(page);
+        } else if !suite.settings.display.back_splits {
+            state.split = !state.split;
+        } else if state.split && state.page != Page::Map {
+            state.show(Page::Map);
+        }
+    }
+}
+
+/// A ring of a knob.
+#[derive(Debug, Clone, Copy)]
+struct Ring {
+    knob: Knob,
+    ring: KnobRing,
+}

@@ -6,7 +6,11 @@ use super::Canvas;
 use crate::{Point, Rect, Theme, polar};
 
 /// Bands a shaded rectangle is painted in.
-const SHADING_BANDS: usize = 8;
+const SHADING_BANDS: u8 = 8;
+/// Height of a band of a larger shaded area, pixels.
+const BAND_PX: f32 = 7.0;
+/// The most bands an area is shaded in.
+const MOST_BANDS: u8 = 40;
 /// Points that round one corner.
 const CORNER_POINTS: usize = 4;
 
@@ -25,9 +29,10 @@ impl Canvas<'_> {
 
     /// Fills a rectangle shaded from `top` to `bottom`.
     pub fn shade(&mut self, r: Rect, top: Rgba8, bottom: Rgba8) {
-        let bands = SHADING_BANDS as f32;
-        for band in 0..SHADING_BANDS {
-            let t = band as f32;
+        let count = (r.h / BAND_PX).clamp(f32::from(SHADING_BANDS), f32::from(MOST_BANDS));
+        let bands = count.floor();
+        for band in 0..bands as u8 {
+            let t = f32::from(band);
             let slice = Rect::new(r.x, r.y + r.h * t / bands, r.w, r.h / bands);
             self.fill(slice, Theme::mix(top, bottom, t / (bands - 1.0)));
         }

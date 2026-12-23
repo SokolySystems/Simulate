@@ -23,6 +23,7 @@ members = [
     "apps/ironbird",
     "apps/link-replay",
     "apps/nav-trial",
+    "apps/sim3x-display",
     "apps/simulate-app",
     "apps/wargame-harness",
     "crates/ccsds-ndm",

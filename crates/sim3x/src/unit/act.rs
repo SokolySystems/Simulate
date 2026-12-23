@@ -1,0 +1,294 @@
+//! What pressing something on the screen does.
+
+use crate::Command;
+use crate::command::TunerId;
+use crate::earth::LatLon;
+use crate::navdata::{NavPoint, ProcedureKind};
+use crate::suite::settings::DataField;
+
+/// A page of the multi-function side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Page {
+    Map,
+    Charts,
+    Waypoint,
+    Plan,
+    Weather,
+    Terrain,
+    Traffic,
+    Info,
+    Engine,
+    Checklists,
+    Nearest(Nearest),
+}
+
+/// A page of what is nearest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Nearest {
+    Airport,
+    Weather,
+    Vor,
+    Ndb,
+    Fix,
+    VisualPoint,
+    User,
+    City,
+    Centre,
+    FlightService,
+    Airspace,
+}
+
+/// A page of the setup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Setup {
+    DataBar,
+    Display,
+    Sound,
+    Units,
+    Time,
+    Map,
+    Position,
+    Alarms,
+    Airspace,
+    Pfd,
+    Transponder,
+    Autopilot,
+    Director,
+    Navigation,
+    Keyboard,
+}
+
+/// A tool of the main menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Tool {
+    StoredPlans,
+    UserPoints,
+    TrackLog,
+    FlightLog,
+    WeightBalance,
+    Databases,
+}
+
+/// What a number typed on a keypad is for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum NumberFor {
+    FuelRemaining,
+    FuelUsed,
+    ActualFuel,
+    Station(usize),
+    Burn,
+    LimitAt(usize),
+    VnavAltitude,
+    VnavRate,
+    VnavBefore,
+    ArrivalAlarm,
+    WaypointDistance,
+    TransitionDistance,
+    TankInterval,
+    DirectCourse,
+}
+
+/// What a waypoint found on a keypad is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PointFor {
+    /// Flying direct to it.
+    Direct,
+    /// Putting it before a point of the plan.
+    Insert(usize),
+    /// Looking at it.
+    Look,
+}
+
+/// What a text typed on a keypad is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TextFor {
+    FlightId,
+    PlanName(usize),
+    UserName(Box<str>),
+    SearchName,
+    SearchCity,
+    Airway(usize),
+}
+
+/// What is being entered.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Entry {
+    Heading,
+    Altitude,
+    Baro,
+    Course,
+    Minimums,
+    Code,
+    Frequency(TunerId),
+    Number(NumberFor),
+    Point(PointFor),
+    Text(TextFor),
+}
+
+/// A key of a keypad.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KeyCap {
+    Type(char),
+    Backspace,
+    /// Changes the sign.
+    Sign,
+    Enter,
+}
+
+/// What a map does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum MapAct {
+    /// Zooms in, or out when negative, by steps.
+    Zoom(i32),
+    /// Follows the aircraft again.
+    Recentre,
+    /// North up, or as set.
+    ToggleNorth,
+    /// Looks at what lies here; dragging pans.
+    Look,
+    /// Looks at the next thing at the same place.
+    NextFeature,
+    /// Measures from the place being looked at.
+    Measure,
+    /// Looks at a place.
+    Go(LatLon),
+}
+
+/// A tab of a page, a window or a list, by its place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Tabs {
+    Waypoint,
+    Runway,
+    Weather,
+    Info,
+    Engine,
+    Chart,
+    MapSetup,
+    Audio,
+    Find,
+    Procedures,
+    Plan,
+}
+
+/// A list that scrolls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum ListId {
+    /// The page's own.
+    Page,
+    /// The window's on top.
+    Popup,
+}
+
+/// A choice between named things.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Choices {
+    pub(crate) title: String,
+    pub(crate) options: Vec<(String, Act)>,
+    pub(crate) chosen: Option<usize>,
+}
+
+/// A keypad and what has been typed on it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Pad {
+    pub(crate) entry: Entry,
+    pub(crate) typed: String,
+    /// What is shown is the present value: the first key replaces it.
+    pub(crate) fresh: bool,
+}
+
+/// Something over the page.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Popup {
+    PfdOptions,
+    MainMenu,
+    PageMenu,
+    SelectPage,
+    ModeController,
+    Timer,
+    Audio,
+    FindFrequency(TunerId),
+    Messages,
+    BarField(usize),
+    InfoField(usize),
+    SetupMenu,
+    Setup(Setup),
+    Tool(Tool),
+    Direct,
+    Vnav,
+    PlanPoint(usize),
+    /// The procedures of a kind at an airport.
+    Procedures {
+        airport: String,
+        kind: ProcedureKind,
+    },
+    Procedure {
+        airport: String,
+        key: String,
+    },
+    Checklist(usize),
+    LeanAssist,
+    Find(PointFor),
+    Choices(Box<Choices>),
+    /// Asks before doing something.
+    Confirm {
+        question: String,
+        act: Box<Act>,
+    },
+    Pad(Pad),
+}
+
+/// What pressing something does.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Act {
+    /// Nothing: what lies beneath is not reached.
+    Nothing,
+    /// Asks the avionics for something.
+    Send(Command),
+    /// Asks, and closes the window.
+    SendClose(Command),
+    /// Several of these, in order.
+    All(Vec<Act>),
+    /// Splits the screen or joins it.
+    ToggleSplit,
+    /// Turns to a page, joining no screens.
+    Show(Page),
+    /// Opens a window over what is open.
+    Open(Popup),
+    /// Opens a window in the place of the one on top.
+    Instead(Popup),
+    /// Opens a keypad.
+    Enter(Entry),
+    /// Closes the window on top.
+    Close,
+    /// Closes every window.
+    CloseAll,
+    /// Presses a key of the keypad.
+    Key(KeyCap),
+    /// Works the map.
+    Map(MapAct),
+    /// A list: dragging scrolls it, as far as this many pixels.
+    Scroll(ListId, u32),
+    /// Turns to a tab.
+    Tab(Tabs, usize),
+    /// Takes a waypoint for what it was looked up for.
+    Take(PointFor, Box<NavPoint>),
+    /// Puts a field in the bar or on the information page.
+    Field(DataField),
+    /// Changes the range of an inset map by steps.
+    ZoomInset(usize, i32),
+    /// Puts the window of a terrain or traffic alert away.
+    Hush,
+    /// Leaves the page that shows the databases as power comes on.
+    Continue,
+}
+
+/// What a moving finger moves.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Dragging {
+    /// The map.
+    Map,
+    /// A list, and how far it scrolls.
+    List(ListId, u32),
+    /// Something that does not move.
+    Nothing,
+}

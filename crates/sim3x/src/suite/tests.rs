@@ -8,9 +8,9 @@ use super::status::Reversion;
 use super::timers::TimerCommand;
 use crate::aircraft::{BandKind, c172s};
 use crate::command::{AlertCommand, Command, NavCommand, RadioCommand, Select, TunerId};
+use crate::demo::{FIELD, FIELD_FT, Flier, STEP_S, VOR_KHZ, point};
 use crate::navdata::{Airspace, AirspaceClass, EmptyNavDb, Obstacle, PointKind};
 use crate::sensed::{AirData, Attitude, EngineSensors, Sensed, Standby, Traffic};
-use crate::suite::flier::{FIELD, FIELD_FT, Flier, STEP_S, VOR_KHZ, point};
 use crate::suite::nav::{BearingSource, NavSource, ToFrom};
 
 fn heard(suite: &Suite, sound: Sound) -> usize {
