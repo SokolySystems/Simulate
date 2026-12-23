@@ -1,0 +1,20 @@
+[package]
+name = "sim-glass-view"
+description = "Draws a sim-glass display unit's frame on the GPU: host map surfaces beneath, tessellated Indicate scenes above, one texture per unit"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-glass = { workspace = true }
+sim-indicate = { workspace = true }
+sim-render = { workspace = true }
+thiserror = { workspace = true }
+wgpu = { workspace = true }
+
+[dev-dependencies]
+image = { workspace = true }
+pollster = { workspace = true }

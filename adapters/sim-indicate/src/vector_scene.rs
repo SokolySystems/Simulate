@@ -8,6 +8,7 @@
 //! with multisampling at the display's own resolution.
 
 use indicate_instrument_glyphs::PANEL_GLYPHS;
+use indicate_instrument_glyphs::typeface::FaceTable;
 use indicate_instrument_raster::MAX_POLYGON_VERTICES;
 use indicate_instrument_scene::{Cmd, PaintMode, PointsRef, SceneCmds, validate_layers};
 use sim_render::VectorVertex;
@@ -18,6 +19,7 @@ mod error;
 mod hud;
 mod mesh;
 mod panels;
+mod placed;
 mod shapes;
 mod state;
 #[cfg(test)]
@@ -27,6 +29,7 @@ mod text;
 pub use error::VectorSceneError;
 pub use hud::{VECTOR_HUD_DESIGN_HEIGHT, VectorHudPanel};
 pub use panels::VectorFlightPanels;
+pub use placed::{PlacedScene, tessellate_placed_scenes_into};
 
 use mesh::Mesh;
 use state::{StateStack, finite, rect_corners};
@@ -92,24 +95,34 @@ fn tessellate_mesh_into(
     let scale = [target[0] as f32 / design_w, target[1] as f32 / design_h];
     let mut state = StateStack::new(target, scale);
     let mut mesh = Mesh::with_buffer(scale, std::mem::take(out));
-    for (command, item) in SceneCmds::new(scene)?.enumerate() {
-        let step = item
-            .map_err(VectorSceneError::from)
-            .and_then(|cmd| run(&cmd, command, &mut state, &mut mesh));
-        if let Err(err) = step {
-            *out = mesh.into_vertices();
-            out.clear();
-            return Err(err);
-        }
+    let walked = walk(scene, &FaceTable::DEFAULT, &mut state, &mut mesh);
+    if walked.is_ok() {
+        post(&mut mesh);
     }
-    post(&mut mesh);
     *out = mesh.into_vertices();
+    if walked.is_err() {
+        out.clear();
+    }
+    walked
+}
+
+/// Tessellates every command of `scene` from the state `state` starts in.
+fn walk(
+    scene: &[u8],
+    faces: &FaceTable<'_>,
+    state: &mut StateStack,
+    mesh: &mut Mesh,
+) -> Result<(), VectorSceneError> {
+    for (command, item) in SceneCmds::new(scene)?.enumerate() {
+        run(&item?, command, faces, state, mesh)?;
+    }
     Ok(())
 }
 
 fn run(
     cmd: &Cmd<'_>,
     command: usize,
+    faces: &FaceTable<'_>,
     state: &mut StateStack,
     mesh: &mut Mesh,
 ) -> Result<(), VectorSceneError> {
@@ -126,21 +139,19 @@ fn run(
         Cmd::ClipRect { x, y, w, h } => state.clip_rect([*x, *y, *w, *h], command),
         // Provenance metadata and layer markers paint nothing on any backend,
         // and the rasterizer counts unknown opcodes rather than failing.
-        // A face change letters the head-up display in the reference face
-        // still: this tessellator binds no other.
         Cmd::Attribute { .. }
         | Cmd::BeginLayer { .. }
         | Cmd::EndLayer { .. }
-        | Cmd::Font { .. }
         | Cmd::Unknown { .. } => Ok(()),
+        Cmd::Font { slot } => {
+            state.set_face(slot.0);
+            Ok(())
+        }
         Cmd::TextArc(_) => Err(VectorSceneError::ArcText { command }),
         Cmd::Line { x1, y1, x2, y2 } => {
-            let gs = state.current();
-            let verts = [
-                gs.ctm.map(*x1, *y1, command)?,
-                gs.ctm.map(*x2, *y2, command)?,
-            ];
-            stroke(mesh, state, &verts, false);
+            let ctm = &state.current().ctm;
+            let ends = [ctm.map(*x1, *y1, command)?, ctm.map(*x2, *y2, command)?];
+            stroke(mesh, state, &ends, false);
             Ok(())
         }
         Cmd::Polyline { points } => {
@@ -182,7 +193,7 @@ fn run(
                 text: run_text,
             };
             mesh.begin(gs.fill, gs.clip);
-            text::draw_run(mesh, &gs.ctm, run, command)
+            text::draw_run(mesh, &gs.ctm, faces.face(gs.face), run, command)
         }
     }
 }

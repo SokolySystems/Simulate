@@ -72,6 +72,7 @@ cargo run -p simulate-app --release -- --render-flock-videos videos
 | `sim-flock` | `crates/sim-flock` | Deterministic bio-inspired bird flocking and fish schooling models (StarDisplay, ISM, Couzin 3-zone, predator evasion, hydrodynamic burst-and-coast) |
 | `sim-xil` | `crates/sim-xil` | External SITL/HITL wire protocols: MAVLink v2 HIL and Betaflight SITL |
 | `sim-pack` | `crates/sim-pack` | Binds verified vehicle packages to the simulator; calibration and performance estimation |
+| `sim-glass` | `crates/sim-glass` | Touch display units: anti-aliased lettering, widgets, touch gestures and map windows, drawn as Indicate scenes |
 | `sim-input` | `crates/sim-input` | Gamepad, joystick, and yoke mapping |
 | `sim-link` | `crates/sim-link` | The shareable simulation link: one URL fragment describing a navigation simulation, decoded and encoded with typed refusals |
 | `sim-scenery` | `crates/sim-scenery` | Elevation, imagery, and airport data |
@@ -99,6 +100,7 @@ cargo run -p simulate-app --release -- --render-flock-videos videos
 | `flightdeck-pilotage` | `flightdeck/crates/flightdeck-pilotage` | Thin EFB-to-Pilotage GCS adapter for multi-vehicle monitoring and fenced single-vehicle control leases |
 | `flightdeck-store` | `flightdeck/crates/flightdeck-store` | Unified cross-platform ACID persistence (`redb` on native, memory/snapshot on WASM) for EFB caches and Loro-ready user data |
 | `flightdeck-core` | `flightdeck/crates/flightdeck-core` | FlightDeck EFB/SVS runtime session, sensor fusion, KML replay, Indicate HWD/HUD/panels, and FDKF/FDKG wire codecs |
+| `sim-glass-view` | `adapters/sim-glass-view` | Draws a touch display unit's frame on the GPU: map pictures beneath, scenes above, one texture per unit |
 | `sim-indicate` | `adapters/sim-indicate` | Indicate instruments, PFD/HSI, and HUD |
 | `sim-link-host` | `adapters/sim-link-host` | Hosts a simulation link: maps it to the trial request, summarises the plan with the Sun along the route, words it for a page or a terminal |
 | `sim-maplibre` | `adapters/sim-maplibre` | `maplibre-rs` out-the-window scene and instrument maps |

@@ -6609,6 +6609,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-glass"
+version = "0.1.0"
+dependencies = [
+ "indicate-instrument-glyphs",
+ "indicate-instrument-scene",
+ "indicate-instrument-state",
+ "serde",
+ "thiserror 2.0.21",
+ "ttf-parser",
+]
+
+[[package]]
+name = "sim-glass-view"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "pollster 0.4.0",
+ "sim-glass",
+ "sim-indicate",
+ "sim-render",
+ "thiserror 2.0.21",
+ "wgpu",
+]
+
+[[package]]
 name = "sim-hst"
 version = "0.1.0"
 dependencies = [

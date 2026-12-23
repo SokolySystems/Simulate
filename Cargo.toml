@@ -4,6 +4,7 @@ members = [
     "adapters/sim-aviate",
     "adapters/sim-chain-trial",
     "adapters/sim-flight-chain",
+    "adapters/sim-glass-view",
     "adapters/sim-indicate",
     "flightdeck/crates/aircraft-registry",
     "flightdeck/crates/flightdeck-briefing",
@@ -35,6 +36,7 @@ members = [
     "crates/sim-emso",
     "crates/sim-flock",
     "crates/sim-geo",
+    "crates/sim-glass",
     "crates/sim-input",
     "crates/sim-link",
     "crates/sim-logistics",
@@ -96,6 +98,8 @@ icao-fpl = { path = "flightdeck/crates/icao-fpl" }
 sim-devices = { path = "crates/sim-devices" }
 sim-flock = { path = "crates/sim-flock" }
 sim-geo = { path = "crates/sim-geo" }
+sim-glass = { path = "crates/sim-glass" }
+sim-glass-view = { path = "adapters/sim-glass-view" }
 sim-indicate = { path = "adapters/sim-indicate" }
 sim-input = { path = "crates/sim-input" }
 sim-link = { path = "crates/sim-link" }

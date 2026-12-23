@@ -78,6 +78,8 @@ pub(super) struct GraphicsState {
     pub(super) stroke_color: Rgba8,
     /// Stroke width in logical units, never negative.
     pub(super) stroke_width: f32,
+    /// Slot of the face text is lettered in.
+    pub(super) face: u8,
 }
 
 /// The graphics-state stack, bounded like the rasterizer's.
@@ -98,6 +100,7 @@ impl StateStack {
                 fill: black,
                 stroke_color: black,
                 stroke_width: 1.0,
+                face: 0,
             },
             saved: Vec::with_capacity(MAX_STACK_DEPTH),
             scale,
@@ -142,6 +145,10 @@ impl StateStack {
     pub(super) fn rotate(&mut self, radians: f32, command: usize) -> Result<(), VectorSceneError> {
         self.current.ctm.rotate(finite(radians, command)?);
         Ok(())
+    }
+
+    pub(super) const fn set_face(&mut self, slot: u8) {
+        self.current.face = slot;
     }
 
     pub(super) fn set_fill(&mut self, color: Rgba8) {

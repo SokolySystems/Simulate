@@ -59,6 +59,9 @@ pub enum VectorSceneError {
         /// Vertex limit per shape.
         limit: usize,
     },
+    /// A bound face cannot letter a run.
+    #[error("a bound face cannot letter a run: {0}")]
+    Face(#[from] indicate_instrument_glyphs::typeface::TypefaceError),
     /// The design or target frame has no usable area.
     #[error("design {design_w}x{design_h} onto target {target_w}x{target_h} has no area")]
     EmptyFrame {

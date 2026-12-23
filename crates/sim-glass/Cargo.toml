@@ -1,0 +1,19 @@
+[package]
+name = "sim-glass"
+description = "Host-independent foundation for touch glass panels: an Indicate scene canvas, faces, touch regions, widgets, bezel inputs and map view requests"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+indicate-instrument-glyphs = { workspace = true }
+indicate-instrument-scene = { workspace = true }
+indicate-instrument-state = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+ttf-parser = "0.25.1"
