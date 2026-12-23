@@ -11,7 +11,7 @@ use sim3x_avionics::suite::afcs::{AfcsKey, Lateral, Vertical};
 use sim3x_avionics::suite::settings::KnobAction;
 use sim3x_avionics::{Suite, command::AlertCommand};
 
-use super::act::{Act, Dragging, MapAct, Nearest, Page, Popup};
+use super::act::{Act, Dragging, HazardAct, MapAct, Nearest, Page, Popup};
 use super::state::instruments_left;
 use super::{DisplayUnit, Key};
 
@@ -218,9 +218,12 @@ impl DisplayUnit {
             self.move_focus(detents);
         } else if inner {
             let reversed = suite.settings.display.zoom_reversed;
-            self.state
-                .map
-                .zoom(if reversed { detents } else { -detents });
+            let steps = if reversed { detents } else { -detents };
+            if self.state.page == Page::Traffic {
+                self.state.hazards.act(HazardAct::ZoomTraffic(steps));
+            } else {
+                self.state.map.zoom(steps);
+            }
         } else {
             self.state.turn_page(detents, suite);
         }

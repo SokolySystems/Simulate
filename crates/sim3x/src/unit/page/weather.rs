@@ -12,7 +12,6 @@ use super::super::style::{bold, plain};
 use super::chart_frame::{self, Framing};
 use super::features;
 use super::layers::{self, conditions, rain_colour};
-use super::map::layer;
 
 /// Width of the column of products.
 const TABS_W: f32 = 78.0;
@@ -224,18 +223,11 @@ pub(super) fn report(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, iden
 }
 
 /// The page's menu.
-pub(super) fn menu(view: &View<'_>) -> Vec<Row> {
-    let setup = view.suite.settings.map;
-    vec![
-        Row::Heading("Weather on the Map Page"),
-        layer(setup, "Precipitation", |l| &mut l.precipitation),
-        layer(setup, "METAR Flags", |l| &mut l.metars),
-        layer(setup, "SIGMET / AIRMET / TFR", |l| &mut l.advisories),
-        Row::Button(
-            "Set Up Map...".to_owned(),
-            Act::Instead(Popup::Setup(super::super::act::Setup::Map)),
-        ),
-    ]
+pub(super) fn menu(_view: &View<'_>) -> Vec<Row> {
+    vec![Row::Button(
+        "Set Up Map...".to_owned(),
+        Act::Instead(Popup::Setup(super::super::act::Setup::Map)),
+    )]
 }
 
 /// The reports nearest the aircraft, in the group of what is nearest.

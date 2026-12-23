@@ -1,6 +1,8 @@
 //! What is drawn over the ground of a map.
 
 mod airports;
+mod cells;
+mod relief;
 mod rings;
 mod sky;
 
@@ -18,10 +20,10 @@ use super::super::symbols;
 use super::chart_frame::dashed;
 
 pub(crate) use airports::{diagram, diagrams, extensions, miles};
+pub(crate) use cells::Shading;
+pub(crate) use relief::{Bands, relief};
 pub(crate) use rings::rings;
-pub(crate) use sky::{
-    Shading, advisories, conditions, metars, precipitation, rain_colour, relief, terrain_colour,
-};
+pub(crate) use sky::{advisories, conditions, metars, precipitation, rain_colour};
 
 /// Points of outlines one scene has room for.
 const OUTLINE_POINTS: usize = 3_600;
@@ -239,39 +241,6 @@ fn extension(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
     let start = to.moved(course + 180.0, LONG_NM);
     let ends = [start, to].map(|at| map.project(at.lat_deg, at.lon_deg));
     dashed(c, &ends, 3.0, Theme::MAGENTA);
-}
-
-/// The obstacles, coloured by how close their tops are to the aircraft's altitude.
-pub(crate) fn obstacles(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection, named: bool) {
-    let altitude = view.suite.sensed.gps.map_or(0.0, |fix| fix.altitude_ft);
-    let shown = map.rect.inset(6.0);
-    let near = view.cache.around.obstacles.iter();
-    let near = near.map(|o| (o, map.project(o.at.lat_deg, o.at.lon_deg)));
-    for (obstacle, at) in near.filter(|(_, at)| shown.contains(*at)).take(120) {
-        let below = altitude - obstacle.top_msl_ft;
-        symbols::obstacle(c, at, 8.0, below, obstacle.height_ft > 1_000.0);
-        if obstacle.lighted {
-            c.disc(pt(at.x, at.y - 15.0), 1.8, Theme::WHITE);
-        }
-        if named && below < 1_000.0 {
-            let text = format!("{:.0}({:.0})", obstacle.top_msl_ft, obstacle.height_ft);
-            c.text(pt(at.x, at.y + 9.0), narrow(8.0, Theme::WHITE), &text);
-        }
-    }
-}
-
-/// The traffic, with a vector along each track.
-pub(crate) fn traffic(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
-    let shown = map.rect.inset(6.0);
-    for track in &suite.hazards.traffic {
-        let at = track.traffic.at;
-        let place = map.project(at.lat_deg, at.lon_deg);
-        if !shown.contains(place) {
-            continue;
-        }
-        let turned = track.traffic.track_deg.map(|deg| map.screen_angle(deg));
-        symbols::traffic(c, place, 7.5, track, turned);
-    }
 }
 
 /// The aircraft and the vector along its track.

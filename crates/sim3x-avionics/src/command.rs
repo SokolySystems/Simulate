@@ -144,6 +144,10 @@ pub enum AlertCommand {
     SeeMessages,
     /// Clears the messages.
     ClearMessages,
+    /// Puts away the voice and the window of the terrain alert.
+    SilenceTerrain,
+    /// Puts away the window of the traffic alerts.
+    SilenceTraffic,
 }
 
 /// Replaces a group of settings.

@@ -1,10 +1,13 @@
 //! How the map is set up.
 
+mod traffic;
+mod weather;
+
 use sim_glass::{Rect, Ui};
 
 use sim3x_avionics::command::Command;
 use sim3x_avionics::command::Setting;
-use sim3x_avionics::suite::settings::{MapOrientation, MapSetup};
+use sim3x_avionics::suite::settings::{MapOrientation, MapSetup, Shown};
 
 use super::super::View;
 use super::super::act::{Act, ListId, Tabs};
@@ -15,7 +18,9 @@ use super::map::{changed, layer};
 
 /// The setup window's inside.
 pub(crate) fn map_setup(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, inside: Rect) {
-    let names = ["General", "Map", "Line", "Points", "Airspace", "Weather"];
+    let names = [
+        "General", "Map", "Line", "Points", "Airspace", "Weather", "Traffic",
+    ];
     let body = forms::tabs(ui, view.state, inside, Tabs::MapSetup, &names);
     let setup = view.suite.settings.map;
     let rows = match view.state.tab(Tabs::MapSetup) {
@@ -23,15 +28,9 @@ pub(crate) fn map_setup(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, inside: Rect)
         1 => ground(setup),
         2 => lines(setup),
         3 => points(setup),
-        4 => vec![
-            layer(setup, "Airspace", |l| &mut l.airspace),
-            layer(setup, "Flight Restrictions", |l| &mut l.advisories),
-        ],
-        _ => vec![
-            layer(setup, "Precipitation", |l| &mut l.precipitation),
-            layer(setup, "METAR Flags", |l| &mut l.metars),
-            layer(setup, "SIGMET / AIRMET / TFR", |l| &mut l.advisories),
-        ],
+        4 => vec![layer(setup, "Airspace", |l| &mut l.airspace)],
+        5 => weather::rows(view),
+        _ => traffic::rows(view),
     };
     forms::form(ui, view.state, ListId::Popup, body, &rows);
 }
@@ -55,6 +54,23 @@ fn choice<T: Copy + PartialEq>(
         })
         .collect();
     Row::choice(name, chosen.unwrap_or(0), options)
+}
+
+/// The ranges up to which something is shown: `words` first, then ranges of the map.
+fn shown(
+    setup: MapSetup,
+    name: &str,
+    now: Shown,
+    words: &[(&str, Shown)],
+    put: impl Fn(&mut MapSetup, Shown),
+) -> Row {
+    let named = words
+        .iter()
+        .map(|(word, value)| ((*word).to_owned(), *value));
+    let ranges = RANGES_NM.iter().filter(|nm| (2.0..=500.0).contains(*nm));
+    let ranges = ranges.map(|nm| (format!("{} NM", range_text(*nm)), Shown::UpTo(*nm)));
+    let values: Vec<(String, Shown)> = named.chain(ranges).collect();
+    choice(setup, name, now, &values, put)
 }
 
 fn general(setup: MapSetup) -> Vec<Row> {
@@ -126,7 +142,6 @@ fn ground(setup: MapSetup) -> Vec<Row> {
         layer(setup, "Topo Shading", |l| &mut l.topography),
         layer(setup, "Terrain Shading", |l| &mut l.terrain),
         layer(setup, "Obstacles", |l| &mut l.obstacles),
-        layer(setup, "Traffic", |l| &mut l.traffic),
         layer(setup, "Roads", |l| &mut l.roads),
         layer(setup, "Cities", |l| &mut l.cities),
         choice(

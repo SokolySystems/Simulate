@@ -108,7 +108,16 @@ fn plain(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, (index, kind): (usize, Inset
         Inset::Traffic => {
             let range_nm = range(view, index).clamp(2.0, 40.0);
             ui.clip(inside, |ui| {
-                page::scope(ui, suite, (inside.centre(), radius), range_nm);
+                let scope = page::Scope {
+                    centre: inside.centre(),
+                    radius,
+                    rings_nm: &[range_nm / 2.0, range_nm],
+                    size: 8.0,
+                    idents: false,
+                    relative: suite.settings.hazards.traffic.relative_vectors,
+                    chosen: None,
+                };
+                scope.draw(ui.canvas, suite);
             });
             zoom(ui, index, inside);
         }

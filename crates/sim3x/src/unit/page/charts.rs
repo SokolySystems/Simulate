@@ -8,7 +8,7 @@ use super::super::forms::Row;
 use super::super::painter::Painter;
 use super::super::popup::procedures_airport;
 use super::chart_frame::{self, Framing};
-use super::{features, layers};
+use super::{features, layers, traffic};
 use sim3x_avionics::navdata::ProcedureKind;
 use sim3x_avionics::suite::settings::ColourMode;
 
@@ -82,9 +82,7 @@ pub(super) fn draw(
         ui.hit(body, Act::Map(MapAct::Look));
         ui.clip(body, |ui| {
             layers::plan(ui.canvas, suite, &map);
-            if suite.settings.map.layers.traffic {
-                layers::traffic(ui.canvas, suite, &map);
-            }
+            traffic::on_map(ui.canvas, suite, &map);
             layers::ownship(ui.canvas, suite, &map);
             chart_frame::chrome(ui, view, &map);
             features::draw(ui, view, &map);

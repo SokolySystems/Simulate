@@ -161,5 +161,6 @@ impl Sensed {
             self.servos.available = false;
         }
         self.utc_s = self.utc_s.filter(|utc| utc.is_finite());
+        self.discard_unheard();
     }
 }

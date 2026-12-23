@@ -1,88 +1,12 @@
-//! Terrain heights and weather, drawn as cells and outlines.
+//! The weather, drawn as cells and outlines.
 
-use sim_glass::{Canvas, MapProjection, Point, Rgba8, Theme, pt};
+use sim_glass::{Canvas, MapProjection, Rgba8, Theme, pt};
 
 use sim3x_avionics::Suite;
-use sim3x_avionics::earth::LatLon;
 use sim3x_avionics::sensed::{AdvisoryKind, Metar, Precipitation};
 
-use super::super::super::cache::Relief;
+use super::cells::{Cells, Shading, cells};
 use super::{may_show, traced};
-
-/// Coloured patches of the ground, as they lie on the screen.
-pub(crate) type Shading = Vec<([Point; 4], Rgba8)>;
-
-/// A grid of coloured cells on the ground.
-struct Cells {
-    corner: LatLon,
-    /// Height and width of a cell, degrees.
-    cell_deg: [f64; 2],
-    columns: usize,
-    count: usize,
-}
-
-/// Each run of cells of one colour along a row as one patch.
-fn cells(map: &MapProjection, grid: &Cells, colour: impl Fn(usize) -> Option<Rgba8>) -> Shading {
-    let [tall, wide] = grid.cell_deg;
-    let columns = grid.columns.max(1);
-    let mut runs: Vec<(usize, usize, usize, Rgba8)> = Vec::new();
-    for index in 0..grid.count {
-        let Some(paint) = colour(index) else { continue };
-        let (row, column) = (index / columns, index % columns);
-        // A cell like the one before it only makes that one's strip longer.
-        if let Some((of, _, end, painted)) = runs.last_mut()
-            && (*of, *end, *painted) == (row, column, paint)
-        {
-            *end = column + 1;
-        } else {
-            runs.push((row, column, column + 1, paint));
-        }
-    }
-    let shown = |(row, start, end, paint): &(usize, usize, usize, Rgba8)| {
-        let south = grid.corner.lat_deg + *row as f64 * tall;
-        let edge = |column: usize| grid.corner.lon_deg + column as f64 * wide;
-        let corners = [
-            map.project(south, edge(*start)),
-            map.project(south, edge(*end)),
-            map.project(south + tall, edge(*end)),
-            map.project(south + tall, edge(*start)),
-        ];
-        may_show(&corners, map.rect).then_some((corners, *paint))
-    };
-    runs.iter().filter_map(shown).collect()
-}
-
-/// The colour of terrain `below_ft` under the aircraft. On the ground nothing is yellow
-/// and red starts above the airport's own hills.
-pub(crate) fn terrain_colour(below_ft: f64, on_ground: bool) -> Option<Rgba8> {
-    if on_ground {
-        return (below_ft < -400.0).then_some(Theme::RED);
-    }
-    if below_ft < 100.0 {
-        Some(Theme::RED)
-    } else if below_ft < 1_000.0 {
-        Some(Rgba8::rgb(232, 204, 0))
-    } else {
-        None
-    }
-}
-
-/// The terrain near the aircraft's altitude.
-pub(crate) fn relief(suite: &Suite, map: &MapProjection, relief: &Relief) -> Shading {
-    let Some(fix) = suite.sensed.gps else {
-        return Shading::new();
-    };
-    let grid = Cells {
-        corner: relief.corner,
-        cell_deg: relief.cell_deg,
-        columns: super::super::super::cache::RELIEF_SIDE,
-        count: relief.heights_ft.len(),
-    };
-    cells(map, &grid, |index| {
-        let height = relief.heights_ft.get(index).copied().flatten()?;
-        terrain_colour(fix.altitude_ft - f64::from(height), suite.sensed.on_ground)
-    })
-}
 
 /// The colour of a level of precipitation, one to seven.
 pub(crate) const fn rain_colour(level: u8) -> Option<Rgba8> {

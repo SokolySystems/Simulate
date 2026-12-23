@@ -16,7 +16,8 @@ use crate::earth::{FEET_PER_NM, LatLon, wrap_360};
 use crate::navdata::{NavDb, PointKind};
 use crate::refusal::Refusal;
 use crate::sensed::{
-    Ages, AirData, Attitude, EngineSensors, GpsFix, NavGuidance, NavSignal, Sensed, Servos,
+    Ages, AirData, Attitude, DataLink, EngineSensors, GpsFix, NavGuidance, NavSignal,
+    ReceiverState, Sensed, Servos,
 };
 use crate::suite::fms::PlanCommand;
 
@@ -180,6 +181,10 @@ impl Flier {
             }),
             engine: EngineSensors::default(),
             nav: [self.receive(0), self.receive(1)],
+            data_link: DataLink {
+                state: ReceiverState::Operating,
+                ..DataLink::default()
+            },
             traffic: Some(Vec::new()),
             servos: self.servos,
             ages: Ages::default(),

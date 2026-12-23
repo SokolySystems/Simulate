@@ -3,6 +3,7 @@
 mod album;
 mod crew;
 mod entering;
+mod hazards;
 mod maps;
 mod pages;
 mod windows;

@@ -1,5 +1,6 @@
 //! The pages of the multi-function side.
 
+mod alerting;
 mod chart_frame;
 mod charts;
 mod checklists;
@@ -28,14 +29,18 @@ use super::state::page_names;
 use super::style::{BAR, bold};
 use super::symbols;
 
+pub(crate) use alerting::sensitivity;
 pub(crate) use chart_frame::{Framing, frame, ground, range_text, zoom_buttons};
 pub(crate) use engine::cylinders;
+#[cfg(test)]
+pub(crate) use layers::Bands;
 pub(crate) use layers::Shading;
 pub(crate) use map::small as small_map;
 pub(crate) use map_setup::map_setup;
 pub(crate) use nearest::brief as nearest_brief;
 pub(crate) use plan::brief as plan_brief;
-pub(crate) use traffic::scope;
+pub(crate) use traffic::Scope;
+pub(crate) use warning::draw as warn;
 
 /// Height of the bar that names the pages.
 pub(crate) const BAR_H: f32 = 34.0;
@@ -69,7 +74,6 @@ pub(crate) fn draw(
             None
         }
     };
-    warning::draw(p, view, body)?;
     p.scene(|ui| page_bar(ui, view, bar))?;
     Ok(map)
 }

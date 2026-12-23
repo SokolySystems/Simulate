@@ -290,16 +290,13 @@ impl Suite {
             above_ground_ft: self.flight.above_ground_ft,
             on_ground: self.sensed.on_ground,
             traffic: self.sensed.traffic.as_deref(),
+            service: self.sensed.traffic_service(),
             airport: self.nearest_airport.as_ref(),
+            destination: hazards::destination(&self.fms),
             uptime_s: self.sensed.uptime_s,
         };
-        self.hazards.step(
-            &around,
-            (&self.settings.hazards, &self.settings.alarms),
-            db,
-            &mut self.alerts,
-            dt_s,
-        );
+        self.hazards
+            .step(&around, &self.settings, db, &mut self.alerts, dt_s);
         let progress = Progress {
             fix: self.sensed.gps.as_ref(),
             fms: &self.fms,

@@ -4,10 +4,16 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 mod fields;
+mod hazards;
 mod map;
+mod shown;
 
 pub use fields::{DataField, FlightField, FuelField, PlaceField, PlanField};
+pub use hazards::{
+    AltitudeMode, CautionElevation, HazardSetup, LookAhead, Sensitivity, TerrainSetup, TrafficSetup,
+};
 pub use map::{MapLayers, MapOrientation, MapSetup};
+pub use shown::{Shown, TrafficOnMap, WeatherOnMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -308,33 +314,6 @@ impl Default for DataBarSetup {
             ],
             timer: false,
             audio: true,
-        }
-    }
-}
-
-/// Which terrain and traffic alerts are given.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HazardSetup {
-    /// Terrain alerts.
-    pub terrain: bool,
-    /// Obstacle alerts.
-    pub obstacles: bool,
-    /// Alerts of a high rate of descent.
-    pub descent_rate: bool,
-    /// The call at five hundred feet.
-    pub five_hundred: bool,
-    /// Traffic alerts.
-    pub traffic: bool,
-}
-
-impl Default for HazardSetup {
-    fn default() -> Self {
-        Self {
-            terrain: true,
-            obstacles: true,
-            descent_rate: true,
-            five_hundred: true,
-            traffic: true,
         }
     }
 }

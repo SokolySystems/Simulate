@@ -64,7 +64,7 @@ impl DisplayUnit {
                     *range = (*range as i32 - steps).clamp(0, last) as usize;
                 }
             }
-            Act::Hush => state.hushed = true,
+            Act::Hazard(act) => state.hazards.act(act),
             Act::Continue => {
                 state.starting = false;
                 state.split = suite.settings.display.starts_split;

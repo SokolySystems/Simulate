@@ -5,6 +5,9 @@
 //! of the avionics, so that observing the weather never holds the simulation up.
 
 mod report;
+mod traffic;
+
+pub(crate) use traffic::{receiver, transponding};
 
 use sim_atmosphere::AtmosphereField;
 use sim_geo::{Geodetic, UtcTime};

@@ -73,6 +73,12 @@ impl Suite {
             }
             Command::Alert(AlertCommand::SeeMessages) => self.alerts.see_messages(),
             Command::Alert(AlertCommand::ClearMessages) => self.alerts.messages.clear(),
+            Command::Alert(AlertCommand::SilenceTerrain) => {
+                self.hazards.terrain_silenced = self.hazards.terrain.is_some();
+            }
+            Command::Alert(AlertCommand::SilenceTraffic) => {
+                self.hazards.traffic_silenced = self.hazards.traffic_alert().is_some();
+            }
             Command::Timer(timer) => self.timers.command(timer),
             Command::Set(setting) => self.set(setting),
             Command::Engine(engine) => self.engine.command(engine, &self.aircraft),

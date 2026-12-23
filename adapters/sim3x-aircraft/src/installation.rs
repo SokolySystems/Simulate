@@ -11,7 +11,7 @@ use sim3x_avionics::sensed::{Ages, Attitude, GpsFix, Sensed, Servos, Traffic};
 use sim3x_avionics::suite::afcs::ServoCommands;
 
 use crate::air_data::{AirDataComputer, Pressures, in_g, upward};
-use crate::data_link::DataLink;
+use crate::data_link::{self, DataLink};
 use crate::radio::Receivers;
 use crate::{engine, satellites};
 
@@ -106,6 +106,10 @@ impl Installation {
         let weather = readings
             .ground_weather
             .and_then(|air| self.data_link.listen(place, readings.utc_s, air, db));
+        let (utc_s, air) = (readings.utc_s, readings.ground_weather);
+        let heard = readings.traffic;
+        let receiver = data_link::receiver(heard.is_some(), readings.fix, air.is_some());
+        let traffic = heard.map(|heard| data_link::transponding(heard, utc_s, air));
         Sensed {
             uptime_s: self.uptime_s,
             utc_s: readings.fix.then_some(readings.utc_s),
@@ -118,7 +122,8 @@ impl Installation {
             nav: self.receivers.receive(&self.suite, readings.antenna),
             com_receiving: [false; 2],
             com_transmitting: [false; 2],
-            traffic: readings.traffic,
+            data_link: receiver,
+            traffic,
             weather,
             on_ground,
             marker: None,

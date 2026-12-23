@@ -3,7 +3,6 @@
 use sim_glass::{Canvas, Point, Rgba8, Theme, polar, pt};
 
 use sim3x_avionics::navdata::{NavPoint, PointKind};
-use sim3x_avionics::suite::hazards::{Threat, TrafficTrack};
 
 use super::style::bold;
 
@@ -114,93 +113,6 @@ pub(crate) fn ownship(c: &mut Canvas<'_>, at: Point, clockwise_rad: f32, size: f
     c.placed(at, clockwise_rad, |c| {
         c.edged_polygon(&outline, Theme::WHITE, 1.5, Theme::BLACK);
     });
-}
-
-/// A traffic symbol with its relative altitude and vertical trend. `turned_rad` is where
-/// its track points on the screen.
-pub(crate) fn traffic(
-    c: &mut Canvas<'_>,
-    at: Point,
-    size: f32,
-    track: &TrafficTrack,
-    turned_rad: Option<f32>,
-) {
-    let (colour, threat) = match track.threat {
-        Threat::Alert => (Theme::YELLOW, true),
-        Threat::Ground => (Rgba8::rgb(176, 140, 96), false),
-        _ => (Theme::WHITE, false),
-    };
-    if let Some(angle) = turned_rad {
-        let tip = polar(at, size * 2.4, angle);
-        c.edged_line(at, tip, 1.8, colour);
-    }
-    if threat {
-        c.disc(at, size * 1.15, Theme::BLACK);
-        c.disc(at, size, colour);
-    } else {
-        let corners = [
-            pt(at.x, at.y - size),
-            pt(at.x + size, at.y),
-            pt(at.x, at.y + size),
-            pt(at.x - size, at.y),
-        ];
-        if track.threat == Threat::Near {
-            c.edged_polygon(&corners, colour, 1.0, Theme::BLACK);
-        } else {
-            c.outline(&corners, 4.0, Theme::BLACK);
-            c.outline(&corners, 2.0, colour);
-        }
-    }
-    let Some(above) = track.above_ft else { return };
-    let hundreds = (above / 100.0).round();
-    let above_us = hundreds >= 0.0;
-    let y = if above_us {
-        at.y - size - 9.0
-    } else {
-        at.y + size + 9.0
-    };
-    let text = format!("{hundreds:+03.0}");
-    c.text(pt(at.x, y), bold(9.5, colour), &text);
-    if track.traffic.vs_fpm.abs() > 500.0 {
-        let up = if track.traffic.vs_fpm > 0.0 {
-            -1.0
-        } else {
-            1.0
-        };
-        let x = at.x + size + 7.0;
-        let tip = pt(x, at.y + up * size);
-        c.line(pt(x, at.y - up * size), tip, 2.0, colour);
-        c.path(
-            &[
-                pt(x - 4.0, tip.y - up * 5.0),
-                tip,
-                pt(x + 4.0, tip.y - up * 5.0),
-            ],
-            2.0,
-            colour,
-        );
-    }
-}
-
-/// An obstacle `above_ft` below the aircraft: red within a hundred feet, yellow within a
-/// thousand, white beneath.
-pub(crate) fn obstacle(c: &mut Canvas<'_>, at: Point, size: f32, below_ft: f64, tall: bool) {
-    let colour = if below_ft < 100.0 {
-        Theme::RED
-    } else if below_ft < 1_000.0 {
-        Theme::YELLOW
-    } else {
-        Theme::WHITE
-    };
-    let high = if tall { 2.2 } else { 1.4 };
-    let shape = [
-        pt(at.x - size * 0.7, at.y),
-        pt(at.x, at.y - size * high),
-        pt(at.x + size * 0.7, at.y),
-    ];
-    c.path(&shape, 4.0, Theme::BLACK);
-    c.path(&shape, 2.0, colour);
-    c.disc(pt(at.x, at.y), size * 0.22, colour);
 }
 
 /// The sign of a page, in the bar that names it.

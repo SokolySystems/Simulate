@@ -24,6 +24,9 @@ const MAP_S: f64 = 10.0;
 const NEAREST: usize = 25;
 /// Points drawn on the map.
 const MAP_POINTS: usize = 140;
+/// How far round the aircraft the heights are looked at when it is warned of them,
+/// nautical miles.
+const WARNED_NM: f64 = 3.0;
 /// Map ranges at which airport diagrams show, nautical miles.
 const DIAGRAM_NM: f64 = 5.0;
 
@@ -64,6 +67,8 @@ pub(crate) struct Cache {
     pub(crate) around: Around,
     /// The heights beneath it.
     pub(crate) relief: Relief,
+    /// The heights round the aircraft, while it is warned of them.
+    pub(crate) warned: Relief,
     details: HashMap<String, Option<Detail>>,
     matched: String,
     /// The points an identifier being typed may mean.
@@ -90,6 +95,9 @@ impl Cache {
         let here = suite.sensed.gps.map(|fix| fix.at);
         if let Some(here) = here {
             self.refresh_near(here, db, now_s);
+            if suite.hazards.terrain.is_some() {
+                self.warned.refresh(here, WARNED_NM, db, now_s);
+            }
             if let Page::Nearest(nearest) = state.page {
                 self.refresh_nearest(nearest, here, db, now_s);
             }

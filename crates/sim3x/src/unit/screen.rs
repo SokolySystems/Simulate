@@ -142,6 +142,8 @@ fn compose(
             ui.canvas.path(&ends, 2.0, Theme::EDGE);
         })?;
     }
+    let page = panes.page.map(|area| area.split_bottom(page::BAR_H).0);
+    page::warn(p, view, page.unwrap_or(panes.instruments))?;
     for open in &view.state.popups {
         top_from = p.hits.len();
         p.scene(|ui| popup::draw(ui, view, open))?;

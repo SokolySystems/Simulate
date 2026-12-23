@@ -4,15 +4,14 @@ use super::crew::Crew;
 use crate::unit::act::{Act, MapAct, Nearest, Page, PointFor, Popup, Tabs};
 use crate::unit::state::{main_pages, nearest_pages};
 use sim3x_avionics::command::{Command, RadioCommand, Setting, TunerId};
-use sim3x_avionics::navdata::NavDb;
 use sim3x_avionics::suite::engine::EngineCommand;
 
 /// Whether every region that is on top can be touched somewhere.
-fn all_within_reach(crew: &Crew) -> Result<(), Act> {
+fn all_within_reach(crew: &Crew) -> Result<(), Box<Act>> {
     for hit in crew.unit.focusable() {
         let same = |act: &Act| *act == hit.action;
         if !crew.offers(same) {
-            return Err(hit.action.clone());
+            return Err(Box::new(hit.action.clone()));
         }
     }
     Ok(())
@@ -114,17 +113,4 @@ fn the_waypoint_page_starts_with_an_airport_and_has_it_whole() {
     assert!(crew.unit.cache.detail("KTST").is_some());
     crew.tap(&Act::Tab(Tabs::Waypoint, 2));
     assert!(!crew.offers(|act| *act == Act::Map(MapAct::Look)));
-}
-
-#[test]
-fn an_alert_brings_up_a_window_until_it_is_touched() {
-    let mut crew = Crew::aboard();
-    // Just over the hills, and they rise ahead.
-    let hills = sim3x_avionics::demo::FIELD.moved(270.0, 30.0);
-    crew.flier.at = hills;
-    crew.flier.altitude_ft = crew.flier.world.terrain_ft(hills).unwrap() + 80.0;
-    crew.pass(5.0);
-    assert!(crew.flier.suite.hazards.terrain.is_some());
-    crew.tap(&Act::Hush);
-    assert!(!crew.offers(|act| *act == Act::Hush));
 }

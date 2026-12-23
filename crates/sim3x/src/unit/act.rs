@@ -1,10 +1,14 @@
 //! What pressing something on the screen does.
 
+mod hazards;
+
 use sim3x_avionics::Command;
 use sim3x_avionics::command::TunerId;
 use sim3x_avionics::earth::LatLon;
 use sim3x_avionics::navdata::{NavPoint, ProcedureKind};
 use sim3x_avionics::suite::settings::DataField;
+
+pub(crate) use hazards::{HazardAct, HazardWindow};
 
 /// A page of the multi-function side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -227,6 +231,7 @@ pub(crate) enum Popup {
     },
     Checklist(usize),
     LeanAssist,
+    Hazard(HazardWindow),
     Find(PointFor),
     Choices(Box<Choices>),
     /// Asks before doing something.
@@ -276,8 +281,8 @@ pub(crate) enum Act {
     Field(DataField),
     /// Changes the range of an inset map by steps.
     ZoomInset(usize, i32),
-    /// Puts the window of a terrain or traffic alert away.
-    Hush,
+    /// Works what the display shows of the hazards.
+    Hazard(HazardAct),
     /// Leaves the page that shows the databases as power comes on.
     Continue,
 }

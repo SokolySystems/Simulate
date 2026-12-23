@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::shown::{TrafficOnMap, WeatherOnMap};
+
 /// Which way is up on the map.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum MapOrientation {
@@ -37,12 +39,8 @@ pub struct MapLayers {
     pub obstacles: bool,
     /// Traffic.
     pub traffic: bool,
-    /// Precipitation.
-    pub precipitation: bool,
-    /// Airport weather flags.
-    pub metars: bool,
-    /// Flight restrictions and advisories.
-    pub advisories: bool,
+    /// The weather received over the data link.
+    pub weather: bool,
     /// Roads.
     pub roads: bool,
     /// Cities.
@@ -62,9 +60,7 @@ impl Default for MapLayers {
             airways: false,
             obstacles: true,
             traffic: true,
-            precipitation: true,
-            metars: true,
-            advisories: true,
+            weather: true,
             roads: true,
             cities: true,
         }
@@ -104,6 +100,10 @@ pub struct MapSetup {
     pub wind_arrow: bool,
     /// What is drawn.
     pub layers: MapLayers,
+    /// What of the traffic is drawn, while it is.
+    pub traffic: TrafficOnMap,
+    /// What of the weather is drawn, while it is.
+    pub weather: WeatherOnMap,
 }
 
 impl Default for MapSetup {
@@ -124,6 +124,8 @@ impl Default for MapSetup {
             track_log: true,
             wind_arrow: false,
             layers: MapLayers::default(),
+            traffic: TrafficOnMap::default(),
+            weather: WeatherOnMap::default(),
         }
     }
 }

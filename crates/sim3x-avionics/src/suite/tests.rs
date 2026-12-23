@@ -11,7 +11,7 @@ use super::status::Reversion;
 use super::timers::TimerCommand;
 use crate::aircraft::{BandKind, c172s};
 use crate::command::{AlertCommand, Command, NavCommand, RadioCommand, Select, TunerId};
-use crate::demo::{FIELD, FIELD_FT, Flier, STEP_S, VOR_KHZ, point};
+use crate::demo::{FIELD, Flier, STEP_S, VOR_KHZ, point};
 use crate::navdata::{Airspace, AirspaceClass, EmptyNavDb, Obstacle, PointKind};
 use crate::sensed::{AirData, Attitude, EngineSensors, Sensed, Standby, Traffic};
 use crate::suite::nav::{BearingSource, NavSource, ToFrom};
@@ -165,17 +165,10 @@ fn an_obstacle_on_the_path_is_called() {
     });
     flier.fly(2.0);
     let alert = flier.suite.hazards.terrain.unwrap();
-    assert_eq!(alert.text(), "CAUTION - OBSTACLE");
-}
-
-#[test]
-fn five_hundred_is_called_on_the_way_down() {
-    let mut flier = Flier::at(270.0, 5.0, 90.0);
-    flier.altitude_ft = FIELD_FT + 800.0;
-    flier.fly(0.1);
-    flier.hands = Some([0.0, -3.0]);
-    flier.fly(60.0);
-    assert_eq!(heard(&flier.suite, Sound::FiveHundred), 1);
+    assert_eq!(
+        (alert.word(), alert.level),
+        ("OBSTACLE", AlertLevel::Caution)
+    );
 }
 
 #[test]

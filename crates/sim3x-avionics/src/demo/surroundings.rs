@@ -90,8 +90,8 @@ fn traffic(here: LatLon, altitude_ft: f64, now_s: f64) -> Vec<Traffic> {
                 vs_fpm,
                 track_deg: Some((turned + 90.0) % 360.0),
                 ground_speed_kt: speed,
-                on_ground: false,
                 age_s: 0.4,
+                ..Traffic::default()
             }
         })
         .to_vec()

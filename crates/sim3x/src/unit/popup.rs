@@ -2,6 +2,7 @@
 
 mod direct;
 mod find;
+mod hazards;
 mod menus;
 mod modes;
 mod options;
@@ -53,6 +54,7 @@ fn size(popup: &Popup) -> [f32; 2] {
         }
         Popup::Confirm { .. } => [380.0, 210.0],
         Popup::Timer => [340.0, 210.0],
+        Popup::Hazard(about) => hazards::size(*about),
         Popup::PlanPoint(_) => [400.0, 520.0],
         Popup::ModeController => [420.0, 456.0],
         Popup::PfdOptions => [440.0, 560.0],
@@ -93,6 +95,7 @@ pub(crate) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, popup: &Popup) {
         Popup::Tool(tool) => tools::draw(ui, view, window, *tool),
         Popup::Checklist(index) => tools::checklist(ui, view, window, *index),
         Popup::LeanAssist => tools::lean(ui, view, window),
+        Popup::Hazard(about) => hazards::draw(ui, view, window, *about),
         Popup::Direct => direct::draw(ui, view, window),
         Popup::Vnav => vnav::draw(ui, view, window),
         Popup::PlanPoint(index) => plan::point(ui, view, window, *index),

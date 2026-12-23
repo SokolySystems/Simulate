@@ -105,7 +105,6 @@ fn traffic(air: &SupervisorRig, now_us: f64) -> Vec<Traffic> {
             continue;
         };
         let velocity = track.velocity.as_ref().map(|v| v.value);
-        let altitude = track.pressure_altitude_ft.or(track.geometric_altitude_ft);
         let airborne = track.air_ground.and_then(|state| state.value.is_airborne());
         heard.push(Traffic {
             ident: track.callsign.as_ref().map_or_else(
@@ -113,13 +112,15 @@ fn traffic(air: &SupervisorRig, now_us: f64) -> Vec<Traffic> {
                 |callsign| callsign.value.text.trim().to_owned(),
             ),
             at: LatLon::new(position.value.latitude_deg, position.value.longitude_deg),
-            altitude_ft: altitude.map(|feet| f64::from(feet.value)),
+            altitude_ft: track.pressure_altitude_ft.map(|feet| f64::from(feet.value)),
+            geometric_ft: track.geometric_altitude_ft.map(|feet| f64::from(feet.value)),
             vs_fpm: velocity
                 .and_then(|v| v.vertical_rate_fpm)
                 .map_or(0.0, f64::from),
             track_deg: velocity.and_then(|v| v.track_angle_deg_true.or(v.heading_deg)),
             ground_speed_kt: velocity.and_then(|v| v.ground_speed_kt).unwrap_or(0.0),
             on_ground: airborne == Some(false),
+            vehicle: false,
             age_s: ((now_us - track.last_observed_at_micros as f64) / 1e6).max(0.0),
         });
     }

@@ -10,8 +10,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::earth::LatLon;
 
+mod data_link;
 mod validity;
 
+pub use data_link::{DataLink, GroundStation, ReceiverState, Traffic, TrafficService};
 pub use validity::Ages;
 
 /// Cylinders the engine monitor reads.
@@ -146,27 +148,6 @@ pub enum NavGuidance {
         /// The glide slope lies this many degrees above the aircraft, if it transmits.
         up_deg: Option<f64>,
     },
-}
-
-/// An aircraft reported by the traffic receiver.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct Traffic {
-    /// Its flight identification, or its address when it sends none.
-    pub ident: String,
-    /// Where it is.
-    pub at: LatLon,
-    /// Pressure altitude, feet, when it reports one.
-    pub altitude_ft: Option<f64>,
-    /// Vertical speed, feet per minute.
-    pub vs_fpm: f64,
-    /// True ground track, degrees, when known.
-    pub track_deg: Option<f64>,
-    /// Ground speed, knots.
-    pub ground_speed_kt: f64,
-    /// It is on the ground.
-    pub on_ground: bool,
-    /// Seconds since it was last heard.
-    pub age_s: f64,
 }
 
 /// A weather report of an airport.
@@ -310,6 +291,8 @@ pub struct Sensed {
     pub com_receiving: [bool; 2],
     /// A communication radio is transmitting.
     pub com_transmitting: [bool; 2],
+    /// The data link receiver.
+    pub data_link: DataLink,
     /// Traffic, absent when no receiver is working.
     pub traffic: Option<Vec<Traffic>>,
     /// Data-link weather, absent when none is received.

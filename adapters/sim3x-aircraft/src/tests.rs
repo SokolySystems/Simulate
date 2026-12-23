@@ -22,6 +22,7 @@ use crate::{AttitudeServos, Installation, Readings};
 mod data_link;
 mod modes;
 mod protection;
+mod receiver;
 mod sensing;
 
 /// Cycles of the flight controller between two steps of the avionics.

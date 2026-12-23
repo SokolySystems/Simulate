@@ -13,7 +13,7 @@ use super::super::forms::Row;
 use super::super::painter::Painter;
 use super::super::style::{bold, compass, distance};
 use super::chart_frame::{self, Framing};
-use super::{features, layers};
+use super::{features, layers, terrain, traffic};
 
 /// Obstacles show on the map up to this range, nautical miles.
 const OBSTACLES_NM: f64 = 3.0;
@@ -45,6 +45,7 @@ pub(super) fn draw(
                 chart_frame::compass_arc(ui, suite, &map);
             }
             chart_frame::chrome(ui, view, &map);
+            traffic::status(ui.canvas, suite, &map);
             features::draw(ui, view, &map);
             if setup.plan_info && view.state.map.cursor.is_none() {
                 leg_strip(ui, view, area);
@@ -68,7 +69,7 @@ pub(super) fn under(
     if shown.terrain {
         p.shade(map.rect, &layers::relief(suite, map, &view.cache.relief))?;
     }
-    if let Some(rain) = rain.filter(|_| shown.precipitation) {
+    if let Some(rain) = rain.filter(|_| shown.weather) {
         p.shade(map.rect, &layers::precipitation(map, rain))?;
     }
     p.scene(|ui| {
@@ -76,7 +77,7 @@ pub(super) fn under(
         ui.clip(map.rect, |ui| {
             layers::airspaces(ui.canvas, map, &view.cache.around);
             layers::airways(ui.canvas, map, &view.cache.around, range_nm <= 50.0);
-            if shown.advisories {
+            if shown.weather {
                 layers::advisories(ui.canvas, suite, map, |_| true);
             }
         });
@@ -101,11 +102,11 @@ pub(super) fn over(
                 layers::extensions(c, view, map);
             }
             layers::points(c, view, map, range_nm);
-            if let Some(reports) = reports.filter(|_| setup.layers.metars) {
+            if let Some(reports) = reports.filter(|_| setup.layers.weather) {
                 layers::metars(c, map, reports);
             }
             if range_nm <= OBSTACLES_NM {
-                layers::obstacles(c, view, map, false);
+                terrain::obstacles(c, view, map);
             }
         });
     })?;
@@ -117,9 +118,7 @@ pub(super) fn over(
             }
             layers::rings(c, suite, map);
             layers::plan(c, suite, map);
-            if setup.layers.traffic {
-                layers::traffic(c, suite, map);
-            }
+            traffic::on_map(c, suite, map);
             layers::ownship(c, suite, map);
         });
     })
@@ -131,9 +130,7 @@ pub(crate) fn small(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection, ra
     layers::airspaces(c, map, &view.cache.around);
     layers::points(c, view, map, range_nm);
     layers::plan(c, suite, map);
-    if suite.settings.map.layers.traffic {
-        layers::traffic(c, suite, map);
-    }
+    traffic::on_map(c, suite, map);
     layers::ownship(c, suite, map);
 }
 
@@ -195,7 +192,7 @@ pub(super) fn menu(view: &View<'_>) -> Vec<Row> {
         layer(setup, "Topo Shading", |l| &mut l.topography),
         layer(setup, "Terrain", |l| &mut l.terrain),
         layer(setup, "Traffic", |l| &mut l.traffic),
-        layer(setup, "Weather Radar", |l| &mut l.precipitation),
+        layer(setup, "Weather", |l| &mut l.weather),
         layer(setup, "Airspace", |l| &mut l.airspace),
         layer(setup, "Airways", |l| &mut l.airways),
         Row::Button("Measure Distance".to_owned(), measure),

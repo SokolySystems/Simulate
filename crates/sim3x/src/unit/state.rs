@@ -1,6 +1,8 @@
 //! What a display remembers for itself: its page, its windows and its map. Everything
 //! else is the avionics' and shared.
 
+mod hazards;
+
 use std::collections::HashMap;
 
 use sim3x_avionics::Suite;
@@ -9,6 +11,8 @@ use sim3x_avionics::navdata::{NavPoint, PointKind};
 use sim3x_avionics::suite::settings::Side;
 
 use super::act::{ListId, MapAct, Nearest, Page, Popup, Tabs};
+
+pub(crate) use hazards::{HazardLook, look_ahead_s};
 
 /// Ranges of a map: what half of its width spans, nautical miles.
 pub(crate) const RANGES_NM: [f64; 23] = [
@@ -126,8 +130,8 @@ pub(crate) struct State {
     pub(crate) refused: Option<&'static str>,
     /// The host draws terrain beneath the attitude indicator.
     pub(crate) terrain: bool,
-    /// The window of the present terrain or traffic alert was put away.
-    pub(crate) hushed: bool,
+    /// What it shows of the hazards.
+    pub(crate) hazards: HazardLook,
 }
 
 impl State {
@@ -148,14 +152,12 @@ impl State {
             direct: None,
             refused: None,
             terrain: false,
-            hushed: false,
+            hazards: HazardLook::default(),
         }
     }
 
     /// Follows what the avionics did since the last frame.
     pub(crate) fn follow(&mut self, suite: &Suite) {
-        let alert = suite.hazards.terrain.is_some() || suite.hazards.traffic_alert().is_some();
-        self.hushed &= alert;
         let guided = suite.settings.map.auto_zoom && self.map.centre.is_none();
         if let (true, Some(leg), Some(guidance)) = (guided, &suite.fms.leg, suite.fms.guidance) {
             self.map.follow(&leg.to.point.ident, guidance.distance_nm);
@@ -239,7 +241,12 @@ impl State {
         if matches!(self.page, Page::Nearest(_)) {
             return nearest_pages(suite);
         }
-        main_pages(suite)
+        let mut pages = main_pages(suite);
+        // Its own menu brings a page that was taken out back, as long as it is in sight.
+        if !pages.contains(&self.page) {
+            pages.push(self.page);
+        }
+        pages
     }
 
     /// Turns `by` pages on, stopping at the ends.
@@ -267,6 +274,7 @@ pub(crate) fn main_pages(suite: &Suite) -> Vec<Page> {
         Page::Info,
         Page::Engine,
     ];
+    pages.retain(|page| *page != Page::Traffic || suite.settings.hazards.traffic.page);
     if suite.settings.display.checklist_page {
         pages.push(Page::Checklists);
     }

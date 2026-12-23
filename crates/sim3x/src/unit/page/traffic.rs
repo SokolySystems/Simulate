@@ -1,122 +1,233 @@
 //! Traffic round the aircraft.
 
-use sim_glass::{Point, Rect, Theme, Ui, polar, pt};
+mod on_map;
+mod scope;
+mod symbol;
+
+use sim_glass::{ButtonLook, Point, Rect, Theme, Ui, pt};
 
 use sim3x_avionics::Suite;
-use sim3x_avionics::suite::hazards::Threat;
+use sim3x_avionics::earth::wrap_360;
+use sim3x_avionics::sensed::ReceiverState;
+use sim3x_avionics::suite::hazards::TrafficTrack;
+use sim3x_avionics::suite::settings::AltitudeMode;
 
 use super::super::View;
-use super::super::act::{Act, MapAct};
+use super::super::act::{Act, HazardAct};
 use super::super::forms::Row;
-use super::super::style::{bold, narrow};
-use super::super::symbols;
-use super::chart_frame::{range_text, zoom_buttons};
-use super::terrain::alert;
+use super::super::style::{bold, compass};
+use super::alerting::{ALERTS, choice, switch};
+use super::chart_frame::zoom_buttons;
 
-/// Rings and the traffic in them, `range_nm` at the outer one. The nose is up.
-pub(crate) fn scope(
-    ui: &mut Ui<'_, '_, Act>,
-    suite: &Suite,
-    (centre, radius): (Point, f32),
-    range_nm: f64,
-) {
-    for (part, dots) in [(1.0_f32, 24_u8), (0.5, 12)] {
-        let ring = radius * part;
-        ui.canvas.ring(centre, ring, 1.2, Theme::EDGE);
-        for dot in 0..dots {
-            let angle = f32::from(dot) / f32::from(dots) * std::f32::consts::TAU;
-            ui.canvas
-                .disc(polar(centre, ring, angle), 2.0, Theme::WHITE);
-        }
-        let at = polar(centre, ring, 0.785);
-        let text = range_text(range_nm * f64::from(part));
-        let plate = Rect::centred(at, 30.0, 15.0);
-        ui.canvas.fill(plate, Theme::BLACK);
-        ui.canvas.text(at, bold(9.5, Theme::WHITE), &text);
-    }
-    symbols::ownship(ui.canvas, centre, 0.0, radius.min(200.0) * 0.1);
-    let Some(fix) = suite.sensed.gps else { return };
-    let heading = suite.sensed.attitude.and_then(|a| a.heading_deg);
-    let nose = heading.map_or(fix.track_deg, |deg| deg + suite.flight.variation_deg);
-    let mut off_scale = false;
-    for track in &suite.hazards.traffic {
-        let angle = (track.bearing_deg - nose).to_radians() as f32;
-        let part = (track.distance_nm / range_nm) as f32;
-        if part > 1.0 {
-            // A threat past the edge stands on the outer ring.
-            if track.threat == Threat::Alert {
-                off_scale = true;
-                symbols::traffic(ui.canvas, polar(centre, radius, angle), 7.5, track, None);
-            }
-            continue;
-        }
-        let at = polar(centre, radius * part, angle);
-        let turned = track.traffic.track_deg;
-        let turned = turned.map(|deg| (deg - nose).to_radians() as f32);
-        symbols::traffic(ui.canvas, at, 7.5, track, turned);
-        if radius > 150.0 {
-            // The altitude of an aircraft below stands under its symbol.
-            let lower = track.above_ft.is_some_and(|ft| ft < -50.0);
-            let below = pt(at.x, at.y + if lower { 32.0 } else { 24.0 });
-            let name = narrow(9.0, Theme::LABEL);
-            ui.canvas.text(below, name, &track.traffic.ident);
-        }
-    }
-    if off_scale {
-        let at = pt(centre.x, centre.y + radius * 0.75);
-        ui.canvas
-            .text(at, bold(12.0, Theme::YELLOW), "TA OFF SCALE");
-    }
-}
+pub(crate) use on_map::{draw as on_map, status};
+pub(crate) use scope::Scope;
+
+/// Symbols nearer together than this lie over each other, pixels.
+const TOGETHER_PX: f32 = 34.0;
 
 /// The page.
 pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
     let suite = view.suite;
+    let look = &view.state.hazards;
+    let setup = suite.settings.hazards.traffic;
     ui.canvas.fill(area, Theme::BLACK);
+    ui.hit(area, Act::Hazard(HazardAct::Choose(None)));
     let radius = area.w.min(area.h) / 2.0 - 28.0;
     let centre = pt(area.centre().x, area.centre().y + 16.0);
-    ui.clip(area, |ui| {
-        scope(ui, suite, (centre, radius), view.state.map.range_nm());
-    });
-    let source = Rect::new(area.x + 6.0, area.y + 6.0, 112.0, 48.0);
-    ui.canvas.frame(source, 1.0, Theme::EDGE);
-    let state = if suite.sensed.traffic.is_some() {
-        "ADS: OPER"
-    } else {
-        "ADS: FAIL"
+    let known = |ident: &&str| {
+        suite
+            .hazards
+            .traffic
+            .iter()
+            .any(|t| t.traffic.ident == **ident)
     };
-    let failed = suite.sensed.traffic.is_none();
-    let colour = if failed { Theme::YELLOW } else { Theme::WHITE };
-    for (line, y) in [(state, 15.0), ("ALT: UNR", 33.0)] {
-        let at = pt(source.x + 7.0, source.y + y);
-        ui.canvas.text(at, bold(10.5, colour).left(), line);
+    let chosen = look.chosen.as_deref().filter(known);
+    let shown = Scope {
+        centre,
+        radius,
+        rings_nm: &look.rings_nm(),
+        size: 10.0,
+        idents: setup.idents,
+        relative: setup.relative_vectors,
+        chosen,
+    };
+    let mut placed = Vec::new();
+    ui.clip(area, |ui| placed = shown.draw(ui.canvas, suite));
+    for (track, at) in &placed {
+        let ident = Some(track.traffic.ident.clone());
+        let act = Act::Hazard(HazardAct::Choose(ident));
+        ui.hit(Rect::centred(*at, 44.0, 44.0), act);
     }
-    let up = pt(area.x + 50.0, area.y + 68.0);
-    ui.canvas.text(up, bold(10.5, Theme::WHITE), "HDG UP");
-    if failed {
+    source(ui, suite, area);
+    states(ui, suite, area, centre, radius);
+    let corner = pt(area.x + 6.0, area.bottom() - 56.0);
+    on_map::service(ui.canvas, corner, suite);
+    if let Some((track, at)) = placed
+        .iter()
+        .find(|(t, _)| Some(t.traffic.ident.as_str()) == chosen)
+    {
+        details(ui, suite, area, track, next(&placed, track, *at));
+    }
+    if setup.relative_vectors {
+        let plate = Rect::new(area.right() - 124.0, area.bottom() - 42.0, 118.0, 36.0);
+        ui.canvas.fill(plate, Theme::DARK_SHADE);
+        ui.canvas.frame(plate, 1.0, Theme::EDGE);
+        let ahead = super::super::state::look_ahead_s(look.rings_nm()[1]);
+        let time = if ahead < 100.0 {
+            format!("{ahead:.0} sec")
+        } else {
+            format!("{:.0} min", ahead / 60.0)
+        };
+        ui.lines(
+            plate,
+            &format!("Relative Vectors\n{time}"),
+            bold(10.0, symbol::RELATIVE),
+        );
+    }
+    if suite.settings.display.zoom_buttons {
+        let below = Rect::new(area.x, area.y + 18.0, area.w, area.h - 18.0);
+        let zoom = |steps| Act::Hazard(HazardAct::ZoomTraffic(steps));
+        zoom_buttons(ui, below, [zoom(1), zoom(-1)]);
+    }
+}
+
+/// The box that names the receiver and says how it is and which heights are shown.
+fn source(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect) {
+    let source = Rect::new(area.x + 6.0, area.y + 6.0, 112.0, 60.0);
+    ui.canvas.fill(source, Theme::DARK_SHADE);
+    ui.canvas.frame(source, 1.0, Theme::EDGE);
+    let state = suite.sensed.data_link.state;
+    let ads = match state {
+        ReceiverState::Operating => "OPER",
+        ReceiverState::Standby => "STBY",
+        ReceiverState::Unavailable => "UNAVL",
+        ReceiverState::Failed => "FAIL",
+    };
+    let heights = match suite.settings.hazards.traffic.in_force().altitude {
+        AltitudeMode::Unrestricted => "UNR",
+        AltitudeMode::Normal => "NORM",
+        AltitudeMode::Above => "ABV",
+        AltitudeMode::Below => "BLW",
+    };
+    let works = state == ReceiverState::Operating;
+    let colour = if works { Theme::WHITE } else { Theme::YELLOW };
+    let lines = [
+        ("ADS-B RCVR".to_owned(), Theme::WHITE),
+        (format!("ADS: {ads}"), colour),
+        (format!("ALT: {heights}"), Theme::WHITE),
+    ];
+    for (index, (line, colour)) in (0_u8..).zip(lines) {
+        let at = pt(source.x + 7.0, source.y + 12.0 + f32::from(index) * 18.0);
+        ui.canvas.text(at, bold(10.5, colour).left(), &line);
+    }
+}
+
+/// Which way is up, and the words that say why there is nothing to see or to hear.
+fn states(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect, centre: Point, radius: f32) {
+    if let Some((_, heading)) = scope::nose(suite) {
+        let up = if heading { "HDG UP" } else { "TRK UP" };
+        let at = pt(area.right() - 8.0, area.y + 12.0);
+        ui.canvas.text(at, bold(10.5, Theme::WHITE).right(), up);
+    }
+    let words = match suite.sensed.data_link.state {
+        ReceiverState::Operating => None,
+        ReceiverState::Standby => Some("TRAFFIC STANDBY"),
+        ReceiverState::Unavailable => Some("TRAFFIC UNAVAILABLE"),
+        ReceiverState::Failed => Some("TRAFFIC FAILED"),
+    };
+    if let Some(words) = words {
         let at = pt(centre.x, centre.y + radius * 0.5);
-        ui.canvas
-            .text(at, bold(14.0, Theme::YELLOW), "TRAFFIC UNAVAILABLE");
+        ui.canvas.text(at, bold(14.0, Theme::YELLOW), words);
     }
-    if !suite.settings.hazards.traffic {
+    if !suite.settings.hazards.traffic.in_force().alerts {
         let at = pt(centre.x, area.y + 14.0);
         ui.canvas
             .text(at, bold(11.0, Theme::YELLOW), "ALERTS INHIBITED");
     }
-    zoom_buttons(
-        ui,
-        area,
-        [Act::Map(MapAct::Zoom(1)), Act::Map(MapAct::Zoom(-1))],
-    );
+}
+
+/// The next of the aircraft that stand where `chosen` does, `at` on the screen.
+fn next(placed: &[(&TrafficTrack, Point)], chosen: &TrafficTrack, at: Point) -> Option<String> {
+    let together = placed
+        .iter()
+        .filter(|(_, other)| (other.x - at.x).hypot(other.y - at.y) < TOGETHER_PX);
+    let mut idents: Vec<&str> = together.map(|(t, _)| t.traffic.ident.as_str()).collect();
+    idents.sort_unstable();
+    let now = chosen.traffic.ident.as_str();
+    let after = idents.iter().find(|ident| **ident > now);
+    let next = after.or(idents.first()).copied()?;
+    (next != now).then(|| next.to_owned())
+}
+
+/// What is known of the aircraft picked out, and the button that turns to the one behind it.
+fn details(
+    ui: &mut Ui<'_, '_, Act>,
+    suite: &Suite,
+    area: Rect,
+    track: &TrafficTrack,
+    next: Option<String>,
+) {
+    let plate = Rect::new(area.x + 36.0, area.bottom() - 112.0, 112.0, 106.0);
+    ui.canvas.fill(plate, Theme::DARK_SHADE);
+    ui.canvas.frame(plate, 1.0, Theme::EDGE);
+    ui.hit(plate, Act::Nothing);
+    let dashes = || "___".to_owned();
+    let closing = track.closing_kt().map(|kt| format!("{kt:.0}"));
+    let toward = track.traffic.track_deg;
+    let toward = toward.map(|deg| compass(wrap_360(deg - suite.flight.variation_deg)));
+    let speed = toward
+        .as_ref()
+        .map(|_| format!("{:.0}", track.traffic.ground_speed_kt));
+    let lines = [
+        track.traffic.ident.clone(),
+        format!("CR: {}kt", closing.unwrap_or_else(dashes)),
+        format!("TRK: {}°", toward.unwrap_or_else(dashes)),
+        format!("GS: {}kt", speed.unwrap_or_else(dashes)),
+    ];
+    for (index, line) in (0_u8..).zip(lines) {
+        let at = pt(plate.x + 7.0, plate.y + 11.0 + f32::from(index) * 16.0);
+        ui.canvas.text(at, bold(10.5, Theme::WHITE).left(), &line);
+    }
+    let button = Rect::new(plate.x + 4.0, plate.bottom() - 36.0, plate.w - 8.0, 32.0);
+    let look = ButtonLook::default().sized(12.0).enabled(next.is_some());
+    let act = next.map_or(Act::Nothing, |ident| {
+        Act::Hazard(HazardAct::Choose(Some(ident)))
+    });
+    ui.button(button, "Next", look, act);
 }
 
 /// The page's menu.
 pub(super) fn menu(view: &View<'_>) -> Vec<Row> {
+    const HEIGHTS: [(&str, AltitudeMode); 4] = [
+        ("Above", AltitudeMode::Above),
+        ("Normal", AltitudeMode::Normal),
+        ("Below", AltitudeMode::Below),
+        ("Unrestricted", AltitudeMode::Unrestricted),
+    ];
     let setup = view.suite.settings.hazards;
-    vec![
-        alert(setup, "Alerts", |s| &mut s.traffic),
-        super::map::layer(view.suite.settings.map, "Traffic on Map Page", |l| {
-            &mut l.traffic
+    let now = setup.traffic.altitude;
+    let mut rows = Vec::new();
+    // What the hidden page could not show is as it is at power-up, and stays so.
+    if setup.traffic.page {
+        rows.push(switch(setup, "Alerts", ALERTS, |s| &mut s.traffic.alerts));
+        rows.push(choice(setup, "Alt Mode", now, &HEIGHTS, |s, v| {
+            s.traffic.altitude = v;
+        }));
+    }
+    rows.extend([
+        switch(setup, "Flight ID", ["On", "Off"], |s| &mut s.traffic.idents),
+        switch(setup, "Relative Vectors", ["On", "Off"], |s| {
+            &mut s.traffic.relative_vectors
         }),
-    ]
+        shown(view),
+    ]);
+    rows
+}
+
+/// Takes the page out of the pages, and puts it back.
+pub(super) fn shown(view: &View<'_>) -> Row {
+    let setup = view.suite.settings.hazards;
+    switch(setup, "Traffic Page", ["Show", "Hide"], |s| {
+        &mut s.traffic.page
+    })
 }
