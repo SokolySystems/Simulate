@@ -1,0 +1,13 @@
+[package]
+name = "sim3x-flightgear"
+description = "Installs the Sim3X flight deck in an aircraft FlightGear flies: its properties feed the avionics, whose servos and radios it follows"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sim3x-avionics = { workspace = true }
+thiserror = { workspace = true }

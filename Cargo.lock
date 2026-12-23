@@ -7259,6 +7259,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim3x-flightgear"
+version = "0.1.0"
+dependencies = [
+ "sim3x-avionics",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "sim3x-navdata"
 version = "0.1.0"
 dependencies = [

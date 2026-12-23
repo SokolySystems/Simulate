@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<PropertyList>
+  <generic>
+    <input>
+      <line_separator>newline</line_separator>
+      <var_separator>tab</var_separator>
+      <chunk><name>/instrumentation/comm[0]/frequencies/selected-mhz</name><type>double</type><node>/instrumentation/comm[0]/frequencies/selected-mhz</node></chunk>
+      <chunk><name>/instrumentation/comm[0]/frequencies/standby-mhz</name><type>double</type><node>/instrumentation/comm[0]/frequencies/standby-mhz</node></chunk>
+      <chunk><name>/instrumentation/comm[1]/frequencies/selected-mhz</name><type>double</type><node>/instrumentation/comm[1]/frequencies/selected-mhz</node></chunk>
+      <chunk><name>/instrumentation/comm[1]/frequencies/standby-mhz</name><type>double</type><node>/instrumentation/comm[1]/frequencies/standby-mhz</node></chunk>
+      <chunk><name>/instrumentation/nav[0]/frequencies/selected-mhz</name><type>double</type><node>/instrumentation/nav[0]/frequencies/selected-mhz</node></chunk>
+      <chunk><name>/instrumentation/nav[0]/frequencies/standby-mhz</name><type>double</type><node>/instrumentation/nav[0]/frequencies/standby-mhz</node></chunk>
+      <chunk><name>/instrumentation/nav[1]/frequencies/selected-mhz</name><type>double</type><node>/instrumentation/nav[1]/frequencies/selected-mhz</node></chunk>
+      <chunk><name>/instrumentation/nav[1]/frequencies/standby-mhz</name><type>double</type><node>/instrumentation/nav[1]/frequencies/standby-mhz</node></chunk>
+      <chunk><name>/instrumentation/transponder/id-code</name><type>double</type><node>/instrumentation/transponder/id-code</node></chunk>
+      <chunk><name>/instrumentation/altimeter/setting-inhg</name><type>double</type><node>/instrumentation/altimeter/setting-inhg</node></chunk>
+    </input>
+  </generic>
+</PropertyList>

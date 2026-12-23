@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<PropertyList>
+  <generic>
+    <input>
+      <line_separator>newline</line_separator>
+      <var_separator>tab</var_separator>
+      <chunk><name>/controls/flight/aileron</name><type>double</type><node>/controls/flight/aileron</node></chunk>
+      <chunk><name>/controls/flight/elevator</name><type>double</type><node>/controls/flight/elevator</node></chunk>
+      <chunk><name>/controls/flight/elevator-trim</name><type>double</type><node>/controls/flight/elevator-trim</node></chunk>
+    </input>
+  </generic>
+</PropertyList>

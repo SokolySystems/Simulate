@@ -112,6 +112,7 @@ cargo run -p simulate-app --release -- --render-flock-videos videos
 | `sim-navigate` | `adapters/sim-navigate` | Navigate visual navigation and fusion |
 | `sim-pilotage` | `adapters/sim-pilotage` | Pilotage vehicle and camera bridge |
 | `sim3x-aircraft` | `adapters/sim3x-aircraft` | Installs the Sim3X flight deck in a simulated aircraft: sensors, engine probes and radio receivers into the avionics, the flight director's attitude into the flight controller's servos |
+| `sim3x-flightgear` | `adapters/sim3x-flightgear` | Installs the Sim3X flight deck in an aircraft FlightGear flies: its properties into the avionics, the servos and radio settings back; `flightgear` holds the protocol files, named to FlightGear with `--data` |
 | `sim3x-navdata` | `adapters/sim3x-navdata` | Navigation database of the Sim3X flight deck: the embedded airports with the compiled FAA waypoint, procedure and airspace packs, obstacles, terrain and magnetic variation behind `sim3x-avionics`'s `NavDb` |
 | `sim3x-panel` | `adapters/sim3x-panel` | The Sim3X panel for a window: display, bezel and mode controller with their maps, worked by touch, in the simulator and on other devices |
 | `ironbird` | `apps/ironbird` | Headless XIL, calibration, and design-estimation runner |

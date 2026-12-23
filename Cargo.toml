@@ -23,6 +23,7 @@ members = [
     "adapters/sim-navigate",
     "adapters/sim-pilotage",
     "adapters/sim3x-aircraft",
+    "adapters/sim3x-flightgear",
     "adapters/sim3x-navdata",
     "adapters/sim3x-panel",
     "apps/ironbird",
