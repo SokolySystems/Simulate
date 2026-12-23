@@ -1,10 +1,11 @@
 //! The panel among the other views of the cockpit.
 
 use sim_glass_maps::{GlassMaps, MapSources};
+use sim3x_panel::{Panel, standard_margin_px};
 use tracing::warn;
 
 use super::super::CockpitRig;
-use super::{Fitting, GlassPanel};
+use super::Fitting;
 use crate::flight::Flight;
 use crate::map_rig::MapLibreRig;
 
@@ -12,14 +13,14 @@ impl CockpitRig {
     /// The glass panel, while the instruments are shown and `None` in an aircraft without
     /// one.
     #[must_use]
-    pub fn glass_shown(&self) -> Option<&GlassPanel> {
+    pub fn glass_shown(&self) -> Option<&Panel> {
         self.glass
             .panel()
             .filter(|_| self.shows_instruments() && self.panels_apart.is_none())
     }
 
     /// The glass panel to work, on the same terms.
-    pub fn glass_panel_mut(&mut self) -> Option<&mut GlassPanel> {
+    pub fn glass_panel_mut(&mut self) -> Option<&mut Panel> {
         let shown = self.shows_instruments() && self.panels_apart.is_none();
         self.glass.panel_mut().filter(|_| shown)
     }
@@ -34,16 +35,18 @@ impl CockpitRig {
             return;
         }
         self.glass.ask(&self.device, suite.sensed.uptime_s);
-        let engine = self.maps.as_ref();
         let Some(panel) = self.glass.panel_mut() else {
             return;
         };
-        panel.draw(
-            (&self.device, queue),
-            (self.surface_size, self.safe_area),
-            (suite, database),
-            || engine.and_then(MapLibreRig::glass_maps),
-        );
+        if panel.wants_maps() {
+            panel.use_maps(self.maps.as_ref().and_then(MapLibreRig::glass_maps));
+        }
+        let window = self.surface_size;
+        let margins = self
+            .safe_area
+            .margins_px(window.map(|px| px as f32), [standard_margin_px(window); 4]);
+        panel.stand_in(window, margins);
+        panel.draw((&self.device, queue), (suite, database));
     }
 }
 

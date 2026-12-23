@@ -1,0 +1,18 @@
+[package]
+name = "sim-glass-link"
+description = "Shows a glass panel on another device: the avionics' state goes out over the local network, the crew's actions and the panel's wish for files come back"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+postcard = { version = "1.1.3", features = ["use-std"] }
+serde = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

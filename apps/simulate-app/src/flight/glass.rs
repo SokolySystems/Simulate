@@ -16,6 +16,7 @@ use sim3x::command::Command;
 use sim3x::sensed::Traffic;
 use sim3x_aircraft::Installation;
 use sim3x_navdata::{Parts, Sim3xNavDb};
+use sim3x_panel::CrewAction;
 
 use super::Flight;
 use super::mode::{self, Mode};
@@ -144,9 +145,18 @@ impl Flight {
         self.glass.heard = Heard { at, traffic };
     }
 
-    /// Holds or lets go of the autopilot disconnect button on the yoke.
-    pub const fn hold_glass_disconnect(&mut self, held: bool) {
-        self.glass.disconnect_held = held;
+    /// Does what a hand on the panel asked for, whichever panel it was.
+    pub fn work_glass(&mut self, action: CrewAction) {
+        match action {
+            CrewAction::Command(command) => self.command_glass(command),
+            CrewAction::HoldDisconnect(held) => self.glass.disconnect_held = held,
+        }
+    }
+
+    /// Whether the crew holds the autopilot disconnect button.
+    #[cfg(test)]
+    pub const fn glass_disconnect_held(&self) -> bool {
+        self.glass.disconnect_held
     }
 
     /// The navigation database of the glass panel: the airports embedded in the program,

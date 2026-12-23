@@ -65,3 +65,28 @@ fn an_obstacle_file_is_taken_from_any_path() {
     assert!(matches!(error, NavDataError::Read { .. }));
     assert!(error.to_string().contains("/no/such/file"), "{error}");
 }
+
+#[test]
+fn the_files_a_find_reads_make_the_same_parts_elsewhere() {
+    let (first, second) = (Directory::new("near"), Directory::new("far"));
+    let elsewhere = Directory::new("elsewhere");
+    first.write("cifp_procedures.bin", b"first");
+    first.write("manifest.json", br#"{"airac_code": "2610"}"#);
+    second.write("cifp_procedures.bin", b"second");
+    second.write("nasr_waypoints.bin", b"waypoints");
+    second.write("manifest.json", br#"{"airac_code": "2611"}"#);
+    let directories = [first.0.clone(), second.0.clone()];
+    for path in Parts::files(&directories) {
+        let name = path.file_name().and_then(|name| name.to_str());
+        let name = name.expect("a name").to_owned();
+        assert!(Parts::file_names().contains(&name));
+        elsewhere.write(&name, &std::fs::read(&path).expect("it is there"));
+    }
+    let (here, there) = (
+        Parts::find(&directories),
+        Parts::find(std::slice::from_ref(&elsewhere.0)),
+    );
+    assert_eq!(here.procedures, there.procedures);
+    assert_eq!(here.waypoints, there.waypoints);
+    assert_eq!(here.waypoint_cycle, there.waypoint_cycle);
+}

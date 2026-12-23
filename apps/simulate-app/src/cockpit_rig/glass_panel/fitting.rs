@@ -3,9 +3,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use sim3x_panel::{Panel, PanelError};
 use tracing::error;
 
-use super::GlassPanel;
+/// The avionics have been on this long when a flight begins in the air: the crew passed
+/// the start-up page long before.
+const STARTED_LONG_AGO_S: f64 = 300.0;
 
 /// The panel of the aircraft flown, if it has one.
 #[derive(Default)]
@@ -14,9 +17,9 @@ pub(in crate::cockpit_rig) enum Fitting {
     #[default]
     None,
     /// It is being built.
-    Building(Rc<RefCell<Option<GlassPanel>>>),
+    Building(Rc<RefCell<Option<Panel>>>),
     /// It is there.
-    Fitted(Box<GlassPanel>),
+    Fitted(Box<Panel>),
     /// It could not be built, which was logged.
     Failed,
 }
@@ -29,7 +32,7 @@ impl Fitting {
             *self = Self::Building(Rc::clone(&done));
             let device = device.clone();
             run(async move {
-                match GlassPanel::new(device, uptime_s).await {
+                match switch_on(&device, uptime_s).await {
                     Ok(panel) => *done.borrow_mut() = Some(panel),
                     Err(error) => error!(%error, "the glass panel cannot be drawn"),
                 }
@@ -45,19 +48,27 @@ impl Fitting {
         }
     }
 
-    pub(in crate::cockpit_rig) fn panel(&self) -> Option<&GlassPanel> {
+    pub(in crate::cockpit_rig) fn panel(&self) -> Option<&Panel> {
         match self {
             Self::Fitted(panel) => Some(panel),
             _ => None,
         }
     }
 
-    pub(in crate::cockpit_rig) fn panel_mut(&mut self) -> Option<&mut GlassPanel> {
+    pub(in crate::cockpit_rig) fn panel_mut(&mut self) -> Option<&mut Panel> {
         match self {
             Self::Fitted(panel) => Some(panel),
             _ => None,
         }
     }
+}
+
+async fn switch_on(device: &wgpu::Device, uptime_s: f64) -> Result<Panel, PanelError> {
+    let mut panel = Panel::new(device).await?;
+    if uptime_s > STARTED_LONG_AGO_S {
+        panel.pass_startup();
+    }
+    Ok(panel)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -35,6 +35,8 @@ pub(in crate::app) struct GlassExchange {
     pub(super) follow_route: bool,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) navdata: super::navdata::Loading,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) link: super::link::GlassLink,
 }
 
 impl GlassExchange {

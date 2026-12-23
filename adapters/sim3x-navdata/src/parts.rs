@@ -98,6 +98,34 @@ impl Parts {
         }
     }
 
+    /// The names of the files [`find`](Self::find) looks for, the manifests included.
+    #[must_use]
+    pub fn file_names() -> Vec<String> {
+        [WAYPOINTS, PROCEDURES, SERVICE_LEVELS, AIRSPACE, OBSTACLES]
+            .into_iter()
+            .chain(MANIFESTS)
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The files [`find`](Self::find) would read in `directories`: gathered in one
+    /// directory of another device, they make the same parts there.
+    #[must_use]
+    pub fn files(directories: &[PathBuf]) -> Vec<PathBuf> {
+        let first = |name: &str| {
+            let mut paths = directories.iter().map(|directory| directory.join(name));
+            paths.find(|path| path.is_file())
+        };
+        let packs = [WAYPOINTS, PROCEDURES, SERVICE_LEVELS, AIRSPACE, OBSTACLES];
+        let mut files: Vec<PathBuf> = packs.into_iter().filter_map(first).collect();
+        let beside = first(WAYPOINTS).and_then(|path| Some(path.parent()?.to_owned()));
+        files.extend(beside.into_iter().flat_map(|directory| {
+            let manifests = MANIFESTS.map(|name| directory.join(name));
+            manifests.into_iter().filter(|path| path.is_file())
+        }));
+        files
+    }
+
     /// These parts with the obstacle file at `path`.
     ///
     /// # Errors

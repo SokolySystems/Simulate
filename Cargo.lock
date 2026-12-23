@@ -6621,6 +6621,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-glass-link"
+version = "0.1.0"
+dependencies = [
+ "postcard",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "sim-glass-maps"
 version = "0.1.0"
 dependencies = [
@@ -7210,6 +7221,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim3x-panel"
+version = "0.1.0"
+dependencies = [
+ "postcard",
+ "serde",
+ "sim-glass",
+ "sim-glass-maps",
+ "sim-glass-view",
+ "sim-render",
+ "sim3x",
+ "thiserror 2.0.21",
+ "tracing",
+ "web-time",
+ "wgpu",
+]
+
+[[package]]
 name = "simba"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7281,8 +7309,8 @@ dependencies = [
  "sim-flock",
  "sim-geo",
  "sim-glass",
+ "sim-glass-link",
  "sim-glass-maps",
- "sim-glass-view",
  "sim-indicate",
  "sim-input",
  "sim-link",
@@ -7304,6 +7332,7 @@ dependencies = [
  "sim3x",
  "sim3x-aircraft",
  "sim3x-navdata",
+ "sim3x-panel",
  "syspack",
  "thiserror 2.0.21",
  "tokio",

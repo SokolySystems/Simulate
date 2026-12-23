@@ -3,14 +3,16 @@
 
 mod exchange;
 #[cfg(not(target_arch = "wasm32"))]
+mod link;
+#[cfg(not(target_arch = "wasm32"))]
 mod navdata;
 #[cfg(test)]
 mod tests;
 
 use sim_glass::TouchPhase;
 use sim3x::command::{Command, Select};
-use sim3x::face::Worked;
 use sim3x::suite::afcs::{AfcsKey, Lateral};
+use sim3x_panel::{CrewAction, Panel, Shown};
 use tracing::info;
 
 use super::FlightApp;
@@ -56,35 +58,39 @@ impl FlightApp {
     }
 
     fn glass_finger(&mut self, id: u32, phase: TouchPhase, at: [f64; 2]) -> bool {
-        let Some(panel) = self
-            .cockpit_rig
-            .as_mut()
-            .and_then(|rig| rig.glass_panel_mut())
-        else {
-            return false;
-        };
-        if !panel.takes(id, phase, at) {
-            return false;
-        }
-        let worked = panel.finger(id, phase, at);
-        self.work_glass(worked);
-        true
+        self.work_glass(|panel, shown| {
+            panel
+                .takes(id, phase, at)
+                .then(|| panel.finger(id, phase, at, shown))
+        })
     }
 
     /// Turns the knob under the cursor by the mouse wheel. Returns whether the cursor is
     /// on the panel.
     pub(super) fn glass_wheel(&mut self, rows: f64) -> bool {
         let at = self.cursor_px;
-        let Some(panel) = self
+        self.work_glass(|panel, shown| panel.covers(at).then(|| panel.scroll(at, -rows, shown)))
+    }
+
+    /// Lets `hand` work the panel, and has the aircraft do what it asks for. Returns
+    /// whether there is a panel and the hand was on it.
+    fn work_glass(
+        &mut self,
+        hand: impl FnOnce(&mut Panel, Shown<'_>) -> Option<Vec<CrewAction>>,
+    ) -> bool {
+        let panel = self
             .cockpit_rig
             .as_mut()
-            .and_then(|rig| rig.glass_panel_mut())
-            .filter(|panel| panel.covers(at))
-        else {
+            .and_then(|rig| rig.glass_panel_mut());
+        let (Some(panel), Some((suite, database))) = (panel, self.flight.glass_in_use()) else {
             return false;
         };
-        let worked = panel.scroll(at, -rows);
-        self.work_glass(worked);
+        let Some(actions) = hand(panel, (suite, database)) else {
+            return false;
+        };
+        for action in actions {
+            self.flight.work_glass(action);
+        }
         true
     }
 
@@ -157,6 +163,8 @@ impl FlightApp {
         #[cfg(not(target_arch = "wasm32"))]
         self.glass.load_navdata(&mut self.flight);
         if self.flight.glass().is_none() {
+            #[cfg(not(target_arch = "wasm32"))]
+            self.glass.link.step(&mut self.flight);
             return;
         }
         if self
@@ -166,40 +174,11 @@ impl FlightApp {
             self.sync_efb_route_to_rig();
         }
         self.follow_route_on_glass();
-        let Some(rig) = self.cockpit_rig.as_mut() else {
-            return;
-        };
-        self.glass.hear_traffic(&mut self.flight, rig.supervisor());
-        let held = rig.glass_panel_mut().and_then(|panel| panel.held());
-        self.work_glass(held);
-    }
-
-    fn work_glass(&mut self, worked: Option<Worked>) {
-        let Some(worked) = worked else {
-            return;
-        };
-        match worked {
-            Worked::Autopilot(key) => self.flight.command_glass(Command::Afcs(key)),
-            Worked::Disconnect(held) => {
-                if held {
-                    let key = Command::Afcs(AfcsKey::Disconnect);
-                    self.flight.command_glass(key);
-                }
-                self.flight.hold_glass_disconnect(held);
-            }
-            Worked::Display(input) => {
-                let panel = self
-                    .cockpit_rig
-                    .as_mut()
-                    .and_then(|rig| rig.glass_panel_mut());
-                let commands = match (panel, self.flight.glass_in_use()) {
-                    (Some(panel), Some((suite, database))) => panel.handle(&input, suite, database),
-                    _ => Vec::new(),
-                };
-                for command in commands {
-                    self.flight.command_glass(command);
-                }
-            }
+        if let Some(rig) = &self.cockpit_rig {
+            self.glass.hear_traffic(&mut self.flight, rig.supervisor());
         }
+        self.work_glass(|panel, shown| Some(panel.held(shown)));
+        #[cfg(not(target_arch = "wasm32"))]
+        self.glass.link.step(&mut self.flight);
     }
 }

@@ -4,10 +4,15 @@ use sim_glass::{Point, pt};
 use sim_render::ViewportRect;
 use sim3x::face::{FACE_PX, SCREEN};
 
-use super::super::safe_area::SafeAreaInsets;
-
 /// Space kept from the edges of the window, as a part of its height.
 const MARGIN: f32 = 0.008;
+
+/// The margin the panel keeps from every edge of a window where nothing else asks for more,
+/// pixels.
+#[must_use]
+pub fn standard_margin_px([_, height]: [u32; 2]) -> f32 {
+    height as f32 * MARGIN
+}
 
 /// How much of the window the panel takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -51,11 +56,11 @@ impl Default for Placement {
 }
 
 impl Placement {
-    /// The same panel in a window of `window_px`.
-    pub(super) fn on(self, window_px: [u32; 2], insets: SafeAreaInsets) -> Self {
+    /// The same panel in a window of `window_px`, clear of the left, top, right and bottom
+    /// `margins`, pixels.
+    pub(super) fn on(self, window_px: [u32; 2], margins: [f32; 4]) -> Self {
         let [width, height] = window_px.map(|px| px.max(1) as f32);
-        let standard = height * MARGIN;
-        let [left, top, right, bottom] = insets.margins_px([width, height], [standard; 4]);
+        let [left, top, right, bottom] = margins;
         let room = [
             (width - left - right).max(1.0),
             (height - top - bottom).max(1.0),
@@ -128,7 +133,6 @@ impl Placement {
     }
 
     /// The pixel of the window over a place on the display's screen.
-    #[cfg(test)]
     pub(super) fn window_px_of(&self, [x, y]: [f32; 2]) -> [f64; 2] {
         let [left, top] = self.at_px;
         [

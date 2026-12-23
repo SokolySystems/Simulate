@@ -1,4 +1,4 @@
-//! One route on the panel and the tablet.
+//! One route on the panel and the tablet, and the panel on another device.
 
 use sim3x::command::Command;
 use sim3x::suite::fms::PlanCommand;
@@ -68,4 +68,100 @@ fn a_new_panel_gets_the_route_of_the_tablet() {
     both.share_route(&mut flight, &mut tablet, &catalog);
     assert_eq!(on_panel(&flight), ["KPHL"]);
     assert_eq!(on_tablet(&tablet), ["KPHL"]);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod on_another_device {
+    use std::time::Duration;
+
+    use sim_core::ControlInputs;
+    use sim_glass_link::{Schema, Station};
+    use sim_scenario::SimTimeScale;
+    use sim3x::command::{Command, Select};
+    use sim3x_panel::{CrewAction, Received, specimen};
+
+    use super::super::link::GlassLink;
+    use super::glass_flight;
+    use crate::flight::Flight;
+
+    const PATIENCE: Duration = Duration::from_secs(20);
+
+    struct Beside {
+        flight: Flight,
+        link: GlassLink,
+        station: Station<Received, CrewAction>,
+    }
+
+    impl Beside {
+        fn new() -> Self {
+            let (link, address) = GlassLink::on_any_port();
+            let schema = Schema::of(&specimen()).unwrap();
+            let station = Station::connect_blocking(address, schema, PATIENCE).unwrap();
+            Self {
+                flight: glass_flight(),
+                link,
+                station,
+            }
+        }
+
+        /// Flies until the device shows avionics that are `as_wanted`.
+        fn until(&mut self, as_wanted: impl Fn(&Received) -> bool) -> Received {
+            for _ in 0..2_000 {
+                self.flight
+                    .advance_by(0.02, ControlInputs::default(), SimTimeScale::RealTime)
+                    .unwrap();
+                self.link.step(&mut self.flight);
+                let shown = self.station.latest_blocking(Duration::from_millis(5));
+                if let Some(shown) = shown.filter(&as_wanted) {
+                    return shown;
+                }
+                assert!(self.station.ended().is_none());
+            }
+            panic!("the device never showed that");
+        }
+    }
+
+    #[test]
+    fn it_shows_the_avionics_and_its_crew_works_them() {
+        let mut beside = Beside::new();
+        let shown = beside.until(|shown| shown.suite.sensed.gps.is_some());
+        assert_eq!(shown.suite.aircraft.registration, "N642SP");
+        let turn = Command::Select(Select::TurnHeading(10));
+        let before = shown.suite.selections.heading_deg;
+        beside.station.send(&CrewAction::Command(turn)).unwrap();
+        let after = beside.until(|shown| shown.suite.selections.heading_deg != before);
+        let turned = (after.suite.selections.heading_deg - before).rem_euclid(360.0);
+        assert!((turned - 10.0).abs() < 1e-6, "{turned}");
+        assert_eq!(
+            beside.flight.glass().unwrap().selections.heading_deg,
+            after.suite.selections.heading_deg
+        );
+    }
+
+    #[test]
+    fn a_disconnect_button_held_there_is_let_go_of_when_it_leaves() {
+        let mut beside = Beside::new();
+        beside
+            .station
+            .send(&CrewAction::HoldDisconnect(true))
+            .unwrap();
+        while !beside.flight.glass_disconnect_held() {
+            beside.until(|_| true);
+        }
+        let Beside {
+            mut flight,
+            mut link,
+            station,
+        } = beside;
+        drop(station);
+        let began = std::time::Instant::now();
+        while link.has_stations() {
+            assert!(began.elapsed() < PATIENCE);
+            std::thread::yield_now();
+        }
+        while flight.glass_disconnect_held() {
+            assert!(began.elapsed() < PATIENCE);
+            link.step(&mut flight);
+        }
+    }
 }

@@ -9,7 +9,6 @@ use sim_core::ControlInputs;
 use sim_glass::TouchPhase;
 use sim_scenario::SimTimeScale;
 use sim3x::command::{Command, Select};
-use sim3x::face::Worked;
 use sim3x::suite::afcs::AfcsKey;
 use sim3x::suite::fms::{FlightPlan, PlanCommand, PlanPoint};
 use sim3x_navdata::{Parts, Sim3xNavDb};
@@ -59,14 +58,12 @@ impl VerifyHarness {
             return;
         };
         let at_px = panel.window_px_of(at);
-        let mut commands = Vec::new();
+        let mut actions = Vec::new();
         for phase in [TouchPhase::Down, TouchPhase::Up] {
-            if let Some(Worked::Display(input)) = panel.finger(1, phase, at_px) {
-                commands.extend(panel.handle(&input, suite, database));
-            }
+            actions.extend(panel.finger(1, phase, at_px, (suite, database)));
         }
-        for command in commands {
-            self.flight.command_glass(command);
+        for action in actions {
+            self.flight.work_glass(action);
         }
     }
 }

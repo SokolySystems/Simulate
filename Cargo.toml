@@ -4,6 +4,7 @@ members = [
     "adapters/sim-aviate",
     "adapters/sim-chain-trial",
     "adapters/sim-flight-chain",
+    "adapters/sim-glass-link",
     "adapters/sim-glass-maps",
     "adapters/sim-glass-view",
     "adapters/sim-indicate",
@@ -23,6 +24,7 @@ members = [
     "adapters/sim-pilotage",
     "adapters/sim3x-aircraft",
     "adapters/sim3x-navdata",
+    "adapters/sim3x-panel",
     "apps/ironbird",
     "apps/link-replay",
     "apps/nav-trial",
@@ -105,6 +107,7 @@ sim-flock = { path = "crates/sim-flock" }
 sim-geo = { path = "crates/sim-geo" }
 sim-glass = { path = "crates/sim-glass" }
 sim3x = { path = "crates/sim3x" }
+sim-glass-link = { path = "adapters/sim-glass-link" }
 sim-glass-maps = { path = "adapters/sim-glass-maps" }
 sim-glass-view = { path = "adapters/sim-glass-view" }
 sim-indicate = { path = "adapters/sim-indicate" }
@@ -115,6 +118,7 @@ sim-maplibre = { path = "adapters/sim-maplibre" }
 sim-navdata = { path = "adapters/sim-navdata" }
 sim3x-aircraft = { path = "adapters/sim3x-aircraft" }
 sim3x-navdata = { path = "adapters/sim3x-navdata" }
+sim3x-panel = { path = "adapters/sim3x-panel" }
 sim-navigate = { path = "adapters/sim-navigate" }
 sim-oms = { path = "crates/sim-oms" }
 sim-orbital = { path = "crates/sim-orbital" }

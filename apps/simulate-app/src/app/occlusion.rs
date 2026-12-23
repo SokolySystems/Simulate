@@ -54,7 +54,7 @@ impl FlightApp {
             let sim_running = self.view_and_time_scale().1 != sim_scenario::SimTimeScale::Paused;
             let maps = self.cockpit_rig.as_ref().and_then(CockpitRig::maps);
             let maps_streaming = maps.is_some_and(crate::map_rig::MapLibreRig::needs_redraw);
-            let panel_clients = self.panel_bridge_has_clients();
+            let panel_clients = self.panel_bridge_has_clients() || self.glass.link.has_stations();
             let active = sim_running || maps_streaming || panel_clients;
             let ms = if panel_clients {
                 16
