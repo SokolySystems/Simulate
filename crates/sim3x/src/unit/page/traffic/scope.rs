@@ -29,6 +29,16 @@ pub(crate) struct Scope<'a> {
     pub(crate) chosen: Option<&'a str>,
 }
 
+/// A ring of dashes of equal length, however large it is.
+pub(in super::super) fn dashed_ring(c: &mut Canvas<'_>, centre: Point, radius: f32) {
+    let dashes = (radius * 0.4).round().max(8.0);
+    let turn = std::f32::consts::TAU / dashes;
+    for dash in 0..dashes as u32 {
+        let from = dash as f32 * turn;
+        c.arc(centre, radius, [from, turn * 0.55], 1.3, Theme::LABEL);
+    }
+}
+
 /// Where the nose points, true degrees, and whether that is the heading and not the track.
 pub(super) fn nose(suite: &Suite) -> Option<(f64, bool)> {
     let fix = suite.sensed.gps?;
@@ -113,7 +123,7 @@ impl Scope<'_> {
 
     fn ring(&self, c: &mut Canvas<'_>, nm: f64) {
         let ring = self.radius * (nm / self.range_nm()) as f32;
-        c.ring(self.centre, ring, 1.2, Theme::EDGE);
+        dashed_ring(c, self.centre, ring);
         for hour in 0..12_u8 {
             let at = polar(
                 self.centre,

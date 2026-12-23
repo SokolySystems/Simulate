@@ -17,7 +17,7 @@ use crate::navdata::{NavDb, PointKind};
 use crate::refusal::Refusal;
 use crate::sensed::{
     Ages, AirData, Attitude, DataLink, EngineSensors, GpsFix, NavGuidance, NavSignal,
-    ReceiverState, Sensed, Servos,
+    ReceiverState, Sensed, Servos, Weather,
 };
 use crate::suite::fms::PlanCommand;
 
@@ -71,8 +71,9 @@ pub struct Flier {
     pub hands: Option<[f64; 2]>,
     /// Changes what the sensors give, as a failed one does.
     pub fault: fn(&mut Sensed),
-    /// There are other aircraft, weather, satellites and a running engine.
-    surroundings: bool,
+    /// The weather that is broadcast, absent where there is no other aircraft, satellite or
+    /// running engine to see either.
+    pub weather: Option<Weather>,
 }
 
 impl Flier {
@@ -100,7 +101,7 @@ impl Flier {
             uptime_s: 100.0,
             hands: None,
             fault: |_| {},
-            surroundings: false,
+            weather: None,
         };
         flier.trim_for(105.0);
         flier.fly(1.0);
@@ -113,7 +114,7 @@ impl Flier {
     pub fn touring() -> Self {
         let mut flier = Self::at(262.0, 24.0, 70.0);
         flier.world = World::country();
-        flier.surroundings = true;
+        flier.weather = Some(surroundings::weather());
         flier.wind = [-6.0, 11.0];
         flier.uptime_s = 1_900.0;
         for (index, ident) in ["VPBRG", "KTST"].into_iter().enumerate() {
@@ -190,10 +191,9 @@ impl Flier {
             ages: Ages::default(),
             ..Sensed::default()
         };
-        let mut sensed = if self.surroundings {
-            surroundings::add(sensed, self.uptime_s)
-        } else {
-            sensed
+        let mut sensed = match &self.weather {
+            Some(weather) => surroundings::add(sensed, weather, self.uptime_s),
+            None => sensed,
         };
         (self.fault)(&mut sensed);
         sensed

@@ -157,22 +157,6 @@ pub(super) const SHOTS: &[Shot] = &[
         }));
         page(crew, Page::Plan);
     }),
-    ("24-weather-tab-0", |crew| {
-        tab(crew, Page::Weather, Tabs::Weather, 0)
-    }),
-    ("24-weather-tab-1", |crew| {
-        tab(crew, Page::Weather, Tabs::Weather, 1)
-    }),
-    ("24-weather-tab-2", |crew| {
-        tab(crew, Page::Weather, Tabs::Weather, 2)
-    }),
-    ("24-weather-tab-3", |crew| {
-        tab(crew, Page::Weather, Tabs::Weather, 3)
-    }),
-    ("24-weather-none", |crew| {
-        crew.flier.fault = |sensed| sensed.weather = None;
-        page(crew, Page::Weather);
-    }),
     ("25-terrain", |crew| page(crew, Page::Terrain)),
     ("25-terrain-low", |crew| {
         crew.flier.altitude_ft = 700.0;

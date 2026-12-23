@@ -2,7 +2,7 @@ use super::super::{HazardAlert, HazardKind};
 use super::{all_heard, heard};
 use crate::command::{AlertCommand, Command, Setting};
 use crate::demo::{FIELD, FIELD_FT, Flier};
-use crate::navdata::Obstacle;
+use crate::navdata::{NavDb, Obstacle};
 use crate::suite::alerts::{AlertLevel, Sound};
 use crate::suite::fms::PlanCommand;
 use crate::suite::settings::{CautionElevation, HazardSetup, LookAhead, Sensitivity, TerrainSetup};
@@ -217,4 +217,17 @@ fn five_hundred_is_called_above_the_destination_and_no_other_airport() {
     assert_eq!(descend(&["KFAR", "KTST"]), 1);
     assert_eq!(descend(&["KTST", "KFAR"]), 0);
     assert_eq!(descend(&[]), 0);
+}
+
+#[test]
+fn the_place_of_a_warning_is_where_the_ground_is_met() {
+    let mut flier = Flier::touring();
+    // Before a hill, lower than its top.
+    flier.at = FIELD.moved(270.0, 28.5);
+    flier.altitude_ft = 700.0;
+    flier.fly(3.0);
+    let at = flier.suite.hazards.terrain.unwrap().at.unwrap();
+    let ground = flier.world.terrain_ft(at).unwrap();
+    assert!(ground > flier.altitude_ft, "{ground} {}", flier.altitude_ft);
+    assert!(at.distance_nm(flier.at) > 0.3, "not beneath the aircraft");
 }

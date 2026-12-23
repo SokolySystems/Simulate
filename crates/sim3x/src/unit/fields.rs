@@ -36,7 +36,9 @@ fn direction(value: Option<f64>) -> Shown {
 }
 
 fn whole(value: f64) -> String {
-    format!("{value:.0}")
+    let text = format!("{value:.0}");
+    // What is rounded away leaves no sign.
+    if text == "-0" { "0".to_owned() } else { text }
 }
 
 /// Hours and minutes, or minutes and seconds below an hour.

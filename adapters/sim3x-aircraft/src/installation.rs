@@ -106,7 +106,7 @@ impl Installation {
         );
         let weather = readings
             .ground_weather
-            .and_then(|air| self.data_link.listen(place, readings.utc_s, air, db));
+            .map(|air| self.data_link.listen(place, readings.utc_s, air, db));
         let (utc_s, air) = (readings.utc_s, readings.ground_weather);
         let heard = readings.traffic;
         let receiver = data_link::receiver(heard.is_some(), readings.fix, air.is_some());

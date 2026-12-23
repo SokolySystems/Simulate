@@ -22,7 +22,7 @@ const HEAD_H: f32 = 58.0;
 /// Width of the column of tabs.
 const TABS_W: f32 = 74.0;
 
-const TABS: [&str; 5] = ["Info", "Freq", "Runway", "Weather", "Proc"];
+const TABS: [&str; 6] = ["Info", "Freq", "Runway", "Weather", "Proc", "NOTAM"];
 
 /// The page.
 pub(super) fn draw(
@@ -63,6 +63,7 @@ pub(super) fn draw(
             1 => frequencies(ui, view, body, point),
             2 => runways::draw(ui, view, body, point),
             3 => weather::report(ui, view, body, &point.ident),
+            5 => weather::notices(ui, view, body, &point.ident),
             _ => procedures(ui, view, body, point),
         }
     })?;

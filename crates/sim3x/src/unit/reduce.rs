@@ -6,7 +6,7 @@ use sim3x_avionics::navdata::{NavDb, NavPoint};
 use sim3x_avionics::suite::fms::PlanCommand;
 
 use super::DisplayUnit;
-use super::act::{Act, Entry, KeyCap, MapAct, Pad, Page, PointFor, Popup};
+use super::act::{Act, Entry, KeyCap, MapAct, Pad, Page, PointFor, Popup, Tabs};
 
 impl DisplayUnit {
     /// Does `act`, adding what it asks of the avionics to `out`.
@@ -58,7 +58,10 @@ impl DisplayUnit {
             Act::Tab(tabs, index) => {
                 state.tabs.insert(tabs, index);
                 state.focus = None;
-                state.scrolls.clear();
+                // The column the products of the weather are chosen in stays where it is.
+                if !matches!(tabs, Tabs::Weather | Tabs::Sky(_)) {
+                    state.scrolls.clear();
+                }
             }
             Act::Take(what, point) => self.take(what, *point, out),
             Act::Field(field) => self.put_field(field, suite, out),

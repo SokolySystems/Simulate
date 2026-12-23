@@ -12,7 +12,7 @@ use sim3x_avionics::navdata::{NavPoint, ProcedureKind};
 use sim3x_avionics::suite::radios::Band;
 use sim3x_avionics::suite::settings::DataField;
 
-pub(crate) use hazards::{HazardAct, HazardWindow};
+pub(crate) use hazards::{HazardAct, HazardWindow, WeatherChoice};
 pub(crate) use radio::{Channel, RadioWindow};
 
 use super::level::Level;
@@ -193,6 +193,7 @@ pub(crate) enum Tabs {
     Find,
     Procedures,
     Plan,
+    Sky(WeatherChoice),
 }
 
 /// A list that scrolls.

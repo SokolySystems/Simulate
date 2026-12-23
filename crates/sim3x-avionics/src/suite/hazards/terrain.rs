@@ -134,15 +134,7 @@ pub(super) fn look(
         seconds: setup.look_ahead.seconds(),
     };
     if setup.ground != Sensitivity::Off {
-        let mut ahead_s = 0.0;
-        while ahead_s <= way.seconds {
-            let (at, _) = way.place(ahead_s);
-            if let Some(ground) = db.terrain_ft(at) {
-                let alert = way.judge(HazardKind::Terrain, (at, ground), ahead_s);
-                found.add(alert, setup.ground);
-            }
-            ahead_s += STEP_S;
-        }
+        found.add(ground(&way, setup.ground, db), setup.ground);
     }
     if setup.obstacles != Sensitivity::Off {
         let reach = fix.ground_speed_kt * way.seconds / 3_600.0;
@@ -164,6 +156,30 @@ pub(super) fn look(
         }
     }
     found.0
+}
+
+/// The most urgent alert of the ground ahead. Its place is where the aircraft would first
+/// hit, or come closest when it would pass over.
+fn ground(way: &Way<'_>, wanted: Sensitivity, db: &dyn NavDb) -> Option<HazardAlert> {
+    let mut found = Found(None);
+    let mut closest: Option<(f64, LatLon)> = None;
+    let mut ahead_s = 0.0;
+    while ahead_s <= way.seconds {
+        let (at, height) = way.place(ahead_s);
+        if let Some(ground) = db.terrain_ft(at) {
+            let clearance = height - ground;
+            if closest.is_none_or(|(least, _)| least > 0.0 && clearance < least) {
+                closest = Some((clearance, at));
+            }
+            let alert = way.judge(HazardKind::Terrain, (at, ground), ahead_s);
+            found.add(alert, wanted);
+        }
+        ahead_s += STEP_S;
+    }
+    found.0.map(|alert| HazardAlert {
+        at: closest.map(|(_, at)| at),
+        ..alert
+    })
 }
 
 /// Coming down too fast for the height left.

@@ -162,5 +162,8 @@ impl Sensed {
         }
         self.utc_s = self.utc_s.filter(|utc| utc.is_finite());
         self.discard_unheard();
+        if let Some(weather) = &mut self.weather {
+            weather.discard_expired();
+        }
     }
 }

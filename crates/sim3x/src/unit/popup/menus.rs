@@ -6,7 +6,7 @@ use sim3x_avionics::command::TunerId;
 use sim3x_avionics::navdata::ProcedureKind;
 
 use super::super::View;
-use super::super::act::{Act, Entry, ListId, Page, Popup, Setup, Tool};
+use super::super::act::{Act, Entry, HazardWindow, ListId, Page, Popup, Setup, Tool};
 use super::super::forms::{self, Tile};
 use super::super::page;
 use super::super::state::{main_pages, nearest_pages, page_names};
@@ -54,6 +54,7 @@ pub(super) fn main(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
         Tile::new("Checklists", Act::Show(Page::Checklists)),
         open("Messages", Popup::Messages),
         open("Databases", Popup::Tool(Tool::Databases)),
+        open("Data\nLink", Popup::Hazard(HazardWindow::DataLink)),
         open("Setup", Popup::SetupMenu),
     ];
     forms::grid(ui, inside, 4, 92.0, tiles);

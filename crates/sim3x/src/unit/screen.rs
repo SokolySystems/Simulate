@@ -199,7 +199,9 @@ fn startup(p: &mut Painter<'_>, view: &View<'_>) -> Result<(), GlassError> {
             .text(pt(middle, 146.0), bold(14.0, Theme::YELLOW), words);
         let window = Rect::centred(pt(middle, 390.0), 780.0, 400.0);
         let inside = ui.window(window, "Databases", None);
-        popup::databases(ui, view, inside);
+        let (list, advisory) = inside.split_bottom(150.0);
+        popup::databases(ui, view, list);
+        page::weather_advisory(ui, advisory);
         let button = Rect::centred(pt(middle, 670.0), 260.0, 72.0);
         let look = ButtonLook::default().sized(18.0);
         ui.button(button, "Continue", look, Act::Continue);

@@ -12,6 +12,8 @@ pub(crate) struct HazardLook {
     traffic_range: usize,
     /// Name of the aircraft picked out on the traffic page.
     pub(crate) chosen: Option<String>,
+    /// The radar pictures of the last hour run.
+    pub(crate) animated: bool,
 }
 
 impl Default for HazardLook {
@@ -19,6 +21,7 @@ impl Default for HazardLook {
         Self {
             traffic_range: 1,
             chosen: None,
+            animated: false,
         }
     }
 }
@@ -40,6 +43,7 @@ impl HazardLook {
                 self.traffic_range = (self.traffic_range as i32 - steps).clamp(0, last) as usize;
             }
             HazardAct::Choose(ident) => self.chosen = ident,
+            HazardAct::Animate => self.animated = !self.animated,
         }
     }
 }

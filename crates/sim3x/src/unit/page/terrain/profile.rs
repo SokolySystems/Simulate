@@ -140,7 +140,12 @@ fn axes(ui: &mut Ui<'_, '_, Act>, area: Rect, scale: &Scale, range_nm: f64) {
         let nm = range_text(range_nm * f64::from(quarter) / 4.0);
         let at = pt(plot.x + plot.w * part, area.bottom() - 10.0);
         let unit = bold(7.0, Theme::WHITE);
-        let align = sim_glass::Align::Centre;
+        // The last stands within the page's edge.
+        let align = if quarter == 4 {
+            sim_glass::Align::Right
+        } else {
+            sim_glass::Align::Centre
+        };
         ui.canvas.runs(at, align, &[(label, &nm), (unit, "NM")]);
     }
 }

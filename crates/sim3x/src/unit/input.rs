@@ -11,7 +11,7 @@ use sim3x_avionics::suite::afcs::{AfcsKey, Lateral, Vertical};
 use sim3x_avionics::suite::settings::KnobAction;
 use sim3x_avionics::{Suite, command::AlertCommand};
 
-use super::act::{Act, Dragging, HazardAct, MapAct, Nearest, Page, Popup};
+use super::act::{Act, Dragging, HazardAct, HazardWindow, MapAct, Nearest, Page, Popup};
 use super::level::Level;
 use super::state::instruments_left;
 use super::{DisplayUnit, Key};
@@ -350,6 +350,9 @@ impl DisplayUnit {
             }
             Key::Menu => match state.popups.last() {
                 Some(Popup::MainMenu) => state.close(),
+                Some(open) if let Some(menu) = HazardWindow::menu_of(open) => {
+                    state.open(Popup::Hazard(menu));
+                }
                 Some(_) => {
                     state.popups.clear();
                     state.open(Popup::MainMenu);

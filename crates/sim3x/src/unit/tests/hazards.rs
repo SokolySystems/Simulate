@@ -2,6 +2,7 @@
 
 mod terrain;
 mod traffic;
+mod weather;
 
 use sim3x_avionics::command::{AlertCommand, Command};
 use sim3x_avionics::sensed::{Sensed, Traffic};

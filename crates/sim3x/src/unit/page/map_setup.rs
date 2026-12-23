@@ -8,7 +8,7 @@ use sim_glass::{Rect, Ui};
 use sim3x_avionics::command::Command;
 use sim3x_avionics::command::Setting;
 use sim3x_avionics::suite::settings::{
-    Airways, DetailLevel, MapOrientation, MapSetup, MapType, Shown, TextSize,
+    Airways, DetailLevel, MapLayers, MapOrientation, MapSetup, MapType, Shown, TextSize,
 };
 
 use super::super::View;
@@ -21,27 +21,101 @@ use super::map::{changed, layer};
 /// Minutes a press changes the fuel reserve by.
 const RESERVE_STEP_MIN: i16 = 5;
 
-/// A tab of the window and what is on it.
-type Tab = (&'static str, fn(&View<'_>) -> Vec<Row>);
+/// A tab of the window: its name, what is on it, and how it goes back to the setup it was
+/// made with, which is the second.
+type Tab = (
+    &'static str,
+    fn(&View<'_>) -> Vec<Row>,
+    fn(&mut MapSetup, &MapSetup),
+);
 
 const TABS: [Tab; 8] = [
-    ("General", |view| general(view.suite.settings.map)),
-    ("Map", |view| ground(view.suite.settings.map)),
-    ("Line", |view| lines(view.suite.settings.map)),
-    ("Airport", |view| airports(view.suite.settings.map)),
-    ("Navaid", |view| navaids(view.suite.settings.map)),
-    ("Airspace", |view| airspaces(view.suite.settings.map)),
-    ("Traffic", traffic::rows),
-    ("Weather", weather::rows),
+    (
+        "General",
+        |view| general(view.suite.settings.map),
+        |now, made| {
+            *now = MapSetup {
+                orientation: made.orientation,
+                north_up_above_nm: made.north_up_above_nm,
+                north_up_on_ground: made.north_up_on_ground,
+                auto_zoom: made.auto_zoom,
+                detail: made.detail,
+                compass_arc: made.compass_arc,
+                plan_info: made.plan_info,
+                ..*now
+            };
+        },
+    ),
+    (
+        "Map",
+        |view| ground(view.suite.settings.map),
+        |now, made| {
+            now.map_type = made.map_type;
+            now.fuel_range = made.fuel_range;
+            now.fuel_reserve_min = made.fuel_reserve_min;
+            now.glide_ring = made.glide_ring;
+            now.altitude_arc = made.altitude_arc;
+            now.layers = MapLayers {
+                traffic: now.layers.traffic,
+                weather: now.layers.weather,
+                ..made.layers
+            };
+        },
+    ),
+    (
+        "Line",
+        |view| lines(view.suite.settings.map),
+        |now, made| {
+            now.track_vector_s = made.track_vector_s;
+            now.track_log = made.track_log;
+            now.best_airport_line = made.best_airport_line;
+        },
+    ),
+    (
+        "Airport",
+        |view| airports(view.suite.settings.map),
+        |now, made| now.airports = made.airports,
+    ),
+    (
+        "Navaid",
+        |view| navaids(view.suite.settings.map),
+        |now, made| now.navaids = made.navaids,
+    ),
+    (
+        "Airspace",
+        |view| airspaces(view.suite.settings.map),
+        |now, made| now.airspaces = made.airspaces,
+    ),
+    ("Traffic", traffic::rows, |now, made| {
+        now.traffic = made.traffic;
+        now.layers.traffic = made.layers.traffic;
+    }),
+    ("Weather", weather::rows, |now, made| {
+        now.weather = made.weather;
+        now.layers.weather = made.layers.weather;
+    }),
 ];
 
 /// The setup window's inside.
 pub(crate) fn map_setup(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, inside: Rect) {
-    let names = TABS.map(|(name, _)| name);
+    let names = TABS.map(|(name, ..)| name);
     let body = forms::tabs(ui, view.state, inside, Tabs::MapSetup, &names);
     let rows = TABS.get(view.state.tab(Tabs::MapSetup));
-    let rows = rows.map_or_else(Vec::new, |(_, rows)| rows(view));
+    let rows = rows.map_or_else(Vec::new, |(_, rows, _)| rows(view));
     forms::form(ui, view.state, ListId::Popup, body, &rows);
+}
+
+/// The menu of the window: what the tab in front sets goes back to what it was made with.
+pub(crate) fn menu(view: &View<'_>) -> Vec<Row> {
+    let tab = TABS.get(view.state.tab(Tabs::MapSetup));
+    let restore = tab.map(|(_, _, restore)| {
+        let restored = changed(view.suite.settings.map, |setup| {
+            restore(setup, &MapSetup::default());
+        });
+        let act = Act::All(vec![Act::Close, restored]);
+        Row::Button("Restore Category Defaults".to_owned(), act)
+    });
+    restore.into_iter().collect()
 }
 
 /// A choice among values of the map's setup.

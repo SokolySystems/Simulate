@@ -14,8 +14,10 @@ use crate::unit::act::Page;
 
 mod autopilot;
 mod flying;
+mod hazards;
 mod pages;
 mod radios;
+mod weather;
 mod windows;
 
 /// A name, and how to get there from the map with the instruments beside it.
@@ -55,8 +57,10 @@ fn write_frames() {
     let shots = [
         flying::SHOTS,
         autopilot::SHOTS,
+        hazards::SHOTS,
         pages::SHOTS,
         radios::SHOTS,
+        weather::SHOTS,
         windows::SHOTS,
     ]
     .concat();

@@ -127,14 +127,7 @@ fn rings(ui: &mut Ui<'_, '_, Act>, map: &MapProjection) {
     let reach = map.rect.w * 0.5 * std::f32::consts::SQRT_2;
     let mut radius = mile;
     while radius < reach {
-        // Dashes of equal length, however large the ring.
-        let dashes = (radius * 0.45).round().max(8.0);
-        let turn = std::f32::consts::TAU / dashes;
-        for dash in 0..dashes as u32 {
-            let from = dash as f32 * turn;
-            ui.canvas
-                .arc(centre, radius, [from, turn * 0.5], 1.2, Theme::WHITE);
-        }
+        traffic::dashed_ring(ui.canvas, centre, radius);
         radius += mile;
     }
 }

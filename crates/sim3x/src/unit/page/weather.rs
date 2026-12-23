@@ -1,31 +1,36 @@
 //! Weather received over the data link.
 
-use sim_glass::{ButtonLook, GlassError, MapProjection, Rect, Rgba8, Theme, Ui, pt};
+mod advisory;
+mod choice;
+mod legend;
+mod pointed;
+mod product;
+mod reports;
+mod sky;
+mod status;
 
-use sim3x_avionics::sensed::AdvisoryKind;
+use sim_glass::{ButtonLook, GlassError, MapProjection, Rect, Theme, Ui, pt};
 
 use super::super::View;
-use super::super::act::{Act, ListId, MapAct, Popup, Tabs};
+use super::super::act::{Act, HazardAct, HazardWindow, ListId, MapAct, Popup, Setup, Tabs};
 use super::super::forms::{self, Row};
 use super::super::painter::Painter;
-use super::super::style::{bold, plain};
+use super::super::style::bold;
 use super::chart_frame::{self, Framing};
-use super::features;
-use super::layers::{self, conditions, rain_colour};
+use super::{features, layers};
+use product::Product;
+
+pub(crate) use advisory::draw as advisory;
+pub(crate) use legend::draw as legend;
+pub(crate) use pointed::{Pointed, pointed};
+pub(crate) use reports::{nearest, notices, report};
+pub(crate) use sky::{ages, areas, ground, shown, symbols};
+pub(crate) use status::{data_link, data_link_menu, products, stations};
 
 /// Width of the column of products.
-const TABS_W: f32 = 78.0;
-/// Age past which a product is shown as old, minutes.
-const OLD_MIN: f64 = 37.0;
-
-const PRODUCTS: [&str; 6] = [
-    "Radar",
-    "METAR",
-    "SIGMET",
-    "AIRMET",
-    "TFR",
-    "Pilot\nReports",
-];
+const COLUMN_W: f32 = 78.0;
+/// Height of a button in it.
+const BUTTON_H: f32 = 76.0;
 
 /// The page.
 pub(super) fn draw(
@@ -33,8 +38,8 @@ pub(super) fn draw(
     view: &View<'_>,
     area: Rect,
 ) -> Result<Option<MapProjection>, GlassError> {
-    let (rect, side) = area.split_left(area.w - TABS_W);
-    p.scene(|ui| products(ui, view, side))?;
+    let (rect, side) = area.split_left(area.w - COLUMN_W);
+    p.scene(|ui| column(ui, view, side))?;
     let suite = view.suite;
     let range_nm = view.state.map.range_nm();
     let framing = Framing {
@@ -50,239 +55,74 @@ pub(super) fn draw(
         ui.canvas.fill(rect, Theme::BLACK);
         ui.hit(rect, Act::Map(MapAct::Look));
     })?;
-    let product = view.state.tab(Tabs::Weather);
-    let weather = suite.sensed.weather.as_ref();
-    let rain = weather.and_then(|weather| weather.precipitation.as_ref());
-    if let (0, Some(rain)) = (product, rain) {
-        p.shade(rect, &layers::precipitation(&map, rain))?;
-    }
+    let products = shown(view, &map);
+    ground(p, view, &map, &products)?;
     p.scene(|ui| {
         ui.clip(rect, |ui| {
-            let wanted = |kind| match product {
-                2 => kind == AdvisoryKind::Sigmet,
-                3 => kind == AdvisoryKind::Airmet,
-                4 => kind == AdvisoryKind::FlightRestriction,
-                5 => kind == AdvisoryKind::PilotReport,
-                _ => false,
-            };
-            layers::advisories(ui.canvas, suite, &map, wanted);
+            areas(ui.canvas, view, &map, &products);
+            layers::points(ui.canvas, view, &map);
         });
     })?;
     p.scene(|ui| {
         ui.clip(rect, |ui| {
-            layers::points(ui.canvas, view, &map);
-            if let (1, Some(weather)) = (product, weather) {
-                layers::metars(ui.canvas, &map, &weather.metars);
-            }
+            symbols(ui.canvas, view, &map, &products);
             layers::plan(ui.canvas, view, &map);
             layers::ownship(ui.canvas, suite, &map);
             chart_frame::chrome(ui, view, &map);
+            choice::draw(ui, view, rect, sky::chosen(view));
             features::draw(ui, view, &map);
-            if view.state.map.cursor.is_none() {
-                foot(ui, view, rect, product);
+            if suite.sensed.weather.is_none() {
+                let at = pt(rect.centre().x, rect.bottom() - 90.0);
+                let style = bold(14.0, Theme::YELLOW);
+                ui.canvas.text(at, style, "NO WEATHER DATA");
             }
+            ages(ui, view, &map, &products, features::strip_h(view));
         });
     })?;
     Ok(Some(map))
 }
 
 /// The column of products, the present one lit.
-fn products(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, side: Rect) {
+fn column(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, side: Rect) {
     ui.canvas.fill(side, Theme::PANEL);
-    let chosen = view.state.tab(Tabs::Weather);
-    for (index, name) in PRODUCTS.iter().enumerate() {
-        let cell = Rect::new(
-            side.x + 3.0,
-            side.y + 3.0 + index as f32 * 62.0,
-            side.w - 6.0,
-            58.0,
-        );
-        let look = ButtonLook::default().sized(11.5).selected(index == chosen);
-        ui.button(cell, name, look, Act::Tab(Tabs::Weather, index));
-    }
-}
-
-/// The legend and the age of the product, or why there is none.
-fn foot(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, rect: Rect, product: usize) {
-    let Some(weather) = &view.suite.sensed.weather else {
-        let at = pt(rect.centre().x, rect.bottom() - 60.0);
-        ui.canvas
-            .text(at, bold(14.0, Theme::YELLOW), "NO WEATHER DATA");
-        return;
-    };
-    let count = match product {
-        0 => usize::from(weather.precipitation.is_some()),
-        1 => weather.metars.len(),
-        _ => weather.advisories.len(),
-    };
-    let age = match product {
-        0 => weather.precipitation.as_ref().map(|rain| rain.age_min),
-        1 => weather
-            .metars
-            .iter()
-            .map(|metar| metar.age_min)
-            .min_by(f64::total_cmp),
-        _ => None,
-    };
-    let left = pt(rect.x + 8.0, rect.bottom() - 14.0);
-    let name = PRODUCTS
-        .get(product)
-        .map_or("", |name| *name)
-        .replace('\n', " ");
-    let text = match age {
-        Some(minutes) => format!("{name}  {minutes:.0} min"),
-        None if count == 0 => format!("{name}  ---"),
-        None => name,
-    };
-    let old = age.is_some_and(|minutes| minutes > OLD_MIN);
-    let colour = if old { Theme::YELLOW } else { Theme::WHITE };
-    let style = bold(11.0, colour).left();
-    let wide = ui.canvas.width(style, &text) + 12.0;
-    ui.canvas.fill(
-        Rect::new(rect.x + 2.0, left.y - 11.0, wide, 22.0),
-        Theme::DARK_SHADE,
-    );
-    ui.canvas.text(left, style, &text);
-    match product {
-        0 => legend(
-            ui,
-            pt(rect.x + 8.0, rect.bottom() - 46.0),
-            &["Light", "", "Mod", "", "Heavy", "", "Extreme"],
-            |level| rain_colour(level + 1),
-        ),
-        1 => {
-            let colours = [
-                Theme::GREEN,
-                Rgba8::rgb(60, 130, 255),
-                Theme::RED,
-                Rgba8::rgb(236, 64, 236),
-            ];
-            let at = pt(rect.x + 8.0, rect.bottom() - 46.0);
-            legend(ui, at, &["VFR", "MVFR", "IFR", "LIFR"], |index| {
-                colours.get(usize::from(index)).copied()
-            });
-        }
-        _ => {}
-    }
-}
-
-fn legend(
-    ui: &mut Ui<'_, '_, Act>,
-    at: sim_glass::Point,
-    names: &[&str],
-    colour: impl Fn(u8) -> Option<Rgba8>,
-) {
-    let step = if names.len() > 5 { 40.0 } else { 58.0 };
-    for (index, name) in (0_u8..).zip(names) {
-        let Some(colour) = colour(index) else {
-            continue;
-        };
-        let box_at = Rect::new(
-            at.x + f32::from(index) * step,
-            at.y - 10.0,
-            step - 2.0,
-            18.0,
-        );
-        ui.canvas.fill(box_at, Theme::with_alpha(colour, 255));
-        ui.canvas
-            .text_within(box_at.centre(), bold(9.0, Theme::BLACK), box_at.w, name);
-    }
-}
-
-/// An airport's report and forecast, on its waypoint page.
-pub(super) fn report(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, ident: &str) {
-    let metars = view.suite.sensed.weather.as_ref().map(|w| &w.metars);
-    let metar = metars.and_then(|metars| metars.iter().find(|m| m.ident == ident));
-    let Some(metar) = metar else {
-        forms::nothing(ui, area, "No Weather Available");
-        return;
-    };
-    let inside = area.inset(12.0);
-    let mut y = inside.y + 12.0;
-    let flag = Rect::new(inside.right() - 26.0, y - 9.0, 24.0, 18.0);
-    ui.canvas.fill(flag, conditions(metar));
-    for (title, text) in [("METAR", &metar.text), ("TAF", &metar.forecast)] {
-        ui.canvas
-            .text(pt(inside.x, y), bold(13.0, Theme::CYAN).left(), title);
-        y += 24.0;
-        let shown = if text.is_empty() {
-            "Not available"
-        } else {
-            text
-        };
-        let style = plain(13.0, Theme::WHITE);
-        for line in forms::wrapped(ui, style, inside.w, shown) {
-            if y > inside.bottom() {
-                return;
-            }
-            ui.canvas.text(pt(inside.x, y), style.left(), &line);
-            y += 20.0;
-        }
-        y += 12.0;
-    }
-}
-
-/// The page's menu.
-pub(super) fn menu(_view: &View<'_>) -> Vec<Row> {
-    vec![Row::Button(
-        "Set Up Map...".to_owned(),
-        Act::Instead(Popup::Setup(super::super::act::Setup::Map)),
-    )]
-}
-
-/// The reports nearest the aircraft, in the group of what is nearest.
-pub(super) fn nearest(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
-    let (Some(weather), Some(fix)) = (&view.suite.sensed.weather, view.suite.sensed.gps) else {
-        forms::nothing(ui, area, "No Weather Data");
-        return;
-    };
-    let mut reports: Vec<_> = weather
-        .metars
-        .iter()
-        .map(|metar| (metar, fix.at.distance_nm(metar.at)))
-        .collect();
-    reports.sort_by(|a, b| a.1.total_cmp(&b.1));
-    if reports.is_empty() {
-        forms::nothing(ui, area, "None Within 200 NM");
-        return;
-    }
-    let place = (ListId::Page, area, 92.0);
-    forms::list(ui, view.state, place, reports.len(), |ui, index, cell| {
-        let Some((metar, nm)) = reports.get(index) else {
+    let chosen = sky::chosen(view);
+    let place = (ListId::Page, side, BUTTON_H);
+    let count = Product::ALL.len();
+    forms::list(ui, view.state, place, count, |ui, index, cell| {
+        let Some(product) = Product::ALL.get(index) else {
             return;
         };
         let cell = cell.inset(2.0);
-        ui.button_body(cell, ButtonLook::default());
-        let flag = Rect::new(cell.x + 10.0, cell.y + 8.0, 18.0, 16.0);
-        ui.canvas.fill(flag, conditions(metar));
-        ui.canvas.text(
-            pt(cell.x + 36.0, cell.y + 16.0),
-            bold(14.0, Theme::CYAN).left(),
-            &metar.ident,
-        );
-        ui.canvas.text(
-            pt(cell.right() - 10.0, cell.y + 16.0),
-            bold(12.0, Theme::WHITE).right(),
-            &format!("{nm:.1} NM"),
-        );
-        let style = plain(11.0, Theme::WHITE);
-        let lines = forms::wrapped(ui, style, cell.w - 20.0, &metar.text);
-        for (line, y) in lines.iter().take(3).zip([38.0, 55.0, 72.0]) {
-            ui.canvas
-                .text(pt(cell.x + 10.0, cell.y + y), style.left(), line);
-        }
-        let found = view
-            .cache
-            .airports
-            .iter()
-            .find(|a| a.point.ident == metar.ident);
-        if let Some(airport) = found {
-            let look = super::super::act::PointFor::Look;
-            let act = Act::All(vec![
-                Act::Tab(Tabs::Waypoint, 3),
-                Act::Take(look, Box::new(airport.point.clone())),
-            ]);
-            ui.hit(cell, act);
-        }
+        let look = ButtonLook::default().selected(*product == chosen);
+        ui.button_body(cell, look);
+        product.icon(ui.canvas, pt(cell.centre().x, cell.y + 21.0));
+        let words = Rect::new(cell.x, cell.y + 38.0, cell.w, 32.0);
+        ui.lines(words, product.label(), bold(10.0, Theme::WHITE));
+        ui.hit(cell, Act::Tab(Tabs::Weather, index));
     });
+}
+
+/// The row that lets the radar pictures of the last hour run, or stops them.
+pub(super) fn animate(view: &View<'_>) -> Row {
+    let on = view.state.hazards.animated;
+    Row::switch("Animate Weather", on, Act::Hazard(HazardAct::Animate))
+}
+
+/// The row that opens the legend of `product`, or of the first there is.
+pub(super) fn legend_row(product: Option<Product>) -> Row {
+    let product = product.unwrap_or(Product::Radar);
+    let window = Popup::Hazard(HazardWindow::Legend);
+    let act = Act::All(vec![legend::turned_to(product), Act::Instead(window)]);
+    Row::Button("Weather Legend".to_owned(), act)
+}
+
+/// The page's menu.
+pub(super) fn menu(view: &View<'_>) -> Vec<Row> {
+    let open = |name: &str, popup| Row::Button(name.to_owned(), Act::Instead(popup));
+    vec![
+        legend_row(Some(sky::chosen(view))),
+        animate(view),
+        open("Set Up Map...", Popup::Setup(Setup::Map)),
+        open("More Info...", Popup::Hazard(HazardWindow::WeatherInfo)),
+    ]
 }

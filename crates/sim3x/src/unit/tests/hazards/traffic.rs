@@ -194,7 +194,10 @@ fn what_taxies_is_on_the_map_only_when_the_aircraft_is_near_the_ground() {
 
 #[test]
 fn the_signs_say_what_is_received() {
-    let mut crew = among(four);
+    let mut crew = among(|sensed| {
+        four(sensed);
+        sensed.data_link.uplink = false;
+    });
     assert_eq!(
         crew.flier.suite.sensed.traffic_service(),
         TrafficService::AirToAir

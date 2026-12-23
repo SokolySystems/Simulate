@@ -6,12 +6,12 @@ use sim3x_avionics::earth::LatLon;
 use sim3x_avionics::navdata::{
     Airspace, AirspaceClass, AirwayLeg, AirwayLevel, NavPoint, Obstacle, PointKind,
 };
-use sim3x_avionics::sensed::{Advisory, AdvisoryKind, Metar};
 use sim3x_avionics::suite::hazards::TrafficTrack;
 
 use super::super::super::View;
 use super::super::super::act::{Page, Told};
 use super::super::super::style::distance;
+use super::super::weather::{self, Pointed};
 
 /// How far from the pointer a symbol still counts as touched, pixels.
 const REACH_PX: f32 = 20.0;
@@ -19,12 +19,11 @@ const REACH_PX: f32 = 20.0;
 const LINE_PX: f32 = 10.0;
 
 /// Something on the map.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) enum Feature<'a> {
     Point(&'a NavPoint),
     Traffic(&'a TrafficTrack),
-    Weather(&'a Metar),
-    Advisory(&'a Advisory),
+    Sky(Box<Pointed<'a>>),
     Obstacle(&'a Obstacle),
     Airway(&'a AirwayLeg),
     Airspace(&'a Airspace),
@@ -61,33 +60,35 @@ pub(super) fn found<'a>(view: &View<'a>, map: &MapProjection, at: LatLon) -> Vec
         (place.x - pointer.x).hypot(place.y - pointer.y)
     };
     let close = |at: LatLon| apart(at) < REACH_PX;
-    // The map can be set to leave these out; the other pages always draw their own.
-    let layers = &suite.settings.map.layers;
-    let drawn = |layer: bool| layer || view.state.page != Page::Map;
-    let traffic = suite.hazards.traffic.iter();
-    let traffic = traffic.filter(|track| drawn(layers.traffic) && close(track.traffic.at));
-    let mut found: Vec<Feature<'_>> = traffic.map(Feature::Traffic).collect();
-    found.extend(points(view, apart));
-    let weather = suite.sensed.weather.as_ref();
-    if let Some(weather) = weather.filter(|_| drawn(layers.weather)) {
-        let metars = weather.metars.iter().filter(|metar| close(metar.at));
-        found.extend(metars.map(Feature::Weather));
+    let shown = weather::shown(view, map);
+    let sky = weather::pointed(view, map, at, &shown).into_iter();
+    let sky = sky.map(|part| Feature::Sky(Box::new(part)));
+    // The weather page shows the weather over the waypoints and nothing else.
+    if view.state.page == Page::Weather {
+        return sky.chain(points(view, apart)).collect();
     }
+    // The map can be set to leave the traffic out; the other pages always draw it.
+    let drawn = suite.settings.map.layers.traffic || view.state.page != Page::Map;
+    let traffic = suite.hazards.traffic.iter();
+    let traffic = traffic.filter(|track| drawn && close(track.traffic.at));
     let obstacles = around.obstacles.iter().filter(|o| close(o.at));
-    found.extend(obstacles.map(Feature::Obstacle));
-    let airways = around.airways.iter();
-    let airways = airways.filter(|_| view.state.page != Page::Weather);
     let on_airway = |leg: &&AirwayLeg| {
         let ends = leg.ends.each_ref().map(|end| place(end.at));
         from_line(pointer, ends) < LINE_PX
     };
-    found.extend(airways.filter(on_airway).map(Feature::Airway));
-    if let Some(weather) = weather.filter(|_| drawn(layers.weather)) {
-        let over = weather.advisories.iter().filter(|a| inside(&a.outline, at));
-        found.extend(over.map(Feature::Advisory));
-    }
+    let airways = around.airways.iter().filter(on_airway);
     let spaces = around.airspaces.iter().filter(|s| inside(&s.outline, at));
-    found.extend(spaces.map(Feature::Airspace));
+    let mut found: Vec<Feature<'_>> = traffic
+        .map(Feature::Traffic)
+        .chain(points(view, apart))
+        .chain(sky)
+        .chain(obstacles.map(Feature::Obstacle))
+        .chain(airways.map(Feature::Airway))
+        .chain(spaces.map(Feature::Airspace))
+        .collect();
+    // Symbols go before what they lie on, the nearest first.
+    let off = |feature: &Feature<'_>| feature.at().map_or(f32::INFINITY, apart);
+    found.sort_by(|a, b| off(a).total_cmp(&off(b)));
     found
 }
 
@@ -141,15 +142,6 @@ const fn airspace_kind(class: AirspaceClass) -> &'static str {
     }
 }
 
-const fn advisory_name(kind: AdvisoryKind) -> &'static str {
-    match kind {
-        AdvisoryKind::FlightRestriction => "TFR",
-        AdvisoryKind::Sigmet => "SIGMET",
-        AdvisoryKind::Airmet => "AIRMET",
-        AdvisoryKind::PilotReport => "PIREP",
-    }
-}
-
 fn feet(ft: f64, datum: &str) -> String {
     format!("{ft:.0}FT{datum}")
 }
@@ -169,17 +161,9 @@ impl<'a> Feature<'a> {
         match self {
             Self::Point(point) => Some(point.at),
             Self::Traffic(track) => Some(track.traffic.at),
-            Self::Weather(metar) => Some(metar.at),
+            Self::Sky(part) => part.at,
             Self::Obstacle(obstacle) => Some(obstacle.at),
-            Self::Advisory(_) | Self::Airway(_) | Self::Airspace(_) => None,
-        }
-    }
-
-    /// Its point, when it is one.
-    pub(super) const fn point(&self) -> Option<&'a NavPoint> {
-        match self {
-            Self::Point(point) => Some(point),
-            _ => None,
+            Self::Airway(_) | Self::Airspace(_) => None,
         }
     }
 
@@ -188,8 +172,7 @@ impl<'a> Feature<'a> {
         match self {
             Self::Point(point) => (point_kind(point.kind), point.ident.clone()),
             Self::Traffic(track) => ("Traffic", track.traffic.ident.clone()),
-            Self::Weather(metar) => ("Weather Info", format!("{} METAR", metar.ident)),
-            Self::Advisory(advisory) => ("Weather Info", advisory_name(advisory.kind).to_owned()),
+            Self::Sky(part) => (part.kind, part.name.clone()),
             Self::Obstacle(_) => ("Obstacle", "Obstacle".to_owned()),
             Self::Airway(leg) => ("Airway", leg.route.clone()),
             Self::Airspace(space) => ("Airspace", space.name.clone()),
@@ -207,8 +190,7 @@ impl<'a> Feature<'a> {
                 lines.extend(point.elevation_ft.map(|ft| feet(ft, " MSL")));
                 lines
             }
-            Self::Weather(metar) => vec![metar.text.clone()],
-            Self::Advisory(advisory) => vec![advisory.text.clone()],
+            Self::Sky(part) => vec![part.text.clone()],
             Self::Airway(leg) => {
                 let mut lines = vec![leg.route.clone()];
                 lines.extend(leg.minimum_ft.map(|ft| format!("MEA {}", feet(ft, ""))));
@@ -268,7 +250,7 @@ impl<'a> Feature<'a> {
                 ("Ceiling", limit(space.ceiling_ft)),
                 ("Floor", limit(space.floor_ft)),
             ],
-            Self::Point(_) | Self::Weather(_) | Self::Advisory(_) => Vec::new(),
+            Self::Point(_) | Self::Sky(_) => Vec::new(),
         }
     }
 
@@ -283,8 +265,7 @@ impl<'a> Feature<'a> {
             _ => kind,
         };
         let text = match self {
-            Self::Weather(metar) => format!("{}\n\n{}", metar.text, metar.forecast),
-            Self::Advisory(advisory) => advisory.text.clone(),
+            Self::Sky(part) => part.text.clone(),
             _ => String::new(),
         };
         let points = match self {

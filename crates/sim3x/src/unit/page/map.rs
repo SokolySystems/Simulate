@@ -3,17 +3,16 @@
 use sim_glass::{Canvas, GlassError, MapProjection, Rect, Theme, Ui, pt};
 
 use sim3x_avionics::command::{Command, Setting};
-use sim3x_avionics::sensed::AdvisoryKind;
 use sim3x_avionics::suite::settings::{MapLayers, MapSetup};
 
 use super::super::View;
-use super::super::act::{Act, MapAct, Page, Popup, Setup};
+use super::super::act::{Act, HazardWindow, MapAct, Page, Popup, Setup};
 use super::super::detail::{DECLUTTERED, Shows};
 use super::super::forms::Row;
 use super::super::painter::Painter;
 use super::super::style::bold;
 use super::chart_frame::{self, Framing};
-use super::{features, layers, terrain, traffic};
+use super::{features, layers, terrain, traffic, weather};
 
 /// The page.
 pub(super) fn draw(
@@ -43,7 +42,8 @@ pub(super) fn draw(
             chart_frame::chrome(ui, view, &map);
             traffic::status(ui.canvas, suite, &map);
             features::draw(ui, view, &map);
-            plan_info(ui, view, area);
+            let foot = plan_info(ui, view, area).max(features::strip_h(view));
+            weather::ages(ui, view, &map, &weather::shown(view, &map), foot);
         });
     })?;
     Ok(Some(map))
@@ -57,14 +57,11 @@ pub(super) fn under(
 ) -> Result<(), GlassError> {
     let suite = view.suite;
     let shown = suite.settings.map.layers;
-    let weather = suite.sensed.weather.as_ref();
-    let rain = weather.and_then(|weather| weather.precipitation.as_ref());
+    let products = weather::shown(view, map);
     if shown.terrain {
         p.shade(map.rect, &layers::relief(suite, map, &view.cache.relief))?;
     }
-    if let Some(rain) = rain.filter(|_| shown.weather) {
-        p.shade(map.rect, &layers::precipitation(map, rain))?;
-    }
+    weather::ground(p, view, map, &products)?;
     p.scene(|ui| ui.hit(map.rect, Act::Map(MapAct::Look)))?;
     let spaces = layers::airspaces(view, map);
     for part in layers::in_scenes(&spaces) {
@@ -79,12 +76,7 @@ pub(super) fn under(
             if shows.altitude_labels() {
                 layers::airspace_altitudes(ui.canvas, map, &spaces);
             }
-            if shown.weather {
-                let all = shows.weather_areas();
-                layers::advisories(ui.canvas, suite, map, |kind| {
-                    all || kind == AdvisoryKind::FlightRestriction
-                });
-            }
+            weather::areas(ui.canvas, view, map, &products);
         });
     })
 }
@@ -97,16 +89,14 @@ pub(super) fn over(
 ) -> Result<(), GlassError> {
     let suite = view.suite;
     let setup = suite.settings.map;
-    let reports = suite.sensed.weather.as_ref().map(|w| w.metars.as_slice());
+    let products = weather::shown(view, map);
     p.scene(|ui| {
         ui.clip(map.rect, |ui| {
             let c = &mut *ui.canvas;
             layers::extensions(c, view, map);
             layers::diagrams(c, view, map);
             layers::points(c, view, map);
-            if let Some(reports) = reports.filter(|_| setup.layers.weather) {
-                layers::metars(c, map, reports);
-            }
+            weather::symbols(c, view, map, &products);
             if Shows::on(view, map).obstacles() {
                 terrain::obstacles(c, view, map);
             }
@@ -139,11 +129,12 @@ pub(crate) fn small(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection) {
 }
 
 /// The two ends of the active leg in a box at the foot of a map, when the pilot wants them
-/// there and the pointer's strip leaves the room. Pressing it opens the plan.
-pub(super) fn plan_info(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
+/// there and the pointer's strip leaves the room. Pressing it opens the plan. Gives how much of
+/// the map's foot it takes.
+pub(super) fn plan_info(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) -> f32 {
     let shown = view.suite.settings.map.plan_info && !view.state.map.points();
     let Some(leg) = view.suite.fms.leg.as_ref().filter(|_| shown) else {
-        return;
+        return 0.0;
     };
     let plate = Rect::centred(pt(area.centre().x, area.bottom() - 26.0), 216.0, 36.0);
     let c = &mut *ui.canvas;
@@ -165,6 +156,7 @@ pub(super) fn plan_info(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
     let head = [pt(at.x + 1.0, at.y - 7.0), tip, pt(at.x + 1.0, at.y + 7.0)];
     c.polygon(&head, Theme::MAGENTA);
     ui.hit(plate, Act::Show(Page::Plan));
+    area.bottom() - plate.y
 }
 
 /// The act that replaces the map's setup by a changed copy.
@@ -209,11 +201,21 @@ pub(super) fn menu(view: &View<'_>) -> Vec<Row> {
         layer(setup, "Weather", |l| &mut l.weather),
         declutter(view.state.map.declutter),
         Row::Button("Measure Distance".to_owned(), measure),
+        weather::animate(view),
+        Row::Button(
+            "More...".to_owned(),
+            Act::Instead(Popup::Hazard(HazardWindow::MapMore)),
+        ),
         Row::Button(
             "Set Up Map...".to_owned(),
             Act::Instead(Popup::Setup(Setup::Map)),
         ),
     ]
+}
+
+/// The rest of the menu.
+pub(crate) fn more() -> Vec<Row> {
+    vec![weather::legend_row(None)]
 }
 
 /// What stands where the map would when there is something to say instead.

@@ -21,6 +21,7 @@ use super::chart_frame::zoom_buttons;
 
 pub(crate) use on_map::{draw as on_map, status};
 pub(crate) use scope::Scope;
+pub(super) use scope::dashed_ring;
 
 /// Symbols nearer together than this lie over each other, pixels.
 const TOGETHER_PX: f32 = 34.0;

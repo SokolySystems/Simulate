@@ -2,9 +2,11 @@
 
 mod airports;
 mod airspace;
+mod aloft;
 mod cells;
 mod points;
 mod relief;
+mod reports;
 mod rings;
 mod sky;
 
@@ -21,11 +23,18 @@ use super::super::symbols::{self, Ground};
 
 pub(crate) use airports::{diagram, diagrams, extensions, miles};
 pub(crate) use airspace::{airspace_altitudes, airspaces, draw_airspaces, in_scenes};
+pub(crate) use aloft::{barb, temperatures, winds};
 pub(crate) use cells::Shading;
 pub(crate) use points::{plan, points};
 pub(crate) use relief::{Bands, relief};
+pub(crate) use reports::{
+    bolt, conditions, flag, flight_conditions, metars, pilot_report, pilot_reports, strikes,
+};
 pub(crate) use rings::rings;
-pub(crate) use sky::{advisories, conditions, metars, precipitation, rain_colour};
+pub(crate) use sky::{
+    LARGE_DROPS, NOT_COVERED, advisories, advisory_colour, chosen_advisory, cloud_colour,
+    ice_colour, radar, rain_colour, top_ft, turbulence_colour, weather_cells,
+};
 
 /// Outline points nearer than this to the last are left out, pixels.
 const CLOSE_PX: f32 = 2.5;

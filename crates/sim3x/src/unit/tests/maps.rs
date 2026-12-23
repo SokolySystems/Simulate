@@ -144,7 +144,7 @@ fn the_busiest_rain_is_drawn_whole() {
     let map = crew.unit.projection.unwrap();
     let [north, west] = map.unproject(pt(map.rect.x, map.rect.y));
     let weather = crew.flier.suite.sensed.weather.as_mut().unwrap();
-    let rain = weather.precipitation.as_mut().unwrap();
+    let rain = weather.regional.newest.as_mut().unwrap();
     // No two neighbours alike, so that no two can be joined, all of it on the screen.
     let side = 80_u16;
     rain.columns = side;

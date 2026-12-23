@@ -189,7 +189,7 @@ fn an_airway_is_a_feature_with_a_page_that_leads_to_its_ends() {
 }
 
 #[test]
-fn airspace_weather_traffic_and_obstacles_open_what_is_known_of_them() {
+fn airspace_traffic_and_obstacles_open_what_is_known_of_them() {
     let mut crew = Crew::aboard();
     let area = FIELD.moved(275.0, 13.0);
     look_near(&mut crew, area);
@@ -199,15 +199,6 @@ fn airspace_weather_traffic_and_obstacles_open_what_is_known_of_them() {
     assert_eq!(fact(&told, "Class"), "Restricted");
     assert_eq!(fact(&told, "Ceiling"), "18000FT MSL");
     assert_eq!(fact(&told, "Floor"), "SFC");
-    crew.key(Key::Back);
-
-    let metar = crew.flier.suite.sensed.weather.as_ref().unwrap().metars[0].clone();
-    look_near(&mut crew, metar.at);
-    touch(&mut crew, metar.at);
-    while feature(&crew)[0] != "Weather Info" {
-        crew.tap(&Act::Map(MapAct::TurnFeature(1)));
-    }
-    assert!(more(&mut crew).text.contains(&metar.text));
     crew.key(Key::Back);
 
     let other = crew.flier.suite.hazards.traffic[0].traffic.clone();

@@ -13,9 +13,15 @@ use crate::earth::LatLon;
 mod data_link;
 pub mod units;
 mod validity;
+mod weather;
 
 pub use data_link::{DataLink, GroundStation, ReceiverState, Traffic, TrafficService};
 pub use validity::Ages;
+pub use weather::{
+    Advisory, AdvisoryKind, AirmetKind, Aloft, AloftStation, Forecast, Intensity, Metar, Notam,
+    Observed, PilotReport, RadarLoop, Reported, SkyCover, Weather, WeatherGrid, WeatherProduct,
+    WeatherSlice,
+};
 
 /// Cylinders the engine monitor reads.
 pub const CYLINDERS: usize = 4;
@@ -149,89 +155,6 @@ pub enum NavGuidance {
         /// The glide slope lies this many degrees above the aircraft, if it transmits.
         up_deg: Option<f64>,
     },
-}
-
-/// A weather report of an airport.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Metar {
-    /// The station.
-    pub ident: String,
-    /// Where it is.
-    pub at: LatLon,
-    /// The report as sent.
-    pub text: String,
-    /// The forecast as sent, empty when there is none.
-    pub forecast: String,
-    /// Ceiling above the ground, feet, when there is one.
-    pub ceiling_ft: Option<f64>,
-    /// Visibility, statute miles.
-    pub visibility_sm: Option<f64>,
-    /// Wind direction, true degrees, absent when variable.
-    pub wind_deg: Option<f64>,
-    /// Wind speed, knots.
-    pub wind_kt: f64,
-    /// Gust speed, knots.
-    pub gust_kt: Option<f64>,
-    /// Altimeter setting, inches of mercury.
-    pub altimeter_inhg: Option<f64>,
-    /// Temperature, Celsius.
-    pub temperature_c: Option<f64>,
-    /// Dew point, Celsius.
-    pub dewpoint_c: Option<f64>,
-    /// Age of the observation, minutes.
-    pub age_min: f64,
-}
-
-/// A weather advisory or a temporary flight restriction.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Advisory {
-    /// What it is.
-    pub kind: AdvisoryKind,
-    /// Its text.
-    pub text: String,
-    /// The area it covers.
-    pub outline: Vec<LatLon>,
-}
-
-/// What an advisory warns of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum AdvisoryKind {
-    /// Significant weather for all aircraft.
-    Sigmet,
-    /// Weather significant for light aircraft.
-    Airmet,
-    /// A temporary flight restriction.
-    FlightRestriction,
-    /// A pilot's report.
-    PilotReport,
-}
-
-/// A grid of precipitation intensity.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct Precipitation {
-    /// South-west corner.
-    pub south_west: LatLon,
-    /// Width of a cell, degrees of longitude.
-    pub cell_lon_deg: f64,
-    /// Height of a cell, degrees of latitude.
-    pub cell_lat_deg: f64,
-    /// Cells in a row.
-    pub columns: u16,
-    /// Reflectivity of each cell, 5 dBZ steps, southern row first; zero is clear.
-    pub levels: Vec<u8>,
-    /// Age of the picture, minutes.
-    pub age_min: f64,
-}
-
-/// What the data-link weather receiver holds.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct Weather {
-    /// Airport reports.
-    pub metars: Vec<Metar>,
-    /// Advisories and restrictions.
-    pub advisories: Vec<Advisory>,
-    /// The precipitation picture.
-    pub precipitation: Option<Precipitation>,
 }
 
 /// The buttons on the yoke that are wired to the servos, past the display.

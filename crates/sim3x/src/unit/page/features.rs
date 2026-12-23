@@ -18,6 +18,15 @@ pub(crate) use found::inside;
 /// Height of the strip along the foot of the map.
 const STRIP_H: f32 = 62.0;
 
+/// How much of a map's foot is taken while something is looked at.
+pub(super) const fn strip_h(view: &View<'_>) -> f32 {
+    if view.state.map.points() {
+        STRIP_H
+    } else {
+        0.0
+    }
+}
+
 /// The pointer and what it points at.
 pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, map: &MapProjection) {
     let look = &view.state.map;
@@ -47,7 +56,7 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, map: &MapProjectio
     ui.canvas.path(&edge, 1.5, Theme::EDGE);
     ui.hit(strip, Act::Nothing);
     let (left, right) = strip.split_left(strip.w * 0.5);
-    name(ui, left.inset(4.0), feature, features.len() > 1);
+    name(ui, view, left.inset(4.0), (feature, features.len() > 1));
     let start = look.measured_from.or(here);
     facts(ui, view, right.inset(4.0), start, on);
     if look.measuring {
@@ -68,6 +77,11 @@ fn light(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection, feature: &Fea
         Feature::Airway(leg) => {
             let [from, to] = leg.ends.each_ref().map(|end| place(end.at));
             c.edged_line(from, to, 3.0, Theme::WHITE);
+        }
+        Feature::Sky(part) if part.area.is_some() => {
+            if let Some(area) = part.area {
+                super::layers::chosen_advisory(c, map, area);
+            }
         }
         Feature::Point(point) => {
             let at = place(point.at);
@@ -108,7 +122,12 @@ fn reference(ui: &mut Ui<'_, '_, Act>, button: Rect, on: LatLon) {
 
 /// The kind and the name of the feature, between the arrows that turn to the others at the
 /// same place.
-fn name(ui: &mut Ui<'_, '_, Act>, cell: Rect, feature: Option<&Feature<'_>>, more: bool) {
+fn name(
+    ui: &mut Ui<'_, '_, Act>,
+    view: &View<'_>,
+    cell: Rect,
+    (feature, more): (Option<&Feature<'_>>, bool),
+) {
     const ARROW_W: f32 = 44.0;
     let (back, rest) = cell.split_left(ARROW_W);
     let (middle, on) = rest.split_left(rest.w - ARROW_W);
@@ -141,9 +160,10 @@ fn name(ui: &mut Ui<'_, '_, Act>, cell: Rect, feature: Option<&Feature<'_>>, mor
         ui.canvas.text_within(at, style, middle.w - 10.0, text);
     }
     let Some(feature) = feature else { return };
-    let act = match feature.point() {
-        Some(point) => Act::Take(PointFor::Look, Box::new(point.clone())),
-        None => Act::Open(Popup::Feature(Box::new(feature.told()))),
+    let act = match feature {
+        Feature::Point(point) => Act::Take(PointFor::Look, Box::new((*point).clone())),
+        Feature::Sky(part) => part.open(view.db),
+        _ => Act::Open(Popup::Feature(Box::new(feature.told()))),
     };
     ui.hit(middle, act);
 }

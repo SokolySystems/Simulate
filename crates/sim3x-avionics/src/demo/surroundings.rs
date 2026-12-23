@@ -1,26 +1,28 @@
 //! The other aircraft, the weather, the satellites and the engine of the demonstration.
 
+mod weather;
+
 use super::FIELD;
-use super::world::ring;
 use crate::earth::LatLon;
-use crate::sensed::{
-    Advisory, AdvisoryKind, EngineSensors, Metar, Precipitation, Satellite, Sensed, Traffic,
-    Weather,
-};
+use crate::sensed::{EngineSensors, GroundStation, Satellite, Sensed, Traffic, Weather};
 use alloc::borrow::ToOwned;
-use alloc::format;
-use alloc::vec;
 use alloc::vec::Vec;
-use libm::{cos, exp, pow, sin};
+use libm::sin;
+
+pub(super) use weather::weather;
 
 /// Adds what surrounds the aircraft at `now_s` to what it senses.
-pub(super) fn add(mut sensed: Sensed, now_s: f64) -> Sensed {
+pub(super) fn add(mut sensed: Sensed, weather: &Weather, now_s: f64) -> Sensed {
     sensed.engine = engine(now_s);
     sensed.satellites = satellites();
     if let Some(fix) = sensed.gps {
-        sensed.traffic = Some(traffic(fix.at, fix.altitude_ft, now_s));
+        let mut heard = traffic(fix.at, fix.altitude_ft, now_s);
+        heard.extend(on_the_field(now_s));
+        sensed.traffic = Some(heard);
     }
-    sensed.weather = Some(weather());
+    sensed.data_link.uplink = true;
+    sensed.data_link.stations = stations();
+    sensed.weather = Some(weather.clone());
     sensed
 }
 
@@ -97,134 +99,36 @@ fn traffic(here: LatLon, altitude_ft: f64, now_s: f64) -> Vec<Traffic> {
         .to_vec()
 }
 
-/// A station's report: identifier, place, ceiling, visibility, wind and the text.
-type Report = (
-    &'static str,
-    [f64; 2],
-    Option<f64>,
-    f64,
-    [f64; 2],
-    &'static str,
-);
-
-const REPORTS: [Report; 5] = [
-    (
-        "KTST",
-        [0.0, 0.0],
-        Some(4_500.0),
-        10.0,
-        [120.0, 11.0],
-        "KTST 231851Z 12011KT 10SM BKN045 14/08 A3002 RMK AO2 SLP164",
-    ),
-    (
-        "KCOL",
-        [20.0, 22.0],
-        None,
-        10.0,
-        [130.0, 9.0],
-        "KCOL 231854Z 13009KT 10SM FEW060 15/07 A3001 RMK AO2",
-    ),
-    (
-        "KABL",
-        [255.0, 17.0],
-        Some(2_100.0),
-        4.0,
-        [100.0, 14.0],
-        "KABL 231855Z AUTO 10014G21KT 4SM BR OVC021 12/10 A2998",
-    ),
-    (
-        "KELM",
-        [240.0, 38.0],
-        Some(700.0),
-        2.0,
-        [90.0, 16.0],
-        "KELM 231853Z 09016KT 2SM RA BR OVC007 11/10 A2995",
-    ),
-    (
-        "KBRK",
-        [285.0, 31.0],
-        Some(300.0),
-        0.5,
-        [0.0, 0.0],
-        "KBRK 231856Z AUTO 00000KT 1/2SM FG OVC003 10/10 A2996",
-    ),
-];
-
-fn weather() -> Weather {
-    let metars = REPORTS
-        .iter()
-        .map(
-            |(ident, [course, nm], ceiling, visibility, [from, kt], text)| Metar {
-                ident: (*ident).to_owned(),
-                at: FIELD.moved(*course, *nm),
-                text: (*text).to_owned(),
-                forecast: format!(
-                    "{ident} 231740Z 2318/2418 12010KT P6SM BKN045 FM240200 VRB03KT 5SM BR"
-                ),
-                ceiling_ft: *ceiling,
-                visibility_sm: Some(*visibility),
-                wind_deg: Some(*from),
-                wind_kt: *kt,
-                gust_kt: None,
-                altimeter_inhg: Some(30.0),
-                temperature_c: Some(14.0),
-                dewpoint_c: Some(8.0),
-                age_min: 12.0,
-            },
-        )
-        .collect();
-    let advisory = |kind, text: &str, course, nm, wide, sides| Advisory {
-        kind,
-        text: text.to_owned(),
-        outline: ring(FIELD.moved(course, nm), wide, sides),
-    };
-    Weather {
-        metars,
-        advisories: vec![
-            advisory(
-                AdvisoryKind::Airmet,
-                "AIRMET TANGO MOD TURB BLW 080 DUE TO STG LOW LVL WINDS",
-                280.0,
-                40.0,
-                22.0,
-                6,
-            ),
-            advisory(
-                AdvisoryKind::FlightRestriction,
-                "TFR 0/1234 SFC-3000 FT MSL STADIUM",
-                225.0,
-                16.0,
-                3.0,
-                24,
-            ),
-        ],
-        precipitation: Some(rain()),
-    }
+/// What rolls and what stands on the airport.
+fn on_the_field(now_s: f64) -> Vec<Traffic> {
+    let along = 0.25 * sin(now_s / 30.0);
+    let parked = [
+        ("N44TX", FIELD.moved(90.0, along), Some(90.0), 14.0, false),
+        ("N9021B", FIELD.moved(200.0, 0.3), None, 0.0, false),
+        ("OPS 4", FIELD.moved(150.0, 0.25), Some(240.0), 9.0, true),
+        ("OPS 7", FIELD.moved(330.0, 0.3), None, 0.0, true),
+    ];
+    parked
+        .map(|(ident, at, track_deg, speed, vehicle)| Traffic {
+            ident: ident.to_owned(),
+            at,
+            altitude_ft: Some(super::FIELD_FT),
+            track_deg,
+            ground_speed_kt: speed,
+            on_ground: true,
+            vehicle,
+            age_s: 1.0,
+            ..Traffic::default()
+        })
+        .to_vec()
 }
 
-/// Showers over the hills.
-fn rain() -> Precipitation {
-    let columns = 48_u16;
-    let (cell_lat_deg, cell_lon_deg) = (0.02, 0.026);
-    let south_west = FIELD.moved(268.0, 74.0);
-    let levels = (0..columns * 40)
-        .map(|index| {
-            let (x, y) = (f64::from(index % columns), f64::from(index / columns));
-            let shower = |at: [f64; 2], size: f64| {
-                let [cx, cy] = at;
-                7.0 * exp(-(pow(x - cx, 2.0) + pow(y - cy, 2.0)) / size)
-            };
-            let uneven = 0.6 * (sin(x * 1.7) + cos(y * 2.1));
-            let sum = shower([14.0, 22.0], 60.0) + shower([24.0, 14.0], 34.0) + uneven;
-            if sum > 1.2 { sum.min(6.0) as u8 } else { 0 }
+/// The ground stations in reach, the nearest the loudest.
+fn stations() -> Vec<GroundStation> {
+    [(40.0, 12.0, 0.92), (170.0, 38.0, 0.61), (300.0, 71.0, 0.27)]
+        .map(|(course, nm, signal)| GroundStation {
+            at: FIELD.moved(course, nm),
+            signal,
         })
-        .collect();
-    Precipitation {
-        south_west,
-        cell_lon_deg,
-        cell_lat_deg,
-        columns,
-        levels,
-        age_min: 6.0,
-    }
+        .to_vec()
 }
