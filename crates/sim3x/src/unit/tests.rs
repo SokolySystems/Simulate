@@ -1,5 +1,6 @@
 //! The display worked by a crew: every test touches what is drawn, as a finger would.
 
+mod album;
 mod crew;
 mod entering;
 mod maps;

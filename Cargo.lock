@@ -7238,6 +7238,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-ui-kit 0.3.2",
  "pollster 0.4.0",
+ "postcard",
  "sim-core",
  "sim-glass",
  "sim-glass-link",
