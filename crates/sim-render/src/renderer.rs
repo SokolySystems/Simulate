@@ -28,7 +28,16 @@ pub struct Renderer {
     compositor: CompositorPass,
     direct_vector: DirectVectorPass,
     scene: GlobeScene,
+    backdrop: wgpu::Color,
 }
+
+/// What shows where nothing is drawn, until a caller chooses: a night sky.
+const NIGHT: wgpu::Color = wgpu::Color {
+    r: 0.01,
+    g: 0.01,
+    b: 0.03,
+    a: 1.0,
+};
 
 impl Renderer {
     /// Creates a renderer presenting to `target` at `width × height` pixels.
@@ -62,7 +71,13 @@ impl Renderer {
             compositor,
             direct_vector,
             scene,
+            backdrop: NIGHT,
         })
+    }
+
+    /// Chooses what shows where neither the globe nor a quad is drawn.
+    pub const fn set_backdrop(&mut self, backdrop: wgpu::Color) {
+        self.backdrop = backdrop;
     }
 
     /// Replaces the drawn terrain and its imagery.
@@ -226,12 +241,7 @@ impl Renderer {
         globe: Option<(&Camera, &EnvironmentFrame)>,
     ) -> Option<wgpu::Color> {
         let Some((camera, environment)) = globe else {
-            return Some(wgpu::Color {
-                r: 0.01,
-                g: 0.01,
-                b: 0.03,
-                a: 1.0,
-            });
+            return Some(self.backdrop);
         };
         let view_proj = camera.view_projection(self.gpu.aspect());
         let params = FrameParams::visible(view_proj, environment, [0.0; 4]);

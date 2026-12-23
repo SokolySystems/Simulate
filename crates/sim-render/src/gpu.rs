@@ -31,7 +31,11 @@ impl LimitedDevice {
         } else {
             wgpu::Limits::default()
         };
-        let required_limits = base_limits.using_resolution(adapter.limits());
+        // A tablet's GPU stays a little below some of the standard limits. A pipeline that
+        // needs more than it has fails its own validation.
+        let required_limits = base_limits
+            .using_resolution(adapter.limits())
+            .or_worse_values_from(&adapter.limits());
         // maplibre times its terrain drapes with timestamp queries; without them it
         // assumes a mobile GPU's cost per drape and re-bakes fewer while the view moves.
         let required_features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
