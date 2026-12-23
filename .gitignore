@@ -1,6 +1,7 @@
 /target
 /apps/simulate-app/dist
 /flightdeck/App/*.xcodeproj
+/apps/sim3x-display/ios/*.xcodeproj
 /flightdeck/App/Config/Local.xcconfig
 /flightdeck/swift/*/.build
 /flightdeck/swift/*/.swiftpm

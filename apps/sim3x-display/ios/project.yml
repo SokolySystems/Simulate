@@ -1,0 +1,33 @@
+# The Sim3X display as an app for an iPad. It has no source of its own: the executable is
+# the Rust binary that bundle.sh builds, and Xcode signs it.
+name: Sim3XDisplay
+options:
+  bundleIdPrefix: systems.sokoly
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: 8GN86XC96A
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Sim3XDisplay:
+    type: application
+    platform: iOS
+    sources: []
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: systems.sokoly.sim3x-display
+        PRODUCT_NAME: Sim3X
+        EXECUTABLE_NAME: sim3x-display
+        INFOPLIST_FILE: Info.plist
+        TARGETED_DEVICE_FAMILY: "2"
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    postBuildScripts:
+      - name: Build the Rust executable
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+          unset SDKROOT
+          bundle="$("$SRCROOT/bundle.sh" device --release)"
+          cp "$bundle/sim3x-display" "$TARGET_BUILD_DIR/$EXECUTABLE_PATH"

@@ -71,6 +71,9 @@ fn a_new_panel_gets_the_route_of_the_tablet() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+mod by_hand;
+
+#[cfg(not(target_arch = "wasm32"))]
 mod on_another_device {
     use std::time::Duration;
 

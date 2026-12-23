@@ -8,7 +8,7 @@ use sim_glass::{Faces, TouchPhase};
 use sim_glass_maps::{Charts, GlassMaps, MapSources};
 use sim_maplibre::{CockpitDeviceTier, HostGpu, HybridTileLoader, SharedMapRuntime};
 use sim_render::Renderer;
-use sim3x_panel::{Panel, standard_margin_px};
+use sim3x_panel::{GlassSize, Panel, standard_margin_px};
 use tracing::warn;
 use winit::window::Window;
 
@@ -43,8 +43,10 @@ impl Stage {
     /// kept in `tiles`.
     pub(crate) fn new(window: Arc<Window>, tiles: PathBuf) -> Result<Self, DisplayError> {
         let [width, height] = whole(&window);
-        let renderer = pollster::block_on(Renderer::new(Arc::clone(&window), width, height))?;
-        let panel = pollster::block_on(Panel::new(renderer.device()))?;
+        let mut renderer = pollster::block_on(Renderer::new(Arc::clone(&window), width, height))?;
+        renderer.set_backdrop(wgpu::Color::BLACK);
+        let mut panel = pollster::block_on(Panel::new(renderer.device()))?;
+        panel.set_size(GlassSize::Whole);
         let notice = pollster::block_on(Notice::new(renderer.device(), Faces::load()?))?;
         Ok(Self {
             window,

@@ -84,6 +84,10 @@ impl Placement {
         self.size
     }
 
+    pub(super) const fn set_size(&mut self, size: GlassSize) {
+        self.size = size;
+    }
+
     pub(super) fn next_size(&mut self) -> GlassSize {
         self.size = match self.size {
             GlassSize::Below => GlassSize::Whole,

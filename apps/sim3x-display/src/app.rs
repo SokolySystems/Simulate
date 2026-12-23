@@ -2,15 +2,14 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use sim_glass::TouchPhase;
 use sim_glass_link::DEFAULT_PORT;
 use tracing::error;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowAttributes, WindowId};
 
 use crate::error::DisplayError;
@@ -19,6 +18,8 @@ use crate::stage::Stage;
 
 /// The mouse, among the fingers.
 const MOUSE: u32 = u32::MAX;
+/// The time between two frames.
+const FRAME: Duration = Duration::from_micros(16_667);
 /// Pixels of a trackpad for a row of a mouse wheel.
 const ROW_PX: f64 = 24.0;
 
@@ -43,6 +44,7 @@ pub fn run() -> Result<(), DisplayError> {
         linked: false,
         active: true,
         began: Instant::now(),
+        due: Instant::now(),
         failure: None,
     };
     EventLoop::new()?.run_app(&mut app)?;
@@ -60,14 +62,16 @@ struct App {
     /// The system lets the display draw.
     active: bool,
     began: Instant,
+    /// When the next frame is due.
+    due: Instant,
     /// Why it stopped, if it had to.
     failure: Option<DisplayError>,
 }
 
 fn attributes() -> WindowAttributes {
-    let window = Window::default_attributes()
-        .with_title("Sim3X Display")
-        .with_inner_size(LogicalSize::new(1_120.0, 880.0));
+    let window = Window::default_attributes().with_title("Sim3X Display");
+    #[cfg(not(target_os = "ios"))]
+    let window = window.with_inner_size(winit::dpi::LogicalSize::new(1_120.0, 880.0));
     #[cfg(target_os = "ios")]
     let window = {
         use winit::platform::ios::{ScreenEdge, ValidOrientations, WindowAttributesExtIOS};
@@ -117,10 +121,6 @@ impl App {
         }
         if let Err(error) = stage.draw(&self.session) {
             self.stop(event_loop, error);
-            return;
-        }
-        if self.active {
-            stage.go_on();
         }
     }
 
@@ -146,9 +146,23 @@ impl ApplicationHandler for App {
             }
             stay_awake();
         }
-        if let Some(stage) = &self.stage {
-            stage.go_on();
+    }
+
+    /// Asks for the next frame when it is due. A tablet's system does not hear a frame ask
+    /// for the next one while it is drawn.
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let now = Instant::now();
+        if self.active && self.due <= now {
+            self.due = (self.due + FRAME).max(now);
+            if let Some(stage) = &self.stage {
+                stage.go_on();
+            }
         }
+        event_loop.set_control_flow(if self.active {
+            ControlFlow::WaitUntil(self.due)
+        } else {
+            ControlFlow::Wait
+        });
     }
 
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {

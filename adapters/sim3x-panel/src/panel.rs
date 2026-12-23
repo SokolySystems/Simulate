@@ -237,6 +237,11 @@ impl Panel {
         self.placement.size()
     }
 
+    /// Shows the panel at `size`.
+    pub const fn set_size(&mut self, size: GlassSize) {
+        self.placement.set_size(size);
+    }
+
     /// Shows the panel larger or smaller, and returns how large it now is.
     pub fn next_size(&mut self) -> GlassSize {
         self.placement.next_size()
