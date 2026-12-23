@@ -185,12 +185,15 @@ pub(super) const SHOTS: &[Shot] = &[
     ("09-audio-pilot-isolated", |crew| {
         radio(crew, [RadioCommand::Isolate(Isolation::Pilot)]);
     }),
+    ("09-audio-minimized", |crew| {
+        set_bar(crew, |bar| bar.audio_minimized = true);
+        radio(crew, [RadioCommand::Isolate(Isolation::Crew)]);
+    }),
     ("09-bar-turned-round", |crew| {
         set_bar(crew, |bar| {
             bar.mode_side = Some(Side::Left);
             bar.transponder_side = Side::Right;
             bar.audio_side = Side::Right;
-            bar.audio_minimized = true;
             bar.timer = Some(Side::Right);
         });
         radio(crew, [RadioCommand::Isolate(Isolation::Crew)]);

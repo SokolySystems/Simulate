@@ -37,8 +37,8 @@ impl Format {
 
     pub(super) const fn width(self) -> f32 {
         match self {
-            Self::Normal => 154.0,
-            Self::Minimized => 104.0,
+            Self::Normal => 142.0,
+            Self::Minimized => 98.0,
             Self::Plain => 50.0,
         }
     }
@@ -62,7 +62,7 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect, format: 
             return;
         }
         Format::Normal => {
-            let (left, rest) = area.split_left(50.0);
+            let (left, rest) = area.split_left(46.0);
             label(ui, left, isolated);
             ui.hit(left, open);
             divide(ui, rest);

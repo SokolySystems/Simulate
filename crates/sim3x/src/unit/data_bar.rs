@@ -22,15 +22,15 @@ use audio::Format;
 /// Height of the bar.
 pub(crate) const HEIGHT: f32 = 60.0;
 /// Width of a communication radio.
-const COM_W: f32 = 238.0;
+const COM_W: f32 = 206.0;
 /// Width of a navigation receiver.
-const NAV_W: f32 = 144.0;
+const NAV_W: f32 = 124.0;
 /// Width of the transponder.
-const TRANSPONDER_W: f32 = 196.0;
+const TRANSPONDER_W: f32 = 168.0;
 /// Width of the button that splits the screen.
-const MODE_W: f32 = 80.0;
+const MODE_W: f32 = 62.0;
 /// Width of the timer's button.
-const TIMER_W: f32 = 80.0;
+const TIMER_W: f32 = 72.0;
 /// Width a field has when there is room.
 const FIELD_W: f32 = 84.0;
 /// Width it can do with.
@@ -71,6 +71,19 @@ fn asked(suite: &Suite) -> u8 {
     setup.most_fields.min(there).min(BAR_FIELDS)
 }
 
+/// How many navigation receivers, and how much of the audio panel, `free` pixels hold.
+/// The panel gets smaller before a receiver goes: its window has all of it.
+fn shares(minimized: bool, free: f32) -> (u8, Format) {
+    [2_u8, 1]
+        .into_iter()
+        .find_map(|receivers| {
+            let left = free - f32::from(receivers) * NAV_W;
+            let format = Format::fitting(minimized, left);
+            (format.width() <= left).then_some((receivers, format))
+        })
+        .unwrap_or((0, Format::fitting(minimized, free)))
+}
+
 pub(crate) fn draw(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect, look: BarLook<'_>) {
     ui.canvas.layer(LayerId::Background);
     ui.canvas.fill(area, BAR);
@@ -97,9 +110,9 @@ pub(crate) fn draw(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect, look: Ba
     radio::com(ui, suite, 1, second.inset(2.0), look);
 
     let timer = setup.timer.map_or(0.0, |_| TIMER_W);
-    let fields = f32::from(asked(suite));
-    let free = room.0.w - TRANSPONDER_W - timer - fields * NARROW_FIELD_W;
-    let format = Format::fitting(setup.audio_minimized, free);
+    let fields = f32::from(asked(suite)) * NARROW_FIELD_W;
+    let free = room.0.w - TRANSPONDER_W - timer - fields;
+    let (receivers, format) = shares(setup.audio_minimized, free);
     let panel = room.take(setup.audio_side, format.width());
     audio::draw(ui, suite, panel.inset(2.0), format);
     let place = room.take(setup.transponder_side, TRANSPONDER_W);
@@ -111,13 +124,10 @@ pub(crate) fn draw(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect, look: Ba
         let act = Act::Open(Popup::Timer);
         ui.setting(place.inset(3.0), "Timer", &elapsed, look, act);
     }
-    // The navigation receivers have what the fields leave.
-    for index in [0_u8, 1] {
-        if room.0.w - fields * FIELD_W >= NAV_W {
-            let side = if index == 0 { Side::Left } else { Side::Right };
-            let place = room.take(side, NAV_W);
-            radio::nav(ui, suite, index, place.inset(2.0), look);
-        }
+    for index in 0..receivers {
+        let side = if index == 0 { Side::Left } else { Side::Right };
+        let place = room.take(side, NAV_W);
+        radio::nav(ui, suite, index, place.inset(2.0), look);
     }
     data_fields(ui, suite, room.0);
 }

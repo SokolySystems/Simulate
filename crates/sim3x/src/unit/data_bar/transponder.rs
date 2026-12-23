@@ -14,7 +14,7 @@ use super::halves;
 pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect) {
     let transponder = &suite.radios.transponder;
     let sensed = &suite.sensed;
-    let [code, ident] = halves(ui, area, area.w - 66.0);
+    let [code, ident] = halves(ui, area, area.w - 54.0);
     let y = area.y + 11.0;
     let named = if transponder.flight_id.is_empty() {
         ("NO ID", Theme::YELLOW)
@@ -35,8 +35,8 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect) {
     let shown = format!("{:04o}", transponder.code);
     let line = area.y + 31.0;
     ui.canvas
-        .text(pt(code.x + 38.0, line), bold(15.0, colour), &shown);
-    let at = pt(code.right() - 28.0, line);
+        .text(pt(code.x + 31.0, line), bold(15.0, colour), &shown);
+    let at = pt(code.right() - 23.0, line);
     ui.canvas.text(at, bold(12.0, colour), operation.label());
     let trouble = match sensed.units.transponder {
         Some(fault) => Some(fault.message()),
@@ -57,7 +57,7 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, suite: &Suite, area: Rect) {
     };
     let middle = ident.centre().x;
     ui.canvas
-        .text(pt(middle, area.y + 22.0), bold(11.0, letters), "IDENT");
+        .text(pt(middle, area.y + 22.0), bold(10.5, letters), "IDENT");
     let lamp = Rect::centred(pt(middle, area.y + 40.0), 40.0, 5.0);
     let identing = transponder.ident_s > 0.0 && !silent;
     let lit = if identing { Theme::GREEN } else { Theme::RULE };

@@ -20,8 +20,8 @@ struct Dress<'a> {
     monitored: &'a str,
     /// Colour of the active frequency.
     active: Rgba8,
-    /// Size of the figures.
-    size: f32,
+    /// Size of the name and of the figures.
+    sizes: [f32; 2],
     /// What is wrong with it.
     fault: Option<&'a str>,
 }
@@ -57,7 +57,7 @@ pub(super) fn com(
         } else {
             Theme::WHITE
         },
-        size: 15.0,
+        sizes: [10.5, 15.0],
         fault: faults.copied().flatten().map(|fault| fault.message()),
     };
     let active = radio(ui, tuner, TunerId::Com(index), area, look, &dress);
@@ -103,7 +103,7 @@ pub(super) fn nav(
         ],
         monitored: "",
         active: Theme::WHITE,
-        size: 13.0,
+        sizes: [9.5, 12.0],
         fault: faults.copied().flatten().map(|fault| fault.message()),
     };
     radio(ui, tuner, TunerId::Nav(index), area, look, &dress);
@@ -120,20 +120,21 @@ fn radio(
     dress: &Dress<'_>,
 ) -> Rect {
     let [active, standby] = halves(ui, area, area.w / 2.0);
-    let white = bold(10.5, Theme::WHITE);
+    let [name, figures] = dress.sizes;
+    let white = bold(name, Theme::WHITE);
     let green = bold(9.0, Theme::GREEN);
     let y = area.y + 11.0;
     let [left, right] = dress.marks;
     // The name makes room for what stands at its right.
     let marked = ui.canvas.width(green, right);
     let named = ui.canvas.width(white, &radio_name(id));
-    let free = (active.w - named) / 2.0 - marked - 8.0;
+    let free = (active.w - named) / 2.0 - marked - 6.0;
     let shift = (-free).max(0.0);
     let middle = pt(active.centre().x - shift, y);
     ui.canvas.text(middle, white, &radio_name(id));
     ui.canvas.text(pt(active.x + 5.0, y), green.left(), left);
     ui.canvas
-        .text(pt(active.right() - 5.0, y), green.right(), right);
+        .text(pt(active.right() - 4.0, y), green.right(), right);
     let monitored = [(white, "STBY"), (green, " "), (green, dress.monitored)];
     let shown = monitored.get(..if dress.monitored.is_empty() { 1 } else { 3 });
     ui.canvas.runs(
@@ -146,7 +147,7 @@ fn radio(
         (standby, tuner.standby_khz, Theme::CYAN),
     ];
     for (side, khz, colour) in sides {
-        let style = bold(dress.size, colour);
+        let style = bold(figures, colour);
         let at = pt(side.centre().x, area.y + 29.0);
         ui.canvas.text(at, style, &written(khz, tuner.band));
         if let (Some(name), None) = ((look.station)(khz), dress.fault) {

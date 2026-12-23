@@ -70,7 +70,17 @@ fn fields(crew: &Crew) -> usize {
 #[test]
 fn the_boxes_stand_in_the_order_of_the_guide() {
     let crew = Crew::aboard();
-    let wanted = ["COM 1", "audio", "transponder", "field", "COM 2", "mode"];
+    // The guide's figure is of an aircraft without navigation receivers.
+    let wanted = [
+        "COM 1",
+        "audio",
+        "transponder",
+        "NAV 1",
+        "field",
+        "NAV 2",
+        "COM 2",
+        "mode",
+    ];
     assert_eq!(order(&crew), wanted);
     assert_eq!(fields(&crew), 4);
 }
@@ -100,7 +110,9 @@ fn the_boxes_change_sides_as_they_are_set_up() {
         "mode",
         "COM 1",
         "timer",
+        "NAV 1",
         "field",
+        "NAV 2",
         "transponder",
         "audio",
         "COM 2",
@@ -113,13 +125,15 @@ fn the_boxes_change_sides_as_they_are_set_up() {
 }
 
 #[test]
-fn as_many_fields_are_shown_as_were_set_up_and_the_receivers_take_the_rest() {
+fn as_many_fields_are_shown_as_were_set_up_beside_the_receivers() {
     let mut crew = Crew::aboard();
-    for index in [7, 0] {
+    for index in (0..8).rev() {
         choose(&mut crew, "Max Displayed Field Count", index);
         assert_eq!(fields(&crew), index + 1);
+        assert!(order(&crew).contains(&"NAV 1"), "{index}");
+        assert!(on_bar(&crew, &Act::Open(Popup::Audio)).is_some());
     }
-    assert!(order(&crew).contains(&"NAV 1"));
+    assert!(order(&crew).contains(&"NAV 2"));
     crew.flier
         .send(Command::Radio(RadioCommand::Hear(TunerId::Nav(0), true)));
     crew.look();
