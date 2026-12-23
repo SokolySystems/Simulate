@@ -48,7 +48,7 @@ pub enum BandKind {
 
 /// A range of a gauge's scale.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Band {
+pub struct ScaleBand {
     /// Where it starts.
     pub from: f64,
     /// Where it ends.
@@ -65,7 +65,7 @@ pub struct Gauge {
     /// The high end of the scale.
     pub high: f64,
     /// The ranges, in order. A value in none of them is unmarked.
-    pub bands: Vec<Band>,
+    pub bands: Vec<ScaleBand>,
 }
 
 impl Gauge {

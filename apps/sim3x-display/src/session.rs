@@ -9,9 +9,10 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use sim_glass_link::{Fetched, Found, LinkError, Schema, Station, search};
+use sim_glass_link::{Fetched, Found, LinkError, Station, search};
+use sim_glass_maps::Charts;
 use sim3x::demo::Flier;
-use sim3x_panel::{CrewAction, Received, Shown, specimen};
+use sim3x_panel::{CrewAction, PROTOCOL, Received, Shown};
 use tracing::{info, warn};
 
 use library::Library;
@@ -31,10 +32,10 @@ type Link = Station<Received, CrewAction>;
 
 /// What the session is doing.
 enum Doing {
-    /// It asks everyone on the network. Some may have answered that it cannot use.
+    /// It asks everyone on the network. One may have answered whose panel it cannot show.
     Looking {
         found: Receiver<Found>,
-        other_version: bool,
+        other: Option<Found>,
     },
     /// It calls the simulator at an address it was given, or knew.
     Calling {
@@ -75,7 +76,8 @@ pub(crate) enum Status {
     Lost(SocketAddr),
     Linked {
         host: String,
-        fetched: Fetched,
+        /// What is being fetched from it, and how far that is.
+        fetching: Option<(&'static str, Fetched)>,
     },
     Demonstration,
     Idle(String),
@@ -85,7 +87,6 @@ pub(crate) enum Status {
 pub(crate) struct Session {
     folder: PathBuf,
     port: u16,
-    schema: Schema,
     doing: Doing,
     library: Library,
 }
@@ -93,25 +94,20 @@ pub(crate) struct Session {
 impl Session {
     /// Calls the simulator used last, or looks for one that listens on `port`. What is to
     /// be kept is kept in `folder`.
-    pub(crate) fn begin(folder: PathBuf, port: u16) -> Result<Self, LinkError> {
-        let schema = Schema::of(&specimen())?;
+    pub(crate) fn begin(folder: PathBuf, port: u16) -> Self {
         let known = std::fs::read_to_string(folder.join(ADDRESS)).ok();
         let known = known.and_then(|text| text.trim().parse().ok());
-        Ok(Self {
-            library: Library::new(folder.join("navdata")),
+        Self {
+            library: Library::new(folder.join("data")),
             folder,
             port,
-            schema,
-            doing: known.map_or_else(
-                || look(port, schema),
-                |address| call(address, schema, Otherwise::Look),
-            ),
-        })
+            doing: known.map_or_else(|| look(port), |address| call(address, Otherwise::Look)),
+        }
     }
 
     /// Looks for simulators on the network.
     pub(crate) fn look(&mut self) {
-        self.doing = look(self.port, self.schema);
+        self.doing = look(self.port);
     }
 
     /// Calls the simulator at what a person wrote for its address.
@@ -121,7 +117,7 @@ impl Session {
             .parse()
             .or_else(|_| written.parse().map(|ip| SocketAddr::new(ip, port)));
         self.doing = match address {
-            Ok(address) => call(address, self.schema, Otherwise::GiveUp),
+            Ok(address) => call(address, Otherwise::GiveUp),
             Err(_) => Doing::Idle(format!("\"{written}\" is no address")),
         };
     }
@@ -145,7 +141,7 @@ impl Session {
             Doing::Linked(linked) if linked.is_silent() => Status::Lost(linked.station.address()),
             Doing::Linked(linked) => Status::Linked {
                 host: linked.station.host().to_owned(),
-                fetched: linked.station.fetched(),
+                fetching: self.library.fetching(&linked.station),
             },
             Doing::Demonstration(..) => Status::Demonstration,
             Doing::Idle(why) => Status::Idle(why.clone()),
@@ -161,6 +157,11 @@ impl Session {
             Doing::Demonstration(flier, _) => Some((&flier.suite, &flier.world)),
             _ => None,
         }
+    }
+
+    /// The charts at hand, once whenever they have changed.
+    pub(crate) fn new_charts(&mut self) -> Option<Charts> {
+        self.library.new_charts()
     }
 
     /// Has the avionics do what the crew did.
@@ -179,12 +180,8 @@ impl Session {
     /// Goes on with what it is doing, once for every frame.
     pub(crate) fn step(&mut self) {
         self.library.step();
-        let schema = self.schema;
         let next = match &mut self.doing {
-            Doing::Looking {
-                found,
-                other_version,
-            } => looked(found, other_version, schema),
+            Doing::Looking { found, other } => looked(found, other),
             Doing::Calling {
                 address,
                 answer,
@@ -203,8 +200,9 @@ impl Session {
                     }
                 }
             }
-            Doing::Waiting { address, since } => (since.elapsed() >= CALL_AGAIN)
-                .then(|| call(*address, schema, Otherwise::CallAgain)),
+            Doing::Waiting { address, since } => {
+                (since.elapsed() >= CALL_AGAIN).then(|| call(*address, Otherwise::CallAgain))
+            }
             Doing::Linked(linked) => linked.step(&mut self.library),
             Doing::Demonstration(flier, flown) => {
                 demonstrate(flier, flown);
@@ -232,8 +230,9 @@ impl Session {
 
     fn unanswered(&self, address: SocketAddr, otherwise: Otherwise, error: &LinkError) -> Doing {
         match (otherwise, error) {
-            (_, LinkError::OtherVersion) | (Otherwise::GiveUp, _) => Doing::Idle(reason(error)),
-            (Otherwise::Look, _) => look(self.port, self.schema),
+            (_, LinkError::OtherVersion { .. } | LinkError::OtherPanel { .. })
+            | (Otherwise::GiveUp, _) => Doing::Idle(reason(error)),
+            (Otherwise::Look, _) => look(self.port),
             (Otherwise::CallAgain, _) => Doing::Waiting {
                 address,
                 since: Instant::now(),
@@ -250,7 +249,7 @@ impl Linked {
             self.heard = Instant::now();
             library.stand_on(received.ground);
         }
-        library.read_when_fetched(self.station.fetched());
+        library.go_on(&self.station);
         self.station.ended().map(|error| {
             info!(%error, "the link to the simulator ended");
             Doing::Waiting {
@@ -266,21 +265,26 @@ impl Linked {
 }
 
 /// What to do about those who have answered.
-fn looked(found: &Receiver<Found>, other_version: &mut bool, schema: Schema) -> Option<Doing> {
+fn looked(found: &Receiver<Found>, other: &mut Option<Found>) -> Option<Doing> {
     match found.try_recv() {
-        Ok(host) if host.same_version => {
+        Ok(host) if host.speaks(PROTOCOL) => {
             info!(address = %host.address, name = host.name, "found a simulator");
-            Some(call(host.address, schema, Otherwise::GiveUp))
+            Some(call(host.address, Otherwise::GiveUp))
         }
-        Ok(_) => {
-            *other_version = true;
+        Ok(host) => {
+            *other = Some(host);
             None
         }
         Err(TryRecvError::Empty) => None,
-        Err(TryRecvError::Disconnected) => Some(Doing::Idle(if *other_version {
-            reason(&LinkError::OtherVersion)
-        } else {
-            "No simulator answers on this network".to_owned()
+        Err(TryRecvError::Disconnected) => Some(Doing::Idle(match other {
+            Some(host) if host.panel == PROTOCOL.panel() => reason(&LinkError::OtherVersion {
+                own: PROTOCOL.version(),
+                other: host.version,
+            }),
+            Some(host) => reason(&LinkError::OtherPanel {
+                panel: host.panel.clone(),
+            }),
+            None => "No simulator answers on this network".to_owned(),
         })),
     }
 }
@@ -297,20 +301,20 @@ fn demonstrate(flier: &mut Flier, flown: &mut Instant) {
     }
 }
 
-fn look(port: u16, schema: Schema) -> Doing {
+fn look(port: u16) -> Doing {
     Doing::Looking {
-        found: search(port, schema),
-        other_version: false,
+        found: search(port),
+        other: None,
     }
 }
 
-fn call(address: SocketAddr, schema: Schema, otherwise: Otherwise) -> Doing {
+fn call(address: SocketAddr, otherwise: Otherwise) -> Doing {
     let (tell, answer) = channel();
     let calling = std::thread::Builder::new()
         .name("call to a simulator".to_owned())
         .spawn(move || {
             // Someone who has since called another simulator does not wait for this one.
-            tell.send(Link::connect_blocking(address, schema, PATIENCE))
+            tell.send(Link::connect_blocking(address, PROTOCOL, PATIENCE))
                 .ok();
         });
     if let Err(error) = calling {

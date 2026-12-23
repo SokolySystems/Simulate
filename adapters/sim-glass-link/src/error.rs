@@ -31,9 +31,20 @@ pub enum LinkError {
     /// The other end is not one of these links, or sent what no such link sends.
     #[error("the other end does not speak this link's language: {0}")]
     Foreign(&'static str),
-    /// The other end was built from other types.
-    #[error("the simulator and this panel are of different versions")]
-    OtherVersion,
+    /// The host has another panel.
+    #[error("the simulator has another panel, {panel}")]
+    OtherPanel {
+        /// Its name.
+        panel: String,
+    },
+    /// The other end has the same panel in another form.
+    #[error("the simulator and this panel are of different versions, {other} and {own}")]
+    OtherVersion {
+        /// The version of this end.
+        own: u32,
+        /// The version of the other.
+        other: u32,
+    },
     /// A state or an action could not be written.
     #[error("a message could not be written")]
     Write(#[source] postcard::Error),

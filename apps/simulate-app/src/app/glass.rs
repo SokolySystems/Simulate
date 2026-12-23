@@ -19,8 +19,8 @@ use super::FlightApp;
 use super::pointer::PointerDrag;
 use crate::keyboard::CockpitAction;
 pub(super) use exchange::GlassExchange;
-#[cfg(all(test, not(target_arch = "wasm32")))]
-pub(crate) use navdata::directories as navdata_directories;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use navdata::directories as panel_data;
 
 /// The mouse, among the fingers on the panel.
 const MOUSE: u32 = u32::MAX;

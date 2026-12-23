@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tracing::warn;
 
-use crate::schema::Schema;
+use crate::protocol::Protocol;
 use crate::station::greet;
 use crate::wire::Hello;
 
@@ -25,15 +25,25 @@ pub struct Found {
     pub address: SocketAddr,
     /// What it calls itself.
     pub name: String,
-    /// It is of the same version as the station that looks.
-    pub same_version: bool,
+    /// The name of the panel it has.
+    pub panel: String,
+    /// The form of that panel's states and actions.
+    pub version: u32,
+}
+
+impl Found {
+    /// Whether a station of `protocol` can show its panel.
+    #[must_use]
+    pub fn speaks(&self, protocol: Protocol) -> bool {
+        self.panel == protocol.panel() && self.version == protocol.version()
+    }
 }
 
 /// Asks the devices of the private network this one is on, and this one itself, whether
-/// they are hosts, and sends those that are as they answer. The other end hangs up when all
+/// they are hosts, of any panel, and sends those that are as they answer. The other end hangs up when all
 /// have been asked.
 #[must_use]
-pub fn search(port: u16, schema: Schema) -> Receiver<Found> {
+pub fn search(port: u16) -> Receiver<Found> {
     let mut candidates = vec![Ipv4Addr::LOCALHOST];
     candidates.extend(own_address().map(neighbours).unwrap_or_default());
     // The nearest ones are taken from the end.
@@ -44,7 +54,7 @@ pub fn search(port: u16, schema: Schema) -> Receiver<Found> {
         let (candidates, tell) = (Arc::clone(&candidates), tell.clone());
         let asking = std::thread::Builder::new()
             .name("glass link search".to_owned())
-            .spawn(move || ask(&candidates, port, schema, &tell));
+            .spawn(move || ask(&candidates, port, &tell));
         if let Err(error) = asking {
             warn!(%error, "looking for simulators with fewer threads");
             break;
@@ -53,7 +63,7 @@ pub fn search(port: u16, schema: Schema) -> Receiver<Found> {
     found
 }
 
-fn ask(candidates: &Mutex<Vec<Ipv4Addr>>, port: u16, schema: Schema, tell: &Sender<Found>) {
+fn ask(candidates: &Mutex<Vec<Ipv4Addr>>, port: u16, tell: &Sender<Found>) {
     let next = || {
         candidates
             .lock()
@@ -62,13 +72,14 @@ fn ask(candidates: &Mutex<Vec<Ipv4Addr>>, port: u16, schema: Schema, tell: &Send
     };
     while let Some(ip) = next() {
         let address = SocketAddr::new(ip.into(), port);
-        let Ok((_, welcome)) = greet(address, PATIENCE, &Hello::new(schema, true)) else {
+        let Ok((_, welcome)) = greet(address, PATIENCE, &Hello::new(None)) else {
             continue;
         };
         let found = Found {
             address,
             name: welcome.name,
-            same_version: welcome.schema == schema,
+            panel: welcome.has.panel,
+            version: welcome.has.version,
         };
         if tell.send(found).is_err() {
             return;

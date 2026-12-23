@@ -1374,6 +1374,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
+name = "erased-discriminant"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c1a6df962265a53221f29081896c412ef325c17fa7d638cd9578febe53d3c82c"
+dependencies = [
+ "typeid",
+]
+
+[[package]]
 name = "errno"
 version = "0.3.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6180,6 +6189,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde-reflection"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "af0fdf9c543af37502581e3d6cf4e6cd1628d6616d6a1f8f4ca88aae3a405f5c"
+dependencies = [
+ "erased-discriminant",
+ "once_cell",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "typeid",
+]
+
+[[package]]
 name = "serde_columnar"
 version = "0.3.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6672,6 +6695,7 @@ version = "0.1.0"
 dependencies = [
  "image",
  "pollster 0.4.0",
+ "sim-core",
  "sim-glass",
  "sim-indicate",
  "sim-render",
@@ -7204,6 +7228,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-ui-kit 0.3.2",
  "pollster 0.4.0",
+ "sim-core",
  "sim-glass",
  "sim-glass-link",
  "sim-glass-maps",
@@ -7246,7 +7271,9 @@ version = "0.1.0"
 dependencies = [
  "postcard",
  "serde",
+ "serde-reflection",
  "sim-glass",
+ "sim-glass-link",
  "sim-glass-maps",
  "sim-glass-view",
  "sim-render",
@@ -8102,6 +8129,12 @@ name = "typed-path"
 version = "0.12.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54ec2755506471f54baf5e4bb5499d8e510cc1caf271270e778a736bd2d7336c"
+
+[[package]]
+name = "typeid"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc7d623258602320d5c55d1bc22793b57daff0ec7efc270ea7d55ce1d5f5471c"
 
 [[package]]
 name = "typenum"

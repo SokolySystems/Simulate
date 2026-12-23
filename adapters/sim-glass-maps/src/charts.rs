@@ -26,8 +26,8 @@ pub struct ChartArchive {
 ///
 /// ```no_run
 /// # #[cfg(not(target_arch = "wasm32"))]
-/// fn sources(directory: &std::path::Path) -> sim_glass_maps::MapSources {
-///     let (charts, left_out) = sim_glass_maps::Charts::in_directory_blocking(directory);
+/// fn sources(directories: &[std::path::PathBuf]) -> sim_glass_maps::MapSources {
+///     let (charts, left_out) = sim_glass_maps::Charts::in_directories_blocking(directories);
 ///     for error in left_out {
 ///         tracing::warn!(%error, "a chart is left out");
 ///     }

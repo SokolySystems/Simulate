@@ -1,4 +1,6 @@
-//! The panel's place in windows of every shape.
+//! The panel's place in windows of every shape, and what is sent to other devices.
+
+mod protocol;
 
 use sim3x::demo::Flier;
 use sim3x::earth::LatLon;

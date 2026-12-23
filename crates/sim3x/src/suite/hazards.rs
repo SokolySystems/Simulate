@@ -4,6 +4,7 @@ mod airspace;
 mod terrain;
 mod traffic;
 
+pub use airspace::Nearness;
 pub use traffic::{Threat, TrafficTrack};
 
 use serde::{Deserialize, Serialize};

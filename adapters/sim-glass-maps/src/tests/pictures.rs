@@ -171,7 +171,7 @@ fn pictures_of_real_ground() {
 fn pictures_of_published_charts() {
     const DOVER: [f64; 2] = [39.13, -75.47];
     let gpu = gpu();
-    let (charts, left_out) = Charts::in_directory_blocking(&directory("SIM_GLASS_MAPS_CHARTS"));
+    let (charts, left_out) = Charts::in_directories_blocking(&[directory("SIM_GLASS_MAPS_CHARTS")]);
     assert!(left_out.is_empty(), "{left_out:?}");
     let world = World {
         name: "charts",

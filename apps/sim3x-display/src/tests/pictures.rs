@@ -1,16 +1,18 @@
-//! Pictures of the display's pages, for a manual or for a look at a change.
+//! Pictures of the display's pages, for a person to look at a change.
+//!
+//! `SIM3X_PICTURES` names the folder they go to.
 
-use std::path::Path;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use sim_glass::{Faces, Knob, KnobRing, TouchPhase, UnitInput, pt};
-use sim_glass_view::{Readback, UnitView};
+use sim_glass_view::UnitView;
 use sim_render::HeadlessGpu;
 use sim3x::DisplayUnit;
 use sim3x::demo::Flier;
 use sim3x::unit::{Key, SCREEN_PX};
 
-use crate::DisplayError;
+use super::readback;
 
 /// One thing done on the way to a picture.
 #[derive(Clone, Copy)]
@@ -75,18 +77,16 @@ fn inputs(step: Do) -> Vec<UnitInput<Key>> {
     }
 }
 
-/// Flies the demonstration and writes a picture of each page of the tour into `folder`.
-///
-/// # Errors
-///
-/// When there is no graphics processor, or a frame cannot be drawn or written.
-pub fn write_pictures(folder: &Path) -> Result<(), DisplayError> {
-    let faces = Faces::load()?;
+#[test]
+#[ignore = "writes pictures to look at"]
+fn write_pictures() {
+    let folder = PathBuf::from(std::env::var_os("SIM3X_PICTURES").unwrap());
+    let faces = Faces::load().unwrap();
     let mut flier = Flier::touring();
     let mut unit = DisplayUnit::new(faces);
     let mut now = Duration::from_secs(1);
-    let gpu = pollster::block_on(HeadlessGpu::new())?;
-    let mut view = pollster::block_on(UnitView::new(&gpu.device, faces, SCREEN_PX))?;
+    let gpu = pollster::block_on(HeadlessGpu::new()).unwrap();
+    let mut view = pollster::block_on(UnitView::new(&gpu.device, faces, SCREEN_PX)).unwrap();
     for (name, steps) in TOUR {
         for step in *steps {
             for input in inputs(*step) {
@@ -96,29 +96,19 @@ pub fn write_pictures(folder: &Path) -> Result<(), DisplayError> {
                 now += Duration::from_millis(60);
             }
             flier.fly(0.5);
-            unit.draw(&flier.suite, &flier.world, now)?;
+            unit.draw(&flier.suite, &flier.world, now).unwrap();
         }
         flier.fly(1.0);
         now += Duration::from_secs(1);
-        let frame = unit.draw(&flier.suite, &flier.world, now)?;
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        view.encode(&gpu.device, &gpu.queue, &mut encoder, &frame, &[])?;
-        let copy = Readback::record(&gpu.device, &mut encoder, view.texture());
-        gpu.queue.submit([encoder.finish()]);
-        let rows = copy.wait_blocking(&gpu.device)?;
-        let path = folder.join(format!("{name}.png"));
+        let frame = unit.draw(&flier.suite, &flier.world, now).unwrap();
+        let (device, queue) = (&gpu.device, &gpu.queue);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        view.encode(device, queue, &mut encoder, &frame, &[])
+            .unwrap();
+        queue.submit([encoder.finish()]);
+        let rows = readback::rgba(&gpu, view.screen(), SCREEN_PX);
         let [width, height] = SCREEN_PX;
-        image::save_buffer(&path, &rows, width, height, image::ColorType::Rgba8)
-            .map_err(|source| DisplayError::Picture { path, source })?;
-        let bytes: usize = frame
-            .sheets
-            .iter()
-            .flat_map(|sheet| &sheet.scenes)
-            .map(|slot| slot.scene.len())
-            .sum();
-        tracing::info!(name, bytes, "wrote a picture");
+        let path = folder.join(format!("{name}.png"));
+        image::save_buffer(&path, &rows, width, height, image::ColorType::Rgba8).unwrap();
     }
-    Ok(())
 }

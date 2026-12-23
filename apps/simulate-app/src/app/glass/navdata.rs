@@ -10,7 +10,7 @@ use tracing::{info, warn};
 use super::GlassExchange;
 use crate::flight::Flight;
 
-/// Environment variable naming the directories the navigation data is read from.
+/// Environment variable naming the directories the navigation data and charts are read from.
 pub(crate) const NAVDATA_ENV: &str = "SIMULATE_NAVDATA_DIR";
 
 /// How far the reading has come.
@@ -72,7 +72,7 @@ fn begin(flight: &Flight) -> Loading {
     }
 }
 
-/// The directories to look in, the first the most trusted: those the user named, the ones
+/// The directories to look for navigation data and charts in, the first the most trusted: those the user named, the ones
 /// this workspace prepares for the tablet, and the newest cycle built beside it.
 pub(crate) fn directories() -> Vec<PathBuf> {
     let named = std::env::var_os(NAVDATA_ENV).unwrap_or_default();

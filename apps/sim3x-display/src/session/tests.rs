@@ -3,10 +3,10 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use sim_glass_link::{Heard, Host, Schema};
+use sim_glass_link::{Heard, Host, Protocol};
 use sim3x::command::{Command, Select};
 use sim3x::demo::Flier;
-use sim3x_panel::{CrewAction, Published, Survey, specimen};
+use sim3x_panel::{CrewAction, PROTOCOL, Published, Survey};
 
 use super::{Session, Status};
 
@@ -20,9 +20,8 @@ struct Simulator {
 
 impl Simulator {
     fn on(address: &str) -> Self {
-        let schema = Schema::of(&specimen()).unwrap();
         Self {
-            host: Host::listen(address.parse().unwrap(), "a flight", schema).unwrap(),
+            host: Host::listen(address.parse().unwrap(), "a flight", PROTOCOL).unwrap(),
             flier: Flier::at(0.0, 5.0, 90.0),
             survey: Survey::default(),
         }
@@ -61,7 +60,7 @@ fn is_linked(session: &Session) -> bool {
 }
 
 fn begin(folder: &Path, port: u16) -> Session {
-    Session::begin(folder.to_owned(), port).unwrap()
+    Session::begin(folder.to_owned(), port)
 }
 
 #[test]
@@ -140,4 +139,15 @@ fn what_is_no_address_is_said_to_be_none() {
         session.status(),
         Status::Calling("127.0.0.1:1".parse().unwrap())
     );
+}
+
+#[test]
+fn it_says_so_when_the_simulator_has_another_panel() {
+    let folder = tempfile::tempdir().unwrap();
+    let other = Protocol::new("another", 1);
+    let host = Host::<CrewAction>::listen("127.0.0.1:0".parse().unwrap(), "a flight", other);
+    let port = host.as_ref().unwrap().address().port();
+    let mut session = begin(folder.path(), port);
+    let says_why = |session: &Session| matches!(session.status(), Status::Idle(why) if why.contains("another panel"));
+    until(&mut session, || {}, says_why);
 }

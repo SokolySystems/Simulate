@@ -15,7 +15,7 @@ use serde::de::DeserializeOwned;
 
 use crate::error::LinkError;
 use crate::files::{Fetched, Shelf};
-use crate::schema::Schema;
+use crate::protocol::Protocol;
 use crate::wire::{self, Hello, Kind, TO_HOST, Welcome};
 use inbox::Inbox;
 
@@ -60,16 +60,15 @@ impl<S: DeserializeOwned + Send + 'static, A: Serialize> Station<S, A> {
     ///
     /// # Errors
     ///
-    /// When nobody answers, or it is another kind of host or one of another version.
+    /// When nobody answers, or it is no host of the panel of `protocol`.
     pub fn connect_blocking(
         address: SocketAddr,
-        schema: Schema,
+        protocol: Protocol,
         patience: Duration,
     ) -> Result<Self, LinkError> {
-        let (stream, welcome) = greet(address, patience, &Hello::new(schema, false))?;
-        if welcome.schema != schema {
-            return Err(LinkError::OtherVersion);
-        }
+        let hello = Hello::new(Some(protocol.spoken()));
+        let (stream, welcome) = greet(address, patience, &hello)?;
+        protocol.check(&welcome.has)?;
         let (send, outgoing) = channel::<Outgoing>();
         let inbox = Arc::new(Inbox::new(send.clone()));
         let (reading, filling) = (stream.try_clone()?, Arc::clone(&inbox));

@@ -75,10 +75,10 @@ mod on_another_device {
     use std::time::Duration;
 
     use sim_core::ControlInputs;
-    use sim_glass_link::{Schema, Station};
+    use sim_glass_link::Station;
     use sim_scenario::SimTimeScale;
     use sim3x::command::{Command, Select};
-    use sim3x_panel::{CrewAction, Received, specimen};
+    use sim3x_panel::{CrewAction, PROTOCOL, Received};
 
     use super::super::link::GlassLink;
     use super::glass_flight;
@@ -95,8 +95,7 @@ mod on_another_device {
     impl Beside {
         fn new() -> Self {
             let (link, address) = GlassLink::on_any_port();
-            let schema = Schema::of(&specimen()).unwrap();
-            let station = Station::connect_blocking(address, schema, PATIENCE).unwrap();
+            let station = Station::connect_blocking(address, PROTOCOL, PATIENCE).unwrap();
             Self {
                 flight: glass_flight(),
                 link,

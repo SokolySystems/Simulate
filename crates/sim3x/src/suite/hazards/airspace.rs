@@ -17,10 +17,14 @@ const MARGIN_FT: f64 = 200.0;
 
 /// How near an airspace is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub(super) enum Nearness {
+pub enum Nearness {
+    /// Close by.
     Near,
+    /// On the track.
     Ahead,
+    /// Close by and on the track.
     NearAndAhead,
+    /// The aircraft is in it.
     Inside,
 }
 

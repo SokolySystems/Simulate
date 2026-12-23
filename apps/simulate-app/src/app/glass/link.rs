@@ -3,10 +3,11 @@
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
-use sim_glass_link::{DEFAULT_PORT, Heard, Host, LinkError, Schema};
+use sim_glass_link::{DEFAULT_PORT, Heard, Host, LinkError};
+use sim_glass_maps::Charts;
 use sim3x::navdata::NavDb;
 use sim3x_navdata::Parts;
-use sim3x_panel::{CrewAction, Published, Survey, specimen};
+use sim3x_panel::{CrewAction, PROTOCOL, Published, Survey};
 use tracing::{info, warn};
 
 use super::navdata;
@@ -117,9 +118,12 @@ impl GlassLink {
     }
 }
 
-/// A host on `address` that offers the navigation data this disk has.
+/// A host on `address` that offers the navigation data and the charts this disk has.
 fn host(address: SocketAddr) -> Result<Host<CrewAction>, LinkError> {
-    let host = Host::listen(address, "Simulate", Schema::of(&specimen())?)?;
-    host.offer(&Parts::files(&navdata::directories()));
+    let host = Host::listen(address, "Simulate", PROTOCOL)?;
+    let directories = navdata::directories();
+    let mut files = Parts::files(&directories);
+    files.extend(Charts::files(&directories));
+    host.offer(&files);
     Ok(host)
 }

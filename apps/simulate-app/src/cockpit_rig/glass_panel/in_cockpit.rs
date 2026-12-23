@@ -1,6 +1,6 @@
 //! The panel among the other views of the cockpit.
 
-use sim_glass_maps::{GlassMaps, MapSources};
+use sim_glass_maps::{Charts, GlassMaps, MapSources};
 use sim3x_panel::{Panel, standard_margin_px};
 use tracing::warn;
 
@@ -56,9 +56,26 @@ impl MapLibreRig {
     fn glass_maps(&self) -> Option<GlassMaps> {
         let sources = self
             .offline_dem_zoom()
-            .map_or_else(MapSources::real_world, MapSources::catalog);
+            .map_or_else(MapSources::real_world, MapSources::catalog)
+            .with_charts(charts_blocking());
         GlassMaps::new(self.runtime().clone(), sources)
             .inspect_err(|error| warn!(%error, "the glass panel has no maps"))
             .ok()
     }
+}
+
+/// The published charts on this disk, which lie beside the navigation data.
+#[cfg(not(target_arch = "wasm32"))]
+fn charts_blocking() -> Charts {
+    let (charts, left_out) = Charts::in_directories_blocking(&crate::app::panel_data());
+    for error in left_out {
+        warn!(%error, "the glass panel lacks a chart");
+    }
+    charts
+}
+
+/// A page has no disk to have charts on.
+#[cfg(target_arch = "wasm32")]
+fn charts_blocking() -> Charts {
+    Charts::default()
 }

@@ -1,11 +1,11 @@
 //! The window with the panel in it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use sim_glass::{Faces, TouchPhase};
-use sim_glass_maps::{GlassMaps, MapSources};
+use sim_glass_maps::{Charts, GlassMaps, MapSources};
 use sim_maplibre::{CockpitDeviceTier, HostGpu, HybridTileLoader, SharedMapRuntime};
 use sim_render::Renderer;
 use sim3x_panel::{Panel, standard_margin_px};
@@ -25,6 +25,8 @@ pub(crate) struct Stage {
     renderer: Renderer,
     panel: Panel,
     notice: Notice,
+    /// Where map tiles are kept.
+    tiles: PathBuf,
     /// The panel has been drawn, so there is a last picture.
     drawn: bool,
 }
@@ -37,27 +39,33 @@ const TIER: CockpitDeviceTier = if cfg!(target_os = "ios") {
 };
 
 impl Stage {
-    /// The panel in `window`, keeping map tiles in `tiles`.
-    pub(crate) fn new(window: Arc<Window>, tiles: &Path) -> Result<Self, DisplayError> {
+    /// The panel in `window`, without maps until it is given charts. Map tiles are to be
+    /// kept in `tiles`.
+    pub(crate) fn new(window: Arc<Window>, tiles: PathBuf) -> Result<Self, DisplayError> {
         let [width, height] = whole(&window);
         let renderer = pollster::block_on(Renderer::new(Arc::clone(&window), width, height))?;
-        let mut panel = pollster::block_on(Panel::new(renderer.device()))?;
-        let maps = maps(&renderer, tiles);
-        if let Err(error) = &maps {
-            warn!(
-                error = error as &dyn std::error::Error,
-                "the panel has no maps"
-            );
-        }
-        panel.use_maps(maps.ok());
+        let panel = pollster::block_on(Panel::new(renderer.device()))?;
         let notice = pollster::block_on(Notice::new(renderer.device(), Faces::load()?))?;
         Ok(Self {
             window,
             renderer,
             panel,
             notice,
+            tiles,
             drawn: false,
         })
+    }
+
+    /// Draws the maps anew, with `charts` among them.
+    pub(crate) fn use_charts(&mut self, charts: Charts) {
+        let maps = maps(&self.renderer, &self.tiles, charts);
+        if let Err(error) = &maps {
+            warn!(
+                error = error as &dyn std::error::Error,
+                "the panel has no maps"
+            );
+        }
+        self.panel.use_maps(maps.ok());
     }
 
     /// Asks the system for the next frame.
@@ -157,7 +165,7 @@ impl Stage {
     }
 }
 
-fn maps(renderer: &Renderer, tiles: &Path) -> Result<GlassMaps, DisplayError> {
+fn maps(renderer: &Renderer, tiles: &Path, charts: Charts) -> Result<GlassMaps, DisplayError> {
     let gpu = HostGpu {
         instance: renderer.instance().clone(),
         adapter: renderer.adapter().clone(),
@@ -167,7 +175,8 @@ fn maps(renderer: &Renderer, tiles: &Path) -> Result<GlassMaps, DisplayError> {
     let loader = HybridTileLoader::new(None, Some(tiles.to_owned())).into_shared_loader();
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let runtime = SharedMapRuntime::new(gpu, TIER, format, Some(loader))?;
-    Ok(GlassMaps::new(runtime, MapSources::real_world())?)
+    let sources = MapSources::real_world().with_charts(charts);
+    Ok(GlassMaps::new(runtime, sources)?)
 }
 
 /// The size of all of the window, pixels. A tablet counts only what its system leaves free

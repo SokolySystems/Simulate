@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 serde = { workspace = true }
 sim-glass = { workspace = true }
+sim-glass-link = { workspace = true }
 sim-glass-maps = { workspace = true }
 sim-glass-view = { workspace = true }
 sim-render = { workspace = true }
@@ -22,3 +23,4 @@ wgpu = { workspace = true }
 
 [dev-dependencies]
 postcard = { version = "1.1.3", features = ["use-std"] }
+serde-reflection = "0.6.0"

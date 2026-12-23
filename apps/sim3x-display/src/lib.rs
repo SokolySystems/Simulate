@@ -8,10 +8,10 @@
 mod app;
 mod error;
 mod notice;
-mod pictures;
 mod session;
 mod stage;
+#[cfg(test)]
+mod tests;
 
 pub use app::run;
 pub use error::DisplayError;
-pub use pictures::write_pictures;

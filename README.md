@@ -101,6 +101,7 @@ cargo run -p simulate-app --release -- --render-flock-videos videos
 | `flightdeck-pilotage` | `flightdeck/crates/flightdeck-pilotage` | Thin EFB-to-Pilotage GCS adapter for multi-vehicle monitoring and fenced single-vehicle control leases |
 | `flightdeck-store` | `flightdeck/crates/flightdeck-store` | Unified cross-platform ACID persistence (`redb` on native, memory/snapshot on WASM) for EFB caches and Loro-ready user data |
 | `flightdeck-core` | `flightdeck/crates/flightdeck-core` | FlightDeck EFB/SVS runtime session, sensor fusion, KML replay, Indicate HWD/HUD/panels, and FDKF/FDKG wire codecs |
+| `sim-glass-link` | `adapters/sim-glass-link` | Shows the panels of a running simulator on other devices of the network and brings back what is done on them |
 | `sim-glass-maps` | `adapters/sim-glass-maps` | Draws the maps a display unit asks for with the map engine: a moving map from above and terrain through the windscreen, one texture per map |
 | `sim-glass-view` | `adapters/sim-glass-view` | Draws a touch display unit's frame on the GPU: map pictures beneath, scenes above, one texture per unit |
 | `sim-indicate` | `adapters/sim-indicate` | Indicate instruments, PFD/HSI, and HUD |
@@ -111,9 +112,11 @@ cargo run -p simulate-app --release -- --render-flock-videos videos
 | `sim-pilotage` | `adapters/sim-pilotage` | Pilotage vehicle and camera bridge |
 | `sim3x-aircraft` | `adapters/sim3x-aircraft` | Installs the Sim3X flight deck in a simulated aircraft: sensors, engine probes and radio receivers into the avionics, the flight director's attitude into the flight controller's servos |
 | `sim3x-navdata` | `adapters/sim3x-navdata` | Navigation database of the Sim3X flight deck: the embedded airports with the compiled FAA waypoint, procedure and airspace packs, obstacles, terrain and magnetic variation behind `sim3x`'s `NavDb` |
+| `sim3x-panel` | `adapters/sim3x-panel` | The Sim3X panel for a window: display, bezel and mode controller with their maps, worked by touch, in the simulator and on other devices |
 | `ironbird` | `apps/ironbird` | Headless XIL, calibration, and design-estimation runner |
 | `link-replay` | `apps/link-replay` | Native headless simulation-link runner with persistent tile cache, offscreen wgpu terrain camera, and NEES/RNP telemetry recorder |
 | `nav-trial` | `apps/nav-trial` | Headless route navigation trial: Navigate's filter scored per sensor set |
+| `sim3x-display` | `apps/sim3x-display` | The Sim3X panel on a tablet or a screen of its own, beside the simulator or flying its demonstration |
 | `simulate-app` | `apps/simulate-app` | Interactive cockpit for desktop and browser |
 | `wargame-harness` | `apps/wargame-harness` | Pure-Rust OMS VCRM checker, hardware-fabric benchmark, and multi-branch deterministic rollout harness |
 

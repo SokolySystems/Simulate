@@ -5,8 +5,8 @@
 //! terrain page and hazard shading draw from the [`Ground`] it makes.
 
 use serde::{Deserialize, Serialize};
+use sim_glass_link::Protocol;
 use sim3x::Suite;
-use sim3x::aircraft::c172s;
 use sim3x::earth::LatLon;
 
 /// Rows and columns of a sheet.
@@ -38,12 +38,9 @@ pub struct Received {
     pub ground: Ground,
 }
 
-/// The avionics as they are switched on, to tell from both ends whether they mean the same
-/// by what they send.
-#[must_use]
-pub fn specimen() -> impl Serialize {
-    (Suite::new(c172s("N642SP")), Ground::default(), REACH_NM)
-}
+/// What the panel is called on the link, and the version of [`Published`] and
+/// [`CrewAction`](crate::CrewAction). A test tells when it must go up.
+pub const PROTOCOL: Protocol = Protocol::new("sim3x", 1);
 
 /// Terrain heights around a place, in sheets.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

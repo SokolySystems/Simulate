@@ -310,15 +310,12 @@ fn told(status: &Status) -> Vec<String> {
             "It may have changed to an aircraft without".to_owned(),
             "this panel.".to_owned(),
         ],
-        Status::Linked { host, fetched } => {
+        Status::Linked { host, fetching } => {
             let mut lines = vec![format!("Showing {host}")];
-            if fetched.complete {
-                lines.push("Its navigation data is here.".to_owned());
-            } else if fetched.of > 0 {
-                let megabytes = |bytes: u64| bytes as f64 / 1e6;
-                let (have, of) = (megabytes(fetched.bytes), megabytes(fetched.of));
-                lines.push(format!("Navigation data: {have:.0} of {of:.0} MB"));
-            }
+            lines.extend(fetching.map(|(what, fetched)| {
+                let [have, of] = [fetched.bytes, fetched.of].map(|bytes| bytes as f64 / 1e6);
+                format!("{what}: {have:.0} of {of:.0} MB")
+            }));
             lines
         }
         Status::Demonstration => vec![

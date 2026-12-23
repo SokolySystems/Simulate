@@ -6,8 +6,8 @@
 //! from the aircraft's own papers.
 
 use super::{
-    Aircraft, AutopilotLimits, Band, BandKind, CheckItem, Checklist, EngineLimits, Gauge,
-    MassLayout, SpeedFlag, SpeedMarks, Station, StationKind,
+    Aircraft, AutopilotLimits, BandKind, CheckItem, Checklist, EngineLimits, Gauge, MassLayout,
+    ScaleBand, SpeedFlag, SpeedMarks, Station, StationKind,
 };
 
 use BandKind::{Caution, Normal, Plain, Warning};
@@ -18,7 +18,7 @@ fn gauge(low: f64, high: f64, bands: &[(f64, f64, BandKind)]) -> Gauge {
         high,
         bands: bands
             .iter()
-            .map(|&(from, to, kind)| Band { from, to, kind })
+            .map(|&(from, to, kind)| ScaleBand { from, to, kind })
             .collect(),
     }
 }

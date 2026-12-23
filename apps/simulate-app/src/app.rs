@@ -46,8 +46,8 @@ mod touch;
 mod touch_dispatch;
 mod warmup;
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
-pub(crate) use glass::navdata_directories;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use glass::panel_data;
 #[cfg(test)]
 pub use hub::TAKEOVER_HINT;
 #[cfg(test)]

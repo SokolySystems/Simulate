@@ -4,7 +4,7 @@ use std::{
     fmt::Write as _,
     fs::File,
     io::{ErrorKind, Read},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use sim_glass::Chart;
@@ -26,22 +26,45 @@ const MAGIC: &[u8] = b"PMTiles\x03";
 /// pictures names one of them, and each tile's own first bytes tell.
 const PICTURES: std::ops::RangeInclusive<u8> = 2..=4;
 
+fn first(directories: &[PathBuf], name: &str) -> Option<PathBuf> {
+    let mut paths = directories.iter().map(|directory| directory.join(name));
+    paths.find(|path| path.is_file())
+}
+
 impl Charts {
-    /// The charts whose archives lie in `directory`, which are `vfr_sectional.pmtiles`,
-    /// `ifr_low.pmtiles` and `ifr_high.pmtiles`, and why each of the others is left out.
+    /// The charts whose archives lie in `directories`, the first the most trusted, and why
+    /// any that is there is left out. The archives are `vfr_sectional.pmtiles`,
+    /// `ifr_low.pmtiles` and `ifr_high.pmtiles`.
     ///
     /// Only the header of each archive is read.
     #[must_use]
-    pub fn in_directory_blocking(directory: &Path) -> (Self, Vec<ChartError>) {
+    pub fn in_directories_blocking(directories: &[PathBuf]) -> (Self, Vec<ChartError>) {
         let mut charts = Self::default();
         let mut left_out = Vec::new();
-        for (chart, file) in FILES {
-            match ChartArchive::open_blocking(&directory.join(file)) {
-                Ok(archive) => charts = charts.with(chart, archive),
-                Err(error) => left_out.push(error),
+        for (chart, name) in FILES {
+            match first(directories, name).map(|path| ChartArchive::open_blocking(&path)) {
+                Some(Ok(archive)) => charts = charts.with(chart, archive),
+                Some(Err(error)) => left_out.push(error),
+                None => {}
             }
         }
         (charts, left_out)
+    }
+
+    /// The names of the archives, the smallest first.
+    #[must_use]
+    pub fn file_names() -> Vec<String> {
+        let mut names = FILES.map(|(_, name)| name.to_owned());
+        names.reverse();
+        names.to_vec()
+    }
+
+    /// The archives [`in_directories_blocking`](Self::in_directories_blocking) would open:
+    /// gathered in one directory of another device, they make the same charts there.
+    #[must_use]
+    pub fn files(directories: &[PathBuf]) -> Vec<PathBuf> {
+        let names = Self::file_names().into_iter();
+        names.filter_map(|name| first(directories, &name)).collect()
     }
 }
 

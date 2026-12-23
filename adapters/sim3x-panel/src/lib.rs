@@ -18,4 +18,4 @@ pub use crew::CrewAction;
 pub use error::PanelError;
 pub use panel::{Panel, Shown};
 pub use placement::{GlassSize, standard_margin_px};
-pub use remote::{Ground, Published, Received, Survey, specimen};
+pub use remote::{Ground, PROTOCOL, Published, Received, Survey};

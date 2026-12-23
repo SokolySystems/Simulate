@@ -84,7 +84,7 @@ fn render_the_glass_panel() -> Result<(), AppSimError> {
     h.flight.select_livery("c172s", "n642sp")?;
     let mut parts = h.flight.with_ground(Parts::default());
     let terrain = parts.terrain.take();
-    parts = Parts::find(&crate::app::navdata_directories());
+    parts = Parts::find(&crate::app::panel_data());
     parts.terrain = terrain;
     h.flight
         .load_glass_database(Arc::new(Sim3xNavDb::from_parts_that_read(parts)));

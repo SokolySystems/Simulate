@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::search::neighbours;
 use crate::wire::{self, Hello, Kind, TO_HOST};
-use crate::{Heard, Host, LinkError, Schema, Station, search};
+use crate::{Heard, Host, LinkError, Protocol, Station, search};
 
 /// Far longer than anything here takes.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -28,16 +28,14 @@ enum Turn {
 
 type ClockStation = Station<Clock, Turn>;
 
-fn schema() -> Schema {
-    Schema::of(&Clock::default()).unwrap()
-}
+const CLOCK: Protocol = Protocol::new("clock", 3);
 
 fn host() -> Host<Turn> {
-    Host::listen("127.0.0.1:0".parse().unwrap(), "a clock", schema()).unwrap()
+    Host::listen("127.0.0.1:0".parse().unwrap(), "a clock", CLOCK).unwrap()
 }
 
 fn station(host: &Host<Turn>) -> ClockStation {
-    let station = Station::connect_blocking(host.address(), schema(), PATIENCE).unwrap();
+    let station = Station::connect_blocking(host.address(), CLOCK, PATIENCE).unwrap();
     assert!(matches!(
         host.next_blocking(PATIENCE),
         Some(Heard::Joined(_))
@@ -90,7 +88,7 @@ fn a_station_knows_when_the_host_is_gone() {
     assert_eq!(station.latest_blocking(PATIENCE), None);
     assert!(station.ended().is_some());
     let address = station.address();
-    let again = ClockStation::connect_blocking(address, schema(), Duration::from_millis(500));
+    let again = ClockStation::connect_blocking(address, CLOCK, Duration::from_millis(500));
     assert!(matches!(again, Err(LinkError::Connect { .. })));
 }
 
@@ -113,11 +111,21 @@ fn a_slow_station_gets_the_newest_state_and_no_queue_of_old_ones() {
 }
 
 #[test]
-fn ends_of_different_versions_do_not_talk() {
+fn ends_of_different_versions_or_panels_do_not_talk() {
     let host = host();
-    let other = Schema::of(&(Clock::default(), 1_u8)).unwrap();
-    let refused = ClockStation::connect_blocking(host.address(), other, PATIENCE);
-    assert!(matches!(refused, Err(LinkError::OtherVersion)));
+    let connect = |other| ClockStation::connect_blocking(host.address(), other, PATIENCE);
+    let older = connect(Protocol::new("clock", 2));
+    let other_version = LinkError::OtherVersion { own: 2, other: 3 };
+    assert_eq!(older.unwrap_err().to_string(), other_version.to_string());
+    let sextant = connect(Protocol::new("sextant", 3));
+    assert!(matches!(sextant, Err(LinkError::OtherPanel { panel }) if panel == "clock"));
+
+    // The host turns away one that would go on all the same.
+    let mut liar = TcpStream::connect(host.address()).unwrap();
+    let hello = Hello::new(Some(Protocol::new("clock", 2).spoken()));
+    wire::write_value(&mut liar, Kind::Hello, &hello).unwrap();
+    assert!(wire::read(&mut liar, TO_HOST).is_ok(), "the welcome");
+    assert!(wire::read(&mut liar, TO_HOST).is_err(), "it is cut off");
     assert_eq!(host.stations(), 0);
 }
 
@@ -182,7 +190,7 @@ fn a_stranger_and_a_message_too_long_are_shown_out() {
     assert!(wire::read(&mut stranger, TO_HOST).is_err(), "it is cut off");
 
     let mut liar = TcpStream::connect(host.address()).unwrap();
-    wire::write_value(&mut liar, Kind::Hello, &Hello::new(schema(), false)).unwrap();
+    wire::write_value(&mut liar, Kind::Hello, &Hello::new(Some(CLOCK.spoken()))).unwrap();
     assert!(matches!(
         host.next_blocking(PATIENCE),
         Some(Heard::Joined(_))
@@ -195,10 +203,14 @@ fn a_stranger_and_a_message_too_long_are_shown_out() {
 #[test]
 fn searching_finds_the_host_on_this_machine() {
     let host = host();
-    let found = search(host.address().port(), schema());
+    let found = search(host.address().port());
     let here = found.recv_timeout(PATIENCE).unwrap();
     assert_eq!(here.address, host.address());
-    assert_eq!((here.name.as_str(), here.same_version), ("a clock", true));
+    assert_eq!(
+        (here.name.as_str(), here.panel.as_str()),
+        ("a clock", "clock")
+    );
+    assert!(here.speaks(CLOCK) && !here.speaks(Protocol::new("clock", 2)));
     assert_eq!(host.stations(), 0, "looking is not joining");
 }
 

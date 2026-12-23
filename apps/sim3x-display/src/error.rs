@@ -1,7 +1,5 @@
 //! Why the display could not be shown.
 
-use std::path::PathBuf;
-
 /// Why the display could not be shown.
 #[derive(Debug, thiserror::Error)]
 pub enum DisplayError {
@@ -32,13 +30,4 @@ pub enum DisplayError {
     /// The window could not be opened.
     #[error("no window")]
     Window(#[from] winit::error::OsError),
-    /// A picture could not be written.
-    #[error("could not write {path}")]
-    Picture {
-        /// The file.
-        path: PathBuf,
-        /// Why.
-        #[source]
-        source: image::ImageError,
-    },
 }

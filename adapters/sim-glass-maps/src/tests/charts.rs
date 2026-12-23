@@ -220,22 +220,17 @@ fn coarser_tiles_stand_in_for_missing_ones() {
     assert_eq!((middle(&maps)[0] / 20.0).round(), 8.0);
 }
 
-/// Charts whose archives are not there are left out by name, and drawn as plain ground.
+/// Charts whose archives are in none of the directories are drawn as plain ground.
 #[test]
 fn a_chart_not_at_hand_is_plain_ground() {
     let gpu = gpu();
     let directory = Directory::new("missing");
-    Sheet::default().write(&directory.file("ifr_low.pmtiles"));
-    let (charts, left_out) = Charts::in_directory_blocking(&directory.0);
-    let missing: Vec<_> = left_out
-        .iter()
-        .map(|error| match error {
-            ChartError::Missing { path } => path.file_name().expect("a name"),
-            other => panic!("{other}"),
-        })
-        .collect();
-    assert_eq!(missing, ["vfr_sectional.pmtiles", "ifr_high.pmtiles"]);
-    assert!(left_out[0].to_string().contains("vfr_sectional.pmtiles"));
+    let (nowhere, low) = (directory.file("nowhere"), directory.file("ifr_low.pmtiles"));
+    Sheet::default().write(&low);
+    let directories = [nowhere, directory.0.clone()];
+    assert_eq!(Charts::files(&directories), [low]);
+    let (charts, left_out) = Charts::in_directories_blocking(&directories);
+    assert!(left_out.is_empty(), "{left_out:?}");
     let mut maps = maps_with(&gpu, "c3", charts);
     let map = projection([DOVER[0], DOVER[1], 10.0, 0.0]);
     let mut look = |which| {

@@ -7,8 +7,9 @@
 //! newest state and never a queue of old ones. What its crew does comes back as actions,
 //! and it can [fetch](Station::fetch) the files its pages look things up in.
 //!
-//! The state and the actions are any types [`serde`] can write. Both ends must be built
-//! from the same ones, which the [`Schema`] they greet each other with makes sure of.
+//! The state and the actions are any types [`serde`] can write. Which panel they are of,
+//! and in what form, is the [`Protocol`] both ends must have in common. [`search`] finds
+//! hosts of every panel and says which each has, so one device can show whichever runs.
 //!
 //! The link has no secrets and no encryption: it belongs on a network whose devices may all
 //! see and work the simulated aircraft.
@@ -16,7 +17,7 @@
 mod error;
 mod files;
 mod host;
-mod schema;
+mod protocol;
 mod search;
 mod station;
 #[cfg(test)]
@@ -26,7 +27,7 @@ mod wire;
 pub use error::LinkError;
 pub use files::{Fetched, FileHead};
 pub use host::{Heard, Host};
-pub use schema::Schema;
+pub use protocol::Protocol;
 pub use search::{Found, search};
 pub use station::Station;
 

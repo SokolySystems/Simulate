@@ -17,7 +17,7 @@ use tracing::{debug, info, warn};
 
 use crate::error::LinkError;
 use crate::files::Offered;
-use crate::schema::Schema;
+use crate::protocol::Protocol;
 use session::Session;
 
 /// The most stations at a time.
@@ -52,7 +52,7 @@ pub struct Host<A> {
 #[derive(Debug)]
 struct Shared {
     name: String,
-    schema: Schema,
+    protocol: Protocol,
     stopping: AtomicBool,
     next: AtomicU32,
     sessions: Mutex<Vec<Arc<Session>>>,
@@ -64,18 +64,18 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl<A: DeserializeOwned + Send + 'static> Host<A> {
-    /// Listens on `address`, as `name`, for stations built with the same `schema`.
+    /// Listens on `address`, as `name`, for stations that show the panel of `protocol`.
     ///
     /// # Errors
     ///
     /// When the address cannot be listened on.
-    pub fn listen(address: SocketAddr, name: &str, schema: Schema) -> Result<Self, LinkError> {
+    pub fn listen(address: SocketAddr, name: &str, protocol: Protocol) -> Result<Self, LinkError> {
         let failed = |source| LinkError::Listen { address, source };
         let listener = TcpListener::bind(address).map_err(failed)?;
         let address = listener.local_addr().map_err(failed)?;
         let shared = Arc::new(Shared {
             name: name.to_owned(),
-            schema,
+            protocol,
             stopping: AtomicBool::new(false),
             next: AtomicU32::new(1),
             sessions: Mutex::default(),

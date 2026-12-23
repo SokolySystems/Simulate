@@ -57,15 +57,13 @@ impl Session {
         }
         let welcome = Welcome {
             name: shared.name.clone(),
-            schema: shared.schema,
+            has: shared.protocol.spoken(),
         };
         wire::write_value(&mut stream, Kind::Welcome, &welcome)?;
-        if hello.looking {
+        let Some(shows) = hello.shows else {
             return Ok(None);
-        }
-        if hello.schema != shared.schema {
-            return Err(LinkError::OtherVersion);
-        }
+        };
+        shared.protocol.check(&shows)?;
         Ok(Some(Self {
             number: shared.next.fetch_add(1, Ordering::Relaxed),
             stream,

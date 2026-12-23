@@ -35,7 +35,7 @@ pub fn run() -> Result<(), DisplayError> {
         tracing::warn!(%error, "nothing will be kept for the next time");
     }
     let mut app = App {
-        session: Session::begin(folder, DEFAULT_PORT)?,
+        session: Session::begin(folder, DEFAULT_PORT),
         tiles: library.join("Caches/Sim3X Display/tiles"),
         stage: None,
         cursor: [0.0; 2],
@@ -112,6 +112,9 @@ impl App {
             self.linked = false;
         }
         stage.hold(&mut self.session);
+        if let Some(charts) = self.session.new_charts() {
+            stage.use_charts(charts);
+        }
         if let Err(error) = stage.draw(&self.session) {
             self.stop(event_loop, error);
             return;
@@ -136,7 +139,7 @@ impl ApplicationHandler for App {
             let stage = event_loop
                 .create_window(attributes())
                 .map_err(DisplayError::from)
-                .and_then(|window| Stage::new(Arc::new(window), &self.tiles));
+                .and_then(|window| Stage::new(Arc::new(window), self.tiles.clone()));
             match stage {
                 Ok(stage) => self.stage = Some(stage),
                 Err(error) => return self.stop(event_loop, error),

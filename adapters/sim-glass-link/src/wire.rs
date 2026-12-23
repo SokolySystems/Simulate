@@ -6,7 +6,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::error::LinkError;
-use crate::schema::Schema;
+use crate::protocol::Spoken;
 
 /// The first words of a station.
 const MAGIC: [u8; 8] = *b"GLASSLK1";
@@ -60,18 +60,15 @@ impl Kind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Hello {
     magic: [u8; 8],
-    /// What it was built to read.
-    pub schema: Schema,
-    /// It only looks who is there, and leaves.
-    pub looking: bool,
+    /// What it was built to show; without it, it only looks who is there, and leaves.
+    pub shows: Option<Spoken>,
 }
 
 impl Hello {
-    pub(crate) const fn new(schema: Schema, looking: bool) -> Self {
+    pub(crate) const fn new(shows: Option<Spoken>) -> Self {
         Self {
             magic: MAGIC,
-            schema,
-            looking,
+            shows,
         }
     }
 
@@ -85,8 +82,8 @@ impl Hello {
 pub(crate) struct Welcome {
     /// What the host calls itself.
     pub name: String,
-    /// What it was built to write.
-    pub schema: Schema,
+    /// The panel it has.
+    pub has: Spoken,
 }
 
 /// Writes a message whose body is `parts`, one after the other.
