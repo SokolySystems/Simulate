@@ -19,7 +19,7 @@ use super::chart_frame::dashed;
 pub(crate) use airports::{diagram, diagrams, extensions, miles};
 pub(crate) use rings::rings;
 pub(crate) use sky::{
-    advisories, conditions, metars, precipitation, rain_colour, relief, terrain_colour,
+    Shading, advisories, conditions, metars, precipitation, rain_colour, relief, terrain_colour,
 };
 
 /// Points of outlines one scene has room for.

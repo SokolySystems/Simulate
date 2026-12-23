@@ -26,7 +26,7 @@ impl Entry {
     pub(crate) const fn keys(&self) -> Keys {
         match self {
             Self::Point(_) | Self::Text(_) => Keys::Letters,
-            Self::Number(number) => match number {
+            Self::Number(
                 NumberFor::FuelRemaining
                 | NumberFor::FuelUsed
                 | NumberFor::ActualFuel
@@ -34,14 +34,10 @@ impl Entry {
                 | NumberFor::VnavBefore
                 | NumberFor::ArrivalAlarm
                 | NumberFor::WaypointDistance
-                | NumberFor::TransitionDistance => Keys::Digits {
-                    point: true,
-                    sign: false,
-                },
-                _ => Keys::Digits {
-                    point: false,
-                    sign: false,
-                },
+                | NumberFor::TransitionDistance,
+            ) => Keys::Digits {
+                point: true,
+                sign: false,
             },
             Self::Altitude | Self::Minimums => Keys::Digits {
                 point: false,

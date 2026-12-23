@@ -30,6 +30,11 @@ fn known(value: Option<f64>, unit: &'static str, write: impl Fn(f64) -> String) 
     }
 }
 
+/// A direction.
+fn direction(value: Option<f64>) -> Shown {
+    known(value, "", |deg| format!("{}°", compass(deg)))
+}
+
 fn whole(value: f64) -> String {
     format!("{value:.0}")
 }
@@ -116,11 +121,11 @@ fn plan(suite: &Suite, field: PlanField) -> Shown {
     };
     let path = suite.vnav.path;
     match field {
-        PlanField::Bearing => known(from(|g| g.bearing_deg), "°", compass),
+        PlanField::Bearing => direction(from(|g| g.bearing_deg)),
         PlanField::Distance => known(from(|g| g.distance_nm), "NM", distance),
         PlanField::DistanceToDestination => known(destination.map(|(nm, _)| nm), "NM", distance),
-        PlanField::DesiredTrack => known(from(|g| g.course_deg), "°", compass),
-        PlanField::CourseToSteer => known(guidance.map(|g| steer(&g)), "°", compass),
+        PlanField::DesiredTrack => direction(from(|g| g.course_deg)),
+        PlanField::CourseToSteer => direction(guidance.map(|g| steer(&g))),
         PlanField::ArrivalTime => arrival(guidance.and_then(|g| g.ete_s)),
         PlanField::ArrivalAtDestination => arrival(destination.and_then(|(_, s)| s)),
         PlanField::TimeEnroute => known(guidance.and_then(|g| g.ete_s), "", enroute),
@@ -217,7 +222,7 @@ fn flight(suite: &Suite, field: FlightField) -> Shown {
             let ram = ram.map(|(oat, m)| (oat + 273.15) * (1.0 + 0.2 * m * m) - 273.15);
             temperature(suite, ram)
         }
-        FlightField::Track => known(suite.flight.track_deg, "°", compass),
+        FlightField::Track => direction(suite.flight.track_deg),
     }
 }
 

@@ -72,7 +72,7 @@ fn radios(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
     let others = vec![
         Tile::new("Speaker", switch(AudioSwitch::Speaker)).lamp(audio.speaker),
         Tile::new("Marker", switch(AudioSwitch::Marker)).lamp(audio.marker_heard),
-        Tile::new("Marker\nSensitivity", switch(AudioSwitch::MarkerHigh)).value(marker),
+        Tile::new("Marker Sens", switch(AudioSwitch::MarkerHigh)).value(marker),
     ];
     let below = Rect::new(area.x, area.y + 212.0, area.w, 110.0);
     group(ui, below, "Other", 3, others);
@@ -152,29 +152,27 @@ pub(super) fn find(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect, id: 
     let place = (ListId::Popup, body, 46.0);
     forms::list(ui, view.state, place, rows.len(), |ui, index, cell| {
         if let Some((name, khz)) = rows.get(index) {
-            frequency(ui, cell.inset(2.0), name, *khz, id);
+            let tune = Command::Radio(RadioCommand::Standby(id, *khz));
+            let act = Act::All(vec![Act::Send(tune), Act::CloseAll]);
+            frequency(ui, cell.inset(2.0), name, *khz, act);
         }
     });
 }
 
-/// A row with a station and its frequency, which becomes the standby when pressed.
-pub(crate) fn frequency(ui: &mut Ui<'_, '_, Act>, cell: Rect, name: &str, khz: u32, id: TunerId) {
+/// A row with a station and its frequency.
+pub(crate) fn frequency(ui: &mut Ui<'_, '_, Act>, cell: Rect, name: &str, khz: u32, act: Act) {
     ui.button_body(cell, ButtonLook::default());
     let y = cell.centre().y;
     let style = plain(12.5, Theme::WHITE).left();
     ui.canvas
         .text_within(pt(cell.x + 10.0, y), style, cell.w - 130.0, name);
-    let band = match id {
-        TunerId::Com(_) => Band::Com,
-        TunerId::Nav(_) => Band::Nav,
-    };
+    let band = if khz < 118_000 { Band::Nav } else { Band::Com };
     ui.canvas.runs(
         pt(cell.right() - 10.0, y),
         Align::Right,
         &[(bold(14.0, Theme::CYAN), &written(khz, band))],
     );
-    let tune = Command::Radio(RadioCommand::Standby(id, khz));
-    ui.hit(cell, Act::All(vec![Act::Send(tune), Act::CloseAll]));
+    ui.hit(cell, act);
 }
 
 fn of_airport(airport: &Airport, com: bool, rows: &mut Vec<(String, u32)>) {

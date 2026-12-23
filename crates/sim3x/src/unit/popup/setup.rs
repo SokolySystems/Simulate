@@ -98,22 +98,44 @@ fn data_bar(view: &View<'_>) -> Vec<Row> {
 
 fn display(view: &View<'_>) -> Vec<Row> {
     let setup = view.suite.settings.display;
-    let toggled = |change: fn(&mut DisplaySetup)| {
+    let toggled = |name: &str, on: bool, change: fn(&mut DisplaySetup)| {
         let mut changed = setup;
         change(&mut changed);
-        set(Setting::Display(changed))
+        Row::switch(name, on, set(Setting::Display(changed)))
     };
+    let mut rows = Vec::from(display_choices(setup));
+    rows.push(toggled("Automatic Backlight", setup.photocell, |s| {
+        s.photocell = !s.photocell;
+    }));
+    rows.extend([
+        toggled("Hold BACK to Split", setup.back_splits, |s| {
+            s.back_splits = !s.back_splits;
+        }),
+        toggled("Map Zoom Buttons", setup.zoom_buttons, |s| {
+            s.zoom_buttons = !s.zoom_buttons;
+        }),
+        toggled("Reverse Zoom Knob", setup.zoom_reversed, |s| {
+            s.zoom_reversed = !s.zoom_reversed;
+        }),
+        toggled("Checklists Main Page", setup.checklist_page, |s| {
+            s.checklist_page = !s.checklist_page;
+        }),
+    ]);
+    rows
+}
+
+/// What of the display is chosen from a list.
+fn display_choices(setup: DisplaySetup) -> [Row; 5] {
     let sides = [("Left", Side::Left), ("Right", Side::Right)];
     let palettes = [
         ("Day", ColourMode::Day),
         ("Night", ColourMode::Night),
         ("Auto", ColourMode::Auto),
     ];
-    let lights: Vec<(String, f32)> = (1..=10_u8)
-        .map(|step| (format!("{}%", step * 10), f32::from(step) / 10.0))
-        .collect();
-    let lights: Vec<(&str, f32)> = lights.iter().map(|(n, v)| (n.as_str(), *v)).collect();
-    vec![
+    let names: Vec<String> = (1..=10_u8).map(|step| format!("{}%", step * 10)).collect();
+    let levels = (1..=10_u8).map(|step| f32::from(step) / 10.0);
+    let lights: Vec<(&str, f32)> = names.iter().map(String::as_str).zip(levels).collect();
+    [
         choice(
             &setup,
             "Backlight Intensity",
@@ -123,11 +145,6 @@ fn display(view: &View<'_>) -> Vec<Row> {
                 s.backlight = v;
                 Setting::Display(*s)
             },
-        ),
-        Row::switch(
-            "Automatic Backlight",
-            setup.photocell,
-            toggled(|s| s.photocell = !s.photocell),
         ),
         choice(
             &setup,
@@ -149,21 +166,6 @@ fn display(view: &View<'_>) -> Vec<Row> {
                 Setting::Display(*s)
             },
         ),
-        Row::switch(
-            "Hold BACK to Split",
-            setup.back_splits,
-            toggled(|s| s.back_splits = !s.back_splits),
-        ),
-        Row::switch(
-            "Map Zoom Buttons",
-            setup.zoom_buttons,
-            toggled(|s| s.zoom_buttons = !s.zoom_buttons),
-        ),
-        Row::switch(
-            "Reverse Zoom Knob",
-            setup.zoom_reversed,
-            toggled(|s| s.zoom_reversed = !s.zoom_reversed),
-        ),
         choice(
             &setup,
             "Map Colors",
@@ -183,11 +185,6 @@ fn display(view: &View<'_>) -> Vec<Row> {
                 s.chart_colours = v;
                 Setting::Display(*s)
             },
-        ),
-        Row::switch(
-            "Checklists Main Page",
-            setup.checklist_page,
-            toggled(|s| s.checklist_page = !s.checklist_page),
         ),
     ]
 }

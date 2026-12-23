@@ -12,6 +12,7 @@ use crate::suite::settings::MapOrientation;
 
 use super::super::View;
 use super::super::act::{Act, MapAct};
+use super::super::painter::SCREEN;
 use super::super::state::MapLook;
 use super::super::style::{bold, compass};
 
@@ -267,21 +268,47 @@ fn heading_line(
     dashed(ui.canvas, &ends, 1.5, Theme::WHITE);
 }
 
-/// Draws a chain of lines in dashes.
+/// Draws a chain of lines in dashes. A ring of the aircraft's reach may be far larger than
+/// the screen, so only what can be seen of it is dashed.
 pub(crate) fn dashed(c: &mut sim_glass::Canvas<'_>, points: &[Point], width: f32, colour: Rgba8) {
     const DASH: f32 = 9.0;
-    const DASHES: usize = 400;
-    let mut drawn = 0;
+    const STEP: f32 = DASH * 1.8;
     for (a, b) in points.iter().zip(points.iter().skip(1)) {
         let (dx, dy) = (b.x - a.x, b.y - a.y);
         let length = dx.hypot(dy);
-        let mut at = 0.0;
-        while at < length && drawn < DASHES {
-            let end = (at + DASH).min(length);
-            let place = |s: f32| pt(a.x + dx * s / length, a.y + dy * s / length);
-            c.line(place(at), place(end), width, colour);
-            at += DASH * 1.8;
-            drawn += 1_usize;
+        let Some([enters, leaves]) = seen(*a, [dx, dy], SCREEN) else {
+            continue;
+        };
+        let place = |s: f32| pt(a.x + dx * s / length, a.y + dy * s / length);
+        let first = (enters * length / STEP).floor() as u32;
+        let last = (leaves * length / STEP).ceil() as u32;
+        for dash in first..last {
+            let from = dash as f32 * STEP;
+            c.line(place(from), place((from + DASH).min(length)), width, colour);
         }
     }
+}
+
+/// Which part of the line from `a` along `along` lies in `rect`, as shares of its length.
+fn seen(a: Point, along: [f32; 2], rect: Rect) -> Option<[f32; 2]> {
+    let [dx, dy] = along;
+    let sides = [
+        (-dx, a.x - rect.x),
+        (dx, rect.right() - a.x),
+        (-dy, a.y - rect.y),
+        (dy, rect.bottom() - a.y),
+    ];
+    let (mut enters, mut leaves) = (0.0_f32, 1.0_f32);
+    for (towards, room) in sides {
+        if towards == 0.0 {
+            if room < 0.0 {
+                return None;
+            }
+        } else if towards < 0.0 {
+            enters = enters.max(room / towards);
+        } else {
+            leaves = leaves.min(room / towards);
+        }
+    }
+    (enters < leaves).then_some([enters, leaves])
 }

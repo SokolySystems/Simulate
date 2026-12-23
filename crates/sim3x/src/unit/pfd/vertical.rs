@@ -70,6 +70,13 @@ fn speed(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
             ui.canvas.text(pt(area.x + 18.0, y), style, label);
         }
     }
+    pointers(ui, scene);
+}
+
+/// The reference, the descent asked for and the speed itself.
+fn pointers(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
+    let area = scene.at.vertical;
+    let middle = scene.at.centre.y;
     let suite = scene.suite;
     let Some(air) = suite.sensed.air else { return };
     if suite.afcs.director && suite.afcs.vertical == Vertical::VerticalSpeed {

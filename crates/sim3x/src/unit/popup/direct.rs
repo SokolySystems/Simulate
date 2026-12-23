@@ -63,9 +63,8 @@ fn facts(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, point: &NavPoint
     let bearing = here.map_or_else(
         || "___".to_owned(),
         |at| {
-            compass(wrap_360(
-                at.course_deg(point.at) - suite.flight.variation_deg,
-            ))
+            let bearing = at.course_deg(point.at) - suite.flight.variation_deg;
+            format!("{}°", compass(wrap_360(bearing)))
         },
     );
     let reach = here.map_or_else(|| "___".to_owned(), |at| distance(at.distance_nm(point.at)));
@@ -76,7 +75,7 @@ fn facts(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, point: &NavPoint
         format!("{:.2}", f64::from(khz) / 1_000.0)
     });
     let cells = [
-        ("Bearing", bearing, "°"),
+        ("Bearing", bearing, ""),
         ("Distance", reach, "NM"),
         ("Elevation", elevation, "FT"),
         ("Frequency", khz, ""),

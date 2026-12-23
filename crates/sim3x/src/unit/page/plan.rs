@@ -106,7 +106,9 @@ fn figure(suite: &Suite, column: Column, leg: Leg, point: &PlanPoint) -> (String
         |nm: Option<f64>| nm.map_or_else(blank, |nm| (format!("{:.1}", nm / speed * flow), "GAL"));
     let miles = |nm: Option<f64>| nm.map_or_else(blank, |nm| (distance(nm), "NM"));
     match column {
-        Column::Course => leg.course_deg.map_or_else(blank, |deg| (compass(deg), "°")),
+        Column::Course => leg
+            .course_deg
+            .map_or_else(blank, |deg| (format!("{}°", compass(deg)), "")),
         Column::Leg => miles(leg.nm),
         Column::Total => miles(leg.total_nm),
         Column::LegTime => time(leg.nm),

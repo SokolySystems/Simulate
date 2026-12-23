@@ -103,11 +103,11 @@ fn hours(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
     );
     let flaps = sensors
         .flaps_deg
-        .map_or_else(|| "___".to_owned(), |deg| format!("{deg:.0}"));
+        .map_or_else(|| "___".to_owned(), |deg| format!("{deg:.0}°"));
     let cells = [
         ("Power", power, "%"),
         ("Fuel Used", one(engine.fuel_used_gal), "GAL"),
-        ("Flaps", flaps, "°"),
+        ("Flaps", flaps, ""),
         ("Pitch Trim", trim, ""),
         ("Engine Hours", one(engine.tach_h), "HRS"),
         ("Total Hours", one(engine.total_h), "HRS"),

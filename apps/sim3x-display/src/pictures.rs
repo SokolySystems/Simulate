@@ -83,7 +83,7 @@ fn inputs(step: Do) -> Vec<UnitInput<Key>> {
 pub fn write_pictures(folder: &Path) -> Result<(), DisplayError> {
     let faces = Faces::load()?;
     let mut flier = Flier::touring();
-    let mut unit = DisplayUnit::new(faces.clone());
+    let mut unit = DisplayUnit::new(faces);
     let mut now = Duration::from_secs(1);
     let gpu = pollster::block_on(HeadlessGpu::new())?;
     let mut view = pollster::block_on(UnitView::new(&gpu.device, faces, SCREEN_PX))?;

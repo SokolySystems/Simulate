@@ -4,7 +4,7 @@ use sim_glass::{Rect, Theme, Ui, pt};
 
 use crate::command::Command;
 use crate::navdata::{AltitudeLimit, PointKind, ProcedureKind};
-use crate::suite::fms::{PlanCommand, PointOrigin};
+use crate::suite::fms::{PlanCommand, PlanPoint, PointOrigin};
 
 use super::super::View;
 use super::super::act::{Act, Entry, NumberFor, PointFor, Popup, TextFor};
@@ -35,6 +35,20 @@ pub(super) fn point(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect, ind
     let name = pt(head.centre().x, head.y + 12.0);
     ui.canvas
         .text_within(name, plain(12.0, Theme::WHITE), head.w, &planned.point.name);
+    forms::grid(ui, body, 2, 74.0, choices(planned, index));
+    if planned.origin != PointOrigin::Pilot {
+        let foot = pt(inside.centre().x, inside.bottom() - 8.0);
+        ui.canvas.text(
+            foot,
+            bold(10.0, Theme::LABEL),
+            "Part of a procedure or airway",
+        );
+    }
+}
+
+/// What can be done with a point of the plan.
+fn choices(planned: &PlanPoint, index: usize) -> Vec<Tile> {
+    let ident = &planned.point.ident;
     let plan = |command| Act::All(vec![Act::Send(Command::Plan(command)), Act::CloseAll]);
     let sure = |question: String, command| {
         Act::Instead(Popup::Confirm {
@@ -50,7 +64,7 @@ pub(super) fn point(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect, ind
         airport: ident.clone(),
         kind: ProcedureKind::Approach,
     };
-    let tiles = vec![
+    vec![
         Tile::new(
             "Activate\nLeg",
             sure(format!("Activate the leg to {ident}?"), missed),
@@ -96,14 +110,5 @@ pub(super) fn point(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect, ind
             ),
         )
         .enabled(own),
-    ];
-    forms::grid(ui, body, 2, 74.0, tiles);
-    if !own {
-        let foot = pt(inside.centre().x, inside.bottom() - 8.0);
-        ui.canvas.text(
-            foot,
-            bold(10.0, Theme::LABEL),
-            "Part of a procedure or airway",
-        );
-    }
+    ]
 }

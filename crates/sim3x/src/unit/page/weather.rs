@@ -53,12 +53,12 @@ pub(super) fn draw(
     })?;
     let product = view.state.tab(Tabs::Weather);
     let weather = suite.sensed.weather.as_ref();
+    let rain = weather.and_then(|weather| weather.precipitation.as_ref());
+    if let (0, Some(rain)) = (product, rain) {
+        p.shade(rect, &layers::precipitation(&map, rain))?;
+    }
     p.scene(|ui| {
         ui.clip(rect, |ui| {
-            let Some(weather) = weather else { return };
-            if let (0, Some(rain)) = (product, &weather.precipitation) {
-                layers::precipitation(ui.canvas, &map, rain);
-            }
             let wanted = |kind| match product {
                 2 => kind == AdvisoryKind::Sigmet,
                 3 => kind == AdvisoryKind::Airmet,

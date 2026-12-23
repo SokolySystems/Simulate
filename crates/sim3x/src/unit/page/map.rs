@@ -65,18 +65,14 @@ pub(super) fn under(
     let shown = suite.settings.map.layers;
     let weather = suite.sensed.weather.as_ref();
     let rain = weather.and_then(|weather| weather.precipitation.as_ref());
+    if shown.terrain {
+        p.shade(map.rect, &layers::relief(suite, map, &view.cache.relief))?;
+    }
+    if let Some(rain) = rain.filter(|_| shown.precipitation) {
+        p.shade(map.rect, &layers::precipitation(map, rain))?;
+    }
     p.scene(|ui| {
         ui.hit(map.rect, Act::Map(MapAct::Look));
-        ui.clip(map.rect, |ui| {
-            if shown.terrain {
-                layers::relief(ui.canvas, suite, map, &view.cache.relief);
-            }
-            if let Some(rain) = rain.filter(|_| shown.precipitation) {
-                layers::precipitation(ui.canvas, map, rain);
-            }
-        });
-    })?;
-    p.scene(|ui| {
         ui.clip(map.rect, |ui| {
             layers::airspaces(ui.canvas, map, &view.cache.around);
             layers::airways(ui.canvas, map, &view.cache.around, range_nm <= 50.0);

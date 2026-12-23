@@ -3,7 +3,7 @@
 use sim_glass::{ButtonLook, Rect, Theme, Ui, pt};
 
 use crate::command::Command;
-use crate::navdata::{ApproachGuidance, ProcedureKind};
+use crate::navdata::{ApproachGuidance, FixRole, ProcedureFix, ProcedureKind};
 use crate::suite::fms::PlanCommand;
 
 use super::super::View;
@@ -172,16 +172,21 @@ pub(super) fn one(
         vec![pick],
     );
     let legs = view.db.procedure(airport, key, transition.as_deref());
-    let place = (ListId::Popup, fixes, 32.0);
+    path(ui, view, fixes, &legs);
+}
+
+/// The fixes of a procedure, in order.
+fn path(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, legs: &[ProcedureFix]) {
+    let place = (ListId::Popup, area, 32.0);
     forms::list(ui, view.state, place, legs.len(), |ui, index, cell| {
         let Some(leg) = legs.get(index) else { return };
         let y = cell.centre().y;
         let role = match leg.role {
-            crate::navdata::FixRole::Initial => "iaf",
-            crate::navdata::FixRole::Final => "faf",
-            crate::navdata::FixRole::MissedApproachPoint => "map",
-            crate::navdata::FixRole::Missed => "missed",
-            crate::navdata::FixRole::Enroute => "",
+            FixRole::Initial => "iaf",
+            FixRole::Final => "faf",
+            FixRole::MissedApproachPoint => "map",
+            FixRole::Missed => "missed",
+            FixRole::Enroute => "",
         };
         ui.canvas.runs(
             pt(cell.x + 12.0, y),

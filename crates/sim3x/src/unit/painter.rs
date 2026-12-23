@@ -5,6 +5,10 @@ use sim_glass::{
 };
 
 use super::act::Act;
+use super::page::Shading;
+
+/// Patches that fit in one scene even when no two neighbours share a colour.
+const PATCHES: usize = 1_400;
 
 /// The whole screen.
 pub(crate) const SCREEN: Rect = Rect::new(0.0, 0.0, 1_280.0, 768.0);
@@ -66,6 +70,20 @@ impl<'u> Painter<'u> {
                 rect: SCREEN,
                 scene,
             });
+        }
+        Ok(())
+    }
+
+    /// Colours patches of `rect`, in as many scenes as they fill.
+    pub(crate) fn shade(&mut self, rect: Rect, shading: &Shading) -> Result<(), GlassError> {
+        for part in shading.chunks(PATCHES) {
+            self.scene(|ui| {
+                ui.clip(rect, |ui| {
+                    for (corners, colour) in part {
+                        ui.canvas.polygon(corners, *colour);
+                    }
+                });
+            })?;
         }
         Ok(())
     }

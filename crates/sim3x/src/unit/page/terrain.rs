@@ -39,10 +39,8 @@ pub(super) fn draw(
     p.scene(|ui| {
         ui.canvas.fill(rect, Theme::BLACK);
         ui.hit(rect, Act::Map(MapAct::Look));
-        ui.clip(rect, |ui| {
-            layers::relief(ui.canvas, suite, &map, &view.cache.relief);
-        });
     })?;
+    p.shade(rect, &layers::relief(suite, &map, &view.cache.relief))?;
     p.scene(|ui| {
         ui.clip(rect, |ui| {
             layers::points(ui.canvas, view, &map, range_nm);

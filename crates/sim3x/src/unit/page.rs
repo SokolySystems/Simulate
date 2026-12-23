@@ -30,6 +30,7 @@ use super::symbols;
 
 pub(crate) use chart_frame::{Framing, frame, ground, range_text, zoom_buttons};
 pub(crate) use engine::cylinders;
+pub(crate) use layers::Shading;
 pub(crate) use map::small as small_map;
 pub(crate) use map_setup::map_setup;
 pub(crate) use nearest::brief as nearest_brief;
@@ -68,10 +69,8 @@ pub(crate) fn draw(
             None
         }
     };
-    p.scene(|ui| {
-        warning::draw(ui, view, body);
-        page_bar(ui, view, bar);
-    })?;
+    warning::draw(p, view, body)?;
+    p.scene(|ui| page_bar(ui, view, bar))?;
     Ok(map)
 }
 
@@ -146,14 +145,11 @@ fn page_bar(ui: &mut sim_glass::Ui<'_, '_, Act>, view: &View<'_>, bar: Rect) {
 
 /// The first name shown so that the present one has its neighbours in sight.
 fn first_shown(widths: &[f32], at: usize, room: f32) -> usize {
-    let mut first = 0;
-    loop {
-        let through: f32 = widths.iter().skip(first).take(at + 2 - first.min(at)).sum();
-        if through <= room || first >= at {
-            return first;
-        }
-        first += 1_usize;
-    }
+    let fits = |first: &usize| {
+        let through: f32 = widths.iter().skip(*first).take(at + 2 - first).sum();
+        through <= room
+    };
+    (0..=at).find(fits).unwrap_or(at)
 }
 
 /// The arrow that says there are more pages on that side.

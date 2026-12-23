@@ -224,19 +224,12 @@ fn frequencies(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect, point: &Na
     forms::list(ui, view.state, place, rows.len(), |ui, index, cell| {
         if let Some(row) = rows.get(index) {
             let cell = cell.inset(2.0);
-            let nav = row.khz < 118_000;
-            let first = if nav {
-                TunerId::Nav(0)
-            } else {
-                TunerId::Com(0)
-            };
             let name = if row.receive_only {
                 format!("{}  RX", row.service)
             } else {
                 row.service.clone()
             };
-            frequency(ui, cell, &name, row.khz, first);
-            ui.hit(cell, radios(&name, row.khz));
+            frequency(ui, cell, &name, row.khz, radios(&name, row.khz));
         }
     });
 }
