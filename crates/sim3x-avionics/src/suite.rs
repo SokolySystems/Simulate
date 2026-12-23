@@ -285,6 +285,7 @@ impl Suite {
         let around = Surroundings {
             fix: self.sensed.gps.as_ref(),
             altitude_ft: altitude,
+            pressure_altitude_ft: self.sensed.air.map(|air| air.pressure_alt_ft),
             vs_fpm,
             above_ground_ft: self.flight.above_ground_ft,
             on_ground: self.sensed.on_ground,

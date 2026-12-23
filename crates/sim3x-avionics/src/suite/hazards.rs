@@ -6,6 +6,8 @@ use alloc::vec::Vec;
 
 mod airspace;
 mod terrain;
+#[cfg(test)]
+mod tests;
 mod traffic;
 
 pub use airspace::Nearness;
@@ -98,6 +100,7 @@ pub struct Hazards {
 pub(super) struct Surroundings<'a> {
     pub(super) fix: Option<&'a GpsFix>,
     pub(super) altitude_ft: Option<f64>,
+    pub(super) pressure_altitude_ft: Option<f64>,
     pub(super) vs_fpm: f64,
     pub(super) above_ground_ft: Option<f64>,
     pub(super) on_ground: bool,
@@ -190,7 +193,7 @@ impl Hazards {
             self.traffic.clear();
             return;
         };
-        let mut tracks = traffic::judge(fix, around.altitude_ft, received);
+        let mut tracks = traffic::judge(fix, around.pressure_altitude_ft, received);
         if !alert || around.on_ground {
             for track in &mut tracks {
                 track.threat = track.threat.min(Threat::Near);

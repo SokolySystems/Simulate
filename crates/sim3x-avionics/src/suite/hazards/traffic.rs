@@ -59,10 +59,12 @@ impl TrafficTrack {
     }
 }
 
-/// Judges the traffic `received` from the aircraft at `fix`.
+/// Judges the traffic `received` from the aircraft at `fix`. Every transponder reports
+/// pressure altitude, so heights are compared with the aircraft's own pressure altitude,
+/// whatever its altimeter is set to.
 pub(super) fn judge(
     fix: &GpsFix,
-    altitude_ft: Option<f64>,
+    pressure_altitude_ft: Option<f64>,
     received: &[Traffic],
 ) -> Vec<TrafficTrack> {
     received
@@ -71,7 +73,8 @@ pub(super) fn judge(
             let distance_nm = fix.at.distance_nm(traffic.at);
             let above_ft = traffic
                 .altitude_ft
-                .map(|altitude| altitude - altitude_ft.unwrap_or(fix.altitude_ft));
+                .zip(pressure_altitude_ft)
+                .map(|(its, own)| its - own);
             TrafficTrack {
                 threat: threat(fix, traffic, distance_nm, above_ft),
                 traffic: traffic.clone(),
