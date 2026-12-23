@@ -2,7 +2,7 @@
 
 use indicate_instrument_scene::{PaintMode, Rgba8};
 
-use super::Canvas;
+use super::{Canvas, reach};
 use crate::{Point, Rect, Theme, polar};
 
 /// Bands a shaded rectangle is painted in.
@@ -40,6 +40,9 @@ impl Canvas<'_> {
 
     /// Draws a line.
     pub fn line(&mut self, from: Point, to: Point, width: f32, colour: Rgba8) {
+        let Some([from, to]) = reach::line(from, to) else {
+            return;
+        };
         self.set_stroke(colour, width);
         self.write(|w| w.line(from.x, from.y, to.x, to.y));
     }
@@ -52,53 +55,51 @@ impl Canvas<'_> {
 
     /// Draws a chain of lines.
     pub fn path(&mut self, points: &[Point], width: f32, colour: Rgba8) {
-        if points.len() < 2 {
+        self.set_stroke(colour, width);
+        if points.iter().copied().all(reach::reaches) {
+            if points.len() > 1 {
+                self.write(|w| w.polyline(&raw(points)));
+            }
             return;
         }
-        let raw = raw(points);
-        self.set_stroke(colour, width);
-        self.write(|w| w.polyline(&raw));
+        for part in reach::path(points) {
+            self.write(|w| w.polyline(&raw(&part)));
+        }
     }
 
     /// Fills a polygon.
     pub fn polygon(&mut self, points: &[Point], colour: Rgba8) {
-        if points.len() < 3 {
-            return;
-        }
-        let raw = raw(points);
         self.set_fill(colour);
-        self.write(|w| w.polygon(PaintMode::Fill, &raw));
+        self.write_polygon(PaintMode::Fill, points);
     }
 
     /// Fills a polygon and draws its edge.
     pub fn edged_polygon(&mut self, points: &[Point], fill: Rgba8, width: f32, edge: Rgba8) {
-        if points.len() < 3 {
-            return;
-        }
-        let raw = raw(points);
         self.set_fill(fill);
         self.set_stroke(edge, width);
-        self.write(|w| w.polygon(PaintMode::FillStroke, &raw));
+        self.write_polygon(PaintMode::FillStroke, points);
     }
 
     /// Draws a polygon's edge.
     pub fn outline(&mut self, points: &[Point], width: f32, colour: Rgba8) {
-        if points.len() < 3 {
-            return;
-        }
-        let raw = raw(points);
         self.set_stroke(colour, width);
-        self.write(|w| w.polygon(PaintMode::Stroke, &raw));
+        self.write_polygon(PaintMode::Stroke, points);
     }
 
     /// Fills a disc.
     pub fn disc(&mut self, centre: Point, radius: f32, colour: Rgba8) {
+        if let Some(corners) = reach::far_circle(centre, radius) {
+            return self.polygon(&corners, colour);
+        }
         self.set_fill(colour);
         self.write(|w| w.circle(PaintMode::Fill, centre.x, centre.y, radius));
     }
 
     /// Draws a circle.
     pub fn ring(&mut self, centre: Point, radius: f32, width: f32, colour: Rgba8) {
+        if let Some(corners) = reach::far_circle(centre, radius) {
+            return self.path(&corners, width, colour);
+        }
         self.set_stroke(colour, width);
         self.write(|w| w.circle(PaintMode::Stroke, centre.x, centre.y, radius));
     }
@@ -132,6 +133,17 @@ impl Canvas<'_> {
             (Some(fill), None) => self.polygon(&corners, fill),
             (None, Some((width, edge))) => self.outline(&corners, width, edge),
             (None, None) => {}
+        }
+    }
+
+    fn write_polygon(&mut self, paint: PaintMode, points: &[Point]) {
+        let raw = if points.iter().copied().all(reach::reaches) {
+            raw(points)
+        } else {
+            raw(&reach::polygon(points))
+        };
+        if raw.len() > 2 {
+            self.write(|w| w.polygon(paint, &raw));
         }
     }
 }

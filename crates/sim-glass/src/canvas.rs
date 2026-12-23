@@ -6,6 +6,7 @@
 //! layer refuses is kept and reported by [`Canvas::finish`]; drawing code has no error to
 //! thread through, and a scene with a refused command is never returned.
 
+mod reach;
 mod shapes;
 #[cfg(test)]
 mod tests;
