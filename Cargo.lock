@@ -7134,6 +7134,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim3x-aircraft"
+version = "0.1.0"
+dependencies = [
+ "aviate-core",
+ "aviate-hal-io",
+ "glam 0.33.12",
+ "sim-atmosphere",
+ "sim-core",
+ "sim-devices",
+ "sim-flight-chain",
+ "sim-geo",
+ "sim-indicate",
+ "sim-scenery",
+ "sim3x",
+]
+
+[[package]]
 name = "sim3x-display"
 version = "0.1.0"
 dependencies = [

@@ -20,6 +20,7 @@ members = [
     "adapters/sim-navdata",
     "adapters/sim-navigate",
     "adapters/sim-pilotage",
+    "adapters/sim3x-aircraft",
     "adapters/sim3x-navdata",
     "apps/ironbird",
     "apps/link-replay",
@@ -110,6 +111,7 @@ sim-link = { path = "crates/sim-link" }
 sim-link-host = { path = "adapters/sim-link-host" }
 sim-maplibre = { path = "adapters/sim-maplibre" }
 sim-navdata = { path = "adapters/sim-navdata" }
+sim3x-aircraft = { path = "adapters/sim3x-aircraft" }
 sim3x-navdata = { path = "adapters/sim3x-navdata" }
 sim-navigate = { path = "adapters/sim-navigate" }
 sim-oms = { path = "crates/sim-oms" }

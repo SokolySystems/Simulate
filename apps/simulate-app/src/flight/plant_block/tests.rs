@@ -77,7 +77,7 @@ fn the_hand_flown_c172_rewinds_through_the_plant_block() {
         assert_eq!(block.output(), at);
         assert_eq!(fly(&mut block, 1000, 1500), first);
         let c172 = autopilot(block.plant());
-        assert!(!c172.chain().board().airframe().servos_engaged());
+        assert!(!c172.chain().board().airframe().servos().connected());
     }
 
     // A snapshot of the chain is not one of a bare JSBSim plant, and the other way.

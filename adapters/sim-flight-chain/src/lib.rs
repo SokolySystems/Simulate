@@ -17,7 +17,7 @@ mod hosted_board;
 
 pub use airframe::{Airframe, SharedAir};
 pub use avionics::{FcAirData, FcAvionics, FcTargets};
-pub use c172_airframe::{C172Airframe, C172AirframeSnapshot, C172Start, C172Variant};
+pub use c172_airframe::{C172Airframe, C172AirframeSnapshot, C172Start, C172Variant, ServoShares};
 pub use c172_vehicle::{
     AccelCalibration, C172_PLANNING_BANK_DEG, C172_RATE_HZ, C172Board, C172Chain,
     C172ChainSnapshot, C172Setup, c172_board, c172_board_on, c172_board_on_boxed,
@@ -37,3 +37,4 @@ pub use pilotage_mission::{
     TerminalHoldingPattern, ToFrom, WaypointProgress, WaypointTurn, WaypointTurnDirection,
 };
 pub use pilotage_protocol::{VehicleClass, VehicleId};
+pub use sim_aviate::direct_fixed_wing_controls as servo_controls;

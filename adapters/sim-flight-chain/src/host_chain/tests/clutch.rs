@@ -6,6 +6,7 @@ use sim_core::ControlInputs;
 use sim_geo::ecef_to_geodetic;
 
 use super::*;
+use crate::ServoShares;
 
 type Chain = HostChain<C172Airframe, FixedWingController, FixedWingMixer>;
 
@@ -56,7 +57,7 @@ fn released_servos_leave_the_aeroplane_to_the_pilot() {
     chain.restore(&under_way).unwrap();
     let airframe = chain.board_mut().airframe_mut();
     airframe.set_pilot_controls(held);
-    airframe.set_servos_engaged(false);
+    airframe.set_servos(ServoShares::RELEASED);
     let released = peak_right_roll_rate(&mut chain, 2.0);
 
     assert!(
@@ -82,7 +83,7 @@ fn hand_flown_upset() -> (Chain, f64, f64) {
     };
     let airframe = chain.board_mut().airframe_mut();
     airframe.set_pilot_controls(held);
-    airframe.set_servos_engaged(false);
+    airframe.set_servos(ServoShares::RELEASED);
     fly(&mut chain, 2.0, |_| {});
     let trim = chain.board().airframe().trim();
     chain.board_mut().airframe_mut().set_pilot_controls(trim);
@@ -94,7 +95,10 @@ fn hand_flown_upset() -> (Chain, f64, f64) {
 #[test]
 fn engaged_servos_bring_a_hand_flown_aeroplane_back_to_the_plan() {
     let (mut chain, cruise_m, upset_m) = hand_flown_upset();
-    chain.board_mut().airframe_mut().set_servos_engaged(true);
+    chain
+        .board_mut()
+        .airframe_mut()
+        .set_servos(ServoShares::FULL);
     fly(&mut chain, 90.0, |_| {});
 
     assert!(
@@ -116,7 +120,10 @@ const RATE_LIMIT_MARGIN: f64 = 1.1;
 fn re_engagement_stays_within_the_flight_controllers_rate_limits() {
     let limits = sim_aviate::c172_airframe().limits;
     let (mut chain, _, _) = hand_flown_upset();
-    chain.board_mut().airframe_mut().set_servos_engaged(true);
+    chain
+        .board_mut()
+        .airframe_mut()
+        .set_servos(ServoShares::FULL);
     let (mut roll, mut pitch) = (0.0_f64, 0.0_f64);
     fly(&mut chain, 30.0, |chain| {
         let rate = chain.true_state().angular_rate_body;

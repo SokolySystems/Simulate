@@ -9,7 +9,7 @@ use sim_core::{
 use sim_geo::ecef_to_geodetic;
 
 use super::*;
-use crate::{C172Variant, c172_board_on};
+use crate::{C172Variant, ServoShares, c172_board_on};
 
 type Chain = HostChain<C172Airframe, FixedWingController, FixedWingMixer>;
 
@@ -63,7 +63,10 @@ fn hand_flown(fdm: JsbsimFdmBlock, route: &ChainRoute) -> Chain {
     .unwrap();
     let board = c172_board_on(airframe, &c172_sensor_suite(2026.45, 7), origin, 2026.45).unwrap();
     let mut chain = HostChain::new(board, route).unwrap();
-    chain.board_mut().airframe_mut().set_servos_engaged(false);
+    chain
+        .board_mut()
+        .airframe_mut()
+        .set_servos(ServoShares::RELEASED);
     chain
 }
 

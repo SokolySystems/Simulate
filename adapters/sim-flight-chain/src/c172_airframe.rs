@@ -23,8 +23,11 @@ use sim_pack::{LoadedSyspack, PackError, builtin_c172p_package, builtin_c172s_pa
 use crate::airframe::specific_force_body_m_s2;
 use crate::{Airframe, ChainError, SharedAir};
 
+mod servos;
 #[cfg(test)]
 mod tests;
+
+pub use servos::ServoShares;
 
 /// Angle of attack the trim search starts from, radians.
 const TRIM_SEARCH_ALPHA_RAD: f64 = 0.035;
@@ -75,8 +78,8 @@ pub struct C172Airframe {
     trim: ControlInputs,
     /// What the pilot holds on the yoke, pedals and throttle.
     pilot: ControlInputs,
-    /// Whether the autopilot's servos are clutched to the controls.
-    servos_engaged: bool,
+    /// The servos' share of each control.
+    servos: ServoShares,
     specific_force_body_m_s2: DVec3,
     turbulence_ned_m_s: DVec3,
     icing: IcingEffects,
@@ -89,7 +92,7 @@ pub struct C172AirframeSnapshot {
     fdm: JsbsimFdmSnapshot,
     utc: UtcTime,
     pilot: ControlInputs,
-    servos_engaged: bool,
+    servos: ServoShares,
     specific_force_body_m_s2: DVec3,
     turbulence_ned_m_s: DVec3,
     icing: IcingEffects,
@@ -148,7 +151,7 @@ impl C172Airframe {
             utc: start.utc,
             trim,
             pilot: trim,
-            servos_engaged: true,
+            servos: ServoShares::FULL,
             specific_force_body_m_s2: level,
             turbulence_ned_m_s: DVec3::ZERO,
             icing: IcingEffects::NONE,
@@ -181,7 +184,7 @@ impl C172Airframe {
             utc,
             trim: held,
             pilot: held,
-            servos_engaged: true,
+            servos: ServoShares::FULL,
             specific_force_body_m_s2: steady,
             turbulence_ned_m_s: DVec3::ZERO,
             icing: IcingEffects::NONE,
@@ -212,17 +215,17 @@ impl C172Airframe {
         self.pilot
     }
 
-    /// Clutches the autopilot's servos to the controls, or releases them. A flight
-    /// controller stays armed while released and keeps computing its targets, as an
+    /// Gives the autopilot's servos their share of each control. A flight controller
+    /// stays armed while they are released and keeps computing its targets, as an
     /// autopilot computer does with its servos out; it refuses to disarm in the air, so
-    /// the clutch and not the arming state is what hands the aeroplane to the pilot.
-    pub const fn set_servos_engaged(&mut self, engaged: bool) {
-        self.servos_engaged = engaged;
+    /// the clutches and not the arming state hand the aeroplane to the pilot.
+    pub const fn set_servos(&mut self, servos: ServoShares) {
+        self.servos = servos;
     }
 
-    /// Whether the autopilot's servos are clutched to the controls.
-    pub const fn servos_engaged(&self) -> bool {
-        self.servos_engaged
+    /// The servos' share of each control.
+    pub const fn servos(&self) -> ServoShares {
+        self.servos
     }
 
     /// Sets what no flight controller lane reaches and the pilot always works by hand:
@@ -272,7 +275,7 @@ impl Airframe for C172Airframe {
             utc,
             trim: _,
             pilot,
-            servos_engaged,
+            servos,
             specific_force_body_m_s2,
             turbulence_ned_m_s,
             icing,
@@ -281,7 +284,7 @@ impl Airframe for C172Airframe {
             fdm: fdm.snapshot(),
             utc: *utc,
             pilot: *pilot,
-            servos_engaged: *servos_engaged,
+            servos: *servos,
             specific_force_body_m_s2: *specific_force_body_m_s2,
             turbulence_ned_m_s: *turbulence_ned_m_s,
             icing: *icing,
@@ -294,7 +297,7 @@ impl Airframe for C172Airframe {
             .map_err(|e| ChainError::Plant(Box::new(e)))?;
         self.utc = snapshot.utc;
         self.pilot = snapshot.pilot;
-        self.servos_engaged = snapshot.servos_engaged;
+        self.servos = snapshot.servos;
         self.specific_force_body_m_s2 = snapshot.specific_force_body_m_s2;
         self.turbulence_ned_m_s = snapshot.turbulence_ned_m_s;
         self.icing = snapshot.icing;
@@ -328,12 +331,13 @@ impl Airframe for C172Airframe {
     }
 
     fn actuators_connected(&self) -> bool {
-        self.servos_engaged
+        self.servos.connected()
     }
 
     fn fly(&mut self, command: &DirectActuatorCmd) -> Result<(), ChainError> {
-        let controls = if command.armed && self.servos_engaged {
-            direct_fixed_wing_controls(command)
+        let controls = if command.armed {
+            self.servos
+                .combine(self.pilot, direct_fixed_wing_controls(command))
         } else {
             self.pilot
         };

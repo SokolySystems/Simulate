@@ -106,7 +106,7 @@ fn the_hand_flown_c172_flies_as_its_bare_flight_model_does() {
         assert!(chain.counters().datagrams_from_fc > 0, "the controller ran");
         assert!(chain.board().estimated_state().is_some(), "and navigates");
         assert!(!chain.status().armed, "nothing arms it without a plan");
-        assert!(!chain.board().airframe().servos_engaged());
+        assert!(!chain.board().airframe().servos().connected());
         assert_eq!(plant.aviate_armed(), None);
     }
 }

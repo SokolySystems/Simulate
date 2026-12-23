@@ -14,7 +14,7 @@ use sim_core::{
 };
 use sim_flight_chain::{
     C172_PLANNING_BANK_DEG, C172_RATE_HZ, C172Airframe, C172Chain, C172ChainSnapshot, ChainRoute,
-    HostChain, OwnshipFeed, SharedAir, TerminalHoldingPattern, VehicleClass, c172_board_on,
+    HostChain, OwnshipFeed, ServoShares, SharedAir, TerminalHoldingPattern, VehicleClass, c172_board_on,
     c172_pilotage_airframe, c172_sensor_suite,
 };
 use sim_geo::{Geodetic, UtcTime, ecef_to_geodetic};
@@ -110,7 +110,7 @@ impl AutopilotC172 {
             .clamp(WMM2025_FIRST_YEAR, WMM2025_LAST_YEAR);
         let air = SharedAir::new(weather.clone());
         let mut airframe = C172Airframe::around(fdm, ControlInputs::default(), air, utc)?;
-        airframe.set_servos_engaged(false);
+        airframe.set_servos(ServoShares::RELEASED);
         let suite = c172_sensor_suite(decimal_year, DEVICE_SEED);
         let board = c172_board_on(airframe, &suite, origin, decimal_year)?;
         let waiting = ChainRoute {
