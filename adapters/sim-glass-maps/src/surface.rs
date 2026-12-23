@@ -16,6 +16,9 @@ use crate::{
 /// fine ground takes the place of coarse over a few frames.
 const REFINES_FOR: Duration = Duration::from_millis(700);
 
+/// Why a published chart is not drawn.
+const NO_CHART: &str = "no charts are installed";
+
 /// One map, from the first frame that asked for it.
 pub(crate) struct Map {
     surface: InstrumentMapSurface,
@@ -43,10 +46,12 @@ pub(crate) struct Common<'a> {
     pub(crate) now: Duration,
 }
 
-const fn subject(content: &MapContent) -> Subject {
+/// What a map of `content` shows; `None` when these maps have no such thing.
+const fn subject(content: &MapContent) -> Option<Subject> {
     match content {
-        MapContent::TopDown(view) => Subject::Above(view.detail),
-        MapContent::Conformal(_) => Subject::Ahead,
+        MapContent::TopDown(view) => Some(Subject::Above(view.detail)),
+        MapContent::Conformal(_) => Some(Subject::Ahead),
+        MapContent::Chart(_) => None,
     }
 }
 
@@ -64,7 +69,7 @@ impl Map {
             id: view.id.clone(),
             source,
         };
-        let subject = subject(&view.content);
+        let subject = subject(&view.content).ok_or_else(|| nowhere(&view.id, NO_CHART))?;
         let mode = match subject {
             Subject::Above(_) => InstrumentMapMode::Chart2d {
                 min_interval: Duration::ZERO,
@@ -146,7 +151,7 @@ impl Map {
             self.busy_at = common.now;
         }
         let shortest = match view.content {
-            MapContent::TopDown(_) => common.pacing.top_down,
+            MapContent::TopDown(_) | MapContent::Chart(_) => common.pacing.top_down,
             MapContent::Conformal(_) => common.pacing.conformal,
         };
         let early = self
@@ -174,6 +179,7 @@ impl Map {
                     })
                     .map_err(engine)?;
             }
+            MapContent::Chart(_) => return Err(nowhere(id, NO_CHART)),
         }
         self.drawn = view_drawn;
         self.drawn_at = Some(common.now);
@@ -183,7 +189,7 @@ impl Map {
     /// Changes the style when the view shows something else than the last did, or the
     /// vector tiles have become available.
     fn restyle(&mut self, view: &MapView, common: Common<'_>) -> Result<(), GlassMapError> {
-        let subject = subject(&view.content);
+        let subject = subject(&view.content).ok_or_else(|| nowhere(&view.id, NO_CHART))?;
         if subject == self.subject && common.vectors == self.vectors {
             return Ok(());
         }

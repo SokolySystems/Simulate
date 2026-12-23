@@ -1,5 +1,6 @@
 use sim_glass::{
-    CanvasBuffers, Faces, LayerId, MapDetail, MapProjection, Rect, SceneSlot, Theme, UnitFrame,
+    CanvasBuffers, Faces, LayerId, MapDetail, MapProjection, Rect, SceneSlot, Sheet, Theme,
+    UnitFrame,
 };
 use sim_glass_view::{Readback, UnitView};
 
@@ -42,11 +43,16 @@ fn a_symbol_lies_on_what_it_marks() {
     let frame = UnitFrame {
         size,
         brightness: 1.0,
-        maps: vec![above(rect, projection, detail)],
-        scenes: vec![SceneSlot {
-            rect: Rect::new(0.0, 0.0, size[0] as f32, size[1] as f32),
-            scene,
-        }],
+        sheets: [
+            Sheet {
+                maps: vec![above(rect, projection, detail)],
+                scenes: vec![SceneSlot {
+                    rect: Rect::new(0.0, 0.0, size[0] as f32, size[1] as f32),
+                    scene,
+                }],
+            },
+            Sheet::default(),
+        ],
     };
     settle(&gpu, &mut maps, &frame);
     let mut unit =

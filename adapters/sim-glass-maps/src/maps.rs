@@ -152,8 +152,7 @@ impl GlassMaps {
     /// picture first.
     fn stalest_first<'a>(&mut self, frame: &'a UnitFrame, now: Duration) -> Vec<&'a MapView> {
         let mut views: Vec<_> = frame
-            .maps
-            .iter()
+            .maps()
             .map(|view| {
                 let held = self.maps.iter().position(|(id, _)| *id == view.id);
                 let drawn_at = held.and_then(|index| {

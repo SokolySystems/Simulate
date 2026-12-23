@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use maplibre::io::resource_loader::SharedLoader;
 use sim_glass::{
-    ConformalView, MapContent, MapDetail, MapProjection, MapView, Rect, TopDownView, UnitFrame,
+    ConformalView, MapContent, MapDetail, MapProjection, MapView, Rect, Sheet, TopDownView,
+    UnitFrame,
 };
 use sim_maplibre::{CockpitDeviceTier, HostGpu, SharedMapRuntime};
 use sim_render::HeadlessGpu;
@@ -54,8 +55,13 @@ pub(super) fn frame_of(maps: Vec<MapView>) -> UnitFrame {
     UnitFrame {
         size: [1280, 800],
         brightness: 1.0,
-        maps,
-        scenes: Vec::new(),
+        sheets: [
+            Sheet {
+                maps,
+                scenes: Vec::new(),
+            },
+            Sheet::default(),
+        ],
     }
 }
 
