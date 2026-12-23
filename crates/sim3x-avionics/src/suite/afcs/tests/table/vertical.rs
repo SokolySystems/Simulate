@@ -165,6 +165,26 @@ fn a_descent_is_captured_and_levels_off() {
             "AP | GPS | VNAV! PIT [ALTS] [VNAV]",
         ),
         row(
+            "another altitude selected above the aircraft",
+            313,
+            descending,
+            |f| {
+                select_altitude(f, 9_000.0);
+                f.fly(0.1);
+            },
+            "AP | GPS | VNAV [ALTV]",
+        ),
+        row(
+            "and the target reached all the same",
+            314,
+            descending,
+            |f| {
+                select_altitude(f, 9_000.0);
+                until_vertical(f, 700.0, Vertical::Altitude);
+            },
+            "AP | GPS | ALT*",
+        ),
+        row(
             "deselected",
             302,
             descending,

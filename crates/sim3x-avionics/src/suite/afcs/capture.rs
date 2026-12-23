@@ -158,10 +158,14 @@ impl Afcs {
         if !self.vertical.seeks_altitude() {
             return;
         }
-        // A descent ends at the higher of its own altitude and the selected one.
+        // A descent ends at the first altitude on the way down: its own or the selected one.
+        // One selected above the aircraft is not on the way.
         let profile_ft = situation.vnav.path.map(|path| path.target_ft);
+        let on_the_way = selected_ft <= air.altitude_ft;
         let (mode, target) = match profile_ft {
-            Some(target) if self.vertical == Vertical::Profile && target >= selected_ft => {
+            Some(target)
+                if self.vertical == Vertical::Profile && (target >= selected_ft || !on_the_way) =>
+            {
                 (Vertical::ProfileCapture, target)
             }
             _ => (Vertical::SelectedCapture, selected_ft),
