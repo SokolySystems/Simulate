@@ -69,7 +69,7 @@ impl Flight {
     }
 
     /// Sensor errors the vehicle flies with, or `None` where the bus does not apply.
-    fn sensor_errors(&self, display: bool) -> Option<SensorErrors> {
+    pub(super) fn sensor_errors(&self, display: bool) -> Option<SensorErrors> {
         let apollo = matches!(
             self.profile(),
             Some(ScenarioProfile::Apollo11LunarLanding | ScenarioProfile::Apollo11CapsuleReentry)
@@ -121,6 +121,32 @@ impl Flight {
             .map_or_else(|| self.now(), |(avionics, _)| avionics.at)
     }
 
+    /// Pitot-static air data of the aircraft at `truth`, sensed with `errors` and with the
+    /// position error of its own pitot-static system.
+    pub(super) fn air_data_of(
+        &self,
+        truth: &VehicleState,
+        errors: &SensorErrors,
+    ) -> Option<AirDataReading> {
+        let now = self.now();
+        let utc = self.sim_epoch().utc_at(now).ok()?;
+        let mut reading = self.sensors.air_data_in(
+            now,
+            self.weather.effective_utc(utc),
+            truth,
+            errors,
+            &self.weather.shared(),
+        )?;
+        if let Some(pec) = self.pitot_static_calibration() {
+            let ias_m_s = pec.cas_to_ias_at_flap_deg_m_s(
+                self.articulation().flap_deg,
+                reading.value.calibrated_airspeed_m_s(),
+            );
+            reading.value = reading.value.with_pec_indicated_airspeed_m_s(ias_m_s);
+        }
+        Some(reading)
+    }
+
     /// Every onboard reading for the current display frame.
     #[must_use]
     pub fn onboard_sensors(&self) -> OnboardSensorSnapshot {
@@ -145,24 +171,7 @@ impl Flight {
             };
         };
         let estimated_vehicle = self.display_estimated_vehicle_state();
-        let now = self.now();
-        let weather = self.weather.shared();
-        let mut air_data = self.sim_epoch().utc_at(now).ok().and_then(|utc| {
-            self.sensors.air_data_in(
-                now,
-                self.weather.effective_utc(utc),
-                &truth,
-                &errors,
-                &weather,
-            )
-        });
-        if let (Some(reading), Some(pec)) = (air_data.as_mut(), self.pitot_static_calibration()) {
-            let ias_m_s = pec.cas_to_ias_at_flap_deg_m_s(
-                self.articulation().flap_deg,
-                reading.value.calibrated_airspeed_m_s(),
-            );
-            reading.value = reading.value.with_pec_indicated_airspeed_m_s(ias_m_s);
-        }
+        let air_data = self.air_data_of(&truth, &errors);
         OnboardSensorSnapshot {
             estimated_vehicle,
             air_data,

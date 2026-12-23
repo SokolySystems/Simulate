@@ -23,6 +23,7 @@ mod estimate;
 mod free_world;
 #[cfg(test)]
 mod gauge_hud_tests;
+mod glass;
 #[cfg(test)]
 mod jwst_tests;
 mod liveries;
@@ -55,6 +56,7 @@ mod views;
 mod weather;
 
 use free_world::SolarSystem;
+pub(crate) use glass::GLASS_PERIOD;
 pub use free_world::SolarSystemError;
 pub use manual::SpawnMode;
 use mode::{FreeSpawn, Mode};
@@ -109,6 +111,8 @@ pub struct Flight {
     weather: WeatherRig,
     /// A link's page whose flight the C172 mission draws, when the app runs inside one.
     page: Option<crate::vehicles::PageFeed>,
+    /// The glass flight deck, in an aircraft that has one.
+    glass: glass::GlassBay,
     /// Live payload gimbal articulation `[pan_rad, tilt_rad, roll_rad, zoom_factor]`.
     gimbal_articulation: [f64; 4],
 }
@@ -180,6 +184,7 @@ impl Flight {
             npc_fleet,
             weather,
             page: None,
+            glass: glass::GlassBay::empty(),
             gimbal_articulation: [0.0, 0.0, 0.0, 1.0],
         };
         flight.begin_flight()?;
@@ -258,9 +263,10 @@ impl Flight {
         self.sync_scenario_npcs(self.profile())?;
         self.sensors = OnboardSensorBus::new(self.sensors.realism());
         self.gauges = PanelGauges::for_flight(self)?;
+        self.power_up_glass();
         self.history.clear();
         if self.page.is_none()
-            && let Some(start) = FlightCheckpoint::capture(&self.mode, &self.sensors)
+            && let Some(start) = FlightCheckpoint::capture(&self.mode, &self.sensors, &self.glass)
         {
             self.history.push(start);
         }
@@ -427,7 +433,7 @@ impl Flight {
         if steps > 0
             && self.page.is_none()
             && self.history.due(self.now())
-            && let Some(checkpoint) = FlightCheckpoint::capture(&self.mode, &self.sensors)
+            && let Some(checkpoint) = FlightCheckpoint::capture(&self.mode, &self.sensors, &self.glass)
         {
             self.history.push(checkpoint);
         }

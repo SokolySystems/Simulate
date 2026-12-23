@@ -12,6 +12,7 @@ workspace = true
 aviate-core = { workspace = true }
 aviate-hal-io = { workspace = true }
 glam = { workspace = true }
+sim-atmosphere = { workspace = true }
 sim-core = { workspace = true }
 sim-flight-chain = { workspace = true }
 sim-geo = { workspace = true }
@@ -20,5 +21,4 @@ sim-scenery = { workspace = true }
 sim3x = { workspace = true }
 
 [dev-dependencies]
-sim-atmosphere = { workspace = true }
 sim-devices = { workspace = true }

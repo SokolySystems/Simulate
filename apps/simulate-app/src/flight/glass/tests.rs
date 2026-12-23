@@ -1,0 +1,141 @@
+//! The glass flight deck on a whole flight.
+
+use sim_core::ControlInputs;
+use sim_scenario::SimTimeScale;
+use sim3x::command::{Command, Select};
+use sim3x::earth::{LatLon, wrap_180, wrap_360};
+use sim3x::navdata::{NavDb, PointKind};
+use sim3x::suite::afcs::{AfcsKey, Lateral};
+
+use super::*;
+
+/// The Cessna 172 under `livery`, in the air.
+fn cessna(livery: &str) -> Flight {
+    let mut flight = Flight::new().unwrap();
+    flight.select_livery("c172s", livery).unwrap();
+    flight.restart().unwrap();
+    flight
+}
+
+fn cruise() -> ControlInputs {
+    ControlInputs {
+        throttle: 0.72,
+        ..ControlInputs::default()
+    }
+}
+
+/// Flies `seconds` in frames of `frame_s`.
+fn fly(flight: &mut Flight, seconds: f64, frame_s: f64) {
+    for _ in 0..(seconds / frame_s).round() as u32 {
+        flight
+            .advance_by(frame_s, cruise(), SimTimeScale::RealTime)
+            .unwrap();
+    }
+}
+
+fn heading_deg(flight: &Flight) -> f64 {
+    let attitude = flight.glass().unwrap().sensed.attitude;
+    attitude.unwrap().heading_deg.unwrap()
+}
+
+/// Engages the autopilot on a heading `turn_deg` to the right of the present one, which it
+/// returns.
+fn engage_heading(flight: &mut Flight, turn_deg: f64) -> f64 {
+    let selected = wrap_360(heading_deg(flight) + turn_deg);
+    flight.command_glass(Command::Select(Select::Heading(selected)));
+    for key in [AfcsKey::Autopilot, AfcsKey::Heading, AfcsKey::Altitude] {
+        flight.command_glass(Command::Afcs(key));
+    }
+    selected
+}
+
+#[test]
+fn only_the_glass_tail_has_the_flight_deck() {
+    let mut flight = cessna("n642sp");
+    assert_eq!(
+        flight.glass().map(|suite| suite.aircraft.registration.as_str()),
+        Some("N642SP")
+    );
+    flight.select_livery("c172s", "n172sp").unwrap();
+    fly(&mut flight, 0.1, 0.1);
+    assert!(flight.glass().is_none(), "the other tail flies with dials");
+    flight.select_livery("c172s", "n642sp").unwrap();
+    fly(&mut flight, 0.1, 0.1);
+    assert!(flight.glass().is_some());
+}
+
+#[test]
+fn the_displayed_flight_is_the_one_flown() {
+    let mut flight = cessna("n642sp");
+    fly(&mut flight, 5.0, 0.1);
+    let suite = flight.glass().unwrap();
+    let truth = flight.vehicle_state();
+    let place = sim_geo::ecef_to_geodetic(truth.position_ecef);
+    let at = LatLon::new(place.lat_rad.to_degrees(), place.lon_rad.to_degrees());
+    let shown = suite.sensed.gps.unwrap();
+    assert!(shown.at.distance_nm(at) < 0.02, "{:?} at {at:?}", shown.at);
+    let geoid_m = sim_geo::egm96_undulation_m(place.lat_rad, place.lon_rad);
+    let height_ft = (place.height_m - geoid_m) * sim3x::earth::FEET_PER_METRE;
+    assert!((shown.altitude_ft - height_ft).abs() < 60.0);
+    let air = suite.sensed.air.unwrap();
+    assert!(air.ias_kt > 60.0, "{} knots", air.ias_kt);
+    assert!(suite.sensed.engine.rpm.unwrap_or_default() > 1_000.0);
+}
+
+#[test]
+fn the_autopilot_of_the_panel_flies_the_aircraft() {
+    let mut flight = cessna("n642sp");
+    fly(&mut flight, 2.0, 0.05);
+    let selected = engage_heading(&mut flight, 60.0);
+    fly(&mut flight, 60.0, 0.05);
+    let suite = flight.glass().unwrap();
+    assert!(suite.afcs.engaged, "the autopilot stayed on");
+    assert_eq!(suite.afcs.lateral, Lateral::Heading);
+    let off = wrap_180(heading_deg(&flight) - selected);
+    assert!(off.abs() < 3.0, "{off} degrees off the selected heading");
+}
+
+#[test]
+fn the_avionics_do_not_depend_on_the_length_of_a_frame() {
+    let flown = |frame_s: f64| {
+        let mut flight = cessna("n642sp");
+        fly(&mut flight, 1.0, 0.25);
+        engage_heading(&mut flight, 30.0);
+        fly(&mut flight, 8.0, frame_s);
+        (flight.glass().cloned(), flight.vehicle_state())
+    };
+    assert_eq!(flown(0.25), flown(0.125));
+}
+
+#[test]
+fn rewinding_takes_the_avionics_and_the_servos_back() {
+    let mut flight = cessna("n642sp");
+    fly(&mut flight, 2.0, 0.25);
+    engage_heading(&mut flight, 45.0);
+    fly(&mut flight, 6.0, 0.25);
+    let live = (flight.glass().cloned(), flight.vehicle_state());
+    let back_s = flight.rewind_by_seconds(4.0).unwrap();
+    let earlier = flight.glass().cloned();
+    assert_ne!(earlier, live.0);
+    assert!(earlier.unwrap().afcs.engaged);
+    fly(&mut flight, back_s, 0.25);
+    let again = (flight.glass().cloned(), flight.vehicle_state());
+    assert_eq!(again, live, "the same flight, bit for bit");
+}
+
+#[test]
+fn the_database_stands_on_the_terrain_flown_over() {
+    let mut flight = cessna("n642sp");
+    let database = flight.glass_database();
+    let field = database
+        .named("KDOV", LatLon::new(39.13, -75.47))
+        .into_iter()
+        .find(|point| point.kind == PointKind::Airport)
+        .unwrap();
+    let ground_ft = database.terrain_ft(field.at).unwrap();
+    let charted_ft = field.elevation_ft.unwrap();
+    assert!(
+        (ground_ft - charted_ft).abs() < 30.0,
+        "ground at {ground_ft} ft under a field at {charted_ft} ft"
+    );
+}

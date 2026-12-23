@@ -18,6 +18,7 @@ use sim3x::suite::afcs::{AfcsKey, ServoCommands};
 
 use crate::{AttitudeServos, Installation, Readings};
 
+mod data_link;
 mod modes;
 mod protection;
 mod sensing;
@@ -68,7 +69,7 @@ impl Flown {
         let hands = board.airframe().trim();
         let mut flown = Self {
             board,
-            deck: Installation::new(Suite::new(c172s("N12345"))),
+            deck: Installation::new(Suite::new(c172s("N12345")), 0.0),
             servos: AttitudeServos::default(),
             world: World::default(),
             hands,
@@ -113,7 +114,7 @@ impl Flown {
             airframe: &airframe,
             antenna: self.position(),
             traffic: Some(Vec::new()),
-            weather: None,
+            ground_weather: None,
             servos: self.servos.report(&self.board, false),
         };
         self.asked = self.deck.step(readings, &self.world, STEP_S);

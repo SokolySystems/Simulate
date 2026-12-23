@@ -126,6 +126,23 @@ impl FreeFlightPlant {
     }
 
     /// The JSBSim flight model of a plant that flies one in the open.
+    /// The hand-flown C172 with its autopilot, when that is the plant.
+    #[must_use]
+    pub const fn autopilot_c172(&self) -> Option<&AutopilotC172> {
+        match self {
+            Self::C172Autopilot(c172) => Some(c172),
+            _ => None,
+        }
+    }
+
+    /// Mutable [`Self::autopilot_c172`].
+    pub const fn autopilot_c172_mut(&mut self) -> Option<&mut AutopilotC172> {
+        match self {
+            Self::C172Autopilot(c172) => Some(c172),
+            _ => None,
+        }
+    }
+
     fn jsbsim_fdm(&self) -> Option<&JsbsimFdmBlock> {
         match self {
             Self::Jsbsim { fdm, .. } => Some(fdm),

@@ -69,7 +69,7 @@ fn a_failed_static_port_takes_the_air_data_and_the_autopilot_away() {
         airframe: &airframe,
         antenna: flown.position(),
         traffic: None,
-        weather: None,
+        ground_weather: None,
         servos: flown.servos.report(&flown.board, false),
     };
     let asked = flown.deck.step(readings, &flown.world, STEP_S);

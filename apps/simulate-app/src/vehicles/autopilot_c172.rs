@@ -1,8 +1,8 @@
 //! The hand-flown Cessna 172 with its autopilot installed: the JSBSim aeroplane under
 //! the Aviate flight controller and Pilotage's host core, the same chain that flies a
-//! mission. The servos stay released, so the pilot's controls fly the aeroplane; the
-//! flight controller runs on the aeroplane's simulated devices and the host waits for a
-//! plan.
+//! mission. The servos stay released, so the pilot's controls fly the aeroplane, until the
+//! avionics of a glass panel take them; the flight controller runs on the aeroplane's
+//! simulated devices and the host waits for a plan.
 
 use std::fmt;
 use std::sync::Arc;
@@ -20,6 +20,9 @@ use sim_flight_chain::{
 use sim_geo::{Geodetic, UtcTime, ecef_to_geodetic};
 use sim_pack::LoadedSyspack;
 use sim_spacetime::TimeScaleCatalog;
+use sim3x::sensed::Servos;
+use sim3x::suite::afcs::ServoCommands;
+use sim3x_aircraft::AttitudeServos;
 use tracing::error;
 
 use super::C172_GEAR_HEIGHT_M;
@@ -47,12 +50,13 @@ fn cycle() -> TickSpan {
 /// A hand-flown C172 on its own control chain.
 pub struct AutopilotC172 {
     chain: C172Chain,
+    servos: AttitudeServos,
 }
 
 /// An [`AutopilotC172`] at one instant. Shared rather than copied: a rewind history holds
 /// many, and the chain it captures carries the host core and the flight controller whole.
 #[derive(Clone)]
-pub struct AutopilotC172Snapshot(Option<Arc<C172ChainSnapshot>>);
+pub struct AutopilotC172Snapshot(Option<Arc<(C172ChainSnapshot, AttitudeServos)>>);
 
 impl fmt::Debug for AutopilotC172Snapshot {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -128,6 +132,7 @@ impl AutopilotC172 {
         };
         Ok(Self {
             chain: HostChain::new(board, &waiting)?,
+            servos: AttitudeServos::default(),
         })
     }
 
@@ -180,6 +185,17 @@ impl AutopilotC172 {
             .set_system_controls(controls);
     }
 
+    /// Does what a step of the avionics asks of the autopilot's servos.
+    pub(crate) fn drive_servos(&mut self, asked: &ServoCommands) {
+        let dt_s = crate::flight::GLASS_PERIOD.as_seconds();
+        self.servos.drive(self.chain.board_mut(), asked, dt_s);
+    }
+
+    /// What the servos tell the avionics, the disconnect button held or not.
+    pub(crate) fn servo_report(&self, disconnect_held: bool) -> Servos {
+        self.servos.report(self.chain.board(), disconnect_held)
+    }
+
     /// Updates instantaneous turbulence and icing effects applied by the C172 chain.
     pub(super) fn set_turbulence_and_icing(&mut self, turb_ned_m_s: DVec3, icing: IcingEffects) {
         self.chain
@@ -192,7 +208,7 @@ impl AutopilotC172 {
     /// snapshot that [`Self::restore`] refuses in turn.
     pub(super) fn snapshot(&self) -> AutopilotC172Snapshot {
         match self.chain.snapshot() {
-            Ok(snapshot) => AutopilotC172Snapshot(Some(Arc::new(snapshot))),
+            Ok(snapshot) => AutopilotC172Snapshot(Some(Arc::new((snapshot, self.servos)))),
             Err(err) => {
                 error!(error = %err, "the C172's flight chain refused a snapshot");
                 AutopilotC172Snapshot(None)
@@ -202,13 +218,15 @@ impl AutopilotC172 {
 
     /// Returns to `snapshot`, which this aeroplane took.
     pub(super) fn restore(&mut self, snapshot: &AutopilotC172Snapshot) -> Result<(), AppSimError> {
-        let Some(saved) = &snapshot.0 else {
+        let Some((chain, servos)) = snapshot.0.as_deref() else {
             return Err(sim_scenario::ScenarioError::Unsupported {
                 detail: "the C172's flight chain refused the snapshot when it was taken",
             }
             .into());
         };
-        Ok(self.chain.restore(saved)?)
+        self.chain.restore(chain)?;
+        self.servos = *servos;
+        Ok(())
     }
 
     /// The chain, to inspect its host and flight controller.

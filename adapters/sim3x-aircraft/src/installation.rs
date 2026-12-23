@@ -1,15 +1,17 @@
 //! The avionics and the units wired to them.
 
 use glam::DVec3;
+use sim_atmosphere::AtmosphereField;
 use sim_core::{AirframeArticulation, VehicleState};
 use sim_geo::{Geodetic, LocalFrame, ecef_to_geodetic, egm96_undulation_m};
 use sim3x::Suite;
 use sim3x::earth::{FEET_PER_METRE, LatLon, METRES_PER_NM, wrap_360};
 use sim3x::navdata::NavDb;
-use sim3x::sensed::{Attitude, GpsFix, Sensed, Servos, Traffic, Weather};
+use sim3x::sensed::{Attitude, GpsFix, Sensed, Servos, Traffic};
 use sim3x::suite::afcs::ServoCommands;
 
 use crate::air_data::{AirDataComputer, Pressures, in_g, upward};
+use crate::data_link::DataLink;
 use crate::radio::Receivers;
 use crate::{engine, satellites};
 
@@ -20,7 +22,7 @@ const FIX_ACCURACY_FT: f64 = 6.0;
 const LEAST_TRACK_KT: f64 = 1.0;
 
 /// What the aircraft's sensors give at one moment.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Readings<'a> {
     /// Coordinated universal time, seconds since 1970.
     pub utc_s: f64,
@@ -42,8 +44,9 @@ pub struct Readings<'a> {
     pub antenna: Geodetic,
     /// The other aircraft the traffic receiver hears; absent when it does not work.
     pub traffic: Option<Vec<Traffic>>,
-    /// What the data-link weather receiver holds.
-    pub weather: Option<Weather>,
+    /// The weather the ground stations of the data link observe; absent when the receiver
+    /// does not work.
+    pub ground_weather: Option<&'a dyn AtmosphereField>,
     /// The autopilot's servos.
     pub servos: Servos,
 }
@@ -55,18 +58,20 @@ pub struct Installation {
     pub suite: Suite,
     air: AirDataComputer,
     receivers: Receivers,
+    data_link: DataLink,
     uptime_s: f64,
 }
 
 impl Installation {
-    /// `suite` as its power comes on.
+    /// `suite` as its power comes on, `uptime_s` seconds ago.
     #[must_use]
-    pub fn new(suite: Suite) -> Self {
+    pub fn new(suite: Suite, uptime_s: f64) -> Self {
         Self {
             suite,
             air: AirDataComputer::default(),
             receivers: Receivers::default(),
-            uptime_s: 0.0,
+            data_link: DataLink::default(),
+            uptime_s,
         }
     }
 
@@ -94,6 +99,13 @@ impl Installation {
             upward_m_s2: motion.and_then(|m| m.upward_m_s2),
             normal_g: motion.and_then(|m| m.force_g).map(|force| -force.z),
         });
+        let place = LatLon::new(
+            readings.antenna.lat_rad.to_degrees(),
+            readings.antenna.lon_rad.to_degrees(),
+        );
+        let weather = readings
+            .ground_weather
+            .and_then(|air| self.data_link.listen(place, readings.utc_s, air, db));
         Sensed {
             uptime_s: self.uptime_s,
             utc_s: readings.fix.then_some(readings.utc_s),
@@ -107,7 +119,7 @@ impl Installation {
             com_receiving: [false; 2],
             com_transmitting: [false; 2],
             traffic: readings.traffic,
-            weather: readings.weather,
+            weather,
             on_ground,
             marker: None,
             servos: readings.servos,

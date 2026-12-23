@@ -11,6 +11,7 @@ use sim_core::{
     TurbulenceInput, TurbulenceSnapshot, VehicleState,
 };
 use sim_geo::{BodyEllipsoid, LocalFrame, UtcTime, ecef_to_geodetic};
+use sim3x::suite::afcs::ServoCommands;
 use tracing::error;
 
 use crate::error::AppSimError;
@@ -30,6 +31,8 @@ pub struct PlantBlockSnapshot {
     turbulence: Option<TurbulenceSnapshot>,
     icing: IcingSnapshot,
     utc: UtcTime,
+    /// What the avionics have asked of the servos for the next step.
+    servos: Option<ServoCommands>,
 }
 
 impl PlantBlockSnapshot {
@@ -43,6 +46,7 @@ impl PlantBlockSnapshot {
                 .map(|b| b.snapshot()),
             icing: IcingBlock::new(IcingConfig::default()).snapshot(),
             utc: UtcTime::from_unix_seconds(0.0),
+            servos: None,
         }
     }
 }
@@ -89,6 +93,7 @@ pub struct PlantBlock {
     pending_system: Cell<Option<SystemControls>>,
     pending_x500: RefCell<Vec<X500Command>>,
     pending_gimbal: Cell<Option<[f64; 4]>>,
+    pending_servos: Cell<Option<ServoCommands>>,
     page_target_cycle: Cell<Option<u64>>,
     fault: RefCell<Option<AppSimError>>,
 }
@@ -135,6 +140,7 @@ impl PlantBlock {
             pending_system: Cell::new(None),
             pending_x500: RefCell::new(Vec::new()),
             pending_gimbal: Cell::new(None),
+            pending_servos: Cell::new(None),
             page_target_cycle: Cell::new(None),
             fault: RefCell::new(None),
         }
@@ -195,6 +201,13 @@ impl PlantBlock {
         if self.plant.x500().is_some() {
             self.pending_gimbal
                 .set(Some([pan_rad, tilt_rad, roll_rad, zoom_factor]));
+        }
+    }
+
+    /// Queues what the avionics ask of the autopilot's servos for the start of the next step.
+    pub fn queue_servos(&self, asked: ServoCommands) {
+        if self.plant.autopilot_c172().is_some() {
+            self.pending_servos.set(Some(asked));
         }
     }
 
@@ -327,6 +340,11 @@ impl Block for PlantBlock {
         if let Some(system) = self.pending_system.take() {
             self.plant.set_system_controls(system);
         }
+        if let Some(asked) = self.pending_servos.take()
+            && let Some(c172) = self.plant.autopilot_c172_mut()
+        {
+            c172.drive_servos(&asked);
+        }
         if let Some([pan, tilt, roll, zoom]) = self.pending_gimbal.take()
             && let Some(rig) = self.plant.x500_mut()
         {
@@ -373,6 +391,7 @@ impl Block for PlantBlock {
             turbulence: self.turbulence.as_ref().map(Block::snapshot),
             icing: self.icing.snapshot(),
             utc: self.utc,
+            servos: self.pending_servos.get(),
         }
     }
 
@@ -380,6 +399,7 @@ impl Block for PlantBlock {
         self.pending_system.set(None);
         self.pending_x500.get_mut().clear();
         self.pending_gimbal.set(None);
+        self.pending_servos.set(snapshot.servos);
         if let Err(err) = self.plant.restore(&snapshot.plant) {
             error!(error = %err, "free-flight plant refused a snapshot; it will not step");
             *self.fault.get_mut() = Some(err);

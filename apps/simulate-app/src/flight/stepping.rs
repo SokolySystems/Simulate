@@ -38,26 +38,8 @@ impl Flight {
         step_s: f64,
     ) -> Result<u64, AppSimError> {
         let steps = match &mut self.mode {
-            Mode::Free { world, panel, .. } => {
-                let steps = world.advance(ticks)?;
-                let exposures = world.take_exposures();
-                // A page's navigation camera renders its frames apart from the maps, and
-                // nothing else in a page reads an optical exposure; handed on, they would
-                // only draw the maps' hidden sensor slot.
-                if self.page.is_none() {
-                    self.exposures.extend(exposures);
-                    for _ in 0..steps {
-                        self.sensors.step(step_s);
-                    }
-                }
-                if let Some(session) = world.session() {
-                    let block = session.block();
-                    mode::observe(panel, block.plant(), session.physics_time());
-                    let icing = block.latest_icing();
-                    self.weather.set_latest_icing(icing);
-                    self.sensors
-                        .set_icing_blockage(icing.pitot_blockage, icing.static_blockage);
-                }
+            Mode::Free { .. } => {
+                let steps = self.step_free(ticks, step_s)?;
                 if steps > 0 {
                     self.step_weather_after_physics(steps as f64 * step_s);
                 }
