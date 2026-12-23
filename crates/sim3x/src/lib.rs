@@ -10,6 +10,7 @@ pub mod aircraft;
 pub mod command;
 pub mod demo;
 pub mod earth;
+pub mod face;
 pub mod navdata;
 pub mod sensed;
 pub mod suite;
