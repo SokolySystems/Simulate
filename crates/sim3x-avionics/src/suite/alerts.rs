@@ -88,6 +88,18 @@ pub enum Sound {
     Chime,
     /// A warning's tone.
     Warning,
+    /// "Caution, terrain ahead."
+    CautionTerrainAhead,
+    /// "Terrain, terrain, pull up, pull up."
+    TerrainTwicePullUp,
+    /// "Caution, obstacle ahead."
+    CautionObstacleAhead,
+    /// "Obstacle, obstacle, pull up, pull up."
+    ObstacleTwicePullUp,
+    /// "Pull up."
+    PullUp,
+    /// The tone of the yaw damper letting go.
+    YawDamper,
 }
 
 /// The altitude alerter.
