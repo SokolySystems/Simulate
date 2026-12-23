@@ -13,7 +13,7 @@ use std::sync::Arc;
 use sim_core::{SimInstant, TICKS_PER_SECOND, TickSpan};
 use sim3x_aircraft::Installation;
 use sim3x_avionics::command::Command;
-use sim3x_avionics::sensed::Traffic;
+use sim3x_avionics::sensed::{Traffic, Yoke};
 use sim3x_avionics::{Refusal, Suite};
 use sim3x_navdata::{Parts, Sim3xNavDb};
 use sim3x_panel::CrewAction;
@@ -37,8 +37,8 @@ pub(super) struct GlassBay {
     deck: Option<Box<Installation>>,
     database: Option<Arc<Sim3xNavDb>>,
     heard: Heard,
-    /// The crew holds the autopilot disconnect button on the yoke.
-    disconnect_held: bool,
+    /// The buttons the crew holds on the yoke.
+    yoke: Yoke,
     /// How many flight decks have been installed.
     number: u32,
 }
@@ -49,7 +49,7 @@ impl GlassBay {
             deck: None,
             database: None,
             heard: Heard::default(),
-            disconnect_held: false,
+            yoke: Yoke::default(),
             number: 0,
         }
     }
@@ -159,14 +159,14 @@ impl Flight {
                     debug!(?refusal, "the glass panel refused a command");
                 }
             }
-            CrewAction::HoldDisconnect(held) => self.glass.disconnect_held = held,
+            CrewAction::Hold(yoke) => self.glass.yoke = yoke,
         }
     }
 
-    /// Whether the crew holds the autopilot disconnect button.
+    /// The buttons the crew holds on the yoke.
     #[cfg(test)]
-    pub const fn glass_disconnect_held(&self) -> bool {
-        self.glass.disconnect_held
+    pub const fn glass_yoke(&self) -> Yoke {
+        self.glass.yoke
     }
 
     /// The navigation database of the glass panel: the airports embedded in the program,

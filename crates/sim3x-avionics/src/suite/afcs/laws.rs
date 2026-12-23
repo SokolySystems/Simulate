@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::earth::{FEET_PER_NM, wrap_180, wrap_360};
 use crate::suite::flight::blend;
-use crate::suite::fms::FlightPhase;
+use crate::suite::fms::{FlightPhase, PlanSource};
 use crate::suite::nav::VerticalKind;
 use crate::suite::selections::Selections;
 
@@ -52,6 +52,7 @@ pub(in crate::suite) struct State {
     pub(super) heading_deg: Option<f64>,
     pub(super) track_deg: Option<f64>,
     pub(super) ground_speed_kt: Option<f64>,
+    pub(super) selected_ft: f64,
     /// What the air data add; the attitude alone is enough to hold itself.
     pub(super) air: Option<AirState>,
 }
@@ -173,7 +174,6 @@ impl Afcs {
             Lateral::Heading | Lateral::Track => {
                 (selections.heading_turn_deg * BANK_PER_DEG).clamp(-standard, standard)
             }
-            // The navigator steers by bank and is held to the director's own limit.
             Lateral::Gps => self.follow_plan(situation, state),
             Lateral::Vor | Lateral::Localizer => {
                 let cdi = &situation.nav.cdi;
@@ -194,10 +194,12 @@ impl Afcs {
             return 0.0;
         };
         let course = wrap_360(guidance.course_deg - situation.variation_deg);
-        let limit = if guidance.phase == FlightPhase::Approach {
-            situation.limits.bank_deg.min(20.0)
-        } else {
-            situation.limits.bank_deg.min(25.0)
+        // A navigator steers by bank and is held to the director's own limit; about the
+        // plan of the display every turn is a standard-rate one.
+        let limit = match (situation.fms.source, guidance.phase) {
+            (PlanSource::Internal, _) => state.standard_rate_deg(),
+            (PlanSource::Navigator, FlightPhase::Approach) => 20.0,
+            (PlanSource::Navigator, _) => 25.0,
         };
         course_bank(state, course, guidance.across_nm).clamp(-limit, limit)
     }

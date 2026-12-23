@@ -54,7 +54,7 @@ fn size(popup: &Popup) -> [f32; 2] {
         Popup::Confirm { .. } => [380.0, 210.0],
         Popup::Timer => [340.0, 210.0],
         Popup::PlanPoint(_) => [400.0, 520.0],
-        Popup::ModeController => [420.0, 520.0],
+        Popup::ModeController => [420.0, 456.0],
         Popup::PfdOptions => [440.0, 560.0],
         Popup::Setup(Setup::Keyboard | Setup::Units | Setup::Position | Setup::Autopilot) => {
             [500.0, 330.0]

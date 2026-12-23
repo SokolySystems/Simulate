@@ -117,7 +117,7 @@ cargo run -p simulate-app --release -- --render-flock-videos videos
 | `ironbird` | `apps/ironbird` | Headless XIL, calibration, and design-estimation runner |
 | `link-replay` | `apps/link-replay` | Native headless simulation-link runner with persistent tile cache, offscreen wgpu terrain camera, and NEES/RNP telemetry recorder |
 | `nav-trial` | `apps/nav-trial` | Headless route navigation trial: Navigate's filter scored per sensor set |
-| `sim3x-display` | `apps/sim3x-display` | The Sim3X panel on a tablet or a screen of its own, beside the simulator or flying its demonstration; `ios/install-ipad.sh` puts it on an iPad |
+| `sim3x-display` | `apps/sim3x-display` | The Sim3X panel on a tablet or a screen of its own, beside the simulator or flying its demonstration; `ios/install-device.sh` puts it on an iPad or an iPhone |
 | `simulate-app` | `apps/simulate-app` | Interactive cockpit for desktop and browser |
 | `wargame-harness` | `apps/wargame-harness` | Pure-Rust OMS VCRM checker, hardware-fabric benchmark, and multi-branch deterministic rollout harness |
 

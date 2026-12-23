@@ -17,11 +17,12 @@ use sim_glass::{
 };
 
 use crate::unit::{Key, SCREEN_PX};
+use sim3x_avionics::command::Select;
 use sim3x_avionics::suite::afcs::{Afcs, AfcsKey};
 
 use draw::Look;
 pub use layout::{FACE_PX, SCREEN};
-use layout::{Grip, knob_centre};
+use layout::{Grip, Selector, knob_centre, selector_centre};
 
 /// Pressing a key this long is holding it.
 const HOLD: Duration = Duration::from_millis(700);
@@ -39,8 +40,12 @@ pub enum Worked {
     Display(UnitInput<Key>),
     /// A button of the autopilot.
     Autopilot(AfcsKey),
+    /// A knob of the autopilot's controller.
+    Select(Select),
     /// The disconnect button went down or came up.
     Disconnect(bool),
+    /// The electric trim switch is held nose up (1) or nose down (-1), or was let go (0).
+    Trim(i8),
 }
 
 /// A finger on the face.
@@ -64,6 +69,8 @@ pub struct Face {
     fingers: Vec<Finger>,
     /// Detents each ring stands from where it stood at first, by knob and ring.
     turned: [[i32; 2]; 2],
+    /// The same for the controller's knobs.
+    selected: [i32; 2],
     /// Credits of what the display shows, lettered on the case.
     credit: String,
     drawn: Option<Look>,
@@ -77,6 +84,7 @@ impl Face {
             buffers: CanvasBuffers::new(faces),
             fingers: Vec::new(),
             turned: [[0; 2]; 2],
+            selected: [0; 2],
             credit: String::new(),
             drawn: None,
         }
@@ -116,6 +124,7 @@ impl Face {
             return match grip {
                 Grip::Screen => Some(on_screen(id, phase, at)),
                 Grip::Disconnect => Some(Worked::Disconnect(true)),
+                Grip::Trim(toward) => Some(Worked::Trim(toward)),
                 _ => None,
             };
         }
@@ -149,6 +158,7 @@ impl Face {
         let worked = match layout::grip_at(at)? {
             Grip::Knob(knob, ring) => Some(turn(knob, ring, detents)),
             Grip::Wheel => Some(Worked::Autopilot(AfcsKey::Wheel(detents))),
+            Grip::Selector(selector) => Some(Worked::Select(selector.turned(detents))),
             _ => None,
         };
         worked.inspect(|worked| self.turn(worked))
@@ -179,6 +189,12 @@ impl Face {
     }
 
     fn turn(&mut self, worked: &Worked) {
+        let [heading, altitude] = &mut self.selected;
+        match worked {
+            Worked::Select(Select::TurnHeading(by)) => *heading = heading.wrapping_add(*by),
+            Worked::Select(Select::TurnAltitude(by)) => *altitude = altitude.wrapping_add(*by),
+            _ => {}
+        }
         if let Worked::Display(UnitInput::Turn {
             knob,
             ring,
@@ -203,12 +219,17 @@ impl Finger {
                 self.carry(turn_between(knob_centre(knob), from, at) * DETENTS);
                 self.whole().map(|detents| turn(knob, ring, detents))
             }
+            Grip::Selector(selector) => {
+                self.carry(turn_between(selector_centre(selector), from, at) * DETENTS);
+                let detents = self.whole()?;
+                Some(Worked::Select(selector.turned(detents)))
+            }
             Grip::Wheel => {
                 self.carry((from.y - at.y) / CLICK_PX);
                 let clicks = self.whole()?;
                 Some(Worked::Autopilot(AfcsKey::Wheel(clicks)))
             }
-            Grip::Key(_) | Grip::Mode(_) | Grip::Disconnect | Grip::Case => None,
+            Grip::Key(_) | Grip::Mode(_) | Grip::Disconnect | Grip::Trim(_) | Grip::Case => None,
         }
     }
 
@@ -229,6 +250,7 @@ impl Finger {
         match self.grip {
             Grip::Screen => Some(on_screen(self.id, phase, at)),
             Grip::Disconnect => Some(Worked::Disconnect(false)),
+            Grip::Trim(_) => Some(Worked::Trim(0)),
             Grip::Key(key) if still_there && !self.held => {
                 Some(Worked::Display(UnitInput::Key(key)))
             }
@@ -236,11 +258,30 @@ impl Finger {
             Grip::Knob(knob, _) if phase == TouchPhase::Up && self.moved < STILL => {
                 Some(Worked::Display(UnitInput::Press(knob)))
             }
+            Grip::Selector(selector) if phase == TouchPhase::Up && self.moved < STILL => {
+                Some(Worked::Select(selector.pressed()))
+            }
             Grip::Wheel if still_there && self.moved < STILL => {
                 let up = self.at.y < layout::WHEEL.centre().y;
                 Some(Worked::Autopilot(AfcsKey::Wheel(if up { 1 } else { -1 })))
             }
             _ => None,
+        }
+    }
+}
+
+impl Selector {
+    const fn turned(self, detents: i32) -> Select {
+        match self {
+            Self::Heading => Select::TurnHeading(detents),
+            Self::Altitude => Select::TurnAltitude(detents),
+        }
+    }
+
+    const fn pressed(self) -> Select {
+        match self {
+            Self::Heading => Select::HeadingToCurrent,
+            Self::Altitude => Select::AltitudeToCurrent,
         }
     }
 }

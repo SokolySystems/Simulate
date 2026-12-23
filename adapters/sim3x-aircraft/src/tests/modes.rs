@@ -2,7 +2,7 @@
 
 use sim_flight_chain::servo_controls;
 use sim3x_avionics::navdata::PointKind;
-use sim3x_avionics::suite::afcs::{Lateral, SpeedLimit, Vertical};
+use sim3x_avionics::suite::afcs::{Disconnect, Lateral, SpeedLimit, Vertical};
 use sim3x_avionics::suite::fms::PlanCommand;
 
 use super::*;
@@ -187,4 +187,40 @@ fn the_trim_motor_takes_the_load_off_the_elevator_servo() {
     assert!(after > before + 0.02, "trimmed up from {before} to {after}");
     let effort = suite.sensed.servos.pitch_effort;
     assert!(effort.abs() < 0.08, "the servo still holds {effort}");
+}
+
+#[test]
+fn the_trim_switch_takes_the_autopilot_off_and_moves_the_trim() {
+    let mut flown = Flown::at(FIELD, 0.0);
+    flown.engage_level();
+    let trim = |flown: &Flown| flown.deck.suite.sensed.engine.pitch_trim.unwrap();
+    let before = trim(&flown);
+    flown.yoke.trim = 1;
+    flown.fly(1.0);
+    flown.yoke.trim = 0;
+    let afcs = &flown.deck.suite.afcs;
+    assert!(!afcs.engaged);
+    assert!(matches!(afcs.disconnect, Some(Disconnect::Manual(_))));
+    flown.fly(0.1);
+    let moved = trim(&flown) - before;
+    assert!((0.04..0.07).contains(&moved), "moved by {moved}");
+}
+
+#[test]
+fn protection_pushes_harder_the_steeper_the_bank() {
+    let mut flown = Flown::at(FIELD, 0.0);
+    flown.fly(1.0);
+    flown.hands.roll = 0.35;
+    let mut felt = Vec::new();
+    flown.watch(12.0, |flown| {
+        let bank = flown.deck.suite.sensed.attitude.unwrap().roll_deg;
+        felt.push((bank, flown.board.airframe().servos().aileron));
+    });
+    let share_at = |low: f64, high: f64| {
+        let within = felt.iter().filter(|(bank, _)| (low..high).contains(bank));
+        within.map(|(_, share)| *share).fold(0.0, f64::max)
+    };
+    assert_eq!(share_at(0.0, 40.0), 0.0, "no push before the limit");
+    let (little, more) = (share_at(45.0, 47.0), share_at(50.0, 53.0));
+    assert!(little > 0.0 && more > little, "{little} then {more}");
 }

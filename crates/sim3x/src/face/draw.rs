@@ -9,7 +9,7 @@ use sim3x_avionics::suite::afcs::{Afcs, AfcsKey, Lateral, Vertical};
 
 use super::layout::{
     CARD, CONTROLLER, DISCONNECT, DISPLAY, Grip, INNER_RADIUS, KEYS, MODE_KEYS, OUTER_RADIUS,
-    SCREEN, WHEEL, key_rect, knob_centre, mode_key_rect,
+    SCREEN, SELECTOR_RADIUS, SELECTORS, TRIM, WHEEL, key_rect, knob_centre, mode_key_rect,
 };
 use super::{DETENTS, Face};
 
@@ -35,6 +35,7 @@ pub(super) struct Look {
     lit: [bool; MODE_KEYS.len()],
     pressed: Vec<Grip>,
     turned: [[i32; 2]; 2],
+    selected: [i32; 2],
     credit: String,
 }
 
@@ -49,8 +50,15 @@ impl Look {
                 .filter(|grip| !matches!(grip, Grip::Screen | Grip::Case))
                 .collect(),
             turned: face.turned,
+            selected: face.selected,
             credit: face.credit.clone(),
         }
+    }
+
+    /// Whether the light over the controller's button `index` is on.
+    #[cfg(test)]
+    pub(super) fn lit(&self, index: usize) -> bool {
+        self.lit[index]
     }
 
     fn pressed(&self, grip: Grip) -> bool {
@@ -83,7 +91,13 @@ fn lit(key: AfcsKey, afcs: &Afcs) -> bool {
         AfcsKey::Heading => afcs.director && afcs.lateral == Lateral::Heading,
         AfcsKey::Track => afcs.director && afcs.lateral == Lateral::Track,
         AfcsKey::Nav => {
-            !on_glidepath() && lateral(&[Lateral::Gps, Lateral::Vor, Lateral::Localizer])
+            let courses = [
+                Lateral::Gps,
+                Lateral::Vor,
+                Lateral::Localizer,
+                Lateral::BackCourse,
+            ];
+            !on_glidepath() && lateral(&courses)
         }
         AfcsKey::Approach => on_glidepath(),
         AfcsKey::Altitude => afcs.director && afcs.vertical == Vertical::Altitude,
@@ -161,14 +175,27 @@ fn controller(canvas: &mut Canvas<'_>, look: &Look) {
             light,
         );
     }
+    for ((_, name, centre), detents) in SELECTORS.iter().zip(look.selected) {
+        canvas.text(pt(centre.x, 15.0), lettering(12.0), name);
+        canvas.disc(*centre, SELECTOR_RADIUS + 4.0, GROOVE);
+        canvas.disc(*centre, SELECTOR_RADIUS, CAP);
+        canvas.ring(*centre, SELECTOR_RADIUS, 1.5, CAP_EDGE);
+        let grip = [SELECTOR_RADIUS - 9.0, SELECTOR_RADIUS - 2.0];
+        ridges(canvas, *centre, grip, 18, detents as f32 / DETENTS * TAU);
+        canvas.disc(*centre, SELECTOR_RADIUS - 12.0, CASE);
+    }
     wheel(canvas, look.pressed(Grip::Wheel));
     let pressed = look.pressed(Grip::Disconnect);
-    canvas.rounded(DISCONNECT.inset(-4.0), 18.0, Some(GROOVE), None);
+    canvas.rounded(DISCONNECT.inset(-4.0), 15.0, Some(GROOVE), None);
     let fill = if pressed { RED_PRESSED } else { RED };
-    canvas.rounded(DISCONNECT, 14.0, Some(fill), Some((1.5, RED_EDGE)));
+    canvas.rounded(DISCONNECT, 12.0, Some(fill), Some((1.5, RED_EDGE)));
     let middle = DISCONNECT.centre();
-    canvas.text(pt(middle.x, middle.y - 12.0), lettering(20.0), "AP");
-    canvas.text(pt(middle.x, middle.y + 12.0), lettering(20.0), "DISC");
+    canvas.text(middle, lettering(16.0), "AP DISC");
+    canvas.text(pt(middle.x, 65.0), lettering(11.0), "TRIM");
+    for (toward, name, half) in TRIM {
+        cap(canvas, half, look.pressed(Grip::Trim(toward)));
+        canvas.text(half.centre(), lettering(14.0), name);
+    }
 }
 
 fn wheel(canvas: &mut Canvas<'_>, pressed: bool) {

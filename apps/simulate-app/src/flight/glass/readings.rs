@@ -74,7 +74,7 @@ impl Flight {
         if let Mode::Free { world, .. } = &self.mode
             && let Some(session) = world.session()
         {
-            session.block().queue_servos(asked);
+            session.block().queue_servos(asked, self.glass.yoke);
         }
     }
 
@@ -85,9 +85,7 @@ impl Flight {
         world
             .session()
             .and_then(|session| session.block().plant().autopilot_c172())
-            .map_or_else(Servos::default, |c172| {
-                c172.servo_report(self.glass.disconnect_held)
-            })
+            .map_or_else(Servos::default, |c172| c172.servo_report(self.glass.yoke))
     }
 }
 

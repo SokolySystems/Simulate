@@ -11,6 +11,7 @@ use sim_core::{
     TurbulenceInput, TurbulenceSnapshot, VehicleState,
 };
 use sim_geo::{BodyEllipsoid, LocalFrame, UtcTime, ecef_to_geodetic};
+use sim3x_avionics::sensed::Yoke;
 use sim3x_avionics::suite::afcs::ServoCommands;
 use tracing::error;
 
@@ -31,8 +32,8 @@ pub struct PlantBlockSnapshot {
     turbulence: Option<TurbulenceSnapshot>,
     icing: IcingSnapshot,
     utc: UtcTime,
-    /// What the avionics have asked of the servos for the next step.
-    servos: Option<ServoCommands>,
+    /// What the avionics and the yoke have asked of the servos for the next step.
+    servos: Option<(ServoCommands, Yoke)>,
 }
 
 impl PlantBlockSnapshot {
@@ -93,7 +94,7 @@ pub struct PlantBlock {
     pending_system: Cell<Option<SystemControls>>,
     pending_x500: RefCell<Vec<X500Command>>,
     pending_gimbal: Cell<Option<[f64; 4]>>,
-    pending_servos: Cell<Option<ServoCommands>>,
+    pending_servos: Cell<Option<(ServoCommands, Yoke)>>,
     page_target_cycle: Cell<Option<u64>>,
     fault: RefCell<Option<AppSimError>>,
 }
@@ -204,10 +205,11 @@ impl PlantBlock {
         }
     }
 
-    /// Queues what the avionics ask of the autopilot's servos for the start of the next step.
-    pub fn queue_servos(&self, asked: ServoCommands) {
+    /// Queues what the avionics and the buttons of the `yoke` ask of the autopilot's servos
+    /// for the start of the next step.
+    pub fn queue_servos(&self, asked: ServoCommands, yoke: Yoke) {
         if self.plant.autopilot_c172().is_some() {
-            self.pending_servos.set(Some(asked));
+            self.pending_servos.set(Some((asked, yoke)));
         }
     }
 
@@ -340,10 +342,10 @@ impl Block for PlantBlock {
         if let Some(system) = self.pending_system.take() {
             self.plant.set_system_controls(system);
         }
-        if let Some(asked) = self.pending_servos.take()
+        if let Some((asked, yoke)) = self.pending_servos.take()
             && let Some(c172) = self.plant.autopilot_c172_mut()
         {
-            c172.drive_servos(&asked);
+            c172.drive_servos(&asked, yoke);
         }
         if let Some([pan, tilt, roll, zoom]) = self.pending_gimbal.take()
             && let Some(rig) = self.plant.x500_mut()

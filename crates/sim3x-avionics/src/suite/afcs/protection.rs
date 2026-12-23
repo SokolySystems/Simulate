@@ -4,7 +4,9 @@ use alloc::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
-use super::laws::State;
+use crate::aircraft::AutopilotLimits;
+
+use super::laws::{AirState, State};
 use super::{Afcs, Lateral, Situation, Vertical};
 
 /// Protection arms above this height over the ground, feet.
@@ -19,23 +21,36 @@ const LEVEL_BELOW_FT: f64 = 1_500.0;
 const LEVEL_AFTER_S: f64 = 10.0;
 /// The window, seconds.
 const WINDOW_S: f64 = 20.0;
+/// The force changes over this much either side of a pitch limit, degrees.
+const PITCH_MARGIN_DEG: f64 = 5.0;
+/// The force changes over this much either side of a speed limit, knots.
+const SPEED_MARGIN_KT: f64 = 5.0;
 /// Holding the disconnect button this long in flight turns protection off, seconds.
 const HOLD_TO_DISABLE_S: f64 = 5.0;
+
+/// The force the servos apply against the pilot about one axis.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Push {
+    /// Attitude being pushed back to, degrees.
+    pub toward_deg: f64,
+    /// How hard, from the least force at 0 to the greatest at 1.
+    pub strength: f64,
+}
 
 /// The force the servos apply against the pilot.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct EnvelopePush {
-    /// Bank being pushed back to, degrees.
-    pub roll_deg: Option<f64>,
-    /// Pitch being pushed back to, degrees.
-    pub pitch_deg: Option<f64>,
+    /// Against the bank.
+    pub roll: Option<Push>,
+    /// Against the pitch, or the pitch that lets the airspeed run away.
+    pub pitch: Option<Push>,
 }
 
 impl EnvelopePush {
     /// The servos are pushing.
     #[must_use]
     pub const fn active(&self) -> bool {
-        self.roll_deg.is_some() || self.pitch_deg.is_some()
+        self.roll.is_some() || self.pitch.is_some()
     }
 }
 
@@ -111,10 +126,18 @@ impl EnvelopeProtection {
     }
 }
 
-/// The bound a value past its limit is pushed back to. Once pushing, it goes on until the
-/// value is back at `release`.
-fn past(value: f64, engage: f64, release: f64, pushing: bool) -> bool {
-    value > if pushing { release } else { engage }
+/// How hard `value` is pushed back from its `limit`, if it is. Pushing begins at the limit
+/// and ends `margin` inside it; the force grows from there to its greatest `margin` past
+/// the limit, and then stays so until the value is inside the limit again.
+fn strength(value: f64, limit: f64, margin: f64, was: Option<f64>) -> Option<f64> {
+    let begins = if was.is_some() { limit - margin } else { limit };
+    if value <= begins {
+        return None;
+    }
+    if value > limit && was.is_some_and(|was| was >= 1.0) {
+        return Some(1.0);
+    }
+    Some(((value - (limit - margin)) / (2.0 * margin)).clamp(0.0, 1.0))
 }
 
 impl Afcs {
@@ -146,27 +169,12 @@ impl Afcs {
             guard.window.clear();
             return;
         }
-        let limits = situation.limits;
         let was = guard.push;
-        let [bank_on, bank_off] = limits.protected_bank_deg;
-        guard.push.roll_deg = past(
-            state.roll_deg.abs(),
-            bank_on,
-            bank_off,
-            was.roll_deg.is_some(),
-        )
-        .then_some(bank_off * state.roll_deg.signum());
-        let [low, high] = limits.protected_pitch_deg;
-        let pushing = was.pitch_deg.is_some();
-        let [slowest, fastest] = limits.protected_speed_kt;
-        let nose_high = past(state.pitch_deg, high, high - 2.0, pushing)
-            || past(-air.ias_kt, -slowest, -slowest - 5.0, pushing);
-        let nose_low = past(-state.pitch_deg, -low, -low - 2.0, pushing)
-            || past(air.ias_kt, fastest, fastest - 5.0, pushing);
-        guard.push.pitch_deg = match (nose_high, nose_low) {
-            (true, false) => Some(state.pitch_deg.min(high) - 5.0),
-            (false, true) => Some(state.pitch_deg.max(low) + 5.0),
-            _ => None,
+        let limits = situation.limits;
+        let low_speed = situation.above_ground_ft.is_some();
+        guard.push = EnvelopePush {
+            roll: push_roll(limits, state, was.roll),
+            pitch: push_pitch(limits, state, air, low_speed, was.pitch),
         };
         if guard.pushed_s(dt_s) >= LEVEL_AFTER_S && guard.may_level {
             guard.push = EnvelopePush::default();
@@ -179,5 +187,61 @@ impl Afcs {
             self.select_lateral(Lateral::Level, state);
             self.select_vertical(Vertical::Level, state);
         }
+    }
+}
+
+fn push_roll(limits: &AutopilotLimits, state: &State, was: Option<Push>) -> Option<Push> {
+    let [limit, release] = limits.protected_bank_deg;
+    let was = was.map(|push| push.strength);
+    let strength = strength(state.roll_deg.abs(), limit, limit - release, was)?;
+    Some(Push {
+        toward_deg: release * state.roll_deg.signum(),
+        strength,
+    })
+}
+
+/// The nose is pushed down from too steep a pitch and too low a speed, and up from the
+/// other two. Nothing is pushed when it is both, which no pitch would mend. A low speed is
+/// left alone while the height over the ground is not known: it may be a landing.
+fn push_pitch(
+    limits: &AutopilotLimits,
+    state: &State,
+    air: &AirState,
+    low_speed: bool,
+    was: Option<Push>,
+) -> Option<Push> {
+    let [low, high] = limits.protected_pitch_deg;
+    let [slowest, fastest] = limits.protected_speed_kt;
+    let pushed = |down: bool| {
+        was.filter(|push| (push.toward_deg < state.pitch_deg) == down)
+            .map(|push| push.strength)
+    };
+    let (down, up) = (pushed(true), pushed(false));
+    let slow = || strength(-air.ias_kt, -slowest, SPEED_MARGIN_KT, down);
+    let nose_high = greater(
+        strength(state.pitch_deg, high, PITCH_MARGIN_DEG, down),
+        low_speed.then(slow).flatten(),
+    );
+    let nose_low = greater(
+        strength(-state.pitch_deg, -low, PITCH_MARGIN_DEG, up),
+        strength(air.ias_kt, fastest, SPEED_MARGIN_KT, up),
+    );
+    match (nose_high, nose_low) {
+        (Some(strength), None) => Some(Push {
+            toward_deg: state.pitch_deg.min(high) - PITCH_MARGIN_DEG,
+            strength,
+        }),
+        (None, Some(strength)) => Some(Push {
+            toward_deg: state.pitch_deg.max(low) + PITCH_MARGIN_DEG,
+            strength,
+        }),
+        _ => None,
+    }
+}
+
+fn greater(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
     }
 }

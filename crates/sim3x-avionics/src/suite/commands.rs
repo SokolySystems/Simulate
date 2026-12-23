@@ -9,7 +9,7 @@ use crate::command::{
     Select, Setting, TunerId, VnavCommand,
 };
 use crate::earth::wrap_360;
-use crate::navdata::NavDb;
+use crate::navdata::{FixRole, NavDb, ProcedureKind};
 use crate::refusal::Refusal;
 use crate::sensed::NavGuidance;
 use libm::round;
@@ -18,7 +18,7 @@ use super::Suite;
 use super::afcs::AfcsKey;
 use super::alerts::Sound;
 use super::flight::altimeter_for;
-use super::fms::PlanCommand;
+use super::fms::{PlanCommand, PointOrigin};
 use super::nav::{NavSource, SourceKind};
 use super::radios::{TransponderMode, Tuner};
 
@@ -80,6 +80,12 @@ impl Suite {
         Ok(())
     }
 
+    /// Whether the director would do something with `key` now.
+    #[must_use]
+    pub fn would_take(&self, key: AfcsKey) -> bool {
+        self.afcs.clone().press(key, &self.situation()).is_ok()
+    }
+
     /// Presses a key on a copy of the director, which is kept if the key did something.
     fn press(&mut self, key: AfcsKey) -> Result<(), Refusal> {
         let mut afcs = self.afcs.clone();
@@ -94,11 +100,17 @@ impl Suite {
         Ok(())
     }
 
-    /// Going around on a satellite approach starts its missed approach.
+    /// Going around on an approach with guidance starts its missed approach.
     fn go_missed(&mut self) {
         let mut fms = self.fms.clone();
-        let steers = self.nav.source == NavSource::Gps && self.nav.cdi.right.is_some();
-        if steers && fms.fly_missed(self.here().at).is_ok() {
+        let origin = PointOrigin::Procedure(ProcedureKind::Approach);
+        // Not on the missed approach itself, nor on the way to an approach only loaded.
+        let on_approach = fms
+            .leg
+            .as_ref()
+            .is_some_and(|leg| leg.to.origin == origin && leg.to.role != FixRole::Missed);
+        let steers = self.nav.cdi.right.is_some();
+        if on_approach && steers && fms.fly_missed(self.here().at).is_ok() {
             self.fms = fms;
             self.navigate();
         }

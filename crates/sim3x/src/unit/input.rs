@@ -7,7 +7,7 @@ use sim_glass::{Gesture, Knob, KnobRing, Point, UnitInput, pt};
 use sim3x_avionics::command::{Command, Select};
 use sim3x_avionics::earth::LatLon;
 use sim3x_avionics::navdata::NavDb;
-use sim3x_avionics::suite::afcs::{AfcsKey, Vertical};
+use sim3x_avionics::suite::afcs::{AfcsKey, Lateral, Vertical};
 use sim3x_avionics::suite::settings::KnobAction;
 use sim3x_avionics::{Suite, command::AlertCommand};
 
@@ -176,6 +176,13 @@ impl DisplayUnit {
         }
         let select = |select| Command::Select(select);
         let inner = ring.ring == KnobRing::Inner;
+        // With the autopilot's window open in roll hold the inner knob banks the aircraft.
+        let holds_bank = suite.afcs.director && suite.afcs.lateral == Lateral::Roll;
+        let window = self.state.popups.last() == Some(&Popup::ModeController);
+        if inner && holds_bank && window {
+            out.push(Command::Afcs(AfcsKey::Bank(detents)));
+            return;
+        }
         match (job, inner) {
             (KnobJob::Page, _) => self.turn_page_knob(inner, detents, suite),
             (KnobJob::Main | KnobJob::Other(KnobAction::HeadingAltitude), true) => {
@@ -328,6 +335,11 @@ impl DisplayUnit {
     }
 
     fn back(&mut self, suite: &Suite, out: &mut Vec<Command>) {
+        // The alert of a disconnection comes before anything else the key does.
+        if suite.afcs.disconnect.is_some() || suite.afcs.yaw_disconnect.is_some() {
+            out.push(Command::Afcs(AfcsKey::Acknowledge));
+            return;
+        }
         let state = &mut self.state;
         if suite.alerts.crew.iter().any(|alert| !alert.acknowledged) {
             out.push(Command::Alert(AlertCommand::Acknowledge));

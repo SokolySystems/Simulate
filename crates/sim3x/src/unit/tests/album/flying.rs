@@ -20,11 +20,11 @@ use super::{Shot, set_pfd};
 use crate::unit::Key;
 use crate::unit::act::Popup;
 
-fn full(crew: &mut Crew) {
+pub(super) fn full(crew: &mut Crew) {
     crew.hold(Key::Back);
 }
 
-fn fly(crew: &mut Crew, keys: &[AfcsKey], seconds: f64) {
+pub(super) fn fly(crew: &mut Crew, keys: &[AfcsKey], seconds: f64) {
     for key in keys {
         crew.flier.send(Command::Afcs(*key));
     }
@@ -32,7 +32,7 @@ fn fly(crew: &mut Crew, keys: &[AfcsKey], seconds: f64) {
 }
 
 /// On the way to the runway with the localizer tuned and shown.
-fn inbound(crew: &mut Crew, nm: f64, altitude_ft: f64) {
+pub(super) fn inbound(crew: &mut Crew, nm: f64, altitude_ft: f64) {
     let mut flier = Flier::touring();
     flier.at = FIELD.moved(270.0, nm);
     flier.heading_true = 90.0;
@@ -47,7 +47,7 @@ fn inbound(crew: &mut Crew, nm: f64, altitude_ft: f64) {
     crew.pass(1.0);
 }
 
-fn vor(crew: &mut Crew) {
+pub(super) fn vor(crew: &mut Crew) {
     let nav = TunerId::Nav(0);
     crew.flier
         .send(Command::Radio(RadioCommand::Active(nav, VOR_KHZ)));
@@ -244,142 +244,6 @@ pub(super) const SHOTS: &[Shot] = &[
         crew.flier.send(Command::Select(Select::Altitude(1_200.0)));
         crew.pass(230.0);
     }),
-    ("06-afcs-director-only", |crew| {
-        full(crew);
-        fly(crew, &[AfcsKey::Director], 1.0);
-    }),
-    ("06-afcs-heading-altitude-hold", |crew| {
-        full(crew);
-        fly(
-            crew,
-            &[AfcsKey::Autopilot, AfcsKey::Heading, AfcsKey::Altitude],
-            4.0,
-        );
-    }),
-    ("06-afcs-track-vertical-speed", |crew| {
-        full(crew);
-        crew.flier.send(Command::Select(Select::Altitude(5_000.0)));
-        fly(
-            crew,
-            &[
-                AfcsKey::Autopilot,
-                AfcsKey::Track,
-                AfcsKey::VerticalSpeed,
-                AfcsKey::Wheel(5),
-            ],
-            4.0,
-        );
-    }),
-    ("06-afcs-nav-airspeed", |crew| {
-        full(crew);
-        crew.flier.send(Command::Select(Select::Altitude(5_000.0)));
-        fly(
-            crew,
-            &[
-                AfcsKey::Autopilot,
-                AfcsKey::Nav,
-                AfcsKey::Airspeed,
-                AfcsKey::YawDamper,
-            ],
-            4.0,
-        );
-    }),
-    ("06-afcs-altitude-capture", |crew| {
-        full(crew);
-        crew.flier.send(Command::Select(Select::Altitude(3_400.0)));
-        fly(
-            crew,
-            &[
-                AfcsKey::Autopilot,
-                AfcsKey::Heading,
-                AfcsKey::VerticalSpeed,
-                AfcsKey::Wheel(6),
-            ],
-            2.0,
-        );
-        let captured = |flier: &Flier| flier.altitude_ft > 3_330.0;
-        crew.flier.fly_until(120.0, captured);
-        crew.pass(1.0);
-    }),
-    ("06-afcs-approach-armed", |crew| {
-        inbound(crew, 9.0, 1_900.0);
-        full(crew);
-        fly(
-            crew,
-            &[AfcsKey::Autopilot, AfcsKey::Altitude, AfcsKey::Approach],
-            3.0,
-        );
-    }),
-    ("06-afcs-approach-glideslope", |crew| {
-        inbound(crew, 9.0, 1_900.0);
-        full(crew);
-        fly(
-            crew,
-            &[AfcsKey::Autopilot, AfcsKey::Altitude, AfcsKey::Approach],
-            170.0,
-        );
-    }),
-    ("06-afcs-go-around", |crew| {
-        inbound(crew, 9.0, 1_900.0);
-        full(crew);
-        fly(
-            crew,
-            &[AfcsKey::Autopilot, AfcsKey::Altitude, AfcsKey::Approach],
-            170.0,
-        );
-        fly(crew, &[AfcsKey::TakeoffGoAround], 2.0);
-    }),
-    ("06-afcs-level", |crew| {
-        full(crew);
-        crew.flier.hands = Some([25.0, 6.0]);
-        crew.pass(3.0);
-        fly(crew, &[AfcsKey::Level], 1.0);
-    }),
-    ("06-afcs-disconnected-by-the-crew", |crew| {
-        full(crew);
-        fly(crew, &[AfcsKey::Autopilot, AfcsKey::Heading], 3.0);
-        fly(crew, &[AfcsKey::Disconnect], 0.5);
-    }),
-    ("06-afcs-servos-lost", |crew| {
-        full(crew);
-        fly(crew, &[AfcsKey::Autopilot, AfcsKey::Heading], 3.0);
-        crew.flier.servos.available = false;
-        crew.pass(1.0);
-    }),
-    ("06-afcs-navigation-lost", |crew| {
-        full(crew);
-        fly(crew, &[AfcsKey::Autopilot, AfcsKey::Nav], 30.0);
-        crew.flier.gps = false;
-        crew.pass(3.0);
-    }),
-    ("06-afcs-trim-down", |crew| {
-        full(crew);
-        fly(crew, &[AfcsKey::Autopilot], 3.0);
-        crew.flier.servos.pitch_effort = -0.9;
-        crew.pass(15.0);
-    }),
-    ("06-afcs-maximum-speed", |crew| {
-        full(crew);
-        crew.flier.send(Command::Select(Select::Altitude(500.0)));
-        fly(
-            crew,
-            &[
-                AfcsKey::Autopilot,
-                AfcsKey::VerticalSpeed,
-                AfcsKey::Wheel(-20),
-            ],
-            1.0,
-        );
-        crew.flier.tas_kt = 175.0;
-        crew.flier.trim_for(178.0);
-        crew.pass(3.0);
-    }),
-    ("06-afcs-minimum-speed", |crew| {
-        full(crew);
-        fly(crew, &[AfcsKey::Autopilot, AfcsKey::Altitude], 1.0);
-        crew.flier.thrust = 0.0;
-        crew.pass(45.0);
-    }),
     ("07-failed-attitude", |crew| {
         full(crew);
         crew.flier.fault = |sensed| sensed.attitude = None;
@@ -510,7 +374,7 @@ fn sick_engine(sensed: &mut sim3x_avionics::sensed::Sensed) {
     sensed.engine.fuel_left_gal = Some(3.0);
 }
 
-fn descend(crew: &mut Crew, before_nm: f64) {
+pub(super) fn descend(crew: &mut Crew, before_nm: f64) {
     let points = &crew.flier.suite.fms.plan.points;
     let last = points.last().map(|planned| planned.point.ident.clone());
     let profile = VnavProfile {

@@ -7,69 +7,97 @@ use sim3x_avionics::suite::afcs::{AfcsKey, Lateral, Vertical};
 
 use super::super::View;
 use super::super::act::Act;
-use super::super::forms::{self, Tile};
-use super::super::style::{bold, plain};
+use super::super::forms::{GAP, Tile};
+
+/// Height of a button.
+const TALL: f32 = 76.0;
+/// Height of a row of buttons with the rule beneath it.
+const ROW: f32 = 112.0;
 
 /// Draws it.
 pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, window: Rect) {
-    let inside = ui.window(window, "Autopilot", Some(Act::Nothing));
+    let title = "Automatic Flight Control System";
+    let inside = ui.window(window, title, Some(Act::Nothing));
     let afcs = &view.suite.afcs;
-    let flying = afcs.director;
-    let lateral = |mode| flying && (afcs.lateral == mode || afcs.lateral_armed == Some(mode));
-    let vertical = |mode| {
-        let armed = afcs.path_armed == Some(mode) || afcs.altitude_armed == Some(mode);
-        flying && (afcs.vertical == mode || armed)
+    let lateral = |modes: &[Lateral]| {
+        let armed = afcs.lateral_armed.is_some_and(|mode| modes.contains(&mode));
+        afcs.director && (modes.contains(&afcs.lateral) || armed)
     };
-    let tile = |label: &str, key, lit| Tile::new(label, Act::Send(Command::Afcs(key))).lamp(lit);
-    let paths = [Vertical::Glidepath, Vertical::Glideslope];
-    let coupled = paths.into_iter().any(vertical);
-    let sources = [
+    let vertical = |modes: &[Vertical]| {
+        let armed = afcs.path_armed.is_some_and(|mode| modes.contains(&mode));
+        afcs.director && (modes.contains(&afcs.vertical) || armed)
+    };
+    // A button that would do nothing is dim.
+    let tile = |label: &str, key, lit| {
+        Tile::new(label, Act::Send(Command::Afcs(key)))
+            .lamp(lit)
+            .enabled(view.suite.would_take(key))
+    };
+    let path = vertical(&[Vertical::Glidepath, Vertical::Glideslope]);
+    let course = lateral(&[
         Lateral::Gps,
         Lateral::Vor,
         Lateral::Localizer,
         Lateral::BackCourse,
+    ]);
+    let mut system = vec![
+        tile("AP", AfcsKey::Autopilot, afcs.engaged),
+        tile("FD", AfcsKey::Director, afcs.director),
     ];
-    let nav = !coupled && sources.into_iter().any(lateral);
-    let ready = view.suite.sensed.servos.available;
-    let tiles = vec![
-        tile("HDG", AfcsKey::Heading, lateral(Lateral::Heading)),
-        tile("AP", AfcsKey::Autopilot, afcs.engaged).enabled(ready),
-        tile("ALT", AfcsKey::Altitude, vertical(Vertical::Altitude)),
-        tile("TRK", AfcsKey::Track, lateral(Lateral::Track)),
-        tile("LVL", AfcsKey::Level, lateral(Lateral::Level)),
-        tile("IAS", AfcsKey::Airspeed, vertical(Vertical::Airspeed)),
-        tile("NAV", AfcsKey::Nav, nav),
-        tile("FD", AfcsKey::Director, flying),
-        tile(
-            "VS",
-            AfcsKey::VerticalSpeed,
-            vertical(Vertical::VerticalSpeed),
-        ),
-        tile("APR", AfcsKey::Approach, coupled),
-        tile("TO/GA", AfcsKey::TakeoffGoAround, false),
-        tile("VNAV", AfcsKey::VerticalNav, vertical(Vertical::Profile)),
-        tile("Nose\nUp", AfcsKey::Wheel(1), false),
-        tile("ESP", AfcsKey::Protection, afcs.protection.enabled),
-        tile("Nose\nDown", AfcsKey::Wheel(-1), false),
-    ];
-    forms::grid(ui, inside, 3, 74.0, tiles);
-    let foot = pt(inside.centre().x, inside.bottom() - 30.0);
-    let words = if !ready {
-        "Autopilot servos not available"
-    } else if afcs.engaged {
-        "Autopilot engaged"
-    } else if flying {
-        "Flight director only: pilot flies the bars"
-    } else {
-        "Flight director off"
+    if view.suite.aircraft.autopilot.yaw_damper {
+        system.push(tile("YD", AfcsKey::YawDamper, afcs.yaw_damper));
+    }
+    system.push(tile("ESP", AfcsKey::Protection, afcs.protection.enabled));
+    let level = lateral(&[Lateral::Level]);
+    system.push(tile("LVL", AfcsKey::Level, level));
+    let (up, down) = match afcs.vertical {
+        Vertical::Altitude => ("Higher\nAlt", "Lower\nAlt"),
+        Vertical::Airspeed => ("Slower", "Faster"),
+        _ => ("Nose\nUp", "Nose\nDown"),
     };
-    ui.canvas.text(foot, plain(12.0, Theme::LABEL), words);
-    if let Some(limit) = afcs.limit {
-        let words = match limit {
-            sim3x_avionics::suite::afcs::SpeedLimit::Minimum => "MIN SPEED",
-            sim3x_avionics::suite::afcs::SpeedLimit::Maximum => "MAX SPEED",
-        };
-        ui.canvas
-            .text(pt(foot.x, foot.y + 20.0), bold(12.0, Theme::YELLOW), words);
+    let wheel = |label: &str, clicks| {
+        let key = AfcsKey::Wheel(clicks);
+        let moves = afcs.director && view.suite.would_take(key);
+        Tile::new(label, Act::Send(Command::Afcs(key))).enabled(moves)
+    };
+    let rows = [
+        system,
+        vec![
+            tile("HDG", AfcsKey::Heading, lateral(&[Lateral::Heading])),
+            tile("TRK", AfcsKey::Track, lateral(&[Lateral::Track])),
+            tile("NAV", AfcsKey::Nav, course && !path),
+            tile("APPR", AfcsKey::Approach, path),
+        ],
+        vec![
+            tile("IAS", AfcsKey::Airspeed, vertical(&[Vertical::Airspeed])),
+            tile("ALT", AfcsKey::Altitude, vertical(&[Vertical::Altitude])),
+            tile(
+                "VS",
+                AfcsKey::VerticalSpeed,
+                vertical(&[Vertical::VerticalSpeed]),
+            ),
+            tile("VNAV", AfcsKey::VerticalNav, vertical(&[Vertical::Profile])),
+        ],
+        vec![wheel(up, 1), wheel(down, -1)],
+    ];
+    lay_out(ui, inside, rows);
+}
+
+fn lay_out(ui: &mut Ui<'_, '_, Act>, inside: Rect, rows: [Vec<Tile>; 4]) {
+    let mut y = inside.y + GAP;
+    for (index, row) in rows.into_iter().enumerate() {
+        // The last row stands under the first two buttons of the one above it.
+        let columns = if index == 3 { 4 } else { row.len() } as f32;
+        let wide = (inside.w - GAP * (columns + 1.0)) / columns;
+        for (column, tile) in row.into_iter().enumerate() {
+            let x = inside.x + GAP + column as f32 * (wide + GAP);
+            tile.draw(ui, Rect::new(x, y, wide, TALL));
+        }
+        y += if index < 2 { ROW } else { TALL + 2.0 * GAP };
+        if index < 2 {
+            let rule = y - (ROW - TALL) / 2.0;
+            let (from, to) = (pt(inside.x + 12.0, rule), pt(inside.right() - 12.0, rule));
+            ui.canvas.line(from, to, 1.5, Theme::RULE);
+        }
     }
 }

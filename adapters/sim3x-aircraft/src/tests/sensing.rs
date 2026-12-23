@@ -70,7 +70,7 @@ fn a_failed_static_port_takes_the_air_data_and_the_autopilot_away() {
         antenna: flown.position(),
         traffic: None,
         ground_weather: None,
-        servos: flown.servos.report(&flown.board, false),
+        servos: flown.servos.report(&flown.board, flown.yoke),
     };
     let asked = flown.deck.step(readings, &flown.world, STEP_S);
     assert!(flown.deck.suite.sensed.air.is_none());

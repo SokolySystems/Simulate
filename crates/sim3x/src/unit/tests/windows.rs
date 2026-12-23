@@ -1,5 +1,7 @@
 //! The windows over the pages.
 
+use sim_glass::Knob;
+
 use super::crew::Crew;
 use crate::unit::Key;
 use crate::unit::act::{Act, Entry, Page, PointFor, Popup, Setup, Tool};
@@ -172,4 +174,62 @@ fn a_checklist_is_ticked() {
     crew.tap(&Act::Open(Popup::Checklist(0)));
     crew.tap(&Act::Send(Command::Check(CheckCommand::Item(0, 0, true))));
     assert!(crew.flier.suite.checked[0][0]);
+}
+
+#[test]
+fn a_disconnected_autopilot_is_acknowledged_on_the_glass_and_by_back() {
+    let mut crew = Crew::aboard();
+    let acknowledge = Act::Send(Command::Afcs(AfcsKey::Acknowledge));
+    assert!(!crew.offers(|act| *act == acknowledge));
+    for by_key in [false, true] {
+        crew.flier.send(Command::Afcs(AfcsKey::Autopilot));
+        crew.pass(1.0);
+        crew.flier.servos.available = false;
+        crew.pass(8.0);
+        assert!(crew.flier.suite.afcs.disconnect.is_some());
+        if by_key {
+            crew.key(Key::Back);
+        } else {
+            crew.tap(&acknowledge);
+        }
+        assert_eq!(crew.flier.suite.afcs.disconnect, None);
+        assert!(crew.unit.state.split, "the key does nothing else");
+        crew.flier.servos.available = true;
+        crew.pass(1.0);
+    }
+}
+
+#[test]
+fn the_inner_knob_banks_while_the_window_is_open_in_roll() {
+    let mut crew = Crew::aboard();
+    crew.flier.send(Command::Afcs(AfcsKey::Autopilot));
+    crew.pass(1.0);
+    let heading = crew.flier.suite.selections.heading_deg;
+    crew.open(Popup::ModeController);
+    crew.turn(Knob::Left, true, 3);
+    assert!(crew.flier.suite.afcs.reference.roll_deg > 2.0);
+    assert_eq!(crew.flier.suite.selections.heading_deg, heading);
+    crew.key(Key::Back);
+    crew.turn(Knob::Left, true, 3);
+    assert_ne!(crew.flier.suite.selections.heading_deg, heading);
+}
+
+#[test]
+fn buttons_of_the_autopilot_that_would_do_nothing_are_dim() {
+    let mut crew = Crew::aboard();
+    crew.open(Popup::ModeController);
+    let key = |key| Act::Send(Command::Afcs(key));
+    let offers = |crew: &Crew, wanted: AfcsKey| crew.offers(|act| *act == key(wanted));
+    assert!(offers(&crew, AfcsKey::Autopilot));
+    assert!(!offers(&crew, AfcsKey::Wheel(1)), "nothing to adjust");
+    assert!(
+        !offers(&crew, AfcsKey::VerticalNav),
+        "no descent is planned"
+    );
+    crew.tap(&key(AfcsKey::Director));
+    assert!(offers(&crew, AfcsKey::Wheel(1)));
+    crew.tap(&key(AfcsKey::Altitude));
+    assert_eq!([crew.lettered("Higher"), crew.lettered("Lower")], [1, 1]);
+    crew.tap(&key(AfcsKey::Airspeed));
+    assert_eq!([crew.lettered("Slower"), crew.lettered("Faster")], [1, 1]);
 }

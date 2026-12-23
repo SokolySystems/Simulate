@@ -8,6 +8,7 @@ use crate::suite::nav::{NavSource, SourceKind, VerticalKind};
 use crate::suite::vnav::FULL_SCALE_FT;
 
 use super::laws::{AirState, State};
+use super::modes::Rejoin;
 use super::{Afcs, Lateral, Situation, Vertical};
 
 /// Half of full scale: one dot.
@@ -15,7 +16,9 @@ const ONE_DOT: f64 = 0.5;
 /// A glide slope or glidepath within this fraction of full scale is captured.
 const PATH_CAPTURE: f64 = 0.12;
 /// An altitude this close is held rather than captured, feet.
-const HOLD_WITHIN_FT: f64 = 50.0;
+pub(super) const HOLD_WITHIN_FT: f64 = 50.0;
+/// Slower than this the aircraft flies level as far as a capture goes, feet per minute.
+const LEVEL_FPM: f64 = 200.0;
 /// Seconds before reaching an altitude its capture starts.
 const CAPTURE_LEAD_S: f64 = 10.0;
 /// A localizer is not captured further off its course than this, degrees.
@@ -67,6 +70,9 @@ impl Afcs {
             return;
         };
         let cdi = &situation.nav.cdi;
+        if cdi.kind != SourceKind::Gps && situation.sensed.gps.is_none() {
+            return;
+        }
         let mode = match (armed, cdi.kind) {
             (Lateral::Gps, SourceKind::Gps) | (Lateral::Vor, SourceKind::Vor) => armed,
             (Lateral::Localizer | Lateral::BackCourse, SourceKind::Localizer) => {
@@ -88,6 +94,7 @@ impl Afcs {
             .is_some_and(|across| across.abs() < turn_width_nm(state, cdi.course_deg));
         if right.abs() < ONE_DOT || turn_room {
             self.capture_as_lateral(mode);
+            self.drop_stray_path();
         }
     }
 
@@ -107,17 +114,36 @@ impl Afcs {
                     && situation.sensed.gps.is_some()
                     && near_path(situation, VerticalKind::Glideslope)
             }
-            Vertical::Profile => situation.vnav.path.is_some_and(|path| {
+            Vertical::Profile => {
+                let above_ft = situation.vnav.path.and_then(|path| path.above_ft);
                 let room_ft = air.altitude_ft - situation.selected_ft;
-                let near = |above: f64| (-HOLD_WITHIN_FT..=FULL_SCALE_FT).contains(&above);
-                path.above_ft.is_some_and(near) && room_ft > DESCENT_ROOM_FT
-            }),
+                self.meets_descent(above_ft) && room_ft >= DESCENT_ROOM_FT
+            }
             _ => false,
         };
         if reached {
             self.path_armed = None;
             self.altitude_armed = None;
+            self.rejoin = Rejoin::InScale;
             self.capture_as_vertical(armed);
+        }
+    }
+
+    /// The aircraft, this far above the path of the armed descent, may begin to follow it.
+    fn meets_descent(&mut self, above_ft: Option<f64>) -> bool {
+        let Some(above) = above_ft else {
+            return false;
+        };
+        let on_path = above.abs() < HOLD_WITHIN_FT;
+        match self.rejoin {
+            Rejoin::InScale => on_path || (0.0..=FULL_SCALE_FT).contains(&above),
+            Rejoin::Crossing => on_path,
+            Rejoin::Interrupted => {
+                if !on_path {
+                    self.rejoin = Rejoin::Crossing;
+                }
+                false
+            }
         }
     }
 
@@ -142,9 +168,16 @@ impl Afcs {
         };
         self.altitude_armed = Some(mode);
         let away = target - air.altitude_ft;
+        if away.abs() > HOLD_WITHIN_FT {
+            self.began_at_ft = None;
+        }
         let closing_ft = (air.vs_fpm / 60.0 * CAPTURE_LEAD_S).abs();
         let approaching = away * air.vs_fpm > 0.0 && away.abs() <= closing_ft;
-        if approaching || (away.abs() < 20.0 && air.vs_fpm.abs() < 200.0) {
+        let level = air.vs_fpm.abs() < LEVEL_FPM;
+        let there = approaching || (level && away.abs() < 20.0);
+        // A mode the pilot begins at the altitude is to leave it, so it is not held to it.
+        let leaving = level && self.began_at_ft == Some(target);
+        if there && !leaving {
             self.reference.altitude_ft = target;
             self.altitude_armed = Some(Vertical::Altitude);
             self.capture_as_vertical(mode);
@@ -157,6 +190,7 @@ impl Afcs {
         // Another altitude selected meanwhile is a new one to look for.
         if self.vertical == Vertical::SelectedCapture && selected_ft != target {
             self.select_vertical(Vertical::Pitch, state);
+            self.began_at_ft = None;
             return;
         }
         if (target - air.altitude_ft).abs() <= HOLD_WITHIN_FT {

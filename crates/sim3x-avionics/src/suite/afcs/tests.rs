@@ -10,6 +10,9 @@ use crate::suite::vnav::VnavProfile;
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 
+mod states;
+mod table;
+
 fn press(flier: &mut Flier, key: AfcsKey) {
     flier.send(Command::Afcs(key));
 }
@@ -349,11 +352,32 @@ fn protection_pushes_back_and_then_levels() {
     flier.hands = Some([55.0, 3.0]);
     assert!(flier.fly_until(10.0, |f| f.suite.afcs.protection.push().active()));
     let push = flier.suite.afcs.protection.push();
-    assert!((push.roll_deg.unwrap() - 30.0).abs() < 0.1);
+    assert!((push.roll.unwrap().toward_deg - 30.0).abs() < 0.1);
     assert!(!flier.suite.afcs.engaged);
     assert!(flier.fly_until(12.0, |f| f.suite.afcs.engaged));
     assert_eq!(modes(&flier), (Lateral::Level, Vertical::Level));
     assert!(heard(&flier, Sound::EngagingAutopilot));
+}
+
+#[test]
+fn protection_pushes_harder_the_higher_the_nose_and_lets_go_inside_the_limit() {
+    let mut flier = Flier::at(270.0, 20.0, 90.0);
+    let mut strength_at = |pitch_deg: f64| {
+        flier.hands = Some([0.0, pitch_deg]);
+        flier.pitch_deg = pitch_deg;
+        flier.tas_kt = 100.0;
+        flier.fly(0.1);
+        let push = flier.suite.afcs.protection.push().pitch;
+        assert!(push.is_none_or(|push| push.toward_deg < pitch_deg));
+        push.map(|push| push.strength)
+    };
+    assert_eq!(strength_at(18.0), None, "nothing below the limit");
+    let (first, most) = (strength_at(21.0).unwrap(), strength_at(25.5).unwrap());
+    assert!(first < most, "{first} then {most}");
+    assert!((most - 1.0).abs() < 1e-9);
+    let going = strength_at(17.0).unwrap();
+    assert!(going < first, "{going} on the way back");
+    assert_eq!(strength_at(14.5), None);
 }
 
 #[test]

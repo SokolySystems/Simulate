@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use sim_glass_link::{DEFAULT_PORT, Heard, Host, LinkError};
 use sim_glass_maps::Charts;
 use sim3x_avionics::navdata::NavDb;
+use sim3x_avionics::sensed::Yoke;
 use sim3x_navdata::Parts;
 use sim3x_panel::{CrewAction, PROTOCOL, Published, Survey};
 use tracing::{info, warn};
@@ -26,7 +27,7 @@ pub(in crate::app) struct GlassLink {
     silent: bool,
     survey: Survey,
     shown: Option<Instant>,
-    /// Devices whose crew holds the autopilot disconnect button.
+    /// Devices whose crew holds a button on the yoke.
     holding: Vec<u32>,
 }
 
@@ -53,15 +54,16 @@ impl GlassLink {
             let action = match heard {
                 Heard::Joined(_) => continue,
                 Heard::Action(station, action) => {
-                    if let CrewAction::HoldDisconnect(held) = action {
+                    if let CrewAction::Hold(yoke) = action {
                         self.holding.retain(|other| *other != station);
+                        let held = yoke != Yoke::default();
                         self.holding.extend(held.then_some(station));
                     }
                     action
                 }
                 Heard::Left(station) if self.holding.contains(&station) => {
                     self.holding.retain(|other| *other != station);
-                    CrewAction::HoldDisconnect(false)
+                    CrewAction::Hold(Yoke::default())
                 }
                 Heard::Left(_) => continue,
             };

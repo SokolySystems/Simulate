@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::unit::Key;
+use sim3x_avionics::suite::afcs::Lateral;
 
 const NOW: Duration = Duration::from_secs(10);
 
@@ -108,11 +109,27 @@ fn the_controller_gives_its_buttons_and_the_disconnect_button_both_ways() {
             Some(Worked::Autopilot(key))
         );
     }
+    for (selector, _, centre) in layout::SELECTORS {
+        let on = |turn: f32| sim_glass::polar(centre, 28.0, turn * std::f32::consts::TAU);
+        assert_eq!(face.finger(1, TouchPhase::Down, on(0.0), NOW), None);
+        let turned = face.finger(1, TouchPhase::Move, on(0.126), NOW);
+        assert_eq!(turned, Some(Worked::Select(selector.turned(3))));
+        assert_eq!(face.finger(1, TouchPhase::Up, on(0.126), NOW), None);
+        face.finger(1, TouchPhase::Down, centre, NOW);
+        let pressed = face.finger(1, TouchPhase::Up, centre, NOW);
+        assert_eq!(pressed, Some(Worked::Select(selector.pressed())));
+    }
     let red = layout::DISCONNECT.centre();
     let down = face.finger(1, TouchPhase::Down, red, NOW);
     assert_eq!(down, Some(Worked::Disconnect(true)));
     let up = face.finger(1, TouchPhase::Cancel, red, NOW);
     assert_eq!(up, Some(Worked::Disconnect(false)));
+    for (toward, _, half) in layout::TRIM {
+        let down = face.finger(1, TouchPhase::Down, half.centre(), NOW);
+        assert_eq!(down, Some(Worked::Trim(toward)));
+        let up = face.finger(1, TouchPhase::Up, red, NOW);
+        assert_eq!(up, Some(Worked::Trim(0)));
+    }
 }
 
 #[test]
@@ -128,10 +145,38 @@ fn it_is_drawn_again_only_when_it_looks_different() {
 }
 
 #[test]
+fn the_course_light_is_on_for_every_course() {
+    let face = face();
+    let nav = layout::MODE_KEYS
+        .iter()
+        .position(|(key, _, _)| *key == AfcsKey::Nav)
+        .unwrap();
+    let mut afcs = Afcs::default();
+    afcs.director = true;
+    let mut light = |lateral| {
+        afcs.lateral = lateral;
+        Look::of(&face, &afcs).lit(nav)
+    };
+    for course in [
+        Lateral::Gps,
+        Lateral::Vor,
+        Lateral::Localizer,
+        Lateral::BackCourse,
+    ] {
+        assert!(light(course), "{course:?}");
+    }
+    assert!(!light(Lateral::Heading));
+}
+
+#[test]
 fn nothing_on_the_face_lies_on_anything_else() {
     let mut places: Vec<sim_glass::Rect> = vec![SCREEN, layout::WHEEL, layout::DISCONNECT];
     places.extend(layout::KEYS.map(|(_, _, x)| layout::key_rect(x)));
     places.extend(layout::MODE_KEYS.map(|(_, _, left)| layout::mode_key_rect(left)));
+    places.extend(layout::TRIM.map(|(_, _, half)| half));
+    let selector = layout::SELECTOR_RADIUS * 2.0;
+    let selectors = layout::SELECTORS.map(|(_, _, at)| at);
+    places.extend(selectors.map(|at| sim_glass::Rect::centred(at, selector, selector)));
     for knob in [Knob::Left, Knob::Right] {
         let across = layout::OUTER_RADIUS * 2.0;
         places.push(sim_glass::Rect::centred(knob_centre(knob), across, across));

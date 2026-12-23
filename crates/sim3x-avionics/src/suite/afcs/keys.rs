@@ -3,7 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::laws::State;
-use super::{Afcs, Lateral, Situation, Vertical};
+use super::modes::Rejoin;
+use super::{Afcs, Disconnect, FLASH_S, Lateral, Situation, Vertical};
 use crate::refusal::Refusal;
 
 /// Farthest the wheel moves altitude hold from where it began, feet.
@@ -48,6 +49,8 @@ pub enum AfcsKey {
     Disconnect,
     /// Turns envelope protection on or off.
     Protection,
+    /// A touch on the alert of a disconnection, which silences it and does nothing else.
+    Acknowledge,
 }
 
 impl AfcsKey {
@@ -86,6 +89,10 @@ impl Afcs {
                 }
                 return Ok(());
             }
+            AfcsKey::Acknowledge => {
+                self.acknowledge();
+                return Ok(());
+            }
             _ => {}
         }
         let state = situation.state().ok_or(Refusal::AttitudeOrAirDataInvalid)?;
@@ -99,6 +106,9 @@ impl Afcs {
             AfcsKey::YawDamper => {
                 if !situation.limits.yaw_damper {
                     return Err(Refusal::NoYawDamper);
+                }
+                if self.yaw_damper {
+                    self.yaw_disconnect = Some(Disconnect::Manual(0.0));
                 }
                 self.yaw_damper = !self.yaw_damper;
             }
@@ -136,7 +146,7 @@ impl Afcs {
                 self.reference.roll_deg = turned.clamp(-20.0, 20.0);
             }
             AfcsKey::Bank(_) => return Err(Refusal::NoReference),
-            AfcsKey::Protection | AfcsKey::Disconnect => {}
+            AfcsKey::Protection | AfcsKey::Disconnect | AfcsKey::Acknowledge => {}
         }
         Ok(())
     }
@@ -152,7 +162,7 @@ impl Afcs {
         self.turn_on(state);
         self.engaged = true;
         self.yaw_damper = situation.limits.yaw_damper;
-        self.disconnect = None;
+        self.acknowledge();
         Ok(())
     }
 
@@ -166,7 +176,7 @@ impl Afcs {
         }
     }
 
-    fn clear_modes(&mut self) {
+    pub(super) fn clear_modes(&mut self) {
         self.lateral_armed = None;
         self.path_armed = None;
         self.altitude_armed = None;
@@ -178,8 +188,7 @@ impl Afcs {
             return Err(Refusal::KeyInhibited);
         }
         if self.director {
-            self.director = false;
-            self.clear_modes();
+            self.turn_off();
         } else {
             self.turn_on(state);
         }
@@ -203,6 +212,7 @@ impl Afcs {
         // A descent another mode interrupts waits to be captured again.
         if self.vertical == Vertical::Profile {
             self.path_armed = Some(Vertical::Profile);
+            self.rejoin = Rejoin::Interrupted;
         }
         let chosen = if self.vertical == mode {
             Vertical::Pitch
@@ -220,6 +230,7 @@ impl Afcs {
     }
 
     fn navigate(&mut self, situation: &Situation<'_>, state: &State) -> Result<(), Refusal> {
+        self.flashing.lost_lateral = None;
         // The first press gives up the path of the approach and keeps its course.
         if self.on_approach_path() {
             self.path_armed = self.path_armed.filter(|mode| !mode.is_approach_path());
@@ -254,18 +265,24 @@ impl Afcs {
             return Ok(());
         }
         let Some((lateral, vertical)) = Self::approach_path(situation) else {
+            // Without a path the approach is flown by its course, which may be flown already.
+            if self.lateral.navigates() || self.lateral_armed.is_some() {
+                return Err(Refusal::KeyInhibited);
+            }
             return self.navigate(situation, state);
         };
+        self.flashing.lost_lateral = None;
         if situation.nav.cdi.right.is_none() {
             return Err(Refusal::NoGuidance);
         }
         self.turn_on(state);
+        // Armed first: the path tells which way its localizer is meant.
+        self.path_armed = Some(vertical);
         if self.lateral != lateral {
             self.lateral_armed = Some(lateral);
             self.capture_lateral(situation, state);
             self.flashing.lateral_s = 0.0;
         }
-        self.path_armed = Some(vertical);
         Ok(())
     }
 
@@ -288,6 +305,8 @@ impl Afcs {
         situation.vnav.path.ok_or(Refusal::NoVerticalProfile)?;
         self.turn_on(state);
         self.path_armed = Some(Vertical::Profile);
+        self.rejoin = Rejoin::InScale;
+        self.flashing.lost_vertical = None;
         Ok(())
     }
 
@@ -305,6 +324,7 @@ impl Afcs {
 
     fn wheel(&mut self, clicks: i32, situation: &Situation<'_>) -> Result<(), Refusal> {
         let clicks = f64::from(clicks);
+        self.flashing.reference_s = FLASH_S;
         let limits = situation.limits;
         let reference = &mut self.reference;
         match self.vertical {

@@ -14,6 +14,7 @@ use sim3x_avionics::aircraft::c172s;
 use sim3x_avionics::command::{Command, Select};
 use sim3x_avionics::demo::{FIELD, World};
 use sim3x_avionics::earth::{FEET_PER_METRE, LatLon, wrap_180};
+use sim3x_avionics::sensed::Yoke;
 use sim3x_avionics::suite::afcs::{AfcsKey, ServoCommands};
 
 use crate::{AttitudeServos, Installation, Readings};
@@ -35,6 +36,7 @@ struct Flown {
     board: C172Board,
     deck: Installation,
     servos: AttitudeServos,
+    yoke: Yoke,
     world: World,
     /// What the pilot holds on the controls.
     hands: ControlInputs,
@@ -71,6 +73,7 @@ impl Flown {
             board,
             deck: Installation::new(Suite::new(c172s("N12345")), 0.0),
             servos: AttitudeServos::default(),
+            yoke: Yoke::default(),
             world: World::default(),
             hands,
             asked: ServoCommands::default(),
@@ -92,7 +95,8 @@ impl Flown {
     /// One step of the avionics and the cycles of the flight controller before it.
     fn step(&mut self) {
         self.board.airframe_mut().set_pilot_controls(self.hands);
-        self.servos.drive(&mut self.board, &self.asked, STEP_S);
+        self.servos
+            .drive(&mut self.board, &self.asked, self.yoke, STEP_S);
         for _ in 0..CYCLES {
             self.board.step().unwrap();
             self.air = self.board.last_samples().air_data.or(self.air);
@@ -115,7 +119,7 @@ impl Flown {
             antenna: self.position(),
             traffic: Some(Vec::new()),
             ground_weather: None,
-            servos: self.servos.report(&self.board, false),
+            servos: self.servos.report(&self.board, self.yoke),
         };
         self.asked = self.deck.step(readings, &self.world, STEP_S);
     }

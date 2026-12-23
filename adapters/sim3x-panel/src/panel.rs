@@ -12,6 +12,7 @@ use sim3x::unit::SCREEN_PX;
 use sim3x_avionics::Suite;
 use sim3x_avionics::command::Command;
 use sim3x_avionics::navdata::NavDb;
+use sim3x_avionics::sensed::Yoke;
 use sim3x_avionics::suite::afcs::AfcsKey;
 use tracing::{debug, warn};
 use web_time::Instant;
@@ -37,6 +38,7 @@ pub struct Panel {
     /// Why the last drawing failed, if it did.
     failure: Option<String>,
     placement: Placement,
+    yoke: Yoke,
     clock: Instant,
 }
 
@@ -58,6 +60,7 @@ impl Panel {
             wheel_owed: 0.0,
             failure: None,
             placement: Placement::default(),
+            yoke: Yoke::default(),
             clock: Instant::now(),
         })
     }
@@ -217,12 +220,16 @@ impl Panel {
         let commands = match worked {
             None => return Vec::new(),
             Some(Worked::Autopilot(key)) => vec![Command::Afcs(key)],
+            Some(Worked::Select(select)) => vec![Command::Select(select)],
             Some(Worked::Disconnect(held)) => {
                 let off = held.then_some(CrewAction::Command(Command::Afcs(AfcsKey::Disconnect)));
-                return off
-                    .into_iter()
-                    .chain([CrewAction::HoldDisconnect(held)])
-                    .collect();
+                self.yoke.disconnect = held;
+                let hold = CrewAction::Hold(self.yoke);
+                return off.into_iter().chain([hold]).collect();
+            }
+            Some(Worked::Trim(trim)) => {
+                self.yoke.trim = trim;
+                return vec![CrewAction::Hold(self.yoke)];
             }
             Some(Worked::Display(input)) => {
                 let now = self.now();

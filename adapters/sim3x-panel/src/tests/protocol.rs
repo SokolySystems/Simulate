@@ -49,9 +49,12 @@ fn types_on_the_link() -> Registry {
         TimeFormat, TimerCommand, ToFrom, Transition, TransponderMode, TunerId, Vertical,
         VerticalKind, VnavCommand, WindView, CrewAction, Received
     }
-    // The altitude alerter keeps this one to itself, and is in every state.
-    while tracer.check_incomplete_enum("Stage").is_some() {
-        tracer.trace_type_once::<Received>(&samples).unwrap();
+    // The altitude alerter and the autopilot keep these to themselves, and are in every
+    // state.
+    for name in ["Stage", "Rejoin"] {
+        while tracer.check_incomplete_enum(name).is_some() {
+            tracer.trace_type_once::<Received>(&samples).unwrap();
+        }
     }
     let types = tracer.registry().unwrap();
     // A variant that was seen by its name alone still has a number from the far end.

@@ -11,6 +11,7 @@ use sim3x_avionics::suite::settings::Settings;
 
 use super::crew::Crew;
 
+mod autopilot;
 mod flying;
 mod pages;
 mod windows;
@@ -40,7 +41,13 @@ fn settings(crew: &Crew) -> Settings {
 #[ignore = "writes frames for pictures to look at"]
 fn write_frames() {
     let folder = PathBuf::from(std::env::var_os("SIM3X_FRAMES").unwrap());
-    let shots = [flying::SHOTS, pages::SHOTS, windows::SHOTS].concat();
+    let shots = [
+        flying::SHOTS,
+        autopilot::SHOTS,
+        pages::SHOTS,
+        windows::SHOTS,
+    ]
+    .concat();
     for (name, act) in shots {
         let mut crew = Crew::aboard();
         act(&mut crew);

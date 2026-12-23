@@ -10,12 +10,14 @@ mod laws;
 mod modes;
 mod protection;
 mod reversion;
+mod status;
 #[cfg(test)]
 mod tests;
 
 pub use keys::AfcsKey;
 pub use modes::{Lateral, Vertical};
-pub use protection::{EnvelopeProtection, EnvelopePush};
+pub use protection::{EnvelopeProtection, EnvelopePush, Push};
+pub use status::{AutopilotStatus, YawDamperStatus};
 
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +29,7 @@ use super::nav::Nav;
 use super::selections::Selections;
 use super::vnav::Vnav;
 use laws::{AirState, Laws, State};
+use modes::Rejoin;
 
 /// Seconds a mode change is flashed.
 const FLASH_S: f64 = 10.0;
@@ -77,6 +80,8 @@ pub struct Flashing {
     pub lateral_s: f64,
     /// Seconds the active vertical mode still flashes.
     pub vertical_s: f64,
+    /// Seconds the reference is still shown after it, or its mode, was changed.
+    pub reference_s: f64,
     /// A lateral mode lost its data, and how long that still flashes.
     pub lost_lateral: Option<(Lateral, f64)>,
     /// A vertical mode lost its data, and how long that still flashes.
@@ -119,6 +124,12 @@ pub struct Afcs {
     pub commands: Option<Commands>,
     /// The last disconnection, while it is alerted.
     pub disconnect: Option<Disconnect>,
+    /// The last disconnection of the yaw damper, while it is alerted.
+    pub yaw_disconnect: Option<Disconnect>,
+    /// There is an attitude to work with.
+    pub attitude_valid: bool,
+    /// The servos are able to engage.
+    pub servos_ready: bool,
     /// Annunciations that flash.
     pub flashing: Flashing,
     /// The speed limit being held instead of the vertical mode.
@@ -126,6 +137,13 @@ pub struct Afcs {
     /// Envelope protection.
     pub protection: EnvelopeProtection,
     laws: Laws,
+    /// Where the armed descent is captured.
+    rejoin: Rejoin,
+    /// The change of the source to the localizer has been answered: the crew may have given
+    /// the localizer up since.
+    source_switched: bool,
+    /// The selected altitude, while the aircraft is still at it since the mode began.
+    began_at_ft: Option<f64>,
 }
 
 /// Everything the director reads.
@@ -154,6 +172,7 @@ impl Situation<'_> {
             heading_deg: attitude.heading_deg,
             track_deg: self.track_deg,
             ground_speed_kt: self.sensed.gps.map(|fix| fix.ground_speed_kt),
+            selected_ft: self.selected_ft,
             air: self.air(),
         })
     }
@@ -180,6 +199,12 @@ impl Afcs {
         self.count_down(dt_s);
         let servos = situation.sensed.servos;
         self.testing = servos.available && situation.sensed.uptime_s < PREFLIGHT_TEST_S;
+        self.servos_ready = servos.available;
+        self.attitude_valid = situation.sensed.attitude.is_some();
+        if self.yaw_damper && !servos.available {
+            self.yaw_damper = false;
+            self.yaw_disconnect = Some(Disconnect::Automatic);
+        }
         let Some(state) = situation.state() else {
             self.lose_attitude();
             return;
@@ -189,6 +214,8 @@ impl Afcs {
         }
         if servos.disconnect_held {
             self.disconnect_by_hand();
+        } else if servos.trim_switch {
+            self.disengage();
         }
         self.protect(situation, &state, dt_s);
         if !self.director {
@@ -216,6 +243,7 @@ impl Afcs {
         let flashing = &mut self.flashing;
         flashing.lateral_s = (flashing.lateral_s - dt_s).max(0.0);
         flashing.vertical_s = (flashing.vertical_s - dt_s).max(0.0);
+        flashing.reference_s = (flashing.reference_s - dt_s).max(0.0);
         let older = |left: f64| (left > dt_s).then_some(left - dt_s);
         flashing.lost_lateral = flashing
             .lost_lateral
@@ -223,9 +251,11 @@ impl Afcs {
         flashing.lost_vertical = flashing
             .lost_vertical
             .and_then(|(mode, left)| Some((mode, older(left)?)));
-        if let Some(Disconnect::Manual(since)) = self.disconnect {
-            let since = since + dt_s;
-            self.disconnect = (since < DISCONNECT_S).then_some(Disconnect::Manual(since));
+        for alert in [&mut self.disconnect, &mut self.yaw_disconnect] {
+            if let Some(Disconnect::Manual(since)) = *alert {
+                let since = since + dt_s;
+                *alert = (since < DISCONNECT_S).then_some(Disconnect::Manual(since));
+            }
         }
     }
 
@@ -234,14 +264,23 @@ impl Afcs {
         if self.engaged {
             self.drop_out();
         }
-        self.director = false;
-        self.yaw_damper = false;
+        self.turn_off();
+        if self.yaw_damper {
+            self.yaw_damper = false;
+            self.yaw_disconnect = Some(Disconnect::Automatic);
+        }
         self.commands = None;
         self.limit = None;
-        self.lateral_armed = None;
-        self.path_armed = None;
-        self.altitude_armed = None;
         self.protection.release();
+    }
+
+    /// Turns the director off. It keeps no mode, so the next key begins afresh.
+    pub(super) fn turn_off(&mut self) {
+        self.director = false;
+        self.lateral = Lateral::default();
+        self.vertical = Vertical::default();
+        self.flashing = Flashing::default();
+        self.clear_modes();
     }
 
     fn drop_out(&mut self) {
@@ -251,7 +290,10 @@ impl Afcs {
 
     /// The disconnect button on the yoke, which lets go of the yaw damper too.
     pub(super) fn disconnect_by_hand(&mut self) {
-        self.yaw_damper = false;
+        if self.yaw_damper {
+            self.yaw_damper = false;
+            self.yaw_disconnect = Some(Disconnect::Manual(0.0));
+        }
         self.disengage();
     }
 
@@ -265,6 +307,7 @@ impl Afcs {
     /// Silences the alert of a disconnection.
     pub(super) fn acknowledge(&mut self) {
         self.disconnect = None;
+        self.yaw_disconnect = None;
     }
 
     /// What the servos are to do: follow the director, or push back at the envelope.

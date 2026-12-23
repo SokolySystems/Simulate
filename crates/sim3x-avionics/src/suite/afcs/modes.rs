@@ -3,6 +3,7 @@
 use libm::round;
 use serde::{Deserialize, Serialize};
 
+use super::capture::HOLD_WITHIN_FT;
 use super::laws::State;
 use super::{Afcs, FLASH_S};
 
@@ -146,6 +147,18 @@ impl Vertical {
     }
 }
 
+/// Where an armed descent is captured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub(super) enum Rejoin {
+    /// Wherever the deviation from it is in scale.
+    #[default]
+    InScale,
+    /// Not yet: another mode took the aircraft off the path, and it is still on it.
+    Interrupted,
+    /// Where the aircraft meets the path again.
+    Crossing,
+}
+
 impl Afcs {
     /// Makes `mode` active because the pilot asked for it.
     pub(super) fn select_lateral(&mut self, mode: Lateral, state: &State) {
@@ -163,7 +176,12 @@ impl Afcs {
         self.vertical = mode;
         self.flashing.vertical_s = 0.0;
         self.flashing.lost_vertical = None;
+        self.flashing.reference_s = FLASH_S;
         self.altitude_armed = mode.seeks_altitude().then_some(Vertical::SelectedCapture);
+        self.began_at_ft = state
+            .air
+            .filter(|air| (air.altitude_ft - state.selected_ft).abs() <= HOLD_WITHIN_FT)
+            .map(|_| state.selected_ft);
         let reference = &mut self.reference;
         if mode == Vertical::Pitch {
             reference.pitch_deg = round(state.pitch_deg * 2.0) / 2.0;
@@ -192,6 +210,7 @@ impl Afcs {
     pub(super) fn capture_as_vertical(&mut self, mode: Vertical) {
         self.vertical = mode;
         self.flashing.vertical_s = FLASH_S;
+        self.flashing.reference_s = FLASH_S;
         self.flashing.lost_vertical = None;
     }
 }

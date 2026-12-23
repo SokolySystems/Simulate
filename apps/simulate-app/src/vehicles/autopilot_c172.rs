@@ -21,7 +21,7 @@ use sim_geo::{Geodetic, UtcTime, ecef_to_geodetic};
 use sim_pack::LoadedSyspack;
 use sim_spacetime::TimeScaleCatalog;
 use sim3x_aircraft::AttitudeServos;
-use sim3x_avionics::sensed::Servos;
+use sim3x_avionics::sensed::{Servos, Yoke};
 use sim3x_avionics::suite::afcs::ServoCommands;
 use tracing::error;
 
@@ -185,15 +185,15 @@ impl AutopilotC172 {
             .set_system_controls(controls);
     }
 
-    /// Does what a step of the avionics asks of the autopilot's servos.
-    pub(crate) fn drive_servos(&mut self, asked: &ServoCommands) {
+    /// Does what a step of the avionics and the `yoke` ask of the autopilot's servos.
+    pub(crate) fn drive_servos(&mut self, asked: &ServoCommands, yoke: Yoke) {
         let dt_s = crate::flight::GLASS_PERIOD.as_seconds();
-        self.servos.drive(self.chain.board_mut(), asked, dt_s);
+        self.servos.drive(self.chain.board_mut(), asked, yoke, dt_s);
     }
 
-    /// What the servos tell the avionics, the disconnect button held or not.
-    pub(crate) fn servo_report(&self, disconnect_held: bool) -> Servos {
-        self.servos.report(self.chain.board(), disconnect_held)
+    /// What the servos tell the avionics, the buttons of the `yoke` held as they are.
+    pub(crate) fn servo_report(&self, yoke: Yoke) -> Servos {
+        self.servos.report(self.chain.board(), yoke)
     }
 
     /// Updates instantaneous turbulence and icing effects applied by the C172 chain.

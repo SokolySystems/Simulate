@@ -264,7 +264,7 @@ fn roll_scale(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, horizon: &Horizon) {
 fn protection_marks(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>, at: &impl Fn(f32, f32) -> Point) {
     let afcs = &scene.suite.afcs;
     let [on, off] = scene.suite.aircraft.autopilot.protected_bank_deg;
-    let pushing = afcs.protection.push().roll_deg;
+    let pushing = afcs.protection.push().roll.map(|push| push.toward_deg);
     for side in [-1.0_f64, 1.0] {
         let pushed = pushing.is_some_and(|deg| deg * side > 0.0);
         let bank = (if pushed { off } else { on } * side) as f32;

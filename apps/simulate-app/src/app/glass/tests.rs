@@ -83,6 +83,7 @@ mod on_another_device {
     use sim_glass_link::Station;
     use sim_scenario::SimTimeScale;
     use sim3x_avionics::command::{Command, Select};
+    use sim3x_avionics::sensed::Yoke;
     use sim3x_panel::{CrewAction, PROTOCOL, Received};
 
     use super::super::link::GlassLink;
@@ -145,11 +146,12 @@ mod on_another_device {
     #[test]
     fn a_disconnect_button_held_there_is_let_go_of_when_it_leaves() {
         let mut beside = Beside::new();
-        beside
-            .station
-            .send(&CrewAction::HoldDisconnect(true))
-            .unwrap();
-        while !beside.flight.glass_disconnect_held() {
+        let held = Yoke {
+            disconnect: true,
+            trim: 0,
+        };
+        beside.station.send(&CrewAction::Hold(held)).unwrap();
+        while beside.flight.glass_yoke() != held {
             beside.until(|_| true);
         }
         let Beside {
@@ -163,7 +165,7 @@ mod on_another_device {
             assert!(began.elapsed() < PATIENCE);
             std::thread::yield_now();
         }
-        while flight.glass_disconnect_held() {
+        while flight.glass_yoke() == held {
             assert!(began.elapsed() < PATIENCE);
             link.step(&mut flight);
         }

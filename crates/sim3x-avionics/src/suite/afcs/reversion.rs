@@ -8,6 +8,7 @@ use crate::suite::nav::{SourceKind, VerticalKind};
 use crate::suite::vnav::VnavPath;
 
 use super::laws::State;
+use super::modes::Rejoin;
 use super::{Afcs, FLASH_S, Lateral, Situation, SpeedLimit, Vertical};
 
 /// A descent is given up this far from its path while the speed is limited, feet.
@@ -32,15 +33,18 @@ impl Afcs {
     /// When the navigation source changes itself to the localizer of the approach, the
     /// satellite course is followed on until the localizer is captured.
     fn arm_switched_localizer(&mut self, situation: &Situation<'_>) {
-        let waits = self.lateral == Lateral::Gps && self.lateral_armed.is_none();
-        if waits && situation.nav.switched_itself {
+        let switched = situation.nav.switched_itself;
+        let now = switched && !core::mem::replace(&mut self.source_switched, switched);
+        if now && self.lateral == Lateral::Gps && self.lateral_armed.is_none() {
             self.lateral_armed = Some(Lateral::Localizer);
         }
     }
 
     fn lateral_holds(&self, situation: &Situation<'_>, state: &State) -> bool {
         let cdi = &situation.nav.cdi;
-        let received = |kind| cdi.kind == kind && cdi.right.is_some();
+        // What a receiver gives is flown only by an aircraft that knows where it is.
+        let located = situation.sensed.gps.is_some();
+        let received = |kind| located && cdi.kind == kind && cdi.right.is_some();
         match self.lateral {
             Lateral::Heading => state.heading_deg.is_some(),
             Lateral::Track => state.track_deg.is_some(),
@@ -70,7 +74,9 @@ impl Afcs {
         };
         match self.vertical {
             Vertical::Glidepath => signal(VerticalKind::Glidepath),
-            Vertical::Glideslope => signal(VerticalKind::Glideslope),
+            Vertical::Glideslope => {
+                situation.sensed.gps.is_some() && signal(VerticalKind::Glideslope)
+            }
             Vertical::Profile => {
                 let far = |path: VnavPath| {
                     path.above_ft
@@ -108,9 +114,10 @@ impl Afcs {
         self.vertical = Vertical::Pitch;
         self.reference.pitch_deg = state.pitch_deg;
         self.altitude_armed = state.air.map(|_| Vertical::SelectedCapture);
-        // The descent may be met again.
+        // The descent may be met again, but not where it was just given up.
         if lost == Vertical::Profile {
             self.path_armed = Some(Vertical::Profile);
+            self.rejoin = Rejoin::Crossing;
         }
     }
 

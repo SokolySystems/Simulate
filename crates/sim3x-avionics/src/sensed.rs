@@ -252,6 +252,15 @@ pub struct Weather {
     pub precipitation: Option<Precipitation>,
 }
 
+/// The buttons on the yoke that are wired to the servos, past the display.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Yoke {
+    /// The autopilot disconnect button is held: the servos are free.
+    pub disconnect: bool,
+    /// Where the electric trim switch is held: 1 nose up, -1 nose down, 0 let go.
+    pub trim: i8,
+}
+
 /// The autopilot servos' state.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Servos {
@@ -261,6 +270,10 @@ pub struct Servos {
     pub disconnect_held: bool,
     /// Steady effort of the pitch servo as a fraction of its limit, nose up positive.
     pub pitch_effort: f64,
+    /// The pilot is working the electric trim switch.
+    pub trim_switch: bool,
+    /// The pitch trim has failed.
+    pub trim_failed: bool,
 }
 
 /// What the independent standby instrument measures.
