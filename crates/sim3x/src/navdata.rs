@@ -26,6 +26,10 @@ pub enum PointKind {
     Runway,
     /// A city.
     City,
+    /// An en route control centre's radio site; its frequency is the centre's.
+    Centre,
+    /// A flight service station's radio site.
+    FlightService,
 }
 
 /// A point the database knows.
@@ -43,7 +47,7 @@ pub struct NavPoint {
     pub at: LatLon,
     /// Elevation above mean sea level, feet, where the database has one.
     pub elevation_ft: Option<f64>,
-    /// The frequency of a navaid, kilohertz.
+    /// The frequency of a navaid or a radio site, kilohertz.
     pub khz: Option<u32>,
     /// The longest runway of an airport, feet.
     pub longest_runway_ft: Option<f64>,
@@ -232,6 +236,15 @@ pub struct Airspace {
     pub outline: Vec<LatLon>,
 }
 
+/// A leg of an airway.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AirwayLeg {
+    /// The airway, `V16`.
+    pub route: String,
+    /// Its two ends.
+    pub ends: [LatLon; 2],
+}
+
 /// An obstacle on the ground.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Obstacle {
@@ -280,6 +293,10 @@ pub trait NavDb {
     /// The fixes of the procedure `key` at `ident` flown from `transition`; without one,
     /// from vectors to its final course.
     fn procedure(&self, ident: &str, key: &str, transition: Option<&str>) -> Vec<ProcedureFix>;
+    /// Every point of the airway `route` that passes `through`, in order along it.
+    fn airway_through(&self, route: &str, through: &str) -> Vec<NavPoint>;
+    /// The legs of low airways with an end within `radius_nm` of a place, up to `limit`.
+    fn airway_legs(&self, near: LatLon, radius_nm: f64, limit: usize) -> Vec<AirwayLeg>;
     /// The points of the airway `route` from `from` to `to`, both included.
     fn airway(&self, route: &str, from: &str, to: &str) -> Vec<NavPoint>;
     /// The airspaces within `radius_nm` of a place.
@@ -322,6 +339,12 @@ impl NavDb for EmptyNavDb {
         Vec::new()
     }
     fn procedure(&self, _: &str, _: &str, _: Option<&str>) -> Vec<ProcedureFix> {
+        Vec::new()
+    }
+    fn airway_through(&self, _route: &str, _through: &str) -> Vec<NavPoint> {
+        Vec::new()
+    }
+    fn airway_legs(&self, _near: LatLon, _radius_nm: f64, _limit: usize) -> Vec<AirwayLeg> {
         Vec::new()
     }
     fn airway(&self, _route: &str, _from: &str, _to: &str) -> Vec<NavPoint> {

@@ -24,7 +24,10 @@ mod ui;
 pub use canvas::{Align, Canvas, CanvasBuffers, Text};
 pub use error::GlassError;
 pub use faces::{FaceId, Faces};
-pub use frame::{ConformalView, MapContent, MapDetail, MapView, SceneSlot, TopDownView, UnitFrame};
+pub use frame::{
+    Chart, ChartView, ConformalView, MapContent, MapDetail, MapView, SceneSlot, TopDownView,
+    UnitFrame,
+};
 pub use geometry::{Point, Rect, polar, pt};
 pub use indicate_instrument_scene::{LayerId, Rgba8};
 pub use indicate_instrument_state::GroupId;

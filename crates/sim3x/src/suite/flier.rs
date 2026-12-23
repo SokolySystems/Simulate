@@ -5,8 +5,8 @@ use crate::aircraft::c172s;
 use crate::command::Command;
 use crate::earth::{FEET_PER_NM, LatLon, wrap_360};
 use crate::navdata::{
-    Airport, Airspace, ApproachGuidance, Edition, FixRole, NavDb, NavPoint, Obstacle, PointKind,
-    ProcedureFix, ProcedureHead, ProcedureKind, Runway, RunwayEnd,
+    Airport, Airspace, AirwayLeg, ApproachGuidance, Edition, FixRole, NavDb, NavPoint, Obstacle,
+    PointKind, ProcedureFix, ProcedureHead, ProcedureKind, Runway, RunwayEnd,
 };
 use crate::sensed::{
     AirData, Attitude, EngineSensors, GpsFix, NavGuidance, NavSignal, Sensed, Servos,
@@ -154,6 +154,12 @@ impl NavDb for World {
             fixes.insert(0, fix("ALPHA", 270.0, 30.0, FixRole::Initial));
         }
         fixes
+    }
+    fn airway_through(&self, route: &str, _through: &str) -> Vec<NavPoint> {
+        self.airway(route, "CHARL", "TSV")
+    }
+    fn airway_legs(&self, _near: LatLon, _radius_nm: f64, _limit: usize) -> Vec<AirwayLeg> {
+        Vec::new()
     }
     fn airway(&self, route: &str, from: &str, to: &str) -> Vec<NavPoint> {
         if route != "V1" || from != "CHARL" || to != "TSV" {

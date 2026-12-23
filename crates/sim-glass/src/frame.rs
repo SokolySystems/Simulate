@@ -53,6 +53,28 @@ pub struct TopDownView {
     pub detail: MapDetail,
 }
 
+/// A published aeronautical chart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Chart {
+    /// For flight by visual rules: sectional charts.
+    Visual,
+    /// For instrument flight along the low airways.
+    LowEnroute,
+    /// For instrument flight along the high airways.
+    HighEnroute,
+}
+
+/// A published chart seen from straight above.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ChartView {
+    /// Where the chart is looked at and how large it is drawn.
+    pub projection: MapProjection,
+    /// Which chart.
+    pub chart: Chart,
+    /// The chart is drawn light on dark, for the night.
+    pub night: bool,
+}
+
 /// Terrain seen through the windscreen.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ConformalView {
@@ -82,6 +104,8 @@ pub enum MapContent {
     TopDown(TopDownView),
     /// Through the windscreen.
     Conformal(ConformalView),
+    /// A published chart from straight above.
+    Chart(ChartView),
 }
 
 /// A map a host's map engine draws beneath a unit's scenes.
