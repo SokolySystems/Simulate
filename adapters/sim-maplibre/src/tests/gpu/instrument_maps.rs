@@ -7,9 +7,9 @@ use sim_core::{CameraMount, SimInstant};
 use super::{sample_scenery_and_runtime, try_host_gpu, verify_volumetric_patch_export};
 use crate::{
     AvionicsMapSet, ChartCameraSpec, ChartFrameOutcome, ConformalMapFrame, InstrumentMapMode,
-    InstrumentMapSpec, MapAdapterError, SceneryEndpoints, belief_aviation_chart_style,
-    belief_real_svs_style, conformal_stamp_from_vehicle, symmetric_frustum,
-    tests::sample_vehicle_at,
+    InstrumentMapSpec, InstrumentMapSurface, MapAdapterError, SceneryEndpoints,
+    belief_aviation_chart_style, belief_real_svs_style, conformal_stamp_from_vehicle,
+    symmetric_frustum, tests::sample_vehicle_at,
 };
 
 fn chart_spec(id: &str, size: [u32; 2]) -> InstrumentMapSpec {
@@ -20,6 +20,7 @@ fn chart_spec(id: &str, size: [u32; 2]) -> InstrumentMapSpec {
             .expect("chart style"),
         mode: InstrumentMapMode::Chart2d {
             min_interval: Duration::from_millis(66),
+            labels: false,
         },
         size,
     }
@@ -165,6 +166,81 @@ fn several_surfaces_with_their_own_styles_share_one_runtime() {
     let surface = maps.get("airport_surface").expect("surface");
     assert_eq!(surface.read_rgba().expect("rgba").len(), 80 * 60 * 4);
     verify_volumetric_patch_export(maps.get("pfd_svs").expect("svs"), tile_z0);
+}
+
+fn flat_style(projection: &str, land: &str) -> maplibre::style::Style {
+    serde_json::from_value(serde_json::json!({
+        "version": 8,
+        "projection": { "type": projection },
+        "sources": {},
+        "layers": [
+            { "id": "land", "type": "background", "paint": { "background-color": land } }
+        ]
+    }))
+    .expect("flat style")
+}
+
+/// The centre pixel of the chart `id` drawn once by `camera()`.
+fn chart_middle(chart: &mut InstrumentMapSurface, at_ms: u64) -> [u8; 3] {
+    chart
+        .render_chart_if_dirty(Duration::from_millis(at_ms), camera(), None)
+        .expect("chart frame");
+    let rgba = chart.read_rgba().expect("rgba");
+    let [w, h] = chart.size();
+    let at = (h as usize / 2 * w as usize + w as usize / 2) * 4;
+    [rgba[at], rgba[at + 1], rgba[at + 2]]
+}
+
+/// A new style takes effect on the next frame, both before the surface is first drawn and
+/// while it is live.
+#[test]
+fn a_chart_draws_the_style_it_was_last_given() {
+    let Some(gpu) = try_host_gpu() else {
+        return;
+    };
+    let (_, _, runtime) = sample_scenery_and_runtime(gpu);
+    let mut chart = InstrumentMapSurface::new(
+        &runtime,
+        InstrumentMapSpec {
+            style: flat_style("mercator", "#ff0000"),
+            ..chart_spec("restyled", [32, 32])
+        },
+    )
+    .expect("chart");
+    chart
+        .set_style(flat_style("mercator", "#00ff00"))
+        .expect("style before the first frame");
+    assert_eq!(chart_middle(&mut chart, 16), [0, 255, 0]);
+    chart
+        .set_style(flat_style("mercator", "#0000ff"))
+        .expect("style while live");
+    assert_eq!(chart_middle(&mut chart, 32), [0, 0, 255]);
+}
+
+/// Relief in a conformal style is draped over the terrain; without it the terrain is
+/// shaded by the procedural relief.
+#[test]
+fn a_conformal_style_with_layers_is_draped() {
+    let Some(gpu) = try_host_gpu() else {
+        return;
+    };
+    let (_, _, runtime) = sample_scenery_and_runtime(gpu);
+    let mut spec = svs_spec();
+    spec.style
+        .add_layer(
+            serde_json::json!({
+                "id": "relief", "type": "color-relief", "source": "dem",
+                "paint": { "color-relief-color":
+                    ["interpolate", ["linear"], ["elevation"], 0, "#204020", 500, "#806030"] }
+            }),
+            None,
+        )
+        .expect("relief layer");
+    let surface = InstrumentMapSurface::new(&runtime, spec).expect("draped surface");
+    assert!(matches!(
+        surface.terrain_drape_mode(),
+        TerrainDrapeMode::Draped { .. }
+    ));
 }
 
 /// The PFD's synthetic vision sky is bright aviation blue in level flight even when the

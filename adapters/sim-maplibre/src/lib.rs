@@ -58,6 +58,7 @@ pub use maplibre::{
     overlay::OverlayMesh,
     projection::body::Body as RenderBody,
     render::host_gpu::HostGpu,
+    style::Style as MapStyle,
 };
 pub use pose::*;
 pub use provider_policy::{
@@ -68,7 +69,7 @@ pub use provider_policy::{
 pub use real_styles::{
     AWS_TERRARIUM_DEM_URL_TEMPLATE, ESRI_WORLD_IMAGERY_URL_TEMPLATE,
     OPENFREEMAP_PLANET_TILEJSON_URL, SceneryEndpoints, belief_aviation_chart_style,
-    belief_real_svs_style, truth_real_world_style,
+    belief_real_svs_style, style_from_json, truth_real_world_style,
 };
 pub use runtime::*;
 pub use scenery_loader::{

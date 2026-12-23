@@ -27,26 +27,31 @@ use super::{
     validate_size,
 };
 use crate::{
-    ConformalFrameStamp, DynamicEntity3D, MapAdapterError, efb_map::effective_globe_zoom,
+    ConformalFrameStamp, DynamicEntity3D, MapAdapterError,
     entities::build_conformal_overlay_with_dem, geodesy::wrap_lon_deg,
 };
 
 mod backend;
-use backend::SurfaceBackend;
+mod restyle;
+use backend::{SurfaceBackend, camera_zoom};
 
 /// How an instrument map surface is drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum InstrumentMapMode {
     /// Conformal 3D terrain through an [`ConformalFrameStamp`]'s external eye (PFD SVS, HUD
-    /// underlays), shaded by `TerrainDrapeMode::ProceduralRelief` when the style has no drapes.
+    /// underlays). Style layers other than background and labels are draped over it; a style
+    /// with none is shaded by `TerrainDrapeMode::ProceduralRelief`.
     Conformal3d {
-        /// Initial TAWS ownship reference altitude (metres MSL) for procedural relief colouring.
+        /// Initial TAWS ownship reference altitude (metres MSL) for procedural relief
+        /// colouring; draped terrain has no TAWS colours.
         initial_reference_altitude_m: Option<f32>,
     },
     /// Top-down 2D chart from a [`ChartCameraSpec`], redrawn only when it changes.
     Chart2d {
         /// Minimum interval between GPU redraws.
         min_interval: Duration,
+        /// Whether the style may letter its features (`symbol` layers).
+        labels: bool,
     },
 }
 
@@ -266,7 +271,7 @@ impl InstrumentMapSurface {
                 at,
                 self.conformal_min_interval,
             ),
-            InstrumentMapMode::Chart2d { min_interval } => {
+            InstrumentMapMode::Chart2d { min_interval, .. } => {
                 interval_elapsed(self.last_chart_timestamp, at, min_interval)
             }
         }
@@ -323,7 +328,7 @@ impl InstrumentMapSurface {
         symbology: Option<OverlayMesh>,
     ) -> Result<ChartFrameOutcome, MapAdapterError> {
         self.require(false)?;
-        let InstrumentMapMode::Chart2d { min_interval } = self.mode else {
+        let InstrumentMapMode::Chart2d { min_interval, .. } = self.mode else {
             return Ok(ChartFrameOutcome::ReusedCachedTexture);
         };
         let key = ChartDirtyKey::from_spec(&spec);
@@ -345,7 +350,7 @@ impl InstrumentMapSurface {
         let center_lat = spec.center_lat_deg.clamp(-90.0, 90.0);
         let view = SlotView::Camera {
             center: LatLon::new(center_lat, wrap_lon_deg(spec.center_lon_deg)),
-            zoom: Zoom::new(effective_globe_zoom(spec.zoom, center_lat)),
+            zoom: Zoom::new(camera_zoom(map, spec.zoom, center_lat)),
             bearing_deg: spec.bearing_deg,
             pitch_deg: spec.pitch_deg,
         };

@@ -82,6 +82,7 @@ impl AvionicsPreset {
                 style: belief_aviation_chart_style(endpoints, aerodrome_geojson.clone())?,
                 mode: InstrumentMapMode::Chart2d {
                     min_interval: CHART_MIN_INTERVAL,
+                    labels: false,
                 },
                 size,
             })

@@ -14,6 +14,7 @@ use sim_scenery::CatalogScenery;
 use super::{InstrumentMapMode, SharedMapRuntime};
 use crate::{
     MapAdapterError,
+    efb_map::effective_globe_zoom,
     runtime::{instrument_plugins_for, tile_json::resolve_or_strip_tile_json, validate_size},
     supply_catalog_dem_synchronously, tile_id_to_world_coords,
 };
@@ -123,6 +124,32 @@ impl SurfaceBackend {
     }
 }
 
+/// The camera zoom that draws `map` at chart zoom `zoom`. A globe is drawn larger toward the
+/// poles than its parallels are long; a flat Web Mercator map already has the chart's scale.
+pub(super) fn camera_zoom(map: &HeadlessMap, zoom: f64, center_lat_deg: f64) -> f64 {
+    let style = &map.context().style;
+    if is_globe(style, zoom) {
+        effective_globe_zoom(zoom, center_lat_deg)
+    } else {
+        zoom
+    }
+}
+
+fn is_globe(style: &Style, zoom: f64) -> bool {
+    style
+        .projection
+        .as_ref()
+        .is_some_and(|spec| spec.projection_type.uses_globe_rendering(zoom))
+}
+
+/// Whether `style` has a layer that is baked into terrain drapes.
+fn has_drapes(style: &Style) -> bool {
+    style
+        .layers
+        .iter()
+        .any(|layer| !matches!(layer.type_.as_str(), "background" | "sky" | "symbol"))
+}
+
 fn materialize(
     runtime: &SharedMapRuntime,
     mode: InstrumentMapMode,
@@ -133,7 +160,11 @@ fn materialize(
     catalog_dem: Option<&CatalogScenery>,
 ) -> Result<(HeadlessMap, ViewSlotId), MapAdapterError> {
     let tier = runtime.device_tier();
+    let draped = has_drapes(&style);
     let settings = match mode {
+        InstrumentMapMode::Conformal3d { .. } if draped => {
+            tier.belief_draped_svs_settings(runtime.color_format())
+        }
         InstrumentMapMode::Conformal3d {
             initial_reference_altitude_m,
         } => tier.belief_svs_settings(runtime.color_format(), initial_reference_altitude_m),
@@ -146,7 +177,7 @@ fn materialize(
             .projection
             .as_ref()
             .is_some_and(|p| p.projection_type == ProjectionType::VerticalPerspective);
-    let plugins = instrument_plugins_for(mode, tier);
+    let plugins = instrument_plugins_for(mode, tier, draped);
     let mut map = runtime
         .with_runtime_context(|| HeadlessMap::new(style, renderer, kernel, plugins))
         .map_err(|source| MapAdapterError::Assemble { source })?;

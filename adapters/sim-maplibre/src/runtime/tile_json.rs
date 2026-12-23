@@ -44,6 +44,12 @@ pub(crate) fn cached_tile_json_bytes(url: &str) -> Option<Vec<u8>> {
     lock_cache().get(url).cloned()
 }
 
+/// Whether the TileJSON document of `url` is cached, so a style naming it resolves at once.
+#[must_use]
+pub fn is_tile_json_cached(url: &str) -> bool {
+    lock_cache().contains_key(url)
+}
+
 /// Validates raw TileJSON UTF-8 bytes and caches them under `url` so synchronous
 /// map assembly (including on `wasm32`) resolves sources without blocking.
 pub fn cache_tile_json(url: &str, bytes: &[u8]) -> Result<(), MapAdapterError> {
@@ -111,6 +117,47 @@ pub(crate) fn resolve_or_strip_tile_json(
         let _unused = (runtime, client);
     }
     strip_unresolved(style);
+}
+
+/// Resolves `style`'s TileJSON sources from cached documents alone, without waiting for the
+/// network, then strips any left unresolved.
+pub(crate) fn resolve_cached_or_strip_tile_json(style: &mut Style) {
+    if has_pending(style) {
+        apply_cached_tile_json(style);
+        strip_unresolved(style);
+    }
+}
+
+impl SharedMapRuntime {
+    /// Fetches the TileJSON document of `url` through this runtime's loader without waiting
+    /// for it, and caches it ([`is_tile_json_cached`]) when it arrives.
+    pub fn request_tile_json(&self, url: &str) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let url = url.to_owned();
+            let Some(loader) = self.shared_assets().loader().cloned() else {
+                self.spawn_detached(async move {
+                    let _cached = prefetch_tile_json(&url).await;
+                });
+                return;
+            };
+            self.spawn_detached(async move {
+                let outcome = loader.fetch(&url).await.map_err(|error| error.to_string());
+                if let Err(error) = outcome
+                    .and_then(|bytes| cache_tile_json(&url, &bytes).map_err(|e| e.to_string()))
+                {
+                    tracing::warn!(%url, %error, "TileJSON request failed");
+                }
+            });
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let url = url.to_owned();
+            wasm_bindgen_futures::spawn_local(async move {
+                let _cached = prefetch_tile_json(&url).await;
+            });
+        }
+    }
 }
 
 fn apply_cached_tile_json(style: &mut Style) {

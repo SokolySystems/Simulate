@@ -1,0 +1,32 @@
+[package]
+name = "sim-glass-maps"
+description = "Draws the maps a sim-glass display unit asks for with the map engine: a moving map from above and terrain through the windscreen"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glam = { workspace = true }
+serde_json = { workspace = true }
+sim-core = { workspace = true }
+sim-geo = { workspace = true }
+sim-glass = { workspace = true }
+sim-glass-view = { workspace = true }
+sim-maplibre = { workspace = true }
+sim-navdata = { workspace = true }
+thiserror = { workspace = true }
+web-time = { workspace = true }
+wgpu = { workspace = true }
+
+[dev-dependencies]
+async-trait = { workspace = true }
+image = { workspace = true }
+maplibre = { workspace = true }
+pollster = { workspace = true }
+sim-render = { workspace = true }
+sim-scenery = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

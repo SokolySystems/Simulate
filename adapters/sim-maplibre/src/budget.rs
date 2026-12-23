@@ -202,6 +202,21 @@ impl CockpitDeviceTier {
         }
     }
 
+    /// Renderer settings for a conformal view whose terrain is draped with style layers
+    /// (coloured relief, water, runways).
+    #[must_use]
+    pub fn belief_draped_svs_settings(self, format: wgpu::TextureFormat) -> RendererSettings {
+        let msaa = match self {
+            Self::Desktop | Self::Browser => Msaa { samples: 4 },
+            Self::Handheld => Msaa { samples: 1 },
+        };
+        RendererSettings {
+            msaa,
+            symbol_pools: BufferPoolSizes::EMPTY,
+            ..self.belief_chart_settings(format)
+        }
+    }
+
     /// Renderer settings for a 2D instrument chart map.
     #[must_use]
     pub fn belief_chart_settings(self, format: wgpu::TextureFormat) -> RendererSettings {

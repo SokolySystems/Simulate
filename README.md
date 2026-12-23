@@ -101,6 +101,7 @@ cargo run -p simulate-app --release -- --render-flock-videos videos
 | `flightdeck-pilotage` | `flightdeck/crates/flightdeck-pilotage` | Thin EFB-to-Pilotage GCS adapter for multi-vehicle monitoring and fenced single-vehicle control leases |
 | `flightdeck-store` | `flightdeck/crates/flightdeck-store` | Unified cross-platform ACID persistence (`redb` on native, memory/snapshot on WASM) for EFB caches and Loro-ready user data |
 | `flightdeck-core` | `flightdeck/crates/flightdeck-core` | FlightDeck EFB/SVS runtime session, sensor fusion, KML replay, Indicate HWD/HUD/panels, and FDKF/FDKG wire codecs |
+| `sim-glass-maps` | `adapters/sim-glass-maps` | Draws the maps a display unit asks for with the map engine: a moving map from above and terrain through the windscreen, one texture per map |
 | `sim-glass-view` | `adapters/sim-glass-view` | Draws a touch display unit's frame on the GPU: map pictures beneath, scenes above, one texture per unit |
 | `sim-indicate` | `adapters/sim-indicate` | Indicate instruments, PFD/HSI, and HUD |
 | `sim-link-host` | `adapters/sim-link-host` | Hosts a simulation link: maps it to the trial request, summarises the plan with the Sun along the route, words it for a page or a terminal |

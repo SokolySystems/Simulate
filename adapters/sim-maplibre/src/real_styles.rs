@@ -79,7 +79,7 @@ impl SceneryEndpoints {
 /// Leave sky pixels to the sky pass. The globe background layer has a depth
 /// floor of 1e-6 that occludes distant terrain with near cockpit clip planes.
 pub fn truth_real_world_style(endpoints: &SceneryEndpoints) -> Result<Style, MapAdapterError> {
-    parse(json!({
+    style_from_json(json!({
         "version": 8,
         "name": "Simulate physical scene",
         "projection": { "type": "vertical-perspective" },
@@ -118,7 +118,7 @@ pub fn truth_real_world_style(endpoints: &SceneryEndpoints) -> Result<Style, Map
 /// Synthetic-vision relief: DEM only, shaded by procedural relief, zero photo raster, under
 /// an avionics sky with no atmospheric scattering (blue above, earth tone below the horizon).
 pub fn belief_real_svs_style(endpoints: &SceneryEndpoints) -> Result<Style, MapAdapterError> {
-    parse(json!({
+    style_from_json(json!({
         "version": 8,
         "name": "Indicate SVS relief",
         "projection": { "type": "vertical-perspective" },
@@ -190,7 +190,7 @@ pub fn belief_aviation_chart_style(
             json!("https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"),
         );
     }
-    parse(style_json)
+    style_from_json(style_json)
 }
 
 fn relief_layer() -> Value {
@@ -243,7 +243,9 @@ fn antarctic_polar_ice_source(maxzoom: u8) -> Value {
     })
 }
 
-fn parse(mut spec: Value) -> Result<Style, MapAdapterError> {
+/// Reads a MapLibre style document after laying the border and place-name policy of
+/// [`crate::apply_default_style_policy`] into it, so no style draws them another way.
+pub fn style_from_json(mut spec: Value) -> Result<Style, MapAdapterError> {
     crate::style_policy::apply_default_style_policy(&mut spec);
     serde_json::from_value(spec).map_err(|source| MapAdapterError::StyleParse { source })
 }
