@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Sim3X display for an iPad and puts it into an app bundle.
+# Builds the Sim3X display for an iPad or an iPhone and puts it into an app bundle.
 #
 # Usage: bundle.sh simulator|device [cargo build arguments]
 #

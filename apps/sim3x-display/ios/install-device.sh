@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Builds the Sim3X display and installs it on an iPad that is connected or on this network.
+# Builds the Sim3X display and installs it on an iPad or an iPhone that is connected or on
+# this network: the first iPad found, or the device given.
 #
-# Usage: install-ipad.sh [device identifier]
+# Usage: install-device.sh [device identifier]
 #
 # DEVELOPMENT_TEAM and BUNDLE_ID take the place of the ones in project.yml.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-built="$(cd "$here/../../.." && pwd)/target/sim3x-ipad"
+built="$(cd "$here/../../.." && pwd)/target/sim3x-device"
 device="${1:-$(xcrun devicectl list devices 2>/dev/null |
     awk '/connected|available/ && /iPad/ { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9A-Fa-f-]{24,}$/) { print $i; exit } }')}"
 if [ -z "$device" ]; then

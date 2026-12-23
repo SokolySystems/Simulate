@@ -1,4 +1,4 @@
-# The Sim3X display as an app for an iPad. It has no source of its own: the executable is
+# The Sim3X display as an app for an iPad or an iPhone. It has no source of its own: the executable is
 # the Rust binary that bundle.sh builds, and Xcode signs it.
 name: Sim3XDisplay
 options:
@@ -20,7 +20,7 @@ targets:
         PRODUCT_NAME: Sim3X
         EXECUTABLE_NAME: sim3x-display
         INFOPLIST_FILE: Info.plist
-        TARGETED_DEVICE_FAMILY: "2"
+        TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
     postBuildScripts:
       - name: Build the Rust executable
