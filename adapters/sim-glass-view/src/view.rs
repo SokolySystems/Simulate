@@ -56,9 +56,8 @@ fn screen_texture(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::Tex
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: VECTOR_COLOUR_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC,
+        // Not to be copied: a map in it may be for the screen alone.
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     })
 }
@@ -103,12 +102,6 @@ impl UnitView {
     #[must_use]
     pub const fn screen(&self) -> &wgpu::TextureView {
         &self.screen_view
-    }
-
-    /// The texture behind [`Self::screen`], for copies.
-    #[must_use]
-    pub const fn texture(&self) -> &wgpu::Texture {
-        &self.screen
     }
 
     /// Physical size of the picture, pixels.

@@ -18,3 +18,4 @@ wgpu = { workspace = true }
 [dev-dependencies]
 image = { workspace = true }
 pollster = { workspace = true }
+sim-core = { workspace = true }

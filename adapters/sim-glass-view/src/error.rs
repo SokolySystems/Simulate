@@ -21,10 +21,4 @@ pub enum GlassViewError {
         /// Height, pixels.
         height: u32,
     },
-    /// The unit's picture could not be read back from the GPU.
-    #[error("reading a display unit's picture back failed: {detail}")]
-    Readback {
-        /// What went wrong.
-        detail: String,
-    },
 }

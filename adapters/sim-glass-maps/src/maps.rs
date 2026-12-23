@@ -146,8 +146,8 @@ impl GlassMaps {
     }
 
     /// The last picture of the map named `id`, as tightly packed RGBA rows, top first.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn read_rgba_blocking(&self, id: &str) -> Option<Result<Vec<u8>, GlassMapError>> {
+    #[cfg(test)]
+    pub(crate) fn read_rgba_blocking(&self, id: &str) -> Option<Result<Vec<u8>, GlassMapError>> {
         let (_, map) = self.maps.iter().find(|(name, _)| name == id)?;
         Some(
             map.surface()

@@ -6,6 +6,8 @@ use sim_render::HeadlessGpu;
 
 use super::*;
 
+mod readback;
+
 fn slot(size: [u32; 2], paint: impl FnOnce(&mut Canvas<'_>)) -> SceneSlot {
     let faces = Faces::load().expect("the faces read");
     let scene = CanvasBuffers::new(faces)
@@ -50,10 +52,8 @@ fn show(size: [u32; 2], sheets: [Sheet; 2]) -> Vec<u8> {
             .collect();
         view.encode(&gpu.device, &gpu.queue, &mut encoder, &frame, &pictures)
             .expect("the frame draws");
-        let copy = Readback::record(&gpu.device, &mut encoder, view.texture());
         gpu.queue.submit([encoder.finish()]);
-        copy.wait_blocking(&gpu.device)
-            .expect("the picture reads back")
+        readback::rgba(&gpu, view.screen(), size)
     })
 }
 

@@ -7,11 +7,9 @@
 //! beside the outside view, or the panel of a modelled cockpit.
 
 mod error;
-mod readback;
 #[cfg(test)]
 mod tests;
 mod view;
 
 pub use error::GlassViewError;
-pub use readback::Readback;
 pub use view::{MapPicture, UnitView};

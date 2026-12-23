@@ -8,6 +8,8 @@ mod from_above;
 mod lifecycle;
 mod on_a_unit;
 mod pictures;
+#[path = "../../sim-glass-view/src/tests/readback.rs"]
+mod readback;
 mod world;
 
 use std::time::Duration;

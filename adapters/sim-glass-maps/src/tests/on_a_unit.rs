@@ -2,9 +2,9 @@ use sim_glass::{
     CanvasBuffers, Faces, LayerId, MapDetail, MapProjection, Rect, SceneSlot, Sheet, Theme,
     UnitFrame,
 };
-use sim_glass_view::{Readback, UnitView};
+use sim_glass_view::UnitView;
 
-use super::{above, from_above::colour, gpu, maps, settle, world::World};
+use super::{above, from_above::colour, gpu, maps, readback, settle, world::World};
 use crate::palette;
 
 /// A unit lays its symbols over the map: one placed on a lake comes to lie on the lake.
@@ -66,9 +66,8 @@ fn a_symbol_lies_on_what_it_marks() {
         &maps.pictures(),
     )
     .expect("the unit draws");
-    let copy = Readback::record(&gpu.device, &mut encoder, unit.texture());
     gpu.queue.submit([encoder.finish()]);
-    let rgba = copy.wait_blocking(&gpu.device).expect("it reads back");
+    let rgba = readback::rgba(&gpu, unit.screen(), size);
     let blue = |x: f32, y: f32| {
         let at = (y as usize * size[0] as usize + x as usize) * 4;
         let water = colour(palette::WATER);
