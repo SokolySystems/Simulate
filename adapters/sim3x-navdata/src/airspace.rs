@@ -171,11 +171,12 @@ const fn class(classification: AirspaceClassification) -> Option<AirspaceClass> 
             ControlledAirspaceClass::ClassE => return None,
         },
         AirspaceClassification::SpecialUse(kind) => match kind {
-            SuaKind::Prohibited | SuaKind::Restricted => AirspaceClass::Restricted,
+            SuaKind::Prohibited => AirspaceClass::Prohibited,
+            SuaKind::Restricted => AirspaceClass::Restricted,
             SuaKind::Moa => AirspaceClass::Military,
-            SuaKind::Warning | SuaKind::Alert | SuaKind::NationalSecurityArea => {
-                AirspaceClass::Other
-            }
+            SuaKind::Warning => AirspaceClass::Warning,
+            SuaKind::Alert => AirspaceClass::Alert,
+            SuaKind::NationalSecurityArea => AirspaceClass::Other,
         },
     })
 }

@@ -6,7 +6,7 @@ mod hazards;
 use std::collections::HashMap;
 
 use sim3x_avionics::Suite;
-use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::earth::{FEET_PER_NM, LatLon};
 use sim3x_avionics::navdata::{NavPoint, PointKind};
 use sim3x_avionics::suite::settings::Side;
 
@@ -14,11 +14,40 @@ use super::act::{ListId, MapAct, Nearest, Page, Popup, Tabs};
 
 pub(crate) use hazards::{HazardLook, look_ahead_s};
 
-/// Ranges of a map: what half of its width spans, nautical miles.
+/// The ranges of a map, nautical miles: what its scale bar spans. The closest are round
+/// numbers of feet.
 pub(crate) const RANGES_NM: [f64; 23] = [
-    0.05, 0.08, 0.12, 0.2, 0.3, 0.5, 0.8, 1.2, 2.0, 3.0, 5.0, 8.0, 12.0, 20.0, 30.0, 50.0, 80.0,
-    120.0, 200.0, 300.0, 500.0, 800.0, 1_200.0,
+    200.0 / FEET_PER_NM,
+    300.0 / FEET_PER_NM,
+    500.0 / FEET_PER_NM,
+    800.0 / FEET_PER_NM,
+    0.2,
+    0.3,
+    0.5,
+    0.8,
+    1.2,
+    2.0,
+    3.0,
+    5.0,
+    8.0,
+    12.0,
+    20.0,
+    30.0,
+    50.0,
+    80.0,
+    120.0,
+    200.0,
+    300.0,
+    500.0,
+    800.0,
 ];
+/// The range a map starts with, by its place in the list: 3 nautical miles.
+const FIRST_RANGE: usize = 10;
+/// Scale bars across half the width of a page's map.
+const BARS: f64 = 5.0;
+/// What half the width of a small map spans at first, by its place in the list of ranges:
+/// 8 nautical miles.
+const FIRST_INSET: usize = 12;
 
 /// What a map looks at.
 #[derive(Debug, Clone, PartialEq)]
@@ -43,7 +72,7 @@ pub(crate) struct MapLook {
 impl Default for MapLook {
     fn default() -> Self {
         Self {
-            range: 12,
+            range: FIRST_RANGE,
             centre: None,
             north_up: false,
             cursor: None,
@@ -55,9 +84,14 @@ impl Default for MapLook {
 }
 
 impl MapLook {
-    /// The range, nautical miles.
+    /// What half the width of the page's map spans, nautical miles.
     pub(crate) fn range_nm(&self) -> f64 {
-        RANGES_NM.get(self.range).copied().unwrap_or(12.0)
+        self.scale_nm() * BARS
+    }
+
+    /// The range, nautical miles: what the scale bar spans.
+    pub(crate) fn scale_nm(&self) -> f64 {
+        RANGES_NM.get(self.range).copied().unwrap_or(3.0)
     }
 
     /// Zooms in, or out when negative.
@@ -73,9 +107,9 @@ impl MapLook {
             return;
         }
         self.chosen_for = Some(waypoint.to_owned());
-        let shows = |range: &f64| *range >= distance_nm;
+        let shows = |range: &f64| *range * BARS >= distance_nm;
         let smallest = RANGES_NM.iter().position(shows);
-        self.range = smallest.unwrap_or(RANGES_NM.len() - 1).max(8);
+        self.range = smallest.unwrap_or(RANGES_NM.len() - 1);
     }
 
     /// Does what a map button does.
@@ -114,7 +148,8 @@ pub(crate) struct State {
     pub(crate) main_page: Page,
     pub(crate) popups: Vec<Popup>,
     pub(crate) map: MapLook,
-    /// Range of the inset maps, by window.
+    /// What half the width of the inset maps spans, by window, as places in the list of
+    /// ranges.
     pub(crate) inset_range: [usize; 2],
     pub(crate) tabs: HashMap<Tabs, usize>,
     pub(crate) scrolls: HashMap<ListId, f32>,
@@ -143,7 +178,7 @@ impl State {
             main_page: Page::Map,
             popups: Vec::new(),
             map: MapLook::default(),
-            inset_range: [11, 11],
+            inset_range: [FIRST_INSET; 2],
             tabs: HashMap::new(),
             scrolls: HashMap::new(),
             focus: None,

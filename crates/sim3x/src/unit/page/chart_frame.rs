@@ -1,24 +1,29 @@
 //! Where a map looks, and what stands round it: the range, the north arrow, the zoom
 //! buttons and the compass arc.
 
+mod strokes;
+
 use sim_glass::{
     ButtonLook, MapContent, MapDetail, MapProjection, MapView, Point, Rect, Rgba8, Theme,
     TopDownView, Ui, polar, pt,
 };
 
 use sim3x_avionics::Suite;
-use sim3x_avionics::earth::{LatLon, METRES_PER_NM, wrap_360};
+use sim3x_avionics::earth::{FEET_PER_NM, LatLon, METRES_PER_NM, wrap_360};
 use sim3x_avionics::suite::settings::MapOrientation;
 
 use super::super::View;
 use super::super::act::{Act, MapAct};
-use super::super::painter::SCREEN;
-use super::super::state::MapLook;
+use super::super::state::{MapLook, RANGES_NM};
 use super::super::style::{bold, compass};
+
+pub(crate) use strokes::{Pattern, blocks, dashed, patterned, toothed};
 
 /// How far down the map the aircraft stands when the way ahead is up, as a part of its
 /// height.
 const AHEAD: f32 = 0.68;
+/// Length of the scale bar, pixels: a tenth of the width of a page's map.
+const BAR_PX: f64 = 56.0;
 
 /// How a map is framed.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -31,13 +36,21 @@ pub(crate) struct Framing {
     pub(crate) ahead: bool,
 }
 
-/// Which way is up now, and whether that is north.
-fn upward(suite: &Suite, look: &MapLook, range_nm: f64) -> (f64, bool) {
+impl Framing {
+    /// The range its scale bar carries, nautical miles.
+    fn scale_nm(&self) -> f64 {
+        nearest_range(self.range_nm * 2.0 * BAR_PX / f64::from(self.rect.w))
+    }
+}
+
+/// Which way is up now, true, and whether that is north. Above `scale_nm` the pilot may
+/// want north.
+fn upward(suite: &Suite, look: &MapLook, scale_nm: f64) -> (f64, bool) {
     let setup = &suite.settings.map;
     let Some(fix) = suite.sensed.gps else {
         return (0.0, true);
     };
-    let forced = setup.north_up_above_nm.is_some_and(|nm| range_nm > nm)
+    let forced = setup.north_up_above_nm.is_some_and(|nm| scale_nm > nm)
         || (setup.north_up_on_ground && suite.sensed.on_ground);
     let set_north = setup.orientation == MapOrientation::NorthUp || forced;
     // The arrow turns the map to the other of the two.
@@ -50,7 +63,7 @@ fn upward(suite: &Suite, look: &MapLook, range_nm: f64) -> (f64, bool) {
     let heading = suite.sensed.attitude.and_then(|a| a.heading_deg);
     let variation = suite.flight.variation_deg;
     let up = match (course, slow, heading) {
-        (Some(course), _, _) => course + variation,
+        (Some(course), _, _) => course,
         // A track is meaningless while standing.
         (None, true, Some(heading)) => heading + variation,
         _ => fix.track_deg,
@@ -61,7 +74,7 @@ fn upward(suite: &Suite, look: &MapLook, range_nm: f64) -> (f64, bool) {
 /// The projection of a map that follows the aircraft, or looks where it was dragged to.
 pub(crate) fn frame(suite: &Suite, look: &MapLook, framing: Framing) -> Option<MapProjection> {
     let here = suite.sensed.gps.map(|fix| fix.at);
-    let (up, north) = upward(suite, look, framing.range_nm);
+    let (up, north) = upward(suite, look, framing.scale_nm());
     let centre = match (look.centre, here) {
         (Some(centre), _) => centre,
         (None, Some(here)) if framing.ahead && !north => {
@@ -172,19 +185,26 @@ fn north_arrow(ui: &mut Ui<'_, '_, Act>, map: &MapProjection) {
     ui.hit(Rect::centred(at, 46.0, 46.0), Act::Map(MapAct::ToggleNorth));
 }
 
-/// The range and the bar that spans half of it.
-fn scale(ui: &mut Ui<'_, '_, Act>, map: &MapProjection) {
+/// The range, and a bar that spans as much of the ground as it says.
+pub(crate) fn scale(ui: &mut Ui<'_, '_, Act>, map: &MapProjection) {
     let rect = map.rect;
-    let half_nm = map.metres_per_pixel() * f64::from(rect.w) / 2.0 / METRES_PER_NM;
-    let shown = range_text(nearest_range(half_nm));
-    let plate = Rect::new(rect.right() - 74.0, rect.bottom() - 27.0, 70.0, 24.0);
+    let px_per_nm = METRES_PER_NM / map.metres_per_pixel();
+    let range = nearest_range(BAR_PX / px_per_nm);
+    let long = (range * px_per_nm) as f32;
+    let (number, unit) = scale_text(range);
+    let plate = Rect::new(
+        rect.right() - long - 14.0,
+        rect.bottom() - 27.0,
+        long + 10.0,
+        24.0,
+    );
     ui.canvas.fill(plate, Theme::DARK_SHADE);
     ui.canvas.runs(
         pt(plate.right() - 5.0, plate.y + 9.0),
         sim_glass::Align::Right,
         &[
-            (bold(11.5, Theme::WHITE), &shown),
-            (bold(8.0, Theme::WHITE), "NM"),
+            (bold(11.5, Theme::WHITE), &number),
+            (bold(8.0, Theme::WHITE), unit),
         ],
     );
     let (left, right, y) = (plate.x + 5.0, plate.right() - 5.0, plate.bottom() - 4.0);
@@ -197,10 +217,21 @@ fn scale(ui: &mut Ui<'_, '_, Act>, map: &MapProjection) {
     ui.canvas.path(&bar, 1.5, Theme::WHITE);
 }
 
+/// A range as the scale bar carries it: the closest are in feet.
+pub(crate) fn scale_text(nm: f64) -> (String, &'static str) {
+    if nm < 0.15 {
+        (format!("{:.0}", nm * FEET_PER_NM), "FT")
+    } else {
+        (nm.to_string(), "NM")
+    }
+}
+
+/// The range nearest to `nm`.
 fn nearest_range(nm: f64) -> f64 {
-    let ranges = super::super::state::RANGES_NM.iter().copied();
-    ranges
-        .min_by(|a, b| (a / nm).ln().abs().total_cmp(&(b / nm).ln().abs()))
+    let off = |range: &f64| (range / nm).ln().abs();
+    RANGES_NM
+        .into_iter()
+        .min_by(|a, b| off(a).total_cmp(&off(b)))
         .unwrap_or(nm)
 }
 
@@ -266,49 +297,4 @@ fn heading_line(
     }
     let ends = [polar(centre, 24.0, turned), polar(centre, radius, turned)];
     dashed(ui.canvas, &ends, 1.5, Theme::WHITE);
-}
-
-/// Draws a chain of lines in dashes. A ring of the aircraft's reach may be far larger than
-/// the screen, so only what can be seen of it is dashed.
-pub(crate) fn dashed(c: &mut sim_glass::Canvas<'_>, points: &[Point], width: f32, colour: Rgba8) {
-    const DASH: f32 = 9.0;
-    const STEP: f32 = DASH * 1.8;
-    for (a, b) in points.iter().zip(points.iter().skip(1)) {
-        let (dx, dy) = (b.x - a.x, b.y - a.y);
-        let length = dx.hypot(dy);
-        let Some([enters, leaves]) = seen(*a, [dx, dy], SCREEN) else {
-            continue;
-        };
-        let place = |s: f32| pt(a.x + dx * s / length, a.y + dy * s / length);
-        let first = (enters * length / STEP).floor() as u32;
-        let last = (leaves * length / STEP).ceil() as u32;
-        for dash in first..last {
-            let from = dash as f32 * STEP;
-            c.line(place(from), place((from + DASH).min(length)), width, colour);
-        }
-    }
-}
-
-/// Which part of the line from `a` along `along` lies in `rect`, as shares of its length.
-fn seen(a: Point, along: [f32; 2], rect: Rect) -> Option<[f32; 2]> {
-    let [dx, dy] = along;
-    let sides = [
-        (-dx, a.x - rect.x),
-        (dx, rect.right() - a.x),
-        (-dy, a.y - rect.y),
-        (dy, rect.bottom() - a.y),
-    ];
-    let (mut enters, mut leaves) = (0.0_f32, 1.0_f32);
-    for (towards, room) in sides {
-        if towards == 0.0 {
-            if room < 0.0 {
-                return None;
-            }
-        } else if towards < 0.0 {
-            enters = enters.max(room / towards);
-        } else {
-            leaves = leaves.min(room / towards);
-        }
-    }
-    (enters < leaves).then_some([enters, leaves])
 }

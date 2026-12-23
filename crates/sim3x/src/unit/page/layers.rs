@@ -1,6 +1,7 @@
 //! What is drawn over the ground of a map.
 
 mod airports;
+mod airspace;
 mod cells;
 mod relief;
 mod rings;
@@ -10,23 +11,21 @@ use sim_glass::{Canvas, MapProjection, Point, Rect, Rgba8, Theme, pt};
 
 use sim3x_avionics::Suite;
 use sim3x_avionics::earth::LatLon;
-use sim3x_avionics::navdata::{AirspaceClass, NavPoint, PointKind};
+use sim3x_avionics::navdata::{NavPoint, PointKind};
 use sim3x_avionics::suite::fms::PlanPoint;
 
 use super::super::View;
 use super::super::cache::Around;
 use super::super::style::{bold, narrow};
 use super::super::symbols;
-use super::chart_frame::dashed;
 
 pub(crate) use airports::{diagram, diagrams, extensions, miles};
+pub(crate) use airspace::{airspaces, draw_airspaces, in_scenes};
 pub(crate) use cells::Shading;
 pub(crate) use relief::{Bands, relief};
 pub(crate) use rings::rings;
 pub(crate) use sky::{advisories, conditions, metars, precipitation, rain_colour};
 
-/// Points of outlines one scene has room for.
-const OUTLINE_POINTS: usize = 3_600;
 /// Outline points nearer than this to the last are left out, pixels.
 const CLOSE_PX: f32 = 2.5;
 
@@ -57,64 +56,6 @@ fn may_show(points: &[Point], rect: Rect) -> bool {
     };
     let ([x0, x1], [y0, y1]) = (span(|p| p.x), span(|p| p.y));
     x1 >= rect.x && x0 <= rect.right() && y1 >= rect.y && y0 <= rect.bottom()
-}
-
-const CLASS_B: Rgba8 = Rgba8::rgb(60, 130, 255);
-const CLASS_C: Rgba8 = Rgba8::rgb(196, 60, 170);
-
-/// The airspaces: solid for classes B and C, dashed for class D and the rest.
-pub(crate) fn airspaces(c: &mut Canvas<'_>, map: &MapProjection, around: &Around) {
-    let mut left = OUTLINE_POINTS;
-    for space in &around.airspaces {
-        let mut points = traced(map, &space.outline);
-        if points.len() < 3 || points.len() > left || !may_show(&points, map.rect) {
-            continue;
-        }
-        left -= points.len();
-        points.extend(points.first().copied());
-        let (colour, solid) = match space.class {
-            AirspaceClass::B => (CLASS_B, true),
-            AirspaceClass::C => (CLASS_C, true),
-            AirspaceClass::D => (CLASS_B, false),
-            AirspaceClass::Restricted => (Rgba8::rgb(255, 110, 40), true),
-            AirspaceClass::Military => (Rgba8::rgb(200, 96, 60), true),
-            AirspaceClass::Other => (Rgba8::rgb(150, 150, 150), false),
-        };
-        if solid || points.len() > 60 {
-            c.path(&points, if solid { 2.0 } else { 1.2 }, colour);
-        } else {
-            dashed(c, &points, 1.5, colour);
-        }
-        if matches!(space.class, AirspaceClass::B | AirspaceClass::C) {
-            altitudes(
-                c,
-                map.rect,
-                &points,
-                [space.floor_ft, space.ceiling_ft],
-                colour,
-            );
-        }
-    }
-}
-
-/// The ceiling over the floor, in hundreds of feet, on an airspace's edge.
-fn altitudes(c: &mut Canvas<'_>, rect: Rect, points: &[Point], limits: [f64; 2], colour: Rgba8) {
-    let inside = rect.inset(24.0);
-    let Some(at) = points.iter().find(|at| inside.contains(**at)) else {
-        return;
-    };
-    let hundreds = limits.map(|ft| {
-        if ft < 50.0 {
-            "SFC".to_owned()
-        } else {
-            format!("{:.0}", ft / 100.0)
-        }
-    });
-    let [floor, ceiling] = hundreds;
-    c.fill(Rect::centred(*at, 26.0, 26.0), Theme::DARK_SHADE);
-    c.text(pt(at.x, at.y - 6.0), narrow(9.0, colour), &ceiling);
-    c.text(pt(at.x, at.y + 7.0), narrow(9.0, colour), &floor);
-    c.line(pt(at.x - 9.0, at.y), pt(at.x + 9.0, at.y), 1.0, colour);
 }
 
 /// The airways, with their names where there is room.
@@ -186,7 +127,7 @@ fn drawn_whole(view: &View<'_>, point: &NavPoint) -> bool {
     point.kind == PointKind::Airport && airports.iter().any(|a| a.point.ident == point.ident)
 }
 
-/// The flight plan: the active leg in magenta, the others white.
+/// The flight plan: the leg being flown in magenta, the others white.
 pub(crate) fn plan(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
     let place = |at: LatLon| map.project(at.lat_deg, at.lon_deg);
     let fms = &suite.fms;
@@ -197,12 +138,8 @@ pub(crate) fn plan(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
             c.edged_line(place(a.point.at), place(b.point.at), 3.0, Theme::WHITE);
         }
     }
-    if let Some(leg) = &fms.leg {
-        let (from, to) = (place(leg.from), place(leg.to.point.at));
-        c.edged_line(from, to, 4.0, Theme::MAGENTA);
-        if fms.obs_deg.is_some() || matches!(leg.to.role, sim3x_avionics::navdata::FixRole::Final) {
-            extension(c, suite, map);
-        }
+    if let Some([from, to]) = flown(suite) {
+        c.edged_line(place(from), place(to), 4.0, Theme::MAGENTA);
     }
     for (index, planned) in drawn_with_the_plan(suite) {
         let at = place(planned.point.at);
@@ -230,17 +167,19 @@ fn drawn_with_the_plan(suite: &Suite) -> impl Iterator<Item = (usize, &PlanPoint
     fms.plan.points.iter().chain(direct).enumerate()
 }
 
-/// The course to the active point, drawn back beyond its start.
-fn extension(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
-    const LONG_NM: f64 = 20.0;
-    let (Some(leg), Some(guidance)) = (&suite.fms.leg, suite.fms.guidance) else {
-        return;
-    };
+/// The two ends of the course being flown: the leg, or a course the pilot holds, which
+/// runs through its point.
+fn flown(suite: &Suite) -> Option<[LatLon; 2]> {
+    const HELD_NM: f64 = 60.0;
+    let fms = &suite.fms;
+    let leg = fms.leg.as_ref()?;
     let to = leg.to.point.at;
-    let course = guidance.course_deg + suite.flight.variation_deg;
-    let start = to.moved(course + 180.0, LONG_NM);
-    let ends = [start, to].map(|at| map.project(at.lat_deg, at.lon_deg));
-    dashed(c, &ends, 3.0, Theme::MAGENTA);
+    Some(match (fms.obs_deg, fms.guidance) {
+        (Some(_), Some(held)) => {
+            [180.0, 0.0].map(|turned| to.moved(held.course_deg + turned, HELD_NM))
+        }
+        _ => [leg.from, to],
+    })
 }
 
 /// The aircraft and the vector along its track.

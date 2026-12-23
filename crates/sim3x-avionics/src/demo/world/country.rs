@@ -227,54 +227,40 @@ pub(crate) fn ring(centre: LatLon, nm: f64, sides: u8) -> Vec<LatLon> {
         .collect()
 }
 
-/// The airspaces round the towered airports, and one for soldiers.
+/// An airspace: its name and class, its floor and ceiling, the bearing and distance of its
+/// middle, and the distance and number of its corners.
+type Space = (&'static str, AirspaceClass, [f64; 2], [f64; 2], (f64, u8));
+
+/// The airspaces round the towered airports, and one of every other kind.
+#[rustfmt::skip]
+const SPACES: [Space; 12] = [
+    ("COLEMAN CLASS C", AirspaceClass::C, [0.0, 4_100.0], [20.0, 22.0], (5.0, 36)),
+    ("COLEMAN CLASS C", AirspaceClass::C, [1_300.0, 4_100.0], [20.0, 22.0], (10.0, 36)),
+    ("ELMWOOD CLASS D", AirspaceClass::D, [0.0, 2_800.0], [240.0, 38.0], (4.2, 30)),
+    ("IVYDALE CLASS D", AirspaceClass::D, [0.0, 2_500.0], [150.0, 33.0], (4.3, 30)),
+    ("R-9901", AirspaceClass::Restricted, [0.0, 18_000.0], [275.0, 13.0], (2.6, 6)),
+    ("HILLS MOA", AirspaceClass::Military, [8_000.0, 18_000.0], [300.0, 44.0], (12.0, 5)),
+    ("FARLEY CLASS B", AirspaceClass::B, [0.0, 10_000.0], [0.0, 60.0], (7.0, 40)),
+    ("FARLEY CLASS B", AirspaceClass::B, [3_000.0, 10_000.0], [0.0, 60.0], (15.0, 60)),
+    ("P-9902", AirspaceClass::Prohibited, [0.0, 5_000.0], [320.0, 27.0], (2.0, 24)),
+    ("W-9903", AirspaceClass::Warning, [0.0, 24_000.0], [105.0, 48.0], (14.0, 4)),
+    ("A-9904", AirspaceClass::Alert, [0.0, 4_500.0], [205.0, 38.0], (7.0, 7)),
+    ("CAPITAL ZONE", AirspaceClass::Other, [0.0, 3_000.0], [60.0, 40.0], (5.0, 8)),
+];
+
+/// The airspaces of the country.
 pub(super) fn airspaces() -> Vec<Airspace> {
-    let space = |name: &str, class, limits: [f64; 2], outline| Airspace {
-        name: name.to_owned(),
-        class,
-        floor_ft: limits[0],
-        ceiling_ft: limits[1],
-        outline,
+    let space = |(name, class, limits, place, shape): &Space| {
+        let ([floor_ft, ceiling_ft], [course, nm], (reach_nm, sides)) = (*limits, *place, *shape);
+        Airspace {
+            name: (*name).to_owned(),
+            class: *class,
+            floor_ft,
+            ceiling_ft,
+            outline: ring(FIELD.moved(course, nm), reach_nm, sides),
+        }
     };
-    let coleman = FIELD.moved(20.0, 22.0);
-    vec![
-        space(
-            "COLEMAN CLASS C",
-            AirspaceClass::C,
-            [0.0, 4_100.0],
-            ring(coleman, 5.0, 36),
-        ),
-        space(
-            "COLEMAN CLASS C",
-            AirspaceClass::C,
-            [1_300.0, 4_100.0],
-            ring(coleman, 10.0, 36),
-        ),
-        space(
-            "ELMWOOD CLASS D",
-            AirspaceClass::D,
-            [0.0, 2_800.0],
-            ring(FIELD.moved(240.0, 38.0), 4.2, 30),
-        ),
-        space(
-            "IVYDALE CLASS D",
-            AirspaceClass::D,
-            [0.0, 2_500.0],
-            ring(FIELD.moved(150.0, 33.0), 4.3, 30),
-        ),
-        space(
-            "R-9901",
-            AirspaceClass::Restricted,
-            [0.0, 18_000.0],
-            ring(FIELD.moved(275.0, 13.0), 2.6, 6),
-        ),
-        space(
-            "HILLS MOA",
-            AirspaceClass::Military,
-            [8_000.0, 18_000.0],
-            ring(FIELD.moved(300.0, 44.0), 12.0, 5),
-        ),
-    ]
+    SPACES.iter().map(space).collect()
 }
 
 /// The masts of the country.

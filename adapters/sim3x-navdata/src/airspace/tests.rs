@@ -103,6 +103,22 @@ fn a_limit_above_the_ground_is_taken_to_mean_sea_level() {
 }
 
 #[test]
+fn special_use_areas_keep_their_kind() {
+    let kinds = [
+        ("P", AirspaceClass::Prohibited),
+        ("R", AirspaceClass::Restricted),
+        ("W", AirspaceClass::Warning),
+        ("A", AirspaceClass::Alert),
+        ("MOA", AirspaceClass::Military),
+        ("NSA", AirspaceClass::Other),
+    ];
+    for (code, class) in kinds {
+        let near = read(&[shelf("full", code, 0, 9_000)]).near(MIDDLE, 1.0, |_| 0.0);
+        assert_eq!(near[0].class, class, "{code}");
+    }
+}
+
+#[test]
 fn class_e_is_left_out() {
     assert_eq!(read(&[shelf("full", "E", 700, 18_000)]).len(), 0);
 }

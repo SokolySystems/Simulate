@@ -2,8 +2,10 @@
 
 mod album;
 mod crew;
+mod drawn;
 mod entering;
 mod hazards;
+mod ink;
 mod maps;
 mod pages;
 mod windows;

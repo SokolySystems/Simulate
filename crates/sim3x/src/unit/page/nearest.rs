@@ -217,6 +217,9 @@ fn airspaces(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
             AirspaceClass::C => "Class C",
             AirspaceClass::D => "Class D",
             AirspaceClass::Restricted => "Restricted",
+            AirspaceClass::Prohibited => "Prohibited",
+            AirspaceClass::Warning => "Warning",
+            AirspaceClass::Alert => "Alert",
             AirspaceClass::Military => "MOA",
             AirspaceClass::Other => "Other",
         };

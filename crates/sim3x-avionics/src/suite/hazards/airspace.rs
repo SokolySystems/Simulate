@@ -47,9 +47,9 @@ const fn switch(class: AirspaceClass) -> usize {
         AirspaceClass::B => 0,
         AirspaceClass::C => 1,
         AirspaceClass::D => 2,
-        AirspaceClass::Restricted => 3,
+        AirspaceClass::Restricted | AirspaceClass::Prohibited => 3,
         AirspaceClass::Military => 4,
-        AirspaceClass::Other => 5,
+        AirspaceClass::Warning | AirspaceClass::Alert | AirspaceClass::Other => 5,
     }
 }
 

@@ -30,7 +30,7 @@ use super::style::{BAR, bold};
 use super::symbols;
 
 pub(crate) use alerting::sensitivity;
-pub(crate) use chart_frame::{Framing, frame, ground, range_text, zoom_buttons};
+pub(crate) use chart_frame::{Framing, frame, ground, scale, zoom_buttons};
 pub(crate) use engine::cylinders;
 #[cfg(test)]
 pub(crate) use layers::Bands;

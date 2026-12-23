@@ -8,14 +8,9 @@ use sim3x_avionics::suite::settings::{ColourMode, DisplaySetup, MapOrientation, 
 use sim3x_avionics::suite::vnav::VnavProfile;
 
 use super::super::crew::Crew;
-use super::{Shot, set_map, settings};
+use super::{Shot, set_map, settings, show_page as page};
 use crate::unit::Key;
 use crate::unit::act::{MapAct, Nearest, Page, Tabs};
-
-fn page(crew: &mut Crew, page: Page) {
-    crew.unit.state.show(page);
-    crew.pass(0.5);
-}
 
 fn tab(crew: &mut Crew, on: Page, tabs: Tabs, tab: usize) {
     crew.unit.state.tabs.insert(tabs, tab);
@@ -35,9 +30,23 @@ fn show(crew: &mut Crew, change: impl FnOnce(&mut DisplaySetup)) {
 }
 
 pub(super) const SHOTS: &[Shot] = &[
-    ("20-map-12nm", |crew| page(crew, Page::Map)),
-    ("20-map-3nm", |crew| zoom(crew, 3)),
-    ("20-map-50nm", |crew| zoom(crew, -3)),
+    ("20-map", |crew| page(crew, Page::Map)),
+    ("20-map-near", |crew| zoom(crew, 3)),
+    ("20-map-far", |crew| zoom(crew, -3)),
+    ("20-map-every-airspace", |crew| {
+        crew.unit.state.map.act(MapAct::Go(FIELD.moved(0.0, 14.0)));
+        crew.unit.state.map.cursor = None;
+        zoom(crew, -3);
+    }),
+    ("20-map-course-up", |crew| {
+        set_map(crew, |map| map.orientation = MapOrientation::CourseUp);
+        crew.pass(0.5);
+    }),
+    ("20-map-held-course", |crew| {
+        crew.flier
+            .send(Command::Plan(PlanCommand::Obs(Some(140.0))));
+        zoom(crew, -1);
+    }),
     ("20-map-airport-close", |crew| {
         crew.unit.state.map.act(MapAct::Go(FIELD));
         crew.unit.state.map.cursor = None;

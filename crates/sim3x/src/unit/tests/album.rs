@@ -10,6 +10,7 @@ use sim3x_avionics::command::Setting;
 use sim3x_avionics::suite::settings::Settings;
 
 use super::crew::Crew;
+use crate::unit::act::Page;
 
 mod autopilot;
 mod flying;
@@ -26,8 +27,17 @@ fn set_pfd(crew: &mut Crew, change: impl FnOnce(&mut sim3x_avionics::suite::sett
     crew.flier.send(Command::Set(Setting::Pfd(pfd)));
 }
 
+/// Turns to `page` and gives it time to ask the database.
+pub(super) fn show_page(crew: &mut Crew, page: Page) {
+    crew.unit.state.show(page);
+    crew.pass(0.5);
+}
+
 /// Changes the map's setup.
-fn set_map(crew: &mut Crew, change: impl FnOnce(&mut sim3x_avionics::suite::settings::MapSetup)) {
+pub(super) fn set_map(
+    crew: &mut Crew,
+    change: impl FnOnce(&mut sim3x_avionics::suite::settings::MapSetup),
+) {
     let mut map = settings(crew).map;
     change(&mut map);
     crew.flier.send(Command::Set(Setting::Map(map)));

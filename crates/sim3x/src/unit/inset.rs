@@ -1,6 +1,6 @@
 //! The two windows beside the compass when the flight instruments fill the screen.
 
-use sim_glass::{GlassError, LayerId, Rect, Theme, Ui, pt};
+use sim_glass::{GlassError, LayerId, Rect, Theme, Ui};
 
 use sim3x_avionics::command::{Command, Select};
 use sim3x_avionics::suite::settings::Inset;
@@ -83,9 +83,7 @@ fn map(p: &mut Painter<'_>, view: &View<'_>, index: usize, rect: Rect) -> Result
             let c = &mut *ui.canvas;
             page::small_map(c, view, projection, range_nm);
         });
-        let text = format!("{} NM", page::range_text(range_nm));
-        let at = pt(inside.right() - 6.0, inside.bottom() - 10.0);
-        ui.canvas.text(at, bold(10.0, Theme::WHITE).right(), &text);
+        page::scale(ui, projection);
         zoom(ui, index, inside);
     })
 }

@@ -215,8 +215,14 @@ pub enum AirspaceClass {
     C,
     /// Class D.
     D,
-    /// Restricted or prohibited.
+    /// A restricted area.
     Restricted,
+    /// A prohibited area.
+    Prohibited,
+    /// A warning area, over international waters.
+    Warning,
+    /// An alert area.
+    Alert,
     /// A military operations area.
     Military,
     /// Any other, including identification zones.

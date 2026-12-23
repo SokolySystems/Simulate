@@ -72,10 +72,14 @@ pub(super) fn under(
     if let Some(rain) = rain.filter(|_| shown.weather) {
         p.shade(map.rect, &layers::precipitation(map, rain))?;
     }
+    p.scene(|ui| ui.hit(map.rect, Act::Map(MapAct::Look)))?;
+    for part in layers::in_scenes(&layers::airspaces(view, map)) {
+        p.scene(|ui| {
+            ui.clip(map.rect, |ui| layers::draw_airspaces(ui.canvas, map, part));
+        })?;
+    }
     p.scene(|ui| {
-        ui.hit(map.rect, Act::Map(MapAct::Look));
         ui.clip(map.rect, |ui| {
-            layers::airspaces(ui.canvas, map, &view.cache.around);
             layers::airways(ui.canvas, map, &view.cache.around, range_nm <= 50.0);
             if shown.weather {
                 layers::advisories(ui.canvas, suite, map, |_| true);
@@ -127,7 +131,9 @@ pub(super) fn over(
 /// What a small map beside the compass shows.
 pub(crate) fn small(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection, range_nm: f64) {
     let suite = view.suite;
-    layers::airspaces(c, map, &view.cache.around);
+    if let Some(part) = layers::in_scenes(&layers::airspaces(view, map)).first() {
+        layers::draw_airspaces(c, map, part);
+    }
     layers::points(c, view, map, range_nm);
     layers::plan(c, suite, map);
     traffic::on_map(c, suite, map);

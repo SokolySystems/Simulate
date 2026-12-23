@@ -7349,6 +7349,7 @@ dependencies = [
 name = "sim3x"
 version = "0.1.0"
 dependencies = [
+ "indicate-instrument-scene",
  "postcard",
  "serde",
  "sim-glass",

@@ -13,7 +13,7 @@ use super::super::View;
 use super::super::act::{Act, ListId, Tabs};
 use super::super::forms::{self, Row};
 use super::super::state::RANGES_NM;
-use super::chart_frame::range_text;
+use super::chart_frame::scale_text;
 use super::map::{changed, layer};
 
 /// The setup window's inside.
@@ -68,9 +68,15 @@ fn shown(
         .iter()
         .map(|(word, value)| ((*word).to_owned(), *value));
     let ranges = RANGES_NM.iter().filter(|nm| (2.0..=500.0).contains(*nm));
-    let ranges = ranges.map(|nm| (format!("{} NM", range_text(*nm)), Shown::UpTo(*nm)));
+    let ranges = ranges.map(|nm| (range_name(*nm), Shown::UpTo(*nm)));
     let values: Vec<(String, Shown)> = named.chain(ranges).collect();
     choice(setup, name, now, &values, put)
+}
+
+/// A range as the scale bar carries it.
+fn range_name(nm: f64) -> String {
+    let (number, unit) = scale_text(nm);
+    format!("{number} {unit}")
 }
 
 fn general(setup: MapSetup) -> Vec<Row> {
@@ -81,12 +87,7 @@ fn general(setup: MapSetup) -> Vec<Row> {
     ]
     .map(|(name, value)| (name.to_owned(), value));
     let above: Vec<(String, Option<f64>)> = std::iter::once(("Off".to_owned(), None))
-        .chain(
-            RANGES_NM
-                .iter()
-                .skip(8)
-                .map(|nm| (format!("{} NM", range_text(*nm)), Some(*nm))),
-        )
+        .chain(RANGES_NM.iter().map(|nm| (range_name(*nm), Some(*nm))))
         .collect();
     vec![
         choice(
