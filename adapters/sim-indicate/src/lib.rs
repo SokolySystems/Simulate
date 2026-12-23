@@ -76,8 +76,9 @@ pub use panel::{
     render_pfd,
 };
 pub use vector_scene::{
-    PlacedScene, VECTOR_HUD_DESIGN_HEIGHT, VectorFlightPanels, VectorHudPanel, VectorSceneError,
-    tessellate_placed_scenes_into, tessellate_scene_cmds, tessellate_scene_cmds_into,
+    GlyphCache, PlacedScene, VECTOR_HUD_DESIGN_HEIGHT, VectorFlightPanels, VectorHudPanel,
+    VectorSceneError, tessellate_placed_scenes_into, tessellate_scene_cmds,
+    tessellate_scene_cmds_into,
 };
 pub use volume::{
     VOLUME_SCENE_BYTES, VolumeInstrument, VolumeRender, apply_volume_gesture, emit_volume_scene,

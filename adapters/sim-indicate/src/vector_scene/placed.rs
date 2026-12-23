@@ -5,6 +5,7 @@ use indicate_instrument_glyphs::typeface::FaceTable;
 use indicate_instrument_scene::validate_layers;
 use sim_render::VectorVertex;
 
+use super::letters::{GlyphCache, Lettering};
 use super::mesh::Mesh;
 use super::state::StateStack;
 use super::{VectorSceneError, walk};
@@ -21,16 +22,21 @@ pub struct PlacedScene<'a> {
 
 /// Tessellates `scenes` in order into `out`, lettered in `faces`, for a screen `design`
 /// design units in size drawn on a `target` of physical pixels. Each scene is clipped to
-/// its rectangle and paints over the ones before it. On error `out` is empty, so a screen
-/// is never shown with one of its scenes missing.
+/// its rectangle and paints over the ones before it. The letters cut are kept in `letters`,
+/// which is for `faces` alone. On error `out` is empty, so a screen is never shown with one
+/// of its scenes missing.
 pub fn tessellate_placed_scenes_into<'a>(
     scenes: impl IntoIterator<Item = PlacedScene<'a>>,
     design: [f32; 2],
     target: [u32; 2],
-    faces: &FaceTable<'_>,
+    (faces, letters): (&FaceTable<'_>, &mut GlyphCache),
     out: &mut Vec<VectorVertex>,
 ) -> Result<(), PanelError> {
-    place(scenes, design, target, faces, out).map_err(|source| {
+    let mut letters = Lettering {
+        faces,
+        cache: letters,
+    };
+    place(scenes, design, target, &mut letters, out).map_err(|source| {
         out.clear();
         PanelError::VectorScene { source }
     })
@@ -40,7 +46,7 @@ fn place<'a>(
     scenes: impl IntoIterator<Item = PlacedScene<'a>>,
     design: [f32; 2],
     target: [u32; 2],
-    faces: &FaceTable<'_>,
+    letters: &mut Lettering<'_, '_>,
     out: &mut Vec<VectorVertex>,
 ) -> Result<(), VectorSceneError> {
     let [design_w, design_h] = design;
@@ -63,7 +69,7 @@ fn place<'a>(
         let mut state = StateStack::new(target, scale);
         state.clip_rect([x, y, w, h], 0)?;
         state.translate(x, y, 0)?;
-        walk(placed.scene, faces, &mut state, &mut mesh)?;
+        walk(placed.scene, letters, &mut state, &mut mesh)?;
     }
     *out = mesh.into_vertices();
     Ok(())

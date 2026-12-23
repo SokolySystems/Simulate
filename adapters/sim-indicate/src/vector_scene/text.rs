@@ -1,8 +1,9 @@
-use indicate_instrument_glyphs::typeface::{Face, tessellate_run};
+use indicate_instrument_glyphs::typeface::Face;
 use indicate_instrument_glyphs::{ADVANCE, CELL_H, CELL_W, PANEL_GLYPHS};
 use indicate_instrument_scene::{Anchor, HAlign, VAlign};
 
 use super::VectorSceneError;
+use super::letters::Lettering;
 use super::mesh::Mesh;
 use super::state::Affine;
 
@@ -19,18 +20,19 @@ pub(super) struct Run<'a> {
 /// Largest chord-to-arc gap of a glyph's strokes, physical pixels.
 const GLYPH_TOLERANCE_PX: f32 = 0.15;
 
-/// Tessellates a run in `face` with the rasterizer's placement: `size` is the cap height,
+/// Tessellates a run in the face of `slot` with the rasterizer's placement: `size` is the cap height,
 /// the point is on the run's anchor, and `Bottom` coincides with `Baseline`.
 pub(super) fn draw_run(
     mesh: &mut Mesh,
     ctm: &Affine,
-    face: Face<'_>,
+    (letters, slot): (&mut Lettering<'_, '_>, u8),
     run: Run<'_>,
     command: usize,
 ) -> Result<(), VectorSceneError> {
     if run.text.is_empty() || run.size <= 0.0 {
         return Ok(());
     }
+    let face = letters.faces.face(slot);
     if face == Face::Reference {
         return draw_reference_run(mesh, ctm, run, command);
     }
@@ -47,7 +49,7 @@ pub(super) fn draw_run(
     };
     let tolerance = GLYPH_TOLERANCE_PX / mesh.length_scale().max(f32::EPSILON);
     let mut outside = Ok(());
-    tessellate_run(&face, run.size, run.text, tolerance, |triangle| {
+    letters.cut(slot, (run.size, run.text), tolerance, |triangle| {
         let mapped = triangle.map(|[x, y]| ctm.map(left + x, baseline + y, command));
         match mapped {
             [Ok(a), Ok(b), Ok(c)] => mesh.tri(a, b, c),

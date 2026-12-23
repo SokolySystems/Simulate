@@ -1,7 +1,7 @@
 //! One display unit's texture and the passes that fill it.
 
 use sim_glass::{Faces, Rect, SHEETS, UnitFrame};
-use sim_indicate::{PlacedScene, tessellate_placed_scenes_into};
+use sim_indicate::{GlyphCache, PlacedScene, tessellate_placed_scenes_into};
 use sim_render::{
     CompositorPass, CompositorTarget, OverlayQuad, VECTOR_COLOUR_FORMAT, VectorScenePass,
     VectorTarget, VectorVertex, ViewportRect,
@@ -37,6 +37,7 @@ impl Symbols {
 /// One display unit's texture and the passes that fill it.
 pub struct UnitView {
     faces: Faces,
+    letters: GlyphCache,
     symbols: [Symbols; SHEETS],
     compositor: CompositorPass,
     vertices: Vec<VectorVertex>,
@@ -87,6 +88,7 @@ impl UnitView {
         let screen = screen_texture(device, size);
         Ok(Self {
             faces,
+            letters: GlyphCache::default(),
             symbols: [
                 Symbols::new(device, size).await?,
                 Symbols::new(device, size).await?,
@@ -156,7 +158,7 @@ impl UnitView {
                 scenes,
                 [width as f32, height as f32],
                 [self.screen.width(), self.screen.height()],
-                &self.faces.table(),
+                (&self.faces.table(), &mut self.letters),
                 &mut self.vertices,
             )
             .map_err(GlassViewError::Scene)?;

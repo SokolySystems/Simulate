@@ -17,6 +17,7 @@ use crate::PanelError;
 
 mod error;
 mod hud;
+mod letters;
 mod mesh;
 mod panels;
 mod placed;
@@ -28,9 +29,11 @@ mod text;
 
 pub use error::VectorSceneError;
 pub use hud::{VECTOR_HUD_DESIGN_HEIGHT, VectorHudPanel};
+pub use letters::GlyphCache;
 pub use panels::VectorFlightPanels;
 pub use placed::{PlacedScene, tessellate_placed_scenes_into};
 
+use letters::Lettering;
 use mesh::Mesh;
 use state::{StateStack, finite, rect_corners};
 
@@ -95,7 +98,11 @@ fn tessellate_mesh_into(
     let scale = [target[0] as f32 / design_w, target[1] as f32 / design_h];
     let mut state = StateStack::new(target, scale);
     let mut mesh = Mesh::with_buffer(scale, std::mem::take(out));
-    let walked = walk(scene, &FaceTable::DEFAULT, &mut state, &mut mesh);
+    let mut letters = Lettering {
+        faces: &FaceTable::DEFAULT,
+        cache: &mut GlyphCache::default(),
+    };
+    let walked = walk(scene, &mut letters, &mut state, &mut mesh);
     if walked.is_ok() {
         post(&mut mesh);
     }
@@ -109,12 +116,12 @@ fn tessellate_mesh_into(
 /// Tessellates every command of `scene` from the state `state` starts in.
 fn walk(
     scene: &[u8],
-    faces: &FaceTable<'_>,
+    letters: &mut Lettering<'_, '_>,
     state: &mut StateStack,
     mesh: &mut Mesh,
 ) -> Result<(), VectorSceneError> {
     for (command, item) in SceneCmds::new(scene)?.enumerate() {
-        run(&item?, command, faces, state, mesh)?;
+        run(&item?, command, letters, state, mesh)?;
     }
     Ok(())
 }
@@ -122,7 +129,7 @@ fn walk(
 fn run(
     cmd: &Cmd<'_>,
     command: usize,
-    faces: &FaceTable<'_>,
+    letters: &mut Lettering<'_, '_>,
     state: &mut StateStack,
     mesh: &mut Mesh,
 ) -> Result<(), VectorSceneError> {
@@ -193,7 +200,7 @@ fn run(
                 text: run_text,
             };
             mesh.begin(gs.fill, gs.clip);
-            text::draw_run(mesh, &gs.ctm, faces.face(gs.face), run, command)
+            text::draw_run(mesh, &gs.ctm, (letters, gs.face), run, command)
         }
     }
 }
