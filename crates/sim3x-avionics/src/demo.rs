@@ -14,8 +14,9 @@ use crate::aircraft::c172s;
 use crate::command::{Command, Select};
 use crate::earth::{FEET_PER_NM, LatLon, wrap_360};
 use crate::navdata::{NavDb, PointKind};
+use crate::refusal::Refusal;
 use crate::sensed::{
-    AirData, Attitude, EngineSensors, GpsFix, NavGuidance, NavSignal, Sensed, Servos,
+    Ages, AirData, Attitude, EngineSensors, GpsFix, NavGuidance, NavSignal, Sensed, Servos,
 };
 use crate::suite::fms::PlanCommand;
 
@@ -67,6 +68,8 @@ pub struct Flier {
     pub uptime_s: f64,
     /// The bank and pitch the pilot flies without the autopilot.
     pub hands: Option<[f64; 2]>,
+    /// Changes what the sensors give, as a failed one does.
+    pub fault: fn(&mut Sensed),
     /// There are other aircraft, weather, satellites and a running engine.
     surroundings: bool,
 }
@@ -95,6 +98,7 @@ impl Flier {
             },
             uptime_s: 100.0,
             hands: None,
+            fault: |_| {},
             surroundings: false,
         };
         flier.trim_for(105.0);
@@ -128,9 +132,18 @@ impl Flier {
         self.thrust = drag(tas_kt);
     }
 
-    /// Does what the pilot asks of the avionics.
+    /// Does what the pilot asks of the avionics, which tell the pilot when they cannot.
     pub fn send(&mut self, command: Command) {
-        self.suite.command(command, &self.world);
+        self.ask(command).ok();
+    }
+
+    /// Does what the pilot asks of the avionics.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the avionics refused.
+    pub fn ask(&mut self, command: Command) -> Result<(), Refusal> {
+        self.suite.command(command, &self.world)
     }
 
     fn sensed(&self) -> Sensed {
@@ -169,13 +182,16 @@ impl Flier {
             nav: [self.receive(0), self.receive(1)],
             traffic: Some(Vec::new()),
             servos: self.servos,
+            ages: Ages::default(),
             ..Sensed::default()
         };
-        if self.surroundings {
+        let mut sensed = if self.surroundings {
             surroundings::add(sensed, self.uptime_s)
         } else {
             sensed
-        }
+        };
+        (self.fault)(&mut sensed);
+        sensed
     }
 
     fn receive(&self, receiver: usize) -> Option<NavSignal> {

@@ -73,6 +73,6 @@ fn fly_up_the_bay(flight: &mut Flight) {
         Command::Afcs(AfcsKey::Autopilot),
         Command::Afcs(AfcsKey::Nav),
     ] {
-        flight.command_glass(command);
+        flight.command_glass(command).unwrap();
     }
 }

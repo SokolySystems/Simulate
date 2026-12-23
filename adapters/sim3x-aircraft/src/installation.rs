@@ -7,7 +7,7 @@ use sim_geo::{Geodetic, LocalFrame, ecef_to_geodetic, egm96_undulation_m};
 use sim3x_avionics::Suite;
 use sim3x_avionics::earth::{FEET_PER_METRE, LatLon, METRES_PER_NM, wrap_360};
 use sim3x_avionics::navdata::NavDb;
-use sim3x_avionics::sensed::{Attitude, GpsFix, Sensed, Servos, Traffic};
+use sim3x_avionics::sensed::{Ages, Attitude, GpsFix, Sensed, Servos, Traffic};
 use sim3x_avionics::suite::afcs::ServoCommands;
 
 use crate::air_data::{AirDataComputer, Pressures, in_g, upward};
@@ -123,6 +123,8 @@ impl Installation {
             on_ground,
             marker: None,
             servos: readings.servos,
+            // The host samples every unit for this very step.
+            ages: Ages::default(),
         }
     }
 }

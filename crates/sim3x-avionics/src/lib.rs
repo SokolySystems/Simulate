@@ -17,8 +17,10 @@ pub mod command;
 pub mod demo;
 pub mod earth;
 pub mod navdata;
+pub mod refusal;
 pub mod sensed;
 pub mod suite;
 
 pub use command::Command;
+pub use refusal::Refusal;
 pub use suite::Suite;

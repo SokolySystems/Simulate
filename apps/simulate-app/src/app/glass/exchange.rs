@@ -9,6 +9,7 @@ use sim3x_avionics::earth::LatLon;
 use sim3x_avionics::navdata::{NavDb, NavPoint, PointKind};
 use sim3x_avionics::sensed::Traffic;
 use sim3x_avionics::suite::fms::{FlightPlan, PlanCommand, PlanPoint};
+use tracing::warn;
 
 use crate::efb_plan::{EfbWorkspace, RouteToken};
 use crate::esc_menu::HubCatalog;
@@ -31,8 +32,6 @@ pub(in crate::app) struct GlassExchange {
     panel: Vec<Place>,
     tablet: Vec<Place>,
     heard: Option<SimInstant>,
-    /// The panel's autopilot is to follow the route as soon as there is guidance along it.
-    pub(super) follow_route: bool,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) navdata: super::navdata::Loading,
     #[cfg(not(target_arch = "wasm32"))]
@@ -74,7 +73,10 @@ impl GlassExchange {
         }
         if on_tablet != self.tablet {
             let plan = plan_of(&tablet.tokens, flight.glass_database().as_ref());
-            flight.command_glass(Command::Plan(PlanCommand::Replace(Box::new(plan))));
+            let replace = Command::Plan(PlanCommand::Replace(Box::new(plan)));
+            if let Err(refusal) = flight.command_glass(replace) {
+                warn!(?refusal, "the panel refused the tablet's route");
+            }
             self.panel = flight.glass().map(panel_route).unwrap_or_default();
             self.tablet = on_tablet;
         }

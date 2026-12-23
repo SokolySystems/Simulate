@@ -6,6 +6,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 
+use crate::refusal::Refusal;
+
 /// Channel spacing of the communication radios, kilohertz.
 const COM_STEP_KHZ: u32 = 25;
 /// Channel spacing of the navigation receivers, kilohertz.
@@ -121,13 +123,17 @@ impl Tuner {
         self.remember(self.active_khz);
     }
 
-    /// Puts `khz` in standby. A frequency the radio cannot tune is refused.
-    pub fn set_standby(&mut self, khz: u32) -> bool {
-        let tunes = self.band.tunes(khz);
-        if tunes {
-            self.standby_khz = khz;
+    /// Puts `khz` in standby.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Refusal::FrequencyOutOfRange`] for a frequency the radio cannot tune.
+    pub fn set_standby(&mut self, khz: u32) -> Result<(), Refusal> {
+        if !self.band.tunes(khz) {
+            return Err(Refusal::FrequencyOutOfRange);
         }
-        tunes
+        self.standby_khz = khz;
+        Ok(())
     }
 
     fn remember(&mut self, khz: u32) {
@@ -183,13 +189,17 @@ impl Transponder {
         }
     }
 
-    /// Selects `code`; a number that is not four octal digits is refused.
-    pub fn set_code(&mut self, code: u16) -> bool {
-        let valid = code <= 0o7777;
-        if valid {
-            self.code = code;
+    /// Selects `code`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Refusal::CodeOutOfRange`] for a number that is not four octal digits.
+    pub fn set_code(&mut self, code: u16) -> Result<(), Refusal> {
+        if code > 0o7777 {
+            return Err(Refusal::CodeOutOfRange);
         }
-        valid
+        self.code = code;
+        Ok(())
     }
 
     /// Selects the visual-rules code, or the code it last replaced when already on it.

@@ -76,6 +76,6 @@ fn the_version_goes_up_with_every_change_to_what_is_sent() {
     });
     assert_eq!(
         (PROTOCOL.version(), number),
-        (1, 12_318_771_603_434_891_351)
+        (1, 18_002_611_576_792_638_488)
     );
 }

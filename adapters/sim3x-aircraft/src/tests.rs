@@ -82,7 +82,7 @@ impl Flown {
     }
 
     fn send(&mut self, command: Command) {
-        self.deck.suite.command(command, &self.world);
+        self.deck.suite.command(command, &self.world).unwrap();
     }
 
     fn press(&mut self, key: AfcsKey) {

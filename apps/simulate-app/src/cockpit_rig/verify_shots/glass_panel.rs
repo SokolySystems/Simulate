@@ -91,7 +91,6 @@ fn render_the_glass_panel() -> Result<(), AppSimError> {
     h.fly(1.0, CRUISE)?;
     enter_flight(&mut h);
     h.fly(5.0, CRUISE)?;
-    h.flight.command_glass(Command::Afcs(AfcsKey::Nav));
     let began = Instant::now();
     let below = dir.join("glass_1_below.png");
     h.shoot_glass(60, &below)?;
@@ -130,7 +129,8 @@ fn enter_flight(h: &mut VerifyHarness) {
         Command::Plan(PlanCommand::Replace(Box::new(plan))),
         Command::Select(Select::Altitude(4_500.0)),
         Command::Afcs(AfcsKey::Autopilot),
+        Command::Afcs(AfcsKey::Nav),
     ] {
-        h.flight.command_glass(command);
+        h.flight.command_glass(command).ok();
     }
 }

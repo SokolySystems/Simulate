@@ -2,12 +2,17 @@
 //!
 //! Every reading is optional: a unit that has failed, is still aligning or is not fitted
 //! gives nothing, and the display then flags the instrument instead of showing a number.
+//! A reading too old or out of any sensor's range counts as none.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 
 use crate::earth::LatLon;
+
+mod validity;
+
+pub use validity::Ages;
 
 /// Cylinders the engine monitor reads.
 pub const CYLINDERS: usize = 4;
@@ -302,4 +307,6 @@ pub struct Sensed {
     pub marker: Option<u8>,
     /// The autopilot servos.
     pub servos: Servos,
+    /// How long ago all this was measured.
+    pub ages: Ages,
 }

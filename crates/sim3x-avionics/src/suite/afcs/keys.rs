@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::laws::State;
 use super::{Afcs, Lateral, Situation, Vertical};
+use crate::refusal::Refusal;
 use crate::suite::selections::Selections;
 use crate::suite::vnav::VnavPath;
 
@@ -52,13 +53,14 @@ pub enum AfcsKey {
 }
 
 impl Afcs {
-    /// Does what pressing `key` does. Returns why it could not.
+    /// Does what pressing `key` does, or tells why it cannot. The caller keeps what the
+    /// director was when it cannot.
     pub(in crate::suite) fn press(
         &mut self,
         key: AfcsKey,
         situation: &Situation<'_>,
         selections: &Selections,
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), Refusal> {
         match key {
             AfcsKey::Protection => {
                 self.protection.enabled = !self.protection.enabled;
@@ -74,14 +76,14 @@ impl Afcs {
             }
             _ => {}
         }
-        let state = situation.state().ok_or("Attitude or air data invalid")?;
+        let state = situation.state().ok_or(Refusal::AttitudeOrAirDataInvalid)?;
         match key {
             AfcsKey::Autopilot if self.engaged => self.disconnect_by_hand(),
             AfcsKey::Autopilot => return self.engage(situation, &state),
-            AfcsKey::Director => self.toggle_director(&state),
+            AfcsKey::Director => return self.toggle_director(&state),
             AfcsKey::YawDamper => {
                 if !situation.limits.yaw_damper {
-                    return Err("Yaw damper not installed");
+                    return Err(Refusal::NoYawDamper);
                 }
                 self.yaw_damper = !self.yaw_damper;
             }
@@ -108,23 +110,24 @@ impl Afcs {
                 }
             }
             AfcsKey::VerticalNav => return self.descend(situation, &state, selections),
-            AfcsKey::Wheel(clicks) => self.wheel(clicks, situation),
+            AfcsKey::Wheel(clicks) => return self.wheel(clicks, situation),
             AfcsKey::Bank(clicks) if self.lateral == Lateral::Roll => {
                 let turned = self.reference.roll_deg + f64::from(clicks);
                 self.reference.roll_deg = turned.clamp(-20.0, 20.0);
             }
-            _ => {}
+            AfcsKey::Bank(_) => return Err(Refusal::NoReference),
+            AfcsKey::Protection | AfcsKey::Disconnect => {}
         }
         Ok(())
     }
 
-    fn engage(&mut self, situation: &Situation<'_>, state: &State) -> Result<(), &'static str> {
+    fn engage(&mut self, situation: &Situation<'_>, state: &State) -> Result<(), Refusal> {
         let servos = situation.sensed.servos;
         if !servos.available || servos.disconnect_held {
-            return Err("Autopilot servos not available");
+            return Err(Refusal::ServosUnavailable);
         }
         if self.testing {
-            return Err("Autopilot preflight test in progress");
+            return Err(Refusal::PreflightTest);
         }
         self.turn_on(state);
         self.engaged = true;
@@ -149,10 +152,10 @@ impl Afcs {
         self.altitude_armed = None;
     }
 
-    fn toggle_director(&mut self, state: &State) {
+    fn toggle_director(&mut self, state: &State) -> Result<(), Refusal> {
         // The key is dead while the autopilot follows the director.
         if self.engaged {
-            return;
+            return Err(Refusal::KeyInhibited);
         }
         if self.director {
             self.director = false;
@@ -160,6 +163,7 @@ impl Afcs {
         } else {
             self.turn_on(state);
         }
+        Ok(())
     }
 
     fn toggle_lateral(&mut self, mode: Lateral, state: &State) {
@@ -194,7 +198,7 @@ impl Afcs {
         }
     }
 
-    fn navigate(&mut self, situation: &Situation<'_>, state: &State) -> Result<(), &'static str> {
+    fn navigate(&mut self, situation: &Situation<'_>, state: &State) -> Result<(), Refusal> {
         let on_path = matches!(self.vertical, Vertical::Glidepath | Vertical::Glideslope);
         let path_armed = matches!(
             self.path_armed,
@@ -212,8 +216,7 @@ impl Afcs {
         if self.lateral_armed.take().is_some() {
             return Ok(());
         }
-        let mode = Self::lateral_for_source(situation, state, false)
-            .ok_or("No valid navigation signal")?;
+        let mode = Self::lateral_for_source(situation, state, false).ok_or(Refusal::NoGuidance)?;
         self.turn_on(state);
         self.lateral_armed = Some(mode);
         self.capture_lateral(situation, state);
@@ -221,7 +224,7 @@ impl Afcs {
         Ok(())
     }
 
-    fn approach(&mut self, situation: &Situation<'_>, state: &State) -> Result<(), &'static str> {
+    fn approach(&mut self, situation: &Situation<'_>, state: &State) -> Result<(), Refusal> {
         let selected = matches!(
             self.path_armed,
             Some(Vertical::Glidepath | Vertical::Glideslope)
@@ -239,7 +242,7 @@ impl Afcs {
             return self.navigate(situation, state);
         };
         if situation.nav.cdi.right.is_none() {
-            return Err("No valid navigation signal");
+            return Err(Refusal::NoGuidance);
         }
         self.turn_on(state);
         if self.lateral != lateral {
@@ -256,7 +259,7 @@ impl Afcs {
         situation: &Situation<'_>,
         state: &State,
         selections: &Selections,
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), Refusal> {
         if self.vertical == Vertical::Profile {
             self.select_vertical(Vertical::Pitch, state);
             return Ok(());
@@ -265,9 +268,9 @@ impl Afcs {
             self.path_armed = None;
             return Ok(());
         }
-        let path: VnavPath = situation.vnav.path.ok_or("No vertical profile")?;
+        let path: VnavPath = situation.vnav.path.ok_or(Refusal::NoVerticalProfile)?;
         if selections.altitude_ft >= state.altitude_ft && path.target_ft >= state.altitude_ft {
-            return Err("Selected altitude is not below");
+            return Err(Refusal::SelectedAltitudeNotBelow);
         }
         self.turn_on(state);
         self.path_armed = Some(Vertical::Profile);
@@ -286,7 +289,7 @@ impl Afcs {
         self.select_vertical(vertical, state);
     }
 
-    fn wheel(&mut self, clicks: i32, situation: &Situation<'_>) {
+    fn wheel(&mut self, clicks: i32, situation: &Situation<'_>) -> Result<(), Refusal> {
         let clicks = f64::from(clicks);
         let limits = situation.limits;
         let reference = &mut self.reference;
@@ -310,7 +313,8 @@ impl Afcs {
                 let turned = reference.ias_kt - clicks;
                 reference.ias_kt = turned.clamp(limits.speed_kt[0], limits.speed_kt[1]);
             }
-            _ => {}
+            _ => return Err(Refusal::NoReference),
         }
+        Ok(())
     }
 }

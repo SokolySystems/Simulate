@@ -83,14 +83,17 @@ impl Vnav {
         };
     }
 
-    /// Centres the path on the aircraft where it is.
-    pub fn capture(&mut self, altitude_ft: Option<f64>) {
+    /// Centres the path on the aircraft where it is. Returns whether there is a descent
+    /// left to centre.
+    pub fn capture(&mut self, altitude_ft: Option<f64>) -> bool {
         if let (Some(path), Some(altitude)) = (self.path, altitude_ft)
             && path.to_target_nm > 0.1
             && altitude > path.target_ft
         {
             self.held_slope = Some((altitude - path.target_ft) / path.to_target_nm);
+            return true;
         }
+        false
     }
 
     pub(super) fn step(

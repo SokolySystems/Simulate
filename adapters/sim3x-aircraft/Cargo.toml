@@ -22,3 +22,4 @@ sim3x-avionics = { workspace = true }
 
 [dev-dependencies]
 sim-devices = { workspace = true }
+sim3x-avionics = { workspace = true, features = ["demo"] }

@@ -1,3 +1,6 @@
+mod outcomes;
+mod validity;
+
 use super::Suite;
 use super::alerts::{AlertLevel, Sound};
 use super::engine::EngineCommand;
@@ -249,7 +252,8 @@ fn an_airspace_ahead_is_told_once_until_it_is_entered() {
 #[test]
 fn the_fuel_computer_counts_and_is_calibrated() {
     let mut suite = Suite::new(c172s("N12345"));
-    suite.command(Command::Engine(EngineCommand::FuelTabs), &EmptyNavDb);
+    let tabs = Command::Engine(EngineCommand::FuelTabs);
+    suite.command(tabs, &EmptyNavDb).unwrap();
     let sensed = Sensed {
         engine: EngineSensors {
             rpm: Some(2_400.0),
@@ -267,10 +271,8 @@ fn the_fuel_computer_counts_and_is_calibrated() {
     let hours = suite.engine.endurance_h(&sensed.engine).unwrap();
     assert!((hours - 2.5).abs() < 0.01);
     assert!((0.6..0.8).contains(&suite.engine.power.unwrap()));
-    suite.command(
-        Command::Engine(EngineCommand::CalibrateFlow(11.0)),
-        &EmptyNavDb,
-    );
+    let calibrate = Command::Engine(EngineCommand::CalibrateFlow(11.0));
+    suite.command(calibrate, &EmptyNavDb).unwrap();
     let flow = suite.engine.flow_gph(&sensed.engine).unwrap();
     assert!((flow - 11.0).abs() < 0.01);
 }
@@ -278,10 +280,8 @@ fn the_fuel_computer_counts_and_is_calibrated() {
 #[test]
 fn lean_assist_finds_the_first_and_last_peak() {
     let mut suite = Suite::new(c172s("N12345"));
-    suite.command(
-        Command::Engine(EngineCommand::LeanAssist(true)),
-        &EmptyNavDb,
-    );
+    let assist = Command::Engine(EngineCommand::LeanAssist(true));
+    suite.command(assist, &EmptyNavDb).unwrap();
     // Each cylinder's temperature rises to its own peak as the fuel flow falls.
     let peaks = [9.6, 9.0, 8.5, 8.8];
     let mut flow = 13.0;

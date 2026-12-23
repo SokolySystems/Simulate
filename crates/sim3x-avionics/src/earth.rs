@@ -59,6 +59,12 @@ impl LatLon {
         Self { lat_deg, lon_deg }
     }
 
+    /// Whether these are a latitude and a longitude at all.
+    #[must_use]
+    pub fn is_on_earth(self) -> bool {
+        self.lat_deg.abs() <= 90.0 && self.lon_deg.abs() <= 180.0
+    }
+
     /// Great-circle distance to `to`, nautical miles.
     #[must_use]
     pub fn distance_nm(self, to: Self) -> f64 {

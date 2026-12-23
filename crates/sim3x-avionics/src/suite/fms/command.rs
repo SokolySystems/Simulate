@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::earth::{LatLon, wrap_360};
 use crate::navdata::{AltitudeLimit, FixRole, NavDb, NavPoint, ProcedureFix, ProcedureKind};
+use crate::refusal::Refusal;
 
 use super::approach::{FinalPath, runway_end};
 use super::{
@@ -96,6 +97,21 @@ pub enum PlanCommand {
     SetTransition(Transition),
 }
 
+impl PlanCommand {
+    /// Its places are on the Earth and its courses are numbers: it may come over a network.
+    fn can_be_flown(&self) -> bool {
+        match self {
+            Self::Insert(_, point) | Self::StoreUser(point) | Self::DirectTo(point, None) => {
+                point.at.is_on_earth()
+            }
+            Self::DirectTo(point, Some(course)) => point.at.is_on_earth() && course.is_finite(),
+            Self::Obs(Some(course)) => course.is_finite(),
+            Self::Replace(plan) => plan.points.iter().all(|p| p.point.at.is_on_earth()),
+            _ => true,
+        }
+    }
+}
+
 /// Where the aircraft is and which way north is there.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::suite) struct Here {
@@ -104,15 +120,22 @@ pub(in crate::suite) struct Here {
 }
 
 impl Fms {
-    /// Does `command`. Returns why it could not be done.
+    /// Does `command`, or tells why it cannot be done. The caller keeps the plan that was
+    /// when it cannot.
     pub(in crate::suite) fn command(
         &mut self,
         command: PlanCommand,
         here: Here,
         db: &dyn NavDb,
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), Refusal> {
+        if !command.can_be_flown() {
+            return Err(Refusal::ValueOutOfRange);
+        }
         match command {
-            PlanCommand::ActivateLeg(index) => self.fly_leg(index, here.at),
+            PlanCommand::ActivateLeg(index) => {
+                self.plan.points.get(index).ok_or(Refusal::NoSuchWaypoint)?;
+                self.fly_leg(index, here.at);
+            }
             PlanCommand::DirectTo(point, course) => return self.direct_to(*point, course, here),
             PlanCommand::CancelDirect => self.cancel_direct(here),
             PlanCommand::StopNavigation => self.leg = None,
@@ -146,7 +169,7 @@ impl Fms {
         Ok(())
     }
 
-    fn edit(&mut self, edit: PlanCommand, here: Here, db: &dyn NavDb) -> Result<(), &'static str> {
+    fn edit(&mut self, edit: PlanCommand, here: Here, db: &dyn NavDb) -> Result<(), Refusal> {
         let flown = self
             .active_index()
             .and_then(|index| self.plan.points.get(index))
@@ -170,9 +193,8 @@ impl Fms {
                     .insert(to.min(self.plan.points.len()), point);
             }
             PlanCommand::Limit(index, limit) => {
-                if let Some(point) = self.plan.points.get_mut(index) {
-                    point.limit = limit;
-                }
+                let point = self.plan.points.get_mut(index);
+                point.ok_or(Refusal::NoSuchWaypoint)?.limit = limit;
             }
             PlanCommand::Clear => self.plan = FlightPlan::default(),
             PlanCommand::Invert => self.plan = self.plan.inverted(),
@@ -180,7 +202,7 @@ impl Fms {
             PlanCommand::RemoveProcedure(kind) => {
                 self.plan.remove_procedure(kind);
             }
-            _ => return Err("No such waypoint"),
+            _ => return Err(Refusal::NoSuchWaypoint),
         }
         self.settle(flown.as_ref(), was_flying, here, db);
         Ok(())
@@ -218,11 +240,11 @@ impl Fms {
         route: &str,
         exit: &str,
         db: &dyn NavDb,
-    ) -> Result<(), &'static str> {
-        let entry = self.plan.points.get(index).ok_or("No such waypoint")?;
+    ) -> Result<(), Refusal> {
+        let entry = self.plan.points.get(index).ok_or(Refusal::NoSuchWaypoint)?;
         let along = db.airway(route, &entry.point.ident, exit);
         if along.is_empty() {
-            return Err("Airway does not join those waypoints");
+            return Err(Refusal::AirwayNotJoined);
         }
         let points = along
             .into_iter()
@@ -241,8 +263,8 @@ impl Fms {
         point: NavPoint,
         course: Option<f64>,
         here: Here,
-    ) -> Result<(), &'static str> {
-        let at = here.at.ok_or("No GPS position")?;
+    ) -> Result<(), Refusal> {
+        let at = here.at.ok_or(Refusal::NoPosition)?;
         let in_plan = self
             .plan
             .points
@@ -295,15 +317,15 @@ impl Fms {
         key: &str,
         transition: Option<String>,
         db: &dyn NavDb,
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), Refusal> {
         let heads = db.procedures(airport);
         let head = heads
             .iter()
             .find(|head| head.key == key)
-            .ok_or("Procedure is not in the database")?;
+            .ok_or(Refusal::NoSuchProcedure)?;
         let fixes: Vec<ProcedureFix> = db.procedure(airport, key, transition.as_deref());
         if fixes.is_empty() {
-            return Err("Procedure has no flyable legs");
+            return Err(Refusal::ProcedureNotFlyable);
         }
         let flown = self
             .active_index()
@@ -330,54 +352,49 @@ impl Fms {
         self.plan.points.iter().position(role)
     }
 
-    fn activate_approach(&mut self, here: Here) -> Result<(), &'static str> {
+    fn activate_approach(&mut self, here: Here) -> Result<(), Refusal> {
         let origin = PointOrigin::Procedure(ProcedureKind::Approach);
         let first = self
             .first_with(|p| p.origin == origin)
-            .ok_or("No approach is loaded")?;
-        let at = here.at.ok_or("No GPS position")?;
-        let to = self.plan.points.get(first).ok_or("No approach is loaded")?;
+            .ok_or(Refusal::NoApproach)?;
+        let at = here.at.ok_or(Refusal::NoPosition)?;
+        let to = self.plan.points.get(first).ok_or(Refusal::NoApproach)?;
         self.fly_direct(to.clone(), Some(first), at);
         Ok(())
     }
 
     /// The final course is flown to the final approach fix from thirty miles out.
-    fn vectors_to_final(&mut self) -> Result<(), &'static str> {
+    fn vectors_to_final(&mut self) -> Result<(), Refusal> {
         let index = self
             .first_with(|p| p.role == FixRole::Final)
-            .ok_or("No approach is loaded")?;
+            .ok_or(Refusal::NoApproach)?;
         let to = self.plan.points.get(index).cloned();
-        let to = to.ok_or("No approach is loaded")?;
+        let to = to.ok_or(Refusal::NoApproach)?;
         let inbound = self
             .plan
             .points
             .get(index + 1)
             .map(|next| to.point.at.course_deg(next.point.at))
             .or(self.final_path.map(|path| path.course_deg))
-            .ok_or("The approach has no final course")?;
+            .ok_or(Refusal::NoFinalCourse)?;
         let from = to.point.at.moved(wrap_360(inbound + 180.0), 30.0);
         self.fly_direct(to, Some(index), from);
         Ok(())
     }
 
-    fn missed_approach(&mut self, here: Here) -> Result<(), &'static str> {
+    fn missed_approach(&mut self, here: Here) -> Result<(), Refusal> {
         let index = self
             .first_with(|p| p.role == FixRole::Missed)
-            .ok_or("No missed approach is loaded")?;
+            .ok_or(Refusal::NoMissedApproach)?;
         self.fly_leg(index, here.at);
         Ok(())
     }
 
-    fn memory(
-        &mut self,
-        command: PlanCommand,
-        here: Here,
-        db: &dyn NavDb,
-    ) -> Result<(), &'static str> {
+    fn memory(&mut self, command: PlanCommand, here: Here, db: &dyn NavDb) -> Result<(), Refusal> {
         match command {
             PlanCommand::Store(name) => {
                 if self.stored.len() >= MAX_STORED {
-                    return Err("Flight plan memory is full");
+                    return Err(Refusal::MemoryFull);
                 }
                 let mut copy = self.plan.clone();
                 copy.name = name.or(copy.name);
@@ -385,7 +402,7 @@ impl Fms {
             }
             PlanCommand::Recall(index) => {
                 let plan = self.stored.get(index).cloned();
-                self.plan = plan.ok_or("No such flight plan")?;
+                self.plan = plan.ok_or(Refusal::NoSuchPlan)?;
                 self.leg = None;
                 self.settle(None, None, here, db);
             }
@@ -393,7 +410,7 @@ impl Fms {
                 self.stored.remove(index);
             }
             PlanCommand::RenameStored(index, name) => {
-                let plan = self.stored.get_mut(index).ok_or("No such flight plan")?;
+                let plan = self.stored.get_mut(index).ok_or(Refusal::NoSuchPlan)?;
                 plan.name = (!name.is_empty()).then_some(name);
             }
             PlanCommand::StoreUser(point) => {
@@ -403,7 +420,7 @@ impl Fms {
             PlanCommand::DeleteUser(ident) => {
                 self.user_points.retain(|kept| kept.ident != ident);
             }
-            _ => return Err("No such flight plan"),
+            _ => return Err(Refusal::NoSuchPlan),
         }
         Ok(())
     }

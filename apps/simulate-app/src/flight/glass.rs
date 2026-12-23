@@ -12,11 +12,12 @@ use std::sync::Arc;
 
 use sim_core::{SimInstant, TICKS_PER_SECOND, TickSpan};
 use sim3x_aircraft::Installation;
-use sim3x_avionics::Suite;
 use sim3x_avionics::command::Command;
 use sim3x_avionics::sensed::Traffic;
+use sim3x_avionics::{Refusal, Suite};
 use sim3x_navdata::{Parts, Sim3xNavDb};
 use sim3x_panel::CrewAction;
+use tracing::debug;
 
 use super::Flight;
 use super::mode::{self, Mode};
@@ -131,12 +132,17 @@ impl Flight {
         self.glass.number
     }
 
-    /// Does what a display of the glass panel asks.
-    pub fn command_glass(&mut self, command: Command) {
+    /// Does what a display of the glass panel asks. An aircraft without one does nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the avionics refused; they have told the crew.
+    pub fn command_glass(&mut self, command: Command) -> Result<(), Refusal> {
         let database = self.glass_database();
-        if let Some(deck) = &mut self.glass.deck {
-            deck.suite.command(command, database.as_ref());
-        }
+        let deck = self.glass.deck.as_mut();
+        deck.map_or(Ok(()), |deck| {
+            deck.suite.command(command, database.as_ref())
+        })
     }
 
     /// Gives the traffic receiver the aircraft it hears now.
@@ -148,7 +154,11 @@ impl Flight {
     /// Does what a hand on the panel asked for, whichever panel it was.
     pub fn work_glass(&mut self, action: CrewAction) {
         match action {
-            CrewAction::Command(command) => self.command_glass(command),
+            CrewAction::Command(command) => {
+                if let Err(refusal) = self.command_glass(command) {
+                    debug!(?refusal, "the glass panel refused a command");
+                }
+            }
             CrewAction::HoldDisconnect(held) => self.glass.disconnect_held = held,
         }
     }

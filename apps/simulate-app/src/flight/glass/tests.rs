@@ -43,9 +43,10 @@ fn heading_deg(flight: &Flight) -> f64 {
 /// returns.
 fn engage_heading(flight: &mut Flight, turn_deg: f64) -> f64 {
     let selected = wrap_360(heading_deg(flight) + turn_deg);
-    flight.command_glass(Command::Select(Select::Heading(selected)));
+    let select = Command::Select(Select::Heading(selected));
+    flight.command_glass(select).unwrap();
     for key in [AfcsKey::Autopilot, AfcsKey::Heading, AfcsKey::Altitude] {
-        flight.command_glass(Command::Afcs(key));
+        flight.command_glass(Command::Afcs(key)).unwrap();
     }
     selected
 }

@@ -55,6 +55,10 @@ use vnav::{Vnav, VnavEvent};
 /// Seconds between two looks at the database for the airports around.
 const AROUND_EVERY_S: f64 = 5.0;
 
+/// Longest step the laws and the timers are run over, seconds. More time than this between
+/// two steps is an interruption, not a flight.
+const LONGEST_STEP_S: f64 = 1.0;
+
 /// The avionics.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Suite {
@@ -138,7 +142,13 @@ impl Suite {
 
     /// Takes new sensor data `dt_s` after the last and works everything out again.
     pub fn step(&mut self, sensed: Sensed, dt_s: f64, db: &dyn NavDb) {
+        let dt_s = if dt_s.is_finite() {
+            dt_s.clamp(0.0, LONGEST_STEP_S)
+        } else {
+            0.0
+        };
         self.sensed = sensed;
+        self.sensed.discard_invalid();
         self.status.stand_in(&mut self.sensed);
         self.look_around(dt_s, db);
         self.flight

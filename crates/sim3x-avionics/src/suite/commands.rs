@@ -1,4 +1,8 @@
 //! Doing what the pilots ask for.
+//!
+//! A command is done whole or refused whole: a refused one changes nothing but the message
+//! that says why. What the command changed is worked into the guidance at once, so the next
+//! command finds it, however soon it comes.
 
 use crate::command::{
     AlertCommand, AudioSwitch, CheckCommand, Command, LoadCommand, NavCommand, RadioCommand,
@@ -6,266 +10,306 @@ use crate::command::{
 };
 use crate::earth::wrap_360;
 use crate::navdata::NavDb;
+use crate::refusal::Refusal;
 use crate::sensed::NavGuidance;
 use libm::round;
 
 use super::Suite;
+use super::afcs::AfcsKey;
 use super::alerts::Sound;
 use super::flight::altimeter_for;
 use super::fms::PlanCommand;
 use super::nav::{NavSource, SourceKind};
-use super::radios::Tuner;
+use super::radios::{TransponderMode, Tuner};
+
+/// `value`, if it is a number at all: a command may come over a network.
+fn number(value: f64) -> Result<f64, Refusal> {
+    value
+        .is_finite()
+        .then_some(value)
+        .ok_or(Refusal::ValueOutOfRange)
+}
 
 impl Suite {
-    /// Does `command`. What cannot be done is told as a message.
-    pub fn command(&mut self, command: Command, db: &dyn NavDb) {
-        let refused = match command {
-            Command::Select(select) => {
-                self.select(select);
-                None
-            }
-            Command::Nav(nav) => {
-                self.command_nav(nav);
-                None
-            }
-            Command::Radio(radio) => self.command_radio(radio).err(),
-            Command::Plan(plan) => self.command_plan(plan, db),
-            Command::Vnav(vnav) => {
-                match vnav {
-                    VnavCommand::Set(profile) => self.vnav.set(profile),
-                    VnavCommand::Capture => self.vnav.capture(self.flight.altitude_ft),
-                    VnavCommand::Messages(on) => self.vnav.messages = on,
+    /// Does `command`.
+    ///
+    /// # Errors
+    ///
+    /// Returns why it was refused. The crew is told too, and nothing else has changed.
+    pub fn command(&mut self, command: Command, db: &dyn NavDb) -> Result<(), Refusal> {
+        let steers = matches!(
+            command,
+            Command::Select(Select::Course(_) | Select::TurnCourse(_) | Select::CentreCourse)
+                | Command::Nav(_)
+                | Command::Plan(_)
+                | Command::Vnav(_)
+        );
+        let done = self.act(command, db);
+        match done {
+            Ok(()) if steers => self.navigate(),
+            Ok(()) => {}
+            Err(refusal) => {
+                if let Some(message) = refusal.message() {
+                    self.alerts.tell(message, self.sensed.uptime_s);
                 }
-                None
             }
-            Command::Afcs(key) => {
-                let mut afcs = core::mem::take(&mut self.afcs);
-                let was = afcs.disconnect;
-                let result = afcs.press(key, &self.situation(), &self.selections);
-                if afcs.disconnect.is_some() && was.is_none() {
-                    self.alerts.play(Sound::Disconnect);
-                }
-                self.afcs = afcs;
-                result.err()
-            }
-            Command::Alert(alert) => {
-                match alert {
-                    AlertCommand::Acknowledge => {
-                        self.alerts.acknowledge();
-                        self.afcs.acknowledge();
-                    }
-                    AlertCommand::SeeMessages => self.alerts.see_messages(),
-                    AlertCommand::ClearMessages => self.alerts.messages.clear(),
-                }
-                None
-            }
-            Command::Timer(timer) => {
-                self.timers.command(timer);
-                None
-            }
-            Command::Set(setting) => {
-                self.set(setting);
-                None
-            }
-            Command::Engine(engine) => {
-                self.engine.command(engine, &self.aircraft);
-                None
-            }
-            Command::Check(check) => {
-                self.check(check);
-                None
-            }
-            Command::Load(load) => {
-                match load {
-                    LoadCommand::Station(index, lb) => {
-                        if let Some(entered) = self.load.stations_lb.get_mut(index) {
-                            *entered = lb.max(0.0);
-                        }
-                    }
-                    LoadCommand::Burn(gal) => self.load.burn_gal = gal.max(0.0),
-                }
-                None
-            }
-        };
-        if let Some(reason) = refused {
-            self.alerts.tell(reason, self.sensed.uptime_s);
         }
+        done
     }
 
-    fn command_plan(&mut self, plan: PlanCommand, db: &dyn NavDb) -> Option<&'static str> {
+    fn act(&mut self, command: Command, db: &dyn NavDb) -> Result<(), Refusal> {
+        match command {
+            Command::Select(select) => return self.select(select),
+            Command::Nav(nav) => return self.command_nav(nav),
+            Command::Radio(radio) => return self.command_radio(radio),
+            Command::Plan(plan) => return self.command_plan(plan, db),
+            Command::Afcs(key) => return self.press(key),
+            Command::Check(check) => return self.check(check),
+            Command::Load(load) => return self.command_load(load),
+            Command::Vnav(vnav) => return self.command_vnav(vnav),
+            Command::Alert(AlertCommand::Acknowledge) => {
+                self.alerts.acknowledge();
+                self.afcs.acknowledge();
+            }
+            Command::Alert(AlertCommand::SeeMessages) => self.alerts.see_messages(),
+            Command::Alert(AlertCommand::ClearMessages) => self.alerts.messages.clear(),
+            Command::Timer(timer) => self.timers.command(timer),
+            Command::Set(setting) => self.set(setting),
+            Command::Engine(engine) => self.engine.command(engine, &self.aircraft),
+        }
+        Ok(())
+    }
+
+    /// Presses a key on a copy of the director, which is kept if the key did something.
+    fn press(&mut self, key: AfcsKey) -> Result<(), Refusal> {
+        let mut afcs = self.afcs.clone();
+        afcs.press(key, &self.situation(), &self.selections)?;
+        if afcs.disconnect.is_some() && self.afcs.disconnect.is_none() {
+            self.alerts.play(Sound::Disconnect);
+        }
+        self.afcs = afcs;
+        Ok(())
+    }
+
+    /// Changes a copy of the plan, which is kept if all of it could be done.
+    fn command_plan(&mut self, plan: PlanCommand, db: &dyn NavDb) -> Result<(), Refusal> {
         let here = super::fms::Here {
             at: self.sensed.gps.map(|fix| fix.at),
             variation_deg: self.flight.variation_deg,
         };
-        let had_profile = self.vnav.profile.clone();
-        let refused = self.fms.command(plan, here, db).err();
+        let mut fms = self.fms.clone();
+        fms.command(plan, here, db)?;
+        self.fms = fms;
         // A descent to a waypoint no longer in the plan has nothing to end at.
-        if let Some(profile) = had_profile {
-            let flown = |ident: &str| {
-                self.fms.ahead().iter().any(|p| p.point.ident == ident)
-                    || self
-                        .fms
-                        .leg
-                        .as_ref()
-                        .is_some_and(|leg| leg.to.point.ident == ident)
-            };
-            if !flown(&profile.waypoint) {
-                self.vnav.set(None);
-                self.alerts.tell("VNAV Cancelled", self.sensed.uptime_s);
-            }
+        let flown = |ident: &str| {
+            let leg_end = self.fms.leg.as_ref().map(|leg| &leg.to);
+            let mut ahead = self.fms.ahead().iter().chain(leg_end);
+            ahead.any(|p| p.point.ident == ident)
+        };
+        let profile = self.vnav.profile.as_ref();
+        if profile.is_some_and(|profile| !flown(&profile.waypoint)) {
+            self.vnav.set(None);
+            self.alerts.tell("VNAV Cancelled", self.sensed.uptime_s);
         }
-        refused
+        Ok(())
     }
 
-    fn select(&mut self, select: Select) {
-        let receiver = match self.nav.source {
-            NavSource::Gps => None,
-            NavSource::Vloc(receiver) => Some(usize::from(receiver)),
-        };
+    fn command_vnav(&mut self, vnav: VnavCommand) -> Result<(), Refusal> {
+        match vnav {
+            VnavCommand::Set(Some(profile)) => {
+                number(profile.rate_fpm + profile.altitude_ft + profile.before_nm)?;
+                self.vnav.set(Some(profile));
+            }
+            VnavCommand::Set(None) => self.vnav.set(None),
+            VnavCommand::Capture => {
+                if !self.vnav.capture(self.flight.altitude_ft) {
+                    return Err(Refusal::NoVerticalProfile);
+                }
+            }
+            VnavCommand::Messages(on) => self.vnav.messages = on,
+        }
+        Ok(())
+    }
+
+    fn command_load(&mut self, load: LoadCommand) -> Result<(), Refusal> {
+        match load {
+            LoadCommand::Station(index, lb) => {
+                let lb = number(lb)?.max(0.0);
+                let station = self.load.stations_lb.get_mut(index);
+                *station.ok_or(Refusal::NoSuchItem)? = lb;
+            }
+            LoadCommand::Burn(gal) => self.load.burn_gal = number(gal)?.max(0.0),
+        }
+        Ok(())
+    }
+
+    fn select(&mut self, select: Select) -> Result<(), Refusal> {
+        let measured = Refusal::NothingMeasured;
         let selections = &mut self.selections;
         match select {
-            Select::Heading(deg) => selections.set_heading(deg),
+            Select::Heading(deg) => selections.set_heading(number(deg)?),
             Select::TurnHeading(clicks) => selections.turn_heading(clicks),
             Select::HeadingToCurrent => {
-                if let Some(heading) = self.sensed.attitude.and_then(|a| a.heading_deg) {
-                    selections.set_heading(round(heading));
-                }
+                let heading = self.sensed.attitude.and_then(|a| a.heading_deg);
+                selections.set_heading(round(heading.ok_or(measured)?));
             }
-            Select::Altitude(ft) => selections.set_altitude(ft),
+            Select::Altitude(ft) => selections.set_altitude(number(ft)?),
             Select::TurnAltitude(clicks) => selections.turn_altitude(clicks),
             Select::AltitudeToCurrent => {
-                if let Some(altitude) = self.flight.altitude_ft {
-                    selections.set_altitude(round(altitude / 10.0) * 10.0);
-                }
+                let altitude = self.flight.altitude_ft.ok_or(measured)?;
+                selections.set_altitude(round(altitude / 10.0) * 10.0);
             }
-            Select::Baro(inhg) => selections.set_baro(inhg),
+            Select::Baro(inhg) => selections.set_baro(number(inhg)?),
             Select::TurnBaro(clicks) => selections.turn_baro(clicks),
             Select::BaroForField => {
                 let field = self.nearest_airport.as_ref().and_then(|a| a.elevation_ft);
-                if let (Some(field), Some(air)) = (field, self.sensed.air) {
-                    let inhg = altimeter_for(air.pressure_alt_ft, field);
-                    selections.set_baro(round(inhg * 100.0) / 100.0);
-                }
+                let (field, air) = field.zip(self.sensed.air).ok_or(measured)?;
+                let inhg = altimeter_for(air.pressure_alt_ft, field);
+                selections.set_baro(round(inhg * 100.0) / 100.0);
             }
-            Select::Course(deg) => match receiver {
-                Some(receiver) => selections.set_course(receiver, deg),
-                None => self.fms.obs_deg = Some(wrap_360(deg)),
+            Select::Course(deg) => match self.nav.source {
+                NavSource::Vloc(receiver) => {
+                    selections.set_course(usize::from(receiver), number(deg)?);
+                }
+                NavSource::Gps => self.fms.obs_deg = Some(wrap_360(number(deg)?)),
             },
-            Select::TurnCourse(clicks) => {
-                let turned = |deg: f64| round(deg) + f64::from(clicks);
-                match receiver {
-                    Some(receiver) => {
-                        let now = selections.course_deg.get(receiver).copied();
-                        selections.set_course(receiver, turned(now.unwrap_or(360.0)));
-                    }
-                    None => {
-                        self.fms.obs_deg = self.fms.obs_deg.map(|deg| wrap_360(turned(deg)));
-                    }
-                }
+            Select::TurnCourse(clicks) => return self.turn_course(clicks),
+            Select::CentreCourse => return self.centre_course(),
+            Select::Minimums(ft) => {
+                selections.minimums_ft = ft.map(number).transpose()?;
             }
-            Select::CentreCourse => self.centre_course(receiver),
-            Select::Minimums(ft) => selections.minimums_ft = ft,
             Select::ResetG => self.flight.reset_g(),
         }
+        Ok(())
+    }
+
+    fn turn_course(&mut self, clicks: i32) -> Result<(), Refusal> {
+        let turned = |deg: f64| round(deg) + f64::from(clicks);
+        match self.nav.source {
+            NavSource::Vloc(receiver) => {
+                let receiver = usize::from(receiver);
+                let now = self.selections.course_deg.get(receiver).copied();
+                let now = now.ok_or(Refusal::NoSuchRadio)?;
+                self.selections.set_course(receiver, turned(now));
+            }
+            // The course of a leg is the plan's until the pilot holds one through its end.
+            NavSource::Gps => {
+                let held = self.fms.obs_deg.ok_or(Refusal::NoReference)?;
+                self.fms.obs_deg = Some(wrap_360(turned(held)));
+            }
+        }
+        Ok(())
     }
 
     /// The course to the station from where the aircraft is.
-    fn centre_course(&mut self, receiver: Option<usize>) {
-        let Some(receiver) = receiver else { return };
+    fn centre_course(&mut self) -> Result<(), Refusal> {
+        let NavSource::Vloc(receiver) = self.nav.source else {
+            return Err(Refusal::NoReference);
+        };
+        let receiver = usize::from(receiver);
         let signal = self.sensed.nav.get(receiver).and_then(Option::as_ref);
-        if let Some(NavGuidance::Vor { radial_deg }) = signal.map(|signal| signal.guidance) {
-            self.selections
-                .set_course(receiver, round(wrap_360(radial_deg + 180.0)));
-        }
+        let Some(NavGuidance::Vor { radial_deg }) = signal.map(|signal| signal.guidance) else {
+            return Err(Refusal::NothingMeasured);
+        };
+        let course = round(wrap_360(radial_deg + 180.0));
+        self.selections.set_course(receiver, course);
+        Ok(())
     }
 
-    fn command_nav(&mut self, nav: NavCommand) {
+    fn command_nav(&mut self, nav: NavCommand) -> Result<(), Refusal> {
+        let fitted = self.aircraft.nav_receivers;
         match nav {
             NavCommand::NextSource => {
                 self.nav.next_source();
-                while matches!(self.nav.source, NavSource::Vloc(n) if n >= self.aircraft.nav_receivers)
-                {
+                while matches!(self.nav.source, NavSource::Vloc(n) if n >= fitted) {
                     self.nav.next_source();
                 }
+            }
+            NavCommand::Source(NavSource::Vloc(n)) if n >= fitted => {
+                return Err(Refusal::NoSuchRadio);
             }
             NavCommand::Source(source) => {
                 self.nav.source = source;
                 self.nav.switched_itself = false;
             }
             NavCommand::Bearing(pointer, source) => {
-                if let Some(chosen) = self.nav.bearing_sources.get_mut(usize::from(pointer)) {
-                    *chosen = source;
-                }
+                let chosen = self.nav.bearing_sources.get_mut(usize::from(pointer));
+                *chosen.ok_or(Refusal::NoSuchItem)? = source;
             }
         }
+        Ok(())
     }
 
-    fn tuner(&mut self, id: TunerId) -> Result<&mut Tuner, &'static str> {
+    fn tuner(&mut self, id: TunerId) -> Result<&mut Tuner, Refusal> {
         match id {
             TunerId::Com(n) => self.radios.com.get_mut(usize::from(n)),
             TunerId::Nav(n) => self.radios.nav.get_mut(usize::from(n)),
         }
-        .ok_or("No such radio")
+        .ok_or(Refusal::NoSuchRadio)
     }
 
-    fn command_radio(&mut self, radio: RadioCommand) -> Result<(), &'static str> {
-        let retuned = |suite: &mut Self, id: TunerId| {
-            // A director following a station that is no longer tuned must not chase the
-            // new one.
-            if let (TunerId::Nav(n), NavSource::Vloc(selected)) = (id, suite.nav.source)
-                && n == selected
-                && suite.nav.cdi.kind != SourceKind::Gps
-            {
-                suite.afcs.retuned();
-            }
-        };
+    /// A director following a station that is no longer tuned must not chase the new one.
+    fn retuned(&mut self, id: TunerId) {
+        if let (TunerId::Nav(n), NavSource::Vloc(selected)) = (id, self.nav.source)
+            && n == selected
+            && self.nav.cdi.kind != SourceKind::Gps
+        {
+            self.afcs.retuned();
+        }
+    }
+
+    fn command_radio(&mut self, radio: RadioCommand) -> Result<(), Refusal> {
         match radio {
             RadioCommand::Swap(id) => {
                 self.tuner(id)?.swap();
-                retuned(self, id);
+                self.retuned(id);
             }
-            RadioCommand::Standby(id, khz) => {
-                if !self.tuner(id)?.set_standby(khz) {
-                    return Err("Frequency out of range");
-                }
-            }
+            RadioCommand::Standby(id, khz) => self.tuner(id)?.set_standby(khz)?,
             RadioCommand::Active(id, khz) => {
                 let tuner = self.tuner(id)?;
-                if !tuner.set_standby(khz) {
-                    return Err("Frequency out of range");
-                }
+                tuner.set_standby(khz)?;
                 tuner.swap();
-                retuned(self, id);
+                self.retuned(id);
             }
             RadioCommand::Monitor(id, on) => self.tuner(id)?.monitoring = on,
             RadioCommand::Volume(id, volume) => {
                 self.tuner(id)?.volume = volume.clamp(0.0, 1.0);
             }
             RadioCommand::Squelch(id, open) => self.tuner(id)?.squelch_open = open,
-            other => self.command_audio(other),
+            RadioCommand::Code(code) => self.radios.transponder.set_code(code)?,
+            RadioCommand::VisualCode => self.radios.transponder.toggle_vfr(),
+            RadioCommand::Transponder(mode) => self.radios.transponder.mode = mode,
+            RadioCommand::Ident => {
+                if self.radios.transponder.mode == TransponderMode::Standby {
+                    return Err(Refusal::KeyInhibited);
+                }
+                self.radios.transponder.ident();
+            }
+            RadioCommand::FlightId(id) => self.radios.transponder.flight_id = id,
+            RadioCommand::Broadcast(on) => self.radios.transponder.broadcasts = on,
+            RadioCommand::Hear(..)
+            | RadioCommand::Microphone(_)
+            | RadioCommand::Audio(_)
+            | RadioCommand::Intercom(..) => return self.command_audio(radio),
         }
         Ok(())
     }
 
-    fn command_audio(&mut self, radio: RadioCommand) {
+    fn command_audio(&mut self, radio: RadioCommand) -> Result<(), Refusal> {
         let audio = &mut self.radios.audio;
-        let transponder = &mut self.radios.transponder;
         match radio {
             RadioCommand::Hear(TunerId::Com(n), on) => {
-                if let Some(heard) = audio.com_heard.get_mut(usize::from(n)) {
-                    *heard = on;
-                }
+                let heard = audio.com_heard.get_mut(usize::from(n));
+                *heard.ok_or(Refusal::NoSuchRadio)? = on;
             }
             RadioCommand::Hear(TunerId::Nav(n), on) => {
-                if let Some(heard) = audio.nav_heard.get_mut(usize::from(n)) {
-                    *heard = on;
-                }
+                let heard = audio.nav_heard.get_mut(usize::from(n));
+                *heard.ok_or(Refusal::NoSuchRadio)? = on;
             }
-            RadioCommand::Microphone(n) if n < 2 => {
+            RadioCommand::Microphone(n) => {
+                let heard = audio.com_heard.get_mut(usize::from(n));
+                *heard.ok_or(Refusal::NoSuchRadio)? = true;
                 audio.mic = n;
-                if let Some(heard) = audio.com_heard.get_mut(usize::from(n)) {
-                    *heard = true;
-                }
             }
             RadioCommand::Audio(switch) => {
                 let on = match switch {
@@ -280,20 +324,12 @@ impl Suite {
                 *on = !*on;
             }
             RadioCommand::Intercom(who, volume) => {
-                if let Some(level) = audio.intercom_volume.get_mut(usize::from(who)) {
-                    *level = volume.clamp(0.0, 1.0);
-                }
+                let level = audio.intercom_volume.get_mut(usize::from(who));
+                *level.ok_or(Refusal::NoSuchItem)? = volume.clamp(0.0, 1.0);
             }
-            RadioCommand::Code(code) => {
-                transponder.set_code(code);
-            }
-            RadioCommand::VisualCode => transponder.toggle_vfr(),
-            RadioCommand::Transponder(mode) => transponder.mode = mode,
-            RadioCommand::Ident => transponder.ident(),
-            RadioCommand::FlightId(id) => transponder.flight_id = id,
-            RadioCommand::Broadcast(on) => transponder.broadcasts = on,
-            _ => {}
+            _ => return Err(Refusal::NoSuchItem),
         }
+        Ok(())
     }
 
     fn set(&mut self, setting: Setting) {
@@ -312,17 +348,15 @@ impl Suite {
         }
     }
 
-    fn check(&mut self, check: CheckCommand) {
+    fn check(&mut self, check: CheckCommand) -> Result<(), Refusal> {
         match check {
             CheckCommand::Item(list, item, done) => {
-                if let Some(tick) = self.checked.get_mut(list).and_then(|l| l.get_mut(item)) {
-                    *tick = done;
-                }
+                let tick = self.checked.get_mut(list).and_then(|l| l.get_mut(item));
+                *tick.ok_or(Refusal::NoSuchItem)? = done;
             }
             CheckCommand::ResetList(list) => {
-                if let Some(list) = self.checked.get_mut(list) {
-                    list.fill(false);
-                }
+                let list = self.checked.get_mut(list);
+                list.ok_or(Refusal::NoSuchItem)?.fill(false);
             }
             CheckCommand::ResetAll => {
                 for list in &mut self.checked {
@@ -330,5 +364,6 @@ impl Suite {
                 }
             }
         }
+        Ok(())
     }
 }

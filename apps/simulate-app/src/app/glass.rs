@@ -10,10 +10,12 @@ mod navdata;
 mod tests;
 
 use sim_glass::TouchPhase;
-use sim3x_avionics::command::{Command, Select};
+use sim3x_avionics::Suite;
+use sim3x_avionics::command::{Command, NavCommand, Select};
 use sim3x_avionics::suite::afcs::{AfcsKey, Lateral};
+use sim3x_avionics::suite::nav::NavSource;
 use sim3x_panel::{CrewAction, Panel, Shown};
-use tracing::info;
+use tracing::{debug, info};
 
 use super::FlightApp;
 use super::pointer::PointerDrag;
@@ -102,7 +104,7 @@ impl FlightApp {
         }
         let select = match action {
             CockpitAction::ToggleAutopilot => {
-                self.flight.command_glass(Command::Afcs(AfcsKey::Autopilot));
+                self.ask_glass(Command::Afcs(AfcsKey::Autopilot));
                 return true;
             }
             CockpitAction::TogglePfd => {
@@ -121,7 +123,7 @@ impl FlightApp {
             CockpitAction::SyncBaroQnh => Select::BaroForField,
             _ => return false,
         };
-        self.flight.command_glass(Command::Select(select));
+        self.ask_glass(Command::Select(select));
         false
     }
 
@@ -137,24 +139,32 @@ impl FlightApp {
         let engaged = suite.afcs.engaged;
         self.efb_workspace.autopilot.disengage();
         self.efb_workspace.status_banner = "AUTOPILOT ON THE PANEL FLIES THE ROUTE".to_owned();
+        self.share_route_with_glass();
         if !engaged {
-            self.flight.command_glass(Command::Afcs(AfcsKey::Autopilot));
+            self.ask_glass(Command::Afcs(AfcsKey::Autopilot));
         }
-        self.glass.follow_route = true;
+        self.ask_glass(Command::Nav(NavCommand::Source(NavSource::Gps)));
+        let follows = |suite: &Suite| suite.afcs.lateral == Lateral::Gps;
+        if !self.flight.glass().is_some_and(follows) {
+            self.ask_glass(Command::Afcs(AfcsKey::Nav));
+        }
     }
 
-    /// Presses NAV for a route the panel was just given, once it has guidance along it.
-    fn follow_route_on_glass(&mut self) {
-        let Some(suite) = self.flight.glass().filter(|_| self.glass.follow_route) else {
-            return;
-        };
-        if suite.fms.guidance.is_none() && !suite.fms.plan.points.is_empty() {
-            return;
+    /// Has the panel's avionics do `command`; they tell the crew when they cannot.
+    fn ask_glass(&mut self, command: Command) {
+        if let Err(refusal) = self.flight.command_glass(command) {
+            debug!(?refusal, "the panel refused a command");
         }
-        let follows = suite.afcs.lateral == Lateral::Gps;
-        self.glass.follow_route = false;
-        if !follows {
-            self.flight.command_glass(Command::Afcs(AfcsKey::Nav));
+    }
+
+    /// Gives the tablet's route to the panel or the panel's to the tablet, whichever was
+    /// changed.
+    fn share_route_with_glass(&mut self) {
+        let shared =
+            self.glass
+                .share_route(&mut self.flight, &mut self.efb_workspace, &self.catalog);
+        if shared {
+            self.sync_efb_route_to_rig();
         }
     }
 
@@ -167,13 +177,7 @@ impl FlightApp {
             self.glass.link.step(&mut self.flight);
             return;
         }
-        if self
-            .glass
-            .share_route(&mut self.flight, &mut self.efb_workspace, &self.catalog)
-        {
-            self.sync_efb_route_to_rig();
-        }
-        self.follow_route_on_glass();
+        self.share_route_with_glass();
         if let Some(rig) = &self.cockpit_rig {
             self.glass.hear_traffic(&mut self.flight, rig.supervisor());
         }

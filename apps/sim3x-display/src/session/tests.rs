@@ -32,7 +32,7 @@ impl Simulator {
         self.survey.go_on(self.flier.at, |_| Some(1_234.0));
         for heard in self.host.heard() {
             if let Heard::Action(_, CrewAction::Command(command)) = heard {
-                self.flier.suite.command(command, &self.flier.world);
+                self.flier.send(command);
             }
         }
         let (suite, ground) = (&self.flier.suite, self.survey.ground());

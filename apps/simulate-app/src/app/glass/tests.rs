@@ -40,13 +40,15 @@ fn a_change_of_the_route_on_one_reaches_the_other() {
     assert!(!both.share_route(&mut flight, &mut tablet, &catalog));
     assert_eq!(on_panel(&flight), ["KDOV", "ENO", "KPHL"]);
 
-    flight.command_glass(Command::Plan(PlanCommand::Remove(1)));
+    let remove = Command::Plan(PlanCommand::Remove(1));
+    flight.command_glass(remove).unwrap();
     assert!(both.share_route(&mut flight, &mut tablet, &catalog));
     assert_eq!(on_tablet(&tablet), ["KDOV", "KPHL"]);
     assert!(!both.share_route(&mut flight, &mut tablet, &catalog));
     assert_eq!(on_panel(&flight), ["KDOV", "KPHL"], "it does not come back");
 
-    flight.command_glass(Command::Plan(PlanCommand::Clear));
+    let clear = Command::Plan(PlanCommand::Clear);
+    flight.command_glass(clear).unwrap();
     assert!(both.share_route(&mut flight, &mut tablet, &catalog));
     assert!(tablet.tokens.is_empty());
 }
