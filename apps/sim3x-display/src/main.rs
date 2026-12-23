@@ -1,15 +1,22 @@
-//! Runs the Sim3X display.
+//! Runs the Sim3X display: `sim3x-display`, or `sim3x-display --pictures <folder>` for
+//! pictures of its pages.
 
 use std::path::PathBuf;
 
-use sim3x_display::{DisplayError, write_pictures};
+use sim3x_display::{DisplayError, run, write_pictures};
 
 fn main() -> Result<(), DisplayError> {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::new("info,wgpu_hal=error"))
+        .with_env_filter(tracing_subscriber::EnvFilter::new(
+            "info,wgpu_hal=error,maplibre=warn",
+        ))
         .init();
-    let folder = std::env::args_os()
-        .nth(1)
-        .map_or_else(|| PathBuf::from("."), PathBuf::from);
-    write_pictures(&folder)
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|first| first == "--pictures") {
+        let folder = args
+            .next()
+            .map_or_else(|| PathBuf::from("."), PathBuf::from);
+        return write_pictures(&folder);
+    }
+    run()
 }
