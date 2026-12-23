@@ -26,23 +26,27 @@ struct Shared {
     pulse: AtomicU32,
     /// The device has failed for good.
     lost: AtomicBool,
+    /// Changes when all that was ordered so far is no longer true.
+    hushed: AtomicU32,
 }
 
 /// The end beside the frames.
 pub(crate) struct Line {
-    orders: Producer<Order>,
+    orders: Producer<(u32, Order)>,
     shared: Arc<Shared>,
     pulse: u32,
     /// Frames since the pulse changed.
     still: u32,
+    hushed: u32,
 }
 
 /// The end in the device's callback.
 pub(crate) struct Filler {
-    orders: Consumer<Order>,
+    orders: Consumer<(u32, Order)>,
     shared: Arc<Shared>,
     mixer: Mixer,
     channels: usize,
+    hushed: u32,
 }
 
 /// What the device tells of a failure.
@@ -57,12 +61,14 @@ pub(crate) fn line(bank: Bank, channels: usize) -> (Line, Filler, Fault) {
         shared: Arc::clone(&shared),
         pulse: 0,
         still: 0,
+        hushed: 0,
     };
     let filler = Filler {
         orders: consumer,
         shared: Arc::clone(&shared),
         mixer: Mixer::new(bank),
         channels: channels.max(1),
+        hushed: 0,
     };
     (line, filler, Fault(shared))
 }
@@ -82,7 +88,14 @@ pub(crate) enum Health {
 impl Line {
     /// Passes `order` on; false when there is no room for it now.
     pub(crate) fn give(&mut self, order: Order) -> bool {
-        self.orders.push(order).is_ok()
+        self.orders.push((self.hushed, order)).is_ok()
+    }
+
+    /// Falls silent, and takes back what was ordered so far. A device that sleeps takes its
+    /// orders when it wakes, and by then they would be heard long after their cause.
+    pub(crate) fn hush(&mut self) {
+        self.hushed = self.hushed.wrapping_add(1);
+        self.shared.hushed.store(self.hushed, Ordering::Release);
     }
 
     /// Looks after the device, once for every frame.
@@ -109,9 +122,16 @@ impl Line {
 impl Filler {
     /// Fills `data`, which holds a sample for each channel in turn.
     pub(crate) fn fill<T: Sample + FromSample<f32>>(&mut self, data: &mut [T]) {
+        self.hush(self.shared.hushed.load(Ordering::Acquire));
         while self.mixer.has_room() {
-            let Ok(order) = self.orders.pop() else { break };
-            self.mixer.obey(order);
+            let Ok((given, order)) = self.orders.pop() else {
+                break;
+            };
+            // The order may be newer than the hush that was read above.
+            self.hush(given);
+            if given == self.hushed {
+                self.mixer.obey(order);
+            }
         }
         for frame in data.chunks_mut(self.channels) {
             let sample = T::from_sample(self.mixer.next_sample());
@@ -124,6 +144,14 @@ impl Filler {
             }
         }
         self.shared.pulse.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Falls silent if the hush of the number `hushed` is a new one.
+    fn hush(&mut self, hushed: u32) {
+        if hushed.wrapping_sub(self.hushed).cast_signed() > 0 {
+            self.hushed = hushed;
+            self.mixer.hush();
+        }
     }
 }
 

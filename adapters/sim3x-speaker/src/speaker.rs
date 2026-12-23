@@ -1,7 +1,7 @@
 //! What a host shows its avionics to.
 
 use sim3x_avionics::Suite;
-use sim3x_sound::{Listener, Order};
+use sim3x_sound::Listener;
 use tracing::{info, warn};
 
 use crate::device::{DeviceError, Found, Playing, find};
@@ -59,7 +59,12 @@ impl Speaker {
                         .hear(source, suite, volume, |order| line.give(order));
                 }
                 // What it slept through is no longer true when it wakes.
-                Health::Asleep { .. } => self.listener.forget(),
+                Health::Asleep { knock } => {
+                    if knock {
+                        playing.line.hush();
+                    }
+                    self.listener.forget();
+                }
                 Health::Lost => {
                     info!("the sound device is gone; looking for another");
                     self.listener.forget();
@@ -76,7 +81,7 @@ impl Speaker {
     pub fn rest(&mut self) {
         self.listener.forget();
         if let State::Playing(playing) = &mut self.state {
-            playing.line.give(Order::Hold(Default::default()));
+            playing.line.hush();
         }
     }
 

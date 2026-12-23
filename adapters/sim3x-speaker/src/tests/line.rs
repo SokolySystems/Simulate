@@ -55,3 +55,22 @@ fn a_device_that_asks_for_nothing_is_asleep_until_it_asks_again() {
     fault.tell();
     assert_eq!(line.look(), Health::Lost);
 }
+
+#[test]
+fn what_was_ordered_before_a_hush_is_not_heard_after_it() {
+    let (mut line, mut filler, _fault) = line(Bank::full(RATE_HZ), 1);
+    let loudest = |data: &[f32]| data.iter().fold(0.0_f32, |most, s| most.max(s.abs()));
+    let mut second = vec![0.0_f32; RATE_HZ as usize];
+    // The device slept while these came.
+    assert!(line.give(Order::Play(Sound::Traffic)));
+    line.hush();
+    filler.fill(&mut second);
+    assert_eq!(loudest(&second), 0.0);
+    assert!(line.give(Order::Play(Sound::Traffic)));
+    filler.fill(&mut second[..2_000]);
+    assert!(loudest(&second[..2_000]) > 0.1);
+    // Put away in the middle of a word, it does not end the word when it is back.
+    line.hush();
+    filler.fill(&mut second);
+    assert_eq!(loudest(&second[200..]), 0.0);
+}

@@ -160,6 +160,13 @@ impl Mixer {
         }
     }
 
+    /// Falls silent and forgets what waits.
+    pub fn hush(&mut self) {
+        self.waiting = Waiting::default();
+        self.held = Held::default();
+        self.cut_short(|_| true);
+    }
+
     fn play(&mut self, sound: Sound) {
         self.waiting.push(sound);
         if Urgency::of(sound) == Urgency::Warning {
