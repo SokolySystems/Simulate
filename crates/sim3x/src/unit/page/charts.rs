@@ -81,11 +81,12 @@ pub(super) fn draw(
     p.scene(|ui| {
         ui.hit(body, Act::Map(MapAct::Look));
         ui.clip(body, |ui| {
-            layers::plan(ui.canvas, suite, &map);
+            layers::plan(ui.canvas, view, &map);
             traffic::on_map(ui.canvas, suite, &map);
             layers::ownship(ui.canvas, suite, &map);
             chart_frame::chrome(ui, view, &map);
             features::draw(ui, view, &map);
+            super::map::plan_info(ui, view, body);
         });
     })?;
     Ok(Some(map))

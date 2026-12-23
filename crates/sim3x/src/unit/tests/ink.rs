@@ -1,6 +1,6 @@
 //! What a frame draws, read back out of its scenes in the screen's own pixels.
 
-use indicate_instrument_scene::{Cmd, SceneCmds};
+use indicate_instrument_scene::{Cmd, PaintMode, SceneCmds};
 use sim_glass::{Point, Rect, Rgba8, UnitFrame, pt};
 
 /// A chain of lines.
@@ -16,6 +16,17 @@ pub(super) struct Line {
 pub(super) struct Word {
     pub(super) text: String,
     pub(super) at: Point,
+    pub(super) size: f32,
+}
+
+/// Something filled with a colour.
+#[derive(Debug, Clone)]
+pub(super) struct Fill {
+    /// Its middle.
+    pub(super) at: Point,
+    pub(super) colour: Rgba8,
+    /// How many corners it has; none for a disc.
+    pub(super) corners: usize,
 }
 
 /// Everything a frame draws.
@@ -23,6 +34,7 @@ pub(super) struct Word {
 pub(super) struct Ink {
     pub(super) lines: Vec<Line>,
     pub(super) words: Vec<Word>,
+    pub(super) fills: Vec<Fill>,
 }
 
 /// Where the coordinates and the paint of a scene are.
@@ -31,6 +43,7 @@ struct Pen {
     origin: Point,
     turned: f32,
     stroke: Rgba8,
+    fill: Rgba8,
     width: f32,
 }
 
@@ -52,6 +65,10 @@ impl Pen {
     }
 }
 
+fn fills(mode: PaintMode) -> bool {
+    mode != PaintMode::Stroke
+}
+
 impl Ink {
     /// The ink of every scene of `frame`.
     pub(super) fn of(frame: &UnitFrame) -> Self {
@@ -69,6 +86,7 @@ impl Ink {
             origin: pt(0.0, 0.0),
             turned: 0.0,
             stroke: Rgba8::rgb(0, 0, 0),
+            fill: Rgba8::rgb(0, 0, 0),
             width: 0.0,
         };
         let mut saved = Vec::new();
@@ -83,13 +101,41 @@ impl Ink {
                     self.lines.push(pen.line([[x1, y1], [x2, y2]]));
                 }
                 Cmd::Polyline { points } => self.lines.push(pen.line(points.iter())),
-                Cmd::Text { x, y, text, .. } => self.words.push(Word {
+                Cmd::Text {
+                    x, y, text, size, ..
+                } => self.words.push(Word {
                     text: text.to_owned(),
                     at: pen.place([x, y]),
+                    size,
                 }),
+                Cmd::FillColor { color } => pen.fill = color,
+                Cmd::Polygon { mode, points } if fills(mode) => {
+                    let corners = points.iter().count();
+                    let sum = points
+                        .iter()
+                        .fold([0.0; 2], |[x, y], p| [x + p[0], y + p[1]]);
+                    self.fill(&pen, sum.map(|sum| sum / corners as f32), corners);
+                }
+                Cmd::Rect { mode, x, y, w, h } if fills(mode) => {
+                    self.fill(&pen, [x + w / 2.0, y + h / 2.0], 4);
+                }
+                Cmd::Circle { mode, cx, cy, .. } if fills(mode) => self.fill(&pen, [cx, cy], 0),
                 _ => {}
             }
         }
+    }
+
+    fn fill(&mut self, pen: &Pen, middle: [f32; 2], corners: usize) {
+        self.fills.push(Fill {
+            at: pen.place(middle),
+            colour: pen.fill,
+            corners,
+        });
+    }
+
+    /// Whether `text` is lettered in `rect`.
+    pub(super) fn says(&self, rect: Rect, text: &str) -> bool {
+        self.words_in(rect).any(|word| word.text == text)
     }
 
     /// The words in `rect`.

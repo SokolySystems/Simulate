@@ -1,97 +1,118 @@
 //! Airports drawn with their runways.
 
-use sim_glass::{Canvas, MapProjection, Rgba8, Theme, pt};
+use sim_glass::{Canvas, MapProjection, Rect, Rgba8, Theme, polar};
 
-use sim3x_avionics::earth::FEET_PER_NM;
-use sim3x_avionics::navdata::{Airport, PointKind};
+use sim3x_avionics::earth::{FEET_PER_METRE, FEET_PER_NM};
+use sim3x_avionics::navdata::{Airport, PointKind, Runway, Surface};
 
 use super::super::super::View;
-use super::super::super::style::narrow;
-use super::super::chart_frame::dashed;
+use super::super::super::detail::Shows;
+use super::super::super::style::{bold, narrow};
+use super::super::chart_frame::{dashed, scale_nm};
 
 /// Length of an extended centre line, nautical miles.
-const EXTENSION_NM: f64 = 5.0;
+const EXTENSION_NM: f64 = 12.5;
+/// How far out along it a runway's number stands: so many scale bars, but no farther than
+/// so many nautical miles.
+const NUMBER_AT: [f64; 2] = [2.5, 10.0];
 
-/// The runways of the airports near, to scale.
+/// The runways of the airports near, to scale, where the map is close enough.
 pub(crate) fn diagrams(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection) {
+    let shows = Shows::on(view, map);
+    if !shows.pavement() {
+        return;
+    }
     for airport in &view.cache.around.airports {
-        diagram(c, airport, map);
+        for runway in &airport.runways {
+            pavement(c, runway, map);
+            if shows.runway_numbers() {
+                numbers(c, runway, map);
+            }
+        }
     }
 }
 
 /// One airport's runways with their numbers.
 pub(crate) fn diagram(c: &mut Canvas<'_>, airport: &Airport, map: &MapProjection) {
-    let feet_per_px = map.metres_per_pixel() * sim3x_avionics::earth::FEET_PER_METRE;
     for runway in &airport.runways {
-        let [a, b] = &runway.ends;
-        let ends = [a, b].map(|end| map.project(end.threshold.lat_deg, end.threshold.lon_deg));
-        let [from, to] = ends;
-        let width = (runway.width_ft / feet_per_px).clamp(3.0, 40.0) as f32;
-        let hard = !matches!(
-            runway.surface.as_str(),
-            "Turf" | "Dirt" | "Gravel" | "Water"
-        );
-        let surface = if hard {
-            Rgba8::rgb(196, 200, 204)
-        } else {
-            Rgba8::rgb(106, 142, 84)
-        };
-        c.line(from, to, width + 2.0, Theme::BLACK);
-        c.line(from, to, width, surface);
-        let long = (from.x - to.x).hypot(from.y - to.y);
-        if long < 40.0 {
-            continue;
-        }
-        for (end, place) in [a, b].into_iter().zip(ends) {
-            let turned = map.screen_angle(end.course_deg + 180.0);
-            let at = sim_glass::polar(place, 13.0, turned);
-            c.disc(at, 10.0, Theme::DARK_SHADE);
-            c.text(at, narrow(10.0, Theme::WHITE), &end.ident);
-        }
+        pavement(c, runway, map);
+        numbers(c, runway, map);
     }
 }
 
-/// The extended centre lines of the plan's first and last airports, or of the nearest.
+fn pavement(c: &mut Canvas<'_>, runway: &Runway, map: &MapProjection) {
+    let feet_per_px = map.metres_per_pixel() * FEET_PER_METRE;
+    let ends = runway.ends.each_ref();
+    let [from, to] = ends.map(|end| map.project(end.threshold.lat_deg, end.threshold.lon_deg));
+    let width = (runway.width_ft / feet_per_px).clamp(3.0, 40.0) as f32;
+    let surface = if Surface::named(&runway.surface) == Surface::Soft {
+        Rgba8::rgb(106, 142, 84)
+    } else {
+        Rgba8::rgb(196, 200, 204)
+    };
+    c.line(from, to, width + 2.0, Theme::BLACK);
+    c.line(from, to, width, surface);
+}
+
+/// The numbers beyond the ends of a runway long enough on the screen to tell them apart.
+fn numbers(c: &mut Canvas<'_>, runway: &Runway, map: &MapProjection) {
+    let ends = runway.ends.each_ref();
+    let places = ends.map(|end| map.project(end.threshold.lat_deg, end.threshold.lon_deg));
+    let [from, to] = places;
+    if (from.x - to.x).hypot(from.y - to.y) < 40.0 {
+        return;
+    }
+    for (end, place) in ends.into_iter().zip(places) {
+        let at = polar(place, 13.0, map.screen_angle(end.course_deg + 180.0));
+        c.disc(at, 10.0, Theme::DARK_SHADE);
+        c.text(at, narrow(10.0, Theme::WHITE), &end.ident);
+    }
+}
+
+/// The airport the flight leads to, or the nearest.
+fn led_to<'a>(view: &View<'a>) -> Option<&'a str> {
+    let planned = view.suite.fms.plan.points.iter().map(|p| &p.point);
+    let direct = view.suite.fms.leg.iter().map(|leg| &leg.to.point);
+    let mut airports = planned
+        .chain(direct)
+        .filter(|point| point.kind == PointKind::Airport);
+    let nearest = view.suite.nearest_airport.as_ref();
+    let point = airports.next_back().or(nearest)?;
+    Some(&point.ident)
+}
+
+/// The extended centre lines of the runways of the airport the flight leads to, each with
+/// its number.
 pub(crate) fn extensions(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection) {
-    let points = &view.suite.fms.plan.points;
-    let destination = points
-        .iter()
-        .rev()
-        .find(|p| p.point.kind == PointKind::Airport)
-        .map(|p| p.point.ident.as_str());
-    let nearest = view
-        .suite
-        .nearest_airport
-        .as_ref()
-        .map(|p| p.ident.as_str());
-    let Some(ident) = destination.or(nearest) else {
+    const GREEN: Rgba8 = Rgba8::rgb(108, 204, 92);
+    const DARK_GREEN: Rgba8 = Rgba8::rgb(28, 58, 28);
+    let shows = Shows::on(view, map);
+    let airports = &view.cache.around.airports;
+    let airport = led_to(view).and_then(|ident| airports.iter().find(|a| a.point.ident == ident));
+    let Some(airport) = airport.filter(|_| shows.runway_extensions()) else {
         return;
     };
-    let airports = &view.cache.airports;
-    let Some(airport) = airports.iter().find(|a| a.point.ident == ident) else {
-        return;
+    let ends = || airport.runways.iter().flat_map(|runway| &runway.ends);
+    let out = |end: &sim3x_avionics::navdata::RunwayEnd, nm: f64| {
+        let at = end.threshold.moved(end.course_deg + 180.0, nm);
+        map.project(at.lat_deg, at.lon_deg)
     };
-    for end in airport.runways.iter().flat_map(|runway| &runway.ends) {
-        let far = end.threshold.moved(end.course_deg + 180.0, EXTENSION_NM);
-        let ends = [end.threshold, far].map(|at| map.project(at.lat_deg, at.lon_deg));
-        dashed(c, &ends, 1.8, Theme::WHITE);
-        for mile in 1..=(EXTENSION_NM as u8) {
-            let at = end.threshold.moved(end.course_deg + 180.0, f64::from(mile));
-            let place = map.project(at.lat_deg, at.lon_deg);
-            let across = map.screen_angle(end.course_deg + 90.0);
-            let half = 5.0;
-            c.line(
-                sim_glass::polar(place, half, across),
-                sim_glass::polar(place, -half, across),
-                1.8,
-                Theme::WHITE,
-            );
-        }
-        let [_, far] = ends;
-        if map.rect.contains(far) {
-            let at = pt(far.x, far.y);
-            super::label(c, at, 9.5, Theme::WHITE, &end.ident);
-        }
+    for end in ends() {
+        let line = [out(end, 0.0), out(end, EXTENSION_NM)];
+        c.path(&line, 4.6, DARK_GREEN);
+        dashed(c, &line, 2.4, GREEN);
+    }
+    if !shows.runway_numbers() {
+        return;
+    }
+    let [bars, most_nm] = NUMBER_AT;
+    let nm = (scale_nm(map) * bars).min(most_nm);
+    for end in ends() {
+        let style = bold(10.5, Theme::BLACK);
+        let plate = Rect::centred(out(end, nm), c.width(style, &end.ident) + 7.0, 16.0);
+        c.fill(plate, Theme::WHITE);
+        c.frame(plate, 1.0, Theme::BLACK);
+        c.text(plate.centre(), style, &end.ident);
     }
 }
 

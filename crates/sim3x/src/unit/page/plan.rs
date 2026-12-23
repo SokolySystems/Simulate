@@ -149,9 +149,9 @@ fn map_above(
         p.scene(|ui| layers::no_position(ui.canvas, rect))?;
         return Ok(None);
     };
-    p.map(chart_frame::ground(view.suite, "page", map, range_nm));
-    map::under(p, view, &map, range_nm)?;
-    map::over(p, view, &map, range_nm)?;
+    p.map(chart_frame::ground(view, "page", map));
+    map::under(p, view, &map)?;
+    map::over(p, view, &map)?;
     p.scene(|ui| ui.clip(rect, |ui| chart_frame::chrome(ui, view, &map)))?;
     Ok(Some(map))
 }

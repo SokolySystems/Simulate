@@ -1,4 +1,5 @@
 use sim3x_avionics::earth::LatLon;
+use sim3x_avionics::navdata::AirwayLevel;
 
 use super::{AirwayFix, Airways};
 use crate::fixtures::delaware_pack;
@@ -34,16 +35,33 @@ fn an_airway_is_not_flown_across_a_gap() {
 }
 
 #[test]
-fn the_legs_of_low_airways_are_found_by_either_end() {
+fn the_legs_of_the_airways_of_a_level_are_found_by_either_end() {
     let airways = Airways::read(&delaware_pack()).expect("the fixture is a pack");
     let cedar_lake = LatLon::new(39.537_672, -74.967_144);
-    let legs = airways.legs_near(cedar_lake, 5.0, 9);
+    let low = |radius_nm, limit| airways.legs_near(cedar_lake, radius_nm, AirwayLevel::Low, limit);
+    let legs = low(5.0, 9);
     assert_eq!(legs.len(), 1, "{legs:?}");
     assert_eq!(legs[0].route, "V16");
-    assert_eq!(legs[0].ends[1], cedar_lake);
-    assert_eq!(airways.legs_near(cedar_lake, 60.0, 9).len(), 2);
+    assert_eq!(idents(&legs[0].ends), ["BRIEF", "VCN"]);
+    assert_eq!(legs[0].ends[1].at, cedar_lake);
+    assert_eq!(low(60.0, 9).len(), 2);
     // With room for one it is the nearest, though not the first of its airway.
-    assert_eq!(airways.legs_near(cedar_lake, 60.0, 1), legs);
+    assert_eq!(low(60.0, 1), legs);
+
+    let high = airways.legs_near(cedar_lake, 5.0, AirwayLevel::High, 9);
+    assert_eq!(high.len(), 1, "{high:?}");
+    assert_eq!(high[0].route, "J42");
+}
+
+#[test]
+fn an_altitude_that_is_not_published_is_not_nought() {
+    let airways = Airways::read(&delaware_pack()).expect("the fixture is a pack");
+    let minimums: Vec<Option<f64>> = airways
+        .between("V16", "ENO", "VCN")
+        .iter()
+        .map(|fix| fix.minimum_ft)
+        .collect();
+    assert_eq!(minimums, [Some(1_800.0), None, None]);
 }
 
 #[test]

@@ -8,7 +8,8 @@ use std::time::Instant;
 
 use sim3x_avionics::earth::LatLon;
 use sim3x_avionics::navdata::{
-    AirspaceClass, ApproachGuidance, FixRole, NavDb, PointKind, ProcedureFix, ProcedureKind,
+    AirportMark, AirspaceClass, AirwayLevel, ApproachGuidance, FixRole, LandingPlace, NavDb,
+    NavaidKind, PointKind, ProcedureFix, ProcedureKind, Surface,
 };
 
 use super::Sim3xNavDb;
@@ -117,6 +118,38 @@ fn check_airspace(db: &Sim3xNavDb) {
     assert_eq!(shelves[0].floor_ft, 0.0, "the airport is under the core");
 }
 
+fn check_marks(db: &Sim3xNavDb) {
+    let corners = [225.0, 45.0].map(|course| WILMINGTON.moved(course, 60.0));
+    let marks = db.airport_marks(corners, 2_000);
+    let count = |is: fn(&AirportMark) -> bool| marks.iter().filter(|mark| is(mark)).count();
+    let kinds = [
+        ("heliports", count(|m| m.place == LandingPlace::Heliport)),
+        ("private", count(|m| m.private)),
+        ("public", count(|m| !m.private)),
+        ("serviced", count(|m| m.serviced)),
+        ("hard", count(|m| m.surface == Surface::Hard)),
+        ("soft", count(|m| m.surface == Surface::Soft)),
+        ("with an approach", count(|m| m.instrument)),
+    ];
+    tracing::info!(?kinds, "airports within 42 nm");
+    assert!(kinds.iter().all(|(_, count)| *count > 5), "{kinds:?}");
+
+    let navaids = db.navaid_marks(corners, 99);
+    let dupont = navaids.iter().find(|mark| mark.point.ident == "DQO");
+    assert_eq!(dupont.map(|mark| mark.kind), Some(NavaidKind::Vortac));
+
+    let legs = db.airway_legs(WILMINGTON, 60.0, AirwayLevel::Low, 400);
+    let known = legs.iter().filter(|leg| leg.minimum_ft.is_some()).count();
+    tracing::info!(
+        legs = legs.len(),
+        known,
+        "low airway legs with a minimum altitude"
+    );
+    let minimums = legs.iter().filter_map(|leg| leg.minimum_ft);
+    assert!(minimums.clone().count() > 5);
+    assert!(minimums.clone().all(|ft| (1_000.0..18_000.0).contains(&ft)));
+}
+
 fn time(what: &str, ask: impl Fn() -> usize) {
     const TIMES: u32 = 50;
     let start = Instant::now();
@@ -149,7 +182,11 @@ fn measure(db: &Sim3xNavDb) {
         db.airspaces(WILMINGTON, 200.0).len()
     });
     time("airway legs within 200 nm", || {
-        db.airway_legs(WILMINGTON, 200.0, 400).len()
+        db.airway_legs(WILMINGTON, 200.0, AirwayLevel::Low, 400)
+            .len()
+    });
+    time("airports of a map 100 nm wide", || {
+        db.airport_marks(box_of(127.0), 90).len()
     });
     time("name search", || {
         db.searching("new", false, WILMINGTON, 20).len()
@@ -171,6 +208,7 @@ fn a_real_cycle_has_the_delaware_valley() {
     check_approaches(&db);
     check_airway(&db);
     check_airspace(&db);
+    check_marks(&db);
     measure(&db);
 }
 

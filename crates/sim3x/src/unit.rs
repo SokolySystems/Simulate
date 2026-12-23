@@ -7,6 +7,7 @@
 mod act;
 mod cache;
 mod data_bar;
+mod detail;
 mod drum;
 mod eis;
 mod fields;

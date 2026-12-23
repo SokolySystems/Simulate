@@ -9,6 +9,7 @@ use sim3x_avionics::suite::settings::{CautionElevation, LookAhead};
 
 use super::super::View;
 use super::super::act::{Act, HazardWindow, MapAct, Popup};
+use super::super::detail::Shows;
 use super::super::forms::Row;
 use super::super::painter::Painter;
 use super::super::style::{bold, narrow};
@@ -18,9 +19,6 @@ use super::layers::{self, Bands};
 use super::warning::level_colour;
 
 pub(crate) use obstacle::draw as obstacles;
-
-/// Obstacles show up to this range, nautical miles.
-const OBSTACLES_NM: f64 = 12.0;
 
 /// The page.
 pub(super) fn draw(
@@ -52,9 +50,9 @@ pub(super) fn draw(
     p.shade(rect, &layers::relief(suite, &map, &view.cache.relief))?;
     p.scene(|ui| {
         ui.clip(rect, |ui| {
-            layers::points(ui.canvas, view, &map, range_nm);
-            layers::plan(ui.canvas, suite, &map);
-            if chart_frame::scale_nm(&map) <= OBSTACLES_NM {
+            layers::points(ui.canvas, view, &map);
+            layers::plan(ui.canvas, view, &map);
+            if Shows::on(view, &map).obstacles() {
                 obstacle::draw(ui.canvas, view, &map);
             }
         });

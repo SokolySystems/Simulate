@@ -1,13 +1,19 @@
 //! The map under a finger.
 
+mod marks;
+mod pointing;
+mod ranging;
+mod setting_up;
+
 use sim_glass::{TouchPhase, pt};
 
+use super::album::set_map;
 use super::crew::Crew;
 use crate::unit::Key;
 use crate::unit::act::{Act, MapAct, Page, PointFor};
 use sim3x_avionics::command::Command;
 use sim3x_avionics::suite::fms::PlanCommand;
-use sim3x_avionics::suite::settings::Inset;
+use sim3x_avionics::suite::settings::{Inset, MapOrientation};
 
 #[test]
 fn a_drag_pans_the_map_with_the_finger_and_back_follows_again() {
@@ -77,26 +83,18 @@ fn touching_the_elevation_stores_a_waypoint_there() {
 fn the_arrow_turns_the_map_north_and_back() {
     let mut crew = Crew::aboard();
     let up = |crew: &Crew| crew.unit.projection.unwrap().up_true_deg;
+    // North is up until the crew wants it otherwise; the arrow then turns to the track.
+    assert!(up(&crew).abs() < 0.01);
+    crew.tap(&Act::Map(MapAct::ToggleNorth));
+    assert!(up(&crew) > 1.0);
+    crew.tap(&Act::Map(MapAct::ToggleNorth));
+    set_map(&mut crew, |map| map.orientation = MapOrientation::TrackUp);
+    crew.pass(0.5);
     assert!(up(&crew) > 1.0);
     crew.tap(&Act::Map(MapAct::ToggleNorth));
     assert!(up(&crew).abs() < 0.01);
     crew.tap(&Act::Map(MapAct::ToggleNorth));
     assert!(up(&crew) > 1.0);
-}
-
-#[test]
-fn a_distance_is_measured_between_two_places() {
-    let mut crew = Crew::aboard();
-    crew.finger(&[pt(900.0, 250.0)]);
-    crew.key(Key::Menu);
-    crew.tap_on(|act| match act {
-        Act::All(acts) => acts.contains(&Act::Map(MapAct::Measure)),
-        _ => false,
-    });
-    crew.finger(&[pt(1_000.0, 350.0)]);
-    let look = &crew.unit.state.map;
-    let (from, to) = (look.measured_from.unwrap(), look.cursor.unwrap());
-    assert!(from.distance_nm(to) > 1.0);
 }
 
 #[test]
@@ -167,9 +165,9 @@ fn the_busiest_rain_is_drawn_whole() {
 #[test]
 fn an_airport_flown_to_is_lettered_once() {
     let mut crew = Crew::aboard();
-    let around = &crew.unit.cache.around.points;
-    let airport = around.iter().find(|point| point.ident == "KABL");
-    let direct = PlanCommand::DirectTo(Box::new(airport.unwrap().clone()), None);
+    let around = &crew.unit.cache.around.marks;
+    let airport = around.iter().find(|mark| mark.point.ident == "KABL");
+    let direct = PlanCommand::DirectTo(Box::new(airport.unwrap().point.clone()), None);
     crew.flier.send(Command::Plan(direct));
     crew.pass(0.1);
     // Once on the map, and once in the data bar as where the leg leads.

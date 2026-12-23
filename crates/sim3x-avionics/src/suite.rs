@@ -185,6 +185,7 @@ impl Suite {
         let start = Start {
             at: fix.at,
             altitude_ft: fix.altitude_ft,
+            track_deg: fix.track_deg,
             wind: self.flight.wind,
         };
         self.glide = Glide::from(start, &self.aircraft, db);

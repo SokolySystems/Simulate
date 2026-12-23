@@ -5,7 +5,8 @@ use sim_glass::{Canvas, MapProjection, Point, Rect, Rgba8, Theme, pt};
 use sim3x_avionics::navdata::{Airspace, AirspaceClass};
 
 use super::super::super::View;
-use super::super::super::style::narrow;
+use super::super::super::detail::Shows;
+use super::super::super::style::bold;
 use super::super::chart_frame::{Pattern, blocks, patterned, toothed};
 use super::{may_show, traced};
 
@@ -66,12 +67,26 @@ const fn line_of(class: AirspaceClass) -> Line {
     }
 }
 
+/// How far above and below an airspace the aircraft still has to do with it, feet.
+const CONCERNS_FT: f64 = 1_000.0;
+/// The altitudes stand this far inside the edge, pixels.
+const LABEL_IN_PX: f32 = 22.0;
+/// The room they take, pixels.
+const LABEL_PX: [f32; 2] = [34.0, 32.0];
+
 /// An airspace as it falls on a map.
 #[derive(Debug, Clone)]
 pub(crate) struct Laid<'a> {
     space: &'a Airspace,
     /// Its outline, closed.
     points: Vec<Point>,
+    /// The aircraft is far above or below it.
+    faint: bool,
+}
+
+/// `colour`, for what the aircraft is far above or below.
+const fn faded(colour: Rgba8) -> Rgba8 {
+    Rgba8::rgba(colour.r, colour.g, colour.b, 130)
 }
 
 impl Laid<'_> {
@@ -93,6 +108,16 @@ impl Laid<'_> {
     fn draw(&self, c: &mut Canvas<'_>, window: Rect) {
         let line = line_of(self.space.class);
         let points = &self.points;
+        if self.faint {
+            let colour = faded(line.colour);
+            match line.edge {
+                Edge::Solid => c.path(points, 1.2, colour),
+                Edge::Dashed(pattern) => patterned(c, window, points, pattern, 1.2, colour),
+                Edge::Blocks => blocks(c, window, points, colour),
+                Edge::Toothed => toothed(c, window, points, 1.0, colour),
+            }
+            return;
+        }
         match line.edge {
             Edge::Solid => {
                 c.path(points, line.width + 2.4, line.beneath);
@@ -112,10 +137,28 @@ impl Laid<'_> {
             }
         }
     }
+
+    /// Places a little inside its edge at which its altitudes can stand, all round it.
+    fn label_places(&self) -> impl Iterator<Item = Point> + '_ {
+        const PLACES: usize = 40;
+        let count = self.points.len().max(1) as f32;
+        let sum = |get: fn(&Point) -> f32| self.points.iter().map(get).sum::<f32>();
+        let middle = pt(sum(|p| p.x) / count, sum(|p| p.y) / count);
+        let every = self.points.len().div_ceil(PLACES).max(1);
+        self.points.iter().step_by(every).map(move |edge| {
+            let (dx, dy) = (middle.x - edge.x, middle.y - edge.y);
+            let part = (LABEL_IN_PX / dx.hypot(dy).max(1.0)).min(1.0);
+            pt(edge.x + dx * part, edge.y + dy * part)
+        })
+    }
 }
 
-/// The airspaces that may show on `map`.
+/// The airspaces that may show on `map`, those that concern the aircraft last.
 pub(crate) fn airspaces<'a>(view: &View<'a>, map: &MapProjection) -> Vec<Laid<'a>> {
+    let suite = view.suite;
+    let altitude = suite.flight.altitude_ft;
+    let altitude = altitude.or(suite.sensed.gps.map(|fix| fix.altitude_ft));
+    let altitude = altitude.filter(|_| Shows::on(view, map).sorts_airspace());
     let mut laid = Vec::new();
     for space in &view.cache.around.airspaces {
         let mut points = traced(map, &space.outline);
@@ -123,8 +166,16 @@ pub(crate) fn airspaces<'a>(view: &View<'a>, map: &MapProjection) -> Vec<Laid<'a
             continue;
         }
         points.extend(points.first().copied());
-        laid.push(Laid { space, points });
+        let far =
+            |ft: f64| ft < space.floor_ft - CONCERNS_FT || ft > space.ceiling_ft + CONCERNS_FT;
+        let faint = altitude.is_some_and(far);
+        laid.push(Laid {
+            space,
+            points,
+            faint,
+        });
     }
+    laid.sort_by_key(|laid| !laid.faint);
     laid
 }
 
@@ -151,30 +202,78 @@ pub(crate) fn draw_airspaces(c: &mut Canvas<'_>, map: &MapProjection, laid: &[La
     for space in laid {
         space.draw(c, map.rect);
     }
-    for space in laid {
-        if matches!(space.space.class, AirspaceClass::B | AirspaceClass::C) {
-            altitudes(c, map.rect, space);
+}
+
+/// Letters the floors and ceilings of the airspaces `laid`, each where the others leave
+/// room; those that concern the aircraft choose first.
+pub(crate) fn airspace_altitudes(c: &mut Canvas<'_>, map: &MapProjection, laid: &[Laid<'_>]) {
+    /// More than find room on a map.
+    const LABELS: usize = 60;
+    let [wide, tall] = LABEL_PX;
+    let inside = map.rect.inset(20.0);
+    let mut taken: Vec<Point> = Vec::new();
+    for space in laid.iter().rev() {
+        let free = |at: &Point| {
+            let clear =
+                |other: &Point| (other.x - at.x).abs() > wide || (other.y - at.y).abs() > tall;
+            inside.contains(*at) && taken.iter().all(clear)
+        };
+        let place = space.label_places().find(free);
+        if let Some(at) = place.filter(|_| taken.len() < LABELS) {
+            taken.push(at);
+            limits(c, at, space);
         }
     }
 }
 
-/// The ceiling over the floor, in hundreds of feet, on an airspace's edge.
-fn altitudes(c: &mut Canvas<'_>, rect: Rect, laid: &Laid<'_>) {
-    let inside = rect.inset(24.0);
-    let Some(at) = laid.points.iter().find(|at| inside.contains(**at)) else {
-        return;
+/// A limit in hundreds of feet.
+fn hundreds(ft: f64) -> String {
+    if ft < 50.0 {
+        "SFC".to_owned()
+    } else {
+        format!("{:.0}", ft / 100.0)
+    }
+}
+
+/// The ceiling of a class D in brackets; for the others the ceiling over the floor.
+fn limits(c: &mut Canvas<'_>, at: Point, laid: &Laid<'_>) {
+    const LIGHT: f32 = 0.45;
+    let line = line_of(laid.space.class);
+    // The letters are small: lighter than the line, they still read.
+    let light = |part: u8| (f32::from(255 - part)).mul_add(LIGHT, f32::from(part)) as u8;
+    let Rgba8 { r, g, b, .. } = line.colour;
+    let letters = Rgba8::rgb(light(r), light(g), light(b));
+    let (letters, shade) = if laid.faint {
+        (faded(letters), Rgba8::rgba(0, 0, 0, 60))
+    } else {
+        (letters, Theme::SHADE)
     };
-    let colour = line_of(laid.space.class).colour;
-    let limits = [laid.space.floor_ft, laid.space.ceiling_ft];
-    let [floor, ceiling] = limits.map(|ft| {
-        if ft < 50.0 {
-            "SFC".to_owned()
-        } else {
-            format!("{:.0}", ft / 100.0)
-        }
-    });
-    c.fill(Rect::centred(*at, 26.0, 26.0), Theme::DARK_SHADE);
-    c.text(pt(at.x, at.y - 6.0), narrow(9.0, colour), &ceiling);
-    c.text(pt(at.x, at.y + 7.0), narrow(9.0, colour), &floor);
-    c.line(pt(at.x - 9.0, at.y), pt(at.x + 9.0, at.y), 1.0, colour);
+    let style = bold(10.5, letters);
+    let ceiling = hundreds(laid.space.ceiling_ft);
+    if laid.space.class == AirspaceClass::D {
+        let [wide, tall] = [c.width(style, &ceiling) / 2.0 + 6.0, 9.0];
+        c.fill(Rect::centred(at, wide * 2.0, tall * 2.0), shade);
+        c.text(at, style, &ceiling);
+        brackets(c, at, [wide, tall], letters);
+        return;
+    }
+    let floor = hundreds(laid.space.floor_ft);
+    let wide = c.width(style, &ceiling).max(c.width(style, &floor));
+    c.fill(Rect::centred(at, wide + 6.0, 28.0), shade);
+    c.text(pt(at.x, at.y - 7.5), style, &ceiling);
+    c.text(pt(at.x, at.y + 7.5), style, &floor);
+    let half = wide / 2.0 + 1.0;
+    c.line(pt(at.x - half, at.y), pt(at.x + half, at.y), 1.4, letters);
+}
+
+fn brackets(c: &mut Canvas<'_>, at: Point, [wide, tall]: [f32; 2], colour: Rgba8) {
+    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+        let place = |across: f32, down: f32| pt(at.x + x * across, at.y + y * down);
+        let corner = [
+            place(wide - 5.0, tall),
+            place(wide, tall),
+            place(wide, tall - 5.0),
+        ];
+        c.path(&corner, 1.5, colour);
+    }
 }

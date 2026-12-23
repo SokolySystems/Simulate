@@ -167,10 +167,14 @@ pub(crate) enum MapAct {
     ToggleNorth,
     /// Looks at what lies here; dragging pans.
     Look,
-    /// Looks at the next thing at the same place.
-    NextFeature,
-    /// Measures from the place being looked at.
+    /// Looks at another thing at the same place, so many further on.
+    TurnFeature(i32),
+    /// Measures a distance.
     Measure,
+    /// Measures it from here.
+    Reference(LatLon),
+    /// Removes so many steps of what the map shows.
+    Declutter(u8),
     /// Looks at a place.
     Go(LatLon),
 }
@@ -206,6 +210,18 @@ pub(crate) struct Choices {
     pub(crate) title: String,
     pub(crate) options: Vec<(String, Act)>,
     pub(crate) chosen: Option<usize>,
+}
+
+/// What is known of something on the map.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Told {
+    pub(crate) kind: &'static str,
+    pub(crate) name: String,
+    /// Names and values.
+    pub(crate) facts: Vec<(&'static str, String)>,
+    pub(crate) text: String,
+    /// The points it leads to.
+    pub(crate) points: Vec<NavPoint>,
 }
 
 /// A keypad and what has been typed on it.
@@ -251,6 +267,8 @@ pub(crate) enum Popup {
     LeanAssist,
     Hazard(HazardWindow),
     Find(PointFor),
+    /// What is known of something on the map.
+    Feature(Box<Told>),
     Choices(Box<Choices>),
     /// Asks before doing something.
     Confirm {

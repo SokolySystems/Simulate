@@ -1,5 +1,11 @@
 //! How the moving map is set up.
 
+mod features;
+
+pub use features::{
+    AirportFeatures, AirspaceFeatures, Airways, DetailLevel, MapLayers, NavaidFeatures, TextSize,
+};
+
 use serde::{Deserialize, Serialize};
 
 use super::shown::{TrafficOnMap, WeatherOnMap};
@@ -8,64 +14,26 @@ use super::shown::{TrafficOnMap, WeatherOnMap};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum MapOrientation {
     /// True north.
+    #[default]
     NorthUp,
     /// The ground track.
-    #[default]
     TrackUp,
     /// The course of the leg being flown.
     CourseUp,
 }
 
-/// What is drawn on the map.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MapLayers {
-    /// Shaded terrain heights.
-    pub topography: bool,
-    /// Terrain near the aircraft's altitude in yellow and red.
-    pub terrain: bool,
-    /// Airports.
-    pub airports: bool,
-    /// Navaids.
-    pub navaids: bool,
-    /// Intersections and visual points.
-    pub fixes: bool,
-    /// Stored waypoints.
-    pub user_points: bool,
-    /// Airspaces.
-    pub airspace: bool,
-    /// Low-altitude airways.
-    pub airways: bool,
-    /// Obstacles.
-    pub obstacles: bool,
-    /// Traffic.
-    pub traffic: bool,
-    /// The weather received over the data link.
-    pub weather: bool,
-    /// Roads.
-    pub roads: bool,
-    /// Cities.
-    pub cities: bool,
+/// The kind of chart the map looks like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum MapType {
+    /// For flight by sight: coloured ground.
+    #[default]
+    Vfr,
+    /// For flight by instruments: a white ground with dark airways and symbols.
+    Ifr,
 }
 
-impl Default for MapLayers {
-    fn default() -> Self {
-        Self {
-            topography: true,
-            terrain: false,
-            airports: true,
-            navaids: true,
-            fixes: false,
-            user_points: true,
-            airspace: true,
-            airways: false,
-            obstacles: true,
-            traffic: true,
-            weather: true,
-            roads: true,
-            cities: true,
-        }
-    }
-}
+/// The least and the most fuel reserve the rings can be set to, minutes.
+const RESERVE_MIN: [u16; 2] = [0, 23 * 60 + 59];
 
 /// How the moving map is set up.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -78,52 +46,80 @@ pub struct MapSetup {
     pub north_up_on_ground: bool,
     /// The range follows the next waypoint.
     pub auto_zoom: bool,
+    /// How much is drawn at a range.
+    pub detail: DetailLevel,
     /// The compass arc is drawn.
     pub compass_arc: bool,
-    /// The plan's next points are listed beside the map.
+    /// The leg being flown is named on the map and on the charts.
     pub plan_info: bool,
-    /// Extended centre lines of the plan's runways are drawn.
-    pub runway_extensions: bool,
-    /// Length of the vector ahead of the aircraft, seconds of flight.
-    pub track_vector_s: Option<u16>,
-    /// The arc on which the selected altitude is reached is drawn.
-    pub altitude_arc: bool,
-    /// The reserve of the fuel range rings, minutes; none hides them.
-    pub fuel_reserve_min: Option<u16>,
+    /// The kind of chart it looks like.
+    pub map_type: MapType,
+    /// The fuel range rings are drawn.
+    pub fuel_range: bool,
+    /// The reserve they keep, minutes.
+    pub fuel_reserve_min: u16,
     /// The glide range ring is drawn.
     pub glide_ring: bool,
-    /// The line to the best airport is drawn.
-    pub best_airport_line: bool,
+    /// The arc on which the selected altitude is reached is drawn.
+    pub altitude_arc: bool,
+    /// Length of the vector ahead of the aircraft, seconds of flight.
+    pub track_vector_s: Option<u16>,
     /// The flown track is drawn.
     pub track_log: bool,
-    /// The wind arrow is drawn.
-    pub wind_arrow: bool,
-    /// What is drawn.
+    /// The line to the best airport is drawn.
+    pub best_airport_line: bool,
+    /// The ground, the weather and the traffic.
     pub layers: MapLayers,
+    /// The airports and what belongs to them.
+    pub airports: AirportFeatures,
+    /// The navaids, fixes and airways.
+    pub navaids: NavaidFeatures,
+    /// The airspaces.
+    pub airspaces: AirspaceFeatures,
     /// What of the traffic is drawn, while it is.
     pub traffic: TrafficOnMap,
     /// What of the weather is drawn, while it is.
     pub weather: WeatherOnMap,
 }
 
+impl MapSetup {
+    /// Changes the reserve of the fuel range rings by some minutes.
+    pub fn change_reserve(&mut self, minutes: i16) {
+        let [least, most] = RESERVE_MIN;
+        let changed = self.fuel_reserve_min.saturating_add_signed(minutes);
+        self.fuel_reserve_min = changed.clamp(least, most);
+    }
+
+    /// Whether airspaces far from the aircraft's altitude are drawn faintly: the setting
+    /// has no meaning on a map for flight by instruments.
+    #[must_use]
+    pub fn sorts_airspace_by_altitude(&self) -> bool {
+        self.airspaces.by_altitude && self.map_type == MapType::Vfr
+    }
+}
+
 impl Default for MapSetup {
     fn default() -> Self {
         Self {
-            orientation: MapOrientation::TrackUp,
+            orientation: MapOrientation::NorthUp,
             north_up_above_nm: None,
             north_up_on_ground: false,
             auto_zoom: false,
+            detail: DetailLevel::Normal,
             compass_arc: true,
             plan_info: false,
-            runway_extensions: true,
-            track_vector_s: Some(60),
-            altitude_arc: true,
-            fuel_reserve_min: Some(45),
+            map_type: MapType::Vfr,
+            fuel_range: true,
+            fuel_reserve_min: 45,
             glide_ring: false,
-            best_airport_line: false,
+            altitude_arc: true,
+            track_vector_s: Some(60),
             track_log: true,
-            wind_arrow: false,
+            best_airport_line: false,
             layers: MapLayers::default(),
+            airports: AirportFeatures::default(),
+            navaids: NavaidFeatures::default(),
+            airspaces: AirspaceFeatures::default(),
             traffic: TrafficOnMap::default(),
             weather: WeatherOnMap::default(),
         }

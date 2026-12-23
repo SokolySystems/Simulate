@@ -5,43 +5,25 @@ use std::collections::HashMap;
 
 use sim3x_avionics::Suite;
 use sim3x_avionics::earth::LatLon;
-use sim3x_avionics::navdata::{
-    Airport, Airspace, AirwayLeg, NavDb, NavPoint, Obstacle, PointKind, ProcedureHead,
-};
+use sim3x_avionics::navdata::{Airport, Airspace, NavDb, NavPoint, PointKind, ProcedureHead};
 
 use super::act::{Entry, Nearest, Page, Popup};
+use super::detail::Shows;
 use super::state::State;
 
+mod around;
 mod relief;
 
+pub(crate) use around::Around;
 pub(crate) use relief::{Relief, SIDE as RELIEF_SIDE};
 
 /// Seconds a list of what is near holds.
 const NEAR_S: f64 = 5.0;
-/// Seconds what is on the map holds.
-const MAP_S: f64 = 10.0;
 /// Entries of a list of what is nearest.
 const NEAREST: usize = 25;
-/// Points drawn on the map.
-const MAP_POINTS: usize = 140;
 /// How far round the aircraft the heights are looked at when it is warned of them,
 /// nautical miles.
 const WARNED_NM: f64 = 3.0;
-/// Map ranges at which airport diagrams show, nautical miles.
-const DIAGRAM_NM: f64 = 5.0;
-
-/// What is on the map.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Around {
-    key: Option<([i64; 2], u32)>,
-    at_s: f64,
-    pub(crate) points: Vec<NavPoint>,
-    pub(crate) airspaces: Vec<Airspace>,
-    pub(crate) obstacles: Vec<Obstacle>,
-    pub(crate) airways: Vec<AirwayLeg>,
-    /// Airports drawn with their runways.
-    pub(crate) airports: Vec<Airport>,
-}
 
 /// The airport being looked at.
 #[derive(Debug, Clone)]
@@ -102,11 +84,12 @@ impl Cache {
                 self.refresh_nearest(nearest, here, db, now_s);
             }
         }
-        if let Some((centre, reach)) = state.looks_at(suite) {
-            self.around.refresh(centre, reach, suite, db, now_s);
+        if let Some(sight) = state.sight(suite) {
+            let shows = Shows::of(suite, state, sight.scale_nm);
+            self.around.refresh(sight, shows, db, now_s);
             let shaded = matches!(state.page, Page::Terrain) || suite.settings.map.layers.terrain;
             if shaded && state.split {
-                self.relief.refresh(centre, reach, db, now_s);
+                self.relief.refresh(sight.centre, sight.reach_nm, db, now_s);
             }
         }
         self.look_up(suite, state, db);
@@ -191,73 +174,5 @@ impl Cache {
                 self.details.insert(ident.to_owned(), detail);
             }
         }
-    }
-}
-
-impl Around {
-    fn refresh(
-        &mut self,
-        centre: LatLon,
-        range_nm: f64,
-        suite: &Suite,
-        db: &dyn NavDb,
-        now_s: f64,
-    ) {
-        // The place in tenths of the range, so small moves ask nothing.
-        let step_deg = (range_nm / 60.0 / 4.0).max(1e-4);
-        let place = [
-            (centre.lat_deg / step_deg).round() as i64,
-            (centre.lon_deg / step_deg).round() as i64,
-        ];
-        let key = Some((place, (range_nm * 100.0) as u32));
-        if key == self.key && now_s - self.at_s < MAP_S {
-            return;
-        }
-        self.key = key;
-        self.at_s = now_s;
-        let layers = &suite.settings.map.layers;
-        // Past the corners, so a turn of the map uncovers nothing empty.
-        let reach = range_nm * 1.8;
-        let corners = [
-            centre.moved(225.0, reach * std::f64::consts::SQRT_2),
-            centre.moved(45.0, reach * std::f64::consts::SQRT_2),
-        ];
-        let mut kinds = Vec::new();
-        if layers.airports && range_nm <= 300.0 {
-            kinds.push(PointKind::Airport);
-        }
-        if layers.navaids && range_nm <= 80.0 {
-            kinds.extend([PointKind::Vor, PointKind::Ndb]);
-        }
-        if layers.fixes && range_nm <= 12.0 {
-            kinds.extend([PointKind::Fix, PointKind::VisualPoint]);
-        }
-        self.points = db.within(corners, &kinds, MAP_POINTS);
-        self.airspaces = if layers.airspace && range_nm <= 120.0 {
-            db.airspaces(centre, reach)
-        } else {
-            Vec::new()
-        };
-        self.obstacles = if layers.obstacles && range_nm <= 60.0 {
-            db.obstacles(centre, reach)
-        } else {
-            Vec::new()
-        };
-        self.airways = if layers.airways && range_nm <= 80.0 {
-            db.airway_legs(centre, reach, 400)
-        } else {
-            Vec::new()
-        };
-        self.airports = if range_nm <= DIAGRAM_NM {
-            let airports = self
-                .points
-                .iter()
-                .filter(|point| point.kind == PointKind::Airport);
-            airports
-                .filter_map(|point| db.airport(&point.ident))
-                .collect()
-        } else {
-            Vec::new()
-        };
     }
 }

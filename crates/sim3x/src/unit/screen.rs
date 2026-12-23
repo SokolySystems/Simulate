@@ -74,7 +74,7 @@ pub(super) fn draw(
     db: &dyn NavDb,
     now_s: f64,
 ) -> Result<UnitFrame, GlassError> {
-    unit.state.follow(suite);
+    unit.state.follow(suite, now_s);
     unit.state.volumes.follow(suite, now_s);
     unit.cache.refresh(suite, db, &unit.state, now_s);
     let hints = [Knob::Left, Knob::Right].map(|knob| hint(unit, knob, suite, now_s));

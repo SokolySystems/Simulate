@@ -165,10 +165,11 @@ fn about(
         ahead: false,
     };
     let centre = view.state.map.centre.unwrap_or(point.at);
-    let map = chart_frame::looking_at(centre, 0.0, framing);
-    p.map(chart_frame::ground(view.suite, "page", map, range_nm));
-    map::under(p, view, &map, range_nm)?;
-    map::over(p, view, &map, range_nm)?;
+    let up = chart_frame::up(view.suite, &view.state.map, framing);
+    let map = chart_frame::looking_at(centre, up, framing);
+    p.map(chart_frame::ground(view, "page", map));
+    map::under(p, view, &map)?;
+    map::over(p, view, &map)?;
     p.scene(|ui| {
         ui.clip(rect, |ui| {
             let at = map.project(point.at.lat_deg, point.at.lon_deg);

@@ -70,7 +70,7 @@ fn map(p: &mut Painter<'_>, view: &View<'_>, index: usize, rect: Rect) -> Result
     let projection = page::frame(view.suite, &look, framing);
     if let Some(projection) = &projection {
         let name = MAPS.get(index).copied().unwrap_or("inset-0");
-        p.map(page::ground(view.suite, name, *projection, range_nm));
+        p.map(page::ground(view, name, *projection));
     }
     p.scene(|ui| {
         let inside = frame(ui, rect, "Map", Act::Show(Page::Map));
@@ -81,7 +81,7 @@ fn map(p: &mut Painter<'_>, view: &View<'_>, index: usize, rect: Rect) -> Result
         };
         ui.clip(inside, |ui| {
             let c = &mut *ui.canvas;
-            page::small_map(c, view, projection, range_nm);
+            page::small_map(c, view, projection);
         });
         page::scale(ui, projection);
         zoom(ui, index, inside);

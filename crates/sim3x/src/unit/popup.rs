@@ -1,6 +1,7 @@
 //! Windows over the page.
 
 mod direct;
+mod feature;
 mod find;
 mod hazards;
 mod menus;
@@ -106,6 +107,7 @@ pub(crate) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, popup: &Popup) {
         }
         Popup::Procedure { airport, key } => procedures::one(ui, view, window, airport, key),
         Popup::Find(what) => find::draw(ui, view, window, *what),
+        Popup::Feature(told) => feature::draw(ui, view, window, told),
     }
 }
 

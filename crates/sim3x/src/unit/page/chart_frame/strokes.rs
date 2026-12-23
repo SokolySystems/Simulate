@@ -25,6 +25,11 @@ impl Pattern {
         mark: 9.0,
         step: 16.2,
     };
+    /// Dots.
+    const DOTS: Self = Self {
+        mark: 3.6,
+        step: 6.6,
+    };
 }
 
 /// A side of a line: where it starts, its direction, its length and how far along the
@@ -75,6 +80,11 @@ fn sides(points: &[Point]) -> impl Iterator<Item = Side> + '_ {
 /// Draws a chain of lines in dashes.
 pub(crate) fn dashed(c: &mut Canvas<'_>, points: &[Point], width: f32, colour: Rgba8) {
     patterned(c, SCREEN, points, Pattern::DASHES, width, colour);
+}
+
+/// Draws a chain of lines in dots.
+pub(crate) fn dotted(c: &mut Canvas<'_>, points: &[Point], width: f32, colour: Rgba8) {
+    patterned(c, SCREEN, points, Pattern::DOTS, width, colour);
 }
 
 /// Draws what shows in `window` of a chain of lines in `pattern`. A line's ends stand out by

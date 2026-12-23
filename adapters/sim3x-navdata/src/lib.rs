@@ -18,6 +18,7 @@ mod error;
 #[cfg(test)]
 mod fixtures;
 mod grid;
+mod marks;
 mod navaids;
 mod obstacles;
 mod parts;

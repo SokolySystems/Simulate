@@ -1,22 +1,19 @@
 //! The moving map.
 
-use sim_glass::{Align, Canvas, GlassError, MapProjection, Rect, Theme, Ui, pt};
+use sim_glass::{Canvas, GlassError, MapProjection, Rect, Theme, Ui, pt};
 
 use sim3x_avionics::command::{Command, Setting};
-use sim3x_avionics::suite::fms::LegKind;
+use sim3x_avionics::sensed::AdvisoryKind;
 use sim3x_avionics::suite::settings::{MapLayers, MapSetup};
 
 use super::super::View;
 use super::super::act::{Act, MapAct, Page, Popup, Setup};
-use super::super::fields::enroute;
+use super::super::detail::{DECLUTTERED, Shows};
 use super::super::forms::Row;
 use super::super::painter::Painter;
-use super::super::style::{bold, compass, distance};
+use super::super::style::bold;
 use super::chart_frame::{self, Framing};
 use super::{features, layers, terrain, traffic};
-
-/// Obstacles show on the map up to this range, nautical miles.
-const OBSTACLES_NM: f64 = 3.0;
 
 /// The page.
 pub(super) fn draw(
@@ -25,31 +22,28 @@ pub(super) fn draw(
     area: Rect,
 ) -> Result<Option<MapProjection>, GlassError> {
     let suite = view.suite;
-    let range_nm = view.state.map.range_nm();
     let framing = Framing {
         rect: area,
-        range_nm,
+        range_nm: view.state.map.range_nm(),
         ahead: true,
     };
     let Some(map) = chart_frame::frame(suite, &view.state.map, framing) else {
         p.scene(|ui| layers::no_position(ui.canvas, area))?;
         return Ok(None);
     };
-    p.map(chart_frame::ground(suite, "page", map, range_nm));
-    under(p, view, &map, range_nm)?;
-    over(p, view, &map, range_nm)?;
+    p.map(chart_frame::ground(view, "page", map));
+    under(p, view, &map)?;
+    over(p, view, &map)?;
     let setup = suite.settings.map;
     p.scene(|ui| {
         ui.clip(area, |ui| {
             if setup.compass_arc && view.state.map.centre.is_none() {
-                chart_frame::compass_arc(ui, suite, &map);
+                chart_frame::compass_arc(ui, view, &map);
             }
             chart_frame::chrome(ui, view, &map);
             traffic::status(ui.canvas, suite, &map);
             features::draw(ui, view, &map);
-            if setup.plan_info && view.state.map.cursor.is_none() {
-                leg_strip(ui, view, area);
-            }
+            plan_info(ui, view, area);
         });
     })?;
     Ok(Some(map))
@@ -60,7 +54,6 @@ pub(super) fn under(
     p: &mut Painter<'_>,
     view: &View<'_>,
     map: &MapProjection,
-    range_nm: f64,
 ) -> Result<(), GlassError> {
     let suite = view.suite;
     let shown = suite.settings.map.layers;
@@ -73,16 +66,24 @@ pub(super) fn under(
         p.shade(map.rect, &layers::precipitation(map, rain))?;
     }
     p.scene(|ui| ui.hit(map.rect, Act::Map(MapAct::Look)))?;
-    for part in layers::in_scenes(&layers::airspaces(view, map)) {
+    let spaces = layers::airspaces(view, map);
+    for part in layers::in_scenes(&spaces) {
         p.scene(|ui| {
             ui.clip(map.rect, |ui| layers::draw_airspaces(ui.canvas, map, part));
         })?;
     }
+    let shows = Shows::on(view, map);
     p.scene(|ui| {
         ui.clip(map.rect, |ui| {
-            layers::airways(ui.canvas, map, &view.cache.around, range_nm <= 50.0);
+            layers::airways(ui.canvas, view, map);
+            if shows.altitude_labels() {
+                layers::airspace_altitudes(ui.canvas, map, &spaces);
+            }
             if shown.weather {
-                layers::advisories(ui.canvas, suite, map, |_| true);
+                let all = shows.weather_areas();
+                layers::advisories(ui.canvas, suite, map, |kind| {
+                    all || kind == AdvisoryKind::FlightRestriction
+                });
             }
         });
     })
@@ -93,7 +94,6 @@ pub(super) fn over(
     p: &mut Painter<'_>,
     view: &View<'_>,
     map: &MapProjection,
-    range_nm: f64,
 ) -> Result<(), GlassError> {
     let suite = view.suite;
     let setup = suite.settings.map;
@@ -101,15 +101,13 @@ pub(super) fn over(
     p.scene(|ui| {
         ui.clip(map.rect, |ui| {
             let c = &mut *ui.canvas;
+            layers::extensions(c, view, map);
             layers::diagrams(c, view, map);
-            if setup.runway_extensions && range_nm <= 12.0 {
-                layers::extensions(c, view, map);
-            }
-            layers::points(c, view, map, range_nm);
+            layers::points(c, view, map);
             if let Some(reports) = reports.filter(|_| setup.layers.weather) {
                 layers::metars(c, map, reports);
             }
-            if chart_frame::scale_nm(map) <= OBSTACLES_NM {
+            if Shows::on(view, map).obstacles() {
                 terrain::obstacles(c, view, map);
             }
         });
@@ -121,7 +119,7 @@ pub(super) fn over(
                 layers::track_log(c, suite, map);
             }
             layers::rings(c, suite, map);
-            layers::plan(c, suite, map);
+            layers::plan(c, view, map);
             traffic::on_map(c, suite, map);
             layers::ownship(c, suite, map);
         });
@@ -129,47 +127,44 @@ pub(super) fn over(
 }
 
 /// What a small map beside the compass shows.
-pub(crate) fn small(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection, range_nm: f64) {
+pub(crate) fn small(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection) {
     let suite = view.suite;
     if let Some(part) = layers::in_scenes(&layers::airspaces(view, map)).first() {
         layers::draw_airspaces(c, map, part);
     }
-    layers::points(c, view, map, range_nm);
-    layers::plan(c, suite, map);
+    layers::points(c, view, map);
+    layers::plan(c, view, map);
     traffic::on_map(c, suite, map);
     layers::ownship(c, suite, map);
 }
 
-/// The active leg along the foot of the map. Pressing it opens the plan.
-pub(super) fn leg_strip(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
-    let (Some(leg), Some(guidance)) = (&view.suite.fms.leg, view.suite.fms.guidance) else {
+/// The two ends of the active leg in a box at the foot of a map, when the pilot wants them
+/// there and the pointer's strip leaves the room. Pressing it opens the plan.
+pub(super) fn plan_info(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, area: Rect) {
+    let shown = view.suite.settings.map.plan_info && !view.state.map.points();
+    let Some(leg) = view.suite.fms.leg.as_ref().filter(|_| shown) else {
         return;
     };
-    let strip = Rect::new(area.x + 6.0, area.bottom() - 34.0, area.w - 90.0, 28.0);
-    ui.canvas.fill(strip, Theme::DARK_SHADE);
-    ui.canvas.frame(strip, 1.5, Theme::EDGE);
-    let arrow = match leg.kind {
-        LegKind::Plan(_) => format!("{} > {}", leg.from_ident, leg.to.point.ident),
-        _ => format!("D> {}", leg.to.point.ident),
-    };
-    let course = compass(guidance.course_deg);
-    let nm = distance(guidance.distance_nm);
-    let time = guidance.ete_s.map_or_else(|| "__:__".to_owned(), enroute);
-    let (name, small) = (bold(12.0, Theme::MAGENTA), bold(8.5, Theme::LABEL));
-    ui.canvas.runs(
-        strip.centre(),
-        Align::Centre,
-        &[
-            (name, &arrow),
-            (small, "    DTK "),
-            (name, &course),
-            (small, "°    DIS "),
-            (name, &nm),
-            (small, "NM    ETE "),
-            (name, &time),
-        ],
+    let plate = Rect::centred(pt(area.centre().x, area.bottom() - 26.0), 216.0, 36.0);
+    let c = &mut *ui.canvas;
+    c.rounded(plate, 6.0, Some(Theme::BLACK), Some((2.0, Theme::EDGE)));
+    let at = plate.centre();
+    let room = plate.w / 2.0 - 26.0;
+    let from = pt(plate.x + 14.0, at.y);
+    c.text_within(from, bold(15.0, Theme::WHITE).left(), room, &leg.from_ident);
+    let to = pt(plate.right() - 14.0, at.y);
+    let name = bold(15.0, Theme::MAGENTA).right();
+    c.text_within(to, name, room, &leg.to.point.ident);
+    let tip = pt(at.x + 9.0, at.y);
+    c.line(
+        pt(at.x - 9.0, at.y),
+        pt(at.x + 3.0, at.y),
+        4.0,
+        Theme::MAGENTA,
     );
-    ui.hit(strip, Act::Show(Page::Plan));
+    let head = [pt(at.x + 1.0, at.y - 7.0), tip, pt(at.x + 1.0, at.y + 7.0)];
+    c.polygon(&head, Theme::MAGENTA);
+    ui.hit(plate, Act::Show(Page::Plan));
 }
 
 /// The act that replaces the map's setup by a changed copy.
@@ -190,6 +185,19 @@ pub(super) fn layer(setup: MapSetup, name: &str, get: fn(&mut MapLayers) -> &mut
     Row::switch(name, on, act)
 }
 
+/// How much of the map is removed: a button for each step.
+fn declutter(now: u8) -> Row {
+    let steps = (0..=DECLUTTERED).map(|step| {
+        let name = if step == 0 {
+            "0".to_owned()
+        } else {
+            format!("-{step}")
+        };
+        (name, step == now, Act::Map(MapAct::Declutter(step)))
+    });
+    Row::Buttons("Map Detail".to_owned(), steps.collect())
+}
+
 /// The page's menu.
 pub(super) fn menu(view: &View<'_>) -> Vec<Row> {
     let setup = view.suite.settings.map;
@@ -199,8 +207,7 @@ pub(super) fn menu(view: &View<'_>) -> Vec<Row> {
         layer(setup, "Terrain", |l| &mut l.terrain),
         layer(setup, "Traffic", |l| &mut l.traffic),
         layer(setup, "Weather", |l| &mut l.weather),
-        layer(setup, "Airspace", |l| &mut l.airspace),
-        layer(setup, "Airways", |l| &mut l.airways),
+        declutter(view.state.map.declutter),
         Row::Button("Measure Distance".to_owned(), measure),
         Row::Button(
             "Set Up Map...".to_owned(),

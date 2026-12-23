@@ -3,8 +3,8 @@
 use super::super::{FIELD, FIELD_FT, VARIATION_DEG};
 use crate::earth::{LatLon, wrap_360};
 use crate::navdata::{
-    Airport, AirportFrequency, Airspace, AirspaceClass, AirwayLeg, NavPoint, Obstacle, PointKind,
-    Runway, RunwayEnd,
+    Airport, AirportFrequency, Airspace, AirspaceClass, NavPoint, Obstacle, PointKind, Runway,
+    RunwayEnd,
 };
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -81,6 +81,11 @@ const FIELDS: [Field; 9] = [
         [120.0, 6_800.0, 14.0],
     ),
 ];
+
+/// The fields whose runway is grass.
+const GRASS: [&str; 2] = ["KDUN", "KHAL"];
+/// The fields that sell no fuel.
+const DRY: [&str; 3] = ["KBRK", "KFOR", "KHAL"];
 
 /// Other points: identifier, name, kind, bearing and distance from the airport, and the
 /// frequency, kilohertz, of a station.
@@ -175,7 +180,11 @@ fn runway(point: &NavPoint, [course, length_ft]: [f64; 2], width_ft: f64) -> Run
     Runway {
         length_ft,
         width_ft,
-        surface: "ASPH".to_owned(),
+        surface: if GRASS.contains(&point.ident.as_str()) {
+            "TURF".to_owned()
+        } else {
+            "ASPH".to_owned()
+        },
         lighted: true,
         ends: [end(course), end(course + 180.0)],
     }
@@ -213,7 +222,7 @@ pub(super) fn airport(point: NavPoint) -> Airport {
     };
     Airport {
         city: format!("{} TOWN", point.ident.trim_start_matches('K')),
-        fuel: true,
+        fuel: !DRY.contains(&point.ident.as_str()),
         runways,
         frequencies,
         point,
@@ -284,22 +293,6 @@ pub(super) fn obstacles() -> Vec<Obstacle> {
             }
         })
         .to_vec()
-}
-
-/// Two airways that cross south of the airport.
-pub(super) fn airways() -> Vec<AirwayLeg> {
-    let leg = |route: &str, from: [f64; 2], to: [f64; 2]| AirwayLeg {
-        route: route.to_owned(),
-        ends: [FIELD.moved(from[0], from[1]), FIELD.moved(to[0], to[1])],
-    };
-    let station = [180.0, 10.0];
-    vec![
-        leg("V1", [315.0, 25.0], [270.0, 20.0]),
-        leg("V1", [270.0, 20.0], station),
-        leg("V12", [240.0, 37.0], station),
-        leg("V12", station, [100.0, 60.0]),
-        leg("V44", [20.0, 21.0], station),
-    ]
 }
 
 /// Height of the ground, feet: a plain that rolls gently and rises to hills in the west.

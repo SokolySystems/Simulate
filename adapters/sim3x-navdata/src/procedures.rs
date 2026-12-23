@@ -61,6 +61,12 @@ impl Procedures {
         heads
     }
 
+    /// Whether the airport `ident` has an instrument approach.
+    pub(crate) fn has_approach(&self, ident: &str) -> bool {
+        let mut summaries = self.of_airport(ident).into_iter();
+        summaries.any(|summary| kind(&summary) == ProcedureKind::Approach)
+    }
+
     /// The steps of the procedure `key` of the airport `ident` from `transition`; none if
     /// there is no such procedure or transition.
     pub(crate) fn steps(&self, ident: &str, key: &str, transition: Option<&str>) -> Vec<Step> {

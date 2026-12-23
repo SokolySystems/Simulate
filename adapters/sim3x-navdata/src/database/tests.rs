@@ -1,7 +1,10 @@
-use flightbag_core::waypoints::FLAG_APT_HAS_FUEL;
+use flightbag_core::waypoints::{FLAG_APT_HARD_SURFACE, FLAG_APT_HAS_FUEL, FLAG_APT_PRIVATE};
 use flightbag_core::{CommFrequencyRecord, CommFrequencyRole, CommIndex};
 use sim3x_avionics::earth::LatLon;
-use sim3x_avionics::navdata::{ApproachGuidance, FixRole, NavDb, PointKind};
+use sim3x_avionics::navdata::{
+    AirportMark, AirwayLevel, ApproachGuidance, FixRole, LandingPlace, NavDb, NavaidKind,
+    PointKind, Surface,
+};
 
 use super::Sim3xNavDb;
 use crate::error::NavDataError;
@@ -9,6 +12,9 @@ use crate::fixtures::{Shelf, Waypoint, airspace_archive, delaware_pack, waypoint
 use crate::parts::Parts;
 
 const WILMINGTON: LatLon = LatLon::new(39.6787, -75.6066);
+
+/// The corners of a box around it.
+const AROUND_WILMINGTON: [LatLon; 2] = [LatLon::new(38.0, -77.0), LatLon::new(41.0, -74.0)];
 
 const OBSTACLE: &str = "  CURRENCY DATE = 11/26/26\n\
 10-000123 O US DE WILMINGTON       39 42 30.00N 075 36 15.50W TOWER              1 00310 00505 R 4 D M \
@@ -156,10 +162,106 @@ fn a_part_that_is_missing_has_no_answers() {
     assert!(db.procedure("KILG", "I01", None).is_empty());
     assert!(db.airway("V16", "ENO", "VCN").is_empty());
     assert!(db.airway_through("V16", "ENO").is_empty());
-    assert!(db.airway_legs(WILMINGTON, 99.0, 9).is_empty());
+    for level in [AirwayLevel::Low, AirwayLevel::High] {
+        assert!(db.airway_legs(WILMINGTON, 99.0, level, 9).is_empty());
+    }
+    assert!(db.navaid_marks(AROUND_WILMINGTON, 9).is_empty());
     assert!(db.airspaces(WILMINGTON, 99.0).is_empty());
     assert!(db.obstacles(WILMINGTON, 99.0).is_empty());
     assert_eq!(db.terrain_ft(WILMINGTON), None);
+}
+
+#[test]
+fn a_chart_marks_what_the_pack_knows_of_airports_and_navaids() {
+    let paved = FLAG_APT_PRIVATE | FLAG_APT_HARD_SURFACE;
+    let pack = waypoint_pack(
+        &[
+            Waypoint("DE98", 0, "DE", "Hangar - Dover", [39.1, -75.6], paved, 25),
+            Waypoint("DE99", 0, "DE", "Ranch - Lewes", [38.75, -75.2], 0, 34),
+            Waypoint("DE97", 0, "DE", "Meadow - Lewes", [38.8, -75.2], 0, 0),
+            Waypoint("0DE1", 10, "DE", "A Hospital - Dover", [39.15, -75.5], 0, 0),
+            Waypoint("0DE2", 11, "DE", "A Cove - Dover", [39.2, -75.5], 0, 0),
+            Waypoint(
+                "VCN",
+                1,
+                "NJ",
+                "Cedar Lake (115.2 MHz)",
+                [39.54, -74.97],
+                0,
+                0,
+            ),
+            Waypoint(
+                "PNE",
+                8,
+                "PA",
+                "Philadelphia (111 MHz)",
+                [40.08, -75.01],
+                0,
+                0,
+            ),
+            Waypoint("GX", 5, "PA", "Beacon (341 kHz)", [40.0, -75.1], 0, 0),
+        ],
+        None,
+    );
+    let db = Sim3xNavDb::new(Parts {
+        waypoints: Some(pack),
+        procedures: Some(delaware_pack()),
+        ..Parts::default()
+    })
+    .expect("the parts are sound");
+    let marks = db.airport_marks(AROUND_WILMINGTON, 500);
+    let of = |ident: &str| -> &AirportMark {
+        let found = marks.iter().find(|mark| mark.point.ident == ident);
+        found.unwrap_or_else(|| panic!("no {ident}"))
+    };
+    let kilg = of("KILG");
+    assert_eq!((kilg.surface, kilg.instrument), (Surface::Hard, true));
+    assert_eq!(
+        (of("DE98").surface, of("DE98").private),
+        (Surface::Hard, true)
+    );
+    assert_eq!(
+        (of("DE99").surface, of("DE99").private),
+        (Surface::Soft, false)
+    );
+    assert_eq!(of("DE97").surface, Surface::Unknown);
+    assert_eq!(of("0DE1").place, LandingPlace::Heliport);
+    assert_eq!(of("0DE2").place, LandingPlace::SeaplaneBase);
+    assert_eq!(of("0DE2").point.name, "A Cove");
+    // A heliport is no airport for an aeroplane to look for.
+    assert!(db.named("0DE1", WILMINGTON).is_empty());
+
+    let navaids = db.navaid_marks(AROUND_WILMINGTON, 9);
+    let kinds: Vec<_> = navaids
+        .iter()
+        .map(|mark| (mark.point.ident.as_str(), mark.kind))
+        .collect();
+    let expected = [
+        ("VCN", NavaidKind::Vortac),
+        ("PNE", NavaidKind::Dme),
+        ("GX", NavaidKind::Ndb),
+    ];
+    assert_eq!(kinds, expected);
+}
+
+#[test]
+fn an_airway_leg_ends_at_points_the_database_knows() {
+    let db = Sim3xNavDb::new(Parts {
+        waypoints: Some(waypoints()),
+        procedures: Some(delaware_pack()),
+        ..Parts::default()
+    })
+    .expect("the parts are sound");
+    let vcn = LatLon::new(39.537_672, -74.967_144);
+    let [leg] = &db.airway_legs(vcn, 5.0, AirwayLevel::High, 9)[..] else {
+        panic!("one leg of a jet route");
+    };
+    assert_eq!(
+        (leg.route.as_str(), leg.minimum_ft),
+        ("J42", Some(18_000.0))
+    );
+    assert_eq!(leg.ends[1].kind, PointKind::Vor);
+    assert_eq!(leg.ends[1].khz, Some(115_200));
 }
 
 #[test]

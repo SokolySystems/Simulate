@@ -5,6 +5,7 @@ use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 
+mod charted;
 mod country;
 
 pub(super) use country::ring;
@@ -12,8 +13,8 @@ pub(super) use country::ring;
 use super::{FIELD, FIELD_FT, VARIATION_DEG, VOR_KHZ};
 use crate::earth::LatLon;
 use crate::navdata::{
-    Airport, Airspace, AirwayLeg, ApproachGuidance, Edition, FixRole, NavDb, NavPoint, Obstacle,
-    PointKind, ProcedureFix, ProcedureHead, ProcedureKind,
+    Airport, AirportMark, Airspace, AirwayLeg, AirwayLevel, ApproachGuidance, Edition, FixRole,
+    NavDb, NavPoint, NavaidMark, Obstacle, PointKind, ProcedureFix, ProcedureHead, ProcedureKind,
 };
 
 /// A point of the world, by its true bearing and distance from the airport.
@@ -66,14 +67,15 @@ impl World {
     /// A country with towns, other airports, airways, airspaces and hills.
     #[must_use]
     pub fn country() -> Self {
-        Self {
+        let mut world = Self {
             obstacles: country::obstacles(),
             airspaces: country::airspaces(),
             more: country::points(),
-            airways: country::airways(),
             hilly: true,
             ..Self::default()
-        }
+        };
+        world.airways = charted::airways(&world.points());
+        world
     }
 }
 
@@ -130,6 +132,24 @@ impl NavDb for World {
         let points = self.points().into_iter().filter(inside);
         points.take(limit).collect()
     }
+    fn airport_marks(&self, corners: [LatLon; 2], limit: usize) -> Vec<AirportMark> {
+        let points = self.within(corners, &[PointKind::Airport], limit);
+        let airports = points.into_iter().map(country::airport);
+        let known = airports.map(|airport| {
+            let mut mark = AirportMark::of(&airport, airport.point.towered);
+            mark.private = charted::is_private(&mark.point.ident);
+            mark
+        });
+        known
+            .chain(charted::others().filter(|_| self.hilly))
+            .collect()
+    }
+    fn navaid_marks(&self, corners: [LatLon; 2], limit: usize) -> Vec<NavaidMark> {
+        let points = self.within(corners, &[PointKind::Vor, PointKind::Ndb], limit);
+        let stations = charted::stations().filter(|_| self.hilly);
+        let ranges = points.into_iter().map(charted::navaid);
+        ranges.chain(stations).collect()
+    }
     fn procedures(&self, _ident: &str) -> Vec<ProcedureHead> {
         let head = |key: &str, title: &str, guidance| ProcedureHead {
             key: key.to_owned(),
@@ -164,8 +184,9 @@ impl NavDb for World {
     fn airway_through(&self, route: &str, _through: &str) -> Vec<NavPoint> {
         self.airway(route, "CHARL", "TSV")
     }
-    fn airway_legs(&self, _near: LatLon, _radius_nm: f64, _limit: usize) -> Vec<AirwayLeg> {
-        self.airways.clone()
+    fn airway_legs(&self, _: LatLon, _: f64, level: AirwayLevel, _: usize) -> Vec<AirwayLeg> {
+        let of_level = |leg: &&AirwayLeg| leg.level == level;
+        self.airways.iter().filter(of_level).cloned().collect()
     }
     fn airway(&self, route: &str, from: &str, to: &str) -> Vec<NavPoint> {
         if route != "V1" || from != "CHARL" || to != "TSV" {

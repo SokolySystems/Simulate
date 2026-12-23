@@ -3,8 +3,11 @@
 use sim3x_avionics::Command;
 use sim3x_avionics::command::{Setting, TunerId};
 use sim3x_avionics::demo::FIELD;
+use sim3x_avionics::navdata::NavDb;
 use sim3x_avionics::suite::fms::PlanCommand;
-use sim3x_avionics::suite::settings::{ColourMode, DisplaySetup, MapOrientation, Side};
+use sim3x_avionics::suite::settings::{
+    Airways, ColourMode, DisplaySetup, MapOrientation, Shown, Side,
+};
 use sim3x_avionics::suite::vnav::VnavProfile;
 
 use super::super::crew::Crew;
@@ -59,7 +62,9 @@ pub(super) const SHOTS: &[Shot] = &[
     ("20-map-measuring", |crew| {
         crew.unit.state.map.act(MapAct::Go(FIELD));
         crew.unit.state.map.act(MapAct::Measure);
-        crew.unit.state.map.cursor = Some(FIELD.moved(300.0, 8.0));
+        crew.unit.state.map.act(MapAct::Reference(FIELD));
+        let airport = crew.flier.world.airport("KBRK").unwrap();
+        crew.unit.state.map.cursor = Some(airport.point.at);
         crew.pass(0.5);
     }),
     ("20-map-north-up", |crew| {
@@ -71,9 +76,8 @@ pub(super) const SHOTS: &[Shot] = &[
             map.glide_ring = true;
             map.best_airport_line = true;
             map.plan_info = true;
-            map.wind_arrow = true;
-            map.layers.fixes = true;
-            map.layers.airways = true;
+            map.navaids.fixes = Shown::On;
+            map.navaids.airways = Airways::Both;
             map.layers.terrain = true;
         });
         crew.pass(0.5);

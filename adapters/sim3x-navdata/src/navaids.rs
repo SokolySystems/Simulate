@@ -14,6 +14,7 @@ use sim3x_avionics::earth::LatLon;
 use sim3x_avionics::navdata::{NavPoint, PointKind};
 
 use crate::airports::by_code_at;
+use crate::marks::Reading;
 use crate::places::Place;
 
 const FEET_PER_RUNWAY_UNIT: f64 = 100.0;
@@ -24,6 +25,8 @@ pub(crate) struct Supplement {
     pub(crate) places: Vec<Place>,
     /// Embedded airports that sell fuel.
     pub(crate) fuelled: BTreeSet<String>,
+    /// What a chart tells of its airports and navaids.
+    pub(crate) marks: Reading,
 }
 
 /// What `pack` adds to `airports`.
@@ -37,9 +40,23 @@ pub(crate) fn supplement(pack: &SimWptIndex, airports: &AirportDatabase) -> Supp
             if record.flags & FLAG_APT_HAS_FUEL != 0 {
                 added.fuelled.insert(known.ids.primary.to_string());
             }
+            let ident = known.ids.primary.to_string();
+            added.marks.airport(ident, record);
             continue;
         }
-        added.places.extend(place(record, at));
+        let Some(place) = place(record, at) else {
+            continue;
+        };
+        // The avionics would offer the others to an aeroplane as airports.
+        match record.kind {
+            NavPointKind::Heliport | NavPointKind::SeaplaneBase => {
+                added.marks.landing_place(place.point, record);
+                continue;
+            }
+            NavPointKind::Airport => added.marks.airport(record.ident.clone(), record),
+            _ => added.marks.navaid(&place.point, record),
+        }
+        added.places.push(place);
     }
     if let Some(comms) = pack.comms() {
         added.places.extend(radio_sites(comms));
@@ -49,15 +66,15 @@ pub(crate) fn supplement(pack: &SimWptIndex, airports: &AirportDatabase) -> Supp
 
 fn place(record: &NavPointRecord, at: LatLon) -> Option<Place> {
     let kind = match record.kind {
-        NavPointKind::Airport => PointKind::Airport,
+        NavPointKind::Airport | NavPointKind::Heliport | NavPointKind::SeaplaneBase => {
+            PointKind::Airport
+        }
         NavPointKind::Vor | NavPointKind::VorDme | NavPointKind::Vortac => PointKind::Vor,
         NavPointKind::Ndb | NavPointKind::NdbDme => PointKind::Ndb,
         // A station that gives distance but no radial is no range a pilot can fly, yet
         // airways and procedures still use its place.
         NavPointKind::Dme | NavPointKind::Tacan | NavPointKind::Fix => PointKind::Fix,
         NavPointKind::VfrWaypoint => PointKind::VisualPoint,
-        // The avionics would offer these to an aeroplane as airports.
-        NavPointKind::Heliport | NavPointKind::SeaplaneBase => return None,
         NavPointKind::PlanetarySite => return None,
     };
     let (name, city, khz) = describe(record);
@@ -82,10 +99,12 @@ fn place(record: &NavPointRecord, at: LatLon) -> Option<Place> {
 /// The name, the city and the frequency a record's one line of description holds.
 fn describe(record: &NavPointRecord) -> (String, String, Option<u32>) {
     match record.kind {
-        NavPointKind::Airport => match record.name.rsplit_once(" - ") {
-            Some((name, city)) => (name.to_owned(), city.to_owned(), None),
-            None => (record.name.clone(), String::new(), None),
-        },
+        NavPointKind::Airport | NavPointKind::Heliport | NavPointKind::SeaplaneBase => {
+            match record.name.rsplit_once(" - ") {
+                Some((name, city)) => (name.to_owned(), city.to_owned(), None),
+                None => (record.name.clone(), String::new(), None),
+            }
+        }
         // A fix is described by the centre that controls it, which is no name.
         NavPointKind::Fix | NavPointKind::VfrWaypoint => (String::new(), String::new(), None),
         _ => match station(&record.name) {

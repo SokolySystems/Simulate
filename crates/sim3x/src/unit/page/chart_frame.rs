@@ -4,8 +4,8 @@
 mod strokes;
 
 use sim_glass::{
-    ButtonLook, MapContent, MapDetail, MapProjection, MapView, Point, Rect, Rgba8, Theme,
-    TopDownView, Ui, polar, pt,
+    ButtonLook, MapContent, MapProjection, MapView, Point, Rect, Rgba8, Theme, TopDownView, Ui,
+    polar, pt,
 };
 
 use sim3x_avionics::Suite;
@@ -14,10 +14,12 @@ use sim3x_avionics::suite::settings::MapOrientation;
 
 use super::super::View;
 use super::super::act::{Act, MapAct};
-use super::super::state::{MapLook, RANGES_NM};
+use super::super::detail::Shows;
+use super::super::state::{MapLook, nearest_range};
 use super::super::style::{bold, compass};
+use super::super::symbols::Ground;
 
-pub(crate) use strokes::{Pattern, blocks, dashed, patterned, toothed};
+pub(crate) use strokes::{Pattern, blocks, dashed, dotted, patterned, toothed};
 
 /// How far down the map the aircraft stands when the way ahead is up, as a part of its
 /// height.
@@ -71,6 +73,11 @@ fn upward(suite: &Suite, look: &MapLook, scale_nm: f64) -> (f64, bool) {
     (wrap_360(up), false)
 }
 
+/// What is up on a map that is turned as the map page is, true.
+pub(crate) fn up(suite: &Suite, look: &MapLook, framing: Framing) -> f64 {
+    upward(suite, look, framing.scale_nm()).0
+}
+
 /// The projection of a map that follows the aircraft, or looks where it was dragged to.
 pub(crate) fn frame(suite: &Suite, look: &MapLook, framing: Framing) -> Option<MapProjection> {
     let here = suite.sensed.gps.map(|fix| fix.at);
@@ -102,16 +109,8 @@ pub(crate) fn looking_at(centre: LatLon, up_true_deg: f64, framing: Framing) -> 
 }
 
 /// The picture of the ground beneath a map, as the map is set up.
-pub(crate) fn ground(suite: &Suite, id: &str, projection: MapProjection, range_nm: f64) -> MapView {
-    let layers = &suite.settings.map.layers;
-    let detail = MapDetail {
-        topography: layers.topography,
-        water: true,
-        roads: layers.roads && range_nm <= 80.0,
-        places: layers.cities,
-        borders: true,
-        airport_surface: range_nm <= 3.0,
-    };
+pub(crate) fn ground(view: &View<'_>, id: &str, projection: MapProjection) -> MapView {
+    let detail = Shows::on(view, &projection).ground_parts();
     MapView {
         id: id.to_owned(),
         rect: projection.rect,
@@ -231,17 +230,10 @@ pub(crate) fn scale_text(nm: f64) -> (String, &'static str) {
     }
 }
 
-/// The range nearest to `nm`.
-fn nearest_range(nm: f64) -> f64 {
-    let off = |range: &f64| (range / nm).ln().abs();
-    RANGES_NM
-        .into_iter()
-        .min_by(|a, b| off(a).total_cmp(&off(b)))
-        .unwrap_or(nm)
-}
-
 /// The compass arc over a map whose way ahead is up.
-pub(crate) fn compass_arc(ui: &mut Ui<'_, '_, Act>, suite: &Suite, map: &MapProjection) {
+pub(crate) fn compass_arc(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, map: &MapProjection) {
+    const BLUE: Rgba8 = Rgba8::rgb(28, 64, 152);
+    let suite = view.suite;
     let Some(fix) = suite.sensed.gps else { return };
     let centre = map.project(fix.at.lat_deg, fix.at.lon_deg);
     let radius = (map.rect.w * 0.42).min(centre.y - map.rect.y - 26.0);
@@ -249,10 +241,15 @@ pub(crate) fn compass_arc(ui: &mut Ui<'_, '_, Act>, suite: &Suite, map: &MapProj
         return;
     }
     let variation = suite.flight.variation_deg;
-    let white = Theme::WHITE;
-    ui.canvas
-        .arc(centre, radius, [-1.05, 2.1], 3.5, Theme::SHADE);
-    ui.canvas.arc(centre, radius, [-1.05, 2.1], 1.5, white);
+    let ink = match Shows::on(view, map).ground() {
+        Ground::Coloured => {
+            let shade = Theme::SHADE;
+            ui.canvas.arc(centre, radius, [-1.05, 2.1], 3.5, shade);
+            Theme::WHITE
+        }
+        Ground::White => BLUE,
+    };
+    ui.canvas.arc(centre, radius, [-1.05, 2.1], 1.5, ink);
     for step in 0..72_u8 {
         let magnetic = f64::from(step) * 5.0;
         let angle = map.screen_angle(magnetic + variation);
@@ -262,8 +259,7 @@ pub(crate) fn compass_arc(ui: &mut Ui<'_, '_, Act>, suite: &Suite, map: &MapProj
         }
         let long = if step % 2 == 0 { 9.0 } else { 5.0 };
         let mark = |r: f32| polar(centre, r, turned);
-        ui.canvas
-            .line(mark(radius), mark(radius + long), 1.5, white);
+        ui.canvas.line(mark(radius), mark(radius + long), 1.5, ink);
         if step % 6 == 0 {
             let text = match step / 6 {
                 0 => "N".to_owned(),
@@ -272,8 +268,7 @@ pub(crate) fn compass_arc(ui: &mut Ui<'_, '_, Act>, suite: &Suite, map: &MapProj
                 9 => "W".to_owned(),
                 tens => (u16::from(tens) * 3).to_string(),
             };
-            ui.canvas
-                .text(mark(radius + 18.0), bold(11.0, white), &text);
+            ui.canvas.text(mark(radius + 18.0), bold(11.0, ink), &text);
         }
     }
     let up = compass(map.up_true_deg - variation);
@@ -281,8 +276,11 @@ pub(crate) fn compass_arc(ui: &mut Ui<'_, '_, Act>, suite: &Suite, map: &MapProj
     let plate = Rect::centred(top, 50.0, 20.0);
     ui.canvas.fill(plate, Theme::BLACK);
     ui.canvas.frame(plate, 1.5, Theme::EDGE);
-    ui.canvas.text(top, bold(12.0, white), &format!("{up}°"));
-    heading_line(ui, suite, map, centre, radius);
+    ui.canvas
+        .text(top, bold(12.0, Theme::WHITE), &format!("{up}°"));
+    if view.state.heading_drawn(view.now_s) {
+        heading_line(ui, suite, map, (centre, radius), ink);
+    }
 }
 
 /// The heading as a dashed line, where the wind turns the nose from the track.
@@ -290,8 +288,8 @@ fn heading_line(
     ui: &mut Ui<'_, '_, Act>,
     suite: &Suite,
     map: &MapProjection,
-    centre: Point,
-    radius: f32,
+    (centre, radius): (Point, f32),
+    ink: Rgba8,
 ) {
     let heading = suite.sensed.attitude.and_then(|a| a.heading_deg);
     let Some(heading) = heading else { return };
@@ -301,5 +299,5 @@ fn heading_line(
         return;
     }
     let ends = [polar(centre, 24.0, turned), polar(centre, radius, turned)];
-    dashed(ui.canvas, &ends, 1.5, Theme::WHITE);
+    dashed(ui.canvas, &ends, 1.5, ink);
 }

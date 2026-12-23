@@ -2,139 +2,47 @@
 //! else is the avionics' and shared.
 
 mod hazards;
+mod look;
 
 use std::collections::HashMap;
 
 use sim3x_avionics::Suite;
-use sim3x_avionics::earth::{FEET_PER_NM, LatLon};
+use sim3x_avionics::earth::{LatLon, wrap_180};
 use sim3x_avionics::navdata::{NavPoint, PointKind};
-use sim3x_avionics::suite::settings::Side;
+use sim3x_avionics::suite::settings::{Inset, Side};
 
-use super::act::{ListId, MapAct, Nearest, Page, Popup, Tabs};
+use super::act::{ListId, Nearest, Page, Popup, Tabs};
 use super::level::VolumeWatch;
 
 pub(crate) use hazards::{HazardLook, look_ahead_s};
+pub(crate) use look::{MapLook, RANGES_NM, nearest_range};
 
-/// The ranges of a map, nautical miles: what its scale bar spans. The closest are round
-/// numbers of feet.
-pub(crate) const RANGES_NM: [f64; 23] = [
-    200.0 / FEET_PER_NM,
-    300.0 / FEET_PER_NM,
-    500.0 / FEET_PER_NM,
-    800.0 / FEET_PER_NM,
-    0.2,
-    0.3,
-    0.5,
-    0.8,
-    1.2,
-    2.0,
-    3.0,
-    5.0,
-    8.0,
-    12.0,
-    20.0,
-    30.0,
-    50.0,
-    80.0,
-    120.0,
-    200.0,
-    300.0,
-    500.0,
-    800.0,
-];
-/// The range a map starts with, by its place in the list: 3 nautical miles.
-const FIRST_RANGE: usize = 10;
-/// Scale bars across half the width of a page's map.
-const BARS: f64 = 5.0;
 /// What half the width of a small map spans at first, by its place in the list of ranges:
 /// 8 nautical miles.
 const FIRST_INSET: usize = 12;
 
-/// What a map looks at.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct MapLook {
-    /// Index of the range.
-    pub(crate) range: usize,
-    /// Where it was dragged to; none follows the aircraft.
-    pub(crate) centre: Option<LatLon>,
-    /// North is up whatever the setup says.
-    pub(crate) north_up: bool,
-    /// The place being looked at.
-    pub(crate) cursor: Option<LatLon>,
-    /// Which of the things at that place.
-    pub(crate) feature: usize,
-    /// Where a distance is measured from.
-    pub(crate) measured_from: Option<LatLon>,
-    /// The range the display chose for itself, for the waypoint it was chosen for; the
-    /// pilot's own range holds until the next waypoint.
-    chosen_for: Option<String>,
+/// Scale bars across half the width of a small map.
+const INSET_BARS: f64 = 2.65;
+/// Seconds the heading stays drawn on the map's compass arc.
+const HEADING_S: f64 = 10.0;
+/// How far the heading turns before it is drawn again, degrees.
+const TURNED_DEG: f64 = 10.0;
+
+/// What the maps on the screen look at.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Sight {
+    pub(crate) centre: LatLon,
+    /// What half of its width spans, nautical miles.
+    pub(crate) reach_nm: f64,
+    /// What its scale bar spans, nautical miles.
+    pub(crate) scale_nm: f64,
 }
 
-impl Default for MapLook {
-    fn default() -> Self {
-        Self {
-            range: FIRST_RANGE,
-            centre: None,
-            north_up: false,
-            cursor: None,
-            feature: 0,
-            measured_from: None,
-            chosen_for: None,
-        }
-    }
-}
-
-impl MapLook {
-    /// What half the width of the page's map spans, nautical miles.
-    pub(crate) fn range_nm(&self) -> f64 {
-        self.scale_nm() * BARS
-    }
-
-    /// The range, nautical miles: what the scale bar spans.
-    pub(crate) fn scale_nm(&self) -> f64 {
-        RANGES_NM.get(self.range).copied().unwrap_or(3.0)
-    }
-
-    /// Zooms in, or out when negative.
-    pub(crate) fn zoom(&mut self, steps: i32) {
-        let last = RANGES_NM.len() as i32 - 1;
-        self.range = (self.range as i32 - steps).clamp(0, last) as usize;
-    }
-
-    /// Takes the smallest range that shows a waypoint `distance_nm` away, once for each
-    /// waypoint.
-    fn follow(&mut self, waypoint: &str, distance_nm: f64) {
-        if self.chosen_for.as_deref() == Some(waypoint) {
-            return;
-        }
-        self.chosen_for = Some(waypoint.to_owned());
-        let shows = |range: &f64| *range * BARS >= distance_nm;
-        let smallest = RANGES_NM.iter().position(shows);
-        self.range = smallest.unwrap_or(RANGES_NM.len() - 1);
-    }
-
-    /// Does what a map button does.
-    pub(crate) fn act(&mut self, act: MapAct) {
-        match act {
-            MapAct::Zoom(steps) => self.zoom(steps),
-            MapAct::Recentre => {
-                self.centre = None;
-                self.cursor = None;
-                self.measured_from = None;
-            }
-            MapAct::Measure => {
-                self.measured_from = self.cursor.or(self.centre);
-                self.cursor = self.measured_from;
-            }
-            MapAct::ToggleNorth => self.north_up = !self.north_up,
-            MapAct::NextFeature => self.feature = self.feature.wrapping_add(1),
-            MapAct::Go(at) => {
-                self.centre = Some(at);
-                self.cursor = Some(at);
-            }
-            MapAct::Look => {}
-        }
-    }
+/// A heading drawn on the map's compass arc.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct HeadingDrawn {
+    heading_deg: f64,
+    until_s: f64,
 }
 
 /// What a display remembers for itself.
@@ -170,6 +78,7 @@ pub(crate) struct State {
     pub(crate) hazards: HazardLook,
     /// The volumes that changed lately.
     pub(crate) volumes: VolumeWatch,
+    heading: Option<HeadingDrawn>,
 }
 
 impl State {
@@ -192,29 +101,60 @@ impl State {
             terrain: false,
             hazards: HazardLook::default(),
             volumes: VolumeWatch::default(),
+            heading: None,
         }
     }
 
     /// Follows what the avionics did since the last frame.
-    pub(crate) fn follow(&mut self, suite: &Suite) {
-        let guided = suite.settings.map.auto_zoom && self.map.centre.is_none();
-        if let (true, Some(leg), Some(guidance)) = (guided, &suite.fms.leg, suite.fms.guidance) {
-            self.map.follow(&leg.to.point.ident, guidance.distance_nm);
+    pub(crate) fn follow(&mut self, suite: &Suite, now_s: f64) {
+        self.map.follow(suite);
+        self.follow_heading(suite, now_s);
+    }
+
+    /// The heading comes up on the compass arc with the map, and again after a turn.
+    fn follow_heading(&mut self, suite: &Suite, now_s: f64) {
+        let arc = self.split && self.page == Page::Map && suite.settings.map.compass_arc;
+        let heading = suite.sensed.attitude.and_then(|a| a.heading_deg);
+        let Some(heading_deg) = heading.filter(|_| arc) else {
+            self.heading = None;
+            return;
+        };
+        let turned = |drawn: HeadingDrawn| wrap_180(heading_deg - drawn.heading_deg).abs();
+        if self.heading.is_none_or(|drawn| turned(drawn) > TURNED_DEG) {
+            self.heading = Some(HeadingDrawn {
+                heading_deg,
+                until_s: now_s + HEADING_S,
+            });
         }
     }
 
-    /// What the maps on the screen look at, and as far as what range.
-    pub(crate) fn looks_at(&self, suite: &Suite) -> Option<(LatLon, f64)> {
+    /// Whether the compass arc shows the heading now.
+    pub(crate) fn heading_drawn(&self, now_s: f64) -> bool {
+        self.heading.is_some_and(|drawn| now_s < drawn.until_s)
+    }
+
+    /// What the maps on the screen look at.
+    pub(crate) fn sight(&self, suite: &Suite) -> Option<Sight> {
         let here = suite.sensed.gps.map(|fix| fix.at);
         if !self.split {
-            let widest = self.inset_range.into_iter().max().unwrap_or(0);
-            let range = RANGES_NM.get(widest).copied().unwrap_or(12.0);
-            return here.map(|at| (at, range));
+            let insets = suite.settings.pfd.insets.iter().zip(self.inset_range);
+            let maps = insets.filter(|(kind, _)| **kind == Inset::Map);
+            let widest = maps.map(|(_, range)| range).max()?;
+            let reach_nm = RANGES_NM.get(widest).copied()?;
+            return here.map(|centre| Sight {
+                centre,
+                reach_nm,
+                scale_nm: nearest_range(reach_nm / INSET_BARS),
+            });
         }
         let subject = self.subject(suite).filter(|_| self.page == Page::Waypoint);
         let subject = subject.map(|point| point.at);
-        let centre = self.map.centre.or(subject).or(here);
-        centre.map(|at| (at, self.map.range_nm()))
+        let centre = self.map.centre.or(subject).or(here)?;
+        Some(Sight {
+            centre,
+            reach_nm: self.map.range_nm(),
+            scale_nm: self.map.scale_nm(),
+        })
     }
 
     /// The waypoint its page shows: the one looked up, else the nearer of the airports of

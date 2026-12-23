@@ -12,7 +12,10 @@ pub use fields::{DataField, FlightField, FuelField, PlaceField, PlanField};
 pub use hazards::{
     AltitudeMode, CautionElevation, HazardSetup, LookAhead, Sensitivity, TerrainSetup, TrafficSetup,
 };
-pub use map::{MapLayers, MapOrientation, MapSetup};
+pub use map::{
+    AirportFeatures, AirspaceFeatures, Airways, DetailLevel, MapLayers, MapOrientation, MapSetup,
+    MapType, NavaidFeatures, TextSize,
+};
 pub use shown::{Shown, TrafficOnMap, WeatherOnMap};
 
 use serde::{Deserialize, Serialize};

@@ -19,6 +19,8 @@ pub struct SceneSlot {
 pub struct MapDetail {
     /// Terrain coloured by height.
     pub topography: bool,
+    /// White ground, as on a chart for flight by instruments.
+    pub white: bool,
     /// Rivers, lakes and the sea.
     pub water: bool,
     /// Roads and railways.
@@ -35,6 +37,7 @@ impl Default for MapDetail {
     fn default() -> Self {
         Self {
             topography: true,
+            white: false,
             water: true,
             roads: true,
             places: true,

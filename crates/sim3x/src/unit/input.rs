@@ -373,7 +373,7 @@ impl DisplayUnit {
         }
         if !state.popups.is_empty() {
             state.close();
-        } else if state.split && (state.map.centre.is_some() || state.map.cursor.is_some()) {
+        } else if state.split && (state.map.centre.is_some() || state.map.points()) {
             state.map.act(MapAct::Recentre);
         } else if state.split && matches!(state.page, Page::Nearest(_)) {
             let page = state.main_page;

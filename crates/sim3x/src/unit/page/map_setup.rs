@@ -7,7 +7,9 @@ use sim_glass::{Rect, Ui};
 
 use sim3x_avionics::command::Command;
 use sim3x_avionics::command::Setting;
-use sim3x_avionics::suite::settings::{MapOrientation, MapSetup, Shown};
+use sim3x_avionics::suite::settings::{
+    Airways, DetailLevel, MapOrientation, MapSetup, MapType, Shown, TextSize,
+};
 
 use super::super::View;
 use super::super::act::{Act, ListId, Tabs};
@@ -16,22 +18,29 @@ use super::super::state::RANGES_NM;
 use super::chart_frame::scale_text;
 use super::map::{changed, layer};
 
+/// Minutes a press changes the fuel reserve by.
+const RESERVE_STEP_MIN: i16 = 5;
+
+/// A tab of the window and what is on it.
+type Tab = (&'static str, fn(&View<'_>) -> Vec<Row>);
+
+const TABS: [Tab; 8] = [
+    ("General", |view| general(view.suite.settings.map)),
+    ("Map", |view| ground(view.suite.settings.map)),
+    ("Line", |view| lines(view.suite.settings.map)),
+    ("Airport", |view| airports(view.suite.settings.map)),
+    ("Navaid", |view| navaids(view.suite.settings.map)),
+    ("Airspace", |view| airspaces(view.suite.settings.map)),
+    ("Traffic", traffic::rows),
+    ("Weather", weather::rows),
+];
+
 /// The setup window's inside.
 pub(crate) fn map_setup(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, inside: Rect) {
-    let names = [
-        "General", "Map", "Line", "Points", "Airspace", "Weather", "Traffic",
-    ];
+    let names = TABS.map(|(name, _)| name);
     let body = forms::tabs(ui, view.state, inside, Tabs::MapSetup, &names);
-    let setup = view.suite.settings.map;
-    let rows = match view.state.tab(Tabs::MapSetup) {
-        0 => general(setup),
-        1 => ground(setup),
-        2 => lines(setup),
-        3 => points(setup),
-        4 => vec![layer(setup, "Airspace", |l| &mut l.airspace)],
-        5 => weather::rows(view),
-        _ => traffic::rows(view),
-    };
+    let rows = TABS.get(view.state.tab(Tabs::MapSetup));
+    let rows = rows.map_or_else(Vec::new, |(_, rows)| rows(view));
     forms::form(ui, view.state, ListId::Popup, body, &rows);
 }
 
@@ -56,21 +65,68 @@ fn choice<T: Copy + PartialEq>(
     Row::choice(name, chosen.unwrap_or(0), options)
 }
 
-/// The ranges up to which something is shown: `words` first, then ranges of the map.
-fn shown(
+/// A choice among values with names that do not change.
+fn named<T: Copy + PartialEq, const N: usize>(
     setup: MapSetup,
     name: &str,
-    now: Shown,
-    words: &[(&str, Shown)],
-    put: impl Fn(&mut MapSetup, Shown),
+    now: T,
+    values: [(&str, T); N],
+    put: impl Fn(&mut MapSetup, T),
 ) -> Row {
-    let named = words
-        .iter()
-        .map(|(word, value)| ((*word).to_owned(), *value));
-    let ranges = RANGES_NM.iter().filter(|nm| (2.0..=500.0).contains(*nm));
-    let ranges = ranges.map(|nm| (range_name(*nm), Shown::UpTo(*nm)));
-    let values: Vec<(String, Shown)> = named.chain(ranges).collect();
+    let values = values.map(|(name, value)| (name.to_owned(), value));
     choice(setup, name, now, &values, put)
+}
+
+/// A switch of the map's setup.
+fn switch(setup: MapSetup, name: &str, get: fn(&mut MapSetup) -> &mut bool) -> Row {
+    let mut now = setup;
+    let on = *get(&mut now);
+    let act = changed(setup, |setup| {
+        let switch = get(setup);
+        *switch = !*switch;
+    });
+    Row::switch(name, on, act)
+}
+
+/// Up to what range a feature is shown.
+fn shown(setup: MapSetup, name: &str, get: fn(&mut MapSetup) -> &mut Shown) -> Row {
+    let fixed = [
+        ("Off", Shown::Off),
+        ("Auto", Shown::Auto),
+        ("On", Shown::On),
+    ];
+    ranges(setup, name, &fixed, get)
+}
+
+fn ranges(
+    setup: MapSetup,
+    name: &str,
+    fixed: &[(&str, Shown)],
+    get: fn(&mut MapSetup) -> &mut Shown,
+) -> Row {
+    let fixed = fixed
+        .iter()
+        .map(|(name, shown)| ((*name).to_owned(), *shown));
+    let ranges = Shown::RANGES_NM.map(|nm| (format!("{nm} NM"), Shown::UpTo(nm)));
+    let values: Vec<(String, Shown)> = fixed.chain(ranges).collect();
+    let mut now = setup;
+    let now = *get(&mut now);
+    choice(setup, name, now, &values, |setup, value| {
+        *get(setup) = value;
+    })
+}
+
+fn text_size(setup: MapSetup, get: fn(&mut MapSetup) -> &mut TextSize) -> Row {
+    let sizes = [
+        ("Small", TextSize::Small),
+        ("Medium", TextSize::Medium),
+        ("Large", TextSize::Large),
+    ];
+    let mut now = setup;
+    let now = *get(&mut now);
+    named(setup, "Text Size", now, sizes, |setup, size| {
+        *get(setup) = size;
+    })
 }
 
 /// A range as the scale bar carries it.
@@ -84,17 +140,23 @@ fn general(setup: MapSetup) -> Vec<Row> {
         ("North Up", MapOrientation::NorthUp),
         ("Track Up", MapOrientation::TrackUp),
         ("DTK Up", MapOrientation::CourseUp),
-    ]
-    .map(|(name, value)| (name.to_owned(), value));
+    ];
+    let levels = [
+        ("Least", DetailLevel::Least),
+        ("Less", DetailLevel::Less),
+        ("Normal", DetailLevel::Normal),
+        ("More", DetailLevel::More),
+        ("Most", DetailLevel::Most),
+    ];
     let above: Vec<(String, Option<f64>)> = std::iter::once(("Off".to_owned(), None))
         .chain(RANGES_NM.iter().map(|nm| (range_name(*nm), Some(*nm))))
         .collect();
     vec![
-        choice(
+        named(
             setup,
             "Orientation",
             setup.orientation,
-            &orientations,
+            orientations,
             |s, v| s.orientation = v,
         ),
         choice(
@@ -104,64 +166,44 @@ fn general(setup: MapSetup) -> Vec<Row> {
             &above,
             |s, v| s.north_up_above_nm = v,
         ),
-        Row::switch(
-            "North Up On Ground",
-            setup.north_up_on_ground,
-            changed(setup, |s| s.north_up_on_ground = !s.north_up_on_ground),
-        ),
-        Row::switch(
-            "Auto Zoom",
-            setup.auto_zoom,
-            changed(setup, |s| s.auto_zoom = !s.auto_zoom),
-        ),
-        Row::switch(
-            "Compass Arc",
-            setup.compass_arc,
-            changed(setup, |s| s.compass_arc = !s.compass_arc),
-        ),
-        Row::switch(
-            "Flight Plan Info",
-            setup.plan_info,
-            changed(setup, |s| s.plan_info = !s.plan_info),
-        ),
-        Row::switch(
-            "Wind Vector",
-            setup.wind_arrow,
-            changed(setup, |s| s.wind_arrow = !s.wind_arrow),
-        ),
+        switch(setup, "North Up On Ground", |s| &mut s.north_up_on_ground),
+        switch(setup, "Auto Zoom", |s| &mut s.auto_zoom),
+        named(setup, "Detail Level", setup.detail, levels, |s, v| {
+            s.detail = v;
+        }),
+        switch(setup, "Compass Arc", |s| &mut s.compass_arc),
+        switch(setup, "Flight Plan Info", |s| &mut s.plan_info),
     ]
 }
 
+/// The fuel reserve in hours and minutes between the buttons that change it.
+fn reserve(setup: MapSetup) -> Row {
+    let minutes = setup.fuel_reserve_min;
+    let step = |by: i16| changed(setup, |setup| setup.change_reserve(by));
+    let time = format!("{:02}:{:02}", minutes / 60, minutes % 60);
+    let buttons = vec![
+        ("-".to_owned(), false, step(-RESERVE_STEP_MIN)),
+        (time, false, Act::Nothing),
+        ("+".to_owned(), false, step(RESERVE_STEP_MIN)),
+    ];
+    Row::Buttons("Fuel Reserve Time".to_owned(), buttons)
+}
+
 fn ground(setup: MapSetup) -> Vec<Row> {
-    let reserves: Vec<(String, Option<u16>)> = std::iter::once(("Off".to_owned(), None))
-        .chain([15_u16, 30, 45, 60, 90, 120].map(|minutes| {
-            let text = format!("{:02}:{:02}", minutes / 60, minutes % 60);
-            (text, Some(minutes))
-        }))
-        .collect();
+    let types = [("VFR", MapType::Vfr), ("IFR", MapType::Ifr)];
     vec![
+        named(setup, "Map Type", setup.map_type, types, |s, v| {
+            s.map_type = v;
+        }),
         layer(setup, "Topo Shading", |l| &mut l.topography),
         layer(setup, "Terrain Shading", |l| &mut l.terrain),
         layer(setup, "Obstacles", |l| &mut l.obstacles),
         layer(setup, "Roads", |l| &mut l.roads),
         layer(setup, "Cities", |l| &mut l.cities),
-        choice(
-            setup,
-            "Fuel Range (RSV)",
-            setup.fuel_reserve_min,
-            &reserves,
-            |s, v| s.fuel_reserve_min = v,
-        ),
-        Row::switch(
-            "Glide Range Ring",
-            setup.glide_ring,
-            changed(setup, |s| s.glide_ring = !s.glide_ring),
-        ),
-        Row::switch(
-            "Sel Alt Intercept Arc",
-            setup.altitude_arc,
-            changed(setup, |s| s.altitude_arc = !s.altitude_arc),
-        ),
+        switch(setup, "Fuel Range (RSV)", |s| &mut s.fuel_range),
+        reserve(setup),
+        switch(setup, "Glide Range Ring", |s| &mut s.glide_ring),
+        switch(setup, "Sel Alt Intercept Arc", |s| &mut s.altitude_arc),
     ]
 }
 
@@ -173,40 +215,76 @@ fn lines(setup: MapSetup) -> Vec<Row> {
         ("2 Minutes", Some(120)),
         ("5 Minutes", Some(300)),
         ("10 Minutes", Some(600)),
-    ]
-    .map(|(name, value)| (name.to_owned(), value));
+    ];
     vec![
-        choice(
+        named(
             setup,
             "Track Vector",
             setup.track_vector_s,
-            &vectors,
+            vectors,
             |s, v| s.track_vector_s = v,
         ),
-        Row::switch(
-            "Track Log",
-            setup.track_log,
-            changed(setup, |s| s.track_log = !s.track_log),
-        ),
-        Row::switch(
-            "Best Airport Line",
-            setup.best_airport_line,
-            changed(setup, |s| s.best_airport_line = !s.best_airport_line),
-        ),
-        Row::switch(
-            "Runway Extensions",
-            setup.runway_extensions,
-            changed(setup, |s| s.runway_extensions = !s.runway_extensions),
-        ),
+        switch(setup, "Track Log", |s| &mut s.track_log),
+        switch(setup, "Best Airport Line", |s| &mut s.best_airport_line),
     ]
 }
 
-fn points(setup: MapSetup) -> Vec<Row> {
+fn airports(setup: MapSetup) -> Vec<Row> {
     vec![
-        layer(setup, "Airports", |l| &mut l.airports),
-        layer(setup, "Navaids", |l| &mut l.navaids),
-        layer(setup, "Intersections & VRP", |l| &mut l.fixes),
-        layer(setup, "User Waypoints", |l| &mut l.user_points),
-        layer(setup, "Airways", |l| &mut l.airways),
+        shown(setup, "Large Airports", |s| &mut s.airports.large),
+        shown(setup, "Medium Airports", |s| &mut s.airports.medium),
+        shown(setup, "Small Airports", |s| &mut s.airports.small),
+        text_size(setup, |s| &mut s.airports.text),
+        shown(setup, "Runway Extensions", |s| {
+            &mut s.airports.runway_extensions
+        }),
+        shown(setup, "Runway Numbers", |s| &mut s.airports.runway_numbers),
+        shown(setup, "Visual Rpt Points", |s| {
+            &mut s.airports.visual_points
+        }),
+        switch(setup, "Airport Diagrams", |s| &mut s.airports.diagrams),
     ]
+}
+
+fn navaids(setup: MapSetup) -> Vec<Row> {
+    let airways = [
+        ("Off", Airways::Off),
+        ("Low", Airways::Low),
+        ("High", Airways::High),
+        ("Both", Airways::Both),
+    ];
+    vec![
+        shown(setup, "VORs", |s| &mut s.navaids.vors),
+        shown(setup, "NDBs", |s| &mut s.navaids.ndbs),
+        shown(setup, "Intersections", |s| &mut s.navaids.fixes),
+        shown(setup, "User Waypoints", |s| &mut s.navaids.user_points),
+        text_size(setup, |s| &mut s.navaids.text),
+        named(setup, "Airways", setup.navaids.airways, airways, |s, v| {
+            s.navaids.airways = v;
+        }),
+    ]
+}
+
+fn airspaces(setup: MapSetup) -> Vec<Row> {
+    let labels = [("Off", Shown::Off), ("Auto", Shown::Auto)];
+    let mut rows = Vec::new();
+    if setup.map_type == MapType::Vfr {
+        rows.push(switch(setup, "Highlight by Altitude", |s| {
+            &mut s.airspaces.by_altitude
+        }));
+    }
+    rows.extend([
+        ranges(setup, "Altitude Labels", &labels, |s| {
+            &mut s.airspaces.labels
+        }),
+        shown(setup, "Class B/TMA", |s| &mut s.airspaces.class_b),
+        shown(setup, "Class C/TCA", |s| &mut s.airspaces.class_c),
+        shown(setup, "Class D", |s| &mut s.airspaces.class_d),
+        shown(setup, "Restricted", |s| &mut s.airspaces.restricted),
+        shown(setup, "MOA (Military)", |s| &mut s.airspaces.military),
+        shown(setup, "Warning Areas", |s| &mut s.airspaces.warning),
+        shown(setup, "Alert Areas", |s| &mut s.airspaces.alert),
+        shown(setup, "Other/ADIZ", |s| &mut s.airspaces.other),
+    ]);
+    rows
 }

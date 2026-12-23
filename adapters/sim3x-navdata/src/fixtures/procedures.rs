@@ -28,8 +28,9 @@ struct Branch(&'static str, u8, Vec<Leg>);
 /// A procedure: airport, identifier, kind code, route type and transitions.
 struct Procedure(&'static str, &'static str, u8, u8, Vec<Branch>);
 
-/// A fix of an airway: identifier, place, and whether the airway has a gap after it.
-type AirwayFix = (&'static str, [f64; 2], bool);
+/// A fix of an airway: identifier, place, whether the airway has a gap after it, and the
+/// lowest altitude to the next, hundreds of feet.
+type AirwayFix = (&'static str, [f64; 2], bool, u16);
 
 fn ident(name: &str) -> [u8; 8] {
     let mut padded = [0; 8];
@@ -51,12 +52,13 @@ fn pack(airways: &[(&str, Vec<AirwayFix>)], procedures: &[Procedure]) -> Vec<u8>
         airway_rows.extend([0, 0]);
         airway_rows.extend((fixes.len() as u16).to_le_bytes());
         airway_rows.extend((fix_rows.len() as u32 / 24).to_le_bytes());
-        for (name, place, gap) in fixes {
+        for (name, place, gap, minimum) in fixes {
             fix_rows.extend(ident(name));
             fix_rows.extend(*b"K6");
             fix_rows.extend([3, u8::from(*gap)]);
             fix_rows.extend(micro_degrees(*place));
-            fix_rows.extend([0; 4]);
+            fix_rows.extend(minimum.to_le_bytes());
+            fix_rows.extend([0; 2]);
         }
     }
     let (mut rows, mut branch_rows, mut leg_rows) = (Vec::new(), Vec::new(), Vec::new());
@@ -213,14 +215,14 @@ fn arrival() -> Vec<Branch> {
 /// runway ends differ, and two stretches of V16.
 pub(crate) fn delaware_pack() -> Vec<u8> {
     let v16 = vec![
-        ("PSK", [37.087_686, -80.712_883], true),
-        ("ENO", [39.231_647, -75.515_969], false),
-        ("BRIEF", [39.448_669, -75.127_692], false),
-        ("VCN", [39.537_672, -74.967_144], false),
+        ("PSK", [37.087_686, -80.712_883], true, 0),
+        ("ENO", [39.231_647, -75.515_969], false, 18),
+        ("BRIEF", [39.448_669, -75.127_692], false, 0),
+        ("VCN", [39.537_672, -74.967_144], false, 0),
     ];
     let j42 = vec![
-        ("ENO", [39.231_647, -75.515_969], false),
-        ("VCN", [39.537_672, -74.967_144], false),
+        ("ENO", [39.231_647, -75.515_969], false, 180),
+        ("VCN", [39.537_672, -74.967_144], false, 0),
     ];
     pack(
         &[("J42", j42), ("V16", v16)],

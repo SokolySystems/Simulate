@@ -30,8 +30,8 @@ fn reach(suite: &Suite, at: LatLon, hours: f64) -> Option<Vec<LatLon>> {
 pub(crate) fn rings(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
     let Some(fix) = suite.sensed.gps else { return };
     let setup = &suite.settings.map;
-    if let Some(reserve) = setup.fuel_reserve_min {
-        fuel(c, suite, map, f64::from(reserve) / 60.0);
+    if setup.fuel_range {
+        fuel(c, suite, map, f64::from(setup.fuel_reserve_min) / 60.0);
     }
     if setup.glide_ring && !suite.glide.ring.is_empty() && !suite.sensed.on_ground {
         let mut ring = suite.glide.ring.clone();

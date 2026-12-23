@@ -70,11 +70,11 @@ pub(super) fn draw(
     })?;
     p.scene(|ui| {
         ui.clip(rect, |ui| {
-            layers::points(ui.canvas, view, &map, range_nm);
+            layers::points(ui.canvas, view, &map);
             if let (1, Some(weather)) = (product, weather) {
                 layers::metars(ui.canvas, &map, &weather.metars);
             }
-            layers::plan(ui.canvas, suite, &map);
+            layers::plan(ui.canvas, view, &map);
             layers::ownship(ui.canvas, suite, &map);
             chart_frame::chrome(ui, view, &map);
             features::draw(ui, view, &map);

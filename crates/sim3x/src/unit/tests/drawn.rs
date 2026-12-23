@@ -14,16 +14,16 @@ use sim3x_avionics::navdata::{Airspace, AirspaceClass};
 use sim3x_avionics::suite::fms::PlanCommand;
 use sim3x_avionics::suite::settings::MapOrientation;
 
-fn projection(crew: &Crew) -> MapProjection {
+pub(super) fn projection(crew: &Crew) -> MapProjection {
     crew.unit.projection.unwrap()
 }
 
-fn on_ground(map: &MapProjection, at: Point) -> LatLon {
+pub(super) fn on_ground(map: &MapProjection, at: Point) -> LatLon {
     let [lat, lon] = map.unproject(at);
     LatLon::new(lat, lon)
 }
 
-fn on_screen(map: &MapProjection, at: LatLon) -> Point {
+pub(super) fn on_screen(map: &MapProjection, at: LatLon) -> Point {
     map.project(at.lat_deg, at.lon_deg)
 }
 

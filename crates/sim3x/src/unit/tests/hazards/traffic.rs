@@ -169,12 +169,12 @@ fn the_map_shows_symbols_labels_and_names_up_to_ranges_of_their_own() {
     let mut crew = among(four);
     let shown = |crew: &Crew| [crew.lettered("+10"), crew.lettered("AB1")];
     assert_eq!(shown(&crew), [1, 1], "at three miles all can be read");
-    set_map(&mut crew, |map| map.traffic.idents = Shown::UpTo(2.0));
+    set_map(&mut crew, |map| map.traffic.idents = Shown::UpTo(2));
     assert_eq!(shown(&crew), [1, 0]);
     set_map(&mut crew, |map| map.traffic.labels = Shown::Off);
     assert_eq!(shown(&crew), [0, 0]);
     let with = crew.scene_bytes();
-    set_map(&mut crew, |map| map.traffic.symbols = Shown::UpTo(2.0));
+    set_map(&mut crew, |map| map.traffic.symbols = Shown::UpTo(2));
     assert!(crew.scene_bytes() < with, "nor the symbols");
 }
 

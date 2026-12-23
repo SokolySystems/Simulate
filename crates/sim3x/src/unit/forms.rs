@@ -25,6 +25,8 @@ pub(crate) enum Row {
     Fact(String, String),
     /// A button across the row.
     Button(String, Act),
+    /// A name and buttons side by side, each lit or not.
+    Buttons(String, Vec<(String, bool, Act)>),
 }
 
 impl Row {
@@ -115,6 +117,13 @@ fn draw_row(ui: &mut Ui<'_, '_, Act>, cell: Rect, row: &Row) {
             ui.canvas.text_within(value.centre(), style, value.w, shown);
         }
         Row::Button(name, act) => ui.button(cell, name, look, act.clone()),
+        Row::Buttons(name, buttons) => {
+            named(ui, name, Theme::WHITE);
+            for (index, (name, lit, act)) in buttons.iter().enumerate() {
+                let place = value.cell([buttons.len(), 1], [index, 0], 4.0);
+                ui.button(place, name, look.selected(*lit), act.clone());
+            }
+        }
     }
 }
 

@@ -3,11 +3,17 @@
 //! The database belongs to the host: the avionics hold only the points of the flight
 //! plan, copied out of it, so a plan stays flyable when the database changes under it.
 
+mod chart;
+
 use alloc::string::String;
 use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 
 use crate::earth::LatLon;
+
+pub use chart::{
+    AirportMark, AirportSize, AirwayLeg, AirwayLevel, LandingPlace, NavaidKind, NavaidMark, Surface,
+};
 
 /// What kind of point a waypoint is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -244,15 +250,6 @@ pub struct Airspace {
     pub outline: Vec<LatLon>,
 }
 
-/// A leg of an airway.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct AirwayLeg {
-    /// The airway, `V16`.
-    pub route: String,
-    /// Its two ends.
-    pub ends: [LatLon; 2],
-}
-
 /// An obstacle on the ground.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Obstacle {
@@ -296,6 +293,25 @@ pub trait NavDb {
     /// The points of `kinds` between the south-west and north-east corners, the more
     /// important first, up to `limit`.
     fn within(&self, corners: [LatLon; 2], kinds: &[PointKind], limit: usize) -> Vec<NavPoint>;
+    /// The airports between the south-west and north-east corners as a chart marks them,
+    /// heliports and seaplane bases among them, the more important first, up to `limit`.
+    fn airport_marks(&self, corners: [LatLon; 2], limit: usize) -> Vec<AirportMark> {
+        let points = self.within(corners, &[PointKind::Airport], limit);
+        let airports = points.iter().filter_map(|point| self.airport(&point.ident));
+        airports
+            .map(|airport| {
+                let procedures = self.procedures(&airport.point.ident);
+                let mut kinds = procedures.iter().map(|procedure| procedure.kind);
+                AirportMark::of(&airport, kinds.any(|kind| kind == ProcedureKind::Approach))
+            })
+            .collect()
+    }
+    /// The navaids between two corners as a chart marks them, the more important first, up
+    /// to `limit`.
+    fn navaid_marks(&self, corners: [LatLon; 2], limit: usize) -> Vec<NavaidMark> {
+        let points = self.within(corners, &[PointKind::Vor, PointKind::Ndb], limit);
+        points.into_iter().map(NavaidMark::of).collect()
+    }
     /// The procedures of the airport `ident`.
     fn procedures(&self, ident: &str) -> Vec<ProcedureHead>;
     /// The fixes of the procedure `key` at `ident` flown from `transition`; without one,
@@ -303,8 +319,15 @@ pub trait NavDb {
     fn procedure(&self, ident: &str, key: &str, transition: Option<&str>) -> Vec<ProcedureFix>;
     /// Every point of the airway `route` that passes `through`, in order along it.
     fn airway_through(&self, route: &str, through: &str) -> Vec<NavPoint>;
-    /// The legs of low airways with an end within `radius_nm` of a place, up to `limit`.
-    fn airway_legs(&self, near: LatLon, radius_nm: f64, limit: usize) -> Vec<AirwayLeg>;
+    /// The legs of the airways of `level` with an end within `radius_nm` of a place, up to
+    /// `limit`.
+    fn airway_legs(
+        &self,
+        near: LatLon,
+        radius_nm: f64,
+        level: AirwayLevel,
+        limit: usize,
+    ) -> Vec<AirwayLeg>;
     /// The points of the airway `route` from `from` to `to`, both included.
     fn airway(&self, route: &str, from: &str, to: &str) -> Vec<NavPoint>;
     /// The airspaces within `radius_nm` of a place.
@@ -352,7 +375,7 @@ impl NavDb for EmptyNavDb {
     fn airway_through(&self, _route: &str, _through: &str) -> Vec<NavPoint> {
         Vec::new()
     }
-    fn airway_legs(&self, _near: LatLon, _radius_nm: f64, _limit: usize) -> Vec<AirwayLeg> {
+    fn airway_legs(&self, _: LatLon, _: f64, _: AirwayLevel, _: usize) -> Vec<AirwayLeg> {
         Vec::new()
     }
     fn airway(&self, _route: &str, _from: &str, _to: &str) -> Vec<NavPoint> {

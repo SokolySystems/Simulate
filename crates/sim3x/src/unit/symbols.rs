@@ -1,53 +1,26 @@
 //! Map symbols.
 
+mod chart;
+
 use sim_glass::{Canvas, Point, Rgba8, Theme, polar, pt};
 
-use sim3x_avionics::navdata::{NavPoint, PointKind};
+use sim3x_avionics::navdata::{NavPoint, NavaidKind, PointKind};
 
 use super::style::bold;
 
-/// Blue of airports with a tower.
-const TOWERED: Rgba8 = Rgba8::rgb(74, 130, 240);
-/// Magenta of airports without one.
-const UNTOWERED: Rgba8 = Rgba8::rgb(208, 64, 208);
-/// Colour of a navaid.
-const NAVAID: Rgba8 = Rgba8::rgb(80, 210, 226);
+pub(crate) use chart::{Ground, airport, known, navaid, place};
+use chart::{NAVAID, PURPLE};
 
-/// Draws what `point` is, `half` its size.
+/// Draws what `point` is, `half` its size, as far as the point itself tells.
 pub(crate) fn point(c: &mut Canvas<'_>, at: Point, half: f32, point: &NavPoint) {
+    let ground = Ground::Coloured;
     match point.kind {
-        PointKind::Airport | PointKind::Runway => airport(c, at, half, point),
-        PointKind::Vor => {
-            let corners: [Point; 6] = [30.0_f32, 90.0, 150.0, 210.0, 270.0, 330.0]
-                .map(|deg| polar(at, half, deg.to_radians()));
-            c.outline(&corners, 4.0, Theme::BLACK);
-            c.outline(&corners, 2.0, NAVAID);
-            c.disc(at, half * 0.25, NAVAID);
+        PointKind::Airport | PointKind::Runway => {
+            chart::airport(c, at, half, &chart::unknown(point), ground);
         }
-        PointKind::Ndb => {
-            c.disc(at, half * 0.35, UNTOWERED);
-            c.ring(at, half * 0.65, 1.5, UNTOWERED);
-            c.ring(at, half, 1.5, UNTOWERED);
-        }
-        PointKind::Fix => {
-            let corners = triangle(at, half);
-            c.edged_polygon(&corners, NAVAID, 1.0, Theme::BLACK);
-        }
-        PointKind::VisualPoint => {
-            let corners = triangle(at, half);
-            c.outline(&corners, 2.0, UNTOWERED);
-        }
-        PointKind::User => {
-            c.edged_polygon(&square(at, half * 0.8), Theme::WHITE, 1.0, Theme::BLACK);
-            c.text(at, bold(half, Theme::BLACK), "U");
-        }
-        PointKind::City => {
-            c.disc(at, half * 0.5, Theme::BLACK);
-            c.disc(at, half * 0.36, Theme::WHITE);
-        }
-        PointKind::Centre | PointKind::FlightService => {
-            c.outline(&square(at, half * 0.8), 2.0, NAVAID);
-        }
+        PointKind::Vor => chart::navaid(c, at, half, NavaidKind::Vor, ground),
+        PointKind::Ndb => chart::navaid(c, at, half, NavaidKind::Ndb, ground),
+        _ => chart::place(c, at, half, point.kind, ground),
     }
 }
 
@@ -62,35 +35,6 @@ fn square(at: Point, half: f32) -> [Point; 4] {
         pt(at.x + half, at.y + half),
         pt(at.x - half, at.y + half),
     ]
-}
-
-/// An airport: blue with a tower, magenta without, ticked when it has fuel or services.
-fn airport(c: &mut Canvas<'_>, at: Point, half: f32, point: &NavPoint) {
-    let colour = if point.towered { TOWERED } else { UNTOWERED };
-    c.disc(at, half * 0.86, Theme::BLACK);
-    c.disc(at, half * 0.74, colour);
-    let long = point.longest_runway_ft.unwrap_or(0.0);
-    if long >= 3_000.0 {
-        for deg in [0.0_f32, 90.0, 180.0, 270.0] {
-            let angle = deg.to_radians();
-            c.line(
-                polar(at, half * 0.7, angle),
-                polar(at, half * 1.05, angle),
-                2.5,
-                colour,
-            );
-        }
-        c.placed(at, 0.7, |c| {
-            c.line(
-                pt(0.0, -half * 0.5),
-                pt(0.0, half * 0.5),
-                half * 0.28,
-                Theme::WHITE,
-            );
-        });
-    } else {
-        c.disc(at, half * 0.42, Theme::BLACK);
-    }
 }
 
 /// The aircraft, its nose toward `clockwise_rad`.
@@ -137,7 +81,7 @@ pub(crate) fn page(c: &mut Canvas<'_>, at: Point, half: f32, page: super::act::P
             c.path(&route, 2.0, Theme::MAGENTA);
         }
         Page::Waypoint | Page::Nearest(_) => {
-            c.disc(at, half * 0.95, UNTOWERED);
+            c.disc(at, half * 0.95, PURPLE);
             c.line(place(-0.5, 0.5), place(0.5, -0.5), 3.0, Theme::WHITE);
         }
         Page::Weather => {
