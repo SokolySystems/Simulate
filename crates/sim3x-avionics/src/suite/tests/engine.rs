@@ -9,6 +9,8 @@ use crate::refusal::Refusal;
 use crate::sensed::{EngineSensors, Sensed};
 use crate::suite::Suite;
 use crate::suite::engine::EngineCommand;
+use crate::suite::settings::AlarmSetup;
+use crate::suite::tanks::TankTimer;
 
 fn running(flow_gph: f64) -> Sensed {
     Sensed {
@@ -223,4 +225,23 @@ fn the_tanks_are_to_be_changed_after_so_much_fuel() {
     assert_eq!(reminders(&flier), 0);
     flier.fly(15.0);
     assert_eq!(reminders(&flier), 1);
+}
+
+#[test]
+fn the_fuel_burnt_from_a_tank_is_remembered_from_trip_to_trip() {
+    let alarms = AlarmSetup {
+        fuel_tank_min: Some(30),
+        fuel_tank_gal: Some(2.0),
+        ..AlarmSetup::default()
+    };
+    let mut tanks = TankTimer::default();
+    assert!(!tanks.step(true, (1.0, 0.0), &alarms));
+    assert!(!tanks.step(true, (600.0, 1.5), &alarms));
+    let kept = postcard::to_allocvec(&tanks).unwrap();
+    let mut tanks: TankTimer = postcard::from_bytes(&kept).unwrap();
+    assert!(!tanks.step(false, (60.0, 0.0), &alarms));
+    assert!(!tanks.step(true, (1.0, 0.0), &alarms));
+    assert_eq!(tanks.elapsed_s, 0.0, "a trip has its own time");
+    assert!(tanks.step(true, (1.0, 0.6), &alarms));
+    assert_eq!(tanks.used_gal, 0.0);
 }

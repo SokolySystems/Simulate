@@ -1,9 +1,12 @@
 //! The map under a finger.
 
+mod lettering;
 mod marks;
 mod pointing;
 mod ranging;
+mod reaching;
 mod setting_up;
+mod turning;
 
 use sim_glass::{TouchPhase, pt};
 

@@ -38,7 +38,10 @@ pub(super) fn turned_to(product: Product) -> Act {
 pub(crate) fn draw(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, inside: Rect) {
     let choice = Tabs::Sky(WeatherChoice::Legend);
     let now = view.state.tab(choice);
-    let names = PRODUCTS.map(|product| product.label().replace('\n', " "));
+    let names = PRODUCTS.map(|product| match product {
+        Product::Radar => product.short().to_owned(),
+        _ => product.label().replace('\n', " "),
+    });
     let (head, body) = inside.split_top(56.0);
     turner(ui, head.inset(4.0), (now, &names), |to| {
         Act::Tab(choice, to)

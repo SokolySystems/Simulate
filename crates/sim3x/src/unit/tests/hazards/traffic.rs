@@ -218,3 +218,54 @@ fn the_signs_say_what_is_received() {
         "the cross over the dish is gone"
     );
 }
+
+#[test]
+fn the_page_names_the_aircraft_until_the_names_are_switched_off() {
+    let mut crew = on_page();
+    assert_eq!(crew.lettered("AB1"), 1);
+    crew.key(Key::Menu);
+    crew.tap_on(|act| {
+        matches!(act, Act::Send(Command::Set(Setting::Hazards(setup))) if !setup.traffic.idents)
+    });
+    crew.key(Key::Back);
+    assert_eq!([crew.lettered("AB1"), crew.lettered("+10")], [0, 1]);
+}
+
+#[test]
+fn alerts_that_were_switched_off_are_on_again_at_power_up() {
+    let mut crew = on_page();
+    crew.key(Key::Menu);
+    crew.tap_on(|act| {
+        matches!(act, Act::Send(Command::Set(Setting::Hazards(setup))) if !setup.traffic.alerts)
+    });
+    let suite = &crew.flier.suite;
+    assert!(!suite.settings.hazards.traffic.alerts);
+    let after = sim3x_avionics::Suite::new(suite.aircraft.clone());
+    assert!(after.settings.hazards.traffic.alerts);
+}
+
+#[test]
+fn an_aircraft_touched_on_the_map_tells_how_far_and_how_high_it_is() {
+    let mut crew = among(four);
+    let at = crew.flier.suite.hazards.traffic[0].traffic.at;
+    let map = crew.unit.projection.unwrap();
+    crew.finger(&[map.project(at.lat_deg, at.lon_deg)]);
+    assert!(crew.lettered("+1000FT") + crew.lettered("-1100FT") > 0);
+    assert!(crew.lettered("4.0NM") + crew.lettered("4.1NM") > 0);
+}
+
+#[test]
+fn the_maps_menu_switches_the_traffic_and_the_terrain() {
+    let mut crew = among(four);
+    assert_eq!(crew.lettered("AB1"), 1);
+    crew.key(Key::Menu);
+    crew.tap_on(
+        |act| matches!(act, Act::Send(Command::Set(Setting::Map(map))) if !map.layers.traffic),
+    );
+    crew.tap_on(
+        |act| matches!(act, Act::Send(Command::Set(Setting::Map(map))) if map.layers.terrain),
+    );
+    crew.key(Key::Back);
+    assert_eq!(crew.lettered("AB1"), 0);
+    assert!(crew.flier.suite.settings.map.layers.terrain);
+}

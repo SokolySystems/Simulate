@@ -9,6 +9,7 @@ use sim3x_avionics::suite::settings::Inset;
 
 use super::View;
 use super::act::{Act, ListId, Page};
+use super::detail::Shows;
 use super::page::{self, Framing};
 use super::painter::Painter;
 use super::pfd;
@@ -88,7 +89,7 @@ fn map(p: &mut Painter<'_>, view: &View<'_>, index: usize, rect: Rect) -> Result
             let c = &mut *ui.canvas;
             page::small_map(c, view, projection);
         });
-        page::scale(ui, projection);
+        page::scale(ui, projection, Shows::on(view, projection).ground());
         zoom(ui, view, index, inside);
     })
 }

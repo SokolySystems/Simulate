@@ -5,6 +5,7 @@ use sim_glass::{Canvas, MapProjection, Point, Rgba8, Theme, polar, pt};
 use sim3x_avionics::navdata::Obstacle;
 
 use super::super::super::View;
+use super::super::super::detail::Shows;
 use super::super::super::style::narrow;
 use super::super::layers::Bands;
 
@@ -17,15 +18,16 @@ const MOST: usize = 120;
 /// with the height of its top above the sea and above the ground.
 pub(crate) fn draw(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection) {
     let bands = Bands::of(view.suite);
+    let ink = Shows::on(view, map).ground().ink();
     let shown = map.rect.inset(6.0);
     let near = view.cache.around.obstacles.iter();
     let near = near.map(|o| (o, map.project(o.at.lat_deg, o.at.lon_deg)));
     for (obstacle, at) in near.filter(|(_, at)| shown.contains(*at)).take(MOST) {
         let colour = bands.and_then(|bands| bands.colour(obstacle.top_msl_ft));
-        symbol(c, at, obstacle, colour.unwrap_or(Theme::WHITE));
+        symbol(c, at, obstacle, colour.unwrap_or(ink));
         let text = format!("{:.0}({:.0})", obstacle.top_msl_ft, obstacle.height_ft);
         let below = pt(at.x, at.y + 9.0);
-        c.text(below, narrow(9.0, Theme::WHITE), &text);
+        c.text(below, narrow(9.0, ink), &text);
     }
 }
 

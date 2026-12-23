@@ -1,5 +1,6 @@
 //! What the display shows and lets the crew do about terrain and traffic.
 
+mod colours;
 mod terrain;
 mod traffic;
 mod weather;

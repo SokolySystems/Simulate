@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use super::{GROUND_PLAN, Layer, by_zoom, class_in};
+use crate::palette::Paint;
 
 const APRON: &str = "#4b5058";
 const TAXIWAY: &str = "#6a7079";
@@ -56,9 +57,10 @@ fn strips(id: &str, class: &str, colour: &str, metres: f64) -> Layer {
 }
 
 /// The airport's ground, aprons, taxiways and buildings, from above.
-pub(super) fn ground(shown: bool) -> [Value; 5] {
+pub(super) fn ground(paint: &Paint, shown: bool) -> [Value; 5] {
+    let [grass, building] = paint.airport;
     [
-        Layer::fill("airport-ground", "aeroway", "#26301f")
+        Layer::fill("airport-ground", "aeroway", grass)
             .only(areas(&["aerodrome"]))
             .past_zoom(10.0)
             .shown(shown),
@@ -73,7 +75,7 @@ pub(super) fn ground(shown: bool) -> [Value; 5] {
         strips("taxiways", "taxiway", TAXIWAY, 20.0)
             .past_zoom(11.5)
             .shown(shown),
-        Layer::fill("buildings", "building", "#3a3f45")
+        Layer::fill("buildings", "building", building)
             .past_zoom(13.5)
             .shown(shown),
     ]

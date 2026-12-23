@@ -20,10 +20,16 @@ const NAVAID_PX: f32 = 8.5;
 const FIX_PX: f32 = 7.0;
 
 /// A name on a shaded plate, so it reads over the ground.
-pub(super) fn label(c: &mut Canvas<'_>, at: Point, size: f32, colour: Rgba8, text: &str) {
+pub(super) fn label(
+    c: &mut Canvas<'_>,
+    (at, size): (Point, f32),
+    colour: Rgba8,
+    text: &str,
+    ground: Ground,
+) {
     let style = narrow(size, colour);
     let wide = c.width(style, text) + 5.0;
-    c.fill(Rect::centred(at, wide, size + 4.0), Theme::SHADE);
+    c.fill(Rect::centred(at, wide, size + 4.0), ground.plate());
     c.text(at, style, text);
 }
 
@@ -54,7 +60,9 @@ impl Placed<'_, '_> {
         let size = 10.0 * self.shows.text(point.kind).factor();
         let above = pt(at.x, at.y - half - 3.0 - size / 2.0);
         match ground {
-            Ground::Coloured => label(self.c, above, size, Theme::WHITE, &point.ident),
+            Ground::Coloured => {
+                label(self.c, (above, size), Theme::WHITE, &point.ident, ground);
+            }
             Ground::White => {
                 let style = narrow(size + 1.0, Theme::BLACK);
                 self.c.text(above, style, &point.ident);
@@ -118,15 +126,23 @@ pub(crate) fn plan(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection) {
     let fms = &suite.fms;
     let points = &fms.plan.points;
     let active = fms.active_index();
+    let ground = Shows::on(view, map).ground();
+    let leg = |c: &mut Canvas<'_>, [from, to]: [LatLon; 2], width: f32, colour: Rgba8| {
+        let ends = [place(from), place(to)];
+        if ground == Ground::White {
+            c.path(&ends, width + 2.4, Theme::BLACK);
+        }
+        let [from, to] = ends;
+        c.edged_line(from, to, width, colour);
+    };
     for (index, (a, b)) in (1..).zip(points.iter().zip(points.iter().skip(1))) {
         if Some(index) != active {
-            c.edged_line(place(a.point.at), place(b.point.at), 3.0, Theme::WHITE);
+            leg(c, [a.point.at, b.point.at], 3.0, Theme::WHITE);
         }
     }
-    if let Some([from, to]) = flown(suite) {
-        c.edged_line(place(from), place(to), 4.0, Theme::MAGENTA);
+    if let Some(ends) = flown(suite) {
+        leg(c, ends, 4.0, Theme::MAGENTA);
     }
-    let ground = Shows::on(view, map).ground();
     for (index, planned) in drawn_with_the_plan(suite) {
         let at = place(planned.point.at);
         if !map.rect.inset(4.0).contains(at) {
@@ -135,13 +151,8 @@ pub(crate) fn plan(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection) {
         let lit = Some(index) == active || (active.is_none() && index == points.len());
         let colour = if lit { Theme::MAGENTA } else { Theme::WHITE };
         symbols::known(c, view.db, (at, 10.5), &planned.point, ground);
-        label(
-            c,
-            pt(at.x + 6.0, at.y - 20.0),
-            11.5,
-            colour,
-            &planned.point.ident,
-        );
+        let above = pt(at.x + 6.0, at.y - 20.0);
+        label(c, (above, 11.5), colour, &planned.point.ident, ground);
     }
 }
 

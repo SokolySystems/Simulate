@@ -8,6 +8,8 @@ use sim3x_avionics::earth::LatLon;
 use sim3x_avionics::suite::logs::trail::Trail;
 use sim3x_avionics::suite::settings::{TrackColour, TrackVector};
 
+use super::super::super::View;
+use super::super::super::detail::Shows;
 use super::points::label;
 use super::{may_show, traced};
 
@@ -154,8 +156,9 @@ pub(crate) fn vector(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
 }
 
 /// The circles around the proximity waypoints. They show whether or not they alarm.
-pub(crate) fn proximity(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
-    for kept in &suite.proximity.points {
+pub(crate) fn proximity(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection) {
+    let ground = Shows::on(view, map).ground();
+    for kept in &view.suite.proximity.points {
         let at = kept.point.at;
         let rim = at.moved(0.0, kept.radius_nm);
         let [centre, rim] = [at, rim].map(|at| map.project(at.lat_deg, at.lon_deg));
@@ -170,7 +173,7 @@ pub(crate) fn proximity(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) 
         c.ring(centre, radius.max(3.0), 2.0, PROXIMITY);
         if radius > 14.0 {
             let foot = pt(centre.x, centre.y + 12.0);
-            label(c, foot, 9.0, PROXIMITY, &kept.point.ident);
+            label(c, (foot, 9.0), PROXIMITY, &kept.point.ident, ground);
         }
     }
 }

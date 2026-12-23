@@ -101,3 +101,22 @@ fn a_waypoint_taken_out_of_memory_loses_its_circle() {
     flier.fly(0.1);
     assert!(flier.suite.proximity.points.is_empty());
 }
+
+#[test]
+fn a_circle_goes_with_the_waypoint_that_is_moved() {
+    let mut flier = Flier::at(270.0, 30.0, 90.0);
+    alarms(&mut flier, true);
+    let place = |nm| Box::new(point("USR001", PointKind::User, 270.0, nm));
+    let store = |nm| Command::Plan(PlanCommand::StoreUser(place(nm)));
+    flier.ask(store(80.0)).unwrap();
+    let add = ProximityCommand::Add(place(80.0));
+    flier.ask(Command::Proximity(add)).unwrap();
+    flier.ask(radius(0, 5.0)).unwrap();
+    flier.fly(1.0);
+    assert!(!told(&flier.suite, "Proximity Alarm"));
+    flier.ask(store(28.0)).unwrap();
+    flier.fly(1.0);
+    let kept = &flier.suite.proximity.points[0];
+    assert_eq!((kept.point.at, kept.radius_nm), (place(28.0).at, 5.0));
+    assert!(told(&flier.suite, "Proximity Alarm USR001"));
+}

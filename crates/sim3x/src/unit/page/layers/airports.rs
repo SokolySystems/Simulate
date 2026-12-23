@@ -8,6 +8,7 @@ use sim3x_avionics::navdata::{Airport, PointKind, Runway, Surface};
 use super::super::super::View;
 use super::super::super::detail::Shows;
 use super::super::super::style::{bold, narrow};
+use super::super::super::symbols::Ground;
 use super::super::chart_frame::{dashed, scale_nm};
 
 /// Length of an extended centre line, nautical miles.
@@ -26,7 +27,7 @@ pub(crate) fn diagrams(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection)
         for runway in &airport.runways {
             pavement(c, runway, map);
             if shows.runway_numbers() {
-                numbers(c, runway, map);
+                numbers(c, runway, map, shows.ground());
             }
         }
     }
@@ -36,7 +37,7 @@ pub(crate) fn diagrams(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection)
 pub(crate) fn diagram(c: &mut Canvas<'_>, airport: &Airport, map: &MapProjection) {
     for runway in &airport.runways {
         pavement(c, runway, map);
-        numbers(c, runway, map);
+        numbers(c, runway, map, Ground::Coloured);
     }
 }
 
@@ -55,7 +56,7 @@ fn pavement(c: &mut Canvas<'_>, runway: &Runway, map: &MapProjection) {
 }
 
 /// The numbers beyond the ends of a runway long enough on the screen to tell them apart.
-fn numbers(c: &mut Canvas<'_>, runway: &Runway, map: &MapProjection) {
+fn numbers(c: &mut Canvas<'_>, runway: &Runway, map: &MapProjection, ground: Ground) {
     let ends = runway.ends.each_ref();
     let places = ends.map(|end| map.project(end.threshold.lat_deg, end.threshold.lon_deg));
     let [from, to] = places;
@@ -64,8 +65,8 @@ fn numbers(c: &mut Canvas<'_>, runway: &Runway, map: &MapProjection) {
     }
     for (end, place) in ends.into_iter().zip(places) {
         let at = polar(place, 13.0, map.screen_angle(end.course_deg + 180.0));
-        c.disc(at, 10.0, Theme::DARK_SHADE);
-        c.text(at, narrow(10.0, Theme::WHITE), &end.ident);
+        c.disc(at, 10.0, ground.shade());
+        c.text(at, narrow(10.0, ground.ink()), &end.ident);
     }
 }
 

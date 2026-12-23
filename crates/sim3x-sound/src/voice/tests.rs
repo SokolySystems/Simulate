@@ -80,16 +80,32 @@ fn it_sounds_the_same_at_the_rate_of_every_device() {
     }
 }
 
+/// The time after which `samples` are most like themselves again, as a pitch in hertz.
+fn repeats_at(samples: &[f32]) -> f64 {
+    let alike = |late: usize| {
+        let pairs = samples.iter().zip(&samples[late..]);
+        pairs.map(|(a, b)| f64::from(a * b)).sum::<f64>() / (samples.len() - late) as f64
+    };
+    // From 400 down to 60 hertz.
+    let late = (RATE_HZ as usize / 400..RATE_HZ as usize / 60)
+        .max_by(|a, b| alike(*a).total_cmp(&alike(*b)))
+        .unwrap();
+    f64::from(RATE_HZ) / late as f64
+}
+
 #[test]
 fn it_speaks_at_the_pitch_of_its_speaker() {
-    let speaker = Speaker {
-        lively: 0.0,
-        ..SPEAKER
-    };
-    let samples = say(&speaker, &[&[hold(IY, 600.0)]], RATE_HZ);
-    let third = samples.len() / 3;
-    let pitch = strongest(&samples[third..2 * third], [100, 280], 2);
-    assert!((pitch - speaker.pitch_hz).abs() < 12.0, "{pitch}");
+    for pitch_hz in [SPEAKER.pitch_hz, 1.5 * SPEAKER.pitch_hz] {
+        let speaker = Speaker {
+            pitch_hz,
+            lively: 0.0,
+            ..SPEAKER
+        };
+        let samples = say(&speaker, &[&[hold(IY, 600.0)]], RATE_HZ);
+        let third = samples.len() / 3;
+        let pitch = repeats_at(&samples[third..2 * third]);
+        assert!((pitch / pitch_hz - 1.0).abs() < 0.03, "{pitch}");
+    }
 }
 
 #[test]

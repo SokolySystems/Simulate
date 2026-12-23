@@ -15,7 +15,7 @@ use super::act::{ListId, Nearest, Page, PointFor, Popup, Tabs};
 use super::level::VolumeWatch;
 
 pub(crate) use hazards::{HazardLook, look_ahead_s};
-pub(crate) use look::{BARS, MapLook, RANGES_NM, nearest_range};
+pub(crate) use look::{BARS, MapLook, RANGES_NM, nearest_range, north_is_set};
 
 /// What half the width of a small map spans at first, by its place in the list of ranges:
 /// 8 nautical miles.

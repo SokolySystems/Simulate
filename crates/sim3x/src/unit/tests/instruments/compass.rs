@@ -50,9 +50,10 @@ fn a_plan_without_position_has_neither_course_nor_needle() {
         .collect();
     assert!(left.is_empty(), "{left:?}");
     let lost = crew.words("LOI")[0].clone();
-    let centre = layout().compass;
+    let source = crew.words("GPS")[0].middle();
     assert_eq!(lost.colour, Theme::YELLOW);
-    assert!(lost.middle().x < centre.x, "in the left half");
+    // Under the source, in the place that says INT while the position is known.
+    assert!(lost.middle().x == source.x && lost.middle().y > source.y);
 }
 
 #[test]
@@ -108,6 +109,12 @@ fn a_distance_off_the_course_has_two_decimals() {
     let obs = PlanCommand::Obs(Some(75.0));
     crew.flier.send(Command::Plan(obs));
     crew.pass(0.5);
+    let held = crew
+        .words("OBS")
+        .into_iter()
+        .find(|w| w.colour == Theme::YELLOW);
+    let (held, centre) = (held.unwrap().middle(), layout().compass);
+    assert!(held.x > centre.x && held.y > centre.y, "in the lower right");
     let across = crew.flier.suite.nav.cdi.across_nm.unwrap().abs();
     assert!(crew.reads(&format!("{across:.2}"), Theme::MAGENTA));
 }
@@ -176,6 +183,26 @@ fn a_course_is_held_only_after_the_pilot_said_yes_and_entered_it() {
     crew.tap(&Act::SendClose(release));
     assert_eq!(held(&crew), None);
     assert!(crew.words("OBS").is_empty());
+}
+
+#[test]
+fn a_bearing_pointer_has_its_ring_without_a_course() {
+    let mut crew = full();
+    crew.flier = Flier::at(270.0, 20.0, 90.0);
+    crew.pass(0.5);
+    let ring = |crew: &Crew| {
+        let painted = crew.painted();
+        let mut rings = painted.iter().filter(|mark| match mark.shape {
+            Shape::Ring(radius) => radius > 60.0 && mark.at[0] == layout().compass,
+            _ => false,
+        });
+        rings.next().is_some()
+    };
+    assert!(crew.flier.suite.fms.leg.is_none() && !ring(&crew));
+    let station = NavCommand::Bearing(0, BearingSource::Vloc(0));
+    crew.flier.send(Command::Nav(station));
+    crew.pass(0.5);
+    assert!(ring(&crew) && crew.reads("NAV1", Theme::WHITE));
 }
 
 fn act_enters_obs(act: &Act) -> bool {

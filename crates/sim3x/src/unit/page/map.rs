@@ -64,18 +64,21 @@ pub(super) fn under(
     }
     weather::ground(p, view, map, &products)?;
     p.scene(|ui| ui.hit(map.rect, Act::Map(MapAct::Look)))?;
+    let shows = Shows::on(view, map);
     let spaces = layers::airspaces(view, map);
     for part in layers::in_scenes(&spaces) {
         p.scene(|ui| {
-            ui.clip(map.rect, |ui| layers::draw_airspaces(ui.canvas, map, part));
+            ui.clip(map.rect, |ui| {
+                layers::draw_airspaces(ui.canvas, map, part, shows.ground())
+            });
         })?;
     }
-    let shows = Shows::on(view, map);
     p.scene(|ui| {
         ui.clip(map.rect, |ui| {
-            layers::airways(ui.canvas, view, map);
+            let room = &mut layers::Room::on(view, map);
+            layers::airways(ui.canvas, view, map, room);
             if shows.altitude_labels() {
-                layers::airspace_altitudes(ui.canvas, map, &spaces);
+                layers::airspace_altitudes(ui.canvas, &spaces, shows.ground(), room);
             }
             weather::areas(ui.canvas, view, map, &products);
         });
@@ -105,11 +108,11 @@ pub(super) fn over(
     p.scene(|ui| {
         ui.clip(map.rect, |ui| {
             let c = &mut *ui.canvas;
-            layers::flown::proximity(c, suite, map);
+            layers::flown::proximity(c, view, map);
             layers::flown::tracks(c, suite, map);
             layers::rings(c, suite, map);
             layers::plan(c, view, map);
-            traffic::on_map(c, suite, map);
+            traffic::on_map(c, view, map);
             layers::ownship(c, suite, map);
         });
     })
@@ -119,11 +122,11 @@ pub(super) fn over(
 pub(crate) fn small(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection) {
     let suite = view.suite;
     if let Some(part) = layers::in_scenes(&layers::airspaces(view, map)).first() {
-        layers::draw_airspaces(c, map, part);
+        layers::draw_airspaces(c, map, part, Shows::on(view, map).ground());
     }
     layers::points(c, view, map);
     layers::plan(c, view, map);
-    traffic::on_map(c, suite, map);
+    traffic::on_map(c, view, map);
     layers::ownship(c, suite, map);
 }
 

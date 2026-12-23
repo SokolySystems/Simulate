@@ -60,7 +60,7 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
     let own = colour(suite);
     ui.canvas.layer(LayerId::Guidance);
     let (left, right) = (centre.x - 40.0, centre.x + 40.0);
-    let (above, beneath, beside) = (centre.y - 42.0, centre.y - 24.0, centre.y + 1.0);
+    let (above, beneath, below) = (centre.y - 38.0, centre.y - 16.0, centre.y + 20.0);
     word(ui, left, above, &name, own);
     if suite.nav.source != NavSource::Gps {
         return;
@@ -73,9 +73,9 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, Act>, scene: &Scene<'_>) {
         word(ui, left, beneath, "INT", Theme::CYAN);
     }
     if suite.fms.suspended {
-        word(ui, left, beside, "SUSP", Theme::YELLOW);
+        word(ui, right, below, "SUSP", Theme::YELLOW);
     } else if suite.fms.obs_deg.is_some() {
-        word(ui, left, beside, "OBS", Theme::YELLOW);
+        word(ui, right, below, "OBS", Theme::YELLOW);
     }
     let scale = suite.fms.guidance.map(|guidance| guidance.full_scale_nm);
     match (internal, scale) {

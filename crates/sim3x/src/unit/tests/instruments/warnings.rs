@@ -5,9 +5,10 @@ use sim_glass::{Rect, Theme, pt};
 use sim3x_avionics::Command;
 use sim3x_avionics::command::NavCommand;
 use sim3x_avionics::sensed::{Sensed, Standby};
+use sim3x_avionics::suite::afcs::AfcsKey;
 use sim3x_avionics::suite::nav::BearingSource;
 
-use super::super::album::instruments::much_fails;
+use super::super::album::instruments::{much_fails, ridge};
 use super::super::painted::Shape;
 use super::{Crew, card, faulty, full, hold_attitude, layout};
 use crate::unit::act::{Act, Entry, Popup};
@@ -208,4 +209,70 @@ fn the_timer_opens_from_the_status_bar() {
     assert_eq!(crew.top(), Some(&Popup::Timer));
     assert!(!crew.offers(|act| *act == Act::Continue));
     assert!(crew.painted_in(card(), Theme::MAGENTA).len() > 1);
+}
+
+#[test]
+fn trim_is_asked_for_below_the_symbol_with_an_arrow_at_each_side() {
+    let mut crew = full();
+    crew.flier.send(Command::Afcs(AfcsKey::Autopilot));
+    let mut asked = |effort: f64, word: &str| {
+        crew.flier.servos.pitch_effort = effort;
+        crew.pass(0.3);
+        let word = crew.words(word)[0].clone();
+        let at = word.middle();
+        assert!(word.colour == Theme::BLACK && at.y > layout().centre.y + 30.0);
+        let plate = Rect::centred(at, 140.0, 20.0);
+        assert!(!crew.painted_in(plate, Theme::YELLOW).is_empty());
+        let mut heads = crew.painted_in(plate, Theme::BLACK);
+        heads.retain(|mark| mark.shape == Shape::Filled && mark.at.len() == 3);
+        // The tip is the corner that stands alone, over or under the other two.
+        let up = heads.iter().filter(|m| m.at[0].y < m.at[1].y);
+        (heads.len(), up.count())
+    };
+    assert_eq!(asked(0.9, "TRIM UP"), (2, 2));
+    assert_eq!(asked(-0.9, "TRIM DOWN"), (2, 0));
+}
+
+#[test]
+fn envelope_protection_shows_its_limits_in_yellow_while_it_pushes() {
+    let mut crew = full();
+    let round = Rect::centred(layout().centre, 330.0, 300.0);
+    let yellow = |crew: &Crew| {
+        let mut marks = crew.painted_in(round, Theme::YELLOW);
+        // The symbol of the aircraft is yellow too.
+        marks.retain(|mark| mark.at.len() == 2 || mark.at.len() == 4);
+        marks.len()
+    };
+    let usual = yellow(&crew);
+    hold_attitude(&mut crew, 52.0, 3.0);
+    assert_eq!(yellow(&crew) - usual, 4, "two bars at each side");
+    hold_attitude(&mut crew, 0.0, 3.0);
+    assert_eq!(yellow(&crew), usual);
+    hold_attitude(&mut crew, 0.0, 26.0);
+    assert_eq!(yellow(&crew) - usual, 4, "two chevrons of two legs");
+}
+
+#[test]
+fn an_arrow_points_to_ground_out_of_the_view() {
+    let mut crew = ridge(1_100.0, 90.0);
+    let arrow = |crew: &Crew| {
+        let word = crew.words("TERRAIN")[0].middle();
+        let plate = Rect::centred(word, 118.0, 18.0);
+        let mut heads = crew.painted_in(plate, Theme::BLACK);
+        heads.retain(|mark| mark.shape == Shape::Filled && mark.at.len() == 3);
+        heads.first().map(|mark| mark.middle().x < word.x)
+    };
+    assert_eq!(arrow(&crew), None);
+    // The nose points far to the right of the way over the ground.
+    crew.flier.fault = |sensed| {
+        if let Some(heading) = sensed
+            .attitude
+            .as_mut()
+            .and_then(|a| a.heading_deg.as_mut())
+        {
+            *heading += 85.0;
+        }
+    };
+    crew.pass(0.3);
+    assert_eq!(arrow(&crew), Some(true));
 }

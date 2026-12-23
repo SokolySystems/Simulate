@@ -1,10 +1,11 @@
 //! The symbols of other aircraft and of vehicles.
 
-use sim_glass::{Canvas, Point, Rgba8, Theme, polar, pt};
+use sim_glass::{Canvas, Point, Rect, Rgba8, Text, Theme, polar, pt};
 
 use sim3x_avionics::suite::hazards::{Threat, TrafficTrack};
 
 use super::super::super::style::{bold, narrow};
+use super::super::super::symbols::Ground;
 use super::super::chart_frame::dashed;
 
 /// What stands on the ground.
@@ -40,6 +41,8 @@ pub(crate) struct Mark<'a> {
     pub(crate) ident: bool,
     /// The pilot has picked it out.
     pub(crate) chosen: bool,
+    /// What it is drawn on.
+    pub(crate) ground: Ground,
     /// It is farther away than what is shown: this is only its direction.
     pub(crate) off_scale: bool,
 }
@@ -50,7 +53,7 @@ pub(crate) fn draw(c: &mut Canvas<'_>, at: Point, mark: &Mark<'_>) {
     let colour = match threat {
         Threat::Alert => Theme::YELLOW,
         Threat::Ground => GROUND,
-        _ => Theme::WHITE,
+        _ => mark.ground.ink(),
     };
     vector(c, at, mark, colour);
     if mark.chosen {
@@ -72,7 +75,10 @@ pub(crate) fn draw(c: &mut Canvas<'_>, at: Point, mark: &Mark<'_>) {
         if threat == Threat::Near {
             c.edged_polygon(&body, colour, 1.0, Theme::BLACK);
         } else {
-            c.outline(&body, 4.0, Theme::BLACK);
+            // Dark on white ground, it needs no edge to stand out.
+            if mark.ground == Ground::Coloured {
+                c.outline(&body, 4.0, Theme::BLACK);
+            }
             c.outline(&body, 2.0, colour);
         }
     }
@@ -131,7 +137,7 @@ fn vehicle(c: &mut Canvas<'_>, at: Point, mark: &Mark<'_>, colour: Rgba8) {
     let nose = if mark.turned_rad.is_some() { 1.25 } else { 0.8 };
     c.placed(at, mark.turned_rad.unwrap_or(0.0), |c| {
         for (x, y) in [(-0.95, -0.4), (0.95, -0.4), (-0.95, 0.6), (0.95, 0.6)] {
-            let wheel = sim_glass::Rect::centred(pt(x * s, y * s), s * 0.4, s * 0.5);
+            let wheel = Rect::centred(pt(x * s, y * s), s * 0.4, s * 0.5);
             c.fill(wheel, colour);
         }
         let shell = [
@@ -180,11 +186,8 @@ fn words(c: &mut Canvas<'_>, at: Point, mark: &Mark<'_>, colour: Rgba8) {
         if hundreds < 0.0 {
             name_y += 12.0;
         }
-        c.text(
-            pt(at.x, y),
-            bold(10.5, colour),
-            &format!("{hundreds:+03.0}"),
-        );
+        let told = format!("{hundreds:+03.0}");
+        letters(c, pt(at.x, y), bold(10.5, colour), &told, mark.ground);
     }
     if mark.label && mark.track.traffic.vs_fpm.abs() >= TREND_FPM {
         trend(
@@ -196,8 +199,18 @@ fn words(c: &mut Canvas<'_>, at: Point, mark: &Mark<'_>, colour: Rgba8) {
     }
     if mark.ident {
         let style = narrow(9.5, colour);
-        c.text(pt(at.x, name_y), style, &mark.track.traffic.ident);
+        let name = &mark.track.traffic.ident;
+        letters(c, pt(at.x, name_y), style, name, mark.ground);
     }
+}
+
+/// Yellow and brown are read on white ground only over a dark plate.
+fn letters(c: &mut Canvas<'_>, at: Point, style: Text, text: &str, ground: Ground) {
+    if ground == Ground::White && style.colour != ground.ink() {
+        let wide = c.width(style, text) + 4.0;
+        c.fill(Rect::centred(at, wide, style.size + 2.0), ground.plate());
+    }
+    c.text(at, style, text);
 }
 
 /// An arrow up or down.

@@ -74,15 +74,6 @@ pub(super) const SHOTS: &[Shot] = &[
     ("01-pfd-pitch-up-35", |crew| attitude(crew, 0.0, 35.0)),
     ("01-pfd-pitch-up-55", |crew| attitude(crew, 5.0, 55.0)),
     ("01-pfd-pitch-down-25", |crew| attitude(crew, 0.0, -25.0)),
-    ("01-pfd-slip", |crew| {
-        full(crew);
-        crew.flier.fault = |sensed| {
-            if let Some(attitude) = &mut sensed.attitude {
-                attitude.lateral_g = 0.12;
-            }
-        };
-        crew.pass(3.0);
-    }),
     ("02-speed-never-exceed", |crew| {
         full(crew);
         crew.flier.tas_kt = 176.0;
@@ -95,19 +86,6 @@ pub(super) const SHOTS: &[Shot] = &[
         crew.flier.trim_for(46.0);
         crew.flier.hands = Some([0.0, 12.0]);
         crew.pass(0.5);
-    }),
-    ("02-altitude-nearing-the-bug", |crew| {
-        full(crew);
-        crew.flier.send(Command::Select(Select::Altitude(3_600.0)));
-        crew.flier.hands = Some([0.0, 5.0]);
-        crew.pass(3.0);
-    }),
-    ("02-altitude-left", |crew| {
-        full(crew);
-        crew.flier.send(Command::Select(Select::Altitude(3_000.0)));
-        crew.pass(6.0);
-        crew.flier.hands = Some([0.0, 8.0]);
-        crew.pass(22.0);
     }),
     ("02-baro-standard", |crew| {
         full(crew);
@@ -123,19 +101,6 @@ pub(super) const SHOTS: &[Shot] = &[
         };
         crew.flier.send(Command::Set(Setting::Units(units)));
         crew.pass(1.0);
-    }),
-    ("02-minimums-near", |crew| {
-        full(crew);
-        crew.flier
-            .send(Command::Select(Select::Minimums(Some(2_950.0))));
-        crew.pass(1.0);
-    }),
-    ("02-minimums-reached", |crew| {
-        full(crew);
-        crew.flier
-            .send(Command::Select(Select::Minimums(Some(2_990.0))));
-        crew.flier.hands = Some([0.0, -2.0]);
-        crew.pass(8.0);
     }),
     ("03-hsi-gps", |crew| {
         full(crew);
@@ -294,11 +259,6 @@ pub(super) const SHOTS: &[Shot] = &[
     ("08-marker-outer", |crew| marker(crew, 0)),
     ("08-marker-middle", |crew| marker(crew, 1)),
     ("08-marker-inner", |crew| marker(crew, 2)),
-    ("08-terrain-caution", |crew| {
-        crew.flier.altitude_ft = 700.0;
-        crew.flier.hands = Some([0.0, -3.0]);
-        crew.pass(6.0);
-    }),
     ("08-descent-rate", |crew| {
         full(crew);
         crew.flier.altitude_ft = 1_500.0;

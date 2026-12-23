@@ -1,10 +1,12 @@
 //! The colours of the ground.
 //!
 //! From above the ground is dark, so that white, magenta and cyan symbols stand out over
-//! any height of it. At night it is darker still, and what is drawn on it brighter. Through
-//! the windscreen it is lighter: it stands in for the outside.
+//! any height of it. At night it is darker still, and what is drawn on it brighter. A chart
+//! for flight by instruments has a white ground, with little on it but what is flown by.
+//! Through the windscreen it is lighter: it stands in for the outside.
 
 use serde_json::{Value, json};
+use sim_glass::MapDetail;
 
 /// Land with nothing known about it.
 pub(crate) const GROUND: &str = "#0e120f";
@@ -41,8 +43,10 @@ pub(crate) struct Paint {
     pub(crate) roads: [&'static str; 5],
     /// The borders of states and of nations.
     pub(crate) borders: [&'static str; 2],
-    /// The names of towns.
-    pub(crate) names: &'static str,
+    /// The names of towns, and what sets them off from the ground.
+    pub(crate) names: [&'static str; 2],
+    /// The ground of an airport, and the buildings on it.
+    pub(crate) airport: [&'static str; 2],
 }
 
 /// All colours, for the day.
@@ -53,7 +57,8 @@ const DAY: Paint = Paint {
     slopes: ["#8f7650", "#050805"],
     roads: ["#5c5f63", "#4b4a42", "#5b574a", "#6e6855", "#8c8269"],
     borders: ["#a9aca6", "#cfd2cb"],
-    names: "#d6d8d0",
+    names: ["#d6d8d0", "#0b0f0b"],
+    airport: ["#26301f", "#3a3f45"],
 };
 
 /// High contrast, for the night: the ground gives little light, and the marks on it more.
@@ -75,12 +80,32 @@ const NIGHT: Paint = Paint {
     slopes: ["#39301f", "#000000"],
     roads: ["#878b90", "#77766c", "#8f8a78", "#ada58a", "#d1c49e"],
     borders: ["#d8dbd4", "#ffffff"],
-    names: "#ffffff",
+    names: ["#ffffff", "#0b0f0b"],
+    airport: ["#141a10", "#2b2f34"],
 };
 
-/// What a map from above is painted with by day or at `night`.
-pub(crate) const fn from_above(night: bool) -> &'static Paint {
-    if night { &NIGHT } else { &DAY }
+/// Over a white ground.
+const WHITE: Paint = Paint {
+    ground: "#ffffff",
+    water: "#c3cbe8",
+    heights: FROM_ABOVE,
+    slopes: ["#8f7650", "#050805"],
+    roads: ["#d3d6d8", "#e6e8e8", "#dfe2e2", "#d6dada", "#c9cfce"],
+    borders: ["#a7abb0", "#7d8288"],
+    names: ["#33383d", "#ffffff"],
+    airport: ["#eef0ea", "#cfd3d8"],
+};
+
+/// What a map from above that shows `detail` is painted with. A white chart stays white at
+/// night.
+pub(crate) const fn from_above(detail: &MapDetail) -> &'static Paint {
+    if detail.white {
+        &WHITE
+    } else if detail.night {
+        &NIGHT
+    } else {
+        &DAY
+    }
 }
 
 /// The same for the terrain ahead.

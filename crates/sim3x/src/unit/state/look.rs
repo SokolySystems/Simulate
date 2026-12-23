@@ -3,6 +3,7 @@
 use sim3x_avionics::Suite;
 use sim3x_avionics::earth::{FEET_PER_NM, LatLon};
 use sim3x_avionics::navdata::{NavPoint, PointKind};
+use sim3x_avionics::suite::settings::MapOrientation;
 
 use super::super::act::MapAct;
 use super::super::detail::DECLUTTERED;
@@ -63,8 +64,9 @@ pub(crate) struct MapLook {
     pub(crate) range: usize,
     /// Where it was dragged to; none follows the aircraft.
     pub(crate) centre: Option<LatLon>,
-    /// The arrow has turned it to the other of north up and the way that is set.
-    pub(crate) north_up: bool,
+    /// The arrow has turned it north, or away from it, against what is set.
+    pub(crate) turned_north: Option<bool>,
+    set: Set,
     /// The place being looked at.
     pub(crate) cursor: Option<LatLon>,
     /// Which of the things at that place, counted from the nearest, on past the last and
@@ -84,7 +86,8 @@ impl Default for MapLook {
         Self {
             range: FIRST_RANGE,
             centre: None,
-            north_up: false,
+            turned_north: None,
+            set: Set::default(),
             cursor: None,
             feature: 0,
             measuring: false,
@@ -93,6 +96,21 @@ impl Default for MapLook {
             chosen: Chosen::default(),
         }
     }
+}
+
+/// Which way the pilot has set the map to be turned.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Set {
+    orientation: MapOrientation,
+    north: bool,
+}
+
+/// Whether what is set puts north up on a map whose scale bar spans `scale_nm`.
+pub(crate) fn north_is_set(suite: &Suite, scale_nm: f64) -> bool {
+    let setup = &suite.settings.map;
+    setup.orientation == MapOrientation::NorthUp
+        || setup.north_up_above_nm.is_some_and(|nm| scale_nm > nm)
+        || (setup.north_up_on_ground && suite.sensed.on_ground)
 }
 
 /// What the display chooses the range by.
@@ -160,9 +178,23 @@ impl MapLook {
         self.chosen.overridden = true;
     }
 
+    /// Follows what the avionics did: the way that is set to be up, and the range.
+    pub(super) fn follow(&mut self, suite: &Suite) {
+        self.follow_range(suite);
+        let set = Set {
+            orientation: suite.settings.map.orientation,
+            north: north_is_set(suite, self.scale_nm()),
+        };
+        // What the arrow did is against what was set then, and ends with it.
+        if set != self.set {
+            self.turned_north = None;
+        }
+        self.set = set;
+    }
+
     /// Takes the smallest range that clearly shows the active waypoint, or after landing
     /// the diagram of the airport.
-    pub(super) fn follow(&mut self, suite: &Suite) {
+    fn follow_range(&mut self, suite: &Suite) {
         self.chosen.note(suite);
         let guided = suite.settings.map.auto_zoom && !self.chosen.overridden;
         if !guided || self.centre.is_some() {
@@ -202,7 +234,12 @@ impl MapLook {
             }
             MapAct::Reference(at) => self.measured_from = Some(at),
             MapAct::Declutter(step) => self.declutter = step.min(DECLUTTERED),
-            MapAct::ToggleNorth => self.north_up = !self.north_up,
+            MapAct::ToggleNorth => {
+                self.turned_north = match self.turned_north {
+                    Some(_) => None,
+                    None => Some(!self.set.north),
+                };
+            }
             MapAct::TurnFeature(by) => self.feature = self.feature.wrapping_add(by),
             MapAct::Go(at) => {
                 self.centre = Some(at);

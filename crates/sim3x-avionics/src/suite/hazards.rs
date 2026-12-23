@@ -64,14 +64,13 @@ pub struct HazardAlert {
 }
 
 impl HazardAlert {
-    /// The word every place that shows the alert gives it: the plate on the flight display
-    /// and the window over a page.
+    /// The word on the plate of the flight display. Ground that comes up too fast is
+    /// terrain: only the voice tells it apart.
     #[must_use]
     pub const fn word(&self) -> &'static str {
         match self.kind {
-            HazardKind::Terrain => "TERRAIN",
+            HazardKind::Terrain | HazardKind::DescentRate => "TERRAIN",
             HazardKind::Obstacle => "OBSTACLE",
-            HazardKind::DescentRate => "SINK RATE",
         }
     }
 

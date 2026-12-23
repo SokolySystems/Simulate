@@ -35,6 +35,32 @@ pub(crate) enum Ground {
     White,
 }
 
+impl Ground {
+    /// What stands out from it: the white of a symbol on dark ground.
+    pub(crate) const fn ink(self) -> Rgba8 {
+        match self {
+            Self::Coloured => Theme::WHITE,
+            Self::White => Theme::BLACK,
+        }
+    }
+
+    /// A shade of it, for what is drawn in its ink.
+    pub(crate) const fn shade(self) -> Rgba8 {
+        match self {
+            Self::Coloured => Theme::DARK_SHADE,
+            Self::White => Theme::with_alpha(Theme::WHITE, 210),
+        }
+    }
+
+    /// The plate that sets letters off from it.
+    pub(crate) const fn plate(self) -> Rgba8 {
+        match self {
+            Self::Coloured => Theme::SHADE,
+            Self::White => Theme::BLACK,
+        }
+    }
+}
+
 /// An airport. `half` is half the width of one with services; the others are smaller.
 pub(crate) fn airport(
     c: &mut Canvas<'_>,

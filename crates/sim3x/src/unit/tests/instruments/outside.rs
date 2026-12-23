@@ -256,4 +256,12 @@ fn a_busy_view_fits_in_its_scene() {
     let scenes = crew.frame().sheets.iter().flat_map(|sheet| &sheet.scenes);
     let largest = scenes.map(|slot| slot.scene.len()).max().unwrap();
     assert!(largest < 48 * 1_024, "{largest} of 65536 bytes");
+    // Close to the runway its numbers, centreline and box are drawn as well.
+    let mut crew = approaching("R09", 1.5, 0.0, 420.0);
+    crew.flier.fault = busy_sky;
+    crew.pass(1.0);
+    for crew in [crew, masts(2.6)] {
+        let commands = super::super::painted::most_commands(crew.frame());
+        assert!(commands < 3_000, "{commands} of 4096 commands");
+    }
 }

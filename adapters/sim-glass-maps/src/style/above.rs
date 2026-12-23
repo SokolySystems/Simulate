@@ -13,11 +13,11 @@ use crate::palette::{self, Paint};
 /// thrown shows at once from the tiles already at hand.
 pub(super) fn document(detail: MapDetail, sources: &MapSources, vectors: bool) -> Value {
     let vectors = vectors && sources.endpoints.vector_tilejson.is_some();
-    let paint = palette::from_above(detail.night);
+    let paint = palette::from_above(&detail);
     let mut layers = relief(paint, detail, vectors);
     if vectors {
         layers.extend(water(paint, detail.water));
-        layers.extend(airport::ground(detail.airport_surface));
+        layers.extend(airport::ground(paint, detail.airport_surface));
         layers.extend(roads(paint, detail.roads));
         layers.extend(borders(paint, detail.borders));
         layers.extend(airport::runways(detail.airport_surface));
@@ -142,6 +142,7 @@ fn borders(paint: &Paint, shown: bool) -> [Value; 2] {
 }
 
 fn towns(paint: &Paint, shown: bool) -> [Value; 3] {
+    let [letters, halo] = paint.names;
     let kind = |id: &str, class: &str, from: f64, sizes: &[(f64, f64)]| {
         let layer = Layer {
             json: json!({
@@ -158,8 +159,8 @@ fn towns(paint: &Paint, shown: bool) -> [Value; 3] {
                     "symbol-sort-key": ["coalesce", ["get", "rank"], 99]
                 },
                 "paint": {
-                    "text-color": paint.names,
-                    "text-halo-color": "#0b0f0b",
+                    "text-color": letters,
+                    "text-halo-color": halo,
                     "text-halo-width": 1.3
                 }
             }),

@@ -4,11 +4,12 @@
 use sim_glass::{Rect, Theme};
 
 use sim3x_avionics::Command;
-use sim3x_avionics::command::{NavCommand, RadioCommand, Select, TunerId};
+use sim3x_avionics::command::{NavCommand, RadioCommand, Select, TunerId, VnavCommand};
 use sim3x_avionics::demo::{FIELD, Flier, LOCALIZER_KHZ, VOR_KHZ};
 use sim3x_avionics::earth::FEET_PER_NM;
 use sim3x_avionics::suite::fms::PlanCommand;
 use sim3x_avionics::suite::nav::NavSource;
+use sim3x_avionics::suite::vnav::VnavProfile;
 
 use super::Layout;
 use super::eye::Eye;
@@ -114,6 +115,9 @@ fn gates_off_the_way_point_and_are_more() {
     flier.send(Command::Select(Select::Altitude(2_100.0)));
     flier.fly(0.1);
     let on = ahead(&flier);
+    // Far out the glidepath is above the altitude selected, which the gates keep.
+    let level = |gate: &Gate| (gate.altitude_ft - 2_100.0).abs() < 1.0;
+    assert!(on.iter().all(level));
     flier.at = flier.at.moved(0.0, 0.5);
     flier.fly(0.1);
     let off = ahead(&flier);
@@ -121,6 +125,35 @@ fn gates_off_the_way_point_and_are_more() {
     assert!(on.iter().all(|gate| !gate.pointed));
     let own = off.iter().filter(|gate| gate.colour == Theme::MAGENTA);
     assert!(own.clone().count() > 0 && own.clone().all(|gate| gate.pointed));
+}
+
+#[test]
+fn a_descent_of_the_plan_leaves_the_gates_at_the_selected_altitude() {
+    let mut flier = Flier::touring();
+    flier.send(Command::Select(Select::Altitude(3_000.0)));
+    flier.fly(0.2);
+    let ident = flier.suite.fms.leg.as_ref().unwrap().to.point.ident.clone();
+    let descent = VnavProfile {
+        waypoint: ident,
+        rate_fpm: 500.0,
+        altitude_ft: 1_000.0,
+        above_waypoint: false,
+        before_nm: 0.0,
+    };
+    // Eight minutes at this speed are the way down: the aircraft is close above its start.
+    flier.send(Command::Vnav(VnavCommand::Set(Some(descent))));
+    let to = flier.suite.fms.leg.as_ref().unwrap().to.point.at;
+    flier.at = to.moved(to.course_deg(flier.at), 5.0);
+    flier.fly(0.2);
+    assert!(flier.suite.vnav.path.is_some(), "the descent is under way");
+    let way = ahead(&flier);
+    let eye = Eye::of(&flier.suite, &layout()).unwrap();
+    let selected = 3_000.0 - flier.suite.flight.altitude_ft.unwrap() + eye.altitude_ft;
+    assert!(way.len() >= 4);
+    assert!(
+        way.iter()
+            .all(|gate| (gate.altitude_ft - selected).abs() < 1.0)
+    );
 }
 
 #[test]

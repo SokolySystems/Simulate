@@ -2,8 +2,8 @@
 //! ready, and what the pilot is warned of.
 
 use sim3x_avionics::Command;
-use sim3x_avionics::command::{NavCommand, Select, TunerId, VnavCommand};
-use sim3x_avionics::demo::{FIELD, Flier, LOCALIZER_KHZ, World};
+use sim3x_avionics::command::{NavCommand, RadioCommand, Select, TunerId, VnavCommand};
+use sim3x_avionics::demo::{FIELD, Flier, LOCALIZER_KHZ, VOR_KHZ, World};
 use sim3x_avionics::earth::LatLon;
 use sim3x_avionics::navdata::Obstacle;
 use sim3x_avionics::sensed::{Attitude, Sensed, Standby, Traffic};
@@ -14,7 +14,7 @@ use sim3x_avionics::suite::vnav::VnavProfile;
 use super::super::crew::Crew;
 use super::Shot;
 use crate::unit::Key;
-use crate::unit::act::{Entry, Pad, Popup};
+use crate::unit::act::{Act, Entry, Pad, Popup};
 
 /// On the approach `key` over the country, `nm` out and `off_nm` left of its middle.
 pub(in crate::unit::tests) fn approaching(key: &str, nm: f64, off_nm: f64, high: f64) -> Crew {
@@ -128,6 +128,42 @@ pub(in crate::unit::tests) fn ridge(ridge_ft: f64, heading: f64) -> Crew {
 }
 
 pub(super) const SHOTS: &[Shot] = &[
+    ("01-pfd-slip", |crew| {
+        crew.hold(Key::Back);
+        crew.flier.fault = |sensed| {
+            if let Some(attitude) = &mut sensed.attitude {
+                attitude.lateral_g = 0.12;
+            }
+        };
+        crew.pass(3.0);
+    }),
+    ("02-altitude-nearing-the-bug", |crew| {
+        crew.hold(Key::Back);
+        crew.flier.send(Command::Select(Select::Altitude(3_600.0)));
+        crew.flier.hands = Some([0.0, 5.0]);
+        crew.pass(3.0);
+    }),
+    ("02-altitude-left", |crew| {
+        crew.hold(Key::Back);
+        crew.flier.send(Command::Select(Select::Altitude(3_000.0)));
+        crew.pass(6.0);
+        crew.flier.hands = Some([0.0, 8.0]);
+        crew.pass(22.0);
+    }),
+    ("02-minimums-near", |crew| {
+        crew.hold(Key::Back);
+        crew.flier
+            .send(Command::Select(Select::Minimums(Some(2_900.0))));
+        crew.flier.hands = Some([0.0, -2.0]);
+        crew.pass(3.0);
+    }),
+    ("02-minimums-reached", |crew| {
+        crew.hold(Key::Back);
+        crew.flier
+            .send(Command::Select(Select::Minimums(Some(2_990.0))));
+        crew.flier.hands = Some([0.0, -2.0]);
+        crew.pass(8.0);
+    }),
     ("11-view-sign-without-name", |crew| {
         *crew = approaching("R09", 11.0, 0.0, 2_000.0);
     }),
@@ -231,6 +267,14 @@ pub(super) const SHOTS: &[Shot] = &[
         crew.pass(0.5);
         crew.open(Popup::Pad(Pad::new(Entry::Obs, &crew.flier.suite)));
     }),
+    ("14-course-keypad", |crew| {
+        let tune = RadioCommand::Active(TunerId::Nav(0), VOR_KHZ);
+        crew.flier.send(Command::Radio(tune));
+        let source = NavCommand::Source(NavSource::Vloc(0));
+        crew.flier.send(Command::Nav(source));
+        crew.pass(1.0);
+        crew.tap(&Act::Enter(Entry::Course));
+    }),
     ("14-hsi-internal-source", |crew| {
         crew.hold(Key::Back);
         let internal = PlanCommand::Source(PlanSource::Internal);
@@ -241,6 +285,15 @@ pub(super) const SHOTS: &[Shot] = &[
         crew.hold(Key::Back);
         crew.flier.gps = false;
         crew.pass(3.0);
+    }),
+    ("14-no-glidepath", |crew| {
+        *crew = approaching("R09", 5.0, 0.0, 1_500.0);
+        crew.flier.fault = |sensed| {
+            if let Some(fix) = &mut sensed.gps {
+                fix.augmented = false;
+            }
+        };
+        crew.pass(1.0);
     }),
     ("14-no-glide-slope", |crew| {
         *crew = approaching("I09", 9.0, 0.0, 1_900.0);

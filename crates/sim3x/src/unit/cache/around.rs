@@ -39,6 +39,13 @@ pub(crate) struct Around {
 }
 
 impl Around {
+    /// All the points with a symbol of their own.
+    pub(crate) fn with_symbols(&self) -> impl Iterator<Item = &NavPoint> {
+        let airports = self.marks.iter().map(|mark| &mark.point);
+        let navaids = self.navaids.iter().map(|mark| &mark.point);
+        airports.chain(navaids).chain(&self.fixes)
+    }
+
     /// Asks again for what `shows` lets the map show, when it is no longer known.
     pub(super) fn refresh(&mut self, sight: Sight, shows: Shows, db: &dyn NavDb, now_s: f64) {
         let Sight {

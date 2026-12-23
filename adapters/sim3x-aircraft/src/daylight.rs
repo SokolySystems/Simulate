@@ -3,11 +3,8 @@
 #[cfg(test)]
 mod tests;
 
-use sim_geo::Geodetic;
+use sim_geo::{Geodetic, UtcTime};
 
-/// Noon of the first of January 2000, seconds since 1970.
-const J2000_UTC_S: f64 = 946_728_000.0;
-const SECONDS_PER_DAY: f64 = 86_400.0;
 /// The part of the daylight outside that falls on the instrument panel.
 const REACHES_PANEL: f64 = 0.1;
 /// The common logarithm of the light of a clear sky on level ground, lux, as cubics of the
@@ -30,7 +27,7 @@ pub(crate) fn on_the_panel_lux(place: Geodetic, utc_s: f64) -> f32 {
 /// Height of the sun above the horizon at `place`, degrees, by the almanac's formula of
 /// low precision.
 fn sun_height_deg(place: Geodetic, utc_s: f64) -> f64 {
-    let days = (utc_s - J2000_UTC_S) / SECONDS_PER_DAY;
+    let days = UtcTime::from_unix_seconds(utc_s).days_since_j2000();
     let mean_longitude = 280.460 + 0.985_647_4 * days;
     let anomaly = (357.528 + 0.985_600_3 * days).to_radians();
     let longitude =

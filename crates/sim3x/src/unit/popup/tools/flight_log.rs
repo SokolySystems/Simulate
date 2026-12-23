@@ -10,6 +10,7 @@ use sim3x_avionics::suite::logs::flights::Flight;
 
 use super::super::super::View;
 use super::super::super::act::{Act, ListId, Popup, Tool};
+use super::super::super::detail::Shows;
 use super::super::super::fields::{day, time_of_day};
 use super::super::super::forms::{self, Row};
 use super::super::super::page::{
@@ -207,7 +208,7 @@ pub(crate) fn draw_flight_map<'v>(
                 Act::Instead(Popup::Tool(Tool::FlightMap(index, steps)))
             };
             zoom_buttons(ui, chart, [zoom(1), zoom(-1)]);
-            scale(ui, &map);
+            scale(ui, &map, Shows::on(view, &map).ground());
         }
         told(ui, suite, flight, facts.inset(8.0));
     })?;

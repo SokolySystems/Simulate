@@ -3,7 +3,7 @@
 mod chart;
 mod pages;
 
-use sim_glass::{Canvas, Point, Rgba8, Theme, polar, pt};
+use sim_glass::{Canvas, Point, Rect, Rgba8, Theme, polar, pt};
 
 use sim3x_avionics::navdata::{NavPoint, NavaidKind, PointKind};
 
@@ -115,6 +115,15 @@ pub(crate) fn tab(c: &mut Canvas<'_>, at: Point, half: f32, index: usize) {
             c.line(pt(0.0, -half * 0.7), pt(0.0, half * 0.7), 1.5, Theme::WHITE);
         }),
         3 => page(c, at, half, Page::Weather),
+        5 => {
+            let sheet = Rect::new(at.x - half * 0.7, at.y - half, half * 1.4, half * 2.0);
+            c.fill(sheet, Theme::WHITE);
+            for line in [-0.5, -0.1, 0.3, 0.7] {
+                let y = at.y + half * line;
+                let [left, right] = [sheet.x + 2.0, sheet.right() - 2.0];
+                c.line(pt(left, y), pt(right, y), 1.5, Theme::PANEL);
+            }
+        }
         _ => page(c, at, half, Page::Charts),
     }
 }

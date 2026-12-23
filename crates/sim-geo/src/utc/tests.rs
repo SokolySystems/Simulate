@@ -15,3 +15,10 @@ fn decimal_year_matches_world_core_across_leap_and_non_leap_years() {
             .is_nan()
     );
 }
+
+#[test]
+fn days_are_counted_from_noon_of_the_first_of_january_2000() {
+    // A day and a half later is midnight at the start of the third.
+    let utc = UtcTime::from_unix_seconds(946_857_600.0);
+    assert_eq!(utc.days_since_j2000(), 1.5);
+}

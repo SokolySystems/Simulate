@@ -17,6 +17,7 @@ pub(super) struct Word {
     pub(super) text: String,
     pub(super) at: Point,
     pub(super) size: f32,
+    pub(super) colour: Rgba8,
 }
 
 /// Something filled with a colour.
@@ -24,6 +25,8 @@ pub(super) struct Word {
 pub(super) struct Fill {
     /// Its middle.
     pub(super) at: Point,
+    /// What it covers.
+    pub(super) over: Rect,
     pub(super) colour: Rgba8,
     /// How many corners it has; none for a disc.
     pub(super) corners: usize,
@@ -107,27 +110,40 @@ impl Ink {
                     text: text.to_owned(),
                     at: pen.place([x, y]),
                     size,
+                    colour: pen.fill,
                 }),
                 Cmd::FillColor { color } => pen.fill = color,
                 Cmd::Polygon { mode, points } if fills(mode) => {
-                    let corners = points.iter().count();
-                    let sum = points
-                        .iter()
-                        .fold([0.0; 2], |[x, y], p| [x + p[0], y + p[1]]);
-                    self.fill(&pen, sum.map(|sum| sum / corners as f32), corners);
+                    let edge: Vec<_> = points.iter().collect();
+                    self.fill(&pen, &edge, edge.len());
                 }
                 Cmd::Rect { mode, x, y, w, h } if fills(mode) => {
-                    self.fill(&pen, [x + w / 2.0, y + h / 2.0], 4);
+                    let edge = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+                    self.fill(&pen, &edge, 4);
                 }
-                Cmd::Circle { mode, cx, cy, .. } if fills(mode) => self.fill(&pen, [cx, cy], 0),
+                Cmd::Circle { mode, cx, cy, r } if fills(mode) => {
+                    let edge = [[cx - r, cy], [cx, cy - r], [cx + r, cy], [cx, cy + r]];
+                    self.fill(&pen, &edge, 0);
+                }
                 _ => {}
             }
         }
     }
 
-    fn fill(&mut self, pen: &Pen, middle: [f32; 2], corners: usize) {
+    fn fill(&mut self, pen: &Pen, edge: &[[f32; 2]], corners: usize) {
+        let edge: Vec<Point> = edge.iter().map(|p| pen.place(*p)).collect();
+        let count = edge.len() as f32;
+        let sum = edge
+            .iter()
+            .fold(pt(0.0, 0.0), |sum, p| pt(sum.x + p.x, sum.y + p.y));
+        let [mut low, mut high] = [edge[0]; 2];
+        for p in &edge {
+            low = pt(low.x.min(p.x), low.y.min(p.y));
+            high = pt(high.x.max(p.x), high.y.max(p.y));
+        }
         self.fills.push(Fill {
-            at: pen.place(middle),
+            at: pt(sum.x / count, sum.y / count),
+            over: Rect::new(low.x, low.y, high.x - low.x, high.y - low.y),
             colour: pen.fill,
             corners,
         });

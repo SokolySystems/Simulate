@@ -198,6 +198,13 @@ fn painted(state: &State, command: &Cmd<'_>) -> Vec<Mark> {
     }
 }
 
+/// The commands of the longest scene in `frame`.
+pub(super) fn most_commands(frame: &UnitFrame) -> usize {
+    let scenes = frame.sheets.iter().flat_map(|sheet| &sheet.scenes);
+    let counts = scenes.map(|slot| SceneCmds::new(slot.scene.as_slice()).unwrap().count());
+    counts.max().unwrap()
+}
+
 impl super::crew::Crew {
     /// Everything painted in the frame the crew looks at.
     pub(super) fn painted(&self) -> Vec<Mark> {

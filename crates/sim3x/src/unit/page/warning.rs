@@ -1,6 +1,6 @@
 //! The window that comes up when terrain or traffic threatens.
 
-use sim_glass::{GlassError, MapProjection, Rect, Theme, Ui};
+use sim_glass::{GlassError, MapProjection, Point, Rect, Theme, Ui};
 
 use sim3x_avionics::Suite;
 use sim3x_avionics::command::{AlertCommand, Command};
@@ -19,6 +19,8 @@ use super::{layers, terrain, traffic};
 const SIDE: f32 = 178.0;
 /// What half of the terrain window spans, nautical miles.
 const TERRAIN_NM: f64 = 3.0;
+/// The middle of it lies this far ahead of the aircraft, nautical miles.
+const AHEAD_NM: f64 = 1.3;
 /// The farthest and nearest the outer ring of the traffic window stands, nautical miles.
 const TRAFFIC_NM: [f64; 2] = [2.0, 6.0];
 /// The traffic window stays away at a ground speed below this, knots.
@@ -58,23 +60,22 @@ fn leaves_room(suite: &Suite) -> bool {
 pub(crate) fn draw(p: &mut Painter<'_>, view: &View<'_>, body: Rect) -> Result<(), GlassError> {
     let window = Rect::new(body.x + 4.0, body.bottom() - SIDE - 4.0, SIDE, SIDE);
     let (head, inside) = window.split_top(22.0);
-    let (title, colour, silence) = match about(view) {
+    let (title, silence) = match about(view) {
         None => return Ok(()),
         Some(About::Terrain(alert)) => {
             ground(p, view, inside, alert)?;
-            let colour = level_colour(alert.level);
-            ("Terrain", colour, AlertCommand::SilenceTerrain)
+            ("Terrain", AlertCommand::SilenceTerrain)
         }
         Some(About::Traffic) => {
             p.scene(|ui| others(ui, view.suite, inside))?;
-            ("Traffic", Theme::YELLOW, AlertCommand::SilenceTraffic)
+            ("Traffic", AlertCommand::SilenceTraffic)
         }
     };
     p.scene(|ui| {
         ui.canvas.fill(head, Theme::WINDOW);
         ui.canvas
             .text(head.centre(), bold(11.5, Theme::WHITE), title);
-        ui.canvas.frame(window, 2.5, colour);
+        ui.canvas.frame(window, 2.5, Theme::EDGE);
         ui.hit(window, Act::Send(Command::Alert(silence)));
     })
 }
@@ -103,14 +104,15 @@ fn ground(
         range_nm: TERRAIN_NM,
         ahead: false,
     };
-    let map = chart_frame::looking_at(fix.at, fix.track_deg, framing);
+    let middle = fix.at.moved(fix.track_deg, AHEAD_NM);
+    let map = chart_frame::looking_at(middle, fix.track_deg, framing);
     p.shade(
         inside,
         &layers::relief(view.suite, &map, &view.cache.warned),
     )?;
     p.scene(|ui| {
         ui.clip(inside, |ui| {
-            rings(ui, &map);
+            rings(ui, &map, map.project(fix.at.lat_deg, fix.at.lon_deg));
             if let Some(at) = alert.at {
                 let place = map.project(at.lat_deg, at.lon_deg);
                 terrain::cross(ui.canvas, place, 7.0, level_colour(alert.level));
@@ -120,11 +122,10 @@ fn ground(
     })
 }
 
-/// A ring at each whole mile.
-fn rings(ui: &mut Ui<'_, '_, Act>, map: &MapProjection) {
+/// A ring at each whole mile round `centre`.
+fn rings(ui: &mut Ui<'_, '_, Act>, map: &MapProjection, centre: Point) {
     let mile = (METRES_PER_NM / map.metres_per_pixel()) as f32;
-    let centre = map.rect.centre();
-    let reach = map.rect.w * 0.5 * std::f32::consts::SQRT_2;
+    let reach = (map.rect.w * 0.5).hypot(centre.y - map.rect.y);
     let mut radius = mile;
     while radius < reach {
         traffic::dashed_ring(ui.canvas, centre, radius);
@@ -144,7 +145,8 @@ fn others(ui: &mut Ui<'_, '_, Act>, suite: &Suite, inside: Rect) {
     let rings: Vec<f64> = (1..=miles).map(f64::from).collect();
     let scope = traffic::Scope {
         centre: inside.centre(),
-        radius: inside.h / 2.0 - 10.0,
+        // Room for what is lettered above one on the outer ring.
+        radius: inside.h / 2.0 - 22.0,
         rings_nm: &rings,
         size: 8.0,
         idents: false,

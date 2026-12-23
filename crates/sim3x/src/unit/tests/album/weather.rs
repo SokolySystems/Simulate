@@ -6,13 +6,19 @@ use sim3x_avionics::suite::settings::Shown;
 use super::super::crew::Crew;
 use super::{Shot, set_map};
 use crate::unit::Key;
-use crate::unit::act::{HazardAct, HazardWindow, MapAct, Page, Popup, Setup, Tabs, WeatherChoice};
+use crate::unit::act::{
+    HazardAct, HazardWindow, ListId, MapAct, Page, Popup, Setup, Tabs, WeatherChoice,
+};
 
 /// The weather page at the product of this place in its column, at this place of the ranges.
 fn product(crew: &mut Crew, index: usize, range: usize) {
     crew.unit.state.tabs.insert(Tabs::Weather, index);
     crew.unit.state.map.range = range;
     crew.unit.state.show(Page::Weather);
+    if index > 8 {
+        // The lower end of the column.
+        crew.unit.state.scroll_by(ListId::Page, 1_000.0, 380);
+    }
     crew.pass(0.5);
 }
 
@@ -25,6 +31,12 @@ fn point(crew: &mut Crew, course_deg: f64, nm: f64) {
     let at = FIELD.moved(course_deg, nm);
     crew.unit.state.map.act(MapAct::Go(at));
     crew.pass(0.5);
+}
+
+/// Opens a window once something has been received.
+fn window(crew: &mut Crew, window: HazardWindow) {
+    crew.pass(0.5);
+    crew.open(Popup::Hazard(window));
 }
 
 fn legend(crew: &mut Crew, index: usize) {
@@ -87,7 +99,9 @@ pub(super) const SHOTS: &[Shot] = &[
     }),
     ("24-weather-pilot-reports", |crew| {
         product(crew, 10, 15);
-        point(crew, 275.0, 28.0);
+        let report = crew.flier.weather.as_ref().unwrap().pilot_reports[4].at;
+        crew.unit.state.map.act(MapAct::Go(report));
+        crew.pass(0.5);
     }),
     ("24-weather-turbulence", |crew| {
         choose(crew, WeatherChoice::Turbulence, 3);
@@ -122,6 +136,7 @@ pub(super) const SHOTS: &[Shot] = &[
     }),
     ("24-map-told", |crew| {
         crew.unit.state.map.range = 15;
+        crew.pass(0.5);
         crew.open(Popup::Hazard(HazardWindow::Told {
             title: "SIGMET".to_owned(),
             text: "SIGMET ROMEO 2 SEV TURB BTN FL180 AND FL240 DUE TO JTST".to_owned(),
@@ -136,17 +151,15 @@ pub(super) const SHOTS: &[Shot] = &[
     ("24-legend-pilot-reports", |crew| legend(crew, 9)),
     ("24-legend-turbulence", |crew| legend(crew, 10)),
     ("24-legend-icing", |crew| legend(crew, 11)),
-    ("40-data-link", |crew| {
-        crew.open(Popup::Hazard(HazardWindow::DataLink));
-    }),
+    ("40-data-link", |crew| window(crew, HazardWindow::DataLink)),
     ("40-ground-stations", |crew| {
-        crew.open(Popup::Hazard(HazardWindow::Stations));
+        window(crew, HazardWindow::Stations)
     }),
     ("40-weather-information", |crew| {
-        crew.open(Popup::Hazard(HazardWindow::WeatherInfo));
+        window(crew, HazardWindow::WeatherInfo)
     }),
     ("41-menu-map-more", |crew| {
-        crew.open(Popup::Hazard(HazardWindow::MapMore));
+        window(crew, HazardWindow::MapMore)
     }),
     ("41-menu-map-setup", |crew| {
         crew.unit.state.tabs.insert(Tabs::MapSetup, 5);

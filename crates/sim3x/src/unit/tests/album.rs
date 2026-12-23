@@ -17,6 +17,7 @@ mod engine;
 mod flying;
 mod hazards;
 pub(super) mod instruments;
+mod maps;
 mod pages;
 mod radios;
 mod tools;
@@ -63,6 +64,7 @@ fn write_frames() {
         instruments::SHOTS,
         autopilot::SHOTS,
         hazards::SHOTS,
+        maps::SHOTS,
         pages::SHOTS,
         radios::SHOTS,
         tools::SHOTS,

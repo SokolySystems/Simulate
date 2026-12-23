@@ -379,7 +379,7 @@ fn the_pages_beside_the_map_page_are_turned_as_it_is() {
     set_map(&mut crew, |map| map.orientation = MapOrientation::TrackUp);
     let track = up(&mut crew, Page::Map);
     assert!(track > 40.0);
-    for page in [Page::Plan, Page::Waypoint] {
+    for page in [Page::Plan, Page::Waypoint, Page::Terrain, Page::Weather] {
         assert!((up(&mut crew, page) - track).abs() < 1.0, "{page:?}");
     }
 }

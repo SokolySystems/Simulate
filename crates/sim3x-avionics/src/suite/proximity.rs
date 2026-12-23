@@ -62,11 +62,20 @@ impl Proximity {
         })
     }
 
-    /// A waypoint the pilot has taken out of memory has no circle any more.
+    /// The circle of a waypoint the pilot has `stored` lies around it wherever it is moved
+    /// to, and is gone when the waypoint is.
     pub(super) fn follow(&mut self, stored: &[NavPoint]) {
-        self.points.retain(|kept| {
-            kept.point.kind != PointKind::User
-                || stored.iter().any(|point| point.ident == kept.point.ident)
+        self.points.retain_mut(|kept| {
+            if kept.point.kind != PointKind::User {
+                return true;
+            }
+            let point = stored.iter().find(|point| point.ident == kept.point.ident);
+            if let Some(point) = point
+                && *point != kept.point
+            {
+                kept.point = point.clone();
+            }
+            point.is_some()
         });
     }
 

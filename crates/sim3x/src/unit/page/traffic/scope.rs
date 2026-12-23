@@ -7,7 +7,7 @@ use sim3x_avionics::suite::hazards::{Threat, TrafficTrack};
 
 use super::super::super::state::look_ahead_s;
 use super::super::super::style::bold;
-use super::super::super::symbols;
+use super::super::super::symbols::{self, Ground};
 use super::super::chart_frame::range_text;
 use super::symbol::{self, Mark, Vector};
 
@@ -117,6 +117,7 @@ impl Scope<'_> {
             label: told,
             ident: chosen || (self.idents && told),
             chosen,
+            ground: Ground::Coloured,
             off_scale,
         }
     }

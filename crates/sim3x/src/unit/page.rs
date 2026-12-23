@@ -7,7 +7,7 @@ mod checklists;
 mod engine;
 mod features;
 mod info;
-mod layers;
+pub(super) mod layers;
 mod map;
 mod map_setup;
 mod nearest;

@@ -9,6 +9,7 @@ mod points;
 mod relief;
 mod reports;
 mod rings;
+mod room;
 mod sky;
 
 use sim_glass::{Canvas, MapProjection, Point, Rect, Rgba8, Theme, pt};
@@ -32,6 +33,7 @@ pub(crate) use reports::{
     bolt, conditions, flag, flight_conditions, metars, pilot_report, pilot_reports, strikes,
 };
 pub(crate) use rings::rings;
+pub(crate) use room::Room;
 pub(crate) use sky::{
     LARGE_DROPS, NOT_COVERED, advisories, advisory_colour, chosen_advisory, cloud_colour,
     ice_colour, radar, rain_colour, top_ft, turbulence_colour, weather_cells,
@@ -70,13 +72,13 @@ fn may_show(points: &[Point], rect: Rect) -> bool {
 }
 
 /// The airways, the low ones grey and over them the high ones green, with their names
-/// where there is room.
-pub(crate) fn airways(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection) {
+/// where there is `room`.
+pub(crate) fn airways(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection, room: &mut Room) {
     const GREY: Rgba8 = Rgba8::rgb(176, 182, 188);
     const DARK_GREY: Rgba8 = Rgba8::rgb(74, 80, 86);
     const GREEN: Rgba8 = Rgba8::rgb(62, 176, 74);
     let shows = Shows::on(view, map);
-    let mut names: Vec<(Point, &str)> = Vec::new();
+    let mut names: Vec<([Point; 2], &str)> = Vec::new();
     for leg in &view.cache.around.airways {
         let ends = leg.ends.each_ref();
         let [a, b] = ends.map(|end| map.project(end.at.lat_deg, end.at.lon_deg));
@@ -89,17 +91,21 @@ pub(crate) fn airways(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection) 
             (AirwayLevel::Low, Ground::White) => DARK_GREY,
         };
         c.line(a, b, 1.6, colour);
-        let middle = pt((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
         let long = (a.x - b.x).hypot(a.y - b.y) > 60.0;
-        if shows.airway_names() && long && map.rect.contains(middle) {
-            names.push((middle, &leg.route));
+        if shows.airway_names() && long {
+            names.push(([a, b], &leg.route));
         }
     }
-    for (at, route) in names {
+    for ([a, b], route) in names {
         let style = narrow(9.5, Theme::WHITE);
         let wide = c.width(style, route) + 6.0;
-        c.fill(Rect::centred(at, wide, 13.0), Theme::BLACK);
-        c.text(at, style, route);
+        let along = |part: f32| pt(a.x + (b.x - a.x) * part, a.y + (b.y - a.y) * part);
+        let places = [0.5, 0.4, 0.6, 0.3, 0.7].map(along);
+        let mut plates = places.map(|at| Rect::centred(at, wide, 13.0)).into_iter();
+        if let Some(plate) = plates.find(|plate| room.take(*plate)) {
+            c.fill(plate, Theme::BLACK);
+            c.text(plate.centre(), style, route);
+        }
     }
 }
 

@@ -13,9 +13,9 @@ use sim3x_avionics::earth::{FEET_PER_NM, LatLon, METRES_PER_NM, wrap_360};
 use sim3x_avionics::suite::settings::{ColourMode, MapOrientation};
 
 use super::super::View;
-use super::super::act::{Act, MapAct};
+use super::super::act::{Act, MapAct, Page};
 use super::super::detail::Shows;
-use super::super::state::{MapLook, nearest_range};
+use super::super::state::{MapLook, nearest_range, north_is_set};
 use super::super::style::{bold, compass};
 use super::super::symbols::Ground;
 
@@ -52,11 +52,8 @@ fn upward(suite: &Suite, look: &MapLook, scale_nm: f64) -> (f64, bool) {
     let Some(fix) = suite.sensed.gps else {
         return (0.0, true);
     };
-    let forced = setup.north_up_above_nm.is_some_and(|nm| scale_nm > nm)
-        || (setup.north_up_on_ground && suite.sensed.on_ground);
-    let set_north = setup.orientation == MapOrientation::NorthUp || forced;
-    // The arrow turns the map to the other of the two.
-    if set_north != look.north_up {
+    let north = look.turned_north;
+    if north.unwrap_or_else(|| north_is_set(suite, scale_nm)) {
         return (0.0, true);
     }
     let course = suite.fms.guidance.map(|g| g.course_deg);
@@ -151,7 +148,11 @@ pub(crate) fn range_text(nm: f64) -> String {
 pub(crate) fn chrome(ui: &mut Ui<'_, '_, Act>, view: &View<'_>, map: &MapProjection) {
     let rect = map.rect;
     north_arrow(ui, map);
-    scale(ui, map);
+    // A chart is not turned: there the arrow only shows where north is.
+    if view.state.page != Page::Charts {
+        ui.hit(arrow(map), Act::Map(MapAct::ToggleNorth));
+    }
+    scale(ui, map, Shows::on(view, map).ground());
     let display = &view.suite.settings.display;
     if display.zoom_buttons {
         zoom_buttons(
@@ -184,9 +185,14 @@ pub(crate) fn zoom_buttons(ui: &mut Ui<'_, '_, Act>, rect: Rect, acts: [Act; 2])
     }
 }
 
-/// The arrow to true north, which turns the map when it is pressed.
+/// Where the arrow to true north is.
+fn arrow(map: &MapProjection) -> Rect {
+    Rect::centred(pt(map.rect.x + 26.0, map.rect.y + 28.0), 46.0, 46.0)
+}
+
+/// The arrow to true north.
 fn north_arrow(ui: &mut Ui<'_, '_, Act>, map: &MapProjection) {
-    let at = pt(map.rect.x + 26.0, map.rect.y + 28.0);
+    let at = arrow(map).centre();
     let angle = map.screen_angle(0.0);
     ui.canvas.disc(at, 19.0, Theme::DARK_SHADE);
     ui.canvas.ring(at, 19.0, 1.5, Theme::EDGE);
@@ -197,7 +203,6 @@ fn north_arrow(ui: &mut Ui<'_, '_, Act>, map: &MapProjection) {
         c.polygon(&right, Rgba8::rgb(120, 128, 134));
     });
     ui.canvas.text(at, bold(9.0, Theme::BLACK), "N");
-    ui.hit(Rect::centred(at, 46.0, 46.0), Act::Map(MapAct::ToggleNorth));
 }
 
 /// The range a map is set to, nautical miles: what its scale bar spans.
@@ -206,7 +211,7 @@ pub(crate) fn scale_nm(map: &MapProjection) -> f64 {
 }
 
 /// The range, and a bar that spans as much of the ground as it says.
-pub(crate) fn scale(ui: &mut Ui<'_, '_, Act>, map: &MapProjection) {
+pub(crate) fn scale(ui: &mut Ui<'_, '_, Act>, map: &MapProjection, ground: Ground) {
     let rect = map.rect;
     let px_per_nm = METRES_PER_NM / map.metres_per_pixel();
     let range = scale_nm(map);
@@ -218,14 +223,12 @@ pub(crate) fn scale(ui: &mut Ui<'_, '_, Act>, map: &MapProjection) {
         long + 10.0,
         24.0,
     );
-    ui.canvas.fill(plate, Theme::DARK_SHADE);
+    let ink = ground.ink();
+    ui.canvas.fill(plate, ground.shade());
     ui.canvas.runs(
         pt(plate.right() - 5.0, plate.y + 9.0),
         sim_glass::Align::Right,
-        &[
-            (bold(11.5, Theme::WHITE), &number),
-            (bold(8.0, Theme::WHITE), unit),
-        ],
+        &[(bold(11.5, ink), &number), (bold(8.0, ink), unit)],
     );
     let (left, right, y) = (plate.x + 5.0, plate.right() - 5.0, plate.bottom() - 4.0);
     let bar = [
@@ -234,7 +237,7 @@ pub(crate) fn scale(ui: &mut Ui<'_, '_, Act>, map: &MapProjection) {
         pt(right, y),
         pt(right, y - 4.0),
     ];
-    ui.canvas.path(&bar, 1.5, Theme::WHITE);
+    ui.canvas.path(&bar, 1.5, ink);
 }
 
 /// A range as the scale bar carries it: the closest are in feet.

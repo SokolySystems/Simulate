@@ -125,7 +125,7 @@ fn each_of_the_three_has_a_sensitivity_of_its_own() {
     let found = alert(&flier).unwrap();
     assert_eq!(
         (found.kind, found.word()),
-        (HazardKind::DescentRate, "SINK RATE")
+        (HazardKind::DescentRate, "TERRAIN")
     );
 }
 

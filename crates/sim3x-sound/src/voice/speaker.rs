@@ -22,10 +22,10 @@ pub(crate) struct Speaker {
 
 /// The voice of the display.
 pub(crate) const SPEAKER: Speaker = Speaker {
-    pitch_hz: 185.0,
+    pitch_hz: 112.0,
     lively: 0.6,
-    tract: [1.12, 1.16, 1.15, 1.14],
-    apart: 0.55,
+    tract: [1.0; 4],
+    apart: 0.5,
     bright: 1.0,
     slow: 1.0,
 };

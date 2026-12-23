@@ -208,7 +208,8 @@ impl Position {
         let bands = span.and_then(|span| span.bands);
         for (index, now) in self.bands.iter_mut().enumerate() {
             let band = bands.as_ref().and_then(|bands| bands.get(index));
-            if let Some(band) = band {
+            // A hiss that dies away stays in its own band.
+            if let Some(band) = band.filter(|band| band.db > NONE) {
                 now.hz = band.hz + band.follows * (second - band.hz);
                 now.wide_hz = band.wide_hz;
             }

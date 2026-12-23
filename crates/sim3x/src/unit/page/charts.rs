@@ -37,14 +37,13 @@ pub(super) fn draw(
         range_nm,
         ahead: false,
     };
-    // A chart is read with its lettering upright.
-    let mut look = view.state.map.clone();
-    look.north_up = false;
     let Some(fix) = suite.sensed.gps.map(|fix| fix.at) else {
         p.scene(|ui| layers::no_position(ui.canvas, body))?;
         return Ok(None);
     };
-    let map = chart_frame::looking_at(look.centre.unwrap_or(fix), 0.0, framing);
+    // A chart is read with its lettering upright.
+    let centre = view.state.map.centre.unwrap_or(fix);
+    let map = chart_frame::looking_at(centre, 0.0, framing);
     let chosen = view.state.tab(Tabs::Chart).min(CHARTS.len() - 1);
     let chart = CHARTS
         .get(chosen)
@@ -63,7 +62,7 @@ pub(super) fn draw(
         ui.hit(body, Act::Map(MapAct::Look));
         ui.clip(body, |ui| {
             layers::plan(ui.canvas, view, &map);
-            traffic::on_map(ui.canvas, suite, &map);
+            traffic::on_map(ui.canvas, view, &map);
             layers::ownship(ui.canvas, suite, &map);
             chart_frame::chrome(ui, view, &map);
             features::draw(ui, view, &map);

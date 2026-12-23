@@ -7,6 +7,8 @@ use sim3x_avionics::earth::METRES_PER_NM;
 use sim3x_avionics::sensed::TrafficService;
 use sim3x_avionics::suite::hazards::{Threat, TrafficTrack};
 
+use super::super::super::View;
+use super::super::super::detail::Shows;
 use super::super::super::state::look_ahead_s;
 use super::super::scale_nm;
 use super::symbol::{self, Mark, Vector};
@@ -36,7 +38,9 @@ fn is_drawn(suite: &Suite, range_nm: f64) -> bool {
 }
 
 /// The traffic, as the map is set up to show it.
-pub(crate) fn draw(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
+pub(crate) fn draw(c: &mut Canvas<'_>, view: &View<'_>, map: &MapProjection) {
+    let suite = view.suite;
+    let ground = Shows::on(view, map).ground();
     let range_nm = scale_nm(map);
     let Some(fix) = suite.sensed.gps.filter(|_| is_drawn(suite, range_nm)) else {
         return;
@@ -70,6 +74,7 @@ pub(crate) fn draw(c: &mut Canvas<'_>, suite: &Suite, map: &MapProjection) {
             label,
             ident: setup.idents.at(range_nm, idents),
             chosen: false,
+            ground,
             off_scale: false,
         };
         symbol::draw(c, place, &mark);

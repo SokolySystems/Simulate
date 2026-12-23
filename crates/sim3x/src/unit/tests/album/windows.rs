@@ -4,10 +4,11 @@ use sim3x_avionics::Command;
 use sim3x_avionics::command::Setting;
 use sim3x_avionics::navdata::ProcedureKind;
 use sim3x_avionics::suite::fms::PlanCommand;
-use sim3x_avionics::suite::settings::{AlarmSetup, NextWaypointAlarm};
+use sim3x_avionics::suite::settings::{AlarmSetup, NextWaypointAlarm, Side};
 
 use sim_glass::pt;
 
+use super::super::bezel::set_display;
 use super::super::crew::Crew;
 use super::Shot;
 use crate::unit::Key;
@@ -53,6 +54,13 @@ pub(super) const SHOTS: &[Shot] = &[
             sensed.aligning = Some(0.6);
         };
         crew.pass(1.0);
+    }),
+    ("40-engine-strip-right", |crew| {
+        set_display(crew, |display| display.engine_side = Side::Right);
+    }),
+    ("40-engine-strip-right-full", |crew| {
+        set_display(crew, |display| display.engine_side = Side::Right);
+        crew.hold(Key::Back);
     }),
     ("40-main-menu", |crew| crew.open(Popup::MainMenu)),
     ("40-select-page", |crew| crew.open(Popup::SelectPage)),
@@ -101,6 +109,18 @@ pub(super) const SHOTS: &[Shot] = &[
     ("42-setup-map-3", |crew| {
         tab(crew, Popup::Setup(Setup::Map), Tabs::MapSetup, 3);
     }),
+    ("42-setup-map-4", |crew| {
+        tab(crew, Popup::Setup(Setup::Map), Tabs::MapSetup, 4);
+    }),
+    ("42-setup-map-5", |crew| {
+        tab(crew, Popup::Setup(Setup::Map), Tabs::MapSetup, 5);
+    }),
+    ("42-setup-map-6", |crew| {
+        tab(crew, Popup::Setup(Setup::Map), Tabs::MapSetup, 6);
+    }),
+    ("42-setup-map-7", |crew| {
+        tab(crew, Popup::Setup(Setup::Map), Tabs::MapSetup, 7);
+    }),
     ("42-setup-position", |crew| setup(crew, Setup::Position)),
     ("42-setup-position-menu", |crew| {
         setup(crew, Setup::Position);
@@ -134,7 +154,6 @@ pub(super) const SHOTS: &[Shot] = &[
     ("44-enter-heading", |crew| keypad(crew, Entry::Heading)),
     ("44-enter-altitude", |crew| keypad(crew, Entry::Altitude)),
     ("44-enter-baro", |crew| keypad(crew, Entry::Baro)),
-    ("44-enter-course", |crew| keypad(crew, Entry::Course)),
     ("44-enter-minimums", |crew| keypad(crew, Entry::Minimums)),
     ("45-direct-to", |crew| crew.key(Key::DirectTo)),
     ("45-direct-to-find", |crew| {

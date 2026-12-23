@@ -4,12 +4,13 @@ use serde::{Deserialize, Serialize};
 
 use super::settings::AlarmSetup;
 
-/// What has passed since the crew was last reminded.
+/// What has passed since the crew was last reminded. It is kept while the power is off, as
+/// the fuel used is.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct TankTimer {
     /// Time since the last reminder, or since the trip began, seconds.
     pub elapsed_s: f64,
-    /// Fuel used in that time, gallons.
+    /// Fuel used since the last reminder, gallons.
     pub used_gal: f64,
     flying: bool,
 }
@@ -23,9 +24,9 @@ impl TankTimer {
         alarms: &AlarmSetup,
     ) -> bool {
         if !flying || !self.flying {
-            // Every trip starts anew.
+            // The time is that of the trip; the tanks remember what was burnt before it.
             if flying {
-                self.reset();
+                self.elapsed_s = 0.0;
             }
             self.flying = flying;
             return false;
@@ -38,13 +39,9 @@ impl TankTimer {
             .fuel_tank_gal
             .is_some_and(|every| self.used_gal >= every);
         if late || spent {
-            self.reset();
+            self.elapsed_s = 0.0;
+            self.used_gal = 0.0;
         }
         late || spent
-    }
-
-    fn reset(&mut self) {
-        self.elapsed_s = 0.0;
-        self.used_gal = 0.0;
     }
 }

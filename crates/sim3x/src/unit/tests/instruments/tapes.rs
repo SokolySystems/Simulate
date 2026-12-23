@@ -146,6 +146,20 @@ fn a_localizer_without_its_glide_slope_says_so() {
     assert!(crew.reads("NO", Theme::YELLOW) && crew.reads("GS", Theme::YELLOW));
 }
 
+#[test]
+fn a_glidepath_no_longer_good_enough_says_so_past_the_final_fix() {
+    let mut crew = approaching("R09", 5.0, 0.0, 1_500.0);
+    assert!(crew.reads("LPV", Theme::MAGENTA) && !crew.reads("GP", Theme::YELLOW));
+    crew.flier.fault = |sensed| {
+        if let Some(fix) = &mut sensed.gps {
+            fix.augmented = false;
+        }
+    };
+    crew.pass(0.5);
+    assert!(crew.reads("NO", Theme::YELLOW) && crew.reads("GP", Theme::YELLOW));
+    assert!(crew.reads("LNAV", Theme::MAGENTA));
+}
+
 /// How often a mark in `colour` with `corners` corners stands on the deviation scale.
 fn on_scale(crew: &Crew, colour: sim_glass::Rgba8, corners: usize) -> usize {
     let at = layout();

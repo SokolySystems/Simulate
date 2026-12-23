@@ -83,6 +83,7 @@ fn come_closer(gpu: &HeadlessGpu, maps: &mut GlassMaps, map: MapProjection, deta
 fn nothing_but(water: bool, topography: bool) -> MapDetail {
     MapDetail {
         topography,
+        white: false,
         water,
         roads: false,
         places: false,
@@ -114,6 +115,35 @@ fn vector_marks_lie_where_the_projection_puts_them() {
         });
         tracing::info!("{look:?}: {error:.2} px");
         assert!(error <= 1.5, "{look:?}: {error:.2} px");
+    }
+}
+
+/// On a white ground the lakes are pale, and the black letters over both can be read.
+#[test]
+fn a_white_ground_has_pale_water_on_it() {
+    let gpu = gpu();
+    let map = projection(LOOKS[0]);
+    let marks = marks(&map);
+    let world = World {
+        name: "white",
+        zoom: map.zoom,
+        ponds: marks.clone(),
+        ..World::default()
+    };
+    let mut maps = maps(&gpu, world.loader(), world.sources());
+    let detail = MapDetail {
+        white: true,
+        ..nothing_but(true, false)
+    };
+    come_closer(&gpu, &mut maps, map, detail);
+    let picture = Picture::of(&maps, "above", RECT);
+    let paint = palette::from_above(&detail);
+    let [ground, water] = [paint.ground, paint.water].map(colour);
+    let pale = |rgb: [f64; 3]| ((ground[0] - rgb[0]) / (ground[0] - water[0])).clamp(0.0, 1.0);
+    let error = farthest(&picture, &map, &marks, pale);
+    assert!(error <= 1.5, "{error:.2} px");
+    for rgb in [ground, water] {
+        assert!(rgb.iter().all(|part| *part > 180.0), "{rgb:?}");
     }
 }
 

@@ -7,9 +7,6 @@ use crate::UtcTime;
 #[cfg(test)]
 mod tests;
 
-/// Unix time of the J2000 epoch, 2000-01-01T12:00:00.
-const J2000_UNIX_SECONDS: f64 = 946_728_000.0;
-const SECONDS_PER_DAY: f64 = 86_400.0;
 const DAYS_PER_CENTURY: f64 = 36_525.0;
 
 /// Earth rotation angle at J2000, turns (IERS Conventions 2010).
@@ -71,7 +68,7 @@ impl InertialTransform {
     /// (`alpha_0 = 317.68143°`, `delta_0 = 52.88650°`) and prime meridian
     /// (`W = 176.630° + 350.89198226° * d`).
     pub fn mars_at(utc: UtcTime) -> Self {
-        let days = days_since_j2000(utc);
+        let days = utc.days_since_j2000();
         let centuries = days / DAYS_PER_CENTURY;
         let ra = (317.681_43 - 0.1061 * centuries).to_radians();
         let dec = (52.886_50 - 0.0609 * centuries).to_radians();
@@ -102,21 +99,17 @@ impl InertialTransform {
     }
 }
 
-fn days_since_j2000(utc: UtcTime) -> f64 {
-    (utc.unix_seconds() - J2000_UNIX_SECONDS) / SECONDS_PER_DAY
-}
-
 /// Sums whole-day turns out of the product so the angle keeps full precision
 /// decades from J2000.
 fn earth_rotation_angle_rad(utc: UtcTime) -> f64 {
-    let days = days_since_j2000(utc);
+    let days = utc.days_since_j2000();
     let turns = ERA_AT_J2000_TURNS + ERA_EXCESS_TURNS_PER_DAY * days + days.rem_euclid(1.0);
     TAU * turns.rem_euclid(1.0)
 }
 
 /// Pole right ascension, pole declination, and prime-meridian angle, radians.
 fn moon_orientation_rad(utc: UtcTime) -> [f64; 3] {
-    let days = days_since_j2000(utc);
+    let days = utc.days_since_j2000();
     let centuries = days / DAYS_PER_CENTURY;
     let mut right_ascension = 269.9949 + 0.0031 * centuries;
     let mut declination = 66.5392 + 0.0130 * centuries;
