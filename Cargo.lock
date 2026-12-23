@@ -6637,7 +6637,6 @@ dependencies = [
  "sim-maplibre",
  "sim-navdata",
  "sim-render",
- "sim-scenery",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",

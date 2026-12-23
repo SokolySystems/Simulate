@@ -159,12 +159,14 @@ fn pictures_of_real_ground() {
 }
 
 /// What a full display costs a frame while the aircraft flies and turns: the CPU time to
-/// record its maps, and the time until the GPU has drawn them.
+/// record its maps, and the time until the GPU has drawn them. The figures go to
+/// `frame-times.txt` beside the pictures: a release build of the engine compiles logging out.
 #[test]
 #[ignore = "measures time, over real tiles and in a release build"]
 fn time_of_a_full_display() {
     let gpu = gpu();
     let (loader, sources) = real_world();
+    let mut report = Vec::new();
     for (name, scale) in [("one pixel a pixel", 1.0), ("two pixels a pixel", 2.0)] {
         let mut maps = maps(&gpu, loader.clone(), sources.clone());
         let frame = |step: u32| {
@@ -181,7 +183,7 @@ fn time_of_a_full_display() {
             .expect("the maps draw");
         maps.draw(start.elapsed(), &frame(0), scale)
             .expect("the maps draw");
-        tracing::info!("{name}: opened in {:.1?}", start.elapsed());
+        report.push(format!("{name}: opened in {:.1?}", start.elapsed()));
         wait_for_tiles(
             &gpu,
             &mut maps,
@@ -202,12 +204,12 @@ fn time_of_a_full_display() {
         }
         for (what, mut times) in ["recorded", "drawn"].into_iter().zip(times) {
             times.sort_by(f64::total_cmp);
-            tracing::info!(
+            report.push(format!(
                 "{name}: {what} in {:.1} ms, 95 % within {:.1} ms, all within {:.1} ms",
-                times[300],
-                times[570],
-                times[599]
-            );
+                times[300], times[570], times[599]
+            ));
         }
     }
+    let path = directory("SIM_GLASS_MAPS_OUT").join("frame-times.txt");
+    std::fs::write(&path, report.join("\n")).expect("the figures are written");
 }

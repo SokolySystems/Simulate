@@ -27,6 +27,5 @@ image = { workspace = true }
 maplibre = { workspace = true }
 pollster = { workspace = true }
 sim-render = { workspace = true }
-sim-scenery = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
