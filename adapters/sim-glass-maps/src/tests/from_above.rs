@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{GlassMaps, palette};
 
-const RECT: Rect = Rect::new(520.0, 56.0, 560.0, 650.0);
+pub(super) const RECT: Rect = Rect::new(520.0, 56.0, 560.0, 650.0);
 
 /// Places of the marks in the map's own pixels: near every corner, and off the middle.
 const PLACES: [[f32; 2]; 6] = [
@@ -32,7 +32,7 @@ const LOOKS: [[f64; 4]; 9] = [
     [-16.8, 179.95, 9.2, 20.0],
 ];
 
-fn projection([lat_deg, lon_deg, zoom, up_true_deg]: [f64; 4]) -> MapProjection {
+pub(super) fn projection([lat_deg, lon_deg, zoom, up_true_deg]: [f64; 4]) -> MapProjection {
     MapProjection {
         lat_deg,
         lon_deg,
@@ -42,7 +42,7 @@ fn projection([lat_deg, lon_deg, zoom, up_true_deg]: [f64; 4]) -> MapProjection 
     }
 }
 
-fn marks(map: &MapProjection) -> Vec<[f64; 2]> {
+pub(super) fn marks(map: &MapProjection) -> Vec<[f64; 2]> {
     PLACES
         .iter()
         .map(|[x, y]| map.unproject(pt(RECT.x + x, RECT.y + y)))
@@ -50,7 +50,7 @@ fn marks(map: &MapProjection) -> Vec<[f64; 2]> {
 }
 
 /// The farthest any mark is drawn from where the projection puts it, pixels.
-fn farthest(
+pub(super) fn farthest(
     picture: &Picture,
     map: &MapProjection,
     marks: &[[f64; 2]],

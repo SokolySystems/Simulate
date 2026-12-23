@@ -2,6 +2,8 @@
 //! place.
 
 mod ahead;
+mod archive;
+mod charts;
 mod from_above;
 mod lifecycle;
 mod on_a_unit;
@@ -83,9 +85,19 @@ pub(super) fn ahead(rect: Rect, view: ConformalView) -> MapView {
 
 /// Draws `frame` until every map has all it needs, and returns the clock.
 pub(super) fn settle(gpu: &HeadlessGpu, maps: &mut GlassMaps, frame: &UnitFrame) -> Duration {
+    settle_at(gpu, maps, frame, 1.0)
+}
+
+/// The same on a screen of `scale` pixels a pixel.
+pub(super) fn settle_at(
+    gpu: &HeadlessGpu,
+    maps: &mut GlassMaps,
+    frame: &UnitFrame,
+    scale: f64,
+) -> Duration {
     let mut now = Duration::from_millis(16);
     for _ in 0..FRAMES {
-        maps.draw(now, frame, 1.0).expect("the maps draw");
+        maps.draw(now, frame, scale).expect("the maps draw");
         gpu.device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("the GPU finishes");

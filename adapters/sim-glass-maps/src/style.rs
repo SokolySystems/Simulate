@@ -3,9 +3,10 @@
 mod above;
 mod ahead;
 mod airport;
+mod chart;
 
 use serde_json::{Map, Value, json};
-use sim_glass::MapDetail;
+use sim_glass::{Chart, MapDetail};
 use sim_maplibre::{MapAdapterError, MapStyle, style_from_json};
 
 use crate::MapSources;
@@ -22,6 +23,20 @@ pub(crate) enum Subject {
     Above(MapDetail),
     /// The terrain ahead.
     Ahead,
+    /// A published chart.
+    Chart {
+        chart: Chart,
+        night: bool,
+        /// The screen has pixels to spare for finer tiles.
+        fine: bool,
+    },
+}
+
+impl Subject {
+    /// Whether its style has a part drawn from vector tiles.
+    pub(crate) const fn has_vectors(self) -> bool {
+        matches!(self, Self::Above(_) | Self::Ahead)
+    }
 }
 
 /// The style of `subject`, with the parts drawn from vector tiles when they are to be had.
@@ -33,6 +48,9 @@ pub(crate) fn style(
     style_from_json(match subject {
         Subject::Above(detail) => above::document(detail, sources, vectors),
         Subject::Ahead => ahead::document(sources, vectors),
+        Subject::Chart { chart, night, fine } => {
+            chart::document(chart, night, fine, &sources.charts)
+        }
     })
 }
 

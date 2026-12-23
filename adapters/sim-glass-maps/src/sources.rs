@@ -4,10 +4,12 @@ use std::time::Duration;
 
 use sim_maplibre::SceneryEndpoints;
 
+use crate::Charts;
+
 /// Letter shapes of the town names.
 const GLYPHS_URL: &str = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
 
-/// The tile servers the maps draw from. The engine fetches through the loader its runtime
+/// The tile servers and archives the maps draw from. The engine fetches through the loader its runtime
 /// was built with, so a catalogue in memory or a cache on disk answers for them offline.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MapSources {
@@ -16,6 +18,8 @@ pub struct MapSources {
     /// Address of the letter shapes names are drawn with, with `{fontstack}` and `{range}`;
     /// without one no names are drawn.
     pub glyphs: Option<String>,
+    /// The published charts at hand.
+    pub charts: Charts,
 }
 
 impl MapSources {
@@ -25,6 +29,7 @@ impl MapSources {
         Self {
             endpoints: SceneryEndpoints::real_world(),
             glyphs: Some(GLYPHS_URL.to_owned()),
+            charts: Charts::default(),
         }
     }
 
@@ -34,14 +39,22 @@ impl MapSources {
         Self {
             endpoints: SceneryEndpoints::catalog(dem_maxzoom, 0),
             glyphs: None,
+            charts: Charts::default(),
         }
+    }
+
+    /// The same sources, with the published `charts`.
+    #[must_use]
+    pub fn with_charts(mut self, charts: Charts) -> Self {
+        self.charts = charts;
+        self
     }
 }
 
 /// How often the maps are drawn, and for how long they are kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Pacing {
-    /// Shortest time between two drawings of a map from above. Its symbols move with every
+    /// Shortest time between two drawings of a map or chart from above. Its symbols move with every
     /// frame of the unit, so a long one lets them slide on a turning map.
     pub top_down: Duration,
     /// Shortest time between two drawings of the terrain ahead, for the same reason short.

@@ -51,6 +51,8 @@ pub struct GlassMaps {
     pacing: Pacing,
     vectors: Vectors,
     maps: Vec<(String, Map)>,
+    /// When a frame was last drawn.
+    frame_at: Duration,
 }
 
 impl GlassMaps {
@@ -68,6 +70,7 @@ impl GlassMaps {
             pacing: Pacing::default(),
             vectors,
             maps: Vec::new(),
+            frame_at: Duration::ZERO,
         })
     }
 
@@ -92,6 +95,7 @@ impl GlassMaps {
         scale: f64,
     ) -> Result<(), GlassMapError> {
         self.vectors.poll(&self.runtime, now);
+        self.frame_at = now;
         let keep = self.pacing.keep;
         self.maps
             .retain(|(_, map)| now.saturating_sub(map.asked_at()) <= keep);
@@ -128,10 +132,17 @@ impl GlassMaps {
         !self.vectors.awaited() && self.maps.iter().all(|(_, map)| map.settled())
     }
 
-    /// The credits to show wherever the maps are shown.
+    /// The credits to show wherever the maps are shown. That of the published charts is
+    /// among them while the frame last drawn shows one, so ask again after each frame.
     #[must_use]
     pub fn attribution(&self) -> Vec<&'static str> {
-        attribution::credits(&self.sources)
+        let chart_shown = self
+            .maps
+            .iter()
+            .filter(|(_, map)| map.asked_at() == self.frame_at)
+            .filter_map(|(_, map)| map.chart())
+            .any(|chart| self.sources.charts.get(chart).is_some());
+        attribution::credits(&self.sources, chart_shown)
     }
 
     /// The last picture of the map named `id`, as tightly packed RGBA rows, top first.
@@ -160,7 +171,7 @@ impl GlassMaps {
                     if map.asked(view, now) {
                         return map.drawn_at();
                     }
-                    // The name now stands for a map of the other kind.
+                    // The name now stands for a map of another kind.
                     self.maps.remove(index);
                     None
                 });

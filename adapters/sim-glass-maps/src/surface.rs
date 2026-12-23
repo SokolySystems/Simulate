@@ -1,8 +1,8 @@
 //! One map's surface in the map engine.
 
-use std::time::Duration;
+use std::{f64::consts::SQRT_2, time::Duration};
 
-use sim_glass::{MapContent, MapView, Rect};
+use sim_glass::{Chart, ChartView, MapContent, MapView, Rect, TopDownView};
 use sim_maplibre::{
     ConformalMapFrame, InstrumentMapMode, InstrumentMapSpec, InstrumentMapSurface, SharedMapRuntime,
 };
@@ -15,9 +15,6 @@ use crate::{
 /// How long a picture goes on changing after its last tile has arrived: names fade in, and
 /// fine ground takes the place of coarse over a few frames.
 const REFINES_FOR: Duration = Duration::from_millis(700);
-
-/// Why a published chart is not drawn.
-const NO_CHART: &str = "no charts are installed";
 
 /// One map, from the first frame that asked for it.
 pub(crate) struct Map {
@@ -46,12 +43,24 @@ pub(crate) struct Common<'a> {
     pub(crate) now: Duration,
 }
 
-/// What a map of `content` shows; `None` when these maps have no such thing.
-const fn subject(content: &MapContent) -> Option<Subject> {
-    match content {
-        MapContent::TopDown(view) => Some(Subject::Above(view.detail)),
-        MapContent::Conformal(_) => Some(Subject::Ahead),
-        MapContent::Chart(_) => None,
+impl Common<'_> {
+    /// Whether a map of `subject` is drawn with vector tiles.
+    const fn vectors_of(&self, subject: Subject) -> bool {
+        self.vectors && subject.has_vectors()
+    }
+
+    /// What a map of `content` shows.
+    fn subject(&self, content: &MapContent) -> Subject {
+        match content {
+            MapContent::TopDown(view) => Subject::Above(view.detail),
+            MapContent::Conformal(_) => Subject::Ahead,
+            MapContent::Chart(view) => Subject::Chart {
+                chart: view.chart,
+                night: view.night,
+                // Nearer to two pixels a pixel than to one.
+                fine: self.scale >= SQRT_2,
+            },
+        }
     }
 }
 
@@ -69,11 +78,16 @@ impl Map {
             id: view.id.clone(),
             source,
         };
-        let subject = subject(&view.content).ok_or_else(|| nowhere(&view.id, NO_CHART))?;
+        let subject = common.subject(&view.content);
+        let vectors = common.vectors_of(subject);
         let mode = match subject {
             Subject::Above(_) => InstrumentMapMode::Chart2d {
                 min_interval: Duration::ZERO,
                 labels: common.sources.glyphs.is_some(),
+            },
+            Subject::Chart { .. } => InstrumentMapMode::Chart2d {
+                min_interval: Duration::ZERO,
+                labels: false,
             },
             Subject::Ahead => InstrumentMapMode::Conformal3d {
                 initial_reference_altitude_m: None,
@@ -85,7 +99,7 @@ impl Map {
         }
         let spec = InstrumentMapSpec {
             id: view.id.clone(),
-            style: style::style(subject, common.sources, common.vectors).map_err(engine)?,
+            style: style::style(subject, common.sources, vectors).map_err(engine)?,
             mode,
             size,
         };
@@ -94,7 +108,7 @@ impl Map {
         Ok(Self {
             surface,
             subject,
-            vectors: common.vectors,
+            vectors,
             drawn: None,
             drawn_at: None,
             busy_at: common.now,
@@ -114,6 +128,14 @@ impl Map {
         self.drawn_at
     }
 
+    /// The published chart it shows, if it shows one.
+    pub(crate) const fn chart(&self) -> Option<Chart> {
+        match self.subject {
+            Subject::Chart { chart, .. } => Some(chart),
+            Subject::Above(_) | Subject::Ahead => None,
+        }
+    }
+
     /// Notes that a frame at `now` asks for `view`; whether this map can draw it.
     pub(crate) fn asked(&mut self, view: &MapView, now: Duration) -> bool {
         self.asked_at = now;
@@ -121,6 +143,7 @@ impl Map {
             (&view.content, self.subject),
             (MapContent::TopDown(_), Subject::Above(_))
                 | (MapContent::Conformal(_), Subject::Ahead)
+                | (MapContent::Chart(_), Subject::Chart { .. })
         )
     }
 
@@ -161,8 +184,9 @@ impl Map {
             return Ok(());
         }
         match &view.content {
-            MapContent::TopDown(above) => {
-                let camera = camera::above(above, view.rect)
+            MapContent::TopDown(TopDownView { projection, .. })
+            | MapContent::Chart(ChartView { projection, .. }) => {
+                let camera = camera::above(projection, view.rect)
                     .ok_or_else(|| nowhere(id, "its middle is not a place"))?;
                 self.surface
                     .render_chart_if_dirty(common.now, camera, None)
@@ -179,7 +203,6 @@ impl Map {
                     })
                     .map_err(engine)?;
             }
-            MapContent::Chart(_) => return Err(nowhere(id, NO_CHART)),
         }
         self.drawn = view_drawn;
         self.drawn_at = Some(common.now);
@@ -189,18 +212,19 @@ impl Map {
     /// Changes the style when the view shows something else than the last did, or the
     /// vector tiles have become available.
     fn restyle(&mut self, view: &MapView, common: Common<'_>) -> Result<(), GlassMapError> {
-        let subject = subject(&view.content).ok_or_else(|| nowhere(&view.id, NO_CHART))?;
-        if subject == self.subject && common.vectors == self.vectors {
+        let subject = common.subject(&view.content);
+        let vectors = common.vectors_of(subject);
+        if subject == self.subject && vectors == self.vectors {
             return Ok(());
         }
-        style::style(subject, common.sources, common.vectors)
+        style::style(subject, common.sources, vectors)
             .and_then(|style| self.surface.set_style(style))
             .map_err(|source| GlassMapError::Engine {
                 id: view.id.clone(),
                 source,
             })?;
         self.subject = subject;
-        self.vectors = common.vectors;
+        self.vectors = vectors;
         self.drawn = None;
         self.busy_at = common.now;
         Ok(())

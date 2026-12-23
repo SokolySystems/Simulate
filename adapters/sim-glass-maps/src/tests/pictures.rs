@@ -1,8 +1,9 @@
 //! Pictures of real ground for a person to look at, and the time they take.
 //!
-//! Both need the public tile servers or a cache of their tiles, so neither runs unless asked:
-//! `SIM_GLASS_MAPS_OUT` names the directory the pictures go to and `SIM_GLASS_MAPS_CACHE`
-//! the one the tiles are kept in.
+//! They need the public tile servers or a cache of their tiles, or archives of published
+//! charts, so none runs unless asked: `SIM_GLASS_MAPS_OUT` names the directory the pictures
+//! go to, `SIM_GLASS_MAPS_CACHE` the one the tiles are kept in and `SIM_GLASS_MAPS_CHARTS`
+//! the one the chart archives are in.
 
 use std::{
     path::PathBuf,
@@ -10,12 +11,14 @@ use std::{
 };
 
 use maplibre::io::resource_loader::SharedLoader;
-use sim_glass::{ConformalView, MapDetail, MapProjection, MapView, Rect, UnitFrame};
+use sim_glass::{
+    Chart, ChartView, ConformalView, MapContent, MapDetail, MapProjection, MapView, Rect, UnitFrame,
+};
 use sim_maplibre::HybridTileLoader;
 use sim_render::HeadlessGpu;
 
-use super::{above, ahead, frame_of, gpu, maps};
-use crate::{GlassMaps, MapSources};
+use super::{above, ahead, frame_of, gpu, maps, world::World};
+use crate::{Charts, GlassMaps, MapSources, camera};
 
 const NM_M: f64 = 1852.0;
 const MAP: Rect = Rect::new(570.0, 60.0, 560.0, 650.0);
@@ -38,15 +41,20 @@ fn real_world() -> (SharedLoader, MapSources) {
     (loader, sources)
 }
 
-/// A map with `range_nm` from the aircraft in its middle to its nearest edge.
-fn moving_map(place: [f64; 2], range_nm: f64, up_true_deg: f64) -> MapView {
-    let projection = MapProjection {
+/// The projection with `range_nm` from the aircraft in its middle to its nearest edge.
+fn projection(place: [f64; 2], range_nm: f64, up_true_deg: f64) -> MapProjection {
+    MapProjection {
         lat_deg: place[0],
         lon_deg: place[1],
         zoom: MapProjection::zoom_for(place[0], range_nm * NM_M, f64::from(MAP.w) / 2.0),
         up_true_deg,
         rect: MAP,
-    };
+    }
+}
+
+/// A map of the ground there.
+fn moving_map(place: [f64; 2], range_nm: f64, up_true_deg: f64) -> MapView {
+    let projection = projection(place, range_nm, up_true_deg);
     above(MAP, projection, MapDetail::default())
 }
 
@@ -93,12 +101,16 @@ fn wait_for_tiles(
 }
 
 fn save(maps: &GlassMaps, view: &MapView, name: &str) {
+    save_at(maps, view, name, 1.0);
+}
+
+fn save_at(maps: &GlassMaps, view: &MapView, name: &str, scale: f64) {
     let rgba = maps
         .read_rgba_blocking(&view.id)
         .expect("the map exists")
         .expect("it reads back");
     let path = directory("SIM_GLASS_MAPS_OUT").join(format!("{name}.png"));
-    let [width, height] = [view.rect.w as u32, view.rect.h as u32];
+    let [width, height] = camera::picture_size(view.rect, scale);
     image::save_buffer(&path, &rgba, width, height, image::ColorType::Rgba8).expect("a PNG");
     tracing::info!("{}", path.display());
 }
@@ -146,15 +158,67 @@ fn pictures_of_real_ground() {
             windscreen(FULL, [46.20, 7.25], 6000.0, [60.0, 2.0, 0.0]),
         ),
     ];
-    let only = std::env::var("SIM_GLASS_MAPS_ONLY").unwrap_or_default();
     for (name, view) in views {
-        if !name.contains(&only) {
-            continue;
-        }
         let frame = frame_of(vec![view.clone()]);
         let patience = (Instant::now(), Duration::from_secs(40), 1.0);
         wait_for_tiles(&gpu, &mut maps, &frame, patience);
         save(&maps, &view, name);
+    }
+}
+
+#[test]
+#[ignore = "draws published charts for a person to look at"]
+fn pictures_of_published_charts() {
+    const DOVER: [f64; 2] = [39.13, -75.47];
+    let gpu = gpu();
+    let (charts, left_out) = Charts::in_directory_blocking(&directory("SIM_GLASS_MAPS_CHARTS"));
+    assert!(left_out.is_empty(), "{left_out:?}");
+    let world = World {
+        name: "charts",
+        no_vectors: true,
+        ..World::default()
+    };
+    let mut maps = maps(&gpu, world.loader(), world.sources().with_charts(charts));
+    // Past the finest tiles, at their own size, and with the end of the chart in view.
+    for (name, which, place, range_nm, up) in [
+        ("visual-5nm", Chart::Visual, DOVER, 5.0, 0.0),
+        ("visual-10nm", Chart::Visual, DOVER, 10.0, 0.0),
+        ("visual-10nm-track-up", Chart::Visual, DOVER, 10.0, 305.0),
+        ("visual-20nm", Chart::Visual, DOVER, 20.0, 0.0),
+        ("low-10nm", Chart::LowEnroute, DOVER, 10.0, 0.0),
+        ("low-25nm", Chart::LowEnroute, DOVER, 25.0, 0.0),
+        ("high-40nm", Chart::HighEnroute, DOVER, 40.0, 0.0),
+        ("high-80nm", Chart::HighEnroute, DOVER, 80.0, 0.0),
+        ("visual-edge", Chart::Visual, [37.5, -72.5], 80.0, 0.0),
+        (
+            "visual-coarse-dallas",
+            Chart::Visual,
+            [32.9, -97.0],
+            10.0,
+            0.0,
+        ),
+    ] {
+        for (light, night) in [("day", false), ("night", true)] {
+            for (sharpness, scale) in [("", 1.0), ("-2x", 2.0)] {
+                let view = MapView {
+                    content: MapContent::Chart(ChartView {
+                        projection: projection(place, range_nm, up),
+                        chart: which,
+                        night,
+                    }),
+                    ..moving_map(place, range_nm, up)
+                };
+                let frame = frame_of(vec![view.clone()]);
+                let patience = (Instant::now(), Duration::from_secs(20), scale);
+                wait_for_tiles(&gpu, &mut maps, &frame, patience);
+                save_at(
+                    &maps,
+                    &view,
+                    &format!("chart-{name}-{light}{sharpness}"),
+                    scale,
+                );
+            }
+        }
     }
 }
 

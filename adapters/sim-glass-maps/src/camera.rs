@@ -3,7 +3,7 @@
 use glam::{DMat3, DQuat, DVec3, EulerRot};
 use sim_core::{CameraPoseEcef, SimInstant};
 use sim_geo::{BodyEllipsoid, Geodetic, LocalFrame, SensorIntrinsics, geodetic_to_ecef};
-use sim_glass::{ConformalView, Rect, TopDownView};
+use sim_glass::{ConformalView, MapProjection, Rect};
 use sim_maplibre::{
     ChartCameraSpec, ConformalFrameStamp, DEFAULT_FAR_CLIP_M, DEFAULT_NEAR_CLIP_M, MapAdapterError,
     RenderBody, conformal_stamp_from_pose, frustum_from_intrinsics,
@@ -24,9 +24,8 @@ pub(crate) fn picture_size(rect: Rect, scale: f64) -> [u32; 2] {
     [rect.w, rect.h].map(|side| (f64::from(side) * scale).round().clamp(0.0, 16_384.0) as u32)
 }
 
-/// The camera above the ground `view` shows in the middle of `rect`.
-pub(crate) fn above(view: &TopDownView, rect: Rect) -> Option<ChartCameraSpec> {
-    let map = view.projection;
+/// The camera above the ground `map` shows in the middle of `rect`.
+pub(crate) fn above(map: &MapProjection, rect: Rect) -> Option<ChartCameraSpec> {
     let [lat, lon] = map.unproject(rect.centre());
     let camera = ChartCameraSpec {
         center_lat_deg: lat,

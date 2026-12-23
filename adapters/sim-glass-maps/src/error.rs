@@ -1,4 +1,6 @@
-//! Why a map could not be drawn.
+//! Why a map could not be drawn, or a chart not be had.
+
+use std::path::PathBuf;
 
 use sim_maplibre::MapAdapterError;
 
@@ -31,5 +33,34 @@ pub enum GlassMapError {
         /// The engine's reason.
         #[source]
         source: MapAdapterError,
+    },
+}
+
+/// Why a chart is not at hand.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ChartError {
+    /// There is no such file.
+    #[error("there is no chart archive at {}", path.display())]
+    Missing {
+        /// Where it should be.
+        path: PathBuf,
+    },
+    /// The file is there and cannot be read.
+    #[error("the chart archive at {} cannot be read", path.display())]
+    Unreadable {
+        /// The archive.
+        path: PathBuf,
+        /// The system's reason.
+        #[source]
+        source: std::io::Error,
+    },
+    /// The file is not an archive a chart can be drawn from.
+    #[error("no chart can be drawn from {}: {detail}", path.display())]
+    Unsuitable {
+        /// The archive.
+        path: PathBuf,
+        /// What is wrong with it.
+        detail: &'static str,
     },
 }

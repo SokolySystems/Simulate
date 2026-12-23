@@ -8,7 +8,7 @@ use maplibre::io::{
 };
 use sim_maplibre::SceneryEndpoints;
 
-use crate::MapSources;
+use crate::{Charts, MapSources};
 
 /// Units a vector tile is divided in.
 const EXTENT: f64 = 4096.0;
@@ -41,7 +41,7 @@ pub(super) struct World {
 }
 
 /// Fractions of the world east and south of its corner, by the Web Mercator formula.
-fn mercator([lat, lon]: [f64; 2]) -> [f64; 2] {
+pub(super) fn mercator([lat, lon]: [f64; 2]) -> [f64; 2] {
     let s = lat.to_radians().sin();
     let y = 0.5 - ((1.0 + s) / (1.0 - s)).ln() / (4.0 * std::f64::consts::PI);
     [(lon + 180.0) / 360.0, y]
@@ -69,6 +69,7 @@ impl World {
                 nasr_airspace: None,
             },
             glyphs: None,
+            charts: Charts::default(),
         }
     }
 
@@ -82,7 +83,7 @@ impl World {
     }
 
     /// Where `place` falls in the tile, as fractions of its side.
-    fn within([z, x, y]: [u32; 3], place: [f64; 2]) -> [f64; 2] {
+    pub(super) fn within([z, x, y]: [u32; 3], place: [f64; 2]) -> [f64; 2] {
         let tiles = f64::from(z).exp2();
         let [px, py] = mercator(place);
         let middle = (f64::from(x) + 0.5) / tiles;
@@ -90,7 +91,7 @@ impl World {
     }
 
     /// Size of what is `pixels` large on a map at `zoom`, as a fraction of the side of a tile at zoom `z`.
-    fn mark(pixels: f64, z: u32, zoom: f64) -> f64 {
+    pub(super) fn mark(pixels: f64, z: u32, zoom: f64) -> f64 {
         pixels / 512.0 * (f64::from(z) - zoom).exp2()
     }
 

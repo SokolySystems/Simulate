@@ -1,6 +1,6 @@
 [package]
 name = "sim-glass-maps"
-description = "Draws the maps a sim-glass display unit asks for with the map engine: a moving map from above and terrain through the windscreen"
+description = "Draws the maps a sim-glass display unit asks for with the map engine: a moving map and published charts from above, and terrain through the windscreen"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
