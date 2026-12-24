@@ -120,9 +120,7 @@ def annunciator_panel(part, glass):
     part("Chrome").bar(tp - 0.003 * Y, tp - 0.013 * Y, 0.0013, 10, tip=0.0020)
 
 
-def profile(assembly, part, glass):
-    """Smooth dense-curve panel body, rolled padded vinyl glare shield, fascia & binnacle."""
-    top = PANEL_TOP.tolist()
+def body_outline():
     # Smoothly rounded lower body corners meeting the side kick panels.
     bottom = [
         (0.478, 0.080),
@@ -136,7 +134,13 @@ def profile(assembly, part, glass):
         (-0.464, -0.070),
         (-0.478, 0.080),
     ]
-    body = top + bottom
+    return PANEL_TOP.tolist() + bottom
+
+
+def profile(assembly, part, glass):
+    """Smooth dense-curve panel body, rolled padded vinyl glare shield, fascia & binnacle."""
+    top = PANEL_TOP.tolist()
+    body = body_outline()
     part("Shroud").loft([[(x, y, z) for x, z in body] for y in (0.614, 0.703)])
 
     # Painted aluminium fascia with a fine chamfered front border.
@@ -164,6 +168,14 @@ def profile(assembly, part, glass):
         z = float(np.interp(x, PANEL_TOP[:, 0], PANEL_TOP[:, 1]))
         part("Charcoal").box((x, 0.6062, (z + 0.012) / 2), (0.0022, 0.0014, z - 0.026))
 
+    glare_shield(part)
+    compass_binnacle(part)
+    annunciator_panel(part, glass)
+    copilot(assembly, part)
+
+
+def glare_shield(part, *, hard_sides=False):
+    top = PANEL_TOP.tolist()
     # Glare shield: continuous 65-point spanwise x 33-station lengthwise padded vinyl shell
     # with an integrated rolled bullnose front lip, stopping cleanly at Y = 0.868 m.
     loops = []
@@ -181,7 +193,7 @@ def profile(assembly, part, glass):
         upper = [(x * width, y, z + dz) for x, z in top]
         lower = [(x * width, y, z + dz - 0.022) for x, z in reversed(top)]
         loops.append(upper + lower)
-    part("Shroud").brow(loops)
+    part("Shroud").brow(loops, hard_sides=hard_sides)
 
     # Crisp stitched vinyl welt along the rolled front lip + underside lighting channel.
     part("Yoke").sweep([(x * 0.996, 0.545, z + 0.0145) for x, z in top], 0.0020, Y, 12)
@@ -209,8 +221,8 @@ def profile(assembly, part, glass):
                 vc + k * tx + 0.0022 * tn, (0.003, 0.022, 0.0022), 0.0005, 1, (tx, ty, tn)
             )
 
-    compass_binnacle(part)
-    annunciator_panel(part, glass)
+
+def copilot(assembly, part):
     assembly.display(
         FASCIA + "/Placards/Smoking", (0.248, 0.605, 0.308), 0.115, 0.012, "SMOKING PROHIBITED"
     )
@@ -366,6 +378,15 @@ def dial_cases(assembly, part, glass, pack, equipment):
         for sz in (-0.084, 0.089):
             retaining_screw(part, DIAL_ORIGIN + sx * X + sz * Z + 0.0002 * Y, -Y, 0.0024)
 
+    registration(assembly, part)
+    nav_bays(assembly, part, glass, equipment["navigation"])
+    for x in (-0.370, -0.009, 0.187, 0.412):
+        top_z = 0.292 if x == 0.412 else 0.327
+        for z in (0.032, 0.152, top_z):
+            retaining_screw(part, np.array([x, 0.6062, z]), -Y, 0.0028)
+
+
+def registration(assembly, part):
     # The livery root supplies the lettering on this shared engraved strip.
     plate = np.array([-0.232, 0.605, 0.328])
     part("AnodizedBlack").box(plate, (0.062, 0.0045, 0.018), 0.0024, 3, bevel=0.0009)
@@ -373,11 +394,6 @@ def dial_cases(assembly, part, glass, pack, equipment):
         p = plate + 0.026 * side * X
         part("Chrome").bar(p, p - 0.0026 * Y, 0.00155, 12)
     assembly.display(FASCIA + "/Placards/Registration", plate - 0.0024 * Y, 0.043, 0.014, "REG")
-    nav_bays(assembly, part, glass, equipment["navigation"])
-    for x in (-0.370, -0.009, 0.187, 0.412):
-        top_z = 0.292 if x == 0.412 else 0.327
-        for z in (0.032, 0.152, top_z):
-            retaining_screw(part, np.array([x, 0.6062, z]), -Y, 0.0028)
 
 
 def nav_bays(assembly, part, glass, receivers):
@@ -411,6 +427,11 @@ def build(assembly, pack, equipment):
     profile(assembly, fixed, glass)
     dial_cases(assembly, fixed, glass, pack, equipment)
     panel_controls.radio_stack(assembly, fixed, FASCIA, equipment["radios"])
+
+
+def build_controls(assembly):
+    """Both tails retain the lower switch panel, flight controls and pedals."""
+    fixed = assembly.group(FASCIA)
     panel_controls.lower_panel(assembly, fixed, FASCIA)
     for side in (-1, 1):
         panel_controls.yoke(assembly, fixed, side, COLUMN_TRAVEL_M, WHEEL_TURN_RAD)

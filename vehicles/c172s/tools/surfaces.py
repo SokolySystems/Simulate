@@ -52,6 +52,7 @@ FINISHES = {
     "Selector": ((0.735, 0.702, 0.616), 0.0, 0.43),
     "Red": ((0.73, 0.027, 0.015), 0.0, 0.37),
     "FuelCapRed": ((0.56, 0.022, 0.018), 0.04, 0.22),
+    "DisplayLit": ((0.0, 0.0, 0.0), 0.0, 0.82),
     "DisplayOff": ((0.009, 0.018, 0.026), 0.04, 0.19),
     "DoorSeal": ((0.083, 0.095, 0.105), 0.0, 0.61),
     "Seam": ((0.31, 0.316, 0.325), 0.0, 0.61),
@@ -297,10 +298,18 @@ class Mesh:
             self.cap(loops[0, ::-1])
             self.cap(loops[-1])
 
-    def brow(self, loops):
+    def brow(self, loops, *, hard_sides=False):
         """Bridge paired edges along the ends of an arched band, avoiding fan overlaps."""
-        self.loft(loops, caps=False)
         n = len(loops[0])
+        if hard_sides:
+            # Separate the narrow returns from the sloping deck and underside.
+            # At a steep shoulder they can meet almost back to back.
+            for start, stop in ((0, n // 2 - 1), (n // 2 - 1, n // 2), (n // 2, n - 1), (n - 1, n)):
+                strip = np.asarray(loops)[:, np.arange(start, stop + 1) % n]
+                ids = np.arange(strip.shape[0] * strip.shape[1]).reshape(strip.shape[:2])
+                self.add(strip, triangles(ids[:-1, :-1], ids[:-1, 1:], ids[1:, 1:], ids[1:, :-1]))
+        else:
+            self.loft(loops, caps=False)
         left = np.arange(n // 2 - 1)
         right = n - left - 1
         faces = triangles(left, left + 1, right - 1, right)

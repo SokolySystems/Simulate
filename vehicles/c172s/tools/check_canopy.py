@@ -8,7 +8,7 @@ import argparse
 from pathlib import Path
 
 import numpy as np
-from check_detail import EYE, TAILS, check, verify_mesh
+from check_detail import AVIONICS, EYE, PANEL, TAILS, check, verify_mesh
 from pxr import Usd, UsdGeom
 
 # Independent of the generator. See design/canopy.md for the datum, measured
@@ -113,10 +113,58 @@ def check_glazing(stage):
     return f"{sill}, {len(locations)} captured edge samples"
 
 
-def check_apron(stage):
+def check_display_clearance(stage):
+    """Bound each neutral silhouette on the lit plane, across its full width."""
+    screen, _ = geometry(stage, AVIONICS + "MainDisplay/Screen")
+    # Measure the cutout through both layers of the dashboard, not the case.
+    mount = stage.GetPrimAtPath(AVIONICS + "MainDisplay")
+    x, _, z = mount.GetAttribute("xformOp:translate").Get()
+    for material in ("Panel", "Shroud"):
+        board = combine(stage, PANEL + "Fascia/" + material)
+        y = (board[:, :, 1].min() + board[:, :, 1].max()) / 2
+        for ray, size in (([1, 0, 0], 0.262), ([0, 0, 1], 0.1851)):
+            hits = intersections(np.array([x, y, z]), np.array(ray), board)
+            walls = [hits[hits < 0].max(), hits[hits > 0].min()]
+            check(np.allclose(walls, [-size / 2, size / 2], atol=1e-7), f"{material} cutout")
+    right, up = screen[1] - screen[0], screen[3] - screen[0]
+    width, height = np.linalg.norm(right), np.linalg.norm(up)
+    right, up = right / width, up / height
+    normal = np.cross(up, right)
+    distance = (screen[0] - EYE) @ normal
+
+    def projected(root):
+        group = stage.GetPrimAtPath(root)
+        check(group, f"missing {root}")
+        paths = [p.GetPath() for p in Usd.PrimRange(group) if p.IsA(UsdGeom.Mesh)]
+        triangles = combine(stage, *paths)
+        delta = triangles - EYE
+        fraction = (delta @ normal) / distance
+        check(fraction.min() > 0, f"{root} crosses eye plane")
+        on_screen = EYE + delta / fraction[:, :, None] - screen[0]
+        x = on_screen @ right
+        # Keep entire triangles even if only part is in front or within the
+        # screen width. Their extrema are conservative for a clear rectangle.
+        bounds = (fraction.min(1) < 1) & (x.max(1) >= 0) & (x.min(1) <= width)
+        check(bounds.any(), f"{root} does not span the display")
+        return on_screen[bounds] @ up
+
+    below = -projected(CABIN + "Controls/Pilot").max()
+    above = projected(PANEL + "GlareShield").min() - height
+    check(below > 0, f"yoke may cover the bottom {-below * 1000:.2f} mm")
+    check(above > 0, f"glare shield may cover the top {-above * 1000:.2f} mm")
+    return (
+        f"neutral main screen hidden area 0% from pilot eye "
+        f"(projected clearance at least {below * 1000:.2f} mm below, {above * 1000:.2f} mm above)"
+    )
+
+
+def check_apron(stage, tail):
     """Check the exterior shoulder where the panel could poke through the cowl."""
     skin = combine(stage, AIRFRAME + "WindowSurrounds/WhitePaint", AIRFRAME + "NoseCowlingWhite")
-    brow = combine(stage, CABIN + "InstrumentPanel/Shroud")
+    if tail == "n642sp":
+        brow = combine(stage, PANEL + "GlareShield/Shroud", PANEL + "Fascia/Shroud")
+    else:
+        brow = combine(stage, PANEL + "Shroud")
     skin = skin[(skin[:, :, 1].min(1) < 0.97) & (skin[:, :, 1].max(1) > 0.90)]
     vertical = np.array([0, 0, 1])
     count = 0
@@ -269,7 +317,12 @@ def main():
     for tail in TAILS:
         stage = Usd.Stage.Open(str(args.package.resolve() / f"usd/{tail}.usda"))
         check_handles(stage)
-        print(f"{tail}: {check_glazing(stage)}, {check_apron(stage)}, {check_antennas(stage)}")
+        metrics = [check_glazing(stage), check_apron(stage, tail), check_antennas(stage)]
+        if tail == "n642sp":
+            metrics.append(check_display_clearance(stage))
+        else:
+            geometry(stage, PANEL + "Instruments/glareshield/compass")
+        print(f"{tail}: {', '.join(metrics)}")
 
 
 if __name__ == "__main__":

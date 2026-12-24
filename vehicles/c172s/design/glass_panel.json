@@ -1,0 +1,56 @@
+{
+  "datum": "Centre of each bezel footprint on the mounting plane, metres in aircraft X right, Y forward, Z up. Positive tilt rotates about +X (top aft). Sizes are width then height in mm.",
+  "assumptions": "All unspecified depths, clearances, finishes, control profiles and auxiliary control arrangements are visual estimates. No installation photographs yet.",
+  "units": {
+    "MainDisplay": {
+      "centre_m": [-0.232, 0.6064, 0.210],
+      "tilt_deg": 0,
+      "position_source": "provisional, awaiting photographs",
+      "size_mm": [275.5, 198.6],
+      "overall_depth_mm": 90.7,
+      "cutout_mm": [262.0, 185.1],
+      "lit_mm": [230.9, 138.5],
+      "pixels": [1280, 768],
+      "lit_top_mm": 22,
+      "size_source": "Supplied unit, cutout and active-area dimensions. Square pixels. Overall depth includes the knob tips.",
+      "lower_edge": {
+        "up_mm": 17,
+        "knob_inset_mm": 22,
+        "key_insets_mm": [53, 79],
+        "source": "Supplied picture estimates, approximately +/-2 mm. Sensors between key pairs, card slot centred."
+      }
+    },
+    "StandbyDisplay": {
+      "centre_m": [-0.044, 0.6064, 0.240],
+      "tilt_deg": 0,
+      "position_source": "provisional, awaiting photographs",
+      "size_mm": [84, 90],
+      "behind_panel_mm": 60,
+      "cutout_mm": [76, 82],
+      "lit_mm": [64, 49],
+      "lit_top_mm": 12,
+      "size_source": "provisional, awaiting photographs"
+    },
+    "Navigator": {
+      "centre_m": [0.086, 0.6064, 0.195],
+      "tilt_deg": 0,
+      "position_source": "provisional, awaiting photographs",
+      "size_mm": [158.8, 112],
+      "behind_panel_mm": 82,
+      "cutout_mm": [149, 103],
+      "lit_mm": [116, 72],
+      "lit_top_mm": 12,
+      "size_source": "provisional, awaiting photographs"
+    },
+    "ModeController": {
+      "centre_m": [0.086, 0.6064, 0.290],
+      "tilt_deg": 0,
+      "position_source": "provisional, awaiting photographs",
+      "size_mm": [158.8, 53.3],
+      "behind_panel_mm": 66.3,
+      "size_source": "Supplied unit width, height and depth behind panel.",
+      "cutout_mm": [149, 45],
+      "cutout_source": "provisional, awaiting photographs"
+    }
+  }
+}

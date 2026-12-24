@@ -5,15 +5,18 @@
 The two 172S liveries use the same bare-wheel airframe. The default tail is
 [N642SP, serial 172S8050](https://registry.faa.gov/AircraftInquiry/Search/NNumberResult?nNumberTxt=642SP).
 The [operator's equipment page](https://www.blueskyaa.com/aircraft/n642sp)
-lists a modern G3X and G5 installation. The simulated panel represents an
-early steam-gauge 172S comparable to the examples below. The historical
-avionics fit and installation dates for this particular tail are unknown.
-The N172SP demonstrator shares the trainer cabin as an approximation.
+lists a modern G3X and G5 installation. N642SP has a provisional glass
+panel. The N172SP demonstrator retains the early steam-gauge layout
+comparable to the examples below. Historical installation dates are unknown.
 
 - The generic BSD-3-Clause `usd/c172.usdc` stays shared with traffic and
   the 172P. The S variant adds `usd/c172s_airframe.usda` with a generated
-  `usd/c172s_detail.usdc` sublayer. Both tail roots keep separate livery
-  layers. The generator uses the existing pane apertures, hinge frames,
+  `usd/c172s_detail.usdc` sublayer. Each tail root adds its own
+  `<tail>_panel.usdc` below its paint. Lower switchgear and flight controls
+  stay shared. The analog layer preserves the original vertex order in
+  batches where fixed fittings share a finish with the lower panel.
+  Imported 172S paint uses the analog panel unless registered N642SP.
+  The generator uses the existing pane apertures, hinge frames,
   wing and painted surfaces. It joins the rebuilt nose forward of the
   stripes at model Y = 1.754 m.
 - The [windscreen and antenna notes](canopy.md) record the installation
@@ -22,14 +25,14 @@ The N172SP demonstrator shares the trainer cabin as an approximation.
 - The [instrument pack](../../../instruments/ga-analog-six-pack/instruments.json)
   owns the case layout, units, calibrated scales and typeface. The 172P
   pins the same pack and has no authored display surfaces. The
-  [172S installation](analog_panel.json) selects layered instruments,
+  [N172SP installation](analog_panel.json) selects layered instruments,
   their receiver bindings and the two additional display positions.
   [Indicate plates](../../../adapters/sim-indicate/assets/light-aircraft/README.md)
   supply the moving horizon, turn coordinator, HSI and VOR indicators.
   The horizon moves in an opening of 73% of the printed face radius.
   The fixed annulus carries the bank marks. Each removable panel cutout
   leaves room for the dial mechanism, including the pressure drums.
-- The physical panel has fifteen live instruments and five radio readouts.
+- N172SP has fifteen live instruments and five radio readouts.
   The fuel gauge uses gross US gallons per tank, with a long left hand
   and a short right hand. Its 28-gallon range, the clock and oil scales
   are representative. NAV1 drives the HSI and the upper VOR/ILS indicator.
@@ -70,6 +73,78 @@ The N172SP demonstrator shares the trainer cabin as an approximation.
   All details use a single mesh resolution. There is no separate LOD
   authoring or certification of the airframe for training.
 
+## N642SP glass panel
+
+[glass_panel.json](glass_panel.json) locates each unit by the centre of
+its mounting footprint in aircraft metres. Positive tilt about X moves
+the top aft. **All four positions and zero tilts are provisional, awaiting
+photographs.** The bores run normal to the fascia. Recheck fit, clearance,
+view framing and sight lines after moving or inclining a unit.
+
+| Unit | Provisional centre (X, Y, Z) m | Width × height in mm | Depth in mm | Lit area in mm |
+|---|---|---|---|---|
+| MainDisplay | −0.232, 0.6064, 0.210 | 275.5 × 198.6 | 90.7 overall | 230.9 × 138.5 |
+| StandbyDisplay | −0.044, 0.6064, 0.240 | 84 × 90 | 60 behind panel | 64 × 49 |
+| Navigator | 0.086, 0.6064, 0.195 | 158.8 × 112 | 82 behind panel | 116 × 72 |
+| ModeController | 0.086, 0.6064, 0.290 | 158.8 × 53.3 | 66.3 behind panel | None |
+
+The supplied dimensions cover the main unit, its 262.0 × 185.1 mm
+opening and lit rectangle, and the controller envelope. The main image
+has 1280 × 768 square pixels. Keep the supplied rounded physical bounds,
+centred laterally with the top 22 mm below the bezel top. Overall depth
+is assumed to include 10 mm of bezel and 20 mm of knobs, leaving 60.7 mm
+behind the panel. The supplied picture estimates put the lower row 17 mm
+up, knobs 22 mm in and keys 53 and 79 mm in from each side (about ±2 mm).
+The light sensors bisect the key pairs and the card slot is centred.
+No source pixels or installation photos were supplied for this fit.
+All standby and navigator dimensions, the controller cutout, screw
+locations, key assignments, auxiliary controls, finish and brightness
+are provisional. The screens are blank emissive surfaces. The controls
+have local pivots for future interaction.
+
+All paths below start at `/C172/Cabin/InstrumentPanel/Avionics/`.
+Append each suffix to its unit. Braces list separate prim names.
+Keys travel along local Y, knobs turn about Y and the pitch wheel turns
+about X. Each unit has a separate `Bezel` and `Chassis`. Each `Screen`
+is a single four-corner `display_surface` with the standard plate UVs,
+pilot upper left at (0, 0). Its `Mask` and `CoverGlass` are siblings.
+
+| Unit | Screen and control suffixes |
+|---|---|
+| MainDisplay | `Screen`, `Knob{Left,Right}/{Outer,Inner}`, `Keys/{Nearest,DirectTo,Menu,Back}` |
+| StandbyDisplay | `Screen`, `SettingKnob`, `Keys/Power` |
+| Navigator | `Screen`, `TuningKnob/{Outer,Inner}`, `VolumeKnob`, `Keys/{Home,DirectTo}` |
+| ModeController | `HeadingKnob`, `AltitudeKnob`, `PitchWheel`, `Keys/{Autopilot,FlightDirector,Heading,Navigation,Approach,Altitude,VerticalSpeed,Level}` |
+
+From the design eye (−0.26, 0.10, 0.53) m, `check_canopy.py` projects the
+neutral pilot yoke, shaft and glareshield triangles onto the lit plane
+at Y = 0.5994 m. It keeps full triangles crossing the display width.
+The projected yoke clears the bottom by at least 38.85 mm and the brow
+clears the top by at least 22.38 mm. Neither covers any lit pixels.
+This bound applies only to the current layout and neutral pose. The
+separate `main_display` inspection view looks straight ahead from
+(−0.232, 0.190, 0.210) m with 29° vertical field of view. At 16:9 the
+whole unit spans about 94% of the frame height.
+
+### Lighting and lettering dependencies
+
+Opaque `display_surface` meshes currently receive and block baked
+occlusion and cabin light. The black diffuse screen material with
+emission (0.025, 0.046, 0.064) falls below the cabin lamp test. To
+exclude the three screens completely, identify emissive screens
+separately from printed faces and placards. Skip them in
+`occlusion::{occludes, receives}` and `cabin_light::receives` so they
+contribute no facets, probes or bounce and retain neutral occlusion
+and no window light. Keep table writers, readers and donor reuse in
+sync. Regenerate and verify lighting for each panel. The current
+172S donor is N642SP and the regeneration test covers only that 172S
+tail. A different panel needs its own matching bake.
+
+Registration and switch placards still carry `sim:placard` text.
+The live face loader returns before lettering when there are no dials,
+mounts or radios. Verify placard-only atlas support separately before
+accepting N642SP lettering in the simulator.
+
 ## References and measurements
 
 Coordinates are original-image pixels from the upper left, X right, Y down.
@@ -95,7 +170,7 @@ uses the actual composed meshes. The exterior fit assumes a centred principal
 point, square pixels, no distortion and unloaded gear. The operator-pose
 render keeps the vertical field of view and extends the horizontal frame
 to 16:9. Compare silhouettes after cropping to the original aspect ratio.
-The panel check is a two-point front-view similarity fit. Perspective,
+The N172SP panel check is a two-point front-view similarity fit. Perspective,
 lens distortion, alternate instrument installations and unknown seat and
 control positions limit comparisons. The fixed simulator Sun and simulated
 propeller shutter differ from the historical exposure. Each detail run
@@ -128,8 +203,8 @@ the renderer and JSBSim independently of the photo fit.
 
 Work from the Simulate root. The Python scripts pin their interpreter,
 OpenUSD and NumPy via [uv](https://docs.astral.sh/uv/). They use local
-design files and meshes. Keep the generated binary in the same directory
-as the other sublayers in a disposable copy of the vehicle.
+design files and meshes. The generator writes the shared detail file
+and both panel files together in the candidate's USD directory.
 
 ```sh
 set -e
@@ -161,21 +236,24 @@ done
 ```
 
 The checker verifies digests and composed geometry, including normals,
-contacts, stations and unobstructed dial centres. The ignored test needs
+contacts, stations and sight lines. It checks N172SP dials and radios,
+and N642SP screen bounds, UVs, emission, controls and winding. The ignored test needs
 an offscreen GPU. The candidate replaces the renderer's model. JSBSim,
 the camera contract and instrument pack still come from the build.
 Inspect both tails, geometry in neutral materials, the lit operator pose,
 the stopped propeller, loaded and extended gear, wing undersides, cabin,
 control motion and actual banked flight. Check `comm`, `vor` and
 `windscreen` from outside. In `instruments_oblique`, check the case depths,
-the registration and the rim around each instrument. Compare
+the registration and the rim around each instrument. On N642SP inspect
+`main_display` for the full bezel, recessed glass and unobstructed lower
+controls. On N172SP compare
 `approach_radios`, `approach_obs` and `approach_loss`. The first captures
 Newark ILSQ and TEB. The next adds 5° of NAV2 OBS. The third detunes NAV1.
 In `approach_transponder` the transponder identifies with code 4200.
 Preserve the test binary, model
 and shot hashes with the review. The candidate gate only covers the model.
 
-After review, copy the approved detail layer into `vehicles/c172s/usd`.
+After review, install all three approved layers in `vehicles/c172s/usd`.
 Include intentional assembly edits separately. Changes to the shared
 instrument definitions require rehashing the instrument package and
 both dependent vehicles. A geometry change also requires a fresh bake

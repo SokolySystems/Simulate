@@ -42,6 +42,7 @@ pub(super) fn compose_c172_root_usda(
     spec: &LiverySpec,
     airframe_usda: &str,
     livery_usda: &str,
+    panel_usdc: Option<&str>,
 ) -> String {
     let mut out = String::from("#usda 1.0\n(\n");
     let title = spec.name.as_deref().unwrap_or(&spec.tail);
@@ -51,8 +52,9 @@ pub(super) fn compose_c172_root_usda(
         sanitize_doc(title)
     ));
     out.push_str("    defaultPrim = \"C172\"\n    metersPerUnit = 1\n    upAxis = \"Z\"\n");
+    let panel = panel_usdc.map_or_else(String::new, |name| format!("        @{name}@,\n"));
     out.push_str(&format!(
-        "    subLayers = [\n        @{livery_usda}@,\n        @{airframe_usda}@,\n        @c172.usdc@\n    ]\n)\n\nover \"C172\"\n{{\n    string sim:tail = \"{}\"\n",
+        "    subLayers = [\n        @{livery_usda}@,\n{panel}        @{airframe_usda}@,\n        @c172.usdc@\n    ]\n)\n\nover \"C172\"\n{{\n    string sim:tail = \"{}\"\n",
         sanitize_doc(&spec.tail)
     ));
     if let Some([r, g, b]) = spec.base_coat_rgb {

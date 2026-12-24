@@ -131,8 +131,7 @@ const CLOSE: &[Shot] = &[
     ),
 ];
 
-fn candidate() -> Result<Arc<UsdAircraftAsset>, AppSimError> {
-    let tail = std::env::var("SIMULATE_C172_TAIL").unwrap_or_else(|_| "n642sp".to_owned());
+fn candidate(tail: &str) -> Result<Arc<UsdAircraftAsset>, AppSimError> {
     if let Some(dir) = std::env::var_os("SIMULATE_C172_PACKAGE") {
         let package = LoadedSyspack::load(&DirectoryPackageSource::new(dir))?;
         assert_eq!(package.manifest().id, "c172s");
@@ -141,16 +140,15 @@ fn candidate() -> Result<Arc<UsdAircraftAsset>, AppSimError> {
             sim_pack::builtin_c172s_package()?.instrument_pack()
         );
         return Ok(Arc::new(UsdAircraftAsset::from_syspack_livery(
-            &package, &tail,
+            &package, tail,
         )?));
     }
     if tail == "n642sp" {
         return Ok(UsdAircraftAsset::builtin(BuiltinAirframe::N642sp)?);
     }
     let package = sim_pack::builtin_c172s_package()?;
-    Ok(Arc::new(UsdAircraftAsset::from_syspack_livery(
-        &package, &tail,
-    )?))
+    let asset = UsdAircraftAsset::from_syspack_livery(&package, tail)?;
+    Ok(Arc::new(asset))
 }
 
 /// The fleet helper measures from CG. Keep model stations fixed when
@@ -444,7 +442,8 @@ fn render_c172_detail() -> Result<(), AppSimError> {
         .set_viewport_mode(OperatorViewportMode::Chase);
     spawn(&mut h, SpawnMode::Threshold)?;
     settle(&mut h, 30)?;
-    let model = candidate()?;
+    let tail = std::env::var("SIMULATE_C172_TAIL").unwrap_or_else(|_| "n642sp".to_owned());
+    let model = candidate(&tail)?;
     let maps = h.rig.maps_mut().ok_or_else(|| AppSimError::Screenshot {
         detail: "C172S shot missing the aircraft renderer".to_owned(),
     })?;
@@ -479,10 +478,15 @@ fn render_c172_detail() -> Result<(), AppSimError> {
     ] {
         draw_cockpit_look(&mut h, yaw, pitch, &dir.join(format!("{name}.png")))?;
     }
+    if tail == "n642sp" {
+        reference::main_display(&mut h, &dir)?;
+    }
     airborne(&mut h, &dir)?;
-    reference::draw(&mut h, &model, &dir)?;
-    radio_approach(&mut h, &dir)?;
-    beacons(&mut h, &dir)?;
+    reference::draw(&mut h, &model, &tail, &dir)?;
+    if tail == "n172sp" {
+        radio_approach(&mut h, &dir)?;
+        beacons(&mut h, &dir)?;
+    }
     parked(&mut h, &dir)?;
     assert!(
         h.rig

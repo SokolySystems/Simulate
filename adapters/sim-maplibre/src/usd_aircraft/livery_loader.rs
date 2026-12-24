@@ -62,8 +62,18 @@ impl UsdAircraftAsset {
         };
         let livery_file = format!("{}_ext_livery.usda", bundle.id);
         let root_file = format!("{}_ext_root.usda", bundle.id);
+        // An imported repaint has no tail root. Preserve the trainer panel
+        // on other registrations when the package ships separate panels.
+        let panel = if bundle.spec.tail.eq_ignore_ascii_case("N642SP") {
+            "n642sp_panel.usdc"
+        } else {
+            "n172sp_panel.usdc"
+        };
+        let panel = (pack.manifest().id == "c172s"
+            && pack.asset(&format!("usd/{panel}")).is_some())
+        .then_some(panel);
         let root_usda =
-            livery_compose::compose_c172_root_usda(&bundle.spec, airframe_key, &livery_file);
+            livery_compose::compose_c172_root_usda(&bundle.spec, airframe_key, &livery_file, panel);
         let mut layers = collect_usd_layers(pack);
         if !layers.iter().any(|(k, _)| k.ends_with("c172.usdc")) {
             layers.push(("c172.usdc".to_owned(), embedded_c172_usdc().into()));

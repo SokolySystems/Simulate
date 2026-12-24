@@ -89,6 +89,7 @@ impl BuiltinAirframe {
                     ("c172s_detail.usdc", layer::c172s_detail_usdc().to_vec()),
                     ("n642sp.usda", layer::n642sp_usda().to_vec()),
                     ("n642sp_livery.usda", layer::n642sp_livery_usda().to_vec()),
+                    ("n642sp_panel.usdc", layer::n642sp_panel_usdc().to_vec()),
                 ],
             ),
             Self::DEcjb => (

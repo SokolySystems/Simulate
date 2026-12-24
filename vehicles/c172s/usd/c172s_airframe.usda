@@ -3,7 +3,7 @@
     defaultPrim = "C172"
     doc = """Cessna 172S Skyhawk SP variant airframe layer over the generic BSD-3-Clause
 c172.usdc mesh. The generated c172s_detail.usdc supplies the engine bowl,
-propeller, wing fittings, analog instruments, dual controls and seating.
+propeller, wing fittings, dual controls and seating. Each tail adds its own panel.
 The S model has the 65.0-in POH wheelbase with bare 6.00-6 main and 5.00-5 nose gear,
 brake discs and calipers, cabin headliner, VHF/GPS/ELT/VOR/transponder/ADF/ADS-B
 antennas, nav/strobe/landing/taxi/tail lenses, stall-warning inlet, pitot mast and

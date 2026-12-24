@@ -28,6 +28,7 @@
       "usd_root_layer": "usd/n642sp.usda",
       "usd_sublayers": [
         "usd/n642sp_livery.usda",
+        "usd/n642sp_panel.usdc",
         "usd/c172s_airframe.usda",
         "usd/c172.usdc"
       ],
@@ -54,6 +55,7 @@
       "usd_root_layer": "usd/n172sp.usda",
       "usd_sublayers": [
         "usd/n172sp_livery.usda",
+        "usd/n172sp_panel.usdc",
         "usd/c172s_airframe.usda",
         "usd/c172.usdc"
       ],
