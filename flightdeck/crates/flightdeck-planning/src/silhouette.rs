@@ -143,7 +143,7 @@ fn surfacing(
 ) -> impl Iterator<Item = Stop> {
     let crossing = |from_ft: f64, to_ft: f64| {
         let (above, below) = (from_ft - from_ground_ft, to_ft - to_ground_ft);
-        (above * below < 0.0).then(|| above / (above - below))
+        (above * below < 0.0).then_some(above / (above - below))
     };
     let mut parts = [
         crossing(from.floor_ft, to.floor_ft),

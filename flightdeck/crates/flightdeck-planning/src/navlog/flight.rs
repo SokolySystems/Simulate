@@ -162,9 +162,9 @@ impl Flight {
             legs,
             track,
             mean_headwind_kt: (wind_time > 0.0 && wind_time >= total_time - 1.0)
-                .then(|| headwind_time / wind_time),
+                .then_some(headwind_time / wind_time),
             cruise_temperature_c: (cruise.wind_time_s > 0.0)
-                .then(|| cruise.temperature_time / cruise.wind_time_s),
+                .then_some(cruise.temperature_time / cruise.wind_time_s),
         }
     }
 

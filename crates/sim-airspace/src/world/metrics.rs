@@ -198,7 +198,7 @@ impl AirspaceEnv {
             .map(|(id, usage)| {
                 (
                     id.clone(),
-                    (ticks > 0).then(|| usage.occupied_ticks as f64 / ticks as f64),
+                    (ticks > 0).then_some(usage.occupied_ticks as f64 / ticks as f64),
                 )
             })
             .collect();
@@ -216,7 +216,7 @@ impl AirspaceEnv {
             mean_wait_s: (waits.people > 0).then(|| {
                 SimInstant::from_ticks_u128(waits.ticks).as_seconds() / waits.people as f64
             }),
-            pad_utilization: (capacity > 0).then(|| used as f64 / capacity as f64),
+            pad_utilization: (capacity > 0).then_some(used as f64 / capacity as f64),
             pad_utilization_by_id,
             resource_overlaps,
         }

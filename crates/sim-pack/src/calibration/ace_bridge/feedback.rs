@@ -230,12 +230,12 @@ pub(super) fn fit_polar(points: &[(f64, f64)]) -> Option<(f64, f64)> {
 
 fn propulsive_efficiency(p: &DesignCruisePoint) -> Option<f64> {
     let power_w = p.shaft_power_kw? * 1_000.0;
-    (power_w > 0.0 && p.thrust_n > 0.0).then(|| p.thrust_n * p.ktas * MPS_PER_KT / power_w)
+    (power_w > 0.0 && p.thrust_n > 0.0).then_some(p.thrust_n * p.ktas * MPS_PER_KT / power_w)
 }
 
 fn bsfc(p: &DesignCruisePoint) -> Option<f64> {
     let power_kw = p.shaft_power_kw?;
-    (p.direct_engine_fuel_flow && power_kw > 0.0).then(|| p.fuel_flow_kg_h / power_kw)
+    (p.direct_engine_fuel_flow && power_kw > 0.0).then_some(p.fuel_flow_kg_h / power_kw)
 }
 
 fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {

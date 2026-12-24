@@ -179,7 +179,7 @@ fn ring_on_its_actuators_matches_damped_oscillator_closed_form() -> TestResult {
             [a, b] => {
                 let za = a.ring_in_port_m.get(2)? - spec.hexapod.ready_extension_m;
                 let zb = b.ring_in_port_m.get(2)? - spec.hexapod.ready_extension_m;
-                (za > 0.0 && zb <= 0.0).then(|| a.time_s + (b.time_s - a.time_s) * za / (za - zb))
+                (za > 0.0 && zb <= 0.0).then_some(a.time_s + (b.time_s - a.time_s) * za / (za - zb))
             }
             _ => None,
         })

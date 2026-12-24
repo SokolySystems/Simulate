@@ -142,7 +142,7 @@ fn polygon(merged: Node<'_, '_>) -> Option<Vec<[f64; 2]>> {
         return None;
     }
     let mut twice_area = 0.0;
-    for [[x1, y1], [x2, y2]] in ring.as_slice().array_windows::<2>() {
+    for [[x1, y1], [x2, y2]] in ring.array_windows::<2>() {
         if (x2 - x1).abs() > 180.0 {
             return None;
         }

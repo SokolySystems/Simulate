@@ -163,7 +163,7 @@ impl CampaignTotals {
     ) -> MonteCarloSummary {
         let denom = branches.max(1) as f64;
         let mean_lead =
-            (self.lead_samples > 0).then(|| self.lead_sum_s / (self.lead_samples as f64));
+            (self.lead_samples > 0).then_some(self.lead_sum_s / (self.lead_samples as f64));
         MonteCarloSummary {
             seed,
             branch_count: branches,

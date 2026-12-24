@@ -241,7 +241,7 @@ impl Band<'_> {
         let (lo, hi) = latitudes.fold((first, first), |(lo, hi), y| (lo.min(y), hi.max(y)));
         let lat = (lo + hi) * 0.5;
         let mut crossings = Vec::new();
-        for [[x1, y1], [x2, y2]] in ring.as_slice().array_windows::<2>() {
+        for [[x1, y1], [x2, y2]] in ring.array_windows::<2>() {
             if (*y1 > lat) != (*y2 > lat) {
                 crossings.push(x1 + (lat - y1) * (x2 - x1) / (y2 - y1));
             }
