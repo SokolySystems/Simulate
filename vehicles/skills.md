@@ -275,13 +275,18 @@ cargo test -p sim-pack --test p38g_flight_test engine_operating_points -- --igno
 - 新增局部材質或貼圖時，逐一從完成合成的各塗裝讀取宿主底色、金屬度與粗糙度，保留未標記區域的外觀；不能從某一單機 GLB 複製數值後套用到所有 USD 變體。重新匯入後核對渲染器實際綁定的材質及其參數，不能只檢查材質名稱。
 - 參考照片原檔放在庫外；最終模型所需的貼圖僅在具備重發權時列入包資產，保留授權與出處。程序化表面在建置時產生。
 
+#### 同型機的儀表與光照
+- 單機只換儀表組時，先劃清共用件與替換件。遮光罩、燈條、操縱機構與固定附件只生成一次；各單機圖層限於開孔板、儀表、該板的斷路器與標牌。不要讓同材質的合批網格覆蓋共用件。合成各尾號後逐一核對共用網格、材質與關節。
+- 以已知外框和固定螺絲解算相機，記錄原圖像素、畸變模型、安裝深度假設及誤差。另一張照片可用螺絲定位相機，保留待驗儀表的角點，逐件報告重投影殘差。共面特徵無法單獨決定機身站位與傾角；遮擋的角點不計入驗證。
+- 逐頂點烘焙的面板在開孔間均勻分格，孔緣加密，檢查最長邊與最小內角，避免光照沿狹長三角形拉成條紋。以專用螢幕路徑區分影像和印字。關機時保留黑色反光玻璃，影像面在接光、遮光、間接反射與讀寫光照表時都排除，印刷錶面及標牌則保留。儀表組不同會改變共用件的陰影，須依實際裝配分別烘焙，匯入塗裝也要選對來源。
+
 #### 172S 的共用機體與可重建細節
 - 保留 172P 與交通機共用的 `c172.usdc`，在 172S 的 `c172s_airframe.usda` 下掛 `c172s_detail.usdc`。各尾號根圖層再疊上自己的 `<tail>_panel.usdc` 和塗裝。依 [172S 重建與驗收步驟](c172s/design/visual.md) 在候選套件執行 `build_detail.py`，一次生成共用細節與兩個儀表板。同步核對塗裝目錄、套件清單、內嵌與外部塗裝載入路徑，重算雜湊，再以 `check_detail.py` 核對兩個尾號的 USD、POH 站位、BOGEY 接地與眼點視線。以 `SIMULATE_C172_PACKAGE` 指定候選路徑，分別用 `SIMULATE_C172_TAIL=n642sp` 和 `n172sp` 執行 `render_c172_detail` 的灰模與材質檢查。
 - 調整風擋、遮光罩或天線時，另跑 `uv run --script vehicles/c172s/tools/check_canopy.py "$d/candidate"`。對照 [風擋與天線依據](c172s/design/canopy.md) 以及 `windscreen`、`comm`、`vor` 近照。確認密封條、安裝座與翼面都貼合。
 - 兩型 172 的座椅由 `vehicles/tools/c172_upholstery.py` 生成。軟墊以鼓起的面板與下沉的縫表現，縫底另給一條深色窄帶（實際接縫約 2 mm）：光照烘焙把射線起點沿法線抬高 10 mm，窄溝底部會因此偏亮，不能只靠烘焙變暗。織物與皮革以 `sim:relief` 指名（`leather`、`tweed`、`webbing`、`fleece`、`handled` 等，見 `Relief`），`sim:grainPitchM` 為其圖樣間距；`ribbed` 與 `cellular` 另需網格帶紋理座標。座艙顏色在光照重烘後才比對照片。
 - 機翼前緣基準只取固定翼面。翼面附件用 `wing_hardware`，活動蒙皮與其壓筋共用鉸鏈。修改站位後核對 `EYEPOINT`、三輪接地、支柱壓縮、塗裝貼合與飛行視角。安裝後重建內嵌 AO 表，再清除候選路徑設定重跑模擬器，確認交付版本與候選一致。
 - [N172SP 儀表配置](c172s/design/analog_panel.json) 宣告分層錶面、接收機與安裝位置。兩尾號各核對註冊號牌與視線。僅 N172SP 比對類比儀表照片與 `approach_radios`、`approach_obs`、`approach_loss` 三種讀數。改動 Indicate 圖層時先[重匯資料並測試](../adapters/sim-indicate/assets/light-aircraft/README.md)。
-- [N642SP 儀表配置](c172s/design/glass_panel.json) 以安裝面中心、傾角、外框及發光區尺寸定位，各數值註明來源與不確定性。每個 `Screen` 只含發光區四角，駕駛左上角對應 `st=(0,0)`。玻璃、外框及各可動件分開建模，旋鈕各環、按鍵與滾輪各自以軸心為原點。用 `check_canopy.py` 投影駕駛側操縱盤及遮光罩，再看 `main_display`。印刷錶面、標牌也用 `display_surface`，烘焙時要另辨識自發光螢幕；不同面板須各自核對光照表。
+- [N642SP 儀表配置](c172s/design/glass_panel.json) 以安裝面中心、傾角、外框及發光區尺寸定位，各數值註明來源與不確定性。每個 `Screen` 只含發光區四角，駕駛左上角對應 `st=(0,0)`。玻璃、外框及各可動件分開建模，旋鈕各環、按鍵與滾輪各自以軸心為原點。用 `check_canopy.py` 投影駕駛側操縱盤及遮光罩，再看 `main_display`。用 `fit_panel.py` 重算相機與保留點殘差。安裝後執行 `cargo test -p sim-maplibre --lib regenerate_172s_tables -- --ignored`，重新編譯，再核對兩個尾號的光照。
 - 儀表面沿用 `…/<slot>/<instrument>`。活動底卡可置於 `…/<slot>/<instrument>/Card0/<paint>`，由同一個 Indicate 卡片通道決定旋轉、位移與可見性。重新佈局共用儀表包時一併核對所有引用它的套件雜湊，並檢查沒有 3D 儀表槽的同型機。
 
 ### 7.2 預設視角 `views/cameras.json`

@@ -37,7 +37,7 @@ impl UsdAircraftAsset {
             });
         };
         let layers = collect_usd_layers(pack);
-        let donor = occlusion_donor(pack);
+        let donor = occlusion_donor(pack, &entry.tail_code);
         Self::compose_layers_with_donor(root, layers, pack.instrument_pack(), donor.as_deref())
     }
 
@@ -80,7 +80,7 @@ impl UsdAircraftAsset {
         }
         layers.push((livery_file, AssetBuffer::from(livery_usda.into_bytes())));
         layers.push((root_file.clone(), AssetBuffer::from(root_usda.into_bytes())));
-        let donor = occlusion_donor(pack);
+        let donor = occlusion_donor(pack, &bundle.spec.tail);
         Self::compose_layers_with_donor(
             &root_file,
             layers,
@@ -101,9 +101,13 @@ impl UsdAircraftAsset {
     }
 }
 
-fn occlusion_donor(pack: &sim_pack::LoadedSyspack) -> Option<std::sync::Arc<UsdAircraftAsset>> {
+fn occlusion_donor(
+    pack: &sim_pack::LoadedSyspack,
+    tail: &str,
+) -> Option<std::sync::Arc<UsdAircraftAsset>> {
     let airframe = match pack.manifest().id.as_str() {
-        "c172s" => BuiltinAirframe::N642sp,
+        "c172s" if tail.eq_ignore_ascii_case("n642sp") => BuiltinAirframe::N642sp,
+        "c172s" => BuiltinAirframe::N172sp,
         "c172p" => BuiltinAirframe::DEcjb,
         _ => return None,
     };

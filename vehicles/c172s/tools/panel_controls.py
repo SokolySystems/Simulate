@@ -1,6 +1,7 @@
 """Avionics stack, lower switch panel, sculpted yokes, pedestal controls and pedals."""
 
 import numpy as np
+from switch_panel import washer
 from surfaces import (
     X,
     Y,
@@ -66,8 +67,8 @@ def bezel_window(part, center, width, height):
 def radio_stack(assembly, part, fascia, radios):
     """Powered NAV/COM heads, ADF, DME and marker lamps among Bendix/King avionics trays."""
     x = 0.088
-    part("HardRubber").box((x, 0.606, 0.179), (0.172, 0.016, 0.336), 0.005, 3)
-    z = 0.342
+    part("HardRubber").box((x, 0.606, 0.135), (0.172, 0.016, 0.322), 0.005, 3)
+    z = 0.292
     powered = dict(zip((2, 3, 4, 5, 6), radios, strict=True))
     for row, h in enumerate((0.034, 0.058, 0.052, 0.052, 0.035, 0.040, 0.041)):
         z -= h / 2
@@ -167,143 +168,8 @@ def radio_stack(assembly, part, fascia, radios):
         z -= h / 2
 
 
-def lower_panel(assembly, part, fascia):
-    """Contoured lower sub-panel, ignition key, split master, switches, breakers and placards."""
-    part("Shroud").box((0, 0.608, -0.052), (0.903, 0.027, 0.133), 0.016, 4, bevel=0.005)
-    # Rolled padded knee-bolster trim along the lower sub-panel edge.
-    bolster_x = np.linspace(-0.456, 0.456, 33)
-    bolster_sec = rounded(0.042, 0.022, 0.0095, 5)
-    bolster_loops = []
-    for bx in bolster_x:
-        taper = 1.0 - 0.12 * (abs(bx) / 0.456) ** 4
-        bolster_loops.append(
-            np.array([bx, 0.602, -0.120])
-            + np.outer(bolster_sec[:, 0] * taper, Y)
-            + np.outer(bolster_sec[:, 1] * taper, Z)
-        )
-    part("HardRubber").loft(bolster_loops)
-    # Recessed switch & breaker bezel insert plate.
-    part("HardRubber").box((-0.230, 0.600, -0.047), (0.352, 0.016, 0.102), 0.011, 4, bevel=0.0025)
-
-    # Keyed magneto/ignition switch (OFF-R-L-BOTH-START) with brass key in BOTH.
-    ig = np.array([-0.418, 0.598, -0.060])
-    part("Chrome").revolve(ig, -Y, [(0, 0.0165), (0.005, 0.0165), (0.008, 0.0145)], 6)
-    part("AnodizedBlack").revolve(
-        ig - 0.005 * Y, -Y, [(0, 0.0138), (0.008, 0.0138), (0.010, 0.0122)], 24
-    )
-    part("Brushed").bar(ig - 0.013 * Y, ig - 0.0165 * Y, 0.0092, 20)
-    part("HardRubber").box(ig - 0.0168 * Y, (0.0022, 0.002, 0.011), 0.0005)
-    # Brass key bow rotated ~22 deg clockwise (BOTH position) + key ring.
-    k_ang = np.deg2rad(-22.0)
-    ku = np.cos(k_ang) * X + np.sin(k_ang) * Z
-    kv = -np.sin(k_ang) * X + np.cos(k_ang) * Z
-    part("Brass").box(ig - 0.025 * Y, (0.0024, 0.019, 0.018), 0.004, 3, (ku, Y, kv), 0.0007)
-    part("Chrome").revolve(
-        ig - 0.036 * Y - 0.002 * kv,
-        ku,
-        [(-0.0010, 0.0075), (0.0010, 0.0075), (0.0010, 0.0058), (-0.0010, 0.0058)],
-        20,
-        True,
-    )
-
-    # Split red ALT/BAT master rocker switches in recessed guard bezel.
-    part("AnodizedBlack").box((-0.360, 0.592, -0.061), (0.044, 0.012, 0.042), 0.003, 3, bevel=0.0015)
-    tilt = np.deg2rad(14.0)
-    r_y = np.cos(tilt) * Y - np.sin(tilt) * Z
-    r_z = np.sin(tilt) * Y + np.cos(tilt) * Z
-    for i in range(2):
-        rx = -0.369 + i * 0.018
-        part("Red").box((rx, 0.583, -0.061), (0.0155, 0.018, 0.031), 0.0024, 3, (X, r_y, r_z), 0.0012)
-        for dz in (-0.011, -0.007, 0.007, 0.011):
-            part("HardRubber").box((rx, 0.5735, -0.061) + dz * r_z, (0.011, 0.0012, 0.0012), 0.0003)
-
-    # Lighting & avionics toggle switches with hex nuts, washers and tapered chrome bats.
-    for i in range(9):
-        sx = -0.324 + i * 0.029
-        part("Chrome").revolve((sx, 0.595, -0.061), -Y, [(0, 0.0085), (0.004, 0.0085), (0.006, 0.0072)], 6)
-        part("Brushed").bar((sx, 0.591, -0.061), (sx, 0.5855, -0.061), 0.0058, 16)
-        part("HardRubber").bar((sx, 0.586, -0.061), (sx, 0.5838, -0.061), 0.0042, 12)
-        bat_tip = np.array([sx, 0.567, -0.054])
-        part("Chrome").bar((sx, 0.584, -0.061), bat_tip, 0.0018, 12, tip=0.0031)
-        part("Chrome").revolve(
-            bat_tip,
-            -Y + 0.4 * Z,
-            [(0, 0.0031), (0.0016, 0.0028), (0.0028, 0.0016)],
-            12,
-        )
-        part("Selector").box((sx, 0.590, -0.080), (0.010, 0.001, 0.0015))
-
-    # Push-pull circuit breakers: upper 5-breaker row + lower 8-breaker sub-panel row.
-    def circuit_breaker(cx, cy, cz, scale=1.0):
-        part("AnodizedBlack").revolve(
-            (cx, cy, cz), -Y, [(0, 0.0084 * scale), (0.0045, 0.0084 * scale), (0.007, 0.0072 * scale)], 6
-        )
-        part("Brushed").bar((cx, cy - 0.005, cz), (cx, cy - 0.010, cz), 0.0062 * scale, 14)
-        part("Selector").bar((cx, cy - 0.010, cz), (cx, cy - 0.0145, cz), 0.0050 * scale, 14)
-        part("HardRubber").revolve(
-            (cx, cy - 0.014, cz),
-            -Y,
-            [
-                (0, 0.0052 * scale),
-                (0.0055, 0.0055 * scale),
-                (0.0068, 0.0048 * scale),
-                (0.0062, 0.0020 * scale),
-            ],
-            16,
-        )
-
-    for i in range(5):
-        circuit_breaker(-0.357 + i * 0.024, 0.608, 0.044, 1.0)
-    for i in range(8):
-        circuit_breaker(-0.324 + i * 0.027, 0.593, -0.097, 0.84)
-
-    # Placards and passenger briefing card.
-    assembly.display(
-        fascia + "/Placards/Lights",
-        (-0.304, 0.589, -0.030),
-        0.184,
-        0.014,
-        "MASTER    LIGHTS    AVIONICS",
-    )
-    assembly.display(
-        fascia + "/Placards/Power", (0.06, 0.593, -0.022), 0.129, 0.013, "THROT        MIX"
-    )
-    assembly.display(fascia + "/Placards/Trim", (0.157, 0.593, -0.048), 0.042, 0.012, "FLAPS")
-    assembly.display(
-        fascia + "/Placards/Vents", (0.307, 0.593, -0.025), 0.121, 0.013, "AIR    HEAT"
-    )
-    assembly.display(
-        fascia + "/Placards/Checklist", (0.273, 0.605, 0.242), 0.125, 0.015, "PASSENGER BRIEF"
-    )
-    part("Placard").box((0.273, 0.605, 0.194), (0.125, 0.0025, 0.076), 0.003, 3)
-    for i, text in enumerate(("SEAT BELTS", "DOOR LATCH", "AIR VENTS", "HEADSET", "EXIT HANDLE")):
-        assembly.display(
-            fascia + f"/Placards/Brief{i}", (0.273, 0.603, 0.222 - 0.014 * i), 0.114, 0.014, text
-        )
-    # ELT remote switch bezel + red armed LED + guarded toggle.
-    part("Charcoal").box((0.379, 0.600, 0.206), (0.044, 0.017, 0.056), 0.005, 3, bevel=0.0015)
-    part("Yoke").box((0.379, 0.588, 0.206), (0.026, 0.014, 0.042), 0.004, 3, bevel=0.002)
-    part("Selector").box((0.379, 0.580, 0.216), (0.012, 0.003, 0.013), 0.003)
-    part("RedJewel").bar((0.379, 0.582, 0.194), (0.379, 0.579, 0.194), 0.0026, 12)
-    assembly.display(fascia + "/Placards/ELT", (0.379, 0.605, 0.246), 0.032, 0.011, "ELT")
-
-    # Primer, parking-brake T-handle, cabin air & cabin heat push-pull knobs.
-    for idx, (kx, kz) in enumerate(((-0.028, -0.049), (-0.028, -0.092), (0.274, -0.058), (0.342, -0.058))):
-        part("Chrome").revolve((kx, 0.597, kz), -Y, [(0, 0.011), (0.005, 0.011), (0.008, 0.0092)], 6)
-        part("Chrome").bar((kx, 0.592, kz), (kx, 0.569, kz), 0.0042, 14)
-        if idx == 1:
-            # Parking brake sculpted T-handle.
-            part("Yoke").box((kx, 0.563, kz), (0.052, 0.014, 0.015), 0.005, 3, bevel=0.0025)
-            part("Selector").box((kx, 0.5555, kz), (0.024, 0.001, 0.003))
-        else:
-            knurl_grip(part("Yoke"), (kx, 0.574, kz), -Y, 0.0118, 0.012, teeth=22, rows=3, depth=0.0004)
-            part("Chrome").revolve(
-                (kx, 0.562, kz), -Y, [(0, 0.0108), (0.0012, 0.0096), (0.0018, 0.0055)], 20
-            )
-
-
 def yoke(assembly, fixed, side, column_travel, wheel_turn):
-    """Sculpted Cessna 172S control yoke with accordion dust boot, organic horns and switches."""
+    """Sculpted horns, centre pad and switches on the existing column and roll joints."""
     name = "Pilot" if side == -1 else "Copilot"
     x = -0.232 if side == -1 else 0.268
     center = np.array([x, 0.365, 0.049])
@@ -312,28 +178,14 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
         ("roll", center, Y, wheel_turn, False),
     ]
     group = assembly.group("Cabin/Controls/" + name, "cockpit_control", joints)
-    wheel = group("Yoke", "ControlWheel")
+    wheel = group("BlackGloss", "ControlWheel")
 
-    # Panel collar flange + 4-rib rubber accordion dust boot.
-    fixed("AnodizedBlack").revolve(
-        (x, 0.614, 0.049),
-        -Y,
-        [(0, 0.029), (0.009, 0.029), (0.013, 0.0265), (0.015, 0.024)],
-        28,
-    )
-    boot = [
-        (0.014, 0.0245),
-        (0.019, 0.0265),
-        (0.024, 0.0210),
-        (0.029, 0.0255),
-        (0.034, 0.0200),
-        (0.039, 0.0240),
-        (0.044, 0.0190),
-        (0.049, 0.0220),
-        (0.055, 0.0170),
-        (0.059, 0.0160),
-    ]
-    fixed("HardRubber").revolve((x, 0.614, 0.049), -Y, boot, 28)
+    # Metal sleeve and the four nylon washers at the shaft flange.
+    fixed("Retainer").revolve((x, .607, .049), -Y,
+                              [(0, .023), (.004, .023), (.006, .021), (.037, .020), (.039, .018)], 32)
+    for u in (-.015, .015):
+        for v in (-.020, .020):
+            washer(fixed, x + u, .049 + v, .0036)
 
     # Polished chrome control column shaft.
     group("Chrome").bar(center, center + 0.292 * Y, 0.0125, 24)
@@ -352,7 +204,7 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
     for dy, w, h, r in hub_stations:
         sec = rounded(w, h, r, 5)
         hub_loops.append(center + dy * Y + np.outer(sec[:, 0], X) - np.outer(sec[:, 1], Z))
-    wheel.loft(hub_loops)
+    group("HubLeather").loft(hub_loops)
 
     # Smooth centripetal Catmull-Rom organic horns with ergonomic oval grip + thumb pads.
     horn_knots = [
@@ -384,64 +236,35 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
         wheel.sweep(path, radii, Y, section=grip_sec)
         cap = path[-1] + 0.005 * Z
         wheel.box(cap, (0.044, 0.048, 0.030), 0.012, 4, bevel=0.006)
-        if hand == side:
-            # Push-to-talk (PTT) button with recessed chrome bezel collar.
-            ptt = cap - 0.002 * Z - 0.021 * Y
-            group("Chrome").bar(ptt + 0.003 * Y, ptt - 0.0025 * Y, 0.0062, 16)
-            group("Red").revolve(
-                ptt - 0.002 * Y,
-                -Y,
-                [(0, 0.0046), (0.0035, 0.0044), (0.0046, 0.0032)],
-                16,
-            )
-            if side == -1:
-                # Pilot split electric pitch-trim thumb rocker on top of left horn.
-                trm = cap + 0.015 * Z - 0.004 * Y
-                group("AnodizedBlack").box(trm, (0.016, 0.016, 0.006), 0.002, 2)
-                for sx in (-0.0036, 0.0036):
-                    group("Selector").box(trm + sx * X + 0.004 * Z, (0.0052, 0.011, 0.005), 0.0014, 2)
-
-    # Oval chrome hub medallion with recessed center plate and screws.
-    badge = center - 0.058 * Y - 0.020 * Z
-    t = np.linspace(0, 2 * np.pi, 48, endpoint=False)
-    oval = np.outer(0.028 * np.cos(t), X) + np.outer(0.016 * np.sin(t), Z)
-    group("Chrome").loft(
-        [
-            badge + 0.003 * Y + oval * 0.96,
-            badge + 0.001 * Y + oval * 1.03,
-            badge - 0.0015 * Y + oval * 1.01,
-            badge - 0.0025 * Y + oval * 0.92,
-        ]
-    )
-    group("Placard").cap(badge - 0.0026 * Y + 0.88 * oval)
-    for sign in (-1, 1):
-        retaining_screw(group, center + 0.021 * sign * X - 0.056 * Y + 0.024 * Z, -Y, 0.0022)
+        if hand == -1 and side == -1:
+            rocker = cap - .012 * Y + .014 * Z
+            for sign in (-1, 1):
+                group("HardRubber").box(rocker + .006 * sign * X, (.011, .019, .010), .002, 3, bevel=.001)
+            # A steel tab carrying the red disconnect next to the centre pad.
+            tab = center - .048 * X - .028 * Y + .008 * Z
+            group("Yellow").box(tab, (.028, .003, .053), .003, 3, bevel=.001)
+            group("Chrome").bar(tab + .012 * Z, tab + .012 * Z - .006 * Y, .007)
+            group("Red").bar(tab + .012 * Z - .006 * Y, tab + .012 * Z - .012 * Y, .0058)
+            label = "Cabin/Controls/Pilot/DisconnectLabel"
+            assembly.display(label, tab - .002 * Y - .002 * Z, .017, .012, "A/P\nDISC")
+            assembly.metadata[label] = "HardRubber", "display_surface", joints, "A/P\nDISC"
 
 
 def trim_scale(assembly, fixed, fascia, trim_pointer_m):
-    """Elevator trim scale bezel with TAKEOFF white index and moving pointer."""
-    fixed("AnodizedBlack").box((0.027, 0.539, -0.232), (0.102, 0.008, 0.192), 0.012, 4, bevel=0.002)
-    fixed("HardRubber").box((0.015, 0.535, -0.237), (0.010, 0.006, 0.123), 0.004, 3)
-    # White TAKEOFF neutral reference band.
-    fixed("Selector").box((0.032, 0.5345, -0.237), (0.016, 0.0025, 0.018), 0.001)
+    """The indicator and ribbed wheel sit to the left of the microphone."""
+    fixed("HardRubber").box((-.045, .538, -.247), (.009, .006, .129), .004, 3)
     for i in range(-5, 6):
-        width = 0.014 if i % 5 == 0 else 0.0085
-        fixed("Selector").box(
-            (0.027 + width * 0.5, 0.534, -0.237 + i * 0.011), (width, 0.003, 0.0018)
-        )
-    for name, text, z in (
-        ("Caption", "ELEV TRIM", -0.151),
-        ("Up", "UP", -0.171),
-        ("Down", "DN", -0.305),
-    ):
-        assembly.display(fascia + "/Placards/Trim" + name, (0.027, 0.533, z), 0.077, 0.013, text)
+        fixed("Selector").box((-.047, .534, -.247 + i * .011), (.004, .001, .0012))
+    for name, text, z in (("Up", "NOSE\nUP", -.326), ("Down", "NOSE\nDOWN", -.166)):
+        assembly.display(fascia + "/Placards/Trim" + name, (-.044, .538, z), .021, .012, text)
+    assembly.display(fascia + "/Placards/Takeoff", (-.057, .538, -.247), .006, .030, "T\nA\nK\nE\nO\nF\nF")
     # The 172S adds positive pitch trim to positive trailing-edge-down elevator.
     pointer = assembly.group(
         "Cabin/Controls/TrimPointer",
         "cockpit_control",
         [("trim_elevator", (0, 0, 0), -Z, trim_pointer_m, True)],
     )
-    pointer("Selector").box((0.015, 0.530, -0.237), (0.018, 0.011, 0.0065), 0.0024, 3, bevel=0.001)
+    pointer("Selector").box((-.045, .530, -.247), (.012, .011, .004), 0.0024, 3, bevel=0.001)
 
 
 def controls(assembly, fixed, fascia, power_travel, flap_step, trim_pointer_m, trim_turn):
@@ -456,7 +279,7 @@ def controls(assembly, fixed, fascia, power_travel, flap_step, trim_pointer_m, t
         fixed("Chrome").revolve((x, 0.597, -0.064), -Y, [(0, 0.016), (0.006, 0.016), (0.009, 0.014)], 6)
         if finish == "Yoke":
             # Knurled throttle friction lock nut.
-            knurl_grip(fixed("AnodizedBlack"), (x, 0.588, -0.064), -Y, 0.0152, 0.016, teeth=26, rows=4, depth=0.0005)
+            knurl_grip(fixed("Brushed"), (x, 0.588, -0.064), -Y, 0.0152, 0.016, teeth=26, rows=4, depth=0.0005)
         else:
             fixed("Brushed").bar((x, 0.592, -0.064), (x, 0.571, -0.064), 0.0135, 20)
         group("Chrome").bar(center, center + 0.11 * Y, 0.006, 20)
@@ -472,74 +295,138 @@ def controls(assembly, fixed, fascia, power_travel, flap_step, trim_pointer_m, t
             (0.004, r * 0.58),
             (0.010, r * 0.58),
         ]
-        group(finish).revolve(center, Y, knob_prof, 32)
+        group("Nylon" if finish == "Yoke" else finish, finish).revolve(center, Y, knob_prof, 32)
         if finish == "Red":
             # 12 fluted finger lobes + stainless vernier release button.
             for i in range(12):
                 a = i * np.pi / 6
                 p = center + (X * np.cos(a) + Z * np.sin(a)) * 0.0195
                 group(finish).bar(p - 0.020 * Y, p - 0.007 * Y, 0.0024, 8)
-            group("Chrome").revolve(
+            group("Nylon").revolve(
                 center - 0.025 * Y,
                 -Y,
                 [(0, 0.0102), (0.0025, 0.0100), (0.0036, 0.0085), (0.0040, 0.0040)],
                 20,
             )
         else:
-            group("AnodizedBlack").bar(center - 0.025 * Y, center - 0.0265 * Y, 0.0105, 24)
+            group("Nylon").bar(center - .025 * Y, center - .0265 * Y, .0134, 32, tip=.011)
 
-    # Slotted flap detent gate plate + airfoil-shaped flap selector paddle.
-    fixed("AnodizedBlack").box((0.199, 0.591, -0.052), (0.036, 0.010, 0.098), 0.006, 3, bevel=0.002)
-    fixed("HardRubber").box((0.199, 0.586, -0.052), (0.010, 0.014, 0.082), 0.004, 3)
-    for detent_z in (-0.020, -0.042, -0.064, -0.086):
-        fixed("Selector").box((0.186, 0.5855, detent_z), (0.008, 0.001, 0.0020))
+    fixed("AnodizedBlack").box((.191, .592, -.070), (.043, .008, .077), .004, 3)
+    fixed("HardRubber").box((.191, .586, -.070), (.009, .005, .075), .003, 3)
+    fixed("Blue").box((.187, .583, -.047), (.004, .001, .022))
+    fixed("Ivory").box((.187, .583, -.081), (.004, .001, .046))
+    for i in range(4):
+        z = -.037 - i * flap_step
+        assembly.display(fascia + f"/Placards/Flap{i}", (.179, .587, z), .010, .006, str(10 * i))
+        fixed("Ivory").box((.184, .586, z), (.003, .002, .001))
+    assembly.display(fascia + "/Placards/Flaps", (.191, .594, -.119), .048, .014, "AVOID SLIPS WITH\nFLAPS EXTENDED")
     flap = assembly.group(
-        "Cabin/Controls/Flap",
-        "cockpit_control",
+        "Cabin/Controls/Flap", "cockpit_control",
         [("flap_selector", (0, 0, 0), -Z, flap_step, True)],
     )
-    flap("Chrome").bar((0.199, 0.591, -0.020), (0.199, 0.539, -0.020), 0.004, 14)
-    flap("Selector").box((0.199, 0.543, -0.020), (0.044, 0.024, 0.011), 0.005, 4, bevel=0.0035)
-
-    # Contoured center pedestal + scalloped pitch trim wheel.
-    fixed("Shroud").box((0.020, 0.599, -0.300), (0.178, 0.118, 0.366), 0.018, 5, bevel=0.010)
-    wheel = np.array([-0.032, 0.550, -0.237])
+    flap("Chrome").bar((.191, .591, -.037), (.191, .552, -.037), .003, 14)
+    flap("Ivory", "Selector").box((.200, .549, -.037), (.041, .029, .011), .005, 4, bevel=.003)
+    fixed("Crackle").box((.020, .599, -.311), (.178, .118, .344), .013, 5, bevel=.007)
+    wheel = np.array([-.025, .595, -.245])
     trim = assembly.group(
         "Cabin/Controls/Trim",
         "cockpit_control",
         [("trim_elevator", wheel, X, trim_turn, False)],
     )
-    trim("Yoke").bar(wheel - 0.011 * X, wheel + 0.011 * X, 0.080, 48)
-    trim("Charcoal").bar(wheel - 0.0125 * X, wheel + 0.0125 * X, 0.056, 36)
-    for a in np.arange(28) * (2 * np.pi / 28):
-        p = wheel + 0.079 * (np.cos(a) * Y + np.sin(a) * Z)
-        trim("HardRubber").bar(p - 0.0112 * X, p + 0.0112 * X, 0.0036, 8)
+    trim("Yoke").bar(wheel - .007 * X, wheel + .007 * X, .096, 64)
+
+    for a in np.arange(40) * (2 * np.pi / 40):
+        p = wheel + .095 * (np.cos(a) * Y + np.sin(a) * Z)
+        trim("HardRubber").bar(p - 0.0072 * X, p + 0.0072 * X, 0.0036, 8)
     trim_scale(assembly, fixed, fascia, trim_pointer_m)
 
-    # Floor-mounted fuel selector valve (LEFT / BOTH / RIGHT) + red fuel shutoff pull knob.
-    fuel = np.array([0.020, 0.448, -0.474])
-    fixed("AnodizedBlack").revolve(
-        fuel,
-        Z,
-        [(0, 0.058), (0.010, 0.058), (0.014, 0.052), (0.014, 0.016), (0.018, 0.014)],
-        36,
+    pedestal(assembly, fixed, fascia)
+
+
+def pedestal(assembly, fixed, fascia):
+    """Microphone clip, coiled lead, ashtray, shutoff and selector on the floor plinth."""
+    p = np.array([.068, .517, -.235])
+    fixed("HardRubber").box(p + .014 * Y, (.048, .021, .060), .005, 3)
+    for side in (-1, 1):
+        fixed("HardRubber").box(p + side * .021 * X - .017 * Z, (.005, .024, .043), .002, 3, bevel=.001)
+    fixed("BlackGloss").box(p, (.036, .022, .125), .013, 6, bevel=.006)
+    fixed("Retainer").box(p - .011 * Y - .026 * Z, (.020, .003, .055), .005, 3)
+    for dz in np.linspace(.006, .046, 14):
+        fixed("Charcoal").bar(p - .013 * X - .012 * Y + dz * Z, p + .013 * X - .012 * Y + dz * Z, .001, 8)
+    fixed("HardRubber").box(p - .011 * Y + .050 * Z, (.030, .004, .009), .002, 3)
+    # The lead hangs below the handpiece and turns back up to the jack on its right.
+    curve = smooth_curve([(.068, .517, -.293), (.068, .513, -.355), (.075, .51, -.405),
+                          (.130, .516, -.427), (.160, .525, -.412), (.165, .53, -.310),
+                          (.16, .534, -.212), (.143, .543, -.168), (.108, .55, -.157)], 1200)
+    u = np.linspace(0, 1, len(curve))
+    end = np.minimum(u - .17, .79 - u)
+    turns = np.cumsum(np.clip(end / .045, 0, 1))
+    theta = turns * (2 * np.pi * 44 / turns[-1])
+    radius = .0035 * (1 + np.cos(np.pi * np.clip(-end / .12, 0, 1)))
+    tangent = np.gradient(curve, axis=0)
+    side = np.cross(tangent, Y)
+    side /= np.linalg.norm(side, axis=1, keepdims=True)
+    cable = curve + (radius * np.sin(theta))[:, None] * Y + (radius * np.cos(theta))[:, None] * side
+    # Transport the cross section around the helix. A fixed guide flips
+    # the mesh each time a turn of the lead becomes parallel to it.
+    directions = np.gradient(cable, axis=0)
+    directions /= np.linalg.norm(directions, axis=1, keepdims=True)
+    guide = X
+    guides = []
+    for axis in directions:
+        guide = guide - (guide @ axis) * axis
+        guide /= np.linalg.norm(guide)
+        guides.append(guide)
+    fixed("BlackGloss").sweep(cable, .0015, guides, 8)
+    fixed("Chrome").bar((.106, .55, -.157), (.119, .55, -.157), .006)
+    ignition = (
+        "THIS AIRCRAFT IS EQUIPPED WITH AN\nELECTRONIC IGNITION SYSTEM THAT\n"
+        "REQUIRES CONTINUOUS ELECTRICAL POWER"
     )
-    for ang in (-0.5 * np.pi, 0.0, 0.5 * np.pi):
-        pip = fuel + 0.044 * (np.sin(ang) * X + np.cos(ang) * Y) + 0.0145 * Z
-        fixed("Selector").bar(pip, pip + 0.0015 * Z, 0.0035, 10)
-    # Sculpted red pointer handle set to BOTH (+Y forward).
-    fixed("Red").box(fuel + 0.024 * Z + 0.008 * Y, (0.015, 0.058, 0.012), 0.005, 3, bevel=0.0025)
-    fixed("Chrome").bar(fuel + 0.014 * Z, fuel + 0.031 * Z, 0.0055, 14)
-    # Fuel shutoff valve (red pull knob) just ahead of fuel selector.
-    shut = np.array([0.020, 0.522, -0.470])
-    fixed("AnodizedBlack").bar(shut, shut + 0.014 * Z, 0.013, 18)
-    fixed("Chrome").bar(shut + 0.012 * Z, shut + 0.032 * Z, 0.0042, 12)
-    fixed("Red").revolve(
-        shut + 0.028 * Z,
-        Z,
-        [(0, 0.010), (0.004, 0.0135), (0.011, 0.0135), (0.014, 0.0105)],
-        24,
-    )
+    for name, text, x, z, w, h in (
+        ("Ignition", ignition, .017, -.159, .087, .023),
+        ("Jack", "MIKE\nJACK", .089, -.155, .023, .012),
+        ("Category", "Normal Category", .020, -.348, .118, .017),
+        ("Utility", "Utility Category", .020, -.369, .118, .017),
+        ("Shutoff", "FUEL SHUTOFF\nPULL OFF", .069, -.441, .042, .013),
+    ):
+        assembly.display(fascia + "/Placards/" + name, (x, .539, z), w, h, text)
+    fixed("Retainer").box((-.013, .534, -.410), (.074, .013, .039), .006, 4, bevel=.003)
+    fixed("Charcoal").box((-.013, .527, -.410), (.068, .004, .032), .004)
+    fixed("Brushed").bar((-.033, .524, -.425), (.007, .524, -.425), .0016)
+    fixed("Chrome").bar((.069, .542, -.413), (.069, .512, -.413), .005)
+    fixed("Red").bar((.069, .525, -.413), (.069, .506, -.413), .0115)
+    fixed("Nylon").bar((.069, .506, -.413), (.069, .505, -.413), .005)
+    selector(assembly, fixed, fascia)
+
+
+def selector(assembly, fixed, fascia):
+    """The white lever and its plate sit just above the floor in 0395 and 0406."""
+    fuel = np.array([.020, .442, -.451])
+    fixed("Crackle").box(fuel - .015 * Z, (.183, .202, .030), .012, 5, bevel=.005)
+    fixed("AnodizedBlack").box(fuel, (.167, .176, .008), .012, 5, (X, Z, -Y), .002)
+    fixed("Ivory").bar(fuel + .004 * Z, fuel + .018 * Z, .015, 24)
+    fixed("Ivory").bar(fuel + .011 * Z, fuel + .011 * Z + .049 * Y, .012, 8, tip=.004)
+    fixed("Ivory").box(fuel + .011 * Z - .025 * Y, (.021, .047, .014), .004, 4, bevel=.002)
+    fixed("Chrome").bar(fuel + .018 * Z, fuel + .020 * Z, .006, 16)
+    for side in (-1, 1):
+        for y in (-.011, .011):
+            fixed("Ivory").box(fuel + (.028 * side, y, .0043), (.029, .002, .0006))
+        fixed("Ivory").box(fuel + (.042 * side, 0, .0043), (.002, .022, .0006))
+        fixed("Ivory").box(fuel + (.013 * side, .028, .0043), (.002, .034, .0006))
+    legends = ((-.061, 0, "LEFT"), (0, .064, "BOTH"), (.060, 0, "RIGHT"),
+               (.052, .042, "FUEL\nSELECTOR"), (-.052, .042, "TAKEOFF\nLANDING"))
+    for i, (x, y, text) in enumerate(legends):
+        name = fascia + f"/Placards/Fuel{i}"
+        assembly.display(name, np.zeros(3), .033, .012, text)
+        mesh = assembly.meshes[name]
+        points = mesh.points[0]
+        points[:, [1, 2]] = points[:, [2, 1]]
+        points += fuel + (x, y, .0043)
+        mesh.normals[0][:] = Z
+    for sign in (-1, 1):
+        for other in (-1, 1):
+            retaining_screw(fixed, fuel + (.074 * sign, .078 * other, .004), Z, .003)
 
 
 def pedals(assembly, pedal_travel):
@@ -553,7 +440,7 @@ def pedals(assembly, pedal_travel):
         )
         for pilot in (-0.232, 0.268):
             center = np.array([pilot + side * 0.067, 0.657, -0.308])
-            pedal("Charcoal").box(center, (0.105, 0.023, 0.162), 0.014, 4, bevel=0.0045)
+            pedal("Tread", "Charcoal").box(center, (0.105, 0.023, 0.162), 0.014, 4, bevel=0.0045)
             pedal("Chrome").bar(
                 center - 0.052 * X + 0.072 * Z - 0.008 * Y,
                 center + 0.052 * X + 0.072 * Z - 0.008 * Y,
@@ -561,7 +448,11 @@ def pedals(assembly, pedal_travel):
                 14,
             )
             pedal("Forging").bar(center + 0.012 * Y, center + 0.094 * Y - 0.179 * Z, 0.014, 16)
-            for dx in (-0.031, 0, 0.031):
-                for dz in (-0.054, -0.018, 0.018, 0.054):
+            for dx in (-.036, -.012, .012, .036):
+                for dz in (-.021, .014, .049):
                     p = center + dx * X + dz * Z - 0.013 * Y
-                    pedal("HardRubber").box(p, (0.025, 0.007, 0.029), 0.0035, 2, bevel=0.0012)
+                    pedal("Charcoal", "WornEdges").box(p, (.022, .006, .030), .0035, 3, bevel=.0012)
+                    pedal("HardRubber").box(p - .003 * Y, (.019, .005, .026), .003, 3, bevel=.001)
+            for z in (-.066, -.056):
+                pedal("Tread", "HeelRibs").bar(center - .051 * X - .013 * Y + z * Z,
+                                               center + .051 * X - .013 * Y + z * Z, .004)

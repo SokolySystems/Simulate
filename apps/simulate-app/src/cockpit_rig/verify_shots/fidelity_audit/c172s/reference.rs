@@ -109,7 +109,9 @@ fn check_landmarks(
         assert!(errors.into_iter().all(|e| e < 39.5), "{report}");
     } else {
         assert!(feature(model, "/Avionics/MainDisplay/Screen")?.is_finite());
-        report.push_str("Glass panel positions provisional, awaiting photographs.\n");
+        report.push_str(
+            "Glass panel measured in IMG_0420, bezel check in IMG_0393. See fit_panel.py.\n",
+        );
     }
     Ok((solution, report))
 }

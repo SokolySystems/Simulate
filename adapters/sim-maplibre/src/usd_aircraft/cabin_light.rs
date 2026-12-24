@@ -52,8 +52,8 @@ impl WindowLight {
 }
 
 /// Whether `part` is lit through the windows.
-fn receives(part: &UsdMeshPart) -> bool {
-    part.role.is_cabin()
+pub(super) fn receives(part: &UsdMeshPart) -> bool {
+    part.role.is_cabin() && !super::occlusion::image_screen(part)
 }
 
 /// Writes the cabin light of `table` into `parts`. Returns `false`, leaving `parts`

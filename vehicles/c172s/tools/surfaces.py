@@ -16,6 +16,8 @@ GRAIN_PITCH_M = {
     "InstrumentInsert": 0.00052,
     "Shroud": 0.00075,
     "Yoke": 0.00045,
+    "Panel": 0.00042,
+    "Crackle": 0.00132,
 }
 # Finishes with a relief of their own in `relief.wgsl`, and the pitch of its pattern in metres.
 RELIEF = {
@@ -24,7 +26,8 @@ RELIEF = {
     "Strap": ("webbing", 0.0020),
     "Textile": ("tweed", 0.0026),
     "Carpet": ("fleece", 0.0048),
-    "Panel": ("handled", 0.032),
+    "Vinyl": ("leather", 0.013),
+    "HubLeather": ("leather", 0.009),
 }
 
 FINISHES = {
@@ -37,7 +40,7 @@ FINISHES = {
     "Webbing": ((0.118, 0.121, 0.125), 0.0, 0.87),
     "Strap": ((0.470, 0.475, 0.510), 0.0, 0.80),
     "Radio": ((0.125, 0.131, 0.139), 0.06, 0.45),
-    "Panel": ((0.214, 0.223, 0.223), 0.03, 0.72),
+    "Panel": ((0.253, 0.264, 0.288), 0.03, 0.50),
     "InstrumentInsert": ((0.150, 0.156, 0.156), 0.06, 0.68),
     "Retainer": ((0.094, 0.090, 0.088), 0.62, 0.33),
     "HorizonSky": ((0.072, 0.420, 0.820), 0.0, 0.58),
@@ -52,7 +55,20 @@ FINISHES = {
     "Selector": ((0.735, 0.702, 0.616), 0.0, 0.43),
     "Red": ((0.73, 0.027, 0.015), 0.0, 0.37),
     "FuelCapRed": ((0.56, 0.022, 0.018), 0.04, 0.22),
-    "DisplayLit": ((0.0, 0.0, 0.0), 0.0, 0.82),
+    "DarkLCD": ((0.002, 0.0025, 0.0035), 0.0, 0.115),
+    "BlackGlass": ((0.022, 0.026, 0.032), 0.0, 0.045, 0.09),
+    "Crackle": ((0.023, 0.024, 0.027), 0.02, 0.60),
+    "Vinyl": ((0.015, 0.016, 0.020), 0.0, 0.42),
+    "HubLeather": ((0.024, 0.025, 0.030), 0.0, 0.48),
+    "BlackGloss": ((0.009, 0.010, 0.013), 0.0, 0.21),
+    "Carrier": ((0.38, 0.435, 0.52), 0.18, 0.40),
+    "Nylon": ((0.52, 0.54, 0.56), 0.0, 0.35),
+    "Ivory": ((0.80, 0.76, 0.66), 0.0, 0.39),
+    "Orange": ((0.90, 0.116, 0.024), 0.0, 0.37),
+    "Blue": ((0.017, 0.25, 0.61), 0.0, 0.33),
+    "Yellow": ((0.73, 0.62, 0.09), 0.17, 0.36),
+    "CompassBrown": ((0.072, 0.046, 0.039), 0.0, 0.44),
+    "LampStrip": ((0.92, 0.91, 0.87), 0.0, 0.35),
     "DisplayOff": ((0.009, 0.018, 0.026), 0.04, 0.19),
     "DoorSeal": ((0.083, 0.095, 0.105), 0.0, 0.61),
     "Seam": ((0.31, 0.316, 0.325), 0.0, 0.61),
@@ -459,6 +475,8 @@ def finish(stage, name):
             ("metallic", Sdf.ValueTypeNames.Float, metal),
             ("roughness", Sdf.ValueTypeNames.Float, rough),
         ]
+        if name == "LampStrip":
+            inputs.append(("emissiveColor", Sdf.ValueTypeNames.Color3f, Gf.Vec3f(.74, .73, .69)))
         if opacity is not None:
             inputs.append(("opacity", Sdf.ValueTypeNames.Float, opacity))
         for key, ty, value in inputs:

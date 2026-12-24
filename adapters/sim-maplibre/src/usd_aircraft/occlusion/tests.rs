@@ -211,3 +211,41 @@ fn a_bake_is_the_same_however_many_cores_share_it() {
     assert_eq!(table(Some(7)), alone);
     assert_eq!(table(None), alone);
 }
+
+#[test]
+fn the_screen_is_absent_from_both_bakes_but_ink_and_placards_remain() {
+    use crate::usd_aircraft::{PartSurface, cabin_light};
+
+    let mut face = part_from(&[[Vec3::ZERO, Vec3::X, Vec3::Y]], Vec3::Z);
+    face.role = PartRole::DisplaySurface;
+    face.material.opacity = 1.;
+    for path in ["/Instruments/top_left/airspeed", "/Placards/Registration"] {
+        face.prim_path = path.into();
+        face.surface = PartSurface::Display {
+            uv_rect: [0., 0., 1., 1.],
+            glow_rgb: [0.; 3],
+        };
+        assert!(super::occludes(&face) && super::receives(&face) && cabin_light::receives(&face));
+    }
+    let mut screen = face.clone();
+    screen.prim_path = "/Avionics/MainDisplay/Screen".into();
+    screen.surface = PartSurface::Material;
+    for live in [false, true] {
+        if live {
+            screen.surface = PartSurface::Screen {
+                uv_rect: [0., 0., 1., 1.],
+            };
+        }
+        assert!(!super::receives(&screen) && !cabin_light::receives(&screen));
+        let parts = [face.clone(), screen.clone()];
+        assert_eq!(super::occluders(&parts).len(), 1);
+        assert_eq!(
+            baked_table_compact(&parts),
+            baked_table_compact(std::slice::from_ref(&face))
+        );
+        assert_eq!(
+            cabin_light::bake::table(&parts),
+            cabin_light::bake::table(std::slice::from_ref(&face))
+        );
+    }
+}

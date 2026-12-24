@@ -127,22 +127,44 @@ fn only_the_enclosed_cabin_receives_daytime_adaptation() -> Result<(), TestError
 }
 
 #[test]
-fn n642sp_has_three_emissive_screens_and_no_analog_stack() -> Result<(), TestError> {
+fn n642sp_has_five_dark_screens_and_only_the_shared_compass() -> Result<(), TestError> {
     let asset = UsdAircraftAsset::builtin(BuiltinAirframe::N642sp)?;
     let root = "/C172/Cabin/InstrumentPanel/Avionics";
     let parts = asset.parts();
     assert!(parts.iter().all(|part| {
-        !part.role.is_dial_detail()
-            && !part.prim_path.contains("/Instruments/")
+        (!part.prim_path.contains("/Instruments/")
+            || part.prim_path.contains("/glareshield/compass"))
+            && !matches!(part.role, PartRole::NavReadout(_))
             && !part.prim_path.contains("/Radios/")
             && !part.prim_path.ends_with("/InstrumentInsert")
     }));
     let screens: Vec<_> = parts
         .iter()
-        .filter(|part| part.role == PartRole::DisplaySurface && part.prim_path.starts_with(root))
+        .filter(|part| {
+            part.role == PartRole::DisplaySurface
+                && part.prim_path.starts_with(root)
+                && part.prim_path.ends_with("/Screen")
+        })
         .collect();
-    assert_eq!(screens.len(), 3);
-    for unit in ["MainDisplay", "StandbyDisplay", "Navigator"] {
+    assert_eq!(screens.len(), 5);
+    for path in [
+        "/Instruments/glareshield/compass",
+        "/Placards/Registration",
+        "/Placards/Master",
+    ] {
+        assert!(
+            parts.iter().any(|part| part.prim_path.ends_with(path)
+                && matches!(part.surface, PartSurface::Display { .. })),
+            "{path}"
+        );
+    }
+    for unit in [
+        "MainDisplay",
+        "StandbyDisplay",
+        "Navigator",
+        "SecondRadio",
+        "Transponder",
+    ] {
         let path = format!("{root}/{unit}/Screen");
         let screen = screens
             .iter()
@@ -150,13 +172,48 @@ fn n642sp_has_three_emissive_screens_and_no_analog_stack() -> Result<(), TestErr
             .ok_or_else(|| format!("missing {path}"))?;
         assert_eq!(screen.vertices.len(), 4);
         assert_eq!(screen.indices.len(), 6);
-        assert!(screen.material.emissive_rgb.iter().any(|v| *v > 0.));
+        assert_eq!(screen.material.emissive_rgb, [0.; 3]);
+        assert!(
+            screen
+                .vertices
+                .iter()
+                .all(|v| v.occlusion == 1. && v.window == crate::usd_aircraft::WindowLight::NONE)
+        );
         let uv: Vec<_> = screen.vertices.iter().map(|v| v.uv).collect();
         assert_eq!(uv, [[0., 1.], [1., 1.], [1., 0.], [0., 0.]]);
         assert!(pose(&asset, &AirframeArticulation::default(), &path)?.is_finite());
     }
     let wheel = format!("{root}/ModeController/PitchWheel");
     assert!(pose(&asset, &AirframeArticulation::default(), &wheel)?.is_finite());
+    Ok(())
+}
+
+#[test]
+fn a_placard_without_any_instruments_gets_lettering() -> Result<(), TestError> {
+    use crate::usd_aircraft::dials::{Inscription, attach_pack};
+
+    let asset = UsdAircraftAsset::builtin(BuiltinAirframe::N642sp)?;
+    let mut part = asset
+        .parts()
+        .iter()
+        .find(|p| p.prim_path.ends_with("/Placards/Master"))
+        .ok_or("missing master legend")?
+        .clone();
+    part.surface = PartSurface::Material;
+    let plate = Inscription {
+        path: part.prim_path.clone(),
+        text: "MASTER".to_owned(),
+        stencil_srgb: None,
+    };
+    let mut parts = vec![part];
+    let pack = sim_pack::builtin_c172s_package()?;
+    let ink = pack.instrument_pack().ok_or("no instrument pack")?;
+    assert!(attach_pack(&mut parts, ink, vec![plate], Default::default(), &[]).is_some());
+    assert!(
+        parts
+            .iter()
+            .any(|p| matches!(p.surface, PartSurface::Display { .. }))
+    );
     Ok(())
 }
 

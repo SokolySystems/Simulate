@@ -16,16 +16,16 @@
     "performance/poh_benchmarks.json": { "sha256": "769ea9e9e99975b4c4d3cbdf6d70aa7d44c18f8c0ee408bd7da3b4d06bc746af", "size_bytes": 10836 },
     "usd/c172.usdc": { "sha256": "f5904a4344cc7db3154861c291656384f277644c807c91535f703ea485a32b68", "size_bytes": 295715 },
     "usd/c172s_airframe.usda": { "sha256": "be5840e34b30537a217347e06f556d7e43fa85f9de9b2af4ee2b0a7c8a9e8dda", "size_bytes": 9215 },
-    "usd/c172s_detail.usdc": { "sha256": "858b87410c032f1c41a1f2ef8f52a216880c296b4988c031daceb1f17dab3cc8", "size_bytes": 5010979 },
+    "usd/c172s_detail.usdc": { "sha256": "4fe709bfbeaf1ed508600ba2b1bce09dc0b0287bd6f74c2dc252480a50a5d501", "size_bytes": 6005877 },
     "usd/n172sp.usda": { "sha256": "37fa3d2cbd2cee3eb7f5ac8e46266e9efdfd7c631082ddb84f463efe992dd6c3", "size_bytes": 665 },
     "usd/n172sp_livery.json": { "sha256": "c5a5eee9a082ff05ad4c00d811e3f16097bfccb3d26f5b6575d528d968b61e73", "size_bytes": 4663 },
     "usd/n172sp_livery.usda": { "sha256": "127cf9205305d232f5c8a53b07e5d680dad84ec3522cad815e360486a55ef8cd", "size_bytes": 1010857 },
-    "usd/n172sp_panel.usdc": { "sha256": "73142b69021cf9cc9f2e2b4b9c6f9c2de416cf50095dacc733fc027c7387e02b", "size_bytes": 3273880 },
+    "usd/n172sp_panel.usdc": { "sha256": "df994c61271a46496297512b167c509d104517798110ab4a6a20125d2ec0eb07", "size_bytes": 2726493 },
     "usd/n642sp.usda": { "sha256": "74ceb6f4f2d85431a7e826d65ca55c62bd600eee24cacaf0387e5aafd3efa89f", "size_bytes": 662 },
     "usd/n642sp_livery.json": { "sha256": "52e32b8b9538e4988583676105fee26276093e935336064ea2380c4cbd5827ed", "size_bytes": 4448 },
     "usd/n642sp_livery.usda": { "sha256": "18ef51d2eb7ef534648262e8bad56a47a69ba6810925b6b50c471e688cb0669c", "size_bytes": 954779 },
-    "usd/n642sp_panel.usdc": { "sha256": "706b59c9fb05d5f20690c09b44ec7a0847465f2ffc749833cf5cdc1c6d058c1c", "size_bytes": 710230 },
-    "views/cameras.json": { "sha256": "fa275ee45528dac03d4a3d2f9561072461b66f63e75993d0721fa276b002bc23", "size_bytes": 3969 }
+    "usd/n642sp_panel.usdc": { "sha256": "b7c1eadcb97b3a0ad590e63d1a98e4e04192b77b19d15482504b96b51546d472", "size_bytes": 1337676 },
+    "views/cameras.json": { "sha256": "8dba4c35601a6f19e2482f0f2263331c65e35f0a79ecde56374b77eaa0d77cf2", "size_bytes": 3969 }
   },
   "components": [
     {

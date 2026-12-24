@@ -1,56 +1,67 @@
 {
-  "datum": "Centre of each bezel footprint on the mounting plane, metres in aircraft X right, Y forward, Z up. Positive tilt rotates about +X (top aft). Sizes are width then height in mm.",
-  "assumptions": "All unspecified depths, clearances, finishes, control profiles and auxiliary control arrangements are visual estimates. No installation photographs yet.",
+  "datum": "Bezel footprint centre in aircraft metres, X right, Y forward, Z up. Tilt about +X, top aft. Sizes width then height in mm.",
+  "position_source": "IMG_0420 fitted bezel corners in fit_panel.py. IMG_0393 bezel corners held out. The shaft flange ties the fit to model X and Z. The common mounting Y and zero tilt are assumed. Uncertainties are engineering allowances, not statistical confidence intervals.",
+  "assumptions": "Assume parallel faces 10 mm proud, 20 mm main knob projection, existing shaft datum and mounting plane. Auxiliary bores, hidden depths, switch travel and finishes are assumed. Apertures estimated from IMG_0420 and IMG_0412.",
+  "registration": {"centre_m": [-0.049, 0.6064, 0.165], "size_mm": [36, 8], "source": "IMG_0420 and IMG_0393, about 5 mm centre and 2 mm size uncertainty"},
   "units": {
     "MainDisplay": {
-      "centre_m": [-0.232, 0.6064, 0.210],
-      "tilt_deg": 0,
-      "position_source": "provisional, awaiting photographs",
-      "size_mm": [275.5, 198.6],
-      "overall_depth_mm": 90.7,
-      "cutout_mm": [262.0, 185.1],
-      "lit_mm": [230.9, 138.5],
-      "pixels": [1280, 768],
-      "lit_top_mm": 22,
-      "size_source": "Supplied unit, cutout and active-area dimensions. Square pixels. Overall depth includes the knob tips.",
+      "centre_m": [-0.236, 0.6064, 0.184], "tilt_deg": 0,
+      "position_source": "IMG_0420 pilot shaft flange, assumed Y and tilt",
+      "uncertainty_mm": {"centre_xyz": [6, 15, 7]}, "tilt_uncertainty_deg": 5,
+      "size_mm": [275.5, 198.6], "overall_depth_mm": 90.7,
+      "cutout_mm": [262.0, 185.1], "lit_mm": [230.9, 138.5],
+      "pixels": [1280, 768], "lit_top_mm": 22,
+      "size_source": "Supplied unit, bore and lit bounds, tolerances unknown. Square pixels. Assume overall depth includes grip tips.",
       "lower_edge": {
-        "up_mm": 17,
-        "knob_inset_mm": 22,
-        "key_insets_mm": [53, 79],
-        "source": "Supplied picture estimates, approximately +/-2 mm. Sensors between key pairs, card slot centred."
+        "up_mm": 17, "knob_inset_mm": 22, "key_insets_mm": [53, 79],
+        "source": "Supplied picture estimates, approximately +/-2 mm. Order confirmed by IMG_0393."
       }
     },
     "StandbyDisplay": {
-      "centre_m": [-0.044, 0.6064, 0.240],
-      "tilt_deg": 0,
-      "position_source": "provisional, awaiting photographs",
-      "size_mm": [84, 90],
-      "behind_panel_mm": 60,
-      "cutout_mm": [76, 82],
-      "lit_mm": [64, 49],
-      "lit_top_mm": 12,
-      "size_source": "provisional, awaiting photographs"
-    },
-    "Navigator": {
-      "centre_m": [0.086, 0.6064, 0.195],
-      "tilt_deg": 0,
-      "position_source": "provisional, awaiting photographs",
-      "size_mm": [158.8, 112],
-      "behind_panel_mm": 82,
-      "cutout_mm": [149, 103],
-      "lit_mm": [116, 72],
-      "lit_top_mm": 12,
-      "size_source": "provisional, awaiting photographs"
+      "centre_m": [-0.042, 0.6064, 0.235], "tilt_deg": 0,
+      "position_source": "IMG_0420 relative to main, assumed Y and tilt",
+      "uncertainty_mm": {"centre_xyz": [8, 15, 8], "size_wh": [4, 4], "lit_wh": [3, 3]}, "tilt_uncertainty_deg": 5,
+      "size_mm": [87, 93], "behind_panel_mm": 60, "cutout_mm": [78, 83.1],
+      "lit_mm": [71, 53], "lit_top_mm": 18,
+      "size_source": "IMG_0420 front, obscured depth assumed"
     },
     "ModeController": {
-      "centre_m": [0.086, 0.6064, 0.290],
-      "tilt_deg": 0,
-      "position_source": "provisional, awaiting photographs",
-      "size_mm": [158.8, 53.3],
-      "behind_panel_mm": 66.3,
-      "size_source": "Supplied unit width, height and depth behind panel.",
-      "cutout_mm": [149, 45],
-      "cutout_source": "provisional, awaiting photographs"
+      "centre_m": [0.090, 0.6064, 0.253], "tilt_deg": 0,
+      "position_source": "IMG_0420 relative to main, assumed Y and tilt",
+      "uncertainty_mm": {"centre_xyz": [9, 15, 9]}, "tilt_uncertainty_deg": 5,
+      "size_mm": [158.8, 53.3], "behind_panel_mm": 66.3, "cutout_mm": [149, 47.1],
+      "size_source": "Supplied unit and depth, tolerances unknown. Controls from IMG_0412."
+    },
+    "AudioPanel": {
+      "centre_m": [0.090, 0.6064, 0.208], "tilt_deg": 0,
+      "position_source": "IMG_0420 common rack, assumed Y and tilt",
+      "uncertainty_mm": {"centre_xyz": [9, 15, 9], "size_wh": [5, 3]}, "tilt_uncertainty_deg": 5,
+      "size_mm": [158.8, 34], "behind_panel_mm": 72, "cutout_mm": [149, 29.1],
+      "size_source": "IMG_0420 height, rack width inferred from controller. Depth not visible, assumed."
+    },
+    "Navigator": {
+      "centre_m": [0.090, 0.6064, 0.157], "tilt_deg": 0,
+      "position_source": "IMG_0420 common rack, assumed Y and tilt",
+      "uncertainty_mm": {"centre_xyz": [9, 15, 9], "size_wh": [5, 4], "lit_wh": [4, 3]}, "tilt_uncertainty_deg": 5,
+      "size_mm": [158.8, 66], "behind_panel_mm": 82, "cutout_mm": [149, 58],
+      "lit_mm": [115, 55], "lit_top_mm": 5,
+      "size_source": "IMG_0420 height and aperture, rack width inferred. Depth not visible, assumed."
+    },
+    "SecondRadio": {
+      "centre_m": [0.090, 0.6064, 0.1045], "tilt_deg": 0,
+      "position_source": "IMG_0420 common rack, assumed Y and tilt",
+      "uncertainty_mm": {"centre_xyz": [10, 15, 10], "size_wh": [5, 3], "lit_wh": [4, 3]}, "tilt_uncertainty_deg": 5,
+      "size_mm": [158.8, 34], "behind_panel_mm": 80, "cutout_mm": [149, 26.1],
+      "lit_mm": [87, 23], "lit_top_mm": 5,
+      "size_source": "IMG_0420 height and aperture, rack width inferred. Depth not visible, assumed."
+    },
+    "Transponder": {
+      "centre_m": [0.090, 0.6064, 0.064], "tilt_deg": 0,
+      "position_source": "IMG_0420 common rack, assumed Y and tilt",
+      "uncertainty_mm": {"centre_xyz": [10, 15, 10], "size_wh": [5, 4], "lit_wh": [5, 3]}, "tilt_uncertainty_deg": 5,
+      "size_mm": [158.8, 43], "behind_panel_mm": 78, "cutout_mm": [149, 36],
+      "lit_mm": [82, 17], "lit_top_mm": 6, "lit_x_mm": -4,
+      "size_source": "IMG_0420 height and aperture, rack width inferred. Depth not visible, assumed."
     }
   }
 }
