@@ -107,6 +107,7 @@ impl BuiltinAirframe {
                     ("c172.usdc", embedded_c172_usdc().to_vec()),
                     ("c172s_airframe.usda", layer::c172s_airframe_usda().to_vec()),
                     ("c172s_detail.usdc", layer::c172s_detail_usdc().to_vec()),
+                    ("c172s_skin.usdc", layer::c172s_skin_usdc().to_vec()),
                     ("n172sp.usda", layer::n172sp_usda().to_vec()),
                     ("n172sp_livery.usda", layer::n172sp_livery_usda().to_vec()),
                     ("n172sp_panel.usdc", layer::n172sp_panel_usdc().to_vec()),
