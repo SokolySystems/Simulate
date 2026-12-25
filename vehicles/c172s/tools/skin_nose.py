@@ -479,11 +479,11 @@ def spinner_shell(cone, socket, profile):
 
         # The scallop runs off the aft edge. Its opposite ends meet the
         # backplate on different tangents because the root is twisted.
-        arc = [(-12, 52), (-4, 53), (4, 52), (13, 49), (21, 44), (29, 38),
-               (40, 29), (51, 18), (61, 5), (69, -11), (74, -25),
-               (76, -37), (75, -48), (72, -58), (67, -67), (60, -74),
-               (51, -77), (42, -77), (33, -74), (25, -69), (17, -63),
-               (9, -58), (-2, -53), (-12, -52)]
+        arc = [(-12, 59), (-4, 60), (5, 59), (15, 55), (24, 50), (34, 43),
+               (46, 32), (57, 19), (67, 4), (75, -12), (80, -26),
+               (82, -39), (81, -50), (77, -61), (70, -71), (62, -79),
+               (53, -83), (44, -84), (34, -81), (25, -76), (17, -70),
+               (9, -65), (-2, -60), (-12, -59)]
         rim = np.array([flank(y * .001, sign * z * .001) for y, z in arc])
         perimeter = np.vstack((chart[0, 0], rim, chart[:-1, -1],
                                chart[-1, :0:-1], chart[:0:-1, 0]))
@@ -560,7 +560,7 @@ def accessories(assembly):
     )
     stations = np.asarray(catmull_rom(profile, 3))
     spinner_shell(cone, spinner("HardRubber", "SocketReturn"), stations)
-    rim, shoulder = np.interp([.006, .081], *stations.T)
+    rim, shoulder = np.interp([.006, .089], *stations.T)
     spinner("DoorSeal", "Backplate").revolve(
         np.zeros(3), Y, [(-.016, .076), (-.016, .132), (-.013, .132), (-.013, .076)], 32, True
     )
@@ -575,33 +575,33 @@ def accessories(assembly):
     for side in (-1, 1):
         # Sloping edge of the filler against the bulb. Roll it around
         # the cone with the shoulder of the tongue under the screw.
-        yz = np.array([[-.012, -.073], [.003, -.074], [.017, -.072], [.025, -.069],
-                       [.018, -.062], [.010, -.055], [.003, -.050], [-.005, -.048],
-                       [-.012, -.048]])
+        yz = np.array([[-.012, -.080], [.003, -.081], [.017, -.079], [.025, -.076],
+                       [.018, -.070], [.010, -.063], [.003, -.058], [-.005, -.056],
+                       [-.012, -.056]])
         r = np.interp(yz[:, 0], *stations.T)
         x = np.sqrt(r*r - yz[:, 1]**2)
         tongue = [np.c_[x + d, yz] * [side, 1, side] for d in (-.004, .001)]
         spinner("WhitePaint", "Filler").loft(tongue)
-        radial = side * unit(X - .485 * Z)
+        radial = side * unit(X - .548 * Z)
         seat = np.interp(-.003, *stations.T) + .0012
         stud(spinner("Fasteners"), seat * radial - .003 * Y, radial, .0037)
         radial = side * unit(.1218 * X - .023 * Z)
         n = unit(radial + .42 * Y)
-        stud(spinner("Fasteners"), shoulder * radial + .081 * Y, n, .0045)
+        stud(spinner("Fasteners"), shoulder * radial + .089 * Y, n, .0045)
     prop = assembly.group("Powerplant/PropellerHub", "propeller_blades")
     for s in (-1, 1):
         blade = prop("PropBladeSatinBlack", "PropellerBlades")
         white = prop("PropTipWhite", "PropellerSafetyTips")
         rings = []
-        a, b = circle(28)
+        theta = np.arange(28) * (2 * np.pi / 28)
         for span, chord, height in [
-            (0.083, 0.138, 0.059),
-            (0.098, 0.148, 0.066),
-            (0.112, 0.151, 0.068),
-            (0.126, 0.146, 0.062),
-            (0.138, 0.142, 0.055),
-            (0.153, 0.135, 0.046),
-            (0.172, 0.130, 0.038),
+            (0.083, 0.148, 0.061),
+            (0.098, 0.161, 0.071),
+            (0.112, 0.169, 0.076),
+            (0.126, 0.168, 0.073),
+            (0.138, 0.159, 0.063),
+            (0.153, 0.145, 0.050),
+            (0.172, 0.132, 0.039),
             (0.193, 0.128, 0.033),
             (0.238, 0.129, 0.029),
             (0.32, 0.137, 0.025),
@@ -626,16 +626,37 @@ def accessories(assembly):
             offset = np.interp(span, stations, [.038, .033, 0.027, 0.024, 0.024, 0.028])
             thick = Y * np.cos(pitch) - s * Z * np.sin(pitch)
             along = Y * np.sin(pitch) + s * Z * np.cos(pitch)
-            # The heel swells forward of the filler. Fade it out before
-            # the working section, leaving the pitch axis unchanged.
-            bulb = np.interp(span, [.086, .121, .147, .193], [0, .006, .004, 0])
-            rings.append(
+            # Space the samples more tightly around the underside of the heel.
+            turn = theta - .45 * np.clip((.18 - span)/.045, 0, 1) * np.cos(theta)
+            a, b = np.cos(turn), np.sin(turn)
+            # The lower silhouette in 0440 is the return of the heel
+            # outside the socket. Taper both ends of that roll into the airfoil.
+            bulb = np.interp(span, [.083, .098, .112, .126, .138, .153, .193],
+                             [0, .010, .0145, .014, .010, .004, 0])
+            toe = np.interp(span, [.083, .112, .138, .172], [0, .0115, .008, 0])
+            roll = np.interp(span, [.083, .112, .138, .172], [0, .024, .024, 0])
+            lower = np.maximum(-b, 0)
+            # The back face turns toward the filler sooner than the
+            # advancing face. Leave a broad radius around the bottom.
+            relief = np.maximum(-a - .06, 0) * lower**1.5
+            # Broaden the aft flank under the tongue while rounding the
+            # back of the section away from the nose bowl screw circle.
+            heel = np.interp(span, [.083, .112, .137, .172], [0, .006, .005, 0])
+            section = (
                 s * span * X
-                + offset * Y
+                + (offset - heel) * Y
                 - s * Z * np.interp(span, [.09, .133, .185, .26], [.014, .017, .010, 0])
                 + np.outer(a * height * (1 + 0.29 * b + max(0, .26 - span) * b**2) / 2, thick)
-                + np.outer(b * chord / 2 - bulb * np.maximum(-b, 0)**3, along)
+                + np.outer(b * chord / 2, along)
+                + np.outer(lower**2, toe * Y - bulb * along)
+                + np.outer(a * lower**3, roll * Y)
+                + np.outer(relief, s * roll * Z)
+                + np.outer(np.maximum(a, 0)**2 * lower, .68 * roll * Y)
             )
+            if span < .18:
+                y = section[:, 1]
+                section[:, 1] = -.010 + .010 * np.logaddexp(0, (y + .010) / .010)
+            rings.append(section)
         for start, end, finish in [(0, 14, blade), (14, 15, white), (15, 16, blade), (16, 22, white)]:
             finish.loft(rings[start : end + 1], caps=False)
         blade.cap(rings[0][::-1])

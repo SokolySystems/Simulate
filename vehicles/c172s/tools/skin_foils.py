@@ -423,6 +423,16 @@ def elevator_sections(left, right):
         yield x, h, d < (0.031 if x > 1.4 else 0.023)
 
 
+def inner_edge(aft):
+    """Inboard cut from 0451 and 0475, with room for the swept rudder."""
+    return np.interp(aft, [0, .038, .18, .36, .547], [.077, .079, .108, .153, .201])
+
+
+def rib_start(x):
+    """Start the first complete pressings slightly inboard of their trailing ends."""
+    return np.interp(x, [.211, .295, .32], [.012, .009, 0.])
+
+
 def elevator(assembly, s, hand):
     part = assembly.group("ControlSurfaces/Elevator", "elevator")
     mesh = part("Enamel", "Surface")
@@ -450,12 +460,12 @@ def elevator(assembly, s, hand):
                 shape[[4, 14], 0] += s * .45 * (x - center)
                 shape[[4, 14], 2] += np.array([1, -1]) * .35 * h
             if x == 0.194:
-                # The inner edge follows the swept rudder envelope. The short
-                # exposed length of torque tube is visible above both roots.
-                shape[:, 0] = s * np.interp(
-                    -shape[:, 1], [0, .024, .085, .16, .265, .55],
-                    [.098, .102, .115, .136, .150, .201],
-                )
+                shape[:, 0] = s * inner_edge(-shape[:, 1])
+            elif x < .32:
+                # Keep the tab hinge and both trailing edges fixed.
+                center = min(ELEV_BEADS, key=lambda c: abs(c - x))
+                end = -elev_te_y(x)
+                shape[:, 0] -= s * rib_start(center) * np.clip(1 + shape[:, 1]/end, 0, 1)
             if pocket:
                 # Short return into the aperture. The bearing remains exposed
                 # between folded cheeks even with the elevator on its stop.

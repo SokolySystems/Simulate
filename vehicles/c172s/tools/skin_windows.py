@@ -143,27 +143,63 @@ def screen_grid():
     return np.concatenate((pane, [a, join, header]))
 
 
+def windscreen_grid():
+    """Carry the clear meridians over the printed band to the roof seam."""
+    from skin_body import roof_rows
+
+    pane = screen_grid()
+    head = pane[-1]
+    rows = roof_rows(head[:, 0] / head[-1, 0])
+    stop = rows[2]
+    run = head[:, 1] - stop[:, 1]
+    # Hermite tangents follow the clear sheet and the first metal bay.
+    m0 = (head[:, 2] - pane[-2, :, 2]) / (pane[-2, :, 1] - head[:, 1])
+    m1 = (rows[3][:, 2] - stop[:, 2]) / (stop[:, 1] - rows[3][:, 1])
+    for row in rows[:2]:
+        t = (head[:, 1] - row[:, 1]) / run
+        height = (head[:, 2] + (stop[:, 2] - head[:, 2]) * t**2 * (3 - 2*t)
+                  + run * t * (1-t) * ((1-t) * m0 - t * m1))
+        # Both ends are shared with the door rail.
+        row[1:-1, 2] = height[1:-1]
+    return np.concatenate((pane, rows[:3]))
+
+
+def print_border(mesh, sheet, normal):
+    """Close a thin black backing on the cabin side of the continuous outside face."""
+    from skin_mesh import grid
+
+    def rim(p):
+        return np.vstack((p[:-1, 0], p[-1, :-1], p[:0:-1, -1], p[0, :0:-1]))
+
+    front = sheet - .001 * normal
+    back = sheet - .00165 * normal
+    grid(mesh, front, reverse=True)
+    grid(mesh, back)
+    grid(mesh, [rim(front), rim(back)], reverse=True, wrap=True)
+
+
 def front(assembly):
     """Seat a single pane under flush retainers. Roll the sill onto the cowl deck."""
     from skin_sections import section_offsets
     from skin_mesh import stud
     from skin_body import crown
 
-    grid = screen_grid()
-    u, v = np.gradient(grid, axis=(0, 1))
+    sheet = windscreen_grid()
+    grid = sheet[:-3]
+    u, v = np.gradient(sheet, axis=(0, 1))
     normal = unit(np.cross(u, v))
-    ids = np.arange(grid.size // 3).reshape(grid.shape[:2])
+    ids = np.arange(sheet.size // 3).reshape(sheet.shape[:2])
     faces = triangles(ids[:-1, :-1], ids[1:, :-1], ids[1:, 1:], ids[:-1, 1:])
     glass = assembly.group("Airframe", "cabin_glass")("CabinGlass")
-    glass.add(grid, faces, normal.reshape(-1, 3))
+    glass.add(sheet, faces, normal.reshape(-1, 3))
+    bond = assembly.group("Airframe", "cabin_exterior")("HeaderBond")
+    print_border(bond, sheet[-4:], normal[-4:])
     outer = assembly.group("Airframe/WindowSurrounds", "cabin_exterior")
     for edge, along, n in [
-        (grid[-1], -unit(u[-1]), normal[-1]),
-        (grid[:, 0], unit(v[:, 0]), normal[:, 0]),
-        (grid[:, -1], -unit(v[:, -1]), normal[:, -1]),
+        (grid[:, 0], unit(v[:-3, 0]), normal[:-3, 0]),
+        (grid[:, -1], -unit(v[:-3, -1]), normal[:-3, -1]),
     ]:
-        finish = "HeaderBond" if len(edge) == grid.shape[1] else "WhitePaint"
-        surround(outer(finish), edge, along, n,
+        surround(outer("WhitePaint"), edge, along, n,
                  [(-.008, -.002), (-.008, .001), (.002, .002), (.002, -.002)])
         surround(outer("DoorSeal"), edge, along, n,
                  [(.001, -.002), (.001, .0015), (.004, .001), (.004, -.002)])
@@ -180,7 +216,7 @@ def front(assembly):
         stud(outer("Enamel"), p + .0015 * axis, axis, .003)
     # The shell is built in pre-fairing coordinates. Back out its width
     # correction once, including the normal map, before joining the apron.
-    for mesh in (glass, outer("WhitePaint"), outer("DoorSeal"), outer("Enamel")):
+    for mesh in (glass, bond, outer("WhitePaint"), outer("DoorSeal"), outer("Enamel")):
         for j, p in enumerate(mesh.points):
             x = p[:, 0].copy()
             for _ in range(5):
@@ -188,7 +224,7 @@ def front(assembly):
             grad = np.column_stack([(section_offsets(p+h) - section_offsets(p-h)) / .0002
                                     for h in .0001 * np.eye(3)])
             mesh.normals[j] = unit(mesh.normals[j] + grad * mesh.normals[j][:, :1])
-    pane = glass.points[0].reshape(grid.shape)
+    pane = glass.points[0].reshape(sheet.shape)[:-3]
     return np.vstack((pane[:-1, 0], pane[-1], pane[-2:0:-1, -1], pane[0, :0:-1]))
 
 

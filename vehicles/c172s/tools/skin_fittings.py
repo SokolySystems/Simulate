@@ -749,27 +749,31 @@ def root_fillet(hw, side):
 
 def root_sheet(moving, skin, pressed, side):
     """Short inboard bead, clipped doubler and two lines of fasteners in 0450–51."""
-    # The angled edge runs into the first stamping. Terminate it on the
-    # flat before the cut and keep the long pressings on the main loft.
+    from skin_foils import inner_edge
+
+    # Two pressings end against the diagonal cut. Each crown dies into
+    # the flat before its shoulder would pass through the edge of the skin.
     for face in (-1, 1):
-        sections = []
-        for y, h in ((-.021, -.0001), (-.033, .0021), (-.070, .0023),
-                     (-.084, .0021), (-.095, -.0001)):
-            sections.append([
-                skin.point((side * (.134 + dx), y), face, h * k - .00008)
-                for dx, k in ((-.005, 0), (-.002, .87), (0, 1), (.002, .87), (.005, 0))
-            ])
-        grid(moving("Enamel", "RootBead"), sections, side * face > 0)
-        for x in (.116, .146):
+        for start, end, length in ((.090, .092, .071), (.123, .131, .239)):
+            sections = []
+            for aft, h in ((.020, 0), (.030, .0021), (length-.023, .0023),
+                           (length-.010, .0021), (length, 0)):
+                x = start + (end - start) * aft / length
+                sections.append([
+                    skin.point((side * (x + dx), -aft), face, h * k - .00008)
+                    for dx, k in ((-.005, 0), (-.002, .87), (0, 1), (.002, .87), (.005, 0))
+                ])
+            grid(moving("Enamel", "RootBead"), sections, side * face > 0)
+        for x in (.104, .139):
             pressed.head(*skin.seat((side * x, -.037), face))
-        for y in np.arange(-.105, -.526, -.072):
-            pressed.head(*skin.seat((side * np.interp(-y, [.105, .16, .265, .55], [.133, .145, .152, .210]), y), face))
-        for x in (.153, .187, .234, .265):
+        for aft in np.arange(.105, .526, .072):
+            pressed.head(*skin.seat((side * (inner_edge(aft) + .008), -aft), face))
+        for x in (.153, .182, .234, .265):
             pressed.head(*skin.seat((side * x, -.102), face))
 
     # A separate rolled nose meets the top sheet in a thin straight lap.
     lap = moving("LapEdge", "InboardSeam")
-    grid(lap, [[skin.point((side * x, y), 1, .00026) for x in np.linspace(.110, .471, 166)]
+    grid(lap, [[skin.point((side * x, y), 1, .00026) for x in np.linspace(.081, .471, 166)]
                for y in (-.020, -.0192)], side < 0)
 
 
@@ -823,7 +827,7 @@ def tail_hinges(assembly):
 
     moving = assembly.group("ControlSurfaces/Elevator", "elevator")
     skin = Cast(assembly.meshes["ControlSurfaces/Elevator/Surface"], 2)
-    from skin_foils import TRIM_EDGES, ELEV_BEADS, trim_line, elev_te_y
+    from skin_foils import TRIM_EDGES, ELEV_BEADS, trim_line, elev_te_y, rib_start
     pressed = Fasteners(moving("Rivet", "Pressings"))
     flap = Cast(assembly.meshes["ControlSurfaces/Elevator/TrimTab/Surface"], 2)
     tab = assembly.group("ControlSurfaces/Elevator/TrimTab", "elevator",
@@ -836,7 +840,7 @@ def tail_hinges(assembly):
         for x in (b + offset for b in ELEV_BEADS for offset in (-0.012, 0.012)):
             if min(abs(x - c) for c in CLEVISES) > 0.063:
                 for face in (-1, 1):
-                    pressed.head(*skin.seat((s * x, -0.031), face))
+                    pressed.head(*skin.seat((s * (x - rib_start(x)), -0.031), face))
             for face in (-1, 1):
                 if s > 0 and TRIM_EDGES[0] <= x <= TRIM_EDGES[1]:
                     if x <= TRIM_EDGES[0] + .003 or x >= TRIM_EDGES[1] - .003:

@@ -413,7 +413,7 @@ def cabin(assembly, glass):
             wall, rim, holes, (1, 2), side < 0, lambda y, z: (side * width(y, z), y, z), 0.054, shoulder
         )
         grid(lower, [bottom(y) * sign for y in FLOOR_Y], side > 0)
-        aft_roof(roof, part("HeaderBond"), side, glass, e, sign)
+        aft_roof(roof, side, glass, e, sign)
 
 
 def roof_section(x, y, z, w):
@@ -430,20 +430,23 @@ def roof_section(x, y, z, w):
     return np.stack((x * w, x * 0 + y, h), 1)
 
 
-def aft_roof(mesh, bond, side, glass, screen, sign):
+def roof_rows(x):
+    """Sample the crown across the common glazing and sheet metal stations."""
+    rows = [roof_section(x, *station) for station in RAIL[2:]]
+    for row, peak in zip(rows, (.719, .753, .772, .779, .777, .770, .759, .746)):
+        edge_height = row[-1, 2]
+        arc = .04 * x**2 + .96 * x**20
+        row[:, 2] = peak + (edge_height - peak) * arc
+    return rows
+
+
+def aft_roof(mesh, side, glass, screen, sign):
     from skin_sections import front_edges
 
     head = front_edges(screen)["header"][32::side]
     edge = REAR[:, [2, 0, 1]] * sign
     x = head[:, 0] / abs(head[-1, 0])
-    rows = [roof_section(x, *station) for station in RAIL[2:]]
-    # Keep the clear opening and carry the opaque upper glazing margin
-    # into the crown. The roof turns onto the full-depth end of each wing.
-    for row, peak in zip(rows, (.719, .753, .772, .779, .777, .770, .759, .746)):
-        edge_height = row[-1, 2]
-        arc = .04 * x**2 + .96 * x**20
-        row[:, 2] = peak + (edge_height - peak) * arc
-    grid(bond, [head, *rows[:3]], side > 0)
+    rows = roof_rows(x)
     grid(mesh, rows[2:], side > 0)
     spine = chain([(0, -1.32, 0.505), (0, -1.48, 0.45), (0, -1.72, 0.304), (0, AFT, 0.232)], 0.046)
     rear = np.insert(ROOF, 1, AFT, axis=1) * sign
