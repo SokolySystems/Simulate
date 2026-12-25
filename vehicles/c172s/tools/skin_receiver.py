@@ -37,13 +37,13 @@ def warning(ink, point):
         rings = []
         for loop in letters[ch]:
             scale = width / np.max(np.asarray(letters[ch][0])[:, 0])
-            coords = np.asarray(loop) * [scale, 0.286] + [left, 17.91]
+            coords = np.asarray(loop) * [scale, 0.286] + [left, 18.02]
             coords[:, 1] += 0.011 * coords[:, 0]
             rings.append(point(coords, 12.52))
         patch(ink, rings[0], rings[1:])
     c, s = circle(64)
     ring = np.column_stack((c, s))
-    grid(ink, [point(r * ring + [-0.31, -1.52], 12.52) for r in (12.17, 11.97)], wrap=True)
+    grid(ink, [point(r * ring + [-0.305, -1.47], 12.52) for r in (12.17, 11.97)], wrap=True)
 
 
 def dorsal_receiver(part, hardware, cone):
@@ -52,7 +52,7 @@ def dorsal_receiver(part, hardware, cone):
     normal = unit(np.array([-0.035760, -0.075240, 0.996524]))
     lateral = unit(np.cross([-.028773, .996826, .074230], normal))
     basis = np.stack((lateral, np.cross(normal, lateral)))
-    origin = np.array([-0.108224, -2.227070, 0.225135])
+    origin = np.array([-0.108193, -2.227063, 0.225135])
     # The local drawing uses a half hole pitch of 19.21 units. The paired
     # projections give a 43.1 mm forward pitch in aircraft space.
     unit_m = 0.00112277

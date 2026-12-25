@@ -726,6 +726,48 @@ the median rose from 4.2 to 5.8 px. The single full-frame match at
 the 0450 joint missed by 24.2 px. Check all three edges and the
 bearing again before accepting the inboard cutout.
 
+### Fourth exterior survey
+
+Use the same parked state for the before and after views. Undo the
+crop and roll, then invert the lens distortion before intersecting
+the ray with the posed sheet. In a hole the nearest visible surface
+may belong to the far side of the aircraft. For a fixing, intersect
+the intended host at the height of the head. At a change of pitch,
+start a separate run with its own two end centres and count.
+
+The four cowl screws common to 0436 and 0462 repeat within 2.6 mm.
+The two handle feet differ by 3.3 and 4.5 mm. The port cover fastener
+in 0432–34 repeats within 3 mm. Four upper spar screws in 0443–44
+give 22–30 mm along the chord, despite a spanwise difference of
+2 mm or less. The rays meet at less than half a degree. Preserve
+the disagreement when measuring the top lap. A small image residual
+in one of these views cannot establish the depth.
+
+The two lift struts start at |X| 522, Y 509, Z −500 mm. Measure the
+pad centres 691 mm along the port strut and 738 mm along the starboard
+strut. The boarding step on the port spring travels with the wheel.
+The starboard spring has no tread. The spring roots use |X| 470,
+Y −347, Z −540 mm. Keep the outboard cuff in the measured axle frame.
+
+The rudder is plain sheet. Use the neutral lens for the unlit beacon.
+On the elevator the inboard fold and lower sleeve follow the moving
+root. The bearing web and rolled saddle stay fixed. The revised 0450
+camera uses the joint itself and remains provisional. There is no
+independent validation of the sleeve depth. Check the slot and
+clevises again during articulation.
+
+The skin layer supplies the S-model wheel centres, propeller mounts,
+disc positions and bounds, intake suppression and empennage parent.
+Retain the generic disc topology. Compose the exterior without cabin
+opinions and give the ordered opening loops to the cabin generator.
+Regenerate both paint layers after changing the host mesh.
+
+The fourth pass remains a candidate. The new fasteners improve 0431
+and 0462, but the stripe behind the port door disagrees between views.
+The end residuals along the elevator hinge in 0451 and 0475 have
+opposite signs. Keep the mechanical axis straight. Review the complete
+per-photo ledger before accepting the fit.
+
 Selected earlier absolute offsets at the 95th percentile in original pixels follow.
 The upper wing samples constrain the fit. The two registration distances
 run from photo to paint and in the reverse direction, including counters.
@@ -848,23 +890,25 @@ interference checks still need to run on the assembled aircraft.
 
 | Mesh scope | Vertices | Triangles |
 |---|---:|---:|
-| Shared exterior, including glass, doors and hardware | 387,769 | 589,315 |
-| Included rivet batches | 175,700 | 281,120 |
-| N642SP paint | 18,376 | 29,523 |
-| N172SP paint | 6,139 | 8,837 |
-| Complete composed N642SP USD | 772,847 | 1,128,658 |
-| Complete composed N172SP USD | 814,169 | 1,150,730 |
+| Shared exterior, including glass, doors and hardware | 391,136 | 591,251 |
+| Included rivet batches | 177,750 | 284,400 |
+| N642SP paint | 16,864 | 26,634 |
+| N172SP paint | 5,760 | 8,126 |
+| Complete composed N642SP USD | 775,002 | 1,128,041 |
+| Complete composed N172SP USD | 817,457 | 1,152,291 |
 
-Count each active mesh once on the composed aircraft. The rotor,
+Count each active mesh once on the composed aircraft. The shared exterior
+row counts generated meshes. The composed totals also include the 96
+points of the inherited disc reshaped by the exterior layer. The rotor,
 wear track and dusty tyre move together on each main wheel. The axle
 collar and brake casting move with the carrier. On each spring, the Y
 component of `sim:hingeAxis` gives the signed horizontal distance from
-the axle mount to the leg's inboard end. Use the full span, 693.90 mm,
+the axle mount to the leg's inboard end. Use the full span, 693.91 mm,
 for the leg, hose, cuff, screws and pressure marking. Each part must
 move by the same angle under compression. The three screw centres in
 0430 are near (1633,864), (1688,990) and (1730,1081).
 The wing has chordwise laps and two button rows above the rear spar.
-The 7,028 rivets have an embedded rim and a shallow depression at the
+The 7,110 rivets have an embedded rim and a shallow depression at the
 centre. Typical diameter is 4.64 mm. On the cheeks the visible rims
 measure 6.3 mm above the splice and up to 7.9 mm through the stripes. Each uses 25 vertices and 40 triangles. They
 merge by part in `Airframe/Rivets`, `CuffRivets{Left,Right}` and the
@@ -898,7 +942,7 @@ the pin axis, starting at the inboard end.
 The model uses 18 bead centrelines and one partial stamping per side.
 The partial stamping ends at the inboard diagonal cut in 0450 and 0451. The starboard row carries across the tab,
 with paired buttons on the flat lands. The mirrored port row is assumed.
-The piano hinge joins the tab corners at X 343 and 1227 mm. Its axis
+The piano hinge joins the tab corners at X 339 and 1227 mm. Its axis
 follows the new line with the original trim channel. The main elevator
 pivot and all other flight control frames stay fixed. A shared pitch in the inboard
 hinge doubler cannot establish the positions of the other elevator
@@ -946,9 +990,9 @@ When budgeting a revision, include both tail-specific layers and the
 complete external window surrounds. A count on a partial composition
 cannot establish compliance with the loader limit.
 Rounding local positions and normals per mesh on the merged USD gives
-280,460 for N642SP and 284,564 for N172SP before runtime additions.
-The earlier exterior composed with the same cabin gave 285,390 and
-289,375 respectively. These are estimates from rounded mesh coordinates.
+279,675 for N642SP and 283,917 for N172SP before runtime additions.
+The third survey with this cabin gave 280,460 and 284,564
+respectively. These are estimates from rounded mesh coordinates.
 
 N642SP has a sloping registration on each side. For baseline slope
 `b`, undo the aft shear with `(z − b y) / (1 + b × 0.547)` in metres.

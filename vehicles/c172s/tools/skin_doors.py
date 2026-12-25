@@ -49,24 +49,27 @@ def oil_flange(assembly, rim, host):
     part = assembly.group("Airframe/CowlHardware", "nose_cowling")
     foot = rim - .004 * Z
     aperture = foot.copy()
-    aperture[:, :2] += (rim[:, :2].mean(0) - rim[:, :2]) * .079
-    grid(part("Shield", "OilFlange"), [foot, aperture, aperture - .003 * Z], True, True)
+    aperture[:, :2] += (rim[:, :2].mean(0) - rim[:, :2]) * .069
+    grid(part("Enamel", "OilFlange"), [foot, aperture, aperture - .003 * Z], True, True)
     # The hinge pin stays in the fixed flange when the cover opens.
     # The straight hinge edge is the last segment of the oil-door outline.
     p = (rim[0] + rim[-11]) * .5 - .007 * Z
     axis = rim[-11] - rim[0]
     axis /= np.linalg.norm(axis)
     # Offset toward the aft corner. The turned leaf lies under the deck.
-    p -= .0045 * axis
+    p -= .0027 * axis
     normal = np.cross(axis, Z)
-    q = p - .0085 * normal - .004 * Z
-    part("Shield", "HingePlate").box(
+    # 0460 sees the cream hinge return projecting past the rebate.
+    # Keep the crown below the closed lid and the moving knuckles on it.
+    p += .0068 * normal - .00045 * Z
+    q = p - .0045 * normal - .003 * Z
+    part("Enamel", "HingePlate").box(
         q, (.020, .103, .002), .00065, 3, (normal, axis, Z), bevel=.00055
     )
     part("Brushed", "OilPin").bar(p - .053 * axis, p + .053 * axis, .003, 12)
     for i in (-2, 0, 2):
         q = p + i * .020 * axis
-        part("Shield", "OilHinge").bar(q - .0095 * axis, q + .0095 * axis, .004, 12)
+        part("Enamel", "OilHinge").bar(q - .0095 * axis, q + .0095 * axis, .004, 12)
     lid = assembly.group("Airframe/Doors/Oil", "nose_cowling")
     # A fan from the mean rim height pierces the dished cover near the latch.
     # Re-sample the deck after shrinking the footprint of the backing sheet.

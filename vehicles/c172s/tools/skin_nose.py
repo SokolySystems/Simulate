@@ -60,13 +60,13 @@ def oil_rim(margin):
     # Coordinates in the deck plane in mm, going from aft to forward
     # around the latch. The inboard hinge is inclined by 7 degrees.
     spans = (
-        [(236, 1201), (236, 1197), (239, 1195), (244, 1195)],
+        [(235.5, 1200), (236, 1197), (239, 1195), (244, 1195)],
         [(244, 1195), (270, 1195), (291, 1194), (306, 1197)],
-        [(306, 1197), (351, 1204), (400, 1224), (400, 1268)],
-        [(400, 1268), (400, 1302), (363, 1331), (324, 1331)],
+        [(306, 1197), (351, 1204), (400, 1227), (402, 1269)],
+        [(402, 1269), (402, 1303), (363, 1331), (324, 1331)],
         [(324, 1331), (298, 1331), (284, 1331), (262, 1331)],
         [(262, 1331), (257, 1331), (253, 1329), (252, 1325)],
-        [(252, 1325), (246, 1281), (241, 1241), (236, 1201)],
+        [(252, 1325), (246, 1281), (241, 1241), (235.5, 1200)],
     )
     pts = []
     for knots, count in zip(spans, (5, 6, 16, 16, 6, 5, 11)):
@@ -81,7 +81,7 @@ def oil_rim(margin):
 
 def latch(part, host):
     """Recessed round slotted cam. The piano hinge is beneath the sheet."""
-    p, n = host.seat((0.3434, 1.265), 1)
+    p, n = host.seat((0.3437, 1.2653), 1)
     part("Oxide").revolve(p, n, [(-0.003, 0.013), (0.0008, 0.013)], 32)
     part("Enamel").revolve(p, n, [(0.0006, 0.0117), (0.0016, 0.0117), (0.0019, 0.0107)], 32)
     u = unit(np.cross(n, X + Y))
@@ -109,7 +109,7 @@ def plating(assembly, side, upper, rows, shell):
                 line = oil_rim(margin)
             else:
                 size = np.subtract([0.078, 0.145], 2 * margin)
-                line = rounded(*size, 0.038 - margin, 12) + [1.156, 0.189]
+                line = rounded(*size, 0.038 - margin, 12) + [1.1536, 0.1893]
             contours.append(np.array([host.point(q, out) for q in line]))
         outer, inner = contours
         joint(part("DoorSeal"), outer, inner, normal)
@@ -126,16 +126,16 @@ def plating(assembly, side, upper, rows, shell):
             latch(leaf, host)
             # Flush retains outside the rebate. Two at the forward edge
             # are also visible with the inspection door raised in 0460.
-            for x, y in [(0.2302, 1.1907), (0.2591, 1.1920), (0.2984, 1.1922),
-                         (0.3421, 1.1995), (0.3816, 1.2238), (0.3927, 1.3110),
-                         (0.3547, 1.3316), (0.2483, 1.3384)]:
+            for x, y in [(0.2166, 1.1915), (0.2583, 1.1925), (0.2985, 1.1919),
+                         (0.3423, 1.1991), (0.3806, 1.2256), (0.3936, 1.3115),
+                         (0.3551, 1.3325), (0.2449, 1.3388)]:
                 p, n = host.seat((x, y), out)
                 part("Heat", "OilRings").revolve(p, n, [
                     (-0.001, 0.0029), (0.00025, 0.0029), (0.00038, 0.0024),
                     (0.00038, 0.0021), (-0.001, 0.0021)], 16, True)
                 part("Brushed", "OilButtons").bar(p - 0.0007 * n, p + 0.0003 * n, 0.0022, 16)
         else:
-            for uv in [(1.157, 0.130), (1.155, 0.247)]:
+            for uv in [(1.1548, 0.1304), (1.1524, 0.2482)]:
                 stud(part("Fasteners"), *host.seat(uv, out), 0.007)
     elif side == 1:
         axis, out, box = 2, -1, (6, 16, 1, 16)
@@ -428,12 +428,15 @@ def accessories(assembly):
     deck = Cast(assembly.meshes["Airframe/NoseCowlingWhite"], 2)
     for s in (-1, 1):
         # Forward trim screw by the grip in 0435/36/57/62, deck screw in 0459.
-        stud(hw("Fasteners"), *top.seat((.919, .2485), s), .0063)
-        stud(hw("Fasteners"), *deck.seat((s * .2832, 1.0471), 1), .006)
+        grip_screw = (.9212, .2494) if s < 0 else (.919, .2485)
+        stud(hw("Fasteners"), *top.seat(grip_screw, s), .0063)
+        stud(hw("Fasteners"), *deck.seat((s * .2868, 1.0452), 1), .006)
         for uv in [
             (1.126, 0.0184), (1.2947, 0.0256), (1.472, 0.0311), (1.6446, 0.0382),
             (1.8213, 0.044), (1.1181, 0.105), (1.879, 0.0748),
         ]:
+            if s < 0 and uv == (1.1181, 0.105):
+                uv = (1.1165, .1031)
             p, n = top.seat(uv, s)
             stud(hw("Fasteners"), p, n, 0.0066)
             hw("Oxide").bar(p + 0.00067 * n, p + 0.00079 * n, 0.001, 8)
