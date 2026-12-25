@@ -251,7 +251,9 @@ fn smooth(
 /// Traces the whole cabin.
 fn trace(parts: &[UsdMeshPart]) -> Vec<Traced> {
     let scene = Scene::new(parts);
-    let (leaders, leader_of) = shared(&scene.probes);
+    let (leaders, leader_of) = super::ProbeMap::new(parts, receives)
+        .shared()
+        .unwrap_or_else(|| shared(&scene.probes));
     let mut found = across(leaders.len(), |i| scene.windows(leaders[i]));
     for _ in 0..BOUNCES {
         let light: Vec<[f32; 2]> = leader_of
@@ -316,6 +318,12 @@ pub(in crate::usd_aircraft) fn table(parts: &[UsdMeshPart]) -> Vec<u8> {
                 .map(|t| pack(*t, to_local).to_bytes()),
         );
     }
+    let map = super::ProbeMap::new(parts, receives);
+    let rows: Vec<_> = rows
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, row)| map.first(i).then_some(row))
+        .collect();
     let planes: Vec<u8> = (0..PLANES)
         .flat_map(|plane| rows.iter().map(move |row| row[plane]))
         .collect();

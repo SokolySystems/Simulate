@@ -95,6 +95,7 @@ impl BuiltinAirframe {
                     ("c172.usdc", embedded_c172_usdc().to_vec()),
                     ("c172s_airframe.usda", layer::c172s_airframe_usda().to_vec()),
                     ("c172s_detail.usdc", layer::c172s_detail_usdc().to_vec()),
+                    ("c172s_skin.usdc", layer::c172s_skin_usdc().to_vec()),
                     ("n642sp.usda", layer::n642sp_usda().to_vec()),
                     ("n642sp_livery.usda", layer::n642sp_livery_usda().to_vec()),
                     ("n642sp_panel.usdc", layer::n642sp_panel_usdc().to_vec()),
@@ -218,7 +219,8 @@ impl BuiltinAirframe {
     }
 }
 
-fn c172s() -> Result<&'static sim_pack::LoadedSyspack, MapAdapterError> {
+/// Verified installed 172S package shared by the default and trainer compositions.
+pub(super) fn c172s() -> Result<&'static sim_pack::LoadedSyspack, MapAdapterError> {
     static PACK: OnceLock<sim_pack::LoadedSyspack> = OnceLock::new();
     if let Some(pack) = PACK.get() {
         return Ok(pack);

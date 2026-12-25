@@ -34,6 +34,41 @@ def strut(assembly, side, hand):
     )
 
 
+# Port wing underside, seen on both sides of the probe in 0432–0434.
+PITOT_PORTS = ((-1.524, 0.278), (-1.733, 0.060))
+
+
+def pitot_ports(mesh, skin, group):
+    """Roll each cover over the wing section, with its three countersunk screws."""
+    from skin_mesh import grid, joint, pierce, stud
+
+    radial = np.column_stack(circle(48))
+    # Distances from the lid centres in mm, from 0432–34. The two
+    # triangles have different pitches. Keep the drives inside the roll.
+    bolts = (
+        ((0.8, 70.1, 1.8), (-59.2, -30.7, 0.3), (59.5, -31.7, 1.5)),
+        ((-4.5, 71.5, 0.45), (-59.2, -33.7, 0.2), (58.4, -31.7, 0.6)),
+    )
+    for center, radius, pattern in zip(PITOT_PORTS, (0.078, 0.080), bolts):
+        def loop(r, lift):
+            return np.array([skin.point(center + r * d, -1, lift) for d in radial])
+
+        outer = loop(radius, 0)
+        lip = loop(radius - 0.0013, 0)
+        pierce(mesh, center, radius + 0.006, 2, -1, outer)
+        joint(group("Seam"), outer, lip, -Z, 0.0025)
+        lid = group("Enamel")
+        rings = [lip, loop(radius - 0.003, 0.0009), loop(0.068, 0.0016),
+                 loop(0.050, 0.0016), loop(0.032, 0.0016), loop(0.014, 0.0016)]
+        grid(lid, rings, True, True)
+        lid.cap(rings[-1][::-1])
+        for dx, dy, lift in pattern:
+            uv = center + 0.001 * np.array([dx, dy])
+            p, n = skin.seat(uv, -1)
+            stud(group("Fasteners", "InspectionScrews"),
+                 p + 0.001 * lift * n, n, 0.0056)
+
+
 def inspection(skin, group, xy):
     """Recessed ring, painted cover and four screw heads on the lower skin."""
     c, s = circle(24)

@@ -281,7 +281,10 @@ cargo test -p sim-pack --test p38g_flight_test engine_operating_points -- --igno
 - 逐頂點烘焙的面板在開孔間均勻分格，孔緣加密，檢查最長邊與最小內角，避免光照沿狹長三角形拉成條紋。以專用螢幕路徑區分影像和印字。關機時保留黑色反光玻璃，影像面在接光、遮光、間接反射與讀寫光照表時都排除，印刷錶面及標牌則保留。儀表組不同會改變共用件的陰影，須依實際裝配分別烘焙，匯入塗裝也要選對來源。
 
 #### 172S 的共用機體與可重建細節
-- 保留 172P 與交通機共用的 `c172.usdc`，在 172S 的 `c172s_airframe.usda` 下掛 `c172s_detail.usdc`。各尾號根圖層再疊上自己的 `<tail>_panel.usdc` 和塗裝。依 [172S 重建與驗收步驟](c172s/design/visual.md) 在候選套件執行 `build_detail.py`，一次生成共用細節與兩個儀表板。同步核對塗裝目錄、套件清單、內嵌與外部塗裝載入路徑，重算雜湊，再以 `check_detail.py` 核對兩個尾號的 USD、POH 站位、BOGEY 接地與眼點視線。以 `SIMULATE_C172_PACKAGE` 指定候選路徑，分別用 `SIMULATE_C172_TAIL=n642sp` 和 `n172sp` 執行 `render_c172_detail` 的灰模與材質檢查。
+- 保留 172P 與交通機共用的 `c172.usdc`。172S 的 `c172s_airframe.usda` 依強到弱掛入 `c172s_skin.usdc` 與 `c172s_detail.usdc`，尾號根圖層再疊上自己的 `<tail>_panel.usdc` 和塗裝。依 [172S 重建與驗收步驟](c172s/design/visual.md) 在候選套件作業。只改外形時，直接以 `skin.py` 讀現有玻璃邊界和鉸鏈基準。若同時重建座艙，先用 `build_detail.py` 生成細節與兩個儀表板，再重建蒙皮。
+- 蒙皮改動後用 `c172_livery.py` 重投兩套塗裝。按承接三角面裁切，避免油漆跨越門縫、檢修口和舵縫。登記號只投到尾錐，垂尾色帶分別跟隨固定面及舵面。鉚釘按所屬活動件合批。分別統計合成後的三角面、繪製頂點及實際烘焙的取樣點，納入該尾號的塗裝、儀表與載入時生成的幾何。以 `check_skin.py` 核對跨材質封閉邊、法線、附件貼合、內襯與操縱面行程，再以 `check_detail.py` 核對兩個尾號的 POH 站位、BOGEY 接地與眼點視線。
+- 在機體根節點以 `sim:shareLightProbes` 明示共用受光取樣，讀取器只在同一零件內合併位置和法線接近的點。鉚釘批次以 `sim:omitOcclusion` 略過受光取樣，仍參與遮蔽。不能看零件名稱猜測是否共用。烘焙與載入須按相同順序選取代表點；改變頂點順序、分組或標記後，兩個尾號都要重烘，不能單憑表長相符判斷有效。
+- 同步核對塗裝目錄、套件清單、內嵌與外部塗裝載入路徑，重算雜湊。USDA 小數寫出整數位，例如 `0.152`。Rust 讀取器可能跳過解析失敗的子圖層，僅根圖層開啟成功仍可能只見共用粗模。以 `both_skyhawks_compose_the_generated_exterior` 確認實際載入蒙皮和座艙，安裝後用 `regenerate_172s_light_tables` 單獨重烘兩套 172S 光照表。即使機體共用，不同儀表板的受光頂點和順序也可能不同；外來塗裝須沿用對應座艙的光照。以 `SIMULATE_C172_PACKAGE` 指定候選路徑，分別用 `SIMULATE_C172_TAIL=n642sp` 和 `n172sp` 執行 `render_c172_detail` 的灰模與材質檢查。
 - 調整風擋、遮光罩或天線時，另跑 `uv run --script vehicles/c172s/tools/check_canopy.py "$d/candidate"`。對照 [風擋與天線依據](c172s/design/canopy.md) 以及 `windscreen`、`comm`、`vor` 近照。確認密封條、安裝座與翼面都貼合。
 - 先用既有窗緣、頂棚內淨高、地板與座椅站位限制內裝。照片只能辨識形狀時，將厚度、藏在飾板後的固定點與左右對稱列為假設。沿視線核對遮陽板下緣、儀表開窗及選擇桿兩端；斜面上的底板、刻度與指針共用同一組局部軸，另量匯出後的長、寬、厚，避免把厚度擠到高度軸。
 - 172P 沿用 `vehicles/tools/c172_upholstery.py` 的軟墊，172S 的 `seat_trim.py` 共用取樣與圓角函式。修改共用件時，另建未改型號的候選檔逐位元組比對。皮革縫線轉彎時讓加密的網格跟著彎，交會處做細褶；絨套用外形起伏表現厚度，近看的毛捲交給材質。烘焙射線沿法線抬高 10 mm，窄溝底部可能偏亮，須在重新烘焙後比對同張照片中的明暗。
@@ -301,6 +304,15 @@ cargo test -p sim-pack --test p38g_flight_test engine_operating_points -- --igno
 ### 7.3 照片對齊（外部與座艙同一方法）
 程式在 `apps/simulate-app/src/cockpit_rig/verify_shots/photomatch`，照片資料在其中的 `photos.json`（URL、授權、尺寸、起落架狀態、太陽估計、像素地標）。
 1. **先解相機，把模型對齊照片**：使用已獨立核實、深度分散且不共面的結構地標（翼尖、垂尾頂、槳轂尖、輪軸；座艙用框接點、儀表板外框角），至少 6 個、最好 9–11 個。被修改的窗角、鼻部剖面等作為保留驗證點，不同時拿它們擬合相機再宣稱吻合。針孔模型由多個起始視點求解；有鏡頭／裁切資料時約束焦距、主點及畸變，沒有證據時不任意放開這些參數。先比對原檔尺寸、EXIF 與裁切／拼接資訊；經重採樣或拼接但投影未知的照片，不可直接用 EXIF 焦距推導像素焦長，也不能把單一針孔相機的擬合殘差全歸咎於模型。檢查左右手座標、相機高度、拍攝方向與視場。座艙照片可由設計眼點附近的頭部範圍起始（`cockpit_starts`）。記錄擬合點及保留點的逐點誤差；既有 1.6%／4% 對角線 RMS 門檻只能篩除明顯失配，不能證明風擋或剖面已達近景精度。
+   - 同一鏡頭的照片聯合求解相機姿態、焦距、徑向畸變與共用地標，依裁切比例換算焦長。記錄每張的活動件偏角。放大原圖取螺釘中心、鉸鏈軸端與拼縫交點，分散於不同深度和畫面各處。圓角的輪廓切點會隨視角移動，不能當作同一實體點三角定位。
+   - 分開列出擬合點、未參與擬合的保留點、重建地標和成品網格的投影誤差。沿輪廓定距取樣，記錄被遮擋或無法配對的區段。以原圖像素報中位數、第 95 百分位和最大偏差。合成圖的邊緣吻合率須連同隨機吻合率判讀。單一視角、近共面或被水滴遮住的細節，即使殘差小也要註明限制。
+   - 特寫只有同一平面的螺釘時，另找相鄰視角可辨認的漆面缺口或接縫交點，擴大取樣範圍。水滴、倒影和高光會移動，不用來解深度。漆面缺口只作定位，不必畫進塗裝。保留點的像素也不能拿來算相機初值、間距或深度先驗，再把同一點當作獨立驗證。
+   - 用機身兩側相距遠的固定件，比較原始網格和模擬器的投影。兩端偏差方向相反時，先查座標軸、姿態、機翼撓度與起落架壓縮量。局部平移只適用於量測該位移的區域。保留原始眼點、物件座標和修正量，相機與地標一起移動不會降低重投影誤差。
+   - 保持瞄準點不變，依序改變眼點距離和仰角，對照螺釘十字槽的投影。若同一顆螺釘的位移隨眼點改變，先以多組固定件標定擷取座標。原始模型的相機外參與送給擷取工具的參數分開保存，重投影用前者。改過相機或共用地標後，所有視角的殘差都要從座標重算。
+   - 以固定大小的視窗比對照片與畫面的邊緣方向，先用已知位移及不同照片校正，再記錄每區配對數、搜尋半徑、偏移方向及超差比例。沒有可靠配對的地方仍待查。先處理整片同向的偏移，再看同一接縫兩端是否反向。重解視角後保留原姿態，以同一批保留點及相同取景重測。
+   - 外形、孔位及印字分別量測。每隔固定像素記錄輪廓到模型的偏差，字形和鏤空處還須反向量一次。區分單張照片射線與蒙皮的交點、多視角三角定位結果、安裝後的螺釘中心。活動面特寫先找出左右側和第幾個鉸鏈，按各張偏角還原至中立位後再比對孔距。
+   - 鏡頭拉近後若同一排鉚釘仍對齊，門縫卻在兩側向內縮，先量門框兩側的曲率與縫寬。門扇開度不同時用固定框上的接點解相機。特寫與全景認出同一顆鉚釘，應共用一個三維點，同一張照片不可重複計數。修完仍以原取景重疊比對，另查未參與擬合的下緣與轉角。
+   - 只在強圖層覆寫玻璃與內襯頂點時，先核對弱圖層的連通分量及截面排列。切蒙皮、移密封條與重算法線都用同一條新邊界。窗柱移位後，從內外兩側檢查通風口、底座和背板，避免同材質合批的固定件跟著整條窗框移走。
 2. **固定結構錨點**。記錄工程圖號、批次、站位原點、軸向、單位及圖面讀數。先用螺孔、框架交點等固定件解算，再以不同深度的保留點驗證。把孔距假設、遮擋、掃描縮放與原圖雜湊隨量測保存。拆下的儀表板可約束平面孔位，無法單獨決定裝機深度。依 §5.3 記錄每個儀表及部件的識別依據與信心。
 3. **反投影放回模型**（`backproject.rs`）：自解出的相機經特徵像素射線與平面求交（儀表板平面、對稱面）、與網格求交（貼附於表面的標記與零件），兩張以上不同方向照片則三角定位（離開表面的零件）。用正面、側面、斜視互相約束，不能為吻合單張照片移動整個機翼或引擎。更新佈局後重新檢查保留點與剖面；3D 偏移先和相機／像素取點不確定性比較，再判斷是否是形狀錯誤，不把固定 0.15 m 套到每種零件。
 4. **機械件看輪廓**：駕駛盤、操縱桿、座椅、開關盒、起落架等在對齊視角疊輪廓，逐件核對軸心、內外緣與遮擋次序並記錄尺寸來源。用同一組安裝點分別求各照片的活動姿態。檢查端點、中間行程與相鄰控制的獨立組合。剖視與完整裝配各出圖，列明隱藏的物件；保留機構差異和未解殘差。
@@ -311,29 +323,31 @@ cargo test -p sim-pack --test p38g_flight_test engine_operating_points -- --igno
 
 啟動場景前，核對實際執行檔與啟動腳本支援的模式、載具載入方式、出生點及地形高度來源；預設或合成停機位與高度回退須明示，不能據此宣稱已驗證指定機場的停放與接地。
 
+模擬器的視角測試位於函式庫。先跑 `cargo test -p simulate-app --lib -- --list` 核對測試名稱，再核對執行數與輸出檔案。指定執行檔可能只跑到零項測試。
+
 下列包含 P-38G 的範例命令；選用前確認測試實際載入目標載具、最新匯出包與對應參考資料。其他機型的測試通過不能證明本機型準確；沒有適用測試時，直接對目標匯出物執行量測及渲染檢查，不為了跑範例而擴大任務範圍。
 ```sh
 # 輪廓與尺寸標註（差異圖：紅＝只有圖紙，藍＝只有網格）
 out=$(mktemp -d)
 SIMULATE_VERIFY_OUT="$out" cargo test --release -p sim-p38g
 # 與原圖對齊的正射疊圖、稽核截圖、情境截圖、每個宣告視角
-SIMULATE_VERIFY_OUT="$out" cargo test --release -p simulate-app --bin simulate-app render_fidelity_audit_ortho_overlays -- --ignored
-SIMULATE_VERIFY_OUT="$out" cargo test --release -p simulate-app --bin simulate-app render_fidelity_audit_shots -- --ignored
-SIMULATE_VERIFY_OUT="$out" cargo test --release -p simulate-app --bin simulate-app render_p38_third_person_verification_shots -- --ignored
-SIMULATE_VERIFY_OUT="$out" cargo test --release -p simulate-app --bin simulate-app render_vehicle_view_sets -- --ignored
+SIMULATE_VERIFY_OUT="$out" cargo test --release -p simulate-app --lib render_fidelity_audit_ortho_overlays -- --ignored
+SIMULATE_VERIFY_OUT="$out" cargo test --release -p simulate-app --lib render_fidelity_audit_shots -- --ignored
+SIMULATE_VERIFY_OUT="$out" cargo test --release -p simulate-app --lib render_p38_third_person_verification_shots -- --ignored
+SIMULATE_VERIFY_OUT="$out" cargo test --release -p simulate-app --lib render_vehicle_view_sets -- --ignored
 # P-38G 座艙開篷，左右翼斜視、座椅上方及儀表近照。左右翼各用獨立的焦距、位置和三軸姿態，按原掃描長寬比以兩倍解析度出圖，量測前換回原圖像素。
 # 左翼、右翼、正面依次用 p38_controls.json、p38_right_controls.json、p38_front_controls.json。
 # 儀表原始矩陣在 p38_instrument_pose.json，照片指針另見 p38_photo_hands.json、p38_front_hands.json、p38_board_hands.json。
 # p38_motion.json 是固定槳相位、逐姿態取樣的外部繪製矩陣（欄優先，公尺），並非飛行紀錄。離線檢視時將矩陣直接套用至同名零件，收輪時隱藏該姿態未繪製的起落架零件。
-SIMULATE_VERIFY_OUT="$out" cargo test --release -p simulate-app --bin simulate-app render_p38_cockpit_references -- --ignored
+SIMULATE_VERIFY_OUT="$out" cargo test --release -p simulate-app --lib render_p38_cockpit_references -- --ignored
 # 以同次輸出的靜態 USD 和 p38g/design/cockpit_survey.json 重算裝機、拆板及外部框架。
 uv run vehicles/tools/p38g_survey.py "$out/p38g.usda" > "$out/survey.json"
 uv run vehicles/tools/p38g_sections.py "$out/p38g.usda" > "$out/sections.json"
 cargo test --release --locked -p sim-pack --lib instruments::tests
-cargo test --release --locked -p simulate-app --bin simulate-app -- cockpit_rig::verify_shots::p38g::photo_views::tests
+cargo test --release --locked -p simulate-app --lib -- cockpit_rig::verify_shots::p38g::photo_views::tests
 # 照片對齊：解算測試；渲染並列圖、疊圖、差異圖與 solutions.json
 cargo test --release -p simulate-app photomatch
-SIMULATE_PHOTOMATCH_DIR="${images:?請指定參考照片目錄}" SIMULATE_VERIFY_OUT="$out" cargo test --release -p simulate-app --bin simulate-app render_photo_matches -- --ignored
+SIMULATE_PHOTOMATCH_DIR="${images:?請指定參考照片目錄}" SIMULATE_VERIFY_OUT="$out" cargo test --release -p simulate-app --lib render_photo_matches -- --ignored
 ```
 應核對 `photomatch/solutions.json` 中的相片編號、數量及停放狀態。相機固定後用 `blade_tips_px_left_right` 的原圖像素分別求左右槳相位（三葉槳以 120° 為週期），不可見的一側記為 null。槳距來自模擬狀態，不能從槳尖方向推定。缺少的參考照片會被略過，測試成功不代表已比對全部視角。
 

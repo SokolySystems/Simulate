@@ -15,13 +15,19 @@ use glyphs::{
 /// Outward offset along the skin surface normal (`4 mm`) preventing depth fighting.
 const STAND_OFF_M: f32 = 0.004;
 
-const SKIN_SUFFIXES: [&str; 6] = [
+const SKIN_SUFFIXES: [&str; 12] = [
     "/CabinWhite",
     "/CabinStripe",
     "/NoseCowling",
     "/NoseCowlingStripe",
     "/VerticalStabilizer",
     "/VertStabTip",
+    "/Airframe/Fin",
+    "/Airframe/TailCone",
+    "/Airframe/NoseCowlingWhite",
+    "/Airframe/NoseBowl/WhitePaint",
+    "/Airframe/GearStruts",
+    "/Airframe/CabinTrim",
 ];
 
 #[derive(Clone, Copy)]
@@ -352,4 +358,41 @@ fn build_ribbon(
         }
     }
     Some((pts, nrms, counts, indices))
+}
+
+#[test]
+fn imported_skyhawk_registration_follows_the_generated_cone()
+-> Result<(), Box<dyn std::error::Error>> {
+    let pack = sim_pack::builtin_c172s_package()?;
+    let spec = pack
+        .asset("usd/n642sp_livery.json")
+        .ok_or("missing paint spec")?;
+    let bundle = sim_pack::ExternalLiveryBundle::from_spec_bytes(spec)?;
+    let plane = UsdAircraftAsset::from_external_livery(&pack, &bundle)?;
+    let part = |suffix: &str| {
+        plane
+            .parts()
+            .iter()
+            .find(|p| p.prim_path.ends_with(suffix))
+            .ok_or_else(|| format!("missing {suffix}"))
+    };
+    let mut cone = Vec::new();
+    append_part_triangles(part("/Airframe/TailCone")?, &mut cone);
+    for side in ["Port", "Starboard"] {
+        let letters = part(&format!("/LiveryRegistration{side}"))?;
+        assert!(!letters.vertices.is_empty());
+        for vertex in &letters.vertices {
+            // Remove the importer's stand-off before testing the point against
+            // the actual cone. A generic traffic mesh has a different section.
+            let p =
+                Vec3::from_array(vertex.position) - STAND_OFF_M * Vec3::from_array(vertex.normal);
+            assert!(
+                cone.iter().any(|tri| {
+                    hit_yz(tri, p.y, p.z).is_some_and(|(x, _)| (x - p.x).abs() < 0.0002)
+                }),
+                "imported {side} registration off the cone at {p}"
+            );
+        }
+    }
+    Ok(())
 }

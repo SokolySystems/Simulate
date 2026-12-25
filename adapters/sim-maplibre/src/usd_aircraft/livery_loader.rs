@@ -56,7 +56,12 @@ impl UsdAircraftAsset {
         let livery_usda = match &bundle.usda_overlay {
             Some(text) => text.clone(),
             None => {
-                let base = Self::builtin(BuiltinAirframe::C172)?;
+                let source = if pack.asset("usd/c172s_skin.usdc").is_some() {
+                    BuiltinAirframe::N642sp
+                } else {
+                    BuiltinAirframe::C172
+                };
+                let base = Self::builtin(source)?;
                 livery_compose::compose_c172_livery_usda(&base, &bundle.spec)?
             }
         };

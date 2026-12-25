@@ -50,7 +50,7 @@ def intersections(origin, ray, triangles):
 
 def check_sill(stage, border):
     """Look just below the windshield edge from both seats along its entire curve."""
-    rim = border[(border[:, 1] > 0.395) & (border[:, 2] < 0.36)]
+    rim = border[(border[:, 1] > 0.493) & (border[:, 2] < 0.36)]
     check(len(rim) >= 3, "missing windscreen base")
     rim = rim[np.argsort(rim[:, 0])]
     check(rim[0, 0] < -0.53 and rim[-1, 0] > 0.53, "screen stops short of a door post")
@@ -218,9 +218,9 @@ def check_handles(stage):
     shell = combine(stage, AIRFRAME + "NoseCowlingWhite")
     handles = combine(stage, AIRFRAME + "CowlHardware/WhitePaint")
     up = np.array([0, 0, 1])
-    for x in (-0.429, 0.429):
-        for y in (0.950, 1.062):
-            foot = np.array([x, y, 0])
+    for side in (-1, 1):
+        for x, y in ((0.443, 0.946), (0.447, 1.066)):
+            foot = np.array([side * x, y, 0])
             skin = intersections(foot, up, shell)
             grip = intersections(foot, up, handles)
             check(
@@ -305,13 +305,13 @@ def check_joint(stage, rod, path):
 
 def check_antennas(stage):
     roof = combine(stage, AIRFRAME + "CabinTrim", AIRFRAME + "HighWingTrim")
-    fin = combine(stage, AIRFRAME + "CabinWhite", AIRFRAME + "CabinTrim")
+    fin = combine(stage, AIRFRAME + "CabinWhite", AIRFRAME + "Fin")
     metrics = []
     for side, comm, label, mark, length in (
         (1, "Com1Whip", "Right", [1066, 517], [15, 11]),
         (-1, "Com2Whip", "Left", [1191, 519], [18, 12]),
     ):
-        base = np.array([0.515 * side, FIREWALL - 61.2 * 0.0254, 0])
+        base = np.array([0.543 * side, FIREWALL - 61.2 * 0.0254, 0])
         root = check_mount(
             stage, roof, base, np.array([0, 0, 1]), comm + "Base", [0.015, 0, 0], [0, 0.027, 0]
         )
@@ -325,23 +325,29 @@ def check_antennas(stage):
         metrics.append(
             f"{comm} offset {error:.1f} px, visible {visible[0]:.1f} × {visible[1]:.1f} px"
         )
-        foot = np.array([0, FIREWALL - 253.4 * 0.0254, 1.315])
+        foot = np.array([0, FIREWALL - 253.4 * 0.0254 - 0.021, 1.324])
         anchor = check_mount(
             stage,
             fin,
             foot,
             np.array([side, 0, 0]),
             "VorMount" + label,
-            [0, 0.024, 0],
-            [0, 0, 0.008],
+            [0, 0.018, 0],
+            [0, 0, 0.006],
         )
         whisker, _ = geometry(stage, AIRFRAME + "VorElement" + label)
         check_joint(stage, whisker, "AntennaHardware/Fasteners")
         spread = (whisker - anchor) * np.array([side, -1, 1])
         check(
-            spread[:, 0].max() > 0.46 and spread[:, 1].max() > 0.26, f"reversed NAV element {label}"
+            spread[:, 0].max() > 0.45 and spread[:, 1].max() > 0.26, f"reversed NAV element {label}"
         )
-        check(np.abs(spread[:, 2]).max() < 0.005, f"sagging NAV element {label}")
+        # IMG_0448 and IMG_0452 place each tip below its side boot.
+        tip = np.array([side * 0.4949, -5.7791, 1.289])
+        check(np.linalg.norm(whisker - tip, axis=1).min() < 0.004, f"NAV tip {label}")
+        base = np.array([side * 0.053, -5.382, 1.321])
+        direction = (tip - base) / np.linalg.norm(tip - base)
+        off_axis = np.linalg.norm(np.cross(whisker - base, direction), axis=1)
+        check(off_axis.max() < 0.009, f"bent NAV element {label}")
     return "4 seated mounts, " + ", ".join(metrics)
 
 

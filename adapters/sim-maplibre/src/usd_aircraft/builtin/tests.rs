@@ -166,6 +166,8 @@ fn the_shipped_light_of_the_smaller_cabins_matches_a_fresh_trace() {
         let shipped = UsdAircraftAsset::builtin(airframe).unwrap();
         assert_cabin_light_matches(file, shipped.parts(), 97);
     }
+    let trainer = UsdAircraftAsset::embedded_c172s_n172sp().unwrap();
+    assert_cabin_light_matches("n172sp.light", trainer.parts(), 97);
     let p38 = UsdAircraftAsset::p38g().unwrap();
     assert_cabin_light_matches("p38g.light", p38.parts(), 997);
 }
@@ -242,9 +244,49 @@ fn a_table_of_another_size_is_refused_and_the_airframe_baked() {
     assert!(darkened(&asset).abs_diff(darkened(&shipped)) <= darkened(&shipped) / 100);
 }
 
+// A malformed nested USDA layer can leave a valid generic 172 and paint in the
+// stage. Check both sides of the skin/detail boundary before shipping a bake.
+fn check_skyhawk_layers(asset: &UsdAircraftAsset) {
+    let samples = occlusion::sample_count(asset.parts());
+    let triangles: usize = asset.parts().iter().map(|p| p.indices.len() / 3).sum();
+    println!("172S {samples} baked positions, {triangles} loaded triangles");
+    assert!(samples <= 250_000);
+    assert!(triangles <= 1_500_000);
+    for suffix in [
+        "/Airframe/Rivets/Cone",
+        "/Airframe/CabinGlass",
+        "/Airframe/CowlHardware/OilDoor",
+        "/Airframe/TailCone",
+        "/AileronLeft/Pressings",
+        "/PropellerHub/Spinner",
+        "/WheelLeft/Tire",
+    ] {
+        assert!(
+            asset.parts().iter().any(|p| p.prim_path.ends_with(suffix)),
+            "missing {suffix}"
+        );
+    }
+    assert!(
+        !asset
+            .parts()
+            .iter()
+            .any(|p| p.prim_path.ends_with("/HighWingWhite"))
+    );
+}
+
+#[test]
+fn both_skyhawks_compose_the_generated_exterior() -> Result<(), Box<dyn std::error::Error>> {
+    check_skyhawk_layers(&UsdAircraftAsset::embedded_n642sp()?);
+    check_skyhawk_layers(&UsdAircraftAsset::embedded_c172s_n172sp()?);
+    Ok(())
+}
+
 fn write_cabin_tables(airframe: BuiltinAirframe, stem: &str) -> TestResult {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/usd_aircraft/builtin/data");
     let asset = airframe.compose(None)?;
+    if !matches!(airframe, BuiltinAirframe::DEcjb) {
+        check_skyhawk_layers(&asset);
+    }
     let table = occlusion::baked_table_compact(asset.parts());
     std::fs::write(dir.join(format!("{stem}.ao")), table)?;
     let table = cabin_light::bake::table(asset.parts());
