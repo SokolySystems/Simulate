@@ -399,6 +399,9 @@ def flight(assembly, base):
                 spans = ((start, end),)
                 if face < 0 and s < 0 and x == ws(70.875):
                     spans = ((start, .007), (.117, end))
+                # The upper sheet laps 14 mm beyond the tank rib (POH plan).
+                if face > 0 and x == ws(70.875):
+                    x += .014
                 for lo,hi in spans:
                     lap(joins,wing,face,(s*x,lo),(s*x,hi),.65,.024)
         lap(joins,wing,-1,(s*ws(154),-.637),(s*ws(154),-.513),.8)

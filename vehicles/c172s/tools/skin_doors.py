@@ -16,18 +16,11 @@ def returns(assembly, kind, rim, side, reshape):
     grid(trim("Enamel"), [edge, inside], side < 0, True)
     grid(trim("DoorSeal"), [inside, flange], side < 0, True)
     if kind == "baggage":
-        # The bay extends through the fuselage behind the rear seats.
-        # Turn the reveal inboard to the floor, roof and aft bulkhead.
-        # The opposite wall closes it even when no trim layer is composed.
+        # Stop at the local return. The shelf, bulkhead and starboard
+        # wall belong to the cabin, not a second closed baggage tub.
         bay = trim("BayPaint", "BaggageBay")
         flange = reshape(flange)
-        throat = flange.copy()
-        throat[:, 0] = -.393
-        far = throat.copy()
-        far[:, 0] = .390
-        grid(bay, [flange, throat], False, True)
-        grid(bay, [throat, far], False, True)
-        bay.cap(far[::-1])
+        grid(bay, [flange, flange - .019*n], False, True)
         leaf = assembly.group("Airframe/Doors/Baggage", "cabin_exterior")
         lining = leaf("Enamel", "InnerPanel")
         back = rim - .013 * n

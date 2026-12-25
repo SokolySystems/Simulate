@@ -259,7 +259,7 @@ def flap_root(assembly, side):
     """Fixed continuation of the root behind the rear spar beside the first bead in 0454."""
     fairing = assembly.group("Airframe/WingServices", "wing_structure")("Enamel", "RootCover")
     rows = []
-    for x in [.401, .423, .449, .478, .485, .494, .505, .519, .527, .538, .544, .555, .564]:
+    for x in [.423, .449, .478, .485, .494, .505, .519, .527, .538, .544, .555, .564]:
         # Close the root into the tapered cabin shoulder. The old constant
         # height extension cantilevered its inboard corner over the aft pane.
         t = np.clip((.564 - x) / .163, 0, 1)
@@ -541,9 +541,16 @@ def trim_tab(assembly):
     tab("Chrome", "ClevisPin").bar(p - 0.026 * Z - 0.009 * X, p - 0.026 * Z + 0.009 * X, 0.002, 8)
     part = assembly.group("ControlSurfaces/Elevator", "elevator")
     part("Chrome", "TrimPushrod").bar(p - 0.026 * Z, p - 0.029 * Z + 0.159 * Y, 0.003, 8)
-    part("WhitePaint", "TrimActuatorShroud").box(
-        p + 0.145 * Y - 0.021 * Z, (0.033, 0.107, 0.036), 0.013, 3
-    )
+    # Form an open U around the pushrod. The hem beds either side of the
+    # slot, with an unobstructed tunnel to the exposed clevis at the tab.
+    shroud = part("WhitePaint", "TrimActuatorShroud")
+    arc = np.linspace(0, np.pi, 11)
+    rows = []
+    for y, depth in [(.088,.015),(.104,.018),(.166,.018),(.182,.013),(.198,.004)]:
+        section = np.column_stack((.0165*np.cos(arc),np.full_like(arc,y),
+                                   -.013-depth*np.sin(arc)))
+        rows.append(p + section)
+    grid(shroud,rows)
 
 
 def stabilizer_lip(assembly, side):
@@ -742,3 +749,75 @@ def build(assembly, base):
     flight_surfaces(assembly, base)
     horizontal_tail(assembly)
     vertical_tail(assembly)
+
+
+def cap_section():
+    """Terminal section in the aircraft frame, indexed like the end rib.
+
+    Intersections at the port lamp land from N24221 and N405CE. The outer
+    lens is the span datum forward. The trailing corner reaches full span.
+    """
+    y = np.array([367,365,357,342,316,277,219,138,40,-59,-157,-266,-375,-485,-590,-671,-742])
+    lower = [903,895,884,874,869,868,871,875,880,884,889,894,899,905,916,922,928]
+    upper = [903,912,923,935,947,959,970,978,982,982,979,973,965,955,947,939,932]
+    t = np.clip((y+290)/385,0,1)
+    x = SPAN/2-.035*t*t*(3-2*t)
+    return np.column_stack((np.r_[x[:0:-1],x],
+                            .001*np.r_[y[:0:-1],y], .001*np.r_[lower[:0:-1],upper]))
+
+
+def form_tips(assembly):
+    """Replace the old sharp roll with the full depth end section after transport."""
+    from surfaces import Mesh, weighted_normals
+
+    wing = assembly.meshes['Airframe/HighWingTrim']
+    for p in wing.points:
+        mask = abs(p[:,0])>TIP_STATION+.00001
+        if not mask.any():
+            continue
+        sign = np.sign(p[mask][0,0])
+        end = cap_section()*[sign,1,1]
+        if len(p)==33:
+            p[:] = end
+        else:
+            # Main loft and folded trailing face share the same end stations.
+            rows = p.reshape(-1,2 if len(p[mask])==18 else 33,3)[-10:]
+            target = end[[-1,0]] if rows.shape[1]==2 else end
+            t = np.linspace(0,np.pi/2,10)[1:,None]
+            a = np.sin(t)
+            w = np.sin(t)**2
+            rows[1:,:,0] = rows[0,:,0]+a*(target[:,0]-rows[0,:,0])
+            rows[1:,:,1:] = rows[0,:,1:]+w[:,:,None]*(target[:,1:]-rows[0,:,1:])
+    # Earlier apertures leave unattached samples at the landing light.
+    # Recompute on referenced faces only, avoiding zero-length normals.
+    vertices = np.vstack(wing.points)
+    ids,faces = np.unique(np.vstack(wing.faces),return_inverse=True)
+    normals = np.vstack(wing.normals)
+    normals[ids] = weighted_normals(vertices[ids],faces.reshape(-1,3))
+    cursor = 0
+    for p,n in zip(wing.points,wing.normals):
+        mask = abs(p[:,0])>TIP_STATION+.00001
+        n[mask] = normals[cursor:cursor+len(p)][mask]
+        cursor += len(p)
+    # The access seam encircles the shoe, distinct from the WS 208 splice.
+    host = Cast(wing)
+    assembly.meshes["Airframe/WingLights/EndCapJoint"] = Mesh()
+    screws = assembly.meshes["Airframe/WingLights/EndCapScrews"]
+    mounts = np.vstack(screws.points).reshape(-1,52,3).mean(1)
+    assembly.meshes["Airframe/WingLights/EndCapScrews"] = Mesh()
+    from skin_rivets import lap
+    part = assembly.group("Airframe/WingLights","wing_hardware")
+    path = [(332,903),(329,920),(313,940),(286,952),(243,962),(195,966),
+            (159,961),(128,945),(106,922),(102,902),(112,889),(139,883),
+            (190,880),(262,876),(301,877),(323,887),(332,903)]
+    path = np.asarray(path)*.001
+    for side in (-1,1):
+        for a,b in zip(path,path[1:]):
+            lap(part("LapEdge","EndCapJoint"),host,side,a,b,.60,step=.008)
+        # Carry the original fastener pattern to its closest seam stations.
+        d = np.diff(path,axis=0)
+        for uv in mounts[mounts[:,0]*side>0,1:]:
+            t = np.sum((uv-path[:-1])*d,1)/np.sum(d*d,1)
+            q = path[:-1]+np.clip(t,0,1)[:,None]*d
+            hit = q[np.argmin(np.linalg.norm(q-uv,axis=1))]
+            stud(part("Fasteners","EndCapScrews"),*host.seat(hit,side),.0038)
