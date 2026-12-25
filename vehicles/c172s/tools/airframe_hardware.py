@@ -413,23 +413,21 @@ def landing_lights(assembly, base):
 
 
 def stall_warning(assembly, base):
-    """Sculpted Cessna pneumatic reed stall-warning inlet bezel and internal vane."""
-    wing_y = Skin(base, ["HighWingTrim"], 1)
-    p = wing_y.point((0.722, -1.90), 1)
-    p_l = wing_y.point((0.722, -1.94), 1)
-    p_r = wing_y.point((0.722, -1.86), 1)
-    span = unit(p_r - p_l)
-    fwd = unit(np.cross(Z, span))
-    up = np.cross(span, fwd)
+    """Flush pneumatic pickup on the port nose, outboard of the pitot."""
+    wing = Skin(base, ["HighWingTrim"], 1)
+    x, z = -2.400, 0.722
+    p = wing.point((z, x), 1)
+    span = unit(wing.point((z, x + .022), 1) - wing.point((z, x - .022), 1))
+    up = unit(wing.point((z + .008, x), 1) - wing.point((z - .008, x), 1))
+    fwd = unit(np.cross(up, span))
     hw = assembly.group("Airframe/WingHardware", "cabin_exterior")
-    hw("Brushed").box(p + 0.001 * fwd, (0.062, 0.005, 0.024), 0.006, 3, (span, fwd, up), bevel=0.0012)
     hw("InletDark", "StallWarningInlet").box(
-        p + 0.0028 * fwd, (0.036, 0.003, 0.011), 0.0025, 2, (span, fwd, up)
+        p - .0003 * fwd, (.020, .002, .008), .001, 2, (span, fwd, np.cross(span, fwd))
     )
-    hw("Brass").box(p + 0.0032 * fwd - 0.001 * up, (0.022, 0.004, 0.0022), 0.0005, 1, (span, fwd, up))
-    for side in (-1, 1):
-        rp = p + side * 0.024 * span + 0.0032 * fwd
-        hw("Fasteners").bar(rp - 0.002 * fwd, rp + 0.0012 * fwd, 0.0018, 8)
+    for dx in (-.016, .016):
+        for dz in (-.009, .009):
+            q = wing.point((z + dz, x + dx), 1)
+            hw("Fasteners").bar(q - .001 * fwd, q + .0005 * fwd, .0018, 8)
 
 
 def pitot_probe(assembly, base):
@@ -455,7 +453,7 @@ def pitot_probe(assembly, base):
         stud(hw("Fasteners", "PitotBolts"), foot + recess * Z, unit(np.cross(slope, X)), 0.0055)
     # Clock the drives on the elliptical sleeve. The aft drive sits higher in
     # 0434. Only the outboard pair is resolved. Mirror it across the mast.
-    for angle, drop in ((2.33, 0.0181), (3.69, 0.0145), (-0.5484, 0.0145), (0.8116, 0.0181)):
+    for angle, drop in ((2.50, 0.0171), (3.92, 0.0135), (-.7784, .0135), (.6416, .0171)):
         n = unit(np.cos(angle) * X + 0.57 * np.sin(angle) * Y)
         rim_point = 0.0151 * np.cos(angle) * X + 0.0265 * np.sin(angle) * Y
         p = root + rim_point + 0.0009 * Y - drop * Z
@@ -464,9 +462,9 @@ def pitot_probe(assembly, base):
     # Sweep an ellipse normal to an analytic quarter circle. The inner
     # radius stays positive even at the widest section of the mast.
     tube = hw("ProbeSteel", "PitotTube")
-    forward = unit(Y - .034 * X)
+    forward = unit(Y - .046 * X)
     across = unit(np.cross(forward, Z))
-    bend = root + .0009 * Y - .0905 * Z
+    bend = root + .0009 * Y - .089 * Z
     radius = .033
     path = [(bend + dz * Z, 0.) for dz in (.066, .052, .041)]
     path.extend((bend + radius * ((1 - np.cos(t)) * forward + (1 - np.sin(t)) * Z), t)
@@ -479,8 +477,9 @@ def pitot_probe(assembly, base):
         taper = np.cos(angle)**2
         rx, ry = .0118 + .0033 * taper, .0118 + .0147 * taper
         rings.append(center + rx * np.outer(a, across) + ry * np.outer(b, along))
-    tube.loft(rings)
+    tube.loft(rings[:-3])
     tip = hw("Brushed", "PitotNose")
+    tip.loft(rings[-4:])
     tip.revolve(bend, forward, [
         (0.126, 0.0121), (0.129, 0.0121), (0.130, 0.0118), (0.132, 0.0121),
         (0.139, 0.0115), (0.146, 0.0100), (0.153, 0.0074), (0.159, 0.0033),
@@ -493,9 +492,8 @@ def fuel_vent_tube(assembly, base):
     """Curved left-wing ram-air fuel tank vent tube tucked cleanly behind left strut upper cuff."""
     wing_z = Skin(base, ["HighWingTrim"], 2)
     hw = assembly.group("Airframe/WingHardware", "cabin_exterior")
-    # Left strut upper cuff aft edge is y = +0.048 at x = -2.394.
-    # Tuck the vent grommet cleanly aft in its wake at (-2.36, -0.025) with zero cuff collision.
-    vx, vy = -2.36, -0.025
+    from stations import STRUT_X, STRUT_Y
+    vx, vy = -STRUT_X + .023, STRUT_Y - .175
     root = wing_z.point((vx, vy), -1)
     hw("DoorSeal").bar(root + 0.004 * Z, root - 0.004 * Z, 0.011, 16)
     hw("Brushed").bar(root + 0.002 * Z, root - 0.006 * Z, 0.0075, 14)
@@ -754,6 +752,22 @@ def rudder_tail_light(assembly, base):
 def static_wick(group, base_pt, prefix, length=0.105):
     """Molded conductive mounting shoe + 2 rivets + tapered fiberglass rod + discharge tip."""
     p = np.asarray(base_pt, dtype=float)
+    if length > .15:
+        # A thin folded mounting tag follows the falling upper skin.
+        forward = unit(Y + .033 * Z)
+        normal = np.cross(X, forward)
+        pad = p + .0017 * Z
+        group("Brushed", prefix + "Base").box(
+            pad + .023 * forward, (.010, .0017, .053), .004, 3, (X, normal, -forward))
+        for dy in (.010, .039):
+            a = pad + dy * forward
+            group("Fasteners", prefix + "Rivets").bar(a - .002*Z, a + .0017*Z, .0019, 8)
+        bend = pad - .043*Y + .004*Z
+        end = pad - length*Y - .012*Z - np.sign(p[0])*.009*X
+        group("Brushed", prefix).sweep([pad, bend, (bend + end)*.5, end],
+                                       [.002, .0015, .0011, .0009], X, 8)
+        group("Chrome", prefix + "Tip").bar(end, end - .013 * Y, .001, 8, tip=.0007)
+        return
     # Tapered black conductive base mounted flush onto trailing edge.
     group("HardRubber", prefix + "Base").box(p + 0.008 * Y, (0.009, 0.028, 0.0065), 0.0024, 2)
     for dy in (0.004, 0.015):

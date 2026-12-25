@@ -52,6 +52,7 @@ FINE = ("Fasteners", "Pressings", "Bushing", "FixedKnuckles", "Hinge", "OilRings
         "QuarterLap", "BoardingTread", "RootSleeve", "RootBead", "InboardSeam",
         "SaddleScrews", "CuffRivetsLeft", "CuffRivetsRight", "SaddleScrewsDark",
         "GroundTrimRivets", "HingeWeb", "HingeHem", "RootRing", "RootCollar",
+        "HarnessWrap", "CapSeam", "CuffScrews", "StabilizerLap", "BalanceBolts",
         "RootPivot", "RootBush", "StabilizerLip", "FlapLip", "PitotCollar")
 
 

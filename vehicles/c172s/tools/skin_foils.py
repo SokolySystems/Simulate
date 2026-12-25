@@ -3,7 +3,7 @@
 import numpy as np
 from surfaces import X, Y, Z, unit, triangles
 from stations import WING_Y, INCH
-from skin_mesh import grid, stud
+from skin_mesh import grid, stud, Cast
 from airframe_hardware import static_wick, elev_z_bounds
 
 SPAN = 433 * INCH
@@ -19,14 +19,33 @@ RUDDER = np.array([0, -4.86, -0.447])
 ELEV = np.array([0, -4.85, -0.22])
 
 
-def foil(mesh, rows, reverse=False, breaks=()):
+def tip_return(mesh, rows, reverse):
+    """Fold the fixed end around the open horn recess seen from aft."""
+    # The first and last bays close the two jambs. Turn the remaining
+    # perimeter forward into the hollow cap, with a narrow rolled edge.
+    grid(mesh, rows[:2, [-1, 0]], reverse)
+    grid(mesh, rows[-2:, [-1, 0]], reverse)
+    ring = np.vstack((rows[1:-1, 0], rows[-2:0:-1, -1]))
+    if reverse:
+        ring = ring[::-1]
+    mid = ring.mean(axis=0)
+    lip = mid + (ring - mid) * [.966, 1., .90] + .0016 * Y
+    back = mid + (lip - mid) * [.978, 1., .88] + .020 * Y
+    grid(mesh, [ring, lip, back], wrap=True)
+    mesh.cap(back)
+
+
+def foil(mesh, rows, reverse=False, breaks=(), open_tip=False):
     """Bridge opposite sides at the ends. Keep the thin trailing face flat shaded."""
     rows = np.asarray(rows)
     start = 0
     for end in (*breaks, len(rows) - 1):
         section = rows[start : end + 1]
         grid(mesh, section, reverse)
-        grid(mesh, section[:, [-1, 0]], reverse)
+        if open_tip and end == len(rows) - 1:
+            tip_return(mesh, section, reverse)
+        else:
+            grid(mesh, section[:, [-1, 0]], reverse)
         start = end
     if reverse:
         rows = rows[::-1]
@@ -350,12 +369,12 @@ TRIM_SLOPE = 0.068
 # both 0451 and 0475, brought back to the neutral elevator. The stamp
 # continues onto the tab. A pocket interrupts only the leading land.
 ELEV_BEADS = (0.211, 0.295, 0.381, 0.471, 0.550, 0.632, 0.714, 0.795, 0.880,
-              0.958, 1.036, 1.113, 1.191, 1.268, 1.345, 1.421, 1.471, 1.530)
+              0.958, 1.036, 1.113, 1.191, 1.268, 1.345, 1.422, 1.499)
 
 
 def elev_te_y(x):
     """Aft fold in the local hinge frame, traced in 0449, 0451 and 0475."""
-    return -.545 + .118 * (x - .211)
+    return -.545 + .123 * (x - .211)
 
 
 def trim_line(x):
@@ -380,7 +399,7 @@ def elevator_beads(left, right):
 
 def socket_setback(x):
     """Return depth behind the pivot for inner, middle and outer clevis pockets."""
-    return .0192 if x > 1.4 else .019 if x > .65 else .017
+    return .0206 if x > 1.4 else .020 if x > .65 else .017
 
 
 def elevator_sections(left, right):
@@ -417,6 +436,11 @@ def elevator(assembly, s, hand):
             setback = socket_setback(x) if pocket else 0
             shape = wedge(s * x, -setback, 0, 0.031 if pocket else 0.032,
                           y, 0.009 if trim else 0.0125, h, 0.009 if trim else 0.0015)
+            if h:
+                # The hat ends flatten and flare where the skin meets the nose.
+                center = min(ELEV_BEADS, key=lambda c: abs(c - x))
+                shape[[4, 14], 0] += s * .45 * (x - center)
+                shape[[4, 14], 2] += np.array([1, -1]) * .35 * h
             if x == 0.194:
                 # The inner edge follows the swept rudder envelope. The short
                 # exposed length of torque tube is visible above both roots.
@@ -438,8 +462,8 @@ def elevator(assembly, s, hand):
         tip.append(
             fixed(
                 s * x,
-                0.149 - 0.008 * k**3,
-                elev_te_y(x) + 0.020 * k**3,
+                0.150 - 0.027 * k**3,
+                elev_te_y(x) + 0.022 * k**4,
                 0.022 - 0.009 * k,
                 0.0125,
                 0.027 * (1 - 0.78 * k**2),
@@ -447,12 +471,33 @@ def elevator(assembly, s, hand):
             )
         )
     foil(part("WhitePaint", "BalanceHorn"), tip, s < 0)
-    for x in (1.569, 1.64):
-        stud(part("Fasteners", "BalanceBolts"), np.array([s * x, 0.060, 0.036]), Z, 0.0045)
+    cap_edge(part, s)
     # The inboard starboard wick moves with the trim tab.
     if s < 0:
         static_wick(part, np.array([-1.16, elev_te_y(1.16), 0.0125]), "StaticWickInboard", 0.158)
     static_wick(part, np.array([s * 1.60, elev_te_y(1.60) + 0.004, 0.0125]), "StaticWick" + hand, 0.157)
+
+
+def cap_edge(part, side):
+    """The removable tip crosses the balance behind the outer bearing."""
+    horn = Cast(part("WhitePaint", "BalanceHorn"), 2)
+    edge = part("LapEdge", "CapSeam")
+    # The outboard run turns in toward the bearing, then forward around
+    # the cheek. Keep the jog on the moving metal all the way to the lip.
+    run = [(1.621, y) for y in np.linspace(elev_te_y(1.621) + .004, -.022, 26)]
+    run += [(u, -.022) for u in np.linspace(1.614, 1.551, 10)]
+    run += [(1.551, y) for y in np.linspace(-.016, .134, 21)]
+    run += [(x, .134) for x in np.linspace(1.558, 1.696, 18)]
+    line = [horn.point((side*x, y), 1, .00025) for x, y in run]
+    edge.sweep(line, .00068, Z, 6)
+    for y in (-.014, .034, .082):
+        stud(part("Rivet", "HornButtons"), *horn.seat((side*1.556, y), 1), .0028)
+    for x, y in ((1.566, .123), (1.689, .116), (1.636, -.026), (1.636, .057)):
+        stud(part("Fasteners", "BalanceBolts"), *horn.seat((side*x, y), 1), .0031)
+    # The open channel at the far clevis looks onto the inside of the
+    # balance. This return rolls inboard, leaving the bearing accessible.
+    cheek = part("Oxide", "HornReturn")
+    cheek.box((side*1.547, .026, .005), (.0026, .132, .034), .001, 2)
 
 
 def trim_tab(assembly):
@@ -506,7 +551,12 @@ def stabilizer_section(x):
     """Turn the leading edge aft at the cone while holding the hinge spar."""
     t = np.clip((.62 - x) / .45, 0, 1)
     turn = t*t*(3-2*t)
-    return fixed(x, .818 - .292*x - .064*turn, .035, .0445 - .0215*x + .048*turn,
+    # Follow the extra sweep out of the fillet in 0473. Fade into the
+    # outer panel before the balance cut so the horn clearance stays put.
+    blend = np.clip((x - .175) / 1.28, 0, 1)
+    setback = .043 + .009 * np.clip((x - .404) / .275, 0, 1)
+    nose = .746 - .211*x - setback * 6.75 * blend * (1 - blend)**2
+    return fixed(x, nose, .035, .0445 - .0215*x + .040*turn,
                  0, .059 - .014*x, .034) + ELEV
 
 
@@ -523,16 +573,16 @@ def horizontal_tail(assembly):
             rows.append(
                 fixed(
                     s * x,
-                    0.367 - 0.046 * k - 0.035 * k**2,
-                    0.164 - 0.007 * k**3,
+                    0.411 - 0.047 * k - 0.066 * k**2,
+                    0.162 - 0.005 * k**3,
                     0.011,
                     0.008,
                     0.038 * (1 - 0.86 * k),
-                    0.026 * (1 - 0.86 * k),
+                    0.021 * (1 - 0.80 * k),
                 )
                 + ELEV
             )
-        foil(stab, rows, s < 0, (18, 19))
+        foil(stab, rows, s < 0, (18, 19), open_tip=True)
         stabilizer_lip(assembly, s)
         elevator(assembly, s, hand)
     trim_tab(assembly)

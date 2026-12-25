@@ -386,13 +386,16 @@ def cabin(assembly, glass):
         sign = np.array([side, 1, 1])
         e = glass["screen"]
         # Ordered cut edges include both shared endpoints of every strip.
-        sill = np.vstack((e[:1], e[:87:-1]))[32::side]
-        post = e[:13] if side < 0 else e[88:75:-1]
+        from skin_sections import front_edges
+
+        boundary = front_edges(e)
+        sill = boundary["sill"][32::side]
+        post = boundary["postLeft" if side < 0 else "postRight"]
         # Terminate the metal inside the gasket. The apron ends at the firewall cheek.
         rows = np.linspace(sill, crown() * sign, 8)
         grid(apron, rows, side < 0)
         floor = np.array([bottom(y)[-1] for y in FLOOR_Y]) * sign
-        rail = np.vstack((RAIL, REAR[1:]))[:, [2, 0, 1]] * sign
+        rail = np.vstack((RAIL[2:], REAR[1:]))[:, [2, 0, 1]] * sign
         rim = np.vstack(
             (
                 floor,
@@ -405,7 +408,7 @@ def cabin(assembly, glass):
         )
         holes = doors(assembly, side, glass, panels, seals)
         # A narrow formed shoulder behind the screen covers the inside post trim.
-        shoulder = [(side * 0.540, y - 0.014, z) for _, y, z in post[:-1]]
+        shoulder = [(side * 0.540, y - 0.014, z) for _, y, z in post if z < .60]
         patch(
             wall, rim, holes, (1, 2), side < 0, lambda y, z: (side * width(y, z), y, z), 0.054, shoulder
         )
@@ -413,27 +416,27 @@ def cabin(assembly, glass):
         aft_roof(roof, side, glass, e, sign)
 
 
+def roof_section(x, y, z, w):
+    """Roll the crown onto the wing root at a shared metal or glass station."""
+    peak = np.interp(
+        y,
+        [-1.32, -1.12, -.92, -.7, -.4, -.22, -.12, -.02, .08, .18, .26, .294],
+        [.505, .610, .675, .724, .769, .784, .782, .771, .748, .717, .684, .670],
+    )
+    roll = np.clip((y + 0.04) / 0.24, 0, 1)
+    shoulder = np.interp(y, [-1.32, -1.12, -1.02, -.82], [0, 4, 4, 0])
+    arc = 0.35 * x**2 + 0.65 * np.abs(x)**(10 + shoulder)
+    h = peak - (peak - z) * ((1 - roll) * arc + roll * (0.28 * x**2 + 0.72 * x**8))
+    return np.stack((x * w, x * 0 + y, h), 1)
+
+
 def aft_roof(mesh, side, glass, screen, sign):
-    # The header and both posts share corner vertices. Walk the rim
-    # directly so no lower-post point gets picked up at the rolled end.
-    head = screen[44:77] if side > 0 else screen[44:11:-1]
+    from skin_sections import front_edges
+
+    head = front_edges(screen)["header"][32::side]
     edge = REAR[:, [2, 0, 1]] * sign
-    rows = []
-    for i, (y, z, w) in enumerate(RAIL):
-        peak = np.interp(
-            y,
-            [-1.32, -1.12, -.92, -.7, -.4, -.22, -.12, -.02, .08, .18, .26, .294],
-            [.505, .610, .675, .724, .769, .784, .782, .771, .748, .717, .684, .670],
-        )
-        x = np.abs(head[:, 0] / head[-1, 0])
-        # Roll the crown onto the shoulder of the wing root.
-        roll = np.clip((y + 0.04) / 0.24, 0, 1)
-        # The quarter rail meets the turned-down end of the root cover.
-        # Keep the crown full across this frame without lifting the glazing edge.
-        shoulder = np.interp(y, [-1.32, -1.12, -1.02, -.82], [0, 4, 4, 0])
-        arc = 0.35 * x**2 + 0.65 * x**(10 + shoulder)
-        h = peak - (peak - z) * ((1 - roll) * arc + roll * (0.28 * x**2 + 0.72 * x**8))
-        rows.append(np.stack((side * x * w, x * 0 + y, h), 1))
+    x = head[:, 0] / abs(head[-1, 0])
+    rows = [roof_section(x, *station) for station in RAIL[2:]]
     # Carry the header section aft to the first rail. Use matching
     # stations through the turn so the glass never meets a flat end cap.
     grid(mesh, [head, *rows], side > 0)

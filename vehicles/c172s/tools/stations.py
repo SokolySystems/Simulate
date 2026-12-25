@@ -14,6 +14,9 @@ THRUST_Z = 0.055
 
 # S-model FDM BOGEY contacts and the nominal radii used on the bare-wheel mesh.
 GROUND_Z = THRUST_Z - 51.1811 * INCH
+# Lift strut centre on the lower skin and the adjacent tie-down, per half-wing.
+STRUT_X, STRUT_Y = 2.634, .050
+TIE_X, TIE_Y = STRUT_X + .148, STRUT_Y - .137
 TRACK_HALF = 50.25 * INCH
 NOSE_RADIUS = 0.1803
 MAIN_RADIUS = 0.2223

@@ -872,7 +872,7 @@ The end residuals along the elevator hinge in 0451 and 0475 have
 opposite signs. Keep the mechanical axis straight. Review the complete
 per-photo ledger before accepting the fit.
 
-### Windscreen and sixth exterior survey
+### Windscreen and exterior alignment
 
 The port entry door in 0435 and the baggage door in 0467 stood ajar
 by 0.949° and 3.639° respectively. Rotate the leaves about their pins
@@ -881,9 +881,25 @@ the fit on windows left out of the solve, then compare fresh renders
 per photograph, including the number of clear matches.
 
 The single windscreen runs from the measured deck arc to a centre
-header at Y 336, Z 651 mm. Side profiles constrain its depth between
+header at Y 236, Z 693.9 mm. Side profiles constrain its depth between
 the posts. Inspect the wing returns from above and below, then check
-the same corners again with the interior fitted.
+the same corners again with the interior fitted. On the 16 × 65 sheet
+the last three rows follow the original crown. The seal and outer strip
+share the new rim. See the [roof junction](canopy.md#windscreen-and-wing-junction).
+
+Use both long edges of the lift strut to constrain the axis. The aft
+view in 0445 and the near cuts in 0432 and 0433 give the strongest
+port constraints. The starboard views disagree on the outer station.
+Use a symmetric installation and keep the feet fixed. The port stall
+warning slot at |X| 2.40 m is inferred from N112PZ and VH-VTD. The bare
+stretch in 0433 rules out the earlier 1.90 m placement. Recompute both
+light tables after moving the cuff, strut and wing fittings.
+
+Use the measured tip overlap to separate the elevator balance from
+the last pressing. Compare the hinge pockets in 0474, 0476 and 0477
+as well as the trailing edge in 0449, 0451 and 0475 before changing the
+parked command. Keep the nose-bowl joint on the lip and the blade heel,
+spinner tongue and bulkhead together in the propeller frame.
 
 ### Fifth exterior survey
 

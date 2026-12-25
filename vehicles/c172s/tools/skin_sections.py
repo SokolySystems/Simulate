@@ -69,16 +69,21 @@ def sample_widths(meshes):
     }
 
 
+def front_edges(screen):
+    """Split the ordered rim at the ends of the two 65-point transverse arcs."""
+    m = (len(screen) - 128) // 2
+    return {
+        "screen": screen,
+        "sill": np.vstack((screen[:1], screen[:-65:-1])),
+        "header": screen[m:m + 65],
+        "postLeft": screen[:m + 1],
+        "postRight": screen[m + 64:-63][::-1],
+    }
+
+
 def apertures(meshes, glass):
     """Ordered loops, in metres. Omit repeated closing points on closed edges."""
-    screen = glass["screen"]
-    loops = {
-        "screen": screen,
-        "sill": np.vstack((screen[:1], screen[:87:-1])),
-        "header": screen[12:77],
-        "postLeft": screen[:13],
-        "postRight": screen[88:75:-1],
-    }
+    loops = front_edges(glass["screen"])
     for hand, side in (("Left", -1), ("Right", 1)):
         for part in ("door", "rear", "back"):
             loops[part + hand] = glass[side, part]

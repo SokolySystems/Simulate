@@ -12,7 +12,7 @@ from skin_mesh import Cast, Fasteners, grid, joint, patch, pierce, stud
 from skin_foils import aileron_pin, wing_control
 
 from skin_receiver import dorsal_receiver
-from stations import GROUND_Z, INCH, main_axle
+from stations import GROUND_Z, INCH, main_axle, STRUT_X, STRUT_Y, TIE_X, TIE_Y
 
 
 def aerials(assembly):
@@ -53,17 +53,14 @@ def aerials(assembly):
 def supports(assembly, side, hand, wing):
     """Teardrop strut, flared cuffs and a stepped spring cover in the axle frame."""
     root = np.array([0.522 * side, 0.509, -0.500])
-    tip = wing.point((2.308 * side, 0.255), -1)
+    tip = wing.point((STRUT_X * side, STRUT_Y), -1)
     direction = unit(tip - root)
     strut = assembly.group("Airframe", "wing_strut")("WhitePaint", "LiftStrut" + hand)
     c, s = circle(20)
-    section = np.stack((0.0667 * c, 0.0223 * s * (1 + 0.34 * c)), 1)
+    section = np.stack((0.065 * c, 0.0217 * s * (1 + 0.34 * c)), 1)
     t = np.linspace(-.020, 1, 17)
     strut.sweep(root + np.outer(t, tip - root), 0.98 + 0.04 * t, Y, section=section)
-    strut.sweep(
-        tip - np.outer([-.087, -.045, .003, .025, .055, .082], direction),
-        [1.78, 1.77, 1.63, 1.38, 1.14, 1.055], Y, section=section,
-    )
+    upper_cuff(assembly, wing, tip, direction, section)
     strut_shoe(strut, side, root, direction, section)
     fuel_step(assembly, side, direction, root, section)
     end = np.array(main_axle(side)) - side * 0.132 * X
@@ -127,6 +124,28 @@ def supports(assembly, side, hand, wing):
         for x in (-.016, 0, .016):
             for y in np.linspace(-.029, .029, 5):
                 stud(tread, pad + x * X + y * Y + .005 * Z, Z, .003)
+
+
+def upper_cuff(assembly, wing, tip, direction, section):
+    """Blend the strut into a broad flanged boot following the lower wing skin."""
+    part = assembly.group("Airframe/WingServices", "wing_hardware")
+    along = unit(Y - direction * direction[1])
+    across = unit(np.cross(direction, along))
+    rim = np.outer(section[:, 0], along) + np.outer(section[:, 1], across)
+    # Orient the flange with the same winding on both halves of the wing.
+    c, s = circle(len(rim))
+    uv = tip[:2] + np.column_stack((-.076 * s, .126 * c))
+    edge = np.array([wing.point(q, -1) for q in uv])
+    rings = [tip - d * direction + k * rim for d, k in
+             ((.151, 1.005), (.146, 1.091), (.099, 1.123), (.069, 1.176))]
+    neck = tip - .038 * direction + rim * 1.19
+    for u in (.26, .52, .77, .94):
+        rings.append((1-u)**2 * rings[3] + 2*u*(1-u)*neck + u*u*(edge - .003*Z))
+    rings.extend([edge - .0025 * Z, edge + .002 * Z])
+    part("Enamel", "StrutFairing").loft(rings)
+    for q in uv[[1, 4, 7, 9, 11, 14, 17, 19]]:
+        p, n = wing.seat(.07 * tip[:2] + .93 * q, -1)
+        stud(part("Fasteners", "CuffScrews"), p + .003 * n, n, .0034)
 
 
 def strut_shoe(strut, side, root, direction, section):
@@ -378,12 +397,13 @@ def boarding(assembly):
         axes = s * across, Z, -fore
         mid = p + .031 * n
         hw("WhitePaint").box(mid, (.081, .005, .129), .005, 3, axes)
-        hw("Brushed").box(mid + .0025 * Z, (.079, .001, .127), .005, 3, axes)
-        hw("DryRubber").box(mid + .003 * n + .0028 * Z,
-                            (.068, .0018, .115), .004, 3, axes)
-        for x, y, w in ((.024, .050, .019), (-.021, .054, .013), (.030, -.044, .010)):
-            wear = mid + x * across + y * fore + .0038 * Z
-            hw("Brushed").box(wear, (w, .0004, .005), .001, 2, axes)
+        hw("Enamel").box(mid + .0025 * Z, (.080, .0014, .128), .005, 3, axes)
+        hw("RunwayDust").box(mid + .003 * n + .0032 * Z,
+                            (.053, .0018, .105), .004, 3, axes)
+        for x, y, w in ((.018, .047, .016), (-.016, .052, .014), (.026, -.044, .010),
+                        (-.018, -.033, .020), (-.013, -.028, .015), (.023, .021, .011)):
+            wear = mid + x * across + y * fore + .0042 * Z
+            hw("Enamel").box(wear, (w, .0004, .008), .001, 2, axes)
         hw("Brushed").box(p - .019 * Z, (.012, .128, .041), .003, 3)
         for along in (-.049, .049):
             foot = p + along * fore
@@ -493,8 +513,8 @@ def ports(assembly, wing):
         heads = Fasteners(assembly.group("Airframe/Rivets", "wing_hardware")("Rivet", "Spar" + hand))
         sump(hw, wing, heads, s)
         wings.fresh_air_scoop(assembly.stage, hw, s)
-        tie(hw, wing.point((s * 2.473, 0.065), -1), Y)
-        for x, y in ((0.89, -0.34), (1.91, -0.41), (2.93, -0.32), (3.61, -0.42), (4.55, -0.38)):
+        tie(hw, wing.point((s * TIE_X, TIE_Y), -1), Y)
+        for x, y in ((0.89, -0.34), (1.91, -0.41), (STRUT_X + .322, -.32), (3.61, -0.42), (4.55, -0.38)):
             uv = [s * x, y]
             rings = [
                 np.array([skin.point(uv + r * q, -1) for q in np.stack((a, b), 1)])
@@ -554,6 +574,15 @@ def clevis_seat(hw, moving, p, q, station):
     edge = moving("Enamel", "SocketHem")
     edge.box(q - (setback + .0018) * Y + .0295 * Z, (span + .002, .006, .002), .0007, 2)
     if station > 1:
+        # Rolled end of the pressed tube and the dark recess behind the
+        # vertical balance gap. Both belong to the rotating side.
+        sign = np.sign(q[0])
+        tube = q - .030 * sign * X
+        moving("Enamel", "TubeEnd").revolve(tube, sign * X, [
+            (-.003, .0317), (.0002, .0317), (.001, .0302), (.001, .027),
+            (-.003, .027)], 24, True)
+        moving("Oxide", "TipWell").box(q + .035 * sign * X - .008 * Z,
+                                        (.006, .045, .022), .002, 3)
         hw("Enamel", "TipReturn").box(p + .016 * Y + .031 * Z, (.061, .004, .005), .001, 3)
     for side in (-1, 1):
         foot = p + 0.012 * side * X + 0.028 * Y + 0.012 * Z

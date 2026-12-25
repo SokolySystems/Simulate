@@ -208,7 +208,7 @@ def fork(assembly):
 
 def damper(fixed, center):
     """Fore-and-aft shimmy damper, piston, rod end and upper drag link in 0442."""
-    base = center + np.array([0.062, -0.186, 0.340])
+    base = center + np.array([0.062, -0.184, 0.3368])
     axis = Y + 0.012 * Z
     fixed("WhitePaint").revolve(base, axis, [
         (-0.002, 0.013), (0.000, 0.018), (0.115, 0.018), (0.116, 0.016),
