@@ -263,6 +263,13 @@ def panel_targets(stage, tail, surfaces):
     dials = {p: c for p, c in surfaces.items() if "/Instruments/" in p}
     radios = {p for p in surfaces if "/Radios/" in p}
     screens = {p: c for p, c in surfaces.items() if p.startswith(AVIONICS) and p.endswith("/Screen")}
+    # Plain slot of us-ms33558.idtf. One absent glyph drops the entire plate.
+    alphabet = set(" ()+,-./0123456789=ABCDEFGHIJKLMNOPQRSTUVWXYZ°×\n")
+    for path in surfaces:
+        label = stage.GetPrimAtPath(path).GetAttribute("sim:placard").Get()
+        if label:
+            missing = sorted(set(label) - alphabet)
+            check(not missing, f"unsupported placard characters {missing} at {path}")
     if tail == "n172sp":
         check(len(dials) == 15 and not stage.GetPrimAtPath(AVIONICS[:-1]), "analog panel")
         receivers = set()
@@ -301,11 +308,11 @@ def verify_cabin(stage, triangles, labels):
     """Check the exported upholstery, moving groups and exposed selector from the pilot seat."""
     cabin = "/C172/Cabin/"
     for path, finish in (
-        ("FrontSeats/Sheepskin", "fleece"), ("RearBench/Leather", "leather"),
+        ("FrontSeats/Sheepskin", "shearling"), ("RearBench/Leather", "leather"),
         ("RearBench/Headrests", "leather"), ("FrontSeats/Strap", "webbing"),
         ("RearBench/Webbing", "webbing"), ("Lining/QuarterInsert", "tweed"),
         ("Lining/Firewall", "wrinkled"), ("Lining/HeelMats", "handled"),
-        ("InstrumentPanel/Surround/Crackle", "wrinkled"),
+        ("InstrumentPanel/Surround/Crackle", "crackle"),
     ):
         prim = stage.GetPrimAtPath(cabin + path)
         check(prim and prim.GetAttribute("sim:relief").Get() == finish, f"{path} missing {finish}")
@@ -327,12 +334,12 @@ def verify_cabin(stage, triangles, labels):
     # Both ends must be visible. A plate extruded along Z can hide the
     # pointer while leaving its tip, or even its boss, in the clear.
     surround = PANEL + "Surround/"
-    for point in ((.020, .460, -.420), (.020, .380, -.431)):
+    for point in ((-.002, .536, -.441), (-.002, .489, -.447)):
         hit = first_hit(triangles, labels, point - EYE)
         check(hit == surround + "FuelPointer", f"{hit} masks the fuel pointer at {point}")
     plate = UsdGeom.Mesh(stage.GetPrimAtPath(surround + "SelectorPlate"))
     span = np.ptp(np.asarray(plate.GetPointsAttr().Get()), axis=0)
-    check(span[1] > .16 and span[2] < .05, f"selector plate dimensions {span}")
+    check(abs(span[1] - .105) < .002 and span[2] < .025, f"selector plate dimensions {span}")
 
 
 def verify_stage(path):
@@ -342,11 +349,19 @@ def verify_stage(path):
     check(registration.GetAttribute("sim:placard").Get() == path.stem.upper(), "wrong registration")
     triangles, labels, dial_triangles, dial_labels, panels, tires, wing = [], [], [], [], {}, {}, []
     disc = None
+    receivers = 0
     for prim in stage.Traverse():
         if not prim.IsA(UsdGeom.Mesh):
             continue
         points, faces = verify_mesh(prim)
         name = str(prim.GetPath())
+        omitted = prim.GetAttribute("sim:omitCabinLight").Get()
+        if omitted:
+            check(prim.GetName() in ("Fasteners", "Washer", "Knurls"), f"missing light on {name}")
+        role = prim.GetAttribute("sim:partRole").Get()
+        if role in ("cabin_interior", "cockpit_control", "display_surface"):
+            if not omitted and not name.endswith("/Screen"):
+                receivers += len(points)
         tri = points[faces]
         triangles.append(tri)
         labels.extend([name] * len(faces))
@@ -367,10 +382,13 @@ def verify_stage(path):
         if prim.GetName() == "PropellerDisc":
             disc = points
     check(disc is not None, "missing propeller disc")
+    check(receivers <= 250_000, f"{path.name} {receivers:,} light receivers")
+    print(f"{path.name} {receivers:,} authored light receivers")
     verify_stations(path.parents[1], tires, np.vstack(wing), disc)
     targets, description = panel_targets(stage, path.stem, panels)
     triangles = np.vstack(triangles)
     dial_triangles = np.vstack(dial_triangles)
+    check(len(triangles) <= 1_500_000, f"{path.name} triangle budget")
     check(
         first_hit(triangles, labels, np.array([0, 1, 0])) == "/C172/Airframe/CabinGlass",
         "pilot horizon obstructed",

@@ -25,28 +25,29 @@ RELIEF = {
     "Leather": ("leather", 0.024),
     "Webbing": ("webbing", 0.0020),
     "Strap": ("webbing", 0.0020),
+    "StrapWarp": ("webbing", 0.0020),
     "Textile": ("tweed", 0.0026),
-    "Carpet": ("fleece", 0.0048),
+    "Carpet": ("fleece", 0.00072),
     "Vinyl": ("leather", 0.013),
-    "HubLeather": ("leather", 0.016),
-    "Crackle": ("wrinkled", 0.0026),
+    "HubLeather": ("leather", 0.004),
+    "Crackle": ("crackle", 0.0018),
     "Scuffed": ("handled", 0.030),
     "Quilt": ("wrinkled", 0.017),
     "Pocket": ("leather", 0.015),
-    "Sheepskin": ("fleece", 0.008),
+    "Sheepskin": ("shearling", 0.0085),
     "Speaker": ("tweed", 0.0018),
 }
 
 FINISHES = {
     "Leather": ((0.352, 0.302, 0.258), 0.0, 0.42),
     "Piping": ((0.24, 0.224, 0.205), 0.0, 0.72),
-    "DoorTrim": ((0.485, 0.446, 0.387), 0.0, 0.62),
+    "DoorTrim": ((0.477, 0.458, 0.427), 0.0, 0.62),
     "Textile": ((0.237, 0.195, 0.185), 0.0, 0.93),
     "Carpet": ((0.111, 0.104, 0.087), 0.0, 0.98),
-    "Sheepskin": ((0.395, 0.383, 0.379), 0.0, 0.93),
-    "Liner": ((0.265, 0.245, 0.264), 0.0, 0.63),
+    "Sheepskin": ((0.460, 0.446, 0.442), 0.0, 0.93),
+    "Liner": ((0.261, 0.253, 0.260), 0.0, 0.63),
     "WindowTaupe": ((0.264, 0.229, 0.215), 0.0, 0.52),
-    "Pocket": ((0.070, 0.096, 0.133), 0.0, 0.48),
+    "Pocket": ((0.053, 0.066, 0.081), 0.0, 0.48),
     "Quilt": ((0.014, 0.015, 0.019), 0.0, 0.45),
     "Speaker": ((0.038, 0.034, 0.033), 0.32, 0.62),
     "Scuffed": ((0.042, 0.041, 0.043), 0.28, 0.46),
@@ -54,6 +55,7 @@ FINISHES = {
     "Alloy": ((0.272, 0.275, 0.282), 0.74, 0.34),
     "Washer": ((0.201, 0.212, 0.228), 0.0, 0.43, 0.82),
     "Webbing": ((0.016, 0.015, 0.017), 0.0, 0.87),
+    "StrapWarp": ((0.34, 0.30, 0.275), 0.0, 0.80),
     "Strap": ((0.225, 0.194, 0.172), 0.0, 0.80),
     "Radio": ((0.125, 0.131, 0.139), 0.06, 0.45),
     "Panel": ((0.134, 0.144, 0.159), 0.03, 0.50),
@@ -74,7 +76,7 @@ FINISHES = {
     "DarkLCD": ((0.002, 0.0025, 0.0035), 0.0, 0.115),
     "BlackGlass": ((0.022, 0.026, 0.032), 0.0, 0.045, 0.09),
     "Crackle": ((0.016, 0.017, 0.021), 0.04, 0.41),
-    "Vinyl": ((0.015, 0.016, 0.020), 0.0, 0.42),
+    "Vinyl": ((0.015, 0.016, 0.020), 0.0, 0.55),
     "HubLeather": ((0.024, 0.025, 0.030), 0.0, 0.48),
     "BlackGloss": ((0.009, 0.010, 0.013), 0.0, 0.21),
     "Carrier": ((0.38, 0.435, 0.52), 0.18, 0.40),
@@ -101,7 +103,7 @@ FINISHES = {
     "WhiteJewel": ((0.55, 0.54, 0.50), 0.08, 0.14),
     # Translucent finishes: (diffuse_rgb, metallic, roughness, opacity).
     "CoverGlass": ((0.86, 0.90, 0.92), 0.0, 0.04, 0.085),
-    "VisorTint": ((0.009, 0.018, 0.016), 0.0, 0.10, 0.68),
+    "VisorTint": ((0.009, 0.018, 0.016), 0.0, 0.10, 0.91),
 }
 
 
@@ -196,6 +198,17 @@ def retaining_screw(part, p, normal=-Y, radius=0.0032):
     slot = radius * 0.62
     for axis in (np.cos(angle) * right + np.sin(angle) * up, np.cos(angle) * up - np.sin(angle) * right):
         part("HardRubber").bar(end - slot * axis, end + slot * axis, radius * 0.145, 5)
+
+
+def fluted_grip(mesh, center, axis, radius, length, teeth):
+    """Straight cut grip with a rounded shoulder and a flat cap (0412)."""
+    u, v, w = frame(axis)
+    c, s = circle(3 * teeth)
+    radial = np.outer(c, u) + np.outer(s, v)
+    inset = np.tile([.00035, 0., 0.], teeth)[:, None]
+    mesh.loft([center + d * w + radial * (r - scale * inset)
+               for d, r, scale in [(0., radius - .00045, 0.), (.00045, radius, 1.),
+                                   (length - .00065, radius, 1.), (length, radius - .00055, 0.)]])
 
 
 def knurl_grip(mesh, center, axis, radius, length, teeth=22, rows=4, depth=0.00042):
@@ -577,6 +590,10 @@ class Assembly:
             UsdShade.MaterialBindingAPI.Apply(prim)
             prim.CreateRelationship("material:binding").SetTargets([finish(self.stage, material)])
             prim.CreateAttribute("sim:partRole", Sdf.ValueTypeNames.Token).Set(role)
+            # Keep sub-millimetre detail in the shadow geometry, without
+            # tracing a separate irradiance sample for each facet.
+            if name.startswith("Cabin/") and name.endswith(("/Knurls", "/Fasteners", "/Washer")):
+                prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
             if material in GRAIN_PITCH_M:
                 prim.CreateAttribute("sim:grainPitchM", Sdf.ValueTypeNames.Float).Set(
                     GRAIN_PITCH_M[material]

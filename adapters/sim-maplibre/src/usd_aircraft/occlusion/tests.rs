@@ -249,3 +249,16 @@ fn the_screen_is_absent_from_both_bakes_but_ink_and_placards_remain() {
         );
     }
 }
+
+#[test]
+fn fine_hardware_still_casts_a_shadow_without_a_light_sample() {
+    use crate::usd_aircraft::cabin_light;
+
+    let mut screw = part_from(&[[Vec3::ZERO, Vec3::X, Vec3::Y]], Vec3::Z);
+    screw.role = PartRole::CabinInterior;
+    screw.material.opacity = 1.;
+    assert!(cabin_light::receives(&screw));
+    screw.detail.omit_cabin_light = true;
+    assert!(!cabin_light::receives(&screw));
+    assert!(super::occludes(&screw));
+}

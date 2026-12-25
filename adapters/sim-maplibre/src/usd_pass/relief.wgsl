@@ -12,6 +12,8 @@ const RELIEF_WRINKLED: i32 = 7;
 const RELIEF_CELLULAR: i32 = 8;
 const RELIEF_LEATHER: i32 = 9;
 const RELIEF_TWEED: i32 = 10;
+const RELIEF_SHEARLING: i32 = 11;
+const RELIEF_CRACKLE: i32 = 12;
 // Pitch of leather's pores as a share of that of its dimples (assumed).
 const PORE_SHARE: f32 = 0.045;
 
@@ -43,6 +45,33 @@ fn tweed_fleck(uv: vec2<f32>, pixel: f32) -> f32 {
     return strand * (1.0 - smoothstep(0.3, 1.0, pixel)) + 0.8 * slub * (1.0 - smoothstep(1.0, 3.0, pixel));
 }
 
+// Overlapping locks of wool. Bending each curl around its own centre breaks
+// up long streaks. Fade the short fibres before the bulk of the pile.
+fn wool_locks(location: vec2<f32>, pixel: f32) -> f32 {
+    let fibres = 1.0 - smoothstep(0.05, 0.23, pixel);
+    let wind = vec2<f32>(value_noise(vec3<f32>(location * 1.83, 17.0)),
+                         value_noise(vec3<f32>(location * 2.35, 23.0)));
+    let uv = location + (wind - vec2<f32>(0.5)) * 0.54 * fibres;
+    let cell = floor(uv);
+    var crown = 0.0;
+    for (var i = -1; i <= 1; i++) {
+        for (var j = -1; j <= 1; j++) {
+            let c = cell + vec2<f32>(f32(i), f32(j));
+            let seed = hash31(vec3<f32>(c, 13.0));
+            let jitter = vec2<f32>(hash31(vec3<f32>(c, 7.0)), hash31(vec3<f32>(c, 5.0)));
+            let d = uv - c - (0.16 + 0.68 * jitter);
+            let r = length(d) / (0.51 + 0.32 * seed);
+            let spiral = dot(d, vec2<f32>(cos(13.0 * r + seed * 6.28), sin(13.0 * r + seed * 6.28)));
+            let height = 1.0 - smoothstep(0.12, 1.14, r + 0.29 * spiral * fibres);
+            crown = max(crown, height * (0.75 + 0.25 * seed));
+        }
+    }
+    let nap = value_noise(vec3<f32>(uv * 5.6, 3.0)) - 0.5;
+    let tips = value_noise(vec3<f32>(location * 11.1, 23.0)) - 0.5;
+    return 0.42 + 0.42 * crown + 0.46 * nap * fibres
+        + 0.21 * tips * (1.0 - smoothstep(0.02, 0.09, pixel));
+}
+
 // Height of the pattern in 0..1 at `p`.
 fn relief_height(kind: i32, p: vec3<f32>, facing: vec3<f32>) -> f32 {
     let uv = relief_plane(p, facing);
@@ -67,6 +96,10 @@ fn relief_height(kind: i32, p: vec3<f32>, facing: vec3<f32>) -> f32 {
         let f = select(fract(q), fract(q).yx, turned);
         let bar = smoothstep(0.18, 0.32, 0.5 - abs(fract(f.x * 3.0) - 0.5));
         return bar * smoothstep(0.03, 0.12, 0.5 - abs(f.y - 0.5));
+    }
+    if (kind == RELIEF_CRACKLE) {
+        let enamel = value_noise(p * 1.45 + 0.35 * value_noise(p * 2.6));
+        return 0.25 + 0.52 * smoothstep(0.29, 0.66, enamel) + 0.23 * value_noise(p * 3.1);
     }
     if (kind == RELIEF_WRINKLED) {
         let ridge = abs(value_noise(p + 1.5 * value_noise(p * 0.6)) - 0.5);
@@ -103,6 +136,8 @@ fn relief_strength(kind: i32) -> vec2<f32> {
         case RELIEF_RIBBED: { return vec2<f32>(0.20, 0.55); }
         case RELIEF_WAFFLE: { return vec2<f32>(0.14, 0.75); }
         case RELIEF_FLEECE: { return vec2<f32>(0.75, 0.70); }
+        case RELIEF_SHEARLING: { return vec2<f32>(0.16, 0.55); }
+        case RELIEF_CRACKLE: { return vec2<f32>(0.12, 0.14); }
         case RELIEF_WEBBING: { return vec2<f32>(0.07, 0.30); }
         case RELIEF_TREAD: { return vec2<f32>(0.10, 0.40); }
         case RELIEF_WRINKLED: { return vec2<f32>(0.10, 0.12); }
@@ -183,12 +218,28 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
     }
     let strength = relief_strength(kind);
     let step = 0.06;
-    let h = relief_height(kind, p, facing);
-    let slope = vec3<f32>(
-        relief_height(kind, p + vec3<f32>(step, 0.0, 0.0), facing) - h,
-        relief_height(kind, p + vec3<f32>(0.0, step, 0.0), facing) - h,
-        relief_height(kind, p + vec3<f32>(0.0, 0.0, step), facing) - h,
-    ) / step;
+    var h: f32;
+    var slope: vec3<f32>;
+    if (kind == RELIEF_SHEARLING) {
+        let plane = relief_plane(p, facing);
+        h = wool_locks(plane, pixel);
+        let dx = (wool_locks(plane + vec2<f32>(step, 0.0), pixel) - h) / step;
+        let dy = (wool_locks(plane + vec2<f32>(0.0, step), pixel) - h) / step;
+        let du = vec2<f32>(dx, dy);
+        slope = vec3<f32>(dot(du, relief_plane(vec3<f32>(1, 0, 0), facing)),
+                          dot(du, relief_plane(vec3<f32>(0, 1, 0), facing)),
+                          dot(du, relief_plane(vec3<f32>(0, 0, 1), facing)));
+    } else {
+        h = relief_height(kind, p, facing);
+        slope = vec3<f32>(
+            relief_height(kind, p + vec3<f32>(step, 0.0, 0.0), facing) - h,
+            relief_height(kind, p + vec3<f32>(0.0, step, 0.0), facing) - h,
+            relief_height(kind, p + vec3<f32>(0.0, 0.0, step), facing) - h,
+        ) / step;
+        if (kind == RELIEF_CRACKLE) {
+            out.roughness = clamp(out.roughness - 0.27 * (h - 0.6) * near, 0.12, 1.0);
+        }
+    }
     let bend = (draw.enu_from_part * vec4<f32>(slope, 0.0)).xyz * strength.x * near;
     out.normal = normalize(out.normal - (bend - out.normal * dot(out.normal, bend)));
     let shade = 1.0 + strength.y * (h - 0.6) * near;

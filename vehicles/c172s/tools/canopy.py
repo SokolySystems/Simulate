@@ -3,7 +3,7 @@
 import numpy as np
 from cowling import apron
 from panel import GLARE_STATIONS, glare_height
-from surfaces import X, Y, Z, catmull_rom, retaining_screw, triangles, unit
+from surfaces import X, Y, Z, catmull_rom, retaining_screw, rounded, triangles, unit
 
 # Measured anchors on c172.usdc with a fair curve through the wraparound
 # corners. Each half runs from the centre plane to the A-pillar. Adjacent
@@ -352,9 +352,10 @@ def outlet(part, center, facing):
                                              (.004, .011), (.003, .005)], 36)
         part("Retainer").bar(center + .003 * axis, center + .009 * axis, .0045, 16)
     else:
-        part("Yoke").revolve(center, axis, [(0, .021), (.013, .021), (.015, .019),
-                                           (.015, .015), (.011, .013), (0, .013)], 32, True)
-        part("Retainer").bar(center, center + .005 * axis, .011, 24)
+        part("Yoke").revolve(center, axis, [(0, .021), (.011, .021), (.014, .023),
+            (.020, .023), (.023, .020), (.024, .015), (.033, .014), (.033, .011),
+            (.031, .010), (0, .010)], 28, True)
+        part("Retainer").bar(center, center + .027 * axis, .011, 24)
 
 
 def post(inside, outer, edge, normal, up, side, aperture):
@@ -403,7 +404,23 @@ def post(inside, outer, edge, normal, up, side, aperture):
     loops = [p + np.outer(profile[:, 0], toward) + np.outer(profile[:, 1], Y) for p in path]
     section(inside("DoorTrim"), loops)
     outlet(inside, np.array([side * .458, .535, .106]), -side * X - .42 * Y + .06 * Z)
-    outlet(inside, np.array([side * 0.431, 0.266, 0.643]), -0.27 * side * X - Y - 0.22 * Z)
+    # 0399 and 0403–0404. The upper outlet projects below the upholstered
+    # return, inboard of the door post. Leave the window flange undisturbed.
+    inside("DoorTrim").box((side * .439, .303, .608), (.111, .027, .129),
+                           .036, 4, bevel=.009)
+    # Roll the inboard edge of the cover back from the mounting screw.
+    # The sleeve remains visible under the return when seen across the cabin.
+    loops = []
+    for z, x, y, width, depth in (
+        (.533, .481, .294, .027, .036), (.555, .473, .272, .042, .066),
+        (.595, .468, .246, .042, .084), (.625, .451, .217, .070, .076),
+        (.654, .439, .219, .089, .070), (.669, .445, .235, .071, .052)
+    ):
+        u, v = rounded(width, depth, .012, 3).T
+        loops.append(np.column_stack([side * x + u, y + v, np.full_like(u, z)]))
+    inside("DoorTrim").loft(loops)
+    retaining_screw(inside, [side * .4325, .193, .661], -Y, .0028)
+    outlet(inside, np.array([side * .426, .282, .586]), -.44 * side * X - Y - .57 * Z)
     for z in [0.353, 0.518]:
         p = np.array([side * 0.478, np.interp(z, edge[:, 2], edge[:, 1]) - 0.033, z])
         retaining_screw(inside, p, toward)

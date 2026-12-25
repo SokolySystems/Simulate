@@ -208,6 +208,12 @@ fn surface_detail(prim: &Prim) -> Result<SurfaceDetail, MapAdapterError> {
     Ok(SurfaceDetail {
         relief,
         grain_pitch_m,
+        omit_cabin_light: prim
+            .attribute("sim:omitCabinLight")
+            .get::<bool>()
+            .ok()
+            .flatten()
+            .unwrap_or_default(),
         ..Default::default()
     })
 }

@@ -16,15 +16,15 @@
     "performance/poh_benchmarks.json": { "sha256": "769ea9e9e99975b4c4d3cbdf6d70aa7d44c18f8c0ee408bd7da3b4d06bc746af", "size_bytes": 10836 },
     "usd/c172.usdc": { "sha256": "f5904a4344cc7db3154861c291656384f277644c807c91535f703ea485a32b68", "size_bytes": 295715 },
     "usd/c172s_airframe.usda": { "sha256": "be5840e34b30537a217347e06f556d7e43fa85f9de9b2af4ee2b0a7c8a9e8dda", "size_bytes": 9215 },
-    "usd/c172s_detail.usdc": { "sha256": "07646c67470b83da531bf10ef29e4e376f06c7694b6d756e5272681eae81413e", "size_bytes": 7760979 },
+    "usd/c172s_detail.usdc": { "sha256": "0b3c766f39a113bdd78f84e902912a3bb0ba9d14b028ea5179acb66bc9100afc", "size_bytes": 7516784 },
     "usd/n172sp.usda": { "sha256": "37fa3d2cbd2cee3eb7f5ac8e46266e9efdfd7c631082ddb84f463efe992dd6c3", "size_bytes": 665 },
     "usd/n172sp_livery.json": { "sha256": "c5a5eee9a082ff05ad4c00d811e3f16097bfccb3d26f5b6575d528d968b61e73", "size_bytes": 4663 },
     "usd/n172sp_livery.usda": { "sha256": "127cf9205305d232f5c8a53b07e5d680dad84ec3522cad815e360486a55ef8cd", "size_bytes": 1010857 },
-    "usd/n172sp_panel.usdc": { "sha256": "2961172204970b3695752e89169dfba0f84dcb9d8b3c666fe551592a616dbba6", "size_bytes": 2726493 },
+    "usd/n172sp_panel.usdc": { "sha256": "dc24c6ffc899983d8dcd555454e6155474acf58586513f6e0d6dc64451b1868f", "size_bytes": 2726813 },
     "usd/n642sp.usda": { "sha256": "74ceb6f4f2d85431a7e826d65ca55c62bd600eee24cacaf0387e5aafd3efa89f", "size_bytes": 662 },
     "usd/n642sp_livery.json": { "sha256": "52e32b8b9538e4988583676105fee26276093e935336064ea2380c4cbd5827ed", "size_bytes": 4448 },
     "usd/n642sp_livery.usda": { "sha256": "18ef51d2eb7ef534648262e8bad56a47a69ba6810925b6b50c471e688cb0669c", "size_bytes": 954779 },
-    "usd/n642sp_panel.usdc": { "sha256": "6b90d23e5a7aeb68292e4470aaa885cf6b796828f1f71e5853b37f33213b8e7a", "size_bytes": 1337771 },
+    "usd/n642sp_panel.usdc": { "sha256": "851c6f7720fd1b997e165b8f86000c2dbfcbc18fe4e4e4b406fa8e15ddfad9e5", "size_bytes": 1161015 },
     "views/cameras.json": { "sha256": "8dba4c35601a6f19e2482f0f2263331c65e35f0a79ecde56374b77eaa0d77cf2", "size_bytes": 3969 }
   },
   "components": [

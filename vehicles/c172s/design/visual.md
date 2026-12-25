@@ -77,11 +77,11 @@ assumptions. The references remain outside the package.
 
 | Owner views | Detail and modelling choice |
 |---|---|
-| 0399, 0400 | The front seats at X ±0.225 have thick grey fleece over the base and back. The rear bench at Y −0.870 has a continuous taupe leather cushion and back. Curve the inner bolsters around each place, split each lumbar and seat pad, gather the skin at each seam junction and roll the shoulder into the upper edge. The 9 mm fall at a seam is an estimate. Oval drum headrests have separate end piping. The front webs pass from a common roof cover through guides beside the headrests. Keep the rear lap webs black. |
+| 0399, 0400 | The front seats at X ±0.225 have thick grey fleece over the base and back. The rear bench at Y −0.861 has a continuous taupe leather cushion and back. Curve the inner bolsters around each place, split each lumbar and seat pad, gather the skin at each seam junction and roll the shoulder into the upper edge. The 6 mm fall at a seam is an estimate. Oval drum headrests have separate end piping. The front webs pass from a common roof cover through guides beside the headrests. Keep the rear lap webs black. |
 | 0393, 0399, 0400 | The cream door panels have pressed folds, a dark pull in a recess and a tapered shelf. The quarter panel carries a patterned insert and two metal caps. Taupe returns follow the original glazing edges. The kick plate sits over the lower portion of the forward wall. |
-| 0398, 0403–0405 | Retain the cream posts. The upper outlet has a dark sleeve, the lower wall outlet a silver dish. The stepped headliner follows the cabin taper and drops into the two-lamp console. The speaker is forward of the lamps. The translucent visors hang on black arms. The chosen angle leaves their lower edges 22.9 mm above the level pilot sightline. |
-| 0395, 0406, 0409 | Model the hanging pouch as a bowed sheet with snaps and an open top. Ribbed rubber heel mats meet the carpet ahead of the rails. Padded black vinyl covers the toe board and firewall. Each pedal has three columns and four rows of raised pads. |
-| 0418, 0419 | Slotted rails and tubular supports leave space for a horizontal red bottle with two bands, valve and gauge between the inner tracks, tucked under the front cushions. Assume a centreline mounting with the valve forward. Omit fine print and loose items. |
+| 0398, 0403–0405 | Retain the cream posts. The upper outlet has a dark sleeve, the lower wall outlet a silver dish. The stepped headliner follows the cabin taper and drops into the two-lamp console. The speaker is forward of the lamps. The translucent visors hang on black arms. The chosen angle leaves their lower edges 3.2 mm above the level pilot sightline. |
+| 0395, 0406, 0409 | Model the hanging pouch as a bowed sheet with snaps and an open top. Ribbed rubber heel mats meet the carpet ahead of the rails. Padded black vinyl covers the toe board and firewall. Each pedal has four columns and three rows of raised pads. |
+| 0418, 0419 | Slotted rails and tubular supports leave space for a horizontal red bottle with two bands, valve and gauge between the inner tracks, tucked under the front cushions. The valve faces forward and the gauge faces up. Two operating instructions follow the bottle curvature. Omit unreadable fine print, branding and loose items. |
 
 The 172S uses the sampling and corner functions in
 [`c172_upholstery.py`](../../tools/c172_upholstery.py). The 172S-specific
@@ -106,7 +106,42 @@ require inspection after baking both tails.
 
 ## N642SP glass panel
 
-### Camera fit and limits
+### Multi-view overlay measurements
+
+Use the two printed bezel sizes as scale references. Express camera axes as
+right, down and forward in aircraft coordinates. For a camera point
+`(X,Y,Z)`, project `u=(X/Z,Y/Z)` to `c + f u (1 + k1 dot(u,u))`. Compare
+in original image pixels, undoing any inspection crop and magnification.
+A joint fit of the panel views uses separate focal lengths and radial terms
+for the two lenses, scaling focal length by crop zoom. The base solutions
+are 1825.1 px and 0.02919 for 24 mm, 1034.7 px and 0.00111 for 14 mm.
+The sheet and the existing unit datums fix the aircraft coordinate frame.
+Track correspondences constrain camera pose. Check physical corners and
+control centres separately. A low track error can coexist with a poor fit
+of a part, particularly when the tracked region lies in one plane.
+
+| Views | Evidence and consequence |
+|---|---|
+| 0393, 0412, 0420 | Back-project the four registration corners to the sheet. The 38 × 7.5 mm strip centres at X −48.3 and Z 165.9 mm. The remaining individual corner offsets are under 3 px in these views. |
+| 0393, 0403, 0414, 0415, 0420 | Fit the visor corners, glass, lubber line and card with separate depths. The visor leads the glass by about 24 mm and the card by 16 mm. 0414 and 0415 depend on the fitted shape, with few independent ties. |
+| 0393, 0420 | Fit pitch and roll on each yoke view using the hub corners, trim rocker, cap, yellow plate and disconnect. Both photographs show the wheel pushed close to its forward limit. A neutral control pose gives a different projection. |
+| 0395, 0406–0407, 0411–0413 | Flap screws indicate 7.5 mm of forward rake in 51 mm of height. Rotate the bank, its inscriptions and its slide axes together. The handpiece crown lies about 27 mm forward of the cord exit. The selector plate spans 143 × 105 mm. |
+| 0399, 0403, 0405 | Compare the speaker and lamp rim ellipses, switch positions and screw centres. The lamp pair runs fore and aft. Their console also supports the central belt guide. |
+| 0393, 0414–0417, 0420 | The screw row follows the crown of the deck. At the pilot's shoulder the vinyl roll projects aft of the light carrier by roughly 65 mm. Check the lip from below as well as along the deck. The outer retainer and the sill stay fixed. |
+| 0395, 0406 | The tread widens from about 72 to 88 mm between the outer pad centres. The four columns fan out as they approach the heel. |
+| 0399, 0403–0405 | The black visor rails run from about 163 to 384 mm off centre, under the continuous cream strip. The narrow metal tongue extends forward to a pivot near Y 253 and Z 605 mm. The four views constrain the mounting and the forward parked angle separately. The left pane swings out in 0403. |
+| 0400 | Use the visible rim of the aft lamp and the two shiny caps on the shelf. The caps project about 39 px apart, corresponding to a spacing of about 34 mm on the shelf. The position of the screw aft of the lamp assumes the slope of the console. |
+| 0399, 0403, 0404 | The upper black outlet projects below the upholstered post. Keep its axis separate from the slope of the windscreen. |
+| 0418, 0419 | Use the gauge rim and retaining bands together with the tracks. The black crank lies inboard of the pilot's seat. The installed seat stations compromise between the seat and floor views. |
+
+The closer views still show errors above 10 px on some rigid features.
+The cabin has one installed configuration for the sliding seats, visors
+and glovebox. The photographs show different configurations. Partial
+roof, deck, rail and rear-seat views remain weakly constrained. The
+measurements support component review only. Full contour, typography,
+inventory and relit colour acceptance remain open.
+
+### Original panel-only camera fit and limits
 
 The owner supplied the original JPEGs for reference only. Keep the files
 outside the repository. [fit_panel.py](../tools/fit_panel.py) records
@@ -196,21 +231,22 @@ over 31 mm on the visible sheet and rack.
 N172SP keeps the 14 panel instruments, the five radio readouts, marker
 lamps and the common wet compass. The insert, cases, trays and five
 sheet breakers move down 50 mm to fit the new opening. The registration
-moves down 47 mm. The magnetic compass has a 43 mm face at (0, 767,
-413) mm under a brown hood with a gridded card, based on 0414–0417.
-A rolled rectangular opening masks the round live face.
-The correction card entries are illegible. The two tails share the vinyl roll,
+moves down 47 mm. The magnetic compass has a 48 mm circular live face at
+(6.8, 662.45, 367.4) mm. A 51 × 26 mm opening narrows to 36.4 × 23.2 mm at
+the glass. The gridded correction card carries the printed headings in 0415.
+Handwritten corrections are left blank. The two tails share the vinyl roll,
 carrier and lamp, fasteners, lower panel, right fittings, pedestal,
 yokes and pedals. The trim axle follows the new wheel centre at
-(−25,595,−245) mm. Joint channels, directions and travel stay the same.
+(−45, 610, −236) mm. Keep the existing channels and directions. The flap
+paddle moves 16 mm per detent within the measured scale.
 
 IMG_0394, 0408 and 0410 establish the breaker counts, switch rows and
 colours. IMG_0395, 0406 and 0407 show the power levers, microphone lead,
 trim wheel, selector and pedal tread. IMG_0396–0398, 0409 and 0411
 show the outlets, beacon remote and glovebox, modelled closed. The
-central USB pair sits low and left to clear the analog ADF. Retain the
-existing column axes, including the copilot X of 268 mm (roughly 27 mm
-right of the estimate from 0393). Depths, hidden fastenings, control
+central USB pair sits low and left to clear the analog ADF. The pilot and
+copilot columns are at X −229 and +234 mm with neutral centres
+at Y 410 and Z 49 mm. Depths, hidden fastenings, control
 travel, wire routing, bevels and fine details are approximate. Only
 legible text is used. Omit product designations, badges, loose items,
 the lock and flag, fingerprints and unreadable placard lines.
@@ -221,12 +257,12 @@ shield pads in 0393 and 0420. The steering shafts retain the existing
 corrugated leads in 0396 and 0409 slide with pitch through the fixed
 grommets. Flexure and twist of the cable are approximated. The trim
 switch and disconnect rotate with the wheel. The floor selector in 0395
-and 0406 uses a common 9° inclined frame for the track, plate, labels and
-handle. Its middle is at (0.020, 0.429, −0.435). Check both ends from
+and 0406 uses a common 10° inclined frame for the track, plate, labels and
+handle. The plate datum below the pivot is (−0.002, 0.510, −0.4645). Check both ends from
 the pilot eye. The microphone coil radius is taken as about 8 mm. The
 ignition ring, stepped padded lip, parking brake and right edge closure
-follow 0393, 0396, 0407 and 0410. The power grips sit 39 mm aft of their
-original slide origins, leaving shaft visible throughout the 62 mm throw.
+follow 0393, 0396, 0407 and 0410. The power grips move along the inclined bank normal, with
+62 mm of travel.
 
 ### Colour and glass
 
@@ -245,11 +281,30 @@ read darker than the housing. The LCD has zero emission, roughness
 picture supplies its own light. The material values are estimated
 linear reflectances. The sheet uses (0.134, 0.144, 0.159) with
 0.42 mm grain. The translucent washer sits just above that grey around
-a countersunk steel head. Use the small-scale `wrinkled` finish at
-2.6 mm as an approximation for highlighted black crackle on the rack
-and lower panel. The roll and centre pads use leather relief. Keep the
+a countersunk steel head. The rack and lower panel use the `crackle` finish
+at 1.8 mm pitch, with small variations in surface slope and roughness. The roll and centre pads use leather relief. Keep the
 horns smoother than their pads and the pale throttle less glossy than
 the shaft. Check all colours after rebaking.
+
+### Live picture handoff for N642SP
+
+The live picture is still to be connected. These are the lit rectangles
+in the composed model, in millimetres. X points right, Y forward and Z
+up. Tilt is about +X, positive when the top moves aft. Allowances are
+estimates from the unit fit. The face plane lies 7 mm aft of the
+mounting plane. Leave the cover and mask on their separate prims.
+
+| Screen prim | Lit W × H (mm) | Centre X, Y, Z (mm) | ± X, Y, Z (mm) | Tilt | Pilot corner order and vertex st |
+|---|---:|---|---|---|---|
+| `/C172/Cabin/InstrumentPanel/Avionics/MainDisplay/Screen` | 230.9 × 138.5 | −236, 599.4, 192.05 | 6, 15, 7 | 0° ±5° | BL (0,1), BR (1,1), TR (1,0), TL (0,0) |
+| `/C172/Cabin/InstrumentPanel/Avionics/StandbyDisplay/Screen` | 71 × 53 | −42, 599.4, 237 | 8, 15, 8 | 0° ±5° | BL (0,1), BR (1,1), TR (1,0), TL (0,0) |
+| `/C172/Cabin/InstrumentPanel/Avionics/Navigator/Screen` | 115 × 55 | 90, 599.4, 157.5 | 9, 15, 9 | 0° ±5° | BL (0,1), BR (1,1), TR (1,0), TL (0,0) |
+| `/C172/Cabin/InstrumentPanel/Avionics/SecondRadio/Screen` | 87 × 23 | 90, 599.4, 105 | 10, 15, 10 | 0° ±5° | BL (0,1), BR (1,1), TR (1,0), TL (0,0) |
+| `/C172/Cabin/InstrumentPanel/Avionics/Transponder/Screen` | 82 × 17 | 86, 599.4, 71 | 10, 15, 10 | 0° ±5° | BL (0,1), BR (1,1), TR (1,0), TL (0,0) |
+
+The pinned MS33558 plain face has capitals only. A missing character
+prevents the whole label from baking. Verify glyph coverage on both
+roots before reviewing small print in the atlas.
 
 ### Prim paths and visibility
 
@@ -310,6 +365,18 @@ A `display_surface` ending in `/Screen` is excluded from both receiver
 lists and the common occluder list even while off. Its glass and opaque
 housing remain separate. Printed dials and placards still participate.
 Lettering can populate the atlas even on a panel without a dial or radio.
+Fine fasteners, washers and knurls can carry `sim:omitCabinLight` to
+omit the window-light samples while keeping shadow geometry. Split the
+analog knurls into a mesh alongside the rubber housings to keep the
+housings lit. The window-light data format stays the same. Check both
+compositions against the 250,000 authored receiver and 1.5 million
+triangle limits. `shearling` adds overlapping curls at 8.5 mm pitch to
+the front cushions. Use `fleece` at 0.72 mm on the floor. A lower
+frequency on the floor enlarged the tufts in the close view of the rails.
+For labels use the plain slot of `us-ms33558.idtf`. One unsupported
+character suppresses the whole placard. The category, compass and fuel
+legends use capitals. Inspect the text in the atlas and on the model,
+especially on the curved extinguisher surface.
 The two tail roots require separate AOZ3 and CLT1 tables, including
 their common geometry, since either cluster can shadow the surround.
 The donor for imported paint follows the installed panel. Regenerate

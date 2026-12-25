@@ -13,7 +13,6 @@ from surfaces import (
     retaining_screw,
     rounded,
     smooth_curve,
-    window_frame,
 )
 
 # See design/visual.md for source pixels, the offset datum and fitted travel.
@@ -53,7 +52,7 @@ COLUMN_TRAVEL_M = 0.069
 WHEEL_TURN_RAD = 1.46
 PEDAL_TRAVEL_M = 0.048
 POWER_TRAVEL_M = 0.062
-FLAP_STEP_M = 0.022
+FLAP_STEP_M = 0.016
 TRIM_POINTER_M = 0.055
 TRIM_TURN_RAD = 2 * np.pi
 
@@ -73,37 +72,68 @@ def compass_binnacle(assembly):
     """Shared wet compass on the forward deck with a hood and deviation card (0414–0416)."""
     path = FASCIA + "/GlareShield/Compass"
     part = assembly.group(path)
-    center = np.array([0, .767, .413])
+    center = np.array([.0068, .66245, .3674])
     body = part("CompassBrown")
     # Round casting narrowing toward the windscreen. A separate window
     # masks the circular live face without rescaling or moving its UVs.
     casting = []
-    for y, w, h, r in ((.001, .071, .059, .017), (.009, .074, .061, .020),
-                        (.048, .067, .056, .021), (.066, .055, .049, .022),
-                        (.073, .041, .035, .017), (.076, .028, .025, .012)):
+    # Allow for the rendered cylindrical tape. A cap directly behind
+    # the opening clips the numerals, and narrow cheeks expose the rim.
+    for y, w, h, r in ((.013, .065, .054, .016), (.021, .068, .054, .018),
+                        (.043, .068, .054, .018), (.058, .062, .051, .018),
+                        (.066, .050, .045, .020), (.076, .028, .025, .012)):
         u, v = rounded(w, h, r, 7).T
         casting.append(center + y * Y + np.outer(u, X) - np.outer(v, Z))
     body.loft(casting)
-    window_frame(body, center - .001 * Y, .073, .059, .018, (.037, .025), 0, .006, .002)
+    # 0415 shows two openings. A broad mouth narrows to the window
+    # 12 mm behind it. The inclined cheeks are visible in 0414.
+    loops = []
+    for y, w, h, r in ((.0135, .065, .054, .016), (.001, .061, .053, .016),
+                       (-.011, .058, .052, .014),
+                       (-.0125, .056, .050, .013), (-.0125, .051, .026, .003),
+                       (-.011, .050, .0255, .003), (-.001, .0364, .0232, .004),
+                       (.0135, .043, .030, .007)):
+        u, v = rounded(w, h, r, 6).T
+        loops.append(center + y * Y + np.outer(u, X) + np.outer(v, Z))
+    body.loft(loops, closed=True)
+    body.box(center + .025 * Z + .004 * Y, (.044, .032, .006), .002, 4)
     # Arched overhang. Each end of the brim rolls down towards the cheek.
     loops = []
-    for x in np.linspace(-.039, .039, 21):
-        t = (x / .039)**2
-        u, v = rounded(.055 - .009 * t, .006, .002, 4).T
-        loops.append(center + x * X + (.031 - .008 * t) * Z +
-                     np.outer(u + .005, Y) + np.outer(v, Z))
+    for x in np.linspace(-.0281, .0281, 25):
+        t = (x / .0281)**2
+        u, v = rounded(.063 - .004 * t, .0034, .0015, 4).T
+        loops.append(center + x * X + (.0293 - .0039 * t) * Z +
+                     np.outer(u + .0072 - .002 * t, Y) + np.outer(v, Z))
     body.loft(loops)
     glass = assembly.group(path, "cabin_glass")("CoverGlass", "CoverGlass")
-    glass.plate(center - .0006 * Y, .040, .029)
-    assembly.display(FASCIA + "/Instruments/glareshield/compass", center, .043, .043)
-    part("HardRubber").box((0, .794, .377), (.079, .075, .019), .006, 4, bevel=.002)
-    body.box((0, .761, .383), (.043, .014, .019), .003, 4)
-    part("Charcoal").box((0, .754, .383), (.054, .004, .024), .002, 3)
-    part("Ivory").box((0, .7518, .383), (.050, .001, .021))
-    for i in range(-3, 4):
-        part("Charcoal").box((i * .006, .7511, .383), (.00028, .0005, .021))
-    for i in range(-1, 2):
-        part("Charcoal").box((0, .7511, .383 + i * .005), (.050, .0005, .00028))
+    glass.plate(center - .0006 * Y, .043, .028)
+    assembly.display(FASCIA + "/Instruments/glareshield/compass", center, .048, .048)
+    foot = center - .025 * Z
+    part("HardRubber").box(foot + .029 * Y, (.049, .062, .016), .005, 4, bevel=.002)
+    body.box(foot + .006 * Y, (.038, .021, .017), .003, 4)
+    correction_card(assembly, part, path)
+    for side in (-1, 1):
+        retaining_screw(part, center + side * .019 * X - .0126 * Y + .018 * Z, -Y, .0016)
+
+
+def correction_card(assembly, part, path):
+    """Preprinted rows on the deviation card in 0415. Leave calibration fields blank."""
+    center = np.array([.0068, .6474, .3444])
+    part("Charcoal").box(center + .003 * Y, (.043, .007, .024), .0015, 4, bevel=.001)
+    part("Ivory").box(center - .0008 * Y, (.039, .0008, .0204))
+    ink = part("Charcoal")
+    face = center - .00127 * Y
+    for col in range(6):
+        ink.box(face + (-.013 + col * .00533) * X + .001 * Z, (.00012, .0001, .017))
+    for row in range(5):
+        ink.box(face + (.0095 - row * .00425) * Z, (.038, .00011, .00012))
+    for row, words in enumerate(("FOR N 30 60 E 120 150", "STEER", "FOR S 210 240 W 300 330", "STEER", "DATE")):
+        for col, word in enumerate(words.split()):
+            x = -.016 if col == 0 else -.01034 + (col - 1) * .00533
+            loc = face + x * X + (.00738 - .00425 * row) * Z
+            name = path + f"/Card/R{row}C{col}"
+            assembly.display(name, loc, .005 if col == 0 else .0047, .0031, word)
+            assembly.metadata[name] = "Ivory", "display_surface", (), word
 
 
 def annunciator_panel(part, glass):
@@ -126,23 +156,55 @@ def annunciator_panel(part, glass):
     part("Chrome").bar(tp - 0.003 * Y, tp - 0.013 * Y, 0.0013, 10, tip=0.0020)
 
 
+def deck_surface(y, x):
+    """Return to the original sill and rolled lip beyond the low compass shelf."""
+    depth = np.interp(y, [.56, .585, .625, .655, .716, .768, .81],
+                      [0, .005, .017, .019, .023, .009, 0])
+    taper = np.clip((.371 - np.abs(x)) / .300, 0., 1.)
+    crown = (glare_height(y, x) + .007 * np.clip((.73 - y) / .13, 0, 1)
+             - depth * taper**2 * (3 - 2 * taper))
+    # 0414–17. The joint beneath the screw heads falls away at each
+    # shoulder. Keep the lip, side returns and windscreen sill fixed.
+    shelf = np.interp(abs(x), [0., .10, .145, .225, .30, .38, .47],
+                      [.326, .328, .325, .322, .314, .295, .230])
+    mix = np.interp(y, [.60, .62, .641, .727, .81], [0., .28, 1., 1., 0.])
+    # Roll back into the sill before the 703 mm backing ends. Keep
+    # the backing covered even where it curves away from the shroud.
+    limit = np.interp(abs(x), panel_sheet.EDGE[:, 0], panel_sheet.EDGE[:, 1]) + .006
+    profile = np.maximum(shelf, limit)
+    # 0414 and 0417 show an asymmetric fall at the pilot's shoulder.
+    deck = crown + (profile - crown) * mix * np.clip((.446 - abs(x)) / .073, 0, 1)
+    fall = np.interp(x, [-.446, -.380, -.245, -.103, -.012, .145, .220, .300],
+                    [0., -.0055, -.0044, .0025, -.001, -.002, .0004, 0.])
+    return deck + fall * np.interp(y, [.60, .628, .672, .735], [0, 1, 1, 0])
+
+
 def glare_shield(part):
     top = PANEL_TOP.tolist()
-    # Glare shield: continuous 65-point spanwise x 33-station lengthwise padded vinyl shell
-    # with an integrated rolled bullnose front lip, stopping cleanly at Y = 0.868 m.
+    # 0417 looks down the return. The shell overhangs the strip by
+    # about 65 mm at the shoulder, rolling back up at the corner.
+    x = PANEL_TOP[:, 0]
+    stations = [.0, .20, .28, .332, .365, .397, .425, .460, .482]
+    cy = np.interp(abs(x), stations, [.528, .525, .521, .516, .506, .495, .489, .498, .515])
+    # Round the shoulder into the level centre without a ridge in silhouette.
+    low = np.interp(abs(x), stations, [.309, .309, .309, .308, .304, .297, .286, .258, .224])
+    low = np.convolve(np.pad(low, 1, mode="edge"), [.18, .64, .18], mode="valid") + .003
     loops = []
-    # Front rolled padded bullnose (y = 0.541..0.558) smoothly tangent to deck at y = 0.560.
-    y_c, dz_c, r_y, r_z = 0.558, 0.011, 0.018, 0.015
-    for theta in np.linspace(0.10, 0.5 * np.pi, 9, endpoint=False):
-        y = y_c - r_y * np.cos(theta)
-        width = 1.0 - 0.006 * np.cos(theta)
-        dz_top = dz_c + r_z * np.sin(theta)
-        dz_bot = dz_c - r_z * np.sin(theta)
-        upper = [(x * width, y, z + dz_top) for x, z in top]
-        lower = [(x * width, y, z + dz_bot) for x, z in reversed(top)]
-        loops.append(upper + lower)
+    for theta in np.linspace(.08, np.pi / 2, 8):
+        y = cy - .012 * np.cos(theta)
+        middle = low + .0105
+        r = .0105 * np.sin(theta)
+        loops.append(np.vstack((np.column_stack([x, y, middle + r]),
+                                np.column_stack([x, y, middle - r])[::-1])))
+    # Blend into the existing deck while keeping the lamp in its channel.
+    for t in (.35, .70):
+        y = cy + t * (.560 - cy)
+        upper = low + .021 + t * (deck_surface(.56, x) - low - .021)
+        lower = low + t * (deck_surface(.56, x) - .030 - low)
+        loops.append(np.vstack((np.column_stack([x, y, upper]),
+                                np.column_stack([x, y, lower])[::-1])))
     for y, width, dz in GLARE_DECK:
-        height = glare_height(y, PANEL_TOP[:, 0] * width) + .007 * np.clip((.73 - y) / .13, 0, 1)
+        height = deck_surface(y, PANEL_TOP[:, 0] * width)
         upper = [(x * width, y, z) for x, z in zip(PANEL_TOP[:, 0], height)]
         lower = [(x, y, z - .030) for x, y, z in reversed(upper)]
         loops.append(upper + lower)
@@ -176,32 +238,55 @@ def glare_shield(part):
         for i in range(3):
             q = mount - .006 * Y + (.012 - i * .008) * Z
             part("Nylon").box(q, (.036 - i * .004, .007, .006), .0028, 4, bevel=.002)
-    # Recessed heads along the edge of the forward deck (0414, 0416).
-    for x in np.linspace(-.36, .36, 9):
-        z = glare_height(.716, x) + .00065
-        retaining_screw(part, np.array([x, .716, z]), Z, .0034)
+    deck_fittings(part)
 
-    # Flush recessed defroster louver vents on top of the glare shield near the windscreen.
-    for side in (-1, 1):
-        vx = side * 0.215
-        vy = 0.785
-        vz = float(glare_height(vy, vx))
-        # Local surface slope along X and Y.
-        dz_dx = (float(glare_height(vy, vx + 0.02)) - float(glare_height(vy, vx - 0.02))) / 0.04
-        dz_dy = (float(glare_height(vy + 0.02, vx)) - float(glare_height(vy - 0.02, vx))) / 0.04
-        tx = np.array([1.0, 0.0, dz_dx])
-        tx /= np.linalg.norm(tx)
-        ty = np.array([0.0, 1.0, dz_dy])
-        ty /= np.linalg.norm(ty)
-        tn = np.cross(tx, ty)
-        tn /= np.linalg.norm(tn)
-        vc = np.array([vx, vy, vz]) + 0.0008 * tn
-        part("AnodizedBlack").box(vc, (0.140, 0.036, 0.0035), 0.006, 3, (tx, ty, tn))
-        part("HardRubber").box(vc + 0.0012 * tn, (0.126, 0.024, 0.0022), 0.004, 2, (tx, ty, tn))
-        for k in np.linspace(-0.052, 0.052, 11):
-            part("Charcoal").box(
-                vc + k * tx + 0.0022 * tn, (0.003, 0.022, 0.0022), 0.0005, 1, (tx, ty, tn)
-            )
+
+def deck_fittings(part):
+    """0414–0417. Shallow deck seam and the perforated plate to starboard."""
+    def on_deck(x, y, dz):
+        return np.array([x, y, deck_surface(y, x) + dz])
+
+    seam = [on_deck(x, .650, .00055) for x in np.linspace(-.417, .417, 96)]
+    part("HardRubber").sweep(seam, .0012, Y, 6)
+    for x, y in ((-.3796, .6435), (-.2455, .6349), (-.1022, .6285), (-.0118, .6428),
+                 (.1428, .6458), (.2228, .6451), (.296, .6458), (.3898, .6491)):
+        p = on_deck(x, y, .0007)
+        slope = (deck_surface(y, x + .001) - deck_surface(y, x - .001)) / .002
+        n = (Z - slope * X) / np.hypot(1., slope)
+        part("Washer").revolve(p, n, [(-.003, .0054), (.0006, .0057),
+                                      (.0016, .0048), (.0016, .0031), (0, .0027)], 18, True)
+        retaining_screw(part, p + .0005 * n, n, .0031)
+
+    # Only the right side carries this screen. Drape the flange and
+    # staggered rows of apertures over the same curvature as the deck.
+    def skin(u, v, z):
+        return np.array([on_deck(x + .111, y + .691, z) for x, y in zip(u, v)])
+
+    loops = []
+    for width, depth, rise in ((.127, .067, -.003), (.127, .067, .0015),
+                               (.125, .065, .0022), (.106, .049, .0022), (.106, .049, .001)):
+        u, v = rounded(width, depth, .004, 4).T
+        loops.append(skin(u, v, rise))
+    part("Charcoal").loft(loops, closed=True)
+    plate = []
+    for x in np.linspace(.056, .166, 14):
+        plate.append([on_deck(x, y, h) for y, h in (
+            (.665, -.001), (.717, -.001), (.717, .0015), (.665, .0015))])
+    part("Speaker").loft(plate)
+    # A dark inset per perforation. Close its back with a shallow
+    # pyramid, so even a cutaway view sees a closed shell.
+    aperture = [(0, 1, 2), (0, 2, 3), (1, 0, 4), (2, 1, 4), (3, 2, 4), (0, 3, 4)]
+    for row in range(11):
+        for col in range(24):
+            x = (col - 11.5 + .45 * (row % 2)) * .0042
+            y = (row - 5) * .0041
+            u = x + .0018 * np.array([-1, 0, 1, 0])
+            v = y + .0018 * np.array([0, -1, 0, 1])
+            base = on_deck(x + .111, y + .691, -.0001)
+            part("AnodizedBlack").add([*skin(u, v, .002), base], aperture)
+    for y in (.662, .720):
+        for x in (.053, .111, .169):
+            retaining_screw(part, on_deck(x, y, .002), Z, .0019)
 
 
 def mount_instrument(assembly, part, path, center, face, case):
@@ -277,7 +362,7 @@ def knob(part, at, radius, length, marking=None):
     end = p - Y * length
     part("AnodizedBlack").bar(p + 0.003 * Y, p - 0.0015 * Y, radius * 0.72, 16)
     part("Chrome").bar(p + 0.005 * Y, end + 0.009 * Y, 0.0029, 16)
-    knurl_grip(part("HardRubber"), end + 0.0105 * Y, -Y, radius, 0.0102, teeth=22, rows=3, depth=0.00038)
+    knurl_grip(part("HardRubber", "Knurls"), end + 0.0105 * Y, -Y, radius, 0.0102, teeth=22, rows=3, depth=0.00038)
     part("Yoke").revolve(
         end,
         -Y,
@@ -412,10 +497,11 @@ def build_controls(assembly):
     glare_shield(assembly.group(FASCIA + "/GlareShield"))
     compass_binnacle(assembly)
     fixed = assembly.group(FASCIA + "/Surround")
-    switch_panel.lower_panel(assembly, fixed)
+    switch_panel.fittings(assembly, fixed)
     for side in (-1, 1):
         panel_controls.yoke(assembly, fixed, side, COLUMN_TRAVEL_M, WHEEL_TURN_RAD)
-    panel_controls.controls(
-        assembly, fixed, FASCIA, POWER_TRAVEL_M, FLAP_STEP_M, TRIM_POINTER_M, TRIM_TURN_RAD
-    )
+    with switch_panel.inclined_fascia(assembly):
+        switch_panel.lower_panel(assembly, fixed)
+        panel_controls.power_controls(assembly, fixed, FASCIA, POWER_TRAVEL_M, FLAP_STEP_M)
+    panel_controls.trim_controls(assembly, fixed, FASCIA, TRIM_POINTER_M, TRIM_TURN_RAD)
     panel_controls.pedals(assembly, PEDAL_TRAVEL_M)

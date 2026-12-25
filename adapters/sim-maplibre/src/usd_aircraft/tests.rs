@@ -301,6 +301,7 @@ over "C172"
         {{
             custom token sim:relief = "{relief}"
             custom float sim:grainPitchM = 0.024
+            custom bool sim:omitCabinLight = true
         }}
     }}
 }}
@@ -319,6 +320,7 @@ over "C172"
         let asked = part.prim_path.ends_with("/HighWingTrim");
         assert_eq!(part.detail.relief == Relief::Leather, asked);
         assert_eq!(part.detail.grain_pitch_m == 0.024, asked);
+        assert_eq!(part.detail.omit_cabin_light, asked);
     }
     assert!(tail("lether").is_err(), "a misspelt relief must not pass");
 }

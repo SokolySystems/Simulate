@@ -174,9 +174,9 @@ def moulding(part, side):
     """Draw the folds and the latch recess into the vinyl below the fixed rails."""
     loops = []
     # The diagonal creases continue forward all the way under the dashboard.
-    for y in np.r_[np.linspace(-.59, .35, 82, endpoint=False), np.linspace(.35, .832, 30)]:
+    for y in np.r_[np.linspace(-.59, .35, 40, endpoint=False), np.linspace(.35, .972, 22)]:
         top = np.interp(y, [-.59, -.47, -.162, .31, .58, .832], [.064, .045, .069, .127, .128, .088])
-        z = np.linspace(-.472, top, 54)
+        z = np.linspace(-.585, top, 47)
         slope = -.020 + .063 * y
         forward = np.clip((y - .302) / .045, 0, 1)
         x = .482 - .013 * forward
@@ -187,6 +187,11 @@ def moulding(part, side):
         # Pulled-in latch well and the parting line of the forward trim.
         x += .015 * np.exp(-((y - .157) / .083)**4 - ((z + .094) / .031)**4)
         x += .004 * np.exp(-((y - .310) / .009)**2)
+        # Flare into the panel return. A flat continuation occludes the
+        # two outboard breakers in the oblique 0394 view.
+        clearance = np.interp(y, [.33, .49, .585, .664], [0, 1, 1, 0])
+        clearance *= np.clip((z + .166) / .108, 0, 1)
+        x += clearance * (.497 - x)
         inner = np.column_stack([side * x, np.full_like(z, y), z])
         outer = inner[::-1].copy()
         outer[:, 0] = side * .506
@@ -207,14 +212,14 @@ def moulding(part, side):
                      np.outer(u, X) - np.outer(v, Z))
     part("DoorTrim", "Armrest").loft(loops)
     for y in (-.445, -.215, .089, .284, .43, .568):
-        x = .463 if y > .31 else .476
+        x = .495 if y > .55 else (.485 if y > .31 else .476)
         retaining_screw(part, [side * x, y, -.020 + .063 * y], -side * X, .0028)
 
 
 def quarter_panel(part, side):
     """Rear moulding with a swept woven insert above a shallow shelf (0400)."""
     axes = (Y, -X, Z)
-    part("Liner").box((side * .458, -.972, -.214), (.719, .029, .492), .047, 6, axes, .011)
+    part("Liner").box((side * .458, -.972, -.270), (.719, .029, .622), .047, 6, axes, .011)
     # Taper under the sloping window sill. The motif is woven into the
     # insert. Small interlocking lozenges supply the coarse repeat.
     loops = []
@@ -231,12 +236,12 @@ def quarter_panel(part, side):
             offset = .012 + j * .016 + (i % 2) * .008
             if offset < h - .012:
                 c = np.array([side * .4378, y, -.107 + offset])
-                part("Piping", "Weave").box(c, (.010, .0008, .008), .001, 1,
-                                            ((Y + Z) / np.sqrt(2), -X, (Z - Y) / np.sqrt(2)))
+                lozenge = c + np.array([-.005 * Y, -.004 * Z, .005 * Y, .004 * Z])
+                part("Piping", "Weave").loft([lozenge - .0004 * X, lozenge + .0004 * X])
     part("Liner", "ArmShelf").box((side * .435, -.926, -.126), (.540, .057, .036),
                                   .014, 6, axes, .010)
-    for y in (-.712, -.767):
-        p = np.array([side * .425, y, -.109])
+    for y in (-.720, -.754):
+        p = np.array([side * .433, y, -.109])
         part("Alloy").revolve(p, Z, [(-.004, .010), (.003, .010), (.005, .008)], 20)
         part("Brushed").bar(p + .005 * Z, p + .0056 * Z, .006, 16)
     # Turn the liner down to the upper edge of the quarter light.
