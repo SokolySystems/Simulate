@@ -953,6 +953,10 @@ def registration(to_model, side, reg, spec):
     if side < 0:
         dy, dz = reg.get("port_offset_yz", (0.0, 0.0))
         yc, zc = yc + dy, zc + dz
+        # The two hand-applied rows have the same cap height and glyphs.
+        # Measure the pitch and the baseline on each side separately.
+        reg = dict(reg, gap_h=reg.get("port_gap_h", reg["gap_h"]),
+                   baseline_slope=reg.get("port_baseline_slope", reg.get("baseline_slope", 0.0)))
     style, glyphs = _resolve_glyphs(spec, reg)
     xs, widths, total_w = _char_layout(reg, style)
     polys = []

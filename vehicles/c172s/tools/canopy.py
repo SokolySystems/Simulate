@@ -105,6 +105,35 @@ def surround(part, path, up, normal, profile, closed=False):
         section(part, rings)
 
 
+def retaining_strip(outer, contact, edge, up, normal):
+    """Fold the painted metal around the pane and bed the pane in a dark seal."""
+    # Pin the outside fold to the exact original opening. Hide the return
+    # beneath the adjacent sheet so no light comes through its old polygon.
+    metal = [
+        contact - 0.006 * normal - 0.002 * up,
+        contact + 0.001 * normal - 0.002 * up,
+        edge + 0.007 * normal + 0.003 * up,
+        edge + 0.006 * normal + 0.009 * up,
+        edge - 0.002 * normal + 0.009 * up,
+        edge - 0.007 * normal - 0.005 * up,
+    ]
+    section(outer("WhitePaint"), np.stack(metal, axis=1))
+    surround(
+        outer("DoorSeal"),
+        edge,
+        up,
+        normal,
+        [
+            (0.001, -0.004),
+            (0.001, 0.004),
+            (0.011, 0.004),
+            (0.014, 0.0015),
+            (0.014, -0.002),
+            (0.010, -0.004),
+        ],
+    )
+
+
 def panel_edge(y, x):
     """Upper or side contour of the smooth glare shield at the requested station."""
     return glare_height(y, x)

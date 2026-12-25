@@ -4,7 +4,7 @@ import numpy as np
 from surfaces import X, Y, Z, unit, triangles
 from stations import WING_Y, INCH
 from skin_mesh import grid, stud
-from airframe_hardware import static_wick, elev_te_y, elev_z_bounds
+from airframe_hardware import static_wick, elev_z_bounds
 
 SPAN = 433 * INCH
 TAIL = 136 * INCH
@@ -123,6 +123,12 @@ def wing_control(x, flap):
     return edge - radius - gap, 0.690 + 0.065 * t, radius, 0.653 + 0.095 * t, edge
 
 
+def aileron_pin(x):
+    """Bearing at the lower side of the aileron nose, in the wing frame."""
+    y, z, radius, _, _ = wing_control(x, False)
+    return y * Y + (z - radius) * Z
+
+
 def wing_camber(row, x):
     """Set crown height from the common upper tangencies in 0443–45 and 0454–55.
 
@@ -138,6 +144,18 @@ def wing_camber(row, x):
                       [0, .001, .0038, .0056, .005, .0031, .0014, 0, 0])
     underside[:, 2] -= depth * np.interp(x, [0.75, 1.37, 1.93, BREAK], [0, 1, 1, 0])
     upper = row[len(row) // 2:]
+    # 0432/33 and 0432/34 see the same curved return. The median heights
+    # turn sharply in the last 25 mm. Keep the flange and cove stations.
+    blend = np.interp(x, [.48, 1.03, 1.26, 1.92, 2.42], [0, .54, 1, 1, 0])
+    if blend:
+        # Section relative to the local dihedral at |X| = 1.64 m.
+        base = .018 * (x - 1.64)
+        y = [.179, .274, .342, .390, .420, .437, .446, fore]
+        z = [.622, .628, .637, .645, .648, .653, .663, .692]
+        arc = row[len(underside) - 7:len(underside) + 1, 1:]
+        arc += blend * (np.column_stack((y, np.array(z) + base)) - arc)
+        # Keep the published datum at the leading tangent.
+        upper[1:4, 2] -= blend * np.array([.018, .007, .001])
     t = (fore - upper[:, 1]) / (fore - aft)
     blend = np.clip((t - 0.005) / 0.132, 0, 1)
     recover = np.clip((0.763 - t) / 0.50, 0, 1)
@@ -268,7 +286,10 @@ def flight_surfaces(assembly, base):
                 rows.append(wedge(s * x, y, z, r, wing_edges(x)[1], trailing, h) - origin)
             foil(part("Enamel", "Surface"), rows, s < 0)
             for x in (0.97, 2.156) if flap else (2.82, 3.74, 4.96):
-                p = s * x * X - origin + origin[2] * Z + (-0.885 if flap else -0.71) * Y
+                # The aileron nose follows the swept spar. A pin on the
+                # unswept control datum pierces the top skin in 0444.
+                hinge = origin[2] * Z - .885 * Y if flap else aileron_pin(x)
+                p = s * x * X - origin + hinge
                 part("Forging", "FlapHangers" if flap else "Hinges").bar(
                     p - 0.021 * X, p + 0.021 * X, 0.009, 8
                 )
@@ -286,18 +307,23 @@ def flight_surfaces(assembly, base):
 # Open clevis pockets across the rolled nose. IMG_0474, 0476, 0477.
 CLEVISES = (0.516, 0.825, 1.510)
 # Starboard cutout corners and horn measured in 0451 and 0475.
-TRIM_EDGES = (0.347, 1.221)
-TRIM_SLOPE = 0.0639
+TRIM_EDGES = (0.343, 1.227)
+TRIM_SLOPE = 0.072
 # Centrelines from transverse profiles at 10–28% and 32–57% chord in
 # both 0451 and 0475, brought back to the neutral elevator. The stamp
 # continues onto the tab. A pocket interrupts only the leading land.
-ELEV_BEADS = (0.294, 0.379, 0.464, 0.549, 0.632, 0.714, 0.795, 0.880,
-              0.958, 1.036, 1.113, 1.191, 1.268, 1.345, 1.421, 1.495)
+ELEV_BEADS = (0.214, 0.294, 0.379, 0.475, 0.553, 0.632, 0.714, 0.795, 0.880,
+              0.958, 1.036, 1.113, 1.191, 1.268, 1.345, 1.421, 1.471, 1.530)
+
+
+def elev_te_y(x):
+    """Aft fold in the local hinge frame, traced in 0449, 0451 and 0475."""
+    return -.545 + .118 * (x - .211)
 
 
 def trim_line(x):
     """Piano hinge between the two measured forward tab corners."""
-    return -0.3584 + TRIM_SLOPE * (x - TRIM_EDGES[0])
+    return -0.3605 + TRIM_SLOPE * (x - TRIM_EDGES[0])
 
 
 def elevator_beads(left, right):
@@ -309,10 +335,15 @@ def elevator_beads(left, right):
                           (1, 0.0023), (2.8, 0.0017), (5, 0), (8, 0)):
                 # A doubled shoulder keeps normals on the flat web level.
                 # The cheek stations already supply the shoulder at the pocket.
-                if abs(dx) == 8 and abs(x + dx / 1000 - 0.803) < 0.003:
+                if abs(dx) == 8 and min(abs(x + dx / 1000 - c) for c in (.803, 1.478)) < .003:
                     continue
                 yield x + dx * 0.001, h
     yield right, 0
+
+
+def socket_setback(x):
+    """Return depth behind the pivot for inner, middle and outer clevis pockets."""
+    return .024 if x > 1.4 else .019 if x > .65 else .017
 
 
 def elevator_sections(left, right):
@@ -331,10 +362,10 @@ def elevator_sections(left, right):
 def elevator(assembly, s, hand):
     part = assembly.group("ControlSurfaces/Elevator", "elevator")
     mesh = part("Enamel", "Surface")
-    runs = [(0.213, HORN, False)]
+    runs = [(0.194, HORN, False)]
     if s > 0:
         a, b = TRIM_EDGES
-        runs = [(0.213, a - 0.003, False), (a, b, True), (b + 0.003, HORN, False)]
+        runs = [(0.194, a - 0.003, False), (a, b, True), (b + 0.003, HORN, False)]
     rows = []
     cuts = []
     for left, right, trim in runs:
@@ -346,12 +377,17 @@ def elevator(assembly, s, hand):
             if recessed != pocket:
                 cuts.extend([len(rows) - 1, len(rows)])
                 recessed = pocket
-            shape = wedge(s * x, -0.016 if pocket else 0, 0, 0.031 if pocket else 0.032,
+            setback = socket_setback(x) if pocket else 0
+            shape = wedge(s * x, -setback, 0, 0.031 if pocket else 0.032,
                           y, 0.009 if trim else 0.0125, h, 0.009 if trim else 0.0015)
+            if x == 0.194:
+                # The inner edge follows the swept rudder envelope. The short
+                # exposed length of torque tube is visible above both roots.
+                shape[:, 0] = s * (0.085 + 0.21 * np.maximum(0, -shape[:, 1]))
             if pocket:
                 # Short return into the aperture. The bearing remains exposed
                 # between folded cheeks even with the elevator on its stop.
-                shape[6:13, 1] = -0.016 + 0.002 * np.cos(np.arange(-3, 4) * np.pi / 8)
+                shape[6:13, 1] = -setback + 0.002 * np.cos(np.arange(-3, 4) * np.pi / 8)
             rows.append(shape)
     foil(mesh, rows, s < 0, cuts)
     # Extended tip ahead of the hinge axis. Its inboard face clears the stabilizer.
@@ -362,11 +398,11 @@ def elevator(assembly, s, hand):
         tip.append(
             fixed(
                 s * x,
-                0.183 - 0.060 * k,
-                elev_te_y(x) + 0.026 * k,
-                0.004,
+                0.149 - 0.008 * k**3,
+                elev_te_y(x) + 0.020 * k**3,
+                0.022 - 0.009 * k,
                 0.0125,
-                0.036 * (1 - 0.88 * k),
+                0.027 * (1 - 0.78 * k**2),
                 0.0017,
             )
         )
@@ -418,7 +454,7 @@ def stabilizer_lip(assembly, side):
     section = np.array([[0.040, 0.0349], [0.017, 0.0347], [0.017, 0.0333],
                         [0.040, 0.0331]])
     rings = [ELEV + np.column_stack((np.full(len(section), x), section)) for x in
-             np.linspace(0.106 * side, 1.539 * side, 25)]
+             np.linspace(0.087 * side, 1.539 * side, 25)]
     rings = np.array(rings if side > 0 else rings[::-1])
     for i in range(4):
         grid(lip, rings[:, [i, (i + 1) % 4]])
@@ -432,7 +468,8 @@ def horizontal_tail(assembly):
         rows = []
         for x in np.linspace(0.074, HORN - 0.005, 19):
             rows.append(
-                fixed(s * x, 0.668 - 0.156 * x, 0.035, 0.005, 0, 0.059 - 0.014 * x, 0.034) + ELEV
+                fixed(s * x, 0.818 - 0.292 * x, 0.035, 0.0445 - 0.0215 * x,
+                      0, 0.059 - 0.014 * x, 0.034) + ELEV
             )
         # Rounded leading portion of the tip, separated from the elevator horn.
         for t in np.linspace(0, np.pi / 2, 10):
@@ -441,10 +478,10 @@ def horizontal_tail(assembly):
             rows.append(
                 fixed(
                     s * x,
-                    0.423 - 0.108 * k,
-                    0.193 + 0.027 * k,
-                    0.005,
-                    0.004,
+                    0.367 - 0.046 * k - 0.035 * k**2,
+                    0.164 - 0.007 * k**3,
+                    0.011,
+                    0.008,
                     0.038 * (1 - 0.86 * k),
                     0.026 * (1 - 0.86 * k),
                 )
@@ -494,7 +531,18 @@ def vertical_tail(assembly):
                                               np.linspace(0.59, 1.175, 11)]):
         y = np.interp(z, profile[:, 0], profile[:, 1])
         width = np.interp(z, profile[:, 0], profile[:, 2])
-        rows.append(fixed(z, y, fin_aft(z), 0, 0, width, 0.032, -X))
+        row = fixed(z, y, fin_aft(z), 0, 0, width, 0.032, -X)
+        # Wrapped aft return. The narrow flat between the two rolled
+        # corners is recessed from the sides of the fin in 0450.
+        turn = np.clip((.18 - z) / .24, 0, 1)
+        depth = .003 + .015 * turn
+        row[[0, -1], 1] += depth
+        row[[1, -2], 1] += depth * .7
+        row[[2, -3], 1] += depth * .40
+        theta = np.linspace(.23, 1.425, 5)
+        lip = np.column_stack((.032 * np.cos(theta), fin_aft(z) + depth *
+                               (1 - np.sin(theta)), np.full_like(theta, z)))
+        rows.append(np.vstack((lip[::-1], row, lip * [-1, 1, 1])))
     foil(fin, rows)
     rudder(assembly)
 
@@ -513,7 +561,14 @@ def rudder(assembly):
                         [0.006, 0.006, 0.005, 0.009, 0.015, 0.020, 0.013])
         y = fin_aft(z) - gap
         te = rudder_te(z)
-        yz = wedge(0, y - 0.032, 0, 0.032, te, 0, height, 0.00165)
+        # The lower rolled nose swells over the bearing, then tapers
+        # rapidly to the narrow lower hem at the elevator cutout.
+        radius = np.interp(z, [-.447, -.28, -.21, -.145, -.080, .02, .23, .4, .6],
+                           [.033, .028, .032, .061, .086, .087, .049, .035, .032])
+        # The shallow rolling on the rudder dies into a plain lower
+        # sheet. In grazing light 0450 shows only the vertical joint.
+        relief = .28 * height * np.clip((z - .10) / .20, 0, 1)
+        yz = wedge(0, y - radius, 0, radius, te, 0, relief, .00165)
         rows.append(np.column_stack((-yz[:, 2], yz[:, 1], np.full(len(yz), z))) - RUDDER)
     foil(part("Enamel", "Surface"), rows)
     p = np.array([0, rudder_te(0.025), 0.025]) - RUDDER

@@ -192,10 +192,11 @@ class Fasteners:
         rim = triangles(i, j, j + 8, i + 8)
         self.faces = np.vstack((rim, rim + 8, np.stack((i + 16, j + 16, i * 0 + 24), 1)))
 
-    def head(self, p, n):
+    def head(self, p, n, radius=0.00232):
         u, v, w = frame(n)
         radial = np.outer(self.c, u) + np.outer(self.s, v)
-        rings = [p + w * h + r * radial for h, r in (
+        scale = radius / 0.00232
+        rings = [p + w * h + r * scale * radial for h, r in (
             (-0.00016, 0.00232), (0.00094, 0.0021), (0.00134, 0.00124)
         )]
         normals = [unit(k * radial + w) for k in (4.1, 1.2, -0.28)]

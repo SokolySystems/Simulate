@@ -428,7 +428,7 @@ def accessories(assembly):
     deck = Cast(assembly.meshes["Airframe/NoseCowlingWhite"], 2)
     for s in (-1, 1):
         # Forward trim screw by the grip in 0435/36/57/62, deck screw in 0459.
-        stud(hw("Fasteners"), *top.seat((.916, .247), s), .0063)
+        stud(hw("Fasteners"), *top.seat((.919, .2485), s), .0063)
         stud(hw("Fasteners"), *deck.seat((s * .2832, 1.0471), 1), .006)
         for uv in [
             (1.126, 0.0184), (1.2947, 0.0256), (1.472, 0.0311), (1.6446, 0.0382),

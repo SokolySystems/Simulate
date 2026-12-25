@@ -66,7 +66,7 @@ def frame_buttons(heads, wall, side):
          (767.6, 26.2), (769, -1), (770.1, -41.1), (766, -78.4),
          (761.9, -108.9), (755.8, -137.9), (750.1, -169.1), (743, -208.8),
          (735.4, -248.3), (727.3, -288.9),],
-        [(515.7, -20.5), (511.5, -49.6), (507.1, -79.6), (503.3, -111),],
+        [(521.5, -13.7), (517.4, -42), (513.6, -71.8), (510, -101.7)],
         [(936.3, 94.5), (902.8, 91.8), (868.9, 89.7), (834.5, 88.4),
          (799.8, 86.5),],
         [(939.4, 37.3), (905.6, 35.6), (871, 33), (836.7, 31.1),
@@ -85,9 +85,6 @@ def frame_buttons(heads, wall, side):
             [(736.3, 24.9), (705.1, 22.3), (673.4, 20.7), (642.7, 18.3),
              (610.5, 17.5), (579, 15.8), (548.8, 13.9), (518.3, 12.1),
              (498.1, 11.2), (479.2, 9.9), (460, 8.6),],
-            [(467, -30.2), (472.6, -61.5), (479.5, -94), (486.5, -125.3),
-             (491.8, -157.1), (497.8, -188.7), (502.2, -213.7), (508.5, -237.9),
-             (513.7, -262.9),],
             [(714.8, -171), (678.3, -172.6), (643, -175.6), (605.9, -177.7),
              (569.4, -181.7), (533.5, -184.6),],
             [(-1294.7, -8.7), (-1291.8, -36.6), (-1291.3, -59.2), (-1290.2, -79),
@@ -110,15 +107,32 @@ def frame_buttons(heads, wall, side):
             [(736.9, 28.7), (706.1, 26), (674.8, 24.4), (642.9, 21.6),
              (610.3, 19.3), (578.3, 17.5), (546.5, 14.5), (515.9, 12.2),
              (494.7, 10.3), (474, 9.1), (454.9, 7.3),],
-            [(461.7, -27.4), (465.7, -58.7), (473.2, -90.7), (478.8, -124.2),
-             (483.8, -154.9), (489.7, -188), (495.2, -212.4), (499.2, -238.4),
-             (505.6, -262.4),],
             [(712.7, -167.1), (676.4, -170.6), (639.1, -174.5), (602.7, -177.2),
              (565.7, -180.3), (527.7, -183.3),],
         ])
+    # Project the three views of the jamb onto one developed row.
+    # Button pitch shortens between the stringer and the lower hinge.
+    rows.append([(472.3, -22.6), (479, -53.5), (486, -84.7), (492.8, -115.9),
+                 (498.5, -146.5), (504.3, -176.8), (509.2, -201), (514.6, -225.9),
+                 (520, -250.3)])
     for row in rows:
-        for yz in row:
-            heads.head(*wall.seat(np.array(yz) * 0.001, side))
+        for y, z in row:
+            # Follow the two stringers through the change of section
+            # at the cheek lap. Stations are shared by top and bottom.
+            if 440 <= y <= 940 and 5 <= z < 100:
+                stations = [440, 515, 635, 728, 810, 870, 940]
+                if side < 0:
+                    dy = [4, 3.8, 2, -.4, -.6, -.4, 2]
+                    dz = [4, 4.4, 4.3, 4, .6, -2.2, -5.3]
+                else:
+                    dy = [8, 7, 1, -3, -5.5, -8.1, -9.5]
+                    dz = [5, 4.5, -.4, -2.7, -2.3, -4, -6]
+                z += np.interp(y, stations, dz)
+                y += np.interp(y, stations, dy)
+            # The cheeks have broad, light rims on the dark ribbons.
+            # The smaller buttons above the splice keep a narrower lip.
+            radius = .00395 if 450 < y < 1000 and -290 < z < 0 else .00315
+            heads.head(*wall.seat(np.array([y, z]) * 0.001, side), radius if y > 0 else .00232)
 
 
 def baggage_frame(heads, wall, seams):
@@ -180,8 +194,9 @@ def fuselage(assembly):
             run(aft, tail, side, (y, heel), (y, -0.032), 0.035)
         frame_buttons(frames, wall, side)
         # Follow the splice below the lower stringer, then turn up at the doubler.
-        lap(seams, wall, side, (0.453, -0.002), (1.082, 0.036))
-        lap(seams, wall, side, (0.748, 0.014), (0.744, 0.184))
+        end = (1.082, .032) if side < 0 else (1.082, .028)
+        lap(seams, wall, side, (.453, .003), end)
+        lap(seams, wall, side, (.754, .015), (.745, .184))
         for z in (0.041, 0.101):
             run(frames, wall, side, (0.970, z), (1.064, z + 0.005), 0.033)
         run(frames, wall, side, (1.077, -0.43), (1.077, 0.001), 0.034)
@@ -250,8 +265,36 @@ def cap_hardware(assembly, fin):
         ]:
             lap(seam, fin, side, start, end)
         heads = Fasteners(moving("Rivet", "Pressings"))
+        # The circular nose skin laps the rudder sheet aft of the pushrod.
+        for a, b in ((-.4, -.214), (-.214, -.060), (-.060, .12)):
+            lap(moving("Seam", "NoseSeam"), rudder, side,
+                np.array([fin_aft(a) - .093, a]) - RUDDER[1:],
+                np.array([fin_aft(b) - .093, b]) - RUDDER[1:])
+        for z in np.linspace(-.396, -.18, 8):
+            heads.head(*rudder.seat((fin_aft(z) - .079, z) - RUDDER[1:], side))
         for z in np.linspace(-0.16, 1.19, 39):
             heads.head(*rudder.seat((fin_aft(z) - 0.066, z) - RUDDER[1:], side))
+
+
+def spar_splices(part, wing, heads, s):
+    """Rear spar lap, chordwise doublers and button rows visible in 0444 and 0455."""
+    edge = part("LapEdge", "SparLaps")
+    # Four dark fasteners on the upper doubler just outboard of the flap.
+    for x in (2.643, 2.668, 2.694, 2.720):
+        stud(part("BrakeSteel", "DoublerScrews"), *wing.seat((s * x, -.662), 1), .005)
+    for a, b, flap in ((.598, 2.56, True), (2.602, 5.095, False)):
+        def station(x, setback):
+            return (s * x, wing_control(x, flap)[4] + setback)
+
+        lap(edge, wing, 1, station(a, .009), station(b, .009))
+        for setback in (.021, .057):
+            run(heads, wing, 1, station(a, setback), station(b, setback), .036)
+    for x in (1.215, 1.642, 2.356, 2.581, 3.32, 4.156, 4.728):
+        y = wing_control(x, x <= BREAK)[4]
+        if x in (1.642, 2.581, 3.32, 4.728):
+            lap(edge, wing, 1, (s * (x + .010), y + .016), (s * (x + .010), .289))
+        if y < -.64:
+            run(heads, wing, 1, (s * x, y + .092), (s * x, -.565), .038)
 
 
 def flight(assembly, base):
@@ -263,6 +306,7 @@ def flight(assembly, base):
     stab = Cast(meshes["Airframe/Stabilizer"], 2)
     for s, hand in ((-1, "Left"), (1, "Right")):
         heads = Fasteners(part("Rivet", "Wing" + hand))
+        spar_splices(assembly.group("Airframe/WingServices", "wing_hardware"), wing, heads, s)
         for sign, y in ((-1, 0.078), (1, -0.523), (1, 0.096), (1, 0.287), (-1, 0.287)):
             run(heads, wing, sign, (0.594 * s, y), (5.22 * s, y), 0.041)
         run(heads, wing, -1, (0.974 * s, -0.49), (2.54 * s, -0.49), 0.0254)
