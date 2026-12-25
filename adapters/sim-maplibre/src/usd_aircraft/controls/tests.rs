@@ -44,6 +44,7 @@ fn every_authored_token_names_a_channel() {
         ("trim_elevator", ControlChannel::Trim(1)),
         ("trim_rudder", ControlChannel::Trim(2)),
         ("flap_selector", ControlChannel::FlapSelector),
+        ("flap_selector_off_up", ControlChannel::FlapSelectorOffUp),
         ("gear_lever", ControlChannel::GearLever),
         ("gear_position", ControlChannel::GearPosition),
         ("flap_angle", ControlChannel::FlapAngle),

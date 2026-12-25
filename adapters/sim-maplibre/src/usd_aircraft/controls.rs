@@ -28,6 +28,8 @@ pub enum ControlChannel {
     Trim(usize),
     /// The flap selector's detent: 0 `UP`, 1 `CLOSED`, 2 `MANEUVER`, 3 `DOWN`.
     FlapSelector,
+    /// Extra travel on leaving the UP gate of an unevenly spaced selector.
+    FlapSelectorOffUp,
     /// The landing-gear lever: 0 up, 1 down.
     GearLever,
     /// Measured tricycle gear extension, 0 stowed to 1 deployed.
@@ -85,6 +87,7 @@ impl ControlChannel {
                 _ => return None,
             }),
             Some(("flap", "selector")) => Self::FlapSelector,
+            Some(("flap", "selector_off_up")) => Self::FlapSelectorOffUp,
             Some(("gear", "position")) => Self::GearPosition,
             Some(("flap", "angle")) => Self::FlapAngle,
             Some(("latch", side)) => Self::HatchLatch(side_index(side)?),
@@ -124,6 +127,9 @@ impl ControlChannel {
                 FlapSelector::Maneuver => 2.0,
                 FlapSelector::Down => 3.0,
             },
+            Self::FlapSelectorOffUp => {
+                f64::from(u8::from(cockpit.flap_selector != FlapSelector::Up))
+            }
             Self::GearPosition
             | Self::FlapAngle
             | Self::GimbalPan

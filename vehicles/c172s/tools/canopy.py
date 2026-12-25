@@ -3,7 +3,7 @@
 import numpy as np
 from cowling import apron
 from panel import GLARE_STATIONS, glare_height
-from surfaces import X, Y, Z, catmull_rom, retaining_screw, triangles, unit
+from surfaces import X, Y, Z, catmull_rom, retaining_screw, rounded, triangles, unit
 
 # Measured anchors on c172.usdc with a fair curve through the wraparound
 # corners. Each half runs from the centre plane to the A-pillar. Adjacent
@@ -315,20 +315,14 @@ def windscreen(assembly, glass, aperture):
 def outlet(part, center, facing):
     """Recessed directional eyeball air vent in a tapered molded surround."""
     axis = unit(facing)
-    right = unit(np.cross(Z, axis))
-    up = np.cross(axis, right)
-    part("DoorTrim").revolve(
-        center,
-        axis,
-        [
-            (-0.051, 0.0365),
-            (-0.028, 0.0395),
-            (-0.014, 0.0380),
-            (-0.004, 0.0338),
-            (0.0, 0.0302),
-        ],
-        28,
-    )
+    if center[2] < .4:
+        part("DoorTrim").revolve(center, axis, [
+            (-.051, .0365), (-.028, .0395), (-.014, .038),
+            (-.004, .0338), (0., .0302)], 28)
+    else:
+        # Flat cream mounting disc visible in profile in 0399 and 0405.
+        part("DoorTrim").revolve(center, axis, [
+            (-.006, .051), (-.004, .054), (-.001, .054), (0., .052)], 40)
     # Turned satin-black retaining bezel with stepped inner groove.
     part("AnodizedBlack").revolve(
         center,
@@ -346,37 +340,18 @@ def outlet(part, center, facing):
         32,
         True,
     )
-    # Recessed dark duct throat + spherical rotating eyeball shell.
-    part("HardRubber").bar(center - 0.005 * axis, center - 0.001 * axis, 0.0218, 24)
-    ball_r = 0.0205
-    ball_profile = [
-        (0.001 + ball_r * np.cos(a) * 0.42, ball_r * np.sin(a))
-        for a in np.linspace(0.56 * np.pi, 0.24 * np.pi, 7)
-    ]
-    ball_profile += [
-        (0.0060, 0.0155),
-        (0.0045, 0.0138),
-        (0.0005, 0.0138),
-    ]
-    part("Yoke").revolve(center, axis, ball_profile, 28, True)
-    # Directional louver vanes and central thumb tab.
-    for height in (-0.009, -0.003, 0.003, 0.009):
-        span = 2.0 * np.sqrt(max(0.0136**2 - height**2, 1e-6))
-        part("Charcoal").box(
-            center + 0.0045 * axis + height * up,
-            (span, 0.005, 0.0014),
-            0.0006,
-            2,
-            (right, axis, -up),
-        )
-    part("Charcoal").box(
-        center + 0.0068 * axis,
-        (0.0028, 0.0065, 0.024),
-        0.0010,
-        2,
-        (right, axis, -up),
-    )
-    part("Chrome").bar(center + 0.005 * axis, center + 0.0102 * axis, 0.0024, 12)
+    # 0398 shows the silver dished valve in the lower outlet. The upper
+    # one in 0404 has a projecting black sleeve and a smaller dark core.
+    part("HardRubber").bar(center - .002 * axis, center + .001 * axis, .022, 32)
+    if center[2] < .4:
+        part("Alloy").revolve(center, axis, [(.0005, .020), (.007, .0195), (.008, .018),
+                                             (.004, .011), (.003, .005)], 36)
+        part("Retainer").bar(center + .003 * axis, center + .009 * axis, .0045, 16)
+    else:
+        part("Yoke").revolve(center, axis, [(0, .021), (.011, .021), (.014, .023),
+            (.020, .023), (.023, .020), (.024, .015), (.033, .014), (.033, .011),
+            (.031, .010), (0, .010)], 28, True)
+        part("Retainer").bar(center, center + .027 * axis, .011, 24)
 
 
 def post(inside, outer, edge, normal, up, side, aperture):
@@ -422,10 +397,21 @@ def post(inside, outer, edge, normal, up, side, aperture):
         closed=True,
     )
     toward = -side * X
-    loops = [p + np.outer(profile[:, 0], toward) + np.outer(profile[:, 1], Y) for p in path]
+    # Flare the single post shell in two directions as it rises to the
+    # header. The exterior path and all retaining strips stay on the rim.
+    loops = []
+    for p in path:
+        z = p[2]
+        width = np.interp(z, [.035, .118, .28, .46, .55, .615, .672],
+                          [.084, .078, .066, .067, .081, .112, .126])
+        depth = np.interp(z, [.035, .15, .35, .49, .58, .645, .672],
+                          [.108, .098, .083, .082, .086, .124, .136])
+        loops.append(p + np.outer(profile[:, 0] * width / .056, toward)
+                     + np.outer(profile[:, 1] * depth / .077, Y))
     section(inside("DoorTrim"), loops)
-    outlet(inside, np.array([side * 0.467, 0.314, 0.211]), -0.69 * side * X - Y + 0.06 * Z)
-    outlet(inside, np.array([side * 0.431, 0.266, 0.643]), -0.27 * side * X - Y - 0.22 * Z)
+    outlet(inside, np.array([side * .458, .535, .106]), -side * X - .42 * Y + .06 * Z)
+    retaining_screw(inside, [side * .4325, .193, .661], -Y, .0028)
+    outlet(inside, np.array([side * .4295, .2877, .5743]), -.44 * side * X - Y - .57 * Z)
     for z in [0.353, 0.518]:
         p = np.array([side * 0.478, np.interp(z, edge[:, 2], edge[:, 1]) - 0.033, z])
         retaining_screw(inside, p, toward)

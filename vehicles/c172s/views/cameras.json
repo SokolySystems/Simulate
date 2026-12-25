@@ -153,7 +153,7 @@
         "kind": "cockpit_look",
         "yaw_deg": 0.0,
         "pitch_deg": 0.0,
-        "eye_shift_frd_m": [0.090, 0.028, 0.320]
+        "eye_shift_frd_m": [0.090, 0.024, 0.346]
       }
     }
   ]

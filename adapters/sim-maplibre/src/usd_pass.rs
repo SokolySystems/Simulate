@@ -410,11 +410,7 @@ fn pack_part(
         PartSurface::Strand { radius_m } => ([0.0; 3], [radius_m, 0.0, 0.0, 0.0]),
     };
     let (glow, lamp) = uv_flood(glow, uv_lamp_enu, view.daylight);
-    let opacity = if part.role == PartRole::CabinGlass {
-        part_draw.opacity.min(0.28)
-    } else {
-        part_draw.opacity
-    };
+    let opacity = pane_opacity(part.role, part_draw.opacity);
     let [r, g, b] = material.diffuse_rgb;
     let block = DrawBlock {
         clip_from_part: (clip_from_enu * enu_from_part).as_mat4(),
@@ -480,6 +476,16 @@ fn uv_flood(glow: [f32; 3], lamp: Option<DVec3>, daylight: f32) -> ([f32; 3], [f
 
 fn screen_radiance(daylight: f32) -> f32 {
     SCREEN_RADIANCE * (SCREEN_NIGHT_SHARE + (1.0 - SCREEN_NIGHT_SHARE) * daylight)
+}
+
+// Cap the haze of ordinary cabin glazing. Dense sun filters need their
+// authored absorption in glass() to attenuate the sky behind the blade.
+fn pane_opacity(role: PartRole, opacity: f32) -> f32 {
+    if role == PartRole::CabinGlass && opacity < 0.70 {
+        opacity.min(0.28)
+    } else {
+        opacity
+    }
 }
 
 fn emissive(rgb: [f32; 3], scale: f32, glow: [f32; 3], metallic: f32) -> [f32; 4] {

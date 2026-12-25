@@ -16,28 +16,54 @@ GRAIN_PITCH_M = {
     "InstrumentInsert": 0.00052,
     "Shroud": 0.00075,
     "Yoke": 0.00045,
+    "Panel": 0.00042,
+    "Liner": 0.001,
+    "WindowTaupe": 0.0008,
 }
 # Finishes with a relief of their own in `relief.wgsl`, and the pitch of its pattern in metres.
 RELIEF = {
-    "Leather": ("leather", 0.024),
+    "Leather": ("leather", 0.0075),
     "Webbing": ("webbing", 0.0020),
     "Strap": ("webbing", 0.0020),
+    "StrapWarp": ("webbing", 0.0020),
     "Textile": ("tweed", 0.0026),
-    "Carpet": ("fleece", 0.0048),
-    "Panel": ("handled", 0.032),
+    "Carpet": ("fleece", 0.00185),
+    "Vinyl": ("leather", 0.013),
+    "HubLeather": ("leather", 0.004),
+    "Crackle": ("crackle", 0.0018),
+    "Scuffed": ("handled", 0.030),
+    "Quilt": ("wrinkled", 0.017),
+    "Pocket": ("leather", 0.015),
+    "FurBinding": ("shearling", 0.004),
+    "Sheepskin": ("shearling", 0.0059),
+    "SeatPile": ("shearling", 0.0096),
+    "Speaker": ("tweed", 0.0018),
 }
 
 FINISHES = {
-    "Leather": ((0.311, 0.317, 0.329), 0.0, 0.46),
+    "Leather": ((0.255, 0.212, 0.184), 0.0, 0.37),
     "Piping": ((0.24, 0.224, 0.205), 0.0, 0.72),
-    "DoorTrim": ((0.398, 0.402, 0.410), 0.0, 0.62),
-    "Textile": ((0.300, 0.292, 0.311), 0.0, 0.93),
-    "Carpet": ((0.092, 0.096, 0.102), 0.0, 0.98),
-    "SeamGap": ((0.140, 0.141, 0.145), 0.0, 0.95),
-    "Webbing": ((0.118, 0.121, 0.125), 0.0, 0.87),
-    "Strap": ((0.470, 0.475, 0.510), 0.0, 0.80),
+    "DoorTrim": ((0.477, 0.458, 0.427), 0.0, 0.62),
+    "Textile": ((0.264, 0.224, 0.193), 0.0, 0.93),
+    "Carpet": ((0.157, 0.140, 0.115), 0.0, 0.98),
+    "FurBinding": ((0.007, 0.006, 0.008), 0.0, 0.96),
+    "InlayYarn": ((0.180, 0.146, 0.123), 0.0, 0.90),
+    "Sheepskin": ((0.534, 0.494, 0.493), 0.0, 0.93),
+    "SeatPile": ((0.534, 0.494, 0.493), 0.0, 0.93),
+    "Liner": ((0.231, 0.212, 0.206), 0.0, 0.63),
+    "WindowTaupe": ((0.264, 0.229, 0.215), 0.0, 0.52),
+    "Pocket": ((0.053, 0.066, 0.081), 0.0, 0.48),
+    "Quilt": ((0.014, 0.015, 0.019), 0.0, 0.45),
+    "Speaker": ((0.038, 0.034, 0.033), 0.32, 0.62),
+    "Scuffed": ((0.042, 0.041, 0.043), 0.28, 0.46),
+    "BluedSteel": ((0.050, 0.048, 0.055), 0.83, 0.18),
+    "Alloy": ((0.272, 0.275, 0.282), 0.74, 0.34),
+    "Washer": ((0.201, 0.212, 0.228), 0.0, 0.43, 0.82),
+    "Webbing": ((0.016, 0.015, 0.017), 0.0, 0.87),
+    "StrapWarp": ((0.34, 0.30, 0.275), 0.0, 0.80),
+    "Strap": ((0.225, 0.194, 0.172), 0.0, 0.80),
     "Radio": ((0.125, 0.131, 0.139), 0.06, 0.45),
-    "Panel": ((0.214, 0.223, 0.223), 0.03, 0.72),
+    "Panel": ((0.134, 0.144, 0.159), 0.03, 0.50),
     "InstrumentInsert": ((0.150, 0.156, 0.156), 0.06, 0.68),
     "Retainer": ((0.094, 0.090, 0.088), 0.62, 0.33),
     "HorizonSky": ((0.072, 0.420, 0.820), 0.0, 0.58),
@@ -52,8 +78,23 @@ FINISHES = {
     "Selector": ((0.735, 0.702, 0.616), 0.0, 0.43),
     "Red": ((0.73, 0.027, 0.015), 0.0, 0.37),
     "FuelCapRed": ((0.56, 0.022, 0.018), 0.04, 0.22),
-    "DisplayLit": ((0.0, 0.0, 0.0), 0.0, 0.82),
+    "DarkLCD": ((0.002, 0.0025, 0.0035), 0.0, 0.115),
+    "BlackGlass": ((0.022, 0.026, 0.032), 0.0, 0.045, 0.09),
+    "Crackle": ((0.016, 0.017, 0.021), 0.04, 0.41),
+    "Vinyl": ((0.015, 0.016, 0.020), 0.0, 0.55),
+    "HubLeather": ((0.024, 0.025, 0.030), 0.0, 0.48),
+    "BlackGloss": ((0.009, 0.010, 0.013), 0.0, 0.21),
+    "Carrier": ((0.38, 0.435, 0.52), 0.18, 0.40),
+    "Nylon": ((0.52, 0.54, 0.56), 0.0, 0.35),
+    "Ivory": ((0.80, 0.76, 0.66), 0.0, 0.39),
+    "Orange": ((0.90, 0.116, 0.024), 0.0, 0.37),
+    "ScaleBlue": ((0.33, 0.60, 0.82), 0.0, 0.4),
+    "Blue": ((0.017, 0.25, 0.61), 0.0, 0.33),
+    "Yellow": ((0.73, 0.62, 0.09), 0.17, 0.36),
+    "CompassBrown": ((0.072, 0.046, 0.039), 0.0, 0.44),
+    "LampStrip": ((0.92, 0.91, 0.87), 0.0, 0.35),
     "DisplayOff": ((0.009, 0.018, 0.026), 0.04, 0.19),
+    "GlazingRubber": ((0.093, 0.082, 0.078), 0.0, 0.41),
     "DoorSeal": ((0.083, 0.095, 0.105), 0.0, 0.61),
     "Seam": ((0.31, 0.316, 0.325), 0.0, 0.61),
     "Rib": ((0.615, 0.628, 0.638), 0.0, 0.39),
@@ -69,7 +110,8 @@ FINISHES = {
     "WhiteJewel": ((0.55, 0.54, 0.50), 0.08, 0.14),
     # Translucent finishes: (diffuse_rgb, metallic, roughness, opacity).
     "CoverGlass": ((0.86, 0.90, 0.92), 0.0, 0.04, 0.085),
-    "VisorTint": ((0.06, 0.09, 0.07), 0.0, 0.08, 0.44),
+    "VisorRail": ((0.071, 0.043, 0.056), 0.68, 0.26),
+    "VisorTint": ((0.0015, 0.0035, 0.0030), 0.0, 0.10, 0.958),
 }
 
 
@@ -166,6 +208,17 @@ def retaining_screw(part, p, normal=-Y, radius=0.0032):
         part("HardRubber").bar(end - slot * axis, end + slot * axis, radius * 0.145, 5)
 
 
+def fluted_grip(mesh, center, axis, radius, length, teeth):
+    """Straight cut grip with a rounded shoulder and a flat cap (0412)."""
+    u, v, w = frame(axis)
+    c, s = circle(3 * teeth)
+    radial = np.outer(c, u) + np.outer(s, v)
+    inset = np.tile([.00035, 0., 0.], teeth)[:, None]
+    mesh.loft([center + d * w + radial * (r - scale * inset)
+               for d, r, scale in [(0., radius - .00045, 0.), (.00045, radius, 1.),
+                                   (length - .00065, radius, 1.), (length, radius - .00055, 0.)]])
+
+
 def knurl_grip(mesh, center, axis, radius, length, teeth=22, rows=4, depth=0.00042):
     """Faceted diamond-knurled cylindrical barrel with flat end caps."""
     u, v, w = frame(axis)
@@ -231,6 +284,27 @@ def rounded(width, height, radius, segments):
         t = (i + np.linspace(0, 1, segments + 1)) * (np.pi / 2)
         arcs.append(np.stack((sx * (w - r) + r * np.cos(t), sy * (h - r) + r * np.sin(t)), 1))
     return np.vstack(arcs)
+
+
+def window_frame(mesh, centre, width, height, radius, window, offset, depth, bevel, x=0):
+    """Rolled outside edge and splayed inner lip, with flat front and rear lands."""
+    def ring(w, h, r, projection, shift=0):
+        u, v = rounded(w, h, r, 6).T
+        return centre - projection * Y + np.outer(u, X) + np.outer(v + shift, Z)
+
+    outer = [ring(width, height, radius, 0)]
+    for angle in np.linspace(0, np.pi / 2, 6):
+        s = bevel * (1 - np.cos(angle))
+        p = depth - bevel * (1 - np.sin(angle))
+        outer.append(ring(width - 2 * s, height - 2 * s, radius - s, p))
+    w, h = window
+    r = min(0.003, h * 0.3)
+    lip = ((bevel, depth), (0.25 * bevel, depth - 0.5 * bevel), (0, depth - bevel), (0, 0))
+    inner = [x * X + ring(w + 2 * d, h + 2 * d, r + d, y, offset) for d, y in lip]
+    mesh.loft(outer, caps=False)
+    mesh.loft([outer[-1], inner[0]], caps=False)
+    mesh.loft(inner, caps=False)
+    mesh.loft([inner[-1], outer[0]], caps=False)
 
 
 def weighted_normals(points, faces):
@@ -459,6 +533,8 @@ def finish(stage, name):
             ("metallic", Sdf.ValueTypeNames.Float, metal),
             ("roughness", Sdf.ValueTypeNames.Float, rough),
         ]
+        if name == "LampStrip":
+            inputs.append(("emissiveColor", Sdf.ValueTypeNames.Color3f, Gf.Vec3f(.74, .73, .69)))
         if opacity is not None:
             inputs.append(("opacity", Sdf.ValueTypeNames.Float, opacity))
         for key, ty, value in inputs:
@@ -522,6 +598,14 @@ class Assembly:
             UsdShade.MaterialBindingAPI.Apply(prim)
             prim.CreateRelationship("material:binding").SetTargets([finish(self.stage, material)])
             prim.CreateAttribute("sim:partRole", Sdf.ValueTypeNames.Token).Set(role)
+            # Keep sub-millimetre detail in the shadow geometry, without
+            # tracing a separate irradiance sample for each facet.
+            detail = ("/Knurls", "/Fasteners", "/Washer", "/Weave", "/TrackHoles")
+            if name.startswith("Cabin/") and name.endswith(detail):
+                prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
+            if name.endswith(("/BackNap", "/ApronNap")):
+                prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
+                prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
             if material in GRAIN_PITCH_M:
                 prim.CreateAttribute("sim:grainPitchM", Sdf.ValueTypeNames.Float).Set(
                     GRAIN_PITCH_M[material]

@@ -123,16 +123,12 @@ def build_panels(shared, directory):
     analog = layer("analog panel")
     equipment = json.loads((VEHICLE / "design/analog_panel.json").read_text())
     panel.build(analog, json.loads(pack_file.read_text()), equipment)
-    # The original analog panel batched fixed fittings by finish. Where it
-    # overrides a common mesh, retain the common vertices at the end as before.
-    for name, mesh in analog.meshes.items():
-        if name in shared.meshes:
-            fixed = shared.meshes[name]
-            mesh.add(np.vstack(fixed.points), np.vstack(fixed.faces), np.vstack(fixed.normals))
     export(analog, directory / "n172sp_panel.usdc")
 
     glass = layer("glass panel")
     glass_panel.build(glass, json.loads((VEHICLE / "design/glass_panel.json").read_text()))
+    if analog.meshes.keys() & shared.meshes.keys() or glass.meshes.keys() & shared.meshes.keys():
+        raise ValueError("cluster masks shared equipment")
     export(glass, directory / "n642sp_panel.usdc")
 
 

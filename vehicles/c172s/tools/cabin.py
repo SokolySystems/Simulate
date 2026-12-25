@@ -2,11 +2,13 @@
 
 from collections import Counter
 
-import c172_upholstery as upholstery
+from seat_trim import seat_pair
 import canopy
+import footwell
+import headliner
 import numpy as np
 from pxr import UsdGeom
-from surfaces import Mesh, X, Y, Z, catmull_rom, knurl_grip, retaining_screw, rounded, unit
+from surfaces import Mesh, X, Y, Z, catmull_rom, retaining_screw, rounded, unit
 
 
 def glazing(assembly, base):
@@ -76,7 +78,7 @@ def inset_window(glass, outer, cabin, rim):
         [(-0.004, -0.006), (0.006, -0.005), (0.007, 0.001), (0.004, 0.004), (-0.004, 0.003)],
     )
     band(
-        cabin("DoorTrim"),
+        cabin("WindowTaupe"),
         [
             (-0.013, -0.039),
             (-0.002, -0.039),
@@ -86,6 +88,17 @@ def inset_window(glass, outer, cabin, rim):
             (-0.012, -0.008),
         ],
     )
+    # The three beads of the interior glazing rubber turn together round
+    # the door corners. Leave the exterior bead and glass edge on the rim.
+    if path[:, 1].max() > 0.:
+        profile = []
+        for offset in (-.009, .001, .011):
+            for t in np.linspace(0., np.pi, 6, endpoint=False):
+                profile.append((offset - .005 * np.cos(t), -.072 - .0048 * np.sin(t)))
+        # The ledge reaches X 469 mm. Run the beads inboard of the
+        # ledge and the folding latch, then return through the trim.
+        profile.extend([(.016, -.072), (.006, -.031), (-.014, -.031)])
+        band(cabin("GlazingRubber", "WindowRubber"), profile)
     band(
         cabin("DoorSeal"),
         [(0, -0.012), (0.008, -0.014), (0.009, -0.004), (0.006, -0.003), (0, -0.003)],
@@ -168,190 +181,115 @@ def door_rails(part, side):
     canopy.section(part("DoorTrim"), jamb)
 
 
-def back_seams(width, height, bolster):
-    """Side bolsters, and a shoulder panel over a split lumbar pad."""
-    low, high, across = -height / 2, height / 2, -0.045
-    return [
-        ((-bolster, low), (-bolster, high)),
-        ((bolster, low), (bolster, high)),
-        ((-bolster, across), (bolster, across)),
-        ((0.0, low), (0.0, across)),
-    ]
+def moulding(part, side):
+    """Draw the folds and the latch recess into the vinyl below the fixed rails."""
+    loops = []
+    # The diagonal creases continue forward all the way under the dashboard.
+    for y in np.r_[np.linspace(-.59, .35, 30, endpoint=False), np.linspace(.35, .972, 18)]:
+        top = np.interp(y, [-.59, -.47, -.162, .31, .58, .832], [.064, .045, .069, .127, .128, .088])
+        z = np.r_[np.linspace(-.585, -.30, 7, endpoint=False), np.linspace(-.30, top, 31)]
+        slope = -.020 + .063 * y
+        forward = np.clip((y - .302) / .045, 0, 1)
+        x = .482 - .013 * forward
+        x -= .009 * np.exp(-((z - slope) / .019)**2)
+        x -= .012 * np.exp(-((z - slope + .196) / .020)**2)
+        x -= .012 * forward * np.exp(-((z + .146 - .47 * (y - .28)) / .028)**2)
+        x -= .007 * np.exp(-((z + .34) / .046)**2)
+        # Pulled-in latch well and the parting line of the forward trim.
+        x += .015 * np.exp(-((y - .157) / .083)**4 - ((z + .094) / .031)**4)
+        x += .004 * np.exp(-((y - .310) / .009)**2)
+        # Flare into the panel return. A flat continuation occludes the
+        # two outboard breakers in the oblique 0394 view.
+        clearance = np.interp(y, [.33, .49, .585, .664], [0, 1, 1, 0])
+        clearance *= np.clip((z + .166) / .108, 0, 1)
+        x += clearance * (.497 - x)
+        inner = np.column_stack([side * x, np.full_like(z, y), z])
+        outer = inner[::-1].copy()
+        outer[:, 0] = side * .506
+        loops.append(np.vstack([inner, outer])[::side])
+    part("DoorTrim", "DoorCards").brow(loops, hard_sides=True)
+    axes = (Y, -X, Z)
+    part("WindowTaupe").box((side * .489, .154, -.092), (.128, .008, .034), .014, 5, axes, .002)
+    part("HardRubber").box((side * .483, .152, -.090), (.114, .005, .024), .010, 5, axes, .002)
+    part("BluedSteel").bar((side * .489, .195, -.091), (side * .431, .195, -.091), .007, 16)
+    part("Yoke", "Latch").box((side * .433, .169, -.089), (.066, .014, .016), .006, 4, axes, .004)
+    # Sculpted shelf wraps around the base of the pull.
+    loops = []
+    for y, depth, height in ((-.530, .015, .020), (-.492, .036, .035), (-.389, .053, .048),
+                              (-.035, .064, .055), (.154, .067, .060), (.218, .054, .053),
+                              (.264, .022, .034), (.281, .012, .015)):
+        u, v = rounded(depth, height, .014, 5).T
+        loops.append([side * (.495 - depth / 2), y, -.147 + .040 * y] +
+                     np.outer(u, X) - np.outer(v, Z))
+    part("DoorTrim", "Armrest").loft(loops)
+    for y in (-.445, -.215, .089, .284, .43, .568):
+        x = .495 if y > .55 else (.485 if y > .31 else .476)
+        retaining_screw(part, [side * x, y, -.020 + .063 * y], -side * X, .0028)
 
 
-def rear_belts(part, side, y):
-    # Short lap straps and outboard buckles rest on the cushion, as seen on 172S8060.
-    strap = [
-        (side * x, y + dy, z)
-        for x, dy, z in (
-            (0.014, -0.200, -0.300),
-            (0.021, -0.158, -0.243),
-            (0.050, -0.132, -0.238),
-            (0.085, -0.118, -0.236),
-            (0.130, -0.112, -0.236),
-            (0.175, -0.108, -0.236),
-        )
-    ]
-    part("Webbing").sweep(strap, 1.0, Z, section=rounded(0.042, 0.006, 0.002, 2))
-    buckle = np.array(strap[-1])
-    part("Yoke").box(buckle, (0.044, 0.020, 0.050), 0.005, bevel=0.004)
-    part("Brushed").box(buckle + 0.009 * Y, (0.028, 0.006, 0.036), 0.003)
-    part("Charcoal").box(buckle + 0.012 * Y, (0.021, 0.003, 0.026), 0.002)
+def inlay(mesh, side, edge):
+    """Dark cells in the woven insert. Each course is offset from the last."""
+    rng = np.random.default_rng(400)
+    for i in range(34):
+        for j in range(13):
+            y = -.968 + .0089 * i + .003 * (j % 2) + rng.uniform(-.0013, .0013)
+            lo, hi = edge(y)
+            z = lo + .007 + j * .0082 + rng.uniform(-.0016, .0016)
+            if z > hi - .008:
+                continue
+            theta = rng.uniform(-.53, .37) + np.arange(5) * (2 * np.pi / 5)
+            r = rng.uniform(.0029, .0048, len(theta))
+            cell = np.column_stack([np.full(5, side * .4376),
+                                    y + r * np.cos(theta), z + r * np.sin(theta)])
+            mesh.loft([cell - .00035 * X, cell + .00035 * X])
 
 
-def seat_pair(assembly, front):
-    part = assembly.group("Cabin/" + ("FrontSeats" if front else "RearBench"))
-    y = 0.004 if front else -0.87
-    centre = 0.225 if front else 0.201
-    for side in (-1, 1):
-        x = side * centre
-        # Recline the back, the head restraint and its support rods together.
-        upright = np.array([0, -0.135, 0.99085])
-        ahead = np.cross(upright, X)
-        back = np.array([x, y - 0.238, 0.029 if front else -0.034])
-        height = 0.648 if front else 0.532
-        width = 0.405 if front else 0.391
-        bolster = 0.122 if front else 0.118
-        upholstery.padded(
-            part("Leather"), back, width, height, 0.126, (-X, upright, ahead),
-            back_seams(width, height, bolster), bolster if front else None,
-            gap=part("SeamGap"),
-        )
-        for dx in (-0.068, 0.068):
-            p = back + dx * X + (height * 0.5 - 0.027) * upright
-            # Molded plastic headrest guide escutcheon + chrome rod.
-            part("Charcoal").revolve(
-                p + 0.024 * upright,
-                upright,
-                [(-0.004, 0.0145), (0.002, 0.0145), (0.006, 0.0115), (0.006, 0.0072), (-0.004, 0.0072)],
-                18,
-                True,
-            )
-            part("Chrome").bar(p, p + 0.106 * upright, 0.0065, 16)
-        head = back + (height * 0.5 + 0.088) * upright
-        upholstery.padded(part("Leather"), head, 0.253, 0.133, 0.125, (-X, upright, ahead))
-        if front:
-            # A thigh pad ahead of a split seat pad, between the side bolsters.
-            upholstery.padded(
-                part("Leather"), np.array([x, y, -0.324]), 0.410, 0.488, 0.141,
-                seams=[
-                    ((-0.125, -0.244), (-0.125, 0.244)),
-                    ((0.125, -0.244), (0.125, 0.244)),
-                    ((-0.125, 0.045), (0.125, 0.045)),
-                    ((0.0, -0.244), (0.0, 0.045)),
-                ],
-                bolster=0.125,
-                gap=part("SeamGap"),
-            )
-        # Slotted aluminum seat rails, sculpted base frames and adjustment levers.
-        for dx in (-0.129, 0.129):
-            part("Brushed").box((x + dx, y, -0.468), (0.025, 0.558, 0.017), 0.003, bevel=0.0015)
-            part("Charcoal").box((x + dx, y, -0.459), (0.009, 0.530, 0.003), 0.001)
-            for ry in np.linspace(y - 0.23, y + 0.23, 14):
-                part("HardRubber").bar((x + dx, ry, -0.460), (x + dx, ry, -0.457), 0.0028, 8)
-            part("Charcoal").box((x + dx, y, -0.42), (0.023, 0.332, 0.090), 0.008, bevel=0.003)
-        part("Webbing").box((x, y, -0.392), (0.344, 0.399, 0.034), 0.015)
-        if front:
-            # Front seat-track release bar and outboard recline lever.
-            bar_y = y + 0.238
-            part("Chrome").sweep(
-                [
-                    (x - 0.115, bar_y - 0.045, -0.405),
-                    (x - 0.105, bar_y + 0.015, -0.405),
-                    (x + 0.105, bar_y + 0.015, -0.405),
-                    (x + 0.115, bar_y - 0.045, -0.405),
-                ],
-                0.0045,
-                Z,
-                10,
-            )
-            lever_p = np.array([x + side * 0.212, y - 0.095, -0.365])
-            part("Chrome").bar(lever_p - side * 0.024 * X, lever_p, 0.0045, 10)
-            part("Yoke").box(lever_p + 0.016 * Y, (0.012, 0.056, 0.018), 0.005, 3, bevel=0.002)
-            buckle = np.array([x - side * 0.174, y - 0.130, -0.209])
-            part("Webbing").box(buckle - 0.042 * Z, (0.028, 0.050, 0.128), 0.011)
-            part("Yoke").box(buckle, (0.033, 0.057, 0.057), 0.008, bevel=0.004)
-            part("Red").box(buckle + 0.028 * Z, (0.022, 0.037, 0.006), 0.002, bevel=0.001)
-        else:
-            rear_belts(part, side, y)
-        # Stowed three-point harness follows the outboard bolster.
-        belt = upholstery.shoulder_belt(side, centre, y, back, height, ahead, upright)
-        part("Strap").sweep(belt, 1.0, X, section=rounded(0.038, 0.004, 0.001, 1))
-        part("Webbing").bar(np.array(belt[0]) - 0.065 * Y - 0.046 * Z, belt[0], 0.009)
-        part("Fasteners").box(np.array(belt[0]), (0.043, 0.019, 0.027), 0.004)
-        part("Fasteners").box(np.array(belt[3]) + 0.007 * Y, (0.041, 0.009, 0.032), 0.004)
-        part("Charcoal").box(np.array(belt[3]) + 0.012 * Y, (0.034, 0.006, 0.023), 0.004)
-        if front:
-            # Elastic map pockets stitched onto the back of the front seats.
-            p = back - 0.066 * ahead - 0.125 * upright
-            part("Leather").box(p, (0.296, 0.017, 0.222), 0.027, 3, (X, ahead, upright), 0.007)
-            p = p + 0.104 * upright - 0.007 * ahead
-            part("Piping").bar(p - 0.134 * X, p + 0.134 * X, 0.003)
-    if not front:
-        # Two places divided by a raised strip, each split behind its thigh pad.
-        seams = []
-        for side in (-1, 1):
-            inner, outer = side * 0.078, side * 0.318
-            seams += [
-                ((inner, -0.2395), (inner, 0.2395)),
-                ((outer, -0.2395), (outer, 0.2395)),
-                ((inner, 0.030), (outer, 0.030)),
-                ((side * centre, -0.2395), (side * centre, 0.030)),
-            ]
-        upholstery.padded(
-            part("Leather"),
-            np.array([0, y, -0.324]),
-            0.830,
-            0.479,
-            0.141,
-            seams=seams,
-            gap=part("SeamGap"),
-        )
+def quarter_panel(part, side):
+    """Rear moulding with a swept woven insert above a shallow shelf (0400)."""
+    axes = (Y, -X, Z)
+    part("Liner").box((side * .458, -.972, -.238), (.719, .029, .687), .042, 6, axes, .011)
+    # The lower moulding sweeps down over the wheel of the seat belt.
+    lip = []
+    for y in np.linspace(-1.081, -.618, 25):
+        u, v = rounded(.021, .018, .007, 3).T
+        z = -.139 - .191 * ((y + .61) / .46)**2
+        lip.append([side * .443, y, z] + np.outer(u, X) - np.outer(v, Z))
+    part("Liner", "PocketFold").loft(lip)
+
+    def edge(y):
+        t = (y + .976) / .311
+        floor = -.067 + .022 * t
+        return floor, floor + .010 + .099 * np.sin(1.39 * t)
+
+    loops = []
+    for y in np.linspace(-.976, -.665, 26):
+        lo, hi = edge(y)
+        u, v = rounded(.010, hi - lo, .004, 3).T
+        loops.append([side * .443, y, (lo + hi) / 2] + np.outer(u, X) - np.outer(v, Z))
+    part("Textile", "QuarterInsert").loft(loops)
+    inlay(part("InlayYarn", "Weave"), side, edge)
+    shelf = []
+    for y in np.linspace(-.995, -.649, 15):
+        u, v = rounded(.055, .031, .010, 5).T
+        shelf.append([side * .434, y, edge(y)[0] - .016] + np.outer(u, X) - np.outer(v, Z))
+    part("Liner", "ArmShelf").loft(shelf)
+    for y in (-.713, -.747):
+        p = np.array([side * .433, y, edge(y)[0] - .0005])
+        part("Alloy").revolve(p, Z, [(-.004, .010), (.003, .010), (.005, .008)], 20)
+        part("Brushed").bar(p + .005 * Z, p + .0056 * Z, .006, 16)
+    # Turn the liner down to the upper edge of the quarter light.
+    rings = []
+    for y, w, low, high in ((-1.21, .405, .392, .482), (-1.06, .440, .401, .532),
+                            (-.86, .46, .418, .581), (-.628, .47, .437, .618)):
+        u, v = rounded(.043, high - low, .013, 4).T
+        rings.append([side * w, y, .5 * (high + low)] + np.outer(u, X) - np.outer(v, Z))
+    part("Liner", "QuarterRail").loft(rings)
 
 
 def side_walls(part, side):
-    # +Y points forward, +Z up. This section is inset in the left or right wall.
     axes = (Y, -X, Z)
-    part("DoorTrim").box(
-        (side * 0.495, -0.101, -0.193), (0.918, 0.019, 0.497), 0.059, 4, axes, 0.009
-    )
-    part("Textile").box(
-        (side * 0.482, -0.151, -0.096), (0.723, 0.012, 0.150), 0.041, 3, axes, 0.003
-    )
-    # Contoured padded armrest with recessed door-pull well and piping welt.
-    arm_y = np.linspace(-0.465, 0.085, 13)
-    arm_loops = []
-    for y_pos in arm_y:
-        t = (y_pos + 0.465) / 0.550
-        taper = 0.72 + 0.28 * np.sin(np.clip(t, 0.0, 1.0) * np.pi) ** 0.45
-        w_x = 0.068 * taper
-        h_z = 0.058 * (0.84 + 0.16 * taper)
-        sec = rounded(w_x, h_z, min(w_x, h_z) * 0.36, 4)
-        arm_loops.append(
-            np.array([side * (0.495 - w_x * 0.5), y_pos, -0.180])
-            + np.outer(sec[:, 0], side * X)
-            + np.outer(sec[:, 1], Z)
-        )
-    canopy.section(part("Leather"), arm_loops)
-    # Recessed dark finger-pull pocket under forward armrest + chrome trim screws.
-    part("Charcoal").box((side * 0.464, -0.055, -0.194), (0.118, 0.014, 0.022), 0.008, 3, axes)
-    part("Shroud").box((side * 0.477, -0.10, -0.429), (0.9, 0.036, 0.105), 0.036, 3, axes)
-    # Kick panel from the door sill to the firewall. Cover the exposed hinge
-    # and meet the floor even where the generic skin leans outboard.
-    part("Carpet").box((side * 0.477, 0.591, -0.289), (0.496, 0.032, 0.396), 0.014, 3, axes, 0.004)
-    part("Shroud").box((side * 0.475, -0.092, -0.309), (0.48, 0.021, 0.152), 0.017, 4, axes, 0.004)
-    part("Piping").box((side * 0.465, -0.092, -0.237), (0.478, 0.018, 0.013), 0.006, 3, axes)
-    # Recessed interior door-latch bezel, sculpted chrome handle and lock tab.
-    part("Yoke").box((side * 0.474, 0.126, -0.085), (0.112, 0.024, 0.046), 0.014, 4, axes, 0.003)
-    part("HardRubber").box((side * 0.468, 0.126, -0.085), (0.092, 0.014, 0.032), 0.009, 3, axes)
-    part("Chrome").box((side * 0.459, 0.118, -0.082), (0.076, 0.010, 0.014), 0.006, 3, axes, 0.002)
-    part("Chrome").bar((side * 0.472, 0.155, -0.082), (side * 0.456, 0.155, -0.082), 0.0065, 12)
-    part("Red").box((side * 0.462, 0.166, -0.085), (0.016, 0.007, 0.010), 0.002, 2, axes)
-    for sy in (-0.34, 0.04):
-        retaining_screw(part, np.array([side * 0.484, sy, -0.018]), -side * X, 0.0026)
-    # Rear wall tapers into the baggage shelf. Cover the base of the aft window.
-    part("DoorTrim").box((side * 0.445, -0.898, -0.213), (0.646, 0.032, 0.475), 0.031, 4, axes)
-    part("Textile").box((side * 0.429, -0.872, -0.111), (0.458, 0.014, 0.116), 0.037, 4, axes)
+    moulding(part, side)
+    quarter_panel(part, side)
     # Centre pillars and upper door trim. The front posts belong to the screen.
     part("DoorTrim").box(
         (side * 0.505, -0.612, 0.071), (0.069, 0.027, 0.972), 0.028, 4, axes, 0.007
@@ -370,92 +308,10 @@ def side_walls(part, side):
 
 def interior(assembly):
     part = assembly.group("Cabin/Lining")
-    # Keep the footwells and the floor drawn independently of the exterior skin.
-    part("Carpet").box((0, -0.194, -0.490), (0.961, 2.161, 0.026), 0.010)
-    part("Carpet").box((0, 0.834, -0.245), (0.981, 0.041, 0.484), 0.048)
-    part("Carpet").box((0, -1.371, -0.166), (0.796, 0.046, 0.641), 0.024)
-    part("DoorTrim").box((0, -1.530, 0.129), (0.727, 0.397, 0.021), 0.009)
-    # Smoothly curved interior roof headliner following the high-wing underside.
-    roof = catmull_rom(
-        [
-            (-0.911, 0.610, 0.475),
-            (-0.756, 0.642, 0.494),
-            (-0.23, 0.709, 0.506),
-            (0.102, 0.747, 0.506),
-            (0.292, 0.761, 0.501),
-            (0.390, 0.745, 0.472),
-        ],
-        samples_per_seg=4,
-    )
-    upper_arc = catmull_rom(
-        [(-1.0, -0.101), (-0.87, -0.012), (-0.48, 0.008), (0.0, 0.015), (0.48, 0.008), (0.87, -0.012), (1.0, -0.101)],
-        samples_per_seg=4,
-    )
-    lower_arc = catmull_rom(
-        [(1.0, -0.125), (0.86, -0.032), (0.48, -0.012), (0.0, -0.005), (-0.48, -0.012), (-0.86, -0.032), (-1.0, -0.125)],
-        samples_per_seg=4,
-    )
-    loops = [
-        [(w * u, y, z + dz) for u, dz in upper_arc] + [(w * u, y, z + dz) for u, dz in lower_arc]
-        for y, z, w in roof
-    ]
-    part("DoorTrim").brow(loops)
-    # Overhead cabin console: speaker grille, dome light, swivelling map lights and dimmer.
-    part("DoorTrim").box((0, 0.087, 0.724), (0.148, 0.355, 0.044), 0.024, 4, bevel=0.008)
-    part("Charcoal").box((0, 0.058, 0.701), (0.104, 0.104, 0.011), 0.012, 4, bevel=0.003)
-    # Overhead cabin speaker circular grille + concentric acoustic slots.
-    part("AnodizedBlack").revolve(
-        (0, -0.020, 0.703),
-        -Z,
-        [(0, 0.046), (0.004, 0.046), (0.005, 0.042), (0.002, 0.040), (0, 0.040)],
-        32,
-        True,
-    )
-    part("HardRubber").bar((0, -0.020, 0.703), (0, -0.020, 0.700), 0.040, 28)
-    for dy in np.linspace(-0.028, 0.028, 7):
-        span = 2.0 * np.sqrt(max(0.035**2 - dy**2, 1e-6))
-        part("Charcoal").box((0, -0.020 + dy, 0.699), (span, 0.0024, 0.002), 0.0008)
-    # Frosted central dome light + rotary overhead cabin light dimmer.
-    part("AnodizedBlack").revolve(
-        (0, 0.148, 0.703),
-        -Z,
-        [(0, 0.026), (0.005, 0.026), (0.006, 0.022), (0.003, 0.020), (0, 0.020)],
-        28,
-        True,
-    )
-    part("WhiteJewel").revolve(
-        (0, 0.148, 0.702),
-        -Z,
-        [(0, 0.020), (0.005, 0.019), (0.009, 0.014), (0.011, 0.005)],
-        24,
-    )
-    knurl_grip(part("HardRubber"), (0, 0.198, 0.702), -Z, 0.0085, 0.011, teeth=18, rows=3)
-    part("Chrome").bar((0, 0.198, 0.691), (0, 0.198, 0.6895), 0.0060, 16)
-    visor_glass = assembly.group("Cabin/Lining", "cabin_glass")
+    footwell.build(assembly, part)
+    headliner.build(assembly, part)
     for side in (-1, 1):
         side_walls(part, side)
-        x = -0.232 if side < 0 else 0.268
-        # Recessed heel pads over the carpet. Leave the pedal motion clear.
-        part("Charcoal").box((x, 0.532, -0.473), (0.272, 0.010, 0.392), 0.026, 4, (X, Z, -Y), 0.004)
-        for y in np.linspace(0.376, 0.682, 13):
-            part("Shroud").box((x, y, -0.467), (0.236, 0.006, 0.003), 0.001)
-        # Overhead swivelling map-light eyeballs.
-        part("AnodizedBlack").revolve(
-            (side * 0.027, 0.078, 0.701),
-            -Z,
-            [(0, 0.0185), (0.007, 0.018), (0.010, 0.015), (0.008, 0.012), (0, 0.012)],
-            24,
-            True,
-        )
-        part("WhiteJewel").bar((side * 0.027, 0.078, 0.698), (side * 0.027, 0.078, 0.693), 0.0118, 20)
-        # Tinted acrylic sun visors stowed against the roof on chrome pivot rods.
-        visor_glass("VisorTint", "SunVisors").box(
-            (side * 0.269, 0.181, 0.716), (0.326, 0.172, 0.006), 0.014, 4, bevel=0.0015
-        )
-        part("AnodizedBlack").box((side * 0.269, 0.258, 0.712), (0.332, 0.014, 0.012), 0.004, 3)
-        part("Chrome").bar((side * 0.091, 0.258, 0.704), (side * 0.438, 0.258, 0.704), 0.005, 16)
-        part("AnodizedBlack").box((side * 0.088, 0.258, 0.712), (0.022, 0.020, 0.022), 0.005, 3)
-        part("AnodizedBlack").box((side * 0.440, 0.258, 0.712), (0.020, 0.020, 0.022), 0.005, 3)
 
 
 def build(assembly, base):

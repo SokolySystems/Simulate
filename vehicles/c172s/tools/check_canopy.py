@@ -113,6 +113,18 @@ def check_glazing(stage):
     return f"{sill}, {len(locations)} captured edge samples"
 
 
+def clip_projection(vertices, axis, limit, side):
+    """Clip a convex polygon at one side of the projection frustum."""
+    clipped = []
+    for a, b in zip(vertices, vertices[1:] + vertices[:1]):
+        da, db = side * (a[axis] - limit), side * (b[axis] - limit)
+        if da >= 0:
+            clipped.append(a)
+        if (da < 0) != (db < 0):
+            clipped.append(a + (b - a) * (da / (da - db)))
+    return clipped
+
+
 def check_display_clearance(stage):
     """Bound each neutral silhouette on the lit plane, across its full width."""
     screen, _ = geometry(stage, AVIONICS + "MainDisplay/Screen")
@@ -142,11 +154,20 @@ def check_display_clearance(stage):
         check(fraction.min() > 0, f"{root} crosses eye plane")
         on_screen = EYE + delta / fraction[:, :, None] - screen[0]
         x = on_screen @ right
-        # Keep entire triangles even if only part is in front or within the
-        # screen width. Their extrema are conservative for a clear rectangle.
-        bounds = (fraction.min(1) < 1) & (x.max(1) >= 0) & (x.min(1) <= width)
-        check(bounds.any(), f"{root} does not span the display")
-        return on_screen[bounds] @ up
+        # Perspective preserves straight edges. Inverse depth is affine
+        # in this plane, so clip at the glass as well as at both sides.
+        z = on_screen @ up
+        inside = (fraction <= 1) & (x >= 0) & (x <= width)
+        heights = z[inside].tolist()
+        bounds = (fraction.min(1) <= 1) & (x.max(1) >= 0) & (x.min(1) <= width)
+        boundary = bounds & ~inside.all(1)
+        for triangle in np.stack((x[boundary], z[boundary], 1 / fraction[boundary]), axis=2):
+            poly = clip_projection(list(triangle), 2, 1, 1)
+            poly = clip_projection(poly, 0, 0, 1)
+            poly = clip_projection(poly, 0, width, -1)
+            heights.extend(point[1] for point in poly)
+        check(heights, f"{root} does not span the display")
+        return np.asarray(heights)
 
     below = -projected(CABIN + "Controls/Pilot").max()
     above = projected(PANEL + "GlareShield").min() - height
@@ -154,17 +175,31 @@ def check_display_clearance(stage):
     check(above > 0, f"glare shield may cover the top {-above * 1000:.2f} mm")
     return (
         f"neutral main screen hidden area 0% from pilot eye "
-        f"(projected clearance at least {below * 1000:.2f} mm below, {above * 1000:.2f} mm above)"
+        f"(projected clearance {below * 1000:.2f} mm below, {above * 1000:.2f} mm above)"
     )
 
 
-def check_apron(stage, tail):
+def check_visors(stage):
+    """One thin pane per arm. Leave a clear forward view from either seat."""
+    prim = stage.GetPrimAtPath(CABIN + "Lining/SunVisors")
+    check(prim and prim.GetAttribute("sim:partRole").Get() == "cabin_glass", "visor role")
+    material = prim.GetRelationship("material:binding").GetTargets()[0]
+    shader = stage.GetPrimAtPath(material.AppendChild("PreviewSurface"))
+    check(0 < shader.GetAttribute("inputs:opacity").Get() < 1, "visor transmission")
+    points, faces = verify_mesh(prim)
+    for eye in (EYE, EYE * [-1, 1, 1]):
+        pane = points[np.sign(eye[0]) * points[:, 0] > 0]
+        check(len(pane) and pane[:, 2].min() > eye[2], "visor below the horizon")
+        ray = pane.mean(axis=0) - eye
+        hits = intersections(eye, ray, points[faces])
+        check(len(hits) and np.allclose(hits, 1), "visor folded or doubled")
+    return f"visors clear level sight by {(points[:, 2].min() - EYE[2]) * 1000:.1f} mm"
+
+
+def check_apron(stage):
     """Check the exterior shoulder where the panel could poke through the cowl."""
     skin = combine(stage, AIRFRAME + "WindowSurrounds/WhitePaint", AIRFRAME + "NoseCowlingWhite")
-    if tail == "n642sp":
-        brow = combine(stage, PANEL + "GlareShield/Shroud", PANEL + "Fascia/Shroud")
-    else:
-        brow = combine(stage, PANEL + "Shroud")
+    brow = combine(stage, PANEL + "GlareShield/Shroud", PANEL + "Fascia/Shroud")
     skin = skin[(skin[:, :, 1].min(1) < 0.97) & (skin[:, :, 1].max(1) > 0.90)]
     vertical = np.array([0, 0, 1])
     count = 0
@@ -323,7 +358,7 @@ def main():
     for tail in TAILS:
         stage = Usd.Stage.Open(str(args.package.resolve() / f"usd/{tail}.usda"))
         check_handles(stage)
-        metrics = [check_glazing(stage), check_apron(stage, tail), check_antennas(stage)]
+        metrics = [check_glazing(stage), check_apron(stage), check_antennas(stage), check_visors(stage)]
         if tail == "n642sp":
             metrics.append(check_display_clearance(stage))
         else:

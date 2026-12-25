@@ -293,10 +293,17 @@ pub(super) fn lowest_point_z(parts: &[UsdMeshPart]) -> f32 {
     if lowest.is_finite() { lowest } else { 0.0 }
 }
 
+/// A replaceable image owns its illumination even while it is switched off.
+/// Printed faces and labels share the display role and still need the bake.
+pub(super) fn image_screen(part: &UsdMeshPart) -> bool {
+    part.role == PartRole::DisplaySurface && part.prim_path.ends_with("/Screen")
+}
+
 /// Opaque, static-looking skins occlude; glass, spinning blades, the blur disc and the
 /// cockpit's moving controls (whose shadow would stay behind at their rest pose) do not.
 pub(super) fn occludes(part: &UsdMeshPart) -> bool {
-    part.material.opacity >= 0.999
+    !image_screen(part)
+        && part.material.opacity >= 0.999
         && !matches!(
             part.role,
             PartRole::CabinGlass
@@ -307,7 +314,7 @@ pub(super) fn occludes(part: &UsdMeshPart) -> bool {
 }
 
 fn receives(part: &UsdMeshPart) -> bool {
-    part.role != PartRole::PropellerDisc && !part.detail.omit_occlusion
+    part.role != PartRole::PropellerDisc && !part.detail.omit_occlusion && !image_screen(part)
 }
 
 pub(super) fn occluders(parts: &[UsdMeshPart]) -> Vec<Triangle> {

@@ -12,6 +12,8 @@ const RELIEF_WRINKLED: i32 = 7;
 const RELIEF_CELLULAR: i32 = 8;
 const RELIEF_LEATHER: i32 = 9;
 const RELIEF_TWEED: i32 = 10;
+const RELIEF_SHEARLING: i32 = 11;
+const RELIEF_CRACKLE: i32 = 12;
 // Pitch of leather's pores as a share of that of its dimples (assumed).
 const PORE_SHARE: f32 = 0.045;
 
@@ -43,6 +45,26 @@ fn tweed_fleck(uv: vec2<f32>, pixel: f32) -> f32 {
     return strand * (1.0 - smoothstep(0.3, 1.0, pixel)) + 0.8 * slub * (1.0 - smoothstep(1.0, 3.0, pixel));
 }
 
+// Short, matted clumps in object space. Sampling the volume on all three
+// axes keeps the pile continuous around the rolled edge of the seat.
+fn wool_locks(p: vec3<f32>, pixel: f32) -> f32 {
+    // A lock bends in the direction in which the wool was brushed.
+    let lay = value_noise(p * 0.072) - 0.5;
+    let t = vec3<f32>(p.x, p.y, 0.84 * p.z) + 1.3 * lay;
+    let clump = value_noise(t) - 0.5;
+    // Rotate the lattice for the small knots and again for the fibre tips.
+    let turn = mat3x3<f32>(
+        vec3<f32>(2.0, 2.0, -1.0),
+        vec3<f32>(-1.0, 2.0, 2.0),
+        vec3<f32>(2.0, -1.0, 2.0),
+    );
+    let knot = turn * t;
+    let nap = (value_noise(knot) - 0.5) * (1.0 - smoothstep(0.10, 0.36, pixel));
+    let tip = (value_noise(turn * knot) - 0.5) * (1.0 - smoothstep(0.03, 0.13, pixel));
+    let loft = clump + nap + 0.47 * tip;
+    return 0.6 + 0.53 * loft + 0.13 * lay;
+}
+
 // Height of the pattern in 0..1 at `p`.
 fn relief_height(kind: i32, p: vec3<f32>, facing: vec3<f32>) -> f32 {
     let uv = relief_plane(p, facing);
@@ -67,6 +89,10 @@ fn relief_height(kind: i32, p: vec3<f32>, facing: vec3<f32>) -> f32 {
         let f = select(fract(q), fract(q).yx, turned);
         let bar = smoothstep(0.18, 0.32, 0.5 - abs(fract(f.x * 3.0) - 0.5));
         return bar * smoothstep(0.03, 0.12, 0.5 - abs(f.y - 0.5));
+    }
+    if (kind == RELIEF_CRACKLE) {
+        let enamel = value_noise(p * 1.45 + 0.35 * value_noise(p * 2.6));
+        return 0.25 + 0.52 * smoothstep(0.29, 0.66, enamel) + 0.23 * value_noise(p * 3.1);
     }
     if (kind == RELIEF_WRINKLED) {
         let ridge = abs(value_noise(p + 1.5 * value_noise(p * 0.6)) - 0.5);
@@ -103,6 +129,8 @@ fn relief_strength(kind: i32) -> vec2<f32> {
         case RELIEF_RIBBED: { return vec2<f32>(0.20, 0.55); }
         case RELIEF_WAFFLE: { return vec2<f32>(0.14, 0.75); }
         case RELIEF_FLEECE: { return vec2<f32>(0.75, 0.70); }
+        case RELIEF_SHEARLING: { return vec2<f32>(0.27, 0.40); }
+        case RELIEF_CRACKLE: { return vec2<f32>(0.12, 0.14); }
         case RELIEF_WEBBING: { return vec2<f32>(0.07, 0.30); }
         case RELIEF_TREAD: { return vec2<f32>(0.10, 0.40); }
         case RELIEF_WRINKLED: { return vec2<f32>(0.10, 0.12); }
@@ -156,7 +184,9 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
     }
     var out = finish;
     let p = local / max(pitch, 1e-4);
-    let pixel = max(length(dpdx(p)), length(dpdy(p)));
+    let dx = dpdx(p);
+    let dy = dpdy(p);
+    let pixel = max(length(dx), length(dy));
     if (kind == RELIEF_HANDLED) {
         // Broad painted panels show the slight waviness of the substrate
         // between supports. Filter the fine slope before it can sparkle.
@@ -193,21 +223,56 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
     if (kind == RELIEF_TWEED) {
         out.albedo *= 1.0 + 0.32 * tweed_fleck(relief_plane(p, facing), pixel);
     }
-    let near = 1.0 - smoothstep(0.22, 0.75, pixel);
+    var near = 1.0 - smoothstep(0.22, 0.75, pixel);
+    if (kind == RELIEF_SHEARLING) {
+        // The sides turned under the welt are compressed. The cover's
+        // local X axis runs across the seat between the two welts.
+        let turn = smoothstep(0.56, 0.94, abs(facing.x));
+        near *= 1.0 - turn * mix(0.57, 0.29, smoothstep(0.005, 0.010, pitch));
+        // Foreshortening hides the roots where the nap rolls out of sight.
+        let footprint = max(dot(dx, dx) + dot(dy, dy), 1e-10);
+        let aspect = 2.0 * length(cross(dx, dy)) / footprint;
+        near *= mix(0.62, 1.0, smoothstep(0.24, 0.82, aspect));
+    }
     if (near <= 0.0) {
         return out;
     }
     let strength = relief_strength(kind);
     let step = 0.06;
-    let h = relief_height(kind, p, facing);
-    let slope = vec3<f32>(
-        relief_height(kind, p + vec3<f32>(step, 0.0, 0.0), facing) - h,
-        relief_height(kind, p + vec3<f32>(0.0, step, 0.0), facing) - h,
-        relief_height(kind, p + vec3<f32>(0.0, 0.0, step), facing) - h,
-    ) / step;
+    var h: f32;
+    var slope: vec3<f32>;
+    if (kind == RELIEF_SHEARLING) {
+        h = wool_locks(p, pixel);
+        slope = vec3<f32>(
+            wool_locks(p + vec3<f32>(step, 0.0, 0.0), pixel) - h,
+            wool_locks(p + vec3<f32>(0.0, step, 0.0), pixel) - h,
+            wool_locks(p + vec3<f32>(0.0, 0.0, step), pixel) - h,
+        ) / step;
+    } else {
+        h = relief_height(kind, p, facing);
+        slope = vec3<f32>(
+            relief_height(kind, p + vec3<f32>(step, 0.0, 0.0), facing) - h,
+            relief_height(kind, p + vec3<f32>(0.0, step, 0.0), facing) - h,
+            relief_height(kind, p + vec3<f32>(0.0, 0.0, step), facing) - h,
+        ) / step;
+        if (kind == RELIEF_CRACKLE) {
+            out.roughness = clamp(out.roughness - 0.27 * (h - 0.6) * near, 0.12, 1.0);
+        }
+    }
     let bend = (draw.enu_from_part * vec4<f32>(slope, 0.0)).xyz * strength.x * near;
     out.normal = normalize(out.normal - (bend - out.normal * dot(out.normal, bend)));
     let shade = 1.0 + strength.y * (h - 0.6) * near;
+    if (kind == RELIEF_SHEARLING) {
+        // Compress both tails of the lock height. Let the hollows see
+        // less sky, with a smooth transition up to the exposed tips.
+        let depth = smoothstep(0.005, 0.010, pitch);
+        let loft = tanh(4.2 * (h - 0.6));
+        out.occlusion *= 1.0 - near * (0.17 - 0.17 * loft);
+        // In a deep pile the cut ends catch more light than the sides.
+        let ends = depth * (loft * loft - 0.24);
+        out.albedo *= exp(near * ((0.34 + 0.18 * depth) * loft + 0.28 * ends));
+        return out;
+    }
     out.albedo *= shade;
     out.occlusion *= min(shade, 1.0);
     return out;
