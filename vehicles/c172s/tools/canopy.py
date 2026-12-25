@@ -1,7 +1,8 @@
 """Curved windscreen, sill and header, in the same metres as the 172S panel."""
 
 import numpy as np
-from panel import deck_fold, deck_surface, glare_height
+import coaming
+from panel import glare_height
 from surfaces import X, Y, Z, catmull_rom, retaining_screw, rounded, unit
 
 # Measured anchors on c172.usdc with a fair curve through the wraparound
@@ -141,40 +142,11 @@ def panel_edge(y, x):
 
 def sill(inside, edge, up, normal):
     """Join the panel top and sidewalls to the windscreen in one contoured return."""
-    lip = edge - .012 * normal + .001 * up
-    # Wrap the padded nose into the well at the foot of the glass.
-    # Only the upper seal follows the glazing. The ledge below it is
-    # recessed, with the inboard edge hidden behind the folded deck.
-    station = np.linspace(-8., 8., len(edge))
-    x = np.sign(station) * np.interp(abs(station), np.arange(9),
-        [0., .181, .329, .414, .451, .467, .477, .484, .492])
-    y = np.minimum(deck_fold(x) - .004, edge[:, 1] - .018)
-    z = deck_surface(y, x) - .001 + .001 * np.clip((x - .19) / .07, 0., 1.)
-    z = np.minimum(z, np.interp(y, [.48, .55, .612, .65], [.136, .153, .178, .36]))
-    # Pass outboard of the right sheet and the washer by the service
-    # label. Leave the rubber contact on the supplied opening.
-    x += np.interp(x, [.467, .473, .477, .481, .488, .492],
-                   [0., .021, .044, .044, .019, .005])
-    from cabin_stations import deck
-    inner = np.column_stack([x, y, z])
-    deck(inner)
-    inner[:, 1] = np.minimum(inner[:, 1], edge[:, 1] - .018)
-    middle = .52 * inner + .48 * lip + .002 * Z
-    rings = [inner, middle, lip - .005 * Z - .006 * normal, lip - .003 * Z,
-             lip, edge - .030 * Z - .006 * normal, middle - .013 * Z,
-             inner - .012 * Z]
-    # The two terminal sections fold aft under the post seal. Keep
-    # the measured glass line itself unmodified.
-    profile = np.stack(rings, axis=1)
-    profile[[0, -1], :, 1] -= .020
-    section(inside("Shroud"), profile)
-    surround(
-        inside("HardRubber"),
-        edge,
-        up,
-        normal,
-        [(-.012, -.017), (.001, -.016), (.005, -.012), (.005, -.002), (-.010, -.002)],
-    )
+    coaming.shelf(inside, edge, up, normal)
+    # At the sides only the thin folded seal is visible above the moulding.
+    inside("HardRubber").sweep(edge - .005*normal - .005*up, .0017, Z, 8)
+    surround(inside("HardRubber"), edge[14:-14], up[14:-14], normal[14:-14],
+             [(-.012, -.017), (.001, -.016), (.003, -.012), (.003, -.002), (-.010, -.002)])
 
 
 def header(inside, edge, up, normal):

@@ -120,10 +120,7 @@ def extrude(mesh, lattice, front, back, joint_x=None):
     if joint_x is not None:
         joint = np.isclose(plane[:, 0], joint_x)
         plane[joint, 0] -= .0034 * np.clip((.046 - plane[joint, 2]) / .010, 0, 1)
-    # The hidden backing narrows behind the right-hand return, where the
-    # glass curves around the sheet. Keep its face and screw plane fixed.
-    scale = .045 * np.clip((plane[:, 0] - .420) / .060, 0., 1.) if back > .700 else 0.
-    depth = back - np.broadcast_to(scale, len(plane))
+    depth = np.full(len(plane), back)
     mesh.add(plane + front * Y, faces)
     mesh.add(plane + depth[:, None] * Y, faces[:, ::-1])
     boundary = {}
@@ -158,4 +155,4 @@ def build(assembly, path, units):
         joint = right if name == "Rack" else left if left > 0 else None
         face = part("Crackle" if name == "Rack" else "Panel", name)
         extrude(face, lattice, FRONT, .614, joint)
-        extrude(part("Shroud"), lattice, .614, .703, joint)
+        extrude(part("Shroud"), lattice, .614, .620, joint)

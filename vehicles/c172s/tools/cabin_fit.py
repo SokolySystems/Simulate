@@ -1,9 +1,9 @@
-"""Fit the cabin soft trim between the published station planes and opening lips."""
+"""Door binding and pre-split roof support. No lower upholstery passes through this module."""
 
 import numpy as np
 
-from cabin_map import map_point, rigid_matrix
-from cabin_stations import RISE, lining, station
+import airframe_map
+from cabin_stations import RISE, station
 from surfaces import X, Y, Z, unit
 
 
@@ -11,48 +11,6 @@ def ramp(x, start, end):
     """Smooth transition over a plain sheet, away from pressed fittings."""
     u = np.clip((x - start) / (end - start), 0., 1.)
     return u*u*(3 - 2*u)
-
-
-def floor_rise(points):
-    """The forward deck is level. Turn up from the bench into the cargo floor."""
-    points[:, 2] += RISE + (.157 - RISE)*ramp(points[:, 1], -.88, station(90))
-
-
-def fit_leaf(key, points):
-    """Keep the latch and pull rigid on each upholstered moving leaf."""
-    part = key.rsplit('/', 1)[-1]
-    if part in ('DoorSeal', 'WindowRubber') or (
-            part == 'WindowTaupe' and points[:, 2].min() > .18):
-        return
-    side = np.sign(points[0, 0])
-    if part in ('AnodizedBlack', 'Chrome', 'Yoke', 'Latch', 'BluedSteel'):
-        pivot = (side*.49, -.379, .138) if part in ('AnodizedBlack', 'Chrome', 'Yoke') else (
-            side*.457, .191, -.090)
-        motion = rigid_matrix("body", pivot)
-        points[:] = points @ motion[:3, :3].T + motion[:3, 3]
-        points[:, 0] += side*.0068
-        return
-    course = points[:, 1].copy()
-    points[:] = map_point('body', points)
-    x, y, z = points.T
-    x += side * .0068
-    # Trim both upholstered ends on one plane. A pointwise skin
-    # transform here would drive the curved ledge through the fixed one.
-    if part in ('WindowLedge', 'DoorCards'):
-        y += ramp(course, .222, .310)*(course - .103 - y)
-    # The rear edge of the card must clear the fixed B trim.
-    y += .010 * ramp(-y, .494, .557)
-    if part == 'WindowLedge':
-        x += side * .0132 * ramp(.505 - abs(x), 0., .016)
-        z -= .012*ramp(.24 - z, 0., .06)
-    if part == 'DoorCards':
-        # The back of the card is behind its decorative surface.
-        inner = abs(x) < .522
-        x[inner] = side * np.minimum(abs(x[inner]), .50165)
-    if part == 'WindowLedge':
-        # The metal sill follows WL zero. Turn down to cover the card at the aft end.
-        z += (.277 - np.interp(y, [-.56, -.461, -.24, .015, .216],
-                               [.249, .266, .266, .263, .259])) * ramp(z, .162, .247)
 
 
 def fit_post(key, points):
@@ -75,12 +33,25 @@ def fit_post(key, points):
         x -= np.sign(x)*.018*ramp(abs(x), .461, .512)
 
 
+def roof_land(points):
+    """Use the cant rail datum, before the exterior tail shortening at the quarter light."""
+    x, y, z = points.T
+    land = airframe_map.map_point("Cabin", points)
+    front = ramp(z, .468, .625)
+    aft = ramp(z, .415, .695)
+    w = ramp(y, -1.43, -1.08)*ramp(y, .85, .47)*(front + (aft-front)*ramp(-y, .27, .77))
+    body_y, _ = airframe_map._body(y, z)
+    roof_y, _ = airframe_map._cabin_roof(x, y, z)
+    land[:, 1] = body_y + w*(roof_y-body_y)
+    return land
+
+
 def fit_liner(points):
     """Keep the pressed fields and turn each shoulder down onto its door channel."""
     x, y, z = points.T
     y -= .041 * ramp(y, .109, .204) * ramp(abs(x), .467, .36)
     edge = ramp(abs(x), .36, .48)
-    body = map_point("body", points)
+    body = roof_land(points)
     x += edge*(body[:, 0] - x)
     y += edge*(body[:, 1] - y)
     z += RISE + edge*(body[:, 2] - z - RISE)
@@ -128,43 +99,6 @@ def fit_liner(points):
                           .002, .002, 0., 0., -.004, -.005, -.001, -.003, -.008, -.009])
 
 
-def quarter(points):
-    """Rear upholstery spans at the window line, including the woven pieces."""
-    x, y, z = points.T
-    width = np.interp(y, [-1.334, station(90), -1.019, station(73), -.613],
-                      [.422, .4445, .464, .48895, .47625])
-    old = np.interp(y, [-1.334, -1.28, -1.171, -1.019, -.613],
-                    [.400, .417, .430, .439, .444])
-    # The insert is inset in the vinyl, flush at the width datum.
-    rise = ramp(z, .032, .078)
-    x += np.sign(x)*(width - old + (.0016 - .00135*rise) *
-                     ramp(y, -1.01, -.9)*ramp(y, -.613, -.715))
-    floor_rise(points)
-
-
-def ledge_joint(points, name):
-    """Seat the vinyl and shelf on one section along the fixed side of the door."""
-    x, y, z = points.T
-    if name == "KickWall":
-        end = ramp(y, .310, .56)
-        y += -.101 + (.101 + .077716)*end
-        z += RISE - .035 * (1 - end) * ramp(z, -.16, .095)
-        # The top of the kick wall follows the underside of the shelf.
-        # Keep a millimetre of engagement through the curved sections.
-        lift = np.interp(y, [.209, .261, .322, .3905, .462, .530, .590, .635, .670, .704, .745],
-                         [.040, .036, .026, .010, -.016, -.0145, -.005, .003, .009, .016, 0.])
-        z += lift*ramp(z, .114, .204)
-        return
-
-    # Take up the extra run between the jamb split and the foot of
-    # the post. Keep the nose directly under the post.
-    z += .016*ramp(y, .364, .310) + RISE - .035*(1 - ramp(y, .310, .56))*ramp(z, -.16, .095)
-    x += np.sign(x)*.02065*ramp(y, .505, .33)
-    # Pick up the extra width of the copilot outlet surround at the firewall.
-    x += .006*ramp(x, .511, .526)*ramp(y, .504, .560)
-    y[:] = np.interp(y, [.310, .340, .402, .560, .605], [.209, .394, .470, .637716, .682716])
-
-
 def fit_lining(key, points):
     """Transport fixed hardware by its parent and trim the moving/fixed parting line."""
     name = key.split('/')[2]
@@ -198,36 +132,80 @@ def fit_lining(key, points):
             px -= np.sign(px)*np.maximum(abs(px)-.496, 0.)*.84*ramp(pz, .22, .305)
         pz += .115
     elif name == 'QuarterRail' or (abs(x) > .26 and z > .42 and y < .189):
-        points[:] = map_point('body', points)
+        points[:] = roof_land(points)
         if name == 'QuarterRail':
             points[:, 0] -= np.sign(x)*.023*ramp(-points[:, 1], .67, 1.13)
     elif name == 'DoorTrim' and y < -.5:
         points[:, 2] += np.interp(points[:, 2], [-.406, .50], [.026, .119])
-    elif y < -.61 and abs(x) > .285 and z < .32:
-        quarter(points)
-    elif name in ('SillRiser', 'Sills', 'SillsMetal', 'Welt', 'Threshold'):
-        y0 = points[:, 1].copy()
-        points[:, 1] += np.interp(y0, [-.59, -.385, .33], [-.004, -.026, .031])
-        points[:, 2] += np.interp(points[:, 2], [-.55, -.503, -.478, -.395],
-                                  [RISE, .104, .083, .012])
-        if name == 'SillRiser':
-            # Sink the carpet return into the sloping section, below
-            # the bright threshold, without pulling the sill down.
-            foot = ramp(points[:, 2], -.414, -.432)
-            points[:, 2] -= foot*np.interp(y0, [-.59, -.39, .052, .329],
-                                            [.002, .004, .014, .009])
-            # Follow the radiused front of the carpet lip into the firewall.
-            turn = foot * np.interp(y0, [-.38, .052, .329], [0., .002, .0045])
-            turn *= np.interp(abs(points[:, 0]), [.44, .45], [1., -.74])
-            points[:, 0] += np.sign(x)*turn
-            points[:, 2] -= .65*turn
-    elif name in ('KickWall', 'ForwardLedge', 'SillBead'):
-        ledge_joint(points, name)
-    elif z > .46 and y > .10:
-        points += .002*Y + .101*Z
     else:
         lining(key, points)
-        floor_rise(points)
+
+
+def lining(key, points):
+    """Upper lamp carrier and roof hardware only. Removed with the old headliner."""
+    name = key.split('/')[2]
+    x, y, z = points.mean(axis=0)
+    if name == "Console":
+        points[:, 2] += np.interp(points[:, 1], [-.818, -.785, -.710, -.57],
+                                  [-.034, -.004, -.004, .0188])
+    elif name in ("FloodLeft", "FloodRight", "Speaker", "SpeakerFlange",
+                  "SpeakerWasher", "AnchorBase", "BeltAnchor", "Dome") or (
+                      abs(x) < .14 and z > .49):
+        # The rear dome has its own seating face on the downslope.
+        points[:, 2] += -.004 if name == 'Dome' else (-.034 if y < -.66 else .0188)
+    points[:, 2] += RISE
+
+
+def pieces(blocks):
+    """Keep separate normal islands of a casting together, including both end caps."""
+    parent = list(range(len(blocks)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    seen = {}
+    for i, block in enumerate(blocks):
+        for vertex in block.round(8):
+            neighbour = seen.setdefault(tuple(vertex), i)
+            if neighbour != i:
+                parent[root(i)] = root(neighbour)
+    groups = {}
+    for i in range(len(blocks)):
+        groups.setdefault(root(i), []).append(i)
+    return groups.values()
+
+
+def reshape(mesh, transform, *, by_piece=False):
+    """Recalculate normals only for deformed sections. Keep hard splits on returns."""
+    from surfaces import weighted_normals
+
+    blocks = mesh.points
+    groups = pieces(blocks) if by_piece and len(blocks) > 1 else ([i] for i in range(len(blocks)))
+    starts = np.cumsum([0] + [len(block) for block in blocks])
+    for group in groups:
+        whole = np.concatenate([blocks[i] for i in group])
+        transform(whole)
+        start = 0
+        for i in group:
+            points = blocks[i]
+            new = whole[start:start + len(points)]
+            deformed = np.ptp(new - points, axis=0).max() > 1.e-8
+            points[:] = new
+            if deformed:
+                mesh.normals[i] = weighted_normals(points, mesh.faces[i] - starts[i])
+            start += len(points)
+
+
+def install_upper(assembly):
+    """Compatibility with the pre-split roof. Lower trim is authored independently."""
+    for key, mesh in assembly.meshes.items():
+        if key.startswith("Cabin/Lining/"):
+            reshape(mesh, lambda p, key=key: fit_lining(key, p), by_piece=True)
+        elif key.startswith("Cabin/WindowReveals/Windscreen/"):
+            reshape(mesh, lambda p, key=key: fit_post(key, p), by_piece=True)
 
 
 def door_returns(assembly, rims):

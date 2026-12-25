@@ -103,8 +103,19 @@ def build(assembly, rim):
     carpet.brow([[(x, y, z) for x, z in wall[1:] + wall[:1]] for y in (FRONT, REAR)], hard_sides=True)
     carpet.box((0, FRONT + .004, (LEDGE + BOTTOM) / 2),
                (2 * HALF + .012, .008, LEDGE - BOTTOM))
+    # Terminate in a thin tongue under the forward lip of the parcel
+    # deck at Y -1365. No second top face under the rear window.
     liner = part("Liner")
-    liner.box((0, mid, LEDGE - .0075), (2 * .42545, length, .015), .004)
-    liner.box((0, REAR + .009, LEDGE + .006), (2 * HALF, .018, .012), .004)
+    rows = []
+    for y, half, h in ((FRONT, .42545, .300), (-1.295, .42545, .300),
+                       (-1.36, .414, .298), (-1.365, .413, .298),
+                       (-1.367, .413, .291), (-1.373, .413, .290),
+                       (REAR, .42545, .290)):
+        rows.append([(u, y, z) for u, z in (
+            (-half, h-.004), (.004-half, h), (half-.004, h), (half, h-.004),
+            (half, .285), (-half, .285))])
+    liner.loft(rows[::-1])
+    # The rear lip holds the cargo eyes at the partition.
+    liner.box((0, REAR + .009, LEDGE - .004), (2 * HALF, .018, .012), .004)
     aft_box(part)
     rings(part)

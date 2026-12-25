@@ -67,7 +67,6 @@ def build(output, pilot_advance=0., open_glovebox=False, deployed=False):
     panel.build_controls(assembly, np.deg2rad(98.) if open_glovebox else 0.)
     build_panels(assembly, output.parent)
     cabin.build(assembly, pilot_advance, deployed)
-    cabin_stations.locate_furniture(assembly)
     export(assembly, output)
 
 

@@ -2,6 +2,7 @@
 
 import c172_upholstery as pattern
 import numpy as np
+from cabin_stations import PANEL_ADVANCE, RISE
 from surfaces import X, Y, Z, circle, rounded, smooth_curve, triangles, unit
 
 UP = unit(Z - .136 * Y)
@@ -354,9 +355,9 @@ def belt(part, path, finish="Strap", guide=X, width=.038):
 def restraints(part, side, front, station):
     if front:
         # Both upper webs emerge from the same cream cover on the overhead spine.
-        belt(part, [(.0119 - side * .028, -.515, .581),
-                    (.0119 - side * .017, -.516 + side * .018, .555),
-                    (.0119 + side * .011, -.516 + side * .025, .500)] +
+        belt(part, [(.0119 - side * .028, -.515 - PANEL_ADVANCE, .5998),
+                    (.0119 - side * .017, -.516 - PANEL_ADVANCE + side * .018, .5738),
+                    (.0119 + side * .011, -.516 - PANEL_ADVANCE + side * .025, .5188)] +
              [(side * x, y + station, z) for x, y, z in (
             (.076, -.330, .290),
             (.077, -.264, .287), (.066, -.231, .249), (.067, -.204, .169),
@@ -423,9 +424,9 @@ def support(part, x, station):
         # visible along the foot next to the bottle, below the smooth
         # running edge. In 0419 the overhang masks most of that row.
         part("Alloy").box(p + .006 * Z, (.007, .747, .009), .001, 2)
-        part("Runner").box(p + .010 * Z, (.013, .750, .005), .0015, 3)
+        part("Runner").box(p + .010 * Z, (.012, .750, .005), .0015, 3)
         groove = p + .005 * Z + side * .009 * X
-        part("Retainer", "TrackGroove").box(groove, (.0034, .748, .00065), .0002)
+        part("Retainer", "TrackGroove").box(groove, (.0042, .748, .00065), .0002)
         for sign in (-1, 1):
             a = p + sign * .0057 * X + .0123 * Z
             part("Chrome", "RunningEdge").bar(a - .374 * Y, a + .374 * Y, .00087, 8)
@@ -507,7 +508,15 @@ def support(part, x, station):
 
 
 def seat_pair(assembly, front, pilot_advance=0.):
-    part = assembly.group("Cabin/" + ("FrontSeats" if front else "RearBench"))
+    """Install a complete seat in its rail frame. Only the carriage uses the detent."""
+    path = "Cabin/" + ("FrontSeats" if front else "RearBench")
+    group = assembly.group(path)
+    anchor = RISE*Z + (PANEL_ADVANCE if front else 0.)*Y
+
+    def part(material, name=None):
+        assembly.origins[path + "/" + (name or material)] = anchor
+        return group(material, name)
+
     y = -.787
     height = .555 if front else .505
     if not front:

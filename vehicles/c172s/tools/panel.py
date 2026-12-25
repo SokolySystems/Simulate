@@ -1,6 +1,7 @@
 """Analog 172S fascia and dual controls, referenced to the pilot's panel plane."""
 
 import numpy as np
+import coaming
 import panel_controls
 import panel_sheet
 import switch_panel
@@ -171,262 +172,21 @@ def annunciator_panel(part, glass):
     part("Chrome").bar(tp - 0.003 * Y, tp - 0.013 * Y, 0.0013, 10, tip=0.0020)
 
 
-def fair_profile(x, stations, values):
-    """Cubic Hermite section with shared tangents at the measured stations."""
-    knots, heights = np.array(stations), np.array(values)
-    m = np.gradient(heights, knots)
-    i = np.clip(np.searchsorted(knots, x) - 1, 0, len(knots) - 2)
-    width = knots[i + 1] - knots[i]
-    t = np.clip((x - knots[i]) / width, 0., 1.)
-    return (heights[i] + t*t*(3-2*t)*(heights[i+1]-heights[i])
-            + t*(1-t)*width*((1-t)*m[i] - t*m[i+1]))
-
-
-def deck_fold(x):
-    """Front tangent of the demister shelf, under the windscreen seal."""
-    return fair_profile(x, [-.49, -.44, -.38, -.33, -.28, -.19, -.09, 0.,
-                            .10, .20, .29, .334, .38, .406, .44, .49],
-                        [.640, .665, .715, .777, .808, .811, .787, .775,
-                         .758, .760, .756, .735, .705, .676, .658, .640])
-
-
-def lip_section(x):
-    """Aft tangent and centre height of the padded edge."""
-    # The upper and lower views constrain different tangents on the same roll.
-    knots = [-.49, -.436, -.392, -.340, -.265, -.180, -.108, 0., .20, .36, .44, .49]
-    y = fair_profile(x, knots, [.489, .467, .4596, .4625, .4839, .506,
-                               .5187, .528, .525, .526, .531, .546])
-    z = fair_profile(x, knots, [.2323, .2896, .3155, .3286, .3291, .3264,
-                               .3214, .322, .3185, .3176, .2955, .250])
-    return y, z
-
-
-def deck_surface(y, x):
-    """Crowned brow, stitched joint and sloping shelf in a common section."""
-    # The screw line in 0414 and 0416 anchors the shelf. Pitch is the
-    # change from the earlier deck, about a transverse line at y=.650.
-    seam = fair_profile(x, [-.49, -.44, -.38, -.33, -.246, -.18, -.103, -.016,
-                            .06, .144, .222, .295, .345, .391, .44, .49],
-                        [.218, .269, .2946, .307, .3228, .328, .3324, .3265,
-                         .326, .324, .3217, .3158, .307, .2993, .278, .224])
-    pitch = .00059 + .107 * (y - .650)
-    ledge = seam + pitch
-    # A single shoulder under the port vent. Its ends die into the sill
-    # without a second step below the bail.
-    drop = fair_profile(x, [-.44, -.38, -.33, -.2835, -.204, -.146, -.076, 0.],
-                        [0., .006, .019, .030, .034, .022, .005, 0.])
-    t = np.clip((y - .660) / .145, 0., 1.)
-    ledge -= drop * t*t*(3-2*t)
-    ledge -= .010 * np.clip((y - .786) / .026, 0., 1.)**2
-    # Both tangents belong to the same rounded pad. The forward end
-    # feathers into the seam, with the light channel entirely below it.
-    start, level = lip_section(x)
-    t = np.clip((y - start) / (.640 - start), 0., 1.)
-    back = level + .013
-    rise = .003 - .002 * np.exp(-((x + .34) / .16)**2)
-    deck = back + (ledge - back) * t*t*(3-2*t) + 4*rise*t*(1-t)
-    return deck - fair_profile(y - deck_fold(x), [-.018, -.009, -.003, 0., .006, .012, .018],
-                               [0., .0004, .0016, .003, .008, .018, .035])
-
-
-def rolled_pad(part, x):
-    """Bridge the rolled edge and its underside without overlapping end flaps."""
-    cy, mid = lip_section(x)
-    step = deck_fold(x)
-    loops = []
-    def band(y, upper, lower):
-        turn = np.clip((-x - .399) / .083, 0., 1.)
-        u = x - .024 * turn**2
-        z = .006 * turn**3
-        outer = np.column_stack([u, y, upper - z])
-        inner = np.column_stack([u, y, lower - z])
-        end = starboard_return(outer[-1], inner[-1])
-        loops.append(np.vstack((outer, end, inner[::-1])))
-
-    # Leave a recess in the underside for each diffuser. In 0397 the
-    # outboard fascia screw and the three ribs are visible below the pad.
-    left = np.exp(-((x + .386) / .086)**4)
-    right = np.clip((x - .208) / .183, 0., 1.)
-    relief = .0055 * left + .0045 * right
-    for theta in np.linspace(.045, np.pi / 2, 7):
-        r = .013 * np.sin(theta)
-        band(cy - .013 * np.cos(theta), mid + r, mid - r + relief * np.sin(theta)**2)
-    # Use regular radial courses over the padding, with no short rows
-    # or abrupt change in thickness at either diffuser.
-    for fraction in np.linspace(0., 1., 8)[1:]:
-        y = cy + fraction * (.620 - cy)
-        z = deck_surface(y, x)
-        pocket = np.clip((y - cy) / .041, 0., 1.)
-        band(y, z, z - .026 + relief + .011 * right * pocket)
-    for t in np.linspace(0., 1., 8)[1:]:
-        y = .620 + t * (step - .638)
-        z = deck_surface(y, x)
-        pocket = np.clip((.665 - y) / .045, 0., 1.)
-        band(y, z, z - .026 + (relief + .011 * right) * pocket)
-    for dy in (-.009, -.003, 0., .006, .012, .018):
-        y = step + dy
-        z = deck_surface(y, x)
-        band(y, z, z - .026)
-    part("Vinyl", "Shroud").brow(loops, hard_sides=True)
-
-
-def glare_shield(part):
-    """Continuous brow and its recessed lamp carrier."""
-    top = PANEL_TOP.tolist()
-    rolled_pad(part, PANEL_TOP[:, 0])
-
-    # Close the narrow gap behind the light carrier where the sheet meets
-    # the underside of the roll, including the two steep end returns.
-    cove = []
-    for y in (.607, .622):
-        high = [(x, y, z + .003) for x, z in top]
-        low = [(x, y, z - .022) for x, z in reversed(top)]
-        ring = np.array(high + low)
-        ring[:, 1] += np.interp(ring[:, 0], [.312, .41, .482], [0., .009, .016])
-        u = ring[:, 0].copy()
-        ring[:, 0] += np.interp(u, [.37, .42, .46, .482], [0., .020, .032, .036])
-        ring[:, 1] += np.interp(u, [.32, .4, .482], [0., .005, .006])
-        # Clip the filler to the pad on both shoulders. A rib following
-        # the panel sheet alone can poke through the curved leather.
-        upper = ring[:len(top)]
-        u, v = upper[:, :2].T
-        upper[:, 2] = np.minimum(upper[:, 2], deck_surface(v, u) - .006)
-        lower = ring[len(top):][::-1]
-        lower[:, 2] = np.minimum(lower[:, 2], upper[:, 2] - .006)
-        cove.append(ring)
-    part("Crackle", "Closeout").brow(cove, hard_sides=True)
-
-    lip = np.array([(x, .556, z - .010) for x, z in top[3:-3]])
-    # Recess the pilot end under the roll along its whole width.
-    lip[:, 2] = np.minimum(lip[:, 2], deck_surface(.547, lip[:, 0]) - .013)
-    # Right return measured on the carrier and the three transverse
-    # ribs. Their inboard tips land farther forward than the rolled rim.
-    lip = np.vstack([lip[lip[:, 0] < .312], [
-        [.326, .5573, .307], [.373, .558, .302], [.407, .560, .295],
-        [.425, .563, .291], [.436, .564, .286]]])
-    part("Carrier").sweep(lip, 1., Y, section=rounded(.018, .014, .003, 4))
-    part("LampStrip").sweep(lip - .007 * Z - .005 * Y, .0048, Y, 14)
-    for p in lip[2::6]:
-        retaining_screw(part, p - .009 * Y + .002 * Z, -Y, .0018)
-    retaining_screw(part, np.array([.326, .5483, .3091]), -Y, .0018)
-    # Three short flutes just above the pilot mounting screw in 0393.
-    for a in lip[:5:2]:
-        path = [a - .011*Y - .004*Z, a + .003*Y - .002*Z, a + .017*Y - .004*X - .004*Z]
-        part("Nylon").sweep(path, 1., X, section=rounded(.007, .006, .0028, 3))
-    mount = np.array([-.460, .604, .223])
-    part("Carrier").box(mount, (.030, .005, .040), .013, 6, bevel=.001)
-    retaining_screw(part, mount - .003 * Y - .016 * Z, -Y, .0018)
-    turn = np.array([lip[0] - .005 * Y - .007 * Z, lip[0] + .012 * Y - .007 * Z,
-                     mount - .016 * Y + .016 * Z, mount - .007 * Y + .012 * Z])
-    part("Carrier").sweep(turn + .004 * Z, 1., X, section=rounded(.015, .006, .002, 3))
-    part("LampStrip").sweep(turn, 1., X, section=rounded(.010, .004, .0016, 3))
-    right_lamp(part)
-    deck_fittings(part)
-
-
-def starboard_return(top, bottom):
-    """Turn each pad section down onto the sill, retaining a continuous rolled edge."""
-    x, y, z = .5 * (top + bottom)
-    half = .5 * (top[2] - bottom[2])
-    # The horizontal pad turns into a nearly vertical skirt. Carry the
-    # thickness around the bend to keep the underside off the diffuser.
-    t = np.linspace(.0, 1., 8)[1:]
-    u = x + .036 * (1 - (1 - t)**3.35)
-    v = y + t*t * (.600 + .49*(y - .528) - y)
-    # Tuck the foot behind the seal without narrowing the lamp recess.
-    fold = np.clip((y - .568) / .069, 0., 1.)
-    v -= .014 * fold * t*t
-    u -= .004 * fold * t
-    h = z + (.147 - z)*t**1.45
-    outer = .75 * half * np.sin(t*np.pi/2)
-    up = half * np.cos(t*np.pi/2)
-    return np.vstack([np.column_stack([u + outer, v, h + up]),
-                      np.column_stack([u - outer, v, h - up])[::-1]])
-
-
-def right_lamp(part):
-    """Carrier, opal end and three moulded finger ribs from 0393, 0397 and 0411."""
-    # Each section runs from the lip by the printed sheet to the rolled
-    # edge. Below the last rib the opal insert tapers into a round end.
-    # Inner and outer limits of each section in millimetres. The tip
-    # follows the inner face of the rolled leather before turning back
-    # over the screw. The opal piece stands proud on the same radius.
-    def shell(material, sections, depth):
-        rings = []
-        for z, x0, y0, x1, y1 in sections:
-            width = np.hypot(x1 - x0, y1 - y0)
-            along = ((x1 - x0) * X + (y1 - y0) * Y) / width
-            u, v = rounded(width, depth, 1.4, 3).T
-            mid = np.array([.5 * (x0 + x1), .5 * (y0 + y1), z])
-            rings.append(.001 * (mid + np.outer(u, along) + np.outer(v, np.cross(Z, along))))
-        part(material).loft(rings)
-
-    carrier = [
-        (220, 496, 578, 500, 575), (221, 488, 582, 501, 572),
-        (224, 480, 586, 501, 571), (229, 469, 591, 499, 563),
-        (236, 457, 595, 497, 558), (242, 450, 596, 490, 552),
-        (250, 446, 597, 479, 546), (257, 441, 600, 471, 544),
-        (264, 437, 602, 466, 543), (270, 429, 604, 461, 544),
-        (277, 416, 605, 455, 545), (283, 405, 606, 448, 547),
-        (289, 402, 599, 440, 550), (295, 397, 594, 425, 558),
-    ]
-    shell("Carrier", carrier, 5.)
-    # The opal insert shares each carrier section's tangent. Its back
-    # seats in the carrier even where the section turns around the tip.
-    lens = []
-    zref, *coords = np.array(carrier).T
-    for z, width in ((231, 6), (232, 16), (234, 23), (236, 28), (242, 34),
-                     (250, 37), (257, 38), (264, 38), (270, 37), (277, 36),
-                     (283, 32), (289, 23), (292, 10)):
-        start, end = np.reshape([np.interp(z, zref, c) for c in coords], (2, 2))
-        t = (end - start) / np.linalg.norm(end - start)
-        centre = (start + end) * .5 + 2.4 * np.array([t[1], -t[0]])
-        lens.append((z, *(centre - t * width/2), *(centre + t * width/2)))
-    shell("Nylon", lens, 4.)
-    # Ribs project below the opal surface. Trace their centre lines
-    # on the changing slope of the plate down to the outboard screws.
-    ribs = (
-        [(413, 602, 277.5), (420, 588, 278.5), (426, 574, 279.5),
-         (435, 561, 280.5), (444, 550, 281)],
-        [(426, 601, 269), (431, 587, 269.5), (438, 574, 270.5),
-         (445, 561, 271), (451, 550, 271.5)],
-        [(437, 598, 260), (441, 585, 260.5), (446, 572, 261),
-         (454, 560, 261.5), (460, 548, 262)],
-    )
-    for row in ribs:
-        path = .001 * np.array(row)
-        start, end = path[0], path[-1]
-        points = np.vstack([start + .17 * (start - path[1]), path,
-                            end + .17 * (end - path[-2])])
-        part("Nylon").sweep(points, [.57, 1., 1., 1., 1., 1., .57], X + Y,
-                             section=rounded(.008, .0075, .003, 3))
-    # Inboard fixing just above the first rib, seen in 0397 and 0411.
-    retaining_screw(part, np.array([.4054, .6023, .2827]), -X - Y, .0018)
-    for xyz in ((.4343, .5543, .2875), (.4564, .550, .2695), (.4902, .571, .2268)):
-        retaining_screw(part, np.array(xyz), -Y, .0018)
-
-
 def deck_fittings(part):
     """0414–0417. Shallow deck seam and the perforated plate to starboard."""
     def on_deck(x, y, dz):
-        # Seat the seam and last washer on the same rolled shoulder
-        # as the vinyl. At the tip the lateral offset reaches 24 mm.
-        turn = np.clip((-x - .399) / .083, 0., 1.)
-        return np.array([x - .024 * turn**2, y, deck_surface(y, x) + dz - .006 * turn**3])
+        return np.array([x, y, .001*coaming.height(1000*x, 1000*y)+dz])
 
-    # The rolled metal foot is seen at grazing incidence in 0414–17.
-    # It crosses the pilot side a little closer to the screw row.
-    foot = [on_deck(x, deck_fold(x) + .001, .0007) for x in np.linspace(-.439, .439, 113)]
-    part("Brushed", "FootStrip").sweep(foot, .00175, Z, 10)
-    # The seam follows the sweep of the fixings on the pilot side.
-    seam = [on_deck(x, np.interp(x, [-.474, -.44, -.38, -.246, -.103, -.016, .143, .39],
-                                  [.640, .647, .654, .638, .636, .645, .651, .657]), .00185)
-            for x in np.linspace(-.478, .417, 96)]
-    part("HardRubber").sweep(seam, .0012, Y, 6)
-    for x, y in ((-.472, .633), (-.3801, .6451), (-.2462, .6301), (-.1027, .6277), (-.0164, .6382),
-                 (.1436, .6447), (.2225, .6431), (.295, .6451), (.3906, .6498)):
-        p = on_deck(x, y, .0007)
-        slope = (deck_surface(y, x + .001) - deck_surface(y, x - .001)) / .002
+    foot = coaming.curve([(-430, 766), (-380, 808), (-310, 847), (-220, 865),
+                          (0, 873), (205, 850), (305, 822), (390, 787), (435, 755)], 6)
+    part("Brushed", "FootStrip").sweep([on_deck(x*.001, y*.001, .0006)
+                                         for x, y in foot], .00175, Z, 8)
+    seam = coaming.curve(coaming.SCREWS, 6)
+    part("HardRubber").sweep([on_deck(x*.001, (y+8)*.001, .0007)
+                              for x, y, _ in seam], .0012, Y, 6)
+    for x, y, _ in coaming.SCREWS:
+        p = on_deck(.001*x, .001*y, .0007)
+        slope = (coaming.height(x+1, y) - coaming.height(x-1, y))/2
         n = (Z - slope * X) / np.hypot(1., slope)
         part("Washer").revolve(p, n, [(-.003, .0054), (.0006, .0057),
                                       (.0016, .0048), (.0016, .0031), (0, .0027)], 18, True)
@@ -437,7 +197,7 @@ def deck_fittings(part):
     def skin(u, v, z):
         # The port end of the flange flares toward the aft screw.
         flare = .012 * np.clip((-u - .053) / .010, 0., 1.) * (.5 - v / .067)
-        return np.array([on_deck(x + .111, y + .691, z) for x, y in zip(u - flare, v)])
+        return np.array([on_deck(x + .111, y + .769, z) for x, y in zip(u - flare, v)])
 
     loops = []
     for width, depth, rise in ((.127, .067, -.003), (.127, .067, .0015),
@@ -448,7 +208,7 @@ def deck_fittings(part):
     plate = []
     for x in np.linspace(.056, .166, 14):
         plate.append([on_deck(x, y, h) for y, h in (
-            (.665, -.001), (.717, -.001), (.717, .0015), (.665, .0015))])
+            (.743, -.001), (.795, -.001), (.795, .0015), (.743, .0015))])
     part("Speaker").loft(plate)
     # A dark inset per perforation. Close its back with a shallow
     # pyramid, so even a cutaway view sees a closed shell.
@@ -459,24 +219,24 @@ def deck_fittings(part):
             y = (row - 5) * .0041
             u = x + .0018 * np.array([-1, 0, 1, 0])
             v = y + .0018 * np.array([0, -1, 0, 1])
-            base = on_deck(x + .111, y + .691, -.0001)
+            base = on_deck(x + .111, y + .769, -.0001)
             part("AnodizedBlack").add([*skin(u, v, .002), base], aperture)
     for x, y in ((.044, .662), (.108, .661), (.168, .662), (.168, .690),
                  (.167, .719), (.114, .718), (.057, .718), (.052, .690)):
         # Countersink the retaining heads into the flange.
-        rear = y - .00062 - .00037 * (x - .115) / .060
+        rear = y + .07738 - .00037 * (x - .115) / .060
         retaining_screw(part, on_deck(x + .0002, rear, .00092), Z, .0019)
 
     # Low cable housing beside the compass in 0414 and 0417.
-    base = on_deck(-.076, .703, .004)
+    base = on_deck(-.076, .781, .004)
     part("HardRubber").box(base, (.053, .043, .010), .007, 4, bevel=.0016)
-    cable = catmull_rom([base + .002 * Z + .017 * X, on_deck(-.049, .693, .003),
-                         on_deck(-.051, .672, .002), on_deck(-.054, .640, .0002)], 5)
+    cable = catmull_rom([base + .002 * Z + .017 * X, on_deck(-.049, .771, .003),
+                         on_deck(-.051, .750, .002), on_deck(-.054, .718, .0002)], 5)
     part("HardRubber").sweep(cable, .00165, Z, 8)
 
     # 0414 and 0416. The paired demister slots have two black studs and a
     # narrow rolled edge. The deck falls away rapidly beneath their ends.
-    for side, x0, y0 in ((1, .2437, .7383), (-1, -.245, .802)):
+    for side, x0, y0 in ((1, .2437, .810), (-1, -.25, .857)):
         def slot(u, v, dz):
             return on_deck(x0 + u, y0 + v - side * .085 * u, dz)
 
@@ -705,7 +465,10 @@ def build(assembly, pack, equipment):
 
 def build_controls(assembly, lid_angle=0.):
     """Both tails retain the lower switch panel, flight controls and pedals."""
-    glare_shield(assembly.group(FASCIA + "/GlareShield"))
+    brow = assembly.group(FASCIA + "/GlareShield")
+    coaming.padding(brow)
+    coaming.lamps(brow)
+    deck_fittings(brow)
     compass_binnacle(assembly)
     fixed = assembly.group(FASCIA + "/Surround")
     switch_panel.fittings(assembly, fixed)

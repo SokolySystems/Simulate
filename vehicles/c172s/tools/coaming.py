@@ -1,0 +1,235 @@
+"""Glare shield, lamp channel and demister shelf. Section dimensions in millimetres."""
+
+import numpy as np
+from trim_section import section
+from surfaces import X, Y, Z, catmull_rom, retaining_screw, rounded, unit
+
+
+def curve(knots, density=4):
+    """Fair a measured contour in station space."""
+    return catmull_rom(knots, samples_per_seg=density, alpha=.5)
+
+
+# Aft tangent of the padding, from one sidewall to the other. The pilot
+# brow projects farther aft over the display. At the two ends the local
+# normal turns through ninety degrees, with no splice on the shoulder.
+BROW = [
+    (-500, 652, 266), (-501, 612, 309), (-490, 590, 350), (-459, 578, 390),
+    (-412, 578, 417), (-345, 582, 434.4), (-264, 588, 441.8), (-135, 601, 443.8),
+    (0, 605, 445.8), (200, 605, 449.2), (335, 609, 444.7), (402, 602, 432.1),
+    (450, 604, 413.3), (483, 612, 389.5), (499, 622, 360.9), (503, 639, 321.5),
+    (502, 657, 265),
+]
+# Stations of the nine countersinks. Heights refer to the skin under the washer.
+SCREWS = [
+    (-469.66, 725.16, 352.13), (-378.93, 715.09, 407.68), (-248.74, 706.90, 432.29),
+    (-103.72, 706.84, 440.47), (-16.50, 715.50, 438.07), (141.85, 720.50, 438.11),
+    (221.67, 720.76, 437.18), (295.59, 723.87, 433.69), (392.37, 724.88, 419.92),
+]
+
+
+def profile(x, rows):
+    """Cubic Hermite height with common slopes at the transverse sections."""
+    u, h = np.transpose(rows)
+    m = np.gradient(h, u)
+    i = np.clip(np.searchsorted(u, x)-1, 0, len(u)-2)
+    w = u[i+1]-u[i]
+    t = np.clip((x-u[i])/w, 0., 1.)
+    return (h[i]+t*t*(3-2*t)*(h[i+1]-h[i])
+            + t*(1-t)*w*((1-t)*m[i]-t*m[i+1]))
+
+
+def height(x, y):
+    """Shelf height above waterline, with the shallow port demister depression."""
+    rows = [(-515, 290), (-445, 373), (-330, 422), (0, 439), (448, 391), (515, 296)]
+    section = sorted(rows + [(u, z) for u, _, z in SCREWS])
+    recess = profile(x, [(-420, 0), (-320, 25), (-240, 36), (-170, 23), (-80, 4), (0, 0)])
+    t = np.clip((y-730)/130, 0., 1.)
+    # The cable cover and the grille sit on a shallow land in front of
+    # the washer row. Begin the demister recess well forward of the screws.
+    land = profile(x, [(-180, 0), (-95, 0), (-33, 3), (72, 3), (151, 2), (260, 0)])
+    return profile(x, section) + land*np.clip((y-723)/16, 0., 1.) - recess*t*t*(3-2*t)
+
+
+def padding(part):
+    """Loft the circular nose, broad top and blind underside as one padded strip."""
+    path = curve(BROW, 5)
+    normal = unit(np.cross(np.gradient(path, axis=0), Y))
+    rings = []
+    for p, n in zip(path, normal):
+        x, y, z = p
+        # Last section seats against the instrument frame. The upstanding
+        # cheek continues down into the ledge beside the air valve.
+        front = np.interp(x, [-505, -478, -400, 0, 400, 463, 486, 504],
+                          [672, 685, 721, 721, 729, 703, 682, 667])
+        depth = front-y
+        # The outer skin of the roll must meet the deck at the
+        # outer tangent, especially where the sections lean inboard.
+        seat = (height(x+13*n[0], front) - z - 13*n[2])*min(1., 2*n[2])
+        if x > 475:
+            # At the last rib the deck ends. Turn the padding down the
+            # remaining distance to the sill with a monotone vertical section.
+            end = profile(z, [(265, 265), (321, 301), (340, 311), (361, 316),
+                              (390, 329), (410, 364)])
+            seat = end - z - 13*n[2]
+        nose = [p + 13*(np.sin(a)*n - np.cos(a)*Y) for a in np.linspace(1.571, -1.571, 12)]
+
+        def surface(t, outer):
+            lift = seat*t*t*(3-2*t) + 6*t*(1-t)
+            # A deeper skirt drops to the lamp channel on the straight.
+            skirt = 10*np.clip(1-abs(x)/440, 0, 1) if not outer else 0.
+            return p + depth*t*Y + (13 if outer else -13)*n + (lift-skirt*np.sin(np.pi*t))*Z
+        span = (.22, .46, .70, .90, 1.)
+        rings.append(nose + [surface(t, False) for t in span]
+                     + [surface(t, True) for t in reversed(span)])
+    section(part("Vinyl", "Shroud"), .001*np.array(rings), curved_end=True)
+
+    # Close the back of the light recess against the sheet. Its inner land
+    # is hidden immediately behind the panel, including at the two ends.
+    land = curve([(-482, 682, 265), (-474, 679, 310), (-438, 677, 354),
+                  (-366, 676, 391), (-220, 676, 416), (0, 676, 422),
+                  (260, 679, 420), (380, 698, 402), (451, 703, 378),
+                  (486, 705, 338), (495, 705, 275)], 3)
+    out = unit(np.cross(np.gradient(land, axis=0), Y))
+    recess = [[p + dy*Y + h*n for dy, h in
+               ((-1, -6), (18, -8), (18, 14), (-1, 14))] for p, n in zip(land, out)]
+    part("Crackle", "Closeout").loft(.001*np.array(recess))
+
+    # The return runs continuously from the padded cheek against the
+    # instrument frame to the sill. The sloping edge clears the valve.
+    for side in (-1, 1):
+        cheek = []
+        # The pilot brow projects farther aft, so the inner and outer
+        # lands of the gusset narrow sooner. Keep the whole upper cap
+        # inside the rolled section at both ends of its fore-aft span.
+        # z, inner land, aft and forward stations, outer land at each.
+        lower = [(262, 483, 657, 693, 501, 496), (267, 481, 650, 695, 501, 496),
+                 (279, 478, 647, 699, 501, 496), (303, 474, 640, 698, 501, 496)]
+        port = [(328, 455, 636, 696, 498, 470), (352, 436, 637, 694, 478, 459),
+                (376, 419, 643, 691, 454, 436), (395, 397, 648, 689, 430, 411),
+                (406, 379, 652, 686, 412, 393)]
+        starboard = [(328, 469, 636, 679, 498, 483), (352, 451, 637, 694, 490, 470),
+                     (376, 428, 643, 691, 476, 456), (395, 406, 648, 689, 453, 440),
+                     (406, 388, 652, 686, 435, 429)]
+        if side > 0:
+            # Wrap behind the pad at the valve, leaving the sightline
+            # to the lower end screw on the instrument sheet clear.
+            lower = [(262, 488, 652, 677, 506, 505), (267, 488, 650, 677, 506, 505),
+                     (279, 487, 647, 677, 505, 504), (303, 486, 640, 677, 504, 503)]
+        for z, x, aft, front, outer, land_x in lower + (port if side < 0 else starboard):
+            if side < 0 and z <= 303:
+                x -= 9
+            cross = [(x-4, front), (x-3, front-9), (x+5, aft+9),
+                     (x+11, aft+3), (outer-4, aft), (outer, aft+3),
+                     (outer-3, aft+13), (land_x, front), (x+6, front+3)]
+            cheek.append([(side*u,y,z) for u,y in cross][::side])
+        section(part("Vinyl", "Cheek"), .001*np.array(cheek))
+
+
+def lamps(part):
+    """Pale channel and paired fluted ends, including the visible screws in 0393/0397."""
+    rail = curve([(-436, 636, 379), (-407, 634, 399), (-354, 634, 411),
+                  (-220, 634, 419), (0, 634, 420), (220, 634, 419),
+                  (330, 636, 420), (393, 637, 414), (435, 641, 400)], 5)
+    part("Carrier").sweep(.001*rail, 1, Y, section=rounded(.017, .011, .003, 3))
+    part("LampStrip").sweep(.001*(rail-6*Z-4*Y), .004, Y, 10)
+    for p in rail[2:34:4]:
+        retaining_screw(part, .001*(p-8*Y+2*Z), -Y, .0018)
+    for side in (-1, 1):
+        nozzle(part, side)
+
+
+def nozzle(part, side):
+    """Oval discharge face turned in toward the seat, three parallel vanes."""
+    # Sections across the diagonal face. Close the lower end around the
+    # screw, leaving the padded return entirely behind the flange.
+    rows = [(338, 456, 633, 461, 630), (339, 451, 636, 465, 627),
+            (342, 443, 642, 469, 624), (349, 433, 649, 471, 621),
+            (358, 425, 654, 469, 618), (370, 417, 659, 463, 615),
+            (382, 411, 663, 454, 613), (393, 404, 664, 441, 613),
+            (401, 394, 666, 426, 614), (407, 386, 663, 411, 618),
+            (410, 380, 659, 401, 622)]
+
+    def frame(z):
+        u, v, a, b = [np.interp(z, np.transpose(rows)[0], c) for c in np.transpose(rows)[1:]]
+        axis = unit((a-u)*X + (b-v)*Y)
+        mid = np.array([(a+u)/2, (v+b)/2, z])
+        return mid, axis, np.cross(axis, Z), np.hypot(a-u, b-v)
+
+    def point(p):
+        if side > 0:
+            # Seat the toe of the flange on the sloping return.
+            return .001*(p + [1., 3., 4.])
+        return .001*p*[-.963, 1., 1.]
+
+    for material, levels, rise, depth in (
+            ("Carrier", [r[0] for r in rows], 0., 5.),
+            ("Nylon", [344, 348, 355, 367, 380, 392, 399, 403], 4., 4.)):
+        loops = []
+        for z in levels:
+            mid, axis, normal, width = frame(z)
+            if rise:
+                width = np.interp(z, [344, 348, 355, 367, 380, 392, 399, 403],
+                                  [7, 21, 31, 38, 40, 38, 26, 7])
+            u, v = rounded(width, depth, 1.3, 3).T
+            ring = mid + np.outer(u, axis) + np.outer(rise-v, normal)
+            loops.append(point(ring)[::side])
+        part(material).loft(loops)
+    for z in (374, 384, 394):
+        mid, axis, normal, width = frame(z)
+        path = [point(mid + u*axis + (8-.003*u*u)*normal)
+                for u in (-28, -26, -12, 0, 12, 26, 28)]
+        part("Nylon").sweep(path, [.5, 1, 1, 1, 1, 1, .5], Z,
+                             section=rounded(.0075, .008, .003, 3))
+    for z, u in ((342, 2), (387, 28), (399, 25)):
+        mid, axis, normal, width = frame(z)
+        retaining_screw(part, point(mid + u*axis + 2.5*normal), normal*[side, 1, 1], .0018)
+
+
+def shelf(part, edge, up, normal):
+    """The demister shelf runs to the seal. Side wings stop at the grey ledge."""
+    # Each transverse rib terminates on the measured foot, including the
+    # tighter bend against the outboard end of the panel.
+    glass = 1000*(edge - .009*normal - .002*up)
+    ribs = []
+    for tip in curve(glass[14:-14], 2):
+        x, y, z = tip
+        u = x*.981
+        rear = np.interp(u, [-504, -469, -400, 0, 400, 465, 504],
+                         [651, 664, 710, 709, 711, 682, 649])
+        run = y-rear
+        fold = max(.4, 1-min(40, .6*run)/run)
+        top = []
+        for t in (*np.linspace(0, fold, 10), *np.linspace(fold, 1, 5)[1:]):
+            a, b = u+t*(x-u), rear+t*run
+            h = height(a, b)
+            turn = np.clip((t-fold)/(1-fold), 0., 1.)
+            top.append([a, b, h + (z-h)*turn*turn*(2-turn)])
+        ribs.append(np.vstack((np.array(top)[::-1], np.array(top)-10*Z)))
+    part("Shroud").brow(.001*np.array(ribs), hard_sides=True)
+
+
+def ledge(part, side, edge):
+    """Soft grey sill along the glass. Return under the post and up to the pad."""
+    rail = edge[-15:][::-1] if side > 0 else edge[:15]
+    path = [(233, 501.65, 277, 532, 277), (290, 501.65, 271, 532, 272),
+            (361, 500, 258, 539, 267)]
+    for x, y, z in 1000*rail:
+        inside = np.interp(y, [408, 520, 605, 680, 740], [499, 497, 499, 495, 486])
+        top = np.interp(y, [408, 507, 575, 640, 700], [256, 248, 254, 268, 282])
+        path.append((y, inside, top, abs(x)-5, z+5))
+    # Short blind turn under the nose. Keep this below the last rib
+    # of the demister shelf, clear of its glass retaining strip.
+    if side > 0:
+        # The last inch turns below the visible fascia screw.
+        path.extend([(689, 493, 275, 512, 290), (716, 487, 282, 502, 288)])
+    else:
+        path.extend([(689, 493, 275, 512, 303), (716, 487, 282, 502, 306)])
+    rings = []
+    for y, x, z, out, high in path:
+        lip = [(x+7, -27), (x, -8), (x+1, -4), (x+4, -1), (x+8, 0),
+                   (out-3, high-z-2), (out, high-z), (out+2, -27)]
+        rings.append([(side*a, y, z+b) for a, b in lip][::side])
+    section(part("DoorTrim", "ForwardLedge"), .001*np.array(rings))
+    part("Brushed", "SillBead").sweep(.001*np.array([(side*(x+9), y, z+.5) for y,x,z,_,_ in path]),
+                                       .0017, Z, 8)
