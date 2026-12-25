@@ -406,7 +406,7 @@ Fine fasteners, washers and knurls can carry `sim:omitCabinLight` to
 omit the window-light samples while keeping shadow geometry. Split the
 analog knurls into a mesh alongside the rubber housings to keep the
 housings lit. The window-light data format stays the same. Check both
-compositions against the 250,000 authored receiver and 1.5 million
+compositions against the 290,000 occlusion sample and 1.5 million
 triangle limits. The `shearling` finish samples three-dimensional noise
 in local metres. The 5.9 mm back and 9.6 mm apron pitches set the spacing
 of the coarse locks. Smaller knots and tips fade with pixel footprint.
@@ -528,24 +528,36 @@ the installed geometry and sample the silhouette at 20 px intervals.
 Use the photo service's blend and edge images to find mismatches. A lit
 comparison also requires a fresh light trace. This pass remains a candidate.
 
-The working survey has 1,412 observations in 43 provisional views,
-179 additional frame picks and 15 marks on the antenna warning. The
-reference focal lengths are 1845.432 px and 1061.494 px. The first
-radial coefficients are 0.002279 and 0.010670. Eight views meet the
-numerical camera limits including withholding (0433, 0436, 0443, 0444,
-0453, 0456, 0462 and 0469). The spread of the picks and independence
-of their depths still require review.
+In the parked survey, 1,321 repeated observations and six soft tyre
+centre estimates constrain 556 tracks. The 24 mm and 14 mm lenses give
+1853.96 px and 1061.99 px with radial coefficients 0.011284 and 0.010834.
+The wing roots seen in 0451 link the two sides. The dorsal fittings
+in 0467 link the baggage jamb to 0447 and 0468. Use one parked axle
+height across all views before comparing the fork or the steering link.
+The 34 connected views include weak baselines. The three pitot views
+form a separate group without an absolute reference. Six views have
+no repeated observations. Withhold 168 observations, leaving at least
+two per track. Only 0444 and 0446 meet the numerical camera limits.
+In the direct rendering trial these gave one match at 46.5 px and
+no clear matches respectively. Neither result establishes absolute pose.
 
-For the 1,344 rigid survey observations excluding guides the median, 95th
-percentile and maximum offsets are 1.32, 14.01 and 81.14 px. The 474
-landmarks measured on the installed geometry, including construction
-centres, give 5.37, 29.56 and 60.73 px. The 43 broad overlays yield 819
-matched image windows at 6.55, 45.50 and 69.64 px, with 398 within 6 px.
-The windows overlap and favour textured details. There were no clear
-matches for 0430, 0444, 0450 or 0460. Unmatched areas remain open.
+The rendering file retains local registrations with the earlier lens
+estimates of 1845.432 px and 1061.494 px, radial coefficients 0.002279
+and 0.010670. The 43 parked comparisons against the merged aircraft
+went from 817 clear windows to 907. Median, 95th percentile and maximum
+went from 7.6, 48.5 and 83.7 px to 5.8, 43.9 and 68.7 px. Only the
+registered 0446 meets all three window limits. The windows overlap
+and favour textured details. The matched set changes across runs.
+There were no clear matches for 0430, 0444, 0445 or 0450.
+The median increased in 0448, 0455 and 0473. Two windows on repeated
+flap beads account for the entire 0455 score. The 0448 and 0473 views
+include the original lettering drawn for the fin. Their medians remain
+8.6 and 6.5 px. The share of all windows within 6 px went from 39.9%
+to 52.5%. These local registrations include camera refinements from
+the wing, door and paint fits. They cannot validate the absolute pose.
 The light tables and previous checks describe a different mesh.
 
-Selected absolute offsets at the 95th percentile in original pixels follow.
+Selected earlier absolute offsets at the 95th percentile in original pixels follow.
 The upper wing samples constrain the fit. The two registration distances
 run from photo to paint and in the reverse direction, including counters.
 
@@ -564,10 +576,11 @@ projected distance to the drive edges was below one rendered pixel.
 Two of the high views suffered heavy occlusion. Use `usd_eye` and
 `usd_axes` for projection of model landmarks. The `eye` and `axes`
 fields include the capture rig correction. For column vectors the
-service eye is `inverse(eye_map) × (rotation × usd_eye + translation)`
-and the axes are `usd_axes × transpose(rotation)`. The matrices are in
-`outer/frame176.json` in the survey directory. This shared calibration
-replaces the earlier local adjustment at the light in 0456.
+earlier running-engine service used `inverse(eye_map) × (rotation × usd_eye + translation)`
+and `usd_axes × transpose(rotation)`. The matrices are in
+`outer/frame176.json` in the survey directory. The parked exterior
+requests use `inverse(eye_map) × usd_eye` and unchanged axes. Keep
+the two cabin viewpoints in their supplied capture coordinates.
 
 In 0449 the 22 paired observations of the
 outer elevator pocket disagree with 0474. The photographs do not establish
@@ -642,28 +655,41 @@ and dividing by that area gives 1.5020 m, 0.333 in above the recorded
 58.80 in MAC. These differences remain in the visual model. The flight
 model and the LEMAC station are unchanged.
 
-Under `/C172/Airframe`, the wall, doors, roof and belly retain the paths
-`CabinWhite`, `CabinStripe`, `CabinTrim` and `GearStruts`. The rest is
+Under `/C172/Airframe`, the fixed shell uses `CabinWhite`, `CabinTrim` and
+`GearStruts`. Each of `Doors/Left`, `Doors/Right` and `Doors/Baggage` has
+its own `CabinStripe` and projected paint. The oil hatch is
+`Doors/Oil/OilDoor`. See [door assembly](canopy.md#door-assembly).
+The remaining panels include
 `TailCone`, `Fin`, `Stabilizer`, `HighWingTrim`, `NoseCowlingWhite`,
 `NoseCowlingStripe`, `NoseBowl/*`, `CowlHardware/*`, `LiftStrut{Left,Right}`
 and `MainGearLeg{Left,Right}`. Hardware groups include `Doors`, `WingServices`,
-`WingHardware`, `WingLights`, `TailServices` and `AntennaHardware`.
+`WingServices/RootCover`, `WingHardware`, `WingLights`, `TailServices` and `AntennaHardware`.
 The spinner and blade bands ride `/C172/Powerplant/PropellerHub`.
 Under `/C172/ControlSurfaces`, each `Flap{Left,Right}`, `Aileron{Left,Right}`,
 `Rudder`, `Elevator` and `Elevator/TrimTab` retains its `Surface` and
 control frame. Pressed ribs are integral. Their end buttons travel under
 `Pressings`. The trim tab uses its own swept axis in the elevator frame.
 
+In 0455 the upper sheet continues farther aft than the lower lip.
+The inboard extensions over the aileron nose are 21 and 9 mm.
+At midspan the lower lip retains the original station. A section
+calculation over −20° to +15° gives a minimum of 1.8 mm fore-aft
+clearance from the circular nose. The articulated mesh sweep and
+interference checks still need to run on the assembled aircraft.
+
 | Mesh scope | Vertices | Triangles |
 |---|---:|---:|
-| Shared generated layer | 341,705 | 518,685 |
-| Included rivet batches | 156,450 | 250,320 |
-| Layer with N642SP paint | 360,146 | 548,353 |
-| Layer with N172SP paint | 347,935 | 527,659 |
-| Complete composed N642SP USD | 514,881 | 751,464 |
-| Complete composed N172SP USD | 578,488 | 815,766 |
+| Exterior generator before splitting the trim | 355,406 | 537,412 |
+| Shared layer, defined meshes after splitting | 369,502 | 561,900 |
+| Included rivet batches | 159,050 | 254,480 |
+| N642SP paint | 18,624 | 30,008 |
+| N172SP paint | 6,045 | 8,691 |
+| Complete composed N642SP USD | 1,496,925 | 1,258,599 |
+| Complete composed N172SP USD | 1,535,697 | 1,280,712 |
 
-The 6,258 rivets have an embedded rim, a 4.64 mm diameter and a shallow
+These are authored mesh counts with the merged interior. The shared layer
+also overrides points and faces on retained parts of the detail layer.
+Count those once on the composed aircraft. The 6,362 rivets have an embedded rim, a 4.64 mm diameter and a shallow
 depression at the centre. Each uses 25 vertices and 40 triangles. They
 merge by part in `Airframe/Rivets` and under the matching `Pressings`.
 Larger screw heads have a recessed drive. Some runs follow measured end
@@ -672,7 +698,7 @@ fasteners share observations across 0435, 0457 and 0458. The lower inlet
 uses both 0437 and 0441 to locate the screen behind the top of the frame.
 The lower profile in `skin_body.py` adjusts the two sides together before
 seating the struts, steps and fasteners. The 26 pressed beads across each
-flap taper into a straight hem at 75.53 mm pitch. A 1.4 mm folded lip
+flap taper into a straight hem at 75.135 mm pitch. A 1.4 mm folded lip
 covers the fixed side of the flap slot. The port pitot base and two
 inspection covers follow the lower arc fitted in 0432–0434. The screw
 patterns use individual offsets. The obscured pair on the collar is
@@ -698,22 +724,61 @@ follows the new line with the original trim channel. The main elevator
 pivot and all other flight control frames stay fixed. A shared pitch in the inboard
 hinge doubler cannot establish the positions of the other elevator
 brackets. Check each pocket from the corresponding side and at the
-observed elevator angle. The right cylinder baffle is stepped forward
-relative to the left. The oil hatch uses a flat inboard hinge edge and
+observed elevator angle. The rolled inlet apertures use boundary measurements from
+0437–0440. The near metal baffle is plain above the lower attachment.
+The small alignment marks on the blades are original diamonds.
+The standing angle in the parked comparisons is 32.66 degrees.
+The spinner narrows through radii 116, 91 and 64 mm at 56, 115 and
+178 mm forward of the hub plane. Its shoulder screws follow the same
+interpolated section as the two rolled blade sockets. The propeller
+outline still varies between the side and front solves.
+At radii 160, 260, 390, 560 and 830 mm the interpolated blade chords
+are 94.5, 131.1, 135.3, 122.9 and 104.1 mm. The fitted section angles
+are −30, −27, −23, −20 and −13 degrees. The white bands begin at 847
+and 865 mm with a black interval from 858 to 865 mm. Neither pitch
+nor chord here changes the propeller dynamics.
+
+The two fin bands use gradient samples from 0448, 0452 and 0473.
+The SP initials use separate block strokes. Their height and the slant of
+the upper line are independent of the registration stencil.
+
+The narrow slot in 0478 and drain in 0431 are isolated views.
+The spanwise location of the slot and even the assignment of the
+drain to the inboard wing are provisional. The local 25.4 mm pitch
+is an assumption. In 0478 the pair of 53 mm guide lips projects past
+the return. The port guide is mirrored. Keep the slotted guide and the drain group separate
+when fitting their mounting stations. The oil hatch uses a flat inboard hinge edge and
 an asymmetric outer arc, with a recessed slotted latch. The eight
 flush rim marks use 0459 and the fitted cowl depth. The tail lamp lens
 defines the aft limit and projects beyond the folded rudder edge.
 
 Count the complete aircraft again after loading. The USD counts omit
 runtime instrument geometry. The limits are 1,500,000 triangles and
-250,000 independently baked positions per tail. The airframe root
+290,000 independently baked positions per tail. The airframe root
 opts into `sim:shareLightProbes`. Within one mesh part the loader groups
 positions rounded to 1/96 m and normal components rounded to thirds.
 The first vertex in each group supplies the sample. Apply the same map
-during baking and playback. Rivet batches carry `sim:omitOcclusion`,
+during baking and playback. Small screw and rivet batches, the intake mesh,
+shadow lines and lettering carry `sim:omitOcclusion`,
 so they can cast shadows without receiving a separate sample. Changes to
 geometry, vertex order or these attributes require new tables for both
 tails. The final probe counts come from the loader after the light trace.
+Rounding local positions and normals per mesh on the merged USD gives
+about 282,900 and 287,200 respectively, before runtime additions.
+
+For N642SP the 0453 stencil rises with the longeron. Its cap coordinate is
+`(z − 0.009 y) / (1 + 0.009 × 0.547)` in metres. Measure the height in
+that drawing frame. The entire sloping word spans 316.49 mm vertically
+on the left and 311.97 mm on the right. Both give 304.8 mm between
+cap and baseline after undoing the shear. N172SP has a level baseline
+and a registration centre at (Y, Z) = (−3.239, −0.199) m. The lowest
+absolute X of the projected lettering is 180.77 mm on N642SP and
+175.87 mm on N172SP. Leave the side-skin bounds in both tests.
+
+On the white sheet the 164 mm relief pitch controls a shallow normal
+variation. Keep the painted seam and exhaust discolouration local.
+Compare gloss and colour only after refreshing the lighting on both
+aircraft. Rain beads in the reference photos are transient.
 
 [check_skin.py](../tools/check_skin.py) tests the installed stages. It
 welds coincident material edges in memory, checks winding and corner normals,

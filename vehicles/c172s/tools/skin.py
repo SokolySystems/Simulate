@@ -10,6 +10,7 @@ from pathlib import Path
 from pxr import Sdf, Usd, UsdGeom
 from skin_mesh import compact
 import skin_body
+import skin_doors
 import skin_windows
 import skin_nose
 import skin_foils
@@ -21,8 +22,9 @@ FINISHES.update(
     {
         "Enamel": ((0.873, 0.883, 0.895), 0.018, 0.245),
         "Rivet": ((0.701, 0.707, 0.724), 0.13, 0.258),
-        "Baffle": ((0.192, 0.191, 0.186), 0.50, 0.47),
-        "BrakeSteel": ((0.198, 0.164, 0.132), 0.41, 0.61),
+        "Baffle": ((0.065, 0.066, 0.068), 0.34, 0.51),
+        "Shield": ((0.36, 0.352, 0.331), 0.39, 0.48),
+        "BrakeSteel": ((0.211, 0.132, 0.093), 0.48, 0.59),
         "Heat": ((0.114, 0.099, 0.093), 0.79, 0.41),
     }
 )
@@ -86,8 +88,16 @@ def build(output):
             prim = mesh.GetPrim()
             prim.CreateAttribute("sim:relief", Sdf.ValueTypeNames.Token).Set("handled")
             prim.CreateAttribute("sim:grainPitchM", Sdf.ValueTypeNames.Float).Set(0.164)
-        if name.startswith("Airframe/Rivets/") or name.endswith("/Pressings"):
+        # Small hardware and shadow lines still cast shadows. They do not
+        # need separate ambient probes across every bevel or recessed return.
+        leaf = name.rsplit("/", 1)[-1]
+        fine = ("Fasteners", "Pressings", "Bushing", "FixedKnuckles", "Hinge", "OilRings",
+                "OilButtons", "LapJoints", "DoorSeal", "DoorRebates", "CuffBoltsLeft",
+                "CuffBoltsRight", "WireScreen", "BladeDiamonds", "Knuckles", "HingePins")
+        if (name.startswith("Airframe/Rivets/") or leaf in fine
+                or leaf.endswith(("Bolts", "Screws", "Seam"))):
             mesh.GetPrim().CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
+    skin_doors.split(stage, detail)
     if not stage.GetRootLayer().Export(str(output)):
         raise ValueError(f"could not export {output}")
 

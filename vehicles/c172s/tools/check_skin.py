@@ -14,7 +14,7 @@ from check_detail import TAILS, check, verify_mesh, verify_solid
 
 BODY = """CabinWhite CabinStripe CabinGlass CabinTrim DoorRebates GearStruts TailCone
 TailServices/Seam TailServices/Enamel NoseCowlingWhite NoseCowlingStripe
-CowlHardware/ServiceDoor CowlHardware/OilDoor CowlHardware/DoorSeal CowlHardware/Heat
+CowlHardware/ServiceDoor Doors/Oil/OilDoor CowlHardware/DoorSeal CowlHardware/Heat
 CowlHardware/HardRubber NoseBowl/WhitePaint NoseBowl/Enamel NoseBowl/Baffle NoseBowl/HardRubber"""
 WING = "HighWingTrim WingLights/LandingLightCover WingServices/Seam WingServices/Enamel"
 HUB = "Powerplant/PropellerHub/"
@@ -43,7 +43,7 @@ def collect(stage, keys):
         dots = np.einsum("ij,ikj->ik", cross, normals[faces])
         check((dots > 0).all(), f"{key} folded corners {np.sum(dots <= 0)}")
         meshes[key.removeprefix("Airframe/").removeprefix("ControlSurfaces/")] = xyz
-        if key == "Airframe/CabinGlass":
+        if key.endswith("/CabinGlass"):
             continue
         lengths = np.linalg.norm(xyz - np.roll(xyz, 1, axis=1), axis=2)
         aspect = lengths.max(1) ** 2 / np.linalg.norm(cross, axis=1)
@@ -56,7 +56,7 @@ def collect(stage, keys):
         else:
             check(mesh.GetDoubleSidedAttr().Get(), f"one-sided sheet {key}")
             count += cost
-        if key.startswith("Airframe/Rivets/") or key.endswith("/Pressings"):
+        if "/Rivets/" in key or key.endswith("/Pressings"):
             check(len(faces) * 25 == len(points) * 40, f"unexpected fastener topology on {key}")
             check(prim.GetAttribute("sim:omitOcclusion").Get(), f"baked rivets on {key}")
             rivets += cost
@@ -73,6 +73,10 @@ def collect(stage, keys):
     )
     print(f"whole aircraft {triangles} triangles")
     check(triangles <= 1_500_000, "over whole-aircraft triangle budget")
+    # Stitch the three movable leaves into the same geometric tests as the
+    # fixed shell. Keep the leaf keys for the hardware contact probes.
+    for name in ("CabinGlass", "CabinStripe"):
+        meshes[name] = np.vstack([v for k, v in meshes.items() if k.split("/")[-1] == name])
     return meshes
 
 
@@ -193,7 +197,7 @@ def contacts(m):
         )
 
     for s, hand in ((-1, "Left"), (1, "Right")):
-        footprint([0, -0.292, 0.091], s * X, "CabinStripe", "Doors/DoorSeal")
+        footprint([0, -0.292, 0.091], s * X, "CabinStripe", f"Doors/{hand}/DoorSeal")
         footprint([s * 1.51, -0.1, 0], Z, "HighWingTrim", "WingServices/Brushed")
         footprint([s * 2.388, 0.171, 1], -Z, "HighWingTrim", "LiftStrut" + hand)
         footprint([0, 0.51, -0.427], s * X, "CabinWhite", "LiftStrut" + hand)
@@ -228,12 +232,17 @@ def lining(stage, m):
     for finish in ("WhitePaint", "DoorSeal"):
         p, f = verify_mesh(stage.GetPrimAtPath("/C172/Airframe/WindowSurrounds/" + finish))
         outer.append(p[f])
+        outer.extend(m[f"Doors/{hand}/WindowSurrounds/{finish}"] for hand in ("Left", "Right"))
     outer = np.vstack(outer)
     outer = outer[(outer[:, :, 1].max(1) > 0) & (outer[:, :, 1].min(1) < 0.65)]
     low, high = outer.min(1), outer.max(1)
     tested = 0
     for name in ("Lining", "WindowReveals"):
         pts, _ = verify_mesh(stage.GetPrimAtPath("/C172/Cabin/" + name + "/DoorTrim"))
+        if name == "Lining":
+            pts = np.vstack([pts] + [
+                m[f"Doors/{hand}/Lining/DoorTrim"].reshape(-1, 3) for hand in ("Left", "Right")
+            ])
         for point in np.unique(pts, axis=0):
             if not (0 < point[1] < 0.4 and point[2] > 0.15):
                 continue
@@ -264,7 +273,7 @@ def gaps(m):
             slot([s * x + 0.067, y, 0.74], -Z, "WingServices/Seam", "HighWingTrim WingServices/Enamel")
     for y, z in ((-1.7255, -0.24), (-1.3023, -0.16), (-1.3171, -0.42)):
         slot([-0.3, y, z], -X, "DoorRebates", "CabinWhite CabinStripe")
-    slot([0.3988, 1.268, 0.16], Z, "CowlHardware/DoorSeal", "NoseCowlingWhite CowlHardware/OilDoor")
+    slot([0.3988, 1.268, 0.16], Z, "CowlHardware/DoorSeal", "NoseCowlingWhite Doors/Oil/OilDoor")
     print("recessed door, cowl, oil and inspection joints clear")
 
 

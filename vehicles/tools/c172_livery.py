@@ -489,7 +489,7 @@ def _is_airframe_skin(path):
         return True
     if path.startswith("/C172/Airframe/"):
         tail = path[len("/C172/Airframe/") :]
-        if tail in SKIN_NAMES:
+        if tail in SKIN_NAMES or (tail.startswith("Doors/") and tail.endswith("/CabinStripe")):
             return True
     return False
 
@@ -1052,81 +1052,68 @@ def _fan_2d(poly):
     return tris
 
 
-def fin_title(side):
-    """Original, unconnected pen strokes in a sloping hand, with block initials below."""
-    pen = {
-        "S": [
-            [
-                (0.89, 0.78),
-                (0.73, 0.94),
-                (0.26, 0.94),
-                (0.1, 0.79),
-                (0.13, 0.62),
-                (0.77, 0.42),
-                (0.87, 0.24),
-                (0.73, 0.08),
-                (0.22, 0.08),
-                (0.06, 0.2),
-            ]
-        ],
-        "k": [[(0.1, 0.07), (0.1, 0.94)], [(0.84, 0.66), (0.21, 0.38), (0.84, 0.06)]],
-        "y": [[(0.07, 0.66), (0.47, 0.15)], [(0.91, 0.66), (0.31, 0.04), (0.09, 0.04)]],
-        "h": [
-            [(0.1, 0.07), (0.1, 0.94)],
-            [(0.2, 0.53), (0.44, 0.66), (0.73, 0.66), (0.86, 0.54), (0.86, 0.07)],
-        ],
-        "a": [
-            [
-                (0.84, 0.55),
-                (0.65, 0.66),
-                (0.25, 0.66),
-                (0.1, 0.52),
-                (0.1, 0.2),
-                (0.26, 0.07),
-                (0.61, 0.07),
-                (0.84, 0.2),
-            ],
-            [(0.86, 0.66), (0.86, 0.07)],
-        ],
-        "w": [[(0.05, 0.66), (0.24, 0.08), (0.5, 0.49), (0.76, 0.08), (0.95, 0.66)]],
-        "P": [
-            [
-                (0.12, 0.07),
-                (0.12, 0.91),
-                (0.77, 0.91),
-                (0.88, 0.78),
-                (0.88, 0.54),
-                (0.76, 0.44),
-                (0.25, 0.44),
-            ]
-        ],
+def title_strokes():
+    """Separate strokes for a sloping hand with a wide capital and short lowercase."""
+    return {
+        "S": [[(.87, .77), (.80, .92), (.54, .92), (.38, .81), (.40, .65),
+               (.77, .41), (.82, .28), (.72, .14), (.43, .06), (.07, .12), (.02, .27)]],
+        "k": [[(.09, .20), (.09, .93)], [(.85, .59), (.21, .40), (.85, .17)]],
+        "y": [[(.08, .57), (.45, .24)], [(.93, .58), (.37, .04), (.19, .01)]],
+        "h": [[(.10, .20), (.10, .94)],
+              [(.17, .43), (.39, .55), (.71, .56), (.86, .48), (.86, .20)]],
+        "a": [[(.82, .51), (.60, .57), (.30, .56), (.10, .47), (.11, .30),
+               (.29, .21), (.61, .23), (.82, .33)], [(.88, .58), (.88, .20)]],
+        "w": [[(.05, .58), (.21, .18), (.50, .50), (.76, .18), (.97, .58)]],
     }
-    result = []
-    # Each word reads forward on the page. Its companion therefore sits
-    # farther aft on the port side and farther forward on the starboard side.
-    # Separate placement from the two bounding boxes in 0448 and 0452.
+
+
+def title_ribbons(word, y, z, h, w, stroke, side):
+    """Offset in the plane of the fin to keep diagonals the same weight as stems."""
+    block = word == "SP"
+    if block:
+        glyphs = {
+            "S": [[(.79, .73), (.67, .86), (.36, .86), (.19, .76), (.21, .59),
+                   (.42, .51), (.72, .44), (.80, .29), (.68, .15), (.32, .15), (.18, .21)]],
+            "P": [[(.16, .13), (.16, .86), (.57, .86), (.73, .83), (.82, .74),
+                   (.82, .57), (.74, .48), (.58, .44), (.39, .44)]],
+        }
+        shear, rise = 0.22, 0.032
+        advances = (1, 1)
+    else:
+        glyphs = title_strokes()
+        shear, rise = 0.40, 0.113
+        advances = (1.67, .94, .80, .83, .83, 1.02, .91)
+
+    polys = []
+    cursor = -sum(advances) / 2
+    for ch, advance in zip(word, advances):
+        for path in glyphs[ch]:
+            if not block and (ch == "S" or (ch in "ah" and len(path) > 3)):
+                path = catmull_rom_2d(path, 4)
+            line = []
+            for x, v in path:
+                u = (cursor + x * advance) * w
+                line.append((y + side * (u + shear * (v - 0.5) * h), z + v * h + rise * u))
+            if ch == "w":
+                # A sharp return would pinch the middle of the stroke to a hairline.
+                line = fillet(line, 0.011)
+            polys.extend(_stroke_ribbon(line, stroke / 2))
+        cursor += advance
+    return polys
+
+
+def fin_title(side):
+    """Place original lettering within the separate bounding boxes in 0448 and 0452."""
     lines = (
-        ("Skyhawk", -4.8925, 0.5311, 0.1351, 0.0423, 0.0057),
-        ("SP", -5.0305, 0.4690, 0.1380, 0.1277, 0.041),
+        ("Skyhawk", -4.8965, 0.5390, 0.1201, 0.0452, 0.0046),
+        ("SP", -5.0240, 0.4710, 0.1300, 0.1410, 0.036),
     ) if side < 0 else (
-        ("Skyhawk", -5.0248, 0.5583, 0.1101, 0.0436, 0.0055),
-        ("SP", -4.9082, 0.4761, 0.1233, 0.1260, 0.041),
+        ("Skyhawk", -5.0198, 0.5553, 0.1101, 0.0436, 0.0046),
+        ("SP", -4.9052, 0.4811, 0.1233, 0.1320, 0.035),
     )
+    result = []
     for word, y, z, h, w, stroke in lines:
-        polys = []
-        for i, ch in enumerate(word):
-
-            def place(x, v):
-                u = (i + x - len(word) / 2) * w
-                shear = 0.40 if word == "Skyhawk" else 0.22
-                rise = 0.099 if word == "Skyhawk" else 0.025
-                return y + side * (u + shear * (v - 0.5) * h), z + v * h + rise * u
-
-            for path in pen[ch]:
-                if word == "Skyhawk" and (ch == "S" or (ch in "ah" and len(path) > 3)):
-                    path = catmull_rom_2d(path, 4)
-                for a, b in _stroke_ribbon([(x * w / h, v) for x, v in path], stroke / (2 * h)):
-                    polys.append(tuple([place(x * h / w, v) for x, v in line] for line in (a, b)))
+        polys = title_ribbons(word, y, z, h, w, stroke, side)
         result.append(
             (
                 word,
@@ -1171,7 +1158,8 @@ def paint_sheets(polys, caster, side, standoff, smooth, rudder, registration):
                                     continue
                                 seen.add((name, face))
                                 for patch in facet_paint(tri, pts, nrm, face, side, standoff):
-                                    groups.setdefault(owner, []).append(patch)
+                                    group = name.split("/")[-2] if name.endswith("/CabinStripe") and "/Doors/" in name else owner
+                                    groups.setdefault(group, []).append(patch)
     # A diagonal flip may expose a second short edge at a stripe tip.
     for owner, tris in groups.items():
         groups[owner] = weld_paint(weld_paint(tris, side), side)
@@ -1372,6 +1360,8 @@ def mesh_text(name, tris, material, role, offset, indent, precise=False):
     if precise:
         finish = (f'{i}    custom token sim:relief = "handled"\n'
                   f'{i}    custom float sim:grainPitchM = 0.164\n')
+        if name.startswith(("LiveryRegistration", "LiverySkyhawk", "LiverySP")):
+            finish += f"{i}    custom bool sim:omitOcclusion = 1\n"
     return (
         f'{i}def Mesh "{name}" (\n{i}    prepend apiSchemas = ["MaterialBindingAPI"]\n{i})\n{i}{{\n'
         f"{i}    uniform bool doubleSided = 0\n"
@@ -1428,6 +1418,7 @@ def main():
     reg = spec["registration"]
 
     airframe, rudder = [], []
+    doors = {}
     for prim_name, mat_name in spec.get("skin_overrides", {}).items():
         airframe.append(
             f'        over "{prim_name}"\n        {{\n'
@@ -1492,6 +1483,10 @@ def main():
                     rudder.append(
                         mesh_text(f"Livery{name}{tag}", tris, material, "rudder", rudder_t, " " * 12, sheets)
                     )
+                elif owner in ("Left", "Right", "Baggage"):
+                    leaf = doors.setdefault(owner, [])
+                    leaf.append(mesh_text(f"Livery{name}{tag}", tris, material, "cabin_exterior",
+                                          (0, 0, 0), " " * 16, sheets))
                 else:
                     airframe.append(
                         mesh_text(
@@ -1535,6 +1530,13 @@ def main():
     if materials:
         mat_blocks = "".join(material_text(k, v, " " * 8) for k, v in materials.items()).rstrip()
         out.append('    over "Materials"\n    {\n' + mat_blocks + "\n    }\n\n")
+    if doors:
+        airframe.append('        over "Doors"\n        {\n')
+        for name, meshes in doors.items():
+            airframe.append(f'            over "{name}"\n            {{\n')
+            airframe.extend(meshes)
+            airframe.append("            }\n")
+        airframe.append("        }\n")
     out.append('    over "Airframe"\n    {\n' + "".join(airframe).rstrip() + "\n    }\n")
     if rudder:
         out.append(

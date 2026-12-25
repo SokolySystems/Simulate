@@ -122,6 +122,7 @@ def reseat(stage, detail):
     for name, count in (
         ("Airframe/CabinGlass", 0), ("Airframe/WindowSurrounds/WhitePaint", 4),
         ("Airframe/WindowSurrounds/DoorSeal", 5), ("Cabin/WindowReveals/DoorSeal", 5),
+        ("Cabin/WindowReveals/WindowTaupe", 6), ("Cabin/WindowReveals/WindowRubber", 21),
         ("Cabin/WindowReveals/DoorTrim", 6),
         ("Cabin/WindowReveals/HardRubber", None), ("Cabin/WindowReveals/Shroud", None),
     ):

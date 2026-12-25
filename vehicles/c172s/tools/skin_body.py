@@ -4,6 +4,7 @@ import numpy as np
 from pxr import UsdGeom
 from stations import FIREWALL_Y as FW
 from surfaces import X, Y, Z, rounded, unit
+from skin_doors import returns
 from skin_mesh import chain, grid, joint, patch
 
 AFT = -1.86
@@ -192,19 +193,30 @@ def aft_belly(points):
 
 
 def reshape(points):
-    return aft_belly(lower_profile(points))
+    p = aft_belly(lower_profile(points))
+    x, y, z = points.T
+    # The lap stands aft of the firewall on both cheeks. Taper it to zero
+    # at the windshield and under the cowl. Leave the firewall datum alone.
+    lap = np.interp(z, [-.175, -.04, .045, .192, .290], [0, .008, .013, .016, 0])
+    # Keep the small service door clear of the joggle on the removable side.
+    weight = np.where(
+        y > FW, np.clip((.009 - (y - FW)) / .004, 0, 1),
+        np.clip((y - FW + .044) / .034, 0, 1),
+    )
+    p[:, 1] -= lap * weight * np.clip((abs(x) - .420) / .080, 0, 1)
+    return p
 
 
 def fair_belly(assembly):
     """Move adjacent panels, seam returns and exhaust aperture together before seating hardware."""
     for key in (
         "CabinWhite", "CabinStripe", "DoorRebates", "GearStruts", "TailCone", "NoseCowlingStripe",
-        "CowlHardware/DoorSeal", "CowlHardware/Heat", "CowlHardware/HardRubber",
+        "NoseCowlingWhite", "CowlHardware/ServiceDoor", "CowlHardware/DoorSeal", "CowlHardware/Heat", "CowlHardware/HardRubber",
         "NoseBowl/WhitePaint", "NoseBowl/Baffle", "NoseBowl/HardRubber", "NoseBowl/Enamel",
     ):
         mesh = assembly.meshes["Airframe/" + key]
         for i, points in enumerate(mesh.points):
-            if points[:, 2].min() >= 0:
+            if points[:, 2].min() >= .290:
                 continue
             # Transform normals by the inverse transpose of the local deformation.
             steps = 0.0001 * np.eye(3)
@@ -308,7 +320,7 @@ def baggage_opening():
     return np.column_stack((y, z)) * 0.001
 
 
-def doors(side, panes, panels, seals):
+def doors(assembly, side, panes, panels, seals):
     # CCW in YZ, clipped corners alongside the inclined A post and lower longeron.
     opening = chain(
         [
@@ -353,6 +365,7 @@ def doors(side, panes, panels, seals):
         outer = outline(opening, side)
         inner = outline(opening, side, 0.0036 if kind == "door" else 0.0022)
         holes.append(outer)
+        returns(assembly, kind, outer, side)
         joint(seals, outer, inner, side * X, 0.006)
         glass = [panes[side, "door"]] if kind == "door" else []
         patch(panels, inner, glass, (1, 2), side < 0, lambda y, z: (side * width(y, z), y, z))
@@ -392,7 +405,7 @@ def cabin(assembly, base):
                 [[side * width(AFT, z), AFT, z] for z in SIDE_Z[:0:-1]],
             )
         )
-        holes = doors(side, glass, panels, seals)
+        holes = doors(assembly, side, glass, panels, seals)
         # A narrow formed shoulder behind the screen covers the inside post trim.
         shoulder = [(side * 0.540, y - 0.014, z) for _, y, z in post[:-1]]
         patch(

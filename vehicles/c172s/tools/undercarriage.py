@@ -134,27 +134,28 @@ def casting(fork):
         (0.126, -0.010, 0.014, 0.064),
         (0.142, -0.008, 0.014, 0.068),
     ]
-    half = [((0.083, y, z), X, width, depth) for z, y, width, depth in profiles]
+    half = [((0.078, y, z), X, width, depth) for z, y, width, depth in profiles]
     for t in np.linspace(0, np.pi / 2, 17):
         c, s = np.cos(t), np.sin(t)
-        half.append(((0.083 * c, -0.006 * c, 0.150 + 0.065 * s),
+        half.append(((0.078 * c, -0.006 * c, 0.150 + 0.065 * s),
                      c * X + s * Z, 0.014 + 0.003 * s, 0.071 + 0.004 * s))
     rings = []
     for p, normal, width, depth in half:
-        uv = rounded(width, depth, 0.004, 4)
+        uv = rounded(width * 0.89, depth * 0.87, 0.004, 5)
         rings.append(p + np.outer(uv[:, 0], normal) + np.outer(uv[:, 1], Y))
     fork("WhitePaint").loft(rings + [v * [-1, 1, 1] for v in reversed(rings[:-1])])
     fork("WhitePaint").revolve(np.zeros(3), Z, [
-        (0.202, 0.042), (0.217, 0.044), (0.224, 0.042), (0.250, 0.041),
-        (0.254, 0.044), (0.258, 0.044), (0.259, 0.035)], 36)
+        (0.202, 0.036), (0.217, 0.036), (0.224, 0.032), (0.250, 0.031),
+        (0.254, 0.035), (0.258, 0.035), (0.259, 0.030)], 36)
     for side in (-1, 1):
         axis = side * X
         fork("Brushed").revolve(np.zeros(3), axis, [
             (0.078, 0.024), (0.090, 0.024), (0.092, 0.022), (0.094, 0.021)], 28)
         fork("Oxide").bar(axis * 0.093, axis * 0.098, 0.010, 6)
         # The grooved tow pins flank the cylinder boss above the tyre.
+        fork("WhitePaint").box(.033 * axis + .231 * Z, (.009, .039, .048), .004, 4)
         fork("Forging").revolve(0.234 * Z, axis, [
-            (0.031, 0.016), (0.042, 0.015), (0.048, 0.011), (0.056, 0.011),
+            (0.035, 0.014), (0.042, 0.014), (0.048, 0.011), (0.056, 0.011),
             (0.058, 0.008), (0.066, 0.008), (0.067, 0.009), (0.069, 0.009)], 20)
         fork("Brushed").bar(axis * 0.068 + 0.234 * Z, axis * 0.071 + 0.234 * Z, 0.008, 6)
 
@@ -168,10 +169,10 @@ def fork(assembly):
     knee = np.array([0, -0.186, 0.302])
     for y, z in ((-0.067, 0.245), (-0.052, 0.337)):
         p = y * Y + z * Z
-        fork("WhitePaint").box(p - 0.35 * y * Y, (0.035, 0.066, 0.024), 0.007, 4)
+        fork("WhitePaint").box(p - 0.35 * y * Y, (0.031, 0.061, 0.019), 0.007, 4)
         for side in (-1, 1):
             u, v = p + side * 0.019 * X, knee + side * 0.012 * X
-            fork("WhitePaint").sweep([u, v], 1, X, section=rounded(0.008, 0.019, 0.003, 3))
+            fork("WhitePaint").sweep([u, v], 1, X, section=rounded(0.007, 0.014, 0.003, 3))
             fork("Forging").bar(u - side * 0.005 * X, u + side * 0.009 * X, 0.009, 16)
             fork("Oxide").bar(u + side * 0.008 * X, u + side * 0.011 * X, 0.006, 6)
     fork("Brushed").bar(knee - 0.021 * X, knee + 0.021 * X, 0.008, 14)
@@ -184,18 +185,18 @@ def fork(assembly):
         center,
         Z,
         [
-            (0.303, 0.0248),
-            (0.303, 0.037),
-            (0.316, 0.038),
-            (0.320, 0.033),
+            (0.338, 0.0254),
+            (0.338, 0.039),
+            (0.340, 0.041),
+            (0.365, 0.033),
             (0.566, 0.033),
-            (0.566, 0.0248),
+            (0.566, 0.0254),
         ],
         28,
         True,
     )
     fixed("Oxide").revolve(
-        center, Z, [(0.297, 0.0248), (0.297, 0.033), (0.303, 0.033), (0.303, 0.0248)], 24, True
+        center, Z, [(0.334, 0.0254), (0.334, 0.031), (0.338, 0.031), (0.338, 0.0254)], 24, True
     )
     damper(fixed, center)
 
@@ -205,8 +206,8 @@ def damper(fixed, center):
     base = center + np.array([0.062, -0.186, 0.340])
     axis = Y + 0.012 * Z
     fixed("WhitePaint").revolve(base, axis, [
-        (-0.007, 0.013), (-0.005, 0.018), (0.109, 0.018), (0.110, 0.016),
-        (0.114, 0.016), (0.115, 0.019), (0.148, 0.019), (0.150, 0.015)], 24)
+        (-0.002, 0.013), (0.000, 0.018), (0.115, 0.018), (0.116, 0.016),
+        (0.118, 0.016), (0.119, 0.020), (0.148, 0.020), (0.150, 0.016)], 24)
     fixed("Chrome").bar(base + 0.149 * axis, base + 0.214 * axis, 0.006, 16)
     end = base + 0.214 * axis
     fixed("Forging").bar(end, center + [0, 0.025, 0.325], 0.013, 16)
@@ -218,12 +219,25 @@ def damper(fixed, center):
     fixed("BrakeSteel").bar(mount, base + [0, 0.009, 0.126], 0.0075, 14)
     fixed("Brushed").bar(mount, mount + [0, -0.047, 0.032], 0.011, 8)
     fixed("WhitePaint").revolve(center, Z, [
-        (0.318, 0.035), (0.320, 0.047), (0.347, 0.047), (0.350, 0.043),
-        (0.350, 0.034), (0.318, 0.034)], 32, True)
-    boss = center + [0.046, 0.010, 0.398]
+        (0.340, 0.041), (0.342, 0.047), (0.367, 0.047), (0.369, 0.043),
+        (0.369, 0.032), (0.340, 0.032)], 32, True)
+    # The collar ends just above the damper rod in 0442. Only the piston
+    # and the lower torque-link pin should show below the dust seal.
+    fixed("Oxide").revolve(center, Z, [
+        (0.369, 0.033), (0.369, 0.039), (0.372, 0.039), (0.372, 0.033)], 32, True)
+    fixed("WhitePaint").revolve(center, Z, [
+        (0.372, 0.033), (0.372, 0.040), (0.407, 0.040), (0.411, 0.034),
+        (0.411, 0.033)], 32, True)
+    boss = center + [0.046, 0.010, 0.391]
     fixed("WhitePaint").bar(boss - 0.023 * X, boss + 0.011 * X, 0.016, 22)
     fixed("Oxide").bar(boss + 0.011 * X, boss + 0.018 * X, 0.008, 6)
     fixed("Forging").bar(base + 0.035 * Y, center + [0.025, -0.162, 0.310], 0.008, 12)
+    # Threaded coupling, castellated nut and the pin through the flat on the rod.
+    fixed("BrakeSteel").bar(mount, mount - .031 * Y + .021 * Z, .013, 6)
+    fixed("Oxide").bar(mount - .032 * Y + .021 * Z, mount - .035 * Y + .023 * Z, .012, 16)
+    fixed("Brushed").bar(end - .012 * Z, end - .006 * Z, .0095, 6)
+    fixed("BrakeSteel").bar(end - .016 * Z, end - .012 * Z, .0075, 16)
+    fixed("Brushed").bar(end - .014 * Z - .014 * X, end - .014 * Z + .014 * X, .0012, 8)
 
 
 def spring_leg(assembly, side):
@@ -309,7 +323,7 @@ def brakes(assembly, side):
         True,
     )
     # Concentric swept brake-pad wear track + heat-tinted inner hat + 6 rotor mounting bolts.
-    rotating("Forging", "BrakeWearTrack").revolve(
+    rotating("BrakeSteel", "BrakeWearTrack").revolve(
         np.zeros(3),
         -side * X,
         [(0.0856, 0.058), (0.0856, 0.092), (0.0954, 0.092), (0.0954, 0.058)],

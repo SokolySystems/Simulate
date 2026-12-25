@@ -11,7 +11,7 @@ COMM_Y = FIREWALL_Y - 61.2 * INCH
 NAV_Y = FIREWALL_Y - 253.4 * INCH
 
 
-def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340):
+def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, splay=0):
     """Follow the local roof camber under the foot. Both whips sweep aft."""
     x = side * 0.543
     base = roof.point((x, COMM_Y), 1)
@@ -45,18 +45,28 @@ def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340):
             hardware("Fasteners").revolve(foot, Z, screw, 8)
     start = base - 0.052 * Y + 0.051 * Z
     # Fit the visible lengths above the wing as well as the two tip pixels.
-    tip = base - reach * Y + rise * Z
+    tip = base - reach * Y + rise * Z + side * splay * X
     axis = unit(tip - start)
     rod = parts("AntennaWhite", name)
-    collar = start + 0.375 * (tip - start)
     length = np.linalg.norm(tip - start)
-    step = 0.375 * length
+    if splay:
+        # 0454 shows a long swollen boot and a thin upper element.
+        # On the port side in 0445 the rod narrows just above the foot.
+        fraction, foot, neck, radius = (
+            (0.38, 0.014, 0.0083, 0.0025) if side > 0 else (0.085, 0.010, 0.006, 0.0047)
+        )
+    else:
+        fraction, foot, neck, radius = 0.375, 0.0101, 0.0082, 0.005
+    step = fraction * length
+    collar = start + step * axis
+    end = radius * 0.88
     rod.revolve(start, axis, [
-        (0, 0.0101), (step, 0.0082), (step, 0.0050),
-        (length - 0.006, 0.0044), (length - 0.001, 0.0044), (length + 0.001, 0.002)
+        (0, foot), (step, neck), (step, radius),
+        (length - 0.006, end), (length - 0.001, end), (length + 0.001, 0.002)
     ], 16)
+    inside, outside = radius - 0.0002, radius + 0.001
     hardware("Brushed").revolve(collar, axis, [
-        (0.0001, 0.0048), (0.0001, 0.006), (0.004, 0.006), (0.004, 0.0048)
+        (0.0001, inside), (0.0001, outside), (0.004, outside), (0.004, inside)
     ], 16, True)
 
 

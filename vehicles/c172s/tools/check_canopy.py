@@ -82,9 +82,17 @@ def check_sill(stage, border):
 
 def check_glazing(stage):
     """Probe the metal retaining strip on both sides of every pane edge."""
-    points, faces = geometry(stage, AIRFRAME + "CabinGlass")
-    glass = UsdGeom.Mesh.Get(stage, AIRFRAME + "CabinGlass")
-    check(glass.GetDoubleSidedAttr().Get(), "one-sided glazing")
+    hosts = [AIRFRAME + name for name in ("", "Doors/Left/", "Doors/Right/")]
+    vertices, indices = [], []
+    offset = 0
+    for host in hosts:
+        path = host + "CabinGlass"
+        v, f = geometry(stage, path)
+        check(UsdGeom.Mesh.Get(stage, path).GetDoubleSidedAttr().Get(), f"one-sided {path}")
+        vertices.append(v)
+        indices.append(f + offset)
+        offset += len(v)
+    points, faces = np.vstack(vertices), np.vstack(indices)
     edges = np.stack((faces, np.roll(faces, 1, axis=1)), axis=-1).reshape(-1, 2)
     pairs, counts = np.unique(np.sort(edges, axis=1), return_counts=True, axis=0)
     check(counts.max() <= 2, "overlapping glazing")
@@ -100,7 +108,7 @@ def check_glazing(stage):
     locations = np.vstack((points[nodes], points[rim].mean(axis=1)))
     normals /= np.linalg.norm(normals, axis=1, keepdims=True)
     rays = np.vstack((normals[nodes], normals[rim].mean(axis=1)))
-    metal = combine(stage, AIRFRAME + "WindowSurrounds/WhitePaint")
+    metal = combine(stage, *(host + "WindowSurrounds/WhitePaint" for host in hosts))
     low, high = metal.min(axis=1), metal.max(axis=1)
     for origin, ray in zip(locations, rays):
         local = ((high > origin - 0.013) & (low < origin + 0.013)).all(axis=1)
@@ -219,7 +227,7 @@ def check_handles(stage):
     handles = combine(stage, AIRFRAME + "CowlHardware/WhitePaint")
     up = np.array([0, 0, 1])
     for side in (-1, 1):
-        for x, y in ((0.443, 0.946), (0.447, 1.066)):
+        for x, y in ((0.4677, 0.94265), (0.4535, 1.049)):
             foot = np.array([side * x, y, 0])
             skin = intersections(foot, up, shell)
             grip = intersections(foot, up, handles)

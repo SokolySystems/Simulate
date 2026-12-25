@@ -201,6 +201,16 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
             let bend = (draw.enu_from_part * vec4<f32>(slope, 0.0)).xyz;
             out.normal = normalize(out.normal - (bend - out.normal * dot(out.normal, bend)));
             out.albedo *= 1.0 + broad * (0.024 * ripple.z + 0.016 * height * fine);
+            // Slight deposits along the split and in the slipstream of the
+            // starboard exhaust. The broad enamel uses aircraft-local metres.
+            let split = 0.002 + 0.031 * (local.y - 1.107);
+            let line = 1.0 - smoothstep(0.001, 0.012, abs(local.z - split));
+            let side = smoothstep(0.37, 0.42, abs(local.x));
+            let cowl = smoothstep(1.09, 1.13, local.y) * (1.0 - smoothstep(1.86, 1.89, local.y));
+            let trail = vec2<f32>((local.x - 0.226) / 0.092, (local.y - 1.48) / 0.39);
+            let stain = exp(-dot(trail, trail)) * (1.0 - smoothstep(-0.51, -0.39, local.z));
+            let dust = (0.11 * line * side * cowl + 0.16 * stain) * (0.84 + 0.32 * height);
+            out.albedo *= vec3<f32>(1.0) - dust * vec3<f32>(0.83, 0.94, 1.0);
             out.roughness = clamp(out.roughness + broad * (0.125 * ripple.x + 0.055 * height * fine), 0.09, 1.0);
             return out;
         }
