@@ -44,6 +44,22 @@ def check_meridians(survey, pane):
             raise ValueError("hollow in the front meridian")
 
 
+def check_apron(stage):
+    """Require the metal below each rounded glass corner to face outboard."""
+    for name in ("NoseCowlingWhite", "CabinWhite"):
+        faces = triangles(stage, name)
+        x, y, z = faces.mean(1).T
+        corner = (y > .390) & (y < .546) & (z > .227) & (z < .306)
+        for side in (-1, 1):
+            patch = faces[corner & (side*x > .548)]
+            a, b, c = patch.transpose(1, 0, 2)
+            normals = np.cross(b-a, c-a)
+            if not len(patch) or (normals[:, 0]*side <= 0).any():
+                raise ValueError(f"missing or folded apron at {name}, side {side}")
+            cosine = normals[:, 0]*side / np.linalg.norm(normals, axis=1)
+            print(name, side, "corner faces", len(patch), "min outward cosine", cosine.min())
+
+
 def screen_check(stage, survey):
     """Compare the authored notch with the wing edge and print actual sections."""
     glass = triangles(stage, "CabinGlass")
@@ -54,6 +70,7 @@ def screen_check(stage, survey):
     clear(cap, pane, "windscreen and root")
     clear(triangles(stage,"HighWingTrim"), pane, "windscreen and wing")
     check_meridians(survey, pane)
+    check_apron(stage)
     for hand, side in (("Left", -1), ("Right", 1)):
         rim = np.asarray(survey["bead"+hand])
         lines = cut(cap, 0, side*(CAP_EDGE+.00001)).reshape(-1,2,3)

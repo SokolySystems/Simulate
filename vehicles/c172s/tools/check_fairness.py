@@ -34,9 +34,20 @@ def cut(mesh, axis, position):
     return a+d*((position-a[:,axis])/d[:,axis])[:,None]
 
 
+def check_crown_blank(mesh):
+    """Test the full level crown before the fin removes the central strip."""
+    stations = np.arange(115, 230, 5)
+    crown = np.array([cut(mesh, 1, fs(s))[:, 2].max() for s in stations])
+    change = abs(np.diff(crown * 1000, 2))
+    worst = change.argmax()
+    print(f"Untrimmed crown at FS {stations[worst+1]} max {change[worst]:.4f} mm")
+    if not np.isfinite(change).all() or change[worst] >= 1.5:
+        raise ValueError("uneven tailcone crown before cutting the dorsal")
+
+
 def traces(stage):
     """Sample keel, crown, six flank generators, wing, bonnet and sill."""
-    shell = triangles(stage, 'CabinWhite CabinGlass CabinTrim GearStruts TailCone DoorRebates NoseCowlingWhite '
+    shell = triangles(stage, 'CabinWhite CabinGlass CabinTrim GearStruts TailCone TailServices/Seam TailServices/Enamel DoorRebates NoseCowlingWhite '
                       'Doors/Right/CabinGlass Doors/Right/CabinStripe')
     stations = np.arange(75,229,5)
     sections = [cut(shell,1,fs(s)).reshape(-1,2,3) for s in stations]
@@ -49,11 +60,19 @@ def traces(stage):
     heel = [cut(shell,1,fs(s))[:,2].min() for s in post]
     yield 'keel at post',post,heel,218,229
     # The wrap ends at the deck. Its changing roof slope is reported separately.
-    yield 'crown',stations,high,115,230
+    # Behind FS 115 the visible crown follows the dorsal cut. Its final
+    # return at the rudder post is part of the fairing.
+    yield 'crown',stations,high,115,220
+    yield 'fin return',stations[-3:],high[-3:],0,0
     for fraction in (.15,.22,.29,.36,.43,.50):
         xs = []
-        for q,z in zip(sections,low+fraction*(.504-low)):
-            xs.append(cut(q,2,z)[:,0].max())
+        for station,q,z in zip(stations,sections,low+fraction*(.504-low)):
+            run = cut(q,2,z)
+            if len(run)==0 and 200<=station<=215 and fraction==.50:
+                # Mid-height crosses the stabilizer opening. Test the vertical
+                # generator immediately below the root instead of the void.
+                run = cut(q,2,.245)
+            xs.append(run[:,0].max())
         yield 'side %g%%'%(100*fraction),stations,xs,75,205.812
     wing = triangles(stage,'HighWingTrim')
     span = np.arange(25,209,5)
