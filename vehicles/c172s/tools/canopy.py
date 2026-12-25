@@ -315,8 +315,6 @@ def windscreen(assembly, glass, aperture):
 def outlet(part, center, facing):
     """Recessed directional eyeball air vent in a tapered molded surround."""
     axis = unit(facing)
-    right = unit(np.cross(Z, axis))
-    up = np.cross(axis, right)
     part("DoorTrim").revolve(
         center,
         axis,
@@ -346,37 +344,17 @@ def outlet(part, center, facing):
         32,
         True,
     )
-    # Recessed dark duct throat + spherical rotating eyeball shell.
-    part("HardRubber").bar(center - 0.005 * axis, center - 0.001 * axis, 0.0218, 24)
-    ball_r = 0.0205
-    ball_profile = [
-        (0.001 + ball_r * np.cos(a) * 0.42, ball_r * np.sin(a))
-        for a in np.linspace(0.56 * np.pi, 0.24 * np.pi, 7)
-    ]
-    ball_profile += [
-        (0.0060, 0.0155),
-        (0.0045, 0.0138),
-        (0.0005, 0.0138),
-    ]
-    part("Yoke").revolve(center, axis, ball_profile, 28, True)
-    # Directional louver vanes and central thumb tab.
-    for height in (-0.009, -0.003, 0.003, 0.009):
-        span = 2.0 * np.sqrt(max(0.0136**2 - height**2, 1e-6))
-        part("Charcoal").box(
-            center + 0.0045 * axis + height * up,
-            (span, 0.005, 0.0014),
-            0.0006,
-            2,
-            (right, axis, -up),
-        )
-    part("Charcoal").box(
-        center + 0.0068 * axis,
-        (0.0028, 0.0065, 0.024),
-        0.0010,
-        2,
-        (right, axis, -up),
-    )
-    part("Chrome").bar(center + 0.005 * axis, center + 0.0102 * axis, 0.0024, 12)
+    # 0398 shows the silver dished valve in the lower outlet. The upper
+    # one in 0404 has a projecting black sleeve and a smaller dark core.
+    part("HardRubber").bar(center - .002 * axis, center + .001 * axis, .022, 32)
+    if center[2] < .4:
+        part("Alloy").revolve(center, axis, [(.0005, .020), (.007, .0195), (.008, .018),
+                                             (.004, .011), (.003, .005)], 36)
+        part("Retainer").bar(center + .003 * axis, center + .009 * axis, .0045, 16)
+    else:
+        part("Yoke").revolve(center, axis, [(0, .021), (.013, .021), (.015, .019),
+                                           (.015, .015), (.011, .013), (0, .013)], 32, True)
+        part("Retainer").bar(center, center + .005 * axis, .011, 24)
 
 
 def post(inside, outer, edge, normal, up, side, aperture):
@@ -424,7 +402,7 @@ def post(inside, outer, edge, normal, up, side, aperture):
     toward = -side * X
     loops = [p + np.outer(profile[:, 0], toward) + np.outer(profile[:, 1], Y) for p in path]
     section(inside("DoorTrim"), loops)
-    outlet(inside, np.array([side * 0.467, 0.314, 0.211]), -0.69 * side * X - Y + 0.06 * Z)
+    outlet(inside, np.array([side * .458, .535, .106]), -side * X - .42 * Y + .06 * Z)
     outlet(inside, np.array([side * 0.431, 0.266, 0.643]), -0.27 * side * X - Y - 0.22 * Z)
     for z in [0.353, 0.518]:
         p = np.array([side * 0.478, np.interp(z, edge[:, 2], edge[:, 1]) - 0.033, z])

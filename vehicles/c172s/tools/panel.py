@@ -13,6 +13,7 @@ from surfaces import (
     retaining_screw,
     rounded,
     smooth_curve,
+    window_frame,
 )
 
 # See design/visual.md for source pixels, the offset datum and fitted travel.
@@ -74,20 +75,35 @@ def compass_binnacle(assembly):
     part = assembly.group(path)
     center = np.array([0, .767, .413])
     body = part("CompassBrown")
-    body.box(center + .040 * Y, (.083, .078, .063), .015, 5, bevel=.005)
-    body.box(center + .028 * Y + .029 * Z, (.086, .094, .009), .004, 4, bevel=.002)
-    for side in (-1, 1):
-        body.box(center + .038 * side * X - .005 * Y, (.006, .025, .054), .002, 4, bevel=.001)
+    # Round casting narrowing toward the windscreen. A separate window
+    # masks the circular live face without rescaling or moving its UVs.
+    casting = []
+    for y, w, h, r in ((.001, .071, .059, .017), (.009, .074, .061, .020),
+                        (.048, .067, .056, .021), (.066, .055, .049, .022),
+                        (.073, .041, .035, .017), (.076, .028, .025, .012)):
+        u, v = rounded(w, h, r, 7).T
+        casting.append(center + y * Y + np.outer(u, X) - np.outer(v, Z))
+    body.loft(casting)
+    window_frame(body, center - .001 * Y, .073, .059, .018, (.037, .025), 0, .006, .002)
+    # Arched overhang. Each end of the brim rolls down towards the cheek.
+    loops = []
+    for x in np.linspace(-.039, .039, 21):
+        t = (x / .039)**2
+        u, v = rounded(.055 - .009 * t, .006, .002, 4).T
+        loops.append(center + x * X + (.031 - .008 * t) * Z +
+                     np.outer(u + .005, Y) + np.outer(v, Z))
+    body.loft(loops)
     glass = assembly.group(path, "cabin_glass")("CoverGlass", "CoverGlass")
+    glass.plate(center - .0006 * Y, .040, .029)
     assembly.display(FASCIA + "/Instruments/glareshield/compass", center, .043, .043)
-    turned_bezel(part, glass, center, .025, .0215)
     part("HardRubber").box((0, .794, .377), (.079, .075, .019), .006, 4, bevel=.002)
-    part("Charcoal").box((0, .754, .379), (.054, .004, .024), .002, 3)
-    part("Ivory").box((0, .7518, .379), (.050, .001, .021))
+    body.box((0, .761, .383), (.043, .014, .019), .003, 4)
+    part("Charcoal").box((0, .754, .383), (.054, .004, .024), .002, 3)
+    part("Ivory").box((0, .7518, .383), (.050, .001, .021))
     for i in range(-3, 4):
-        part("Charcoal").box((i * .006, .7511, .379), (.00028, .0005, .021))
+        part("Charcoal").box((i * .006, .7511, .383), (.00028, .0005, .021))
     for i in range(-1, 2):
-        part("Charcoal").box((0, .7511, .379 + i * .005), (.050, .0005, .00028))
+        part("Charcoal").box((0, .7511, .383 + i * .005), (.050, .0005, .00028))
 
 
 def annunciator_panel(part, glass):
@@ -146,13 +162,20 @@ def glare_shield(part):
     part("LampStrip").sweep(lip - .007 * Z - .005 * Y, .0048, Y, 14)
     for p in lip[2::6]:
         retaining_screw(part, p - .009 * Y + .002 * Z, -Y, .0018)
-    for p in (lip[0], lip[-1]):
-        part("Carrier").bar(p + .025 * Y - .017 * Z, p + .045 * Y - .017 * Z, .021)
-        part("LampStrip").bar(p - .004 * Y, p + .028 * Y - .020 * Z, .009)
+    # Short flush returns run forward under the brow to the end plates.
+    for hand, p in ((-1, lip[0]), (1, lip[-1])):
+        mount = np.array([hand * .453, .604, .216])
+        part("Carrier").box(mount, (.044, .005, .049), .017, 6, bevel=.001)
+        retaining_screw(part, mount - .003 * Y - .016 * Z, -Y, .0018)
+        # Turn under the brow in a flat channel, leaving only shallow
+        # transverse flutes on the visible end of the lamp.
+        turn = np.array([p - .005 * Y - .007 * Z, p + .012 * Y - .007 * Z,
+                         mount - .016 * Y + .016 * Z, mount - .007 * Y + .012 * Z])
+        part("Carrier").sweep(turn + .004 * Z, 1., X, section=rounded(.015, .006, .002, 3))
+        part("LampStrip").sweep(turn, 1., X, section=rounded(.010, .004, .0016, 3))
         for i in range(3):
-            q = p - .008 * i * Z + .010 * i * Y
-            part("Nylon").bar(q + .002 * Z, q - .002 * Z, .015 - i * .0009)
-
+            q = mount - .006 * Y + (.012 - i * .008) * Z
+            part("Nylon").box(q, (.036 - i * .004, .007, .006), .0028, 4, bevel=.002)
     # Recessed heads along the edge of the forward deck (0414, 0416).
     for x in np.linspace(-.36, .36, 9):
         z = glare_height(.716, x) + .00065

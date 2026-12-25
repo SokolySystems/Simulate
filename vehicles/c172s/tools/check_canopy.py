@@ -179,6 +179,23 @@ def check_display_clearance(stage):
     )
 
 
+def check_visors(stage):
+    """One thin pane per arm. Leave a clear forward view from either seat."""
+    prim = stage.GetPrimAtPath(CABIN + "Lining/SunVisors")
+    check(prim and prim.GetAttribute("sim:partRole").Get() == "cabin_glass", "visor role")
+    material = prim.GetRelationship("material:binding").GetTargets()[0]
+    shader = stage.GetPrimAtPath(material.AppendChild("PreviewSurface"))
+    check(0 < shader.GetAttribute("inputs:opacity").Get() < 1, "visor transmission")
+    points, faces = verify_mesh(prim)
+    for eye in (EYE, EYE * [-1, 1, 1]):
+        pane = points[np.sign(eye[0]) * points[:, 0] > 0]
+        check(len(pane) and pane[:, 2].min() > eye[2], "visor below the horizon")
+        ray = pane.mean(axis=0) - eye
+        hits = intersections(eye, ray, points[faces])
+        check(len(hits) and np.allclose(hits, 1), "visor folded or doubled")
+    return f"visors clear level sight by {(points[:, 2].min() - EYE[2]) * 1000:.1f} mm"
+
+
 def check_apron(stage):
     """Check the exterior shoulder where the panel could poke through the cowl."""
     skin = combine(stage, AIRFRAME + "WindowSurrounds/WhitePaint", AIRFRAME + "NoseCowlingWhite")
@@ -335,7 +352,7 @@ def main():
     for tail in TAILS:
         stage = Usd.Stage.Open(str(args.package.resolve() / f"usd/{tail}.usda"))
         check_handles(stage)
-        metrics = [check_glazing(stage), check_apron(stage), check_antennas(stage)]
+        metrics = [check_glazing(stage), check_apron(stage), check_antennas(stage), check_visors(stage)]
         if tail == "n642sp":
             metrics.append(check_display_clearance(stage))
         else:

@@ -4,34 +4,13 @@ import numpy as np
 import panel
 import panel_sheet
 from pxr import Gf, UsdGeom
-from surfaces import X, Y, Z, knurl_grip, retaining_screw, rounded
+from surfaces import X, Y, Z, knurl_grip, retaining_screw, window_frame
 
 MM = 0.001
 # Assumed projection of bezel and then the two grip stages, including their collars.
 BEZEL = 0.010
 KNOB = 0.020
 AVIONICS = panel.FASCIA + "/Avionics/"
-
-
-def frame(mesh, centre, width, height, radius, window, offset, depth, bevel, x=0):
-    """Rolled outside edge and splayed inner lip, with flat front and rear lands."""
-    def ring(w, h, r, projection, shift=0):
-        u, v = rounded(w, h, r, 6).T
-        return centre - projection * Y + np.outer(u, X) + np.outer(v + shift, Z)
-
-    outer = [ring(width, height, radius, 0)]
-    for angle in np.linspace(0, np.pi / 2, 6):
-        s = bevel * (1 - np.cos(angle))
-        p = depth - bevel * (1 - np.sin(angle))
-        outer.append(ring(width - 2 * s, height - 2 * s, radius - s, p))
-    w, h = window
-    r = min(0.003, h * 0.3)
-    lip = ((bevel, depth), (0.25 * bevel, depth - 0.5 * bevel), (0, depth - bevel), (0, 0))
-    inner = [x * X + ring(w + 2 * d, h + 2 * d, r + d, y, offset) for d, y in lip]
-    mesh.loft(outer, caps=False)
-    mesh.loft([outer[-1], inner[0]], caps=False)
-    mesh.loft(inner, caps=False)
-    mesh.loft([inner[-1], outer[0]], caps=False)
 
 
 def display(assembly, path, unit, width, height):
@@ -43,7 +22,7 @@ def display(assembly, path, unit, width, height):
     centre = x * X + z * Z
     window = (w + 0.004, h + 0.004)
     main = path.endswith("MainDisplay")
-    frame(part("AnodizedBlack", "Bezel"), np.zeros(3), width, height,
+    window_frame(part("AnodizedBlack", "Bezel"), np.zeros(3), width, height,
           .006 if main else .002, window, z, BEZEL, .0016 if main else .00085, x)
     part("DisplayOff", "Mask").box(centre - .0034 * Y, (w + .005, .0068, h + .005), .002, 5)
     assembly.group(path, "display_surface")("DarkLCD", "Screen").plate(centre - .007 * Y, w, h)
@@ -102,7 +81,7 @@ def main_controls(assembly, path, unit, width, height):
         part("DisplayOff", "LightSensor" + side).revolve(
             p, -Y, [(0.0006, 0.0021), (0.0010, 0.0019), (0.0012, 0.0013)]
         )
-    frame(
+    window_frame(
         part("Charcoal", "CardSlot"), origin, 0.034, 0.008, 0.002, (0.028, 0.003), 0, 0.0018, 0.0006
     )
     part("HardRubber", "CardSlotFloor").plate(origin - 0.0001 * Y, 0.028, 0.003)
@@ -120,7 +99,7 @@ def buttons(assembly, path, specs, w, h):
 def mode(assembly, path, width, height):
     """Control stations from the four-corner rectification of 0412."""
     part = assembly.group(path)
-    frame(part("AnodizedBlack", "Bezel"), np.zeros(3), width, height, .002,
+    window_frame(part("AnodizedBlack", "Bezel"), np.zeros(3), width, height, .002,
           (.010, .026), 0, BEZEL, .0009, .021)
     buttons(assembly, path, [
         ("Approach", "APR", -40, 15), ("Navigation", "NAV", -40, -1),

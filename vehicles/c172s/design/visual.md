@@ -56,21 +56,53 @@ comparable to the examples below. Historical installation dates are unknown.
   independently of the material colours. Acrylic panes are a single double-sided sheet. Baked
   vertex occlusion is measured in the neutral pose, so control motion
   does not dynamically recompute every contact shadow.
-- The seats are padded panels between sunken seams, laid out after the rear
-  seats of 172S8060: side bolsters, a shoulder panel over a split lumbar pad,
-  a thigh pad ahead of a split seat, and a raised strip between the two rear
-  places. [`c172_upholstery.py`](../../tools/c172_upholstery.py) builds them for
-  both Skyhawks. A seam is 16 mm deep, closes at a dark gap 2.2 mm wide, and is
-  crowded with vertices so that the baked light can follow it. The shoulder
-  belts run over the outer bolsters. The bolsters of the front seats are assumed.
-- The colours of the leather, door trim, inserts and belts were set so that
-  `rear_bench` shows the levels of the 172S8060 photograph. The owner’s photographs set the panel
-  finishes. Exposure and white balance are unknown.
+- Both tails use the [owner's cabin](#shared-cabin). The photograph
+  of 172S8060 provides a secondary check on the rear upholstery pattern.
+  The 172P retains its own seat construction and fittings.
 - The source materials, upholstery patterns, section shapes, service
   panel placement, hinge travel, tread and small hardware are visual
   estimates. The existing physics model supplies the aircraft dynamics.
   All details use a single mesh resolution. There is no separate LOD
   authoring or certification of the airframe for training.
+
+## Shared cabin
+
+All coordinates below are model estimates in metres, X right, Y forward,
+Z up. Use the installed window edges, roof envelope, floor and seat
+stations as constraints. Only the instrument cluster has a calibrated
+photo fit. Flash, perspective and occlusion preclude a comparable
+accuracy claim for the upholstery, floor hardware and liner. Hidden
+fasteners, pocket depth, belt routing and left/right symmetry are
+assumptions. The references remain outside the package.
+
+| Owner views | Detail and modelling choice |
+|---|---|
+| 0399, 0400 | The front seats at X ±0.225 have thick grey fleece over the base and back. The rear bench at Y −0.870 has a continuous taupe leather cushion and back. Curve the inner bolsters around each place, split each lumbar and seat pad, gather the skin at each seam junction and roll the shoulder into the upper edge. The 9 mm fall at a seam is an estimate. Oval drum headrests have separate end piping. The front webs pass from a common roof cover through guides beside the headrests. Keep the rear lap webs black. |
+| 0393, 0399, 0400 | The cream door panels have pressed folds, a dark pull in a recess and a tapered shelf. The quarter panel carries a patterned insert and two metal caps. Taupe returns follow the original glazing edges. The kick plate sits over the lower portion of the forward wall. |
+| 0398, 0403–0405 | Retain the cream posts. The upper outlet has a dark sleeve, the lower wall outlet a silver dish. The stepped headliner follows the cabin taper and drops into the two-lamp console. The speaker is forward of the lamps. The translucent visors hang on black arms. The chosen angle leaves their lower edges 22.9 mm above the level pilot sightline. |
+| 0395, 0406, 0409 | Model the hanging pouch as a bowed sheet with snaps and an open top. Ribbed rubber heel mats meet the carpet ahead of the rails. Padded black vinyl covers the toe board and firewall. Each pedal has three columns and four rows of raised pads. |
+| 0418, 0419 | Slotted rails and tubular supports leave space for a horizontal red bottle with two bands, valve and gauge between the inner tracks, tucked under the front cushions. Assume a centreline mounting with the valve forward. Omit fine print and loose items. |
+
+The 172S uses the sampling and corner functions in
+[`c172_upholstery.py`](../../tools/c172_upholstery.py). The 172S-specific
+height field, shoulder guides and runners live in [`seat_trim.py`](../tools/seat_trim.py).
+Its grid bends with the stitching so that the seam bottoms retain enough
+samples for baked light. The fleece varies at two scales, with broad
+undulations in the mesh and smaller curls from the material. The wall
+pattern combines a raised repeat with tweed. The exact pile and weave
+are approximations. No photograph or crop is used as a texture.
+
+Use colour differences within a single image, allowing for blue shadows
+and near-white flash highlights. In 0399, 20 × 20 px sRGB means starting
+at (787,1001) on the door, (1809,1200) on the fleece and (1481,417) on
+the overhead console are (179,178,171), (220,211,213) and (149,148,156).
+Use a warmer cream door, a near-neutral fleece and a darker mauve-grey
+liner. In 0400 the leather reads warmer than the adjacent grey fleece,
+especially outside the highlights. In 0406 the pocket at (918,765) reads
+(114,121,131) against (149,143,142) on the carpet at (1315,1740). Keep
+a blue-grey pouch and a muted olive-grey floor. These are relative cues.
+The chosen linear albedos and roughnesses in [`surfaces.py`](../tools/surfaces.py)
+require inspection after baking both tails.
 
 ## N642SP glass panel
 
@@ -166,7 +198,8 @@ lamps and the common wet compass. The insert, cases, trays and five
 sheet breakers move down 50 mm to fit the new opening. The registration
 moves down 47 mm. The magnetic compass has a 43 mm face at (0, 767,
 413) mm under a brown hood with a gridded card, based on 0414–0417.
-The card entries are illegible. The two tails share the vinyl roll,
+A rolled rectangular opening masks the round live face.
+The correction card entries are illegible. The two tails share the vinyl roll,
 carrier and lamp, fasteners, lower panel, right fittings, pedestal,
 yokes and pedals. The trim axle follows the new wheel centre at
 (−25,595,−245) mm. Joint channels, directions and travel stay the same.
@@ -181,6 +214,19 @@ right of the estimate from 0393). Depths, hidden fastenings, control
 travel, wire routing, bevels and fine details are approximate. Only
 legible text is used. Omit product designations, badges, loose items,
 the lock and flag, fingerprints and unreadable placard lines.
+
+The wheels follow the flat bars, bevelled grips, canted horn caps and
+shield pads in 0393 and 0420. The steering shafts retain the existing
+`Chrome` mesh suffix for binding compatibility and use dark steel. The
+corrugated leads in 0396 and 0409 slide with pitch through the fixed
+grommets. Flexure and twist of the cable are approximated. The trim
+switch and disconnect rotate with the wheel. The floor selector in 0395
+and 0406 uses a common 9° inclined frame for the track, plate, labels and
+handle. Its middle is at (0.020, 0.429, −0.435). Check both ends from
+the pilot eye. The microphone coil radius is taken as about 8 mm. The
+ignition ring, stepped padded lip, parking brake and right edge closure
+follow 0393, 0396, 0407 and 0410. The power grips sit 39 mm aft of their
+original slide origins, leaving shaft visible throughout the 62 mm throw.
 
 ### Colour and glass
 
@@ -197,8 +243,11 @@ the lower black panel near (23,22,25) at (1375,1292). The image should
 read darker than the housing. The LCD has zero emission, roughness
 0.115 and a separate smooth, lightly tinted cover. A future live
 picture supplies its own light. The material values are estimated
-linear reflectances. The sheet grain pitch is 0.42 mm, the black
-crackle 1.32 mm. The roll and centre pads use leather relief. Keep the
+linear reflectances. The sheet uses (0.134, 0.144, 0.159) with
+0.42 mm grain. The translucent washer sits just above that grey around
+a countersunk steel head. Use the small-scale `wrinkled` finish at
+2.6 mm as an approximation for highlighted black crackle on the rack
+and lower panel. The roll and centre pads use leather relief. Keep the
 horns smoother than their pads and the pale throttle less glossy than
 the shaft. Check all colours after rebaking.
 
@@ -220,10 +269,29 @@ origins on their axes. Key travel and knob rotation use Y, the wheel X.
 | SecondRadio | `Screen`, `TuningKnob/{Outer,Inner}`, `VolumeKnob`, `Keys/{Monitor,Com,Nav,Swap,Menu}` |
 | Transponder | `Screen`, `Keys/{On,Standby,Altitude,Ident,Off,Vfr,Function,Cursor,Clear,Enter,Digit0,Digit1,Digit2,Digit3,Digit4,Digit5,Digit6,Digit7,Digit8,Digit9}` |
 
-The common control meshes are under `/C172/Cabin/Controls/` in
-`Pilot`, `Copilot`, `LeftPedals`, `RightPedals`, `throttle_left`,
-`mixture_left`, `Flap`, `Trim` and `TrimPointer`. Fixed switchgear is
-grouped by finish under `/C172/Cabin/InstrumentPanel/Surround`.
+The remaining common meshes live under `/C172/Cabin/`. Look in
+`FrontSeats` for the sheepskin, guides and rails, `RearBench` for the
+split cushions, `Lining` for the trim, pockets, mats and roof fittings,
+`Extinguisher` for the bottle and `WindowReveals` for the vent hardware.
+
+Common moving parts start at `/C172/Cabin/Controls/<group>/`. Several
+mesh names retain the original finish name to keep the binding paths stable.
+
+| Group | Mesh suffixes | Motion |
+|---|---|---|
+| `Pilot`, `Copilot` | `ControlWheel`, `Chrome`, `HubLeather`, `CapPlates` | Pitch slide and roll |
+| `Pilot`, `Copilot` | `ColumnLoom` | Pitch slide |
+| `Pilot` | `HardRubber`, `Charcoal`, `Yellow`, `DisconnectCollar`, `Red`, `DisconnectLabel` | With the wheel |
+| `LeftPedals`, `RightPedals` | `Charcoal`, `BluedSteel`, `WornEdges`, `Pads`, `Heel`, `HeelRibs` | Opposed yaw slides |
+| `throttle_left` | `Chrome`, `Yoke` | Throttle slide |
+| `mixture_left` | `Chrome`, `Red`, `Nylon` | Mixture slide |
+| `Flap` | `Chrome`, `Selector` | Flap detents |
+| `Trim` | `Yoke`, `HardRubber` | Wheel rotation |
+| `TrimPointer` | `Selector` | Indicator slide |
+
+Fixed switchgear is under `/C172/Cabin/InstrumentPanel/Surround`, together with
+`ParkingBrake`, `PaddedLip`, `EdgeStrip`, `Microphone`, `TrimSlot`,
+`SelectorFoot`, `SelectorPlate`, `SelectorTrack` and `FuelPointer`.
 The wet compass face remains at `Instruments/glareshield/compass`
 under the panel.
 
@@ -340,7 +408,7 @@ do
 done
 ```
 
-To inspect every changed mesh of the demonstrator, compose the original
+To inspect every changed mesh of both tails, compose the original
 layers separately. The comparison reports points, topology, normals,
 bound material and shader values, transforms and remaining attributes.
 Replace `HEAD` with the reference revision after committing a change.
@@ -348,7 +416,8 @@ Replace `HEAD` with the reference revision after committing a change.
 ```sh
 mkdir "$d/before"
 for file in c172.usdc c172s_airframe.usda c172s_detail.usdc n172sp.usda \
-            n172sp_livery.usda n172sp_panel.usdc LICENSE-BSD-3-Clause
+            n172sp_livery.usda n172sp_panel.usdc n642sp.usda n642sp_livery.usda \
+            n642sp_panel.usdc LICENSE-BSD-3-Clause
 do
   git show "HEAD:vehicles/c172s/usd/$file" > "$d/before/$file"
 done
@@ -357,7 +426,12 @@ uv run --script vehicles/c172s/tools/check_detail.py "$d/candidate" --compare "$
 
 The checker verifies digests and composed geometry, including normals,
 contacts, stations and sight lines. It checks N172SP dials and radios,
-and N642SP screen bounds, UVs, emission, controls and winding. The ignored test needs
+and N642SP screen bounds, UVs, emission, controls and winding. The
+cabin checks cover closed solids, control channels, fabric relief,
+both ends of the fuel selector, visor transmission and horizon clearance.
+Compare `cockpit_rear` with 0400, look up at the console from both seats,
+then look down along both sides of the pedestal. Inspect the yoke and
+loom at the limits of pitch and roll. The ignored test needs
 an offscreen GPU. The candidate replaces the renderer's model. JSBSim,
 the camera contract and instrument pack still come from the build.
 Inspect both tails, geometry in neutral materials, the lit operator pose,

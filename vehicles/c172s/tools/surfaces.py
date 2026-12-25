@@ -17,7 +17,8 @@ GRAIN_PITCH_M = {
     "Shroud": 0.00075,
     "Yoke": 0.00045,
     "Panel": 0.00042,
-    "Crackle": 0.00132,
+    "Liner": 0.001,
+    "WindowTaupe": 0.0008,
 }
 # Finishes with a relief of their own in `relief.wgsl`, and the pitch of its pattern in metres.
 RELIEF = {
@@ -27,20 +28,35 @@ RELIEF = {
     "Textile": ("tweed", 0.0026),
     "Carpet": ("fleece", 0.0048),
     "Vinyl": ("leather", 0.013),
-    "HubLeather": ("leather", 0.009),
+    "HubLeather": ("leather", 0.016),
+    "Crackle": ("wrinkled", 0.0026),
+    "Scuffed": ("handled", 0.030),
+    "Quilt": ("wrinkled", 0.017),
+    "Pocket": ("leather", 0.015),
+    "Sheepskin": ("fleece", 0.008),
+    "Speaker": ("tweed", 0.0018),
 }
 
 FINISHES = {
-    "Leather": ((0.311, 0.317, 0.329), 0.0, 0.46),
+    "Leather": ((0.352, 0.302, 0.258), 0.0, 0.42),
     "Piping": ((0.24, 0.224, 0.205), 0.0, 0.72),
-    "DoorTrim": ((0.398, 0.402, 0.410), 0.0, 0.62),
-    "Textile": ((0.300, 0.292, 0.311), 0.0, 0.93),
-    "Carpet": ((0.092, 0.096, 0.102), 0.0, 0.98),
-    "SeamGap": ((0.140, 0.141, 0.145), 0.0, 0.95),
-    "Webbing": ((0.118, 0.121, 0.125), 0.0, 0.87),
-    "Strap": ((0.470, 0.475, 0.510), 0.0, 0.80),
+    "DoorTrim": ((0.485, 0.446, 0.387), 0.0, 0.62),
+    "Textile": ((0.237, 0.195, 0.185), 0.0, 0.93),
+    "Carpet": ((0.111, 0.104, 0.087), 0.0, 0.98),
+    "Sheepskin": ((0.395, 0.383, 0.379), 0.0, 0.93),
+    "Liner": ((0.265, 0.245, 0.264), 0.0, 0.63),
+    "WindowTaupe": ((0.264, 0.229, 0.215), 0.0, 0.52),
+    "Pocket": ((0.070, 0.096, 0.133), 0.0, 0.48),
+    "Quilt": ((0.014, 0.015, 0.019), 0.0, 0.45),
+    "Speaker": ((0.038, 0.034, 0.033), 0.32, 0.62),
+    "Scuffed": ((0.042, 0.041, 0.043), 0.28, 0.46),
+    "BluedSteel": ((0.050, 0.048, 0.055), 0.83, 0.18),
+    "Alloy": ((0.272, 0.275, 0.282), 0.74, 0.34),
+    "Washer": ((0.201, 0.212, 0.228), 0.0, 0.43, 0.82),
+    "Webbing": ((0.016, 0.015, 0.017), 0.0, 0.87),
+    "Strap": ((0.225, 0.194, 0.172), 0.0, 0.80),
     "Radio": ((0.125, 0.131, 0.139), 0.06, 0.45),
-    "Panel": ((0.253, 0.264, 0.288), 0.03, 0.50),
+    "Panel": ((0.134, 0.144, 0.159), 0.03, 0.50),
     "InstrumentInsert": ((0.150, 0.156, 0.156), 0.06, 0.68),
     "Retainer": ((0.094, 0.090, 0.088), 0.62, 0.33),
     "HorizonSky": ((0.072, 0.420, 0.820), 0.0, 0.58),
@@ -57,7 +73,7 @@ FINISHES = {
     "FuelCapRed": ((0.56, 0.022, 0.018), 0.04, 0.22),
     "DarkLCD": ((0.002, 0.0025, 0.0035), 0.0, 0.115),
     "BlackGlass": ((0.022, 0.026, 0.032), 0.0, 0.045, 0.09),
-    "Crackle": ((0.023, 0.024, 0.027), 0.02, 0.60),
+    "Crackle": ((0.016, 0.017, 0.021), 0.04, 0.41),
     "Vinyl": ((0.015, 0.016, 0.020), 0.0, 0.42),
     "HubLeather": ((0.024, 0.025, 0.030), 0.0, 0.48),
     "BlackGloss": ((0.009, 0.010, 0.013), 0.0, 0.21),
@@ -85,7 +101,7 @@ FINISHES = {
     "WhiteJewel": ((0.55, 0.54, 0.50), 0.08, 0.14),
     # Translucent finishes: (diffuse_rgb, metallic, roughness, opacity).
     "CoverGlass": ((0.86, 0.90, 0.92), 0.0, 0.04, 0.085),
-    "VisorTint": ((0.06, 0.09, 0.07), 0.0, 0.08, 0.44),
+    "VisorTint": ((0.009, 0.018, 0.016), 0.0, 0.10, 0.68),
 }
 
 
@@ -247,6 +263,27 @@ def rounded(width, height, radius, segments):
         t = (i + np.linspace(0, 1, segments + 1)) * (np.pi / 2)
         arcs.append(np.stack((sx * (w - r) + r * np.cos(t), sy * (h - r) + r * np.sin(t)), 1))
     return np.vstack(arcs)
+
+
+def window_frame(mesh, centre, width, height, radius, window, offset, depth, bevel, x=0):
+    """Rolled outside edge and splayed inner lip, with flat front and rear lands."""
+    def ring(w, h, r, projection, shift=0):
+        u, v = rounded(w, h, r, 6).T
+        return centre - projection * Y + np.outer(u, X) + np.outer(v + shift, Z)
+
+    outer = [ring(width, height, radius, 0)]
+    for angle in np.linspace(0, np.pi / 2, 6):
+        s = bevel * (1 - np.cos(angle))
+        p = depth - bevel * (1 - np.sin(angle))
+        outer.append(ring(width - 2 * s, height - 2 * s, radius - s, p))
+    w, h = window
+    r = min(0.003, h * 0.3)
+    lip = ((bevel, depth), (0.25 * bevel, depth - 0.5 * bevel), (0, depth - bevel), (0, 0))
+    inner = [x * X + ring(w + 2 * d, h + 2 * d, r + d, y, offset) for d, y in lip]
+    mesh.loft(outer, caps=False)
+    mesh.loft([outer[-1], inner[0]], caps=False)
+    mesh.loft(inner, caps=False)
+    mesh.loft([inner[-1], outer[0]], caps=False)
 
 
 def weighted_normals(points, faces):

@@ -122,7 +122,10 @@ def verify_mesh(prim):
     world = points @ transform[:3, :3] + transform[3, :3]
     a, b, c = world[faces].transpose(1, 0, 2)
     check((np.linalg.norm(np.cross(b - a, c - a), axis=1) > 1e-10).all(), f"{path} degenerate face")
-    if str(path).startswith((AVIONICS, PANEL + "Fascia/", PANEL + "GlareShield/")):
+    cabin = str(path).startswith("/C172/Cabin/") and not str(path).startswith(
+        (PANEL, "/C172/Cabin/WindowReveals/")
+    )
+    if cabin or str(path).startswith((AVIONICS, PANEL + "Fascia/", PANEL + "GlareShield/", PANEL + "Surround/")):
         sheet = prim.GetAttribute("sim:partRole").Get() in ("display_surface", "cabin_glass")
         if not sheet and prim.GetName() not in ("CardSlotFloor", "Arrow"):
             verify_solid(world, faces, path)
@@ -134,7 +137,7 @@ def verify_mesh(prim):
         short, mid, long = np.sort(edges, axis=1).T
         cosine = (mid**2 + long**2 - short**2) / (2 * mid * long)
         check(long.max() < .031 and cosine.max() < np.cos(np.radians(15)), f"{path} uneven cells")
-    if str(path).startswith((PANEL, "/C172/Cabin/Controls/")):
+    if cabin or str(path).startswith(PANEL):
         # Check every corner against its face, including hard edges on the knurl.
         cross = np.cross(b - a, c - a)
         transformed = normals @ transform[:3, :3]
@@ -294,6 +297,44 @@ def panel_targets(stage, tail, surfaces):
     return screens | dials, "5 dark screens, 77 control axes, shared compass, no analog stack"
 
 
+def verify_cabin(stage, triangles, labels):
+    """Check the exported upholstery, moving groups and exposed selector from the pilot seat."""
+    cabin = "/C172/Cabin/"
+    for path, finish in (
+        ("FrontSeats/Sheepskin", "fleece"), ("RearBench/Leather", "leather"),
+        ("RearBench/Headrests", "leather"), ("FrontSeats/Strap", "webbing"),
+        ("RearBench/Webbing", "webbing"), ("Lining/QuarterInsert", "tweed"),
+        ("Lining/Firewall", "wrinkled"), ("Lining/HeelMats", "handled"),
+        ("InstrumentPanel/Surround/Crackle", "wrinkled"),
+    ):
+        prim = stage.GetPrimAtPath(cabin + path)
+        check(prim and prim.GetAttribute("sim:relief").Get() == finish, f"{path} missing {finish}")
+    for seat in ("Pilot", "Copilot"):
+        shaft = stage.GetPrimAtPath(cabin + f"Controls/{seat}/Chrome")
+        material = UsdShade.MaterialBindingAPI(shaft).ComputeBoundMaterial()[0]
+        check(material.GetPath().name == "MatBluedSteel", f"{seat} shaft shares switch metal")
+    for group, channels in (
+        ("Pilot/ControlWheel", ("pitch", "roll")), ("Copilot/ControlWheel", ("pitch", "roll")),
+        ("LeftPedals/Charcoal", ("yaw",)), ("RightPedals/Charcoal", ("yaw",)),
+        ("Trim/Yoke", ("trim_elevator",)), ("TrimPointer/Selector", ("trim_elevator",)),
+        ("Flap/Selector", ("flap_selector",)), ("throttle_left/Yoke", ("throttle_left",)),
+        ("mixture_left/Red", ("mixture_left",)),
+    ):
+        prim = stage.GetPrimAtPath(cabin + "Controls/" + group)
+        for i, channel in enumerate(channels):
+            key = f"sim:control{i}:channel"
+            check(prim and prim.GetAttribute(key).Get() == channel, f"{group} lost {channel}")
+    # Both ends must be visible. A plate extruded along Z can hide the
+    # pointer while leaving its tip, or even its boss, in the clear.
+    surround = PANEL + "Surround/"
+    for point in ((.020, .460, -.420), (.020, .380, -.431)):
+        hit = first_hit(triangles, labels, point - EYE)
+        check(hit == surround + "FuelPointer", f"{hit} masks the fuel pointer at {point}")
+    plate = UsdGeom.Mesh(stage.GetPrimAtPath(surround + "SelectorPlate"))
+    span = np.ptp(np.asarray(plate.GetPointsAttr().Get()), axis=0)
+    check(span[1] > .16 and span[2] < .05, f"selector plate dimensions {span}")
+
+
 def verify_stage(path):
     stage = Usd.Stage.Open(str(path))
     check(stage.GetDefaultPrim().GetAttribute("sim:enclosedCabin").Get(), "missing cabin")
@@ -334,6 +375,7 @@ def verify_stage(path):
         first_hit(triangles, labels, np.array([0, 1, 0])) == "/C172/Airframe/CabinGlass",
         "pilot horizon obstructed",
     )
+    verify_cabin(stage, triangles, labels)
     for target, center in targets.items():
         hit = first_hit(dial_triangles, dial_labels, center - EYE)
         visible = (

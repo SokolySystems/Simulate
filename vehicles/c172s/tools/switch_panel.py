@@ -1,7 +1,7 @@
 """Shared switch banks and fittings from the owner's 0393–0413 details."""
 
 import numpy as np
-from surfaces import X, Y, Z, knurl_grip, retaining_screw
+from surfaces import X, Y, Z, knurl_grip, retaining_screw, rounded
 
 FACE = .595
 PATH = "Cabin/InstrumentPanel/Placards/"
@@ -9,11 +9,15 @@ PATH = "Cabin/InstrumentPanel/Placards/"
 
 def washer(part, x, z, radius=.0057):
     centre = np.array([x, .6064, z])
-    part("Nylon").revolve(centre, -Y, [(0, radius * 1.19), (.001, radius * 1.19), (.002, radius)])
-    part("Fasteners").bar(centre - .002 * Y, centre - .0026 * Y, radius * .57)
+    # Frosted nylon with a countersunk steel head below the top rim.
+    profile = [(0, 1.17), (.0012, 1.18), (.0021, 1.03), (.0021, .69),
+               (.0008, .48), (0, .48)]
+    part("Washer").revolve(centre, -Y, [(d, radius * r) for d, r in profile], 24, True)
+    part("Alloy").revolve(centre, -Y, [(0, .41 * radius), (.00145, .57 * radius),
+                                       (.0017, .52 * radius)], 16)
     for axis in (X + .4 * Z, Z - .4 * X):
-        p = centre - .00265 * Y
-        part("Retainer").bar(p - radius * .35 * axis, p + radius * .35 * axis, .00032, 6)
+        p = centre - .00170 * Y
+        part("Retainer").bar(p - radius * .36 * axis, p + radius * .36 * axis, .00032, 6)
 
 
 def label(assembly, name, text, x, z, w, h=.007, y=FACE - .00035):
@@ -55,7 +59,7 @@ def fittings(assembly, part):
 
 
 def rocker(part, x, z, w, h, paint):
-    part("BlackGloss").box((x, .594, z), (w + .004, .009, h + .005), .002, 3)
+    part("BlackGloss").box((x, .594, z), (w + .0036, .009, h + .005), .002, 3)
     angle = np.deg2rad(13)
     y = np.cos(angle) * Y - np.sin(angle) * Z
     up = np.sin(angle) * Y + np.cos(angle) * Z
@@ -68,14 +72,22 @@ def rocker(part, x, z, w, h, paint):
 
 def ignition(assembly, part):
     p = np.array([-.437, FACE, -.082])
-    part("HardRubber").bar(p, p - .001 * Y, .0265, 40)
-    part("Brushed").bar(p - .001 * Y, p - .008 * Y, .019, 6)
-    knurl_grip(part("Chrome"), p - .008 * Y, -Y, .015, .009, rows=3)
-    part("Brushed").bar(p - .017 * Y, p - .019 * Y, .012)
-    part("HardRubber").box(p - .0193 * Y, (.002, .001, .012))
-    for text, angle in zip(("OFF", "R", "L", "BOTH", "START"), (165, 125, 94, 60, 18)):
-        x, _, z = p + .023 * (np.cos(np.radians(angle)) * X + np.sin(np.radians(angle)) * Z)
-        label(assembly, "Ignition" + text, text, x, z, .003 * len(text) + .001, .0045, .5935)
+    part("HardRubber").bar(p, p - .001 * Y, .0265, 48)
+    part("Alloy").bar(p - .001 * Y, p - .004 * Y, .0155, 6)
+    knurl_grip(part("Alloy"), p - .004 * Y, -Y, .0137, .009, teeth=34, rows=4)
+    part("Brushed").revolve(p, -Y, [(.0125, .0136), (.014, .012), (.014, .0095),
+                                    (.013, .009), (.0125, .009)], 36, True)
+    part("Retainer").bar(p - .012 * Y, p - .0131 * Y, .0092, 28)
+    part("Alloy").bar(p - .013 * Y, p - .0143 * Y, .0082, 28)
+    part("HardRubber").box(p - .0145 * Y, (.002, .0006, .011), .0007)
+    for text, angle in zip(("OFF", "R", "L", "BOTH", "START"), (165, 127, 97, 64, 17)):
+        a = np.radians(angle)
+        radial = np.cos(a) * X + np.sin(a) * Z
+        along = np.sin(a) * X - np.cos(a) * Z
+        key = PATH + "Ignition" + text
+        assembly.display(key, np.zeros(3), .0031 * len(text) + .001, .005, text)
+        points = assembly.meshes[key].points[0]
+        points[:] = p - .0013 * Y + .021 * radial + np.outer(points[:, 0], along) + np.outer(points[:, 2], radial)
 
 
 def switches(assembly, part):
@@ -133,8 +145,9 @@ def utility(assembly, part):
         part("Brushed").bar(p, p - .006 * Y, .010, 6)
         part("Chrome").bar(p, p - .024 * Y, .0032)
         tip = p - (.012 if i < 2 else .025) * Y
-        knurl_grip(part("BlackGloss"), tip, -Y, .012, .014, teeth=24, rows=2)
-        part("Nylon").bar(tip - .014 * Y, tip - .015 * Y, .0078)
+        part("BlackGloss").revolve(tip, -Y, [(-.004, .013), (0, .015), (.003, .015),
+                                            (.006, .011), (.012, .010), (.013, .009)])
+        part("Alloy").revolve(tip, -Y, [(.012, .0077), (.015, .0077), (.016, .0065)])
         if i < 2:
             label(assembly, f"Dimmer{i}", text, x, z + .020, .042, .010)
         else:
@@ -161,7 +174,23 @@ def lower_panel(assembly, part):
     fittings(assembly, part)
     part("Crackle").box((0, .612, -.079), (.928, .034, .105), .006, 4, bevel=.002)
     part("Crackle").box((.033, .612, -.127), (.185, .034, .036), .012, 5, bevel=.002)
-    part("Vinyl").box((0, .601, -.133), (.923, .047, .017), .007, 5, bevel=.006)
+    # Padded lower returns step forward beside the pedestal (0396, 0410).
+    for side, edge in ((-1, -.079), (1, .120)):
+        loops = []
+        for span, setback in ((.46, 0), (.35, 0), (abs(edge) + .045, 0),
+                              (abs(edge) + .017, .008), (abs(edge), .019)):
+            u, v = rounded(.056 - setback, .023, .010, 6).T
+            loops.append([side * span, .601 + setback / 2, -.138] +
+                         np.outer(u, Y) - side * np.outer(v, Z))
+        part("Crackle", "PaddedLip").loft(loops)
+    part("Crackle", "EdgeStrip").sweep(
+        [(.463, .601, .036), (.463, .600, -.113), (.466, .599, -.133),
+         (.465, .598, -.143), (.460, .598, -.148), (.454, .598, -.149)],
+        1., Y, section=rounded(.026, .010, .004, 3))
+    # Hanging brake grip and its two bracket legs.
+    for x in (-.333, -.220):
+        part("BluedSteel").bar((x, .608, -.143), (x, .573, -.174), .005)
+    part("Scuffed", "ParkingBrake").box((-.276, .569, -.176), (.142, .034, .026), .005, 4, bevel=.004)
     for x in (-.451, -.374, -.208, -.100):
         for z in (-.037, -.122):
             retaining_screw(part, np.array([x, FACE, z]), radius=.0036)
