@@ -2,7 +2,7 @@
 
 import c172_upholstery as pattern
 import numpy as np
-from cabin_stations import PANEL_ADVANCE, RISE
+from cabin_stations import FLOOR_FRAME, TRACK_Y, CEILING, FLOOR
 from surfaces import X, Y, Z, circle, rounded, smooth_curve, triangles, unit
 
 UP = unit(Z - .136 * Y)
@@ -230,7 +230,9 @@ def bound_edge(mesh, ring, normal):
 
 def headrest(part, back, height):
     """An oval drum with slightly flattened underside and piped end panels."""
-    extension = .011 if back[1] < -.9 else 0.
+    # A single crown is weak evidence for the track stop. Keep the
+    # mounting centred on the rails and set the two headrest stems.
+    extension = .011 if back[1] < -.9 else (-.0094 if back[0]<0 else -.0184)
     for dx in (-.064, .064):
         base = back + dx * X + (.5 * height - .035) * UP
         part("Chrome").bar(base, base + (.086 + extension) * UP, .006, 14)
@@ -290,9 +292,9 @@ def restraints(part, side, front, station):
         guide = np.array([side*.068, station-.330, .287])
         fastened = .272 if side < 0 else .371
         latch = np.array([side*fastened, station-.127, -.199])
-        belt(part, [(.0083 + side*.034, -.4373-PANEL_ADVANCE, .5986),
-                    (.0083 + side*.028, -.449-PANEL_ADVANCE, .570),
-                    (.010 + side*.038, -.461-PANEL_ADVANCE, .464),
+        belt(part, [(-.010 + side*.034, -.425-TRACK_Y, CEILING-.069-FLOOR_FRAME[2]),
+                    (-.010 + side*.028, -.439-TRACK_Y, .543),
+                    (.010 + side*.038, -.449-TRACK_Y, .451),
                     guide - .012*Y + .082*Z, guide, guide + .028*Y - .035*Z,
                     (side*.124, station-.267, .180), (side*.176, station-.218, .078),
                     (side*(.14+.36*fastened), station-.170, -.018),
@@ -424,7 +426,7 @@ def support(part, x, station):
         pivot = np.array([-.134, front - .0273, -.520])
         arm = smooth_curve([pivot, pivot + .074 * Y + .012 * X - .006 * Z,
                             pivot + .096 * Y + .007 * X - .008 * Z,
-                            pivot + .168 * Y - .041 * X, pivot + .2017 * Y - .0439 * X], 24)
+                            pivot + .114 * Y - .041 * X, pivot + .140 * Y - .0439 * X], 24)
         part("BlackGloss").sweep(arm, 1., Z, section=rounded(.021, .016, .005, 3))
         part("BluedSteel").bar(pivot - .012 * X, pivot + .026 * X, .011)
         part("Retainer").bar(arm[-1] - .021 * Y, arm[-1], .012)
@@ -452,7 +454,7 @@ def seat_pair(assembly, front, pilot_advance=0.):
     """Install a complete seat in its rail frame. Only the carriage uses the detent."""
     path = "Cabin/" + ("FrontSeats" if front else "RearBench")
     group = assembly.group(path)
-    anchor = RISE*Z + (PANEL_ADVANCE if front else 0.)*Y
+    anchor = FLOOR_FRAME if front else (FLOOR + .536)*Z
 
     def part(material, name=None):
         assembly.origins[path + "/" + (name or material)] = anchor
@@ -465,7 +467,7 @@ def seat_pair(assembly, front, pilot_advance=0.):
         cushion(part("Leather"), np.array([0, -1.054, -.020]), .825, height, .139, back=True)
         # Soft rear apron visible between the two split pads.
         part("Leather").box((0, -.992, -.311), (.800, .148, .102), .032, 4, bevel=.014)
-        part("WindowTaupe").box((0, y, -.452), (.752, .359, .158), .021, 4, bevel=.009)
+        part("WindowTaupe").box((0, y, -.436), (.752, .359, .128), .021, 4, bevel=.009)
     for side in (-1, 1):
         if front:
             # Seats independently slid aft on the two pairs of tracks in 0399.
@@ -476,7 +478,14 @@ def seat_pair(assembly, front, pilot_advance=0.):
             support(part, x, y)
             cushion(part("Sheepskin"), back, .419, height, .122, back=True, fleece=True,
                     binding=part("FurBinding"), fringe=part("Sheepskin", "BackNap"))
-            cushion(part("SeatPile"), np.array([x, y, -.330]), .439, .501, .186,
+            cushion(part("SeatPile"), np.array([x, y, -.330]), .408, .479, .171,
                     fleece=True, fringe=part("SeatPile", "ApronNap"))
-        headrest(part, back - (.068 if front else 0.) * Y, height)
+        stem = back.copy()
+        if front:
+            stem[0] = -.2684 if side < 0 else .2694
+            stem[1] -= .038 if side < 0 else .053
+        else:
+            stem[0] = side*.268
+            stem[1] += .026
+        headrest(part, stem, height)
         restraints(part, side, front, y)

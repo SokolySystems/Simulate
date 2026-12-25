@@ -73,8 +73,8 @@ def build(output, pilot_advance=0., open_glovebox=False, deployed=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Candidate c172s_detail.usdc")
-    parser.add_argument("--pilot-forward-mm", type=int, default=0, choices=range(251),
-                        metavar="0..250", help="Slide the pilot seat forward for rear cabin surveys")
+    parser.add_argument("--pilot-forward-mm", type=int, default=0, choices=range(-92, 251),
+                        metavar="-92..250", help="Slide the pilot seat along its tracks for cabin surveys")
     parser.add_argument("--open-glovebox", action="store_true", help="Show the lowered lid in the 0398 and 0409 surveys")
     visor = parser.add_mutually_exclusive_group()
     visor.add_argument("--fold-right-visor", action="store_true", help="Fold the copilot pane aft as in 0405")

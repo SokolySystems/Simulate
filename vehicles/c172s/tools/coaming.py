@@ -1,6 +1,7 @@
 """Glare shield, lamp channel and demister shelf. Section dimensions in millimetres."""
 
 import numpy as np
+from cabin_stations import DECK
 from trim_section import section
 from surfaces import X, Y, Z, catmull_rom, retaining_screw, rounded, unit
 
@@ -14,17 +15,17 @@ def curve(knots, density=4):
 # brow projects farther aft over the display. At the two ends the local
 # normal turns through ninety degrees, with no splice on the shoulder.
 BROW = [
-    (-502, 638, 259), (-504, 613, 313), (-493, 592, 360), (-459, 580, 395),
-    (-412, 578, 417), (-345, 582, 434.4), (-264, 588, 441.8), (-135, 601, 443.8),
-    (0, 605, 445.8), (200, 605, 449.2), (335, 609, 444.7), (402, 602, 432.1),
-    (450, 604, 413.3), (483, 612, 389.5), (499, 622, 360.9), (500, 639, 321.5),
-    (502, 657, 265),
+    (-490, 638, 237), (-491, 613, 308), (-486, 592, 360), (-459, 580, 395),
+    (-412, 578, 417), (-345, 582, 434.4), (-264, 588, 441.8), (-135, 582, 443.8),
+    (0, 574, 441.2), (200, 590, 444.2), (335, 609, 444.7), (402, 602, 432.1),
+    (450, 604, 413.3), (483, 612, 389.5), (497, 622, 360.9), (496, 639, 321.5),
+    (490, 657, 253),
 ]
 # Stations of the nine countersinks. Heights refer to the skin under the washer.
 SCREWS = [
-    (-469.66, 725.16, 352.13), (-378.93, 715.09, 407.68), (-248.74, 706.90, 432.29),
-    (-103.72, 706.84, 440.47), (-16.50, 715.50, 438.07), (141.85, 720.50, 438.11),
-    (221.67, 720.76, 437.18), (295.59, 723.87, 433.69), (392.37, 724.88, 419.92),
+    (-465, 725, 355), (-381.8, 712.0, 420), (-251.65, 713.8, 434.3),
+    (-90.0, 725, 430.7), (-18.3, 715.7, 437.8), (131.4, 715.5, 436.5),
+    (206.1, 715.5, 436.0), (279.4, 720.4, 431.9), (389, 722, 415),
 ]
 
 
@@ -41,10 +42,13 @@ def profile(x, rows):
 
 def height(x, y):
     """Shelf height above waterline, with the shallow port demister depression."""
-    rows = [(-515, 290), (-445, 373), (-330, 422), (0, 439), (448, 391), (515, 296)]
+    rows = [(-515, 227), (-445, 380), (-330, 428), (0, 439), (448, 385), (515, 232)]
     section = sorted(rows + [(u, z) for u, _, z in SCREWS])
-    recess = profile(x, [(-420, 0), (-320, 25), (-240, 36), (-170, 23), (-80, 4), (0, 0)])
-    t = np.clip((y-730)/130, 0., 1.)
+    # Forward of the instrument rack the demister plenum falls to
+    # the lower retainer. These are slot lands in the pressing frame.
+    recess = profile(x, [(-455, 48), (-360, 52), (-285, 50), (-204, 43),
+                         (-95, 19), (0, 15), (135, 23), (211, 47), (285, 54), (460, 54)])
+    t = np.clip((y-764)/102, 0., 1.)
     # The cable cover and the grille sit on a shallow land in front of
     # the washer row. Begin the demister recess well forward of the screws.
     land = profile(x, [(-180, 0), (-95, 0), (-33, 3), (72, 3), (151, 2), (260, 0)])
@@ -94,10 +98,10 @@ def padding(part):
 
     # Close the back of the light recess against the sheet. Its inner land
     # is hidden immediately behind the panel, including at the two ends.
-    land = curve([(-484, 692, 265), (-475, 693, 310), (-439, 692, 354),
+    land = curve([(-478, 682, 265), (-469, 683, 310), (-439, 692, 354),
                   (-366, 688, 391), (-220, 676, 416), (0, 676, 422),
                   (260, 679, 420), (380, 698, 402), (441, 698, 377),
-                  (460, 702, 338), (475, 707, 300), (493, 707, 274)], 3)
+                  (460, 702, 338), (470, 692, 300), (477, 692, 274)], 3)
     out = unit(np.cross(np.gradient(land, axis=0), Y))
     recess = [[p + dy*Y + h*n for dy, h in
                ((-1, -6), (18, -8), (18, 14), (-1, 14))] for p, n in zip(land, out)]
@@ -126,7 +130,7 @@ def padding(part):
                      (279, 487, 647, 677, 505, 504), (303, 486, 640, 679, 504, 503)]
         for z, x, aft, front, outer, land_x in lower + (port if side < 0 else starboard):
             if side < 0 and z <= 303:
-                x, aft, front, outer, land_x = 486, 630, 659, 505, 504
+                x, aft, front, outer, land_x = 480, 630, 659, 499, 497
             cross = [(x-4, front), (x-3, front-9), (x+5, aft+9),
                      (x+11, aft+3), (outer-4, aft), (outer, aft+3),
                      (outer-3, aft+13), (land_x, front), (x+6, front+3)]
@@ -207,45 +211,57 @@ def nozzle(part):
         retaining_screw(part, point(mid + u*axis + 2.5*normal), normal, .0018)
 
 
+# Inner edge of the windscreen retainer, in body mm. 0414 and
+# 0416 fix the two cheeks, 0417 the tangent at the port demister.
+RETAINER = [
+    (-497, 665, 341), (-470, 712, 421), (-440, 752, 463), (-405, 783, 474),
+    (-365, 815, 479), (-320, 832, 483), (-270, 840, 485), (-190, 856, 489),
+    (-100, 878, 482), (0, 900, 462), (100, 890, 470), (190, 869, 472),
+    (270, 848, 482), (320, 832, 484), (365, 815, 483), (405, 787, 462),
+    (440, 751, 431), (470, 712, 400), (497, 665, 340)]
+
+
+def retainer(x):
+    """Return the inside tangent of the rolled land at a transverse station."""
+    return np.array([x, profile(x, [(a,y) for a,y,z in RETAINER]),
+                     profile(x, [(a,z) for a,y,z in RETAINER])])
+
+
 def shelf(part, edge, up, normal):
-    """The demister shelf runs to the seal. Side wings stop at the grey ledge."""
-    # Each transverse rib terminates on the measured foot, including the
-    # tighter bend against the outboard end of the panel.
+    """Span the demister shelf and turn under the felt at the live glass foot."""
     glass = 1000*(edge - .009*normal - .002*up)
     ribs = []
     for tip in curve(glass[14:-14], 2):
-        x, y, z = tip
-        u = x*.981
-        rear = np.interp(u, [-504, -469, -400, 0, 400, 465, 504],
-                         [651, 664, 710, 709, 711, 682, 649])
-        run = y-rear
-        fold = max(.4, 1-min(40, .6*run)/run)
+        x = tip[0]
+        lip = retainer(x)
+        rear = np.interp(x, [-504,-469,-400,0,400,465,504],
+                         [644,655,692,690,692,660,644])
         top = []
-        for t in (*np.linspace(0, fold, 10), *np.linspace(fold, 1, 5)[1:]):
-            a, b = u+t*(x-u), rear+t*run
-            h = height(a, b)
-            turn = np.clip((t-fold)/(1-fold), 0., 1.)
-            top.append([a, b, h + (z-h)*turn*turn*(2-turn)])
-        ribs.append(np.vstack((np.array(top)[::-1], np.array(top)-10*Z)))
-    part("Shroud").brow(.001*np.array(ribs), hard_sides=True)
+        for t in np.linspace(0,1,12):
+            y = rear + (lip[1]-rear)*t
+            z = height(x,y-DECK[1]*1000) + DECK[2]*1000
+            # Leave the stud feet on the drawn shelf. The shorter
+            # courses at the cheeks use the entire span for the roll.
+            start = np.interp(abs(x),[0,180,300,360,450],[.55,.89,.88,.52,.17])
+            u = np.clip((t-start)/(1-start),0.,1.)
+            top.append([x,y,z+(lip[2]-z)*u*u*(3-2*u)])
+        top.extend([lip+(tip-lip)*t for t in (.14,.45,.80,1.)])
+        ribs.append(np.vstack((np.array(top)[::-1],np.array(top)-8*Z)))
+    part("Shroud").brow(.001*np.array(ribs),hard_sides=True)
 
 
 def ledge(part, side, edge):
     """Soft grey sill along the glass. Return under the post and up to the pad."""
     rail = edge[-15:][::-1] if side > 0 else edge[:15]
-    path = [(233, 501.65, 277, 532, 277), (290, 501.65, 271, 532, 272),
-            (361, 500, 258, 539, 267)]
+    path = [(241, 501.65, 285, 531, 283), (295, 501, 290, 534, 289),
+            (360, 502, 315, 538, 312)]
     for x, y, z in 1000*rail:
-        inside = np.interp(y, [408, 520, 605, 680, 740], [499, 497, 499, 495, 486])
-        top = np.interp(y, [408, 507, 575, 640, 700], [256, 248, 254, 268, 282])
-        path.append((y, inside, top, abs(x)-7, top+3))
-    # Short blind turn under the nose. Keep this below the last rib
-    # of the demister shelf, clear of its glass retaining strip.
-    if side > 0:
-        # The last inch turns below the visible fascia screw.
-        path.extend([(689, 493, 275, 506, 279), (716, 487, 282, 502, 288)])
-    else:
-        path.extend([(689, 493, 275, 506, 279), (716, 487, 282, 502, 288)])
+        # Narrow moulding at the foot of the glass. The raised
+        # coaming takes over at the end of the run.
+        inside = np.interp(y, [408, 522, 605, 642, 690], [504, 501, 496, 492, 485])
+        top = z + np.interp(y, [408, 525, 605, 665, 690], [25, 32, 36, 31, 14])
+        path.append((y, inside, top, abs(x)-10, top-3))
+    path.extend([(700, 481, 320, 493, 322), (712, 476, 320, 486, 325)])
     rings = []
     for y, x, z, out, high in path:
         lip = [(x+7, -27), (x, -8), (x+1, -4), (x+4, -1), (x+8, 0),

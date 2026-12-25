@@ -177,10 +177,9 @@ def deck_fittings(part):
     def on_deck(x, y, dz):
         return np.array([x, y, .001*coaming.height(1000*x, 1000*y)+dz])
 
-    foot = coaming.curve([(-430, 766), (-380, 808), (-310, 847), (-220, 865),
-                          (0, 873), (205, 850), (305, 822), (390, 787), (435, 755)], 6)
-    part("Brushed", "FootStrip").sweep([on_deck(x*.001, y*.001, .0006)
-                                         for x, y in foot], .00175, Z, 8)
+    foot = [coaming.retainer(x) for x in np.linspace(-490,490,65)]
+    part("Brushed", "FootStrip").sweep(.001*np.array(foot) - coaming.DECK + .0006*Z,
+                                         .00175, Z, 8)
     seam = coaming.curve(coaming.SCREWS, 6)
     part("HardRubber").sweep([on_deck(x*.001, (y+8)*.001, .0007)
                               for x, y, _ in seam], .0012, Y, 6)
@@ -236,9 +235,9 @@ def deck_fittings(part):
 
     # 0414 and 0416. The paired demister slots have two black studs and a
     # narrow rolled edge. The deck falls away rapidly beneath their ends.
-    for side, x0, y0 in ((1, .2437, .810), (-1, -.25, .857)):
+    for side, x0, y0 in ((1, .251, .855), (-1, -.243, .853)):
         def slot(u, v, dz):
-            return on_deck(x0 + u, y0 + v - side * .085 * u, dz)
+            return on_deck(x0 + u, y0 + v - side * .238 * u, dz)
 
         loops = []
         half = .062 if side == 1 else .058

@@ -525,10 +525,22 @@ class Mesh:
         self.add(points, triangles(k, k + n, nxt + n, nxt))
         return points
 
-    def write(self, mesh):
+    def write(self, mesh, crease=False):
         pts = np.vstack(self.points).astype(np.float32)
         faces = np.vstack(self.faces)
         normals = np.vstack(self.normals).astype(np.float32)
+        if crease:
+            # At a tight return the material turns through more than a
+            # right angle. Give the back of the fold its own normal, with
+            # the exact same position so the welded seam stays closed.
+            a, b, c = pts[faces].transpose(1, 0, 2)
+            face = unit(np.cross(b-a, c-a))
+            i, j = np.nonzero(np.einsum("ik,ijk->ij",face,normals[faces]) <= .01)
+            if len(i):
+                extra = pts[faces[i,j]]
+                faces[i,j] = len(pts) + np.arange(len(i))
+                pts = np.vstack((pts, extra))
+                normals = np.vstack((normals, face[i])).astype(np.float32)
         mesh.CreatePointsAttr(Vt.Vec3fArray.FromNumpy(pts))
         mesh.CreateNormalsAttr(Vt.Vec3fArray.FromNumpy(normals))
         mesh.SetNormalsInterpolation("vertex")
@@ -661,8 +673,11 @@ class Assembly:
             if role in ("cabin_interior", "cockpit_control") and name.endswith(detail):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
                 prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
-            # Floorboards, service covers and frames are concealed under
-            # continuous carpet. Trace the carpet and the firewall step.
+            # This is the backing immediately behind the solid instrument
+            # sheet. Keep it in the shadow mesh, sample light on the face.
+            if name == "Cabin/InstrumentPanel/Fascia/Shroud":
+                prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
+            # Floorboards and frames are concealed under continuous carpet.
             if name.startswith("Cabin/Structure/Floor"):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
                 prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
@@ -706,7 +721,7 @@ class Assembly:
             if name in self.origins:
                 UsdGeom.XformCommonAPI(prim).SetTranslate(Gf.Vec3d(*self.origins[name]))
             controls(prim, joints)
-            source.write(mesh)
+            source.write(mesh, crease=role in ("cabin_interior", "cockpit_control"))
             spec = FINISHES.get(material)
             if role == "cabin_glass" or (spec is not None and len(spec) > 3 and spec[3] < 1.0):
                 mesh.CreateDoubleSidedAttr(True)

@@ -68,8 +68,8 @@ def key(assembly, path, name, centre, width=0.016, height=0.010, label=None):
             tip = .00148 * up * Z
             mid = .00147 * X - (depth + .00012) * Y
             base = mid - tip * .85
-            mark.add([base - .00131 * X, base + .00131 * X, mid + tip],
-                     [(0, 1, 2) if up > 0 else (1, 0, 2)])
+            arrow = np.array([base - .00131 * X, base + .00131 * X, mid + tip])
+            mark.loft([arrow+.00014*Y, arrow][::up])
         assembly.display(legend, ink, width * .94, height * .73, label)
         if path.endswith("/ModeController"):
             assembly.uvs[legend] = legend_uvs(.062 if len(label) <= 3 else .012, .037)
@@ -291,6 +291,7 @@ def transponder(assembly, path):
 
 
 def build(assembly, layout):
+    from cabin_stations import PANEL_FRAME
     units = layout["units"]
     panel_sheet.build(assembly, panel.FASCIA, units)
     plate = layout["registration"]
@@ -305,7 +306,7 @@ def build(assembly, layout):
     for name, unit in units.items():
         path = AVIONICS + name
         mount = UsdGeom.Xform.Define(assembly.stage, "/C172/" + path)
-        mount.AddTranslateOp().Set(Gf.Vec3d(*unit["centre_m"]))
+        mount.AddTranslateOp().Set(Gf.Vec3d(*(PANEL_FRAME + unit["centre_m"])))
         mount.AddRotateXOp().Set(unit["tilt_deg"])
         part = assembly.group(path)
         width, height = np.array(unit["size_mm"]) * MM
@@ -317,6 +318,11 @@ def build(assembly, layout):
         part("Charcoal", "Chassis").box(
             depth / 2 * Y, (w - .001, depth, h - .001), .003, 5, bevel=.001
         )
+        if name != "StandbyDisplay":
+            # Painted mounting lip around the chassis, between the rack and bezel.
+            gap = panel_sheet.FRONT - unit["centre_m"][1]
+            if gap > .0001:
+                part("Charcoal", "Chassis").box(.5*gap*Y, (width-.001, gap, height-.001), .002)
         if name == "StandbyDisplay":
             # The instrument projects beyond the mounting sheet on a
             # shallow square shoulder. Leave its recessed lit rectangle alone.
@@ -359,6 +365,13 @@ def sheet_breakers(assembly):
             else:
                 x = -.47043 + i * .020074
                 height = (.03876, .03916, .03949, .03999)[i]
+            # 0394 and 0408 resolve the breaker drilling separately
+            # from the display. The cap stands 2 mm closer to the nut.
+            x += .00177
+            height += .00150
+            if row and i == 3:
+                x += .00077
+                height += .00044
             c = np.array([x, panel_sheet.FRONT + panel_sheet.setback(x, height), height])
             collar = part("Alloy", "Brushed")
             # The outer lip of the mounting washer is visible over
@@ -375,7 +388,7 @@ def sheet_breakers(assembly):
             # Raised edge of the spring washer shows beyond the six flats.
             collar.revolve(c, -Y, [(.0012, .00765), (.0016, .00775), (.0018, .0072),
                                    (.0018, .0065), (.0012, .0065)], 24, True)
-            face = np.array([x, .597079 - .000111 * i - .001206 * (row == 0), height])
+            face = np.array([x, .599179 - .000111 * i - .001206 * (row == 0), height])
             # Matched 0394 and 0408 cap centres. The deeper hex nut
             # stays against the sheet while the plunger ends stand proud.
             if row:
@@ -400,7 +413,8 @@ def breaker_legend(assembly, path, title, row, i):
     lower = [(-474.1, 20.7), (-452.93, 16), (-432.18, 21.3), (-411.80, 18.87),
              (-388.68, 17.84), (-367.60, 18), (-345.52, 18), None, (-308.60, 44.1)]
     x, width = (upper if row == 0 else lower)[i]
-    z = .02493 - .00008 * i if row == 0 else -.00718 + .000143 * i
+    x += 1.77
+    z = .02643 - .00008 * i if row == 0 else -.00568 + .000143 * i
     if row == 1:
         # The strip drops slightly towards XPDR. The central words
         # share a higher baseline in the 0408 close view.
@@ -427,7 +441,7 @@ def breaker_legend(assembly, path, title, row, i):
         stations = (-486, -360, -329, -282, -278.63) if row else (-480, -401)
         profile = []
         for station in stations:
-            sx = station * MM
+            sx = station * MM + .00177
             sy = panel_sheet.FRONT + panel_sheet.setback(sx, z) - .00023
             sz = z + .0075 * (sx + (.381 if row else .440)) + (.00051 if row else 0.)
             profile.append([(sx, sy + a, sz + b) for a, b in

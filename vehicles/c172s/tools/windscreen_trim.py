@@ -3,6 +3,7 @@
 import numpy as np
 
 from canopy import section
+from cabin_stations import HEADER
 from surfaces import X, Y, Z, rounded, unit
 
 
@@ -35,18 +36,18 @@ def cover_edges(side):
     """Two circularly rolled edges of the A trim. Coordinates in mm on the forming tool."""
     # Glass-side silhouette and the door-side tangent. Independent curves
     # let the cover widen towards the apex while the jamb rolls underneath.
-    front = bezier([(496.1, 385.2, 250.6), (450.5, 309.9, 470.3), (512.6, 328.9, 561),
-                    (475.3, 307.4, 620.3)], 21)
-    cheek = bezier([front[-1], (434.4, 289, 678.1), (404.5, 327.6, 751.8),
-                    (403.9, 285.6, 754.8)], 15)
-    nose = bezier([cheek[-1], (403.7, 268.2, 757.3), (414.9, 245, 760.1),
-                   (429.8, 237.9, 763)], 9)
-    rear = bezier([(496, 307, 251), (483, 265, 397), (476, 235, 528),
-                   (470, 226, 566)], 21)
-    elbow = bezier([rear[-1], (465, 217, 604), (464, 177, 607),
-                    (472, 158, 615)], 15)
-    top = bezier([elbow[-1], (466, 161, 644), (448, 213, 728),
-                  (437.3, 238.7, 761.8)], 9)
+    front = bezier([(528, 405, 307), (488, 352, 462), (502, 334, 588),
+                    (480, 315, 664)], 21)
+    cheek = bezier([front[-1], (454, 291, 727), (404, 331, 801),
+                    (404, 289, 808)], 15)
+    nose = bezier([cheek[-1], (404, 271, 811), (414, 249, 815),
+                   (428, 241, 817)], 9)
+    rear = bezier([(505, 302, 294), (487, 260, 453), (481, 236, 578),
+                   (470, 226, 616)], 21)
+    elbow = bezier([rear[-1], (465, 217, 654), (464, 177, 657),
+                    (472, 158, 665)], 15)
+    top = bezier([elbow[-1], (466, 161, 694), (443, 213, 780),
+                  (436, 239, 816)], 9)
     scale = .001*np.array([side, 1, 1])
     return (np.vstack((front, cheek[1:], nose[1:]))*scale,
             np.vstack((rear, elbow[1:], top[1:]))*scale)
@@ -72,19 +73,22 @@ def post(part, rims, side, hand):
     # Terminate the return on the live post, including the two notch
     # points above the crown. Project on the forming curve by height.
     glass = rims["post"+hand]
-    heel = rear - radius*normal + .009*width
-    land = np.column_stack([np.interp(glass[:, 2], rear[:, 2], q) for q in heel.T])
+    # Overlap the short straight flange at the start of the notch.
+    glass = np.vstack((glass, glass[-1] + .004*Z))
+    # Each flange follows the glass height, even where the last
+    # return changes direction at the wing nose.
+    z = glass[:,2]
+    land = np.column_stack((np.interp(z,rear[:,2],rear[:,0])+.006*side,
+                            np.interp(z,rear[:,2],rear[:,1])+.012,z))
     seam = glass - .005*side*X - .002*Y
-    bridge = front - radius*normal
-    ledge = np.column_stack([np.interp(glass[:, 2], front[:, 2], q) for q in bridge.T])
     section(part("PostVinyl", "PostFlange"),
-            np.stack((land, ledge, seam, seam-.018*Y, land+.018*side*X), axis=1))
+            np.stack((land, seam, seam-.018*Y, land-.018*Y), axis=1))
     section(part("GlazingRubber", "PostSeal"), np.stack(
-        (glass, glass-.003*side*X+.001*Y, seam-.002*side*X, seam-.006*Y, glass-.004*Y), axis=1))
-    screw(part, np.array([side*.42325, .2202, .72445]), -side*.79*X-.6*Y+.12*Z, .0031)
+        (glass, glass-.0038*side*X+.0025*Y, seam-.002*side*X, seam-.006*Y, glass-.004*Y), axis=1))
+    screw(part, np.array([side*.419, .2202, .777]), -side*.79*X-.6*Y+.12*Z, .0031)
     # Fold the short tongue down over the end of the rail. Its aft
     # arris is the diagonal joint visible just behind the lower screw.
-    tongue = bezier([(.157,.612),(.162,.617),(.169,.624),(.173,.633)],7)
+    tongue = bezier([(.157,.662),(.162,.667),(.169,.674),(.173,.683)],7)
     sections = []
     for y,z in tongue:
         u,v = rounded(.012,.026,.002,2).T
@@ -92,7 +96,7 @@ def post(part, rims, side, hand):
     section(part("PostVinyl", "PostTongue"), sections)
     part("FrameGrey","PostJoint").sweep(np.column_stack((
         np.full(len(tongue),side*.465),tongue[:,0],tongue[:,1]+.003)),.00045,X,6)
-    screw(part, np.array([side*.4594, .16825, .61714]), -side*X-.6*Y, .00265)
+    screw(part, np.array([side*.4594, .16825, .66714]), -side*X-.6*Y, .00265)
     root(part, rims, side, hand)
 
 
@@ -104,8 +108,8 @@ def root(part, rims, side, hand):
     edge = bead - side*.005*X
     # Two independent folded cheeks. Both edges of the curved return
     # use the same subdivision as the outer bead, including the bend.
-    bend = np.array([side*.443, .236, .758])
-    base = np.array([side*.466, .198, .631])
+    bend = np.array([side*.443, .236, HEADER[2]])
+    base = np.array([side*.466, .198, .681])
     contour = np.vstack((edge, bend, base))
     draw = contour.copy()
     draw[:-2,0] = side*(.465 + .070*np.tanh((edge[:,1]-.212)/.103))
@@ -117,7 +121,7 @@ def root(part, rims, side, hand):
 
 def pod(part, side):
     """Turn the nozzle and its stepped seat on an oblique, flanged oval plinth."""
-    end = np.array([side*.4395, .3438, .6879])
+    end = np.array([side*.437, .340, HEADER[2]-.0705])
     n = unit(-.47*side*X - Y - .56*Z)
     u = unit(np.cross(n, Z))
     v = np.cross(n, u)
@@ -129,7 +133,7 @@ def pod(part, side):
     # from the socket face. Its depth uses both 0399 and 0403.
     ellipse = np.outer(np.cos(t), width*u) + np.outer(np.sin(t), .057*v)
     if side > 0:
-        fixing = np.array([.4955,.3726,.7576])
+        fixing = np.array([.4955,.3726,.811])
         tangent = unit(fixing-flange-n*((fixing-flange)@n))
         radius = (fixing-flange)@tangent
         depth = (fixing-flange)@n
@@ -152,18 +156,23 @@ def pod(part, side):
 
 def header(part, rims):
     """Straight channel with a matte folded return ending at the live top of the pane."""
-    edge = rims["header"]
-    lip = np.column_stack((edge[:, 0], np.full(len(edge), .261), np.full(len(edge), .756)))
-    section(part("GlazingRubber", "HeaderReturn"), np.stack(
-        (lip, edge-.0045*Z, edge-.001*Z, lip+.003*Z), axis=1))
-    profile = np.array([(227, 764), (227, 758), (228, 756.5), (237, 755),
-                        (260, 755), (262, 756), (262, 763), (258, 766), (230, 766)])*.001
+    edge = rims["headerInside"]
+    lip = HEADER + np.outer(edge[:,0], X)
+    # Bridge the full gap to the inboard face of the glass. A short
+    # felt land terminates the trim at the windscreen retainer.
+    land = edge - .010*Y - .006*Z
+    section(part("DoorTrim", "HeaderReturn"), np.stack(
+        (lip, land, rims["header"]-.001*Z, lip+.003*Z), axis=1))
+    section(part("GlazingRubber", "HeaderFelt"), np.stack(
+        (land-.001*Y, edge-.006*Z, edge+.001*Z, land+.002*Z), axis=1))
+    profile = HEADER[1:] + np.array([(-35,8), (-35,2), (-34,.5), (-25,-1),
+                                    (-2,-1), (0,0), (0,7), (-4,10), (-32,10)])*.001
     for a,b in ((-.432,-.2666), (-.2662,.2662), (.2666,.432)):
         section(part("DoorTrim", "HeaderStrip"),
                 [np.column_stack((np.full(len(profile), x), profile)) for x in (a,b)])
     for side in (-1,1):
-        part("WindowTaupe", "StripJoint").box((side*.2664,.241,.759),(.0005,.027,.007))
-        screw(part, np.array([side*.415, .241, .755]), -Z, .0023)
+        part("WindowTaupe", "StripJoint").box((side*.2664,.245,HEADER[2]+.003),(.0005,.027,.007))
+        screw(part, np.array([side*.415, .245, HEADER[2]-.001]), -Z, .0023)
 
 
 def bracket(part, side):
@@ -172,9 +181,9 @@ def bracket(part, side):
     u,v = rounded(.017, .012, .0017, 3).T
     # The root of the black track sits lower on the folded strip than
     # its free tip. Both straight edges share one pitch.
-    section(m, [side*x*X + (.2688*Y+.7503*Z) + np.outer(u,Y)+np.outer(v,Z)
+    section(m, [side*x*X + (HEADER+.0078*Y-.0057*Z) + np.outer(u,Y)+np.outer(v,Z)
                 - .007*(x-.1554)*(Y+1.45*Z) for x in (.1554,.1622,.3985)])
-    c = side*.371*X+.2857*Y+.7498*Z
+    c = side*.371*X+HEADER+.0247*Y-.0062*Z
     theta = np.arange(32)*np.pi/16
     d = np.column_stack((np.cos(theta), np.sin(theta)))
     r = np.minimum(np.where(d[:,1]>0, .037, .022)/np.maximum(abs(d[:,1]),1e-8),
@@ -200,7 +209,7 @@ def blade(part, acrylic, side, deployed):
         spec = (366.47,332.14,733.08,.55,-3.67,18.)
     x,y,z = spec[:3]
     yaw,dip,tilt = np.radians(spec[3:])
-    p = .001*np.array([side*x,y,z])
+    p = HEADER + .001*np.array([side*x,y-261,z-756])
     u = np.cos(dip)*(-side*np.cos(yaw)*X+np.sin(yaw)*Y)+np.sin(dip)*Z
     v = np.sin(yaw)*side*X+np.cos(yaw)*Y
     w = np.cross(u,v)

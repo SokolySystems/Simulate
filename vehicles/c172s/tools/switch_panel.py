@@ -26,14 +26,15 @@ def inclined_fascia(assembly):
     offset = origin + .015 * Y - origin @ basis
 
     def mount(points):
-        # The fastener rows diverge gently from the rack on the right.
-        # The power controls keep their original joint origins in this plane.
+        # Centre the formed rail on the dimmer and throttle mounts (0407).
+        # End brackets pick up the breaker bank (0394/0408/0410) and the
+        # flap gate (0396/0409). Use the same fixture for joint origins.
         x = np.asarray(points)[..., 0]
-        stations = [-.19, 0., .062, .145, .20, .28, .46]
+        stations = [-.19, -.12, 0., .062, .10, .145, .20, .28, .46]
         shift = .001 * np.stack([
-            np.interp(x, stations, [0, 0, 0, 1.55, 2.75, 1.81, 21]),
-            np.interp(x, stations, [0, 0, 0, 2., 3.6, 5, 10]),
-            np.interp(x, stations, [-2, 0, 0, -1.84, -1.85, -1.48, -1]),
+            np.interp(x, stations, [-.24, -.47, -.47, -.47, -.71, .11, 1.31, .37, 19.56]),
+            np.interp(x, stations, [1.38, 2.08, 2.08, 2.08, 1.92, 2.95, 4.55, 5.95, 10.95]),
+            np.interp(x, stations, [-1.75, .38, 1.59, 1.59, .34, -.78, -.79, -.42, .06]),
         ], axis=-1)
         return (points + shift) @ basis + offset
 
@@ -110,9 +111,9 @@ def fittings(assembly, part):
     sections = []
     for z, face in ((-143, -479), (-28, -479), (-12, -478), (10, -478),
                     (17, -482), (20, -485), (173, -485)):
-        section = [(-502, 590), (-501, 587), (-499, 586.5), (face - 3, 586.5),
+        section = [(-496, 590), (-495, 587), (-493, 586.5), (face - 3, 586.5),
                    (face - 1, 587), (face, 589), (-487, 609), (-488, 617),
-                   (-500, 617), (-502, 615)]
+                   (-494, 617), (-496, 615)]
         sections.append([(x, y, z) for x, y in section])
     edge = part("Crackle", "LeftReturn")
     edge.loft(.001 * np.array(sections))
@@ -120,14 +121,14 @@ def fittings(assembly, part):
     edge.box((-.494, .580, .119), (.021, .014, .044), .003, 3)
     retaining_screw(part, np.array([-.491, .573, .119]), -Y, .005)
     # The trailing edge of the fold turns under the sheet.
-    edge.box((-.487, .616, .015), (.027, .009, .316), .002, 2)
+    edge.box((-.485, .612, .015), (.021, .009, .316), .002, 2)
     part("Crackle", "LeftReturn").box((-.479, .611, -.087), (.029, .022, .115), .004)
     washer(part, -.4885, -.0121, y=.5836)
     part("Crackle", "LeftReturn").box((-.476, .590, -.146), (.040, .038, .020), .008, 4, bevel=.005)
     for x in (-.36942, -.23998, -.11365, -.0038):
         washer(part, x, np.interp(x, [-.36942, -.23998, .0], [-.02170, -.0227, -.02294]))
-    for x, z in ((.18210, -.01996), (.2318, -.02068), (.24745, -.02030),
-                 (.3343, -.01956), (.4227, -.01944)):
+    for x, z in ((.18210, -.01996), (.22682, -.02053), (.24247, -.02015),
+                 (.32932, -.01941), (.41772, -.01929)):
         washer(part, x, z)
     for x in (-.328, -.229, -.113, .0, .180, .288, .377):
         washer(part, x, .291 if abs(x) < .32 else .283, .004)
@@ -135,19 +136,19 @@ def fittings(assembly, part):
                  (-.0017, .085), (.181, .181), (.18228, .05993), (.1826, .0441)):
         washer(part, x, z)
     washer(part, .400, .2772, .0052, .6028)
-    washer(part, .509, .1802, .0057, .6045)
+    washer(part, .480, .1802, .0057, .6045)
     # The folded end rises outboard. The flange and the round-over are
     # different surfaces, with the two screw heads on the recessed land.
     # The fold ends level with the washer under the falling cowl shoulder.
     flange = part("Crackle", "RightReturn")
     spine = np.array([[.493, .616, -.140], [.496, .616, -.078],
                       [.499, .61892, -.004], [.505, .6214, .045],
-                      [.510, .62347, .08712], [.506, .627, .134],
-                      [.502, .630, .167], [.499, .631, .180]])
+                      [.493, .618, .08712], [.483, .612, .134],
+                      [.479, .608, .167], [.477, .605, .180]])
     flange.sweep(spine + [-.001, .007, 0], 1., Y, section=rounded(.014, .036, .003, 3))
-    flange.sweep(spine + [.014, -.0015, 0], 1., Y, section=rounded(.019, .010, .004, 4))
-    retaining_screw(part, np.array([.512, .620, .123]), radius=.003)
-    for x, y, z in ((.503, .61915, -.004), (.51384, .62347, .08712)):
+    flange.sweep(spine + [.008, -.0015, 0], 1., Y, section=rounded(.019, .010, .004, 4))
+    retaining_screw(part, np.array([.487, .610, .123]), radius=.003)
+    for x, y, z in ((.503, .61915, -.004), (.496, .619, .08712)):
         washer(part, x, z, .0038, y - panel_sheet.setback(x, z))
     # Butt joints below the column cups, measured at both ends on the
     # curved sheet. The port pair straddles the cable exit.
@@ -162,7 +163,7 @@ def service_panel(assembly, part):
     """The three accessories have distinct mounting depths on the curved end sheet."""
     # The two columns of plate centres line up only in a straight-on view.
     # Set out the blue plate by its four screws in 0393, 0397 and 0411–13.
-    trim = np.array([.446525, .620395, .18016])
+    trim = np.array([.441405, .613865, .17925])
     along = np.array([1., .053, -.0145])
     along /= np.linalg.norm(along)
     normal = np.array([-.053, 1., 0.])
@@ -171,7 +172,7 @@ def service_panel(assembly, part):
                                        .002, 4, (along, normal, np.cross(along, normal)))
     centre_outlet(part)
     usb(part, .44028, .04464, .0095)
-    c = np.array([.44495, .61993, .13987])
+    c = np.array([.44126, .61503, .13950])
     part("HardRubber").box(c + .0008 * Y, (.033, .003, .0505), .002)
     part("Blue").box(c - .0006 * Y, (.031, .0008, .049), .002)
     for sign in (-1, 1):
@@ -182,7 +183,7 @@ def service_panel(assembly, part):
     part("HardRubber").box(c - .013 * Y, (.009, .006, .024), .003)
 
     # Keep the remote's indicator lenses and the spring toggle distinct.
-    c = np.array([.43859, .61925, .09089])
+    c = np.array([.43583, .61465, .09080])
     along = np.array([1., .0365, 0.])
     along /= np.linalg.norm(along)
     part("AnodizedBlack").box(c + .0016 * Y, (.03954, .0032, .03166),
@@ -196,10 +197,10 @@ def service_panel(assembly, part):
         a = 2 * np.pi * i / 7
         p = c + .010 * X + .002 * Z + .004 * (np.cos(a) * X + np.sin(a) * Z)
         part("Alloy").bar(p + .001 * Y, p - .00015 * Y, .00086, 8)
-    for x, paint in ((.4356, "WhiteJewel"), (.4413, "AlertGreen")):
-        p = np.array([x, .6198, .0856])
+    for x, paint in ((.43284, "WhiteJewel"), (.43854, "AlertGreen")):
+        p = np.array([x, .6152, .08551])
         part(paint).bar(p, p - .002 * Y, .00225, 16)
-    label(assembly, "BeaconRemote", "ALERT STATUS", .4386, .0797, .029, .0046, .61852)
+    label(assembly, "BeaconRemote", "ALERT STATUS", .43584, .07961, .029, .0046, .61392)
 
 
 def rocker(part, x, z, w, h, paint):
@@ -253,7 +254,7 @@ def ignition(assembly, part):
 
 def bank_face(z):
     """Depth of the tilted switch strip in lower fascia axes, measured in 0408 and 0410."""
-    return .59215 + .050 * (z + .085)
+    return .59355 + .050 * (z + .083)
 
 
 def bank_text(assembly, name, text, x, z, width, height):
@@ -261,6 +262,8 @@ def bank_text(assembly, name, text, x, z, width, height):
     # baselines measured across the full strip, independently of stud pitch.
     along = (x + .380) / .200
     rise = (z + .083) / .040
+    x += .00195
+    z += .00218
     x -= .00010 + .00220 * along + (.00035 + .00087 * along) * rise
     z += .00066 + .00002 * along + (.00005 - .00032 * along) * rise
     label(assembly, name, text, x, z, width, height)
@@ -278,15 +281,15 @@ def switches(assembly, part):
     # Match the label plane separately from the ends of the switches.
     # The printed strip projects slightly more at the bottom.
     up = (Z + .050 * Y) / np.hypot(1., .050)
-    part("Crackle", "SwitchStrip").box((-.2725, bank_face(-.076) + .0045, -.076),
+    part("Crackle", "SwitchStrip").box((-.27055, bank_face(-.07382) + .0045, -.07382),
                                        (.228, .008, .089), .003, 3, (X, np.cross(up, X), up), .001)
     names = ("FLAP", "INST", "AVN\nBUS 1", "AVN\nBUS 2", "TURN\nCOORD",
              "INST\nLTS", "G5", "ALT\nFLD", "WARN", "ELT")
     for i, (text, amps) in enumerate(zip(names, ("10", "5", "15", "15", "5", "5", "5", "5", "5", "1"))):
-        x = -.37718 + i * .020783 + (.0205 if i > 6 else 0)
+        x = -.37512 + i * .020783 + (.0205 if i > 6 else 0)
         # The last plunger drops below the common line in 0410.
         x -= .001 * (0, 0, 0, 0, 0, 0, .30, .52, .82, 1.57)[i]
-        p = np.array([x, FACE, -.05481 - i * .000059 - .00168 * (i == 9)])
+        p = np.array([x, FACE+.00199, -.05284 - i * .000059 - .00168 * (i == 9)])
         part("Retainer").bar(p, p - .0035 * Y, .0077, 24)
         part("Brushed").revolve(p, -Y, [(.0029, .00765), (.0037, .0074),
                                         (.0037, .0061), (.0029, .0061)], 24, True)
@@ -303,14 +306,14 @@ def switches(assembly, part):
                   .0109 if "\n" in text else .0059)
     bank_text(assembly, "Lights", "LIGHTS", -.3143, -.07925, .021, .0058)
     for i, text in enumerate(("FUEL\nPUMP", "BCN", "LAND", "TAXI", "NAV", "STROBE", "PITOT\nHEAT")):
-        x = -.376161 + .020517 * i
-        p = np.array([x, FACE, -.095265 - .000141 * i])
+        x = -.37435 + .020517 * i
+        p = np.array([x, FACE+.00036, -.09280 - .000141 * i])
         centre = p - (.00553 + .000089 * i) * Y
         part("Alloy").bar(p, centre + .001 * Y, .0073, 24)
         part("Brushed").bar(centre + .002 * Y, centre, .0069, 6)
         part("Retainer").bar(centre, centre - .0002 * Y, .0046)
         # The beacon alone is thrown upwards in 0408 and 0410.
-        tip = np.array([-.376578 + .020681 * i, .574213 - .000063 * i, -.101719 - .000003 * i])
+        tip = np.array([-.37477 + .020681 * i, .57435 - .000063 * i, -.09925 - .000003 * i])
         if i == 1:
             tip += [.000838, -.000499, .01088]
         axis = tip - centre

@@ -2,13 +2,13 @@
 
 import numpy as np
 from trim_section import section
-from cabin_stations import INCH, PANEL_ADVANCE, RISE, station
+from cabin_stations import FLOOR, FLOOR_FRAME, INCH, TRACK_Y, carpet, station, tread_centre
 from surfaces import X, Y, Z, retaining_screw, rounded, smooth_curve, unit
 
 
-# The heel board, bottle and pedals share the same rigid tooling datum.
-PEDAL = PANEL_ADVANCE*Y + RISE*Z
-FIRE = (station(3.375)-.982)*Y + RISE*Z
+# The heel board and pedals share the same rigid tooling datum.
+PEDAL = FLOOR_FRAME
+FIRE = (station(3.375)-.982)*Y + FLOOR_FRAME[2]*Z
 
 
 def sill(y, z):
@@ -140,7 +140,10 @@ def floor_outlet(part, side):
 def extinguisher(assembly):
     """Longitudinal bottle clamped between the inboard seat rails (0418–0419)."""
     part = assembly.group("Cabin/Extinguisher")
-    c = PEDAL + [-.0017, -.0042, -.5388]
+    # Locate the pressure gauge and two bands together. Longitudinal
+    # position is weak in 0418/0419, height follows the carpet cradle.
+    tray = -.139 * Y + FLOOR_FRAME[2] * Z
+    c = tray + [-.0017, -.0042, -.5388]
     # The foot lies below the neck. Rotate the bands and decals with the
     # bottle and let the tray remain flat against the carpet.
     slope = .0585
@@ -197,15 +200,15 @@ def extinguisher(assembly):
     # with a hooked end on the port side.
     keeper = [(20.9, -506.6), (19.7, -501.8), (17.3, -501.5), (15.8, -504.3),
               (2.3, -499.9), (-9.3, -499.1), (-19.8, -501.4), (-26.8, -502.5)]
-    curve = [PEDAL + .001 * np.array([x, -78., z]) for x, z in keeper]
+    curve = [tray + .001 * np.array([x, -78., z]) for x, z in keeper]
     part("Chrome").sweep(smooth_curve(curve, 25), .00135, Y, 8)
     for x, z in ((.018, -.506), (-.018, -.503)):
-        part("Brushed").bar(PEDAL + (x, -.078, z), PEDAL + (x, -.069, z - .004), .0025, 12)
+        part("Brushed").bar(tray + (x, -.078, z), tray + (x, -.069, z - .004), .0025, 12)
     wire = [(-.021, -.077, -.507), (-.0314, -.078, -.5164),
             (-.0413, -.078, -.5135), (-.047, -.078, -.5117)]
-    part("Alloy").sweep(smooth_curve(PEDAL + wire, 14), .0011, Y, 8)
+    part("Alloy").sweep(smooth_curve(tray + wire, 14), .0011, Y, 8)
     bottle_print(assembly, c, along, radial)
-    valve = PEDAL + [-.0013, .1465, -.534]
+    valve = tray + [-.0013, .1465, -.534]
     part("Alloy").bar(valve - .016 * Y, valve + .019 * Y, .014, 20)
     part("Brushed").bar(valve, valve - .027 * X + .009 * Y + .003 * Z, .009, 6, tip=.007)
     part("Brushed").bar(valve - .026 * X + .009 * Y + .003 * Z,
@@ -303,8 +306,8 @@ def linkage(part):
                                       (.006, .033), (.009, .029)], 36)
     for radius in (.032, .045):
         ring = [hub + radius * (np.cos(t) * X + np.sin(t) * Z) - .007 * Y
-                for t in np.linspace(0, 2 * np.pi, 37)]
-        part("HardRubber").sweep(ring, .0012, Y, 6)
+                for t in np.linspace(0, 2 * np.pi, 36, endpoint=False)]
+        part("HardRubber").sweep(ring, .0012, Y, 6, closed=True)
     part("Alloy").bar(hub, hub - .016 * Y, .004)
     part("BluedSteel").bar(hub - .011 * Y, hub - .047 * X - .011 * Y - .042 * Z, .012)
     for dx in (-.080, -.044, -.021):
@@ -338,16 +341,16 @@ def quilting(part):
             # Keep the full rudder sweep clear of the padded face.
             y = np.interp(z, [-.525, -.367, -.245, -.235],
                           [station(0)-.003, 1.065, 1.055, station(3.375)-.002])
-            backing.append((x, y, z+RISE))
-            face.append((x, y-.013-pad*np.interp(z, [-.358, -.31], [.44, 1.]), z+RISE))
+            backing.append((x, y, z+FLOOR_FRAME[2]))
+            face.append((x, y-.013-pad*np.interp(z, [-.358, -.31], [.44, 1.]), z+FLOOR_FRAME[2]))
         loops.append(backing + face[::-1])
     part("Quilt", "Firewall").brow(loops, hard_sides=True)
     # The visible quilt ends below the cable runs. Behind the pad the
     # plain fire bulkhead continues to the folded underside of the deck.
     cover = part("Charcoal", "FirewallTop")
-    cover.box((0., station(3.375)-.007, .123), (.925, .010, .458))
+    cover.box((0., station(3.375)-.007, .123), (.844, .010, .458))
     front, back = station(3.375)-.004, station(16.66)+.0366
-    cover.box((0., .5*(front+back), .343), (.922, front-back, .013))
+    cover.box((0., .5*(front+back), .343), (.848, front-back, .013))
     for seat in (-.243, .243):
         heel_board(part, seat)
 
@@ -355,16 +358,17 @@ def quilting(part):
 def heel_board(part, seat):
     """Ribbed heel apron, twin stem slots and the stitched leather gaiters."""
     plate = part("Scuffed", "ToeBoard")
-    plate.box((seat, .845, -.4505), (.270, .090, .006), .006, 3, bevel=.001)
+    plate.box((seat, .845, FLOOR+.0155), (.270, .090, .006), .006, 3, bevel=.001)
     for dy in np.linspace(.807, .885, 21):
-        part("Tread", "ToeRibs").bar((seat-.13, dy, -.448), (seat+.13, dy, -.448), .0008, 6)
+        part("Tread", "ToeRibs").bar((seat-.13, dy, FLOOR+.018), (seat+.13, dy, FLOOR+.018), .0008, 6)
     for dx in (-.124, 0, .124):
-        retaining_screw(part, np.array([seat+dx, .804, -.448]), Z, .0025)
-    for side, y in ((-1, .932), (1, .961)):
-        x = seat + side*.084
+        retaining_screw(part, np.array([seat+dx, .804, FLOOR+.018]), Z, .0025)
+    for side, shaft in ((-1, .92818), (1, .96818)):
+        x, cy, cz = tread_centre(int(seat > 0), side)
+        y = shaft + (cy+.01565-shaft)*.056/(cz-.00387-FLOOR+.038)
         for lo, hi in ((.890, y-.030), (y+.030, 1.018)):
-            plate.box((x, (lo+hi)/2, -.4505), (.030, hi-lo, .006))
-        rim = np.array([x, y, -.448])
+            plate.box((x, (lo+hi)/2, FLOOR+.0155), (.030, hi-lo, .006))
+        rim = np.array([x, y, FLOOR+.018])
         boot = []
         for w, h, z in ((44, 78, -1), (44, 78, 1), (36, 67, 3), (31, 64, 8),
                         (27, 61, 8), (25, 58, 2), (25, 58, -1)):
@@ -372,48 +376,44 @@ def heel_board(part, seat):
         part("Tread", "Boots").loft(boot, closed=True)
         part("Retainer", "BootSeams").sweep(boot[1], .00075, Z, 6, closed=True)
     for dx, width in ((-.117, .036), (0, .138), (.117, .036)):
-        plate.box((seat+dx, .954, -.4505), (width, .128, .006))
+        plate.box((seat+dx, .954, FLOOR+.0155), (width, .128, .006))
 
 
-def thresholds(part, side):
-    """Form the painted step and put every head on the inclined pinch strip."""
-    part("DoorTrim", "Sills").box((side*.489, -.104, -.381), (.039, .932, .018), .008, 3)
-    part("Retainer", "SillsMetal").box((side*.492, -.104, -.372), (.025, .933, .003), .001, 2)
-    # The rear of the pinch strip turns out onto the B post. The outside
-    # edge folds up under the painted step. X is the clear half-width.
-    profile = [(.473, -.382), (.461, -.393), (.456, -.402), (.454, -.411),
-               (.451, -.413), (.450, -.412), (.450, -.410), (.452, -.409),
-               (.454, -.401), (.460, -.391), (.473, -.380)]
-    path = [[(side*x, y, z) for x,z in profile] for y in (-.580, .349)]
-    section(part("Runner", "Threshold"), path)
-    for y in np.arange(-.0503, .384, .0328):
-        if y < .349:
-            retaining_screw(part, (side*.454, y, -.401), unit(-side*X+.55*Z), .0035)
-    part("Binding", "Welt").bar([side*.449, -.58, -.416], [side*.449, .349, -.416], .004, 12)
-    wall = []
-    for y, foot, base in ((-.606, .454, -.437), (station(65.33), .453, -.439),
-                          (-.335, .452, -.440), (.070, .450, -.436),
-                          (station(35), .448, -.430), (.358, .444, -.430)):
-        wall.append([(side*x, y, z) for x,z in (
-            (.493, -.384), (.474, -.385), (.463, -.398), (.452, -.420),
-            (foot-.012, base-.005), (foot+.002, base), (.467, -.416))])
-    section(part("Carpet", "SillRiser"), wall)
+def thresholds(part, side, rim):
+    """Fold the leaf rebate down to the carpet over the measured sill."""
+    z = rim[:, 2].min()
+    a, b = rim[:, 1].min(), rim[:, 1].max()
+    mid = (a+b)/2
+    part("DoorTrim", "Sills").box((side*.489, mid, z), (.039, b-a, .014), .006, 3)
+    part("Retainer", "SillsMetal").box((side*.492, mid, z+.007), (.025, b-a, .002))
+    profile = [(.473,z),(.462,z-.004),(.451,FLOOR+.002),(.449,FLOOR+.004),
+               (.453,FLOOR+.007),(.461,z),(.473,z+.004)]
+    section(part("Runner", "Threshold"), [[(side*x,y,h) for x,h in profile] for y in (a,b)])
+    for y in np.arange(-.0503,b-.009,.0328):
+        retaining_screw(part, (side*.458,y,z-.001), unit(-side*X+.75*Z), .0035)
+    part("Binding", "Welt").bar([side*.449,a,FLOOR+.005],[side*.449,b,FLOOR+.005],.003,12)
+    section(part("Carpet", "SillRiser"), [[(side*x,y,h) for x,h in (
+        (.508,z-.002),(.474,z-.003),(.451,FLOOR),(.440,FLOOR-.004),
+        (.469,FLOOR-.006),(.512,z-.009))] for y in (a-.025,b)])
 
 
 def yarn_ends(part):
     """Scatter short light slubs among the dark woven yarns between the tracks."""
     rng = np.random.default_rng(6418)
-    count = 13800
+    count = 3450
     x = rng.uniform(-.359, .359, count)
-    y = rng.uniform(-.505, .537 + PANEL_ADVANCE, count)
+    y = rng.uniform(-.505, .537 + TRACK_Y, count)
     direction = rng.uniform(0, np.pi * 2, count)
     strand = np.column_stack([np.cos(direction), np.sin(direction), np.zeros(count)])
-    u = rng.uniform(.00023, .0011, (count, 1)) * strand
-    v = rng.uniform(.00012, .00040, (count, 1)) * np.cross(Z, strand)
-    centre = np.column_stack([x, y, np.full(count, -.46565)])
-    faces = np.arange(3 * count).reshape(-1, 3)
-    points = np.stack([centre - u - v, centre + u, centre - u + v], axis=1)
-    part("Slub", "YarnEnds").add(points, faces, np.tile(Z, (3 * count, 1)))
+    u = rng.uniform(.00046, .0020, (count, 1)) * strand
+    v = rng.uniform(.00024, .00080, (count, 1)) * np.cross(Z, strand)
+    centre = np.column_stack([x, y, np.full(count, FLOOR+.00035)])
+    # A fleck of twisted yarn has a small crest, and a flat underside
+    # sunk into the backing. Split at the creases for flat face normals.
+    base = centre - .00039 * Z
+    flecks = np.stack([base - u - v, base + u, base - u + v, centre], axis=1)
+    facets = flecks[:, [(0, 2, 1), (0, 1, 3), (1, 2, 3), (2, 0, 3)]]
+    part("Slub", "YarnEnds").add(facets, np.arange(facets.size//3).reshape(-1, 3))
 
 
 def heel_pad(part, x, width, rear, front):
@@ -445,13 +445,13 @@ def heel_pad(part, x, width, rear, front):
     part("Scuffed", "MatRibs").sweep(PEDAL + path, .001, Z, 6, closed=True)
 
 
-def build(assembly, part):
+def build(assembly, part, rims):
     """Lay the carpet to the factory sections, then install the rigid fittings."""
     for side in (-1, 1):
-        thresholds(part, side)
+        thresholds(part, side, rims["flangeLeft" if side<0 else "flangeRight"])
         pocket(part, side)
     # Rise onto the metal toe boards ahead of the heel pads.
-    carpet = []
+    runs = []
     # Fig 6-4 stars span the flat carpet between the rising turns. The
     # narrow section at the doorpost is aft of the moving seat trucks.
     for y, width, height, shoulder, turn in (
@@ -460,29 +460,29 @@ def build(assembly, part):
             (-.992, .421, -.529, .446, .015),
             (station(76), .451, -.5662, .459, .027),
             (station(73), 18 * INCH, -.570, .466, .027),
-            (station(65.33), 14.75 * INCH, -.581, .462, .029),
-            (-.335, .425, -.581, .460, .029),
-            (.070, .427, -.581, .456, .034),
-            (station(35), 17 * INCH, -.581, .453, .040),
-            (.400 + PANEL_ADVANCE, .370, -.581, .448, .040),
+            (station(65.33), 14.75 * INCH, -.581, .462, .004),
+            (-.335, .425, -.581, .460, .004),
+            (.070, .427, -.581, .456, .004),
+            (station(35), 17 * INCH, -.581, .453, .004),
+            (.400 + TRACK_Y, .370, -.581, .448, .016),
             (station(16.66), .366, -.581, .380, .008),
-            (.652 + PANEL_ADVANCE, .366, -.581, .376, 0.),
-            (.724 + PANEL_ADVANCE, .339, -.574, .349, 0.),
-            (.784 + PANEL_ADVANCE, .380, -.568, .398, .004),
-            (.852 + PANEL_ADVANCE, .377, -.568, .385, .008),
-            (.902 + PANEL_ADVANCE, .357, -.568, .364, .004),
-            (.966 + PANEL_ADVANCE, .334, -.565, .345, 0.),
+            (.652 + TRACK_Y, .366, -.581, .376, 0.),
+            (.724 + TRACK_Y, .339, -.574, .349, 0.),
+            (.784 + TRACK_Y, .380, -.568, .398, .004),
+            (.852 + TRACK_Y, .377, -.568, .385, .008),
+            (.902 + TRACK_Y, .357, -.568, .364, .004),
+            (.966 + TRACK_Y, .334, -.565, .345, 0.),
             (station(0), .330, -.565, .344, .012)):
-        height += floor_height(y)
+        height = carpet(y) + max(0., height+.581) if y>0. else carpet(y)
         edge = shoulder - width
         line = np.array([(-width - edge, y, height + turn), (-width, y, height),
                          (width, y, height), (width + edge, y, height + turn)])
-        carpet.append(np.vstack([line, line[::-1] - .004 * Z]))
-    part("Carpet").brow(carpet, hard_sides=True)
+        runs.append(np.vstack([line, line[::-1] - .004 * Z]))
+    part("Carpet").brow(runs, hard_sides=True)
     yarn_ends(part)
     # The passenger floor rises to the forward face of the baggage liner.
     # FS90 has a small riser at the mouth of the baggage compartment.
-    part("Carpet").box((0, station(90)-.002, -.318), (.711, .017, .028), .005)
+    part("Carpet").box((0, station(90)-.002, carpet(station(90))+.010), (.711, .017, .030), .005)
     structure(assembly)
     quilting(part)
     linkage(part)
@@ -492,12 +492,6 @@ def build(assembly, part):
     extinguisher(assembly)
 
 
-def floor_height(y):
-    """Common tooling height for the carpet and the underlying frames."""
-    t = np.clip((y+.88)/(station(90)+.88), 0., 1.)
-    return RISE + .042*t*t*(3-2*t)
-
-
 def structure(assembly):
     """Stationed structure behind the upholstery and quilt, in cabin metres."""
     part = assembly.group("Cabin/Structure")
@@ -505,11 +499,10 @@ def structure(assembly):
     upper = station(3.375)
     # MM 6-15-00 specifies the two faces, the ramp height is approximate.
     plate = part("Charcoal", "FirewallStep")
-    section = [(lower, -.478), (lower, -.135), (upper, -.008), (upper, .389)]
-    for (y0, z0), (y1, z1) in zip(section, section[1:]):
-        plate.loft([[(x, y, z) for y, z in
-                     ((y0, z0), (y1, z1), (y1 - .002, z1), (y0 - .002, z0))]
-                    for x in (-.33, .33)])
+    section = [(lower, FLOOR-.012), (lower, -.135), (upper, -.008), (upper, .383)]
+    # Loft transverse sections, keeping the two bends continuous.
+    plate.loft([[(-.33,y,z),(.33,y,z),(.33,y-.002,z),(-.33,y-.002,z)][::-1]
+                for y,z in section])
     # The inspection covers in MM 6-20-02 belong below the carpet.
     # Use the numbered frames, with estimated spans, pitches and gauges.
     boards = part("Runner", "Floorboards")
@@ -521,7 +514,7 @@ def structure(assembly):
                              (-.573, -.586, -.586, -.586, -.586, -.586, -.563, -.49),
                              strict=True):
         y = station(fs)
-        top += floor_height(y)
+        top = carpet(y) + (.008 if fs < 10 else -.005)
         sections.append((y, half, top))
         frames.box((0., y, top - .010), (2 * half, .016, .016))
         for x in np.linspace(-half + .03, half - .03, 9):

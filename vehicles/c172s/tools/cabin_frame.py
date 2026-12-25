@@ -36,20 +36,11 @@ def band(mesh, path, radial, out, profile):
 
 def aperture(path, side):
     """Inboard corners of the fluted gasket, independent of the exterior door flange."""
-    # Maintain the correspondence between tangent ends around the live
-    # glazing. The narrow rear stile follows the glass longitudinally.
-    if len(path) != 48:
-        raise ValueError("door opening needs the four tangent arcs")
-    heel = bezier([(.204,.266),(.249,.266),(.264,.286),(.251,.337)],9)
-    upright = bezier([heel[-1],(.232,.406),(.221,.493),(.211,.552)],5)
-    head = bezier([upright[-1],(.205,.584),(.179,.584),(.102,.581)],8)
-    rail = bezier([head[-1],(-.075,.587),(-.295,.580),(-.422,.567)],6)
-    aft = bezier([rail[-1],(-.461,.563),(-.485,.550),(-.485,.515)],9)
-    aft_leg = bezier([aft[-1],(-.486,.460),(-.486,.397),(-.486,.344)],5)
-    sill = bezier([aft_leg[-1],(-.486,.293),(-.467,.269),(-.423,.269)],9)
-    bottom = bezier([sill[-1],(-.277,.261),(.042,.267),heel[0]],5)
-    y,z = np.vstack([arc[:-1] for arc in (heel,upright,head,rail,aft,aft_leg,sill,bottom)]).T
-    return np.column_stack((np.full(len(y),side*.521),y,z))
+    tangent = unit(np.roll(path,-1,axis=0)-np.roll(path,1,axis=0))
+    inward = unit(np.cross(side*X,tangent))
+    if np.sum(inward*(path.mean(0)-path)) < 0:
+        inward = -inward
+    return path-.034*side*X+.008*inward
 
 
 def window(leaf, path, side):
@@ -60,7 +51,7 @@ def window(leaf, path, side):
     if np.sum(radial*(path.mean(0)-path)) < 0:
         radial = -radial
     band(leaf("GlazingRubber","DoorSeal"), path, radial, out,
-         [(-.005,-.002),(.007,-.001),(.009,-.009),(.003,-.013),(-.006,-.012)])
+         [(-.005,-.002),(.010,-.001),(.011,-.009),(.003,-.013),(-.006,-.012)])
     lip = aperture(path,side)
     inside = unit(np.cross(out,np.roll(lip,-1,axis=0)-np.roll(lip,1,axis=0)))
     if np.sum(inside*(lip.mean(0)-lip)) < 0:
@@ -75,26 +66,33 @@ def window(leaf, path, side):
     # Moving rear stile between the last flute and the jamb. Its back
     # edge travels with the glass and clears the stationary lip.
     rear = path[path[:,1] < path[:,1].min()+.006]
-    centre = side*.525*X+(rear[:,1].min()-.012)*Y+.438*Z
-    leaf("WindowTaupe","RearStile").box(centre,(.038,.032,.334),.006,2)
+    height = np.ptp(path[:,2])
+    centre = side*.525*X+(rear[:,1].min()-.012)*Y+path[:,2].mean()*Z
+    leaf("WindowTaupe","RearStile").box(centre,(.038,.032,height-.006),.006,2)
 
 
-def door_path(side):
-    """Centreline of the fixed welt. The front radius is visible beyond the screw in 0404."""
-    head = bezier([(.138,.613),(.183,.610),(.214,.599),(.226,.567)],13)
-    leg = bezier([head[-1],(.240,.535),(.254,.409),(.322,.258)],18)
-    y = np.linspace(-.490,.138,21,endpoint=False)
-    run = np.column_stack((y,rail(y)[1]-.014))
-    rear = bezier([(-.561,.264),(-.560,.394),(-.569,.521),(-.549,.571)],12)
-    turn = bezier([rear[-1],(-.539,.596),(-.515,.605),run[0]],10)
-    y,z = np.vstack((rear[:-1],turn[:-1],run,head[:-1],leg)).T
-    return np.column_stack((side*(rail(y)[0]+.009), y, z))
+def door_path(side, flange):
+    """Run the welt along the upper arc of the fixed jamb from rear to front."""
+    # Fair the two corner radii independently of flange vertex density.
+    # Use the flange at the sill to pick up the door's actual rake.
+    side_edges = flange[(flange[:,2]>.185)&(flange[:,2]<.30),1]
+    rear, front = side_edges.min(),side_edges.max()
+    p = rear+.079
+    q = front-.173
+    run = np.linspace(p,q,26)
+    crown = np.column_stack((run,rail(run)[1]-.014))
+    a = bezier([(rear,.24),(rear,.49),(rear,.573),
+                (rear+.014,crown[0,1]),crown[0]],24)
+    b = bezier([crown[-1],(q+.095,crown[-1,1]),(front-.082,.57),
+                (front-.042,.432),(front,.262)],24)
+    y,z = np.vstack([a[:-1],crown,b[1:]]).T
+    return np.column_stack((side*(rail(y)[0]+.009),y,z))
 
 
-def door_frame(part, side):
+def door_frame(part, side, flange):
     """Painted frame flange, domed rivets, sewn piping and curved rail below the liner."""
     out = side*X
-    path = door_path(side)
+    path = door_path(side, flange)
     radial = unit(np.cross(np.gradient(path,axis=0), X))
     def trim(mesh, profile):
         section(mesh, np.stack([path + u*radial + v*out for u,v in profile],axis=1))
@@ -129,6 +127,13 @@ def channel(part, side):
                 (.012,.008),(.048,.008),(.048,-.010),(-.002,-.010)]:
         rings.append(np.column_stack((side*(x+a),y,z+b)))
     section(part("RailPaint","Rail"),np.stack(rings,axis=1))
+    # Return over the quarter apron and the joint at the aft end
+    # of the door rail. The folded lip sits behind the headliner land.
+    y = np.linspace(-.895,-.422,20)
+    x,z = rail(y)
+    loops = [np.column_stack((side*(x+a),y,z+b)) for a,b in
+             ((-.003,-.003),(.005,-.006),(.008,.004),(.008,.048),(-.002,.048))]
+    section(part("DoorTrim","RailReturn"),np.stack(loops,axis=1))
     for y in (.1716,-.0031,-.2755,-.500):
         x,z = rail(y)
         if side > 0 or y < .1:
@@ -137,33 +142,20 @@ def channel(part, side):
     loops = []
     for t in np.linspace(0.,1.,3):
         u,v = rounded(.109,.045,.013,3).T
-        loops.append(np.array([side*(.505-.008*t),-.587,.177+.453*t])
+        loops.append(np.array([side*(.505-.008*t),-.587,.177+.480*t])
                      + np.outer(u,Y)+np.outer(v,X))
     section(part("PostVinyl","CentrePillar"),loops)
-    for z in (.29,.583):
-        screw(part, np.array([side*(.4825-.008*(z-.177)/.453),-.593,z]),-side*X,.003)
+    for z in (.29,.605):
+        screw(part, np.array([side*(.4825-.008*(z-.177)/.480),-.593,z]),-side*X,.003)
 
 
 def quarter_lip(path, side):
     """Rounded moulding at the passenger window. Loft onto the glass along the reveal."""
-    if len(path) != 54:
-        raise ValueError("quarter light needs its complete bend and straight courses")
-    lip = path-.030*side*X
-    # The sill radius and the head radius are independent in 0400.
-    low = bezier([(-.844,.253),(-.790,.252),(-.735,.264),(-.694,.268)],3)
-    foot = bezier([low[-1],(-.669,.272),(-.658,.280),(-.658,.308)],10)
-    post = bezier([foot[-1],(-.658,.40),(-.664,.45),(-.666,.529)],3)
-    top = bezier([post[-1],(-.663,.571),(-.690,.576),(-.730,.575)],13)
-    arch = bezier([top[-1],(-.900,.581),(-1.041,.582),(-1.115,.568)],4)
-    lip[45:52,1:] = bezier([arch[-1],(-1.209,.553),(-1.269,.547),lip[52,1:]],8)[:-1]
-    lip[17:45,1:] = np.vstack([arc[:-1] for arc in (low,foot,post,top,arch)])
-    # Approach the long sides along their original arc length. Avoid
-    # twisting the reveal from the short bends to the next long span.
-    for start,stop,axis in ((17,19,1),(28,30,2),(42,45,1)):
-        chord = np.linalg.norm(np.diff(path[start:stop+1],axis=0),axis=1)
-        t = np.cumsum(chord)[:-1]/chord.sum()
-        lip[start+1:stop,axis] = lip[start,axis]+t*(lip[stop,axis]-lip[start,axis])
-    return lip
+    tangent = unit(np.roll(path,-1,axis=0)-np.roll(path,1,axis=0))
+    inside = unit(np.cross(side*X,tangent))
+    if np.sum(inside*(path.mean(0)-path)) < 0:
+        inside = -inside
+    return path-.028*side*X+.010*inside
 
 
 def reveal(part, path, side, back):
@@ -181,9 +173,10 @@ def reveal(part, path, side, back):
         radial = -radial
     # Keep the seal within the bend radius at the hooked rear corners.
     chord = np.linalg.norm(np.roll(path,-1,axis=0)-path,axis=1)
-    width = np.minimum(.006,.4*np.minimum(chord,np.roll(chord,1)))[:,None]
+    limit = .012 if back else .016
+    width = np.minimum(limit,.86*np.minimum(chord,np.roll(chord,1)))[:,None]
     band(part("GlazingRubber","DoorSeal"),path,radial,out,
-         [(-.001,-.003),(width,-.002),(width,-.006),(-.001,-.008)])
+         [(-.001,-.003),(width,-.004),(width,-.009),(-.001,-.010)])
     lip = path-.030*out if back else quarter_lip(path,side)
     vec = unit(np.cross(out,np.roll(lip,-1,axis=0)-np.roll(lip,1,axis=0)))
     if np.sum(vec*radial)<0:
@@ -194,51 +187,63 @@ def reveal(part, path, side, back):
     return lip
 
 
+def jamb(z):
+    """Raked inboard land shared by the quarter apron and the backlight."""
+    return TAIL - .247*np.clip((rail(TAIL)[1]-z)/(rail(TAIL)[1]-.337),0.,1.)
+
+
 def apron(part, path, side):
     """Ray from the quarter-light centre to the four lands of the one-piece side panel."""
     y,z = path[:,1:].T
     cy,cz = -.966,.429
     dy,dz = y-cy,z-cz
     # Project to the first intersection with the four bordering lands.
-    r = np.maximum.reduce((dy/(-.590-cy),dy/(TAIL-cy),dz/(.629-cz),dz/(.218-cz)))
+    r = np.maximum.reduce((dy/(-.590-cy),dy/(-1.393-cy),dz/(.629-cz),dz/(.218-cz)))
     a,b = dy/r,dz/r
     u = cy+a
     top = rail(u)[1]+.009
     zz = .218 + (cz+b-.218)*(top-.218)/(.629-.218)
+    # The aft post rakes forward under the new single-piece backlight.
+    u = np.maximum(u, jamb(zz))
     x = rail(u)[0]-.004
     land = np.column_stack((side*x,u,zz))
     closed(part("DoorTrim","QuarterApron"),np.stack(
         (path,land,land+.004*side*X,path+.004*side*X),axis=1),(0,1,2,3))
 
 
-def rear(part, lip, side):
-    """Inner corner from the last shoulder section round to the centre divider."""
+def rear(lip, side):
+    """Inner corner from the last shoulder section round to the continuous rear header."""
     # Corner and top portions of the ordered backlight loop. Trim the
     # head of the post at the last section of the pressed shell.
-    run = lip[:32]
+    run = lip[:np.argmin(lip[:,2])+1]
     x = abs(run[:,0])
     w = rail(TAIL)[0]
-    corner = np.argmax(x[:len(x)//2])
+    corner = np.searchsorted(x,.404)
     high = x*w/x[corner]
     line = np.column_stack((side*high,np.full(len(x),TAIL),sheet(high,TAIL)))
     line[corner:,0] = side*w
-    line[corner:,2] = rail(TAIL)[1] + run[corner:,2] - run[corner,2]
+    distance = np.r_[0.,np.cumsum(np.linalg.norm(np.diff(run[corner:],axis=0),axis=1))]
+    line[corner:,2] = rail(TAIL)[1] - distance/distance[-1]*(rail(TAIL)[1]-.337)
+    line[corner:,1] = jamb(line[corner:,2])
+    line[corner:,0] = side*rail(line[corner:,1])[0]
     # The return changes from an overhead to a vertical strip at the
     # corner. Split the shading normals at both folded edges.
     radial = np.column_stack((line[:,0],np.zeros(len(line)),line[:,2]-.260))
     wall = .003*unit(radial)
     rings = np.stack((run,line,line+wall,run+wall),axis=1)
-    part("DoorTrim","RearPost").brow(rings[:,::side], hard_sides=True)
-    # Fold the vertical joint over the clipped top corner of the side apron.
-    channel = np.array([side*(w+.003), TAIL, (line[-1,2]+line[corner,2])/2])
-    part("DoorTrim","CornerBead").box(channel,(.021,.027,line[corner,2]-line[-1,2]+.024),
-                                      .008,2,bevel=.003)
-    # A rolled retaining strip covers both rear edges and bridges
-    # the narrow gap on the centreline beneath the glass divider.
-    if side < 0:
-        return
+    return rings
+
+
+def aft_channels(part):
+    """Corner beads at the joint to the side apron and one full roof strip."""
+    w = rail(TAIL)[0]
+    for side in (-1,1):
+        z = np.linspace(.337,rail(TAIL)[1],12)
+        y = jamb(z)
+        path = np.column_stack((side*rail(y)[0],y,z))
+        part("DoorTrim","CornerBead").sweep(path,.009,X,8)
     width = np.linspace(-w,w,39)
-    strip = np.column_stack((side*width,np.full(len(width),TAIL),sheet(width,TAIL)))
+    strip = np.column_stack((width,np.full(len(width),TAIL),sheet(width,TAIL)))
     for x in np.linspace(-.34,.34,5):
         screw(part,[x,TAIL+.002,sheet(x,TAIL)-.004],-Z,.0022)
     section(part("RailPaint","RearRetainer"), np.stack([
@@ -248,7 +253,7 @@ def rear(part, lip, side):
 
 def guides(part):
     """Slot a rolled two-belt escutcheon below the overhead spine."""
-    p = np.array([.0083,-.4312,.711])
+    p = np.array([-.010,-.419,.744])
     # Fan the exits apart. In 0399 the two grooves form a shallow V,
     # with the webbing emerging through their outer halves.
     loops = []
@@ -277,13 +282,17 @@ def build(assembly,rims):
     backs = []
     for side,hand in ((-1,"Left"),(1,"Right")):
         leaf = assembly.group("Airframe/Doors/"+hand+"/Cabin")
-        window(leaf,rims["door"+hand][::side],side)
-        door_frame(part,side)
+        window(leaf,rims["door"+hand][::2*side],side)
+        door_frame(part,side,rims["flange"+hand])
         channel(part,side)
-        q = reveal(glass,rims["rear"+hand][::side],side,False)
-        b = reveal(glass,rims["back"+hand],side,True)
+        q = reveal(glass,rims["rear"+hand][::2*side],side,False)
         apron(part,q,side)
-        backs.append(b[::-side])
-        rear(part,backs[-1],side)
-    cabin_returns.build(part,*backs)
+        backs.append(rims["back"+hand][::-2*side])
+    rim = cabin_returns.perimeter(*backs)
+    lip = reveal(glass,rim,1,True)
+    left,right = lip[:len(lip)//2+1],lip[np.r_[0,len(lip)-1:len(lip)//2-1:-1]]
+    rings = np.concatenate((rear(left,-1)[:0:-1], rear(right,1)))
+    part("DoorTrim","RearPost").brow(rings,hard_sides=True)
+    aft_channels(part)
+    cabin_returns.parcel(part,left,right)
     guides(assembly.group("Cabin/Lining"))

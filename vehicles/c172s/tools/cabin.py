@@ -25,18 +25,25 @@ def glazing(assembly, openings):
     group = "Cabin/WindowReveals/Windscreen"
     canopy.windscreen(assembly.group(group), openings)
     # The two eyeball outlets were drawn in the instrument frame.
-    from cabin_stations import PANEL_ADVANCE, RISE
+    from cabin_stations import PANEL_FRAME
     for name in ("DoorTrim", "Yoke", "AnodizedBlack", "HardRubber", "Alloy", "Retainer", "Brushed"):
         path = group + "/" + name
         if path in assembly.meshes:
-            assembly.origins[path] = PANEL_ADVANCE * Y + RISE * Z
+            assembly.origins[path] = PANEL_FRAME - .006*Y
 
 
-def side_walls(part, leaf, side):
+def side_walls(part, leaf, side, door):
     """Lower base of the fixed B pillar and the hinged glass latch."""
     axes = (Y, -X, Z)
+    # Leave a running gap outside the rolled welt at the rear of the
+    # card. The fixed pillar continues down to the inner sill flange.
+    aft = -.627
+    front = .001*door.rear - .005
+    foot = .001*door.bottom
+    top = .185
     part("DoorTrim").box(
-        (side * .49225, -.589602, -.09772), (.075, .032, .56456), .028, 4, axes, .007
+        (side*.49225, (aft+front)/2, (foot+top)/2),
+        (front-aft, .032, top-foot), .025, 4, axes, .007
     )
     # The hinged glass latch remains on the moving door, clear of its upholstery.
     leaf("AnodizedBlack").revolve(
@@ -46,13 +53,13 @@ def side_walls(part, leaf, side):
     leaf("Yoke").box((side*.500, -.351, .260), (.024, .011, .012), .004, 3, axes, .002)
 
 
-def interior(assembly):
+def interior(assembly, openings):
     part = assembly.group("Cabin/Lining")
     for side in (-1, 1):
         leaf = door(assembly, side)
-        side_walls(part, leaf, side)
-    footwell.build(assembly, part)
-    side_trim.build(assembly)
+        side_walls(part, leaf, side, side_trim.DoorSection(openings, side))
+    footwell.build(assembly, part, openings)
+    side_trim.build(assembly, openings)
     for side in (-1, 1):
         side_trim.quarter_panel(part, side)
 
@@ -73,7 +80,7 @@ def build(assembly, pilot_advance=0., deployed=False):
     openings["sillTangent"] = np.vstack((tangent[0][:0:-1], tangent[1]))
     glazing(assembly, openings)
     baggage.build(assembly, openings["flangeBaggage"])
-    interior(assembly)
+    interior(assembly, openings)
     from cabin_fit import door_returns
     door_returns(assembly, openings)
     for side in (-1, 1):

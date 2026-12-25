@@ -1,14 +1,14 @@
 """Section 6 baggage stations. All dimensions are in cabin axes, in metres."""
 
 import numpy as np
-from cabin_stations import INCH, station
+from cabin_stations import BAGGAGE_FLOOR, FLOOR, INCH, station
 from surfaces import X, Y, Z
 
 REAR = station(108)
 END = station(142)
 FRONT = station(90) - .010
-BOTTOM = -.305
-LEDGE = .300
+BOTTOM = BAGGAGE_FLOOR
+LEDGE = FLOOR + .700
 HALF = 14 * INCH
 AFT = 10.75 * INCH
 RISE = 10.25 * INCH
@@ -22,8 +22,11 @@ def side_width(z):
 def jamb(part, rim):
     """Turn the metal opening onto the port lining without a wall across the hatch."""
     throat = rim - .001 * X
+    # The inboard edge of the lower reveal rolls up onto the raised carpet.
+    # The thin hatch flange itself stays on the outer skin.
     inside = throat.copy()
     inside[:, 0] = np.maximum(-side_width(inside[:, 2]), throat[:, 0] + .012)
+    inside[:, 2] = np.interp(inside[:, 2], [rim[:,2].min(), 0.], [BOTTOM+.012, 0.]) + np.maximum(inside[:,2], 0.)
     inset = inside - .005 * X
     inset[:, 1:] += .014 * (inside[:, 1:] - inside[:, 1:].mean(0))
     part("Carpet", "Jamb").loft([inset, inside, throat, throat + .012 * (inset - inside) - .002 * X], closed=True)
@@ -60,7 +63,7 @@ def aft_box(part):
     box = part("Carpet", "Extension")
     for side in (-1, 1):
         wall.loft([[(side*x, y, z) for x, z in ((AFT, BOTTOM), (HALF, BOTTOM),
-                    (side_width(top), top), (AFT, top))[::side]] for y in (REAR, REAR - .010)])
+                    (side_width(top), top+.001), (AFT, top+.001))[::side]] for y in (REAR, REAR - .010)])
         box.loft([[(side * (AFT + .003) + dx, y, BOTTOM + dz + offset) for dx, dz in
                    ((-.003, 0.), (.003, 0.), (.003, RISE), (-.003, RISE))]
                   for y, offset in ((REAR, 0.), (END, .118))])
@@ -69,9 +72,10 @@ def aft_box(part):
     # clear height. The shallow floor is continuous across the partition.
     for z in (BOTTOM - .003, top + .003):
         box.loft([[(x, y, z + dz + offset) for x, dz in
-                   ((-AFT, -.003), (AFT, -.003), (AFT, .003), (-AFT, .003))]
+                   ((-AFT-.001, -.003), (AFT+.001, -.003),
+                    (AFT+.001, .003), (-AFT-.001, .003))]
                   for y, offset in ((REAR, 0.), (END, .118))])
-    box.box((0, END - .003, BOTTOM + .118 + RISE / 2),
+    box.box((0, END - .0025, BOTTOM + .118 + RISE / 2),
             (2 * AFT + .012, .006, RISE))
 
 
@@ -81,7 +85,7 @@ def rings(part):
     t = np.arange(16) * np.pi / 8
     for side in (-1, 1):
         for fs, height in ((90, BOTTOM), (107, BOTTOM), (107, LEDGE - .015)):
-            center = np.array([side * .303, station(fs), -.321 if fs == 90 else height])
+            center = np.array([side * .303, station(fs), BOTTOM-.024 if fs == 90 else height])
             sign = 1 if height < 0 else -1
             eyes.box(center + sign * .002 * Z, (.038, .018, .004), .003)
             path = center + .013 * np.outer(np.cos(t), X)
@@ -101,7 +105,7 @@ def build(assembly, rim):
             ((0., BOTTOM), (.007, BOTTOM), (.007, .065),
              (.007, LEDGE), (0., LEDGE), (0., .065))]
     carpet.brow([[(x, y, z) for x, z in wall[1:] + wall[:1]] for y in (FRONT, REAR)], hard_sides=True)
-    carpet.box((0, FRONT + .004, (LEDGE + BOTTOM) / 2),
+    carpet.box((0, FRONT + .0035, (LEDGE + BOTTOM) / 2),
                (2 * HALF + .012, .008, LEDGE - BOTTOM))
     # Terminate in a thin tongue under the forward lip of the parcel
     # deck at Y -1365. No second top face under the rear window.

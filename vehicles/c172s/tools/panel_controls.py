@@ -1,6 +1,7 @@
 """Avionics stack, lower switch panel, sculpted yokes, pedestal controls and pedals."""
 
 import numpy as np
+from cabin_stations import FLOOR, PANEL_FRAME, tread_centre
 from switch_panel import legend, washer
 from surfaces import (
     X,
@@ -748,15 +749,14 @@ def ignition_placard(assembly, fixed, fascia):
     corners = np.array([face(x, z) for x, z in (
         (-32, -150.5), (-32, -158.6), (-21.3, -170.5), (40.1, -170.5), (40.1, -150.5))])
     fixed("HardRubber").loft([corners + .006 * Y, corners])
-    for a, b in zip(corners, np.roll(corners, -1, axis=0), strict=True):
-        fixed("Ivory").bar(a - .00023 * Y, b - .00023 * Y, .00016, 5)
+    fixed("Ivory").sweep(corners-.00023*Y, .00016, Y, 5, closed=True)
     fold = np.array([face(-33, -158.4, .4), face(-21, -171, .4), face(-21.8, -164.9, 2)])
     fixed("DoorTrim").loft([fold + .0002 * Y, fold])
 
 
 def selector(assembly, fixed, fascia):
     """The white lever and its plate sit just above the floor in 0395 and 0406."""
-    fuel = np.array([-.002, .5078, -.4643])
+    fuel = np.array([-.0037, .5090, -.4602])
     angle = np.radians(8.5)
     along = Y * np.cos(angle) + Z * np.sin(angle)
     normal = np.cross(X, along)
@@ -765,7 +765,7 @@ def selector(assembly, fixed, fascia):
     u, v = rounded(.158, .143, .012, 6).T
     rim = fuel + .007 * X + np.outer(u, X) + np.outer(v, along)
     base = rim.copy()
-    base[:, 2] = -.586
+    base[:, 2] = FLOOR - PANEL_FRAME[2] - .001
     fixed("Crackle", "SelectorFoot").loft([base, rim - .005 * Z, fuel + .96 * (rim - fuel)])
     fixed("AnodizedBlack", "SelectorPlate").box(fuel + .007 * X, (.143, .006, .105), .012, 5, axes, .002)
     lever = fixed("Ivory", "FuelPointer")
@@ -809,33 +809,36 @@ def pedals(assembly, pedal_travel):
     ):
         path = "Cabin/Controls/" + name + "Pedals"
         angle = -side * np.arcsin(pedal_travel / .194)
-        joints = [("yaw", (0, shaft, -.5), X, angle, False)]
+        joints = [("yaw", (0, shaft, FLOOR-.038), X, angle, False)]
         pedal = assembly.group(path, "cockpit_control", joints)
         for seat, x in enumerate(pickup_x):
-            axis_x = (seat*2-1)*.243 + side*.084
-            pivot = np.array([axis_x, .94218, -.306])
-            axis = np.array([axis_x, shaft, -.5])
+            # The casting origin lies on the lowest grip row.
+            up = np.cos(np.radians(21))*Z + np.sin(np.radians(21))*Y
+            centre = tread_centre(seat, side) - .02787*up
+            axis_x = centre[0]
+            pivot = centre + .01565*Y - .00387*Z
+            axis = np.array([axis_x, shaft, FLOOR-.038])
             # The lower 32 mm of the 13 mm stem belong to the torque tube.
             seam = axis + .032*unit(pivot-axis)
             pedal("BluedSteel").bar(seam, pivot, .0065, 12)
             pedal("Oxide").bar(seam + .026*unit(pivot-axis), pivot, .0085, 12)
             pedal("Alloy").bar(pivot - .045*X, pivot + .045*X, .006, 12)
-            tread(pedal, axis_x)
-            pickup = np.array([x, brake_y, -.430])
+            tread(pedal, centre)
+            pickup = np.array([x, brake_y, FLOOR+.029])
             toe_link(assembly, path, pedal, pivot, joints, side, pickup)
 
 
 def toe_link(assembly, path, pedal, pivot, joints, side, pickup):
     """Telescoping rod from a cast lug to the neutral brake bellcrank pin."""
-    upper = np.array([pickup[0], .960, -.274])
+    upper = np.array([pickup[0], pivot[1]+.018, pivot[2]+.032])
     pedal("BluedSteel").bar(pivot + .74*(upper[0]-pivot[0])*X, upper, .006)
     pedal("Alloy").bar(upper - .008*X, upper + .008*X, .0045)
     # Approximate the changing link angle by the secant between rudder
     # stops. Bias half the mid-stroke bow into the socket clearance.
     left = side < 0
-    turn = .2021 if left else -.3014
+    turn = .1833 if left else (-.2926 if pickup[0] < 0 else -.2954)
     axis = unit(upper-pickup)
-    axis = unit(axis - (.008 if left else .011) * np.cross(X, axis))
+    axis = unit(axis - (.0055 if left else .011) * np.cross(X, axis))
     stem = assembly.group(path, "cockpit_control", joints + [
         ("yaw", upper, X, turn - joints[0][3], False)])
     barrel = assembly.group(path, "cockpit_control", [("yaw", pickup, X, turn, False)])
@@ -848,9 +851,8 @@ def toe_link(assembly, path, pedal, pivot, joints, side, pickup):
     link.bar(pickup-.005*X, pickup+.005*X, .008)
 
 
-def tread(pedal, x):
+def tread(pedal, centre):
     """Flared cast frame with three rows of four raised rubber squares."""
-    centre = np.array([x, .92653, -.30213])
     up = np.cos(np.radians(21))*Z + np.sin(np.radians(21))*Y
     aft = np.cross(X, up)
     axes = (X, -aft, up)
@@ -867,7 +869,7 @@ def tread(pedal, x):
             pedal("Retainer", "WornEdges").box(p-.002*aft, (pitch-.002, .004, .026),
                                                 .0035, 2, axes, .001)
             pedal("Scuffed", "Pads").box(p, (pitch-.005, .003, .023), .003, 2, axes, .001)
-    heel = centre - .049*up + .007*aft
+    heel = centre - .052*up + .020*aft
     pedal("Scuffed", "Heel").box(heel, (.120, .022, .042), .007, 4, axes, .004)
     for sign in (-1, 1):
         pedal("Retainer").box(heel + sign*.059*X, (.003, .022, .041), .001, 2, axes)

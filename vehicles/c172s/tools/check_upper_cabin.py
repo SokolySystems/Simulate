@@ -8,7 +8,7 @@ from pxr import Usd, UsdGeom
 
 from cabin_stations import station
 from check_detail import check, verify_mesh, verify_solid
-from headliner import rail, TAIL, NOSE
+from headliner import fascia, rail, TAIL, NOSE
 
 ROOT = Path(__file__).resolve().parents[1]
 LIMITS = {"n642sp": 285808, "n172sp": 287023}
@@ -92,7 +92,7 @@ def check_sheet(stage):
     console, faces = verify_mesh(stage.GetPrimAtPath("/C172/Cabin/Lining/Console"))
     for y in np.linspace(-.25,.14,79):
         low = crossing(console[faces], 1, y)[:,2].min()
-        check(.741 < low < .756, f"console draw interrupted at {y}")
+        check(abs(low - fascia(y)) < .0015, f"console draw interrupted at {y}")
     for y in (-.0214, -.5094):
         surface = crossing(p[f], 1, y)
         print(f"minimum spar underside at y {y}: {1000*surface[:,2].max()+5:.2f} mm")

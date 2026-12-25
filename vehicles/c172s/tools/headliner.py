@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from cabin_stations import station
+from cabin_stations import CEILING, HEADER, carpet, station
 from canopy import section
 from surfaces import X, Y, Z, rounded, triangles, unit
 from windscreen_trim import screw
@@ -10,10 +10,10 @@ from windscreen_trim import screw
 # Carpet to the actual liner sheet, beneath the roof and above the removable console.
 FRONT = station(42)
 BACK = station(76)
-FORWARD_HEIGHT = 48*.0254 - .466
-AFT_HEIGHT = 43*.0254 - .4512
+FORWARD_HEIGHT = CEILING
+AFT_HEIGHT = carpet(BACK) + 43*.0254
 NOSE = .234
-TAIL = -1.368
+TAIL = -1.146
 
 
 def bell(d, width):
@@ -36,8 +36,9 @@ def rectangle(x, y, w, h, radius):
 def rail(y):
     """Continuous land for the fixed door trim and rear apron, from the rail screw rays."""
     aft = np.logaddexp(0, (-y-.744)/.051)*.051
-    x = .487 - .0145*inside(-.067-y, .132) - .212*aft**2
-    z = .613 + .022*bell(y+.105, .369) + .014*bell(y+1., .35) + .002*bell(y-.18,.093)
+    front = inside(-.17-y, .24)
+    x = .438 + .036*front + .038*inside(y+.684,.127) - .212*aft**2
+    z = .631 + .025*front + .027*inside(-.561-y,.135) - .003*bell(y-.21,.06)
     return x, z
 
 
@@ -74,11 +75,11 @@ def forming_height(x, y):
     rear = inside(y+.602,.083)
     # Centre heights are independent of the console. Use a cubic shoulder
     # across the cabin, with its two edges held under the retainer.
-    crown = .769 - .010*bell(y-.067,.052)*inside(a-.106,.015) + field(x,y)
+    crown = CEILING-.002 - .010*bell(y-.067,.052)*inside(a-.106,.015) + field(x,y)
     crown -= .012*bell(y+.426,.084)
     crown += .002*bell(y-.164,.042)
-    crown = crown*(1-rear) + rear*(.652 + .020*bell(y+.702,.092)
-                                  - .029*bell(y-BACK,.077) + .012*bell(y+1.25,.19))
+    crown = crown*(1-rear) + rear*(AFT_HEIGHT-.010 + .020*bell(y+.702,.092)
+                                  - .006*bell(y-BACK,.077) - .012*bell(y+1.32,.19))
     # Backing for the two flood sockets and the dome. The dome land
     # continues down to the height datum at the rear of the console.
     spine = inside(a-.077,.012)
@@ -86,7 +87,14 @@ def forming_height(x, y):
     # Spring of the rear arch, behind the inlet plinth. The top of
     # the B post flows into the roof instead of ending at a flat step.
     arch = y + .607 + .100*bell(a-.331,.112)
-    return crown + .040*bell(arch,.070)*bell(a-.366,.111)
+    crown += .035*bell(arch,.070)*bell(a-.366,.111)
+    # Leave room beneath the spar and over the quarter light. The
+    # centre of each land remains independent of these shoulder radii.
+    limit = CEILING + .017 - .037*inside(y+.302,.093) - .038*inside(y+.658,.025)
+    limit -= .033*bell(y+.712,.095)*bell(a-.355,.137)
+    limit -= .085*bell(y+1.054,.176)
+    limit -= .092*bell(y+1.392,.120)
+    return limit - .002*np.logaddexp(0, (limit-crown)/.002)
 
 
 def sheet(x, y):
@@ -101,7 +109,7 @@ def sheet(x, y):
                     + (AFT_HEIGHT-forming_height(0.,BACK))*bell(y-BACK,.045))
     # Each shoulder rolls progressively downwards. End the press at
     # the straight strip before turning the lip onto the A trim.
-    top = .760 + .002*bell(x,.240)
+    top = HEADER[2]+.004 + .002*bell(x,.240)
     crown += inside(.209-y,.010)*(top-crown)
     width = .150 - .058*inside(.166-y,.027) + .020*inside(y+.602,.083)
     u = np.maximum(0, 1-(half-a)/width)
@@ -109,10 +117,13 @@ def sheet(x, y):
     # reveal. The landing broadens under the wing-root fairing.
     landing = inside(y+.842,.065)*inside(-1.212-y,.061)
     turn = (1-landing)*u**2.45 + landing*(1-(1-u*u)**4)
+    # Continue the shallow crown in one radius at the aft retainer.
+    spring = inside(y+1.045,.020)
+    turn = turn*(1-spring) + spring*(a/half)**3
     z = crown + (bottom-crown)*turn
     # Recess the outlet and turn a narrow annular lip down around it.
-    cup = np.hypot((a-.439)*2.12, y+.420)
-    seat = .702 - 1.9*(a-.439)
+    cup = np.hypot((a-.396)*2.12, y+.407)
+    seat = .735 - 1.9*(a-.396)
     cup_draw = (seat-z)*inside(cup-.038,.016)
     return z + cup_draw - .010*bell(cup-.054,.018)
 
@@ -233,14 +244,14 @@ def fascia(y):
     """Dished face on the central raised console, including the rear dome seat."""
     # Shallow draw across the speaker partition. The screw and both
     # lamp lands share the same uninterrupted surface.
-    front = .754 - .0108*inside(.003-y,.034) + .001*bell(y+.140,.102)
+    front = CEILING-.017 - .002*inside(.003-y,.034) - .006*inside(y+.155,.035) + .001*bell(y+.140,.102)
     front -= .00042*bell(y-.003,.004)
-    rear = .660 + .013*np.tanh((y+.737)/.053)
+    rear = AFT_HEIGHT+.006 + .013*np.tanh((y+.737)/.053)
     front -= .0026*bell(y+.153,.039)
     front -= .003*bell(y+.219,.043)
     # The dome sits on an inclined circular land, with a sharp return
     # to the aft fastener beyond its rim.
-    seat = .670 + .12*(y+.697)
+    seat = AFT_HEIGHT+.019 + .12*(y+.697)
     rear += (seat-rear)*inside(abs(y+.697)-.039,.003)
     rear -= .0045*bell(y+.749,.012)
     z = front + (rear-front)*inside(y+.482,.066)
@@ -267,10 +278,10 @@ def console(part):
         u,v = rounded(2*width, top-h, .005, 3).T
         loops.append(np.column_stack((u, np.full_like(u,y), (top+h)/2-v)))
     section(part("ConsoleIvory","Console"),loops)
-    screw(part, np.array([.0009,.1584,fascia(.1584)+.00065]), -Z, .00465)
-    screw(part, np.array([.0003,-.1535,fascia(-.1535)]), -Z, .00355)
+    screw(part, np.array([.0009,.162,fascia(.162)+.00065]), -Z, .00465)
+    screw(part, np.array([-.013,-.152,fascia(-.1535)]), -Z, .00355)
     screw(part, np.array([-.0681,-.7487,fascia(-.7487)]), -Z, .0035)
-    speaker = np.array([.0019,.0769,.742])
+    speaker = np.array([.0033,.0815,fascia(.0815)-.001])
     part("ConsoleIvory","SpeakerFlange").revolve(speaker,-Z,[
         (-.002,.0555),(.0003,.0548),(.0007,.0538),(.0002,.052),(-.002,.052)],56,True)
     part("Speaker").bar(speaker+.0015*Z,speaker-.0005*Z,.0527,56)
@@ -310,7 +321,7 @@ def light(assembly, name, pos, switch, tilt):
 def outlets(part):
     """Recessed ball nozzles on a pressed seat normal to each shoulder."""
     for side in (-1,1):
-        p = np.array([.4385*side,-.4201,.6978])
+        p = np.array([.395*side,-.407,.732])
         n = unit(-side*X-.52*Z)
         part("Headlining","OutletCup").revolve(p,n,[
             (-.031,.036),(-.010,.038),(-.003,.035),(.001,.030),
@@ -326,7 +337,7 @@ def build(assembly):
     part = assembly.group("Cabin/Lining")
     shell(part)
     console(part)
-    light(assembly,"FloodLeft",(-.0011,-.0907,.7504),(-.0318,-.1539),.083*X-.056*Y)
-    light(assembly,"FloodRight",(.0008,-.2176,.7484),(.0314,-.1521),.095*X+.113*Y)
-    light(assembly,"Dome",(-.0233,-.697,.6685),(.017,-.651),.075*X+.05*Y)
+    light(assembly,"FloodLeft",(-.00965,-.091,fascia(-.091)-.0043),(-.045,-.152),.083*X-.056*Y)
+    light(assembly,"FloodRight",(-.0138,-.216,fascia(-.216)-.0050),(.018,-.152),.095*X+.113*Y)
+    light(assembly,"Dome",(-.0233,-.697,fascia(-.697)-.001),(.017,-.651),.075*X+.05*Y)
     outlets(part)
