@@ -45,24 +45,26 @@ RELIEF = {
 }
 
 FINISHES = {
-    "Leather": ((0.302, 0.267, 0.241), 0.0, 0.31),
+    "Leather": ((.193, .174, .153), 0.0, 0.31),
     "PearlHide": ((.392, .358, .324), 0., .30),
     "Piping": ((0.24, 0.224, 0.205), 0.0, 0.72),
-    "DoorTrim": ((0.477, 0.458, 0.427), 0.0, 0.62),
+    "DoorTrim": ((.349, .331, .308), 0.0, 0.62),
     "Textile": ((0.264, 0.224, 0.193), 0.0, 0.93),
-    "Carpet": ((.039, .035, .031), 0., .94),
-    "Binding": ((.059, .054, .049), 0., .80),
+    "Carpet": ((.101, .091, .077), 0., .89),
+    "Insulation": ((.48, .32, .13), 0., .85),
+    "Sleeve": ((.58, .532, .431), .0, .58),
+    "Binding": ((.150, .125, .104), 0., .80),
     "Slub": ((.222, .206, .177), 0., .90),
-    "Runner": ((.62, .60, .57), .63, .39),
+    "Runner": ((.46, .441, .404), .63, .39),
     "FurBinding": ((0.007, 0.006, 0.008), 0.0, 0.96),
     "InlayYarn": ((0.180, 0.146, 0.123), 0.0, 0.90),
     "Sheepskin": ((0.534, 0.494, 0.493), 0.0, 0.93),
     "SeatPile": ((0.534, 0.494, 0.493), 0.0, 0.93),
-    "Liner": ((0.235, 0.234, 0.246), 0.0, 0.63),
+    "Liner": ((.191, .187, .201), 0.0, 0.63),
     "WindowTaupe": ((0.264, 0.229, 0.215), 0.0, 0.52),
-    "Pocket": ((0.053, 0.066, 0.081), 0.0, 0.48),
+    "Pocket": ((.061, .068, .081), 0.0, 0.48),
     "Quilt": ((0.014, 0.015, 0.019), 0.0, 0.45),
-    "Speaker": ((0.038, 0.034, 0.033), 0.32, 0.62),
+    "Speaker": ((.030, .029, .031), 0.32, 0.62),
     "Scuffed": ((0.042, 0.041, 0.043), 0.28, 0.46),
     "BluedSteel": ((0.050, 0.048, 0.055), 0.83, 0.18),
     "Alloy": ((0.272, 0.275, 0.282), 0.74, 0.34),
@@ -71,14 +73,14 @@ FINISHES = {
     "StrapWarp": ((0.280, 0.247, 0.224), 0.0, 0.80),
     "Strap": ((0.241, 0.211, 0.192), 0.0, 0.80),
     "Radio": ((0.125, 0.131, 0.139), 0.06, 0.45),
-    "Panel": ((0.134, 0.144, 0.159), 0.03, 0.50),
+    "Panel": ((.225, .222, .226), 0.03, 0.50),
     "InstrumentInsert": ((0.150, 0.156, 0.156), 0.06, 0.68),
     "Retainer": ((0.094, 0.090, 0.088), 0.62, 0.33),
     "HorizonSky": ((0.072, 0.420, 0.820), 0.0, 0.58),
     "HorizonEarth": ((0.491, 0.203, 0.062), 0.0, 0.60),
     "Placard": ((0.663, 0.632, 0.522), 0.0, 0.62),
     "Shroud": ((0.033, 0.036, 0.042), 0.0, 0.64),
-    "HardRubber": ((0.014, 0.015, 0.018), 0.0, 0.82),
+    "HardRubber": ((.0095, .010, .011), 0.0, 0.82),
     "Yoke": ((0.027, 0.030, 0.036), 0.0, 0.36),
     "Charcoal": ((0.055, 0.057, 0.061), 0.09, 0.46),
     "Brushed": ((0.68, 0.70, 0.72), 0.88, 0.26),
@@ -88,10 +90,10 @@ FINISHES = {
     "FuelCapRed": ((0.56, 0.022, 0.018), 0.04, 0.22),
     "DarkLCD": ((0.002, 0.0025, 0.0035), 0.0, 0.115),
     "BlackGlass": ((0.022, 0.026, 0.032), 0.0, 0.045, 0.09),
-    "Crackle": ((0.016, 0.017, 0.021), 0.04, 0.41),
+    "Crackle": ((.0205, .021, .022), 0.04, 0.32),
     "Vinyl": ((0.015, 0.016, 0.020), 0.0, 0.55),
-    "HubLeather": ((0.024, 0.025, 0.030), 0.0, 0.48),
-    "BlackGloss": ((0.009, 0.010, 0.013), 0.0, 0.21),
+    "HubLeather": ((.020, .020, .023), 0.0, 0.48),
+    "BlackGloss": ((.014, .016, .021), 0.0, 0.21),
     "Carrier": ((0.38, 0.435, 0.52), 0.18, 0.40),
     "Nylon": ((0.52, 0.54, 0.56), 0.0, 0.35),
     "Ivory": ((0.80, 0.76, 0.66), 0.0, 0.39),
@@ -100,7 +102,7 @@ FINISHES = {
     "Blue": ((0.017, 0.25, 0.61), 0.0, 0.33),
     "Yellow": ((0.73, 0.62, 0.09), 0.17, 0.36),
     "CompassBrown": ((0.072, 0.046, 0.039), 0.0, 0.44),
-    "LampStrip": ((0.92, 0.91, 0.87), 0.0, 0.35),
+    "LampStrip": ((0.156, 0.179, 0.216), 0.05, 0.44),
     "DisplayOff": ((0.009, 0.018, 0.026), 0.04, 0.19),
     "GlazingRubber": ((0.093, 0.082, 0.078), 0.0, 0.41),
     "DoorSeal": ((0.083, 0.095, 0.105), 0.0, 0.61),
@@ -527,9 +529,42 @@ class Mesh:
         mesh.CreateSubdivisionSchemeAttr("none")
 
 
-def finish(stage, name):
+# White-relative medians from low-contrast patches in at least two views.
+# Key by finish and component so e.g. the seat and headrest hides can
+# have different dyes without changing grain, gloss, or the batched mesh.
+CABIN_COLOURS = {
+    ("BlackGloss", "ControlWheel"): (.010, .013, .018),
+    ("BlackGloss", "Microphone"): (.018, .021, .027),
+    ("Carpet", "Carpet"): (.122, .114, .095),
+    ("Carpet", "SillRiser"): (.074, .070, .054),
+    ("Crackle", "Crackle"): (.031, .031, .037),
+    ("Crackle", "LeftReturn"): (.024, .025, .028),
+    ("Crackle", "RightReturn"): (.024, .025, .028),
+    ("Crackle", "PaddedLip"): (.019, .020, .020),
+    ("Crackle", "Pedestal"): (.014, .015, .018),
+    ("Crackle", "SwitchStrip"): (.032, .031, .030),
+    ("DoorTrim", "DoorCards"): (.198, .189, .177),
+    ("DoorTrim", "WindowLedge"): (.244, .236, .224),
+    ("DoorTrim", "DoorTrim"): (.332, .334, .344),
+    ("DoorTrim", "KickWall"): (.371, .359, .359),
+    ("HardRubber", "Trim/HardRubber"): (.008, .010, .011),
+    ("HardRubber", "Lining/HardRubber"): (.010, .010, .009),
+    ("Leather", "Headrests"): (.232, .218, .185),
+    ("Leather", "Leather"): (.151, .129, .120),
+    ("Liner", "Console"): (.202, .202, .228),
+    ("Liner", "Liner"): (.148, .149, .151),
+}
+
+
+def finish(stage, name, component=""):
     """Bind an existing finish or create its linear UsdPreviewSurface once."""
     path = "/C172/Materials/Mat" + name
+    colour = None
+    if "/Cabin/" in component:
+        key = component.rsplit("/", 2 if name == "HardRubber" else 1)[1:]
+        colour = CABIN_COLOURS.get((name, "/".join(key)))
+        if colour is not None:
+            path += "_" + "_".join(key)
     if not stage.GetPrimAtPath(path) and name in FINISHES:
         spec = FINISHES[name]
         rgb, metal, rough = spec[:3]
@@ -538,12 +573,10 @@ def finish(stage, name):
         shader = UsdShade.Shader.Define(stage, path + "/PreviewSurface")
         shader.CreateIdAttr("UsdPreviewSurface")
         inputs = [
-            ("diffuseColor", Sdf.ValueTypeNames.Color3f, Gf.Vec3f(*rgb)),
+            ("diffuseColor", Sdf.ValueTypeNames.Color3f, Gf.Vec3f(*(colour or rgb))),
             ("metallic", Sdf.ValueTypeNames.Float, metal),
             ("roughness", Sdf.ValueTypeNames.Float, rough),
         ]
-        if name == "LampStrip":
-            inputs.append(("emissiveColor", Sdf.ValueTypeNames.Color3f, Gf.Vec3f(.74, .73, .69)))
         if opacity is not None:
             inputs.append(("opacity", Sdf.ValueTypeNames.Float, opacity))
         for key, ty, value in inputs:
@@ -605,16 +638,26 @@ class Assembly:
             mesh = UsdGeom.Mesh.Define(self.stage, path)
             prim = mesh.GetPrim()
             UsdShade.MaterialBindingAPI.Apply(prim)
-            prim.CreateRelationship("material:binding").SetTargets([finish(self.stage, material)])
+            prim.CreateRelationship("material:binding").SetTargets([finish(self.stage, material, path)])
             prim.CreateAttribute("sim:partRole", Sdf.ValueTypeNames.Token).Set(role)
             # Keep sub-millimetre detail in the shadow geometry, without
             # tracing a separate irradiance sample for each facet.
-            detail = ("/Knurls", "/Fasteners", "/Washer", "/Weave", "/TrackHoles", "/YarnEnds", "/WearLines", "/Polish")
+            detail = ("/Knurls", "/Fasteners", "/Washer", "/Weave", "/TrackHoles", "/YarnEnds", "/WearLines",
+                      "/Polish", "/SealStitch", "/FrameRivets", "/StrapWarp")
             if role in ("cabin_interior", "cockpit_control") and name.endswith(detail):
+                prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
+                prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
+            # Floorboards, service covers and frames are concealed under
+            # continuous carpet. Trace the carpet and the firewall step.
+            if name.startswith("Cabin/Structure/Floor"):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
                 prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
             if name.endswith(("/BackNap", "/ApronNap")):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
+                prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
+            # These ridges stand less than 1 mm above the duct and heel
+            # mat. Keep the cabin lighting and shadow casting on the ribs.
+            if name in ("Cabin/Lining/DuctRibs", "Cabin/Lining/MatRibs"):
                 prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
             if material in GRAIN_PITCH_M:
                 prim.CreateAttribute("sim:grainPitchM", Sdf.ValueTypeNames.Float).Set(

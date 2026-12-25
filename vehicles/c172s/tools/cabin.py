@@ -24,17 +24,26 @@ def glazing(assembly, openings):
     cabin = assembly.group("Cabin/WindowReveals/QuarterLights")
     for side, name in ((-1, "Left"), (1, "Right")):
         for pane in ("rear", "back"):
-            inset_window(cabin, openings[pane + name])
-        path = openings["door"][::side] * [side, 1, 1]
+            inset_window(cabin, openings[pane + name], wrap=pane == "back")
+        path = openings["door" + name]
         inset_window(door(assembly, side), path, hinged=True)
 
 
-def inset_window(cabin, path, hinged=False):
+def inset_window(cabin, path, hinged=False, wrap=False):
     """Sweep glazing rubber round the same stations as the metal opening."""
     normal = unit(np.cross(path, np.roll(path, -1, axis=0)).sum(0))
     tangent = unit(np.roll(path, -1, axis=0) - np.roll(path, 1, axis=0))
     inward = unit(np.cross(normal, tangent))
     normals = np.broadcast_to(normal, path.shape)
+    if wrap:
+        from cabin_returns import wrap_normals
+        normals = wrap_normals(path)
+        inward = unit(np.cross(normals, tangent))
+        # Narrow the lip through the concave corner under the side post.
+        relief = np.interp(abs(path[:, 0]), [.25, .297, .344, .397], [1., .62, .56, .14])
+        shoulder = np.interp(path[:, 2], [.48, .58, .65, .705], [0., .36, .36, 1.])
+        relief += (1. - relief)*shoulder
+        inward *= relief[:, None]
 
     def band(mesh, profile):
         canopy.surround(mesh, path, inward, normals, profile, closed=True)
@@ -57,77 +66,104 @@ def inset_window(cabin, path, hinged=False):
         for offset in (-.009, .001, .011):
             for t in np.linspace(0., np.pi, 5, endpoint=False):
                 profile.append((offset - .005 * np.cos(t), -.072 - .0048 * np.sin(t)))
-        # The ledge reaches X 469 mm. Run the beads inboard of the
-        # ledge and the folding latch, then return through the trim.
-        profile.extend([(.016, -.072), (.006, -.031), (-.014, -.031)])
-        # The upper forward corner tucks behind the post cap. Recess
-        # the bead without moving its contact line on the frame.
-        tuck = np.clip((path[:, 1] - .114) / .127, 0., 1.)
-        tuck *= np.clip((path[:, 2] - .170) / .198, 0., 1.)
-        canopy.surround(cabin("GlazingRubber", "WindowRubber"), path, inward,
-                        normals * (1 - .35 * tuck[:, None]), profile, closed=True)
+        # The reveal flares between the glass and the smaller opening
+        # in the door card. In particular the lower corner in 0399 is
+        # much further aft inside than on the outer sheet.
+        side = np.sign(path[0, 0])
+        lip = path + .006 * inward
+        # Narrow the flexible lip round the fixed doorpost and roof welt.
+        front = np.interp(path[:, 1], [.035, .13], [0., 1.])
+        upper = np.interp(path[:, 2], [.536, .59], [0., 1.])
+        lip[:, 0] = side * (.498 + .012*np.maximum(upper, front))
+        tangent = unit(np.roll(lip, -1, axis=0) - np.roll(lip, 1, axis=0))
+        radial = unit(np.cross(normal, tangent))
+        rings = []
+        for u, v in profile[:-2]:
+            rings.append(lip + u * radial + (v + .072) * normals)
+        rings.extend((path + .005 * inward - .024 * normals,
+                      path - .012 * inward - .024 * normals,
+                      lip - .019 * radial + .004 * normals))
+        cabin("GlazingRubber", "WindowRubber").loft(np.stack(rings, axis=1), closed=True)
     band(
         cabin("DoorSeal"),
-        [(0, -0.012), (0.008, -0.014), (0.009, -0.004), (0.006, -0.003), (0, -0.003)],
+        [(0, -0.012), (0.008, -0.014), (0.006 if wrap else 0.009, -0.004), (0.006, -0.003), (0, -0.003)],
     )
+
+
+def forward_jamb(part, side):
+    """The welt stays on the airframe when the door and its glazing swing out."""
+    # Inside edge of the rolled vinyl in 0404. The other side is seen
+    # along the cabin in 0399 and from below in 0403 and 0405.
+    left = [(-140, 489), (23, 492), (65, 493), (81, 490), (101, 487),
+            (117, 480), (136, 467), (149, 449), (157, 433), (164, 414),
+            (178, 360), (221, 233), (259, 174)]
+    right = [(-140, 496), (20, 494), (85, 490), (122, 487), (149, 479),
+             (163, 462), (173, 438), (176, 414), (184, 356), (205, 233), (214, 162)]
+    yz = canopy.fair(left if side < 0 else right, 4)
+    x = np.interp(yz[:, 1], [160, 245, 420, 495], [478, 467, 458, 453])
+    path = .001 * np.column_stack([side * x, yz])
+    tangent = unit(np.gradient(path, axis=0))
+    up = unit(np.cross(side * X, tangent)) * side
+    out = np.broadcast_to(side * X, path.shape)
+    # Return of the pillar, then the piping, then the painted land
+    # between the seal and the jamb. All offsets are in mm.
+    def fold(material, name, profile):
+        # Feather the top run into the existing rail behind the pillar.
+        # Keep the rolled lip full depth around the forward radius.
+        blend = np.clip((path[:, 1] + .140) / .148, 0., 1.)
+        blend = blend**2 * (3 - 2 * blend)
+        width, height = .001 * np.array(profile).T
+        rings = []
+        for p, u, n, t in zip(path, up, out, blend, strict=True):
+            land = p + .014 * u + .027 * n
+            lip = p + np.outer(width, u) + np.outer(height, n)
+            rings.append(land + (.09 + .91 * t) * (lip - land))
+        canopy.section(part(material, name), rings)
+
+    fold("DoorTrim", "JambRoll", [(5, 10), (5, -1), (7, -6), (11, -10), (16, -12),
+                                 (23, -12), (35, -7), (45, 1), (46, 18), (15, 20)])
+    fold("WindowTaupe", "JambWelt", [(-8, 12), (-8, 7), (-7, 3), (-6, 1),
+                                     (-4, -1), (1, -1), (5, 1), (7, 4), (9, 14)])
+    if side > 0:
+        # Door closed, the inner glass retainer lies against the welt.
+        fold("GlazingRubber", "SealBead", [(-20, 14), (-18, 5), (-16, 2), (-13, 3),
+                                          (-11, 6), (-10, 4), (-8, 2), (-6, 3), (0, 12)])
+        return
+    fold("Liner", "DoorFrame", [(-34, 40), (-34, 29), (-33, 25), (-30, 23),
+                                (-16, 12), (-9, 6), (1, 6), (8, 19), (6, 37)])
+    # The stitches follow arc length, including through the top radius.
+    seam = path + .0037 * up - .00015 * out
+    lengths = np.r_[0., np.cumsum(np.linalg.norm(np.diff(seam, axis=0), axis=1))]
+    for t in np.arange(.13, lengths[-1] - .003, .0052):
+        ends = np.array([np.interp([t, t + .00235], lengths, q) for q in seam.T]).T
+        part("Ivory", "SealStitch").bar(*ends, .00030, 5)
+    # Domed heads on the painted return, located on the frame along
+    # the four sight lines at the bend and the rivet below the strip.
+    for xyz, direction in [((-457, 111, 473.5), (1, -.45, -.35)),
+                           ((-463, 134, 449.5), (1, -.7, -.45)),
+                           ((-466, 146.4, 426.3), (1, -.8, -.28)),
+                           ((-470, 140, 425), (1, -.8, -.28)),
+                           ((-459, 88.3, 477.9), (1, -.2, -.6))]:
+        part("DoorTrim", "FrameRivets").revolve(.001 * np.array(xyz), unit(np.array(direction)),
+            [(-.001, .0023), (0, .0023), (.0009, .0019), (.0014, .0011)], 12)
 
 
 def door_rails(part, leaf, side):
     """Fit the upper and lower door mouldings between the two pillars."""
-    # The top roll blends into the liner above the slanted window.
-    upper = catmull_rom(
-        [
-            (-0.654, 0.442, 0.526),
-            (-0.577, 0.45, 0.565),
-            (-0.510, 0.472, 0.580),
-            (0.045, 0.524, 0.667),
-            (0.115, 0.528, 0.677),
-            (0.207, 0.488, 0.665),
-            (0.271, 0.482, 0.648),
-        ],
-        samples_per_seg=4,
-    )
-
-    # The trim screws and the vent lip have different depths in 0399
-    # and 0405. Taper the retaining strip inwards at the front post.
-    marks = [(-.5725, .4859, .4949), (-.346, .4884, .5068),
-             (-.0713, .449, .5068), (.0926, .4227, .4991)]
-    stations, lateral, heights = np.transpose(marks)
-    strip, shoulder = [], []
-    for y, low, high in upper:
-        centre = np.interp(y, stations, heights)
-        width = np.interp(y, stations, lateral) + .0023
-        blend = np.interp(y, [-.654, -.5725, .094, .191], [0, 1, 1, 0])
-        z = (1 - blend) * (low + .013) + blend * centre
-        x = (1 - blend) * .477 + blend * width
+    # The shoulder belongs to the headliner surface. Only the thin
+    # screw channel remains here, tucked under its last course.
+    strip = []
+    for y in np.linspace(-.626, .161 if side < 0 else .185, 27):
+        x, z = headliner.rail_land(y, side)
         profile = [(.525, z - .008), (x + .005, z - .010), (x, z - .007),
                    (x, z + .009), (x + .006, z + .011), (.525, z + .011)]
         strip.append([(side * u, y, h) for u, h in profile])
-        # Sweep around the side outlet, leaving the face of the black
-        # nozzle clear of the dome. Turn inwards above it at the roof.
-        bell = np.exp(-((y + .506) / .088)**2)
-        h = max(high, z + .098) + .053 * bell
-        inner = x - .006 - .005 * bell
-        # Roll the sidewall into the upper surface. The fillet opens
-        # into the header above the visor instead of ending in a flat.
-        roll = np.exp(-((y - .055) / .174)**2)
-        h += .007 * roll
-        r = min(.022 + .077 * roll, h - z - .039)
-        profile = [(.519, z + .010), (x + .001, z + .010), (x - .001, z + .014),
-                   (inner, z + .031)]
-        for a in np.linspace(0., np.pi / 2, 12):
-            profile.append((inner - r * (1 - np.cos(a)), h - r * (1 - np.sin(a))))
-        profile.extend([(inner - r - .018, h + .009),
-                        (inner - r - .011, h + .019), (.519, h + .019)])
-        if y == upper[0, 0] or y == upper[-1, 0]:
-            # Terminate with a convex section under the adjoining trim.
-            profile[4:16] = [(inner, zz) for _, zz in profile[4:16]]
-            profile[16:18] = [(inner + .001, h + .009), (inner + .006, h + .019)]
-        shoulder.append([(side * u, y, zz) for u, zz in profile])
     canopy.section(part("DoorTrim"), strip)
-    canopy.section(part("Liner"), shoulder)
-    for y, x, z in marks:
-        retaining_screw(part, [side * (x + .0023), y, z], -side * X, .0032)
+    # Screw centres seen in 0399, 0403 and 0405. Compensate the rail
+    # station change in the tooling frame, then sit each head on the strip.
+    for y in (-.542, -.314, -.024, .155):
+        x, z = headliner.rail_land(y, side)
+        retaining_screw(part, [side * x, y, z], -side * X, .0032)
     # The sill on the leaf stops at each jamb. Leave the forward shelf
     # and upper screw strip on the fuselage when the door swings out.
     lower = catmull_rom([
@@ -153,7 +189,7 @@ def door_rails(part, leaf, side):
     canopy.section(leaf("DoorTrim", "WindowLedge"), [ledge(*sample) for sample in lower])
     # Narrow front reveal follows the line behind the outlet. The
     # lower return used to run across the metal face of the valve.
-    front = catmull_rom([(.310, .177), (.340, .163), (.402, .140),
+    front = catmull_rom([(.310, .177), (.340, .172), (.402, .150),
                          (.481, .146), (.560, .157), (.605, .163)], samples_per_seg=3)
     shelf = []
     for y, z in front:
@@ -210,6 +246,9 @@ def card(part, side, stations, moving):
         # stations are coarser than the moulding at the turn of the sill.
         rebate = np.clip((y - .275) / .033, 0, 1) * np.clip((-.249 - z) / .032, 0, 1)
         x += rebate * np.maximum(0, outer_x - .011 - x)
+        # The side walls stop at the specified cabin clear width. The
+        # inboard trim masks the mounting flanges of the instrument sheet.
+        x = np.minimum(x, .50165)
         inner = np.column_stack([side * x, np.full_like(z, y), z])
         outer = inner[::-1].copy()
         outer[:, 0] = side * outer_x[::-1]
@@ -253,7 +292,7 @@ def forward_trim(part, side):
     canopy.section(part("DoorTrim", "KickPanel"), loops)
     for x, y, z in ((.4758, .353, -.022), (.4712, .329, -.025)):
         retaining_screw(part, [side * x, y, z], Z, .005)
-    for x, y, z in ((.495, .452, .005), (.476, .308, -.151), (.478, .301, -.013)):
+    for x, y, z in ((.500, .448, .0026), (.476, .308, -.151), (.478, .301, -.013)):
         retaining_screw(part, [side * x, y, z], -side * X, .0036)
     # Narrow return against the lower seal at the front edge of the door.
     path = [(side * .480, .290, .124), (side * .483, .288, -.012),
@@ -339,8 +378,9 @@ def side_walls(part, leaf, side):
     quarter_panel(part, side)
     # Centre pillars and upper door trim. The front posts belong to the screen.
     part("DoorTrim").box(
-        (side * .501, -.582, .059), (.075, .032, .930), 0.028, 4, axes, 0.007
+        (side * .49225, -.589602, .059), (.075, .032, .930), 0.028, 4, axes, 0.007
     )
+    forward_jamb(part, side)
     door_rails(part, leaf, side)
     # Hinged-window latch base, rotary chrome handle and safety catch.
     leaf("AnodizedBlack").revolve(
@@ -364,10 +404,14 @@ def interior(assembly, deployed):
 
 
 def build(assembly, pilot_advance=0., deployed=False):
-    path = Path(__file__).resolve().parents[1] / "design/cabin_openings.json"
+    path = Path(__file__).resolve().parents[1] / "design/station_openings.json"
     openings = {k: .001 * np.array(v) for k, v in json.loads(path.read_text()).items()}
     glazing(assembly, openings)
     baggage.build(assembly, openings["baggage"])
     interior(assembly, deployed)
+    from cabin_fit import door_returns
+    door_returns(assembly, openings)
+    import cabin_returns
+    cabin_returns.build(assembly, openings)
     seat_pair(assembly, True, pilot_advance)
     seat_pair(assembly, False)

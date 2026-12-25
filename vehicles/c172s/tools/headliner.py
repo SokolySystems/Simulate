@@ -12,6 +12,32 @@ STATIONS = np.array([
 ])
 
 
+# Forward roof survey in mm. Each row gives Y followed by upper Z
+# at the lateral stations. The return must fit under the wing fillet
+# even where the top of the moulding is invisible from inside.
+ROOF_X = .001 * np.array([0, 180, 320, 375, 420, 450, 470, 490, 505, 515, 525, 532])
+ROOF = .001 * np.array([
+    (-420, 766, 759, 742, 730, 715, 699, 684, 664, 644, 628, 609, 594),
+    (-320, 776, 768, 751, 739, 724, 707, 692, 671, 651, 634, 615, 600),
+    (-220, 784, 776, 759, 747, 731, 715, 699, 678, 657, 640, 620, 605),
+    (-120, 782, 774, 758, 746, 731, 715, 700, 679, 659, 643, 624, 609),
+    (-20, 771, 764, 749, 738, 724, 709, 695, 677, 658, 643, 626, 612),
+    (80, 748, 743, 730, 721, 709, 695, 683, 667, 651, 639, 625, 614),
+    (180, 717, 713, 704, 697, 687, 676, 666, 654, 642, 633, 622, 614),
+    (260, 684, 682, 676, 671, 664, 657, 650, 642, 634, 627, 620, 615),
+    (294, 670, 668, 664, 660, 654, 649, 644, 637, 631, 626, 620, 616),
+    (327, 651, 650, 648, 646, 643, 640, 636, 631, 626, 622, 615, 609),
+])
+
+
+def roof_limit(x, y):
+    """Clear the inside of the surveyed roof along a liner section."""
+    i = int(np.clip(np.searchsorted(ROOF[:, 0], y), 1, len(ROOF) - 1))
+    a, b = ROOF[i - 1], ROOF[i]
+    t = np.clip((y - a[0]) / (b[0] - a[0]), 0., 1.)
+    return np.interp(abs(x), ROOF_X, (1 - t) * a[1:] + t * b[1:]) - .005
+
+
 def recess(x, y, centre, half, radius, width):
     """Smooth, radiused step around a rectangular moulded bay."""
     a = np.abs(x - centre[0]) - half[0] + radius
@@ -40,10 +66,6 @@ def roof_draw(x, y, base):
     h -= .017 * np.exp(-((y - .127) / .047)**2) * (1 - land)
     h -= .013 * np.exp(-((y + .541) / .055)**2) * (1 - land)
     h += .013 * recess(abs(x), y, (.213, -.705), (.169, .166), .061, .052)
-    # Turn the liner up behind the side outlet before it meets the
-    # shoulder. The old low roll masked the upper half of the nozzle.
-    dome = np.exp(-((abs(x) - .468) / .058)**4 - ((y + .506) / .063)**4)
-    h += dome * np.maximum(0, .624 - h)
     # The flat tray has a narrow radiused return, visible end-on in 0405.
     for side, left, rear, front in ((1, .14756, -.41194, -.05188),
                                     (-1, .15589, -.41207, -.06263)):
@@ -55,19 +77,68 @@ def roof_draw(x, y, base):
     # A relief pocket above the outer end of the left channel exposes
     # the upper screw on the post cover, seen through the door in 0404.
     h += .014 * np.exp(-((x + .424) / .038)**4 - ((y - .180) / .056)**4)
-    return h
+    h += .012 * np.exp(-((x + .243) / .167)**6 - ((y - .176) / .042)**4)
+    # The lining meets the speaker plate along a narrow rolled seam.
+    # Continue the draw to the header without a step behind the plate.
+    rim = recess(x, y, (0., .037), (.130, .133), .042, .078)
+    rise = np.maximum(0., abs(x) - .084)
+    roll = .6194 - .011 * x - .0029 * np.clip((y - .061) / .044, 0., 1.)
+    roll += .28 * max(0., y - .106) + 4.0 * rise**2
+    return h + rim * (roll - h)
+
+
+# Centres of the four screws in the channel above the door (0399 and 0405).
+RAIL = np.array([(-.5725, .4859, .4949), (-.346, .4884, .5068),
+                 (-.0713, .449, .5068), (.0926, .4227, .4991)])
+
+
+def rail_land(y, side):
+    """Inner edge and centre height shared by the rolled liner and retainer."""
+    stations, lateral, heights = RAIL.T
+    x = np.interp(y, stations, lateral) + .0023
+    z = np.interp(y, stations, heights)
+    if y > .0926:
+        x = .425 + .41 * (y - .0926)
+        z = .499 + .062 * (y - .094)
+    if side < 0:
+        z += .005 * np.exp(-((y - .061) / .044)**2)
+    return x, z
+
+
+def shoulder(y, x, ceiling):
+    """Turn the last courses of the tray down onto the retaining strip."""
+    blend = np.clip((y + .716) / .120, 0., 1.)
+    if not blend:
+        return
+    blend = blend**2 * (3 - 2 * blend)
+    # A quarter ellipse tangent to the shallow field and the door post,
+    # continuing vertically past the outlet. Both faces share every edge.
+    for side in (-1, 1):
+        run = slice(-10, None) if side > 0 else slice(9, None, -1)
+        width, z = rail_land(y, side)
+        width -= .002
+        width += .012 * np.exp(-((y + .506) / .062)**4)
+        start = abs(x[run][0])
+        h = ceiling[run][0]
+        angle = np.linspace(0., np.pi/2, 8)
+        radius = min(.070, .64 * (h - z))
+        wall = np.r_[start + (width - start)*np.sin(angle), width + .0008, width + .002]
+        lip = np.r_[h - radius*(1 - np.cos(angle)), z + .029, z + .006]
+        x[run] += blend * (side * wall - x[run])
+        ceiling[run] += blend * (lip - ceiling[run])
 
 
 def liner(part):
     loops = []
     # Concentrate stations at the ends of the shallow tray and the header.
-    stations = np.r_[np.linspace(-1.205, -.475, 18, endpoint=False),
-                     np.linspace(-.475, -.365, 20, endpoint=False),
-                     np.linspace(-.365, -.112, 13, endpoint=False),
-                     np.linspace(-.112, -.011, 20, endpoint=False),
-                     np.linspace(-.011, .129, 12, endpoint=False), np.linspace(.129, .344, 10)]
+    stations = np.r_[np.linspace(-1.205, -.475, 16, endpoint=False),
+                     np.linspace(-.475, -.365, 15, endpoint=False),
+                     np.linspace(-.365, -.112, 10, endpoint=False),
+                     np.linspace(-.112, -.011, 15, endpoint=False),
+                     np.linspace(-.011, .084, 7, endpoint=False),
+                     np.linspace(.084, .143, 9, endpoint=False), np.linspace(.143, .204, 6)]
     # Sample the rounded walls of the two trays more closely than their flats.
-    positive = np.interp(np.arange(1, 51), [0, 7, 18, 24, 27, 34, 41, 50],
+    positive = np.interp(np.arange(1, 46), [0, 6, 16, 20, 23, 29, 36, 45],
                          [0., .113, .185, .224, .254, .300, .344, .477])
     axis = np.r_[-positive[::-1], 0., positive]
     for y in stations:
@@ -79,34 +150,132 @@ def liner(part):
                          [0, .10, .40, .86, 1, 1, .90, .46, 0])
         base = crown - fall - .024 - turn * np.maximum(0, crown - fall - .662)
         ceiling = roof_draw(x, y, base)
-        top_z = np.maximum(crown - fall + .006, ceiling + .004)
-        top = np.column_stack([x, np.full_like(x, y), top_z])
+        shoulder(y, x, ceiling)
+        # Form the socket after turning down the shoulder. The wall
+        # must stay behind the upper rim of the inclined nozzle.
+        dome = np.exp(-((abs(x) - .453) / .057)**6 - ((y + .506) / .066)**6)
+        # The internal wing nose begins at |x|=.478. Curve back down
+        # before it reaches that join, just behind the outlet rim.
+        dome *= np.clip((.478 - abs(x)) / .019, 0., 1.)
+        ceiling += dome * np.maximum(0., .621 - ceiling) * np.clip((ceiling - .540) / .040, 0., 1.)
+        # Leave the rounded end of the left post cap clear of the return.
+        ceiling += .012 * np.exp(-((x + .420) / .043)**4 - ((y - .157) / .044)**4)
+        # Section 6 measures to the liner, away from the lamp housings.
+        # Form shallow pockets under the 48-inch crown rather than letting
+        # the fabric climb all the way to the wing skin between the ribs.
+        cap = .6382 - np.interp(y, [.10, .2], [.0188, 0.]) * np.clip((.414 - abs(x)) / .254, 0., 1.)
+        if y > -.57:
+            field = recess(abs(x), y, (.242, -.169), (.154, .272), .065, .047)
+            well = recess(abs(x), y, (.239, -.232), (.082, .175), .040, .021)
+            blend = np.clip((abs(x) - .085) / .055, 0., 1.)
+            target = cap - blend * (.024 - .015 * field - .009 * well)
+            ceiling += np.clip((y + .57) / .07, 0., 1.) * np.minimum(0., target - ceiling)
+        # The lamp plate follows the inner land. The backing stays below
+        # the outer roof even where the 48-inch land rises above the old one.
+        ceiling += np.clip((.414 - abs(x)) / .254, 0., 1.) * np.interp(
+            y, [-1.2, -.86, -.70, -.57, .1, .2], [0., -.034, -.034, .0188, .0188, 0.])
+        outer = roof_limit(x, y)
+        # Ease into the sloping roof away from the moulded tray.
+        ceiling -= .004 * np.logaddexp(0., (ceiling - outer + .007) / .004)
+        # Keep the hidden skin outboard of the vertical return. Its
+        # sparse triangles must clear the recessed face between samples.
+        spread = np.clip((np.abs(x) - .35) / .07, 0., 1.)
+        spread *= np.clip((y + .710) / .110, 0., 1.)
+        back = x + np.sign(x)*spread*np.minimum(.019, .509 - np.abs(x))
+        top_z = np.minimum(roof_limit(back, y), np.maximum(crown - fall + .020, ceiling + .016))
+        top = np.column_stack([back, np.full_like(x, y), top_z])
         bottom = np.column_stack([x, np.full_like(x, y), ceiling])
         loops.append(np.vstack((top, bottom[::-1])))
-    part("Liner", "Headliner").brow(loops, hard_sides=True)
+    ceiling_shell(part("Liner", "Headliner"), np.array(loops))
 
 
-def rear_lamp(part):
-    """The reflector swivels in a shallow black socket, seen from both sides in 0399–0400."""
-    centre = np.array([-.0168, -.7548, .5368])
-    socket = unit(-.026 * X + .066 * Y - Z)
-    axis = unit(.082 * X + .003 * Y - Z)
+def ceiling_shell(mesh, loops):
+    """Keep the cabin face and all boundary stations, coarsen only the buried crown."""
+    from surfaces import triangles
+
+    height, width = len(loops), loops.shape[1] // 2
+    # The visible side, edge rolls and end caps retain their own normals.
+    for start, end in ((width - 1, width), (width, 2 * width - 1),
+                       (2 * width - 1, 2 * width)):
+        strip = loops[:, np.arange(start, end + 1) % (2 * width)]
+        ids = np.arange(strip.size // 3).reshape(strip.shape[:2])
+        mesh.add(strip, triangles(ids[:-1, :-1], ids[:-1, 1:], ids[1:, 1:], ids[1:, :-1]))
+    a = np.arange(width - 1)
+    b = 2 * width - 1 - a
+    ends = triangles(a, a + 1, b - 1, b)
+    mesh.add(loops[0], ends[:, ::-1])
+    mesh.add(loops[-1], ends)
+
+    # Stitch blocks to the dense perimeter without T junctions. Each
+    # interior block is two triangles, or a fan along a retained edge.
+    top = loops[:, :width]
+    faces = []
+    rows = np.linspace(0, height - 1, 13, dtype=int)
+    cols = np.linspace(0, width - 1, 12, dtype=int)
+    grid = np.arange(width * height).reshape(height, width)
+    for y, h in zip(rows[:-1], rows[1:]):
+        for x, w in zip(cols[:-1], cols[1:]):
+            rim = [grid[y, x], grid[y, w], grid[h, w], grid[h, x]]
+            if y and x and h < height - 1 and w < width - 1:
+                faces.extend(((rim[0], rim[1], rim[2]), (rim[0], rim[2], rim[3])))
+                continue
+            edges = (grid[y, x:w], grid[y:h, w], grid[h, w:x:-1], grid[h:y:-1, x])
+            dense = (y == 0, w == width - 1, h == height - 1, x == 0)
+            ring = np.concatenate([e if keep else e[:1] for e, keep in zip(edges, dense)])
+            # An interior vertex avoids thin triangles at the corner blocks.
+            mid = grid[(y + h) // 2, (x + w) // 2]
+            faces.extend((mid, u, v) for u, v in zip(ring, np.roll(ring, -1)))
+    used, ids = np.unique(np.array(faces), return_inverse=True)
+    mesh.add(top.reshape(-1, 3)[used], ids.reshape(-1, 3))
+
+
+def cabin_lamp(assembly, name, centre, direction, button):
+    """Seat an aimable flood or the fixed dome in its own bezel and push switch."""
+    lamp = assembly.group("Cabin/Lining/" + name)
+    front = name != "Dome"
+    lens = .001 * np.array(centre)
+    axis = unit(np.array(direction))
+    socket = -Z if front else unit(-.026 * X + .066 * Y - Z)
+    radius = .01845 if front else .01775
     angle = np.arange(48) * (np.pi / 24)
 
-    def rim(origin, normal, radius):
+    def rim(depth, normal, r):
         first = unit(X - np.dot(X, normal) * normal)
-        return (origin + np.outer(radius * np.cos(angle), first)
-                + np.outer(radius * np.sin(angle), np.cross(normal, first)))
+        return (lens + depth * normal + np.outer(r * np.cos(angle), first)
+                + np.outer(r * np.sin(angle), np.cross(normal, first)))
 
-    bulb = centre - .004 * Z
-    part("AnodizedBlack", "LampRings").loft([
-        rim(centre - .013 * socket, socket, .030), rim(centre, socket, .031),
-        rim(bulb, axis, .025), rim(bulb + .001 * axis, axis, .020),
-        rim(bulb, axis, .017), rim(centre - .013 * socket, socket, .017),
+    # The outer collar stays flush with the plate. The bright inner lip
+    # and convex lens share the individual measured aiming direction.
+    outer = .0325 if front else .031
+    lamp("AnodizedBlack", "Ring").loft([
+        rim(-.014, socket, outer - .002), rim(-.006, socket, outer),
+        rim(-.002, socket, outer), rim(0, socket, outer - .002),
+        rim(.0005, socket, .026), rim(-.001, socket, .023),
+        rim(-.012, socket, .023),
     ], closed=True)
-    part("Brushed").revolve(bulb, axis, [(-.006, .018), (0, .017), (-.003, .014),
-                                         (-.006, .014)], 32, True)
-    part("WhiteJewel").revolve(bulb, axis, [(-.006, .015), (-.003, .014), (-.001, .009)], 32)
+    seat = "Swivel" if front else "Socket"
+    lamp("BlackGloss", seat).revolve(lens, axis, [
+        (-.010, .024), (-.004, .024), (0., .0235), (.0016, .022),
+        (.0016, radius + .001), (.001, radius), (-.010, radius)], 40, True)
+    lamp("Brushed", "Reflector").revolve(lens, axis, [
+        (-.005, radius), (.001, radius + .0001), (.0012, radius - .0006),
+        (-.001, radius - .0014), (-.005, radius - .002)], 40, True)
+    lamp("WhiteJewel", "Lens").revolve(lens, axis, [
+        (-.003, radius), (-.0008, radius), (.0002, radius * .86),
+        (.0015, radius * .61), (.0022, radius * .32), (.0024, .001)], 40)
+    lamp("AnodizedBlack", "Switch").revolve(.001 * np.array(button), socket, [
+        (-.004, .0086), (.0006, .0086), (.0015, .0077), (.0015, .0043),
+        (.005, .0042), (.0058, .0036), (.006, .002)], 24)
+
+
+def lights(assembly):
+    """Independent clear lenses fitted to the projected rims in 0399, 0400, 0403 and 0405."""
+    cabin_lamp(assembly, "FloodLeft", (-4.31, -152.93, 612.14),
+               (.11, -.05, -1.), (-31.2, -215., 618.9))
+    cabin_lamp(assembly, "FloodRight", (-.82, -279.32, 612.42),
+               (.10, .12, -1.), (30.6, -215., 618.9))
+    cabin_lamp(assembly, "Dome", (-19.62, -753.22, 530.97),
+               (.09, -.003, -1.), (17., -706., 550.))
 
 
 def console(part):
@@ -125,15 +294,26 @@ def console(part):
         (-.356, .158, .621, .639), (-.280, .165, .620, .640),
         (-.160, .168, .6185, .640), (-.120, .169, .618, .640),
         (-.100, .169, .615, .640), (-.080, .170, .612, .637),
-        (-.064, .170, .6126, .635), (.071, .170, .613, .636),
-        (.082, .166, .6131, .638), (.092, .155, .6136, .641),
-        (.098, .139, .615, .644), (.101, .119, .619, .645)
+        (-.064, .170, .6126, .635)
     ):
         top = min(top, bottom + .021)
         u, v = rounded(width, top - bottom, .005, 4).T
         loops.append(np.column_stack([u - .003, np.full_like(u, y), (bottom + top) / 2 - v]))
+    # The front seam bows out in the middle. The pilot corner turns
+    # sooner than the passenger corner, visible in both 0403 and 0405.
+    # Stations give forward distance, left and right edges and face Z.
+    for y, left, right, z in (
+        (-30, -87.7, 83.2, 613), (-6, -89.4, 82.9, 613), (13, -89.6, 82.8, 613),
+        (32, -88.9, 82.9, 613), (51, -87.0, 83.2, 613), (61, -85.7, 83.4, 613),
+        (70, -84.6, 83.6, 613), (79, -82.7, 83.1, 613), (85, -80.5, 82.2, 613),
+        (89, -77.4, 80.7, 613), (92, -73.5, 79.1, 613), (95, -67, 76.4, 613),
+        (98, -57, 71.5, 613.1), (100, -48, 66.6, 613.4), (101.7, -38, 60, 614),
+        (102.8, -29, 55, 614.5), (103.5, -14, 49, 615.3), (104, 24, 42, 616.7)
+    ):
+        u, v = rounded(right - left, 11, 4.4, 4).T
+        loops.append(.001 * np.column_stack([u + (left + right) / 2, np.full_like(u, y), z + 5.5 - v]))
     part("Liner", "Console").loft(loops)
-    speaker = np.array([-.0006, .0112, .6127])
+    speaker = np.array([-.0006, .0102, .6120])
     part("Liner", "SpeakerFlange").revolve(speaker, down, [
         (-.001, .055), (.0005, .054), (.001, .053), (.0008, .051), (-.001, .051)], 64, True)
     part("WindowTaupe").revolve(speaker, down, [
@@ -144,21 +324,12 @@ def console(part):
         dx = np.sqrt(.051**2 - offset**2)
         p = speaker + .001 * down + offset * along
         part("Retainer", "Weave").bar(p - dx * X, p + dx * X, .00044, 6)
-    rear_lamp(part)
-    for x, y, z in ((-.0030, -.1527, .6220), (-.0013, -.2798, .6228)):
-        p = np.array([x, y, z])
-        part("AnodizedBlack", "LampRings").revolve(p, down, [
-            (-.001, .033), (.005, .033), (.010, .031), (.012, .028),
-            (.012, .024), (.009, .022), (-.001, .022)], 40, True)
-        part("Brushed").revolve(p, down, [(0, .022), (.007, .022), (.006, .019), (0, .018)], 32, True)
-        part("WhiteJewel").revolve(p, down, [(.0002, .020), (.005, .019), (.007, .009)], 32)
-    for x in (-.0316, .0302):
-        p = face(-.215) + x * X
-        part("Retainer").bar(p, p + .002 * down, .0075, 18)
-        part("Yoke", "LightSwitches").revolve(p, down, [(.001, .004), (.004, .004), (.005, .003)])
     retaining_screw(part, face(-.215), down, .0036)
     retaining_screw(part, np.array([.001, -.844, .558]), down, .0036)
-    retaining_screw(part, face(.0905) + .007 * down + .0016 * X, down, .0036)
+    screw = np.array([-.00225, .08965, .6139])
+    part("DoorTrim", "SpeakerWasher").revolve(screw, down, [
+        (.0003, .0079), (.001, .0077), (.0014, .0072), (.0015, .004)], 28, True)
+    retaining_screw(part, screw, down, .0041)
     belt_anchor(part)
 
 
@@ -213,11 +384,17 @@ def visor_arm(part, side, deployed):
     # toward the post. Its tongue joins the rail further inboard (0405).
     if side > 0:
         mount = .341 * out + .202 * Y + .616 * Z
-        ends = ((.149, .199, .611), (.375, .196, .608))
+        ends = ((.149, .202, .612), (.375, .200, .611))
     else:
         mount = .3507 * out + .2048 * Y + .6182 * Z
         ends = ((.156, .2048, .6182), (.381, .2048, .6205))
     black = part("AnodizedBlack")
+    # Flanged slipper bolted to the underside of the trim. The web
+    # carries the hinge out past the leading lip of the channel.
+    foot = mount + .005 * Y + .006 * Z
+    black.box(foot, (.064, .034, .007), .003, 3, bevel=.001)
+    black.bar(foot + .021 * out - .004 * Z, foot + .021 * out - .006 * Z, .0054, 16)
+    black.box(mount + .034 * Y - .001 * Z, (.021, .029, .006), .002, 3)
     loops = []
     for x, y, z in ends:
         u, v = rounded(.013, .0115, .002, 3).T
@@ -228,11 +405,11 @@ def visor_arm(part, side, deployed):
     # bracket to the lower face and keep a narrow web either side.
     rim = []
     for y, w in ((-.012, .028), (.002, .025), (.014, .024),
-                 (.043, .023), (.051, .017)):
+                 (.043, .016), (.051, .012)):
         rim.append([w, y])
     rim = np.array(rim + [[-x, y] for x, y in reversed(rim)])
-    slot = np.array([0., .005])
-    hole = slot + .009 * unit(rim - slot)
+    slot = np.array([0., .009])
+    hole = slot + .011 * unit(rim - slot)
     black.loft([mount + np.outer(points[:, 0], X) + np.outer(points[:, 1], Y) + z * Z
                 for points, z in ((rim, 0), (rim, .004), (hole, .004), (hole, 0))], closed=True)
     part("BlackGloss", "VisorHinges").bar(mount + .024 * Y - .002 * Z,
@@ -240,10 +417,10 @@ def visor_arm(part, side, deployed):
     # In the forward pose the clamp is inboard of the pin. Swinging
     # it toward the door carries the whole slider around that pin.
     if side < 0:
-        angles = (-98.37, -.69, 106.16) if deployed is True else (-.37, 3.01, 17.20)
+        angles = (-96.93, .81, 107.69) if deployed is True else (-.37, 3.01, 18.60)
     elif deployed == "folded":
         # The transparent pane swings aft of the slider in 0405.
-        angles = (.52, -4.62, 141.08)
+        angles = (.67, -4.38, 139.58)
     else:
         angles = (1.65, -1.07, 36.18) if deployed else (2.99, .02, 17.5)
     yaw, dip, tilt = np.radians(angles)
@@ -251,10 +428,14 @@ def visor_arm(part, side, deployed):
     pin = .366 * out + .250 * Y + .601 * Z
     if side > 0:
         pin += .001 * X + .0038 * Y + .0026 * Z
+        if deployed == "folded":
+            # Pivot arm swung inboard under the track in 0405.
+            pin += -.009 * X + .0049 * Z
     else:
-        pin += -.0016 * X + .0045 * Y - .00055 * Z
+        pin += -.0035 * X + .0045 * Y - .00255 * Z
     pivot = pin - side * .0165 * u
     heel = mount + .043 * Y
+    black.bar(heel - .003 * Z, heel + .001 * Z, .008, 24)
     black.bar(pin, heel + .0015 * Z, .006, 14)
     black.bar(pin, pivot, .006, 12)
     across = unit(np.cross(Z, u))
@@ -284,8 +465,20 @@ def visor_arm(part, side, deployed):
 
 def visors(assembly, part, deployed):
     acrylic = assembly.group("Cabin/Lining", "cabin_glass")("VisorTint", "SunVisors")
-    part("DoorTrim").box((0, .191, .635), (.826, .029, .017),
-                         .007, 5, bevel=.004)
+    # The port end reaches behind the cover. Its exposed face is
+    # 34 mm tall at the screw and meets the top of the rail in 0404.
+    rails = []
+    for x, y, bottom in ((-.400, .166, .632), (-.398, .164, .630),
+                         (-.387, .163, .630), (-.290, .162, .628),
+                         (-.154, .166, .625), (0., .172, .622),
+                         (.149, .178, .621), (.341, .178, .624),
+                         (.394, .177, .624), (.407, .179, .625)):
+        # Broad flat on the cabin side, bevel underneath above the channel.
+        rails.append([(x, y, .656), (x, y, bottom + .006),
+                      (x, y + .0015, bottom + .003), (x, y + .006, bottom),
+                      (x, y + .026, bottom), (x, y + .031, bottom + .002),
+                      (x, y + .032, .656)])
+    part("DoorTrim").loft(rails)
     for side in (-1, 1):
         pivot, u, tilt = visor_arm(part, side, deployed)
         # Parked by default. The mitre clears the black vent at the post.
@@ -310,4 +503,5 @@ def visors(assembly, part, deployed):
 def build(assembly, part, deployed=False):
     liner(part)
     console(part)
+    lights(assembly)
     visors(assembly, part, deployed)

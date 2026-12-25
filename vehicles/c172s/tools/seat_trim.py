@@ -119,6 +119,10 @@ def cushion(mesh, centre, width, length, depth, back=False, fleece=False, bindin
             # the toe forward to meet the seat instead of exposing the apron.
             knee = np.clip((.025 - raw_y) / .225, 0., 1.)
             height += .039 * knee**2
+            # Tuck the central roll back where it touches the lap web.
+            heel = np.exp(-(raw_x / .064)**4)
+            height -= .045 * knee**2 * heel
+            v -= .026 * knee**2 * heel
             # Lay the split on the rising side of the centre roll. The
             # lumbar seams splay below the shoulder panels in 0400.
             spread = np.clip((.185 - raw_y) / .254, 0., 1.)
@@ -127,7 +131,18 @@ def cushion(mesh, centre, width, length, depth, back=False, fleece=False, bindin
                                     [0., .026, .054, .038, 0.])
             v -= band * np.interp(raw_x, [0., .072, .178, .284], [0., .004, .010, .003])
             height += band * np.interp(raw_x, [0., .072, .178, .284], [0., -.004, .003, .002])
+            # Pull the shoulder seam straight, then gather the lower
+            # panel into the bead above the lap strap.
+            height += (.087 - height) * np.exp(-((raw_y + .069) / .016)**2) * (
+                1 - np.exp(-(raw_x / .094)**4))
+            height += .0018 * np.exp(-((raw_y + .074) / .003)**2)
             v -= .025 * np.clip(raw_x / .075, 0., 1.) * band
+            u -= .0035 * band * np.exp(-((raw_x + .153) / .060)**2)
+            # Splay the seam towards the buckle at the near lumbar fold.
+            pull = np.exp(-((u - .145) / .065)**2 - ((v + .108) / .061)**2)
+            u += .0035 * pull
+            height -= .0028 * pull
+            v += .0025 * pull
         else:
             # The near place has a shorter front roll and a lower crown.
             near = np.clip(-raw_x / .08, 0., 1.)
@@ -137,6 +152,20 @@ def cushion(mesh, centre, width, length, depth, back=False, fleece=False, bindin
             v += .013 * near * np.exp(-((raw_y - .067) / .090)**2)
             height -= .012 * near * np.exp(-((raw_y - .010) / .11)**2)
             v += .0142 * np.exp(-((raw_y - .067) / .071)**2 - ((abs(raw_x) - .072) / .097)**2)
+            # Bow the edge of the thigh panel into the front roll.
+            cross = np.exp(-((raw_y - across) / .065)**2)
+            v += (.003 - .011 * near) * cross
+            # The seam turns out towards the edge of each front roll.
+            u += .0029 * np.exp(-((raw_y - across) / .115)**2)
+            height += .002 * near * cross
+            # The far front roll turns under the side bolster in 0400.
+            turn = np.exp(-((u - .256) / .056)**2 - ((v - .100) / .052)**2)
+            v += .0044 * turn
+            height += .0023 * turn
+            crease = np.exp(-((u + .083) / .021)**2)
+            v += crease * np.interp(v, [-.08, .016, .077, .144, .187],
+                                     [0., -.004, .0035, .003, 0.])
+            height += .002 * np.exp(-((raw_y - across - .006) / .003)**2)
     grid = centre + u[..., None] * a + v[..., None] * b + height[..., None] * n
     ids = np.arange(u.size).reshape(u.shape)
     faces = [triangles(ids[:-1, :-1], ids[1:, :-1], ids[1:, 1:], ids[:-1, 1:])]
@@ -362,11 +391,13 @@ def restraints(part, side, front, station):
             part("Piping").bar((side * (.238 + offset), -.942, sign * .004 + .031),
                                (side * (.276 + offset), -.942, sign * .004 + .031), .0008, 6)
         if side < 0:
-            web = [(0., -.867, -.244), (-.059, -.854, -.249), (-.145, -.868, -.270),
-                   (-.196, -.867, -.252), (-.220, -.868, -.266)]
+            # Fit the front edge of the web independently of the
+            # bolster. It crosses the seam of the thigh panel in 0400.
+            web = [(0., -.8745, -.241), (-.059, -.863, -.2411), (-.145, -.8672, -.2701),
+                   (-.196, -.8617, -.2547), (-.220, -.868, -.266)]
             size = (.052, .052, .040)
         else:
-            web = [(0., -.867, -.244), (.040, -.871, -.251), (.081, -.873, -.261),
+            web = [(0., -.8745, -.241), (.040, -.871, -.251), (.081, -.873, -.261),
                    (.123, -.878, -.269), (.162, -.886, -.271)]
             size = (.043, .047, .035)
         belt(part, web, "Webbing", Y, .044)
@@ -382,9 +413,9 @@ def support(part, x, station):
     for dx in (.119, .397):
         # Hole centres at the top of the raised flanges, 0418 and 0419.
         if dx < .2:
-            dx, rise = (.1142, .0054) if side < 0 else (.1163, .0042)
+            dx, rise = (.1171, .0010) if side < 0 else (.1240, .0015)
         else:
-            dx, rise = .3932, .0128
+            dx, rise = .3977, .0128
         p = np.array([side * dx, -.040, -.577 + rise])
         part("Scuffed").box(p - .005 * Z, (.023, .753, .009), .002, 2)
         part("Runner", "Rails").box(p, (.033, .754, .010), .002, 3, bevel=.001)
@@ -392,9 +423,11 @@ def support(part, x, station):
         # visible along the foot next to the bottle, below the smooth
         # running edge. In 0419 the overhang masks most of that row.
         part("Alloy").box(p + .006 * Z, (.007, .747, .009), .001, 2)
-        part("Runner").box(p + .010 * Z, (.017, .750, .005), .0015, 3)
+        part("Runner").box(p + .010 * Z, (.013, .750, .005), .0015, 3)
+        groove = p + .005 * Z + side * .009 * X
+        part("Retainer", "TrackGroove").box(groove, (.0034, .748, .00065), .0002)
         for sign in (-1, 1):
-            a = p + sign * .007 * X + .0123 * Z
+            a = p + sign * .0057 * X + .0123 * Z
             part("Chrome", "RunningEdge").bar(a - .374 * Y, a + .374 * Y, .00087, 8)
             # Turn the carpet into the channel. A dark binding and
             # broken, polished streaks follow the direction of travel.
@@ -407,24 +440,37 @@ def support(part, x, station):
             finish = "Alloy" if u > 0 else "Brushed"
             part(finish, "WearLines" if u > 0 else "Polish").bar(
                 a, a + rng.uniform(.009, .078) * Y, .00015, 5)
-        if dx < .2:
+        if dx < .2 and side > 0:
             for y in np.linspace(-.345, .345, 27):
                 c = p + y * Y + .005 * Z - side * .0104 * X
-                part("Scuffed", "TrackHoles").bar(c, c + .00035 * Z, .0037, 12)
+                part("Scuffed", "TrackHoles").bar(c, c + .00035 * Z, .00235, 12)
         for y in (station - .110, front):
-            c = np.array([side * (dx + .008), y, -.556 + rise])
+            # Passenger roller centre sits 41 mm behind the pilot-side
+            # offset on its mounting plate. Keep the carriage over the slot.
+            passenger = side > 0 and dx < .2
+            c = np.array([side * (dx + .002 if passenger else dx + .004),
+                          y - (.041 if side > 0 else 0.), -.559 + rise])
             part("Scuffed").box(c, (.028, .054, .018), .004, 3, bevel=.002)
             # Broad flat sides visible where the frame meets the track in 0419.
             part("BluedSteel").sweep([c, c + .146 * Z - .048 * Y], 1., X,
                                      section=rounded(.025, .033, .004, 2))
-            part("Brushed").bar(c - .015 * X, c + .015 * X, .0035, 8)
+            # Recessed roller and shouldered bolt between the two ears.
+            # The bright outer boss is visible below the damper in 0418.
+            hub = c + .002 * Z
+            for sign in (-1, 1):
+                cheek = hub + sign * .012 * X
+                part("BluedSteel", "FootEars").box(cheek, (.003, .041, .024), .001)
+                part("Brushed", "FootBolts").bar(cheek, cheek + sign * .004 * X, .006, 8)
+            part("Brushed").bar(hub - .017 * X, hub + .017 * X, .0035, 8)
     # The cross rod sits just above the rollers. Follow its bent release wire
     # up to the middle of the spool-shaped grip in 0418.
+    if side > 0:
+        front -= .041
     rod = np.array([side * .255, front, -.541])
     part("Alloy").bar(rod - .139 * X, rod + .139 * X, .004)
     for sign in (-1, 1):
         part("Retainer").bar(rod + sign * .128 * X, rod + sign * .061 * X, .006)
-    handle = np.array([side * .271, front - .0045, -.485])
+    handle = np.array([side * .2722, front - .0022, -.485])
     part("Brushed").box(handle - .011 * Y + .042 * Z, (.011, .004, .087), .001, 2,
                         (X, unit(Y + .262 * Z), unit(Z - .262 * Y)))
     part("BlackGloss").revolve(handle, unit(X + .045 * Y - .16 * Z), [(-.040, .014), (-.037, .015),
@@ -434,19 +480,29 @@ def support(part, x, station):
         part("BluedSteel").bar(rod + side * offset * X, handle + .14 * offset * X, .0025, 8)
     if side < 0:
         # Inboard crank on the pilot side only. The other foot has a cable loop.
-        pivot = np.array([-.136, front - .022, -.520])
+        pivot = np.array([-.134, front - .0273, -.520])
         arm = smooth_curve([pivot, pivot + .074 * Y + .012 * X - .006 * Z,
                             pivot + .096 * Y + .007 * X - .008 * Z,
-                            pivot + .168 * Y - .041 * X, pivot + .195 * Y - .040 * X], 24)
+                            pivot + .168 * Y - .041 * X, pivot + .2017 * Y - .0439 * X], 24)
         part("BlackGloss").sweep(arm, 1., Z, section=rounded(.021, .016, .005, 3))
         part("BluedSteel").bar(pivot - .012 * X, pivot + .026 * X, .011)
         part("Retainer").bar(arm[-1] - .021 * Y, arm[-1], .012)
         part("Alloy").bar(arm[-1], arm[-1] + .001 * Y, .009)
     else:
-        cable = smooth_curve([rod - .14 * X, rod - .075 * X, rod - .017 * Y,
-                              rod - .059 * X - .045 * Y + .012 * Z,
-                              rod - .13 * X - .076 * Y + .128 * Z], 24)
-        part("Yoke").sweep(cable, .0022, Z, 6)
+        # The black box behind the inboard foot and the cable hanging
+        # below the cross rod appear in 0419. Depth follows the rail.
+        box = np.array([.246, -.065, -.526])
+        part("Scuffed").box(box, (.098, .046, .069), .005, 3, bevel=.003)
+        part("Retainer").box(box + .024 * Y, (.088, .004, .058), .001, 2)
+        plug = box + .049 * X + .007 * Y
+        part("Brass").bar(plug, plug + .005 * X, .006, 12)
+        lead = [plug, (.301, -.046, -.542), (.315, -.037, -.528), (.365, -.008, -.458)]
+        part("Runner").sweep(smooth_curve(lead, 20), .0025, Z, 8)
+        cable = [rod - .12 * X, (.189, .024, -.548), (.236, .015, -.578),
+                 (.228, .034, -.578), (.279, .037, -.578), (.359, .018, -.565),
+                 (.365, -.013, -.529), plug]
+        part("Yoke").sweep(smooth_curve(cable, 38), .0022, Z, 8)
+        part("Retainer").bar(rod - .105 * X, rod - .072 * X, .007, 10)
     part("Scuffed").box((x, station, -.394), (.363, .401, .029), .010, 4, bevel=.005)
 
 

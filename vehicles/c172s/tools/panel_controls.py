@@ -169,7 +169,7 @@ def radio_stack(assembly, part, fascia, radios):
         z -= h / 2
 
 
-def corrugated_loom(mesh, path):
+def corrugated_loom(mesh, path, pilot=False):
     """Use the tube meridian for each rib normal, independent of the quad diagonal."""
     distance = np.r_[0., np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
     # Resample in arc length so the long straight exit has as many
@@ -177,7 +177,15 @@ def corrugated_loom(mesh, path):
     stations = np.linspace(0., distance[-1], len(path))
     path = np.stack([np.interp(stations, distance, col) for col in path.T], axis=1)
     phase = stations * (2 * np.pi / .00438)
-    radius = .00826 + .00032 * np.cos(phase)
+    # The last bend on the pilot side is a smooth strain relief. The
+    # narrower section enters the ferrule next to the two panel joints.
+    if pilot:
+        rib = np.clip((.504 - path[:, 1]) / .019, 0., 1.)
+        radius = .0071 + rib * (.00116 + .00032 * np.cos(phase))
+    else:
+        # The short corrugated boot narrows where it slips into the sheet.
+        radius = np.interp(path[:, 1], [.409, .486, .506, .540], [.0085, .00825, .00755, .00675])
+        radius += .00032 * np.cos(phase)
     start = len(mesh.points)
     mesh.sweep(path, radius, X, 12)
     rings = mesh.points[start].reshape(len(path), 12, 3)
@@ -220,19 +228,20 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
     # Corrugated loom translates with the column. Its straight tail slides
     # through the sheet grommet as a rigid approximation of flexure.
     slide = assembly.group("Cabin/Controls/" + name, "cockpit_control", joints[:1])
-    # Only the right loom has the high outlet and shallow bend in 0396
-    # and 0409. The last two stations keep its tail straight at full travel.
+    # The last two stations keep the tail straight at full travel.
     if side > 0:
-        outlet = np.array([.2338, .604, .01709])
-        knots = [(.23585, .41671, .00692), (.23602, .48103, -.01672),
-                 (.23162, .51304, -.00135), (.2338, .53762, .01709),
-                 (.2338, .54762, .01709), (.2338, .68262, .01709)]
+        # Both visible meridians in 0396 and 0409 constrain the bend.
+        outlet = np.array([.24293, .611, .01435])
+        knots = [(.23435, .41617, .00413), (.23839, .48405, -.01697),
+                 (.23617, .52207, .00253), (.24293, .54050, .01435),
+                 (.24293, .54762, .01435), (.24293, .68262, .01435)]
     else:
-        outlet = np.array([x, .604, .006])
-        knots = [(x, .436, -.007), (x, .482, -.016), (x, .512, -.007),
-                 (x, .538, .006), (x, .683, .006)]
-    fixed("Retainer").bar(outlet + .010 * Y, outlet, .0105, 24)
-    corrugated_loom(slide("Retainer" if side > 0 else "Alloy", "ColumnLoom"), smooth_curve([(x, .414, .026), *knots], 337))
+        outlet = np.array([-.231, .605, .0148])
+        knots = [(x, .436, -.004), (-.230, .465, -.0129), (-.231, .500, .006),
+                 (-.231, .519, .0148), (-.231, .538, .0148), (-.231, .683, .0148)]
+    fixed("Retainer").bar(outlet + .010 * Y, outlet, .0091, 24)
+    path = smooth_curve([(x, .414, .026), *knots], 337)
+    corrugated_loom(slide("Retainer" if side > 0 else "Alloy", "ColumnLoom"), path, side < 0)
 
     # Six flats with short radiused transitions, a broad waist and a
     # smaller lower landing. The pad rolls over the front of the casting.
@@ -265,6 +274,25 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
     group("HubLeather").loft([hub + y * Y + r * shield for y, r in
                               ((-.028, .96), (-.031, 1), (-.049, 1), (-.052, .99),
                                (-.055, .96), (-.057, .92), (-.058, .89), (-.0583, .84))])
+    if side > 0:
+        # Extend the lower casting around both counterbores. The front
+        # edge rolls back to the thin cap under the leather pad.
+        loops = []
+        for px, py, low, length in ((.221, .387, .002, .036), (.234, .387, -.004, .046),
+                                    (.253, .391, -.0057, .056), (.272, .392, -.0054, .053),
+                                    (.294, .393, -.005, .042), (.324, .393, -.005, .034)):
+            u, v = rounded(length, .016, .006, 5).T
+            loops.append([px, py, low + .008] + np.outer(u, Y) + np.outer(v, Z))
+        wheel.loft(loops)
+        # The two wells on the underside turn and travel with the wheel.
+        # Dimensions from the ellipses in the upward view (0409).
+        for px, py, r in ((.2537, .3873, .0104), (.3127, .3879, .005)):
+            p = np.array([px, py, -.006])
+            wheel.revolve(p, -Z, [(-.016, r + .004), (-.002, r + .0035),
+                                    (0., r + .001), (0., r), (-.004, r * .92)], 32, True)
+            group("Chrome").revolve(p, -Z, [(-.003, r * .97), (-.00025, r),
+                                             (-.00024, r * .96), (-.003, r * .84)], 32, True)
+            wheel.bar(p + .004 * Z, p + .0028 * Z, r * .95, 32)
     for hand in (-1, 1):
         cap, across, normal, tangent = horn(wheel, center, hand, side)
         if hand == -1 and side == -1:
@@ -405,9 +433,31 @@ def horn(wheel, center, hand, side):
                 (125.4, -14.1, 16.6, 27.2), (118.4, -12., 37., 28.),
             )[len(loops)]
             cap = center + .001 * np.array([x, y, z])
-        u, v = rounded(.001 * depth, .001 * width, .0048, 4).T
-        loops.append(cap + np.outer(u, tangent) + np.outer(v, across))
-    wheel.loft(loops)
+        # Round off the underside beneath the copilot grip. In 0409
+        # this fillet joins the recessed plate to the leather hub.
+        if side > 0 and hand > 0:
+            width -= np.interp(len(loops), [0, 1, 2, 4, 6], [10., 8., 3., 1., 0.])
+        u, v = rounded(.001 * depth, .001 * width, .0078, 5).T
+        ring = cap + np.outer(u, tangent) + np.outer(v, across)
+        if side != hand:
+            # Both inner bars dip below the base of the padded hub in
+            # 0395. Keep the upright and grip fixed as the section turns.
+            reach = hand * (ring[:, 0] - center[0])
+            blend = np.clip((reach - .019) / .027, 0., 1.)
+            blend *= np.clip((.060 - ring[:, 2]) / .042, 0., 1.)
+            depth = np.interp(reach, [.020, .046, .095, .119], [0., .014, .0157, .016])
+            ring[:, 0] += hand * .0107 * blend * np.clip((reach - .065) / .036, 0., 1.)
+            ring[:, 1] -= .003 * blend
+            ring[:, 2] -= depth * blend * np.clip((.037 - ring[:, 2]) / .018, 0., 1.)
+        loops.append(ring)
+    # Cut the corners along each longitudinal line of the moulding.
+    # Convex combinations keep the short inside elbow from doubling
+    # back. The cap and the column end keep their measured stations.
+    rings = np.asarray(loops)
+    near = .75 * rings[:-1] + .25 * rings[1:]
+    far = .25 * rings[:-1] + .75 * rings[1:]
+    sweep = np.stack((near, far), axis=1).reshape(-1, *rings.shape[1:])
+    wheel.loft(np.concatenate((rings[:1], sweep, rings[-1:])))
     return cap, -across, np.cross(-across, tangent), tangent
 
 
@@ -453,7 +503,9 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
         mount = np.array([x, .596, height])
         fixed("Alloy").revolve(mount, -Y, [(0, .016), (.006, .016), (.008, .014)], 6)
         if finish == "Yoke":
-            fixed("Brushed").revolve(mount, -Y, [(.007, .012), (.046, .012), (.048, .014)])
+            fixed("Brushed").revolve(mount, -Y, [
+                (.007, .0122), (.010, .0112), (.043, .0111), (.046, .0123),
+                (.048, .0138), (.052, .0138), (.0526, .0132)], 36)
             knurl_grip(fixed("Alloy", "Knurls"), mount - .048 * Y, -Y, .014, .004, teeth=42, rows=2)
             grip = center - .049 * Y
         else:
@@ -531,13 +583,22 @@ def trim_controls(assembly, fixed, fascia, trim_pointer_m, trim_turn):
     """Trim controls and floor pedestal below the switch shelf."""
     # The pedestal is set back at the shelf, then rakes towards the footwell.
     loops = []
-    for z, front, width in ((-.582, .583, .158), (-.436, .585, .158),
+    # Below the tray the bevel runs back to the selector, with a small
+    # radius on each fold. Its port ends are visible in 0395 and 0406.
+    for z, front, width in ((-.582, .570, .158), (-.456, .570, .158),
+                            (-.4523, .5719, .158), (-.438, .5808, .158),
+                            (-.4361, .5819, .158), (-.434, .582, .158),
                             (-.390, .579, .157), (-.302, .5679, .157),
                             (-.236, .574, .157),
                             (-.178, .58998, .157), (-.161, .592, .157),
-                            (-.141, .596, .154)):
+                            (-.149, .5926, .157), (-.146, .594, .156),
+                            (-.1446, .596, .155), (-.144, .598, .154)):
         u, v = rounded(width, .708 - front, .006, 5).T
-        loops.append(np.column_stack([u + .004, (.708 + front) / 2 + v, np.full_like(u, z)]))
+        # The pilot side of the lower fold ends at X -70.3 in 0406.
+        # Carry the rounded edge into the full-width wall above the tray.
+        inset = np.interp(z, [-.49, -.452, -.436, -.390], [0., .0047, .0047, 0.])
+        x = u + .004 + inset * np.clip(-u / .068, 0., 1.)
+        loops.append(np.column_stack([x, (.708 + front) / 2 + v, np.full_like(u, z)]))
     fixed("Crackle", "Pedestal").loft(loops)
     wheel = np.array([-.045, .610, -.236])
     trim = assembly.group(
@@ -545,13 +606,16 @@ def trim_controls(assembly, fixed, fascia, trim_pointer_m, trim_turn):
         "cockpit_control",
         [("trim_elevator", wheel, X, trim_turn, False)],
     )
-    fixed("HardRubber", "TrimSlot").box((-.045, .563, -.236), (.020, .004, .154), .009, 4)
+    slot = fixed("HardRubber", "TrimSlot")
+    slot.box((-.045, .563, -.236), (.020, .004, .154), .009, 4)
+    slot.box((-.045, .591, -.165), (.020, .005, .034), .009, 5, bevel=.001)
     trim("Yoke").revolve(wheel, X, [(-.006, .075), (-.006, .079), (-.004, .082),
                                      (.004, .082), (.006, .079), (.006, .075)], 72, True)
     trim("Yoke").bar(wheel - .0045 * X, wheel + .0045 * X, .077, 72)
-    for a in np.arange(26) * (2 * np.pi / 26):
+    # The first exposed scallop centres near (-45,597,-157) mm.
+    for a in (np.arange(26) + .21) * (2 * np.pi / 26):
         p = wheel + .082 * (np.cos(a) * Y + np.sin(a) * Z)
-        trim("HardRubber").revolve(p, X, [(.007 * np.sin(t), .007 * np.cos(t))
+        trim("HardRubber").revolve(p, X, [(.006 * np.sin(t), .0062 * np.cos(t))
                                          for t in np.linspace(-1.40, 1.40, 9)], 12)
     trim_scale(assembly, fixed, fascia, trim_pointer_m)
 
@@ -562,33 +626,48 @@ def pedestal(assembly, fixed, fascia):
     """Microphone clip, coiled lead, ashtray, shutoff and selector on the floor plinth."""
     # 0395, 0407 and the navigator close-ups put the crown 27 mm
     # forward of the cord outlet. Tilt the grip, clip and grille together.
-    p = np.array([.037, .5563, -.2177])
-    up = Z + .212 * Y - .020 * X
+    p = np.array([.0373, .5502, -.2177])
+    up = Z + .173 * Y - .018 * X
     up /= np.linalg.norm(up)
     inward = unit(np.cross(up, X))
     basis = (np.cross(inward, up), inward, up)
-    fixed("HardRubber").box(p + .017 * inward, (.048, .036, .060), .005, 3, basis)
+    fixed("HardRubber").box(p + .021 * inward - .029 * up, (.046, .028, .038), .005, 3, basis)
     for side in (-1, 1):
         fixed("HardRubber").box(p + side * .021 * X - .017 * up, (.005, .024, .043), .002, 3, basis, bevel=.001)
     fixed("BlackGloss", "Microphone").loft([
         p + z * up + np.outer(u, X) + np.outer(v, inward)
         for z, w, d in ((-.063, .025, .015), (-.058, .030, .021), (.005, .029, .020),
-                        (.037, .038, .025), (.060, .039, .025), (.064, .035, .021))
-        for u, v in [rounded(w, d, .004, 3).T]
+                        (.035, .035, .024), (.049, .037, .025), (.054, .036, .024), (.057, .031, .020))
+        for u, v in [rounded(w, d, .0055, 4).T]
     ])
     fixed("Retainer").box(p - .014 * inward - .042 * up, (.041, .006, .010), .003, 3, basis, bevel=.001)
     fixed("Retainer").box(p - .011 * inward - .026 * up, (.020, .003, .055), .005, 3, basis)
     for dz in np.linspace(.006, .046, 14):
         fixed("Charcoal").bar(p - .013 * X - .012 * inward + dz * up, p + .013 * X - .012 * inward + dz * up, .001, 8)
     fixed("HardRubber").box(p - .011 * inward + .050 * up, (.030, .004, .009), .002, 3, basis)
+    # Polished metal across the crown, with a rolled lip and parallel
+    # grille slots. The push bar projects above the grille on the front.
+    top = p + .057 * up
+    fixed("Brushed", "MicCap").box(top, (.032, .019, .0014), .004, 4,
+                                    (X, inward, up), .0006)
+    for y in np.linspace(-.008, .008, 11):
+        w = .0137 - 41 * y**2
+        q = top + y * inward + .00072 * up
+        fixed("HardRubber", "MicSlots").bar(q - w * X, q + w * X, .00042, 7)
+    fixed("Retainer", "Talk").box(p - .014 * inward + .026 * up,
+                                    (.018, .008, .012), .002, 3, basis, .001)
+    fixed("Brushed", "MicInlay").loft([
+        p + h * up - .0105 * inward + np.outer(x, X) + np.outer(y, inward)
+        for h, w in ((-.057, .006), (-.053, .008), (-.008, .014))
+        for x, y in [rounded(w, .0018, .0007, 2).T]])
     # The lead hangs below the handpiece and turns back up to the jack on its right.
     curve = smooth_curve([(.038, .543, -.275), (.041, .538, -.336), (.044, .532, -.379),
-                          (.106, .520, -.435), (.151, .536, -.419), (.158, .544, -.322),
-                          (.149, .556, -.227), (.112, .582, -.157), (.084, .594, -.157)], 810, samples_per_seg=180)
+                          (.106, .520, -.435), (.135, .536, -.417), (.127, .542, -.317),
+                          (.121, .541, -.245), (.103, .578, -.172), (.084, .594, -.157)], 810, samples_per_seg=180)
     u = np.linspace(0, 1, len(curve))
-    end = np.minimum(u - .17, .79 - u)
+    end = np.minimum(u - .17, .825 - u)
     turns = np.cumsum(np.clip(end / .055, 0, 1))
-    theta = turns * (2 * np.pi * 41 / turns[-1])
+    theta = turns * (2 * np.pi * 53 / turns[-1])
     radius = .004 * (1 + np.cos(np.pi * np.clip(-end / .15, 0, 1)))
     tangent = np.gradient(curve, axis=0)
     side = np.cross(tangent, Y)
@@ -604,7 +683,7 @@ def pedestal(assembly, fixed, fascia):
         guide = guide - (guide @ axis) * axis
         guide /= np.linalg.norm(guide)
         guides.append(guide)
-    fixed("BlackGloss").sweep(cable, .0021, guides, 7)
+    fixed("BlackGloss").sweep(cable, .0028, guides, 7)
     fixed("Chrome").bar((.080, .594, -.157), (.098, .594, -.157), .006)
     ignition_placard(assembly, fixed, fascia)
     for name, text, x, z, w, h in (
@@ -641,7 +720,7 @@ def pedestal(assembly, fixed, fascia):
 def ignition_placard(assembly, fixed, fascia):
     """The label above the handpiece follows the upper slope of the plinth."""
     def face(x, z, inset=0.):
-        return .001 * np.array([x, 587.05 + .246 * (z + 160.5) - inset, z])
+        return .001 * np.array([x - 1.94, 587.05 + .246 * (z + 160.5) - inset, z])
 
     # The turned corner hides the beginnings of the last two lines in
     # 0395, 0407 and 0411–13. Keep only the lettering visible beyond it.
@@ -677,7 +756,7 @@ def ignition_placard(assembly, fixed, fascia):
 
 def selector(assembly, fixed, fascia):
     """The white lever and its plate sit just above the floor in 0395 and 0406."""
-    fuel = np.array([-.002, .5103, -.4639])
+    fuel = np.array([-.002, .5078, -.4643])
     angle = np.radians(8.5)
     along = Y * np.cos(angle) + Z * np.sin(angle)
     normal = np.cross(X, along)
@@ -736,7 +815,14 @@ def pedals(assembly, pedal_travel):
             bias = (.0014, .0034, -.0024) if pilot > 0 else (-.0003, .0006, -.0014)
             center = np.array([pilot + side * .078, y, -.433]) + bias
             center += (.00365 * Y - .00136 * Z) if side > 0 else (.0014 * Y - .0004 * Z)
-            angle = np.radians(-16.5 if pilot > 0 else -20)
+            if pilot < 0:
+                center += (np.array([.0013, .0059, -.0016]) if side > 0 else
+                           np.array([-.0026, -.0024, -.0020]))
+            if pilot < 0 and side > 0:
+                # The upper two tread rows climb towards the right in
+                # 0407. Preserve the hinge travel and toe inclination.
+                center += .00135 * Z + .00065 * Y
+            angle = np.radians(-16.5 if pilot > 0 else -18.6)
             up = np.cos(angle) * Z - np.sin(angle) * Y
             aft = np.cross(X, up)
             axes = (X, -aft, up)
@@ -754,13 +840,23 @@ def pedals(assembly, pedal_travel):
                 normals /= np.linalg.norm(normals, axis=1)[:, None]
                 points[:, 0] += (local @ X) * .22 * slope
             pedal("BluedSteel").bar(center + .012 * Y, center + .018 * Y - .129 * Z, .014, 16)
+            foot = center + .008 * Y - .112 * Z
+            pedal("Alloy").bar(foot - .015 * X, foot + .015 * X, .006, 14)
+            for sign in (-1, 1):
+                arm = foot + sign * .015 * X
+                pedal("BluedSteel").bar(arm, arm + .074 * Z - .013 * Y, .006, 10)
+                pedal("Oxide").bar(arm + .007 * Z, arm + .042 * Z, .009, 12)
             for col in (-1.5, -.5, .5, 1.5):
                 for dz, pitch in ((-.0065, .0293), (.023, .0266), (.052, .0239)):
                     p = center + col * pitch * X + dz * up + .010 * aft
-                    pedal("Retainer", "WornEdges").box(p, (pitch - .002, .005, .026), .0035, 3, axes, .0012)
-                    pedal("Scuffed", "Pads").box(p + .003 * aft, (pitch - .005, .004, .023), .003, 3, axes, .001)
-            p = center - .050 * up + .022 * aft
-            pedal("Scuffed", "Heel").box(p, (.119, .042, .046), .009, 5, axes, .007)
-            for z in (-.011, -.001, .009):
-                pedal("Tread", "HeelRibs").box(p + z * up + .021 * aft, (.110, .005, .005),
+                    if pilot < 0 and side > 0:
+                        p += (.00075 + .00063 * col) * up
+                    pedal("Retainer", "WornEdges").box(p, (pitch - .002, .005, .026), .0035, 2, axes, .0012)
+                    pedal("Scuffed", "Pads").box(p + .003 * aft, (pitch - .005, .004, .023), .003, 2, axes, .001)
+            p = center - .055 * up + .025 * aft
+            pedal("Scuffed", "Heel").box(p, (.124, .047, .051), .009, 5, axes, .007)
+            for sign in (-1, 1):
+                pedal("Retainer").box(p + sign * .061 * X, (.005, .051, .052), .002, 2, axes)
+            for z in (-.014, -.003, .008):
+                pedal("Tread", "HeelRibs").box(p + z * up + .024 * aft, (.110, .005, .005),
                                                .002, 3, axes, .001)
