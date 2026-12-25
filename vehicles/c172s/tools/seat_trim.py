@@ -354,8 +354,8 @@ def belt(part, path, finish="Strap", guide=X, width=.038):
 def restraints(part, side, front, station):
     if front:
         # Both upper webs emerge from the same cream cover on the overhead spine.
-        belt(part, [(.0119 - side * .028, -.515, .581),
-                    (.0119 - side * .017, -.516 + side * .018, .555),
+        belt(part, [(.0083 - side * .034, -.4373, .587),
+                    (.0083 - side * .026, -.449 + side * .014, .555),
                     (.0119 + side * .011, -.516 + side * .025, .500)] +
              [(side * x, y + station, z) for x, y, z in (
             (.076, -.330, .290),

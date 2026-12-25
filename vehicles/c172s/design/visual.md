@@ -23,7 +23,7 @@ comparable to the examples below. Historical installation dates are unknown.
   stations, disc points and bounds, intake suppression and empennage
   parent. Removing the remaining cabin overrides left all flattened
   fields unchanged on both tails before the seventh interior revision.
-  The exterior generator still uses `canopy.retaining_strip`.
+  The exterior generator uses `skin_screen.retainers` and `canopy.surround`.
 - The [windscreen and antenna notes](canopy.md) record the installation
   references, matched photographs, shared sill stations and contact tests.
   Tail layers also set the registration on the panel.
@@ -130,7 +130,7 @@ assumptions. The references remain outside the package.
 |---|---|
 | 0399, 0400 | The front seats at X ±0.225 have thick grey fleece over the base and back. The rear cushion at Y −0.787 has a continuous taupe leather cushion and back. Curve the inner bolsters around each place, split each lumbar and seat pad, gather the skin at each seam junction and roll the shoulder into the upper edge. The 6 mm fall at a seam is an estimate. Oval drum headrests have separate end piping. The front webs pass from a common roof cover through guides beside the headrests. Keep the rear lap webs black. |
 | 0393, 0399, 0400 | The cream door panels have pressed folds, a dark pull in a recess and a tapered shelf. The quarter panel carries a patterned insert and two metal caps. Taupe returns follow the inner opening curves. The kick plate sits over the lower portion of the forward wall. |
-| 0398, 0403–0405 | Retain the cream posts. The upper outlet has a dark sleeve, the lower wall outlet a silver dish. A continuous moulded liner rolls down to a narrow trim strip with four screw stations over the window. The raised fields run into the two-lamp console. The speaker is forward of the lamps. The translucent visors hang on black arms. The parked panes reach about Z 532 mm from pins at Z 601 mm. |
+| 0398, 0403–0405 | Retain the cream posts. The upper outlet has a dark sleeve, the lower wall outlet a silver dish. A continuous moulded liner rolls down to a narrow trim strip with four screw stations over the window. The raised fields run into the two-lamp console. The speaker is forward of the lamps. The translucent visors hang on black arms. The parked pins sit at about Z 733 mm in the station frame. |
 | 0395, 0406, 0409 | Model the hanging pouch as a bowed sheet with snaps and an open top. The left kick panel carries two document sleeves with blank inserts. Thin heel plates with nine shallow ribs meet the carpet ahead of the rails. The flat metal toe boards sit below the quilted firewall. Turn the carpet up around each five-slot outlet. Follow the curved lower body at the toe boards, carpet edges and sills. Each pedal has four columns and three rows of raised pads. |
 | 0418, 0419 | Slotted rails and tubular supports leave space for a red bottle tilted 3.35° up towards the nose with two bands, valve and gauge between the inner tracks, tucked under the front cushions. The valve faces forward and the gauge faces up. Two operating instructions follow the bottle curvature. Omit unreadable fine print, branding and loose items. |
 
@@ -262,35 +262,32 @@ Check the wheel elbows against the sky from floor level. Use rounded
 sections with intermediate rings along each bend and preserve the
 two end frames for the switch mounts.
 
-The two upper post covers have individual sections. Their outer
-returns tuck 5 mm behind the shared post curves. At Z 390 mm the
-apparent inner edge on the right crosses X 466, Y 252 mm in 0399 and
-0403. The glass boundary at that level is near X 535.4, Y 390.3 mm.
-Compare both silhouettes after joining the layers. The starboard
-outlet flange is oblique to the ball. Keep its rolled perimeter and
-the header end visible behind the folded visor in 0405.
+Build the upper cabin in station coordinates after placing the lower
+furniture. [The post and visor generator](../tools/windscreen_trim.py)
+forms the two cover edges with separate curves. Check the glass-side
+silhouette in 0403 and 0404, then the two screws on the port side.
+The flange behind the fixed outlet is oblique to the ball. The screw
+above the starboard ball is visible in both 0399 and 0403.
 
-At the rear of the wing root the top of the inner shoulder turns
-16 mm inboard between Y −616 and −506 mm. Its lower edge remains
-on the door rail. Look forward and up from the port rear quarter
-to check for lining visible through the root fillet.
-
-The front edge of the speaker plate reaches Y 104 mm near its
-centre. Check the asymmetric corner rolls in 0399, 0403 and 0405.
-The seam is the intersection of the moulding and liner. The shadow
-of the grille and the plate boundary are separate features.
+The 2 mm pressed shell meets the straight channel at Y 234 mm.
+Check the front of the console at Y 176 mm and the rounding of its
+corners in 0403 and 0405. Measure 48 and 43 inches from the carpet
+to the inside of the sheet at FS 42 and 76. The detachable console
+projects below that reference. The transverse returns clear the
+carry-throughs and interrupt the photographed continuous plate.
+Check the visible areas of the grille and first lamp from both views.
 
 The roof lights have independent meshes under `/C172/Cabin/Lining`.
 Each group carries `Lens`, `Ring`, `Reflector` and `Switch`. Aim the
 flood inserts with their own `Swivel`. The fixed dome has a `Socket`.
-The table gives approximate lens centres in aircraft millimetres
+The table gives socket origins in station millimetres
 and direction vectors before normalisation.
 
 | Group | Centre X, Y, Z | Direction | Evidence |
 |---|---|---|---|
-| `FloodLeft` | −4.31, −152.93, 612.14 | 0.11, −0.05, −1 | Forward of the pair in 0399, 0403 and 0405 |
-| `FloodRight` | −0.82, −279.32, 612.42 | 0.10, 0.12, −1 | Aft of the pair in the same views |
-| `Dome` | −19.62, −753.22, 530.97 | 0.09, −0.003, −1 | Rear rim in 0399 and 0400, switch depth assumed |
+| `FloodLeft` | −1.1, −90.7, 750.4 | 0.083, −0.056, −1 | Forward of the pair in 0399, 0403 and 0405 |
+| `FloodRight` | 0.8, −217.6, 748.4 | 0.095, 0.113, −1 | Aft of the pair in the same views |
+| `Dome` | −23.3, −697, 668.5 | 0.075, 0.05, −1 | Rear rim in 0399 and 0400, switch depth assumed |
 
 The two push switches flank the centre screw. Their assignment to
 seats follows their side and needs a functional reference. The clear
@@ -347,14 +344,12 @@ are construction references. Pixel errors belong to their original fits.
 | 0399, 0403, 0404 | The upper black outlet projects below the upholstered post. Keep its axis separate from the slope of the windscreen. |
 | 0418, 0419 | Use the gauge rim and retaining bands together with the tracks. The black crank lies inboard of the pilot's seat. The installed seat stations compromise between the seat and floor views. |
 
-Use the middle of the rounded return to locate the shallow roof trays
-in 0399, 0403 and 0405. In millimetres the starboard rim extends from
-X 147.6 to 320.7 and Y −411.9 to −51.9. The port rim starts 8.3 mm
-farther out and ends 10.8 mm farther aft. Use a corner radius of 41.4 mm.
-The local height in mm is 652.7 + 0.032 (Y + 246) + 0.0279 (|X| − 225)
-with a 1.6 mm drop on the port side. On 15 withheld stations the median
-error is 6.3 px and the maximum is 16.3 px. The height and slope covary.
-Allow for the width of the highlight when comparing the moulded edges.
+Read the rounded starboard pocket in 0399 and 0405. The forming
+tool is centred at X 228, Y −149 mm with a 35 mm corner radius.
+On the forward roll, compare the flash peaks across 0403 and 0404.
+The 12 mm roll width is a fit to the apparent slopes under a flash
+near the lens. Grain, exposure and the unknown flash offset limit
+the accuracy of this estimate.
 
 The two floor outlets have separate fits in 0395 and 0406. The nominal
 centres between the dividers are (383.7, 659.8, −551.1) and
@@ -391,13 +386,13 @@ free starboard corner lies 227 and 320 px above the hinge line in
 exposing the liner and hooked catch. The installed lid is closed.
 Use `build_detail.py --open-glovebox` for the open view. The closed
 and open lid angles are −5° and 98° about the lower X axis in the
-local switch plane. The bin depth is assumed. The
-visor rail ends 245.5 mm from the pivot. The pane extends 229 mm
-along it. The installed tilts are 18.60° on the pilot side and 17.5°
-on the passenger side. Check the rear edge clearance at both seats.
-Use `--deploy-visors` for 0403. The left arm swings −98.37°, its pane
-tilts 106.16° and the right pane tilts 36.18°. For 0405 instead select
-`--fold-right-visor` to swing the right pane aft to 139.58°.
+local switch plane. The bin depth is assumed.
+
+The visor pad centre lies 275.69 mm from its pivot. The installed
+tilts are 20.82° on the pilot side and 18° on the passenger side.
+Use `--deploy-visors` for 0403. The left arm swings −97.08°, its pane
+tilts 106.91° and the right pane tilts 36.69°. For 0405 select
+`--fold-right-visor` to swing the right pane aft to 140.33°.
 For the rearward view
 0400, `--pilot-forward-mm 200` clears the camera from the headrest.
 This is a visibility study. The rail station was not measured.
@@ -414,7 +409,7 @@ layers for each comparison and inspect 0393 and 0400 for trim crossing
 the glass. Regenerate the installed cabin with all survey options
 omitted.
 
-The single two-sided sun filter uses opacity 0.958. The loader preserves
+The single two-sided sun filter uses opacity 0.88. The loader preserves
 the high opacity of cabin glass at or above 0.70. Check the visor against
 open sky and the upper edge of the windshield in the same view.
 
@@ -781,20 +776,21 @@ The skin layer has no opinions under `/C172/Cabin`. A cabin rebuild
 can replace the door cards without changing the exterior topology.
 See [door assembly](canopy.md#door-assembly) for the aperture export.
 
-The [cabin](../tools/cabin.py) supplies both the faces and the points
-of each inner reveal. The shared interface is
-[an ordered set of opening curves](cabin_openings.json) in aircraft
-millimetres. The windscreen has separate port and starboard posts.
-Its two tangent rows are the first rows of glass vertices next to the
-sill and header. They determine the inward offsets of the seals. For
-the side panes, reflect the door across X = 0 and reverse the port
-winding. Retain the two rear and back panes and the baggage flange.
-When an opening changes, refresh these stations from the skin survey.
-For the forward roof also refresh the transverse height limits in
-[headliner.py](../tools/headliner.py). Check the signed distance
-of vertices, edge midpoints and face centres to the new glass and
-roof, including the backing behind the right-hand panel return.
-Regenerate both layers before checking the sill rays and glass edges.
+The [cabin](../tools/cabin.py) reads the ordered opening curves
+in [station_openings.json](station_openings.json) at build time.
+The export stores millimetres. Convert once to station metres.
+The bead follows the notch. The bend runs across clear glass.
+Follow the left and right opening loops independently, including
+their winding and both tangent rows. If the glass courses change,
+update the border construction in `windscreen_trim.header` with
+`skin_screen.wrap` and check the underside of the printed bond.
+
+Run [check_upper_cabin.py](../tools/check_upper_cabin.py) on the
+two composed tails with NumPy and USD. The test measures the entire
+liner perimeter except the four named draw corners. It traces through
+the fixed and moving trim to the first hit including the glass.
+An exterior first hit fails the check. Inspect the reported part and
+position before changing the trim.
 
 The cockpit draw pass treats the historical names `NoseCowlingStripe`
 and `Doors/*/CabinStripe` as opaque structural sheets. Both sides

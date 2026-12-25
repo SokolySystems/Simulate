@@ -1,71 +1,8 @@
 """Curved windscreen, sill and header, in the same metres as the 172S panel."""
 
 import numpy as np
-from panel import deck_fold, deck_surface, glare_height
-from surfaces import X, Y, Z, catmull_rom, retaining_screw, rounded, unit
-
-# Measured anchors on c172.usdc with a fair curve through the wraparound
-# corners. Each half runs from the centre plane to the A-pillar. Adjacent
-# rows follow the sloping, compound-curved screen up to the wing root.
-SECTIONS = np.array(
-    [
-        [
-            (0, 0.914, 0.348),
-            (0.181, 0.913, 0.342),
-            (0.323, 0.904, 0.324),
-            (0.411, 0.877, 0.301),
-            (0.469, 0.826, 0.276),
-            (0.502, 0.743, 0.239),
-            (0.521, 0.635, 0.205),
-            (0.530, 0.507, 0.182),
-            (0.533, 0.410, 0.169),
-        ],
-        [
-            (0, 0.835, 0.477),
-            (0.176, 0.832, 0.475),
-            (0.309, 0.819, 0.46),
-            (0.404, 0.791, 0.44),
-            (0.465, 0.743, 0.403),
-            (0.503, 0.662, 0.367),
-            (0.521, 0.556, 0.333),
-            (0.529, 0.436, 0.302),
-            (0.532, 0.352, 0.286),
-        ],
-        [
-            (0, 0.705, 0.616),
-            (0.168, 0.703, 0.612),
-            (0.301, 0.690, 0.599),
-            (0.392, 0.668, 0.576),
-            (0.459, 0.632, 0.544),
-            (0.498, 0.574, 0.503),
-            (0.519, 0.494, 0.469),
-            (0.528, 0.375, 0.443),
-            (0.532, 0.289, 0.430),
-        ],
-        [
-            (0, 0.555, 0.703),
-            (0.168, 0.553, 0.701),
-            (0.293, 0.547, 0.694),
-            (0.384, 0.536, 0.661),
-            (0.447, 0.520, 0.626),
-            (0.490, 0.493, 0.598),
-            (0.513, 0.439, 0.574),
-            (0.525, 0.356, 0.553),
-            (0.532, 0.283, 0.538),
-        ],
-        [
-            (0, 0.427, 0.767),
-            (0.158, 0.430, 0.765),
-            (0.284, 0.442, 0.746),
-            (0.374, 0.453, 0.704),
-            (0.433, 0.455, 0.666),
-            (0.473, 0.440, 0.645),
-            (0.501, 0.417, 0.633),
-            (0.521, 0.369, 0.621),
-            (0.532, 0.327, 0.613),
-        ],
-    ]
-)
+from panel import deck_fold, deck_surface
+from surfaces import X, Y, Z, unit
 
 
 def fair(knots, steps):
@@ -103,40 +40,6 @@ def surround(part, path, up, normal, profile, closed=False):
         part.loft(rings, closed=True)
     else:
         section(part, rings)
-
-
-def retaining_strip(outer, contact, edge, up, normal):
-    """Fold the painted metal around the pane and bed the pane in a dark seal."""
-    # Pin the outside fold to the exact original opening. Hide the return
-    # beneath the adjacent sheet so no light comes through its old polygon.
-    metal = [
-        contact - 0.006 * normal - 0.002 * up,
-        contact + 0.001 * normal - 0.002 * up,
-        edge + 0.007 * normal + 0.003 * up,
-        edge + 0.006 * normal + 0.009 * up,
-        edge - 0.002 * normal + 0.009 * up,
-        edge - 0.007 * normal - 0.005 * up,
-    ]
-    section(outer("WhitePaint"), np.stack(metal, axis=1))
-    surround(
-        outer("DoorSeal"),
-        edge,
-        up,
-        normal,
-        [
-            (0.001, -0.004),
-            (0.001, 0.004),
-            (0.011, 0.004),
-            (0.014, 0.0015),
-            (0.014, -0.002),
-            (0.010, -0.004),
-        ],
-    )
-
-
-def panel_edge(y, x):
-    """Upper or side contour of the smooth glare shield at the requested station."""
-    return glare_height(y, x)
 
 
 def sill(inside, edge, up, normal):
@@ -177,69 +80,13 @@ def sill(inside, edge, up, normal):
     )
 
 
-def header(inside, edge, up, normal):
-    """Recess the screen into the inner roof, wrapping under both wing roots."""
-    # Meet the headliner at its last station. Return beneath the
-    # retainer and overlap the pane by 5 mm along the glass tangent.
-    x = edge[:, 0]
-    reach = abs(x) - .71 * np.maximum(abs(x) - .444, 0.)
-    y = np.interp(reach, [.36, .40, .42, .45], [.156, .166, .179, .189])
-    z = np.interp(reach, [0., .060, .088, .120, .175, .320, .360, .380,
-                           .400, .416, .425, .435, .442, .450, .460, .470],
-                          [.748, .748, .743, .735, .727, .727, .726, .721,
-                           .710, .698, .689, .679, .670, .660, .649, .642])
-    z += np.interp(x, [-.49, -.46, -.445, -.43, -.412], [0., .004, .008, .004, 0.])
-    land = np.column_stack([np.sign(x)*reach, y, z])
-    lip = edge - .007 * normal + .005 * up
-    lip[:, 2] -= np.interp(abs(x), [.38, .45, .520], [0., .002, .005])
-    # The strip in 0404 is the aft lip of a channel. The structural
-    # rail runs forward over the visor hinges to the straight retainer.
-    heel = land + .31*(lip - land)
-    heel[:, 2] = np.interp(abs(x), [0., .37, .43, .46, .54],
-                           [.730, .732, .721, .703, .691])
-    rings = [land, heel, lip, lip + .004 * normal,
-             edge - .005 * normal - .002 * up - .005 * Z, land + .006 * Z]
-    section(inside("DoorTrim", "HeaderReturn"), np.stack(rings, axis=1))
-    surround(inside("HardRubber", "HeaderSeal"), edge, up, normal,
-             [(-.009, -.006), (.004, -.007), (.005, -.004), (.004, -.002), (-.010, -.002)])
-
-
 def windscreen(inside, rims):
-    """Take the glass tangent from the next measured row at each end."""
-    for trim, edge, adjacent, direction in (
-        (sill, "sill", "sillTangent", 1),
-        (header, "header", "headerTangent", -1),
-    ):
-        rim = rims[edge]
-        tangent = unit(rims[adjacent] - rim)
-        normal = direction * unit(np.cross(tangent, np.gradient(rim, axis=0)))
-        trim(inside, rim, tangent, normal)
-    for tag, side in (("Right", 1), ("Left", -1)):
-        post(inside, rims["post"+tag], side)
-        notch(inside, rims["bead"+tag], rims["bend"+tag], side)
-
-
-def notch(inside, bead, bend, side):
-    """Follow the re-entrant edge around the leading edge, leaving the bend clear."""
-    out = side * X
-    along = unit(np.gradient(bead, axis=0))
-    course = unit(np.cross(along, X))
-    # At the notch the pane turns from the sidewall to the face of
-    # the screen. The bend itself is uninterrupted transparent sheet.
-    turn = np.argmin(np.linalg.norm(bead - bend[-1], axis=1))
-    tilt = np.interp(np.arange(len(bead)), [0, turn-3, turn, len(bead)-1], [0., 0., .42, .87])
-    normal = unit(out + tilt[:, None]*course)
-    across = unit(course - tilt[:, None]*out)
-    surround(inside("HardRubber"), bead, across, normal,
-             [(-.004, -.006), (.002, -.009), (.005, -.006), (.004, -.002), (0, -.002)])
-    # Wrap the end of the channel onto the outlet housing.
-    land = np.column_stack((np.full(len(bead), side*.487),
-                            np.linspace(.240, .265, len(bead)),
-                            np.linspace(.642, .750, len(bead))))
-    rim = bead - .005*normal
-    web = .003*unit(np.cross(along, rim-land))
-    section(inside("DoorTrim", "HeaderReturn"),
-            np.stack((land, rim, rim + web, land + web), axis=1))
+    """Keep the ledge and lower outlets in the panel frame."""
+    edge = rims["sill"]
+    up = unit(rims["sillTangent"] - edge)
+    sill(inside, edge, up, unit(np.cross(up, np.gradient(edge, axis=0))))
+    copilot_outlet(inside)
+    outlet(inside, np.array([-.458, .535, .106]), X - .42 * Y + .06 * Z)
 
 
 def copilot_outlet(part):
@@ -276,52 +123,9 @@ def copilot_outlet(part):
 def outlet(part, center, facing):
     """Recessed directional eyeball air vent in a tapered molded surround."""
     axis = unit(facing)
-    if center[2] < .4:
-        part("DoorTrim").revolve(center, axis, [
-            (-.051, .0365), (-.028, .0395), (-.014, .038),
-            (-.004, .0338), (0., .0302)], 28)
-    else:
-        # An oblique oval, turned over at its free edge. Its long axis
-        # follows the root of the wing past the edge of the post cover.
-        across = unit(np.cross(axis, Z))
-        up = np.cross(axis, across)
-        t = np.arange(48) * np.pi / 24
-        if center[0] < 0:
-            # The port post hides the forward flange up to the ball.
-            centre = center + .032 * across + .011 * up
-            width, height = .066, .052
-            oval = np.outer(width * np.cos(t), across) + np.outer(height * np.sin(t), up)
-        else:
-            # The oval plane is inclined to the nozzle. Fit its two
-            # diameters to the exposed arcs in 0399, 0403 and 0405.
-            centre = center - .04096 * across + .01392 * up + .00817 * axis
-            oval = (np.outer(np.cos(t), .07129 * across + .01145 * up - .05662 * axis)
-                    + np.outer(np.sin(t), .05971 * up - .01672 * axis))
-        rings = [centre + depth * axis + r * oval for depth, r in
-                 ((-.014, .86), (-.008, .98), (-.005, 1.), (-.002, .995), (-.001, .955))]
-        if center[0] > 0:
-            # Draw the moulding down to the stationary rim, leaving
-            # the spherical insert free to turn.
-            seat = np.outer(np.cos(t), across) + np.outer(np.sin(t), up)
-            rings.extend((centre - .0025 * axis + .945 * oval,
-                          centre - .0025 * axis + .931 * oval,
-                          centre - .001 * axis + .917 * oval))
-            # The raised seat sweeps up behind the ball. The visible
-            # fastener is above and outboard of the opening in 0403.
-            outer = center - .007 * across - .005 * up + .036 * seat
-            rings.append(outer - .003 * axis)
-            part("Ivory").loft([outer - .0037 * axis, outer + .002 * axis,
-                                center + .027 * seat + .001 * axis])
-            retaining_screw(part, center - .013 * across - .039 * up + .002 * axis,
-                            axis, .0033)
-            for ring in rings:
-                outboard = np.maximum(ring[:, 0] - .497, 0.)
-                ring[:, 0] -= outboard - .031 * np.tanh(outboard / .031)
-        else:
-            for ring in rings:
-                outboard = np.maximum(-ring[:, 0] - .498, 0.)
-                ring[:, 0] += outboard - .028 * np.tanh(outboard / .028)
-        section(part("DoorTrim", "VentFlanges"), rings)
+    part("DoorTrim").revolve(center, axis, [
+        (-.051, .0365), (-.028, .0395), (-.014, .038),
+        (-.004, .0338), (0., .0302)], 28)
     # Turned satin-black retaining bezel with stepped inner groove.
     part("AnodizedBlack").revolve(
         center,
@@ -342,64 +146,6 @@ def outlet(part, center, facing):
     # 0398 shows the silver dished valve in the lower outlet. The upper
     # one in 0404 has a projecting black sleeve and a smaller dark core.
     part("HardRubber").bar(center - .002 * axis, center + .001 * axis, .022, 32)
-    if center[2] < .4:
-        part("Alloy").revolve(center, axis, [(.0005, .020), (.007, .0195), (.008, .018),
-                                             (.004, .011), (.003, .005)], 36)
-        part("Retainer").bar(center + .003 * axis, center + .009 * axis, .0045, 16)
-    else:
-        part("Yoke").revolve(center, axis, [(0, .021), (.011, .021), (.014, .023),
-            (.020, .023), (.023, .020), (.024, .015), (.033, .014), (.033, .011),
-            (.031, .010), (0, .010)], 28, True)
-        part("Retainer").bar(center, center + .027 * axis, .011, 24)
-
-
-def post(inside, glass, side):
-    """One rolled cover from the sill to the wing channel, around the fixed seal."""
-    run = fair(glass, 4)
-    rubber = [run - side*x*X - y*Y for x, y in
-              [(.002, -.001), (.002, .004), (.005, .009), (.009, .008), (.009, .003)]]
-    section(inside("HardRubber"), np.stack(rubber, axis=1))
-    # Millimetres. Height, seam, widthwise crest and distance from
-    # the centreline. The top returns behind the vent to the visor rail.
-    forms = [(239, 316, 500, 499), (276, 316, 480, 492), (310, 309, 476, 489),
-             (363, 291, 472, 487), (460, 256, 466, 481), (526, 226, 462, 479),
-             (565, 207, 458, 476), (593, 176, 451, 465), (610, 158, 442, 458),
-             (623, 148, 432, 452), (639, 144, 419, 443), (657, 145, 406, 436),
-             (674, 151, 391, 426), (693, 158, 379, 414), (711, 164, 373, 404),
-             (726, 168, 376, 396), (735, 179, 391, 399)]
-    if side < 0:
-        forms.insert(10, (631, 145, 426, 448))
-    loops, flange = [], []
-    for z, y, a, x in .001*fair(forms, 3):
-        gx, gy = [np.interp(z, glass[:, 2], c) for c in glass[:, :2].T]
-        t = np.clip((z-.609)/.126, 0., 1.)
-        out = abs(gx) - .008 - .084*t*t
-        front = gy - .006 - .078*t*t
-        b = front - .013
-        r = np.clip((b-y)*.19, .003, .012)
-        bow = .009 * (1 - t)
-        profile = [(x + .009, y), (x, y + r), (.5*(a+x) - bow, .5*(b+y)),
-                   (a, b - r), (a + .004, b), (a + .012, b + .004),
-                   (out - .013, b + .005), (out, b - .003),
-                   (out, y + .022), (x + .018, y + .004)]
-        curve = catmull_rom(profile, samples_per_seg=3, closed=True)
-        # Relieve the hidden side where the upper window bead rounds
-        # the front corner. Flare down onto the sloping foot ledge.
-        outer = np.clip((curve[:, 0]-.472)/.020, 0., 1.)
-        land = np.interp(z, [.55, .592, .61, .632, .647], [0., .013, .026, .026, 0.])
-        curve[:, 1] += land*outer*np.clip((b-curve[:, 1])/.038, 0., 1.)
-        foot = np.clip((.279-z)/.040, 0., 1.)
-        level = z + foot*np.interp(curve[:, 0], [.491, .510, .542], [-.010, .003, .009])
-        loops.append(np.column_stack([side*curve[:, 0], curve[:, 1], level]))
-        flange.append([(side*u, v, z) for u, v in (
-            (out-.014, b-.012), (out-.012, front-.004), (out-.006, front),
-            (out, front), (out, b-.012))])
-    section(inside("DoorTrim", "PostCover"), loops)
-    section(inside("WindowTaupe", "PostFlange"), flange)
-    if side == 1:
-        copilot_outlet(inside)
-    else:
-        outlet(inside, np.array([-.458, .535, .106]), X - .42 * Y + .06 * Z)
-        retaining_screw(inside, [-.4120, .1685, .6221], .58 * X - .76 * Y + .28 * Z, .0038)
-    nozzle = (.4295, .2877, .5743) if side > 0 else (-.4322, .2864, .5709)
-    outlet(inside, np.array(nozzle), -.44 * side * X - Y - .57 * Z)
+    part("Alloy").revolve(center, axis, [(.0005, .020), (.007, .0195), (.008, .018),
+                                         (.004, .011), (.003, .005)], 36)
+    part("Retainer").bar(center + .003 * axis, center + .009 * axis, .0045, 16)

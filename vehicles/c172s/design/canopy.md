@@ -132,7 +132,12 @@ the 33-point straight header at Y 355.9, Z 820.6 mm. The tight bend
 inboard of the notch is part of the clear sheet. Sweep the retainer
 along the bead only. Check the first intersection of rays from 0403,
 0404 and 0405 on the inner strip and the outer shell independently.
-The inboard strip carrying the visors ends well aft of the glass edge.
+The straight fascia of the visor channel ends at Y 262 mm, Z 756 mm in
+the joint fit of 0399 and 0403–0405. Its folded return meets the live
+header, with a separate thin lining under the opaque glass border.
+Measure the channel edge and the first clear sightline separately.
+The current border covers more glass than the photographs show.
+Retest the composed model after changing either curve.
 
 The lower corners at Y 408 mm turn up onto the posts. The deck
 bridges the curved foot and the panel at FS 16.66. Trace the inner ledge, outer lip and panel shroud separately

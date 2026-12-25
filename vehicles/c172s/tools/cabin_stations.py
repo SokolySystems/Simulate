@@ -96,23 +96,13 @@ def lining(key, points):
     """Station the equipment in the tooling coordinates of its parent subassembly."""
     name = key.split('/')[2]
     x, y, z = points.mean(axis=0)
-    if name == "Headliner":
-        return
-    elif .447 < abs(x) < .461 and abs(z + .504) < .012 and -.16 < y < .32:
+    if .447 < abs(x) < .461 and abs(z + .504) < .012 and -.16 < y < .32:
         points[:, 1] += PANEL_ADVANCE
     elif name == "Carpet":
         if abs(x) > .25:  # the two outlet returns, main carpet is cut in station space
             points[:, 1] += PANEL_ADVANCE
     elif name in ("SillRiser", "Threshold", "Sills", "SillsMetal", "Welt", "YarnEnds"):
         course(points)
-    elif name == "Console":
-        points[:, 2] += np.interp(points[:, 1], [-.818, -.785, -.710, -.57],
-                                  [-.034, -.004, -.004, .0188])
-    elif name in ("FloodLeft", "FloodRight", "Speaker", "SpeakerFlange",
-                  "SpeakerWasher", "AnchorBase", "BeltAnchor", "Dome") or (
-                      abs(x) < .14 and z > .49):
-        # The rear dome has its own seating face on the downslope.
-        points[:, 2] += -.004 if name == 'Dome' else (-.034 if y < -.66 else .0188)
     elif name in ("KickWall", "ForwardLedge", "SillBead"):
         # The forward end follows the panel. Leave the door end on its jamb.
         points[:, 1] += PANEL_ADVANCE * np.clip((points[:, 1] - .310) / .246, 0., 1.)
