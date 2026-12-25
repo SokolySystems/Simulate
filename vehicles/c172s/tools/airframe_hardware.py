@@ -412,10 +412,10 @@ def landing_lights(assembly, base):
     cover("CoverGlass", "LandingLightCover").add(grid, faces)
 
 
-def stall_warning(assembly, base, station=2.40):
+def stall_warning(assembly, base, station=2.40, *, z=.722):
     """Flush pneumatic pickup on the port nose, outboard of the pitot."""
     wing = Skin(base, ["HighWingTrim"], 1)
-    x, z = -station, 0.722
+    x = -station
     p = wing.point((z, x), 1)
     span = unit(wing.point((z, x + .022), 1) - wing.point((z, x - .022), 1))
     up = unit(wing.point((z + .008, x), 1) - wing.point((z - .008, x), 1))

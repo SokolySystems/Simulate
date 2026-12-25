@@ -2,7 +2,7 @@
 
 import numpy as np
 from airframe_map import fs, ws
-import wing_data as wd
+import wing_rows as layout
 from skin_mesh import Cast, grid
 from surfaces import Mesh, circle
 
@@ -42,53 +42,40 @@ def install(assembly):
     wing = Cast(meshes["Airframe/HighWingTrim"],2)
     fixed = assembly.group("Airframe/WingServices","wing_hardware")
     for sign,hand in ((1,"Right"),(-1,"Left")):
-        # The off-centre pitot pair replaces two covers on the port side.
-        for station in (110,130,150,170,190):
-            plate(fixed,wing,[sign*ws(station),-.108],.049)
-        for station in (46,65,95):
-            if sign > 0 or station != 65:
-                plate(fixed,wing,[sign*ws(station),.296],.043)
-        path = "ControlSurfaces/Flap"+hand
-        body = meshes[path+"/Surface"]
-        part = assembly.group(path,assembly.metadata[path+"/Surface"][1])
-        # Flap sheets have been transformed into their hinge-local frame.
-        mount = assembly.stage.GetPrimAtPath("/C172/"+path)
-        x,y,_ = mount.GetAttribute("xformOp:translate").Get()
-        for station in (31,57,82,95):
-            plate(part,Cast(body,2),[sign*ws(station)-x,-.969-y],.032)
+        cut = {r.id for r,_,_ in layout.circles(sign)}
+        for r in layout.records(sign,-1,('cover',)):
+            if r.id not in cut:
+                plate(fixed,wing,layout.xy(r,sign),r.span_mm/2000)
 
 
 def upper_joints(assembly):
-    """Lay out the tank bay and upper skin breaks in plan (POH 1-2, IPC 57-10-03)."""
+    """Upper fuel bay panel rolls and measured sheet breaks."""
     from skin_rivets import lap
 
+    # Mount on the finished cap. The cabin and the wing use different
+    # station transforms before registration at this interface.
+    import antennas
+    root = Cast(assembly.meshes["Airframe/WingServices/RootNose"], 2)
+    part = assembly.group("Airframe", "cabin_exterior")
+    hw = assembly.group("Airframe/AntennaHardware", "cabin_exterior")
+    for side, name, rake in ((1, "Com1Whip", (.4565, .3624, .013)),
+                             (-1, "Com2Whip", (.3978, .4507, .0235))):
+        antennas.communication(part, hw, root, side, name, *rake)
+    layout.install(assembly)
     host = Cast(assembly.meshes["Airframe/HighWingTrim"], 2)
     group = assembly.group("Airframe/WingServices", "wing_structure")
-    joint = group("LapEdge", "UpperSkinJoints")
     reveal = group("Seam", "TankPanelReveal")
-    c, s = circle(32)
-    # A rounded oblong. The outer panel surrounds the existing filler neck.
-    ring = np.column_stack((c, s))
+    ring = np.column_stack(circle(32))
     ring = np.sign(ring) * np.abs(ring) ** .59
-    for side in (-1, 1):
-        for x, y in ((.894, -.259), (1.184, -.259), (1.478, -.054)):
-            center = np.array([side*x, y])
-            radius = np.array([.100,.113] if x>1.3 else [.085,.103])
+    for side in (-1,1):
+        for r in layout.records(side,1,('cover',)):
+            center = layout.xy(r,side)
+            radius = np.array([r.span_mm,r.fore_aft_mm])/2000
             rows = []
             for inset, lift in ((0., -.0002), (.0007, .0011), (.0026, .0011), (.0031, -.0002)):
                 uv = center + ring * (radius-inset)
                 rows.append([host.point(q, 1, lift) for q in uv])
             grid(reveal, rows, wrap=True)
-        # The WS 65.125 and 100.5 butt joints are already in SparLaps.
-        for root, tip in wd.spars.upper_seams_y:
-            mid = (side*wd.BREAK, root)
-            lap(joint, host, 1, (side*wd.root.seam_x, root), mid, step=.069)
-            lap(joint, host, 1, mid, (side*wd.TIP_STATION, tip), step=.069)
-
-        # Short web behind the tank and the return at its outboard end.
-        lap(joint, host, 1, (side*.706, -.571), (side*.706, -.774), step=.032)
-        tank = side * (ws(wd.spars.tank_ws) + wd.spars.tank_overlap)
-        lap(joint, host, 1, (tank, -.571), (tank, -.518), step=.025)
     # The visible curl of the fin fairing turns forward below the dorsal.
     fin = Cast(assembly.meshes["Airframe/Fin"])
     seam = assembly.group("Airframe/TailServices","cabin_exterior")("Seam","DorsalSeam")

@@ -5,6 +5,7 @@ from pxr import Gf, Sdf, UsdGeom
 from airframe_map import jacobian, map_point
 from stations import DISC_Y, THRUST_Z, NOSE_AXLE, main_axle
 from surfaces import unit
+from wing_survey import mount as hinge
 
 
 def _mounts(assembly, base):
@@ -30,7 +31,8 @@ def _mounts(assembly, base):
         if name.startswith(("ControlSurfaces/Aileron","ControlSurfaces/Flap")):
             # Simulator rotation is about local X. Orient the mount then
             # express all its children in that frame, also at zero command.
-            direction = unit(jacobian(name,point)[:,0])
+            moved,direction = hinge(name)
+            mount.GetAttribute("xformOp:translate").Set(Gf.Vec3d(*moved))
             rotation = Gf.Rotation(Gf.Vec3d.XAxis(),Gf.Vec3d(*direction))
             rotations[name] = np.array(Gf.Matrix3d(rotation))
             xf = UsdGeom.Xformable(mount)
@@ -84,6 +86,8 @@ def transport(assembly, glass, base):
         if any(tag in name for tag in ("Screw","Rivet","Fastener","Bolt","Light","Stud","Strobe")):
             _rigid(name,p,q,n,normal,lengths)
         cuts = np.cumsum(lengths)[:-1]
+        if parent in rotations:
+            moved = hinge(parent)[0]
         q -= moved
         if parent in rotations:
             q = q @ rotations[parent].T

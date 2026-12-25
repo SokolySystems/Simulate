@@ -2,10 +2,9 @@
 
 design/wing.json gives the reference loft in metres and the registration
 angles in degrees and arcminutes. WS distances are inches from centreline.
-An optional station_profiles table replaces the analytic fixed sections.
-Each record has panel ("Flap", "Aileron" or "Tip"), ws and yz, 33 pairs in
-construction metres, lower lip to nose (16) to upper lip. Interpolate matching
-ordinates within each panel only. The terminal cap is in registered mm.
+The survey root and WS 208 knots give normalized face heights at signed
+square roots of the chord fraction. wing_survey evaluates these directly
+in the aircraft frame. station_profiles is the legacy jig table only.
 """
 import json
 from pathlib import Path
@@ -87,3 +86,6 @@ def panels():
 def raw_height(x):
     """Construction height of the leading tangent, before incidence is applied."""
     return rig.raw_height + rig.raw_slope * (x - rig.raw_x)
+
+# Aircraft-frame survey, separate from the pre-registration fitting jig.
+survey = _data.survey

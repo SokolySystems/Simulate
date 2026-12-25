@@ -4,6 +4,8 @@ import numpy as np
 from surfaces import X, Y, Z, unit, triangles
 from stations import INCH
 import wing_data as wd
+import wing_survey as survey
+import wing_motion
 from wing_data import BREAK, CAP_EDGE, OUTER, ROOT, SPAN, TIP, TIP_STATION
 from skin_mesh import grid, stud, Cast
 from airframe_hardware import static_wick, elev_z_bounds
@@ -125,95 +127,24 @@ def wedge(x, y, z, r, aft, trailing, bead, end=0.0014, loft=None):
 
 
 def wing_edges(x):
-    t = np.clip((x - BREAK) / (TIP_STATION - BREAK), 0, 1)
-    leading = wd.plan.leading_y - wd.plan.sweep * t
-    return leading, leading - (ROOT + t * (TIP - ROOT))
+    a,b = survey.jig(survey.surface(x,[0,1]))
+    return a[1],b[1]
 
 
-def wing_control(x, flap):
-    """Nose Y/Z, radius, trailing height and cove Y. The USD joint stays at its datum."""
-    c = wd.flap if flap else wd.aileron
-    t = (x - c.datum_x) / c.run if flap else (x - BREAK) / (OUTER - BREAK)
-    edge = c.cove_y + c.cove_sweep * t
-    if flap:
-        nose, radius = c.nose_y, c.radius
-    else:
-        radius = c.radius - c.radius_loss * t
-        gap = c.clearance + c.inboard_extra * max(0, 1 - c.gap_slope * t)
-        nose = edge - radius - gap
-    return nose, c.nose_z + c.nose_rise*t, radius, c.trailing_z + c.trailing_rise*t, edge
+def wing_control(x,flap):
+    return survey.control(x,flap)
 
 
 def aileron_pin(x):
-    """Bearing at the lower side of the aileron nose, in the wing frame."""
-    y, z, radius, _, _ = wing_control(x, False)
-    return y * Y + (z - radius) * Z
-
-
-def wing_camber(row, x):
-    """Set crown height from the common upper tangencies in 0443–45 and 0454–55.
-
-    Fit the lower arc through the pitot flange in 0432–34. The fixed part
-    ends ahead of the hinge so measure chord fractions to the moving hem.
-    """
-    fore, aft = wing_edges(x)
-    # Surveyed fastener rows constrain the underside at 6–12% chord.
-    # Ease out at the spar, cabin root and outer panel.
-    underside = row[:len(row) // 2]
-    fraction = (fore - underside[:, 1]) / (fore - aft)
-    s = wd.section
-    depth = np.interp(fraction, s.under_chord, s.under_depth)
-    underside[:, 2] -= depth * np.interp(x, [*s.under_x, BREAK], s.under_weight_to_break)
-    upper = row[len(row) // 2:]
-    # 0432/33 and 0432/34 see the same curved return. The median heights
-    # turn sharply in the last 25 mm. Keep the flange and cove stations.
-    blend = np.interp(x, s.nose_x, s.nose_weight)
-    if blend:
-        # Set the return height relative to the local leading tangent.
-        y = [*s.nose_y_to_le, fore]
-        arc = row[len(underside) + 1 - len(y):len(underside) + 1, 1:]
-        z = np.array(s.nose_z) + row[len(underside), 2] - s.nose_z[-1]
-        arc += blend * (np.column_stack((y, z)) - arc)
-        # Keep the published datum at the leading tangent.
-        upper[1:4, 2] -= blend * np.array(s.upper_return)
-    t = (fore - upper[:, 1]) / (fore - aft)
-    blend = np.clip((t - s.crown_start) / s.crown_rise, 0, 1)
-    recover = np.clip((s.crown_end - t) / s.crown_fall, 0, 1)
-    outboard = np.clip((x - BREAK) / (OUTER - BREAK), 0, 1)
-    lower = (s.crown_drop + s.crown_extra * outboard) * np.clip((s.fade_end - x) / s.fade_length, 0, 1)
-    upper[:, 2] -= (lower * blend**2 * (3 - 2 * blend)
-                     * recover**2 * (3 - 2 * recover))
-    return row
+    return survey.jig(survey.pin(x,False))-x*X
 
 
 def wing_row(x, section):
-    """Use the same root section for the wing, windshield notch and root cover."""
-    start = wd.plan.panel_start
-    if x < start and section != "Tip":
-        row = wing_row(start, section)
-        row[:, 0] = x - (start-x)*np.clip((wd.root.inset_y-row[:, 1])/wd.root.inset_length, 0, 1)
-        return row
-    measured = wd.profile(x, section)
-    if measured is not None:
-        return measured
-    nose, te = wing_edges(x)
-    z = wd.raw_height(x)
-    if section == "Tip":
-        return rolled_tip(x, nose, te, z)
-    flap = section == "Flap"
-    _, end, radius, _, aft = wing_control(x, flap)
-    s = wd.section
-    depth = s.half_depth - s.depth_loss * (x - s.thickness_x) / (OUTER - s.thickness_x)
-    row = fixed(x, nose, aft, z, end, depth, radius + s.lip_clearance, shape=s)
-    row = wing_camber(row, x)
-    if not flap:
-        # IMG_0455. Separate hinge clearances at the two lips.
-        c = wd.aileron
-        t = (x - BREAK) / (OUTER - BREAK)
-        blend = np.clip((OUTER - x) / c.lip_fade, 0, 1)
-        row[-1, 1] -= blend * np.interp(t, *c.upper_lip)
-        row[0, 1] -= blend * np.interp(t, *c.lower_lip)
-    return row
+    """Use one section for the wing, windshield notch and root cover."""
+    if x > TIP_STATION+1e-6:
+        # Temporary shoe for lamp fittings. form_tips finishes it after transport.
+        return rolled_tip(x, *wing_edges(x), wd.raw_height(x))
+    return survey.fixed(x,section)
 
 
 def rolled_tip(x, nose, te, z):
@@ -226,31 +157,7 @@ def rolled_tip(x, nose, te, z):
                 c.half_depth * (1 - c.roll_loss * roll), c.lip, shape=wd.section)
     shoulder = np.clip((row[:, 1] - c.bezel_y) / c.bezel_width, 0, 1)
     row[:, 2] -= c.bezel_drop * t**3 * shoulder**2 * (3 - 2 * shoulder)
-    return wing_camber(row, x)
-
-
-def cove_lap(assembly, side, rows):
-    """Rolled 1.4 mm sheet over the flap nose, with a return clear of the hinge arc."""
-    strip = assembly.group("Airframe/WingServices", "wing_structure")("Enamel", "FlapLip")
-    sections = []
-    for row in rows:
-        x, y, z = row[-1]
-        # First bend let into the fixed skin, rear fold just over the round spar.
-        c = wd.flap
-        h = np.interp(y + c.fold_overlap, row[-1:-4:-1, 1], row[-1:-4:-1, 2])
-        heights = np.array([h, z, z, z]) + c.fold_z_offsets
-        top = np.column_stack((np.full(4, x), [y + c.fold_overlap, y, *c.fold_y], heights))
-        sections.append(np.vstack((top - c.fold_gauge * Z, top[::-1])))
-    # The cap connects upper and lower edges across each bend.
-    sections = np.array(sections)
-    if side > 0:
-        sections = sections[::-1]
-    for i in range(8):
-        grid(strip, sections[:, [i, (i + 1) % 8]])
-    for pts, reverse in ((sections[0], True), (sections[-1], False)):
-        faces = np.array([[j, j + 1, 6 - j] for j in range(3)] +
-                         [[j, 6 - j, 7 - j] for j in range(3)])
-        strip.add(pts, faces[:, ::-1] if reverse else faces)
+    return row
 
 
 def flap_root(assembly, side):
@@ -271,7 +178,7 @@ def flap_root(assembly, side):
         r = (hi - lo) * c.radius_factor
         z = (hi + lo) * .5 - max(c.bend_x - x, 0) * c.bend_slope
         height = c.aft_z - c.roll_z * roll
-        section = wedge(side * x, wd.flap.cove_y - c.nose_factor * r, z, r, aft, height, 0, loft=wd.loft)
+        section = wedge(side * x, rib[0,1] - r - .001, z, r, aft, height, 0, loft=wd.loft)
         rows.append(section)
     foil(fairing, rows, side < 0)
 
@@ -305,7 +212,7 @@ def flight_surfaces(assembly, base):
             rows = np.array([wing_row(x, name) for x in xs]) * [s, 1, 1]
             panels.extend(rows)
             if name == "Flap":
-                cove_lap(assembly, s, rows)
+                survey.lip(assembly, s, rows)
             if name == "Tip":
                 continue
             path = "ControlSurfaces/" + name + hand
@@ -314,21 +221,18 @@ def flight_surfaces(assembly, base):
             )
             part = assembly.group(path, name.lower() + "_" + hand.lower())
             flap = name == "Flap"
-            rows = []
-            for x, h in ribbed(*wd.CONTROLS[name]):
-                y, z, r, trailing, _ = wing_control(x, flap)
-                rows.append(wedge(s * x, y, z, r, wing_edges(x)[1], trailing, h, loft=wd.loft) - origin)
+            samples = ribbed(*wd.CONTROLS[name])
+            rows = [row-origin for row in wing_motion.sections(name,samples,s)]
             foil(part("Enamel", "Surface"), rows, s < 0)
+            axis = survey.mount(path)[1]
             for x in wd.HINGES[name]:
-                # The aileron nose follows the swept spar. A pin on the
-                # unswept control datum pierces the top skin in 0444.
-                hinge = origin[2] * Z + wd.flap.nose_y * Y if flap else aileron_pin(x)
-                p = s * x * X - origin + hinge
-                part("Forging", "FlapHangers" if flap else "Hinges").bar(
-                    p - 0.021 * X, p + 0.021 * X, 0.009, 8
-                )
+                p = survey.pin(s*x,flap)
+                def barrel(label,material,length,radius):
+                    a,b = survey.jig([p-length*axis,p+length*axis])-origin
+                    part(material,label).bar(a,b,radius,12)
+                barrel("FlapHangers" if flap else "Hinges","Forging",.021,.008)
                 if flap:
-                    part("Chrome", "FlapRollers").bar(p - 0.023 * X, p + 0.023 * X, 0.005, 8)
+                    barrel("FlapRollers","Chrome",.024,.005)
             if not flap:
                 for x, label in ((4.25, "Inner"), (4.65, "Outer")):
                     static_wick(

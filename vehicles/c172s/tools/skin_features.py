@@ -144,10 +144,9 @@ def pitot_flange(assembly):
     """Resolve 0432–0434 drive locations on the finished lower wing."""
     wing = Cast(assembly.meshes["Airframe/HighWingTrim"], 2)
     group = assembly.group("Airframe/WingHardware", "cabin_exterior")
-    with (Path(__file__).resolve().parents[1] / "design/pitot_features.csv").open() as stream:
-        for row in csv.DictReader(stream):
-            xy = .001 * np.array([float(row["x_mm"]), float(row["y_mm"])])
-            stud(group("Fasteners", "PitotBolts"), *wing.seat(xy, -1), .0055)
+    import wing_rows
+    for r in wing_rows.records(-1,-1,('fastener',)):
+        stud(group("Fasteners", "PitotBolts"), *wing.seat(wing_rows.xy(r,-1), -1), .0055)
 
 
 def install(assembly):

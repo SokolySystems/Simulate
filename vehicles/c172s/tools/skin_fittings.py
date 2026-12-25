@@ -3,6 +3,9 @@
 import numpy as np
 import wings
 import wing_data as wd
+import wing_rows as layout
+import wing_motion
+import wing_survey as survey
 import antennas
 from airframe_map import map_point
 import airframe_hardware
@@ -11,7 +14,7 @@ import undercarriage
 
 from surfaces import X, Y, Z, circle, unit, rounded, catmull_rom
 from skin_mesh import Cast, Fasteners, grid, joint, patch, pierce, stud
-from skin_foils import aileron_pin, wing_control
+from skin_foils import wing_control
 
 from skin_receiver import dorsal_receiver
 from stations import FIREWALL_Y, INCH, main_axle, STRUT_X, TIE_X, TIE_Y, TIE_Z
@@ -22,13 +25,9 @@ def aerials(assembly):
     part = assembly.group("Airframe", "cabin_exterior")
     hw = assembly.group("Airframe/AntennaHardware", "cabin_exterior")
     roof = Cast(meshes["Airframe/CabinTrim"], 2)
-    wing = Cast(meshes["Airframe/WingServices/RootNose"], 2)
     fin = Cast(meshes["Airframe/Fin"])
     cone = Cast(meshes["Airframe/TailCone"], 2)
-    for side, name, label in ((1, "Com1Whip", "Right"), (-1, "Com2Whip", "Left")):
-        # Fit the visible tips while keeping the flange centres at FS 61.2.
-        rake = (0.4565, 0.3624, 0.013) if side > 0 else (0.3978, 0.4507, 0.0235)
-        antennas.communication(part, hw, wing, side, name, *rake, mount_y=antennas.COMM_Y-.014)
+    for side, label in ((1, "Right"), (-1, "Left")):
         antennas.navigation(part, hw, fin, side, label, station_map=map_point)
     antennas.gps_and_oat(part, hw, roof, FIREWALL_Y - 46.46 * INCH - .014)
     antennas.dorsal_elt(part, hw, cone)
@@ -477,19 +476,24 @@ def track(hw, wing, heads, x, y):
     """Paired guide lips over a narrow dark channel at the flap cove, 0478."""
     # The lips project aft of the wing return, offset from the two rivet rows.
     p = wing.point((x + np.copysign(.002, x), y + .0206), -1)
+    # Behind the rolled return. Align the bed with the local sheet
+    # tangent so that the long guide does not disappear into the skin.
     hw("Oxide", "SlotReturn").box(
-        p - .0206 * Y + .004 * Z, (.150, .002, .015), .002, 3
+        p - .0256 * Y + .004 * Z, (.150, .002, .015), .002, 3
     )
-    hw("Oxide", "TrackBed").box(p - .0012 * Z, (.0145, .053, .0028), .001, 3)
-    hw("Forging", "Runner").box(p - .0027 * Z, (.0117, .052, .0016), .00055, 2)
+    along = unit(wing.point(p[:2]+[0,.026], -1)-p)
+    across = unit(wing.point(p[:2]+[.008,0], -1)-p)
+    n = unit(np.cross(across, along))
+    axes = (np.cross(along, n), along, n)
+    hw("Oxide", "TrackBed").box(p-.002*n, (.0145, .053, .0028), .001, 3, axes)
+    hw("Forging", "Runner").box(p-.0039*n, (.0117, .052, .0016), .00055, 2, axes)
     for sign in (-1, 1):
-        u = p + .00655 * sign * X
-        hw("Enamel", "Guide").box(u - .0022 * Z, (.0014, .053, .004), .00048, 2)
+        u = p + .00655 * sign * axes[0]
+        hw("Enamel", "Guide").box(u-.0028*n, (.0014, .053, .004), .00048, 2, axes)
         for dx, dy in ((.0127, .005), (.0127, .048), (.0127, .083)):
             heads.head(*wing.seat((x + sign * dx, y + dy), -1))
-    hw("Forging", "GuideStop").box(p + .0265 * Y - .002 * Z, (.013, .002, .004), .0007, 2)
-    pivot = x * X - .885 * Y + .68 * Z
-    hw("Forging").bar(p + .005 * Z, pivot, .0045, 12)
+    hw("Forging", "GuideStop").box(p+.0265*along-.0028*n, (.013, .002, .004), .0007, 2, axes)
+    wing_motion.linkage(hw,x,True)
 
 
 def sump(hw, wing, heads, s):
@@ -517,10 +521,8 @@ def sump(hw, wing, heads, s):
         for x, y in np.linspace(first, last, count):
             heads.head(*wing.seat((s * .001 * x, .001 * y), -1), radius * .001)
     panel = hw("Seam", "SparSeam")
-    for a, b in [((.616, -.497), (.953, -.4934)), ((.953, -.4934), (2.54, -.4934)),
-                 ((.616, -.5338), (2.54, -.5327))]:
-        lap(panel, wing, -1, (a[0] * s, a[1]), (b[0] * s, b[1]), .48)
-    p, n = wing.seat((.8220 * s, -.46068), -1)
+    lap(panel,wing,-1,(s*.7833,-.5194),(s*.9553,-.5194),.48)
+    p,n = wing.seat(layout.jig_xy(next(r for r in layout.records(s,-1,("drain",)) if r.id=="D3"),s),-1)
     hw("Chrome", "SumpBase").revolve(p, n, [
         (-.002, .009), (.0008, .009), (.0024, .008), (.0026, .006),
         (.001, .0055), (-.001, .0055),
@@ -542,7 +544,7 @@ def ports(assembly, wing):
     hw = assembly.group("Airframe/WingServices", "wing_hardware")
     base = assembly.meshes["Airframe/HighWingTrim"]
     skin = Cast(base, 2)
-    wings.pitot_ports(base, skin, hw)
+    wings.pitot_ports(base, skin, hw, [(uv,r) for row,uv,r in layout.circles(-1) if row.side=="L"])
     # Recessed push fitting between the inspection covers.
     push, n = skin.seat((-1.596, 0.062), -1)
     hw("Brushed").revolve(push, n, [(-0.001, 0.010), (0.001, 0.011), (0.003, 0.008)], 24)
@@ -554,26 +556,27 @@ def ports(assembly, wing):
         heads = Fasteners(assembly.group("Airframe/Rivets", "wing_hardware")("Rivet", "Spar" + hand))
         sump(hw, wing, heads, s)
         fresh_air_scoop(base, hw, s)
-        for x, y in ((0.89, -0.34), (1.91, -0.41), (STRUT_X + .322, -.32), (3.61, -0.42), (4.55, -0.38)):
-            uv = [s * x, y]
-            rings = [
-                np.array([skin.point(uv + r * q, -1) for q in np.stack((a, b), 1)])
-                for r in (0.068, 0.066)
-            ]
-            pierce(base, uv, 0.077, 2, -1, rings[0])
+        for row, uv, radius in layout.circles(s):
+            if row.side=="L":
+                continue
+            rings = [np.array([skin.point(uv+r*q,-1) for q in np.stack((a,b),1)])
+                     for r in (radius,radius-.002)]
+
+            pierce(base,uv,radius+.004,2,-1,rings[0])
             joint(hw("Seam"), *rings, -Z)
             hw("Enamel").cap(rings[1][::-1])
-            for i in (9, 21, 33):
-                stud(hw("Fasteners"), skin.point(uv + 0.055 * np.array([a[i], b[i]]), -1), -Z, 0.0052)
-        for x, y in ((0.95, 0.14), (1.78, 0.14), (1.48, -0.46), (2.16, -0.44)):
-            p, n = skin.seat((s * x, y), -1)
-            hw("Chrome", "DrainLip").revolve(p, n, [
-                (-.002, .009), (.001, .009), (.0024, .008), (.0025, .0061),
-                (.001, .0054), (-.0005, .0054),
-            ], 12, True)
-            hw("Oxide", "DrainBore").bar(p, p + .0012 * n, .0055, 16)
-            hw("Brass", "DrainStem").bar(p, p + .0018 * n, .0022, 8)
-        cap, axis = skin.seat((s * 1.51, -0.1), 1)
+            for i in (9,21,33):
+                stud(hw("Fasteners"), skin.point(uv+(radius-.013)*np.array([a[i],b[i]]),-1),-Z,.0052)
+        for row in layout.records(s,-1,('drain',)):
+            if row.id=='D3':
+                continue
+            p,n = skin.seat(layout.jig_xy(row,s),-1)
+            hw("Chrome", "DrainLip").revolve(p,n,[
+                (-.002,.009),(.001,.009),(.0024,.008),(.0025,.0061),(.001,.0054),(-.0005,.0054)
+            ],12,True)
+            hw("Oxide","DrainBore").bar(p,p+.0012*n,.0055,16)
+            hw("Brass","DrainStem").bar(p,p+.005*n,.0022,8)
+        cap, axis = skin.seat(layout.jig_xy(next(layout.records(s,1,("cap",))),s),1)
         hw("Chrome", "CapBezel").revolve(cap, axis, [
             (-.003, .053), (.0012, .053), (.0021, .051), (.0019, .045),
             (-.001, .044),
@@ -590,10 +593,16 @@ def ports(assembly, wing):
             if x < wd.BREAK:
                 track(hw, wing, heads, s * x, y - wd.spars.rear_overlap)
                 continue
-            hw("Enamel").box(p + 0.033 * Y, (0.027, 0.081, 0.026), 0.008, 2)
-            hw("Forging").bar(p + 0.06 * Y, p - 0.007 * Y, 0.007, 8)
-            axis = s * x * X + aileron_pin(x)
-            hw("Forging").bar(p + 0.016 * Y, axis, 0.006, 7)
+            along = unit(wing.point(p[:2]+[0,.073],-1)-p)
+            across = unit(wing.point(p[:2]+[s*.014,0],-1)-p)*s
+            n = unit(np.cross(across,along))
+            shoe = p+.033*along-.010*n
+            hw("Enamel","BearingShoe").box(shoe,(.027,.081,.018),.008,2,
+                                             (np.cross(along,n),along,n))
+            hw("Forging","BearingStem").bar(shoe+.031*along,shoe-.043*along,.006,8)
+            wing_motion.linkage(hw,s*x,False)
+        center = np.array(wd.sockets.rod_mm[0])*.001*[s,1,1]
+        hw("Chrome","Pushrod").bar(*survey.jig([center+.066*Y,center-.043*Y]),.004,12)
 
 
 def clevis_seat(hw, moving, p, q, station):
@@ -997,9 +1006,9 @@ def build(assembly):
     aerials(assembly)
     boarding(assembly)
     # Keep the flange hardware on the probe seat measured in 0432–0434.
-    airframe_hardware.pitot_probe(assembly, assembly.stage, (-1.6472, .3161), surveyed=True)
+    airframe_hardware.pitot_probe(assembly, assembly.stage, survey.jig([*wd.survey.pitot_xy,0])[:2], surveyed=True)
     airframe_hardware.fuel_vent_tube(assembly, assembly.stage)
-    airframe_hardware.stall_warning(assembly, assembly.stage, 91.25 * INCH)
+    airframe_hardware.stall_warning(assembly, assembly.stage, 91.25 * INCH, z=survey.jig(survey.surface(91.25*INCH,0))[2]-.012)
     ports(assembly, Cast(assembly.meshes["Airframe/HighWingTrim"], 2))
     lamps(assembly)
     tail_hinges(assembly)

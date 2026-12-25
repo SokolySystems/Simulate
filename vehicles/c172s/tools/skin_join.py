@@ -279,6 +279,8 @@ def sew(assembly):
     from skin_ports import split_returns
     from skin_foils import form_tips
 
+    from wing_motion import schedule
+    schedule(assembly)
     split_returns(assembly)
     form_tips(assembly)
     meshes = assembly.meshes

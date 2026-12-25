@@ -24,14 +24,14 @@ def notch(post):
     wing = map_point("wing", wing_row(CAP_EDGE, "Flap"))
     wing[:, 0] -= .001
     low = wing[16:9:-1]
-    low[-1] = low[-2] + (low[-1]-low[-2])*.33
+    low[-1] = low[-2] + (low[-1]-low[-2])*.94
     run = np.empty((17, 3))
     run[:9:2] = low[:5]
     run[1:8:2] = .5*(low[1:5] + low[:4])
     run[9:12] = np.linspace(low[4], low[5], 4)[1:]
     run[12:15] = np.linspace(low[5], low[6], 4)[1:]
     run[-2:] = [.5*(low[-1] + post), post]
-    return run, wing[16:22]
+    return run, wing[16:23]
 
 
 def wrap(sill, post):
@@ -73,15 +73,22 @@ def wrap(sill, post):
                 row[:,1] += .00245*np.exp(-((span-13.8)/2.1)**2)
             row[-1] = post[i]
         rows.append(row)
-    # Across the upper flank the last meridian follows the full foil radius.
-    for t, corner in zip([.15, .33, .54, .76, 1.], upper[1:]):
-        y = .532 + t*(upper[-1, 1]-.532)
-        z = profile(y) + t*(upper[-1, 2]-profile(upper[-1, 1]))
-        rows.append(np.column_stack((x, y+weight*(corner[1]-y), z+weight*(corner[2]-z)+.070*(1-t)*weight*(1-weight))))
-    # Carry the knuckle up to the header without a reverse turn.
-    x = rows[POST][:TURN,0]
-    rows[POST][:TURN,2] += .00115*np.exp(-((x-.514)/.030)**2)
+    # Fan the courses into the rounded nose. The lip is the minimax
+    # intersection of the cabin rays subject to the surveyed root section.
+    # Travel measured along the flank avoids a change of speed at the nose.
+    arc = np.r_[0,np.cumsum(np.linalg.norm(np.diff(upper,axis=0),axis=1))]
+    for t, corner in zip(arc[1:]/arc[-1], upper[1:]):
+        y = .532 + t*(.338-.532)
+        z = profile(.532) + (.813-profile(.532))*t + .026*t*(1-t)
+        rows.append(np.column_stack((x, y+weight*(corner[1]-y),
+                    z+weight*(corner[2]-z)+.070*(1-t)*weight*(1-weight))))
     skin_shoulder.shape(rows)
+    # Fair the meridians over the knuckle, with the notch and sill clamped.
+    for _ in range(6):
+        for k in range(8, len(rows)-1):
+            a,b,c = (r[:TURN] for r in rows[k-1:k+2])
+            u,v = np.linalg.norm(b-a,axis=1),np.linalg.norm(c-b,axis=1)
+            b[:,1:] += .37*((a-b)*v[:,None]+(c-b)*u[:,None])[:,1:]/(u+v)[:,None]
     return rows
 
 
@@ -244,7 +251,8 @@ def glazing(old, assembly):
         j = start + np.arange(len(above))
         faces.extend(triangles(i[:-1], j[:-1], j[1:], i[1:]))
     panel = Mesh()
-    panel.add(np.vstack(rows), faces, _form_normals(rows))
+    normals = _form_normals(rows)
+    panel.add(np.vstack(rows), faces, normals)
     right = np.vstack((half[POST][:TURN:-1], [r[TURN] for r in half[POST:]]))
     jamb = np.array([r[-1] for r in half[:POST+1]])
     bend = skin_shoulder.bend(half)
@@ -254,6 +262,8 @@ def glazing(old, assembly):
     for hand, sign in (("Left", -1), ("Right", 1)):
         for name, path in (("post", np.vstack((jamb, right[1:3]))), ("bend", bend), ("bead", right[2:])):
             loops[name+hand] = path*[sign,1,1]
+    from wing_joint import interfaces
+    interfaces(loops, rows, normals)
     return panel, rows, loops
 
 
@@ -261,13 +271,13 @@ def crown(assembly, old, loops):
     """Close the cabin between the cap, top strap and the first existing roof bay."""
     trim = assembly.meshes["Airframe/CabinTrim"]
     front = loops["header"]
-    rear = old[-1, 11:54]
-    # Triangulate the side returns in elevation and the roof in plan.
-    patch(trim, np.vstack((front, rear[::-1])))
+    rear = old[-1, 9:56]
+    from wing_joint import crown_sheet
+    border = crown_sheet(trim,front,rear)
     for hand, side in (("Left", -1), ("Right", 1)):
-        arch = old[-1, 53:] if side > 0 else old[-1, 11::-1]
+        arch = old[-1, 55:] if side > 0 else old[-1, 9::-1]
         rail = old[-2:POST:-1, -1 if side > 0 else 0]
-        outline = np.vstack((loops["post"+hand][-3:-1], loops["bead"+hand], arch, rail))
+        outline = np.vstack((loops["post"+hand][-3:-1], loops["bead"+hand], border[side], arch, rail))
         patch(trim, outline, axes=(1, 2), flip=side < 0)
 
 
@@ -286,10 +296,14 @@ def retainers(assembly, rows, loops):
         surround(outer("DoorSeal"), path, along, n,
                  [(.001, -.002), (.001, .0015), (.004, .001), (.004, -.002)])
     top = rows[-1]
-    surround(outer("WhitePaint"), top, np.tile(Y, (len(top),1)), np.tile(Z, (len(top),1)),
+    fore = unit(rows[-2]-top)
+    n = unit(np.cross(_tangent(top,0),fore))
+    surround(outer("WhitePaint"), top, fore, n,
              [(-.018, -.002), (-.018, .0015), (.009, .002), (.009, -.004)])
     for s in np.linspace(-.51, .51, 19):
-        stud(outer("Enamel"), top[TURN] + s*X - .007*Y + .0016*Z, Z, .0024)
+        seat, axis = [np.array([np.interp(s,top[:,0],a) for a in path.T])
+                      for path in (top-.007*fore+.0016*n,n)]
+        stud(outer("Enamel"), seat, unit(axis), .0024)
     # The opaque primer stops just past the 9 mm retainer. Measure on
     # each meridian, independently of tessellation and the root cut.
     band = np.stack((top + .0105*unit(rows[-2]-top), top))

@@ -1,0 +1,84 @@
+"""Wing survey place records only. Coordinates are registered unless explicitly jigged."""
+import numpy as np
+from skin_mesh import Cast,Fasteners,stud
+from wing_survey import spec,jig
+from wing_data import INCH, BREAK, lights
+
+
+def records(side,face,kind):
+    """Return fitted rows, preserving one-sided evidence."""
+    key = 'R' if side>0 else 'L'
+    label = 'upper' if face>0 else 'lower'
+    for r in spec.rows:
+        if r.side in (key,'both') and r.face==label and r.kind in kind:
+            yield r
+
+
+def xy(r,side=1):
+    return np.array([r.WS0_in*INCH*side,r.y0_m])
+
+
+def jig_xy(r,side=1):
+    return jig([*xy(r,side),0])[:2]
+
+
+def circles(side):
+    """True apertures for photo-resolved lids, including both port inspections."""
+    for r in records(side,-1,('cover',)):
+        if r.id in ('510BB','510EB','510/610GB','510/610HB','510/610MB','520CB/620EB','520FB/620HB'):
+            yield r,jig_xy(r,side),r.span_mm/2000
+
+
+def routes(side,face):
+    """Clear holes and fittings before enumerating full pitch along each row."""
+    blocks = []
+    for r in records(side,face,('cover','cap','fastener','drain')):
+        width = getattr(r,'span_mm',12.)
+        height = getattr(r,'fore_aft_mm',width)
+        blocks.append([*xy(r,side),width/2000+.006,height/2000+.006])
+    if face<0:
+        blocks.extend([[side*2.535,.231,.105,.18],[-1.661,.343,.032,.053]])
+    center,radius = np.split(np.array(blocks),2,axis=1)
+    for r in records(side,face,('rivet','lap','joint')):
+        a,b = xy(r,side),np.array([side*INCH*r.WS1_in,r.y1_m])
+        # A local measured sump pattern overrides the nominal pitches.
+        if r.id.startswith('sump-'):
+            continue
+        step = getattr(r,'pitch_mm',41)*.001 if r.kind=='rivet' else .019
+        pts = np.linspace(a,b,max(2,round(np.linalg.norm(a-b)/step)+1))
+        mask = (((pts[:,None]-center)/radius)**2).sum(2).min(1)>1.
+        x,y = pts.T
+        mask &= ~((x< -lights.landing_x[0])&(x> -lights.landing_x[1])&(y>.40))
+        mask &= (np.abs(x)>BREAK+.004) | (y>-.806)
+        mask &= (np.abs(x)<5.15) | (y>-.77)
+        yield r,pts,mask
+
+
+def install(assembly):
+    """Use the final, already pierced host for mounted heads and sheet edges."""
+    from skin_rivets import lap
+    host = Cast(assembly.meshes['Airframe/HighWingTrim'],2)
+    services = assembly.group('Airframe/WingServices','wing_hardware')
+    group = assembly.group('Airframe/Rivets','wing_hardware')
+    for s,hand in ((-1,'Left'),(1,'Right')):
+        heads = Fasteners(group('Rivet','Wing'+hand))
+        for face in (-1,1):
+            edge = services('LapEdge','UpperSkinJoints' if face>0 else 'SparLaps')
+            used = set()
+            for row,pts,ok in routes(s,face):
+                if row.kind=='rivet':
+                    for q in pts[ok]:
+                        key = tuple(np.round(q/.006))
+                        if key not in used:
+                            p,n = host.seat(q,face)
+                            heads.head(p,n)
+                            used.add(key)
+                    continue
+                if row.y0_m>.35:
+                    # The cap seam rolls around the nose with the section.
+                    ok &= pts[:,1] < (.325 if row.id.endswith('23.625') else row.y0_m-.003)
+                for a,b in np.diff(np.r_[False,ok,False].astype(int)).nonzero()[0].reshape(-1,2):
+                    if b-a>=2:
+                        lap(edge,host,face,pts[a],pts[b-1],.68,.029)
+        for r in records(s,1,('fastener',)):
+            stud(services('BrakeSteel','DoublerScrews'),*host.seat(xy(r,s),1),.005)
