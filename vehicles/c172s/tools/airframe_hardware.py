@@ -438,7 +438,7 @@ def pitot_probe(assembly, base):
 
     skin = Skin(base, ["HighWingTrim"], 2)
     hw = assembly.group("Airframe/WingHardware", "cabin_exterior")
-    x, y = -1.6494, 0.3168
+    x, y = -1.6488, 0.3142
     root = skin.point((x, y), -1)
     a, b = circle(40)
     seat = np.array([skin.point((x + 0.0155 * i, y + 0.027 * j), -1) for i, j in zip(a, b)])
@@ -461,26 +461,29 @@ def pitot_probe(assembly, base):
         p = root + rim_point + 0.0009 * Y - drop * Z
         stud(hw("Fasteners", "PitotCollar"), p - 0.0009 * n, n, 0.0041)
     # Oval stem gives way to a circular tube with a rounded turn and open bore.
-    start = root - 0.025 * Z
-    bend = root + 0.0013 * Y - 0.0961 * Z - 0.0023 * X
-    tube = hw("Fasteners", "PitotTube")
-    forward = unit(Y - 0.034 * X)
-    path = [start, bend + 0.042 * Z]
-    path.extend(bend + 0.032 * ((1 - np.cos(t)) * forward + (1 - np.sin(t)) * Z)
-                for t in np.linspace(0, np.pi / 2, 13))
-    path.extend(bend + d * forward for d in (0.044, 0.071, 0.105, 0.127))
+    # Sweep an ellipse normal to an analytic quarter circle. The inner
+    # radius stays positive even at the widest section of the mast.
+    tube = hw("ProbeSteel", "PitotTube")
+    forward = unit(Y - .034 * X)
+    across = unit(np.cross(forward, Z))
+    bend = root + .0009 * Y - .0905 * Z
+    radius = .033
+    path = [(bend + dz * Z, 0.) for dz in (.066, .052, .041)]
+    path.extend((bend + radius * ((1 - np.cos(t)) * forward + (1 - np.sin(t)) * Z), t)
+                for t in np.linspace(0, np.pi / 2, 21))
+    path.extend((bend + d * forward, np.pi / 2) for d in (.045, .071, .105, .127))
     rings = []
-    for i, center in enumerate(path):
-        tangent = unit(path[min(i + 1, len(path) - 1)] - path[max(0, i - 1)])
-        along = unit(np.cross(tangent, X))
-        rx = np.interp(i, [0, 2, 10, 16, 18], [0.015, 0.016, 0.0153, 0.0139, 0.0135])
-        ry = np.interp(i, [0, 2, 9, 15, 18], [0.026, 0.0265, 0.017, 0.0145, 0.0135])
-        rings.append(center + rx * np.outer(a, unit(np.cross(along, tangent))) + ry * np.outer(b, along))
+    for center, angle in path:
+        tangent = np.sin(angle) * forward - np.cos(angle) * Z
+        along = np.cross(tangent, across)
+        taper = np.cos(angle)**2
+        rx, ry = .0118 + .0033 * taper, .0118 + .0147 * taper
+        rings.append(center + rx * np.outer(a, across) + ry * np.outer(b, along))
     tube.loft(rings)
     tip = hw("Brushed", "PitotNose")
     tip.revolve(bend, forward, [
-        (0.126, 0.0136), (0.129, 0.0136), (0.130, 0.0133), (0.132, 0.0136),
-        (0.139, 0.0128), (0.146, 0.0108), (0.153, 0.0074), (0.159, 0.0033),
+        (0.126, 0.0121), (0.129, 0.0121), (0.130, 0.0118), (0.132, 0.0121),
+        (0.139, 0.0115), (0.146, 0.0100), (0.153, 0.0074), (0.159, 0.0033),
         (0.1595, 0.0029), (0.1595, 0.0021), (0.152, 0.0021),
     ], 32)
     hw("HardRubber").bar(bend + 0.152 * forward, bend + 0.155 * forward, 0.0021, 24)

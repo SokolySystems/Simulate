@@ -56,7 +56,7 @@ REAR = np.array(
 )
 RAIL = np.array(
     [
-        (0.305, 0.621, 0.535),
+        (0.294, 0.614, 0.535),
         (0.26, 0.61, 0.538),
         (0.18, 0.605, 0.539),
         (0.08, 0.60, 0.54),
@@ -365,10 +365,10 @@ def doors(assembly, side, panes, panels, seals):
                 continue
             opening = baggage_opening()
         outer = outline(opening, side)
-        inner = outline(opening, side, 0.0036 if kind == "door" else 0.0022)
+        inner = outline(opening, side, 0.0025 if kind == "door" else 0.0022)
         holes.append(outer)
         returns(assembly, kind, outer, side, reshape)
-        joint(seals, outer, inner, side * X, 0.006)
+        joint(seals, outer, inner, side * X, 0.003)
         glass = [panes[side, "door"]] if kind == "door" else []
         patch(panels, inner, glass, (1, 2), side < 0, lambda y, z: (side * width(y, z), y, z))
     return holes
@@ -385,12 +385,9 @@ def cabin(assembly, glass):
     for side in (-1, 1):
         sign = np.array([side, 1, 1])
         e = glass["screen"]
-        sill = e[(e[:, 0] * side >= -1e-6) & (e[:, 1] > 0.493) & (e[:, 2] < 0.36)]
-        sill = sill[np.argsort(sill[:, 0] * side)]
-        post = e[(e[:, 0] * side > 0.531) & (e[:, 1] <= 0.502 + 1e-5)]
-        post = post[np.argsort(post[:, 2])]
-        sill = sill[:33]
-        assert len(sill) == 33 and len(post) == 13
+        # Ordered cut edges include both shared endpoints of every strip.
+        sill = np.vstack((e[:1], e[:87:-1]))[32::side]
+        post = e[:13] if side < 0 else e[88:75:-1]
         # Terminate the metal inside the gasket. The apron ends at the firewall cheek.
         rows = np.linspace(sill, crown() * sign, 8)
         grid(apron, rows, side < 0)
@@ -417,26 +414,29 @@ def cabin(assembly, glass):
 
 
 def aft_roof(mesh, side, glass, screen, sign):
-    head = screen[(screen[:, 0] * side >= -1e-6) & (screen[:, 2] > 0.61) & (screen[:, 1] > 0.32)]
-    head = head[np.argsort(head[:, 0] * side)][:33]
-    assert len(head) == 33
+    # The header and both posts share corner vertices. Walk the rim
+    # directly so no lower-post point gets picked up at the rolled end.
+    head = screen[44:77] if side > 0 else screen[44:11:-1]
     edge = REAR[:, [2, 0, 1]] * sign
     rows = []
     for i, (y, z, w) in enumerate(RAIL):
         peak = np.interp(
             y,
-            [-1.32, -1.12, -0.92, -0.7, -0.4, -0.15, 0.1, 0.26, 0.327],
-            [0.505, 0.61, 0.675, 0.724, 0.769, 0.796, 0.811, 0.802, 0.797],
+            [-1.32, -1.12, -.92, -.7, -.4, -.22, -.12, -.02, .08, .18, .26, .294],
+            [.505, .610, .675, .724, .769, .784, .782, .771, .748, .717, .684, .670],
         )
-        x = np.linspace(0, 1, 15)
-        # Flatten the header above the outer bends of the installed headliner.
+        x = np.abs(head[:, 0] / head[-1, 0])
+        # Roll the crown onto the shoulder of the wing root.
         roll = np.clip((y + 0.04) / 0.24, 0, 1)
-        arc = 0.35 * x**2 + 0.65 * x**10
-        h = peak - (peak - z) * ((1 - roll) * arc + roll * (0.12 * x**2 + 0.88 * x**13))
+        # The quarter rail meets the turned-down end of the root cover.
+        # Keep the crown full across this frame without lifting the glazing edge.
+        shoulder = np.interp(y, [-1.32, -1.12, -1.02, -.82], [0, 4, 4, 0])
+        arc = 0.35 * x**2 + 0.65 * x**(10 + shoulder)
+        h = peak - (peak - z) * ((1 - roll) * arc + roll * (0.28 * x**2 + 0.72 * x**8))
         rows.append(np.stack((side * x * w, x * 0 + y, h), 1))
-    # Header to cabin. Use a chart to join unequal edge counts.
-    patch(mesh, np.vstack((head, rows[0][::-1])), axes=(0, 1))
-    grid(mesh, rows, side > 0)
+    # Carry the header section aft to the first rail. Use matching
+    # stations through the turn so the glass never meets a flat end cap.
+    grid(mesh, [head, *rows], side > 0)
     spine = chain([(0, -1.32, 0.505), (0, -1.48, 0.45), (0, -1.72, 0.304), (0, AFT, 0.232)], 0.046)
     rear = np.insert(ROOF, 1, AFT, axis=1) * sign
     outline = np.vstack((rows[-1], edge[1:], rear[-2::-1], spine[-2:0:-1]))

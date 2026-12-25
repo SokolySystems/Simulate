@@ -74,6 +74,9 @@ def oil_rim(margin):
         t = np.arange(count)[:, None] / count
         pts.extend((1-t)**3*a + 3*t*(1-t)**2*b + 3*t**2*(1-t)*c + t**3*d)
     edge = np.array(pts) / 1000
+    # The forward crown and its button row sit slightly farther forward.
+    t = np.clip((edge[:, 1] - 1.27) / .050, 0, 1)
+    edge += t[:, None] * [.00055, .00106]
     forward = unit(np.roll(edge, -1, axis=0) - edge)
     normal = forward @ np.array([[0, 1], [-1, 0]])
     return edge + margin * unit(normal + np.roll(normal, 1, axis=0))
@@ -81,7 +84,7 @@ def oil_rim(margin):
 
 def latch(part, host):
     """Recessed round slotted cam. The piano hinge is beneath the sheet."""
-    p, n = host.seat((0.3437, 1.2653), 1)
+    p, n = host.seat((.34335, 1.2639), 1)
     part("Oxide").revolve(p, n, [(-0.003, 0.013), (0.0008, 0.013)], 32)
     part("Enamel").revolve(p, n, [(0.0006, 0.0117), (0.0016, 0.0117), (0.0019, 0.0107)], 32)
     u = unit(np.cross(n, X + Y))
@@ -127,8 +130,8 @@ def plating(assembly, side, upper, rows, shell):
             # Flush retains outside the rebate. Two at the forward edge
             # are also visible with the inspection door raised in 0460.
             for x, y in [(0.2166, 1.1915), (0.2583, 1.1925), (0.2985, 1.1919),
-                         (0.3423, 1.1991), (0.3806, 1.2256), (0.3936, 1.3115),
-                         (0.3551, 1.3325), (0.2449, 1.3388)]:
+                         (0.3423, 1.1991), (0.3806, 1.2256), (.39406, 1.31238),
+                         (.35565, 1.33356), (0.2449, 1.3388)]:
                 p, n = host.seat((x, y), out)
                 part("Heat", "OilRings").revolve(p, n, [
                     (-0.001, 0.0029), (0.00025, 0.0029), (0.00038, 0.0024),
@@ -249,13 +252,25 @@ def inlet(part, side):
         radial = .48 + .52 * fraction
         row += correction * [side * radial, fraction, radial]
     grid(part("WhitePaint"), rings, side < 0, True)
+    # Continue the split below the three screws along the inner return.
+    # Including the diagonals keeps the bead on both triangles of each fold.
+    def crossing(a, b):
+        return a + (b - a) * ((SPLIT - a[2]) / (b[2] - a[2]))
+
+    seam = [crossing(rings[1][58], rings[1][59])]
+    for a, b in zip(rings[1:], rings[2:]):
+        seam.extend((crossing(a[58], b[59]), crossing(b[58], b[59])))
+    part("LapEdge", "DuctJoint").sweep(seam, .00074, Z, 6)
     back = rings[-1].copy()
     back[:, 1] = 1.767
     grid(part("Baffle"), [rings[-1], back], side < 0, True)
     part("HardRubber").cap(back[::side])
     cylinder_bank(part, side)
     for ring, rake in ((1, 0.15), (3, 0.19), (5, 0.18)):
+        # The three fasteners straddle the split, on its raised edge.
+        # Follow the throat between stations so the heads stay seated.
         p = rings[ring][60]
+        p = p + .0013 * unit(rings[ring + 1][60] - p) + .0009 * Z
         stud(part("Fasteners"), p, unit(side * X + rake * Y), 0.0049)
     return rings[0]
 
@@ -274,10 +289,25 @@ def cylinder_bank(part, side):
         plate.box((-0.202, front + 0.002, -0.051), (0.071, 0.003, 0.056), 0.002, 3)
         for x, z, depth in ((0.208, 0.002, 0.002), (0.231, -0.030, 0.0035)):
             stud(part("Fasteners"), np.array([-x, front + depth, z]), Y, 0.005)
+        # The lower line turns down just inside the shield. Two short
+        # metal collars stand out against the hose in the port opening.
+        path = np.array([[-.161, 1.862, -.053], [-.152, 1.849, -.034],
+                         [-.151, 1.845, -.013], [-.155, 1.842, .011],
+                         [-.165, 1.835, .025], [-.188, 1.821, .029]])
+        part("HardRubber", "ReturnLine").sweep(path, .010, Y, 14)
+        for a, b in ((0, 1), (2, 3)):
+            p, q = path[[a, b]]
+            part("Brushed", "LineFerrules").bar(.75*p + .25*q, .4*p + .6*q, .0116, 14)
     else:
         plate.box((0.182, front - 0.007, 0.035), (0.027, 0.004, 0.048), 0.002, 3)
         part("Heat").bar((0.178, 1.81, -0.038), (0.178, 1.864, -0.038), 0.031, 28)
     part("Oxide").box((side * 0.263, 1.797, 0.088), (0.172, 0.028, 0.146), 0.012)
+    # Parallel fins visible above the folded baffle in the port inlet.
+    for i in range(26):
+        x = side * (.205 + i * .0051)
+        part("BrakeSteel", "CoolingFins").box(
+            (x, 1.816, .093), (.0017, .019, .121), .0006, 1
+        )
     tube = np.array([0.151 * side, 1.835, 0.131])
     part("Heat").bar(tube, tube + side * 0.204 * X, 0.009, 16)
     for x in (0.183, 0.250):
@@ -341,10 +371,13 @@ def bowl(assembly):
     front = Cast(part("WhitePaint"), 1)
     for s in (-1, 1):
         for x, z in [(0.395, 0.0393), (0.2319, 0.1847), (0.152, 0.197)]:
-            stud(part("Fasteners"), *front.seat((z, s * x), 1), 0.005)
-        for x1, x2 in [(0.130, 0.158), (0.366, 0.405)]:
-            edge = [np.array([s * x, face_y(x, SPLIT), SPLIT]) for x in np.linspace(x1, x2, 9)]
-            part("Seam").sweep(edge, 0.00092, Z, 6)
+            p, n = front.seat((z + .0011, s * x - .0008), 1)
+            stud(part("Fasteners"), p - .0012 * n, n, .005)
+        for a, b in [(.116, .1601), (.359, .412)]:
+            # Continue the split onto the rolled lip of each intake.
+            # Both runs end on solid sheet before the intake throat.
+            edge = [front.point((SPLIT, s * x), 1, .00034) for x in np.linspace(a, b, 17)]
+            part("Seam").sweep(edge, .00069, Z, 6)
 
 
 def build(assembly):
@@ -437,6 +470,10 @@ def accessories(assembly):
         ]:
             if s < 0 and uv == (1.1181, 0.105):
                 uv = (1.1165, .1031)
+            if s > 0 and uv[1] < .05:
+                # The four forward fasteners in 0457 lie below their
+                # opposite numbers. Leave the port row on its 0436 line.
+                uv = (uv[0] - .001, uv[1] - .0036)
             p, n = top.seat(uv, s)
             stud(hw("Fasteners"), p, n, 0.0066)
             hw("Oxide").bar(p + 0.00067 * n, p + 0.00079 * n, 0.001, 8)

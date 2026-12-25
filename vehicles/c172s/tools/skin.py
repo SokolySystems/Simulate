@@ -27,6 +27,7 @@ FINISHES.update(
         "BayPaint": ((.175, .162, .15), .04, .71),
         "Rivet": ((0.701, 0.707, 0.724), 0.13, 0.258),
         "Baffle": ((0.065, 0.066, 0.068), 0.34, 0.51),
+        "ProbeSteel": ((.31, .304, .289), .14, .71),
         "Shield": ((0.36, 0.352, 0.331), 0.39, 0.48),
         "BrakeSteel": ((0.211, 0.132, 0.093), 0.48, 0.59),
         "RunwayDust": ((.108, .101, .097), .0, .94),
@@ -48,7 +49,10 @@ FINE = ("Fasteners", "Pressings", "Bushing", "FixedKnuckles", "Hinge", "OilRings
         "OilButtons", "LapJoints", "DoorSeal", "DoorRebates", "CuffBoltsLeft",
         "CuffBoltsRight", "WireScreen", "BladeDiamonds", "Knuckles", "HingePins",
         "AxleCollar", "WearBands", "InflationLeft", "CuffLapLeft", "CuffLapRight", "SparLaps",
-        "QuarterLap", "BoardingTread", "RootSleeve", "RootBead", "InboardSeam", "SaddleScrews", "CuffRivetsLeft", "CuffRivetsRight")
+        "QuarterLap", "BoardingTread", "RootSleeve", "RootBead", "InboardSeam",
+        "SaddleScrews", "CuffRivetsLeft", "CuffRivetsRight", "SaddleScrewsDark",
+        "GroundTrimRivets", "HingeWeb", "HingeHem", "RootRing", "RootCollar",
+        "RootPivot", "RootBush", "StabilizerLip", "FlapLip", "PitotCollar")
 
 
 def exterior_mounts(stage, base):

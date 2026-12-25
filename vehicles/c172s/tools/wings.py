@@ -46,7 +46,7 @@ def pitot_ports(mesh, skin, group):
     # Distances from the lid centres in mm, from 0432–34. The two
     # triangles have different pitches. Keep the drives inside the roll.
     bolts = (
-        ((-0.6, 73.4, 1.8), (-59.6, -30.2, 0.3), (62.0, -38.6, 1.5)),
+        ((-2.8, 72.7, 2.9), (-59.6, -30.2, 0.3), (62.0, -38.6, 1.5)),
         ((-2.8, 70.6, 0.45), (-60.9, -22.3, 0.2), (59.0, -28.7, 0.6)),
     )
     for center, radius, pattern in zip(PITOT_PORTS, (0.078, 0.080), bolts):

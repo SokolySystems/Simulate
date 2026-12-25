@@ -38,7 +38,7 @@ MAX_EDGE_M = 0.025
 REG_MAX_EDGE_M = 0.015
 
 SKIN_NAMES = {
-    "CabinWhite", "TailCone", "Fin",
+    "CabinWhite", "TailCone", "Fin", "TailServices/HingeHem",
     "CabinStripe",
     "CabinTrim",
     "CabinDark",
@@ -1109,11 +1109,11 @@ def title_ribbons(word, y, z, h, w, stroke, side):
 def fin_title(side):
     """Place original lettering within the separate bounding boxes in 0448 and 0452."""
     lines = (
-        ("Skyhawk", -4.8965, 0.5390, 0.1201, 0.0452, 0.0046),
-        ("SP", -5.0240, 0.4710, 0.1300, 0.1410, 0.036),
+        ("Skyhawk", -4.9060, 0.5377, 0.1201, 0.0452, 0.0036),
+        ("SP", -5.008, 0.464, 0.136, 0.153, 0.029),
     ) if side < 0 else (
-        ("Skyhawk", -5.0198, 0.5553, 0.1101, 0.0436, 0.0046),
-        ("SP", -4.9052, 0.4811, 0.1233, 0.1320, 0.035),
+        ("Skyhawk", -5.0198, 0.5553, 0.1101, 0.0436, 0.0036),
+        ("SP", -4.887, 0.465, 0.136, 0.146, 0.029),
     )
     result = []
     for word, y, z, h, w, stroke in lines:
@@ -1129,6 +1129,18 @@ def fin_title(side):
                 False,
             )
         )
+    # Narrow two-colour sweep across the block letters, under the script.
+    _, y, z, _, width, _ = lines[1]
+    path = [(y + side * dx * width, z + dz) for dx, dz in (
+        (-.90, .062), (-.66, .054), (-.46, .053), (-.23, .060),
+        (.23, .094), (.51, .109), (.78, .114), (1.04, .112),
+    )]
+    for label, mat, radius, lift in (
+        ("FlashEdge", "MatLiveryWhite", .008, .00067),
+        ("FlashLine", "MatLiveryMaroon", .004, .00079),
+    ):
+        trace = _stroke_ribbon(catmull_rom_2d(path, 3), radius)
+        result.append((label, mat, trace, lift, .06, False, False))
     return result
 
 
@@ -1161,7 +1173,7 @@ def paint_sheets(polys, caster, side, standoff, smooth, rudder, registration):
                                 if (name, face) in seen:
                                     continue
                                 seen.add((name, face))
-                                for patch in facet_paint(tri, pts, nrm, face, side, standoff):
+                                for patch in facet_paint(tri, pts, nrm, face, side, standoff, owner == "Rudder"):
                                     group = name.split("/")[-2] if name.endswith("/CabinStripe") and "/Doors/" in name else owner
                                     groups.setdefault(group, []).append(patch)
     # A diagonal flip may expose a second short edge at a stripe tip.
@@ -1259,9 +1271,10 @@ def weld_paint(tris, side):
     return [[points[k] for k in f] for f in faces if f]
 
 
-def facet_paint(tri, pts, normals, face, side, height):
+def facet_paint(tri, pts, normals, face, side, height, rudder):
+    """On the swept rudder both skins can lie to port. Winding identifies the side."""
     xyz = [pts[i] for i in face]
-    if any(p[0] * side < -1e-7 for p in xyz):
+    if not rudder and any(p[0] * side < -1e-7 for p in xyz):
         return
 
     def edge(a, b, p):

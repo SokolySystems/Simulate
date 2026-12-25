@@ -160,22 +160,23 @@ def joint(mesh, outer, inner, normal, depth=0.004):
         grid(mesh, [top, bottom], reverse=normal.sum() < 0, wrap=True)
 
 
-def stud(mesh, p, n, r=0.0058):
-    """Separate bevelled fastener with a short shank seated below the surface."""
-    if r < 0.004:
+def stud(mesh, p, n, r=0.0058, *, recessed=False):
+    """Seat a bevelled head, retaining a visible cross drive even on small screws when requested."""
+    if r < 0.004 and not recessed:
         mesh.revolve(p, n, [(-0.002, r), (0.0006, r), (0.0016, 0.7 * r)], 10)
         return
     # The drive well has four tapered arms. Leave a true floor in the recess.
     u, v, w = frame(n)
     c, s = circle(16)
     radial = np.outer(c, u) + np.outer(s, v)
-    rings = [p + h * w + k * r * radial for h, k in (
+    rise = min(1.0, r / 0.004) * w
+    rings = [p + h * rise + k * r * radial for h, k in (
         (-0.0019, 0.99), (0.00065, 1), (0.00165, 0.77), (0.00186, 0.62)
     )]
     cross = radial * np.tile([0.54, 0.28, 0.18, 0.28], 4)[:, None]
-    rings.append(p + 0.00185 * w + r * cross)
+    rings.append(p + 0.00185 * rise + r * cross)
     grid(mesh, rings, False, True)
-    floor = p + 0.00072 * w + 0.72 * r * cross
+    floor = p + 0.00072 * rise + 0.72 * r * cross
     grid(mesh, [rings[-1], floor], False, True)
     mesh.cap(floor)
     mesh.cap(rings[0][::-1])

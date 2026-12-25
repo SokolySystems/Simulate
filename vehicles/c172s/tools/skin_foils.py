@@ -175,6 +175,23 @@ def wing_row(x, section):
         row = fixed(x, nose, aft, z, end, 0.106 - 0.023 * (x - 0.48) / (OUTER - 0.48),
                     radius + 0.001)
         row = wing_camber(row, x)
+        if x < .57:
+            # The inboard rib tucks behind the glass. Turn the nose
+            # tangent progressively into the roof, including the lower
+            # quadrant, instead of exposing a flat rib through the screen.
+            tuck = np.interp(x, [.478, .505, .527, .544, .57], [1, .93, .72, .34, 0])
+            front = np.clip((row[:, 1] + .18) / .63, 0, 1)
+            # Behind the leading edge the root is full-depth at the
+            # antenna flange. The inboard return follows the roof.
+            rear = np.interp(x, [.478, .505, .519], [1, .20, 0])
+            blend = np.clip((row[:, 1] + .40) / .58, 0, 1)
+            tuck = rear + (tuck - rear) * blend**2 * (3 - 2 * blend)
+            row[:, 1] -= .165 * front**2 * tuck
+            # Carry the profile into the roof aft of the header. Compress
+            # both surfaces to the depth of the roof return at the inner rib.
+            z = np.interp(row[:, 1], [-.85, -.65, -.40, -.18, 0, .15, .285],
+                          [.569, .609, .635, .658, .662, .645, .621])
+            row[:, 2] += tuck * (z + .28 * (row[:, 2] - .70) - row[:, 2])
         if not flap:
             # IMG_0455. The rotating nose comes closest to the lower lip
             # near midspan. Fit the two edges separately to the hinge sweep.
@@ -233,19 +250,39 @@ def flap_root(assembly, side):
     """Fixed continuation of the root behind the rear spar beside the first bead in 0454."""
     fairing = assembly.group("Airframe/WingServices", "wing_structure")("Enamel", "RootCover")
     rows = []
-    for x in [0.452, 0.478, 0.501, 0.522, 0.539, 0.553, 0.559, 0.564]:
-        aft = -1.179 - 0.065 * ((0.564 - x) / 0.112)**2
-        section = wedge(side * x, -0.850, 0.674, 0.031, aft, 0.642, 0)
+    for x in [.401, .423, .449, .478, .485, .494, .505, .519, .527, .538, .544, .555, .564]:
+        # Close the root into the tapered cabin shoulder. The old constant
+        # height extension cantilevered its inboard corner over the aft pane.
+        t = np.clip((.564 - x) / .163, 0, 1)
+        roll = 1 - np.sqrt(1 - t*t)
+        aft = -1.175 + .192 * roll
+        # Seat the rolled nose between the two rear spar edges. Use
+        # the same rib stations as the fixed panel, even under the roof.
+        rib = wing_row(x, "Flap")
+        lo, hi = rib[[0, -1], 2]
+        r = (hi - lo) * .49
+        z = (hi + lo) * .5 - max(.478 - x, 0) * .32
+        height = .644 - .185 * roll
+        section = wedge(side * x, -.846 - .22 * r, z, r, aft, height, 0)
         rows.append(section)
     foil(fairing, rows, side < 0)
+
+
+def leading_fillet(assembly, side):
+    """Continue the nose radius inboard of the constant-chord wing panel."""
+    root = assembly.group("Airframe/WingServices", "wing_structure")("WhitePaint", "RootNose")
+    ribs = [.478, .485, .494, .505, .519, .527, .538, .544, .555, .575]
+    rows = np.array([wing_row(x, "Flap") for x in ribs]) * [side, 1, 1]
+    foil(root, rows, side < 0)
 
 
 def flight_surfaces(assembly, base):
     wing = assembly.group("Airframe", "wing_structure")("WhitePaint", "HighWingTrim")
     for s, hand in ((-1, "Left"), (1, "Right")):
+        leading_fillet(assembly, s)
         panels = []
         for name, xs in (
-            ("Flap", np.r_[np.linspace(0.478, 1.366, 10), np.linspace(1.4, 1.89, 15),
+            ("Flap", np.r_[np.linspace(.575, 1.366, 10), np.linspace(1.4, 1.89, 15),
                            np.linspace(1.925, BREAK, 8)]),
             (
                 "Aileron",
@@ -343,7 +380,7 @@ def elevator_beads(left, right):
 
 def socket_setback(x):
     """Return depth behind the pivot for inner, middle and outer clevis pockets."""
-    return .024 if x > 1.4 else .019 if x > .65 else .017
+    return .0192 if x > 1.4 else .019 if x > .65 else .017
 
 
 def elevator_sections(left, right):
@@ -373,7 +410,7 @@ def elevator(assembly, s, hand):
             cuts.extend([len(rows) - 1, len(rows)])
         recessed = False
         for x, h, pocket in elevator_sections(left, right):
-            y = trim_line(x) + 0.004 if trim else elev_te_y(x)
+            y = trim_line(x) + 0.0016 if trim else elev_te_y(x)
             if recessed != pocket:
                 cuts.extend([len(rows) - 1, len(rows)])
                 recessed = pocket
@@ -385,7 +422,7 @@ def elevator(assembly, s, hand):
                 # exposed length of torque tube is visible above both roots.
                 shape[:, 0] = s * np.interp(
                     -shape[:, 1], [0, .024, .085, .16, .265, .55],
-                    [.105, .110, .120, .136, .143, .201],
+                    [.098, .102, .115, .136, .150, .201],
                 )
             if pocket:
                 # Short return into the aperture. The bearing remains exposed
@@ -429,7 +466,7 @@ def trim_tab(assembly):
         "ControlSurfaces/Elevator/TrimTab", "elevator", [("trim_elevator", pivot, axis, -1.0, False)]
     )
     rings = [
-        wedge(x, trim_line(x) - 0.005, z, 0.006, elev_te_y(x), 0.0125, h)
+        wedge(x, trim_line(x) - 0.0017, z, 0.006, elev_te_y(x), 0.0125, h)
         for x, h in elevator_beads(TRIM_EDGES[0] + 0.003, TRIM_EDGES[1] - 0.003)
     ]
     foil(tab("Enamel", "Surface"), rings)
@@ -454,7 +491,7 @@ def stabilizer_lip(assembly, side):
     """Aluminium return above the hinge tube. The aft hem stands clear of its sweep."""
     lip = assembly.group("Airframe/TailServices", "cabin_exterior")("Enamel", "StabilizerLip")
     # Positive winding in YZ as the loft advances along X.
-    section = np.array([[0.040, 0.0349], [0.017, 0.0347], [0.017, 0.0333],
+    section = np.array([[0.040, 0.0349], [0.009, 0.0347], [0.009, 0.0333],
                         [0.040, 0.0331]])
     rings = [ELEV + np.column_stack((np.full(len(section), x), section)) for x in
              np.linspace(0.087 * side, 1.539 * side, 25)]
@@ -465,15 +502,20 @@ def stabilizer_lip(assembly, side):
     lip.cap(rings[-1])
 
 
+def stabilizer_section(x):
+    """Turn the leading edge aft at the cone while holding the hinge spar."""
+    t = np.clip((.62 - x) / .45, 0, 1)
+    turn = t*t*(3-2*t)
+    return fixed(x, .818 - .292*x - .064*turn, .035, .0445 - .0215*x + .048*turn,
+                 0, .059 - .014*x, .034) + ELEV
+
+
 def horizontal_tail(assembly):
     stab = assembly.group("Airframe", "cabin_exterior")("WhitePaint", "Stabilizer")
     for s, hand in ((-1, "Left"), (1, "Right")):
         rows = []
         for x in np.linspace(0.074, HORN - 0.005, 19):
-            rows.append(
-                fixed(s * x, 0.818 - 0.292 * x, 0.035, 0.0445 - 0.0215 * x,
-                      0, 0.059 - 0.014 * x, 0.034) + ELEV
-            )
+            rows.append(stabilizer_section(x) * [s, 1, 1])
         # Rounded leading portion of the tip, separated from the elevator horn.
         for t in np.linspace(0, np.pi / 2, 10):
             x = HORN - 0.001 + (TAIL / 2 - HORN + 0.001) * np.sin(t)
@@ -589,14 +631,19 @@ def rudder(assembly):
     part = assembly.group("ControlSurfaces/Rudder", "rudder")
     rows = []
     stations = [(-0.447, 0), (-0.432, 0), (-0.413, 0), (-0.35, 0)]
-    stations.extend((z, 0) for z in np.linspace(-.31, 1.172, 29))
+    stations.extend((z, 0) for z in np.union1d(
+        np.linspace(-.31, 1.172, 29), [-.235, -.214, -.199, -.181, -.164, -.149]
+    ))
     stations.extend((z, 0) for z in (1.19, 1.22, 1.30, 1.34, 1.36, 1.373, 1.39))
     for z, _ in stations:
         # Room for the rolled nose through 16 degrees. Increase the recess
         # towards the upper hinge as the fairing departs from the pin axis.
         gap = np.interp(z, [-0.447, -0.214, 0.04, 0.65, 1.19, 1.22, 1.30],
-                        [0.006, 0.006, 0.005, 0.009, 0.015, 0.020, 0.013])
-        y = fin_aft(z) - gap
+                        [.006, .006, .005, .009, .015, .020, .013])
+        # The relieved corner steps aft above the elevator bearing (0450).
+        notch = np.interp(z, [-.235, -.214, -.199, -.181, -.164, -.149],
+                            [0, .002, .012, .013, .003, 0])
+        y = fin_aft(z) - gap - notch
         te = rudder_te(z)
         # The lower rolled nose swells over the bearing, then tapers
         # rapidly to the narrow lower hem at the elevator cutout.
@@ -615,6 +662,9 @@ def rudder(assembly):
     part("WhitePaint", "TailLightShroud").revolve(
         lamp, -Y, [(-0.098, 0.008), (-0.067, 0.017), (-0.021, 0.020),
                    (-0.005, 0.019), (0, 0.016)], 24
+    )
+    part("Brushed", "TailLightRim").revolve(
+        lamp, -Y, [(-.011, .018), (-.009, .020), (-.006, .020), (-.005, .018)], 24
     )
     part("DoorSeal", "TailLightSeal").bar(lamp + 0.001 * Y, lamp - 0.002 * Y, 0.0155, 24)
     part("Chrome", "TailLightReflector").bar(lamp - 0.0018 * Y, lamp - 0.004 * Y, 0.014, 24)
