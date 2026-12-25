@@ -227,8 +227,9 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
             right = np.cos(tilt) * X - np.sin(tilt) * Z
             tab = center - .053 * X - .023 * Y + .0025 * Z
             group("Yellow").box(tab, (.026, .003, .050), .003, 3, (right, Y, np.cross(right, Y)), .001)
-            group("Chrome", "DisconnectCollar").bar(tab + .013 * Z + .006 * X, tab + .013 * Z + .006 * X - .006 * Y, .007)
-            group("Red").bar(tab + .013 * Z + .006 * X - .006 * Y, tab + .013 * Z + .006 * X - .012 * Y, .0058)
+            button = tab + .013 * Z + .0032 * X
+            group("Chrome", "DisconnectCollar").bar(button, button - .006 * Y, .007)
+            group("Red").bar(button - .006 * Y, button - .010 * Y, .0058)
             label = "Cabin/Controls/Pilot/DisconnectLabel"
             assembly.display(label, tab + .001 * X - .002 * Y - .002 * Z, .017, .012, "A/P\nDISC")
             assembly.metadata[label] = "HardRubber", "display_surface", joints, "A/P\nDISC"
@@ -255,8 +256,12 @@ def horn(wheel, center, hand):
         b, a = np.radians([bend, slope])
         if hand < 0:
             x -= 11 * np.clip((z - 10) / 60, 0, 1)
+        # The bevel under the switch narrows towards each cap (0393, 0420).
         if z > 47:
-            z += (z - 47) * .07
+            turn = (z - 47) / 33
+            x -= 3.8 * turn
+            y += 3.0 * turn
+            z += 2.7 * turn
         cap = center + .001 * np.array([hand * x, y, z])
         tangent = Y * np.cos(a) + Z * np.sin(a)
         across = hand * Z * np.cos(b) - X * np.sin(b)
@@ -323,24 +328,46 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
             group("Alloy", "Nylon").revolve(
                 grip - .025 * Y, -Y, [(0, .0102), (.004, .010), (.005, .009)], 28)
 
-    fixed("AnodizedBlack").box((.178, .595, -.075), (.047, .0016, .064), .003, 4)
-    fixed("HardRubber").box((.180, .591, -.076), (.008, .003, .057), .003, 3)
-    fixed("Blue").box((.176, .589, -.061), (.004, .001, .019))
-    fixed("Ivory").box((.176, .589, -.086), (.004, .001, .031))
+    flap_gate(assembly, fixed, fascia, flap_step)
+
+
+def flap_gate(assembly, fixed, fascia, step):
+    """0395, 0409 and 0412. The gap from UP to 10 is longer than the next two."""
+    extra = .0089
+    fixed("Scuffed").box((.178, .595, -.075), (.048, .002, .064), .003, 4)
+    fixed("AnodizedBlack").box((.178, .5937, -.075), (.038, .0008, .054), .003, 4)
+    fixed("HardRubber").box((.1785, .592, -.071), (.018, .002, .038), .003, 3)
+    fixed("Yellow").box((.1707, .590, -.078), (.002, .001, .018), .001, 3)
+    fixed("Ivory").box((.1707, .590, -.061), (.002, .001, .016), .001, 3)
     for i in range(4):
-        z = -.052 - i * .016
-        assembly.display(fascia + f"/Placards/Flap{i}", (.168, .591, z), .009, .005, str(10 * i))
-        fixed("Ivory").box((.172, .590, z), (.002, .002, .001))
+        z = -.055 - (i * step + extra if i else 0)
+        assembly.display(fascia + f"/Placards/Flap{i}", (.1657, .591, z), .008, .005, str(10 * i))
+        fixed("Ivory").box((.1618, .590, z), (.001, .001, .0005))
+        fixed("HardRubber").bar((.187, .593, z), (.187, .591, z), .0025, 14)
+    for text, z in (("WING", -.060), ("FLAPS", -.087)):
+        assembly.display(fascia + "/Placards/" + text, (.1597, .591, z), .004, .020, "\n".join(text))
+    for name, text, z, color in (("Upper", "1\n1\n0", -.062, "ScaleBlue"),
+                                  ("Lower", "8\n5", -.080, "Ivory")):
+        path = fascia + "/Placards/Arc" + name
+        assembly.display(path, (.1745, .589, z), .0056, .018, text)
+        assembly.metadata[path] = color, "display_surface", (), text
     for x in (.160, .196):
         for z in (-.049, -.1005):
             retaining_screw(fixed, np.array([x, .5942, z]), -Y, .0032)
     assembly.display(fascia + "/Placards/Flaps", (.179, .594, -.115), .044, .012, "AVOID SLIPS WITH\nFLAPS EXTENDED")
     flap = assembly.group(
         "Cabin/Controls/Flap", "cockpit_control",
-        [("flap_selector", (0, 0, 0), -Z, flap_step, True)],
+        [("flap_selector", (0, 0, 0), -Z, step, True),
+         ("flap_selector_off_up", (0, 0, 0), -Z, extra, True)],
     )
-    flap("Chrome").bar((.181, .591, -.052), (.181, .553, -.057), .0027, 16)
-    flap("Ivory", "Selector").box((.186, .549, -.057), (.026, .038, .008), .003, 4, bevel=.002)
+    flap("Chrome").bar((.181, .591, -.055), (.181, .553, -.060), .0026, 16)
+    blade = []
+    for y, width, thickness in ((.569, .016, .007), (.567, .018, .008),
+                                (.535, .026, .006), (.533, .025, .005)):
+        u, v = rounded(width, thickness, .0018, 4).T
+        ridge = .002 * (1 - abs(2 * u / width))
+        blade.append(np.column_stack([.183 + u, np.full_like(u, y), -.060 + v + ridge]))
+    flap("Ivory", "Selector").loft(blade)
 
 
 def trim_controls(assembly, fixed, fascia, trim_pointer_m, trim_turn):
@@ -430,8 +457,8 @@ def pedestal(assembly, fixed, fascia):
         ("Jack", "MIKE\nJACK", .066, -.155, .023, .012),
         ("Category", "THE MARKINGS AND PLACARDS INSTALLED IN\n"
          "NORMAL CATEGORY\nNO ACROBATIC MANEUVERS INCLUDING\nSPINS APPROVED",
-         .027, -.329, .106, .055),
-        ("Utility", "UTILITY CATEGORY\nSPIN RECOVERY\nFLIGHT INTO KNOWN ICING CONDITIONS\nDAY - NIGHT - VFR - IFR", .027, -.370, .106, .027),
+         .0285, -.332, .106, .050),
+        ("Utility", "UTILITY CATEGORY\nSPIN RECOVERY\nFLIGHT INTO KNOWN ICING CONDITIONS\nDAY - NIGHT - VFR - IFR", .0285, -.371, .106, .028),
         ("Shutoff", "FUEL SHUTOFF\nPULL OFF", .042, -.426, .042, .013),
     ):
         upper = name in ("Ignition", "Jack")

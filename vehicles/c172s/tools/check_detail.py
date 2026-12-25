@@ -324,7 +324,8 @@ def verify_cabin(stage, triangles, labels):
         ("Pilot/ControlWheel", ("pitch", "roll")), ("Copilot/ControlWheel", ("pitch", "roll")),
         ("LeftPedals/Charcoal", ("yaw",)), ("RightPedals/Charcoal", ("yaw",)),
         ("Trim/Yoke", ("trim_elevator",)), ("TrimPointer/Selector", ("trim_elevator",)),
-        ("Flap/Selector", ("flap_selector",)), ("throttle_left/Yoke", ("throttle_left",)),
+        ("Flap/Selector", ("flap_selector", "flap_selector_off_up")),
+        ("throttle_left/Yoke", ("throttle_left",)),
         ("mixture_left/Red", ("mixture_left",)),
     ):
         prim = stage.GetPrimAtPath(cabin + "Controls/" + group)
@@ -357,7 +358,11 @@ def verify_stage(path):
         name = str(prim.GetPath())
         omitted = prim.GetAttribute("sim:omitCabinLight").Get()
         if omitted:
-            check(prim.GetName() in ("Fasteners", "Washer", "Knurls"), f"missing light on {name}")
+            detail = ("Fasteners", "Washer", "Knurls", "Weave", "TrackHoles")
+            pile = prim.GetName() in ("BackNap", "ApronNap")
+            check(prim.GetName() in detail or pile, f"missing light on {name}")
+            check(bool(prim.GetAttribute("sim:omitOcclusion").Get()) == pile,
+                  f"unexpected shadow exclusion on {name}")
         role = prim.GetAttribute("sim:partRole").Get()
         if role in ("cabin_interior", "cockpit_control", "display_surface"):
             if not omitted and not name.endswith("/Screen"):

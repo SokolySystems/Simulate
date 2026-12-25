@@ -69,12 +69,12 @@ def usb(part, x, z):
 
 def fittings(assembly, part):
     # Black folded return and large nylon screw at the end of the two strips.
-    part("Crackle", "LeftReturn").box((-.488, .611, .013), (.014, .018, .084),
+    part("Crackle", "LeftReturn").box((-.492, .611, .013), (.014, .018, .084),
                                        .005, 3, bevel=.003)
     part("Crackle", "LeftReturn").box((-.475, .614, .019), (.022, .012, .098), .004)
-    washer(part, -.488, -.0045, y=.602)
-    for x in (-.3698, -.2398, -.112, -.003, .180, .223, .237, .312, .385):
-        washer(part, x, -.019 if x < -.2 else -.021)
+    washer(part, -.492, -.0068, y=.602)
+    for x in (-.3698, -.2398, -.112, -.003, .180, .223, .237, .307, .380):
+        washer(part, x, -.0208 if x < -.2 else -.021)
     for x in (-.328, -.229, -.113, .0, .180, .288, .377):
         washer(part, x, .291 if abs(x) < .32 else .283, .004)
     for x, z in ((-.464, .081), (.464, .174), (.465, .078), (-.0065, .180),
@@ -130,29 +130,29 @@ def switches(assembly, part):
     ignition(assembly, part)
     for x in (-.405, -.394):
         rocker(part, x, -.075, .0105, .029, "Orange")
-    label(assembly, "Master", "MASTER", -.400, -.050, .031)
+    label(assembly, "Master", "MASTER", -.400, -.0525, .027, .006)
     label(assembly, "Battery", "ALT  BAT", -.400, -.098, .031)
     label(assembly, "MasterOn", "ON", -.420, -.067, .012)
     names = ("FLAP", "INST", "AVN\nBUS 1", "AVN\nBUS 2", "TURN\nCOORD",
              "INST\nLTS", "G5", "ALT\nFLD", "WARN", "ELT")
     for i, (text, amps) in enumerate(zip(names, ("10", "5", "15", "15", "5", "5", "5", "5", "5", "1"))):
-        x = -.375 + i * .0205 + (.0205 if i > 6 else 0)
-        p = np.array([x, FACE, -.056])
+        x = -.3762 + i * .0207 + (.0205 if i > 6 else 0)
+        p = np.array([x, FACE, -.05545 - i * .00011])
         part("Retainer").bar(p, p - .005 * Y, .0077, 12)
-        length = .015 if i == 6 else .011
+        length = .0142 if i == 6 else .0098
         part("Yoke" if i == 6 else "Ivory").bar(p - .004 * Y, p - length * Y, .0058)
         key = PATH + f"Breaker{i}"
         assembly.display(key, p - (length + .0002) * Y, .006, .005, amps)
         if i != 6:
             assembly.metadata[key] = "Ivory", "display_surface", (), amps
         if text:
-            label(assembly, f"Bus{i}", text, x, -.042, .019, .011)
+            label(assembly, f"Bus{i}", text, x, -.042, .0165, .006 if i < 2 else .010)
     label(assembly, "Lights", "LIGHTS", -.313, -.073, .03, .0055)
     for i, text in enumerate(("FUEL\nPUMP", "BCN", "LAND", "TAXI", "NAV", "STROBE", "PITOT\nHEAT")):
-        x = -.375 + .0205 * i
-        p = np.array([x, FACE, -.096])
+        x = -.3762 + .02064 * i
+        p = np.array([x, FACE, -.0956 - .00015 * i])
         part("Chrome").bar(p, p - .005 * Y, .008, 6)
-        part("Retainer").bar(p - .004 * Y, p - .009 * Y, .0055)
+        part("Retainer").bar(p - .004 * Y, p - .008 * Y, .0055)
         tip = p - .028 * Y - .006 * Z
         part("Brushed").bar(p - .008 * Y, tip, .0022, 12, tip=.0036)
         part("Chrome").bar(tip, tip - .001 * Y, .0034, 12, tip=.0029)
@@ -174,13 +174,13 @@ def utility(assembly, part):
     knobs = (
         (-.0535, -.066, "RADIO LT\nPANEL LT"),
         (-.053, -.113, "GLARESHIELD LT\nPEDESTAL LT"),
-        (.272, -.044, "CABIN HT"),
-        (.280, -.082, "CABIN AIR"),
+        (.282, -.0422, "CABIN HT"),
+        (.280, -.0837, "CABIN AIR"),
     )
     for i, (x, z, text) in enumerate(knobs):
         p = np.array([x, FACE, z])
         part("Brushed").bar(p, p - .006 * Y, .010, 6)
-        tip = p - (.017, .018, .026, .029)[i] * Y
+        tip = p - (.017, .018, .0205, .032)[i] * Y
         part("Chrome").bar(p, tip, .0032)
         part("BlackGloss").revolve(tip, -Y, [(-.004, .013), (0, .015), (.003, .015),
                                             (.006, .011), (.012, .010), (.013, .009)])
@@ -190,10 +190,10 @@ def utility(assembly, part):
         else:
             # Stacked, flush-left legends behind the shafts in 0396.
             for row, line in enumerate((text, "PULL", "ON")):
-                width = (.021 if i == 2 else .024, .012, .007)[row]
+                width = (.018 if i == 2 else .020, .0105, .006)[row]
                 name = f"Vents{i}" + ("", "Pull", "On")[row]
-                label(assembly, name, line, x - .030 + width / 2,
-                      z + .006 - row * .0044, width, .0058)
+                label(assembly, name, line, x - (.039 if i == 2 else .030) + width / 2,
+                      z + .006 - row * .0042, width, .005)
     part("Brushed").revolve((-.099, FACE, -.0975), -Y, [(0, .006),
                              (.0012, .006), (.0021, .0045), (.0024, .0035)])
     part("BluedSteel").bar((-.099, .593, -.0975), (-.099, .5915, -.0975), .0034)
@@ -207,14 +207,47 @@ def utility(assembly, part):
     label(assembly, "Mixture", "MIX\nPULL\nLEAN", .041, -.066, .015, .016)
     starter = "PROTECT YOUR STARTER\nDO NOT CRANK STARTER\nFOR MORE THAN\n10 SECONDS"
     label(assembly, "Starter", starter, .115, -.072, .064, .041)
-    part("HardRubber").box((.381, .594, -.075), (.144, .006, .079), .004)
-    part("Crackle").box((.381, .591, -.075), (.141, .004, .075), .003, 3, bevel=.001)
-    part("Chrome").bar((.355, .589, -.052), (.355, .584, -.052), .009, 12)
-    part("BlackGloss").box((.355, .582, -.052), (.008, .008, .016), .002, 3, bevel=.001)
+
+
+def glovebox(part, angle=0.):
+    """0395–96 shut, 0398 and 0409 open. Rotate the lid and its catch about the piano hinge."""
+    # Reveal and folded liner behind the opening in the inclined fascia.
+    shell = part("DoorTrim", "Glovebox")
+    shell.box((.3805, .675, -.071), (.165, .003, .075), .004)
+    for x in (.298, .463):
+        shell.box((x, .635, -.071), (.003, .080, .075))
+    for z in (-.035, -.106):
+        shell.box((.3805, .635, z), (.165, .080, .003))
+    for x in (.301, .460):
+        part("Retainer").box((x, .604, -.073), (.006, .018, .064), .002)
+        for z in (-.051, -.091):
+            retaining_screw(part, np.array([x, .595, z]), radius=.0024)
+
+    hinge = np.array([.3835, .590, -.1048])
+    through = Y * np.cos(angle) + Z * np.sin(angle)
+    up = np.cross(X, through)
+    axes = (X, through, up)
+    part("Crackle", "Lid").box(hinge + .0355 * up - .0025 * X, (.164, .0025, .071),
+                               .003, 4, axes, .0008)
+    for j in range(7):
+        a = hinge + (.020 * j - .070) * X + .002 * Y
+        part("BluedSteel").bar(a, a + .0196 * X, .0021)
+    lock = hinge + .0523 * up
+    part("BlackGloss").bar(lock - .003 * through, lock, .009, 24)
+    part("BlackGloss").box(lock - .005 * through, (.008, .007, .016), .0025, 4, axes, .002)
+    part("Alloy").bar(lock, lock + .002 * through, .009, 24)
+    part("BlackGloss").bar(lock + .002 * through, lock + .021 * through, .0038, 16)
+    part("BlackGloss").sweep([lock + .020 * through, lock + .022 * through + .009 * X,
+                              lock + .017 * through + .015 * X, lock + .017 * through + .021 * X],
+                             .0026, up, 10)
 
 
 def lower_panel(assembly, part):
-    part("Crackle").box((0, .612, -.079), (.928, .034, .105), .006, 4, bevel=.002)
+    panel = part("Crackle")
+    panel.box((-.0835, .612, -.079), (.761, .034, .105), .004, 4, bevel=.002)
+    panel.box((.3805, .612, -.030), (.167, .034, .007), .002)
+    panel.box((.3805, .612, -.120), (.167, .034, .023), .002)
+    glovebox(part)
     part("Crackle").box((.008, .612, -.127), (.198, .034, .036), .012, 5, bevel=.002)
     # Padded lower returns step forward beside the pedestal (0396, 0410).
     for side, edge in ((-1, -.079), (1, .120)):
@@ -229,6 +262,8 @@ def lower_panel(assembly, part):
         [(.463, .601, .036), (.463, .600, -.113), (.466, .599, -.133),
          (.465, .598, -.143), (.460, .598, -.148), (.454, .598, -.149)],
         1., Y, section=rounded(.026, .010, .004, 3))
+    part("BluedSteel", "ReturnBracket").box((.456, .588, -.133), (.022, .024, .020), .006, 3, bevel=.003)
+    retaining_screw(part, np.array([.456, .576, -.133]), radius=.0032)
     # Hanging brake grip and its two bracket legs.
     for x in (-.333, -.220):
         part("BluedSteel").bar((x, .608, -.143), (x, .573, -.174), .005)

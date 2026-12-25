@@ -45,15 +45,24 @@ def extinguisher(assembly):
     part("Ivory").revolve(c, Y, [(-.024, .0393), (.051, .0393), (.051, .038),
                                   (-.024, .038)], 32, True)
     part("Retainer").box(c + .024 * Y - .041 * Z, (.054, .216, .010), .003, 3)
-    for y in (-.069, .068):
-        p = c + y * Y
-        part("Alloy").revolve(p, Y, [(-.009, .041), (.009, .041), (.009, .038), (-.009, .038)], 32, True)
-        latch = p - .037 * X + .024 * Z
-        part("Brushed").box(latch, (.016, .023, .006), .002, 2, bevel=.001)
-        part("Retainer").bar(latch, latch + .005 * Z, .003, 8)
-        for edge in (-.007, .007):
-            part("Alloy").bar(p + edge * Y + .041 * Z - .012 * X,
-                              p + edge * Y + .041 * Z + .012 * X, .002, 10)
+    p = c + .068 * Y
+    part("Alloy").revolve(p, Y, [(-.009, .041), (.009, .041), (.009, .038), (-.009, .038)], 32, True)
+    latch = p - .037 * X + .024 * Z
+    part("Brushed").box(latch, (.016, .023, .006), .002, 2, bevel=.001)
+    part("Retainer").bar(latch, latch + .005 * Z, .003, 8)
+    for edge in (-.007, .007):
+        part("Alloy").bar(p + edge * Y + .041 * Z - .012 * X,
+                          p + edge * Y + .041 * Z + .012 * X, .002, 10)
+    # Narrow wire bail and rolled foot, visible between the rails in 0419.
+    p = c - .069 * Y
+    part("Alloy").revolve(p, Y, [(-.004, .04), (.004, .04), (.004, .037),
+                                (-.004, .037)], 32, True)
+    bail = [p + .041 * (np.cos(a) * X + np.sin(a) * Z) for a in np.linspace(0, np.pi, 23)]
+    for side, end in ((-1, -1), (1, 0)):
+        q = bail[end] + .009 * side * X + .021 * Y
+        part("Brushed").bar(bail[end], q, .0016, 8)
+        part("Brushed").bar(q, q + .010 * side * X, .0016, 8)
+    part("Brushed").sweep(bail, .0016, Y, 8)
     bottle_print(assembly, c)
     valve = c + .152 * Y
     part("Alloy").bar(valve - .016 * Y, valve + .019 * Y, .014, 20)
@@ -62,7 +71,7 @@ def extinguisher(assembly):
                         valve - .036 * X + .013 * Y + .004 * Z,
                         .007, 16, tip=.0065)
     part("Alloy").bar(valve, valve + .028 * Z, .009, 16)
-    gauge = valve + .028 * Z
+    gauge = valve + .029 * Z + .0005 * Y
     part("Brushed").revolve(gauge, Z, [(0, .019), (.009, .019), (.011, .017),
                                       (.011, .015), (0, .015)], 32, True)
     part("RedJewel").bar(gauge, gauge + .008 * Z, .015, 32)
@@ -77,12 +86,12 @@ def extinguisher(assembly):
         valve + .019 * X + .024 * Y], 16), .001, Z, 7)
     # The cast handle flares around the pivot and bends away from the shell.
     grip = (
-        (-.012, .027, .005, .013, .010), (-.010, .027, .005, .016, .012),
+        (-.012, .027, .0064, .013, .010), (-.010, .027, .005, .016, .012),
         (.017, .024, .005, .024, .012), (.031, .025, .003, .015, .010),
-        (.058, .037, .000, .012, .009), (.065, .039, .000, .013, .010))
+        (.058, .037, .000, .012, .009), (.064, .039, .0006, .013, .010))
     part("Brushed").loft([valve + x * X + np.outer(y + a, Y) + np.outer(z + b, Z)
                            for x, y, z, w, h in grip for a, b in [rounded(w, h, .003, 2).T]])
-    pin = valve + .012 * X + .024 * Y
+    pin = valve + .012 * X + .024 * Y + .011 * Z
     part("Alloy").bar(pin - .007 * Z, pin + .014 * Z, .004, 12)
     part("Alloy").sweep(smooth_curve([valve + .015 * X + .015 * Y + .009 * Z,
         valve + .024 * X + .013 * Z, valve + .045 * X - .021 * Y + .010 * Z,

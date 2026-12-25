@@ -22,30 +22,35 @@ GRAIN_PITCH_M = {
 }
 # Finishes with a relief of their own in `relief.wgsl`, and the pitch of its pattern in metres.
 RELIEF = {
-    "Leather": ("leather", 0.024),
+    "Leather": ("leather", 0.0075),
     "Webbing": ("webbing", 0.0020),
     "Strap": ("webbing", 0.0020),
     "StrapWarp": ("webbing", 0.0020),
     "Textile": ("tweed", 0.0026),
-    "Carpet": ("fleece", 0.00072),
+    "Carpet": ("fleece", 0.00185),
     "Vinyl": ("leather", 0.013),
     "HubLeather": ("leather", 0.004),
     "Crackle": ("crackle", 0.0018),
     "Scuffed": ("handled", 0.030),
     "Quilt": ("wrinkled", 0.017),
     "Pocket": ("leather", 0.015),
-    "Sheepskin": ("shearling", 0.0085),
+    "FurBinding": ("shearling", 0.004),
+    "Sheepskin": ("shearling", 0.0059),
+    "SeatPile": ("shearling", 0.0096),
     "Speaker": ("tweed", 0.0018),
 }
 
 FINISHES = {
-    "Leather": ((0.352, 0.302, 0.258), 0.0, 0.42),
+    "Leather": ((0.255, 0.212, 0.184), 0.0, 0.37),
     "Piping": ((0.24, 0.224, 0.205), 0.0, 0.72),
     "DoorTrim": ((0.477, 0.458, 0.427), 0.0, 0.62),
-    "Textile": ((0.237, 0.195, 0.185), 0.0, 0.93),
-    "Carpet": ((0.111, 0.104, 0.087), 0.0, 0.98),
-    "Sheepskin": ((0.460, 0.446, 0.442), 0.0, 0.93),
-    "Liner": ((0.261, 0.253, 0.260), 0.0, 0.63),
+    "Textile": ((0.264, 0.224, 0.193), 0.0, 0.93),
+    "Carpet": ((0.157, 0.140, 0.115), 0.0, 0.98),
+    "FurBinding": ((0.007, 0.006, 0.008), 0.0, 0.96),
+    "InlayYarn": ((0.180, 0.146, 0.123), 0.0, 0.90),
+    "Sheepskin": ((0.534, 0.494, 0.493), 0.0, 0.93),
+    "SeatPile": ((0.534, 0.494, 0.493), 0.0, 0.93),
+    "Liner": ((0.231, 0.212, 0.206), 0.0, 0.63),
     "WindowTaupe": ((0.264, 0.229, 0.215), 0.0, 0.52),
     "Pocket": ((0.053, 0.066, 0.081), 0.0, 0.48),
     "Quilt": ((0.014, 0.015, 0.019), 0.0, 0.45),
@@ -83,11 +88,13 @@ FINISHES = {
     "Nylon": ((0.52, 0.54, 0.56), 0.0, 0.35),
     "Ivory": ((0.80, 0.76, 0.66), 0.0, 0.39),
     "Orange": ((0.90, 0.116, 0.024), 0.0, 0.37),
+    "ScaleBlue": ((0.33, 0.60, 0.82), 0.0, 0.4),
     "Blue": ((0.017, 0.25, 0.61), 0.0, 0.33),
     "Yellow": ((0.73, 0.62, 0.09), 0.17, 0.36),
     "CompassBrown": ((0.072, 0.046, 0.039), 0.0, 0.44),
     "LampStrip": ((0.92, 0.91, 0.87), 0.0, 0.35),
     "DisplayOff": ((0.009, 0.018, 0.026), 0.04, 0.19),
+    "GlazingRubber": ((0.093, 0.082, 0.078), 0.0, 0.41),
     "DoorSeal": ((0.083, 0.095, 0.105), 0.0, 0.61),
     "Seam": ((0.31, 0.316, 0.325), 0.0, 0.61),
     "Rib": ((0.615, 0.628, 0.638), 0.0, 0.39),
@@ -103,7 +110,8 @@ FINISHES = {
     "WhiteJewel": ((0.55, 0.54, 0.50), 0.08, 0.14),
     # Translucent finishes: (diffuse_rgb, metallic, roughness, opacity).
     "CoverGlass": ((0.86, 0.90, 0.92), 0.0, 0.04, 0.085),
-    "VisorTint": ((0.009, 0.018, 0.016), 0.0, 0.10, 0.91),
+    "VisorRail": ((0.071, 0.043, 0.056), 0.68, 0.26),
+    "VisorTint": ((0.0015, 0.0035, 0.0030), 0.0, 0.10, 0.958),
 }
 
 
@@ -592,8 +600,12 @@ class Assembly:
             prim.CreateAttribute("sim:partRole", Sdf.ValueTypeNames.Token).Set(role)
             # Keep sub-millimetre detail in the shadow geometry, without
             # tracing a separate irradiance sample for each facet.
-            if name.startswith("Cabin/") and name.endswith(("/Knurls", "/Fasteners", "/Washer")):
+            detail = ("/Knurls", "/Fasteners", "/Washer", "/Weave", "/TrackHoles")
+            if name.startswith("Cabin/") and name.endswith(detail):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
+            if name.endswith(("/BackNap", "/ApronNap")):
+                prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
+                prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
             if material in GRAIN_PITCH_M:
                 prim.CreateAttribute("sim:grainPitchM", Sdf.ValueTypeNames.Float).Set(
                     GRAIN_PITCH_M[material]

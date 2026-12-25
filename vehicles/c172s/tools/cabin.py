@@ -88,6 +88,17 @@ def inset_window(glass, outer, cabin, rim):
             (-0.012, -0.008),
         ],
     )
+    # The three beads of the interior glazing rubber turn together round
+    # the door corners. Leave the exterior bead and glass edge on the rim.
+    if path[:, 1].max() > 0.:
+        profile = []
+        for offset in (-.009, .001, .011):
+            for t in np.linspace(0., np.pi, 6, endpoint=False):
+                profile.append((offset - .005 * np.cos(t), -.072 - .0048 * np.sin(t)))
+        # The ledge reaches X 469 mm. Run the beads inboard of the
+        # ledge and the folding latch, then return through the trim.
+        profile.extend([(.016, -.072), (.006, -.031), (-.014, -.031)])
+        band(cabin("GlazingRubber", "WindowRubber"), profile)
     band(
         cabin("DoorSeal"),
         [(0, -0.012), (0.008, -0.014), (0.009, -0.004), (0.006, -0.003), (0, -0.003)],
@@ -174,9 +185,9 @@ def moulding(part, side):
     """Draw the folds and the latch recess into the vinyl below the fixed rails."""
     loops = []
     # The diagonal creases continue forward all the way under the dashboard.
-    for y in np.r_[np.linspace(-.59, .35, 40, endpoint=False), np.linspace(.35, .972, 22)]:
+    for y in np.r_[np.linspace(-.59, .35, 30, endpoint=False), np.linspace(.35, .972, 18)]:
         top = np.interp(y, [-.59, -.47, -.162, .31, .58, .832], [.064, .045, .069, .127, .128, .088])
-        z = np.linspace(-.585, top, 47)
+        z = np.r_[np.linspace(-.585, -.30, 7, endpoint=False), np.linspace(-.30, top, 31)]
         slope = -.020 + .063 * y
         forward = np.clip((y - .302) / .045, 0, 1)
         x = .482 - .013 * forward
@@ -216,32 +227,54 @@ def moulding(part, side):
         retaining_screw(part, [side * x, y, -.020 + .063 * y], -side * X, .0028)
 
 
+def inlay(mesh, side, edge):
+    """Dark cells in the woven insert. Each course is offset from the last."""
+    rng = np.random.default_rng(400)
+    for i in range(34):
+        for j in range(13):
+            y = -.968 + .0089 * i + .003 * (j % 2) + rng.uniform(-.0013, .0013)
+            lo, hi = edge(y)
+            z = lo + .007 + j * .0082 + rng.uniform(-.0016, .0016)
+            if z > hi - .008:
+                continue
+            theta = rng.uniform(-.53, .37) + np.arange(5) * (2 * np.pi / 5)
+            r = rng.uniform(.0029, .0048, len(theta))
+            cell = np.column_stack([np.full(5, side * .4376),
+                                    y + r * np.cos(theta), z + r * np.sin(theta)])
+            mesh.loft([cell - .00035 * X, cell + .00035 * X])
+
+
 def quarter_panel(part, side):
     """Rear moulding with a swept woven insert above a shallow shelf (0400)."""
     axes = (Y, -X, Z)
-    part("Liner").box((side * .458, -.972, -.270), (.719, .029, .622), .047, 6, axes, .011)
-    # Taper under the sloping window sill. The motif is woven into the
-    # insert. Small interlocking lozenges supply the coarse repeat.
+    part("Liner").box((side * .458, -.972, -.238), (.719, .029, .687), .042, 6, axes, .011)
+    # The lower moulding sweeps down over the wheel of the seat belt.
+    lip = []
+    for y in np.linspace(-1.081, -.618, 25):
+        u, v = rounded(.021, .018, .007, 3).T
+        z = -.139 - .191 * ((y + .61) / .46)**2
+        lip.append([side * .443, y, z] + np.outer(u, X) - np.outer(v, Z))
+    part("Liner", "PocketFold").loft(lip)
+
+    def edge(y):
+        t = (y + .976) / .311
+        floor = -.067 + .022 * t
+        return floor, floor + .010 + .099 * np.sin(1.39 * t)
+
     loops = []
-    for y in np.linspace(-1.178, -.665, 26):
-        t = (y + 1.178) / .513
-        h = .013 + .091 * np.sin(1.47 * t)
-        u, v = rounded(.010, h, .004, 3).T
-        loops.append([side * .443, y, -.107 + h / 2] + np.outer(u, X) - np.outer(v, Z))
+    for y in np.linspace(-.976, -.665, 26):
+        lo, hi = edge(y)
+        u, v = rounded(.010, hi - lo, .004, 3).T
+        loops.append([side * .443, y, (lo + hi) / 2] + np.outer(u, X) - np.outer(v, Z))
     part("Textile", "QuarterInsert").loft(loops)
-    for i in range(26):
-        y = -1.164 + i * .019
-        h = .013 + .091 * np.sin(1.47 * (y + 1.178) / .513)
-        for j in range(6):
-            offset = .012 + j * .016 + (i % 2) * .008
-            if offset < h - .012:
-                c = np.array([side * .4378, y, -.107 + offset])
-                lozenge = c + np.array([-.005 * Y, -.004 * Z, .005 * Y, .004 * Z])
-                part("Piping", "Weave").loft([lozenge - .0004 * X, lozenge + .0004 * X])
-    part("Liner", "ArmShelf").box((side * .435, -.926, -.126), (.540, .057, .036),
-                                  .014, 6, axes, .010)
-    for y in (-.720, -.754):
-        p = np.array([side * .433, y, -.109])
+    inlay(part("InlayYarn", "Weave"), side, edge)
+    shelf = []
+    for y in np.linspace(-.995, -.649, 15):
+        u, v = rounded(.055, .031, .010, 5).T
+        shelf.append([side * .434, y, edge(y)[0] - .016] + np.outer(u, X) - np.outer(v, Z))
+    part("Liner", "ArmShelf").loft(shelf)
+    for y in (-.713, -.747):
+        p = np.array([side * .433, y, edge(y)[0] - .0005])
         part("Alloy").revolve(p, Z, [(-.004, .010), (.003, .010), (.005, .008)], 20)
         part("Brushed").bar(p + .005 * Z, p + .0056 * Z, .006, 16)
     # Turn the liner down to the upper edge of the quarter light.

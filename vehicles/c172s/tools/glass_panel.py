@@ -281,25 +281,33 @@ def build(assembly, layout):
 def sheet_breakers(assembly):
     part = assembly.group(panel.FASCIA + "/Breakers")
     for row, (z, amps, titles) in enumerate((
-        (.0391, [5, 3, 3, 5], ["PFD", "ATT", "EIS", "USB"]),
-        (.0096, [5, 5, 5, 5, 5, 5, 5, 5, 10, 3],
+        (.0404, [5, 3, 3, 5], ["PFD", "ATT", "EIS", "USB"]),
+        (.00887, [5, 5, 5, 5, 5, 5, 5, 5, 10, 3],
          ["SPARE", "GAD", "SPARE", "COM2", "GPS1", "COM1", "XPDR", "", "SPARES", ""]),
     )):
         for i, (amp, title) in enumerate(zip(amps, titles)):
-            # Tighter spacing at the top and at the outer end of the lower strip.
+            # The mounting nut and the cap face have different parallax in
+            # 0394 and 0408. Keep the washer against the sheet at all stations.
             if row == 0:
-                x = -.4654 + i * .0188
+                x = -.4697 + i * .0194
+                height = z
             else:
-                x = -.409 + (i - 3) * (.0195 if i < 3 else .02005)
-            c = np.array([x, panel_sheet.FRONT, z])
-            collar = part("Alloy", "Brushed")  # Preserve the original binding path.
-            collar.bar(c, c - .003 * Y, .0076, 6)
-            collar.revolve(c, -Y, [(.003, .0066), (.004, .0069), (.006, .0068)])
-            part("HardRubber").revolve(c, -Y, [(.005, .006), (.0125, .006), (.013, .0056),
-                                              (.014, .0056), (.0145, .006), (.016, .0057),
-                                              (.0166, .005)], 18)
+                x = -.40951 + (i - 3) * .02053
+                height = z - (i - 3) * .00015
+            c = np.array([x, panel_sheet.FRONT, height])
+            collar = part("Alloy", "Brushed")
+            collar.bar(c, c - .0009 * Y, .0076, 24)
+            collar.bar(c - .0008 * Y, c - .0034 * Y, .0075, 6)
+            collar.revolve(c, -Y, [(.0034, .0066), (.0038, .0069), (.0052, .0065)])
+            # Raised edge of the spring washer shows beyond the six flats.
+            collar.revolve(c, -Y, [(.0008, .0076), (.0012, .0077), (.0014, .0072),
+                                   (.0014, .0065), (.0008, .0065)], 24, True)
+            face = c - .01136 * Y
+            part("HardRubber").revolve(face, Y, [
+                (.0002, .0043), (.0006, .005), (.0014, .0053), (.002, .0053),
+                (.0023, .0049), (.003, .0049), (.0032, .0055), (.009, .0056)], 24)
             path = panel.FASCIA + f"/Breakers/Row{row}/Button{i}"
-            assembly.display(path, c - .0168 * Y, .0075, .007, str(amp))
+            assembly.display(path, face, .0061, .0064, str(amp))
             assembly.uvs[path] = legend_uvs(.044, .06)
             if title:
                 breaker_legend(assembly, path, title, row, i)
@@ -307,23 +315,29 @@ def sheet_breakers(assembly):
 
 def breaker_legend(assembly, path, title, row, i):
     """0394 and 0408. The strip spacing changes between COM2 and GPS1."""
-    upper = [(-466.8, 16), (-449.9, 16), (-431.6, 14), (-412.4, 16)]
-    lower = [(-472.4, 20.5), (-452.4, 17), (-432.6, 20.5), (-412.7, 19.1),
-             (-388.9, 20), (-367, 21), (-344.5, 21), None, (-308, 55)]
+    upper = [(-469.3, 16), (-451.6, 16), (-432.4, 14), (-412.7, 16)]
+    lower = [(-471.7, 20.5), (-451.9, 17), (-431.4, 20.5), (-410.8, 19),
+             (-387.6, 20.8), (-366.42, 20.8), (-344.45, 20.8), None, (-308.5, 54.2)]
     x, width = (upper if row == 0 else lower)[i]
-    z = .0244 if row == 0 else -.0048
+    z = (.0266 + .00018 * i) if row == 0 else min(-.0051, -.0061 + .0002 * i)
     text = "-- SPARES --" if title == "SPARES" else title
     name = path + "Label"
     assembly.display(name, np.array([x * MM, panel_sheet.FRONT - .0006, z]), width * MM, .008, text)
     if title in ("PFD", "EIS", "ATT", "USB"):
-        assembly.uvs[name] = legend_uvs(.06, .003)
+        assembly.uvs[name] = legend_uvs(.089, .094)
     elif title == "SPARE":
-        assembly.uvs[name] = legend_uvs(.026, .068)
+        assembly.uvs[name] = legend_uvs(.075, .094)
+    elif title in ("COM1", "GPS1", "XPDR"):
+        assembly.uvs[name] = legend_uvs(.112 if title == "GPS1" else .105, .092)
     elif title == "COM2":
-        assembly.uvs[name] = legend_uvs(.034, .01)
+        assembly.uvs[name] = legend_uvs(.087, .092)
+    elif title == "SPARES":
+        assembly.uvs[name] = legend_uvs(.049, .088)
+    else:
+        assembly.uvs[name] = legend_uvs(.071, .094)
     # Continuous matte backing visible between the inscriptions.
     if i == 0:
-        left, right = (-475, -402) if row == 0 else (-482, -280)
+        left, right = (-479, -402) if row == 0 else (-483, -280)
         assembly.group(panel.FASCIA + "/Breakers")("HardRubber", "LabelStrips").box(
             ((left + right) * MM / 2, panel_sheet.FRONT - .0002, z),
             ((right - left) * MM, .0004, .010))

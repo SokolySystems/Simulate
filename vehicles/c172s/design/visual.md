@@ -5,7 +5,7 @@
 The two 172S liveries use the same bare-wheel airframe. The default tail is
 [N642SP, serial 172S8050](https://registry.faa.gov/AircraftInquiry/Search/NNumberResult?nNumberTxt=642SP).
 The [operator's equipment page](https://www.blueskyaa.com/aircraft/n642sp)
-lists a modern G3X and G5 installation. The owner’s photographs establish the
+lists the two electronic flight displays. The owner’s photographs establish the
 N642SP glass installation. The N172SP demonstrator retains the early steam-gauge layout
 comparable to the examples below. Historical installation dates are unknown.
 
@@ -77,9 +77,9 @@ assumptions. The references remain outside the package.
 
 | Owner views | Detail and modelling choice |
 |---|---|
-| 0399, 0400 | The front seats at X ±0.225 have thick grey fleece over the base and back. The rear bench at Y −0.861 has a continuous taupe leather cushion and back. Curve the inner bolsters around each place, split each lumbar and seat pad, gather the skin at each seam junction and roll the shoulder into the upper edge. The 6 mm fall at a seam is an estimate. Oval drum headrests have separate end piping. The front webs pass from a common roof cover through guides beside the headrests. Keep the rear lap webs black. |
+| 0399, 0400 | The front seats at X ±0.225 have thick grey fleece over the base and back. The rear cushion at Y −0.787 has a continuous taupe leather cushion and back. Curve the inner bolsters around each place, split each lumbar and seat pad, gather the skin at each seam junction and roll the shoulder into the upper edge. The 6 mm fall at a seam is an estimate. Oval drum headrests have separate end piping. The front webs pass from a common roof cover through guides beside the headrests. Keep the rear lap webs black. |
 | 0393, 0399, 0400 | The cream door panels have pressed folds, a dark pull in a recess and a tapered shelf. The quarter panel carries a patterned insert and two metal caps. Taupe returns follow the original glazing edges. The kick plate sits over the lower portion of the forward wall. |
-| 0398, 0403–0405 | Retain the cream posts. The upper outlet has a dark sleeve, the lower wall outlet a silver dish. The stepped headliner follows the cabin taper and drops into the two-lamp console. The speaker is forward of the lamps. The translucent visors hang on black arms. The chosen angle leaves their lower edges 3.2 mm above the level pilot sightline. |
+| 0398, 0403–0405 | Retain the cream posts. The upper outlet has a dark sleeve, the lower wall outlet a silver dish. The stepped headliner follows the cabin taper and drops into the two-lamp console. The speaker is forward of the lamps. The translucent visors hang on black arms. The parked panes drop 68.6 mm from the pivots at Z 601.2 mm. |
 | 0395, 0406, 0409 | Model the hanging pouch as a bowed sheet with snaps and an open top. Ribbed rubber heel mats meet the carpet ahead of the rails. Padded black vinyl covers the toe board and firewall. Each pedal has four columns and three rows of raised pads. |
 | 0418, 0419 | Slotted rails and tubular supports leave space for a horizontal red bottle with two bands, valve and gauge between the inner tracks, tucked under the front cushions. The valve faces forward and the gauge faces up. Two operating instructions follow the bottle curvature. Omit unreadable fine print, branding and loose items. |
 
@@ -89,7 +89,7 @@ height field, shoulder guides and runners live in [`seat_trim.py`](../tools/seat
 Its grid bends with the stitching so that the seam bottoms retain enough
 samples for baked light. The fleece varies at two scales, with broad
 undulations in the mesh and smaller curls from the material. The wall
-pattern combines a raised repeat with tweed. The exact pile and weave
+pattern combines staggered dark cells with a lighter woven ground. The exact pile and weave
 are approximations. No photograph or crop is used as a texture.
 
 Use colour differences within a single image, allowing for blue shadows
@@ -129,10 +129,35 @@ of a part, particularly when the tracked region lies in one plane.
 | 0399, 0403, 0405 | Compare the speaker and lamp rim ellipses, switch positions and screw centres. The lamp pair runs fore and aft. Their console also supports the central belt guide. |
 | 0393, 0414–0417, 0420 | The screw row follows the crown of the deck. At the pilot's shoulder the vinyl roll projects aft of the light carrier by roughly 65 mm. Check the lip from below as well as along the deck. The outer retainer and the sill stay fixed. |
 | 0395, 0406 | The tread widens from about 72 to 88 mm between the outer pad centres. The four columns fan out as they approach the heel. |
-| 0399, 0403–0405 | The black visor rails run from about 163 to 384 mm off centre, under the continuous cream strip. The narrow metal tongue extends forward to a pivot near Y 253 and Z 605 mm. The four views constrain the mounting and the forward parked angle separately. The left pane swings out in 0403. |
+| 0399, 0403–0405 | The black visor rails run from 158 to 379 mm off centre, under the continuous cream strip. A tapered tongue reaches the pivot at X ±351.5, Y 251.3 and Z 601.2 mm. The four views constrain the mounting and the forward parked angle separately. The left pane swings out in 0403. |
 | 0400 | Use the visible rim of the aft lamp and the two shiny caps on the shelf. The caps project about 39 px apart, corresponding to a spacing of about 34 mm on the shelf. The position of the screw aft of the lamp assumes the slope of the console. |
 | 0399, 0403, 0404 | The upper black outlet projects below the upholstered post. Keep its axis separate from the slope of the windscreen. |
 | 0418, 0419 | Use the gauge rim and retaining bands together with the tracks. The black crank lies inboard of the pilot's seat. The installed seat stations compromise between the seat and floor views. |
+
+For the second overlay round, separate observations on the hanging lock
+from fixed sheet tracks before fitting the camera. In 0394 the lock
+covers much of the lower bank. The cap ends, spring washers and strips
+in 0393, 0394, 0408 and 0420 give different parallax. In millimetres the
+lower row starts at X −471.1 with pitch 20.53. The centre of the COM2 cap
+is at X −409.51, Y 595.04 and Z 8.87. The spring washer sits against the
+sheet near Y 605.3. Check the ends of the ink separately from the edges
+of each black label.
+
+The glovebox presents two configurations. After lens correction the
+free starboard corner lies 227 and 320 px above the hinge line in
+0395 and 0396. In 0398 and 0409 it lies 93 and 73 px below that line,
+exposing the liner and hooked catch. The installed lid is closed.
+For comparison rotate the lid about its lower X axis by 1.771 radians
+in local fascia coordinates. Use the sloping bank transform last.
+The bin depth behind the visible rim is assumed. The upper outlet,
+visor pivot and ceiling track stay on the fixed post and roof.
+The visor comparison uses a 247 mm arm, a 222 mm pane and a separate
+inclination for each photograph. The model parks both at 18°, giving
+2.6 mm clearance over level sight at Z 530 mm.
+
+The single two-sided sun filter uses opacity 0.958. The loader preserves
+the high opacity of cabin glass at or above 0.70. Check the visor against
+open sky and the upper edge of the windshield in the same view.
 
 The closer views still show errors above 10 px on some rigid features.
 The cabin has one installed configuration for the sliding seats, visors
@@ -238,7 +263,14 @@ Handwritten corrections are left blank. The two tails share the vinyl roll,
 carrier and lamp, fasteners, lower panel, right fittings, pedestal,
 yokes and pedals. The trim axle follows the new wheel centre at
 (−45, 610, −236) mm. Keep the existing channels and directions. The flap
-paddle moves 16 mm per detent within the measured scale.
+paddle follows the marks cut into its gate. Using the 51 mm screw spacing
+as scale gives 0, 16.0, 22.8 and 29.6 mm in 0395, and 0, 15.7, 22.3
+and 29.3 mm in 0412. The independent 0409 reading gives 0, 15.5, 22.3
+and 28.6 mm (about ±0.7 mm). Apply 6.7 mm per step on `flap_selector`
+and 8.9 mm once on `flap_selector_off_up` whenever the lever is out
+of UP. The resulting four stops are 0, 15.6, 22.3 and 29.0 mm.
+Both meshes use the same two slides. Other installations retain their
+own detent spacing.
 
 IMG_0394, 0408 and 0410 establish the breaker counts, switch rows and
 colours. IMG_0395, 0406 and 0407 show the power levers, microphone lead,
@@ -246,7 +278,12 @@ trim wheel, selector and pedal tread. IMG_0396–0398, 0409 and 0411
 show the outlets, beacon remote and glovebox, modelled closed. The
 central USB pair sits low and left to clear the analog ADF. The pilot and
 copilot columns are at X −229 and +234 mm with neutral centres
-at Y 410 and Z 49 mm. Depths, hidden fastenings, control
+at Y 410 and Z 49 mm. On the copilot side the flange screw pairs
+give X 233.6 mm in 0396 and 0409, and 235.1 mm in 0393, 0412 and
+0413. Allow ±3 mm laterally and ±6 mm vertically. The screws centre
+at Z 52–54 mm. Retain the shaft height and 69 mm fore and aft travel.
+The neutral station is an animation datum, uncertain by about 15 mm
+from these nearly full-forward views. Depths, hidden fastenings, control
 travel, wire routing, bevels and fine details are approximate. Only
 legible text is used. Omit product designations, badges, loose items,
 the lock and flag, fingerprints and unreadable placard lines.
@@ -370,9 +407,14 @@ omit the window-light samples while keeping shadow geometry. Split the
 analog knurls into a mesh alongside the rubber housings to keep the
 housings lit. The window-light data format stays the same. Check both
 compositions against the 250,000 authored receiver and 1.5 million
-triangle limits. `shearling` adds overlapping curls at 8.5 mm pitch to
-the front cushions. Use `fleece` at 0.72 mm on the floor. A lower
-frequency on the floor enlarged the tufts in the close view of the rails.
+triangle limits. The `shearling` finish samples three-dimensional noise
+in local metres. The 5.9 mm back and 9.6 mm apron pitches set the spacing
+of the coarse locks. Smaller knots and tips fade with pixel footprint.
+The turned edge, dark binding and short tapered fibres are geometry.
+The fibres skip occlusion and cabin-light samples. Fasteners, knurls,
+washers, track holes and the small woven cells below the quarter light stay in the
+occlusion geometry but skip separate cabin-light samples. Use `fleece`
+at 1.85 mm for the looped floor covering between the rails.
 For labels use the plain slot of `us-ms33558.idtf`. One unsupported
 character suppresses the whole placard. The category, compass and fuel
 legends use capitals. Inspect the text in the atlas and on the model,

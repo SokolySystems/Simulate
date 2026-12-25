@@ -315,18 +315,14 @@ def windscreen(assembly, glass, aperture):
 def outlet(part, center, facing):
     """Recessed directional eyeball air vent in a tapered molded surround."""
     axis = unit(facing)
-    part("DoorTrim").revolve(
-        center,
-        axis,
-        [
-            (-0.051, 0.0365),
-            (-0.028, 0.0395),
-            (-0.014, 0.0380),
-            (-0.004, 0.0338),
-            (0.0, 0.0302),
-        ],
-        28,
-    )
+    if center[2] < .4:
+        part("DoorTrim").revolve(center, axis, [
+            (-.051, .0365), (-.028, .0395), (-.014, .038),
+            (-.004, .0338), (0., .0302)], 28)
+    else:
+        # Flat cream mounting disc visible in profile in 0399 and 0405.
+        part("DoorTrim").revolve(center, axis, [
+            (-.006, .051), (-.004, .054), (-.001, .054), (0., .052)], 40)
     # Turned satin-black retaining bezel with stepped inner groove.
     part("AnodizedBlack").revolve(
         center,
@@ -401,26 +397,21 @@ def post(inside, outer, edge, normal, up, side, aperture):
         closed=True,
     )
     toward = -side * X
-    loops = [p + np.outer(profile[:, 0], toward) + np.outer(profile[:, 1], Y) for p in path]
+    # Flare the single post shell in two directions as it rises to the
+    # header. The exterior path and all retaining strips stay on the rim.
+    loops = []
+    for p in path:
+        z = p[2]
+        width = np.interp(z, [.035, .118, .28, .46, .55, .615, .672],
+                          [.084, .078, .066, .067, .081, .112, .126])
+        depth = np.interp(z, [.035, .15, .35, .49, .58, .645, .672],
+                          [.108, .098, .083, .082, .086, .124, .136])
+        loops.append(p + np.outer(profile[:, 0] * width / .056, toward)
+                     + np.outer(profile[:, 1] * depth / .077, Y))
     section(inside("DoorTrim"), loops)
     outlet(inside, np.array([side * .458, .535, .106]), -side * X - .42 * Y + .06 * Z)
-    # 0399 and 0403–0404. The upper outlet projects below the upholstered
-    # return, inboard of the door post. Leave the window flange undisturbed.
-    inside("DoorTrim").box((side * .439, .303, .608), (.111, .027, .129),
-                           .036, 4, bevel=.009)
-    # Roll the inboard edge of the cover back from the mounting screw.
-    # The sleeve remains visible under the return when seen across the cabin.
-    loops = []
-    for z, x, y, width, depth in (
-        (.533, .481, .294, .027, .036), (.555, .473, .272, .042, .066),
-        (.595, .468, .246, .042, .084), (.625, .451, .217, .070, .076),
-        (.654, .439, .219, .089, .070), (.669, .445, .235, .071, .052)
-    ):
-        u, v = rounded(width, depth, .012, 3).T
-        loops.append(np.column_stack([side * x + u, y + v, np.full_like(u, z)]))
-    inside("DoorTrim").loft(loops)
     retaining_screw(inside, [side * .4325, .193, .661], -Y, .0028)
-    outlet(inside, np.array([side * .426, .282, .586]), -.44 * side * X - Y - .57 * Z)
+    outlet(inside, np.array([side * .4295, .2877, .5743]), -.44 * side * X - Y - .57 * Z)
     for z in [0.353, 0.518]:
         p = np.array([side * 0.478, np.interp(z, edge[:, 2], edge[:, 1]) - 0.033, z])
         retaining_screw(inside, p, toward)

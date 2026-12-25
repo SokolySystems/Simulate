@@ -334,8 +334,8 @@ fn both_seats_and_the_engine_controls_follow_their_commands() -> Result<(), Test
             },
             ..AirframeArticulation::default()
         };
-        for (seat, x) in [("Pilot", -0.232), ("Copilot", 0.268)] {
-            let pivot = DVec3::new(x, 0.365, 0.049);
+        for (seat, x) in [("Pilot", -0.229), ("Copilot", 0.234)] {
+            let pivot = DVec3::new(x, 0.410, 0.049);
             let wheel = pose(&asset, &art, &format!("/{seat}/ControlWheel"))?;
             let rotated = wheel.transform_vector3(DVec3::Z);
             assert!(rotated.x * sign > 0.98);
@@ -345,12 +345,13 @@ fn both_seats_and_the_engine_controls_follow_their_commands() -> Result<(), Test
                     .abs_diff_eq(pivot - sign * DVec3::Y * 0.069, 1e-6)
             );
         }
+        // The lower fascia rises 51 mm for a 7.5 mm forward offset.
+        let push = DVec3::new(0., 51., -7.5).normalize();
         for (suffix, expected) in [
             ("/LeftPedals/Charcoal", -DVec3::Y * sign * 0.048),
             ("/RightPedals/Charcoal", DVec3::Y * sign * 0.048),
-            ("/throttle_left/Yoke", DVec3::Y * power * 0.062),
-            ("/mixture_left/Red", DVec3::Y * (1. - power) * 0.062),
-            ("/Flap/Selector", -DVec3::Z * 0.066),
+            ("/throttle_left/Yoke", push * power * 0.062),
+            ("/mixture_left/Red", push * (1. - power) * 0.062),
             ("/TrimPointer/Selector", -DVec3::Z * sign * 0.055),
         ] {
             let shift = pose(&asset, &art, suffix)?.transform_point3(DVec3::ZERO);
@@ -362,6 +363,8 @@ fn both_seats_and_the_engine_controls_follow_their_commands() -> Result<(), Test
     }
     Ok(())
 }
+
+mod flaps;
 
 #[test]
 fn struts_and_brakes_follow_their_wheel_centres_without_spinning() -> Result<(), TestError> {

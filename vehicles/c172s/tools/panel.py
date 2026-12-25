@@ -52,7 +52,7 @@ COLUMN_TRAVEL_M = 0.069
 WHEEL_TURN_RAD = 1.46
 PEDAL_TRAVEL_M = 0.048
 POWER_TRAVEL_M = 0.062
-FLAP_STEP_M = 0.016
+FLAP_STEP_M = 0.0067
 TRIM_POINTER_M = 0.055
 TRIM_TURN_RAD = 2 * np.pi
 
@@ -94,6 +94,9 @@ def compass_binnacle(assembly):
                        (-.011, .050, .0255, .003), (-.001, .0364, .0232, .004),
                        (.0135, .043, .030, .007)):
         u, v = rounded(w, h, r, 6).T
+        if r == .003:
+            # Taper the two rims at the foot of the mouth (0415).
+            u = u * (1 - .085 * (.5 - v / h))
         loops.append(center + y * Y + np.outer(u, X) + np.outer(v, Z))
     body.loft(loops, closed=True)
     body.box(center + .025 * Z + .004 * Y, (.044, .032, .006), .002, 4)
@@ -102,7 +105,7 @@ def compass_binnacle(assembly):
     for x in np.linspace(-.0281, .0281, 25):
         t = (x / .0281)**2
         u, v = rounded(.063 - .004 * t, .0034, .0015, 4).T
-        loops.append(center + x * X + (.0293 - .0039 * t) * Z +
+        loops.append(center + x * X + (.0293 - .0033 * t) * Z +
                      np.outer(u + .0072 - .002 * t, Y) + np.outer(v, Z))
     body.loft(loops)
     glass = assembly.group(path, "cabin_glass")("CoverGlass", "CoverGlass")
@@ -130,9 +133,11 @@ def correction_card(assembly, part, path):
     for row, words in enumerate(("FOR N 30 60 E 120 150", "STEER", "FOR S 210 240 W 300 330", "STEER", "DATE")):
         for col, word in enumerate(words.split()):
             x = -.016 if col == 0 else -.01034 + (col - 1) * .00533
-            loc = face + x * X + (.00738 - .00425 * row) * Z
             name = path + f"/Card/R{row}C{col}"
-            assembly.display(name, loc, .005 if col == 0 else .0047, .0031, word)
+            # The date goes in the short margin below the fourth row.
+            z = -.00885 if row == 4 else .00738 - .00425 * row
+            loc = face + x * X + z * Z
+            assembly.display(name, loc, .005 if col == 0 else .0047, .0024 if row == 4 else .0031, word)
             assembly.metadata[name] = "Ivory", "display_surface", (), word
 
 
@@ -260,7 +265,9 @@ def deck_fittings(part):
     # Only the right side carries this screen. Drape the flange and
     # staggered rows of apertures over the same curvature as the deck.
     def skin(u, v, z):
-        return np.array([on_deck(x + .111, y + .691, z) for x, y in zip(u, v)])
+        # The port end of the flange flares toward the aft screw.
+        flare = .012 * np.clip((-u - .053) / .010, 0., 1.) * (.5 - v / .067)
+        return np.array([on_deck(x + .111, y + .691, z) for x, y in zip(u - flare, v)])
 
     loops = []
     for width, depth, rise in ((.127, .067, -.003), (.127, .067, .0015),
@@ -284,9 +291,30 @@ def deck_fittings(part):
             v = y + .0018 * np.array([0, -1, 0, 1])
             base = on_deck(x + .111, y + .691, -.0001)
             part("AnodizedBlack").add([*skin(u, v, .002), base], aperture)
-    for y in (.662, .720):
-        for x in (.053, .111, .169):
-            retaining_screw(part, on_deck(x, y, .002), Z, .0019)
+    for x, y in ((.044, .662), (.108, .661), (.168, .662), (.168, .690),
+                 (.167, .719), (.114, .718), (.057, .718), (.052, .690)):
+        retaining_screw(part, on_deck(x, y, .002), Z, .0019)
+
+    # 0414 and 0416. The paired demister slots have two black studs and a
+    # narrow rolled edge. The deck falls away rapidly beneath their ends.
+    for side, x0, y0 in ((1, .243, .733), (-1, -.239, .715)):
+        def slot(u, v, dz):
+            return on_deck(x0 + u, y0 + v - side * .05 * u, dz)
+
+        loops = []
+        half = .062 if side == 1 else .058
+        for u in np.linspace(-half, half, 22):
+            width = .022 * np.sqrt(1 - (max(0., abs(u) - half + .009) / .0091)**2)
+            v, h = rounded(width, .003, .001, 3).T
+            loops.append([slot(u, b, z) for b, z in zip(v, h)])
+        part("HardRubber", "Demisters").loft(loops)
+        part("BluedSteel").sweep([slot(u, .002, .002) for u in np.linspace(-.047, .047, 14)],
+                                   .0016, Z, 8)
+        for u in ((-.035, .037) if side == 1 else (-.037, .024)):
+            part("AnodizedBlack").revolve(slot(u, -.007, 0.), Z,
+                [(0., .0055), (.006, .0055), (.009, .004), (.010, .002)], 14)
+        for u in (-.048, .049):
+            retaining_screw(part, slot(u, -.0055, .0014), Z, .0018)
 
 
 def mount_instrument(assembly, part, path, center, face, case):

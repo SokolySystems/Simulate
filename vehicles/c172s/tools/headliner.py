@@ -23,9 +23,9 @@ def recess(x, y, centre, half, radius, width):
 
 def liner(part):
     loops = []
-    for y in np.linspace(STATIONS[0, 0], STATIONS[-1, 0], 89):
+    for y in np.linspace(STATIONS[0, 0], STATIONS[-1, 0], 65):
         crown, width = (np.interp(y, STATIONS[:, 0], c) for c in STATIONS[:, 1:].T)
-        x = np.linspace(-width, width, 69)
+        x = np.linspace(-width, width, 53)
         t = abs(x) / width
         fall = .027 * t**2 + .079 * t**12
         ceiling = crown - fall
@@ -58,7 +58,7 @@ def console(part):
 
     loops = []
     for y, width, bottom, top in (
-        (-.864, .066, .548, .577), (-.818, .126, .551, .599),
+        (-.864, .066, .557, .577), (-.818, .126, .559, .599),
         (-.610, .143, .587, .626), (-.513, .149, .600, .646),
         (-.356, .158, .624, .654), (-.118, .168, .624, .686),
         (.072, .176, .624, .705), (.098, .164, .626, .708), (.118, .127, .643, .712)
@@ -90,7 +90,7 @@ def console(part):
         part("Retainer").bar(p, p + .002 * down, .0075, 18)
         part("Yoke", "LightSwitches").revolve(p, down, [(.001, .004), (.004, .004), (.005, .003)])
     retaining_screw(part, face(-.2175), down, .0036)
-    retaining_screw(part, np.array([-.029, -.807, .554]), down, .0036)
+    retaining_screw(part, np.array([.001, -.844, .558]), down, .0036)
     retaining_screw(part, face(.090) + .009 * down, down, .0036)
     # One overhead shroud guides both front belts.
     cover = face(-.502) + .016 * down
@@ -108,28 +108,35 @@ def visor_arm(part, side):
     out = side * X
     # The metal plate is recessed in the cream header. Its tongue reaches
     # forward into the glass area, leaving daylight above the clamp.
-    mount = .3555 * out + .207 * Y + .618 * Z
+    mount = .3505 * out + .205 * Y + .6173 * Z
     black = part("AnodizedBlack")
-    black.box(mount - .0825 * out - .0075 * Y + .0045 * Z,
-              (.221, .015, .009), .002, 3, bevel=.001)
-    tongue = []
-    for y, w, z in ((-.010, .056, 0), (.002, .056, 0), (.013, .032, .001),
-                    (.043, .015, .001), (.050, .012, .001)):
-        tongue.append([mount + y * Y + a * w * X + (z + b) * Z
-                       for a, b in ((-.5, .004), (.5, .004), (.5, 0), (-.5, 0))])
-    black.loft(tongue)
-    part("Alloy").bar(mount - .001 * Z, mount + .001 * Z, .0085, 16)
-    part("BlackGloss", "VisorHinges").bar(mount + .015 * Y - .002 * Z,
-                                          mount + .015 * Y + .002 * Z, .0036, 12)
-    pivot = .3555 * out + .253 * Y + .6045 * Z
+    black.box(mount - .082 * out - .00675 * Y + .00525 * Z,
+              (.221, .0135, .0105), .002, 3, bevel=.001)
+    # Through-hole in the tongue. Run the inner rim back through the
+    # bracket to the lower face and keep a narrow web either side.
+    rim = []
+    for y, w in ((-.010, .028), (.002, .028), (.013, .016),
+                 (.043, .0075), (.051, .006)):
+        rim.append([w, y])
+    rim = np.array(rim + [[-x, y] for x, y in reversed(rim)])
+    slot = np.array([0., .005])
+    hole = slot + .0085 * unit(rim - slot)
+    black.loft([mount + np.outer(points[:, 0], X) + np.outer(points[:, 1], Y) + z * Z
+                for points, z in ((rim, 0), (rim, .004), (hole, .004), (hole, 0))], closed=True)
+    part("BlackGloss", "VisorHinges").bar(mount + .019 * Y - .002 * Z,
+                                          mount + .019 * Y + .002 * Z, .0036, 12)
+    pivot = .3515 * out + .2513 * Y + .6012 * Z
     black.bar(pivot, pivot + .016 * Z, .006, 14)
     black.box(pivot - .004 * out, (.028, .019, .018), .004, 3, bevel=.002)
     part("Chrome").bar(pivot - .0095 * Y, pivot - .010 * Y, .003, 12)
-    u = unit(X - side * .030 * Y)
+    u = unit(X - side * .035 * Y)
     axes = (u, np.cross(Z, u), Z)
-    bar = pivot - side * .132 * u
-    black.box(bar, (.250, .013, .015), .004, 3, axes, .002)
-    part("BluedSteel").box(bar - .007 * Y, (.176, .002, .004), .0018, 2, axes)
+    bar = pivot - side * .127 * u
+    rail = part("VisorRail")
+    rail.box(bar, (.240, .011, .016), .004, 4, axes, .002)
+    for edge in (-.005, .005):
+        rail.box(bar - .006 * axes[1] + edge * Z, (.226, .003, .005), .002, 3, axes, .001)
+    black.box(bar - .0055 * axes[1], (.168, .001, .004), .0018, 3, axes)
     if side > 0:
         part("Red").bar(pivot - .048 * out - .005 * Z, pivot - .048 * out - .014 * Z, .005, 10)
     return pivot, u
@@ -142,9 +149,12 @@ def visors(assembly, part):
     for side in (-1, 1):
         pivot, u = visor_arm(part, side)
         # Both swung forward. The mitre clears the black vent at the post.
-        down = unit(.158 * np.cross(Z, u) - .0715 * Z)
-        pane = [(0, 0), (.249, 0), (.255, .005), (.255, .168), (.250, .173),
-                (.074, .173), (.068, .172), (-.004, .120), (-.006, .114), (-.006, .006)]
+        # Park just above level sight. The second hinge turns independently
+        # of the horizontal pivot visible in 0399, 0404 and 0405.
+        tilt = np.radians(18.)
+        down = np.cos(tilt) * np.cross(Z, u) - np.sin(tilt) * Z
+        pane = [(0, 0), (.253, 0), (.259, .005), (.259, .217), (.254, .222),
+                (.062, .222), (.056, .220), (-.004, .144), (-.006, .138), (-.006, .006)]
         points = [pivot - x * side * u + z * down for x, z in pane]
         acrylic.cap(np.array(points[::side]))
         # Round black outlets above the door tops, behind the visors.
