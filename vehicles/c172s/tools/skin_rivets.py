@@ -86,47 +86,21 @@ def tail_ports(assembly):
         stud(hw("Brushed"), skin.point(q, -1, 0.0014), -X, 0.0023)
 
 
-def baggage_frame(wall, seams):
-    """Folded edges under the separately measured jamb fasteners."""
-    for a, b in [
-        ((-1.721, -0.356), (-1.859, -0.355)),
-        ((-1.302, -0.362), (-0.678, -0.365)),
-        ((-1.740, -0.105), (-1.755, -0.105)),
-        ((-1.757, -0.105), (-1.8585, -0.047)),
-        ((-1.708, -0.434), (-1.730, -0.434)),
-        ((-1.730, -0.437), (-1.728, -0.475)),
-    ]:
-        lap(seams, wall, -1, a, b)
-
-
 def fuselage(assembly):
     meshes = assembly.meshes
     part = assembly.group("Airframe/Rivets", "cabin_exterior")
-    cheek = Mesh()
-    for name in ("CabinWhite", "NoseCowlingWhite"):
-        m = meshes["Airframe/" + name]
-        cheek.add(np.vstack(m.points), np.vstack(m.faces), np.vstack(m.normals))
-    wall = Cast(cheek)
-    doors = Cast(meshes["Airframe/CabinStripe"])
     belly = Cast(meshes["Airframe/GearStruts"], 2)
-    frames = Fasteners(part("Rivet", "Frames"))
-    panels = Fasteners(part("Rivet", "Doors"))
     keel = Fasteners(part("Rivet", "Belly"))
     seams = assembly.group("Airframe", "cabin_exterior")("Seam", "LapJoints")
     for side in (-1, 1):
-        # Post and three staggered runs along the quarter-light doubler in 0435.
-        run(frames, wall, side, (-.604, .097), (-1.210, .057), .029)
-        run(frames, wall, side, (-.617, .069), (-1.225, .036), .033)
-        run(frames, wall, side, (-.604, .040), (-1.265, .019), .031)
-        lap(seams, wall, side, (-.553, .031), (-1.265, .011), .68)
-        if side > 0:
-            run(frames, wall, side, (-1.78, 0.023), (-1.30, 0.018))
-        else:
-            baggage_frame(wall, seams)
-        # Smooth door leaf in 0435 and 0458. The lower and forward rows
-        # are on the fixed surround, except for the moving hinge leaves.
-        run(panels, doors, side, (-0.523, -0.352), (-0.523, 0.018), 0.031)
         for x in (0.022, 0.148, 0.417):
+            if side < 0 and x == .417:
+                # Only the portion over the rolled corner needs to wait.
+                for y in np.linspace(-1.79,1.044,76):
+                    if y <= -1.679 or y >= -.620:
+                        if ((x-STRUT_X)/.083)**2+((y-STRUT_Y)/.133)**2 >= 1:
+                            keel.head(*belly.seat((-x,y),-1))
+                continue
             run(keel, belly, -1, (x * side, -1.79), (x * side, 1.044), 0.038)
         lap(seams, belly, -1, (0.014 * side, -1.79), (0.014 * side, 1.044))
         run(keel, belly, -1, (0.29 * side, -1.79), (0.29 * side, 1.044), 0.048)
@@ -277,45 +251,7 @@ def flight(assembly, base):
                         buttons.head(*host.seat([x * s, wing_edges(x)[1] + d] - origin[:2], sign))
 
 
-def window_doubler(assembly):
-    """Single folded edge above the port baggage door, crossing three sheet meshes."""
-    metal = Mesh()
-    for key in ("CabinWhite", "CabinTrim", "TailCone"):
-        batch = assembly.meshes["Airframe/" + key]
-        metal.add(np.vstack(batch.points), np.vstack(batch.faces), np.vstack(batch.normals))
-    side = Cast(metal)
-    group = assembly.group("Airframe/Rivets", "cabin_exterior")
-    heads = Fasteners(group("Rivet", "QuarterLight"))
-    # 0467. The upper pitch follows the turn of the window and the
-    # lower pitch shortens around the corner of the baggage opening.
-    for row in (
-        [(-1639, 118.5), (-1679, 123.2), (-1717, 132.5), (-1752, 145.8),
-         (-1787, 157.9), (-1816, 173.7), (-1840, 187.3)],
-        [(-1877, 189), (-1867, 175.6), (-1853, 157.8), (-1836, 136.1),
-         (-1815, 113.4), (-1800.7, 74.8), (-1787.6, 34.9), (-1778.7, 9), (-1764.9, -23.8)],
-        [(-1878, 40.6), (-1907, 4.3), (-1862.8, 8.3), (-1820.6, 8.7), (-1846, 95)],
-    ):
-        for uv in np.array(row) * .001:
-            heads.head(*side.seat(uv, -1), .003)
-    edge = assembly.group("Airframe/ExteriorHardware", "cabin_exterior")("LapEdge", "QuarterLap")
-    for row in (
-        [(-1623, 98), (-1656, 107), (-1698, 119), (-1732, 128), (-1759, 137),
-         (-1786, 146), (-1807, 156), (-1830, 170), (-1865, 186), (-1882, 185)],
-        [(-1904, 213), (-1892, 197), (-1883, 184), (-1871, 166), (-1855, 140),
-         (-1848.2, 114.5), (-1861, 77.4), (-1879, 51), (-1918, 19), (-1918, -5),
-         (-1872, -31), (-1825, -52), (-1774, -82)],
-        [(-1623, 98), (-1651, 69), (-1687, 41), (-1718, 26), (-1752, 20),
-         (-1758, 16), (-1757, -6), (-1749, -8), (-1685, -3)],
-    ):
-        curve = np.array(row) * .001
-        for a, b in zip(curve, curve[1:]):
-            # Sample each short span where the skin rolls over the cant rail.
-            for u, v in zip(np.linspace(a, b, 6), np.linspace(a, b, 6)[1:]):
-                lap(edge, side, -1, u, v, scale=.34)
-
-
 def build(assembly, base):
-    window_doubler(assembly)
     fuselage(assembly)
     flight(assembly, base)
 
@@ -327,6 +263,13 @@ def factory_rows(assembly):
     rows = Fasteners(part("Rivet", "Bulkheads"))
     wall = Cast(meshes["Airframe/CabinWhite"])
     belly = Cast(meshes["Airframe/GearStruts"], 2)
+    shell = Fasteners(part("Rivet", "Belly"))
+    for y in np.linspace(-1.79,1.044,76):
+        if y <= -1.679 or y >= -.620:
+            continue
+        t = np.clip((y+1.679)/.315,0,1)*np.clip((-.62-y)/.46,0,1)
+        x = -.417+.042*t*t*(3-2*t)
+        shell.head(*belly.seat((x,y),-1))
     cone = Cast(meshes["Airframe/TailCone"])
     fin = Cast(meshes["Airframe/Fin"])
     for s in (-1, 1):
@@ -340,14 +283,25 @@ def factory_rows(assembly):
             y = fs(station)
             for x in np.arange(.038, .397, .038):
                 rows.head(*belly.seat((s*x, y), -1))
-        # The door rear edge projects slightly behind its bulkhead. That
-        # line is on the flange and must travel with the door.
+        # Staggered rows below the quarter light. The port upper row
+        # continues in the surveyed lintelF picks on the baggage doubler.
+        frames = Fasteners(part("Rivet", "Frames"))
+        if s < 0:
+            run(frames,wall,s,(-.604,.226),(-.842,.236),.024)
+        else:
+            run(frames,wall,s,(-.604,.226),(-1.202,.253),.029)
+        run(frames,wall,s,(-.618,.202),(-1.177,.232),.031)
+        if s < 0:
+            run(frames,wall,s,(-.604,.181),(-1.179,.208),.027)
+        # Both runs stay on the moving doubler below and behind the glass.
         door = "Airframe/Doors/" + ("Left" if s < 0 else "Right")
         leaf = Cast(meshes[door + "/CabinStripe"])
         jamb = Fasteners(assembly.group(door, "cabin_exterior")("Rivet", "Rivets/Doors"))
-        run(jamb, leaf, s, (fs(65.33), .043), (fs(65.33), .545), .032)
+        run(jamb, leaf, s, (-.536, -.296), (-.536, .039), .028)
+        run(jamb, leaf, s, (-.564, .057), (-.564, .540), .030)
         for station, low, high in ((90, -.28, .14), (108, -.285, .116)):
-            run(rows, wall, s, (fs(station), low), (fs(station), high))
+            if s > 0:  # Port runs follow the measured baggage jambs.
+                run(rows, wall, s, (fs(station), low), (fs(station), high))
         # The waterline crease belongs to the cone, not the sloping dorsal.
         lap(assembly.group("Airframe", "cabin_exterior")("Seam", "LapJoints"),
             cone, s, (-1.93, .461), (-4.64, .461), step=.022)

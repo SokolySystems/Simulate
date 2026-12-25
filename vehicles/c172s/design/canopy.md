@@ -150,16 +150,19 @@ render with the same view hiding the cabin lining and window reveals.
 
 ## Door assembly
 
-[The door generator](../tools/skin_doors.py) separates the exterior
-door blanks and rivets before export. The exterior owns the hinges,
+[The door generator](../tools/skin_doors.py) cuts both leaves in the
+finished side sheets. POH 6-10 gives the clear dimensions at the webs.
+The leaf overlaps the flange on all four sides. A 2.5 mm reveal separates
+the closed leaf from the fixed cut. The exterior owns the hinges,
 latches, glass and outer surrounds. The cabin generator owns any
 door-mounted lining under `/C172/Airframe/Doors/{Left,Right}/Cabin`.
 Keep the cabin reveals in register with the exported loops. Never
 copy their meshes or cut the trim from the exterior generator.
 
 The fixed shell retains the windscreen, rear glazing, posts, jambs,
-weatherstrip and the recessed baggage bay. At the quarter light a
-single 3 mm grey moulding projects at most 1 mm above the skin.
+weatherstrip and the recessed baggage bay. The quarter light has a
+single grey moulding extending 13 mm inboard of the aperture and
+1 mm outside it. The rear seal extends 10 mm inboard of its cut.
 Omit the extra metal return used on the
 front doors. Keep the inner reveal in the cabin layer. At the join of
 the three sheet meshes, average the nearby normals over the curved
@@ -174,9 +177,18 @@ shoulder and tip. The whip and VOR rod limit is 400 and the tapered
 swoosh limit is 512. The ordinary sheet limit stays at 225.
 
 Under `/C172/Airframe/Doors`, hide `Left` for 0399 and `Oil` for 0460.
-For the photograph service, open `Baggage` by 3.639° in 0467 and
-`Left` by 0.949° in 0435. These estimates use the stripe breaks.
-Check latch and post offsets separately. The baggage surround returns into an enclosed well.
+Set `Left.xformOp:rotateZ` to −0.95° in 0435. The entry pins are at
+X ±582, Y 379 mm. Use negative rotation for port and positive for
+starboard. Keep the pivot and inverse translations in the layer.
+The exterior was checked in steps out to 60° on each side. The lower
+corner meets the strut beyond this range. The limit is an estimate.
+In 0467 the new baggage pressing is
+about 3.70° open, estimated from the cut, leaf, rows and glass.
+Retract `Baggage/LatchTongue` by setting its translation in metres to
+(−0.00135, 0.01193, 0), then set `Baggage.xformOp:rotateZ` to −3.70°.
+The two named translations put the hinge at X −493, Y −1207 mm.
+A viewer overriding the transform order must use the same pivot.
+The moving release is shown stowed. The fixed well ends at the cabin lining.
 The fixed oil flange and pin stay in `CowlHardware`. Resample the inner face of the lid on
 the curved deck at a 3.2 mm offset. A flat fan between the boundary
 points can break through at the cam. These are visibility groups without
@@ -187,11 +199,36 @@ Pass `--inside /path/to/skin_inside.json` to `skin.py` for a handoff
 outside the package. The numeric Y keys hold rows of Z and X values
 in metres. The first sample at Y −1.80 carries an `openings` dictionary
 of ordered XYZ arrays for the windscreen, adjoining glass, outer cuts,
-leaves and flanges. The header, sill and posts are open runs. The
-perimeters close from the last point to the first. The 21 runs include
-the oil opening. Use the final XYZ values after the section correction,
-including lower windscreen corners at X −540.4 and +538.7 mm. At the rear
-left doorpost the next pane extends to Y −1.3805 m and Z 0.083 m.
+leaves and flanges. The header, sill and posts are open runs. Use
+the final XYZ values after the section correction.
+
+For revision 8, close each cabin `opening`, `leaf` and `flange` loop
+separately on the named side. The flange gives the clear throat 25 mm
+inboard. Seat the outer window trim at `frame`, the pane at `door`
+and the inboard reveal at `seal`. The frame and seal use the same
+start corner. The glass uses opposite winding on the two sides.
+
+For the rear handoff, close `rearLeft` and `rearRight`
+individually. Join `backLeft[:-1] + backRight[:-1]` as one perimeter.
+The port run goes from the centre of the upper retainer down the
+post to the centre of the sill. The starboard run returns from the
+sill to the upper retainer. Never bridge either half across the clear
+field. The cabin owner must update the inner reveal and headliner when
+adopting the new aperture. The exported metres convert to millimetres
+only at the cabin survey boundary.
+
+Close `openingBaggage`, `leafBaggage` and `flangeBaggage` separately.
+All three start at the forward tangency of the upper forward radius.
+The first ring is the stationary cut, the second is the closed leaf edge
+and the third gives the clear opening 21 mm inboard. The well continues
+19 mm farther inboard. Use the last ring to fit the cabin lining.
+
+Run `uv run --offline --script vehicles/c172s/tools/check_rear.py`
+with the composed aircraft path and either the inside grid or the
+revision 8 handoff. Repeat on both tails. The check verifies
+the authored edge order, symmetry, centre joint, hatch rim seating
+and sampled outward movement past the fixed jambs. It cannot establish
+photo agreement or cabin clearance.
 
 For interior clearance intersect the assembled outer skin with rays
 parallel to X on a 10 mm YZ grid from Y −1.80 to 1.00 m

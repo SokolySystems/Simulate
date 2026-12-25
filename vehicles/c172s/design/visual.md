@@ -613,8 +613,9 @@ the renderer and JSBSim independently of the photo fit.
 ## Exterior shell
 
 [The skin generator](../tools/skin.py) uses the control pivots in
-`c172.usdc`. [The glazing pass](../tools/skin_windows.py) builds seven
-panes from the section data. It writes complete meshes for the fixed
+`c172.usdc`. The [forward](../tools/skin_windows.py) and
+[rear](../tools/skin_rear.py) glazing passes build six panes from
+the section data. They write complete meshes for the fixed
 `Airframe/CabinGlass`, its `WindowSurrounds` and their two door-mounted
 counterparts. The pane boundaries also cut the surrounding sheet.
 The skin layer has no opinions under `/C172/Cabin`. A cabin rebuild
@@ -625,7 +626,7 @@ The [cabin](../tools/cabin.py) supplies both the faces and the points
 of each inner reveal. The shared interface is
 [an ordered set of opening curves](cabin_openings.json) in aircraft
 millimetres. It includes the sill, header, starboard post, starboard
-door pane, both rear and back panes and the baggage flange. Reflect
+door pane, quarter lights, rear window runs and baggage flange. Reflect
 the post and door across X = 0 and reverse the port pane winding.
 When an opening changes, refresh these stations from the skin survey.
 Regenerate both layers before checking the sill rays and glass edges.
@@ -642,6 +643,24 @@ ranges from absolute X 539 to 544.6 mm. Its sill slopes from Y 286, Z 187 mm at 
 front to Y −412, Z 148 mm at the rear. Reconcile the door rails, window
 catch, adjoining lining, post and glare shield return with these stations
 in the combined cabin. Neither panel has been repositioned in the skin.
+
+### Rear window and wing root
+
+Model 172 IPC 56-20-00 figure 01 lists a single rear window, 0512030-32.
+The two quarter lights use the same closed curve with opposite windings.
+The rear sheet crosses the centre plane from one raked post to the other.
+Its sill turns onto the bulkhead ahead of the fixed tailcone. The roof
+picks up the section at the closing rib and the neutral flap hem. After a
+wing change, rebuild the skin and both liveries and repeat the aperture
+check in [the door assembly notes](canopy.md#door-assembly).
+
+Use opposite hands and different view angles when checking the pillar.
+Compare the near seal against the visible edge after accounting for the
+opaque roof and post. A projection of every transparent triangle can
+include the far rim through the near quarter light. In the owner series,
+0449 and 0451 show the cover. Use 0467 for the exposed sealer and the
+two curves of rivets. The upper screw positions, flange widths and
+hidden section tangents are reconstruction estimates.
 
 ### Shape references
 
@@ -771,7 +790,7 @@ per-photo ledger before accepting the fit.
 ### Windscreen and exterior alignment
 
 The port entry door in 0435 and the baggage door in 0467 stood ajar
-by 0.949° and 3.639° respectively. Rotate the leaves about their pins
+by 0.949° and about 3.70° respectively. Rotate the leaves about their pins
 before fitting camera poses and shared surface points together. Check
 the fit on windows left out of the solve, then compare fresh renders
 per photograph, including the number of clear matches.
@@ -808,8 +827,8 @@ The parked photographs show different door positions. Solve the fixed
 sheet, hinge bases and posts first. Measure the paint step perpendicular
 to the local stripe, rotating the moving points about the pin. Check the
 solution against the latch. In the outside picture service, put 0435
-in its own request with `"doors": {"Left": 0.949}` and 0467 in another
-with `"doors": {"Baggage": 3.639}`. Use degrees opening outwards.
+in its own request with `"doors": {"Left": 0.949}`. For 0467 use the
+[revised pivot and bolt travel](canopy.md) before posing the leaf.
 Keep the doors shut in 0446, 0458 and 0466. Hide the left leaf for
 0399 and 0400, and the oil leaf for 0460. Keep the fixed hinge halves
 visible. Use 0446 and 0466 to locate the stripe aft of the door.
@@ -955,12 +974,12 @@ interference checks still need to run on the assembled aircraft.
 
 | Mesh scope | Vertices | Triangles |
 |---|---:|---:|
-| Shared exterior, including glass, doors and hardware | 391,136 | 591,251 |
-| Included rivet batches | 177,750 | 284,400 |
-| N642SP paint | 16,864 | 26,634 |
-| N172SP paint | 5,760 | 8,126 |
-| Complete composed N642SP USD | 775,002 | 1,128,041 |
-| Complete composed N172SP USD | 817,457 | 1,152,291 |
+| Shared exterior, including glass, doors and hardware | 418,896 | 618,653 |
+| Included rivet batches | 160,975 | 257,560 |
+| N642SP paint | 17,097 | 26,822 |
+| N172SP paint | 5,563 | 7,919 |
+| Complete composed N642SP USD | 879,617 | 1,223,895 |
+| Complete composed N172SP USD | 921,520 | 1,247,590 |
 
 Count each active mesh once on the composed aircraft. The shared exterior
 row counts generated meshes. The composed totals also include the 96
@@ -973,7 +992,7 @@ for the leg, hose, cuff, screws and pressure marking. Each part must
 move by the same angle under compression. The three screw centres in
 0430 are near (1633,864), (1688,990) and (1730,1081).
 The wing has chordwise laps and two button rows above the rear spar.
-The 7,110 rivets have an embedded rim and a shallow depression at the
+The 6,439 rivets have an embedded rim and a shallow depression at the
 centre. Typical diameter is 4.64 mm. On the cheeks the visible rims
 measure 6.3 mm above the splice and up to 7.9 mm through the stripes. Each uses 25 vertices and 40 triangles. They
 merge by part in `Airframe/Rivets`, `CuffRivets{Left,Right}` and the
@@ -993,13 +1012,17 @@ and an estimated 43.1 mm forward hole pitch from 0447 and 0468.
 `AntennaHardware/PaintWarning` carries DO NOT PAINT in 3.2 mm capitals.
 The largest residual on the 15 fitted warning marks was 3.59 px.
 
-The baggage jambs bow out separately. The 2.2 mm reveal turns forward
-at the sill. Keep the smooth door leaf, lock, blank and stowed release
-separate from the two rows of frame rivets. The upper drive under the
-rear glass ties 0446 to 0467. In 0466 the release projects and in 0467
-the door is ajar. Follow the fixed frame when matching that view.
-Constraining the camera to the roof antenna makes the jamb fit worse.
-The antenna outline guides in 0467 miss by up to 75.2 px.
+The baggage pressing and both jambs follow one curved port section.
+The 2.2 mm reveal lies between the moving edge and the outer cut.
+The 15.25 inch width and 22 and 21 inch end heights describe the clear
+throat. The leaf overlaps it by at least 8 mm. The lock, stowed release,
+inner sheet and centre knuckles move together. The pins, outer knuckles,
+strike, jamb rows and seal stay fixed. Use [baggage_features.csv](baggage_features.csv)
+for the individual seats on the finished sheet. Do not add a second set.
+In 0466 the release projects. In 0467 the door stands ajar. The receiver
+close-up in 0468 constrains the four screw centres separately.
+The rear glass and belly contours still disagree with the jamb solution
+in 0467, particularly across the far return.
 
 Each elevator has three recessed bearings with cheeks and pins.
 The aft walls of the three sockets are 17, 19 and 24 mm aft of
@@ -1054,7 +1077,7 @@ tails. The final probe counts come from the loader after the light trace.
 When budgeting a revision, include both tail-specific layers and the
 complete external window surrounds. A count on a partial composition
 cannot establish compliance with the loader limit.
-Rounding local positions and normals per mesh on the merged USD gives
+An earlier merged USD survey rounded positions and normals per mesh and gave
 279,675 for N642SP and 283,917 for N172SP before runtime additions.
 The third survey with this cabin gave 280,460 and 284,564
 respectively. These are estimates from rounded mesh coordinates.
@@ -1086,7 +1109,9 @@ between the elevator halves, the flap to aileron gap and the blade to
 bowl clearance throughout a revolution. Ranges follow the XML
 travel limits, with ±15° assumed for the elevator tab. These discrete
 checks do not certify all possible combinations or mechanical loads.
-Door skins and inspection lids are static.
+The cabin and baggage doors are delivered closed. Use the separate
+[door sweep check](canopy.md#door-assembly) for their painted leaves.
+Inspection lids remain static.
 Inspect reflections, edge thickness, remaining light leaks and control
 extremes in both clay and painted views before visual acceptance.
 

@@ -101,7 +101,7 @@ def recover(uv, faces, edges):
             raise ValueError("could not recover sheet edge")
 
 
-def patch(mesh, outline, holes=(), axes=(0, 1), flip=False, fill=None, pitch=0.064, guides=()):
+def patch(mesh, outline, holes=(), axes=(0, 1), flip=False, fill=None, pitch=0.064, guides=(), origin=None):
     """Cut holes in a chart, returning the actual triangles used for hardware projection."""
     rings = [np.asarray(r) for r in (outline, *holes)]
 
@@ -130,7 +130,8 @@ def patch(mesh, outline, holes=(), axes=(0, 1), flip=False, fill=None, pitch=0.0
         rings.append(guides)
         coords = np.vstack((coords, project(guides)))
     if fill is not None:
-        start, end = coords.min(0) + pitch * 0.5, coords.max(0)
+        start = (coords.min(0) if origin is None else np.asarray(origin)) + pitch * 0.5
+        end = coords.max(0)
         xy = np.mgrid[start[0] : end[0] : pitch, start[1] : end[1] : pitch].reshape(2, -1).T
         xy = xy[keep(xy)]
         delta = xy[:, None, :] - coords
