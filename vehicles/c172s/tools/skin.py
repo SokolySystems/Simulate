@@ -19,6 +19,7 @@ import skin_foils
 import skin_fittings
 import skin_rivets
 import skin_access
+import skin_join
 import stations
 from surfaces import Assembly, FINISHES
 
@@ -125,8 +126,10 @@ def build(output, inside=None):
     skin_windows.fair_screen(assembly, glass)
     skin_rivets.factory_rows(assembly)
     skin_access.install(assembly)
+    skin_access.upper_joints(assembly)
     if inside is not None:
         write_sections(inside, assembly.meshes, glass)
+    skin_join.sew(assembly)
     for mesh in assembly.meshes.values():
         compact(mesh)
         crease_normals(mesh)

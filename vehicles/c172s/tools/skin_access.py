@@ -55,3 +55,30 @@ def install(assembly):
         x,y,_ = mount.GetAttribute("xformOp:translate").Get()
         for station in (31,57,82,95):
             plate(part,Cast(body,2),[sign*ws(station)-x,-.969-y],.032)
+
+
+def upper_joints(assembly):
+    """Lay out the tank bay and upper skin breaks in plan (POH 1-2, IPC 57-10-03)."""
+    from skin_rivets import lap
+
+    host = Cast(assembly.meshes["Airframe/HighWingTrim"], 2)
+    group = assembly.group("Airframe/WingServices", "wing_structure")
+    joint = group("LapEdge", "UpperSkinJoints")
+    reveal = group("Seam", "TankPanelReveal")
+    c, s = circle(32)
+    # A rounded oblong. The outer panel surrounds the existing filler neck.
+    ring = np.column_stack((c, s))
+    ring = np.sign(ring) * np.abs(ring) ** .59
+    for side in (-1, 1):
+        for x, y in ((.894, -.259), (1.184, -.259), (1.510, -.086)):
+            center = np.array([side*x, y])
+            rows = []
+            for inset, lift in ((0., -.0002), (.0007, .0011), (.0026, .0011), (.0031, -.0002)):
+                uv = center + ring * np.array([.085-inset, .103-inset])
+                rows.append([host.point(q, 1, lift) for q in uv])
+            grid(reveal, rows, wrap=True)
+        # The WS 65.125 and 100.5 butt joints are already in SparLaps.
+        for root, tip in ((.249, .181), (-.570, -.417)):
+            mid = (side*ws(100.5), root)
+            lap(joint, host, 1, (side*.608, root), mid, step=.069)
+            lap(joint, host, 1, mid, (side*ws(208), tip), step=.069)

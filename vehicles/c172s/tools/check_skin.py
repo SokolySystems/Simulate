@@ -10,8 +10,9 @@ from pathlib import Path
 import numpy as np
 from pxr import Usd, UsdGeom
 from airframe_map import map_point
-from stations import STRUT_X, STRUT_Y, TIE_X, TIE_Y
+from stations import STRUT_X, TIE_X, TIE_Y
 from check_canopy import intersections
+from skin_join import boxes
 from check_detail import TAILS, check, verify_mesh, verify_solid
 
 BODY = """CabinWhite CabinStripe CabinGlass CabinTrim HeaderBond DoorRebates GearStruts TailCone
@@ -90,9 +91,53 @@ def collect(stage, keys):
     return meshes
 
 
-def closed(meshes, names):
-    """Weld across material changes but never move or quantize a vertex."""
+def socket_rims(parts, groups):
+    """Require one simple boundary per specified socket and no other free edges."""
+    points, ids = np.unique(parts.reshape(-1, 3), axis=0, return_inverse=True)
+    ids = ids.reshape(-1, 3)
+    edges = np.stack([ids, np.roll(ids, -1, axis=1)], -1).reshape(-1, 2)
+    exposed = set(map(tuple, edges)) - set(map(tuple, edges[:, ::-1]))
+    links = dict(exposed)
+    check(len(links) == len(exposed), "branching socket edge")
+    remaining = [tool for group in groups for tool in boxes(group)]
+    loops = []
+    while links:
+        first = min(links)
+        ring = [first]
+        while True:
+            check(ring[-1] in links, "broken socket loop")
+            following = links.pop(ring[-1])
+            if following == first:
+                break
+            ring.append(following)
+        rim = points[ring]
+        for i, tool in enumerate(remaining):
+            lo, hi = tool.min((0, 1)), tool.max((0, 1))
+            if (rim >= lo-.002).all() and (rim <= hi+.002).all():
+                # Only two transverse dimensions need reach both walls.
+                span = (rim.min(0) <= lo+.002) & (rim.max(0) >= hi-.002)
+                check(span.sum() >= 2, "undersized socket")
+                remaining.pop(i)
+                break
+        else:
+            raise ValueError(f"unexpected boundary at {rim.mean(0)}")
+        loops.append(rim)
+    check(not remaining, "fitting passage missing")
+    return loops
+
+
+def closed(meshes, names, groups=()):
+    """Verify exact opposite mates. Close only the measured sockets for the test."""
     parts = np.vstack([meshes[name] for name in names.split()])
+    if groups:
+        # These fans exist only in the checker. A physical through hole must
+        # have one rim here, and the same exact edges with opposite winding.
+        fans = []
+        for rim in socket_rims(parts, groups):
+            mid = np.broadcast_to(rim.mean(0), rim.shape)
+            fans.append(np.stack((rim, mid, np.roll(rim, -1, axis=0)), axis=1))
+        parts = np.vstack([parts, *fans])
+        print(names.split()[0], len(fans), "fitting openings")
     verify_solid(parts.reshape(-1, 3), np.arange(parts.size // 3).reshape(-1, 3), names)
 
 
@@ -121,14 +166,12 @@ def mirrored_points(left, right):
 
 
 def topology(meshes):
-    closed(meshes, BODY)
-    closed(meshes, WING)
+    closed(meshes, BODY + " Fin Stabilizer", ("cab", "fixed", "fin"))
+    closed(meshes, WING + " WingServices/RootNose", ("wing",))
     closed(meshes, HUB + "Spinner " + HUB + "SocketReturn")
     closed(meshes, HUB + "PropellerBlades " + HUB + "PropellerSafetyTips")
     for key in meshes:
         if key.endswith("/Surface") or key in (
-            "Fin",
-            "Stabilizer",
             "Elevator/BalanceHorn",
             "LiftStrutLeft",
             "LiftStrutRight",
@@ -136,12 +179,13 @@ def topology(meshes):
             "MainGearLegRight",
             "CowlHardware/ExhaustSteel",
         ):
-            closed(meshes, key)
+            group = key.split("/")[0]
+            closed(meshes, key, (group,) if key in ("Rudder/Surface", "Elevator/Surface") else ())
     for name in ("Aileron", "Flap", "LiftStrut", "MainGearLeg", "NavLight", "Strobe"):
         suffix = "/Surface" if name in ("Aileron", "Flap") else ""
         left, right = [meshes[name + hand + suffix].reshape(-1, 3) for hand in ("Left", "Right")]
         check(mirrored_points(left, right), f"{name} asymmetry")
-    print("welded cabin, cowl, wings, tail, legs, struts, blades and spinner closed")
+    print("welded cabin, cowl, wings, tail, legs, struts, blades and spinner verified at socket rims")
 
 
 def dimensions(stage, meshes):
@@ -242,9 +286,12 @@ def contacts(m):
     for s, hand in ((-1, "Left"), (1, "Right")):
         footprint([0, -0.31, 0.201], s * X, "CabinStripe", f"Doors/{hand}/DoorSeal")
         footprint([s * 1.51, -0.086, 0], Z, "HighWingTrim", "WingServices/Brushed")
-        footprint([s * (STRUT_X-.002), STRUT_Y+.014, 1], -Z, "HighWingTrim", "LiftStrut" + hand)
-        footprint([0, 0.387, -0.478], s * X, "GearStruts", "LiftStrut" + hand)
-        footprint([0, -0.370, -0.518], s * X, "GearStruts", "MainGearLeg" + hand)
+        # Each fitting passes through an aperture. Probe the bearing land
+        # beyond both lips and keep checking the actual fit to the sheet.
+        for lip in (-1, 1):
+            footprint([s*2.535, .231+lip*.046, 1], -Z, "HighWingTrim", "LiftStrut"+hand)
+            footprint([0, .385+lip*.039, -.468], s*X, "GearStruts", "LiftStrut"+hand)
+            footprint([0, -.370+lip*.069, -.529], s*X, "GearStruts", "MainGearLeg"+hand)
         footprint([0, 1.453, 0.046], s * X, "NoseCowlingWhite", "CowlHardware/Fasteners")
         footprint([s * 5.1, 0.23, 0.932], s * X, "HighWingTrim", "WingLights/WhitePaint")
         footprint([s * TIE_X, TIE_Y+.014, 1], -Z, "LiftStrut" + hand, "WingServices/Forging")
