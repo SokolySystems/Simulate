@@ -3,6 +3,7 @@ name = "sim-wp3d"
 description = "Lockheed WP-3D Orion NOAA Hurricane Hunter (N43RF / N42RF): station-calibrated airframe geometry, four Allison T56-A-14 turboprops, 3-crew flight deck and scientific mission cabin contract, OpenUSD stage, and verified wp3d syspack"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

@@ -3,6 +3,7 @@ name = "sim-indicate"
 description = "Feeds Simulate flight state into Indicate's instrument state model, dual-source monitors, and panel rasterizer"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

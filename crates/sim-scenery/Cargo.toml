@@ -3,6 +3,7 @@ name = "sim-scenery"
 description = "Scenery sources: Terrarium elevation, orthoimagery catalogs, radiometry, the Apollo 11 site"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

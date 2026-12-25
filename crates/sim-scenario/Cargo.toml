@@ -3,6 +3,7 @@ name = "sim-scenario"
 description = "Deterministic flight scenarios over the Delaware corridor, the Sea of Tranquility, and Apollo 11's entry, and the bridge from camera captures to rendered frames"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

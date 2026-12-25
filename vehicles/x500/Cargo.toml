@@ -3,6 +3,7 @@ name = "sim-x500"
 description = "Holybro X500 V2 quadrotor vehicle package: sourced frame/propulsion/avionics/gimbal geometry, OpenUSD stage with articulated 4 rotors and 3-axis EO/IR gimbal, and contract tests"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

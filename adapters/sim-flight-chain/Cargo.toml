@@ -3,6 +3,7 @@ name = "sim-flight-chain"
 description = "Flies a simulated airframe through the vehicle's own control chain: Pilotage's host core commands the Aviate flight controller over MAVLink"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

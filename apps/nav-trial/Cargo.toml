@@ -3,6 +3,7 @@ name = "nav-trial"
 description = "Headless route navigation trial: flies a waypoint route and scores Navigate's inertial filter under each sensor set"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lib]

@@ -3,6 +3,7 @@ name = "sim-mission"
 description = "Spaceflight mission plans, independent execution state, event-driven segment propagation, solver request identity, and differential-correction targeting"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

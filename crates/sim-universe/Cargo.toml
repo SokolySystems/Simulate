@@ -3,6 +3,7 @@ name = "sim-universe"
 description = "Vessels on one master clock across fidelity tiers, and the exact handoff between body-fixed flight dynamics and inertial orbital propagation"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

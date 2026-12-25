@@ -3,6 +3,7 @@ name = "sim-chain-trial"
 description = "A navigation trial on the vehicle's own control chain, stepped by its host: Pilotage flies the C172 through Aviate while Navigate's sets navigate on the same devices"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

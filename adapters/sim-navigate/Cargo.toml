@@ -3,6 +3,7 @@ name = "sim-navigate"
 description = "Bridges Simulate's master clock and visual harness into Navigate's real visual-fix admission and navigation filter"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

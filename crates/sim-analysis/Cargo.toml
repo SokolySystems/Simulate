@@ -3,6 +3,7 @@ name = "sim-analysis"
 description = "Propagator-agnostic spatiotemporal geometric relations, constraint evaluation, access window analysis, and electromagnetic link entry points"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
 publish = false
 
 [features]

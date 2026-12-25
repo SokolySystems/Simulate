@@ -3,6 +3,7 @@ name = "sim-apollo"
 description = "Apollo 11 vehicle package: LM and CSM package manifests and the historical sensors unique to them, gimbal lock included"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

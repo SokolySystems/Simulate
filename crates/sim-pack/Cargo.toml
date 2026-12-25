@@ -3,6 +3,7 @@ name = "sim-pack"
 description = "Binds verified system packages to the simulator: device blocks, camera mounts, JSBSim resolvers, and the built-in vehicles"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

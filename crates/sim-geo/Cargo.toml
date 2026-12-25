@@ -3,6 +3,7 @@ name = "sim-geo"
 description = "Celestial geodesy, J2000 star catalog, local frames, floating origin, and UTC time for the simulator"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
 publish = false
 
 [dependencies]
