@@ -1,30 +1,9 @@
 """Exterior glazing, retainer sections and rubber on the moving and fixed apertures."""
 
 import numpy as np
-from canopy import SECTIONS, fair, mirror, retaining_strip, surround
+from canopy import fair, mirror, surround
 from surfaces import triangles, unit
 
-# Fixed aperture stations in mm, traced from the generic airframe in the
-# aircraft frame. Keep the slight port and starboard asymmetry at the posts.
-SCREEN = np.array([
-    (0.02, 928.41, 346.32),
-    (-471.32, 929.23, 297.22),
-    (-520.74, 746.67, 224.56),
-    (-532.87, 544.41, 175.46),
-    (-533.11, 408.9, 163.68),
-    (-533.14, 391.22, 193.14),
-    (-533.36, 267.49, 499.51),
-    (-533.32, 287.13, 562.36),
-    (-533.25, 328.38, 603.6),
-    (477.26, 927.58, 297.22),
-    (520.15, 744.86, 224.56),
-    (537.47, 542.54, 175.46),
-    (537.23, 407.03, 163.68),
-    (537.2, 389.35, 193.14),
-    (536.99, 265.63, 499.51),
-    (537.02, 285.27, 562.36),
-    (537.09, 326.51, 603.6),
-]) * 0.001
 QUARTER_RIGHT = np.array([
     (523.55, -603, 383.64),
     (529.47, -591, 157),
@@ -121,50 +100,42 @@ def perimeter(side):
     return np.column_stack((np.full(len(rim), 539 * side), rim))[::side] * 0.001
 
 
-def windscreen(points, normals):
-    """Carry the windscreen, seal and sill together. Preserve the canopy header."""
-    # The lower corner falls at y = 502 mm in the opposing 0435/0457 views.
-    # Decrease the offset across the sill and up the post. The inverse
-    # transpose of the deformation gradient carries the vertex normals.
-    delta = np.array([0.0, 0.092, 0.046])
-    span = np.array([0.47, 0.37])
-    t = np.clip((points[:, 1:] - [0.410, 0.226]) / span, 0, 1)
-    keep = 1 - t**2 * (3 - 2 * t)
-    grad = -6 * t * (1 - t) * keep[:, ::-1] / span
-    normal = normals.copy()
-    normal[:, 1:] -= grad * ((normal @ delta) / (1 + grad @ delta[1:]))[:, None]
-    return points + keep.prod(axis=1)[:, None] * delta, unit(normal)
+def screen_grid():
+    """One wrapped sheet. The outside sill and the inside header use the same edge loops."""
+    # Controls in finished aircraft millimetres. The centre section follows the
+    # measured change of slope from the deck to the wing, with the origin fixed
+    # by the sill rays. Keep the lateral turn in the sheet, clear of the glazing bar.
+    controls = np.array([
+        [(0,864.5,280), (181,863,274), (340,840,261), (439,781,245), (495,711,232),
+         (522,651,226), (534,607,223), (539,557,220), (540,502,215)],
+        [(0,728,424), (178,726,420), (316,706,408), (411,668,385), (473,615,363),
+         (510,557,352), (527,503,347), (535,455,343), (537,436,338)],
+        [(0,554,555), (170,552,552.6), (302,541,546), (392,521,536.5), (454,486,519.5),
+         (495,440,503.2), (518,388,490.6), (531,340,479), (534,306,469)],
+        [(0,336,651), (153,335,650.7), (281,333,649.2), (368,330,646.8), (422,327,643),
+         (466,324,637.1), (496,321,628.9), (519,317,619.6), (532,312,609)],
+    ], dtype=float)
+    rails = np.array([mirror(row) for row in controls])
+    rails[0, 9:] = [
+        (181,863,280), (340,844,268.3), (442,778,238.6), (493,713,219),
+        (516,665,202), (530,617,179), (536,561,157), (539,502,141),
+    ]
+    rails[1, 11:, 2] -= [5, 10, 18, 24, 31, 38]
+    rails[1, -3:, 1] += [7, 22, 39]
+    bars = np.array([fair(row, 4) for row in rails]) * .001
+    # A cubic along each meridian shares both tangents through the wrap.
+    t = np.linspace(0, 1, 13)[:, None, None]
+    return ((1-t)**3 * bars[0] + 3*t*(1-t)**2 * bars[1]
+            + 3*t*t*(1-t) * bars[2] + t**3 * bars[3])
 
 
 def front(assembly):
-    """Loft the windscreen and turn the four exterior retaining strips with it."""
-    # The 0416 and 0417 sight lines constrain height as a function of
-    # depth. Bring the glass back into the wrap before the side handholds.
-    sections = SECTIONS.copy()
-    sections[0, :, 1:] = [
-        (.8642, .2798), (.8627, .2736), (.8385, .2604), (.7653, .2376),
-        (.6726, .2128), (.591, .195), (.5652, .1913), (.4836, .1783), (.410, .169),
-    ]
-    sections[1, :7, 1] = [.796, .787, .755, .693, .625, .566, .515]
-    # The interior header is a foreground edge. Extend the pane behind
-    # it along the 0404 and 0405 sight lines, turning only at the wing.
-    sections[-1] = [
-        (0, .355, .800), (.153, .354, .799), (.281, .351, .797),
-        (.368, .345, .794), (.421, .339, .791), (.465, .335, .780),
-        (.496, .332, .748), (.520, .329, .681), (.532, .327, .613),
-    ]
-    sections[-2, :, 1:] = [
-        (.516, .718), (.514, .715), (.510, .705), (.503, .689),
-        (.485, .664), (.452, .638), (.403, .609), (.338, .574), (.283, .538),
-    ]
-    rails = np.array([mirror(row) for row in sections])
-    # 0416 and 0417 show a similar plan radius but different sill heights
-    # on either side of the panel. Keep the port handhold clear (0435).
-    rails[0, 9:, 1:] = [
-        (.8624, .2798), (.8421, .2649), (.7638, .2323), (.6759, .2009),
-        (.6019, .1744), (.5666, .147), (.4834, .1154), (.410, .0946),
-    ]
-    grid = fair([fair(row, 4) for row in rails], 3)
+    """Seat a single pane under flush retainers. Roll the sill onto the cowl deck."""
+    from skin_sections import section_offsets
+    from skin_mesh import stud
+    from skin_body import crown
+
+    grid = screen_grid()
     u, v = np.gradient(grid, axis=(0, 1))
     normal = unit(np.cross(u, v))
     ids = np.arange(grid.size // 3).reshape(grid.shape[:2])
@@ -172,24 +143,36 @@ def front(assembly):
     glass = assembly.group("Airframe", "cabin_glass")("CabinGlass")
     glass.add(grid, faces, normal.reshape(-1, 3))
     outer = assembly.group("Airframe/WindowSurrounds", "cabin_exterior")
-    # A short rolled trim replaces the broad triangular corner infill.
-    # There is already a continuous sheet from this rim to the roof.
-    along = -unit(u[-1])
-    surround(outer("WhitePaint"), grid[-1], along, normal[-1],
-             [(-.009, -.002), (-.009, .002), (.002, .003), (.002, -.001)])
-    surround(outer("DoorSeal"), grid[-1], along, normal[-1],
-             [(.001, -.002), (.001, .002), (.004, .001), (.004, -.002)])
-    for i, side, rail in ((0, -1, SCREEN[1:9]), (-1, 1, SCREEN[9:])):
-        edge, up = grid[:, i], -side * unit(v[:, i])
-        post = rail[3:]
-        seat = np.stack([np.interp(edge[:, 2], post[:, 2], col) for col in post.T], 1)
-        seat -= np.maximum(.012 + ((seat - edge) * up).sum(1, keepdims=True), 0) * up
-        retaining_strip(outer, seat, edge, up, normal[:, i])
-    lower = grid[0] - .012 * unit(u[0])
-    retaining_strip(outer, lower, grid[0], unit(u[0]), normal[0])
-    for mesh in (glass, outer("WhitePaint"), outer("DoorSeal")):
-        for j, pts in enumerate(mesh.points):
-            mesh.points[j], mesh.normals[j] = windscreen(pts, mesh.normals[j])
+    for edge, along, n in [
+        (grid[-1], -unit(u[-1]), normal[-1]),
+        (grid[:, 0], unit(v[:, 0]), normal[:, 0]),
+        (grid[:, -1], -unit(v[:, -1]), normal[:, -1]),
+    ]:
+        surround(outer("WhitePaint"), edge, along, n,
+                 [(-.008, -.002), (-.008, .001), (.002, .002), (.002, -.002)])
+        surround(outer("DoorSeal"), edge, along, n,
+                 [(.001, -.002), (.001, .0015), (.004, .001), (.004, -.002)])
+    sill = grid[0]
+    deck = mirror(crown())
+    deck[:, 0] += section_offsets(deck)
+    slope = unit(deck - sill)
+    n = unit(np.cross(v[0], slope))
+    surround(outer("WhitePaint"), sill, slope, n,
+             [(-.002, -.003), (-.002, .0015), (.004, .002), (.033, .001), (.033, -.002)])
+    surround(outer("DoorSeal"), sill, slope, n,
+             [(-.005, -.002), (-.005, .001), (-.001, .001), (-.001, -.002)])
+    for p, axis in zip((sill + .018 * slope)[::2], n[::2]):
+        stud(outer("Enamel"), p + .0015 * axis, axis, .003)
+    # The shell is built in pre-fairing coordinates. Back out its width
+    # correction once, including the normal map, before joining the apron.
+    for mesh in (glass, outer("WhitePaint"), outer("DoorSeal"), outer("Enamel")):
+        for j, p in enumerate(mesh.points):
+            x = p[:, 0].copy()
+            for _ in range(5):
+                p[:, 0] = x - section_offsets(p)
+            grad = np.column_stack([(section_offsets(p+h) - section_offsets(p-h)) / .0002
+                                    for h in .0001 * np.eye(3)])
+            mesh.normals[j] = unit(mesh.normals[j] + grad * mesh.normals[j][:, :1])
     pane = glass.points[0].reshape(grid.shape)
     return np.vstack((pane[:-1, 0], pane[-1], pane[-2:0:-1, -1], pane[0, :0:-1]))
 

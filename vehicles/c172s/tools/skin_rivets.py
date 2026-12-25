@@ -17,12 +17,12 @@ def run(heads, host, side, start, end, pitch=0.035):
         heads.head(p, n)
 
 
-def lap(mesh, host, side, start, end, scale=1.0):
+def lap(mesh, host, side, start, end, scale=1.0, step=.048):
     """The lifted edge of a sheet. Stay just above the paint across a splice."""
     delta = np.subtract(end, start)
     length = np.linalg.norm(delta)
     across = delta[::-1] * [-1, 1] / length
-    offsets = np.linspace(start, end, max(2, round(length / 0.048) + 1))
+    offsets = np.linspace(start, end, max(2, round(length / step) + 1))
     rows = [
         [host.point(uv + scale * d * across, side, scale * h) for uv in offsets]
         for d, h in ((0, -0.00022), (0, 0.00114), (0.0012, 0.00114), (0.0025, 0.00024))
@@ -289,7 +289,7 @@ def hinge_return(group, side):
                          ((.024, .012), (.022, -.002), (.012, -d-.004), (0, -d-.005))])
             if z >= .024:
                 hem.append([(side * x, y + t, z) for x, t in
-                            ((.0321, .007), (.0325, .003), (.0325, -d-.002), (.031, -d-.003))])
+                            ((.0321, .007), (.0325, .003), (.0325, -d-.015), (.0318, -d-.016))])
         grid(shadow, rows, side > 0)
         if hem:
             grid(edge, hem, side > 0)
@@ -305,6 +305,8 @@ def cap_hardware(assembly, fin):
         lap(group("Seam", "FinCapSeam"), fin, side, (-5.123, 1.300), (-5.404, 1.286))
         lap(moving("Seam", "CapSeam"), rudder, side,
             np.array([-5.448, 1.307]) - RUDDER[1:], np.array([-5.885, 1.285]) - RUDDER[1:])
+        lap(moving("LapEdge", "CapFold"), rudder, side,
+            np.array([-5.472, 1.307]) - RUDDER[1:], np.array([-5.504, 1.387]) - RUDDER[1:])
         for yz in [(-5.3853, 1.3017), (-5.3079, 1.3018), (-5.2449, 1.3024),
                    (-5.146, 1.303), (-5.4364, 1.3687)]:
             stud(group("Fasteners", "FinBolts"), *fin.seat(yz, side), 0.0055)
@@ -386,9 +388,9 @@ def flight(assembly, base):
         # Last spar row and short doublers. Ends seen above the clevis in 0474, 0476–77.
         stations = np.r_[np.arange(0.134, 0.490, 0.035), 0.499, 0.549,
                          np.arange(0.587, 0.790, 0.034), 0.813, 0.838,
-                         np.arange(0.876, 1.427, 0.034), 1.435, 1.497, 1.524]
+                         np.arange(0.876, 1.427, 0.034), 1.435, 1.498, 1.525]
         for x in stations:
-            tail.head(np.array([x * s, -4.8175, -.1853]), np.array([0, 0, 1.]))
+            tail.head(np.array([x * s, -4.8188 if x > 1.48 else -4.8175, -.1853]), np.array([0, 0, 1.]))
         for x in (0.45, 0.549, 1.523):
             tail.head(*stab.seat((x * s, -4.788), 1))
         for z in np.linspace(0.111, 1.296, 26):

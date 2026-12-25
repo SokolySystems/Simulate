@@ -768,6 +768,19 @@ The end residuals along the elevator hinge in 0451 and 0475 have
 opposite signs. Keep the mechanical axis straight. Review the complete
 per-photo ledger before accepting the fit.
 
+### Windscreen and sixth exterior survey
+
+The port entry door in 0435 and the baggage door in 0467 stood ajar
+by 0.949° and 3.639° respectively. Rotate the leaves about their pins
+before fitting camera poses and shared surface points together. Check
+the fit on windows left out of the solve, then compare fresh renders
+per photograph, including the number of clear matches.
+
+The single windscreen runs from the measured deck arc to a centre
+header at Y 336, Z 651 mm. Side profiles constrain its depth between
+the posts. Inspect the wing returns from above and below, then check
+the same corners again with the interior fitted.
+
 ### Fifth exterior survey
 
 The parked photographs show different door positions. Solve the fixed
