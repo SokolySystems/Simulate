@@ -438,7 +438,7 @@ def pitot_probe(assembly, base):
 
     skin = Skin(base, ["HighWingTrim"], 2)
     hw = assembly.group("Airframe/WingHardware", "cabin_exterior")
-    x, y = -1.649, 0.314
+    x, y = -1.6494, 0.3168
     root = skin.point((x, y), -1)
     a, b = circle(40)
     seat = np.array([skin.point((x + 0.0155 * i, y + 0.027 * j), -1) for i, j in zip(a, b)])
@@ -448,8 +448,8 @@ def pitot_probe(assembly, base):
     sleeve.loft([(seat + 0.0007 * Z)[::-1], (rim - 0.019 * Z)[::-1],
                  (rim - 0.026 * Z)[::-1]])
     # Front, inboard and aft heads stand proud. The outboard one is countersunk.
-    for dx, dy, recess in ((0.001, 0.0412, -0.0014), (-0.0229, -0.0018, 0.0015),
-                           (0.0253, 0.0025, -0.0003), (-0.0068, -0.0388, 0.0004)):
+    for dx, dy, recess in ((0.0002, 0.0427, -0.0014), (-0.0227, -0.0002, 0.0015),
+                           (0.0256, 0.0001, -0.0003), (-0.0028, -0.0442, 0.0004)):
         foot = skin.point((x + dx, y + dy), -1)
         slope = skin.point((x + dx, y + dy + 0.001), -1) - foot
         stud(hw("Fasteners", "PitotBolts"), foot + recess * Z, unit(np.cross(slope, X)), 0.0055)
@@ -462,7 +462,7 @@ def pitot_probe(assembly, base):
         stud(hw("Fasteners", "PitotCollar"), p - 0.0009 * n, n, 0.0041)
     # Oval stem gives way to a circular tube with a rounded turn and open bore.
     start = root - 0.025 * Z
-    bend = root + 0.0013 * Y - 0.0984 * Z - 0.0023 * X
+    bend = root + 0.0013 * Y - 0.0961 * Z - 0.0023 * X
     tube = hw("Fasteners", "PitotTube")
     forward = unit(Y - 0.034 * X)
     path = [start, bend + 0.042 * Z]

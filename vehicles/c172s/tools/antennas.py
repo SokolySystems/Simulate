@@ -60,9 +60,11 @@ def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, sp
     step = fraction * length
     collar = start + step * axis
     end = radius * 0.88
+    # Keep the straight taper. Long, nearly parallel triangles along
+    # the whip otherwise exceed the aspect limit at the small end.
+    shaft = zip(np.linspace(step, length - .006, 4), np.linspace(radius, end, 4))
     rod.revolve(start, axis, [
-        (0, foot), (step, neck), (step, radius),
-        (length - 0.006, end), (length - 0.001, end), (length + 0.001, 0.002)
+        (0, foot), (step, neck), *shaft, (length - .001, end), (length + .001, .002)
     ], 16)
     inside, outside = radius - 0.0002, radius + 0.001
     hardware("Brushed").revolve(collar, axis, [
@@ -101,7 +103,8 @@ def navigation(parts, hardware, fin, side, label):
     mount.revolve(origin, axis, [(0, 0.010), (0.010, 0.010), (0.029, 0.007)], 12)
     hardware("Fasteners").bar(origin + 0.026 * axis, origin + 0.042 * axis, 0.006, 8)
     rod = parts("AntennaWhite", "VorElement" + label)
-    rod.bar(origin + 0.037 * axis, tip - 0.002 * axis, 0.0034, 12, 0.0023)
+    shaft = zip(np.linspace(.037, length - .002, 4), np.linspace(.0034, .0023, 4))
+    rod.revolve(origin, axis, shaft, 12)
     rod.bar(origin + (length - 0.006) * axis, tip, 0.0031, 12, 0.0024)
 
 

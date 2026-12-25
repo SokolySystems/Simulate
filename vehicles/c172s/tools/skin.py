@@ -17,6 +17,7 @@ import skin_nose
 import skin_foils
 import skin_fittings
 import skin_rivets
+import stations
 from surfaces import Assembly, FINISHES
 
 FINISHES.update(
@@ -47,13 +48,27 @@ FINE = ("Fasteners", "Pressings", "Bushing", "FixedKnuckles", "Hinge", "OilRings
         "OilButtons", "LapJoints", "DoorSeal", "DoorRebates", "CuffBoltsLeft",
         "CuffBoltsRight", "WireScreen", "BladeDiamonds", "Knuckles", "HingePins",
         "AxleCollar", "WearBands", "InflationLeft", "CuffLapLeft", "CuffLapRight", "SparLaps",
-        "RootBead", "CuffRivetsLeft", "CuffRivetsRight")
+        "QuarterLap", "BoardingTread", "RootSleeve", "RootBead", "InboardSeam", "SaddleScrews", "CuffRivetsLeft", "CuffRivetsRight")
+
+
+def exterior_mounts(stage, base):
+    """Locate the S-model axles, propeller hub and spinning disc without a cabin layer."""
+    stations.place(stage)
+    # Keep the generic topology, UVs and motion binding. The parked
+    # blades and the running disc have the same 76 inch diameter.
+    path = "/C172/Powerplant/PropellerDiscMount/PropellerDisc"
+    source = UsdGeom.Mesh.Get(base, path).GetPointsAttr().Get()
+    points = source * (38 * stations.INCH / 0.95)
+    disc = UsdGeom.Mesh(stage.OverridePrim(path))
+    disc.CreatePointsAttr(points)
+    disc.CreateExtentAttr(UsdGeom.PointBased.ComputeExtent(points))
+    stage.DefinePrim("/C172/Airframe/EmpennageHardware")
 
 
 def supersede(stage):
     """Mask only superseded exterior batches in the weaker generic and S layers."""
     legacy = {
-        "Airframe": "HighWingWhite WingStruts CabinDark CabinInterior CabinStripe",
+        "Airframe": "HighWingWhite WingStruts CabinDark CabinInterior CabinStripe NoseCowlingIntake",
         "Airframe/Doors": "DoorSeal Brushed Fasteners Oxide HardRubber WhitePaint Chrome",
         "Airframe/CowlHardware": "Seam Brushed Chrome",
         "Airframe/NoseBowl": "DisplayOff DoorSeal Forging Brushed Charcoal ExhaustSteel",
@@ -99,6 +114,7 @@ def build(output, inside=None):
     for mesh in assembly.meshes.values():
         compact(mesh)
     assembly.write()
+    exterior_mounts(stage, base)
     supersede(stage)
     count = sum(m.count for m in assembly.meshes.values())
     faces = sum(len(f) for m in assembly.meshes.values() for f in m.faces)

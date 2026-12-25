@@ -133,9 +133,21 @@ Keep the cabin reveals in register with the exported loops. Never
 copy their meshes or cut the trim from the exterior generator.
 
 The fixed shell retains the windscreen, rear glazing, posts, jambs,
-weatherstrip and the recessed baggage bay. A rolled grey seal follows
-the curved rear window above the baggage opening. Under
-`/C172/Airframe/Doors`, hide `Left` for 0399, `Baggage` for 0467 and
+weatherstrip and the recessed baggage bay. At the quarter light a
+single 6 mm grey moulding projects at most 1.5 mm above the skin. Omit the extra metal return used on the
+front doors. Keep the inner reveal in the cabin layer. At the join of
+the three sheet meshes, average the nearby normals over the curved
+shoulder only. Leave the cut vertices, raised lap, glass and seal
+independent. Check 0467 with the baggage door hidden and 0399 with the
+left door hidden. A dark line behind the glass may belong to the
+interior reveal. Identify it by its mesh path before changing the rim.
+
+The communication and VOR rods have two intermediate rings along each
+long taper. Keep the same axis and interpolate the radius between the
+shoulder and tip. This shortens the narrow triangles without relaxing
+the mesh aspect limit.
+
+Under `/C172/Airframe/Doors`, hide `Left` for 0399, `Baggage` for 0467 and
 `Oil` for 0460. The baggage surround returns into an enclosed well.
 The fixed oil flange and pin stay in `CowlHardware`. Resample the inner face of the lid on
 the curved deck at a 3.2 mm offset. A flat fan between the boundary

@@ -186,7 +186,7 @@ def corners(rim):
 
 
 def pane(assembly, host, rim, aft=False):
-    """Share the glass rim with the sheet cut and both closed seal profiles."""
+    """Share the glass rim with the sheet cut and its seal."""
     glass = assembly.group(host, "cabin_glass")("CabinGlass")
     outer = assembly.group(host + "/WindowSurrounds", "cabin_exterior")
     ids = np.arange(len(rim))
@@ -198,9 +198,12 @@ def pane(assembly, host, rim, aft=False):
     normals = np.broadcast_to(normal, rim.shape)
     metal = [(-.012, -.005), (.001, -.005), (.001, .002), (-.011, .001)]
     seal = [(-.004, -.006), (.006, -.005), (.007, .001), (.004, .004), (-.004, .003)]
-    surround(outer("WhitePaint"), rim, inward, normals, metal, closed=True)
     if aft:
-        seal = np.array(seal) * [.65, .80]
+        # 0467 shows one low moulding flush with the sheet at the quarter light.
+        seal = [(-.003, -.004), (.003, -.003), (.003, .0007),
+                (.001, .0015), (-.003, .001)]
+    else:
+        surround(outer("WhitePaint"), rim, inward, normals, metal, closed=True)
     rubber = outer("QuarterSeal" if aft else "DoorSeal")
     surround(rubber, rim, inward, normals, seal, closed=True)
     return rim

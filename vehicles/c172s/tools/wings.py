@@ -35,7 +35,7 @@ def strut(assembly, side, hand):
 
 
 # Port wing underside, seen on both sides of the probe in 0432–0434.
-PITOT_PORTS = ((-1.524, 0.278), (-1.733, 0.060))
+PITOT_PORTS = ((-1.5246, 0.2752), (-1.735, 0.062))
 
 
 def pitot_ports(mesh, skin, group):
@@ -46,8 +46,8 @@ def pitot_ports(mesh, skin, group):
     # Distances from the lid centres in mm, from 0432–34. The two
     # triangles have different pitches. Keep the drives inside the roll.
     bolts = (
-        ((0.8, 70.1, 1.8), (-59.2, -30.7, 0.3), (59.5, -31.7, 1.5)),
-        ((-4.5, 71.5, 0.45), (-59.2, -33.7, 0.2), (58.4, -31.7, 0.6)),
+        ((-0.6, 73.4, 1.8), (-59.6, -30.2, 0.3), (62.0, -38.6, 1.5)),
+        ((-2.8, 70.6, 0.45), (-60.9, -22.3, 0.2), (59.0, -28.7, 0.6)),
     )
     for center, radius, pattern in zip(PITOT_PORTS, (0.078, 0.080), bolts):
         def loop(r, lift):

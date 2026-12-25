@@ -307,12 +307,12 @@ def flight_surfaces(assembly, base):
 # Open clevis pockets across the rolled nose. IMG_0474, 0476, 0477.
 CLEVISES = (0.516, 0.825, 1.510)
 # Starboard cutout corners and horn measured in 0451 and 0475.
-TRIM_EDGES = (0.343, 1.227)
-TRIM_SLOPE = 0.072
+TRIM_EDGES = (0.339, 1.227)
+TRIM_SLOPE = 0.068
 # Centrelines from transverse profiles at 10–28% and 32–57% chord in
 # both 0451 and 0475, brought back to the neutral elevator. The stamp
 # continues onto the tab. A pocket interrupts only the leading land.
-ELEV_BEADS = (0.214, 0.294, 0.379, 0.475, 0.553, 0.632, 0.714, 0.795, 0.880,
+ELEV_BEADS = (0.211, 0.295, 0.381, 0.471, 0.550, 0.632, 0.714, 0.795, 0.880,
               0.958, 1.036, 1.113, 1.191, 1.268, 1.345, 1.421, 1.471, 1.530)
 
 
@@ -323,7 +323,7 @@ def elev_te_y(x):
 
 def trim_line(x):
     """Piano hinge between the two measured forward tab corners."""
-    return -0.3605 + TRIM_SLOPE * (x - TRIM_EDGES[0])
+    return -0.3585 + TRIM_SLOPE * (x - TRIM_EDGES[0])
 
 
 def elevator_beads(left, right):
@@ -383,7 +383,10 @@ def elevator(assembly, s, hand):
             if x == 0.194:
                 # The inner edge follows the swept rudder envelope. The short
                 # exposed length of torque tube is visible above both roots.
-                shape[:, 0] = s * (0.085 + 0.21 * np.maximum(0, -shape[:, 1]))
+                shape[:, 0] = s * np.interp(
+                    -shape[:, 1], [0, .024, .085, .16, .265, .55],
+                    [.105, .110, .120, .136, .143, .201],
+                )
             if pocket:
                 # Short return into the aperture. The bearing remains exposed
                 # between folded cheeks even with the elevator on its stop.
@@ -503,7 +506,7 @@ def fin_aft(z):
 def rudder_te(z):
     """Slope break at the ground tab, then a rolled corner alongside the lamp."""
     return np.interp(z, [-0.447, -0.355, -0.230, 0.065, 0.965, 1.34, 1.373, 1.39],
-                     [-5.185, -5.346, -5.473, -5.48, -5.78, -5.911, -5.908, -5.896])
+                     [-5.185, -5.346, -5.374, -5.48, -5.78, -5.911, -5.908, -5.896])
 
 
 def vertical_tail(assembly):
@@ -547,14 +550,48 @@ def vertical_tail(assembly):
     rudder(assembly)
 
 
+def rudder_wick(part):
+    """Bent upper discharger and the two screw heads on the starboard strap."""
+    # The break at the edge of the strap is visible on both flanks.
+    base = np.array([0, rudder_te(.964), .964]) - RUDDER
+    knee = np.array([0, -5.817, .964]) - RUDDER
+    tip = np.array([0, -5.933, .917]) - RUDDER
+    part("BrakeSteel", "StaticWickBase").box(
+        base + .037 * Y + .005 * X, (.004, .085, .011), .003, 2, (X, Y, Z)
+    )
+    for y in (.031, .068):
+        p = base + y * Y + .007 * X
+        part("Fasteners", "StaticWickRivets").bar(p, p + .001 * X, .0025, 10)
+    rod = part("HardRubber", "StaticWick")
+    rod.bar(base + .006 * Y, knee, .0025, 10, tip=.002)
+    rod.bar(knee, tip, .002, 10, tip=.00145)
+    part("Brushed", "StaticWickTip").bar(tip + .009 * (Y + .4 * Z), tip, .00165, 10)
+
+
+def ground_tab(part):
+    """Folded trailing corner and seven fixings below the wick in 0448."""
+    edge = np.array([[-5.4585, .0479], [-5.3675, -.2357], [-5.4944, -.1984],
+                     [-5.5030, -.1922], [-5.5063, -.1825], [-5.4742, .0431]])
+    flap = part("Enamel", "GroundTrimTab")
+    loops = [np.column_stack((np.full(len(edge), x), edge)) - RUDDER for x in (.002, .005)]
+    flap.loft([ring[::-1] for ring in loops])
+    # The bent flange is riveted over the rudder skin.
+    a, b = loops[-1][:2]
+    part("LapEdge", "GroundTrimFlange").bar(a, b, .0013, 8)
+    for t in np.linspace(.034, .96, 7):
+        center = a + t * (b - a) - .008 * Y
+        stud(part("Fasteners", "GroundTrimRivets"), center, X, .003)
+        stud(part("Fasteners", "GroundTrimRivets"), center - .003 * X, -X, .003)
+
+
 def rudder(assembly):
     """The lip rolls around the hinge clearance and into the raised tip cap."""
     part = assembly.group("ControlSurfaces/Rudder", "rudder")
     rows = []
     stations = [(-0.447, 0), (-0.432, 0), (-0.413, 0), (-0.35, 0)]
-    stations.extend(ribbed(-0.31, 1.172, 21))
+    stations.extend((z, 0) for z in np.linspace(-.31, 1.172, 29))
     stations.extend((z, 0) for z in (1.19, 1.22, 1.30, 1.34, 1.36, 1.373, 1.39))
-    for z, height in stations:
+    for z, _ in stations:
         # Room for the rolled nose through 16 degrees. Increase the recess
         # towards the upper hinge as the fairing departs from the pin axis.
         gap = np.interp(z, [-0.447, -0.214, 0.04, 0.65, 1.19, 1.22, 1.30],
@@ -565,22 +602,16 @@ def rudder(assembly):
         # rapidly to the narrow lower hem at the elevator cutout.
         radius = np.interp(z, [-.447, -.28, -.21, -.145, -.080, .02, .23, .4, .6],
                            [.033, .028, .032, .061, .086, .087, .049, .035, .032])
-        # The shallow rolling on the rudder dies into a plain lower
-        # sheet. In grazing light 0450 shows only the vertical joint.
-        relief = .28 * height * np.clip((z - .10) / .20, 0, 1)
-        yz = wedge(0, y - radius, 0, radius, te, 0, relief, .00165)
+        # 0448 and 0452 show a continuous flat sheet across the rudder.
+        yz = wedge(0, y - radius, 0, radius, te, 0, 0, .00165)
         rows.append(np.column_stack((-yz[:, 2], yz[:, 1], np.full(len(yz), z))) - RUDDER)
     foil(part("Enamel", "Surface"), rows)
-    p = np.array([0, rudder_te(0.025), 0.025]) - RUDDER
-    part("Enamel", "GroundTrimTab").box(p + [0, -0.025, 0], (0.003, 0.082, 0.181))
-    part("Brushed", "GroundTrimFlange").bar(p - 0.08 * Z, p + 0.08 * Z, 0.004, 8)
-    for dz in (-0.063, 0, 0.063):
-        stud(part("Fasteners", "GroundTrimRivets"), p + dz * Z - 0.003 * X, -X, 0.003)
-    static_wick(part, np.array([0, rudder_te(0.959), 0.959]) - RUDDER, "StaticWick", 0.139)
+    ground_tab(part)
+    rudder_wick(part)
     static_wick(part, np.array([0, rudder_te(0.067), 0.067]) - RUDDER, "LowerWick", 0.113)
     # 0448/0452. End the folded edge ahead of the socket. The lens
     # establishes overall length, including the exposed glass aft of the bezel.
-    lamp = np.array([0, 2.34364 - 326 * INCH + 0.020, 1.352]) - RUDDER
+    lamp = np.array([0, 2.34364 - 326 * INCH + 0.020, 1.363]) - RUDDER
     part("WhitePaint", "TailLightShroud").revolve(
         lamp, -Y, [(-0.098, 0.008), (-0.067, 0.017), (-0.021, 0.020),
                    (-0.005, 0.019), (0, 0.016)], 24
