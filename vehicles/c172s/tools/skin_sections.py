@@ -83,10 +83,7 @@ def front_edges(screen):
 
 def apertures(meshes, glass):
     """Ordered loops, in metres. Omit repeated closing points on closed edges."""
-    loops = front_edges(glass["screen"])
-    # The clear aperture stops at the printed band. Keep the crown seam
-    # separate so the headliner can sit behind the upper retainer.
-    loops["roofRetainer"] = meshes["Airframe/CabinGlass"].points[0][-len(loops["header"]):]
+    loops = dict(glass["windscreen"])
     for hand, side in (("Left", -1), ("Right", 1)):
         for part in ("door", "rear", "back"):
             loops[part + hand] = glass[side, part]

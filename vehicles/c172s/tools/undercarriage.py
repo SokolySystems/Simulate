@@ -31,7 +31,7 @@ def tire(mesh, radius, width, bead):
         profile = [(x - .04, .997 * radius + .54 * (r - .997 * radius))
                    if x >= -.35 else (x, r) for x, r in profile]
     closed = profile + [(0, radius)] + [(-x, r) for x, r in reversed(profile)]
-    mesh.revolve(np.zeros(3), X, [(x * width / 2, r) for x, r in closed], 100, True)
+    mesh.revolve(np.zeros(3), X, [(x * width / 2, r) for x, r in closed], 64, True)
 
 
 def wheel(assembly, name, role, side):
@@ -53,7 +53,7 @@ def wheel(assembly, name, role, side):
         ]
         if facing > 0:
             sw_profile = list(reversed(sw_profile))
-        group("Sidewall", "TireSidewall").revolve(np.zeros(3), X, sw_profile, 48, True)
+        group("Sidewall", "TireSidewall").revolve(np.zeros(3), X, sw_profile, 32, True)
     half = 0.052 if nose else 0.065
     # An annular hub with its axle bore and dished, turned lip.
     group("Forging", "Hubcap").revolve(

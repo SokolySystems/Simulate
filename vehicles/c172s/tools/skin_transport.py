@@ -70,7 +70,9 @@ def transport(assembly, glass, base):
             continue
         parent = "/".join(name.split("/")[:2])
         origin = np.asarray(assembly.origins.get(name, mounts.get(parent, np.zeros(3))))
-        moved = map_point(name,origin) if name in assembly.origins or parent in mounts else origin
+        moved = origin
+        if parent in mounts or name in assembly.origins:
+            moved = map_point(parent if parent in mounts else name, origin)
         if name in assembly.origins:
             assembly.origins[name] = moved
         p = np.vstack(mesh.points)+origin

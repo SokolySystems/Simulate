@@ -159,7 +159,10 @@ def dimensions(stage, meshes):
         check(abs(error) < tolerance, f"wrong {label}")
 
     dim("span", np.ptp(points[:, 0]), 433)
-    dim("length", np.ptp(points[:, 1]), 326)
+    angle = np.deg2rad(6.42)
+    ground = points[:, 1]*np.cos(angle)-points[:, 2]*np.sin(angle)
+    print(f"WL length {np.ptp(points[:,1]):.6f} m, POH ground projection {np.ptp(ground):.6f} m")
+    check(abs(np.ptp(ground)-326*.0254) < .055, "ground length outside drawing spread")
     dim("track", axles[2][0] - axles[1][0], 100.5)
     dim("tailplane", np.ptp(meshes["Stabilizer"][:, :, 0]), 136)
     dim("inner chord", wing[:, 1].max() - meshes["FlapRight/Surface"][:, :, 1].min(), 64)
@@ -247,7 +250,7 @@ def contacts(m):
         footprint([s * TIE_X, TIE_Y+.014, 1], -Z, "LiftStrut" + hand, "WingServices/Forging")
         footprint([0.3 * s, 0.765, -0.427], s * X, "CabinWhite", "ExteriorHardware/WhitePaint")
     footprint([-1.651, 0.328, 1], -Z, "HighWingTrim", "WingHardware/DoorSeal")
-    footprint([0, -5.258, 0], Z, "Fin", "BeaconFoot")
+    footprint([0, -5.113, 0], Z, "Fin", "BeaconFoot")
     footprint([0, 1.79, 0.055], Y, "NoseBowl/WhitePaint", HUB + "DriveFlange")
     footprint([0.036, 2.40, 0.055], -Y, HUB + "Spinner", HUB + "DriveFlange")
     print(

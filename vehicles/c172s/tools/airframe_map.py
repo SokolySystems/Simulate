@@ -44,18 +44,41 @@ RIBS = (23.625, 31.38, 39, 57.04, 65.125, 71.19, 85.875, 100., 100.5,
 
 
 def _wing(x, y, z):
-    # Set the chord angles at WS39 and WS207, allowing for the camber and
-    # rounded ends of the measured profiles. Blend about the rolled nose.
-    a = np.maximum(abs(x)-.575, 0)
-    outer = ws(100.5)
-    t = np.maximum(abs(x)-outer, 0)
-    u = np.clip(t/(ws(207)-outer), 0, 1)
-    tip_chord = 1.1176 + .508/(208-100.5)
-    slope_in = np.tan(np.deg2rad(1.80)) - (.69508181-.64396722)/1.6256
-    slope_out = np.tan(np.deg2rad(1.80-3-37/60)) - (.7867404-.753)/tip_chord
-    leading = .44942-.105*np.minimum(1,t/(ws(208)-outer))
-    return (y + .014 + .006*t,
-            z + .050 + .015*a + .008*t + _mix(slope_in,slope_out,u)*(y-leading))
+    """Set the neutral chord from the rolled nose to the control hem."""
+    span = np.maximum(abs(x), .575)
+    out = np.maximum(span-ws(100.5), 0)
+    taper = np.minimum(1, out/(ws(208)-ws(100.5)))
+    twist = np.minimum(1, out/(ws(207)-ws(100.5)))
+    nose = .44942 - .105*taper
+    chord = 1.6256 - .508*taper
+    raw = .702 + .018*(span-.55)
+    flap = .6441 + .0006*(span-.564)/2.012
+    ail = .653 + .095*out/(5.12-ws(100.5))
+    end = _mix(flap, ail, _blend(span,ws(100),ws(100.5)+.005))
+    end = _mix(end,.753,_blend(span,5.116,5.124))
+    incidence = np.tan(np.deg2rad(1.0 - (3+37/60)*twist))
+    lead = .7497 + np.tan(np.deg2rad(1.8))*(span-ws(23.625))
+    pitch = incidence - (raw-end)/chord
+    return y+.014+.006*out, z+lead-raw+pitch*(y-nose)
+
+
+def _cabin_roof(x, y, z):
+    """Keep the existing door and cant rail reference below the wing root."""
+    return y+.014, z+.050 - .000017*(y-.44942)
+
+
+def _tailplane(x, y, z):
+    """Reference the neutral stabilizer chord to the pivot at every rib."""
+    a = abs(x)
+    turn = _blend(a,.62,.17)
+    blend = np.clip((a - .175) / 1.28, 0, 1)
+    setback = .043 + .009 * np.clip((a - .404) / .275, 0, 1)
+    length = .746 - .211*a - setback*6.75*blend*(1-blend)**2
+    height = .0445 - .0215*a + .040*turn
+    frac = np.clip((y+4.85-.05)/(length-.05),0,1)
+    # The balance horn and elevator keep their original hinge clearances.
+    correction = height*frac * (1-_blend(a,1.539,1.543))
+    return y+.159, z+.22+.348 - correction - np.tan(np.deg2rad(3.5))*(y+4.85)
 
 
 def _body(y, z):
@@ -142,23 +165,28 @@ def map_point(part, point):
     wy,wz = _wing(x,y,z)
     if part=='wing' or any(s in part for s in ('Wing','Flap','Aileron','LandingLight','NavLight','Strobe','Rivets/Spar')):
         return np.stack((x,wy,wz),1).reshape(p.shape)
+    wy,wz = _cabin_roof(x,y,z)
     by,bz = _body(y,z)
-    # Turn up the trailing shoe behind the elevator cutout.
-    if "Rudder" in part or part == "fin":
-        bz += .115*_blend(-y,5.13,5.36)*_blend(z,.02,-.35)
     # The header and wing-root fairing share the full root section.
     w = _blend(y,-1.43,-1.08)*_blend(y,.85,.47)*_mix(_blend(z,.468,.625),_blend(z,.415,.695),_blend(-y,.27,.77))
     by,bz = _mix(by,wy,w),_mix(bz,wz,w)
+    # Keep the upper jamb raked as it disappears under the root cap.
+    jamb = np.clip((y - .230 + .33*(z - .520))/.109, 0., 1.)
+    by -= .081*w*jamb*_blend(a,.47,.53)*_blend(y,.43,.34)
     # The centre of the apron bows forward. Keep both posts and the
     # upper firewall ledge fixed while setting the screen foot.
     by += .096*_blend(a,.50,.02)*_blend(by,.53,.84)*_blend(by,fs(3.375),.84)*_blend(z,.10,.265)
-    if part in ("Airframe/TailCone", "cone"):
+    if part in ("Airframe/TailCone", "cone", "Airframe/Rivets/Cone"):
         # Close the rolled end just behind the rudder post, FS 230.18.
-        by += .0397*_blend(-by,-fs(228.687),4.779)
+        by += .0352*_blend(-by,-fs(228.687),4.779)
+        # Roll the lower end forward under the saddle to clear the rudder tube.
+        by += .116*_blend(-by,4.36,4.739)*_blend(bz,.49,.25)
     if part == "registration":
         # Lay out the lettering on a developed strip above the longeron.
         # A constant gradient avoids changing the height from digit to digit.
-        by, bz = y, z + .349 - .105*(y+3.05)
+        # The two broadside runs (0449 and 0453) and the oblique
+        # elevator views place the stencil ahead of the original survey.
+        by, bz = y+.105, z + .357 - .105*(y+3.05)
     elif part == "floor":
         # Datum for the next cabin generation, including seat tracks.
         bz = z + .022
@@ -168,22 +196,68 @@ def map_point(part, point):
         by = y + (fs(16.66)-.60668)
     elif part == "rearWall":
         by = y + (fs(108)+1.76922)
+    if part not in ("floor","rearWall","firewall","panel","registration"):
+        # Move the lights and the deck together above the baggage header.
+        dy = .086*_blend(-by,.72,1.36)*_blend(by,-2.74,-1.88)
+        by += dy*_blend(bz,.225,.326)
+        # Leave the cone end at its bulkhead. Move the fin and its fittings.
+        shift = (.145 - .011*_blend(bz,.56,.15))*_blend(-y,2.35,3.97)
+        cone = part in ("cone", "Airframe/TailCone", "Airframe/Rivets/Cone")
+        if not cone:
+            # Inspection cover, its fasteners and the data plate stay on the cone.
+            cover = (part.startswith("Airframe/TailServices/") and
+                     part.rsplit("/",1)[1] in ("Enamel", "Seam", "Fasteners", "Brushed", "IdentificationPlate"))
+            by += np.where((y > -4.22) & (z < 0), 0., shift) if cover else shift
+        if part == "tail" or "Elevator" in part or "Stabilizer" in part:
+            by, bz = _tailplane(x,y,z)
+        elif part == "Airframe/Rivets/Tail" or "TailServices" in part:
+            # The same batches include both fin and stabilizer fittings.
+            ty, tz = _tailplane(x,y,z)
+            mask = (z < -.025) & ((a > .08) | (y < -4.72)) & (y < -4.05)
+            if cover:
+                mask &= y < -4.22
+            if "Fin" not in part and "Dorsal" not in part and "Shoe" not in part:
+                by, bz = np.where(mask,ty,by), np.where(mask,tz,bz)
+    if part.startswith("ControlSurfaces/Rudder/") or part == "fin":
+        # Lower shoe rises aft from the post. Preserve the upper hinge and
+        # the short vertical trailing return below the ground trim tab.
+        rise = np.interp((1.10728-by)/.0254, [227,231,250,253.5],
+                         [.102,.129,.257,.304])
+        limit = .254 + .307*_blend(-by,4.805,5.210)
+        bz += rise * np.clip((limit-bz)/(limit-.039), 0., 1.)
+    if part == "Airframe/Fin":
+        bz += .104*np.clip((.27-bz)/.234, 0., 1.)
     breadth = _curve(y,[-4.2,-2.2,-1.86,-1.32,-.6,.25,.85,1.4,1.88],
                      [0,14,32,36,26,27,14,10,0])
     bx = x*(1+breadth*(1-w))
+    if part in ("Airframe/TailCone", "cone", "Airframe/Rivets/Cone"):
+        bx *= 1 - .15*_blend(-by,4.41,4.65)
     if 'LiftStrut' in part or part=='strut' or 'ExteriorHardware' in part:
-        t = np.clip((a-.522)/1.972,0,1)
+        t = np.clip((a-.522)/(ws(100.5)-.522),0,1)
         sel = (a>.61)&(y>0)&(z>-.58) if 'ExteriorHardware' in part else np.ones(len(x),bool)
         bx = np.where(sel,x+np.sign(x)*.014*(1-t),bx)
-        forward = .069 if part == 'strut' else .014
+        forward = .078 if part == 'strut' else .014
         by = np.where(sel,y+_mix(-.122,forward,t),by)
-        bz = np.where(sel,z+_mix(.022,.079,t),bz)
+        bz = np.where(sel,z+_mix(.022,.083,t),bz)
     if 'BoardingTread' in part or 'MainGearLeg' in part or 'Cuff' in part or part=='leg':
         t = np.clip((a-.46)/.594,0,1)
         bx,by,bz = x+.012*np.sign(x)*(1-t),y-.023*(1-t),z+_mix(.022,.170,t)
     if 'NoseStrut' in part:
         bx,by,bz = x,y,z+.040
-    return np.stack((bx,by,bz),1).reshape(p.shape)
+    if part == "registration":
+        # The chart's lateral coordinate is the new ruled wall. The
+        # livery caster clips the actual outline against each skin face.
+        bx = np.sign(x)*(.440 - .282*((1.10728-by)/.0254-108)/97.812)
+    elif part == "paint":
+        # Measured ribbon shifts in the station chart. A YZ template has
+        # no X ordinate, so never unwrap it against the centre of the pan.
+        at = [-2.35,-1.81,-1.55,-1.24,-.77,-.4,-.1,.25,.5,.76,1.,1.35,1.7]
+        scale = _blend(by,-2.85,-2.34)*_blend(bz,.50,.26)
+        dz = _curve(by,at,[26,-12,0,13,-9,-3,-11,0,-10,-28,-6,-4,-4])
+        dy = _curve(by,at,[103,22,14,24,-15,-20,-17,20,14,-36,-56,-57,-44])
+        by, bz = by + scale*dy, bz + scale*dz
+    from skin_loft import develop
+    return develop(part, p.reshape(-1,3), np.stack((bx,by,bz),1)).reshape(p.shape)
 
 
 def jacobian(part, points):

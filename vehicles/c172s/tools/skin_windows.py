@@ -148,26 +148,8 @@ def front(assembly):
     faces = triangles(ids[:-1, :-1], ids[1:, :-1], ids[1:, 1:], ids[:-1, 1:])
     glass = assembly.group("Airframe", "cabin_glass")("CabinGlass")
     glass.add(sheet, faces, normal.reshape(-1, 3))
-    bond = assembly.group("Airframe", "cabin_exterior")("HeaderBond")
-    print_border(bond, sheet[-4:], normal[-4:])
+    # The final pane and its retaining strip share the transported root section.
     outer = assembly.group("Airframe/WindowSurrounds", "cabin_exterior")
-    for edge, along, n in [
-        (grid[:, 0], unit(v[:-3, 0]), normal[:-3, 0]),
-        (grid[:, -1], -unit(v[:-3, -1]), normal[:-3, -1]),
-    ]:
-        surround(outer("WhitePaint"), edge, along, n,
-                 [(-.008, -.002), (-.008, .001), (.002, .002), (.002, -.002)])
-        surround(outer("DoorSeal"), edge, along, n,
-                 [(.001, -.002), (.001, .0015), (.004, .001), (.004, -.002)])
-    # Keep the backing on the inside. The only bright strip across the
-    # crown is the folded retainer over the actual upper edge of the pane.
-    top = sheet[-1, 2:-2]
-    fore = unit(sheet[-2, 2:-2] - top)
-    up = normal[-1, 2:-2]
-    surround(outer("WhitePaint"), top, fore, up,
-             [(-.012, -.003), (-.012, .001), (.011, .0016), (.012, -.002)])
-    for p, axis in zip(top[::3], up[::3]):
-        stud(outer("Enamel"), p + .0014 * axis, axis, .0025)
     sill = grid[0]
     deck = mirror(crown())
     deck[:, 0] += section_offsets(deck)
@@ -181,7 +163,7 @@ def front(assembly):
         stud(outer("Enamel"), p + .0015 * axis, axis, .003)
     # The shell is built in pre-fairing coordinates. Back out its width
     # correction once, including the normal map, before joining the apron.
-    for mesh in (glass, bond, outer("WhitePaint"), outer("DoorSeal"), outer("Enamel")):
+    for mesh in (glass, outer("WhitePaint"), outer("DoorSeal"), outer("Enamel")):
         for j, p in enumerate(mesh.points):
             x = p[:, 0].copy()
             for _ in range(5):
@@ -273,3 +255,10 @@ def glazing(assembly):
         glass[side, "rear"] = pane(assembly, "Airframe", corners(rear), True)
         glass[side, "back"] = pane(assembly, "Airframe", aft_corner(side, back), True)
     return glass
+
+
+def fair_screen(assembly, glass):
+    """Replace the forming jig once its mating sheets are in aircraft coordinates."""
+    from skin_screen import install
+
+    install(assembly, glass)

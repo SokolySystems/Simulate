@@ -8,6 +8,7 @@ from airframe_hardware import static_wick, elev_z_bounds
 
 SPAN = 433 * INCH
 TAIL = 136 * INCH
+CAP_EDGE = .544
 ROOT = 64 * INCH
 TIP = 44 * INCH
 BREAK = 100.5 * INCH
@@ -167,12 +168,13 @@ def wing_camber(row, x):
     # turn sharply in the last 25 mm. Keep the flange and cove stations.
     blend = np.interp(x, [.48, 1.03, 1.26, 1.92, 2.42], [0, .54, 1, 1, 0])
     if blend:
-        # Section relative to the local dihedral at |X| = 1.64 m.
-        base = .018 * (x - 1.64)
+        # Set the return height relative to the local leading tangent.
         y = [.179, .274, .342, .390, .420, .437, .446, fore]
         z = [.622, .628, .637, .645, .648, .653, .663, .692]
         arc = row[len(underside) - 7:len(underside) + 1, 1:]
-        arc += blend * (np.column_stack((y, np.array(z) + base)) - arc)
+        # Move the photographed nose return with the leading tangent.
+        z = np.array(z) + row[len(underside),2] - .692
+        arc += blend * (np.column_stack((y, z)) - arc)
         # Keep the published datum at the leading tangent.
         upper[1:4, 2] -= blend * np.array([.018, .007, .001])
     t = (fore - upper[:, 1]) / (fore - aft)
@@ -194,24 +196,11 @@ def wing_row(x, section):
         row = fixed(x, nose, aft, z, end, 0.106 - 0.023 * (x - 0.48) / (OUTER - 0.48),
                     radius + 0.001)
         row = wing_camber(row, x)
-        if x < .548:
-            # Only the last 46 mm roll around the closing rib. The rolled
-            # nose sits ahead of the header. The rear flange dies into the rail.
-            turn = np.clip((.548 - x) / .046, 0, 1)
-            roll = 1 - np.sqrt(1 - turn * turn)
-            y = row[:, 1].copy()
-            centre = np.interp(y, [-.85, -.45, 0, .225, .37, .45],
-                               [.585, .636, .680, .693, .696, .700])
-            depth = np.interp(y, [-.85, -.40, .10, .30, .45],
-                              [.68, .83, .88, .89, .92])
-            row[:, 1] -= .042 * roll * np.clip((y - .04) / .37, 0, 1)
-            row[:, 2] += roll * depth * (centre - row[:, 2])
         if x < .575:
-            # The return above the post must clear the fixed glass and seal
-            # before it runs into the lower wing skin. Keep the nose tangent.
-            relief = np.interp(x, [.502, .520, .536, .548, .575], [.648, .637, .622, .611, .59])
-            clearance = np.interp(row[:, 1], [.06, .205, .31, .390], [0., 1., 1., 0.])
-            row[:, 2] += clearance * np.maximum(0., relief - row[:, 2])
+            # The closing rib has the same profile as the panel beside it.
+            row = wing_row(.575, section)
+            row[:, 0] = x - (.575-x) * np.clip((.075-row[:, 1])/.32, 0, 1)
+            return row
         if not flap:
             # IMG_0455. The rotating nose comes closest to the lower lip
             # near midspan. Fit the two edges separately to the hinge sweep.
@@ -291,9 +280,14 @@ def flap_root(assembly, side):
 def leading_fillet(assembly, side):
     """Continue the nose radius inboard of the constant-chord wing panel."""
     root = assembly.group("Airframe/WingServices", "wing_structure")("WhitePaint", "RootNose")
-    ribs = [.502, .5028, .505, .509, .514, .520, .529, .536, .548, .562, .575]
+    ribs = [CAP_EDGE, .575]
     rows = np.array([wing_row(x, "Flap") for x in ribs]) * [side, 1, 1]
     foil(root, rows, side < 0)
+    # Small round fitting on the cap, inboard of the joint (VHVTD and N112PZ).
+    lamp = assembly.group("Airframe/WingServices", "wing_hardware")
+    center = rows[0, 16] + side*.024*X - .003*Z
+    lamp("DoorSeal", "RootLampRim").revolve(center, Y, [(-.004,.015),(.002,.014)], 16)
+    lamp("InletDark", "RootLamp").revolve(center, Y, [(.002,.012),(.004,.009)], 16)
     # The joining line turns right round the leading edge on both caps.
     hardware = assembly.group("Airframe/WingServices", "wing_hardware")
     rim = wing_row(.608, "Flap")[8:26] * [side, 1, 1]
@@ -618,7 +612,7 @@ def fin_aft(z):
 def rudder_te(z):
     """Slope break at the ground tab, then a rolled corner alongside the lamp."""
     return np.interp(z, [-0.447, -0.355, -0.230, 0.065, 0.965, 1.34, 1.373, 1.39],
-                     [-5.185, -5.346, -5.374, -5.48, -5.78, -5.911, -5.908, -5.896])
+                     [-5.404, -5.482, -5.476, -5.48, -5.78, -5.911, -5.908, -5.896])
 
 
 def vertical_tail(assembly):
@@ -682,7 +676,7 @@ def rudder_wick(part):
 
 def ground_tab(part):
     """Folded trailing corner and seven fixings below the wick in 0448."""
-    edge = np.array([[-5.4585, .0479], [-5.3675, -.2357], [-5.4944, -.1984],
+    edge = np.array([[-5.471, .0479], [-5.468, -.2357], [-5.4944, -.1984],
                      [-5.5030, -.1922], [-5.5063, -.1825], [-5.4742, .0431]])
     flap = part("Enamel", "GroundTrimTab")
     loops = [np.column_stack((np.full(len(edge), x), edge)) - RUDDER for x in (.002, .005)]
@@ -728,7 +722,7 @@ def rudder(assembly):
     static_wick(part, np.array([0, rudder_te(0.067), 0.067]) - RUDDER, "LowerWick", 0.113)
     # 0448/0452. End the folded edge ahead of the socket. The lens
     # establishes overall length, including the exposed glass aft of the bezel.
-    lamp = np.array([0, 2.34364 - 326 * INCH + 0.020, 1.363]) - RUDDER
+    lamp = np.array([0, -5.917, 1.363]) - RUDDER
     part("WhitePaint", "TailLightShroud").revolve(
         lamp, -Y, [(-0.098, 0.008), (-0.067, 0.017), (-0.021, 0.020),
                    (-0.005, 0.019), (0, 0.016)], 24

@@ -427,7 +427,8 @@ def roof_rows(x):
     rows = [roof_section(x, *station) for station in RAIL[2:]]
     for row, peak in zip(rows, (.719, .753, .772, .779, .777, .770, .759, .746)):
         edge_height = row[-1, 2]
-        arc = .04 * x**2 + .96 * x**20
+        turn = np.clip((np.abs(x) - .89) / .11, 0., 1.)
+        arc = turn**2*(3 - 2*turn)
         row[:, 2] = peak + (edge_height - peak) * arc
     return rows
 
@@ -456,9 +457,8 @@ def tail_section():
     )
 
 
-def cone(assembly):
-    """Taper both longerons, rounding the keel into a narrow empennage saddle."""
-    mesh = assembly.group("Airframe", "cabin_exterior")("WhitePaint", "TailCone")
+def cone_sections():
+    """Survey rings shared by the hardware casting jig and station transport."""
     section = tail_section()
     rows = []
     for y in np.r_[np.linspace(AFT, -4.706, 42), -4.747, -4.779, -4.798, -4.808]:
@@ -483,5 +483,20 @@ def cone(assembly):
         p[:, 0] *= 1 - .42 * np.clip((-y - 4.54) / .22, 0, 1) * np.clip((z + .18) / .09, 0, 1)
         p[:, 2] += 0.033 * crown**2 * np.sin(np.pi * min(t / 0.29, 1))**2
         rows.append(np.vstack((p, p[-2:0:-1] * [-1, 1, 1])))
+    return rows
+
+
+def cone(assembly):
+    """Taper both longerons, rounding the keel into a narrow empennage saddle."""
+    mesh = assembly.group("Airframe", "cabin_exterior")("WhitePaint", "TailCone")
+    rows = cone_sections()
     mesh.loft(rows, caps=False)
-    mesh.cap(rows[-1])
+    # The lower flange projects aft under the rudder. Close its curved
+    # return in short strips so a cap diagonal cannot bridge the hinge gap.
+    rim = rows[-1]
+    foot = np.vstack((rim[-9:], rim[:10]))
+    ids = np.arange(len(foot))
+    faces = np.column_stack((np.full(len(ids),len(foot)), ids, np.roll(ids,-1)))
+    mesh.add(np.vstack((foot, rim[0] + .003*Z)), faces)
+    grid(mesh, np.stack((rim[-9:-13:-1], rim[9:13]), axis=1))
+    mesh.cap(rim[12:-11])

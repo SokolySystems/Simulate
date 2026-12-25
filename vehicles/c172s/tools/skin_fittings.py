@@ -53,12 +53,12 @@ def aerials(assembly):
 
 def supports(assembly, side, hand, wing):
     """Teardrop strut, flared cuffs and a stepped spring cover in the axle frame."""
-    root = np.array([0.522 * side, 0.509, -0.500])
+    root = np.array([0.522 * side, 0.537, -0.500])
     tip = wing.point((STRUT_X * side, STRUT_Y), -1)
     direction = unit(tip - root)
     strut = assembly.group("Airframe", "wing_strut")("WhitePaint", "LiftStrut" + hand)
     c, s = circle(20)
-    section = np.stack((.06465 * c, .0205 * s * (1 + 0.34 * c)), 1)
+    section = np.stack((.0570 * c, .0205 * s * (1 + 0.34 * c)), 1)
     t = np.linspace(-.020, 1, 17)
     strut.sweep(root + np.outer(t, tip - root), 0.98 + 0.04 * t, Y, section=section)
     upper_cuff(assembly, wing, tip, direction, section)
@@ -139,11 +139,11 @@ def fresh_air_scoop(base, group, side):
                       *zip(-.021*np.cos(arc), -.016*np.sin(arc))])
 
     def rim(scale, height):
-        return np.array([wing.point((.695 + z*scale, sx + x*scale), 1) + height*Y
+        return np.array([wing.point((.6983 + z*scale, sx + x*scale), 1) + height*Y
                          for x, z in shape])[::-1]
 
     lip = rim(1.14, 0)
-    pierce(base, (.695, sx), np.array([.020, .026]), 1, 1, lip,
+    pierce(base, (.6983, sx), np.array([.020, .026]), 1, 1, lip,
            window=lambda tri: tri[:, :, 1].min(1) > .31)
     throat = rim(.96, -.001)
     grid(group("Enamel", "ScoopLip"), [lip, rim(1.04, .001), throat], wrap=True)
@@ -579,7 +579,7 @@ def ports(assembly, wing):
             hw("Chrome", "DrainLip").revolve(p, n, [
                 (-.002, .009), (.001, .009), (.0024, .008), (.0025, .0061),
                 (.001, .0054), (-.0005, .0054),
-            ], 20, True)
+            ], 12, True)
             hw("Oxide", "DrainBore").bar(p, p + .0012 * n, .0055, 16)
             hw("Brass", "DrainStem").bar(p, p + .0018 * n, .0022, 8)
         cap, axis = skin.seat((s * 1.51, -0.1), 1)
@@ -982,7 +982,8 @@ def build(assembly):
     aerials(assembly)
     exterior.grab_handles(assembly, ((0.4690, 0.9451), (0.4528, 1.0512)))
     boarding(assembly)
-    airframe_hardware.pitot_probe(assembly, assembly.stage)
+    # Keep the flange hardware on the probe seat measured in 0432–0434.
+    airframe_hardware.pitot_probe(assembly, assembly.stage, (-1.6472, .3161))
     airframe_hardware.fuel_vent_tube(assembly, assembly.stage)
     airframe_hardware.stall_warning(assembly, assembly.stage, 91.25 * INCH)
     ports(assembly, Cast(assembly.meshes["Airframe/HighWingTrim"], 2))

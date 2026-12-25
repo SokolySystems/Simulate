@@ -525,7 +525,7 @@ def factory_rows(assembly):
             cone, s, (-1.93, .461), (-4.64, .461), step=.022)
         for station, low, high in ((124, -.211, .077), (142, -.193, .438),
                                    (178, -.073, .427), (205.812, .100, .248),
-                                   (228.687, .187, .431)):
+                                   (228.687, .447, .475)):
             run(rows, cone, s, (fs(station), low), (fs(station), high))
     hardware = assembly.group("Airframe/TailServices", "cabin_exterior")
     p, n = cone.seat((fs(117.25), .164), -1)

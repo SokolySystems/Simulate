@@ -1161,7 +1161,7 @@ def station_ribbons(upper, lower, registration):
     yz = np.array([upper, lower], float)
     points = np.zeros((*yz.shape[:2], 3))
     points[:, :, 1:] = yz
-    return map_point("registration" if registration else "body", points)[:, :, 1:].tolist()
+    return map_point("registration" if registration else "paint", points)[:, :, 1:].tolist()
 
 
 def paint_sheets(polys, caster, side, standoff, smooth, rudder, registration, station_frame=False):

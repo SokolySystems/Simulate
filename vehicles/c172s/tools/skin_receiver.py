@@ -52,7 +52,8 @@ def dorsal_receiver(part, hardware, cone):
     normal = unit(np.array([-0.035760, -0.075240, 0.996524]))
     lateral = unit(np.cross([-.028773, .996826, .074230], normal))
     basis = np.stack((lateral, np.cross(normal, lateral)))
-    origin = np.array([-0.108593, -2.226963, 0.224135])
+    # Tangential adjustment from 0447 and 0468. Recast the flange below.
+    origin = np.array([-0.110593, -2.229463, 0.223875])
     # The local drawing uses a half hole pitch of 19.21 units. The paired
     # projections give a 43.1 mm forward pitch in aircraft space.
     unit_m = 0.00112277

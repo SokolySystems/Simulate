@@ -89,7 +89,7 @@ def navigation(parts, hardware, fin, side, label, *, station_map=None):
         if station_map is None:
             break
         entry = station_map("body", origin + .037 * axis)
-        error = NAV_Y - entry[1]
+        error = NAV_Y + .145 - entry[1]
         if abs(error) < .00001:
             break
         screw_y += error

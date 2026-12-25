@@ -430,13 +430,13 @@ def stall_warning(assembly, base, station=2.40):
             hw("Fasteners").bar(q - .001 * fwd, q + .0005 * fwd, .0018, 8)
 
 
-def pitot_probe(assembly, base):
+def pitot_probe(assembly, base, mount=(-1.6488, 0.3142)):
     """Heated port probe, seated inboard of the strut as seen in IMG_0445."""
     from skin_mesh import stud
 
     skin = Skin(base, ["HighWingTrim"], 2)
     hw = assembly.group("Airframe/WingHardware", "cabin_exterior")
-    x, y = -1.6488, 0.3142
+    x, y = mount
     root = skin.point((x, y), -1)
     a, b = circle(40)
     seat = np.array([skin.point((x + 0.0155 * i, y + 0.027 * j), -1) for i, j in zip(a, b)])

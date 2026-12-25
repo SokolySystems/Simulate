@@ -122,6 +122,7 @@ def build(output, inside=None):
     fair_sections(assembly, glass)
     exterior_mounts(stage, base)
     transport(assembly, glass, base)
+    skin_windows.fair_screen(assembly, glass)
     skin_rivets.factory_rows(assembly)
     skin_access.install(assembly)
     if inside is not None:
