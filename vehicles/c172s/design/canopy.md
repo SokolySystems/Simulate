@@ -125,14 +125,20 @@ materials or changing the panel, glare shield or base skin.
 
 ## Windscreen and wing junction
 
-The cabin uses the second revision of the station-frame glass in
+The cabin uses the station-frame glass curves in metres in
 [station_openings.json](station_openings.json). Follow the 65 sill
 points, 14 post points per side and 20 points around each notch into
 the 33-point straight header at Y 355.9, Z 820.6 mm. The tight bend
 inboard of the notch is part of the clear sheet. Sweep the retainer
 along the bead only. Check the first intersection of rays from 0403,
 0404 and 0405 on the inner strip and the outer shell independently.
-The inboard strip carrying the visors ends well aft of the glass edge.
+The straight fascia of the visor channel ends at Y 262 mm, Z 756 mm in
+the joint fit of 0399 and 0403–0405. Its folded return meets the live
+header under the retaining strip. Keep the glass beyond that fold
+clear of cabin geometry.
+Measure the channel edge and the first clear sightline separately.
+The current border covers more glass than the photographs show.
+Retest the composed model after changing either curve.
 
 The lower corners at Y 408 mm turn up onto the posts. The deck
 bridges the curved foot and the panel at FS 16.66. Trace the inner ledge, outer lip and panel shroud separately

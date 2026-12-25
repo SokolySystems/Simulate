@@ -14,6 +14,9 @@ X, Y, Z = np.identity(3)
 # back to the finish colour once a pixel covers more than one pore.
 GRAIN_PITCH_M = {
     "DoorTrim": 0.00081,
+    "Headlining": .00046,
+    "ConsoleIvory": .00046,
+    "WeltGrey": .00023,
     "InstrumentInsert": 0.00052,
     "Shroud": 0.00075,
     "Yoke": 0.00045,
@@ -39,12 +42,20 @@ RELIEF = {
     "Quilt": ("wrinkled", 0.017),
     "Pocket": ("leather", 0.015),
     "FurBinding": ("shearling", 0.00125),
+    "Pile": ("fleece", .0014),
     "Sheepskin": ("shearling", 0.00142),
     "SeatPile": ("shearling", 0.00152),
     "Speaker": ("tweed", 0.0018),
 }
 
 FINISHES = {
+    "Headlining": ((.374, .366, .397), 0., .36),
+    "RailPaint": ((.502, .498, .459), .025, .46),
+    "WeltGrey": ((.242, .224, .218), 0., .68),
+    "FrameGrey": ((.215, .205, .209), .03, .55),
+    "ConsoleIvory": ((.405, .398, .395), .0, .34),
+    "Pile": ((.266, .236, .219), 0., .93),
+    "PostVinyl": ((.538, .532, .475), 0., .302),
     "Leather": ((.193, .174, .153), 0.0, 0.31),
     "PearlHide": ((.392, .358, .324), 0., .30),
     "Piping": ((0.24, 0.224, 0.205), 0.0, 0.72),
@@ -122,7 +133,7 @@ FINISHES = {
     # Translucent finishes: (diffuse_rgb, metallic, roughness, opacity).
     "CoverGlass": ((0.86, 0.90, 0.92), 0.0, 0.04, 0.085),
     "VisorRail": ((0.071, 0.043, 0.056), 0.68, 0.26),
-    "VisorTint": ((0.0015, 0.0035, 0.0030), 0.0, 0.10, 0.958),
+    "VisorTint": ((0.0015, 0.0035, 0.0030), 0.0, 0.10, 0.88),
 }
 
 
@@ -643,7 +654,7 @@ class Assembly:
             # Keep sub-millimetre detail in the shadow geometry, without
             # tracing a separate irradiance sample for each facet.
             detail = ("/Knurls", "/Fasteners", "/Washer", "/Weave", "/TrackHoles", "/YarnEnds", "/WearLines",
-                      "/Polish", "/SealStitch", "/FrameRivets", "/StrapWarp")
+                      "/DriverSlots", "/Polish", "/SealStitch", "/FrameRivets", "/StrapWarp")
             if role in ("cabin_interior", "cockpit_control") and name.endswith(detail):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
                 prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
