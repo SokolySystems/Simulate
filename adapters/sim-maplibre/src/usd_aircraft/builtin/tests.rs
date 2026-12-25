@@ -6,10 +6,13 @@ use crate::usd_aircraft::{cabin_light, occlusion};
 use crate::usd_pass::AircraftLibrary;
 use crate::{OwnshipVisualKind, UsdAircraftAsset, UsdMeshPart};
 
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
 /// The airframes that ship an occlusion table, with the table's file name.
-const BAKED: [(BuiltinAirframe, &str); 3] = [
+const BAKED: [(BuiltinAirframe, &str); 4] = [
     (BuiltinAirframe::C172, "c172.ao"),
     (BuiltinAirframe::N642sp, "n642sp.ao"),
+    (BuiltinAirframe::N172sp, "n172sp.ao"),
     (BuiltinAirframe::DEcjb, "d_ecjb.ao"),
 ];
 
@@ -62,12 +65,19 @@ fn a_copy_is_the_shared_airframe_part_for_part() {
 }
 
 #[test]
-fn a_shipped_occlusion_table_changes_nothing_but_stands_in_for_the_bake() {
+fn a_shipped_occlusion_table_changes_nothing_but_stands_in_for_the_bake() -> TestResult {
     for (airframe, file) in BAKED {
-        let baked_here = airframe.compose(None).unwrap();
-        let shipped = UsdAircraftAsset::builtin(airframe).unwrap();
+        let baked_here = airframe.compose(None)?;
+        let shipped = UsdAircraftAsset::builtin(airframe)?;
+        // A missing or stale table silently triggers a fresh bake at load time.
+        let table = airframe.baked_occlusion()?.ok_or("missing shipped table")?;
+        assert!(
+            occlusion::apply_baked(&mut shipped.parts().to_vec(), &table),
+            "{file}"
+        );
         assert_occlusion_matches(file, &baked_here, &shipped, true);
     }
+    Ok(())
 }
 
 fn assert_occlusion_matches(
@@ -150,11 +160,14 @@ fn the_shipped_wp3d_cabin_light_matches_a_fresh_trace() {
 fn the_shipped_light_of_the_smaller_cabins_matches_a_fresh_trace() {
     for (airframe, file) in [
         (BuiltinAirframe::N642sp, "n642sp.light"),
+        (BuiltinAirframe::N172sp, "n172sp.light"),
         (BuiltinAirframe::DEcjb, "d_ecjb.light"),
     ] {
         let shipped = UsdAircraftAsset::builtin(airframe).unwrap();
         assert_cabin_light_matches(file, shipped.parts(), 97);
     }
+    let trainer = UsdAircraftAsset::embedded_c172s_n172sp().unwrap();
+    assert_cabin_light_matches("n172sp.light", trainer.parts(), 97);
     let p38 = UsdAircraftAsset::p38g().unwrap();
     assert_cabin_light_matches("p38g.light", p38.parts(), 997);
 }
@@ -167,7 +180,10 @@ fn every_cessna_tail_carries_the_light_of_its_cabin() {
         UsdAircraftAsset::embedded_c172p_d_ecjb().unwrap(),
         UsdAircraftAsset::embedded_c172p_n53295().unwrap(),
     ] {
-        let cabin = asset.parts().iter().filter(|part| part.role.is_cabin());
+        let cabin = asset
+            .parts()
+            .iter()
+            .filter(|part| cabin_light::receives(part));
         let (mut traced, mut all) = (0_usize, 0_usize);
         for vertex in cabin.flat_map(|part| &part.vertices) {
             all += 1;
@@ -228,23 +244,73 @@ fn a_table_of_another_size_is_refused_and_the_airframe_baked() {
     assert!(darkened(&asset).abs_diff(darkened(&shipped)) <= darkened(&shipped) / 100);
 }
 
+// A malformed nested USDA layer can leave a valid generic 172 and paint in the
+// stage. Check both sides of the skin/detail boundary before shipping a bake.
+fn check_skyhawk_layers(asset: &UsdAircraftAsset) {
+    let samples = occlusion::sample_count(asset.parts());
+    let triangles: usize = asset.parts().iter().map(|p| p.indices.len() / 3).sum();
+    println!("172S {samples} baked positions, {triangles} loaded triangles");
+    assert!(samples <= 290_000);
+    assert!(triangles <= 1_500_000);
+    for suffix in [
+        "/Airframe/Rivets/Cone",
+        "/Airframe/CabinGlass",
+        "/Airframe/Doors/Oil/OilDoor",
+        "/Airframe/TailCone",
+        "/AileronLeft/Pressings",
+        "/PropellerHub/Spinner",
+        "/WheelLeft/Tire",
+    ] {
+        assert!(
+            asset.parts().iter().any(|p| p.prim_path.ends_with(suffix)),
+            "missing {suffix}"
+        );
+    }
+    assert!(
+        !asset
+            .parts()
+            .iter()
+            .any(|p| p.prim_path.ends_with("/HighWingWhite"))
+    );
+}
+
+#[test]
+fn both_skyhawks_compose_the_generated_exterior() -> Result<(), Box<dyn std::error::Error>> {
+    check_skyhawk_layers(&UsdAircraftAsset::embedded_n642sp()?);
+    check_skyhawk_layers(&UsdAircraftAsset::embedded_c172s_n172sp()?);
+    Ok(())
+}
+
+fn write_cabin_tables(airframe: BuiltinAirframe, stem: &str) -> TestResult {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/usd_aircraft/builtin/data");
+    let asset = airframe.compose(None)?;
+    if !matches!(airframe, BuiltinAirframe::DEcjb) {
+        check_skyhawk_layers(&asset);
+    }
+    let table = occlusion::baked_table_compact(asset.parts());
+    std::fs::write(dir.join(format!("{stem}.ao")), table)?;
+    let table = cabin_light::bake::table(asset.parts());
+    std::fs::write(dir.join(format!("{stem}.light")), table)?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "rewrites only the two 172S tails after a change to the panel or shared cabin"]
+fn regenerate_172s_tables() -> TestResult {
+    write_cabin_tables(BuiltinAirframe::N642sp, "n642sp")?;
+    write_cabin_tables(BuiltinAirframe::N172sp, "n172sp")
+}
+
 #[test]
 #[ignore = "rewrites builtin/data/*.{ao,light} of the C172S, C172P and P-38G"]
-fn regenerate_light_tables() {
+fn regenerate_light_tables() -> TestResult {
+    regenerate_172s_tables()?;
+    write_cabin_tables(BuiltinAirframe::DEcjb, "d_ecjb")?;
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/usd_aircraft/builtin/data");
-    for (airframe, file) in [
-        (BuiltinAirframe::N642sp, "n642sp.ao"),
-        (BuiltinAirframe::DEcjb, "d_ecjb.ao"),
-    ] {
-        let asset = airframe.compose(None).unwrap();
-        let table = occlusion::baked_table_compact(asset.parts());
-        std::fs::write(dir.join(file), table).unwrap();
-        let table = cabin_light::bake::table(asset.parts());
-        std::fs::write(dir.join(file).with_extension("light"), table).unwrap();
-    }
-    let p38 = crate::usd_aircraft::procedural::p38g_unskinned(false).unwrap();
+    let p38 = crate::usd_aircraft::procedural::p38g_unskinned(false)?;
     let table = occlusion::baked_table_compact(p38.parts());
-    std::fs::write(dir.join("p38g.ao"), table).unwrap();
+    std::fs::write(dir.join("p38g.ao"), table)?;
     let table = cabin_light::bake::table(p38.parts());
-    std::fs::write(dir.join("p38g.light"), table).unwrap();
+    std::fs::write(dir.join("p38g.light"), table)?;
+    Ok(())
 }

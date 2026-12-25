@@ -21,6 +21,7 @@ mod livery_compose;
 mod livery_loader;
 mod loader;
 mod occlusion;
+mod probe_map;
 mod procedural;
 mod resolver;
 mod roles;

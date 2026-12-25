@@ -143,6 +143,18 @@
         "pitch_deg": -6.0,
         "eye_shift_frd_m": [0.0, 0.64, 0.0]
       }
+    },
+    {
+      "id": "main_display",
+      "title": "Main display (N642SP)",
+      "fov_y_deg": 29.0,
+      "airframe": "pilot_eye",
+      "placement": {
+        "kind": "cockpit_look",
+        "yaw_deg": 0.0,
+        "pitch_deg": 0.0,
+        "eye_shift_frd_m": [0.090, 0.024, 0.346]
+      }
     }
   ]
 }

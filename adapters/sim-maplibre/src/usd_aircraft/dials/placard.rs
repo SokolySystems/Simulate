@@ -2,6 +2,8 @@
 //! named after a placard gets its wording baked once into the dial atlas, in
 //! the panel's own typeface.
 
+mod outline;
+
 use glam::Vec3;
 use indicate_instrument_scene::FaceSlot;
 use sim_indicate::{FaceBake, FaceTable, bake_placard, bake_placard_with_colors};
@@ -27,6 +29,8 @@ pub(crate) struct Inscription {
     pub(crate) path: String,
     /// Lines set in the panel typeface.
     pub(crate) text: String,
+    /// Optional even-odd outline in plate UVs, one endpoint pair per edge.
+    pub(crate) ink_edges: Vec<[f32; 2]>,
     /// Opaque sRGB paint where the lettering is applied directly.
     pub(crate) stencil_srgb: Option<[u8; 3]>,
 }
@@ -160,7 +164,16 @@ pub(super) fn bake(
             // A light housing can have white and black markings. An
             // explicit stencil overrides the default contrast rule.
             let dark = (0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18).then_some([19, 18, 16]);
-            let image = if let Some(ink) = label.stencil_srgb.or(dark) {
+            let stencil = label.stencil_srgb.or(dark);
+            if !label.ink_edges.is_empty() {
+                let colors = stencil.map_or([[14; 3], [222, 220, 210]], |ink| {
+                    [backing.map(super::atlas::to_srgb_byte), ink]
+                });
+                if let Some(face) = outline::print(&label.ink_edges, width, height, colors) {
+                    return Some((index, face));
+                }
+            }
+            let image = if let Some(ink) = stencil {
                 let colors = [backing.map(super::atlas::to_srgb_byte), ink];
                 bake_placard_with_colors(text, width, height, faces, placards.slot, colors)
             } else {

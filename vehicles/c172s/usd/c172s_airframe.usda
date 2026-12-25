@@ -2,20 +2,23 @@
 (
     defaultPrim = "C172"
     doc = """Cessna 172S Skyhawk SP variant airframe layer over the generic BSD-3-Clause
-c172.usdc mesh. The generated c172s_detail.usdc supplies the engine bowl,
-propeller, wing fittings, analog instruments, dual controls and seating.
+c172.usdc mesh. The c172s_skin.usdc layer replaces the outer shell,
+propeller and fittings over the shared controls, glazing and seating. Each tail adds its own panel.
 The S model has the 65.0-in POH wheelbase with bare 6.00-6 main and 5.00-5 nose gear,
 brake discs and calipers, cabin headliner, VHF/GPS/ELT/VOR/transponder/ADF/ADS-B
 antennas, nav/strobe/landing/taxi/tail lenses, stall-warning inlet, pitot mast and
 tube, right-elevator trim tab, static wicks, and white base coat."""
     metersPerUnit = 1
-    subLayers = [@c172s_detail.usdc@]
+    subLayers = [@c172s_skin.usdc@, @c172s_detail.usdc@]
     upAxis = "Z"
 )
 
 over "C172"
 {
     custom bool sim:enclosedCabin = true
+    custom bool sim:shareLightProbes = true
+    custom double sim:wingspanM = 10.9982
+    custom double sim:lengthM = 8.2804
 
     over "Materials"
     {
@@ -25,7 +28,7 @@ over "C172"
             {
                 color3f inputs:diffuseColor = (0.89, 0.9, 0.91)
                 float inputs:metallic = 0.02
-                float inputs:roughness = 0.19
+                float inputs:roughness = 0.22
             }
         }
 
@@ -47,9 +50,9 @@ over "C172"
             def Shader "PreviewSurface"
             {
                 uniform token info:id = "UsdPreviewSurface"
-                color3f inputs:diffuseColor = (0.03, 0.032, 0.036)
-                float inputs:metallic = 0.12
-                float inputs:roughness = 0.34
+                color3f inputs:diffuseColor = (0.016, 0.019, 0.025)
+                float inputs:metallic = 0.055
+                float inputs:roughness = 0.49
                 token outputs:surface
             }
         }
@@ -75,7 +78,7 @@ over "C172"
             def Shader "PreviewSurface"
             {
                 uniform token info:id = "UsdPreviewSurface"
-                color3f inputs:diffuseColor = (0.34, 0.25, 0.19)
+                color3f inputs:diffuseColor = (0.152, 0.134, 0.127)
                 float inputs:metallic = 0.82
                 float inputs:roughness = 0.38
                 token outputs:surface
@@ -284,6 +287,8 @@ over "C172"
 
     over "Powerplant"
     {
+        custom double sim:propDiameterM = 1.9304
+
         over "PropellerHub"
         {
             over "Spinner"

@@ -38,6 +38,16 @@ pub fn c172s_detail_usdc() -> &'static [u8] {
     )
 }
 
+/// Returns the generated 172S exterior and moving flight surfaces.
+#[must_use]
+pub fn c172s_skin_usdc() -> &'static [u8] {
+    static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
+    inflate_cached(
+        &BYTES,
+        include_bytes!(concat!(env!("OUT_DIR"), "/c172s_skin.usdc.zlib")),
+    )
+}
+
 /// Returns the `N642SP` root layer (`usd/n642sp.usda`).
 #[must_use]
 pub fn n642sp_usda() -> &'static [u8] {
@@ -58,6 +68,16 @@ pub fn n642sp_livery_usda() -> &'static [u8] {
     )
 }
 
+/// Returns the generated instrument panel for `N642SP`.
+#[must_use]
+pub fn n642sp_panel_usdc() -> &'static [u8] {
+    static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
+    inflate_cached(
+        &BYTES,
+        include_bytes!(concat!(env!("OUT_DIR"), "/n642sp_panel.usdc.zlib")),
+    )
+}
+
 /// Returns the `N172SP` root layer (`usd/n172sp.usda`).
 #[must_use]
 pub fn n172sp_usda() -> &'static [u8] {
@@ -75,6 +95,16 @@ pub fn n172sp_livery_usda() -> &'static [u8] {
     inflate_cached(
         &BYTES,
         include_bytes!(concat!(env!("OUT_DIR"), "/n172sp_livery.usda.zlib")),
+    )
+}
+
+/// Returns the generated instrument panel for `N172SP`.
+#[must_use]
+pub fn n172sp_panel_usdc() -> &'static [u8] {
+    static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
+    inflate_cached(
+        &BYTES,
+        include_bytes!(concat!(env!("OUT_DIR"), "/n172sp_panel.usdc.zlib")),
     )
 }
 

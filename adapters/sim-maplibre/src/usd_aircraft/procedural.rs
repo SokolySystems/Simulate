@@ -252,6 +252,7 @@ fn p38_dials(parts: &mut Vec<UsdMeshPart>) -> Result<super::dials::DisplayAtlas,
         .map(|p| super::dials::Inscription {
             path: format!("/P38g/CockpitInterior/Placards/{}", p.name),
             text: p.text.to_owned(),
+            ink_edges: Vec::new(),
             stencil_srgb: p.stencil_ink_srgb(),
         })
         .collect();

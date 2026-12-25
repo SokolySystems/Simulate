@@ -1,6 +1,6 @@
 {
   "tail": "N172SP",
-  "standoff_m": 0.0012,
+  "standoff_m": 0.00047,
   "hinge_gap_m": 0.002,
   "materials": {
     "MatLiverySapphire": { "diffuse": [0.018, 0.048, 0.175], "metallic": 0.16, "roughness": 0.19 },
@@ -79,10 +79,12 @@
   ],
   "registration": {
     "text": "N172SP",
+    "standoff_offset_m": 0.00015,
     "material": "MatLiverySapphire",
     "font_style": "us_cessna",
     "slant_direction": "aft",
     "box_px": [455, 606, 686, 656],
+    "center_yz": [-3.239, -0.199],
     "regulation": "14 CFR 45.29: fixed-wing marks 12 in (0.3048 m) high; width 2/3 of height; stroke 1/6 of height; spacing >= 1/4 of character width; aft-slanted per Cessna 172S factory finish",
     "cap_height_m": 0.3048,
     "glyph_width_h": 0.6667,

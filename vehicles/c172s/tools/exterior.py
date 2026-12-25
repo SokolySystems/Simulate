@@ -246,14 +246,13 @@ def build(assembly, base):
         ext_hw("Chrome").bar(hp - 0.026 * Z, hp + 0.026 * Z, 0.0032, 8)
 
 
-def grab_handles(assembly):
+def grab_handles(assembly, feet=((0.443, 0.946), (0.447, 1.066))):
     """Set the two grab handles into the reshaped metal ahead of the glass."""
     shell = Skin(assembly.stage, ["NoseCowlingWhite"], 2)
     part = assembly.group("Airframe/CowlHardware", "nose_cowling")
     for side in (-1, 1):
         normal = unit(side * 0.55 * X + Z)
-        a = shell.point((side * 0.429, 0.950), 1)
-        b = shell.point((side * 0.429, 1.062), 1)
+        a, b = (shell.point((side * x, y), 1) for x, y in feet)
         delta = b - a
         for foot in [a, b]:
             part("WhitePaint").bar(foot - 0.004 * normal, foot + 0.002 * normal, 0.008, 12)

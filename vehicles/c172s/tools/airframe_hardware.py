@@ -433,65 +433,57 @@ def stall_warning(assembly, base):
 
 
 def pitot_probe(assembly, base):
-    """Sculpted heated Cessna L-shaped pitot mast cleanly outboard of left wing strut cuff."""
-    wing_z = Skin(base, ["HighWingTrim"], 2)
+    """Heated port probe, seated inboard of the strut as seen in IMG_0445."""
+    from skin_mesh import stud
+
+    skin = Skin(base, ["HighWingTrim"], 2)
     hw = assembly.group("Airframe/WingHardware", "cabin_exterior")
-    # Left strut upper cuff spans x in [-2.521, -2.253], tie-down eye at x = -2.555,
-    # landing-light bay at x in [-3.225, -2.895]. Mount heated pitot cleanly outboard at x = -2.72.
-    x0, y0 = -2.72, 0.235
-    root = wing_z.point((x0, y0), -1)
-
-    # Conformal oval mounting gasket + painted mounting plate + 4 screws.
-    u, v = circle(20)
-    def plate_ring(rx, ry, off):
-        return np.array([wing_z.point((x0 + rx * a, y0 + ry * b), -1, off) for a, b in zip(u, v)])[::-1]
-
-    hw("DoorSeal").loft([plate_ring(0.022, 0.044, h) for h in (-0.002, 0.0025)])
-    hw("WhitePaint").loft(
-        [plate_ring(0.020, 0.041, 0.001), plate_ring(0.019, 0.039, 0.005), plate_ring(0.014, 0.032, 0.009)]
-    )
-    for sx in (-0.011, 0.011):
-        for sy in (-0.026, 0.026):
-            fp = wing_z.point((x0 + sx, y0 + sy), -1, 0.005)
-            hw("Fasteners").bar(fp + 0.002 * Z, fp - 0.0025 * Z, 0.0024, 8)
-
-    # Streamlined airfoil swept mast blade curving smoothly down to the probe elbow.
-    elbow = np.array([x0, y0 - 0.018, 0.565])
-    foil_y = 0.5 * v
-    foil_x = 0.5 * u * (0.72 + 0.36 * v)
+    x, y = -1.6494, 0.3168
+    root = skin.point((x, y), -1)
+    a, b = circle(40)
+    seat = np.array([skin.point((x + 0.0155 * i, y + 0.027 * j), -1) for i, j in zip(a, b)])
+    hw("DoorSeal").loft([seat[::-1] + 0.002 * Z, seat[::-1] - 0.001 * Z])
+    sleeve = hw("WhitePaint", "PitotMast")
+    rim = root + 0.0151 * np.outer(a, X) + 0.0265 * np.outer(b, Y) + 0.0009 * Y
+    sleeve.loft([(seat + 0.0007 * Z)[::-1], (rim - 0.019 * Z)[::-1],
+                 (rim - 0.026 * Z)[::-1]])
+    # Front, inboard and aft heads stand proud. The outboard one is countersunk.
+    for dx, dy, recess in ((0.0002, 0.0427, -0.0014), (-0.0227, -0.0002, 0.0015),
+                           (0.0256, 0.0001, -0.0003), (-0.0028, -0.0442, 0.0004)):
+        foot = skin.point((x + dx, y + dy), -1)
+        slope = skin.point((x + dx, y + dy + 0.001), -1) - foot
+        stud(hw("Fasteners", "PitotBolts"), foot + recess * Z, unit(np.cross(slope, X)), 0.0055)
+    # Clock the drives on the elliptical sleeve. The aft drive sits higher in
+    # 0434. Only the outboard pair is resolved. Mirror it across the mast.
+    for angle, drop in ((2.33, 0.0181), (3.69, 0.0145), (-0.5484, 0.0145), (0.8116, 0.0181)):
+        n = unit(np.cos(angle) * X + 0.57 * np.sin(angle) * Y)
+        rim_point = 0.0151 * np.cos(angle) * X + 0.0265 * np.sin(angle) * Y
+        p = root + rim_point + 0.0009 * Y - drop * Z
+        stud(hw("Fasteners", "PitotCollar"), p - 0.0009 * n, n, 0.0041)
+    # Oval stem gives way to a circular tube with a rounded turn and open bore.
+    start = root - 0.025 * Z
+    bend = root + 0.0013 * Y - 0.0961 * Z - 0.0023 * X
+    tube = hw("Fasteners", "PitotTube")
+    forward = unit(Y - 0.034 * X)
+    path = [start, bend + 0.042 * Z]
+    path.extend(bend + 0.032 * ((1 - np.cos(t)) * forward + (1 - np.sin(t)) * Z)
+                for t in np.linspace(0, np.pi / 2, 13))
+    path.extend(bend + d * forward for d in (0.044, 0.071, 0.105, 0.127))
     rings = []
-    for t in np.linspace(0.0, 1.0, 8):
-        z_t = root[2] - 0.004 + t * (elbow[2] - (root[2] - 0.004))
-        y_t = y0 + t * (elbow[1] - y0) - 0.006 * np.sin(t * np.pi)
-        chord = 0.056 - 0.018 * t
-        thick = 0.015 - 0.004 * t
-        ring = np.array([x0, y_t, z_t]) + np.outer(foil_x * thick, X) + np.outer(foil_y * chord, Y)
-        rings.append(ring[::-1])
-    hw("WhitePaint", "PitotMast").loft(rings[:6])
-    hw("Chrome").loft(rings[5:])
-
-    # Stepped stainless heated pitot tube with chamfered ram-air orifice and drain hole.
-    tube_start = elbow - 0.020 * Y
-    hw("Chrome", "PitotTube").revolve(
-        tube_start,
-        Y,
-        [
-            (0.000, 0.0068),
-            (0.006, 0.0085),
-            (0.055, 0.0085),
-            (0.062, 0.0074),
-            (0.165, 0.0074),
-            (0.175, 0.0060),
-            (0.240, 0.0056),
-            (0.244, 0.0048),
-            (0.244, 0.0032),
-            (0.228, 0.0032),
-            (0.228, 0.0005),
-        ],
-        24,
-    )
-    hw("HardRubber").bar(tube_start + 0.232 * Y, tube_start + 0.243 * Y, 0.0031, 16)
-    hw("HardRubber").bar(elbow + 0.08 * Y - 0.006 * Z, elbow + 0.08 * Y - 0.0082 * Z, 0.0014, 8)
+    for i, center in enumerate(path):
+        tangent = unit(path[min(i + 1, len(path) - 1)] - path[max(0, i - 1)])
+        along = unit(np.cross(tangent, X))
+        rx = np.interp(i, [0, 2, 10, 16, 18], [0.015, 0.016, 0.0153, 0.0139, 0.0135])
+        ry = np.interp(i, [0, 2, 9, 15, 18], [0.026, 0.0265, 0.017, 0.0145, 0.0135])
+        rings.append(center + rx * np.outer(a, unit(np.cross(along, tangent))) + ry * np.outer(b, along))
+    tube.loft(rings)
+    tip = hw("Brushed", "PitotNose")
+    tip.revolve(bend, forward, [
+        (0.126, 0.0136), (0.129, 0.0136), (0.130, 0.0133), (0.132, 0.0136),
+        (0.139, 0.0128), (0.146, 0.0108), (0.153, 0.0074), (0.159, 0.0033),
+        (0.1595, 0.0029), (0.1595, 0.0021), (0.152, 0.0021),
+    ], 32)
+    hw("HardRubber").bar(bend + 0.152 * forward, bend + 0.155 * forward, 0.0021, 24)
 
 
 def fuel_vent_tube(assembly, base):

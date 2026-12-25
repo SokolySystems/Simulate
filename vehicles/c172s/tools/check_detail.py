@@ -17,6 +17,8 @@ from pxr import Gf, Usd, UsdGeom, UsdShade
 # The eye in sim-scenario's C172S contract, expressed in the USD frame.
 EYE = np.array([-0.26, 0.10, 0.53])
 TAILS = ("n642sp", "n172sp")
+PANEL = "/C172/Cabin/InstrumentPanel/"
+AVIONICS = PANEL + "Avionics/"
 
 
 def check(ok, description):
@@ -38,7 +40,9 @@ def first_hit(triangles, labels, direction):
     u = np.sum(t * p, axis=1) * inv
     v = (q @ direction) * inv
     depth = np.sum(e2 * q, axis=1) * inv
-    hit = valid & (u >= 0) & (v >= 0) & (u + v <= 1) & (depth > 0)
+    # A plate centre sits exactly on its two triangles' common diagonal.
+    eps = 1e-10
+    hit = valid & (u >= -eps) & (v >= -eps) & (u + v <= 1 + eps) & (depth > 0)
     check(hit.any(), f"empty ray from pilot eye along {direction}")
     return labels[np.argmin(np.where(hit, depth, np.inf))]
 
@@ -84,6 +88,20 @@ def verify_stations(package, tires, wing, disc):
         )
 
 
+def verify_solid(world, faces, path):
+    """Weld hard edges for this check only. Each edge must have one opposite mate."""
+    _, nodes = np.unique(world, axis=0, return_inverse=True)
+    welded = nodes[faces]
+    pairs = np.stack((welded, np.roll(welded, -1, axis=1)), axis=-1).reshape(-1, 2)
+    edges, counts = np.unique(pairs, axis=0, return_counts=True)
+    check(
+        (counts == 1).all() and np.array_equal(edges, np.unique(pairs[:, ::-1], axis=0)),
+        f"{path} open, duplicated or reversed edge",
+    )
+    a, b, c = (world - world.mean(axis=0))[faces].transpose(1, 0, 2)
+    check(np.sum(a * np.cross(b, c)) > 0, f"{path} inward winding")
+
+
 def verify_mesh(prim):
     mesh = UsdGeom.Mesh(prim)
     path = prim.GetPath()
@@ -104,7 +122,225 @@ def verify_mesh(prim):
     world = points @ transform[:3, :3] + transform[3, :3]
     a, b, c = world[faces].transpose(1, 0, 2)
     check((np.linalg.norm(np.cross(b - a, c - a), axis=1) > 1e-10).all(), f"{path} degenerate face")
+    cabin = str(path).startswith("/C172/Cabin/") and not str(path).startswith(
+        (PANEL, "/C172/Cabin/WindowReveals/")
+    )
+    if cabin or str(path).startswith((AVIONICS, PANEL + "Fascia/", PANEL + "GlareShield/", PANEL + "Surround/")):
+        sheet = prim.GetAttribute("sim:partRole").Get() in ("display_surface", "cabin_glass")
+        if not sheet and prim.GetName() not in ("CardSlotFloor", "Arrow"):
+            verify_solid(world, faces, path)
+    if str(path) in (PANEL + "Fascia/Panel", PANEL + "Fascia/Rack"):
+        # Baked light interpolates at the vertices. Limit both slivers and
+        # long diagonals between holes, including on the curved shoulders.
+        tri = world[faces]
+        edges = np.linalg.norm(tri - np.roll(tri, 1, axis=1), axis=2)
+        short, mid, long = np.sort(edges, axis=1).T
+        cosine = (mid**2 + long**2 - short**2) / (2 * mid * long)
+        check(long.max() < .031 and cosine.max() < np.cos(np.radians(15)), f"{path} uneven cells")
+    if cabin or str(path).startswith(PANEL):
+        # Check every corner against its face, including hard edges on the knurl.
+        cross = np.cross(b - a, c - a)
+        transformed = normals @ transform[:3, :3]
+        check((np.einsum("ik,ijk->ij", cross, transformed[faces]) > 0).all(), f"{path} folded face")
     return world, faces
+
+
+def verify_screen(prim, unit):
+    """Check the actual ordered corners and UVs in the bezel frame."""
+    path = prim.GetPath()
+    mesh = UsdGeom.Mesh(prim)
+    points = np.asarray(mesh.GetPointsAttr().Get())
+    w, h = np.array(unit["lit_mm"]) * 0.001
+    top = (unit["size_mm"][1] / 2 - unit["lit_top_mm"]) * 0.001
+    corners = [(-w / 2, top - h), (w / 2, top - h), (w / 2, top), (-w / 2, top)]
+    check(points.shape == (4, 3) and not prim.GetChildren(), f"{path} needs only four corners")
+    expected = np.add(corners, [unit.get("lit_x_mm", 0) * .001, 0])
+    check(np.allclose(points[:, [0, 2]], expected, rtol=0, atol=1e-7), f"{path} wrong active area")
+    check(np.ptp(points[:, 1]) == 0, f"{path} screen not flat")
+    check(np.allclose(mesh.GetNormalsAttr().Get(), [0, -1, 0]), f"{path} faces forward")
+    check(list(mesh.GetFaceVertexIndicesAttr().Get()) == [0, 1, 2, 0, 2, 3], f"{path} topology")
+    st = UsdGeom.PrimvarsAPI(prim).GetPrimvar("st")
+    check(
+        st.GetInterpolation() == "vertex"
+        and np.array_equal(st.Get(), [(0, 1), (1, 1), (1, 0), (0, 0)]),
+        f"{path} must map the upper left to (0,0)",
+    )
+    cover = UsdGeom.Mesh(prim.GetParent().GetChild("CoverGlass"))
+    glass_y = np.asarray(cover.GetPointsAttr().Get())[:, 1]
+    bezel = UsdGeom.Mesh(prim.GetParent().GetChild("Bezel"))
+    lip_y = np.asarray(bezel.GetPointsAttr().Get())[:, 1].min()
+    check(lip_y < glass_y.min() <= glass_y.max() < points[0, 1], f"{path} glass recess")
+    material = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()[0]
+    shader = material.GetPrim().GetChild("PreviewSurface")
+    glow = shader.GetAttribute("inputs:emissiveColor").Get()
+    check(not glow or max(glow) == 0, f"{path} glowing while off")
+    check(max(shader.GetAttribute("inputs:diffuseColor").Get()) < .01, f"{path} raised black")
+    check(shader.GetAttribute("inputs:roughness").Get() < .2, f"{path} dull display")
+
+
+def verify_controls(root, controls):
+    """Every actuator has a real local origin. Static seats stay on the housing."""
+    expected = {
+        "MainDisplay": (
+            "KnobLeft/Outer", "KnobLeft/Inner", "KnobRight/Outer", "KnobRight/Inner",
+            "Keys/Nearest", "Keys/DirectTo", "Keys/Menu", "Keys/Back",
+        ),
+        "StandbyDisplay": ("SettingKnob", "Keys/Power"),
+        "Navigator": (
+            "TuningKnob/Outer", "TuningKnob/Inner", "VolumeKnob", "Keys/Home", "Keys/DirectTo",
+        ),
+        "ModeController": (
+            "HeadingKnob", "AltitudeKnob", "PitchWheel", "Keys/Autopilot", "Keys/FlightDirector",
+            "Keys/Heading", "Keys/Navigation", "Keys/Approach", "Keys/Altitude",
+            "Keys/VerticalSpeed", "Keys/Level", "Keys/Track", "Keys/YawDamper",
+            "Keys/Airspeed", "Keys/VerticalNavigation",
+        ),
+        "AudioPanel": (
+            "VolumeKnob/Outer", "VolumeKnob/Inner", "Keys/MarkerMute",
+            *(f"Keys/{key}" for key in "Com1 Com2 Nav1 Nav2 Music Music1 Music2 Squelch".split()),
+            *(f"Keys/{key}" for key in "Mic1 Mic2 Play Aux Pilot Copilot Passengers Speaker".split()),
+        ),
+        "SecondRadio": (
+            "TuningKnob/Outer", "TuningKnob/Inner", "VolumeKnob", "Keys/Com", "Keys/Nav",
+            "Keys/Monitor", "Keys/Swap", "Keys/Menu",
+        ),
+        "Transponder": (
+            *(f"Keys/{key}" for key in "On Standby Altitude Ident Off Vfr Function Cursor Clear Enter".split()),
+            *(f"Keys/Digit{i}" for i in range(10)),
+        ),
+    }
+    name = root.GetName()
+    check(set(controls) == set(expected[name]), f"{name} unexpected controls {controls.keys()}")
+    if name == "MainDisplay":
+        for side, names, sign in (
+            ("Left", ("Nearest", "DirectTo"), -1),
+            ("Right", ("Back", "Menu"), 1),
+        ):
+            for path, inset in (
+                (f"Knob{side}/Outer", 22), (f"Knob{side}/Inner", 22),
+                ("Keys/" + names[0], 53), ("Keys/" + names[1], 79),
+            ):
+                actual = controls[path][[0, 2]] * 1000
+                target = [sign * (275.5 / 2 - inset), 17 - 198.6 / 2]
+                check(np.allclose(actual, target), f"{path} location {actual}")
+
+
+def verify_unit(stage, name, spec):
+    root = stage.GetPrimAtPath(AVIONICS + name)
+    check(root and root.IsA(UsdGeom.Xform), f"missing {name} mount")
+    pose = np.asarray(UsdGeom.Xformable(root).ComputeLocalToWorldTransform(0))
+    check(np.allclose(pose[3, :3], spec["centre_m"]), f"{name} position")
+    angle = np.degrees(np.arctan2(pose[1, 2], pose[1, 1]))
+    check(abs(angle - spec["tilt_deg"]) < 1e-5, f"{name} tilt")
+    solids, controls = [], {}
+    for prim in Usd.PrimRange(root):
+        if not prim.IsA(UsdGeom.Mesh):
+            continue
+        mesh = UsdGeom.Mesh(prim)
+        points = np.asarray(mesh.GetPointsAttr().Get())
+        local = np.asarray(mesh.GetLocalTransformation())
+        solids.append(points @ local[:3, :3] + local[3, :3])
+        if prim.GetName() == "Bezel":
+            size = np.ptp(points, axis=0)[[0, 2]] * 1000
+            check(np.allclose(size, spec["size_mm"]), f"{name} bezel dimensions")
+        if prim.GetName() == "Screen":
+            verify_screen(prim, spec)
+        if prim.GetAttribute("xformOp:translate"):
+            controls[str(prim.GetPath().MakeRelativePath(root.GetPath()))] = local[3, :3]
+            axes = [1, 2] if prim.GetName() == "PitchWheel" else [0, 2]
+            centre = (points.min(0) + points.max(0)) / 2
+            check(np.allclose(centre[axes], 0, atol=1e-7), f"off-axis {prim.GetPath()}")
+    verify_controls(root, controls)
+    depth = np.vstack(solids)[:, 1] * 1000
+    if name == "MainDisplay":
+        check(abs(np.ptp(depth) - 90.7) < 1e-4, "main display overall depth")
+    else:
+        check(abs(depth.max() - spec["behind_panel_mm"]) < 1e-4, f"{name} mounting depth")
+
+
+def panel_targets(stage, tail, surfaces):
+    """Placards also have the display role, but carry no instrument or radio input."""
+    dials = {p: c for p, c in surfaces.items() if "/Instruments/" in p}
+    radios = {p for p in surfaces if "/Radios/" in p}
+    screens = {p: c for p, c in surfaces.items() if p.startswith(AVIONICS) and p.endswith("/Screen")}
+    # Plain slot of us-ms33558.idtf. One absent glyph drops the entire plate.
+    alphabet = set(" ()+,-./0123456789=ABCDEFGHIJKLMNOPQRSTUVWXYZ°×\n")
+    for path in surfaces:
+        label = stage.GetPrimAtPath(path).GetAttribute("sim:placard").Get()
+        if label:
+            missing = sorted(set(label) - alphabet)
+            check(not missing, f"unsupported placard characters {missing} at {path}")
+    if tail == "n172sp":
+        check(len(dials) == 15 and not stage.GetPrimAtPath(AVIONICS[:-1]), "analog panel")
+        receivers = set()
+        for path in radios:
+            prim = stage.GetPrimAtPath(path)
+            if prim.GetAttribute("sim:instrumentProfile").Get() == "nav-radio":
+                receivers.add(prim.GetAttribute("sim:receiver").Get())
+        check(receivers == {"NAV1", "NAV2", "ADF", "DME", "XPDR"}, "radio receivers")
+        check(len(radios) == 6 and PANEL + "Radios/MarkerLamps" in radios, "radio windows")
+        return dials, "15 dials and 5 radio readouts"
+    check(set(dials) == {PANEL + "Instruments/glareshield/compass"}, "only the wet compass is shared")
+    for group in ("Radios", "InstrumentInsert"):
+        check(not stage.GetPrimAtPath(PANEL + group), f"{tail} still has {group}")
+    expected = {"MainDisplay", "StandbyDisplay", "Navigator", "SecondRadio", "Transponder"}
+    check(set(screens) == {AVIONICS + unit + "/Screen" for unit in expected}, "glass screens")
+    for path in surfaces:
+        prim = stage.GetPrimAtPath(path)
+        check(
+            not prim.GetAttribute("sim:instrumentProfile") and not prim.GetAttribute("sim:receiver"),
+            f"analog input on {path}",
+        )
+        check(path in dials or path in screens or prim.GetAttribute("sim:placard").Get(), f"extra face {path}")
+    design = Path(__file__).resolve().parents[1] / "design/glass_panel.json"
+    units = json.loads(design.read_text())["units"]
+    main = units["MainDisplay"]
+    check(main["pixels"] == [1280, 768] and main["lit_mm"] == [230.9, 138.5], "main raster")
+    check(main["size_mm"] == [275.5, 198.6] and main["lit_top_mm"] == 22, "main bezel")
+    mode = units["ModeController"]
+    check(mode["size_mm"] == [158.8, 53.3] and mode["behind_panel_mm"] == 66.3, "controller")
+    for name in sorted(expected | {"ModeController", "AudioPanel"}):
+        verify_unit(stage, name, units[name])
+    return screens | dials, "5 dark screens, 77 control axes, shared compass, no analog stack"
+
+
+def verify_cabin(stage, triangles, labels):
+    """Check the exported upholstery, moving groups and exposed selector from the pilot seat."""
+    cabin = "/C172/Cabin/"
+    for path, finish in (
+        ("FrontSeats/Sheepskin", "shearling"), ("RearBench/Leather", "leather"),
+        ("RearBench/Headrests", "leather"), ("FrontSeats/Strap", "webbing"),
+        ("RearBench/Webbing", "webbing"), ("Lining/QuarterInsert", "tweed"),
+        ("Lining/Firewall", "wrinkled"), ("Lining/HeelMats", "handled"),
+        ("InstrumentPanel/Surround/Crackle", "crackle"),
+    ):
+        prim = stage.GetPrimAtPath(cabin + path)
+        check(prim and prim.GetAttribute("sim:relief").Get() == finish, f"{path} missing {finish}")
+    for seat in ("Pilot", "Copilot"):
+        shaft = stage.GetPrimAtPath(cabin + f"Controls/{seat}/Chrome")
+        material = UsdShade.MaterialBindingAPI(shaft).ComputeBoundMaterial()[0]
+        check(material.GetPath().name == "MatBluedSteel", f"{seat} shaft shares switch metal")
+    for group, channels in (
+        ("Pilot/ControlWheel", ("pitch", "roll")), ("Copilot/ControlWheel", ("pitch", "roll")),
+        ("LeftPedals/Charcoal", ("yaw",)), ("RightPedals/Charcoal", ("yaw",)),
+        ("Trim/Yoke", ("trim_elevator",)), ("TrimPointer/Selector", ("trim_elevator",)),
+        ("Flap/Selector", ("flap_selector", "flap_selector_off_up")),
+        ("throttle_left/Yoke", ("throttle_left",)),
+        ("mixture_left/Red", ("mixture_left",)),
+    ):
+        prim = stage.GetPrimAtPath(cabin + "Controls/" + group)
+        for i, channel in enumerate(channels):
+            key = f"sim:control{i}:channel"
+            check(prim and prim.GetAttribute(key).Get() == channel, f"{group} lost {channel}")
+    # Both ends must be visible. A plate extruded along Z can hide the
+    # pointer while leaving its tip, or even its boss, in the clear.
+    surround = PANEL + "Surround/"
+    for point in ((-.002, .536, -.441), (-.002, .489, -.447)):
+        hit = first_hit(triangles, labels, point - EYE)
+        check(hit == surround + "FuelPointer", f"{hit} masks the fuel pointer at {point}")
+    plate = UsdGeom.Mesh(stage.GetPrimAtPath(surround + "SelectorPlate"))
+    span = np.ptp(np.asarray(plate.GetPointsAttr().Get()), axis=0)
+    check(abs(span[1] - .105) < .002 and span[2] < .025, f"selector plate dimensions {span}")
 
 
 def verify_stage(path):
@@ -114,11 +350,23 @@ def verify_stage(path):
     check(registration.GetAttribute("sim:placard").Get() == path.stem.upper(), "wrong registration")
     triangles, labels, dial_triangles, dial_labels, panels, tires, wing = [], [], [], [], {}, {}, []
     disc = None
+    receivers = 0
     for prim in stage.Traverse():
         if not prim.IsA(UsdGeom.Mesh):
             continue
         points, faces = verify_mesh(prim)
         name = str(prim.GetPath())
+        omitted = prim.GetAttribute("sim:omitCabinLight").Get()
+        if omitted:
+            detail = ("Fasteners", "Washer", "Knurls", "Weave", "TrackHoles")
+            pile = prim.GetName() in ("BackNap", "ApronNap")
+            check(prim.GetName() in detail or pile, f"missing light on {name}")
+            check(bool(prim.GetAttribute("sim:omitOcclusion").Get()) == pile,
+                  f"unexpected shadow exclusion on {name}")
+        role = prim.GetAttribute("sim:partRole").Get()
+        if role in ("cabin_interior", "cockpit_control", "display_surface"):
+            if not omitted and not name.endswith("/Screen"):
+                receivers += len(points)
         tri = points[faces]
         triangles.append(tri)
         labels.extend([name] * len(faces))
@@ -130,7 +378,7 @@ def verify_stage(path):
         else:
             dial_triangles.append(tri)
             dial_labels.extend([name] * len(faces))
-        if "/Instruments/" in name and prim.GetAttribute("sim:partRole").Get() == "display_surface":
+        if prim.GetAttribute("sim:partRole").Get() == "display_surface":
             panels[name] = points.mean(axis=0)
         if prim.GetName() == "Tire":
             tires[prim.GetParent().GetName()] = points
@@ -139,23 +387,32 @@ def verify_stage(path):
         if prim.GetName() == "PropellerDisc":
             disc = points
     check(disc is not None, "missing propeller disc")
+    check(receivers <= 250_000, f"{path.name} {receivers:,} light receivers")
+    print(f"{path.name} {receivers:,} authored light receivers")
     verify_stations(path.parents[1], tires, np.vstack(wing), disc)
-    check(len(panels) == 15, f"{path} wrong count of instrument surfaces")
+    targets, description = panel_targets(stage, path.stem, panels)
     triangles = np.vstack(triangles)
     dial_triangles = np.vstack(dial_triangles)
+    check(len(triangles) <= 1_500_000, f"{path.name} triangle budget")
     check(
         first_hit(triangles, labels, np.array([0, 1, 0])) == "/C172/Airframe/CabinGlass",
         "pilot horizon obstructed",
     )
-    for target, center in panels.items():
+    verify_cabin(stage, triangles, labels)
+    for target, center in targets.items():
         hit = first_hit(dial_triangles, dial_labels, center - EYE)
         visible = (
             hit.startswith(target + "/Well/") if target.endswith("/attitude") else hit == target
         )
         check(visible, f"{hit} masks {target}")
+        if target == AVIONICS + "MainDisplay/Screen":
+            points, _ = verify_mesh(stage.GetPrimAtPath(target))
+            for corner in points:
+                hit = first_hit(dial_triangles, dial_labels, corner - EYE)
+                check(hit == target, f"{hit} masks {target} corner {corner}")
     print(
         f"{path.name}: {len(triangles):,} mesh triangles, 3 axle and contact checks, "
-        f"15 dial centres and forward ray clear"
+        f"{description}, centre and forward rays clear"
     )
 
 
@@ -198,10 +455,53 @@ def stage_clay(source, dest, manifest):
     print(f"staged clay at {dest}")
 
 
+def compare_meshes(reference, current):
+    """Report every changed mesh and its fields after composing both tail roots."""
+    def attributes(prim):
+        return {a.GetName(): a.Get() for a in prim.GetAttributes()}
+
+    def values(prim):
+        mesh = UsdGeom.Mesh(prim)
+        mat = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()[0]
+        check(mat, f"missing material on {prim.GetPath()}")
+        props = attributes(prim)
+        return {
+            "active": prim.IsActive(),
+            "points": props.pop("points"),
+            "faces": (props.pop("faceVertexCounts"), props.pop("faceVertexIndices")),
+            "normals": props.pop("normals"),
+            "material": [(p.GetPath(), attributes(p)) for p in Usd.PrimRange(mat.GetPrim())],
+            "transform": mesh.ComputeLocalToWorldTransform(0),
+            "properties": props,
+        }
+
+    def meshes(stage):
+        return {p.GetPath(): p for p in stage.TraverseAll() if p.IsA(UsdGeom.Mesh)}
+
+    old, new = (Usd.Stage.Open(str(file)) for file in (reference, current))
+    before, after = meshes(old), meshes(new)
+    common = before.keys() & after.keys()
+    changed = 0
+    for path in sorted(before.keys() | after.keys()):
+        if path in common:
+            first, second = values(before[path]), values(after[path])
+            fields = [key for key in first if first[key] != second[key]]
+            if fields:
+                print(path, ", ".join(fields))
+                changed += 1
+        else:
+            print(path, "removed" if path in before else "added")
+    print(
+        f"{current.name} meshes vs {reference}: {len(common) - changed} identical, "
+        f"{changed} changed, {len(after) - len(common)} added, {len(before) - len(common)} removed"
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
     parser.add_argument("--clay", type=Path, help="new disposable package directory")
+    parser.add_argument("--compare", type=Path, help="reference directory of prior USD layers")
     args = parser.parse_args()
     source = args.package.resolve()
     manifest = json.loads((source / "syspack.json").read_text())
@@ -215,8 +515,13 @@ def main():
             and record["size_bytes"] == len(data),
             f"{name} package mismatch",
         )
+    if args.compare:
+        check(any((args.compare / f"{t}.usda").is_file() for t in TAILS), "missing reference roots")
     for tail in TAILS:
-        verify_stage(source / f"usd/{tail}.usda")
+        root = source / f"usd/{tail}.usda"
+        verify_stage(root)
+        if args.compare and (args.compare / root.name).is_file():
+            compare_meshes(args.compare / root.name, root)
     if args.clay:
         stage_clay(source, args.clay.resolve(), manifest)
 

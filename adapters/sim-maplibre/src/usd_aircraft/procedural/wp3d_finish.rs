@@ -135,6 +135,7 @@ pub(super) fn wp3d_dials(
         .map(|p| dials::Inscription {
             path: format!("/Wp3d/FlightDeck/Placards/{}", p.name),
             text: p.text.to_owned(),
+            ink_edges: Vec::new(),
             stencil_srgb: p.stencil_ink_srgb(),
         })
         .collect();

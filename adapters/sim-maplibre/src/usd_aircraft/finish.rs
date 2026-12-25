@@ -42,6 +42,10 @@ pub enum Relief {
     Leather,
     /// Plain-woven tweed of uneven, flecked yarns; the pitch is that of the yarns.
     Tweed,
+    /// Locks of wool with recessed roots. Pitch is the mean spacing of the curls.
+    Shearling,
+    /// Powder coat with fine raised islands and glossy high points.
+    Crackle,
 }
 
 impl Relief {
@@ -59,6 +63,8 @@ impl Relief {
             "cellular" => Self::Cellular,
             "leather" => Self::Leather,
             "tweed" => Self::Tweed,
+            "shearling" => Self::Shearling,
+            "crackle" => Self::Crackle,
             _ => return None,
         })
     }
@@ -77,6 +83,8 @@ impl Relief {
             Self::Cellular => 8.0,
             Self::Leather => 9.0,
             Self::Tweed => 10.0,
+            Self::Shearling => 11.0,
+            Self::Crackle => 12.0,
         }
     }
 }
@@ -93,8 +101,14 @@ pub struct SurfaceDetail {
     pub grain_pitch_m: f32,
     /// Fine relief; a part that has one draws no panel seams.
     pub relief: Relief,
+    /// Omit fine hardware from the cabin light receivers. It still casts shadows.
+    pub omit_cabin_light: bool,
     /// Exhaust soot over the part, if any.
     pub soot: Option<SootStreak>,
+    /// The model shares baked light across nearby vertices with similar normals.
+    pub share_light_probes: bool,
+    /// Fine hardware that casts shadows without receiving baked occlusion.
+    pub omit_occlusion: bool,
 }
 
 impl SurfaceDetail {
@@ -111,5 +125,12 @@ impl SurfaceDetail {
             [px, py, pz, self.weathering],
             [soot.lateral_m, soot.station_m, soot.length_m, soot.strength],
         ]
+    }
+}
+
+#[test]
+fn relief_tokens_select_the_cabin_patterns() {
+    for (token, code) in [("fleece", 3.), ("shearling", 11.), ("crackle", 12.)] {
+        assert_eq!(Relief::from_token(token).map(Relief::code), Some(code));
     }
 }

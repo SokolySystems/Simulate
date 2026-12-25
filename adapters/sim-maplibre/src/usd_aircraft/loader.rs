@@ -65,8 +65,7 @@ pub(super) fn load_aircraft_with_donor(
     let mut xform_cache = XformCache::default();
     let mut parts = Vec::new();
     let mut plates = Vec::new();
-    let mut mounts = Vec::new();
-    let mut screens = Vec::new();
+    let (mut mounts, mut screens) = (Vec::new(), Vec::new());
     for path in mesh_paths {
         if let Some(mut part) = decode_mesh_prim(&stage, &mut xform_cache, &path)? {
             if part.role == PartRole::DisplaySurface
@@ -79,6 +78,15 @@ pub(super) fn load_aircraft_with_donor(
                     plates.push(super::dials::Inscription {
                         path: part.prim_path.clone(),
                         text: label,
+                        ink_edges: prim
+                            .attribute("sim:inkEdges")
+                            .get::<Vec<gf::Vec2f>>()
+                            .ok()
+                            .flatten()
+                            .into_iter()
+                            .flatten()
+                            .map(|p| [p.x, p.y])
+                            .collect(),
                         stencil_srgb: None,
                     });
                 } else if instruments.is_some()
@@ -107,20 +115,25 @@ pub(super) fn load_aircraft_with_donor(
         });
     }
     let (atlas, live_screens) = attach_faces(&mut parts, instruments, plates, &mounts, &screens)?;
+    if root_flag(&stage, "sim:shareLightProbes") {
+        for part in &mut parts {
+            part.detail.share_light_probes = true;
+        }
+    }
     let mut aircraft = finalize_aircraft(identifier, parts, baked_occlusion, donor);
     aircraft.display_atlas = atlas.map(std::sync::Arc::new);
     aircraft.live_screens = live_screens;
-    aircraft.enclosed_cabin = stage
+    aircraft.enclosed_cabin = root_flag(&stage, "sim:enclosedCabin");
+    Ok(aircraft)
+}
+
+/// Whether the model's root prim sets the flag `key`.
+fn root_flag(stage: &Stage, key: &str) -> bool {
+    stage
         .default_prim()
         .and_then(|name| stage.prim(format!("/{name}")).ok())
-        .and_then(|prim| {
-            prim.attribute("sim:enclosedCabin")
-                .get::<bool>()
-                .ok()
-                .flatten()
-        })
-        .unwrap_or(false);
-    Ok(aircraft)
+        .and_then(|prim| prim.attribute(key).get::<bool>().ok().flatten())
+        .unwrap_or(false)
 }
 
 /// Gives display surfaces their picture: dials and placards from an instrument pack, or live
@@ -232,8 +245,20 @@ fn surface_detail(prim: &Prim) -> Result<SurfaceDetail, MapAdapterError> {
         .filter(|p| p.is_finite() && *p > 0.0)
         .unwrap_or_default();
     Ok(SurfaceDetail {
+        omit_occlusion: prim
+            .attribute("sim:omitOcclusion")
+            .get::<bool>()
+            .ok()
+            .flatten()
+            .unwrap_or(false),
         relief,
         grain_pitch_m,
+        omit_cabin_light: prim
+            .attribute("sim:omitCabinLight")
+            .get::<bool>()
+            .ok()
+            .flatten()
+            .unwrap_or_default(),
         ..Default::default()
     })
 }

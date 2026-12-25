@@ -27,6 +27,20 @@ pub(super) fn check_panel(asset: &UsdAircraftAsset) {
             .count(),
         15
     );
+    assert_eq!(
+        asset
+            .parts()
+            .iter()
+            .filter(|p| matches!(p.role, PartRole::NavReadout(_)))
+            .count(),
+        5
+    );
+    assert!(
+        !asset
+            .parts()
+            .iter()
+            .any(|p| p.prim_path.contains("/Avionics/"))
+    );
     for input in [
         Input::Nav1,
         Input::Nav2,
@@ -70,6 +84,10 @@ pub(super) fn check_panel(asset: &UsdAircraftAsset) {
             .iter()
             .any(|p| { p.prim_path.ends_with("/InstrumentInsert") && p.detail.grain_pitch_m > 0. })
     );
+    check_window(asset);
+}
+
+fn check_window(asset: &UsdAircraftAsset) {
     let art = AirframeArticulation::default();
     let window = asset.evaluate_draws(&art, SlotCameraRole::LeftCabinWindow);
     assert!(window.iter().all(|d| {
@@ -92,7 +110,11 @@ fn only_the_enclosed_cabin_receives_daytime_adaptation() -> Result<(), TestError
     let eye = SlotCameraRole::PilotEye;
     for enclosed in [BuiltinAirframe::N642sp, BuiltinAirframe::DEcjb] {
         let asset = UsdAircraftAsset::builtin(enclosed)?;
-        check_panel(&asset);
+        if enclosed == BuiltinAirframe::DEcjb {
+            check_panel(&asset);
+        } else {
+            check_window(&asset);
+        }
         assert_eq!(asset.cabin_daylight(part, eye, 0.8), 0.8);
         assert_eq!(asset.cabin_daylight(part, eye, 0.), 0.);
         assert_eq!(asset.cabin_daylight(PartRole::NoseCowling, eye, 1.), 0.);
@@ -101,6 +123,113 @@ fn only_the_enclosed_cabin_receives_daytime_adaptation() -> Result<(), TestError
     let open = UsdAircraftAsset::builtin(BuiltinAirframe::C172)?;
     assert_eq!(open.cabin_daylight(part, eye, 1.), 0.);
     assert!(open.display_atlas().is_none());
+    Ok(())
+}
+
+#[test]
+fn n642sp_has_five_dark_screens_and_only_the_shared_compass() -> Result<(), TestError> {
+    let asset = UsdAircraftAsset::builtin(BuiltinAirframe::N642sp)?;
+    let root = "/C172/Cabin/InstrumentPanel/Avionics";
+    let parts = asset.parts();
+    assert!(parts.iter().all(|part| {
+        (!part.prim_path.contains("/Instruments/")
+            || part.prim_path.contains("/glareshield/compass"))
+            && !matches!(part.role, PartRole::NavReadout(_))
+            && !part.prim_path.contains("/Radios/")
+            && !part.prim_path.ends_with("/InstrumentInsert")
+    }));
+    let screens: Vec<_> = parts
+        .iter()
+        .filter(|part| {
+            part.role == PartRole::DisplaySurface
+                && part.prim_path.starts_with(root)
+                && part.prim_path.ends_with("/Screen")
+        })
+        .collect();
+    assert_eq!(screens.len(), 5);
+    for path in [
+        "/Instruments/glareshield/compass",
+        "/Placards/Registration",
+        "/Placards/Master",
+    ] {
+        assert!(
+            parts.iter().any(|part| part.prim_path.ends_with(path)
+                && matches!(part.surface, PartSurface::Display { .. })),
+            "{path}"
+        );
+    }
+    for unit in [
+        "MainDisplay",
+        "StandbyDisplay",
+        "Navigator",
+        "SecondRadio",
+        "Transponder",
+    ] {
+        let path = format!("{root}/{unit}/Screen");
+        let screen = screens
+            .iter()
+            .find(|part| part.prim_path == path)
+            .ok_or_else(|| format!("missing {path}"))?;
+        assert_eq!(screen.vertices.len(), 4);
+        assert_eq!(screen.indices.len(), 6);
+        assert_eq!(screen.material.emissive_rgb, [0.; 3]);
+        assert!(
+            screen
+                .vertices
+                .iter()
+                .all(|v| v.occlusion == 1. && v.window == crate::usd_aircraft::WindowLight::NONE)
+        );
+        let uv: Vec<_> = screen.vertices.iter().map(|v| v.uv).collect();
+        assert_eq!(uv, [[0., 1.], [1., 1.], [1., 0.], [0., 0.]]);
+        assert!(pose(&asset, &AirframeArticulation::default(), &path)?.is_finite());
+    }
+    let wheel = format!("{root}/ModeController/PitchWheel");
+    assert!(pose(&asset, &AirframeArticulation::default(), &wheel)?.is_finite());
+    Ok(())
+}
+
+#[test]
+fn a_placard_without_any_instruments_gets_lettering() -> Result<(), TestError> {
+    use crate::usd_aircraft::dials::{Inscription, attach_pack};
+
+    let asset = UsdAircraftAsset::builtin(BuiltinAirframe::N642sp)?;
+    let mut part = asset
+        .parts()
+        .iter()
+        .find(|p| p.prim_path.ends_with("/Placards/Master"))
+        .ok_or("missing master legend")?
+        .clone();
+    part.surface = PartSurface::Material;
+    let plate = Inscription {
+        path: part.prim_path.clone(),
+        text: "MASTER".to_owned(),
+        ink_edges: Vec::new(),
+        stencil_srgb: None,
+    };
+    let mut parts = vec![part];
+    let pack = sim_pack::builtin_c172s_package()?;
+    let ink = pack.instrument_pack().ok_or("no instrument pack")?;
+    assert!(attach_pack(&mut parts, ink, vec![plate], Default::default(), &[]).is_some());
+    assert!(
+        parts
+            .iter()
+            .any(|p| matches!(p.surface, PartSurface::Display { .. }))
+    );
+    Ok(())
+}
+
+#[test]
+fn imported_172s_paint_keeps_the_trainer_panel() -> Result<(), TestError> {
+    let pack = sim_pack::builtin_c172s_package()?;
+    let spec = pack
+        .asset("usd/n172sp_livery.json")
+        .ok_or("missing paint spec")?;
+    let overlay = pack
+        .asset("usd/n172sp_livery.usda")
+        .ok_or("missing paint layer")?;
+    let bundle = sim_pack::ExternalLiveryBundle::from_spec_and_usda_bytes(spec, overlay)?;
+    let asset = UsdAircraftAsset::from_external_livery(&pack, &bundle)?;
+    check_panel(&asset);
     Ok(())
 }
 
@@ -123,7 +252,7 @@ fn pose(
 
 #[test]
 fn drum_roll_and_pitch_compose_behind_fixed_gyro_and_warning() -> Result<(), TestError> {
-    let asset = UsdAircraftAsset::builtin(BuiltinAirframe::N642sp)?;
+    let asset = UsdAircraftAsset::embedded_c172s_n172sp()?;
     let mut art = AirframeArticulation::default();
     let drum = "/attitude/Plate1";
     let fixed = "/attitude/Plate4/0";
@@ -146,7 +275,7 @@ fn drum_roll_and_pitch_compose_behind_fixed_gyro_and_warning() -> Result<(), Tes
 
 #[test]
 fn two_heads_share_nav_one_while_nav_two_holds_its_own_course() -> Result<(), TestError> {
-    let asset = UsdAircraftAsset::builtin(BuiltinAirframe::N642sp)?;
+    let asset = UsdAircraftAsset::embedded_c172s_n172sp()?;
     let mut art = AirframeArticulation::default();
     let lateral = "/nav_1/indicator/Plate4/0";
     let glide = "/nav_1/indicator/Plate5/0";
@@ -206,8 +335,8 @@ fn both_seats_and_the_engine_controls_follow_their_commands() -> Result<(), Test
             },
             ..AirframeArticulation::default()
         };
-        for (seat, x) in [("Pilot", -0.232), ("Copilot", 0.268)] {
-            let pivot = DVec3::new(x, 0.365, 0.049);
+        for (seat, x) in [("Pilot", -0.229), ("Copilot", 0.234)] {
+            let pivot = DVec3::new(x, 0.410, 0.049);
             let wheel = pose(&asset, &art, &format!("/{seat}/ControlWheel"))?;
             let rotated = wheel.transform_vector3(DVec3::Z);
             assert!(rotated.x * sign > 0.98);
@@ -217,12 +346,13 @@ fn both_seats_and_the_engine_controls_follow_their_commands() -> Result<(), Test
                     .abs_diff_eq(pivot - sign * DVec3::Y * 0.069, 1e-6)
             );
         }
+        // The lower fascia rises 51 mm for a 7.5 mm forward offset.
+        let push = DVec3::new(0., 51., -7.5).normalize();
         for (suffix, expected) in [
             ("/LeftPedals/Charcoal", -DVec3::Y * sign * 0.048),
             ("/RightPedals/Charcoal", DVec3::Y * sign * 0.048),
-            ("/throttle_left/Yoke", DVec3::Y * power * 0.062),
-            ("/mixture_left/Red", DVec3::Y * (1. - power) * 0.062),
-            ("/Flap/Selector", -DVec3::Z * 0.066),
+            ("/throttle_left/Yoke", push * power * 0.062),
+            ("/mixture_left/Red", push * (1. - power) * 0.062),
             ("/TrimPointer/Selector", -DVec3::Z * sign * 0.055),
         ] {
             let shift = pose(&asset, &art, suffix)?.transform_point3(DVec3::ZERO);
@@ -234,6 +364,8 @@ fn both_seats_and_the_engine_controls_follow_their_commands() -> Result<(), Test
     }
     Ok(())
 }
+
+mod flaps;
 
 #[test]
 fn struts_and_brakes_follow_their_wheel_centres_without_spinning() -> Result<(), TestError> {
@@ -279,28 +411,7 @@ fn struts_and_brakes_follow_their_wheel_centres_without_spinning() -> Result<(),
     Ok(())
 }
 
-#[test]
-fn the_spring_ends_follow_the_axles_and_stay_in_the_sill() -> Result<(), TestError> {
-    let asset = UsdAircraftAsset::builtin(BuiltinAirframe::N642sp)?;
-    let art = AirframeArticulation {
-        gear_compression_m: [0.06, 0.052, 0.028],
-        wheel_phase_rad: [0.7, 0.8, 0.9],
-        ..AirframeArticulation::default()
-    };
-    for (hand, side) in [("Left", -1.), ("Right", 1.)] {
-        let name = format!("/MainGearLeg{hand}");
-        let spring = pose(&asset, &art, &name)?;
-        let wheel = pose(&asset, &art, &format!("/Wheel{hand}/Tire"))?;
-        let boss = wheel.transform_point3(-DVec3::X * side * 0.132);
-        assert!(spring.transform_point3(DVec3::ZERO).abs_diff_eq(boss, 1e-6));
-        let sill = DVec3::new(side * 0.486, -0.418, -0.654);
-        let neutral = pose(&asset, &AirframeArticulation::default(), &name)?;
-        let loaded = spring.transform_point3(neutral.inverse().transform_point3(sill));
-        assert!((loaded.z - sill.z).abs() < 0.005);
-        assert!(loaded.x.abs() < sill.x.abs());
-    }
-    Ok(())
-}
+mod springs;
 
 #[test]
 fn right_elevator_trim_tab_articulates_in_the_elevator_frame() -> Result<(), TestError> {

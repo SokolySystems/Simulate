@@ -261,14 +261,19 @@ fn spring_leg(part: &UsdMeshPart, travel: f64) -> DMat4 {
     if travel.abs() < 1e-8 {
         return DMat4::IDENTITY;
     }
-    let span = part
-        .vertices
-        .iter()
-        .map(|v| {
-            let [x, _, _] = v.position;
-            f64::from(x)
-        })
-        .fold(0.0_f64, |a, b| if a.abs() > b.abs() { a } else { b });
+    // A spring's Y hinge vector holds the lever arm, one for all its fittings.
+    let span = part.custom_hinge_axis.map_or_else(
+        || {
+            part.vertices
+                .iter()
+                .map(|v| {
+                    let [x, _, _] = v.position;
+                    f64::from(x)
+                })
+                .fold(0.0_f64, |a, b| if a.abs() > b.abs() { a } else { b })
+        },
+        |axis| axis.y,
+    );
     let angle = if span.abs() > 1e-6 {
         (travel / span).atan()
     } else {

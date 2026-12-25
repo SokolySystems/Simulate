@@ -268,11 +268,15 @@ fn pack_polar_skiway(
 
 /// Whether the crew see the inner face of `part`, a skin panel round their cabin.
 fn is_shell_seen_from_inside(part: &crate::UsdMeshPart) -> bool {
+    // These sheets have the names of paint and close the door and cowl openings.
+    let path = &part.prim_path;
+    let structural = (path.starts_with("/C172/Airframe/Doors/") && path.ends_with("/CabinStripe"))
+        || path == "/C172/Airframe/NoseCowlingStripe";
     matches!(
         part.role,
         PartRole::CabinInterior | PartRole::CabinExterior | PartRole::NoseCowling
-    ) && !part.prim_path.contains("Livery")
-        && !part.prim_path.contains("Stripe")
+    ) && !path.contains("Livery")
+        && (structural || !path.contains("Stripe"))
 }
 
 fn pack_instance(
@@ -413,11 +417,7 @@ fn pack_part(
         PartSurface::Strand { radius_m } => ([0.0; 3], [radius_m, 0.0, 0.0, 0.0]),
     };
     let (glow, lamp) = uv_flood(glow, uv_lamp_enu, view.daylight);
-    let opacity = if part.role == PartRole::CabinGlass {
-        part_draw.opacity.min(0.28)
-    } else {
-        part_draw.opacity
-    };
+    let opacity = pane_opacity(part.role, part_draw.opacity);
     let [r, g, b] = material.diffuse_rgb;
     let block = DrawBlock {
         clip_from_part: (clip_from_enu * enu_from_part).as_mat4(),
@@ -483,6 +483,12 @@ fn uv_flood(glow: [f32; 3], lamp: Option<DVec3>, daylight: f32) -> ([f32; 3], [f
 
 fn screen_radiance(daylight: f32) -> f32 {
     SCREEN_RADIANCE * (SCREEN_NIGHT_SHARE + (1.0 - SCREEN_NIGHT_SHARE) * daylight)
+}
+
+// Caps the haze of cabin glass; a dense sun filter keeps its own absorption.
+fn pane_opacity(role: PartRole, opacity: f32) -> f32 {
+    let clear = role == PartRole::CabinGlass && opacity < 0.70;
+    if clear { opacity.min(0.28) } else { opacity }
 }
 
 fn emissive(rgb: [f32; 3], scale: f32, glow: [f32; 3], metallic: f32) -> [f32; 4] {

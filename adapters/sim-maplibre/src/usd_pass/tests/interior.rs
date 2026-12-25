@@ -8,10 +8,19 @@ use crate::{
 };
 
 #[test]
-fn c172_ownship_cabin_shell_is_double_sided_in_cockpit_and_single_sided_outside() {
+fn c172s_cockpit_draws_both_faces_of_the_enclosure() -> Result<(), crate::MapAdapterError> {
+    for asset in [
+        UsdAircraftAsset::embedded_n642sp()?,
+        UsdAircraftAsset::embedded_c172s_n172sp()?,
+    ] {
+        check_cabin_faces(asset);
+    }
+    Ok(())
+}
+
+fn check_cabin_faces(asset: UsdAircraftAsset) {
     let target = Geodetic::from_degrees(40.69, -74.17, 300.0);
     let stamp = stamp_looking_north_at(&target);
-    let asset = UsdAircraftAsset::embedded_c172s_n172sp().unwrap();
     let lib = library(asset);
     let own = [aircraft_at(&target, true)];
 
@@ -25,42 +34,46 @@ fn c172_ownship_cabin_shell_is_double_sided_in_cockpit_and_single_sided_outside(
         hide_cockpit_controls: false,
         wipers_on_glass: false,
     };
-    let cockpit_draws = pack_slot_draws(&lib, &own, None, &cockpit_view);
-    let own_asset = lib.get(cockpit_draws.first().unwrap().asset).unwrap();
-    let part_draw = |suffix: &str| {
-        cockpit_draws
-            .iter()
-            .find(|d| own_asset.parts()[d.part_index].prim_path.ends_with(suffix))
-            .unwrap_or_else(|| panic!("missing cockpit draw for {suffix}"))
-    };
-    for suffix in ["/CabinWhite", "/CabinInterior", "/CabinDark", "/CabinTrim"] {
-        assert!(
-            part_draw(suffix).double_sided,
-            "{suffix} must be double-sided inside CockpitInterior"
-        );
-    }
-    assert!(
-        !part_draw("/LiveryRegistrationPort").double_sided,
-        "exterior livery decals stay single-sided"
-    );
-
     let external_view = AircraftSlotView {
         ownship_role: SlotCameraRole::External,
         ..cockpit_view
     };
-    let ext_draws = pack_slot_draws(&lib, &own, None, &external_view);
-    let ext_white = ext_draws
-        .iter()
-        .find(|d| {
-            own_asset.parts()[d.part_index]
-                .prim_path
-                .ends_with("/CabinWhite")
-        })
-        .expect("CabinWhite");
-    assert!(
-        !ext_white.double_sided,
-        "external view keeps back-face culling"
-    );
+    let interior = pack_slot_draws(&lib, &own, None, &cockpit_view);
+    let exterior = pack_slot_draws(&lib, &own, None, &external_view);
+    for (draws, inside) in [(&interior, true), (&exterior, false)] {
+        for sheet in [
+            "CabinWhite",
+            "CabinTrim",
+            "GearStruts",
+            "Doors/Left/CabinStripe",
+            "Doors/Right/CabinStripe",
+            "Doors/Baggage/CabinStripe",
+            "Jambs/BaggageBay",
+            "NoseCowlingWhite",
+            "NoseCowlingStripe",
+        ] {
+            let path = format!("/C172/Airframe/{sheet}");
+            assert!(
+                draws.iter().any(|draw| {
+                    lib.get(draw.asset)
+                        .and_then(|a| a.parts().get(draw.part_index))
+                        .is_some_and(|part| {
+                            part.prim_path == path
+                                && draw.cabin_occluder == inside
+                                && draw.double_sided == (inside || part.double_sided)
+                        })
+                }),
+                "missing shell draw or wrong culling for {path}, inside={inside}"
+            );
+        }
+        assert!(draws.iter().any(|draw| {
+            lib.get(draw.asset)
+                .and_then(|a| a.parts().get(draw.part_index))
+                .is_some_and(|part| part.prim_path.ends_with("/LiveryRegistrationPort"))
+                && !draw.cabin_occluder
+                && !draw.double_sided
+        }));
+    }
 }
 
 #[test]

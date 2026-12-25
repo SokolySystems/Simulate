@@ -302,6 +302,7 @@ over "C172"
         {{
             custom token sim:relief = "{relief}"
             custom float sim:grainPitchM = 0.024
+            custom bool sim:omitCabinLight = true
         }}
     }}
 }}
@@ -320,6 +321,7 @@ over "C172"
         let asked = part.prim_path.ends_with("/HighWingTrim");
         assert_eq!(part.detail.relief == Relief::Leather, asked);
         assert_eq!(part.detail.grain_pitch_m == 0.024, asked);
+        assert_eq!(part.detail.omit_cabin_light, asked);
     }
     assert!(tail("lether").is_err(), "a misspelt relief must not pass");
 }
@@ -454,12 +456,16 @@ fn n642sp_wears_its_swoosh_and_12_inch_registration_on_both_sides() {
                 .iter()
                 .all(|v| (0.04..0.6).contains(&(v.position[0] * side)))
         );
-        let (lo, hi) = reg
-            .vertices
-            .iter()
-            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), v| {
-                (lo.min(v.position[2]), hi.max(v.position[2]))
-            });
+        let (lo, hi) =
+            reg.vertices
+                .iter()
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), v| {
+                    // Undo the 0453 stencil's rising baseline and aft shear before
+                    // comparing cap heights at different stations on the tail cone.
+                    let slope = if side < 0.0 { 0.009 } else { 0.007 };
+                    let h = (v.position[2] - slope * v.position[1]) / (1.0 + slope * 0.547);
+                    (lo.min(h), hi.max(h))
+                });
         assert!(((hi - lo) - 0.3048).abs() < 0.01, "{suffix}: {}", hi - lo);
         assert_eq!(reg.material, part("/LiveryRegistrationPort").material);
     }

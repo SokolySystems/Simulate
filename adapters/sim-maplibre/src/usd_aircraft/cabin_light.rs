@@ -11,7 +11,7 @@ use std::io::Read;
 
 use flate2::read::ZlibDecoder;
 
-use super::UsdMeshPart;
+use super::{UsdMeshPart, probe_map::ProbeMap};
 
 #[cfg(test)]
 pub(super) mod bake;
@@ -52,18 +52,15 @@ impl WindowLight {
 }
 
 /// Whether `part` is lit through the windows.
-fn receives(part: &UsdMeshPart) -> bool {
-    part.role.is_cabin()
+pub(super) fn receives(part: &UsdMeshPart) -> bool {
+    part.role.is_cabin() && !part.detail.omit_cabin_light && !super::occlusion::image_screen(part)
 }
 
 /// Writes the cabin light of `table` into `parts`. Returns `false`, leaving `parts`
 /// untouched, when the table is corrupt or not this airframe's size.
 pub(super) fn apply(parts: &mut [UsdMeshPart], table: &[u8]) -> bool {
-    let receiving: usize = parts
-        .iter()
-        .filter(|part| receives(part))
-        .map(|part| part.vertices.len())
-        .sum();
+    let map = ProbeMap::new(parts, receives);
+    let receiving = map.len();
     let Some((count, compressed)) = table
         .strip_prefix(MAGIC)
         .and_then(<[u8]>::split_first_chunk::<4>)
@@ -90,7 +87,9 @@ pub(super) fn apply(parts: &mut [UsdMeshPart], table: &[u8]) -> bool {
         .flat_map(|part| &mut part.vertices);
     for (index, vertex) in vertices.enumerate() {
         for (plane, byte) in vertex.window.0.iter_mut().enumerate() {
-            let at = plane.saturating_mul(receiving).saturating_add(index);
+            let at = plane
+                .saturating_mul(receiving)
+                .saturating_add(map.slot(index));
             *byte = raw.get(at).copied().unwrap_or(0);
         }
     }

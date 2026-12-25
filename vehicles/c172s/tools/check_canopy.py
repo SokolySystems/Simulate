@@ -8,7 +8,7 @@ import argparse
 from pathlib import Path
 
 import numpy as np
-from check_detail import EYE, TAILS, check, verify_mesh
+from check_detail import AVIONICS, EYE, PANEL, TAILS, check, verify_mesh
 from pxr import Usd, UsdGeom
 
 # Independent of the generator. See design/canopy.md for the datum, measured
@@ -50,7 +50,7 @@ def intersections(origin, ray, triangles):
 
 def check_sill(stage, border):
     """Look just below the windshield edge from both seats along its entire curve."""
-    rim = border[(border[:, 1] > 0.395) & (border[:, 2] < 0.36)]
+    rim = border[(border[:, 1] > 0.493) & (border[:, 2] < 0.36)]
     check(len(rim) >= 3, "missing windscreen base")
     rim = rim[np.argsort(rim[:, 0])]
     check(rim[0, 0] < -0.53 and rim[-1, 0] > 0.53, "screen stops short of a door post")
@@ -64,9 +64,9 @@ def check_sill(stage, border):
         stage,
         AIRFRAME + "WindowSurrounds/WhitePaint",
         AIRFRAME + "WindowSurrounds/DoorSeal",
-        CABIN + "WindowReveals/HardRubber",
-        CABIN + "WindowReveals/Shroud",
-        CABIN + "WindowReveals/DoorTrim",
+        CABIN + "WindowReveals/Windscreen/HardRubber",
+        CABIN + "WindowReveals/Windscreen/Shroud",
+        CABIN + "WindowReveals/Windscreen/DoorTrim",
     )
     seals = seals[(seals[:, :, 1].max(1) > 0.36) & (seals[:, :, 2].min(1) < 0.38)]
     samples = np.vstack((rim, (rim[:-1] + rim[1:]) * 0.5))
@@ -82,9 +82,17 @@ def check_sill(stage, border):
 
 def check_glazing(stage):
     """Probe the metal retaining strip on both sides of every pane edge."""
-    points, faces = geometry(stage, AIRFRAME + "CabinGlass")
-    glass = UsdGeom.Mesh.Get(stage, AIRFRAME + "CabinGlass")
-    check(glass.GetDoubleSidedAttr().Get(), "one-sided glazing")
+    hosts = [AIRFRAME + name for name in ("", "Doors/Left/", "Doors/Right/")]
+    vertices, indices = [], []
+    offset = 0
+    for host in hosts:
+        path = host + "CabinGlass"
+        v, f = geometry(stage, path)
+        check(UsdGeom.Mesh.Get(stage, path).GetDoubleSidedAttr().Get(), f"one-sided {path}")
+        vertices.append(v)
+        indices.append(f + offset)
+        offset += len(v)
+    points, faces = np.vstack(vertices), np.vstack(indices)
     edges = np.stack((faces, np.roll(faces, 1, axis=1)), axis=-1).reshape(-1, 2)
     pairs, counts = np.unique(np.sort(edges, axis=1), return_counts=True, axis=0)
     check(counts.max() <= 2, "overlapping glazing")
@@ -100,7 +108,7 @@ def check_glazing(stage):
     locations = np.vstack((points[nodes], points[rim].mean(axis=1)))
     normals /= np.linalg.norm(normals, axis=1, keepdims=True)
     rays = np.vstack((normals[nodes], normals[rim].mean(axis=1)))
-    metal = combine(stage, AIRFRAME + "WindowSurrounds/WhitePaint")
+    metal = combine(stage, *(host + "WindowSurrounds/WhitePaint" for host in hosts))
     low, high = metal.min(axis=1), metal.max(axis=1)
     for origin, ray in zip(locations, rays):
         local = ((high > origin - 0.013) & (low < origin + 0.013)).all(axis=1)
@@ -113,10 +121,93 @@ def check_glazing(stage):
     return f"{sill}, {len(locations)} captured edge samples"
 
 
+def clip_projection(vertices, axis, limit, side):
+    """Clip a convex polygon at one side of the projection frustum."""
+    clipped = []
+    for a, b in zip(vertices, vertices[1:] + vertices[:1]):
+        da, db = side * (a[axis] - limit), side * (b[axis] - limit)
+        if da >= 0:
+            clipped.append(a)
+        if (da < 0) != (db < 0):
+            clipped.append(a + (b - a) * (da / (da - db)))
+    return clipped
+
+
+def check_display_clearance(stage):
+    """Bound each neutral silhouette on the lit plane, across its full width."""
+    screen, _ = geometry(stage, AVIONICS + "MainDisplay/Screen")
+    # Measure the cutout through both layers of the dashboard, not the case.
+    mount = stage.GetPrimAtPath(AVIONICS + "MainDisplay")
+    x, _, z = mount.GetAttribute("xformOp:translate").Get()
+    for material in ("Panel", "Shroud"):
+        board = combine(stage, PANEL + "Fascia/" + material)
+        y = (board[:, :, 1].min() + board[:, :, 1].max()) / 2
+        for ray, size in (([1, 0, 0], 0.262), ([0, 0, 1], 0.1851)):
+            hits = intersections(np.array([x, y, z]), np.array(ray), board)
+            walls = [hits[hits < 0].max(), hits[hits > 0].min()]
+            check(np.allclose(walls, [-size / 2, size / 2], atol=1e-7), f"{material} cutout")
+    right, up = screen[1] - screen[0], screen[3] - screen[0]
+    width, height = np.linalg.norm(right), np.linalg.norm(up)
+    right, up = right / width, up / height
+    normal = np.cross(up, right)
+    distance = (screen[0] - EYE) @ normal
+
+    def projected(root):
+        group = stage.GetPrimAtPath(root)
+        check(group, f"missing {root}")
+        paths = [p.GetPath() for p in Usd.PrimRange(group) if p.IsA(UsdGeom.Mesh)]
+        triangles = combine(stage, *paths)
+        delta = triangles - EYE
+        fraction = (delta @ normal) / distance
+        check(fraction.min() > 0, f"{root} crosses eye plane")
+        on_screen = EYE + delta / fraction[:, :, None] - screen[0]
+        x = on_screen @ right
+        # Perspective preserves straight edges. Inverse depth is affine
+        # in this plane, so clip at the glass as well as at both sides.
+        z = on_screen @ up
+        inside = (fraction <= 1) & (x >= 0) & (x <= width)
+        heights = z[inside].tolist()
+        bounds = (fraction.min(1) <= 1) & (x.max(1) >= 0) & (x.min(1) <= width)
+        boundary = bounds & ~inside.all(1)
+        for triangle in np.stack((x[boundary], z[boundary], 1 / fraction[boundary]), axis=2):
+            poly = clip_projection(list(triangle), 2, 1, 1)
+            poly = clip_projection(poly, 0, 0, 1)
+            poly = clip_projection(poly, 0, width, -1)
+            heights.extend(point[1] for point in poly)
+        check(heights, f"{root} does not span the display")
+        return np.asarray(heights)
+
+    below = -projected(CABIN + "Controls/Pilot").max()
+    above = projected(PANEL + "GlareShield").min() - height
+    check(below > 0, f"yoke may cover the bottom {-below * 1000:.2f} mm")
+    check(above > 0, f"glare shield may cover the top {-above * 1000:.2f} mm")
+    return (
+        f"neutral main screen hidden area 0% from pilot eye "
+        f"(projected clearance {below * 1000:.2f} mm below, {above * 1000:.2f} mm above)"
+    )
+
+
+def check_visors(stage):
+    """One thin pane per arm. Leave a clear forward view from either seat."""
+    prim = stage.GetPrimAtPath(CABIN + "Lining/SunVisors")
+    check(prim and prim.GetAttribute("sim:partRole").Get() == "cabin_glass", "visor role")
+    material = prim.GetRelationship("material:binding").GetTargets()[0]
+    shader = stage.GetPrimAtPath(material.AppendChild("PreviewSurface"))
+    check(0 < shader.GetAttribute("inputs:opacity").Get() < 1, "visor transmission")
+    points, faces = verify_mesh(prim)
+    for eye in (EYE, EYE * [-1, 1, 1]):
+        pane = points[np.sign(eye[0]) * points[:, 0] > 0]
+        check(len(pane) and pane[:, 2].min() > eye[2], "visor below the horizon")
+        ray = pane.mean(axis=0) - eye
+        hits = intersections(eye, ray, points[faces])
+        check(len(hits) and np.allclose(hits, 1), "visor folded or doubled")
+    return f"visors clear level sight by {(points[:, 2].min() - EYE[2]) * 1000:.1f} mm"
+
+
 def check_apron(stage):
     """Check the exterior shoulder where the panel could poke through the cowl."""
     skin = combine(stage, AIRFRAME + "WindowSurrounds/WhitePaint", AIRFRAME + "NoseCowlingWhite")
-    brow = combine(stage, CABIN + "InstrumentPanel/Shroud")
+    brow = combine(stage, PANEL + "GlareShield/Shroud", PANEL + "Fascia/Shroud")
     skin = skin[(skin[:, :, 1].min(1) < 0.97) & (skin[:, :, 1].max(1) > 0.90)]
     vertical = np.array([0, 0, 1])
     count = 0
@@ -135,9 +226,9 @@ def check_handles(stage):
     shell = combine(stage, AIRFRAME + "NoseCowlingWhite")
     handles = combine(stage, AIRFRAME + "CowlHardware/WhitePaint")
     up = np.array([0, 0, 1])
-    for x in (-0.429, 0.429):
-        for y in (0.950, 1.062):
-            foot = np.array([x, y, 0])
+    for side in (-1, 1):
+        for x, y in ((0.4677, 0.94265), (0.4535, 1.049)):
+            foot = np.array([side * x, y, 0])
             skin = intersections(foot, up, shell)
             grip = intersections(foot, up, handles)
             check(
@@ -222,13 +313,13 @@ def check_joint(stage, rod, path):
 
 def check_antennas(stage):
     roof = combine(stage, AIRFRAME + "CabinTrim", AIRFRAME + "HighWingTrim")
-    fin = combine(stage, AIRFRAME + "CabinWhite", AIRFRAME + "CabinTrim")
+    fin = combine(stage, AIRFRAME + "CabinWhite", AIRFRAME + "Fin")
     metrics = []
     for side, comm, label, mark, length in (
         (1, "Com1Whip", "Right", [1066, 517], [15, 11]),
         (-1, "Com2Whip", "Left", [1191, 519], [18, 12]),
     ):
-        base = np.array([0.515 * side, FIREWALL - 61.2 * 0.0254, 0])
+        base = np.array([0.543 * side, FIREWALL - 61.2 * 0.0254, 0])
         root = check_mount(
             stage, roof, base, np.array([0, 0, 1]), comm + "Base", [0.015, 0, 0], [0, 0.027, 0]
         )
@@ -242,23 +333,29 @@ def check_antennas(stage):
         metrics.append(
             f"{comm} offset {error:.1f} px, visible {visible[0]:.1f} × {visible[1]:.1f} px"
         )
-        foot = np.array([0, FIREWALL - 253.4 * 0.0254, 1.315])
+        foot = np.array([0, FIREWALL - 253.4 * 0.0254 - 0.021, 1.324])
         anchor = check_mount(
             stage,
             fin,
             foot,
             np.array([side, 0, 0]),
             "VorMount" + label,
-            [0, 0.024, 0],
-            [0, 0, 0.008],
+            [0, 0.018, 0],
+            [0, 0, 0.006],
         )
         whisker, _ = geometry(stage, AIRFRAME + "VorElement" + label)
         check_joint(stage, whisker, "AntennaHardware/Fasteners")
         spread = (whisker - anchor) * np.array([side, -1, 1])
         check(
-            spread[:, 0].max() > 0.46 and spread[:, 1].max() > 0.26, f"reversed NAV element {label}"
+            spread[:, 0].max() > 0.45 and spread[:, 1].max() > 0.26, f"reversed NAV element {label}"
         )
-        check(np.abs(spread[:, 2]).max() < 0.005, f"sagging NAV element {label}")
+        # IMG_0448 and IMG_0452 place each tip below its side boot.
+        tip = np.array([side * 0.4949, -5.7791, 1.289])
+        check(np.linalg.norm(whisker - tip, axis=1).min() < 0.004, f"NAV tip {label}")
+        base = np.array([side * 0.053, -5.382, 1.321])
+        direction = (tip - base) / np.linalg.norm(tip - base)
+        off_axis = np.linalg.norm(np.cross(whisker - base, direction), axis=1)
+        check(off_axis.max() < 0.009, f"bent NAV element {label}")
     return "4 seated mounts, " + ", ".join(metrics)
 
 
@@ -269,7 +366,12 @@ def main():
     for tail in TAILS:
         stage = Usd.Stage.Open(str(args.package.resolve() / f"usd/{tail}.usda"))
         check_handles(stage)
-        print(f"{tail}: {check_glazing(stage)}, {check_apron(stage)}, {check_antennas(stage)}")
+        metrics = [check_glazing(stage), check_apron(stage), check_antennas(stage), check_visors(stage)]
+        if tail == "n642sp":
+            metrics.append(check_display_clearance(stage))
+        else:
+            geometry(stage, PANEL + "Instruments/glareshield/compass")
+        print(f"{tail}: {', '.join(metrics)}")
 
 
 if __name__ == "__main__":

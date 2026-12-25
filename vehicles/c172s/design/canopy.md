@@ -17,7 +17,7 @@ stations. The handbook gives no drilling coordinates. With the
 |---|---|---|
 | Windscreen | [56-10-00, fig. 01, PDF pp. 998–999](https://mxdocs.thrustinstitute.com/wp-content/uploads/2025/06/172RPC-compressed-1.pdf#page=998) | One tinted curved sheet, upper cover and retainer, side seals and an external lower retainer. The listed felt lengths of 46.5, 18.5 and 76.5 in describe seal stock. The modeled upper, side and lower glass edges measure about 50.5, 19.1 and 74.2 in including hidden returns. |
 | VHF COMM | [23-10-00, fig. 01, items 1A–3A, PDF pp. 384–385](https://mxdocs.thrustinstitute.com/wp-content/uploads/2025/06/172RPC-compressed-1.pdf#page=384) | The CI-128A pair applies to 172S8001–9544, including [N642SP, 172S8050](https://registry.faa.gov/AircraftInquiry/Search/NNumberResult?nNumberTxt=642SP). Both feet are at FS 61.2, Y −0.44720. Each flange carries four screw heads over a gasket fitted to the local wing-root camber. |
-| VOR | [34-50-00, fig. 01, sheet 2, items 75–77, PDF pp. 822–823](https://mxdocs.thrustinstitute.com/wp-content/uploads/2025/06/172RPC-compressed-1.pdf#page=822) | The early package lists one C598504-0201 antenna and two side boots. Its two horizontal elements emerge through the **fixed fin** at FS 253.4, Y −5.32908, below the beacon. Each boot follows its own side of the slightly asymmetric fin. |
+| VOR | [34-50-00, fig. 01, sheet 2, items 75–77, PDF pp. 822–823](https://mxdocs.thrustinstitute.com/wp-content/uploads/2025/06/172RPC-compressed-1.pdf#page=822) | The early package lists one C598504-0201 antenna and two side boots. Its two elements emerge through the **fixed fin** below the beacon. The forward boot fixing is at FS 253.4, Y −5.32908. Each boot follows its own side of the slightly asymmetric fin. |
 
 The [wiring manual designator index, p. 36](https://mxdocs.thrustinstitute.com/wp-content/uploads/2025/06/172RWD_unlocked-compressed.pdf#page=89)
 places UC1007 below the cabin and UF1002 on the tail. This conflicts with
@@ -60,16 +60,33 @@ the estimated wing profile, exposure and lens distortion limit precision.
 | Near main and nose wheel fairing centres | (1049,844), (1410,837) |
 
 Matching the absolute tip pixels alone hides most of each rod behind the
-model's leading edge. The fitted span is ±0.515 m. A second fit weights
+model's leading edge. The earlier fitted span was ±0.515 m. A second fit weights
 the absolute coordinates at 7.27 px per component and the locally visible
 segments at 3 px per component. It gives approximately 0.46 m aft and
 0.34 m up from each foot. The two coupled checks allow 15 px radial tip
 error and 5 px error per visible component. The tip fit and visibility
 test use the same photograph. They measure agreement with that view.
 
-The fin boot height of 1.315 m, element length of about 0.56 m and sweep
-of 32° aft of span are visual estimates. The parts illustrations give no
-calibrated dimensions for the rods, boots, vents or grab handles.
+The parked views keep the COMM feet at FS 61.2 and X ±0.543 m.
+Measure aft reach, rise and outboard offset from the flange centre.
+
+| View | Side | Reach, rise, offset in mm | Fitted tip residual in px |
+|---|---|---|---|
+| 0445 | Port | 397.8, 450.7, 23.5 | +0.67, −0.98 |
+| 0454 | Starboard | 456.5, 362.4, 13.0 | +0.37, −1.96 |
+
+The shoulder on the starboard rod is visible 38% along the shaft.
+The port boot ends just above its foot. The fit constrains element
+lengths near the previous dimensions. Pose error can affect the
+inferred splay and rake. Each tip has only one close view. The
+FDK exposure comparison is still pending.
+
+In 0448 and 0452 the NAV tips project from approximately
+(±0.4949, −5.7791, 1.2890) m with boot centres 21 mm aft of the
+forward fixing at Z 1.324 m. The rods slope slightly down towards their
+tips. These measurements supersede the earlier estimated horizontal rods.
+The parts illustrations give no calibrated dimensions for the rods,
+boots, vents or grab handles.
 
 ## Rebuild and check
 
@@ -105,3 +122,64 @@ regression limits. Also inspect the rendered forward, scan, left, right,
 header, doors, windscreen, comm and vor views, including the assembled panel and the
 intended flight camera. Repeat installed-package acceptance after baking
 materials or changing the panel, glare shield or base skin.
+
+## Door assembly
+
+[The door generator](../tools/skin_doors.py) separates the exterior
+door blanks and rivets before export. The exterior owns the hinges,
+latches, glass and outer surrounds. The cabin generator owns any
+door-mounted lining under `/C172/Airframe/Doors/{Left,Right}/Cabin`.
+Keep the cabin reveals in register with the exported loops. Never
+copy their meshes or cut the trim from the exterior generator.
+
+The fixed shell retains the windscreen, rear glazing, posts, jambs,
+weatherstrip and the recessed baggage bay. At the quarter light a
+single 6 mm grey moulding projects at most 1.5 mm above the skin. Omit the extra metal return used on the
+front doors. Keep the inner reveal in the cabin layer. At the join of
+the three sheet meshes, average the nearby normals over the curved
+shoulder only. Leave the cut vertices, raised lap, glass and seal
+independent. Check 0467 with the baggage door hidden and 0399 with the
+left door hidden. A dark line behind the glass may belong to the
+interior reveal. Identify it by its mesh path before changing the rim.
+
+The communication and VOR rods have two intermediate rings along each
+long taper. Keep the same axis and interpolate the radius between the
+shoulder and tip. This shortens the narrow triangles without relaxing
+the mesh aspect limit.
+
+Under `/C172/Airframe/Doors`, hide `Left` for 0399, `Baggage` for 0467 and
+`Oil` for 0460. The baggage surround returns into an enclosed well.
+The fixed oil flange and pin stay in `CowlHardware`. Resample the inner face of the lid on
+the curved deck at a 3.2 mm offset. A flat fan between the boundary
+points can break through at the cam. These are visibility groups without
+an opening animation. Hiding the oil leaf exposes the simplified engine
+compartment. Compare only the hinge, flange and opening in that view.
+
+Pass `--inside /path/to/skin_inside.json` to `skin.py` for a handoff
+outside the package. The numeric Y keys hold rows of Z and X values
+in metres. The first sample at Y −1.80 carries an `openings` dictionary
+of ordered XYZ arrays for the windscreen, adjoining glass, outer cuts,
+leaves and flanges. The header, sill and posts are open runs. The
+perimeters close from the last point to the first. The 22 runs include
+the oil opening. Use the final XYZ values after the section correction,
+including the lower windscreen corner at |X| 540.4 mm. At the rear
+left doorpost the next pane extends to Y −1.3805 m and Z 0.0537 m.
+
+For interior clearance intersect the assembled outer skin with rays
+parallel to X on a 10 mm YZ grid from Y −1.80 to 1.00 m
+and Z −0.66 to 0.60 m. Use the smaller half-width of the
+two sides less 3 mm and report zero outside the section. Exclude
+attached fittings and all cabin surfaces. At Y 0.96 m and Z −0.54 m
+this gives 0.41747 m. A firewall corner at X 0.475 m projects below
+the lower contour in 0436 and 0457. A shared static port in 0435 and
+0436 constrains the wall farther up. Neither silhouette determines
+the hidden cross-section by itself. Inspect the toe boards from both
+sides after the interior is refitted. Compare the open port frame in
+0399 with the rear-seat view in 0400 and the small rear window in 0451.
+
+The loaded wheel and strut in 0441 and 0442 constrain the keel near
+the gear. Use 0457 and 0435 for the curved shoulders. At Y −1.00,
+0.00 and +1.00 m the centre of the pan reaches below Z −620 mm. This leaves room below the carpet at Z −591 to −583 mm.
+The width diminishes at the toe boards. The near sill is outside 0399
+and the opposite sill is partly occluded, so the carpet-to-sill step
+is still unverified.

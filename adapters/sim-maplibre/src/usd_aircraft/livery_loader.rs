@@ -37,7 +37,7 @@ impl UsdAircraftAsset {
             });
         };
         let layers = collect_usd_layers(pack);
-        let donor = occlusion_donor(pack);
+        let donor = occlusion_donor(pack, &entry.tail_code);
         Self::compose_layers_with_donor(root, layers, pack.instrument_pack(), donor.as_deref())
     }
 
@@ -56,21 +56,36 @@ impl UsdAircraftAsset {
         let livery_usda = match &bundle.usda_overlay {
             Some(text) => text.clone(),
             None => {
-                let base = Self::builtin(BuiltinAirframe::C172)?;
+                let source = if pack.asset("usd/c172s_skin.usdc").is_some() {
+                    BuiltinAirframe::N642sp
+                } else {
+                    BuiltinAirframe::C172
+                };
+                let base = Self::builtin(source)?;
                 livery_compose::compose_c172_livery_usda(&base, &bundle.spec)?
             }
         };
         let livery_file = format!("{}_ext_livery.usda", bundle.id);
         let root_file = format!("{}_ext_root.usda", bundle.id);
+        // An imported repaint has no tail root. Preserve the trainer panel
+        // on other registrations when the package ships separate panels.
+        let panel = if bundle.spec.tail.eq_ignore_ascii_case("N642SP") {
+            "n642sp_panel.usdc"
+        } else {
+            "n172sp_panel.usdc"
+        };
+        let panel = (pack.manifest().id == "c172s"
+            && pack.asset(&format!("usd/{panel}")).is_some())
+        .then_some(panel);
         let root_usda =
-            livery_compose::compose_c172_root_usda(&bundle.spec, airframe_key, &livery_file);
+            livery_compose::compose_c172_root_usda(&bundle.spec, airframe_key, &livery_file, panel);
         let mut layers = collect_usd_layers(pack);
         if !layers.iter().any(|(k, _)| k.ends_with("c172.usdc")) {
             layers.push(("c172.usdc".to_owned(), embedded_c172_usdc().into()));
         }
         layers.push((livery_file, AssetBuffer::from(livery_usda.into_bytes())));
         layers.push((root_file.clone(), AssetBuffer::from(root_usda.into_bytes())));
-        let donor = occlusion_donor(pack);
+        let donor = occlusion_donor(pack, &bundle.spec.tail);
         Self::compose_layers_with_donor(
             &root_file,
             layers,
@@ -91,9 +106,13 @@ impl UsdAircraftAsset {
     }
 }
 
-fn occlusion_donor(pack: &sim_pack::LoadedSyspack) -> Option<std::sync::Arc<UsdAircraftAsset>> {
+fn occlusion_donor(
+    pack: &sim_pack::LoadedSyspack,
+    tail: &str,
+) -> Option<std::sync::Arc<UsdAircraftAsset>> {
     let airframe = match pack.manifest().id.as_str() {
-        "c172s" => BuiltinAirframe::N642sp,
+        "c172s" if tail.eq_ignore_ascii_case("n642sp") => BuiltinAirframe::N642sp,
+        "c172s" => BuiltinAirframe::N172sp,
         "c172p" => BuiltinAirframe::DEcjb,
         _ => return None,
     };

@@ -1,0 +1,416 @@
+# /// script
+# requires-python = ">=3.12,<3.13"
+# dependencies = ["numpy==2.5.5", "usd-core==26.11"]
+# ///
+"""Measure the composed S-model exterior independently of the generating profiles."""
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+from pxr import Usd, UsdGeom
+from check_canopy import intersections
+from check_detail import TAILS, check, verify_mesh, verify_solid
+
+BODY = """CabinWhite CabinStripe CabinGlass CabinTrim DoorRebates GearStruts TailCone
+TailServices/Seam TailServices/Enamel NoseCowlingWhite NoseCowlingStripe
+CowlHardware/ServiceDoor Doors/Oil/OilDoor CowlHardware/DoorSeal CowlHardware/Heat
+CowlHardware/HardRubber NoseBowl/WhitePaint NoseBowl/Enamel NoseBowl/Baffle NoseBowl/HardRubber"""
+WING = "HighWingTrim WingLights/LandingLightCover WingServices/Seam WingServices/Enamel"
+HUB = "Powerplant/PropellerHub/"
+X, Y, Z = np.eye(3)
+
+
+def collect(stage, keys):
+    """Count all skin-layer points and the tail's paint, including every rivet."""
+    meshes = {}
+    count = np.zeros(2, int)
+    paint = np.zeros(2, int)
+    rivets = np.zeros(2, int)
+    for prim in stage.Traverse():
+        key = str(prim.GetPath())[6:]
+        decal = prim.GetName().startswith("Livery")
+        if key not in keys and not decal and key != "Airframe/CabinGlass":
+            continue
+        points, faces = verify_mesh(prim)
+        mesh = UsdGeom.Mesh(prim)
+        normals = (
+            np.array(mesh.GetNormalsAttr().Get())
+            @ np.array(mesh.ComputeLocalToWorldTransform(0))[:3, :3]
+        )
+        xyz = points[faces]
+        cross = np.cross(xyz[:, 1] - xyz[:, 0], xyz[:, 2] - xyz[:, 0])
+        dots = np.einsum("ij,ikj->ik", cross, normals[faces])
+        check((dots > 0).all(), f"{key} folded corners {np.sum(dots <= 0)}")
+        meshes[key.removeprefix("Airframe/").removeprefix("ControlSurfaces/")] = xyz
+        if key.endswith("/CabinGlass"):
+            continue
+        lengths = np.linalg.norm(xyz - np.roll(xyz, 1, axis=1), axis=2)
+        aspect = lengths.max(1) ** 2 / np.linalg.norm(cross, axis=1)
+        # Slender rods and narrow seams are intentional. Catch near-zero
+        # altitudes, especially where paint grazes an edge of its host.
+        check(aspect.max() <= 225, f"{key} sliver aspect {aspect.max():.2f}")
+        cost = np.array([len(points), len(faces)])
+        if decal:
+            paint += cost
+        else:
+            check(mesh.GetDoubleSidedAttr().Get(), f"one-sided sheet {key}")
+            count += cost
+        if "/Rivets/" in key or key.endswith("/Pressings") or "/CuffRivets" in key:
+            check(len(faces) * 25 == len(points) * 40, f"unexpected fastener topology on {key}")
+            check(prim.GetAttribute("sim:omitOcclusion").Get(), f"baked rivets on {key}")
+            rivets += cost
+    check(count[0] > 0 and paint[0] > 0 and rivets[0] > 0, "incomplete skin")
+    check(stage.GetDefaultPrim().GetAttribute("sim:shareLightProbes").Get(), "shared lighting")
+    total = count + paint
+    print(
+        f"vertices/triangles: skin {count}, paint {paint}, total {total}, "
+        f"{rivets[0] // 25} rolled heads {rivets}"
+    )
+    triangles = sum(
+        len(UsdGeom.Mesh(p).GetFaceVertexIndicesAttr().Get()) // 3
+        for p in stage.Traverse() if p.IsA(UsdGeom.Mesh)
+    )
+    print(f"whole aircraft {triangles} triangles")
+    check(triangles <= 1_500_000, "over whole-aircraft triangle budget")
+    # Stitch the three movable leaves into the same geometric tests as the
+    # fixed shell. Keep the leaf keys for the hardware contact probes.
+    for name in ("CabinGlass", "CabinStripe"):
+        meshes[name] = np.vstack([v for k, v in meshes.items() if k.split("/")[-1] == name])
+    return meshes
+
+
+def closed(meshes, names):
+    """Weld across material changes but never move or quantize a vertex."""
+    parts = np.vstack([meshes[name] for name in names.split()])
+    verify_solid(parts.reshape(-1, 3), np.arange(parts.size // 3).reshape(-1, 3), names)
+
+
+def topology(meshes):
+    closed(meshes, BODY)
+    closed(meshes, WING)
+    closed(meshes, HUB + "PropellerBlades " + HUB + "PropellerSafetyTips")
+    for key in meshes:
+        if key.endswith("/Surface") or key in (
+            "Fin",
+            "Stabilizer",
+            "Elevator/BalanceHorn",
+            HUB + "Spinner",
+            "LiftStrutLeft",
+            "LiftStrutRight",
+            "MainGearLegLeft",
+            "MainGearLegRight",
+            "CowlHardware/ExhaustSteel",
+        ):
+            closed(meshes, key)
+    for name in ("Aileron", "Flap", "LiftStrut", "MainGearLeg", "NavLight", "Strobe"):
+        suffix = "/Surface" if name in ("Aileron", "Flap") else ""
+        left, right = [meshes[name + hand + suffix].reshape(-1, 3) for hand in ("Left", "Right")]
+        check(
+            np.allclose(np.unique(left * [-1, 1, 1], axis=0), np.unique(right, axis=0), atol=2e-6),
+            f"{name} asymmetry",
+        )
+    print("welded cabin, cowl, wings, tail, legs, struts, blades and spinner closed")
+
+
+def dimensions(stage, meshes):
+    wing = meshes["HighWingTrim"].reshape(-1, 3)
+    lens = meshes["Rudder/TailLight"]
+    points = np.vstack(list(meshes.values())).reshape(-1, 3)
+    axles = [
+        stage.GetPrimAtPath("/C172/LandingGear/" + name).GetAttribute("xformOp:translate").Get()
+        for name in ("NoseWheel", "WheelLeft", "WheelRight")
+    ]
+
+    def dim(label, measured, inches, tolerance=0.00001):
+        error = measured - inches * 0.0254
+        print(f"{label} {measured:.6f} m, residual {1000 * error:+.4f} mm")
+        check(abs(error) < tolerance, f"wrong {label}")
+
+    dim("span", np.ptp(points[:, 0]), 433)
+    dim("length", np.ptp(points[:, 1]), 326)
+    dim("height", points[:, 2].max() - (0.055 - 51.1811 * 0.0254), 107)
+    dim("tailplane", np.ptp(meshes["Stabilizer"][:, :, 0]), 136)
+    dim("inner chord", wing[:, 1].max() - meshes["FlapRight/Surface"][:, :, 1].min(), 64)
+    dim("tip chord", np.ptp(wing[abs(wing[:, 0] - 5.30) < 0.00001, 1]), 44)
+    dim("wheelbase", axles[0][1] - 0.5 * (axles[1][1] + axles[2][1]), 65)
+    dim("propeller", np.ptp(meshes[HUB + "PropellerSafetyTips"][:, :, 0]), 76)
+    check(abs(wing[:, 1].max() - 0.44942) < 1e-6, "wing datum")
+    check(abs(lens[:, :, 1].min() - points[:, 1].min()) < 1e-6, "projection aft of tail lamp")
+    check(meshes["Rudder/Surface"][:, :, 1].min() - lens[:, :, 1].min() > 0.020,
+          "tail lamp buried in rudder cap")
+
+
+def envelope(triangles, side, front):
+    """Section at each span station, including edges passing through that station."""
+    edges = np.vstack([triangles[:, [i, i - 1]] for i in range(3)])
+    lo, hi = edges[:, :, 0].min(1), edges[:, :, 0].max(1)
+    x = np.unique(triangles[:, :, 0])
+    x = x[x * side > 0][::side]
+    y = []
+    for pos in x:
+        a, b = edges[(lo <= pos) & (hi >= pos) & (hi > lo)].transpose(1, 0, 2)
+        fraction = (pos - a[:, 0]) / (b[:, 0] - a[:, 0])
+        section = a[:, 1] + fraction * (b[:, 1] - a[:, 1])
+        y.append((max if front else min)(section))
+    return np.column_stack((x * side, y))
+
+
+def planform(m):
+    """Integrate the gross planform across the cabin and control gaps, excluding hardware."""
+    wing = np.vstack((m["HighWingTrim"], m["WingLights/LandingLightCover"]))
+    outlines = []
+    for side, hand in ((-1, "Left"), (1, "Right")):
+        front = envelope(wing, side, True)
+        aft = envelope(wing, side, False)
+        trailing = np.vstack(
+            (
+                envelope(m["Flap" + hand + "/Surface"], side, False),
+                envelope(m["Aileron" + hand + "/Surface"], side, False),
+                aft[aft[:, 0] > 5.12],
+            )
+        )
+        outlines.append((front, trailing))
+    x = np.unique(np.concatenate([[0]] + [curve[:, 0] for pair in outlines for curve in pair]))
+    left, right = [np.stack([np.interp(x, *curve.T) for curve in pair]) for pair in outlines]
+    check(np.max(abs(left - right)) < 2e-5, "asymmetric wing outline")
+    chord = right[0] - right[1]
+    area = 2 * np.trapezoid(chord, x)
+    a, b = chord[:-1], chord[1:]
+    mac = 2 * np.sum(np.diff(x) * (a * a + a * b + b * b) / 3) / area
+    print(
+        f"gross wing {area:.5f} m² ({area / 0.3048**2 - 174:+.3f} ft² vs XML), "
+        f"geometric MAC {mac:.5f} m ({mac / 0.0254 - 58.80:+.3f} in vs POH)"
+    )
+    check(np.all(np.diff(chord) < 1e-5), "wing widens outboard")
+
+
+def contacts(m):
+    """A retained mount must straddle the supporting sheet at its design station."""
+
+    def footprint(point, normal, base, mount):
+        shell = intersections(point, normal, m[base])
+        fittings = intersections(point, normal, m[mount])
+        check(
+            len(shell) and len(fittings) and fittings.min() < shell.max() < fittings.max(),
+            f"{mount} off {base} at {point}: {shell} vs {fittings}",
+        )
+
+    for s, hand in ((-1, "Left"), (1, "Right")):
+        footprint([0, -0.292, 0.091], s * X, "CabinStripe", f"Doors/{hand}/DoorSeal")
+        footprint([s * 1.51, -0.1, 0], Z, "HighWingTrim", "WingServices/Brushed")
+        footprint([s * 2.308, 0.255, 1], -Z, "HighWingTrim", "LiftStrut" + hand)
+        footprint([0, 0.509, -0.500], s * X, "GearStruts", "LiftStrut" + hand)
+        footprint([0, -0.347, -0.540], s * X, "GearStruts", "MainGearLeg" + hand)
+        footprint([0, 1.474, 0.028], s * X, "NoseCowlingWhite", "CowlHardware/Fasteners")
+        footprint([s * 5.1, 0.198, 0.786], s * X, "HighWingTrim", "WingLights/WhitePaint")
+        footprint([s * 2.473, 0.065, 1], -Z, "HighWingTrim", "WingServices/Forging")
+        footprint([0.3 * s, 0.765, -0.427], s * X, "CabinWhite", "ExteriorHardware/WhitePaint")
+    footprint([-1.651, 0.314, 1], -Z, "HighWingTrim", "WingHardware/DoorSeal")
+    footprint([0, -5.345, 0], Z, "Fin", "BeaconFoot")
+    footprint([0, 1.79, 0.055], Y, "NoseBowl/WhitePaint", HUB + "DriveFlange")
+    footprint([0.036, 2.40, 0.055], -Y, HUB + "Spinner", HUB + "DriveFlange")
+    print(
+        "doors, steps, fuel caps, tip mounts, tie-downs, pitot, struts, legs, screws, beacon and spinner seated"
+    )
+
+
+def lining(stage, m):
+    """The installed header and post trim must stay behind the visible envelope."""
+    outer = [
+        m[name]
+        for name in (
+            "CabinWhite",
+            "CabinTrim",
+            "CabinGlass",
+            "CabinStripe",
+            "DoorRebates",
+            "HighWingTrim",
+            "NoseCowlingWhite",
+        )
+    ]
+    for finish in ("WhitePaint", "DoorSeal"):
+        p, f = verify_mesh(stage.GetPrimAtPath("/C172/Airframe/WindowSurrounds/" + finish))
+        outer.append(p[f])
+        outer.extend(m[f"Doors/{hand}/WindowSurrounds/{finish}"] for hand in ("Left", "Right"))
+    outer = np.vstack(outer)
+    outer = outer[(outer[:, :, 1].max(1) > 0) & (outer[:, :, 1].min(1) < 0.65)]
+    low, high = outer.min(1), outer.max(1)
+    tested = 0
+    for name in ("Lining", "WindowReveals"):
+        roots = ("", "/Airframe/Doors/Left", "/Airframe/Doors/Right")
+        trim = [stage.GetPrimAtPath(f"/C172{root}/Cabin/{name}/DoorTrim") for root in roots]
+        parts = [verify_mesh(prim)[0] for prim in trim if prim]
+        check(parts, f"missing {name} door trim")
+        pts = np.vstack(parts)
+        for point in np.unique(pts, axis=0):
+            if not (0 < point[1] < 0.4 and point[2] > 0.15):
+                continue
+            axis = 2 if point[2] > 0.55 else 0
+            uv = [(axis + 1) % 3, (axis + 2) % 3]
+            mask = ((low[:, uv] <= point[uv]) & (high[:, uv] >= point[uv])).all(1)
+            hit = intersections(point, np.eye(3)[axis] * np.sign(point[axis]), outer[mask])
+            check(len(hit) and hit.max() >= -0.0001, f"{name} exposed at {point}")
+            tested = tested + 1
+    check(tested > 0, "missing trim")
+    print(f"{tested} front header and door post samples inside")
+
+
+def gaps(m):
+    def slot(origin, out, name, sheets):
+        recess = intersections(origin, out, m[name])
+        check(len(recess), f"unbacked joint at {origin}")
+        for surface in sheets.split():
+            t = intersections(origin, out, m[surface])
+            check(not np.any((t > 0) & (t < 1)), f"{surface} bridges joint at {origin}")
+
+    for s in (-1, 1):
+        slot([0.3 * s, -0.5462, -0.145], s * X, "DoorRebates", "CabinWhite CabinStripe")
+        slot(
+            [0.3 * s, 1.49, 0.0138], s * X, "CowlHardware/DoorSeal", "NoseCowlingWhite NoseCowlingStripe"
+        )
+        for x, y in ((0.89, -0.34), (1.91, -0.41), (2.93, -0.32), (3.61, -0.42), (4.55, -0.38)):
+            slot([s * x + 0.067, y, 0.74], -Z, "WingServices/Seam", "HighWingTrim WingServices/Enamel")
+    for y, z in ((-1.7255, -0.24), (-1.3023, -0.16), (-1.3171, -0.42)):
+        slot([-0.3, y, z], -X, "DoorRebates", "CabinWhite CabinStripe")
+    slot([0.3988, 1.268, 0.16], Z, "CowlHardware/DoorSeal", "NoseCowlingWhite Doors/Oil/OilDoor")
+    print("recessed door, cowl, oil and inspection joints clear")
+
+
+def clear(fixed, moving, description):
+    """Reject intersecting triangles by separating axes on overlapping bounding boxes."""
+    a, b = moving.min(1), moving.max(1)
+    c, d = fixed.min(1), fixed.max(1)
+    candidates = ((c <= b.max(0)) & (d >= a.min(0))).all(1)
+    if not candidates.any():
+        return
+    c, d, fixed = c[candidates], d[candidates], fixed[candidates]
+    hits = ((a <= d.max(0)) & (b >= c.min(0))).all(1)
+    a, b, moving = a[hits], b[hits], moving[hits]
+    for start in range(0, len(c), 64):
+        end = start + 64
+        i, j = np.nonzero(((a[:, None] <= d[start:end]) & (b[:, None] >= c[start:end])).all(2))
+        if not len(i):
+            continue
+        p, q = moving[i], fixed[j + start]
+        e, f = (np.roll(t, 1, axis=1) - t for t in (p, q))
+        axes = [np.cross(t[:, 0], t[:, 1]) for t in (e, f)]
+        axes.extend(np.cross(u, v) for u in e.transpose(1, 0, 2) for v in f.transpose(1, 0, 2))
+        axes = np.stack(axes, 1)
+        u, v = (np.einsum("nij,nkj->nik", axes, t) for t in (p, q))
+        gap = np.maximum(u.min(2) - v.max(2), v.min(2) - u.max(2))
+        collisions = (gap <= 1e-13).all(1)
+        if collisions.any():
+            raise ValueError(f"{description} contact near {p[collisions][0].mean(0)}")
+
+
+def motion(stage, m):
+    nose = np.vstack([m[n] for n in m if n.startswith("NoseBowl/")])
+    blades = np.vstack([m[HUB + n] for n in ("PropellerBlades", "PropellerSafetyTips")])
+    # Rotation about Y preserves the axial separation for every propeller phase.
+    separation = blades[:, :, 1].min() - nose[:, :, 1].max()
+    check(separation > 0, "propeller sweep overlaps nose bowl")
+    print(f"blade to bowl axial clearance at least {1000 * separation:.2f} mm")
+    # Elevator rotation preserves X. Require every elevator face to lie entirely
+    # outside the rudder sweep, including the faces bridging the trim recess.
+    elevator = m["Elevator/Surface"][:, :, 0]
+    check((np.ptp(np.sign(elevator), axis=1) == 0).all(), "elevator spans rudder slot")
+    # Radius about the pin is invariant. On either half, |x| minus a
+    # multiple of the radius is concave, so its minimum is at a vertex.
+    pin = stage.GetPrimAtPath("/C172/ControlSurfaces/Elevator")
+    center = np.array(pin.GetAttribute("xformOp:translate").Get())
+    radius = np.linalg.norm(m["Elevator/Surface"][:, :, 1:] - center[1:], axis=2)
+    inner = np.min(np.abs(elevator) - 0.21 * radius)
+    for hand in ("Left", "Right"):
+        flap = m["Flap" + hand + "/Surface"]
+        aileron = m["Aileron" + hand + "/Surface"]
+        check(np.max(abs(flap[:, :, 0])) < np.min(abs(aileron[:, :, 0])), "flap/aileron slot")
+
+    for key, fixed, limits in (
+        ("FlapLeft", "HighWingTrim CabinWhite CabinGlass", (0, 30)),
+        ("FlapRight", "HighWingTrim CabinWhite CabinGlass", (0, 30)),
+        ("AileronLeft", "HighWingTrim", (-20, 15)),
+        ("AileronRight", "HighWingTrim", (-20, 15)),
+        ("Elevator", "Stabilizer TailCone Fin", (-28, 23)),
+        ("Elevator/TrimTab", "Elevator/Surface", (-15, 15)),
+        ("Rudder", "Fin TailCone Stabilizer", (-16, 16)),
+    ):
+        path = "/C172/ControlSurfaces/" + key
+        axis = X
+        pivot = np.array(
+            stage.GetPrimAtPath(path.split("/TrimTab")[0]).GetAttribute("xformOp:translate").Get()
+        )
+        if key == "Rudder":
+            axis = np.array(stage.GetPrimAtPath(path).GetAttribute("sim:hingeAxis").Get())
+        if key.endswith("/TrimTab"):
+            prim = stage.GetPrimAtPath(path + "/Surface")
+            pivot = pivot + np.array(prim.GetAttribute("sim:control0:origin").Get())
+            axis = np.array(prim.GetAttribute("sim:control0:axis").Get())
+        axis = axis / np.linalg.norm(axis)
+        moving = m[key + "/Surface"]
+        if key == "Elevator":
+            moving = np.vstack((moving, m[key + "/BalanceHorn"]))
+        other = np.vstack([m[name] for name in fixed.split()])
+        for angle in sorted({0, *np.linspace(*limits, 9)}):
+            sine, cosine = np.sin(np.deg2rad(angle)), np.cos(np.deg2rad(angle))
+            v = moving - pivot
+            moved = (
+                pivot
+                + cosine * v
+                + sine * np.cross(axis, v)
+                + (1 - cosine) * (v @ axis)[:, :, None] * axis
+            )
+            clear(other, moved, f"{key} {angle} deg")
+            if key == "Rudder":
+                # The radius dominates the distance aft of the pin. This
+                # linear bound also encloses the interiors of all faces.
+                room = inner + 0.21 * (center[1] - moved[:, :, 1])
+                check(np.all(abs(moved[:, :, 0]) < room), f"rudder in elevator at {angle} deg")
+        print(f"{key} clear at sampled angles {limits}")
+
+
+def lettering(m, tail):
+    """Require both sides of every specified stripe as well as the separate rudder paint."""
+    import json
+
+    spec = json.loads(tail.read_text())
+    for tag, side in (("Starboard", 1), ("Port", -1)):
+        for item in spec["stripes"]:
+            name = "Livery" + item["name"] + tag
+            check(name in m, f"missing {name}")
+            if item["name"].startswith("Fin") and item.get("rudder", True):
+                check("Rudder/" + name in m, f"missing movable {name}")
+        marks = m["LiveryRegistration" + tag]
+        check(np.min(marks[:, :, 0] * side) > 0.04, f"registration through fuselage {tag}")
+        reg = spec["registration"]
+        slope = reg.get("baseline_slope", 0.0)
+        # Remove the baseline rise and account for the aft shear in the mark transform.
+        height = (marks[:, :, 2] - slope * marks[:, :, 1]) / (1 + slope * reg["slant"])
+        check(abs(np.ptp(height) - 0.3048) < 0.001, f"registration height {tag}")
+        for word in ("Skyhawk", "SP"):
+            check(("Livery" + word + tag in m) == (spec["tail"] == "N642SP"), f"fin title {word} {tag}")
+
+
+def main(package):
+    usd = package / "usd"
+    skin = Usd.Stage.Open(str(usd / "c172s_skin.usdc"))
+    keys = {str(p.GetPath())[6:] for p in skin.TraverseAll() if p.IsA(UsdGeom.Mesh)}
+    for tail in TAILS:
+        print(tail)
+        stage = Usd.Stage.Open(str(usd / (tail + ".usda")))
+        check(all(stage.GetPrimAtPath("/C172/" + key).IsActive() for key in keys), "masked skin mesh")
+        meshes = collect(stage, keys)
+        lettering(meshes, usd / (tail + "_livery.json"))
+        topology(meshes)
+        dimensions(stage, meshes)
+        planform(meshes)
+        contacts(meshes)
+        lining(stage, meshes)
+        gaps(meshes)
+        motion(stage, meshes)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("package", type=Path)
+    main(parser.parse_args().package.resolve())

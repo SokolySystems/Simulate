@@ -475,3 +475,11 @@ fn ownship_translucent_parts_draw_post_weather_while_opaque_and_traffic_stay_pre
 
 mod interior;
 mod material_kinds;
+
+#[test]
+fn dense_sun_filter_keeps_its_absorption_but_instrument_glass_stays_clear() {
+    assert_eq!(pane_opacity(PartRole::CabinGlass, 0.958), 0.958);
+    assert_eq!(pane_opacity(PartRole::CabinGlass, 0.44), 0.28);
+    assert_eq!(pane_opacity(PartRole::CabinGlass, 0.12), 0.12);
+    assert_eq!(pane_opacity(PartRole::CabinExterior, 0.32), 0.32);
+}

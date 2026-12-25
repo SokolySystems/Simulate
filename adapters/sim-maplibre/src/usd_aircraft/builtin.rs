@@ -37,6 +37,8 @@ pub enum BuiltinAirframe {
     C172,
     /// `N642SP`, the default Cessna 172S Skyhawk SP ownship tail.
     N642sp,
+    /// The analogue 172S demonstrator with its own cockpit and light tables.
+    N172sp,
     /// `D-ECJB`, Mathias Rust's 1987 Reims F172P, the default Cessna 172P ownship tail.
     DEcjb,
     /// The `Raketa` single-stage test rocket (`retro_rocket_v4.usd`).
@@ -64,7 +66,13 @@ type BuiltinStageLayers = (&'static str, Vec<(&'static str, Vec<u8>)>);
 
 impl BuiltinAirframe {
     /// Every built-in airframe, in declaration order.
-    pub const ALL: [Self; 4] = [Self::C172, Self::N642sp, Self::DEcjb, Self::Raketa];
+    pub const ALL: [Self; 5] = [
+        Self::C172,
+        Self::N642sp,
+        Self::N172sp,
+        Self::DEcjb,
+        Self::Raketa,
+    ];
 
     /// The stage's root layer and every layer it composes, by resolver name.
     fn layers(self) -> Result<BuiltinStageLayers, MapAdapterError> {
@@ -87,8 +95,22 @@ impl BuiltinAirframe {
                     ("c172.usdc", embedded_c172_usdc().to_vec()),
                     ("c172s_airframe.usda", layer::c172s_airframe_usda().to_vec()),
                     ("c172s_detail.usdc", layer::c172s_detail_usdc().to_vec()),
+                    ("c172s_skin.usdc", layer::c172s_skin_usdc().to_vec()),
                     ("n642sp.usda", layer::n642sp_usda().to_vec()),
                     ("n642sp_livery.usda", layer::n642sp_livery_usda().to_vec()),
+                    ("n642sp_panel.usdc", layer::n642sp_panel_usdc().to_vec()),
+                ],
+            ),
+            Self::N172sp => (
+                "n172sp.usda",
+                vec![
+                    ("c172.usdc", embedded_c172_usdc().to_vec()),
+                    ("c172s_airframe.usda", layer::c172s_airframe_usda().to_vec()),
+                    ("c172s_detail.usdc", layer::c172s_detail_usdc().to_vec()),
+                    ("c172s_skin.usdc", layer::c172s_skin_usdc().to_vec()),
+                    ("n172sp.usda", layer::n172sp_usda().to_vec()),
+                    ("n172sp_livery.usda", layer::n172sp_livery_usda().to_vec()),
+                    ("n172sp_panel.usdc", layer::n172sp_panel_usdc().to_vec()),
                 ],
             ),
             Self::DEcjb => (
@@ -121,12 +143,12 @@ impl BuiltinAirframe {
     }
 
     /// The occlusion baked ahead of time, sparing a browser the bake on its only thread.
-    /// The rocket's table would outweigh the three Cessnas' together, so it bakes when
-    /// chosen.
+    /// The rocket bakes when chosen.
     fn baked_occlusion(self) -> Result<Option<Vec<u8>>, MapAdapterError> {
         match self {
             Self::C172 => Ok(Some(C172_OCCLUSION.to_vec())),
             Self::N642sp => Ok(Some(N642SP_OCCLUSION.to_vec())),
+            Self::N172sp => Ok(Some(include_bytes!("builtin/data/n172sp.ao").to_vec())),
             Self::DEcjb => {
                 #[cfg(not(feature = "web-lazy-hangar"))]
                 {
@@ -146,6 +168,9 @@ impl BuiltinAirframe {
     fn cabin_light(self) -> Result<Option<Cow<'static, [u8]>>, MapAdapterError> {
         match self {
             Self::N642sp => Ok(Some(N642SP_CABIN_LIGHT.into())),
+            Self::N172sp => Ok(Some(Cow::Borrowed(include_bytes!(
+                "builtin/data/n172sp.light"
+            )))),
             Self::DEcjb => {
                 #[cfg(not(feature = "web-lazy-hangar"))]
                 {
@@ -169,7 +194,7 @@ impl BuiltinAirframe {
             resolver.insert(name, AssetBuffer::from(bytes));
         }
         let package = match self {
-            Self::N642sp => Some(c172s()?),
+            Self::N642sp | Self::N172sp => Some(c172s()?),
             Self::DEcjb => Some(c172p()?),
             Self::C172 | Self::Raketa => None,
         };
@@ -195,7 +220,8 @@ impl BuiltinAirframe {
     }
 }
 
-fn c172s() -> Result<&'static sim_pack::LoadedSyspack, MapAdapterError> {
+/// Verified installed 172S package shared by the default and trainer compositions.
+pub(super) fn c172s() -> Result<&'static sim_pack::LoadedSyspack, MapAdapterError> {
     static PACK: OnceLock<sim_pack::LoadedSyspack> = OnceLock::new();
     if let Some(pack) = PACK.get() {
         return Ok(pack);
@@ -254,7 +280,7 @@ impl UsdAircraftAsset {
 
     /// Composes `N172SP`, the selectable Cessna 172S Skyhawk SP factory demonstrator stage.
     pub fn embedded_c172s_n172sp() -> Result<Self, MapAdapterError> {
-        Self::from_syspack_livery(c172s()?, "n172sp")
+        Self::builtin_copy(BuiltinAirframe::N172sp)
     }
 
     /// A copy of `D-ECJB`, Mathias Rust's 1987 Reims F172P default Cessna 172P ownship stage.

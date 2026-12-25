@@ -212,7 +212,7 @@ fn attach(
     let radios = parts
         .iter()
         .any(|p| matches!(p.role, PartRole::NavReadout(_)));
-    if faces.is_empty() && mounts.is_empty() && !radios {
+    if faces.is_empty() && mounts.is_empty() && !radios && placards.plates.is_empty() {
         return None;
     }
     card::bind_backings(parts, dials);

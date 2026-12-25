@@ -38,7 +38,7 @@ MAX_EDGE_M = 0.025
 REG_MAX_EDGE_M = 0.015
 
 SKIN_NAMES = {
-    "CabinWhite",
+    "CabinWhite", "TailCone", "Fin",
     "CabinStripe",
     "CabinTrim",
     "CabinDark",
@@ -489,7 +489,7 @@ def _is_airframe_skin(path):
         return True
     if path.startswith("/C172/Airframe/"):
         tail = path[len("/C172/Airframe/") :]
-        if tail in SKIN_NAMES:
+        if tail in SKIN_NAMES or (tail.startswith("Doors/") and tail.endswith("/CabinStripe")):
             return True
     return False
 
@@ -895,6 +895,49 @@ def _resolve_glyphs(spec, reg):
     return style, glyphs
 
 
+def block_intervals(contours, width):
+    """Scan a 200 by 300 unit block letter into non-overlapping paint strips.
+
+    Horizontal strokes have square ends. Each bend is a quadratic with its
+    own control point. Slanting a round outside corner makes its two radii
+    unequal in stencil coordinates, reversed on the opposite flank.
+    """
+    edges = []
+    levels = set()
+    for loop in contours:
+        prev = loop[0]
+        for element in loop[1:] + loop[:1]:
+            end = element[:2]
+            samples = [end]
+            if len(element) == 4:
+                ctrl = element[2:]
+                samples = [
+                    tuple((1-t)**2 * a + 2*t*(1-t) * b + t*t * c
+                          for a, b, c in zip(prev, ctrl, end))
+                    for t in (j / 9 for j in range(1, 10))
+                ]
+            for pt in samples:
+                if abs(pt[1] - prev[1]) > 1e-7:
+                    edges.append((prev, pt))
+                levels.add(round(pt[1], 6))
+                prev = pt
+
+    def crossing(edge, y):
+        (x0, y0), (x1, y1) = edge
+        x = x0 + (y - y0) / (y1 - y0) * (x1 - x0)
+        return x * width / 200, 1 - y / 300
+
+    heights = sorted(levels)
+    for top, bottom in zip(heights, heights[1:]):
+        mid = (top + bottom) / 2
+        active = [e for e in edges if (e[0][1] < mid) != (e[1][1] < mid)]
+        active.sort(key=lambda e: crossing(e, mid))
+        if len(active) % 2:
+            raise ValueError("unclosed stencil")
+        for left, right in zip(active[::2], active[1::2]):
+            yield tuple([crossing(left, y), crossing(right, y)] for y in (top, bottom))
+
+
 def registration(to_model, side, reg, spec):
     """Glyph ribbons as (upper, lower) edges in model (y, z), reading left to right as seen."""
     if "center_yz" in reg:
@@ -906,6 +949,14 @@ def registration(to_model, side, reg, spec):
     h = reg["cap_height_m"]
     slant = reg.get("slant", 0.0)
     slant_dir = reg.get("slant_direction", "aft")
+    # Registration stencils on opposite flanks have independently measured origins.
+    if side < 0:
+        dy, dz = reg.get("port_offset_yz", (0.0, 0.0))
+        yc, zc = yc + dy, zc + dz
+        # The two hand-applied rows have the same cap height and glyphs.
+        # Measure the pitch and the baseline on each side separately.
+        reg = dict(reg, gap_h=reg.get("port_gap_h", reg["gap_h"]),
+                   baseline_slope=reg.get("port_baseline_slope", reg.get("baseline_slope", 0.0)))
     style, glyphs = _resolve_glyphs(spec, reg)
     xs, widths, total_w = _char_layout(reg, style)
     polys = []
@@ -915,10 +966,15 @@ def registration(to_model, side, reg, spec):
         # "aft": top leans toward -Y (tail) on BOTH sides (standard Cessna factory slant).
         # "right": top leans right when read left-to-right on either side.
         shear_y = -(gy - 0.5) * slant * h if slant_dir == "aft" else side * (gy - 0.5) * slant * h
-        return (yc + side * x_centered * h + shear_y, zc + (gy - 0.5) * h)
+        station = side * x_centered * h
+        return yc + station + shear_y, zc + (gy - 0.5) * h + station * reg.get("baseline_slope", 0.0)
 
     for ch, x0, w in zip(reg["text"], xs, widths):
-        for upper, lower in glyph_ribbons(ch, w, reg["stroke_h"], glyphs):
+        blocks = spec.get("stencils", {})
+        stencil = blocks.get(ch + ("_port" if side < 0 else "_starboard"), blocks.get(ch))
+        ribbons = (block_intervals(stencil, w) if stencil else
+                   glyph_ribbons(ch, w, reg["stroke_h"], glyphs))
+        for upper, lower in ribbons:
             polys.append(([place(x, y, x0) for x, y in upper], [place(x, y, x0) for x, y in lower]))
     return polys
 
@@ -1000,6 +1056,240 @@ def _fan_2d(poly):
     return tris
 
 
+def title_strokes():
+    """Separate strokes for a sloping hand with a wide capital and short lowercase."""
+    return {
+        "S": [[(.87, .77), (.80, .92), (.54, .92), (.38, .81), (.40, .65),
+               (.77, .41), (.82, .28), (.72, .14), (.43, .06), (.07, .12), (.02, .27)]],
+        "k": [[(.09, .20), (.09, .93)], [(.85, .59), (.21, .40), (.85, .17)]],
+        "y": [[(.08, .57), (.45, .24)], [(.93, .58), (.37, .04), (.19, .01)]],
+        "h": [[(.10, .20), (.10, .94)],
+              [(.17, .43), (.39, .55), (.71, .56), (.86, .48), (.86, .20)]],
+        "a": [[(.82, .51), (.60, .57), (.30, .56), (.10, .47), (.11, .30),
+               (.29, .21), (.61, .23), (.82, .33)], [(.88, .58), (.88, .20)]],
+        "w": [[(.05, .58), (.21, .18), (.50, .50), (.76, .18), (.97, .58)]],
+    }
+
+
+def title_ribbons(word, y, z, h, w, stroke, side):
+    """Offset in the plane of the fin to keep diagonals the same weight as stems."""
+    block = word == "SP"
+    if block:
+        glyphs = {
+            "S": [[(.79, .73), (.67, .86), (.36, .86), (.19, .76), (.21, .59),
+                   (.42, .51), (.72, .44), (.80, .29), (.68, .15), (.32, .15), (.18, .21)]],
+            "P": [[(.16, .13), (.16, .86), (.57, .86), (.73, .83), (.82, .74),
+                   (.82, .57), (.74, .48), (.58, .44), (.39, .44)]],
+        }
+        shear, rise = 0.22, 0.032
+        advances = (1, 1)
+    else:
+        glyphs = title_strokes()
+        shear, rise = 0.40, 0.113
+        advances = (1.67, .94, .80, .83, .83, 1.02, .91)
+
+    polys = []
+    cursor = -sum(advances) / 2
+    for ch, advance in zip(word, advances):
+        for path in glyphs[ch]:
+            if not block and (ch == "S" or (ch in "ah" and len(path) > 3)):
+                path = catmull_rom_2d(path, 4)
+            line = []
+            for x, v in path:
+                u = (cursor + x * advance) * w
+                line.append((y + side * (u + shear * (v - 0.5) * h), z + v * h + rise * u))
+            if ch == "w":
+                # A sharp return would pinch the middle of the stroke to a hairline.
+                line = fillet(line, 0.011)
+            polys.extend(_stroke_ribbon(line, stroke / 2))
+        cursor += advance
+    return polys
+
+
+def fin_title(side):
+    """Place original lettering within the separate bounding boxes in 0448 and 0452."""
+    lines = (
+        ("Skyhawk", -4.8965, 0.5390, 0.1201, 0.0452, 0.0046),
+        ("SP", -5.0240, 0.4710, 0.1300, 0.1410, 0.036),
+    ) if side < 0 else (
+        ("Skyhawk", -5.0198, 0.5553, 0.1101, 0.0436, 0.0046),
+        ("SP", -4.9052, 0.4811, 0.1233, 0.1320, 0.035),
+    )
+    result = []
+    for word, y, z, h, w, stroke in lines:
+        polys = title_ribbons(word, y, z, h, w, stroke, side)
+        result.append(
+            (
+                word,
+                "MatLiveryNavy" if word == "Skyhawk" else "MatLiveryPewter",
+                polys,
+                0.00090 if word == "Skyhawk" else 0.00055,
+                0.06,
+                False,
+                False,
+            )
+        )
+    return result
+
+
+def paint_sheets(polys, caster, side, standoff, smooth, rudder, registration):
+    """Clip paint against each supporting facet so it cannot span a door or a hinge gap."""
+    groups = {}
+    for upper, lower in polys:
+        if smooth:
+            edges = [catmull_rom_2d(line, 6) for line in (upper, lower)]
+            count = max(map(len, edges))
+            upper, lower = [resample(line, count) for line in edges]
+        if len(upper) != len(lower):
+            raise ValueError("unpaired paint samples")
+        for a, b, c, d in zip(upper, upper[1:], lower[1:], lower):
+            for tri in ((a, b, c), (a, c, d)):
+                cells = []
+                for axis in (0, 1):
+                    bins = [math.floor(p[axis] / caster.cell) for p in tri]
+                    cells.append(range(min(bins), max(bins) + 1))
+                for owner, grid in (("Airframe", caster.airframe_grid), ("Rudder", caster.rudder_grid)):
+                    if owner == "Rudder" and not rudder:
+                        continue
+                    seen = set()
+                    for y in cells[0]:
+                        for z in cells[1]:
+                            for name, pts, nrm, face in grid.get((y, z), ()):
+                                # The dorsal fairing runs inside the tail cone at the registration.
+                                if registration and name.endswith("/Fin"):
+                                    continue
+                                if (name, face) in seen:
+                                    continue
+                                seen.add((name, face))
+                                for patch in facet_paint(tri, pts, nrm, face, side, standoff):
+                                    group = name.split("/")[-2] if name.endswith("/CabinStripe") and "/Doors/" in name else owner
+                                    groups.setdefault(group, []).append(patch)
+    # A diagonal flip may expose a second short edge at a stripe tip.
+    for owner, tris in groups.items():
+        groups[owner] = weld_paint(weld_paint(tris, side), side)
+    return groups
+
+
+def weld_paint(tris, side):
+    """Contract short cut edges across all their incident faces, never across an open seam."""
+    points = []
+    by_pos = {}
+    faces = []
+    for tri in tris:
+        face = []
+        for v in tri:
+            key = tuple(round(t, 8) for t in v[0])
+            if key not in by_pos:
+                by_pos[key] = len(points)
+                points.append(v)
+            face.append(by_pos[key])
+        faces.append(face)
+
+    def area(face):
+        a, b, c = [points[i][0] for i in face]
+        return side * ((b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]))
+
+    incident = [set() for _ in points]
+    short = set()
+    for j, face in enumerate(faces):
+        pairs = list(zip(face, face[1:] + face[:1]))
+        # At the feathered end of a stripe two clip lines may just graze
+        # a sheet edge. Coalesce the short side of that needle as well.
+        longest_sq = max(math.dist(points[a][0], points[b][0]) ** 2 for a, b in pairs)
+        threshold = 0.002 if longest_sq > 240 * area(face) else 0.00042
+        for a, b in pairs:
+            incident[a].add(j)
+            d = math.dist(points[a][0], points[b][0])
+            if d < threshold:
+                short.add((d, min(a, b), max(a, b)))
+    for _, a, b in sorted(short):
+        if not (incident[a] & incident[b]):
+            continue
+        # Prefer the endpoint shared by more faces. Reject any folded neighbour.
+        if len(incident[a]) > len(incident[b]):
+            a, b = b, a
+        for src, dst in ((a, b), (b, a)):
+            new = {i: [dst if k == src else k for k in faces[i]] for i in incident[src]}
+            if any(len(set(f)) == 3 and area(f) < 1e-9 for f in new.values()):
+                continue
+            for i, f in new.items():
+                if len(set(f)) == 3:
+                    incident[dst].add(i)
+                    faces[i] = f
+                else:
+                    for k in faces[i]:
+                        incident[k].discard(i)
+                    faces[i] = []
+            incident[src].clear()
+            break
+    # Reconnect narrow fans across a shared edge. Keep both windings, and
+    # limit the change in depth at the crossing to a tenth of a millimetre.
+    def length2(a, b):
+        return math.dist(points[a][0], points[b][0]) ** 2
+
+    def longest(f):
+        return max(zip(f, f[1:] + f[:1]), key=lambda pair: length2(*pair))
+
+    def quality(f):
+        return area(f) / length2(*longest(f))
+
+    for _ in range(5):
+        edges = {(a, b): i for i, f in enumerate(faces) for a, b in zip(f, f[1:] + f[:1])}
+        used = set()
+        for i, f in enumerate(faces):
+            if not f or i in used or quality(f) > 0.015:
+                continue
+            a, b = longest(f)
+            j = edges.get((b, a))
+            if j is None or j in used:
+                continue
+            c = f[f.index(a) - 1]
+            d = faces[j][faces[j].index(b) - 1]
+            u, v = [a, d, c], [b, c, d]
+            if min(quality(u), quality(v)) <= min(quality(f), quality(faces[j])):
+                continue
+            x = [points[k][0][0] for k in (a, b, c, d)]
+            diff = x[0] * area(v) + x[1] * area(u) - x[2] * area(faces[j]) - x[3] * area(f)
+            if abs(diff) > 0.0001 * (area(f) + area(faces[j])):
+                continue
+            used.update((i, j))
+            faces[i], faces[j] = u, v
+        if not used:
+            break
+    return [[points[k] for k in f] for f in faces if f]
+
+
+def facet_paint(tri, pts, normals, face, side, height):
+    xyz = [pts[i] for i in face]
+    if any(p[0] * side < -1e-7 for p in xyz):
+        return
+
+    def edge(a, b, p):
+        return (b[1] - a[1]) * (p[1] - a[2]) - (b[2] - a[2]) * (p[0] - a[1])
+
+    area = edge(xyz[0], xyz[1], xyz[2][1:])
+    if side * area <= 1e-10:
+        return
+    poly = tri
+    for a, b in zip(xyz, xyz[1:] + xyz[:1]):
+        poly = _clip_poly_2d(poly, lambda p: side * edge(a, b, p))
+        if not poly:
+            return
+    for clipped in _fan_2d(poly):
+        a, b, c = clipped
+        det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+        if abs(det) < 1e-9:
+            continue
+        result = []
+        for p in clipped[:: 1 if side * det > 0 else -1]:
+            weights = [edge(xyz[j - 2], xyz[j - 1], p) / area for j in range(3)]
+            x = sum(k * q[0] for k, q in zip(weights, xyz))
+            normal = [sum(k * normals[i][j] for k, i in zip(weights, face)) for j in range(3)]
+            length = math.hypot(*normal)
+            result.append(((x + side * height, *p), [v / length for v in normal]))
+        yield result
+
+
 def project(polys, caster, hinge, side, standoff, hinge_gap, max_edge, smooth, allow_rudder):
     """Project 2D (y, z) ribbons onto airframe and rudder skin with exact hinge-line clipping."""
     groups = {}
@@ -1056,8 +1346,9 @@ def project_underwing(polys, wing_caster, standoff, max_edge):
     return tris_out
 
 
-def mesh_text(name, tris, material, role, offset, indent):
-    f = lambda v: "(" + ", ".join("%.5g" % c for c in v) + ")"
+def mesh_text(name, tris, material, role, offset, indent, precise=False):
+    fmt = "%.8g" if precise else "%.5g"
+    f = lambda v: "(" + ", ".join(fmt % c for c in v) + ")"
     pts, nrm, index, faces = [], [], {}, []
     for tri in tris:
         for p, n in tri:
@@ -1069,6 +1360,12 @@ def mesh_text(name, tris, material, role, offset, indent):
                 nrm.append(n)
             faces.append(index[key])
     i = indent
+    finish = ""
+    if precise:
+        finish = (f'{i}    custom token sim:relief = "handled"\n'
+                  f'{i}    custom float sim:grainPitchM = 0.164\n')
+        if name.startswith(("LiveryRegistration", "LiverySkyhawk", "LiverySP")):
+            finish += f"{i}    custom bool sim:omitOcclusion = 1\n"
     return (
         f'{i}def Mesh "{name}" (\n{i}    prepend apiSchemas = ["MaterialBindingAPI"]\n{i})\n{i}{{\n'
         f"{i}    uniform bool doubleSided = 0\n"
@@ -1077,7 +1374,7 @@ def mesh_text(name, tris, material, role, offset, indent):
         f"{i}    rel material:binding = </C172/Materials/{material}>\n"
         f"{i}    normal3f[] normals = [{', '.join(f(n) for n in nrm)}] (\n{i}        interpolation = \"vertex\"\n{i}    )\n"
         f"{i}    point3f[] points = [{', '.join(f(p) for p in pts)}]\n"
-        f'{i}    custom token sim:partRole = "{role}"\n{i}}}\n\n'
+        f'{finish}{i}    custom token sim:partRole = "{role}"\n{i}}}\n\n'
     )
 
 
@@ -1110,6 +1407,7 @@ def main():
         spec = json.load(handle)
     meshes = parse_meshes(usd_paths)
     caster = Caster(meshes)
+    sheets = "/C172/Airframe/TailCone" in meshes and "/C172/Airframe/Fin" in meshes
     hinge = RudderHinge(meshes[RUDDER_PATH]) if RUDDER_PATH in meshes else None
     rudder_t = meshes[RUDDER_PATH][3] if RUDDER_PATH in meshes else (0.0, 0.0, 0.0)
 
@@ -1124,6 +1422,7 @@ def main():
     reg = spec["registration"]
 
     airframe, rudder = [], []
+    doors = {}
     for prim_name, mat_name in spec.get("skin_overrides", {}).items():
         airframe.append(
             f'        over "{prim_name}"\n        {{\n'
@@ -1140,7 +1439,7 @@ def main():
                 (
                     s["name"],
                     s["material"],
-                    [outline(s, to_model)],
+                    [outline(s.get(side_name, s), to_model)],
                     base_standoff + s.get("standoff_offset_m", 0.0),
                     s.get("max_edge_m", MAX_EDGE_M),
                     s.get("smooth", True),
@@ -1172,14 +1471,26 @@ def main():
                 False,
             )
         )
+        if sheets and spec.get("fin_title") == "Skyhawk SP":
+            items.extend(fin_title(side))
         for name, material, polys, standoff, max_edge, smooth, allow_rudder in items:
-            for owner, tris in project(
-                polys, caster, hinge, side, standoff, hinge_gap, max_edge, smooth, allow_rudder
-            ).items():
+            if sheets:
+                projection = paint_sheets(
+                    polys, caster, side, standoff, smooth, allow_rudder, name == "Registration"
+                )
+            else:
+                projection = project(
+                    polys, caster, hinge, side, standoff, hinge_gap, max_edge, smooth, allow_rudder
+                )
+            for owner, tris in projection.items():
                 if owner == "Rudder":
                     rudder.append(
-                        mesh_text(f"Livery{name}{tag}", tris, material, "rudder", rudder_t, " " * 12)
+                        mesh_text(f"Livery{name}{tag}", tris, material, "rudder", rudder_t, " " * 12, sheets)
                     )
+                elif owner in ("Left", "Right", "Baggage"):
+                    leaf = doors.setdefault(owner, [])
+                    leaf.append(mesh_text(f"Livery{name}{tag}", tris, material, "cabin_exterior",
+                                          (0, 0, 0), " " * 16, sheets))
                 else:
                     airframe.append(
                         mesh_text(
@@ -1188,7 +1499,7 @@ def main():
                             material,
                             "cabin_exterior",
                             (0, 0, 0),
-                            " " * 8,
+                            " " * 8, sheets,
                         )
                     )
 
@@ -1223,6 +1534,13 @@ def main():
     if materials:
         mat_blocks = "".join(material_text(k, v, " " * 8) for k, v in materials.items()).rstrip()
         out.append('    over "Materials"\n    {\n' + mat_blocks + "\n    }\n\n")
+    if doors:
+        airframe.append('        over "Doors"\n        {\n')
+        for name, meshes in doors.items():
+            airframe.append(f'            over "{name}"\n            {{\n')
+            airframe.extend(meshes)
+            airframe.append("            }\n")
+        airframe.append("        }\n")
     out.append('    over "Airframe"\n    {\n' + "".join(airframe).rstrip() + "\n    }\n")
     if rudder:
         out.append(

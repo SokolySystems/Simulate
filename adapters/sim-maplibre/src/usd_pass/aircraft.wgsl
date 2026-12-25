@@ -426,14 +426,18 @@ fn glass(in: VertexOut, front: bool) -> vec4<f32> {
     // One air-glass surface (n = 1.5), then the pane's two with the bounces between.
     let surface = 0.04 + 0.96 * pow(1.0 - n_dot_v, 5.0);
     let pane = 2.0 * surface / (1.0 + surface);
-    let absorbed = draw.base_color.a * GLASS_ABSORPTION;
+    // At the high-opacity end the pane acts as a sun filter. Preserve the
+    // clear canopy response and let dense tints reach full absorption.
+    let filter_density = smoothstep(0.70, 0.95, draw.base_color.a);
+    let absorbed = draw.base_color.a * mix(GLASS_ABSORPTION, 1.0, filter_density);
     var radiance = draw.base_color.rgb * absorbed * GLASS_HAZE * (sky_irradiance(n) + ground_irradiance(n, 1.0)) / PI;
     var reflected = 0.0;
     // Seen from outside the pane mirrors the sky and glints in the Sun; seen from inside,
     // through the far side of a canopy, it mirrors the dark cockpit.
     if (front) {
-        reflected = pane;
-        radiance += sky_reflection(reflect(-v, n), l, draw.params.x, 1.0) * pane;
+        // A sun filter in the cabin reflects the dark interior.
+        reflected = pane * (1.0 - filter_density * draw.params.y);
+        radiance += sky_reflection(reflect(-v, n), l, draw.params.x, 1.0) * reflected;
         let h = normalize(l + v);
         let n_dot_l = max(dot(n, l), 0.0);
         let glint = ggx(max(dot(n, h), 0.0), max(draw.params.x, 0.05)) * 0.25 / max(n_dot_v * max(n_dot_l, 0.001), 0.05);
