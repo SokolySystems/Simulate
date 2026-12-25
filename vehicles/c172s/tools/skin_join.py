@@ -10,6 +10,7 @@ import numpy as np
 from check_fairness import check_crown_blank
 from skin_mesh import cross, recover, delaunay
 from surfaces import unit
+from skin_ports import ports, returns
 
 
 def pairs(p,q):
@@ -248,6 +249,9 @@ def boxes(group):
     faces = []
     for a,b,c,d in [(0,1,3,2),(4,6,7,5),(0,4,5,1),(2,3,7,6),(0,2,6,4),(1,5,7,3)]:
         faces.extend(((a,b,c),(a,c,d)))
+    for mid,size in ports(group):
+        centre = np.array(mid)+[.071,.047,.039]
+        yield (centre+corners[faces]*size*.5)/1000
     for centre,size in window_specs()[group]:
         for side in ((-1,1) if centre[0] else (1,)):
             mid = (np.array(centre)+[.071,.047,.039])*[side,1,1]
@@ -272,6 +276,11 @@ def trim_root(sheet):
 
 def sew(assembly):
     """Join buried fixed skins, then pierce the current poses of the fittings."""
+    from skin_ports import split_returns
+    from skin_foils import form_tips
+
+    split_returns(assembly)
+    form_tips(assembly)
     meshes = assembly.meshes
     def load(names,offset=0,delta=0):
         parts = []
@@ -282,8 +291,9 @@ def sew(assembly):
             parts.append((p[f]+delta,np.vstack(m.normals)[f],np.full(len(f),i)))
         return tuple(np.concatenate(rows) for rows in zip(*parts))
 
-    def save(names,sheet,delta=0):
+    def save(names,sheet,group,delta=0):
         p,n,g = refine(sheet)
+        returns(assembly,group,p,delta)
         for i,k in enumerate(names):
             m = meshes[k]
             pos = (p[g==i]-delta).reshape(-1,3)
@@ -305,14 +315,14 @@ def sew(assembly):
         leaf = air(part)
         body = join(body,load(leaf,len(names),[.0000372,.0000193,.0000131]))
         names.extend(leaf)
-    save(names,punch(punch(body,'fin'),'fixed'))
+    save(names,punch(punch(body,'fin'),'fixed'),'fixed')
     names = air('HighWingTrim WingServices/RootNose')
-    save(names,punch(trim_root(load(names)),'wing'))
+    save(names,punch(trim_root(load(names)),'wing'),'wing')
     names = air('CabinTrim CabinWhite GearStruts')
-    save(names,punch(load(names),'cab'))
+    save(names,punch(load(names),'cab'),'cab')
     for part in ('Elevator','Rudder'):
         path = 'ControlSurfaces/'+part
         root = assembly.stage.GetPrimAtPath('/C172/'+path)
         origin = np.array(root.GetAttribute('xformOp:translate').Get())
         names = [path+'/Surface']
-        save(names,punch(load(names,delta=origin),part),origin)
+        save(names,punch(load(names,delta=origin),part),part,origin)

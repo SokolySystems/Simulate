@@ -36,7 +36,7 @@ def check_meridians(survey, pane):
             if np.linalg.norm(d,axis=2).min(1).max() > .0001:
                 raise ValueError("forming grid differs from authored pane")
     for x in (0., .2, .25, .4, .45, .5):
-        q = np.array([[np.interp(x,r[:TURN+1,0],a) for a in r[:TURN+1,1:].T] for r in rows])
+        q = np.array([[np.interp(x,r[:,0],a) for a in r[:,1:].T] for r in rows])
         y,z = np.diff(q,axis=0).T
         change = np.diff(np.degrees(np.arctan2(z,-y)))
         print("both sides |x|",x,"turns deg (convex negative)",change.round(2).tolist())
