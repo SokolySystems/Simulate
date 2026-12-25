@@ -37,7 +37,7 @@ def routes(side,face):
         height = getattr(r,'fore_aft_mm',width)
         blocks.append([*xy(r,side),width/2000+.006,height/2000+.006])
     if face<0:
-        blocks.extend([[side*2.535,.231,.105,.18],[-1.694,.353,.032,.053]])
+        blocks.extend([[side*2.535,.231,.105,.18],[*spec.pitot_xy,.032,.053]])
     center,radius = np.split(np.array(blocks),2,axis=1)
     for r in records(side,face,('rivet','lap','joint')):
         a,b = xy(r,side),np.array([side*INCH*r.WS1_in,r.y1_m])

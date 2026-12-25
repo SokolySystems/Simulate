@@ -1,5 +1,8 @@
 """Engine cowling, duct lips and rotating propeller. See IMG_0436–41, 0457 and 0459–62."""
 
+import json
+from pathlib import Path
+
 import numpy as np
 from skin_doors import oil_flange
 from skin_body import cheek, crown, firewall, FW
@@ -55,24 +58,29 @@ def replace(rows, section_range, ring, shell, axis, side, host):
     shell.normals[-1] = np.array([host.seat(uv, side)[1] for uv in shell.points[-1][:, host.pair]])
 
 
+OPENINGS = json.loads(
+    (Path(__file__).resolve().parents[1] / "design/cowl_openings.json").read_text()
+)
+
+
+def split_edge(side, stations):
+    """Locate the opening on the lower sheet, preserving the two end joints."""
+    from airframe_map import map_point
+
+    key = "port_yz_mm" if side < 0 else "starboard_yz_mm"
+    yz = .001 * np.array(OPENINGS["split"][key])
+    a, b = stations[:, -1], stations[:, -2]
+    start = map_point("Airframe/NoseCowlingStripe", a)
+    z = np.interp(start[:, 1], *yz.T)
+    z[[0, -1]] = start[[0, -1], 2]
+    end = map_point("Airframe/NoseCowlingStripe", b)
+    t = (z - start[:, 2]) / (end[:, 2] - start[:, 2])
+    return a + (b - a) * t[:, None]
+
+
 def oil_rim(margin):
-    """Nearly semicircular outer end, flat hinge line. Fit 0459 in the plane of the deck."""
-    # 0459, traced on the unrolled deck before cutting the common rim.
-    spans = (
-        [(249, 1215.4), (250, 1214), (252, 1214), (255, 1214)],
-        [(255, 1214), (270, 1214), (291, 1214), (314.4, 1214.2)],
-        [(314.4, 1214.2), (352, 1214.2), (402, 1238), (401, 1277)],
-        [(401, 1277), (400, 1301), (359, 1326), (312.5, 1327.6)],
-        [(312.5, 1327.6), (290, 1328.5), (260, 1329), (244.3, 1329.3)],
-        [(244.3, 1329.3), (240, 1329.3), (239, 1328.5), (239.2, 1325.4)],
-        [(239.2, 1325.4), (242, 1284.7), (245, 1244.1), (249, 1215.4)],
-    )
-    pts = []
-    for knots, count in zip(spans, (5, 6, 16, 16, 6, 5, 11)):
-        a, b, c, d = np.array(knots)
-        t = np.arange(count)[:, None] / count
-        pts.extend((1-t)**3*a + 3*t*(1-t)**2*b + 3*t**2*(1-t)*c + t**3*d)
-    edge = np.array(pts) / 1000 + [0, .016]
+    """Offset the measured cut into the moving panel in the deck tooling chart."""
+    edge = .001 * np.array(OPENINGS["oil"]["rim_xy_mm"])
     forward = unit(np.roll(edge, -1, axis=0) - edge)
     normal = forward @ np.array([[0, 1], [-1, 0]])
     return edge + margin * unit(normal + np.roll(normal, 1, axis=0))
@@ -80,7 +88,7 @@ def oil_rim(margin):
 
 def latch(part, host):
     """Recessed round slotted cam. The piano hinge is beneath the sheet."""
-    p, n = host.seat((.34384, 1.28766), 1)
+    p, n = host.seat(.001 * np.array(OPENINGS["oil"]["cam_xy_mm"]), 1)
     part("Oxide").revolve(p, n, [(-0.003, 0.013), (0.0008, 0.013)], 32)
     part("Enamel").revolve(p, n, [(0.0006, 0.0117), (0.0016, 0.0117), (0.0019, 0.0107)], 32)
     u = unit(np.cross(n, X + Y))
@@ -107,8 +115,9 @@ def plating(assembly, side, upper, rows, shell):
             if side == 1:
                 line = oil_rim(margin)
             else:
-                size = np.subtract([0.076, 0.142], 2 * margin)
-                line = rounded(*size, 0.038 - margin, 12) + [1.1776, 0.1858]
+                oval = OPENINGS["oval"]
+                size = .001 * np.array(oval["size_mm"]) - 2 * margin
+                line = rounded(*size, size[0] / 2, 12) + .001 * np.array(oval["center_yz_mm"])
             contours.append(np.array([host.point(q, out) for q in line]))
         outer, inner = contours
         joint(part("DoorSeal"), outer, inner, normal)
@@ -142,7 +151,8 @@ def plating(assembly, side, upper, rows, shell):
 def exhaust(part, rim, host):
     """Flared exit, rolled nozzle and visible dark bore on the starboard side."""
     p = host.point((0.223, 1.612), -1)
-    end = np.array([0.323, 1.537, -0.651])
+    from skin_fittings import FIXTURES
+    end = .001 * np.array(FIXTURES["exhaust"]["end_jig_mm"])
     n = unit(end - p)
     grid(part("Heat"), [rim, rim + 0.037 * Z], True, True)
     part("HardRubber").cap((rim + 0.037 * Z)[::-1])
@@ -416,7 +426,9 @@ def build(assembly):
             rows = np.array(
                 [section(y, upper) * sign for y in np.linspace(FW + 0.003, BOWL - 0.003, 18)]
             )
-            rows[:, -1, 2] += 0.0014 if upper else -0.0014
+            if not upper:
+                centre = split_edge(side, rows)
+            rows[:, -1] = centre + (.0014 if upper else -.0014) * Z
             if not upper:
                 lower_edge = rows[:, -1].copy()
             plating(assembly, side, upper, rows, shell)

@@ -43,6 +43,9 @@ def lap(mesh, host, side, start, end, scale=1.0, step=.048):
 
 
 def tail_ports(assembly):
+    """Locate fixed fuselage laps, inspection lids and the ID plate on the final sheet."""
+    from skin_fittings import FIXTURES
+
     base = assembly.meshes["Airframe/TailCone"]
     hw = assembly.group("Airframe/TailServices", "cabin_exterior")
     skin = Cast(base)
@@ -51,6 +54,11 @@ def tail_ports(assembly):
         for row in csv.DictReader(stream):
             marks[row["id"]] = (int(row["side"]), .001 * np.array([
                 float(row["y_mm"]), float(row["z_mm"])]))
+    # Preserve the design order and nominal pitches beyond the measured span.
+    with (Path(__file__).resolve().parents[1] / "design/fuselage_laps.csv").open() as stream:
+        for row in csv.DictReader(stream):
+            side, _ = marks[row["id"]]
+            marks[row["id"]] = side, .001 * np.array([float(row["y_mm"]), float(row["z_mm"])])
     rivets = Fasteners(assembly.group("Airframe/Rivets", "cabin_exterior")("Rivet", "Cone"))
     seams = assembly.group("Airframe", "cabin_exterior")("Seam", "LapJoints")
     for side, uv in marks.values():
@@ -62,16 +70,20 @@ def tail_ports(assembly):
             start, stop = row[i], row[min(i + 6, len(row) - 1)]
             lap(seams, skin, start[2], start[:2], stop[:2])
     # The square and oblique views give different cover stations on the two sides.
-    ports = {
-        -1: ((-3.920, .335), ((-3.865, .337), (-3.955, .378), (-3.945, .277))),
-        1: ((-3.982, .326), ((-3.925, .331), (-4.019, .368), (-3.990, .270))),
-    }
     radial = np.stack(circle(40), 1)
-    for side, (center, screws) in ports.items():
+    for side, name in ((-1, "port_inspection"), (1, "starboard_inspection")):
+        port = FIXTURES[name]
+        center = .001 * np.array(port["center_yz_mm"])
+        screws = .001 * np.array(port["bolts_yz_mm"])
+        radius = .0005 * np.array(port["diameter_yz_mm"])
+        angle = np.deg2rad(port["angle_deg"])
+        c, s = np.cos(angle), np.sin(angle)
+        axes = np.array([[c, s], [-s, c]])
         outer, inner = [
-            np.array([skin.point(center + r * q, side) for q in radial]) for r in (0.0691, 0.0684)
+            np.array([skin.point(center + d, side) for d in radial * (radius - gap) @ axes])
+            for gap in (0., .0007)
         ]
-        pierce(base, center, 0.085, 0, side, outer, window=lambda q: q[:, :, 0].mean(1) * side > 0)
+        pierce(base, center, .085, 0, side, outer, window=lambda q: q[:, :, 0].mean(1) * side > 0)
         joint(hw("Seam"), outer, inner, side * X)
         hw("Enamel").cap(inner[::side])
         # Bolt triangle is clocked, with its forward screw above the centreline.
@@ -79,7 +91,7 @@ def tail_ports(assembly):
             p, n = skin.seat(q, side)
             stud(hw("Fasteners"), p, n, 0.005)
     # Blank anodised ID plate under the port inspection cover in 0469.
-    corners = np.array([[-3.943, .237], [-4.064, .252], [-4.071, .198], [-3.949, .189]])
+    corners = .001 * np.array(FIXTURES["identification"]["corners_yz_mm"])
     loops = [np.array([skin.point(q, -1, h) for q in corners]) for h in (-0.001, 0.0014)]
     hw("Heat", "IdentificationPlate").loft([loop[::-1] for loop in loops])
     for q in 0.90 * corners + 0.10 * corners.mean(0):
@@ -278,16 +290,12 @@ def factory_rows(assembly):
             y = fs(station)
             for x in np.arange(.038, .397, .038):
                 rows.head(*belly.seat((s*x, y), -1))
-        # Staggered rows below the quarter light. The port upper row
-        # continues in the surveyed lintelF picks on the baggage doubler.
-        frames = Fasteners(part("Rivet", "Frames"))
-        if s < 0:
-            run(frames,wall,s,(-.604,.226),(-.842,.236),.024)
-        else:
-            run(frames,wall,s,(-.604,.226),(-1.202,.253),.029)
-        run(frames,wall,s,(-.618,.202),(-1.177,.232),.031)
-        if s < 0:
-            run(frames,wall,s,(-.604,.181),(-1.179,.208),.027)
+        # Port rows are in supplemental_features.csv. The fixed baggage
+        # table supplies the middle row behind the post.
+        if s > 0:
+            frames = Fasteners(part("Rivet", "Frames"))
+            run(frames, wall, s, (-.604, .226), (-1.202, .253), .029)
+            run(frames, wall, s, (-.618, .202), (-1.177, .232), .031)
         # Both runs stay on the moving doubler below and behind the glass.
         door = "Airframe/Doors/" + ("Left" if s < 0 else "Right")
         leaf = Cast(meshes[door + "/CabinStripe"])

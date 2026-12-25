@@ -31,19 +31,7 @@ def survey():
             if row["chart"] != chart:
                 raise ValueError(f"Wrong chart for {key}")
             uv = .001 * np.array([float(row["a_mm"]), float(row["b_mm"])])
-            # Transfer the network picks onto the current pattern. The
-            # survey used the earlier handle and step layout as its zero.
-            if key.startswith("P.") and key.split(".")[1] in ("latch","pan","lock","handle"):
-                uv += [-.023, .012]
-            elif ".step." in key:
-                uv += [.015, .002]
-            elif row["kind"] == "button":
-                uv += [0, .016]
-            if row["kind"] == "rivet" and -.355 < uv[1] < .610:
-                # Carry the jamb drill line onto the fixed bank. Keep a
-                # 9 mm land for the dimpled head and the return bend.
-                a,b = np.array(skin_doors.SHUT)[[0,3]]*.001
-                uv[0] = max(uv[0], a[0]+(uv[1]-a[1])*(b[0]-a[0])/(b[1]-a[1])+.009)
+            # Final chart coordinates include the fixed jamb lands and hatch shift.
             marks[key] = (uv, row["kind"], .001 * float(row["radius_mm"] or 0), xy)
     return marks
 
@@ -159,6 +147,17 @@ def baggage(assembly, wall, frames):
     luggage_latch(assembly.group(path, "cabin_exterior"), fixed, door, marks)
 
 
+def supplemental_rows(frames, wall):
+    """Resolve the lower cowl and quarter rows separately from the fixed jamb survey."""
+    heads = Fasteners(frames("Rivet", "CheekAndQuarter"))
+    path = Path(__file__).resolve().parents[1] / "design/supplemental_features.csv"
+    with path.open() as stream:
+        for row in csv.DictReader(stream):
+            side = -1 if row["id"].startswith("P.") else 1
+            uv = .001 * np.array([float(row["y_mm"]), float(row["z_mm"])])
+            heads.head(*wall.seat(uv, side), .001 * float(row["radius_mm"]))
+
+
 def pitot_flange(assembly):
     """Resolve 0432–0434 drive locations on the finished lower wing."""
     wing = Cast(assembly.meshes["Airframe/HighWingTrim"], 2)
@@ -186,6 +185,7 @@ def install(assembly):
         stud(hw("Fasteners", "BowlDrives"), p, n, .0052)
     pitot_flange(assembly)
     baggage(assembly, wall, frames)
+    supplemental_rows(frames, wall)
     features = survey()
     static_placard(hw, wall, features["P.placard.0"][0])
     for key, (uv, kind, radius, xy) in features.items():

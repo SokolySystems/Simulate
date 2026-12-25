@@ -241,7 +241,7 @@ class Cast:
         return p
 
 
-def pierce(mesh, center, radius, axis, side, hole, *, window=None):
+def pierce(mesh, center, radius, axis, side, hole, *, window=None, other_holes=(), guides=()):
     """Re-panel a local chart around a new cut. Keep the original edge stations."""
     pair = [(axis + 1) % 3, (axis + 2) % 3]
     p = np.vstack(mesh.points)
@@ -263,7 +263,7 @@ def pierce(mesh, center, radius, axis, side, hole, *, window=None):
     if rim:
         raise ValueError("cut spans multiple panels")
     mesh.faces = [f[~pick]]
-    patch(mesh, outline, [hole], pair, side < 0)
+    patch(mesh, outline, [hole, *other_holes], pair, side < 0, guides=guides)
 
 
 def compact(mesh):
