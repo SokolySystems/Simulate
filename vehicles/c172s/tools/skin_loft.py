@@ -54,6 +54,16 @@ def _section(station):
     angle = np.linspace(0,np.pi/2,10)[1:]
     x = np.c_[x,w+np.zeros_like(side),w*np.cos(angle)]
     z = np.c_[z,side,.504-rise*(1-np.sin(angle))]
+    # Oblique views 0469/0473 see the tangent to the rolled corner,
+    # while the broadside still fixes the keel. Preserve the side wall
+    # above that turn, including the inspection plate and root opening.
+    weight = _smooth((s-178)/8.4)
+    rx = r + weight*(.920*w-r)
+    rz = r + weight*(.1015-r)
+    h = np.clip((z-z0)/rz, 0., 1.)
+    turn = w-rx*(1-np.sqrt(h*(2-h)))
+    turn[:, :7] = (w-rx)*runs
+    x = np.where((s>178) & (z<z0+rz), turn, x)
     # The saddle returns around the tube only behind the stabilizer spar.
     k = np.clip((s-205.812)/24.4,0,1)
     x *= 1-.89*k**5

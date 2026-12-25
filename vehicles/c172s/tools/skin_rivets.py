@@ -63,8 +63,8 @@ def tail_ports(assembly):
             lap(seams, skin, start[2], start[:2], stop[:2])
     # The square and oblique views give different cover stations on the two sides.
     ports = {
-        -1: ((-3.920, .335), ((-3.865, .337), (-3.955, .378), (-3.945, .277))),
-        1: ((-3.982, .326), ((-3.925, .331), (-4.019, .368), (-3.990, .270))),
+        -1: ((-3.914, .335), ((-3.859, .337), (-3.949, .378), (-3.939, .277))),
+        1: ((-3.914, .326), ((-3.857, .331), (-3.951, .368), (-3.922, .270))),
     }
     radial = np.stack(circle(40), 1)
     for side, (center, screws) in ports.items():
@@ -172,6 +172,11 @@ def cap_rows(assembly):
             ]
             if len(row) != 5:
                 raise ValueError(f"Incomplete cap survey for {key} side {side}")
+            # The two screws either side of the cap return follow the
+            # rolled edge under the recessed beacon (0448 and 0452).
+            if key == "rud":
+                row[0][0] -= .022
+                row[4][0] -= .022
             for uv in row:
                 stud(group("Fasteners", bolts), *host.seat(uv, side), .0055)
             # Four in line at the lap. The fifth secures the higher return.
@@ -190,15 +195,15 @@ def cap_hardware(assembly, fin):
     for side in (-1, 1):
         # Narrow rolled splice at the aft end of the fixed spar fairing.
         flange = group("LapEdge", "SparFlange")
-        lap(flange, fin, side, (-5.402, 1.301), (-5.435, 1.382), 1.3)
+        lap(flange, fin, side, (-5.429, 1.301), (-5.464, 1.382), 1.3)
         lap(moving("LapEdge", "CapFold"), rudder, side,
-            np.array([-5.472, 1.307]) - RUDDER[1:], np.array([-5.504, 1.387]) - RUDDER[1:])
-        for yz in [(-4.321, 0.355), (-4.365, 0.3835), (-4.399, 0.419), (-4.438, 0.455)]:
+            np.array([-5.499, 1.307]) - RUDDER[1:], np.array([-5.533, 1.387]) - RUDDER[1:])
+        for yz in [(-4.321, 0.320), (-4.365, 0.349), (-4.399, 0.382), (-4.438, 0.414)]:
             stud(group("Fasteners", "FilletBolts"), *fin.seat(yz, side), 0.0048)
         seam = group("Seam", "DorsalSeam")
         for start, end in [
-            ((-4.305, 0.050), (-4.316, 0.321)), ((-4.316, 0.321), (-4.461, 0.459)),
-            ((-4.461, 0.459), (-4.437, 0.512)), ((-4.306, 0.050), (-5.294, 1.283)),
+            ((-4.305, 0.050), (-4.316, 0.321)), ((-4.316, 0.321), (-4.461, 0.423)),
+            ((-4.461, 0.423), (-4.437, 0.472)), ((-4.306, 0.050), (-5.294, 1.283)),
         ]:
             lap(seam, fin, side, start, end)
         # Low flange over the tail cone and the last screw at its aft end.

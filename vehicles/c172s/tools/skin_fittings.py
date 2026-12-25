@@ -31,7 +31,7 @@ def aerials(assembly):
     antennas.dorsal_elt(part, hw, cone)
     dorsal_receiver(part, hw, cone)
     antennas.belly_antennas(part, hw, exterior.Skin(assembly.stage, ["GearStruts", "TailCone"], 2))
-    p = np.array([0, -5.345, 1.4728])
+    p = np.array([0, -5.367, 1.4508])
     hw("HardRubber").revolve(p, Z, [(-0.05, 0.032), (-0.038, 0.032), (-0.036, 0.028)], 24)
     part("WhitePaint", "BeaconFoot").revolve(
         p, Z, [(-0.082, 0.036), (-0.044, 0.035), (-0.039, 0.032)], 20
@@ -626,7 +626,7 @@ def clevis_seat(hw, moving, p, q, station):
 
     fixed = hw("Forging")
     fixed.box(p + 0.033 * Y, (0.043, 0.010, 0.047), 0.003, 3)
-    fixed.box(p + 0.014 * Y, (0.003, 0.045, 0.029), 0.0012, 3)
+    fixed.box(p + 0.014 * Y + .014 * Z, (0.003, 0.045, 0.024), 0.0012, 3)
     # Rolled hinge sockets show their dark internal webs in 0474–0477.
     span = .057 if station > 1 else .041
     setback = socket_setback(station)
@@ -647,7 +647,7 @@ def clevis_seat(hw, moving, p, q, station):
             (-.003, .027)], 24, True)
         moving("Oxide", "TipWell").box(q + .035 * sign * X - .008 * Z,
                                         (.006, .045, .022), .002, 3)
-        hw("Enamel", "TipReturn").box(p + .016 * Y + .031 * Z, (.061, .004, .005), .001, 3)
+        hw("Enamel", "TipReturn").box(p + .011 * Y + .033 * Z, (.048, .004, .005), .001, 3)
     for side in (-1, 1):
         foot = p + 0.012 * side * X + 0.028 * Y + 0.012 * Z
         hw("Fasteners").bar(foot, foot - 0.0016 * Y, 0.0038, 12)
@@ -657,9 +657,9 @@ def clevis_seat(hw, moving, p, q, station):
         )
         moving("Brushed", "Bushing").bar(jaw - 0.0016 * X, jaw + 0.0016 * X, 0.008, 24)
     for side in (-1, 1):
-        mount = q + .012 * side * X - (setback - .007) * Y
-        moving("Forging", "SocketHeel").box(mount, (.012, .007, .028), .001, 2)
-        moving("BrakeSteel", "HeelBolts").bar(mount + .013 * Z, mount + .015 * Z, .0022, 10)
+        mount = q + .012 * side * X - (setback - .007) * Y + .010 * Z
+        moving("Forging", "SocketHeel").box(mount, (.012, .007, .022), .001, 2)
+        moving("BrakeSteel", "HeelBolts").bar(mount + .011 * Z, mount + .013 * Z, .0022, 10)
     hw("BrakeSteel").bar(p - 0.012 * X, p + 0.011 * X, 0.0042, 20)
     hw("Fasteners").bar(p - 0.010 * X, p - 0.006 * X, 0.0067, 6)
     hw("Brushed").bar(p + 0.006 * X, p + 0.009 * X, 0.0068, 6)
@@ -669,98 +669,79 @@ def clevis_seat(hw, moving, p, q, station):
                              pin + 0.005 * X + 0.008 * Z], 0.00075, Y, 8)
 
 
-def dorsal_saddle(assembly, hw, side):
-    """Roll the fin doubler onto the cone, then over the stabiliser root (0473)."""
-    cone = Cast(assembly.meshes["Airframe/TailCone"])
-    fin = Cast(assembly.meshes["Airframe/Fin"])
-    plane = Cast(assembly.meshes["Airframe/Stabilizer"], 2)
-    panels = []
-    for y in np.linspace(-4.275, -4.765, 23):
-        # The shoulder is the envelope of two skins. A constant-radius
-        # fillet from the fin alone disappears inside the cone.
-        z0 = np.interp(-y, [4.275, 4.58, 4.765], [.047, .020, -.009])
-        x = max(.091, side * cone.point((y, -.171), side)[0] + .031)
-        z1 = plane.point((side * x, y), 1)[2]
-        # The seam rises over the leading edge and runs down to the
-        # root bearing. Sample the two shoulders independently of the spar.
-        seam = np.interp(-y, [4.275, 4.388, 4.577, 4.642, 4.765],
-                         [-.080, -.066, -.068, -.076, -.094])
-        path = []
-        for z in np.linspace(z0, seam, 18):
-            faces = [side * fin.point((y, z), side)[0]]
-            try:
-                faces.append(side * cone.point((y, z), side)[0])
-            except ValueError:
-                # The cone rolls below the top of the fin shoe aft.
-                pass
-            path.append([max(faces) + .002, y, z])
-        # Round over the last bend, leaving a short flange on the wing.
-        path = np.array(path)
-        for _ in range(2):
-            mid = path[1:-1, 0]
-            mid[:] = np.maximum(mid, .25 * (path[:-2, 0] + path[2:, 0]) + .5 * mid)
-        a = np.linspace(.09, np.pi / 2, 14)
-        roll = np.stack((x + (path[-1, 0]-x) * np.cos(a), a*0+y,
-                         seam + (z1 + .0012 - seam) * np.sin(a)), 1)
-        panels.append(np.vstack((path, roll)) * [side, 1, 1])
-    q = np.array(panels)
-    grid(hw("Enamel", "FinShoe"), q, side > 0)
-    hw("Seam", "ShoeSeam").sweep(q[:, 0], .00135, X, 6)
-    hw("DoorSeal", "SaddleSeat").sweep(q[:, 17], .0021, Z, 5)
-    hw("LapEdge", "ShoeSeamEdge").sweep(q[0], .0013, Y, 5)
-    hw("Enamel", "ShoeFold").sweep(q[0] - .004*Y, .002, Y, 6)
-    for p in q[0, [2, 14, 23]]:
-        stud(hw("Fasteners", "ShoeBolts"), p, side * X, .005)
-    for p in q[1::6, 1]:
-        stud(hw("Fasteners", "SaddleScrews"), p, side * X, .0041)
-    for p in q[1::5, 16]:
+def tail_root_covers(assembly):
+    """Seat the forward rubber and upper fairings on the finished weld (MM 55-10-00)."""
+    meshes = assembly.meshes
+    cone = meshes["Airframe/TailCone"]
+    plane = meshes["Airframe/Stabilizer"]
+    fin = Cast(meshes["Airframe/Fin"])
+    hw = assembly.group("Airframe/TailServices", "cabin_exterior")
+    # Use the shared rim, including the lower tangent, rather than the
+    # full section of an arbitrary rib projected across the tapered cone.
+    def vertices(mesh):
+        return set(map(tuple, np.vstack(mesh.points).round(6)))
+
+    rim = np.array(sorted(vertices(plane) & vertices(cone)))
+    fixed = Cast(plane, 2)
+    wall = Cast(cone)
+    for side in (-1, 1):
+        section = rim[side*rim[:, 0] > 0]
+        nose = section[section[:, 1] > -4.18]
+        angle = np.arctan2(nose[:, 2]-.308, nose[:, 1]+4.22)
+        nose = nose[np.argsort(angle)]
+        distance = np.r_[0, np.cumsum(np.linalg.norm(np.diff(nose, axis=0), axis=1))]
+        path = np.stack([np.interp(np.linspace(0, distance[-1], 33), distance, q)
+                         for q in nose.T], 1)
+        rubber = .004 + .004*_nose_weight(path[:, 1])
+        hw("DoorSeal", "RootGasket").sweep(path + .002*side*X, rubber, X, 9)
+        hw("WhitePaint", "RootFlange").sweep(path + .008*side*X, .0018, X, 7)
+        dorsal_saddle(hw, side, section, fixed, wall, fin)
+
+
+def _nose_weight(y):
+    return np.clip((y+4.18)/.105, 0., 1.)
+
+
+def dorsal_saddle(hw, side, section, fixed, wall, fin):
+    """Fold the two bolted fairings over the cone onto the exposed upper skin."""
+    upper = section[section[:, 2] > .322]
+    ys, widths = upper[upper[:, 1].argsort(), :2].T[::-1]
+    rows = []
+    for y in np.linspace(-4.12, -4.716, 30):
+        # Carry the lip past the narrowing cone onto the inboard rib.
+        x = max(.098, abs(np.interp(y, ys, widths)) + .026)
+        foot = fixed.point((side*x, y), 1)
+        edge = []
+        for z in np.linspace(.515, foot[2]+.0013, 24):
+            width = 0
+            for skin in (fin, wall):
+                try:
+                    width = max(width, side*skin.point((y, z), side)[0])
+                except ValueError:
+                    pass  # Above the cone or below the fin.
+            edge.append([max(.029, width) + .0018, y, z])
+        edge = np.array(edge)
+        # Roll the last few millimetres outboard into a flat return.
+        edge[-1, 0] = x
+        for _ in range(4):
+            mid = edge[1:-1, 0]
+            mid[:] = np.maximum(mid, (edge[:-2, 0]+2*mid+edge[2:, 0])*.25)
+        edge = np.vstack((edge, [x+.007, y, foot[2]+.0008]))
+        rows.append(edge*[side, 1, 1])
+    q = np.array(rows)
+    grid(hw("Enamel", "FinShoe"), q[:18], side > 0)
+    grid(hw("Enamel", "Saddle"), q[17:], side > 0)
+    hw("Seam", "ShoeSeam").sweep(q[:, 0], .0011, X, 6)
+    hw("DoorSeal", "SaddleSeat").sweep(q[:, -1]-.001*Z, .0019, Z, 6)
+    hw("LapEdge", "ShoeSeamEdge").sweep(q[0], .0012, Y, 6)
+    hw("Enamel", "ShoeFold").sweep(q[0]-.002*Y, .0015, Y, 6)
+    for p in q[0, [2, 13, 22]]:
+        stud(hw("Fasteners", "ShoeBolts"), p, side*X, .005)
+    for p in q[2::6, 1]:
+        stud(hw("Fasteners", "SaddleScrews"), p, side*X, .004)
+    for p in q[4::6, -2]:
         stud(hw("Fasteners", "SaddleScrews"), p, Z, .0037)
-    # Follow the section round the leading radius, where the rubber
-    # channel turns from a fine top line into a deeper lower pocket.
-    from skin_foils import stabilizer_section
-    nose = stabilizer_section(.174)[7:26]
-    edges = []
-    for _, y, z in nose:
-        p, n = cone.seat((y, z), side)
-        edges.append(p + .005 * n)
-    hw("DoorSeal", "RootGasket").sweep(edges, np.linspace(.010, .0042, len(edges)), X, 10)
-    hw("WhitePaint", "RootFlange").sweep(np.array(edges) + .007*side*X, .0033, X, 8)
-
-
-def root_fillet(hw, side):
-    """Rolled cover over the stabilizer spar and the aft bearing web (0450)."""
-    # The aft ear ends above the torque tube. Roll the flange out onto
-    # the stabilizer as the section grows towards the shoulder of the fin.
-    rings = []
-    for y, inner, outer, crown, lip in (
-        (-4.852, .031, .055, -.151, -.180),
-        (-4.846, .030, .065, -.138, -.187),
-        (-4.828, .030, .079, -.132, -.190),
-        (-4.805, .032, .125, -.125, -.193),
-        (-4.780, .034, .133, -.119, -.184),
-        (-4.731, .041, .136, -.110, -.169),
-        (-4.646, .053, .140, -.096, -.156),
-        (-4.516, .055, .136, -.088, -.148),
-        (-4.404, .050, .129, -.079, -.153),
-        (-4.329, .034, .105, -.081, -.170),
-    ):
-        t = np.linspace(0, np.pi / 2, 11)
-        x = inner + (outer - inner) * (1 - np.cos(t))
-        z = lip + (crown - lip) * (1 - np.sin(t))
-        edge = np.column_stack((side * x, np.full_like(x, y), z))
-        rings.append(np.vstack((edge, edge[::-1] - side * .0012 * X - .0012 * Z)))
-    hw("Enamel", "Saddle").brow(rings[::side], hard_sides=True)
-    # The rounded end of the saddle folds outboard over the fixed
-    # bearing. The last screw in 0450 is on the ear, not on the fin.
-    tangent = unit(side * X - .42 * Z)
-    normal = unit(.42 * side * X + Z)
-    ear = np.array([.057 * side, -4.856, -.171])
-    hw("Enamel", "Saddle").box(ear, (.065, .002, .043), .012, 4,
-                               (tangent, normal, -side * Y))
-    stud(hw("Oxide", "SaddleScrewsDark"), ear + .026 * tangent - .009 * Y, normal, .0054)
-    for ring in rings[1::2]:
-        v = unit(side * X + .25 * Z)
-        stud(hw("Fasteners", "SaddleScrews"), ring[2], v, .004)
+    stud(hw("Oxide", "SaddleScrewsDark"), q[-1, -3], side*X, .0054)
 
 
 def root_sheet(moving, skin, pressed, side):
@@ -811,8 +792,6 @@ def elevator_root(assembly, hw, moving, s):
     """End the moving tube at the fixed bearing ahead of the swept rudder nose."""
     from skin_foils import ELEV
 
-    dorsal_saddle(assembly, hw, s)
-    root_fillet(hw, s)
     p = ELEV + .052 * s * X
     hw("Enamel", "RootSeat").bar(
         ELEV + .025 * s * X + .025 * Y, p + .007 * Y, .035, 26
@@ -883,7 +862,7 @@ def tail_hinges(assembly):
             p = q + ELEV
             clevis_seat(hw, moving, p, q, station)
             # Folded return in shadow, behind the bearing. Leave the U open below.
-            hw("Oxide", "SparWell").box(p + .034 * Y, (.058, .005, .055), .002, 3)
+            hw("Oxide", "SparWell").box(p + .037 * Y, (.041, .004, .055), .002, 3)
             for sign in (-1, 1):
                 if station > 1:
                     continue
