@@ -10,7 +10,9 @@ from pathlib import Path
 import numpy as np
 
 from exterior import grab_handle
-from skin_fittings import door_latch, luggage_latch, refuelling_plate
+from skin_fittings import door_latch, refuelling_plate
+from skin_baggage import luggage_latch
+import skin_doors
 from skin_mesh import Cast, Fasteners, stud
 from skin_rivets import lap
 from surfaces import Mesh, X, Y, Z, rounded
@@ -37,6 +39,11 @@ def survey():
                 uv += [.015, .002]
             elif row["kind"] == "button":
                 uv += [0, .016]
+            if row["kind"] == "rivet" and -.355 < uv[1] < .610:
+                # Carry the jamb drill line onto the fixed bank. Keep a
+                # 9 mm land for the dimpled head and the return bend.
+                a,b = np.array(skin_doors.SHUT)[[0,3]]*.001
+                uv[0] = max(uv[0], a[0]+(uv[1]-a[1])*(b[0]-a[0])/(b[1]-a[1])+.009)
             marks[key] = (uv, row["kind"], .001 * float(row["radius_mm"] or 0), xy)
     return marks
 
@@ -45,7 +52,7 @@ def cheek(meshes):
     """A single outer envelope at the joins between the cowl, cabin and belly."""
     body = Mesh()
     for name in ("CabinWhite", "NoseCowlingWhite", "NoseCowlingStripe",
-                 "GearStruts", "CowlHardware/ServiceDoor", "TailCone"):
+                 "GearStruts", "CowlHardware/ServiceDoor", "TailCone", "CabinTrim"):
         m = meshes["Airframe/" + name]
         body.add(np.vstack(m.points), np.vstack(m.faces), np.vstack(m.normals))
     return Cast(body)
@@ -72,9 +79,9 @@ def oil_button(cowl, deck, uv, radius):
 
 
 def hinge_leaf(part, door, side, pin, marks, name):
-    """Place a stamped leaf relative to its unchanged hinge pin, including the tapered end."""
+    """Place a stamped leaf relative to its hinge pin, including the tapered end."""
     n = side * X
-    base = door.point(pin[1:] - [.090, 0], side, .0035)
+    base = door.point(pin[1:] - [.090, 0], side, .0072)
     origin = np.array([base[0], pin[1], pin[2]])
     seats = [uv for key, uv in marks.items() if key.startswith(name + ".")]
     length = -min(y for y, _ in seats) + .010
@@ -82,22 +89,25 @@ def hinge_leaf(part, door, side, pin, marks, name):
     # The port leaf centreline is offset from the pin in the oblique
     # exposure. Keep the bearing fixed and align the stamped web with it.
     inset = (.013 if lower else -.006) if side < 0 else 0.
-    origin += inset * Z
+    origin += inset * Z - .002 * Y
     drop = (-.006 if lower else -.008) if side < 0 else -.005 if lower else 0.
     spans = ((0., .024), (.5, .024), (.76, .021), (.93, .014), (1., .006)) if lower else (
         (0., .021), (.6, .020), (.82, .017), (.94, .011), (1., .005)
     )
+    # Clear the fixed A post at the pin, then taper into the pressed
+    # skin. The painted stiffener and its rivets share the same plane.
+    along = -length*Y - .0035*n
     sections = []
     for t, radius in spans:
-        ring = rounded(.006, 2 * radius, .0024, 3)
-        center = origin - .003 * n - length * t * Y + drop * t * Z
+        ring = rounded(.005, 2 * radius, .0021, 3)
+        center = origin - .0025 * n + t * along + drop * t * Z
         sections.append(center + np.outer(ring[:, 0], X) + np.outer(ring[:, 1], Z))
     part("WhitePaint").loft(sections)
-    end = origin - length * Y + drop * Z
+    end = origin + along + drop * Z
     part("Enamel").bar(origin + .001 * n - .012 * Y, end + .001 * n + .024 * Y,
                        .006, 12, .002)
     for y, z in seats:
-        head = origin + y * Y + (z - inset) * Z
+        head = origin - y / length * along + (z - inset) * Z
         part("Enamel", "HingeHeads").revolve(head, n, [
             (-.001, .00315), (.0002, .00315), (.00047, .0027),
             (.00047, .00228), (.00008, .00202)], 12)
@@ -142,10 +152,11 @@ def baggage(assembly, wall, frames):
             if row["host"] == "bag":
                 marks[key] = uv
             elif key in ("bagBolt", "bagTop"):
-                stud(fixed("Fasteners", "BaggageStuds"), *wall.seat(uv, -1), .004)
+                stud(fixed("Fasteners", "BaggageStuds"), *wall.seat(uv, -1),
+                     .005 if key == 'bagTop' else .004, recessed=True)
             else:
                 heads.head(*wall.seat(uv, -1), .00255)
-    luggage_latch(assembly.group(path, "cabin_exterior"), door, marks)
+    luggage_latch(assembly.group(path, "cabin_exterior"), fixed, door, marks)
 
 
 def pitot_flange(assembly):
@@ -200,10 +211,9 @@ def install(assembly):
         part = assembly.group(path, "cabin_exterior")
         door = Cast(meshes[path + "/CabinStripe"])
         door_latch(part, door, side, marks)
-        pins = np.vstack(meshes["Airframe/ExteriorHardware/HingePins"].points)
-        centers = pins.reshape(4, -1, 3).mean(1)
-        on_side = centers[centers[:, 0] * side > 0]
-        for pin, name in zip(on_side[np.argsort(-on_side[:, 2])], ("hingeUpper", "hingeLower"), strict=True):
+        skin_doors.hinges(part,hw,wall,side)
+        for z,name in ((.195,"hingeUpper"),(-.254,"hingeLower")):
+            pin = skin_doors.PIN*[side,1,1]+z*Z
             hinge_leaf(part, door, side, pin, marks, name)
         grab_handle(cowl, side, *(wall.point(marks[f"grip.{i}"], side) for i in (1, 0)))
         refuelling_plate(hw, wall, side, marks)

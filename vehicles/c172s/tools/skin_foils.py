@@ -165,21 +165,30 @@ def flap_root(assembly, side):
     fairing = assembly.group("Airframe/WingServices", "wing_structure")("Enamel", "RootCover")
     rows = []
     c = wd.root
+    end = c.cover_x[-1]
     for x in c.cover_x:
-        # Close the root into the tapered cabin shoulder. The old constant
-        # height extension cantilevered its inboard corner over the aft pane.
-        t = np.clip((c.cover_x[-1] - x) / c.roll_width, 0, 1)
-        roll = 1 - np.sqrt(1 - t*t)
-        aft = c.aft_y + c.roll_y * roll
-        # Seat the rolled nose between the two rear spar edges. Use
-        # the same rib stations as the fixed panel, even under the roof.
+        # Keep every wing-side station from the wing survey. Blend into
+        # the swept cabin return inside the closing rib. Clip the sweep
+        # at the first rail so the hidden tip cannot enter the headliner.
+        t = np.clip((end-x)/c.roll_width, 0, 1)
+        curl = 1 - np.sqrt(1 - t*t)
+        u = np.clip((x-c.bend_x)/(c.cap_edge-c.bend_x), 0, 1)
+        mix = u*u*(3-2*u)
+        sweep = ((end-x)/c.roll_y)**2
         rib = wing_row(x, "Flap")
         lo, hi = rib[[0, -1], 2]
-        r = (hi - lo) * c.radius_factor
-        z = (hi + lo) * .5 - max(c.bend_x - x, 0) * c.bend_slope
-        height = c.aft_z - c.roll_z * roll
-        section = wedge(side * x, rib[0,1] - r - .001, z, r, aft, height, 0, loft=wd.loft)
-        rows.append(section)
+        radius = (hi-lo)*c.radius_factor
+        # Roll the closing rib into the pillar. At the flap use the same
+        # wedge as the surveyed wing and preserve its running clearance.
+        y = rib[0,1] - radius - .001
+        z = (hi+lo)*.5
+        roll = (hi-lo)*sweep
+        hem = c.aft_y + (y-c.aft_y)*.32*sweep
+        section = wedge(side*x, y, z-.48*roll, radius, hem, c.aft_z-1.18*roll, 0, loft=wd.loft)
+        section[:6,2] -= roll*np.array([0, .24, .37, .28, .15, 0])
+        surveyed = wedge(side*x, y, z-max(c.bend_x-x,0)*c.bend_slope, radius,
+                         c.aft_y+c.roll_y*curl, c.aft_z-c.roll_z*curl, 0, loft=wd.loft)
+        rows.append((1-mix)*section + mix*surveyed)
     foil(fairing, rows, side < 0)
 
 

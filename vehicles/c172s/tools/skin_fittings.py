@@ -340,26 +340,6 @@ def pressure_mark(ink, leg, lap_shift):
         patch(ink, rings[0], rings[1:])
 
 
-def hinges(part, fixed, side):
-    """Swaged door hinge leaves. Station pairs in mm from 0435, 0457 and 0458."""
-    n = side * X
-    for high, y, z in ((True, 0.472, 0.136), (False, 0.499, -0.289)):
-        # Port and starboard hinge axes in 0435 and 0458.
-        inset = .0043
-        p = .538 * n + (y + inset) * Y + (z + (.0022 if high else 0)) * Z
-        axes = -side * Y, n, Z
-        fixed("WhitePaint").box(p + 0.020 * Y, (0.047, 0.006, 0.042), 0.017, 5, axes, 0.001)
-        for dy, dz in ((0.022, 0.012), (0.034, 0.006), (0.029, -0.013)):
-            stud(fixed("Fasteners"), p + 0.003 * n + dy * Y + dz * Z, n, 0.0047)
-        pin = p + (0.006 if high else 0.016) * n
-        if not high:
-            part("Enamel").bar(p + 0.006 * n, pin, 0.010, 12)
-        for dz in (-0.017, 0, 0.017):
-            leaf = fixed if dz == 0 else part
-            leaf("WhitePaint").bar(pin + (dz - 0.0077) * Z, pin + (dz + 0.0077) * Z, 0.007, 16)
-        fixed("Chrome", "HingePins").bar(pin - 0.027 * Z, pin + 0.027 * Z, 0.004, 12)
-
-
 def door_latch(part, door, side, marks):
     """Flush latch pans and the separate port lock barrel, 0435 and 0458."""
     n = side * X
@@ -392,41 +372,6 @@ def door_latch(part, door, side, marks):
         part("Chrome").bar(corner - .012 * Y, corner - .021 * Y, .004, 12)
     for i in range(10):
         stud(part("Fasteners"), *door.seat(marks[f"latch.{i}"], side), .0028)
-
-
-def luggage_latch(hw, door, marks):
-    """0446 closed. In 0466 the aft release has been pulled out of its seat."""
-    cylinder, n = door.seat(marks["bagLock"], -1)
-    hw("Chrome").revolve(cylinder, n, [
-        (-0.002, 0.0103), (0.001, 0.0103), (0.0015, 0.0097), (.005, .0093), (.006, .008),
-        (.006, .0075), (.004, .0071), (.002, .0071)
-    ], 32, True)
-    hw("Oxide").bar(cylinder + 0.002 * n, cylinder + 0.0041 * n, 0.0072, 24)
-    tangent = unit(np.cross(n, Z))
-    hw("Chrome").box(cylinder + 0.0042 * n, (0.0006, 0.008, 0.0012),
-                     axes=(n, tangent, np.cross(n, tangent)))
-    for (y, z), r in ((marks["bagCoin"], .016), (marks["bagKey"], .0105)):
-        seat, n = door.seat((y, z), -1)
-        hw("Oxide").bar(seat - 0.002 * n, seat + 0.0011 * n, r, 32)
-        hw("Brushed").revolve(seat, n, [
-            (0.0008, r - 0.0005), (0.0016, r - 0.0005), (0.002, r - 0.0012)
-        ], 32)
-    # Closed position of the folding pull. Its round thumb rest sits in
-    # the larger recess in 0446. In 0466 the same arm is swung outward.
-    a, n = door.seat(marks["bagKey"], -1)
-    b, _ = door.seat(marks["bagCoin"], -1)
-    arm = unit(b - a)
-    hw("Brushed", "BaggageRelease").box(
-        .5 * (a + b) + .003 * n, (.037, .009, .004), .0016, 2,
-        (arm, unit(np.cross(n, arm)), n), .0004
-    )
-    hw("Brushed", "ThumbRest").revolve(b, n, [
-        (.002, .014), (.004, .014), (.005, .0125), (.0052, .010)
-    ], 24)
-    stud(hw("Fasteners"), a + .0045 * n, n, .0032)
-    a, b, c = (marks[f"bagPin{i}"] for i in range(1, 4))
-    for uv in (a, b, c, b + c - a):
-        stud(hw("Brass"), *door.seat(uv, -1), .0026)
 
 
 def refuelling_plate(hw, wall, side, marks):
@@ -467,10 +412,6 @@ def refuelling_plate(hw, wall, side, marks):
 
 def boarding(assembly):
     hw = assembly.group("Airframe/ExteriorHardware", "cabin_exterior")
-    for s in (-1, 1):
-        side = "Left" if s < 0 else "Right"
-        part = assembly.group("Airframe/Doors/" + side, "cabin_exterior")
-        hinges(part, hw, s)
     belly = Cast(assembly.meshes["Airframe/GearStruts"], 2)
     for loc in ((-0.082, 0.891), (0.082, 0.891), (0, 0.39)):
         p, n = belly.seat(loc, -1)

@@ -89,7 +89,7 @@ def collect(stage, keys):
     check(triangles <= 1_500_000, "over whole-aircraft triangle budget")
     # Stitch the three movable leaves into the same geometric tests as the
     # fixed shell. Keep the leaf keys for the hardware contact probes.
-    for name in ("CabinGlass", "CabinStripe"):
+    for name in ("CabinGlass", "CabinStripe", "DoorRebates"):
         meshes[name] = np.vstack([v for k, v in meshes.items() if k.split("/")[-1] == name])
     return meshes
 
@@ -374,7 +374,7 @@ def gaps(m):
             check(not np.any((t > 0) & (t < 1)), f"{surface} bridges joint at {origin}")
 
     for s in (-1, 1):
-        slot([0.3 * s, -0.5669, -0.145], s * X, "DoorRebates", "CabinWhite CabinStripe")
+        slot([0.3 * s, -0.57884, -0.145], s * X, "DoorRebates", "CabinWhite CabinStripe")
         slot(
             [0.3 * s, 1.49, 0.032], s * X, "CowlHardware/DoorSeal", "NoseCowlingWhite NoseCowlingStripe"
         )
@@ -382,7 +382,7 @@ def gaps(m):
             if row.side != "L":
                 point = map_point("wing", [uv[0]+radius-.001, uv[1], .68])
                 slot(point, -Z, "WingServices/Seam", "HighWingTrim WingServices/Enamel")
-    for y, z in ((-1.604, -0.24), (-1.2168, -0.10), (-1.2266, -0.30)):
+    for y, z in ((-1.6166, -0.24), (-1.2069, -0.10), (-1.211, -0.30), (-1.427, .2775)):
         slot([-0.3, y, z], -X, "DoorRebates", "CabinWhite CabinStripe")
     # 0459 moved the outer arc. Sample the recessed gap and verify both banks.
     slot([.4022, 1.211, .27], Z, "CowlHardware/DoorSeal", "NoseCowlingWhite Doors/Oil/OilDoor")

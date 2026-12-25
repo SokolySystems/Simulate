@@ -8,8 +8,8 @@ from wing_data import CAP_EDGE
 from wing_survey import fixed
 
 
-def crown_sheet(trim,front,rear):
-    """Extend the surveyed cap skin to the centre, ending at the rear spar."""
+def register_crown(trim, rear=None):
+    """Carry stations and slope onto the cap before forming the aft return."""
     cap = map_point('wing', fixed(CAP_EDGE, 'Flap'))[22:]
     knots = cap[::-1]
     slope = np.gradient(knots[:,2], knots[:,1])
@@ -33,9 +33,17 @@ def crown_sheet(trim,front,rear):
             normals[mask,1] = -np.interp(y[mask],knots[:,1],slope)
             normals[mask] = unit(normals[mask])
 
-    for p,n in zip(trim.points,trim.normals):
-        adjust(p,n)
-    adjust(rear)
+    if trim is not None:
+        for p,n in zip(trim.points, trim.normals):
+            adjust(p,n)
+    if rear is not None:
+        adjust(rear)
+    return cap
+
+
+def crown_sheet(trim,front,rear):
+    """Extend the surveyed cap skin to the centre, ending at the rear spar."""
+    cap = register_crown(None, rear)
     rows = [front]
     for x,y,z in cap[1:4]:
         station = front.copy()

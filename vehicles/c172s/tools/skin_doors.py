@@ -1,40 +1,10 @@
 """Separate the removable leaves from the fixed body without editing the interior layer."""
 
 import numpy as np
-from skin_mesh import grid, patch
-from surfaces import X, Z
-
-
-def returns(assembly, kind, rim, side, reshape):
-    """Recess the fixed sill, scuff strip and the lip behind the closed panel."""
-    trim = assembly.group("Airframe/Jambs", "cabin_exterior")
-    n = side * X
-    edge = rim - 0.006 * n
-    inside = rim - (0.021 if kind == "baggage" else 0.027) * n
-    flange = inside.copy()
-    flange[:, 1:] += (rim[:, 1:].mean(0) - rim[:, 1:]) * (0.05 if kind == "baggage" else 0.021)
-    grid(trim("Enamel"), [edge, inside], side < 0, True)
-    grid(trim("DoorSeal"), [inside, flange], side < 0, True)
-    if kind == "baggage":
-        # Stop at the local return. The shelf, bulkhead and starboard
-        # wall belong to the cabin, not a second closed baggage tub.
-        bay = trim("BayPaint", "BaggageBay")
-        flange = reshape(flange)
-        grid(bay, [flange, flange - .019*n], False, True)
-        leaf = assembly.group("Airframe/Doors/Baggage", "cabin_exterior")
-        lining = leaf("Enamel", "InnerPanel")
-        back = rim - .013 * n
-        back[:, 1:] += .046 * (rim[:, 1:].mean(0) - rim[:, 1:])
-        lining.cap(back)
-        grid(lining, [back, back + .010 * n], False, True)
-        for z in (-0.103, -0.368):
-            p = rim[np.argmin(np.linalg.norm(rim[:, 1:] - [-1.30, z], axis=1))].copy()
-            p[2] = z
-            p -= 0.002 * X
-            leaf("Brushed", "HingePins").bar(p - .039 * Z, p + .039 * Z, .0029, 12)
-            for i in (-1, 0, 1):
-                q = p + .025 * i * Z
-                leaf("Enamel", "Knuckles").bar(q - .012 * Z, q + .012 * Z, .0042, 16)
+from pxr import Gf, UsdGeom
+from skin_mesh import grid, patch, inside, stud
+from skin_baggage import fillet
+from surfaces import X, Y, Z, unit
 
 
 def oil_flange(assembly, rim, host):
@@ -79,26 +49,153 @@ def oil_flange(assembly, rim, host):
         lid("Shield", "Knuckles").bar(q - .0095 * axis, q + .0095 * axis, .004, 10)
 
 
-def split(assembly):
-    """Transfer the pressed door blanks and their heads to their final hosts.
+# Common port and starboard drawing in millimetres. Start at the upper
+# forward radius and run aft. Keep the head under the root lower skin.
+SHUT = [[263,651],[-582,651],[-578,-354],[426,-418]]
+FRAME = [[226,632],[-548,630],[-548,255],[286,259]]
+# POH 6-10, table 6-4. Dimensions are to the extended tangents at the webs.
+CLEAR = [[255.5,637],[-570,640],[-570,-350.6],[369.8,-391.7]]
+PIN = np.array([.582,.379,0.])
 
-    The side and baggage blanks share a projection target during fitting.
-    Partition only these two local batches before writing the final prims.
-    """
-    for name in ("CabinStripe", "Rivets/Doors"):
-        key = "Airframe/" + name
-        # Antenna fitting can have published a temporary projection target.
-        assembly.stage.RemovePrim("/C172/" + key)
-        source = assembly.meshes.pop(key)
-        material, role, _, _ = assembly.metadata.pop(key)
-        points = np.vstack(source.points)
-        faces = np.vstack(source.faces)
-        normals = np.vstack(source.normals)
-        x, y, _ = points[faces].mean(axis=1).T
-        which = np.where(y < -1, 2, np.sign(x))
-        for side, hand in ((-1, "Left"), (1, "Right"), (2, "Baggage")):
-            selected = faces[which == side]
-            if len(selected):
-                ids, local = np.unique(selected, return_inverse=True)
-                host = assembly.group("Airframe/Doors/" + hand, role)
-                host(material, name).add(points[ids], local, normals[ids])
+
+def loop(corners, radii):
+    """Keep corresponding samples on the webs and all four corner arcs."""
+    q = np.array(corners, float)
+    arcs = [fillet(p,q[i-1],q[(i+1)%4],radii[i]) for i,p in enumerate(q)]
+    return np.vstack([np.vstack((a,np.linspace(a[-1],b[0],n)[1:-1]))
+                      for a,b,n in zip(arcs,arcs[1:]+arcs[:1],(14,18,16,18))])
+
+
+def inset(p, distance):
+    """Constant offset along the bisectors in the stamping plane."""
+    t = unit(p-np.roll(p,1,axis=0))
+    return p+distance*unit(t+np.roll(t,-1,axis=0))[:,::-1]*[-1,1]
+
+
+def form(q,side,depth=0):
+    """Longitudinal taper with a shallow turn under the cant rail."""
+    y,z = np.asarray(q).T
+    a = np.clip((250-z)/650,0,1)
+    b = np.clip((z-300)/360,0,1)
+    width = 555 + .008*y + (8+.008*y)*a - (11+.004*y)*b*b
+    return .001*np.stack((side*(width-depth), y, z),-1)
+
+
+def prepare(assembly):
+    """Carry the shared rail to the underside of the surveyed root."""
+    from skin_body import WALL_EDGE, RAIL
+    from skin_foils import wing_row, CAP_EDGE
+    from airframe_map import map_point
+
+    m = assembly.meshes
+    rib = map_point('wing', wing_row(CAP_EDGE, "Flap"))[:17]
+    for j,side in enumerate((-1,1)):
+        rail = m["Airframe/CabinWhite"].points[2*j][:WALL_EDGE][-len(RAIL)+2:]
+        rail[2:,2] = np.interp(rail[2:,1],rib[:,1],rib[:,2])-.0018
+        rail[2:,0] = form(rail[2:,1:]*1000, side)[:,0]
+        rows = m["Airframe/CabinTrim"].points[j].reshape(-1,33,3)
+        # Finish the underside above the sweep of the door return.
+        rows[:,-1] = rail[2:]
+        rows[:,-5:-1,2] = rows[:,-1:,2]+[.011,.006,.003,.0013]
+        jig = m["Airframe/CabinGlass"].points[0].reshape(19,65,3)
+        jig[-1,32::side][-6:] = rows[0,-6:]
+    assembly.group("Airframe","cabin_exterior")("DoorSeal","DoorRebates")
+
+
+def front(assembly, glass, wall, blank, side):
+    """Cut the finished wall, its doubler and its leaf on the same fixture."""
+    from skin_body import WALL_EDGE
+    hand = "Left" if side < 0 else "Right"
+    fixed = assembly.group("Airframe/Jambs", "cabin_exterior")
+    leaf = assembly.group("Airframe/Doors/"+hand, "cabin_exterior")
+    outline = blank[:WALL_EDGE]
+    # Form the A post on the final windshield curve before piercing the
+    # larger leaf. The transport jig has a narrower head.
+    from skin_screen import _form_jamb, POST
+    original = assembly.meshes["Airframe/CabinGlass"].points[0].reshape(19,65,3)
+    _, jamb = _form_jamb(original)
+    base = len(outline)-13-POST-1
+    outline[base:base+len(jamb)] = jamb * [side,1,1]
+    outline[base-1] = [side*.555,.435,.257]
+    post = form(np.array([[-598,-360],[-600,-250],[-600,-120],[-600,0],[-600,170],
+                          [-600,265],[-600,365],[-600,480],[-600,589],[-607,630]]),side)
+    seam = loop(SHUT,(94,99,111,154))
+    # Follow the last few millimetres of rise in the lower wing skin.
+    y,z = seam.T
+    z += np.minimum(9.,.000040*(y-8)**2)*np.clip((z-555)/96,0,1)**2
+    cut, edge = [form(inset(seam,d),side) for d in (-1.25,1.25)]
+    throat = form(loop(CLEAR,(85,92,107,132)),side,25)
+    if not inside(throat[:,1:],edge[:,1:]).all():
+        raise ValueError("Cabin flange outside door")
+    rim = np.vstack((outline,post[::-1]))
+    # Preserve the transported cheek stations in front of the cut.
+    q = blank[WALL_EDGE:]
+    guides = q[(q[:,1]>.431) & inside(q[:,1:],rim[:,1:])]
+    guides = np.vstack((guides,[side*.557,.416,.241]))
+    patch(wall,rim,[cut],(1,2),side<0,guides=guides)
+    rebate = assembly.meshes["Airframe/DoorRebates"]
+    n = side*X
+    grid(rebate,[cut,cut-.003*n,edge-.003*n],side<0,True)
+    grid(leaf("DoorSeal","DoorRebates"),[edge-.003*n,edge],side<0,True)
+    grid(fixed("Enamel","EntryReturn"),[cut-.003*n,cut-.025*n,throat],side<0,True)
+    seal = .52*(cut-.025*n)+.48*throat
+    grid(fixed("DoorSeal"),[seal,seal+.004*n,throat],side<0,True)
+    back = .64*edge+.36*(throat+.025*n)-.017*n
+    grid(leaf("Enamel","EntryFold"),[edge-.003*n,back],side<0,True)
+    grid(leaf("Enamel","EntryFlange"),[back,.38*back+.62*throat+.004*n],side<0,True)
+    frame = loop(FRAME,(68,71,72,79))
+    window = form(inset(frame,18),side)
+    def section(y,z):
+        return form(np.array([y,z])*1000,side)
+    patch(leaf("WhitePaint","CabinStripe"),edge,[window],(1,2),side<0,section,.076)
+    pane = assembly.group("Airframe/Doors/"+hand,"cabin_glass")("CabinGlass")
+    patch(pane,window,(),(1,2),side<0,section,.094)
+    trim = assembly.group("Airframe/Doors/"+hand+"/WindowSurrounds","cabin_exterior")
+    def strip(material,profile):
+        rows = [form(inset(frame,d),side,-h) for d,h in profile]
+        grid(trim(material),rows,side<0,True)
+    strip("DoorSeal", [(-1,-1),(-1,1),(2,1),(2,-1)])
+    strip("WhitePaint", [(1,0),(1,3),(17,3),(17,-2)])
+    strip("DoorSeal", [(16,0),(17,2),(23,1),(23,-3)])
+    for name,p in (("opening",cut),("leaf",edge),("flange",throat),
+                   ("frame",form(frame,side)),("seal",form(inset(frame,23),side))):
+        glass[name+hand] = p
+    glass[side,"door"] = window[::side]
+    return post
+
+
+def pivots(stage):
+    """Left rotation is negative about the vertical hinge, right positive."""
+    for hand,s in (("Left",-1),("Right",1)):
+        door = UsdGeom.Xform.Define(stage,"/C172/Airframe/Doors/"+hand)
+        pin = Gf.Vec3d(*(PIN*[s,1,1]))
+        door.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble,"pivot").Set(pin)
+        door.AddRotateZOp(UsdGeom.XformOp.PrecisionDouble).Set(0.)
+        door.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble,"back").Set(-pin)
+
+
+def hinges(part, fixed, wall, side):
+    """Support the two measured straps on one vertical bearing line."""
+    n = side*X
+    for z in (.195,-.254):
+        pin = PIN*[side,1,1]+z*Z
+        # Leave an annulus around the pin and axial clearance at knuckle ends.
+        fixed("Chrome","HingePins").bar(pin-.027*Z,pin+.027*Z,.0032,12)
+        for j in (-1,0,1):
+            host = fixed if j==0 else part
+            a = pin+j*.017*Z
+            host("WhitePaint","Knuckles").revolve(a,Z,[
+                (-.0077,.0036),(-.0077,.007),(.0077,.007),(.0077,.0036)
+            ],16,True)
+            flag = 1 if j==0 else -1
+            host("WhitePaint","HingeWeb").box(a+flag*.009*Y,(.005,.009,.013))
+            depth = .005 if j == 0 else .009
+            host("WhitePaint","HingeWeb").box(a+flag*.012*Y-depth*n,(2*depth+.001,.004,.013))
+        base = wall.point(pin[1:]+[.049,0],side,.0025)
+        # The lower leaf sweeps under the web. Extend the fixed pad
+        # outward at its aft edge, clear of the leading corner.
+        fixed("WhitePaint","HingeWeb").box(pin+.022*Y-.008*n,(.004,.024,.013))
+        fixed("WhitePaint","HingeWeb").box(pin+.033*Y-.014*n,(.015,.005,.013))
+        fixed("WhitePaint","HingePads").box(base,(.045,.006,.044),.014,5,(-side*Y,n,Z),.001)
+        for dy,dz in ((.028,.012),(.045,.006),(.035,-.013)):
+            stud(fixed("Fasteners"),base+.003*n+(dy-.038)*Y+dz*Z,n,.0047)

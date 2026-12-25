@@ -176,27 +176,13 @@ def _form_normals(rows):
     return np.vstack((n.reshape(-1,3),top[POST+1:].reshape(-1,3)))
 
 
-def _roll_corner(wall, grid):
+def _roll_corner(grid):
     """Re-space the first bay where the rounded sill turns onto the post."""
     # A line from the old first station to the post cuts across the new
     # opening. Carry the joint and its wall-side support under the arc.
     hand = np.sign(grid[0,-1,0])
-    joint = grid[1,-1].copy()
     grid[1,-5:,1:] = [[.592,.291], [.556,.281], [.516,.271], [.475,.265], [.435,.257]]
     grid[1,-2:,0] = hand * np.array([.553,.555])
-    offset = 0
-    for p,f in zip(wall.points, wall.faces):
-        end = np.linalg.norm(p-grid[0,-1],axis=1) < 1.e-6
-        start = np.linalg.norm(p-joint,axis=1) < 1.e-6
-        edges = f-offset
-        adjacent = edges[end[edges].any(1) & start[edges].any(1)]
-        if len(adjacent):
-            support = adjacent[~(start | end)[adjacent]].item()
-            p[support] = [hand*.557, .416, .241]
-            p[start] = grid[1,-1]
-            return
-        offset += len(p)
-    raise ValueError("missing common apron and wall edge")
 
 
 def _fair_apron(assembly, delta):
@@ -207,7 +193,7 @@ def _fair_apron(assembly, delta):
         # Fade to zero at the firewall, including both copies of the centreline.
         grid[1:-1,:29] += (1-np.arange(1,7)/7)[:,None,None]*delta[:29]
         grid[1:-1,1:-1] += .25*np.diff(grid[:,1:-1],n=2,axis=0)
-        _roll_corner(assembly.meshes['Airframe/CabinWhite'], grid)
+        _roll_corner(grid)
     skin_shoulder.press(assembly)
     for p,n in zip(apron.points[:2], apron.normals[:2]):
         grid = p.reshape(8,33,3)
