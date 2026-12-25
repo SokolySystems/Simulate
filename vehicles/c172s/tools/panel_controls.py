@@ -1,7 +1,7 @@
 """Avionics stack, lower switch panel, sculpted yokes, pedestal controls and pedals."""
 
 import numpy as np
-from switch_panel import washer
+from switch_panel import legend, washer
 from surfaces import (
     X,
     Y,
@@ -11,6 +11,7 @@ from surfaces import (
     retaining_screw,
     rounded,
     smooth_curve,
+    unit,
 )
 
 
@@ -207,6 +208,11 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
     u, v = np.array(rim).T
     # The bottom of the leather face projects farther aft than the crown.
     shield = np.outer(u, X) + np.outer(v, Z) + np.outer(.152 * (v - .064), Y)
+    # The moulded face leans slightly left at the crown (0393, 0420).
+    height = (v + .046) / .115
+    shield += np.outer(.00068 - .00268 * height, X)
+    shield += np.outer(-.00319 + .00273 * height, Y)
+    shield += np.outer(.0008 - .00052 * height, Z)
     wheel.loft([center + y * Y + r * shield for y, r in
                 ((.031, .55), (.015, .97), (-.023, 1.03), (-.029, 1.00))])
     group("HubLeather").loft([center + y * Y + r * shield for y, r in
@@ -290,8 +296,9 @@ def trim_scale(assembly, fixed, fascia, trim_pointer_m):
 
 def power_controls(assembly, fixed, fascia, power_travel, flap_step):
     """Throttle, vernier mixture, and slotted flap selector in lower panel axes."""
-    for x, channel, finish in ((0.002, "throttle_left", "Yoke"), (0.062, "mixture_left", "Red")):
-        center = np.array([x, 0.493, -0.066])
+    for x, channel, finish in ((0.0012, "throttle_left", "Yoke"), (0.062, "mixture_left", "Red")):
+        height = -.0675 if finish == "Yoke" else -.066
+        center = np.array([x, .493, height])
         group = assembly.group(
             "Cabin/Controls/" + channel,
             "cockpit_control",
@@ -299,7 +306,7 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
         )
         # The origins and the whole 62 mm slide are shared with the old
         # mechanism. Leave some bright shaft between grip and barrel at full in.
-        mount = np.array([x, .596, -.066])
+        mount = np.array([x, .596, height])
         fixed("Alloy").revolve(mount, -Y, [(0, .016), (.006, .016), (.008, .014)], 6)
         if finish == "Yoke":
             fixed("Brushed").revolve(mount, -Y, [(.007, .012), (.046, .012), (.048, .014)])
@@ -341,7 +348,7 @@ def flap_gate(assembly, fixed, fascia, step):
     fixed("Ivory").box((.1707, .590, -.061), (.002, .001, .016), .001, 3)
     for i in range(4):
         z = -.055 - (i * step + extra if i else 0)
-        assembly.display(fascia + f"/Placards/Flap{i}", (.1657, .591, z), .008, .005, str(10 * i))
+        assembly.display(fascia + f"/Placards/Flap{i}", (.1657, .591, z), .008, .005, f"{10 * i}°")
         fixed("Ivory").box((.1618, .590, z), (.001, .001, .0005))
         fixed("HardRubber").bar((.187, .593, z), (.187, .591, z), .0025, 14)
     for text, z in (("WING", -.060), ("FLAPS", -.087)):
@@ -354,7 +361,8 @@ def flap_gate(assembly, fixed, fascia, step):
     for x in (.160, .196):
         for z in (-.049, -.1005):
             retaining_screw(fixed, np.array([x, .5942, z]), -Y, .0032)
-    assembly.display(fascia + "/Placards/Flaps", (.179, .594, -.115), .044, .012, "AVOID SLIPS WITH\nFLAPS EXTENDED")
+    legend(assembly, "Flaps", "AVOID SLIPS WITH", 176.8, -107.65, 40.2, 4.45, .5936, horizontal=.165)
+    legend(assembly, "FlapsExtended", "FLAPS EXTENDED", 176.8, -112.1, 40.2, 4.45, .5936, horizontal=.149)
     flap = assembly.group(
         "Cabin/Controls/Flap", "cockpit_control",
         [("flap_selector", (0, 0, 0), -Z, step, True),
@@ -403,11 +411,11 @@ def pedestal(assembly, fixed, fascia):
     """Microphone clip, coiled lead, ashtray, shutoff and selector on the floor plinth."""
     # 0395, 0407 and the navigator close-ups put the crown 27 mm
     # forward of the cord outlet. Tilt the grip, clip and grille together.
-    p = np.array([.036, .5567, -.2175])
-    up = Z + .22 * Y
+    p = np.array([.037, .5563, -.2177])
+    up = Z + .212 * Y - .020 * X
     up /= np.linalg.norm(up)
-    inward = np.cross(up, X)
-    basis = (X, inward, up)
+    inward = unit(np.cross(up, X))
+    basis = (np.cross(inward, up), inward, up)
     fixed("HardRubber").box(p + .017 * inward, (.048, .036, .060), .005, 3, basis)
     for side in (-1, 1):
         fixed("HardRubber").box(p + side * .021 * X - .017 * up, (.005, .024, .043), .002, 3, basis, bevel=.001)
@@ -423,7 +431,7 @@ def pedestal(assembly, fixed, fascia):
         fixed("Charcoal").bar(p - .013 * X - .012 * inward + dz * up, p + .013 * X - .012 * inward + dz * up, .001, 8)
     fixed("HardRubber").box(p - .011 * inward + .050 * up, (.030, .004, .009), .002, 3, basis)
     # The lead hangs below the handpiece and turns back up to the jack on its right.
-    curve = smooth_curve([(.036, .544, -.275), (.041, .538, -.336), (.044, .532, -.379),
+    curve = smooth_curve([(.038, .543, -.275), (.041, .538, -.336), (.044, .532, -.379),
                           (.106, .520, -.435), (.151, .536, -.419), (.158, .544, -.322),
                           (.149, .556, -.227), (.112, .582, -.157), (.084, .594, -.157)], 810, samples_per_seg=180)
     u = np.linspace(0, 1, len(curve))
@@ -447,13 +455,8 @@ def pedestal(assembly, fixed, fascia):
         guides.append(guide)
     fixed("BlackGloss").sweep(cable, .0021, guides, 7)
     fixed("Chrome").bar((.080, .594, -.157), (.098, .594, -.157), .006)
-    # MS33558 has capitals only. Retain the legible lines in 0395 and 0406.
-    ignition = (
-        "THIS AIRCRAFT IS EQUIPPED WITH AN\nELECTRONIC IGNITION SYSTEM THAT\n"
-        "REQUIRES CONTINUOUS ELECTRICAL POWER"
-    )
+    ignition_placard(assembly, fixed, fascia)
     for name, text, x, z, w, h in (
-        ("Ignition", ignition, .004, -.161, .076, .024),
         ("Jack", "MIKE\nJACK", .066, -.155, .023, .012),
         ("Category", "THE MARKINGS AND PLACARDS INSTALLED IN\n"
          "NORMAL CATEGORY\nNO ACROBATIC MANEUVERS INCLUDING\nSPINS APPROVED",
@@ -461,7 +464,7 @@ def pedestal(assembly, fixed, fascia):
         ("Utility", "UTILITY CATEGORY\nSPIN RECOVERY\nFLIGHT INTO KNOWN ICING CONDITIONS\nDAY - NIGHT - VFR - IFR", .0285, -.371, .106, .028),
         ("Shutoff", "FUEL SHUTOFF\nPULL OFF", .042, -.426, .042, .013),
     ):
-        upper = name in ("Ignition", "Jack")
+        upper = name == "Jack"
         slope = .25 if upper else -.04
         y = (.587 + .25 * (z + .161)) if upper else .577 - .04 * (z + .344)
         path = fascia + "/Placards/" + name
@@ -480,10 +483,47 @@ def pedestal(assembly, fixed, fascia):
     selector(assembly, fixed, fascia)
 
 
+def ignition_placard(assembly, fixed, fascia):
+    """The label above the handpiece follows the upper slope of the plinth."""
+    def face(x, z, inset=0.):
+        return .001 * np.array([x, 587.05 + .246 * (z + 160.5) - inset, z])
+
+    # The turned corner hides the beginnings of the last two lines in
+    # 0395, 0407 and 0411–13. Keep only the lettering visible beyond it.
+    lines = (
+        (-30.9, "THIS AIRCRAFT IS EQUIPPED WITH AN"),
+        (-30.9, "ELECTRONIC IGNITION SYSTEM THAT"),
+        (-30.9, "REQUIRES CONTINUOUS ELECTRICAL POWER."),
+        (-30.9, "DO NOT OPERATE AIRCRAFT WITH"),
+        (-25.9, "W BATTERY VOLTAGE OR AN"),
+        (-21.5, "ERATIVE CHARGING SYSTEM."),
+    )
+    for i, (left, text) in enumerate(lines):
+        path = fascia + "/Placards/Ignition" + (str(i) if i else "")
+        z = -152.9 - 3.03 * i
+        centre = face((39.2 + left) / 2, z, .17)
+        assembly.display(path, centre, .001 * (39.2 - left), .003, text)
+        mesh = assembly.meshes[path]
+        mesh.points[0][:, 1] += .246 * (mesh.points[0][:, 2] - centre[2])
+        mesh.normals[0][:] = unit(-Y + .246 * Z)
+        # Different tracking on each line brings both ends up to the keyline.
+        margin = (.211, .217, .149, .251, .261, .235)[i]
+        assembly.uvs[path] = [(margin, .886), (1 - margin, .886),
+                              (1 - margin, .114), (margin, .114)]
+
+    corners = np.array([face(x, z) for x, z in (
+        (-32, -150.5), (-32, -158.6), (-21.3, -170.5), (40.1, -170.5), (40.1, -150.5))])
+    fixed("HardRubber").loft([corners + .00042 * Y, corners])
+    for a, b in zip(corners, np.roll(corners, -1, axis=0), strict=True):
+        fixed("Ivory").bar(a - .00023 * Y, b - .00023 * Y, .00016, 5)
+    fold = np.array([face(-33, -158.4, .4), face(-21, -171, .4), face(-21.8, -164.9, 2)])
+    fixed("DoorTrim").loft([fold + .0002 * Y, fold])
+
+
 def selector(assembly, fixed, fascia):
     """The white lever and its plate sit just above the floor in 0395 and 0406."""
-    fuel = np.array([-.002, .510, -.4645])
-    angle = np.radians(10)
+    fuel = np.array([-.002, .5103, -.4639])
+    angle = np.radians(8.5)
     along = Y * np.cos(angle) + Z * np.sin(angle)
     normal = np.cross(X, along)
     axes = (X, normal, -along)
@@ -537,8 +577,10 @@ def pedals(assembly, pedal_travel):
             [("yaw", (0, 0, 0), Y, pedal_travel * side, True)],
         )
         for pilot, y in ((-.2395, .863), (.2385, .871)):
-            center = np.array([pilot + side * .078, y, -.433])
-            angle = np.radians(-20)
+            # The two right tread faces are set slightly farther forward.
+            bias = (.0014, .0034, -.0024) if pilot > 0 else (-.0003, .0006, -.0014)
+            center = np.array([pilot + side * .078, y, -.433]) + bias
+            angle = np.radians(-16.5 if pilot > 0 else -20)
             up = np.cos(angle) * Z - np.sin(angle) * Y
             aft = np.cross(X, up)
             axes = (X, -aft, up)
@@ -555,7 +597,7 @@ def pedals(assembly, pedal_travel):
                 normals += np.outer(taper * normals[:, 0], up)
                 normals /= np.linalg.norm(normals, axis=1)[:, None]
                 points[:, 0] += (local @ X) * .22 * slope
-            pedal("BluedSteel").bar(center + .012 * Y, center + .018 * Y - .158 * Z, .014, 16)
+            pedal("BluedSteel").bar(center + .012 * Y, center + .018 * Y - .129 * Z, .014, 16)
             for col in (-1.5, -.5, .5, 1.5):
                 for dz, pitch in ((-.0065, .0293), (.023, .0266), (.052, .0239)):
                     p = center + col * pitch * X + dz * up + .010 * aft

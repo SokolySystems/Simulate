@@ -121,22 +121,35 @@ def door_rails(part, side):
         samples_per_seg=4,
     )
 
-    def rail(y, z, ceiling):
-        return [
-            (side * x, y, h)
-            for x, h in [
-                (0.530, z),
-                (0.504, z),
-                (0.493, z + 0.003),
-                (0.485, z + 0.013),
-                (0.479, z + 0.026),
-                (0.473, ceiling - 0.025),
-                (0.468, ceiling),
-                (0.519, ceiling),
-            ]
-        ]
-
-    canopy.section(part("DoorTrim"), [rail(*sample) for sample in upper])
+    # The trim screws and the vent lip have different depths in 0399
+    # and 0405. Taper the retaining strip inwards at the front post.
+    marks = [(-.5725, .4859, .4949), (-.346, .4884, .5068),
+             (-.0713, .449, .5068), (.094, .4227, .4988)]
+    stations, lateral, heights = np.transpose(marks)
+    strip, shoulder = [], []
+    for y, low, high in upper:
+        centre = np.interp(y, stations, heights)
+        width = np.interp(y, stations, lateral) + .0023
+        blend = np.interp(y, [-.654, -.5725, .094, .191], [0, 1, 1, 0])
+        z = (1 - blend) * (low + .013) + blend * centre
+        x = (1 - blend) * .477 + blend * width
+        profile = [(.525, z - .008), (x + .005, z - .010), (x, z - .007),
+                   (x, z + .009), (x + .006, z + .011), (.525, z + .011)]
+        strip.append([(side * u, y, h) for u, h in profile])
+        # Sweep around the side outlet, leaving the face of the black
+        # nozzle clear of the dome. Turn inwards above it at the roof.
+        bell = np.exp(-((y + .506) / .088)**2)
+        h = max(high, z + .098) + .053 * bell
+        inner = x - .006 - .005 * bell
+        profile = [(.519, z + .010), (x + .001, z + .010), (x - .001, z + .014),
+                   (inner, .55 * z + .45 * h), (inner - .004, h - .032),
+                   (min(inner - .014, .410), h - .010), (.384, h + .008),
+                   (.393, h + .016), (.519, h + .016)]
+        shoulder.append([(side * u, y, zz) for u, zz in profile])
+    canopy.section(part("DoorTrim"), strip)
+    canopy.section(part("Liner"), shoulder)
+    for y, x, z in marks:
+        retaining_screw(part, [side * (x + .0023), y, z], -side * X, .0032)
     lower = catmull_rom(
         [
             (-0.641, 0.085),
@@ -187,13 +200,21 @@ def moulding(part, side):
     # The diagonal creases continue forward all the way under the dashboard.
     for y in np.r_[np.linspace(-.59, .35, 30, endpoint=False), np.linspace(.35, .972, 18)]:
         top = np.interp(y, [-.59, -.47, -.162, .31, .58, .832], [.064, .045, .069, .127, .128, .088])
-        z = np.r_[np.linspace(-.585, -.30, 7, endpoint=False), np.linspace(-.30, top, 31)]
+        # End behind the carpet upstand. Below this line the fuselage
+        # turns under the floor more sharply than the edge of the trim.
+        bottom = np.interp(y, [.49, .60, .70, .85], [-.569, -.553, -.524, -.539])
+        z = np.r_[np.linspace(bottom, -.30, 5, endpoint=False), np.linspace(-.30, top, 31)]
         slope = -.020 + .063 * y
         forward = np.clip((y - .302) / .045, 0, 1)
         x = .482 - .013 * forward
+        # The forward kick panel is a separate moulding, fastened to the
+        # jamb below the outlet. Leave space for the return on its face.
+        recess = np.interp(y, [.265, .30, .465, .605], [0, 1, 1, 0])
+        x += .030 * recess
         x -= .009 * np.exp(-((z - slope) / .019)**2)
         x -= .012 * np.exp(-((z - slope + .196) / .020)**2)
-        x -= .012 * forward * np.exp(-((z + .146 - .47 * (y - .28)) / .028)**2)
+        x -= .008 * forward * np.exp(-((z + .146 - .47 * (y - .28)) / .028)**2)
+        x -= .009 * forward * np.exp(-((z + .157 + .24 * (y - .30)) / .011)**2)
         x -= .007 * np.exp(-((z + .34) / .046)**2)
         # Pulled-in latch well and the parting line of the forward trim.
         x += .015 * np.exp(-((y - .157) / .083)**4 - ((z + .094) / .031)**4)
@@ -203,9 +224,15 @@ def moulding(part, side):
         clearance = np.interp(y, [.33, .49, .585, .664], [0, 1, 1, 0])
         clearance *= np.clip((z + .166) / .108, 0, 1)
         x += clearance * (.497 - x)
+        outer_x = footwell.sill(y, z)
+        x -= .506 - outer_x
+        # Leave a continuous rebate for the curved kick plate. Its
+        # stations are coarser than the moulding at the turn of the sill.
+        rebate = np.clip((y - .275) / .033, 0, 1) * np.clip((-.249 - z) / .032, 0, 1)
+        x += rebate * np.maximum(0, outer_x - .011 - x)
         inner = np.column_stack([side * x, np.full_like(z, y), z])
         outer = inner[::-1].copy()
-        outer[:, 0] = side * .506
+        outer[:, 0] = side * outer_x[::-1]
         loops.append(np.vstack([inner, outer])[::side])
     part("DoorTrim", "DoorCards").brow(loops, hard_sides=True)
     axes = (Y, -X, Z)
@@ -222,9 +249,35 @@ def moulding(part, side):
         loops.append([side * (.495 - depth / 2), y, -.147 + .040 * y] +
                      np.outer(u, X) - np.outer(v, Z))
     part("DoorTrim", "Armrest").loft(loops)
-    for y in (-.445, -.215, .089, .284, .43, .568):
+    forward_trim(part, side)
+    for y in (-.445, -.215, .089, .284, .568):
         x = .495 if y > .55 else (.485 if y > .31 else .476)
         retaining_screw(part, [side * x, y, -.020 + .063 * y], -side * X, .0028)
+
+
+def forward_trim(part, side):
+    """0393, 0398. A shallow tapered ledge with two studs and a curved lower return."""
+    loops = []
+    for y, top, bottom, depth in ((.285, -.032, -.133, .021), (.293, -.030, -.139, .033),
+                                  (.310, -.027, -.134, .040), (.352, -.022, -.116, .041),
+                                  (.406, -.008, -.088, .031), (.453, .004, -.051, .019),
+                                  (.492, .007, -.018, .011), (.516, .010, -.004, .006)):
+        sx, sz = rounded(depth, top - bottom, min(.005, depth * .46), 3).T
+        # Pull the lower corner back into the wall.
+        roll = .24 * np.maximum(-sz, 0.) * (.5 - sx / depth)
+        loops.append(np.column_stack([side * (.499 - depth / 2 + sx + roll),
+                                      np.full_like(sx, y), (top + bottom) / 2 + sz]))
+    canopy.section(part("DoorTrim", "KickPanel"), loops)
+    for x, y, z in ((.4758, .353, -.022), (.4712, .329, -.025)):
+        retaining_screw(part, [side * x, y, z], Z, .005)
+    for x, y, z in ((.495, .452, .005), (.476, .308, -.151), (.478, .301, -.013)):
+        retaining_screw(part, [side * x, y, z], -side * X, .0036)
+    # Narrow return against the lower seal at the front edge of the door.
+    path = [(side * .480, .290, .124), (side * .483, .288, -.012),
+            (side * .484, .296, -.149), (side * .477, .304, -.349),
+            (side * .465, .323, -.557)]
+    part("WindowTaupe").sweep(path, 1., X, section=rounded(.013, .013, .004, 3))
+    part("Retainer").sweep(np.array(path) - .009 * Y, .003, X, 7)
 
 
 def inlay(mesh, side, edge):

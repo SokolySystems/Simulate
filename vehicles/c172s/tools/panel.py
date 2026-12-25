@@ -180,7 +180,7 @@ def deck_surface(y, x):
     # 0414 and 0417 show an asymmetric fall at the pilot's shoulder.
     deck = crown + (profile - crown) * mix * np.clip((.446 - abs(x)) / .073, 0, 1)
     fall = np.interp(x, [-.446, -.380, -.245, -.103, -.012, .145, .220, .300],
-                    [0., -.0055, -.0044, .0025, -.001, -.002, .0004, 0.])
+                    [0., -.0067, -.0044, .0034, -.001, -.0024, -.00025, 0.])
     return deck + fall * np.interp(y, [.60, .628, .672, .735], [0, 1, 1, 0])
 
 
@@ -253,8 +253,8 @@ def deck_fittings(part):
 
     seam = [on_deck(x, .650, .00055) for x in np.linspace(-.417, .417, 96)]
     part("HardRubber").sweep(seam, .0012, Y, 6)
-    for x, y in ((-.3796, .6435), (-.2455, .6349), (-.1022, .6285), (-.0118, .6428),
-                 (.1428, .6458), (.2228, .6451), (.296, .6458), (.3898, .6491)):
+    for x, y in ((-.3802, .6451), (-.2455, .6349), (-.1035, .6272), (-.0118, .6428),
+                 (.1428, .6458), (.2229, .6446), (.296, .6458), (.3898, .6491)):
         p = on_deck(x, y, .0007)
         slope = (deck_surface(y, x + .001) - deck_surface(y, x - .001)) / .002
         n = (Z - slope * X) / np.hypot(1., slope)
@@ -293,7 +293,9 @@ def deck_fittings(part):
             part("AnodizedBlack").add([*skin(u, v, .002), base], aperture)
     for x, y in ((.044, .662), (.108, .661), (.168, .662), (.168, .690),
                  (.167, .719), (.114, .718), (.057, .718), (.052, .690)):
-        retaining_screw(part, on_deck(x, y, .002), Z, .0019)
+        # Countersink the retaining heads into the flange.
+        rear = y - .00062 - .00037 * (x - .115) / .060
+        retaining_screw(part, on_deck(x + .0002, rear, .00092), Z, .0019)
 
     # 0414 and 0416. The paired demister slots have two black studs and a
     # narrow rolled edge. The deck falls away rapidly beneath their ends.
@@ -313,8 +315,8 @@ def deck_fittings(part):
         for u in ((-.035, .037) if side == 1 else (-.037, .024)):
             part("AnodizedBlack").revolve(slot(u, -.007, 0.), Z,
                 [(0., .0055), (.006, .0055), (.009, .004), (.010, .002)], 14)
-        for u in (-.048, .049):
-            retaining_screw(part, slot(u, -.0055, .0014), Z, .0018)
+        for u in (-.048, .0435) if side > 0 else (-.0415, .0425):
+            retaining_screw(part, slot(u, -.0099 if u > 0 else -.0055, .0014), Z, .0018)
 
 
 def mount_instrument(assembly, part, path, center, face, case):

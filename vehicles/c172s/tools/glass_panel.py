@@ -74,6 +74,8 @@ def encoder(assembly, path, name, centre, double=False, scale=1.0):
     collar.bar(centre, centre - 0.001 * Y, scale * (0.010 if double else 0.008), 32)
     if double:
         shoulder, reach = (.011, KNOB) if path.endswith("MainDisplay") else (.016, .030)
+        if path.endswith("SecondRadio"):
+            reach = .0294
         outer = control(assembly, base + "/Outer", centre, "HardRubber")
         fluted_grip(outer, -0.001 * Y, -Y, .009 * scale, shoulder - .002, teeth=40)
         outer.bar((.001 - shoulder) * Y, -shoulder * Y, .007 * scale, 32)
@@ -207,7 +209,7 @@ def navigator(assembly, path):
 
 def second_radio(assembly, path):
     encoder(assembly, path, "VolumeKnob", at(-71, -6), scale=.67)
-    encoder(assembly, path, "TuningKnob", at(66, -1), True, .8)
+    encoder(assembly, path, "TuningKnob", at(64.4, -.15), True, .8)
     buttons(assembly, path, [
         ("Monitor", "MON", -71, 7), ("Com", "", -56, 7), ("Nav", "", -56, -6),
         ("Swap", "", 51, 9), ("Menu", "MENU", 68, 11),
@@ -296,12 +298,12 @@ def sheet_breakers(assembly):
                 height = z - (i - 3) * .00015
             c = np.array([x, panel_sheet.FRONT, height])
             collar = part("Alloy", "Brushed")
-            collar.bar(c, c - .0009 * Y, .0076, 24)
+            collar.bar(c, c - .0013 * Y, .0076, 24)
             collar.bar(c - .0008 * Y, c - .0034 * Y, .0075, 6)
             collar.revolve(c, -Y, [(.0034, .0066), (.0038, .0069), (.0052, .0065)])
             # Raised edge of the spring washer shows beyond the six flats.
-            collar.revolve(c, -Y, [(.0008, .0076), (.0012, .0077), (.0014, .0072),
-                                   (.0014, .0065), (.0008, .0065)], 24, True)
+            collar.revolve(c, -Y, [(.0012, .0076), (.0016, .0077), (.0018, .0072),
+                                   (.0018, .0065), (.0012, .0065)], 24, True)
             face = c - .01136 * Y
             part("HardRubber").revolve(face, Y, [
                 (.0002, .0043), (.0006, .005), (.0014, .0053), (.002, .0053),

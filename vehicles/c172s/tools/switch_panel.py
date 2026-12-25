@@ -126,6 +126,17 @@ def ignition(assembly, part):
         points[:] = p - .0013 * Y + .021 * radial + np.outer(points[:, 0], along) + np.outer(points[:, 2], radial)
 
 
+def bank_face(z):
+    """Depth of the tilted switch strip in lower fascia axes, measured in 0408 and 0410."""
+    return .58955 + .047 * (z + .085)
+
+
+def bank_text(assembly, name, text, x, z, width, height):
+    label(assembly, name, text, x, z, width, height)
+    points = assembly.meshes[PATH + name].points[0]
+    points[:, 1] = bank_face(points[:, 2])
+
+
 def switches(assembly, part):
     ignition(assembly, part)
     for x in (-.405, -.394):
@@ -133,12 +144,17 @@ def switches(assembly, part):
     label(assembly, "Master", "MASTER", -.400, -.0525, .027, .006)
     label(assembly, "Battery", "ALT  BAT", -.400, -.098, .031)
     label(assembly, "MasterOn", "ON", -.420, -.067, .012)
+    # Match the label plane separately from the ends of the switches.
+    # The printed strip projects 4 mm at the top and 7 mm at the foot.
+    up = (Z + .047 * Y) / np.hypot(1., .047)
+    part("Crackle", "SwitchStrip").box((-.2725, bank_face(-.076) + .0045, -.076),
+                                       (.228, .008, .089), .003, 3, (X, np.cross(up, X), up), .001)
     names = ("FLAP", "INST", "AVN\nBUS 1", "AVN\nBUS 2", "TURN\nCOORD",
              "INST\nLTS", "G5", "ALT\nFLD", "WARN", "ELT")
     for i, (text, amps) in enumerate(zip(names, ("10", "5", "15", "15", "5", "5", "5", "5", "5", "1"))):
         x = -.3762 + i * .0207 + (.0205 if i > 6 else 0)
         p = np.array([x, FACE, -.05545 - i * .00011])
-        part("Retainer").bar(p, p - .005 * Y, .0077, 12)
+        part("Retainer").bar(p, p - .006 * Y, .0077, 12)
         length = .0142 if i == 6 else .0098
         part("Yoke" if i == 6 else "Ivory").bar(p - .004 * Y, p - length * Y, .0058)
         key = PATH + f"Breaker{i}"
@@ -146,34 +162,48 @@ def switches(assembly, part):
         if i != 6:
             assembly.metadata[key] = "Ivory", "display_surface", (), amps
         if text:
-            label(assembly, f"Bus{i}", text, x, -.042, .0165, .006 if i < 2 else .010)
-    label(assembly, "Lights", "LIGHTS", -.313, -.073, .03, .0055)
+            title_x = -.3148 + .02053 * (i - 3) + (.020 if i > 6 else 0.)
+            title_x -= .001 if i == 2 else 0.
+            height = -.04408 if i < 2 else -.04208
+            bank_text(assembly, f"Bus{i}", text, title_x, height, .017,
+                      .0059 if i < 2 or i == 6 or i > 7 else .0109)
+            assembly.uvs[PATH + f"Bus{i}"] = [(.053, 1), (.947, 1), (.947, 0), (.053, 0)]
+    bank_text(assembly, "Lights", "LIGHTS", -.31467, -.0787, .021, .0058)
     for i, text in enumerate(("FUEL\nPUMP", "BCN", "LAND", "TAXI", "NAV", "STROBE", "PITOT\nHEAT")):
         x = -.3762 + .02064 * i
         p = np.array([x, FACE, -.0956 - .00015 * i])
-        part("Chrome").bar(p, p - .005 * Y, .008, 6)
+        part("Chrome").bar(p, p - .0076 * Y, .008, 6)
         part("Retainer").bar(p - .004 * Y, p - .008 * Y, .0055)
         tip = p - .028 * Y - .006 * Z
         part("Brushed").bar(p - .008 * Y, tip, .0022, 12, tip=.0036)
         part("Chrome").bar(tip, tip - .001 * Y, .0034, 12, tip=.0029)
-        label(assembly, f"Light{i}", text, x, -.083, .020, .009)
-        label(assembly, f"Off{i}", "OFF", x, -.111, .011, .005)
+        mark = -.31539 + .02003 * (i - 3) + (.00055 if i == 2 else 0.)
+        paired = i in (0, 6)
+        bank_text(assembly, f"Light{i}", text, mark, -.08198 if paired else -.08495,
+                  .018, .0108 if paired else .0058)
+        bank_text(assembly, f"Off{i}", "OFF", mark, -.1117, .011, .0056)
+    for x in (-.343, -.286):
+        part("Ivory").box((x, .58985, -.0787), (.036, .0002, .0005))
+    for x in (-.361, -.268):
+        part("Ivory").box((x, .58975, -.0802), (.0005, .0002, .0035))
+    bank_text(assembly, "PumpOn", "ON", -.376, -.066, .011, .006)
+    bank_text(assembly, "AvionicsOn", "ON", -.2468, -.064, .009, .005)
     rocker(part, -.231, -.079, .019, .033, "Ivory")
-    label(assembly, "Avionics", "AVIONICS", -.231, -.052, .025, .005)
-    label(assembly, "AvionicsMaster", "MASTER", -.231, -.103, .023, .005)
+    bank_text(assembly, "Avionics", "AVIONICS", -.231, -.052, .025, .005)
+    bank_text(assembly, "AvionicsMaster", "MASTER", -.231, -.103, .023, .005)
     for i, text in enumerate(("A/P", "A/P TRIM", "")):
         p = np.array([-.211 + .0205 * i, FACE, -.097])
         part("Red" if i < 2 else "Retainer").bar(p, p - .008 * Y, .008)
         part("HardRubber").bar(p - .008 * Y, p - .010 * Y, .0055)
         if text:
-            label(assembly, f"AP{i}", text, p[0], -.084, .020, .006)
+            bank_text(assembly, f"AP{i}", text, p[0], -.084, .020, .006)
         assembly.display(PATH + f"APRating{i}", p - .0102 * Y, .006, .005, ("5", "1", "1")[i])
 
 
 def utility(assembly, part):
     knobs = (
-        (-.0535, -.066, "RADIO LT\nPANEL LT"),
-        (-.053, -.113, "GLARESHIELD LT\nPEDESTAL LT"),
+        (-.0535, -.066, None),
+        (-.053, -.113, None),
         (.282, -.0422, "CABIN HT"),
         (.280, -.0837, "CABIN AIR"),
     )
@@ -186,27 +216,85 @@ def utility(assembly, part):
                                             (.006, .011), (.012, .010), (.013, .009)])
         part("Alloy").revolve(tip, -Y, [(.012, .0077), (.015, .0077), (.016, .0065)])
         if i < 2:
-            label(assembly, f"Dimmer{i}", text, x, z + .020, .042, .010)
+            label(assembly, f"Bright{i}", "B\nR\nT", x - .018, z - .0014, .004, .014)
+            for sign in (-1, 1):
+                end = np.array([x - .014, .5944, z + .010 * sign])
+                part("Ivory").bar(end, end + .003 * X + .003 * sign * Z, .00025, 6)
         else:
             # Stacked, flush-left legends behind the shafts in 0396.
-            for row, line in enumerate((text, "PULL", "ON")):
-                width = (.018 if i == 2 else .020, .0105, .006)[row]
-                name = f"Vents{i}" + ("", "Pull", "On")[row]
-                label(assembly, name, line, x - (.039 if i == 2 else .030) + width / 2,
-                      z + .006 - row * .0042, width, .005)
+            for row, (suffix, (cx, cz, width, words)) in enumerate(zip(("", "Pull", "On"), (
+                ((261.4, -36.4, 20.9, text), (256.7, -40.6, 11.4, "PULL"),
+                 (254.2, -44.8, 6.4, "ON")) if i == 2 else
+                ((262.5, -74.5, 22.6, text), (256.9, -78.7, 11.2, "PULL"),
+                 (254.6, -82.9, 6.4, "ON"))
+            ), strict=True)):
+                legend(assembly, f"Vents{i}" + suffix, words, cx, cz, width, 4.0, horizontal=(.205, .192, .224)[row])
     part("Brushed").revolve((-.099, FACE, -.0975), -Y, [(0, .006),
                              (.0012, .006), (.0021, .0045), (.0024, .0035)])
     part("BluedSteel").bar((-.099, .593, -.0975), (-.099, .5915, -.0975), .0034)
-    label(assembly, "GoAround", "GO\nAROUND", -.099, -.112, .022, .012)
+    label(assembly, "GoAround", "GO\nAROUND", -.0994, -.113, .021, .0106)
     part("Chrome").bar((.034, FACE, -.112), (.034, .583, -.112), .003)
     part("Orange").bar((.034, .586, -.112), (.034, .574, -.112), .009)
     part("Nylon").bar((.034, .574, -.112), (.034, .573, -.112), .005)
-    label(assembly, "Alternate", "ALT\nSTATIC AIR\nPULL ON", .002, -.112, .030, .017)
-    label(assembly, "Speed", "MANEUVERING SPEED - 105 KIAS", -.059, -.037, .096, .007)
-    label(assembly, "Power", "THROTTLE\nPUSH\nOPEN", -.022, -.066, .020, .016)
-    label(assembly, "Mixture", "MIX\nPULL\nLEAN", .041, -.066, .015, .016)
-    starter = "PROTECT YOUR STARTER\nDO NOT CRANK STARTER\nFOR MORE THAN\n10 SECONDS"
-    label(assembly, "Starter", starter, .115, -.072, .064, .041)
+    power_legends(assembly)
+    starter_plate(assembly, part)
+
+
+def power_legends(assembly):
+    """Left edges and baselines on the fascia in the rectified 0407 and 0411 views."""
+    label(assembly, "Speed", "MANEUVERING SPEED - 105 KIAS", -.0602, -.0374, .069, .0064)
+    label(assembly, "Dimmer0", "RADIO LT\nPANEL LT", -.05515, -.04923, .0235, .01035)
+    for name, x, top, step, lines in (
+        ("Dimmer1", -75, -92, 4.4, (("GLARESHIELD LT", 38.6, .154), ("PEDESTAL LT", 30.5, .147))),
+        ("Alternate", -26.5, -109.6, 4.25, (("ALT", 8., .138), ("STATIC AIR", 25., .088),
+                                            ("PULL ON", 19.5, .145))),
+        ("Power", -24.75, -62.8, 4.42, (("THROTTLE", 22., .15), ("PUSH", 12., .17),
+                                         ("OPEN", 12., .17))),
+        ("Mixture", 32.8, -62.9, 4.43, (("MIX", 8., .137), ("PULL", 10.4, .116),
+                                          ("LEAN", 11.6, .165))),
+    ):
+        for i, (words, width, margin) in enumerate(lines):
+            key = name + (str(i) if i else "")
+            legend(assembly, key, words, x + width / 2, top - step * i, width + 2, 4.18,
+                   horizontal=margin)
+
+
+def legend(assembly, name, words, x, z, width, height, y=.59465, inset=.13, horizontal=.025):
+    """Single line in millimetres. Trim the atlas margin independently of the plate."""
+    label(assembly, name, words, .001 * x, .001 * z, .001 * width, .001 * height, y)
+    u = horizontal
+    assembly.uvs[PATH + name] = [(u, 1 - inset), (1 - u, 1 - inset), (1 - u, inset), (u, inset)]
+
+
+def starter_plate(assembly, part):
+    """0396 and 0409. The safety plate has nine lines in three sizes."""
+    part("HardRubber").box((.1135, .5946, -.070), (.063, .0006, .042))
+    # The panel face is capitals only. Draw the two exclamation points
+    # as separate strokes and omit the supplier's name.
+    for i, (txt, z, width, height) in enumerate((
+        ("PROTECT YOUR STARTER", -55, 54, 4.9),
+        ("THIS AIRCRAFT IS EQUIPPED WITH A", -61.6, 39., 2.58),
+        ("HIGH PERFORMANCE STARTER.", -64.45, 35., 2.58),
+        ("DO NOT CRANK STARTER", -68.45, 54.8, 4.1),
+        ("FOR MORE THAN", -72.85, 37.2, 4.1),
+        ("10 SECONDS", -77.15, 26.8, 4.1),
+        ("ALLOW 20 SECONDS TO COOL DOWN", -80.95, 39., 2.55),
+        ("BETWEEN ATTEMPTS. REPEAT UP TO 6 TIMES.", -84.0, 49., 2.55),
+        ("THEN LET STARTER COOL FOR 30 MINUTES.", -87.05, 47., 2.55),
+    )):
+        cx = 113.15
+        if i in (0, 5):
+            cx -= .6
+            mark = np.array([.001 * (cx + width / 2 + .65), .59385, .001 * z])
+            part("Ivory").box(mark + .00055 * Z, (.00055, .00016, .00215))
+            part("Ivory").box(mark - .00124 * Z, (.00055, .00016, .00055))
+        legend(assembly, "Starter" + (str(i) if i else ""), txt, cx, z, width, height, .5941,
+               inset=(.076 if i == 0 else .13),
+               horizontal=(.095, .083, .10, .177, .194, .174, .083, .078, .085)[i])
+    for z, w, h in ((-.070, .0618, .040), (-.0551, .059, .0078)):
+        for sign in (-1, 1):
+            part("Ivory").box((.1135, .5939, z + sign * h / 2), (w, .00025, .0005))
+            part("Ivory").box((.1135 + sign * w / 2, .5939, z), (.0005, .00025, h))
 
 
 def glovebox(part, angle=0.):
@@ -273,9 +361,5 @@ def lower_panel(assembly, part):
             retaining_screw(part, np.array([x, FACE, z]), radius=.0036)
     for x in (.0184, .049):
         retaining_screw(part, np.array([x, FACE, -.112]), radius=.004)
-    for z in (-.052, -.092):
-        part("Ivory").box((.115, FACE - .0006, z), (.064, .0003, .0007))
-    for x in (.0835, .1465):
-        part("Ivory").box((x, FACE - .0006, -.072), (.0007, .0003, .040))
     switches(assembly, part)
     utility(assembly, part)

@@ -322,7 +322,10 @@ def outlet(part, center, facing):
     else:
         # Flat cream mounting disc visible in profile in 0399 and 0405.
         part("DoorTrim").revolve(center, axis, [
-            (-.006, .051), (-.004, .054), (-.001, .054), (0., .052)], 40)
+            (-.006, .051), (-.004, .054), (-.001, .054), (0., .052)
+        ] if center[0] > 0 else [
+            (-.008, .030), (-.001, .030), (0., .029)
+        ], 40)
     # Turned satin-black retaining bezel with stepped inner groove.
     part("AnodizedBlack").revolve(
         center,
@@ -410,7 +413,17 @@ def post(inside, outer, edge, normal, up, side, aperture):
                      + np.outer(profile[:, 1] * depth / .077, Y))
     section(inside("DoorTrim"), loops)
     outlet(inside, np.array([side * .458, .535, .106]), -side * X - .42 * Y + .06 * Z)
-    retaining_screw(inside, [side * .4325, .193, .661], -Y, .0028)
+    # The top of the post folds back under the header. The return overlaps
+    # the outer crescent of the air outlet when viewed from across the cabin.
+    shoulder = []
+    for z, x in ((.505, .445), (.525, .427), (.545, .407), (.575, .386),
+                 (.598, .376), (.608, .375), (.620, .379), (.640, .391),
+                 (.652, .400), (.660, .413), (.663, .423)):
+        a, b = rounded(.486 - x, .023, .010, 4).T
+        shoulder.append(np.stack([side * (x + .486 + 2 * a) / 2, b + .1995,
+                                  np.full_like(a, z)], axis=1))
+    section(inside("DoorTrim"), shoulder)
+    retaining_screw(inside, [side * .423, .1875, .637], -Y, .0038)
     outlet(inside, np.array([side * .4295, .2877, .5743]), -.44 * side * X - Y - .57 * Z)
     for z in [0.353, 0.518]:
         p = np.array([side * 0.478, np.interp(z, edge[:, 2], edge[:, 1]) - 0.033, z])
