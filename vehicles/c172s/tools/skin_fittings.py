@@ -20,7 +20,7 @@ def aerials(assembly):
     part = assembly.group("Airframe", "cabin_exterior")
     hw = assembly.group("Airframe/AntennaHardware", "cabin_exterior")
     roof = Cast(meshes["Airframe/CabinTrim"], 2)
-    wing = Cast(meshes["Airframe/HighWingTrim"], 2)
+    wing = Cast(meshes["Airframe/WingServices/RootNose"], 2)
     fin = Cast(meshes["Airframe/Fin"])
     cone = Cast(meshes["Airframe/TailCone"], 2)
     for side, name, label in ((1, "Com1Whip", "Right"), (-1, "Com2Whip", "Left")):
@@ -124,32 +124,33 @@ def supports(assembly, side, hand, wing):
 
 
 def fuel_step(assembly, side, direction, root, section):
-    """Clamps and folded stop referenced to distance up the strut in 0435 and 0458."""
+    """Moulded saddle and outboard clamp referenced to distance up the strut in 0435 and 0458."""
     shoe = assembly.group("Airframe/ExteriorHardware", "wing_strut")
     norm = unit(np.cross(direction, Y)) * side
     across = unit(np.cross(norm, direction))
     axes = direction, across, norm
     station = .691 if side < 0 else .738
-    for distance in (station - .076, station + .076):
-        center = root + distance * direction
-        shoe("Brushed").sweep(center + np.outer([-.008, .008], direction),
-                              1.107, Y, section=section)
-        stud(shoe("Fasteners"), center + .025 * norm, norm, .004)
-    p = root + station * direction + .024 * norm
-    shoe("Enamel").box(p, (.176, .006, .071), .006, 3, (direction, norm, -across), .001)
-    shoe("RunwayDust").box(p + .004 * direction + .0036 * norm, (.100, .002, .054), .009, 4,
-                           (direction, norm, -across))
+    center = root + station * direction
+    # A white sleeve closely follows the teardrop and flares under the pad.
+    shoe("Enamel").sweep(
+        center + np.outer([-.085, -.078, -.064, .059, .072, .081], direction),
+        [1.01, 1.058, 1.084, 1.084, 1.055, 1.014], Y, section=section,
+    )
+    shoe("Brushed").sweep(center + np.outer([.068, .078], direction),
+                          1.092, Y, section=section)
+    p = center + .021 * norm
+    shoe("Enamel").box(p, (.151, .065, .010), .009, 3, axes, .002)
+    shoe("RunwayDust").box(p + .0057 * norm, (.096, .051, .002), .009, 4, axes)
     # The dark non-slip insert wears through to the metal at the
     # outboard corners and in a small patch at the heel.
     for i, (x, y, width) in enumerate(((-35, 19, 8), (-30, 15, 4), (42, -20, 7),
                                        (47, 16, 4), (-39, -13, 5), (-21, 17, 3))):
-        spot = p + .00472 * norm + .001 * (x * direction + y * across)
+        spot = p + .00678 * norm + .001 * (x * direction + y * across)
         shoe("Brushed").box(spot, (width * .001, .0004, .002 + .0007 * (i % 3)),
                             .0008, 2, (direction, norm, -across))
-    shoe("Enamel").box(p - .085 * direction + .008 * norm,
-                       (.005, .071, .019), .001, 2, axes)
-    for d in (-.077, .077):
-        stud(shoe("Fasteners"), p + d * direction + .003 * norm, norm, .004)
+    shoe("Enamel").box(p - .073 * direction + .006 * norm,
+                       (.011, .063, .018), .005, 3, axes, .002)
+    stud(shoe("Fasteners"), p + .067 * direction + .005 * norm, norm, .003)
 
 
 def axle_cuff(assembly, side, hand, end, travel, spring, lap_shift):
@@ -223,7 +224,7 @@ def pressure_mark(ink, leg, lap_shift):
         patch(ink, rings[0], rings[1:])
 
 
-def hinges(part, side):
+def hinges(part, fixed, side):
     """Swaged door hinge leaves. Station pairs in mm from 0435, 0457 and 0458."""
     n = side * X
     upper = [
@@ -239,9 +240,9 @@ def hinges(part, side):
         inset = .0036 if side < 0 else .005
         p = .538 * n + (y + inset) * Y + (z + (.0022 if high else 0)) * Z
         axes = -side * Y, n, Z
-        part("WhitePaint").box(p + 0.020 * Y, (0.047, 0.006, 0.042), 0.017, 5, axes, 0.001)
+        fixed("WhitePaint").box(p + 0.020 * Y, (0.047, 0.006, 0.042), 0.017, 5, axes, 0.001)
         for dy, dz in ((0.022, 0.012), (0.034, 0.006), (0.029, -0.013)):
-            stud(part("Fasteners"), p + 0.003 * n + dy * Y + dz * Z, n, 0.0047)
+            stud(fixed("Fasteners"), p + 0.003 * n + dy * Y + dz * Z, n, 0.0047)
         # Narrow the stamped leaf towards the last button. Each station is a closed section.
         span = 0.224 if high else 0.084
         end = p - span * Y - (0.014 if high else 0.0) * Z
@@ -258,19 +259,22 @@ def hinges(part, side):
         if not high:
             part("Enamel").bar(p + 0.006 * n, pin, 0.010, 12)
         for dz in (-0.017, 0, 0.017):
-            part("WhitePaint").bar(pin + (dz - 0.0077) * Z, pin + (dz + 0.0077) * Z, 0.007, 16)
-        part("Chrome").bar(pin - 0.027 * Z, pin + 0.027 * Z, 0.004, 12)
+            leaf = fixed if dz == 0 else part
+            leaf("WhitePaint").bar(pin + (dz - 0.0077) * Z, pin + (dz + 0.0077) * Z, 0.007, 16)
+        fixed("Chrome").bar(pin - 0.027 * Z, pin + 0.027 * Z, 0.004, 12)
 
 
 def door_latch(part, door, side):
     """Flush latch pans and the separate port lock barrel, 0435 and 0458."""
     n = side * X
     axes = (-side * Y, n, Z)
-    lever_y = -0.34 if side < 0 else -0.226
-    p = door.point((-0.292, 0.091), side, 0.0008)
+    # The latch pan and key barrel move with the outer panel.
+    dy, dz = (.027, .008) if side < 0 else (0, 0)
+    lever_y = -.34 if side < 0 else -.226
+    p = door.point((-.292 + dy, .091 + dz), side, .0008)
     part("Enamel").box(p, (0.163, 0.004, 0.043), 0.008, 4, axes, 0.001)
     part("DoorSeal").box(p + 0.0007 * n, (0.153, 0.005, 0.036), 0.006, 4, axes)
-    q = door.point((lever_y, 0.091), side, 0.004)
+    q = door.point((lever_y + dy, .091 + dz), side, 0.004)
     part("Brushed").bar(q + 0.013 * Z, q - 0.007 * Z, 0.009, 16)
     part("Brushed").box(q + 0.005 * n, (0.016, 0.017, 0.050), 0.004, 4, axes, 0.001)
     lever = [q + a * n + b * Z for a, b in (
@@ -280,7 +284,7 @@ def door_latch(part, door, side):
     if side < 0:
         part("Enamel").box(p + 0.027 * Y + 0.004 * n, (0.094, 0.0028, 0.029),
                            0.004, 3, axes, 0.0008)
-        lock = door.point((-0.166, 0.110), side)
+        lock = door.point((-.166 + dy, .110 + dz), side)
         part("Brushed").revolve(lock, n, [
             (-0.002, 0.013), (0.002, 0.013), (0.005, 0.011), (0.006, 0.009)
         ], 24)
@@ -289,7 +293,7 @@ def door_latch(part, door, side):
     for y, z in ((-0.382, 0.098), (-0.382, 0.074), (-0.317, 0.118), (-0.267, 0.117),
                  (-0.228, 0.117), (-0.202, 0.099), (-0.202, 0.075), (-0.244, 0.063),
                  (-0.302, 0.060), (-0.355, 0.060)):
-        stud(part("Fasteners"), door.point((y, z), side), n, 0.0028)
+        stud(part("Fasteners"), door.point((y + dy, z + dz), side), n, 0.0028)
 
 
 def luggage_latch(hw, door):
@@ -321,16 +325,20 @@ def boarding(assembly):
         side = "Left" if s < 0 else "Right"
         part = assembly.group("Airframe/Doors/" + side, "cabin_exterior")
         door_latch(part, door, s)
-        hinges(part, s)
+        hinges(part, hw, s)
         p = wall.point((.765, -.427), s)
         # The step is raked along the cowl, with the outer corners furthest aft.
         fore = unit(Y - .18 * n)
         across = unit(n + .18 * Y)
         axes = s * across, Z, -fore
         mid = p + .031 * n
-        hw("WhitePaint").box(mid, (.085, .005, .133), .005, 3, axes)
+        hw("WhitePaint").box(mid, (.081, .005, .129), .005, 3, axes)
+        hw("Brushed").box(mid + .0025 * Z, (.079, .001, .127), .005, 3, axes)
         hw("DryRubber").box(mid + .003 * n + .0028 * Z,
-                            (.070, .0018, .125), .004, 3, axes)
+                            (.068, .0018, .115), .004, 3, axes)
+        for x, y, w in ((.024, .050, .019), (-.021, .054, .013), (.030, -.044, .010)):
+            wear = mid + x * across + y * fore + .0038 * Z
+            hw("Brushed").box(wear, (w, .0004, .005), .001, 2, axes)
         hw("Brushed").box(p - .019 * Z, (.012, .128, .041), .003, 3)
         for along in (-.049, .049):
             foot = p + along * fore
@@ -410,7 +418,8 @@ def sump(hw, wing, heads, s):
     hw("BrakeSteel", "SumpBase").revolve(p, n, [(-.002,.009),(.001,.009),(.003,.006)], 24)
     hw("Brass", "DrainBody").bar(p, p + .005 * n, .0057, 6)
     hw("Oxide", "DrainBore").bar(p + .004 * n, p + .0054 * n, .003, 16)
-    stud(hw("Fasteners"), *wing.seat((.87269 * s, -.49743), -1), .0039)
+    # The cross-head beside the lap in 0431 is 4.56 mm across the rim.
+    stud(hw("Fasteners"), *wing.seat((.87228 * s, -.49750), -1), .00228, recessed=True)
     p, n = wing.seat((.9137 * s, -.5334), -1)
     hw("Brushed", "Vent").revolve(p, n, [
         (-.002, .0049), (.027, .0049), (.027, .0042), (-.002, .0042)
@@ -534,7 +543,7 @@ def root_fillet(hw, side):
     # bearing. The last screw in 0450 is on the ear, not on the fin.
     tangent = unit(side * X - .42 * Z)
     normal = unit(.42 * side * X + Z)
-    ear = np.array([.070 * side, -4.851, -.171])
+    ear = np.array([.057 * side, -4.856, -.171])
     hw("Enamel", "Saddle").box(ear, (.065, .002, .043), .012, 4,
                                (tangent, normal, -side * Y))
     stud(hw("Oxide", "SaddleScrewsDark"), ear + .026 * tangent - .009 * Y, normal, .0054)
@@ -552,12 +561,12 @@ def root_sheet(moving, skin, pressed, side):
         for y, h in ((-.021, -.0001), (-.033, .0021), (-.070, .0023),
                      (-.084, .0021), (-.095, -.0001)):
             sections.append([
-                skin.point((side * (.129 + dx), y), face, h * k - .00008)
+                skin.point((side * (.134 + dx), y), face, h * k - .00008)
                 for dx, k in ((-.005, 0), (-.002, .87), (0, 1), (.002, .87), (.005, 0))
             ])
         grid(moving("Enamel", "RootBead"), sections, side * face > 0)
-        for x in (.116, .142, .202):
-            pressed.head(*skin.seat((side * x, -.031), face))
+        for x in (.116, .146):
+            pressed.head(*skin.seat((side * x, -.037), face))
         for y in np.arange(-.105, -.526, -.072):
             pressed.head(*skin.seat((side * np.interp(-y, [.105, .16, .265, .55], [.133, .145, .152, .210]), y), face))
         for x in (.153, .187, .234, .265):
@@ -571,16 +580,16 @@ def root_sheet(moving, skin, pressed, side):
 
 def lower_cross_pin(moving, side):
     """The lower white sleeve in 0450 spans the fork below the main bearing."""
-    # With the elevator down the centre lies 50 mm aft and 47 mm below
+    # With the elevator down the centre lies 56 mm aft and 54 mm below
     # the pivot. Build in hinge coordinates so the pin follows the root.
     axis = side * X
-    arm = -.0636 * Y - .0258 * Z
+    arm = -.072 * Y - .030 * Z
     pin = arm + .056 * axis
     lug = moving("Enamel", "RootLug")
     lug.bar(.064 * axis, pin + .008 * axis, .010, 14)
     lug.bar(.093 * axis, pin + .049 * axis, .010, 14)
-    moving("Enamel", "RootSleeve").bar(pin, arm + .127 * axis, .015, 22)
-    moving("Enamel", "RootCollar").bar(pin, pin + .008 * axis, .017, 20)
+    moving("Enamel", "RootSleeve").bar(pin, arm + .124 * axis, .017, 22)
+    moving("Enamel", "RootCollar").bar(pin, pin + .008 * axis, .019, 20)
 
 
 def tail_hinges(assembly):
@@ -645,6 +654,10 @@ def tail_hinges(assembly):
         hw("Oxide", "RootBush").bar(p, p + s * .005 * X, .026, 26)
         hw("Enamel", "RootSleeve").bar(p + s * .005 * X, p + s * .013 * X, .022, 26)
         moving("Enamel", "TorqueTube").bar(s * .053 * X, s * .135 * X, .0175, 28)
+        # The yoke below the white sleeve sits in a shadowed recess
+        # between the cheeks of the cone.
+        shield = ELEV + .031 * s * X - .049 * Z
+        hw("Oxide", "BearingShield").box(shield, (.016, .074, .097), .006, 3)
         for end in (.064, .092):
             moving("Enamel", "RootRing").bar(s * end * X, s * (end + .009) * X, .020, 28)
         # The exposed fork is on the fixed side, below the root bearing.

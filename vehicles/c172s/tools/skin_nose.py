@@ -437,6 +437,10 @@ def accessories(assembly):
         ]:
             if s < 0 and uv == (1.1181, 0.105):
                 uv = (1.1165, .1031)
+            if s > 0 and uv[1] < .05:
+                # The four forward fasteners in 0457 lie below their
+                # opposite numbers. Leave the port row on its 0436 line.
+                uv = (uv[0] - .001, uv[1] - .0036)
             p, n = top.seat(uv, s)
             stud(hw("Fasteners"), p, n, 0.0066)
             hw("Oxide").bar(p + 0.00067 * n, p + 0.00079 * n, 0.001, 8)

@@ -49,7 +49,14 @@ def collect(stage, keys):
         aspect = lengths.max(1) ** 2 / np.linalg.norm(cross, axis=1)
         # Slender rods and narrow seams are intentional. Catch near-zero
         # altitudes, especially where paint grazes an edge of its host.
-        check(aspect.max() <= 225, f"{key} sliver aspect {aspect.max():.2f}")
+        limit = 225
+        if prim.GetName() in {"Com1Whip", "Com2Whip", "VorElementLeft", "VorElementRight"}:
+            # The longitudinal edge spans several hundred transverse chords.
+            limit = 400
+        elif prim.GetName().startswith(("LiverySwoosh", "LiveryFinSwoosh")):
+            # At the tapered ends one edge converges to the opposite edge.
+            limit = 512
+        check(aspect.max() <= limit, f"{key} sliver aspect {aspect.max():.2f}")
         cost = np.array([len(points), len(faces)])
         if decal:
             paint += cost

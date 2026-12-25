@@ -123,6 +123,23 @@ header, doors, windscreen, comm and vor views, including the assembled panel and
 intended flight camera. Repeat installed-package acceptance after baking
 materials or changing the panel, glare shield or base skin.
 
+## Windscreen and wing junction
+
+Use the exported rim after the section correction. The 65 header
+vertices continue onto the first roof row. The root nose carries the
+wing section inboard from |X| 570 to 478 mm. The 4 mm seal on the
+glass side of the header replaces the broad corner plate. Each post
+shares its last point with the header at |X| 532, Y 327, Z 613 mm.
+Keep the interior cover on the cabin side with 5 mm of overlap.
+
+The lower trim in 0416 and 0417 follows a curved sill. Y 913 mm is
+a reference plane for the rays. The centre of the fitted glass ends
+at Y 864.5, Z 279.9 mm. Its lower corners turn onto the posts at
+Y 502 mm. Trace the inner ledge, outer lip and panel shroud separately
+in 0393 and 0403. A ray along the glass edge can meet all three.
+When isolating the upper curve in 0404 and 0405, compare the joined
+render with the same view hiding the cabin lining and window reveals.
+
 ## Door assembly
 
 [The door generator](../tools/skin_doors.py) separates the exterior
@@ -134,21 +151,24 @@ copy their meshes or cut the trim from the exterior generator.
 
 The fixed shell retains the windscreen, rear glazing, posts, jambs,
 weatherstrip and the recessed baggage bay. At the quarter light a
-single 6 mm grey moulding projects at most 1.5 mm above the skin. Omit the extra metal return used on the
+single 3 mm grey moulding projects at most 1 mm above the skin.
+Omit the extra metal return used on the
 front doors. Keep the inner reveal in the cabin layer. At the join of
 the three sheet meshes, average the nearby normals over the curved
 shoulder only. Leave the cut vertices, raised lap, glass and seal
-independent. Check 0467 with the baggage door hidden and 0399 with the
+independent. Check 0467 with the baggage door ajar and 0399 with the
 left door hidden. A dark line behind the glass may belong to the
 interior reveal. Identify it by its mesh path before changing the rim.
 
 The communication and VOR rods have two intermediate rings along each
 long taper. Keep the same axis and interpolate the radius between the
-shoulder and tip. This shortens the narrow triangles without relaxing
-the mesh aspect limit.
+shoulder and tip. The whip and VOR rod limit is 400 and the tapered
+swoosh limit is 512. The ordinary sheet limit stays at 225.
 
-Under `/C172/Airframe/Doors`, hide `Left` for 0399, `Baggage` for 0467 and
-`Oil` for 0460. The baggage surround returns into an enclosed well.
+Under `/C172/Airframe/Doors`, hide `Left` for 0399 and `Oil` for 0460.
+For the photograph service, open `Baggage` by 3.639° in 0467 and
+`Left` by 0.949° in 0435. These estimates use the stripe breaks.
+Check latch and post offsets separately. The baggage surround returns into an enclosed well.
 The fixed oil flange and pin stay in `CowlHardware`. Resample the inner face of the lid on
 the curved deck at a 3.2 mm offset. A flat fan between the boundary
 points can break through at the cam. These are visibility groups without
@@ -160,10 +180,10 @@ outside the package. The numeric Y keys hold rows of Z and X values
 in metres. The first sample at Y −1.80 carries an `openings` dictionary
 of ordered XYZ arrays for the windscreen, adjoining glass, outer cuts,
 leaves and flanges. The header, sill and posts are open runs. The
-perimeters close from the last point to the first. The 22 runs include
+perimeters close from the last point to the first. The 21 runs include
 the oil opening. Use the final XYZ values after the section correction,
-including the lower windscreen corner at |X| 540.4 mm. At the rear
-left doorpost the next pane extends to Y −1.3805 m and Z 0.0537 m.
+including lower windscreen corners at X −540.4 and +538.7 mm. At the rear
+left doorpost the next pane extends to Y −1.3805 m and Z 0.083 m.
 
 For interior clearance intersect the assembled outer skin with rays
 parallel to X on a 10 mm YZ grid from Y −1.80 to 1.00 m

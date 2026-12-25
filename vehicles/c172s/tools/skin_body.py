@@ -417,9 +417,9 @@ def cabin(assembly, glass):
 
 
 def aft_roof(mesh, side, glass, screen, sign):
-    head = screen[(screen[:, 0] * side >= -1e-6) & (screen[:, 2] > 0.61) & (screen[:, 1] > 0.32)]
-    head = head[np.argsort(head[:, 0] * side)][:33]
-    assert len(head) == 33
+    # The header and both posts share corner vertices. Walk the rim
+    # directly so no lower-post point gets picked up at the rolled end.
+    head = screen[44:77] if side > 0 else screen[44:11:-1]
     edge = REAR[:, [2, 0, 1]] * sign
     rows = []
     for i, (y, z, w) in enumerate(RAIL):
@@ -428,14 +428,15 @@ def aft_roof(mesh, side, glass, screen, sign):
             [-1.32, -1.12, -0.92, -0.7, -0.4, -0.15, 0.1, 0.26, 0.327],
             [0.505, 0.61, 0.675, 0.724, 0.769, 0.796, 0.811, 0.802, 0.797],
         )
-        x = np.linspace(0, 1, 15)
-        # Flatten the header above the outer bends of the installed headliner.
+        x = np.abs(head[:, 0] / head[-1, 0])
+        # Roll the crown onto the shoulder of the wing root.
         roll = np.clip((y + 0.04) / 0.24, 0, 1)
         arc = 0.35 * x**2 + 0.65 * x**10
-        h = peak - (peak - z) * ((1 - roll) * arc + roll * (0.12 * x**2 + 0.88 * x**13))
+        h = peak - (peak - z) * ((1 - roll) * arc + roll * (0.060 * x**2 + 0.940 * x**17))
         rows.append(np.stack((side * x * w, x * 0 + y, h), 1))
-    # Header to cabin. Use a chart to join unequal edge counts.
-    patch(mesh, np.vstack((head, rows[0][::-1])), axes=(0, 1))
+    # Carry the header section aft to the first rail. Use matching
+    # stations through the turn so the glass never meets a flat end cap.
+    grid(mesh, [head, rows[0]], side > 0)
     grid(mesh, rows, side > 0)
     spine = chain([(0, -1.32, 0.505), (0, -1.48, 0.45), (0, -1.72, 0.304), (0, AFT, 0.232)], 0.046)
     rear = np.insert(ROOF, 1, AFT, axis=1) * sign

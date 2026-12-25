@@ -768,6 +768,37 @@ The end residuals along the elevator hinge in 0451 and 0475 have
 opposite signs. Keep the mechanical axis straight. Review the complete
 per-photo ledger before accepting the fit.
 
+### Fifth exterior survey
+
+The parked photographs show different door positions. Solve the fixed
+sheet, hinge bases and posts first. Measure the paint step perpendicular
+to the local stripe, rotating the moving points about the pin. Check the
+solution against the latch. In the outside picture service, put 0435
+in its own request with `"doors": {"Left": 0.949}` and 0467 in another
+with `"doors": {"Baggage": 3.639}`. Use degrees opening outwards.
+Keep the doors shut in 0446, 0458 and 0466. Hide the left leaf for
+0399 and 0400, and the oil leaf for 0460. Keep the fixed hinge halves
+visible. Use 0446 and 0466 to locate the stripe aft of the door.
+
+The windscreen, posts, quarter lights, steps, cowl rows and fin joint
+are shared by both aircraft. Use the [opening handoff](canopy.md#windscreen-and-wing-junction)
+at the roof and sill. Compare the exterior by itself and then with
+the cabin. The shroud still obscures most of the fitted lower edge.
+The header points and the sill points used in the fit cannot also
+serve as independent outline checks.
+
+The candidate improved from 673 of 1,055 clear windows within 6 px
+to 676 of 1,042 across 44 photographs. Median displacement remained
+4.4 px. The external survey report records the six extra cabin views
+separately, including the upper front corners. Keep the underlying
+matches, even when the best edge is a reflection or another rib.
+The port door camera still disagrees at the spring root. A single
+row of stabiliser heads in 0450 cannot establish the camera. In
+0451 and 0475 the opposing errors at the ends of the hinge remain
+too large to explain by changing the elevator angle.
+
+### Earlier measurements
+
 Selected earlier absolute offsets at the 95th percentile in original pixels follow.
 The upper wing samples constrain the fit. The two registration distances
 run from photo to paint and in the reverse direction, including counters.
@@ -1010,9 +1041,11 @@ Compare gloss and colour only after refreshing the lighting on both
 aircraft. Rain beads in the reference photos are transient.
 
 [check_skin.py](../tools/check_skin.py) tests the installed stages. It
-welds coincident material edges in memory, checks winding and corner normals,
-rejects triangles with longest edge over 225 times the shortest altitude,
-samples door and inspection slots, checks trim coverage and attachment
+welds coincident material edges in memory and checks winding and corner normals.
+The longest edge divided by the shortest altitude is limited to 225 on
+ordinary sheet, 400 on the named communication and VOR rods, and 512
+on the tapered fuselage and fin swooshes. Glass skips this ratio.
+The tool samples door and inspection slots, checks trim coverage and attachment
 points, and tests moving triangles against adjacent fixed panels at nine
 angles plus neutral. It also checks the rudder sweep against the space
 between the elevator halves, the flap to aileron gap and the blade to

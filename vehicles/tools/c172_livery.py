@@ -38,7 +38,7 @@ MAX_EDGE_M = 0.025
 REG_MAX_EDGE_M = 0.015
 
 SKIN_NAMES = {
-    "CabinWhite", "TailCone", "Fin",
+    "CabinWhite", "TailCone", "Fin", "TailServices/HingeHem",
     "CabinStripe",
     "CabinTrim",
     "CabinDark",
@@ -1109,11 +1109,11 @@ def title_ribbons(word, y, z, h, w, stroke, side):
 def fin_title(side):
     """Place original lettering within the separate bounding boxes in 0448 and 0452."""
     lines = (
-        ("Skyhawk", -4.8965, 0.5390, 0.1201, 0.0452, 0.0046),
-        ("SP", -5.0240, 0.4710, 0.1300, 0.1410, 0.036),
+        ("Skyhawk", -4.9045, 0.5390, 0.1201, 0.0452, 0.0046),
+        ("SP", -5.0240, 0.4780, 0.1300, 0.1410, 0.024),
     ) if side < 0 else (
         ("Skyhawk", -5.0198, 0.5553, 0.1101, 0.0436, 0.0046),
-        ("SP", -4.9052, 0.4811, 0.1233, 0.1320, 0.035),
+        ("SP", -4.9052, 0.4811, 0.1233, 0.1320, 0.024),
     )
     result = []
     for word, y, z, h, w, stroke in lines:

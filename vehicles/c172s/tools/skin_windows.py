@@ -26,12 +26,12 @@ SCREEN = np.array([
     (537.09, 326.51, 603.6),
 ]) * 0.001
 QUARTER_RIGHT = np.array([
-    (523.55, -682.93, 383.64),
-    (529.47, -663.3, 102.79),
-    (519.62, -680.96, 83.15),
-    (529.39, -712.4, 53.7),
-    (517.37, -847.89, 53.7),
-    (485.54, -1079.58, 53.7),
+    (523.55, -603, 383.64),
+    (529.47, -591, 157),
+    (519.62, -599, 130),
+    (529.39, -621, 118),
+    (517.37, -847.89, 102),
+    (485.54, -1079.58, 83),
     (455.79, -1246.46, 83.15),
     (424.15, -1368.17, 132.25),
     (424.12, -1387.81, 193.14),
@@ -40,8 +40,8 @@ QUARTER_RIGHT = np.array([
     (444.19, -1142.36, 409.17),
     (456.08, -1079.53, 409.17),
     (505.53, -877.33, 427.17),
-    (517.6, -712.38, 443.95),
-    (529.44, -682.94, 409.17),
+    (517.6, -644, 443.95),
+    (529.44, -605, 409.17),
 ]) * 0.001
 BACK_RIGHT = np.array([
     (394.37, -1552.73, 144.04),
@@ -83,14 +83,14 @@ QUARTER_LEFT = np.array([
     (-443.51, -1140.81, 409.17),
     (-461.08, -1077.93, 409.17),
     (-503.93, -875.57, 409.17),
-    (-523.28, -710.56, 420.95),
-    (-523.23, -681.11, 409.17),
-    (-523.23, -681.11, 389.53),
-    (-529.09, -661.46, 102.79),
-    (-529.12, -681.09, 83.15),
-    (-523.28, -710.56, 53.7),
-    (-523.52, -846.08, 53.7),
-    (-492.5, -1077.87, 53.7),
+    (-523.28, -643, 420.95),
+    (-523.23, -607, 409.17),
+    (-523.23, -603, 389.53),
+    (-529.09, -591, 157),
+    (-529.12, -599, 130),
+    (-523.28, -621, 118),
+    (-523.52, -846.08, 102),
+    (-492.5, -1077.87, 83),
     (-461.37, -1244.86, 83.15),
     (-431.88, -1367.75, 132.66),
     (-432.15, -1386.32, 193.14),
@@ -105,6 +105,13 @@ def perimeter(side):
         ((-395, 494), (-449, 490), (-484, 459), (-484, 402)),
         ((-484, 212), (-484, 167), (-459, 143), (-412, 148)),
     ]
+    if side > 0:
+        # Lower front corner seen past the right post in 0393 and 0403.
+        arcs[0] = ((293, 118), (367, 116), (388, 143), (365, 221))
+    else:
+        arcs[0] = ((286, 199), (344, 201), (368, 226), (351, 271))
+        arcs[2] = ((-383, 494), (-436, 490), (-458, 459), (-458, 402))
+        arcs[3] = ((-458, 223), (-458, 178), (-438, 162), (-389, 163))
     rim = []
     for i, arc in enumerate(arcs):
         a, b, c, d = np.array(arc)
@@ -131,7 +138,33 @@ def windscreen(points, normals):
 
 def front(assembly):
     """Loft the windscreen and turn the four exterior retaining strips with it."""
-    grid = fair([fair(mirror(row), 4) for row in SECTIONS], 3)
+    # The 0416 and 0417 sight lines constrain height as a function of
+    # depth. Bring the glass back into the wrap before the side handholds.
+    sections = SECTIONS.copy()
+    sections[0, :, 1:] = [
+        (.8642, .2798), (.8627, .2736), (.8385, .2604), (.7653, .2376),
+        (.6726, .2128), (.591, .195), (.5652, .1913), (.4836, .1783), (.410, .169),
+    ]
+    sections[1, :7, 1] = [.796, .787, .755, .693, .625, .566, .515]
+    # The interior header is a foreground edge. Extend the pane behind
+    # it along the 0404 and 0405 sight lines, turning only at the wing.
+    sections[-1] = [
+        (0, .355, .800), (.153, .354, .799), (.281, .351, .797),
+        (.368, .345, .794), (.421, .339, .791), (.465, .335, .780),
+        (.496, .332, .748), (.520, .329, .681), (.532, .327, .613),
+    ]
+    sections[-2, :, 1:] = [
+        (.516, .718), (.514, .715), (.510, .705), (.503, .689),
+        (.485, .664), (.452, .638), (.403, .609), (.338, .574), (.283, .538),
+    ]
+    rails = np.array([mirror(row) for row in sections])
+    # 0416 and 0417 show a similar plan radius but different sill heights
+    # on either side of the panel. Keep the port handhold clear (0435).
+    rails[0, 9:, 1:] = [
+        (.8624, .2798), (.8421, .2649), (.7638, .2323), (.6759, .2009),
+        (.6019, .1744), (.5666, .147), (.4834, .1154), (.410, .0946),
+    ]
+    grid = fair([fair(row, 4) for row in rails], 3)
     u, v = np.gradient(grid, axis=(0, 1))
     normal = unit(np.cross(u, v))
     ids = np.arange(grid.size // 3).reshape(grid.shape[:2])
@@ -139,25 +172,20 @@ def front(assembly):
     glass = assembly.group("Airframe", "cabin_glass")("CabinGlass")
     glass.add(grid, faces, normal.reshape(-1, 3))
     outer = assembly.group("Airframe/WindowSurrounds", "cabin_exterior")
-    upper = fair(mirror([
-        (0, .325, .798), (.155, .325, .798), (.286, .325, .798),
-        (.38, .325, .798), (.423, .325, .798), (.477, .323, .762),
-        (.502, .322, .698), (.522, .308, .651), (.534, .306, .619),
-    ]), 4)
-    retaining_strip(outer, upper, grid[-1], -unit(u[-1]), normal[-1])
-    halves = []
+    # A short rolled trim replaces the broad triangular corner infill.
+    # There is already a continuous sheet from this rim to the roof.
+    along = -unit(u[-1])
+    surround(outer("WhitePaint"), grid[-1], along, normal[-1],
+             [(-.009, -.002), (-.009, .002), (.002, .003), (.002, -.001)])
+    surround(outer("DoorSeal"), grid[-1], along, normal[-1],
+             [(.001, -.002), (.001, .002), (.004, .001), (.004, -.002)])
     for i, side, rail in ((0, -1, SCREEN[1:9]), (-1, 1, SCREEN[9:])):
-        sill = np.vstack([SCREEN[0], rail[:4]])
-        sill[1] = sill[1] * [.981, 1, 1] - [0, .014, .024]
-        halves.append(np.stack([
-            np.interp(np.arange(33)/4, (0, 10/3, 5, 20/3, 8), column) for column in sill.T
-        ], 1))
         edge, up = grid[:, i], -side * unit(v[:, i])
         post = rail[3:]
         seat = np.stack([np.interp(edge[:, 2], post[:, 2], col) for col in post.T], 1)
         seat -= np.maximum(.012 + ((seat - edge) * up).sum(1, keepdims=True), 0) * up
         retaining_strip(outer, seat, edge, up, normal[:, i])
-    lower = np.vstack((halves[0][:0:-1], halves[1]))
+    lower = grid[0] - .012 * unit(u[0])
     retaining_strip(outer, lower, grid[0], unit(u[0]), normal[0])
     for mesh in (glass, outer("WhitePaint"), outer("DoorSeal")):
         for j, pts in enumerate(mesh.points):
@@ -196,13 +224,12 @@ def pane(assembly, host, rim, aft=False):
     normal = unit(np.cross(rim, np.roll(rim, -1, axis=0)).sum(0))
     inward = unit(np.cross(normal, tangent))
     normals = np.broadcast_to(normal, rim.shape)
-    metal = [(-.012, -.005), (.001, -.005), (.001, .002), (-.011, .001)]
-    seal = [(-.004, -.006), (.006, -.005), (.007, .001), (.004, .004), (-.004, .003)]
     if aft:
-        # 0467 shows one low moulding flush with the sheet at the quarter light.
-        seal = [(-.003, -.004), (.003, -.003), (.003, .0007),
-                (.001, .0015), (-.003, .001)]
+        # A flush sheet edge with a narrow grey seal, no projecting frame.
+        seal = [(-.002, -.003), (.001, -.003), (.001, .001), (-.002, .0008)]
     else:
+        metal = [(-.013, -.003), (.001, -.003), (.001, .002), (-.013, .002)]
+        seal = [(-.015, -.003), (-.012, -.003), (-.012, .001), (-.015, .001)]
         surround(outer("WhitePaint"), rim, inward, normals, metal, closed=True)
     rubber = outer("QuarterSeal" if aft else "DoorSeal")
     surround(rubber, rim, inward, normals, seal, closed=True)
@@ -240,6 +267,6 @@ def glazing(assembly):
         (-1, "Left", QUARTER_LEFT, BACK_LEFT), (1, "Right", QUARTER_RIGHT, BACK_RIGHT),
     ):
         glass[side, "door"] = pane(assembly, "Airframe/Doors/" + hand, perimeter(side))
-        glass[side, "rear"] = pane(assembly, "Airframe", corners(rear))
+        glass[side, "rear"] = pane(assembly, "Airframe", corners(rear), True)
         glass[side, "back"] = pane(assembly, "Airframe", aft_corner(side, back), True)
     return glass

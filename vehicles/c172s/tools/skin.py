@@ -48,7 +48,10 @@ FINE = ("Fasteners", "Pressings", "Bushing", "FixedKnuckles", "Hinge", "OilRings
         "OilButtons", "LapJoints", "DoorSeal", "DoorRebates", "CuffBoltsLeft",
         "CuffBoltsRight", "WireScreen", "BladeDiamonds", "Knuckles", "HingePins",
         "AxleCollar", "WearBands", "InflationLeft", "CuffLapLeft", "CuffLapRight", "SparLaps",
-        "QuarterLap", "BoardingTread", "RootSleeve", "RootBead", "InboardSeam", "SaddleScrews", "CuffRivetsLeft", "CuffRivetsRight")
+        "QuarterLap", "BoardingTread", "RootSleeve", "RootBead", "InboardSeam",
+        "SaddleScrews", "CuffRivetsLeft", "CuffRivetsRight", "SaddleScrewsDark",
+        "GroundTrimRivets", "HingeWeb", "HingeHem", "RootRing", "RootCollar",
+        "RootPivot", "RootBush", "StabilizerLip", "FlapLip", "PitotCollar")
 
 
 def exterior_mounts(stage, base):

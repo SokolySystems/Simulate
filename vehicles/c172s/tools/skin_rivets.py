@@ -68,8 +68,8 @@ def frame_buttons(heads, wall, side):
          (762.5, -101.6), (756.8, -129.3), (752.3, -158.5), (745.2, -195.8),
          (737.3, -232.3), (730.4, -269.1)] if side < 0 else
         [(755.6, 177.6), (757.5, 143.9), (759.2, 111.1), (765.4, 84.8),
-         (767.6, 26.2), (769, -1), (770.1, -41.1), (761, -63.8), (757.2, -98.4),
-         (751.8, -125.4), (751.4, -154.6), (746.2, -191.1), (740.3, -228.6), (734, -265.7)],
+         (767.6, 26.2), (769, -1), (770.1, -41.1), (763.6, -65.1), (759.8, -100.0),
+         (754.4, -127.3), (754, -156.5), (748.9, -193.1), (743, -230.6), (734, -265.7)],
         [(520.1, -14.7), (516, -42.8), (512.8, -71.8), (508.4, -102.1)],
         [(936.3, 94.5), (902.8, 91.8), (868.9, 89.7), (834.5, 88.4),
          (799.8, 86.5),],
@@ -77,7 +77,7 @@ def frame_buttons(heads, wall, side):
          (802.4, 29.4),],
         [(974.5, -138.2), (928, -131.2), (880.3, -125.8), (832.5, -119.1),
          (785.3, -114.2)] if side < 0 else
-        [(964.1, -133.4), (918.5, -126.5), (873.6, -118.7), (828.8, -111.1), (782.6, -103.3)],
+        np.linspace((967.0, -134.8), (785.3, -105.1), 5),
         np.linspace((669.8, 195.4), (498.4, 174.6), 6) if side < 0 else
         [(666.9, 191.1), (631.3, 185.8), (597.5, 181.6), (563.8, 178),
          (529.2, 175.2), (495, 171.4),],
@@ -117,7 +117,7 @@ def frame_buttons(heads, wall, side):
             [(736.9, 28.7), (706.1, 26), (674.8, 24.4), (642.9, 21.6),
              (610.3, 19.3), (578.3, 17.5), (546.5, 14.5), (515.9, 12.2),
              (494.7, 10.3), (474, 9.1), (454.9, 7.3),],
-            np.linspace((718.1, -157), (538.6, -172.8), 6),
+            np.linspace((720.8, -158.2), (541.2, -173.4), 6),
         ])
     # Project the three views of the jamb onto one developed row.
     # Button pitch shortens between the stringer and the lower hinge.
@@ -234,14 +234,17 @@ def fuselage(assembly):
         run(frames, wall, side, (0.419, 0.171), (0.393, 0.319), 0.027)
         run(frames, wall, side, (0.455, 0.191), (0.412, 0.332), 0.032)
         run(frames, wall, side, (0.965, -0.394), (0.571, -0.392), 0.033)
-        run(frames, wall, side, (-0.65, 0.04), (-0.65, 0.387), 0.032)
+        run(frames, wall, side, (-.570, .043), (-.570, .387), .032)
+        # Post and three staggered runs along the quarter-light doubler in 0435.
+        run(frames, wall, side, (-.604, .097), (-1.210, .057), .029)
+        run(frames, wall, side, (-.617, .069), (-1.225, .036), .033)
+        run(frames, wall, side, (-.604, .040), (-1.265, .019), .031)
+        lap(seams, wall, side, (-.553, .031), (-1.265, .011), .68)
         if side > 0:
             run(frames, wall, side, (-1.831, -0.463), (-1.831, 0.055), 0.035)
-            run(frames, wall, side, (-1.78, 0.023), (-0.68, 0.034))
+            run(frames, wall, side, (-1.78, 0.023), (-1.30, 0.018))
         else:
-            run(frames, wall, side, (-1.280, 0.027), (-0.68, 0.034))
             baggage_frame(frames, wall, seams)
-        run(panels, doors, side, (-0.51, 0.012), (0.431, 0.012), 0.032)
         run(panels, doors, side, (0.472, -0.353), (0.424, 0.032), 0.036)
         run(panels, doors, side, (-0.523, -0.352), (-0.523, 0.018), 0.031)
         run(panels, doors, side, (-0.46, -0.387), (0.416, -0.387), 0.033)
@@ -270,6 +273,28 @@ def fuselage(assembly):
         run(frames, lower, side, (1.127, -0.375), (1.338, -0.375), 0.035)
 
 
+def hinge_return(group, side):
+    """Recessed dark return and overlapping white lip at the swept fin joint."""
+    shadow = group("DoorSeal", "HingeWeb")
+    edge = group("WhitePaint", "HingeHem")
+    # Leave the three bearing lugs exposed. The flexible strip ends
+    # behind the rolled nose. Only the light outer hem reaches the face.
+    for low, high in ((-.175, -.062), (-.019, .641), (.689, 1.183), (1.228, 1.296)):
+        rows = []
+        hem = []
+        for z in np.linspace(low, high, int((high - low) / .036) + 3):
+            y = fin_aft(z)
+            d = np.interp(z, [-.16, .15, .65, 1.18, 1.3], [.003, .006, .009, .014, .012])
+            rows.append([(side * x, y + t, z) for x, t in
+                         ((.024, .012), (.022, -.002), (.012, -d-.004), (0, -d-.005))])
+            if z >= .024:
+                hem.append([(side * x, y + t, z) for x, t in
+                            ((.0321, .007), (.0325, .003), (.0325, -d-.002), (.031, -d-.003))])
+        grid(shadow, rows, side > 0)
+        if hem:
+            grid(edge, hem, side > 0)
+
+
 def cap_hardware(assembly, fin):
     """Upper seam, mounts and the two rows of dimpled fasteners in 0448/0452."""
     from skin_foils import RUDDER
@@ -290,10 +315,17 @@ def cap_hardware(assembly, fin):
             stud(group("Fasteners", "FilletBolts"), *fin.seat(yz, side), 0.0048)
         seam = group("Seam", "DorsalSeam")
         for start, end in [
-            ((-4.289, 0.050), (-4.296, 0.341)), ((-4.296, 0.341), (-4.461, 0.459)),
+            ((-4.305, 0.050), (-4.316, 0.321)), ((-4.316, 0.321), (-4.461, 0.459)),
             ((-4.461, 0.459), (-4.437, 0.512)), ((-4.306, 0.050), (-5.294, 1.283)),
         ]:
             lap(seam, fin, side, start, end)
+        # Low flange over the tail cone and the last screw at its aft end.
+        for start, end in [((-4.305, .050), (-4.565, .013)),
+                           ((-4.565, .013), (-4.869, -.034))]:
+            lap(seam, fin, side, start, end, 1.25)
+        for yz in [(-4.565, .018), (-4.851, -.026)]:
+            stud(group("Fasteners", "FilletBolts"), *fin.seat(yz, side), .0046)
+        hinge_return(group, side)
         heads = Fasteners(moving("Rivet", "Pressings"))
         # The circular nose skin laps the rudder sheet aft of the pushrod.
         for a, b in ((-.4, -.214), (-.214, -.060), (-.060, .12)):
@@ -352,7 +384,7 @@ def flight(assembly, base):
                 run(heads, wing, sign, (s * x, 0.274), (s * x, -0.51), 0.042)
         tail = Fasteners(part("Rivet", "Tail"))
         # Last spar row and short doublers. Ends seen above the clevis in 0474, 0476–77.
-        stations = np.r_[np.arange(0.204, 0.490, 0.035), 0.499, 0.549,
+        stations = np.r_[np.arange(0.134, 0.490, 0.035), 0.499, 0.549,
                          np.arange(0.587, 0.790, 0.034), 0.813, 0.838,
                          np.arange(0.876, 1.427, 0.034), 1.435, 1.497, 1.524]
         for x in stations:
