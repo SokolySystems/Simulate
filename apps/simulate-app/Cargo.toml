@@ -3,6 +3,7 @@ name = "simulate-app"
 description = "Interactive cockpit for desktop and the browser: a library, and the Simulate executable that runs it"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

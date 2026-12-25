@@ -3,6 +3,7 @@ name = "sim-pilotage"
 description = "Bridges Simulate vehicle packages and cameras into Pilotage's calibration, aircraft and video domains"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

@@ -3,6 +3,7 @@ name = "sim-render"
 description = "wgpu world renderer: camera-relative terrain on any body, offscreen multi-spectral sensor apertures, reversed-Z depth"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

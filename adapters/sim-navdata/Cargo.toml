@@ -3,6 +3,7 @@ name = "sim-navdata"
 description = "The host side of Navigate's data ports: tile sources, a persistent tile cache, the plan and budget of a map package, prefetch with progress, and sealing through Navigate's own prepare; with browser fetch and OPFS bindings"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

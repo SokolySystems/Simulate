@@ -3,6 +3,7 @@ name = "sim-devices"
 description = "Shared off-the-shelf sensors and bus channels, driven by the physics at their mounting site"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

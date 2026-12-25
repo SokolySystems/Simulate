@@ -3,6 +3,7 @@ name = "sim-orbital"
 description = "Multi-body orbital dynamics, NAIF SPK/PCK ephemerides, transactional multi-vessel scheduling, and spaceflight GNC"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [features]

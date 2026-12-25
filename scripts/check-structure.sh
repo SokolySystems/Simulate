@@ -7,6 +7,8 @@
 #   - at most 80 lines per function (a brace-depth heuristic; braces inside
 #     strings or comments can confuse it)
 #   - no `+= 1` in production code: monotonic counters use wrapping_add
+#   - each package states its licence, so that a licence check in a repository
+#     that depends on it can read the licence from the manifest
 # Usage: scripts/check-structure.sh [repo-root]
 set -euo pipefail
 
@@ -77,6 +79,11 @@ violations="$(tree_files -name '*.rs' | tr '\n' '\0' | xargs -0 awk '
 while IFS= read -r violation; do
     [ -z "$violation" ] || fail "$violation"
 done <<< "$violations"
+
+while IFS= read -r file; do
+    grep -q '^\[package\]' "$file" || continue
+    grep -qE '^license(\.workspace)? = ' "$file" || fail "$file: states no license"
+done < <(tree_files -name Cargo.toml)
 
 if [ "$failures" -gt 0 ]; then
     echo "check-structure: $failures violation(s)" >&2

@@ -13,6 +13,7 @@ clean_tree() {
     printf '//! Crate docs.\n\nmod model;\n' > "$scratch/tree/crates/a/src/lib.rs"
     printf 'fn ok() {\n    let mut n = 0u32;\n    n = n.wrapping_add(1);\n    let _ = n;\n}\n' \
         > "$scratch/tree/crates/a/src/model.rs"
+    printf '[package]\nname = "a"\nlicense.workspace = true\n' > "$scratch/tree/crates/a/Cargo.toml"
 }
 
 expect_pass() {
@@ -47,6 +48,7 @@ expect_reject "long function" bash -c "$long_function"
 expect_reject "long function after a file with an open brace" \
     bash -c "echo 'fn open() { let _ = \"{\"; }' > '$src/brace.rs'; $long_function"
 expect_reject "+= 1 counter" bash -c "printf 'fn tick(n: &mut u32) {\n    *n += 1;\n}\n' >> '$src/model.rs'"
+expect_reject "package without a licence" sed -i.tmp '/^license/d' "$scratch/tree/crates/a/Cargo.toml"
 
 # Legal variants must still pass.
 clean_tree
@@ -56,6 +58,8 @@ mkdir -p "$checkout"
 touch "$checkout/lib.rs"
 printf 'fn decl();\nfn one() { }\n' >> "$src/model.rs"
 mkdir -p "$src/model" && printf 'fn t() {\n    let mut n = 0;\n    n += 1;\n}\n' > "$src/model/tests.rs"
+printf '[package]\nname = "a"\nlicense = "MIT"\n' > "$scratch/tree/crates/a/Cargo.toml"
+printf '[workspace]\nmembers = ["crates/a"]\n' > "$scratch/tree/Cargo.toml"
 rm -f "$src"/*.tmp
 "$script" "$scratch/tree" > /dev/null 2>&1 || { echo "FAIL: legal variants rejected"; exit 1; }
 

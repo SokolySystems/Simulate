@@ -3,6 +3,7 @@ name = "ironbird"
 description = "Headless multi-tier closed-loop XIL ironbird rig runner for Simulate (Tier 0 direct Aviate, Tier 1 SHM, Tier 2 MAVLink HIL and Betaflight SITL)"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lib]

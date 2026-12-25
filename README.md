@@ -156,3 +156,11 @@ with `mdbook build book` or `mdbook serve book`. `scripts/ci.sh` runs every gate
 formatting, Clippy, tests, docs, release build, web bundle, book, and the
 `scripts/check-*.sh` structure checks. `scripts/check-docs.sh` among them keeps
 this README and the book consistent with the code.
+
+## Licence
+
+Copyright (C) 2026 Fang Luo.
+
+Simulate is free software under the GNU Affero General Public License, version 3
+or later. Refer to [LICENSE](LICENSE). Some assets keep their own licence, which
+stands beside them, for example `vehicles/c172s/usd/LICENSE-BSD-3-Clause`.

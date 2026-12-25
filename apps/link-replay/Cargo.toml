@@ -3,6 +3,7 @@ name = "link-replay"
 description = "Native headless flight runner and training-grade telemetry recorder for Simulate links, scenarios, and built-in presets"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lib]
