@@ -267,11 +267,16 @@ fn pack_polar_skiway(
 
 /// Whether the crew see the inner face of `part`, a skin panel round their cabin.
 fn is_shell_seen_from_inside(part: &crate::UsdMeshPart) -> bool {
+    // These S-model sheets retain historical paint-batch names. They close
+    // the door and cowl apertures and must participate in cabin occlusion.
+    let path = &part.prim_path;
+    let structural = (path.starts_with("/C172/Airframe/Doors/") && path.ends_with("/CabinStripe"))
+        || path == "/C172/Airframe/NoseCowlingStripe";
     matches!(
         part.role,
         PartRole::CabinInterior | PartRole::CabinExterior | PartRole::NoseCowling
-    ) && !part.prim_path.contains("Livery")
-        && !part.prim_path.contains("Stripe")
+    ) && !path.contains("Livery")
+        && (structural || !path.contains("Stripe"))
 }
 
 fn pack_instance(

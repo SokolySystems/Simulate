@@ -25,6 +25,11 @@ def tire(mesh, radius, width, bead):
         (-0.213, 0.994 * radius),
         (-0.187, 0.999 * radius),
     ]
+    if radius == MAIN_RADIUS:
+        # The two channels in 0430 are about 0.29 tyre widths apart.
+        # At the bottom of the worn groove the remaining step is under 1 mm.
+        profile = [(x - .04, .997 * radius + .54 * (r - .997 * radius))
+                   if x >= -.35 else (x, r) for x, r in profile]
     closed = profile + [(0, radius)] + [(-x, r) for x, r in reversed(profile)]
     mesh.revolve(np.zeros(3), X, [(x * width / 2, r) for x, r in closed], 100, True)
 
@@ -275,20 +280,20 @@ def spring_leg(assembly, side):
 def brake_line(assembly, side, hand, root, end):
     """Keep the hydraulic hose in the installed spring frame through compression."""
     role = "spring_" + hand.lower()
-    # Flexible hydraulic brake line running cleanly along the aft trailing edge of each spring leg.
-    # Start at t = -0.054 (matching leg span) so joints.rs::spring_leg flexes them in exact lockstep.
+    # The short rigid elbow follows the carrier. Overlap the flexible
+    # line inside the cuff to allow for relative travel under load.
     leg_group = assembly.group("Airframe/" + "MainGearLeg" + hand + "Hardware", role)
     assembly.origins["Airframe/MainGearLeg" + hand + "Hardware/HardRubber"] = end
     assembly.origins["Airframe/MainGearLeg" + hand + "Hardware/Chrome"] = end
     hose_pts = catmull_rom(
         [
-            (end - root) * (t - 1) + np.array([0.0, -0.068 + 0.014 * max(t, 0.0), 0.006])
-            for t in (-0.054, 0.22, 0.55, 0.85, 0.99)
+            (end - root) * (t - 1) + np.array([0.0, -0.068 + 0.018 * max(t, 0.0), 0.006])
+            for t in (-0.054, 0.22, 0.55, 0.85, 0.944)
         ],
         samples_per_seg=4,
     )
-    leg_group("HardRubber").sweep(hose_pts, 0.0048, X, 10)
-    for idx in (0, 5, 10, 14):
+    leg_group("HardRubber").sweep(hose_pts, 0.0033, X, 10)
+    for idx in (0, 5, 10, 12):
         cp = hose_pts[idx]
         leg_group("Chrome").box(cp + 0.004 * Y, (0.012, 0.016, 0.012), 0.002, 2)
     # A short axle boss and the inboard nut on the moving bracket.
@@ -301,8 +306,8 @@ def brake_line(assembly, side, hand, root, end):
     carrier("Oxide").revolve(clamp, X, [
         (-0.012, 0.028), (-0.012, 0.034), (0.012, 0.034), (0.012, 0.028)], 32, True)
     carrier("Brushed").bar(clamp + 0.032 * Z, clamp + 0.0347 * Z, 0.0028, 14)
-    carrier("Oxide").box(clamp - 0.036 * Y, (0.019, 0.024, 0.018), 0.004, 3)
-    bolt = clamp - 0.041 * Y
+    carrier("Oxide").box(clamp - 0.034 * Y, (0.020, 0.022, 0.018), 0.004, 3)
+    bolt = clamp - 0.038 * Y
     carrier("Brushed").bar(bolt, bolt + 0.012 * Z, 0.004, 6)
 
 
@@ -346,6 +351,34 @@ def brakes(assembly, side):
     caliper(fixed, -side * X)
 
 
+def weathered_main(assembly, side):
+    """Keep the dusty shoulders on the rotating wheel and the clamp on the axle."""
+    hand = "Left" if side < 0 else "Right"
+    root = "LandingGear/Wheel" + hand
+    paints = {
+        "Tire": "RunwayDust", "TireSidewall": "DryRubber",
+        "BrakeDisc": "RotorRust", "BrakeHat": "BrakeCasting",
+        "BrakeWearTrack": "AxleSteel", "Carrier/Forging": "BrakeCasting",
+        "Carrier/Brushed": "AxleSteel", "Carrier/BrakeSteel": "AxleSteel",
+        "Carrier/Oxide": "OxidisedClamp",
+    }
+    for part, finish in paints.items():
+        key = root + "/" + part
+        _, role, joints, label = assembly.metadata[key]
+        assembly.metadata[key] = finish, role, joints, label
+
+    axis = -side * X
+    wheel = assembly.group(root, "wheel_" + hand.lower())
+    fixed = assembly.group(root + "/Carrier", "brake_" + hand.lower())
+    # Thin circumferential wear step and the contrasting retaining collar.
+    wheel("BrakeCasting", "WearBands").revolve(
+        np.zeros(3), axis, [(.090, .095), (.090, .0962), (.091, .0962), (.091, .095)], 72, True)
+    fixed("OxidisedClamp", "AxleCollar").revolve(
+        np.zeros(3), axis, [(.118, .012), (.118, .017), (.121, .018),
+                            (.137, .018), (.139, .017), (.139, .012)], 32, True)
+    fixed("AxleSteel", "CollarBolts").bar(.128 * axis + .016 * Z, .128 * axis + .020 * Z, .0035, 6)
+
+
 def caliper(fixed, axis):
     """Inboard splash shield, two pad carriers, cylinder and exposed pipe in 0430."""
     fixed("BrakeSteel").revolve(np.zeros(3), axis, [
@@ -369,9 +402,10 @@ def caliper(fixed, axis):
         0.138 * axis + 0.024 * Y + 0.009 * Z,
         0.135 * axis + 0.006 * Y], samples_per_seg=5), 0.0027, X, 10)
     fixed("Brushed").sweep(catmull_rom([
-        0.135 * axis, 0.128 * axis - 0.045 * Y,
-        0.132 * axis - 0.054 * Y + 0.006 * Z,
-        0.169 * axis - 0.055 * Y + 0.031 * Z], samples_per_seg=4), 0.003, Z, 10)
+        0.129 * axis, 0.121 * axis - 0.029 * Y,
+        0.128 * axis - 0.039 * Y + 0.005 * Z,
+        0.162 * axis - 0.047 * Y + 0.028 * Z,
+        0.183 * axis - 0.054 * Y + 0.044 * Z], samples_per_seg=4), 0.0025, Z, 10)
 
 
 def build(assembly):

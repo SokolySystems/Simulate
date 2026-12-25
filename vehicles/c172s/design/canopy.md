@@ -125,27 +125,49 @@ materials or changing the panel, glare shield or base skin.
 
 ## Door assembly
 
-Regenerate the skin after the detail layer. [skin_doors.py](../tools/skin_doors.py)
-splits the combined lining and glass batches in a stronger layer, using
-connected islands for the trim and cutting the door cards at the forward
-kick panel. The fixed shell retains the windscreen, rear glazing, posts,
-jambs and weatherstrip. Under `/C172/Airframe/Doors`, hide `Left` for
-0399, `Baggage` for 0467 and `Oil` for 0460. The closed leaf includes its
-outer sheet, inner panel and moving hardware. The cabin leaves also carry
-the corresponding glass, window seal and lining. The fixed oil flange
-and pin stay in `CowlHardware`. Resample the inner face of the lid on
+[The door generator](../tools/skin_doors.py) separates the exterior
+door blanks and rivets before export. The exterior owns the hinges,
+latches, glass and outer surrounds. The cabin generator owns any
+door-mounted lining under `/C172/Airframe/Doors/{Left,Right}/Cabin`.
+Keep the cabin reveals in register with the exported loops. Never
+copy their meshes or cut the trim from the exterior generator.
+
+The fixed shell retains the windscreen, rear glazing, posts, jambs,
+weatherstrip and the recessed baggage bay. A rolled grey seal follows
+the curved rear window above the baggage opening. Under
+`/C172/Airframe/Doors`, hide `Left` for 0399, `Baggage` for 0467 and
+`Oil` for 0460. The baggage surround returns into an enclosed well.
+The fixed oil flange and pin stay in `CowlHardware`. Resample the inner face of the lid on
 the curved deck at a 3.2 mm offset. A flat fan between the boundary
 points can break through at the cam. These are visibility groups without
 an opening animation. Hiding the oil leaf exposes the simplified engine
 compartment. Compare only the hinge, flange and opening in that view.
 
+Pass `--inside /path/to/skin_inside.json` to `skin.py` for a handoff
+outside the package. The numeric Y keys hold rows of Z and X values
+in metres. The first sample at Y −1.80 carries an `openings` dictionary
+of ordered XYZ arrays for the windscreen, adjoining glass, outer cuts,
+leaves and flanges. The header, sill and posts are open runs. The
+perimeters close from the last point to the first. The 22 runs include
+the oil opening. Use the final XYZ values after the section correction,
+including the lower windscreen corner at |X| 540.4 mm. At the rear
+left doorpost the next pane extends to Y −1.3805 m and Z 0.0537 m.
+
 For interior clearance intersect the assembled outer skin with rays
-parallel to X on a 10 mm YZ grid. Use the smaller half-width of the
+parallel to X on a 10 mm YZ grid from Y −1.80 to 1.00 m
+and Z −0.66 to 0.60 m. Use the smaller half-width of the
 two sides less 3 mm and report zero outside the section. Exclude
 attached fittings and all cabin surfaces. At Y 0.96 m and Z −0.54 m
-this gives 0.396 m. A firewall corner at X 0.475 m projects below
+this gives 0.41747 m. A firewall corner at X 0.475 m projects below
 the lower contour in 0436 and 0457. A shared static port in 0435 and
 0436 constrains the wall farther up. Neither silhouette determines
 the hidden cross-section by itself. Inspect the toe boards from both
 sides after the interior is refitted. Compare the open port frame in
 0399 with the rear-seat view in 0400 and the small rear window in 0451.
+
+The loaded wheel and strut in 0441 and 0442 constrain the keel near
+the gear. Use 0457 and 0435 for the curved shoulders. At Y −1.00,
+0.00 and +1.00 m the centre of the pan reaches below Z −620 mm. This leaves room below the carpet at Z −591 to −583 mm.
+The width diminishes at the toe boards. The near sill is outside 0399
+and the opposite sill is partly occluded, so the carpet-to-sill step
+is still unverified.

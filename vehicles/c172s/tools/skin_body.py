@@ -1,6 +1,7 @@
 """Cabin sheets cut to the seven existing panes, sill, belly and tapered tail cone."""
 
 import numpy as np
+from skin_sections import floor_pan
 from pxr import UsdGeom
 from stations import FIREWALL_Y as FW
 from surfaces import X, Y, Z, rounded, unit
@@ -193,7 +194,7 @@ def aft_belly(points):
 
 
 def reshape(points):
-    p = aft_belly(lower_profile(points))
+    p = floor_pan(aft_belly(lower_profile(points)))
     x, y, z = points.T
     # The lap stands aft of the firewall on both cheeks. Taper it to zero
     # at the windshield and under the cowl. Leave the firewall datum alone.
@@ -210,6 +211,7 @@ def reshape(points):
 def fair_belly(assembly):
     """Move adjacent panels, seam returns and exhaust aperture together before seating hardware."""
     for key in (
+        "Jambs/Enamel", "Jambs/DoorSeal", "Doors/Baggage/InnerPanel",
         "CabinWhite", "CabinStripe", "DoorRebates", "GearStruts", "TailCone", "NoseCowlingStripe",
         "NoseCowlingWhite", "CowlHardware/ServiceDoor", "CowlHardware/DoorSeal", "CowlHardware/Heat", "CowlHardware/HardRubber",
         "NoseBowl/WhitePaint", "NoseBowl/Baffle", "NoseBowl/HardRubber", "NoseBowl/Enamel",
@@ -365,15 +367,14 @@ def doors(assembly, side, panes, panels, seals):
         outer = outline(opening, side)
         inner = outline(opening, side, 0.0036 if kind == "door" else 0.0022)
         holes.append(outer)
-        returns(assembly, kind, outer, side)
+        returns(assembly, kind, outer, side, reshape)
         joint(seals, outer, inner, side * X, 0.006)
         glass = [panes[side, "door"]] if kind == "door" else []
         patch(panels, inner, glass, (1, 2), side < 0, lambda y, z: (side * width(y, z), y, z))
     return holes
 
 
-def cabin(assembly, base):
-    glass = panes(base)
+def cabin(assembly, glass):
     part = assembly.group("Airframe", "cabin_exterior")
     wall = part("WhitePaint", "CabinWhite")
     panels = part("WhitePaint", "CabinStripe")
@@ -457,11 +458,13 @@ def cone(assembly):
     mesh = assembly.group("Airframe", "cabin_exterior")("WhitePaint", "TailCone")
     section = tail_section()
     rows = []
-    for y in np.linspace(AFT, -4.808, 43):
+    for y in np.r_[np.linspace(AFT, -4.706, 42), -4.747, -4.779, -4.798, -4.808]:
         t = (AFT - y) / (AFT + 4.808)
         p = section.copy()
         p[:, 1] = y
         p[:, 0] *= 1 - 0.77 * t
+        # Turn the skin back into the fin at the last frame, ahead of the tube.
+        p[:, 0] *= np.sqrt(1 - .976 * max(0, (-y - 4.528) / .280) ** 2)
         p[:, 2] = (section[:, 2] + 0.23) * (1 - 0.48 * t) - 0.23
         # Taper the crown a little faster where it enters the dorsal fillet.
         p[:, 2] -= 0.045 * t * np.clip((section[:, 2] + 0.48) / 0.6, 0, 1)
@@ -474,6 +477,7 @@ def cone(assembly):
         p[:, 0] *= 1 - weight * (0.117 + 0.059 * t) * rake
         # Locally fuller crown under the surveyed aerial foot.
         crown = np.clip(z / 0.19, 0, 1)
+        p[:, 0] *= 1 - .42 * np.clip((-y - 4.54) / .22, 0, 1) * np.clip((z + .18) / .09, 0, 1)
         p[:, 2] += 0.033 * crown**2 * np.sin(np.pi * min(t / 0.29, 1))**2
         rows.append(np.vstack((p, p[-2:0:-1] * [-1, 1, 1])))
     mesh.loft(rows, caps=False)

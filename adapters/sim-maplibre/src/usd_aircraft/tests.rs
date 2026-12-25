@@ -461,7 +461,8 @@ fn n642sp_wears_its_swoosh_and_12_inch_registration_on_both_sides() {
             .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), v| {
                 // Undo the 0453 stencil's rising baseline and aft shear before
                 // comparing cap heights at different stations on the tail cone.
-                let h = (v.position[2] - 0.009 * v.position[1]) / (1.0 + 0.009 * 0.547);
+                let slope = if side < 0.0 { 0.009 } else { 0.007 };
+                let h = (v.position[2] - slope * v.position[1]) / (1.0 + slope * 0.547);
                 (lo.min(h), hi.max(h))
             });
         assert!(((hi - lo) - 0.3048).abs() < 0.01, "{suffix}: {}", hi - lo);

@@ -56,7 +56,7 @@ def collect(stage, keys):
         else:
             check(mesh.GetDoubleSidedAttr().Get(), f"one-sided sheet {key}")
             count += cost
-        if "/Rivets/" in key or key.endswith("/Pressings"):
+        if "/Rivets/" in key or key.endswith("/Pressings") or "/CuffRivets" in key:
             check(len(faces) * 25 == len(points) * 40, f"unexpected fastener topology on {key}")
             check(prim.GetAttribute("sim:omitOcclusion").Get(), f"baked rivets on {key}")
             rivets += cost
@@ -238,11 +238,11 @@ def lining(stage, m):
     low, high = outer.min(1), outer.max(1)
     tested = 0
     for name in ("Lining", "WindowReveals"):
-        pts, _ = verify_mesh(stage.GetPrimAtPath("/C172/Cabin/" + name + "/DoorTrim"))
-        if name == "Lining":
-            pts = np.vstack([pts] + [
-                m[f"Doors/{hand}/Lining/DoorTrim"].reshape(-1, 3) for hand in ("Left", "Right")
-            ])
+        roots = ("", "/Airframe/Doors/Left", "/Airframe/Doors/Right")
+        trim = [stage.GetPrimAtPath(f"/C172{root}/Cabin/{name}/DoorTrim") for root in roots]
+        parts = [verify_mesh(prim)[0] for prim in trim if prim]
+        check(parts, f"missing {name} door trim")
+        pts = np.vstack(parts)
         for point in np.unique(pts, axis=0):
             if not (0 < point[1] < 0.4 and point[2] > 0.15):
                 continue
@@ -315,7 +315,12 @@ def motion(stage, m):
     # outside the rudder sweep, including the faces bridging the trim recess.
     elevator = m["Elevator/Surface"][:, :, 0]
     check((np.ptp(np.sign(elevator), axis=1) == 0).all(), "elevator spans rudder slot")
-    inner = np.min(np.abs(elevator))
+    # Radius about the pin is invariant. On either half, |x| minus a
+    # multiple of the radius is concave, so its minimum is at a vertex.
+    pin = stage.GetPrimAtPath("/C172/ControlSurfaces/Elevator")
+    center = np.array(pin.GetAttribute("xformOp:translate").Get())
+    radius = np.linalg.norm(m["Elevator/Surface"][:, :, 1:] - center[1:], axis=2)
+    inner = np.min(np.abs(elevator) - 0.21 * radius)
     for hand in ("Left", "Right"):
         flap = m["Flap" + hand + "/Surface"]
         aileron = m["Aileron" + hand + "/Surface"]
@@ -357,7 +362,10 @@ def motion(stage, m):
             )
             clear(other, moved, f"{key} {angle} deg")
             if key == "Rudder":
-                check(np.max(abs(moved[:, :, 0])) < inner, f"rudder in elevator at {angle} deg")
+                # The radius dominates the distance aft of the pin. This
+                # linear bound also encloses the interiors of all faces.
+                room = inner + 0.21 * (center[1] - moved[:, :, 1])
+                check(np.all(abs(moved[:, :, 0]) < room), f"rudder in elevator at {angle} deg")
         print(f"{key} clear at sampled angles {limits}")
 
 

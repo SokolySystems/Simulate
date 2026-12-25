@@ -182,11 +182,10 @@ tilts 106.16° and the right pane tilts 36.18°. For the rearward view
 0400, `--pilot-forward-mm 200` clears the camera from the headrest.
 This is a visibility study. The rail station was not measured.
 
-For every comparison regenerate the detail layer first and the skin
-second. Some skin overrides replace points while inheriting face indices
-from the detail layer. Changing only one side can stretch triangles
-across the windshield. Inspect 0393 and 0400 before comparing trim.
-Regenerate with all three survey options omitted for the installed model.
+The cabin and exterior generators are independent. Recompose both
+layers for each comparison and inspect 0393 and 0400 for trim crossing
+the glass. Regenerate the installed cabin with all three survey options
+omitted.
 
 The single two-sided sun filter uses opacity 0.958. The loader preserves
 the high opacity of cabin glass at or above 0.70. Check the visor against
@@ -532,21 +531,24 @@ the renderer and JSBSim independently of the photo fit.
 
 ## Exterior shell
 
-[The skin generator](../tools/skin.py) reads the installed panes and control
-frames. [The glazing pass](../tools/skin_windows.py) authors stronger point,
-normal and extent opinions on `/C172/Airframe/CabinGlass`,
-`Airframe/WindowSurrounds/{WhitePaint,DoorSeal}` and
-`Cabin/WindowReveals/{DoorTrim,DoorSeal,HardRubber,Shroud}`. The shared detail
-layer stays intact. Read the same adjusted boundary in the session layer
-when cutting the metal. After changing the detail layer, regenerate the
-skin before inspecting either aircraft. Check vertex layout and section
-counts in the sweeps when merging new cabin geometry.
+[The skin generator](../tools/skin.py) uses the control pivots in
+`c172.usdc`. [The glazing pass](../tools/skin_windows.py) builds seven
+panes from the section data. It writes complete meshes for the fixed
+`Airframe/CabinGlass`, its `WindowSurrounds` and their two door-mounted
+counterparts. The pane boundaries also cut the surrounding sheet.
+The skin layer has no opinions under `/C172/Cabin`. A cabin rebuild
+can replace the door cards without changing the exterior topology.
+See [door assembly](canopy.md#door-assembly) for the aperture export.
 
-The lower windscreen corner at absolute X 533 mm moves forward 92 mm and
+The cockpit draw pass treats the historical names `NoseCowlingStripe`
+and `Doors/*/CabinStripe` as opaque structural sheets. Both sides
+occlude in the cockpit on either aircraft. The livery overlays retain
+back-face culling. The external view uses the authored sidedness.
+
+The lower windscreen corner at absolute X 540.4 mm moves forward 92 mm and
 up 46 mm to Y 502, Z 215 mm. This tapers out at the header. The post
-flares to the glass while the eyeball vent, its socket and its backing
-disc stay together at their original cabin station. The new side pane
-is at absolute X 539 mm. Its sill slopes from Y 286, Z 187 mm at the
+flares to the glass. The cabin layer owns the vent and socket. The new side pane
+ranges from absolute X 539 to 544.6 mm. Its sill slopes from Y 286, Z 187 mm at the
 front to Y −412, Z 148 mm at the rear. Reconcile the door rails, window
 catch, adjoining lining, post and glare shield return with these stations
 in the combined cabin. Neither panel has been repositioned in the skin.
@@ -577,7 +579,7 @@ the installed geometry and sample the silhouette at 20 px intervals.
 Use the photo service's blend and edge images to find mismatches. A lit
 comparison also requires a fresh light trace. This pass remains a candidate.
 
-In the parked survey, 1,321 repeated observations and six soft tyre
+In the second parked survey, 1,321 repeated observations and six soft tyre
 centre estimates constrain 556 tracks. The 24 mm and 14 mm lenses give
 1853.96 px and 1061.99 px with radial coefficients 0.011284 and 0.010834.
 The wing roots seen in 0451 link the two sides. The dorsal fittings
@@ -590,7 +592,7 @@ two per track. Only 0444 and 0446 meet the numerical camera limits.
 In the direct rendering trial these gave one match at 46.5 px and
 no clear matches respectively. Neither result establishes absolute pose.
 
-The rendering file retains local registrations with the earlier lens
+The second survey used local registrations with the earlier lens
 estimates of 1845.432 px and 1061.494 px, radial coefficients 0.002279
 and 0.010670. The 43 parked comparisons against the merged aircraft
 went from 817 clear windows to 907. Median, 95th percentile and maximum
@@ -604,7 +606,35 @@ include the original lettering drawn for the fin. Their medians remain
 8.6 and 6.5 px. The share of all windows within 6 px went from 39.9%
 to 52.5%. These local registrations include camera refinements from
 the wing, door and paint fits. They cannot validate the absolute pose.
-The light tables and previous checks describe a different mesh.
+
+The third exterior survey keeps the supplied camera registrations.
+Use the independent photo matches and the 6,368 triangulated points
+to check surface depth before fitting image outlines. The distance
+to the nearest sampled triangle fell from 7.7 to 3.5 mm at the median.
+The associations change when the surface moves. On the main wing the
+median fell from 9.7 to 3.0 mm, on the body from 11.3 to 4.1 mm and on
+the cone from 14.3 to 3.9 mm. The rudder and left aileron still measure
+6.8 and 7.5 mm. Treat the cloud and the rendered windows as separate
+measurements. Both remain provisional. The light tables and earlier
+checks describe a different mesh.
+
+Use [the published cabin width](https://cessna.txtav.com/en/piston/cessna-skyhawk)
+of 40 inches (1,016 mm) as a plausibility check. At Y 0.50 m and Z
+−0.20 m the narrower outer half measures 554.47 mm. This leaves about
+46 mm a side for the structure and lining if the maximum finished
+width occurs here. The published interior dimension does not locate
+that station or determine the wall thickness. Port and starboard
+tracks at the cheek both required an outward correction. Farther aft
+the two sets of registration observations support a shift to port.
+Apply the section map after separating the leaves. Transform normals
+by the inverse transpose and project the livery onto the new surfaces.
+
+The third survey uses a parked propeller at 32.66° and a pitch input
+of −0.88 for the tail. In 0449 the 95th percentile dropped from
+53.6 to 13.3 px. In 0474 it fell from 50.0 to 25.9 px. In 0475
+the median rose from 4.2 to 5.8 px. The single full-frame match at
+the 0450 joint missed by 24.2 px. Check all three edges and the
+bearing again before accepting the inboard cutout.
 
 Selected earlier absolute offsets at the 95th percentile in original pixels follow.
 The upper wing samples constrain the fit. The two registration distances
@@ -728,19 +758,27 @@ interference checks still need to run on the assembled aircraft.
 
 | Mesh scope | Vertices | Triangles |
 |---|---:|---:|
-| Exterior generator before splitting the trim | 355,406 | 537,412 |
-| Shared layer, defined meshes after splitting | 369,502 | 561,900 |
-| Included rivet batches | 159,050 | 254,480 |
-| N642SP paint | 18,624 | 30,008 |
-| N172SP paint | 6,045 | 8,691 |
-| Complete composed N642SP USD | 1,496,925 | 1,258,599 |
-| Complete composed N172SP USD | 1,535,697 | 1,280,712 |
+| Shared exterior, including glass, doors and hardware | 387,769 | 589,315 |
+| Included rivet batches | 175,700 | 281,120 |
+| N642SP paint | 18,376 | 29,523 |
+| N172SP paint | 6,139 | 8,837 |
+| Complete composed N642SP USD | 772,847 | 1,128,658 |
+| Complete composed N172SP USD | 814,169 | 1,150,730 |
 
-These are authored mesh counts with the merged interior. The shared layer
-also overrides points and faces on retained parts of the detail layer.
-Count those once on the composed aircraft. The 6,362 rivets have an embedded rim, a 4.64 mm diameter and a shallow
-depression at the centre. Each uses 25 vertices and 40 triangles. They
-merge by part in `Airframe/Rivets` and under the matching `Pressings`.
+Count each active mesh once on the composed aircraft. The rotor,
+wear track and dusty tyre move together on each main wheel. The axle
+collar and brake casting move with the carrier. On each spring, the Y
+component of `sim:hingeAxis` gives the signed horizontal distance from
+the axle mount to the leg's inboard end. Use the full span, 693.90 mm,
+for the leg, hose, cuff, screws and pressure marking. Each part must
+move by the same angle under compression. The three screw centres in
+0430 are near (1633,864), (1688,990) and (1730,1081).
+The wing has chordwise laps and two button rows above the rear spar.
+The 7,028 rivets have an embedded rim and a shallow depression at the
+centre. Typical diameter is 4.64 mm. On the cheeks the visible rims
+measure 6.3 mm above the splice and up to 7.9 mm through the stripes. Each uses 25 vertices and 40 triangles. They
+merge by part in `Airframe/Rivets`, `CuffRivets{Left,Right}` and the
+matching `Pressings` on moving surfaces.
 Larger screw heads have a recessed drive. Some runs follow measured end
 points, others use interpolated spacing. On the upper door leaf eleven
 fasteners share observations across 0435, 0457 and 0458. The lower inlet
@@ -765,10 +803,12 @@ Constraining the camera to the roof antenna makes the jamb fit worse.
 The antenna outline guides in 0467 miss by up to 75.2 px.
 
 Each elevator has three recessed bearings with cheeks and pins.
-Profiles across the starboard elevator in 0451 and 0475 give 16
-pressed beads per side. The starboard row carries across the tab,
+The aft walls of the three sockets are 17, 19 and 24 mm aft of
+the pin axis, starting at the inboard end.
+The model uses 18 bead centrelines and one partial stamping per side.
+The partial stamping ends at the inboard diagonal cut in 0450 and 0451. The starboard row carries across the tab,
 with paired buttons on the flat lands. The mirrored port row is assumed.
-The piano hinge joins the tab corners at X 347 and 1221 mm. Its axis
+The piano hinge joins the tab corners at X 343 and 1227 mm. Its axis
 follows the new line with the original trim channel. The main elevator
 pivot and all other flight control frames stay fixed. A shared pitch in the inboard
 hinge doubler cannot establish the positions of the other elevator
@@ -813,16 +853,19 @@ so they can cast shadows without receiving a separate sample. Changes to
 geometry, vertex order or these attributes require new tables for both
 tails. The final probe counts come from the loader after the light trace.
 Rounding local positions and normals per mesh on the merged USD gives
-about 282,900 and 287,200 respectively, before runtime additions.
+280,460 for N642SP and 284,564 for N172SP before runtime additions.
+The earlier exterior composed with the same cabin gave 285,390 and
+289,375 respectively. These are estimates from rounded mesh coordinates.
 
-For N642SP the 0453 stencil rises with the longeron. Its cap coordinate is
-`(z − 0.009 y) / (1 + 0.009 × 0.547)` in metres. Measure the height in
-that drawing frame. The entire sloping word spans 316.49 mm vertically
-on the left and 311.97 mm on the right. Both give 304.8 mm between
-cap and baseline after undoing the shear. N172SP has a level baseline
-and a registration centre at (Y, Z) = (−3.239, −0.199) m. The lowest
-absolute X of the projected lettering is 180.77 mm on N642SP and
-175.87 mm on N172SP. Leave the side-skin bounds in both tests.
+N642SP has a sloping registration on each side. For baseline slope
+`b`, undo the aft shear with `(z − b y) / (1 + b × 0.547)` in metres.
+The port and starboard slopes are 0.009 and 0.007, respectively.
+The uncorrected vertical extents are 316.49 and 308.79 mm. Both rows
+have a 304.8 mm cap height. The starboard stencil spacing comes from
+0453. N172SP has a level baseline and a registration centre at
+(Y, Z) = (−3.239, −0.199) m. The smallest absolute X of the lettering
+is 173.86 mm on N642SP and 169.66 mm on N172SP. Keep the same bounds
+on both sides.
 
 On the white sheet the 164 mm relief pitch controls a shallow normal
 variation. Keep the painted seam and exhaust discolouration local.
@@ -847,9 +890,10 @@ extremes in both clay and painted views before visual acceptance.
 
 Work from the Simulate root. The Python scripts pin their interpreter,
 OpenUSD and NumPy via [uv](https://docs.astral.sh/uv/). They use local
-design files and meshes. For an exterior change, start with the installed
-detail layer. Only when rebuilding the cabin too, run `build_detail.py`
-first. It writes the shared detail file and both panel files together.
+design files and meshes. For the exterior alone, `skin.py` needs only
+`c172.usdc` beside its output. To rebuild the cabin too, `build_detail.py`
+writes the shared detail and both panel files. Compose both layers
+before projecting paint and reviewing the two aircraft.
 With the pinned dependencies in the cache, the exterior rebuild is offline.
 
 ```sh
