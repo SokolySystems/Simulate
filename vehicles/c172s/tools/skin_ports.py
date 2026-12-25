@@ -1,6 +1,7 @@
 """Control run passages at the neutral sheet intersections, dimensions in mm."""
 
 import numpy as np
+from wing_data import sockets
 
 
 def root(group):
@@ -21,9 +22,8 @@ def ports(group):
     if group == 'wing':
         for s in (-1,1):
             # Flap carriage wells fold across the lower corner of the rear spar.
-            yield (969.4*s,-815.75,725),(11,31,67)
-            yield (2160*s,-816,745),(11,19,71)
-            yield (3677.2*s,-622.5,838),(18,73,26)
+            for (x,y,z), size in (*sockets.carriage_mm, sockets.rod_mm):
+                yield (x*s,y,z), size
     if group == 'fixed':
         # Trim cables meet the stabilizer underside after union with the cone.
         yield (114,-4570,307),(16,12,27)
@@ -87,7 +87,8 @@ def split_returns(assembly):
     base = 0
     for p,f,n in zip(mesh.points, mesh.faces, mesh.normals):
         axis = abs(p[:,0])
-        centre = .9694 if axis.mean()<1.5 else 2.160
+        centre = min((p[0] / 1000 for p, _ in sockets.carriage_mm),
+                     key=lambda x: abs(x-axis.mean()))
         for left,right in [(axis.min(),centre-.006),(centre+.006,axis.max())]:
             q = p.copy()
             q[:,0] = np.sign(p[:,0])*np.interp(axis,[axis.min(),axis.max()],[left,right])

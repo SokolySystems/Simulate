@@ -290,7 +290,9 @@ def retainers(assembly, rows, loops):
              [(-.018, -.002), (-.018, .0015), (.009, .002), (.009, -.004)])
     for s in np.linspace(-.51, .51, 19):
         stud(outer("Enamel"), top[TURN] + s*X - .007*Y + .0016*Z, Z, .0024)
-    band = np.array(rows[-3:])
+    # The opaque primer stops just past the 9 mm retainer. Measure on
+    # each meridian, independently of tessellation and the root cut.
+    band = np.stack((top + .0105*unit(rows[-2]-top), top))
     u, v = np.gradient(band, axis=(0,1))
     print_border(assembly.group("Airframe", "cabin_exterior")("HeaderBond"), band, unit(np.cross(u,v)))
 

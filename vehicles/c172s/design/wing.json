@@ -1,0 +1,98 @@
+{
+  "description": "172S skin 14, pre-survey. Lengths in metres except _in, _ws and _mm. WS in inches from centreline. Positive y forward, z up. Sections and fittings precede the aircraft registration transform. Terminal cap and shoe seam are registered.",
+  "source": "c2939f9b wing loft, rigging and installation. Rib rows retain the delivered stations. POH plan, photographs 0432 to 0434 and 0443 to 0455, service manual Fig 18-2 for the twist interval. These are model inputs, not surveyed ordinates.",
+  "plan": {
+    "span_in": 433, "root_chord_in": 64, "end_chord_in": 44,
+    "leading_y": 0.44942, "sweep": 0.105, "break_ws": 100.5,
+    "end_ws": 208, "outer_x": 5.12, "panel_start": 0.575,
+    "rib_ws": [23.625, 31.38, 39, 57.04, 65.125, 71.19, 85.875, 100, 100.5, 118, 136, 154, 172, 190, 208]
+  },
+  "rigging": {
+    "incidence_deg": 1.0, "washout_arcmin": 217, "twist_end_ws": 207,
+    "dihedral_deg": 1.8, "height_ws": 23.625, "height": 0.7497,
+    "forward_shift": 0.014, "outer_shift_slope": 0.006,
+    "raw_height": 0.702, "raw_x": 0.55, "raw_slope": 0.018
+  },
+  "section": {
+    "fixed_fractions": [0, 0.002, 0.009, 0.023, 0.047, 0.083, 0.136, 0.21, 0.30, 0.39, 0.48, 0.58, 0.68, 0.78, 0.87, 0.94, 1],
+    "arch_slope": 0.48, "arch_scale": 0.334, "camber": 0.12,
+    "thickness_x": 0.48, "half_depth": 0.106, "depth_loss": 0.023, "lip_clearance": 0.001,
+    "under_chord": [0, 0.014, 0.04, 0.06, 0.085, 0.12, 0.16, 0.21, 0.32],
+    "under_depth": [0, 0.001, 0.0038, 0.0056, 0.005, 0.0031, 0.0014, 0, 0],
+    "under_x": [0.75, 1.37, 1.93], "under_weight_to_break": [0, 1, 1, 0],
+    "nose_x": [0.48, 1.03, 1.26, 1.92, 2.42], "nose_weight": [0, 0.54, 1, 1, 0],
+    "nose_y_to_le": [0.179, 0.274, 0.342, 0.390, 0.420, 0.437, 0.446],
+    "nose_z": [0.622, 0.628, 0.637, 0.645, 0.648, 0.653, 0.663, 0.692],
+    "upper_return": [0.018, 0.007, 0.001],
+    "crown_start": 0.005, "crown_rise": 0.132, "crown_end": 0.763, "crown_fall": 0.50,
+    "crown_drop": 0.0256, "crown_extra": 0.0083, "fade_end": 5.32, "fade_length": 0.20
+  },
+  "station_profiles": [],
+  "loft": {
+    "flap_inner_end": 1.366, "flap_mid": [1.4, 1.89], "flap_outer_start": 1.925,
+    "light_mid_start": 2.66, "aileron_outer_start": 3.015,
+    "moving_fractions": [0, 0.07, 0.33, 0.66, 0.94, 1], "moving_taper": 0.19, "hem_depth": 0.0014,
+    "pressing": [[-0.014,0],[-0.008,0],[-0.005,0.0023],[-0.002,0.0033],[0.002,0.0033],[0.005,0.0023],[0.008,0],[0.014,0]]
+  },
+  "root": {
+    "cap_edge": 0.544, "seam_x": 0.608, "inset_y": 0.075, "inset_length": 0.32,
+    "lamp_dx": 0.024, "lamp_dz": -0.003, "scoop_x": 0.746, "scoop_z": 0.6983,
+    "cover_x": [0.423, 0.449, 0.478, 0.485, 0.494, 0.505, 0.519, 0.527, 0.538, 0.544, 0.555, 0.564],
+    "roll_width": 0.163, "aft_y": -1.175, "roll_y": 0.192, "radius_factor": 0.49,
+    "bend_x": 0.478, "bend_slope": 0.32, "aft_z": 0.644, "roll_z": 0.185, "nose_factor": 0.22
+  },
+  "flap": {
+    "start_ws": 22.875, "end_ws": 100, "hinge_ws": [39, 85.875],
+    "pressings": 26, "first_pressing": 0.63935, "pitch": 0.075135,
+    "datum_x": 0.564, "run": 2.012,
+    "nose_y": -0.885, "nose_z": 0.672, "nose_rise": 0.001, "radius": 0.033,
+    "trailing_z": 0.6441, "trailing_rise": 0.0006, "cove_y": -0.846, "cove_sweep": 0.010,
+    "fold_overlap": 0.074, "fold_y": [-0.861, -0.869],
+    "fold_z_offsets": [0.0008, 0.0020, 0.0019, 0.0013], "fold_gauge": 0.0014
+  },
+  "aileron": {
+    "start_gap": 0.005, "end_gap": 0.004, "panel_gap": 0.004,
+    "hinge_x": [2.82, 3.74, 4.96], "pressings": 32,
+    "cove_y": -0.897, "cove_sweep": 0.310, "radius": 0.025, "radius_loss": 0.010,
+    "clearance": 0.008, "inboard_extra": 0.014, "gap_slope": 1.8,
+    "nose_z": 0.690, "nose_rise": 0.065, "trailing_z": 0.653, "trailing_rise": 0.095,
+    "lip_fade": 0.075,
+    "upper_lip": [[0, 0.30, 0.48, 0.56, 0.65, 1], [0.021, 0.014, 0.005, 0.004, 0.006, 0.006]],
+    "lower_lip": [[0, 0.28, 0.65, 0.83, 1], [0.009, 0, 0, 0.003, 0.003]]
+  },
+  "spars": {
+    "rows": [[-1, 0.078], [1, -0.523], [1, 0.096], [1, 0.287], [-1, 0.287]],
+    "row_x": [0.594, 5.22], "lower_rear_y": -0.49, "lower_rear_runs": [[0.974, 2.54, 0.0254], [2.56, 5.22, 0.041]],
+    "rib_y": [0.274, -0.51], "splice_ws": 65.125, "tank_ws": 70.875, "tank_overlap": 0.014,
+    "tank_y": [-0.52, 0.29], "end_y": [-0.697, 0.311], "short_web_ws": 154,
+    "upper_seams_y": [[0.249, 0.181], [-0.570, -0.405]],
+    "rear_laps": [[0.598, 2.56, true], [2.602, 5.095, false]], "rear_setbacks": [0.021, 0.057],
+    "upper_splices_xy": [[0.598,-0.732,0.598,-0.426],[0.753,-0.558,1.242,-0.5674]],
+    "lap_dx": 0.010, "lap_start_dy": 0.016, "lap_end_y": 0.289,
+    "rear_overlap": 0.009, "strut_y": 0.217, "cuff_radii": [0.096, 0.173]
+  },
+  "sockets": {
+    "wing_mm": [[[2535,231,722],[34,80,72]],[[534,-30,730],[72,20,32]],[[514,-518,725],[78,20,32]]],
+    "cabin_mm": [[[509,-30,730],[60,20,32]],[[509,-518,725],[60,20,32]]],
+    "carriage_mm": [[[969.4,-815.75,725],[11,31,67]],[[2160,-816,745],[11,19,71]]],
+    "rod_mm": [[3677.2,-622.5,838],[18,73,26]]
+  },
+  "lights": {
+    "landing_x": [2.605, 2.945], "cut_y": 0.399, "housing_xyz": [-2.775, 0.377, 0.745],
+    "landing_centers": [[-2.67, 0.387, 0.746], [-2.88, 0.387, 0.746]],
+    "nav_xyz": [5.46629, 0.198, 0.786],
+    "shoe_yz": [[0.116,0.838],[0.096,0.822],[0.088,0.807],[0.083,0.780],[0.083,0.761],[0.089,0.754],[0.107,0.750],[0.184,0.739],[0.250,0.737]],
+    "shoe_mount_yz": [[0.128,0.844],[0.095,0.761],[0.183,0.744],[0.250,0.741]]
+  },
+  "tip": {
+    "panel_gap": 0.004, "transition_x": 5.21, "trailing_z": 0.753,
+    "nose_retreat": 0.107, "hem_retreat": 0.071, "nose_drop": 0.060, "hem_drop": 0.042,
+    "half_depth": 0.083, "roll_loss": 0.91, "lip": 0.0017,
+    "bezel_y": -0.03, "bezel_width": 0.16, "bezel_drop": 0.036,
+    "forward_inset": 0.035, "inset_y_mm": -290, "inset_run_mm": 385,
+    "y_mm": [367,365,357,342,316,277,219,138,40,-59,-157,-266,-375,-485,-590,-671,-742],
+    "lower_mm": [903,895,884,874,869,868,871,875,880,884,889,894,899,905,916,922,928],
+    "upper_mm": [903,912,923,935,947,959,970,978,982,982,979,973,965,955,947,939,932],
+    "shoe_seam_yz_mm": [[332,903],[329,920],[313,940],[286,952],[243,962],[195,966],[159,961],[128,945],[106,922],[102,902],[112,889],[139,883],[190,880],[262,876],[301,877],[323,887],[332,903]]
+  }
+}
