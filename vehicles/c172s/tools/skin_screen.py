@@ -23,6 +23,7 @@ def notch(post):
     wing = map_point("wing", wing_row(CAP_EDGE, "Flap"))
     wing[:, 0] -= .001
     low = wing[16:9:-1]
+    low[-1] = low[-2] + (low[-1]-low[-2])*.33
     run = np.empty((17, 3))
     run[:9:2] = low[:5]
     run[1:8:2] = .5*(low[1:5] + low[:4])
@@ -63,9 +64,12 @@ def wrap(sill, post):
                 region[1:-1] += .22*np.diff(region, n=2, axis=0)
             # Round into the coaming without setting the first course
             # behind the tangent to the second. Keep both notch ends fixed.
+            # Reduce spring-back next to the wing by 3 mm at mid-height.
+            row[:,1] -= .003*rise*np.exp(-((np.arange(len(row))-15)/5)**2)
             if i == 1:
-                span = np.arange(TURN)
-                row[:TURN,1] += .0012*np.exp(-((span-13.8)/2.1)**2)
+                span = np.arange(len(row))
+                row[:,1] += .00245*np.exp(-((span-13.8)/2.1)**2)
+            row[-1] = post[i]
         rows.append(row)
     # Across the upper flank the last meridian follows the full foil radius.
     for t, corner in zip([.15, .33, .54, .76, 1.], upper[1:]):
@@ -74,13 +78,153 @@ def wrap(sill, post):
         rows.append(np.column_stack((x, y+weight*(corner[1]-y), z+weight*(corner[2]-z)+.070*(1-t)*weight*(1-weight))))
     # Carry the knuckle up to the header without a reverse turn.
     x = rows[POST][:TURN,0]
-    rows[POST][:TURN,2] += .00045*np.exp(-((x-.514)/.030)**2)
+    rows[POST][:TURN,2] += .00115*np.exp(-((x-.514)/.030)**2)
     return rows
 
 
-def glazing(old):
+def _form_jamb(old):
+    """Leave the door cut untouched. Roll the cheek into a 40 mm lower corner."""
+    post = old[:POST+1,-1].copy()
+    sill = old[0,32:].copy()
+    # The tangent lines meet at the old corner. Centre the joining circular
+    # arc on the angle bisector in elevation, where the cheek is nearly flat.
+    z = np.linspace(.316, .648, POST)
+    post[1:,1] = .4082 - .205*(z-.281) - .093*(z-.281)**2
+    post[1:,2] = z
+    post[1:,0] = .552 - .009*((z-.281)/.367)**1.6
+    foot = sill[-1]
+    f = unit(sill[-3]-foot)
+    u = unit(post[1]-foot)
+    half = .5*np.arccos(f@u)
+    center = foot + unit(u+f)*.040/np.sin(half)
+    t = .040/np.tan(half)
+    ray = np.linspace(foot+t*f-center, foot+t*u-center, 4)
+    arc = center + .040*unit(ray)
+    sill[-3:] = arc[:3]
+    post[:2] = arc[2:]
+    # A continuous change of slope around the coaming rather than the
+    # sequence of small flats left by the old transverse section stations.
+    for _ in range(6):
+        sill[10:26] += .25*np.diff(sill[9:27], n=2, axis=0)
+    # The head-on and side plates put the shoulder further forward. Fair
+    # the centre and shoulder separately and fade out before the jamb radius.
+    i = np.arange(29)
+    shoulder = np.exp(-((i-17)/5)**2)
+    sill[:29,1] += .010*np.exp(-(i/9)**2) + .017*shoulder
+    sill[:29,2] += .006*(1+1.6*(i/10)**2)*np.exp(-(i/10)**4)-.007*shoulder
+    return sill, post
+
+
+def _apron(assembly, old, sill, post):
+    """Pair the cut, deck and side-wall rims, preserving the door opening."""
+    sign = np.array([-1,1,1])
+    src = np.vstack((old[0,32:],old[1:POST+1,-1]))
+    dst = np.vstack((sill,post[1:]))
+    for name in ('CabinWhite','NoseCowlingWhite','WindowSurrounds/WhitePaint','WindowSurrounds/DoorSeal'):
+        sheet = assembly.meshes.get('Airframe/'+name)
+        if sheet is None:
+            continue
+        for p in sheet.points:
+            ix = np.flatnonzero((p[:,1]>.22)&(p[:,2]>.22)&(p[:,2]<.68))
+            if not len(ix):
+                continue
+            q = p[ix].copy()
+            side = np.where(q[:,0:1]<0,sign,1.)
+            q *= side
+            # Carry the outer foot gasket and metal strip across the corner.
+            trim = name.startswith('Window')
+            rim = src[:33] if trim else src
+            distance = np.linalg.norm(q[:,None]-rim,axis=2)
+            j = distance.argmin(1)
+            take = distance[np.arange(len(j)),j] < (.011 if trim else .00001)
+            p[ix[take]] += side[take]*(dst-src)[j[take]]
+
+
+def _tangent(a, axis):
+    """Derivative of the local quadratic through unequal chord stations."""
+    a = np.moveaxis(a,axis,0)
+    d = np.diff(a,axis=0)
+    h = np.maximum(1e-9,np.linalg.norm(d,axis=-1,keepdims=True))
+    v = d/h
+    middle = (h[:-1]*v[1:]+h[1:]*v[:-1])/(h[:-1]+h[1:])
+    t = np.concatenate((2*v[:1]-middle[:1],middle,2*v[-1:]-middle[-1:]))
+    return np.moveaxis(t,0,axis)
+
+
+def _form_normals(rows):
+    """Use the tangent planes of the forming curves across the common knuckle."""
+    lower = np.array(rows[:POST+1])
+    middle = np.array([r[(len(r)-33)//2:(len(r)+33)//2] for r in rows])
+    a = _tangent(lower,0)
+    a[:,TURN:-TURN] = _tangent(middle,0)[:POST+1]
+    n = unit(np.cross(a,_tangent(lower,1)))
+    top = unit(np.cross(_tangent(middle,0),_tangent(middle,1)))
+    return np.vstack((n.reshape(-1,3),top[POST+1:].reshape(-1,3)))
+
+
+def _roll_corner(wall, grid):
+    """Re-space the first bay where the rounded sill turns onto the post."""
+    # A line from the old first station to the post cuts across the new
+    # opening. Carry the joint and its wall-side support under the arc.
+    hand = np.sign(grid[0,-1,0])
+    joint = grid[1,-1].copy()
+    grid[1,-5:,1:] = [[.592,.291], [.556,.281], [.516,.271], [.475,.265], [.435,.257]]
+    grid[1,-2:,0] = hand * np.array([.553,.555])
+    offset = 0
+    for p,f in zip(wall.points, wall.faces):
+        end = np.linalg.norm(p-grid[0,-1],axis=1) < 1.e-6
+        start = np.linalg.norm(p-joint,axis=1) < 1.e-6
+        edges = f-offset
+        adjacent = edges[end[edges].any(1) & start[edges].any(1)]
+        if len(adjacent):
+            support = adjacent[~(start | end)[adjacent]].item()
+            p[support] = [hand*.557, .416, .241]
+            p[start] = grid[1,-1]
+            return
+        offset += len(p)
+    raise ValueError("missing common apron and wall edge")
+
+
+def _fair_apron(assembly, delta):
+    """The first two strips run from the sill to the firewall, in opposite hands."""
+    apron = assembly.meshes["Airframe/NoseCowlingWhite"]
+    for p, n in zip(apron.points[:2], apron.normals[:2]):
+        grid = p.reshape(8,33,3)
+        # Fade to zero at the firewall, including both copies of the centreline.
+        grid[1:-1,:29] += (1-np.arange(1,7)/7)[:,None,None]*delta[:29]
+        grid[1:-1,1:-1] += .25*np.diff(grid[:,1:-1],n=2,axis=0)
+        _roll_corner(assembly.meshes['Airframe/CabinWhite'], grid)
+        t = np.cross(_tangent(grid,0),_tangent(grid,1)).reshape(-1,3)
+        n[:] = unit(t)*np.where(np.sum(n*t,axis=1,keepdims=True)<0,-1.,1.)
+
+
+def _fair_wall(assembly):
+    """Differentiate a local quadratic X(Y,Z) on the formed cheek."""
+    sheet = assembly.meshes['Airframe/CabinWhite']
+    for p,n in zip(sheet.points,sheet.normals):
+        for side in (-1,1):
+            x,y,z = p.T
+            wall = (x*side>.49)&(y>.14)&(y<.98)&(z>.04)&(n[:,0]*side>.44)
+            support = p[wall]
+            if len(support)<12:
+                continue
+            for i in np.flatnonzero(wall&(y>.23)&(y<.84)&(z>.11)):
+                dx,u,v = ((support-p[i])/.085).T
+                b = np.exp(-.65*(u*u+v*v))
+                design = np.column_stack((u,v,u*u,u*v,v*v,u*0+1))
+                system = design.T@(b[:,None]*design)+np.diag([.02,.02,.1,.1,.1,.001])
+                du,dv = np.linalg.solve(system,design.T@(b*dx))[:2]
+                w = min(1.,(y[i]-.23)/.08,(.84-y[i])/.10,(z[i]-.11)/.11)
+                n[i] = unit((1-w)*n[i]+w*side*unit(np.array([1.,-du,-dv])))
+
+
+def glazing(old, assembly):
     """Use common vertex indices around each turn. Leave both notches open."""
-    half = wrap(old[0, 32:], old[:POST+1, -1])
+    sill, post = _form_jamb(old)
+    _apron(assembly, old, sill, post)
+    _fair_apron(assembly, sill-old[0,32:])
+    _fair_wall(assembly)
+    half = wrap(sill, post)
     rows = [np.vstack((r[:0:-1]*[-1, 1, 1], r)) for r in half]
     faces = []
     start = 0
@@ -90,7 +234,7 @@ def glazing(old):
         j = start + np.arange(len(above))
         faces.extend(triangles(i[:-1], j[:-1], j[1:], i[1:]))
     panel = Mesh()
-    panel.add(np.vstack(rows), faces)
+    panel.add(np.vstack(rows), faces, _form_normals(rows))
     right = np.vstack((half[POST][:TURN:-1], [r[TURN] for r in half[POST:]]))
     jamb = np.array([r[-1] for r in half[:POST+1]])
     bend = np.array([r[TURN] for r in half[:POST+1]])
@@ -145,7 +289,7 @@ def install(assembly, glass):
     """Exchange the forming jig for the cut pane. Preserve the other glass batches."""
     original = assembly.meshes["Airframe/CabinGlass"]
     old = original.points[0].reshape(19,65,3)
-    pane, rows, loops = glazing(old)
+    pane, rows, loops = glazing(old, assembly)
     pane.add(np.vstack(original.points[1:]), np.vstack(original.faces[1:])-len(original.points[0]),
              np.vstack(original.normals[1:]))
     assembly.meshes["Airframe/CabinGlass"] = pane
