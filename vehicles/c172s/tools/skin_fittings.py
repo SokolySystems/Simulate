@@ -313,15 +313,7 @@ def pressure_mark(ink, leg, lap_shift):
 def hinges(part, fixed, side):
     """Swaged door hinge leaves. Station pairs in mm from 0435, 0457 and 0458."""
     n = side * X
-    upper = [
-        (462, 147), (462, 123), (436, 145.5), (411, 144),
-        (390, 142.4), (336, 138.5), (256, 123), (439, 121),
-        (414, 119.5), (394, 118.4), (348, 116),
-        (373, 141), (302, 135.5), (369, 117.6), (319, 117), (286, 118),
-    ]
-    lower = [(489, -276), (489, -300), (465, -276), (465, -301),
-             (443, -276), (443, -300), (421, -287)]
-    for high, y, z, holes in ((True, 0.472, 0.136, upper), (False, 0.499, -0.289, lower)):
+    for high, y, z in ((True, 0.472, 0.136), (False, 0.499, -0.289)):
         # Port and starboard hinge axes in 0435 and 0458.
         inset = .0043
         p = .538 * n + (y + inset) * Y + (z + (.0022 if high else 0)) * Z
@@ -329,18 +321,6 @@ def hinges(part, fixed, side):
         fixed("WhitePaint").box(p + 0.020 * Y, (0.047, 0.006, 0.042), 0.017, 5, axes, 0.001)
         for dy, dz in ((0.022, 0.012), (0.034, 0.006), (0.029, -0.013)):
             stud(fixed("Fasteners"), p + 0.003 * n + dy * Y + dz * Z, n, 0.0047)
-        # Narrow the stamped leaf towards the last button. Each station is a closed section.
-        span = 0.224 if high else 0.084
-        end = p - span * Y - (0.014 if high else 0.0) * Z
-        sections = []
-        for t, h in ((0, 0.019), (0.52, 0.017), (0.84, 0.014), (0.97, 0.009), (1, 0.003)):
-            ring = rounded(0.006, 2 * h, 0.0024, 3)
-            sections.append(p + t * (end - p) + np.outer(ring[:, 0], X) + np.outer(ring[:, 1], Z))
-        part("WhitePaint").loft(sections)
-        part("Enamel").bar(p + 0.004 * n - 0.011 * Y, end + 0.004 * n + 0.024 * Y,
-                           0.006, 14, 0.002)
-        for u, v in holes:
-            stud(part("Enamel"), p + .003 * n + (.001 * u - y) * Y + (.001 * v - z) * Z, n, 0.0028)
         pin = p + (0.006 if high else 0.016) * n
         if not high:
             part("Enamel").bar(p + 0.006 * n, pin, 0.010, 12)
@@ -350,17 +330,15 @@ def hinges(part, fixed, side):
         fixed("Chrome", "HingePins").bar(pin - 0.027 * Z, pin + 0.027 * Z, 0.004, 12)
 
 
-def door_latch(part, door, side):
+def door_latch(part, door, side, marks):
     """Flush latch pans and the separate port lock barrel, 0435 and 0458."""
     n = side * X
     axes = (-side * Y, n, Z)
     # The latch pan and key barrel move with the outer panel.
-    dy, dz = (.027, .008) if side < 0 else (0, 0)
-    lever_y = -.34 if side < 0 else -.226
-    p = door.point((-.292 + dy, .091 + dz), side, .0008)
+    p = door.point(marks["pan.0"], side, .0008)
     part("Enamel").box(p, (0.163, 0.004, 0.043), 0.008, 4, axes, 0.001)
     part("DoorSeal").box(p + 0.0007 * n, (0.153, 0.005, 0.036), 0.006, 4, axes)
-    q = door.point((lever_y + dy, .091 + dz), side, 0.004)
+    q = door.point(marks["handle.0"], side, 0.004)
     part("Brushed").bar(q + 0.013 * Z, q - 0.007 * Z, 0.009, 16)
     part("Brushed").box(q + 0.005 * n, (0.016, 0.017, 0.050), 0.004, 4, axes, 0.001)
     lever = [q + a * n + b * Z for a, b in (
@@ -370,16 +348,14 @@ def door_latch(part, door, side):
     if side < 0:
         part("Enamel").box(p + 0.027 * Y + 0.004 * n, (0.094, 0.0028, 0.029),
                            0.004, 3, axes, 0.0008)
-        lock = door.point((-.166 + dy, .110 + dz), side)
+        lock = door.point(marks["lock.0"], side)
         part("Brushed").revolve(lock, n, [
             (-0.002, 0.013), (0.002, 0.013), (0.005, 0.011), (0.006, 0.009)
         ], 24)
         shaft = lock + 0.006 * n
         part("Oxide").bar(shaft - 0.006 * Z, shaft + 0.006 * Z, 0.0015)
-    for y, z in ((-0.382, 0.098), (-0.382, 0.074), (-0.317, 0.118), (-0.267, 0.117),
-                 (-0.228, 0.117), (-0.202, 0.099), (-0.202, 0.075), (-0.244, 0.063),
-                 (-0.302, 0.060), (-0.355, 0.060)):
-        stud(part("Fasteners"), door.point((y + dy, z + dz), side), n, 0.0028)
+    for i in range(10):
+        stud(part("Fasteners"), *door.seat(marks[f"latch.{i}"], side), .0028)
 
 
 def luggage_latch(hw, door):
@@ -416,21 +392,23 @@ def luggage_latch(hw, door):
         stud(hw("Brass"), *door.seat((y + .0003, z - .0022), -1), 0.0026)
 
 
-def refuelling_plate(hw, wall, side):
+def refuelling_plate(hw, wall, side, marks):
     """Thin folded tread, with the inboard flange seated on the curved cheek."""
     n = side * X
     metal = hw("WhitePaint")
-    fore = unit(Y - .18 * n)
-    across = unit(n + .18 * Y - .10 * Z)
+    front, aft = (wall.point(marks[f"step.{i}"], side) for i in (1, 2))
+    width, tilt = (.063, -.10) if side < 0 else (.068, .036)
+    fore = unit(front - aft)
+    outer = n + tilt * Z
+    across = unit(outer - np.dot(outer, fore) * fore)
     up = side * unit(np.cross(across, fore))
     axes = side * across, up, -fore
-    # The return tapers aft with the wall instead of standing off on spacers.
-    offsets = np.linspace(-.063, .063, 9)
-    base = wall.point((.765, -.427), side)
-    lip = base + np.outer(offsets, fore)
-    edge = np.array([wall.point((p[1], p[2]), side) for p in lip])
-    mid = base + .030 * across
-    metal.box(mid, (.078, .0027, .128), .006, 3, axes, .0006)
+    # Return the inner flange down the skin, leaving the tread rigid.
+    lip = np.linspace(aft, front, 9)
+    edge = np.array([wall.point(p[1:], side) for p in lip])
+    mid = (front + aft + width * across) / 2
+    length = np.linalg.norm(front - aft)
+    metal.box(mid - .003 * across, (width + .006, .0027, length), .006, 3, axes, .0006)
     fold = [edge - .002*n, edge + .002*n, edge + .004*n - .003*Z]
     for depth in (.018, .039):
         fold.append(np.array([wall.point((p[1], p[2] - depth), side) for p in lip]) + .002*n)
@@ -438,7 +416,7 @@ def refuelling_plate(hw, wall, side):
     for i in (1, 7):
         stud(hw("Fasteners"), fold[-1][i] + .009 * Z, n, .0036)
     # A ragged black centre strip survives between patches of worn yellow grip.
-    hw("GripPrimer").box(mid + .0015 * up, (.072, .0008, .122), .005, 3, axes)
+    hw("GripPrimer").box(mid + .0015 * up, (width - .004, .0008, length - .006), .005, 3, axes)
     ends = np.array([[-58, -19, 19], [-49, -24, 4], [-41, -22, 9], [-30, -13, 12],
                      [-25, -11, 5], [-17, -6, 10], [-9, -14, 6], [-3, -17, 12],
                      [5, -9, 19], [18, -3, 20], [27, -6, 27], [36, -15, 19],
@@ -452,20 +430,12 @@ def refuelling_plate(hw, wall, side):
 
 def boarding(assembly):
     door = Cast(assembly.meshes["Airframe/CabinStripe"])
-    wall = Cast(assembly.meshes["Airframe/CabinWhite"])
     hw = assembly.group("Airframe/ExteriorHardware", "cabin_exterior")
     for s in (-1, 1):
         side = "Left" if s < 0 else "Right"
         part = assembly.group("Airframe/Doors/" + side, "cabin_exterior")
-        door_latch(part, door, s)
         hinges(part, hw, s)
-        refuelling_plate(hw, wall, s)
     luggage_latch(assembly.group("Airframe/Doors/Baggage", "cabin_exterior"), door)
-    for uv, side in [((0.933, -0.0725), -1), ((0.987, 0.141), 1)]:
-        host = Cast(assembly.meshes["Airframe/NoseCowlingWhite"]) if side > 0 else wall
-        p, n = host.seat(uv, side)
-        hw("Brushed").bar(p - 0.002 * n, p + 0.002 * n, 0.017 if side < 0 else 0.008, 24)
-        hw("Oxide").bar(p, p + (0.0025 if side < 0 else 0.021) * n, 0.0025, 10)
     belly = Cast(assembly.meshes["Airframe/GearStruts"], 2)
     for loc in ((-0.082, 0.891), (0.082, 0.891), (0, 0.39)):
         p, n = belly.seat(loc, -1)
@@ -980,7 +950,6 @@ def lamps(assembly):
 def build(assembly):
     assembly.write()
     aerials(assembly)
-    exterior.grab_handles(assembly, ((0.4690, 0.9451), (0.4528, 1.0512)))
     boarding(assembly)
     # Keep the flange hardware on the probe seat measured in 0432–0434.
     airframe_hardware.pitot_probe(assembly, assembly.stage, (-1.6472, .3161))

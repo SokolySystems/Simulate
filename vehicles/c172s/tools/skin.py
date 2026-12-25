@@ -19,6 +19,7 @@ import skin_foils
 import skin_fittings
 import skin_rivets
 import skin_access
+import skin_features
 import stations
 from surfaces import Assembly, FINISHES
 
@@ -50,7 +51,7 @@ FINISHES.update(
 GRAIN = {"GripPrimer": .0016, "RunwayDust": .0025, "DryRubber": .0014, "RotorRust": .002,
          "BrakeCasting": .0017, "AxleSteel": .0011, "LapEdge": .003, "OxidisedClamp": .0018}
 
-FINE = ("Fasteners", "Pressings", "Bushing", "FixedKnuckles", "Hinge", "OilRings",
+FINE = ("Fasteners", "Pressings", "Bushing", "FixedKnuckles", "Hinge", "HingeHeads", "OilRings",
         "OilButtons", "LapJoints", "DoorSeal", "DoorRebates", "CuffBoltsLeft",
         "CuffBoltsRight", "WireScreen", "BladeDiamonds", "Knuckles", "HingePins",
         "AxleCollar", "WearBands", "InflationLeft", "CuffLapLeft", "CuffLapRight", "SparLaps",
@@ -125,6 +126,7 @@ def build(output, inside=None):
     skin_windows.fair_screen(assembly, glass)
     skin_rivets.factory_rows(assembly)
     skin_access.install(assembly)
+    skin_features.install(assembly)
     if inside is not None:
         write_sections(inside, assembly.meshes, glass)
     for mesh in assembly.meshes.values():
@@ -132,6 +134,9 @@ def build(output, inside=None):
         crease_normals(mesh)
     assembly.write()
     supersede(stage)
+    stage.GetPrimAtPath("/C172/Airframe/Rivets/Frames").CreateAttribute(
+        "sim:frontSurvey", Sdf.ValueTypeNames.Token
+    ).Set("front_features.csv")
     count = sum(m.count for m in assembly.meshes.values())
     faces = sum(len(f) for m in assembly.meshes.values() for f in m.faces)
     print(f"{output}: {count} vertices, {faces} triangles")

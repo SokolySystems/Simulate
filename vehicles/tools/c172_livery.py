@@ -1436,6 +1436,19 @@ def material_text(name, mat, indent):
     )
 
 
+def station_stripes(spec_path):
+    """Read optional paired sheet edges next to the vehicle's design sources."""
+    directory, spec = os.path.split(os.path.realpath(spec_path))
+    if not spec.endswith("_livery.json"):
+        return {}
+    filename = spec.removesuffix("_livery.json") + "_stripes.json"
+    path = os.path.join(directory, "..", "design", filename)
+    if not os.path.isfile(path):
+        return {}
+    with open(path) as handle:
+        return json.load(handle)
+
+
 def main():
     if len(sys.argv) < 4:
         sys.exit("Usage: c172_livery.py <spec.json> <base_usd> [extra_usd ...] <out_livery.usda>")
@@ -1449,6 +1462,7 @@ def main():
     caster = Caster(meshes)
     sheets = "/C172/Airframe/TailCone" in meshes and "/C172/Airframe/Fin" in meshes
     station_frame = sheets and "/C172/Airframe/Rivets/Bulkheads" in meshes
+    surveyed = station_stripes(spec_path) if station_frame else {}
     hinge = RudderHinge(meshes[RUDDER_PATH]) if RUDDER_PATH in meshes else None
     rudder_t = meshes[RUDDER_PATH][3] if RUDDER_PATH in meshes else (0.0, 0.0, 0.0)
 
@@ -1476,14 +1490,17 @@ def main():
         for s in spec.get("stripes", []):
             if side_name not in s.get("sides", ["port", "starboard"]):
                 continue
+            # The paired edges are already sampled in final sheet coordinates.
+            measured = surveyed.get(s["name"])
+            geometry = measured[side_name] if measured else s.get(side_name, s)
             items.append(
                 (
                     s["name"],
                     s["material"],
-                    [outline(s.get(side_name, s), to_model)],
+                    [outline(geometry, to_model)],
                     base_standoff + s.get("standoff_offset_m", 0.0),
                     s.get("max_edge_m", MAX_EDGE_M),
-                    s.get("smooth", True),
+                    not measured and s.get("smooth", True),
                     s.get("rudder", True),
                 )
             )
@@ -1517,7 +1534,8 @@ def main():
         for name, material, polys, standoff, max_edge, smooth, allow_rudder in items:
             if sheets:
                 projection = paint_sheets(
-                    polys, caster, side, standoff, smooth, allow_rudder, name == "Registration", station_frame
+                    polys, caster, side, standoff, smooth, allow_rudder, name == "Registration",
+                    station_frame and name not in surveyed,
                 )
             else:
                 projection = project(

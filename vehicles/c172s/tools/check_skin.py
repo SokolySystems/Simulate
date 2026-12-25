@@ -11,7 +11,7 @@ import numpy as np
 from pxr import Usd, UsdGeom
 from airframe_map import map_point
 from stations import STRUT_X, STRUT_Y, TIE_X, TIE_Y
-from check_canopy import intersections
+from check_canopy import front_survey, intersections
 from check_detail import TAILS, check, verify_mesh, verify_solid
 
 BODY = """CabinWhite CabinStripe CabinGlass CabinTrim HeaderBond DoorRebates GearStruts TailCone
@@ -228,7 +228,7 @@ def planform(m):
     check(np.all(np.diff(chord) < 1e-5), "wing widens outboard")
 
 
-def contacts(m):
+def contacts(m, survey):
     """A retained mount must straddle the supporting sheet at its design station."""
 
     def footprint(point, normal, base, mount):
@@ -240,15 +240,22 @@ def contacts(m):
         )
 
     for s, hand in ((-1, "Left"), (1, "Right")):
-        footprint([0, -0.31, 0.201], s * X, "CabinStripe", f"Doors/{hand}/DoorSeal")
+        if survey:
+            prefix = "P" if s < 0 else "S"
+            latch = survey[prefix + ".pan.0"]
+            screw = survey["P.cowl.6" if s < 0 else "S.cowl.4"]
+            step = survey[prefix + ".step.0"]
+        else:
+            latch, screw, step = (-.31, .201), (1.453, .046), (.765, -.427)
+        footprint([0, *latch], s * X, "CabinStripe", f"Doors/{hand}/DoorSeal")
         footprint([s * 1.51, -0.086, 0], Z, "HighWingTrim", "WingServices/Brushed")
         footprint([s * (STRUT_X-.002), STRUT_Y+.014, 1], -Z, "HighWingTrim", "LiftStrut" + hand)
         footprint([0, 0.387, -0.478], s * X, "GearStruts", "LiftStrut" + hand)
         footprint([0, -0.370, -0.518], s * X, "GearStruts", "MainGearLeg" + hand)
-        footprint([0, 1.453, 0.046], s * X, "NoseCowlingWhite", "CowlHardware/Fasteners")
+        footprint([0, *screw], s * X, "NoseCowlingWhite", "CowlHardware/Fasteners")
         footprint([s * 5.1, 0.23, 0.932], s * X, "HighWingTrim", "WingLights/WhitePaint")
         footprint([s * TIE_X, TIE_Y+.014, 1], -Z, "LiftStrut" + hand, "WingServices/Forging")
-        footprint([0.3 * s, 0.765, -0.427], s * X, "CabinWhite", "ExteriorHardware/WhitePaint")
+        footprint([0.3 * s, *step], s * X, "CabinWhite", "ExteriorHardware/WhitePaint")
     footprint([-1.651, 0.328, 1], -Z, "HighWingTrim", "WingHardware/DoorSeal")
     footprint([0, -5.113, 0], Z, "Fin", "BeaconFoot")
     footprint([0, 1.79, 0.055], Y, "NoseBowl/WhitePaint", HUB + "DriveFlange")
@@ -448,7 +455,7 @@ def main(package):
         topology(meshes)
         dimensions(stage, meshes)
         planform(meshes)
-        contacts(meshes)
+        contacts(meshes, front_survey(stage))
         lining(stage, meshes)
         gaps(meshes)
         motion(stage, meshes)

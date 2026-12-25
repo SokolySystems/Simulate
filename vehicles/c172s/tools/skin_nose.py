@@ -127,19 +127,6 @@ def plating(assembly, side, upper, rows, shell):
         if side == 1:
             oil_flange(assembly, outer, host)
             latch(leaf, host)
-            # Flush retains outside the rebate. Two at the forward edge
-            # are also visible with the inspection door raised in 0460.
-            for x, y in [(0.2166, 1.1915), (0.2583, 1.1925), (0.2985, 1.1919),
-                         (0.3423, 1.1991), (0.3806, 1.2256), (.39406, 1.31238),
-                         (.35565, 1.33356), (0.2449, 1.3388)]:
-                p, n = host.seat((x, y), out)
-                part("Heat", "OilRings").revolve(p, n, [
-                    (-0.001, 0.0029), (0.00025, 0.0029), (0.00038, 0.0024),
-                    (0.00038, 0.0021), (-0.001, 0.0021)], 16, True)
-                part("Brushed", "OilButtons").bar(p - 0.0007 * n, p + 0.0003 * n, 0.0022, 16)
-        else:
-            for uv in [(1.1548, 0.1304), (1.1524, 0.2482)]:
-                stud(part("Fasteners"), *host.seat(uv, out), 0.007)
     elif side == 1:
         axis, out, box = 2, -1, (6, 16, 1, 16)
         host = Cast(temp, 2)
@@ -500,36 +487,13 @@ def spinner_shell(cone, socket, profile):
 
 
 def accessories(assembly):
-    """Quarter-turn screws at the seam, belly exit behind the engine and spinner."""
+    """Belly exit behind the engine and spinner."""
     from skin_mesh import pierce
 
     hw = assembly.group("Airframe/CowlHardware", "nose_cowling")
-    top = Cast(assembly.meshes["Airframe/NoseCowlingWhite"])
-    deck = Cast(assembly.meshes["Airframe/NoseCowlingWhite"], 2)
-    for s in (-1, 1):
-        # Forward trim screw by the grip in 0435/36/57/62, deck screw in 0459.
-        grip_screw = (.9212, .2494) if s < 0 else (.919, .2485)
-        stud(hw("Fasteners"), *top.seat(grip_screw, s), .0063)
-        stud(hw("Fasteners"), *deck.seat((s * .2868, 1.0452), 1), .006)
-        for uv in [
-            (1.126, 0.0184), (1.2947, 0.0256), (1.472, 0.0311), (1.6446, 0.0382),
-            (1.8213, 0.044), (1.1181, 0.105), (1.879, 0.0748),
-        ]:
-            if s < 0 and uv == (1.1181, 0.105):
-                uv = (1.1165, .1031)
-            if s > 0 and uv[1] < .05:
-                # The four forward fasteners in 0457 lie below their
-                # opposite numbers. Leave the port row on its 0436 line.
-                uv = (uv[0] - .001, uv[1] - .0036)
-            p, n = top.seat(uv, s)
-            stud(hw("Fasteners"), p, n, 0.0066)
-            hw("Oxide").bar(p + 0.00067 * n, p + 0.00079 * n, 0.001, 8)
     lower = assembly.meshes["Airframe/NoseCowlingStripe"]
-    flank = Cast(lower)
     keel = Cast(lower, 2)
     for s in (-1, 1):
-        for location in ((1.1981, -0.1742), (1.1935, -0.4003)):
-            stud(hw("Fasteners"), *flank.seat(location, s), 0.0065)
         # Oblique service slot on the belly beside the nose strut.
         xy = [0.211 * s, 1.238]
         angle = .52 * s

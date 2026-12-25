@@ -246,29 +246,25 @@ def build(assembly, base):
         ext_hw("Chrome").bar(hp - 0.026 * Z, hp + 0.026 * Z, 0.0032, 8)
 
 
-def grab_handles(assembly, feet=((0.443, 0.946), (0.447, 1.066))):
-    """Set the two grab handles into the reshaped metal ahead of the glass."""
-    shell = Skin(assembly.stage, ["NoseCowlingWhite"], 2)
-    part = assembly.group("Airframe/CowlHardware", "nose_cowling")
-    for side in (-1, 1):
-        normal = unit(side * 0.55 * X + Z)
-        a, b = (shell.point((side * x, y), 1) for x, y in feet)
-        delta = b - a
-        for foot in [a, b]:
-            part("WhitePaint").bar(foot - 0.004 * normal, foot + 0.002 * normal, 0.008, 12)
-        curve = [
-            a + t * delta + h * normal
-            for t, h in [
-                (0, -0.003),
-                (0, 0.011),
-                (0.025, 0.017),
-                (0.078, 0.021),
-                (0.15, 0.022),
-                (0.85, 0.022),
-                (0.922, 0.021),
-                (0.975, 0.017),
-                (1, 0.011),
-                (1, -0.003),
-            ]
+def grab_handle(part, side, a, b):
+    """Build the raised bow from its two foot centres on the final cowling."""
+    normal = unit(side * 0.55 * X + Z)
+    delta = b - a
+    for foot in [a, b]:
+        part("WhitePaint").bar(foot - 0.004 * normal, foot + 0.002 * normal, 0.008, 12)
+    curve = [
+        a + t * delta + h * normal
+        for t, h in [
+            (0, -0.003),
+            (0, 0.011),
+            (0.025, 0.017),
+            (0.078, 0.021),
+            (0.15, 0.022),
+            (0.85, 0.022),
+            (0.922, 0.021),
+            (0.975, 0.017),
+            (1, 0.011),
+            (1, -0.003),
         ]
-        part("WhitePaint").sweep(curve, 0.0046, X, 10)
+    ]
+    part("WhitePaint").sweep(curve, 0.0046, X, 10)

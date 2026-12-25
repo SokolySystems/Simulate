@@ -5,6 +5,7 @@
 """Independent contact, projection and visibility checks for the composed 172S canopy."""
 
 import argparse
+import csv
 from pathlib import Path
 
 import numpy as np
@@ -231,9 +232,33 @@ def check_apron(stage):
     return f"{count} exterior apron rays"
 
 
+def front_survey(stage):
+    """Read the nominal seats independently of the fabrication code."""
+    frames = stage.GetPrimAtPath(AIRFRAME + "Rivets/Frames")
+    if not frames or not frames.GetAttribute("sim:frontSurvey"):
+        return {}
+    with (Path(__file__).resolve().parents[1] / "design/front_features.csv").open() as stream:
+        return {
+            row["id"]: np.array([float(row["a_mm"]), float(row["b_mm"])]) * .001
+            for row in csv.DictReader(stream)
+        }
+
+
 def check_handles(stage):
     shell = combine(stage, AIRFRAME + "NoseCowlingWhite")
     handles = combine(stage, AIRFRAME + "CowlHardware/WhitePaint")
+    marks = front_survey(stage)
+    if marks:
+        cheek = np.vstack((shell, combine(stage, AIRFRAME + "CabinWhite")))
+        for prefix, side in (("P", -1), ("S", 1)):
+            for i in (0, 1):
+                origin = np.r_[0., marks[f"{prefix}.grip.{i}"]]
+                direction = np.array([side, 0, 0])
+                skin = intersections(origin, direction, cheek)
+                grip = intersections(origin, direction, handles)
+                check(skin.size and grip.size and grip.min() < skin.max() < grip.max(),
+                      f"grab handle detached at {origin}")
+        return
     up = np.array([0, 0, 1])
     feet = ((0.4677, 0.94265), (0.4535, 1.049))
     if stage.GetPrimAtPath(AIRFRAME + "Rivets/Bulkheads"):

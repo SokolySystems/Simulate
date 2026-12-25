@@ -63,95 +63,24 @@ def tail_ports(assembly):
         stud(hw("Brushed"), skin.point(q, -1, 0.0014), -X, 0.0023)
 
 
-def frame_buttons(heads, wall, side):
-    """Measured Y/Z in mm. Keep the short pitches either side of the jamb.
-
-    Broadside 0435 gives the port starts. Use 0457 with 0458 for the opposite
-    cheek, and 0446 with 0466 for the two pitches on the baggage frame.
-    """
+def baggage_posts(heads, wall):
+    """Double forward and single aft runs around the baggage opening."""
     rows = [
-        [(755.6, 177.6), (757.5, 143.9), (759.2, 111.1), (765.4, 84.8),
-         (767.6, 26.2), (769, -1), (770.1, -41.1), (766.9, -72.7),
-         (762.5, -101.6), (756.8, -129.3), (752.3, -158.5), (745.2, -195.8),
-         (737.3, -232.3), (730.4, -269.1)] if side < 0 else
-        [(755.6, 177.6), (757.5, 143.9), (759.2, 111.1), (765.4, 84.8),
-         (767.6, 26.2), (769, -1), (770.1, -41.1), (763.6, -65.1), (759.8, -100.0),
-         (754.4, -127.3), (754, -156.5), (748.9, -193.1), (743, -230.6), (734, -265.7)],
-        [(520.1, -14.7), (516, -42.8), (512.8, -71.8), (508.4, -102.1)],
-        [(936.3, 94.5), (902.8, 91.8), (868.9, 89.7), (834.5, 88.4),
-         (799.8, 86.5),],
-        [(939.4, 37.3), (905.6, 35.6), (871, 33), (836.7, 31.1),
-         (802.4, 29.4),],
-        [(974.5, -138.2), (928, -131.2), (880.3, -125.8), (832.5, -119.1),
-         (785.3, -114.2)] if side < 0 else
-        np.linspace((967.0, -134.8), (785.3, -105.1), 5),
-        np.linspace((669.8, 195.4), (498.4, 174.6), 6) if side < 0 else
-        [(666.9, 191.1), (631.3, 185.8), (597.5, 181.6), (563.8, 178),
-         (529.2, 175.2), (495, 171.4),],
-        [(503.9, 90.5), (479.6, 89), (445.9, 87.2),],
+        [(-1294.7, -8.7), (-1291.8, -36.6), (-1291.3, -59.2), (-1290.2, -79),
+         (-1289.4, -101.8), (-1289.7, -140.8), (-1292.2, -180.2), (-1293.2, -217.6),
+         (-1295.4, -254.9), (-1297.6, -289.1), (-1299.4, -323.4),],
+        [(-1249.6, -6), (-1276.4, -32.2), (-1275.1, -55.5), (-1271.2, -90.3),
+         (-1254.5, -123.1), (-1271.9, -143.2), (-1274, -155), (-1273.6, -191.2),
+         (-1273.7, -227.3), (-1275.7, -263.3), (-1278.9, -294.2), (-1280, -326.8),
+         (-1280.9, -357.3), (-1285.2, -382.9), (-1288.3, -404.5),],
+        [(-1748.5, -29.1), (-1746.9, -62.9), (-1748.3, -98.2), (-1746.6, -132.4),
+         (-1744.7, -166.3), (-1742.8, -200.6), (-1740.6, -233.8), (-1738.5, -265.4),
+         (-1735.9, -295.8), (-1733.2, -325.1), (-1730, -349.1), (-1727.7, -374.9),
+         (-1724.9, -396.6), (-1723.4, -418.1),],
     ]
-    if side < 0:
-        rows.extend([
-            [(1066.1, 288.4), (1073.5, 263.7), (1078.3, 233.2), (1080.6, 202.2),
-             (1082.3, 166.4), (1082.6, 129.8), (1085.7, 97), (1083.8, 63.6), (1085.2, 47.8)],
-            [(1057.4, 267.5), (1061.7, 237.4), (1067, 206.3), (1068.3, 170.4),
-             (1067.2, 134.7), (1066.5, 98.2), (1067.9, 44.8)],
-            [(1037.5, 94.9), (1014.7, 93.2), (977.8, 90.4)],
-            [(733.5, 82.7), (700.9, 81.1), (667.6, 79.5), (635.3, 77.2),
-             (602.9, 76), (570.6, 74.4), (538.9, 72.5), (506.8, 70.6),
-             (487.5, 69.1), (469, 67.8), (450.8, 66.5),],
-            [(736.3, 24.9), (705.1, 22.3), (673.4, 20.7), (642.7, 18.3),
-             (610.5, 17.5), (579, 15.8), (548.8, 13.9), (518.3, 12.1),
-             (498.1, 11.2), (479.2, 9.9), (460, 8.6),],
-            np.linspace((716.8, -159.5), (539.5, -173.3), 6),
-            [(-1294.7, -8.7), (-1291.8, -36.6), (-1291.3, -59.2), (-1290.2, -79),
-             (-1289.4, -101.8), (-1289.7, -140.8), (-1292.2, -180.2), (-1293.2, -217.6),
-             (-1295.4, -254.9), (-1297.6, -289.1), (-1299.4, -323.4),],
-            [(-1249.6, -6), (-1276.4, -32.2), (-1275.1, -55.5), (-1271.2, -90.3),
-             (-1254.5, -123.1), (-1271.9, -143.2), (-1274, -155), (-1273.6, -191.2),
-             (-1273.7, -227.3), (-1275.7, -263.3), (-1278.9, -294.2), (-1280, -326.8),
-             (-1280.9, -357.3), (-1285.2, -382.9), (-1288.3, -404.5),],
-            [(-1748.5, -29.1), (-1746.9, -62.9), (-1748.3, -98.2), (-1746.6, -132.4),
-             (-1744.7, -166.3), (-1742.8, -200.6), (-1740.6, -233.8), (-1738.5, -265.4),
-             (-1735.9, -295.8), (-1733.2, -325.1), (-1730, -349.1), (-1727.7, -374.9),
-             (-1724.9, -396.6), (-1723.4, -418.1),],
-        ])
-    else:
-        rows.extend([
-            [(735.3, 86.4), (701.9, 83.8), (669.8, 81.7), (636.1, 79.2),
-             (603.8, 77.5), (570.6, 75.4), (538.1, 73), (506.2, 71),
-             (486.6, 69), (467, 67.4), (448.3, 66.5),],
-            [(736.9, 28.7), (706.1, 26), (674.8, 24.4), (642.9, 21.6),
-             (610.3, 19.3), (578.3, 17.5), (546.5, 14.5), (515.9, 12.2),
-             (494.7, 10.3), (474, 9.1), (454.9, 7.3),],
-            np.linspace((720.8, -158.2), (541.2, -173.4), 6),
-        ])
-    # Project the three views of the jamb onto one developed row.
-    # Button pitch shortens between the stringer and the lower hinge.
-    rows.append([(471.2, -23.4), (476.8, -54.8), (484.8, -85.5), (491.9, -116.9),
-                 (498.5, -146.5), (504.3, -176.8), (509.2, -201), (514.2, -226.2),
-                 (519.6, -250.3)] if side < 0 else
-                [(470.7, -22.6), (475.4, -53.5), (484.1, -85.2), (489.2, -116.2),
-                 (493.5, -147.4), (499, -178.8), (504.7, -202), (510.1, -226.5),
-                 (515.8, -250.8)])
     for row in rows:
-        for y, z in row:
-            # Follow the two stringers through the change of section
-            # at the cheek lap. Stations are shared by top and bottom.
-            if 440 <= y <= 940 and 5 <= z < 100:
-                stations = [440, 515, 635, 728, 810, 870, 940]
-                if side < 0:
-                    dy = [5, 4.9, 4.6, 2.3, .5, .5, 2.8]
-                    dz = [4.5, 4.8, 4.9, 4.6, 1.1, -1.9, -5.3]
-                else:
-                    dy = [8, 7, 1, -3, -5.5, -8.1, -9.5]
-                    dz = [5, 4.5, -.4, -2.7, -2.3, -4, -6]
-                z += np.interp(y, stations, dz)
-                y += np.interp(y, stations, dy)
-            # The cheeks have broad, light rims on the dark ribbons.
-            # The smaller buttons above the splice keep a narrower lip.
-            radius = .00395 if 450 < y < 1000 and -290 < z < 0 else .00315
-            heads.head(*wall.seat(np.array([y, z]) * 0.001, side), radius if y > 0 else .00232)
+        for yz in row:
+            heads.head(*wall.seat(np.array(yz) * .001, -1))
 
 
 def baggage_frame(heads, wall, seams):
@@ -185,23 +114,6 @@ def baggage_frame(heads, wall, seams):
         lap(seams, wall, -1, a, b)
 
 
-def cheek_hatch(host, heads, seams):
-    """The small starboard access plate straddles the red ribbon in 0457/58."""
-    seam = np.array([(858, -21), (863.9, -2.7), (875.6, 5.4), (922, 8.4),
-                     (937.2, 4.7), (944.4, -7.3), (950.4, -62.3), (946.4, -77),
-                     (936, -85), (882.8, -90.2), (869.1, -84.5), (862.8, -68.9)]) * .001
-    # Both views put the plate and its dimpled border forward of the
-    # original stations. Keep the ribbon continuous across the joint.
-    shift = np.array([.0059, -.0019])
-    seam += shift
-    for a, b in zip(seam, np.roll(seam, -1, axis=0)):
-        lap(seams, host, 1, a, b, scale=.79)
-    for p in [(864.5, -88.7), (889.8, -95.7), (924.2, -94.6), (951.6, -84.3),
-              (853, -60.5), (850.2, -26.3), (855.4, 3.1), (878.7, 12.8), (913.1, 14.1),
-              (941.4, 8.5), (953.9, -19.9), (957.4, -53.8)]:
-        heads.head(*host.seat(.001 * np.array(p) + shift, 1), .00365)
-
-
 def fuselage(assembly):
     meshes = assembly.meshes
     part = assembly.group("Airframe/Rivets", "cabin_exterior")
@@ -218,7 +130,6 @@ def fuselage(assembly):
     panels = Fasteners(part("Rivet", "Doors"))
     keel = Fasteners(part("Rivet", "Belly"))
     seams = assembly.group("Airframe", "cabin_exterior")("Seam", "LapJoints")
-    cheek_hatch(wall, frames, seams)
     for side in (-1, 1):
         # The cover in 0469 sits between two close parallel lines of heads.
         run(aft, tail, side, (-3.9781, -.04197), (-4.1425, -.04568), .041)
@@ -229,19 +140,8 @@ def fuselage(assembly):
                 run(aft, tail, side, a, b)
             gap = .0020 if a[0] == -3.9781 else .009
             lap(seams, tail, side, np.subtract(a, [0, gap]), np.subtract(b, [0, gap]))
-        frame_buttons(frames, wall, side)
-        # Follow the splice below the lower stringer, then turn up at the doubler.
-        end = (1.082, .032) if side < 0 else (1.082, .028)
-        lap(seams, wall, side, (.453, .003), end)
-        lap(seams, wall, side, (.754, .015), (.745, .184))
-        run(frames, wall, side, (0.970, .041), (1.064, .046), .033)
-        if side > 0:
-            run(frames, wall, side, (0.970, .101), (1.064, .106), .033)
-        run(frames, wall, side, (1.077, -0.43), (1.077, 0.001), 0.034)
-        run(frames, wall, side, (0.528, -0.431), (0.513, -0.319), 0.029)
-        run(frames, wall, side, (0.419, 0.171), (0.393, 0.319), 0.027)
-        run(frames, wall, side, (0.455, 0.191), (0.412, 0.332), 0.032)
-        run(frames, wall, side, (0.965, -0.394), (0.571, -0.392), 0.033)
+        if side < 0:
+            baggage_posts(frames, wall)
         # Post and three staggered runs along the quarter-light doubler in 0435.
         run(frames, wall, side, (-.604, .097), (-1.210, .057), .029)
         run(frames, wall, side, (-.617, .069), (-1.225, .036), .033)
@@ -251,10 +151,9 @@ def fuselage(assembly):
             run(frames, wall, side, (-1.78, 0.023), (-1.30, 0.018))
         else:
             baggage_frame(frames, wall, seams)
-        run(panels, doors, side, (0.472, -0.353), (0.424, 0.032), 0.036)
+        # Smooth door leaf in 0435 and 0458. The lower and forward rows
+        # are on the fixed surround, except for the moving hinge leaves.
         run(panels, doors, side, (-0.523, -0.352), (-0.523, 0.018), 0.031)
-        run(panels, doors, side, (-0.46, -0.387), (0.416, -0.387), 0.033)
-        run(panels, doors, side, (-0.515, -0.331), (0.461, -0.331), 0.035)
         for x in (0.022, 0.148, 0.417):
             run(keel, belly, -1, (x * side, -1.79), (x * side, 1.044), 0.038)
         lap(seams, belly, -1, (0.014 * side, -1.79), (0.014 * side, 1.044))
@@ -266,14 +165,6 @@ def fuselage(assembly):
     p, n = wall.seat((-1.6701, 0.0827), -1)
     hardware("Oxide").revolve(p, n, [(-0.002, 0.007), (0.0009, 0.007), (0.0015, 0.006)], 24)
     stud(hardware("Fasteners"), p + 0.0009 * n, n, 0.0056)
-    cheeks = Cast(meshes["Airframe/NoseCowlingWhite"])
-    lower = Cast(meshes["Airframe/NoseCowlingStripe"])
-    for side in (-1, 1):
-        for y in (1.051, 1.082):
-            run(frames, cheeks, side, (y, 0.043), (y, 0.277), 0.034)
-        run(frames, lower, side, (1.135, -0.403), (1.135, -0.136), 0.034)
-        run(frames, lower, side, (1.131, -0.129), (1.283, -0.129), 0.036)
-        run(frames, lower, side, (1.127, -0.375), (1.338, -0.375), 0.035)
 
 
 def hinge_return(group, side):
