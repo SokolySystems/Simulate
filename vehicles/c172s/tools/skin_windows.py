@@ -4,41 +4,6 @@ import numpy as np
 from canopy import fair, mirror, surround
 from surfaces import triangles, unit
 
-QUARTER_RIGHT = np.array([
-    (523.55, -603, 383.64),
-    (529.47, -591, 157),
-    (519.62, -599, 130),
-    (529.39, -621, 118),
-    (517.37, -847.89, 102),
-    (485.54, -1079.58, 83),
-    (455.79, -1246.46, 83.15),
-    (424.15, -1368.17, 132.25),
-    (424.12, -1387.81, 193.14),
-    (424.21, -1338.71, 255.98),
-    (424.34, -1264.08, 346.32),
-    (444.19, -1142.36, 409.17),
-    (456.08, -1079.53, 409.17),
-    (505.53, -877.33, 427.17),
-    (517.6, -644, 443.95),
-    (529.44, -605, 409.17),
-]) * 0.001
-BACK_RIGHT = np.array([
-    (394.37, -1552.73, 144.04),
-    (400.37, -1491.86, 202.95),
-    (406.36, -1432.95, 281.51),
-    (402.57, -1356.35, 389.53),
-    (390.77, -1362.22, 432.74),
-    (202.51, -1367.44, 453.19),
-    (14.25, -1372.65, 473.64),
-    (15.9, -1456.15, 439.99),
-    (16.28, -1553.84, 394.95),
-    (15.25, -1616.88, 362.03),
-    (16.12, -1695.44, 316.86),
-    (16.13, -1804.78, 246.86),
-    (205.4, -1799.86, 236.34),
-    (342.9, -1784.39, 204.92),
-    (380.43, -1662.69, 175.46),
-]) * 0.001
 BACK_LEFT = np.array([
     (-29.67, -1455.76, 442.56),
     (-28.12, -1372.51, 473.43),
@@ -84,13 +49,10 @@ def perimeter(side):
         ((-395, 494), (-449, 490), (-484, 459), (-484, 402)),
         ((-484, 212), (-484, 167), (-459, 143), (-412, 148)),
     ]
-    if side > 0:
-        # Lower front corner seen past the right post in 0393 and 0403.
-        arcs[0] = ((293, 118), (367, 116), (388, 143), (365, 221))
-    else:
-        arcs[0] = ((286, 199), (344, 201), (368, 226), (351, 271))
-        arcs[2] = ((-383, 494), (-436, 490), (-458, 459), (-458, 402))
-        arcs[3] = ((-458, 223), (-458, 178), (-438, 162), (-389, 163))
+    # Use the same measured port tangencies for both leaves.
+    arcs[0] = ((286, 199), (344, 201), (368, 226), (351, 271))
+    arcs[2] = ((-407, 494), (-465, 490), (-490, 459), (-490, 402))
+    arcs[3] = ((-490, 223), (-490, 176), (-463, 159), (-389, 163))
     rim = []
     for i, arc in enumerate(arcs):
         a, b, c, d = np.array(arc)
@@ -116,12 +78,6 @@ def screen_grid():
          (466,324,637.1), (496,321,628.9), (519,317,619.6), (532,312,609)],
     ], dtype=float)
     rails = np.array([mirror(row) for row in controls])
-    rails[0, 9:] = [
-        (181,863,280), (340,844,268.3), (442,778,238.6), (493,713,219),
-        (516,665,202), (530,617,179), (536,561,157), (539,502,141),
-    ]
-    rails[1, 11:, 2] -= [5, 10, 18, 24, 31, 38]
-    rails[1, -3:, 1] += [7, 22, 39]
     bars = np.array([fair(row, 4) for row in rails]) * .001
     # A cubic along each meridian shares both tangents through the wrap.
     t = np.linspace(0, 1, 13)[:, None, None]
@@ -203,6 +159,15 @@ def front(assembly):
                  [(-.008, -.002), (-.008, .001), (.002, .002), (.002, -.002)])
         surround(outer("DoorSeal"), edge, along, n,
                  [(.001, -.002), (.001, .0015), (.004, .001), (.004, -.002)])
+    # Keep the backing on the inside. The only bright strip across the
+    # crown is the folded retainer over the actual upper edge of the pane.
+    top = sheet[-1, 2:-2]
+    fore = unit(sheet[-2, 2:-2] - top)
+    up = normal[-1, 2:-2]
+    surround(outer("WhitePaint"), top, fore, up,
+             [(-.012, -.003), (-.012, .001), (.011, .0016), (.012, -.002)])
+    for p, axis in zip(top[::3], up[::3]):
+        stud(outer("Enamel"), p + .0014 * axis, axis, .0025)
     sill = grid[0]
     deck = mirror(crown())
     deck[:, 0] += section_offsets(deck)
@@ -259,7 +224,9 @@ def pane(assembly, host, rim, aft=False):
     inward = unit(np.cross(normal, tangent))
     normals = np.broadcast_to(normal, rim.shape)
     if aft:
-        # A flush sheet edge with a narrow grey seal, no projecting frame.
+        # The rear retainer follows the dome outside the seal.
+        surround(outer("WhitePaint"), rim, inward, normals,
+                 [(-.012, -.003), (-.002, -.003), (-.002, .0013), (-.012, .001)], closed=True)
         seal = [(-.002, -.003), (.001, -.003), (.001, .001), (-.002, .0008)]
     else:
         metal = [(-.013, -.003), (.001, -.003), (.001, .002), (-.013, .002)]
@@ -297,9 +264,11 @@ def aft_corner(side, back):
 def glazing(assembly):
     """Build all seven panes directly on their respective hosts."""
     glass = {"screen": front(assembly)}
-    for side, hand, rear, back in (
-        (-1, "Left", QUARTER_LEFT, BACK_LEFT), (1, "Right", QUARTER_RIGHT, BACK_RIGHT),
-    ):
+    for side, hand in ((-1, "Left"), (1, "Right")):
+        rear, back = QUARTER_LEFT, BACK_LEFT
+        if side > 0:
+            rear = QUARTER_LEFT[::-1] * [-1, 1, 1]
+            back = BACK_LEFT[::-1] * [-1, 1, 1]
         glass[side, "door"] = pane(assembly, "Airframe/Doors/" + hand, perimeter(side))
         glass[side, "rear"] = pane(assembly, "Airframe", corners(rear), True)
         glass[side, "back"] = pane(assembly, "Airframe", aft_corner(side, back), True)

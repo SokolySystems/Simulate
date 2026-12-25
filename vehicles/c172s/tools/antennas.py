@@ -11,15 +11,15 @@ COMM_Y = FIREWALL_Y - 61.2 * INCH
 NAV_Y = FIREWALL_Y - 253.4 * INCH
 
 
-def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, splay=0):
+def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, splay=0, mount_y=COMM_Y):
     """Follow the local roof camber under the foot. Both whips sweep aft."""
     x = side * 0.543
-    base = roof.point((x, COMM_Y), 1)
+    base = roof.point((x, mount_y), 1)
     u, v = circle(12)
 
     def sleeve(width, chord, aft, height):
         return np.array(
-            [roof.point((x + width * a, COMM_Y + chord * b - aft), 1, height) for a, b in zip(u, v)]
+            [roof.point((x + width * a, mount_y + chord * b - aft), 1, height) for a, b in zip(u, v)]
         )
 
     # The flange intersects the wing-root skin. The swept boot blends from
@@ -41,7 +41,7 @@ def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, sp
     screw = [(0, 0.004), (0.002, 0.004), (0.003, 0.0035), (0.004, 0.0025)]
     for across in (-0.015, 0.015):
         for along in (-0.028, 0.028):
-            foot = roof.point((x + across, COMM_Y + along), 1, 0.005)
+            foot = roof.point((x + across, mount_y + along), 1, 0.005)
             hardware("Fasteners").revolve(foot, Z, screw, 8)
     start = base - 0.052 * Y + 0.051 * Z
     # Fit the visible lengths above the wing as well as the two tip pixels.
@@ -72,17 +72,29 @@ def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, sp
     ], 16, True)
 
 
-def navigation(parts, hardware, fin, side, label):
+def navigation(parts, hardware, fin, side, label, *, station_map=None):
     """Seat each insulator on the measured fin side, offset from the YZ plane."""
-    # FS 253.4 passes through the forward fixing. The socket exits the
-    # aft end of the boot. Opposite views 0448/0452 locate both rod ends.
+    # The catalogue does not dimension the boot. In the station-frame
+    # skin locate the equipment arm at the element entry, keeping the
+    # photographed rod tips and the original 21 mm screw offset.
     z = 1.324
-    centre = NAV_Y - 0.021
     normal = side * X
-    origin = fin.point((centre - 0.018, z), side) + 0.007 * normal
     tip = side * 0.4949 * X - 5.7791 * Y + 1.289 * Z
-    length = np.linalg.norm(tip - origin)
-    axis = unit(tip - origin)
+    screw_y = NAV_Y
+    for _ in range(5):
+        centre = screw_y - 0.021
+        origin = fin.point((centre - 0.018, z), side) + 0.007 * normal
+        length = np.linalg.norm(tip - origin)
+        axis = unit(tip - origin)
+        if station_map is None:
+            break
+        entry = station_map("body", origin + .037 * axis)
+        error = NAV_Y - entry[1]
+        if abs(error) < .00001:
+            break
+        screw_y += error
+    else:
+        raise ValueError("VOR socket outside station tolerance")
 
     def plate(width, height, depth):
         return np.array(
@@ -98,7 +110,7 @@ def navigation(parts, hardware, fin, side, label):
     mount = parts("AntennaWhite", "VorMount" + label)
     mount.loft([plate(0.061, 0.022, 0.001), plate(0.061, 0.022, 0.007),
                 plate(0.058, 0.020, 0.009)])
-    screw = fin.point((NAV_Y, z), side, 0.008)
+    screw = fin.point((screw_y, z), side, 0.008)
     hardware("Brushed").bar(screw, screw + 0.003 * normal, 0.004, 10)
     mount.revolve(origin, axis, [(0, 0.010), (0.010, 0.010), (0.029, 0.007)], 12)
     hardware("Fasteners").bar(origin + 0.026 * axis, origin + 0.042 * axis, 0.006, 8)
@@ -155,7 +167,7 @@ def conformal_blade(skin, mesh, hardware, x0, y0, side, chord, height, sweep, th
     mesh.loft(rings)
 
 
-def gps_and_oat(parts, hardware, roof):
+def gps_and_oat(parts, hardware, roof, probe_y=-.15):
     """Low-profile roof WAAS/GPS teardrop dome puck and radiation-shielded OAT probe."""
     # WAAS/GPS antenna puck at (0.15, -0.20) with gasket, flange, dome and 4 corner screws.
     gx, gy = 0.15, -0.20
@@ -179,7 +191,7 @@ def gps_and_oat(parts, hardware, roof):
             hardware("Fasteners").revolve(foot, Z, screw, 8)
 
     # Davtron-style stainless outside-air-temperature probe at (0.05, -0.15).
-    op = roof.point((0.05, -0.15), 1)
+    op = roof.point((0.05, probe_y), 1)
     hardware("DoorSeal").bar(op - 0.002 * Z, op + 0.003 * Z, 0.0115, 16)
     hardware("Brushed").revolve(op + 0.002 * Z, Z, [(0, 0.0095), (0.0055, 0.0095), (0.007, 0.008)], 6)
     oat = parts("Chrome", "OatProbe")

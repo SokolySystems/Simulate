@@ -50,7 +50,12 @@ def intersections(origin, ray, triangles):
 
 def check_sill(stage, border):
     """Look just below the windshield edge from both seats along its entire curve."""
-    rim = border[(border[:, 1] > 0.493) & (border[:, 2] < 0.36)]
+    if stage.GetPrimAtPath(AIRFRAME + "Rivets/Bulkheads"):
+        # In the WL frame the centre of the apron rises to 403 mm,
+        # both posts start at Y 408 mm and run aft from there.
+        rim = border[(border[:, 1] > 0.400) & (border[:, 2] < 0.415)]
+    else:
+        rim = border[(border[:, 1] > 0.493) & (border[:, 2] < 0.36)]
     check(len(rim) >= 3, "missing windscreen base")
     rim = rim[np.argsort(rim[:, 0])]
     check(rim[0, 0] < -0.53 and rim[-1, 0] > 0.53, "screen stops short of a door post")
@@ -68,7 +73,7 @@ def check_sill(stage, border):
         CABIN + "WindowReveals/Windscreen/Shroud",
         CABIN + "WindowReveals/Windscreen/DoorTrim",
     )
-    seals = seals[(seals[:, :, 1].max(1) > 0.36) & (seals[:, :, 2].min(1) < 0.38)]
+    seals = seals[(seals[:, :, 1].max(1) > 0.36) & (seals[:, :, 2].min(1) < 0.43)]
     samples = np.vstack((rim, (rim[:-1] + rim[1:]) * 0.5))
     for eye in (EYE, EYE * [-1, 1, 1]):
         for below in (0.004, 0.022):
@@ -93,6 +98,10 @@ def check_glazing(stage):
         indices.append(f + offset)
         offset += len(v)
     points, faces = np.vstack(vertices), np.vstack(indices)
+    # A split shading normal may reference two indices at exactly the same
+    # world point. Weld exact positions for topology, with no spatial tolerance.
+    points, inverse = np.unique(points, axis=0, return_inverse=True)
+    faces = inverse[faces]
     edges = np.stack((faces, np.roll(faces, 1, axis=1)), axis=-1).reshape(-1, 2)
     pairs, counts = np.unique(np.sort(edges, axis=1), return_counts=True, axis=0)
     check(counts.max() <= 2, "overlapping glazing")
@@ -226,8 +235,12 @@ def check_handles(stage):
     shell = combine(stage, AIRFRAME + "NoseCowlingWhite")
     handles = combine(stage, AIRFRAME + "CowlHardware/WhitePaint")
     up = np.array([0, 0, 1])
+    feet = ((0.4677, 0.94265), (0.4535, 1.049))
+    if stage.GetPrimAtPath(AIRFRAME + "Rivets/Bulkheads"):
+        # Survey coordinates on the stepped upper cowl, in the WL frame.
+        feet = ((0.47505, 0.88949), (0.45834, 0.96782))
     for side in (-1, 1):
-        for x, y in ((0.4677, 0.94265), (0.4535, 1.049)):
+        for x, y in feet:
             foot = np.array([side * x, y, 0])
             skin = intersections(foot, up, shell)
             grip = intersections(foot, up, handles)

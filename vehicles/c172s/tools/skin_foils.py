@@ -10,9 +10,9 @@ SPAN = 433 * INCH
 TAIL = 136 * INCH
 ROOT = 64 * INCH
 TIP = 44 * INCH
-BREAK = 2.58
+BREAK = 100.5 * INCH
 OUTER = 5.12
-TIP_STATION = 5.30
+TIP_STATION = 208 * INCH
 HORN = 1.544
 FLAP_BEADS = 26  # Distinct ends visible across the port flap, IMG_0445.
 RUDDER = np.array([0, -4.86, -0.447])
@@ -309,21 +309,21 @@ def flight_surfaces(assembly, base):
         leading_fillet(assembly, s)
         panels = []
         for name, xs in (
-            ("Flap", np.r_[np.linspace(.575, 1.366, 10), np.linspace(1.4, 1.89, 15),
+            ("Flap", np.r_[np.sort(np.r_[np.linspace(.575, 1.366, 10), 39*INCH]), np.linspace(1.4, 1.89, 15),
                            np.linspace(1.925, BREAK, 8)]),
             (
                 "Aileron",
                 np.r_[
-                    np.linspace(BREAK + 0.004, 2.895, 5),
-                    np.linspace(2.95, 3.225, 6),
-                    np.linspace(3.32, OUTER, 20),
+                    np.linspace(BREAK + 0.004, 2.605, 3),
+                    np.linspace(2.66, 2.945, 7),
+                    np.linspace(3.015, OUTER, 22),
                 ],
             ),
             (
                 "Tip",
                 np.r_[
                     OUTER + 0.004,
-                    5.21,
+                    5.21, 207 * INCH,
                     TIP_STATION + (SPAN / 2 - TIP_STATION) * np.sin(np.linspace(0, np.pi / 2, 10)),
                 ],
             ),
@@ -342,14 +342,14 @@ def flight_surfaces(assembly, base):
             flap = name == "Flap"
             rows = []
             for x, h in ribbed(
-                0.5705 if flap else BREAK + 0.005,
-                2.568 if flap else OUTER - 0.004,
+                22.875 * INCH if flap else BREAK + 0.005,
+                100 * INCH if flap else OUTER - 0.004,
                 FLAP_BEADS if flap else 32,
             ):
                 y, z, r, trailing, _ = wing_control(x, flap)
                 rows.append(wedge(s * x, y, z, r, wing_edges(x)[1], trailing, h) - origin)
             foil(part("Enamel", "Surface"), rows, s < 0)
-            for x in (0.97, 2.156) if flap else (2.82, 3.74, 4.96):
+            for x in (39 * INCH, 85.875 * INCH) if flap else (2.82, 3.74, 4.96):
                 # The aileron nose follows the swept spar. A pin on the
                 # unswept control datum pierces the top skin in 0444.
                 hinge = origin[2] * Z - .885 * Y if flap else aileron_pin(x)
@@ -439,7 +439,9 @@ def elevator(assembly, s, hand):
     runs = [(0.194, HORN, False)]
     if s > 0:
         a, b = TRIM_EDGES
-        runs = [(0.194, a - 0.003, False), (a, b, True), (b + 0.003, HORN, False)]
+        # Give the two returned cheeks a small developed width. This
+        # avoids a knife edge where the hinge recess meets the aft hem.
+        runs = [(0.194, a - 0.008, False), (a, b, True), (b + 0.006, HORN, False)]
     rows = []
     cuts = []
     for left, right, trim in runs:
@@ -529,7 +531,7 @@ def trim_tab(assembly):
         "ControlSurfaces/Elevator/TrimTab", "elevator", [("trim_elevator", pivot, axis, -1.0, False)]
     )
     rings = [
-        wedge(x, trim_line(x) - 0.0017, z, 0.006, elev_te_y(x), 0.0125, h)
+        wedge(x, trim_line(x) - 0.0068, z, 0.006, elev_te_y(x), 0.0125, h)
         for x, h in elevator_beads(TRIM_EDGES[0] + 0.003, TRIM_EDGES[1] - 0.003)
     ]
     foil(tab("Enamel", "Surface"), rings)
@@ -665,9 +667,9 @@ def rudder_wick(part):
     # The break at the edge of the strap is visible on both flanks.
     base = np.array([0, rudder_te(.964), .964]) - RUDDER
     knee = np.array([0, -5.817, .964]) - RUDDER
-    tip = np.array([0, -5.933, .917]) - RUDDER
+    tip = np.array([0, -5.917, .917]) - RUDDER
     part("BrakeSteel", "StaticWickBase").box(
-        base + .037 * Y + .005 * X, (.004, .085, .011), .003, 2, (X, Y, Z)
+        base + .037 * Y + .005 * X, (.004, .085, .011), .0015, 2, (X, Y, Z)
     )
     for y in (.031, .068):
         p = base + y * Y + .007 * X

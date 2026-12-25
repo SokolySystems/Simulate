@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.12,<3.13"
+# dependencies = ["numpy==2.5.5"]
+# ///
 """Generates a C172 per-tail USD livery layer (*_livery.usda) as thin meshes projected
 proud of the composed airframe skin (generic c172.usdc plus optional detail/airframe layers).
 
@@ -1144,7 +1148,23 @@ def fin_title(side):
     return result
 
 
-def paint_sheets(polys, caster, side, standoff, smooth, rudder, registration):
+def station_ribbons(upper, lower, registration):
+    """Lift the legacy C172S paint survey before clipping to the new support faces."""
+    import numpy as np
+    from pathlib import Path
+
+    tools = str(Path(__file__).resolve().parents[1] / "c172s" / "tools")
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    from airframe_map import map_point
+
+    yz = np.array([upper, lower], float)
+    points = np.zeros((*yz.shape[:2], 3))
+    points[:, :, 1:] = yz
+    return map_point("registration" if registration else "body", points)[:, :, 1:].tolist()
+
+
+def paint_sheets(polys, caster, side, standoff, smooth, rudder, registration, station_frame=False):
     """Clip paint against each supporting facet so it cannot span a door or a hinge gap."""
     groups = {}
     for upper, lower in polys:
@@ -1152,6 +1172,8 @@ def paint_sheets(polys, caster, side, standoff, smooth, rudder, registration):
             edges = [catmull_rom_2d(line, 6) for line in (upper, lower)]
             count = max(map(len, edges))
             upper, lower = [resample(line, count) for line in edges]
+        if station_frame:
+            upper, lower = station_ribbons(upper, lower, registration)
         if len(upper) != len(lower):
             raise ValueError("unpaired paint samples")
         for a, b, c, d in zip(upper, upper[1:], lower[1:], lower):
@@ -1179,10 +1201,13 @@ def paint_sheets(polys, caster, side, standoff, smooth, rudder, registration):
     # A diagonal flip may expose a second short edge at a stripe tip.
     for owner, tris in groups.items():
         groups[owner] = weld_paint(weld_paint(tris, side), side)
+        if station_frame and registration:
+            # Recheck clipped letter ends after the first diagonal flips.
+            groups[owner] = weld_paint(groups[owner], side, lettering=True)
     return groups
 
 
-def weld_paint(tris, side):
+def weld_paint(tris, side, lettering=False):
     """Contract short cut edges across all their incident faces, never across an open seam."""
     points = []
     by_pos = {}
@@ -1209,6 +1234,8 @@ def weld_paint(tris, side):
         # a sheet edge. Coalesce the short side of that needle as well.
         longest_sq = max(math.dist(points[a][0], points[b][0]) ** 2 for a, b in pairs)
         threshold = 0.002 if longest_sq > 240 * area(face) else 0.00042
+        if lettering and longest_sq > 210 * area(face):
+            threshold = .0056
         for a, b in pairs:
             incident[a].add(j)
             d = math.dist(points[a][0], points[b][0])
@@ -1421,6 +1448,7 @@ def main():
     meshes = parse_meshes(usd_paths)
     caster = Caster(meshes)
     sheets = "/C172/Airframe/TailCone" in meshes and "/C172/Airframe/Fin" in meshes
+    station_frame = sheets and "/C172/Airframe/Rivets/Bulkheads" in meshes
     hinge = RudderHinge(meshes[RUDDER_PATH]) if RUDDER_PATH in meshes else None
     rudder_t = meshes[RUDDER_PATH][3] if RUDDER_PATH in meshes else (0.0, 0.0, 0.0)
 
@@ -1489,7 +1517,7 @@ def main():
         for name, material, polys, standoff, max_edge, smooth, allow_rudder in items:
             if sheets:
                 projection = paint_sheets(
-                    polys, caster, side, standoff, smooth, allow_rudder, name == "Registration"
+                    polys, caster, side, standoff, smooth, allow_rudder, name == "Registration", station_frame
                 )
             else:
                 projection = project(

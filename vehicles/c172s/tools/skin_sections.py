@@ -37,7 +37,7 @@ def sample_widths(meshes):
     Coordinates are in centimetres while rasterizing an individual triangle.
     Use the narrower half and keep 3 mm clear of the outer face on each side.
     """
-    y0, y1, z0, z1 = -180, 100, -66, 60
+    y0, y1, z0, z1 = -205, 111, -66, 91
     halves = np.zeros((2, y1 - y0 + 1, z1 - z0 + 1))
     leaves = {"CabinWhite", "CabinStripe", "CabinGlass", "CabinTrim", "HeaderBond", "DoorRebates",
               "GearStruts", "NoseCowlingWhite"}
@@ -84,6 +84,9 @@ def front_edges(screen):
 def apertures(meshes, glass):
     """Ordered loops, in metres. Omit repeated closing points on closed edges."""
     loops = front_edges(glass["screen"])
+    # The clear aperture stops at the printed band. Keep the crown seam
+    # separate so the headliner can sit behind the upper retainer.
+    loops["roofRetainer"] = meshes["Airframe/CabinGlass"].points[0][-len(loops["header"]):]
     for hand, side in (("Left", -1), ("Right", 1)):
         for part in ("door", "rear", "back"):
             loops[part + hand] = glass[side, part]
@@ -140,43 +143,8 @@ def section_offsets(p):
             t = (c[sel] - lo) / (hi - lo)
             d[sel] = ((1-t)*np.interp(b[sel], stations, low)
                       + t*np.interp(b[sel], stations, high))
-        # The upper and lower stringers meet the forward lap at
-        # different depths. Interpolate to the paired rivet centres.
-        shoulder = np.interp(b, [.4, .55, .74, .94, 1.08], [0, 5, 8, 9, 0])
-        d -= (a > 0) * shoulder * np.interp(c, [-.11, .03, .09, .21], [0, 1, 1, 0])
         fade = np.interp(np.abs(a), [.24, .43, .58, .76], [0, 1, 1, 0])
         offset[fore] = np.sign(a) * fade * d
-    tail = (y < -1.99) & (np.abs(x) < .47)
-    if tail.any():
-        a, b, c = x[tail], -y[tail], z[tail]
-        # Both flanks show negative signed X residuals at the P. Move
-        # the centre of the cone to port, then fair out the lower roll.
-        shift = np.interp(b, [1.99, 2.6, 3.35, 3.83, 4.1, 4.38, 4.77],
-                          [0, 4, 4, 5, 5, 2, 0])
-        roll = np.interp(c, [-.47, -.39, -.32, -.26, -.18, -.06, .03, .09],
-                         [0, 12, 21, 19, 0, 0, 11, 0])
-        gain = np.interp(b, [3.2, 3.65, 3.96, 4.18, 4.47], [0, .9, 1, .35, 0])
-        cone = shift + roll * gain * np.clip(-a/.12, 0, 1)
-        # Port 0469 and starboard 0451/53 resolve different sections.
-        # The N and 6 on the starboard flank turn in before the P station.
-        cone += np.interp(b, [2.2, 2.6, 3.18, 3.65], [0, 20, 22, 0]) * np.clip(a/.16, 0, 1)
-        # The port stripe sits low on the fin. Leave the title, hinge
-        # line and lower control clearances independent of this bulge.
-        fin = np.interp(c, [.10, .28, .40, .46, .51, .58, .73], [0, 13, 26, 15, 8, 0, 0])
-        fin *= np.interp(b, [4.46, 4.73, 5.02, 5.45], [0, .54, 1, .76])
-        # Taper the offset to the pin line on the moving nose and
-        # recover it on the broad cheeks, without shifting the pivot.
-        hinge = 4.86 + .2707 * (c + .447)
-        fin *= np.interp(b - hinge, [-.05, .02, .05, .11], [1, .84, .74, 1])
-        # Keep the top ridge and the antenna station in 0468 fixed.
-        amount = cone * np.clip((.19-c)/.12, 0, 1) + fin
-        # Dorsal seam between the antenna deck and fin root in 0473.
-        seam = np.interp(b, [4.13, 4.28, 4.50, 4.79], [0, 23, 22, 0])
-        amount += seam * np.interp(
-            c,
-            [-.02, .06, .19, .30, .40, .46, .57], [0, 1, 1, .35, -.09, -.25, 0]
-        )
-        offset[tail] = -amount * np.clip((.47 - np.abs(a))/.13, 0, 1)
     return offset * .001
 
 

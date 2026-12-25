@@ -300,7 +300,7 @@ def cylinder_bank(part, side):
     span = x1 - x0
     p = np.array([side * (x0 + x1) / 2, front, top])
     plate.box(p - 0.054 * Z, (span, 0.004, 0.108), 0.003, 3)
-    plate.box(p - 0.006 * Y, (span, 0.015, 0.002), 0.0008, 2)
+    plate.box(p - 0.006 * Y, (span, 0.015, 0.002), 0.00070, 1)
     if side < 0:
         # Rivet line along the folded edge and vertical joint in 0437.
         for x in np.linspace(.201, .305, 8):
@@ -434,6 +434,8 @@ def build(assembly):
                 [section(y, upper) * sign for y in np.linspace(FW + 0.003, BOWL - 0.003, 18)]
             )
             rows[:, -1, 2] += 0.0014 if upper else -0.0014
+            if not upper:
+                lower_edge = rows[:, -1].copy()
             plating(assembly, side, upper, rows, shell)
             for row, y in [(rows[0], FW), (rows[-1], BOWL)]:
                 rim = section(y, upper) * sign
@@ -443,10 +445,10 @@ def build(assembly):
                 joint_open(seam, rim, row, n, flip)
                 if upper:
                     # Three recessed seams meet in one tiny floor triangle.
-                    floor = np.array([rim[-1], row[-1], row[-1] - 0.0028 * Z]) - 0.004 * side * X
+                    floor = np.array([rim[-1], row[-1], lower_edge[0 if y == FW else -1]]) - 0.004 * side * X
                     seam.add(floor, [[0, 1, 2]] if flip else [[2, 1, 0]])
             if upper:
-                joint_open(seam, rows[:, -1], rows[:, -1] - 0.0028 * Z, side * X, side > 0)
+                joint_open(seam, rows[:, -1], lower_edge, side * X, side > 0)
     bowl(assembly)
 
 

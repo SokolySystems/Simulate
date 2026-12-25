@@ -3,6 +3,7 @@
 import numpy as np
 import wings
 import antennas
+from airframe_map import map_point
 import airframe_hardware
 import exterior
 import undercarriage
@@ -12,7 +13,7 @@ from skin_mesh import Cast, Fasteners, grid, joint, patch, pierce, stud
 from skin_foils import aileron_pin, wing_control
 
 from skin_receiver import dorsal_receiver
-from stations import GROUND_Z, INCH, main_axle, STRUT_X, STRUT_Y, TIE_X, TIE_Y, TIE_Z
+from stations import FIREWALL_Y, INCH, main_axle, STRUT_X, STRUT_Y, TIE_X, TIE_Y, TIE_Z
 
 
 def aerials(assembly):
@@ -26,13 +27,13 @@ def aerials(assembly):
     for side, name, label in ((1, "Com1Whip", "Right"), (-1, "Com2Whip", "Left")):
         # Fit the visible tips while keeping the flange centres at FS 61.2.
         rake = (0.4565, 0.3624, 0.013) if side > 0 else (0.3978, 0.4507, 0.0235)
-        antennas.communication(part, hw, wing, side, name, *rake)
-        antennas.navigation(part, hw, fin, side, label)
-    antennas.gps_and_oat(part, hw, roof)
+        antennas.communication(part, hw, wing, side, name, *rake, mount_y=antennas.COMM_Y-.014)
+        antennas.navigation(part, hw, fin, side, label, station_map=map_point)
+    antennas.gps_and_oat(part, hw, roof, FIREWALL_Y - 46.46 * INCH - .014)
     antennas.dorsal_elt(part, hw, cone)
     dorsal_receiver(part, hw, cone)
     antennas.belly_antennas(part, hw, exterior.Skin(assembly.stage, ["GearStruts", "TailCone"], 2))
-    p = np.array([0, -5.345, GROUND_Z + 107 * INCH])
+    p = np.array([0, -5.345, 1.4728])
     hw("HardRubber").revolve(p, Z, [(-0.05, 0.032), (-0.038, 0.032), (-0.036, 0.028)], 24)
     part("WhitePaint", "BeaconFoot").revolve(
         p, Z, [(-0.082, 0.036), (-0.044, 0.035), (-0.039, 0.032)], 20
@@ -211,7 +212,7 @@ def fuel_step(assembly, side, direction, root, section):
     norm = unit(np.cross(direction, Y)) * side
     across = unit(np.cross(norm, direction))
     axes = direction, norm, -across
-    station = .691 if side < 0 else .738
+    station = .715
     center = root + station * direction
     # A white sleeve closely follows the teardrop and flares under the pad.
     shoe("Enamel").sweep(
@@ -322,7 +323,7 @@ def hinges(part, fixed, side):
              (443, -276), (443, -300), (421, -287)]
     for high, y, z, holes in ((True, 0.472, 0.136, upper), (False, 0.499, -0.289, lower)):
         # Port and starboard hinge axes in 0435 and 0458.
-        inset = .0036 if side < 0 else .005
+        inset = .0043
         p = .538 * n + (y + inset) * Y + (z + (.0022 if high else 0)) * Z
         axes = -side * Y, n, Z
         fixed("WhitePaint").box(p + 0.020 * Y, (0.047, 0.006, 0.042), 0.017, 5, axes, 0.001)
@@ -346,7 +347,7 @@ def hinges(part, fixed, side):
         for dz in (-0.017, 0, 0.017):
             leaf = fixed if dz == 0 else part
             leaf("WhitePaint").bar(pin + (dz - 0.0077) * Z, pin + (dz + 0.0077) * Z, 0.007, 16)
-        fixed("Chrome").bar(pin - 0.027 * Z, pin + 0.027 * Z, 0.004, 12)
+        fixed("Chrome", "HingePins").bar(pin - 0.027 * Z, pin + 0.027 * Z, 0.004, 12)
 
 
 def door_latch(part, door, side):
@@ -404,8 +405,8 @@ def luggage_latch(hw, door):
     b, _ = door.seat((-1.6222, -.3359), -1)
     arm = unit(b - a)
     hw("Brushed", "BaggageRelease").box(
-        .5 * (a + b) + .003 * n, (.037, .009, .004), .003, 3,
-        (arm, unit(np.cross(n, arm)), n), .0007
+        .5 * (a + b) + .003 * n, (.037, .009, .004), .0016, 2,
+        (arm, unit(np.cross(n, arm)), n), .0004
     )
     hw("Brushed", "ThumbRest").revolve(b, n, [
         (.002, .014), (.004, .014), (.005, .0125), (.0052, .010)
@@ -486,13 +487,13 @@ def track(hw, wing, heads, x, y):
     # The lips project aft of the wing return, offset from the two rivet rows.
     p = wing.point((x + np.copysign(.002, x), y + .0206), -1)
     hw("Oxide", "SlotReturn").box(
-        p - .0206 * Y + .004 * Z, (.150, .002, .015), .0008, 3
+        p - .0206 * Y + .004 * Z, (.150, .002, .015), .002, 3
     )
     hw("Oxide", "TrackBed").box(p - .0012 * Z, (.0145, .053, .0028), .001, 3)
-    hw("Forging", "Runner").box(p - .0027 * Z, (.0117, .052, .0016), .0007, 3)
+    hw("Forging", "Runner").box(p - .0027 * Z, (.0117, .052, .0016), .00055, 2)
     for sign in (-1, 1):
         u = p + .00655 * sign * X
-        hw("Enamel", "Guide").box(u - .0022 * Z, (.0014, .053, .004), .0006, 3)
+        hw("Enamel", "Guide").box(u - .0022 * Z, (.0014, .053, .004), .00048, 2)
         for dx, dy in ((.0127, .005), (.0127, .048), (.0127, .083)):
             heads.head(*wing.seat((x + sign * dx, y + dy), -1))
     hw("Forging", "GuideStop").box(p + .0265 * Y - .002 * Z, (.013, .002, .004), .0007, 2)
@@ -592,10 +593,10 @@ def ports(assembly, wing):
         x_axis = unit(np.cross(Y, axis))
         hw("Oxide").box(cap + .0047 * axis, (.015, .060, .005), .002, 3,
                         (x_axis, np.cross(axis, x_axis), axis))
-        for x in (0.97, 2.156, 2.82, 3.74, 4.96):
-            y = wing_control(x, x < 2.58)[4] + 0.009
+        for x in (39 * INCH, 85.875 * INCH, 2.82, 3.74, 4.96):
+            y = wing_control(x, x < 100.5 * INCH)[4] + 0.009
             p = wing.point((s * x, y), -1)
-            if x < 2.58:
+            if x < 100.5 * INCH:
                 track(hw, wing, heads, s * x, y - .009)
                 continue
             hw("Enamel").box(p + 0.033 * Y, (0.027, 0.081, 0.026), 0.008, 2)
@@ -920,7 +921,7 @@ def tip_lens(assembly, part, p, n, hand, nav):
     # Bright middle partition and the two return flanges behind the chips.
     part("Brushed").box(p + 0.012 * n, (0.014, 0.047, 0.021), 0.005, 5, bevel=0.0018)
     for z in (-0.010, 0.012):
-        part("Chrome").box(p + 0.014 * n + z * Z, (0.015, 0.046, 0.002), 0.001, 3)
+        part("Chrome").box(p + 0.014 * n + z * Z, (0.015, 0.046, 0.002), .00070, 3)
     for sign in (-1, 1):
         emitter_board(assembly, part, p, n, hand, nav, sign)
         q = p + 0.019 * n + sign * 0.014 * Y + 0.002 * Z
@@ -956,20 +957,20 @@ def lamps(assembly):
         tip_joint(part, wing, s)
         button = p + .028 * n - .0225 * Z + .004 * Y
         part("Chrome", "LensClip").box(button, (.009, .014, .009), .003, 3)
-        stud(part("Fasteners", "LensScrews"), button + .004 * n, n, .0027)
+        stud(part("Fasteners", "LensScrews"), button + .003 * n, n, .0027)
     # Replace exactly the leading strips over the lamp bay with a transparent sheet.
     a = np.vstack(wing.points)
     f = np.vstack(wing.faces)
     q = a[f]
     x = q[:, :, 0].mean(1)
-    selected = (x < -2.895) & (x > -3.225) & (q[:, :, 1].mean(1) > 0.399)
+    selected = (x < -2.605) & (x > -2.945) & (q[:, :, 1].mean(1) > 0.399)
     used, remap = np.unique(f[selected], return_inverse=True)
     cover = assembly.group("Airframe/WingLights", "cabin_glass")("CoverGlass", "LandingLightCover")
     cover.add(a[used], remap, np.vstack(wing.normals)[used])
     wing.faces = [f[~selected]]
-    part("AnodizedBlack").box((-3.06, 0.367, 0.751), (0.35, 0.026, 0.116), 0.014, 2)
-    for x, name in ((-2.95, "LandingLight"), (-3.17, "TaxiLight")):
-        p = np.array([x, 0.378, 0.752])
+    part("AnodizedBlack").box((-2.775, 0.377, 0.745), (0.35, 0.026, 0.116), 0.014, 2)
+    for x, name in ((-2.67, "LandingLight"), (-2.88, "TaxiLight")):
+        p = np.array([x, 0.387, 0.746])
         part("Chrome").revolve(p, Y, [(0, 0.029), (0.021, 0.043), (0.024, 0.043)], 16)
         assembly.group("Airframe", "landing_light")("LandingLens", name).revolve(
             p, Y, [(0.022, 0.039), (0.026, 0.039), (0.032, 0.031), (0.034, 0.005)], 20
@@ -983,7 +984,7 @@ def build(assembly):
     boarding(assembly)
     airframe_hardware.pitot_probe(assembly, assembly.stage)
     airframe_hardware.fuel_vent_tube(assembly, assembly.stage)
-    airframe_hardware.stall_warning(assembly, assembly.stage)
+    airframe_hardware.stall_warning(assembly, assembly.stage, 91.25 * INCH)
     ports(assembly, Cast(assembly.meshes["Airframe/HighWingTrim"], 2))
     lamps(assembly)
     tail_hinges(assembly)

@@ -64,7 +64,7 @@ def oil_flange(assembly, rim, host):
     p += .0068 * normal - .00045 * Z
     q = p - .0045 * normal - .003 * Z
     part("Enamel", "HingePlate").box(
-        q, (.020, .103, .002), .00065, 3, (normal, axis, Z), bevel=.00055
+        q, (.020, .103, .002), .00071, 2, (normal, axis, Z), bevel=.0003
     )
     part("Brushed", "OilPin").bar(p - .053 * axis, p + .053 * axis, .003, 12)
     for i in (-2, 0, 2):

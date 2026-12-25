@@ -10,6 +10,7 @@ from pathlib import Path
 from pxr import Gf, Sdf, Usd, UsdGeom
 from skin_mesh import compact
 from skin_sections import fair_sections, write_sections
+from skin_transport import crease_normals, transport
 import skin_body
 import skin_doors
 import skin_windows
@@ -17,6 +18,7 @@ import skin_nose
 import skin_foils
 import skin_fittings
 import skin_rivets
+import skin_access
 import stations
 from surfaces import Assembly, FINISHES
 
@@ -118,12 +120,16 @@ def build(output, inside=None):
     skin_rivets.build(assembly, base)
     skin_doors.split(assembly)
     fair_sections(assembly, glass)
+    exterior_mounts(stage, base)
+    transport(assembly, glass, base)
+    skin_rivets.factory_rows(assembly)
+    skin_access.install(assembly)
     if inside is not None:
         write_sections(inside, assembly.meshes, glass)
     for mesh in assembly.meshes.values():
         compact(mesh)
+        crease_normals(mesh)
     assembly.write()
-    exterior_mounts(stage, base)
     supersede(stage)
     count = sum(m.count for m in assembly.meshes.values())
     faces = sum(len(f) for m in assembly.meshes.values() for f in m.faces)

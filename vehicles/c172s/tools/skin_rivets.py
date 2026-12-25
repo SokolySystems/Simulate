@@ -5,6 +5,7 @@ from skin_mesh import Cast, Fasteners, grid, pierce, joint, stud
 from skin_foils import BREAK, FLAP_BEADS, OUTER, wing_edges, wing_control, stamps, fin_aft
 from surfaces import Y, X, circle, Mesh
 from wings import PITOT_PORTS
+from airframe_map import RIBS, fs, ws
 from stations import STRUT_X, STRUT_Y
 
 
@@ -12,6 +13,8 @@ def run(heads, host, side, start, end, pitch=0.035):
     for uv in np.linspace(start, end, round(np.linalg.norm(np.subtract(end, start)) / pitch) + 1):
         if host.axis == 2 and side < 0 and any(np.linalg.norm(uv - c) < 0.084 for c in PITOT_PORTS):
             continue  # Removable pitot inspection disc, secured with three screws.
+        if host.axis == 2 and side > 0 and np.hypot(abs(uv[0])-1.51,uv[1]+.1) < .055:
+            continue
         if host.axis == 2 and side < 0:
             if ((abs(uv[0]) - STRUT_X) / .083)**2 + ((uv[1] - STRUT_Y) / .133)**2 < 1:
                 continue
@@ -226,9 +229,6 @@ def fuselage(assembly):
                 run(aft, tail, side, a, b)
             gap = .0020 if a[0] == -3.9781 else .009
             lap(seams, tail, side, np.subtract(a, [0, gap]), np.subtract(b, [0, gap]))
-        for y in (-1.89, -2.54, -3.26, -3.95, -4.35):
-            heel = np.interp(y, [-4.35, -3.95, -3.26, -2.54, -1.89], [-0.331, -0.349, -0.377, -0.405, -0.438])
-            run(aft, tail, side, (y, heel), (y, -0.032), 0.035)
         frame_buttons(frames, wall, side)
         # Follow the splice below the lower stringer, then turn up at the doubler.
         end = (1.082, .032) if side < 0 else (1.082, .028)
@@ -242,14 +242,12 @@ def fuselage(assembly):
         run(frames, wall, side, (0.419, 0.171), (0.393, 0.319), 0.027)
         run(frames, wall, side, (0.455, 0.191), (0.412, 0.332), 0.032)
         run(frames, wall, side, (0.965, -0.394), (0.571, -0.392), 0.033)
-        run(frames, wall, side, (-.570, .043), (-.570, .387), .032)
         # Post and three staggered runs along the quarter-light doubler in 0435.
         run(frames, wall, side, (-.604, .097), (-1.210, .057), .029)
         run(frames, wall, side, (-.617, .069), (-1.225, .036), .033)
         run(frames, wall, side, (-.604, .040), (-1.265, .019), .031)
         lap(seams, wall, side, (-.553, .031), (-1.265, .011), .68)
         if side > 0:
-            run(frames, wall, side, (-1.831, -0.463), (-1.831, 0.055), 0.035)
             run(frames, wall, side, (-1.78, 0.023), (-1.30, 0.018))
         else:
             baggage_frame(frames, wall, seams)
@@ -261,9 +259,6 @@ def fuselage(assembly):
             run(keel, belly, -1, (x * side, -1.79), (x * side, 1.044), 0.038)
         lap(seams, belly, -1, (0.014 * side, -1.79), (0.014 * side, 1.044))
         run(keel, belly, -1, (0.29 * side, -1.79), (0.29 * side, 1.044), 0.048)
-        for y in (-1.27, -0.69, 0.304, 0.954):
-            limit = 0.438 if y == 0.954 else 0.45
-            run(keel, belly, -1, (0.02 * side, y), (limit * side, y), 0.043)
     hardware = assembly.group("Airframe/ExteriorHardware", "cabin_exterior")
     stud(hardware("Fasteners"), *wall.seat((-1.7692, -0.1797), -1))
     # Exposed shoulder and drive below the glazing in 0467. The removable
@@ -359,7 +354,7 @@ def spar_splices(part, wing, heads, s):
         stud(part("BrakeSteel", "DoublerScrews"), *wing.seat((s * x, -.653), 1), .005)
     # The chordwise edge that ends at the four screws is distinct
     # from the spanwise rear spar splice (0443–45).
-    lap(edge, wing, 1, (s * 2.582, -.832), (s * 2.583, -.651))
+    lap(edge, wing, 1, (s * BREAK + .002, -.832), (s * BREAK + .003, -.651))
     lap(edge, wing, 1, (s * .598, -.732), (s * .598, -.426))
     lap(edge, wing, 1, (s * .753, -.558), (s * 1.242, -.5674))
     run(heads, wing, 1, (s * .762, -.549), (s * 1.24, -.558), .038)
@@ -370,10 +365,11 @@ def spar_splices(part, wing, heads, s):
         lap(edge, wing, 1, station(a, .009), station(b, .009))
         for setback in (.021, .057):
             run(heads, wing, 1, station(a, setback), station(b, setback), .036)
-    for x in (1.215, 1.642, STRUT_X - .113, STRUT_X + .105, 3.32, 4.156, 4.728):
+    for rib in RIBS[:-1]:
+        x = ws(rib)
         y = wing_control(x, x <= BREAK)[4]
-        if x in (1.642, 3.32, 4.728):
-            lap(edge, wing, 1, (s * (x + .010), y + .016), (s * (x + .010), .289))
+        if rib in (65.125, 100.5):
+            lap(edge, wing, 1, (s * (x + .010), y + .016), (s * (x + .010), .289), step=.023)
         if y < -.64:
             run(heads, wing, 1, (s * x, y + .092), (s * x, -.565), .038)
 
@@ -392,9 +388,20 @@ def flight(assembly, base):
             run(heads, wing, sign, (0.594 * s, y), (5.22 * s, y), 0.041)
         run(heads, wing, -1, (0.974 * s, -0.49), (2.54 * s, -0.49), 0.0254)
         run(heads, wing, -1, (2.56 * s, -0.49), (5.22 * s, -0.49), 0.041)
-        for x in (0.666, 1.215, 1.642, STRUT_X - .113, STRUT_X + .105, 3.32, 4.156, 4.728, 5.19):
+        for rib in RIBS:
+            x = ws(rib)
             for sign in (-1, 1):
                 run(heads, wing, sign, (s * x, 0.274), (s * x, -0.51), 0.042)
+        joins = assembly.group("Airframe/WingServices", "wing_hardware")("LapEdge", "SparLaps")
+        for face in (-1,1):
+            for x,start,end in ((ws(70.875),-.52,.29),(ws(208),-.697,.311)):
+                # Interrupt the splice over the removable pitot disc.
+                spans = ((start, end),)
+                if face < 0 and s < 0 and x == ws(70.875):
+                    spans = ((start, .007), (.117, end))
+                for lo,hi in spans:
+                    lap(joins,wing,face,(s*x,lo),(s*x,hi),.65,.024)
+        lap(joins,wing,-1,(s*ws(154),-.637),(s*ws(154),-.513),.8)
         tail = Fasteners(part("Rivet", "Tail"))
         # Last spar row and short doublers. Ends seen above the clevis in 0474, 0476–77.
         stations = np.r_[np.arange(0.134, 0.490, 0.035), 0.499, 0.549,
@@ -420,7 +427,7 @@ def flight(assembly, base):
         # The long pressings are integral with Surface. The end buttons remain under
         # the original Pressings path and follow that mesh through the whole throw.
         for name, a, b, count in (
-            ("Flap", 0.5705, 2.568, FLAP_BEADS),
+            ("Flap", ws(22.875), ws(100), FLAP_BEADS),
             ("Aileron", BREAK + 0.005, OUTER - 0.004, 32),
         ):
             path = "ControlSurfaces/" + name + hand
@@ -483,3 +490,44 @@ def build(assembly, base):
     tail_ports(assembly)
     fuselage(assembly)
     flight(assembly, base)
+
+
+def factory_rows(assembly):
+    """Seat bulkhead rows on the final skins, independent of adjacent sheet laps."""
+    meshes = assembly.meshes
+    part = assembly.group("Airframe/Rivets", "cabin_exterior")
+    rows = Fasteners(part("Rivet", "Bulkheads"))
+    wall = Cast(meshes["Airframe/CabinWhite"])
+    belly = Cast(meshes["Airframe/GearStruts"], 2)
+    cone = Cast(meshes["Airframe/TailCone"])
+    fin = Cast(meshes["Airframe/Fin"])
+    for s in (-1, 1):
+        # Continue above the circular access cover onto the dorsal skin.
+        # This vertical break is distinct from the swept fin doubler and
+        # from the aft edge of the fairing over the stabilizer.
+        lap(assembly.group("Airframe/TailServices", "cabin_exterior")("LapEdge", "DorsalJoint"), fin, s,
+            (fs(205.812), .514), (fs(205.812), .826), .82, .019)
+        run(rows, fin, s, (fs(205.812), .538), (fs(205.812), .805))
+        for station in (8.125, 27.03, 44., 56.70, 65.33, 80., 90., 108.):
+            y = fs(station)
+            for x in np.arange(.038, .397, .038):
+                rows.head(*belly.seat((s*x, y), -1))
+        # The door rear edge projects slightly behind its bulkhead. That
+        # line is on the flange and must travel with the door.
+        door = "Airframe/Doors/" + ("Left" if s < 0 else "Right")
+        leaf = Cast(meshes[door + "/CabinStripe"])
+        jamb = Fasteners(assembly.group(door, "cabin_exterior")("Rivet", "Rivets/Doors"))
+        run(jamb, leaf, s, (fs(65.33), .043), (fs(65.33), .545), .032)
+        for station, low, high in ((90, -.28, .14), (108, -.285, .116)):
+            run(rows, wall, s, (fs(station), low), (fs(station), high))
+        # The waterline crease belongs to the cone, not the sloping dorsal.
+        lap(assembly.group("Airframe", "cabin_exterior")("Seam", "LapJoints"),
+            cone, s, (-1.93, .461), (-4.64, .461), step=.022)
+        for station, low, high in ((124, -.211, .077), (142, -.193, .438),
+                                   (178, -.073, .427), (205.812, .100, .248),
+                                   (228.687, .187, .431)):
+            run(rows, cone, s, (fs(station), low), (fs(station), high))
+    hardware = assembly.group("Airframe/TailServices", "cabin_exterior")
+    p, n = cone.seat((fs(117.25), .164), -1)
+    hardware("Brushed", "StaticRim").bar(p-.001*n, p+.001*n, .012, 16)
+    hardware("Oxide", "StaticPort").bar(p, p+.0014*n, .002, 12)

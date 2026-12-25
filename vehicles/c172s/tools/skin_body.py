@@ -195,16 +195,8 @@ def aft_belly(points):
 
 def reshape(points):
     p = floor_pan(aft_belly(lower_profile(points)))
-    x, y, z = points.T
-    # The lap stands aft of the firewall on both cheeks. Taper it to zero
-    # at the windshield and under the cowl. Leave the firewall datum alone.
-    lap = np.interp(z, [-.175, -.04, .045, .192, .290], [0, .008, .013, .016, 0])
-    # Keep the small service door clear of the joggle on the removable side.
-    weight = np.where(
-        y > FW, np.clip((.009 - (y - FW)) / .004, 0, 1),
-        np.clip((y - FW + .044) / .034, 0, 1),
-    )
-    p[:, 1] -= lap * weight * np.clip((abs(x) - .420) / .080, 0, 1)
+    # The upper and lower cowl laps now meet the actual stepped firewall.
+    # Do not re-apply the offset formerly used to approximate that jog.
     return p
 
 
