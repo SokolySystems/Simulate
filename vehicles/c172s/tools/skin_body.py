@@ -4,7 +4,7 @@ import numpy as np
 from skin_sections import floor_pan
 from pxr import UsdGeom
 from stations import FIREWALL_Y as FW
-from surfaces import X, Y, Z, rounded, unit
+from surfaces import X, Y, Z, unit
 from skin_doors import returns
 from skin_mesh import chain, grid, joint, patch
 
@@ -184,7 +184,7 @@ def reshape(points):
 def fair_belly(assembly):
     """Move adjacent panels, seam returns and exhaust aperture together before seating hardware."""
     for key in (
-        "Jambs/Enamel", "Jambs/DoorSeal", "Doors/Baggage/InnerPanel",
+        "Jambs/Enamel", "Jambs/DoorSeal",
         "CabinWhite", "CabinStripe", "DoorRebates", "GearStruts", "TailCone", "NoseCowlingStripe",
         "NoseCowlingWhite", "CowlHardware/ServiceDoor", "CowlHardware/DoorSeal", "CowlHardware/Heat", "CowlHardware/HardRubber",
         "NoseBowl/WhitePaint", "NoseBowl/Baffle", "NoseBowl/HardRubber", "NoseBowl/Enamel",
@@ -274,31 +274,6 @@ def outline(poly, side, shrink=0):
     return np.array([(side * width(y, z), y, z) for y, z in pts])
 
 
-def baggage_opening():
-    """Fit both jambs to 0446 and the aft reveal to 0466 before rolling the lower sill."""
-    # Normalized distance from the front and top of a flat blank. The two
-    # bows have opposite signs. The last 30 percent turns into the belly.
-    blank = chain(rounded(0.430, 0.490, 0.040, 10), 0.042, True)
-    aft = 0.5 - blank[:, 0] / 0.430
-    down = 0.5 - blank[:, 1] / 0.490
-    bow = down * (1 - down)
-    crown = aft * (1 - aft)
-    front = -1301.1 - 21.3 * down + 31.8 * bow
-    rear = -1737.2 + 42.8 * down - 43.0 * bow
-    top = 16.3 - 22.6 * aft + 7.3 * crown
-    sill = -509.0 + 21.2 * aft - 26.9 * crown
-    y = front + aft * (rear - front) - 103.5 * np.maximum(down - 0.7, 0) ** 2
-    z = top + down * (sill - top)
-    # The aft lip curves away from the upper doubler. Fade the measured
-    # offsets out above the lock to preserve the lower corner in 0446.
-    sweep = np.interp(
-        z, [-290, -226, -170, -126, -72, -34, 0],
-        [0, 0.75, 0.4, -0.38, -2.45, 1.5, 3.6],
-    )
-    y += sweep * np.clip((-y - 1630) / 72, 0, 1)
-    return np.column_stack((y, z)) * 0.001
-
-
 def doors(assembly, side, panes, panels, seals):
     # CCW in YZ, clipped corners alongside the inclined A post and lower longeron.
     opening = chain(
@@ -335,20 +310,13 @@ def doors(assembly, side, panes, panels, seals):
     opening[:, 1] += 0.094 * np.clip((-opening[:, 1] - 0.12) / 0.38, 0, 1)
     # The vertical shut line passes just aft of the last latch fastener.
     opening[:, 0] += 0.064 * np.clip((-opening[:, 0] - 0.40) / 0.11, 0, 1)
-    holes = []
-    for kind in ("door", "baggage"):
-        if kind == "baggage":
-            if side == 1:
-                continue
-            opening = baggage_opening()
-        outer = outline(opening, side)
-        inner = outline(opening, side, 0.0025 if kind == "door" else 0.0022)
-        holes.append(outer)
-        returns(assembly, kind, outer, side, reshape)
-        joint(seals, outer, inner, side * X, 0.003)
-        glass = [panes[side, "door"]] if kind == "door" else []
-        patch(panels, inner, glass, (1, 2), side < 0, lambda y, z: (side * width(y, z), y, z))
-    return holes
+    outer = outline(opening, side)
+    inner = outline(opening, side, .0025)
+    returns(assembly, outer, side)
+    joint(seals, outer, inner, side*X, .003)
+    patch(panels, inner, [panes[side,"door"]], (1,2), side<0,
+          lambda y,z: (side*width(y,z), y,z))
+    return outer
 
 
 def cabin(assembly, glass):
@@ -373,8 +341,7 @@ def cabin(assembly, glass):
         grid(apron, rows, side < 0)
         floor = np.array([bottom(y)[-1] for y in FLOOR_Y]) * sign
         rail = RAIL[2:, [2, 0, 1]] * sign
-        cuts = doors(assembly, side, glass, panels, seals)
-        jamb = cuts[0]
+        jamb = doors(assembly, side, glass, panels, seals)
         # Split through the fixed doorpost, sharing the two short returns.
         end = POST_FLOOR
         corner = [side*width(-.591,.518), -.591, .518]
@@ -386,13 +353,13 @@ def cabin(assembly, glass):
         def flank(y, z):
             return (side * width(y, z), y, z)
         patch(wall, rim, (), (1, 2), side < 0, flank, 0.054, shoulder, origin=floor[0,1:])
-        # Temporary flat blank for locating the existing baggage hardware.
+        # Temporary blank for transferring the keel and the aft post.
         # Only its fixed perimeter survives the station transfer.
         frame = np.array([[side * width(AFT, z), AFT, z] for z in SIDE_Z[1:]])
         boundary = np.vstack((floor[:end+1], jamb[POST_EDGE], corner,
                               chain([rail[-1], [side*.45, AFT, .38], [side*ROOF[-1,0], AFT, ROOF[-1,1]]]),
                               frame[::-1]))
-        patch(wall, boundary, cuts[1:], (1, 2), side < 0, flank, .054)
+        patch(wall, boundary, (), (1, 2), side < 0, flank, .054)
         grid(lower, [bottom(y) * sign for y in FLOOR_Y], side > 0)
         head = front_edges(e)["header"][32::side]
         grid(roof, roof_rows(head[:, 0] / abs(head[-1, 0]))[2:], side > 0)

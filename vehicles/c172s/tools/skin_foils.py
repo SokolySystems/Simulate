@@ -9,6 +9,7 @@ from airframe_hardware import static_wick, elev_z_bounds
 SPAN = 433 * INCH
 TAIL = 136 * INCH
 CAP_EDGE = .544
+ROOT_RIB = .575
 ROOT = 64 * INCH
 TIP = 44 * INCH
 BREAK = 100.5 * INCH
@@ -262,7 +263,7 @@ def flap_root(assembly, side):
     # The inboard sweep tucks into the roof. Pick up the actual rear
     # spar thickness and the neutral flap fold, including a section change.
     start, end = .373, 22.875*INCH-.004
-    for u in np.linspace(0.,1.,14):
+    for u in np.linspace(0.,1.,8):
         x = start+(end-start)*u
         rib = wing_row(x, "Flap")
         lo, hi = rib[[0,-1],2]
@@ -287,7 +288,7 @@ def flap_root(assembly, side):
 def leading_fillet(assembly, side):
     """Continue the nose radius inboard of the constant-chord wing panel."""
     root = assembly.group("Airframe/WingServices", "wing_structure")("WhitePaint", "RootNose")
-    ribs = [CAP_EDGE, .575]
+    ribs = [CAP_EDGE, ROOT_RIB]
     rows = np.array([wing_row(x, "Flap") for x in ribs]) * [side, 1, 1]
     foil(root, rows, side < 0)
     # Small round fitting on the cap, inboard of the joint (VHVTD and N112PZ).

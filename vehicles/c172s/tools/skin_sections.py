@@ -89,8 +89,9 @@ def apertures(meshes, glass):
             loops[part + hand] = glass[side, part]
     # Read the first and last ring of each joint before mesh compaction.
     reveals = meshes["Airframe/Jambs/DoorSeal"].points
-    steps = meshes["Airframe/DoorRebates"].points
-    for i, name in enumerate(("Left", "Baggage", "Right")):
+    steps = (meshes["Airframe/DoorRebates"].points
+             + meshes["Airframe/Doors/Baggage/DoorRebates"].points)
+    for i, name in enumerate(("Left", "Right", "Baggage")):
         loops["opening" + name] = np.split(steps[i * 3], 2)[0]
         loops["leaf" + name] = np.split(steps[i * 3 + 2], 2)[1]
         loops["flange" + name] = np.split(reveals[i], 2)[1]

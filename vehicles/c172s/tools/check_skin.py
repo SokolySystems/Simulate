@@ -86,7 +86,7 @@ def collect(stage, keys):
     check(triangles <= 1_500_000, "over whole-aircraft triangle budget")
     # Stitch the three movable leaves into the same geometric tests as the
     # fixed shell. Keep the leaf keys for the hardware contact probes.
-    for name in ("CabinGlass", "CabinStripe"):
+    for name in ("CabinGlass", "CabinStripe", "DoorRebates"):
         meshes[name] = np.vstack([v for k, v in meshes.items() if k.split("/")[-1] == name])
     return meshes
 
@@ -362,7 +362,7 @@ def gaps(m):
         )
         for x, y in ((0.89, -0.34), (1.91, -0.41), (STRUT_X+.322, -0.32), (3.61, -0.42), (4.55, -0.38)):
             slot(map_point("wing", [s*x + .067, y, .74]), -Z, "WingServices/Seam", "HighWingTrim WingServices/Enamel")
-    for y, z in ((-1.604, -0.24), (-1.2168, -0.10), (-1.2266, -0.30)):
+    for y, z in ((-1.6166, -0.24), (-1.2069, -0.10), (-1.211, -0.30), (-1.427, .2775)):
         slot([-0.3, y, z], -X, "DoorRebates", "CabinWhite CabinStripe")
     slot(map_point("body", [0.3988, 1.268, 0.27]), Z, "CowlHardware/DoorSeal", "NoseCowlingWhite Doors/Oil/OilDoor")
     print("recessed door, cowl, oil and inspection joints clear")

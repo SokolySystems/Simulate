@@ -175,9 +175,13 @@ shoulder and tip. The whip and VOR rod limit is 400 and the tapered
 swoosh limit is 512. The ordinary sheet limit stays at 225.
 
 Under `/C172/Airframe/Doors`, hide `Left` for 0399 and `Oil` for 0460.
-For the photograph service, open `Baggage` by 3.639° in 0467 and
-`Left` by 0.949° in 0435. These estimates use the stripe breaks.
-Check latch and post offsets separately. The baggage surround returns into an enclosed well.
+Open `Left` by 0.949° in 0435. In 0467 the new baggage pressing is
+about 3.70° open, estimated from the cut, leaf, rows and glass.
+Retract `Baggage/LatchTongue` by setting its translation in metres to
+(−0.00135, 0.01193, 0), then set `Baggage.xformOp:rotateZ` to −3.70°.
+The two named translations put the hinge at X −493, Y −1207 mm.
+A viewer overriding the transform order must use the same pivot.
+The moving release is shown stowed. The fixed well ends at the cabin lining.
 The fixed oil flange and pin stay in `CowlHardware`. Resample the inner face of the lid on
 the curved deck at a 3.2 mm offset. A flat fan between the boundary
 points can break through at the cam. These are visibility groups without
@@ -191,7 +195,7 @@ of ordered XYZ arrays for the windscreen, adjoining glass, outer cuts,
 leaves and flanges. The header, sill and posts are open runs. Use
 the final XYZ values after the section correction.
 
-For the revision 6 rear handoff, close `rearLeft` and `rearRight`
+For the revision 7 rear handoff, close `rearLeft` and `rearRight`
 individually. Join `backLeft[:-1] + backRight[:-1]` as one perimeter.
 The port run goes from the centre of the upper retainer down the
 post to the centre of the sill. The starboard run returns from the
@@ -200,10 +204,17 @@ field. The cabin owner must update the inner reveal and headliner when
 adopting the new aperture. The exported metres convert to millimetres
 only at the cabin survey boundary.
 
+Close `openingBaggage`, `leafBaggage` and `flangeBaggage` separately.
+All three start at the forward tangency of the upper forward radius.
+The first ring is the stationary cut, the second is the closed leaf edge
+and the third gives the clear opening 21 mm inboard. The well continues
+19 mm farther inboard. Use the last ring to fit the cabin lining.
+
 Run `uv run --offline --script vehicles/c172s/tools/check_rear.py`
 with the composed aircraft path and either the inside grid or the
-revision 6 rear handoff. Repeat on both tails. The check verifies
-the authored edge order, symmetry and centre joint. It cannot establish
+revision 7 rear handoff. Repeat on both tails. The check verifies
+the authored edge order, symmetry, centre joint, hatch rim seating
+and sampled outward movement past the fixed jambs. It cannot establish
 photo agreement or cabin clearance.
 
 For interior clearance intersect the assembled outer skin with rays

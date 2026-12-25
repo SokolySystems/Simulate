@@ -2,17 +2,19 @@
 # requires-python = ">=3.12,<3.13"
 # dependencies = ["numpy==2.5.5", "usd-core==26.11"]
 # ///
-"""Verify the composed rear glazing and its cabin handoff in aircraft metres."""
+"""Verify the composed rear glazing, hatch motion and cabin handoff in aircraft metres."""
 
 import argparse
 import json
 from pathlib import Path
 
 import numpy as np
-from pxr import Usd
+from pxr import Gf, Usd
 
 from check_fairness import triangles
 from skin_body import panes
+from skin_join import cuts
+from skin_mesh import inside
 
 
 def perimeter(actual, expected, label):
@@ -53,9 +55,72 @@ def verify_screws(stage):
     print("Upper screw exposure in vertical mm", exposure)
 
 
+def verify_baggage(stage, survey):
+    """Check the full cut, moving edge and clear opening against their own USD hosts."""
+    cut, leaf, clear = [np.asarray(survey[name + "Baggage"]) for name in ("opening", "leaf", "flange")]
+    for ring, host in ((cut, "CabinWhite"), (leaf, "Doors/Baggage/CabinStripe"),
+                       (clear, "Jambs/BaggageBay")):
+        mesh = triangles(stage, host)
+        points = mesh.reshape(-1, 3)
+        local = points[(points[:, 0] < -.3) & (abs(points[:, 1] + 1.41) < .26)]
+        distance = np.linalg.norm(ring[:, None] - local[None, :], axis=2)
+        if distance.min(1).max() > 1e-6:
+            raise ValueError(f"baggage survey misses {host}")
+    if not inside(leaf[:, 1:], cut[:, 1:]).all() or not inside(clear[:, 1:], leaf[:, 1:]).all():
+        raise ValueError("baggage flange outside the pressing")
+    gap = np.linalg.norm((cut-leaf)[:, 1:], axis=1)
+    if not np.allclose(gap, .0022, atol=1e-6):
+        raise ValueError("uneven baggage reveal")
+    if abs(np.ptp(clear[:, 1]) - 15.25*.0254) > 1e-6:
+        raise ValueError("unexpected clear width")
+    print(f"Nested baggage loops, {len(leaf)} stations and {1000*np.mean(gap):.2f} mm reveal")
+    verify_swing(stage)
+
+
+def verify_swing(stage):
+    """Retract the bolt and sample the actual composed hinge transform against the jambs."""
+    mount = stage.GetPrimAtPath("/C172/Airframe/Doors/Baggage")
+    spin = mount.GetAttribute("xformOp:rotateZ")
+    slide = mount.GetChild("LatchTongue").GetAttribute("xformOp:translate")
+    pin = np.asarray(mount.GetAttribute("xformOp:translate:pivot").Get())
+    bearings = triangles(stage, "Jambs/HingePins").reshape(-1, 3)
+    if abs((bearings[:, :2].min(0)+bearings[:, :2].max(0))*.5-pin[:2]).max() > 1e-6:
+        raise ValueError("baggage pivot misses the pins")
+    if spin.Get() != 0 or slide.Get() != Gf.Vec3d(0):
+        raise ValueError("hatch must be delivered closed and latched")
+    fixed = triangles(stage, "CabinWhite DoorRebates Jambs/LuggageReturn Jambs/DoorSeal "
+                      "ExteriorHardware/StrikePlate Jambs/HingeWeb Jambs/Knuckles GearStruts")
+    x, y, z = fixed.mean(1).T
+    fixed = fixed[(x < -.28) & (abs(y+1.41) < .32) & (abs(z) < .4)]
+    parts = "InnerPanel CabinStripe DoorRebates LatchTongue HingeWeb Knuckles".split()
+    paint = [child.GetName() for child in mount.GetChildren() if child.GetName().startswith("Livery")]
+    if any("Registration" in name for name in paint):
+        raise ValueError("tail registration on the moving baggage door")
+    if stage.GetPrimAtPath("/C172/Airframe/LiveryRegistrationPort") and not paint:
+        raise ValueError("missing paint on the moving baggage door")
+    moving = " ".join("Doors/Baggage/"+name for name in parts+paint)
+    angles = (.05, .25, 1, 2, 3.7, 10, 30, 60, 72, 90)
+    with Usd.EditContext(stage, stage.GetSessionLayer()):
+        try:
+            slide.Set(Gf.Vec3d(-.00135, .01193, 0))
+            for angle in angles:
+                spin.Set(-angle)
+                sheet = triangles(stage, moving)
+                if cuts(fixed, sheet):
+                    raise ValueError(f"baggage door crosses fixed frame at {angle} degrees")
+                if angle == 90 and sheet[:, :, 0].min() > -.87:
+                    raise ValueError("baggage leaf failed to swing outboard")
+        finally:
+            spin.Clear()
+            slide.Clear()
+    print("Baggage door clear at sampled outward angles", angles)
+
+
 def verify(stage, survey):
     """Check the port and starboard runs and the uninterrupted centre section."""
     verify_screws(stage)
+    if "leafBaggage" in survey:
+        verify_baggage(stage, survey)
     rings = panes(stage)
     if set(rings) != {"screen", "back", (-1, "rear"), (1, "rear")}:
         raise ValueError("expected four fixed glazing boundaries including a single rear disc")

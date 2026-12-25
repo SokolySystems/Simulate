@@ -104,17 +104,6 @@ def frame_buttons(heads, wall, side):
              (610.5, 17.5), (579, 15.8), (548.8, 13.9), (518.3, 12.1),
              (498.1, 11.2), (479.2, 9.9), (460, 8.6),],
             np.linspace((716.8, -159.5), (539.5, -173.3), 6),
-            [(-1294.7, -8.7), (-1291.8, -36.6), (-1291.3, -59.2), (-1290.2, -79),
-             (-1289.4, -101.8), (-1289.7, -140.8), (-1292.2, -180.2), (-1293.2, -217.6),
-             (-1295.4, -254.9), (-1297.6, -289.1), (-1299.4, -323.4),],
-            [(-1249.6, -6), (-1276.4, -32.2), (-1275.1, -55.5), (-1271.2, -90.3),
-             (-1254.5, -123.1), (-1271.9, -143.2), (-1274, -155), (-1273.6, -191.2),
-             (-1273.7, -227.3), (-1275.7, -263.3), (-1278.9, -294.2), (-1280, -326.8),
-             (-1280.9, -357.3), (-1285.2, -382.9), (-1288.3, -404.5),],
-            [(-1748.5, -29.1), (-1746.9, -62.9), (-1748.3, -98.2), (-1746.6, -132.4),
-             (-1744.7, -166.3), (-1742.8, -200.6), (-1740.6, -233.8), (-1738.5, -265.4),
-             (-1735.9, -295.8), (-1733.2, -325.1), (-1730, -349.1), (-1727.7, -374.9),
-             (-1724.9, -396.6), (-1723.4, -418.1),],
         ])
     else:
         rows.extend([
@@ -152,32 +141,6 @@ def frame_buttons(heads, wall, side):
             # The smaller buttons above the splice keep a narrower lip.
             radius = .00395 if 450 < y < 1000 and -290 < z < 0 else .00315
             heads.head(*wall.seat(np.array([y, z]) * 0.001, side), radius if y > 0 else .00232)
-
-
-def baggage_frame(heads, wall, seams):
-    """The pressed door leaf is smooth. Both rows of buttons belong to the frame."""
-    # 0446 upper doubler and sill, 0466 aft lap. The bottom pitches
-    # shorten around the hinge reinforcement. Values in millimetres.
-    rows = [
-        [(-1323, 26.2), (-1356.3, 24.3), (-1389, 22.6), (-1429.1, 20.9),
-         (-1468.5, 20.3), (-1508.3, 18.1), (-1547.9, 17.1), (-1588.6, 15.6),
-         (-1628.4, 14.5), (-1677.7, 12.9), (-1717.8, 12.2), (-1744.4, 10.6),
-         (-1779, 8.4), (-1820.8, 8.2)],
-        [(-1769, -348.5), (-1809, -348), (-1849, -348)],
-        [(-1211.9, -356.3), (-1247.3, -356.7), (-1282.9, -356.7), (-1301.9, -355.1)],
-        [(-1311.6, -439.5), (-1315.9, -459.4), (-1321.8, -474.9)],
-        [(-1719.3, -443.5), (-1718.9, -453.7), (-1718, -470.1)],
-    ]
-    for row in rows:
-        for yz in row:
-            heads.head(*wall.seat(np.array(yz) * 0.001, -1))
-    for a, b in [
-        ((-1.721, -0.356), (-1.859, -0.355)),
-        ((-1.302, -0.362), (-0.678, -0.365)),
-        ((-1.708, -0.434), (-1.730, -0.434)),
-        ((-1.730, -0.437), (-1.728, -0.475)),
-    ]:
-        lap(seams, wall, -1, a, b)
 
 
 def cheek_hatch(host, heads, seams):
@@ -237,13 +200,18 @@ def fuselage(assembly):
         run(frames, wall, side, (0.419, 0.171), (0.393, 0.319), 0.027)
         run(frames, wall, side, (0.455, 0.191), (0.412, 0.332), 0.032)
         run(frames, wall, side, (0.965, -0.394), (0.571, -0.392), 0.033)
-        if side < 0:
-            baggage_frame(frames, wall, seams)
         run(panels, doors, side, (0.472, -0.353), (0.424, 0.032), 0.036)
         run(panels, doors, side, (-0.523, -0.352), (-0.523, 0.018), 0.031)
         run(panels, doors, side, (-0.46, -0.387), (0.416, -0.387), 0.033)
         run(panels, doors, side, (-0.515, -0.331), (0.461, -0.331), 0.035)
         for x in (0.022, 0.148, 0.417):
+            if side < 0 and x == .417:
+                # Only the portion over the rolled corner needs to wait.
+                for y in np.linspace(-1.79,1.044,76):
+                    if y <= -1.679 or y >= -.620:
+                        if ((x-STRUT_X)/.083)**2+((y-STRUT_Y)/.133)**2 >= 1:
+                            keel.head(*belly.seat((-x,y),-1))
+                continue
             run(keel, belly, -1, (x * side, -1.79), (x * side, 1.044), 0.038)
         lap(seams, belly, -1, (0.014 * side, -1.79), (0.014 * side, 1.044))
         run(keel, belly, -1, (0.29 * side, -1.79), (0.29 * side, 1.044), 0.048)
@@ -447,6 +415,13 @@ def factory_rows(assembly):
     rows = Fasteners(part("Rivet", "Bulkheads"))
     wall = Cast(meshes["Airframe/CabinWhite"])
     belly = Cast(meshes["Airframe/GearStruts"], 2)
+    shell = Fasteners(part("Rivet", "Belly"))
+    for y in np.linspace(-1.79,1.044,76):
+        if y <= -1.679 or y >= -.620:
+            continue
+        t = np.clip((y+1.679)/.315,0,1)*np.clip((-.62-y)/.46,0,1)
+        x = -.417+.042*t*t*(3-2*t)
+        shell.head(*belly.seat((x,y),-1))
     cone = Cast(meshes["Airframe/TailCone"])
     fin = Cast(meshes["Airframe/Fin"])
     for s in (-1, 1):
@@ -467,7 +442,8 @@ def factory_rows(assembly):
         jamb = Fasteners(assembly.group(door, "cabin_exterior")("Rivet", "Rivets/Doors"))
         run(jamb, leaf, s, (fs(65.33), .043), (fs(65.33), .545), .032)
         for station, low, high in ((90, -.28, .14), (108, -.285, .116)):
-            run(rows, wall, s, (fs(station), low), (fs(station), high))
+            if s > 0:  # Port runs follow the measured baggage jambs.
+                run(rows, wall, s, (fs(station), low), (fs(station), high))
         # The waterline crease belongs to the cone, not the sloping dorsal.
         lap(assembly.group("Airframe", "cabin_exterior")("Seam", "LapJoints"),
             cone, s, (-1.93, .461), (-4.64, .461), step=.022)

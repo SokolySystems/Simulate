@@ -1,14 +1,15 @@
 """Fixed quarter lights and one-piece rear glazing, IPC 56-20-00 figure 01.
 
-Work directly in the final station frame after forming the door and baggage
-jambs. Dimensions on the section drawing below are in mm, positive aft.
+Work directly in the final station frame after forming the entrance jambs and before
+cutting the baggage door. Dimensions on the section drawing below are in mm, positive aft.
 """
 import numpy as np
+import skin_baggage
 
 from airframe_map import map_point, fs
 from canopy import surround
 from skin_body import POST_EDGE, POST_FLOOR
-from skin_foils import CAP_EDGE, wing_control, wing_edges, wing_row
+from skin_foils import CAP_EDGE, ROOT_RIB, wing_control, wing_edges, wing_row
 from skin_mesh import Cast, Fasteners, grid, patch, stud
 from surfaces import Mesh, X, Y, Z, unit
 
@@ -59,9 +60,15 @@ def flank(s,z):
     return width - 9*turn**3 - roll
 
 
+def port(s,z):
+    """Follow the common upper wall and turn in at the port sill."""
+    return flank(s,z)-skin_baggage.roll(s,z)
+
+
 def side_points(y,z,side):
     """Evaluate a section in aircraft metres, including the return at the post."""
-    return np.array([side*.001*flank(-1000*y,1000*z), y, z])
+    form = port if side < 0 else flank
+    return np.array([side*.001*form(-1000*y,1000*z), y, z])
 
 
 def side_light(side):
@@ -77,7 +84,7 @@ def side_light(side):
 
 def wing_datum():
     """Use the actual inboard rib and flap hem, both in aircraft coordinates."""
-    x = .575
+    x = ROOT_RIB
     section = map_point('wing',wing_row(x, 'Flap'))
     hem = map_point('wing',[x,wing_edges(x)[1],wing_control(x,True)[3]])
     return section[len(section)//2:][::-1], hem
@@ -150,7 +157,7 @@ def cap(front,top,rib,hem,side):
     """Form the cabin roof on the root section between the fixed post and the lip."""
     # Lower edge and upper surface travel with the wing. The post cut
     # stays in place when the adjoining section changes.
-    t = np.linspace(0,1,16)
+    t = np.linspace(0,1,13)
     s = -front[0,1]*(1-t)-top[0,1]*t
     station = np.r_[-rib[::-1,1], -hem[1], -top[0,1]]
     heights = np.r_[rib[::-1,2], hem[2]+.0014,top[0,2]]
@@ -187,6 +194,21 @@ def cap(front,top,rib,hem,side):
     rows += ((1-b)**3*(1+3*b))[:,None,None]*(top-rows[-1])
     rows[0,-1],rows[-1] = front[-1],top
     return rows
+
+
+def roof_panel(trim,roof,side):
+    """Keep the perimeter and full shoulder sampling, strip flat interior columns."""
+    base = trim.count
+    grid(trim,roof,side>0)
+    # Retain the analytic section normals. In the forward flat field one
+    # station in four suffices. Halve the spacing as the crown turns down.
+    ids = np.arange(roof.size//3).reshape(roof.shape[:2])
+    for i,row in enumerate(ids[1:-1],1):
+        step = 4 if i < .5*(len(roof)-1) else 2
+        j = np.arange(28 if step==4 else 24)
+        row[j] = row[j-j%step]
+    f = ids.ravel()[trim.faces[-1]-base]
+    trim.faces[-1] = base+f[(f!=np.roll(f,1,axis=1)).all(1)]
 
 
 def retainers(outer,rim,n,back):
@@ -259,7 +281,7 @@ def build(assembly,glass):
         ring,front = roof_joint(trim,fixed.points[j],side)
         roof = cap(front,half[0],rib,hem,side)
         bridge(trim,ring,roof[0],side)
-        grid(trim,roof,side>0)
+        roof_panel(trim,roof,side)
         count_top = len(roof[0])-1
         normal = unit(trim.normals[-2][-count_top:]+trim.normals[-1][:count_top])
         trim.normals[-2][-count_top:] = trim.normals[-1][:count_top] = normal
@@ -272,21 +294,24 @@ def build(assembly,glass):
             aft[12,0]-side*.001*flank(-1000*aft[12,1],1000*aft[12,2]))
         deck = np.vstack((half[-1],turn,aft[12:]))
         patch(trim,deck,axes=np.stack((X-side*.7*Z,Y+.54*Z),axis=1))
+        if side < 0:
+            skin_baggage.lower_corner(m["Airframe/GearStruts"],boundary[:POST_FLOOR+1])
         edge = np.vstack((boundary,roof[:,-1],half[1:,-1],turn,aft[12:0:-1]))
         rim = side_light(side)
         glass[side,'rear'] = rim
         holes = [rim]
-        if side < 0:
-            holes.append(np.split(m['Airframe/DoorRebates'].points[3],2)[0])
         def section(y,z):
             return side_points(y,z,side)
-        patch(wall,edge,holes,(1,2),side<0,section,.046)
+        if side < 0:
+            holes.append(skin_baggage.install(assembly,port,section))
+        patch(wall,edge,holes,(1,2),side<0,section,.056)
         patch(pane,rim,(),(1,2),side<0,section,.044)
         for mesh in (wall,pane):
             p = mesh.points[-1]
             s,z = -p[:,1]*1000,p[:,2]*1000
-            ds = flank(s+.5,z)-flank(s-.5,z)
-            dz = flank(s,z+.5)-flank(s,z-.5)
+            form = port if side < 0 else flank
+            ds = form(s+.5,z)-form(s-.5,z)
+            dz = form(s,z+.5)-form(s,z-.5)
             mesh.normals[-1] = unit(np.column_stack((np.full(len(p),side),ds,-dz)))
         retainers(outer,rim,pane.normals[-1][:len(rim)],False)
         # Match the rolled roof edge and deck to the common flank tangent.
@@ -341,25 +366,22 @@ def laps(assembly):
     heads = Fasteners(group('Rivet','QuarterLight'))
     for side in (-1,1):
         # 0467 and N345B. The rear flange turns up around the sill.
-        lap_run(edge,heads,host,side,[(1486,399),(1495,377),(1506,352),
-                (1518,338),(1546,312),(1585,285),(1617,270),(1623,266),
-                (1624,261),(1624,241),(1621,236),(1615,235),(1578,234)],[-9],pitch=27)
-        lap_run(edge,heads,host,side,[(1518,338),(1559,351),(1597,365),
-                (1627,382),(1644,396),(1657,413),(1663,421)],[10,-11],pitch=26)
+        if side > 0:
+            lap_run(edge,heads,host,side,[(1486,399),(1495,377),(1506,352),
+                    (1518,338),(1546,312),(1585,285),(1617,270),(1623,266),
+                    (1624,261),(1624,241),(1621,236),(1615,235),(1578,234)],[-9],pitch=27)
+        else:
+            lap_run(edge,heads,host,side,[(1486,399),(1495,377),(1506,352),
+                    (1518,338),(1540,326),(1578,314),(1610,311)],[])
+        if side > 0:
+            lap_run(edge,heads,host,side,[(1518,338),(1559,351),(1597,365),
+                    (1627,382),(1644,396),(1657,413),(1663,421)],[10,-11],pitch=26)
         # The top flange has a separate, short straight run below the root.
         lap_run(edge,heads,host,side,[(606,627),(910,630),(1100,623),
                 (1179,613),(1213,603),(1237,581),(1295,514),(1351,446),(1395,405),(1468,398)], [10])
-        lap_run(edge,heads,host,side,[(569,152),(902,157),(1216,162)],
-                [10,56,90],pitch=38)
-        lap_run(edge,heads,host,side,[(1219,221),(1396,229),(1578,234)],
-                [12],pitch=35)
         if side > 0:
-            lap_run(edge,heads,host,side,[(1216,162),(1498,167),(1758,172)],[10])
-        else:
-            lap_run(edge,heads,host,side,[(1609,129),(1624,130),(1645,140),
-                    (1723,186),(1762,209),(1770,215),(1772,229),(1768,239),
-                    (1734,261),(1712,284),(1690,323),(1673,370),(1669,404),(1663,421)],
-                    [10],pitch=32)
-            p,n = host.seat((-1.572,.341),side)
-            hardware('Oxide').revolve(p,n,[(-.002,.007),(.0009,.007),(.0015,.006)],24)
-            stud(hardware('Fasteners'),p+.0009*n,n,.0056)
+            lap_run(edge,heads,host,side,[(569,152),(902,157),(1216,162),
+                    (1498,167),(1758,172)],[10],pitch=38)
+            lap_run(edge,heads,host,side,[(1219,221),(1396,229),(1578,234)],
+                    [12],pitch=35)
+    skin_baggage.details(assembly,host,edge,heads,lap_run)

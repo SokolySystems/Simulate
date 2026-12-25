@@ -382,40 +382,6 @@ def door_latch(part, door, side):
         stud(part("Fasteners"), door.point((y + dy, z + dz), side), n, 0.0028)
 
 
-def luggage_latch(hw, door):
-    """0446 closed. In 0466 the aft release has been pulled out of its seat."""
-    cylinder, n = door.seat((-1.5876, -.3360), -1)
-    hw("Chrome").revolve(cylinder, n, [
-        (-0.002, 0.0103), (0.001, 0.0103), (0.0015, 0.0097), (.005, .0093), (.006, .008),
-        (.006, .0075), (.004, .0071), (.002, .0071)
-    ], 32, True)
-    hw("Oxide").bar(cylinder + 0.002 * n, cylinder + 0.0041 * n, 0.0072, 24)
-    tangent = unit(np.cross(n, Z))
-    hw("Chrome").box(cylinder + 0.0042 * n, (0.0006, 0.008, 0.0012),
-                     axes=(n, tangent, np.cross(n, tangent)))
-    for y, z, r in ((-1.6222, -.3359, .016), (-1.6569, -.3391, .0105)):
-        seat, n = door.seat((y, z), -1)
-        hw("Oxide").bar(seat - 0.002 * n, seat + 0.0011 * n, r, 32)
-        hw("Brushed").revolve(seat, n, [
-            (0.0008, r - 0.0005), (0.0016, r - 0.0005), (0.002, r - 0.0012)
-        ], 32)
-    # Closed position of the folding pull. Its round thumb rest sits in
-    # the larger recess in 0446. In 0466 the same arm is swung outward.
-    a, n = door.seat((-1.6569, -.3391), -1)
-    b, _ = door.seat((-1.6222, -.3359), -1)
-    arm = unit(b - a)
-    hw("Brushed", "BaggageRelease").box(
-        .5 * (a + b) + .003 * n, (.037, .009, .004), .0016, 2,
-        (arm, unit(np.cross(n, arm)), n), .0004
-    )
-    hw("Brushed", "ThumbRest").revolve(b, n, [
-        (.002, .014), (.004, .014), (.005, .0125), (.0052, .010)
-    ], 24)
-    stud(hw("Fasteners"), a + .0045 * n, n, .0032)
-    for y, z in ((-1.6459, -0.3265), (-1.6801, -0.3281), (-1.6441, -0.3467), (-1.6784, -0.348)):
-        stud(hw("Brass"), *door.seat((y + .0003, z - .0022), -1), 0.0026)
-
-
 def refuelling_plate(hw, wall, side):
     """Thin folded tread, with the inboard flange seated on the curved cheek."""
     n = side * X
@@ -460,7 +426,6 @@ def boarding(assembly):
         door_latch(part, door, s)
         hinges(part, hw, s)
         refuelling_plate(hw, wall, s)
-    luggage_latch(assembly.group("Airframe/Doors/Baggage", "cabin_exterior"), door)
     for uv, side in [((0.933, -0.0725), -1), ((0.987, 0.141), 1)]:
         host = Cast(assembly.meshes["Airframe/NoseCowlingWhite"]) if side > 0 else wall
         p, n = host.seat(uv, side)

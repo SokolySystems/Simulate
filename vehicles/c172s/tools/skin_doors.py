@@ -5,36 +5,16 @@ from skin_mesh import grid, patch
 from surfaces import X, Z
 
 
-def returns(assembly, kind, rim, side, reshape):
+def returns(assembly, rim, side):
     """Recess the fixed sill, scuff strip and the lip behind the closed panel."""
     trim = assembly.group("Airframe/Jambs", "cabin_exterior")
     n = side * X
     edge = rim - 0.006 * n
-    inside = rim - (0.021 if kind == "baggage" else 0.027) * n
+    inside = rim - 0.027 * n
     flange = inside.copy()
-    flange[:, 1:] += (rim[:, 1:].mean(0) - rim[:, 1:]) * (0.05 if kind == "baggage" else 0.021)
+    flange[:, 1:] += (rim[:, 1:].mean(0) - rim[:, 1:]) * 0.021
     grid(trim("Enamel"), [edge, inside], side < 0, True)
     grid(trim("DoorSeal"), [inside, flange], side < 0, True)
-    if kind == "baggage":
-        # Stop at the local return. The shelf, bulkhead and starboard
-        # wall belong to the cabin, not a second closed baggage tub.
-        bay = trim("BayPaint", "BaggageBay")
-        flange = reshape(flange)
-        grid(bay, [flange, flange - .019*n], False, True)
-        leaf = assembly.group("Airframe/Doors/Baggage", "cabin_exterior")
-        lining = leaf("Enamel", "InnerPanel")
-        back = rim - .013 * n
-        back[:, 1:] += .046 * (rim[:, 1:].mean(0) - rim[:, 1:])
-        lining.cap(back)
-        grid(lining, [back, back + .010 * n], False, True)
-        for z in (-0.103, -0.368):
-            p = rim[np.argmin(np.linalg.norm(rim[:, 1:] - [-1.30, z], axis=1))].copy()
-            p[2] = z
-            p -= 0.002 * X
-            leaf("Brushed", "HingePins").bar(p - .039 * Z, p + .039 * Z, .0029, 12)
-            for i in (-1, 0, 1):
-                q = p + .025 * i * Z
-                leaf("Enamel", "Knuckles").bar(q - .012 * Z, q + .012 * Z, .0042, 16)
 
 
 def oil_flange(assembly, rim, host):
@@ -82,7 +62,7 @@ def oil_flange(assembly, rim, host):
 def split(assembly):
     """Transfer the pressed door blanks and their heads to their final hosts.
 
-    The side and baggage blanks share a projection target during fitting.
+    The two entry doors share a projection target during fitting.
     Partition only these two local batches before writing the final prims.
     """
     for name in ("CabinStripe", "Rivets/Doors"):
@@ -95,8 +75,8 @@ def split(assembly):
         faces = np.vstack(source.faces)
         normals = np.vstack(source.normals)
         x, y, _ = points[faces].mean(axis=1).T
-        which = np.where(y < -1, 2, np.sign(x))
-        for side, hand in ((-1, "Left"), (1, "Right"), (2, "Baggage")):
+        which = np.sign(x)
+        for side, hand in ((-1, "Left"), (1, "Right")):
             selected = faces[which == side]
             if len(selected):
                 ids, local = np.unique(selected, return_inverse=True)

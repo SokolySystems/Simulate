@@ -12,6 +12,7 @@ from skin_mesh import compact
 from skin_sections import fair_sections, write_sections
 from skin_transport import crease_normals, transport
 import skin_body
+from skin_baggage import PIN
 import skin_rear
 import skin_doors
 import skin_windows
@@ -136,6 +137,15 @@ def build(output, inside=None):
         compact(mesh)
         crease_normals(mesh)
     assembly.write()
+    mount = UsdGeom.Xform.Define(stage, "/C172/Airframe/Doors/Baggage")
+    pin = Gf.Vec3d(*PIN)
+    # Name both halves. A bare translate denotes a net offset to the
+    # livery projector even when the door is closed.
+    mount.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble, "pivot").Set(pin)
+    mount.AddRotateZOp(UsdGeom.XformOp.PrecisionDouble).Set(0.)
+    mount.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble, "back").Set(-pin)
+    bolt = UsdGeom.Xformable(stage.GetPrimAtPath(mount.GetPath().AppendChild("LatchTongue")))
+    bolt.AddTranslateOp().Set(Gf.Vec3d(0.))
     supersede(stage)
     count = sum(m.count for m in assembly.meshes.values())
     faces = sum(len(f) for m in assembly.meshes.values() for f in m.faces)
@@ -164,7 +174,15 @@ def build(output, inside=None):
         # Small hardware and shadow lines still cast shadows. They do not
         # need separate ambient probes across every bevel or recessed return.
         leaf = name.rsplit("/", 1)[-1]
-        if ("/Rivets/" in name or "/WindowSurrounds/" in name or leaf in FINE
+        # The Fresnel glass shader does not sample baked occlusion. Keep
+        # every glass vertex, including the reflected highlights on the roll.
+        # Recessed return strips and miniature hardware still cast shadows.
+        luggage_detail = name.startswith("Airframe/Doors/Baggage/") and leaf not in (
+            "CabinStripe", "InnerPanel"
+        )
+        if (name == "Airframe/CabinGlass" or luggage_detail
+                or name in ("Airframe/Jambs/LuggageReturn", "Airframe/Jambs/BaggageBay")
+                or "/Rivets/" in name or "/WindowSurrounds/" in name or leaf in FINE
                 or name in ("Airframe/WingServices/Brushed", "Airframe/TailServices/Forging",
                             "Airframe/ExteriorHardware/Brushed", "Airframe/WingLights/Chrome")
                 or leaf.endswith(("Bolts", "Screws", "Seam"))):

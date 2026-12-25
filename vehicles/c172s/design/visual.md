@@ -790,7 +790,7 @@ per-photo ledger before accepting the fit.
 ### Windscreen and exterior alignment
 
 The port entry door in 0435 and the baggage door in 0467 stood ajar
-by 0.949° and 3.639° respectively. Rotate the leaves about their pins
+by 0.949° and about 3.70° respectively. Rotate the leaves about their pins
 before fitting camera poses and shared surface points together. Check
 the fit on windows left out of the solve, then compare fresh renders
 per photograph, including the number of clear matches.
@@ -827,8 +827,8 @@ The parked photographs show different door positions. Solve the fixed
 sheet, hinge bases and posts first. Measure the paint step perpendicular
 to the local stripe, rotating the moving points about the pin. Check the
 solution against the latch. In the outside picture service, put 0435
-in its own request with `"doors": {"Left": 0.949}` and 0467 in another
-with `"doors": {"Baggage": 3.639}`. Use degrees opening outwards.
+in its own request with `"doors": {"Left": 0.949}`. For 0467 use the
+[revised pivot and bolt travel](canopy.md) before posing the leaf.
 Keep the doors shut in 0446, 0458 and 0466. Hide the left leaf for
 0399 and 0400, and the oil leaf for 0460. Keep the fixed hinge halves
 visible. Use 0446 and 0466 to locate the stripe aft of the door.
@@ -1012,13 +1012,17 @@ and an estimated 43.1 mm forward hole pitch from 0447 and 0468.
 `AntennaHardware/PaintWarning` carries DO NOT PAINT in 3.2 mm capitals.
 The largest residual on the 15 fitted warning marks was 3.59 px.
 
-The baggage jambs bow out separately. The 2.2 mm reveal turns forward
-at the sill. Keep the smooth door leaf, lock, blank and stowed release
-separate from the two rows of frame rivets. The upper drive under the
-rear glass ties 0446 to 0467. In 0466 the release projects and in 0467
-the door is ajar. Follow the fixed frame when matching that view.
-Constraining the camera to the roof antenna makes the jamb fit worse.
-The antenna outline guides in 0467 miss by up to 75.2 px.
+The baggage pressing and both jambs follow one curved port section.
+The 2.2 mm reveal lies between the moving edge and the outer cut.
+The 15.25 inch width and 22 and 21 inch end heights describe the clear
+throat. The leaf overlaps it by at least 8 mm. The lock, stowed release,
+inner sheet and centre knuckles move together. The pins, outer knuckles,
+strike, jamb rows and seal stay fixed. Use [baggage_features.csv](baggage_features.csv)
+for the individual seats on the finished sheet. Do not add a second set.
+In 0466 the release projects. In 0467 the door stands ajar. The receiver
+close-up in 0468 constrains the four screw centres separately.
+The rear glass and belly contours still disagree with the jamb solution
+in 0467, particularly across the far return.
 
 Each elevator has three recessed bearings with cheeks and pins.
 The aft walls of the three sockets are 17, 19 and 24 mm aft of
