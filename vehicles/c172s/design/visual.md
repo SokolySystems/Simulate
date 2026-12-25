@@ -10,15 +10,15 @@ panel. The N172SP demonstrator retains the early steam-gauge layout
 comparable to the examples below. Historical installation dates are unknown.
 
 - The generic BSD-3-Clause `usd/c172.usdc` stays shared with traffic and
-  the 172P. The S variant adds `usd/c172s_airframe.usda` with a generated
-  `usd/c172s_detail.usdc` sublayer. Each tail root adds its own
+  the 172P. The S variant adds `usd/c172s_airframe.usda` with generated
+  `usd/c172s_skin.usdc` above `usd/c172s_detail.usdc`. Each tail root adds its own
   `<tail>_panel.usdc` below its paint. Lower switchgear and flight controls
   stay shared. The analog layer preserves the original vertex order in
   batches where fixed fittings share a finish with the lower panel.
   Imported 172S paint uses the analog panel unless registered N642SP.
-  The generator uses the existing pane apertures, hinge frames,
-  wing and painted surfaces. It joins the rebuilt nose forward of the
-  stripes at model Y = 1.754 m.
+  The stronger skin replaces the coarse meshes at their original
+  paths and deactivates obsolete parts. It retains the aperture edges,
+  gear stations, control frames and interior of the shared detail layer.
 - The [windscreen and antenna notes](canopy.md) record the installation
   references, matched photographs, shared sill stations and contact tests.
   Tail layers also set the registration on the panel.
@@ -136,9 +136,12 @@ separately from printed faces and placards. Skip them in
 `occlusion::{occludes, receives}` and `cabin_light::receives` so they
 contribute no facets, probes or bounce and retain neutral occlusion
 and no window light. Keep table writers, readers and donor reuse in
-sync. Regenerate and verify lighting for each panel. The current
-172S donor is N642SP and the regeneration test covers only that 172S
-tail. A different panel needs its own matching bake.
+sync. Regenerate and verify lighting for each panel. Each installed
+172S tail has its own occlusion and daylight tables. The analog panel
+has many vertices with no glass-panel counterpart. For imported paint
+on the installed package, reuse the donor with the matching panel.
+Restrict direct use of the trainer tables to the verified package
+manifest, since an edited stage may order its vertices differently.
 
 Registration and switch placards still carry `sim:placard` text.
 The live face loader returns before lettering when there are no dials,
@@ -199,12 +202,124 @@ independently of wheel spin. The source does not specify spring deflection
 curves, so these are visual kinematics. The station and contact checks use
 the renderer and JSBSim independently of the photo fit.
 
+## Exterior shell
+
+[The skin generator](../tools/skin.py) reads the installed glass edges and
+control pivots. Keep the pane vertices in aircraft metres. The roof shoulder
+clears the headliner and the rolled A posts enclose the inner reveal. Neither
+panel needs to move for this shell. If the cabin changes, check
+`/C172/Cabin/{WindowReveals,Lining}/DoorTrim`, especially the forward header
+and the strip between the screen and the door glass. Regenerate the skin
+after any change to the glass or the hinge frames.
+
+### Shape references
+
+The owner's wet walkaround photographs are external references. The following
+hand selections use the 2600 × 1950 originals, from the top left. Allow
+about 10–25 px on oblique or shadowed boundaries. The shots have different
+poses. Their pixel distances cannot calibrate aircraft stations.
+
+| IMG | Evidence used |
+|---|---|
+| 0436, 0437, 0438, 0439, 0457 | Port access panel near (1790,725) in 0436. In 0437 the visible rolled inlet spans roughly (1480,385) to (1880,780), with fins behind the upper lip and a baffle across the bottom. White blade bands begin near (2420,1810). In 0457 the two cowl spear points are near (1785,670) and (1615,823). |
+| 0441, 0459–0462 | In 0441 the exhaust end is near (770,910), with the chin screen near (1650,430). The rounded oil door in 0459 has a latch near (1590,890). Duct depths, fin stack, pipe bore and cooling exit geometry are estimates. |
+| 0435, 0446, 0465 | Door hinges at about (1110,595) and (1100,1280) and boarding step near (705,1630) in 0435. The port baggage panel in 0446 extends roughly from (830,190) to (1740,1080), with latch hardware near (1450,880). |
+| 0430–0434, 0440, 0442, 0456, 0468 | Wheel and brake installation, belly rows and drains, pitot, round covers, wing end light and antenna feet. The light bezel in 0456 is centred near (1240,940). The original bare-wheel assemblies remain. |
+| 0443, 0445, 0455, 0474–0478 | Flap and aileron pressings, trailing hems, hanger recesses and control gaps. The last portrait view shows a hinge strap across the opening. |
+| 0448–0451, 0453, 0475 | Fin and rudder outline, horn clearances, lamps, aft lap joints and lettering. In 0453 the registration extends from about (620,705) to (2110,820) on a sloping baseline. In 0448 the word and initials occupy roughly (665,955) to (1140,1160). The lettering is an original set of strokes. |
+
+The paint generator clips ribbons to individual triangles, including the
+separate moving rudder. It collapses short paint edges and flips narrow
+triangles within each decal. The depth change at a flipped diagonal
+is limited to 0.1 mm. The tail number stays on the outer cone where the
+dorsal fillet passes through it. The 0.47 mm lateral offset and extra 0.15 mm
+on the number leave the rivet crowns exposed. The older photo fit in the
+N642SP JSON records the previous alignment. Its direct YZ curves now set the
+stripes. N172SP retains its sapphire, silver and ruby design. Body white and
+enamel differ slightly in colour and roughness. Darker metal and recesses
+provide local contrast. No photographic dirt, weather layer, equipment
+branding or parked-aircraft accessories are included.
+
+### Measurements and limits
+
+The dimensional reference is the 172S Information Manual, revision 5,
+172SPHUS05, Fig. 1-1, identified by the [flight model](../fdm/c172s.xml).
+The drawing itself was unavailable offline. The length, height and tail
+span below are provisional nominal targets pending comparison with that
+edition. The two local chords are section estimates. The documented
+58.80 in mean aerodynamic chord in Fig. 6-1 is a different quantity.
+Residuals measure the exported neutral geometry against the listed targets.
+They describe numerical agreement only.
+
+| Feature | Target | Source or assumption | Absolute residual |
+|---|---:|---|---:|
+| Span over tips | 10.9982 m | 36 ft 1 in. XML wingspan 36.083 ft is rounded | <0.001 mm to inches, +0.102 mm to XML |
+| Spinner tip to rudder | 8.2804 m | 27 ft 2 in nominal | <0.001 mm |
+| Unloaded ground to beacon | 2.7178 m | 8 ft 11 in nominal, XML BOGEY plane | <0.001 mm |
+| Stabilizer span | 3.4544 m | 11 ft 4 in nominal | <0.001 mm |
+| Constant section through flap | 1.6256 m | 64 in assumed to absolute X 2.58 m | <0.001 mm |
+| Outer section before rolled tip | 1.1176 m | 44 in assumed at absolute X 5.30 m | <0.001 mm |
+| Wheelbase | 1.6510 m | [Fig. 1-1 note 2 and Fig. 6-9](../geometry/landmarks.json), FS −6.8 and 58.2 | <0.001 mm |
+| Propeller diameter | 1.9304 m | [76 in design](mccauley_1a170e_jha7660.json) | <0.001 mm |
+
+For a second check, integrate the symmetric planform between the extreme
+leading and trailing edges, continuing the inner chord across the cabin
+and bridging the flap and aileron slots. The resulting 16.2791 m² is
+1.227 ft² above the 174 ft² XML area. Integrating chord squared over span
+and dividing by that area gives 1.5020 m, 0.333 in above the recorded
+58.80 in MAC. These differences remain in the visual model. The flight
+model and the LEMAC station are unchanged.
+
+Under `/C172/Airframe`, the wall, doors, roof and belly retain the paths
+`CabinWhite`, `CabinStripe`, `CabinTrim` and `GearStruts`. The rest is
+`TailCone`, `Fin`, `Stabilizer`, `HighWingTrim`, `NoseCowlingWhite`,
+`NoseCowlingStripe`, `NoseBowl/*`, `CowlHardware/*`, `LiftStrut{Left,Right}`
+and `MainGearLeg{Left,Right}`. Hardware groups include `Doors`, `WingServices`,
+`WingHardware`, `WingLights`, `TailServices` and `AntennaHardware`.
+The spinner and blade bands ride `/C172/Powerplant/PropellerHub`.
+Under `/C172/ControlSurfaces`, each `Flap{Left,Right}`, `Aileron{Left,Right}`,
+`Rudder`, `Elevator` and `Elevator/TrimTab` retains its `Surface` and
+control frame. Pressed ribs are integral. Their end buttons travel under
+`Pressings`. The trim tab uses its own swept axis in the elevator frame.
+
+| Mesh scope | Vertices | Triangles |
+|---|---:|---:|
+| Shared generated layer | 81,057 | 109,677 |
+| Included rivet batches | 12,866 | 11,028 |
+| Layer with N642SP paint | 88,993 | 121,150 |
+| Layer with N172SP paint | 86,858 | 117,955 |
+
+There are 1,838 low domes of diameter 4.24 mm, six triangles and seven
+vertices per head. Rows merge by part under `Airframe/Rivets` and
+`ControlSurfaces/*/Pressings`. Separate larger fasteners use bevelled
+shanks. Row pitches and locations are representative. The loader excludes
+only the spinning disc from vertex occlusion. The totals include all
+generated fittings and one livery. Retained detail, glazing, wheels, cabin
+and panel cost extra. The complete composed tails have 354,669 and 436,470
+mesh triangles respectively.
+
+[check_skin.py](../tools/check_skin.py) tests the installed stages. It
+welds coincident material edges in memory, checks winding and corner normals,
+rejects triangles with longest edge over 225 times the shortest altitude,
+samples door and inspection slots, checks trim coverage and attachment
+points, and tests moving triangles against adjacent fixed panels at nine
+angles plus neutral. It also checks the rudder sweep against the space
+between the elevator halves, the flap to aileron gap and the blade to
+bowl clearance (at least 30.94 mm axially). Ranges follow the XML
+travel limits, with ±15° assumed for the elevator tab. These discrete
+checks do not certify all possible combinations or mechanical loads.
+Door skins and inspection lids are static.
+Inspect reflections, edge thickness, remaining light leaks and control
+extremes in both clay and painted views before visual acceptance.
+
 ## Rebuild and inspect a change
 
 Work from the Simulate root. The Python scripts pin their interpreter,
 OpenUSD and NumPy via [uv](https://docs.astral.sh/uv/). They use local
-design files and meshes. The generator writes the shared detail file
-and both panel files together in the candidate's USD directory.
+design files and meshes. For an exterior change, start with the installed
+detail layer. Only when rebuilding the cabin too, run `build_detail.py`
+first. It writes the shared detail file and both panel files together.
+With the pinned dependencies in the cache, the exterior rebuild is offline.
 
 ```sh
 set -e
@@ -213,24 +328,31 @@ mkdir -p target
 d=$(mktemp -d "$PWD/target/c172-check.XXXXXX")
 mkdir "$d/candidate"
 cp -R vehicles/c172s/. "$d/candidate"
-uv run --script vehicles/c172s/tools/build_detail.py "$d/candidate/usd/c172s_detail.usdc"
+uv run --offline --script vehicles/c172s/tools/skin.py "$d/candidate/usd/c172s_skin.usdc"
 for tail in n642sp n172sp
 do
-  python3 vehicles/tools/c172_livery.py "$d/candidate/usd/${tail}_livery.json" \
+  uv run --offline --script vehicles/tools/c172_livery.py "$d/candidate/usd/${tail}_livery.json" \
     "$d/candidate/usd/c172s_airframe.usda" "$d/candidate/usd/c172.usdc" \
     "$d/candidate/usd/${tail}_livery.usda"
 done
-python3 vehicles/tools/syspack_rehash.py "$d/candidate"
-uv run --script vehicles/c172s/tools/check_detail.py "$d/candidate" --clay "$d/clay"
-uv run --script vehicles/c172s/tools/check_canopy.py "$d/candidate"
+uv run --offline --script vehicles/tools/syspack_rehash.py "$d/candidate"
+uv run --offline --script vehicles/c172s/tools/check_detail.py "$d/candidate" --clay "$d/clay"
+uv run --offline --script vehicles/c172s/tools/check_canopy.py "$d/candidate"
+uv run --offline --script vehicles/c172s/tools/check_skin.py "$d/candidate"
+```
 
+The simulator view tests live in the library. Confirm the test names with
+`cargo test -p simulate-app --lib -- --list` and check that each selected
+test actually ran. The following captures need a GPU.
+
+```sh
 for pkg in clay candidate
 do
   for tail in n642sp n172sp
   do
     SIMULATE_C172_PACKAGE="$d/$pkg" SIMULATE_C172_TAIL="$tail" \
       SIMULATE_VERIFY_OUT="$d/$pkg-$tail" cargo test -p simulate-app \
-      --bin simulate-app render_c172_detail -- --ignored
+      --lib render_c172_detail -- --ignored
   done
 done
 ```
@@ -253,34 +375,36 @@ In `approach_transponder` the transponder identifies with code 4200.
 Preserve the test binary, model
 and shot hashes with the review. The candidate gate only covers the model.
 
-After review, install all three approved layers in `vehicles/c172s/usd`.
+After review, install the approved skin and both projected paint layers
+in `vehicles/c172s/usd`. Keep the cabin and panel layers from their own build.
 Include intentional assembly edits separately. Changes to the shared
 instrument definitions require rehashing the instrument package and
 both dependent vehicles. A geometry change also requires a fresh bake
 of the occlusion and cabin light. Inspect the resulting diff, especially other fleet tables.
 
 ```sh
-python3 vehicles/tools/syspack_rehash.py vehicles/c172s
-python3 vehicles/tools/syspack_rehash.py --check
-cargo test -p sim-maplibre --lib regenerate_light_tables -- --ignored
+uv run --offline --script vehicles/tools/syspack_rehash.py vehicles/c172s
+uv run --offline --script vehicles/tools/syspack_rehash.py --check
+cargo test -p sim-maplibre --lib regenerate_172s_light_tables -- --ignored
 cargo test -p sim-pack --lib --test c172p_and_variants
 cargo test -p sim-indicate --lib
 cargo test -p sim-maplibre --lib -- usd_aircraft usd_pass
-cargo test -p simulate-app --bin simulate-app -- c172 gauge_hud_tests
+cargo test -p simulate-app --lib c172s_photo_landmarks_use_the_exported_stations
+cargo test -p simulate-app --lib -- c172 gauge_hud_tests
 
 unset SIMULATE_C172_PACKAGE
 for tail in n642sp n172sp
 do
   SIMULATE_C172_TAIL="$tail" SIMULATE_VERIFY_OUT="$d/installed-$tail" \
-    cargo test -p simulate-app --bin simulate-app render_c172_detail -- --ignored
+    cargo test -p simulate-app --lib render_c172_detail -- --ignored
 done
-SIMULATE_VERIFY_OUT="$d/fleet" cargo test -p simulate-app --bin simulate-app \
+SIMULATE_VERIFY_OUT="$d/fleet" cargo test -p simulate-app --lib \
   render_fidelity_audit_shots -- --ignored
-SIMULATE_VERIFY_OUT="$d/views" cargo test -p simulate-app --bin simulate-app \
+SIMULATE_VERIFY_OUT="$d/views" cargo test -p simulate-app --lib \
   render_vehicle_view_sets -- --ignored
-SIMULATE_VERIFY_OUT="$d/mission" cargo test -p simulate-app --bin simulate-app \
+SIMULATE_VERIFY_OUT="$d/mission" cargo test -p simulate-app --lib \
   render_c172_mission_flight -- --ignored
-SIMULATE_VERIFY_OUT="$d/contact" cargo test -p simulate-app --bin simulate-app \
+SIMULATE_VERIFY_OUT="$d/contact" cargo test -p simulate-app --lib \
   c172_parked_wheels_touch_the_drawn_terrain -- --ignored
 ```
 

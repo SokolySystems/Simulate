@@ -270,7 +270,7 @@ def check_joint(stage, rod, path):
 
 def check_antennas(stage):
     roof = combine(stage, AIRFRAME + "CabinTrim", AIRFRAME + "HighWingTrim")
-    fin = combine(stage, AIRFRAME + "CabinWhite", AIRFRAME + "CabinTrim")
+    fin = combine(stage, AIRFRAME + "CabinWhite", AIRFRAME + "Fin")
     metrics = []
     for side, comm, label, mark, length in (
         (1, "Com1Whip", "Right", [1066, 517], [15, 11]),

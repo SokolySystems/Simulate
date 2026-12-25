@@ -28,6 +28,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("c172s/usd/c172.usdc", "c172.usdc.zlib"),
         ("c172s/usd/c172s_airframe.usda", "c172s_airframe.usda.zlib"),
         ("c172s/usd/c172s_detail.usdc", "c172s_detail.usdc.zlib"),
+        ("c172s/usd/c172s_skin.usdc", "c172s_skin.usdc.zlib"),
         ("c172s/usd/n642sp.usda", "n642sp.usda.zlib"),
         ("c172s/usd/n642sp_livery.usda", "n642sp_livery.usda.zlib"),
         ("c172s/usd/n642sp_panel.usdc", "n642sp_panel.usdc.zlib"),

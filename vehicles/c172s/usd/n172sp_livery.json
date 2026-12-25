@@ -1,6 +1,6 @@
 {
   "tail": "N172SP",
-  "standoff_m": 0.0012,
+  "standoff_m": 0.00047,
   "hinge_gap_m": 0.002,
   "materials": {
     "MatLiverySapphire": { "diffuse": [0.018, 0.048, 0.175], "metallic": 0.16, "roughness": 0.19 },
@@ -79,6 +79,7 @@
   ],
   "registration": {
     "text": "N172SP",
+    "standoff_offset_m": 0.00015,
     "material": "MatLiverySapphire",
     "font_style": "us_cessna",
     "slant_direction": "aft",

@@ -1,9 +1,12 @@
 //! Runtime OpenUSD composition of built-in `syspack` liveries and externally imported
 //! [`sim_pack::ExternalLiveryBundle`] payloads (`native` + `wasm32`).
 
+use std::sync::{Arc, OnceLock};
+
 use openusd::ar::AssetBuffer;
 
 use super::{BuiltinAirframe, UsdAircraftAsset, builtin::embedded_c172_usdc, livery_compose};
+use super::{EmbeddedUsdResolver, builtin, cabin_light, loader};
 use crate::MapAdapterError;
 
 impl UsdAircraftAsset {
@@ -36,6 +39,9 @@ impl UsdAircraftAsset {
                 detail: format!("livery '{livery_id}' declares no usd_root_layer"),
             });
         };
+        if root == "usd/n172sp.usda" && has_trainer_tables(pack) {
+            return Ok(trainer()?.as_ref().clone());
+        }
         let layers = collect_usd_layers(pack);
         let donor = occlusion_donor(pack);
         Self::compose_layers_with_donor(root, layers, pack.instrument_pack(), donor.as_deref())
@@ -56,7 +62,12 @@ impl UsdAircraftAsset {
         let livery_usda = match &bundle.usda_overlay {
             Some(text) => text.clone(),
             None => {
-                let base = Self::builtin(BuiltinAirframe::C172)?;
+                let source = if pack.asset("usd/c172s_skin.usdc").is_some() {
+                    BuiltinAirframe::N642sp
+                } else {
+                    BuiltinAirframe::C172
+                };
+                let base = Self::builtin(source)?;
                 livery_compose::compose_c172_livery_usda(&base, &bundle.spec)?
             }
         };
@@ -80,7 +91,11 @@ impl UsdAircraftAsset {
         }
         layers.push((livery_file, AssetBuffer::from(livery_usda.into_bytes())));
         layers.push((root_file.clone(), AssetBuffer::from(root_usda.into_bytes())));
-        let donor = occlusion_donor(pack);
+        let donor = if panel == Some("n172sp_panel.usdc") && has_trainer_tables(pack) {
+            Some(trainer()?)
+        } else {
+            occlusion_donor(pack)
+        };
         Self::compose_layers_with_donor(
             &root_file,
             layers,
@@ -101,7 +116,39 @@ impl UsdAircraftAsset {
     }
 }
 
-fn occlusion_donor(pack: &sim_pack::LoadedSyspack) -> Option<std::sync::Arc<UsdAircraftAsset>> {
+// A package from disk may reuse the model id but carry different geometry.
+// Only the exact verified manifest can select a table in baked vertex order.
+fn has_trainer_tables(pack: &sim_pack::LoadedSyspack) -> bool {
+    pack.manifest().id == "c172s"
+        && builtin::c172s().is_ok_and(|installed| installed.manifest() == pack.manifest())
+}
+
+fn trainer() -> Result<Arc<UsdAircraftAsset>, MapAdapterError> {
+    static TRAINER: OnceLock<Arc<UsdAircraftAsset>> = OnceLock::new();
+    if let Some(asset) = TRAINER.get() {
+        return Ok(Arc::clone(asset));
+    }
+    let pack = builtin::c172s()?;
+    let mut resolver = EmbeddedUsdResolver::default();
+    for (name, bytes) in collect_usd_layers(pack) {
+        resolver.insert(&name, bytes);
+    }
+    let mut asset = loader::load_aircraft(
+        "n172sp.usda",
+        resolver,
+        Some(include_bytes!("builtin/data/n172sp.ao")),
+        pack.instrument_pack(),
+    )?;
+    if !cabin_light::apply(
+        &mut asset.parts,
+        include_bytes!("builtin/data/n172sp.light"),
+    ) {
+        tracing::error!("the N172SP cabin-light table does not fit; the cabin is lit evenly");
+    }
+    Ok(Arc::clone(TRAINER.get_or_init(|| Arc::new(asset))))
+}
+
+fn occlusion_donor(pack: &sim_pack::LoadedSyspack) -> Option<Arc<UsdAircraftAsset>> {
     let airframe = match pack.manifest().id.as_str() {
         "c172s" => BuiltinAirframe::N642sp,
         "c172p" => BuiltinAirframe::DEcjb,
@@ -110,7 +157,8 @@ fn occlusion_donor(pack: &sim_pack::LoadedSyspack) -> Option<std::sync::Arc<UsdA
     UsdAircraftAsset::builtin(airframe).ok()
 }
 
-fn collect_usd_layers(pack: &sim_pack::LoadedSyspack) -> Vec<(String, AssetBuffer)> {
+/// Resolve exactly the layers shipped with this airframe.
+pub(super) fn collect_usd_layers(pack: &sim_pack::LoadedSyspack) -> Vec<(String, AssetBuffer)> {
     let mut layers = Vec::new();
     for path in pack.manifest().assets.keys() {
         if path.starts_with("usd/")

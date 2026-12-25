@@ -11,7 +11,7 @@ COMM_Y = FIREWALL_Y - 61.2 * INCH
 NAV_Y = FIREWALL_Y - 253.4 * INCH
 
 
-def communication(parts, hardware, roof, side, name):
+def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340):
     """Follow the local roof camber under the foot. Both whips sweep aft."""
     x = side * 0.515
     base = roof.point((x, COMM_Y), 1)
@@ -45,7 +45,7 @@ def communication(parts, hardware, roof, side, name):
             hardware("Fasteners").revolve(foot, Z, screw, 8)
     start = base - 0.052 * Y + 0.051 * Z
     # Fit the visible lengths above the wing as well as the two tip pixels.
-    tip = base - 0.460 * Y + 0.340 * Z
+    tip = base - reach * Y + rise * Z
     axis = unit(tip - start)
     rod = parts("AntennaWhite", name)
     rod.bar(start, tip, 0.0058, 10, 0.0039)

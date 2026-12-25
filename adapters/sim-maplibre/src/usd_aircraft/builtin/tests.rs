@@ -70,6 +70,20 @@ fn a_shipped_occlusion_table_changes_nothing_but_stands_in_for_the_bake() {
     }
 }
 
+fn bake_trainer() -> Result<UsdAircraftAsset, crate::MapAdapterError> {
+    let pack = super::c172s()?;
+    let layers = crate::usd_aircraft::livery_loader::collect_usd_layers(pack);
+    UsdAircraftAsset::compose_layers("n172sp.usda", layers, pack.instrument_pack())
+}
+
+#[test]
+fn trainer_occlusion_matches_its_own_bake() -> Result<(), Box<dyn std::error::Error>> {
+    let baked_here = bake_trainer()?;
+    let shipped = UsdAircraftAsset::embedded_c172s_n172sp()?;
+    assert_occlusion_matches("n172sp.ao", &baked_here, &shipped, true);
+    Ok(())
+}
+
 fn assert_occlusion_matches(
     file: &str,
     baked_here: &UsdAircraftAsset,
@@ -155,6 +169,8 @@ fn the_shipped_light_of_the_smaller_cabins_matches_a_fresh_trace() {
         let shipped = UsdAircraftAsset::builtin(airframe).unwrap();
         assert_cabin_light_matches(file, shipped.parts(), 97);
     }
+    let trainer = UsdAircraftAsset::embedded_c172s_n172sp().unwrap();
+    assert_cabin_light_matches("n172sp.light", trainer.parts(), 97);
     let p38 = UsdAircraftAsset::p38g().unwrap();
     assert_cabin_light_matches("p38g.light", p38.parts(), 997);
 }
@@ -228,23 +244,88 @@ fn a_table_of_another_size_is_refused_and_the_airframe_baked() {
     assert!(darkened(&asset).abs_diff(darkened(&shipped)) <= darkened(&shipped) / 100);
 }
 
+// A malformed nested USDA layer can leave a valid generic 172 and paint in the
+// stage. Check both sides of the skin/detail boundary before shipping a bake.
+fn check_skyhawk_layers(asset: &UsdAircraftAsset) {
+    for suffix in [
+        "/Airframe/Rivets/Cone",
+        "/Airframe/CabinGlass",
+        "/Airframe/CowlHardware/OilDoor",
+        "/Airframe/TailCone",
+        "/AileronLeft/Pressings",
+        "/PropellerHub/Spinner",
+        "/WheelLeft/Tire",
+    ] {
+        assert!(
+            asset.parts().iter().any(|p| p.prim_path.ends_with(suffix)),
+            "missing {suffix}"
+        );
+    }
+    assert!(
+        !asset
+            .parts()
+            .iter()
+            .any(|p| p.prim_path.ends_with("/HighWingWhite"))
+    );
+}
+
+#[test]
+fn both_skyhawks_compose_the_generated_exterior() -> Result<(), Box<dyn std::error::Error>> {
+    check_skyhawk_layers(&UsdAircraftAsset::embedded_n642sp()?);
+    check_skyhawk_layers(&UsdAircraftAsset::embedded_c172s_n172sp()?);
+    Ok(())
+}
+
+fn write_cessna_tables(
+    airframe: BuiltinAirframe,
+    file: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/usd_aircraft/builtin/data");
+    let asset = airframe.compose(None)?;
+    if matches!(airframe, BuiltinAirframe::N642sp) {
+        check_skyhawk_layers(&asset);
+    }
+    let table = occlusion::baked_table_compact(asset.parts());
+    std::fs::write(dir.join(file), table)?;
+    let table = cabin_light::bake::table(asset.parts());
+    std::fs::write(dir.join(file).with_extension("light"), table)?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "rewrites the lighting for both 172S tails"]
+fn regenerate_172s_light_tables() -> Result<(), Box<dyn std::error::Error>> {
+    write_cessna_tables(BuiltinAirframe::N642sp, "n642sp.ao")?;
+    regenerate_trainer_tables()
+}
+
+#[test]
+#[ignore = "rewrites only the analog 172S lighting"]
+fn regenerate_trainer_tables() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/usd_aircraft/builtin/data");
+    let asset = bake_trainer()?;
+    check_skyhawk_layers(&asset);
+    std::fs::write(
+        dir.join("n172sp.ao"),
+        occlusion::baked_table_compact(asset.parts()),
+    )?;
+    std::fs::write(
+        dir.join("n172sp.light"),
+        cabin_light::bake::table(asset.parts()),
+    )?;
+    Ok(())
+}
+
 #[test]
 #[ignore = "rewrites builtin/data/*.{ao,light} of the C172S, C172P and P-38G"]
-fn regenerate_light_tables() {
+fn regenerate_light_tables() -> Result<(), Box<dyn std::error::Error>> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/usd_aircraft/builtin/data");
-    for (airframe, file) in [
-        (BuiltinAirframe::N642sp, "n642sp.ao"),
-        (BuiltinAirframe::DEcjb, "d_ecjb.ao"),
-    ] {
-        let asset = airframe.compose(None).unwrap();
-        let table = occlusion::baked_table_compact(asset.parts());
-        std::fs::write(dir.join(file), table).unwrap();
-        let table = cabin_light::bake::table(asset.parts());
-        std::fs::write(dir.join(file).with_extension("light"), table).unwrap();
-    }
-    let p38 = crate::usd_aircraft::procedural::p38g_unskinned(false).unwrap();
+    regenerate_172s_light_tables()?;
+    write_cessna_tables(BuiltinAirframe::DEcjb, "d_ecjb.ao")?;
+    let p38 = crate::usd_aircraft::procedural::p38g_unskinned(false)?;
     let table = occlusion::baked_table_compact(p38.parts());
-    std::fs::write(dir.join("p38g.ao"), table).unwrap();
+    std::fs::write(dir.join("p38g.ao"), table)?;
     let table = cabin_light::bake::table(p38.parts());
-    std::fs::write(dir.join("p38g.light"), table).unwrap();
+    std::fs::write(dir.join("p38g.light"), table)?;
+    Ok(())
 }
