@@ -1,7 +1,6 @@
 """Curved windscreen, sill and header, in the same metres as the 172S panel."""
 
 import numpy as np
-from headliner import roof_limit
 from panel import deck_fold, deck_surface, glare_height
 from surfaces import X, Y, Z, catmull_rom, retaining_screw, rounded, unit
 
@@ -89,9 +88,9 @@ def mirror(rows):
 def section(mesh, rings):
     """Join a sequence of convex sections in either direction of travel."""
     rings = np.asarray(rings)
-    cross = np.cross(rings[0], np.roll(rings[0], -1, axis=0)).sum(axis=0)
-    along = (rings[1] - rings[0]).mean(axis=0)
-    if np.dot(cross, along) < 0:
+    cross = np.cross(rings, np.roll(rings, -1, axis=1)).sum(axis=1)
+    along = np.gradient(rings.mean(axis=1), axis=0)
+    if np.sum(cross * along) < 0:
         rings = rings[:, ::-1]
     mesh.loft(rings)
 
@@ -150,26 +149,31 @@ def sill(inside, edge, up, normal):
     x = np.sign(station) * np.interp(abs(station), np.arange(9),
         [0., .181, .329, .414, .451, .467, .477, .484, .492])
     y = np.minimum(deck_fold(x) - .004, edge[:, 1] - .018)
-    z = deck_surface(y, x) - .001
+    z = deck_surface(y, x) - .001 + .001 * np.clip((x - .19) / .07, 0., 1.)
     z = np.minimum(z, np.interp(y, [.48, .55, .612, .65], [.136, .153, .178, .36]))
     # Pass outboard of the right sheet and the washer by the service
     # label. Leave the rubber contact on the supplied opening.
     x += np.interp(x, [.467, .473, .477, .481, .488, .492],
                    [0., .021, .044, .044, .019, .005])
-    from cabin_stations import deck_run
-    y = np.minimum(deck_run(x, y), edge[:, 1] - .018)
+    from cabin_stations import deck
     inner = np.column_stack([x, y, z])
+    deck(inner)
+    inner[:, 1] = np.minimum(inner[:, 1], edge[:, 1] - .018)
     middle = .52 * inner + .48 * lip + .002 * Z
     rings = [inner, middle, lip - .005 * Z - .006 * normal, lip - .003 * Z,
-             lip, edge - .019 * Z - .008 * normal, middle - .013 * Z,
+             lip, edge - .030 * Z - .006 * normal, middle - .013 * Z,
              inner - .012 * Z]
-    section(inside("Shroud"), np.stack(rings, axis=1))
+    # The two terminal sections fold aft under the post seal. Keep
+    # the measured glass line itself unmodified.
+    profile = np.stack(rings, axis=1)
+    profile[[0, -1], :, 1] -= .020
+    section(inside("Shroud"), profile)
     surround(
         inside("HardRubber"),
         edge,
         up,
         normal,
-        [(-.012, -.017), (.001, -.016), (.005, -.012), (.005, -.005), (-.010, -.005)],
+        [(-.012, -.017), (.001, -.016), (.005, -.012), (.005, -.002), (-.010, -.002)],
     )
 
 
@@ -178,11 +182,22 @@ def header(inside, edge, up, normal):
     # Meet the headliner at its last station. Return beneath the
     # retainer and overlap the pane by 5 mm along the glass tangent.
     x = edge[:, 0]
-    land = np.column_stack([x, np.full_like(x, .199), roof_limit(x, .199) - .012])
+    reach = abs(x) - .71 * np.maximum(abs(x) - .444, 0.)
+    y = np.interp(reach, [.36, .40, .42, .45], [.156, .166, .179, .189])
+    z = np.interp(reach, [0., .060, .088, .120, .175, .320, .360, .380,
+                           .400, .416, .425, .435, .442, .450, .460, .470],
+                          [.748, .748, .743, .735, .727, .727, .726, .721,
+                           .710, .698, .689, .679, .670, .660, .649, .642])
+    z += np.interp(x, [-.49, -.46, -.445, -.43, -.412], [0., .004, .008, .004, 0.])
+    land = np.column_stack([np.sign(x)*reach, y, z])
     lip = edge - .007 * normal + .005 * up
     lip[:, 2] -= np.interp(abs(x), [.38, .45, .520], [0., .002, .005])
-    middle = .5 * (land + lip)
-    rings = [land, middle - .002 * Z, lip, lip + .004 * normal,
+    # The strip in 0404 is the aft lip of a channel. The structural
+    # rail runs forward over the visor hinges to the straight retainer.
+    heel = land + .31*(lip - land)
+    heel[:, 2] = np.interp(abs(x), [0., .37, .43, .46, .54],
+                           [.730, .732, .721, .703, .691])
+    rings = [land, heel, lip, lip + .004 * normal,
              edge - .005 * normal - .002 * up - .005 * Z, land + .006 * Z]
     section(inside("DoorTrim", "HeaderReturn"), np.stack(rings, axis=1))
     surround(inside("HardRubber", "HeaderSeal"), edge, up, normal,
@@ -199,8 +214,32 @@ def windscreen(inside, rims):
         tangent = unit(rims[adjacent] - rim)
         normal = direction * unit(np.cross(tangent, np.gradient(rim, axis=0)))
         trim(inside, rim, tangent, normal)
-    for key, side in (("postRight", 1), ("postLeft", -1)):
-        post(inside, rims[key], side)
+    for tag, side in (("Right", 1), ("Left", -1)):
+        post(inside, rims["post"+tag], side)
+        notch(inside, rims["bead"+tag], rims["bend"+tag], side)
+
+
+def notch(inside, bead, bend, side):
+    """Follow the re-entrant edge around the leading edge, leaving the bend clear."""
+    out = side * X
+    along = unit(np.gradient(bead, axis=0))
+    course = unit(np.cross(along, X))
+    # At the notch the pane turns from the sidewall to the face of
+    # the screen. The bend itself is uninterrupted transparent sheet.
+    turn = np.argmin(np.linalg.norm(bead - bend[-1], axis=1))
+    tilt = np.interp(np.arange(len(bead)), [0, turn-3, turn, len(bead)-1], [0., 0., .42, .87])
+    normal = unit(out + tilt[:, None]*course)
+    across = unit(course - tilt[:, None]*out)
+    surround(inside("HardRubber"), bead, across, normal,
+             [(-.004, -.006), (.002, -.009), (.005, -.006), (.004, -.002), (0, -.002)])
+    # Wrap the end of the channel onto the outlet housing.
+    land = np.column_stack((np.full(len(bead), side*.487),
+                            np.linspace(.240, .265, len(bead)),
+                            np.linspace(.642, .750, len(bead))))
+    rim = bead - .005*normal
+    web = .003*unit(np.cross(along, rim-land))
+    section(inside("DoorTrim", "HeaderReturn"),
+            np.stack((land, rim, rim + web, land + web), axis=1))
 
 
 def copilot_outlet(part):
@@ -249,8 +288,8 @@ def outlet(part, center, facing):
         t = np.arange(48) * np.pi / 24
         if center[0] < 0:
             # The port post hides the forward flange up to the ball.
-            centre = center + .071 * across + .034 * up
-            width, height = .048, .051
+            centre = center + .032 * across + .011 * up
+            width, height = .066, .052
             oval = np.outer(width * np.cos(t), across) + np.outer(height * np.sin(t), up)
         else:
             # The oval plane is inclined to the nozzle. Fit its two
@@ -314,85 +353,47 @@ def outlet(part, center, facing):
         part("Retainer").bar(center, center + .027 * axis, .011, 24)
 
 
-def post(inside, edge, side):
-    """One convex moulding from sill to wing root, with a rolled seam against the liner."""
-    def relief(z):
-        if side > 0:
-            return np.zeros_like(z)
-        return np.interp(z, [.34, .40, .445, .461, .48, .50, .52],
-                         [0., .0055, .009, .0185, .012, .0006, 0.])
-
-    # Continue the black seal behind the lower end of the cream lip.
-    run = fair(edge, 4)
-    depth = relief(run[:, 2])[:, None]
-    rubber = [run - side * x * X - (y + t * depth) * Y for x, y, t in
-              [(.005, -.001, 0), (.004, .004, 0), (.005, .009, 1),
-               (.009, .008, 1), (.009, .003, 0)]]
+def post(inside, glass, side):
+    """One rolled cover from the sill to the wing channel, around the fixed seal."""
+    run = fair(glass, 4)
+    rubber = [run - side*x*X - y*Y for x, y in
+              [(.002, -.001), (.002, .004), (.005, .009), (.009, .008), (.009, .003)]]
     section(inside("HardRubber"), np.stack(rubber, axis=1))
-    # Heights, lateral and longitudinal coordinates of the liner seam,
-    # then the crown of the roll on the glass side. Millimetres. The
-    # near-side lip in 0404 is hidden by the deployed visor in 0403.
-    lower = [(151, 490, 260, 483, 344), (173, 485, 259, 477, 338),
-             (192, 484, 256, 473, 331), (232, 484, 251, 469, 306),
-             (350, 479, 196, 458, 267), (419, 477, 164, 454, 245),
-             (461, 468, 141, 452, 231)]
-    # The last three glass rows turn aft under the wing rather than
-    # rising along the post. The cover returns to them along Y.
-    rise_end = len(edge) - 3
+    # Millimetres. Height, seam, widthwise crest and distance from
+    # the centreline. The top returns behind the vent to the visor rail.
+    forms = [(239, 316, 500, 499), (276, 316, 480, 492), (310, 309, 476, 489),
+             (363, 291, 472, 487), (460, 256, 466, 481), (526, 226, 462, 479),
+             (565, 207, 458, 476), (593, 176, 451, 465), (610, 158, 442, 458),
+             (623, 148, 432, 452), (639, 144, 419, 443), (657, 145, 406, 436),
+             (674, 151, 391, 426), (693, 158, 379, 414), (711, 164, 373, 404),
+             (726, 168, 376, 396), (735, 179, 391, 399)]
     if side < 0:
-        lower[-2:] = [(418, 459, 167, 454, 245), (461, 456, 147, 452, 231)]
-        upper = [(488, 451, 113, 441, 218), (514, 423, 92, 425, 211),
-                 (527, 423, 99.3, 416, 212.4), (544, 422, 109, 404, 208.3),
-                 (566, 420, 121.3, 389, 206), (594, 419, 139.4, 378.4, 207.1),
-                 (620.7, 418, 152.4, 373.9, 206.4), (637.7, 417, 162.2, 381, 197.3),
-                 (647.6, 419, 170.5, 391.4, 191.4), (653.5, 437, 185.1, 409.9, 185.2),
-                 (657, 446, 190.2, 426, 199.5)]
-    else:
-        lower = [(149, 483, 230, 477, 311), (169, 478, 229, 471, 307),
-                 (191, 473, 225, 465, 299), (246, 469, 218, 457, 287),
-                 (348, 461, 199, 450, 242), (425, 459, 179, 449, 232),
-                 (454, 458, 166, 449, 228)]
-        upper = [(490, 453, 112, 446, 225), (505, 440, 94, 440, 225),
-                 (523, 431, 108, 425, 225), (553, 421, 116, 405, 223),
-                 (586, 410, 131, 388, 224), (611, 403, 147, 380, 228),
-                 (624, 398, 155, 374, 221), (632, 398, 159, 374, 217),
-                 (644, 404, 166, 376, 213), (654, 415, 171, 379, 209)]
+        forms.insert(10, (631, 145, 426, 448))
     loops, flange = [], []
-    for z, x, y, a, b in fair(lower + upper, 3) * .001:
-        # The outside return follows the measured glazing, extending
-        # 5 mm under its retainer. The two visible rolls stay independent.
-        upright = edge[:rise_end]
-        rim_x, rim_y = [np.interp(z, upright[:, 2], c) for c in upright[:, :2].T]
-        rim_y -= np.clip((z - .585) / .049, 0., 1.) * (upright[-1, 1] - edge[-1, 1])
-        out = abs(rim_x) - .005
-        front = rim_y - .005 - relief(z)
-        # The mounting flange is recessed behind the rolled nose.
-        # Run it along the glass instead of taking the straight chord
-        # to the sill, which exposed a wide triangular cheek.
-        r = min(.012, max(.001, (b - y) * .2))
-        wrap = np.clip((.535 - z) / .070, 0., 1.)
-        b = (1 - wrap)*b + wrap*(y + .076)
-        # Blend the screw land into the header beneath the outlet.
-        depth = np.clip((z - .460) / .086, 0., 1.)
-        b += depth * min(.043, max(0., front - b - .009))
-        bow = .009 * wrap
+    for z, y, a, x in .001*fair(forms, 3):
+        gx, gy = [np.interp(z, glass[:, 2], c) for c in glass[:, :2].T]
+        t = np.clip((z-.609)/.126, 0., 1.)
+        out = abs(gx) - .008 - .084*t*t
+        front = gy - .006 - .078*t*t
+        b = front - .013
+        r = np.clip((b-y)*.19, .003, .012)
+        bow = .009 * (1 - t)
         profile = [(x + .009, y), (x, y + r), (.5*(a+x) - bow, .5*(b+y)),
                    (a, b - r), (a + .004, b), (a + .012, b + .004),
                    (out - .013, b + .005), (out, b - .003),
                    (out, y + .022), (x + .018, y + .004)]
         curve = catmull_rom(profile, samples_per_seg=3, closed=True)
-        # A thin painted return behind the cream moulding reaches
-        # the fixed rubber seal all the way from the header to the sill.
-        start = min(front - .018, b - .012)
-        flange.append([(side * u, v, min(z, roof_limit(u, v) - .001 - .35*(.660 - z)))
-                       for u, v in ((out - .014, start), (out - .012, front - .004),
-                                    (out - .006, front), (out, front), (out, start))])
-        # Taper only the buried return under the falling outer roof.
-        cap = np.array([roof_limit(u, v) for u, v in curve])
-        top = upper[-1][0] * .001
-        rise = np.clip((z - .550) / (top - .550), 0., 1.)
-        height = z - rise * np.maximum(0., top - cap)
-        loops.append(np.column_stack([side * curve[:, 0], curve[:, 1], height]))
+        # Relieve the hidden side where the upper window bead rounds
+        # the front corner. Flare down onto the sloping foot ledge.
+        outer = np.clip((curve[:, 0]-.472)/.020, 0., 1.)
+        land = np.interp(z, [.55, .592, .61, .632, .647], [0., .013, .026, .026, 0.])
+        curve[:, 1] += land*outer*np.clip((b-curve[:, 1])/.038, 0., 1.)
+        foot = np.clip((.279-z)/.040, 0., 1.)
+        level = z + foot*np.interp(curve[:, 0], [.491, .510, .542], [-.010, .003, .009])
+        loops.append(np.column_stack([side*curve[:, 0], curve[:, 1], level]))
+        flange.append([(side*u, v, z) for u, v in (
+            (out-.014, b-.012), (out-.012, front-.004), (out-.006, front),
+            (out, front), (out, b-.012))])
     section(inside("DoorTrim", "PostCover"), loops)
     section(inside("WindowTaupe", "PostFlange"), flange)
     if side == 1:

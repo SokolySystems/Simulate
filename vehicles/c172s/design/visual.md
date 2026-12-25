@@ -95,6 +95,27 @@ Check pedal travel to the quilt separately from the depth to the
 firewall sheet. Check both trucks against the ends of the track at
 both seat limits. Compare bindings on both composed tail stages.
 
+### Cabin registration against the revised skin
+
+[Station openings](station_openings.json) stores the skin handoff in
+millimetres, including the adjacent rows that determine the windscreen
+seal normals. Use the rim coordinates in aircraft space once. Apply
+[the station map](../tools/airframe_map.py) only to parts drawn in the old
+tooling frame. Keep the upholstery on the hinged leaves and carry the
+fixed returns separately. Check the card and ledge parting planes at
+several heights, including the curved ends. Section the visible edge of
+the liner along the entire rail, then check the obscured rear divider
+and the accessible passage through FS 108 on the joined stage.
+
+The straight header, wing notches and more convex windscreen increase
+the centreline height above FS 16.66 to 1,138 mm. The 41 inch dimension
+in figure 6-4 would intersect this surface near FS 12.4. Keep the two
+measurements separate pending a survey. The rear divider and the top of
+the channel above each visor are inferred. A second, full-width baggage
+tub on the skin layer obstructs the extended bay even with a correctly
+registered hatch. Check from the inside with the hatch open before
+accepting a new exterior.
+
 ### Photo evidence in the original tooling coordinates
 
 All coordinates below are model estimates in metres, X right, Y forward,

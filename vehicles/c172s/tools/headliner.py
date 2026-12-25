@@ -210,8 +210,8 @@ def ceiling_shell(mesh, loops):
     # interior block is two triangles, or a fan along a retained edge.
     top = loops[:, :width]
     faces = []
-    rows = np.linspace(0, height - 1, 24, dtype=int)
-    cols = np.linspace(0, width - 1, 21, dtype=int)
+    rows = np.linspace(0, height - 1, 13, dtype=int)
+    cols = np.linspace(0, width - 1, 12, dtype=int)
     grid = np.arange(width * height).reshape(height, width)
     for y, h in zip(rows[:-1], rows[1:]):
         for x, w in zip(cols[:-1], cols[1:]):

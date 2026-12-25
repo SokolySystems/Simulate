@@ -7,21 +7,26 @@ from surfaces import X, Y, Z
 REAR = station(108)
 END = station(142)
 FRONT = station(90) - .010
-BOTTOM = -.462
-LEDGE = .125
+BOTTOM = -.305
+LEDGE = .300
 HALF = 14 * INCH
 AFT = 10.75 * INCH
 RISE = 10.25 * INCH
+
+
+def side_width(z):
+    """Turn from the 28-inch floor to the 33½-inch lower window line."""
+    return np.interp(z, [BOTTOM, .065], [HALF, .42545])
 
 
 def jamb(part, rim):
     """Turn the metal opening onto the port lining without a wall across the hatch."""
     throat = rim - .001 * X
     inside = throat.copy()
-    inside[:, 0] = -HALF
+    inside[:, 0] = np.maximum(-side_width(inside[:, 2]), throat[:, 0] + .012)
     inset = inside - .005 * X
     inset[:, 1:] += .014 * (inside[:, 1:] - inside[:, 1:].mean(0))
-    part("Carpet", "Jamb").loft([inset, inside, throat + .003 * X, throat], closed=True)
+    part("Carpet", "Jamb").loft([inset, inside, throat, throat + .012 * (inset - inside) - .002 * X], closed=True)
     part("WindowTaupe", "Binding").sweep(inside, .003, X, 8, closed=True)
     edge = inside.copy()
     # Follow the four straight runs out to the edges of the well. Leave
@@ -34,19 +39,28 @@ def jamb(part, rim):
     r = np.maximum(abs(u), abs(v))
     y[:] = .5 * (REAR + FRONT + (FRONT - REAR) * u / r)
     z[:] = .5 * (BOTTOM + LEDGE + (LEDGE - BOTTOM) * v / r)
-    part("Carpet", "PortWall").loft([inset, edge - .005 * X, edge, inside], closed=True)
+    edge[:, 0] = -side_width(edge[:, 2])
+    # A second bend directly above the top edge of the hatch carries
+    # the trim out to the clear width before the lower window line.
+    turn = .62*inside + .38*edge
+    upper = (edge[:, 2] > .26) & (inside[:, 2] > .12)
+    turn[upper, 0] = -side_width(turn[upper, 2])
+    part("Carpet", "PortWall").loft(
+        [inset, turn - .005 * X, edge - .005 * X, edge, turn, inside], closed=True)
 
 
 def aft_box(part):
     """The low extension is accessible through the foot of the FS108 partition."""
     top = BOTTOM + RISE
     wall = part("Carpet", "Partition")
-    wall.box((0, REAR - .005, (top + LEDGE) / 2),
-             (2 * HALF, .010, LEDGE - top))
+    wall.loft([[ (x, y, z) for x, z in ((-side_width(top), top),
+                (side_width(top), top), (side_width(.065), .065),
+                (side_width(LEDGE), LEDGE), (-side_width(LEDGE), LEDGE), (-side_width(.065), .065))]
+               for y in (REAR, REAR - .010)])
     box = part("Carpet", "Extension")
     for side in (-1, 1):
-        wall.box((side * (HALF + AFT) / 2, REAR - .005, BOTTOM + RISE / 2),
-                 (HALF - AFT, .010, RISE))
+        wall.loft([[(side*x, y, z) for x, z in ((AFT, BOTTOM), (HALF, BOTTOM),
+                    (side_width(top), top), (AFT, top))[::side]] for y in (REAR, REAR - .010)])
         box.loft([[(side * (AFT + .003) + dx, y, BOTTOM + dz + offset) for dx, dz in
                    ((-.003, 0.), (.003, 0.), (.003, RISE), (-.003, RISE))]
                   for y, offset in ((REAR, 0.), (END, .118))])
@@ -67,7 +81,7 @@ def rings(part):
     t = np.arange(16) * np.pi / 8
     for side in (-1, 1):
         for fs, height in ((90, BOTTOM), (107, BOTTOM), (107, LEDGE - .015)):
-            center = np.array([side * .303, station(fs), -.478 if fs == 90 else height])
+            center = np.array([side * .303, station(fs), -.321 if fs == 90 else height])
             sign = 1 if height < 0 else -1
             eyes.box(center + sign * .002 * Z, (.038, .018, .004), .003)
             path = center + .013 * np.outer(np.cos(t), X)
@@ -83,12 +97,14 @@ def build(assembly, rim):
     mid = (REAR + FRONT) / 2
     length = FRONT - REAR
     carpet.box((0, mid, BOTTOM - .005), (2 * HALF + .012, length, .010))
-    carpet.box((HALF + .004, mid, (LEDGE + BOTTOM) / 2),
-               (.008, length, LEDGE - BOTTOM))
+    wall = [(side_width(z) + dx, z) for dx, z in
+            ((0., BOTTOM), (.007, BOTTOM), (.007, .065),
+             (.007, LEDGE), (0., LEDGE), (0., .065))]
+    carpet.brow([[(x, y, z) for x, z in wall[1:] + wall[:1]] for y in (FRONT, REAR)], hard_sides=True)
     carpet.box((0, FRONT + .004, (LEDGE + BOTTOM) / 2),
                (2 * HALF + .012, .008, LEDGE - BOTTOM))
     liner = part("Liner")
-    liner.box((0, mid, LEDGE - .0075), (2 * HALF + .012, length, .015), .004)
+    liner.box((0, mid, LEDGE - .0075), (2 * .42545, length, .015), .004)
     liner.box((0, REAR + .009, LEDGE + .006), (2 * HALF, .018, .012), .004)
     aft_box(part)
     rings(part)

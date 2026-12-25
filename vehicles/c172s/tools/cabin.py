@@ -24,17 +24,26 @@ def glazing(assembly, openings):
     cabin = assembly.group("Cabin/WindowReveals/QuarterLights")
     for side, name in ((-1, "Left"), (1, "Right")):
         for pane in ("rear", "back"):
-            inset_window(cabin, openings[pane + name])
+            inset_window(cabin, openings[pane + name], wrap=pane == "back")
         path = openings["door" + name]
         inset_window(door(assembly, side), path, hinged=True)
 
 
-def inset_window(cabin, path, hinged=False):
+def inset_window(cabin, path, hinged=False, wrap=False):
     """Sweep glazing rubber round the same stations as the metal opening."""
     normal = unit(np.cross(path, np.roll(path, -1, axis=0)).sum(0))
     tangent = unit(np.roll(path, -1, axis=0) - np.roll(path, 1, axis=0))
     inward = unit(np.cross(normal, tangent))
     normals = np.broadcast_to(normal, path.shape)
+    if wrap:
+        from cabin_returns import wrap_normals
+        normals = wrap_normals(path)
+        inward = unit(np.cross(normals, tangent))
+        # Narrow the lip through the concave corner under the side post.
+        relief = np.interp(abs(path[:, 0]), [.25, .297, .344, .397], [1., .62, .56, .14])
+        shoulder = np.interp(path[:, 2], [.48, .58, .65, .705], [0., .36, .36, 1.])
+        relief += (1. - relief)*shoulder
+        inward *= relief[:, None]
 
     def band(mesh, profile):
         canopy.surround(mesh, path, inward, normals, profile, closed=True)
@@ -61,17 +70,11 @@ def inset_window(cabin, path, hinged=False):
         # in the door card. In particular the lower corner in 0399 is
         # much further aft inside than on the outer sheet.
         side = np.sign(path[0, 0])
-        lip = path[::int(side)].copy()
-        lip[:, 0] = side * .478
-        lip[:24, 1:] = .001 * np.array([
-            [172, 161], [186, 162], [194, 165], [200, 169], [205, 174],
-            [208, 181], [209, 190], [209, 205], [209, 221], [204, 274],
-            [197, 326], [190, 379], [183, 427], [180, 440], [176, 451],
-            [170, 460], [162, 467], [152, 472], [141, 475], [128, 477],
-            [112, 478], [-16, 476], [-143, 472], [-269, 466]])
-        lip[24:, 1] += .014
-        lip[24:, 2] += np.interp(lip[24:, 2], [.16, .44, .494], [0, -.009, -.030])
-        lip = lip[::int(side)]
+        lip = path + .006 * inward
+        # Narrow the flexible lip round the fixed doorpost and roof welt.
+        front = np.interp(path[:, 1], [.035, .13], [0., 1.])
+        upper = np.interp(path[:, 2], [.536, .59], [0., 1.])
+        lip[:, 0] = side * (.498 + .012*np.maximum(upper, front))
         tangent = unit(np.roll(lip, -1, axis=0) - np.roll(lip, 1, axis=0))
         radial = unit(np.cross(normal, tangent))
         rings = []
@@ -83,7 +86,7 @@ def inset_window(cabin, path, hinged=False):
         cabin("GlazingRubber", "WindowRubber").loft(np.stack(rings, axis=1), closed=True)
     band(
         cabin("DoorSeal"),
-        [(0, -0.012), (0.008, -0.014), (0.009, -0.004), (0.006, -0.003), (0, -0.003)],
+        [(0, -0.012), (0.008, -0.014), (0.006 if wrap else 0.009, -0.004), (0.006, -0.003), (0, -0.003)],
     )
 
 
@@ -156,8 +159,11 @@ def door_rails(part, leaf, side):
                    (x, z + .009), (x + .006, z + .011), (.525, z + .011)]
         strip.append([(side * u, y, h) for u, h in profile])
     canopy.section(part("DoorTrim"), strip)
-    for y, x, z in headliner.RAIL:
-        retaining_screw(part, [side * (x + .0023), y, z], -side * X, .0032)
+    # Screw centres seen in 0399, 0403 and 0405. Compensate the rail
+    # station change in the tooling frame, then sit each head on the strip.
+    for y in (-.542, -.314, -.024, .155):
+        x, z = headliner.rail_land(y, side)
+        retaining_screw(part, [side * x, y, z], -side * X, .0032)
     # The sill on the leaf stops at each jamb. Leave the forward shelf
     # and upper screw strip on the fuselage when the door swings out.
     lower = catmull_rom([
@@ -398,10 +404,14 @@ def interior(assembly, deployed):
 
 
 def build(assembly, pilot_advance=0., deployed=False):
-    path = Path(__file__).resolve().parents[1] / "design/cabin_openings.json"
+    path = Path(__file__).resolve().parents[1] / "design/station_openings.json"
     openings = {k: .001 * np.array(v) for k, v in json.loads(path.read_text()).items()}
     glazing(assembly, openings)
     baggage.build(assembly, openings["baggage"])
     interior(assembly, deployed)
+    from cabin_fit import door_returns
+    door_returns(assembly, openings)
+    import cabin_returns
+    cabin_returns.build(assembly, openings)
     seat_pair(assembly, True, pilot_advance)
     seat_pair(assembly, False)

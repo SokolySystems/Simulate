@@ -125,22 +125,17 @@ materials or changing the panel, glare shield or base skin.
 
 ## Windscreen and wing junction
 
-Use the exported rim after the section correction. The 65 header
-vertices continue onto the first roof row. The root nose carries the
-wing section inboard from |X| 570 to 478 mm. The 4 mm seal on the
-glass side of the header replaces the broad corner plate. Each post
-has 16 points and shares its last point with the header at |X| 538,
-Y 260, Z 610 mm. The centre of the opening is at Y 236, Z 693.9 mm.
-The glass continues over the existing crown behind the interior strip.
-When comparing the upper edge, follow rays from 0403, 0404 and 0405
-under the strip. Check the first hit on the outer shell separately from
-the first hit with the visor and moulded covers in place.
-Keep the interior cover on the cabin side with 5 mm of overlap.
+The cabin uses the second revision of the station-frame glass in
+[station_openings.json](station_openings.json). Follow the 65 sill
+points, 14 post points per side and 20 points around each notch into
+the 33-point straight header at Y 355.9, Z 820.6 mm. The tight bend
+inboard of the notch is part of the clear sheet. Sweep the retainer
+along the bead only. Check the first intersection of rays from 0403,
+0404 and 0405 on the inner strip and the outer shell independently.
+The inboard strip carrying the visors ends well aft of the glass edge.
 
-The lower trim in 0416 and 0417 follows a curved sill. Y 913 mm is
-a reference plane for the rays. The centre of the fitted glass ends
-at Y 864.5, Z 279.9 mm. Its lower corners turn onto the posts at
-Y 502 mm. Trace the inner ledge, outer lip and panel shroud separately
+The lower corners at Y 408 mm turn up onto the posts. The deck
+bridges the curved foot and the panel at FS 16.66. Trace the inner ledge, outer lip and panel shroud separately
 in 0393 and 0403. A ray along the glass edge can meet all three.
 When isolating the upper curve in 0404 and 0405, compare the joined
 render with the same view hiding the cabin lining and window reveals.

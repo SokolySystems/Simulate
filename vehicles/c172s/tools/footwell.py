@@ -321,9 +321,9 @@ def linkage(part):
     for path in ([(-.383, .904, -.223), (-.385, .874, -.194), (-.395, .834, -.134),
                   (-.404, .810, -.078)], [(-.427, .869, -.226), (-.434, .838, -.196),
                                         (-.448, .800, -.173), (-.448, .776, -.157)]):
-        path = smooth_curve(path, 81)
+        path = smooth_curve(path, 41)
         part("HardRubber", "Ducts").sweep(path, .020, X, 16)
-        for p, q in zip(path[::4], path[1::4]):
+        for p, q in zip(path[::2], path[1::2]):
             part("Oxide", "DuctRibs").bar(p, p + .0009 * (q - p) / np.linalg.norm(q - p), .0206, 16)
     hub = np.array([-.170, .883, -.194])
     part("Retainer").revolve(hub, -Y, [(-.008, .051), (.004, .051), (.006, .049),
@@ -390,7 +390,7 @@ def thresholds(part, side):
     for y in (-.573, -.38, .03, .204, .316):
         path.append([(side * x, y, z) for x, z in (
             (.465, -.478), (.460, -.480), (.456, -.498), (.455, -.518),
-            (.453, -.520), (.451, -.519), (.450, -.516), (.452, -.514),
+            (.453, -.520), (.451, -.519), (.451, -.516), (.452, -.514),
             (.454, -.497), (.459, -.477), (.465, -.476))])
     part("Runner", "Threshold").loft(path[::side])
     for y in np.arange(-.128, .306, .0328):
@@ -506,7 +506,7 @@ def structure(assembly):
     upper = station(3.375)
     # MM 6-15-00 specifies the two faces, the ramp height is approximate.
     plate = part("Charcoal", "FirewallStep")
-    section = [(lower, -.582), (lower, -.367), (upper, -.235), (upper, .232)]
+    section = [(lower, -.478), (lower, -.135), (upper, -.008), (upper, .389)]
     for (y0, z0), (y1, z1) in zip(section, section[1:]):
         plate.loft([[(x, y, z) for y, z in
                      ((y0, z0), (y1, z1), (y1 - .002, z1), (y0 - .002, z0))]

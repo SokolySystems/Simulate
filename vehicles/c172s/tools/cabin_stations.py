@@ -3,7 +3,7 @@
 import numpy as np
 
 from stations import FIREWALL_Y, INCH
-from surfaces import Y
+from surfaces import Y, Z
 
 
 def station(inches):
@@ -13,18 +13,21 @@ def station(inches):
 
 # Sheet Y in the tooling coordinates, before any trim is installed.
 PANEL_ADVANCE = station(16.66) - .6064
-COMPASS_SETBACK = .052
+# Height from the seated controls, centre deck and cowl fit. Carry
+# instrument and occupant frames together to preserve operating reach.
+RISE = .115
+COMPASS_SETBACK = -.002
 
 
 def locate_panel(assembly):
     """Carry the equipment, its local frames and articulated pivots together."""
-    advance = PANEL_ADVANCE * Y
+    advance = PANEL_ADVANCE * Y + RISE * Z
     for key, mesh in assembly.meshes.items():
         if not key.startswith(("Cabin/InstrumentPanel/", "Cabin/Controls/")):
             continue
         if "/GlareShield/Compass/" in key:
             for points in mesh.points:
-                points += advance - COMPASS_SETBACK * Y
+                points += advance - COMPASS_SETBACK * Y - .004 * Z
         elif key.endswith("/Fascia/Shroud"):
             reshape(mesh, cheek)
         elif "/GlareShield/" in key:
@@ -103,12 +106,13 @@ def lining(key, points):
     elif name in ("SillRiser", "Threshold", "Sills", "SillsMetal", "Welt", "YarnEnds"):
         course(points)
     elif name == "Console":
-        points[:, 2] += np.interp(points[:, 1], [-.70, -.57], [-.034, .0188])
+        points[:, 2] += np.interp(points[:, 1], [-.818, -.785, -.710, -.57],
+                                  [-.034, -.004, -.004, .0188])
     elif name in ("FloodLeft", "FloodRight", "Speaker", "SpeakerFlange",
                   "SpeakerWasher", "AnchorBase", "BeltAnchor", "Dome") or (
                       abs(x) < .14 and z > .49):
         # The rear dome has its own seating face on the downslope.
-        points[:, 2] += -.034 if y < -.66 else .0188
+        points[:, 2] += -.004 if name == 'Dome' else (-.034 if y < -.66 else .0188)
     elif name in ("KickWall", "ForwardLedge", "SillBead"):
         # The forward end follows the panel. Leave the door end on its jamb.
         points[:, 1] += PANEL_ADVANCE * np.clip((points[:, 1] - .310) / .246, 0., 1.)
@@ -127,6 +131,8 @@ def lining(key, points):
 
 def locate_furniture(assembly):
     """Preserve track pitch, both seat detents and reach to pedals and control columns."""
+    from cabin_fit import fit_lining, fit_leaf, fit_post, floor_rise
+
     for key, mesh in assembly.meshes.items():
         if key.startswith(("Cabin/FrontSeats/", "Cabin/Extinguisher/")):
             def move(points, key=key):
@@ -136,9 +142,20 @@ def locate_furniture(assembly):
                     points[:, 2] += .0188 * upper
                 else:
                     points[:, 1] += PANEL_ADVANCE
+                points[:, 2] += RISE
             reshape(mesh, move)
         elif key.startswith("Cabin/Lining/"):
-            reshape(mesh, lambda p, key=key: lining(key, p), by_piece=True)
+            reshape(mesh, lambda p, key=key: fit_lining(key, p), by_piece=True)
+        elif key.startswith("Airframe/Doors/"):
+            reshape(mesh, lambda p, key=key: fit_leaf(key, p))
+        elif key.startswith("Cabin/WindowReveals/Windscreen/"):
+            reshape(mesh, lambda p, key=key: fit_post(key, p), by_piece=True)
+        elif key.startswith("Cabin/Structure/"):
+            if "FirewallStep" not in key:
+                reshape(mesh, floor_rise)
+        elif key.startswith("Cabin/RearBench/"):
+            for block in mesh.points:
+                block[:, 2] += RISE
 
 
 def cheek(points):
@@ -149,26 +166,26 @@ def cheek(points):
     from panel_sheet import setback
     join = .614 + setback(x, z)
     y[:] = np.minimum(y, join + thickness) + PANEL_ADVANCE
+    x *= 1 - .012 * taper
+    z += RISE
 
 
 def deck_run(x, y):
-    """Forward station of a deck sample. Take up length ahead of the screw course."""
-    # The port slot used to overhang the foot after stationing the panel.
-    # Keep each bail rigid. Blend its two ends back into the crowned shelf.
-    depth = np.interp(x, [-.505, -.45, -.36, -.31, -.182, -.115, .11, .185,
-                          .305, .38, .445, .505],
-                      [.079, .049, .039, .074, .074, .070, .040, .041,
-                       .041, .037, .050, .089])
-    a = np.interp(x, [-.49, -.37, -.3, -.18, -.11, .115, .18, .33, .42, .49],
-                  [.54, .62, .653, .653, .653, .65, .647, .648, .596, .54])
-    b = np.interp(x, [-.49, -.37, -.3, -.18, -.11, .115, .18, .33, .42, .49],
-                  [.65, .722, .775, .775, .757, .744, .717, .717, .678, .65])
+    """Draw the outer wings of the shelf back under the curved glazing."""
+    depth = np.interp(x, [-.50, -.44, -.38, -.31, -.20, -.11, .13, .19,
+                          .31, .38, .44, .50],
+                      [.074, .030, .014, .022, .008, 0., 0., .007,
+                       .007, .005, .022, .07])
+    a = np.interp(abs(x), [.30, .44, .50], [.65, .622, .55])
+    b = np.interp(abs(x), [.30, .44, .50], [.724, .662, .640])
     return y + PANEL_ADVANCE - depth * np.clip((y - a) / (b - a), 0., 1.)
 
 
 def deck(points):
-    """Draw the leather shoulders inward into the space left by the rounded screen."""
+    """Pitch the shelf about the screws. Preserve the lamp and rack seating faces."""
     x, y, z = points.T
+    z += RISE - .104 * np.maximum(y - .64, 0.)
     y[:] = deck_run(x, y)
-    corner = np.clip((abs(x) - .402) / .102, 0., 1.)
-    x *= 1 - .018 * corner * np.clip((y - .575) / .087, 0., 1.)
+    corner = np.clip((abs(x) - .395) / .104, 0., 1.)
+    x *= 1 - .049 * corner * np.clip((y - .55) / .087, 0., 1.)
+    z -= .004 * np.clip((-x - .205) / .075, 0., 1.) * np.clip((y - .730) / .068, 0., 1.)
