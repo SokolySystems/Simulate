@@ -79,7 +79,7 @@ BEAD = ((-0.014, 0), (-0.008, 0), (-0.005, 0.0023), (-0.002, 0.0033),
 def stamps(a, b, count):
     """Flap hem centres from the overlapping leading and trailing rows in 0445/0454/0455."""
     if count == FLAP_BEADS:
-        return 0.6314 + np.arange(count) * 0.07553
+        return 0.63935 + np.arange(count) * 0.075135
     return np.linspace(a, b, count + 2)[1:-1]
 
 
@@ -113,14 +113,14 @@ def wing_control(x, flap):
     """Nose Y/Z, radius, trailing height and cove Y. The USD joint stays at its datum."""
     if flap:
         t = (x - 0.564) / 2.012
-        return -0.885, 0.674 + 0.006 * t, 0.033, 0.642 + 0.012 * t, -0.846 + 0.010 * t
+        return -0.885, 0.672 + 0.001 * t, 0.033, 0.6441 + 0.0006 * t, -0.846 + 0.010 * t
     # The constant-chord wing changes to a swept aileron seam in 0443 and 0455.
     # Leave room for the leading tube on both sides of the inherited X axis.
     t = (x - BREAK) / (OUTER - BREAK)
     edge = -0.897 + 0.310 * t
     radius = 0.025 - 0.010 * t
     gap = 0.008 + 0.014 * max(0, 1 - 1.8 * t)
-    return edge - radius - gap, 0.690 + 0.065 * t, radius, 0.683 + 0.068 * t, edge
+    return edge - radius - gap, 0.690 + 0.065 * t, radius, 0.653 + 0.095 * t, edge
 
 
 def wing_camber(row, x):
@@ -156,7 +156,19 @@ def wing_row(x, section):
         _, end, radius, _, aft = wing_control(x, flap)
         row = fixed(x, nose, aft, z, end, 0.106 - 0.023 * (x - 0.48) / (OUTER - 0.48),
                     radius + 0.001)
-        return wing_camber(row, x)
+        row = wing_camber(row, x)
+        if not flap:
+            # IMG_0455. The rotating nose comes closest to the lower lip
+            # near midspan. Fit the two edges separately to the hinge sweep.
+            t = (x - BREAK) / (OUTER - BREAK)
+            blend = np.clip((OUTER - x) / 0.075, 0, 1)
+            row[-1, 1] -= blend * np.interp(
+                t, [0, 0.30, 0.48, 0.56, 0.65, 1], [0.021, 0.014, 0.005, 0.004, 0.006, 0.006]
+            )
+            row[0, 1] -= blend * np.interp(
+                t, [0, 0.28, 0.65, 0.83, 1], [0.009, 0, 0, 0.003, 0.003]
+            )
+        return row
     # The cap wraps down around the end rib, with a rounded corner at each chord end.
     t = max(0, (x - TIP_STATION) / (SPAN / 2 - TIP_STATION))
     roll = 1 - np.sqrt(max(0, 1 - t * t))
@@ -185,7 +197,7 @@ def cove_lap(assembly, side, rows):
         # First bend let into the fixed skin, rear fold just over the round spar.
         h = np.interp(y + 0.074, row[-1:-4:-1, 1], row[-1:-4:-1, 2])
         top = np.array([[x, y + 0.074, h + 0.0008], [x, y, z + 0.0020],
-                        [x, -0.878, z + 0.0019], [x, -0.885, z + 0.0013]])
+                        [x, -0.861, z + 0.0019], [x, -0.869, z + 0.0013]])
         sections.append(np.vstack((top - 0.0014 * Z, top[::-1])))
     # The cap connects upper and lower edges across each bend.
     sections = np.array(sections)
@@ -201,10 +213,10 @@ def cove_lap(assembly, side, rows):
 
 def flap_root(assembly, side):
     """Fixed continuation of the root behind the rear spar beside the first bead in 0454."""
-    fairing = assembly.group("Airframe/WingServices", "wing_structure")("Enamel", "RootFairing")
+    fairing = assembly.group("Airframe/WingServices", "wing_structure")("Enamel", "RootCover")
     rows = []
-    for x in [0.452, 0.478, 0.501, 0.522, 0.539, 0.553, 0.559]:
-        aft = -1.179 - 0.068 * ((0.559 - x) / 0.107)**2
+    for x in [0.452, 0.478, 0.501, 0.522, 0.539, 0.553, 0.559, 0.564]:
+        aft = -1.179 - 0.065 * ((0.564 - x) / 0.112)**2
         section = wedge(side * x, -0.850, 0.674, 0.031, aft, 0.642, 0)
         rows.append(section)
     foil(fairing, rows, side < 0)
@@ -248,8 +260,8 @@ def flight_surfaces(assembly, base):
             flap = name == "Flap"
             rows = []
             for x, h in ribbed(
-                0.564 if flap else BREAK + 0.005,
-                BREAK - 0.004 if flap else OUTER - 0.004,
+                0.5705 if flap else BREAK + 0.005,
+                2.568 if flap else OUTER - 0.004,
                 FLAP_BEADS if flap else 32,
             ):
                 y, z, r, trailing, _ = wing_control(x, flap)
@@ -293,8 +305,12 @@ def elevator_beads(left, right):
     yield left, 0
     for x in ELEV_BEADS:
         if left < x < right:
-            for dx, h in ((-5, 0), (-2.8, 0.0017), (-1, 0.0023),
-                          (1, 0.0023), (2.8, 0.0017), (5, 0)):
+            for dx, h in ((-8, 0), (-5, 0), (-2.8, 0.0017), (-1, 0.0023),
+                          (1, 0.0023), (2.8, 0.0017), (5, 0), (8, 0)):
+                # A doubled shoulder keeps normals on the flat web level.
+                # The cheek stations already supply the shoulder at the pocket.
+                if abs(dx) == 8 and abs(x + dx / 1000 - 0.803) < 0.003:
+                    continue
                 yield x + dx * 0.001, h
     yield right, 0
 

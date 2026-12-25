@@ -67,10 +67,20 @@ segments at 3 px per component. It gives approximately 0.46 m aft and
 error and 5 px error per visible component. The tip fit and visibility
 test use the same photograph. They measure agreement with that view.
 
-The newer fit to 0445 and 0454 keeps FS 61.2 and sets the COMM feet
-at X ±0.543 m. The port reach and rise are 0.392 and 0.459 m. The
-starboard pair is 0.462 and 0.355 m. The difference in apparent rake
-may include pose error. The FDK exposure comparison is still pending.
+The parked views keep the COMM feet at FS 61.2 and X ±0.543 m.
+Measure aft reach, rise and outboard offset from the flange centre.
+
+| View | Side | Reach, rise, offset in mm | Fitted tip residual in px |
+|---|---|---|---|
+| 0445 | Port | 397.8, 450.7, 23.5 | +0.67, −0.98 |
+| 0454 | Starboard | 456.5, 362.4, 13.0 | +0.37, −1.96 |
+
+The shoulder on the starboard rod is visible 38% along the shaft.
+The port boot ends just above its foot. The fit constrains element
+lengths near the previous dimensions. Pose error can affect the
+inferred splay and rake. Each tip has only one close view. The
+FDK exposure comparison is still pending.
+
 In 0448 and 0452 the NAV tips project from approximately
 (±0.4949, −5.7791, 1.2890) m with boot centres 21 mm aft of the
 forward fixing at Z 1.324 m. The rods slope slightly down towards their
@@ -112,3 +122,30 @@ regression limits. Also inspect the rendered forward, scan, left, right,
 header, doors, windscreen, comm and vor views, including the assembled panel and the
 intended flight camera. Repeat installed-package acceptance after baking
 materials or changing the panel, glare shield or base skin.
+
+## Door assembly
+
+Regenerate the skin after the detail layer. [skin_doors.py](../tools/skin_doors.py)
+splits the combined lining and glass batches in a stronger layer, using
+connected islands for the trim and cutting the door cards at the forward
+kick panel. The fixed shell retains the windscreen, rear glazing, posts,
+jambs and weatherstrip. Under `/C172/Airframe/Doors`, hide `Left` for
+0399, `Baggage` for 0467 and `Oil` for 0460. The closed leaf includes its
+outer sheet, inner panel and moving hardware. The cabin leaves also carry
+the corresponding glass, window seal and lining. The fixed oil flange
+and pin stay in `CowlHardware`. Resample the inner face of the lid on
+the curved deck at a 3.2 mm offset. A flat fan between the boundary
+points can break through at the cam. These are visibility groups without
+an opening animation. Hiding the oil leaf exposes the simplified engine
+compartment. Compare only the hinge, flange and opening in that view.
+
+For interior clearance intersect the assembled outer skin with rays
+parallel to X on a 10 mm YZ grid. Use the smaller half-width of the
+two sides less 3 mm and report zero outside the section. Exclude
+attached fittings and all cabin surfaces. At Y 0.96 m and Z −0.54 m
+this gives 0.396 m. A firewall corner at X 0.475 m projects below
+the lower contour in 0436 and 0457. A shared static port in 0435 and
+0436 constrains the wall farther up. Neither silhouette determines
+the hidden cross-section by itself. Inspect the toe boards from both
+sides after the interior is refitted. Compare the open port frame in
+0399 with the rear-seat view in 0400 and the small rear window in 0451.

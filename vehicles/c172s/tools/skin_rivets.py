@@ -218,7 +218,7 @@ def fuselage(assembly):
     cheeks = Cast(meshes["Airframe/NoseCowlingWhite"])
     lower = Cast(meshes["Airframe/NoseCowlingStripe"])
     for side in (-1, 1):
-        for y in (1.051, 1.089):
+        for y in (1.051, 1.082):
             run(frames, cheeks, side, (y, 0.043), (y, 0.277), 0.034)
         run(frames, lower, side, (1.135, -0.403), (1.135, -0.136), 0.034)
         run(frames, lower, side, (1.131, -0.129), (1.283, -0.129), 0.036)
@@ -263,8 +263,10 @@ def flight(assembly, base):
     stab = Cast(meshes["Airframe/Stabilizer"], 2)
     for s, hand in ((-1, "Left"), (1, "Right")):
         heads = Fasteners(part("Rivet", "Wing" + hand))
-        for sign, y in ((-1, 0.078), (-1, -0.56), (1, -0.523), (1, 0.096), (1, 0.287), (-1, 0.287)):
+        for sign, y in ((-1, 0.078), (1, -0.523), (1, 0.096), (1, 0.287), (-1, 0.287)):
             run(heads, wing, sign, (0.594 * s, y), (5.22 * s, y), 0.041)
+        run(heads, wing, -1, (0.974 * s, -0.49), (2.54 * s, -0.49), 0.0254)
+        run(heads, wing, -1, (2.56 * s, -0.49), (5.22 * s, -0.49), 0.041)
         for x in (0.666, 1.215, 1.642, 2.356, 2.581, 3.32, 4.156, 4.728, 5.19):
             for sign in (-1, 1):
                 run(heads, wing, sign, (s * x, 0.274), (s * x, -0.51), 0.042)
@@ -274,7 +276,7 @@ def flight(assembly, base):
                          np.arange(0.587, 0.790, 0.034), 0.813, 0.838,
                          np.arange(0.876, 1.427, 0.034), 1.435, 1.497, 1.524]
         for x in stations:
-            tail.head(*stab.seat((x * s, -4.811), 1))
+            tail.head(np.array([x * s, -4.8175, -.1853]), np.array([0, 0, 1.]))
         for x in (0.45, 0.549, 1.523):
             tail.head(*stab.seat((x * s, -4.788), 1))
         for z in np.linspace(0.111, 1.296, 26):
@@ -289,7 +291,7 @@ def flight(assembly, base):
         # The long pressings are integral with Surface. The end buttons remain under
         # the original Pressings path and follow that mesh through the whole throw.
         for name, a, b, count in (
-            ("Flap", 0.564, BREAK - 0.004, FLAP_BEADS),
+            ("Flap", 0.5705, 2.568, FLAP_BEADS),
             ("Aileron", BREAK + 0.005, OUTER - 0.004, 32),
         ):
             path = "ControlSurfaces/" + name + hand

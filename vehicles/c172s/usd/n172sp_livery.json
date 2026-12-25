@@ -84,6 +84,7 @@
     "font_style": "us_cessna",
     "slant_direction": "aft",
     "box_px": [455, 606, 686, 656],
+    "center_yz": [-3.239, -0.199],
     "regulation": "14 CFR 45.29: fixed-wing marks 12 in (0.3048 m) high; width 2/3 of height; stroke 1/6 of height; spacing >= 1/4 of character width; aft-slanted per Cessna 172S factory finish",
     "cap_height_m": 0.3048,
     "glyph_width_h": 0.6667,
