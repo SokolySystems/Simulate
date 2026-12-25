@@ -15,38 +15,34 @@ def sill(y, z):
 
 
 def document_sleeves(part):
-    """Pilot-side slip pockets in 0406 with plain inserts under the edging."""
+    """Pilot-side slip pockets in 0406 with a raised welt around each empty sleeve."""
     # Four corners in order from the near end of the opening, clockwise
     # as seen from the seat. The returns taper into the kick plate below.
-    for rim, page in (
+    for rim, sleeve in (
         (((-422, 338, -329), (-422, 612, -290), (-422, 684, -524), (-422, 364, -529)),
          ((-407, 409, -389), (-407, 547, -375), (-407, 582, -475), (-407, 426, -482))),
         (((-431, 559, -284), (-437, 909, -291), (-421, 922, -480), (-433, 653, -538)),
          ((-418, 728, -396), (-418, 911, -403), (-418, 917, -480), (-418, 753, -508))),
     ):
-        for paper, corners in enumerate((rim, page)):
+        for inner, corners in enumerate((rim, sleeve)):
             a, b, c, d = np.array(corners) * .001
             rings = []
             for t in np.linspace(0., 1., 17):
                 curve = np.sin(np.pi * t)
-                bow = (.003 if paper else .009) * curve * X
-                upper = (1 - t) * a + t * b + bow - (.002 if paper else .008) * curve * Z
+                bow = (.003 if inner else .009) * curve * X
+                upper = (1 - t) * a + t * b + bow - (.002 if inner else .008) * curve * Z
                 bottom = (1 - t) * d + t * c + bow
-                inset = (.0007 if paper else .015) * X
+                inset = (.020 if inner else .015) * X
                 rings.append([upper, bottom, bottom - inset, upper - inset])
-            mesh = part("Ivory", "SlipPages") if paper else part("Pocket", "SlipPockets")
-            mesh.loft(rings)
-            if not paper:
-                part("Pocket").sweep([ring[0] for ring in rings], .0032, Z, 8)
-            else:
-                # Side gussets close the sleeve against the backing.
-                part("Pocket", "SlipSeams").loft([
-                    [upper - .001 * X, lower - .001 * X, lower - .020 * X, upper - .020 * X]
-                    for upper, lower, *_ in rings
-                ])
+            if inner:
+                seams = part("Pocket", "SlipSeams")
+                seams.loft(rings)
                 path = [d - .002 * Y, a - .002 * Y + .016 * Z,
                         b + .002 * Y + .016 * Z, c + .002 * Y]
-                part("Pocket", "SlipSeams").sweep(path, .0015, X, 6)
+                seams.sweep(path, .0015, X, 6)
+            else:
+                part("Pocket", "SlipPockets").loft(rings)
+                part("Pocket").sweep([ring[0] for ring in rings], .0032, Z, 8)
 
 
 def pocket(part, leaf, side):
@@ -308,6 +304,38 @@ def quilting(part):
             retaining_screw(part, (x + dx, .771, -.559), Z, .0025)
 
 
+def thresholds(part, side):
+    """Metal pinch strip, painted lip and welt up the side of the carpet."""
+    # The five visible heads in 0418 at X -456 give Z -506 ±1 mm.
+    path = []
+    for y in (-.573, -.38, .03, .204, .316):
+        path.append([(side * x, y, z) for x, z in (
+            (.465, -.478), (.460, -.480), (.456, -.498), (.455, -.518),
+            (.453, -.520), (.451, -.519), (.450, -.516), (.452, -.514),
+            (.454, -.497), (.459, -.477), (.465, -.476))])
+    part("Runner", "Threshold").loft(path[::side])
+    for y in np.arange(-.128, .306, .0328):
+        retaining_screw(part, (side * .455, y, -.504), -side * X, .0035)
+    part("Binding", "Welt").bar([side * .449, -.574, -.524],
+                                 [side * .449, .317, -.524], .004, 12)
+
+
+def yarn_ends(part):
+    """Scatter short light slubs among the dark woven yarns between the tracks."""
+    rng = np.random.default_rng(6418)
+    count = 13800
+    x = rng.uniform(-.359, .359, count)
+    y = rng.uniform(-.505, .537, count)
+    direction = rng.uniform(0, np.pi * 2, count)
+    strand = np.column_stack([np.cos(direction), np.sin(direction), np.zeros(count)])
+    u = rng.uniform(.00023, .0011, (count, 1)) * strand
+    v = rng.uniform(.00012, .00040, (count, 1)) * np.cross(Z, strand)
+    centre = np.column_stack([x, y, np.full(count, -.58065)])
+    faces = np.arange(3 * count).reshape(-1, 3)
+    points = np.stack([centre - u - v, centre + u, centre - u + v], axis=1)
+    part("Slub", "YarnEnds").add(points, faces, np.tile(Z, (3 * count, 1)))
+
+
 def build(assembly, part):
     # The two fixed sill strips close off the cavity below the moving
     # door cards. Each channel dips behind the front corner of the step.
@@ -316,11 +344,13 @@ def build(assembly, part):
                                       (.039, .894, .024), .009, 3)
         part("Retainer", "SillsMetal").box((side * .492, -.116, -.383),
                                            (.025, .895, .003), .001, 2)
+        thresholds(part, side)
         wall = []
         for y, base, x in ((-.590, -.557, .453), (-.39, -.552, .454),
                            (.052, -.546, .451), (.329, -.543, .448)):
             wall.append([(side * u, y, v) for u, v in
-                         ((.493, -.397), (.473, -.397), (x, base), (x + .023, base))])
+                         ((.493, -.397), (.473, -.397), (.458, -.483), (.452, -.522),
+                          (x - .011, base - .005), (x + .002, base), (.468, -.516))])
         part("Carpet", "SillRiser").loft(np.array(wall)[:, ::-side])
     # Rise onto the metal toe boards ahead of the heel pads.
     carpet = []
@@ -335,7 +365,8 @@ def build(assembly, part):
         line = np.array([(-width - edge, y, height + turn), (-width, y, height),
                          (width, y, height), (width + edge, y, height + turn)])
         carpet.append(np.vstack([line, line[::-1] - .004 * Z]))
-    part("Carpet").loft(carpet)
+    part("Carpet").brow(carpet, hard_sides=True)
+    yarn_ends(part)
     # The passenger floor rises to the forward face of the baggage liner.
     part("Carpet").box((0, -1.195, -.392), (.821, .053, .193), .014)
     quilting(part)

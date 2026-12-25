@@ -83,10 +83,21 @@ def usb(part, x, z, spacing=.008):
 
 def fittings(assembly, part):
     # Black folded return and large nylon screw at the end of the two strips.
-    part("Crackle", "LeftReturn").box((-.493, .602, .015), (.023, .031, .316),
-                                       .005, 3, bevel=.003)
+    # The washer sits on the rolled edge. The return then tapers
+    # outboard to clear the left end of the breaker legend (0394).
+    sections = []
+    for z, face in ((-143, -479), (-28, -479), (-12, -478), (10, -478),
+                    (17, -482), (20, -485), (173, -485)):
+        section = [(-502, 590), (-501, 587), (-499, 586.5), (face - 3, 586.5),
+                   (face - 1, 587), (face, 589), (-487, 609), (-488, 617),
+                   (-500, 617), (-502, 615)]
+        sections.append([(x, y, z) for x, y in section])
+    edge = part("Crackle", "LeftReturn")
+    edge.loft(.001 * np.array(sections))
+    # The trailing edge of the fold turns under the sheet.
+    edge.box((-.487, .616, .015), (.027, .009, .316), .002, 2)
     part("Crackle", "LeftReturn").box((-.479, .611, -.087), (.029, .022, .115), .004)
-    washer(part, -.493, -.007, y=.5845)
+    washer(part, -.4885, -.0121, y=.5836)
     part("Crackle", "LeftReturn").box((-.476, .590, -.146), (.040, .038, .020), .008, 4, bevel=.005)
     for x in (-.36942, -.23998, -.112, -.003):
         washer(part, x, np.interp(x, [-.36942, -.23998, .0], [-.02222, -.02307, -.0202]))
@@ -158,10 +169,10 @@ def service_panel(assembly, part):
 
 def rocker(part, x, z, w, h, paint):
     part("BlackGloss").box((x, .594, z), (w + .0036, .009, h + .005), .002, 3)
-    angle = np.deg2rad(13)
+    angle = np.deg2rad(10 if x < -.39 else 13)
     y = np.cos(angle) * Y - np.sin(angle) * Z
     up = np.sin(angle) * Y + np.cos(angle) * Z
-    p = np.array([x, .593 if x < -.39 else .589, z])
+    p = np.array([x, .596 if x < -.39 else .589, z])
     part(paint).box(p, (w, .017, h), .00085, 3, (X, y, up), .0004)
     for dz in np.linspace(-h * .38, h * .38, 11):
         q = p + dz * up - .0084 * y
@@ -169,23 +180,26 @@ def rocker(part, x, z, w, h, paint):
 
 
 def ignition(assembly, part):
-    p = np.array([-.448, FACE, -.076])
+    # The face is 23.4 mm proud, measured on the two concentric rims
+    # in 0394 and 0408. Leave the printed collar on the bank.
+    p = np.array([-.4499, FACE, -.0745])
     part("HardRubber").bar(p, p - .001 * Y, .0265, 48)
-    part("Alloy").bar(p - .001 * Y, p - .004 * Y, .0155, 6)
-    knurl_grip(part("Alloy", "Knurls"), p - .004 * Y, -Y, .0137, .009, teeth=34, rows=4)
-    part("Brushed").revolve(p, -Y, [(.0125, .0136), (.014, .012), (.014, .0095),
-                                    (.013, .009), (.0125, .009)], 36, True)
-    part("Retainer").bar(p - .012 * Y, p - .0131 * Y, .0092, 28)
-    part("Alloy").bar(p - .013 * Y, p - .0143 * Y, .0082, 28)
-    part("HardRubber").box(p - .0145 * Y, (.002, .0006, .011), .0007)
-    for text, angle in zip(("OFF", "R", "L", "BOTH", "START"), (165, 127, 97, 64, 17)):
+    part("Alloy").bar(p - .001 * Y, p - .0064 * Y, .0155, 6)
+    knurl_grip(part("Alloy", "Knurls"), p - .0064 * Y, -Y, .0137, .0115, teeth=34, rows=4)
+    part("Brushed").revolve(p, -Y, [
+        (.0174, .0136), (.0186, .0136), (.0204, .0131), (.0216, .0123),
+        (.0226, .0109), (.0227, .0095), (.0221, .0091), (.0174, .0091)], 40, True)
+    part("Retainer").bar(p - .018 * Y, p - .022 * Y, .0092, 28)
+    part("Alloy").bar(p - .022 * Y, p - .0234 * Y, .0082, 28)
+    part("HardRubber").box(p - .0236 * Y, (.002, .0006, .011), .0007)
+    for text, angle in zip(("OFF", "R", "L", "BOTH", "START"), (164, 130, 96, 66, 16)):
         a = np.radians(angle)
         radial = np.cos(a) * X + np.sin(a) * Z
         along = np.sin(a) * X - np.cos(a) * Z
         key = PATH + "Ignition" + text
         assembly.display(key, np.zeros(3), .0031 * len(text) + .001, .005, text)
         points = assembly.meshes[key].points[0]
-        points[:] = p - .0013 * Y + .021 * radial + np.outer(points[:, 0], along) + np.outer(points[:, 2], radial)
+        points[:] = p - .0013 * Y + .0198 * radial + np.outer(points[:, 0], along) + np.outer(points[:, 2], radial)
 
 
 def bank_face(z):
@@ -207,10 +221,10 @@ def bank_text(assembly, name, text, x, z, width, height):
 
 def switches(assembly, part):
     ignition(assembly, part)
-    for x in (-.4041, -.3961):
-        rocker(part, x, -.0754, .00815, .026, "Orange")
+    for x in (-.40335, -.39515):
+        rocker(part, x, -.07325, .0081, .0267, "Orange")
     label(assembly, "Master", "MASTER", -.400, -.0518, .022, .005)
-    label(assembly, "Battery", "ALT  BAT", -.400, -.1028, .023, .0046)
+    label(assembly, "Battery", "ALT  BAT", -.399, -.1058, .023, .0046)
     label(assembly, "MasterOn", "ON", -.420, -.0684, .012)
     # Match the label plane separately from the ends of the switches.
     # The printed strip projects slightly more at the bottom.
@@ -332,7 +346,7 @@ def power_legends(assembly):
     label(assembly, "Speed", "MANEUVERING SPEED - 105 KIAS", -.0601, -.0373, .069, .0064)
     label(assembly, "Dimmer0", "RADIO LT\nPANEL LT", -.05523, -.04924, .0235, .01035)
     for name, x, top, step, lines in (
-        ("Dimmer1", -75.69, -93.03, 4.32, (("GLARESHIELD LT", 38.6, .154), ("PEDESTAL LT", 30.5, .147))),
+        ("Dimmer1", -75.60, -93.15, 4.32, (("GLARESHIELD LT", 38.6, .154), ("PEDESTAL LT", 30.5, .147))),
         ("Alternate", -27.18, -110.43, 4.25, (("ALT", 8., .138), ("STATIC AIR", 25., .088),
                                             ("PULL ON", 19.5, .145))),
         ("Power", -25.11, -63.84, 4.38, (("THROTTLE", 22., .15), ("PUSH", 12., .17),
@@ -370,7 +384,7 @@ def starter_plate(assembly, part):
         ("BETWEEN ATTEMPTS. REPEAT UP TO 6 TIMES.", -84.0, 49., 2.55),
         ("THEN LET STARTER COOL FOR 30 MINUTES.", -87.05, 47., 2.55),
     )):
-        z -= (.41, .59, .31, .25, .26, .42, .38, .34, .12)[i]
+        z -= (.49, .59, .32, .21, .29, .42, .36, .35, .11)[i]
         cx = 113.59
         if i in (0, 5):
             cx -= .6

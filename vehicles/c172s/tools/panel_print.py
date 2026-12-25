@@ -99,16 +99,16 @@ def lettering(path, label, width, height):
     if name.startswith("Starter"):
         row = int(name[7:] or 0)
         width -= (1.6 if row in (5, 6, 7) else 0.)
-        return width - .3, (3.86, 1.81, 1.97, 3.78, 3.71, 3.58, 2.07, 2.18, 2.11)[row], 0.
+        return width - .3, (3.92, 1.85, 2.14, 3.91, 3.65, 3.58, 2.21, 2.29, 2.33)[row], 0.
     if name.startswith("Bus"):
         i = int(name[-1])
         width = (10.95, 9.55, 11.84, 12.83, 15.74, 9.67, 5.5, 8.8, 13.2, 7.9)[i]
-        return width, (3.59, 3.44, 3.47, 3.52, 3.57, 3.52, 3.81, 3.85, 3.76, 3.72)[i], 5.1
+        return width, (3.82, 3.44, 3.31, 3.52, 3.48, 3.28, 3.81, 3.85, 3.76, 3.72)[i], 5.1
     if name.startswith("Light"):
         if name == "Lights":
             return 15.9, 3.66, 0.
         i = int(name[-1])
-        return (11.2, 9.4, 12.1, 9.8, 9.05, 15., 12.75)[i], (3.73, 3.91, 3.86, 3.91, 3.91, 4.13, 3.51)[i], 4.7
+        return (11.2, 9.4, 12.1, 9.8, 9.05, 15., 12.75)[i], (3.73, 3.91, 3.69, 3.91, 3.91, 4.01, 3.51)[i], 4.7
     if name.startswith("Off"):
         return 8.5, 3.65 if name == "Off2" else 3.95 if name == "Off4" else 3.81, 0.
     if name.startswith(("Breaker", "APRating")):
@@ -116,21 +116,27 @@ def lettering(path, label, width, height):
     if name.startswith(("Power", "Alternate", "Mixture", "Dimmer1")):
         cap = 3.24 if name in ("Alternate", "Alternate1", "Alternate2") else 3.50
         if name == "Dimmer11":
-            cap = 3.31
-        if name in ("Mixture1", "Mixture2"):
+            cap = 3.40
+        if name == "Mixture1":
+            cap = 3.84
+        if name == "Mixture2":
             cap = 3.59
+        if name in ("Power1", "Power2"):
+            cap = 3.28
+        if name == "Mixture":
+            cap = 3.97
         return width - 2, cap, 0.
     if name.startswith("Vents"):
         return width - 2.15, 3.33, 0.
     if name in ("Flaps", "FlapsExtended"):
-        return 40.1, 4.02, 0.
+        return 40.1, 4.23, 0.
     return {
         "BeaconRemote": (27.2, 2.96, 0.),
         "Master": (16.45, 3.15, 0.), "MasterOn": (6.6, 3.7, 0.),
         "Battery": (17.1, 3.0, 0.), "PumpOn": (6.4, 3.8, 0.),
         "Avionics": (20.4, 3.68, 0.), "AvionicsMaster": (17.6, 3.79, 0.),
         "AvionicsOn": (6.2, 3.2, 0.), "AP0": (8., 3.3, 0.), "AP1": (18., 3.3, 0.),
-        "Dimmer0": (21., 3.56, 4.35), "GoAround": (17.2, 3.6, 4.58),
+        "Dimmer0": (21., 3.6, 4.35), "GoAround": (17.2, 3.83, 4.58),
         "Speed": (64.1, 3.30, 0.),
         "TrimDown": (15.03, 3.25, 4.61), "TrimUp": (13.9, 3.34, 4.1),
         "Jack": (9.98, 3.1, 4.49),
@@ -140,34 +146,35 @@ def lettering(path, label, width, height):
 # Endpoint corrections in millimetres, relative to the common type setting.
 # A positive pair translates a word right. Differences adjust its width.
 WORD_ENDS = {
-    "Starter": ((.38, .49), (-.07, .21), (-.07, -.24)),
+    "Starter": ((.39, .49), (-.09, .23), (-.07, -.24)),
     "Starter1": ((-.17, -.05), (-.15, .24), (.26, -.21), (.02, .42), (.51, .56), (.25, .22)),
-    "Starter3": ((-.16, .27), (.12, .34), (.12, .50), (.14, .12)),
-    "Starter4": ((.34, .36), (.20, .56), (.18, -.21)),
+    "Starter3": ((-.27, -.02), (-.07, .12), (-.10, .52), (.14, .12)),
+    "Starter4": ((.27, .30), (.14, .52), (.18, -.21)),
     "Starter5": ((-.38, .15), (-.53, .24)),
-    "Starter6": ((-.38, -.06), (-.11, -.24), (-.42, .04), (.01, .0), (-.07, .36), (.41, .69)),
-    "Starter7": ((.0, .12), (.1, .22), (.13, .37), (.38, .08), (.68, .77), (.8, .76), (.54, .81)),
+    "Starter6": ((-.50, -.12), (-.19, -.36), (-.70, .06), (-.04, -.04), (-.04, .50), (.48, .80)),
+    "Starter7": ((-.07, .28), (.12, .03), (.16, .22), (.58, .18), (.61, .55), (.61, .45), (.31, .70)),
     "Starter8": ((-.28, .14), (.12, .22), (.06, -.04), (.1, .32), (.29, .45), (.49, .14), (.03, .31)),
-    "Vents2": ((-.1, .59), (.63, .74)),
-    "Vents3": ((-.02, .34), (.12, 1.04)),
-    "Speed": ((.10, .20), (.28, .60), (.46, .88), (1.14, .82), (.43, -.13)),
-    "Mixture": ((.15, -.32),),
-    "Mixture1": ((.22, .55),),
-    "Mixture2": ((.5, .09),),
+    "Vents2": ((-.09, .62), (.65, .81)),
+    "Vents3": ((-.1, .32), (.04, .94)),
+    "Speed": ((.10, .14), (.26, .53), (.39, .72), (1.10, .78), (.38, -.15)),
+    "Mixture": ((.33, -.14),),
+    "Mixture1": ((.34, .69),),
+    "Mixture2": ((.61, .15),),
     "Power": ((-.25, .68),),
     "Power1": ((.07, -.43),),
     "Power2": ((.0, -.15),),
+    "Light5": ((.22, .31),),
     "Light1": ((.35, -.19),),
-    "Light2": ((.25, -.18),),
+    "Light2": ((.27, -.31),),
     "Light3": ((.14, -.3),),
     "Light4": ((.2, -.1),),
-    "FlapsExtended": ((.20, -.18), (-.39, -.6)),
+    "FlapsExtended": ((-.07, .02), (-.20, -.50)),
     "Dimmer0": ((.22, .22), (.47, .29)),
     "Dimmer1": ((.53, .15), (.23, -.20)),
-    "Dimmer11": ((.18, -.07), (.03, -.28)),
+    "Dimmer11": ((.32, .09), (.18, -.21)),
     "Alternate1": ((.34, -.57), (-.66, -.31)),
     "Alternate2": ((.2, .03), (-.19, -.12)),
-    "Flaps": ((-.24, .01), (-.14, .01), (.29, .05)),
+    "Flaps": ((-.45, .15), (.25, .60), (.69, .53)),
 }
 
 

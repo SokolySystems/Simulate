@@ -384,15 +384,29 @@ def support(part, x, station):
         if dx < .2:
             dx, rise = (.1142, .0054) if side < 0 else (.1163, .0042)
         else:
-            dx, rise = .3973, .0128
+            dx, rise = .3932, .0128
         p = np.array([side * dx, -.040, -.577 + rise])
         part("Scuffed").box(p - .005 * Z, (.023, .753, .009), .002, 2)
-        part("Alloy", "Rails").box(p, (.033, .754, .010), .002, 3, bevel=.001)
+        part("Runner", "Rails").box(p, (.033, .754, .010), .002, 3, bevel=.001)
         # A narrow inverted T. In 0418 the row of mounting holes is
         # visible along the foot next to the bottle, below the smooth
         # running edge. In 0419 the overhang masks most of that row.
         part("Alloy").box(p + .006 * Z, (.007, .747, .009), .001, 2)
-        part("Brushed").box(p + .010 * Z, (.017, .750, .005), .0015, 3)
+        part("Runner").box(p + .010 * Z, (.017, .750, .005), .0015, 3)
+        for sign in (-1, 1):
+            a = p + sign * .007 * X + .0123 * Z
+            part("Chrome", "RunningEdge").bar(a - .374 * Y, a + .374 * Y, .00087, 8)
+            # Turn the carpet into the channel. A dark binding and
+            # broken, polished streaks follow the direction of travel.
+            b = p + sign * .0188 * X - .003 * Z
+            part("Binding", "RailWelt").bar(b - .372 * Y, b + .372 * Y, .0034, 10)
+        rng = np.random.default_rng(418 if dx < .2 else 419)
+        for _ in range(42):
+            u, v = rng.uniform([-.006, -.375], [.006, .295])
+            a = p + u * X + v * Y + .01249 * Z
+            finish = "Alloy" if u > 0 else "Brushed"
+            part(finish, "WearLines" if u > 0 else "Polish").bar(
+                a, a + rng.uniform(.009, .078) * Y, .00015, 5)
         if dx < .2:
             for y in np.linspace(-.345, .345, 27):
                 c = p + y * Y + .005 * Z - side * .0104 * X

@@ -60,7 +60,12 @@ def inset_window(cabin, path, hinged=False):
         # The ledge reaches X 469 mm. Run the beads inboard of the
         # ledge and the folding latch, then return through the trim.
         profile.extend([(.016, -.072), (.006, -.031), (-.014, -.031)])
-        band(cabin("GlazingRubber", "WindowRubber"), profile)
+        # The upper forward corner tucks behind the post cap. Recess
+        # the bead without moving its contact line on the frame.
+        tuck = np.clip((path[:, 1] - .114) / .127, 0., 1.)
+        tuck *= np.clip((path[:, 2] - .170) / .198, 0., 1.)
+        canopy.surround(cabin("GlazingRubber", "WindowRubber"), path, inward,
+                        normals * (1 - .35 * tuck[:, None]), profile, closed=True)
     band(
         cabin("DoorSeal"),
         [(0, -0.012), (0.008, -0.014), (0.009, -0.004), (0.006, -0.003), (0, -0.003)],
@@ -86,7 +91,7 @@ def door_rails(part, leaf, side):
     # The trim screws and the vent lip have different depths in 0399
     # and 0405. Taper the retaining strip inwards at the front post.
     marks = [(-.5725, .4859, .4949), (-.346, .4884, .5068),
-             (-.0713, .449, .5068), (.094, .4227, .4988)]
+             (-.0713, .449, .5068), (.0926, .4227, .4991)]
     stations, lateral, heights = np.transpose(marks)
     strip, shoulder = [], []
     for y, low, high in upper:
@@ -103,10 +108,21 @@ def door_rails(part, leaf, side):
         bell = np.exp(-((y + .506) / .088)**2)
         h = max(high, z + .098) + .053 * bell
         inner = x - .006 - .005 * bell
+        # Roll the sidewall into the upper surface. The fillet opens
+        # into the header above the visor instead of ending in a flat.
+        roll = np.exp(-((y - .055) / .174)**2)
+        h += .007 * roll
+        r = min(.022 + .077 * roll, h - z - .039)
         profile = [(.519, z + .010), (x + .001, z + .010), (x - .001, z + .014),
-                   (inner, .55 * z + .45 * h), (inner - .004, h - .032),
-                   (min(inner - .014, .410), h - .010), (.384, h + .008),
-                   (.393, h + .016), (.519, h + .016)]
+                   (inner, z + .031)]
+        for a in np.linspace(0., np.pi / 2, 12):
+            profile.append((inner - r * (1 - np.cos(a)), h - r * (1 - np.sin(a))))
+        profile.extend([(inner - r - .018, h + .009),
+                        (inner - r - .011, h + .019), (.519, h + .019)])
+        if y == upper[0, 0] or y == upper[-1, 0]:
+            # Terminate with a convex section under the adjoining trim.
+            profile[4:16] = [(inner, zz) for _, zz in profile[4:16]]
+            profile[16:18] = [(inner + .001, h + .009), (inner + .006, h + .019)]
         shoulder.append([(side * u, y, zz) for u, zz in profile])
     canopy.section(part("DoorTrim"), strip)
     canopy.section(part("Liner"), shoulder)
@@ -115,8 +131,8 @@ def door_rails(part, leaf, side):
     # The sill on the leaf stops at each jamb. Leave the forward shelf
     # and upper screw strip on the fuselage when the door swings out.
     lower = catmull_rom([
-        (-.539, .115), (-.478, .121), (-.412, .131), (-.162, .145),
-        (.105, .160), (.25, .169), (.310, .171),
+        (-.539, .115), (-.478, .121), (-.412, .142), (-.162, .159),
+        (.105, .173), (.25, .181), (.310, .177),
     ], samples_per_seg=4)
 
     def ledge(y, z):
@@ -135,8 +151,18 @@ def door_rails(part, leaf, side):
         ]
 
     canopy.section(leaf("DoorTrim", "WindowLedge"), [ledge(*sample) for sample in lower])
-    canopy.section(part("DoorTrim"), [ledge(y, z) for y, z in
-                                     ((.311, .171), (.416, .173), (.557, .148), (.66, .120))])
+    # Narrow front reveal follows the line behind the outlet. The
+    # lower return used to run across the metal face of the valve.
+    front = catmull_rom([(.310, .177), (.340, .163), (.402, .140),
+                         (.481, .146), (.560, .157), (.605, .163)], samples_per_seg=3)
+    shelf = []
+    for y, z in front:
+        section = [(.481, -.027), (.481, -.008), (.484, -.003), (.492, -.0005),
+                   (.511, .001), (.526, -.002), (.526, -.026), (.512, -.028)]
+        shelf.append([(side * x, y, z + h) for x, h in section])
+    canopy.section(part("DoorTrim", "ForwardLedge"), shelf)
+    part("Brushed", "SillBead").sweep([(side * .503, y, z) for y, z in front], .0019, Z, 10)
+    retaining_screw(part, [side * .482, .556, .133], -side * X, .0038)
 
 
 def card(part, side, stations, moving):

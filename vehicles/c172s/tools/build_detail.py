@@ -13,85 +13,14 @@ VEHICLE = Path(__file__).resolve().parents[1]
 # Tools that both Skyhawks share.
 sys.path.append(str(VEHICLE.parent / "tools"))
 
-import airframe_hardware
-import antennas
 import cabin
 import cowling
-import exterior
 import glass_panel
 import numpy as np
 import panel
 import stations
-import undercarriage
-import wings
 from pxr import Usd, UsdGeom
-from surfaces import Assembly, Mesh
-
-
-def islands(points, faces):
-    """Split coincident vertex islands, including the generic mesh's hard edges."""
-    _, ids = np.unique(points, axis=0, return_inverse=True)
-    triangles = ids[faces]
-    labels = np.arange(ids.max() + 1)
-    while True:
-        before = labels.copy()
-        np.minimum.at(labels, triangles, labels[triangles].min(axis=1, keepdims=True))
-        labels = labels[labels]
-        if np.array_equal(labels, before):
-            break
-    per_face = labels[triangles[:, 0]]
-    for value in np.unique(per_face):
-        yield faces[per_face == value]
-
-
-def retain(stage, base, name, keep):
-    """Remove complete superseded components, preserving the other hard edges and normals."""
-    path = "/C172/Airframe/" + name
-    original = UsdGeom.Mesh(base.GetPrimAtPath(path))
-    points = np.asarray(original.GetPointsAttr().Get())
-    normals = np.asarray(original.GetNormalsAttr().Get())
-    faces = np.asarray(original.GetFaceVertexIndicesAttr().Get()).reshape(-1, 3)
-    groups = [f for f in islands(points, faces) if keep(points[f].reshape(-1, 3))]
-    if name == "GearStruts":
-        # The generic lower belly extends forward to the engine cheek.
-        triangles = np.hstack((points, normals)).astype(float)[np.vstack(groups)]
-        cowling.fair_skin(UsdGeom.Mesh.Define(stage, path), triangles)
-        return
-    used, faces = np.unique(np.vstack(groups), return_inverse=True)
-    mesh = Mesh()
-    kept = points[used]
-    if name == "CabinInterior":
-        kept = cowling.apron(kept)
-    mesh.add(kept, faces, normals[used])
-    mesh.write(UsdGeom.Mesh.Define(stage, path))
-
-
-def remove_superseded(stage, base):
-    # The generic airframe has seats, a blank dashboard and fixed wheels
-    # grouped with retained pieces of the fin, liner, frame and underbody.
-    # Override only the affected points of the common cabin skin.
-    path = "/C172/Airframe/CabinWhite"
-    points = np.array(UsdGeom.Mesh(base.GetPrimAtPath(path)).GetPointsAttr().Get())
-    UsdGeom.Mesh.Define(stage, path).CreatePointsAttr(cowling.apron(points))
-    retain(stage, base, "CabinDark", lambda p: p[:, 1].max() < -4)
-    retain(stage, base, "CabinInterior", lambda p: p[:, 1].min() < 0)
-    retain(stage, base, "CabinTrim", lambda p: p[:, 1].min() < 0.39)
-    retain(stage, base, "WingStruts", lambda p: p[:, 1].min() < 1.55)
-    retain(
-        stage,
-        base,
-        "GearStruts",
-        lambda p: (
-            p[:, 1].min() < 1.55
-            and not (
-                p[:, 0].max() < 0.42
-                and p[:, 0].min() > -0.42
-                and p[:, 1].min() > -1.2
-                and p[:, 1].max() < 0.25
-                and p[:, 2].min() > -0.705
-            )
-        ),
-    )
+from surfaces import Assembly
 
 
 def layer(description):
@@ -132,23 +61,28 @@ def build_panels(shared, directory):
     export(glass, directory / "n642sp_panel.usdc")
 
 
-def build(output, pilot_advance=0., open_glovebox=False, deployed=False):
-    """No model or photo downloads. Read the installed generic stage and pinned layout."""
-    base = Usd.Stage.Open(str(VEHICLE / "usd/c172.usdc"))
-    assembly = layer("equipment")
-    stage = assembly.stage
+def inherited_airframe(stage):
+    """Keep the S-model overrides that still depend on the generic stage."""
     stations.place(stage)
-    remove_superseded(stage, base)
+    stage.OverridePrim("/C172/Airframe/NoseCowlingIntake").SetActive(False)
+    # The skin deactivates the legacy children but only overrides the group.
+    stage.DefinePrim("/C172/Airframe/EmpennageHardware")
+    base = Usd.Stage.Open(str(VEHICLE / "usd/c172.usdc"))
+    path = "/C172/Powerplant/PropellerDiscMount/PropellerDisc"
+    original = UsdGeom.Mesh.Get(base, path).GetPointsAttr().Get()
+    disc = UsdGeom.Mesh.Define(stage, path)
+    points = original * (cowling.RADIUS / 0.95)
+    disc.CreatePointsAttr(points)
+    disc.CreateExtentAttr(UsdGeom.PointBased.ComputeExtent(points))
+
+
+def build(output, pilot_advance=0., open_glovebox=False, deployed=False):
+    """Author cabin furniture, panel layers and the inherited mount positions."""
+    assembly = layer("equipment")
+    inherited_airframe(assembly.stage)
     panel.build_controls(assembly, np.deg2rad(98.) if open_glovebox else 0.)
     build_panels(assembly, output.parent)
     cabin.build(assembly, pilot_advance, deployed)
-    undercarriage.build(assembly)
-    antennas.build(assembly, base)
-    airframe_hardware.build(assembly, base)
-    exterior.build(assembly, base)
-    wings.build(assembly, base)
-    cowling.build(assembly, base, islands)
-    exterior.grab_handles(assembly)
     export(assembly, output)
 
 

@@ -171,6 +171,14 @@ def annunciator_panel(part, glass):
     part("Chrome").bar(tp - 0.003 * Y, tp - 0.013 * Y, 0.0013, 10, tip=0.0020)
 
 
+def deck_fold(x):
+    """Station where the leather rolls under the metal foot strip."""
+    return np.interp(x, [-.49, -.449, -.41, -.383, -.33, -.28, -.19, -.09, 0.,
+                         .10, .20, .29, .334, .38, .406, .44, .49],
+                     [.628, .646, .663, .683, .707, .718, .730, .739, .750,
+                      .756, .757, .750, .735, .705, .676, .647, .628])
+
+
 def deck_surface(y, x):
     """Return to the original sill and rolled lip beyond the low compass shelf."""
     depth = np.interp(y, [.56, .585, .625, .655, .716, .768, .81],
@@ -191,7 +199,14 @@ def deck_surface(y, x):
     deck = crown + (profile - crown) * mix * np.clip((.446 - abs(x)) / .073, 0, 1)
     fall = np.interp(x, [-.446, -.380, -.245, -.103, -.012, .145, .220, .300],
                     [0., -.0041, -.0017, .0058, -.0005, -.0011, .001, 0.])
-    return deck + fall * np.interp(y, [.60, .628, .672, .735], [0, 1, 1, 0])
+    deck += fall * np.interp(y, [.60, .628, .672, .735], [0, 1, 1, 0])
+    # Beyond the seam the top must not climb back to the fuselage
+    # loft. The front roll is just ahead of the two studded slots.
+    flat = profile + fall * np.clip((.735 - y) / .063, 0., 1.)
+    across = np.clip((.448 - abs(x)) / .07, 0., 1.)
+    deck += (flat - deck) * across * np.clip((y - .706) / .021, 0., 1.)
+    return deck - np.interp(y - deck_fold(x), [-.024, -.010, -.004, 0., .005, .011, .018],
+                            [0., .0004, .0014, .003, .007, .016, .036])
 
 
 def glare_shield(part):
@@ -223,12 +238,17 @@ def glare_shield(part):
         lower = low + t * (deck_surface(.56, x) - .030 - low) + t * np.clip(x - .335, 0., .112) * .26
         loops.append(np.vstack((np.column_stack([x, y, upper]),
                                 np.column_stack([x, y, lower])[::-1])))
-    for y, width, dz in GLARE_DECK:
-        height = deck_surface(y, PANEL_TOP[:, 0] * width)
-        upper = [(x * width, y, z) for x, z in zip(PANEL_TOP[:, 0], height)]
-        lower = [(x, y, z - .030 + np.clip(x - .344, 0., .10) * .215 *
-                  np.clip((.654 - y) / .055, 0., 1.)) for x, y, z in reversed(upper)]
-        loops.append(upper + lower)
+    # Space the sections by distance to the curved roll, concentrating
+    # stations at the blend into the steep forward face.
+    step = deck_fold(x)
+    stations = [.56 + t * (step - .584) for t in np.linspace(0., 1., 12)]
+    stations.extend(step + offset for offset in (-.017, -.010, -.006, -.003, 0., .003, .006, .011, .018))
+    for y in stations:
+        upper = np.column_stack([x, y, deck_surface(y, x)])
+        lift = np.clip(x - .344, 0., .10) * .215 * np.clip((.654 - y) / .055, 0., 1.)
+        lower = upper.copy()
+        lower[:, 2] -= .030 - lift
+        loops.append(np.vstack((upper, lower[::-1])))
     # The optical channel turns up inside the padded end. Its lower
     # surface clears the three ribs, including the two recessed screws.
     for i, loop in enumerate(loops):
@@ -236,7 +256,21 @@ def glare_shield(part):
         u, v = band[:, :2].T
         lift = np.interp(u, [.394, .43, .456, .482], [0., .007, .015, .022])
         band[:, 2] += lift * np.interp(v, [.508, .543, .58, .63], [.16, 1.08, 1.10, 0.])
-        loops[i] = band
+        # Round the port end all the way down to the sill. Keep the
+        # inner edge over the first three lamp ribs. The padded side
+        # is a continuation of the deck, with no intersecting end cap.
+        shoulder = np.clip((-u - .399) / .083, 0., 1.)
+        band[:, 0] -= .012 * shoulder**2
+        band[:, 2] -= .006 * shoulder**3
+        outer, inner = band[0], band[-1]
+        bend = np.linspace(0., np.pi / 2, 6)[1:, None]
+        spread = np.sin(bend)
+        drop = 1. - np.cos(bend)
+        extent = .009 * np.clip((i + 1) / 9, .15, 1.)
+        height = .037 * np.clip((i + 2) / 11, .23, 1.)
+        top_roll = outer - spread * extent * X - (spread * .53 + .47 * drop) * height * Z
+        tuck = inner - spread * .001 * X - drop * .55 * height * Z
+        loops[i] = np.vstack((top_roll[::-1], band, tuck))
     part("Vinyl", "Shroud").brow(loops, hard_sides=True)
 
     # Close the narrow gap behind the light carrier where the sheet meets
@@ -301,7 +335,9 @@ def starboard_return(part):
                 (right - 7, aft), (right - 4, aft + 1),
                 (right - 1, aft + 4), (right, aft + 8),
                 (right, front - 4), (right - 4, front), (left + 4, front)]
-        rings.append([[.001 * x, .001 * y, .001 * z] for x, y in ring])
+        shift = np.interp(z, [147, 206, 235, 280], [0., 1., .9, 0.])
+        rings.append([[.001 * (x + 1.6 * shift), .001 * (y - 3.0 * shift), .001 * z]
+                      for x, y in ring])
     part("Vinyl", "Shroud").loft(rings)
 
 
@@ -315,7 +351,7 @@ def right_lamp(part):
         for z, x, y, width in sections:
             u, v = rounded(width, depth, 1.4, 4).T
             relief = np.interp(z, [218, 236, 267, 290], [9., 14., 3., 1.])
-            origin = [x, y, z] + relief * np.array([-1., -.51, .145])
+            origin = [x + 1.9, y - 1.7, z] + relief * np.array([-1., -.51, .145])
             rings.append(.001 * (origin + np.outer(u, along) + np.outer(v, [.625, .78, 0.])))
         part(material).loft(rings)
 
@@ -332,7 +368,7 @@ def right_lamp(part):
                  ((.429, .604, .269), (.461, .556, .272)),
                  ((.448, .606, .259), (.469, .552, .261))):
         # Rounded end faces roll back into the carrier.
-        tip = np.array(b)
+        tip = np.array(b) + .00255 * X - .001 * Y
         part("Nylon").sweep([a, .45 * np.array(a) + .55 * tip - .004 * Y,
                              tip - .005 * X, tip + .0016 * Z, tip + .005 * Z + .002 * Y],
                             1., X + Y, section=rounded(.008, .0075, .003, 4))
@@ -345,6 +381,10 @@ def deck_fittings(part):
     def on_deck(x, y, dz):
         return np.array([x, y, deck_surface(y, x) + dz])
 
+    # The rolled metal foot is seen at grazing incidence in 0414–17.
+    # It crosses the pilot side a little closer to the screw row.
+    foot = [on_deck(x, deck_fold(x) + .001, .0007) for x in np.linspace(-.439, .439, 113)]
+    part("Brushed", "FootStrip").sweep(foot, .00175, Z, 10)
     # The seam follows the sweep of the fixings on the pilot side.
     seam = [on_deck(x, np.interp(x, [-.38, -.246, -.103, -.016, .143, .39],
                                   [.653, .642, .636, .645, .651, .657]), .00055)
@@ -396,9 +436,9 @@ def deck_fittings(part):
 
     # 0414 and 0416. The paired demister slots have two black studs and a
     # narrow rolled edge. The deck falls away rapidly beneath their ends.
-    for side, x0, y0 in ((1, .243, .733), (-1, -.239, .715)):
+    for side, x0, y0 in ((1, .243, .737), (-1, -.239, .714)):
         def slot(u, v, dz):
-            return on_deck(x0 + u, y0 + v - side * .05 * u, dz)
+            return on_deck(x0 + u, y0 + v - side * .085 * u, dz)
 
         loops = []
         half = .062 if side == 1 else .058

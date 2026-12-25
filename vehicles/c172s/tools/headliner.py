@@ -62,12 +62,17 @@ def liner(part):
     loops = []
     # Concentrate stations at the ends of the shallow tray and the header.
     stations = np.r_[np.linspace(-1.205, -.475, 18, endpoint=False),
-                     np.linspace(-.475, -.365, 8, endpoint=False),
-                     np.linspace(-.365, -.103, 8, endpoint=False),
-                     np.linspace(-.103, .129, 16, endpoint=False), np.linspace(.129, .344, 9)]
+                     np.linspace(-.475, -.365, 20, endpoint=False),
+                     np.linspace(-.365, -.112, 13, endpoint=False),
+                     np.linspace(-.112, -.011, 20, endpoint=False),
+                     np.linspace(-.011, .129, 12, endpoint=False), np.linspace(.129, .344, 10)]
+    # Sample the rounded walls of the two trays more closely than their flats.
+    positive = np.interp(np.arange(1, 51), [0, 7, 18, 24, 27, 34, 41, 50],
+                         [0., .113, .185, .224, .254, .300, .344, .477])
+    axis = np.r_[-positive[::-1], 0., positive]
     for y in stations:
         crown, width = (np.interp(y, STATIONS[:, 0], c) for c in STATIONS[:, 1:].T)
-        x = np.linspace(-width, width, 55)
+        x = axis + np.sign(axis) * np.maximum(abs(axis) - .344, 0) * (width - .477) / .133
         t = abs(x) / width
         fall = .027 * t**2 + .079 * t**12
         turn = np.interp(y, [.010, .054, .095, .145, .185, .208, .230, .278, .344],
@@ -105,33 +110,34 @@ def rear_lamp(part):
 
 
 def console(part):
-    # 0399, 0403, 0405. Lowered centre tray, with a step at the speaker.
+    """Sweep the shallow lip of the common lamp and speaker plate (0399, 0403, 0405)."""
     along = Y
     down = np.cross(along, X)
-    axes = (X, -down, -along)
 
     def face(y):
-        return np.array([-.0026, y, .6228])
+        return np.array([.0004, y, .6194])
 
     loops = []
     for y, width, bottom, top in (
         (-.864, .066, .557, .577), (-.818, .126, .559, .599),
         (-.785, .128, .541, .602), (-.722, .132, .544, .609),
         (-.610, .143, .587, .626), (-.513, .149, .600, .646),
-        (-.356, .158, .621, .654), (-.118, .168, .623, .686),
-        (.072, .176, .624, .705), (.098, .164, .626, .708), (.118, .127, .643, .712)
+        (-.356, .158, .621, .639), (-.280, .165, .620, .640),
+        (-.160, .168, .6185, .640), (-.120, .169, .618, .640),
+        (-.100, .169, .615, .640), (-.080, .170, .612, .637),
+        (-.064, .170, .6126, .635), (.071, .170, .613, .636),
+        (.082, .166, .6131, .638), (.092, .155, .6136, .641),
+        (.098, .139, .615, .644), (.101, .119, .619, .645)
     ):
         top = min(top, bottom + .021)
-        u, v = rounded(width, top - bottom, .009, 4).T
-        loops.append(np.column_stack([u, np.full_like(u, y), (bottom + top) / 2 - v]))
+        u, v = rounded(width, top - bottom, .005, 4).T
+        loops.append(np.column_stack([u - .003, np.full_like(u, y), (bottom + top) / 2 - v]))
     part("Liner", "Console").loft(loops)
-    # Stepped flange around the forward grille, rolling down into the lamp bay.
-    speaker_origin = np.array([.0009, .0122, .624])
-    part("Liner", "SpeakerFlange").box(speaker_origin + .001 * down,
-                                       (.166, .016, .210), .036, 6, axes, .007)
-    speaker = np.array([.0009, .0122, .6147])
-    part("WindowTaupe").revolve(speaker, down, [(-.002, .056), (.002, .055), (.003, .054),
-                                               (.001, .051), (-.002, .051)], 56, True)
+    speaker = np.array([-.0006, .0112, .6127])
+    part("Liner", "SpeakerFlange").revolve(speaker, down, [
+        (-.001, .055), (.0005, .054), (.001, .053), (.0008, .051), (-.001, .051)], 64, True)
+    part("WindowTaupe").revolve(speaker, down, [
+        (0, .052), (.001, .0518), (.0012, .051), (0, .050)], 56, True)
     part("Speaker").bar(speaker, speaker + .001 * down, .051, 64)
     # Woven grille extends to the rolled rim.
     for offset in np.linspace(-.050, .050, 41):
@@ -139,20 +145,20 @@ def console(part):
         p = speaker + .001 * down + offset * along
         part("Retainer", "Weave").bar(p - dx * X, p + dx * X, .00044, 6)
     rear_lamp(part)
-    for y, z in ((-.155, .6257), (-.2799, .6231)):
-        p = np.array([-.0026, y, z])
+    for x, y, z in ((-.0030, -.1527, .6220), (-.0013, -.2798, .6228)):
+        p = np.array([x, y, z])
         part("AnodizedBlack", "LampRings").revolve(p, down, [
             (-.001, .033), (.005, .033), (.010, .031), (.012, .028),
             (.012, .024), (.009, .022), (-.001, .022)], 40, True)
         part("Brushed").revolve(p, down, [(0, .022), (.007, .022), (.006, .019), (0, .018)], 32, True)
         part("WhiteJewel").revolve(p, down, [(.0002, .020), (.005, .019), (.007, .009)], 32)
     for x in (-.0316, .0302):
-        p = face(-.2159) + x * X
+        p = face(-.215) + x * X
         part("Retainer").bar(p, p + .002 * down, .0075, 18)
         part("Yoke", "LightSwitches").revolve(p, down, [(.001, .004), (.004, .004), (.005, .003)])
-    retaining_screw(part, face(-.2159), down, .0036)
+    retaining_screw(part, face(-.215), down, .0036)
     retaining_screw(part, np.array([.001, -.844, .558]), down, .0036)
-    retaining_screw(part, face(.090) + .009 * down, down, .0036)
+    retaining_screw(part, face(.0905) + .007 * down + .0016 * X, down, .0036)
     belt_anchor(part)
 
 
@@ -234,7 +240,7 @@ def visor_arm(part, side, deployed):
     # In the forward pose the clamp is inboard of the pin. Swinging
     # it toward the door carries the whole slider around that pin.
     if side < 0:
-        angles = (-98.37, -.69, 106.16) if deployed is True else (-.37, 3.52, 18.32)
+        angles = (-98.37, -.69, 106.16) if deployed is True else (-.37, 3.01, 17.20)
     elif deployed == "folded":
         # The transparent pane swings aft of the slider in 0405.
         angles = (.52, -4.62, 141.08)
@@ -246,7 +252,7 @@ def visor_arm(part, side, deployed):
     if side > 0:
         pin += .001 * X + .0038 * Y + .0026 * Z
     else:
-        pin += .001 * X + .0015 * Y - .0022 * Z
+        pin += -.0016 * X + .0045 * Y - .00055 * Z
     pivot = pin - side * .0165 * u
     heel = mount + .043 * Y
     black.bar(pin, heel + .0015 * Z, .006, 14)

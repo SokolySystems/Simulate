@@ -17,8 +17,13 @@ comparable to the examples below. Historical installation dates are unknown.
   inscriptions vary by tail.
   Imported 172S paint uses the analog panel unless registered N642SP.
   The stronger skin replaces the coarse meshes at their original
-  paths and deactivates obsolete parts. It retains gear stations and
-  control frames. The cabin and skin meet along shared opening curves.
+  paths and deactivates obsolete parts. The cabin and skin meet along
+  shared opening curves. Under the airframe the cabin generator builds
+  only the two door interiors. Until the skin supplies the remaining
+  opinions, keep the three wheel translations, hub and disc mount
+  translations, disc radius and extent, inactive intake and empty
+  empennage hardware group in `build_detail.inherited_airframe`.
+  The exterior generator still uses `canopy.retaining_strip`.
 - The [windscreen and antenna notes](canopy.md) record the installation
   references, matched photographs, shared sill stations and contact tests.
   Tail layers also set the registration on the panel.
@@ -139,6 +144,27 @@ aft carrier. With the door hidden, check that the lower vent stays on the
 fixed post. Its dished metal throat tilts within the black retaining ring.
 Read the ring in 0393, 0397 and 0398 and the throat in 0393 and 0398.
 
+For the sixth survey keep the same cameras and poses. Before changing
+a surface, hide the ledge, fixed post and door separately. The ledge
+obscures the lower windscreen corner in 0393. The upper post overlaps
+the opening in 0403. At photo pixel (2069, 1383), intersect the ray with
+X = 544 mm. It passes Y = 336 mm at Z = 214 mm. The side opening begins
+near Y = 502 mm at that height. Track the exterior aperture independently
+of the interior moulding. In 0416 the ray at (990, 994) crosses Y = 913 mm
+near Z = 257 mm. The sill there is near Z = 340 mm. The forward deck
+turns down just beyond the demister slots, leaving the mismatch at the
+outer sill visible. These section intersections depend on the chosen
+planes and do not establish new glass stations.
+
+Use the face of each key and the actual depth of its legend when
+intersecting the rays. For the starter sign compare the two ends of a
+word separately on the inclined face. A flash can merge adjacent words.
+Keep ambiguous detections separate from measured heights. Compare
+the roof console as one moulding in 0403 and 0405. The speaker flange
+stands just proud of its common plate. Check the carpet turn-up,
+threshold and screw line outboard of the rail in 0418. The pilot's
+two document sleeves in 0406 are empty in the installed cabin.
+
 Use 0411–13 together to check the copilot wheel. Fit column travel and
 roll per photograph against the plate corners. The inboard grip's rear
 edge is a different constraint. Intersect the projected loft with normals
@@ -191,8 +217,9 @@ plates for the door trim breaking through the turned carpet.
 Mask the hanging lock in 0394. The fourth survey gives 1.22 px RMS
 on 301 training observations and 1.76 px on 147 held observations
 there. The fifth survey uses the supplied cameras. In mm, lower
-cap centre 0 starts at (−472.114, 596.304, 7.929) and advances by
-(20.619, 0.249, −0.080) per station. Measure the steel nuts, caps and legends separately. In
+cap centre 0 in the sixth survey is (−471.264, 596.024, 7.929).
+The nominal pitch is 20.619 mm with small station corrections in
+`glass_panel.sheet_breakers`. Measure the steel nuts, caps and legends separately. In
 0408 the first visible cap is about 49 mm from the camera along its
 view axis. Compare a centred crop with the wide view to detect near
 clipping before changing its depth. The toggle tips and the printing
@@ -206,8 +233,8 @@ Use `build_detail.py --open-glovebox` for the open view. The closed
 and open lid angles are −5° and 98° about the lower X axis in the
 local switch plane. The bin depth is assumed. The
 visor rail ends 245.5 mm from the pivot. The pane extends 229 mm
-along it. The installed tilts are 18.32° on the pilot side and 17.5°
-on the passenger side. The lowest vertex is about 2 mm above Z 530 mm.
+along it. The installed tilts are 17.20° on the pilot side and 17.5°
+on the passenger side. The lowest vertex is at Z 534.8 mm.
 Use `--deploy-visors` for 0403. The left arm swings −98.37°, its pane
 tilts 106.16° and the right pane tilts 36.18°. For 0405 instead select
 `--fold-right-visor` to swing the right pane aft to 141.08°.
@@ -224,7 +251,7 @@ door-mounted returns again with each door hidden separately.
 
 The cabin and exterior generators are independent. Recompose both
 layers for each comparison and inspect 0393 and 0400 for trim crossing
-the glass. Regenerate the installed cabin with all three survey options
+the glass. Regenerate the installed cabin with all survey options
 omitted.
 
 The single two-sided sun filter uses opacity 0.958. The loader preserves

@@ -29,7 +29,9 @@ RELIEF = {
     "Strap": ("webbing", 0.0020),
     "StrapWarp": ("webbing", 0.0020),
     "Textile": ("tweed", 0.0026),
-    "Carpet": ("fleece", 0.00068),
+    "Carpet": ("tweed", .00124),
+    "Binding": ("tweed", .00105),
+    "Runner": ("handled", .019),
     "Vinyl": ("leather", 0.013),
     "HubLeather": ("leather", 0.004),
     "Crackle": ("crackle", 0.0018),
@@ -48,7 +50,10 @@ FINISHES = {
     "Piping": ((0.24, 0.224, 0.205), 0.0, 0.72),
     "DoorTrim": ((0.477, 0.458, 0.427), 0.0, 0.62),
     "Textile": ((0.264, 0.224, 0.193), 0.0, 0.93),
-    "Carpet": ((0.119, 0.116, 0.113), 0.0, 0.98),
+    "Carpet": ((.039, .035, .031), 0., .94),
+    "Binding": ((.059, .054, .049), 0., .80),
+    "Slub": ((.222, .206, .177), 0., .90),
+    "Runner": ((.62, .60, .57), .63, .39),
     "FurBinding": ((0.007, 0.006, 0.008), 0.0, 0.96),
     "InlayYarn": ((0.180, 0.146, 0.123), 0.0, 0.90),
     "Sheepskin": ((0.534, 0.494, 0.493), 0.0, 0.93),
@@ -604,7 +609,7 @@ class Assembly:
             prim.CreateAttribute("sim:partRole", Sdf.ValueTypeNames.Token).Set(role)
             # Keep sub-millimetre detail in the shadow geometry, without
             # tracing a separate irradiance sample for each facet.
-            detail = ("/Knurls", "/Fasteners", "/Washer", "/Weave", "/TrackHoles")
+            detail = ("/Knurls", "/Fasteners", "/Washer", "/Weave", "/TrackHoles", "/YarnEnds", "/WearLines", "/Polish")
             if role in ("cabin_interior", "cockpit_control") and name.endswith(detail):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
                 prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)

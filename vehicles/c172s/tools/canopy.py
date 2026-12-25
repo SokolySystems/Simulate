@@ -1,7 +1,7 @@
 """Curved windscreen, sill and header, in the same metres as the 172S panel."""
 
 import numpy as np
-from panel import GLARE_STATIONS, glare_height
+from panel import deck_fold, deck_surface, glare_height
 from surfaces import X, Y, Z, catmull_rom, retaining_screw, rounded, unit
 
 # Measured anchors on c172.usdc with a fair curve through the wraparound
@@ -142,36 +142,20 @@ def panel_edge(y, x):
 def sill(inside, edge, up, normal):
     """Join the panel top and sidewalls to the windscreen in one contoured return."""
     lip = edge - 0.010 * normal + 0.002 * up
-    # The broad return lies under the last 20 mm of panel top, then curves
-    # diagonally round the coaming corners and continues to the door sills.
-    control = mirror(
-        [
-            (0, 0.848, 0),
-            (0.177, 0.847, 0),
-            (0.314, 0.838, 0),
-            (0.396, 0.811, 0),
-            (0.436, 0.758, 0),
-            (0.461, 0.695, 0),
-            (0.481, 0.599, 0),
-            (0.478, 0.508, 0.167),
-            (0.48, 0.395, 0.141),
-        ]
-    )
-    # Fix the height of each control before fairing. The shield ends
-    # between stations. Keep the curve continuous beyond that edge.
-    x, y, z = control.T
-    control[:, 2] = np.where(y > GLARE_STATIONS[0][0], panel_edge(y, x) - 0.011, z)
-    inner = fair(control, (len(edge) - 1) // (len(control) - 1))
-    middle = 0.5 * (inner + lip) + 0.004 * Z
-    rings = [
-        inner,
-        middle,
-        lip - 0.005 * normal,
-        lip,
-        lip - 0.026 * Z + 0.006 * normal,
-        edge - 0.042 * Z - 0.004 * normal,
-        inner - 0.025 * Z + 0.004 * normal,
-    ]
+    # Wrap the padded nose into the well at the foot of the glass.
+    # Only the upper seal follows the glazing. The ledge below it is
+    # recessed, with the inboard edge hidden behind the folded deck.
+    station = np.linspace(-8., 8., len(edge))
+    x = np.sign(station) * np.interp(abs(station), np.arange(9),
+        [0., .181, .329, .414, .451, .467, .477, .484, .492])
+    y = np.minimum(deck_fold(x) + .007, edge[:, 1] - .018)
+    z = deck_surface(y, x) - .017
+    z = np.minimum(z, np.interp(y, [.48, .55, .612, .65], [.136, .153, .178, .36]))
+    inner = np.column_stack([x, y, z])
+    middle = .65 * inner + .35 * lip - .014 * Z
+    rings = [inner, middle, lip - .055 * Z - .006 * normal, lip - .009 * Z,
+             lip, edge - .057 * Z - .002 * normal, middle - .013 * Z,
+             inner - .012 * Z]
     section(inside("Shroud"), np.stack(rings, axis=1))
     surround(
         inside("HardRubber"),
@@ -180,40 +164,6 @@ def sill(inside, edge, up, normal):
         normal,
         [(-0.017, -0.018), (0.002, -0.017), (0.009, -0.012), (0.010, -0.002), (-0.010, -0.001)],
     )
-    # Return the ends of the brow into the door ledge. Keep the inboard edge
-    # outboard of the panel markings. The side patches overlap the sill.
-    side_knots = np.array(
-        [
-            (0.532, 0.155, 0.164),
-            (0.543, 0.148, 0.173),
-            (0.552, 0.143, 0.180),
-            (0.560, 0.141, 0.182),
-            (0.605, 0.132, 0.185),
-            (0.646, 0.120, 0.180),
-        ],
-        dtype=float,
-    )
-    smooth_side = catmull_rom(side_knots, samples_per_seg=4)
-    for side in (-1, 1):
-        rings = []
-        for y, low, high in smooth_side:
-            h = high - low
-            profile = [
-                (0.501, low),
-                (0.478, low),
-                (0.4725, low + 0.0022),
-                (0.4702, low + 0.0065),
-                (0.4698, low + 0.50 * h),
-                (0.4704, high - 0.0055),
-                (0.4730, high - 0.0018),
-                (0.4765, high),
-                (0.493, high),
-                (0.501, high - 0.004),
-            ]
-            # Leave the starboard end of the fascia and return screws clear.
-            offset = .029 if side > 0 else 0.
-            rings.append([(side * (x + offset), y, z) for x, z in profile])
-        section(inside("Shroud"), rings)
 
 
 def header(inside, edge, up, normal):
@@ -342,13 +292,17 @@ def post(inside, edge, side):
     """Carry the outer lip to the aperture while the vent and inner edge stay fixed."""
     # The post overlaps the door rail at one end and disappears under the
     # header at the other. Keep the interior edge clear of the forward scan.
-    path = np.vstack(
-        (
-            [[side * 0.531, 0.480, 0.035], [side * 0.531, 0.495, 0.138]],
-            edge,
-            [[side * 0.519, 0.331, 0.641], [side * 0.504, 0.313, 0.672]],
-        )
-    )
+    # Bring the inner moulding down to the vinyl sill. Keep the
+    # black weather seal on the actual glass, separate from the post.
+    path = np.array([(side * x, y, z) for x, y, z in (
+        (.522, .382, .141), (.525, .392, .145), (.527, .399, .150),
+        (.526, .398, .156), (.524, .390, .216), (.522, .350, .324),
+        (.516, .299, .414), (.512, .272, .469), (.507, .278, .502),
+        (.500, .290, .529), (.501, .303, .552), (.502, .312, .585),
+        (.502, .320, .613), (.519, .331, .641), (.504, .313, .672))])
+    surround(inside("HardRubber"), edge, np.tile(-Y, (len(edge), 1)),
+             np.tile(-side * X, (len(edge), 1)),
+             [(-.002, .002), (.008, .001), (.010, .009), (.004, .011), (-.002, .008)])
     profile = catmull_rom(
         [
             (0, 0.002),
@@ -372,14 +326,10 @@ def post(inside, edge, side):
     loops = []
     for p in path:
         z = p[2]
-        width = np.interp(z, [.035, .118, .28, .46, .55, .615, .672],
-                          [.084, .078, .066, .067, .081, .112, .126])
-        if side > 0:
-            # From 0398 the foot of the post skims just the outer
-            # crescent of the valve. It widens again under the sill.
-            width = np.interp(z, [.035, .138, .28], [.053, .060, width])
-        depth = np.interp(z, [.035, .138, .215, .35, .49, .58, .645, .672],
-                          [.168, .180, .181, .146, .086, .086, .124, .136])
+        width = np.interp(z, [.141, .155, .28, .46, .55, .615, .672],
+                          [.029, .049, .060, .060, .049, .087, .126])
+        depth = np.interp(z, [.072, .138, .215, .35, .49, .58, .645, .672],
+                          [.069, .078, .079, .071, .073, .098, .124, .136])
         loops.append(p + np.outer(profile[:, 0] * width / .056, toward)
                      + np.outer(profile[:, 1] * depth / .077, Y))
     section(inside("DoorTrim"), loops)
@@ -401,5 +351,6 @@ def post(inside, edge, side):
     nozzle = (.4295, .2877, .5743) if side > 0 else (-.4322, .2864, .5744)
     outlet(inside, np.array(nozzle), -.44 * side * X - Y - .57 * Z)
     for z in [0.353, 0.518]:
-        p = np.array([side * 0.478, np.interp(z, edge[:, 2], edge[:, 1]) - 0.033, z])
+        x, y = (np.interp(z, path[:, 2], coord) for coord in path[:, :2].T)
+        p = np.array([x - side * (.060 if z < .4 else .054), y - .034, z])
         retaining_screw(inside, p, toward)

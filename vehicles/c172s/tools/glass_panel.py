@@ -125,22 +125,25 @@ def mode(assembly, path, width, height):
     part = assembly.group(path)
     window_frame(part("AnodizedBlack", "Bezel"), np.zeros(3), width, height, .002,
           (.010, .026), 0, BEZEL, .0009, .021)
+    # Face intersections, in the bezel frame, from 0397 and 0411–13.
+    # The two centre rows sit between the three outboard rows.
     buttons(assembly, path, [
-        ("Approach", "APR", -39.4, 14), ("Navigation", "NAV", -39, -2),
-        ("Heading", "HDG", -59.1, -17.3), ("Track", "TRK", -39.3, -17.3),
-        ("Autopilot", "AP", -19.5, 6.5), ("Level", "LVL", 0, 6.5),
-        ("FlightDirector", "FD", -19.5, -9.5), ("YawDamper", "YD", 0, -9.5),
-        ("Airspeed", "IAS", 38, 14), ("VerticalNavigation", "VNAV", 38, -2),
-        ("VerticalSpeed", "VS", 38, -17), ("Altitude", "ALT", 57, -17)
+        ("Approach", "APR", -39.55, 12.70), ("Navigation", "NAV", -39.75, -2.95),
+        ("Heading", "HDG", -59.64, -18.49), ("Track", "TRK", -39.65, -18.09),
+        ("Autopilot", "AP", -19.66, 4.87), ("Level", "LVL", -.29, 5.01),
+        ("FlightDirector", "FD", -20.10, -10.32), ("YawDamper", "YD", -.63, -10.1),
+        ("Airspeed", "IAS", 37.14, 13.25), ("VerticalNavigation", "VNAV", 37.65, -2.38),
+        ("VerticalSpeed", "VS", 37.88, -17.74), ("Altitude", "ALT", 56.50, -18.08)
     ], 12.5, 9.2)
-    for name, x, text in (("HeadingKnob", -58, "HDG/TRK"), ("AltitudeKnob", 58, "ALT SEL")):
-        encoder(assembly, path, name, at(x, 8.5))
-        assembly.display(path + "/Legends/" + name, at(x, 21, .1), .024, .005, text)
-        assembly.display(path + "/Legends/" + name + "Sync", at(x, -3, .1), .019, .004, "PUSH SYNC")
-        part("Ivory").bar(at(x, 8.5), at(x, 8.5, .55), .0085, 32)
+    for name, x, z, text in (("HeadingKnob", -58.8, 7.2, "HDG/TRK"),
+                              ("AltitudeKnob", 57.1, 7.45, "ALT SEL")):
+        encoder(assembly, path, name, at(x, z))
+        assembly.display(path + "/Legends/" + name, at(x, z + 12.5, .1), .024, .005, text)
+        assembly.display(path + "/Legends/" + name + "Sync", at(x, z - 11.5, .1), .019, .004, "PUSH SYNC")
+        part("Ivory").bar(at(x, z), at(x, z, .55), .0085, 32)
     for x in (-30, 10):
         part("Nylon").box(at(x, 0, .1), (.00042, .00025, .048))
-    part("Nylon").bar(at(-10, 19), at(-10, 19, .5), .0024)
+    part("Nylon").bar(at(-10.5, 17.5), at(-10.5, 17.5, .5), .0024)
     for name, z in (("DN", 11), ("UP", -11)):
         assembly.display(path + "/Legends/" + name, at(13, z, .1), .005, .0035, name)
     part("Ivory").bar(at(13, 8, .1), at(13, -8, .1), .00035)
@@ -148,9 +151,9 @@ def mode(assembly, path, width, height):
         tip = np.array([at(13 - sign * 1.2, sign * 6.4), at(13 + sign * 1.2, sign * 6.4),
                         at(13, sign * 8.7)])
         part("Ivory").loft([tip, tip - .00042 * Y])
-    wheel = control(assembly, path + "/PitchWheel", at(21, 0, -4), "HardRubber")
+    wheel = control(assembly, path + "/PitchWheel", at(21, -1, -4.5), "HardRubber")
     knurl_grip(wheel, -.0036 * X, X, .011, .0072, teeth=32, rows=4)
-    part("Retainer", "Spindle").bar(at(14, 0, -4), at(28, 0, -4), .0018)
+    part("Retainer", "Spindle").bar(at(14, -1, -4.5), at(28, -1, -4.5), .0018)
 
 
 def audio(assembly, path, width, height):
@@ -162,8 +165,10 @@ def audio(assembly, path, width, height):
     ]
     labels = [("COM1", "COM2", "NAV1", "NAV2", "", "MUS1", "MUS2", "MAN\nSQ"),
               ("MIC1", "MIC2", "PLAY", "AUX", "PILOT", "COPLT", "PASS", "SPKR")]
-    for names, texts, z in zip(rows, labels, (7, -7)):
-        for name, label, x in zip(names, texts, (-49, -35, -22, -9, 10, 23, 36, 49)):
+    # The two banks of four keys have different pitches across the divider.
+    columns = (-49.82, -36.32, -23.24, -9.98, 8.27, 21.58, 34.47, 47.81)
+    for names, texts, z in zip(rows, labels, (6.34, -6.93)):
+        for name, label, x in zip(names, texts, columns):
             key(assembly, path, name, at(x, z), .0105, .007, label)
             if name.startswith(("Mic", "Com")) or name in ("Pilot", "Copilot"):
                 part("Nylon").box(at(x, z + 5.3, .18), (.003, .0005, .0009))
@@ -172,16 +177,16 @@ def audio(assembly, path, width, height):
     music.bar(-.0038 * Y - .0012 * Z, -.0038 * Y + .0018 * Z, .00027, 6)
     music.bar(-.0038 * Y + .0018 * Z, .0017 * X - .0038 * Y + .0011 * Z, .00036, 6)
     music.bar(-.0006 * X - .0037 * Y - .0014 * Z, -.0006 * X - .0042 * Y - .0014 * Z, .00084, 12)
-    buttons(assembly, path, [("MarkerMute", "MKR\nMUTE", -71, 7)], 10, 7)
+    buttons(assembly, path, [("MarkerMute", "MKR\nMUTE", -71.4, 5.85)], 10, 7)
     for i, (letter, finish) in enumerate(zip("OMI", ("Blue", "Orange", "Ivory"))):
-        pos = at(-60, 7 - i * 7)
+        pos = at(-60.7, 6.36 - i * 6.8)
         part(finish).box(pos, (.006, .0012, .0068))
         assembly.display(path + "/Legends/Marker" + letter, pos - .0007 * Y, .004, .005, letter)
     part("Blue").bar(at(0, 7), at(0, 7, .6), .0018)
     part("Nylon").bar(at(0, 0), at(0, 0, .6), .0016)
     part("Retainer").bar(at(-71, -9), at(-71, -9, .8), .0025)
     part("HardRubber").bar(at(-71, -9, .8), at(-71, -9, 1), .0017)
-    encoder(assembly, path, "VolumeKnob", at(70, 1), True, .78)
+    encoder(assembly, path, "VolumeKnob", at(71.6, .25), True, .78)
 
 
 def standby(assembly, path):
@@ -288,20 +293,22 @@ def build(assembly, layout):
 
 def sheet_breakers(assembly):
     part = assembly.group(panel.FASCIA + "/Breakers")
-    for row, (z, amps, titles) in enumerate((
-        (.040008, [5, 3, 3, 5], ["PFD", "ATT", "EIS", "USB"]),
-        (.007819, [5, 5, 5, 5, 5, 5, 5, 5, 10, 3],
+    for row, (amps, titles) in enumerate((
+        ([5, 3, 3, 5], ["PFD", "ATT", "EIS", "USB"]),
+        ([5, 5, 5, 5, 5, 5, 5, 5, 10, 3],
          ["SPARE", "GAD", "SPARE", "COM2", "GPS1", "COM1", "XPDR", "", "SPARES", ""]),
     )):
         for i, (amp, title) in enumerate(zip(amps, titles)):
             # The mounting nut and the cap face have different parallax in
             # 0394 and 0408. Keep the washer against the sheet at all stations.
-            x = -.472352 + i * .020675 - .000752 * (row == 0)
-            # The lower strip rises very slightly to the right. The
-            # near view in 0408 also resolves the differing cap depths.
             if row:
-                x += .000014 - (i - 4) * .000056
-            height = z - i * .000144 + row * (.000366 + (i - 4) * .000064)
+                # The last six stations resolve individually in 0408.
+                x = -.472114 + i * .020619 + .001 * np.interp(
+                    i, [0, 1, 3, 5, 7, 9], [.85, .16, .06, -.24, -.44, -.20])
+                height = .007929 - .000080 * i + .00017 * (i == 3)
+            else:
+                x = -.47043 + i * .020074
+                height = (.03876, .03916, .03949, .03999)[i]
             c = np.array([x, panel_sheet.FRONT + panel_sheet.setback(x, height), height])
             collar = part("Alloy", "Brushed")
             collar.bar(c, c - .0013 * Y, .0076, 24)
@@ -312,7 +319,7 @@ def sheet_breakers(assembly):
                                    (.0018, .0065), (.0012, .0065)], 24, True)
             face = np.array([x, .597079 - .000111 * i - .001206 * (row == 0), height])
             if row:
-                face[1] += .000665 + .00036 * (i - 4)
+                face[1] += .000385 + .00036 * (i - 4)
             part("HardRubber").revolve(face, Y, [
                 (.0002, .0039), (.0001, .0044), (.0006, .005), (.0014, .0053), (.002, .0053),
                 (.0023, .0049), (.003, .0049), (.0032, .0055), (.009, .0056)], 24)
@@ -325,11 +332,11 @@ def sheet_breakers(assembly):
 
 def breaker_legend(assembly, path, title, row, i):
     """0394 and 0408. The strip spacing changes between COM2 and GPS1."""
-    upper = [(-470.7, 14), (-452.6, 14), (-432.7, 13), (-412, 15)]
-    lower = [(-474.3, 20.7), (-453.2, 16), (-432.3, 21.3), (-411.9, 19),
-             (-388.35, 18), (-367.05, 18), (-345.42, 18), None, (-308.84, 44)]
+    upper = [(-470.55, 14), (-452.42, 14), (-432.81, 13), (-412.55, 15)]
+    lower = [(-474.1, 20.7), (-452.93, 16), (-432.18, 21.3), (-411.47, 19),
+             (-388.35, 18), (-367.40, 18), (-345.42, 18), None, (-308.43, 44)]
     x, width = (upper if row == 0 else lower)[i]
-    z = .02453 if row == 0 else -.00785 + .000235 * i
+    z = .02493 - .00008 * i if row == 0 else -.00718 + .000143 * i
     text = "-- SPARES --" if title == "SPARES" else title
     name = path + "Label"
     y = panel_sheet.FRONT + panel_sheet.setback(x * MM, z)
