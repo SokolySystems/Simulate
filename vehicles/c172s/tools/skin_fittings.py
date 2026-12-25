@@ -13,7 +13,7 @@ from skin_mesh import Cast, Fasteners, grid, joint, patch, pierce, stud
 from skin_foils import aileron_pin, wing_control
 
 from skin_receiver import dorsal_receiver
-from stations import FIREWALL_Y, INCH, main_axle, STRUT_X, STRUT_Y, TIE_X, TIE_Y, TIE_Z
+from stations import FIREWALL_Y, INCH, main_axle, STRUT_X, TIE_X, TIE_Y, TIE_Z
 
 
 def aerials(assembly):
@@ -53,17 +53,16 @@ def aerials(assembly):
 
 def supports(assembly, side, hand, wing):
     """Teardrop strut, flared cuffs and a stepped spring cover in the axle frame."""
-    root = np.array([0.522 * side, 0.537, -0.500])
-    tip = wing.point((STRUT_X * side, STRUT_Y), -1)
+    # The lower flange stays seated on the belly. Centre the neck on the
+    # strut line from 0435 and 0458, extending through the upper socket.
+    root = np.array([0.522 * side, 0.513, -0.468])
+    tip = wing.point((2.5349 * side, .218), -1)
     direction = unit(tip - root)
     strut = assembly.group("Airframe", "wing_strut")("WhitePaint", "LiftStrut" + hand)
     c, s = circle(20)
     section = np.stack((.0570 * c, .0205 * s * (1 + 0.34 * c)), 1)
-    t = np.linspace(-.020, 1, 17)
-    strut.sweep(root + np.outer(t, tip - root), 0.98 + 0.04 * t, Y, section=section)
     upper_cuff(assembly, wing, tip, direction, section)
     strut_shoe(strut, side, root, direction, section)
-    fuel_step(assembly, side, direction, root, section)
     end = np.array(main_axle(side)) - side * 0.132 * X
     spring = assembly.group("Airframe", "spring_" + hand.lower())("WhitePaint", "MainGearLeg" + hand)
     assembly.origins["Airframe/MainGearLeg" + hand] = end
@@ -206,13 +205,28 @@ def strut_shoe(strut, side, root, direction, section):
     strut.loft(rings)
 
 
+def lift_struts(assembly):
+    """Join the socket centres on the finished wing and carry each sleeve along that line."""
+    wing = Cast(assembly.meshes["Airframe/HighWingTrim"], 2)
+    c, s = circle(20)
+    section = np.stack((.0570 * c, .0205 * s * (1 + .34 * c)), 1)
+    # The tube continues inside the socket so its thin trailing lip also seats.
+    t = np.linspace(-.020, 1.007, 17)
+    for side, hand in ((-1, "Left"), (1, "Right")):
+        root = np.array([side * .536, .391, -.446])
+        tip = wing.point((side * 2.535, .231), -1)
+        strut = assembly.meshes["Airframe/LiftStrut" + hand]
+        strut.sweep(root + np.outer(t, tip - root), .98 + .04 * t, Y, section=section)
+        fuel_step(assembly, side, unit(tip - root), root, section)
+
+
 def fuel_step(assembly, side, direction, root, section):
     """Moulded saddle and outboard clamp referenced to distance up the strut in 0435 and 0458."""
     shoe = assembly.group("Airframe/ExteriorHardware", "wing_strut")
     norm = unit(np.cross(direction, Y)) * side
     across = unit(np.cross(norm, direction))
     axes = direction, norm, -across
-    station = .715
+    station = .7381 if side < 0 else .7936
     center = root + station * direction
     # A white sleeve closely follows the teardrop and flares under the pad.
     shoe("Enamel").sweep(
@@ -336,8 +350,8 @@ def door_latch(part, door, side, marks):
     axes = (-side * Y, n, Z)
     # The latch pan and key barrel move with the outer panel.
     p = door.point(marks["pan.0"], side, .0008)
-    part("Enamel").box(p, (0.163, 0.004, 0.043), 0.008, 4, axes, 0.001)
-    part("DoorSeal").box(p + 0.0007 * n, (0.153, 0.005, 0.036), 0.006, 4, axes)
+    part("Enamel").box(p, (0.176, 0.004, 0.047), 0.008, 4, axes, 0.001)
+    part("DoorSeal").box(p + 0.0007 * n, (0.165, 0.005, 0.039), 0.006, 4, axes)
     q = door.point(marks["handle.0"], side, 0.004)
     part("Brushed").bar(q + 0.013 * Z, q - 0.007 * Z, 0.009, 16)
     part("Brushed").box(q + 0.005 * n, (0.016, 0.017, 0.050), 0.004, 4, axes, 0.001)
@@ -346,21 +360,27 @@ def door_latch(part, door, side, marks):
     )]
     part("Chrome").sweep(catmull_rom(lever, 4), 1, Y, section=rounded(0.010, 0.006, 0.002, 4))
     if side < 0:
-        part("Enamel").box(p + 0.027 * Y + 0.004 * n, (0.094, 0.0028, 0.029),
+        part("Enamel").box(p + 0.023 * Y + 0.004 * n, (0.114, 0.0028, 0.031),
                            0.004, 3, axes, 0.0008)
         lock = door.point(marks["lock.0"], side)
         part("Brushed").revolve(lock, n, [
             (-0.002, 0.013), (0.002, 0.013), (0.005, 0.011), (0.006, 0.009)
         ], 24)
         shaft = lock + 0.006 * n
-        part("Oxide").bar(shaft - 0.006 * Z, shaft + 0.006 * Z, 0.0015)
+        part("Oxide").bar(shaft - 0.005 * Y, shaft + 0.005 * Y, 0.0015)
+        part("Chrome").revolve(shaft, n, [(-.001, .008), (.001, .008),
+                                           (.001, .006), (-.001, .006)], 20, True)
+        # Recess at the upper left corner of the enamel pull.
+        corner = p + .051 * Y + .005 * n + .019 * Z
+        part("Enamel").box(corner, (.049, .003, .020), .005, 4, axes)
+        part("Chrome").bar(corner - .012 * Y, corner - .021 * Y, .004, 12)
     for i in range(10):
         stud(part("Fasteners"), *door.seat(marks[f"latch.{i}"], side), .0028)
 
 
-def luggage_latch(hw, door):
+def luggage_latch(hw, door, marks):
     """0446 closed. In 0466 the aft release has been pulled out of its seat."""
-    cylinder, n = door.seat((-1.5876, -.3360), -1)
+    cylinder, n = door.seat(marks["bagLock"], -1)
     hw("Chrome").revolve(cylinder, n, [
         (-0.002, 0.0103), (0.001, 0.0103), (0.0015, 0.0097), (.005, .0093), (.006, .008),
         (.006, .0075), (.004, .0071), (.002, .0071)
@@ -369,7 +389,7 @@ def luggage_latch(hw, door):
     tangent = unit(np.cross(n, Z))
     hw("Chrome").box(cylinder + 0.0042 * n, (0.0006, 0.008, 0.0012),
                      axes=(n, tangent, np.cross(n, tangent)))
-    for y, z, r in ((-1.6222, -.3359, .016), (-1.6569, -.3391, .0105)):
+    for (y, z), r in ((marks["bagCoin"], .016), (marks["bagKey"], .0105)):
         seat, n = door.seat((y, z), -1)
         hw("Oxide").bar(seat - 0.002 * n, seat + 0.0011 * n, r, 32)
         hw("Brushed").revolve(seat, n, [
@@ -377,8 +397,8 @@ def luggage_latch(hw, door):
         ], 32)
     # Closed position of the folding pull. Its round thumb rest sits in
     # the larger recess in 0446. In 0466 the same arm is swung outward.
-    a, n = door.seat((-1.6569, -.3391), -1)
-    b, _ = door.seat((-1.6222, -.3359), -1)
+    a, n = door.seat(marks["bagKey"], -1)
+    b, _ = door.seat(marks["bagCoin"], -1)
     arm = unit(b - a)
     hw("Brushed", "BaggageRelease").box(
         .5 * (a + b) + .003 * n, (.037, .009, .004), .0016, 2,
@@ -388,8 +408,9 @@ def luggage_latch(hw, door):
         (.002, .014), (.004, .014), (.005, .0125), (.0052, .010)
     ], 24)
     stud(hw("Fasteners"), a + .0045 * n, n, .0032)
-    for y, z in ((-1.6459, -0.3265), (-1.6801, -0.3281), (-1.6441, -0.3467), (-1.6784, -0.348)):
-        stud(hw("Brass"), *door.seat((y + .0003, z - .0022), -1), 0.0026)
+    a, b, c = (marks[f"bagPin{i}"] for i in range(1, 4))
+    for uv in (a, b, c, b + c - a):
+        stud(hw("Brass"), *door.seat(uv, -1), .0026)
 
 
 def refuelling_plate(hw, wall, side, marks):
@@ -429,13 +450,11 @@ def refuelling_plate(hw, wall, side, marks):
 
 
 def boarding(assembly):
-    door = Cast(assembly.meshes["Airframe/CabinStripe"])
     hw = assembly.group("Airframe/ExteriorHardware", "cabin_exterior")
     for s in (-1, 1):
         side = "Left" if s < 0 else "Right"
         part = assembly.group("Airframe/Doors/" + side, "cabin_exterior")
         hinges(part, hw, s)
-    luggage_latch(assembly.group("Airframe/Doors/Baggage", "cabin_exterior"), door)
     belly = Cast(assembly.meshes["Airframe/GearStruts"], 2)
     for loc in ((-0.082, 0.891), (0.082, 0.891), (0, 0.39)):
         p, n = belly.seat(loc, -1)
@@ -791,6 +810,17 @@ def elevator_root(assembly, hw, moving, s):
     stud(hw("Fasteners", "RootBolts"), end + s * .009 * X, s * X, .005)
 
 
+def nose_pressing(x, side):
+    """Local XY on the upper elevator. The edge changes pitch at the three bearings."""
+    # 0474 at the port horn, 0476 and 0477 at the two starboard recesses.
+    heads = {
+        -1.410: (-1.404, -.0275), .620: (.6277, -.0274), .702: (.7028, -.0308),
+        .726: (.7296, -.0296), .892: (.8935, -.0295), .946: (.948, -.030),
+        .970: (.9745, -.0305),
+    }
+    return heads.get(round(x, 4), (x, -.031)) if side > 0 else (x, -.031)
+
+
 def tail_hinges(assembly):
     """Fit the moving surfaces to the clevises and fixed hinge pins."""
     hw = assembly.group("Airframe/TailServices", "cabin_exterior")
@@ -811,7 +841,7 @@ def tail_hinges(assembly):
         for x in (b + offset for b in ELEV_BEADS for offset in (-0.012, 0.012)):
             if min(abs(x - c) for c in CLEVISES) > 0.063:
                 for face in (-1, 1):
-                    pressed.head(*skin.seat((s * (x - rib_start(x)), -0.031), face))
+                    pressed.head(*skin.seat(nose_pressing(s * (x - rib_start(x)), face), face))
             for face in (-1, 1):
                 if s > 0 and TRIM_EDGES[0] <= x <= TRIM_EDGES[1]:
                     if x <= TRIM_EDGES[0] + .003 or x >= TRIM_EDGES[1] - .003:
@@ -835,14 +865,27 @@ def tail_hinges(assembly):
                     CLEVISES[0]: (0.0254, 0.0508),
                     CLEVISES[1]: (0.0165, 0.0395),
                 }[station]
-                for offset in pitch:
+                for nominal in pitch:
                     for face in (-1, 1):
+                        offset = nominal
                         setback = 0.0267 if station < 0.6 else 0.030 + 0.001 * (offset > 0.03)
+                        if s > 0 and face > 0:
+                            # The two inner pitches share a die. The middle pair is staggered.
+                            if station < .6:
+                                offset = .02695 if offset < .03 else .0539
+                                setback = .02825
+                            else:
+                                setback = .0262 if offset < .03 else .0298
+                                offset = (.0161 if sign < 0 else .0177) if offset < .03 else .0394
                         pt, n = skin.seat((x + sign * offset, -setback), face)
                         stud(moving("Fasteners", "HingeScrews"), pt, n, 0.004)
         # Outside pocket has a flush row and a single large screw on the fixed lip.
-        for x in (1.4633, 1.4903, 1.5173, 1.5363):
-            pressed.head(*skin.seat((s * x, -.0262), 1))
+        outer = ((1.458, .028), (1.4912, .0233), (1.5254, .024), (1.550, .0221))
+        if s > 0:
+            outer = [(x, .0262) for x in (1.4633, 1.4903, 1.5173, 1.5363)]
+        for x, setback in outer:
+            host = skin if x < 1.544 else Cast(assembly.meshes["ControlSurfaces/Elevator/BalanceHorn"], 2)
+            pressed.head(*host.seat((s * x, -setback), 1))
         stud(hw("Fasteners", "HornBolts"), np.array([1.4664 * s, -4.8179, -.1853]), Z, 0.0051)
         elevator_root(assembly, hw, moving, s)
     from skin_foils import fin_aft
@@ -952,7 +995,7 @@ def build(assembly):
     aerials(assembly)
     boarding(assembly)
     # Keep the flange hardware on the probe seat measured in 0432–0434.
-    airframe_hardware.pitot_probe(assembly, assembly.stage, (-1.6472, .3161))
+    airframe_hardware.pitot_probe(assembly, assembly.stage, (-1.6472, .3161), surveyed=True)
     airframe_hardware.fuel_vent_tube(assembly, assembly.stage)
     airframe_hardware.stall_warning(assembly, assembly.stage, 91.25 * INCH)
     ports(assembly, Cast(assembly.meshes["Airframe/HighWingTrim"], 2))

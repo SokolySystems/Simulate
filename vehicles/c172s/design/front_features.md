@@ -1,8 +1,8 @@
-# 172S front sheet survey
+# 172S exterior sheet survey
 
-This candidate covers the cheeks, door hardware, steps and part of the cowling.
-The port windscreen flange and oil aperture still disagree across photographs.
-The fitted rows are provisional. Neither tail has passed photographic acceptance.
+These tables cover portions of the fuselage, doors, wing and tail. The port
+windscreen flange and the transition to the baggage stripes still disagree
+across photographs. Neither tail has passed photographic acceptance.
 
 ## Coordinates and provenance
 
@@ -29,6 +29,24 @@ of IMG_NNNN.jpg. The rms_px column gives the fitting residual in the 2600 px
 image, by centre or by assembly for a rigid tread. A single ray may fit exactly.
 Use additional views and the reprojected composed stage to assess accuracy.
 
+## Other common hardware
+
+Keep the following tables in the same directory as the front survey. A blank
+residual means there was no direct fit at that point. Rows marked `pitch`
+continue a measured run or interpolate a station with a withheld observation.
+
+| Source table | Host and coordinates in millimetres |
+| --- | --- |
+| [Baggage](baggage_features.csv) | Port Y,Z. The jamb stays fixed and the six lock and release marks move with the baggage leaf. |
+| [Cone](cone_features.csv) | Fixed tail Y,Z. The two sides have independent pitches. A negative side selects port. |
+| [Fin](fin_features.csv) | Y,Z on the fixed fin or in the neutral local frame of the rudder. Keep the four lap drives before the upper return in each group. |
+| [Pitot](pitot_features.csv) | X,Y on the lower face of the port wing. |
+
+Resolve seats on the finished meshes. The rudder chart origin is its hinge
+mount, so the cap and lap rotate together. The outlying upper port screw
+retains its earlier seat because the ray misses the fixed sheet. Recheck it
+against the cap silhouette before changing the seam.
+
 ## Rebuilding and checking
 
 Install the survey after transport and fairing in [skin.py](../tools/skin.py).
@@ -42,9 +60,15 @@ directory with the source spec during a rebuild. Without the survey it uses
 the original spec. [N642SP](n642sp_stripes.json) provides sampled upper and
 lower Y,Z edges in **metres** for each side. Clip them directly to their sheets.
 Applying the old station conversion again would move them twice. The source
-and RMS describe the observed front segment. A provisional cubic continuation
-joins the maroon and navy edges to their old aft tips beyond Y = −1.12 m on
-port and −1.61 m on starboard. Replace those spans when measuring the aft views.
+and RMS describe the observed front segment. The aft fields refer to the
+continuation measured across the baggage panel and tail. Recheck the overlap
+in 0435 and 0446 whenever either camera or the cabin changes.
+
+[N642SP marks](n642sp_marks.json) supplies a separate affine frame on each side
+for every registration character and each existing fin word. The first two
+columns map stencil X,Y or the fin template Y,Z into sheet Y,Z in metres.
+The third column gives the offset in metres. The small two-colour sweep moves
+with SP. Reuse the original word templates when correcting the placement.
 N172SP retains its own paint and has no survey override.
 
 Follow the [candidate rebuild](visual.md). Check both composed roots, the

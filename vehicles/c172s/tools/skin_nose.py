@@ -57,16 +57,15 @@ def replace(rows, section_range, ring, shell, axis, side, host):
 
 def oil_rim(margin):
     """Nearly semicircular outer end, flat hinge line. Fit 0459 in the plane of the deck."""
-    # Coordinates in the deck plane in mm, going from aft to forward
-    # around the latch. The inboard hinge is inclined by 7 degrees.
+    # 0459, traced on the unrolled deck before cutting the common rim.
     spans = (
-        [(235.5, 1200), (236, 1197), (239, 1195), (244, 1195)],
-        [(244, 1195), (270, 1195), (291, 1194), (306, 1197)],
-        [(306, 1197), (351, 1204), (400, 1227), (402, 1269)],
-        [(402, 1269), (402, 1303), (363, 1331), (324, 1331)],
-        [(324, 1331), (298, 1331), (284, 1331), (262, 1331)],
-        [(262, 1331), (257, 1331), (253, 1329), (252, 1325)],
-        [(252, 1325), (246, 1281), (241, 1241), (235.5, 1200)],
+        [(249, 1215.4), (250, 1214), (252, 1214), (255, 1214)],
+        [(255, 1214), (270, 1214), (291, 1214), (314.4, 1214.2)],
+        [(314.4, 1214.2), (352, 1214.2), (402, 1238), (401, 1277)],
+        [(401, 1277), (400, 1301), (359, 1326), (312.5, 1327.6)],
+        [(312.5, 1327.6), (290, 1328.5), (260, 1329), (244.3, 1329.3)],
+        [(244.3, 1329.3), (240, 1329.3), (239, 1328.5), (239.2, 1325.4)],
+        [(239.2, 1325.4), (242, 1284.7), (245, 1244.1), (249, 1215.4)],
     )
     pts = []
     for knots, count in zip(spans, (5, 6, 16, 16, 6, 5, 11)):
@@ -74,9 +73,6 @@ def oil_rim(margin):
         t = np.arange(count)[:, None] / count
         pts.extend((1-t)**3*a + 3*t*(1-t)**2*b + 3*t**2*(1-t)*c + t**3*d)
     edge = np.array(pts) / 1000
-    # The forward crown and its button row sit slightly farther forward.
-    t = np.clip((edge[:, 1] - 1.27) / .050, 0, 1)
-    edge += t[:, None] * [.00055, .00106]
     forward = unit(np.roll(edge, -1, axis=0) - edge)
     normal = forward @ np.array([[0, 1], [-1, 0]])
     return edge + margin * unit(normal + np.roll(normal, 1, axis=0))
@@ -84,7 +80,7 @@ def oil_rim(margin):
 
 def latch(part, host):
     """Recessed round slotted cam. The piano hinge is beneath the sheet."""
-    p, n = host.seat((.34335, 1.2639), 1)
+    p, n = host.seat((.34384, 1.27166), 1)
     part("Oxide").revolve(p, n, [(-0.003, 0.013), (0.0008, 0.013)], 32)
     part("Enamel").revolve(p, n, [(0.0006, 0.0117), (0.0016, 0.0117), (0.0019, 0.0107)], 32)
     u = unit(np.cross(n, X + Y))
@@ -107,12 +103,12 @@ def plating(assembly, side, upper, rows, shell):
         leaf = assembly.group("Airframe/Doors/Oil", "nose_cowling") if side == 1 else part
         lid = leaf("Enamel", "OilDoor" if side == 1 else "ServiceDoor")
         contours = []
-        for margin in (0, 0.0023):
+        for margin in (0, .0015 if side == 1 else .0023):
             if side == 1:
                 line = oil_rim(margin)
             else:
-                size = np.subtract([0.078, 0.145], 2 * margin)
-                line = rounded(*size, 0.038 - margin, 12) + [1.1536, 0.1893]
+                size = np.subtract([0.076, 0.142], 2 * margin)
+                line = rounded(*size, 0.038 - margin, 12) + [1.1776, 0.1858]
             contours.append(np.array([host.point(q, out) for q in line]))
         outer, inner = contours
         joint(part("DoorSeal"), outer, inner, normal)
@@ -146,7 +142,7 @@ def plating(assembly, side, upper, rows, shell):
 def exhaust(part, rim, host):
     """Flared exit, rolled nozzle and visible dark bore on the starboard side."""
     p = host.point((0.223, 1.612), -1)
-    end = np.array([0.312, 1.597, -0.654])
+    end = np.array([0.323, 1.537, -0.651])
     n = unit(end - p)
     grid(part("Heat"), [rim, rim + 0.037 * Z], True, True)
     part("HardRubber").cap((rim + 0.037 * Z)[::-1])

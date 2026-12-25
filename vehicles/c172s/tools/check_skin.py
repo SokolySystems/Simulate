@@ -371,7 +371,11 @@ def gaps(m):
             slot(map_point("wing", [s*x + .067, y, .74]), -Z, "WingServices/Seam", "HighWingTrim WingServices/Enamel")
     for y, z in ((-1.604, -0.24), (-1.2168, -0.10), (-1.2266, -0.30)):
         slot([-0.3, y, z], -X, "DoorRebates", "CabinWhite CabinStripe")
-    slot(map_point("body", [0.3988, 1.268, 0.27]), Z, "CowlHardware/DoorSeal", "NoseCowlingWhite Doors/Oil/OilDoor")
+    # 0459 moved the outer arc. Sample the recessed gap and verify both banks.
+    slot([.4022, 1.195, .27], Z, "CowlHardware/DoorSeal", "NoseCowlingWhite Doors/Oil/OilDoor")
+    for x, bank in ((.400, "Doors/Oil/OilDoor"), (.404, "NoseCowlingWhite")):
+        hit = intersections([x, 1.195, .27], Z, m[bank])
+        check(np.any((hit > 0) & (hit < .1)), f"missing oil opening bank on {bank}")
     print("recessed door, cowl, oil and inspection joints clear")
 
 

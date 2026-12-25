@@ -1,0 +1,21 @@
+id,host,side,y_mm,z_mm,source,rms_px
+P.finCap.0,fin,-1,-5173.71,1766.778,0448 photo,0.22
+P.finCap.1,fin,-1,-5096.835,1766.704,0448 pitch,
+P.finCap.2,fin,-1,-5033.355,1766.482,0448 photo,0.49
+P.finCap.3,fin,-1,-4936.879,1765.964,0448 photo,0.09
+P.finCap.4,fin,-1,-5206.788,1830.469,"0448 ray misses upper panel, carried seat",18.69
+P.rudCap.0,rud,-1,-564.813,1741.76,0448 photo,0.05
+P.rudCap.1,rud,-1,-656.843,1739.139,0448 photo,0.04
+P.rudCap.2,rud,-1,-773.907,1735.754,0448 pitch,
+P.rudCap.3,rud,-1,-871.679,1732.941,0448 photo,0.0
+P.rudCap.4,rud,-1,-588.534,1784.648,0448 photo,0.0
+S.finCap.0,fin,1,-5158.02,1754.357,0452 photo,0.0
+S.finCap.1,fin,1,-5085.035,1753.461,0452 pitch,
+S.finCap.2,fin,1,-5025.51,1752.73,0452 photo,0.0
+S.finCap.3,fin,1,-4931.51,1752.03,"0452 occluded, pitch",
+S.finCap.4,fin,1,-5203.321,1821.795,0452 photo,0.0
+S.rudCap.0,rud,1,-546.154,1731.757,0452 photo,0.58
+S.rudCap.1,rud,1,-635.457,1732.891,0452 photo,0.58
+S.rudCap.2,rud,1,-751.665,1733.841,0452 pitch,
+S.rudCap.3,rud,1,-848.288,1734.767,0452 photo,0.07
+S.rudCap.4,rud,1,-565.758,1775.616,0452 photo,0.0

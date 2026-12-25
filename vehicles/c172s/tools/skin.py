@@ -129,6 +129,9 @@ def build(output, inside=None):
     skin_access.install(assembly)
     skin_access.upper_joints(assembly)
     skin_features.install(assembly)
+    skin_rivets.tail_ports(assembly)
+    skin_rivets.cap_rows(assembly)
+    skin_fittings.lift_struts(assembly)
     if inside is not None:
         write_sections(inside, assembly.meshes, glass)
     skin_join.sew(assembly)

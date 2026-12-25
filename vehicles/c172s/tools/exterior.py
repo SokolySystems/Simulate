@@ -248,7 +248,7 @@ def build(assembly, base):
 
 def grab_handle(part, side, a, b):
     """Build the raised bow from its two foot centres on the final cowling."""
-    normal = unit(side * 0.55 * X + Z)
+    normal = unit(side * 0.62 * X + Z)
     delta = b - a
     for foot in [a, b]:
         part("WhitePaint").bar(foot - 0.004 * normal, foot + 0.002 * normal, 0.008, 12)
@@ -258,10 +258,10 @@ def grab_handle(part, side, a, b):
             (0, -0.003),
             (0, 0.011),
             (0.025, 0.017),
-            (0.078, 0.021),
-            (0.15, 0.022),
-            (0.85, 0.022),
-            (0.922, 0.021),
+            (0.078, 0.024),
+            (0.15, 0.025),
+            (0.85, 0.025),
+            (0.922, 0.024),
             (0.975, 0.017),
             (1, 0.011),
             (1, -0.003),

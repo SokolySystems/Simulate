@@ -1,5 +1,8 @@
 """Fastener runs and overlapping skins, registered in the local frame of each host."""
 
+import csv
+from pathlib import Path
+
 import numpy as np
 from skin_mesh import Cast, Fasteners, grid, pierce, joint, stud
 from skin_foils import BREAK, FLAP_BEADS, OUTER, wing_edges, wing_control, stamps, fin_aft
@@ -41,9 +44,28 @@ def tail_ports(assembly):
     base = assembly.meshes["Airframe/TailCone"]
     hw = assembly.group("Airframe/TailServices", "cabin_exterior")
     skin = Cast(base)
-    center = [-4.0732, -0.1174]
+    marks = {}
+    with (Path(__file__).resolve().parents[1] / "design/cone_features.csv").open() as stream:
+        for row in csv.DictReader(stream):
+            marks[row["id"]] = (int(row["side"]), .001 * np.array([
+                float(row["y_mm"]), float(row["z_mm"])]))
+    rivets = Fasteners(assembly.group("Airframe/Rivets", "cabin_exterior")("Rivet", "Cone"))
+    seams = assembly.group("Airframe", "cabin_exterior")("Seam", "LapJoints")
+    for side, uv in marks.values():
+        rivets.head(*skin.seat(uv, side))
+    for run_name in ("portUpper", "starUpper", "portLower", "starLower"):
+        row = sorted((q[0], q[1] - .009, side) for key, (side, q) in marks.items()
+                     if key.startswith(run_name + "."))
+        for i in range(0, len(row) - 1, 6):
+            start, stop = row[i], row[min(i + 6, len(row) - 1)]
+            lap(seams, skin, start[2], start[:2], stop[:2])
+    # The square and oblique views give different cover stations on the two sides.
+    ports = {
+        -1: ((-3.920, .335), ((-3.865, .337), (-3.955, .378), (-3.945, .277))),
+        1: ((-3.982, .326), ((-3.925, .331), (-4.019, .368), (-3.990, .270))),
+    }
     radial = np.stack(circle(40), 1)
-    for side in (-1, 1):
+    for side, (center, screws) in ports.items():
         outer, inner = [
             np.array([skin.point(center + r * q, side) for q in radial]) for r in (0.0691, 0.0684)
         ]
@@ -51,58 +73,19 @@ def tail_ports(assembly):
         joint(hw("Seam"), outer, inner, side * X)
         hw("Enamel").cap(inner[::side])
         # Bolt triangle is clocked, with its forward screw above the centreline.
-        for q in ((-4.0162, -.1084), (-4.1128, -.0786), (-4.0895, -.1725)):
+        for q in screws:
             p, n = skin.seat(q, side)
             stud(hw("Fasteners"), p, n, 0.005)
     # Blank anodised ID plate under the port inspection cover in 0469.
-    corners = np.array([[-4.0802, -.2067], [-4.2023, -.2081],
-                        [-4.2014, -.2568], [-4.0778, -.2497]])
+    corners = np.array([[-3.943, .237], [-4.064, .252], [-4.071, .198], [-3.949, .189]])
     loops = [np.array([skin.point(q, -1, h) for q in corners]) for h in (-0.001, 0.0014)]
     hw("Heat", "IdentificationPlate").loft([loop[::-1] for loop in loops])
     for q in 0.90 * corners + 0.10 * corners.mean(0):
         stud(hw("Brushed"), skin.point(q, -1, 0.0014), -X, 0.0023)
 
 
-def baggage_posts(heads, wall):
-    """Double forward and single aft runs around the baggage opening."""
-    rows = [
-        [(-1294.7, -8.7), (-1291.8, -36.6), (-1291.3, -59.2), (-1290.2, -79),
-         (-1289.4, -101.8), (-1289.7, -140.8), (-1292.2, -180.2), (-1293.2, -217.6),
-         (-1295.4, -254.9), (-1297.6, -289.1), (-1299.4, -323.4),],
-        [(-1249.6, -6), (-1276.4, -32.2), (-1275.1, -55.5), (-1271.2, -90.3),
-         (-1254.5, -123.1), (-1271.9, -143.2), (-1274, -155), (-1273.6, -191.2),
-         (-1273.7, -227.3), (-1275.7, -263.3), (-1278.9, -294.2), (-1280, -326.8),
-         (-1280.9, -357.3), (-1285.2, -382.9), (-1288.3, -404.5),],
-        [(-1748.5, -29.1), (-1746.9, -62.9), (-1748.3, -98.2), (-1746.6, -132.4),
-         (-1744.7, -166.3), (-1742.8, -200.6), (-1740.6, -233.8), (-1738.5, -265.4),
-         (-1735.9, -295.8), (-1733.2, -325.1), (-1730, -349.1), (-1727.7, -374.9),
-         (-1724.9, -396.6), (-1723.4, -418.1),],
-    ]
-    for row in rows:
-        for yz in row:
-            heads.head(*wall.seat(np.array(yz) * .001, -1))
-
-
-def baggage_frame(heads, wall, seams):
-    """The pressed door leaf is smooth. Both rows of buttons belong to the frame."""
-    # 0446 upper doubler and sill, 0466 aft lap. The bottom pitches
-    # shorten around the hinge reinforcement. Values in millimetres.
-    rows = [
-        [(-1323, 26.2), (-1356.3, 24.3), (-1389, 22.6), (-1429.1, 20.9),
-         (-1468.5, 20.3), (-1508.3, 18.1), (-1547.9, 17.1), (-1588.6, 15.6),
-         (-1628.4, 14.5), (-1677.7, 12.9), (-1717.8, 12.2), (-1744.4, 10.6),
-         (-1779, 8.4), (-1820.8, 8.2)],
-        [(-1769, -348.5), (-1809, -348), (-1849, -348)],
-        [(-1211.9, -356.3), (-1247.3, -356.7), (-1282.9, -356.7), (-1301.9, -355.1)],
-        [(-1311.6, -439.5), (-1315.9, -459.4), (-1321.8, -474.9)],
-        [(-1719.3, -443.5), (-1718.9, -453.7), (-1718, -470.1)],
-        [(-1772.6, -86.3), (-1800.4, -68.7), (-1765, -24.6)],
-        [(-1788, 34.5), (-1801.3, 74.1)],
-        [(-1596.3, 110.0), (-1618.6, 80.7), (-1644, 56.8), (-1669, 35)],
-    ]
-    for row in rows:
-        for yz in row:
-            heads.head(*wall.seat(np.array(yz) * 0.001, -1))
+def baggage_frame(wall, seams):
+    """Folded edges under the separately measured jamb fasteners."""
     for a, b in [
         ((-1.721, -0.356), (-1.859, -0.355)),
         ((-1.302, -0.362), (-0.678, -0.365)),
@@ -117,7 +100,6 @@ def baggage_frame(heads, wall, seams):
 def fuselage(assembly):
     meshes = assembly.meshes
     part = assembly.group("Airframe/Rivets", "cabin_exterior")
-    tail = Cast(meshes["Airframe/TailCone"])
     cheek = Mesh()
     for name in ("CabinWhite", "NoseCowlingWhite"):
         m = meshes["Airframe/" + name]
@@ -125,23 +107,11 @@ def fuselage(assembly):
     wall = Cast(cheek)
     doors = Cast(meshes["Airframe/CabinStripe"])
     belly = Cast(meshes["Airframe/GearStruts"], 2)
-    aft = Fasteners(part("Rivet", "Cone"))
     frames = Fasteners(part("Rivet", "Frames"))
     panels = Fasteners(part("Rivet", "Doors"))
     keel = Fasteners(part("Rivet", "Belly"))
     seams = assembly.group("Airframe", "cabin_exterior")("Seam", "LapJoints")
     for side in (-1, 1):
-        # The cover in 0469 sits between two close parallel lines of heads.
-        run(aft, tail, side, (-3.9781, -.04197), (-4.1425, -.04568), .041)
-        run(aft, tail, side, (-3.9914, -.18774), (-4.1908, -.19113), .040)
-        for a, b in [((-1.883, .071), (-3.9781, -.04197)), ((-3.9781, -.04197), (-4.36, -.046)),
-                     ((-1.883, -.348), (-4.368, -.303))]:
-            if a[0] != -3.9781:
-                run(aft, tail, side, a, b)
-            gap = .0020 if a[0] == -3.9781 else .009
-            lap(seams, tail, side, np.subtract(a, [0, gap]), np.subtract(b, [0, gap]))
-        if side < 0:
-            baggage_posts(frames, wall)
         # Post and three staggered runs along the quarter-light doubler in 0435.
         run(frames, wall, side, (-.604, .097), (-1.210, .057), .029)
         run(frames, wall, side, (-.617, .069), (-1.225, .036), .033)
@@ -150,7 +120,7 @@ def fuselage(assembly):
         if side > 0:
             run(frames, wall, side, (-1.78, 0.023), (-1.30, 0.018))
         else:
-            baggage_frame(frames, wall, seams)
+            baggage_frame(wall, seams)
         # Smooth door leaf in 0435 and 0458. The lower and forward rows
         # are on the fixed surround, except for the moving hinge leaves.
         run(panels, doors, side, (-0.523, -0.352), (-0.523, 0.018), 0.031)
@@ -158,13 +128,6 @@ def fuselage(assembly):
             run(keel, belly, -1, (x * side, -1.79), (x * side, 1.044), 0.038)
         lap(seams, belly, -1, (0.014 * side, -1.79), (0.014 * side, 1.044))
         run(keel, belly, -1, (0.29 * side, -1.79), (0.29 * side, 1.044), 0.048)
-    hardware = assembly.group("Airframe/ExteriorHardware", "cabin_exterior")
-    stud(hardware("Fasteners"), *wall.seat((-1.7692, -0.1797), -1))
-    # Exposed shoulder and drive below the glazing in 0467. The removable
-    # triangular tab present in 0446 does not belong to the fixed doubler.
-    p, n = wall.seat((-1.6701, 0.0827), -1)
-    hardware("Oxide").revolve(p, n, [(-0.002, 0.007), (0.0009, 0.007), (0.0015, 0.006)], 24)
-    stud(hardware("Fasteners"), p + 0.0009 * n, n, 0.0056)
 
 
 def hinge_return(group, side):
@@ -189,6 +152,33 @@ def hinge_return(group, side):
             grid(edge, hem, side > 0)
 
 
+def cap_rows(assembly):
+    """Install the fixed fin and moving rudder cap rows in their own finished charts."""
+    mounts = {
+        "fin": ("Airframe/Fin", "Airframe/TailServices", "cabin_exterior", "FinBolts", "FinCapSeam"),
+        "rud": ("ControlSurfaces/Rudder/Surface", "ControlSurfaces/Rudder", "rudder", "CapBolts", "CapSeam"),
+    }
+    with (Path(__file__).resolve().parents[1] / "design/fin_features.csv").open() as stream:
+        entries = list(csv.DictReader(stream))
+    for key, (surface, path, role, bolts, seam) in mounts.items():
+        host = Cast(assembly.meshes[surface])
+        group = assembly.group(path, role)
+        for side in (-1, 1):
+            row = [
+                .001 * np.array([float(r["y_mm"]), float(r["z_mm"])])
+                for r in entries if r["host"] == key and int(r["side"]) == side
+            ]
+            if len(row) != 5:
+                raise ValueError(f"Incomplete cap survey for {key} side {side}")
+            for uv in row:
+                stud(group("Fasteners", bolts), *host.seat(uv, side), .0055)
+            # Four in line at the lap. The fifth secures the higher return.
+            dz = .006 if key == "fin" else .009
+            start, end = row[0] - [0, dz], row[3] - [0, dz]
+            direction = (end - start) / abs(end[0] - start[0])
+            lap(group("Seam", seam), host, side, start - direction * .012, end + direction * .014)
+
+
 def cap_hardware(assembly, fin):
     """Upper seam, mounts and the two rows of dimpled fasteners in 0448/0452."""
     from skin_foils import RUDDER
@@ -199,17 +189,8 @@ def cap_hardware(assembly, fin):
         # Narrow rolled splice at the aft end of the fixed spar fairing.
         flange = group("LapEdge", "SparFlange")
         lap(flange, fin, side, (-5.402, 1.301), (-5.435, 1.382), 1.3)
-        lap(group("Seam", "FinCapSeam"), fin, side, (-5.123, 1.300), (-5.404, 1.286))
-        lap(moving("Seam", "CapSeam"), rudder, side,
-            np.array([-5.448, 1.307]) - RUDDER[1:], np.array([-5.885, 1.285]) - RUDDER[1:])
         lap(moving("LapEdge", "CapFold"), rudder, side,
             np.array([-5.472, 1.307]) - RUDDER[1:], np.array([-5.504, 1.387]) - RUDDER[1:])
-        for yz in [(-5.3853, 1.3017), (-5.3079, 1.3018), (-5.2449, 1.3024),
-                   (-5.146, 1.303), (-5.4364, 1.3687)]:
-            stud(group("Fasteners", "FinBolts"), *fin.seat(yz, side), 0.0055)
-        for yz in [(-5.4811, 1.319), (-5.5754, 1.317), (-5.6958, 1.314),
-                   (-5.7963, 1.311), (-5.5049, 1.3578)]:
-            stud(moving("Fasteners", "CapBolts"), *rudder.seat(yz - RUDDER[1:], side), 0.0055)
         for yz in [(-4.321, 0.355), (-4.365, 0.3835), (-4.399, 0.419), (-4.438, 0.455)]:
             stud(group("Fasteners", "FilletBolts"), *fin.seat(yz, side), 0.0048)
         seam = group("Seam", "DorsalSeam")
@@ -378,7 +359,6 @@ def window_doubler(assembly):
 
 def build(assembly, base):
     window_doubler(assembly)
-    tail_ports(assembly)
     fuselage(assembly)
     flight(assembly, base)
 

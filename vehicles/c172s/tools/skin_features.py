@@ -1,4 +1,4 @@
-"""Measured front hardware shared by the two station-frame airframes.
+"""Measured exterior hardware shared by the two station-frame airframes.
 
 The survey uses millimetres in the side (Y,Z) or top (X,Y) chart. Resolve
 the third coordinate and the seat normal only after the final cuts and fairing.
@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from exterior import grab_handle
-from skin_fittings import door_latch, refuelling_plate
+from skin_fittings import door_latch, luggage_latch, refuelling_plate
 from skin_mesh import Cast, Fasteners, stud
 from skin_rivets import lap
 from surfaces import Mesh, X, Y, Z, rounded
@@ -37,7 +37,7 @@ def cheek(meshes):
     """A single outer envelope at the joins between the cowl, cabin and belly."""
     body = Mesh()
     for name in ("CabinWhite", "NoseCowlingWhite", "NoseCowlingStripe",
-                 "GearStruts", "CowlHardware/ServiceDoor"):
+                 "GearStruts", "CowlHardware/ServiceDoor", "TailCone"):
         m = meshes["Airframe/" + name]
         body.add(np.vstack(m.points), np.vstack(m.faces), np.vstack(m.normals))
     return Cast(body)
@@ -71,7 +71,11 @@ def hinge_leaf(part, door, side, pin, marks, name):
     seats = [uv for key, uv in marks.items() if key.startswith(name + ".")]
     length = -min(y for y, _ in seats) + .010
     lower = name == "hingeLower"
-    drop = -.008 if side < 0 else -.005 if lower else 0.
+    # The port leaf centreline is offset from the pin in the oblique
+    # exposure. Keep the bearing fixed and align the stamped web with it.
+    inset = (.013 if lower else -.006) if side < 0 else 0.
+    origin += inset * Z
+    drop = (-.006 if lower else -.008) if side < 0 else -.005 if lower else 0.
     spans = ((0., .024), (.5, .024), (.76, .021), (.93, .014), (1., .006)) if lower else (
         (0., .021), (.6, .020), (.82, .017), (.94, .011), (1., .005)
     )
@@ -85,7 +89,10 @@ def hinge_leaf(part, door, side, pin, marks, name):
     part("Enamel").bar(origin + .001 * n - .012 * Y, end + .001 * n + .024 * Y,
                        .006, 12, .002)
     for y, z in seats:
-        stud(part("Enamel", "HingeHeads"), origin + y * Y + z * Z, n, .00315)
+        head = origin + y * Y + (z - inset) * Z
+        part("Enamel", "HingeHeads").revolve(head, n, [
+            (-.001, .00315), (.0002, .00315), (.00047, .0027),
+            (.00047, .00228), (.00008, .00202)], 12)
 
 
 def static_placard(hw, wall, center):
@@ -113,6 +120,36 @@ def static_placard(hw, wall, center):
                 ink.cap(np.array([lift(q, .00068) for q in (a - v, b - v, b + v, a + v)]))
 
 
+def baggage(assembly, wall, frames):
+    """Keep the surround fixed and the release and four lock screws on the leaf."""
+    path = "Airframe/Doors/Baggage"
+    door = Cast(assembly.meshes[path + "/CabinStripe"])
+    heads = Fasteners(frames("Rivet", "BaggageHeads"))
+    fixed = assembly.group("Airframe/ExteriorHardware", "cabin_exterior")
+    marks = {}
+    with (Path(__file__).resolve().parents[1] / "design/baggage_features.csv").open() as stream:
+        for row in csv.DictReader(stream):
+            key = row["id"]
+            uv = .001 * np.array([float(row["y_mm"]), float(row["z_mm"])])
+            if row["host"] == "bag":
+                marks[key] = uv
+            elif key in ("bagBolt", "bagTop"):
+                stud(fixed("Fasteners", "BaggageStuds"), *wall.seat(uv, -1), .004)
+            else:
+                heads.head(*wall.seat(uv, -1), .00255)
+    luggage_latch(assembly.group(path, "cabin_exterior"), door, marks)
+
+
+def pitot_flange(assembly):
+    """Resolve 0432–0434 drive locations on the finished lower wing."""
+    wing = Cast(assembly.meshes["Airframe/HighWingTrim"], 2)
+    group = assembly.group("Airframe/WingHardware", "cabin_exterior")
+    with (Path(__file__).resolve().parents[1] / "design/pitot_features.csv").open() as stream:
+        for row in csv.DictReader(stream):
+            xy = .001 * np.array([float(row["x_mm"]), float(row["y_mm"])])
+            stud(group("Fasteners", "PitotBolts"), *wing.seat(xy, -1), .0055)
+
+
 def install(assembly):
     """Seat the measured runs and fittings on their fixed or moving hosts."""
     meshes = assembly.meshes
@@ -123,6 +160,14 @@ def install(assembly):
     cowl = assembly.group("Airframe/CowlHardware", "nose_cowling")
     hw = assembly.group("Airframe/ExteriorHardware", "cabin_exterior")
     seams = assembly.group("Airframe", "cabin_exterior")("Seam", "LapJoints")
+    # Upper shoulder washers and crosses seen edge-on in 0437 and 0440.
+    bowl = Cast(meshes["Airframe/NoseBowl/WhitePaint"], 1)
+    for z, x in ((.17128, -.35378), (.21091, -.25336), (.16227, .34081)):
+        p, n = bowl.seat((z, x), 1)
+        hw("Brushed", "BowlWashers").bar(p - .0007*n, p + .0004*n, .0098, 20)
+        stud(hw("Fasteners", "BowlDrives"), p, n, .0052)
+    pitot_flange(assembly)
+    baggage(assembly, wall, frames)
     features = survey()
     static_placard(hw, wall, features["P.placard.0"][0])
     for key, (uv, kind, radius, xy) in features.items():

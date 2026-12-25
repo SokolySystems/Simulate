@@ -29,7 +29,7 @@ def install(assembly):
         plate(service, keel, [x,fs(station)], .064)
     cone = meshes["Airframe/TailCone"]
     plate(service, Cast(cone,2), [0,fs(201)], .047)
-    plate(service, Cast(cone), [fs(178)+.133,.212], .068, 1)
+    # The lateral inspection discs are cut and seated together by tail_ports.
     # The DME shoe straddles the joint between belly and cone.
     both = Mesh()
     for section in (cone, meshes["Airframe/GearStruts"]):
