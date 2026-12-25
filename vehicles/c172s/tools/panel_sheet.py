@@ -68,6 +68,11 @@ def grid(left, right, holes):
     # boundary after spacing its vertical stations, before relaxation.
     x += np.clip((x - .376) / .106, 0, 1) * np.interp(
         z, [BOTTOM, .0, .087, .134, .188, .24], [.010, .012, .022, .026, .027, 0.])
+    # The upper return overhangs the edge of the lower flange. Follow the
+    # seam behind the light in 0397 and 0411, easing back to the rack.
+    x += np.clip((x - .367) / .078, 0, 1) * np.interp(
+        z, [.12, .17, .188, .211, .232, .2515, .266, .279, .292],
+        [0., .011, .010, .022, .033, .031, .024, .011, 0.])
     for _ in range(20):
         for a in (x, z):
             mean = (a[2:, 1:-1] + a[:-2, 1:-1] + a[1:-1, :-2] + a[1:-1, 2:]) / 4
@@ -98,12 +103,22 @@ def setback(x, z):
     return left + .053 * np.maximum(x - .172, 0) + shoulder * blend
 
 
-def extrude(mesh, lattice, front, back):
+def extrude(mesh, lattice, front, back, joint_x=None):
     plane, faces = lattice
     plane = plane.copy()
     plane[:, 1] += setback(plane[:, 0], plane[:, 2])
+    # The filler below the transponder is narrower than the tray above.
+    # Keep the pressed step in depth and ease the joint back to the full
+    # rack width under the bezel. The sheet edge in 0411–0413 is X 168.6.
+    if joint_x is not None:
+        joint = np.isclose(plane[:, 0], joint_x)
+        plane[joint, 0] -= .0034 * np.clip((.046 - plane[joint, 2]) / .010, 0, 1)
+    # The hidden backing narrows behind the right-hand return, where the
+    # glass curves around the sheet. Keep its face and screw plane fixed.
+    scale = .045 * np.clip((plane[:, 0] - .420) / .060, 0., 1.) if back > .700 else 0.
+    depth = back - np.broadcast_to(scale, len(plane))
     mesh.add(plane + front * Y, faces)
-    mesh.add(plane + back * Y, faces[:, ::-1])
+    mesh.add(plane + depth[:, None] * Y, faces[:, ::-1])
     boundary = {}
     for triangle in faces:
         for a, b in zip(triangle, np.roll(triangle, -1)):
@@ -113,7 +128,9 @@ def extrude(mesh, lattice, front, back):
                 boundary[a, b] = None
     levels = np.linspace(front, back, 1 + max(1, round((back - front) / .018)))
     for a, b in boundary:
-        strip = plane[[b, a]][None, :, :] + levels[:, None, None] * Y
+        span = ((levels - front) / (back - front))[:, None]
+        heights = front + span * (depth[[b, a]] - front)
+        strip = plane[[b, a]][None, :, :] + heights[:, :, None] * Y
         i = 2 * np.arange(len(levels) - 1)
         mesh.add(strip, triangles(i, i + 1, i + 3, i + 2))
 
@@ -132,5 +149,7 @@ def build(assembly, path, units):
     for left, right, name in bays:
         bores = [hole for hole in holes if left <= hole[0] < right]
         lattice = grid(left, right, bores)
-        extrude(part("Crackle" if name == "Rack" else "Panel", name), lattice, FRONT, .614)
-        extrude(part("Shroud"), lattice, .614, .703)
+        joint = right if name == "Rack" else left if left > 0 else None
+        face = part("Crackle" if name == "Rack" else "Panel", name)
+        extrude(face, lattice, FRONT, .614, joint)
+        extrude(part("Shroud"), lattice, .614, .703, joint)

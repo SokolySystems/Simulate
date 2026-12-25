@@ -98,19 +98,21 @@ def lettering(path, label, width, height):
         return None
     if name.startswith("Starter"):
         row = int(name[7:] or 0)
-        width -= (1.6 if row in (5, 6, 7) else 0.)
-        return width - .3, (3.92, 1.85, 2.14, 3.91, 3.65, 3.58, 2.21, 2.29, 2.33)[row], 0.
+        width -= (1.6 if row in (3, 5, 6, 7) else 0.)
+        return width - .3, (3.98, 1.94, 2.29, 4.10, 3.65, 3.55, 2.36, 2.36, 2.40)[row], 0.
     if name.startswith("Bus"):
         i = int(name[-1])
         width = (10.95, 9.55, 11.84, 12.83, 15.74, 9.67, 5.5, 8.8, 13.2, 7.9)[i]
-        return width, (3.82, 3.44, 3.31, 3.52, 3.48, 3.28, 3.81, 3.85, 3.76, 3.72)[i], 5.1
+        # Single headings and the two smaller rows over the bus pair
+        # were set separately. Compare 0408 and 0410 at the stroke axes.
+        return width, 3.39 if "\n" in label else 3.88, 5.1
     if name.startswith("Light"):
         if name == "Lights":
             return 15.9, 3.66, 0.
         i = int(name[-1])
-        return (11.2, 9.4, 12.1, 9.8, 9.05, 15., 12.75)[i], (3.73, 3.91, 3.69, 3.91, 3.91, 4.01, 3.51)[i], 4.7
+        return (11.2, 9.4, 12.1, 9.8, 9.05, 15., 12.75)[i], 3.78, 4.7
     if name.startswith("Off"):
-        return 8.5, 3.65 if name == "Off2" else 3.95 if name == "Off4" else 3.81, 0.
+        return 8.5, 3.76, 0.
     if name.startswith(("Breaker", "APRating")):
         return (4.25 if len(label) > 1 else 2.35), 3.85, 0.
     if name.startswith(("Power", "Alternate", "Mixture", "Dimmer1")):
@@ -127,16 +129,16 @@ def lettering(path, label, width, height):
             cap = 3.97
         return width - 2, cap, 0.
     if name.startswith("Vents"):
-        return width - 2.15, 3.33, 0.
+        return width - 2.15, 3.46, 0.
     if name in ("Flaps", "FlapsExtended"):
-        return 40.1, 4.23, 0.
+        return 40.1, 4.26, 0.
     return {
         "BeaconRemote": (27.2, 2.96, 0.),
         "Master": (16.45, 3.15, 0.), "MasterOn": (6.6, 3.7, 0.),
         "Battery": (17.1, 3.0, 0.), "PumpOn": (6.4, 3.8, 0.),
         "Avionics": (20.4, 3.68, 0.), "AvionicsMaster": (17.6, 3.79, 0.),
         "AvionicsOn": (6.2, 3.2, 0.), "AP0": (8., 3.3, 0.), "AP1": (18., 3.3, 0.),
-        "Dimmer0": (21., 3.6, 4.35), "GoAround": (17.2, 3.83, 4.58),
+        "Dimmer0": (21., 3.60, 4.35), "GoAround": (17.2, 3.83, 4.58),
         "Speed": (64.1, 3.30, 0.),
         "TrimDown": (15.03, 3.25, 4.61), "TrimUp": (13.9, 3.34, 4.1),
         "Jack": (9.98, 3.1, 4.49),
@@ -148,26 +150,27 @@ def lettering(path, label, width, height):
 WORD_ENDS = {
     "Starter": ((.39, .49), (-.09, .23), (-.07, -.24)),
     "Starter1": ((-.17, -.05), (-.15, .24), (.26, -.21), (.02, .42), (.51, .56), (.25, .22)),
-    "Starter3": ((-.27, -.02), (-.07, .12), (-.10, .52), (.14, .12)),
-    "Starter4": ((.27, .30), (.14, .52), (.18, -.21)),
+    "Starter3": ((-.54, -.29), (-.43, .03), (-.30, .49), (.14, .12)),
+    "Starter4": ((.02, .30), (.15, .79), (.02, -.24)),
     "Starter5": ((-.38, .15), (-.53, .24)),
     "Starter6": ((-.50, -.12), (-.19, -.36), (-.70, .06), (-.04, -.04), (-.04, .50), (.48, .80)),
-    "Starter7": ((-.07, .28), (.12, .03), (.16, .22), (.58, .18), (.61, .55), (.61, .45), (.31, .70)),
-    "Starter8": ((-.28, .14), (.12, .22), (.06, -.04), (.1, .32), (.29, .45), (.49, .14), (.03, .31)),
+    "Starter7": ((-.48, -.13), (-.30, -.39), (-.26, -.20), (.58, .18), (.61, .55), (.61, .45), (.31, .70)),
+    "Starter8": ((-.17, .26), (.12, .22), (-.06, .07), (.24, .46), (.37, .53), (.33, .14), (.03, .31)),
     "Vents2": ((-.09, .62), (.65, .81)),
     "Vents3": ((-.1, .32), (.04, .94)),
     "Speed": ((.10, .14), (.26, .53), (.39, .72), (1.10, .78), (.38, -.15)),
     "Mixture": ((.33, -.14),),
     "Mixture1": ((.34, .69),),
-    "Mixture2": ((.61, .15),),
+    "Mixture2": ((.43, .12),),
     "Power": ((-.25, .68),),
-    "Power1": ((.07, -.43),),
+    "Power1": ((.25, -.14),),
     "Power2": ((.0, -.15),),
-    "Light5": ((.22, .31),),
-    "Light1": ((.35, -.19),),
+    "Light5": ((.45, .54),),
+    "Light1": ((.10, -.22),),
     "Light2": ((.27, -.31),),
     "Light3": ((.14, -.3),),
     "Light4": ((.2, -.1),),
+    "Off4": ((.64, .27),),
     "FlapsExtended": ((-.07, .02), (-.20, -.50)),
     "Dimmer0": ((.22, .22), (.47, .29)),
     "Dimmer1": ((.53, .15), (.23, -.20)),
@@ -213,11 +216,13 @@ def edges(path, text, points):
     scale = min(.985 * width, extent) / max(spans)
     name = path.split("/")[-1]
     weight = .24 if name.startswith(("Bus", "Light", "Starter", "Speed", "Flaps")) else 0.
+    # Stroke-centre measurements on the least exposed view of each row.
+    shift = .07 if name.startswith("Bus") else 0.
     strokes = []
     for row, (line, span) in enumerate(zip(lines, spans, strict=True)):
         y = (row - (len(lines) - 1) / 2) * pitch / height
         for ch, x, step in word_fit(path.split("/")[-1], line, span, tracking, scale):
-            offset = [.5 + x / width, .5 + y]
+            offset = [.5 + (x + shift) / width, .5 + y]
             strokes.append((outline(ch, weight) - [0, 10]) * [step / width, cap / (20 * height)] + offset)
     if path.endswith("/Placards/Jack"):
         # Arrow between the two lines, pointing to the jack on the return.

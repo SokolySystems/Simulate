@@ -47,9 +47,22 @@ def key(assembly, path, name, centre, width=0.016, height=0.010, label=None):
         centre, (width + 0.002, 0.0016, height + 0.002), 0.0024, 4, bevel=0.0006
     )
     depth = .002 if path.endswith("/ModeController") else .0036
+    digit = path.endswith("/Transponder") and name.startswith("Digit")
+    if digit:
+        depth = .00423
     if label:
         legend = path + "/Keys/" + name + "/Legend"
-        assembly.display(legend, -(depth + .0001) * Y, width * .94, height * .73, label)
+        ink = -(depth + .0001) * Y
+        if digit and name in ("Digit8", "Digit9"):
+            ink -= .00132 * X
+            mark = assembly.group(path + "/Keys/" + name)("Ivory", "StepMark")
+            up = 1 if name == "Digit8" else -1
+            tip = .00148 * up * Z
+            mid = .00147 * X - (depth + .00012) * Y
+            base = mid - tip * .85
+            mark.add([base - .00131 * X, base + .00131 * X, mid + tip],
+                     [(0, 1, 2) if up > 0 else (1, 0, 2)])
+        assembly.display(legend, ink, width * .94, height * .73, label)
         if path.endswith("/ModeController"):
             assembly.uvs[legend] = legend_uvs(.062 if len(label) <= 3 else .012, .037)
     button = control(assembly, path + "/Keys/" + name, centre)
@@ -229,17 +242,44 @@ def second_radio(assembly, path):
         )
 
 
+def mode_ring(assembly, path):
+    """Five radial switches surround a round IDNT button on the left of the transponder."""
+    seat = assembly.group(path)("HardRubber", "KeySurrounds")
+    hub = at(-63.10, 6.51)
+    seat.bar(hub + .0003 * Y, hub - .0008 * Y, .01355, 40)
+    # Centres in 0411 and 0412, in the same face plane as the number row.
+    for name, label, x, z, angle in (
+        ("On", "ON", -62.98, 16.37, 0), ("Standby", "SBY", -71.72, 9.50, -72),
+        ("Altitude", "ALT", -54.12, 9.65, 72), ("Ident", "IDNT", -63.10, 6.51, 0),
+        ("Off", "OFF", -68.38, -1.01, 36), ("Vfr", "VFR", -57.15, -.72, -36),
+    ):
+        key_path = path + "/Keys/" + name
+        part = control(assembly, key_path, at(x, z))
+        c, s = np.cos(np.radians(angle)), np.sin(np.radians(angle))
+        axes = (c * X - s * Z, Y, s * X + c * Z)
+        if name == "Ident":
+            part.revolve(np.zeros(3), -Y, [(0., .0046), (.0034, .0046),
+                         (.004, .00415), (.00423, .0038)], 28)
+        else:
+            part.box(-.002115 * Y, (.00895, .00423, .00512), .0016, 4,
+                     axes=axes, bevel=.00065)
+        legend = key_path + "/Legend"
+        assembly.display(legend, -.00433 * Y, .0078, .0038, label)
+        assembly.meshes[legend].points[0] = assembly.meshes[legend].points[0] @ np.array(axes)
+
+
 def transponder(assembly, path):
-    buttons(assembly, path, [
-        ("On", "ON", -63, 15), ("Standby", "SBY", -73, 6), ("Altitude", "ALT", -53, 6),
-        ("Ident", "IDNT", -63, 4), ("Off", "OFF", -70, -4), ("Vfr", "VFR", -56, -4),
-    ], 7.5, 5.8)
+    mode_ring(assembly, path)
     buttons(assembly, path, [
         ("Function", "FUNC", 54, 12), ("Cursor", "CRSR", 69, 12),
         ("Clear", "CLR", 54, 0), ("Enter", "ENT", 69, 0),
     ], 11, 7)
+    # Face centres in 0409 and 0411–0413. The step keys sit below CLR and ENT
+    # with a wider gap after 7 than between adjacent octal digits.
     for i in range(10):
-        key(assembly, path, f"Digit{i}", at(-70 + 15.5 * i, -15), .012, .0068, str(i))
+        x = -70.88 + 15.28 * i + (2.84 if i >= 8 else 0)
+        z = -13.13 + .17 * i
+        key(assembly, path, f"Digit{i}", at(x, z), .00965, .00635, str(i))
 
 
 def build(assembly, layout):
@@ -305,7 +345,9 @@ def sheet_breakers(assembly):
                 # The last six stations resolve individually in 0408.
                 x = -.472114 + i * .020619 + .001 * np.interp(
                     i, [0, 1, 3, 5, 7, 9], [.85, .16, .06, -.24, -.44, -.20])
-                height = .007929 - .000080 * i + .00017 * (i == 3)
+                # Independent cap centres in 0394 and 0408, in millimetres.
+                x += .001 * (0., 0., 0., 0., .12, .16, .31, .13, .59, .67)[i]
+                height = .001 * (7.93, 7.85, 7.77, 7.86, 7.43, 7.32, 7.53, 7.47, 7.44, 7.73)[i]
             else:
                 x = -.47043 + i * .020074
                 height = (.03876, .03916, .03949, .03999)[i]
@@ -319,12 +361,12 @@ def sheet_breakers(assembly):
                                    (.0018, .0065), (.0012, .0065)], 24, True)
             face = np.array([x, .597079 - .000111 * i - .001206 * (row == 0), height])
             if row:
-                face[1] += .000385 + .00036 * (i - 4)
+                face[1] += .000385 + .00036 * (i - 4) + .00060 * (i >= 7)
             part("HardRubber").revolve(face, Y, [
                 (.0002, .0039), (.0001, .0044), (.0006, .005), (.0014, .0053), (.002, .0053),
                 (.0023, .0049), (.003, .0049), (.0032, .0055), (.009, .0056)], 24)
             path = panel.FASCIA + f"/Breakers/Row{row}/Button{i}"
-            assembly.display(path, face, .0061, .0064, str(amp))
+            assembly.display(path, face - .00018 * Y, .0061, .0064, str(amp))
             assembly.uvs[path] = legend_uvs(.044, .06)
             if title:
                 breaker_legend(assembly, path, title, row, i)
@@ -333,8 +375,8 @@ def sheet_breakers(assembly):
 def breaker_legend(assembly, path, title, row, i):
     """0394 and 0408. The strip spacing changes between COM2 and GPS1."""
     upper = [(-470.55, 14), (-452.42, 14), (-432.81, 13), (-412.55, 15)]
-    lower = [(-474.1, 20.7), (-452.93, 16), (-432.18, 21.3), (-411.47, 19),
-             (-388.35, 18), (-367.40, 18), (-345.42, 18), None, (-308.43, 44)]
+    lower = [(-474.1, 20.7), (-452.93, 16), (-432.18, 21.3), (-411.83, 19),
+             (-388.8, 18), (-367.75, 18), (-345.77, 18), None, (-309.54, 44)]
     x, width = (upper if row == 0 else lower)[i]
     z = .02493 - .00008 * i if row == 0 else -.00718 + .000143 * i
     text = "-- SPARES --" if title == "SPARES" else title
@@ -356,7 +398,7 @@ def breaker_legend(assembly, path, title, row, i):
     # Continuous matte backing visible between the inscriptions.
     if i == 0:
         slope = .00162 if row else .0065
-        left, right = (-480, -401) if row == 0 else (-486, -278)
+        left, right = (-480, -401) if row == 0 else (-486, -279.35)
         assembly.group(panel.FASCIA + "/Breakers")("HardRubber", "LabelStrips").box(
             ((left + right) * MM / 2, panel_sheet.FRONT + panel_sheet.setback((left + right) * MM / 2, z) - .00023, z + (.00079 if row else 0)),
             ((right - left) * MM, .0004, .0116), axes=(X - slope * Y + .0075 * Z, Y + slope * X, Z - .0075 * X))

@@ -256,6 +256,11 @@ def glare_shield(part):
         u, v = band[:, :2].T
         lift = np.interp(u, [.394, .43, .456, .482], [0., .007, .015, .022])
         band[:, 2] += lift * np.interp(v, [.508, .543, .58, .63], [.16, 1.08, 1.10, 0.])
+        # The end of the pad bridges the diffuser. Its lower edge clears
+        # the ribs and turns over the sheet before dropping into the sill.
+        land = np.interp(v, [.550, .564, .580, .600, .622, .635, .650],
+                         [0., .015, .016, .023, .038, .030, 0.])
+        band[:, 2] += land * np.clip((u - .409) / .068, 0., 1.)
         # Round the port end all the way down to the sill. Keep the
         # inner edge over the first three lamp ribs. The padded side
         # is a continuation of the deck, with no intersecting end cap.
@@ -281,6 +286,9 @@ def glare_shield(part):
         low = [(x, y, z - .022) for x, z in reversed(top)]
         ring = np.array(high + low)
         ring[:, 1] += np.interp(ring[:, 0], [.312, .41, .482], [0., .009, .016])
+        u = ring[:, 0].copy()
+        ring[:, 0] += np.interp(u, [.37, .42, .46, .482], [0., .020, .032, .036])
+        ring[:, 1] += np.interp(u, [.32, .4, .482], [0., .005, .006])
         cove.append(ring)
     part("Crackle", "Closeout").brow(cove, hard_sides=True)
 
@@ -319,10 +327,10 @@ def starboard_return(part):
     # Each horizontal section joins the aft tangent (0393, 0397) to
     # the inboard edge at the sheet. Keep the three rib faces exposed.
     courses = [
-        (147, 500, 525, 592, 624), (151, 500, 528, 581, 625),
-        (156, 500, 529, 576, 625), (183, 492, 529, 565, 625),
-        (207, 481, 528, 553, 622), (226, 476, 527, 545, 619),
-        (249, 459, 518, 533, 614), (269, 440, 505, 525, 609),
+        (147, 508, 525, 592, 636), (151, 508, 528, 581, 636),
+        (156, 508, 529, 576, 636), (183, 508, 529, 565, 636),
+        (207, 501, 528, 553, 635), (226, 490, 527, 545, 634),
+        (249, 471, 518, 533, 631), (269, 448, 505, 525, 626),
         (286, 426, 490, 523, 600), (300, 414, 469, 520, 583),
         (312, 406, 447, 520, 565),
     ]
@@ -330,11 +338,12 @@ def starboard_return(part):
     for z, left, right, aft, front in courses:
         width = right - left
         d = front - aft
-        ring = [(left, front - 4), (left + .50 * width, aft + .61 * d),
+        taper = np.interp(z, [147, 183, 207, 226, 249, 269], [0., 3., 9., 12., 9., 4.])
+        ring = [(left, front - 4), (left + .50 * width, aft + .75 * d),
                 (right - 13, aft + .26 * d), (right - 10, aft + .075 * d),
                 (right - 7, aft), (right - 4, aft + 1),
                 (right - 1, aft + 4), (right, aft + 8),
-                (right, front - 4), (right - 4, front), (left + 4, front)]
+                (right - taper, front - 4), (right - taper - 4, front), (left + 4, front)]
         shift = np.interp(z, [147, 206, 235, 280], [0., 1., .9, 0.])
         rings.append([[.001 * (x + 1.6 * shift), .001 * (y - 3.0 * shift), .001 * z]
                       for x, y in ring])
@@ -436,7 +445,7 @@ def deck_fittings(part):
 
     # 0414 and 0416. The paired demister slots have two black studs and a
     # narrow rolled edge. The deck falls away rapidly beneath their ends.
-    for side, x0, y0 in ((1, .243, .737), (-1, -.239, .714)):
+    for side, x0, y0 in ((1, .2437, .7383), (-1, -.243, .716)):
         def slot(u, v, dz):
             return on_deck(x0 + u, y0 + v - side * .085 * u, dz)
 
@@ -449,9 +458,13 @@ def deck_fittings(part):
         part("HardRubber", "Demisters").loft(loops)
         part("BluedSteel").sweep([slot(u, .002, .002) for u in np.linspace(-.047, .047, 14)],
                                    .0016, Z, 8)
-        for u in ((-.035, .037) if side == 1 else (-.037, .024)):
+        posts = (-.035, .037) if side == 1 else (-.037, .024)
+        # A raised wire bail bridges the buttons above the slot.
+        ends = [slot(u, -.007, .010) for u in posts]
+        part("BluedSteel").bar(*ends, .0018, 10)
+        for u in posts:
             part("AnodizedBlack").revolve(slot(u, -.007, 0.), Z,
-                [(0., .0055), (.006, .0055), (.009, .004), (.010, .002)], 14)
+                [(0., .0055), (.008, .0055), (.011, .004), (.012, .002)], 14)
         for u in (-.048, .0435) if side > 0 else (-.0415, .0425):
             retaining_screw(part, slot(u, -.0099 if u > 0 else -.0055, .0014), Z, .0018)
 

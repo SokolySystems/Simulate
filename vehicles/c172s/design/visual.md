@@ -19,10 +19,10 @@ comparable to the examples below. Historical installation dates are unknown.
   The stronger skin replaces the coarse meshes at their original
   paths and deactivates obsolete parts. The cabin and skin meet along
   shared opening curves. Under the airframe the cabin generator builds
-  only the two door interiors. Until the skin supplies the remaining
-  opinions, keep the three wheel translations, hub and disc mount
-  translations, disc radius and extent, inactive intake and empty
-  empennage hardware group in `build_detail.inherited_airframe`.
+  only the two door interiors. The skin owns the wheel and propeller
+  stations, disc points and bounds, intake suppression and empennage
+  parent. Removing the remaining cabin overrides left all flattened
+  fields unchanged on both tails before the seventh interior revision.
   The exterior generator still uses `canopy.retaining_strip`.
 - The [windscreen and antenna notes](canopy.md) record the installation
   references, matched photographs, shared sill stations and contact tests.
@@ -116,8 +116,15 @@ liner. In 0400 the leather reads warmer than the adjacent grey fleece,
 especially outside the highlights. In 0406 the pocket at (918,765) reads
 (114,121,131) against (149,143,142) on the carpet at (1315,1740). Keep
 a blue-grey pouch and a muted olive-grey floor. These are relative cues.
-The chosen linear albedos and roughnesses in [`surfaces.py`](../tools/surfaces.py)
-require inspection after baking both tails.
+The seventh survey compares 30 surfaces in at least two views each. Use
+low-variance patches outside specular highlights. Divide linear RGB by
+a pale reference in the same image and multiply by the reference's
+original material value. Keep the original reference fixed when revising
+a finish. [`surfaces.py`](../tools/surfaces.py) separates components
+whose reflectances differ while sharing their grain and roughness.
+The largest per-channel difference from the median of these samples is
+under 10%. Flash falloff and shadows still affect the ratios. Inspect
+both tails under fresh baked light before accepting their colours.
 
 ## N642SP glass panel
 
@@ -163,7 +170,69 @@ Keep ambiguous detections separate from measured heights. Compare
 the roof console as one moulding in 0403 and 0405. The speaker flange
 stands just proud of its common plate. Check the carpet turn-up,
 threshold and screw line outboard of the rail in 0418. The pilot's
-two document sleeves in 0406 are empty in the installed cabin.
+two document sleeves in 0406 have pale inserts without printed content.
+
+For the seventh survey hold the supplied cameras fixed. Compare an
+offset at the same window centre across both renders and keep lost
+matches separate. A centre ray through glass or an uncovered joint
+can reach the cowling. Inspect the matching edges before using that
+depth to move a part. The six lower cap centres visible in both 0394
+and 0408 give 0.18–0.60 mm separation on the respective cap planes.
+The last centre still misses by 6.4 px in the close view. Choose the
+less exposed print in each row and use the stroke centres to estimate
+the cap height. Verify both ends of each word separately.
+
+The two upper post covers have individual sections. Their outer
+returns tuck 5 mm behind the shared post curves. At Z 390 mm the
+apparent inner edge on the right crosses X 466, Y 252 mm in 0399 and
+0403. The glass boundary at that level is near X 535.4, Y 390.3 mm.
+Compare both silhouettes after joining the layers. The starboard
+outlet flange is oblique to the ball. Keep its rolled perimeter and
+the header end visible behind the folded visor in 0405.
+
+At the rear of the wing root the top of the inner shoulder turns
+16 mm inboard between Y −616 and −506 mm. Its lower edge remains
+on the door rail. Look forward and up from the port rear quarter
+to check for lining visible through the root fillet.
+
+The front edge of the speaker plate reaches Y 104 mm near its
+centre. Check the asymmetric corner rolls in 0399, 0403 and 0405.
+The seam is the intersection of the moulding and liner. The shadow
+of the grille and the plate boundary are separate features.
+
+The roof lights have independent meshes under `/C172/Cabin/Lining`.
+Each group carries `Lens`, `Ring`, `Reflector` and `Switch`. Aim the
+flood inserts with their own `Swivel`. The fixed dome has a `Socket`.
+The table gives approximate lens centres in aircraft millimetres
+and direction vectors before normalisation.
+
+| Group | Centre X, Y, Z | Direction | Evidence |
+|---|---|---|---|
+| `FloodLeft` | −4.31, −152.93, 612.14 | 0.11, −0.05, −1 | Forward of the pair in 0399, 0403 and 0405 |
+| `FloodRight` | −0.82, −279.32, 612.42 | 0.10, 0.12, −1 | Aft of the pair in the same views |
+| `Dome` | −19.62, −753.22, 530.97 | 0.09, −0.003, −1 | Rear rim in 0399 and 0400, switch depth assumed |
+
+The two push switches flank the centre screw. Their assignment to
+seats follows their side and needs a functional reference. The clear
+lenses use a neutral finish. The pictures constrain the visible rims
+better than the optical axes. The meshes carry no new electrical or
+aiming channels.
+
+For the centre power outlet, locate the four screw heads and two port
+centres in 0411 and 0412. The 12.27 mm radius rim and the six centres
+leave 0.70–2.18 px centre error in the independent view 0413. Keep
+the white service label above the blue plate parallel to the local
+sheet. Its 55.9 × 27.38 mm face rises 2.95 mm in Y across its width.
+The joint below the right column cup runs at X 237.7 mm.
+
+The keypad below the lowest display has a 15.28 mm pitch and an
+extra 2.84 mm gap after 7. The oblique view in 0409 resolves the
+depth of the printed faces at Y 592.07 mm. Reprojecting their centres
+in 0413 gives a maximum offset of 1.38 px. When inspecting the key
+row, separate its bottom lip from the joint on the dark filler below.
+The right edge of the filler steps in to X 168.6 mm. The five
+radial switches surround a round IDNT key at X 26.9 and Z 70.51 mm.
+The 0411 and 0412 picks put their centres within 2.65 px in 0413.
 
 Use 0411–13 together to check the copilot wheel. Fit column travel and
 roll per photograph against the plate corners. The inboard grip's rear
@@ -193,7 +262,7 @@ are construction references. Pixel errors belong to their original fits.
 | 0399, 0403, 0405 | Compare the speaker and lamp rim ellipses, switch positions and screw centres. The lamp pair runs fore and aft. The fitted front screw face on the belt cover lies near (8, −447, 603) mm. The two slots meet near (11.9, −519, 569.7) mm. The shroud is deeper between the webs than at its edges. |
 | 0393, 0414–0417, 0420 | The screw row follows the crown of the deck. At the pilot's shoulder the vinyl roll projects aft of the light carrier by roughly 65 mm. Check the lip from below as well as along the deck. The outer retainer and the sill stay fixed. |
 | 0395, 0406 | The tread widens from about 72 to 88 mm between the outer pad centres. The four columns fan out as they approach the heel. |
-| 0399, 0403–0405 | The black channels run from 158 to 379 mm off centre. A tapered tongue reaches the pin at X ±366, Y 250 and Z 601 mm. The sliding clamp pivots 16.5 mm inboard of the pin in the forward pose. |
+| 0399, 0403–0405 | The black channels run from 156 to 381 mm off centre on the left and 149 to 375 mm on the right. A tapered tongue reaches the port pin at (−369.5, 254.5, 598.5) and starboard pin at (367, 253.8, 603.6) mm. The sliding clamp pivots 16.5 mm inboard of the pin in the forward pose. |
 | 0400 | Use the visible rim of the aft lamp and the two shiny caps on the shelf. The caps project about 39 px apart, corresponding to a spacing of about 34 mm on the shelf. The position of the screw aft of the lamp assumes the slope of the console. |
 | 0399, 0403, 0404 | The upper black outlet projects below the upholstered post. Keep its axis separate from the slope of the windscreen. |
 | 0418, 0419 | Use the gauge rim and retaining bands together with the tracks. The black crank lies inboard of the pilot's seat. The installed seat stations compromise between the seat and floor views. |
@@ -209,12 +278,23 @@ Allow for the width of the highlight when comparing the moulded edges.
 
 The two floor outlets have separate fits in 0395 and 0406. The nominal
 centres between the dividers are (383.7, 659.8, −551.1) and
-(−368.2, 658.2, −547.4) mm. Their depths depend on the floor and sill
-constraints. Each is visible from only one side. The ten withheld points
-give 3.1 px median and 10.5 px maximum. Check from just above the heel
+(−368.2, 660.8, −551.3) mm. Their depths depend on the floor and sill
+constraints. Each is visible from only one side. Before the pilot outlet moved, ten withheld points
+gave 3.1 px median and 10.5 px maximum. Check from just above the heel
 plates for the door trim breaking through the turned carpet.
 
-Mask the hanging lock in 0394. The fourth survey gives 1.22 px RMS
+The pilot rail crowns in 0418 are 280.6 mm apart. The inboard
+running edge is near X −117.1, Z −563.5 mm and the outer near
+X −397.7, Z −551.7 mm. Compare 0419 on the inner track. The outer
+one has no second clear view. Compare the crank and leg against
+the running edges independently of the extinguisher clamp.
+In 0406 the two document sleeves have blank faces. Use a yaw
+command of −0.022 for the linked pedal comparison with 0395.
+The upper insulation edge, foil, ducts and control runs are visible
+above the pedals. Their hidden runs are estimates.
+
+Keep the hanging lock out of the 0394 feature fit. Retain all mixed
+windows in the offset totals. The fourth survey gives 1.22 px RMS
 on 301 training observations and 1.76 px on 147 held observations
 there. The fifth survey uses the supplied cameras. In mm, lower
 cap centre 0 in the sixth survey is (−471.264, 596.024, 7.929).
@@ -233,11 +313,11 @@ Use `build_detail.py --open-glovebox` for the open view. The closed
 and open lid angles are −5° and 98° about the lower X axis in the
 local switch plane. The bin depth is assumed. The
 visor rail ends 245.5 mm from the pivot. The pane extends 229 mm
-along it. The installed tilts are 17.20° on the pilot side and 17.5°
-on the passenger side. The lowest vertex is at Z 534.8 mm.
+along it. The installed tilts are 18.60° on the pilot side and 17.5°
+on the passenger side. Check the rear edge clearance at both seats.
 Use `--deploy-visors` for 0403. The left arm swings −98.37°, its pane
 tilts 106.16° and the right pane tilts 36.18°. For 0405 instead select
-`--fold-right-visor` to swing the right pane aft to 141.08°.
+`--fold-right-visor` to swing the right pane aft to 139.58°.
 For the rearward view
 0400, `--pilot-forward-mm 200` clears the camera from the headrest.
 This is a visibility study. The rail station was not measured.
@@ -624,10 +704,16 @@ See [door assembly](canopy.md#door-assembly) for the aperture export.
 The [cabin](../tools/cabin.py) supplies both the faces and the points
 of each inner reveal. The shared interface is
 [an ordered set of opening curves](cabin_openings.json) in aircraft
-millimetres. It includes the sill, header, starboard post, starboard
-door pane, both rear and back panes and the baggage flange. Reflect
-the post and door across X = 0 and reverse the port pane winding.
+millimetres. The windscreen has separate port and starboard posts.
+Its two tangent rows are the first rows of glass vertices next to the
+sill and header. They determine the inward offsets of the seals. For
+the side panes, reflect the door across X = 0 and reverse the port
+winding. Retain the two rear and back panes and the baggage flange.
 When an opening changes, refresh these stations from the skin survey.
+For the forward roof also refresh the transverse height limits in
+[headliner.py](../tools/headliner.py). Check the signed distance
+of vertices, edge midpoints and face centres to the new glass and
+roof, including the backing behind the right-hand panel return.
 Regenerate both layers before checking the sill rays and glass edges.
 
 The cockpit draw pass treats the historical names `NoseCowlingStripe`
@@ -635,9 +721,12 @@ and `Doors/*/CabinStripe` as opaque structural sheets. Both sides
 occlude in the cockpit on either aircraft. The livery overlays retain
 back-face culling. The external view uses the authored sidedness.
 
-The lower windscreen corner at absolute X 540.4 mm moves forward 92 mm and
-up 46 mm to Y 502, Z 215 mm. This tapers out at the header. The post
-flares to the glass. The cabin layer owns the vent and socket. The new side pane
+The seventh cabin survey uses the revised windscreen interface. The
+sill at Y 502 ends at X −540, Z 215 and X 539, Z 141 mm. The header
+passes through X 0, Y 336, Z 651 and ends at X ±532, Y 312, Z 609 mm.
+The wing roots conceal part of the moulded returns. The cabin layer
+owns the vent and socket. Compare the opening again after updating
+the exterior layer. In the fourth exterior survey the side pane
 ranges from absolute X 539 to 544.6 mm. Its sill slopes from Y 286, Z 187 mm at the
 front to Y −412, Z 148 mm at the rear. Reconcile the door rails, window
 catch, adjoining lining, post and glare shield return with these stations
@@ -989,10 +1078,10 @@ tails. The final probe counts come from the loader after the light trace.
 When budgeting a revision, include both tail-specific layers and the
 complete external window surrounds. A count on a partial composition
 cannot establish compliance with the loader limit.
-Rounding local positions and normals per mesh on the merged USD gives
-279,675 for N642SP and 283,917 for N172SP before runtime additions.
-The third survey with this cabin gave 280,460 and 284,564
-respectively. These are estimates from rounded mesh coordinates.
+The seventh cabin survey over the fourth exterior gives an estimated
+284,921 positions for N642SP and 282,302 for N172SP by rounding
+local positions and normals per mesh. These compositions have 1,219,581
+and 1,244,405 triangles respectively before runtime additions.
 
 N642SP has a sloping registration on each side. For baseline slope
 `b`, undo the aft shear with `(z − b y) / (1 + b × 0.547)` in metres.

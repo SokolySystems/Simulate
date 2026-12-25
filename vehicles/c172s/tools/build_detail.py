@@ -14,11 +14,9 @@ VEHICLE = Path(__file__).resolve().parents[1]
 sys.path.append(str(VEHICLE.parent / "tools"))
 
 import cabin
-import cowling
 import glass_panel
 import numpy as np
 import panel
-import stations
 from pxr import Usd, UsdGeom
 from surfaces import Assembly
 
@@ -61,25 +59,9 @@ def build_panels(shared, directory):
     export(glass, directory / "n642sp_panel.usdc")
 
 
-def inherited_airframe(stage):
-    """Keep the S-model overrides that still depend on the generic stage."""
-    stations.place(stage)
-    stage.OverridePrim("/C172/Airframe/NoseCowlingIntake").SetActive(False)
-    # The skin deactivates the legacy children but only overrides the group.
-    stage.DefinePrim("/C172/Airframe/EmpennageHardware")
-    base = Usd.Stage.Open(str(VEHICLE / "usd/c172.usdc"))
-    path = "/C172/Powerplant/PropellerDiscMount/PropellerDisc"
-    original = UsdGeom.Mesh.Get(base, path).GetPointsAttr().Get()
-    disc = UsdGeom.Mesh.Define(stage, path)
-    points = original * (cowling.RADIUS / 0.95)
-    disc.CreatePointsAttr(points)
-    disc.CreateExtentAttr(UsdGeom.PointBased.ComputeExtent(points))
-
-
 def build(output, pilot_advance=0., open_glovebox=False, deployed=False):
-    """Author cabin furniture, panel layers and the inherited mount positions."""
+    """Author cabin furniture, controls and instrument layers."""
     assembly = layer("equipment")
-    inherited_airframe(assembly.stage)
     panel.build_controls(assembly, np.deg2rad(98.) if open_glovebox else 0.)
     build_panels(assembly, output.parent)
     cabin.build(assembly, pilot_advance, deployed)

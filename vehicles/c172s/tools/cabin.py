@@ -99,7 +99,11 @@ def door_rails(part, leaf, side):
         width = np.interp(y, stations, lateral) + .0023
         blend = np.interp(y, [-.654, -.5725, .094, .191], [0, 1, 1, 0])
         z = (1 - blend) * (low + .013) + blend * centre
+        if y > .094:
+            z = .499 + .062 * (y - .094)
         x = (1 - blend) * .477 + blend * width
+        if y > .0926:
+            x = .425 + .41 * (y - .0926)
         profile = [(.525, z - .008), (x + .005, z - .010), (x, z - .007),
                    (x, z + .009), (x + .006, z + .011), (.525, z + .011)]
         strip.append([(side * u, y, h) for u, h in profile])
@@ -107,12 +111,14 @@ def door_rails(part, leaf, side):
         # nozzle clear of the dome. Turn inwards above it at the roof.
         bell = np.exp(-((y + .506) / .088)**2)
         h = max(high, z + .098) + .053 * bell
-        inner = x - .006 - .005 * bell
+        inner = x - .006 - .005 * bell + np.interp(y, [.043, .090, .143], [0, .019, .025])
+        if side < 0:
+            inner += .007 * np.exp(-((y - .09) / .031)**2)
         # Roll the sidewall into the upper surface. The fillet opens
         # into the header above the visor instead of ending in a flat.
         roll = np.exp(-((y - .055) / .174)**2)
         h += .007 * roll
-        r = min(.022 + .077 * roll, h - z - .039)
+        r = min(.022 + .052 * roll, h - z - .039)
         profile = [(.519, z + .010), (x + .001, z + .010), (x - .001, z + .014),
                    (inner, z + .031)]
         for a in np.linspace(0., np.pi / 2, 12):
@@ -123,8 +129,16 @@ def door_rails(part, leaf, side):
             # Terminate with a convex section under the adjoining trim.
             profile[4:16] = [(inner, zz) for _, zz in profile[4:16]]
             profile[16:18] = [(inner + .001, h + .009), (inner + .006, h + .019)]
-        shoulder.append([(side * u, y, zz) for u, zz in profile])
-    canopy.section(part("DoorTrim"), strip)
+        # Turn the buried side of the shoulder down under the wing root.
+        cap = headliner.roof_limit(np.array([u for u, _ in profile]), y)
+        # The buried corner passes under the trailing root fillet.
+        # Keep the lower land at the door and tuck only the top edge.
+        setback = np.interp(y, [-.654, -.616, -.506, -.444], [0., .016, .016, 0.])
+        profile[-1] = (.519 - setback, h + .019)
+        shoulder.append([(side * u, y, zz - max(h + .019 - high_z, 0)
+                          * np.clip((zz - z - .015) / (h - z + .004), 0, 1))
+                         for (u, zz), high_z in zip(profile, cap)])
+    canopy.section(part("DoorTrim"), strip[:-3])
     canopy.section(part("Liner"), shoulder)
     for y, x, z in marks:
         retaining_screw(part, [side * (x + .0023), y, z], -side * X, .0032)
