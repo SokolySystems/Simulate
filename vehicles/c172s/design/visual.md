@@ -182,6 +182,13 @@ The last centre still misses by 6.4 px in the close view. Choose the
 less exposed print in each row and use the stroke centres to estimate
 the cap height. Verify both ends of each word separately.
 
+For the eighth survey, split the previous matches by photograph before
+solving camera and part corrections together. Check proposed views on
+the held half with the previous part positions. Keep the same lenses.
+Report both the full set of matches and the windows common to both runs.
+A changed silhouette can remove a match. In that case also compare the
+projected outline to fixed picks, as for the right wheel in 0409.
+
 The two upper post covers have individual sections. Their outer
 returns tuck 5 mm behind the shared post curves. At Z 390 mm the
 apparent inner edge on the right crosses X 466, Y 252 mm in 0399 and
@@ -732,6 +739,14 @@ front to Y −412, Z 148 mm at the rear. Reconcile the door rails, window
 catch, adjoining lining, post and glare shield return with these stations
 in the combined cabin. Neither panel has been repositioned in the skin.
 
+The eighth cabin uses the seventh exterior header. Its 65 stations run
+from port to starboard through (0, 236, 693.9) mm, with the corners
+at (±538, 260, 610) mm. The return follows the pane for 5 mm and meets
+the headliner from Y 199 to 204 mm. Keep the rolled jamb and welt on
+the fixed frame, and the inner window lip on the door. Check the seam
+from both sides with the door open and closed. Trace below the strip
+through glass as well, since trim beyond the pane can obscure the sky.
+
 ### Shape references
 
 The owner's wet walkaround is external. Keep images, survey data and overlays
@@ -1126,6 +1141,14 @@ The seventh cabin survey over the fourth exterior gives an estimated
 284,921 positions for N642SP and 282,302 for N172SP by rounding
 local positions and normals per mesh. These compositions have 1,219,581
 and 1,244,405 triangles respectively before runtime additions.
+
+The eighth cabin over the sixth exterior gives 285,031 and 281,399
+estimated positions for N642SP and N172SP respectively. Substituting the
+seventh exterior and liveries gives 287,596 and 283,964 against a design
+budget of 288,000 per tail. The raised ribs on ducts and heel mats cast
+shadows and receive cabin light. Only the underlying duct and mat surfaces
+receive separate occlusion samples. Verify the final composition in the
+loader and regenerate both light tables after merging.
 
 N642SP has a sloping registration on each side. For baseline slope
 `b`, undo the aft shear with `(z − b y) / (1 + b × 0.547)` in metres.

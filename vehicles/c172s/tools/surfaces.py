@@ -644,12 +644,17 @@ class Assembly:
             prim.CreateAttribute("sim:partRole", Sdf.ValueTypeNames.Token).Set(role)
             # Keep sub-millimetre detail in the shadow geometry, without
             # tracing a separate irradiance sample for each facet.
-            detail = ("/Knurls", "/Fasteners", "/Washer", "/Weave", "/TrackHoles", "/YarnEnds", "/WearLines", "/Polish")
+            detail = ("/Knurls", "/Fasteners", "/Washer", "/Weave", "/TrackHoles", "/YarnEnds", "/WearLines",
+                      "/Polish", "/SealStitch", "/FrameRivets", "/StrapWarp")
             if role in ("cabin_interior", "cockpit_control") and name.endswith(detail):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
                 prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
             if name.endswith(("/BackNap", "/ApronNap")):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
+                prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
+            # These ridges stand less than 1 mm above the duct and heel
+            # mat. Keep the cabin lighting and shadow casting on the ribs.
+            if name in ("Cabin/Lining/DuctRibs", "Cabin/Lining/MatRibs"):
                 prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
             if material in GRAIN_PITCH_M:
                 prim.CreateAttribute("sim:grainPitchM", Sdf.ValueTypeNames.Float).Set(

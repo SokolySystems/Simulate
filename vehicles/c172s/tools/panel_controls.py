@@ -237,7 +237,7 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
                  (.24293, .54762, .01435), (.24293, .68262, .01435)]
     else:
         outlet = np.array([-.231, .605, .0148])
-        knots = [(x, .436, -.004), (-.230, .465, -.008), (-.231, .500, .010),
+        knots = [(x, .436, -.004), (-.230, .465, -.0129), (-.231, .500, .006),
                  (-.231, .519, .0148), (-.231, .538, .0148), (-.231, .683, .0148)]
     fixed("Retainer").bar(outlet + .010 * Y, outlet, .0091, 24)
     path = smooth_curve([(x, .414, .026), *knots], 337)
@@ -274,6 +274,25 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
     group("HubLeather").loft([hub + y * Y + r * shield for y, r in
                               ((-.028, .96), (-.031, 1), (-.049, 1), (-.052, .99),
                                (-.055, .96), (-.057, .92), (-.058, .89), (-.0583, .84))])
+    if side > 0:
+        # Extend the lower casting around both counterbores. The front
+        # edge rolls back to the thin cap under the leather pad.
+        loops = []
+        for px, py, low, length in ((.221, .387, .002, .036), (.234, .387, -.004, .046),
+                                    (.253, .391, -.0057, .056), (.272, .392, -.0054, .053),
+                                    (.294, .393, -.005, .042), (.324, .393, -.005, .034)):
+            u, v = rounded(length, .016, .006, 5).T
+            loops.append([px, py, low + .008] + np.outer(u, Y) + np.outer(v, Z))
+        wheel.loft(loops)
+        # The two wells on the underside turn and travel with the wheel.
+        # Dimensions from the ellipses in the upward view (0409).
+        for px, py, r in ((.2537, .3873, .0104), (.3127, .3879, .005)):
+            p = np.array([px, py, -.006])
+            wheel.revolve(p, -Z, [(-.016, r + .004), (-.002, r + .0035),
+                                    (0., r + .001), (0., r), (-.004, r * .92)], 32, True)
+            group("Chrome").revolve(p, -Z, [(-.003, r * .97), (-.00025, r),
+                                             (-.00024, r * .96), (-.003, r * .84)], 32, True)
+            wheel.bar(p + .004 * Z, p + .0028 * Z, r * .95, 32)
     for hand in (-1, 1):
         cap, across, normal, tangent = horn(wheel, center, hand, side)
         if hand == -1 and side == -1:
@@ -414,8 +433,23 @@ def horn(wheel, center, hand, side):
                 (125.4, -14.1, 16.6, 27.2), (118.4, -12., 37., 28.),
             )[len(loops)]
             cap = center + .001 * np.array([x, y, z])
+        # Round off the underside beneath the copilot grip. In 0409
+        # this fillet joins the recessed plate to the leather hub.
+        if side > 0 and hand > 0:
+            width -= np.interp(len(loops), [0, 1, 2, 4, 6], [10., 8., 3., 1., 0.])
         u, v = rounded(.001 * depth, .001 * width, .0048, 4).T
-        loops.append(cap + np.outer(u, tangent) + np.outer(v, across))
+        ring = cap + np.outer(u, tangent) + np.outer(v, across)
+        if side != hand:
+            # Both inner bars dip below the base of the padded hub in
+            # 0395. Keep the upright and grip fixed as the section turns.
+            reach = hand * (ring[:, 0] - center[0])
+            blend = np.clip((reach - .019) / .027, 0., 1.)
+            blend *= np.clip((.060 - ring[:, 2]) / .042, 0., 1.)
+            depth = np.interp(reach, [.020, .046, .095, .119], [0., .014, .0157, .016])
+            ring[:, 0] += hand * .0107 * blend * np.clip((reach - .065) / .036, 0., 1.)
+            ring[:, 1] -= .003 * blend
+            ring[:, 2] -= depth * blend * np.clip((.037 - ring[:, 2]) / .018, 0., 1.)
+        loops.append(ring)
     wheel.loft(loops)
     return cap, -across, np.cross(-across, tangent), tangent
 

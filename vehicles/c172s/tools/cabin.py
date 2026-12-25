@@ -25,7 +25,7 @@ def glazing(assembly, openings):
     for side, name in ((-1, "Left"), (1, "Right")):
         for pane in ("rear", "back"):
             inset_window(cabin, openings[pane + name])
-        path = openings["door"][::side] * [side, 1, 1]
+        path = openings["door" + name]
         inset_window(door(assembly, side), path, hinged=True)
 
 
@@ -57,19 +57,92 @@ def inset_window(cabin, path, hinged=False):
         for offset in (-.009, .001, .011):
             for t in np.linspace(0., np.pi, 5, endpoint=False):
                 profile.append((offset - .005 * np.cos(t), -.072 - .0048 * np.sin(t)))
-        # The ledge reaches X 469 mm. Run the beads inboard of the
-        # ledge and the folding latch, then return through the trim.
-        profile.extend([(.016, -.072), (.006, -.031), (-.014, -.031)])
-        # The upper forward corner tucks behind the post cap. Recess
-        # the bead without moving its contact line on the frame.
-        tuck = np.clip((path[:, 1] - .114) / .127, 0., 1.)
-        tuck *= np.clip((path[:, 2] - .170) / .198, 0., 1.)
-        canopy.surround(cabin("GlazingRubber", "WindowRubber"), path, inward,
-                        normals * (1 - .35 * tuck[:, None]), profile, closed=True)
+        # The reveal flares between the glass and the smaller opening
+        # in the door card. In particular the lower corner in 0399 is
+        # much further aft inside than on the outer sheet.
+        side = np.sign(path[0, 0])
+        lip = path[::int(side)].copy()
+        lip[:, 0] = side * .478
+        lip[:24, 1:] = .001 * np.array([
+            [172, 161], [186, 162], [194, 165], [200, 169], [205, 174],
+            [208, 181], [209, 190], [209, 205], [209, 221], [204, 274],
+            [197, 326], [190, 379], [183, 427], [180, 440], [176, 451],
+            [170, 460], [162, 467], [152, 472], [141, 475], [128, 477],
+            [112, 478], [-16, 476], [-143, 472], [-269, 466]])
+        lip[24:, 1] += .014
+        lip[24:, 2] += np.interp(lip[24:, 2], [.16, .44, .494], [0, -.009, -.030])
+        lip = lip[::int(side)]
+        tangent = unit(np.roll(lip, -1, axis=0) - np.roll(lip, 1, axis=0))
+        radial = unit(np.cross(normal, tangent))
+        rings = []
+        for u, v in profile[:-2]:
+            rings.append(lip + u * radial + (v + .072) * normals)
+        rings.extend((path + .005 * inward - .024 * normals,
+                      path - .012 * inward - .024 * normals,
+                      lip - .019 * radial + .004 * normals))
+        cabin("GlazingRubber", "WindowRubber").loft(np.stack(rings, axis=1), closed=True)
     band(
         cabin("DoorSeal"),
         [(0, -0.012), (0.008, -0.014), (0.009, -0.004), (0.006, -0.003), (0, -0.003)],
     )
+
+
+def forward_jamb(part, side):
+    """The welt stays on the airframe when the door and its glazing swing out."""
+    # Inside edge of the rolled vinyl in 0404. The other side is seen
+    # along the cabin in 0399 and from below in 0403 and 0405.
+    left = [(-140, 489), (23, 492), (65, 493), (81, 490), (101, 487),
+            (117, 480), (136, 467), (149, 449), (157, 433), (164, 414),
+            (178, 360), (221, 233), (259, 174)]
+    right = [(-140, 496), (20, 494), (85, 490), (122, 487), (149, 479),
+             (163, 462), (173, 438), (176, 414), (184, 356), (205, 233), (214, 162)]
+    yz = canopy.fair(left if side < 0 else right, 4)
+    x = np.interp(yz[:, 1], [160, 245, 420, 495], [478, 467, 458, 453])
+    path = .001 * np.column_stack([side * x, yz])
+    tangent = unit(np.gradient(path, axis=0))
+    up = unit(np.cross(side * X, tangent)) * side
+    out = np.broadcast_to(side * X, path.shape)
+    # Return of the pillar, then the piping, then the painted land
+    # between the seal and the jamb. All offsets are in mm.
+    def fold(material, name, profile):
+        # Feather the top run into the existing rail behind the pillar.
+        # Keep the rolled lip full depth around the forward radius.
+        blend = np.clip((path[:, 1] + .140) / .148, 0., 1.)
+        blend = blend**2 * (3 - 2 * blend)
+        width, height = .001 * np.array(profile).T
+        rings = []
+        for p, u, n, t in zip(path, up, out, blend, strict=True):
+            land = p + .014 * u + .027 * n
+            lip = p + np.outer(width, u) + np.outer(height, n)
+            rings.append(land + (.09 + .91 * t) * (lip - land))
+        canopy.section(part(material, name), rings)
+
+    fold("DoorTrim", "JambRoll", [(5, 10), (5, -1), (7, -6), (11, -10), (16, -12),
+                                 (23, -12), (35, -7), (45, 1), (46, 18), (15, 20)])
+    fold("WindowTaupe", "JambWelt", [(-8, 12), (-8, 7), (-7, 3), (-6, 1),
+                                     (-4, -1), (1, -1), (5, 1), (7, 4), (9, 14)])
+    if side > 0:
+        # Door closed, the inner glass retainer lies against the welt.
+        fold("GlazingRubber", "SealBead", [(-20, 14), (-18, 5), (-16, 2), (-13, 3),
+                                          (-11, 6), (-10, 4), (-8, 2), (-6, 3), (0, 12)])
+        return
+    fold("Liner", "DoorFrame", [(-34, 40), (-34, 29), (-33, 25), (-30, 23),
+                                (-16, 12), (-9, 6), (1, 6), (8, 19), (6, 37)])
+    # The stitches follow arc length, including through the top radius.
+    seam = path + .0037 * up - .00015 * out
+    lengths = np.r_[0., np.cumsum(np.linalg.norm(np.diff(seam, axis=0), axis=1))]
+    for t in np.arange(.13, lengths[-1] - .003, .0052):
+        ends = np.array([np.interp([t, t + .00235], lengths, q) for q in seam.T]).T
+        part("Ivory", "SealStitch").bar(*ends, .00030, 5)
+    # Domed heads on the painted return, located on the frame along
+    # the four sight lines at the bend and the rivet below the strip.
+    for xyz, direction in [((-457, 111, 473.5), (1, -.45, -.35)),
+                           ((-463, 134, 449.5), (1, -.7, -.45)),
+                           ((-466, 146.4, 426.3), (1, -.8, -.28)),
+                           ((-470, 140, 425), (1, -.8, -.28)),
+                           ((-459, 88.3, 477.9), (1, -.2, -.6))]:
+        part("DoorTrim", "FrameRivets").revolve(.001 * np.array(xyz), unit(np.array(direction)),
+            [(-.001, .0023), (0, .0023), (.0009, .0019), (.0014, .0011)], 12)
 
 
 def door_rails(part, leaf, side):
@@ -104,6 +177,8 @@ def door_rails(part, leaf, side):
         x = (1 - blend) * .477 + blend * width
         if y > .0926:
             x = .425 + .41 * (y - .0926)
+        if side < 0:
+            z += .005 * np.exp(-((y - .061) / .044)**2)
         profile = [(.525, z - .008), (x + .005, z - .010), (x, z - .007),
                    (x, z + .009), (x + .006, z + .011), (.525, z + .011)]
         strip.append([(side * u, y, h) for u, h in profile])
@@ -138,7 +213,7 @@ def door_rails(part, leaf, side):
         shoulder.append([(side * u, y, zz - max(h + .019 - high_z, 0)
                           * np.clip((zz - z - .015) / (h - z + .004), 0, 1))
                          for (u, zz), high_z in zip(profile, cap)])
-    canopy.section(part("DoorTrim"), strip[:-3])
+    canopy.section(part("DoorTrim"), strip[:(-6 if side < 0 else -3)])
     canopy.section(part("Liner"), shoulder)
     for y, x, z in marks:
         retaining_screw(part, [side * (x + .0023), y, z], -side * X, .0032)
@@ -267,7 +342,7 @@ def forward_trim(part, side):
     canopy.section(part("DoorTrim", "KickPanel"), loops)
     for x, y, z in ((.4758, .353, -.022), (.4712, .329, -.025)):
         retaining_screw(part, [side * x, y, z], Z, .005)
-    for x, y, z in ((.495, .452, .005), (.476, .308, -.151), (.478, .301, -.013)):
+    for x, y, z in ((.500, .448, .0026), (.476, .308, -.151), (.478, .301, -.013)):
         retaining_screw(part, [side * x, y, z], -side * X, .0036)
     # Narrow return against the lower seal at the front edge of the door.
     path = [(side * .480, .290, .124), (side * .483, .288, -.012),
@@ -355,6 +430,7 @@ def side_walls(part, leaf, side):
     part("DoorTrim").box(
         (side * .501, -.582, .059), (.075, .032, .930), 0.028, 4, axes, 0.007
     )
+    forward_jamb(part, side)
     door_rails(part, leaf, side)
     # Hinged-window latch base, rotary chrome handle and safety catch.
     leaf("AnodizedBlack").revolve(

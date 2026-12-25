@@ -94,6 +94,9 @@ def setback(x, z):
     # At the lower screw row the sheet curves away from the pilot.
     # The legend strip sits on this fold, below the breaker plungers.
     heel = np.interp(x, [-.482, -.277, -.19], [.001, .002, 0.])
+    # The outboard end of the breaker tape lies flat. The last
+    # three stations turn forward at the joint beside the column.
+    heel += np.interp(x, [-.36, -.329, -.282, -.254], [0., .00086, .00092, 0.])
     left += heel * np.clip((.021 - z) / .019, 0., 1.)
     # The starboard sheet steps forward beside the rack. The lower row
     # and the column flange constrain the slope independently of the brow.

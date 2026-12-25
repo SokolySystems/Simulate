@@ -22,8 +22,16 @@ def display(assembly, path, unit, width, height):
     centre = x * X + z * Z
     window = (w + 0.004, h + 0.004)
     main = path.endswith("MainDisplay")
-    window_frame(part("AnodizedBlack", "Bezel"), np.zeros(3), width, height,
-          .006 if main else .002, window, z, BEZEL, .0016 if main else .00085, x)
+    bezel = part("AnodizedBlack", "Bezel")
+    window_frame(bezel, np.zeros(3), width, height, .006 if main else .002,
+                 window, z, BEZEL, .0016 if main else .00085, x)
+    if main:
+        # The bottom left cheek flares beyond the switch row in 0394.
+        # Ease it into the outside corner without changing the lit recess.
+        for points in bezel.points:
+            corner = np.clip((-points[:, 0] - width / 2 + .010) / .005, 0., 1.)
+            corner *= np.clip((-points[:, 2] - height / 2 + .021) / .015, 0., 1.)
+            points[:, 0] -= .0014 * corner
     part("DisplayOff", "Mask").box(centre - .0034 * Y, (w + .005, .0068, h + .005), .002, 5)
     assembly.group(path, "display_surface")("DarkLCD", "Screen").plate(centre - .007 * Y, w, h)
     assembly.group(path, "cabin_glass")("BlackGlass", "CoverGlass").plate(centre - .008 * Y, *window)
@@ -355,16 +363,26 @@ def sheet_breakers(assembly):
             collar = part("Alloy", "Brushed")
             collar.bar(c, c - .0013 * Y, .0076, 24)
             collar.bar(c - .0008 * Y, c - .0034 * Y, .0075, 6)
-            collar.revolve(c, -Y, [(.0034, .0066), (.0038, .0069), (.0052, .0065)])
+            # The hex shoulder leads into two narrow turns on the sleeve.
+            # A shallow dished rim catches light around the rubber cap.
+            collar.revolve(c, -Y, [(.0034, .0066), (.0038, .0069), (.0041, .0068),
+                                   (.0044, .0063), (.0047, .0066), (.0051, .0063),
+                                   (.0052, .00595), (.0051, .00538), (.0046, .00532)], 24, True)
             # Raised edge of the spring washer shows beyond the six flats.
             collar.revolve(c, -Y, [(.0012, .0076), (.0016, .0077), (.0018, .0072),
                                    (.0018, .0065), (.0012, .0065)], 24, True)
             face = np.array([x, .597079 - .000111 * i - .001206 * (row == 0), height])
+            # Matched 0394 and 0408 cap centres. The deeper hex nut
+            # stays against the sheet while the plunger ends stand proud.
             if row:
                 face[1] += .000385 + .00036 * (i - 4) + .00060 * (i >= 7)
+                face[0] += .001 * (0., 0., -.19, -.24, -.035, -.05, .06, .03, .13, -.12)[i]
+                face[1] += .001 * (0., 0., 0., -.25, -.05, .04, .12, .23, .17, .1)[i]
+                face[2] -= .001 * (.4, .57, .28, .58, .05, .11, .13, .08, .19, .28)[i]
             part("HardRubber").revolve(face, Y, [
-                (.0002, .0039), (.0001, .0044), (.0006, .005), (.0014, .0053), (.002, .0053),
-                (.0023, .0049), (.003, .0049), (.0032, .0055), (.009, .0056)], 24)
+                (.0002, .00365), (.00005, .0042), (.0003, .00455), (.0009, .00494),
+                (.0014, .00510), (.002, .00508),
+                (.0023, .0047), (.003, .0047), (.0032, .0051), (c[1] - face[1] - .004, .0052)], 24)
             path = panel.FASCIA + f"/Breakers/Row{row}/Button{i}"
             assembly.display(path, face - .00018 * Y, .0061, .0064, str(amp))
             assembly.uvs[path] = legend_uvs(.044, .06)
@@ -375,10 +393,12 @@ def sheet_breakers(assembly):
 def breaker_legend(assembly, path, title, row, i):
     """0394 and 0408. The strip spacing changes between COM2 and GPS1."""
     upper = [(-470.55, 14), (-452.42, 14), (-432.81, 13), (-412.55, 15)]
-    lower = [(-474.1, 20.7), (-452.93, 16), (-432.18, 21.3), (-411.83, 19),
-             (-388.8, 18), (-367.75, 18), (-345.77, 18), None, (-309.54, 44)]
+    lower = [(-474.1, 20.7), (-452.93, 16), (-432.18, 21.3), (-411.71, 18.87),
+             (-388.68, 17.84), (-367.60, 18), (-345.52, 18), None, (-308.60, 44.1)]
     x, width = (upper if row == 0 else lower)[i]
     z = .02493 - .00008 * i if row == 0 else -.00718 + .000143 * i
+    if row == 1:
+        z -= .000025 * min(1., i / 3)
     text = "-- SPARES --" if title == "SPARES" else title
     name = path + "Label"
     y = panel_sheet.FRONT + panel_sheet.setback(x * MM, z)
@@ -397,8 +417,13 @@ def breaker_legend(assembly, path, title, row, i):
         assembly.uvs[name] = legend_uvs(.071, .094)
     # Continuous matte backing visible between the inscriptions.
     if i == 0:
-        slope = .00162 if row else .0065
-        left, right = (-480, -401) if row == 0 else (-486, -279.35)
-        assembly.group(panel.FASCIA + "/Breakers")("HardRubber", "LabelStrips").box(
-            ((left + right) * MM / 2, panel_sheet.FRONT + panel_sheet.setback((left + right) * MM / 2, z) - .00023, z + (.00079 if row else 0)),
-            ((right - left) * MM, .0004, .0116), axes=(X - slope * Y + .0075 * Z, Y + slope * X, Z - .0075 * X))
+        strip = assembly.group(panel.FASCIA + "/Breakers")("HardRubber", "LabelStrips")
+        stations = (-486, -360, -329, -282, -278.63) if row else (-480, -401)
+        profile = []
+        for station in stations:
+            sx = station * MM
+            sy = panel_sheet.FRONT + panel_sheet.setback(sx, z) - .00023
+            sz = z + .0075 * (sx + (.381 if row else .440)) + (.00079 if row else 0.)
+            profile.append([(sx, sy + a, sz + b) for a, b in
+                            [(-.0002, -.0058), (.0002, -.0058), (.0002, .0058), (-.0002, .0058)]])
+        strip.loft(profile)

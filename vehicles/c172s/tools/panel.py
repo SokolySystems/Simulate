@@ -175,7 +175,7 @@ def deck_fold(x):
     """Station where the leather rolls under the metal foot strip."""
     return np.interp(x, [-.49, -.449, -.41, -.383, -.33, -.28, -.19, -.09, 0.,
                          .10, .20, .29, .334, .38, .406, .44, .49],
-                     [.628, .646, .663, .683, .707, .718, .730, .739, .750,
+                     [.628, .654, .682, .708, .787, .818, .826, .787, .775,
                       .756, .757, .750, .735, .705, .676, .647, .628])
 
 
@@ -200,11 +200,26 @@ def deck_surface(y, x):
     fall = np.interp(x, [-.446, -.380, -.245, -.103, -.012, .145, .220, .300],
                     [0., -.0041, -.0017, .0058, -.0005, -.0011, .001, 0.])
     deck += fall * np.interp(y, [.60, .628, .672, .735], [0, 1, 1, 0])
+    # The crown on the pilot side rolls down earlier. A high ridge
+    # just aft of the washer would hide the outboard fixing in 0417.
+    shoulder = np.interp(x, [-.48, -.436, -.397, -.38, -.34, -.247],
+                         [0., .008, .015, .013, .010, 0.])
+    deck -= shoulder * np.interp(y, [.535, .574, .60, .619, .642], [0., .65, 1., .82, 0.])
     # Beyond the seam the top must not climb back to the fuselage
     # loft. The front roll is just ahead of the two studded slots.
     flat = profile + fall * np.clip((.735 - y) / .063, 0., 1.)
     across = np.clip((.448 - abs(x)) / .07, 0., 1.)
     deck += (flat - deck) * across * np.clip((y - .706) / .021, 0., 1.)
+    # The pilot demister sits on a falling apron past the screw row.
+    # Keep the compass seat level. The copilot side carries the grille.
+    apron = np.interp(x, [-.416, -.336, -.28, -.206, -.127, -.071, -.035],
+                      [0., .010, .0222, .0183, .009, .002, 0.])
+    deck -= apron * np.clip((y - .666) / .093, 0., 1.)
+    # The port shelf continues towards the glass on a second, lower
+    # slope. The outer edge must turn down before reaching the seal.
+    drop = np.interp(x, [-.36, -.303, -.283, -.204, -.174, -.112],
+                     [0., .015, .014, .0145, .0145, 0.])
+    deck -= drop * np.clip((y - .759) / .035, 0., 1.)
     return deck - np.interp(y - deck_fold(x), [-.024, -.010, -.004, 0., .005, .011, .018],
                             [0., .0004, .0014, .003, .007, .016, .036])
 
@@ -388,18 +403,21 @@ def right_lamp(part):
 def deck_fittings(part):
     """0414–0417. Shallow deck seam and the perforated plate to starboard."""
     def on_deck(x, y, dz):
-        return np.array([x, y, deck_surface(y, x) + dz])
+        # Seat the seam and last washer on the same rolled shoulder
+        # as the vinyl. At the tip the lateral offset reaches 12 mm.
+        turn = np.clip((-x - .399) / .083, 0., 1.)
+        return np.array([x - .012 * turn**2, y, deck_surface(y, x) + dz - .006 * turn**3])
 
     # The rolled metal foot is seen at grazing incidence in 0414–17.
     # It crosses the pilot side a little closer to the screw row.
     foot = [on_deck(x, deck_fold(x) + .001, .0007) for x in np.linspace(-.439, .439, 113)]
     part("Brushed", "FootStrip").sweep(foot, .00175, Z, 10)
     # The seam follows the sweep of the fixings on the pilot side.
-    seam = [on_deck(x, np.interp(x, [-.38, -.246, -.103, -.016, .143, .39],
-                                  [.653, .642, .636, .645, .651, .657]), .00055)
-            for x in np.linspace(-.417, .417, 96)]
+    seam = [on_deck(x, np.interp(x, [-.474, -.44, -.38, -.246, -.103, -.016, .143, .39],
+                                  [.640, .647, .654, .638, .636, .645, .651, .657]), .00185)
+            for x in np.linspace(-.478, .417, 96)]
     part("HardRubber").sweep(seam, .0012, Y, 6)
-    for x, y in ((-.3800, .6451), (-.2457, .6341), (-.1027, .6277), (-.0164, .6382),
+    for x, y in ((-.472, .633), (-.3801, .6451), (-.2462, .6301), (-.1027, .6277), (-.0164, .6382),
                  (.1436, .6447), (.2225, .6431), (.295, .6451), (.3906, .6498)):
         p = on_deck(x, y, .0007)
         slope = (deck_surface(y, x + .001) - deck_surface(y, x - .001)) / .002
@@ -443,9 +461,16 @@ def deck_fittings(part):
         rear = y - .00062 - .00037 * (x - .115) / .060
         retaining_screw(part, on_deck(x + .0002, rear, .00092), Z, .0019)
 
+    # Low cable housing beside the compass in 0414 and 0417.
+    base = on_deck(-.076, .703, .004)
+    part("HardRubber").box(base, (.053, .043, .010), .007, 4, bevel=.0016)
+    cable = catmull_rom([base + .002 * Z + .017 * X, on_deck(-.049, .693, .003),
+                         on_deck(-.051, .672, .002), on_deck(-.054, .640, .0002)], 5)
+    part("HardRubber").sweep(cable, .00165, Z, 8)
+
     # 0414 and 0416. The paired demister slots have two black studs and a
     # narrow rolled edge. The deck falls away rapidly beneath their ends.
-    for side, x0, y0 in ((1, .2437, .7383), (-1, -.243, .716)):
+    for side, x0, y0 in ((1, .2437, .7383), (-1, -.244, .804)):
         def slot(u, v, dz):
             return on_deck(x0 + u, y0 + v - side * .085 * u, dz)
 
@@ -458,7 +483,7 @@ def deck_fittings(part):
         part("HardRubber", "Demisters").loft(loops)
         part("BluedSteel").sweep([slot(u, .002, .002) for u in np.linspace(-.047, .047, 14)],
                                    .0016, Z, 8)
-        posts = (-.035, .037) if side == 1 else (-.037, .024)
+        posts = (-.035, .037) if side == 1 else (-.0395, .040)
         # A raised wire bail bridges the buttons above the slot.
         ends = [slot(u, -.007, .010) for u in posts]
         part("BluedSteel").bar(*ends, .0018, 10)

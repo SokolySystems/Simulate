@@ -99,7 +99,7 @@ def liner(part):
                      np.linspace(-.365, -.112, 13, endpoint=False),
                      np.linspace(-.112, -.011, 20, endpoint=False),
                      np.linspace(-.011, .084, 7, endpoint=False),
-                     np.linspace(.084, .143, 12, endpoint=False), np.linspace(.143, .287, 9)]
+                     np.linspace(.084, .143, 12, endpoint=False), np.linspace(.143, .204, 6)]
     # Sample the rounded walls of the two trays more closely than their flats.
     positive = np.interp(np.arange(1, 51), [0, 7, 18, 24, 27, 34, 41, 50],
                          [0., .113, .185, .224, .254, .300, .344, .477])
@@ -120,7 +120,47 @@ def liner(part):
         top = np.column_stack([x, np.full_like(x, y), top_z])
         bottom = np.column_stack([x, np.full_like(x, y), ceiling])
         loops.append(np.vstack((top, bottom[::-1])))
-    part("Liner", "Headliner").brow(loops, hard_sides=True)
+    ceiling_shell(part("Liner", "Headliner"), np.array(loops))
+
+
+def ceiling_shell(mesh, loops):
+    """Keep the cabin face and all boundary stations, coarsen only the buried crown."""
+    from surfaces import triangles
+
+    height, width = len(loops), loops.shape[1] // 2
+    # The visible side, edge rolls and end caps retain their own normals.
+    for start, end in ((width - 1, width), (width, 2 * width - 1),
+                       (2 * width - 1, 2 * width)):
+        strip = loops[:, np.arange(start, end + 1) % (2 * width)]
+        ids = np.arange(strip.size // 3).reshape(strip.shape[:2])
+        mesh.add(strip, triangles(ids[:-1, :-1], ids[:-1, 1:], ids[1:, 1:], ids[1:, :-1]))
+    a = np.arange(width - 1)
+    b = 2 * width - 1 - a
+    ends = triangles(a, a + 1, b - 1, b)
+    mesh.add(loops[0], ends[:, ::-1])
+    mesh.add(loops[-1], ends)
+
+    # Stitch blocks to the dense perimeter without T junctions. Each
+    # interior block is two triangles, or a fan along a retained edge.
+    top = loops[:, :width]
+    faces = []
+    rows = np.linspace(0, height - 1, 26, dtype=int)
+    cols = np.linspace(0, width - 1, 26, dtype=int)
+    grid = np.arange(width * height).reshape(height, width)
+    for y, h in zip(rows[:-1], rows[1:]):
+        for x, w in zip(cols[:-1], cols[1:]):
+            rim = [grid[y, x], grid[y, w], grid[h, w], grid[h, x]]
+            if y and x and h < height - 1 and w < width - 1:
+                faces.extend(((rim[0], rim[1], rim[2]), (rim[0], rim[2], rim[3])))
+                continue
+            edges = (grid[y, x:w], grid[y:h, w], grid[h, w:x:-1], grid[h:y:-1, x])
+            dense = (y == 0, w == width - 1, h == height - 1, x == 0)
+            ring = np.concatenate([e if keep else e[:1] for e, keep in zip(edges, dense)])
+            # An interior vertex avoids thin triangles at the corner blocks.
+            mid = grid[(y + h) // 2, (x + w) // 2]
+            faces.extend((mid, u, v) for u, v in zip(ring, np.roll(ring, -1)))
+    used, ids = np.unique(np.array(faces), return_inverse=True)
+    mesh.add(top.reshape(-1, 3)[used], ids.reshape(-1, 3))
 
 
 def cabin_lamp(assembly, name, centre, direction, button):
@@ -283,6 +323,12 @@ def visor_arm(part, side, deployed):
         mount = .3507 * out + .2048 * Y + .6182 * Z
         ends = ((.156, .2048, .6182), (.381, .2048, .6205))
     black = part("AnodizedBlack")
+    # Flanged slipper bolted to the underside of the trim. The web
+    # carries the hinge out past the leading lip of the channel.
+    foot = mount + .005 * Y + .006 * Z
+    black.box(foot, (.064, .034, .007), .003, 3, bevel=.001)
+    black.bar(foot + .021 * out - .004 * Z, foot + .021 * out - .006 * Z, .0054, 16)
+    black.box(mount + .034 * Y - .001 * Z, (.021, .029, .006), .002, 3)
     loops = []
     for x, y, z in ends:
         u, v = rounded(.013, .0115, .002, 3).T
@@ -305,7 +351,7 @@ def visor_arm(part, side, deployed):
     # In the forward pose the clamp is inboard of the pin. Swinging
     # it toward the door carries the whole slider around that pin.
     if side < 0:
-        angles = (-98.37, -.69, 106.16) if deployed is True else (-.37, 3.01, 18.60)
+        angles = (-96.93, .81, 107.69) if deployed is True else (-.37, 3.01, 18.60)
     elif deployed == "folded":
         # The transparent pane swings aft of the slider in 0405.
         angles = (.67, -4.38, 139.58)
@@ -360,7 +406,7 @@ def visors(assembly, part, deployed):
                          (-.387, .163, .630), (-.290, .162, .628),
                          (-.154, .166, .625), (0., .172, .622),
                          (.149, .178, .621), (.341, .178, .624),
-                         (.392, .177, .624), (.395, .179, .626)):
+                         (.394, .177, .624), (.407, .179, .625)):
         # Broad flat on the cabin side, bevel underneath above the channel.
         rails.append([(x, y, .656), (x, y, bottom + .006),
                       (x, y + .0015, bottom + .003), (x, y + .006, bottom),
