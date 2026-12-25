@@ -3,6 +3,7 @@
 from collections import defaultdict
 
 import numpy as np
+import panel_print
 from pxr import Gf, Sdf, UsdGeom, UsdShade, Vt
 
 X, Y, Z = np.identity(3)
@@ -620,9 +621,15 @@ class Assembly:
                 uv = UsdGeom.PrimvarsAPI(prim).CreatePrimvar(
                     "st", Sdf.ValueTypeNames.TexCoord2fArray, "vertex"
                 )
-                uv.Set(self.uvs.get(name, [(0, 1), (1, 1), (1, 0), (0, 0)]))
+                ink = panel_print.edges(name, label, source.points[0]) if label else None
+                full = [(0, 1), (1, 1), (1, 0), (0, 0)]
+                uv.Set(full if ink is not None else self.uvs.get(name, full))
                 if label:
                     prim.CreateAttribute("sim:placard", Sdf.ValueTypeNames.String).Set(label)
+                if ink is not None:
+                    prim.CreateAttribute("sim:inkEdges", Sdf.ValueTypeNames.Float2Array).Set(
+                        Vt.Vec2fArray.FromNumpy(ink)
+                    )
                 if name in self.instruments:
                     case = self.instruments[name]
                     prim.CreateAttribute("sim:instrumentProfile", Sdf.ValueTypeNames.Token).Set(

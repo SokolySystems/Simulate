@@ -283,20 +283,16 @@ def build(assembly, layout):
 def sheet_breakers(assembly):
     part = assembly.group(panel.FASCIA + "/Breakers")
     for row, (z, amps, titles) in enumerate((
-        (.0404, [5, 3, 3, 5], ["PFD", "ATT", "EIS", "USB"]),
-        (.00887, [5, 5, 5, 5, 5, 5, 5, 5, 10, 3],
+        (.040008, [5, 3, 3, 5], ["PFD", "ATT", "EIS", "USB"]),
+        (.007819, [5, 5, 5, 5, 5, 5, 5, 5, 10, 3],
          ["SPARE", "GAD", "SPARE", "COM2", "GPS1", "COM1", "XPDR", "", "SPARES", ""]),
     )):
         for i, (amp, title) in enumerate(zip(amps, titles)):
             # The mounting nut and the cap face have different parallax in
             # 0394 and 0408. Keep the washer against the sheet at all stations.
-            if row == 0:
-                x = -.4697 + i * .0194
-                height = z
-            else:
-                x = -.40951 + (i - 3) * .02053
-                height = z - (i - 3) * .00015
-            c = np.array([x, panel_sheet.FRONT, height])
+            x = -.472352 + i * .020675 - .000752 * (row == 0)
+            height = z - i * .000144
+            c = np.array([x, panel_sheet.FRONT + panel_sheet.setback(x, height), height])
             collar = part("Alloy", "Brushed")
             collar.bar(c, c - .0013 * Y, .0076, 24)
             collar.bar(c - .0008 * Y, c - .0034 * Y, .0075, 6)
@@ -304,9 +300,9 @@ def sheet_breakers(assembly):
             # Raised edge of the spring washer shows beyond the six flats.
             collar.revolve(c, -Y, [(.0012, .0076), (.0016, .0077), (.0018, .0072),
                                    (.0018, .0065), (.0012, .0065)], 24, True)
-            face = c - .01136 * Y
+            face = np.array([x, .597079 - .000111 * i - .001206 * (row == 0), height])
             part("HardRubber").revolve(face, Y, [
-                (.0002, .0043), (.0006, .005), (.0014, .0053), (.002, .0053),
+                (.0002, .0039), (.0001, .0044), (.0006, .005), (.0014, .0053), (.002, .0053),
                 (.0023, .0049), (.003, .0049), (.0032, .0055), (.009, .0056)], 24)
             path = panel.FASCIA + f"/Breakers/Row{row}/Button{i}"
             assembly.display(path, face, .0061, .0064, str(amp))
@@ -317,14 +313,15 @@ def sheet_breakers(assembly):
 
 def breaker_legend(assembly, path, title, row, i):
     """0394 and 0408. The strip spacing changes between COM2 and GPS1."""
-    upper = [(-469.3, 16), (-451.6, 16), (-432.4, 14), (-412.7, 16)]
-    lower = [(-471.7, 20.5), (-451.9, 17), (-431.4, 20.5), (-410.8, 19),
-             (-387.6, 20.8), (-366.42, 20.8), (-344.45, 20.8), None, (-308.5, 54.2)]
+    upper = [(-471.9, 14), (-453.8, 14), (-433.9, 13), (-413.2, 15)]
+    lower = [(-474.3, 20.7), (-453.2, 16), (-432.3, 21.3), (-411.9, 19),
+             (-388.35, 18), (-367.05, 18), (-345.42, 18), None, (-308.84, 44)]
     x, width = (upper if row == 0 else lower)[i]
-    z = (.0266 + .00018 * i) if row == 0 else min(-.0051, -.0061 + .0002 * i)
+    z = .02558 if row == 0 else -.00794 + .000174 * i
     text = "-- SPARES --" if title == "SPARES" else title
     name = path + "Label"
-    assembly.display(name, np.array([x * MM, panel_sheet.FRONT - .0006, z]), width * MM, .008, text)
+    y = panel_sheet.FRONT + panel_sheet.setback(x * MM, z)
+    assembly.display(name, np.array([x * MM, y - .0008, z]), width * MM, .008, text)
     if title in ("PFD", "EIS", "ATT", "USB"):
         assembly.uvs[name] = legend_uvs(.089, .094)
     elif title == "SPARE":
@@ -339,7 +336,7 @@ def breaker_legend(assembly, path, title, row, i):
         assembly.uvs[name] = legend_uvs(.071, .094)
     # Continuous matte backing visible between the inscriptions.
     if i == 0:
-        left, right = (-479, -402) if row == 0 else (-483, -280)
+        left, right = (-481, -402) if row == 0 else (-486, -278)
         assembly.group(panel.FASCIA + "/Breakers")("HardRubber", "LabelStrips").box(
-            ((left + right) * MM / 2, panel_sheet.FRONT - .0002, z),
-            ((right - left) * MM, .0004, .010))
+            ((left + right) * MM / 2, panel_sheet.FRONT + panel_sheet.setback((left + right) * MM / 2, z) - .00023, z + (.00079 if row else 0)),
+            ((right - left) * MM, .0004, .0116), axes=(X - .0065 * Y + .0075 * Z, Y + .0065 * X, Z - .0075 * X))

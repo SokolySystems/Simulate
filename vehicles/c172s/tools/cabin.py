@@ -221,9 +221,9 @@ def moulding(part, side):
         x += .004 * np.exp(-((y - .310) / .009)**2)
         # Flare into the panel return. A flat continuation occludes the
         # two outboard breakers in the oblique 0394 view.
-        clearance = np.interp(y, [.33, .49, .585, .664], [0, 1, 1, 0])
-        clearance *= np.clip((z + .166) / .108, 0, 1)
-        x += clearance * (.497 - x)
+        clearance = np.interp(y, [.33, .49, .612, .664], [0, 1, 1, 0])
+        clearance *= np.clip((z + .186) / .057, 0, 1)
+        x += clearance * (.503 - x)
         outer_x = footwell.sill(y, z)
         x -= .506 - outer_x
         # Leave a continuous rebate for the curved kick plate. Its
@@ -359,16 +359,16 @@ def side_walls(part, side):
     part("Yoke").box((side * 0.481, -0.314, 0.091), (0.024, 0.011, 0.012), 0.004, 3, axes, 0.002)
 
 
-def interior(assembly):
+def interior(assembly, deployed):
     part = assembly.group("Cabin/Lining")
     footwell.build(assembly, part)
-    headliner.build(assembly, part)
+    headliner.build(assembly, part, deployed)
     for side in (-1, 1):
         side_walls(part, side)
 
 
-def build(assembly, base):
+def build(assembly, base, pilot_advance=0., deployed=False):
     glazing(assembly, base)
-    interior(assembly)
-    seat_pair(assembly, True)
+    interior(assembly, deployed)
+    seat_pair(assembly, True, pilot_advance)
     seat_pair(assembly, False)

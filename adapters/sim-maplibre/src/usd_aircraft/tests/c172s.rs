@@ -203,6 +203,7 @@ fn a_placard_without_any_instruments_gets_lettering() -> Result<(), TestError> {
     let plate = Inscription {
         path: part.prim_path.clone(),
         text: "MASTER".to_owned(),
+        ink_edges: Vec::new(),
         stencil_srgb: None,
     };
     let mut parts = vec![part];

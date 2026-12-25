@@ -57,7 +57,7 @@ def grid(left, right, holes):
     weight = (z - BOTTOM) / (.305 - BOTTOM)
     x += np.sign(x) * (top_x - abs(x)) * np.clip((z - .095) / .21, 0, 1)
     z += (top - .305) * (transition * weight + (1 - transition) * np.clip((z - .277) / .028, 0, 1))
-    x *= 1 - .023 * np.clip((.095 - z) / .123, 0, 1) * np.clip((abs(x) - .395) / .087, 0, 1)
+    x += np.clip((x - .376) / .106, 0, 1) * np.clip((.240 - z) / .074, 0, 1) * .011
     # Relax the unpierced shoulders. The adjacent fuselage edges need
     # even spacing too, independent of the row heights around the bores.
     outer = abs(xs) > .36701
@@ -79,8 +79,21 @@ def grid(left, right, holes):
     return np.stack([x.ravel()[used], np.zeros(len(used)), z.ravel()[used]], 1), faces
 
 
+def setback(x, z):
+    """Return of the end sheets, relative to the centre rack, in metres."""
+    left = .0065 * np.maximum(-x - .190, 0) * np.clip((.091 - z) / .038, 0, 1)
+    # The starboard sheet steps forward beside the rack. The lower row
+    # and the column flange constrain the slope independently of the brow.
+    blend = np.clip((.155 - z) / .090, 0, 1)
+    shoulder = np.interp(x, [.1717, .172, .182, .422, .482],
+                         [0., .00272, .00263, .00058, 0.])
+    return left + .053 * np.maximum(x - .172, 0) + shoulder * blend
+
+
 def extrude(mesh, lattice, front, back):
     plane, faces = lattice
+    plane = plane.copy()
+    plane[:, 1] += setback(plane[:, 0], plane[:, 2])
     mesh.add(plane + front * Y, faces)
     mesh.add(plane + back * Y, faces[:, ::-1])
     boundary = {}
@@ -92,9 +105,9 @@ def extrude(mesh, lattice, front, back):
                 boundary[a, b] = None
     levels = np.linspace(front, back, 1 + max(1, round((back - front) / .018)))
     for a, b in boundary:
-        edge = plane[[b, a, a, b]]
-        for start, end in zip(levels, levels[1:]):
-            mesh.add(edge + np.outer([start, start, end, end], Y), [(0, 1, 2), (0, 2, 3)])
+        strip = plane[[b, a]][None, :, :] + levels[:, None, None] * Y
+        i = 2 * np.arange(len(levels) - 1)
+        mesh.add(strip, triangles(i, i + 1, i + 3, i + 2))
 
 
 def build(assembly, path, units):

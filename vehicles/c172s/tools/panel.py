@@ -72,7 +72,7 @@ def compass_binnacle(assembly):
     """Shared wet compass on the forward deck with a hood and deviation card (0414–0416)."""
     path = FASCIA + "/GlareShield/Compass"
     part = assembly.group(path)
-    center = np.array([.0068, .66245, .3674])
+    center = np.array([.0026, .6539, .36716])
     body = part("CompassBrown")
     # Round casting narrowing toward the windscreen. A separate window
     # masks the circular live face without rescaling or moving its UVs.
@@ -90,8 +90,8 @@ def compass_binnacle(assembly):
     loops = []
     for y, w, h, r in ((.0135, .065, .054, .016), (.001, .061, .053, .016),
                        (-.011, .058, .052, .014),
-                       (-.0125, .056, .050, .013), (-.0125, .051, .026, .003),
-                       (-.011, .050, .0255, .003), (-.001, .0364, .0232, .004),
+                       (-.0125, .056, .050, .013), (-.0125, .053, .026, .003),
+                       (-.011, .052, .0255, .003), (-.001, .0364, .0232, .004),
                        (.0135, .043, .030, .007)):
         u, v = rounded(w, h, r, 6).T
         if r == .003:
@@ -121,23 +121,33 @@ def compass_binnacle(assembly):
 
 def correction_card(assembly, part, path):
     """Preprinted rows on the deviation card in 0415. Leave calibration fields blank."""
-    center = np.array([.0068, .6474, .3444])
-    part("Charcoal").box(center + .003 * Y, (.043, .007, .024), .0015, 4, bevel=.001)
-    part("Ivory").box(center - .0008 * Y, (.039, .0008, .0204))
+    center = np.array([.00309, .6396, .34364])
+    # The correction plate leans back below the sloped window in 0415.
+    across = np.array([1., -.022, .027])
+    across /= np.linalg.norm(across)
+    normal = np.array([.021, 1., .047])
+    normal /= np.linalg.norm(normal)
+    up = np.cross(across, normal)
+    axes = (across, normal, up)
+    part("Charcoal").box(center + .003 * normal, (.043, .007, .024), .0015, 4, axes, bevel=.001)
+    part("Ivory").box(center - .0008 * normal, (.0402, .0008, .0219), axes=axes)
     ink = part("Charcoal")
-    face = center - .00127 * Y
+    face = center - .00127 * normal
     for col in range(6):
-        ink.box(face + (-.013 + col * .00533) * X + .001 * Z, (.00012, .0001, .017))
+        ink.box(face + (-.01385 + col * .00546) * across + .00144 * up, (.00017, .0001, .01822), axes=axes)
     for row in range(5):
-        ink.box(face + (.0095 - row * .00425) * Z, (.038, .00011, .00012))
+        ink.box(face + (.01055 - row * .00455) * up, (.040, .00011, .00017), axes=axes)
     for row, words in enumerate(("FOR N 30 60 E 120 150", "STEER", "FOR S 210 240 W 300 330", "STEER", "DATE")):
         for col, word in enumerate(words.split()):
-            x = -.016 if col == 0 else -.01034 + (col - 1) * .00533
+            x = -.01694 if col == 0 else -.01112 + (col - 1) * .00546
             name = path + f"/Card/R{row}C{col}"
             # The date goes in the short margin below the fourth row.
-            z = -.00885 if row == 4 else .00738 - .00425 * row
-            loc = face + x * X + z * Z
+            z = -.00885 if row == 4 else .00828 - .00455 * row
+            loc = face + x * across + z * up
             assembly.display(name, loc, .005 if col == 0 else .0047, .0024 if row == 4 else .0031, word)
+            points = assembly.meshes[name].points[0]
+            points[:] = loc + (points - loc) @ axes
+            assembly.meshes[name].normals[0][:] = -normal
             assembly.metadata[name] = "Ivory", "display_surface", (), word
 
 
@@ -243,6 +253,14 @@ def glare_shield(part):
         for i in range(3):
             q = mount - .006 * Y + (.012 - i * .008) * Z
             part("Nylon").box(q, (.036 - i * .004, .007, .006), .0028, 4, bevel=.002)
+    # Wrap the padded end down to the corner of the starboard sheet.
+    end = []
+    for y, x, z, width in ((.544, .467, .220, .010), (.561, .478, .200, .021),
+                            (.583, .484, .175, .023), (.608, .484, .163, .019),
+                            (.653, .480, .160, .015)):
+        u, v = rounded(width, .064, .006, 4).T
+        end.append([x, y, z] + np.outer(u, X) - np.outer(v, Z))
+    part("Vinyl", "Shroud").loft(end)
     deck_fittings(part)
 
 
@@ -522,7 +540,7 @@ def build(assembly, pack, equipment):
         )
 
 
-def build_controls(assembly):
+def build_controls(assembly, lid_angle=0.):
     """Both tails retain the lower switch panel, flight controls and pedals."""
     glare_shield(assembly.group(FASCIA + "/GlareShield"))
     compass_binnacle(assembly)
@@ -531,7 +549,7 @@ def build_controls(assembly):
     for side in (-1, 1):
         panel_controls.yoke(assembly, fixed, side, COLUMN_TRAVEL_M, WHEEL_TURN_RAD)
     with switch_panel.inclined_fascia(assembly):
-        switch_panel.lower_panel(assembly, fixed)
+        switch_panel.lower_panel(assembly, fixed, lid_angle)
         panel_controls.power_controls(assembly, fixed, FASCIA, POWER_TRAVEL_M, FLAP_STEP_M)
     panel_controls.trim_controls(assembly, fixed, FASCIA, TRIM_POINTER_M, TRIM_TURN_RAD)
     panel_controls.pedals(assembly, PEDAL_TRAVEL_M)

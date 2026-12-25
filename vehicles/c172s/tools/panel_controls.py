@@ -169,6 +169,23 @@ def radio_stack(assembly, part, fascia, radios):
         z -= h / 2
 
 
+def corrugated_loom(mesh, path):
+    """Use the tube meridian for each rib normal, independent of the quad diagonal."""
+    distance = np.r_[0., np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
+    phase = distance * (2 * np.pi / .00438)
+    radius = .00826 + .00039 * np.cos(phase)
+    start = len(mesh.points)
+    mesh.sweep(path, radius, X, 12)
+    rings = mesh.points[start].reshape(len(path), 12, 3)
+    radial = unit(rings - path[:, None, :])
+    tangent = unit(np.gradient(path, axis=0))
+    around = np.cross(tangent[:, None, :], radial)
+    # Differentiate along each meridian so the inside of the elbow has
+    # the shorter pitch. Keep the end caps flat.
+    normals = unit(np.cross(around, np.gradient(rings, axis=0)))
+    mesh.normals[start] = normals.reshape(-1, 3)
+
+
 def yoke(assembly, fixed, side, column_travel, wheel_turn):
     """Sculpted horns, centre pad and switches on the existing column and roll joints."""
     name = "Pilot" if side == -1 else "Copilot"
@@ -181,21 +198,33 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
     group = assembly.group("Cabin/Controls/" + name, "cockpit_control", joints)
     wheel = group("BlackGloss", "ControlWheel")
 
-    fixed("Alloy").revolve((x, .607, .049), -Y,
+    column_y = .607 if side < 0 else .612
+    fixed("Alloy").revolve((x, column_y, .049), -Y,
                            [(0, .023), (.004, .023), (.034, .017), (.036, .016),
                             (.036, .0135), (0, .0135)], 36, True)
-    for u in (-.015, .015):
-        for v in (-.020, .020):
-            washer(fixed, x + u, .049 + v, .0036)
-    group("BluedSteel", "Chrome").bar(center, center + .262 * Y, .0125, 32)
+    # 0396, 0409 and 0411 locate the four fasteners of the passenger
+    # flange slightly above and to the right of the moving shaft.
+    flange_x, flange_z, dz = (x, .049, .020) if side < 0 else (.2378, .0512, .023)
+    for u in (-.0155, .0155):
+        for v in (-dz, dz):
+            washer(fixed, flange_x + u, flange_z + v, .0036)
+    group("BluedSteel", "Chrome").bar(center, center + .277 * Y, .0125, 32)
     # Corrugated loom translates with the column. Its straight tail slides
     # through the sheet grommet as a rigid approximation of flexure.
     slide = assembly.group("Cabin/Controls/" + name, "cockpit_control", joints[:1])
-    fixed("Retainer").bar((x, .609, .006), (x, .604, .006), .0115, 24)
-    slide("Alloy", "ColumnLoom").sweep(
-        smooth_curve([(x, .414, .026), (x, .429, -.006), (x, .464, -.018),
-                      (x, .506, -.009), (x, .532, .006), (x, .683, .006)], 241),
-        .0087 + .0011 * np.cos(np.arange(241) * np.pi / 2), X, 12)
+    # Only the right loom has the high outlet and shallow bend in 0396
+    # and 0409. The last two stations keep its tail straight at full travel.
+    if side > 0:
+        outlet = np.array([.2338, .604, .01709])
+        knots = [(.23585, .41671, .00692), (.23602, .48103, -.01672),
+                 (.23162, .51304, -.00135), (.2338, .53762, .01709),
+                 (.2338, .54762, .01709), (.2338, .68262, .01709)]
+    else:
+        outlet = np.array([x, .604, .006])
+        knots = [(x, .436, -.007), (x, .482, -.016), (x, .512, -.007),
+                 (x, .538, .006), (x, .683, .006)]
+    fixed("Retainer").bar(outlet + .010 * Y, outlet, .0105, 24)
+    corrugated_loom(slide("Alloy", "ColumnLoom"), smooth_curve([(x, .414, .026), *knots], 337))
 
     # Six flats with short radiused transitions, a broad waist and a
     # smaller lower landing. The pad rolls over the front of the casting.
@@ -219,7 +248,7 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
                               ((-.028, .96), (-.031, 1), (-.049, 1), (-.052, .99),
                                (-.055, .96), (-.057, .92), (-.058, .89), (-.0583, .84))])
     for hand in (-1, 1):
-        cap, normal, tangent = horn(wheel, center, hand)
+        cap, across, normal, tangent = horn(wheel, center, hand, side)
         if hand == -1 and side == -1:
             for sign in (-1, 1):
                 rocker = cap + .0065 * sign * X + .003 * normal
@@ -240,11 +269,11 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
             assembly.display(label, tab + .001 * X - .002 * Y - .002 * Z, .017, .012, "A/P\nDISC")
             assembly.metadata[label] = "HardRubber", "display_surface", joints, "A/P\nDISC"
         else:
-            group("Yoke", "CapPlates").box(cap + .0009 * normal, (.028, .002, .034),
-                                           .004, 4, (X, -normal, tangent), .0006)
+            group("Yoke", "CapPlates").box(cap + .0009 * normal, (.0248, .002, .0334),
+                                           .004, 4, (across, -normal, tangent), .0006)
 
 
-def horn(wheel, center, hand):
+def horn(wheel, center, hand, side):
     """Bar to palm swell. Rotate the section into the bend, then slope the cap."""
     loops = []
     # mm from the column, section angle, fore/aft depth and width.
@@ -263,6 +292,7 @@ def horn(wheel, center, hand):
         if hand < 0:
             x -= 11 * np.clip((z - 10) / 60, 0, 1)
         # The bevel under the switch narrows towards each cap (0393, 0420).
+        turn = 0.
         if z > 47:
             turn = (z - 47) / 33
             x -= 3.8 * turn
@@ -271,10 +301,18 @@ def horn(wheel, center, hand):
         cap = center + .001 * np.array([hand * x, y, z])
         tangent = Y * np.cos(a) + Z * np.sin(a)
         across = hand * Z * np.cos(b) - X * np.sin(b)
+        if side > 0 and hand < 0 and turn > 0:
+            # The inboard cap slopes down across the palm as well as aft.
+            # 0411–13 constrain the cap normal independently of column travel.
+            s, t = np.sin(.355 * turn), np.cos(.355 * turn)
+            a += .065 * turn
+            tangent = Y * np.cos(a) + (s * X + t * Z) * np.sin(a)
+            across = (s * Z - t * X) * np.sin(b) - (s * X + t * Z) * np.cos(b)
+            cap += turn * np.array([-.00051, .00027, -.00077])
         u, v = rounded(.001 * depth, .001 * width, .0048, 4).T
         loops.append(cap + np.outer(u, tangent) + np.outer(v, across))
     wheel.loft(loops)
-    return cap, np.cross(X, tangent), tangent
+    return cap, -across, np.cross(-across, tangent), tangent
 
 
 def trim_scale(assembly, fixed, fascia, trim_pointer_m):

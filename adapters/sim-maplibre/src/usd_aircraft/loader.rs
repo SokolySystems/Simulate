@@ -75,6 +75,15 @@ pub(super) fn load_aircraft_with_donor(
                     plates.push(super::dials::Inscription {
                         path: part.prim_path.clone(),
                         text: label,
+                        ink_edges: prim
+                            .attribute("sim:inkEdges")
+                            .get::<Vec<gf::Vec2f>>()
+                            .ok()
+                            .flatten()
+                            .into_iter()
+                            .flatten()
+                            .map(|p| [p.x, p.y])
+                            .collect(),
                         stencil_srgb: None,
                     });
                 } else if instruments.is_some()

@@ -132,16 +132,16 @@ def build_panels(shared, directory):
     export(glass, directory / "n642sp_panel.usdc")
 
 
-def build(output):
+def build(output, pilot_advance=0., open_glovebox=False, deployed=False):
     """No model or photo downloads. Read the installed generic stage and pinned layout."""
     base = Usd.Stage.Open(str(VEHICLE / "usd/c172.usdc"))
     assembly = layer("equipment")
     stage = assembly.stage
     stations.place(stage)
     remove_superseded(stage, base)
-    panel.build_controls(assembly)
+    panel.build_controls(assembly, np.deg2rad(98.) if open_glovebox else 0.)
     build_panels(assembly, output.parent)
-    cabin.build(assembly, base)
+    cabin.build(assembly, base, pilot_advance, deployed)
     undercarriage.build(assembly)
     antennas.build(assembly, base)
     airframe_hardware.build(assembly, base)
@@ -155,5 +155,9 @@ def build(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Candidate c172s_detail.usdc")
+    parser.add_argument("--pilot-forward-mm", type=int, default=0, choices=range(251),
+                        metavar="0..250", help="Slide the pilot seat forward for rear cabin surveys")
+    parser.add_argument("--open-glovebox", action="store_true", help="Show the lowered lid in the 0398 and 0409 surveys")
+    parser.add_argument("--deploy-visors", action="store_true", help="Swing the pilot visor to the door as in 0403")
     args = parser.parse_args()
-    build(args.output.resolve())
+    build(args.output.resolve(), .001 * args.pilot_forward_mm, args.open_glovebox, args.deploy_visors)

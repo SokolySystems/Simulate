@@ -14,6 +14,41 @@ def sill(y, z):
     return np.minimum(.506, section + behind)
 
 
+def document_sleeves(part):
+    """Pilot-side slip pockets in 0406 with plain inserts under the edging."""
+    # Four corners in order from the near end of the opening, clockwise
+    # as seen from the seat. The returns taper into the kick plate below.
+    for rim, page in (
+        (((-422, 334, -325), (-422, 612, -282), (-422, 664, -543), (-422, 360, -510)),
+         ((-407, 401, -378), (-407, 543, -367), (-407, 571, -457), (-407, 418, -468))),
+        (((-431, 591, -278), (-437, 909, -291), (-434, 922, -487), (-433, 653, -538)),
+         ((-418, 728, -387), (-418, 903, -399), (-418, 917, -471), (-418, 759, -505))),
+    ):
+        for paper, corners in enumerate((rim, page)):
+            a, b, c, d = np.array(corners) * .001
+            rings = []
+            for t in np.linspace(0., 1., 17):
+                curve = np.sin(np.pi * t)
+                bow = (.003 if paper else .009) * curve * X
+                upper = (1 - t) * a + t * b + bow - (.002 if paper else .008) * curve * Z
+                bottom = (1 - t) * d + t * c + bow
+                inset = (.0007 if paper else .024) * X
+                rings.append([upper, bottom, bottom - inset, upper - inset])
+            mesh = part("Ivory", "SlipPages") if paper else part("Pocket", "SlipPockets")
+            mesh.loft(rings)
+            if not paper:
+                part("Pocket").sweep([ring[0] for ring in rings], .0032, Z, 8)
+            else:
+                # Side gussets close the sleeve against the backing.
+                part("Pocket", "SlipSeams").loft([
+                    [upper - .001 * X, lower - .001 * X, lower - .020 * X, upper - .020 * X]
+                    for upper, lower, *_ in rings
+                ])
+                path = [d - .002 * Y, a - .002 * Y + .016 * Z,
+                        b + .002 * Y + .016 * Z, c + .002 * Y]
+                part("Pocket", "SlipSeams").sweep(path, .0015, X, 6)
+
+
 def pocket(part, side):
     """The pouch opens away from a flat kick plate. Both ends are turned in."""
     axes = (Y, -X, Z)
@@ -27,6 +62,8 @@ def pocket(part, side):
         edge = np.column_stack([side * x, np.full_like(z, y), z])
         plate.append(np.vstack([edge, edge[::-1] + side * .013 * X])[::side])
     part("Pocket", "KickPlate").brow(plate, hard_sides=True)
+    if side < 0:
+        document_sleeves(part)
     loops = []
     rim = []
     for y in np.linspace(.346, .650, 35):
@@ -44,8 +81,9 @@ def pocket(part, side):
         x = .455 - drape - .003 * np.sin(44 * v + 13 * t) * bow
         rim.append((side * (.455 - .049 * bow**.7), y, top))
         loops.append(np.column_stack((side * x + u, np.full_like(v, y), top - depth / 2 - v)))
-    part("Pocket", "MapPockets").loft(loops)
-    part("Pocket").sweep(rim, .0046, Z, 7)
+    if side > 0:
+        part("Pocket", "MapPockets").loft(loops)
+        part("Pocket").sweep(rim, .0046, Z, 7)
     for y in (.346, .646):
         part("Pocket").box((side * .452, y, -.418), (.025, .016, .234), .009, 4, axes, .004)
         for z in (-.324 if y > .5 else -.342, -.523):

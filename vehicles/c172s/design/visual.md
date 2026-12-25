@@ -79,8 +79,8 @@ assumptions. The references remain outside the package.
 |---|---|
 | 0399, 0400 | The front seats at X ±0.225 have thick grey fleece over the base and back. The rear cushion at Y −0.787 has a continuous taupe leather cushion and back. Curve the inner bolsters around each place, split each lumbar and seat pad, gather the skin at each seam junction and roll the shoulder into the upper edge. The 6 mm fall at a seam is an estimate. Oval drum headrests have separate end piping. The front webs pass from a common roof cover through guides beside the headrests. Keep the rear lap webs black. |
 | 0393, 0399, 0400 | The cream door panels have pressed folds, a dark pull in a recess and a tapered shelf. The quarter panel carries a patterned insert and two metal caps. Taupe returns follow the original glazing edges. The kick plate sits over the lower portion of the forward wall. |
-| 0398, 0403–0405 | Retain the cream posts. The upper outlet has a dark sleeve, the lower wall outlet a silver dish. A continuous moulded liner rolls down to a narrow trim strip with four screw stations over the window. The raised fields run into the two-lamp console. The speaker is forward of the lamps. The translucent visors hang on black arms. The parked panes drop up to 68.8 mm from the pivots at Z 601.7 mm. |
-| 0395, 0406, 0409 | Model the hanging pouch as a bowed sheet with snaps and an open top. Thin heel plates with nine shallow ribs meet the carpet ahead of the rails. The flat metal toe boards sit below the quilted firewall. Turn the carpet up around each five-slot outlet. The lower corners of the firewall follow the inside of the belly at the step. Each pedal has four columns and three rows of raised pads. |
+| 0398, 0403–0405 | Retain the cream posts. The upper outlet has a dark sleeve, the lower wall outlet a silver dish. A continuous moulded liner rolls down to a narrow trim strip with four screw stations over the window. The raised fields run into the two-lamp console. The speaker is forward of the lamps. The translucent visors hang on black arms. The parked panes reach about Z 532 mm from pins at Z 601 mm. |
+| 0395, 0406, 0409 | Model the hanging pouch as a bowed sheet with snaps and an open top. The left kick panel carries two document sleeves with blank inserts. Thin heel plates with nine shallow ribs meet the carpet ahead of the rails. The flat metal toe boards sit below the quilted firewall. Turn the carpet up around each five-slot outlet. The merged belly still intrudes through the carpet. The floor survey hides the belly and its rivets. Each pedal has four columns and three rows of raised pads. |
 | 0418, 0419 | Slotted rails and tubular supports leave space for a red bottle tilted 3.35° up towards the nose with two bands, valve and gauge between the inner tracks, tucked under the front cushions. The valve faces forward and the gauge faces up. Two operating instructions follow the bottle curvature. Omit unreadable fine print, branding and loose items. |
 
 The 172S uses the sampling and corner functions in
@@ -114,13 +114,18 @@ Use the two printed bezel sizes as scale references. Express camera axes as
 right, down and forward in aircraft coordinates. For a camera point
 `(X,Y,Z)`, project `u=(X/Z,Y/Z)` to `c + f u (1 + k1 dot(u,u))`. Compare
 in original image pixels, undoing any inspection crop and magnification.
-A joint fit of the panel views uses separate focal lengths and radial terms
-for the two lenses, scaling focal length by crop zoom. The base solutions
-are 1825.1 px and 0.02919 for 24 mm, 1034.7 px and 0.00111 for 14 mm.
-The sheet and the existing unit datums fix the aircraft coordinate frame.
-Track correspondences constrain camera pose. Check physical corners and
-control centres separately. A low track error can coexist with a poor fit
-of a part, particularly when the tracked region lies in one plane.
+For the fourth survey, solve the static image tracks jointly. Keep a
+third of the tracks out and triangulate these only with the cameras
+frozen. Share the base focal length and radial coefficient by lens,
+scaling the focal length by crop zoom. The 24 mm solution gives
+1849.800 px and −0.0021968. The 14 mm solution gives 1030.949 px and
+0.0042089. Fit one similarity to the known panel bezels after the bundle.
+Check the physical corners and control centres separately. Even a low
+track error can leave depth or absolute scale undetermined, particularly
+on a single plane or in a disconnected pair of close-ups.
+
+The following notes include measurements from earlier surveys. Dimensions
+are construction references. Pixel errors belong to their original fits.
 
 | Views | Evidence and consequence |
 |---|---|
@@ -131,7 +136,7 @@ of a part, particularly when the tracked region lies in one plane.
 | 0399, 0403, 0405 | Compare the speaker and lamp rim ellipses, switch positions and screw centres. The lamp pair runs fore and aft. The fitted front screw face on the belt cover lies near (8, −447, 603) mm. The two slots meet near (11.9, −519, 569.7) mm. The shroud is deeper between the webs than at its edges. |
 | 0393, 0414–0417, 0420 | The screw row follows the crown of the deck. At the pilot's shoulder the vinyl roll projects aft of the light carrier by roughly 65 mm. Check the lip from below as well as along the deck. The outer retainer and the sill stay fixed. |
 | 0395, 0406 | The tread widens from about 72 to 88 mm between the outer pad centres. The four columns fan out as they approach the heel. |
-| 0399, 0403–0405 | The black visor rails run from 158 to 379 mm off centre, under the continuous cream strip. A tapered tongue reaches the pivot at X ±351, Y 249.4 and Z 601.7 mm. The four views constrain the mounting and the forward parked angle separately. The left pane swings out in 0403. |
+| 0399, 0403–0405 | The black channels run from 158 to 379 mm off centre. A tapered tongue reaches the pin at X ±366, Y 250 and Z 601 mm. The sliding clamp pivots 16.5 mm inboard of the pin in the forward pose. |
 | 0400 | Use the visible rim of the aft lamp and the two shiny caps on the shelf. The caps project about 39 px apart, corresponding to a spacing of about 34 mm on the shelf. The position of the screw aft of the lamp assumes the slope of the console. |
 | 0399, 0403, 0404 | The upper black outlet projects below the upholstered post. Keep its axis separate from the slope of the windscreen. |
 | 0418, 0419 | Use the gauge rim and retaining bands together with the tracks. The black crank lies inboard of the pilot's seat. The installed seat stations compromise between the seat and floor views. |
@@ -152,47 +157,50 @@ constraints. Each is visible from only one side. The ten withheld points
 give 3.1 px median and 10.5 px maximum. Check from just above the heel
 plates for the door trim breaking through the turned carpet.
 
-In 0394 the hanging lock covers much of the lower bank. Masking it and
-refitting to the breaker region in the second comparison displaced the
-camera by 86 mm vertically. The third comparison restores the original
-registration on 260 tracks (0.36 px RMS). Keep the lock out of the part
-fit. With that camera fixed, the two rays for the COM2 cap in 0394
-and 0408 require at least 17 px error in one view, even if the cap
-can move in all three axes. The cap ends, spring washers and strips
-in 0393, 0394, 0408 and 0420 give different parallax. In millimetres the
-lower row starts at X −471.1 with pitch 20.53. The centre of the COM2 cap
-is at X −409.51, Y 595.04 and Z 8.87. The spring washer projects
-1.8 mm aft of the sheet. Check the ends of the ink separately from the edges
-of each black label.
+Mask the hanging lock in 0394. The fourth survey gives 1.22 px RMS
+on 301 training observations and 1.76 px on 147 held observations
+there. The old conflict between the 0394 and 0408 cap rays depended
+on the camera solution. In mm, lower cap centre i starts at
+(−472.352, 597.079, 7.819) and advances by (20.675, −0.111, −0.144)
+per station. Measure the steel nuts, caps and legends separately. In
+0408 the first visible cap is about 49 mm from the camera along its
+view axis. Compare a centred crop with the wide view to detect near
+clipping before changing its depth. The toggle tips and the printing
+on the sloping switch strip have separate fits in 0408 and 0410.
 
 The glovebox presents two configurations. After lens correction the
 free starboard corner lies 227 and 320 px above the hinge line in
 0395 and 0396. In 0398 and 0409 it lies 93 and 73 px below that line,
 exposing the liner and hooked catch. The installed lid is closed.
-For comparison rotate the lid about its lower X axis by 1.771 radians
-in local fascia coordinates. Use the sloping bank transform last.
-The bin depth behind the visible rim is assumed. The upper outlet,
-visor pivot and ceiling track stay on the fixed post and roof.
-The visor rail ends 245.5 mm from the pivot. The pane extends 229 mm
-across the rail. Fit one pivot and outline with individual hinge angles.
-The passenger pane is forward at about 32° in 0399 and 35° in 0403.
-It folds back to 141° in 0405. The pilot pane lies at about 19° in 0404.
-The installed position is 17.5° on both sides. The lowest point is
-2.9 mm above level sight at Z 530 mm.
+Use `build_detail.py --open-glovebox` to turn the lid 98° about its lower
+X axis before inclining the fascia. The bin depth is assumed. The
+visor rail ends 245.5 mm from the pivot. The pane extends 229 mm
+along it. The installed tilts are 18.32° on the pilot side and 17.5°
+on the passenger side. The lowest vertex is about 2 mm above Z 530 mm.
+Use `--deploy-visors` for 0403. The left arm swings −98.37°, its pane
+tilts 106.16° and the right pane tilts 36.18°. For the rearward view
+0400, `--pilot-forward-mm 200` clears the camera from the headrest.
+This is a visibility study. The rail station was not measured.
+
+For every comparison regenerate the detail layer first and the skin
+second. Some skin overrides replace points while inheriting face indices
+from the detail layer. Changing only one side can stretch triangles
+across the windshield. Inspect 0393 and 0400 before comparing trim.
+Regenerate with all three survey options omitted for the installed model.
 
 The single two-sided sun filter uses opacity 0.958. The loader preserves
 the high opacity of cabin glass at or above 0.70. Check the visor against
 open sky and the upper edge of the windshield in the same view.
 
-The closer views still show errors above 10 px on some rigid features.
-The cabin has one installed configuration for the sliding seats, visors
-and glovebox. The photographs show different configurations. With the cameras held
-fixed, screw 5 aft of the right deck grille in 0414 and 0416 requires
-at least 18 px error in one view. This lower bound assumes the two picks
-identify the same screw. It is independent of the local deck profile.
-The 632 rigid observations have a 95th percentile error of 16.5 px.
-The measurements support component review only. Full contour, typography,
-inventory and relit colour acceptance remain open.
+The fourth image survey has 17 views on the panel component with at
+least 12 training observations and both RMS values below 2.5 px.
+0399, 0400, 0404, 0405, 0414, 0416 and 0417 need more links across
+views or better agreement on the held tracks. The 0418 and 0419
+extinguisher pair has its own undetermined scale and rigid transform.
+Earlier lower bounds on deck screw errors assumed fixed cameras.
+The full-frame window comparison still finds offsets over 10 px.
+These are component measurements. Complete outline, inventory,
+typography and relit colour acceptance remain open.
 
 ### Original panel-only camera fit and limits
 
@@ -447,12 +455,17 @@ The fibres skip occlusion and cabin-light samples. Fasteners, knurls,
 washers, track holes and the small woven cells below the quarter light stay in the
 occlusion geometry but skip separate cabin-light samples. Use `fleece`
 at 0.68 mm for the dark grey needle felt between the rails.
-For labels use the plain slot of `us-ms33558.idtf`. One unsupported
-character suppresses the whole placard. The category, compass and fuel
-legends use capitals. Inspect the text in the atlas and on the model,
-especially on the curved extinguisher surface. Compare the ends of
-each printed line in the sloping panel plane. The switch bank has a
-second shallow tilt and its labels sit forward of the breaker caps.
+The two breaker rows and selected lower panel inscriptions carry their
+own proportional capitals in `sim:inkEdges`. The shapes in
+[panel_print.py](../tools/panel_print.py) use a 20-unit cap, a 3-unit
+stem and individual advances. Pairs of normalized endpoints define
+edges. The atlas rasterizer integrates the even-odd fill horizontally
+at four heights per texel. Keep `sim:placard` for readable text and
+fallback. Missing or invalid outlines use the ordinary face, as do
+the existing instrument keys, registration and starter. Check glyph
+coverage there, since an unsupported character can suppress a plate.
+Compare both ends, cap height and stroke width on the installed surface.
+The switch strip has its own tilt relative to the lower panel.
 The starter plate uses nine lines. Its two exclamation marks are separate
 strokes. Omit the supplier name.
 The two tail roots require separate AOZ3 and CLT1 tables, including

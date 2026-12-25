@@ -194,7 +194,7 @@ def belt_anchor(part):
     retaining_screw(part, np.array([.008, -.447, .6058]), -Z, .0054)
 
 
-def visor_arm(part, side):
+def visor_arm(part, side, deployed):
     """0403–0405. Flat roof channel, tapered tongue, pivot and sliding clamp."""
     out = side * X
     # The metal plate is recessed in the cream header. Its tongue reaches
@@ -206,8 +206,8 @@ def visor_arm(part, side):
     # Through-hole in the tongue. Run the inner rim back through the
     # bracket to the lower face and keep a narrow web either side.
     rim = []
-    for y, w in ((-.012, .028), (.002, .025), (.014, .020),
-                 (.043, .0075), (.051, .006)):
+    for y, w in ((-.012, .028), (.002, .025), (.014, .024),
+                 (.043, .023), (.051, .017)):
         rim.append([w, y])
     rim = np.array(rim + [[-x, y] for x, y in reversed(rim)])
     slot = np.array([0., .002])
@@ -216,14 +216,22 @@ def visor_arm(part, side):
                 for points, z in ((rim, 0), (rim, .004), (hole, .004), (hole, 0))], closed=True)
     part("BlackGloss", "VisorHinges").bar(mount + .024 * Y - .002 * Z,
                                           mount + .024 * Y + .002 * Z, .0036, 12)
-    pivot = .351 * out + .2494 * Y + .6017 * Z
-    black.bar(pivot, pivot + .016 * Z, .006, 14)
-    black.box(pivot - .004 * out, (.032, .024, .020), .004, 3, bevel=.002)
-    part("Chrome").bar(pivot - .012 * Y, pivot - .0128 * Y, .003, 12)
-    # Each clamp can turn on the pin and the blade can swing on the rail.
-    # Use the pilot rail orientation in 0404 and the passenger rail in 0403.
-    yaw, dip = np.radians((-.27, 1.74) if side < 0 else (2.99, .02))
+    # In the forward pose the clamp is inboard of the pin. Swinging
+    # it toward the door carries the whole slider around that pin.
+    if side < 0:
+        angles = (-98.37, -.69, 106.16) if deployed else (-.01, 2.42, 18.32)
+    else:
+        angles = (1.65, -1.07, 36.18) if deployed else (2.99, .02, 17.5)
+    yaw, dip, tilt = np.radians(angles)
     u = np.cos(dip) * (np.cos(yaw) * X - side * np.sin(yaw) * Y) - side * np.sin(dip) * Z
+    pin = .366 * out + .250 * Y + .601 * Z
+    pivot = pin - side * .0165 * u
+    black.bar(pin, pin + .017 * Z, .006, 14)
+    black.bar(pin, pivot, .006, 12)
+    across = unit(np.cross(Z, u))
+    black.box(pivot + .004 * side * u, (.032, .024, .020), .004, 3,
+              (u, across, np.cross(u, across)), .002)
+    part("Chrome").bar(pivot - .012 * across, pivot - .0128 * across, .003, 12)
     # The front of the slider tapers towards the tip in 0404. Its
     # shallow channel rises 1.48 mm per 100 mm relative to the blade.
     along = unit(u - side * .0148 * Z)
@@ -242,19 +250,18 @@ def visor_arm(part, side):
         normal = -.87 * across - .493 * Z
         part("Chrome").bar(pin, pin + .016 * normal, .0017, 10)
         part("Red").bar(pin + .013 * normal, pin + .0197 * normal, .005, 12)
-    return pivot, u
+    return pivot, u, tilt
 
 
-def visors(assembly, part):
+def visors(assembly, part, deployed):
     acrylic = assembly.group("Cabin/Lining", "cabin_glass")("VisorTint", "SunVisors")
     part("DoorTrim").box((0, .191, .635), (.826, .029, .017),
                          .007, 5, bevel=.004)
     for side in (-1, 1):
-        pivot, u = visor_arm(part, side)
-        # Both swung forward. The mitre clears the black vent at the post.
+        pivot, u, tilt = visor_arm(part, side, deployed)
+        # Parked by default. The mitre clears the black vent at the post.
         # Park just above level sight. The second hinge turns independently
         # of the horizontal pivot visible in 0399, 0404 and 0405.
-        tilt = np.radians(17.5)
         lateral = unit(np.cross(Z, u))
         down = np.cos(tilt) * lateral - np.sin(tilt) * np.cross(u, lateral)
         pane = [(.012, 0), (.252, 0), (.261, .008), (.261, .221), (.258, .229),
@@ -271,7 +278,7 @@ def visors(assembly, part):
         part("Yoke").bar(p, p + .004 * axis, .018, 24)
 
 
-def build(assembly, part):
+def build(assembly, part, deployed=False):
     liner(part)
     console(part)
-    visors(assembly, part)
+    visors(assembly, part, deployed)

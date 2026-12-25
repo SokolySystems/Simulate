@@ -305,12 +305,12 @@ def belt(part, path, finish="Strap", guide=X, width=.038):
 def restraints(part, side, front, station):
     if front:
         # Both upper webs emerge from the same cream cover on the overhead spine.
-        belt(part, [(.0119 - side * .029, -.515, .581),
-                    (.0119 - side * .018, -.516 + side * .007, .555),
-                    (.0119 + side * .009, -.516 + side * .014, .521)] +
+        belt(part, [(.0119 - side * .028, -.515, .581),
+                    (.0119 - side * .017, -.516 + side * .018, .555),
+                    (.0119 + side * .011, -.516 + side * .025, .500)] +
              [(side * x, y + station, z) for x, y, z in (
-            (.079, -.330, .295),
-            (.077, -.264, .276), (.057, -.252, .249), (.060, -.230, .169),
+            (.076, -.330, .290),
+            (.077, -.264, .287), (.066, -.231, .249), (.067, -.204, .169),
             (.062, -.193, .060), (.068, -.127, -.062), (.078, -.078, -.172), (.047, -.035, -.199))], width=.048)
         guide = np.array([side * .076, station - .330, .290])
         u, v = rounded(.082, .063, .017, 4).T
@@ -407,7 +407,7 @@ def support(part, x, station):
     part("Scuffed").box((x, station, -.394), (.363, .401, .029), .010, 4, bevel=.005)
 
 
-def seat_pair(assembly, front):
+def seat_pair(assembly, front, pilot_advance=0.):
     part = assembly.group("Cabin/" + ("FrontSeats" if front else "RearBench"))
     y = -.787
     height = .555 if front else .505
@@ -420,7 +420,7 @@ def seat_pair(assembly, front):
     for side in (-1, 1):
         if front:
             # Seats independently slid aft on the two pairs of tracks in 0399.
-            y = -.186 if side < 0 else -.161
+            y = -.186 + pilot_advance if side < 0 else -.161
         x = side * (.225 if front else .178)
         back = np.array([x, y - .304, .001] if front else [x, -1.054, -.036])
         if front:
