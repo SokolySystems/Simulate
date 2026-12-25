@@ -160,6 +160,20 @@ def liner(part):
         ceiling += dome * np.maximum(0., .621 - ceiling) * np.clip((ceiling - .540) / .040, 0., 1.)
         # Leave the rounded end of the left post cap clear of the return.
         ceiling += .012 * np.exp(-((x + .420) / .043)**4 - ((y - .157) / .044)**4)
+        # Section 6 measures to the liner, away from the lamp housings.
+        # Form shallow pockets under the 48-inch crown rather than letting
+        # the fabric climb all the way to the wing skin between the ribs.
+        cap = .6382 - np.interp(y, [.10, .2], [.0188, 0.]) * np.clip((.414 - abs(x)) / .254, 0., 1.)
+        if y > -.57:
+            field = recess(abs(x), y, (.242, -.169), (.154, .272), .065, .047)
+            well = recess(abs(x), y, (.239, -.232), (.082, .175), .040, .021)
+            blend = np.clip((abs(x) - .085) / .055, 0., 1.)
+            target = cap - blend * (.024 - .015 * field - .009 * well)
+            ceiling += np.clip((y + .57) / .07, 0., 1.) * np.minimum(0., target - ceiling)
+        # The lamp plate follows the inner land. The backing stays below
+        # the outer roof even where the 48-inch land rises above the old one.
+        ceiling += np.clip((.414 - abs(x)) / .254, 0., 1.) * np.interp(
+            y, [-1.2, -.86, -.70, -.57, .1, .2], [0., -.034, -.034, .0188, .0188, 0.])
         outer = roof_limit(x, y)
         # Ease into the sloping roof away from the moulded tray.
         ceiling -= .004 * np.logaddexp(0., (ceiling - outer + .007) / .004)

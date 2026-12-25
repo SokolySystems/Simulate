@@ -647,6 +647,11 @@ class Assembly:
             if role in ("cabin_interior", "cockpit_control") and name.endswith(detail):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
                 prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
+            # Floorboards, service covers and frames are concealed under
+            # continuous carpet. Trace the carpet and the firewall step.
+            if name.startswith("Cabin/Structure/Floor"):
+                prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
+                prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
             if name.endswith(("/BackNap", "/ApronNap")):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
                 prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)

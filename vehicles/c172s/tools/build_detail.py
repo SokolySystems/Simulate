@@ -14,6 +14,7 @@ VEHICLE = Path(__file__).resolve().parents[1]
 sys.path.append(str(VEHICLE.parent / "tools"))
 
 import cabin
+import cabin_stations
 import glass_panel
 import numpy as np
 import panel
@@ -33,6 +34,7 @@ def layer(description):
 
 
 def export(assembly, output):
+    cabin_stations.locate_panel(assembly)
     assembly.write()
     if not assembly.stage.GetRootLayer().Export(str(output)):
         raise ValueError(f"failed to export {output}")
@@ -65,6 +67,7 @@ def build(output, pilot_advance=0., open_glovebox=False, deployed=False):
     panel.build_controls(assembly, np.deg2rad(98.) if open_glovebox else 0.)
     build_panels(assembly, output.parent)
     cabin.build(assembly, pilot_advance, deployed)
+    cabin_stations.locate_furniture(assembly)
     export(assembly, output)
 
 

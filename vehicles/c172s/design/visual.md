@@ -72,6 +72,31 @@ comparable to the examples below. Historical installation dates are unknown.
 
 ## Shared cabin
 
+### Station frame
+
+Use the factory water line as the longitudinal axis. In metres,
+`Y = 1.10728 − 0.0254 FS`. The maintenance manual (6-15-00 fig. 1)
+and the 1996-on IPC chapter 53 give structural stations. The two
+firewall faces are distinct. Their connecting ramp, the plate gauges
+and the spacing of screws across each floor web are estimates.
+The inspection pattern under the carpet follows MM 6-20-02.
+Handbook section 6 fig. 6-4 gives clear spans. Measure to the turns
+of the floor covering and to the finished liner, clear of fixtures.
+The accessible extension beyond FS 108 has an assumed ramp, and the
+six eyes have assumed 30 mm outer diameter and 4 mm wire.
+
+[cabin_stations.py](../tools/cabin_stations.py) carries the equipment
+from its local tooling datum to the pilot face at FS 16.66. Preserve
+local key offsets and move world-space joint origins exactly once.
+For a rigid transport check, add the same displacement to each camera
+eye, project the same world landmarks and compare at original photo
+resolution before adjusting the deck or fitting the cameras again.
+Check pedal travel to the quilt separately from the depth to the
+firewall sheet. Check both trucks against the ends of the track at
+both seat limits. Compare bindings on both composed tail stages.
+
+### Photo evidence in the original tooling coordinates
+
 All coordinates below are model estimates in metres, X right, Y forward,
 Z up. Use the installed window edges, roof envelope, floor and seat
 stations as constraints. Only the instrument cluster has a calibrated

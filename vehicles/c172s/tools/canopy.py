@@ -156,6 +156,8 @@ def sill(inside, edge, up, normal):
     # label. Leave the rubber contact on the supplied opening.
     x += np.interp(x, [.467, .473, .477, .481, .488, .492],
                    [0., .021, .044, .044, .019, .005])
+    from cabin_stations import deck_run
+    y = np.minimum(deck_run(x, y), edge[:, 1] - .018)
     inner = np.column_stack([x, y, z])
     middle = .52 * inner + .48 * lip + .002 * Z
     rings = [inner, middle, lip - .005 * Z - .006 * normal, lip - .003 * Z,

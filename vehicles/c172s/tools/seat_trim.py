@@ -454,7 +454,14 @@ def support(part, x, station):
             # Broad flat sides visible where the frame meets the track in 0419.
             part("BluedSteel").sweep([c, c + .146 * Z - .048 * Y], 1., X,
                                      section=rounded(.025, .033, .004, 2))
-            part("Brushed").bar(c - .015 * X, c + .015 * X, .0035, 8)
+            # Recessed roller and shouldered bolt between the two ears.
+            # The bright outer boss is visible below the damper in 0418.
+            hub = c + .002 * Z
+            for sign in (-1, 1):
+                cheek = hub + sign * .012 * X
+                part("BluedSteel", "FootEars").box(cheek, (.003, .041, .024), .001)
+                part("Brushed", "FootBolts").bar(cheek, cheek + sign * .004 * X, .006, 8)
+            part("Brushed").bar(hub - .017 * X, hub + .017 * X, .0035, 8)
     # The cross rod sits just above the rollers. Follow its bent release wire
     # up to the middle of the spool-shaped grip in 0418.
     if side > 0:

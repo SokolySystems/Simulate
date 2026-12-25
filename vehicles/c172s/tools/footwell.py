@@ -1,7 +1,8 @@
 """Floor coverings, pockets and extinguisher common to both 172S cabins."""
 
 import numpy as np
-from surfaces import X, Y, Z, retaining_screw, rounded, smooth_curve
+from cabin_stations import INCH, PANEL_ADVANCE, station
+from surfaces import X, Y, Z, retaining_screw, rounded, smooth_curve, unit
 
 
 def sill(y, z):
@@ -358,7 +359,9 @@ def quilting(part):
             x = u * radius
             rib = np.sin(np.pi * (z + .585 + .002 * np.sin(32 * x)) / .083)**2
             pad = rib**.45 * (.015 + .002 * np.cos(51 * x + z * 29))
-            face.append((x, .967 - pad, z))
+            # Keep the full rudder sweep clear of the padded face.
+            face.append((x, .967 - pad * np.interp(z, [-.358, -.31],
+                                                    [.44, 1.]), z))
         loops.append([(x, .980, z) for x, _, z in face] + face[::-1])
     part("Quilt", "Firewall").brow(loops, hard_sides=True)
     # The visible quilt ends below the cable runs. Behind the pad the
@@ -459,14 +462,27 @@ def build(assembly, part):
         part("Carpet", "SillRiser").loft(np.array(wall)[:, ::-side])
     # Rise onto the metal toe boards ahead of the heel pads.
     carpet = []
-    for y, width, height in ((-1.218, .403, -.478), (-.992, .437, -.529), (-.827, .448, -.566),
-                             (-.535, .417, -.581), (.10, .388, -.581), (.4, .370, -.581), (.652, .366, -.581),
-                             (.724, .339, -.574), (.784, .350, -.565), (.852, .349, -.565),
-                             (.902, .338, -.565), (.966, .316, -.565)):
-        # The level centre turns up behind the outer track before it
-        # reaches the kick wall. Keep thickness along that return.
-        turn = np.interp(y, [-1.218, -.992, -.535, .10, .4, .652], [0, .002, .027, .036, .040, 0])
-        edge = np.interp(y, [-1.218, -.992, -.535, .10, .4, .652], [.01, .015, .051, .069, .078, .01])
+    # Fig 6-4 stars span the flat carpet between the rising turns. The
+    # narrow section at the doorpost is aft of the moving seat trucks.
+    for y, width, height, shoulder, turn in (
+            (-1.218, .323, -.468, .406, .012),
+            (station(90), 12.5 * INCH, -.478, .431, .021),
+            (-.992, .421, -.529, .446, .015),
+            (station(76), .451, -.5662, .459, .027),
+            (station(73), 18 * INCH, -.570, .466, .027),
+            (station(65.33), 14.75 * INCH, -.581, .462, .029),
+            (-.335, .425, -.581, .460, .029),
+            (.070, .427, -.581, .456, .034),
+            (station(35), 17 * INCH, -.581, .453, .040),
+            (.400 + PANEL_ADVANCE, .370, -.581, .448, .040),
+            (station(16.66), .366, -.581, .380, .008),
+            (.652 + PANEL_ADVANCE, .366, -.581, .376, 0.),
+            (.724 + PANEL_ADVANCE, .339, -.574, .349, 0.),
+            (.784 + PANEL_ADVANCE, .350, -.565, .360, 0.),
+            (.852 + PANEL_ADVANCE, .349, -.565, .359, 0.),
+            (.902 + PANEL_ADVANCE, .338, -.565, .348, 0.),
+            (.966 + PANEL_ADVANCE, .316, -.565, .326, 0.)):
+        edge = shoulder - width
         line = np.array([(-width - edge, y, height + turn), (-width, y, height),
                          (width, y, height), (width + edge, y, height + turn)])
         carpet.append(np.vstack([line, line[::-1] - .004 * Z]))
@@ -474,9 +490,56 @@ def build(assembly, part):
     yarn_ends(part)
     # The passenger floor rises to the forward face of the baggage liner.
     part("Carpet").box((0, -1.195, -.392), (.821, .053, .193), .014)
+    structure(assembly)
     quilting(part)
     linkage(part)
     # Pilot corners in 0395 and 0406, passenger outline from 0395.
     heel_pad(part, -.2431, .2126, .571, .722)
     heel_pad(part, .2452, .208, .578, .724)
     extinguisher(assembly)
+
+
+def structure(assembly):
+    """Stationed structure behind the upholstery and quilt, in cabin metres."""
+    part = assembly.group("Cabin/Structure")
+    lower = station(0.)
+    upper = station(3.375)
+    # MM 6-15-00 specifies the two faces, the ramp height is approximate.
+    plate = part("Charcoal", "FirewallStep")
+    section = [(lower, -.582), (lower, -.367), (upper, -.235), (upper, .232)]
+    for (y0, z0), (y1, z1) in zip(section, section[1:]):
+        plate.loft([[(x, y, z) for y, z in
+                     ((y0, z0), (y1, z1), (y1 - .002, z1), (y0 - .002, z0))]
+                    for x in (-.33, .33)])
+    # The inspection covers in MM 6-20-02 belong below the carpet.
+    # Use the numbered frames, with estimated spans, pitches and gauges.
+    boards = part("Runner", "Floorboards")
+    frames = part("Oxide", "FloorFrames")
+    screws = part("Brushed", "Fasteners")
+    stations = (8.125, 16.66, 27.03, 44., 56.70, 65.33, 80., 90.)
+    sections = []
+    for fs, half, top in zip(stations, (.306, .348, .383, .392, .383, .361, .365, .301),
+                             (-.573, -.586, -.586, -.586, -.586, -.586, -.563, -.49),
+                             strict=True):
+        y = station(fs)
+        sections.append((y, half, top))
+        frames.box((0., y, top - .010), (2 * half, .016, .016))
+        for x in np.linspace(-half + .03, half - .03, 9):
+            screws.bar((x, y, top - .002), (x, y, top + .0006), .0032, 6)
+    # MM 119, paired outboard and occasional centre access covers.
+    # Fractional stations and diameters are inferred from the layout.
+    covers = (((.5, .49),), ((.5, .34), (.5, .76)),
+              ((.18, .61), (.37, 0.), (.54, .61), (.82, .61), (.82, 0.)),
+              ((.48, .61), (.48, 0.)), ((.55, .28),), ((.75, .26),),
+              ((.50, .67), (.78, 0.)))
+    for j, (a, b) in enumerate(zip(sections, sections[1:])):
+        for side in (-1, 1):
+            boards.loft([[(side * u, y + dy, z + dz)
+                          for u, dz in ((.001, -.002), (w, -.002), (w, 0.), (.001, 0.))][::side]
+                         for (y, w, z), dy in ((a, -.00045), (b, .00045))])
+        up = unit((b[2] - a[2]) * Y + (a[0] - b[0]) * Z)
+        for t, offset in covers[j]:
+            y, w, z = np.array(a) + t * (np.array(b) - a)
+            for side in ((-1, 1) if offset else (0,)):
+                center = np.array([side * w * offset, y, z])
+                boards.bar(center, center + .00065 * up, .044, 12)

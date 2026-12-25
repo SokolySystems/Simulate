@@ -240,6 +240,9 @@ def card(part, side, stations, moving):
         # stations are coarser than the moulding at the turn of the sill.
         rebate = np.clip((y - .275) / .033, 0, 1) * np.clip((-.249 - z) / .032, 0, 1)
         x += rebate * np.maximum(0, outer_x - .011 - x)
+        # The side walls stop at the specified cabin clear width. The
+        # inboard trim masks the mounting flanges of the instrument sheet.
+        x = np.minimum(x, .50165)
         inner = np.column_stack([side * x, np.full_like(z, y), z])
         outer = inner[::-1].copy()
         outer[:, 0] = side * outer_x[::-1]
@@ -369,7 +372,7 @@ def side_walls(part, leaf, side):
     quarter_panel(part, side)
     # Centre pillars and upper door trim. The front posts belong to the screen.
     part("DoorTrim").box(
-        (side * .501, -.582, .059), (.075, .032, .930), 0.028, 4, axes, 0.007
+        (side * .49225, -.589602, .059), (.075, .032, .930), 0.028, 4, axes, 0.007
     )
     forward_jamb(part, side)
     door_rails(part, leaf, side)
