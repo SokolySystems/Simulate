@@ -3,7 +3,6 @@
 import numpy as np
 
 from canopy import section
-from skin_screen import profile as screen_height
 from surfaces import X, Y, Z, rounded, unit
 
 
@@ -42,11 +41,11 @@ def cover_edges(side):
                     (403.9, 285.6, 754.8)], 15)
     nose = bezier([cheek[-1], (403.7, 268.2, 757.3), (414.9, 245, 760.1),
                    (429.8, 237.9, 763)], 9)
-    rear = bezier([(496, 307, 251), (483, 265, 397), (474, 211, 528),
-                   (469, 209, 566)], 21)
-    elbow = bezier([rear[-1], (464, 207, 604), (464, 186, 612),
-                    (462, 169, 621)], 15)
-    top = bezier([elbow[-1], (459, 173, 645), (448, 213, 728),
+    rear = bezier([(496, 307, 251), (483, 265, 397), (476, 235, 528),
+                   (470, 226, 566)], 21)
+    elbow = bezier([rear[-1], (465, 217, 604), (464, 177, 607),
+                    (472, 158, 615)], 15)
+    top = bezier([elbow[-1], (466, 161, 644), (448, 213, 728),
                   (437.3, 238.7, 761.8)], 9)
     scale = .001*np.array([side, 1, 1])
     return (np.vstack((front, cheek[1:], nose[1:]))*scale,
@@ -73,7 +72,7 @@ def post(part, rims, side, hand):
     # Terminate the return on the live post, including the two notch
     # points above the crown. Project on the forming curve by height.
     glass = rims["post"+hand]
-    heel = rear - radius*normal
+    heel = rear - radius*normal + .009*width
     land = np.column_stack([np.interp(glass[:, 2], rear[:, 2], q) for q in heel.T])
     seam = glass - .005*side*X - .002*Y
     bridge = front - radius*normal
@@ -83,7 +82,17 @@ def post(part, rims, side, hand):
     section(part("GlazingRubber", "PostSeal"), np.stack(
         (glass, glass-.003*side*X+.001*Y, seam-.002*side*X, seam-.006*Y, glass-.004*Y), axis=1))
     screw(part, np.array([side*.42325, .2202, .72445]), -side*.79*X-.6*Y+.12*Z, .0031)
-    screw(part, np.array([side*.4657, .1735, .61985]), -side*X-.3*Y, .0034)
+    # Fold the short tongue down over the end of the rail. Its aft
+    # arris is the diagonal joint visible just behind the lower screw.
+    tongue = bezier([(.157,.612),(.162,.617),(.169,.624),(.173,.633)],7)
+    sections = []
+    for y,z in tongue:
+        u,v = rounded(.012,.026,.002,2).T
+        sections.append(np.column_stack((side*(.471+u), y+.013+v, z-.23*v)))
+    section(part("PostVinyl", "PostTongue"), sections)
+    part("FrameGrey","PostJoint").sweep(np.column_stack((
+        np.full(len(tongue),side*.465),tongue[:,0],tongue[:,1]+.003)),.00045,X,6)
+    screw(part, np.array([side*.4594, .16825, .61714]), -side*X-.6*Y, .00265)
     root(part, rims, side, hand)
 
 
@@ -142,37 +151,11 @@ def pod(part, side):
 
 
 def header(part, rims):
-    """Fold the visible straight visor strip onto the glass and over its printed bond."""
+    """Straight channel with a matte folded return ending at the live top of the pane."""
     edge = rims["header"]
-    adj = rims["headerTangent"]
-    # The third glass course terminates the black frit. Its lateral
-    # station is the third vertex from the end of each root bead.
-    # The two published proportions between successive upper courses
-    # are .22 and .24 in skin_screen.wrap. Fit the shoulder camber of
-    # the deeper course to the two bead ends and the tangent crown.
-    port, starboard = (rims["bead"+hand][-3] for hand in ("Left","Right"))
-    centre = len(edge)//2
-    mid = adj[centre] + (adj[centre]-edge[centre])*(.22/.24)
-    mid[2] = screen_height(mid[1]) + .54*(edge[centre,2]-screen_height(edge[centre,1]))
-    side = np.where((edge[:,0]<0)[:,None],port,starboard)
-    end = np.where((edge[:,0]<0)[:,None],adj[0],adj[-1])
-    # Recover the transverse forming parameter from the live tangent.
-    span = end[:,1]-adj[centre,1]
-    weight = np.divide(adj[:,1]-adj[centre,1],span,
-                       out=np.abs(edge[:,0]/end[:,0]),where=np.abs(span)>1e-7)
-    tip = mid + weight[:,None]*(side-mid)
-    tip[:,0] = edge[:,0]
-    tip[:,2] += .070*.46*weight*(1-weight)
-    # The opaque print occupies 1.65 mm on the cabin side. Turn a
-    # thin hem at the glass instead of extending past the bond.
-    lip = tip - .0021*Z
-    part("DoorTrim", "BondLining").brow(np.stack(
-        (edge-.005*Z, adj-.005*Z, lip-.0008*Z, lip, adj-.0022*Z, edge-.0022*Z), axis=1))
-    def line(y, z):
-        return np.column_stack((edge[:, 0], np.full(len(edge), y), np.full(len(edge), z)))
-    section(part("DoorTrim", "HeaderReturn"), np.stack((
-        line(.253, .758), line(.265, .757), edge-.006*Z, edge-.002*Z,
-        line(.248, .771)), axis=1))
+    lip = np.column_stack((edge[:, 0], np.full(len(edge), .261), np.full(len(edge), .756)))
+    section(part("GlazingRubber", "HeaderReturn"), np.stack(
+        (lip, edge-.0045*Z, edge-.001*Z, lip+.003*Z), axis=1))
     profile = np.array([(227, 764), (227, 758), (228, 756.5), (237, 755),
                         (260, 755), (262, 756), (262, 763), (258, 766), (230, 766)])*.001
     for a,b in ((-.432,-.2666), (-.2662,.2662), (.2666,.432)):

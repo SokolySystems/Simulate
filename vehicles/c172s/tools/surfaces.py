@@ -14,6 +14,9 @@ X, Y, Z = np.identity(3)
 # back to the finish colour once a pixel covers more than one pore.
 GRAIN_PITCH_M = {
     "DoorTrim": 0.00081,
+    "Headlining": .00046,
+    "ConsoleIvory": .00046,
+    "WeltGrey": .00023,
     "InstrumentInsert": 0.00052,
     "Shroud": 0.00075,
     "Yoke": 0.00045,
@@ -46,10 +49,13 @@ RELIEF = {
 }
 
 FINISHES = {
-    "Headlining": ((.32, .309, .336), .0, .39),
-    "ConsoleIvory": ((.381, .362, .355), .0, .33),
+    "Headlining": ((.374, .366, .397), 0., .36),
+    "RailPaint": ((.502, .498, .459), .025, .46),
+    "WeltGrey": ((.242, .224, .218), 0., .68),
+    "FrameGrey": ((.215, .205, .209), .03, .55),
+    "ConsoleIvory": ((.405, .398, .395), .0, .34),
     "Pile": ((.266, .236, .219), 0., .93),
-    "PostVinyl": ((.443, .426, .389), .01, .35),
+    "PostVinyl": ((.538, .532, .475), 0., .302),
     "Leather": ((.193, .174, .153), 0.0, 0.31),
     "PearlHide": ((.392, .358, .324), 0., .30),
     "Piping": ((0.24, 0.224, 0.205), 0.0, 0.72),

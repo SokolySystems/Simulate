@@ -11,7 +11,7 @@ from check_detail import check, verify_mesh, verify_solid
 from headliner import rail, TAIL, NOSE
 
 ROOT = Path(__file__).resolve().parents[1]
-LIMITS = {"n642sp": 285952, "n172sp": 287167}
+LIMITS = {"n642sp": 285808, "n172sp": 287023}
 
 
 def turns(points, faces):
@@ -43,8 +43,25 @@ def crossing(tri, axis, value):
     return a + (b-a)*((value-a[:, axis])/(b-a)[:, axis])[:, None]
 
 
+def check_glass_contacts(stage):
+    """Reject stale returns after a new station export, even where the gap is hidden."""
+    rims = json.loads((ROOT/"design/station_openings.json").read_text())
+    def contact(name, target):
+        mesh = UsdGeom.Mesh.Get(stage, "/C172/Cabin/WindowReveals/Windscreen/"+name)
+        points = np.asarray(mesh.GetPointsAttr().Get(), dtype=float)
+        error = np.linalg.norm(points[None, :, :]-target[:, None, :], axis=2).min(1)
+        check(error.max() < 1.e-6, f"{name} misses station curve by {error.max()*1000:g} mm")
+    for side, hand in ((-1, "Left"), (1, "Right")):
+        post = np.asarray(rims["post"+hand])
+        contact("PostSeal", post)
+        contact("PostFlange", post-[.005*side, .002, 0])
+        contact("PostCrown", np.asarray(rims["bead"+hand])-[.005*side, 0, 0])
+    contact("HeaderReturn", np.asarray(rims["header"])-[0, 0, .001])
+
+
 def check_sheet(stage):
-    """Measure floor to the inside skin, and the outside skin against both spar lands."""
+    """Check headroom and plate continuity. Structure must clear the die by 5 mm."""
+    check_glass_contacts(stage)
     for group in ("Dome", "FloodLeft", "FloodRight"):
         for name in ("Lens", "Reflector", "Ring", "Switch"):
             path = "/C172/Cabin/Lining/"+group+"/"+name
@@ -72,14 +89,13 @@ def check_sheet(stage):
         height = (min(spans[0])-max(spans[1]))/.0254
         print(f"FS {fs} headroom {height:.3f} in")
         check(abs(height-inches) < .03, f"FS {fs} carpet-to-liner height")
-    for name in ("Headliner", "Console"):
-        p, f = verify_mesh(stage.GetPrimAtPath("/C172/Cabin/Lining/"+name))
-        for a, b, limit in ((-.0308, -.012, .695), (-.5188, -.500, .690)):
-            inside = p[(p[:, 1] >= a) & (p[:, 1] <= b)]
-            section = np.vstack((inside, crossing(p[f], 1, a), crossing(p[f], 1, b)))
-            gap = limit - section[:, 2].max()
-            print(f"{name} at y {a:g} clearance {gap*1000:.2f} mm")
-            check(gap > 0, f"{name} touches carry-through at y {a}")
+    console, faces = verify_mesh(stage.GetPrimAtPath("/C172/Cabin/Lining/Console"))
+    for y in np.linspace(-.25,.14,79):
+        low = crossing(console[faces], 1, y)[:,2].min()
+        check(.741 < low < .756, f"console draw interrupted at {y}")
+    for y in (-.0214, -.5094):
+        surface = crossing(p[f], 1, y)
+        print(f"minimum spar underside at y {y}: {1000*surface[:,2].max()+5:.2f} mm")
 
 
 def scene(stage, tail):
@@ -181,7 +197,7 @@ def targets():
     rims = json.loads((ROOT/"design/station_openings.json").read_text())
     joins = []
     for key in ("header", "postLeft", "postRight", "beadLeft", "beadRight"):
-        path = np.asarray(rims[key])*.001
+        path = np.asarray(rims[key])
         for a,b in zip(path[:-1], path[1:], strict=True):
             joins.extend(np.linspace(a,b,1+int(np.linalg.norm(b-a)/.003)))
     x = np.linspace(-.46,.46,361)

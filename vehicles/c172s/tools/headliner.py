@@ -42,31 +42,30 @@ def rail(y):
 
 
 def field(x, y):
-    """Draws on either side of the central spine. Flash sections in 0403–0405."""
+    """Broad seat draws, with a small second return inside the port recess."""
     a = abs(x)
-    # Broad sunken panel between longitudinal ribs. The front corners
-    # turn at a substantially larger radius than the inner pocket.
-    pan = rectangle(a-.262, y+.181, .244, .6662, .069)
-    opening = rectangle(a-.262, y+.234, .186, .488, .041)
-    # The two front flash crests imply 56 and 27 degree slopes on the
-    # roll. Fall back to the gentler side radius behind the corner.
-    front = bell(y-.1521,.071)
-    radius = .019 - .0071*front
-    mould = (.024-.0016*front)*inside(pan,radius) - (.013+.0018*front)*bell(pan,radius)
-    mould -= .0104*front
-    mould -= .011*bell(a-.133,.021)*inside(abs(y+.168)-.262,.061)
-    mould += .011*inside(opening,.008) - .007*bell(opening,.009)
-    # A smaller starboard pocket has a rolled rim on both long sides.
-    tray = rectangle(x-.228, y+.149, .215, .328, .035)
-    mould += .011*inside(tray,.006) - .006*bell(tray,.008)
-    return mould
-
-
-def cross_members(y, z, clearance=0.):
-    """A flat transverse land with fourth-order tangent runout beneath each spar."""
-    for centre, half, level in ((-.0214, .030, .690), (-.5094, .043, .682)):
-        z = z + (level - clearance - z)*np.exp(-((y-centre)/half)**4)
-    return z
+    # The broad roll turns through 81 mm corners. Along the front
+    # the highlight occurs past the die centre, near y 155 mm. As it
+    # turns beside the spine the same roll narrows and deepens.
+    pan = rectangle(a-.276, y+.165, .271, .620, .081)
+    front = inside(.063-y,.023)
+    lip = inside(pan, .009-.0021*front)
+    draw = (.026-.0024*front)*lip - (.004+.0106*front)*bell(pan-.006,.0307)
+    draw += .00735*inside(pan+.023,.0105)*front
+    # The fine return runs into the longitudinal bead. Round both
+    # edges of the bead, including the tangent at the front corners.
+    step = rectangle(a-.270, y+.219, .225, .4514, .052)
+    inner = inside(a-.175,.023)*inside(y+.028,.023)
+    draw += (.0083-.0023*inner)*inside(step,.00845)
+    draw -= (.006-.002*inner)*bell(step-.002,.011+.004*inner)
+    draw -= .005*bell(a-.112,.025)*inside(abs(y+.155)-.256,.05)
+    # The shallow starboard well replaces the inner draw. Its floor
+    # follows the fall of the shoulder. Keep the rim a single closed roll.
+    well = rectangle(x-.205, y+.149, .156, .357, .035)
+    rim = .012*inside(well,.005) - .007*bell(well-.003,.007)
+    tray = .001 + .020*y + rim - .009*bell(x-.328,.051)
+    blend = inside(y-.088,.038)*inside(.098-x,.014)
+    return draw+(tray-draw)*blend
 
 
 def forming_height(x, y):
@@ -75,17 +74,19 @@ def forming_height(x, y):
     rear = inside(y+.602,.083)
     # Centre heights are independent of the console. Use a cubic shoulder
     # across the cabin, with its two edges held under the retainer.
-    crown = .769 - .0158*bell(y-FRONT,.047) + field(x,y)
-    crown -= .017*bell(y+.426,.102)
-    crown += .006*bell(y-.164,.042)
+    crown = .769 - .010*bell(y-.067,.052)*inside(a-.106,.015) + field(x,y)
+    crown -= .012*bell(y+.426,.084)
+    crown += .002*bell(y-.164,.042)
     crown = crown*(1-rear) + rear*(.652 + .020*bell(y+.702,.092)
                                   - .029*bell(y-BACK,.077) + .012*bell(y+1.25,.19))
     # Backing for the two flood sockets and the dome. The dome land
     # continues down to the height datum at the rear of the console.
     spine = inside(a-.077,.012)
     crown += spine*(.007*bell(y+.140,.10) + .009*bell(y+.696,.062))
-    crown = cross_members(y,crown)
-    return crown
+    # Spring of the rear arch, behind the inlet plinth. The top of
+    # the B post flows into the roof instead of ending at a flat step.
+    arch = y + .607 + .100*bell(a-.331,.112)
+    return crown + .040*bell(arch,.070)*bell(a-.366,.111)
 
 
 def sheet(x, y):
@@ -102,21 +103,27 @@ def sheet(x, y):
     # the straight strip before turning the lip onto the A trim.
     top = .760 + .002*bell(x,.240)
     crown += inside(.209-y,.010)*(top-crown)
-    width = .161 - .069*inside(.166-y,.027) + .013*inside(y+.602,.083)
+    width = .150 - .058*inside(.166-y,.027) + .020*inside(y+.602,.083)
     u = np.maximum(0, 1-(half-a)/width)
-    z = crown + (bottom-crown)*u**2.45
+    # Terminate the rear shoulder tangentially against the quarter
+    # reveal. The landing broadens under the wing-root fairing.
+    landing = inside(y+.842,.065)*inside(-1.212-y,.061)
+    turn = (1-landing)*u**2.45 + landing*(1-(1-u*u)**4)
+    z = crown + (bottom-crown)*turn
     # Recess the outlet and turn a narrow annular lip down around it.
-    cup = np.hypot((a-.441)*1.96, y+.420)
-    return z + .027*bell(cup,.048) - .003*bell(cup-.048,.013)
+    cup = np.hypot((a-.439)*2.12, y+.420)
+    seat = .702 - 1.9*(a-.439)
+    cup_draw = (seat-z)*inside(cup-.038,.016)
+    return z + cup_draw - .010*bell(cup-.054,.018)
 
 
 def courses():
     """Concentrate samples at the drawing tools and across the pocket rim."""
-    return np.unique(np.round(np.r_[np.linspace(TAIL,-.86,9), BACK,
-        np.linspace(-.79,-.575,7), np.linspace(-.55,-.46,6),
-        np.linspace(-.445,-.36,6), np.linspace(-.35,-.285,6),
-        np.linspace(-.27,-.085,8), np.linspace(-.072,.022,17),
-        np.linspace(.031,.139,8), FRONT, np.linspace(.144,.162,5), np.linspace(.174,NOSE,4)],7))
+    return np.unique(np.round(np.r_[np.linspace(TAIL,-.86,8), BACK,
+        np.linspace(-.79,-.58,6), np.linspace(-.55,-.37,10),
+        np.linspace(-.36,-.32,6), np.linspace(-.30,-.04,10),
+        np.linspace(-.029,.038,12), FRONT, .061, .079, .092,
+        np.linspace(.098,.133,5), np.linspace(.137,.162,7), np.linspace(.18,NOSE,4)],7))
 
 
 def boundary(x):
@@ -142,23 +149,80 @@ def boundary(x):
     return points, np.asarray(faces)
 
 
+def refine_bends(p, f):
+    """Bisect shared chords where the normal changes fastest round a front radius."""
+    edges = np.vstack([f[:,[k,(k+1)%3]] for k in range(3)])
+    edges = np.unique(np.sort(edges,axis=1),axis=0)
+    a,b = p[edges].transpose(1,0,2)
+    x,y = ((a+b)*.5)[:,:2].T
+    # Protect the perimeter. Neither the die nor the boundary vertices
+    # depend on this tessellation pass.
+    turn = ((abs(x)>.114) & (abs(x)<.435) & (y>-.074) & (y<.176))
+    ids = edges[turn]
+    x,y = x[turn],y[turn]
+    z = sheet(x,y)
+    normals = tangents(p)
+    chord = np.linalg.norm(normals[ids[:,0]]-normals[ids[:,1]],axis=1)
+    sag = np.abs(z-(a[turn,2]+b[turn,2])*.5)
+    priority = chord + 250*sag
+    chosen = np.argsort(-priority,kind="stable")[:246]
+    split = {tuple(ids[i]):len(p)+j for j,i in enumerate(chosen)}
+    vertices = np.vstack((p,np.column_stack((x,y,z))[chosen]))
+    faces = []
+    for tri in f:
+        parts = [tuple(tri)]
+        while parts:
+            u,v,w = parts.pop()
+            for a,b,c in ((u,v,w),(v,w,u),(w,u,v)):
+                mid = split.get((min(a,b),max(a,b)))
+                if mid is not None:
+                    parts.extend(((a,mid,c),(mid,b,c)))
+                    break
+            else:
+                faces.append((u,v,w))
+    return vertices,np.asarray(faces)
+
+
+def tangents(p):
+    """Inward normals of the pressing, averaged across 8 mm of tool surface."""
+    x,y = p[:,:2].T
+    h = .004
+    dx = sheet(x+h,y)-sheet(x-h,y)
+    dy = sheet(x,y+h)-sheet(x,y-h)
+    return unit(np.column_stack((dx,dy,np.full(len(p),-2*h))))
+
+
 def shell(part):
     """One closed 2 mm pressing. Keep the folded edge hard at both tangent breaks."""
     y = courses()[:,None]
-    s = np.linspace(-1,1,75)[None,:]
-    x = rail(y)[0]*(1.18*s-.18*s**3)
+    # Divide each tool radius into several chords without wasting
+    # courses under the centre cover or in the flat floor of the well.
+    half = rail(y)[0]
+    a = np.r_[0., .034, .068, .088, np.linspace(.099,.18,10),
+              np.linspace(.194,.269,5), np.linspace(.274,.305,6),
+              np.linspace(.322,.405,6), np.linspace(.414,.456,6), .472, .487]
+    x = np.r_[-a[:0:-1],a] * (half/.487)
     x,y = np.broadcast_arrays(x,y)
     z = sheet(x,y)
     ids = np.arange(x.size-x.shape[1]).reshape(x[:-1].shape)
-    f = triangles(ids[:-1,:-1],ids[1:,:-1],ids[1:,1:],ids[:-1,1:])
+    # Choose the diagonal that runs along the highlight.
+    a,b,c,d = ids[:-1,:-1],ids[1:,:-1],ids[1:,1:],ids[:-1,1:]
+    h = z.ravel()
+    along = abs(h[a]-h[c]) <= abs(h[b]-h[d])
+    f = np.vstack((triangles(a[along],b[along],c[along],d[along]),
+                   triangles(b[~along],c[~along],d[~along],a[~along])))
     end,fan = boundary(x)
     p = np.vstack((np.stack((x,y,z),axis=2)[:-1].reshape(-1,3),end))
-    f = np.vstack((f,fan))
+    edge_count = len(p)
+    p,f = refine_bends(p,np.vstack((f,fan)))
     outer = p+.002*Z
     liner = part("Headlining","Headliner")
-    liner.add(p,f)
+    # Use the tangent planes of the die on the broad faces. The
+    # narrow cut edge has its own normals at the sheet boundary.
+    normals = tangents(p)
+    liner.add(p,f,normals)
     liner.add(outer,f[:,::-1],-liner.normals[0])
-    loop = np.r_[ids[0,:-1],ids[:,-1],np.arange(len(p)-1,ids.size-1,-1),ids[:0:-1,0]]
+    loop = np.r_[ids[0,:-1],ids[:,-1],np.arange(edge_count-1,ids.size-1,-1),ids[:0:-1,0]]
     rim = np.vstack((p[loop],outer[loop]))
     a = np.arange(len(loop))
     b = np.roll(a,-1)
@@ -167,30 +231,39 @@ def shell(part):
 
 def fascia(y):
     """Dished face on the central raised console, including the rear dome seat."""
-    front = .754 - .0108*inside(.0-y,.012) + .001*bell(y+.140,.102)
+    # Shallow draw across the speaker partition. The screw and both
+    # lamp lands share the same uninterrupted surface.
+    front = .754 - .0108*inside(.003-y,.034) + .001*bell(y+.140,.102)
+    front -= .00042*bell(y-.003,.004)
     rear = .660 + .013*np.tanh((y+.737)/.053)
     front -= .0026*bell(y+.153,.039)
+    front -= .003*bell(y+.219,.043)
     # The dome sits on an inclined circular land, with a sharp return
     # to the aft fastener beyond its rim.
     seat = .670 + .12*(y+.697)
     rear += (seat-rear)*inside(abs(y+.697)-.039,.003)
     rear -= .0045*bell(y+.749,.012)
     z = front + (rear-front)*inside(y+.482,.066)
-    return cross_members(y,z,.008)
+    return z
 
 
 def console(part):
     """Rolled rim swept around a tapered tray, with plan radii at both ends."""
-    run = np.unique(np.r_[np.linspace(-.794,-.765,7), -.7487, -.729, -.697, -.665, courses(), np.linspace(.147,.176,8)])
+    # Independent courses for the rolled central spine. Extra stations
+    # belong at the dome shoulder, shallow partition and the end radii.
+    run = np.r_[np.linspace(-.794,-.765,6), -.7487, -.738, -.729, -.697,
+                -.665, -.657, -.649, np.linspace(-.634,-.343,14),
+                np.linspace(-.32,-.04,13), -.023,-.011,-.004,.003,.010,.021,
+                np.linspace(.034,.141,7), np.linspace(.147,.176,7)]
     loops = []
-    for y in run[(run>=-.794)&(run<=.176)]:
+    for y in run:
         radius = .036
         t = max(0.,y-.141, -.759-y)
-        width = .087 - .011*inside(y+.434,.138) - radius + np.sqrt(radius**2-t*t)
+        width = .083 - .007*inside(y+.434,.138) - radius + np.sqrt(radius**2-t*t)
         h = fascia(y)
         # The skirt vanishes into the liner. The bottom radius carries
         # the narrow specular line along the perimeter of the cover.
-        top = max(h+.008,sheet(0.,y)+.001)
+        top = max(h+.008, sheet(0.,y)+.001, h+.018*inside(-y-.37,.025))
         u,v = rounded(2*width, top-h, .005, 3).T
         loops.append(np.column_stack((u, np.full_like(u,y), (top+h)/2-v)))
     section(part("ConsoleIvory","Console"),loops)

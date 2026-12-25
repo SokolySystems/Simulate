@@ -98,8 +98,8 @@ both seat limits. Compare bindings on both composed tail stages.
 ### Cabin registration against the revised skin
 
 [Station openings](station_openings.json) stores the skin handoff in
-millimetres, including the adjacent rows that determine the windscreen
-seal normals. Use the rim coordinates in aircraft space once. Apply
+metres. The first adjacent course for the sill seal is reconstructed
+from each live half-sill and post using the glass loft. Use the rim coordinates in aircraft space once. Apply
 [the station map](../tools/airframe_map.py) only to parts drawn in the old
 tooling frame. Keep the upholstery on the hinged leaves and carry the
 fixed returns separately. Check the card and ledge parting planes at
@@ -273,8 +273,8 @@ The 2 mm pressed shell meets the straight channel at Y 234 mm.
 Check the front of the console at Y 176 mm and the rounding of its
 corners in 0403 and 0405. Measure 48 and 43 inches from the carpet
 to the inside of the sheet at FS 42 and 76. The detachable console
-projects below that reference. The transverse returns clear the
-carry-throughs and interrupt the photographed continuous plate.
+projects below that reference. Keep the plate continuous across the front spar station.
+Fit the structure above the upper surface with 5 mm of clearance.
 Check the visible areas of the grille and first lamp from both views.
 
 The roof lights have independent meshes under `/C172/Cabin/Lining`.
@@ -778,12 +778,13 @@ See [door assembly](canopy.md#door-assembly) for the aperture export.
 
 The [cabin](../tools/cabin.py) reads the ordered opening curves
 in [station_openings.json](station_openings.json) at build time.
-The export stores millimetres. Convert once to station metres.
+Revision 5 stores station metres and separates the opening, leaf and
+flange of each door. Use the flange for the baggage return.
 The bead follows the notch. The bend runs across clear glass.
 Follow the left and right opening loops independently, including
-their winding and both tangent rows. If the glass courses change,
-update the border construction in `windscreen_trim.header` with
-`skin_screen.wrap` and check the underside of the printed bond.
+their winding. Check the straight fold in `windscreen_trim.header`
+against the retainer and the underside of the printed bond whenever
+the glass or border changes.
 
 Run [check_upper_cabin.py](../tools/check_upper_cabin.py) on the
 two composed tails with NumPy and USD. The test measures the entire

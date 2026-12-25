@@ -257,9 +257,20 @@ def interior(assembly):
 
 def build(assembly, pilot_advance=0., deployed=False):
     path = Path(__file__).resolve().parents[1] / "design/station_openings.json"
-    openings = {k: .001 * np.array(v) for k, v in json.loads(path.read_text()).items()}
+    # Published station loops are in metres. Reconstruct the first glass
+    # course from the same sill and jamb as the two halves of the skin.
+    from skin_screen import wrap
+    rims = json.loads(path.read_text())
+    openings = {k: np.asarray(v) for k, v in rims.items() if isinstance(v, list)}
+    sill = openings["sill"]
+    tangent = []
+    for side, hand in ((-1, "Left"), (1, "Right")):
+        mirror = np.array([side, 1, 1])
+        half = sill[len(sill)//2::side] * mirror
+        tangent.append(wrap(half, openings["post"+hand]*mirror)[1]*mirror)
+    openings["sillTangent"] = np.vstack((tangent[0][:0:-1], tangent[1]))
     glazing(assembly, openings)
-    baggage.build(assembly, openings["baggage"])
+    baggage.build(assembly, openings["flangeBaggage"])
     interior(assembly)
     from cabin_fit import door_returns
     door_returns(assembly, openings)
