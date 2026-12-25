@@ -64,9 +64,9 @@ def check_sill(stage, border):
         stage,
         AIRFRAME + "WindowSurrounds/WhitePaint",
         AIRFRAME + "WindowSurrounds/DoorSeal",
-        CABIN + "WindowReveals/HardRubber",
-        CABIN + "WindowReveals/Shroud",
-        CABIN + "WindowReveals/DoorTrim",
+        CABIN + "WindowReveals/Windscreen/HardRubber",
+        CABIN + "WindowReveals/Windscreen/Shroud",
+        CABIN + "WindowReveals/Windscreen/DoorTrim",
     )
     seals = seals[(seals[:, :, 1].max(1) > 0.36) & (seals[:, :, 2].min(1) < 0.38)]
     samples = np.vstack((rim, (rim[:-1] + rim[1:]) * 0.5))

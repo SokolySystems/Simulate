@@ -18,7 +18,7 @@ comparable to the examples below. Historical installation dates are unknown.
   Imported 172S paint uses the analog panel unless registered N642SP.
   The stronger skin replaces the coarse meshes at their original
   paths and deactivates obsolete parts. It retains gear stations and
-  control frames and overrides the glazing and reveal edges described below.
+  control frames. The cabin and skin meet along shared opening curves.
 - The [windscreen and antenna notes](canopy.md) record the installation
   references, matched photographs, shared sill stations and contact tests.
   Tail layers also set the registration on the panel.
@@ -78,10 +78,18 @@ assumptions. The references remain outside the package.
 | Owner views | Detail and modelling choice |
 |---|---|
 | 0399, 0400 | The front seats at X ±0.225 have thick grey fleece over the base and back. The rear cushion at Y −0.787 has a continuous taupe leather cushion and back. Curve the inner bolsters around each place, split each lumbar and seat pad, gather the skin at each seam junction and roll the shoulder into the upper edge. The 6 mm fall at a seam is an estimate. Oval drum headrests have separate end piping. The front webs pass from a common roof cover through guides beside the headrests. Keep the rear lap webs black. |
-| 0393, 0399, 0400 | The cream door panels have pressed folds, a dark pull in a recess and a tapered shelf. The quarter panel carries a patterned insert and two metal caps. Taupe returns follow the original glazing edges. The kick plate sits over the lower portion of the forward wall. |
+| 0393, 0399, 0400 | The cream door panels have pressed folds, a dark pull in a recess and a tapered shelf. The quarter panel carries a patterned insert and two metal caps. Taupe returns follow the inner opening curves. The kick plate sits over the lower portion of the forward wall. |
 | 0398, 0403–0405 | Retain the cream posts. The upper outlet has a dark sleeve, the lower wall outlet a silver dish. A continuous moulded liner rolls down to a narrow trim strip with four screw stations over the window. The raised fields run into the two-lamp console. The speaker is forward of the lamps. The translucent visors hang on black arms. The parked panes reach about Z 532 mm from pins at Z 601 mm. |
-| 0395, 0406, 0409 | Model the hanging pouch as a bowed sheet with snaps and an open top. The left kick panel carries two document sleeves with blank inserts. Thin heel plates with nine shallow ribs meet the carpet ahead of the rails. The flat metal toe boards sit below the quilted firewall. Turn the carpet up around each five-slot outlet. The merged belly still intrudes through the carpet. The floor survey hides the belly and its rivets. Each pedal has four columns and three rows of raised pads. |
+| 0395, 0406, 0409 | Model the hanging pouch as a bowed sheet with snaps and an open top. The left kick panel carries two document sleeves with blank inserts. Thin heel plates with nine shallow ribs meet the carpet ahead of the rails. The flat metal toe boards sit below the quilted firewall. Turn the carpet up around each five-slot outlet. Follow the curved lower body at the toe boards, carpet edges and sills. Each pedal has four columns and three rows of raised pads. |
 | 0418, 0419 | Slotted rails and tubular supports leave space for a red bottle tilted 3.35° up towards the nose with two bands, valve and gauge between the inner tracks, tucked under the front cushions. The valve faces forward and the gauge faces up. Two operating instructions follow the bottle curvature. Omit unreadable fine print, branding and loose items. |
+
+The right end of the panel follows the folded screw land seen in 0396,
+0397 and 0409. Trace the rolled outer edge separately from the grey sheet.
+The light ribs run under the rolled end. The flap paddle sweeps outboard
+and down towards the seats. Check the cap centres of the air and heat
+controls separately from their mounting nuts. Compare printed words in
+the local plane of each plate. Flash can merge closely spaced lines or
+hide punctuation, especially on the starter instructions.
 
 The 172S uses the sampling and corner functions in
 [`c172_upholstery.py`](../../tools/c172_upholstery.py). The 172S-specific
@@ -124,6 +132,29 @@ Check the physical corners and control centres separately. Even a low
 track error can leave depth or absolute scale undetermined, particularly
 on a single plane or in a disconnected pair of close-ups.
 
+For the fifth survey keep the supplied cameras fixed. Measure the folded
+return from the steel screw centres, separately from the face of the nylon
+washers. The right lamp's three ribs run from near the sheet towards the
+aft carrier. With the door hidden, check that the lower vent stays on the
+fixed post. Its dished metal throat tilts within the black retaining ring.
+Read the ring in 0393, 0397 and 0398 and the throat in 0393 and 0398.
+
+Use 0411–13 together to check the copilot wheel. Fit column travel and
+roll per photograph against the plate corners. The inboard grip's rear
+edge is a different constraint. Intersect the projected loft with normals
+to the photographed edge and count missed intersections separately.
+Keep the grip attached at the hub and under the cap. In 0411, 0412 and
+0413 the measured forward slides are 54.9, 56.3 and 56.7 mm. Rotate
+about Y at X 234, Z 49 mm before comparing the moving parts to the point
+cloud. Applying a forward correction directly to the wheel at rest would
+count the slide twice.
+
+Use sections perpendicular to X for the padded lip below the switch bank.
+In the local frame before the bank tilts, its aft face lies near Y 587 mm
+at X −370 mm and Y 579 mm at X 260 mm. The step near the pedestal has
+a different section on either side. Exclude the hanging lock and separate
+the brake handle from the padded edge when fitting these sections.
+
 The following notes include measurements from earlier surveys. Dimensions
 are construction references. Pixel errors belong to their original fits.
 
@@ -159,10 +190,9 @@ plates for the door trim breaking through the turned carpet.
 
 Mask the hanging lock in 0394. The fourth survey gives 1.22 px RMS
 on 301 training observations and 1.76 px on 147 held observations
-there. The old conflict between the 0394 and 0408 cap rays depended
-on the camera solution. In mm, lower cap centre i starts at
-(−472.352, 597.079, 7.819) and advances by (20.675, −0.111, −0.144)
-per station. Measure the steel nuts, caps and legends separately. In
+there. The fifth survey uses the supplied cameras. In mm, lower
+cap centre 0 starts at (−472.114, 596.304, 7.929) and advances by
+(20.619, 0.249, −0.080) per station. Measure the steel nuts, caps and legends separately. In
 0408 the first visible cap is about 49 mm from the camera along its
 view axis. Compare a centred crop with the wide view to detect near
 clipping before changing its depth. The toggle tips and the printing
@@ -172,21 +202,25 @@ The glovebox presents two configurations. After lens correction the
 free starboard corner lies 227 and 320 px above the hinge line in
 0395 and 0396. In 0398 and 0409 it lies 93 and 73 px below that line,
 exposing the liner and hooked catch. The installed lid is closed.
-Use `build_detail.py --open-glovebox` to turn the lid 98° about its lower
-X axis before inclining the fascia. The bin depth is assumed. The
+Use `build_detail.py --open-glovebox` for the open view. The closed
+and open lid angles are −5° and 98° about the lower X axis in the
+local switch plane. The bin depth is assumed. The
 visor rail ends 245.5 mm from the pivot. The pane extends 229 mm
 along it. The installed tilts are 18.32° on the pilot side and 17.5°
 on the passenger side. The lowest vertex is about 2 mm above Z 530 mm.
 Use `--deploy-visors` for 0403. The left arm swings −98.37°, its pane
-tilts 106.16° and the right pane tilts 36.18°. For the rearward view
+tilts 106.16° and the right pane tilts 36.18°. For 0405 instead select
+`--fold-right-visor` to swing the right pane aft to 141.08°.
+For the rearward view
 0400, `--pilot-forward-mm 200` clears the camera from the headrest.
 This is a visibility study. The rail station was not measured.
 
-For every comparison regenerate the detail layer first and the skin
-second. Some skin overrides replace points while inheriting face indices
-from the detail layer. Changing only one side can stretch triangles
-across the windshield. Inspect 0393 and 0400 before comparing trim.
-Regenerate with all three survey options omitted for the installed model.
+Generate the installed model with all survey options omitted. Inspect
+0393 and 0400 whenever either window layer changes. In the composed
+stage, inspect the strongest opinions for points and face indices on
+each reveal. An old point override on a newly tessellated mesh can
+stretch triangles across the windshield. Check the fixed posts and the
+door-mounted returns again with each door hidden separately.
 
 The single two-sided sun filter uses opacity 0.958. The loader preserves
 the high opacity of cabin glass at or above 0.70. Check the visor against
@@ -364,13 +398,14 @@ the shaft. Check all colours after rebaking.
 The live picture is still to be connected. These are the lit rectangles
 in the composed model, in millimetres. X points right, Y forward and Z
 up. Tilt is about +X, positive when the top moves aft. Allowances are
-estimates from the unit fit. The face plane lies 7 mm aft of the
-mounting plane. Leave the cover and mask on their separate prims.
+estimates from the unit fit. The main face plane lies 7 mm aft of the
+mounting plane. The standby face sits another 4.9 mm aft, as measured
+from the joint point cloud. Leave the cover and mask on their separate prims.
 
 | Screen prim | Lit W × H (mm) | Centre X, Y, Z (mm) | ± X, Y, Z (mm) | Tilt | Pilot corner order and vertex st |
 |---|---:|---|---|---|---|
 | `/C172/Cabin/InstrumentPanel/Avionics/MainDisplay/Screen` | 230.9 × 138.5 | −236, 599.4, 192.05 | 6, 15, 7 | 0° ±5° | BL (0,1), BR (1,1), TR (1,0), TL (0,0) |
-| `/C172/Cabin/InstrumentPanel/Avionics/StandbyDisplay/Screen` | 71 × 53 | −42, 599.4, 237 | 8, 15, 8 | 0° ±5° | BL (0,1), BR (1,1), TR (1,0), TL (0,0) |
+| `/C172/Cabin/InstrumentPanel/Avionics/StandbyDisplay/Screen` | 71 × 53 | −42, 594.5, 237 | 8, 15, 8 | 0° ±5° | BL (0,1), BR (1,1), TR (1,0), TL (0,0) |
 | `/C172/Cabin/InstrumentPanel/Avionics/Navigator/Screen` | 115 × 55 | 90, 599.4, 157.5 | 9, 15, 9 | 0° ±5° | BL (0,1), BR (1,1), TR (1,0), TL (0,0) |
 | `/C172/Cabin/InstrumentPanel/Avionics/SecondRadio/Screen` | 87 × 23 | 90, 599.4, 105 | 10, 15, 10 | 0° ±5° | BL (0,1), BR (1,1), TR (1,0), TL (0,0) |
 | `/C172/Cabin/InstrumentPanel/Avionics/Transponder/Screen` | 82 × 17 | 86, 599.4, 71 | 10, 15, 10 | 0° ±5° | BL (0,1), BR (1,1), TR (1,0), TL (0,0) |
@@ -397,10 +432,20 @@ origins on their axes. Key travel and knob rotation use Y, the wheel X.
 | SecondRadio | `Screen`, `TuningKnob/{Outer,Inner}`, `VolumeKnob`, `Keys/{Monitor,Com,Nav,Swap,Menu}` |
 | Transponder | `Screen`, `Keys/{On,Standby,Altitude,Ident,Off,Vfr,Function,Cursor,Clear,Enter,Digit0,Digit1,Digit2,Digit3,Digit4,Digit5,Digit6,Digit7,Digit8,Digit9}` |
 
-The remaining common meshes live under `/C172/Cabin/`. Look in
+Door trim travels with its leaf under
+`/C172/Airframe/Doors/{Left,Right}/Cabin`. This includes the inner card,
+armrest, latch, shelf, window bead, reveal and the right map pouch. The
+two document sleeves in 0406 stay on the fixed left kick panel.
+
+For fixed cabin fittings under `/C172/Cabin/`, look in
 `FrontSeats` for the sheepskin, guides and rails, `RearBench` for the
 split cushions, `Lining` for the trim, pockets, mats and roof fittings,
-`Extinguisher` for the bottle and `WindowReveals` for the vent hardware.
+`Extinguisher` for the bottle, `WindowReveals/Windscreen` for the vent
+hardware and `WindowReveals/QuarterLights` for the rear pane trim.
+`Baggage` carries a carpeted well and a plain parcel shelf. The hatch
+flange defines the throat. Wall depth, shelf and bulkhead details out of
+sight in 0467 are estimates. Hide the baggage leaf to check for daylight
+behind the bench.
 
 Common moving parts start at `/C172/Cabin/Controls/<group>/`. Several
 mesh names retain the original finish name to keep the binding paths stable.
@@ -462,12 +507,15 @@ stem and individual advances. Pairs of normalized endpoints define
 edges. The atlas rasterizer integrates the even-odd fill horizontally
 at four heights per texel. Keep `sim:placard` for readable text and
 fallback. Missing or invalid outlines use the ordinary face, as do
-the existing instrument keys, registration and starter. Check glyph
+the existing instrument keys and registration. Check glyph
 coverage there, since an unsupported character can suppress a plate.
 Compare both ends, cap height and stroke width on the installed surface.
 The switch strip has its own tilt relative to the lower panel.
 The starter plate uses nine lines. Its two exclamation marks are separate
-strokes. Omit the supplier name.
+strokes. Omit the supplier name. For the countdown and the two lines
+below it, allow a wider tile than the setting width. Overshooting even
+one tile edge triggers the ordinary face for that entire line. The detail
+generator rejects coordinates outside the normalized square.
 The two tail roots require separate AOZ3 and CLT1 tables, including
 their common geometry, since either cluster can shadow the surround.
 The donor for imported paint follows the installed panel. Regenerate
@@ -532,15 +580,19 @@ the renderer and JSBSim independently of the photo fit.
 
 ## Exterior shell
 
-[The skin generator](../tools/skin.py) reads the installed panes and control
-frames. [The glazing pass](../tools/skin_windows.py) authors stronger point,
-normal and extent opinions on `/C172/Airframe/CabinGlass`,
-`Airframe/WindowSurrounds/{WhitePaint,DoorSeal}` and
-`Cabin/WindowReveals/{DoorTrim,DoorSeal,HardRubber,Shroud}`. The shared detail
-layer stays intact. Read the same adjusted boundary in the session layer
-when cutting the metal. After changing the detail layer, regenerate the
-skin before inspecting either aircraft. Check vertex layout and section
-counts in the sweeps when merging new cabin geometry.
+Each mesh has one author. The [skin](../tools/skin.py) supplies
+the glass and outer surrounds, including the fixed
+`/C172/Airframe/WindowSurrounds/{WhitePaint,DoorSeal}` meshes.
+The [cabin](../tools/cabin.py) supplies both the faces and the points
+of each inner reveal. The shared interface is
+[an ordered set of opening curves](cabin_openings.json) in aircraft
+millimetres. It includes the sill, header, starboard post, starboard
+door pane, both rear and back panes and the baggage flange. Reflect
+the post and door across X = 0 and reverse the port pane winding.
+When an opening changes, refresh these stations from the skin survey.
+Regenerate both layers before checking the sill rays and glass edges.
+An older skin with only point overrides on the outer surrounds needs
+complete mesh definitions before those checks can pass.
 
 The lower windscreen corner at absolute X 533 mm moves forward 92 mm and
 up 46 mm to Y 502, Z 215 mm. This tapers out at the header. The post
@@ -812,8 +864,9 @@ shadow lines and lettering carry `sim:omitOcclusion`,
 so they can cast shadows without receiving a separate sample. Changes to
 geometry, vertex order or these attributes require new tables for both
 tails. The final probe counts come from the loader after the light trace.
-Rounding local positions and normals per mesh on the merged USD gives
-about 282,900 and 287,200 respectively, before runtime additions.
+When budgeting a revision, include both tail-specific layers and the
+complete external window surrounds. A count on a partial composition
+cannot establish compliance with the loader limit.
 
 For N642SP the 0453 stencil rises with the longeron. Its cap coordinate is
 `(z − 0.009 y) / (1 + 0.009 × 0.547)` in metres. Measure the height in

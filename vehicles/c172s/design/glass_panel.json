@@ -18,8 +18,8 @@
       }
     },
     "StandbyDisplay": {
-      "centre_m": [-0.042, 0.6064, 0.235], "tilt_deg": 0,
-      "position_source": "IMG_0420 relative to main, assumed Y and tilt",
+      "centre_m": [-0.042, 0.6015, 0.235], "tilt_deg": 0,
+      "position_source": "IMG_0420 relative to main, Y from the multi-view glass and bezel depths, assumed tilt",
       "uncertainty_mm": {"centre_xyz": [8, 15, 8], "size_wh": [4, 4], "lit_wh": [3, 3]}, "tilt_uncertainty_deg": 5,
       "size_mm": [87, 93], "behind_panel_mm": 60, "cutout_mm": [78, 83.1],
       "lit_mm": [71, 53], "lit_top_mm": 18,

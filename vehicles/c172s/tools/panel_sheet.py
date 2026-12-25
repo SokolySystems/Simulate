@@ -57,13 +57,17 @@ def grid(left, right, holes):
     weight = (z - BOTTOM) / (.305 - BOTTOM)
     x += np.sign(x) * (top_x - abs(x)) * np.clip((z - .095) / .21, 0, 1)
     z += (top - .305) * (transition * weight + (1 - transition) * np.clip((z - .277) / .028, 0, 1))
-    x += np.clip((x - .376) / .106, 0, 1) * np.clip((.240 - z) / .074, 0, 1) * .011
+
     # Relax the unpierced shoulders. The adjacent fuselage edges need
     # even spacing too, independent of the row heights around the bores.
     outer = abs(xs) > .36701
     for col in (0, -1):
         if outer[col]:
             z[:, col] = np.linspace(BOTTOM, z[-1, col], len(z))
+    # The outboard corner follows the inclined screw land. Set the
+    # boundary after spacing its vertical stations, before relaxation.
+    x += np.clip((x - .376) / .106, 0, 1) * np.interp(
+        z, [BOTTOM, .0, .087, .134, .188, .24], [.010, .012, .022, .026, .027, 0.])
     for _ in range(20):
         for a in (x, z):
             mean = (a[2:, 1:-1] + a[:-2, 1:-1] + a[1:-1, :-2] + a[1:-1, 2:]) / 4
@@ -82,6 +86,10 @@ def grid(left, right, holes):
 def setback(x, z):
     """Return of the end sheets, relative to the centre rack, in metres."""
     left = .0065 * np.maximum(-x - .190, 0) * np.clip((.091 - z) / .038, 0, 1)
+    # At the lower screw row the sheet curves away from the pilot.
+    # The legend strip sits on this fold, below the breaker plungers.
+    heel = np.interp(x, [-.482, -.277, -.19], [.001, .002, 0.])
+    left += heel * np.clip((.021 - z) / .019, 0., 1.)
     # The starboard sheet steps forward beside the rack. The lower row
     # and the column flange constrain the slope independently of the brow.
     blend = np.clip((.155 - z) / .090, 0, 1)

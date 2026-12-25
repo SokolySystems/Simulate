@@ -10,7 +10,7 @@ def sill(y, z):
     # elbow height and let the radius tighten below the pedal hinges.
     section = np.interp(z, [-.578, -.565, -.54, -.5, -.46, -.42, -.36, -.30, -.16],
                         [.31, .355, .386, .418, .438, .454, .473, .488, .506])
-    behind = np.interp(y, [.60, .75, .85, .98], [.114, .048, .021, 0])
+    behind = np.interp(y, [.60, .75, .85, .98], [.078, .046, .020, 0])
     return np.minimum(.506, section + behind)
 
 
@@ -19,10 +19,10 @@ def document_sleeves(part):
     # Four corners in order from the near end of the opening, clockwise
     # as seen from the seat. The returns taper into the kick plate below.
     for rim, page in (
-        (((-422, 334, -325), (-422, 612, -282), (-422, 664, -543), (-422, 360, -510)),
-         ((-407, 401, -378), (-407, 543, -367), (-407, 571, -457), (-407, 418, -468))),
-        (((-431, 591, -278), (-437, 909, -291), (-434, 922, -487), (-433, 653, -538)),
-         ((-418, 728, -387), (-418, 903, -399), (-418, 917, -471), (-418, 759, -505))),
+        (((-422, 338, -329), (-422, 612, -290), (-422, 684, -524), (-422, 364, -529)),
+         ((-407, 409, -389), (-407, 547, -375), (-407, 582, -475), (-407, 426, -482))),
+        (((-431, 559, -284), (-437, 909, -291), (-421, 922, -480), (-433, 653, -538)),
+         ((-418, 728, -396), (-418, 911, -403), (-418, 917, -480), (-418, 753, -508))),
     ):
         for paper, corners in enumerate((rim, page)):
             a, b, c, d = np.array(corners) * .001
@@ -32,7 +32,7 @@ def document_sleeves(part):
                 bow = (.003 if paper else .009) * curve * X
                 upper = (1 - t) * a + t * b + bow - (.002 if paper else .008) * curve * Z
                 bottom = (1 - t) * d + t * c + bow
-                inset = (.0007 if paper else .024) * X
+                inset = (.0007 if paper else .015) * X
                 rings.append([upper, bottom, bottom - inset, upper - inset])
             mesh = part("Ivory", "SlipPages") if paper else part("Pocket", "SlipPockets")
             mesh.loft(rings)
@@ -49,14 +49,14 @@ def document_sleeves(part):
                 part("Pocket", "SlipSeams").sweep(path, .0015, X, 6)
 
 
-def pocket(part, side):
+def pocket(part, leaf, side):
     """The pouch opens away from a flat kick plate. Both ends are turned in."""
     axes = (Y, -X, Z)
     # The pocket opens above the curved sill. Follow the same return
     # as the door liner so the lower corners cannot pierce the belly.
     plate = []
     for y in (.309, .495, .565, .60, .65, .70, .75, .80, .85, .947):
-        base = np.interp(y, [.55, .70, .80], [-.557, -.527, -.542])
+        base = np.interp(y, [.55, .70, .80], [-.536, -.527, -.542])
         z = np.r_[np.linspace(base, -.5, 3, endpoint=False), -.5, -.46, -.42, -.36, -.30, -.281]
         x = np.minimum(.4575, sill(y, z) - .038)
         edge = np.column_stack([side * x, np.full_like(z, y), z])
@@ -82,16 +82,17 @@ def pocket(part, side):
         rim.append((side * (.455 - .049 * bow**.7), y, top))
         loops.append(np.column_stack((side * x + u, np.full_like(v, y), top - depth / 2 - v)))
     if side > 0:
-        part("Pocket", "MapPockets").loft(loops)
-        part("Pocket").sweep(rim, .0046, Z, 7)
+        leaf("Pocket", "MapPockets").loft(loops)
+        leaf("Pocket", "Piping").sweep(rim, .0046, Z, 7)
+    support = leaf if side > 0 else part
     for y in (.346, .646):
-        part("Pocket").box((side * .452, y, -.418), (.025, .016, .234), .009, 4, axes, .004)
+        support("Pocket").box((side * .452, y, -.418), (.025, .016, .234), .009, 4, axes, .004)
         for z in (-.324 if y > .5 else -.342, -.523):
             p = np.array([side * .445, y, z])
-            part("Alloy").revolve(p, -side * X, [(0, .007), (.002, .007), (.003, .005)], 16)
-            part("Brass").bar(p - .003 * side * X, p - .0035 * side * X, .003, 16)
+            support("Alloy").revolve(p, -side * X, [(0, .007), (.002, .007), (.003, .005)], 16)
+            support("Brass").bar(p - .003 * side * X, p - .0035 * side * X, .003, 16)
     for y, z in ((.668, -.300), (.921, -.319), (.806, -.514)):
-        retaining_screw(part, np.array([side * min(.458, sill(y, z) - .038), y, z]), -side * X, .0026)
+        retaining_screw(part, np.array([side * min(.448, sill(y, z) - .038), y, z]), -side * X, .0026)
     floor_outlet(part, side)
 
 
@@ -128,9 +129,9 @@ def floor_outlet(part, side):
         u = (station - y) / w
         blend = np.interp(station, [497, 595, 724, 799], [0, 1, 1, 0])
         root = np.interp(station, [308, 497, 595, 724, 799, 864, 964],
-                         [401, 401, 358, 352, 336, 315, 305])
+                         [368, 364, 358, 332, 324, 315, 305])
         top = np.interp(station, [497, 595, 724, 799], [-541, -509, -505, -518])
-        base = np.interp(station, [724, 780], [-583, -566])
+        base = np.interp(station, [660, 724, 780], [-582, -577, -566])
         profile = [(root, base), (root + 3, base + 6)]
         for level in (-571, -548, -518):
             width = x + u * dx + lean * (level - z) / h + 5
@@ -286,9 +287,9 @@ def quilting(part):
     # the last 40 mm of the rounded lower corner by the step.
     for u in np.linspace(-1., 1., 17):
         face = []
-        for z in np.linspace(-.568, -.096, 56):
-            radius = np.interp(z, [-.568, -.557, -.538, -.50, -.45, -.38, -.32],
-                               [.333, .361, .384, .416, .439, .466, .475])
+        for z in np.linspace(-.548, -.096, 54):
+            radius = np.interp(z, [-.548, -.538, -.52, -.50, -.45, -.38, -.32],
+                               [.337, .351, .374, .391, .421, .449, .466])
             x = u * radius
             rib = np.sin(np.pi * (z + .585 + .002 * np.sin(32 * x)) / .083)**2
             pad = rib**.45 * (.015 + .002 * np.cos(51 * x + z * 29))
@@ -299,30 +300,47 @@ def quilting(part):
     # quilted vinyl stops at the firewall above the foot plates.
     for side in (-1, 1):
         x = side * .239
-        part("Scuffed", "ToeBoard").box((x, .855, -.562), (.248, .006, .178),
+        part("Scuffed", "ToeBoard").box((x, .855, -.562), (.237, .005, .178),
                                          .009, 3, (X, Z, -Y), .003)
         for dx in (-.078, .078):
             part("Tread").box((x + dx, .879, -.558), (.048, .004, .091), .004, 2, (X, Z, -Y))
-        for dx in (-.117, 0, .117):
+        for dx in (-.112, 0, .112):
             retaining_screw(part, (x + dx, .771, -.559), Z, .0025)
 
 
 def build(assembly, part):
+    # The two fixed sill strips close off the cavity below the moving
+    # door cards. Each channel dips behind the front corner of the step.
+    for side in (-1, 1):
+        part("DoorTrim", "Sills").box((side * .489, -.116, -.395),
+                                      (.039, .894, .024), .009, 3)
+        part("Retainer", "SillsMetal").box((side * .492, -.116, -.383),
+                                           (.025, .895, .003), .001, 2)
+        wall = []
+        for y, base, x in ((-.590, -.557, .453), (-.39, -.552, .454),
+                           (.052, -.546, .451), (.329, -.543, .448)):
+            wall.append([(side * u, y, v) for u, v in
+                         ((.493, -.397), (.473, -.397), (x, base), (x + .023, base))])
+        part("Carpet", "SillRiser").loft(np.array(wall)[:, ::-side])
     # Rise onto the metal toe boards ahead of the heel pads.
     carpet = []
-    for y, width, height in ((-1.372, .397, -.581), (-.876, .448, -.581),
-                             (-.535, .466, -.581), (.4, .462, -.581), (.652, .419, -.581),
-                             (.724, .367, -.581), (.784, .350, -.565), (.852, .349, -.565),
+    for y, width, height in ((-1.218, .403, -.478), (-.992, .437, -.529), (-.827, .448, -.566),
+                             (-.535, .417, -.581), (.10, .388, -.581), (.4, .370, -.581), (.652, .366, -.581),
+                             (.724, .339, -.574), (.784, .350, -.565), (.852, .349, -.565),
                              (.902, .338, -.565), (.966, .316, -.565)):
-        carpet.append([(-width, y, height), (width, y, height),
-                       (width, y, height - .004), (-width, y, height - .004)])
+        # The level centre turns up behind the outer track before it
+        # reaches the kick wall. Keep thickness along that return.
+        turn = np.interp(y, [-1.218, -.992, -.535, .10, .4, .652], [0, .002, .027, .036, .040, 0])
+        edge = np.interp(y, [-1.218, -.992, -.535, .10, .4, .652], [.01, .015, .051, .069, .078, .01])
+        line = np.array([(-width - edge, y, height + turn), (-width, y, height),
+                         (width, y, height), (width + edge, y, height + turn)])
+        carpet.append(np.vstack([line, line[::-1] - .004 * Z]))
     part("Carpet").loft(carpet)
-    part("Carpet").box((0, -1.371, -.218), (.796, .046, .746), .024)
-    part("Liner").box((0, -1.530, .129), (.727, .397, .021), .009)
+    # The passenger floor rises to the forward face of the baggage liner.
+    part("Carpet").box((0, -1.195, -.392), (.821, .053, .193), .014)
     quilting(part)
     linkage(part)
     for side, x in ((-1, -.2452), (1, .2452)):
-        pocket(part, side)
         part("Scuffed", "HeelMats").box((x, .651, -.579), (.208, .005, .146), .014, 4,
                                         (X, Z, -Y), .0018)
         for y in np.linspace(.593, .709, 9):

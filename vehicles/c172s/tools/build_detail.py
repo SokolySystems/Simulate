@@ -141,7 +141,7 @@ def build(output, pilot_advance=0., open_glovebox=False, deployed=False):
     remove_superseded(stage, base)
     panel.build_controls(assembly, np.deg2rad(98.) if open_glovebox else 0.)
     build_panels(assembly, output.parent)
-    cabin.build(assembly, base, pilot_advance, deployed)
+    cabin.build(assembly, pilot_advance, deployed)
     undercarriage.build(assembly)
     antennas.build(assembly, base)
     airframe_hardware.build(assembly, base)
@@ -158,6 +158,9 @@ if __name__ == "__main__":
     parser.add_argument("--pilot-forward-mm", type=int, default=0, choices=range(251),
                         metavar="0..250", help="Slide the pilot seat forward for rear cabin surveys")
     parser.add_argument("--open-glovebox", action="store_true", help="Show the lowered lid in the 0398 and 0409 surveys")
-    parser.add_argument("--deploy-visors", action="store_true", help="Swing the pilot visor to the door as in 0403")
+    visor = parser.add_mutually_exclusive_group()
+    visor.add_argument("--fold-right-visor", action="store_true", help="Fold the copilot pane aft as in 0405")
+    visor.add_argument("--deploy-visors", action="store_true", help="Swing the pilot visor to the door as in 0403")
     args = parser.parse_args()
-    build(args.output.resolve(), .001 * args.pilot_forward_mm, args.open_glovebox, args.deploy_visors)
+    build(args.output.resolve(), .001 * args.pilot_forward_mm, args.open_glovebox,
+          "folded" if args.fold_right_visor else args.deploy_visors)

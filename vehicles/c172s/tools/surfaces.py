@@ -108,6 +108,7 @@ FINISHES = {
     "AnodizedBlack": ((0.032, 0.035, 0.040), 0.40, 0.30),
     "Chrome": ((0.84, 0.86, 0.88), 0.96, 0.10),
     "Brass": ((0.68, 0.53, 0.25), 0.88, 0.26),
+    "AlertGreen": ((.105, .222, .038), .1, .17),
     "AmberJewel": ((0.22, 0.11, 0.012), 0.12, 0.10),
     "RedJewel": ((0.18, 0.015, 0.012), 0.12, 0.10),
     "WhiteJewel": ((0.55, 0.54, 0.50), 0.08, 0.14),
@@ -604,8 +605,9 @@ class Assembly:
             # Keep sub-millimetre detail in the shadow geometry, without
             # tracing a separate irradiance sample for each facet.
             detail = ("/Knurls", "/Fasteners", "/Washer", "/Weave", "/TrackHoles")
-            if name.startswith("Cabin/") and name.endswith(detail):
+            if role in ("cabin_interior", "cockpit_control") and name.endswith(detail):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
+                prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
             if name.endswith(("/BackNap", "/ApronNap")):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
                 prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)

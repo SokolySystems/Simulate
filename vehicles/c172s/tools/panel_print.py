@@ -32,6 +32,8 @@ GLYPHS = {
           " / 8 3 10.5 3.7 12.3 6 13 10 12.3 14 10.5 16.3 8 17 5.5 16.3 3.7 14 3 10 3.7 6 5.5 3.7"),
     "P": (14, "0 0 8.4 0 11 .5 13 2.3 14 5 14 7 13 9.7 11 11.5 8.4 12 3 12 3 20 0 20"
           " / 3 2.9 8.1 2.9 10 3.6 11 5.4 10.7 7.6 9 9 3 9"),
+    "Q": (17, "8 0 11.5 .65 14 2.8 15.5 6 16 10 15.5 14 14 17 17 19.4 15 21.5 12 19 8 20 4.5 19.2 2 17 .5 14 0 10 .5 6 2 3 4.5 .8"
+          " / 8 3 5.5 3.8 3.7 6 3 10 3.7 14 5.5 16.3 8 17 9.4 16.8 7.4 15 9.4 12.9 11.7 15 12.7 12.7 13 10 12.3 6 10.5 3.8"),
     "R": (14, "0 0 8.5 0 11 .5 13 2.3 14 5 14 7 13 9.5 10.3 11.5 14 20 10.6 20 7.1 12 3 12 3 20 0 20"
           " / 3 2.9 8.1 2.9 10 3.6 11 5.4 10.7 7.6 9 9 3 9"),
     "S": (14, "13.7 5.6 10.6 5.6 10 4 8.4 3 5.6 3 3.6 4 3.3 5.9 4.6 7.4 10.2 9 12.3 10.2 13.6 12 14 14.5"
@@ -52,7 +54,11 @@ GLYPHS = {
           " 1 17.6 0 14 3 14 4 16 6.2 17 9 16.3 10 14 9 12 7 11.1 5 11.1 5 8.4 7.6 8.3 9.4 6.5 9.3 4.5 7.4 3 5.3 3 3.6 4 3 5.5"),
     "5": (13, "2 0 12 0 12 3 4.4 3 3.7 8 6 7 9 7 11.6 8.6 13 11.4 13 15 11.7 18 9.1 19.6 6.5 20 3.5 19.4"
           " 1 17.5 0 14.6 3 14.6 4.4 16.6 7 17.2 9.2 16.1 10.2 13.4 9.4 11 7.5 9.7 5 9.8 3 11.3 .5 11"),
+    "6": (13, "12.7 5.4 9.6 5.4 9 3.8 7 2.9 5.2 3.5 3.8 5.3 3 9 5.2 7.5 7 7.2 10 7.9 12.3 10.2 13 13.5 12 17 10 19.2 7 20"
+          " 3.5 19.3 1.6 17.3 .4 14.4 0 10.5 .5 6.3 1.8 3.1 4 1 7 0 9.6 .5 11.8 2.4"
+          " / 3.3 13.4 4 15.6 5.4 16.9 7 17.1 9 16.3 10 13.6 9.2 11.1 7 10.2 5.1 10.5 3.8 11.8"),
     "/": (9, "6.2 0 9 0 2.8 20 0 20"),
+    ".": (3, "0 17 3 17 3 20 0 20"),
     "-": (9, "0 9 9 9 9 11.7 0 11.7"),
     " ": (5, ""),
 }
@@ -60,11 +66,20 @@ GLYPHS["0"] = GLYPHS["O"]
 
 
 @cache
-def outline(char):
+def outline(char, weight):
     """Convert a closed contour to paired endpoints, in design units."""
     edges = []
-    for loop in GLYPHS[char][1].split("/"):
+    for index, loop in enumerate(GLYPHS[char][1].split("/")):
         points = np.fromstring(loop, sep=" ").reshape(-1, 2)
+        if weight:
+            # Spread the silk-screened strokes along their normals. Keep
+            # the counters open and limit the miter on A, V and W.
+            edge = np.roll(points, -1, axis=0) - points
+            area = np.sum(points[:, 0] * edge[:, 1] - points[:, 1] * edge[:, 0])
+            normal = edge[:, ::-1] * [1, -1] / np.linalg.norm(edge, axis=1, keepdims=True)
+            bisector = normal + np.roll(normal, 1, axis=0)
+            miter = np.maximum(.68, np.sum(bisector * normal, axis=1, keepdims=True))
+            points += weight * np.sign(area) * (-1 if index else 1) * bisector / miter
         edges.extend(np.stack([points, np.roll(points, -1, axis=0)], axis=1))
     return np.asarray(edges).reshape(-1, 2)
 
@@ -81,30 +96,99 @@ def lettering(path, label, width, height):
         return (4.6 if len(label) > 1 else 2.95), 4.6, 0.
     if "/Placards/" not in path:
         return None
+    if name.startswith("Starter"):
+        row = int(name[7:] or 0)
+        width -= (1.6 if row in (5, 6, 7) else 0.)
+        return width - .3, (3.86, 1.81, 1.97, 3.78, 3.71, 3.58, 2.07, 2.18, 2.11)[row], 0.
     if name.startswith("Bus"):
-        return (11.25, 9.85, 12.6, 12.9, 16.1, 10., 5.2, 8.5, 13.2, 7.9)[int(name[-1])], 3.43, 5.1
+        i = int(name[-1])
+        width = (10.95, 9.55, 11.84, 12.83, 15.74, 9.67, 5.5, 8.8, 13.2, 7.9)[i]
+        return width, (3.59, 3.44, 3.47, 3.52, 3.57, 3.52, 3.81, 3.85, 3.76, 3.72)[i], 5.1
     if name.startswith("Light"):
         if name == "Lights":
-            return 16.1, 3.35, 0.
-        return (11.3, 9.1, 11.9, 9.7, 9.1, 15., 12.6)[int(name[-1])], 3.47, 4.7
+            return 15.9, 3.66, 0.
+        i = int(name[-1])
+        return (11.2, 9.4, 12.1, 9.8, 9.05, 15., 12.75)[i], (3.73, 3.91, 3.86, 3.91, 3.91, 4.13, 3.51)[i], 4.7
     if name.startswith("Off"):
-        return 8.2, 3.35, 0.
+        return 8.5, 3.65 if name == "Off2" else 3.95 if name == "Off4" else 3.81, 0.
     if name.startswith(("Breaker", "APRating")):
         return (4.25 if len(label) > 1 else 2.35), 3.85, 0.
     if name.startswith(("Power", "Alternate", "Mixture", "Dimmer1")):
-        return width - 2, 3.24, 0.
+        cap = 3.24 if name in ("Alternate", "Alternate1", "Alternate2") else 3.50
+        if name == "Dimmer11":
+            cap = 3.31
+        if name in ("Mixture1", "Mixture2"):
+            cap = 3.59
+        return width - 2, cap, 0.
     if name.startswith("Vents"):
-        return width - .4, 3.32, 0.
+        return width - 2.15, 3.33, 0.
     if name in ("Flaps", "FlapsExtended"):
-        return 39.2, 3.65, 0.
+        return 40.1, 4.02, 0.
     return {
+        "BeaconRemote": (27.2, 2.96, 0.),
         "Master": (16.45, 3.15, 0.), "MasterOn": (6.6, 3.7, 0.),
         "Battery": (17.1, 3.0, 0.), "PumpOn": (6.4, 3.8, 0.),
-        "Avionics": (21.2, 3.1, 0.), "AvionicsMaster": (17., 3., 0.),
+        "Avionics": (20.4, 3.68, 0.), "AvionicsMaster": (17.6, 3.79, 0.),
         "AvionicsOn": (6.2, 3.2, 0.), "AP0": (8., 3.3, 0.), "AP1": (18., 3.3, 0.),
-        "Dimmer0": (20.3, 3.47, 4.35), "GoAround": (17.2, 3.6, 4.58),
-        "Speed": (64.2, 3.2, 0.),
+        "Dimmer0": (21., 3.56, 4.35), "GoAround": (17.2, 3.6, 4.58),
+        "Speed": (64.1, 3.30, 0.),
+        "TrimDown": (15.03, 3.25, 4.61), "TrimUp": (13.9, 3.34, 4.1),
+        "Jack": (9.98, 3.1, 4.49),
     }.get(name)
+
+
+# Endpoint corrections in millimetres, relative to the common type setting.
+# A positive pair translates a word right. Differences adjust its width.
+WORD_ENDS = {
+    "Starter": ((.38, .49), (-.07, .21), (-.07, -.24)),
+    "Starter1": ((-.17, -.05), (-.15, .24), (.26, -.21), (.02, .42), (.51, .56), (.25, .22)),
+    "Starter3": ((-.16, .27), (.12, .34), (.12, .50), (.14, .12)),
+    "Starter4": ((.34, .36), (.20, .56), (.18, -.21)),
+    "Starter5": ((-.38, .15), (-.53, .24)),
+    "Starter6": ((-.38, -.06), (-.11, -.24), (-.42, .04), (.01, .0), (-.07, .36), (.41, .69)),
+    "Starter7": ((.0, .12), (.1, .22), (.13, .37), (.38, .08), (.68, .77), (.8, .76), (.54, .81)),
+    "Starter8": ((-.28, .14), (.12, .22), (.06, -.04), (.1, .32), (.29, .45), (.49, .14), (.03, .31)),
+    "Vents2": ((-.1, .59), (.63, .74)),
+    "Vents3": ((-.02, .34), (.12, 1.04)),
+    "Speed": ((.10, .20), (.28, .60), (.46, .88), (1.14, .82), (.43, -.13)),
+    "Mixture": ((.15, -.32),),
+    "Mixture1": ((.22, .55),),
+    "Mixture2": ((.5, .09),),
+    "Power": ((-.25, .68),),
+    "Power1": ((.07, -.43),),
+    "Power2": ((.0, -.15),),
+    "Light1": ((.35, -.19),),
+    "Light2": ((.25, -.18),),
+    "Light3": ((.14, -.3),),
+    "Light4": ((.2, -.1),),
+    "FlapsExtended": ((.20, -.18), (-.39, -.6)),
+    "Dimmer0": ((.22, .22), (.47, .29)),
+    "Dimmer1": ((.53, .15), (.23, -.20)),
+    "Dimmer11": ((.18, -.07), (.03, -.28)),
+    "Alternate1": ((.34, -.57), (-.66, -.31)),
+    "Alternate2": ((.2, .03), (-.19, -.12)),
+    "Flaps": ((-.24, .01), (-.14, .01), (.29, .05)),
+}
+
+
+def word_fit(name, line, span, tracking, scale):
+    """Give each word its own baseline interval while keeping glyphs proportional."""
+    ends = WORD_ENDS.get(name)
+    x = -span / 2
+    runs = []
+    for i, word in enumerate(line.split(" ")):
+        if not word:
+            x += GLYPHS[" "][0] + tracking
+            continue
+        length = sum(GLYPHS[c][0] + tracking for c in word) - tracking
+        start, end = ends[i] if ends else (0., 0.)
+        advance = (length * scale + end - start) / length
+        pos = x * scale + start
+        for ch in word:
+            runs.append((ch, pos, advance))
+            pos += (GLYPHS[ch][0] + tracking) * advance
+        x += length + GLYPHS[" "][0] + 2 * tracking
+    return runs
 
 
 def edges(path, text, points):
@@ -119,12 +203,21 @@ def edges(path, text, points):
     lines = text.splitlines()
     tracking = 3.1
     spans = [sum(GLYPHS[c][0] + tracking for c in line) - tracking for line in lines]
-    scale = np.array([min(.985, extent / width) / max(spans), cap / (20 * height)])
+    scale = min(.985 * width, extent) / max(spans)
+    name = path.split("/")[-1]
+    weight = .24 if name.startswith(("Bus", "Light", "Starter", "Speed", "Flaps")) else 0.
     strokes = []
     for row, (line, span) in enumerate(zip(lines, spans, strict=True)):
-        x = -span / 2
         y = (row - (len(lines) - 1) / 2) * pitch / height
-        for ch in line:
-            strokes.append((outline(ch) + [x, -10]) * scale + [.5, .5 + y])
-            x += GLYPHS[ch][0] + tracking
-    return np.concatenate(strokes).astype(np.float32)
+        for ch, x, step in word_fit(path.split("/")[-1], line, span, tracking, scale):
+            offset = [.5 + x / width, .5 + y]
+            strokes.append((outline(ch, weight) - [0, 10]) * [step / width, cap / (20 * height)] + offset)
+    if path.endswith("/Placards/Jack"):
+        # Arrow between the two lines, pointing to the jack on the return.
+        arrow = np.array([[-9.8, -.39], [5.2, -.39], [5.2, -1.74], [12., 0.],
+                          [5.2, 1.74], [5.2, .39], [-9.8, .39]]) / [width, height] + .5
+        strokes.append(np.stack([arrow, np.roll(arrow, -1, axis=0)], axis=1).reshape(-1, 2))
+    ink = np.concatenate(strokes).astype(np.float32)
+    if not np.all((ink >= 0) & (ink <= 1)):
+        raise ValueError(f"{path} lettering exceeds its atlas tile")
+    return ink

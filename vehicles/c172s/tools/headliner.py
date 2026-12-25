@@ -52,6 +52,9 @@ def roof_draw(x, y, base):
         shoulder = recess(side * x, y, centre, np.add(half, .021), .062, .069)
         rim = recess(side * x, y, centre, half, .04139, .020)
         h += shoulder * (tray_level(x, y) - .006 - h) + .012 * rim
+    # A relief pocket above the outer end of the left channel exposes
+    # the upper screw on the post cover, seen through the door in 0404.
+    h += .014 * np.exp(-((x + .424) / .038)**4 - ((y - .180) / .056)**4)
     return h
 
 
@@ -108,14 +111,14 @@ def console(part):
     axes = (X, -down, -along)
 
     def face(y):
-        return np.array([.001, y, .624])
+        return np.array([-.0026, y, .6228])
 
     loops = []
     for y, width, bottom, top in (
         (-.864, .066, .557, .577), (-.818, .126, .559, .599),
         (-.785, .128, .541, .602), (-.722, .132, .544, .609),
         (-.610, .143, .587, .626), (-.513, .149, .600, .646),
-        (-.356, .158, .624, .654), (-.118, .168, .624, .686),
+        (-.356, .158, .621, .654), (-.118, .168, .623, .686),
         (.072, .176, .624, .705), (.098, .164, .626, .708), (.118, .127, .643, .712)
     ):
         top = min(top, bottom + .021)
@@ -123,9 +126,10 @@ def console(part):
         loops.append(np.column_stack([u, np.full_like(u, y), (bottom + top) / 2 - v]))
     part("Liner", "Console").loft(loops)
     # Stepped flange around the forward grille, rolling down into the lamp bay.
-    part("Liner", "SpeakerFlange").box(face(.011) + .001 * down,
+    speaker_origin = np.array([.0009, .0122, .624])
+    part("Liner", "SpeakerFlange").box(speaker_origin + .001 * down,
                                        (.166, .016, .210), .036, 6, axes, .007)
-    speaker = face(.011) + .009 * down
+    speaker = np.array([.0009, .0122, .6147])
     part("WindowTaupe").revolve(speaker, down, [(-.002, .056), (.002, .055), (.003, .054),
                                                (.001, .051), (-.002, .051)], 56, True)
     part("Speaker").bar(speaker, speaker + .001 * down, .051, 64)
@@ -135,18 +139,18 @@ def console(part):
         p = speaker + .001 * down + offset * along
         part("Retainer", "Weave").bar(p - dx * X, p + dx * X, .00044, 6)
     rear_lamp(part)
-    for y, z in ((-.157, .626), (-.281, .623)):
-        p = np.array([.001, y, z])
+    for y, z in ((-.155, .6257), (-.2799, .6231)):
+        p = np.array([-.0026, y, z])
         part("AnodizedBlack", "LampRings").revolve(p, down, [
             (-.001, .033), (.005, .033), (.010, .031), (.012, .028),
             (.012, .024), (.009, .022), (-.001, .022)], 40, True)
         part("Brushed").revolve(p, down, [(0, .022), (.007, .022), (.006, .019), (0, .018)], 32, True)
         part("WhiteJewel").revolve(p, down, [(.0002, .020), (.005, .019), (.007, .009)], 32)
-    for x in (-.0315, .0315):
-        p = face(-.2175) + x * X
+    for x in (-.0316, .0302):
+        p = face(-.2159) + x * X
         part("Retainer").bar(p, p + .002 * down, .0075, 18)
         part("Yoke", "LightSwitches").revolve(p, down, [(.001, .004), (.004, .004), (.005, .003)])
-    retaining_screw(part, face(-.2175), down, .0036)
+    retaining_screw(part, face(-.2159), down, .0036)
     retaining_screw(part, np.array([.001, -.844, .558]), down, .0036)
     retaining_screw(part, face(.090) + .009 * down, down, .0036)
     belt_anchor(part)
@@ -199,10 +203,21 @@ def visor_arm(part, side, deployed):
     out = side * X
     # The metal plate is recessed in the cream header. Its tongue reaches
     # forward into the glass area, leaving daylight above the clamp.
-    mount = .3503 * out + .2048 * Y + .6182 * Z
+    # Measured ends of the two channels. The right-hand channel drops
+    # toward the post. Its tongue joins the rail further inboard (0405).
+    if side > 0:
+        mount = .341 * out + .202 * Y + .616 * Z
+        ends = ((.149, .199, .611), (.375, .196, .608))
+    else:
+        mount = .3507 * out + .2048 * Y + .6182 * Z
+        ends = ((.156, .2048, .6182), (.381, .2048, .6205))
     black = part("AnodizedBlack")
-    black.box(mount - .082 * out - .0065 * Y + .005 * Z,
-              (.221, .013, .010), .002, 3, bevel=.001)
+    loops = []
+    for x, y, z in ends:
+        u, v = rounded(.013, .0115, .002, 3).T
+        loops.append(x * out + (y - .0065) * Y + (z + .00575) * Z
+                     + np.outer(u, Y) + np.outer(v, side * Z))
+    black.loft(loops)
     # Through-hole in the tongue. Run the inner rim back through the
     # bracket to the lower face and keep a narrow web either side.
     rim = []
@@ -210,7 +225,7 @@ def visor_arm(part, side, deployed):
                  (.043, .023), (.051, .017)):
         rim.append([w, y])
     rim = np.array(rim + [[-x, y] for x, y in reversed(rim)])
-    slot = np.array([0., .002])
+    slot = np.array([0., .005])
     hole = slot + .009 * unit(rim - slot)
     black.loft([mount + np.outer(points[:, 0], X) + np.outer(points[:, 1], Y) + z * Z
                 for points, z in ((rim, 0), (rim, .004), (hole, .004), (hole, 0))], closed=True)
@@ -219,14 +234,22 @@ def visor_arm(part, side, deployed):
     # In the forward pose the clamp is inboard of the pin. Swinging
     # it toward the door carries the whole slider around that pin.
     if side < 0:
-        angles = (-98.37, -.69, 106.16) if deployed else (-.01, 2.42, 18.32)
+        angles = (-98.37, -.69, 106.16) if deployed is True else (-.37, 3.52, 18.32)
+    elif deployed == "folded":
+        # The transparent pane swings aft of the slider in 0405.
+        angles = (.52, -4.62, 141.08)
     else:
         angles = (1.65, -1.07, 36.18) if deployed else (2.99, .02, 17.5)
     yaw, dip, tilt = np.radians(angles)
     u = np.cos(dip) * (np.cos(yaw) * X - side * np.sin(yaw) * Y) - side * np.sin(dip) * Z
     pin = .366 * out + .250 * Y + .601 * Z
+    if side > 0:
+        pin += .001 * X + .0038 * Y + .0026 * Z
+    else:
+        pin += .001 * X + .0015 * Y - .0022 * Z
     pivot = pin - side * .0165 * u
-    black.bar(pin, pin + .017 * Z, .006, 14)
+    heel = mount + .043 * Y
+    black.bar(pin, heel + .0015 * Z, .006, 14)
     black.bar(pin, pivot, .006, 12)
     across = unit(np.cross(Z, u))
     black.box(pivot + .004 * side * u, (.032, .024, .020), .004, 3,

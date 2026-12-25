@@ -172,8 +172,12 @@ def radio_stack(assembly, part, fascia, radios):
 def corrugated_loom(mesh, path):
     """Use the tube meridian for each rib normal, independent of the quad diagonal."""
     distance = np.r_[0., np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
-    phase = distance * (2 * np.pi / .00438)
-    radius = .00826 + .00039 * np.cos(phase)
+    # Resample in arc length so the long straight exit has as many
+    # longitudinal samples per rib as the short sections at the bend.
+    stations = np.linspace(0., distance[-1], len(path))
+    path = np.stack([np.interp(stations, distance, col) for col in path.T], axis=1)
+    phase = stations * (2 * np.pi / .00438)
+    radius = .00826 + .00032 * np.cos(phase)
     start = len(mesh.points)
     mesh.sweep(path, radius, X, 12)
     rings = mesh.points[start].reshape(len(path), 12, 3)
@@ -207,7 +211,11 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
     flange_x, flange_z, dz = (x, .049, .020) if side < 0 else (.2378, .0512, .023)
     for u in (-.0155, .0155):
         for v in (-dz, dz):
-            washer(fixed, flange_x + u, flange_z + v, .0036)
+            if side > 0 and v < 0:
+                px, pz = (.2219, .0275) if u < 0 else (.2547, .0293)
+                washer(fixed, px, pz, .0036)
+            else:
+                washer(fixed, flange_x + u, flange_z + v, .0036)
     group("BluedSteel", "Chrome").bar(center, center + .277 * Y, .0125, 32)
     # Corrugated loom translates with the column. Its straight tail slides
     # through the sheet grommet as a rigid approximation of flexure.
@@ -224,7 +232,7 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
         knots = [(x, .436, -.007), (x, .482, -.016), (x, .512, -.007),
                  (x, .538, .006), (x, .683, .006)]
     fixed("Retainer").bar(outlet + .010 * Y, outlet, .0105, 24)
-    corrugated_loom(slide("Alloy", "ColumnLoom"), smooth_curve([(x, .414, .026), *knots], 337))
+    corrugated_loom(slide("Retainer" if side > 0 else "Alloy", "ColumnLoom"), smooth_curve([(x, .414, .026), *knots], 337))
 
     # Six flats with short radiused transitions, a broad waist and a
     # smaller lower landing. The pad rolls over the front of the casting.
@@ -242,9 +250,19 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
     shield += np.outer(.00068 - .00268 * height, X)
     shield += np.outer(-.00319 + .00273 * height, Y)
     shield += np.outer(.0008 - .00052 * height, Z)
-    wheel.loft([center + y * Y + r * shield for y, r in
-                ((.031, .55), (.015, .97), (-.023, 1.03), (-.029, 1.00))])
-    group("HubLeather").loft([center + y * Y + r * shield for y, r in
+    hub = center.copy()
+    if side > 0:
+        # 0393 and 0411 expose the cast neck between the column and
+        # the copilot pad. Its front seam is set back from the horns.
+        hub += .0085 * X + .015 * Y - .0083 * Z
+        shield[:, 0] += .03156 * shield[:, 2]
+        shield[:, 0] *= 1.08
+        shield[:, 2] *= .977
+        wheel.revolve(center + .012 * Y, Y, [(0, .018), (.030, .019), (.041, .015)], 24)
+    wheel.loft([hub + y * Y + r * shield for y, r in
+                (((.019, .42), (.003, .62), (-.020, .86), (-.029, .91)) if side > 0 else
+                 ((.031, .55), (.015, .97), (-.023, 1.03), (-.029, 1.00)))])
+    group("HubLeather").loft([hub + y * Y + r * shield for y, r in
                               ((-.028, .96), (-.031, 1), (-.049, 1), (-.052, .99),
                                (-.055, .96), (-.057, .92), (-.058, .89), (-.0583, .84))])
     for hand in (-1, 1):
@@ -269,8 +287,62 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
             assembly.display(label, tab + .001 * X - .002 * Y - .002 * Z, .017, .012, "A/P\nDISC")
             assembly.metadata[label] = "HardRubber", "display_surface", joints, "A/P\nDISC"
         else:
-            group("Yoke", "CapPlates").box(cap + .0009 * normal, (.0248, .002, .0334),
+            size = (.02214, .002, .03407) if hand < 0 else (.0248, .002, .0334)
+            if hand > 0 and side > 0:
+                size = (.02285, .002, .03399)
+                transmit_switch(group, wheel, cap, across, tangent, normal)
+            group("Yoke", "CapPlates").box(cap + .0009 * normal, size,
                                            .004, 4, (across, -normal, tangent), .0006)
+
+
+def transmit_switch(group, wheel, cap, across, tangent, normal):
+    """The copilot switch sits on the turned-over end of the cap (0397)."""
+    along = unit(np.array([-.0858, .9785, -.1876]))
+    top = unit(np.cross(across, along))
+    end = cap + .0019 * normal + .01699 * tangent
+    # Round finger rest below the switch. Fit its silhouette separately
+    # from the two flat facets, which would otherwise leave a sharp step.
+    rest = cap + np.array([-.00307, .01425, -.01831])
+    lat = np.linspace(-1.50, 1.50, 18)
+    wheel.revolve(rest, Y, [(.02362 * np.sin(a), .02171 * np.cos(a)) for a in lat], 28)
+    head = end + .0093 * along
+    wheel.box(head - .010 * top, (.025, .023, .020),
+              .002, 3, (across, along, top), .001)
+    plate = group("Yoke", "CapPlates")
+    plate.box(head - .0006 * top, (.02285, .0186, .0016),
+              .0014, 3, (across, along, top), .0004)
+    steel = group("BluedSteel", "Chrome")
+    button = head + .0105 * along - .0054 * top + .002 * across
+    steel.bar(button, button + .003 * along, .0052, 20)
+    wheel.bar(button, button + .0082 * along, .0022, 16)
+    steel.bar(head - .006 * across, head - .006 * across + .0006 * top, .0016, 14)
+    # The short MIC stencil follows the shelf, facing the right seat.
+    ink = head + .007 * along + .00032 * top
+    for path in (((-4, -1.4), (-4, 1.4), (-2.6, -.6), (-1.2, 1.4), (-1.2, -1.4)),
+                 ((0, -1.4), (0, 1.4)),
+                 ((3.8, 1.), (3.2, 1.4), (2, 1.4), (1.25, .7),
+                  (1.25, -.7), (2, -1.4), (3.2, -1.4), (3.8, -1))):
+        points = [ink + .001 * (a * across + b * along) for a, b in path]
+        for a, b in zip(points, points[1:]):
+            steel.bar(a, b, .00022, 5)
+
+
+def inner_grip(station, origin, tangent, across):
+    """Inboard return of the right wheel, from the side profiles in 0411–13."""
+    # Corrections in mm relative to the common bar. The palm turns forward
+    # behind the switch plate. Leave the plate and hub seating faces fixed.
+    dx, dy, dz = (
+        (0, 0, 0), (0, 0, 0), (5.74, -3.92, 0), (5.74, -7.83, 0),
+        (5.74, -7.83, 0), (5.74, -7.83, 0), (5.74, -7.83, 0),
+        (6.81, -7.83, 0), (7.88, -7.83, 0), (8.92, -3.7, 0),
+        (9.96, .43, .44), (9.61, 4.56, .88), (9.26, 12.35, 1.33),
+        (4.74, 20.15, 1.7), (.4, 16.45, 1.71), (-.3, 8.22, -.22),
+        (0, 0, 0),
+    )[station]
+    tilt = np.radians({11: 1.71, 12: -4.4, 13: -11.95}.get(station, 0))
+    c, s = np.cos(tilt), np.sin(tilt)
+    turn = np.array(((1, 0, 0), (0, c, -s), (0, s, c)))
+    return origin + .001 * np.array((dx, dy, dz)), turn @ tangent, turn @ across
 
 
 def horn(wheel, center, hand, side):
@@ -302,13 +374,37 @@ def horn(wheel, center, hand, side):
         tangent = Y * np.cos(a) + Z * np.sin(a)
         across = hand * Z * np.cos(b) - X * np.sin(b)
         if side > 0 and hand < 0 and turn > 0:
-            # The inboard cap slopes down across the palm as well as aft.
-            # 0411–13 constrain the cap normal independently of column travel.
-            s, t = np.sin(.355 * turn), np.cos(.355 * turn)
-            a += .065 * turn
-            tangent = Y * np.cos(a) + (s * X + t * Z) * np.sin(a)
-            across = (s * Z - t * X) * np.sin(b) - (s * X + t * Z) * np.cos(b)
-            cap += turn * np.array([-.00051, .00027, -.00077])
+            # The top and outboard corners in 0411–13 give two local
+            # directions on the plate. Blend them into the moulded grip.
+            plane = np.array([.936512, -.089905, -.338914])
+            along = np.array([.280881, .770927, .571644])
+            tangent = unit((1 - turn) * tangent + turn * along)
+            across = (1 - turn) * across - turn * plane
+            across = unit(across - np.dot(across, tangent) * tangent)
+            cap += turn * np.array([-.000218, .000581, -.000808])
+            width -= 9.5 * np.sin(1.8 * turn)
+            depth -= 4.5 * np.sin(1.9 * turn)
+        if side > 0 and hand < 0:
+            cap, tangent, across = inner_grip(len(loops), cap, tangent, across)
+        if side > 0 and hand > 0 and turn > 0:
+            # Crossfall of the blank cap and the switch rail behind it.
+            tangent = unit((1 - turn) * tangent + turn * np.array([-.3359, .7742, .5364]))
+            across = (1 - turn) * across - turn * np.array([.9207, .1498, .3603])
+            across = unit(across - np.dot(across, tangent) * tangent)
+            cap += turn * np.array([-.000212, .004272, .004042])
+            depth -= 3. * turn
+            width -= 5. * turn
+        if side > 0 and hand > 0 and len(loops) < 10:
+            # Cross sections measured from the outer and inner silhouettes
+            # in 0393 and 0398. Keep both edges fair through the elbow.
+            x, y, z, width = (
+                (18., -13.3, -32.9, 43.), (43.7, -16.3, -36.7, 42.7),
+                (97.4, -17.3, -36.1, 38.7), (115., -17.3, -35.2, 37.),
+                (128.5, -17.3, -31.6, 34.), (135.3, -17.3, -24.8, 29.),
+                (135.9, -17.2, -14.6, 25.), (134., -16.2, -4.8, 24.8),
+                (125.4, -14.1, 16.6, 27.2), (118.4, -12., 37., 28.),
+            )[len(loops)]
+            cap = center + .001 * np.array([x, y, z])
         u, v = rounded(.001 * depth, .001 * width, .0048, 4).T
         loops.append(cap + np.outer(u, tangent) + np.outer(v, across))
     wheel.loft(loops)
@@ -320,8 +416,18 @@ def trim_scale(assembly, fixed, fascia, trim_pointer_m):
     fixed("HardRubber").box((-.062, .565, -.236), (.009, .006, .068), .004, 3)
     for i in range(-5, 6):
         fixed("Selector").box((-.064, .561, -.236 + i * .0056), (.004, .001, .0012))
-    for name, text, z in (("Up", "NOSE\nUP", -.322), ("Down", "NOSE\nDOWN", -.172)):
-        assembly.display(fascia + "/Placards/Trim" + name, (-.062, .565, z), .021, .012, text)
+    # The two legends straddle the bend in the left cheek of the plinth.
+    for name, text, centre, slope in (
+        ("Up", "NOSE\nUP", (-.0613, .570, -.3218), -.126),
+        ("Down", "NOSE\nDOWN", (-.0631, .59018, -.17167), .118),
+    ):
+        path = fascia + "/Placards/Trim" + name
+        assembly.display(path, centre, .017, .010, text)
+        plate = assembly.meshes[path]
+        if name == "Down":
+            plate.points[0][:, 2] -= .025 * (plate.points[0][:, 0] - centre[0])
+        plate.points[0][:, 1] += slope * (plate.points[0][:, 2] - centre[2])
+        plate.normals[0][:] = unit(-Y + slope * Z)
     assembly.display(fascia + "/Placards/Takeoff", (-.073, .565, -.236), .006, .030, "T\nA\nK\nE\nO\nF\nF")
     # The 172S adds positive pitch trim to positive trailing-edge-down elevator.
     pointer = assembly.group(
@@ -334,8 +440,8 @@ def trim_scale(assembly, fixed, fascia, trim_pointer_m):
 
 def power_controls(assembly, fixed, fascia, power_travel, flap_step):
     """Throttle, vernier mixture, and slotted flap selector in lower panel axes."""
-    for x, channel, finish in ((0.0012, "throttle_left", "Yoke"), (0.062, "mixture_left", "Red")):
-        height = -.0675 if finish == "Yoke" else -.066
+    for x, channel, finish in ((0.00215, "throttle_left", "Yoke"), (0.062, "mixture_left", "Red")):
+        height = -.06707 if finish == "Yoke" else -.066
         center = np.array([x, .493, height])
         group = assembly.group(
             "Cabin/Controls/" + channel,
@@ -382,37 +488,42 @@ def flap_gate(assembly, fixed, fascia, step):
     fixed("Scuffed").box((.178, .595, -.075), (.048, .002, .064), .003, 4)
     fixed("AnodizedBlack").box((.178, .5937, -.075), (.038, .0008, .054), .003, 4)
     fixed("HardRubber").box((.1785, .592, -.071), (.018, .002, .038), .003, 3)
-    fixed("Yellow").box((.1707, .590, -.078), (.002, .001, .018), .001, 3)
-    fixed("Ivory").box((.1707, .590, -.061), (.002, .001, .016), .001, 3)
+    fixed("Yellow").box((.169, .591, -.080), (.002, .001, .018), .001, 3)
+    fixed("Ivory").box((.169, .591, -.063), (.002, .001, .016), .001, 3)
     for i in range(4):
-        z = -.055 - (i * step + extra if i else 0)
-        assembly.display(fascia + f"/Placards/Flap{i}", (.1657, .591, z), .008, .005, f"{10 * i}°")
-        fixed("Ivory").box((.1618, .590, z), (.001, .001, .0005))
+        z = -.0567 - (i * step + extra if i else 0)
+        assembly.display(fascia + f"/Placards/Flap{i}", (.1641, .593, z), .0076, .0046, f"{10 * i}°")
+        fixed("Ivory").box((.1605, .592, z), (.001, .001, .0005))
         fixed("HardRubber").bar((.187, .593, z), (.187, .591, z), .0025, 14)
-    for text, z in (("WING", -.060), ("FLAPS", -.087)):
-        assembly.display(fascia + "/Placards/" + text, (.1597, .591, z), .004, .020, "\n".join(text))
+    for text, z in (("WING", -.064), ("FLAPS", -.0889)):
+        assembly.display(fascia + "/Placards/" + text, (.1586, .593, z), .004, .020, "\n".join(text))
     for name, text, z, color in (("Upper", "1\n1\n0", -.062, "ScaleBlue"),
                                   ("Lower", "8\n5", -.080, "Ivory")):
         path = fascia + "/Placards/Arc" + name
-        assembly.display(path, (.1745, .589, z), .0056, .018, text)
+        assembly.display(path, (.1732, .589, z - .0024), .0056, .018, text)
         assembly.metadata[path] = color, "display_surface", (), text
-    for x in (.160, .196):
-        for z in (-.049, -.1005):
+    for x in (.1596, .1962):
+        for z in (-.04962, -.10095):
             retaining_screw(fixed, np.array([x, .5942, z]), -Y, .0032)
-    legend(assembly, "Flaps", "AVOID SLIPS WITH", 176.8, -107.65, 40.2, 4.45, .5936, horizontal=.165)
-    legend(assembly, "FlapsExtended", "FLAPS EXTENDED", 176.8, -112.1, 40.2, 4.45, .5936, horizontal=.149)
+    legend(assembly, "Flaps", "AVOID SLIPS WITH", 176.05, -108.12, 41.3, 4.62, .5936, horizontal=.165)
+    legend(assembly, "FlapsExtended", "FLAPS EXTENDED", 176.05, -112.72, 41.3, 4.62, .5936, horizontal=.149)
     flap = assembly.group(
         "Cabin/Controls/Flap", "cockpit_control",
         [("flap_selector", (0, 0, 0), -Z, step, True),
          ("flap_selector_off_up", (0, 0, 0), -Z, extra, True)],
     )
     flap("Chrome").bar((.181, .591, -.055), (.181, .553, -.060), .0026, 16)
+    # Shallow wing section. The root dives into the slot and the
+    # leading edge sweeps outboard as it rises (0396 and 0409).
     blade = []
-    for y, width, thickness in ((.569, .016, .007), (.567, .018, .008),
-                                (.535, .026, .006), (.533, .025, .005)):
-        u, v = rounded(width, thickness, .0018, 4).T
-        ridge = .002 * (1 - abs(2 * u / width))
-        blade.append(np.column_stack([.183 + u, np.full_like(u, y), -.060 + v + ridge]))
+    for t, left, right, thick in ((0., .1687, .190, .0088), (.07, .1684, .191, .009),
+                                  (.94, .1699, .1967, .0046), (1., .1704, .1964, .0042)):
+        u, v = rounded(right - left, thick, .00175, 4).T
+        w = .5 + u / (right - left)
+        x = (left + right) / 2 + u
+        y = .582 - t * (.032 - .006 * w)
+        z = -.0567 - .0057 * t + (.001 + .0054 * t) * w + v
+        blade.append(np.column_stack([x, y, z]))
     flap("Ivory", "Selector").loft(blade)
 
 
@@ -420,9 +531,11 @@ def trim_controls(assembly, fixed, fascia, trim_pointer_m, trim_turn):
     """Trim controls and floor pedestal below the switch shelf."""
     # The pedestal is set back at the shelf, then rakes towards the footwell.
     loops = []
-    for z, front, width in ((-.582, .583, .158), (-.436, .583, .158),
-                            (-.344, .580, .157), (-.237, .568, .157),
-                            (-.161, .588, .157), (-.141, .593, .154)):
+    for z, front, width in ((-.582, .583, .158), (-.436, .585, .158),
+                            (-.390, .579, .157), (-.302, .5679, .157),
+                            (-.236, .574, .157),
+                            (-.178, .58998, .157), (-.161, .592, .157),
+                            (-.141, .596, .154)):
         u, v = rounded(width, .708 - front, .006, 5).T
         loops.append(np.column_stack([u + .004, (.708 + front) / 2 + v, np.full_like(u, z)]))
     fixed("Crackle", "Pedestal").loft(loops)
@@ -495,7 +608,7 @@ def pedestal(assembly, fixed, fascia):
     fixed("Chrome").bar((.080, .594, -.157), (.098, .594, -.157), .006)
     ignition_placard(assembly, fixed, fascia)
     for name, text, x, z, w, h in (
-        ("Jack", "MIKE\nJACK", .066, -.155, .023, .012),
+        ("Jack", "MIKE\nJACK", .0644, -.1627, .025, .009),
         ("Category", "THE MARKINGS AND PLACARDS INSTALLED IN\n"
          "NORMAL CATEGORY\nNO ACROBATIC MANEUVERS INCLUDING\nSPINS APPROVED",
          .0285, -.332, .106, .050),
@@ -503,11 +616,15 @@ def pedestal(assembly, fixed, fascia):
         ("Shutoff", "FUEL SHUTOFF\nPULL OFF", .042, -.426, .042, .013),
     ):
         upper = name == "Jack"
-        slope = .25 if upper else -.04
-        y = (.587 + .25 * (z + .161)) if upper else .577 - .04 * (z + .344)
+        # The lower silk screen slopes towards the trim slot, following
+        # the measured change in depth between category and utility lines.
+        slope = .14 if upper else -.126
+        y = .59111 if upper else .52852 - .126 * z
         path = fascia + "/Placards/" + name
         assembly.display(path, (x, y, z), w, h, text)
         for points, normals in zip(assembly.meshes[path].points, assembly.meshes[path].normals, strict=True):
+            if upper:
+                points[:, 2] -= .032 * (points[:, 0] - x)
             points[:, 1] += slope * (points[:, 2] - z)
             normals[:] = (-Y + slope * Z) / np.hypot(1, slope)
     fixed("Retainer").box((-.021, .579, -.403), (.083, .013, .038), .006, 4, bevel=.003)
@@ -551,7 +668,7 @@ def ignition_placard(assembly, fixed, fascia):
 
     corners = np.array([face(x, z) for x, z in (
         (-32, -150.5), (-32, -158.6), (-21.3, -170.5), (40.1, -170.5), (40.1, -150.5))])
-    fixed("HardRubber").loft([corners + .00042 * Y, corners])
+    fixed("HardRubber").loft([corners + .006 * Y, corners])
     for a, b in zip(corners, np.roll(corners, -1, axis=0), strict=True):
         fixed("Ivory").bar(a - .00023 * Y, b - .00023 * Y, .00016, 5)
     fold = np.array([face(-33, -158.4, .4), face(-21, -171, .4), face(-21.8, -164.9, 2)])
@@ -618,6 +735,7 @@ def pedals(assembly, pedal_travel):
             # The two right tread faces are set slightly farther forward.
             bias = (.0014, .0034, -.0024) if pilot > 0 else (-.0003, .0006, -.0014)
             center = np.array([pilot + side * .078, y, -.433]) + bias
+            center += (.00365 * Y - .00136 * Z) if side > 0 else (.0014 * Y - .0004 * Z)
             angle = np.radians(-16.5 if pilot > 0 else -20)
             up = np.cos(angle) * Z - np.sin(angle) * Y
             aft = np.cross(X, up)

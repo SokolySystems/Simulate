@@ -115,7 +115,27 @@ def cushion(mesh, centre, width, length, depth, back=False, fleece=False, bindin
             u -= np.sign(u) * .00876 * band * np.exp(-((abs(raw_x) - .180) / .061)**2)
             height += .01826 * band * np.exp(-((abs(raw_x) - .285) / .060)**2)
             v += .00138 * band
+            # The near lumbar roll settles over the lap web. Bring
+            # the toe forward to meet the seat instead of exposing the apron.
+            knee = np.clip((.025 - raw_y) / .225, 0., 1.)
+            height += .039 * knee**2
+            # Lay the split on the rising side of the centre roll. The
+            # lumbar seams splay below the shoulder panels in 0400.
+            spread = np.clip((.185 - raw_y) / .254, 0., 1.)
+            spread *= np.clip((raw_y + .290) / .13, 0., 1.)
+            u += spread * np.interp(raw_x, [0., .072, .178, .284, .4125],
+                                    [0., .026, .054, .038, 0.])
+            v -= band * np.interp(raw_x, [0., .072, .178, .284], [0., .004, .010, .003])
+            height += band * np.interp(raw_x, [0., .072, .178, .284], [0., -.004, .003, .002])
+            v -= .025 * np.clip(raw_x / .075, 0., 1.) * band
         else:
+            # The near place has a shorter front roll and a lower crown.
+            near = np.clip(-raw_x / .08, 0., 1.)
+            u += np.interp(raw_x, [-.415, -.284, -.178, -.072, 0.], [0., -.023, -.036, -.040, 0.])
+            v += np.interp(raw_x, [-.284, -.178, -.072, 0.], [0., .009, -.002, 0.])
+            height -= .007 * near * np.exp(-((raw_y - .067) / .073)**2)
+            v += .013 * near * np.exp(-((raw_y - .067) / .090)**2)
+            height -= .012 * near * np.exp(-((raw_y - .010) / .11)**2)
             v += .0142 * np.exp(-((raw_y - .067) / .071)**2 - ((abs(raw_x) - .072) / .097)**2)
     grid = centre + u[..., None] * a + v[..., None] * b + height[..., None] * n
     ids = np.arange(u.size).reshape(u.shape)
@@ -323,27 +343,36 @@ def restraints(part, side, front, station):
         part("Red").box(latch + .027 * Z, (.024, .027, .007), .002, 3, bevel=.001)
         part("Brushed").box(latch + .035 * Z, (.017, .005, .016), .002, 3)
     else:
+        # The two loose tongues rest at different distances from the bolster.
+        offset = .096 if side < 0 else 0.
         belt(part, [(side * x, y, z) for x, y, z in (
-            (.338, -1.137, .191), (.312, -1.053, .221), (.281, -.977, .205),
-            (.265, -.949, .151), (.263, -.929, .094), (.257, -.929, .036),
-            (.247, -.932, -.042), (.253, -.925, -.066), (.291, -.906, -.121),
-            (.318, -.887, -.182), (.338, -.883, -.243))])
+            (.338, -1.137, .191), (.312 + offset * .42, -1.053, .221),
+            (.281 + offset * .70, -.977, .205), (.265 + offset, -.949, .151),
+            (.263 + offset, -.945, .094), (.257 + offset, -.945, .036),
+            (.247 + offset, -.932, -.042), (.253 + offset, -.925, -.066),
+            (.291 + .68 * offset, -.906, -.121), (.318 + .52 * offset, -.887, -.182),
+            (.338 + .35 * offset, -.883, -.243))])
         # Stitched return above the tongue. Leave the latching slot open.
         trim = part("AnodizedBlack")
-        tongue = np.array([side * .237, -.920, -.065])
+        tongue = np.array([side * (.237 + offset), -.920, -.065])
         trim.box(tongue + .012 * side * X, (.023, .010, .036), .002)
         trim.box(tongue - .015 * side * X, (.006, .009, .034), .002)
         for sign in (-1, 1):
             trim.box(tongue - .007 * side * X + sign * .014 * Z, (.017, .009, .007), .002)
-            part("Piping").bar((side * .238, -.926, sign * .004 + .031),
-                               (side * .276, -.926, sign * .004 + .031), .0008, 6)
-        belt(part, [(side * x, y, z) for x, y, z in (
-            (.000, -.867, -.244), (.040, -.871, -.251), (.081, -.873, -.261),
-            (.123, -.878, -.269), (.162, -.886, -.270), (.178, -.892, -.275))],
-             "Webbing", Y, .044)
-        latch = np.array([side * .162, -.886, -.271])
-        part("Yoke").box(latch, (.043, .047, .035), .006, 4, bevel=.004)
-        part("Brushed").box(latch - .022 * side * X, (.006, .036, .009), .002)
+            part("Piping").bar((side * (.238 + offset), -.942, sign * .004 + .031),
+                               (side * (.276 + offset), -.942, sign * .004 + .031), .0008, 6)
+        if side < 0:
+            web = [(0., -.867, -.244), (-.059, -.854, -.249), (-.145, -.868, -.270),
+                   (-.196, -.867, -.252), (-.220, -.868, -.266)]
+            size = (.052, .052, .040)
+        else:
+            web = [(0., -.867, -.244), (.040, -.871, -.251), (.081, -.873, -.261),
+                   (.123, -.878, -.269), (.162, -.886, -.271)]
+            size = (.043, .047, .035)
+        belt(part, web, "Webbing", Y, .044)
+        latch = np.array(web[-1])
+        part("Yoke").box(latch, size, .006, 4, bevel=.004)
+        part("Brushed").box(latch - .5 * size[0] * side * X, (.006, .036, .009), .002)
 
 
 def support(part, x, station):
@@ -353,9 +382,9 @@ def support(part, x, station):
     for dx in (.119, .397):
         # Hole centres at the top of the raised flanges, 0418 and 0419.
         if dx < .2:
-            dx, rise = (.1143, .0059) if side < 0 else (.1178, .0032)
+            dx, rise = (.1142, .0054) if side < 0 else (.1163, .0042)
         else:
-            dx, rise = .3973, .0002
+            dx, rise = .3973, .0128
         p = np.array([side * dx, -.040, -.577 + rise])
         part("Scuffed").box(p - .005 * Z, (.023, .753, .009), .002, 2)
         part("Alloy", "Rails").box(p, (.033, .754, .010), .002, 3, bevel=.001)
@@ -381,11 +410,11 @@ def support(part, x, station):
     part("Alloy").bar(rod - .139 * X, rod + .139 * X, .004)
     for sign in (-1, 1):
         part("Retainer").bar(rod + sign * .128 * X, rod + sign * .061 * X, .006)
-    handle = np.array([side * .2726, front - .0026, -.4878])
+    handle = np.array([side * .271, front - .0045, -.485])
     part("Brushed").box(handle - .011 * Y + .042 * Z, (.011, .004, .087), .001, 2,
                         (X, unit(Y + .262 * Z), unit(Z - .262 * Y)))
-    part("BlackGloss").revolve(handle, unit(X - .085 * Z), [(-.041, .014), (-.038, .015),
-        (-.027, .010), (-.020, .009), (.020, .009), (.027, .010), (.038, .015), (.041, .014)])
+    part("BlackGloss").revolve(handle, unit(X + .045 * Y - .16 * Z), [(-.040, .014), (-.037, .015),
+        (-.027, .010), (-.020, .009), (.020, .009), (.027, .010), (.037, .015), (.040, .014)])
     part("Alloy").bar(handle - .005 * X, handle + .005 * X, .0105)
     for offset in (.061, -.044):
         part("BluedSteel").bar(rod + side * offset * X, handle + .14 * offset * X, .0025, 8)
@@ -416,7 +445,7 @@ def seat_pair(assembly, front, pilot_advance=0.):
         cushion(part("Leather"), np.array([0, -1.054, -.036]), .825, height, .139, back=True)
         # Soft rear apron visible between the two split pads.
         part("Leather").box((0, -.992, -.311), (.800, .148, .102), .032, 4, bevel=.014)
-        part("WindowTaupe").box((0, y, -.477), (.752, .359, .208), .021, 4, bevel=.009)
+        part("WindowTaupe").box((0, y, -.452), (.752, .359, .158), .021, 4, bevel=.009)
     for side in (-1, 1):
         if front:
             # Seats independently slid aft on the two pairs of tracks in 0399.

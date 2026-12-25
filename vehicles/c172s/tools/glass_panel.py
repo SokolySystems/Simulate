@@ -264,6 +264,12 @@ def build(assembly, layout):
         part("Charcoal", "Chassis").box(
             depth / 2 * Y, (w - .001, depth, h - .001), .003, 5, bevel=.001
         )
+        if name == "StandbyDisplay":
+            # The instrument projects beyond the mounting sheet on a
+            # shallow square shoulder. Leave its recessed lit rectangle alone.
+            part("AnodizedBlack", "Shoulder").box(
+                .0026 * Y, (width - .001, .0054, height - .001), .002, 4, bevel=.0004
+            )
         if "lit_mm" in unit:
             display(assembly, path, unit, width, height)
         if name == "MainDisplay":
@@ -291,7 +297,11 @@ def sheet_breakers(assembly):
             # The mounting nut and the cap face have different parallax in
             # 0394 and 0408. Keep the washer against the sheet at all stations.
             x = -.472352 + i * .020675 - .000752 * (row == 0)
-            height = z - i * .000144
+            # The lower strip rises very slightly to the right. The
+            # near view in 0408 also resolves the differing cap depths.
+            if row:
+                x += .000014 - (i - 4) * .000056
+            height = z - i * .000144 + row * (.000366 + (i - 4) * .000064)
             c = np.array([x, panel_sheet.FRONT + panel_sheet.setback(x, height), height])
             collar = part("Alloy", "Brushed")
             collar.bar(c, c - .0013 * Y, .0076, 24)
@@ -301,6 +311,8 @@ def sheet_breakers(assembly):
             collar.revolve(c, -Y, [(.0012, .0076), (.0016, .0077), (.0018, .0072),
                                    (.0018, .0065), (.0012, .0065)], 24, True)
             face = np.array([x, .597079 - .000111 * i - .001206 * (row == 0), height])
+            if row:
+                face[1] += .000665 + .00036 * (i - 4)
             part("HardRubber").revolve(face, Y, [
                 (.0002, .0039), (.0001, .0044), (.0006, .005), (.0014, .0053), (.002, .0053),
                 (.0023, .0049), (.003, .0049), (.0032, .0055), (.009, .0056)], 24)
@@ -313,11 +325,11 @@ def sheet_breakers(assembly):
 
 def breaker_legend(assembly, path, title, row, i):
     """0394 and 0408. The strip spacing changes between COM2 and GPS1."""
-    upper = [(-471.9, 14), (-453.8, 14), (-433.9, 13), (-413.2, 15)]
+    upper = [(-470.7, 14), (-452.6, 14), (-432.7, 13), (-412, 15)]
     lower = [(-474.3, 20.7), (-453.2, 16), (-432.3, 21.3), (-411.9, 19),
              (-388.35, 18), (-367.05, 18), (-345.42, 18), None, (-308.84, 44)]
     x, width = (upper if row == 0 else lower)[i]
-    z = .02558 if row == 0 else -.00794 + .000174 * i
+    z = .02453 if row == 0 else -.00785 + .000235 * i
     text = "-- SPARES --" if title == "SPARES" else title
     name = path + "Label"
     y = panel_sheet.FRONT + panel_sheet.setback(x * MM, z)
@@ -336,7 +348,8 @@ def breaker_legend(assembly, path, title, row, i):
         assembly.uvs[name] = legend_uvs(.071, .094)
     # Continuous matte backing visible between the inscriptions.
     if i == 0:
-        left, right = (-481, -402) if row == 0 else (-486, -278)
+        slope = .00162 if row else .0065
+        left, right = (-480, -401) if row == 0 else (-486, -278)
         assembly.group(panel.FASCIA + "/Breakers")("HardRubber", "LabelStrips").box(
             ((left + right) * MM / 2, panel_sheet.FRONT + panel_sheet.setback((left + right) * MM / 2, z) - .00023, z + (.00079 if row else 0)),
-            ((right - left) * MM, .0004, .0116), axes=(X - .0065 * Y + .0075 * Z, Y + .0065 * X, Z - .0075 * X))
+            ((right - left) * MM, .0004, .0116), axes=(X - slope * Y + .0075 * Z, Y + slope * X, Z - .0075 * X))
