@@ -1,4 +1,4 @@
-"""Cabin sheets cut to the seven existing panes, sill, belly and tapered tail cone."""
+"""Cabin sheets cut to the six panes, sill, belly and tapered tail cone."""
 
 import numpy as np
 from skin_sections import floor_pan
@@ -40,20 +40,6 @@ ROOF = np.array(
         (0.409, 0.11),
     ]
 )
-REAR = np.array(
-    [
-        (-1.32, 0.436, 0.437),
-        (-1.355, 0.397, 0.433),
-        (-1.393, 0.34, 0.43),
-        (-1.44, 0.266, 0.43),
-        (-1.49, 0.186, 0.43),
-        (-1.54, 0.134, 0.43),
-        (-1.60, 0.118, 0.43),
-        (-1.69, 0.115, 0.426),
-        (-1.78, 0.112, 0.42),
-        (AFT, 0.11, 0.409),
-    ]
-)
 RAIL = np.array(
     [
         (0.294, 0.614, 0.535),
@@ -66,17 +52,12 @@ RAIL = np.array(
         (-0.32, 0.58, 0.54),
         (-0.42, 0.575, 0.54),
         (-0.52, 0.57, 0.54),
-        (-0.62, 0.56, 0.538),
-        (-0.72, 0.55, 0.532),
-        (-0.82, 0.538, 0.52),
-        (-0.92, 0.525, 0.505),
-        (-1.02, 0.51, 0.48),
-        (-1.12, 0.488, 0.456),
-        (-1.22, 0.463, 0.436),
-        REAR[0],
+        (-0.62, 0.56, 0.538),  # fixed bay across the post and roof fitting
     ]
 )
 FLOOR_Y = np.linspace(AFT, FW, 39)
+POST_FLOOR = np.searchsorted(FLOOR_Y, -.548)
+POST_EDGE = slice(62, 39, -1)  # closed door rail from the keel up to the header
 
 
 def cheek(y, z):
@@ -262,6 +243,8 @@ def panes(stage):
     g = UsdGeom.Mesh.Get(stage, "/C172/Airframe/CabinGlass")
     p = np.asarray(g.GetPointsAttr().Get(), float)
     f = np.asarray(g.GetFaceVertexIndicesAttr().Get()).reshape(-1, 3)
+    p, weld = np.unique(p,axis=0,return_inverse=True)
+    f = weld.reshape(-1)[f]
     edges = {(i, j) for face in f for i, j in zip(face, np.roll(face, -1))}
     rim = {i: j for i, j in sorted(edges) if (j, i) not in edges}
     result = {}
@@ -275,8 +258,10 @@ def panes(stage):
         x, y, _ = a.mean(0)
         if a[:, 1].max() > 0.8:
             result["screen"] = a
+        elif a[:,0].min() < 0 < a[:,0].max():
+            result["back"] = a
         else:
-            result[int(np.sign(x)), "door" if y > -0.6 else "rear" if y > -1.4 else "back"] = a
+            result[int(np.sign(x)), "door" if y > -0.6 else "rear"] = a
     return result
 
 
@@ -350,7 +335,7 @@ def doors(assembly, side, panes, panels, seals):
     opening[:, 1] += 0.094 * np.clip((-opening[:, 1] - 0.12) / 0.38, 0, 1)
     # The vertical shut line passes just aft of the last latch fastener.
     opening[:, 0] += 0.064 * np.clip((-opening[:, 0] - 0.40) / 0.11, 0, 1)
-    holes = [panes[side, "rear"]]
+    holes = []
     for kind in ("door", "baggage"):
         if kind == "baggage":
             if side == 1:
@@ -387,25 +372,30 @@ def cabin(assembly, glass):
         rows = np.linspace(sill, crown() * sign, 8)
         grid(apron, rows, side < 0)
         floor = np.array([bottom(y)[-1] for y in FLOOR_Y]) * sign
-        rail = np.vstack((RAIL[2:], REAR[1:]))[:, [2, 0, 1]] * sign
-        rim = np.vstack(
-            (
-                floor,
-                firewall()[-12:] * sign,
-                rows[-2::-1, -1],
-                post[1:],
-                rail,
-                [[side * width(AFT, z), AFT, z] for z in SIDE_Z[:0:-1]],
-            )
-        )
-        holes = doors(assembly, side, glass, panels, seals)
-        # A narrow formed shoulder behind the screen covers the inside post trim.
+        rail = RAIL[2:, [2, 0, 1]] * sign
+        cuts = doors(assembly, side, glass, panels, seals)
+        jamb = cuts[0]
+        # Split through the fixed doorpost, sharing the two short returns.
+        end = POST_FLOOR
+        corner = [side*width(-.591,.518), -.591, .518]
+        rim = np.vstack((floor[end:], firewall()[-12:] * sign, rows[-2::-1, -1],
+                         post[1:], rail, corner, jamb[40::-1], jamb[:61:-1]))
         shoulder = [(side * 0.540, y - 0.014, z) for _, y, z in post if z < .60]
-        patch(
-            wall, rim, holes, (1, 2), side < 0, lambda y, z: (side * width(y, z), y, z), 0.054, shoulder
-        )
+        # Preserve the last two drill-grid vertices beside the post.
+        shoulder.append((side*width(-.537,.518), -.537, .518))
+        def flank(y, z):
+            return (side * width(y, z), y, z)
+        patch(wall, rim, (), (1, 2), side < 0, flank, 0.054, shoulder, origin=floor[0,1:])
+        # Temporary flat blank for locating the existing baggage hardware.
+        # Only its fixed perimeter survives the station transfer.
+        frame = np.array([[side * width(AFT, z), AFT, z] for z in SIDE_Z[1:]])
+        boundary = np.vstack((floor[:end+1], jamb[POST_EDGE], corner,
+                              chain([rail[-1], [side*.45, AFT, .38], [side*ROOF[-1,0], AFT, ROOF[-1,1]]]),
+                              frame[::-1]))
+        patch(wall, boundary, cuts[1:], (1, 2), side < 0, flank, .054)
         grid(lower, [bottom(y) * sign for y in FLOOR_Y], side > 0)
-        aft_roof(roof, side, glass, e, sign)
+        head = front_edges(e)["header"][32::side]
+        grid(roof, roof_rows(head[:, 0] / abs(head[-1, 0]))[2:], side > 0)
 
 
 def roof_section(x, y, z, w):
@@ -431,20 +421,6 @@ def roof_rows(x):
         arc = turn**2*(3 - 2*turn)
         row[:, 2] = peak + (edge_height - peak) * arc
     return rows
-
-
-def aft_roof(mesh, side, glass, screen, sign):
-    from skin_sections import front_edges
-
-    head = front_edges(screen)["header"][32::side]
-    edge = REAR[:, [2, 0, 1]] * sign
-    x = head[:, 0] / abs(head[-1, 0])
-    rows = roof_rows(x)
-    grid(mesh, rows[2:], side > 0)
-    spine = chain([(0, -1.32, 0.505), (0, -1.48, 0.45), (0, -1.72, 0.304), (0, AFT, 0.232)], 0.046)
-    rear = np.insert(ROOF, 1, AFT, axis=1) * sign
-    outline = np.vstack((rows[-1], edge[1:], rear[-2::-1], spine[-2:0:-1]))
-    patch(mesh, outline, [glass[side, "back"]], np.stack((X, Y + 0.56 * Z), 1))
 
 
 def tail_section():

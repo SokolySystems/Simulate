@@ -12,6 +12,7 @@ from skin_mesh import compact
 from skin_sections import fair_sections, write_sections
 from skin_transport import crease_normals, transport
 import skin_body
+import skin_rear
 import skin_doors
 import skin_windows
 import skin_nose
@@ -123,6 +124,7 @@ def build(output, inside=None):
     fair_sections(assembly, glass)
     exterior_mounts(stage, base)
     transport(assembly, glass, base)
+    skin_rear.build(assembly, glass)
     skin_windows.fair_screen(assembly, glass)
     skin_rivets.factory_rows(assembly)
     skin_access.install(assembly)

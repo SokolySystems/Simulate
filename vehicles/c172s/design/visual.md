@@ -613,8 +613,9 @@ the renderer and JSBSim independently of the photo fit.
 ## Exterior shell
 
 [The skin generator](../tools/skin.py) uses the control pivots in
-`c172.usdc`. [The glazing pass](../tools/skin_windows.py) builds seven
-panes from the section data. It writes complete meshes for the fixed
+`c172.usdc`. The [forward](../tools/skin_windows.py) and
+[rear](../tools/skin_rear.py) glazing passes build six panes from
+the section data. They write complete meshes for the fixed
 `Airframe/CabinGlass`, its `WindowSurrounds` and their two door-mounted
 counterparts. The pane boundaries also cut the surrounding sheet.
 The skin layer has no opinions under `/C172/Cabin`. A cabin rebuild
@@ -625,7 +626,7 @@ The [cabin](../tools/cabin.py) supplies both the faces and the points
 of each inner reveal. The shared interface is
 [an ordered set of opening curves](cabin_openings.json) in aircraft
 millimetres. It includes the sill, header, starboard post, starboard
-door pane, both rear and back panes and the baggage flange. Reflect
+door pane, quarter lights, rear window runs and baggage flange. Reflect
 the post and door across X = 0 and reverse the port pane winding.
 When an opening changes, refresh these stations from the skin survey.
 Regenerate both layers before checking the sill rays and glass edges.
@@ -642,6 +643,24 @@ ranges from absolute X 539 to 544.6 mm. Its sill slopes from Y 286, Z 187 mm at 
 front to Y −412, Z 148 mm at the rear. Reconcile the door rails, window
 catch, adjoining lining, post and glare shield return with these stations
 in the combined cabin. Neither panel has been repositioned in the skin.
+
+### Rear window and wing root
+
+Model 172 IPC 56-20-00 figure 01 lists a single rear window, 0512030-32.
+The two quarter lights use the same closed curve with opposite windings.
+The rear sheet crosses the centre plane from one raked post to the other.
+Its sill turns onto the bulkhead ahead of the fixed tailcone. The roof
+picks up the section at the closing rib and the neutral flap hem. After a
+wing change, rebuild the skin and both liveries and repeat the aperture
+check in [the door assembly notes](canopy.md#door-assembly).
+
+Use opposite hands and different view angles when checking the pillar.
+Compare the near seal against the visible edge after accounting for the
+opaque roof and post. A projection of every transparent triangle can
+include the far rim through the near quarter light. In the owner series,
+0449 and 0451 show the cover. Use 0467 for the exposed sealer and the
+two curves of rivets. The upper screw positions, flange widths and
+hidden section tangents are reconstruction estimates.
 
 ### Shape references
 
@@ -1054,7 +1073,7 @@ tails. The final probe counts come from the loader after the light trace.
 When budgeting a revision, include both tail-specific layers and the
 complete external window surrounds. A count on a partial composition
 cannot establish compliance with the loader limit.
-Rounding local positions and normals per mesh on the merged USD gives
+An earlier merged USD survey rounded positions and normals per mesh and gave
 279,675 for N642SP and 283,917 for N172SP before runtime additions.
 The third survey with this cabin gave 280,460 and 284,564
 respectively. These are estimates from rounded mesh coordinates.

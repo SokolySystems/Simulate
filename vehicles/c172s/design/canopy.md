@@ -158,8 +158,9 @@ Keep the cabin reveals in register with the exported loops. Never
 copy their meshes or cut the trim from the exterior generator.
 
 The fixed shell retains the windscreen, rear glazing, posts, jambs,
-weatherstrip and the recessed baggage bay. At the quarter light a
-single 3 mm grey moulding projects at most 1 mm above the skin.
+weatherstrip and the recessed baggage bay. The quarter light has a
+single grey moulding extending 13 mm inboard of the aperture and
+1 mm outside it. The rear seal extends 10 mm inboard of its cut.
 Omit the extra metal return used on the
 front doors. Keep the inner reveal in the cabin layer. At the join of
 the three sheet meshes, average the nearby normals over the curved
@@ -187,11 +188,23 @@ Pass `--inside /path/to/skin_inside.json` to `skin.py` for a handoff
 outside the package. The numeric Y keys hold rows of Z and X values
 in metres. The first sample at Y −1.80 carries an `openings` dictionary
 of ordered XYZ arrays for the windscreen, adjoining glass, outer cuts,
-leaves and flanges. The header, sill and posts are open runs. The
-perimeters close from the last point to the first. The 21 runs include
-the oil opening. Use the final XYZ values after the section correction,
-including lower windscreen corners at X −540.4 and +538.7 mm. At the rear
-left doorpost the next pane extends to Y −1.3805 m and Z 0.083 m.
+leaves and flanges. The header, sill and posts are open runs. Use
+the final XYZ values after the section correction.
+
+For the revision 6 rear handoff, close `rearLeft` and `rearRight`
+individually. Join `backLeft[:-1] + backRight[:-1]` as one perimeter.
+The port run goes from the centre of the upper retainer down the
+post to the centre of the sill. The starboard run returns from the
+sill to the upper retainer. Never bridge either half across the clear
+field. The cabin owner must update the inner reveal and headliner when
+adopting the new aperture. The exported metres convert to millimetres
+only at the cabin survey boundary.
+
+Run `uv run --offline --script vehicles/c172s/tools/check_rear.py`
+with the composed aircraft path and either the inside grid or the
+revision 6 rear handoff. Repeat on both tails. The check verifies
+the authored edge order, symmetry and centre joint. It cannot establish
+photo agreement or cabin clearance.
 
 For interior clearance intersect the assembled outer skin with rays
 parallel to X on a 10 mm YZ grid from Y −1.80 to 1.00 m

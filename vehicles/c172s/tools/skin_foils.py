@@ -259,20 +259,27 @@ def flap_root(assembly, side):
     """Fixed continuation of the root behind the rear spar beside the first bead in 0454."""
     fairing = assembly.group("Airframe/WingServices", "wing_structure")("Enamel", "RootCover")
     rows = []
-    for x in [.423, .449, .478, .485, .494, .505, .519, .527, .538, .544, .555, .564]:
-        # Close the root into the tapered cabin shoulder. The old constant
-        # height extension cantilevered its inboard corner over the aft pane.
-        t = np.clip((.564 - x) / .163, 0, 1)
-        roll = 1 - np.sqrt(1 - t*t)
-        aft = -1.175 + .192 * roll
-        # Seat the rolled nose between the two rear spar edges. Use
-        # the same rib stations as the fixed panel, even under the roof.
+    # The inboard sweep tucks into the roof. Pick up the actual rear
+    # spar thickness and the neutral flap fold, including a section change.
+    start, end = .373, 22.875*INCH-.004
+    for u in np.linspace(0.,1.,14):
+        x = start+(end-start)*u
         rib = wing_row(x, "Flap")
-        lo, hi = rib[[0, -1], 2]
-        r = (hi - lo) * .49
-        z = (hi + lo) * .5 - max(.478 - x, 0) * .32
-        height = .644 - .185 * roll
-        section = wedge(side * x, -.846 - .22 * r, z, r, aft, height, 0)
+        lo, hi = rib[[0,-1],2]
+        radius = (hi-lo)*.49
+        _, _, _, fold, cove = wing_control(x,True)
+        aft = wing_edges(x)[1]
+        sweep = (1-u)**2
+        y = cove-.22*radius
+        hem = aft+(cove-aft)*.32*sweep
+        z = (hi+lo)*.5
+        # Roll the inboard end down into the shoulder, including the lower lip.
+        # The outboard section remains the neutral control profile.
+        roll = (hi-lo)*sweep
+        section = wedge(side*x, y, z-.48*roll, radius, hem, fold-1.18*roll, 0)
+        # The return below the fold fills the root fillet down to the post.
+        # It feathers out before the moveable flap starts.
+        section[:6,2] -= roll*np.array([0, .24, .37, .28, .15, 0])
         rows.append(section)
     foil(fairing, rows, side < 0)
 

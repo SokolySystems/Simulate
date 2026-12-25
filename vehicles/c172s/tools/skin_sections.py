@@ -82,7 +82,7 @@ def front_edges(screen):
 
 
 def apertures(meshes, glass):
-    """Ordered loops, in metres. Omit repeated closing points on closed edges."""
+    """Ordered curves in metres. Join the two back runs at their shared ends."""
     loops = dict(glass["windscreen"])
     for hand, side in (("Left", -1), ("Right", 1)):
         for part in ("door", "rear", "back"):
@@ -169,36 +169,7 @@ def fair_sections(assembly, glass):
         cuts = np.cumsum([len(row) for row in mesh.points])[:-1]
         mesh.points = np.split(p - origin, cuts)
         mesh.normals = np.split(unit(n), cuts)
-    fair_quarter_light(assembly)
     for key, loop in glass.items():
         q = loop.copy()
         q[:, 0] += section_offsets(loop)
         glass[key] = q
-
-
-def fair_quarter_light(assembly):
-    """Match the highlights across the three triangulations around the rear light."""
-    from surfaces import unit
-
-    # 0467 crosses both the cant rail and the cone station. Pool the
-    # incident normals in a local neighbourhood. The glass, seal and lap
-    # are separate meshes and the cut coordinates do not move.
-    parts = [assembly.meshes["Airframe/" + key] for key in ("CabinWhite", "CabinTrim", "TailCone")]
-    points = np.vstack([row for m in parts for row in m.points])
-    normals = np.vstack([row for m in parts for row in m.normals])
-    x, y, z = points.T
-    region = (y < -1.1) & (y > -2.19) & (z > -.14)
-    local = points[region]
-    before = unit(normals[region])
-    result = []
-    for center in local:
-        weights = np.exp(-np.sum(((local - center) / [.085, .113, .087])**2, axis=1))
-        result.append(weights @ before)
-    factor = np.interp(local[:, 1], [-2.19, -1.92, -1.38, -1.1], [0, 1, 1, 0])
-    factor *= np.interp(local[:, 2], [-.14, .04], [0, 1])
-    normals[region] = unit(before + factor[:, None] * (unit(np.asarray(result)) - before))
-    offset = 0
-    for m in parts:
-        for i, row in enumerate(m.normals):
-            m.normals[i] = normals[offset:offset + len(row)]
-            offset += len(row)

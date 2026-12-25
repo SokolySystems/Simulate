@@ -167,9 +167,6 @@ def baggage_frame(heads, wall, seams):
         [(-1211.9, -356.3), (-1247.3, -356.7), (-1282.9, -356.7), (-1301.9, -355.1)],
         [(-1311.6, -439.5), (-1315.9, -459.4), (-1321.8, -474.9)],
         [(-1719.3, -443.5), (-1718.9, -453.7), (-1718, -470.1)],
-        [(-1772.6, -86.3), (-1800.4, -68.7), (-1765, -24.6)],
-        [(-1788, 34.5), (-1801.3, 74.1)],
-        [(-1596.3, 110.0), (-1618.6, 80.7), (-1644, 56.8), (-1669, 35)],
     ]
     for row in rows:
         for yz in row:
@@ -177,8 +174,6 @@ def baggage_frame(heads, wall, seams):
     for a, b in [
         ((-1.721, -0.356), (-1.859, -0.355)),
         ((-1.302, -0.362), (-0.678, -0.365)),
-        ((-1.740, -0.105), (-1.755, -0.105)),
-        ((-1.757, -0.105), (-1.8585, -0.047)),
         ((-1.708, -0.434), (-1.730, -0.434)),
         ((-1.730, -0.437), (-1.728, -0.475)),
     ]:
@@ -242,14 +237,7 @@ def fuselage(assembly):
         run(frames, wall, side, (0.419, 0.171), (0.393, 0.319), 0.027)
         run(frames, wall, side, (0.455, 0.191), (0.412, 0.332), 0.032)
         run(frames, wall, side, (0.965, -0.394), (0.571, -0.392), 0.033)
-        # Post and three staggered runs along the quarter-light doubler in 0435.
-        run(frames, wall, side, (-.604, .097), (-1.210, .057), .029)
-        run(frames, wall, side, (-.617, .069), (-1.225, .036), .033)
-        run(frames, wall, side, (-.604, .040), (-1.265, .019), .031)
-        lap(seams, wall, side, (-.553, .031), (-1.265, .011), .68)
-        if side > 0:
-            run(frames, wall, side, (-1.78, 0.023), (-1.30, 0.018))
-        else:
+        if side < 0:
             baggage_frame(frames, wall, seams)
         run(panels, doors, side, (0.472, -0.353), (0.424, 0.032), 0.036)
         run(panels, doors, side, (-0.523, -0.352), (-0.523, 0.018), 0.031)
@@ -261,11 +249,6 @@ def fuselage(assembly):
         run(keel, belly, -1, (0.29 * side, -1.79), (0.29 * side, 1.044), 0.048)
     hardware = assembly.group("Airframe/ExteriorHardware", "cabin_exterior")
     stud(hardware("Fasteners"), *wall.seat((-1.7692, -0.1797), -1))
-    # Exposed shoulder and drive below the glazing in 0467. The removable
-    # triangular tab present in 0446 does not belong to the fixed doubler.
-    p, n = wall.seat((-1.6701, 0.0827), -1)
-    hardware("Oxide").revolve(p, n, [(-0.002, 0.007), (0.0009, 0.007), (0.0015, 0.006)], 24)
-    stud(hardware("Fasteners"), p + 0.0009 * n, n, 0.0056)
     cheeks = Cast(meshes["Airframe/NoseCowlingWhite"])
     lower = Cast(meshes["Airframe/NoseCowlingStripe"])
     for side in (-1, 1):
@@ -451,45 +434,7 @@ def flight(assembly, base):
                         buttons.head(*host.seat([x * s, wing_edges(x)[1] + d] - origin[:2], sign))
 
 
-def window_doubler(assembly):
-    """Single folded edge above the port baggage door, crossing three sheet meshes."""
-    metal = Mesh()
-    for key in ("CabinWhite", "CabinTrim", "TailCone"):
-        batch = assembly.meshes["Airframe/" + key]
-        metal.add(np.vstack(batch.points), np.vstack(batch.faces), np.vstack(batch.normals))
-    side = Cast(metal)
-    group = assembly.group("Airframe/Rivets", "cabin_exterior")
-    heads = Fasteners(group("Rivet", "QuarterLight"))
-    # 0467. The upper pitch follows the turn of the window and the
-    # lower pitch shortens around the corner of the baggage opening.
-    for row in (
-        [(-1639, 118.5), (-1679, 123.2), (-1717, 132.5), (-1752, 145.8),
-         (-1787, 157.9), (-1816, 173.7), (-1840, 187.3)],
-        [(-1877, 189), (-1867, 175.6), (-1853, 157.8), (-1836, 136.1),
-         (-1815, 113.4), (-1800.7, 74.8), (-1787.6, 34.9), (-1778.7, 9), (-1764.9, -23.8)],
-        [(-1878, 40.6), (-1907, 4.3), (-1862.8, 8.3), (-1820.6, 8.7), (-1846, 95)],
-    ):
-        for uv in np.array(row) * .001:
-            heads.head(*side.seat(uv, -1), .003)
-    edge = assembly.group("Airframe/ExteriorHardware", "cabin_exterior")("LapEdge", "QuarterLap")
-    for row in (
-        [(-1623, 98), (-1656, 107), (-1698, 119), (-1732, 128), (-1759, 137),
-         (-1786, 146), (-1807, 156), (-1830, 170), (-1865, 186), (-1882, 185)],
-        [(-1904, 213), (-1892, 197), (-1883, 184), (-1871, 166), (-1855, 140),
-         (-1848.2, 114.5), (-1861, 77.4), (-1879, 51), (-1918, 19), (-1918, -5),
-         (-1872, -31), (-1825, -52), (-1774, -82)],
-        [(-1623, 98), (-1651, 69), (-1687, 41), (-1718, 26), (-1752, 20),
-         (-1758, 16), (-1757, -6), (-1749, -8), (-1685, -3)],
-    ):
-        curve = np.array(row) * .001
-        for a, b in zip(curve, curve[1:]):
-            # Sample each short span where the skin rolls over the cant rail.
-            for u, v in zip(np.linspace(a, b, 6), np.linspace(a, b, 6)[1:]):
-                lap(edge, side, -1, u, v, scale=.34)
-
-
 def build(assembly, base):
-    window_doubler(assembly)
     tail_ports(assembly)
     fuselage(assembly)
     flight(assembly, base)
