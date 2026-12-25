@@ -147,75 +147,16 @@ def forward_jamb(part, side):
 
 def door_rails(part, leaf, side):
     """Fit the upper and lower door mouldings between the two pillars."""
-    # The top roll blends into the liner above the slanted window.
-    upper = catmull_rom(
-        [
-            (-0.654, 0.442, 0.526),
-            (-0.577, 0.45, 0.565),
-            (-0.510, 0.472, 0.580),
-            (0.045, 0.524, 0.667),
-            (0.115, 0.528, 0.677),
-            (0.207, 0.488, 0.665),
-            (0.271, 0.482, 0.648),
-        ],
-        samples_per_seg=4,
-    )
-
-    # The trim screws and the vent lip have different depths in 0399
-    # and 0405. Taper the retaining strip inwards at the front post.
-    marks = [(-.5725, .4859, .4949), (-.346, .4884, .5068),
-             (-.0713, .449, .5068), (.0926, .4227, .4991)]
-    stations, lateral, heights = np.transpose(marks)
-    strip, shoulder = [], []
-    for y, low, high in upper:
-        centre = np.interp(y, stations, heights)
-        width = np.interp(y, stations, lateral) + .0023
-        blend = np.interp(y, [-.654, -.5725, .094, .191], [0, 1, 1, 0])
-        z = (1 - blend) * (low + .013) + blend * centre
-        if y > .094:
-            z = .499 + .062 * (y - .094)
-        x = (1 - blend) * .477 + blend * width
-        if y > .0926:
-            x = .425 + .41 * (y - .0926)
-        if side < 0:
-            z += .005 * np.exp(-((y - .061) / .044)**2)
+    # The shoulder belongs to the headliner surface. Only the thin
+    # screw channel remains here, tucked under its last course.
+    strip = []
+    for y in np.linspace(-.626, .161 if side < 0 else .185, 27):
+        x, z = headliner.rail_land(y, side)
         profile = [(.525, z - .008), (x + .005, z - .010), (x, z - .007),
                    (x, z + .009), (x + .006, z + .011), (.525, z + .011)]
         strip.append([(side * u, y, h) for u, h in profile])
-        # Sweep around the side outlet, leaving the face of the black
-        # nozzle clear of the dome. Turn inwards above it at the roof.
-        bell = np.exp(-((y + .506) / .088)**2)
-        h = max(high, z + .098) + .053 * bell
-        inner = x - .006 - .005 * bell + np.interp(y, [.043, .090, .143], [0, .019, .025])
-        if side < 0:
-            inner += .007 * np.exp(-((y - .09) / .031)**2)
-        # Roll the sidewall into the upper surface. The fillet opens
-        # into the header above the visor instead of ending in a flat.
-        roll = np.exp(-((y - .055) / .174)**2)
-        h += .007 * roll
-        r = min(.022 + .052 * roll, h - z - .039)
-        profile = [(.519, z + .010), (x + .001, z + .010), (x - .001, z + .014),
-                   (inner, z + .031)]
-        for a in np.linspace(0., np.pi / 2, 12):
-            profile.append((inner - r * (1 - np.cos(a)), h - r * (1 - np.sin(a))))
-        profile.extend([(inner - r - .018, h + .009),
-                        (inner - r - .011, h + .019), (.519, h + .019)])
-        if y == upper[0, 0] or y == upper[-1, 0]:
-            # Terminate with a convex section under the adjoining trim.
-            profile[4:16] = [(inner, zz) for _, zz in profile[4:16]]
-            profile[16:18] = [(inner + .001, h + .009), (inner + .006, h + .019)]
-        # Turn the buried side of the shoulder down under the wing root.
-        cap = headliner.roof_limit(np.array([u for u, _ in profile]), y)
-        # The buried corner passes under the trailing root fillet.
-        # Keep the lower land at the door and tuck only the top edge.
-        setback = np.interp(y, [-.654, -.616, -.506, -.444], [0., .016, .016, 0.])
-        profile[-1] = (.519 - setback, h + .019)
-        shoulder.append([(side * u, y, zz - max(h + .019 - high_z, 0)
-                          * np.clip((zz - z - .015) / (h - z + .004), 0, 1))
-                         for (u, zz), high_z in zip(profile, cap)])
-    canopy.section(part("DoorTrim"), strip[:(-6 if side < 0 else -3)])
-    canopy.section(part("Liner"), shoulder)
-    for y, x, z in marks:
+    canopy.section(part("DoorTrim"), strip)
+    for y, x, z in headliner.RAIL:
         retaining_screw(part, [side * (x + .0023), y, z], -side * X, .0032)
     # The sill on the leaf stops at each jamb. Leave the forward shelf
     # and upper screw strip on the fuselage when the door swings out.
@@ -242,7 +183,7 @@ def door_rails(part, leaf, side):
     canopy.section(leaf("DoorTrim", "WindowLedge"), [ledge(*sample) for sample in lower])
     # Narrow front reveal follows the line behind the outlet. The
     # lower return used to run across the metal face of the valve.
-    front = catmull_rom([(.310, .177), (.340, .163), (.402, .140),
+    front = catmull_rom([(.310, .177), (.340, .172), (.402, .150),
                          (.481, .146), (.560, .157), (.605, .163)], samples_per_seg=3)
     shelf = []
     for y, z in front:

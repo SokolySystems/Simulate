@@ -66,10 +66,6 @@ def roof_draw(x, y, base):
     h -= .017 * np.exp(-((y - .127) / .047)**2) * (1 - land)
     h -= .013 * np.exp(-((y + .541) / .055)**2) * (1 - land)
     h += .013 * recess(abs(x), y, (.213, -.705), (.169, .166), .061, .052)
-    # Turn the liner up behind the side outlet before it meets the
-    # shoulder. The old low roll masked the upper half of the nozzle.
-    dome = np.exp(-((abs(x) - .468) / .058)**4 - ((y + .506) / .063)**4)
-    h += dome * np.maximum(0, .624 - h)
     # The flat tray has a narrow radiused return, visible end-on in 0405.
     for side, left, rear, front in ((1, .14756, -.41194, -.05188),
                                     (-1, .15589, -.41207, -.06263)):
@@ -91,17 +87,58 @@ def roof_draw(x, y, base):
     return h + rim * (roll - h)
 
 
+# Centres of the four screws in the channel above the door (0399 and 0405).
+RAIL = np.array([(-.5725, .4859, .4949), (-.346, .4884, .5068),
+                 (-.0713, .449, .5068), (.0926, .4227, .4991)])
+
+
+def rail_land(y, side):
+    """Inner edge and centre height shared by the rolled liner and retainer."""
+    stations, lateral, heights = RAIL.T
+    x = np.interp(y, stations, lateral) + .0023
+    z = np.interp(y, stations, heights)
+    if y > .0926:
+        x = .425 + .41 * (y - .0926)
+        z = .499 + .062 * (y - .094)
+    if side < 0:
+        z += .005 * np.exp(-((y - .061) / .044)**2)
+    return x, z
+
+
+def shoulder(y, x, ceiling):
+    """Turn the last courses of the tray down onto the retaining strip."""
+    blend = np.clip((y + .716) / .120, 0., 1.)
+    if not blend:
+        return
+    blend = blend**2 * (3 - 2 * blend)
+    # A quarter ellipse tangent to the shallow field and the door post,
+    # continuing vertically past the outlet. Both faces share every edge.
+    for side in (-1, 1):
+        run = slice(-10, None) if side > 0 else slice(9, None, -1)
+        width, z = rail_land(y, side)
+        width -= .002
+        width += .012 * np.exp(-((y + .506) / .062)**4)
+        start = abs(x[run][0])
+        h = ceiling[run][0]
+        angle = np.linspace(0., np.pi/2, 8)
+        radius = min(.070, .64 * (h - z))
+        wall = np.r_[start + (width - start)*np.sin(angle), width + .0008, width + .002]
+        lip = np.r_[h - radius*(1 - np.cos(angle)), z + .029, z + .006]
+        x[run] += blend * (side * wall - x[run])
+        ceiling[run] += blend * (lip - ceiling[run])
+
+
 def liner(part):
     loops = []
     # Concentrate stations at the ends of the shallow tray and the header.
-    stations = np.r_[np.linspace(-1.205, -.475, 18, endpoint=False),
-                     np.linspace(-.475, -.365, 20, endpoint=False),
-                     np.linspace(-.365, -.112, 13, endpoint=False),
-                     np.linspace(-.112, -.011, 20, endpoint=False),
+    stations = np.r_[np.linspace(-1.205, -.475, 16, endpoint=False),
+                     np.linspace(-.475, -.365, 15, endpoint=False),
+                     np.linspace(-.365, -.112, 10, endpoint=False),
+                     np.linspace(-.112, -.011, 15, endpoint=False),
                      np.linspace(-.011, .084, 7, endpoint=False),
-                     np.linspace(.084, .143, 12, endpoint=False), np.linspace(.143, .204, 6)]
+                     np.linspace(.084, .143, 9, endpoint=False), np.linspace(.143, .204, 6)]
     # Sample the rounded walls of the two trays more closely than their flats.
-    positive = np.interp(np.arange(1, 51), [0, 7, 18, 24, 27, 34, 41, 50],
+    positive = np.interp(np.arange(1, 46), [0, 6, 16, 20, 23, 29, 36, 45],
                          [0., .113, .185, .224, .254, .300, .344, .477])
     axis = np.r_[-positive[::-1], 0., positive]
     for y in stations:
@@ -113,11 +150,26 @@ def liner(part):
                          [0, .10, .40, .86, 1, 1, .90, .46, 0])
         base = crown - fall - .024 - turn * np.maximum(0, crown - fall - .662)
         ceiling = roof_draw(x, y, base)
+        shoulder(y, x, ceiling)
+        # Form the socket after turning down the shoulder. The wall
+        # must stay behind the upper rim of the inclined nozzle.
+        dome = np.exp(-((abs(x) - .453) / .057)**6 - ((y + .506) / .066)**6)
+        # The internal wing nose begins at |x|=.478. Curve back down
+        # before it reaches that join, just behind the outlet rim.
+        dome *= np.clip((.478 - abs(x)) / .019, 0., 1.)
+        ceiling += dome * np.maximum(0., .621 - ceiling) * np.clip((ceiling - .540) / .040, 0., 1.)
+        # Leave the rounded end of the left post cap clear of the return.
+        ceiling += .012 * np.exp(-((x + .420) / .043)**4 - ((y - .157) / .044)**4)
         outer = roof_limit(x, y)
         # Ease into the sloping roof away from the moulded tray.
         ceiling -= .004 * np.logaddexp(0., (ceiling - outer + .007) / .004)
-        top_z = np.minimum(outer, np.maximum(crown - fall + .006, ceiling + .004))
-        top = np.column_stack([x, np.full_like(x, y), top_z])
+        # Keep the hidden skin outboard of the vertical return. Its
+        # sparse triangles must clear the recessed face between samples.
+        spread = np.clip((np.abs(x) - .35) / .07, 0., 1.)
+        spread *= np.clip((y + .710) / .110, 0., 1.)
+        back = x + np.sign(x)*spread*np.minimum(.019, .509 - np.abs(x))
+        top_z = np.minimum(roof_limit(back, y), np.maximum(crown - fall + .020, ceiling + .016))
+        top = np.column_stack([back, np.full_like(x, y), top_z])
         bottom = np.column_stack([x, np.full_like(x, y), ceiling])
         loops.append(np.vstack((top, bottom[::-1])))
     ceiling_shell(part("Liner", "Headliner"), np.array(loops))
@@ -144,8 +196,8 @@ def ceiling_shell(mesh, loops):
     # interior block is two triangles, or a fan along a retained edge.
     top = loops[:, :width]
     faces = []
-    rows = np.linspace(0, height - 1, 26, dtype=int)
-    cols = np.linspace(0, width - 1, 26, dtype=int)
+    rows = np.linspace(0, height - 1, 24, dtype=int)
+    cols = np.linspace(0, width - 1, 21, dtype=int)
     grid = np.arange(width * height).reshape(height, width)
     for y, h in zip(rows[:-1], rows[1:]):
         for x, w in zip(cols[:-1], cols[1:]):

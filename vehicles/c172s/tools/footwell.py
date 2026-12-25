@@ -361,6 +361,11 @@ def quilting(part):
             face.append((x, .967 - pad, z))
         loops.append([(x, .980, z) for x, _, z in face] + face[::-1])
     part("Quilt", "Firewall").brow(loops, hard_sides=True)
+    # The visible quilt ends below the cable runs. Behind the pad the
+    # plain fire bulkhead continues to the folded underside of the deck.
+    cover = part("Charcoal", "FirewallTop")
+    cover.box((0., .986, .008), (.925, .010, .458))
+    cover.box((0., .816, .228), (.922, .346, .013))
     # Flat dark metal with a narrow lip around the pedal stems. The
     # quilted vinyl stops at the firewall above the foot plates.
     for side in (-1, 1):

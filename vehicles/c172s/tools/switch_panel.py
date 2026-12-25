@@ -121,9 +121,9 @@ def fittings(assembly, part):
     part("Crackle", "LeftReturn").box((-.479, .611, -.087), (.029, .022, .115), .004)
     washer(part, -.4885, -.0121, y=.5836)
     part("Crackle", "LeftReturn").box((-.476, .590, -.146), (.040, .038, .020), .008, 4, bevel=.005)
-    for x in (-.36942, -.23998, -.112, -.0034):
-        washer(part, x, np.interp(x, [-.36942, -.23998, .0], [-.02222, -.02307, -.0218]))
-    for x, z in ((.18254, -.02078), (.2318, -.02068), (.24745, -.02030),
+    for x in (-.36942, -.23998, -.11365, -.0038):
+        washer(part, x, np.interp(x, [-.36942, -.23998, .0], [-.02170, -.0227, -.02294]))
+    for x, z in ((.18210, -.01996), (.2318, -.02068), (.24745, -.02030),
                  (.3343, -.01956), (.4227, -.01944)):
         washer(part, x, z)
     for x in (-.328, -.229, -.113, .0, .180, .288, .377):
@@ -287,7 +287,8 @@ def switches(assembly, part):
         part("Brushed").revolve(p, -Y, [(.0029, .00765), (.0037, .0074),
                                         (.0037, .0061), (.0029, .0061)], 24, True)
         length = (.0097 if i == 6 else .00649) + .000064 * i
-        part("Yoke" if i == 6 else "Ivory").bar(p - .002 * Y, p - length * Y, .00536)
+        part("Yoke" if i == 6 else "Ivory").revolve(p, -Y, [
+            (.002, .0055), (length - .00072, .0055), (length, .0050)], 20)
         key = PATH + f"Breaker{i}"
         assembly.display(key, p - (length + .0002) * Y, .006, .005, amps)
         if i != 6:
@@ -340,7 +341,7 @@ def switches(assembly, part):
 def utility(assembly, part):
     knobs = (
         (-.05315, -.06696, None),
-        (-.05274, -.11389, None),
+        (-.05247, -.11429, None),
         (.278, -.04436, "CABIN HT"),
         (.2794, -.0849, "CABIN AIR"),
     )
@@ -354,21 +355,33 @@ def utility(assembly, part):
             part("Chrome").revolve(p, -Y, [(.005, .0071), (.006, .0071), (.007, .0058)], 24)
         tip = p - (.0158, .01725, .025, .0346)[i] * Y
         part("Chrome").bar(p, tip, .0032)
-        part("BlackGloss").revolve(tip, -Y, [(-.004, .013), (0, .015), (.003, .015),
-                                            (.006, .011), (.012, .010), (.013, .009)])
-        part("Brushed").revolve(tip, -Y, [(.012, .0081), (.015, .0081), (.016, .0073)])
+        if i < 2:
+            # Recessed silver end and radiused skirt, seen obliquely
+            # in 0407. Keep the inner spindle on the measured axis.
+            part("BlackGloss").revolve(tip, -Y, [
+                (-.004, .0124), (-.002, .0138), (.001, .0141), (.003, .0136),
+                (.005, .0116), (.011, .0100), (.0128, .0093), (.013, .0075)], 32)
+            part("Brushed").revolve(tip, -Y, [(.012, .0076), (.014, .0074),
+                                               (.0153, .0067), (.0156, .0057)], 28)
+        else:
+            part("BlackGloss").revolve(tip, -Y, [(-.004, .013), (0, .015), (.003, .015),
+                                                 (.006, .011), (.012, .010), (.013, .009)])
+            part("Brushed").revolve(tip, -Y, [(.012, .0081), (.015, .0081), (.016, .0073)])
         if i < 2:
             # Zero and reference dot at the left end of the dimmer scales.
             centre = np.array([-.07195, .594, -.04678]) if not i else np.array([-.0825, .5937, -.09241])
             part("Ivory").bar(centre, centre - .0002 * Y, .00084, 14)
             part("Ivory").revolve(centre - .0049 * Z, -Y,
                                   [(0, .0014), (.0002, .0014), (.0002, .00084), (0, .00084)], 16, True)
-            label(assembly, f"Bright{i}", "B\nR\nT", x - (.01896 if not i else .018), z - (.00165 if not i else .0014), .004, .014)
+            label(assembly, f"Bright{i}", "B\nR\nT", x - (.01896 if not i else .0185),
+                  z + (-.00165 if not i else .00103), .004, .014)
             for sign in (-1, 1):
                 # The arc runs almost to the letters at both ends.
                 arc = np.linspace(.414, .912, 10)
                 path = p - .00106 * Y + .019 * (np.outer(np.sin(arc) * sign, Z)
                                                  - np.outer(np.cos(arc), X))
+                if i:
+                    path += .00228 * Z - .0005 * X
                 part("Ivory").sweep(path, .00027, Y, 5)
                 tip = path[-1]
                 if sign > 0:

@@ -110,6 +110,10 @@ def extrude(mesh, lattice, front, back, joint_x=None):
     plane, faces = lattice
     plane = plane.copy()
     plane[:, 1] += setback(plane[:, 0], plane[:, 2])
+    # Short rolled hem at the base of the radio rack, visible over
+    # the power controls. Carry it through to the backing.
+    plane[:, 2] -= .0021 * np.clip((.080 - abs(plane[:, 0] - .012)) / .050, 0, 1) * np.clip(
+        (BOTTOM + .006 - plane[:, 2]) / .006, 0, 1)
     # The filler below the transponder is narrower than the tray above.
     # Keep the pressed step in depth and ease the joint back to the full
     # rack width under the bezel. The sheet edge in 0411–0413 is X 168.6.
@@ -129,13 +133,12 @@ def extrude(mesh, lattice, front, back, joint_x=None):
                 del boundary[b, a]
             else:
                 boundary[a, b] = None
-    levels = np.linspace(front, back, 1 + max(1, round((back - front) / .018)))
+    # The concealed returns are ruled from the pierced face to the
+    # back. Their ends already describe the whole extrusion.
     for a, b in boundary:
-        span = ((levels - front) / (back - front))[:, None]
-        heights = front + span * (depth[[b, a]] - front)
-        strip = plane[[b, a]][None, :, :] + heights[:, :, None] * Y
-        i = 2 * np.arange(len(levels) - 1)
-        mesh.add(strip, triangles(i, i + 1, i + 3, i + 2))
+        edge = plane[[b, a]]
+        strip = np.vstack((edge + front * Y, edge + depth[[b, a], None] * Y))
+        mesh.add(strip, [(0, 1, 3), (0, 3, 2)])
 
 
 def build(assembly, path, units):

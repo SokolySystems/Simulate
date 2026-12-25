@@ -102,7 +102,7 @@ FINISHES = {
     "Blue": ((0.017, 0.25, 0.61), 0.0, 0.33),
     "Yellow": ((0.73, 0.62, 0.09), 0.17, 0.36),
     "CompassBrown": ((0.072, 0.046, 0.039), 0.0, 0.44),
-    "LampStrip": ((0.92, 0.91, 0.87), 0.0, 0.35),
+    "LampStrip": ((0.156, 0.179, 0.216), 0.05, 0.44),
     "DisplayOff": ((0.009, 0.018, 0.026), 0.04, 0.19),
     "GlazingRubber": ((0.093, 0.082, 0.078), 0.0, 0.41),
     "DoorSeal": ((0.083, 0.095, 0.105), 0.0, 0.61),
@@ -577,8 +577,6 @@ def finish(stage, name, component=""):
             ("metallic", Sdf.ValueTypeNames.Float, metal),
             ("roughness", Sdf.ValueTypeNames.Float, rough),
         ]
-        if name == "LampStrip":
-            inputs.append(("emissiveColor", Sdf.ValueTypeNames.Color3f, Gf.Vec3f(.74, .73, .69)))
         if opacity is not None:
             inputs.append(("opacity", Sdf.ValueTypeNames.Float, opacity))
         for key, ty, value in inputs:

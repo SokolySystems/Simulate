@@ -330,8 +330,8 @@ def post(inside, edge, side):
     # Heights, lateral and longitudinal coordinates of the liner seam,
     # then the crown of the roll on the glass side. Millimetres. The
     # near-side lip in 0404 is hidden by the deployed visor in 0403.
-    lower = [(142, 504, 309, 492, 387), (153, 497, 295, 483, 382),
-             (176, 491, 275, 476, 342), (232, 484, 251, 469, 306),
+    lower = [(151, 490, 260, 483, 344), (173, 485, 259, 477, 338),
+             (192, 484, 256, 473, 331), (232, 484, 251, 469, 306),
              (350, 479, 196, 458, 267), (419, 477, 164, 454, 245),
              (461, 468, 141, 452, 231)]
     # The last three glass rows turn aft under the wing rather than
@@ -342,12 +342,12 @@ def post(inside, edge, side):
         upper = [(488, 451, 113, 441, 218), (514, 423, 92, 425, 211),
                  (527, 423, 99.3, 416, 212.4), (544, 422, 109, 404, 208.3),
                  (566, 420, 121.3, 389, 206), (594, 419, 139.4, 378.4, 207.1),
-                 (620.7, 418, 155.4, 373.9, 206.4), (637.7, 417, 168.2, 384, 197.3),
-                 (647.6, 419, 175.5, 396.4, 191.4), (653.5, 437, 185.1, 409.9, 185.2),
+                 (620.7, 418, 152.4, 373.9, 206.4), (637.7, 417, 162.2, 381, 197.3),
+                 (647.6, 419, 170.5, 391.4, 191.4), (653.5, 437, 185.1, 409.9, 185.2),
                  (657, 446, 190.2, 426, 199.5)]
     else:
-        lower = [(144, 487, 227, 474, 295), (159, 481, 226, 470, 293),
-                 (180, 475, 224, 464, 283), (246, 466, 217, 456, 258),
+        lower = [(149, 483, 230, 477, 311), (169, 478, 229, 471, 307),
+                 (191, 473, 225, 465, 299), (246, 469, 218, 457, 287),
                  (348, 461, 199, 450, 242), (425, 459, 179, 449, 232),
                  (454, 458, 166, 449, 228)]
         upper = [(490, 453, 112, 446, 225), (505, 440, 94, 440, 225),
@@ -355,7 +355,7 @@ def post(inside, edge, side):
                  (586, 410, 131, 388, 224), (611, 403, 147, 380, 228),
                  (624, 398, 155, 374, 221), (632, 398, 159, 374, 217),
                  (644, 404, 166, 376, 213), (654, 415, 171, 379, 209)]
-    loops = []
+    loops, flange = [], []
     for z, x, y, a, b in fair(lower + upper, 3) * .001:
         # The outside return follows the measured glazing, extending
         # 5 mm under its retainer. The two visible rolls stay independent.
@@ -364,19 +364,27 @@ def post(inside, edge, side):
         rim_y -= np.clip((z - .585) / .049, 0., 1.) * (upright[-1, 1] - edge[-1, 1])
         out = abs(rim_x) - .005
         front = rim_y - .005 - relief(z)
-        r = min(.008, (b - y) * .23)
-        # Blend the return behind the liner instead of letting the
-        # broad outboard sheet show past the measured seam in profile.
-        fold = min(front - .014, y + (.064 if side < 0 else .052))
-        profile = [(x + .005, y), (x, y + r), (a, b - r), (a + .002, b),
-                   (a + .009, b + .002), (out - .011, front), (out, front),
-                   (out, front - .010), (out - .001, fold + .007), (out - .007, fold),
-                   (x + .018, y + .005)]
-        # The reveal swells inboard from the stitched seal to the
-        # windscreen edge. The turn flattens into the upper screw land.
-        bow = np.interp(z, [.145, .25, .43, .486, .52], [0., .006, .009, .007, 0.])
-        profile.insert(2, ((x + a) / 2 - bow, (b + y) / 2))
+        # The mounting flange is recessed behind the rolled nose.
+        # Run it along the glass instead of taking the straight chord
+        # to the sill, which exposed a wide triangular cheek.
+        r = min(.012, max(.001, (b - y) * .2))
+        wrap = np.clip((.535 - z) / .070, 0., 1.)
+        b = (1 - wrap)*b + wrap*(y + .076)
+        # Blend the screw land into the header beneath the outlet.
+        depth = np.clip((z - .460) / .086, 0., 1.)
+        b += depth * min(.043, max(0., front - b - .009))
+        bow = .009 * wrap
+        profile = [(x + .009, y), (x, y + r), (.5*(a+x) - bow, .5*(b+y)),
+                   (a, b - r), (a + .004, b), (a + .012, b + .004),
+                   (out - .013, b + .005), (out, b - .003),
+                   (out, y + .022), (x + .018, y + .004)]
         curve = catmull_rom(profile, samples_per_seg=3, closed=True)
+        # A thin painted return behind the cream moulding reaches
+        # the fixed rubber seal all the way from the header to the sill.
+        start = min(front - .018, b - .012)
+        flange.append([(side * u, v, min(z, roof_limit(u, v) - .001 - .35*(.660 - z)))
+                       for u, v in ((out - .014, start), (out - .012, front - .004),
+                                    (out - .006, front), (out, front), (out, start))])
         # Taper only the buried return under the falling outer roof.
         cap = np.array([roof_limit(u, v) for u, v in curve])
         top = upper[-1][0] * .001
@@ -384,6 +392,7 @@ def post(inside, edge, side):
         height = z - rise * np.maximum(0., top - cap)
         loops.append(np.column_stack([side * curve[:, 0], curve[:, 1], height]))
     section(inside("DoorTrim", "PostCover"), loops)
+    section(inside("WindowTaupe", "PostFlange"), flange)
     if side == 1:
         copilot_outlet(inside)
     else:

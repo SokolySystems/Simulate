@@ -189,6 +189,33 @@ Report both the full set of matches and the windows common to both runs.
 A changed silhouette can remove a match. In that case also compare the
 projected outline to fixed picks, as for the right wheel in 0409.
 
+For the ninth survey, leave the exterior and lens models fixed. Solve
+the four deck views together with a common height and slope about
+Y 650 mm. The change in the central shelf is +0.59 mm there and
++0.107 mm per millimetre forward, before blending into the two ends.
+Use the 0393 view from underneath as well as 0417 from above to fit
+the tangents of the 13 mm roll. Sight along the hood from both seats.
+A lower lip can hide the display bezel even when the screws fit.
+The crown fits better in 0414 and 0416, but the right handle, the
+lower panel and the partly hidden compass still disagree. The wet
+outline in 0415 is ambiguous. These camera poses remain provisional.
+
+Short ribs are visible above the pilot lamp screw in 0393 and at
+the right return in 0397. Keep the recessed strip grey when off.
+The translucent fittings pick up light from the surroundings.
+The liner and its shoulder share a grid down to the door retainer.
+Follow the inner trim around the outlet from the rear seat. Across
+the lower post the visible roll spans 76 mm fore and aft. The
+recessed flange continues behind it to the seal. Check both open
+doors from outside for daylight between the sill and trim.
+
+From each footwell look behind the cable runs. The quilt ends below
+the pulley, with yellow insulation visible above it. A plain dark
+bulkhead and the underside of the instrument deck close the cavity.
+Check the wheel elbows against the sky from floor level. Use rounded
+sections with intermediate rings along each bend and preserve the
+two end frames for the switch mounts.
+
 The two upper post covers have individual sections. Their outer
 returns tuck 5 mm behind the shared post curves. At Z 390 mm the
 apparent inner edge on the right crosses X 466, Y 252 mm in 0399 and
@@ -267,7 +294,7 @@ are construction references. Pixel errors belong to their original fits.
 | 0393, 0420 | Fit pitch and roll on each yoke view using the hub corners, trim rocker, cap, yellow plate and disconnect. Both photographs show the wheel pushed close to its forward limit. A neutral control pose gives a different projection. |
 | 0395, 0406–0407, 0411–0413 | Flap screws indicate 7.5 mm of forward rake in 51 mm of height. Rotate the bank, its inscriptions and its slide axes together. The handpiece crown lies about 27 mm forward of the cord exit. The selector plate spans 143 × 105 mm. |
 | 0399, 0403, 0405 | Compare the speaker and lamp rim ellipses, switch positions and screw centres. The lamp pair runs fore and aft. The fitted front screw face on the belt cover lies near (8, −447, 603) mm. The two slots meet near (11.9, −519, 569.7) mm. The shroud is deeper between the webs than at its edges. |
-| 0393, 0414–0417, 0420 | The screw row follows the crown of the deck. At the pilot's shoulder the vinyl roll projects aft of the light carrier by roughly 65 mm. Check the lip from below as well as along the deck. The outer retainer and the sill stay fixed. |
+| 0393, 0414–0417, 0420 | The screw row follows the crown of the deck. At the pilot's shoulder the vinyl roll projects aft of the light carrier by roughly 110 mm at X −392 mm. Check the lip from below as well as along the deck. The outer retainer and the sill stay fixed. |
 | 0395, 0406 | The tread widens from about 72 to 88 mm between the outer pad centres. The four columns fan out as they approach the heel. |
 | 0399, 0403–0405 | The black channels run from 156 to 381 mm off centre on the left and 149 to 375 mm on the right. A tapered tongue reaches the port pin at (−369.5, 254.5, 598.5) and starboard pin at (367, 253.8, 603.6) mm. The sliding clamp pivots 16.5 mm inboard of the pin in the forward pose. |
 | 0400 | Use the visible rim of the aft lamp and the two shiny caps on the shelf. The caps project about 39 px apart, corresponding to a spacing of about 34 mm on the shelf. The position of the screw aft of the lamp assumes the slope of the console. |
@@ -1165,6 +1192,13 @@ budget of 288,000 per tail. The raised ribs on ducts and heel mats cast
 shadows and receive cabin light. Only the underlying duct and mat surfaces
 receive separate occlusion samples. Verify the final composition in the
 loader and regenerate both light tables after merging.
+
+For the ninth cabin on the seventh exterior the local mesh estimate
+falls from 286,614 to 283,112 on N642SP and from 282,982 to 280,809
+on N172SP. The previous reported totals exceed the local estimates by
+982 on each tail. Applying only the differences gives projected totals
+of 284,094 and 281,791. Confirm these after import. The compositions
+have 1,235,524 and 1,257,338 triangles before runtime additions.
 
 N642SP has a sloping registration on each side. For baseline slope
 `b`, undo the aft shear with `(z − b y) / (1 + b × 0.547)` in metres.

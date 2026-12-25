@@ -162,15 +162,15 @@ def mode(assembly, path, width, height):
         assembly.display(path + "/Legends/" + name, at(x, z + 12.5, .1), .024, .005, text)
         assembly.display(path + "/Legends/" + name + "Sync", at(x, z - 11.5, .1), .019, .004, "PUSH SYNC")
         part("Ivory").bar(at(x, z), at(x, z, .55), .0085, 32)
-    for x in (-30, 10):
+    for x in (-30, 8.8):
         part("Nylon").box(at(x, 0, .1), (.00042, .00025, .048))
     part("Nylon").bar(at(-10.5, 17.5), at(-10.5, 17.5, .5), .0024)
     for name, z in (("DN", 11), ("UP", -11)):
-        assembly.display(path + "/Legends/" + name, at(13, z, .1), .005, .0035, name)
-    part("Ivory").bar(at(13, 8, .1), at(13, -8, .1), .00035)
+        assembly.display(path + "/Legends/" + name, at(11.75, z, .1), .005, .0035, name)
+    part("Ivory").bar(at(11.75, 8, .1), at(11.75, -8, .1), .00035)
     for sign in (-1, 1):
-        tip = np.array([at(13 - sign * 1.2, sign * 6.4), at(13 + sign * 1.2, sign * 6.4),
-                        at(13, sign * 8.7)])
+        tip = np.array([at(11.75 - sign * 1.2, sign * 6.4), at(11.75 + sign * 1.2, sign * 6.4),
+                        at(11.75, sign * 8.7)])
         part("Ivory").loft([tip, tip - .00042 * Y])
     wheel = control(assembly, path + "/PitchWheel", at(21, -1, -4.5), "HardRubber")
     knurl_grip(wheel, -.0036 * X, X, .011, .0072, teeth=32, rows=4)
@@ -361,7 +361,11 @@ def sheet_breakers(assembly):
                 height = (.03876, .03916, .03949, .03999)[i]
             c = np.array([x, panel_sheet.FRONT + panel_sheet.setback(x, height), height])
             collar = part("Alloy", "Brushed")
-            collar.bar(c, c - .0013 * Y, .0076, 24)
+            # The outer lip of the mounting washer is visible over
+            # the plunger. Do not move the button or its number.
+            if row and i >= 4:
+                c += np.interp(i, [4, 5, 6], [.55, .08, 1.]) * (.00034 * X + .00033 * Z)
+            collar.bar(c, c - .0013 * Y, .00765, 24)
             collar.bar(c - .0008 * Y, c - .0034 * Y, .0075, 6)
             # The hex shoulder leads into two narrow turns on the sleeve.
             # A shallow dished rim catches light around the rubber cap.
@@ -369,7 +373,7 @@ def sheet_breakers(assembly):
                                    (.0044, .0063), (.0047, .0066), (.0051, .0063),
                                    (.0052, .00595), (.0051, .00538), (.0046, .00532)], 24, True)
             # Raised edge of the spring washer shows beyond the six flats.
-            collar.revolve(c, -Y, [(.0012, .0076), (.0016, .0077), (.0018, .0072),
+            collar.revolve(c, -Y, [(.0012, .00765), (.0016, .00775), (.0018, .0072),
                                    (.0018, .0065), (.0012, .0065)], 24, True)
             face = np.array([x, .597079 - .000111 * i - .001206 * (row == 0), height])
             # Matched 0394 and 0408 cap centres. The deeper hex nut
@@ -393,12 +397,14 @@ def sheet_breakers(assembly):
 def breaker_legend(assembly, path, title, row, i):
     """0394 and 0408. The strip spacing changes between COM2 and GPS1."""
     upper = [(-470.55, 14), (-452.42, 14), (-432.81, 13), (-412.55, 15)]
-    lower = [(-474.1, 20.7), (-452.93, 16), (-432.18, 21.3), (-411.71, 18.87),
+    lower = [(-474.1, 20.7), (-452.93, 16), (-432.18, 21.3), (-411.80, 18.87),
              (-388.68, 17.84), (-367.60, 18), (-345.52, 18), None, (-308.60, 44.1)]
     x, width = (upper if row == 0 else lower)[i]
     z = .02493 - .00008 * i if row == 0 else -.00718 + .000143 * i
     if row == 1:
-        z -= .000025 * min(1., i / 3)
+        # The strip drops slightly towards XPDR. The central words
+        # share a higher baseline in the 0408 close view.
+        z -= .00022 * min(1., i / 3) + .00012 * np.clip(i - 4, 0, 1)
     text = "-- SPARES --" if title == "SPARES" else title
     name = path + "Label"
     y = panel_sheet.FRONT + panel_sheet.setback(x * MM, z)
@@ -423,7 +429,7 @@ def breaker_legend(assembly, path, title, row, i):
         for station in stations:
             sx = station * MM
             sy = panel_sheet.FRONT + panel_sheet.setback(sx, z) - .00023
-            sz = z + .0075 * (sx + (.381 if row else .440)) + (.00079 if row else 0.)
+            sz = z + .0075 * (sx + (.381 if row else .440)) + (.00051 if row else 0.)
             profile.append([(sx, sy + a, sz + b) for a, b in
                             [(-.0002, -.0058), (.0002, -.0058), (.0002, .0058), (-.0002, .0058)]])
         strip.loft(profile)
