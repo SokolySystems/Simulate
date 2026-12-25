@@ -24,12 +24,10 @@ def aerials(assembly):
     meshes = assembly.meshes
     part = assembly.group("Airframe", "cabin_exterior")
     hw = assembly.group("Airframe/AntennaHardware", "cabin_exterior")
-    roof = Cast(meshes["Airframe/CabinTrim"], 2)
     fin = Cast(meshes["Airframe/Fin"])
     cone = Cast(meshes["Airframe/TailCone"], 2)
     for side, label in ((1, "Right"), (-1, "Left")):
         antennas.navigation(part, hw, fin, side, label, station_map=map_point)
-    antennas.gps_and_oat(part, hw, roof, FIREWALL_Y - 46.46 * INCH - .014)
     antennas.dorsal_elt(part, hw, cone)
     dorsal_receiver(part, hw, cone)
     antennas.belly_antennas(part, hw, exterior.Skin(assembly.stage, ["GearStruts", "TailCone"], 2))
@@ -55,7 +53,7 @@ def supports(assembly, side, hand, wing):
     """Teardrop strut, flared cuffs and a stepped spring cover in the axle frame."""
     # The lower flange stays seated on the belly. Centre the neck on the
     # strut line from 0435 and 0458, extending through the upper socket.
-    root = np.array([0.522 * side, 0.513, -0.468])
+    root = np.array([0.522 * side, 0.537, -0.453])
     tip = wing.point((2.5349 * side, .218), -1)
     direction = unit(tip - root)
     strut = assembly.group("Airframe", "wing_strut")("WhitePaint", "LiftStrut" + hand)
@@ -66,7 +64,7 @@ def supports(assembly, side, hand, wing):
     end = np.array(main_axle(side)) - side * 0.132 * X
     spring = assembly.group("Airframe", "spring_" + hand.lower())("WhitePaint", "MainGearLeg" + hand)
     assembly.origins["Airframe/MainGearLeg" + hand] = end
-    center = np.array([side * 0.470, -0.347, -0.540])
+    center = np.array([side * 0.470, -0.444, -0.540])
     rings = []
     # The three heads move together by 9.1 mm toward the axle in the
     # parked 0430 overlay. Blend the shift out at either end of the cover.
@@ -96,6 +94,9 @@ def supports(assembly, side, hand, wing):
         # Forward and aft edges from transverse profiles through 0430.
         aft = np.interp(t, [.50, .69, .82, .87, .901, .918, .934, .955, .975],
                        [0, .017, .020, .016, .013, .009, .004, .002, 0])
+        # Both flanks in 0435 and 0458 trail the root-to-axle chord.
+        # Return to the measured cuff ahead of the outboard fasteners.
+        aft += np.interp(t, [0, .16, .5, .69, .82], [0, .008, .010, .005, 0])
         rings.append(
             (end - center - np.interp(t, [.50, .69, .82], [0, .55, 1]) * (outer - center)) * (t - 1)
             + lap_shift * np.interp(t, [.65, .80, .901, 1], [0, 1, 1, 0])
@@ -115,12 +116,12 @@ def supports(assembly, side, hand, wing):
     axle_cuff(assembly, side, hand, end, end - outer, spring, lap_shift)
     if side == -1:
         # Small cast step on the port leg only. Move it with the spring.
-        pad = center + 0.511 * travel + 0.016 * Y + 0.045 * Z - end
+        pad = center + .511 * travel + .0104 * Y + .100 * Z - end
         name = "BoardingTread"
         tread = assembly.group("Airframe", "spring_left")("Enamel", name)
         assembly.origins["Airframe/" + name] = end
         tread.box(pad, (.058, .011, .084), .012, 3, (X, Z, -Y), .001)
-        tread.bar(pad - .034 * Z, pad, .015, 12)
+        tread.bar(pad - .09 * Z, pad, .015, 12)
         for x in (-.016, 0, .016):
             for y in np.linspace(-.029, .029, 5):
                 stud(tread, pad + x * X + y * Y + .005 * Z, Z, .003)
@@ -194,7 +195,7 @@ def strut_shoe(strut, side, root, direction, section):
     rings = []
     for h, k in [(-.006, 1), (.001, 1), (.004, .965)]:
         points = []
-        for y, z in zip(.507 + .110 * c * k, -.493 + side * .049 * s * k):
+        for y, z in zip(.544 + .110 * c * k, -.480 + side * .049 * s * k):
             keel = bottom(y)
             x = np.interp(z, keel[:, 2], keel[:, 0])
             points.append([(x + h) * side, y, z])
@@ -214,11 +215,25 @@ def lift_struts(assembly):
     # The tube continues inside the socket so its thin trailing lip also seats.
     t = np.linspace(-.020, 1.007, 17)
     for side, hand in ((-1, "Left"), (1, "Right")):
-        root = np.array([side * .536, .391, -.446])
+        root = np.array([side * .536, .415, -.431])
         tip = wing.point((side * 2.535, .231), -1)
         strut = assembly.meshes["Airframe/LiftStrut" + hand]
         strut.sweep(root + np.outer(t, tip - root), .98 + .04 * t, Y, section=section)
         fuel_step(assembly, side, unit(tip - root), root, section)
+        # Two fasteners at the broad end of the spring fairing. The
+        # leg is in axle coordinates and the surrounding boot is not.
+        name = "Airframe/MainGearLeg" + hand
+        origin = assembly.origins[name]
+        leg = Cast(assembly.meshes[name])
+        boot = Cast(assembly.meshes["Airframe/ExteriorHardware/Enamel"])
+        heads = assembly.group("Airframe/ExteriorHardware","gear_struts")("Fasteners","LegBolts")
+        for yz in ((-.535,-.513),(-.402,-.520)):
+            point, normal = leg.seat(yz-origin[1:],side)
+            point += origin
+            cap, n = boot.seat(yz,side)
+            if side*(cap[0]-point[0]) > 0:
+                point, normal = cap,n
+            stud(heads,point,normal,.0037)
 
 
 def fuel_step(assembly, side, direction, root, section):
@@ -227,7 +242,7 @@ def fuel_step(assembly, side, direction, root, section):
     norm = unit(np.cross(direction, Y)) * side
     across = unit(np.cross(norm, direction))
     axes = direction, norm, -across
-    station = .7381 if side < 0 else .7936
+    station = .766
     center = root + station * direction
     # A white sleeve closely follows the teardrop and flares under the pad.
     shoe("Enamel").sweep(
@@ -237,7 +252,7 @@ def fuel_step(assembly, side, direction, root, section):
     for end in (-.073, .073):
         shoe("Brushed").sweep(center + np.outer([end - .004, end + .004], direction),
                               1.093, Y, section=section)
-    p = center + .021 * norm
+    p = center + .021 * norm + .019 * side * across
     shoe("Enamel").box(p, (.144, .010, .065), .009, 3, axes, .002)
     shoe("RunwayDust").box(p + .0057 * norm, (.098, .002, .049), .009, 4, axes)
     # The dark non-slip insert wears through to the metal at the
@@ -690,10 +705,10 @@ def dorsal_saddle(assembly, hw, side):
         panels.append(np.vstack((path, roll)) * [side, 1, 1])
     q = np.array(panels)
     grid(hw("Enamel", "FinShoe"), q, side > 0)
-    hw("Seam", "ShoeSeam").sweep(q[:, 0], .00135, X)
-    hw("DoorSeal", "SaddleSeat").sweep(q[:, 17], .0021, Z)
-    hw("LapEdge", "ShoeSeamEdge").sweep(q[0], .0013, Y)
-    hw("Enamel", "ShoeFold").sweep(q[0] - .004*Y, .002, Y)
+    hw("Seam", "ShoeSeam").sweep(q[:, 0], .00135, X, 6)
+    hw("DoorSeal", "SaddleSeat").sweep(q[:, 17], .0021, Z, 5)
+    hw("LapEdge", "ShoeSeamEdge").sweep(q[0], .0013, Y, 5)
+    hw("Enamel", "ShoeFold").sweep(q[0] - .004*Y, .002, Y, 6)
     for p in q[0, [2, 14, 23]]:
         stud(hw("Fasteners", "ShoeBolts"), p, side * X, .005)
     for p in q[1::6, 1]:
@@ -708,8 +723,8 @@ def dorsal_saddle(assembly, hw, side):
     for _, y, z in nose:
         p, n = cone.seat((y, z), side)
         edges.append(p + .005 * n)
-    hw("DoorSeal", "RootGasket").sweep(edges, np.linspace(.010, .0042, len(edges)), X, 12)
-    hw("WhitePaint", "RootFlange").sweep(np.array(edges) + .007*side*X, .0033, X, 12)
+    hw("DoorSeal", "RootGasket").sweep(edges, np.linspace(.010, .0042, len(edges)), X, 10)
+    hw("WhitePaint", "RootFlange").sweep(np.array(edges) + .007*side*X, .0033, X, 8)
 
 
 def root_fillet(hw, side):
@@ -755,7 +770,7 @@ def root_sheet(moving, skin, pressed, side):
     # Two pressings end against the diagonal cut. Each crown dies into
     # the flat before its shoulder would pass through the edge of the skin.
     for face in (-1, 1):
-        for start, end, length in ((.090, .092, .071), (.123, .131, .239)):
+        for start, end, length in ((.090, .098, .071), (.123, .164, .239)):
             sections = []
             for aft, h in ((.020, 0), (.030, .0021), (length-.023, .0023),
                            (length-.010, .0021), (length, 0)):

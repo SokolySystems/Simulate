@@ -72,7 +72,7 @@ def oil_rim(margin):
         a, b, c, d = np.array(knots)
         t = np.arange(count)[:, None] / count
         pts.extend((1-t)**3*a + 3*t*(1-t)**2*b + 3*t**2*(1-t)*c + t**3*d)
-    edge = np.array(pts) / 1000
+    edge = np.array(pts) / 1000 + [0, .016]
     forward = unit(np.roll(edge, -1, axis=0) - edge)
     normal = forward @ np.array([[0, 1], [-1, 0]])
     return edge + margin * unit(normal + np.roll(normal, 1, axis=0))
@@ -80,7 +80,7 @@ def oil_rim(margin):
 
 def latch(part, host):
     """Recessed round slotted cam. The piano hinge is beneath the sheet."""
-    p, n = host.seat((.34384, 1.27166), 1)
+    p, n = host.seat((.34384, 1.28766), 1)
     part("Oxide").revolve(p, n, [(-0.003, 0.013), (0.0008, 0.013)], 32)
     part("Enamel").revolve(p, n, [(0.0006, 0.0117), (0.0016, 0.0117), (0.0019, 0.0107)], 32)
     u = unit(np.cross(n, X + Y))

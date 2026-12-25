@@ -17,7 +17,7 @@ THRUST_Z = 0.055
 GROUND_Z = THRUST_Z - 51.1811 * INCH
 # Lift strut centre on the lower skin and the adjacent tie-down, per half-wing.
 STRUT_X, STRUT_Y = BREAK, spars.strut_y
-TIE_X, TIE_Y, TIE_Z = 2.412, .237, .483
+TIE_X, TIE_Y, TIE_Z = 2.473, .231, .541
 TRACK_HALF = 50.25 * INCH
 NOSE_RADIUS = 0.1803
 MAIN_RADIUS = 0.2223

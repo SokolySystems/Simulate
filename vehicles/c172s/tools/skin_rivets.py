@@ -347,7 +347,7 @@ def factory_rows(assembly):
         lap(assembly.group("Airframe", "cabin_exterior")("Seam", "LapJoints"),
             cone, s, (-1.93, .461), (-4.64, .461), step=.022)
         for station, low, high in ((124, -.211, .077), (142, -.193, .438),
-                                   (178, -.073, .427), (205.812, .100, .248),
+                                   (178, -.066, .427), (205.812, .100, .248),
                                    (228.687, .447, .475)):
             run(rows, cone, s, (fs(station), low), (fs(station), high))
     hardware = assembly.group("Airframe/TailServices", "cabin_exterior")

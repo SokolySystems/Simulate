@@ -9,48 +9,38 @@ from wing_survey import fixed
 
 
 def crown_sheet(trim,front,rear):
-    """Fair the roof into the extruded nose, maintaining the original spine."""
-    cap = map_point('wing',fixed(CAP_EDGE,'Flap'))[22:]
-    # The side return follows the actual tangent breaks. Sweep the outer
-    # shoulder up to the metal section. Preserve the centre between spars.
-    def adjust(p):
-        x,y,z = p.T
-        # Between the two spars shift only the outer eaves. The last
-        # transverse course meets the cap at its actual height and width.
-        mask = (abs(x)>.25) & (abs(x)<.499) & (y>=-.507) & (y<0) & (z>.755)
-        t = np.clip((abs(x[mask])-.25)/.24709,0,1)
-        u = np.clip((abs(x[mask])-.47346)/.02363,0,1)
-        edge = np.interp(y[mask],cap[::-1,1],cap[::-1,0])
-        level = np.interp(y[mask],cap[::-1,1],cap[::-1,2])
-        h = np.interp(y[mask],[-.506,-.406,-.306,-.206,-.106,-.006],
-                      [.79602,.80901,.82001,.82701,.82901,.82201])
-        z[mask] = h+(level-h)*t*t*(3-2*t)
-        x[mask] += np.sign(x[mask])*u*(edge-.49709)
+    """Extend the surveyed cap skin to the centre, ending at the rear spar."""
+    cap = map_point('wing', fixed(CAP_EDGE, 'Flap'))[22:]
+    knots = cap[::-1]
+    slope = np.gradient(knots[:,2], knots[:,1])
+
+    def adjust(points, normals=None):
+        x,y,z = points.T
+        mask = (abs(x)<.499) & (y>=-.507) & (y<0) & (z>.755)
+        if not mask.any():
+            return
+        # Share the chord stations and tangents of the inboard cap. The
+        # last ring is the handoff line for the separate aft crown.
+        stations = np.r_[cap[4:9,1], -.540]
+        idx = np.rint((-y[mask]-.006)*10).astype(int)
+        y[mask] = stations[idx]
+        t = np.clip((abs(x[mask])-.47346)/.02363,0,1)
+        edge = np.interp(y[mask],knots[:,1],knots[:,0])
+        x[mask] += np.sign(x[mask])*t*(edge-.49709)
+        z[mask] = np.interp(y[mask],knots[:,1],knots[:,2])
+        if normals is not None:
+            normals[mask] = [0.,0.,1.]
+            normals[mask,1] = -np.interp(y[mask],knots[:,1],slope)
+            normals[mask] = unit(normals[mask])
+
     for p,n in zip(trim.points,trim.normals):
-        adjust(p)
-        x,y,z = p.T
-        mask = (abs(x)>.25)&(y>=-.507)&(y<0)&(z>.755)
-        if mask.any():
-            t = np.clip((abs(x[mask])-.25)/.24709,0,1)
-            n[mask,0] = -.6*t*(1-t)*np.sign(x[mask])
-            n[mask,2] = 1.
-            n[mask] = unit(n[mask])
+        adjust(p,n)
     adjust(rear)
-    a = abs(front[:,0])/front[-1,0]
     rows = [front]
     for x,y,z in cap[1:4]:
-        t = (cap[0,1]-y)/(cap[0,1]-rear[-1,1])
-        v = np.clip((a-.46)/.46,0,1)
-        v = v*v*(3-2*v)
-        # Match header tangent without a planar chord across the bay.
-        # Return to the original straight crown before the front spar.
-        # These are the centre heights, independent of the outer roll.
-        peak = np.interp(y, [-.006, .073, .176, .274, .34],
-                         [.82202, .82171, .82129, .82067, .813])
-        station = front*(1-t)+rear[len(rear)//2]*t
-        station[:,0] = front[:,0]*(x)/front[-1,0]
-        station[:,1] += (y-station[-1,1])*a*a
-        station[:,2] = peak+(z-peak)*v
+        station = front.copy()
+        station[:,0] *= x/front[-1,0]
+        station[:,1:] = y,z
         rows.append(station)
     grid(trim,rows,True)
     # The two formed skins have different station counts. Zip their

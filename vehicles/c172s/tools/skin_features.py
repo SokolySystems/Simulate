@@ -29,6 +29,14 @@ def survey():
             if row["chart"] != chart:
                 raise ValueError(f"Wrong chart for {key}")
             uv = .001 * np.array([float(row["a_mm"]), float(row["b_mm"])])
+            # Transfer the network picks onto the current pattern. The
+            # survey used the earlier handle and step layout as its zero.
+            if key.startswith("P.") and key.split(".")[1] in ("latch","pan","lock","handle"):
+                uv += [-.023, .012]
+            elif ".step." in key:
+                uv += [.015, .002]
+            elif row["kind"] == "button":
+                uv += [0, .016]
             marks[key] = (uv, row["kind"], .001 * float(row["radius_mm"] or 0), xy)
     return marks
 

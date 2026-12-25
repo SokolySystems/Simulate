@@ -78,7 +78,24 @@ def _tailplane(x, y, z):
     frac = np.clip((y+4.85-.05)/(length-.05),0,1)
     # The balance horn and elevator keep their original hinge clearances.
     correction = height*frac * (1-_blend(a,1.539,1.543))
-    return y+.159, z+.22+.348 - correction - np.tan(np.deg2rad(3.5))*(y+4.85)
+    # Registered 0449/0451 and 0475. Carry the sweep change through
+    # the balance pocket. Keep the pin and rolled hinge section rigid.
+    run = y+4.85
+    leading = .029*np.clip((1.727-a)/1.55,0.,1.)*_blend(run,.07,.68)
+    horn = .024*_blend(a,1.32,1.54)*_blend(run,.035,.14)
+    # The aft hem picks in 0451 and 0475 constrain a straight taper.
+    # Finish the transition ahead of the trim hinge to keep it straight.
+    hem = (.008+.018*a)*_blend(run,-.06,-.235)
+    # 0469 and 0473 constrain the lower tangent inboard, 0449 and
+    # 0475 the tip arc. Take out part of the inboard setback, retain
+    # the root station, and end the cap on the same incidence line.
+    chord = run + leading + horn + hem
+    v = np.clip((a-.175)/1.28, 0., 1.)
+    nose = _blend(chord, .195, np.maximum(.305, .725-.275*(a-.17)))
+    sweep = .024*6.75*v*(1-v)**2 - .020*_blend(a,.88,1.54)
+    chord += nose*sweep
+    correction += .011*nose*_blend(a,1.539,1.543)
+    return chord-4.762, z+.22+.366 - correction - np.tan(np.deg2rad(3.5))*chord
 
 
 def _body(y, z):
@@ -214,6 +231,8 @@ def map_point(part, point):
             # The same batches include both fin and stabilizer fittings.
             ty, tz = _tailplane(x,y,z)
             mask = (z < -.025) & ((a > .08) | (y < -4.72)) & (y < -4.05)
+            if part.endswith(("/Saddle", "/SaddleScrewsDark")):
+                mask = np.ones_like(mask)
             if cover:
                 mask &= y < -4.22
             if "Fin" not in part and "Dorsal" not in part and "Shoe" not in part:
@@ -230,6 +249,19 @@ def map_point(part, point):
     breadth = _curve(y,[-4.2,-2.2,-1.86,-1.32,-.6,.25,.85,1.4,1.88],
                      [0,14,32,36,26,27,14,10,0])
     bx = x*(1+breadth*(1-w))
+    # Transfer hinge bays with the webs, pins, sockets and moving skins.
+    # Leave the inboard cutout and both tip ribs at their design span.
+    if part == "tail" or "Elevator" in part or "Stabilizer" in part:
+        tail = True
+    elif part == "Airframe/Rivets/Tail" or "TailServices" in part:
+        tail = mask
+    else:
+        tail = False
+    dx = np.interp(a,[.20,.476,.556,.78,.87,1.45,1.54,1.727],
+                   [0,.038,.038,.019,.019,.017,.017,0])
+    dx = _mix(dx, .017*_blend(a,.2,.33)*_blend(a,1.727,1.54),
+              _blend(y+4.85,-.10,-.23))
+    bx += np.where(tail,np.sign(x)*dx,0.)
     if part in ("Airframe/TailCone", "cone", "Airframe/Rivets/Cone"):
         bx *= 1 - .15*_blend(-by,4.41,4.65)
     if 'LiftStrut' in part or part=='strut' or 'ExteriorHardware' in part:

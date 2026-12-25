@@ -41,7 +41,7 @@ def warning(ink, point):
             coords[:, 1] += 0.011 * coords[:, 0]
             rings.append(point(coords, 12.52))
         patch(ink, rings[0], rings[1:])
-    c, s = circle(64)
+    c, s = circle(48)
     ring = np.column_stack((c, s))
     grid(ink, [point(r * ring + [-0.305, -1.47], 12.52) for r in (12.17, 11.97)], wrap=True)
 
@@ -53,7 +53,7 @@ def dorsal_receiver(part, hardware, cone):
     lateral = unit(np.cross([-.028773, .996826, .074230], normal))
     basis = np.stack((lateral, np.cross(normal, lateral)))
     # Tangential adjustment from 0447 and 0468. Recast the flange below.
-    origin = np.array([-0.110593, -2.229463, 0.223875])
+    origin = np.array([-0.144593, -2.090463, 0.218875])
     # The local drawing uses a half hole pitch of 19.21 units. The paired
     # projections give a 43.1 mm forward pitch in aircraft space.
     unit_m = 0.00112277
@@ -63,7 +63,7 @@ def dorsal_receiver(part, hardware, cone):
 
     # The housing narrows aft. Inset the rolled sections along the plan
     # normals to keep the corner radius independent of local width.
-    c, s = circle(72)
+    c, s = circle(56)
     width = 33.85 + s * (10.365 + s * (-0.55 + s * (2.72 + 2.67 * s)))
     base = np.column_stack((c * width + 0.04 - 0.49 * s, 55.95 * s - 7.88))
     d = np.roll(base, -1, axis=0) - np.roll(base, 1, axis=0)
@@ -74,7 +74,7 @@ def dorsal_receiver(part, hardware, cone):
     hardware("DoorSeal").loft([foot, rings[0]], caps=False)
     dome = part("Enamel", "DorsalReceiver")
     dome.loft(rings, caps=False)
-    c, s = circle(24)
+    c, s = circle(18)
     holes = []
     for sign in (-1, 1):
         for x, y in ((19.21, 28.35), (19.61, -13.57)):

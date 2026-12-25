@@ -57,12 +57,12 @@ def oil_flange(assembly, rim, host):
     p += .0068 * normal - .00045 * Z
     q = p - .0045 * normal - .003 * Z
     part("Enamel", "HingePlate").box(
-        q, (.020, .103, .002), .00071, 2, (normal, axis, Z), bevel=.0003
+        q, (.020, .101, .002), axes=(normal, axis, Z)
     )
-    part("Brushed", "OilPin").bar(p - .053 * axis, p + .053 * axis, .003, 12)
+    part("Brushed", "OilPin").bar(p - .053 * axis, p + .053 * axis, .003, 10)
     for i in (-2, 0, 2):
         q = p + i * .020 * axis
-        part("Enamel", "OilHinge").bar(q - .0095 * axis, q + .0095 * axis, .004, 12)
+        part("Enamel", "OilHinge").bar(q - .0095 * axis, q + .0095 * axis, .004, 10)
     lid = assembly.group("Airframe/Doors/Oil", "nose_cowling")
     # A fan from the mean rim height pierces the dished cover near the latch.
     # Re-sample the deck after shrinking the footprint of the backing sheet.
@@ -76,7 +76,7 @@ def oil_flange(assembly, rim, host):
     grid(liner, [back, back + .0018 * Z], False, True)
     for i in (-1, 1):
         q = p + i * .020 * axis
-        lid("Shield", "Knuckles").bar(q - .0095 * axis, q + .0095 * axis, .004, 12)
+        lid("Shield", "Knuckles").bar(q - .0095 * axis, q + .0095 * axis, .004, 10)
 
 
 def split(assembly):

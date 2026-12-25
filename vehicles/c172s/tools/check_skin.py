@@ -306,15 +306,15 @@ def contacts(m, survey):
         # beyond both lips and keep checking the actual fit to the sheet.
         for lip in (-1, 1):
             footprint([s*2.535, .231+lip*.046, 1], -Z, "HighWingTrim", "LiftStrut"+hand)
-            footprint([0, .385+lip*.039, -.468], s*X, "GearStruts", "LiftStrut"+hand)
-            footprint([0, -.370+lip*.069, -.529], s*X, "GearStruts", "MainGearLeg"+hand)
+            footprint([0, .422+lip*.039, -.455], s*X, "GearStruts", "LiftStrut"+hand)
+            footprint([0, -.467+lip*.069, -.515-.014*lip], s*X, "GearStruts", "MainGearLeg"+hand)
         footprint([0, *screw], s * X, "NoseCowlingWhite", "CowlHardware/Fasteners")
         footprint([s * 5.1, 0.23, 0.932], s * X, "HighWingTrim", "WingLights/WhitePaint")
         footprint([s * TIE_X, TIE_Y+.014, 1], -Z, "LiftStrut" + hand, "WingServices/Forging")
         footprint([0.3 * s, *step], s * X, "CabinWhite", "ExteriorHardware/WhitePaint")
     for x, y in ((.15, -.186), (.05, -.0728)):
         footprint([x, y, 0], Z, "CabinTrim", "AntennaHardware/DoorSeal")
-    footprint([-1.651, 0.328, 1], -Z, "HighWingTrim", "WingHardware/DoorSeal")
+    footprint([-1.684, .338, 1], -Z, "HighWingTrim", "WingHardware/DoorSeal")
     footprint([0, -5.113, 0], Z, "Fin", "BeaconFoot")
     footprint([0, 1.79, 0.055], Y, "NoseBowl/WhitePaint", HUB + "DriveFlange")
     footprint([0.036, 2.40, 0.055], -Y, HUB + "Spinner", HUB + "DriveFlange")
@@ -385,9 +385,9 @@ def gaps(m):
     for y, z in ((-1.604, -0.24), (-1.2168, -0.10), (-1.2266, -0.30)):
         slot([-0.3, y, z], -X, "DoorRebates", "CabinWhite CabinStripe")
     # 0459 moved the outer arc. Sample the recessed gap and verify both banks.
-    slot([.4022, 1.195, .27], Z, "CowlHardware/DoorSeal", "NoseCowlingWhite Doors/Oil/OilDoor")
+    slot([.4022, 1.211, .27], Z, "CowlHardware/DoorSeal", "NoseCowlingWhite Doors/Oil/OilDoor")
     for x, bank in ((.400, "Doors/Oil/OilDoor"), (.404, "NoseCowlingWhite")):
-        hit = intersections([x, 1.195, .27], Z, m[bank])
+        hit = intersections([x, 1.211, .27], Z, m[bank])
         check(np.any((hit > 0) & (hit < .1)), f"missing oil opening bank on {bank}")
     print("recessed door, cowl, oil and inspection joints clear")
 

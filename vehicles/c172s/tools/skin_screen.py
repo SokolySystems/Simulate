@@ -82,6 +82,7 @@ def wrap(sill, post):
         z = profile(.532) + (.813-profile(.532))*t + .026*t*(1-t)
         rows.append(np.column_stack((x, y+weight*(corner[1]-y),
                     z+weight*(corner[2]-z)+.070*(1-t)*weight*(1-weight))))
+    rows[-1][:,1:] = upper[-1,1:]
     skin_shoulder.shape(rows)
     # Fair the meridians over the knuckle, with the notch and sill clamped.
     for _ in range(6):

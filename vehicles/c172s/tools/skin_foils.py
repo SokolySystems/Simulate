@@ -250,7 +250,7 @@ TRIM_SLOPE = 0.068
 # Centrelines from transverse profiles at 10–28% and 32–57% chord in
 # both 0451 and 0475, brought back to the neutral elevator. The stamp
 # continues onto the tab. A pocket interrupts only the leading land.
-ELEV_BEADS = (0.211, 0.295, 0.381, 0.471, 0.550, 0.632, 0.714, 0.795, 0.880,
+ELEV_BEADS = (0.295, 0.381, 0.471, 0.550, 0.632, 0.714, 0.795, 0.880,
               0.958, 1.036, 1.113, 1.191, 1.268, 1.345, 1.422, 1.499)
 
 
@@ -299,7 +299,7 @@ def elevator_sections(left, right):
 
 def inner_edge(aft):
     """Inboard cut from 0451 and 0475, with room for the swept rudder."""
-    return np.interp(aft, [0, .038, .18, .36, .547], [.077, .079, .108, .153, .201])
+    return np.interp(aft, [0, .038, .18, .36, .547], [.077, .079, .130, .199, .273])
 
 
 def rib_start(x):
@@ -391,7 +391,7 @@ def cap_edge(part, side):
     # The open channel at the far clevis looks onto the inside of the
     # balance. This return rolls inboard, leaving the bearing accessible.
     cheek = part("Oxide", "HornReturn")
-    cheek.box((side*1.547, .026, .005), (.0026, .132, .034), .001, 2)
+    cheek.box((side*1.547, .026, .005), (.0026, .132, .034))
 
 
 def trim_tab(assembly):
@@ -412,9 +412,9 @@ def trim_tab(assembly):
     static_wick(tab, np.array([1.144, elev_te_y(1.144), 0.0125]), "StaticWickInboard", 0.158)
     for x in np.arange(0.362, 1.213, 0.026):
         q = np.array([x, trim_line(x), z])
-        tab("Brushed", "Hinge").bar(q - 0.012 * axis, q - 0.0005 * axis, 0.0042, 12)
+        tab("Brushed", "Hinge").bar(q - 0.012 * axis, q - 0.0005 * axis, 0.0042, 9)
         part = assembly.group("ControlSurfaces/Elevator", "elevator")
-        part("Enamel", "FixedKnuckles").bar(q, q + 0.0125 * axis, 0.004, 12)
+        part("Enamel", "FixedKnuckles").bar(q, q + 0.0125 * axis, 0.004, 9)
     for name, d, r in (("HornBase", 0.006, 0.009), ("Horn", 0.026, 0.005)):
         p = np.array([0.474, trim_line(0.474) - 0.037, z])
         tab("Forging", name).bar(p, p - d * Z, r, 8)
