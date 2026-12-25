@@ -10,6 +10,8 @@ import numpy as np
 from check_fairness import check_crown_blank
 from skin_mesh import cross, recover, delaunay
 from surfaces import unit
+from skin_ports import ports, returns
+from wing_data import plan, sockets
 
 
 def pairs(p,q):
@@ -232,9 +234,8 @@ def window_specs():
     """Socket centres and cutter dimensions in mm at the neutral pose."""
     return {
         'cab': [((543,385,-468),(142,60,70)), ((503,-370,-529),(128,130,32)),
-                ((509,-30,730),(60,20,32)),((509,-518,725),(60,20,32))],
-        'wing': [((2535,231,722),(34,80,72)),
-                 ((534,-30,730),(72,20,32)),((514,-518,725),(78,20,32))],
+                *sockets.cabin_mm],
+        'wing': sockets.wing_mm,
         'fixed': [((x,-4656,346),(24,48,22)) for x in (516,825,1510)],
         'Elevator': [((x,-4708,346),(24,44,22)) for x in (516,825,1510)],
         'fin': [((0,y,z),(22,32,6)) for y,z in ((-4749,510),(-5029,1085),(-5233,1500))],
@@ -248,6 +249,9 @@ def boxes(group):
     faces = []
     for a,b,c,d in [(0,1,3,2),(4,6,7,5),(0,4,5,1),(2,3,7,6),(0,2,6,4),(1,5,7,3)]:
         faces.extend(((a,b,c),(a,c,d)))
+    for mid,size in ports(group):
+        centre = np.array(mid)+[.071,.047,.039]
+        yield (centre+corners[faces]*size*.5)/1000
     for centre,size in window_specs()[group]:
         for side in ((-1,1) if centre[0] else (1,)):
             mid = (np.array(centre)+[.071,.047,.039])*[side,1,1]
@@ -262,9 +266,9 @@ def punch(sheet,group):
 
 
 def trim_root(sheet):
-    """Delete both coincident partitions at the 575 mm cap joint."""
+    """Delete both coincident partitions at the cap joint."""
     p,n,g = sheet
-    trim = (abs(abs(p[:,:,0])-.575)<1e-6).all(1)
+    trim = (abs(abs(p[:,:,0])-plan.panel_start)<1e-6).all(1)
     if trim.sum()!=124:
         raise ValueError('wing root section changed')
     return p[~trim],n[~trim],g[~trim]
@@ -272,6 +276,11 @@ def trim_root(sheet):
 
 def sew(assembly):
     """Join buried fixed skins, then pierce the current poses of the fittings."""
+    from skin_ports import split_returns
+    from skin_foils import form_tips
+
+    split_returns(assembly)
+    form_tips(assembly)
     meshes = assembly.meshes
     def load(names,offset=0,delta=0):
         parts = []
@@ -282,8 +291,9 @@ def sew(assembly):
             parts.append((p[f]+delta,np.vstack(m.normals)[f],np.full(len(f),i)))
         return tuple(np.concatenate(rows) for rows in zip(*parts))
 
-    def save(names,sheet,delta=0):
+    def save(names,sheet,group,delta=0):
         p,n,g = refine(sheet)
+        returns(assembly,group,p,delta)
         for i,k in enumerate(names):
             m = meshes[k]
             pos = (p[g==i]-delta).reshape(-1,3)
@@ -305,14 +315,14 @@ def sew(assembly):
         leaf = air(part)
         body = join(body,load(leaf,len(names),[.0000372,.0000193,.0000131]))
         names.extend(leaf)
-    save(names,punch(punch(body,'fin'),'fixed'))
+    save(names,punch(punch(body,'fin'),'fixed'),'fixed')
     names = air('HighWingTrim WingServices/RootNose')
-    save(names,punch(trim_root(load(names)),'wing'))
+    save(names,punch(trim_root(load(names)),'wing'),'wing')
     names = air('CabinTrim CabinWhite GearStruts')
-    save(names,punch(load(names),'cab'))
+    save(names,punch(load(names),'cab'),'cab')
     for part in ('Elevator','Rudder'):
         path = 'ControlSurfaces/'+part
         root = assembly.stage.GetPrimAtPath('/C172/'+path)
         origin = np.array(root.GetAttribute('xformOp:translate').Get())
         names = [path+'/Surface']
-        save(names,punch(load(names,delta=origin),part),origin)
+        save(names,punch(load(names,delta=origin),part),part,origin)

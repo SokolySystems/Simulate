@@ -1,6 +1,7 @@
 """One thermoformed windscreen with paired wing cutouts (56-10-00, figure 201)."""
 
 import numpy as np
+import skin_shoulder
 from airframe_map import map_point
 from canopy import surround
 from skin_foils import CAP_EDGE, wing_row
@@ -36,6 +37,7 @@ def notch(post):
 def wrap(sill, post):
     """Loft the front and cheek on a common grid, terminating at the wing nose."""
     lower, upper = notch(post[-1])
+    sill = sill - skin_shoulder.allowance()
     base = sill[:TURN+1]
     radius = base[:, 0] / base[-1, 0]
     # The outer columns carry the tighter radius at the coaming into the bend.
@@ -79,6 +81,7 @@ def wrap(sill, post):
     # Carry the knuckle up to the header without a reverse turn.
     x = rows[POST][:TURN,0]
     rows[POST][:TURN,2] += .00115*np.exp(-((x-.514)/.030)**2)
+    skin_shoulder.shape(rows)
     return rows
 
 
@@ -137,7 +140,10 @@ def _apron(assembly, old, sill, post):
             distance = np.linalg.norm(q[:,None]-rim,axis=2)
             j = distance.argmin(1)
             take = distance[np.arange(len(j)),j] < (.011 if trim else .00001)
-            p[ix[take]] += side[take]*(dst-src)[j[take]]
+            shift = (dst-src)[j[take]]
+            if trim:
+                shift += skin_shoulder.allowance()[j[take]]
+            p[ix[take]] += side[take]*shift
 
 
 def _tangent(a, axis):
@@ -194,6 +200,9 @@ def _fair_apron(assembly, delta):
         grid[1:-1,:29] += (1-np.arange(1,7)/7)[:,None,None]*delta[:29]
         grid[1:-1,1:-1] += .25*np.diff(grid[:,1:-1],n=2,axis=0)
         _roll_corner(assembly.meshes['Airframe/CabinWhite'], grid)
+    skin_shoulder.press(assembly)
+    for p,n in zip(apron.points[:2], apron.normals[:2]):
+        grid = p.reshape(8,33,3)
         t = np.cross(_tangent(grid,0),_tangent(grid,1)).reshape(-1,3)
         n[:] = unit(t)*np.where(np.sum(n*t,axis=1,keepdims=True)<0,-1.,1.)
 
@@ -224,6 +233,7 @@ def glazing(old, assembly):
     _apron(assembly, old, sill, post)
     _fair_apron(assembly, sill-old[0,32:])
     _fair_wall(assembly)
+    sill += skin_shoulder.allowance()
     half = wrap(sill, post)
     rows = [np.vstack((r[:0:-1]*[-1, 1, 1], r)) for r in half]
     faces = []
@@ -237,7 +247,7 @@ def glazing(old, assembly):
     panel.add(np.vstack(rows), faces, _form_normals(rows))
     right = np.vstack((half[POST][:TURN:-1], [r[TURN] for r in half[POST:]]))
     jamb = np.array([r[-1] for r in half[:POST+1]])
-    bend = np.array([r[TURN] for r in half[:POST+1]])
+    bend = skin_shoulder.bend(half)
     rim = np.vstack((jamb[:-1], right[:-1]))
     loops = dict(screen=np.vstack((rim*[-1,1,1], rows[-1], rim[::-1], rows[0][-2:0:-1])),
                  sill=rows[0], header=rows[-1], roofRetainer=rows[-1]+.0015*Z)
@@ -280,7 +290,9 @@ def retainers(assembly, rows, loops):
              [(-.018, -.002), (-.018, .0015), (.009, .002), (.009, -.004)])
     for s in np.linspace(-.51, .51, 19):
         stud(outer("Enamel"), top[TURN] + s*X - .007*Y + .0016*Z, Z, .0024)
-    band = np.array(rows[-3:])
+    # The opaque primer stops just past the 9 mm retainer. Measure on
+    # each meridian, independently of tessellation and the root cut.
+    band = np.stack((top + .0105*unit(rows[-2]-top), top))
     u, v = np.gradient(band, axis=(0,1))
     print_border(assembly.group("Airframe", "cabin_exterior")("HeaderBond"), band, unit(np.cross(u,v)))
 

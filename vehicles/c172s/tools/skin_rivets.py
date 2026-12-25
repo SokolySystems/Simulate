@@ -4,8 +4,9 @@ import csv
 from pathlib import Path
 
 import numpy as np
+from wing_data import CONTROLS, TIP_STATION, spars
 from skin_mesh import Cast, Fasteners, grid, pierce, joint, stud
-from skin_foils import BREAK, FLAP_BEADS, OUTER, wing_edges, wing_control, stamps, fin_aft
+from skin_foils import BREAK, wing_edges, wing_control, stamps, fin_aft
 from surfaces import Y, X, circle, Mesh
 from wings import PITOT_PORTS
 from airframe_map import RIBS, fs, ws
@@ -227,21 +228,22 @@ def spar_splices(part, wing, heads, s):
     # The chordwise edge that ends at the four screws is distinct
     # from the spanwise rear spar splice (0443–45).
     lap(edge, wing, 1, (s * BREAK + .002, -.832), (s * BREAK + .003, -.651))
-    lap(edge, wing, 1, (s * .598, -.732), (s * .598, -.426))
-    lap(edge, wing, 1, (s * .753, -.558), (s * 1.242, -.5674))
+    for x1, y1, x2, y2 in spars.upper_splices_xy:
+        lap(edge, wing, 1, (s*x1, y1), (s*x2, y2))
     run(heads, wing, 1, (s * .762, -.549), (s * 1.24, -.558), .038)
-    for a, b, flap in ((.598, 2.56, True), (2.602, 5.095, False)):
+    for a, b, flap in spars.rear_laps:
         def station(x, setback):
             return (s * x, wing_control(x, flap)[4] + setback)
 
-        lap(edge, wing, 1, station(a, .009), station(b, .009))
-        for setback in (.021, .057):
+        lap(edge, wing, 1, station(a, spars.rear_overlap), station(b, spars.rear_overlap))
+        for setback in spars.rear_setbacks:
             run(heads, wing, 1, station(a, setback), station(b, setback), .036)
     for rib in RIBS[:-1]:
         x = ws(rib)
         y = wing_control(x, x <= BREAK)[4]
-        if rib in (65.125, 100.5):
-            lap(edge, wing, 1, (s * (x + .010), y + .016), (s * (x + .010), .289), step=.023)
+        if rib == spars.splice_ws or x == BREAK:
+            sx = s * (x + spars.lap_dx)
+            lap(edge, wing, 1, (sx, y + spars.lap_start_dy), (sx, spars.lap_end_y), step=.023)
         if y < -.64:
             run(heads, wing, 1, (s * x, y + .092), (s * x, -.565), .038)
 
@@ -256,24 +258,28 @@ def flight(assembly, base):
     for s, hand in ((-1, "Left"), (1, "Right")):
         heads = Fasteners(part("Rivet", "Wing" + hand))
         spar_splices(assembly.group("Airframe/WingServices", "wing_hardware"), wing, heads, s)
-        for sign, y in ((-1, 0.078), (1, -0.523), (1, 0.096), (1, 0.287), (-1, 0.287)):
-            run(heads, wing, sign, (0.594 * s, y), (5.22 * s, y), 0.041)
-        run(heads, wing, -1, (0.974 * s, -0.49), (2.54 * s, -0.49), 0.0254)
-        run(heads, wing, -1, (2.56 * s, -0.49), (5.22 * s, -0.49), 0.041)
+        inner, outer = spars.row_x
+        for sign, y in spars.rows:
+            run(heads, wing, sign, (inner * s, y), (outer * s, y), 0.041)
+        for a, b, pitch in spars.lower_rear_runs:
+            run(heads, wing, -1, (a*s, spars.lower_rear_y), (b*s, spars.lower_rear_y), pitch)
         for rib in RIBS:
             x = ws(rib)
             for sign in (-1, 1):
-                run(heads, wing, sign, (s * x, 0.274), (s * x, -0.51), 0.042)
+                run(heads, wing, sign, (s * x, spars.rib_y[0]), (s * x, spars.rib_y[1]), 0.042)
         joins = assembly.group("Airframe/WingServices", "wing_hardware")("LapEdge", "SparLaps")
         for face in (-1,1):
-            for x,start,end in ((ws(70.875),-.52,.29),(ws(208),-.697,.311)):
+            for x,start,end in ((ws(spars.tank_ws), *spars.tank_y), (TIP_STATION, *spars.end_y)):
                 # Interrupt the splice over the removable pitot disc.
                 spans = ((start, end),)
-                if face < 0 and s < 0 and x == ws(70.875):
+                if face < 0 and s < 0 and x == ws(spars.tank_ws):
                     spans = ((start, .007), (.117, end))
+                # The upper sheet laps 14 mm beyond the tank rib (POH plan).
+                if face > 0 and x == ws(spars.tank_ws):
+                    x += spars.tank_overlap
                 for lo,hi in spans:
                     lap(joins,wing,face,(s*x,lo),(s*x,hi),.65,.024)
-        lap(joins,wing,-1,(s*ws(154),-.637),(s*ws(154),-.513),.8)
+        lap(joins,wing,-1,(s*ws(spars.short_web_ws),-.637),(s*ws(spars.short_web_ws),-.513),.8)
         tail = Fasteners(part("Rivet", "Tail"))
         # Last spar row and short doublers. Ends seen above the clevis in 0474, 0476–77.
         stations = np.r_[np.arange(0.134, 0.490, 0.035), 0.499, 0.549,
@@ -298,10 +304,7 @@ def flight(assembly, base):
             tail.head(*fin.seat((-4.288 - 0.80 * z, z), s))
         # The long pressings are integral with Surface. The end buttons remain under
         # the original Pressings path and follow that mesh through the whole throw.
-        for name, a, b, count in (
-            ("Flap", ws(22.875), ws(100), FLAP_BEADS),
-            ("Aileron", BREAK + 0.005, OUTER - 0.004, 32),
-        ):
+        for name, (a, b, count) in CONTROLS.items():
             path = "ControlSurfaces/" + name + hand
             origin = np.asarray(
                 base.GetPrimAtPath("/C172/" + path).GetAttribute("xformOp:translate").Get()

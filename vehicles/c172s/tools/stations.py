@@ -1,6 +1,7 @@
 """172S structural landmarks in the generic USD frame (+Y forward, +Z up), metres."""
 
 from pxr import Gf, Sdf
+from wing_data import BREAK, spars
 
 # The inherited unswept wing at LEMAC, the registration point used by
 # sim-maplibre::StructuralDatum. See ../geometry/landmarks.json (POH 6-1 and 6-9).
@@ -15,7 +16,7 @@ THRUST_Z = 0.055
 # S-model FDM BOGEY contacts and the nominal radii used on the bare-wheel mesh.
 GROUND_Z = THRUST_Z - 51.1811 * INCH
 # Lift strut centre on the lower skin and the adjacent tie-down, per half-wing.
-STRUT_X, STRUT_Y = 100.5 * INCH, .217
+STRUT_X, STRUT_Y = BREAK, spars.strut_y
 TIE_X, TIE_Y, TIE_Z = 2.412, .237, .483
 TRACK_HALF = 50.25 * INCH
 NOSE_RADIUS = 0.1803

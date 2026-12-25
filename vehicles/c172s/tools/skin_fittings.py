@@ -2,6 +2,7 @@
 
 import numpy as np
 import wings
+import wing_data as wd
 import antennas
 from airframe_map import map_point
 import airframe_hardware
@@ -131,18 +132,18 @@ def fresh_air_scoop(base, group, side):
     # Work on the forward tangent. Take the skin height from the same
     # span station so the thin lip meets the rolled edge on either side.
     wing = Cast(base, 1)
-    sx = side * .746
+    sx = side * wd.root.scoop_x
     arc = np.linspace(0, np.pi, 15)
     shape = np.array([(.021, .005), (.020, .009), (.017, .010),
                       (-.017, .010), (-.020, .009), (-.021, .005),
                       *zip(-.021*np.cos(arc), -.016*np.sin(arc))])
 
     def rim(scale, height):
-        return np.array([wing.point((.6983 + z*scale, sx + x*scale), 1) + height*Y
+        return np.array([wing.point((wd.root.scoop_z + z*scale, sx + x*scale), 1) + height*Y
                          for x, z in shape])[::-1]
 
     lip = rim(1.14, 0)
-    pierce(base, (.6983, sx), np.array([.020, .026]), 1, 1, lip,
+    pierce(base, (wd.root.scoop_z, sx), np.array([.020, .026]), 1, 1, lip,
            window=lambda tri: tri[:, :, 1].min(1) > .31)
     throat = rim(.96, -.001)
     grid(group("Enamel", "ScoopLip"), [lip, rim(1.04, .001), throat], wrap=True)
@@ -160,7 +161,8 @@ def upper_cuff(assembly, wing, tip, direction, section):
     rim = np.outer(section[:, 0], along) + np.outer(section[:, 1], across)
     # Orient the flange with the same winding on both halves of the wing.
     c, s = circle(len(rim))
-    uv = tip[:2] + np.column_stack((-.096 * s, .173 * c))
+    rx, ry = wd.spars.cuff_radii
+    uv = tip[:2] + np.column_stack((-rx * s, ry * c))
     edge = np.array([wing.point(q, -1) for q in uv])
     rings = [tip - d * direction + k * rim for d, k in
              ((.246, 1.009), (.242, 1.088), (.191, 1.14), (.144, 1.23))]
@@ -582,11 +584,11 @@ def ports(assembly, wing):
         x_axis = unit(np.cross(Y, axis))
         hw("Oxide").box(cap + .0047 * axis, (.015, .060, .005), .002, 3,
                         (x_axis, np.cross(axis, x_axis), axis))
-        for x in (39 * INCH, 85.875 * INCH, 2.82, 3.74, 4.96):
-            y = wing_control(x, x < 100.5 * INCH)[4] + 0.009
+        for x in wd.HINGES["Flap"] + wd.HINGES["Aileron"]:
+            y = wing_control(x, x < wd.BREAK)[4] + wd.spars.rear_overlap
             p = wing.point((s * x, y), -1)
-            if x < 100.5 * INCH:
-                track(hw, wing, heads, s * x, y - .009)
+            if x < wd.BREAK:
+                track(hw, wing, heads, s * x, y - wd.spars.rear_overlap)
                 continue
             hw("Enamel").box(p + 0.033 * Y, (0.027, 0.081, 0.026), 0.008, 2)
             hw("Forging").bar(p + 0.06 * Y, p - 0.007 * Y, 0.007, 8)
@@ -952,11 +954,10 @@ def tip_joint(part, wing, side):
     skin = Cast(wing)
     edge = part("LapEdge", "EndCapJoint")
     # The cap line turns from the shoulder onto the underside.
-    line = [(.116, .838), (.096, .822), (.088, .807), (.083, .780),
-            (.083, .761), (.089, .754), (.107, .750), (.184, .739), (.250, .737)]
+    line = wd.lights.shoe_yz
     for start, end in zip(line, line[1:]):
         lap(edge, skin, side, start, end, .38, step=.006)
-    for yz in ((.128, .844), (.095, .761), (.183, .744), (.250, .741)):
+    for yz in wd.lights.shoe_mount_yz:
         stud(part("Fasteners", "EndCapScrews"), *skin.seat(yz, side), .0038)
 
 
@@ -964,7 +965,7 @@ def lamps(assembly):
     wing = assembly.meshes["Airframe/HighWingTrim"]
     part = assembly.group("Airframe/WingLights", "wing_hardware")
     for s, hand, nav in ((-1, "Left", "NavRed"), (1, "Right", "NavGreen")):
-        p = np.array([s * 5.46629, 0.198, 0.786])
+        p = np.array(wd.lights.nav_xyz) * [s, 1, 1]
         n = s * X
         tip_lens(assembly, part, p, n, hand, nav)
         tip_joint(part, wing, s)
@@ -976,14 +977,15 @@ def lamps(assembly):
     f = np.vstack(wing.faces)
     q = a[f]
     x = q[:, :, 0].mean(1)
-    selected = (x < -2.605) & (x > -2.945) & (q[:, :, 1].mean(1) > 0.399)
+    inner, outer = wd.lights.landing_x
+    selected = (x < -inner) & (x > -outer) & (q[:, :, 1].mean(1) > wd.lights.cut_y)
     used, remap = np.unique(f[selected], return_inverse=True)
     cover = assembly.group("Airframe/WingLights", "cabin_glass")("CoverGlass", "LandingLightCover")
     cover.add(a[used], remap, np.vstack(wing.normals)[used])
     wing.faces = [f[~selected]]
-    part("AnodizedBlack").box((-2.775, 0.377, 0.745), (0.35, 0.026, 0.116), 0.014, 2)
-    for x, name in ((-2.67, "LandingLight"), (-2.88, "TaxiLight")):
-        p = np.array([x, 0.387, 0.746])
+    part("AnodizedBlack").box(wd.lights.housing_xyz, (0.35, 0.026, 0.116), 0.014, 2)
+    for xyz, name in zip(wd.lights.landing_centers, ("LandingLight", "TaxiLight")):
+        p = np.array(xyz)
         part("Chrome").revolve(p, Y, [(0, 0.029), (0.021, 0.043), (0.024, 0.043)], 16)
         assembly.group("Airframe", "landing_light")("LandingLens", name).revolve(
             p, Y, [(0.022, 0.039), (0.026, 0.039), (0.032, 0.031), (0.034, 0.005)], 20
