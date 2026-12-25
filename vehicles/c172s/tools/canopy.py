@@ -57,7 +57,14 @@ def windscreen(inside, rims):
     up = unit(rims["sillTangent"] - edge)
     sill(inside, edge, up, unit(np.cross(up, np.gradient(edge, axis=0))))
     copilot_outlet(inside)
-    outlet(inside, np.array([-.458, .535, .106]), X - .42 * Y + .06 * Z)
+    outlet(inside, np.array([-.482, .491, .049]), X - .42 * Y + .06 * Z)
+
+
+def valve_seat(part, center, axis):
+    """Turn the edge of the moulding into the bore behind the valve bezel."""
+    part("DoorTrim").revolve(center, axis, [
+        (-.008, .028), (-.003, .032), (-.0017, .031), (-.0008, .029),
+        (-.001, .027), (-.007, .025)], 32, True)
 
 
 def copilot_outlet(part):
@@ -65,11 +72,8 @@ def copilot_outlet(part):
     # Fix the seating lip independently of the tilting centre. The
     # upper arc lies 1.6 mm higher on the 0398 sight lines.
     rim = np.array([.48975, .53098, .07302])
+    valve_seat(part, rim, -X - .4 * Y)
     seat = unit(-X - .40035 * Y - .00292 * Z)
-    part("DoorTrim").revolve(rim, seat, [
-        (-.028, .035), (-.020, .038), (-.012, .0375), (-.006, .0351),
-        (-.003, .0327), (-.001, .029), (-.001, .025), (-.028, .025),
-    ], 40, True)
     part("AnodizedBlack").revolve(rim, seat, [
         (-.020, .028), (-.001, .0282), (.0006, .0278), (.001, .026),
         (.0003, .024), (-.002, .0225), (-.011, .021), (-.019, .021),
@@ -94,9 +98,7 @@ def copilot_outlet(part):
 def outlet(part, center, facing):
     """Recessed directional eyeball air vent in a tapered molded surround."""
     axis = unit(facing)
-    part("DoorTrim").revolve(center, axis, [
-        (-.051, .0365), (-.028, .0395), (-.014, .038),
-        (-.004, .0338), (0., .0302)], 28)
+    valve_seat(part, center, X - .4 * Y)
     # Turned satin-black retaining bezel with stepped inner groove.
     part("AnodizedBlack").revolve(
         center,

@@ -802,61 +802,75 @@ def selector(assembly, fixed, fascia):
 
 
 def pedals(assembly, pedal_travel):
-    """Dual rudder & toe-brake pedals with cast frame, hinge bar and anti-slip treads."""
-    for side in (-1, 1):
-        name = "Left" if side < 0 else "Right"
-        pedal = assembly.group(
-            "Cabin/Controls/" + name + "Pedals",
-            "cockpit_control",
-            [("yaw", (0, 0, 0), Y, pedal_travel * side, True)],
-        )
-        for pilot, y in ((-.2395, .863), (.2385, .871)):
-            # The two right tread faces are set slightly farther forward.
-            bias = (.0014, .0034, -.0024) if pilot > 0 else (-.0003, .0006, -.0014)
-            center = np.array([pilot + side * .078, y, -.433]) + bias
-            center += (.00365 * Y - .00136 * Z) if side > 0 else (.0014 * Y - .0004 * Z)
-            if pilot < 0:
-                center += (np.array([.0013, .0059, -.0016]) if side > 0 else
-                           np.array([-.0026, -.0024, -.0020]))
-            if pilot < 0 and side > 0:
-                # The upper two tread rows climb towards the right in
-                # 0407. Preserve the hinge travel and toe inclination.
-                center += .00135 * Z + .00065 * Y
-            angle = np.radians(-16.5 if pilot > 0 else -18.6)
-            up = np.cos(angle) * Z - np.sin(angle) * Y
-            aft = np.cross(X, up)
-            axes = (X, -aft, up)
-            # In 0395 and 0406 the four pad centres span 72 mm at
-            # the toe and 88 mm at the bottom. Flare the casting with them.
-            plate = pedal("Scuffed", "Charcoal")
-            first = len(plate.points)
-            plate.box(center, (.098, .018, .143), .014, 5, axes, .004)
-            for points, normals in zip(plate.points[first:], plate.normals[first:], strict=True):
-                local = points - center
-                slope = np.clip((.052 - local @ up) / .0585, 0, 1)
-                taper = ((slope > 0) & (slope < 1)) * (local @ X) * .22 / .0585
-                normals[:, 0] /= 1 + .22 * slope
-                normals += np.outer(taper * normals[:, 0], up)
-                normals /= np.linalg.norm(normals, axis=1)[:, None]
-                points[:, 0] += (local @ X) * .22 * slope
-            pedal("BluedSteel").bar(center + .012 * Y, center + .018 * Y - .129 * Z, .014, 16)
-            foot = center + .008 * Y - .112 * Z
-            pedal("Alloy").bar(foot - .015 * X, foot + .015 * X, .006, 14)
-            for sign in (-1, 1):
-                arm = foot + sign * .015 * X
-                pedal("BluedSteel").bar(arm, arm + .074 * Z - .013 * Y, .006, 10)
-                pedal("Oxide").bar(arm + .007 * Z, arm + .042 * Z, .009, 12)
-            for col in (-1.5, -.5, .5, 1.5):
-                for dz, pitch in ((-.0065, .0293), (.023, .0266), (.052, .0239)):
-                    p = center + col * pitch * X + dz * up + .010 * aft
-                    if pilot < 0 and side > 0:
-                        p += (.00075 + .00063 * col) * up
-                    pedal("Retainer", "WornEdges").box(p, (pitch - .002, .005, .026), .0035, 2, axes, .0012)
-                    pedal("Scuffed", "Pads").box(p + .003 * aft, (pitch - .005, .004, .023), .003, 2, axes, .001)
-            p = center - .055 * up + .025 * aft
-            pedal("Scuffed", "Heel").box(p, (.124, .047, .051), .009, 5, axes, .007)
-            for sign in (-1, 1):
-                pedal("Retainer").box(p + sign * .061 * X, (.005, .051, .052), .002, 2, axes)
-            for z in (-.014, -.003, .008):
-                pedal("Tread", "HeelRibs").box(p + z * up + .024 * aft, (.110, .005, .005),
-                                               .002, 3, axes, .001)
+    """Treads pivot with the two staggered torque tubes under the heel boards."""
+    for side, name, shaft, brake_y, pickup_x in (
+        (-1, "Left", .92818, 1.083, (-.317, .174)),
+        (1, "Right", .96818, 1.035, (-.102, .336)),
+    ):
+        path = "Cabin/Controls/" + name + "Pedals"
+        angle = -side * np.arcsin(pedal_travel / .194)
+        joints = [("yaw", (0, shaft, -.5), X, angle, False)]
+        pedal = assembly.group(path, "cockpit_control", joints)
+        for seat, x in enumerate(pickup_x):
+            axis_x = (seat*2-1)*.243 + side*.084
+            pivot = np.array([axis_x, .94218, -.306])
+            axis = np.array([axis_x, shaft, -.5])
+            # The lower 32 mm of the 13 mm stem belong to the torque tube.
+            seam = axis + .032*unit(pivot-axis)
+            pedal("BluedSteel").bar(seam, pivot, .0065, 12)
+            pedal("Oxide").bar(seam + .026*unit(pivot-axis), pivot, .0085, 12)
+            pedal("Alloy").bar(pivot - .045*X, pivot + .045*X, .006, 12)
+            tread(pedal, axis_x)
+            pickup = np.array([x, brake_y, -.430])
+            toe_link(assembly, path, pedal, pivot, joints, side, pickup)
+
+
+def toe_link(assembly, path, pedal, pivot, joints, side, pickup):
+    """Telescoping rod from a cast lug to the neutral brake bellcrank pin."""
+    upper = np.array([pickup[0], .960, -.274])
+    pedal("BluedSteel").bar(pivot + .74*(upper[0]-pivot[0])*X, upper, .006)
+    pedal("Alloy").bar(upper - .008*X, upper + .008*X, .0045)
+    # Approximate the changing link angle by the secant between rudder
+    # stops. Bias half the mid-stroke bow into the socket clearance.
+    left = side < 0
+    turn = .2021 if left else -.3014
+    axis = unit(upper-pickup)
+    axis = unit(axis - (.008 if left else .011) * np.cross(X, axis))
+    stem = assembly.group(path, "cockpit_control", joints + [
+        ("yaw", upper, X, turn - joints[0][3], False)])
+    barrel = assembly.group(path, "cockpit_control", [("yaw", pickup, X, turn, False)])
+    joint = "Port" if pickup[0] < 0 else "Starboard"
+    stem("Alloy", joint+"Rod").bar(upper, upper - (.128 if left else .106)*axis, .0032)
+    end = pickup + (.136 if left else .115)*axis
+    link = barrel("BluedSteel", joint+"Link")
+    link.bar(pickup, end, .007)
+    link.bar(end-.015*axis, end, .0085)
+    link.bar(pickup-.005*X, pickup+.005*X, .008)
+
+
+def tread(pedal, x):
+    """Flared cast frame with three rows of four raised rubber squares."""
+    centre = np.array([x, .92653, -.30213])
+    up = np.cos(np.radians(21))*Z + np.sin(np.radians(21))*Y
+    aft = np.cross(X, up)
+    axes = (X, -aft, up)
+    plate = pedal("Scuffed", "Charcoal")
+    sections = []
+    for h, width in [(-70, 105), (-68, 115), (-62, 120), (-12, 120),
+                     (54, 98), (61, 98), (67, 92), (70, 80)]:
+        u, v = rounded(width, 15, 3, 3).T
+        sections.append(centre + .001*(h*up + np.outer(u, X) - np.outer(v+10, aft)))
+    plate.loft(sections)
+    for row, pitch in enumerate((.0293, .0265, .0239)):
+        for col in (-1.5, -.5, .5, 1.5):
+            p = centre + col*pitch*X + row*.02787*up
+            pedal("Retainer", "WornEdges").box(p-.002*aft, (pitch-.002, .004, .026),
+                                                .0035, 2, axes, .001)
+            pedal("Scuffed", "Pads").box(p, (pitch-.005, .003, .023), .003, 2, axes, .001)
+    heel = centre - .049*up + .007*aft
+    pedal("Scuffed", "Heel").box(heel, (.120, .022, .042), .007, 4, axes, .004)
+    for sign in (-1, 1):
+        pedal("Retainer").box(heel + sign*.059*X, (.003, .022, .041), .001, 2, axes)
+    for z in (-.011, 0, .011):
+        pedal("Tread", "HeelRibs").box(heel + z*up + .011*aft, (.110, .004, .005),
+                                       .0015, 2, axes, .001)

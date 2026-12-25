@@ -14,10 +14,10 @@ def curve(knots, density=4):
 # brow projects farther aft over the display. At the two ends the local
 # normal turns through ninety degrees, with no splice on the shoulder.
 BROW = [
-    (-500, 652, 266), (-501, 612, 309), (-490, 590, 350), (-459, 578, 390),
+    (-502, 638, 259), (-504, 613, 313), (-493, 592, 360), (-459, 580, 395),
     (-412, 578, 417), (-345, 582, 434.4), (-264, 588, 441.8), (-135, 601, 443.8),
     (0, 605, 445.8), (200, 605, 449.2), (335, 609, 444.7), (402, 602, 432.1),
-    (450, 604, 413.3), (483, 612, 389.5), (499, 622, 360.9), (503, 639, 321.5),
+    (450, 604, 413.3), (483, 612, 389.5), (499, 622, 360.9), (500, 639, 321.5),
     (502, 657, 265),
 ]
 # Stations of the nine countersinks. Heights refer to the skin under the washer.
@@ -61,11 +61,15 @@ def padding(part):
         # Last section seats against the instrument frame. The upstanding
         # cheek continues down into the ledge beside the air valve.
         front = np.interp(x, [-505, -478, -400, 0, 400, 463, 486, 504],
-                          [672, 685, 721, 721, 729, 703, 682, 667])
+                          [654, 674, 721, 721, 729, 700, 674, 667])
         depth = front-y
         # The outer skin of the roll must meet the deck at the
         # outer tangent, especially where the sections lean inboard.
         seat = (height(x+13*n[0], front) - z - 13*n[2])*min(1., 2*n[2])
+        if x < -410:
+            # The pilot end of the roll stays tangent to the lamp rail
+            # until the front return. Turn down only at the deck joint.
+            seat *= np.clip((x+506)/64, 0., 1.)
         if x > 475:
             # At the last rib the deck ends. Turn the padding down the
             # remaining distance to the sill with a monotone vertical section.
@@ -75,10 +79,14 @@ def padding(part):
         nose = [p + 13*(np.sin(a)*n - np.cos(a)*Y) for a in np.linspace(1.571, -1.571, 12)]
 
         def surface(t, outer):
-            lift = seat*t*t*(3-2*t) + 6*t*(1-t)
+            r = t + (t*t - t) * np.clip((-410 - x) / 45, 0, 1)
+            lift = seat*r*r*(3-2*r) + 6*t*(1-t)
             # A deeper skirt drops to the lamp channel on the straight.
             skirt = 10*np.clip(1-abs(x)/440, 0, 1) if not outer else 0.
-            return p + depth*t*Y + (13 if outer else -13)*n + (lift-skirt*np.sin(np.pi*t))*Z
+            # The inside of the end pad narrows over the lower screw.
+            relief = 6 * t*t * np.clip((x-437)/42, 0, 1)
+            offset = 13 if outer else -13 + relief
+            return p + depth*t*Y + offset*n + (lift-skirt*np.sin(np.pi*t))*Z
         span = (.22, .46, .70, .90, 1.)
         rings.append(nose + [surface(t, False) for t in span]
                      + [surface(t, True) for t in reversed(span)])
@@ -86,10 +94,10 @@ def padding(part):
 
     # Close the back of the light recess against the sheet. Its inner land
     # is hidden immediately behind the panel, including at the two ends.
-    land = curve([(-482, 682, 265), (-474, 679, 310), (-438, 677, 354),
-                  (-366, 676, 391), (-220, 676, 416), (0, 676, 422),
-                  (260, 679, 420), (380, 698, 402), (451, 703, 378),
-                  (486, 705, 338), (495, 705, 275)], 3)
+    land = curve([(-484, 692, 265), (-475, 693, 310), (-439, 692, 354),
+                  (-366, 688, 391), (-220, 676, 416), (0, 676, 422),
+                  (260, 679, 420), (380, 698, 402), (441, 698, 377),
+                  (460, 702, 338), (475, 707, 300), (493, 707, 274)], 3)
     out = unit(np.cross(np.gradient(land, axis=0), Y))
     recess = [[p + dy*Y + h*n for dy, h in
                ((-1, -6), (18, -8), (18, 14), (-1, 14))] for p, n in zip(land, out)]
@@ -105,20 +113,20 @@ def padding(part):
         # z, inner land, aft and forward stations, outer land at each.
         lower = [(262, 483, 657, 693, 501, 496), (267, 481, 650, 695, 501, 496),
                  (279, 478, 647, 699, 501, 496), (303, 474, 640, 698, 501, 496)]
-        port = [(328, 455, 636, 696, 498, 470), (352, 436, 637, 694, 478, 459),
-                (376, 419, 643, 691, 454, 436), (395, 397, 648, 689, 430, 411),
+        port = [(328, 487, 615, 659, 505, 498), (352, 471, 609, 661, 494, 489),
+                (376, 448, 608, 656, 474, 461), (395, 415, 619, 655, 445, 430),
                 (406, 379, 652, 686, 412, 393)]
-        starboard = [(328, 469, 636, 679, 498, 483), (352, 451, 637, 694, 490, 470),
-                     (376, 428, 643, 691, 476, 456), (395, 406, 648, 689, 453, 440),
-                     (406, 388, 652, 686, 435, 429)]
+        starboard = [(328, 473, 636, 681, 498, 486), (352, 455, 637, 694, 490, 470),
+                     (376, 428, 643, 691, 476, 456), (395, 414, 648, 689, 453, 440),
+                     (406, 399, 652, 686, 435, 429)]
         if side > 0:
             # Wrap behind the pad at the valve, leaving the sightline
             # to the lower end screw on the instrument sheet clear.
-            lower = [(262, 488, 652, 677, 506, 505), (267, 488, 650, 677, 506, 505),
-                     (279, 487, 647, 677, 505, 504), (303, 486, 640, 677, 504, 503)]
+            lower = [(262, 488, 652, 673, 506, 505), (267, 488, 650, 673, 506, 505),
+                     (279, 487, 647, 677, 505, 504), (303, 486, 640, 679, 504, 503)]
         for z, x, aft, front, outer, land_x in lower + (port if side < 0 else starboard):
             if side < 0 and z <= 303:
-                x -= 9
+                x, aft, front, outer, land_x = 486, 630, 659, 505, 504
             cross = [(x-4, front), (x-3, front-9), (x+5, aft+9),
                      (x+11, aft+3), (outer-4, aft), (outer, aft+3),
                      (outer-3, aft+13), (land_x, front), (x+6, front+3)]
@@ -127,7 +135,7 @@ def padding(part):
 
 
 def lamps(part):
-    """Pale channel and paired fluted ends, including the visible screws in 0393/0397."""
+    """Pale channel, port tabs and fluted starboard end in 0393/0397."""
     rail = curve([(-436, 636, 379), (-407, 634, 399), (-354, 634, 411),
                   (-220, 634, 419), (0, 634, 420), (220, 634, 419),
                   (330, 636, 420), (393, 637, 414), (435, 641, 400)], 5)
@@ -135,11 +143,27 @@ def lamps(part):
     part("LampStrip").sweep(.001*(rail-6*Z-4*Y), .004, Y, 10)
     for p in rail[2:34:4]:
         retaining_screw(part, .001*(p-8*Y+2*Z), -Y, .0018)
-    for side in (-1, 1):
-        nozzle(part, side)
+    nozzle(part)
+    port_lamp(part)
 
 
-def nozzle(part, side):
+def port_lamp(part):
+    """Thin curved return and four exposed tabs on the pilot side in 0393."""
+    rail = curve([(-488, 607, 330), (-479, 606, 348), (-465, 605, 365),
+                  (-449, 606, 379), (-433, 626, 383)], 4)
+    part("Carrier").sweep(.001*rail, 1., Y, section=rounded(.011,.004,.0018,3))
+    for x, z, angle, length in ((-472,354,46,12), (-461,364,41,18),
+                               (-445,378,34,17), (-425,386,26,24)):
+        theta = np.radians(angle)
+        tangent = X*np.cos(theta) + Z*np.sin(theta)
+        normal = np.cross(tangent, Y)
+        p = .001*np.array([x,611 if x < -430 else 635,z])
+        part("Carrier").box(p, (.001*length,.020,.008), .003, 3,
+                            (tangent,Y,normal), .001)
+        retaining_screw(part, p-.010*Y, -Y, .0018)
+
+
+def nozzle(part):
     """Oval discharge face turned in toward the seat, three parallel vanes."""
     # Sections across the diagonal face. Close the lower end around the
     # screw, leaving the padded return entirely behind the flange.
@@ -157,10 +181,7 @@ def nozzle(part, side):
         return mid, axis, np.cross(axis, Z), np.hypot(a-u, b-v)
 
     def point(p):
-        if side > 0:
-            # Seat the toe of the flange on the sloping return.
-            return .001*(p + [1., 3., 4.])
-        return .001*p*[-.963, 1., 1.]
+        return .001*(p + [1., 3., 4.])
 
     for material, levels, rise, depth in (
             ("Carrier", [r[0] for r in rows], 0., 5.),
@@ -173,7 +194,7 @@ def nozzle(part, side):
                                   [7, 21, 31, 38, 40, 38, 26, 7])
             u, v = rounded(width, depth, 1.3, 3).T
             ring = mid + np.outer(u, axis) + np.outer(rise-v, normal)
-            loops.append(point(ring)[::side])
+            loops.append(point(ring))
         part(material).loft(loops)
     for z in (374, 384, 394):
         mid, axis, normal, width = frame(z)
@@ -183,7 +204,7 @@ def nozzle(part, side):
                              section=rounded(.0075, .008, .003, 3))
     for z, u in ((342, 2), (387, 28), (399, 25)):
         mid, axis, normal, width = frame(z)
-        retaining_screw(part, point(mid + u*axis + 2.5*normal), normal*[side, 1, 1], .0018)
+        retaining_screw(part, point(mid + u*axis + 2.5*normal), normal, .0018)
 
 
 def shelf(part, edge, up, normal):
@@ -217,18 +238,18 @@ def ledge(part, side, edge):
     for x, y, z in 1000*rail:
         inside = np.interp(y, [408, 520, 605, 680, 740], [499, 497, 499, 495, 486])
         top = np.interp(y, [408, 507, 575, 640, 700], [256, 248, 254, 268, 282])
-        path.append((y, inside, top, abs(x)-5, z+5))
+        path.append((y, inside, top, abs(x)-7, top+3))
     # Short blind turn under the nose. Keep this below the last rib
     # of the demister shelf, clear of its glass retaining strip.
     if side > 0:
         # The last inch turns below the visible fascia screw.
-        path.extend([(689, 493, 275, 512, 290), (716, 487, 282, 502, 288)])
+        path.extend([(689, 493, 275, 506, 279), (716, 487, 282, 502, 288)])
     else:
-        path.extend([(689, 493, 275, 512, 303), (716, 487, 282, 502, 306)])
+        path.extend([(689, 493, 275, 506, 279), (716, 487, 282, 502, 288)])
     rings = []
     for y, x, z, out, high in path:
         lip = [(x+7, -27), (x, -8), (x+1, -4), (x+4, -1), (x+8, 0),
-                   (out-3, high-z-2), (out, high-z), (out+2, -27)]
+                   (out-3, high-z-1), (out, high-z), (out+2, -27)]
         rings.append([(side*a, y, z+b) for a, b in lip][::side])
     section(part("DoorTrim", "ForwardLedge"), .001*np.array(rings))
     part("Brushed", "SillBead").sweep(.001*np.array([(side*(x+9), y, z+.5) for y,x,z,_,_ in path]),

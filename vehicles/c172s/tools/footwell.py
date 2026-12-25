@@ -112,7 +112,7 @@ def floor_outlet(part, side):
         u = (station - y) / w
         blend = np.interp(station, [497, 595, 724, 799], [0, 1, 1, 0])
         root = np.interp(station, [308, 497, 595, 724, 799, 864, 964],
-                         [368, 364, 358, 332, 324, 315, 305])
+                         [370, 368, 357, 350, 381, 381, 357])
         top = np.interp(station, [497, 595, 724, 799], [-541, -509, -505, -518])
         base = np.interp(station, [660, 724, 780], [-582, -577, -566])
         profile = [(root, base), (root + 3, base + 6)]
@@ -122,7 +122,7 @@ def floor_outlet(part, side):
             run = root + 4 + 24 * t
             profile.append((run + (width - run) * blend,
                             blend * level + (1 - blend) * (base + 8 + t * (top - base - 8))))
-        edge = min(457, 1000 * sill(station * .001, top * .001) - 30)
+        edge = max(root + 27, min(457, 1000 * sill(station * .001, top * .001) - 30))
         profile.append((edge, top))
         loop = np.array([(side * a, station, b) for a, b in profile])
         folds.append(PEDAL + .001 * np.vstack([loop, loop[::-1] + side * 3 * X])[::side])
@@ -336,7 +336,8 @@ def quilting(part):
             rib = np.sin(np.pi * (z + .585 + .002 * np.sin(32 * x)) / .083)**2
             pad = rib**.45 * (.015 + .002 * np.cos(51 * x + z * 29))
             # Keep the full rudder sweep clear of the padded face.
-            y = np.interp(z, [-.367, -.235], [.980+PANEL_ADVANCE, station(3.375)-.002])
+            y = np.interp(z, [-.525, -.367, -.245, -.235],
+                          [station(0)-.003, 1.065, 1.055, station(3.375)-.002])
             backing.append((x, y, z+RISE))
             face.append((x, y-.013-pad*np.interp(z, [-.358, -.31], [.44, 1.]), z+RISE))
         loops.append(backing + face[::-1])
@@ -347,18 +348,31 @@ def quilting(part):
     cover.box((0., station(3.375)-.007, .123), (.925, .010, .458))
     front, back = station(3.375)-.004, station(16.66)+.0366
     cover.box((0., .5*(front+back), .343), (.922, front-back, .013))
-    # Flat dark metal with a narrow lip around the pedal stems. The
-    # quilted vinyl stops at the firewall above the foot plates.
-    for side in (-1, 1):
-        x = side * .231
-        part("Scuffed", "ToeBoard").box(PEDAL + (x, .855, -.562), (.261, .005, .200),
-                                         .009, 3, (X, Z, -Y), .003)
-        for dx in (-.078, .078):
-            part("Tread").box(PEDAL + (x + dx, .879, -.558), (.048, .004, .110), .004, 2, (X, Z, -Y))
-        for dy in np.linspace(.760, .949, 38):
-            part("Tread", "ToeRibs").bar(PEDAL + (x - .128, dy, -.559), PEDAL + (x + .128, dy, -.559), .00065, 5)
-        for dx in (-.124, 0, .124):
-            retaining_screw(part, PEDAL + (x + dx, .760, -.559), Z, .0025)
+    for seat in (-.243, .243):
+        heel_board(part, seat)
+
+
+def heel_board(part, seat):
+    """Ribbed heel apron, twin stem slots and the stitched leather gaiters."""
+    plate = part("Scuffed", "ToeBoard")
+    plate.box((seat, .845, -.4505), (.270, .090, .006), .006, 3, bevel=.001)
+    for dy in np.linspace(.807, .885, 21):
+        part("Tread", "ToeRibs").bar((seat-.13, dy, -.448), (seat+.13, dy, -.448), .0008, 6)
+    for dx in (-.124, 0, .124):
+        retaining_screw(part, np.array([seat+dx, .804, -.448]), Z, .0025)
+    for side, y in ((-1, .932), (1, .961)):
+        x = seat + side*.084
+        for lo, hi in ((.890, y-.030), (y+.030, 1.018)):
+            plate.box((x, (lo+hi)/2, -.4505), (.030, hi-lo, .006))
+        rim = np.array([x, y, -.448])
+        boot = []
+        for w, h, z in ((44, 78, -1), (44, 78, 1), (36, 67, 3), (31, 64, 8),
+                        (27, 61, 8), (25, 58, 2), (25, 58, -1)):
+            boot.append(rim+.001*np.column_stack((rounded(w, h, 9, 3), np.full(16,z))))
+        part("Tread", "Boots").loft(boot, closed=True)
+        part("Retainer", "BootSeams").sweep(boot[1], .00075, Z, 6, closed=True)
+    for dx, width in ((-.117, .036), (0, .138), (.117, .036)):
+        plate.box((seat+dx, .954, -.4505), (width, .128, .006))
 
 
 def thresholds(part, side):
@@ -454,10 +468,11 @@ def build(assembly, part):
             (station(16.66), .366, -.581, .380, .008),
             (.652 + PANEL_ADVANCE, .366, -.581, .376, 0.),
             (.724 + PANEL_ADVANCE, .339, -.574, .349, 0.),
-            (.784 + PANEL_ADVANCE, .350, -.565, .360, 0.),
-            (.852 + PANEL_ADVANCE, .349, -.565, .359, 0.),
-            (.902 + PANEL_ADVANCE, .338, -.565, .348, 0.),
-            (.966 + PANEL_ADVANCE, .316, -.565, .326, 0.)):
+            (.784 + PANEL_ADVANCE, .380, -.568, .398, .004),
+            (.852 + PANEL_ADVANCE, .377, -.568, .385, .008),
+            (.902 + PANEL_ADVANCE, .357, -.568, .364, .004),
+            (.966 + PANEL_ADVANCE, .334, -.565, .345, 0.),
+            (station(0), .330, -.565, .344, .012)):
         height += floor_height(y)
         edge = shoulder - width
         line = np.array([(-width - edge, y, height + turn), (-width, y, height),

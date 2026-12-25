@@ -23,6 +23,9 @@ def locate_panel(assembly):
     for key, mesh in assembly.meshes.items():
         if not key.startswith(("Cabin/InstrumentPanel/", "Cabin/Controls/")):
             continue
+        # Rudder torque tubes and brake pickups are in station space.
+        if key.startswith(("Cabin/Controls/LeftPedals/", "Cabin/Controls/RightPedals/")):
+            continue
         if "/GlareShield/Compass/" in key:
             for points in mesh.points:
                 points += advance - COMPASS_SETBACK * Y - .004 * Z

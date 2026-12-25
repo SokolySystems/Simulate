@@ -116,6 +116,9 @@ def fittings(assembly, part):
         sections.append([(x, y, z) for x, y in section])
     edge = part("Crackle", "LeftReturn")
     edge.loft(.001 * np.array(sections))
+    # The exposed screw through the short corner strap in 0393.
+    edge.box((-.494, .580, .119), (.021, .014, .044), .003, 3)
+    retaining_screw(part, np.array([-.491, .573, .119]), -Y, .005)
     # The trailing edge of the fold turns under the sheet.
     edge.box((-.487, .616, .015), (.027, .009, .316), .002, 2)
     part("Crackle", "LeftReturn").box((-.479, .611, -.087), (.029, .022, .115), .004)
@@ -135,11 +138,12 @@ def fittings(assembly, part):
     washer(part, .509, .1802, .0057, .6045)
     # The folded end rises outboard. The flange and the round-over are
     # different surfaces, with the two screw heads on the recessed land.
+    # The fold ends level with the washer under the falling cowl shoulder.
     flange = part("Crackle", "RightReturn")
     spine = np.array([[.493, .616, -.140], [.496, .616, -.078],
                       [.499, .61892, -.004], [.505, .6214, .045],
                       [.510, .62347, .08712], [.506, .627, .134],
-                      [.504, .632, .174], [.501, .633, .192]])
+                      [.502, .630, .167], [.499, .631, .180]])
     flange.sweep(spine + [-.001, .007, 0], 1., Y, section=rounded(.014, .036, .003, 3))
     flange.sweep(spine + [.014, -.0015, 0], 1., Y, section=rounded(.019, .010, .004, 4))
     retaining_screw(part, np.array([.512, .620, .123]), radius=.003)

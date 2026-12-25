@@ -3,7 +3,7 @@
 import numpy as np
 from trim_section import section
 from cabin_stations import station
-from surfaces import X, Y, Z, catmull_rom, retaining_screw, rounded
+from surfaces import X, Y, Z, catmull_rom, retaining_screw, rounded, triangles
 
 AXES = (Y, -X, Z)
 
@@ -18,27 +18,43 @@ def kick_wall(part, side):
     sections = []
     # Station, half width and height under the ledge. Finish behind the
     # stiff kick plate. The attachment flange carries the load of the pouch.
-    for y, x, top in (
+    stations = np.array([
             (233, 501.65, 268), (290, 501.65, 262), (361, 500, 249),
             (408, 499, 248), (500, 497, 241), (565, 498, 245),
             (605, 499, 253), (640, 497, 261), (688, 496, 271),
             (715, 490, 276), (766, 467, 214), (845, 456, 159),
-            (954, 433, 138), (1045, 405, 119)):
+            (954, 433, 138), (1045, 405, 119)])
+    # The upper wall is vacuum formed around the angled outlet. Cut the
+    # meridians closely at the valve, opening out on the flatter fields.
+    cx, cy, cz = (489.75, 608.696, 188.02) if side > 0 else (482, 568.716, 164)
+    courses = np.unique(np.r_[stations[:, 0], np.arange(541, 690, 8)])
+    for y in courses:
+        x, top = [np.interp(y, stations[:, 0], a) for a in stations.T[1:]]
         # The lower sweep is behind the kick plate. Shallow formed lines
         # fade out on the jamb, below the underside of the shelf.
         crease = 208 - .34*(y-230)
         flat = np.interp(y, [233, 395, 520, 710, 1045], [0., 1., 1., .7, 0.])
         # Continue behind the kick panel. Avoid a second face against the
         # floor: the blue return itself closes the well below this land.
-        heel = np.interp(y, [233, 350, 615, 795, 1005, 1045], [-418, -315, -254, -241, -212, -204])
+        heel = np.interp(y, [233, 350, 615, 795, 1005, 1045], [-418, -408, -404, -241, -212, -204])
         cove = np.interp(y, [233, 470, 565, 715, 810, 1045], [-30, -67, -86, -126, -157, -179])
-        seat = np.interp(y,[233, 520, 565, 606, 653, 760, 1045], [0,0,6,13,6,0,0])
-        lower = np.interp(y, [233, 350, 610, 740, 870, 1005, 1045], [451, 477, 483, 476, 451, 414, 397])
+        lower = np.interp(y, [233, 350, 610, 740, 870, 1005, 1045], [465, 477, 483, 476, 451, 414, 397])
         face = [(lower, heel), (x-5, cove-22), (x-2, cove-7), (x+1, cove),
-                (x-1, cove+5), (x-2, cove+18),
-                (x-3, crease-34), (x, crease-10), (x+flat*5, crease),
-                (x+seat, crease+5), (x+seat, top-18), (x+2, top)]
-        back = [(x+10, top), (x+seat+7, crease), (x+5, cove), (lower+6, heel)]
+                (x-1, cove+5), (x-2, cove+18), (x-3, crease-34)]
+        # The inside field rolls in towards the nozzle. Its centre sits
+        # back inside the dark bore. Do not pass a wall across the dish.
+        for z in np.linspace(crease-10, top, 23):
+            r = np.hypot((y-cy)*1.077, z-cz)
+            field = x + 5*flat*np.clip(1-abs(z-crease)/7, 0, 1)
+            axis = cx - .40*(y-cy)
+            depth = np.interp(r, [0, 22, 25, 27, 30, 33, 36, 40, 46],
+                              [29, 11, 3, 1.5, 1.3, 2, 4, 7, 9])
+            t = np.clip((r-34)/39, 0, 1)
+            blend = t*t*(3-2*t)
+            face.append(((axis+depth)*(1-blend) + field*blend, z))
+        back = [(max(x+8,face[-1][0]+4), top),
+                (max(x+8, max(p[0] for p in face)+5), (top+crease)/2),
+                (x+7, crease-11), (x+6, cove), (lower+6, heel)]
         # The first land follows the raked leading edge of the moving
         # card. Finish the second course on the same slope at half depth.
         def course(z):
@@ -50,15 +66,23 @@ def kick_wall(part, side):
         sections.append([(side*u, course(z), z) for u,z in face+back])
     section(part("DoorTrim", "KickWall"), .001*np.array(sections))
 
-    # A recessed circular flange under the curved upholstery. The valve
-    # itself belongs to the windscreen assembly and stays on its own axis.
-    centre = np.array([.48975, .608696, .18802] if side > 0 else [-.458, .612716, .221])
-    normal = -side*X - .4*Y
-    part("DoorTrim", "VentSeat").revolve(centre, normal, [
-        (-.021, .051), (-.016, .049), (-.010, .041), (-.005, .036),
-        (-.004, .032), (-.012, .031), (-.025, .035)], 32, True)
-    for y, z in ((.642, .244), (.525, .119), (.272, .215), (.263, .157)):
-        retaining_screw(part, [side*.497, y, z], -side*X, .0035)
+    # Seat the washers on the actual courses, including the shoulder.
+    for y, z in ((642, 244), (525, 119), (272, 215), (263, 157)):
+        xs = [np.interp(z, np.array(r)[:-5,2], np.array(r)[:-5,0]) for r in sections]
+        us = [np.interp(z, np.array(r)[:-5,2], np.array(r)[:-5,1]) for r in sections]
+        cup(part, .001*np.array([np.interp(y, us, xs), y, z]), -side*X)
+
+
+def cup(part, p, n):
+    """Recessed Phillips screw inside a bright swaged finishing washer."""
+    p = np.array(p)
+    part("Brushed", "Cups").revolve(p,n, [
+        (-.0014,.0055), (.0003,.0056), (.0013,.0049), (.0015,.0038),
+        (.0004,.003), (-.0014,.0028)], 12, True)
+    part("Fasteners").revolve(p,n, [(-.001,.0029), (.0007,.003), (.001,.0023)], 12)
+    up = X if abs(n[2]) > .5 else Z
+    for d in (.8*up+.6*Y, .8*Y-.6*up):
+        part("Retainer").bar(p+.001*n-.0018*d, p+.001*n+.0018*d, .00037, 5)
 
 
 def kick_return(part, side):
@@ -75,13 +99,17 @@ def kick_return(part, side):
             (x+depth*.30, low+min(5, .25*(high-low))), (x+depth*.42, low), (505, low))])
     section(part("DoorTrim", "KickPanel"), .001*np.array(rows))
     for y, z in ((.428, .097), (.397, .093)):
-        p = np.array([side*.477, y, z])
-        part("Brushed").revolve(p, Z, [(-.003,.006), (.001,.006), (.002,.005)], 16)
-        retaining_screw(part, p+.002*Z, Z, .004)
-    retaining_screw(part, [side*.484, .274, -.049], -side*X, .003)
+        cup(part, [side*.478, y, z], Z)
+    cup(part, [side*.482, .274, -.049], -side*X)
     joint = .001*np.array([(side*x, jamb_edge(z)+6.5, z) for x,z in (
         (502, 272), (502, 211), (502, 91), (496, -35), (482, -180),
         (463, -346), (460, -378))])
+    toe = []
+    for y, x, z in ((288, 471, -317), (296, 465, -315), (310, 456, -310),
+                    (336, 449, -305), (355, 446, -305)):
+        toe.append([(side*u, y, h) for u,h in [(x, z), (x+2, z-10), (x, -375),
+                    (x-5, -406), (x+6, -417), (485, -381), (492, z)]])
+    section(part("DoorTrim", "JambToe"), .001*np.array(toe))
     part("WindowTaupe").sweep(joint, 1., X, section=rounded(.012, .012, .004, 3))
     part("Retainer").sweep(joint-.003*Y, .0022, X, 7)
 
@@ -89,7 +117,10 @@ def kick_return(part, side):
 def kick_plate(part, side):
     """Hard kick plate behind each map pocket with a rolled front corner."""
     plate = []
-    for y in (350, 425, 485, 578, 616, 618, 650, 705, 740, 810, 882, 942, 1005):
+    # The blue facing stops short of the firewall. The grey backing
+    # follows the footwell to the bulkhead behind it (0409).
+    end = 966 if side > 0 else 1005
+    for y in (350, 425, 485, 578, 616, 618, 650, 705, 740, 810, 882, 942, end):
         x = np.interp(y, [350, 580, 720, 830, 1005], [452, 455, 452, 434, 389])
         foot = np.interp(y, [350, 575, 700, 845, 1005], [444, 432, 412, 392, 321])
         top = np.interp(y, [350, 565, 610, 660, 930, 1005],
@@ -100,6 +131,8 @@ def kick_plate(part, side):
             # Roll behind the second clear sleeve, then into the pedal well.
             foot = np.interp(y, [350, 690, 845, 964, 1005], [444, 435, 426, 421, 321])
             x = max(x, foot+2)
+        if side > 0:
+            foot = max(foot, 383)
         if side > 0 and y < 618:
             top = -367
         mid = .5*(top+bottom)
@@ -113,28 +146,52 @@ def kick_plate(part, side):
 
 def map_pocket(part):
     """0395 and 0398. The forward eye is at (419, 688, -188) on the fixed side."""
-    rows = []
-    for a,b,c,d,e,f in (
+    anchors = np.array([
             (431,439,-213, 440,459,-392), (421,448,-211, 430,467,-391),
             (410,486,-203, 424,502,-395), (409,548,-201, 421,575,-398),
             (411,610,-202, 418,650,-401), (416,663,-199, 415,721,-404),
-            (420,693,-193, 416,747,-407), (425,705,-192, 424,754,-406)):
-        rows.append([(a,b,c), (a-1,b,c-9), (a-2,b,c-22), (a,b,c-25),
-                     (.5*(a+d)-4,.5*(b+e),.5*(c+f)), (d-2,e,f+9), (d,e,f)])
+            (420,693,-193, 416,747,-407), (425,705,-192, 424,754,-406)])
+    rows = []
+    # Bias-cut hide gathers in diagonal folds under the eyelets. Let
+    # the face fall slack towards the middle but tension the rolled hem.
+    courses = catmull_rom(anchors, 4)
+    for j, row in enumerate(courses):
+        top, base = row[:3], row[3:]
+        t = j / (len(courses)-1)
+        face = []
+        for u in (0., .022, .055, .095, .123, .14, *np.linspace(.19, 1., 14)):
+            a, b, c = top*(1-u) + base*u
+            soft = np.sin(np.pi*t)
+            line = np.exp(-((u-.10-1.54*t)/.070)**2)
+            ridge = np.exp(-((u-.185-1.54*t)/.114)**2)
+            pull = np.exp(-((u-2.9*(1-t))/.082)**2)
+            ripple = 11.4*line - 13.5*ridge + 6.9*pull
+            fullness = 8*np.sin(np.pi*u) + 3*np.exp(-((u-.055)/.046)**2)
+            x = a - fullness*soft + ripple*np.sin(np.pi*u)**.45
+            face.append([x, b, c-6*soft*(1-u)])
+        rows.append(face)
     skin = .001*np.array(rows)
-    part("Pocket", "MapPockets").brow(np.concatenate((skin, skin[:, ::-1]+.004*X), axis=1),
-                                        hard_sides=True)
-    lip = catmull_rom(skin[:,0], 3)
-    part("Pocket", "Piping").sweep(lip, .0045, Z, 10)
-    part("Retainer", "PocketWelts").sweep(lip+.002*X+.003*Z, .00145, Z, 7)
-    part("Pocket", "Piping").sweep(skin[:,2], .00135, X, 6)
+    # Match diagonals on both faces so the lining cannot pierce a deep fold.
+    flap = part("Pocket", "MapPockets")
+    ids = np.arange(skin.shape[0]*skin.shape[1]).reshape(skin.shape[:2])
+    faces = triangles(ids[:-1,:-1], ids[1:,:-1], ids[1:,1:], ids[:-1,1:])
+    flap.add(skin, faces)
+    flap.add(skin+.003*X, faces[:,::-1])
+    rim = np.r_[ids[:,0], ids[-1,1:], ids[-2::-1,-1], ids[0,-2:0:-1]]
+    edge = skin.reshape(-1,3)[rim]
+    a = np.arange(len(edge))
+    b = np.roll(a,-1)
+    flap.add(np.vstack((edge, edge+.003*X)), triangles(b, a, a+len(a), b+len(a)))
+    hem = part("Pocket", "Piping")
+    hem.sweep(skin[:,0], 1., Z, section=rounded(.011,.010,.0045,3))
+    hem.sweep(skin[:,4], .00125, X, 6)
     # Side folds return to the board, leaving the mouth open.
     for end in skin[[0,-1]]:
-        part("Pocket").sweep(end, 1., X, section=rounded(.028,.004,.0018,2))
+        hem.sweep(end+.0125*X, 1., X, section=rounded(.025,.004,.0018,2))
     for x,y,z in ((419,688,-188), (432,445,-215), (438,451,-403), (418,734,-404)):
         stud = .001*np.array([x,y,z])
-        part("Pocket").box(stud+.016*X, (.023, .032, .024), .010, 4, AXES, .003)
-        part("Alloy").revolve(stud,-X,[(-.008,.008), (0,.008), (.002,.006)],18)
+        hem.box(stud+.0056*X, (.011, .029, .023), .009, 3, AXES, .002)
+        part("Alloy").revolve(stud,-X,[(-.002,.008), (0,.008), (.002,.006)],18)
         part("Brass").bar(stud-.002*X, stud-.003*X, .0036, 14)
 
 
@@ -155,11 +212,11 @@ def upholstery(leaf, side):
     """One pressed card per leaf. Keep the fixed half of the jamb on the fuselage."""
     # Rounded lower corners, parting line behind the post and flush lands
     # beneath the window seal. The kick plate stays forward of this seam.
-    cards, ledge = [], []
+    cards, ledge, welt = [], [], []
     for y, bottom in [(-544, -311), (-541, -330), (-533, -350), (-519, -362),
                       (-495, -365), (-450, -367), (-350, -368), (-215, -368),
                       (-90, -368), (0, -368), (86, -368), (152, -368), (190, -368),
-                      (218, -365), (229, -358)]:
+                      (205, -367), (216, -364), (224, -358), (228, -350), (229, -339)]:
         # Lower leading edge inclines forward under the latch. Both faces
         # lie above the threshold when the door swings outward.
         crown = 277
@@ -168,21 +225,44 @@ def upholstery(leaf, side):
         def at(x, z):
             rake = np.interp(y, [-544, -280, 0, 229], [0, 4, 19, 55])
             taper = np.interp(z, [bottom, -220, -50, seam], [16, 7, 0, 0])
-            edge = jamb_edge(z) if y == 229 else y+rake*(seam-z)/(seam-bottom)
+            # Leave a landing for the 3.8 mm welt below the fixed
+            # jamb bead. The turned corner must clear it at first opening.
+            edge = y + rake*(seam-z)/(seam-bottom) - 6*np.clip((y-190)/39, 0, 1)
+            if y == 229:
+                edge = jamb_edge(z) - 6
             return (side*(x-taper), edge, z)
         face = [at(x,z) for x,z in (
-            (505, bottom), (501, bottom+5), (501, -184), (503, -174),
+            (511, bottom), (505, bottom+1), (501, bottom+4),
+            (499, bottom+10), (499, bottom+20), (501, -184), (503, -174),
             (502, -169), (501, -164), (501, 39), (503, 99),
             (502, seam-21), (501.65, seam-11), (504, seam-7), (504, seam+9))]
         back = [at(519, seam+9), at(522, 99), at(522, -174), at(519, bottom)]
         cards.append(face+back)
-        ledge.append([(side*x, y, z) for x,z in (
+        welt.append(at(500, bottom+6))
+        if y == -544:
+            aft = [at(501, h) for h in (seam-6, 86, -80, -180, -240, -290)]
+        if y == 229:
+            front = [at(501, h) for h in (-315, -260, -215, -180, -80, 80, seam-6)]
+        ledge.append([(side*x, y - 6*np.clip((y-190)/39, 0, 1), z) for x,z in (
             (521, seam-9), (505, seam-9), (501.65, seam-5), (501.65, seam+6),
             (501.65, crown-8), (503, crown-3), (510, crown), (542, crown), (542, seam))])
     section(leaf("DoorTrim", "DoorCards"), .001*np.array(cards))
+    cord = .001*np.array(aft + welt + front + [row[1] for row in ledge[-2:0:-1]])
+    leaf("DoorTrim", "DoorCards").sweep(cord, .0038, X, 8, closed=True)
+    # The compressible skirt runs outside the threshold and turns up
+    # inside the jamb. It leaves with the leaf on opening.
+    skirt = []
+    for y, z in [(-544, -302), (-538, -339), (-519, -357), (-496, -362),
+                 (-395, -363), (-265, -363), (-85, -363), (95, -363),
+                 (180, -362), (233, -362), (253, -358), (267, -349),
+                 (275, -335), (278, -316)]:
+        skirt.append([(side*x,y,h) for x,h in [(498,z+6), (501,z), (510,-376),
+                      (512,-378), (515,-373), (515,z+6)]])
+    section(leaf("WindowTaupe", "Skirt"), .001*np.array(skirt))
     section(leaf("DoorTrim", "WindowLedge"), .001*np.array(ledge))
     for y,z in ((.196,.179),(.204,-.055),(-.456,.182),(-.462,-.11),(.16,-.337)):
-        retaining_screw(leaf, [side*(.499 if z>-.15 else .486), y, z], -side*X, .003)
+        x = np.interp(z, [-.337, -.22, -.05, .1, .18], [.484, .494, .501, .503, .502])
+        cup(leaf, [side*x, y, z], -side*X)
 
 
 def pull(leaf, side):

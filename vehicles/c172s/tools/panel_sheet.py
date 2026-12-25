@@ -36,6 +36,11 @@ def grid(left, right, holes):
     """Map a rectangular lattice onto the arched shoulders outside the apertures."""
     xs = stations(left, right, [x for hole in holes for x in hole[:2]])
     zs = stations(BOTTOM, .305, [z for hole in holes for z in hole[2:]])
+    if right > .367:
+        # Carry the local radius to the two edges of the service placard.
+        for height in (.18, .194, .202, .211, .272, .277, .284):
+            if np.min(abs(zs-height)) > .002:
+                zs = np.sort(np.append(zs, height))
     x, z = np.meshgrid(xs, zs)
     keep = np.ones((len(zs) - 1, len(xs) - 1), dtype=bool)
     for a, b, c, d in holes:
@@ -60,19 +65,27 @@ def grid(left, right, holes):
 
     # Relax the unpierced shoulders. The adjacent fuselage edges need
     # even spacing too, independent of the row heights around the bores.
-    outer = abs(xs) > .36701
-    for col in (0, -1):
-        if outer[col]:
-            z[:, col] = np.linspace(BOTTOM, z[-1, col], len(z))
-    # The outboard corner follows the inclined screw land. Set the
-    # boundary after spacing its vertical stations, before relaxation.
-    x += np.clip((x - .376) / .106, 0, 1) * np.interp(
-        z, [BOTTOM, .0, .087, .134, .188, .24], [.010, .012, .022, .026, .027, 0.])
-    # The upper return overhangs the edge of the lower flange. Follow the
-    # seam behind the light in 0397 and 0411, easing back to the rack.
-    x += np.clip((x - .367) / .078, 0, 1) * np.interp(
-        z, [.12, .17, .188, .211, .232, .2515, .266, .279, .292],
-        [0., .011, .010, .022, .033, .031, .024, .011, 0.])
+    outer = xs < -.36701
+    if outer[0]:
+        z[:, 0] = np.linspace(BOTTOM, z[-1, 0], len(z))
+        # Port cheek runs up behind the four lamp tabs, nearly vertical
+        # in 0393. The auxiliary switch sheet remains on its original lands.
+        rim = np.interp(z[:,0], [.083, .125, .156, .188], [.482, .503, .504, .498])
+        x[:,0] = -rim
+        top = x[-1,:] < -.367
+        x[-1,top] = np.interp(z[-1,top], [.188,.21,.232,.25,.274,.292],
+                              [-.498,-.491,-.471,-.45,-.416,-.374])
+    # Horizontal courses below the light avoid a fan of skinny cells
+    # at the lower screw. Retain the exact last aperture edge.
+    starboard = xs > .36701
+    if starboard.any():
+        z[:, starboard] = (zs - .013 * np.clip((zs - .277) / .028, 0, 1))[:, None]
+        x[:, starboard] = .367 + (shoulder_edge(z[:, starboard]) - .367) * t[:, starboard]
+        # The service label needs a flat land. Run two adjacent courses
+        # along its edge and the first bend under the glass retainer.
+        fold = np.interp(z[:, -1], [.17, .18, .188, .194, .202], [0, .4, 1, 1, 0])
+        for col, value in ((-3, .475), (-2, .486)):
+            x[:, col] = x[:, col] * (1-fold) + value * fold
     for _ in range(20):
         for a in (x, z):
             mean = (a[2:, 1:-1] + a[:-2, 1:-1] + a[1:-1, :-2] + a[1:-1, 2:]) / 4
@@ -86,6 +99,14 @@ def grid(left, right, holes):
     ordered = [np.where(flip, j, i) for i, j in zip(corners, [b, c, d, a])]
     used, faces = np.unique(triangles(*ordered), return_inverse=True)
     return np.stack([x.ravel()[used], np.zeros(len(used)), z.ravel()[used]], 1), faces
+
+
+def shoulder_edge(z):
+    """Edge through the starboard land and the drawn lip below the flutes."""
+    return np.interp(z, [BOTTOM, 0, .087, .134, .170, .180, .188, .202,
+                         .211, .226, .24, .2515, .266, .279, .286, .292],
+                     [.492, .494, .504, .521, .520, .519, .502, .490,
+                      .478, .464, .452, .441, .425, .408, .391, .372])
 
 
 def setback(x, z):
@@ -103,7 +124,18 @@ def setback(x, z):
     blend = np.clip((.155 - z) / .090, 0, 1)
     shoulder = np.interp(x, [.1717, .172, .182, .422, .482],
                          [0., .00272, .00263, .00058, 0.])
-    return left + .053 * np.maximum(x - .172, 0) + shoulder * blend
+    # Form the return in the pierced sheet itself. Only the outer
+    # bend rolls aft over the shroud, preserving both drilled lands.
+    turn = np.interp(z, [.102, .134, .17, .18, .188, .194, .202, .211, .226, .251, .266, .279, .292],
+                     [0., .004, .001, 0., .018, .022, .024, .025, .026, .026, .025, .023, .005])
+    span = np.interp(z, [.18, .194, .206, .226, .251, .266, .277, .292],
+                     [.012, .032, .053, .058, .056, .034, .006, .017])
+    t = np.clip(1 + (x - shoulder_edge(z)) / span, 0, 1)
+    # The lip clears the felt behind the lower screw but leaves the
+    # washer plane unbroken. Fade into the round above the label.
+    crease = np.interp(z, [.18, .188, .194, .202], [0, 1, 1, 0])
+    t = (1-crease)*t + crease*np.clip((x-.475)/.012, 0, 1)
+    return left - turn*t*t*(3-2*t) + .053 * np.maximum(x - .172, 0) + shoulder * blend
 
 
 def extrude(mesh, lattice, front, back, joint_x=None):
