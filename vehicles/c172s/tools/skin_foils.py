@@ -194,23 +194,24 @@ def wing_row(x, section):
         row = fixed(x, nose, aft, z, end, 0.106 - 0.023 * (x - 0.48) / (OUTER - 0.48),
                     radius + 0.001)
         row = wing_camber(row, x)
-        if x < .57:
-            # The inboard rib tucks behind the glass. Turn the nose
-            # tangent progressively into the roof, including the lower
-            # quadrant, instead of exposing a flat rib through the screen.
-            tuck = np.interp(x, [.478, .505, .527, .544, .57], [1, .93, .72, .34, 0])
-            front = np.clip((row[:, 1] + .18) / .63, 0, 1)
-            # Behind the leading edge the root is full-depth at the
-            # antenna flange. The inboard return follows the roof.
-            rear = np.interp(x, [.478, .505, .519], [1, .20, 0])
-            blend = np.clip((row[:, 1] + .40) / .58, 0, 1)
-            tuck = rear + (tuck - rear) * blend**2 * (3 - 2 * blend)
-            row[:, 1] -= .165 * front**2 * tuck
-            # Carry the profile into the roof aft of the header. Compress
-            # both surfaces to the depth of the roof return at the inner rib.
-            z = np.interp(row[:, 1], [-.85, -.65, -.40, -.18, 0, .15, .285],
-                          [.569, .609, .635, .658, .662, .645, .621])
-            row[:, 2] += tuck * (z + .28 * (row[:, 2] - .70) - row[:, 2])
+        if x < .548:
+            # Only the last 46 mm roll around the closing rib. The rolled
+            # nose sits ahead of the header. The rear flange dies into the rail.
+            turn = np.clip((.548 - x) / .046, 0, 1)
+            roll = 1 - np.sqrt(1 - turn * turn)
+            y = row[:, 1].copy()
+            centre = np.interp(y, [-.85, -.45, 0, .225, .37, .45],
+                               [.585, .636, .680, .693, .696, .700])
+            depth = np.interp(y, [-.85, -.40, .10, .30, .45],
+                              [.68, .83, .88, .89, .92])
+            row[:, 1] -= .042 * roll * np.clip((y - .04) / .37, 0, 1)
+            row[:, 2] += roll * depth * (centre - row[:, 2])
+        if x < .575:
+            # The return above the post must clear the fixed glass and seal
+            # before it runs into the lower wing skin. Keep the nose tangent.
+            relief = np.interp(x, [.502, .520, .536, .548, .575], [.648, .637, .622, .611, .59])
+            clearance = np.interp(row[:, 1], [.06, .205, .31, .390], [0., 1., 1., 0.])
+            row[:, 2] += clearance * np.maximum(0., relief - row[:, 2])
         if not flap:
             # IMG_0455. The rotating nose comes closest to the lower lip
             # near midspan. Fit the two edges separately to the hinge sweep.
@@ -290,9 +291,16 @@ def flap_root(assembly, side):
 def leading_fillet(assembly, side):
     """Continue the nose radius inboard of the constant-chord wing panel."""
     root = assembly.group("Airframe/WingServices", "wing_structure")("WhitePaint", "RootNose")
-    ribs = [.478, .485, .494, .505, .519, .527, .538, .544, .555, .575]
+    ribs = [.502, .5028, .505, .509, .514, .520, .529, .536, .548, .562, .575]
     rows = np.array([wing_row(x, "Flap") for x in ribs]) * [side, 1, 1]
     foil(root, rows, side < 0)
+    # The joining line turns right round the leading edge on both caps.
+    hardware = assembly.group("Airframe/WingServices", "wing_hardware")
+    rim = wing_row(.608, "Flap")[8:26] * [side, 1, 1]
+    n = unit(np.cross(np.gradient(rim, axis=0), X))
+    hardware("Seam", "RootSeam").sweep(rim + .00035*n, .00112, X, 8)
+    for j in (3, 6, 10, 13):
+        stud(hardware("Fasteners", "CapScrews"), rim[j] - side*.011*X, n[j], .0026)
 
 
 def flight_surfaces(assembly, base):

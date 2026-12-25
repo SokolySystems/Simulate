@@ -126,8 +126,11 @@ materials or changing the panel, glare shield or base skin.
 ## Windscreen and wing junction
 
 Use the exported rim after the section correction. The 65 header
-vertices continue onto the first roof row. The root nose carries the
-wing section inboard from |X| 570 to 478 mm. The 4 mm seal on the
+vertices continue onto the first roof row. The full wing section runs to |X| 548 mm.
+A separate rounded nose ends at |X| 502 mm, with its seam at 608 mm.
+The nose projects to Y 449 mm, 189 mm ahead of the post ends. The lower
+return clears the upper corner of the glazing. The opaque bond follows
+the roof from the clear opening up to the near-level crown. The 4 mm seal on the
 glass side of the header replaces the broad corner plate. Each post
 has 16 points and shares its last point with the header at |X| 538,
 Y 260, Z 610 mm. The centre of the opening is at Y 236, Z 693.9 mm.

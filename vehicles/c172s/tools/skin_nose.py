@@ -258,17 +258,20 @@ def inlet(part, side):
     grid(part("WhitePaint"), rings, side < 0, True)
     # Continue the split below the three screws along the inner return.
     # Including the diagonals keeps the bead on both triangles of each fold.
-    def crossing(a, b):
-        return a + (b - a) * ((SPLIT - a[2]) / (b[2] - a[2]))
+    def crossing(a, b, height=SPLIT):
+        return a + (b - a) * ((height - a[2]) / (b[2] - a[2]))
 
     seam = [crossing(rings[1][58], rings[1][59])]
     for a, b in zip(rings[1:], rings[2:]):
         seam.extend((crossing(a[58], b[59]), crossing(b[58], b[59])))
     part("LapEdge", "DuctJoint").sweep(seam, .00074, Z, 6)
+    # The outboard split falls slightly around the lower cheek in both
+    # close-ups. Preserve the tooling and the inboard three-screw datum.
     out = []
+    height = SPLIT - .003
     for row in rings:
-        j = np.flatnonzero((row[:-1, 2] >= SPLIT) & (row[1:, 2] < SPLIT))[0]
-        out.append(crossing(row[j], row[j + 1]))
+        j = np.flatnonzero((row[:-1, 2] >= height) & (row[1:, 2] < height))[0]
+        out.append(crossing(row[j], row[j + 1], height))
     part("LapEdge", "DuctJoint").sweep(out, .00078, Z, 6)
     back = rings[-1].copy()
     back[:, 1] = 1.767
@@ -279,14 +282,19 @@ def inlet(part, side):
         # The three fasteners straddle the split, on its raised edge.
         # Follow the throat between stations so the heads stay seated.
         p = rings[ring][60]
-        p = p + .0013 * unit(rings[ring + 1][60] - p) + .0003 * Z
+        along, up = .0013, .0003
+        if side < 0:
+            # Port centre screw lies further down the duct, last one
+            # slightly nearer the lip. Shared by 0438 and 0439.
+            along, up = {1: (.0013, .0003), 3: (.00186, .00055), 5: (.0006, -.0001)}[ring]
+        p = p + along * unit(rings[ring + 1][60] - p) + up * Z
         stud(part("Fasteners"), p, unit(side * X + rake * Y), 0.0049)
     return rings[0]
 
 
 def cylinder_bank(part, side):
-    """Folded plain shield close to the lip. The cooler sits well back in shadow."""
-    x0, x1, front, top = ((0.189, 0.336, 1.893, 0.036) if side < 0
+    """Folded shield with a separate lower return and a recessed fin bank."""
+    x0, x1, front, top = ((0.195, 0.336, 1.893, 0.030) if side < 0
                           else (0.238, 0.326, 1.888, 0.058))
     plate = part("Shield")
     span = x1 - x0
@@ -295,12 +303,14 @@ def cylinder_bank(part, side):
     plate.box(p - 0.006 * Y, (span, 0.015, 0.002), 0.0008, 2)
     if side < 0:
         # Rivet line along the folded edge and vertical joint in 0437.
-        for x in np.linspace(.198, .305, 8):
+        for x in np.linspace(.201, .305, 8):
             stud(part("Rivet", "ShieldButtons"), [-x, front + .002, top - .007], Y, .0018)
-        plate.box((-.225, front + .003, -.030), (.001, .002, .078))
-        # The two domed screws sit at different levels on the overlapping return.
-        plate.box((-.207, front + .002, -.051), (.036, .003, .056), .002, 2)
-        for x, z, depth in ((.202, .002, .002), (.220, -.030, .0035)):
+        # Lower return steps inward towards the harness. The vertical
+        # joint on its outboard edge catches the light in 0437.
+        plate.box((-.208, front + .0038, -.051), (.050, .004, .058), .002, 2)
+        part("Baffle", "Fold").box((-.208, front + .0059, -.022), (.049, .0006, .0016))
+        part("Baffle", "Fold").box((-.233, front + .0059, -.048), (.0016, .0006, .052))
+        for x, z, depth in ((.207, .002, .002), (.226, -.031, .0058)):
             stud(part("Fasteners"), np.array([-x, front + depth, z]), Y, 0.005)
         # The lower line turns down just inside the shield. Two short
         # metal collars stand out against the hose in the port opening.
@@ -321,8 +331,8 @@ def cylinder_bank(part, side):
     # Parallel fins visible above the folded baffle in the port inlet.
     for i in range(26):
         x = side * (-.063 + i * .0051)
-        part("Oxide", "CoolingFins").box(
-            cooler + [x, .019, .005], (.0017, .019, .121), .0006, 1
+        part("FinAlloy", "CoolingFins").box(
+            cooler + [x, .019, -.004], (.0019, .019, .139), .0006, 1
         )
     lead = np.array([[.203, 1.842, -.052], [.186, 1.85, -.028],
                      [.193, 1.85, .025], [.199, 1.847, .079], [.194, 1.783, .14]])
@@ -401,7 +411,11 @@ def bowl(assembly):
         for a, b in [(.116, .1601), (.359, .412)]:
             # Continue the split onto the rolled lip of each intake.
             # Both runs end on solid sheet before the intake throat.
-            edge = [front.point((SPLIT, s * x), 1, .00034) for x in np.linspace(a, b, 17)]
+            def split_height(x):
+                return SPLIT - .003 * np.interp(x, [.2, .32, .359, .412], [0, 1, 1, 0])
+
+            edge = [front.point((split_height(x), s * x), 1, .00034)
+                    for x in np.linspace(a, b, 17)]
             part("Seam").sweep(edge, .00069, Z, 6)
 
 
@@ -445,15 +459,15 @@ def joint_open(mesh, a, b, normal, flip):
         grid(mesh, [start, end], flip)
 
 
-def spinner_shell(cone, profile):
+def spinner_shell(cone, socket, profile):
     """Rolled sockets in the spinner follow the skew of the two blade roots in 0437."""
     c, s = circle(64)
     direction = np.outer(c, X) - np.outer(s, Z)
     body = np.array([r * direction + y * Y for y, r in profile])
     rear = []
     cone.cap(body[-1])
-    # Leave a separate YZ chart on either side of the first ten rings.
-    last = 10
+    # Leave a separate YZ chart on either side of the first eleven rings.
+    last = 11
     grid(cone, body[last:], wrap=True)
     for sign, start in ((1, 0), (-1, 32)):
         grid(cone, body[:last + 1, start + 9:start + 24])
@@ -465,19 +479,19 @@ def spinner_shell(cone, profile):
 
         # The scallop runs off the aft edge. Its opposite ends meet the
         # backplate on different tangents because the root is twisted.
-        arc = [(-12, 55), (-2, 55), (8, 53), (16, 50), (23, 45), (30, 39),
-               (40, 27), (48, 15), (55, 1), (62, -13), (67, -27),
-               (70, -40), (71, -50), (69, -60), (65, -67), (59, -72),
-               (53, -74), (44, -74), (33, -70), (24, -65), (17, -62),
-               (8, -61), (-2, -61), (-12, -61)]
+        arc = [(-12, 52), (-4, 53), (4, 52), (13, 49), (21, 44), (29, 38),
+               (40, 29), (51, 18), (61, 5), (69, -11), (74, -25),
+               (76, -37), (75, -48), (72, -58), (67, -67), (60, -74),
+               (51, -77), (42, -77), (33, -74), (25, -69), (17, -63),
+               (9, -58), (-2, -53), (-12, -52)]
         rim = np.array([flank(y * .001, sign * z * .001) for y, z in arc])
         perimeter = np.vstack((chart[0, 0], rim, chart[:-1, -1],
                                chart[-1, :0:-1], chart[:0:-1, 0]))
         patch(cone, perimeter, (), (1, 2), sign < 0, flank, .010)
         back = rim.copy()
         back[:, 0] = sign * .081
-        grid(cone, [rim, back], reverse=True)
-        patch(cone, back, axes=(1, 2), flip=sign < 0)
+        grid(socket, [rim, back], reverse=True)
+        patch(socket, back, axes=(1, 2), flip=sign < 0)
         rear.extend([chart[0, 0], rim[0], back[0], back[-1], rim[-1]])
         rear.extend(body[0, start + 9:start + 23])
     patch(cone, rear, axes=(0, 2))
@@ -545,10 +559,10 @@ def accessories(assembly):
         ]
     )
     stations = np.asarray(catmull_rom(profile, 3))
-    spinner_shell(cone, stations)
+    spinner_shell(cone, spinner("HardRubber", "SocketReturn"), stations)
     rim, shoulder = np.interp([.006, .081], *stations.T)
     spinner("DoorSeal", "Backplate").revolve(
-        np.zeros(3), Y, [(-.016, .076), (-.016, .133), (-.013, .133), (-.013, .076)], 32, True
+        np.zeros(3), Y, [(-.016, .076), (-.016, .132), (-.013, .132), (-.013, .076)], 32, True
     )
     for t in np.arange(10) * np.pi / 5 + np.pi / 10:
         if abs(np.sin(t)) < .38:
@@ -559,18 +573,18 @@ def accessories(assembly):
         n = np.cos(t) * X + np.sin(t) * Z
         stud(spinner("Fasteners"), rim * n + 0.006 * Y, n, 0.0042)
     for side in (-1, 1):
-        # Removable filler flange seen behind the heel in 0440.
-        spinner("WhitePaint", "Filler").box(
-            (side * .104, -.012, 0), (.051, .004, .112), .002, 2)
-        # The removable tongue is curved in the same section as the cone.
-        yz = np.array([[-.011, -.072], [.012, -.073], [.026, -.072], [.036, -.069],
-                       [.029, -.062], [.018, -.057], [.006, -.055], [-.011, -.056]])
+        # Sloping edge of the filler against the bulb. Roll it around
+        # the cone with the shoulder of the tongue under the screw.
+        yz = np.array([[-.012, -.073], [.003, -.074], [.017, -.072], [.025, -.069],
+                       [.018, -.062], [.010, -.055], [.003, -.050], [-.005, -.048],
+                       [-.012, -.048]])
         r = np.interp(yz[:, 0], *stations.T)
         x = np.sqrt(r*r - yz[:, 1]**2)
-        tongue = [np.c_[x + d, yz] * [side, 1, side] for d in (-.0002, .0014)]
+        tongue = [np.c_[x + d, yz] * [side, 1, side] for d in (-.004, .001)]
         spinner("WhitePaint", "Filler").loft(tongue)
-        stud(spinner("Fasteners"), [.117 * side, .014, -.065 * side],
-             unit(side * (X - .5 * Z) + .15 * Y), .0037)
+        radial = side * unit(X - .485 * Z)
+        seat = np.interp(-.003, *stations.T) + .0012
+        stud(spinner("Fasteners"), seat * radial - .003 * Y, radial, .0037)
         radial = side * unit(.1218 * X - .023 * Z)
         n = unit(radial + .42 * Y)
         stud(spinner("Fasteners"), shoulder * radial + .081 * Y, n, .0045)
@@ -579,11 +593,16 @@ def accessories(assembly):
         blade = prop("PropBladeSatinBlack", "PropellerBlades")
         white = prop("PropTipWhite", "PropellerSafetyTips")
         rings = []
-        a, b = circle(20)
+        a, b = circle(28)
         for span, chord, height in [
-            (0.084, 0.102, 0.042),
-            (0.134, 0.134, 0.044),
-            (0.18, 0.128, 0.034),
+            (0.083, 0.138, 0.059),
+            (0.098, 0.148, 0.066),
+            (0.112, 0.151, 0.068),
+            (0.126, 0.146, 0.062),
+            (0.138, 0.142, 0.055),
+            (0.153, 0.135, 0.046),
+            (0.172, 0.130, 0.038),
+            (0.193, 0.128, 0.033),
             (0.238, 0.129, 0.029),
             (0.32, 0.137, 0.025),
             (0.44, 0.134, 0.022),
@@ -603,18 +622,21 @@ def accessories(assembly):
             # Section angles measured normal to the stopped shaft in 0436,
             # 0437 and 0457. The advancing blade shows the narrow edge in 0436.
             stations = (.09, .16, 0.26, 0.39, 0.56, 0.83)
-            pitch = np.radians(np.interp(span, stations, [-36, -33, -27, -23, -20, -13]))
-            offset = np.interp(span, stations, [.028, .031, 0.027, 0.024, 0.024, 0.028])
+            pitch = np.radians(np.interp(span, stations, [-30, -31, -27, -23, -20, -13]))
+            offset = np.interp(span, stations, [.038, .033, 0.027, 0.024, 0.024, 0.028])
             thick = Y * np.cos(pitch) - s * Z * np.sin(pitch)
             along = Y * np.sin(pitch) + s * Z * np.cos(pitch)
+            # The heel swells forward of the filler. Fade it out before
+            # the working section, leaving the pitch axis unchanged.
+            bulb = np.interp(span, [.086, .121, .147, .193], [0, .006, .004, 0])
             rings.append(
                 s * span * X
                 + offset * Y
-                - s * Z * np.interp(span, [.09, .133, .185, .26], [.013, .014, .006, 0])
+                - s * Z * np.interp(span, [.09, .133, .185, .26], [.014, .017, .010, 0])
                 + np.outer(a * height * (1 + 0.29 * b + max(0, .26 - span) * b**2) / 2, thick)
-                + np.outer(b * chord / 2, along)
+                + np.outer(b * chord / 2 - bulb * np.maximum(-b, 0)**3, along)
             )
-        for start, end, finish in [(0, 9, blade), (9, 10, white), (10, 11, blade), (11, 17, white)]:
+        for start, end, finish in [(0, 14, blade), (14, 15, white), (15, 16, blade), (16, 22, white)]:
             finish.loft(rings[start : end + 1], caps=False)
         blade.cap(rings[0][::-1])
         white.cap(rings[-1])
@@ -626,7 +648,7 @@ def badge(prop, rings, side):
     # Evaluate on the same ruled strips as the blade. Its front is curved
     # enough for a tangent disc to float at both ends.
     def on_blade(x, z, height):
-        row = [np.array(ring)[np.r_[-3:4]] for ring in rings[4:7]]
+        row = [np.array(ring)[np.r_[-4:5]] for ring in rings[9:12]]
         strip = np.stack([np.array([np.interp(z, side*r[:, 2], a) for a in r.T]) for r in row])
         return np.array([np.interp(x, side*strip[:, 0], a) for a in strip.T]) + height * Y
 

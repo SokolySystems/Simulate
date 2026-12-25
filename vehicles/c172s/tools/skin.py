@@ -27,7 +27,10 @@ FINISHES.update(
         "BayPaint": ((.175, .162, .15), .04, .71),
         "Rivet": ((0.701, 0.707, 0.724), 0.13, 0.258),
         "Baffle": ((0.065, 0.066, 0.068), 0.34, 0.51),
+        "HeaderBond": ((.032, .042, .058), .12, .19),
         "ProbeSteel": ((.31, .304, .289), .14, .71),
+        "FinAlloy": ((.314, .326, .351), .21, .47),
+        "GripPrimer": ((.574, .438, .203), .08, .78),
         "Shield": ((0.36, 0.352, 0.331), 0.39, 0.48),
         "BrakeSteel": ((0.211, 0.132, 0.093), 0.48, 0.59),
         "RunwayDust": ((.108, .101, .097), .0, .94),
@@ -42,7 +45,7 @@ FINISHES.update(
 )
 
 
-GRAIN = {"RunwayDust": .0025, "DryRubber": .0014, "RotorRust": .002,
+GRAIN = {"GripPrimer": .0016, "RunwayDust": .0025, "DryRubber": .0014, "RotorRust": .002,
          "BrakeCasting": .0017, "AxleSteel": .0011, "LapEdge": .003, "OxidisedClamp": .0018}
 
 FINE = ("Fasteners", "Pressings", "Bushing", "FixedKnuckles", "Hinge", "OilRings",
@@ -52,6 +55,7 @@ FINE = ("Fasteners", "Pressings", "Bushing", "FixedKnuckles", "Hinge", "OilRings
         "QuarterLap", "BoardingTread", "RootSleeve", "RootBead", "InboardSeam",
         "SaddleScrews", "CuffRivetsLeft", "CuffRivetsRight", "SaddleScrewsDark",
         "GroundTrimRivets", "HingeWeb", "HingeHem", "RootRing", "RootCollar",
+        "CoolingFins", "ShieldButtons", "Fold", "LineFerrules", "ScoopLip",
         "HarnessWrap", "CapSeam", "CuffScrews", "StabilizerLap", "BalanceBolts",
         "RootPivot", "RootBush", "StabilizerLip", "FlapLip", "PitotCollar")
 

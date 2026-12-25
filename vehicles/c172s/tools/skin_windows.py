@@ -162,7 +162,8 @@ def front(assembly):
         (grid[:, 0], unit(v[:, 0]), normal[:, 0]),
         (grid[:, -1], -unit(v[:, -1]), normal[:, -1]),
     ]:
-        surround(outer("WhitePaint"), edge, along, n,
+        finish = "HeaderBond" if len(edge) == grid.shape[1] else "WhitePaint"
+        surround(outer(finish), edge, along, n,
                  [(-.008, -.002), (-.008, .001), (.002, .002), (.002, -.002)])
         surround(outer("DoorSeal"), edge, along, n,
                  [(.001, -.002), (.001, .0015), (.004, .001), (.004, -.002)])

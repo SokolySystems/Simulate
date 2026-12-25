@@ -39,7 +39,7 @@ def sample_widths(meshes):
     """
     y0, y1, z0, z1 = -180, 100, -66, 60
     halves = np.zeros((2, y1 - y0 + 1, z1 - z0 + 1))
-    leaves = {"CabinWhite", "CabinStripe", "CabinGlass", "CabinTrim", "DoorRebates",
+    leaves = {"CabinWhite", "CabinStripe", "CabinGlass", "CabinTrim", "HeaderBond", "DoorRebates",
               "GearStruts", "NoseCowlingWhite"}
     for key, mesh in meshes.items():
         if key.rsplit("/", 1)[-1] not in leaves:

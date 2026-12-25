@@ -786,7 +786,12 @@ share the new rim. See the [roof junction](canopy.md#windscreen-and-wing-junctio
 Use both long edges of the lift strut to constrain the axis. The aft
 view in 0445 and the near cuts in 0432 and 0433 give the strongest
 port constraints. The starboard views disagree on the outer station.
-Use a symmetric installation and keep the feet fixed. The port stall
+With the feet fixed, the joint fit puts the wing attachment at |X| 2494,
+Y 98 mm. The tie-down passes through the lower forward part of the
+fairing at |X| 2360, Y 161, Z 483 mm. The ring in 0451 and strap in
+0445 constrain its station. Individual strut offsets still exceed
+15 mm. The D-shaped fresh air inlet at |X| 746 mm comes from the type
+views. The two-screw port cover follows 0436. The port stall
 warning slot at |X| 2.40 m is inferred from N112PZ and VH-VTD. The bare
 stretch in 0433 rules out the earlier 1.90 m placement. Recompute both
 light tables after moving the cuff, strut and wing fittings.

@@ -13,11 +13,12 @@ from stations import STRUT_X, STRUT_Y, TIE_X, TIE_Y
 from check_canopy import intersections
 from check_detail import TAILS, check, verify_mesh, verify_solid
 
-BODY = """CabinWhite CabinStripe CabinGlass CabinTrim DoorRebates GearStruts TailCone
+BODY = """CabinWhite CabinStripe CabinGlass CabinTrim HeaderBond DoorRebates GearStruts TailCone
 TailServices/Seam TailServices/Enamel NoseCowlingWhite NoseCowlingStripe
 CowlHardware/ServiceDoor Doors/Oil/OilDoor CowlHardware/DoorSeal CowlHardware/Heat
 CowlHardware/HardRubber NoseBowl/WhitePaint NoseBowl/Enamel NoseBowl/Baffle NoseBowl/HardRubber"""
-WING = "HighWingTrim WingLights/LandingLightCover WingServices/Seam WingServices/Enamel"
+WING = """HighWingTrim WingLights/LandingLightCover WingServices/Seam WingServices/Enamel
+WingServices/ScoopLip WingServices/ScoopMouth"""
 HUB = "Powerplant/PropellerHub/"
 X, Y, Z = np.eye(3)
 
@@ -97,13 +98,13 @@ def closed(meshes, names):
 def topology(meshes):
     closed(meshes, BODY)
     closed(meshes, WING)
+    closed(meshes, HUB + "Spinner " + HUB + "SocketReturn")
     closed(meshes, HUB + "PropellerBlades " + HUB + "PropellerSafetyTips")
     for key in meshes:
         if key.endswith("/Surface") or key in (
             "Fin",
             "Stabilizer",
             "Elevator/BalanceHorn",
-            HUB + "Spinner",
             "LiftStrutLeft",
             "LiftStrutRight",
             "MainGearLegLeft",
@@ -212,7 +213,7 @@ def contacts(m):
         footprint([0, -0.347, -0.540], s * X, "GearStruts", "MainGearLeg" + hand)
         footprint([0, 1.474, 0.028], s * X, "NoseCowlingWhite", "CowlHardware/Fasteners")
         footprint([s * 5.1, 0.198, 0.786], s * X, "HighWingTrim", "WingLights/WhitePaint")
-        footprint([s * TIE_X, TIE_Y, 1], -Z, "HighWingTrim", "WingServices/Forging")
+        footprint([s * TIE_X, TIE_Y, 1], -Z, "LiftStrut" + hand, "WingServices/Forging")
         footprint([0.3 * s, 0.765, -0.427], s * X, "CabinWhite", "ExteriorHardware/WhitePaint")
     footprint([-1.651, 0.314, 1], -Z, "HighWingTrim", "WingHardware/DoorSeal")
     footprint([0, -5.345, 0], Z, "Fin", "BeaconFoot")
@@ -230,6 +231,7 @@ def lining(stage, m):
         for name in (
             "CabinWhite",
             "CabinTrim",
+            "HeaderBond",
             "CabinGlass",
             "CabinStripe",
             "DoorRebates",
