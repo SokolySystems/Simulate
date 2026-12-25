@@ -247,6 +247,11 @@ fn a_table_of_another_size_is_refused_and_the_airframe_baked() {
 // A malformed nested USDA layer can leave a valid generic 172 and paint in the
 // stage. Check both sides of the skin/detail boundary before shipping a bake.
 fn check_skyhawk_layers(asset: &UsdAircraftAsset) {
+    let samples = occlusion::sample_count(asset.parts());
+    let triangles: usize = asset.parts().iter().map(|p| p.indices.len() / 3).sum();
+    println!("172S {samples} baked positions, {triangles} loaded triangles");
+    assert!(samples <= 250_000);
+    assert!(triangles <= 1_500_000);
     for suffix in [
         "/Airframe/Rivets/Cone",
         "/Airframe/CabinGlass",

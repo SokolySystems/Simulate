@@ -95,6 +95,10 @@ pub struct SurfaceDetail {
     pub relief: Relief,
     /// Exhaust soot over the part, if any.
     pub soot: Option<SootStreak>,
+    /// The model shares baked light across nearby vertices with similar normals.
+    pub share_light_probes: bool,
+    /// Fine hardware that casts shadows without receiving baked occlusion.
+    pub omit_occlusion: bool,
 }
 
 impl SurfaceDetail {

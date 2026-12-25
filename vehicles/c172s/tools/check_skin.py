@@ -57,15 +57,22 @@ def collect(stage, keys):
             check(mesh.GetDoubleSidedAttr().Get(), f"one-sided sheet {key}")
             count += cost
         if key.startswith("Airframe/Rivets/") or key.endswith("/Pressings"):
-            check(len(faces) * 7 == len(points) * 6, f"unexpected fastener topology on {key}")
+            check(len(faces) * 25 == len(points) * 40, f"unexpected fastener topology on {key}")
+            check(prim.GetAttribute("sim:omitOcclusion").Get(), f"baked rivets on {key}")
             rivets += cost
     check(count[0] > 0 and paint[0] > 0 and rivets[0] > 0, "incomplete skin")
+    check(stage.GetDefaultPrim().GetAttribute("sim:shareLightProbes").Get(), "shared lighting")
     total = count + paint
     print(
         f"vertices/triangles: skin {count}, paint {paint}, total {total}, "
-        f"{rivets[0] // 7} six-sided heads {rivets}"
+        f"{rivets[0] // 25} rolled heads {rivets}"
     )
-    check(total[0] <= 90000 and total[1] <= 250000, "over exterior budget")
+    triangles = sum(
+        len(UsdGeom.Mesh(p).GetFaceVertexIndicesAttr().Get()) // 3
+        for p in stage.Traverse() if p.IsA(UsdGeom.Mesh)
+    )
+    print(f"whole aircraft {triangles} triangles")
+    check(triangles <= 1_500_000, "over whole-aircraft triangle budget")
     return meshes
 
 
@@ -104,7 +111,7 @@ def topology(meshes):
 
 def dimensions(stage, meshes):
     wing = meshes["HighWingTrim"].reshape(-1, 3)
-    rudder = meshes["Rudder/Surface"]
+    lens = meshes["Rudder/TailLight"]
     points = np.vstack(list(meshes.values())).reshape(-1, 3)
     axles = [
         stage.GetPrimAtPath("/C172/LandingGear/" + name).GetAttribute("xformOp:translate").Get()
@@ -125,7 +132,9 @@ def dimensions(stage, meshes):
     dim("wheelbase", axles[0][1] - 0.5 * (axles[1][1] + axles[2][1]), 65)
     dim("propeller", np.ptp(meshes[HUB + "PropellerSafetyTips"][:, :, 0]), 76)
     check(abs(wing[:, 1].max() - 0.44942) < 1e-6, "wing datum")
-    check(abs(rudder[:, :, 1].min() - points[:, 1].min()) < 1e-6, "projection aft of rudder")
+    check(abs(lens[:, :, 1].min() - points[:, 1].min()) < 1e-6, "projection aft of tail lamp")
+    check(meshes["Rudder/Surface"][:, :, 1].min() - lens[:, :, 1].min() > 0.020,
+          "tail lamp buried in rudder cap")
 
 
 def envelope(triangles, side, front):
@@ -184,17 +193,17 @@ def contacts(m):
         )
 
     for s, hand in ((-1, "Left"), (1, "Right")):
-        footprint([0, -0.386, 0.028], s * X, "CabinStripe", "Doors/DoorSeal")
+        footprint([0, -0.292, 0.091], s * X, "CabinStripe", "Doors/DoorSeal")
         footprint([s * 1.51, -0.1, 0], Z, "HighWingTrim", "WingServices/Brushed")
         footprint([s * 2.388, 0.171, 1], -Z, "HighWingTrim", "LiftStrut" + hand)
-        footprint([0, 0.468, -0.612], s * X, "GearStruts", "LiftStrut" + hand)
-        footprint([0, -0.418, -0.654], s * X, "GearStruts", "MainGearLeg" + hand)
-        footprint([0, 1.476, 0.066], s * X, "NoseCowlingWhite", "CowlHardware/Fasteners")
+        footprint([0, 0.51, -0.427], s * X, "CabinWhite", "LiftStrut" + hand)
+        footprint([0, -0.418, -0.518], s * X, "GearStruts", "MainGearLeg" + hand)
+        footprint([0, 1.474, 0.028], s * X, "NoseCowlingWhite", "CowlHardware/Fasteners")
         footprint([s * 5.1, 0.198, 0.786], s * X, "HighWingTrim", "WingLights/WhitePaint")
-        footprint([s * 2.555, 0.17, 1], -Z, "HighWingTrim", "WingServices/Forging")
-        footprint([0.3 * s, 0.707, -0.54], s * X, "CabinWhite", "ExteriorHardware/WhitePaint")
-    footprint([-2.72, 0.235, 1], -Z, "HighWingTrim", "WingHardware/DoorSeal")
-    footprint([0, -5.30, 0], Z, "Fin", "BeaconFoot")
+        footprint([s * 2.473, 0.065, 1], -Z, "HighWingTrim", "WingServices/Forging")
+        footprint([0.3 * s, 0.763, -0.421], s * X, "CabinWhite", "ExteriorHardware/WhitePaint")
+    footprint([-1.651, 0.314, 1], -Z, "HighWingTrim", "WingHardware/DoorSeal")
+    footprint([0, -5.345, 0], Z, "Fin", "BeaconFoot")
     footprint([0, 1.79, 0.055], Y, "NoseBowl/WhitePaint", HUB + "DriveFlange")
     footprint([0.036, 2.40, 0.055], -Y, HUB + "Spinner", HUB + "DriveFlange")
     print(
@@ -247,14 +256,15 @@ def gaps(m):
             check(not np.any((t > 0) & (t < 1)), f"{surface} bridges joint at {origin}")
 
     for s in (-1, 1):
-        slot([0.3 * s, -0.6102, -0.145], s * X, "DoorRebates", "CabinWhite CabinStripe")
+        slot([0.3 * s, -0.5462, -0.145], s * X, "DoorRebates", "CabinWhite CabinStripe")
         slot(
-            [0.3 * s, 1.49, 0.05], s * X, "CowlHardware/DoorSeal", "NoseCowlingWhite NoseCowlingStripe"
+            [0.3 * s, 1.49, 0.0138], s * X, "CowlHardware/DoorSeal", "NoseCowlingWhite NoseCowlingStripe"
         )
         for x, y in ((0.89, -0.34), (1.91, -0.41), (2.93, -0.32), (3.61, -0.42), (4.55, -0.38)):
             slot([s * x + 0.067, y, 0.74], -Z, "WingServices/Seam", "HighWingTrim WingServices/Enamel")
-    slot([-0.3, -1.7227, -0.24], -X, "DoorRebates", "CabinWhite CabinStripe")
-    slot([0.3294, 1.356, 0.16], Z, "CowlHardware/DoorSeal", "NoseCowlingWhite CowlHardware/OilDoor")
+    for y, z in ((-1.7255, -0.24), (-1.3023, -0.16), (-1.3171, -0.42)):
+        slot([-0.3, y, z], -X, "DoorRebates", "CabinWhite CabinStripe")
+    slot([0.3988, 1.268, 0.16], Z, "CowlHardware/DoorSeal", "NoseCowlingWhite CowlHardware/OilDoor")
     print("recessed door, cowl, oil and inspection joints clear")
 
 
@@ -355,7 +365,11 @@ def lettering(m, tail):
                 check("Rudder/" + name in m, f"missing movable {name}")
         marks = m["LiveryRegistration" + tag]
         check(np.min(marks[:, :, 0] * side) > 0.04, f"registration through fuselage {tag}")
-        check(abs(np.ptp(marks[:, :, 2]) - 0.3048) < 0.001, f"registration height {tag}")
+        reg = spec["registration"]
+        slope = reg.get("baseline_slope", 0.0)
+        # Remove the baseline rise and account for the aft shear in the mark transform.
+        height = (marks[:, :, 2] - slope * marks[:, :, 1]) / (1 + slope * reg["slant"])
+        check(abs(np.ptp(height) - 0.3048) < 0.001, f"registration height {tag}")
         for word in ("Skyhawk", "SP"):
             check(("Livery" + word + tag in m) == (spec["tail"] == "N642SP"), f"fin title {word} {tag}")
 

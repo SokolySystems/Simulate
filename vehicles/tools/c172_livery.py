@@ -895,6 +895,49 @@ def _resolve_glyphs(spec, reg):
     return style, glyphs
 
 
+def block_intervals(contours, width):
+    """Scan a 200 by 300 unit block letter into non-overlapping paint strips.
+
+    Horizontal strokes have square ends. Each bend is a quadratic with its
+    own control point. Slanting a round outside corner makes its two radii
+    unequal in stencil coordinates, reversed on the opposite flank.
+    """
+    edges = []
+    levels = set()
+    for loop in contours:
+        prev = loop[0]
+        for element in loop[1:] + loop[:1]:
+            end = element[:2]
+            samples = [end]
+            if len(element) == 4:
+                ctrl = element[2:]
+                samples = [
+                    tuple((1-t)**2 * a + 2*t*(1-t) * b + t*t * c
+                          for a, b, c in zip(prev, ctrl, end))
+                    for t in (j / 9 for j in range(1, 10))
+                ]
+            for pt in samples:
+                if abs(pt[1] - prev[1]) > 1e-7:
+                    edges.append((prev, pt))
+                levels.add(round(pt[1], 6))
+                prev = pt
+
+    def crossing(edge, y):
+        (x0, y0), (x1, y1) = edge
+        x = x0 + (y - y0) / (y1 - y0) * (x1 - x0)
+        return x * width / 200, 1 - y / 300
+
+    heights = sorted(levels)
+    for top, bottom in zip(heights, heights[1:]):
+        mid = (top + bottom) / 2
+        active = [e for e in edges if (e[0][1] < mid) != (e[1][1] < mid)]
+        active.sort(key=lambda e: crossing(e, mid))
+        if len(active) % 2:
+            raise ValueError("unclosed stencil")
+        for left, right in zip(active[::2], active[1::2]):
+            yield tuple([crossing(left, y), crossing(right, y)] for y in (top, bottom))
+
+
 def registration(to_model, side, reg, spec):
     """Glyph ribbons as (upper, lower) edges in model (y, z), reading left to right as seen."""
     if "center_yz" in reg:
@@ -906,6 +949,10 @@ def registration(to_model, side, reg, spec):
     h = reg["cap_height_m"]
     slant = reg.get("slant", 0.0)
     slant_dir = reg.get("slant_direction", "aft")
+    # Registration stencils on opposite flanks have independently measured origins.
+    if side < 0:
+        dy, dz = reg.get("port_offset_yz", (0.0, 0.0))
+        yc, zc = yc + dy, zc + dz
     style, glyphs = _resolve_glyphs(spec, reg)
     xs, widths, total_w = _char_layout(reg, style)
     polys = []
@@ -915,10 +962,15 @@ def registration(to_model, side, reg, spec):
         # "aft": top leans toward -Y (tail) on BOTH sides (standard Cessna factory slant).
         # "right": top leans right when read left-to-right on either side.
         shear_y = -(gy - 0.5) * slant * h if slant_dir == "aft" else side * (gy - 0.5) * slant * h
-        return (yc + side * x_centered * h + shear_y, zc + (gy - 0.5) * h)
+        station = side * x_centered * h
+        return yc + station + shear_y, zc + (gy - 0.5) * h + station * reg.get("baseline_slope", 0.0)
 
     for ch, x0, w in zip(reg["text"], xs, widths):
-        for upper, lower in glyph_ribbons(ch, w, reg["stroke_h"], glyphs):
+        blocks = spec.get("stencils", {})
+        stencil = blocks.get(ch + ("_port" if side < 0 else "_starboard"), blocks.get(ch))
+        ribbons = (block_intervals(stencil, w) if stencil else
+                   glyph_ribbons(ch, w, reg["stroke_h"], glyphs))
+        for upper, lower in ribbons:
             polys.append(([place(x, y, x0) for x, y in upper], [place(x, y, x0) for x, y in lower]))
     return polys
 
@@ -1050,18 +1102,29 @@ def fin_title(side):
         ],
     }
     result = []
-    for word, y, z, h, w, stroke in (
-        ("Skyhawk", -4.829, 0.651, 0.104, 0.053, 0.005),
-        ("SP", -4.898, 0.564, 0.101, 0.148, 0.022),
-    ):
+    # Each word reads forward on the page. Its companion therefore sits
+    # farther aft on the port side and farther forward on the starboard side.
+    # Separate placement from the two bounding boxes in 0448 and 0452.
+    lines = (
+        ("Skyhawk", -4.8925, 0.5311, 0.1351, 0.0423, 0.0057),
+        ("SP", -5.0305, 0.4690, 0.1380, 0.1277, 0.041),
+    ) if side < 0 else (
+        ("Skyhawk", -5.0248, 0.5583, 0.1101, 0.0436, 0.0055),
+        ("SP", -4.9082, 0.4761, 0.1233, 0.1260, 0.041),
+    )
+    for word, y, z, h, w, stroke in lines:
         polys = []
         for i, ch in enumerate(word):
 
             def place(x, v):
                 u = (i + x - len(word) / 2) * w
-                return y + side * (u + 0.24 * v * h), z + v * h + 0.035 * u
+                shear = 0.40 if word == "Skyhawk" else 0.22
+                rise = 0.099 if word == "Skyhawk" else 0.025
+                return y + side * (u + shear * (v - 0.5) * h), z + v * h + rise * u
 
             for path in pen[ch]:
+                if word == "Skyhawk" and (ch == "S" or (ch in "ah" and len(path) > 3)):
+                    path = catmull_rom_2d(path, 4)
                 for a, b in _stroke_ribbon([(x * w / h, v) for x, v in path], stroke / (2 * h)):
                     polys.append(tuple([place(x * h / w, v) for x, v in line] for line in (a, b)))
         result.append(
@@ -1069,7 +1132,7 @@ def fin_title(side):
                 word,
                 "MatLiveryNavy" if word == "Skyhawk" else "MatLiveryPewter",
                 polys,
-                0.00052,
+                0.00090 if word == "Skyhawk" else 0.00055,
                 0.06,
                 False,
                 False,
@@ -1305,6 +1368,10 @@ def mesh_text(name, tris, material, role, offset, indent, precise=False):
                 nrm.append(n)
             faces.append(index[key])
     i = indent
+    finish = ""
+    if precise:
+        finish = (f'{i}    custom token sim:relief = "handled"\n'
+                  f'{i}    custom float sim:grainPitchM = 0.164\n')
     return (
         f'{i}def Mesh "{name}" (\n{i}    prepend apiSchemas = ["MaterialBindingAPI"]\n{i})\n{i}{{\n'
         f"{i}    uniform bool doubleSided = 0\n"
@@ -1313,7 +1380,7 @@ def mesh_text(name, tris, material, role, offset, indent, precise=False):
         f"{i}    rel material:binding = </C172/Materials/{material}>\n"
         f"{i}    normal3f[] normals = [{', '.join(f(n) for n in nrm)}] (\n{i}        interpolation = \"vertex\"\n{i}    )\n"
         f"{i}    point3f[] points = [{', '.join(f(p) for p in pts)}]\n"
-        f'{i}    custom token sim:partRole = "{role}"\n{i}}}\n\n'
+        f'{finish}{i}    custom token sim:partRole = "{role}"\n{i}}}\n\n'
     )
 
 
@@ -1377,7 +1444,7 @@ def main():
                 (
                     s["name"],
                     s["material"],
-                    [outline(s, to_model)],
+                    [outline(s.get(side_name, s), to_model)],
                     base_standoff + s.get("standoff_offset_m", 0.0),
                     s.get("max_edge_m", MAX_EDGE_M),
                     s.get("smooth", True),

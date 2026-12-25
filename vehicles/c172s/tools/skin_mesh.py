@@ -162,24 +162,45 @@ def joint(mesh, outer, inner, normal, depth=0.004):
 
 def stud(mesh, p, n, r=0.0058):
     """Separate bevelled fastener with a short shank seated below the surface."""
-    mesh.revolve(p, n, [(-0.002, r), (0.0006, r), (0.00175, 0.67 * r)], 8)
+    if r < 0.004:
+        mesh.revolve(p, n, [(-0.002, r), (0.0006, r), (0.0016, 0.7 * r)], 10)
+        return
+    # The drive well has four tapered arms. Leave a true floor in the recess.
+    u, v, w = frame(n)
+    c, s = circle(16)
+    radial = np.outer(c, u) + np.outer(s, v)
+    rings = [p + h * w + k * r * radial for h, k in (
+        (-0.0019, 0.99), (0.00065, 1), (0.00165, 0.77), (0.00186, 0.62)
+    )]
+    cross = radial * np.tile([0.54, 0.28, 0.18, 0.28], 4)[:, None]
+    rings.append(p + 0.00185 * w + r * cross)
+    grid(mesh, rings, False, True)
+    floor = p + 0.00072 * w + 0.72 * r * cross
+    grid(mesh, [rings[-1], floor], False, True)
+    mesh.cap(floor)
+    mesh.cap(rings[0][::-1])
 
 
 class Fasteners:
-    """One batch per host. Six pressed facets and a shared crown, two-sided underneath."""
+    """One batch per host. A rolled perimeter and a slight centre depression."""
 
     def __init__(self, mesh):
         self.mesh = mesh
-        self.c, self.s = circle(6)
-        j = np.arange(6)
-        self.faces = np.column_stack((j, np.roll(j, -1), j * 0 + 6))
+        self.c, self.s = circle(8)
+        i = np.arange(8)
+        j = np.roll(i, -1)
+        rim = triangles(i, j, j + 8, i + 8)
+        self.faces = np.vstack((rim, rim + 8, np.stack((i + 16, j + 16, i * 0 + 24), 1)))
 
     def head(self, p, n):
         u, v, w = frame(n)
         radial = np.outer(self.c, u) + np.outer(self.s, v)
-        rim = p - 0.00012 * w + 0.00212 * radial
+        rings = [p + w * h + r * radial for h, r in (
+            (-0.00016, 0.00232), (0.00094, 0.0021), (0.00134, 0.00124)
+        )]
+        normals = [unit(k * radial + w) for k in (4.1, 1.2, -0.28)]
         self.mesh.add(
-            np.vstack((rim, p + 0.00105 * w)), self.faces, np.vstack((unit(radial * 0.82 + w), w))
+            np.vstack((*rings, p + 0.00012 * w)), self.faces, np.vstack((*normals, w))
         )
 
 

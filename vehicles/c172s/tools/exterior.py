@@ -252,8 +252,8 @@ def grab_handles(assembly):
     part = assembly.group("Airframe/CowlHardware", "nose_cowling")
     for side in (-1, 1):
         normal = unit(side * 0.55 * X + Z)
-        a = shell.point((side * 0.429, 0.950), 1)
-        b = shell.point((side * 0.429, 1.062), 1)
+        a = shell.point((side * 0.443, 0.946), 1)
+        b = shell.point((side * 0.447, 1.066), 1)
         delta = b - a
         for foot in [a, b]:
             part("WhitePaint").bar(foot - 0.004 * normal, foot + 0.002 * normal, 0.008, 12)

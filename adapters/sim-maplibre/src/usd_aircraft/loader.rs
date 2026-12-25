@@ -110,18 +110,21 @@ pub(super) fn load_aircraft_with_donor(
             detail: "could not assemble instrument plates".into(),
         });
     }
+    let flag = |key: &str| {
+        stage
+            .default_prim()
+            .and_then(|name| stage.prim(format!("/{name}")).ok())
+            .and_then(|prim| prim.attribute(key).get::<bool>().ok().flatten())
+            .unwrap_or(false)
+    };
+    if flag("sim:shareLightProbes") {
+        for part in &mut parts {
+            part.detail.share_light_probes = true;
+        }
+    }
     let mut aircraft = finalize_aircraft(identifier, parts, baked_occlusion, donor);
     aircraft.display_atlas = atlas.map(std::sync::Arc::new);
-    aircraft.enclosed_cabin = stage
-        .default_prim()
-        .and_then(|name| stage.prim(format!("/{name}")).ok())
-        .and_then(|prim| {
-            prim.attribute("sim:enclosedCabin")
-                .get::<bool>()
-                .ok()
-                .flatten()
-        })
-        .unwrap_or(false);
+    aircraft.enclosed_cabin = flag("sim:enclosedCabin");
     Ok(aircraft)
 }
 
@@ -206,6 +209,12 @@ fn surface_detail(prim: &Prim) -> Result<SurfaceDetail, MapAdapterError> {
         .filter(|p| p.is_finite() && *p > 0.0)
         .unwrap_or_default();
     Ok(SurfaceDetail {
+        omit_occlusion: prim
+            .attribute("sim:omitOcclusion")
+            .get::<bool>()
+            .ok()
+            .flatten()
+            .unwrap_or(false),
         relief,
         grain_pitch_m,
         ..Default::default()

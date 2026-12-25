@@ -17,7 +17,7 @@ stations. The handbook gives no drilling coordinates. With the
 |---|---|---|
 | Windscreen | [56-10-00, fig. 01, PDF pp. 998–999](https://mxdocs.thrustinstitute.com/wp-content/uploads/2025/06/172RPC-compressed-1.pdf#page=998) | One tinted curved sheet, upper cover and retainer, side seals and an external lower retainer. The listed felt lengths of 46.5, 18.5 and 76.5 in describe seal stock. The modeled upper, side and lower glass edges measure about 50.5, 19.1 and 74.2 in including hidden returns. |
 | VHF COMM | [23-10-00, fig. 01, items 1A–3A, PDF pp. 384–385](https://mxdocs.thrustinstitute.com/wp-content/uploads/2025/06/172RPC-compressed-1.pdf#page=384) | The CI-128A pair applies to 172S8001–9544, including [N642SP, 172S8050](https://registry.faa.gov/AircraftInquiry/Search/NNumberResult?nNumberTxt=642SP). Both feet are at FS 61.2, Y −0.44720. Each flange carries four screw heads over a gasket fitted to the local wing-root camber. |
-| VOR | [34-50-00, fig. 01, sheet 2, items 75–77, PDF pp. 822–823](https://mxdocs.thrustinstitute.com/wp-content/uploads/2025/06/172RPC-compressed-1.pdf#page=822) | The early package lists one C598504-0201 antenna and two side boots. Its two horizontal elements emerge through the **fixed fin** at FS 253.4, Y −5.32908, below the beacon. Each boot follows its own side of the slightly asymmetric fin. |
+| VOR | [34-50-00, fig. 01, sheet 2, items 75–77, PDF pp. 822–823](https://mxdocs.thrustinstitute.com/wp-content/uploads/2025/06/172RPC-compressed-1.pdf#page=822) | The early package lists one C598504-0201 antenna and two side boots. Its two elements emerge through the **fixed fin** below the beacon. The forward boot fixing is at FS 253.4, Y −5.32908. Each boot follows its own side of the slightly asymmetric fin. |
 
 The [wiring manual designator index, p. 36](https://mxdocs.thrustinstitute.com/wp-content/uploads/2025/06/172RWD_unlocked-compressed.pdf#page=89)
 places UC1007 below the cabin and UF1002 on the tail. This conflicts with
@@ -60,16 +60,23 @@ the estimated wing profile, exposure and lens distortion limit precision.
 | Near main and nose wheel fairing centres | (1049,844), (1410,837) |
 
 Matching the absolute tip pixels alone hides most of each rod behind the
-model's leading edge. The fitted span is ±0.515 m. A second fit weights
+model's leading edge. The earlier fitted span was ±0.515 m. A second fit weights
 the absolute coordinates at 7.27 px per component and the locally visible
 segments at 3 px per component. It gives approximately 0.46 m aft and
 0.34 m up from each foot. The two coupled checks allow 15 px radial tip
 error and 5 px error per visible component. The tip fit and visibility
 test use the same photograph. They measure agreement with that view.
 
-The fin boot height of 1.315 m, element length of about 0.56 m and sweep
-of 32° aft of span are visual estimates. The parts illustrations give no
-calibrated dimensions for the rods, boots, vents or grab handles.
+The newer fit to 0445 and 0454 keeps FS 61.2 and sets the COMM feet
+at X ±0.543 m. The port reach and rise are 0.392 and 0.459 m. The
+starboard pair is 0.462 and 0.355 m. The difference in apparent rake
+may include pose error. The FDK exposure comparison is still pending.
+In 0448 and 0452 the NAV tips project from approximately
+(±0.4949, −5.7791, 1.2890) m with boot centres 21 mm aft of the
+forward fixing at Z 1.324 m. The rods slope slightly down towards their
+tips. These measurements supersede the earlier estimated horizontal rods.
+The parts illustrations give no calibrated dimensions for the rods,
+boots, vents or grab handles.
 
 ## Rebuild and check
 

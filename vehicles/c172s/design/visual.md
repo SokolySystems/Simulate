@@ -17,8 +17,8 @@ comparable to the examples below. Historical installation dates are unknown.
   batches where fixed fittings share a finish with the lower panel.
   Imported 172S paint uses the analog panel unless registered N642SP.
   The stronger skin replaces the coarse meshes at their original
-  paths and deactivates obsolete parts. It retains the aperture edges,
-  gear stations, control frames and interior of the shared detail layer.
+  paths and deactivates obsolete parts. It retains gear stations and
+  control frames and overrides the glazing and reveal edges described below.
 - The [windscreen and antenna notes](canopy.md) record the installation
   references, matched photographs, shared sill stations and contact tests.
   Tail layers also set the registration on the panel.
@@ -204,27 +204,104 @@ the renderer and JSBSim independently of the photo fit.
 
 ## Exterior shell
 
-[The skin generator](../tools/skin.py) reads the installed glass edges and
-control pivots. Keep the pane vertices in aircraft metres. The roof shoulder
-clears the headliner and the rolled A posts enclose the inner reveal. Neither
-panel needs to move for this shell. If the cabin changes, check
-`/C172/Cabin/{WindowReveals,Lining}/DoorTrim`, especially the forward header
-and the strip between the screen and the door glass. Regenerate the skin
-after any change to the glass or the hinge frames.
+[The skin generator](../tools/skin.py) reads the installed panes and control
+frames. [The glazing pass](../tools/skin_windows.py) authors stronger point,
+normal and extent opinions on `/C172/Airframe/CabinGlass`,
+`Airframe/WindowSurrounds/{WhitePaint,DoorSeal}` and
+`Cabin/WindowReveals/{DoorTrim,DoorSeal,HardRubber,Shroud}`. The shared detail
+layer stays intact. Read the same adjusted boundary in the session layer
+when cutting the metal. After changing the detail layer, regenerate the
+skin before inspecting either aircraft. Check vertex layout and section
+counts in the sweeps when merging new cabin geometry.
+
+The lower windscreen corner at absolute X 533 mm moves forward 92 mm and
+up 46 mm to Y 502, Z 215 mm. This tapers out at the header. The post
+flares to the glass while the eyeball vent, its socket and its backing
+disc stay together at their original cabin station. The new side pane
+is at absolute X 539 mm. Its sill slopes from Y 286, Z 187 mm at the
+front to Y −412, Z 148 mm at the rear. Reconcile the door rails, window
+catch, adjoining lining, post and glare shield return with these stations
+in the combined cabin. Neither panel has been repositioned in the skin.
 
 ### Shape references
 
-The owner's wet walkaround photographs are external references. The following
-hand selections use the 2600 × 1950 originals, from the top left. Allow
-about 10–25 px on oblique or shadowed boundaries. The shots have different
-poses. Their pixel distances cannot calibrate aircraft stations.
+The owner's wet walkaround is external. Keep images, survey data and overlays
+outside the package. The table identifies the regions in the original
+2600 × 1950 or 1950 × 2600 frame, with pixels measured from the upper left.
+The coarse selections here locate an area for review. The survey records
+individual fasteners, corners, stripe ends and tracked image features.
+
+The outside survey uses a joint adjustment of the camera positions,
+orientations and object points in millimetres. Each phone lens shares
+a focal length and first radial coefficient across views. Crop magnification
+scales the focal length. Known stations and provisional mounting dimensions
+constrain scale. A negative prefix on a point reflects X for the port side.
+Moving landmarks are rotated about their local pivots per exposure.
+For a projected point divide the camera right and down coordinates by
+forward depth, multiply both by `f (1 + k1 r²)`, then add the fitted principal point. Scale its offset from the image centre by the crop magnification.
+
+In the external survey directory, `cameras_outside.json` carries the poses,
+`features_outside.json` separates reconstructed points from installed mesh
+landmarks and `progress_outside.md` records coverage and residuals. Some
+cameras have only a few marks on a nearly planar part. Do not use their
+small fitting errors to accept depth. Compare held observations, project
+the installed geometry and sample the silhouette at 20 px intervals.
+Use the photo service's blend and edge images to find mismatches. A lit
+comparison also requires a fresh light trace. This pass remains a candidate.
+
+The working survey has 1,412 observations in 43 provisional views,
+179 additional frame picks and 15 marks on the antenna warning. The
+reference focal lengths are 1845.432 px and 1061.494 px. The first
+radial coefficients are 0.002279 and 0.010670. Eight views meet the
+numerical camera limits including withholding (0433, 0436, 0443, 0444,
+0453, 0456, 0462 and 0469). The spread of the picks and independence
+of their depths still require review.
+
+For the 1,344 rigid survey observations excluding guides the median, 95th
+percentile and maximum offsets are 1.32, 14.01 and 81.14 px. The 474
+landmarks measured on the installed geometry, including construction
+centres, give 5.37, 29.56 and 60.73 px. The 43 broad overlays yield 819
+matched image windows at 6.55, 45.50 and 69.64 px, with 398 within 6 px.
+The windows overlap and favour textured details. There were no clear
+matches for 0430, 0444, 0450 or 0460. Unmatched areas remain open.
+The light tables and previous checks describe a different mesh.
+
+Selected absolute offsets at the 95th percentile in original pixels follow.
+The upper wing samples constrain the fit. The two registration distances
+run from photo to paint and in the reverse direction, including counters.
+
+| Feature | Views in order | 95th percentile in pixels |
+|---|---|---|
+| Lower cowl | 0436, 0457 | 6.0, 5.0 |
+| Lower cabin and cone | 0446, 0449, 0453 | 6.39, 15.18, 4.84 |
+| Baggage reveal | 0446 front, top, aft and 0466 aft | 2.64, 2.07, 6.79, 10.58 |
+| Upper wing | 0443, 0444, 0445, 0454, 0455 | 12.40, 9.82, 5.33, 2.41, 11.48 |
+| Registration | 0449, 0453, 0469 (P only) | 4.0 / 5.0, 5.0 / 5.1, 7.0 / 4.1 |
+
+Tripling the viewing distance to a fixed screw changed the apparent
+offset by about 1.5 mm. Six screw drives at two distances and three
+elevations supplied 36 calibration views. In 32 views the median
+projected distance to the drive edges was below one rendered pixel.
+Two of the high views suffered heavy occlusion. Use `usd_eye` and
+`usd_axes` for projection of model landmarks. The `eye` and `axes`
+fields include the capture rig correction. For column vectors the
+service eye is `inverse(eye_map) × (rotation × usd_eye + translation)`
+and the axes are `usd_axes × transpose(rotation)`. The matrices are in
+`outer/frame176.json` in the survey directory. This shared calibration
+replaces the earlier local adjustment at the light in 0456.
+
+In 0449 the 22 paired observations of the
+outer elevator pocket disagree with 0474. The photographs do not establish
+a common elevator angle to the required precision. Translating the
+pocket by the unconstrained fit (61 mm right, 22 mm forward, 70 mm
+down) would take the bearing off its shaft. The shaft remains fixed.
 
 | IMG | Evidence used |
 |---|---|
 | 0436, 0437, 0438, 0439, 0457 | Port access panel near (1790,725) in 0436. In 0437 the visible rolled inlet spans roughly (1480,385) to (1880,780), with fins behind the upper lip and a baffle across the bottom. White blade bands begin near (2420,1810). In 0457 the two cowl spear points are near (1785,670) and (1615,823). |
 | 0441, 0459–0462 | In 0441 the exhaust end is near (770,910), with the chin screen near (1650,430). The rounded oil door in 0459 has a latch near (1590,890). Duct depths, fin stack, pipe bore and cooling exit geometry are estimates. |
 | 0435, 0446, 0465 | Door hinges at about (1110,595) and (1100,1280) and boarding step near (705,1630) in 0435. The port baggage panel in 0446 extends roughly from (830,190) to (1740,1080), with latch hardware near (1450,880). |
-| 0430–0434, 0440, 0442, 0456, 0468 | Wheel and brake installation, belly rows and drains, pitot, round covers, wing end light and antenna feet. The light bezel in 0456 is centred near (1240,940). The original bare-wheel assemblies remain. |
+| 0430–0434, 0440, 0442, 0456, 0468 | Wheel and brake installation, belly rows and drains, pitot, round covers, wing end light and antenna feet. The light bezel in 0456 is centred near (1240,940). The bare tyres have separate tread grooves. The fork, damper, brake pipes and axle cuffs follow their gear frames. |
 | 0443, 0445, 0455, 0474–0478 | Flap and aileron pressings, trailing hems, hanger recesses and control gaps. The last portrait view shows a hinge strap across the opening. |
 | 0448–0451, 0453, 0475 | Fin and rudder outline, horn clearances, lamps, aft lap joints and lettering. In 0453 the registration extends from about (620,705) to (2110,820) on a sloping baseline. In 0448 the word and initials occupy roughly (665,955) to (1140,1160). The lettering is an original set of strokes. |
 
@@ -235,9 +312,18 @@ is limited to 0.1 mm. The tail number stays on the outer cone where the
 dorsal fillet passes through it. The 0.47 mm lateral offset and extra 0.15 mm
 on the number leave the rivet crowns exposed. The older photo fit in the
 N642SP JSON records the previous alignment. Its direct YZ curves now set the
-stripes. N172SP retains its sapphire, silver and ruby design. Body white and
+stripes, with separate starboard observations for the body bands.
+The registration uses original block contours in 300 units per cap
+height. Measure the exposed edges and counters after projecting to the
+skin, since the port and starboard corners have different apparent radii.
+The fin uses separate lettering for the word and initials, with the
+reading direction set independently on each side. N172SP retains its
+sapphire, silver and ruby design. Body white and
 enamel differ slightly in colour and roughness. Darker metal and recesses
-provide local contrast. No photographic dirt, weather layer, equipment
+provide local contrast. The white and enamel batches use `sim:relief`
+set to `handled` with a 0.164 m grain pitch. The long wavelength branch of
+`relief.wgsl` varies the paint normal and roughness, fading the finer
+variation at distance. No photographic dirt, weather layer, equipment
 branding or parked-aircraft accessories are included.
 
 ### Measurements and limits
@@ -254,13 +340,20 @@ They describe numerical agreement only.
 | Feature | Target | Source or assumption | Absolute residual |
 |---|---:|---|---:|
 | Span over tips | 10.9982 m | 36 ft 1 in. XML wingspan 36.083 ft is rounded | <0.001 mm to inches, +0.102 mm to XML |
-| Spinner tip to rudder | 8.2804 m | 27 ft 2 in nominal | <0.001 mm |
+| Spinner tip to rudder lamp | 8.2804 m | 27 ft 2 in nominal | <0.001 mm |
 | Unloaded ground to beacon | 2.7178 m | 8 ft 11 in nominal, XML BOGEY plane | <0.001 mm |
 | Stabilizer span | 3.4544 m | 11 ft 4 in nominal | <0.001 mm |
 | Constant section through flap | 1.6256 m | 64 in assumed to absolute X 2.58 m | <0.001 mm |
 | Outer section before rolled tip | 1.1176 m | 44 in assumed at absolute X 5.30 m | <0.001 mm |
 | Wheelbase | 1.6510 m | [Fig. 1-1 note 2 and Fig. 6-9](../geometry/landmarks.json), FS −6.8 and 58.2 | <0.001 mm |
 | Propeller diameter | 1.9304 m | [76 in design](mccauley_1a170e_jha7660.json) | <0.001 mm |
+
+The unloaded tyre diameters are 360.6 mm at the nose and 444.6 mm at
+the mains, within 0.001 mm of twice the nominal radii in
+[stations.py](../tools/stations.py). The tread widths of 127 and 160 mm
+are visual estimates. The image fits for 0442 and 0430 assume 53 and
+14 mm of compression respectively. They leave the neutral axle stations
+unchanged.
 
 For a second check, integrate the symmetric planform between the extreme
 leading and trailing edges, continuing the inner chord across the cabin
@@ -284,19 +377,64 @@ control frame. Pressed ribs are integral. Their end buttons travel under
 
 | Mesh scope | Vertices | Triangles |
 |---|---:|---:|
-| Shared generated layer | 81,057 | 109,677 |
-| Included rivet batches | 12,866 | 11,028 |
-| Layer with N642SP paint | 88,993 | 121,150 |
-| Layer with N172SP paint | 86,858 | 117,955 |
+| Shared generated layer | 341,705 | 518,685 |
+| Included rivet batches | 156,450 | 250,320 |
+| Layer with N642SP paint | 360,146 | 548,353 |
+| Layer with N172SP paint | 347,935 | 527,659 |
+| Complete composed N642SP USD | 514,881 | 751,464 |
+| Complete composed N172SP USD | 578,488 | 815,766 |
 
-There are 1,838 low domes of diameter 4.24 mm, six triangles and seven
-vertices per head. Rows merge by part under `Airframe/Rivets` and
-`ControlSurfaces/*/Pressings`. Separate larger fasteners use bevelled
-shanks. Row pitches and locations are representative. The loader excludes
-only the spinning disc from vertex occlusion. The totals include all
-generated fittings and one livery. Retained detail, glazing, wheels, cabin
-and panel cost extra. The complete composed tails have 354,669 and 436,470
-mesh triangles respectively.
+The 6,258 rivets have an embedded rim, a 4.64 mm diameter and a shallow
+depression at the centre. Each uses 25 vertices and 40 triangles. They
+merge by part in `Airframe/Rivets` and under the matching `Pressings`.
+Larger screw heads have a recessed drive. Some runs follow measured end
+points, others use interpolated spacing. On the upper door leaf eleven
+fasteners share observations across 0435, 0457 and 0458. The lower inlet
+uses both 0437 and 0441 to locate the screen behind the top of the frame.
+The lower profile in `skin_body.py` adjusts the two sides together before
+seating the struts, steps and fasteners. The 26 pressed beads across each
+flap taper into a straight hem at 75.53 mm pitch. A 1.4 mm folded lip
+covers the fixed side of the flap slot. The port pitot base and two
+inspection covers follow the lower arc fitted in 0432–0434. The screw
+patterns use individual offsets. The obscured pair on the collar is
+mirrored. The teardrop `DorsalReceiver` uses four countersunk drives
+and an estimated 43.1 mm forward hole pitch from 0447 and 0468.
+`AntennaHardware/PaintWarning` carries DO NOT PAINT in 3.2 mm capitals.
+The largest residual on the 15 fitted warning marks was 3.59 px.
+
+The baggage jambs bow out separately. The 2.2 mm reveal turns forward
+at the sill. Keep the smooth door leaf, lock, blank and stowed release
+separate from the two rows of frame rivets. The upper drive under the
+rear glass ties 0446 to 0467. In 0466 the release projects and in 0467
+the door is ajar. Follow the fixed frame when matching that view.
+Constraining the camera to the roof antenna makes the jamb fit worse.
+The antenna outline guides in 0467 miss by up to 75.2 px.
+
+Each elevator has three recessed bearings with cheeks and pins.
+Profiles across the starboard elevator in 0451 and 0475 give 16
+pressed beads per side. The starboard row carries across the tab,
+with paired buttons on the flat lands. The mirrored port row is assumed.
+The piano hinge joins the tab corners at X 347 and 1221 mm. Its axis
+follows the new line with the original trim channel. The main elevator
+pivot and all other flight control frames stay fixed. A shared pitch in the inboard
+hinge doubler cannot establish the positions of the other elevator
+brackets. Check each pocket from the corresponding side and at the
+observed elevator angle. The right cylinder baffle is stepped forward
+relative to the left. The oil hatch uses a flat inboard hinge edge and
+an asymmetric outer arc, with a recessed slotted latch. The eight
+flush rim marks use 0459 and the fitted cowl depth. The tail lamp lens
+defines the aft limit and projects beyond the folded rudder edge.
+
+Count the complete aircraft again after loading. The USD counts omit
+runtime instrument geometry. The limits are 1,500,000 triangles and
+250,000 independently baked positions per tail. The airframe root
+opts into `sim:shareLightProbes`. Within one mesh part the loader groups
+positions rounded to 1/96 m and normal components rounded to thirds.
+The first vertex in each group supplies the sample. Apply the same map
+during baking and playback. Rivet batches carry `sim:omitOcclusion`,
+so they can cast shadows without receiving a separate sample. Changes to
+geometry, vertex order or these attributes require new tables for both
+tails. The final probe counts come from the loader after the light trace.
 
 [check_skin.py](../tools/check_skin.py) tests the installed stages. It
 welds coincident material edges in memory, checks winding and corner normals,
@@ -305,7 +443,7 @@ samples door and inspection slots, checks trim coverage and attachment
 points, and tests moving triangles against adjacent fixed panels at nine
 angles plus neutral. It also checks the rudder sweep against the space
 between the elevator halves, the flap to aileron gap and the blade to
-bowl clearance (at least 30.94 mm axially). Ranges follow the XML
+bowl clearance throughout a revolution. Ranges follow the XML
 travel limits, with ±15° assumed for the elevator tab. These discrete
 checks do not certify all possible combinations or mechanical loads.
 Door skins and inspection lids are static.

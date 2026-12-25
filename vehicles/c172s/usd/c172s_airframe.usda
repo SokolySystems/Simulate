@@ -16,6 +16,7 @@ tube, right-elevator trim tab, static wicks, and white base coat."""
 over "C172"
 {
     custom bool sim:enclosedCabin = true
+    custom bool sim:shareLightProbes = true
     custom double sim:wingspanM = 10.9982
     custom double sim:lengthM = 8.2804
 

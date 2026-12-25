@@ -158,6 +158,22 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
     let p = local / max(pitch, 1e-4);
     let pixel = max(length(dpdx(p)), length(dpdy(p)));
     if (kind == RELIEF_HANDLED) {
+        // Broad painted panels show the slight waviness of the substrate
+        // between supports. Filter the fine slope before it can sparkle.
+        let broad = smoothstep(0.06, 0.15, pitch);
+        if (broad > 0.0) {
+            let fine = 1.0 - smoothstep(0.045, 0.18, pixel);
+            let ripple = vec3<f32>(value_noise(p.xyz), value_noise(p.yzx + vec3<f32>(4.2)),
+                                   value_noise(p.zxy - vec3<f32>(1.9))) - vec3<f32>(0.5);
+            let height = value_noise(p * 4.0) - 0.5;
+            let slope = (ripple * 0.031 + ripple.yzx * height * 0.042 * fine)
+                * broad * (1.0 - smoothstep(0.23, 0.85, pixel));
+            let bend = (draw.enu_from_part * vec4<f32>(slope, 0.0)).xyz;
+            out.normal = normalize(out.normal - (bend - out.normal * dot(out.normal, bend)));
+            out.albedo *= 1.0 + broad * (0.024 * ripple.z + 0.016 * height * fine);
+            out.roughness = clamp(out.roughness + broad * (0.125 * ripple.x + 0.055 * height * fine), 0.09, 1.0);
+            return out;
+        }
         // Hands and boots polish some places and dull others.
         let near = 1.0 - smoothstep(0.3, 1.0, pixel);
         let smudge = value_noise(p) * 0.6 + value_noise(p * vec3<f32>(3.1, 3.7, 2.9)) * 0.4 * near - 0.5 + 0.2 * (1.0 - near);
