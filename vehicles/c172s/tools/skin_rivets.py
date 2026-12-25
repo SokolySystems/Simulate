@@ -3,14 +3,18 @@
 import numpy as np
 from skin_mesh import Cast, Fasteners, grid, pierce, joint, stud
 from skin_foils import BREAK, FLAP_BEADS, OUTER, wing_edges, wing_control, stamps, fin_aft
-from surfaces import X, circle, Mesh
+from surfaces import Y, X, circle, Mesh
 from wings import PITOT_PORTS
+from stations import STRUT_X, STRUT_Y
 
 
 def run(heads, host, side, start, end, pitch=0.035):
     for uv in np.linspace(start, end, round(np.linalg.norm(np.subtract(end, start)) / pitch) + 1):
         if host.axis == 2 and side < 0 and any(np.linalg.norm(uv - c) < 0.084 for c in PITOT_PORTS):
             continue  # Removable pitot inspection disc, secured with three screws.
+        if host.axis == 2 and side < 0:
+            if ((abs(uv[0]) - STRUT_X) / .083)**2 + ((uv[1] - STRUT_Y) / .133)**2 < 1:
+                continue
         p, n = host.seat(uv, side)
         if n[host.axis] * side <= 0:
             raise ValueError(f"fastener on far face at {uv}")
@@ -183,12 +187,16 @@ def cheek_hatch(host, heads, seams):
     seam = np.array([(858, -21), (863.9, -2.7), (875.6, 5.4), (922, 8.4),
                      (937.2, 4.7), (944.4, -7.3), (950.4, -62.3), (946.4, -77),
                      (936, -85), (882.8, -90.2), (869.1, -84.5), (862.8, -68.9)]) * .001
+    # Both views put the plate and its dimpled border forward of the
+    # original stations. Keep the ribbon continuous across the joint.
+    shift = np.array([.0059, -.0019])
+    seam += shift
     for a, b in zip(seam, np.roll(seam, -1, axis=0)):
         lap(seams, host, 1, a, b, scale=.79)
     for p in [(864.5, -88.7), (889.8, -95.7), (924.2, -94.6), (951.6, -84.3),
               (853, -60.5), (850.2, -26.3), (855.4, 3.1), (878.7, 12.8), (913.1, 14.1),
               (941.4, 8.5), (953.9, -19.9), (957.4, -53.8)]:
-        heads.head(*host.seat(.001 * np.array(p), 1), .00365)
+        heads.head(*host.seat(.001 * np.array(p) + shift, 1), .00365)
 
 
 def fuselage(assembly):
@@ -302,6 +310,9 @@ def cap_hardware(assembly, fin):
     moving = assembly.group("ControlSurfaces/Rudder", "rudder")
     rudder = Cast(assembly.meshes["ControlSurfaces/Rudder/Surface"])
     for side in (-1, 1):
+        # Narrow rolled splice at the aft end of the fixed spar fairing.
+        flange = group("LapEdge", "SparFlange")
+        lap(flange, fin, side, (-5.402, 1.301), (-5.435, 1.382), 1.3)
         lap(group("Seam", "FinCapSeam"), fin, side, (-5.123, 1.300), (-5.404, 1.286))
         lap(moving("Seam", "CapSeam"), rudder, side,
             np.array([-5.448, 1.307]) - RUDDER[1:], np.array([-5.885, 1.285]) - RUDDER[1:])
@@ -359,7 +370,7 @@ def spar_splices(part, wing, heads, s):
         lap(edge, wing, 1, station(a, .009), station(b, .009))
         for setback in (.021, .057):
             run(heads, wing, 1, station(a, setback), station(b, setback), .036)
-    for x in (1.215, 1.642, 2.356, 2.581, 3.32, 4.156, 4.728):
+    for x in (1.215, 1.642, STRUT_X - .113, STRUT_X + .105, 3.32, 4.156, 4.728):
         y = wing_control(x, x <= BREAK)[4]
         if x in (1.642, 3.32, 4.728):
             lap(edge, wing, 1, (s * (x + .010), y + .016), (s * (x + .010), .289))
@@ -381,7 +392,7 @@ def flight(assembly, base):
             run(heads, wing, sign, (0.594 * s, y), (5.22 * s, y), 0.041)
         run(heads, wing, -1, (0.974 * s, -0.49), (2.54 * s, -0.49), 0.0254)
         run(heads, wing, -1, (2.56 * s, -0.49), (5.22 * s, -0.49), 0.041)
-        for x in (0.666, 1.215, 1.642, 2.356, 2.581, 3.32, 4.156, 4.728, 5.19):
+        for x in (0.666, 1.215, 1.642, STRUT_X - .113, STRUT_X + .105, 3.32, 4.156, 4.728, 5.19):
             for sign in (-1, 1):
                 run(heads, wing, sign, (s * x, 0.274), (s * x, -0.51), 0.042)
         tail = Fasteners(part("Rivet", "Tail"))
@@ -395,9 +406,13 @@ def flight(assembly, base):
             tail.head(*stab.seat((x * s, -4.788), 1))
         for z in np.linspace(0.111, 1.296, 26):
             tail.head(*fin.seat((fin_aft(z) + 0.036, z), s))
-        for sign in (-1, 1):
-            for y in (-4.775, -4.656, -4.482):
-                run(tail, stab, sign, (0.226 * s, y), (1.467 * s, y), 0.036)
+        for y in (-4.775, -4.656, -4.482):
+            run(tail, stab, -1, (0.226 * s, y), (1.467 * s, y), 0.036)
+        # Continuous upper lap, running back from the cone to the tip.
+        line = [stab.point((s*x, -4.273 - .120*x), 1, .00023)
+                for x in np.linspace(.185, 1.533, 60)]
+        parting = assembly.group("Airframe/TailServices", "cabin_exterior")
+        parting("LapEdge", "StabilizerLap").sweep(line, .00065, Y, 6)
         for z in (0.195, 0.611, 1.158, 1.28):
             run(tail, fin, s, (fin_aft(z) + 0.055, z), (-4.266 - 0.722 * z, z), 0.034)
         for z in np.linspace(0.162, 1.29, 32):

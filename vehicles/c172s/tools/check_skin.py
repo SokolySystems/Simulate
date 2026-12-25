@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 from pxr import Usd, UsdGeom
+from stations import STRUT_X, STRUT_Y, TIE_X, TIE_Y
 from check_canopy import intersections
 from check_detail import TAILS, check, verify_mesh, verify_solid
 
@@ -206,12 +207,12 @@ def contacts(m):
     for s, hand in ((-1, "Left"), (1, "Right")):
         footprint([0, -0.292, 0.091], s * X, "CabinStripe", f"Doors/{hand}/DoorSeal")
         footprint([s * 1.51, -0.1, 0], Z, "HighWingTrim", "WingServices/Brushed")
-        footprint([s * 2.308, 0.255, 1], -Z, "HighWingTrim", "LiftStrut" + hand)
+        footprint([s * STRUT_X, STRUT_Y, 1], -Z, "HighWingTrim", "LiftStrut" + hand)
         footprint([0, 0.509, -0.500], s * X, "GearStruts", "LiftStrut" + hand)
         footprint([0, -0.347, -0.540], s * X, "GearStruts", "MainGearLeg" + hand)
         footprint([0, 1.474, 0.028], s * X, "NoseCowlingWhite", "CowlHardware/Fasteners")
         footprint([s * 5.1, 0.198, 0.786], s * X, "HighWingTrim", "WingLights/WhitePaint")
-        footprint([s * 2.473, 0.065, 1], -Z, "HighWingTrim", "WingServices/Forging")
+        footprint([s * TIE_X, TIE_Y, 1], -Z, "HighWingTrim", "WingServices/Forging")
         footprint([0.3 * s, 0.765, -0.427], s * X, "CabinWhite", "ExteriorHardware/WhitePaint")
     footprint([-1.651, 0.314, 1], -Z, "HighWingTrim", "WingHardware/DoorSeal")
     footprint([0, -5.345, 0], Z, "Fin", "BeaconFoot")

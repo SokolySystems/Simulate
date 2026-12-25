@@ -129,7 +129,12 @@ Use the exported rim after the section correction. The 65 header
 vertices continue onto the first roof row. The root nose carries the
 wing section inboard from |X| 570 to 478 mm. The 4 mm seal on the
 glass side of the header replaces the broad corner plate. Each post
-shares its last point with the header at |X| 532, Y 327, Z 613 mm.
+has 16 points and shares its last point with the header at |X| 538,
+Y 260, Z 610 mm. The centre of the opening is at Y 236, Z 693.9 mm.
+The glass continues over the existing crown behind the interior strip.
+When comparing the upper edge, follow rays from 0403, 0404 and 0405
+under the strip. Check the first hit on the outer shell separately from
+the first hit with the visor and moulded covers in place.
 Keep the interior cover on the cabin side with 5 mm of overlap.
 
 The lower trim in 0416 and 0417 follows a curved sill. Y 913 mm is

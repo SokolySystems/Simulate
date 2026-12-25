@@ -125,8 +125,22 @@ def screen_grid():
     bars = np.array([fair(row, 4) for row in rails]) * .001
     # A cubic along each meridian shares both tangents through the wrap.
     t = np.linspace(0, 1, 13)[:, None, None]
-    return ((1-t)**3 * bars[0] + 3*t*(1-t)**2 * bars[1]
+    pane = ((1-t)**3 * bars[0] + 3*t*(1-t)**2 * bars[1]
             + 3*t*t*(1-t) * bars[2] + t**3 * bars[3])
+    # Continue on the existing crown. The lower edge of the interior strip
+    # in 0403–05 is forward of the seal even at the starboard shoulder.
+    from skin_body import RAIL, roof_section
+
+    x = pane[-1, :, 0] / pane[-1, -1, 0]
+    a, b, c = (roof_section(x, *row) for row in RAIL[:3])
+    radius = np.abs(b[:, 0])
+    recess = .024 + .022 * (np.minimum(radius / .37, 1.) ** 2)
+    bend = np.clip((radius - .42) / .118, 0, 1)
+    recess *= np.sqrt(np.maximum(0, 1 - bend**2))
+    # Split the last interval at the ends to keep the shared corners distinct.
+    join = b + (.45 * bend**3)[:, None] * (a - b)
+    header = b + (recess / .08)[:, None] * (c - b)
+    return np.concatenate((pane, [a, join, header]))
 
 
 def front(assembly):
