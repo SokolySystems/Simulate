@@ -4,6 +4,7 @@ import numpy as np
 
 import cabin_returns
 import upper_trim
+from cabin_stations import to_model, to_survey
 from canopy import section
 from headliner import TAIL, rail, sheet
 from surfaces import X, Y, Z, rounded, triangles, unit
@@ -139,7 +140,7 @@ def door_frame(part, side, flange):
             (-.001,.00235),(.0002,.00235),(.0008,.0019),(.0013,.0008)],12)
 
 
-def entry(part, side, flange):
+def entry(part, fixings, side, flange):
     """Fixed jamb facing, stop, slotted strike and riveted header visible with the door open."""
     out = side*X
     end = flange[:,1].min()
@@ -157,8 +158,16 @@ def entry(part, side, flange):
     profile = [(-.029,-.003),(-.029,.003),(-.026,.006),(.019,.006),(.022,.003),(.022,-.003)]
     # Tuck the forward end behind the stitched piping at the A post.
     tuck = .023*np.maximum(0.,(y-.06)/.140)[:,None]*out
-    section(part("PaintedIvory","JambFacing"),
-            np.stack([mid+u*out+v*normal+tuck*(u<0) for u,v in profile],axis=1))
+    # Above the stop the skin rolls inward. Narrow the outer return
+    # and lap the inside face over the curved corner of the door card.
+    taper = .008*np.clip((z-.49)/.08, 0., 1.)[:,None]
+    corner = np.clip(1.-abs(z-(top-.031))/.020, 0., 1.)
+    face = []
+    for u,v in profile:
+        depth = u - taper if u > 0 else u
+        overlap = .017*corner[:,None] if v > 0 else 0.
+        face.append(mid+depth*out+(v+overlap)*normal+tuck*(u<0))
+    section(part("PaintedIvory","JambFacing"), np.stack(face,axis=1))
     part("GlazingRubber","JambSeal").sweep(mid+tuck-.028*out+.0055*normal,.0065,out,8)
     def rivet(p, axis):
         part("FrameGrey","FrameRivets/Fasteners").revolve(p,axis,[
@@ -186,10 +195,10 @@ def entry(part, side, flange):
     plate.bar(throat+.017*Y-.003*out,throat+.017*Y+.023*out,.0042,10)
     for u in (-.023,.023):
         for v in (-.046,.046):
-            screw(part,strike+u*out+v*Z+.0025*Y,Y,.0042)
+            screw(fixings,strike+u*out+v*Z+.0025*Y,Y,.0042)
     stop = .514*out+(end+.008)*Y+.577*Z
     plate.box(stop,(.015,.006,.035),.006,2)
-    screw(part,stop+.003*Y,Y,.004)
+    screw(fixings,stop+.003*Y,Y,.004)
 
 
 def channel(part, side):
@@ -202,7 +211,9 @@ def channel(part, side):
     rings = []
     for a,b in [(-.004,-.008),(-.004,.009),(-.002,.011),(.005,.011),
                 (.012,.008),(.048,.008),(.048,-.010),(-.002,-.010)]:
-        rings.append(np.column_stack((side*(x+a),y,z+b-(drop if b<0 else 0.))))
+        # The outer flange stays on the jamb head, the inner on the liner.
+        land = np.column_stack((side*(x+a), y, z+b-(drop if b<0 else 0.)))
+        rings.append(to_survey(land) if a == .048 else land)
     section(part("RailPaint","Rail"),np.stack(rings,axis=1))
     # Return over the quarter apron and the joint at the aft end
     # of the door rail. The folded lip sits behind the headliner land.
@@ -317,7 +328,8 @@ def reveal(part, path, side, back):
     else:
         # Cover the outer seal at grazing incidence from the rear seats.
         front = np.exp(-((path[:,1:2]+.633)/.080)**2)
-        width = np.maximum(width,.011+.007*front)
+        aft = np.clip((-path[:,1:2]-1.09)/.09, 0., 1.)
+        width = np.maximum(width,.011+.007*front+.014*aft)
     # Seat the rear rubber on the cabin side of the new curved sill.
     land = path-.0006*out
     if back:
@@ -374,7 +386,7 @@ def apron(part, path, side):
     # is constant to the bench shoulder, then tapers aft by 120 mm/m.
     belt = .494 - .120*.040*np.logaddexp(0., (-u-.797)/.040)
     x += (belt-x)*np.clip((.325-zz)/.085, 0., 1.)
-    land = np.column_stack((side*x,u,zz))
+    land = to_model(np.column_stack((side*x,u,zz)))
     closed(part("RailPaint","QuarterApron"),np.stack(
         (path,land,land+.004*side*X,path+.004*side*X),axis=1),(0,1,2,3))
 
@@ -396,6 +408,7 @@ def rear(lip, side):
     line[corner:,0] = side*rail(line[corner:,1])[0]
     # The return changes from an overhead to a vertical strip at the
     # corner. Split the shading normals at both folded edges.
+    line = to_model(line)
     radial = np.column_stack((line[:,0],np.zeros(len(line)),line[:,2]-.260))
     wall = .003*unit(radial)
     rings = np.stack((run,line,line+wall,run+wall),axis=1)
@@ -482,7 +495,7 @@ def build(assembly,rims):
         window(leaf,rims["door"+hand][::2*side],side)
         door_frame(part,side,rims["flange"+hand])
         channel(part,side)
-        entry(part, side, rims["flange"+hand])
+        entry(part, assembly.group("Cabin/Frame/StrikeFixings"), side, rims["flange"+hand])
         q = reveal(glass,quarter_curve(rims["rear"+hand][::side]),side,False)
         apron(part,q,side)
         backs.append(rims["back"+hand][::-2*side])
@@ -492,6 +505,6 @@ def build(assembly,rims):
     rings = np.concatenate((rear(left,-1)[:0:-1], rear(right,1)))
     part("RailPaint","RearPost").brow(rings,hard_sides=True)
     aft_channels(part)
-    cabin_returns.parcel(part,left,right)
+    cabin_returns.parcel(part, to_survey(left), to_survey(right))
     guides(assembly.group("Cabin/Lining"))
     upper_trim.build(assembly)

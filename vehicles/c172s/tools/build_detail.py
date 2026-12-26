@@ -36,7 +36,7 @@ def layer(description):
 
 def export(assembly, output):
     cabin_stations.locate_panel(assembly)
-    assembly.write()
+    cabin_stations.write_installed(assembly)
     if not assembly.stage.GetRootLayer().Export(str(output)):
         raise ValueError(f"failed to export {output}")
     print(

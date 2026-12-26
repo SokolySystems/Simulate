@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from pxr import Usd, UsdGeom
 
-from cabin_stations import station
+from cabin_stations import station, to_survey, to_model
 from windscreen_trim import root_edge, header_land
 from check_canopy import intersections
 from check_detail import check, verify_mesh, verify_solid
@@ -80,6 +80,7 @@ def check_sheet(stage):
     normals = np.asarray(UsdGeom.Mesh(liner).GetNormalsAttr().Get())
     lower = f[(normals[f, 2] < 0).all(axis=1)]
     upper = f[(normals[f, 2] > 0).all(axis=1)]
+    p = to_survey(p).round(9)
     turns(p,lower)
     # Coarsening must not invert a triangle or change the sheet gauge.
     a,b,c = p[lower].transpose(1,0,2)
@@ -89,6 +90,7 @@ def check_sheet(stage):
           "uneven headliner thickness")
     check_harness(stage)
     floor, tiles = verify_mesh(stage.GetPrimAtPath("/C172/Cabin/Lining/Carpet"))
+    floor = to_survey(floor)
     for fs, inches in ((42, 48), (76, 43)):
         y = station(fs)
         # On-centre vertical intersection by barycentric coordinates.
@@ -103,14 +105,19 @@ def check_sheet(stage):
                 z = (a + u[:, None]*(b-a) + v[:, None]*(c-a))[:, 2]
                 spans.append(z[(u >= -1e-8) & (v >= -1e-8) & (u+v <= 1.00000001)])
         height = (min(spans[0])-max(spans[1]))/.0254
-        print(f"FS {fs} headroom {height:.3f} in")
+        roof_z = intersections(q, np.array([0., 0., 1.]), to_model(p[f])).min()
+        mat_z = intersections(q, np.array([0., 0., 1.]), to_model(floor[tiles])).max()
+        vertical = (roof_z - mat_z) / .0254
+        print(f"FS {fs} headroom {height:.3f} in along cabin normal, {vertical:.3f} in vertical")
+        check(abs(vertical-inches) < .25, f"FS {fs} installed section height")
         check(abs(height-inches) < .03, f"FS {fs} carpet-to-liner height")
     console, faces = verify_mesh(stage.GetPrimAtPath("/C172/Cabin/Lining/Console"))
+    console = to_survey(console)
     for y in np.linspace(-.25,.14,79):
         low = crossing(console[faces], 1, y)[:,2].min()
         check(abs(low - fascia(y)) < .0015, f"console draw interrupted at {y}")
     for y in (-.0214, -.5094):
-        surface = crossing(p[f], 1, y)
+        surface = crossing(to_model(p[f]), 1, y)
         print(f"minimum spar underside at y {y}: {1000*surface[:,2].max()+5:.2f} mm")
 
 
@@ -207,7 +214,7 @@ def check_harness(stage):
     """Inspect installed shoulder webbing at the two apertures and through the crossing."""
     def triangles_for(path):
         p,f = verify_mesh(stage.GetPrimAtPath("/C172/Cabin/"+path))
-        return p[f]
+        return to_survey(p[f])
     # Separate the shoulder runs by mesh connectivity, including their
     # end faces. Ignore the lap straps below the shoulder guides.
     web = triangles_for("FrontSeats/Strap")
@@ -349,7 +356,7 @@ def targets():
     for side in (-1,1):
         y = np.linspace(TAIL,.22,530)
         x,z = rail(y)
-        joins.extend(np.column_stack((side*x,y,z)))
+        joins.extend(to_model(np.column_stack((side*x,y,z))))
         roof.extend([[side*.56,j,k] for j in np.linspace(TAIL,.35,80) for k in np.linspace(.31,.8,27)])
     roof.extend([[x,-1.52,z] for x in np.linspace(-.39,.39,41) for z in np.linspace(.40,.70,19)])
     return np.vstack((joins,roof)), len(joins)
@@ -363,7 +370,7 @@ def visibility(tri, labels, names):
     bad = 0
     for x,y,z in ((.26,.10,.53),(.25,-.25,.54),(.22,-.87,.47)):
         for side in (-1,1):
-            eye = np.array([side*x,y,z])
+            eye = to_model([side*x,y,z])
             rays = targets_xyz-eye
             hit, t = trace(tri, eye, rays)
             open_ray = hit < 0
@@ -402,6 +409,7 @@ def door_travel(stage):
               "Rail","JambWelt","JambRoll","BeltBezel","BeltPassage"):
         vertices, faces = points("Cabin/Frame/"+k)
         fixed[k] = vertices[faces]
+    base, triangles = points("Cabin/Lining/DoorTrim")
     pins = points("Airframe/ExteriorHardware/HingePins")[0]
     for side, hand in ((-1,"Left"),(1,"Right")):
         pair = pins[pins[:,0]*side > 0]
@@ -411,10 +419,14 @@ def door_travel(stage):
         path = "Airframe/Doors/"+hand+"/Cabin/"
         leaf = np.vstack([points(path+k)[0] for k in
                           ("WindowRubber","DoorSeal","RearStile","WindowLedge")]) - origin
+        card = points(path+"DoorCards")[0] - origin
         for degrees in (0,2,5,10,20,35,55,75):
             t = np.deg2rad(side*degrees)
             rotated = leaf*np.cos(t) + np.cross(axis,leaf)*np.sin(t)
             rotated += np.outer(leaf@axis,axis)*(1-np.cos(t))
+            lower = card*np.cos(t) + np.cross(axis,card)*np.sin(t)
+            lower += np.outer(card@axis,axis)*(1-np.cos(t))
+            clear(origin+lower, f"{hand} {degrees}° lower post", base[triangles], side)
             for name, tri in fixed.items():
                 clear(origin+rotated, f"{hand} {degrees}° {name}",tri,side)
         print(hand,"reveal clear at eight sampled angles")

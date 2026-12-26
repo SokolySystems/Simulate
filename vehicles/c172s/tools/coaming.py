@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import numpy as np
-from cabin_stations import DECK
+from cabin_stations import DECK, to_survey
 from trim_section import section
 from surfaces import X, Y, Z, catmull_rom, retaining_screw, rounded, unit
 
@@ -294,7 +294,7 @@ def deck_top(lip, y, rear):
 
 def shelf(part, edge, up, normal):
     """Span the demister shelf and turn under the felt at the live glass foot."""
-    glass = 1000*(edge - .009*normal - .002*up)
+    glass = 1000*to_survey(edge - .009*normal - .002*up)
     ribs = []
     for tip in curve(glass[14:-14], 2):
         x = tip[0]
@@ -309,14 +309,16 @@ def shelf(part, edge, up, normal):
 def ledge(part, side, edge):
     """Soft grey sill along the glass. Return under the post and up to the pad."""
     rail = edge[-15:][::-1] if side > 0 else edge[:15]
-    path = [(241, 501.65, 285, 531, 283), (295, 501, 290, 534, 289),
+    path = [(241, 501.65, 285, 531, 303), (295, 501, 290, 534, 306),
             (360, 502, 315, 538, 312)]
     for x, y, z in 1000*rail:
         # Narrow moulding at the foot of the glass. The raised
         # coaming takes over at the end of the run.
         inside = np.interp(y, [408, 522, 605, 642, 690], [504, 501, 496, 492, 485])
         top = z + np.interp(y, [408, 525, 605, 665, 690], [25, 32, 36, 31, 14])
-        path.append((y, inside, top, abs(x)-10, top-3))
+        # Turn from the photographed inner bead to the stationary rebate.
+        edge_height = 1000*to_survey([0., y*.001, z*.001])[2]
+        path.append((y, inside, top, abs(x)-10, max(top-3, edge_height+19)))
     path.extend([(700, 481, 320, 493, 322), (712, 476, 320, 486, 325)])
     rings = []
     for y, x, z, out, high in path:

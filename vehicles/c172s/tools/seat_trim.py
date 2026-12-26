@@ -2,7 +2,7 @@
 
 import c172_upholstery as pattern
 import numpy as np
-from cabin_stations import FLOOR_FRAME, FLOOR
+from cabin_stations import FLOOR_FRAME, FLOOR, survey_y
 from surfaces import X, Y, Z, circle, rounded, smooth_curve, triangles, unit, weighted_normals
 
 UP = unit(Z - .136 * Y)
@@ -556,6 +556,10 @@ def support(part, x, station):
         if dx < .2:
             for y in np.linspace(-.345, .345, 27):
                 c = p + y * Y + .005 * Z - side * .0104 * X
+                # Preserve the structural drill stations at the installed
+                # flange height. The truck bolts above move with the seat.
+                y_fs = survey_y(c[1] + FLOOR_FRAME[1], c[2] + FLOOR_FRAME[2])
+                c[1] = y_fs - FLOOR_FRAME[1]
                 part("Scuffed", "TrackHoles").bar(c, c + .00035 * Z, .00235, 8)
         for y in (station - .097, front):
             # Passenger roller centre sits 41 mm behind the pilot-side

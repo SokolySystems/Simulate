@@ -1,7 +1,7 @@
 """Avionics stack, lower switch panel, sculpted yokes, pedestal controls and pedals."""
 
 import numpy as np
-from cabin_stations import FLOOR, PANEL_FRAME, tread_centre
+from cabin_stations import FLOOR, PANEL_FRAME, to_survey, tread_centre
 from switch_panel import legend, washer
 from surfaces import (
     X,
@@ -880,7 +880,8 @@ def pedals(assembly, pedal_travel):
     ):
         path = "Cabin/Controls/" + name + "Pedals"
         angle = -side * np.arcsin(pedal_travel / .194)
-        joints = [("yaw", (0, shaft, FLOOR-.038), X, angle, False)]
+        tube = to_survey([0, shaft, FLOOR-.038])
+        joints = [("yaw", tube, X, angle, False)]
         pedal = assembly.group(path, "cockpit_control", joints)
         for seat, x in enumerate(pickup_x):
             # The torque-tube arm and toe casting have separate axes.
@@ -890,7 +891,7 @@ def pedals(assembly, pedal_travel):
             centre = grip - .02787*pin_up
             axis_x = centre[0]
             pivot = centre + .01565*Y - .00387*Z
-            axis = np.array([axis_x, shaft, FLOOR-.038])
+            axis = tube + axis_x*X
             # The lower 32 mm of the 13 mm stem belong to the torque tube.
             seam = axis + .032*unit(pivot-axis)
             # The port toe casting steps forward of the lower stem.
@@ -913,7 +914,7 @@ def pedals(assembly, pedal_travel):
                 cheek = knuckle + sign*.034*X
                 pedal("BluedSteel").bar(cheek, cheek-.018*up, .007, 8)
                 pedal("Alloy").bar(cheek, cheek+sign*.006*X, .0087, 8)
-            pickup = np.array([x, brake_y, FLOOR+.029])
+            pickup = to_survey([x, brake_y, FLOOR+.029])
             toe_link(assembly, path, pedal, pivot, knuckle, joints, side, pickup)
 
 
@@ -927,9 +928,16 @@ def toe_link(assembly, path, pedal, pivot, knuckle, joints, side, pickup):
     # Approximate the changing link angle by the secant between rudder
     # stops. Bias half the mid-stroke bow into the socket clearance.
     left = side < 0
-    turn = .1833 if left else (-.2926 if pickup[0] < 0 else -.2954)
-    axis = unit(upper-pickup)
-    axis = unit(axis - (.0055 if left else .011) * np.cross(X, axis))
+    _, tube, _, travel, _ = joints[0]
+    radius = upper - tube
+    angles = []
+    for a in (-travel, 0., travel):
+        link = tube - pickup + np.cos(a)*radius + np.sin(a)*np.cross(X, radius)
+        angles.append(np.arctan2(link[2], link[1]))
+    lo, mid, hi = np.unwrap(angles)
+    turn = (hi-lo)/2
+    neutral = (lo+2*mid+hi)/4
+    axis = np.cos(neutral)*Y + np.sin(neutral)*Z
     stem = assembly.group(path, "cockpit_control", joints + [
         ("yaw", upper, X, turn - joints[0][3], False)])
     barrel = assembly.group(path, "cockpit_control", [("yaw", pickup, X, turn, False)])

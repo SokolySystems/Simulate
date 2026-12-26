@@ -293,7 +293,7 @@ def transponder(assembly, path):
 
 
 def build(assembly, layout):
-    from cabin_stations import PANEL_FRAME
+    from cabin_stations import PANEL_FRAME, PITCH_DEG, to_model
     units = layout["units"]
     panel_sheet.build(assembly, panel.FASCIA, units)
     plate = layout["registration"]
@@ -308,8 +308,8 @@ def build(assembly, layout):
     for name, unit in units.items():
         path = AVIONICS + name
         mount = UsdGeom.Xform.Define(assembly.stage, "/C172/" + path)
-        mount.AddTranslateOp().Set(Gf.Vec3d(*(PANEL_FRAME + unit["centre_m"])))
-        mount.AddRotateXOp().Set(unit["tilt_deg"])
+        mount.AddTranslateOp().Set(Gf.Vec3d(*to_model(PANEL_FRAME + unit["centre_m"])))
+        mount.AddRotateXOp().Set(float(PITCH_DEG + unit["tilt_deg"]))
         part = assembly.group(path)
         width, height = np.array(unit["size_mm"]) * MM
         w, h = np.array(unit["cutout_mm"]) * MM
