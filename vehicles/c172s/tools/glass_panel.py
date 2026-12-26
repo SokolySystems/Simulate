@@ -337,7 +337,7 @@ def build(assembly, layout):
             for i in (-1, 1):
                 for j in (-1, 1):
                     p = i * (width / 2 - .006) * X + j * (height / 2 - .006) * Z
-                    retaining_screw(part, p - BEZEL * Y, -Y, .0024)
+                    retaining_screw(part, p - BEZEL * Y, -Y, .0024, seated=True)
             main_controls(assembly, path, unit, width, height)
         elif name == "ModeController":
             mode(assembly, path, width, height)
@@ -368,7 +368,7 @@ def sheet_breakers(assembly):
             c = np.array([x, panel_sheet.FRONT + panel_sheet.setback(x, height), height])
             # Six dark flats and a turned bright arris around the socket.
             collar = part("SteelNut", "Brushed")
-            collar.revolve(c, -Y, [(0, .0076), (.0009, .0078), (.0012, .0064)], 16)
+            collar.revolve(c, -Y, [(0, .0076), (.0009, .0078), (.0012, .0064)], 16, seated=True)
             # The nut's flats lie almost parallel to the tape. The sleeve
             # steps out ahead of the hex, leaving only the corners exposed.
             phi = np.arange(6) * np.pi / 3 + (.04, -.09, .12)[i % 3]
@@ -388,7 +388,7 @@ def sheet_breakers(assembly):
                 (.00076, .00497), (.00152, .00494), (.00214, .00441),
                 (reach - .0051, .00441)], 20)
             collar.revolve(c, -Y, [(.0044, .00567), (.00546, .00563),
-                                    (.00586, .00531), (.00586, .00447)], 16)
+                                    (.00586, .00531), (.00586, .00447)], 16, seated=True)
             path = panel.FASCIA + f"/Breakers/Row{row}/Button{i}"
             assembly.display(path, face - .00018 * Y, .0057, .0061, str(amp))
             assembly.uvs[path] = legend_uvs(.044, .06)

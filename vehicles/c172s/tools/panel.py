@@ -131,7 +131,7 @@ def compass_binnacle(assembly):
     body.box(foot + .006 * Y, (.038, .021, .017), .003, 4)
     correction_card(assembly, part, path)
     for side in (-1, 1):
-        retaining_screw(part, center + side * .019 * X - .0091 * Y + .018 * Z, -Y, .0016)
+        retaining_screw(part, center + side * .019 * X - .0091 * Y + .018 * Z, -Y, .0016, seated=True)
 
 
 def correction_card(assembly, part, path):
@@ -188,7 +188,7 @@ def annunciator_panel(part, glass):
     # Glossy protective acrylic window over the annunciator strip.
     glass.plate(c - 0.0042 * Y, 0.108, 0.0120)
     for side in (-1, 1):
-        retaining_screw(part, c + side * 0.054 * X - 0.0032 * Y, -Y, 0.0016)
+        retaining_screw(part, c + side * 0.054 * X - 0.0032 * Y, -Y, 0.0016, seated=True)
     # Miniature TEST/DIM spring toggle beside the annunciator.
     tp = np.array([-0.036, 0.604, 0.278])
     part("Chrome").revolve(tp, -Y, [(0, 0.0046), (0.003, 0.0046), (0.0045, 0.0038)], 6)
@@ -214,7 +214,7 @@ def deck_fittings(part):
             n = (Z - slope * X) / np.hypot(1., slope)
         part("Washer").revolve(p, n, [(-.003, .0054), (.0006, .0057),
                                       (.0016, .0048), (.0016, .0031), (0, .0027)], 18, True)
-        retaining_screw(part, p + .0005 * n, n, .0031)
+        retaining_screw(part, p + .0005 * n, n, .0031, seated=True)
 
     # Only the right side carries this screen. Drape the flange and
     # staggered rows of apertures over the same curvature as the deck.
@@ -249,7 +249,7 @@ def deck_fittings(part):
                  (.167, .719), (.114, .718), (.057, .718), (.052, .690)):
         # Countersink the retaining heads into the flange.
         rear = y + .07738 - .00037 * (x - .115) / .060
-        retaining_screw(part, on_deck(x + .0002, rear, .00092), Z, .0019)
+        retaining_screw(part, on_deck(x + .0002, rear, .00092), Z, .0019, seated=True)
 
     # Low cable housing beside the compass in 0414 and 0417.
     base = on_deck(-.076, .781, .004)
@@ -281,7 +281,7 @@ def deck_fittings(part):
             part("AnodizedBlack").revolve(slot(u, -.007, 0.), Z,
                 [(0., .0055), (.008, .0055), (.011, .004), (.012, .002)], 14)
         for u in (-.048, .0435) if side > 0 else (-.0415, .0425):
-            retaining_screw(part, slot(u, -.0099 if u > 0 else -.0055, .0014), Z, .0018)
+            retaining_screw(part, slot(u, -.0099 if u > 0 else -.0055, .0014), Z, .0018, seated=True)
 
 
 def mount_instrument(assembly, part, path, center, face, case):
@@ -415,7 +415,7 @@ def dial_cases(assembly, part, glass, pack, equipment):
                 knob(part, screw + 0.008 * Y, 0.0044, 0.015)
             else:
                 # Outside the insert the painted fascia sits 8 mm farther forward.
-                retaining_screw(part, screw if on_insert else screw + 0.008 * Y)
+                retaining_screw(part, screw if on_insert else screw + 0.008 * Y, seated=True)
 
     # Chamfered perimeter trim + 4 corner fasteners framing the removable 6-pack insert.
     ins_c = DIAL_ORIGIN + 0.0003 * Y + 0.0025 * Z
@@ -427,7 +427,7 @@ def dial_cases(assembly, part, glass, pack, equipment):
         )
     for sx in (-0.133, 0.133):
         for sz in (-0.084, 0.089):
-            retaining_screw(part, DIAL_ORIGIN + sx * X + sz * Z + 0.0002 * Y, -Y, 0.0024)
+            retaining_screw(part, DIAL_ORIGIN + sx * X + sz * Z + 0.0002 * Y, -Y, 0.0024, seated=True)
 
     registration(assembly, part)
     nav_bays(assembly, part, glass, equipment["navigation"])
@@ -465,7 +465,7 @@ def nav_bays(assembly, part, glass, receivers):
         else:
             corners.append((-1, -1))
         for u, v in corners:
-            retaining_screw(part, center + 0.034 * (u * X + v * Z) - 0.007 * Y)
+            retaining_screw(part, center + 0.034 * (u * X + v * Z) - 0.007 * Y, seated=True)
 
 
 def build(assembly, pack, equipment):
@@ -487,7 +487,7 @@ def build(assembly, pack, equipment):
         )
 
 
-def build_controls(assembly, lid_angle=0.):
+def build_controls(assembly, lid_angle=0., *, parked_lead=False):
     """Both tails retain the lower switch panel, flight controls and pedals."""
     brow = assembly.group(FASCIA + "/GlareShield")
     coaming.padding(brow)
@@ -497,7 +497,8 @@ def build_controls(assembly, lid_angle=0.):
     fixed = assembly.group(FASCIA + "/Surround")
     switch_panel.fittings(assembly, fixed)
     for side in (-1, 1):
-        panel_controls.yoke(assembly, fixed, side, COLUMN_TRAVEL_M, WHEEL_TURN_RAD)
+        panel_controls.yoke(assembly, fixed, side, COLUMN_TRAVEL_M, WHEEL_TURN_RAD,
+                            parked_lead=parked_lead)
     with switch_panel.inclined_fascia(assembly):
         switch_panel.lower_panel(assembly, fixed, lid_angle)
         panel_controls.power_controls(assembly, fixed, FASCIA, POWER_TRAVEL_M, FLAP_STEP_M)

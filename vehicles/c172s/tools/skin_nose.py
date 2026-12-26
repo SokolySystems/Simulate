@@ -8,7 +8,7 @@ import numpy as np
 from skin_doors import oil_flange
 from skin_body import cheek, crown, firewall, FW
 from skin_mesh import Cast, chain, grid, joint, patch, stud
-from surfaces import X, Y, Z, circle, rounded, unit, catmull_rom
+from surfaces import X, Y, Z, circle, frame, rounded, unit, catmull_rom
 from stations import INCH
 
 SPLIT = 0.026
@@ -157,24 +157,26 @@ def exhaust(part, rim, host):
     n = unit(end - p)
     grid(part("Heat"), [rim, rim + 0.037 * Z], True, True)
     part("HardRubber").cap((rim + 0.037 * Z)[::-1])
-    part("ExhaustSteel").revolve(
-        end,
-        n,
-        [
-            (-0.34, 0.037),
-            (-0.125, 0.037),
-            (-0.045, 0.038),
-            (-0.009, 0.040),
-            (-0.003, 0.042),
-            (0, 0.042),
-            (0, 0.039),
-            (-0.01, 0.037),
-            (-0.045, 0.035),
-            (-0.34, 0.034),
-        ],
-        28,
-        True,
-    )
+    # IMG_0441 and 0437. Share the original profile across the oxide
+    # bands, bright rolled edge and carbon inside. No overlapping sleeves.
+    u, v, w = frame(n)
+    c, s = circle(28)
+    radial = np.outer(c, u) + np.outer(s, v)
+    def ring(offset, radius):
+        return end + .001*(offset*w + radius*radial)
+
+    root = ring(-340,37)
+    blue = ring(-125,37)
+    straw = ring(-45,38)
+    lip = ring(-9,40)
+    rim = ring(-3,42)
+    edge = ring(0,42)
+    grid(part("Tailpipe", "ExhaustSteel"), [root, blue], wrap=True)
+    grid(part("BlueOxide"), [blue, straw], wrap=True)
+    grid(part("StrawOxide"), [straw, lip, rim], wrap=True)
+    grid(part("RolledSteel"), [rim, edge], wrap=True)
+    grid(part("Carbon"), [edge, ring(0,39), ring(-10,37), ring(-45,35),
+                          ring(-340,34), root], wrap=True)
     part("HardRubber").bar(end - 0.17 * n, end - 0.16 * n, 0.035, 16)
 
 

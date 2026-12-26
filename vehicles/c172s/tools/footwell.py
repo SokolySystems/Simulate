@@ -26,8 +26,8 @@ def document_sleeves(part):
     # Four corners in order from the near end of the opening, clockwise
     # as seen from the seat. The returns taper into the kick plate below.
     for rim, sleeve in (
-        (((-437, 333, -323), (-423, 604, -278), (-425, 671, -525), (-439, 358, -530)),
-         ((-409, 398, -361), (-405, 548, -340), (-407, 586, -463), (-409, 413, -471))),
+        (((-437, 337, -328), (-423, 614, -283), (-425, 674, -528), (-439, 358, -535)),
+         ((-409, 390, -359), (-405, 553, -335), (-407, 577, -462), (-409, 409, -472))),
         (((-431, 557, -280), (-432, 864, -227), (-421, 922, -480), (-433, 653, -538)),
          ((-417, 660, -336), (-417, 889, -344), (-417, 900, -487), (-417, 691, -496))),
     ):
@@ -64,7 +64,7 @@ def document_sleeves(part):
                 part("Pocket").sweep([b, c], .0023, X, 8)
     # 0406 shows the white certificate over a warmer, longer sheet.
     # Preserve the printed rules and contrasting paper where legible through the vinyl.
-    for x, ends in ((-.402, ((400, -376, 415, -464), (530, -360, 564, -454))),
+    for x, ends in ((-.402, ((396, -361, 410, -461), (544, -349, 555, -452))),
                     (-.407, ((703, -380, 731, -490), (885, -385, 890, -478)))):
         rim = []
         for a, b, c, d in ends:
@@ -95,7 +95,7 @@ def pocket(part, side):
             part("Pocket").box(PEDAL + (-.452, y, -.418), (.025, .016, .199), .009, 4, axes, .004)
             # The near fasteners flank the angled end of the document
             # flap. Both heads sit outside the stitched sleeve (0406).
-            ends = ((y, -.324), (y, -.533)) if y > .5 else ((.327, -.324), (.355, -.521))
+            ends = ((y, -.324), (y, -.533)) if y > .5 else ((.330, -.326), (.355, -.527))
             for at, z in ends:
                 p = PEDAL + [-.428 if y > .5 else -.434, at, z]
                 part("Pocket").bar(PEDAL + [-.448, y, z], p, .008, 10)
@@ -129,7 +129,7 @@ def floor_outlet(part, side):
         p = front(u, 0)
         part("HardRubber").box(p + .002 * side * X, (.006, .004, .00134 * h), .001, 1, axes)
         if abs(u) > .9:
-            retaining_screw(part, p + .001 * stud * Z, -side * X, .003)
+            retaining_screw(part, p + .001 * stud * Z, -side * X, .003, seated=True)
     folds = []
     # Turn up inside the door card and finish behind the pocket.
     # The fold lies below the grille, clear of the fasteners at its ends.
@@ -159,7 +159,7 @@ def floor_outlet(part, side):
             [p, p - .012 * X, p - .012 * X - .048 * Z, p + .023 * X - .067 * Z][::-1]
             for p in edge])
         part("Binding", "CarpetWelt").sweep(edge, .0026, X, 8)
-        retaining_screw(part, edge[1] - .002 * Y - .022 * Z + .015 * X, X, .004)
+        retaining_screw(part, edge[0] + .011 * Y - .025 * Z + .008 * X, X, .004, seated=True)
 
 
 def extinguisher(assembly):
@@ -292,6 +292,13 @@ def extinguisher(assembly):
     for x in (-.006, .012):
         pin = valve + x * X + .024 * Y + .010 * Z
         part("Alloy").bar(pin - .007 * Z, pin + .002 * Z, .003, 12)
+    # Split retaining clip over the two flush pivots of the lever.
+    for x in (-.006, .012):
+        head = valve + x * X + .024 * Y + .012 * Z
+        part("Chrome", "PivotHeads").revolve(head, Z, [(-.001, .0031), (.0003, .0031),
+                                                         (.0006, .0026)], 12, seated=True)
+        part("Oxide", "PivotSlots").bar(head - .002 * X + .00056 * Z,
+                                        head + .002 * X + .00056 * Z, .00023, 5)
     # Lugs on the collar wrap around the underside of the discharge head.
     for side in (-1, 1):
         lug = c + .116 * along + .029 * side * X - .018 * radial
@@ -347,7 +354,7 @@ def linkage(part):
     part("Insulation", "FoamEdge").loft(FIRE + rim)
     for x in (-.412, -.297, -.143):
         part("Alloy", "Channels").box(FIRE + (x, .948, -.141), (.024, .009, .121), .003, 2)
-        retaining_screw(part, FIRE + (x, .943, -.186), -Y, .003)
+        retaining_screw(part, FIRE + (x, .943, -.186), -Y, .003, seated=True)
     for x in (-.368, -.228, -.074):
         base = FIRE + [x, .950, -.174]
         part("Insulation").box(base, (.085, .012, .028), .004, 2)
@@ -383,9 +390,40 @@ def linkage(part):
     part("Brass").box(hub - .096 * X - .026 * Z, (.048, .012, .011), .003)
     for dx in (-.086, -.074):
         part("Brass").bar(hub + dx * X - .051 * Z, hub + (dx - .019) * X + .107 * Z, .002)
+    pulley_drive(part, hub)
     part("Alloy").bar(hub - .051 * Z, hub - .051 * Z + .134 * X, .0017, 8)
     part("Alloy").bar(hub + .032 * X - .041 * Z, hub + .153 * X + .056 * Z, .001, 8)
     part("Oxide").bar(PEDAL + (-.250, .883, -.244), PEDAL + (-.217, .812, -.535), .0021, 10)
+
+
+def pulley_drive(part, hub):
+    """Short exposed chain run, bent cheek plate and cable guides visible in 0406."""
+    pulley = part("BluedSteel", "SheaveCheek")
+    pulley.box(hub - .021 * Y - .029 * X - .030 * Z,
+               (.047, .004, .053), .007, 4, bevel=.001)
+    part("Brass").bar(hub - .016 * Y, hub - .024 * Y, .006, 16)
+    for dx in (-.046, -.013):
+        p = hub + dx * X - .023 * Y - .050 * Z
+        part("Oxide").bar(p, p - .002 * Y, .0034, 8)
+    start = hub - .078 * X - .006 * Y - .036 * Z
+    strand = unit(-.16 * X + Z)
+    cross = np.cross(Y, strand)
+    chain = part("Oxide", "Chain")
+    chain.bar(start, start + .147 * strand, .0035, 6)
+    for j in range(15):
+        pin = start + .009 * j * strand
+        lap = (.0036 if j % 2 else .0045) * Y
+        chain.box(pin + .0045 * strand - lap, (.007, .0013, .013),
+                  .0025, 1, (cross, Y, strand))
+        part("Brushed", "RollerPins").bar(pin - lap, pin - lap - .0014 * Y, .0016, 6)
+    # The flexible controls disappear behind the overhang of the panel.
+    for x in (-.356, -.316):
+        start = PEDAL + (x, .943, -.184)
+        path = smooth_curve([start, start + .038 * Z - .008 * Y,
+                             start + .065 * Z + .043 * X - .012 * Y,
+                             start + .10 * Z + .139 * X - .025 * Y], 12)
+        part("BrownSteel", "CableRuns").sweep(path, .0034, Y, 7)
+        part("Alloy").bar(path[2], path[3], .0045, 8)
 
 
 def quilting(part):
@@ -402,8 +440,9 @@ def quilting(part):
             radius = np.interp(z, [-.548, -.538, -.52, -.50, -.45, -.38, -.32],
                                [.337, .351, .374, .391, .421, .449, .466])
             x = u * radius
-            rib = np.sin(np.pi * (z + .585 + .002 * np.sin(32 * x)) / .083)**2
-            pad = rib**.45 * (.015 + .002 * np.cos(51 * x + z * 29))
+            fold = .005 * np.sin(34*x + 8*z) + .003 * np.sin(53*x - 24*z)
+            rib = np.sin(np.pi * (z + .585 + fold) / .083)**2
+            pad = rib**.45 * (.014 + .005 * np.cos(67 * x + z * 36))
             # Keep the full rudder sweep clear of the padded face.
             y = np.interp(z, [-.525, -.367, -.245, -.235],
                           [station(0)-.003, 1.065, 1.055, station(3.375)-.002])
@@ -430,7 +469,7 @@ def heel_board(part, seat):
     for dy in np.linspace(.807, .885, 21):
         part("Tread", "ToeRibs").bar((seat-.13, dy, FLOOR+.018), (seat+.13, dy, FLOOR+.018), .0008, 6)
     for dx in (-.124, 0, .124):
-        retaining_screw(part, np.array([seat+dx, .804, FLOOR+.018]), Z, .0025)
+        retaining_screw(part, np.array([seat+dx, .804, FLOOR+.018]), Z, .0025, seated=True)
     for side, shaft in ((-1, .92818), (1, .96818)):
         x, cy, cz = tread_centre(int(seat > 0), side)
         _, base, pin = to_survey([0., shaft, FLOOR-.038])
@@ -460,11 +499,41 @@ def thresholds(part, fixings, side, rim):
                (.453,floor+.007),(.461,z),(.473,z+.004)]
     section(part("Runner", "Threshold"), [[(side*x,y,h) for x,h in profile(installed_carpet(y))] for y in (a,b)])
     for y in np.arange(-.0503,b-.009,.0328):
-        retaining_screw(fixings, (side*.458,y,z-.001), unit(-side*X+.75*Z), .0035)
+        retaining_screw(fixings, (side*.458,y,z-.001), unit(-side*X+.75*Z), .0035, seated=True)
     part("Binding", "Welt").bar([side*.449,a,FLOOR+.005],[side*.449,b,FLOOR+.005],.003,12)
     section(part("Carpet", "SillRiser"), [[(side*x,y,h) for x,h in (
         (.508,z-.002),(.474,z-.003),(.451,installed_carpet(y)),(.440,installed_carpet(y)-.004),
         (.469,installed_carpet(y)-.006),(.512,z-.009))] for y in (a-.025,b)])
+
+
+def carpet_edges(part):
+    """Bound hems at the map pocket and the exposed sides of the floor tracks."""
+    rows = []
+    for y, w, z in ((.332, .433, -.538), (.355, .431, -.527), (.456, .428, -.523),
+                    (.585, .422, -.515), (.66, .418, -.498), (.72, .414, -.491)):
+        rows.append([(-w, y, z), (-w+.007, y, z-.003), (-w+.014, y, -.575),
+                     (-w+.009, y, -.58), (-w-.006, y, -.577), (-w-.007, y, z-.005)])
+    edge = PEDAL + rows
+    section(part("Carpet", "PortEdging"), edge)
+    line = edge[:, 0] + .003 * X
+    part("Binding", "PortCord").sweep(line, .003, X, 8)
+    rng = np.random.default_rng(4018)
+    for _ in range(15):
+        p = line[1] + rng.uniform(.08, .98) * (line[2] - line[1])
+        p += .002 * X
+        v = rng.uniform(-.016, .016) * Y
+        part("Slub", "Fray").sweep([p, p + .001*X + v + .004*Z,
+                                      p + .004*X + 1.7*v - .005*Z], .00023, X, 4)
+    # Hold the carpet against the rail foot with a thin folded tuck.
+    for side in (-1, 1):
+        for offset in (.1275, .4147):
+            rise = (.001 if side < 0 else .0015) if offset < .2 else .0084
+            centre = PEDAL + (side * offset, -.040, -.577 + rise)
+            for sign in (-1, 1):
+                p = centre + sign * .0163 * X
+                part("Runner", "TrackLip").bar(p - .376*Y, p + .376*Y, .0011, 7)
+                part("Binding", "CarpetTuck").box(p + sign * .004 * X - .005 * Z,
+                                                    (.009, .751, .009 + rise), .002, 2)
 
 
 def yarn_ends(part):
@@ -517,7 +586,7 @@ def heel_pad(part, x, width, rear, front):
         path.append((x + u, y, surface(y)))
         if abs(v1 - v) > .1:
             path.append((x + u1, .652, surface(.652)))
-    part("Scuffed", "MatRibs").sweep(PEDAL + path, .001, Z, 6, closed=True)
+    part("Scuffed", "MatLip").sweep(PEDAL + path, .00155, Z, 8, closed=True)
 
 
 def build(assembly, part, rims):
@@ -554,6 +623,7 @@ def build(assembly, part, rims):
                          (width, y, height), (width + edge, y, height + turn)])
         runs.append(np.vstack([line, line[::-1] - .004 * Z]))
     part("Carpet").brow(runs, hard_sides=True)
+    carpet_edges(part)
     yarn_ends(part)
     # The passenger floor rises to the forward face of the baggage liner.
     # FS90 has a small riser at the mouth of the baggage compartment.
