@@ -18,7 +18,7 @@ BOWL = 1.885
 def section(y, upper):
     """Fair the wide deck and lower keel independently. Both end at the same split."""
     t = (y - FW) / (BOWL - FW)
-    r = crown() if upper else firewall()
+    r = crown() if upper else firewall(min(1., t*2))
     w = 0.533 - 0.041 * t - 0.077 * t**2
     r[:, 0] *= w / 0.533
     split = 0.002 + t * (SPLIT - 0.002)
@@ -476,11 +476,11 @@ def build(assembly):
                 else part("WhitePaint", "NoseCowlingStripe")
             )
             rows = np.array(
-                [section(y, upper) * sign for y in np.linspace(FW + 0.003, BOWL - 0.003, 18)]
+                [section(y, upper) * sign for y in np.linspace(FW + 0.00145, BOWL - 0.003, 18)]
             )
             if not upper:
                 centre = split_edge(side, rows)
-            rows[:, -1] = centre + (.0014 if upper else -.0014) * Z
+            rows[:, -1] = centre + (.00073 if upper else -.00073) * Z
             if not upper:
                 lower_edge = rows[:, -1].copy()
             plating(assembly, side, upper, rows, shell)

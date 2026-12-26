@@ -360,9 +360,11 @@ def foot_retainer(assembly, outer, rows):
     heel = sill + .0017*unit(out+n)
     end = edge + .0012*out
     shoe = np.stack([edge-.001*out,end,heel,lip,line-.001*n,sill-.001*unit(out+n)],1)
-    section(outer("WhitePaint"),shoe[12:53])
-    for p,axis in zip((sill+.011*run+.0014*out)[12:53:2],out[12:53:2]):
+    section(outer("WhitePaint"),shoe[14:51])
+    for p,axis in zip((sill+.011*run+.0014*out)[20:45:2],out[20:45:2]):
         stud(outer("Enamel"),p,axis,.003)
+    # Keep the folded lip over the glass down to the low portion of
+    # the side band. The new outer strip carries its own lower return.
     # One narrow bedding bead. Its visible edge runs continuously around
     # the two lower corners, including the stepped ends of the metal.
     surround(outer("DoorSeal"),line,unit(np.cross(t,n)),n,

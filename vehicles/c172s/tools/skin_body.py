@@ -227,8 +227,12 @@ def bottom(y):
     return np.insert(r, 1, y, axis=1)
 
 
-def firewall():
-    return np.vstack((bottom(FW)[:-1], [(width(FW, z), FW, z) for z in np.linspace(-0.451, 0.002, 13)]))
+def firewall(blend=0.):
+    """Concentrate courses on the jog, returning to the original pitch at the bowl."""
+    heights = np.array([-.451,-.38,-.305,-.23,-.183,-.163,-.142,
+                        -.119,-.096,-.072,-.051,-.03575,.002])
+    heights += blend*(np.linspace(-.451,.002,13)-heights)
+    return np.vstack((bottom(FW)[:-1], [(width(FW,z),FW,z) for z in heights]))
 
 
 def crown():
