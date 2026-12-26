@@ -1,7 +1,7 @@
 """Exterior glazing, retainer sections and rubber on the moving and fixed apertures."""
 
 import numpy as np
-from canopy import fair, mirror, surround
+from canopy import fair, mirror
 from surfaces import triangles, unit
 
 def screen_grid():
@@ -79,9 +79,6 @@ def print_border(mesh, sheet, normal):
 def front(assembly):
     """Seat a single pane under flush retainers. Roll the sill onto the cowl deck."""
     from skin_sections import section_offsets
-    from skin_mesh import stud
-    from skin_body import crown
-
     sheet = windscreen_grid()
     grid = sheet[:-3]
     u, v = np.gradient(sheet, axis=(0, 1))
@@ -90,29 +87,12 @@ def front(assembly):
     faces = triangles(ids[:-1, :-1], ids[1:, :-1], ids[1:, 1:], ids[:-1, 1:])
     glass = assembly.group("Airframe", "cabin_glass")("CabinGlass")
     glass.add(sheet, faces, normal.reshape(-1, 3))
-    # The final pane and its retaining strip share the transported root section.
-    outer = assembly.group("Airframe/WindowSurrounds", "cabin_exterior")
-    sill = grid[0]
-    deck = mirror(crown())
-    deck[:, 0] += section_offsets(deck)
-    slope = unit(deck - sill)
-    n = unit(np.cross(v[0], slope))
-    surround(outer("WhitePaint"), sill, slope, n,
-             [(-.002, -.003), (-.002, .0015), (.004, .002), (.033, .001), (.033, -.002)])
-    surround(outer("DoorSeal"), sill, slope, n,
-             [(-.005, -.002), (-.005, .001), (-.001, .001), (-.001, -.002)])
-    for p, axis in zip((sill + .018 * slope)[::2], n[::2]):
-        stud(outer("Enamel"), p + .0015 * axis, axis, .003)
-    # The shell is built in pre-fairing coordinates. Back out its width
-    # correction once, including the normal map, before joining the apron.
-    for mesh in (glass, outer("WhitePaint"), outer("DoorSeal"), outer("Enamel")):
-        for j, p in enumerate(mesh.points):
-            x = p[:, 0].copy()
-            for _ in range(5):
-                p[:, 0] = x - section_offsets(p)
-            grad = np.column_stack([(section_offsets(p+h) - section_offsets(p-h)) / .0002
-                                    for h in .0001 * np.eye(3)])
-            mesh.normals[j] = unit(mesh.normals[j] + grad * mesh.normals[j][:, :1])
+    # Only the glass jig is needed during transport. Form the retainers
+    # directly on the final cut, after shaping the apron and posts.
+    p = glass.points[0]
+    x = p[:, 0].copy()
+    for _ in range(5):
+        p[:, 0] = x - section_offsets(p)
     pane = glass.points[0].reshape(sheet.shape)[:-3]
     return np.vstack((pane[:-1, 0], pane[-1], pane[-2:0:-1, -1], pane[0, :0:-1]))
 

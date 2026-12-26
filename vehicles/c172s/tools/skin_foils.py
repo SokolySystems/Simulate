@@ -192,17 +192,52 @@ def flap_root(assembly, side):
     foil(fairing, rows, side < 0)
 
 
+def nose_rib(x):
+    """Rolled inner end of the nose cap, returning to the survey before the vent."""
+    rib = wing_row(x, "Flap").copy()
+    span = np.clip((x-CAP_EDGE)/.020, 0., 1.)
+    roll = (1-span)**2*(1+2*span)
+    # N24221 and N405CE show the cap projecting forward at the
+    # glass. Preserve the upper and lower tangencies to the roof and rail.
+    nose = rib[16].copy()
+    for flank in (rib[10:17], rib[22:16:-1]):
+        y = flank[:,1]
+        t = np.clip((y-y[0])/(nose[1]-y[0]), 0., 1.)
+        h = flank[:,2]-nose[2]
+        flank[:,2] += roll*np.where(h>0, .46*h*t*t, .24*h*t*t)
+        y += .019*roll*t*t
+    return rib
+
+
 def leading_fillet(assembly, side):
     """Continue the nose radius inboard of the constant-chord wing panel."""
     root = assembly.group("Airframe/WingServices", "wing_structure")("WhitePaint", "RootNose")
-    ribs = [CAP_EDGE, wd.plan.panel_start]
-    rows = np.array([wing_row(x, "Flap") for x in ribs]) * [side, 1, 1]
+    ribs = [CAP_EDGE, CAP_EDGE+.006, CAP_EDGE+.014, CAP_EDGE+.020, wd.plan.panel_start]
+    rows = np.array([nose_rib(x) for x in ribs]) * [side, 1, 1]
     foil(root, rows, side < 0)
-    # Small round fitting on the cap, inboard of the joint (VHVTD and N112PZ).
-    lamp = assembly.group("Airframe/WingServices", "wing_hardware")
-    center = rows[0, 16] + side*wd.root.lamp_dx*X + wd.root.lamp_dz*Z
-    lamp("DoorSeal", "RootLampRim").revolve(center, Y, [(-.004,.015),(.002,.014)], 16)
-    lamp("InletDark", "RootLamp").revolve(center, Y, [(.002,.012),(.004,.009)], 16)
+    # The vent sits on the rolled leading edge. Seat the entire
+    # flange on the rib profile, including the three small fixings.
+    vent = assembly.group("Airframe/WingServices", "wing_hardware")
+    center = rows[-1,16].copy()
+    center[0] = side*(CAP_EDGE + wd.root.vent_dx)
+    center[2] += wd.root.vent_dz
+    flank = rows[-1,10:23]
+    def seat(offset, lift):
+        p = center + offset
+        p[...,1] = np.interp(p[...,2],flank[:,2],flank[:,1]) + lift
+        return p
+    a = np.arange(20)*np.pi/10
+    radial = np.outer(np.cos(a),X) + np.outer(np.sin(a),Z)
+    lip = [seat(r*radial,h) for r,h in
+           ((.017,-.0005),(.016,.0018),(.014,.0027),(.013,.0011))]
+    grid(vent("WhitePaint","RootVentLip"),lip,True,True)
+    vent("InletDark","RootVent").add(
+        np.vstack((lip[-1],seat(np.zeros(3),.0005))),
+        [(20,(i+1)%20,i) for i in range(20)])
+    for dx,dz in ((0,.024),(-.0165,-.015),(.0165,-.015)):
+        p = seat([side*dx,0,dz],.0004)
+        normal = unit(np.array([0,1,-np.interp(p[2],flank[:,2],np.gradient(flank[:,1],flank[:,2]))]))
+        stud(vent("Fasteners","VentScrews"),p,normal,.00255)
     # The joining line turns right round the leading edge on both caps.
     hardware = assembly.group("Airframe/WingServices", "wing_hardware")
     rim = wing_row(wd.root.seam_x, "Flap")[8:26] * [side, 1, 1]

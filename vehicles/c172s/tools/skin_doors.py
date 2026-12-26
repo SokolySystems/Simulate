@@ -116,7 +116,7 @@ def front(assembly, glass, wall, blank, side):
     _, jamb = _form_jamb(original)
     base = len(outline)-13-POST-1
     outline[base:base+len(jamb)] = jamb * [side,1,1]
-    outline[base-1] = [side*.555,.435,.257]
+    outline[base-1] = [side*.555,.424,.246]
     post = form(np.array([[-598,-360],[-600,-250],[-600,-120],[-600,0],[-600,170],
                           [-600,265],[-600,365],[-600,480],[-600,589],[-607,630]]),side)
     seam = loop(SHUT,(94,99,111,154))

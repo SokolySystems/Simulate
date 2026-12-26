@@ -42,7 +42,12 @@ def roll(s,z):
     approach = np.clip((s-620)/240,0,1)*np.clip((1205-s)/345,0,1)
     height = np.clip((-z-190)/205,0,1)
     forward = 30*approach**2*(3-2*approach)*height**2*(3-2*height)
-    return forward+43*t*t*(3-2*t)*np.maximum(0,(75-z)/400)**2.5
+    # The tangent visible below the closed hatch in 0446 lies inside
+    # the lower frame. Bring it back to the fixed cone at the last ring.
+    bay = np.clip((s-1050)/430,0,1)*np.clip((1679.107-s)/199,0,1)
+    lower = np.clip((-z-125)/255,0,1)
+    tuck = 24*bay**2*(3-2*bay)*lower**2
+    return forward+tuck+43*t*t*(3-2*t)*np.maximum(0,(75-z)/400)**2.5
 
 
 def jambs(flank):

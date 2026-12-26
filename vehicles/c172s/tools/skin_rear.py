@@ -103,14 +103,19 @@ def rear_sheet(hem):
     # The lower frame turns into the cabin on the two sides. Its soft bend
     # is seen nearly end-on in 0451 and close to tangent in 0467.
     shape = np.array([
-        (0,1742,506), (94,1739,504), (185,1729,499), (267,1710,490),
-        (336,1680,477), (390,1640,459), (427,1592,440), (447,1539,423),
-        (flank(1482,414),1482,414),
+        (0,1732,506), (94,1730,504), (185,1725,500), (267,1711,491),
+        (336,1685,479), (390,1646,461), (427,1597,442), (447,1542,425),
+        (flank(1483,416),1483,416),
     ])
     foot = cubic(np.linspace(0,1,len(shape)),shape,r,start=[756,0,0])*[.001,-.001,.001]
     t = np.linspace(0,1,19)[:,None,None]
     rows = top + t*(foot-top)
-    rows[:,:,2] += (.082-.066*r**2)[None,:]*t[:,:,0]*(1-t[:,:,0])
+    # Oblique rays in 0467 graze the middle of the sheet before
+    # reaching the lower frame. Ease the crown into the fixed deck
+    # without moving the side tangent or dipping under the cone.
+    v = t[:,:,0]
+    bow = .086-.066*r**2-.052*v*(1-r**2)**2
+    rows[:,:,2] += bow*v*(1-v)
     rows[:,:,1] -= .053*r[None,:]**2*t[:,:,0]*(1-t[:,:,0])
     y,z = rows[:,-1,1:].T
     edge = .001*flank(-1000*y,1000*z)
