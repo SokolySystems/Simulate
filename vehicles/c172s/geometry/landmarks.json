@@ -27,8 +27,8 @@
     },
     {
       "name": "wing leading edge",
-      "station_in": 25.90,
-      "source": "POH Fig. 6-1 LEMAC FS 25.90 on the unswept leading edge",
+      "station_in": 24.84,
+      "source": "POH Fig. 6-1 LEMAC FS 25.90, less the 1.06 in by which the straight inner edge leads the mean chord. The outer panel sweeps back 4.7 in from WS 100.5 to WS 208 and tapers from 64.2 to 45.4 in (surveyed)",
       "feature": { "rule": "wing_leading_edge", "span_from_m": 0.6, "span_to_m": 2.5 }
     }
   ]
