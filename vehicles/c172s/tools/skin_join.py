@@ -11,6 +11,8 @@ from check_fairness import check_crown_blank
 from skin_mesh import cross, recover, delaunay
 from surfaces import unit
 from skin_ports import ports, returns
+from wing_data import plan
+from wing_survey import fittings
 
 
 def pairs(p,q):
@@ -232,12 +234,11 @@ def refine(sheet):
 def window_specs():
     """Socket centres and cutter dimensions in mm at the neutral pose."""
     return {
-        'cab': [((543,385,-468),(142,60,70)), ((503,-370,-529),(128,130,32)),
-                ((509,-30,730),(60,20,32)),((509,-518,725),(60,20,32))],
-        'wing': [((2535,231,722),(34,80,72)),
-                 ((534,-30,730),(72,20,32)),((514,-518,725),(78,20,32))],
-        'fixed': [((x,-4656,346),(24,48,22)) for x in (516,825,1510)],
-        'Elevator': [((x,-4708,346),(24,44,22)) for x in (516,825,1510)],
+        'cab': [((543,422,-455),(142,60,70)), ((503,-467,-514),(128,130,25)),
+                *fittings("cabin")],
+        'wing': list(fittings("wing")),
+        'fixed': [((x,-4727,364),(24,48,22)) for x in (554,844,1527)],
+        'Elevator': [((x,-4779,364),(24,44,22)) for x in (554,844,1527)],
         'fin': [((0,y,z),(22,32,6)) for y,z in ((-4749,510),(-5029,1085),(-5233,1500))],
         'Rudder': [((0,y,z),(22,32,6)) for y,z in ((-4755,510),(-5038,1085),(-5246,1500))]
     }
@@ -266,9 +267,9 @@ def punch(sheet,group):
 
 
 def trim_root(sheet):
-    """Delete both coincident partitions at the 575 mm cap joint."""
+    """Delete both coincident partitions at the cap joint."""
     p,n,g = sheet
-    trim = (abs(abs(p[:,:,0])-.575)<1e-6).all(1)
+    trim = (abs(abs(p[:,:,0])-plan.panel_start)<1e-6).all(1)
     if trim.sum()!=124:
         raise ValueError('wing root section changed')
     return p[~trim],n[~trim],g[~trim]
@@ -276,10 +277,10 @@ def trim_root(sheet):
 
 def sew(assembly):
     """Join buried fixed skins, then pierce the current poses of the fittings."""
-    from skin_ports import split_returns
     from skin_foils import form_tips
 
-    split_returns(assembly)
+    from wing_motion import schedule
+    schedule(assembly)
     form_tips(assembly)
     meshes = assembly.meshes
     def load(names,offset=0,delta=0):

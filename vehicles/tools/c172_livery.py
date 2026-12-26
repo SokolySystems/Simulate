@@ -942,6 +942,22 @@ def block_intervals(contours, width):
             yield tuple([crossing(left, y), crossing(right, y)] for y in (top, bottom))
 
 
+def measured_letters(reg, spec, side, marks):
+    """Map each complete stencil, including counters, into its measured sheet frame."""
+    result = []
+    for char in reg["text"]:
+        glyph = marks[char]
+        matrix = glyph["stencil_to_yz"]
+        key = char + ("_port" if side < 0 else "_starboard")
+        paths = glyph.get("contours", spec["stencils"].get(key, spec["stencils"][char]))
+        for pair in block_intervals(paths, 200):
+            result.append(tuple([
+                tuple(a*x + b*(1-y)*300 + origin for a, b, origin in matrix)
+                for x, y in line
+            ] for line in pair))
+    return result
+
+
 def registration(to_model, side, reg, spec):
     """Glyph ribbons as (upper, lower) edges in model (y, z), reading left to right as seen."""
     if "center_yz" in reg:
@@ -1110,7 +1126,7 @@ def title_ribbons(word, y, z, h, w, stroke, side):
     return polys
 
 
-def fin_title(side):
+def fin_title(side, charts=None):
     """Place original lettering within the separate bounding boxes in 0448 and 0452."""
     lines = (
         ("Skyhawk", -4.9060, 0.5377, 0.1201, 0.0452, 0.0036),
@@ -1145,6 +1161,17 @@ def fin_title(side):
     ):
         trace = _stroke_ribbon(catmull_rom_2d(path, 3), radius)
         result.append((label, mat, trace, lift, .06, False, False))
+    if charts:
+        flank = "port" if side < 0 else "starboard"
+        for name, _, polys, *_ in result:
+            # The narrow two-colour stroke is printed on the SP stencil.
+            key = "SP" if name.startswith("Flash") else name
+            matrix = charts[key][flank]["template_to_yz"]
+            for i, pair in enumerate(polys):
+                polys[i] = tuple([
+                    tuple(a*y + b*z + origin for a, b, origin in matrix)
+                    for y, z in line
+                ] for line in pair)
     return result
 
 
@@ -1164,7 +1191,7 @@ def station_ribbons(upper, lower, registration):
     return map_point("registration" if registration else "paint", points)[:, :, 1:].tolist()
 
 
-def paint_sheets(polys, caster, side, standoff, smooth, rudder, registration, station_frame=False):
+def paint_sheets(polys, caster, side, standoff, smooth, rudder, registration, station_frame=False, measured=False):
     """Clip paint against each supporting facet so it cannot span a door or a hinge gap."""
     groups = {}
     for upper, lower in polys:
@@ -1172,7 +1199,7 @@ def paint_sheets(polys, caster, side, standoff, smooth, rudder, registration, st
             edges = [catmull_rom_2d(line, 6) for line in (upper, lower)]
             count = max(map(len, edges))
             upper, lower = [resample(line, count) for line in edges]
-        if station_frame:
+        if station_frame and not measured:
             upper, lower = station_ribbons(upper, lower, registration)
         if len(upper) != len(lower):
             raise ValueError("unpaired paint samples")
@@ -1203,11 +1230,11 @@ def paint_sheets(polys, caster, side, standoff, smooth, rudder, registration, st
         groups[owner] = weld_paint(weld_paint(tris, side), side)
         if station_frame and registration:
             # Recheck clipped letter ends after the first diagonal flips.
-            groups[owner] = weld_paint(groups[owner], side, lettering=True)
+            groups[owner] = weld_paint(groups[owner], side, letter_limit=.0072 if measured else .0056)
     return groups
 
 
-def weld_paint(tris, side, lettering=False):
+def weld_paint(tris, side, letter_limit=None):
     """Contract short cut edges across all their incident faces, never across an open seam."""
     points = []
     by_pos = {}
@@ -1234,8 +1261,8 @@ def weld_paint(tris, side, lettering=False):
         # a sheet edge. Coalesce the short side of that needle as well.
         longest_sq = max(math.dist(points[a][0], points[b][0]) ** 2 for a, b in pairs)
         threshold = 0.002 if longest_sq > 240 * area(face) else 0.00042
-        if lettering and longest_sq > 210 * area(face):
-            threshold = .0056
+        if letter_limit and longest_sq > 210 * area(face):
+            threshold = letter_limit
         for a, b in pairs:
             incident[a].add(j)
             d = math.dist(points[a][0], points[b][0])
@@ -1436,6 +1463,19 @@ def material_text(name, mat, indent):
     )
 
 
+def station_stripes(spec_path, suffix="_stripes.json"):
+    """Read optional paired sheet edges next to the vehicle's design sources."""
+    directory, spec = os.path.split(os.path.realpath(spec_path))
+    if not spec.endswith("_livery.json"):
+        return {}
+    filename = spec.removesuffix("_livery.json") + suffix
+    path = os.path.join(directory, "..", "design", filename)
+    if not os.path.isfile(path):
+        return {}
+    with open(path) as handle:
+        return json.load(handle)
+
+
 def main():
     if len(sys.argv) < 4:
         sys.exit("Usage: c172_livery.py <spec.json> <base_usd> [extra_usd ...] <out_livery.usda>")
@@ -1449,6 +1489,8 @@ def main():
     caster = Caster(meshes)
     sheets = "/C172/Airframe/TailCone" in meshes and "/C172/Airframe/Fin" in meshes
     station_frame = sheets and "/C172/Airframe/Rivets/Bulkheads" in meshes
+    surveyed = station_stripes(spec_path) if station_frame else {}
+    charts = station_stripes(spec_path, "_marks.json") if station_frame else {}
     hinge = RudderHinge(meshes[RUDDER_PATH]) if RUDDER_PATH in meshes else None
     rudder_t = meshes[RUDDER_PATH][3] if RUDDER_PATH in meshes else (0.0, 0.0, 0.0)
 
@@ -1476,14 +1518,17 @@ def main():
         for s in spec.get("stripes", []):
             if side_name not in s.get("sides", ["port", "starboard"]):
                 continue
+            # The paired edges are already sampled in final sheet coordinates.
+            measured = surveyed.get(s["name"])
+            geometry = measured[side_name] if measured else s.get(side_name, s)
             items.append(
                 (
                     s["name"],
                     s["material"],
-                    [outline(s.get(side_name, s), to_model)],
+                    [outline(geometry, to_model)],
                     base_standoff + s.get("standoff_offset_m", 0.0),
                     s.get("max_edge_m", MAX_EDGE_M),
-                    s.get("smooth", True),
+                    not measured and s.get("smooth", True),
                     s.get("rudder", True),
                 )
             )
@@ -1505,7 +1550,8 @@ def main():
             (
                 "Registration",
                 reg["material"],
-                registration(to_model, side, reg, spec),
+                (measured_letters(reg, spec, side, charts["Registration"][side_name])
+                 if "Registration" in charts else registration(to_model, side, reg, spec)),
                 base_standoff + reg.get("standoff_offset_m", REG_STANDOFF_OFFSET_M),
                 reg.get("max_edge_m", REG_MAX_EDGE_M),
                 False,
@@ -1513,11 +1559,12 @@ def main():
             )
         )
         if sheets and spec.get("fin_title") == "Skyhawk SP":
-            items.extend(fin_title(side))
+            items.extend(fin_title(side, charts if "SP" in charts else None))
         for name, material, polys, standoff, max_edge, smooth, allow_rudder in items:
             if sheets:
                 projection = paint_sheets(
-                    polys, caster, side, standoff, smooth, allow_rudder, name == "Registration", station_frame
+                    polys, caster, side, standoff, smooth, allow_rudder, name == "Registration",
+                    station_frame, name in surveyed or name in charts or (name.startswith("Flash") and "SP" in charts),
                 )
             else:
                 projection = project(

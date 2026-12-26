@@ -167,10 +167,10 @@ def conformal_blade(skin, mesh, hardware, x0, y0, side, chord, height, sweep, th
     mesh.loft(rings)
 
 
-def gps_and_oat(parts, hardware, roof, probe_y=-.15):
+def gps_and_oat(parts, hardware, roof, probe_y=-.15, gps_y=-.20):
     """Low-profile roof WAAS/GPS teardrop dome puck and radiation-shielded OAT probe."""
     # WAAS/GPS antenna puck at (0.15, -0.20) with gasket, flange, dome and 4 corner screws.
-    gx, gy = 0.15, -0.20
+    gx, gy = 0.15, gps_y
     hardware("DoorSeal").loft(
         [conformal_oval(roof, gx, gy, 1, 0.048, 0.062, h, 28) for h in (-0.002, 0.0025)]
     )
@@ -216,7 +216,7 @@ def dorsal_elt(parts, hardware, spine):
     blade = parts("AntennaBeige", "EltAntennaBlade")
     # Four-view result from the two root corners and the two at the narrow end.
     # Carry the local fore-and-aft slope through the base of the blade.
-    x, y = 0.142, -2.194
+    x, y = 0.142, -2.060
     u, v = circle(36)
 
     def footprint(width, length, rise):

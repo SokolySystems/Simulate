@@ -412,10 +412,10 @@ def landing_lights(assembly, base):
     cover("CoverGlass", "LandingLightCover").add(grid, faces)
 
 
-def stall_warning(assembly, base, station=2.40):
+def stall_warning(assembly, base, station=2.40, *, z=.722):
     """Flush pneumatic pickup on the port nose, outboard of the pitot."""
     wing = Skin(base, ["HighWingTrim"], 1)
-    x, z = -station, 0.722
+    x = -station
     p = wing.point((z, x), 1)
     span = unit(wing.point((z, x + .022), 1) - wing.point((z, x - .022), 1))
     up = unit(wing.point((z + .008, x), 1) - wing.point((z - .008, x), 1))
@@ -430,7 +430,7 @@ def stall_warning(assembly, base, station=2.40):
             hw("Fasteners").bar(q - .001 * fwd, q + .0005 * fwd, .0018, 8)
 
 
-def pitot_probe(assembly, base, mount=(-1.6488, 0.3142)):
+def pitot_probe(assembly, base, mount=(-1.6488, 0.3142), *, surveyed=False):
     """Heated port probe, seated inboard of the strut as seen in IMG_0445."""
     from skin_mesh import stud
 
@@ -445,12 +445,13 @@ def pitot_probe(assembly, base, mount=(-1.6488, 0.3142)):
     rim = root + 0.0151 * np.outer(a, X) + 0.0265 * np.outer(b, Y) + 0.0009 * Y
     sleeve.loft([(seat + 0.0007 * Z)[::-1], (rim - 0.019 * Z)[::-1],
                  (rim - 0.026 * Z)[::-1]])
-    # Front, inboard and aft heads stand proud. The outboard one is countersunk.
-    for dx, dy, recess in ((0.0002, 0.0427, -0.0014), (-0.0227, -0.0002, 0.0015),
-                           (0.0256, 0.0001, -0.0003), (-0.0028, -0.0442, 0.0004)):
-        foot = skin.point((x + dx, y + dy), -1)
-        slope = skin.point((x + dx, y + dy + 0.001), -1) - foot
-        stud(hw("Fasteners", "PitotBolts"), foot + recess * Z, unit(np.cross(slope, X)), 0.0055)
+    if not surveyed:
+        # Front, inboard and aft heads stand proud. The outboard one is countersunk.
+        for dx, dy, recess in ((0.0002, 0.0427, -0.0014), (-0.0227, -0.0002, 0.0015),
+                               (0.0256, 0.0001, -0.0003), (-0.0028, -0.0442, 0.0004)):
+            foot = skin.point((x + dx, y + dy), -1)
+            slope = skin.point((x + dx, y + dy + 0.001), -1) - foot
+            stud(hw("Fasteners", "PitotBolts"), foot + recess * Z, unit(np.cross(slope, X)), 0.0055)
     # Clock the drives on the elliptical sleeve. The aft drive sits higher in
     # 0434. Only the outboard pair is resolved. Mirror it across the mast.
     for angle, drop in ((2.50, 0.0171), (3.92, 0.0135), (-.7784, .0135), (.6416, .0171)):
@@ -462,9 +463,10 @@ def pitot_probe(assembly, base, mount=(-1.6488, 0.3142)):
     # Sweep an ellipse normal to an analytic quarter circle. The inner
     # radius stays positive even at the widest section of the mast.
     tube = hw("ProbeSteel", "PitotTube")
-    forward = unit(Y - .046 * X)
+    # The measured probe has a shallower toe-in and a longer straight nose.
+    forward = unit(Y - (.017 if surveyed else .046) * X)
     across = unit(np.cross(forward, Z))
-    bend = root + .0009 * Y - .089 * Z
+    bend = root + .0009 * Y - (.0905 if surveyed else .089) * Z
     radius = .033
     path = [(bend + dz * Z, 0.) for dz in (.066, .052, .041)]
     path.extend((bend + radius * ((1 - np.cos(t)) * forward + (1 - np.sin(t)) * Z), t)
@@ -479,7 +481,9 @@ def pitot_probe(assembly, base, mount=(-1.6488, 0.3142)):
         rings.append(center + rx * np.outer(a, across) + ry * np.outer(b, along))
     tube.loft(rings[:-3])
     tip = hw("Brushed", "PitotNose")
-    tip.loft(rings[-4:])
+    extension = .0089 * forward if surveyed else np.zeros(3)
+    tip.loft([rings[-4]] + [ring + extension for ring in rings[-3:]])
+    bend = bend + extension
     tip.revolve(bend, forward, [
         (0.126, 0.0121), (0.129, 0.0121), (0.130, 0.0118), (0.132, 0.0121),
         (0.139, 0.0115), (0.146, 0.0100), (0.153, 0.0074), (0.159, 0.0033),

@@ -6,6 +6,8 @@ these transforms or apply them to coordinates already read from the new openings
 """
 
 import numpy as np
+import wing_data as wing
+from wing_data import RIBS
 
 
 def _blend(x, a, b):
@@ -39,27 +41,25 @@ def ws(inches):
     return .0254 * inches
 
 
-RIBS = (23.625, 31.38, 39, 57.04, 65.125, 71.19, 85.875, 100., 100.5,
-        118, 136, 154, 172, 190, 208)
-
-
 def _wing(x, y, z):
     """Set the neutral chord from the rolled nose to the control hem."""
-    span = np.maximum(abs(x), .575)
-    out = np.maximum(span-ws(100.5), 0)
-    taper = np.minimum(1, out/(ws(208)-ws(100.5)))
-    twist = np.minimum(1, out/(ws(207)-ws(100.5)))
-    nose = .44942 - .105*taper
-    chord = 1.6256 - .508*taper
-    raw = .702 + .018*(span-.55)
-    flap = .6441 + .0006*(span-.564)/2.012
-    ail = .653 + .095*out/(5.12-ws(100.5))
-    end = _mix(flap, ail, _blend(span,ws(100),ws(100.5)+.005))
-    end = _mix(end,.753,_blend(span,5.116,5.124))
-    incidence = np.tan(np.deg2rad(1.0 - (3+37/60)*twist))
-    lead = .7497 + np.tan(np.deg2rad(1.8))*(span-ws(23.625))
+    p, r, f, a = wing.plan, wing.rig, wing.flap, wing.aileron
+    span = np.maximum(abs(x), p.panel_start)
+    out = np.maximum(span-wing.BREAK, 0)
+    taper = np.minimum(1, out/(wing.TIP_STATION-wing.BREAK))
+    twist = np.minimum(1, out/(ws(r.twist_end_ws)-wing.BREAK))
+    nose = p.leading_y - p.sweep*taper
+    chord = wing.ROOT - (wing.ROOT-wing.TIP)*taper
+    raw = wing.raw_height(span)
+    flap = f.trailing_z + f.trailing_rise*(span-f.datum_x)/f.run
+    ail = a.trailing_z + a.trailing_rise*out/(wing.OUTER-wing.BREAK)
+    end = _mix(flap, ail, _blend(span,ws(f.end_ws),wing.BREAK+a.start_gap))
+    end = _mix(end,wing.tip.trailing_z,
+               _blend(span,wing.OUTER-a.end_gap,wing.OUTER+wing.tip.panel_gap))
+    incidence = np.tan(np.deg2rad(r.incidence_deg - (r.washout_arcmin/60)*twist))
+    lead = r.height + np.tan(np.deg2rad(r.dihedral_deg))*(span-ws(r.height_ws))
     pitch = incidence - (raw-end)/chord
-    return y+.014+.006*out, z+lead-raw+pitch*(y-nose)
+    return y+r.forward_shift+r.outer_shift_slope*out, z+lead-raw+pitch*(y-nose)
 
 
 def _cabin_roof(x, y, z):
@@ -78,7 +78,24 @@ def _tailplane(x, y, z):
     frac = np.clip((y+4.85-.05)/(length-.05),0,1)
     # The balance horn and elevator keep their original hinge clearances.
     correction = height*frac * (1-_blend(a,1.539,1.543))
-    return y+.159, z+.22+.348 - correction - np.tan(np.deg2rad(3.5))*(y+4.85)
+    # Registered 0449/0451 and 0475. Carry the sweep change through
+    # the balance pocket. Keep the pin and rolled hinge section rigid.
+    run = y+4.85
+    leading = .029*np.clip((1.727-a)/1.55,0.,1.)*_blend(run,.07,.68)
+    horn = .024*_blend(a,1.32,1.54)*_blend(run,.035,.14)
+    # The aft hem picks in 0451 and 0475 constrain a straight taper.
+    # Finish the transition ahead of the trim hinge to keep it straight.
+    hem = (.008+.018*a)*_blend(run,-.06,-.235)
+    # 0469 and 0473 constrain the lower tangent inboard, 0449 and
+    # 0475 the tip arc. Take out part of the inboard setback, retain
+    # the root station, and end the cap on the same incidence line.
+    chord = run + leading + horn + hem
+    v = np.clip((a-.175)/1.28, 0., 1.)
+    nose = _blend(chord, .195, np.maximum(.305, .725-.275*(a-.17)))
+    sweep = .024*6.75*v*(1-v)**2 - .020*_blend(a,.88,1.54)
+    chord += nose*sweep
+    correction += .011*nose*_blend(a,1.539,1.543)
+    return chord-4.762, z+.22+.366 - correction - np.tan(np.deg2rad(3.5))*chord
 
 
 def _body(y, z):
@@ -214,6 +231,8 @@ def map_point(part, point):
             # The same batches include both fin and stabilizer fittings.
             ty, tz = _tailplane(x,y,z)
             mask = (z < -.025) & ((a > .08) | (y < -4.72)) & (y < -4.05)
+            if part.endswith(("/Saddle", "/SaddleScrewsDark")):
+                mask = np.ones_like(mask)
             if cover:
                 mask &= y < -4.22
             if "Fin" not in part and "Dorsal" not in part and "Shoe" not in part:
@@ -230,10 +249,23 @@ def map_point(part, point):
     breadth = _curve(y,[-4.2,-2.2,-1.86,-1.32,-.6,.25,.85,1.4,1.88],
                      [0,14,32,36,26,27,14,10,0])
     bx = x*(1+breadth*(1-w))
+    # Transfer hinge bays with the webs, pins, sockets and moving skins.
+    # Leave the inboard cutout and both tip ribs at their design span.
+    if part == "tail" or "Elevator" in part or "Stabilizer" in part:
+        tail = True
+    elif part == "Airframe/Rivets/Tail" or "TailServices" in part:
+        tail = mask
+    else:
+        tail = False
+    dx = np.interp(a,[.20,.476,.556,.78,.87,1.45,1.54,1.727],
+                   [0,.038,.038,.019,.019,.017,.017,0])
+    dx = _mix(dx, .017*_blend(a,.2,.33)*_blend(a,1.727,1.54),
+              _blend(y+4.85,-.10,-.23))
+    bx += np.where(tail,np.sign(x)*dx,0.)
     if part in ("Airframe/TailCone", "cone", "Airframe/Rivets/Cone"):
         bx *= 1 - .15*_blend(-by,4.41,4.65)
     if 'LiftStrut' in part or part=='strut' or 'ExteriorHardware' in part:
-        t = np.clip((a-.522)/(ws(100.5)-.522),0,1)
+        t = np.clip((a-.522)/(wing.BREAK-.522),0,1)
         sel = (a>.61)&(y>0)&(z>-.58) if 'ExteriorHardware' in part else np.ones(len(x),bool)
         bx = np.where(sel,x+np.sign(x)*.014*(1-t),bx)
         forward = .078 if part == 'strut' else .014

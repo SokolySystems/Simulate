@@ -10,8 +10,11 @@ from pathlib import Path
 import numpy as np
 from pxr import Usd, UsdGeom
 from airframe_map import map_point
+import wing_data as wd
+import wing_rows
+import wing_survey as survey
 from stations import STRUT_X, TIE_X, TIE_Y
-from check_canopy import intersections
+from check_canopy import front_survey, intersections
 from skin_join import boxes
 from check_detail import TAILS, check, verify_mesh, verify_solid
 
@@ -86,7 +89,7 @@ def collect(stage, keys):
     check(triangles <= 1_500_000, "over whole-aircraft triangle budget")
     # Stitch the three movable leaves into the same geometric tests as the
     # fixed shell. Keep the leaf keys for the hardware contact probes.
-    for name in ("CabinGlass", "CabinStripe"):
+    for name in ("CabinGlass", "CabinStripe", "DoorRebates"):
         meshes[name] = np.vstack([v for k, v in meshes.items() if k.split("/")[-1] == name])
     return meshes
 
@@ -209,11 +212,18 @@ def dimensions(stage, meshes):
     check(abs(np.ptp(ground)-326*.0254) < .055, "ground length outside drawing spread")
     dim("track", axles[2][0] - axles[1][0], 100.5)
     dim("tailplane", np.ptp(meshes["Stabilizer"][:, :, 0]), 136)
-    dim("inner chord", wing[:, 1].max() - meshes["FlapRight/Surface"][:, :, 1].min(), 64)
-    dim("tip chord", np.ptp(wing[abs(wing[:, 0] - 208 * .0254) < 0.00001, 1]), 44)
+    # The formed fairing overlaps the inboard sheet as far as WS 23.625.
+    # Beyond that rib the complete surveyed leading edge must be present.
+    panel = wing[abs(wing[:,0]) >= wd.INCH*23.625]
+    # Measure projected chord including incidence and the finite folded hem.
+    for x, name, chord in [
+        (.6, "inner", panel[:, 1].max() - meshes["FlapRight/Surface"][:, :, 1].min()),
+        (wd.TIP_STATION, "tip", np.ptp(wing[abs(wing[:, 0] - wd.TIP_STATION)<1e-5, 1])),
+    ]:
+        dim(name + " projected chord", chord, np.ptp(survey.surface(x,[0,1,-1])[:,1])/wd.INCH)
     dim("wheelbase", axles[0][1] - 0.5 * (axles[1][1] + axles[2][1]), 65)
     dim("propeller", np.ptp(meshes[HUB + "PropellerSafetyTips"][:, :, 0]), 76)
-    check(abs(wing[:, 1].max() - 0.46342) < 1e-6, "wing datum")
+    check(abs(panel[:, 1].max() - survey.surface(.6, 0.)[1]) < 1e-6, "wing datum")
     check(abs(lens[:, :, 1].min() - points[:, 1].min()) < 1e-6, "projection aft of tail lamp")
     check(meshes["Rudder/Surface"][:, :, 1].min() - lens[:, :, 1].min() > 0.020,
           "tail lamp buried in rudder cap")
@@ -240,6 +250,12 @@ def envelope(triangles, side, front):
 def planform(m):
     """Integrate the gross planform across the cabin and control gaps, excluding hardware."""
     wing = np.vstack((m["HighWingTrim"], m["WingLights/LandingLightCover"]))
+    # Each projected point has two faces, including the folds inside the cove.
+    for name,control in (("Flap",wd.flap),("Aileron",wd.aileron)):
+        t = np.vstack([m[name+hand+"/Surface"] for hand in ("Left","Right")])
+        area = np.abs(np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0])[:,2]).sum()/4
+        print(f"{name} projected pair {area:.5f} m²")
+        check(abs(area-control.pair_area_m2)<.0001, name+" moving planform")
     outlines = []
     for side, hand in ((-1, "Left"), (1, "Right")):
         front = envelope(wing, side, True)
@@ -248,7 +264,8 @@ def planform(m):
             (
                 envelope(m["Flap" + hand + "/Surface"], side, False),
                 envelope(m["Aileron" + hand + "/Surface"], side, False),
-                aft[aft[:, 0] > 5.12],
+                # Start at the full end rib, beyond the short diagonal closure.
+                aft[aft[:, 0] >= wd.OUTER+wd.tip.panel_gap-1e-6],
             )
         )
         outlines.append((front, trailing))
@@ -257,10 +274,10 @@ def planform(m):
     check(np.max(abs(left - right)) < 2e-5, "asymmetric wing outline")
     # Gross planform bridges the D-shaped intake, just as it bridges
     # the control gap. Check the physical recess before interpolating.
-    intake = (x > .69) & (x < .87)
-    recess = .46342 - right[0, intake]
-    check(0.001 < recess.max() < .0015 and recess.min() > -1.e-6, "intake profile")
-    right[0, intake] = np.interp(x[intake], x[~intake], right[0, ~intake])
+    intake = (x > .67) & (x < .87)
+    recess = survey.surface(.6, 0.)[1] - right[0, intake]
+    check(.0002 < recess.max() < .001 and recess.min() > -1.e-6, "intake profile")
+    right[0, intake] = survey.surface(.6, 0.)[1]
     chord = right[0] - right[1]
     area = 2 * np.trapezoid(chord, x)
     a, b = chord[:-1], chord[1:]
@@ -272,7 +289,12 @@ def planform(m):
     check(np.all(np.diff(chord) < 1e-5), "wing widens outboard")
 
 
-def contacts(m):
+def wd_light_seat():
+    """Probe the white backing above the lens centre in the terminal section."""
+    return np.asarray(wd.survey.lamp)
+
+
+def contacts(m, survey):
     """A retained mount must straddle the supporting sheet at its design station."""
 
     def footprint(point, normal, base, mount):
@@ -284,19 +306,31 @@ def contacts(m):
         )
 
     for s, hand in ((-1, "Left"), (1, "Right")):
-        footprint([0, -0.31, 0.201], s * X, "CabinStripe", f"Doors/{hand}/DoorSeal")
+        if survey:
+            prefix = "P" if s < 0 else "S"
+            latch = survey[prefix + ".pan.0"]
+            screw = survey["P.cowl.6" if s < 0 else "S.cowl.4"]
+            step = survey[prefix + ".step.0"]
+        else:
+            latch, screw, step = (-.31, .201), (1.453, .046), (.765, -.427)
+        footprint([0, *latch], s * X, "CabinStripe", f"Doors/{hand}/DoorSeal")
         footprint([s * 1.51, -0.086, 0], Z, "HighWingTrim", "WingServices/Brushed")
+        for dx, dy in ((0, 0), (-.015, -.027), (-.015, .027), (.015, -.027), (.015, .027)):
+            footprint([s*.543+dx, -.4472+dy, 0], Z, "WingServices/RootNose", "AntennaHardware/DoorSeal")
         # Each fitting passes through an aperture. Probe the bearing land
         # beyond both lips and keep checking the actual fit to the sheet.
         for lip in (-1, 1):
             footprint([s*2.535, .231+lip*.046, 1], -Z, "HighWingTrim", "LiftStrut"+hand)
-            footprint([0, .385+lip*.039, -.468], s*X, "GearStruts", "LiftStrut"+hand)
-            footprint([0, -.370+lip*.069, -.529], s*X, "GearStruts", "MainGearLeg"+hand)
-        footprint([0, 1.453, 0.046], s * X, "NoseCowlingWhite", "CowlHardware/Fasteners")
-        footprint([s * 5.1, 0.23, 0.932], s * X, "HighWingTrim", "WingLights/WhitePaint")
+            footprint([0, .422+lip*.039, -.455], s*X, "GearStruts", "LiftStrut"+hand)
+            footprint([0, -.467+lip*.069, -.515-.014*lip], s*X, "GearStruts", "MainGearLeg"+hand)
+        footprint([0, *screw], s * X, "NoseCowlingWhite", "CowlHardware/Fasteners")
+        y,z = wd_light_seat()
+        footprint([s * 5.1, y, z+.022], s * X, "HighWingTrim", "WingLights/WhitePaint")
         footprint([s * TIE_X, TIE_Y+.014, 1], -Z, "LiftStrut" + hand, "WingServices/Forging")
-        footprint([0.3 * s, 0.765, -0.427], s * X, "CabinWhite", "ExteriorHardware/WhitePaint")
-    footprint([-1.651, 0.328, 1], -Z, "HighWingTrim", "WingHardware/DoorSeal")
+        footprint([0.3 * s, *step], s * X, "CabinWhite", "ExteriorHardware/WhitePaint")
+    for x, y in ((.15, -.186), (.05, -.0728)):
+        footprint([x, y, 0], Z, "CabinTrim", "AntennaHardware/DoorSeal")
+    footprint([-1.684, .338, 1], -Z, "HighWingTrim", "WingHardware/DoorSeal")
     footprint([0, -5.113, 0], Z, "Fin", "BeaconFoot")
     footprint([0, 1.79, 0.055], Y, "NoseBowl/WhitePaint", HUB + "DriveFlange")
     footprint([0.036, 2.40, 0.055], -Y, HUB + "Spinner", HUB + "DriveFlange")
@@ -356,15 +390,21 @@ def gaps(m):
             check(not np.any((t > 0) & (t < 1)), f"{surface} bridges joint at {origin}")
 
     for s in (-1, 1):
-        slot([0.3 * s, -0.5669, -0.145], s * X, "DoorRebates", "CabinWhite CabinStripe")
+        slot([0.3 * s, -0.57884, -0.145], s * X, "DoorRebates", "CabinWhite CabinStripe")
         slot(
             [0.3 * s, 1.49, 0.032], s * X, "CowlHardware/DoorSeal", "NoseCowlingWhite NoseCowlingStripe"
         )
-        for x, y in ((0.89, -0.34), (1.91, -0.41), (STRUT_X+.322, -0.32), (3.61, -0.42), (4.55, -0.38)):
-            slot(map_point("wing", [s*x + .067, y, .74]), -Z, "WingServices/Seam", "HighWingTrim WingServices/Enamel")
-    for y, z in ((-1.604, -0.24), (-1.2168, -0.10), (-1.2266, -0.30)):
+        for row, uv, radius in wing_rows.circles(s):
+            if row.side != "L":
+                point = map_point("wing", [uv[0]+radius-.001, uv[1], .68])
+                slot(point, -Z, "WingServices/Seam", "HighWingTrim WingServices/Enamel")
+    for y, z in ((-1.6166, -0.24), (-1.2069, -0.10), (-1.211, -0.30), (-1.427, .2775)):
         slot([-0.3, y, z], -X, "DoorRebates", "CabinWhite CabinStripe")
-    slot(map_point("body", [0.3988, 1.268, 0.27]), Z, "CowlHardware/DoorSeal", "NoseCowlingWhite Doors/Oil/OilDoor")
+    # 0459 moved the outer arc. Sample the recessed gap and verify both banks.
+    slot([.4022, 1.211, .27], Z, "CowlHardware/DoorSeal", "NoseCowlingWhite Doors/Oil/OilDoor")
+    for x, bank in ((.400, "Doors/Oil/OilDoor"), (.404, "NoseCowlingWhite")):
+        hit = intersections([x, 1.211, .27], Z, m[bank])
+        check(np.any((hit > 0) & (hit < .1)), f"missing oil opening bank on {bank}")
     print("recessed door, cowl, oil and inspection joints clear")
 
 
@@ -395,6 +435,32 @@ def clear(fixed, moving, description):
             raise ValueError(f"{description} contact near {p[collisions][0].mean(0)}")
 
 
+def flap_slide(stage,path):
+    """Read every carriage stack in application order and return world travel per degree."""
+    parent = stage.GetPrimAtPath(path)
+    frame = np.asarray(UsdGeom.Xformable(parent).ComputeLocalToWorldTransform(0))[:3,:3]
+    slide = None
+    for child in parent.GetChildren():
+        if not child.IsA(UsdGeom.Mesh) or not child.GetAttribute("sim:partRole").Get():
+            continue
+        check(child.GetAttribute("sim:partRole").Get()=="cabin_exterior",path+" flap role")
+        for i in (0,1):
+            def read(key):
+                return child.GetAttribute(f"sim:control{i}:"+key).Get()
+            check(read("channel")=="flap_angle" and read("rest")==0,path+" neutral flap")
+            check(read("slides")==(i==0),path+" slide before rotation")
+            axis = np.asarray(read("axis"))
+            delta = axis/np.linalg.norm(axis)*read("perUnit")
+            if i==0:
+                slide = delta @ frame
+                check(np.linalg.norm(30*slide-wd.flap.travel_m)<1e-7,path+" carriage stroke")
+            else:
+                check(np.linalg.norm(read("origin"))<1e-7,path+" local pivot")
+                check(np.linalg.norm(delta-[np.pi/180,0,0])<1e-8,path+" local rotation")
+    check(slide is not None,path+" unbound flap")
+    return slide
+
+
 def motion(stage, m):
     nose = np.vstack([m[n] for n in m if n.startswith("NoseBowl/")])
     blades = np.vstack([m[HUB + n] for n in ("PropellerBlades", "PropellerSafetyTips")])
@@ -417,6 +483,9 @@ def motion(stage, m):
         aileron = m["Aileron" + hand + "/Surface"]
         check(np.max(abs(flap[:, :, 0])) < np.min(abs(aileron[:, :, 0])), "flap/aileron slot")
 
+    for part in ("SlotReturn TrackBed Runner Guide GuideStop TrackRails TrackWeb TrackAnchor "
+                 "BearingFork BearingShoe BearingStem Pushrod").split():
+        clear(m["HighWingTrim"], m["WingServices/"+part], part+" to fixed wing")
     for key, fixed, limits in (
         ("FlapLeft", "HighWingTrim CabinWhite CabinGlass", (0, 30)),
         ("FlapRight", "HighWingTrim CabinWhite CabinGlass", (0, 30)),
@@ -439,8 +508,18 @@ def motion(stage, m):
             axis = np.array(prim.GetAttribute("sim:control0:axis").Get())
         axis = axis / np.linalg.norm(axis)
         moving = m[key + "/Surface"]
+        if key.startswith(("Flap", "Aileron")):
+            anchor, direction = survey.mount(key)
+            check(np.linalg.norm(anchor-pivot)<1e-6, key+" pivot")
+            check(np.linalg.norm(direction-axis)<1e-6, key+" axis")
+            moving = np.vstack([m[n] for n in m if n.startswith(key+"/") and
+                                n.split("/")[-1] in ("Surface","WellLids","Hinges","FlapHangers","FlapRollers","BalanceWeight","FlapRod","Pressings")])
+            hardware = ("FlapLip RootCover SlotReturn TrackRails TrackWeb TrackAnchor TrackBed Runner Guide GuideStop"
+                        if key.startswith("Flap") else "BearingFork BearingShoe BearingStem Pushrod")
+            fixed += "".join(" WingServices/"+name for name in hardware.split())
         if key == "Elevator":
             moving = np.vstack((moving, m[key + "/BalanceHorn"]))
+        slide = flap_slide(stage,path) if key.startswith("Flap") else None
         other = np.vstack([m[name] for name in fixed.split()])
         for angle in sorted({0, *np.linspace(*limits, 9)}):
             sine, cosine = np.sin(np.deg2rad(angle)), np.cos(np.deg2rad(angle))
@@ -451,11 +530,17 @@ def motion(stage, m):
                 + sine * np.cross(axis, v)
                 + (1 - cosine) * (v @ axis)[:, :, None] * axis
             )
+            if slide is not None:
+                moved += slide*angle
             clear(other, moved, f"{key} {angle} deg")
             if key == "Rudder":
-                # The radius dominates the distance aft of the pin. This
-                # linear bound also encloses the interiors of all faces.
-                room = inner + 0.21 * (center[1] - moved[:, :, 1])
+                # Project each face onto the radial direction at its centroid.
+                # This lower bound on distance to the elevator axis is affine
+                # across the face, including high points near the hinge.
+                yz = moved[:, :, 1:] - center[1:]
+                ray = yz.mean(axis=1)
+                ray /= np.maximum(1e-12, np.linalg.norm(ray, axis=1, keepdims=True))
+                room = inner + 0.21 * np.sum(yz * ray[:, None, :], axis=2)
                 check(np.all(abs(moved[:, :, 0]) < room), f"rudder in elevator at {angle} deg")
         print(f"{key} clear at sampled angles {limits}")
 
@@ -495,7 +580,7 @@ def main(package):
         topology(meshes)
         dimensions(stage, meshes)
         planform(meshes)
-        contacts(meshes)
+        contacts(meshes, front_survey(stage))
         lining(stage, meshes)
         gaps(meshes)
         motion(stage, meshes)

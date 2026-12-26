@@ -111,6 +111,11 @@ def _develop(points, mapped):
     # the central portion of the rear glass into the outer wall.
     bx += fx*(np.sign(x)*(target[:,0]+dx)-bx)
     bz += fz*(target[:,1]+dz-bz)
+    # The keel clears the gear box before the rise seen in 0446/0453.
+    # Squeeze only the bottom turn under the unchanged baggage sill.
+    # The cone continues the resulting straight generators to the spar.
+    lift = .024*_smooth((s-47)/45)*np.clip((205.812-s)/98,0.,1.)
+    bz += lift*np.clip(1-(bz-keel(s))/.041,0.,1.)
     return mapped
 
 
@@ -131,7 +136,7 @@ def develop(part, raw, mapped):
     elif 'ExteriorHardware' in part:
         mask |= (y < -1.86)&((y > -2.1)|((z<-.27)&(abs(x)<.05)))
     elif 'DorsalReceiver' in part or 'Antenna' in part or 'Elt' in part:
-        mask |= (y < -1.86)&(y > -3.25)&(abs(x)<.18)
+        mask |= (y < -1.86)&(y > -3.25)&(abs(x)<.22)
     if mask.any():
         mapped[mask] = _develop(raw[mask],mapped[mask])
     return mapped

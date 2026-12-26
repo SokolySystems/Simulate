@@ -62,6 +62,12 @@ def check_apron(stage):
 
 def screen_check(stage, survey):
     """Compare the authored notch with the wing edge and print actual sections."""
+    primer = triangles(stage, "HeaderBond").reshape(-1, 3)
+    lip = np.asarray(survey["header"])
+    width = distance(primer, lip).max()
+    print("Header bond from formed lip, mm", round(width * 1000, 3))
+    if width > .012:
+        raise ValueError("Opaque bond extends too far onto the pane")
     glass = triangles(stage, "CabinGlass")
     pane = glass[glass[:, :, 1].min(1) > .21]
     cap = triangles(stage, "WingServices/RootNose")

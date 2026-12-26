@@ -1,0 +1,259 @@
+id,side,y_mm,z_mm,source,rms_px
+portUpper.forward0,-1,-3586.87,379.38,0469 pitch,
+portUpper.forward1,-1,-3547.76,375.912,0469 pitch,
+portUpper.forward2,-1,-3508.649,372.444,0469 pitch,
+portUpper.forward3,-1,-3469.538,368.976,0469 pitch,
+portUpper.forward4,-1,-3430.428,365.508,0469 pitch,
+portUpper.forward5,-1,-3391.317,362.039,0469 pitch,
+portUpper.forward6,-1,-3352.206,358.571,0469 pitch,
+portUpper.forward7,-1,-3313.096,355.103,0469 pitch,
+portUpper.forward8,-1,-3273.985,351.635,0469 pitch,
+portUpper.forward9,-1,-3234.874,348.167,0469 pitch,
+portUpper.forward10,-1,-3195.764,344.699,0469 pitch,
+portUpper.forward11,-1,-3156.653,341.231,0469 pitch,
+portUpper.forward12,-1,-3117.542,337.762,0469 pitch,
+portUpper.forward13,-1,-3078.432,334.294,0469 pitch,
+portUpper.forward14,-1,-3039.321,330.826,0469 pitch,
+portUpper.forward15,-1,-3000.21,327.358,0469 pitch,
+portUpper.forward16,-1,-2961.1,323.89,0469 pitch,
+portUpper.forward17,-1,-2921.989,320.422,0469 pitch,
+portUpper.forward18,-1,-2882.878,316.954,0469 pitch,
+portUpper.forward19,-1,-2843.768,313.485,0469 pitch,
+portUpper.forward20,-1,-2804.657,310.017,0469 pitch,
+portUpper.forward21,-1,-2765.546,306.549,0469 pitch,
+portUpper.forward22,-1,-2726.436,303.081,0469 pitch,
+portUpper.forward23,-1,-2687.325,299.613,0469 pitch,
+portUpper.forward24,-1,-2648.214,296.145,0469 pitch,
+portUpper.forward25,-1,-2609.104,292.676,0469 pitch,
+portUpper.forward26,-1,-2569.993,289.208,0469 pitch,
+portUpper.forward27,-1,-2530.882,285.74,0469 pitch,
+portUpper.forward28,-1,-2491.772,282.272,0469 pitch,
+portUpper.forward29,-1,-2452.661,278.804,0469 pitch,
+portUpper.forward30,-1,-2413.55,275.336,0469 pitch,
+portUpper.forward31,-1,-2374.44,271.868,0469 pitch,
+portUpper.forward32,-1,-2335.329,268.399,0469 pitch,
+portUpper.forward33,-1,-2296.218,264.931,0469 pitch,
+portUpper.forward34,-1,-2257.108,261.463,0469 pitch,
+portUpper.forward35,-1,-2217.997,257.995,0469 pitch,
+portUpper.forward36,-1,-2178.886,254.527,0469 pitch,
+portUpper.forward37,-1,-2139.776,251.059,0469 pitch,
+portUpper.forward38,-1,-2100.665,247.591,0469 pitch,
+portUpper.forward39,-1,-2061.554,244.122,0469 pitch,
+portUpper.forward40,-1,-2022.444,240.654,0469 pitch,
+portUpper.forward41,-1,-1983.333,237.186,0469 pitch,
+portUpper.forward42,-1,-1944.222,233.718,0469 pitch,
+portUpper.forward43,-1,-1905.112,230.25,0469 pitch,
+portUpper.forward44,-1,-1866.001,226.782,0469 pitch,
+portUpper.aft45,-1,-4095.309,424.466,0469 pitch,
+portUpper.aft46,-1,-4134.42,427.934,0469 pitch,
+portUpper.aft47,-1,-4173.531,431.402,0469 pitch,
+portUpper.0,-1,-3628.407,382.647,0469,0.0
+portUpper.1,-1,-3666.148,386.207,0469,0.48
+portUpper.2,-1,-3704.278,389.869,0469,2.3
+portUpper.3,-1,-3742.557,393.466,0469,0.58
+portUpper.4,-1,-3781.2,396.691,0469,0.32
+portUpper.5,-1,-3820.062,400.127,0469,0.26
+portUpper.6,-1,-3858.933,403.769,0469,0.63
+portUpper.7,-1,-3898.448,407.332,0469,2.04
+portUpper.8,-1,-3938.036,410.88,0469,0.27
+portUpper.9,-1,-3977.488,414.366,0469,0.71
+portUpper.10,-1,-4017.883,417.482,0469,0.52
+portUpper.11,-1,-4058.973,420.428,0469,0.0
+portLower.forward60,-1,-3515.785,107.84,0469 pitch,
+portLower.forward61,-1,-3477.265,102.577,0469 pitch,
+portLower.forward62,-1,-3438.744,97.313,0469 pitch,
+portLower.forward63,-1,-3400.224,92.05,0469 pitch,
+portLower.forward64,-1,-3361.704,86.786,0469 pitch,
+portLower.forward65,-1,-3323.184,81.523,0469 pitch,
+portLower.forward66,-1,-3284.664,76.259,0469 pitch,
+portLower.forward67,-1,-3246.143,70.996,0469 pitch,
+portLower.forward68,-1,-3207.623,65.732,0469 pitch,
+portLower.forward69,-1,-3169.103,60.469,0469 pitch,
+portLower.forward70,-1,-3130.583,55.206,0469 pitch,
+portLower.forward71,-1,-3092.063,49.942,0469 pitch,
+portLower.forward72,-1,-3053.542,44.679,0469 pitch,
+portLower.forward73,-1,-3015.022,39.415,0469 pitch,
+portLower.forward74,-1,-2976.502,34.152,0469 pitch,
+portLower.forward75,-1,-2937.982,28.888,0469 pitch,
+portLower.forward76,-1,-2899.462,23.625,0469 pitch,
+portLower.forward77,-1,-2860.941,18.362,0469 pitch,
+portLower.forward78,-1,-2822.421,13.098,0469 pitch,
+portLower.forward79,-1,-2783.901,7.835,0469 pitch,
+portLower.forward80,-1,-2745.381,2.571,0469 pitch,
+portLower.forward81,-1,-2706.861,-2.692,0469 pitch,
+portLower.forward82,-1,-2668.34,-7.956,0469 pitch,
+portLower.forward83,-1,-2629.82,-13.219,0469 pitch,
+portLower.forward84,-1,-2591.3,-18.483,0469 pitch,
+portLower.forward85,-1,-2552.78,-23.746,0469 pitch,
+portLower.forward86,-1,-2514.26,-29.009,0469 pitch,
+portLower.forward87,-1,-2475.739,-34.273,0469 pitch,
+portLower.forward88,-1,-2437.219,-39.536,0469 pitch,
+portLower.forward89,-1,-2398.699,-44.8,0469 pitch,
+portLower.forward90,-1,-2360.179,-50.063,0469 pitch,
+portLower.forward91,-1,-2321.658,-55.327,0469 pitch,
+portLower.forward92,-1,-2283.138,-60.59,0469 pitch,
+portLower.forward93,-1,-2244.618,-65.854,0469 pitch,
+portLower.forward94,-1,-2206.098,-71.117,0469 pitch,
+portLower.forward95,-1,-2167.578,-76.38,0469 pitch,
+portLower.forward96,-1,-2129.057,-81.644,0469 pitch,
+portLower.forward97,-1,-2090.537,-86.907,0469 pitch,
+portLower.forward98,-1,-2052.017,-92.171,0469 pitch,
+portLower.forward99,-1,-2013.497,-97.434,0469 pitch,
+portLower.forward100,-1,-1974.977,-102.698,0469 pitch,
+portLower.forward101,-1,-1936.456,-107.961,0469 pitch,
+portLower.forward102,-1,-1897.936,-113.224,0469 pitch,
+portLower.forward103,-1,-1859.416,-118.488,0469 pitch,
+portLower.aft104,-1,-4170.628,197.318,0469 pitch,
+portLower.0,-1,-3557.763,114.143,0469,0.0
+portLower.1,-1,-3594.3,118.732,0469,0.95
+portLower.2,-1,-3631.864,123.475,0469,2.5
+portLower.3,-1,-3669.673,128.287,0469,0.14
+portLower.4,-1,-3707.635,133.297,0469,0.15
+portLower.5,-1,-3745.833,138.573,0469,0.5
+portLower.6,-1,-3784.37,144.411,0469,0.33
+portLower.7,-1,-3822.537,150.023,0469,1.81
+portLower.8,-1,-3860.655,155.62,0469,0.15
+portLower.9,-1,-3898.96,161.186,0469,0.47
+portLower.10,-1,-3937.514,165.983,0469,0.35
+portLower.11,-1,-3976.444,171.229,0469,0.39
+portLower.12,-1,-4015.972,176.434,0469,1.25
+portLower.13,-1,-4055.896,181.498,0469,0.72
+portLower.14,-1,-4096.459,186.261,0469,1.56
+portLower.15,-1,-4134.161,192.507,0469,0.0
+portShort.0,-1,-3773.914,243.488,0469,0.0
+portShort.1,-1,-3812.331,246.51,0469,0.74
+portShort.2,-1,-3851.553,249.814,0469,1.18
+portShort.3,-1,-3890.911,253.145,0469,0.19
+portShort.4,-1,-3930.249,256.502,0469,0.89
+portShort.5,-1,-3970.285,260.675,0469,0.16
+portShort.6,-1,-4010.389,264.611,0469,0.0
+portShort.7,-1,-4049.81,268.119,0469,5.51
+starUpper.forward129,1,-4194.503,414.922,0453 pitch,
+starUpper.aft130,1,-2535.757,290.057,0453 pitch,
+starUpper.aft131,1,-2496.263,287.084,0453 pitch,
+starUpper.aft132,1,-2456.769,284.111,0453 pitch,
+starUpper.aft133,1,-2417.275,281.138,0453 pitch,
+starUpper.aft134,1,-2377.781,278.165,0453 pitch,
+starUpper.aft135,1,-2338.287,275.192,0453 pitch,
+starUpper.aft136,1,-2298.793,272.219,0453 pitch,
+starUpper.aft137,1,-2259.299,269.246,0453 pitch,
+starUpper.aft138,1,-2219.805,266.273,0453 pitch,
+starUpper.aft139,1,-2180.311,263.3,0453 pitch,
+starUpper.aft140,1,-2140.817,260.327,0453 pitch,
+starUpper.aft141,1,-2101.323,257.354,0453 pitch,
+starUpper.aft142,1,-2061.829,254.381,0453 pitch,
+starUpper.aft143,1,-2022.335,251.408,0453 pitch,
+starUpper.aft144,1,-1982.841,248.435,0453 pitch,
+starUpper.aft145,1,-1943.347,245.463,0453 pitch,
+starUpper.aft146,1,-1903.853,242.49,0453 pitch,
+starUpper.aft147,1,-1864.359,239.517,0453 pitch,
+starUpper.0,1,-4162.271,411.262,0453,0.0
+starUpper.1,1,-4122.807,408.516,0453,0.1
+starUpper.2,1,-4082.936,405.725,0453,1.52
+starUpper.3,1,-4042.864,402.964,0453,0.13
+starUpper.4,1,-4002.203,400.358,0453,0.08
+starUpper.5,1,-3961.212,397.594,0453,0.08
+starUpper.6,1,-3920.036,394.826,0453,0.16
+starUpper.7,1,-3879.49,392.233,0453,0.21
+starUpper.8,1,-3839.295,389.467,0453,0.31
+starUpper.9,1,-3799.779,385.886,0453,0.38
+starUpper.10,1,-3758.63,383.114,0453,0.12
+starUpper.11,1,-3717.149,380.357,0453,0.2
+starUpper.12,1,-3676.465,377.21,0453,0.94
+starUpper.13,1,-3635.892,373.843,0453,0.16
+starUpper.14,1,-3595.174,370.122,0453,0.32
+starUpper.15,1,-3555.098,367.487,0453,0.23
+starUpper.16,1,-3515.283,363.828,0453,0.18
+starUpper.17,1,-3476.307,360.202,0453,0.18
+starUpper.18,1,-3437.431,356.575,0453,0.08
+starUpper.19,1,-3398.346,353.222,0453,0.34
+starUpper.20,1,-3360.022,351.089,0453,0.22
+starUpper.21,1,-3321.561,347.986,0453,0.24
+starUpper.22,1,-3282.032,345.207,0453,1.37
+starUpper.23,1,-3242.596,342.703,0453,0.36
+starUpper.24,1,-3204.7,340.918,0453,0.24
+starUpper.25,1,-3166.947,337.961,0453,0.05
+starUpper.26,1,-3128.923,334.803,0453,0.07
+starUpper.27,1,-3090.536,331.588,0453,0.15
+starUpper.28,1,-3051.972,328.632,0453,0.28
+starUpper.29,1,-3012.907,326.699,0453,0.23
+starUpper.30,1,-2973.62,323.61,0453,0.06
+starUpper.31,1,-2934.142,320.348,0453,0.06
+starUpper.32,1,-2894.973,317.152,0453,0.75
+starUpper.33,1,-2855.645,313.937,0453,0.2
+starUpper.34,1,-2815.487,310.613,0453,0.19
+starUpper.35,1,-2776.035,307.447,0453,0.28
+starUpper.36,1,-2735.252,304.224,0453,0.22
+starUpper.37,1,-2695.318,301.866,0453,0.89
+starUpper.38,1,-2655.499,299.543,0453,0.14
+starUpper.39,1,-2615.627,296.555,0453,0.22
+starUpper.40,1,-2576.974,293.705,0453,0.0
+starLower.aft189,1,-2217.147,-46.016,0453 pitch,
+starLower.aft190,1,-2178.612,-50.613,0453 pitch,
+starLower.aft191,1,-2140.078,-55.209,0453 pitch,
+starLower.aft192,1,-2101.543,-59.805,0453 pitch,
+starLower.aft193,1,-2063.009,-64.401,0453 pitch,
+starLower.aft194,1,-2024.474,-68.997,0453 pitch,
+starLower.aft195,1,-1985.939,-73.594,0453 pitch,
+starLower.aft196,1,-1947.405,-78.19,0453 pitch,
+starLower.aft197,1,-1908.87,-82.786,0453 pitch,
+starLower.aft198,1,-1870.336,-87.382,0453 pitch,
+starLower.0,1,-4185.309,190.512,0453,0.0
+starLower.1,1,-4147.522,185.525,0453,0.23
+starLower.2,1,-4108.8,180.36,0453,0.67
+starLower.3,1,-4069.908,175.173,0453,0.04
+starLower.4,1,-4031.029,170.319,0453,0.28
+starLower.5,1,-3991.558,166.46,0453,0.23
+starLower.6,1,-3952.109,161.483,0453,0.04
+starLower.7,1,-3912.817,156.417,0453,0.69
+starLower.8,1,-3873.597,151.348,0453,0.04
+starLower.9,1,-3834.503,146.354,0453,0.05
+starLower.10,1,-3795.107,141.331,0453,0.07
+starLower.11,1,-3755.572,136.315,0453,0.17
+starLower.12,1,-3716.798,131.514,0453,0.18
+starLower.13,1,-3678.106,126.748,0453,0.08
+starLower.14,1,-3638.969,121.927,0453,0.07
+starLower.15,1,-3599.721,117.119,0453,0.21
+starLower.16,1,-3561.235,112.52,0453,0.18
+starLower.17,1,-3521.893,107.773,0453,0.72
+starLower.18,1,-3482.423,103.014,0453,0.06
+starLower.19,1,-3443.448,98.409,0453,0.23
+starLower.20,1,-3405.551,94.079,0453,0.01
+starLower.21,1,-3367.661,89.786,0453,0.07
+starLower.22,1,-3330.085,85.603,0453,0.75
+starLower.23,1,-3292.65,81.467,0453,0.07
+starLower.24,1,-3255.523,77.44,0453,0.03
+starLower.25,1,-3218.479,73.464,0453,0.22
+starLower.26,1,-3182.394,69.733,0453,0.16
+starLower.27,1,-3145.49,65.862,0453,0.76
+starLower.28,1,-3108.192,61.921,0453,0.19
+starLower.29,1,-3070.099,57.849,0453,0.2
+starLower.30,1,-3032.734,53.969,0453,0.28
+starLower.31,1,-2994.091,49.693,0453,0.21
+starLower.32,1,-2956.394,44.922,0453,0.91
+starLower.33,1,-2918.504,40.125,0453,0.36
+starLower.34,1,-2878.991,35.46,0453,0.3
+starLower.35,1,-2840.505,29.948,0453,0.24
+starLower.36,1,-2801.796,25.578,0453,0.11
+starLower.37,1,-2762.767,20.621,0453,0.91
+starLower.38,1,-2723.589,15.689,0453,0.15
+starLower.39,1,-2683.988,11.154,0453,0.25
+starLower.40,1,-2644.077,5.469,0453,0.24
+starLower.41,1,-2603.941,0.948,0453,0.12
+starLower.42,1,-2564.213,-4.016,0453,1.18
+starLower.43,1,-2524.67,-9.212,0453,0.15
+starLower.44,1,-2485.553,-14.749,0453,0.25
+starLower.45,1,-2446.23,-19.168,0453,0.23
+starLower.46,1,-2406.568,-24.833,0453,0.12
+starLower.47,1,-2366.532,-29.973,0453,0.91
+starLower.48,1,-2326.697,-35.104,0453,0.25
+starLower.49,1,-2287.817,-40.475,0453,0.37
+starLower.50,1,-2247.287,-44.722,0453,0.0
+starShort.0,1,-4108.2,263.285,0453,0.0
+starShort.1,1,-4068.531,260.121,0453,0.04
+starShort.2,1,-4029.013,257.042,0453,1.1
+starShort.3,1,-3989.324,253.949,0453,0.23
+starShort.4,1,-3948.911,250.486,0453,0.31
+starShort.5,1,-3909.43,246.217,0453,0.24
+starShort.6,1,-3869.519,242.992,0453,0.0
+starShort.7,1,-3829.732,239.592,0453,2.35

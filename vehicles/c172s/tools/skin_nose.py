@@ -57,26 +57,22 @@ def replace(rows, section_range, ring, shell, axis, side, host):
 
 def oil_rim(margin):
     """Nearly semicircular outer end, flat hinge line. Fit 0459 in the plane of the deck."""
-    # Coordinates in the deck plane in mm, going from aft to forward
-    # around the latch. The inboard hinge is inclined by 7 degrees.
+    # 0459, traced on the unrolled deck before cutting the common rim.
     spans = (
-        [(235.5, 1200), (236, 1197), (239, 1195), (244, 1195)],
-        [(244, 1195), (270, 1195), (291, 1194), (306, 1197)],
-        [(306, 1197), (351, 1204), (400, 1227), (402, 1269)],
-        [(402, 1269), (402, 1303), (363, 1331), (324, 1331)],
-        [(324, 1331), (298, 1331), (284, 1331), (262, 1331)],
-        [(262, 1331), (257, 1331), (253, 1329), (252, 1325)],
-        [(252, 1325), (246, 1281), (241, 1241), (235.5, 1200)],
+        [(249, 1215.4), (250, 1214), (252, 1214), (255, 1214)],
+        [(255, 1214), (270, 1214), (291, 1214), (314.4, 1214.2)],
+        [(314.4, 1214.2), (352, 1214.2), (402, 1238), (401, 1277)],
+        [(401, 1277), (400, 1301), (359, 1326), (312.5, 1327.6)],
+        [(312.5, 1327.6), (290, 1328.5), (260, 1329), (244.3, 1329.3)],
+        [(244.3, 1329.3), (240, 1329.3), (239, 1328.5), (239.2, 1325.4)],
+        [(239.2, 1325.4), (242, 1284.7), (245, 1244.1), (249, 1215.4)],
     )
     pts = []
     for knots, count in zip(spans, (5, 6, 16, 16, 6, 5, 11)):
         a, b, c, d = np.array(knots)
         t = np.arange(count)[:, None] / count
         pts.extend((1-t)**3*a + 3*t*(1-t)**2*b + 3*t**2*(1-t)*c + t**3*d)
-    edge = np.array(pts) / 1000
-    # The forward crown and its button row sit slightly farther forward.
-    t = np.clip((edge[:, 1] - 1.27) / .050, 0, 1)
-    edge += t[:, None] * [.00055, .00106]
+    edge = np.array(pts) / 1000 + [0, .016]
     forward = unit(np.roll(edge, -1, axis=0) - edge)
     normal = forward @ np.array([[0, 1], [-1, 0]])
     return edge + margin * unit(normal + np.roll(normal, 1, axis=0))
@@ -84,7 +80,7 @@ def oil_rim(margin):
 
 def latch(part, host):
     """Recessed round slotted cam. The piano hinge is beneath the sheet."""
-    p, n = host.seat((.34335, 1.2639), 1)
+    p, n = host.seat((.34384, 1.28766), 1)
     part("Oxide").revolve(p, n, [(-0.003, 0.013), (0.0008, 0.013)], 32)
     part("Enamel").revolve(p, n, [(0.0006, 0.0117), (0.0016, 0.0117), (0.0019, 0.0107)], 32)
     u = unit(np.cross(n, X + Y))
@@ -107,12 +103,12 @@ def plating(assembly, side, upper, rows, shell):
         leaf = assembly.group("Airframe/Doors/Oil", "nose_cowling") if side == 1 else part
         lid = leaf("Enamel", "OilDoor" if side == 1 else "ServiceDoor")
         contours = []
-        for margin in (0, 0.0023):
+        for margin in (0, .0015 if side == 1 else .0023):
             if side == 1:
                 line = oil_rim(margin)
             else:
-                size = np.subtract([0.078, 0.145], 2 * margin)
-                line = rounded(*size, 0.038 - margin, 12) + [1.1536, 0.1893]
+                size = np.subtract([0.076, 0.142], 2 * margin)
+                line = rounded(*size, 0.038 - margin, 12) + [1.1776, 0.1858]
             contours.append(np.array([host.point(q, out) for q in line]))
         outer, inner = contours
         joint(part("DoorSeal"), outer, inner, normal)
@@ -127,19 +123,6 @@ def plating(assembly, side, upper, rows, shell):
         if side == 1:
             oil_flange(assembly, outer, host)
             latch(leaf, host)
-            # Flush retains outside the rebate. Two at the forward edge
-            # are also visible with the inspection door raised in 0460.
-            for x, y in [(0.2166, 1.1915), (0.2583, 1.1925), (0.2985, 1.1919),
-                         (0.3423, 1.1991), (0.3806, 1.2256), (.39406, 1.31238),
-                         (.35565, 1.33356), (0.2449, 1.3388)]:
-                p, n = host.seat((x, y), out)
-                part("Heat", "OilRings").revolve(p, n, [
-                    (-0.001, 0.0029), (0.00025, 0.0029), (0.00038, 0.0024),
-                    (0.00038, 0.0021), (-0.001, 0.0021)], 16, True)
-                part("Brushed", "OilButtons").bar(p - 0.0007 * n, p + 0.0003 * n, 0.0022, 16)
-        else:
-            for uv in [(1.1548, 0.1304), (1.1524, 0.2482)]:
-                stud(part("Fasteners"), *host.seat(uv, out), 0.007)
     elif side == 1:
         axis, out, box = 2, -1, (6, 16, 1, 16)
         host = Cast(temp, 2)
@@ -159,7 +142,7 @@ def plating(assembly, side, upper, rows, shell):
 def exhaust(part, rim, host):
     """Flared exit, rolled nozzle and visible dark bore on the starboard side."""
     p = host.point((0.223, 1.612), -1)
-    end = np.array([0.312, 1.597, -0.654])
+    end = np.array([0.323, 1.537, -0.651])
     n = unit(end - p)
     grid(part("Heat"), [rim, rim + 0.037 * Z], True, True)
     part("HardRubber").cap((rim + 0.037 * Z)[::-1])
@@ -500,36 +483,13 @@ def spinner_shell(cone, socket, profile):
 
 
 def accessories(assembly):
-    """Quarter-turn screws at the seam, belly exit behind the engine and spinner."""
+    """Belly exit behind the engine and spinner."""
     from skin_mesh import pierce
 
     hw = assembly.group("Airframe/CowlHardware", "nose_cowling")
-    top = Cast(assembly.meshes["Airframe/NoseCowlingWhite"])
-    deck = Cast(assembly.meshes["Airframe/NoseCowlingWhite"], 2)
-    for s in (-1, 1):
-        # Forward trim screw by the grip in 0435/36/57/62, deck screw in 0459.
-        grip_screw = (.9212, .2494) if s < 0 else (.919, .2485)
-        stud(hw("Fasteners"), *top.seat(grip_screw, s), .0063)
-        stud(hw("Fasteners"), *deck.seat((s * .2868, 1.0452), 1), .006)
-        for uv in [
-            (1.126, 0.0184), (1.2947, 0.0256), (1.472, 0.0311), (1.6446, 0.0382),
-            (1.8213, 0.044), (1.1181, 0.105), (1.879, 0.0748),
-        ]:
-            if s < 0 and uv == (1.1181, 0.105):
-                uv = (1.1165, .1031)
-            if s > 0 and uv[1] < .05:
-                # The four forward fasteners in 0457 lie below their
-                # opposite numbers. Leave the port row on its 0436 line.
-                uv = (uv[0] - .001, uv[1] - .0036)
-            p, n = top.seat(uv, s)
-            stud(hw("Fasteners"), p, n, 0.0066)
-            hw("Oxide").bar(p + 0.00067 * n, p + 0.00079 * n, 0.001, 8)
     lower = assembly.meshes["Airframe/NoseCowlingStripe"]
-    flank = Cast(lower)
     keel = Cast(lower, 2)
     for s in (-1, 1):
-        for location in ((1.1981, -0.1742), (1.1935, -0.4003)):
-            stud(hw("Fasteners"), *flank.seat(location, s), 0.0065)
         # Oblique service slot on the belly beside the nose strut.
         xy = [0.211 * s, 1.238]
         angle = .52 * s
