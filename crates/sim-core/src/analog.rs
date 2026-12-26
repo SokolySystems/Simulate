@@ -140,6 +140,10 @@ pub struct Panel {
     pub attitude_rad: Option<[f32; 2]>,
     /// Magnetic heading in radians clockwise from north.
     pub magnetic_rad: Option<f32>,
+    /// Physical card angle behind a heading warning, independent of signal validity.
+    pub held_heading_rad: Option<f32>,
+    /// Optional physical presentation of the fitted radio needles and shutters.
+    pub travel: Option<auxiliary::Travel>,
     /// East-positive variation from the heading sensor's magnetic model.
     pub variation_rad: Option<f32>,
     /// Turn coordinator input, radians per second, positive right.

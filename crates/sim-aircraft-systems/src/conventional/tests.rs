@@ -413,3 +413,4 @@ fn local_tens_and_units_wrap_without_changing_utc_or_minutes() {
 }
 
 mod drives;
+mod instruments;

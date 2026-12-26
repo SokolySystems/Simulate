@@ -405,6 +405,16 @@ impl UsdAircraftAsset {
             let (opacity, emissive_scale, is_prop_disc) = match part.role {
                 PartRole::PropellerBlades => (prop_vis.blade_opacity, 1.0, false),
                 PartRole::PropellerDisc => (prop_vis.disc_opacity, 1.0, true),
+                PartRole::InstrumentPlate(link)
+                    if articulation.instrument_needles.analog.travel.is_some() =>
+                {
+                    (
+                        part.material.opacity
+                            * link.exposure(&articulation.instrument_needles.analog),
+                        1.,
+                        false,
+                    )
+                }
                 PartRole::BeaconLight => (part.material.opacity, beacon_emissive, false),
                 PartRole::LandingLight => (part.material.opacity, land_emissive, false),
                 _ => (part.material.opacity, 1.0, false),

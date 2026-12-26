@@ -266,3 +266,47 @@ fn conventional_counters_and_clock_rewind_with_the_plant() -> Result<(), crate::
     assert!(block.engine_bank().is_none());
     Ok(())
 }
+
+#[test]
+fn panel_snapshot_restores_rotors_card_and_mid_travel_hands()
+-> Result<(), Box<dyn std::error::Error>> {
+    let plant = FreeFlightPlant::new_at(
+        FreeFlightVehicle::JsbsimC172,
+        aloft(),
+        HEADING_RAD,
+        FIELD_M,
+        test_utc(),
+    )?;
+    let mut block = PlantBlock::new(plant, WorldSurfaceHandle::new());
+    block.fit_bank(true);
+    block.follow_heading(Some(1.1));
+    let mut controls = block.system_controls().ok_or("missing switches")?;
+    controls.auxiliary.battery = false;
+    controls.auxiliary.failed_pumps = [true; 2];
+    block.queue_system_controls(controls);
+    block.step(&pilot_at(0))?;
+    block.follow_heading(Some(2.));
+    let read = |b: &PlantBlock| b.engine_bank().map(|bank| bank.read(None, None).gyros);
+    let middle = read(&block).ok_or("missing gyro")?;
+    assert!(!middle.heading_ready && middle.held_heading_rad.is_some());
+    assert!(middle.horizon_speed > 0.);
+    let checkpoint = block.snapshot();
+    let advance = |b: &mut PlantBlock| -> Result<(), sim_core::BlockError> {
+        for i in 1..51 {
+            b.step(&pilot_at(i))?;
+        }
+        b.follow_heading(Some(2.5));
+        Ok(())
+    };
+    advance(&mut block)?;
+    let later = read(&block).ok_or("missing gyro")?;
+    assert!(later.horizon_speed < middle.horizon_speed);
+    let hands = block.bank_hands().cloned().ok_or("missing hands")?;
+    block.restore(&checkpoint);
+    assert!(block.take_fault().is_none());
+    assert_eq!(read(&block), Some(middle));
+    advance(&mut block)?;
+    assert_eq!(read(&block), Some(later));
+    assert_eq!(block.bank_hands(), Some(&hands));
+    Ok(())
+}

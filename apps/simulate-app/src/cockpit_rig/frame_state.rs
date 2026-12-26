@@ -1,6 +1,6 @@
 //! Shared cockpit state for visible frames and occluded simulation pulses.
 
-use sim_core::analog::Panel;
+use sim_core::InstrumentNeedles;
 use sim_core::{SensorExposureEvent, VehicleState};
 use sim_geo::BodyEllipsoid;
 use sim_maplibre::ViewSlotMask;
@@ -154,8 +154,8 @@ impl CockpitRig {
         runway: Option<&LandingRunwayGeometry>,
     ) {
         if earth && self.maps.is_none() {
-            let mut panel = flight.display_articulation().instrument_needles.analog;
-            hear_radios(&mut self.host, flight, state, &mut panel, runway);
+            let mut needles = flight.display_articulation().instrument_needles;
+            hear_radios(&mut self.host, flight, state, &mut needles, runway);
         }
     }
 
@@ -230,15 +230,13 @@ impl CockpitRig {
                     self.airport_lighting
                         .evaluate(input.timestamp, record, runway.as_ref(), sky),
                 );
-            let panel = &mut input.articulation.instrument_needles.analog;
             hear_radios(
                 &mut self.host,
                 flight,
                 &input.vehicle,
-                panel,
+                &mut input.articulation.instrument_needles,
                 runway.as_ref(),
             );
-            input.articulation.instrument_needles.apply_receiver_power();
             if render {
                 let (exposure, interval) =
                     self.presentation.schedule(&mut input, flight, idle, maps);
@@ -300,13 +298,14 @@ fn hear_radios(
     host: &mut StandInPilotageHost,
     flight: &Flight,
     state: &VehicleState,
-    panel: &mut Panel,
+    needles: &mut InstrumentNeedles,
     runway: Option<&LandingRunwayGeometry>,
 ) {
     host.observe_flight(flight);
     if let Err(error) = flight.hear(state, runway.map(in_use), |ether| {
-        host.sample_radios(panel, ether, runway)
+        host.sample_radios(&mut needles.analog, ether, runway)
     }) {
         warn!(%error, "the navigation radios are silent for this frame");
     }
+    host.pose_receivers(needles, flight.now());
 }

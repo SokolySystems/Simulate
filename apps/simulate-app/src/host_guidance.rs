@@ -37,6 +37,7 @@ pub struct StandInPilotageHost {
     efb_nav: Option<GpsRouteNavGuidance>,
     dials: PilotDialedSelections,
     radios: radio::Stack,
+    movements: sim_indicate::analog::auxiliary::ReceiverMotion,
     /// What NAV1 and its distance measuring set last put out, once they have listened.
     nav1: Option<ReceiverNavGuidance>,
 }
@@ -91,7 +92,17 @@ impl StandInPilotageHost {
         self.source_epoch = self.source_epoch.wrapping_add(1);
         self.sequence = 0;
         self.radios = radio::Stack::default();
+        self.movements = Default::default();
         self.nav1 = None;
+    }
+
+    /// Apply instrument power and travel after sampling the radio signals.
+    pub(crate) fn pose_receivers(
+        &mut self,
+        needles: &mut sim_core::InstrumentNeedles,
+        at: sim_core::SimInstant,
+    ) {
+        self.movements.pose(needles, at);
     }
 
     /// Observe any rewind before sampling either the physical or the glass display.
