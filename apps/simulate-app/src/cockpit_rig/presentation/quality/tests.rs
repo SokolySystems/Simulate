@@ -206,13 +206,13 @@ fn half_second_reports_include_actual_submissions_and_nearest_rank_p95() -> Resu
     for i in 0..100 {
         window.push(if i < 95 { 0.016 } else { 0.030 }, true);
     }
-    assert_eq!(window.rates().p95_ms, 16.0);
+    assert_eq!(window.rates(FrameTarget::default()).p95_ms, 16.0);
     window.push(0.030, true);
-    assert_eq!(window.rates().p95_ms, 30.0);
+    assert_eq!(window.rates(FrameTarget::default()).p95_ms, 30.0);
     for _ in 0..100 {
         window.push(0.020, false);
     }
-    assert_eq!(window.rates().retained_pct, 100.0);
-    assert_eq!(window.rates().p95_ms, 20.0);
+    assert_eq!(window.rates(FrameTarget::default()).retained_pct, 100.0);
+    assert_eq!(window.rates(FrameTarget::default()).p95_ms, 20.0);
     Ok(())
 }

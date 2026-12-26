@@ -1,4 +1,4 @@
-//! Browser stack reservation and optional FlightDeck NASR manifest.
+//! Stack reservation for the browser and Windows, and optional FlightDeck NASR manifest.
 
 use std::io::{self, Write};
 
@@ -20,6 +20,16 @@ fn main() -> io::Result<()> {
             cargo,
             "cargo:rustc-link-arg-bin=simulate-app=-zstack-size=8388608"
         )?;
+    }
+    // Windows gives the main thread 1 MiB, which a debug build overflows at start. Linux and
+    // macOS give it 8 MiB.
+    let windows_stack = match std::env::var("TARGET") {
+        Ok(target) if target.ends_with("windows-msvc") => Some("/STACK:8388608"),
+        Ok(target) if target.contains("windows-gnu") => Some("-Wl,--stack,8388608"),
+        _ => None,
+    };
+    if let Some(argument) = windows_stack {
+        writeln!(cargo, "cargo:rustc-link-arg-bin=simulate-app={argument}")?;
     }
     Ok(())
 }

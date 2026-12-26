@@ -1,6 +1,7 @@
 //! Wall-clock-only resolution control for the interactive outside view.
 //! No device, flight clock, simulation state or optical dimensions enter here.
 
+use super::display::FrameTarget;
 use super::measurements::{Measurements, Rates, WINDOW_S};
 
 #[cfg(test)]
@@ -156,6 +157,7 @@ impl Performance {
 /// Resolution hysteresis and low-frequency statistics for one interactive eye.
 #[derive(Default)]
 pub(super) struct Quality {
+    target: FrameTarget,
     mode: Mode,
     rung: Rung,
     requested: Rung,
@@ -171,6 +173,12 @@ pub(super) struct Quality {
 }
 
 impl Quality {
+    /// Judges frames against `target`, starting with an empty window.
+    pub(super) fn follow(&mut self, target: FrameTarget) {
+        self.target = target;
+        self.restart_measurement();
+    }
+
     /// Whether this session owns the pixel budget.
     fn active(&self) -> bool {
         self.mode == Mode::Active
@@ -256,7 +264,7 @@ impl Quality {
             return;
         }
         self.report_s = 0.0;
-        let rates = self.samples.rates();
+        let rates = self.samples.rates(self.target);
         self.report = Some(Performance {
             rates,
             size,
@@ -274,8 +282,10 @@ impl Quality {
         if !matches!(self.mode, Mode::Active | Mode::Observe) || self.requested != self.rung {
             return;
         }
-        let pressure = rates.p95_ms >= 20.0 || rates.missed_pct >= 15.0;
-        let clear = rates.p95_ms <= 17.7 && rates.missed_pct <= 2.0 && rates.scenery_hz >= 27.0;
+        let pressure = rates.p95_ms >= self.target.scaled(20.0) || rates.missed_pct >= 15.0;
+        let clear = rates.p95_ms <= self.target.scaled(17.7)
+            && rates.missed_pct <= 2.0
+            && rates.scenery_hz >= 27.0;
         self.overloaded = if pressure && rates.scenery_hz > 0.0 {
             self.overloaded.saturating_add(1)
         } else {

@@ -33,6 +33,7 @@ use crate::{
 
 mod backend;
 mod restyle;
+mod waking;
 use backend::{SurfaceBackend, camera_zoom};
 
 /// How an instrument map surface is drawn.
@@ -332,7 +333,7 @@ impl InstrumentMapSurface {
             return Ok(ChartFrameOutcome::ReusedCachedTexture);
         };
         let key = ChartDirtyKey::from_spec(&spec);
-        if self.last_chart_key == Some(key) && !self.has_ready_work() {
+        if self.last_chart_key == Some(key) && !self.has_ready_work_at(timestamp) {
             return Ok(ChartFrameOutcome::ReusedCachedTexture);
         }
         if !interval_elapsed(self.last_chart_timestamp, timestamp, min_interval) {
@@ -446,15 +447,6 @@ impl InstrumentMapSurface {
     pub fn needs_redraw(&self) -> bool {
         match &self.backend {
             SurfaceBackend::Active { map, .. } => map.needs_redraw(),
-            SurfaceBackend::DeferredChart(_) => false,
-        }
-    }
-
-    /// Whether dirty state or arrived worker results are ready to render immediately.
-    #[must_use]
-    pub fn has_ready_work(&self) -> bool {
-        match &self.backend {
-            SurfaceBackend::Active { map, .. } => map.has_ready_work(),
             SurfaceBackend::DeferredChart(_) => false,
         }
     }

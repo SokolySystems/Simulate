@@ -2,12 +2,12 @@
 
 use std::collections::VecDeque;
 
-use super::DISPLAY_PERIOD_S;
+use super::display::FrameTarget;
 
 /// Window width shared by rolling reports and consecutive budget decisions.
 pub(super) const WINDOW_S: f64 = 2.0;
-// Allow a millisecond of display-link jitter around the 60 Hz panel target.
-const DEADLINE_S: f64 = DISPLAY_PERIOD_S + 0.001;
+// Display-link jitter allowed around the target.
+const JITTER_S: f64 = 0.001;
 
 /// Summary of the last two seconds of presented outside views.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -52,8 +52,9 @@ impl Measurements {
         }
     }
 
-    /// Compute a single snapshot for the low-rate UI and controller.
-    pub(super) fn rates(&mut self) -> Rates {
+    /// Compute a single snapshot for the low-rate UI and controller, counting frames that
+    /// took longer than `target` as missed.
+    pub(super) fn rates(&mut self, target: FrameTarget) -> Rates {
         if self.frames.is_empty() {
             return Rates::default();
         }
@@ -64,7 +65,8 @@ impl Measurements {
         let rank = (count * 95).div_ceil(100);
         let p95 = self.intervals.get(rank - 1).copied().unwrap_or_default();
         let fresh = self.frames.iter().filter(|(_, fresh)| *fresh).count();
-        let misses = self.intervals.iter().filter(|&&dt| dt > DEADLINE_S).count();
+        let deadline = target.seconds() + JITTER_S;
+        let misses = self.intervals.iter().filter(|&&dt| dt > deadline).count();
         Rates {
             display_hz: count as f64 / self.elapsed,
             p95_ms: 1000.0 * p95,

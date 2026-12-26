@@ -3,11 +3,13 @@
 
 #[cfg(test)]
 mod coordination;
+mod display;
 mod measurements;
 mod quality;
 
 use crate::flight::Flight;
 use crate::map_rig::{MapFrameInput, MapLibreRig, WindowFrame};
+use display::FrameTarget;
 use quality::{Authorization, Ground, Mode, Quality, RESIDENCE_S, Rung};
 pub(crate) use quality::{Performance, PresentationSettings};
 use sim_core::SensorExposureEvent;
@@ -18,6 +20,7 @@ use sim_scenario::OperatorViewportMode;
 // The high tier retains its 960 px wide cloud pass at 1440 px.
 const SPLIT_PIXELS: u64 = Rung::High.pixels();
 const SCENERY_PERIOD_S: f64 = 1.0 / 30.0;
+#[cfg(test)]
 const DISPLAY_PERIOD_S: f64 = 1.0 / 60.0;
 
 #[derive(Clone, Copy)]
@@ -78,6 +81,9 @@ pub(super) struct Presentation {
     quality: Quality,
     probe_delay_s: f64,
     force_refresh: bool,
+    /// How long a frame may take on the display of the window, and whether it was asked.
+    target: FrameTarget,
+    display_known: bool,
     /// Whether the hardware tier or operator requests split cadence permanently.
     pub(super) limit: bool,
     explicit_pixels: Option<u64>,
@@ -132,6 +138,15 @@ impl super::CockpitRig {
 }
 
 impl Presentation {
+    /// Measures against `target` from now on.
+    fn follow(&mut self, target: FrameTarget) {
+        if self.target != target {
+            self.target = target;
+            self.clock = SceneryClock::default();
+            self.quality.follow(target);
+        }
+    }
+
     /// A staggered exposure is still required even if its reader just detached.
     pub(super) fn has_pending_exposure(&self) -> bool {
         self.pending.is_some()
@@ -305,7 +320,7 @@ impl Presentation {
             self.probe_delay_s = (self.probe_delay_s - dt).max(0.0);
         }
         let capped = self.limit || self.probe_delay_s > 0.0;
-        let reuse = self.clock.retain(dt, capped, valid);
+        let reuse = self.clock.retain(dt, capped, valid, self.target);
         let limited = capped || self.clock.limited_s > 0.0;
         if limited != was_limited {
             self.quality.restart_measurement();
@@ -333,7 +348,7 @@ struct SceneryClock {
 }
 
 impl SceneryClock {
-    fn retain(&mut self, dt: f64, limit: bool, valid: bool) -> bool {
+    fn retain(&mut self, dt: f64, limit: bool, valid: bool, target: FrameTarget) -> bool {
         if !dt.is_finite() || dt <= 0.0 || dt > 0.15 {
             *self = Self::default();
             return false;
@@ -343,7 +358,7 @@ impl SceneryClock {
         if self.limited_s > 0.0 {
             self.limited_s = (self.limited_s - dt).max(0.0);
         } else {
-            let excess = (dt - DISPLAY_PERIOD_S - 0.00025).clamp(-0.004, 0.008);
+            let excess = (dt - target.seconds() - 0.00025).clamp(-0.004, 0.008);
             self.missed = (self.missed * 0.98 + excess).max(0.0);
             if self.missed > 0.020 {
                 self.limited_s = 8.0;
@@ -375,7 +390,7 @@ impl SceneryClock {
             return true;
         }
         self.retained = false;
-        self.elapsed = (self.elapsed - SCENERY_PERIOD_S).min(DISPLAY_PERIOD_S);
+        self.elapsed = (self.elapsed - SCENERY_PERIOD_S).min(target.seconds());
         false
     }
 }
@@ -391,7 +406,12 @@ mod tests {
             let fresh = (0..hz * 10)
                 .filter(|&n| {
                     let jitter = if n % 2 == 0 { -0.0008 } else { 0.0008 };
-                    !clock.retain(1.0 / f64::from(hz) + jitter, true, n != 0)
+                    !clock.retain(
+                        1.0 / f64::from(hz) + jitter,
+                        true,
+                        n != 0,
+                        FrameTarget::default(),
+                    )
                 })
                 .count();
             assert_eq!(fresh, 300);
@@ -401,42 +421,47 @@ mod tests {
     #[test]
     fn a_slow_world_cannot_starve_the_first_panel_refresh() {
         let mut clock = SceneryClock::default();
-        assert!((0..5).any(|_| clock.retain(0.034, false, true)));
+        assert!((0..5).any(|_| clock.retain(0.034, false, true, FrameTarget::default())));
         for _ in 0..90 {
-            assert!(!clock.retain(0.003, false, true));
-            assert!(clock.retain(0.034, false, true));
+            assert!(!clock.retain(0.003, false, true, FrameTarget::default()));
+            assert!(clock.retain(0.034, false, true, FrameTarget::default()));
         }
-        assert!(!clock.retain(0.003, false, false));
-        assert!(clock.retain(DISPLAY_PERIOD_S, false, true));
+        assert!(!clock.retain(0.003, false, false, FrameTarget::default()));
+        assert!(clock.retain(DISPLAY_PERIOD_S, false, true, FrameTarget::default()));
     }
 
     #[test]
     fn a_thirty_hz_display_does_not_get_halved_again() {
         let mut clock = SceneryClock::default();
         let updates = (0..60)
-            .filter(|_| !clock.retain(SCENERY_PERIOD_S, true, true))
+            .filter(|_| !clock.retain(SCENERY_PERIOD_S, true, true, FrameTarget::default()))
             .count();
         assert_eq!(updates, 59);
-        assert!(clock.retain(DISPLAY_PERIOD_S, true, true));
+        assert!(clock.retain(DISPLAY_PERIOD_S, true, true, FrameTarget::default()));
     }
 
     #[test]
     fn sustained_fifty_five_hz_is_already_too_slow_for_the_panel() {
         let mut clock = SceneryClock::default();
-        assert!((0..40).any(|_| clock.retain(1.0 / 55.0, false, true)));
+        assert!((0..40).any(|_| clock.retain(1.0 / 55.0, false, true, FrameTarget::default())));
     }
 
     #[test]
     fn overload_yields_to_instruments_and_recovers() {
         let mut clock = SceneryClock::default();
-        assert!((0..60).all(|_| !clock.retain(DISPLAY_PERIOD_S, false, true)));
-        assert!((0..8).any(|_| clock.retain(0.023, false, true)));
-        assert!(!clock.retain(0.008, false, false));
-        assert!(clock.retain(0.008, false, true));
+        assert!((0..60).all(|_| !clock.retain(
+            DISPLAY_PERIOD_S,
+            false,
+            true,
+            FrameTarget::default()
+        )));
+        assert!((0..8).any(|_| clock.retain(0.023, false, true, FrameTarget::default())));
+        assert!(!clock.retain(0.008, false, false, FrameTarget::default()));
+        assert!(clock.retain(0.008, false, true, FrameTarget::default()));
         for _ in 0..600 {
-            clock.retain(DISPLAY_PERIOD_S, false, true);
+            clock.retain(DISPLAY_PERIOD_S, false, true, FrameTarget::default());
         }
-        assert!(!clock.retain(DISPLAY_PERIOD_S, false, true));
-        assert!(!clock.retain(f64::NAN, true, true));
+        assert!(!clock.retain(DISPLAY_PERIOD_S, false, true, FrameTarget::default()));
+        assert!(!clock.retain(f64::NAN, true, true, FrameTarget::default()));
     }
 }

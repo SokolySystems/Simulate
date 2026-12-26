@@ -53,6 +53,7 @@ pub struct GlobePickerSurface {
     map: HeadlessMap,
     size_px: [u32; 2],
     last_render: Option<Instant>,
+    frame_time: Duration,
     polar_markers: Vec<GlobeAirportMarker>,
     polar_runways: Vec<GlobeRunwayEndOverlay>,
     last_overlay: OverlayMesh,
@@ -92,6 +93,7 @@ impl GlobePickerSurface {
             map,
             size_px,
             last_render: None,
+            frame_time: Duration::ZERO,
             polar_markers: Vec::new(),
             polar_runways: Vec::new(),
             last_overlay: OverlayMesh::default(),
@@ -227,14 +229,21 @@ impl GlobePickerSurface {
     /// taking in whatever tiles have arrived; returns the texture.
     pub fn render(&mut self) -> Result<Option<&wgpu::TextureView>, MapAdapterError> {
         let now = Instant::now();
-        let dt = self
-            .last_render
-            .map_or(DEFAULT_FRAME_STEP, |prev| {
-                now.saturating_duration_since(prev)
-            })
-            .clamp(MIN_FRAME_STEP, MAX_FRAME_STEP);
+        let since = self.since_last_render(now);
+        let only_a_pause_ended = !self.map.has_ready_work() && self.has_ready_work();
+        let dt = if only_a_pause_ended {
+            since
+        } else {
+            since.clamp(MIN_FRAME_STEP, MAX_FRAME_STEP)
+        };
         self.last_render = Some(now);
         self.render_step(dt)
+    }
+
+    fn since_last_render(&self, now: Instant) -> Duration {
+        self.last_render.map_or(DEFAULT_FRAME_STEP, |prev| {
+            now.saturating_duration_since(prev)
+        })
     }
 
     /// Draws one frame after advancing the map's frame clock by `dt`.
@@ -248,7 +257,8 @@ impl GlobePickerSurface {
             self.last_overlay = overlay.clone();
             self.map.set_overlay(overlay);
         }
-        self.map.frame_input_mut().advance(dt);
+        self.frame_time = self.frame_time.saturating_add(dt);
+        self.map.frame_input_mut().timestamp = self.frame_time;
         self.runtime
             .with_runtime_context(|| self.map.run_frame())
             .map_err(|source| MapAdapterError::MapOperation { source })?;
@@ -261,10 +271,13 @@ impl GlobePickerSurface {
         self.map.needs_redraw()
     }
 
-    /// Whether dirty state, an active flight, or arrived worker tiles are ready to draw now.
+    /// Whether dirty state, an active flight, or arrived worker tiles are ready to draw now,
+    /// or a refused tile is to be asked for again.
     #[must_use]
     pub fn has_ready_work(&self) -> bool {
-        self.map.has_ready_work()
+        let since = self.since_last_render(Instant::now());
+        self.map
+            .has_ready_work_at(Some(self.frame_time.saturating_add(since)))
     }
 
     /// Copies the last frame into tight RGBA8 bytes (`width * height * 4`).

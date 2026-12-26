@@ -139,16 +139,21 @@ fn skip_external_app_flag(arg: &str, it: &mut impl Iterator<Item = String>) -> b
         | "--panel-tcp"
         | "--gdl90-target"
         | "--panel-auth-seed-hex"
-        | "--panel-key-slot" => {
+        | "--panel-key-slot"
+        | "--pilotage-bridge" => {
             let _ = it.next();
             true
         }
-        "--panel-bridge" | "--no-panel-bridge" | "--panel-auto-ap" | "--flock-demo" => true,
+        // An address may follow `--remote-control`; without leading dashes it is passed over.
+        "--panel-bridge" | "--no-panel-bridge" | "--panel-auto-ap" | "--flock-demo"
+        | "--remote-control" => true,
         _ => {
             arg.starts_with("--demo=")
                 || arg.starts_with("--scenario=")
                 || arg.starts_with("--sky=")
                 || arg.starts_with("--flock-demo=")
+                || arg.starts_with("--remote-control=")
+                || arg.starts_with("--pilotage-bridge=")
         }
     }
 }
@@ -293,5 +298,19 @@ mod tests {
         .into_iter()
         .map(str::to_owned);
         assert_eq!(parse_startup_args(args), Ok(StartupCliAction::Run(None)));
+    }
+
+    #[test]
+    fn skips_remote_control_flags() {
+        for args in [
+            &["--remote-control"][..],
+            &["--remote-control", "127.0.0.1:46000"],
+            &["--remote-control=127.0.0.1:46000", "--sky", "noon"],
+            &["--remote-control", "--pilotage-bridge", "127.0.0.1:45990"],
+            &["--pilotage-bridge=127.0.0.1:45990"],
+        ] {
+            let parsed = parse_startup_args(args.iter().map(|&arg| arg.to_owned()));
+            assert_eq!(parsed, Ok(StartupCliAction::Run(None)), "{args:?}");
+        }
     }
 }

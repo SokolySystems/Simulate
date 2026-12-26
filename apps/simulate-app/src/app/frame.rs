@@ -290,7 +290,7 @@ impl FlightApp {
             && !self.esc_menu.is_open()
             && let Some(rig) = self.cockpit_rig.as_mut()
         {
-            rig.offer_display_refresh(wall_s);
+            super::occlusion::offer_refresh(rig, self.window.as_deref(), wall_s);
             if !self.occluded && self.page_map.is_none() && self.panels.is_none() {
                 rig.authorize_live_presentation(self.hub.presentation.adaptive);
             }

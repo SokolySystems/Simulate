@@ -73,7 +73,7 @@ fn a_streaming_recommendation_never_alters_the_original_clock() {
     observer.quality.configure(Mode::Observe, true);
     let mut baseline = SceneryClock::default();
     for dt in std::iter::repeat_n(0.025, 400).chain(std::iter::repeat_n(DISPLAY_PERIOD_S, 600)) {
-        let expected = baseline.retain(dt, false, true);
+        let expected = baseline.retain(dt, false, true, FrameTarget::default());
         let (retained, limited) = observer.scenery_cadence(dt, true);
         assert_eq!(retained, expected);
         assert_eq!(limited, baseline.limited_s > 0.0);

@@ -12,7 +12,7 @@ use crate::{
     symmetric_frustum, tests::sample_vehicle_at,
 };
 
-fn chart_spec(id: &str, size: [u32; 2]) -> InstrumentMapSpec {
+pub(super) fn chart_spec(id: &str, size: [u32; 2]) -> InstrumentMapSpec {
     let geojson = sim_scenery::OsmAerodromeDiagram::builtin_all_merged_geojson().expect("osm");
     InstrumentMapSpec {
         id: id.to_owned(),
@@ -37,7 +37,7 @@ pub(super) fn svs_spec() -> InstrumentMapSpec {
     }
 }
 
-fn camera() -> ChartCameraSpec {
+pub(super) fn camera() -> ChartCameraSpec {
     ChartCameraSpec {
         center_lat_deg: 39.0,
         center_lon_deg: -75.5,
