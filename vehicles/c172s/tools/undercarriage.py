@@ -29,10 +29,8 @@ def tire(mesh, radius, width, bead):
         # 0430, millimetres from the centre plane and axle. The inner
         # two worn channels have flat bottoms. The narrow outer cuts
         # break into the shoulder, just inside the rubbed casing.
-        contour = [(53, 79), (66, 89), (75, 135), (78.8, 165.7),
-                   (74.1, 186.4), (69.6, 201.1), (61, 211.8), (55.2, 216.2),
-                   (54, 214.6), (52, 214.9), (51, 217.6), (46, 218.5),
-                   (25, 221.5), (24, 218.8), (19, 219), (18, 222)]
+        from skin_wear import casing
+        contour = casing(False)
         profile = [(-.002*x/width, .001*r) for x, r in contour]
     closed = profile + [(0, radius)] + [(-x, r) for x, r in reversed(profile)]
     mesh.revolve(np.zeros(3), X, [(x * width / 2, r) for x, r in closed], 56 if radius == MAIN_RADIUS else 64, True)
@@ -47,36 +45,25 @@ def wheel(assembly, name, role, side):
     for facing in (-1, 1):
         # Follow the tyre facets at the same azimuth. A second,
         # coarser revolution breaks the diffuse return into scallops.
-        sw_profile = [(facing*x*.001,r*.001) for x,r in (
-            (60,84), (66.4,89), (75.4,135), (79.15,165.7), (74.4,186.4),
-            (69.7,201.1), (67.8,201.1), (76.,165.7))]
+        from skin_wear import casing
+        flank = casing(False)[1:6]
+        raised = [(x+.35,r) for x,r in flank]
+        inside = [(flank[-1][0]-1,flank[-1][1]), (74,163)]
+        sw_profile = [(facing*x*.001,r*.001) for x,r in [(60,84),*raised,*inside]]
         if facing > 0:
             sw_profile = list(reversed(sw_profile))
         group("Sidewall", "TireSidewall").revolve(np.zeros(3), X, sw_profile, 56, True)
     half = 0.052 if nose else 0.065
     # An annular hub with its axle bore and dished, turned lip.
+    # The brake hides the inner dish. The outer dish is backed by
+    # the vent ring and centre cover. Keep the flange rounds on both.
     group("Forging", "Hubcap").revolve(
-        np.zeros(3),
-        X,
-        [
-            (-half, 0.014),
-            (-half, 0.032),
-            (-half + 0.004, 0.042),
-            (-half + 0.003, bead - 0.006),
-            (-half - 0.003, bead - 0.001),
-            (-half - 0.003, bead + 0.004),
-            (-half, bead + 0.006),
-            (half, bead + 0.006),
-            (half + 0.003, bead + 0.004),
-            (half + 0.003, bead - 0.001),
-            (half - 0.003, bead - 0.006),
-            (half - 0.004, 0.042),
-            (half, 0.032),
-            (half, 0.014),
-        ],
-        36,
-        True,
-    )
+        np.zeros(3), X, [
+            (-half,.014), (-half+.003,bead-.006), (-half-.003,bead-.001),
+            (-half-.003,bead+.004), (-half,bead+.006),
+            (half,bead+.006), (half+.003,bead+.004), (half+.003,bead-.001),
+            (half-.003,bead-.006), (half,.014),
+        ], 48, True)
     for facing in (-1, 1) if nose else (side,):
         axis = facing * X
         # Recessed annulus with radial webs between the hub ventilation slots.

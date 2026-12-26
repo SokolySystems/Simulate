@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from cabin_stations import survey_y
-from seat_trim import seat_pair
+from seat_carriage import seat_pair
 import coaming
 import side_trim
 import baggage

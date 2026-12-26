@@ -40,10 +40,13 @@ comparable to the examples below. Historical installation dates are unknown.
 - N172SP has fourteen live instruments and five radio readouts.
   The fuel gauge uses gross US gallons per tank, with a long left hand
   and a short right hand. The red index marks 1.5 gallons unusable per tank.
-  Both live oil movements sit in one case. The exhaust temperature and
-  fuel flow case and the vacuum and current case have fixed scales only.
-  The two clock LCD fields and hour meter stay blank. The annunciator
-  carries unpowered legends. NAV1 drives the HSI and the upper VOR/ILS indicator.
+  Both oil movements sit in one case. In the adjacent column, channels
+  120–124 drive the EGT, flow, suction and ammeter hands and the short
+  EGT peak index. Opposing blades pass on separate levels above the hubs.
+  Eight unprinted rectangles take the two LCD lines, tach and oil-pressure
+  registers and four warning rows. Each of the two paired warnings keeps
+  both side letters in one window. See [panel checks](../tools/check_panel_motion.py).
+  NAV1 drives the HSI and the upper VOR/ILS indicator.
   NAV2 drives the lower VOR/LOC indicator. The ADF drives the bearing
   pointer below them, and the audio panel carries the marker lamps. The
   transponder has a window of its own. See
@@ -148,8 +151,9 @@ hide punctuation, especially on the starter instructions.
 
 The 172S uses the sampling and corner functions in
 [`c172_upholstery.py`](../../tools/c172_upholstery.py). The 172S-specific
-height field, shoulder guides and runners live in [`seat_trim.py`](../tools/seat_trim.py).
-Its grid bends with the stitching so that the seam bottoms retain enough
+height field and shoulder guides live in [`seat_trim.py`](../tools/seat_trim.py).
+The front runners, shoes and crank are in [`seat_carriage.py`](../tools/seat_carriage.py).
+The cushion grid bends with the stitching so that the seam bottoms retain enough
 samples for baked light. Use separate lower hems for the two aprons.
 Measure the return behind the front crossbar in both floor views before
 adding fibres. The backrest binding follows the visible edge in 0400.
@@ -388,9 +392,12 @@ The glovebox presents two configurations. After lens correction the
 free starboard corner lies 227 and 320 px above the hinge line in
 0395 and 0396. In 0398 and 0409 it lies 93 and 73 px below that line,
 exposing the liner and hooked catch. The installed lid is closed.
-Use `build_detail.py --open-glovebox` for the open view. The closed
-and open lid angles are −5° and 98° about the lower X axis in the
-local switch plane. The bin depth is assumed.
+The four meshes in `GloveBoxLid` share one `glove_box` command. Apply the
+turn about the line through the two installed pin ends. The inclined
+fascia, panel datum and survey rotation all affect the axis or origin.
+The stops are −0.087 radians and +98° relative to the switch plane.
+Use `build_detail.py --open-glovebox` only for a temporary inspection
+layer. The bin depth is assumed.
 
 The visor pad centre lies 275.69 mm from its pivot. The installed
 tilts are 20.82° on the pilot side and 18° on the passenger side.

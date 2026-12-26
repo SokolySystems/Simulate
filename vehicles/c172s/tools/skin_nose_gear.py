@@ -37,26 +37,24 @@ def beam(mesh, a, b, width, depth, guide=X):
 
 def wheel(group):
     """Cleveland split wheel. The 5-inch seat is behind the rolled flange."""
-    shoulder = [(-42, 63.5), (-49, 81), (-55, 99), (-59.3, 121),
-                (-57.8, 139), (-52.6, 151.8), (-43, 162.6), (-33, 169.6),
-                (-22, 174.9), (-20, 175.4), (-19, 172), (-15, 172),
-                (-14, 176.7), (-3, 177.5), (-2, 174)]
+    from skin_wear import casing
+    shoulder = [(-x,r) for x,r in casing(True)]
     centre = np.zeros(3)
     lathe(group("Tread", "Tire"), centre, X,
           shoulder + [(-x, r) for x, r in reversed(shoulder)], 72, True)
     for s in (-1, 1):
         ax = s * X
+        skin = [(x+.35,r) for x,r in casing(True)[1:5]]
         lathe(group("Sidewall", "TireSidewall"), centre, ax,
-              [(50, 84), (51, 100), (58.7, 132), (59.65, 121),
-               (58.4, 111), (55.7, 99), (51.6, 86)], 72, True)
+              [(48,81), (52,115), (skin[-1][0]-1,skin[-1][1]), *skin[::-1]], 72, True)
+        # The return of the rim and the inner axle bore disappear
+        # inside the casing and bearing. Share the turned lip profile.
         lathe(group("Forging", "Hubcap"), centre, ax,
-              [(.1, 14), (.1, 63.5), (46, 63.5), (49, 81.5), (52, 81.5),
-               (52, 78), (49, 75), (48, 64), (37, 47), (42, 41),
-               (53, 32), (55, 27), (55, 15)], 48, True)
-        lathe(group("Brushed"), centre, ax, [(54, 14), (54, 26), (57, 25), (57, 14)], 24, True)
-        lathe(group("Oxide"), centre, ax, [(56, 14), (56, 21), (63, 19), (63, 14)], 20, True)
-        lathe(group("Chrome"), centre, ax, [(49, 80), (49, 81.4), (52, 81.5),
-                                            (52.4, 80), (52, 79.4)], 48, True)
+              [(.1,14), (.1,63.5), (46,63.5), (49,81.5), (52,81.5),
+               (48,64), (37,47), (42,41), (55,27), (55,15)], 56, True)
+        lathe(group("Brushed"), centre, ax, [(54,14), (54,26), (57,25), (57,14)], 32, True)
+        lathe(group("Oxide"), centre, ax, [(56,14), (56,21), (63,19), (63,14)], 28, True)
+        lathe(group("Chrome"), centre, ax, [(49,80), (52,81.5), (52.4,79.4)], 56, True)
         for angle in np.deg2rad([9, 129, 249]):
             q = 51 * (Y*np.cos(angle) + Z*np.sin(angle))
             rod(group("Oxide"), q + ax*36, q + ax*39, 7.1)

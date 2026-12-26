@@ -43,7 +43,7 @@ def oil(assembly, part, case):
 
 
 def paired(assembly, part, c, engine):
-    """Graduations only until the two instrument inputs on each side are available."""
+    """Opposed arcs. Both hubs end 1.15 mm aft of the dial, below the far blade."""
     part("Yoke", "DualBack").disc(c, .0245, n=48)
     base = c - .00015 * Y
     tag = "Engine" if engine else "Utility"
@@ -83,7 +83,7 @@ def clock(assembly, part, c):
     part("Yoke", "ClockFace").disc(c, .0245, n=48)
     part("Retainer", "LCDFrame").box(c-.0006*Y, (.041, .0012, .0225), .0018, 3)
     for z, height, key in ((.0058, .007, "Environment"), (-.004, .011, "Time")):
-        part("UnpoweredLCD", key).plate(c+z*Z-.0013*Y, .038, height)
+        window(assembly, key, c+z*Z-.0013*Y, .038, height, key.lower(), "UnpoweredLCD")
     for x, z, word in ((0., .019, "OAT"), (-.009, -.019, "SELECT"), (.009, -.019, "CONTROL")):
         p = c + x*X + z*Z
         part("Retainer", "ClockKeys").bar(p, p-.008*Y, .00205, 12)
@@ -114,6 +114,9 @@ def bank(assembly, part, glass):
             clock(assembly, part, c)
         else:
             paired(assembly, part, c, name == "flow")
+    hands(assembly)
+    # Over the blank sector between the zero and full scale marks, below the needle.
+    window(assembly, "Auxiliary/Tach", face(-.137, .021)-.0002*Y, .023, .006, "tach")
     # Tach scale law in the shared pack. The green band extends to
     # 2700 at 10,000 feet. Two shorter index marks show SL and 5,000.
     for rpm, r in ((2500, .0297), (2600, .031)):
@@ -121,5 +124,39 @@ def bank(assembly, part, glass):
         sector(part("Ivory", "AltitudeLimits"), face(-.137,.037)-.0001*Y, r, .034, a-.65, a+.65)
     h = face(.364, .123) + .005*Y
     part("AnodizedBlack", "HourCounter").box(h, (.055,.007,.024), .002, 3)
-    part("DisplayOff", "Hours").plate(h - .004*Y + .003*Z, .039, .009)
+    window(assembly, "Hours", h - .004*Y + .003*Z, .039, .009, "hours")
     ink(assembly, "Hours", h - .004*Y - .006*Z, .019, .004, "HOURS")
+
+
+def window(assembly, suffix, center, width, height, source, finish="DisplayOff"):
+    """A plain register. The engine window shader supplies every glyph, including warnings."""
+    key = f"{ROOT}/{suffix}"
+    assembly.origins[key] = center
+    assembly.display(key, np.zeros(3), width, height)
+    assembly.metadata[key] = finish, "display_surface", (), None
+    assembly.instruments[key] = {"profile": "engine-window", "receiver": source}
+
+
+def hands(assembly):
+    """The first blade passes above both journals. The second clears it by 0.45 mm."""
+    part = assembly.group(ROOT + "/Auxiliary", "instrument_needle")
+    for channel, (name, x, y, z) in enumerate((
+        ("Egt",     -.394, .59755, .140),
+        ("Flow",    -.408, .59690, .140),
+        ("Suction", -.394, .59755, .075),
+        ("Amps",    -.408, .59690, .075),
+        ("Peak",    -.394, .59625, .140),
+    ), start=120):
+        path = ROOT + "/Auxiliary/" + name
+        assembly.origins[path] = np.array([x, y, z])
+        assembly.needles[path] = channel
+        index = name == "Peak"
+        mesh = part("Red" if index else "Ivory", name)
+        # Local twelve o'clock. The peak index points inward from the tick band.
+        outline = ([(-1.05, 23.8), (.0, 20.9), (1.05, 23.8)] if index else
+                   [(-.66, -.7), (.66, -.7), (.46, 18.), (.14, 22.8),
+                    (-.14, 22.8), (-.46, 18.)])
+        rim = .001 * np.array([u*X + v*Z for u, v in outline])
+        mesh.loft([rim+.0001*Y, rim-.0001*Y])
+        if not index:
+            mesh.bar(.0001*Y, -.0001*Y, .00115, 16)

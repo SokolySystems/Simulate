@@ -67,7 +67,7 @@ FINISHES = {
     "Piping": ((0.24, 0.224, 0.205), 0.0, 0.72),
     "DoorTrim": ((.324, .310, .299), 0.0, 0.65),
     "Textile": ((0.380, 0.322, 0.285), 0.0, 0.93),
-    "Carpet": ((.101, .091, .077), 0., .90),
+    "Carpet": ((.218, .211, .206), 0., .88),
     "Insulation": ((.48, .32, .13), 0., .85),
     "Sleeve": ((.58, .532, .431), .0, .58),
     "Binding": ((.150, .125, .104), 0., .80),
@@ -95,6 +95,7 @@ FINISHES = {
     "Spiral": ((.021,.023,.029), .12, .24),
     "CoilVinyl": ((.048,.049,.053), .06, .291),
     "FlexNickel": ((.445,.437,.423), .44, .315),
+    "FramePaint": ((.059, .061, .070), .12, .32),
     "BluedSteel": ((0.050, 0.048, 0.055), 0.83, 0.18),
     "Alloy": ((0.306, 0.322, 0.354), 0.51, 0.39),
     "Washer": ((0.201, 0.212, 0.228), 0.0, 0.43, 0.82),
@@ -609,6 +610,7 @@ CABIN_COLOURS = {
     ("SatinNickel", "KnobCaps"): (.713, .704, .691),
     ("SatinNickel", "StaticButton"): (.728, .735, .74),
     ("Runner", "Rails"): (.69, .695, .708),
+    ("Runner", "RailHead"): (.765, .776, .795),
     ("Scuffed", "TrackGroove"): (.30, .313, .332),
     ("Scuffed", "TrackHoles"): (.037, .04, .045),
     ("Binding", "RailWelt"): (.102, .101, .104),
@@ -619,16 +621,12 @@ CABIN_COLOURS = {
     ("AnodizedBlack", "SelectorPlate"): (.042, .0415, .041),
     ("Runner", "TrackLip"): (.77, .779, .785),
     ("Runner", "Runner"): (.69, .695, .708),
-    ("Carpet", "CarpetTuck"): (.155, .151, .148),
     ("SatinNickel", "Discharge"): (.84, .853, .867),
-    ("Carpet", "PortEdging"): (.19, .173, .157),
     ("Scuffed", "MatLip"): (.308, .287, .276),
     ("Scuffed", "HeelMats"): (.223, .207, .19),
     ("Scuffed", "MatRibs"): (.256, .231, .218),
     ("Scuffed", "ToeBoard"): (.121, .110, .091),
     ("BlackGloss", "Microphone"): (.018, .021, .027),
-    ("Carpet", "Carpet"): (.166, .159, .155),
-    ("Carpet", "SillRiser"): (.135, .121, .106),
     ("Crackle", "Crackle"): (.088, .089, .090),
     ("Crackle", "LeftReturn"): (.061, .062, .064),
     ("Crackle", "RightReturn"): (.061, .062, .064),
@@ -739,6 +737,7 @@ class Assembly:
         self.uvs = {}
         self.instruments = {}
         self.origins = {}
+        self.needles = {}
 
     def group(self, path, role="cabin_interior", joints=()):
         def part(material, name=None):
@@ -791,6 +790,8 @@ class Assembly:
                 kind, pitch = RELIEF[material]
                 prim.CreateAttribute("sim:relief", Sdf.ValueTypeNames.Token).Set(kind)
                 prim.CreateAttribute("sim:grainPitchM", Sdf.ValueTypeNames.Float).Set(pitch)
+            if role == "instrument_needle":
+                prim.CreateAttribute("sim:needleChannel", Sdf.ValueTypeNames.Int).Set(self.needles[name])
             if role == "display_surface":
                 uv = UsdGeom.PrimvarsAPI(prim).CreatePrimvar(
                     "st", Sdf.ValueTypeNames.TexCoord2fArray, "vertex"

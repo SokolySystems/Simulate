@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
+from check_panel_motion import verify_panel_motion
 from cabin_probes import receivers as light_counts
 from cabin_stations import PANEL_FRAME, PITCH_DEG, to_model, direction
 from pxr import Gf, Usd, UsdGeom, UsdShade
@@ -448,6 +449,7 @@ def check_light_receiver(prim):
 
 def verify_stage(path):
     stage = Usd.Stage.Open(str(path))
+    verify_panel_motion(stage, path.stem)
     check(stage.GetDefaultPrim().GetAttribute("sim:enclosedCabin").Get(), "missing cabin")
     registration = stage.GetPrimAtPath("/C172/Cabin/InstrumentPanel/Placards/Registration")
     check(registration.GetAttribute("sim:placard").Get() == path.stem.upper(), "wrong registration")
