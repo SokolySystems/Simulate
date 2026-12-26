@@ -7,7 +7,10 @@ use super::gpu::AtmosphereUniformGpu;
 const LUT_SHADER: &str = concat!(include_str!("uniform.wgsl"), include_str!("luts.wgsl"));
 
 const TRANSMITTANCE_SIZE: [u32; 2] = [256, 64];
-const MULTISCATTER_SIZE: [u32; 2] = [32, 32];
+/// The width covers the cosine of the solar zenith angle. In twilight the light halves with every
+/// degree or so of the sun, and a table of 32 columns, 3.6 degrees apart near the horizon,
+/// gave more than twice the light at 4 degrees below it.
+const MULTISCATTER_SIZE: [u32; 2] = [128, 32];
 const SKYVIEW_SIZE: [u32; 2] = [192, 108];
 
 /// Every varying input read by fs_skyview and its optical helpers, taken
@@ -369,6 +372,14 @@ fn run_lut_pass(
 mod tests {
     use super::*;
     use bytemuck::Zeroable;
+
+    /// Between two columns the table is read in a straight line, but twilight falls off
+    /// exponentially, by half with each degree or so.
+    #[test]
+    fn multiscatter_columns_are_finer_than_a_degree_at_the_horizon() {
+        let column_deg = (2.0 / f64::from(MULTISCATTER_SIZE[0])).asin().to_degrees();
+        assert!(column_deg < 1.0, "{column_deg}");
+    }
 
     #[test]
     fn skyview_tracks_packed_eye_sun_and_source_generation() {

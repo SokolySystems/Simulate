@@ -1,7 +1,7 @@
 // Hillaire (2020) "A Scalable and Production Ready Sky and Atmosphere Rendering Technique"
 // Fullscreen fragment passes generating:
 //   1. TransmittanceLUT (256x64 Rgba16Float)
-//   2. MultiScatteringLUT (32x32 Rgba16Float)
+//   2. MultiScatteringLUT (128x32 Rgba16Float)
 //   3. SkyViewLUT (192x108 Rgba16Float)
 
 @group(0) @binding(0) var<uniform> u_atmo: AtmosphereUniform;
