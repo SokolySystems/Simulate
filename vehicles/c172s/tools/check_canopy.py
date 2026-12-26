@@ -71,6 +71,7 @@ def check_sill(stage, border):
         AIRFRAME + "NoseCowlingWhite",
         AIRFRAME + "CabinWhite",
         AIRFRAME + "WindowSurrounds/SillBond",
+        AIRFRAME + "WindowSurrounds/ApronStrip",
         AIRFRAME + "WindowSurrounds/Enamel",
         AIRFRAME + "WindowSurrounds/WhitePaint",
         AIRFRAME + "WindowSurrounds/DoorSeal",
@@ -171,7 +172,7 @@ def check_glazing(stage):
     retainers = [host + "WindowSurrounds/" + name for host in hosts
                  for name in ("WhitePaint", "DoorSeal")]
     retainers.extend(AIRFRAME + "WindowSurrounds/" + name for name in
-                     ("QuarterSeal", "RootSeal", "Enamel", "SillBond"))
+                     ("QuarterSeal", "RootSeal", "Enamel", "SillBond", "ApronStrip"))
     metal = combine(stage, *retainers, AIRFRAME + "HeaderBond")
     # The door rubber is a three-sided extrusion over the opening. Its
     # inner face terminates on the door skin at the glass cut line.

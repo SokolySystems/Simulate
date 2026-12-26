@@ -65,11 +65,10 @@ def supports(assembly, side, hand, wing):
     root = np.array([0.522 * side, 0.537, -0.453])
     tip = wing.point((2.5349 * side, .218), -1)
     direction = unit(tip - root)
-    strut = assembly.group("Airframe", "wing_strut")("WhitePaint", "LiftStrut" + hand)
+    assembly.group("Airframe", "wing_strut")("WhitePaint", "LiftStrut" + hand)
     c, s = circle(20)
     section = np.stack((.0570 * c, .0205 * s * (1 + 0.34 * c)), 1)
     upper_cuff(assembly, wing, tip, direction, section)
-    strut_shoe(strut, side, root, direction, section)
     end = np.array(main_axle(side)) - side * 0.132 * X
     spring = assembly.group("Airframe", "spring_" + hand.lower())("WhitePaint", "MainGearLeg" + hand)
     assembly.origins["Airframe/MainGearLeg" + hand] = end
@@ -115,13 +114,7 @@ def supports(assembly, side, hand, wing):
         )
     spring.loft(rings)
     undercarriage.brake_line(assembly, side, hand, center, end)
-    layer = assembly.group("Airframe/ExteriorHardware", "gear_struts")
-    layer("Enamel").sweep(
-        center + np.outer([-0.08, -0.03, 0, 0.036, 0.065], unit(end - center)),
-        [1.66, 1.63, 1.5, 1.3, 1.15],
-        Y,
-        section=section * [1.106, 2.032],
-    )
+
     travel = end - center
     axle_cuff(assembly, side, hand, end, end - outer, spring, lap_shift)
     if side == -1:
@@ -131,7 +124,8 @@ def supports(assembly, side, hand, wing):
         tread = assembly.group("Airframe", "spring_left")("Enamel", name)
         assembly.origins["Airframe/" + name] = end
         tread.box(pad, (.058, .011, .084), .012, 3, (X, Z, -Y), .001)
-        tread.bar(pad - .09 * Z, pad, .015, 12)
+        tread.revolve(pad,Z,[(-.090,.015),(-.078,.016),(-.066,.013),
+                             (-.021,.013),(-.011,.018),(-.005,.025)],16)
         for x in (-.016, 0, .016):
             for y in np.linspace(-.029, .029, 5):
                 stud(tread, pad + x * X + y * Y + .005 * Z, Z, .003)
@@ -195,27 +189,58 @@ def upper_cuff(assembly, wing, tip, direction, section):
         stud(part("Fasteners", "CuffScrews"), p + .003 * n, n, .0034)
 
 
-def strut_shoe(strut, side, root, direction, section):
-    """Roll the lower strut shoe onto the local belly tangent."""
-    from skin_body import bottom
+def socket(assembly, wall, side, mount, lip, throat, direction, gear=False):
+    """Seat the flange on the unpunched body. Roll a fillet into the tube tangent."""
+    hardware = assembly.group("Airframe/ExteriorHardware", "gear_struts")
+    # The spring flange turns under the chine. Sample that one in a
+    # diagonal chart so that the bottom return stays a single-valued graph.
+    chart = np.eye(3)
+    if gear:
+        from surfaces import Mesh
+        chart = np.stack((unit(X-side*Z),Y,unit(Z+side*X)))
+        shell = Mesh()
+        points = wall.tri.reshape(-1,3) @ chart.T
+        shell.add(points,np.arange(len(points)).reshape(-1,3),wall.normals.reshape(-1,3) @ chart.T)
+        wall = Cast(shell)
+    def land(t, h):
+        u = lip.mean(0) + t * (lip-lip.mean(0))
+        return np.array([wall.point(q, side, h) for q in u]) @ chart
+    foot = land(1., .0019)
+    heel = land(.86, .0024)
+    # Centre the two ends of a cubic fillet on corresponding section points.
+    guide = throat - (.027 if gear else .023)*direction
+    rings = [land(1., -.008),foot,land(.962,.0026)]
+    for t in (0.,.22,.43,.63,.81,1.):
+        v = 1-t
+        rings.append(v**3*heel + 3*t*v*v*land(.65,.0034) +
+                     3*t*t*v*guide + t**3*throat)
+    rings.append(throat+.002*direction)
+    mount.loft(rings)
+    for index in (2,8,12,18):
+        p = land(.908,.0024)[index]
+        _, normal = wall.seat((chart @ p)[1:],side)
+        normal = normal @ chart
+        stud(hardware("Fasteners","CuffScrews"),p,normal,.00355)
 
+
+def strut_shoe(assembly, wall, side, strut, root, direction, section):
+    """Flared lift-strut socket and the removable spring boot on the lower longeron."""
     c, s = circle(len(section))
     along = unit(Y - direction * direction[1])
     across = unit(np.cross(direction, along))
     rim = np.outer(section[:, 0], along) + np.outer(section[:, 1], across)
-    rings = []
-    for h, k in [(-.006, 1), (.001, 1), (.004, .965)]:
-        points = []
-        for y, z in zip(.544 + .110 * c * k, -.480 + side * .049 * s * k):
-            keel = bottom(y)
-            x = np.interp(z, keel[:, 2], keel[:, 0])
-            points.append([(x + h) * side, y, z])
-        rings.append(np.array(points))
-    throat = root + .066 * direction
-    rings.append(.50 * rings[-1] + .50 * (throat + 1.08 * rim))
-    rings.extend(throat + h * direction + k * rim for h, k in
-                 [(0, 1.08), (.014, 1.025), (.019, .99)])
-    strut.loft(rings)
+    # The upper rear quadrant passes under the radius of the open door.
+    y = .452 + .118*c
+    z = -.430 + side*.074*s*(1+.15*c)
+    z = np.minimum(z,np.interp(y,[.33,.355,.38,.41,.45],[-.418,-.402,-.382,-.36,-.35]))
+    socket(assembly,wall,side,strut,np.c_[y,z],root+.079*direction+1.053*rim,direction)
+    gear = assembly.group("Airframe/ExteriorHardware","gear_struts")("Enamel")
+    # The boot wraps the sprung leg at its neutral exit, clear of the tread post.
+    y = -.462 + .131*c
+    z = .010 + side*.085*s + .012*c
+    neck = np.array([side*.592,-.458,-.575])
+    tube = neck + np.outer(.083*c,Y) + np.outer(side*.039*s*(1+.22*c),Z)
+    socket(assembly,wall,side,gear,np.c_[y,z],tube,unit(side*X+.12*Y-.53*Z),True)
 
 
 def lift_struts(assembly):
@@ -224,12 +249,15 @@ def lift_struts(assembly):
     c, s = circle(20)
     section = np.stack((.0570 * c, .0205 * s * (1 + .34 * c)), 1)
     # The tube continues inside the socket so its thin trailing lip also seats.
-    t = np.linspace(-.020, 1.007, 17)
+    from skin_features import cheek
+    wall = cheek(assembly.meshes)
+    t = np.linspace(.028, 1.007, 17)
     for side, hand in ((-1, "Left"), (1, "Right")):
-        root = np.array([side * .536, .415, -.431])
+        root = np.array([side * .536, .434, -.434])
         tip = wing.point((side * 2.535, .231), -1)
         strut = assembly.meshes["Airframe/LiftStrut" + hand]
         strut.sweep(root + np.outer(t, tip - root), .98 + .04 * t, Y, section=section)
+        strut_shoe(assembly, wall, side, strut, root, unit(tip-root), section)
         fuel_step(assembly, side, unit(tip - root), root, section)
         # Two fasteners at the broad end of the spring fairing. The
         # leg is in axle coordinates and the surrounding boot is not.
@@ -413,17 +441,13 @@ def refuelling_plate(hw, wall, side, marks):
     grid(metal, fold, side > 0)
     for i in (1, 7):
         stud(hw("Fasteners"), fold[-1][i] + .009 * Z, n, .0036)
-    # A ragged black centre strip survives between patches of worn yellow grip.
-    hw("GripPrimer").box(mid + .0015 * up, (width - .004, .0008, length - .006), .005, 3, axes)
-    ends = np.array([[-58, -19, 19], [-49, -24, 4], [-41, -22, 9], [-30, -13, 12],
-                     [-25, -11, 5], [-17, -6, 10], [-9, -14, 6], [-3, -17, 12],
-                     [5, -9, 19], [18, -3, 20], [27, -6, 27], [36, -15, 19],
-                     [50, -16, 16], [57, -7, 11]]) * .001
-    path = mid + .0022 * up + np.outer(ends[:, 0], fore)
-    grid(hw("RunwayDust"), [path + np.outer(x, across) for x in ends[:, 1:].T], side > 0)
-    for i, (x, y) in enumerate(((13, 18), (17, 27), (-17, 33), (-11, -44), (6, -49), (-2, 4))):
-        spot = mid + .00235 * up + .001 * (x * across + y * fore)
-        hw("GripPrimer").box(spot, (.005 + .002 * (i % 3), .0004, .008), .002, 2, axes)
+    # A rolled white lip surrounds the grit. On the right the binder shows
+    # through the abraded grit. Both finishes use millimetre-scale grain.
+    grip = "GripBlack" if side < 0 else "GripPrimer"
+    hw(grip,"StepTread" if side < 0 else "StepWorn").box(mid+.0016*up,(width-.005,.00095,length-.006),
+                              .006,4,axes)
+    centre = mid + (width*.5-.0017)*across-.0014*up
+    metal.bar(centre-(length*.5-.006)*fore,centre+(length*.5-.006)*fore,.0021,10)
 
 
 def boarding(assembly):
@@ -869,65 +893,72 @@ def tail_hinges(assembly):
 
 def emitter_board(assembly, part, p, n, hand, nav, sign):
     """Ceramic LED carriers canted independently on the fore and aft faces."""
-    rake = np.deg2rad(47.28 if sign > 0 else 57.0)
+    rake = np.deg2rad(54.6 if sign > 0 else 60.0)
     normal = np.cos(rake) * n + sign * np.sin(rake) * Y
     tangent = np.cross(normal, Z)
     axes = tangent, normal, Z
-    center = p + 0.01962 * n + sign * 0.02517 * Y + 0.00192 * Z
-    part("AnodizedBlack").box(center - 0.003 * normal, (0.023, 0.004, 0.018),
+    center = p + (.0035 * n + .0226 * Y + .0013 * Z if sign > 0
+                  else .0083 * n - .0196 * Y - .0025 * Z)
+    part("AnodizedBlack").box(center - 0.003 * normal, (0.017, 0.003, 0.018),
                               0.0016, 3, axes, 0.0006)
-    part("WhitePaint").box(center - 0.0011 * normal, (0.022, 0.001, 0.0155), 0.0004, 2, axes)
+    part("WhitePaint").box(center - 0.0011 * normal, (0.015, 0.001, 0.0155), 0.0004, 2, axes)
     if sign > 0:
         lamp = assembly.group("Airframe", "cabin_exterior")(nav, "NavLight" + hand)
     else:
         lamp = assembly.group("Airframe", "beacon_light")("LensClear", "Strobe" + hand)
     for i in (-1, 0, 1):
         for j in (-1, 0, 1):
-            q = center + 0.007384 * i * tangent + 0.005122 * j * Z
-            lamp.revolve(q, normal, [(-0.0008, 0.00225), (0, 0.00225),
-                                      (0.00053, 0.00184), (0.00075, 0.0011)], 12)
+            q = center + (.00494 if sign > 0 else .00402) * i * tangent + 0.00442 * j * Z
+            lamp.revolve(q, normal, [(-0.0008, 0.00188), (0, 0.00188),
+                                      (0.00053, 0.0016), (0.00075, 0.0010)], 8)
 
 
 def tip_lens(assembly, part, p, n, hand, nav):
-    """Cast shoe, gasket, reflector and clear moulding. Dimensions from the 0456 board fit."""
-    # 0456 constrains proportions only. Retain the tip seat and length.
-    c, t = circle(40)
-    rim = np.outer(.06178 * c, Y) + np.outer(.0284 * t * (1 + .364 * c), Z)
-    if n[0] < 0:
-        rim = rim[::-1]
-    part("WhitePaint").loft([p + h * n + k * rim for h, k in (
-        (-0.073, 1.27), (-0.045, 1.26), (-0.026, 1.22), (-0.008, 1.15),
-        (0, 1.10), (0.0028, 1.045))])
-    part("DoorSeal").loft([p + h * n + rim for h in (0.002, 0.0044)])
-    part("Chrome").loft([p + h * n + 0.976 * rim for h in (0.004, 0.00594)])
-    stud(part("Fasteners"), p + 0.00594 * n - 0.05596 * Y, n, 0.004)
-    # Bright middle partition and the two return flanges behind the chips.
-    part("Brushed").box(p + 0.012 * n, (0.014, 0.047, 0.021), 0.005, 5, bevel=0.0018)
-    for z in (-0.010, 0.012):
-        part("Chrome").box(p + 0.014 * n + z * Z, (0.015, 0.046, 0.002), .00070, 3)
-    for sign in (-1, 1):
-        emitter_board(assembly, part, p, n, hand, nav, sign)
-        q = p + 0.019 * n + sign * 0.014 * Y + 0.002 * Z
-        stud(part("Fasteners"), q, n, 0.0032)
-    lens = assembly.group("Airframe/WingLights", "cabin_glass")("CoverGlass", "TipLens" + hand)
-    # The moulding is fuller aft than the tapered gasket.
-    dome = np.outer(.06178 * c, Y) + np.outer(.0304 * t * (1 + .225 * c), Z)
-    if n[0] < 0:
-        dome = dome[::-1]
-    lens.loft([p + .004 * Y + h * n + k * dome for h, k in (
-        (0.0058, 0.881), (0.014, 0.871), (0.022, 0.852), (0.026, 0.809),
-        (0.029, 0.752), (0.031, 0.651), (0.032, 0.519), (0.0325, 0.311))])
+    """N642SP replacement LED unit. Rim ordinates from 0456, depth estimated."""
+    # Chord and height relative to the optical centre. The seat has seven
+    # degrees of toe. Avoid assuming that the cap screws secure the lens.
+    yz = np.array([(-42,-5),(-40,1),(-37,5),(-31,9),(-18,14),(0,20),
+                   (11,22.5),(18,23.3),(26,22),(33,18),(39,12),(42,4),
+                   (42,-1),(40,-8),(37,-13),(32,-18),(23,-21.5),(14,-23),
+                   (4,-23.4),(-7,-23),(-17,-21.5),(-28,-19),(-36,-16),(-40,-12)])
+    if n[0] > 0:
+        yz = yz[::-1]
+    # Angular span on the installed seat, within the depth error of the survey.
+    rim = .001 * (np.outer(1.04*yz[:,0], Y - .12*n) + np.outer(.986*yz[:,1], Z))
+    # Rolled pad returns into the tip skin. A longer tail carries the aft screw.
+    pad = part("WhitePaint")
+    pad.loft([p + h*n + k*rim - a*Y for h,k,a in (
+        (-.026,1.62,.005),(-.017,1.55,.005),(-.013,1.49,.005),
+        (-.011,1.33,.004),(-.007,1.19,.003))])
+
+    part("DoorSeal").loft([p - .003*Y + h*n + 1.17*rim for h in (-.0073,-.0055)])
+    plate = part("Brushed", "LensPlate")
+    plate.loft([p - .003*Y + h*n + 1.15*rim for h in (-.0055,-.004)])
+    # Aft countersink in the sloping plate, independent of the two cap screws.
+    seat = Cast(plate).point(p[1:] - [.0494, .0057], n[0])
+    stud(part("ProbeSteel", "PlateScrews"), seat, unit(n+.12*Y), .0033, recessed=True)
+    part("AnodizedBlack").loft([p + h*n + k*rim for h,k in ((-.004,1.01),(-.001,.99))])
+    # Rounded driver can between the two ceramic carriers, with a
+    # recessed central feedthrough and opposing screws.
+    part("Brushed").revolve(p,n,[(-.003,.016),(.003,.016),(.006,.014),
+                                  (.007,.011),(.007,.0025),(.004,.0025)],20,True)
+    part("Oxide").bar(p+.002*n,p+.006*n,.0025,10)
+    for z in (-.010,.010):
+        part("Chrome").box(p + .002*n + z*Z, (.009,.033,.0016), .0006, 2)
+    for sign in (-1,1):
+        emitter_board(assembly,part,p,n,hand,nav,sign)
+        stud(part("ProbeSteel","DriverScrews"),p+.007*n+sign*.008*Y,n,.0027,recessed=True)
+    lens = assembly.group("Airframe/WingLights","cabin_glass")("CoverGlass","TipLens"+hand)
+    lens.loft([p + h*n + k*rim for h,k in (
+        (-.001,1.),(.003,.993),(.009,.946),(.013,.86),
+        (.016,.74),(.018,.57),(.01885,.38))])
 
 
 def lamps(assembly):
-    part = assembly.group("Airframe/WingLights", "wing_hardware")
-    for s, hand, nav in ((-1, "Left", "NavRed"), (1, "Right", "NavGreen")):
-        p = survey.jig([s*(wd.SPAN/2-wd.tip.forward_inset),*np.asarray(wd.survey.lamp)])
-        n = s * X
-        tip_lens(assembly, part, p, n, hand, nav)
-        button = p + .028 * n - .0225 * Z + .004 * Y
-        part("Chrome", "LensClip").box(button, (.009, .014, .009), .003, 3)
-        stud(part("Fasteners", "LensScrews"), button + .003 * n, n, .0027)
+    """Install directly in the finished wing coordinate system."""
+    part = assembly.group("Airframe/WingLights","wing_hardware")
+    for s, hand, nav in ((-1,"Left","NavRed"),(1,"Right","NavGreen")):
+        tip_lens(assembly,part,np.array([s*5.478,*wd.survey.lamp]),s*X,hand,nav)
 
 
 def build(assembly):
@@ -939,7 +970,6 @@ def build(assembly):
     airframe_hardware.fuel_vent_tube(assembly, assembly.stage)
     airframe_hardware.stall_warning(assembly, assembly.stage, 91.25 * INCH, z=survey.jig(survey.surface(91.25*INCH,0))[2]-.012)
     ports(assembly, Cast(assembly.meshes["Airframe/HighWingTrim"], 2))
-    lamps(assembly)
     tail_hinges(assembly)
     for side in (-1, 1):
         undercarriage.brakes(assembly, side)

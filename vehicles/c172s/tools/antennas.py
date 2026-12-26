@@ -15,7 +15,7 @@ def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, sp
     """Follow the local roof camber under the foot. Both whips sweep aft."""
     x = side * 0.543
     base = roof.point((x, mount_y), 1)
-    u, v = circle(12)
+    u, v = circle(20)
 
     def sleeve(width, chord, aft, height):
         return np.array(
@@ -31,7 +31,9 @@ def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, sp
     for across in (-0.015, 0.015):
         for along in (-0.028, 0.028):
             foot = roof.point((x + across, mount_y + along), 1, 0.005)
-            hardware("Fasteners").revolve(foot, Z, screw, 8)
+            hardware("Brushed","FootScrews").revolve(foot,Z,[
+                (-.001,.0046),(.0008,.0046),(.0013,.0042)],12)
+            hardware("Fasteners").revolve(foot, Z, screw, 10)
     start = base - 0.052 * Y + 0.051 * Z
     # Fit the visible lengths above the wing as well as the two tip pixels.
     tip = base - reach * Y + rise * Z + side * splay * X
@@ -52,9 +54,9 @@ def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, sp
     around = np.outer(u, across) + np.outer(v, np.cross(axis, across))
     fairing.loft([
         sleeve(.027, .049, 0, .001),
-        sleeve(.027, .049, 0, .005),
-        sleeve(.024, .043, .001, .007),
-        sleeve(.020, .034, .006, .013),
+        sleeve(.027, .049, 0, .004),
+        sleeve(.025, .044, .001, .0053),
+        sleeve(.019, .032, .006, .0095),
         sleeve(foot+.0028, .025, .016, .024),
         start - .012*axis + (foot+.0011)*around,
         start + .001*axis + foot*around,
