@@ -138,6 +138,8 @@ def build(output, inside=None):
     if inside is not None:
         write_sections(inside, assembly.meshes, glass)
     skin_join.sew(assembly)
+    skin_rivets.surveyed_tail(assembly)
+    skin_fittings.install_receiver(assembly)
     for mesh in assembly.meshes.values():
         compact(mesh)
         crease_normals(mesh)

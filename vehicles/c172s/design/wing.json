@@ -1,6 +1,6 @@
 {
   "description": "172S. Aircraft XYZ m, X right, Y forward. WS inches. Survey coordinates are registered. Rigging describes only the inverse construction jig for legacy fittings.",
-  "source": "Wing survey 2, retained_all. Common rounded 2412 section and outer lower jig correction. Hinge axes fitted to straight barrel centers. Ring retained at old datum, location unproven.",
+  "source": "Wing survey 2, retained_all. Common rounded 2412 section and outer lower jig correction. Hinge axes fitted to straight barrel centers. Port underside ring and pitot group registered from 0432, 0433 and 0434. Their ray spread remains large.",
   "plan": {
     "span_in": 433,
     "root_chord_in": 64,
@@ -496,7 +496,7 @@
         [0.9874602665937, -0.1449720759988, -0.06249255219]
       ]
     },
-    "pitot_xy": [-1.6940065208945, 0.3531608580228],
+    "pitot_xy": [-1.721, 0.419],
     "rows": [
       {
         "id": "u-fore-lap0",
@@ -1471,10 +1471,10 @@
         "side": "L",
         "face": "lower",
         "run": "point",
-        "WS0_in": 61.3078922,
-        "y0_m": 0.3133368,
-        "WS1_in": 61.3078922,
-        "y1_m": 0.3133368,
+        "WS0_in": 63.8976378,
+        "y0_m": 0.399,
+        "WS1_in": 63.8976378,
+        "y1_m": 0.399,
         "span_mm": 132.0,
         "fore_aft_mm": 132.0,
         "screws": 3.0
@@ -1485,10 +1485,10 @@
         "side": "L",
         "face": "lower",
         "run": "point",
-        "WS0_in": 69.2668508,
-        "y0_m": 0.10181,
-        "WS1_in": 69.2668508,
-        "y1_m": 0.10181,
+        "WS0_in": 69.60629921,
+        "y0_m": 0.232,
+        "WS1_in": 69.60629921,
+        "y1_m": 0.232,
         "span_mm": 130.0,
         "fore_aft_mm": 130.0,
         "screws": 3.0
@@ -1777,10 +1777,10 @@
         "side": "L",
         "face": "lower",
         "run": "point",
-        "WS0_in": 66.6931701,
-        "y0_m": 0.393161,
-        "WS1_in": 66.6931701,
-        "y1_m": 0.393161,
+        "WS0_in": 67.75590551,
+        "y0_m": 0.45,
+        "WS1_in": 67.75590551,
+        "y1_m": 0.45,
         "span_mm": 11.0,
         "fore_aft_mm": 11.0
       },
@@ -1790,10 +1790,10 @@
         "side": "L",
         "face": "lower",
         "run": "point",
-        "WS0_in": 67.5789969,
-        "y0_m": 0.3531609,
-        "WS1_in": 67.5789969,
-        "y1_m": 0.3531609,
+        "WS0_in": 68.64173228,
+        "y0_m": 0.419,
+        "WS1_in": 68.64173228,
+        "y1_m": 0.419,
         "span_mm": 11.0,
         "fore_aft_mm": 11.0
       },
@@ -1803,10 +1803,10 @@
         "side": "L",
         "face": "lower",
         "run": "point",
-        "WS0_in": 65.8073433,
-        "y0_m": 0.3531609,
-        "WS1_in": 65.8073433,
-        "y1_m": 0.3531609,
+        "WS0_in": 66.87007874,
+        "y0_m": 0.419,
+        "WS1_in": 66.87007874,
+        "y1_m": 0.419,
         "span_mm": 11.0,
         "fore_aft_mm": 11.0
       },
@@ -1816,10 +1816,10 @@
         "side": "L",
         "face": "lower",
         "run": "point",
-        "WS0_in": 66.6931701,
-        "y0_m": 0.3131608,
-        "WS1_in": 66.6931701,
-        "y1_m": 0.3131608,
+        "WS0_in": 67.75590551,
+        "y0_m": 0.386,
+        "WS1_in": 67.75590551,
+        "y1_m": 0.386,
         "span_mm": 11.0,
         "fore_aft_mm": 11.0
       }

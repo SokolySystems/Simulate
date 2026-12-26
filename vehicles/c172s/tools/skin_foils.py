@@ -1,5 +1,8 @@
 """Matched fixed and movable sections. All dimensions in aircraft metres."""
 
+import csv
+from pathlib import Path
+
 import numpy as np
 from surfaces import X, Y, Z, unit, triangles
 from stations import INCH
@@ -259,8 +262,15 @@ TRIM_SLOPE = 0.068
 # Centrelines from transverse profiles at 10–28% and 32–57% chord in
 # both 0451 and 0475, brought back to the neutral elevator. The stamp
 # continues onto the tab. A pocket interrupts only the leading land.
-ELEV_BEADS = (0.295, 0.381, 0.471, 0.550, 0.632, 0.714, 0.795, 0.880,
-              0.958, 1.036, 1.113, 1.191, 1.268, 1.345, 1.422, 1.499)
+with (Path(__file__).resolve().parents[1] / "design/elevator_beads.csv").open() as stream:
+    BEAD_ROWS = list(csv.DictReader(stream))
+ELEV_BEADS = tuple(.001 * float(row["die_mm"]) for row in BEAD_ROWS)
+
+
+def bead_stations(side):
+    """Measured centres, shared by the embossing and its shoulder fasteners."""
+    column = "port_mm" if side < 0 else "starboard_mm"
+    return tuple(.001 * float(row[column]) for row in BEAD_ROWS)
 
 
 def elev_te_y(x):
@@ -273,10 +283,10 @@ def trim_line(x):
     return -0.3585 + TRIM_SLOPE * (x - TRIM_EDGES[0])
 
 
-def elevator_beads(left, right):
+def elevator_beads(left, right, side=1):
     """Narrow beads between flat lands on the main sheet and the tab."""
     yield left, 0
-    for x in ELEV_BEADS:
+    for x in bead_stations(side):
         if left < x < right:
             for dx, h in ((-8, 0), (-5, 0), (-2.8, 0.0017), (-1, 0.0023),
                           (1, 0.0023), (2.8, 0.0017), (5, 0), (8, 0)):
@@ -293,9 +303,9 @@ def socket_setback(x):
     return .0155 if x > 1.4 else .014 if x > .65 else .0135
 
 
-def elevator_sections(left, right):
+def elevator_sections(left, right, s):
     """Break the surface normals at each cheek while retaining a continuous aft sheet."""
-    rows = list(elevator_beads(left, right))
+    rows = list(elevator_beads(left, right, s))
     for center in CLEVISES:
         if not left < center < right:
             continue
@@ -331,7 +341,7 @@ def elevator(assembly, s, hand):
         if rows:
             cuts.extend([len(rows) - 1, len(rows)])
         recessed = False
-        for x, h, pocket in elevator_sections(left, right):
+        for x, h, pocket in elevator_sections(left, right, s):
             y = trim_line(x) + 0.0016 if trim else elev_te_y(x)
             if recessed != pocket:
                 cuts.extend([len(rows) - 1, len(rows)])
@@ -341,14 +351,14 @@ def elevator(assembly, s, hand):
                           y, 0.009 if trim else 0.0125, h, 0.009 if trim else 0.0015)
             if h:
                 # The hat ends flatten and flare where the skin meets the nose.
-                center = min(ELEV_BEADS, key=lambda c: abs(c - x))
+                center = min(bead_stations(s), key=lambda c: abs(c - x))
                 shape[[4, 14], 0] += s * .45 * (x - center)
                 shape[[4, 14], 2] += np.array([1, -1]) * .35 * h
             if x == 0.194:
                 shape[:, 0] = s * inner_edge(-shape[:, 1])
             elif x < .32:
                 # Keep the tab hinge and both trailing edges fixed.
-                center = min(ELEV_BEADS, key=lambda c: abs(c - x))
+                center = min(bead_stations(s), key=lambda c: abs(c - x))
                 end = -elev_te_y(x)
                 shape[:, 0] -= s * rib_start(center) * np.clip(1 + shape[:, 1]/end, 0, 1)
             if pocket:
@@ -384,15 +394,6 @@ def elevator(assembly, s, hand):
 def cap_edge(part, side):
     """The removable tip crosses the balance behind the outer bearing."""
     horn = Cast(part("WhitePaint", "BalanceHorn"), 2)
-    edge = part("LapEdge", "CapSeam")
-    # The outboard run turns in toward the bearing, then forward around
-    # the cheek. Keep the jog on the moving metal all the way to the lip.
-    run = [(1.621, y) for y in np.linspace(elev_te_y(1.621) + .004, -.022, 26)]
-    run += [(u, -.022) for u in np.linspace(1.614, 1.551, 10)]
-    run += [(1.551, y) for y in np.linspace(-.016, .134, 21)]
-    run += [(x, .134) for x in np.linspace(1.558, 1.696, 18)]
-    line = [horn.point((side*x, y), 1, .00025) for x, y in run]
-    edge.sweep(line, .00068, Z, 6)
     for y in (-.014, .034, .082):
         stud(part("Rivet", "HornButtons"), *horn.seat((side*1.556, y), 1), .0028)
     for x, y in ((1.566, .123), (1.689, .116), (1.636, -.026), (1.636, .057)):

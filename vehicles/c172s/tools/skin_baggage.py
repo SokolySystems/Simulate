@@ -4,6 +4,9 @@ Stations are millimetres aft of the aircraft origin. The outer cut, the
 movable pressing and the clear throat are three separate nested curves.
 """
 
+import json
+from pathlib import Path
+
 import numpy as np
 
 from skin_mesh import grid, patch, stud
@@ -179,8 +182,10 @@ def luggage_latch(hw, fixed, door, marks):
 
 def details(wall,edge,heads,lap):
     """Lap the moving frame into the shelf below the quarter light."""
+    path = Path(__file__).resolve().parents[1] / "design/fixture_features.json"
+    shoulder = json.loads(path.read_text())["quarter_lap"]["aft_z_mm"]
     for run in (
-        [(584,170),(837,183),(1012,190),(1203,199)],
+        shoulder,
         [(1518,338),(1571,375),(1624,402),(1664,424),(1694,449)],
         [(1694,449),(1680,411),(1669,375),(1651,307),(1640,271),(1633,265)],
         [(1222,277),(1264,294),(1519,297),(1616,298),(1631,300),(1634,293),(1633,265)],
