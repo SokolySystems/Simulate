@@ -63,23 +63,23 @@ def windscreen(inside, rims):
 def valve_seat(part, center, axis):
     """Turn the edge of the moulding into the bore behind the valve bezel."""
     part("DoorTrim").revolve(center, axis, [
-        (-.008, .028), (-.003, .032), (-.0017, .031), (-.0008, .029),
+        (-.008, .028), (-.003, .032), (-.0003, .031), (.0008, .029),
         (-.001, .027), (-.007, .025)], 32, True)
 
 
 def copilot_outlet(part):
     """0393 and 0398 separate the angled silver valve from its fixed outer rim."""
-    # Fix the seating lip independently of the tilting centre. The
-    # upper arc lies 1.6 mm higher on the 0398 sight lines.
-    rim = np.array([.48975, .53098, .07302])
+    # 0393, 0397 and the near-tangent 0398 separate the crown
+    # of the moulding from the axis of the silver dish.
+    rim = np.array([.48255, .53258, .07182])
     valve_seat(part, rim, -X - .4 * Y)
     seat = unit(-X - .40035 * Y - .00292 * Z)
     part("AnodizedBlack").revolve(rim, seat, [
-        (-.020, .028), (-.001, .0282), (.0006, .0278), (.001, .026),
-        (.0003, .024), (-.002, .0225), (-.011, .021), (-.019, .021),
+        (-.020, .028), (-.001, .0286), (.0012, .0281), (.00175, .026),
+        (.001, .0235), (-.002, .0225), (-.011, .021), (-.019, .021),
     ], 40, True)
     part("HardRubber").bar(rim - .022 * seat, rim - .017 * seat, .025, 40)
-    throat = np.array([.48283, .51861, .07781])
+    throat = np.array([.47623, .52021, .07661])
     axis = unit(-X - 1.109 * Y + .519 * Z)
     part("Yoke").revolve(throat, axis, [
         (-.022, .0175), (-.017, .0205), (-.008, .0215), (-.003, .0206),

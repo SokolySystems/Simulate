@@ -81,10 +81,14 @@ def compass_binnacle(assembly):
     # Allow for the rendered cylindrical tape. A cap directly behind
     # the opening clips the numerals, and narrow cheeks expose the rim.
     for y, w, h, r in ((.013, .065, .054, .016), (.021, .068, .054, .018),
-                        (.043, .068, .054, .018), (.058, .062, .051, .018),
+                        (.043, .068, .054, .018), (.0603, .0682, .053, .018),
                         (.066, .050, .045, .020), (.076, .028, .025, .012)):
         u, v = rounded(w, h, r, 7).T
-        casting.append(center + y * Y + np.outer(u, X) - np.outer(v, Z))
+        # The back pair of tangencies on the casting flank the compass
+        # in 0416 and 0417. The rolled front rim is square to the face.
+        shoulder = float(y == .0603)
+        casting.append(center + np.outer(y-.071*shoulder*u, Y) +
+                       np.outer(u, X) - np.outer(v+.056*shoulder*u, Z))
     body.loft(casting)
     # 0415 shows two openings. A broad mouth narrows to the window
     # 12 mm behind it. The inclined cheeks are visible in 0414.
@@ -92,13 +96,21 @@ def compass_binnacle(assembly):
     for y, w, h, r in ((.0135, .065, .054, .016), (.001, .063, .053, .016),
                        (-.008, .061, .052, .014),
                        (-.009, .059, .050, .013), (-.009, .054, .027, .003),
-                       (-.0075, .053, .026, .003), (.001, .0364, .0232, .004),
+                       (-.0075, .053, .026, .003), (.001, .0391, .0245, .004),
                        (.0135, .043, .030, .007)):
         u, v = rounded(w, h, r, 6).T
         if r == .003:
             # Taper the two rims at the foot of the mouth (0415).
             u = u * (1 - .085 * (.5 - v / h))
-        loops.append(center + y * Y + np.outer(u, X) + np.outer(v, Z))
+            foot = np.clip(.5 - v/h, 0, 1)
+            station = y + foot*(.0022-.038*u)
+            u = u - .00051*foot
+            v = v - .0006*foot
+        else:
+            station = np.full_like(u,y)
+            if r == .004:
+                v = v + .00074
+        loops.append(center + np.outer(station,Y) + np.outer(u, X) + np.outer(v, Z))
     body.loft(loops, closed=True)
     body.box(center + .025 * Z + .004 * Y, (.044, .032, .006), .002, 4)
     # Arched overhang. Each end of the brim rolls down towards the cheek.
@@ -106,8 +118,10 @@ def compass_binnacle(assembly):
     for x in np.linspace(-.0286, .0286, 25):
         t = (x / .0286)**2
         u, v = rounded(.063 - .004 * t, .0034, .0015, 4).T
-        loops.append(center + (x + .0006) * X + (.0283 - .0040 * t - .037*x) * Z +
-                     np.outer(u + .0100 + .007 * x, Y) + np.outer(v, Z))
+        fore = np.clip(u/.030,0,1)*(1-t)
+        loops.append(center + np.outer(x+.0006-.0016*fore, X) +
+                     np.outer(v+.0283-.004*t-.037*x-.00135*fore, Z) +
+                     np.outer(u+.010+.007*x+.00165*fore, Y))
     body.loft(loops)
     glass = assembly.group(path, "cabin_glass")("CoverGlass", "CoverGlass")
     glass.plate(center - .0006 * Y, .043, .028)
@@ -130,7 +144,16 @@ def correction_card(assembly, part, path):
     normal /= np.linalg.norm(normal)
     up = np.cross(across, normal)
     axes = (across, normal, up)
-    part("Charcoal").box(center + .003 * normal, (.043, .007, .024), .0015, 4, axes, bevel=.001)
+    # The black backing tapers back under the white card. The bottom
+    # port corner, seen almost edge-on in 0417, belongs to this flange.
+    bracket = []
+    for depth, bevel in ((-.0005, .001), (.0005, 0.), (.0055, 0.), (.0065, .001)):
+        u, v = rounded(.043-2*bevel, .024-2*bevel, .0015-bevel, 4).T
+        # Flat seat at the face, flared mounting foot behind the card.
+        foot = np.clip(v/.0105, 0., 1.) * min(1., max(0., (depth+.0005)/.001))
+        bracket.append(center + np.outer(depth+.0043*foot, normal) +
+                       np.outer(u*(1+.16*foot), across) - np.outer(v+.003*foot, up))
+    part("Charcoal").loft(bracket)
     part("Ivory").box(center - .0008 * normal, (.03912, .0008, .02072), axes=axes)
     ink = part("Charcoal")
     face = center - .00127 * normal
@@ -177,9 +200,7 @@ def deck_fittings(part):
     def on_deck(x, y, dz):
         return np.array([x, y, .001*coaming.height(1000*x, 1000*y)+dz])
 
-    foot = [coaming.retainer(x) for x in np.linspace(-490,490,65)]
-    part("Brushed", "FootStrip").sweep(.001*np.array(foot) - coaming.DECK + .0006*Z,
-                                         .00175, Z, 8)
+    coaming.turn(part)
     seam = coaming.curve(coaming.SCREWS, 6)
     part("HardRubber").sweep([on_deck(x*.001, (y+8)*.001, .0007)
                               for x, y, _ in seam], .0012, Y, 6)

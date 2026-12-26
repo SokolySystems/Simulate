@@ -1,5 +1,7 @@
 """Glare shield, lamp channel and demister shelf. Section dimensions in millimetres."""
 
+from pathlib import Path
+
 import numpy as np
 from cabin_stations import DECK
 from trim_section import section
@@ -227,6 +229,51 @@ def retainer(x):
                      profile(x, [(a,z) for a,y,z in RETAINER])])
 
 
+def turn(part):
+    """Port side of the demister pressing. Shared tangent with the straight strip at rib 9."""
+    design = Path(__file__).resolve().parents[1] / "design"
+    inner, outer = (np.loadtxt(design / f"port_{name}.csv", delimiter=",", skiprows=1)
+                    for name in ("turn", "flash"))
+    # The metal flash is separate from the dark rolled return. Its two
+    # station traces converge at the ends. Continue the shelf under it
+    # and land the other edge inside the padded shoulder.
+    x = inner[:, 0]
+    w = np.interp(x, [-503,-470,-441,-392,-352], [22,37,41,32,12])
+    aft = inner + w[:, None]*(X-.51*Y)
+    for rib in aft:
+        a, b = rib[:2]
+        lip = retainer(a)
+        rib[2] = deck_top(lip, b, deck_back(a)) - 1.6
+    land = inner + .42*(aft-inner)
+    land[:, 2] = inner[:, 2] + .64*(aft[:, 2]-inner[:, 2])
+    lip = outer + 1.25*(Y-X) - .80*Z
+    top = np.stack((lip, inner, land, aft), axis=1)
+    part("Shroud", "PortShelf").brow(
+        .001*np.concatenate((top, top[:, ::-1]-5*Z), axis=1)-DECK, hard_sides=True)
+    rest = []
+    for t in np.linspace(-490,490,65)[10:]:
+        # Allow for the folded bead at the glazing tangent.
+        recess = sum(h*np.exp(-((t-a)/w)**4) for a,w,h in
+                     [(-123,50,.65), (109,67,1.7), (251,50,1.3), (324,56,2.35)])
+        rest.append(retainer(t) + (.6-recess)*Z)
+    part("Brushed", "FootStrip").sweep(.001*np.vstack((outer, rest))-DECK, .00125, Z, 8)
+
+
+def deck_back(x):
+    """Aft limit of the demister pressing at this rib."""
+    return np.interp(x, [-504,-469,-400,0,400,465,504], [644,655,692,690,692,660,644])
+
+
+def deck_top(lip, y, rear):
+    """Common landing surface of the port return and main pressing."""
+    x = lip[0]
+    t = (y-rear)/(lip[1]-rear)
+    z = height(x,y-DECK[1]*1000) + DECK[2]*1000
+    start = np.interp(abs(x),[0,180,300,360,450],[.55,.89,.88,.52,.17])
+    u = np.clip((t-start)/(1-start),0.,1.)
+    return z+(lip[2]-z)*u*u*(3-2*u)
+
+
 def shelf(part, edge, up, normal):
     """Span the demister shelf and turn under the felt at the live glass foot."""
     glass = 1000*(edge - .009*normal - .002*up)
@@ -234,17 +281,8 @@ def shelf(part, edge, up, normal):
     for tip in curve(glass[14:-14], 2):
         x = tip[0]
         lip = retainer(x)
-        rear = np.interp(x, [-504,-469,-400,0,400,465,504],
-                         [644,655,692,690,692,660,644])
-        top = []
-        for t in np.linspace(0,1,12):
-            y = rear + (lip[1]-rear)*t
-            z = height(x,y-DECK[1]*1000) + DECK[2]*1000
-            # Leave the stud feet on the drawn shelf. The shorter
-            # courses at the cheeks use the entire span for the roll.
-            start = np.interp(abs(x),[0,180,300,360,450],[.55,.89,.88,.52,.17])
-            u = np.clip((t-start)/(1-start),0.,1.)
-            top.append([x,y,z+(lip[2]-z)*u*u*(3-2*u)])
+        rear = deck_back(x)
+        top = [[x, y, deck_top(lip,y,rear)] for y in np.linspace(rear,lip[1],12)]
         top.extend([lip+(tip-lip)*t for t in (.14,.45,.80,1.)])
         ribs.append(np.vstack((np.array(top)[::-1],np.array(top)-8*Z)))
     part("Shroud").brow(.001*np.array(ribs),hard_sides=True)

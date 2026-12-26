@@ -12,7 +12,7 @@ FRONT = station(42)
 BACK = station(76)
 FORWARD_HEIGHT = CEILING
 AFT_HEIGHT = carpet(BACK) + 43*.0254
-NOSE = .234
+NOSE = HEADER[1] - .031
 TAIL = -1.146
 
 
@@ -37,8 +37,9 @@ def rail(y):
     """Continuous land for the fixed door trim and rear apron, from the rail screw rays."""
     aft = np.logaddexp(0, (-y-.744)/.051)*.051
     front = inside(-.17-y, .24)
-    x = .438 + .036*front + .038*inside(y+.684,.127) - .212*aft**2
-    z = .631 + .025*front + .027*inside(-.561-y,.135) - .003*bell(y-.21,.06)
+    x = .438 + .036*front + .004*bell(y+.135,.22) + .038*inside(y+.684,.127) - .212*aft**2
+    z = .631 + .025*front + .027*inside(-.561-y,.135)
+    z += .004*bell(y+.17,.21) - .005*bell(y-.21,.08)
     return x, z
 
 
@@ -46,20 +47,19 @@ def field(x, y):
     """Broad seat draws, with a small second return inside the port recess."""
     a = abs(x)
     # The broad roll turns through 81 mm corners. Along the front
-    # the highlight occurs past the die centre, near y 155 mm. As it
+    # the highlight runs near y 150 mm in the network frame. As it
     # turns beside the spine the same roll narrows and deepens.
-    pan = rectangle(a-.276, y+.165, .271, .620, .081)
-    front = inside(.063-y,.023)
-    lip = inside(pan, .009-.0021*front)
-    draw = (.026-.0024*front)*lip - (.004+.0106*front)*bell(pan-.006,.0307)
-    draw += .00735*inside(pan+.023,.0105)*front
-    # The fine return runs into the longitudinal bead. Round both
-    # edges of the bead, including the tangent at the front corners.
-    step = rectangle(a-.270, y+.219, .225, .4514, .052)
-    inner = inside(a-.175,.023)*inside(y+.028,.023)
-    draw += (.0083-.0023*inner)*inside(step,.00845)
-    draw -= (.006-.002*inner)*bell(step-.002,.011+.004*inner)
+    pan = rectangle(a-.272, y+.164, .281, .621, .081)
+    front = inside(.065-y,.025)
+    draw = .015*inside(pan, .008)-.007*bell(pan-.006,.018)
+    draw -= .005*bell(pan+.026,.019)*front
+    draw += .0065*inside(pan+.044,.009)*front
+    # Roll back up into the fine inner step. The flat plateau and its
+    # lip must both be below the roof limit or the second fold vanishes.
+    step = rectangle(a-.274, y+.223, .210, .438, .047)
+    draw += .009*inside(step,.0065)-.007*bell(step-.003,.011)
     draw -= .005*bell(a-.112,.025)*inside(abs(y+.155)-.256,.05)
+    draw -= .0085*inside(.110-a,.035)
     # The shallow starboard well replaces the inner draw. Its floor
     # follows the fall of the shoulder. Keep the rim a single closed roll.
     well = rectangle(x-.205, y+.149, .156, .357, .035)
@@ -94,7 +94,9 @@ def forming_height(x, y):
     limit -= .033*bell(y+.712,.095)*bell(a-.355,.137)
     limit -= .085*bell(y+1.054,.176)
     limit -= .092*bell(y+1.392,.120)
-    return limit - .002*np.logaddexp(0, (limit-crown)/.002)
+    crown = limit - .002*np.logaddexp(0, (limit-crown)/.002)
+    # Circular clearance behind the rear dome, ending before FS 76.
+    return crown + .027*bell(y+.768,.055)*inside(a-.094,.012)
 
 
 def sheet(x, y):
@@ -110,7 +112,7 @@ def sheet(x, y):
     # Each shoulder rolls progressively downwards. End the press at
     # the straight strip before turning the lip onto the A trim.
     top = HEADER[2]+.004 + .002*bell(x,.240)
-    crown += inside(.209-y,.010)*(top-crown)
+    crown += inside(NOSE-.025-y,.010)*(top-crown)
     width = .150 - .058*inside(.166-y,.027) + .020*inside(y+.602,.083)
     u = np.maximum(0, 1-(half-a)/width)
     # Terminate the rear shoulder tangentially against the quarter
@@ -132,9 +134,9 @@ def courses():
     """Concentrate samples at the drawing tools and across the pocket rim."""
     return np.unique(np.round(np.r_[np.linspace(TAIL,-.86,8), BACK,
         np.linspace(-.79,-.58,6), np.linspace(-.55,-.37,10),
-        np.linspace(-.36,-.32,6), np.linspace(-.30,-.04,10),
-        np.linspace(-.029,.038,12), FRONT, .061, .079, .092,
-        np.linspace(.098,.133,5), np.linspace(.137,.162,7), np.linspace(.18,NOSE,4)],7))
+        np.linspace(-.36,-.32,5), np.linspace(-.30,-.04,10),
+        np.linspace(-.029,.038,13), FRONT, .061, .079, .092,
+        np.linspace(.098,.133,7), np.linspace(.137,.162,7), np.linspace(.162,NOSE,5)[1:]],7))
 
 
 def boundary(x):
@@ -209,7 +211,7 @@ def shell(part):
     # Divide each tool radius into several chords without wasting
     # courses under the centre cover or in the flat floor of the well.
     half = rail(y)[0]
-    a = np.r_[0., .034, .068, .088, np.linspace(.099,.18,10),
+    a = np.r_[0., .034, .068, .088, np.linspace(.099,.18,12),
               np.linspace(.194,.269,5), np.linspace(.274,.305,6),
               np.linspace(.322,.405,6), np.linspace(.414,.456,6), .472, .487]
     x = np.r_[-a[:0:-1],a] * (half/.487)
@@ -244,17 +246,13 @@ def fascia(y):
     """Dished face on the central raised console, including the rear dome seat."""
     # Shallow draw across the speaker partition. The screw and both
     # lamp lands share the same uninterrupted surface.
-    front = CEILING-.017 - .002*inside(.003-y,.034) - .006*inside(y+.155,.035) + .001*bell(y+.140,.102)
-    front -= .00042*bell(y-.003,.004)
-    rear = AFT_HEIGHT+.006 + .013*np.tanh((y+.737)/.053)
-    front -= .0026*bell(y+.153,.039)
-    front -= .003*bell(y+.219,.043)
-    # The dome sits on an inclined circular land, with a sharp return
-    # to the aft fastener beyond its rim.
-    seat = AFT_HEIGHT+.019 + .12*(y+.697)
-    rear += (seat-rear)*inside(abs(y+.697)-.039,.003)
-    rear -= .0045*bell(y+.749,.012)
-    z = front + (rear-front)*inside(y+.482,.066)
+    front = .802 - .002*bell(y+.08,.076) - .003*inside(.004-y,.026)
+    front -= .00052*bell(y-.003,.004) + .0105*inside(y+.16,.055)
+    # Recess the aft end of the moulding around the dome and draw
+    # the shoulder harness seat into the declining face.
+    rear = .716 + .021*np.tanh((y+.725)/.097)
+    rear += (.725-rear)*inside(abs(y+.758)-.043,.005)
+    z = front + (rear-front)*inside(y+.397,.091) + .006*bell(y+.421,.065)
     return z
 
 
@@ -262,36 +260,38 @@ def console(part):
     """Rolled rim swept around a tapered tray, with plan radii at both ends."""
     # Independent courses for the rolled central spine. Extra stations
     # belong at the dome shoulder, shallow partition and the end radii.
-    run = np.r_[np.linspace(-.794,-.765,6), -.7487, -.738, -.729, -.697,
+    run = np.r_[np.linspace(-.850,-.818,6), -.807, -.798, -.758, -.718, -.705, -.697,
                 -.665, -.657, -.649, np.linspace(-.634,-.343,14),
                 np.linspace(-.32,-.04,13), -.023,-.011,-.004,.003,.010,.021,
                 np.linspace(.034,.141,7), np.linspace(.147,.176,7)]
     loops = []
     for y in run:
         radius = .036
-        t = max(0.,y-.141, -.759-y)
-        width = .083 - .007*inside(y+.434,.138) - radius + np.sqrt(radius**2-t*t)
+        t = max(0.,y-.141, -.815-y)
+        width = .0815 - .0055*inside(y+.434,.138) - radius + np.sqrt(radius**2-t*t)
         h = fascia(y)
         # The skirt vanishes into the liner. The bottom radius carries
         # the narrow specular line along the perimeter of the cover.
         top = max(h+.008, sheet(0.,y)+.001, h+.018*inside(-y-.37,.025))
         u,v = rounded(2*width, top-h, .005, 3).T
-        loops.append(np.column_stack((u, np.full_like(u,y), (top+h)/2-v)))
+        # The moulding sweeps to the right behind the belt plate.
+        axis = .0346*inside(y+.636,.086) - .009*bell(y+.16,.177)
+        loops.append(np.column_stack((u+axis, np.full_like(u,y), (top+h)/2-v)))
     section(part("ConsoleIvory","Console"),loops)
-    screw(part, np.array([.0009,.162,fascia(.162)+.00065]), -Z, .00465)
+    screw(part, np.array([.0002,.1635,fascia(.1635)+.0006]), -Z, .00465)
     screw(part, np.array([-.013,-.152,fascia(-.1535)]), -Z, .00355)
-    screw(part, np.array([-.0681,-.7487,fascia(-.7487)]), -Z, .0035)
-    speaker = np.array([.0033,.0815,fascia(.0815)-.001])
+    screw(part, np.array([-.0096,-.8259,fascia(-.8259)]), -Z, .0035)
+    speaker = np.array([.0013,.0808,fascia(.0808)-.0029])
     part("ConsoleIvory","SpeakerFlange").revolve(speaker,-Z,[
-        (-.002,.0555),(.0003,.0548),(.0007,.0538),(.0002,.052),(-.002,.052)],56,True)
-    part("Speaker").bar(speaker+.0015*Z,speaker-.0005*Z,.0527,56)
+        (-.004,.0555),(.0003,.0548),(.0007,.0538),(.0002,.052),(-.002,.052)],56,True)
+    part("Speaker").bar(speaker+.0064*Z,speaker-.0005*Z,.0527,56)
     # Interlaced wires run at 45 degrees in 0405, over a dark backing.
     for sign in (-1,1):
         u = unit(X+sign*Y)
         for d in np.arange(-.051,.052,.0015):
             half = np.sqrt(.052**2-d*d)
             p = speaker + d*np.cross(Z,u) - (.00083+sign*.00006)*Z
-            part("BluedSteel","Weave").bar(p-half*u,p+half*u,.00024,5)
+            part("GrilleWire","Weave").bar(p-half*u,p+half*u,.00024,5)
 
 
 def light(assembly, name, pos, switch, tilt):
@@ -300,17 +300,24 @@ def light(assembly, name, pos, switch, tilt):
     dome = name=="Dome"
     axis = unit(tilt-Z)
     c = np.array(pos)
-    n = unit(.12*Y-Z) if dome else -Z
-    rim = .031 if dome else .032
+    n = unit(.10*X-.035*Y-Z) if dome else (unit(.13*Y-Z) if name=="FloodRight" else -Z)
+    rim = .038 if dome else (.0335 if name=="FloodRight" else .0318)
     lamp("AnodizedBlack","Ring").revolve(c,n,[
         (-.007,rim),(-.002,rim),(.0005,rim-.001),(.001,rim-.003),
         (.001,.025),(0,.023),(-.007,.022)],36,True)
+    # The swivel runs within the bore, with the lens recessed
+    # from the near edge of the bezel. Keep its local axis independent.
+    if dome:
+        c -= .0008*axis
+    else:
+        c += (.0014*X-.001*Y if name=="FloodLeft" else .0012*X-.0024*Y)
+        c -= .0016*axis
     lamp("BlackGloss","Socket" if dome else "Swivel").revolve(c,axis,[
         (-.007,.0235),(.001,.0235),(.003,.022),(.0035,.019),(-.007,.019)],32,True)
     lamp("Brushed","Reflector").revolve(c,axis,[
         (-.004,.019),(.0035,.019),(.0037,.018),(-.002,.014),(-.004,.014)],32,True)
     lamp("WhiteJewel","Lens").revolve(c,axis,[
-        (-.004,.017),(.001,.0175),(.003,.014),(.0041,.007),(.0044,.001)],32)
+        (-.010,.017),(.001,.0175),(.003,.014),(.0041,.007),(.0044,.001)],32)
     x,y = switch
     p = np.array([x,y,fascia(y)+(.0 if dome else .0016)])
     lamp("AnodizedBlack","Switch").revolve(p,n,[
@@ -322,12 +329,12 @@ def outlets(part):
     """Recessed ball nozzles on a pressed seat normal to each shoulder."""
     for side in (-1,1):
         p = np.array([.395*side,-.407,.732])
-        n = unit(-side*X-.52*Z)
+        n = unit(-side*X-.06*Y-.395*Z)
         part("Headlining","OutletCup").revolve(p,n,[
             (-.031,.036),(-.010,.038),(-.003,.035),(.001,.030),
             (.001,.026),(-.003,.024),(-.020,.024)],32,True)
         part("AnodizedBlack","OutletRing").revolve(p,n,[
-            (-.012,.026),(.001,.026),(.004,.024),(.004,.021),(-.012,.020)],32,True)
+            (-.012,.030),(.001,.030),(.004,.026),(.004,.021),(-.012,.020)],32,True)
         part("Yoke","AirBall").revolve(p,n,[
             (-.016,.021),(.001,.021),(.006,.018),(.007,.015),(.003,.012)],28)
 
@@ -337,7 +344,7 @@ def build(assembly):
     part = assembly.group("Cabin/Lining")
     shell(part)
     console(part)
-    light(assembly,"FloodLeft",(-.00965,-.091,fascia(-.091)-.0043),(-.045,-.152),.083*X-.056*Y)
-    light(assembly,"FloodRight",(-.0138,-.216,fascia(-.216)-.0050),(.018,-.152),.095*X+.113*Y)
-    light(assembly,"Dome",(-.0233,-.697,fascia(-.697)-.001),(.017,-.651),.075*X+.05*Y)
+    light(assembly,"FloodLeft",(-.01125,-.0898,.79155),(-.0436,-.151),.083*X-.056*Y)
+    light(assembly,"FloodRight",(-.01465,-.2132,.7846),(.0193,-.151),.095*X+.113*Y)
+    light(assembly,"Dome",(.0346,-.758,.7238),(-.005,-.706),.075*X+.05*Y)
     outlets(part)

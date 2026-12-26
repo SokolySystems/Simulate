@@ -1,5 +1,6 @@
 """Locate cabin subassemblies in the 172S factory station frame, metres."""
 
+import cabin_grid
 from stations import FIREWALL_Y, INCH
 import numpy as np
 from surfaces import X, Y, Z
@@ -16,7 +17,7 @@ FLOOR = -.400
 CEILING = FLOOR + 48 * INCH
 # Section through the one-piece rear pane at FS105, from the skin loft.
 BAGGAGE_FLOOR = .5831 - 34 * INCH
-HEADER = np.array([0., .265, CEILING - .0072])
+HEADER = cabin_grid.header()
 # The structural member is FS 16.66. The seven rack units and pedestal
 # put the pilot-facing sheet 16 mm aft of it. Retain the local panel
 # tool's screw height (−20.29 mm) and the drilled spacing of both tails.

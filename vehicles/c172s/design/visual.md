@@ -86,7 +86,8 @@ The accessible extension beyond FS 108 has an assumed ramp, and the
 six eyes have assumed 30 mm outer diameter and 4 mm wire.
 
 [cabin_stations.py](../tools/cabin_stations.py) carries the equipment
-from its local tooling datum to the pilot face at FS 16.66. Preserve
+from its local tooling datum to the structure at FS 16.66. The
+survey places the pilot-facing sheet 16 mm aft of that frame. Preserve
 local key offsets and move world-space joint origins exactly once.
 For a rigid transport check, add the same displacement to each camera
 eye, project the same world landmarks and compare at original photo
@@ -130,7 +131,7 @@ assumptions. The references remain outside the package.
 |---|---|
 | 0399, 0400 | The front seats at X ±0.225 have thick grey fleece over the base and back. The rear cushion at Y −0.787 has a continuous taupe leather cushion and back. Curve the inner bolsters around each place, split each lumbar and seat pad, gather the skin at each seam junction and roll the shoulder into the upper edge. The 6 mm fall at a seam is an estimate. Oval drum headrests have separate end piping. The front webs pass from a common roof cover through guides beside the headrests. Keep the rear lap webs black. |
 | 0393, 0399, 0400 | The cream door panels have pressed folds, a dark pull in a recess and a tapered shelf. The quarter panel carries a patterned insert and two metal caps. Taupe returns follow the inner opening curves. The kick plate sits over the lower portion of the forward wall. |
-| 0398, 0403–0405 | Retain the cream posts. The upper outlet has a dark sleeve, the lower wall outlet a silver dish. A continuous moulded liner rolls down to a narrow trim strip with four screw stations over the window. The raised fields run into the two-lamp console. The speaker is forward of the lamps. The translucent visors hang on black arms. The parked pins sit at about Z 733 mm in the station frame. |
+| 0398, 0403–0405 | Retain the cream posts. The upper outlet has a dark sleeve, the lower wall outlet a silver dish. A continuous moulded liner rolls down to a narrow trim strip with four screw stations over the window. The raised fields run into the two-lamp console. The speaker is forward of the lamps. The translucent visors hang on black arms. The parked pins sit at about Z 789 mm in the station frame. |
 | 0395, 0406, 0409 | Model the hanging pouch as a bowed sheet with snaps and an open top. The left kick panel carries two document sleeves with blank inserts. Thin heel plates with nine shallow ribs meet the carpet ahead of the rails. The flat metal toe boards sit below the quilted firewall. Turn the carpet up around each five-slot outlet. Follow the curved lower body at the toe boards, carpet edges and sills. Each pedal has four columns and three rows of raised pads. |
 | 0418, 0419 | Slotted rails and tubular supports leave space for a red bottle tilted 3.35° up towards the nose with two bands, valve and gauge between the inner tracks, tucked under the front cushions. The valve faces forward and the gauge faces up. Two operating instructions follow the bottle curvature. Omit unreadable fine print, branding and loose items. |
 
@@ -280,14 +281,14 @@ Check the visible areas of the grille and first lamp from both views.
 The roof lights have independent meshes under `/C172/Cabin/Lining`.
 Each group carries `Lens`, `Ring`, `Reflector` and `Switch`. Aim the
 flood inserts with their own `Swivel`. The fixed dome has a `Socket`.
-The table gives socket origins in station millimetres
+The table gives bezel origins in station millimetres
 and direction vectors before normalisation.
 
 | Group | Centre X, Y, Z | Direction | Evidence |
 |---|---|---|---|
-| `FloodLeft` | −1.1, −90.7, 750.4 | 0.083, −0.056, −1 | Forward of the pair in 0399, 0403 and 0405 |
-| `FloodRight` | 0.8, −217.6, 748.4 | 0.095, 0.113, −1 | Aft of the pair in the same views |
-| `Dome` | −23.3, −697, 668.5 | 0.075, 0.05, −1 | Rear rim in 0399 and 0400, switch depth assumed |
+| `FloodLeft` | −11.25, −89.8, 791.55 | 0.083, −0.056, −1 | Forward of the pair in 0399, 0403 and 0405 |
+| `FloodRight` | −14.65, −213.2, 784.6 | 0.095, 0.113, −1 | Aft of the pair in the same views |
+| `Dome` | 34.6, −758, 723.8 | 0.075, 0.05, −1 | Rear rim in 0399 and 0400, switch depth assumed |
 
 The two push switches flank the centre screw. Their assignment to
 seats follows their side and needs a functional reference. The clear
@@ -336,7 +337,7 @@ are construction references. Pixel errors belong to their original fits.
 | 0393, 0403, 0414, 0415, 0420 | Fit the visor corners, glass, lubber line and card with separate depths. The visor leads the glass by about 24 mm and the card by 16 mm. 0414 and 0415 depend on the fitted shape, with few independent ties. |
 | 0393, 0420 | Fit pitch and roll on each yoke view using the hub corners, trim rocker, cap, yellow plate and disconnect. Both photographs show the wheel pushed close to its forward limit. A neutral control pose gives a different projection. |
 | 0395, 0406–0407, 0411–0413 | Flap screws indicate 7.5 mm of forward rake in 51 mm of height. Rotate the bank, its inscriptions and its slide axes together. The handpiece crown lies about 27 mm forward of the cord exit. The selector plate spans 143 × 105 mm. |
-| 0399, 0403, 0405 | Compare the speaker and lamp rim ellipses, switch positions and screw centres. The lamp pair runs fore and aft. The fitted front screw face on the belt cover lies near (8, −447, 603) mm. The two slots meet near (11.9, −519, 569.7) mm. The shroud is deeper between the webs than at its edges. |
+| 0399, 0403, 0405 | Compare the speaker and lamp rim ellipses, switch positions and screw centres. The lamp pair runs fore and aft. The fitted front screw face on the belt cover lies near (−14.5, −374.7, 767.2) mm. The two slots meet near (−14.5, −440, 733) mm. The shroud is deeper between the webs than at its edges. |
 | 0393, 0414–0417, 0420 | The screw row follows the crown of the deck. At the pilot's shoulder the vinyl roll projects aft of the light carrier by roughly 110 mm at X −392 mm. Check the lip from below as well as along the deck. The outer retainer and the sill stay fixed. |
 | 0395, 0406 | The tread widens from about 72 to 88 mm between the outer pad centres. The four columns fan out as they approach the heel. |
 | 0399, 0403–0405 | The black channels run from 156 to 381 mm off centre on the left and 149 to 375 mm on the right. A tapered tongue reaches the port pin at (−369.5, 254.5, 598.5) and starboard pin at (367, 253.8, 603.6) mm. The sliding clamp pivots 16.5 mm inboard of the pin in the forward pose. |
@@ -394,7 +395,7 @@ Use `--deploy-visors` for 0403. The left arm swings −97.08°, its pane
 tilts 106.91° and the right pane tilts 36.69°. For 0405 select
 `--fold-right-visor` to swing the right pane aft to 140.33°.
 For the rearward view
-0400, `--pilot-forward-mm 200` clears the camera from the headrest.
+0400, `--pilot-forward-mm 122` clears the camera from the headrest.
 This is a visibility study. The rail station was not measured.
 
 Generate the installed model with all survey options omitted. Inspect
@@ -778,7 +779,7 @@ See [door assembly](canopy.md#door-assembly) for the aperture export.
 
 The [cabin](../tools/cabin.py) reads the ordered opening curves
 in [station_openings.json](station_openings.json) at build time.
-Revision 5 stores station metres and separates the opening, leaf and
+Revision 9 stores station metres and separates the opening, leaf and
 flange of each door. Use the flange for the baggage return.
 The bead follows the notch. The bend runs across clear glass.
 Follow the left and right opening loops independently, including
@@ -786,12 +787,29 @@ their winding. Check the straight fold in `windscreen_trim.header`
 against the retainer and the underside of the printed bond whenever
 the glass or border changes.
 
+To update the upper trim, run `python vehicles/c172s/tools/cabin_grid.py <handoff-directory>`
+from the repository root. It installs the ordered `openings.json` and extracts
+the front crown from `grid.json` into [cabin_crown.json](cabin_crown.json).
+The header lip, visor rails and front liner share the retainer datum.
+The root seal uses the inner notch. Check for 3 mm clearance to the
+replacement glass, including the rear rubber at the sill. The port deck
+turn and its bright bead use separate curves in [port_turn.csv](port_turn.csv)
+and [port_flash.csv](port_flash.csv), both in millimetres.
+
+Submillimetre hardware can share illumination while still casting shadows.
+Only the individual wool fibres in `ApronNap` and `BackNap` omit occlusion.
+
 Run [check_upper_cabin.py](../tools/check_upper_cabin.py) on the
 two composed tails with NumPy and USD. The test measures the entire
 liner perimeter except the four named draw corners. It traces through
 the fixed and moving trim to the first hit including the glass.
 An exterior first hit fails the check. Inspect the reported part and
-position before changing the trim.
+position before changing the trim. The test samples both door reveals
+at eight angles from 0 to 75 degrees. It checks moving vertices against
+fixed trim, so inspect the arcs between samples when changing the hinges.
+For the 0399 view open the port door 75 degrees. Keep the visor pivots
+in their parked state for delivery. Check the grille wire and the
+armrest textile independently, as they have distinct finishes.
 
 The cockpit draw pass treats the historical names `NoseCowlingStripe`
 and `Doors/*/CabinStripe` as opaque structural sheets. Both sides

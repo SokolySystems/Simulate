@@ -37,30 +37,31 @@ RELIEF = {
     "Runner": ("handled", .019),
     "Vinyl": ("leather", 0.013),
     "HubLeather": ("leather", 0.004),
-    "Crackle": ("crackle", 0.0018),
+    "Crackle": ("crackle", 0.00112),
     "Scuffed": ("handled", 0.030),
     "Quilt": ("wrinkled", 0.017),
     "Pocket": ("leather", 0.015),
     "FurBinding": ("shearling", 0.00125),
     "Pile": ("fleece", .0014),
-    "Sheepskin": ("shearling", 0.00142),
-    "SeatPile": ("shearling", 0.00152),
+    "Sheepskin": ("shearling", 0.00104),
+    "SeatPile": ("shearling", 0.00109),
     "Speaker": ("tweed", 0.0018),
 }
 
 FINISHES = {
-    "Headlining": ((.374, .366, .397), 0., .36),
-    "RailPaint": ((.502, .498, .459), .025, .46),
+    "Headlining": ((.370, .366, .397), 0., .31),
+    "PaintedIvory": ((.765, .761, .748), 0., .43),
+    "RailPaint": ((.655, .649, .616), .025, .41),
     "WeltGrey": ((.242, .224, .218), 0., .68),
     "FrameGrey": ((.215, .205, .209), .03, .55),
     "ConsoleIvory": ((.405, .398, .395), .0, .34),
     "Pile": ((.266, .236, .219), 0., .93),
-    "PostVinyl": ((.538, .532, .475), 0., .302),
+    "PostVinyl": ((.633, .631, .572), 0., .30),
     "Leather": ((.193, .174, .153), 0.0, 0.31),
     "PearlHide": ((.392, .358, .324), 0., .30),
     "Piping": ((0.24, 0.224, 0.205), 0.0, 0.72),
     "DoorTrim": ((.349, .331, .308), 0.0, 0.62),
-    "Textile": ((0.264, 0.224, 0.193), 0.0, 0.93),
+    "Textile": ((0.380, 0.322, 0.285), 0.0, 0.93),
     "Carpet": ((.101, .091, .077), 0., .89),
     "Insulation": ((.48, .32, .13), 0., .85),
     "Sleeve": ((.58, .532, .431), .0, .58),
@@ -68,7 +69,7 @@ FINISHES = {
     "Slub": ((.222, .206, .177), 0., .90),
     "Runner": ((.46, .441, .404), .63, .39),
     "FurBinding": ((0.007, 0.006, 0.008), 0.0, 0.96),
-    "InlayYarn": ((0.180, 0.146, 0.123), 0.0, 0.90),
+    "InlayYarn": ((0.104, 0.075, 0.063), 0.0, 0.90),
     "Sheepskin": ((0.534, 0.494, 0.493), 0.0, 0.93),
     "SeatPile": ((0.534, 0.494, 0.493), 0.0, 0.93),
     "Liner": ((.191, .187, .201), 0.0, 0.63),
@@ -77,6 +78,7 @@ FINISHES = {
     "Quilt": ((0.014, 0.015, 0.019), 0.0, 0.45),
     "Speaker": ((.030, .029, .031), 0.32, 0.62),
     "Scuffed": ((0.042, 0.041, 0.043), 0.28, 0.46),
+    "GrilleWire": ((.059, .054, .052), .29, .62),
     "BluedSteel": ((0.050, 0.048, 0.055), 0.83, 0.18),
     "Alloy": ((0.272, 0.275, 0.282), 0.74, 0.34),
     "Washer": ((0.201, 0.212, 0.228), 0.0, 0.43, 0.82),
@@ -133,7 +135,7 @@ FINISHES = {
     # Translucent finishes: (diffuse_rgb, metallic, roughness, opacity).
     "CoverGlass": ((0.86, 0.90, 0.92), 0.0, 0.04, 0.085),
     "VisorRail": ((0.071, 0.043, 0.056), 0.68, 0.26),
-    "VisorTint": ((0.0015, 0.0035, 0.0030), 0.0, 0.10, 0.88),
+    "VisorTint": ((0.0015, 0.0035, 0.0030), 0.0, 0.10, 0.79),
 }
 
 
@@ -308,17 +310,20 @@ def rounded(width, height, radius, segments):
     return np.vstack(arcs)
 
 
-def window_frame(mesh, centre, width, height, radius, window, offset, depth, bevel, x=0):
+def window_frame(mesh, centre, width, height, radius, window, offset, depth, bevel, x=0, lip_left=0.):
     """Rolled outside edge and splayed inner lip, with flat front and rear lands."""
-    def ring(w, h, r, projection, shift=0):
+    def ring(w, h, r, projection, shift=0, land=0.):
         u, v = rounded(w, h, r, 6).T
-        return centre - projection * Y + np.outer(u, X) + np.outer(v + shift, Z)
+        # Extra roll at the left cheek of the lower radio stack.
+        cheek = land * np.clip(-u / (w*.47),0.,1.)
+        return (centre + np.outer(.45*cheek - projection,Y) + np.outer(u-.54*land,X)
+                + np.outer(v+shift+.40*land,Z))
 
-    outer = [ring(width, height, radius, 0)]
+    outer = [ring(width, height, radius, 0, land=lip_left)]
     for angle in np.linspace(0, np.pi / 2, 6):
         s = bevel * (1 - np.cos(angle))
         p = depth - bevel * (1 - np.sin(angle))
-        outer.append(ring(width - 2 * s, height - 2 * s, radius - s, p))
+        outer.append(ring(width - 2 * s, height - 2 * s, radius - s, p, land=lip_left))
     w, h = window
     r = min(0.003, h * 0.3)
     lip = ((bevel, depth), (0.25 * bevel, depth - 0.5 * bevel), (0, depth - bevel), (0, 0))
@@ -566,6 +571,10 @@ CABIN_COLOURS = {
     ("Crackle", "PaddedLip"): (.019, .020, .020),
     ("Crackle", "Pedestal"): (.014, .015, .018),
     ("Crackle", "SwitchStrip"): (.032, .031, .030),
+    ("WindowTaupe", "WindowRubber"): (.402, .377, .359),
+    ("WindowTaupe", "QuarterTrim"): (.389, .364, .339),
+    ("WindowTaupe", "BacklightTrim"): (.389, .364, .339),
+    ("WindowTaupe", "ArmShelf"): (.303, .291, .278),
     ("DoorTrim", "DoorCards"): (.198, .189, .177),
     ("DoorTrim", "WindowLedge"): (.244, .236, .224),
     ("DoorTrim", "DoorTrim"): (.332, .334, .344),
@@ -668,25 +677,12 @@ class Assembly:
             prim.CreateAttribute("sim:partRole", Sdf.ValueTypeNames.Token).Set(role)
             # Keep sub-millimetre detail in the shadow geometry, without
             # tracing a separate irradiance sample for each facet.
-            detail = ("/Knurls", "/Fasteners", "/Washer", "/Weave", "/TrackHoles", "/YarnEnds", "/WearLines",
-                      "/DriverSlots", "/Polish", "/SealStitch", "/FrameRivets", "/StrapWarp")
+            detail = ("/Knurls", "/Fasteners", "/Washer", "/Weave", "/TrackHoles")
             if role in ("cabin_interior", "cockpit_control") and name.endswith(detail):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
-                prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
-            # This is the backing immediately behind the solid instrument
-            # sheet. Keep it in the shadow mesh, sample light on the face.
-            if name == "Cabin/InstrumentPanel/Fascia/Shroud":
-                prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
-            # Floorboards and frames are concealed under continuous carpet.
-            if name.startswith("Cabin/Structure/Floor"):
-                prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
-                prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
+            # Only individual wool fibres are transparent to the shadow pass.
             if name.endswith(("/BackNap", "/ApronNap")):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
-                prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
-            # These ridges stand less than 1 mm above the duct and heel
-            # mat. Keep the cabin lighting and shadow casting on the ribs.
-            if name in ("Cabin/Lining/DuctRibs", "Cabin/Lining/MatRibs"):
                 prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
             if material in GRAIN_PITCH_M:
                 prim.CreateAttribute("sim:grainPitchM", Sdf.ValueTypeNames.Float).Set(

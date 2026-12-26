@@ -223,6 +223,12 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
             if side > 0 and v < 0:
                 px, pz = (.22032, .02727) if u < 0 else (.25074, .02762)
                 washer(fixed, px, pz, .0036)
+            elif side > 0:
+                # Upper screws on the return, visible under the roll in 0416.
+                px, pz = (.2197, .0768) if u < 0 else (.2488, .0785)
+                washer(fixed, px, pz, .0036)
+            elif u < 0 and v < 0:
+                washer(fixed, -.2463, .0307, .0036)
             else:
                 washer(fixed, flange_x + u, flange_z + v, .0036)
     group("BluedSteel", "Chrome").bar(center, center + .277 * Y, .0125, 32)
@@ -470,7 +476,7 @@ def trim_scale(assembly, fixed, fascia, trim_pointer_m):
     # The two legends straddle the bend in the left cheek of the plinth.
     for name, text, centre, slope in (
         ("Up", "NOSE\nUP", (-.0613, .570, -.3218), -.126),
-        ("Down", "NOSE\nDOWN", (-.0631, .59018, -.17167), .118),
+        ("Down", "NOSE\nDOWN", (-.0648, .59125, -.16698), .118),
     ):
         path = fascia + "/Placards/Trim" + name
         assembly.display(path, centre, .017, .010, text)
@@ -505,7 +511,7 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
         fixed("Alloy").revolve(mount, -Y, [(0, .016), (.006, .016), (.008, .014)], 6)
         if finish == "Yoke":
             fixed("Brushed").revolve(mount, -Y, [
-                (.007, .0122), (.010, .0112), (.043, .0111), (.046, .0123),
+                (.007, .0122), (.010, .0116), (.042, .0122), (.046, .0132),
                 (.048, .0138), (.052, .0138), (.0526, .0132)], 36)
             knurl_grip(fixed("Alloy", "Knurls"), mount - .048 * Y, -Y, .014, .004, teeth=42, rows=2)
             grip = center - .0548 * Y
@@ -616,8 +622,8 @@ def trim_controls(assembly, fixed, fascia, trim_pointer_m, trim_turn):
     # The first exposed scallop centres near (-45,597,-157) mm.
     for a in (np.arange(26) + .15) * (2 * np.pi / 26):
         p = wheel + .082 * (np.cos(a) * Y + np.sin(a) * Z)
-        trim("HardRubber").revolve(p, X, [(.006 * np.sin(t), .00565 * np.cos(t))
-                                         for t in np.linspace(-1.40, 1.40, 9)], 12)
+        trim("HardRubber").revolve(p, X, [(.0066 * np.sin(t), .0059 * np.cos(t))
+                                         for t in np.linspace(-1.40, 1.40, 7)], 10)
     trim_scale(assembly, fixed, fascia, trim_pointer_m)
 
     pedestal(assembly, fixed, fascia)
@@ -639,7 +645,7 @@ def pedestal(assembly, fixed, fascia):
         p + z * up + np.outer(u, X) + np.outer(v, inward)
         for z, w, d in ((-.063, .025, .015), (-.058, .030, .021), (.005, .029, .020),
                         (.035, .035, .024), (.049, .037, .025), (.054, .036, .024), (.057, .031, .020))
-        for u, v in [rounded(w, d, .0055, 4).T]
+        for u, v in [rounded(w, d, min(.010, .48*d), 5).T]
     ])
     fixed("Retainer").box(p - .014 * inward - .042 * up, (.041, .006, .010), .003, 3, basis, bevel=.001)
     fixed("Retainer").box(p - .011 * inward - .026 * up, (.020, .003, .055), .005, 3, basis)
@@ -649,10 +655,10 @@ def pedestal(assembly, fixed, fascia):
     # Polished metal across the crown, with a rolled lip and parallel
     # grille slots. The push bar projects above the grille on the front.
     top = p + .057 * up
-    fixed("Brushed", "MicCap").box(top, (.032, .019, .0014), .004, 4,
+    fixed("Brushed", "MicCap").box(top, (.032, .019, .0014), .009, 5,
                                     (X, inward, up), .0006)
     for y in np.linspace(-.008, .008, 11):
-        w = .0137 - 41 * y**2
+        w = .014 - 75 * y**2
         q = top + y * inward + .00072 * up
         fixed("HardRubber", "MicSlots").bar(q - w * X, q + w * X, .00042, 7)
     fixed("Retainer", "Talk").box(p - .014 * inward + .026 * up,
@@ -720,8 +726,14 @@ def pedestal(assembly, fixed, fascia):
 
 def ignition_placard(assembly, fixed, fascia):
     """The label above the handpiece follows the upper slope of the plinth."""
+    # The upper rim is almost flush with the pedestal. The folded
+    # corner stands proud in 0407. Keep the top edge clear in 0395
+    # and the three stack views, where the handpiece hides one end.
+    slope, skew, roll = .182, .011, -.016
     def face(x, z, inset=0.):
-        return .001 * np.array([x - 1.12, 587.05 + .246 * (z + 160.5) - inset, z])
+        x -= .74
+        z += .35 + roll*x
+        return .001 * np.array([x, 589.85 + slope*(z + 160.5) + skew*x - inset, z])
 
     # The turned corner hides the beginnings of the last two lines in
     # 0395, 0407 and 0411–13. Keep only the lettering visible beyond it.
@@ -739,8 +751,11 @@ def ignition_placard(assembly, fixed, fascia):
         centre = face((39.2 + left) / 2, z, .17)
         assembly.display(path, centre, .001 * (39.2 - left), .003, text)
         mesh = assembly.meshes[path]
-        mesh.points[0][:, 1] += .246 * (mesh.points[0][:, 2] - centre[2])
-        mesh.normals[0][:] = unit(-Y + .246 * Z)
+        quad = mesh.points[0]
+        dx = quad[:, 0] - centre[0]
+        quad[:, 2] += roll*dx
+        quad[:, 1] += slope*(quad[:, 2] - centre[2]) + skew*dx
+        mesh.normals[0][:] = unit(skew*X - Y + slope*Z)
         # Different tracking on each line brings both ends up to the keyline.
         margin = (.211, .217, .149, .251, .261, .235)[i]
         assembly.uvs[path] = [(margin, .886), (1 - margin, .886),

@@ -36,11 +36,15 @@ def document_sleeves(part):
             rings = []
             for t in np.linspace(0., 1., 17):
                 curve = np.sin(np.pi * t)
-                bow = (.0017 if inner else .012) * curve * X
-                upper = (1 - t) * a + t * b + bow - (.002 if inner else .008) * curve * Z
+                bow = (.0017 if inner else .014) * curve * X
+                upper = (1 - t) * a + t * b + bow - (.002 if inner else .005) * curve * Z
                 bottom = (1 - t) * d + t * c + bow
                 inset = (.020 if inner else .015) * X
-                rings.append([upper, bottom, bottom - inset, upper - inset])
+                # Bias-cut material under the end stud is pulled diagonally.
+                fold = np.exp(-((t-.13)/.103)**2)
+                shoulder = .83*upper + .17*bottom + X*(.0006 if inner else .003+.005*fold)
+                hip = .36*upper + .64*bottom + X*(.0006 if inner else .0025-.005*fold)
+                rings.append([upper, shoulder, hip, bottom, bottom - inset, upper - inset])
             if inner:
                 seams = part("Pocket", "SlipSeams")
                 seams.loft(rings)
@@ -55,12 +59,12 @@ def document_sleeves(part):
             else:
                 part("Pocket", "SlipPockets").loft(rings)
                 rim_path = np.array([ring[0] for ring in rings])
-                part("Retainer", "PocketWelts").sweep(rim_path, .0022, Z, 8)
+                part("Retainer", "PocketWelts").sweep(rim_path, .0031, Z, 8)
                 part("Retainer", "PocketWelts").sweep(rim_path - .026 * Z + .0005 * X, .00055, X, 6)
                 part("Pocket").sweep([b, c], .0023, X, 8)
     # Opaque light backing seen through the sleeve. No text or loose sheets.
     for x, ends in ((-.402, ((396, -375, 414, -464), (529, -361, 564, -454))),
-                    (-.412, ((703, -380, 731, -490), (885, -385, 890, -478)))):
+                    (-.407, ((703, -380, 731, -490), (885, -385, 890, -478)))):
         rim = []
         for a, b, c, d in ends:
             rim.append([(x, a / 1000, b / 1000), (x, c / 1000, d / 1000),
@@ -135,8 +139,8 @@ def floor_outlet(part, side):
         folds.append(PEDAL + .001 * np.vstack([loop, loop[::-1] + side * 3 * X])[::side])
     part("Carpet").brow(folds, hard_sides=True)
     if side < 0:
-        edge = PEDAL + np.array([[-407, 363, -505], [-407, 425, -512], [-409, 544, -525],
-                         [-409, 592, -518], [-407, 639, -511], [-402, 744, -508]]) * .001
+        edge = PEDAL + np.array([[-407, 363, -505], [-410, 425, -518], [-411, 544, -530],
+                         [-411, 592, -525], [-407, 639, -517], [-402, 744, -508]]) * .001
         part("Carpet", "CarpetReturn").loft([
             [p, p - .012 * X, p - .012 * X - .048 * Z, p + .023 * X - .067 * Z][::-1]
             for p in edge])
@@ -431,7 +435,7 @@ def yarn_ends(part):
     base = centre - .00039 * Z
     flecks = np.stack([base - u - v, base + u, base - u + v, centre], axis=1)
     facets = flecks[:, [(0, 2, 1), (0, 1, 3), (1, 2, 3), (2, 0, 3)]]
-    part("Slub", "YarnEnds").add(facets, np.arange(facets.size//3).reshape(-1, 3))
+    part("Slub", "YarnEnds/Weave").add(facets, np.arange(facets.size//3).reshape(-1, 3))
 
 
 def heel_pad(part, x, width, rear, front):

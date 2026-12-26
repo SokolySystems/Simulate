@@ -7,11 +7,12 @@ import numpy as np
 from pxr import Usd, UsdGeom
 
 from cabin_stations import station
+from check_canopy import intersections
 from check_detail import check, verify_mesh, verify_solid
 from headliner import fascia, rail, TAIL, NOSE
 
 ROOT = Path(__file__).resolve().parents[1]
-LIMITS = {"n642sp": 285808, "n172sp": 287023}
+LIMITS = {"n642sp": 284061, "n172sp": 286366}
 
 
 def turns(points, faces):
@@ -51,12 +52,20 @@ def check_glass_contacts(stage):
         points = np.asarray(mesh.GetPointsAttr().Get(), dtype=float)
         error = np.linalg.norm(points[None, :, :]-target[:, None, :], axis=2).min(1)
         check(error.max() < 1.e-6, f"{name} misses station curve by {error.max()*1000:g} mm")
+    # Revision 9 exports both glass faces at the notch and the header.
+    # The seal lands 6.5 mm inboard of the post line. The crown backs
+    # the 3.8 mm cord on the cabin side of the inner face.
     for side, hand in ((-1, "Left"), (1, "Right")):
-        post = np.asarray(rims["post"+hand])
+        post = np.asarray(rims["post"+hand]) - [.0065*side, 0, 0]
         contact("PostSeal", post)
         contact("PostFlange", post-[.005*side, .002, 0])
-        contact("PostCrown", np.asarray(rims["bead"+hand])-[.005*side, 0, 0])
-    contact("HeaderReturn", np.asarray(rims["header"])-[0, 0, .001])
+        inner = np.asarray(rims["notchInside"+hand])
+        thickness = inner - np.asarray(rims["notchOutside"+hand])
+        inward = thickness / np.linalg.norm(thickness, axis=1, keepdims=True)
+        contact("PostCrown", inner + .0076*inward - [.001*side, 0, 0])
+    inside = np.asarray(rims["headerInside"])
+    contact("HeaderReturn", inside-[0, 0, .0005])
+    contact("HeaderFelt", inside-[0, 0, .0001])
 
 
 def check_sheet(stage):
@@ -237,6 +246,46 @@ def visibility(tri, labels, names):
     check(not bad, f"{bad} exposed exterior or open sightlines")
 
 
+def door_travel(stage):
+    """Sample the moving reveal against fixed trim about the actual door pin axes."""
+    def points(path):
+        mesh = UsdGeom.Mesh.Get(stage, "/C172/"+path)
+        m = np.asarray(mesh.ComputeLocalToWorldTransform(0))
+        xyz = np.asarray(mesh.GetPointsAttr().Get()) @ m[:3,:3] + m[3,:3]
+        return xyz, np.asarray(mesh.GetFaceVertexIndicesAttr().Get()).reshape(-1,3)
+
+    def clear(moving, name, tri, side):
+        lo, hi = tri.min(1), tri.max(1)
+        possible = ((moving >= lo.min(0)) & (moving <= hi.max(0))).all(1)
+        for q in moving[possible]:
+            subset = ((lo[:,1:] <= q[1:]) & (hi[:,1:] >= q[1:])).all(1)
+            if subset.any():
+                hits = intersections(q, np.array([side,0.,0.]),tri[subset])
+                check((hits > 0).sum()%2 == 0, f"{name} intersects moving reveal at {q}")
+
+    fixed = {}
+    for k in ("JambFacing","JambSeal","StrikePlate","HingeReturn","CentrePillar","DoorFrame",
+              "Rail","JambWelt","JambRoll","BeltBezel","BeltPassage"):
+        vertices, faces = points("Cabin/Frame/"+k)
+        fixed[k] = vertices[faces]
+    pins = points("Airframe/ExteriorHardware/HingePins")[0]
+    for side, hand in ((-1,"Left"),(1,"Right")):
+        pair = pins[pins[:,0]*side > 0]
+        origin = pair[pair[:,2]>0].mean(0)
+        axis = origin - pair[pair[:,2]<0].mean(0)
+        axis /= np.linalg.norm(axis)
+        path = "Airframe/Doors/"+hand+"/Cabin/"
+        leaf = np.vstack([points(path+k)[0] for k in
+                          ("WindowRubber","DoorSeal","RearStile","WindowLedge")]) - origin
+        for degrees in (0,2,5,10,20,35,55,75):
+            t = np.deg2rad(side*degrees)
+            rotated = leaf*np.cos(t) + np.cross(axis,leaf)*np.sin(t)
+            rotated += np.outer(leaf@axis,axis)*(1-np.cos(t))
+            for name, tri in fixed.items():
+                clear(origin+rotated, f"{hand} {degrees}° {name}",tri,side)
+        print(hand,"reveal clear at eight sampled angles")
+
+
 if __name__ == "__main__":
     scenes = []
     for tail in LIMITS:
@@ -247,3 +296,4 @@ if __name__ == "__main__":
     for a,b in zip(*scenes, strict=True):
         check(np.array_equal(a,b), "upper cabin differs between aircraft")
     visibility(*scenes[0])
+    door_travel(stage)
