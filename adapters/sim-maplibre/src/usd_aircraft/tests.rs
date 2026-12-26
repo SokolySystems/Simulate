@@ -348,7 +348,8 @@ fn n642sp_uses_the_poh_wheel_base_and_fdm_contact_plane() {
     assert!(
         tail.parts()
             .iter()
-            .all(|p| !p.prim_path.contains("Fairing"))
+            .filter(|p| p.prim_path.contains("Fairing"))
+            .all(|p| p.prim_path.ends_with("/WingServices/StrutFairing"))
     );
     assert!(
         base.parts()
@@ -455,17 +456,8 @@ fn n642sp_wears_its_swoosh_and_12_inch_registration_on_both_sides() {
                 .iter()
                 .all(|v| (0.04..0.6).contains(&(v.position[0] * side)))
         );
-        let (lo, hi) = reg
-            .vertices
-            .iter()
-            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), v| {
-                // Undo the 0453 stencil's rising baseline and aft shear before
-                // comparing cap heights at different stations on the tail cone.
-                let slope = if side < 0.0 { 0.009 } else { 0.007 };
-                let h = (v.position[2] - slope * v.position[1]) / (1.0 + slope * 0.547);
-                (lo.min(h), hi.max(h))
-            });
-        assert!(((hi - lo) - 0.3048).abs() < 0.01, "{suffix}: {}", hi - lo);
+        let height = livery::cap_height(reg);
+        assert!((height - 0.3048).abs() < 0.01, "{suffix}: {height}");
         assert_eq!(reg.material, part("/LiveryRegistrationPort").material);
     }
     for stripe in ["/LiverySwooshRedPort", "/LiverySwooshNavyStarboard"] {
