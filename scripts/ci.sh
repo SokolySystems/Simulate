@@ -103,7 +103,7 @@ PY
 fi
 
 run_lint_all() {
-    gate cargo fmt --check
+    gate scripts/fmt.sh --check
     gate scripts/check-sibling-sources.sh
     gate cargo clippy --workspace --all-targets --locked -- -D warnings
     gate cargo clippy --workspace --target wasm32-unknown-unknown --locked -- -D warnings
@@ -155,7 +155,7 @@ run_release_efb() {
 }
 
 run_lint_sim() {
-    gate cargo fmt --check
+    gate scripts/fmt.sh --check
     gate cargo clippy --workspace "${SIM_EXCLUDES[@]}" --all-targets --locked -- -D warnings
     gate cargo clippy --workspace "${SIM_EXCLUDES[@]}" --target wasm32-unknown-unknown --locked -- -D warnings
     gate cargo check -p sim-scenario --no-default-features --locked
