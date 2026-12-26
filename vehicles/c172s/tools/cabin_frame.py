@@ -275,16 +275,23 @@ def entry(part, fixings, side, flange):
     radius = .082
     a = np.linspace(0.,np.pi/2,13)
     elbow = np.column_stack((end+radius*(1-np.cos(a)), top-radius*(1-np.sin(a))))
+    # Along the port head the visible flange turns into the hinge
+    # behind the piping. Keep the row of heads on its flat underside.
+    run = np.r_[-.285, -.055, np.linspace(.008,.200,10)] if side < 0 else np.array([-.285,.06,.200])
     line = np.vstack(([end,-.247],[end,.02],[end,.235],[end,.47],elbow,
-                      [-.285,top],[.06,top],[.200,top]))
+                      np.column_stack((run, np.full_like(run,top)))))
     y,z = line.T
     normal = np.vstack((np.tile(Y,(4,1)),np.outer(np.cos(a),Y)-np.outer(np.sin(a),Z),
-                        np.tile(-Z,(3,1))))
+                        np.tile(-Z,(len(run),1))))
     j = np.clip((y-end)/radius,0.,1.)
     inner = .481 - .009*j - .009*np.clip((.24-z)/.22,0.,1.)
-    inner += .046*np.clip((y-.06)/.14,0.,1.)
+    bend = np.clip((y-.06)/.14,0.,1.)
+    inner += .046*(bend**3 if side < 0 else bend)
     outer = .545 - .010*np.clip((z-.49)/.15,0.,1.)
     face = y[:,None]*Y + z[:,None]*Z + .006*normal
+    if side < 0:
+        # Turn the painted shelf down to the flange at the A post.
+        face -= np.outer(.010*bend**3, Z)
     strips = []
     # The back of the roll laps over the entry return. In the bend
     # the quarter garnish sees the outside of this fold from behind.
@@ -292,7 +299,15 @@ def entry(part, fixings, side, flange):
     for u,v in ((0,lap[:,None]),(0,-.003),(.05,0.),(.96,0.),(1,-.002),(1,lap[:,None])):
         strips.append(face+np.outer(inner+u*(outer-inner),out)+v*normal)
     section(part("JambEnamel","JambFacing"),np.stack(strips,axis=1))
-    part("EdgeRubber","JambSeal").sweep(face+np.outer(inner+.002,out),.0065,out,8)
+    bead = face+np.outer(inner+.002,out)
+    gauge = np.full(len(face), .0065)
+    if side < 0:
+        # The dust bead is pressed into the rebate under the port
+        # channel. Bury its end before the flange turns away (0403).
+        seat = np.clip((y+.155)/.23,0.,1.)
+        bead += np.outer(seat,.005*Z-.0004*out)
+        gauge -= .0038*seat
+    part("EdgeRubber","JambSeal").sweep(bead,gauge,out,8)
     # Run the dust strip continuously around the elbow, moving it
     # towards the skin to clear the rear stile during initial travel.
     lip = face+np.outer(outer-.003+.0016*np.sin(np.pi*j),out)
@@ -316,9 +331,16 @@ def entry(part, fixings, side, flange):
     primer.box(.485*out-.349*Y+(top-.0061)*Z,(.003,.024,.0005),.00022,2)
     primer.box(.521*out+(end+.0139)*Y+.601*Z,(.008,.0006,.004),.0005,1)
     # Measured projected spacing on the forward-facing flange of 0399.
-    for y0 in np.arange(-.459,.141,.041):
+    for y0 in np.arange(-.459, 0. if side < 0 else .141, .041):
         p = (.505+.014*(y0+.46))*out+y0*Y+(top-.006)*Z
         dimple(part,p,-Z)
+    if side < 0:
+        # Broader rolled heads in the light-coloured hinge channel.
+        for y0 in (.059, .094, .129):
+            drop = .010*np.clip((y0-.060)/.14,0.,1.)**3
+            p = .491*out + y0*Y + (top-.006-drop)*Z
+            fixings("Ivory","Heads/Fasteners").revolve(p,-Z,[
+                (-.001,.00265),(.0002,.00265),(.00074,.0021),(.001,.0012)], 10)
     for i in (4,8,12,16):
         dimple(part,face[i]+.498*out,normal[i])
     for z0 in (.045,.237,.462):

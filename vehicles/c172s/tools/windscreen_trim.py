@@ -385,7 +385,9 @@ def blade(part, acrylic, side, deployed):
                            pt+r*unit(cut[(j+1)%len(cut)]-pt)],5))
     a,b = .001*np.asarray(arc).T
     contour = p+np.outer(a,u)+np.outer(b,down)
-    acrylic.cap(contour[::side])
+    # The face which can mirror the sky is the upper face when stowed.
+    # The crew sees the cabin side through the folded copilot pane (0405).
+    acrylic.cap(contour[::-side])
     # A polished bevel, not a second absorbing pane. The clips bridge
     # the clear step from the groove to the shoulder of the acrylic.
     face = unit(np.cross(u, down))
@@ -406,7 +408,7 @@ def build(assembly, rims, deployed):
     part = assembly.group("Cabin/WindowReveals/Windscreen")
     header(part, rims)
     visor = assembly.group("Cabin/Lining")
-    panes = assembly.group("Cabin/Lining", "cabin_glass")("VisorTint", "SunVisors")
+    panes = assembly.group("Cabin/Lining", "cabin_glass")("CabinSmoke", "SunVisors")
     for side, hand in ((-1,"Left"),(1,"Right")):
         post(part, rims, side, hand)
         blade(visor, panes, side, deployed)
@@ -415,6 +417,9 @@ def build(assembly, rims, deployed):
 from surfaces import FINISHES
 
 FINISHES.update({
+    # One neutral smoke filter. The opacity feeds the renderer's pane
+    # absorption curve, not a second filter at the exit face.
+    "CabinSmoke": ((.050,.045,.043), 0., .55, .824),
     "HingeResin": ((.037,.034,.033),.14,.39),
     "SatinRail": ((.138,.088,.107),.29,.36),
     "CutAcrylic": ((.037,.043,.044),.05,.20),
