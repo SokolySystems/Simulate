@@ -113,19 +113,6 @@ def fuselage(assembly):
         lap(seams, belly, -1, (0.014 * side, -1.79), (0.014 * side, 1.044))
 
 
-def hinge_return(group, side):
-    """Recessed dark return and overlapping white lip at the swept fin joint."""
-    shadow = group("DoorSeal", "HingeWeb")
-    # Lower bearing only. The straight upper return is on the formed fin.
-    for low, high in ((-.175, -.068), (-.014, .157)):
-        rows = []
-        for z in np.linspace(low,high,10):
-            y = fin_aft(z)
-            rows.append([(side*x, y+t, z) for x,t in
-                         ((.024,.012), (.022,-.002), (.012,-.010), (0,-.012))])
-        grid(shadow, rows, side > 0)
-
-
 def cap_rows(assembly):
     """Install the fixed fin and moving rudder cap rows in their own finished charts."""
     mounts = {
@@ -175,13 +162,7 @@ def cap_hardware(assembly, fin):
             lap(seam, fin, side, start, end, 1.25)
         for yz in [(-4.565, .018), (-4.851, -.026)]:
             stud(group("Fasteners", "FilletBolts"), *fin.seat(yz, side), .0046)
-        hinge_return(group, side)
         heads = Fasteners(moving("Rivet", "Pressings"))
-        # The circular nose skin laps the rudder sheet aft of the pushrod.
-        for a, b in ((-.4, -.214), (-.214, -.060), (-.060, .12)):
-            lap(moving("Seam", "NoseSeam"), rudder, side,
-                np.array([fin_aft(a) - .093, a]) - RUDDER[1:],
-                np.array([fin_aft(b) - .093, b]) - RUDDER[1:])
         for z in np.linspace(-.396, -.18, 8):
             heads.head(*rudder.seat((fin_aft(z) - .079, z) - RUDDER[1:], side))
         for z in np.linspace(-0.16, 1.19, 39):
@@ -311,33 +292,12 @@ def factory_rows(assembly):
     hardware("Oxide", "StaticPort").bar(p, p+.0014*n, .002, 12)
 
 
-def rudder_return(assembly):
-    """Fixed rolled edge at the lower rudder bearing, below the fin flash.
-
-    The plate laps the nose of the rudder. Its buttons are on the fixed
-    member in 0448, 0449, 0450 and 0473. Both ends turn in at the lugs.
-    """
-    hem = assembly.group("Airframe/TailServices", "cabin_exterior")("WhitePaint", "BearingLip")
-    for side in (-1, 1):
-        rows = []
-        for z in [444, 451, 458, 474, 495, 515, 535, 555, 575, 595, 615, 635, 655, 662, 666]:
-            y = -4753.8 - .502 * (z-458)
-            width = np.interp(z, [444, 458, 560, 656, 666], [59, 61, 61.2, 61.4, 61])
-            aft = np.interp(z, [444, 458, 555, 656, 666], [3, 8, 8, 6, 1])
-            front = np.interp(z, [444, 458, 656, 666], [66, 87, 88, 85])
-            section = [(31, front), (width-9, front*.64), (width-2, 36),
-                       (width, 17), (width, -aft+2), (width-.6, -aft)]
-            rows.append([[side*x, y+d, z] for x, d in section])
-        grid(hem, .001*np.array(rows), side > 0)
-
-
 def surveyed_tail(assembly):
     """Replace surveyed seats in the finished charts, before compaction.
 
     Indices refer to the original per-mesh drawing order. Negative indices
     identify new heads. The compactor drops vertices of cancelled heads.
     """
-    rudder_return(assembly)
     # 0448–51, 0473 and 0475 show a dark drive just above each
     # elevator sleeve. Its turned mounting ear lands on the fixed
     # bearing, clear of the moving torque tube and collar.

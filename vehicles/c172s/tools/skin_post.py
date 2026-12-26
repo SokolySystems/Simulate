@@ -81,7 +81,10 @@ def leading(yz, height, z):
             offset = d[i]+.012*np.clip((z-1.21)/.035,0,1)
             if abs(h-mid)<r+.002:
                 # A cut normal to the post turns down as it runs aft.
-                slide = -.489*max(0,min(offset,depth))*min(1,i/2)
+                # Sweep the outer and inner shoulders together. Changing the
+                # sweep across a 2 mm shoulder turned the fold back on itself.
+                sweep = depth if mid == 1.140 else np.clip(offset, 0, depth)
+                slide = -RAKE*sweep*min(1,i/2)
                 height[j] += slide/.962
                 offset -= (.489+.033/.962)*slide
             yz[j,1:] += t*(np.array([y-offset,s*x[i]])-yz[j,1:])
@@ -108,17 +111,29 @@ def install(assembly):
             centre = pin+t*AXIS
             arm.box(centre+.017*Y,(.025,.055,.0027),.001,2,(X,unit(Y+RAKE*Z),AXIS))
         for s in (-1,1):
-            rows = []
-            for height in (h-r,h+r):
-                rows.append([s*(width(h)-.008)*X + (line(height)-d)*Y +
-                             (height-RAKE*d)*Z for d in (-.0005,depth+.0005)])
-            grid(moving("WellShadow","SlotBack"), np.array(rows)-POST, s>0)
+            # Return the sheet under each shoulder. Keep the shadow the
+            # width of the opening when the nose rolls clear at full throw.
+            inset = s*(width(h)-.013)*X
+            # Turn the near edge of the liner under the lip. 0452
+            # sees the middle bay obliquely when the rudder is over.
+            throat = depth - (.0009 if r == .023 else .0001 if r == .024 else 0.)
+            for lo,hi,start,end in (
+                (-.012,0.,-r-.012,r+.012), (throat,depth+.012,-r-.012,r+.012),
+                (0.,throat,-r-.012,-r), (0.,throat,r,r+.012), (0.,throat,-r,r),
+            ):
+                rows = [[inset+(line(v)-d)*Y+(v-RAKE*d)*Z for d in (lo,hi)]
+                        for v in (h+start,h+end)]
+                backing = lo == 0 and hi == throat and start == -r
+                sheet = moving("WellShadow","SlotBack") if backing else moving("Enamel","BayReturn")
+                grid(sheet, np.array(rows)-POST, s>0)
             for dh in (-.003,.003):
                 point = pin+dh*AXIS
                 arm.bar(point+s*.009*X,point+s*(width(h)-.012)*X,.0018,8)
                 # The web is visible edge-on, level across the relieved bay.
                 p = s*(width(h)-.0067)*X+line(h)*Y+h*Z+dh*AXIS
                 arm.bar(p,p-depth*(Y+RAKE*Z),.00145,8)
+    from skin_foot import fittings
+    fittings(assembly, moving, fixed)
     cheeks(assembly, fixed, moving)
 
 
@@ -151,7 +166,7 @@ def cheeks(assembly, fixed, moving):
         rows = []
         for h in np.linspace(.496,1.687,49):
             rows.append([[side*(width(h)-dx),line(h)+dy,h] for dx,dy in
-                         ((.002,.002),(.002,-.0007),(.005,-.0025))])
+                         ((.002,.002),(.002,-.0007),(.003,-.0013))])
         grid(fixed("DoorSeal","HingeHem"),rows,side>0)
         for h,r,d in BAYS[1:]:
             for offset in (-.004,.014):

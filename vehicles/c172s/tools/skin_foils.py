@@ -687,10 +687,15 @@ def dorsal_turn(assembly):
     x[:, [0, -1]] = end_x
     # The near silhouette in 0473 crosses the radius before the seam.
     z -= .017*weight*fade((.190-run)/.160)
+    from skin_foot import fair_fin, reform
+    fair_fin(rings)
+    # foil() gives the spar closure a separate normal island.
+    mesh.points[1][:] = rings[:, [-1, 0]].reshape(-1, 3)
+    reform(assembly)
     n = np.cross(np.gradient(rings,axis=1),np.gradient(rings,axis=0))
     n *= np.sign(np.sum(n*normals,axis=2,keepdims=True))
     n /= np.maximum(1.e-12,np.linalg.norm(n,axis=2,keepdims=True))
-    active = ((level>.64) & (level<1.82)) | (roll>0) | (weight>0) | np.any(np.abs(np.gradient(weight))>0,axis=0)
+    active = ((level>.40) & (level<1.82)) | (roll>0) | (weight>0) | np.any(np.abs(np.gradient(weight))>0,axis=0)
     normals[active] = n[active]
     _fin_heads(assembly, mesh)
 
@@ -779,22 +784,6 @@ def rudder_wick(part):
     part("Brushed", "StaticWickTip").bar(tip + .009 * (Y + .4 * Z), tip, .00165, 10)
 
 
-def ground_tab(part):
-    """Folded trailing corner and seven fixings below the wick in 0448."""
-    edge = np.array([[-5.471, .0479], [-5.468, -.2357], [-5.4944, -.1984],
-                     [-5.5030, -.1922], [-5.5063, -.1825], [-5.4742, .0431]])
-    flap = part("Enamel", "GroundTrimTab")
-    loops = [np.column_stack((np.full(len(edge), x), edge)) - RUDDER for x in (.002, .005)]
-    flap.loft([ring[::-1] for ring in loops])
-    # The bent flange is riveted over the rudder skin.
-    a, b = loops[-1][:2]
-    part("LapEdge", "GroundTrimFlange").bar(a, b, .0013, 8)
-    for t in np.linspace(.034, .96, 7):
-        center = a + t * (b - a) - .008 * Y
-        stud(part("Fasteners", "GroundTrimRivets"), center, X, .003)
-        stud(part("Fasteners", "GroundTrimRivets"), center - .003 * X, -X, .003)
-
-
 def rudder(assembly):
     """The lip rolls around the hinge clearance and into the raised tip cap."""
     part = assembly.group("ControlSurfaces/Rudder", "rudder")
@@ -845,7 +834,6 @@ def rudder(assembly):
             height += np.interp(-yz[:, 1], [5.49, 5.69, 5.896], [.013, .013, .020])
         rows.append(np.column_stack((-yz[:, 2], yz[:, 1], height)) - RUDDER)
     foil(part("Enamel", "Surface"), rows)
-    ground_tab(part)
     rudder_wick(part)
     static_wick(part, np.array([0, rudder_te(0.067), 0.067]) - RUDDER, "LowerWick", 0.113)
     # 0448/0452. End the folded edge ahead of the socket. The lens
