@@ -210,7 +210,7 @@ pilotage-mission = { git = "https://github.com/SokolySystems/Pilotage", rev = "c
 pilotage-mavlink = { git = "https://github.com/SokolySystems/Pilotage", rev = "cbbc7ec86731263464a43def062776ff8a48ade6", default-features = false }
 pilotage-protocol = { git = "https://github.com/SokolySystems/Pilotage", rev = "cbbc7ec86731263464a43def062776ff8a48ade6" }
 syspack = { git = "https://github.com/SokolySystems/mbd", rev = "1b90e113cbec0e6aa4ba8e436dcd860add59c4eb" }
-maplibre = { git = "https://github.com/luofang34/maplibre-rs-experimental", rev = "594b69de4d0c1664a5ade839fafe7700ade6591e", default-features = false, features = ["headless", "raster", "geojson", "experimental", "webgpu"] }
+maplibre = { git = "https://github.com/luofang34/maplibre-rs-experimental", rev = "59dae1cde95acbdf87e194048e195ff1826372a9", default-features = false, features = ["headless", "raster", "geojson", "experimental", "webgpu"] }
 
 async-trait = "0.1"
 bytemuck = "1.25"
