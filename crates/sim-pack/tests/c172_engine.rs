@@ -330,6 +330,7 @@ fn conventional_panel_sources_survive_a_real_start_and_run_up() -> Result<(), si
     let gauges = block.articulation().gauges;
     let [fast, mirror, ..] = gauges.engines;
     assert!(fast.sources.flow && fast.sources.egt && fast.sources.pressure && fast.sources.rpm);
+    assert!(fast.sources.temperature && fast.oil_temp_deg_f.is_finite());
     assert!(!mirror.sources.flow && !mirror.sources.egt);
     assert!(fast.rpm > slow.rpm && fast.oil_pressure_psi > 20.);
     assert!(fast.fuel_flow_gph > slow.fuel_flow_gph && slow.fuel_flow_gph > 0.);
@@ -340,7 +341,7 @@ fn conventional_panel_sources_survive_a_real_start_and_run_up() -> Result<(), si
     assert_eq!(gauges.total_fuel_flow_gph(), fast.fuel_flow_gph);
     let [left, right, ..] = gauges.fuel_tanks_lbs;
     assert!(left.zip(right).is_some_and(|(l, r)| l > 0. && r > 0.));
-    assert!(pack.instrument_pack().is_some_and(|p| p.layout.len() <= 30));
+    assert!(pack.instrument_pack().is_some_and(|p| p.layout.len() <= 29));
     Ok(())
 }
 
@@ -358,6 +359,10 @@ fn auxiliary_switches_leave_172p_engine_and_tank_values_unchanged()
         s.auxiliary.test = true;
         s.auxiliary.failed_pumps = [true; 2];
         s.auxiliary.failed_senders = [true; 2];
+        s.auxiliary.failed_oil_pressure = true;
+        s.auxiliary.failed_oil_temperature = true;
+        s.auxiliary.failed_turn_feed = true;
+        s.auxiliary.failed_heading = true;
     });
     run(&mut block, 3, 0.6);
     assert_eq!(reference, block.articulation());

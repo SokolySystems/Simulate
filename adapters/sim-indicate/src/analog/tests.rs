@@ -205,3 +205,40 @@ fn a_bearing_pointer_follows_the_short_way_round() -> Result<(), &'static str> {
     assert_eq!(bearing_pointer(None, at(10.), 0.5), None);
     Ok(())
 }
+
+#[test]
+fn coasting_turn_and_invalid_heading_show_only_their_own_shutters() -> Result<(), &'static str> {
+    let mut panel = Panel {
+        coordinator_rad_s: Some(0.03),
+        magnetic_rad: Some(0.4),
+        ..Panel::default()
+    };
+    let [nav, _] = &mut panel.receivers;
+    nav.right = Some(0.);
+    nav.up = Some(0.2);
+    assert!(motion(Drive::TurnFlag, &panel).is_none());
+    assert!(motion(Drive::HeadingFlag, &panel).is_none());
+    panel.turn_flag = true;
+    assert!(motion(Drive::TurnFlag, &panel).is_some());
+    assert!(motion(Drive::Turn, &panel).is_some_and(|p| p.rotation_rad > 0.));
+    assert!(motion(Drive::HeadingFlag, &panel).is_none());
+    panel.magnetic_rad = None;
+    assert!(motion(Drive::HeadingFlag, &panel).is_some());
+    assert!(motion(Drive::NavFlag, &panel).is_none());
+    assert!(motion(Drive::GlideBugs, &panel).is_some());
+    let [nav, _] = &mut panel.receivers;
+    nav.up = None;
+    assert!(motion(Drive::GlideBugs, &panel).is_none());
+    assert!(motion(Drive::NavFlag, &panel).is_none());
+    for (case, input, drive) in [
+        ("turn-coordinator", Input::None, Drive::TurnFlag),
+        ("slaved-hsi", Input::Nav1, Drive::HeadingFlag),
+    ] {
+        let plates = profile(case, input).ok_or(case)?;
+        let shutter = plates.iter().find(|p| p.drive == drive).ok_or(case)?;
+        let original = shutter.scene();
+        assert_ne!(original, shutter.conventional_relief().ok_or(case)?);
+        assert_eq!(original, shutter.scene());
+    }
+    Ok(())
+}

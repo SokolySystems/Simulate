@@ -22,7 +22,10 @@ pub(super) fn suction(rpm: Option<f64>, failed: [bool; 2]) -> [Option<f64>; 2] {
 /// fan, audio panel, encoder and transponder. Omit unmodelled accessories.
 pub(super) fn load(sys: &SystemControls, metering: bool) -> f64 {
     let switches = sys.auxiliary;
-    let mut amps = 0.29 + 0.02 + 0.27 + 0.38;
+    let mut amps = 0.29 + 0.02 + 0.38;
+    if !switches.failed_turn_feed {
+        amps += 0.27;
+    }
     if switches.alternator {
         amps += 0.29 + 1.63;
     }

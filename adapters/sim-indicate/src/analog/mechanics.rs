@@ -218,7 +218,9 @@ impl Drive {
             Self::GlideFlag => radio.up.is_none().then_some(fixed),
             Self::HeadingFlag => panel.magnetic_rad.is_none().then_some(fixed),
             Self::AttitudeFlag => panel.attitude_rad.is_none().then_some(fixed),
-            Self::TurnFlag => panel.coordinator_rad_s.is_none().then_some(fixed),
+            Self::TurnFlag => {
+                (panel.turn_flag || panel.coordinator_rad_s.is_none()).then_some(fixed)
+            }
             Self::Bearing => Some(angle(panel.adf.bearing_rad.unwrap_or(PARKED_RAD))),
             Self::OuterMarker => panel.markers.outer.then_some(fixed),
             Self::MiddleMarker => panel.markers.middle.then_some(fixed),
