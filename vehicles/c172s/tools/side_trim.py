@@ -1,9 +1,10 @@
 """Fixed kick panels and lower door upholstery, in the factory station frame."""
 
 import numpy as np
+import door_lining
 from trim_section import section
 from cabin_stations import FLOOR, PANEL_FRAME, carpet, station, to_model, to_survey
-from surfaces import X, Y, Z, catmull_rom, retaining_screw, rounded, triangles
+from surfaces import FINISHES, GRAIN_PITCH_M, RELIEF, X, Y, Z, catmull_rom, retaining_screw, rounded, triangles
 
 AXES = (Y, -X, Z)
 
@@ -258,7 +259,7 @@ def build(assembly, rims):
         kick_plate(part, side)
         leaf = assembly.group("Airframe/Doors/" + ("Right" if side > 0 else "Left") + "/Cabin")
         upholstery(leaf, side, door)
-        pull(leaf, side, door)
+        door_lining.fittings(leaf, side, door, rims)
     map_pocket(part)
 
 
@@ -275,14 +276,12 @@ def upholstery(leaf, side, door):
         # lie above the threshold when the door swings outward.
         crown = door.crown
         bottom += door.bottom+368
-        seam = np.interp(y, [-544, -375, 70, 229], [194, 207, 217, 211])
-
-        seam += door.crown - 266
+        seam = door.crown - 32 - 19*((y+82)/462)**2
 
         def at(x, z):
             rake = np.interp(y, [-544, -280, 0, 229], [0, 4, 19, 55])
             taper = np.interp(z, [bottom, -220, -50, seam], [16, 7, 0, 0])
-            # Leave a landing for the 3.8 mm welt below the fixed
+            # Leave a landing for the 3 mm welt below the fixed
             # jamb bead. The turned corner must clear it at first opening.
             edge = door.along(y) + rake*(seam-z)/(seam-bottom) - 6*np.clip((y-190)/39, 0, 1)
             if y == 229:
@@ -290,8 +289,8 @@ def upholstery(leaf, side, door):
             return (side*(x-taper), edge, z)
         face = [at(x,z) for x,z in (
             (511, bottom), (505, bottom+1), (501, bottom+4),
-            (499, bottom+10), (499, bottom+20), (501, -184), (503, -174),
-            (502, -169), (501, -164), (498, -103), (500, 39), (503, 99),
+            (499, bottom+10), (499, bottom+20), (500, -168), (503, -159),
+            (502, -155), (501, -151), (498, -103), (500, 39), (503, 99),
             (502, seam-21), (501.65, seam-11), (504, seam-7), (504, seam+9))]
         back = [at(519, seam+9), at(522, 99), at(522, -174), at(519, bottom)]
         cards.append(face+back)
@@ -302,14 +301,15 @@ def upholstery(leaf, side, door):
             front = [at(501, h) for h in (-315, -260, -215, -180, -80, 80, seam-6)]
         ledge.append([(side*x, door.along(y) - 6*np.clip((y-190)/39, 0, 1), z) for x,z in (
             (521, seam-9), (505, seam-9), (501.65, seam-5), (501.65, seam+6),
-            (501.65, crown-8), (503, crown-3), (510, crown), (542, crown), (542, seam))])
-    section(leaf("DoorTrim", "DoorCards"), .001*np.array(cards))
-    cord = .001*np.array(aft + welt + front + [row[1] for row in ledge[-4:2:-1]])
+            (501.65, crown-4), (503, crown+1), (510, crown+4), (542, crown+4), (542, seam))])
+    section(leaf("CardVinyl", "DoorCards"), .001*np.array(cards))
+    lower = welt[:5] + welt[6:13:2] + welt[13:]
+    cord = .001*np.array(aft[::2] + lower + front[::2] + [row[1] for row in ledge[-4:2:-3]])
     # Roll the welt around a radius larger than the cord diameter.
     inset = .18*(np.roll(cord,1,axis=0)-cord)
     outset = .18*(np.roll(cord,-1,axis=0)-cord)
     turn = np.stack((cord+inset,cord+outset),axis=1).reshape(-1,3)
-    leaf("DoorTrim", "DoorCards").sweep(turn, .0038, X, 8, closed=True)
+    leaf("CardVinyl", "DoorCards").sweep(turn, .0030, X, 6, closed=True)
     # The compressible skirt runs outside the threshold and turns up
     # inside the jamb. It leaves with the leaf on opening.
     skirt = []
@@ -320,42 +320,7 @@ def upholstery(leaf, side, door):
         skirt.append([(side*x,door.along(y),h+door.bottom+368) for x,h in [(498,z+6), (501,z), (510,-376),
                       (512,-378), (515,-373), (515,z+6)]])
     section(leaf("WindowTaupe", "Skirt"), .001*np.array(skirt))
-    section(leaf("DoorTrim", "WindowLedge"), .001*np.array(ledge))
-    for y,z in ((.196,.179),(.204,-.055),(-.456,.182),(-.462,-.11),(.16,-.337)):
-        x = np.interp(z, [-.337, -.22, -.05, .1, .18], [.484, .494, .501, .503, .502])
-        cup(leaf, [side*x, .001*door.along(1000*y), z+.001*(door.bottom+368)], -side*X)
-
-
-def pull(leaf, side, door):
-    """Turned upper lip of the arm rest around the latch recess in 0399."""
-    shelf = []
-    for y, x, high, low in (
-            (-519, 484, 55, 28), (-489, 478, 55, 34), (-375, 466, 61, 25),
-            (-196, 457, 69, 11), (-121, 450, 72, 4), (-96, 448, 73, 1),
-            (-86, 447, 68, 0), (23, 444, 69, -9), (120, 440, 70, -17),
-            (169, 440, 70, -20), (184, 446, 75, -22), (208, 465, 87, -23),
-            (225, 474, 91, -24), (232, 483, 85, -20)):
-        shelf.append([(side*a, door.along(y), z+door.crown-238) for a,z in (
-            (509, high), (x+12, high), (x+5, high-1), (x+1, high-5),
-            (x, high-11), (x+4, high-16), (x+9, high-18),
-            (x+11, low+7), (x+17, low+1), (x+21, low), (509, low))])
-    section(leaf("DoorTrim", "Armrest"), .001*np.array(shelf))
-    latch = .001*door.along(193)
-    h = .001*(door.crown-159)
-    leaf("WindowTaupe").box((side*.493, latch-.054, h+.001), (.153, .015, .031), .013, 4, AXES, .003)
-    leaf("HardRubber").box((side*.483, latch-.054, h+.002), (.146, .007, .016), .007, 4, AXES, .002)
-    leaf("BluedSteel").bar((side*.492, latch-.105, h+.002), (side*.443, latch-.018, h+.002), .007, 14)
-    leaf("Yoke", "Latch").box((side*.434, latch, h), (.053, .027, .027), .010, 4, AXES, .005)
-    # Shallow return below the armrest. The lower side of the slip pocket
-    # is let into the card, with a rolled lip along the visible edge.
-    pocket = []
-    for y, depth in ((-488, -4), (-484, 0), (-461, 15), (-350, 18),
-                     (-120, 20), (105, 15), (161, 3), (170, -4)):
-        pocket.append([(side*x,door.along(y), z+door.bottom+368) for x,z in (
-            (493-depth,-174), (493-depth,-181), (484,-326), (487,-337),
-            (491,-333), (497-depth,-181), (497-depth,-174))])
-    section(leaf("DoorTrim", "LowerPocket"), .001*np.array(pocket))
-    leaf("DoorTrim", "LowerWelt").sweep(.001*np.array(pocket)[:,0], .0032, Z, 8)
+    section(leaf("CardVinyl", "WindowLedge"), .001*np.array(ledge))
 
 
 def half_width(y):
@@ -365,66 +330,90 @@ def half_width(y):
 
 
 def insert_edge(y):
-    """Upper and lower stitch lines of the 0400 triangular insert."""
-    t = (y+.987)/.326
-    lo = .115 - .006*t
-    return lo, lo + .010 + .096*np.sin(1.49*t)*np.clip((-.661-y)/.028, 0., 1.)
+    """The two tangent lines bounding the perforated insert in 0400."""
+    t = (y+.937)/.310
+    lo = .121 - .015*t
+    rise = .101*np.sin(1.54*t)*np.clip((-.627-y)/.019, 0., 1.)
+    return lo, lo + .011 + rise
 
 
 def inlay(mesh, side):
-    """Broken rosettes with exposed cloth centres, on the canted quarter insert."""
-    rng = np.random.default_rng(400)
-    for i in range(29):
-        for j in range(10):
-            y = -.966 + .0107*i + .005*(j % 2) + rng.uniform(-.0015,.0015)
+    """The clustered, shadowed mouths in the cloth. No driver is visible behind them."""
+    # 0400 resolves a dark centre and short scallops on a lozenge pitch.
+    # Form the small dark wells on the canted substrate. Only the
+    # half-millimetre lips stand proud of it.
+    # Each lip has six sides. Share both end rings with the walls.
+    a = np.arange(6)
+    b = (a+1) % 6
+    angle = -side*a*np.pi/3
+    rim = np.outer(np.cos(angle), Y) + np.outer(np.sin(angle), Z)
+    caps = np.array([(0,i+1,i) for i in range(1,5)])
+    faces = np.vstack([triangles(a,b,b+6,a+6),caps,6+caps[:,::-1]])
+    for j in range(10):
+        for i in range(26):
+            y = -.924 + .011*i + .0055*(j % 2)
             lo, hi = insert_edge(y)
-            z = lo + .008 + j*.010 + rng.uniform(-.001,.001)
-            if z > hi-.0055:
+            z = lo + .008 + j*.0095
+            if z > hi-.006:
                 continue
-            start = rng.uniform(-np.pi, np.pi)
-            theta = np.linspace(start,start+rng.uniform(4.4,6.2),8)
-            r = rng.uniform(.0036,.0055,len(theta))
-            # Each broken ring is one ribbon of dark yarn. The
-            # section narrows at the ends of the crescent.
-            loops = []
-            for a, b in ((1.,.0003),(.44,.0003),(.44,-.0003),(1.,-.0003)):
-                course = y + a*r*np.cos(theta)
-                loops.append(np.column_stack((side*(half_width(course)-.00945+b),
-                                              course,z+a*r*np.sin(theta))))
-            section(mesh, np.stack(loops,axis=1))
+            for dy, dz, radius in ((0.,0.,.00265),(-.0036,.0023,.00125),
+                                   (.0034,.0024,.00135),(0.,-.0039,.00115)):
+                u = y+dy
+                p = np.array([side*(half_width(u)-.009), u, z+dz])
+                mesh.add([p+side*.00075*X+radius*rim,
+                          p-side*.00053*X+.78*radius*rim], faces)
 
 
 def quarter_panel(part, side):
     """Lower side moulding and elbow recess, measured at the welt in 0400."""
     wall = []
-    for y, foot, low, rim in ((-1.334, .359, -.310, .294), (station(90), .385, -.325, .294),
-                              (-1.019, .435, -.406, .255), (-.907, .451, -.419, .248),
-                              (station(73), .460, -.428, .249), (-.685, .456, -.427, .251),
-                              (-.606, .455, -.424, .251)):
+    # Turn onto the bulkhead at FS90. A longer aft skirt would block
+    # the forward third of the open baggage hatch on the port side.
+    for y, foot, rim in ((station(90)-.010, .361, .294), (station(90), .385, .294),
+                         (-1.019, .435, .255), (-.907, .451, .248),
+                         (station(73), .460, .249), (-.685, .456, .254),
+                         (-.603, .455, .254)):
         x = half_width(y)
         low = carpet(y) + .004
         wall.append([(side*u, y, v) for u, v in (
             (foot+.014, low), (foot, low), (foot, low+.024), (x-.009, -.118),
             (x-.003, -.047), (x, .042), (x, rim-.008), (x+.003, rim-.002),
             (x+.009, rim), (x+.016, rim), (x+.016, -.035), (x+.008, -.118))])
-    section(part("Liner"), wall)
+    section(part("QuarterVinyl","Liner"), wall)
+    # Continuous rolled leading edge over the foot of the fixed pillar.
+    part("QuarterVinyl","ElbowReturn").box(
+        [side*.476, -.619, -.045], (.027,.023,.475), .009, 2, AXES,.003)
     lip = []
-    for y in np.linspace(-1.081, -.612, 25):
-        u, v = rounded(.017, .013, .005, 3).T
-        z = -.032 - .230*((y+.61)/.46)**2
-        lip.append([side*(half_width(y)-.008), y, z]+np.outer(u, X)-np.outer(v, Z))
-    part("Liner", "PocketFold").loft(lip)
+    for y in np.linspace(-1.052, -.612, 16):
+        u, v = rounded(.009, .006, .0028, 2).T
+        z = -.005 - .128*((y+.606)/.46)**2
+        lip.append([side*(half_width(y)-.0035), y, z]+np.outer(u, X)-np.outer(v, Z))
+    part("QuarterShadow", "PocketFold").loft(lip)
     loops, shelf = [], []
-    for y in np.linspace(-.987, -.661, 21):
+    for y in np.linspace(-.937, -.627, 18):
         lo, hi = insert_edge(y)
-        u, v = rounded(.010, hi-lo, .004, 3).T
+        u, v = rounded(.010, hi-lo, .004, 2).T
         loops.append([side*(half_width(y)-.004), y, (lo+hi)/2]+np.outer(u, X)-np.outer(v, Z))
-        u, v = rounded(.055, .031, .010, 3).T
-        shelf.append([side*(half_width(y)-.020), y, lo-.016]+np.outer(u, X)-np.outer(v, Z))
-    part("Textile", "QuarterInsert").loft(loops)
-    inlay(part("InlayYarn", "YarnEnds/Weave"), side)
-    part("WindowTaupe", "ArmShelf").loft(shelf)
+        t = (y+.937)/.310
+        u, v = rounded(.023+.042*t, .010+.018*t, .004, 2).T
+        shelf.append([side*(half_width(y)-.010-.021*t), y, lo-.005-.009*t]+np.outer(u, X)-np.outer(v, Z))
+    part("InsertCloth", "QuarterInsert").loft(loops)
+    inlay(part("InsertHoles", "QuarterInsert/Weave"), side)
+    part("QuarterVinyl", "ArmShelf").loft(shelf)
     for y in (-.667, -.698):
-        p = np.array([side*(half_width(y)-.021), y, insert_edge(y)[0]-.0005])
-        part("Alloy").revolve(p, Z, [(-.004, .010), (.003, .010), (.005, .008)], 20)
-        part("Brushed").bar(p+.005*Z, p+.0056*Z, .006, 16)
+        p = np.array([side*(half_width(y)-.036), y, insert_edge(y)[0]-.0005])
+        part("Alloy").revolve(p, Z, [(-.004, .010), (.003, .010), (.005, .008)], 12)
+        part("Brushed").bar(p+.005*Z, p+.0056*Z, .006, 10)
+
+    pin = np.array([side*(half_width(-.902)-.010), -.902, .124])
+    part("Brushed","Fasteners").bar(pin, pin-side*.002*X, .0048, 10)
+
+
+FINISHES.update({
+    "QuarterVinyl": ((.599,.545,.542),0.,.64),
+    "QuarterShadow": ((.237,.208,.212),0.,.65),
+    "InsertCloth": ((.593,.529,.482),0.,.91),
+    "InsertHoles": ((.262,.219,.215),0.,.83),
+})
+GRAIN_PITCH_M["QuarterVinyl"] = .00086
+RELIEF["InsertCloth"] = ("tweed", .0024)

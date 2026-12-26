@@ -77,10 +77,10 @@ def aft_box(part):
     # Rise gently with the cone, with the end section at the published
     # clear height. The shallow floor is continuous across the partition.
     for z in (BOTTOM - .003, top + .003):
-        box.loft([[(x, y, z + dz + offset) for x, dz in
+        box.brow([[(x, y, z + dz + offset) for x, dz in
                    ((-AFT-.001, -.003), (AFT+.001, -.003),
                     (AFT+.001, .003), (-AFT-.001, .003))]
-                  for y, offset in ((REAR, 0.), (END, .118))])
+                  for y, offset in ((REAR, 0.), (END, .118))], hard_sides=True)
     box.box((0, END - .0025, BOTTOM + .118 + RISE / 2),
             (2 * AFT + .012, .006, RISE))
 
@@ -88,15 +88,15 @@ def aft_box(part):
 def rings(part):
     """Six eyes. Assumed 30 mm outside diameter and 4 mm wire, no close survey."""
     eyes = part("Brushed", "TieDownEyes")
-    t = np.arange(16) * np.pi / 8
+    t = np.arange(12) * np.pi / 6
     for side in (-1, 1):
-        for fs, height in ((90, BOTTOM), (107, BOTTOM), (107, LEDGE - .015)):
-            center = np.array([side * .303, station(fs), BOTTOM-.024 if fs == 90 else height])
+        for y, height in ((FRONT-.015, BOTTOM), (station(107), BOTTOM), (station(107), LEDGE-.015)):
+            center = np.array([side * .303, y, height])
             sign = 1 if height < 0 else -1
-            eyes.box(center + sign * .002 * Z, (.038, .018, .004), .003)
+            eyes.box(center + sign * .002 * Z, (.038, .018, .004), .003, 1)
             path = center + .013 * np.outer(np.cos(t), X)
             path += sign * np.outer(.015 + .013 * np.sin(t), Z)
-            eyes.sweep(path, .002, Y, 6, closed=True)
+            eyes.sweep(path, .002, Y, 5, closed=True)
 
 
 def build(assembly, rim):
@@ -105,7 +105,8 @@ def build(assembly, rim):
     jamb(part, rim)
     # Fabric facing follows the hatch and stops short of its latch and hinge.
     # Width decreases rapidly below the lower stringer of the new tub.
-    facing = assembly.group("Airframe/Doors/Baggage/Cabin")("Carpet", "Facing")
+    hatch = assembly.group("Airframe/Doors/Baggage/Cabin")
+    facing = hatch("CardVinyl", "Facing")
     courses = []
     for z, front, rear in ((-.293, -.421, -.340), (-.266, -.443, -.370),
                            (-.244, -.457, -.396),
@@ -115,13 +116,22 @@ def build(assembly, rim):
         courses.append([(x+d, y, z) for x,y,d in ((rear,-1.58,0.), (front,-1.214,0.),
                         (front,-1.214,.003), (rear,-1.58,.003))])
     facing.loft(courses[::-1])
+    # Pair of horizontal pressed lands seen on the inside of the hatch in 0465.
+    for height in (.034, .095):
+        spans = []
+        for u, h in ((0.,.003),(.014,.009),(.264,.009),(.278,.003)):
+            y = -1.532+u
+            x = np.interp(height, [-.08,.06,.226],[-.420,-.422,-.424])-.15*u-.006
+            spans.append([(x+dx,y,height+dz) for dx,dz in
+                          ((-.004,-h),(.003,-h),(.006,-.7*h),(.006,.7*h),(.003,h),(-.004,h))])
+        facing.loft(np.array(spans)[:,::-1])
     carpet = part("Carpet")
     mid = (REAR + FRONT) / 2
     # The carpet wraps over a thin pan. Relieve the underside near FS108
     # without narrowing the published flat width at the walking surface.
-    carpet.loft([[(x,y,BOTTOM+z) for x,z in ((-HALF-.002,0.), (HALF+.002,0.),
+    carpet.brow([[(x,y,BOTTOM+z) for x,z in ((-HALF-.002,0.), (HALF+.002,0.),
                   (HALF-.008,-depth), (-HALF+.008,-depth))]
-                 for y,depth in ((REAR,.003), (mid,.006), (FRONT,.006))])
+                 for y,depth in ((REAR,.003), (mid,.006), (FRONT,.006))], hard_sides=True)
     wall = [(side_width(z) + dx, z) for dx, z in
             ((0., BOTTOM), (.004, BOTTOM), (.007, .065),
              (.007, LEDGE), (0., LEDGE), (0., .065))]
@@ -144,3 +154,31 @@ def build(assembly, rim):
     liner.box((0, REAR + .009, LEDGE - .004), (2 * HALF, .018, .012), .004)
     aft_box(part)
     rings(part)
+    restraints(part)
+
+
+def restraints(part):
+    """Secure the empty hold with the perimeter tapes on the six net eyes."""
+    tapes = part("Webbing","CargoTapes")
+    block = part("AnodizedBlack","BeltSockets")
+    # Empty stowage. Keep the low tunnel accessible. The two returns
+    # climb the bulkhead either side of the opening, IPC 25-20-20.
+    for side in (-1, 1):
+        x = side*.303
+        path = [(x, FRONT-.015, BOTTOM+.018), (x, FRONT-.034, BOTTOM+.008),
+                (x, FRONT-.091, BOTTOM+.002), (x, station(107)+.042, BOTTOM+.002),
+                (x, station(107), BOTTOM+.018), (x, station(107), BOTTOM+.056),
+                (x, station(107)+.013, .045), (x, station(107), LEDGE-.031)]
+        tapes.sweep(path, .001, X, section=[(-10,-1),(10,-1),(10,1),(-10,1)])
+        # The upper belt turns through a lined slot on the forward shelf lip.
+        p = np.array([side*.338, FRONT-.013, .302])
+        block.box(p,(.069,.029,.007),.003,1)
+        tapes.sweep([p, p+.014*Y+.003*Z, p+.024*Y+.006*Z,
+                     side*.338*X-1.155*Y+(FLOOR+.536+.174)*Z],
+                    .001,X,section=[(-19,-1),(19,-1),(19,1),(-19,1)])
+        for dx in (-.028,.028):
+            q = p+dx*X
+            part("Brushed","Fasteners").bar(q,q+.004*Z,.0032,8)
+    for y in (FRONT-.091,station(107)+.042):
+        tapes.sweep([(-.303,y,BOTTOM+.004),(.303,y,BOTTOM+.004)],
+                    .001,Y,section=[(-8,-1),(8,-1),(8,1),(-8,1)])
