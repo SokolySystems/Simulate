@@ -252,9 +252,8 @@ fn check_skyhawk_layers(asset: &UsdAircraftAsset) {
     assert!(vertices <= 288_000, "{vertices} raw cabin receivers");
     let samples = occlusion::sample_count(asset.parts());
     let triangles: usize = asset.parts().iter().map(|p| p.indices.len() / 3).sum();
-    println!("172S {samples} baked positions, {triangles} loaded triangles");
-    assert!(samples <= 290_000);
-    assert!(triangles <= 1_500_000);
+    assert!(samples <= 290_000, "{samples} baked positions");
+    assert!(triangles <= 1_500_000, "{triangles} loaded triangles");
     for suffix in [
         "/Airframe/Rivets/Cone",
         "/Airframe/CabinGlass",

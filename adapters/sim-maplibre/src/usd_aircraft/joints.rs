@@ -1,5 +1,7 @@
 //! Articulation joint matrices for OpenUSD aircraft parts (`evaluate_draws_exposed`).
 
+mod nose_links;
+
 use glam::{DMat4, DQuat, DVec3};
 use sim_core::AirframeArticulation;
 
@@ -106,6 +108,7 @@ pub(super) fn joint_delta_matrix(part: &UsdMeshPart, art: &AirframeArticulation)
         PartRole::SpringLeft => spring_leg(part, comp_left),
         PartRole::SpringRight => spring_leg(part, comp_right),
         PartRole::NoseWheel | PartRole::NoseFork => {
+            let comp_nose = super::gear::nose_stroke(part, comp_nose);
             let spin = if part.role == PartRole::NoseWheel {
                 spin_nose
             } else {
@@ -115,6 +118,7 @@ pub(super) fn joint_delta_matrix(part: &UsdMeshPart, art: &AirframeArticulation)
                 * DMat4::from_rotation_x(-retract * 1.35)
                 * DMat4::from_rotation_z(-art.nosewheel_steer_rad)
                 * DMat4::from_rotation_x(-spin)
+                * nose_links::delta(&part.prim_path, comp_nose)
         }
         PartRole::WheelLeft | PartRole::WheelRight | PartRole::BrakeLeft | PartRole::BrakeRight => {
             let (comp, spin) = match part.role {
@@ -123,7 +127,8 @@ pub(super) fn joint_delta_matrix(part: &UsdMeshPart, art: &AirframeArticulation)
                 PartRole::BrakeLeft => (comp_left, 0.0),
                 _ => (comp_right, 0.0),
             };
-            let t = DVec3::new(0.0, -retract * 0.78, comp + retract * 1.22);
+            let t = super::gear::main_lift(part, comp)
+                + DVec3::new(0.0, -retract * 0.78, retract * 1.22);
             DMat4::from_translation(t) * DMat4::from_rotation_x(-retract * 1.35 - spin)
         }
         PartRole::InstrumentNeedle | PartRole::InstrumentDrum | PartRole::InstrumentCard => {
@@ -174,6 +179,9 @@ fn plate_motion(p: sim_indicate::analog::Pose) -> DMat4 {
 fn spring_leg(part: &UsdMeshPart, travel: f64) -> DMat4 {
     if travel.abs() < 1e-8 {
         return DMat4::IDENTITY;
+    }
+    if let Some(delta) = super::gear::spring(part, travel) {
+        return delta;
     }
     // On a spring the signed Y hinge vector is scaled by the lever arm.
     // This keeps the cuff, fasteners and hose in the same axle frame. Older

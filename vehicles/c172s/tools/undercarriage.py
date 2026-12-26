@@ -414,3 +414,22 @@ def build(assembly):
     for side in (-1, 1):
         spring_leg(assembly, side)
         brakes(assembly, side)
+
+
+def unload_springs(assembly):
+    """Invert the renderer's parked rotation once, after the cuff and hose are fitted."""
+    from stations import BOSS, MAIN_PARK_Z, MAIN_Y, SWING, TRACK_HALF, free_axle
+
+    for name, mesh in assembly.meshes.items():
+        role = assembly.metadata[name][1]
+        if role not in ("spring_left", "spring_right"):
+            continue
+        side = -1 if role == "spring_left" else 1
+        loaded = np.array([side * (TRACK_HALF - BOSS), MAIN_Y, MAIN_PARK_Z])
+        if not np.allclose(assembly.origins[name], loaded, atol=1e-6):
+            raise ValueError(f"{name} has a different axle origin")
+        assembly.origins[name] = np.array(free_axle(side)) - side * BOSS * X
+        c, s = np.cos(SWING), side * np.sin(SWING)
+        turn = np.array([[c, 0., s], [0., 1., 0.], [-s, 0., c]])
+        mesh.points = [p @ turn.T for p in mesh.points]
+        mesh.normals = [n @ turn.T for n in mesh.normals]

@@ -119,6 +119,15 @@ pub(super) fn load_aircraft_with_donor(
             detail: "could not assemble instrument plates".into(),
         });
     }
+    let enclosed = apply_stage_flags(&stage, &mut parts);
+    let mut aircraft = finalize_aircraft(identifier, parts, baked_occlusion, donor);
+    aircraft.display_atlas = atlas.map(std::sync::Arc::new);
+    aircraft.enclosed_cabin = enclosed;
+    Ok(aircraft)
+}
+
+/// Inherit the stage light-probe policy before baking and read the cabin flag.
+fn apply_stage_flags(stage: &Stage, parts: &mut [UsdMeshPart]) -> bool {
     let flag = |key: &str| {
         stage
             .default_prim()
@@ -127,14 +136,11 @@ pub(super) fn load_aircraft_with_donor(
             .unwrap_or(false)
     };
     if flag("sim:shareLightProbes") {
-        for part in &mut parts {
+        for part in parts {
             part.detail.share_light_probes = true;
         }
     }
-    let mut aircraft = finalize_aircraft(identifier, parts, baked_occlusion, donor);
-    aircraft.display_atlas = atlas.map(std::sync::Arc::new);
-    aircraft.enclosed_cabin = flag("sim:enclosedCabin");
-    Ok(aircraft)
+    flag("sim:enclosedCabin")
 }
 
 fn finalize_aircraft(

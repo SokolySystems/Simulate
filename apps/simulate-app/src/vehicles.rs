@@ -34,10 +34,11 @@ pub const X500_GROUND_HOVER_M: f64 = sim_aviate::X500_SKID_BELOW_CG_M;
 pub const X500_AIRBORNE_HOVER_AGL_M: f64 = 20.0;
 /// Height over a ground spawn the Aviate fixed-wing starts at instead, metres.
 pub const FBW_GROUND_FALLBACK_AGL_M: f64 = 150.0;
-/// Static height of the C172's JSBSim reference point (its CG) above level ground on
-/// its gear, metres: the wheels reach 1.30 m below the reference line, the high wing
-/// tanks lift the CG 0.08 m above it, and the gear compresses about 0.05 m.
-pub const C172_GEAR_HEIGHT_M: f64 = 1.324;
+/// C172S CG height in metres at the default 2431 lb load, 75/55 mm total
+/// contact deflection (vehicles/c172s/design/visual.md).
+pub const C172_GEAR_HEIGHT_M: f64 = 1.20556;
+/// Nose-up pitch in radians from the loaded contact heights over 65 in.
+const C172_PARKED_PITCH_RAD: f64 = 0.051740575;
 /// Height of the P-38G's loaded centre of gravity above its fuselage reference line in
 /// the flight model (`vehicles/p38g/fdm/p38g.xml`, 15,000 lb with full internal fuel),
 /// inches.

@@ -14,6 +14,7 @@ import wing_data as wd
 import wing_rows
 import wing_survey as survey
 from stations import STRUT_X, TIE_X, TIE_Y
+from check_gear import check_suspension
 from check_canopy import front_survey, intersections
 from skin_join import boxes
 from check_detail import TAILS, check, verify_mesh, verify_solid
@@ -70,7 +71,7 @@ def collect(stage, keys):
         else:
             check(mesh.GetDoubleSidedAttr().Get(), f"one-sided sheet {key}")
             count += cost
-        if "/Rivets/" in key or key.endswith("/Pressings") or "/CuffRivets" in key:
+        if "/Rivets/" in key or key.endswith(("/Pressings", "/GuideRivets")) or "/CuffRivets" in key:
             check(len(faces) * 25 == len(points) * 40, f"unexpected fastener topology on {key}")
             check(prim.GetAttribute("sim:omitOcclusion").Get(), f"baked rivets on {key}")
             rivets += cost
@@ -171,6 +172,8 @@ def mirrored_points(left, right):
 def topology(meshes):
     closed(meshes, BODY + " Fin Stabilizer", ("cab", "fixed", "fin"))
     closed(meshes, WING + " WingServices/RootNose", ("wing",))
+    for name in ("GuideBlade","GuideCheek","GuideFlange"):
+        closed(meshes,"WingServices/"+name)
     closed(meshes, HUB + "Spinner " + HUB + "SocketReturn")
     closed(meshes, HUB + "PropellerBlades " + HUB + "PropellerSafetyTips")
     for key in meshes:
@@ -183,7 +186,8 @@ def topology(meshes):
             "CowlHardware/ExhaustSteel",
         ):
             group = key.split("/")[0]
-            closed(meshes, key, (group,) if key in ("Rudder/Surface", "Elevator/Surface") else ())
+            shell = key+" "+group+"/WellLids" if group.startswith("Flap") else key
+            closed(meshes, shell, (group,) if key in ("Rudder/Surface", "Elevator/Surface") else ())
     for name in ("Aileron", "Flap", "LiftStrut", "MainGearLeg", "NavLight", "Strobe"):
         suffix = "/Surface" if name in ("Aileron", "Flap") else ""
         left, right = [meshes[name + hand + suffix].reshape(-1, 3) for hand in ("Left", "Right")]
@@ -206,11 +210,15 @@ def dimensions(stage, meshes):
         check(abs(error) < tolerance, f"wrong {label}")
 
     dim("span", np.ptp(points[:, 0]), 433)
-    angle = np.deg2rad(6.42)
+    angle = np.arctan2(.0855, 1.651)  # loaded contacts, 75/55 mm compression
     ground = points[:, 1]*np.cos(angle)-points[:, 2]*np.sin(angle)
-    print(f"WL length {np.ptp(points[:,1]):.6f} m, POH ground projection {np.ptp(ground):.6f} m")
+    print(f"WL length {np.ptp(points[:,1]):.6f} m, parked ground projection {np.ptp(ground):.6f} m")
     check(abs(np.ptp(ground)-326*.0254) < .055, "ground length outside drawing spread")
-    dim("track", axles[2][0] - axles[1][0], 100.5)
+    from stations import FREE_HALF, GROUND_Z, MAIN_RADIUS, NOSE_RADIUS, TRACK_HALF
+    spread = TRACK_HALF - FREE_HALF
+    dim("parked track", axles[2][0] - axles[1][0] + 2 * spread, 100.5)
+    for axle, radius, bottom in zip(axles, (NOSE_RADIUS, MAIN_RADIUS, MAIN_RADIUS), GROUND_Z):
+        check(abs(axle[2] - radius - bottom) < 1e-6, "free axle height")
     dim("tailplane", np.ptp(meshes["Stabilizer"][:, :, 0]), 136)
     # The formed fairing overlaps the inboard sheet as far as WS 23.625.
     # Beyond that rib the complete surveyed leading edge must be present.
@@ -247,6 +255,28 @@ def envelope(triangles, side, front):
     return np.column_stack((x * side, y))
 
 
+def flap_mouth(m, side, hand):
+    """Check the rolled lower lip and both short openings on the moving skin."""
+    fixed = m["HighWingTrim"].reshape(-1,3)
+    skin = m["Flap"+hand+"/Surface"].reshape(-1,3)
+    blade = m["WingServices/GuideBlade"].reshape(-1,3)
+    for x in wd.HINGES["Flap"]:
+        def local(p):
+            return p[abs(p[:,0]-side*x)<.015]
+        edge = local(fixed)
+        low = edge[edge[:,2]<survey.pin(x,True)[2]-.020]
+        lip = low[low[:,1].argmin()]
+        check(abs(lip[1]+.646)<.002, hand+" rolled lower edge")
+        if x==wd.HINGES["Flap"][0]:
+            check(abs(lip[2]-.689)<.001, hand+" WS 39 lip height")
+        q = local(skin)
+        slot = q[(abs(q[:,1]+.685)<.001) & (abs(q[:,2]-lip[2])<.006)]
+        check(len(slot)>0 and .017<np.ptp(slot[:,0])<.021, hand+" track opening")
+        guide = local(blade)
+        check(.034<lip[1]-guide[:,1].min()<.045, hand+" exposed track length")
+        check(guide[:,1].max()>lip[1], hand+" track must run under lip")
+
+
 def planform(m):
     """Integrate the gross planform across the cabin and control gaps, excluding hardware."""
     wing = np.vstack((m["HighWingTrim"], m["WingLights/LandingLightCover"]))
@@ -258,6 +288,7 @@ def planform(m):
         check(abs(area-control.pair_area_m2)<.0001, name+" moving planform")
     outlines = []
     for side, hand in ((-1, "Left"), (1, "Right")):
+        flap_mouth(m, side, hand)
         front = envelope(wing, side, True)
         aft = envelope(wing, side, False)
         trailing = np.vstack(
@@ -314,7 +345,10 @@ def contacts(m, survey):
         else:
             latch, screw, step = (-.31, .201), (1.453, .046), (.765, -.427)
         footprint([0, *latch], s * X, "CabinStripe", f"Doors/{hand}/DoorSeal")
-        footprint([s * 1.51, -0.086, 0], Z, "HighWingTrim", "WingServices/Brushed")
+        # Early filler neck at WS 36.07 (0445, 0454). Check cap and flange separately.
+        footprint([s * .9162, .023, 0], Z, "HighWingTrim", "WingServices/FuelCap")
+        for dx in (-.044, .044):
+            footprint([s * .9162 + dx, .023, 0], Z, "HighWingTrim", "WingServices/CapBezel")
         for dx, dy in ((0, 0), (-.015, -.027), (-.015, .027), (.015, -.027), (.015, .027)):
             footprint([s*.543+dx, -.4472+dy, 0], Z, "WingServices/RootNose", "AntennaHardware/DoorSeal")
         # Each fitting passes through an aperture. Probe the bearing land
@@ -330,7 +364,8 @@ def contacts(m, survey):
         footprint([0.3 * s, *step], s * X, "CabinWhite", "ExteriorHardware/WhitePaint")
     for x, y in ((.15, -.186), (.05, -.0728)):
         footprint([x, y, 0], Z, "CabinTrim", "AntennaHardware/DoorSeal")
-    footprint([-1.684, .338, 1], -Z, "HighWingTrim", "WingHardware/DoorSeal")
+    x, y = wing_rows.spec.pitot_xy
+    footprint([x + .010, y - .015, 1], -Z, "HighWingTrim", "WingHardware/DoorSeal")
     footprint([0, -5.113, 0], Z, "Fin", "BeaconFoot")
     footprint([0, 1.79, 0.055], Y, "NoseBowl/WhitePaint", HUB + "DriveFlange")
     footprint([0.036, 2.40, 0.055], -Y, HUB + "Spinner", HUB + "DriveFlange")
@@ -358,13 +393,25 @@ def lining(stage, m):
         p, f = verify_mesh(stage.GetPrimAtPath("/C172/Airframe/WindowSurrounds/" + finish))
         outer.append(p[f])
         outer.extend(m[f"Doors/{hand}/WindowSurrounds/{finish}"] for hand in ("Left", "Right"))
+    for name in ("WingServices/RootNose", "WindowSurrounds/Enamel", "WindowSurrounds/RootSeal"):
+        p, f = verify_mesh(stage.GetPrimAtPath("/C172/Airframe/" + name))
+        outer.append(p[f])
     outer = np.vstack(outer)
     outer = outer[(outer[:, :, 1].max(1) > 0) & (outer[:, :, 1].min(1) < 0.65)]
     low, high = outer.min(1), outer.max(1)
     tested = 0
-    for name in ("Lining", "WindowReveals/Windscreen"):
+    # The split lining puts the brow and posts on their own meshes.
+    # DoorTrim then denotes only the foot panel and aft jamb.
+    screen = "WindowReveals/Windscreen/"
+    if stage.GetPrimAtPath("/C172/Cabin/" + screen + "HeaderReturn"):
+        names = [screen + n for n in ("HeaderReturn", "HeaderFelt", "HeaderStrip",
+                                       "PostCover", "PostFlange", "PostSeal", "PostCrown")]
+    else:
+        names = ["Lining/DoorTrim", screen + "DoorTrim"]
+    for name in names:
+        previous = tested
         roots = ("", "/Airframe/Doors/Left", "/Airframe/Doors/Right")
-        trim = [stage.GetPrimAtPath(f"/C172{root}/Cabin/{name}/DoorTrim") for root in roots]
+        trim = [stage.GetPrimAtPath(f"/C172{root}/Cabin/{name}") for root in roots]
         parts = [verify_mesh(prim)[0] for prim in trim if prim]
         check(parts, f"missing {name} door trim")
         pts = np.vstack(parts)
@@ -377,7 +424,7 @@ def lining(stage, m):
             hit = intersections(point, np.eye(3)[axis] * np.sign(point[axis]), outer[mask])
             check(len(hit) and hit.max() >= -0.0001, f"{name} exposed at {point}")
             tested = tested + 1
-    check(tested > 0, "missing trim")
+        check(tested > previous, f"missing trim samples on {name}")
     print(f"{tested} front header and door post samples inside")
 
 
@@ -392,18 +439,21 @@ def gaps(m):
     for s in (-1, 1):
         slot([0.3 * s, -0.57884, -0.145], s * X, "DoorRebates", "CabinWhite CabinStripe")
         slot(
-            [0.3 * s, 1.49, 0.032], s * X, "CowlHardware/DoorSeal", "NoseCowlingWhite NoseCowlingStripe"
+            [0.3 * s, 1.49, .022 if s < 0 else .020], s * X, "CowlHardware/DoorSeal", "NoseCowlingWhite NoseCowlingStripe"
         )
         for row, uv, radius in wing_rows.circles(s):
             if row.side != "L":
                 point = map_point("wing", [uv[0]+radius-.001, uv[1], .68])
                 slot(point, -Z, "WingServices/Seam", "HighWingTrim WingServices/Enamel")
-    for y, z in ((-1.6166, -0.24), (-1.2069, -0.10), (-1.211, -0.30), (-1.427, .2775)):
+    import skin_baggage
+    cut, leaf, _ = skin_baggage.jambs(skin_baggage.flank)
+    joint = .5*(cut+leaf)
+    for _, y, z in .5*(joint+np.roll(joint,1,axis=0)):
         slot([-0.3, y, z], -X, "DoorRebates", "CabinWhite CabinStripe")
     # 0459 moved the outer arc. Sample the recessed gap and verify both banks.
-    slot([.4022, 1.211, .27], Z, "CowlHardware/DoorSeal", "NoseCowlingWhite Doors/Oil/OilDoor")
-    for x, bank in ((.400, "Doors/Oil/OilDoor"), (.404, "NoseCowlingWhite")):
-        hit = intersections([x, 1.211, .27], Z, m[bank])
+    slot([.3868, 1.2125, .27], Z, "CowlHardware/DoorSeal", "NoseCowlingWhite Doors/Oil/OilDoor")
+    for x, bank in ((.3845, "Doors/Oil/OilDoor"), (.389, "NoseCowlingWhite")):
+        hit = intersections([x, 1.2125, .27], Z, m[bank])
         check(np.any((hit > 0) & (hit < .1)), f"missing oil opening bank on {bank}")
     print("recessed door, cowl, oil and inspection joints clear")
 
@@ -483,12 +533,12 @@ def motion(stage, m):
         aileron = m["Aileron" + hand + "/Surface"]
         check(np.max(abs(flap[:, :, 0])) < np.min(abs(aileron[:, :, 0])), "flap/aileron slot")
 
-    for part in ("SlotReturn TrackBed Runner Guide GuideStop TrackRails TrackWeb TrackAnchor "
+    for part in ("GuideBlade GuideCheek GuideFlange TrackBed Runner Guide GuideStop TrackRails TrackWeb TrackAnchor "
                  "BearingFork BearingShoe BearingStem Pushrod").split():
         clear(m["HighWingTrim"], m["WingServices/"+part], part+" to fixed wing")
     for key, fixed, limits in (
-        ("FlapLeft", "HighWingTrim CabinWhite CabinGlass", (0, 30)),
-        ("FlapRight", "HighWingTrim CabinWhite CabinGlass", (0, 30)),
+        ("FlapLeft", "HighWingTrim CabinTrim CabinWhite CabinGlass", (0, 30)),
+        ("FlapRight", "HighWingTrim CabinTrim CabinWhite CabinGlass", (0, 30)),
         ("AileronLeft", "HighWingTrim", (-20, 15)),
         ("AileronRight", "HighWingTrim", (-20, 15)),
         ("Elevator", "Stabilizer TailCone Fin", (-28, 23)),
@@ -513,8 +563,9 @@ def motion(stage, m):
             check(np.linalg.norm(anchor-pivot)<1e-6, key+" pivot")
             check(np.linalg.norm(direction-axis)<1e-6, key+" axis")
             moving = np.vstack([m[n] for n in m if n.startswith(key+"/") and
-                                n.split("/")[-1] in ("Surface","WellLids","Hinges","FlapHangers","FlapRollers","BalanceWeight","FlapRod","Pressings")])
-            hardware = ("FlapLip RootCover SlotReturn TrackRails TrackWeb TrackAnchor TrackBed Runner Guide GuideStop"
+                                n.split("/")[-1] in ("Surface","WellLids","Hinges","FlapHangers","FlapRollers","BalanceWeight",
+                                                     "FlapRod","Pressings")])
+            hardware = ("FlapLip FlapJambSeal GuideBlade GuideCheek GuideFlange TrackRails TrackWeb TrackAnchor TrackBed Runner Guide GuideStop"
                         if key.startswith("Flap") else "BearingFork BearingShoe BearingStem Pushrod")
             fixed += "".join(" WingServices/"+name for name in hardware.split())
         if key == "Elevator":
@@ -579,6 +630,7 @@ def main(package):
         lettering(meshes, usd / (tail + "_livery.json"))
         topology(meshes)
         dimensions(stage, meshes)
+        check_suspension(stage, package)
         planform(meshes)
         contacts(meshes, front_survey(stage))
         lining(stage, meshes)

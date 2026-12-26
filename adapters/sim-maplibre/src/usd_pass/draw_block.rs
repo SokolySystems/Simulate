@@ -41,6 +41,7 @@ pub(crate) struct DrawBlock {
     /// [`crate::SurfaceDetail`] rows: panel pitch and weathering, then soot.
     pub(crate) detail: [[f32; 4]; 2],
     /// Where a display part's `uv` lands in the atlas, `[u0, v0, du, dv]`.
+    /// Negative w instead encodes a loaded wheel plane in local metres.
     pub(crate) display: [f32; 4],
     /// The ultraviolet flood lamp lighting the part's luminous paint: its
     /// position in the slot's ENU frame and level, `w < 0` for none.
@@ -152,4 +153,22 @@ pub(crate) fn sun_in_anchor_enu(stamp: &ConformalFrameStamp, sun_ecef: DVec3) ->
     );
     let t = ((enu.z + 0.05) / 0.25).clamp(0.0, 1.0);
     (enu, (t * t * (3.0 - 2.0 * t)) as f32)
+}
+
+impl PackedDraw {
+    /// Apply per-instance visibility and the loaded contact patch to a posed draw.
+    pub(super) fn apply_instance(
+        &mut self,
+        instance: &super::AircraftInstance,
+        part: &crate::UsdMeshPart,
+        vertical: DVec3,
+        part_to_aircraft: DMat4,
+    ) {
+        if let Some(plane) = part.tread_plane(&instance.articulation, vertical, part_to_aircraft) {
+            self.uniform.display = plane.as_vec4().to_array();
+        }
+        self.casts_shadow = instance.ownship && !self.translucent;
+        self.exterior_windshield = super::gpu::is_exterior_windshield(instance.ownship, part);
+        self.post_weather = instance.ownship && self.translucent;
+    }
 }

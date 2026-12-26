@@ -61,7 +61,20 @@ def verify_stations(package, tires, wing, disc):
         band = wing[(x >= n * 0.1) & (x < (n + 1) * 0.1), 1]
         if len(band):
             edges.append(float(band.max()))
-    datum = sorted(edges)[len(edges) // 2] + stations["wing leading edge"] * 0.0254
+    # Keep the aerodynamic landmark check independent. A change to the
+    # leading-edge radius must not move the firewall, wheels and propeller.
+    from stations import FIREWALL_Y as datum
+    leading = sorted(edges)[len(edges) // 2]
+    # FS 25.90 locates LEMAC. Integrate the setback times local chord
+    # across the tapered panel, dividing by the complete half-wing area.
+    from wing_survey import surface
+    inner, outer, root, tip = 100.5, 208-100.5, 64.2, 45.4
+    area = inner*root + outer*(root+tip)/2
+    setback = 4.7*outer*(root+2*tip)/(6*area)
+    nominal = stations["wing leading edge"]
+    check(abs(nominal + setback - 25.90) < .005, "straight wing landmark off planform")
+    check(abs(leading - surface(.9906, 0.)[1]) < 1e-5, "wing edge off surveyed section")
+    print(f"Inner leading edge FS {(datum-leading)/.0254:.3f}, planform FS {nominal:.2f}")
     centre = (disc.max(axis=0) + disc.min(axis=0)) * 0.5
     check(
         abs(centre[1] - datum + stations["propeller disc"] * 0.0254) < 1e-5, "disc off POH station"
@@ -104,7 +117,8 @@ def verify_solid(world, faces, path):
     check(np.sum(a * np.cross(b, c)) > 0, f"{path} inward winding")
 
 
-def verify_mesh(prim):
+def verify_mesh(prim, *, fabrication=True):
+    """Read world triangles. The detail audit additionally checks cabin fabrication."""
     mesh = UsdGeom.Mesh(prim)
     path = prim.GetPath()
     points = np.asarray(mesh.GetPointsAttr().Get())
@@ -124,6 +138,8 @@ def verify_mesh(prim):
     world = points @ transform[:3, :3] + transform[3, :3]
     a, b, c = world[faces].transpose(1, 0, 2)
     check((np.linalg.norm(np.cross(b - a, c - a), axis=1) > 1e-10).all(), f"{path} degenerate face")
+    if not fabrication:
+        return world, faces
     cabin = str(path).startswith("/C172/Cabin/") and not str(path).startswith(
         (PANEL, "/C172/Cabin/WindowReveals/")
     )
@@ -376,6 +392,23 @@ def verify_center(tail, target, center, dial_triangles, dial_labels):
     check(visible, f"{hit} masks {target}")
 
 
+def check_light_receiver(prim):
+    """Audit sampling flags independently of shadow casting and panel topology."""
+    name = str(prim.GetPath())
+    omitted = bool(prim.GetAttribute("sim:omitCabinLight").Get())
+    if prim.GetAttribute("sim:partRole").Get() in ("cabin_interior", "cockpit_control"):
+        if omitted:
+            detail = ("Fasteners", "Washer", "Knurls", "Weave", "TrackHoles")
+            pile = prim.GetName() in ("BackNap", "ApronNap")
+            check(prim.GetName() in detail or pile, f"missing light on {name}")
+            check(
+                bool(prim.GetAttribute("sim:omitOcclusion").Get()) == pile,
+                f"unexpected shadow exclusion on {name}",
+            )
+    else:
+        check(not omitted, f"unexpected light exclusion on {name}")
+
+
 def verify_stage(path):
     stage = Usd.Stage.Open(str(path))
     check(stage.GetDefaultPrim().GetAttribute("sim:enclosedCabin").Get(), "missing cabin")
@@ -390,13 +423,7 @@ def verify_stage(path):
             continue
         points, faces = verify_mesh(prim)
         name = str(prim.GetPath())
-        omitted = prim.GetAttribute("sim:omitCabinLight").Get()
-        if omitted:
-            detail = ("Fasteners", "Washer", "Knurls", "Weave", "TrackHoles")
-            pile = prim.GetName() in ("BackNap", "ApronNap")
-            check(prim.GetName() in detail or pile, f"missing light on {name}")
-            check(bool(prim.GetAttribute("sim:omitOcclusion").Get()) == pile,
-                  f"unexpected shadow exclusion on {name}")
+        check_light_receiver(prim)
         raw, stored = light_counts(prim, shared)
         receivers += raw
         leaders += stored

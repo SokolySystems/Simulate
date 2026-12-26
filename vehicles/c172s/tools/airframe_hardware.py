@@ -460,35 +460,65 @@ def pitot_probe(assembly, base, mount=(-1.6488, 0.3142), *, surveyed=False):
         p = root + rim_point + 0.0009 * Y - drop * Z
         stud(hw("Fasteners", "PitotCollar"), p - 0.0009 * n, n, 0.0041)
     # Oval stem gives way to a circular tube with a rounded turn and open bore.
-    # Sweep an ellipse normal to an analytic quarter circle. The inner
-    # radius stays positive even at the widest section of the mast.
     tube = hw("ProbeSteel", "PitotTube")
-    # The measured probe has a shallower toe-in and a longer straight nose.
-    forward = unit(Y - (.017 if surveyed else .046) * X)
-    across = unit(np.cross(forward, Z))
-    bend = root + .0009 * Y - (.0905 if surveyed else .089) * Z
-    radius = .033
-    path = [(bend + dz * Z, 0.) for dz in (.066, .052, .041)]
-    path.extend((bend + radius * ((1 - np.cos(t)) * forward + (1 - np.sin(t)) * Z), t)
-                for t in np.linspace(0, np.pi / 2, 21))
-    path.extend((bend + d * forward, np.pi / 2) for d in (.045, .071, .105, .127))
-    rings = []
-    for center, angle in path:
-        tangent = np.sin(angle) * forward - np.cos(angle) * Z
-        along = np.cross(tangent, across)
-        taper = np.cos(angle)**2
-        rx, ry = .0118 + .0033 * taper, .0118 + .0147 * taper
-        rings.append(center + rx * np.outer(a, across) + ry * np.outer(b, along))
-    tube.loft(rings[:-3])
-    tip = hw("Brushed", "PitotNose")
-    extension = .0089 * forward if surveyed else np.zeros(3)
-    tip.loft([rings[-4]] + [ring + extension for ring in rings[-3:]])
-    bend = bend + extension
-    tip.revolve(bend, forward, [
+    if surveyed:
+        # 0432–34. Fit vectors from the flange, not absolute ray heights:
+        # the observed foot itself is above the surveyed underside. The
+        # broad oval rolls under at the heel before the round probe exits.
+        pole = root + .0009*Y
+        a, b = a[::-1], b[::-1]
+        heel = pole - .0027*X - .0745*Z
+        rings = []
+        for depth in (.0245, .036, .045):
+            c = pole - depth*Z - .0027*(depth-.0245)/.0316*X
+            rings.append(c + .0151*np.outer(a, X) + .0265*np.outer(b, Y))
+        for t in np.linspace(0., np.pi/2, 17):
+            # Each generator turns on its own radius. The inside corner
+            # is tighter than the outside, as in the 0434 side view.
+            end = .013 + .018*b
+            y = end - (end-.0265*b)*np.cos(t)
+            z = .0184 - (.0184-.0094*b)*np.sin(t)
+            r = .0151 - .0057*np.sin(t)**2
+            rings.append(heel + r*np.outer(a, X) + np.outer(y, Y) + np.outer(z, Z))
+        # Measured barrel is 19 mm across. Only the section aft of
+        # the barrel has the full breadth of the heater housing.
+        rings.append(heel + .032*Y + .0094*(np.outer(a,X) + np.outer(b,Z)))
+        tube.loft(rings)
+        # The wing station transform contributes the rest of the rake.
+        forward = unit(Y - .030*Z)
+        # The last 33 mm form the turned end. Keep the bore open.
+        bend = heel + .032*Y - .0459*forward
+        tip = hw("Brushed", "PitotNose")
+        up = np.cross(X, forward)
+        tip.loft([rings[-1]] + [bend + d*forward + .0094*(np.outer(a, X) + np.outer(b, up))
+                                for d in (.056, .094, .127)])
+    else:
+        forward = unit(Y - .046 * X)
+        across = unit(np.cross(forward, Z))
+        bend = root + .0009 * Y - .089 * Z
+        radius = .033
+        path = [(bend + dz * Z, 0.) for dz in (.066, .052, .041)]
+        path.extend((bend + radius * ((1 - np.cos(t)) * forward + (1 - np.sin(t)) * Z), t)
+                    for t in np.linspace(0, np.pi / 2, 21))
+        path.extend((bend + d * forward, np.pi / 2) for d in (.045, .071, .105, .127))
+        rings = []
+        for center, angle in path:
+            tangent = np.sin(angle) * forward - np.cos(angle) * Z
+            along = np.cross(tangent, across)
+            taper = np.cos(angle)**2
+            rx, ry = .0118 + .0033 * taper, .0118 + .0147 * taper
+            rings.append(center + rx * np.outer(a, across) + ry * np.outer(b, along))
+        tube.loft(rings[:-3])
+        tip = hw("Brushed", "PitotNose")
+        tip.loft(rings[-4:])
+    nose = [
         (0.126, 0.0121), (0.129, 0.0121), (0.130, 0.0118), (0.132, 0.0121),
         (0.139, 0.0115), (0.146, 0.0100), (0.153, 0.0074), (0.159, 0.0033),
         (0.1595, 0.0029), (0.1595, 0.0021), (0.152, 0.0021),
-    ], 32)
+    ]
+    if surveyed:
+        nose = [(d, max(.0021, r*.80)) for d, r in nose]
+    tip.revolve(bend, forward, nose, 32)
     hw("HardRubber").bar(bend + 0.152 * forward, bend + 0.155 * forward, 0.0021, 24)
 
 

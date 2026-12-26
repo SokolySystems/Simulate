@@ -88,11 +88,66 @@ def shape(rows):
         row[:10,2] -= .00046*np.exp(-((u[:10]-4)/2.25)**2-((i-7)/3.)**2)
 
 
+def temper(rows):
+    """Concentrate the wrap on the observed streak, easing it into the notch."""
+    end = rows[-1][-1]
+    drop = end[2]-.840
+    for i,row in enumerate(rows[1:],1):
+        x,y,z = row.T
+        # Keep the photographed sill and both wing-contact polygons fixed.
+        z -= (drop*ease((end[0]-x)/.224)*np.clip((.520-y)/(.520-end[1]),0,1)**2
+              + .005*ease((.455-x)/.19)*ease((.954-y)/.16)*ease((y-.42)/.26))
+        if 0 < i < 11:
+            reach = min(1., i/3, (11-i)/3)
+            # In a section normal to the streak the roll is measured
+            # transversely, not by raw column number on the fanned loft.
+            v = (y+z)*.70710678
+            d = v-np.interp(COURSE[i],np.arange(len(v)),v)
+            # Press the central roll along the line picked in the two
+            # three-quarter plates. Ease towards the near-planar cheek.
+            x += .0038*reach*np.exp(-(d/.026)**2)*ease((.543-x)/.024)
+        if 11 <= i < len(rows)-1:
+            # Match the rib at the top and eliminate the return hook.
+            b = row[10:17]
+            t = ((b[:,0]-b[0,0])/(b[-1,0]-b[0,0]))[:,None]
+            straight = b[0,1:] + t*(b[-1,1:]-b[0,1:])
+            b[:,1:] += ease((i-12)/3)*(straight-b[:,1:]+.0015*4*t*(1-t))
+            # Ease the last meridians onto the shallower crown.
+            z += .0045*ease((.543-x)/.18)*np.exp(-((y-.352)/.085)**2)
+    # Fair at fixed buttocks, excluding the clamped opening and lip.
+    for _ in range(5):
+        for i in range(1,11):
+            mid = rows[i][10:22]
+            x = mid[:,0]
+            a,b = [np.column_stack([np.interp(x,r[:,0],v) for v in r[:,1:].T])
+                   for r in (rows[i-1],rows[i+1])]
+            m = mid[:,1:]
+            u,v = [np.linalg.norm(d-m,axis=1)[:,None] for d in (a,b)]
+            m += .25*ease((x[:,None]-.43)/.055)*ease((.54-x[:,None])/.022)*((a-m)*v+(b-m)*u)/(u+v)
+    # Ease the last two courses toward the apex tangent of the cut.
+    for i in range(8,14):
+        row = rows[i]
+        a = np.arange(16)
+        rise = .0035*np.exp(-((a-14.5)/2.4)**2-((i-11)/2.2)**2)
+        row[:16,2] += rise
+        row[:16,0] += .0048*np.exp(-((a-15)/1.9)**2-((i-11)/.90)**2)
+
+
+COURSE = [14.25,14.4,14.55,14.65,14.75,14.9,15.,15.2,15.5,15.8,16.,16.]
+
+
 def bend(rows):
     """Cross the centre of the high curvature band on each transverse course."""
-    axis = [9.15,9.8,10.55,11.3,12.,12.65,13.3,14.,14.6,15.2,15.7,16.]
     return np.array([[np.interp(u,np.arange(len(row)),a) for a in row.T]
-                     for row,u in zip(rows,axis)])
+                     for row,u in zip(rows,COURSE)])
+
+
+def web(y):
+    """Common half-breadth through the upper stringers and apron tangent."""
+    # Port and opposite views share the firewall reference. The lower
+    # stringer is below the swell and returns independently to the cowl.
+    return np.interp(y,[.410,.550,.650,.73,.80,.84,.876,.914,.958,1.01],
+                     [.559,.557,.556,.554,.549,.546,.543,.539,.535,.533])
 
 
 def press(assembly):
@@ -125,6 +180,12 @@ def press(assembly):
                 blocks += (fair(form(middle),rim) - middle)[:,None]
             else:
                 p[ix] = fair(form(p[ix]),rim)
+    for key in ('CabinWhite','NoseCowlingWhite'):
+        for p in assembly.meshes['Airframe/'+key].points:
+            x,y,z = p.T
+            gate = ease((y-.55)/.15)*ease((1.008-y)/.07)*ease((abs(x)-.485)/.045)
+            gate *= ease((z+.26)/.31)*ease((.258-z)/.045)
+            x += np.sign(x)*gate*(web(y)-abs(x))
 
 
 def fair(points, lip):
@@ -136,8 +197,8 @@ def fair(points, lip):
     x,y,z = points.T
     u = abs(x)
     sx,sz = [np.interp(y, lip[::-1,1], v[::-1]) for v in lip.T[::2]]
-    width = np.interp(y,[.54,.64,.72,.82,.90,.99],[.555,.551,.546,.537,.534,.533])
-    power = np.interp(y,[.62,.70,.76,.82,.846,.891,.92],[3.,3.,3.,3.,2.43,3.25,3.4])
+    width = web(y)
+    power = np.interp(y,[.62,.70,.76,.82,.846,.891,.92],[3.,3.6,4.5,4.75,4.4,3.7,3.4])
     lo,hi = np.zeros_like(z),np.ones_like(z)
     for _ in range(25):
         h = (lo+hi)/2

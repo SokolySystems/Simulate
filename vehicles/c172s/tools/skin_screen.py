@@ -119,6 +119,7 @@ def wrap(sill, post):
         chord = band[-1]-band[0]
         arc = band[0]+t*chord+t*(1-t)*(tangent-chord)
         band[:,1:] += .58*skin_shoulder.ease((i-8)/3)*(arc-band)[:,1:]
+    skin_shoulder.temper(rows)
     return rows
 
 
@@ -218,6 +219,17 @@ def _form_normals(rows):
         local = d < .066**2
         w = width[local]*np.exp(-.5*d[local]/.022**2)
         normal[i] += turn[i]*(w@field[local]/w.sum()-field[i])
+    # At a cut, the normal must be perpendicular to its tangent. The two
+    # branches share the nose point, so differentiate the complete cut once.
+    start = np.cumsum([0]+[len(r) for r in rows])
+    for side in (-1,1):
+        end = start[POST]+len(rows[POST])//2
+        flank = end+side*np.arange(2*TURN,TURN,-1)
+        lip = start[POST:-1]+TURN*(side+1)
+        lip[0] = end+side*TURN
+        cut = np.r_[flank,lip]
+        tangent = unit(_tangent(p[cut],0))
+        normal[cut] -= (tangent*normal[cut]).sum(1)[:,None]*tangent
     return unit(normal)
 
 
@@ -258,17 +270,17 @@ def _fair_wall(assembly):
     for p,n in zip(sheet.points,sheet.normals):
         for side in (-1,1):
             x,y,z = p.T
-            wall = (x*side>.49)&(y>.14)&(y<.98)&(z>.04)&(n[:,0]*side>.44)
+            wall = (x*side>.49)&(y>.14)&(y<1.02)&(z>-.29)&(n[:,0]*side>.44)
             support = p[wall]
             if len(support)<12:
                 continue
-            for i in np.flatnonzero(wall&(y>.23)&(y<.84)&(z>.11)):
+            for i in np.flatnonzero(wall&(y>.23)&(y<1.)&(z>-.22)):
                 dx,u,v = ((support-p[i])/.085).T
                 b = np.exp(-.65*(u*u+v*v))
                 design = np.column_stack((u,v,u*u,u*v,v*v,u*0+1))
                 system = design.T@(b[:,None]*design)+np.diag([.02,.02,.1,.1,.1,.001])
                 du,dv = np.linalg.solve(system,design.T@(b*dx))[:2]
-                w = min(1.,(y[i]-.23)/.08,(.84-y[i])/.10,(z[i]-.11)/.11)
+                w = min(1.,(y[i]-.23)/.08,(1.-y[i])/.08,(z[i]+.22)/.11)
                 n[i] = unit((1-w)*n[i]+w*side*unit(np.array([1.,-du,-dv])))
 
 
@@ -385,14 +397,14 @@ def retainers(assembly, rows, loops):
     fore = unit(rows[-2]-top)
     n = unit(np.cross(_tangent(top,0),fore))
     surround(outer("WhitePaint"), top, fore, n,
-             [(-.018, -.002), (-.018, .0015), (.009, .002), (.009, -.004)])
+             [(-.018, -.002), (-.018, .0015), (.005, .002), (.005, -.003)])
     for s in np.linspace(-.51, .51, 19):
         seat, axis = [np.array([np.interp(s,top[:,0],a) for a in path.T])
                       for path in (top-.007*fore+.0016*n,n)]
         stud(outer("Enamel"), seat, unit(axis), .0024)
-    # The opaque primer stops just past the 9 mm retainer. Measure on
+    # The opaque primer stops just past the 5 mm retainer. Measure on
     # each meridian, independently of tessellation and the root cut.
-    band = np.stack((top + .0105*unit(rows[-2]-top), top))
+    band = np.stack((top + .0055*unit(rows[-2]-top), top))
     u, v = np.gradient(band, axis=(0,1))
     print_border(assembly.group("Airframe", "cabin_exterior")("HeaderBond"), band, unit(np.cross(u,v)))
 

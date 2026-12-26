@@ -16,7 +16,7 @@ type Chain = HostChain<C172Airframe, FixedWingController, FixedWingMixer>;
 /// Ground under the aeroplane, metres above the ellipsoid.
 const FIELD_M: f64 = 240.0;
 /// Static height of the C172's reference point over the ground on its gear, metres.
-const GEAR_HEIGHT_M: f64 = 1.324;
+const GEAR_HEIGHT_M: f64 = 1.20556; // 172S, 75/55 mm loaded contact deflection
 
 fn cycle() -> TickSpan {
     TickSpan::from_ticks(TICKS_PER_SECOND / C172_RATE_HZ)
@@ -36,7 +36,7 @@ fn host_fdm(position: Geodetic, speed_m_s: f64, engine_start: EngineStartMode) -
             initial: position,
             heading_rad: START_HEADING_DEG.to_radians(),
             speed_m_s,
-            alpha_rad: if speed_m_s > 0.0 { 0.04 } else { 0.0 },
+            alpha_rad: if speed_m_s > 0.0 { 0.04 } else { 0.051740575 },
             engine_start,
         },
         FIELD_M,

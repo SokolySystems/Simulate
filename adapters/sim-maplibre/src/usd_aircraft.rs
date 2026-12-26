@@ -15,6 +15,7 @@ mod controls;
 mod dials;
 mod export;
 mod finish;
+mod gear;
 mod joints;
 mod livery_compose;
 mod livery_loader;

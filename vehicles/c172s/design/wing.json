@@ -115,9 +115,10 @@
     "pair_area_m2": 1.97,
     "web_depth": 0.61,
     "slot_half_width": 0.014,
-    "slot_stop": 0.226,
+    "slot_stop": 0.4616,
+    "lower_lip_mm": [990.6, -646.1, 688.65],
     "push_ws": 57.04,
-    "roller_depths": [0.479, 0.381],
+    "roller_depths": [0.477, 0.451],
     "roller_slot": 0.01457,
     "rod_length": 0.22428,
     "pivot_depth": 0.407,
@@ -132,7 +133,9 @@
     "slot_stop": 0.162,
     "panel_gap": 0.004,
     "hinge_x": [2.82, 3.74, 4.96],
-    "pressings": 32,
+    "pressings": 35,
+    "first_pressing": 2.62125,
+    "pitch": 0.0725,
     "cove_y": -0.897,
     "cove_sweep": 0.31,
     "radius": 0.025,
@@ -238,7 +241,9 @@
   },
   "lights": {
     "landing_x": [2.605, 2.945],
-    "housing_depth": 0.067
+    "aperture_x": [2.705, 2.995],
+    "plate_y": 0.327,
+    "centres_x": [2.775, 2.925]
   },
   "tip": {
     "panel_gap": 0.004,
@@ -1761,24 +1766,24 @@
       {
         "id": "upper-screw64.78",
         "kind": "fastener",
-        "side": "R",
+        "side": "both",
         "face": "upper",
         "run": "point",
-        "WS0_in": 64.78,
-        "y0_m": -0.5344,
-        "WS1_in": 64.78,
-        "y1_m": -0.5344
+        "WS0_in": 66.11,
+        "y0_m": -0.5555,
+        "WS1_in": 66.11,
+        "y1_m": -0.5555
       },
       {
         "id": "upper-screw78.88",
         "kind": "fastener",
-        "side": "R",
+        "side": "both",
         "face": "upper",
         "run": "point",
-        "WS0_in": 78.88,
-        "y0_m": -0.5036,
-        "WS1_in": 78.88,
-        "y1_m": -0.5036
+        "WS0_in": 79.57,
+        "y0_m": -0.5292,
+        "WS1_in": 79.57,
+        "y1_m": -0.5292
       },
       {
         "id": "510/610AT",
@@ -1786,12 +1791,12 @@
         "side": "both",
         "face": "upper",
         "run": "point",
-        "WS0_in": 35.1968504,
-        "y0_m": -0.259,
-        "WS1_in": 35.1968504,
-        "y1_m": -0.259,
-        "span_mm": 170.0,
-        "fore_aft_mm": 206.0
+        "WS0_in": 37.16,
+        "y0_m": -0.258,
+        "WS1_in": 37.16,
+        "y1_m": -0.258,
+        "span_mm": 174.0,
+        "fore_aft_mm": 210.0
       },
       {
         "id": "510/610BT",
@@ -1799,12 +1804,12 @@
         "side": "both",
         "face": "upper",
         "run": "point",
-        "WS0_in": 46.6141732,
-        "y0_m": -0.259,
-        "WS1_in": 46.6141732,
-        "y1_m": -0.259,
-        "span_mm": 170.0,
-        "fore_aft_mm": 206.0
+        "WS0_in": 48.03,
+        "y0_m": -0.258,
+        "WS1_in": 48.03,
+        "y1_m": -0.258,
+        "span_mm": 174.0,
+        "fore_aft_mm": 210.0
       },
       {
         "id": "510/610CT",
@@ -1825,10 +1830,10 @@
         "side": "both",
         "face": "upper",
         "run": "point",
-        "WS0_in": 59.4488189,
-        "y0_m": -0.08594,
-        "WS1_in": 59.4488189,
-        "y1_m": -0.08594,
+        "WS0_in": 36.07,
+        "y0_m": 0.023,
+        "WS1_in": 36.07,
+        "y1_m": 0.023,
         "span_mm": 106.0,
         "fore_aft_mm": 106.0
       },

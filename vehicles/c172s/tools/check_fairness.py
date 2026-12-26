@@ -1,6 +1,7 @@
-"""Check five-inch longitudinal second differences on the composed exterior.
+"""Check roof and dorsal continuity and the composed exterior profiles.
 
-Run with a composed US(D)A path. Values are mm per five-inch step squared.
+Run with a composed US(D)A path. Local tests use a 25 mm grid.
+Longitudinal second differences are mm per five-inch step squared.
 Fairings and cutouts remain in the printed ranking, including excluded spans.
 """
 
@@ -45,6 +46,73 @@ def check_crown_blank(mesh):
         raise ValueError("uneven tailcone crown before cutting the dorsal")
 
 
+def upper_grid(mesh,x,y):
+    """Intersect the finished sheet, including both sides of each join."""
+    out = []
+    for row in y:
+        edges = cut(mesh,1,row-1.e-7).reshape(-1,2,3)
+        a,b = edges.transpose(1,0,2)
+        dx = b[:,0]-a[:,0]
+        ok = abs(dx)>1.e-10
+        t = (x[:,None]-a[ok,0])/dx[ok]
+        z = a[ok,2]+(b[ok,2]-a[ok,2])*t
+        out.append(np.max(np.where((t>=-1.e-5)&(t<=1.00001),z,-np.inf),axis=1))
+    return np.array(out)
+
+
+def check_strip(label, values):
+    """Test every complete triple, omitting only cells across a drawn fold."""
+    sag = 1000*(np.minimum(values[:,2:],values[:,:-2])-values[:,1:-1])
+    turns = abs(np.diff(np.degrees(np.arctan(np.diff(values)/.025))))
+    peak = np.nanmax(turns)
+    depth = np.nanmax(sag)
+    print(f"{label} 25 mm, trough {max(0., depth):.4f} mm, turn {peak:.4f} degrees")
+    if not np.isfinite(peak+depth) or peak>3 or depth>.5:
+        raise ValueError(f"unfair {label} on the 25 mm grid")
+
+
+def check_root(stage):
+    """Test both fixed skins to the flap jamb and backlight return."""
+    mesh = triangles(stage,'CabinTrim HighWingTrim WingServices/RootNose')
+    x = np.arange(-32,33)*.025
+    y = np.arange(-46,11)*.025
+    z = upper_grid(mesh,x,y)
+    # Beyond the upper lip only the cabin fairing is fixed. Its last
+    # generator is at 1150 mm, before the roll onto the glass retainer.
+    inside = (y[:,None]>=-.840)|(abs(x)<=.575001)
+    if not np.isfinite(z[inside]).all() or np.any(z[inside]<.62):
+        raise ValueError("missing upper sheet between cabin and wing")
+    z[~inside] = np.nan
+    mirror = np.nanmax(abs(z-z[:,::-1]))*1000
+    print(f"roof mirror {mirror:.4f} mm")
+    if mirror>.1:
+        raise ValueError("roof halves disagree")
+    check_strip("roof span",z)
+    check_strip("roof chord",z.T)
+    # Repeat with a row on the actual header. The main grid stops
+    # 17 mm short of the bond and cannot catch a crease in that strip.
+    nose = upper_grid(mesh,x,.267-np.arange(13)*.025)
+    if not np.isfinite(nose).all() or np.any(nose<.8):
+        raise ValueError("missing header shoulder")
+    check_strip("header span",nose)
+    check_strip("header chord",nose.T)
+    # Follow the longitudinal crest across the sewn dorsal nose.
+    # The tight transverse bend of the fin is a formed leading edge.
+    tail = triangles(stage,'TailCone Fin')
+    crest = upper_grid(tail,np.array([0.]),-np.arange(73,117)*.025)
+    if not np.isfinite(crest).all():
+        raise ValueError("open dorsal joint")
+    check_strip("dorsal entry",crest.T)
+    # Test the cone on either side of the front fold from its start
+    # through the blade station. The first 50 mm includes the folded seam.
+    for side in (-1,1):
+        cheek = upper_grid(tail,side*np.arange(2,6)*.025,-np.arange(73,90)*.025)
+        if not np.isfinite(cheek).all():
+            raise ValueError("open dorsal cheek")
+        check_strip(f"dorsal cheek {side} across",cheek)
+        check_strip(f"dorsal cheek {side} along",cheek.T)
+
+
 def traces(stage):
     """Sample keel, crown, six flank generators, wing, bonnet and sill."""
     shell = triangles(stage, 'CabinWhite CabinGlass CabinTrim GearStruts TailCone TailServices/Seam TailServices/Enamel DoorRebates NoseCowlingWhite '
@@ -68,7 +136,7 @@ def traces(stage):
         xs = []
         for station,q,z in zip(stations,sections,low+fraction*(.504-low)):
             run = cut(q,2,z)
-            if len(run)==0 and 200<=station<=215 and fraction==.50:
+            if len(run)==0 and 200<=station<=225 and fraction==.50:
                 # Mid-height crosses the stabilizer opening. Test the vertical
                 # generator immediately below the root instead of the void.
                 run = cut(q,2,.245)
@@ -90,6 +158,7 @@ def traces(stage):
 
 def check_fairness(stage):
     """Rank all bends and enforce the tolerance on the straight shell runs."""
+    check_root(stage)
     worst = 0.
     for label, stations, values, start, end in traces(stage):
         bend = np.diff(np.array(values)*1000,2)

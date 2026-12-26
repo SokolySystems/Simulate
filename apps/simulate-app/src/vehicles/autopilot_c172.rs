@@ -95,7 +95,7 @@ impl AutopilotC172 {
             heading_rad,
             engine_start,
             gear_height_m: C172_GEAR_HEIGHT_M,
-            pitch_rad: 0.0,
+            pitch_rad: super::C172_PARKED_PITCH_RAD,
         };
         Self::around(build_parked_fdm(pkg, &stance, cycle())?, utc, weather)
     }

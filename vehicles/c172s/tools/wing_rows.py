@@ -59,7 +59,7 @@ def routes(side,face):
         pts = np.linspace(a,b,max(2,round(np.linalg.norm(a-b)/step)+1))
         mask = (((pts[:,None]-center)/radius)**2).sum(2).min(1)>1.
         x,y = pts.T
-        mask &= ~((x< -lights.landing_x[0])&(x> -lights.landing_x[1])&(y>.40))
+        mask &= ~((x< -lights.landing_x[0])&(x> -lights.aperture_x[1])&(y>.40))
         # Stop fixed rows at the corresponding fold, clear of the slots.
         mask &= (abs(x)>5.19) | (y>np.interp(abs(x),xs,limits)+.006)
         mask &= (abs(x)<5.19) | (y>tip_limit)
@@ -73,24 +73,46 @@ def install(assembly):
     services = assembly.group('Airframe/WingServices','wing_hardware')
     group = assembly.group('Airframe/Rivets','wing_hardware')
     for s,hand in ((-1,'Left'),(1,'Right')):
-        heads = Fasteners(group('Rivet','Wing'+hand))
+        heads = Fasteners(group('Enamel','Wing'+hand))
         for face in (-1,1):
-            edge = services('LapEdge','UpperSkinJoints' if face>0 else 'SparLaps')
+            edge = (services('LapEdge','UpperSkinJoints') if face>0
+                    else services('PaintLap','SparLaps'))
+            # Adjacent grid cells can still put two rolled rims on one seat.
+            # The surveyed lower spar heads have priority at row crossings.
             used = set()
+            cells = {}
+            def register(q):
+                cells.setdefault(tuple(np.floor(q/.005)), []).append(q)
+            if face < 0:
+                spar = assembly.meshes['Airframe/Rivets/Spar'+hand]
+                for ring in spar.points:
+                    register(ring[:8,:2].mean(0))
             for row,pts,ok in routes(s,face):
                 if row.kind=='rivet':
                     for q in pts[ok]:
                         key = tuple(np.round(q/.006))
-                        if key not in used:
-                            p,n = host.seat(q,face)
-                            heads.head(p,n)
-                            used.add(key)
+                        if key in used:
+                            continue
+                        i,j = np.floor(q/.005)
+                        if any(np.linalg.norm(p-q) < .0047
+                               for u in (i-1,i,i+1) for v in (j-1,j,j+1)
+                               for p in cells.get((u,v), ())):
+                            continue
+                        place = heads.flush if face>0 else heads.head
+                        place(*host.seat(q,face))
+                        register(q)
+                        used.add(key)
                     continue
                 if row.y0_m>.35:
                     # The cap seam rolls around the nose with the section.
                     ok &= pts[:,1] < (.325 if row.id.endswith('23.625') else row.y0_m-.003)
                 for a,b in np.diff(np.r_[False,ok,False].astype(int)).nonzero()[0].reshape(-1,2):
                     if b-a>=2:
-                        lap(edge,host,face,pts[a],pts[b-1],.68,.029)
+                        lap(edge,host,face,pts[a],pts[b-1],.65 if face>0 else .48,.029)
         for r in records(s,1,('fastener',)):
-            stud(services('BrakeSteel','DoublerScrews'),*host.seat(xy(r,s),1),.005)
+            # Two dark edges in 0454 resolve to one annulus in 0455.
+            p,n = host.seat(xy(r,s),1)
+            services('BrakeSteel','DoublerScrews').revolve(p,n,[
+                (-.001,.010),(.0008,.010),(.0011,.0092),(.0011,.005),(-.001,.005)
+            ],16,True)
+            services('Enamel','DoublerHeads').bar(p-.001*n,p+.002*n,.005,12)

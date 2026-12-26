@@ -38,7 +38,7 @@ def strut(assembly, side, hand):
 PITOT_PORTS = ((-1.5246, 0.2752), (-1.735, 0.062))
 
 
-def pitot_ports(mesh, skin, group, ports=None):
+def pitot_ports(mesh, skin, group, ports=None, mount=None):
     """Roll each cover over the wing section, with its three countersunk screws."""
     from skin_mesh import grid, joint, pierce, stud
 
@@ -51,13 +51,23 @@ def pitot_ports(mesh, skin, group, ports=None):
     )
     if ports is None:
         ports = zip(PITOT_PORTS, (.078,.080))
-    for (center,radius),pattern in zip(ports,bolts):
+    # The two surveyed openings touch some of the same support triangles.
+    # Replace one contiguous patch so the second cut cannot consume the first rim.
+    ports = list(ports)
+    rims = [np.array([skin.point(c + r * d, -1) for d in radial]) for c, r in ports]
+    points = np.vstack(rims)[:, :2]
+    center = (points.min(0) + points.max(0)) / 2
+    guides = [] if mount is None else [
+        skin.point(mount + [x, y], -1)
+        for x in (-.019, 0., .019) for y in (-.033, 0., .033)
+    ]
+    pierce(mesh, center, np.ptp(points, axis=0)/2 + .004, 2, -1, rims[0],
+           other_holes=rims[1:], guides=guides)
+    for (center, radius), pattern, outer in zip(ports, bolts, rims):
         def loop(r, lift):
             return np.array([skin.point(center + r * d, -1, lift) for d in radial])
 
-        outer = loop(radius, 0)
         lip = loop(radius - 0.0013, 0)
-        pierce(mesh, center, radius + 0.006, 2, -1, outer)
         joint(group("Seam"), outer, lip, -Z, 0.0025)
         lid = group("Enamel")
         rings = [lip, loop(radius - 0.003, 0.0009), loop(radius-.010, 0.0016),

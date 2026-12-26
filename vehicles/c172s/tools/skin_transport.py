@@ -3,18 +3,16 @@
 import numpy as np
 from pxr import Gf, Sdf, UsdGeom
 from airframe_map import jacobian, map_point
-from stations import DISC_Y, THRUST_Z, NOSE_AXLE, main_axle
+from stations import DISC_Y, THRUST_Z
 from surfaces import unit
 from wing_survey import mount as hinge
 
 
 def _mounts(assembly, base):
     """Recover and move inherited joint origins without baking control motion."""
+    # stations.place has already set the final, unloaded wheel mounts.
     origins = {
         "Powerplant/PropellerHub": (0., DISC_Y-.050, THRUST_Z),
-        "LandingGear/NoseWheel": NOSE_AXLE,
-        "LandingGear/WheelLeft": main_axle(-1),
-        "LandingGear/WheelRight": main_axle(1),
     }
     for path in assembly.meshes:
         if path.startswith("ControlSurfaces/"):

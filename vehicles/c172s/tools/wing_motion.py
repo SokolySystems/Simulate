@@ -6,43 +6,115 @@ import wing_data as wd
 import wing_survey as foil
 
 
-def sections(mesh,name,samples,side,origin):
+def pressing_grid(mesh, rows, entries, reverse):
+    """At the foot of a bead use the tangent of the adjoining flat sheet."""
+    from skin_mesh import grid
+    from surfaces import weighted_normals
+    grid(mesh, rows, reverse)
+    flat = np.array([height == 0 for _, height in entries])
+    # Only use faces between unraised stations for the web. Keep the
+    # shoulder normals on the crown, and the existing nose and hem rolls.
+    land = np.repeat(flat, rows.shape[1])
+    points = mesh.points[-1]
+    faces = mesh.faces[-1] - (mesh.count - len(points))
+    faces = faces[land[faces].all(axis=1)]
+    ids, local = np.unique(faces.ravel(), return_inverse=True)
+    if len(ids):
+        mesh.normals[-1][ids] = weighted_normals(points[ids],local.reshape(-1,3))
+
+
+def sections(part,name,samples,side,origin):
     """Cap every open bay and bridge only the hem behind each bracket."""
     from skin_mesh import grid
     flap = name=='Flap'
+    mesh = part("Enamel","Surface")
     width = foil.gear(flap).slot_half_width
     centers = sorted(foil.slots(flap))
+    # The flat shoulder can end at a rib. Retain the crest on the
+    # aft pressing even when the drive cut comes close to the last land.
     entries = [(x,h) for x,h in samples if abs(h-.0023)>1e-6 and
-               all(abs(x-u)>width+.004 for u in centers)]
+               all(abs(x-u)>width+(.0008 if h else .004) for u in centers)]
     for u in centers:
         entries.extend([(u-width,0),(u+width,0)])
     entries.sort()
     rows = np.array([foil.moving(side*x,flap,h)-origin for x,h in entries])
     slots = [entries.index((x-width,0)) for x in centers]
     reverse = side<0
-    # Lower and upper sheets behind the rectangular well are continuous.
-    grid(mesh,rows[:,:4],reverse)
-    grid(mesh,rows[:,-4:],reverse)
+    if flap:
+        return flap_wells(part,mesh,rows,slots,entries,side)
+    # IPC 57-60. Carry the underside of the stamping to the rolled nose
+    # between the hinge ribs. Only the upper return is cut back for the fork.
+    from skin_mesh import patch
+    # The flat lower land departs from its chord by under 0.02 mm.
+    # Avoid two redundant subdivisions along every pressing.
+    rows = np.delete(rows,[2,3],axis=1)
+    pressing_grid(mesh,rows[:,:7],entries,reverse)
+    pressing_grid(mesh,rows[:,-5:],entries,reverse)
     grid(mesh,rows[:,[-1,0]],reverse)
     for i in slots:
-        grid(mesh,rows[i:i+2, [3,-4]],reverse)
+        folds = np.array([pocket(row) for row in rows[i:i+2]])
+        for k in range(folds.shape[1]-1):
+            grid(mesh,folds[:,k:k+2],reverse)
     for a,b in zip([0]+[i+1 for i in slots],slots+[len(rows)-1]):
-        grid(mesh,rows[a:b+1,3:-3],reverse)
+        pressing_grid(mesh,rows[a:b+1,6:-4],entries[a:b+1],reverse)
         for i,flip in ((a,reverse),(b,not reverse)):
-            row = rows[i] if i in (0,len(rows)-1) else rows[i,3:-3]
-            n = len(row)
-            j = np.arange(n//2)
-            from surfaces import triangles
-            f = triangles(j[:-1],n-1-j[:-1],n-2-j[:-1],j[1:])
-            f = np.vstack((f,[j[-1],n-1-j[-1],j[-1]+1]))
-            mesh.add(row,f[:,::-1] if flip else f)
+            row = rows[i]
+            if i not in (0,len(rows)-1):
+                row = np.vstack((row[6:-4],pocket(row)[-2:0:-1]))
+            patch(mesh,row,axes=(1,2),flip=not flip)
+
+
+def pocket(row):
+    """Lower skin folded inward below the bearing, then up the rear face."""
+    return np.vstack((row[6], row[5]+.004*Z, row[2]+.004*Z, row[-5]))
+
+
+def flap_wells(part,mesh,rows,slots,entries,side):
+    """Nose cutouts. The roller tracks enter below, the drive above the bend."""
+    from skin_mesh import patch,grid
+    reverse = side<0
+    lids = part("Enamel","WellLids")
+    width = wd.fixtures["flap_track"]["rim_half_mm"]*.001
+    grid(mesh,rows[:,[-1,0]],reverse)
+    for i in slots:
+        u = .5*(entries[i][0]+entries[i+1][0])
+        drive = abs(u-wd.flap.push_ws*wd.INCH)<1e-6
+        start = 16 if drive else 8
+        wall = []
+        for j,sign in ((i,-1),(i+1,1)):
+            row = rows[j]
+            if not drive:
+                # Round the two aft corners. Open out to full roller clearance
+                # above the visible turn at the mouth of the track.
+                inset = wd.flap.slot_half_width-width
+                # The nose kicks forward locally around the flange in
+                # 0478, then returns to the unbroken lower pressing.
+                row[13:17,1] += [.00035,.00155,.00185,.00055]
+                row[13:17,2] -= [.00025,.00135,.00155,.0005]
+                row[8:17,0] += side*wd.fixtures["flap_track"]["rim_offset_mm"]*.001
+                row[8:17,0] -= side*sign*(inset+np.array([.0032,.00095,0,0,0,0,0,0,0]))
+            low = row[start:3:-1]+.00165*Z
+            low[:,0] = row[0,0]
+            if drive:
+                low[0,1] -= .0015
+            inner = np.vstack((low,row[-5:-10:-1]-.00165*Z))
+            wall.append(np.vstack((row[start],inner,row[-9])))
+            patch(lids,np.vstack((row[start:-8],inner[::-1])),axes=(1,2),
+                  flip=(sign<0)==reverse)
+        grid(lids,wall,reverse)
+        grid(mesh,rows[i:i+2,:start+1],reverse)
+        grid(mesh,rows[i:i+2,-9:],reverse)
+    for a,b in zip([0]+[i+1 for i in slots],slots+[len(rows)-1]):
+        pressing_grid(mesh,rows[a:b+1],entries[a:b+1],reverse)
+    patch(mesh,rows[0],axes=(1,2),flip=not reverse)
+    patch(mesh,rows[-1],axes=(1,2),flip=reverse)
 
 
 def roller(x,j):
     """The front and rear wheels of each support follow different slots."""
     p = foil.pin(x,True)
     d = wd.flap.roller_depths[j]
-    return p+[0,d-wd.flap.pivot_depth,(.020,.001)[j]]
+    return p+[0,d-wd.flap.pivot_depth,.017]
 
 
 def travel(x,p,t):
@@ -54,44 +126,17 @@ def travel(x,p,t):
             +t*np.array(wd.flap.travel_m))
 
 
-def shields(part, origin, side, flap):
-    """Blind the hardware wells with folded access plates fastened to the end ribs."""
-    from skin_mesh import grid
-    from surfaces import triangles
-    width = foil.gear(flap).slot_half_width
-    plate = part("Enamel","WellLids")
-    for u in foil.slots(flap):
-        # Roll the flap cover over the rail. On the aileron the hinge and
-        # drive enter from above the lower return instead.
-        sections = []
-        for x in (side*u-width, side*u+width):
-            row = foil.moving(x,flap,0)-origin
-            edge = row[::-1][3:6] if flap else row[3:8]
-            v = Z if flap else -Z
-            outer = edge-.001*v
-            inner = outer-.0014*v
-            inner[-1] -= (.001 if flap else .005)*v
-            sections.append(np.vstack([outer,inner[::-1]]))
-        sections = np.array(sections)[::1 if flap else -1]
-        grid(plate,sections,True,True)
-        j = np.arange(len(edge)-1)
-        n = len(sections[0])-1
-        faces = triangles(j,j+1,n-j-1,n-j)
-        plate.add(sections[0],faces)
-        plate.add(sections[1],faces[:,::-1])
-
-
 def rod_ends(x):
     """The drive tube is carried with the carriage. Its aft eye spans the well."""
-    aft = foil.pin(x,True)-.042*Y
-    return aft,aft+wd.flap.rod_length*unit(Y-.15*Z)
+    aft = foil.pin(x,True)+.004*Y+.017*Z
+    return aft,aft+(wd.flap.rod_length-.044)*unit(Y-.26*Z)
 
 
 def drive_guide(hw,x):
     """Reconstructed clevis ways on the forward end of the actuator.
 
     The photo set hides the drive inside the cove. Capturing its stroke
-    between two cheeks keeps the 8.83 inch eye spacing without another
+    between two cheeks leaves 44 mm concealed inside the spar without another
     simulator channel. The moving eye runs on the same stroke as the trucks.
     """
     a = foil.mount('FlapRight' if x>0 else 'FlapLeft')[1]
@@ -99,7 +144,7 @@ def drive_guide(hw,x):
     def strut(p,q,r):
         hw("Forging","TrackAnchor").bar(*foil.jig([p,q]),r,6)
     for side in (-1,1):
-        mid = end+side*.008*a
+        mid = end+side*.00805*a
         path = np.array([travel(x,mid,t) for t in np.linspace(0,1,9)])
         t = unit(np.gradient(path,axis=0))
         path[0] -= .008*t[0]
@@ -120,7 +165,6 @@ def drive_guide(hw,x):
 
 def carriages(part,origin,s,flap):
     """Moving cheek plates and wheels, or upper hinge barrels and lower balance strip."""
-    shields(part,origin,s,flap)
     def tube(label,material,start,end,r):
         a,b = foil.jig([start,end])-origin
         part(material,label).bar(a,b,r,8)
@@ -132,7 +176,7 @@ def carriages(part,origin,s,flap):
         bounds = [wd.CONTROLS['Aileron'][0],*sorted(foil.slots(False)),wd.CONTROLS['Aileron'][1]]
         for left,right in zip(bounds,bounds[1:]):
             xs = np.linspace(left+.019,right-.019,6)
-            pts = [foil.bank(s*x,foil.depth(x,False)+.018,-1)+.001*Z for x in xs]
+            pts = [foil.bank(s*x,foil.depth(x,False)+.018,-1)+.008*Z for x in xs]
             part('Forging','BalanceWeight').sweep(foil.jig(pts)-origin,.004,Y,6)
         return
     for x in wd.HINGES['Flap']:
@@ -144,20 +188,44 @@ def carriages(part,origin,s,flap):
     # Push-pull rod from the centre station clevis to the rear spar passage.
     p,end = rod_ends(s*wd.flap.push_ws*wd.INCH)
     tube('FlapHangers','Forging',p-.018*a,p+.018*a,.006)
-    tube('FlapRod','Chrome',p,end,.0048)
-    tube('FlapRod','Chrome',end-.0108*a,end+.0108*a,.0038)
+    tube('FlapRod','Chrome',p,end,.00305)
+    tube('FlapRod','Chrome',end-.011*a,end+.011*a,.0038)
 
 
 def passages():
-    """Cut the lower flange and the two drive penetrations at their local heights."""
+    """Pierce the two rear webs for the control drives only."""
     for s in (-1,1):
-        for x in wd.HINGES['Flap']:
-            p = foil.bank(s*x,foil.lower_depth(x,True)+.012,-1)
-            yield p*1000+Y,(33,27,38)
         for flap,x in ((True,wd.flap.push_ws*wd.INCH),(False,wd.sockets.rod_mm[0][0]*.001)):
             p = foil.pin(s*x,flap)
             y = foil.bank(s*x,foil.gear(flap).web_depth,1)[1]
             yield (1000*p[0],1000*y,1000*p[2]-(24 if flap else 30)),(24,30,39)
+
+
+def tongue(hw,x):
+    """Flat track extension and angled backing cheek inside the short mouth."""
+    side = np.sign(x)
+    ref = foil.pin(x,True)
+    # Coordinates relative to the roller datum. Bend beneath the nose
+    # into the two track cheeks, leaving the pressed lips free to move.
+    def pt(y,z,u=0.):
+        return foil.jig(ref + np.array([side*u,y,z])*.001)
+    arm = hw("PaintLap","GuideBlade")
+    # Lower flange, angled cheek and return up to the guide channel.
+    def plate(mesh,points,w):
+        from skin_mesh import grid,patch
+        loop = [np.array([pt(y,z,u+edge*w/2) for y,z,u in points]) for edge in (-1,1)]
+        grid(mesh,loop,side<0,True)
+        patch(mesh,loop[0],axes=(1,2),flip=side>0)
+        patch(mesh,loop[1],axes=(1,2),flip=side<0)
+    # The pale folded lip and the exposed edge of the inclined flange are
+    # distinct in the reverse view. Both are part of the stationary guide.
+    plate(arm,[(57,-47,-.7),(101,-42.5,-.7),(101,-41,-.7),(57,-45.5,-.7)],11.6)
+    plate(hw("Forging","GuideCheek"),[(57.5,-46,4.9),(98,-41.5,4.9),
+                                      (96,8,4.9),(69,8,4.9)],1.45)
+    flange = hw("Rivet","GuideFlange")
+    plate(flange,[(57.2,-48,2),(98,-43.6,5),(98,-42.35,5),(57.2,-46.75,2)],4.)
+    plate(flange,[(57.2,-47.35,-6.1),(98,-43,-6.1),
+                  (98,-37,-6.1),(65,-43,-6.1)],1.)
 
 
 def tracks(hw,x):
@@ -185,9 +253,6 @@ def tracks(hw,x):
         bar('TrackAnchor',anchor,path[0],.003)
         bar('TrackBed',anchor-.014*Z,anchor+.014*Z,.0035)
         bar('Runner',anchor-.014*Z,path[0]-h*n[0],.0018)
-    for sign in (-1,1):
-        line = [foil.bank(x+sign*.018,d,-1)-.0014*Z for d in np.linspace(foil.lower_depth(x,True),wd.flap.web_depth-.006,3)]
-        hw('Oxide','SlotReturn').sweep(foil.jig(line),.001,X,6)
 
 
 def linkage(hw,s):
@@ -195,6 +260,7 @@ def linkage(hw,s):
     drive_guide(hw,s*wd.flap.push_ws*wd.INCH)
     for x in wd.HINGES['Flap']:
         tracks(hw,s*x)
+        tongue(hw,s*x)
     for x in wd.HINGES['Aileron']:
         p = foil.pin(s*x,False)
         q = foil.bank(s*x,wd.aileron.web_depth-.00415,1)
