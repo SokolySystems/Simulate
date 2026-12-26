@@ -85,7 +85,7 @@ fn check_landmarks(
     tail: &str,
 ) -> Result<(Resection, String), AppSimError> {
     let solution = exterior(model)?;
-    let lever = feature(model, "/Airframe/Doors/Right/Chrome")?;
+    let lever = feature(model, "/Airframe/Doors/Right/LatchPull")?;
     let projected = solution
         .pose
         .project(lever)
