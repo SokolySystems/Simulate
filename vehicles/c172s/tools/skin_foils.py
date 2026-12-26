@@ -383,6 +383,10 @@ def elevator(assembly, s, hand):
                 0.0017,
             )
         )
+    # The balance blends into the pressed sheet at the pin. The old
+    # section added its full half thickness above the sheet reference.
+    for row in tip:
+        row[:, 2] -= np.interp(row[:, 1], [-.36, -.09, .02, .161], [.001, .027, .025, .006])
     foil(part("WhitePaint", "BalanceHorn"), tip, s < 0)
     cap_edge(part, s)
     # The inboard starboard wick moves with the trim tab.
@@ -447,10 +451,19 @@ def stabilizer_lip(assembly, side):
     """Aluminium return above the hinge tube. The aft hem stands clear of its sweep."""
     lip = assembly.group("Airframe/TailServices", "cabin_exterior")("Enamel", "StabilizerLip")
     # Positive winding in YZ as the loft advances along X.
-    section = np.array([[0.040, 0.0349], [0.008, 0.0360], [0.008, 0.0348],
-                        [0.040, 0.0331]])
-    rings = [ELEV + np.column_stack((np.full(len(section), x), section)) for x in
-             np.linspace(0.087 * side, 1.539 * side, 25)]
+    # 0451/0475 with 0476/0477 and 0449 with 0474. The forward
+    # lip is continuous across each opening. The moving hem stays put.
+    from airframe_map import tail_station
+    rings = []
+    for x in np.linspace(.087, 1.539, 51):
+        station = tail_station(x)
+        shift = np.interp(station, [.18, .554, .844, 1.527], [22, 24, 19, 10])
+        # Invert the smooth return offset applied by _tailplane.
+        runs = np.linspace(.008, .035, 201)
+        t = (runs-.008)/.027
+        edge = np.interp(.008 + .001*shift, runs+.007*t*t*(3-2*t), runs)
+        section = np.array([[.042, .0349], [edge, .036], [edge, .0348], [.042, .0331]])
+        rings.append(ELEV + np.column_stack((np.full(4, x * side), section)))
     rings = np.array(rings if side > 0 else rings[::-1])
     for i in range(4):
         grid(lip, rings[:, [i, (i + 1) % 4]])
@@ -623,10 +636,19 @@ def rudder(assembly):
         te = rudder_te(z)
         # The lower rolled nose swells over the bearing, then tapers
         # rapidly to the narrow lower hem at the elevator cutout.
-        radius = np.interp(z, [-.447, -.28, -.21, -.145, -.080, .02, .23, .4, .6],
-                           [.033, .028, .032, .061, .086, .087, .049, .035, .032])
+        radius = np.interp(z, [-.447, -.28, -.21, -.145, -.080, .02, .15, .23, .4, .6],
+                           [.033, .028, .032, .060, .060, .062, .064, .049, .035, .032])
+        # The port run below the flash is 59–61 mm off centre on
+        # 0448, 0449, 0450 and 0473. Tuck the leading arc inside
+        # the stationary return without narrowing the straight skin.
+        relief = np.interp(z, [-.145, -.080, .02, .15, .23], [0, .011, .009, .033, 0])
         # 0448 and 0452 show a continuous flat sheet across the rudder.
         yz = wedge(0, y - radius, 0, radius, te, 0, 0, .00165)
+        yz[:, 1] -= relief * np.clip((yz[:, 1] - y + radius)/radius, 0, 1)
+        # Leave the lug socket full width. Relieve the corner where
+        # the radius passes under the fixed hem at full deflection.
+        turn = np.interp(z, [-.08, .01, .08, .15, .23], [0, .002, .006, .007, 0])
+        yz[:, 2] *= 1 - turn/radius * np.clip((yz[:, 1]-y+radius)/.012, 0, 1)
         height = np.full(len(yz), z, dtype=float)
         if z > 1.373:
             height += .013*np.clip((yz[:, 1]+5.770)/.245, 0., 1.)

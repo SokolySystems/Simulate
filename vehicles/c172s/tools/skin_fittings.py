@@ -130,7 +130,7 @@ def supports(assembly, side, hand, wing):
     axle_cuff(assembly, side, hand, end, end - outer, spring, lap_shift)
     if side == -1:
         # Small cast step on the port leg only. Move it with the spring.
-        pad = center + .511 * travel + .0104 * Y + .100 * Z - end
+        pad = center + .511 * travel + np.array(FIXTURES["boarding_mm"])*.001 - end
         name = "BoardingTread"
         tread = assembly.group("Airframe", "spring_left")("Enamel", name)
         assembly.origins["Airframe/" + name] = end
@@ -612,11 +612,18 @@ def clevis_seat(hw, moving, p, q, station):
     from skin_foils import socket_setback
 
     fixed = hw("Forging")
-    fixed.box(p + 0.033 * Y, (0.043, 0.010, 0.047), 0.003, 3)
-    fixed.box(p + 0.014 * Y + .014 * Z, (0.003, 0.045, 0.024), 0.0012, 3)
+    # The web and its feet use the pin datum. The slot sides are
+    # folded ribs on the moving member (MM hinge access, 0474/76/77).
+    fixed.box(p + .038 * Y, (.043, .007, .041), .002, 3)
+    hanger = hw("Brushed", "PocketHanger")
+    hanger.box(p + .016 * Y, (.0032, .040, .018), .0012, 3)
+    hanger.bar(p - .0017 * X, p + .0017 * X, .0098, 18)
     # Rolled hinge sockets show their dark internal webs in 0474–0477.
     span = .057 if station > 1 else .041
     setback = socket_setback(station)
+    for sign in (-1, 1):
+        rib = q + sign * (span/2 - .0012) * X
+        moving("Forging", "ClosingRibs").box(rib - .001*Y, (.0018, .027, .043), .0006, 2)
     floor = q - .019 * Z + (.026 - setback) * .5 * Y
     moving("Oxide", "SocketFloor").box(floor, (span, .018 + setback, .002), .00065, 2)
     moving("Oxide", "SocketWeb").box(q - (setback - .004) * Y, (span, .002, .056), .0007, 2)
@@ -634,10 +641,10 @@ def clevis_seat(hw, moving, p, q, station):
             (-.003, .027)], 24, True)
         moving("Oxide", "TipWell").box(q + .035 * sign * X - .008 * Z,
                                         (.006, .045, .022), .002, 3)
-        hw("Enamel", "TipReturn").box(p + .011 * Y + .033 * Z, (.048, .004, .005), .001, 3)
+        hw("Enamel", "TipReturn").box(p + .022 * Y + .033 * Z, (.048, .004, .005), .001, 3)
     for side in (-1, 1):
-        foot = p + 0.012 * side * X + 0.028 * Y + 0.012 * Z
-        hw("Fasteners").bar(foot, foot - 0.0016 * Y, 0.0038, 12)
+        foot = p + 0.012 * side * X + 0.0345 * Y + 0.008 * Z
+        hw("Fasteners").bar(foot, foot - 0.0018 * Y, 0.0038, 6)
         jaw = q + side * 0.004 * X
         moving("Forging", "Clevis").box(
             jaw - 0.011 * Y, (0.002, 0.038, 0.017), 0.0009, 3
@@ -1001,8 +1008,6 @@ def build(assembly):
     ports(assembly, Cast(assembly.meshes["Airframe/HighWingTrim"], 2))
     lamps(assembly)
     tail_hinges(assembly)
-    undercarriage.fork(assembly)
-    undercarriage.wheel(assembly, "NoseWheel", "nose_wheel", 0)
     for side in (-1, 1):
         undercarriage.brakes(assembly, side)
         undercarriage.weathered_main(assembly, side)

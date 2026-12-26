@@ -321,9 +321,9 @@ P.cowl.4,screw,body,yz,1061.424,36.194,6.6,0436,9.36
 P.cowl.5,screw,body,yz,1245.079,38.259,6.6,0436,0.111
 P.cowl.6,screw,body,yz,1435.602,40.346,6.6,0436,0.088
 P.cowl.7,screw,body,yz,1627.586,38.88,6.6,0436,0.042
-P.cowl.8,screw,body,yz,1829.136,34.298,6.6,0436,0.328
+P.cowl.8,screw,body,yz,1822.475,38.976,6.6,0436,0.001
 P.cowl.9,screw,body,yz,1053.863,130.223,6.6,0462,0.468
-P.cowl.10,screw,body,yz,1888.039,71.107,6.6,0436,0.249
+P.cowl.10,screw,body,yz,1881.1,75.2,6.6,0436 0437,2.107
 P.cowl.11,screw,body,yz,1136.058,-165.856,6.6,0436,0.157
 P.cowl.12,screw,body,yz,1134.092,-390.303,6.6,0436,0.302
 S.cowl.0,screw,body,yz,841.152,294.931,6.6,0457,0.279
@@ -333,7 +333,7 @@ S.cowl.4,screw,body,yz,1433.019,37.109,6.6,0457,0.152
 S.cowl.5,screw,body,yz,1623.133,39.429,6.6,0457,0.039
 S.cowl.6,screw,body,yz,1819.077,41.27,6.6,0457,0.116
 S.cowl.7,screw,body,yz,1052.468,130.613,6.6,0457,0.127
-S.cowl.8,screw,body,yz,1883.589,75.526,6.6,0457,0.09
+S.cowl.8,screw,body,yz,1882.9,75.9,6.6,0457,0.412
 S.cowl.9,screw,body,yz,1136.232,-167.952,6.6,0457,0.125
 S.cowl.10,screw,body,yz,1138.849,-385.079,6.6,0457,0.161
 S.cowl.1,screw,deck,xy,368.989,1029.227,6.6,0459,0.882
@@ -384,14 +384,14 @@ S.outline.12,outline,body,yz,822.24,-67.533,,0458,
 S.outline.13,outline,body,yz,807.682,-64.392,,0458,
 S.outline.14,outline,body,yz,798.377,-55.908,,0458,
 S.outline.15,outline,body,yz,795.082,-42.661,,0458,
-P.step.0,step,body,yz,671.991,-407.252,,0435+0436,7.801
-P.step.1,step,body,yz,745.001,-402.648,,0435+0436,7.801
-P.step.2,step,body,yz,598.981,-411.856,,0435+0436,7.801
-S.step.0,step,body,yz,686.554,-402.676,,0457+0458,11.375
-S.step.1,step,body,yz,761.207,-399.947,,0457+0458,11.375
-S.step.2,step,body,yz,611.901,-405.405,,0457+0458,11.375
-S.oil.1,button,fixed_deck,xy,285.901,1140.489,2.9,0459,0.409
-S.oil.2,button,fixed_deck,xy,319.188,1143.196,2.9,0459,0.249
+P.step.0,step,body,yz,670.935,-410.199,,0435+0436,5.307
+P.step.1,step,body,yz,741.876,-405.595,,0435+0436,5.307
+P.step.2,step,body,yz,599.993,-414.803,,0435+0436,5.307
+S.step.0,step,body,yz,686.94,-403.042,,0457+0458,9.84
+S.step.1,step,body,yz,757.097,-400.313,,0457+0458,9.84
+S.step.2,step,body,yz,616.783,-405.771,,0457+0458,9.84
+S.oil.1,button,fixed_deck,xy,287.716,1143.929,2.9,0459,0.409
+S.oil.2,button,fixed_deck,xy,319.458,1144.619,2.9,0459,0.249
 S.oil.3,button,fixed_deck,xy,357.282,1154.245,2.9,0459,0.095
 S.oil.4,button,fixed_deck,xy,388.185,1183.177,2.9,0459,0.016
 S.oil.5,button,fixed_deck,xy,365.191,1279.674,2.9,0459,0.066

@@ -186,10 +186,13 @@ def face_y(x, z):
     # each duct. These are separate bends in sections through 0437 and 0440.
     edge = np.exp(-((np.abs(x) - 0.399) / 0.068)**2 - ((z - 0.039) / 0.141)**2)
     head = np.exp(-((np.abs(x) - 0.232) / 0.079)**2 - ((z - 0.186) / 0.055)**2)
-    face += 0.0138 * head - 0.0275 * edge
+    face += 0.0138 * head - 0.0261 * edge
     # Ease into the inclined induction flange, including the two straight sides.
     w = np.clip((0.188 - np.abs(x)) / 0.073, 0, 1) * np.clip((-0.226 - z) / 0.09, 0, 1)
-    return face + w*w*(3 - 2*w) * (1.795 + 0.518 * (z + 0.391) - face)
+    face += w*w*(3 - 2*w) * (1.795 + 0.518 * (z + 0.391) - face)
+    # The paired 0437 / 0441 chin fasteners sit on the convex section
+    # above the filter. Taper the rise to zero at the screen frame.
+    return face + .0196*np.exp(-((z+.284)/.054)**2 - (x/.131)**4)
 
 
 with (Path(__file__).resolve().parents[1] / "design/bowl_seats.csv").open() as stream:
@@ -263,6 +266,22 @@ def inlet(part, side):
     for row in rings[1:-1]:
         weight = .27 * np.clip((.25 - abs(row[:, 0])) / .06, 0, 1)
         row += weight[:, None] * (np.roll(row, -1, 0) + np.roll(row, 1, 0) - 2 * row)
+    # Stud centres constrain the inner cheek in the oblique and front
+    # views. Keep the outer joint ring connected to the bowl patch.
+    for j, row in enumerate(rings):
+        inset = np.interp(j, [0, 1, 2, 4, 6], [12, 15, 15.2, 11.4, 11.3])
+        d = (np.arange(len(line)) - 60 + 33) % 66 - 33
+        row[:, 0] -= side * .001 * inset * np.exp(-(d/4.9)**2)
+        # The lower quadrant of the back ring recedes below the studs.
+        # Match the inner split and the lower corner in 0437–0440.
+        arc = np.arange(len(line))
+        shape = np.interp(arc, [46, 50, 54, 56, 58, 59, 60], [0, -4, -9, 0, 7, 6, 0])
+        recess = np.interp(arc, [45, 50, 54, 57, 58, 59, 60], [0, 16, 29, 26, 24, 17, 0])
+        row[:, 0] += side * .001 * shape * (j/6)**2
+        row[:, 1] -= .001 * recess * (j/6)**3
+        row[:, 2] -= .009 * (j/6)**2 * np.exp(-((arc-54)/3.8)**2)
+        # Open the bottom of the throat up to the rolled lower edge.
+        row[:, 2] -= .001 * min(j*1.45, 6) * np.exp(-((d+15)/8)**2)
     grid(part("WhitePaint"), rings, side < 0, True)
     # Continue the split below the three screws along the inner return.
     # Including the diagonals keeps the bead on both triangles of each fold.
@@ -366,7 +385,7 @@ def cylinder_bank(part, side):
 
 def induction(part):
     """A recessed rectangular chin intake with an actual woven diagonal screen."""
-    p = np.array([0, 1.806, -0.3892])
+    p = np.array([0, 1.797, -0.3892])
     n = unit(Y - 0.518 * Z)
     up = np.cross(X, n)
     loops = []
@@ -375,12 +394,12 @@ def induction(part):
     # Measured from the top and bottom corners in 0437 and 0441. The front of
     # the frame overhangs the top edge of the mesh by another 8 mm.
     for width, top, bottom, depth, setback in [
-        (0.209, 0.085, -0.086, -0.011, 0),
-        (0.201, 0.083, -0.083, 0.003, 0),
-        (0.196, 0.0805, -0.0805, 0.007, 0),
-        (0.166, 0.042, -0.061, 0.007, 0),
-        (0.162, 0.0385, -0.059, 0.005, 0.0068),
-        (0.162, 0.0385, -0.059, -0.020, 0),
+        (0.215, 0.085, -0.086, -0.011, -.009),
+        (0.212, 0.088, -0.086, -.001, -.014),
+        (0.207, 0.0845, -0.083, 0.003, -.014),
+        (0.174, 0.043, -0.062, -.001, 0),
+        (0.166, 0.0385, -0.059, -.003, 0.003),
+        (0.166, 0.0385, -0.059, -0.020, 0),
     ]:
         u, v = chain(rounded(1, 1, 0.034, 4), 0.085, True).T
         row = p + np.outer(u * width, X) + np.outer(bottom + (v + 0.5) * (top - bottom), up)
@@ -389,16 +408,16 @@ def induction(part):
     part("Baffle").cap(loops[-1][::-1])
     for x in (-0.0637, 0.0637):
         dx, dh = bowl_seat(x, "rimScrew", "frame")
-        stud(part("Fasteners"), p + (x + dx) * X + (.0664 + dh) * up + .007 * n, n, .006)
+        stud(part("Fasteners"), p + (x + dx) * X + (.0664 + dh) * up + .012 * n, n, .006)
     # Clip wire centre lines against the rectangular throat and tuck ends into the wall.
     for direction in (-1, 1):
         for offset in np.arange(-0.114, 0.115, 0.0041):
-            a = max(-0.0592 if direction > 0 else -0.0387, (-0.0812 - offset) * 1.77)
-            b = min(0.0387 if direction > 0 else 0.0592, (0.0812 - offset) * 1.77)
+            a = max(-0.0592 if direction > 0 else -0.0387, (-0.0833 - offset) * 1.77)
+            b = min(0.0387 if direction > 0 else 0.0592, (0.0833 - offset) * 1.77)
             if b - a < 0.001:
                 continue
             line = [
-                p + (offset + t / 1.77) * X + t * direction * up - (0.004 + 0.00051 * direction) * n
+                p + (offset + t / 1.77) * X + t * direction * up - (0.007 + 0.00051 * direction) * n
                 for t in np.linspace(a, b, 5)
             ]
             part("Brushed", "WireScreen").sweep(line, 0.00050, n, 5)
