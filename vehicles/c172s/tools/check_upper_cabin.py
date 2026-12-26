@@ -7,12 +7,14 @@ import numpy as np
 from pxr import Usd, UsdGeom
 
 from cabin_stations import station
+from windscreen_trim import root_edge, header_land
 from check_canopy import intersections
 from check_detail import check, verify_mesh, verify_solid
 from headliner import fascia, rail, TAIL, NOSE
 
 ROOT = Path(__file__).resolve().parents[1]
-LIMITS = {"n642sp": 284061, "n172sp": 286366}
+# N172SP carries 5,387 additional positions on the instrument panel.
+LIMITS = {"n642sp": 281_000, "n172sp": 285_500}
 
 
 def turns(points, faces):
@@ -52,20 +54,16 @@ def check_glass_contacts(stage):
         points = np.asarray(mesh.GetPointsAttr().Get(), dtype=float)
         error = np.linalg.norm(points[None, :, :]-target[:, None, :], axis=2).min(1)
         check(error.max() < 1.e-6, f"{name} misses station curve by {error.max()*1000:g} mm")
-    # Revision 9 exports both glass faces at the notch and the header.
-    # The seal lands 6.5 mm inboard of the post line. The crown backs
-    # the 3.8 mm cord on the cabin side of the inner face.
+    # Fixed trim must follow the contours after every station revision.
+    data = {k: np.asarray(v) for k,v in rims.items() if isinstance(v,list)}
     for side, hand in ((-1, "Left"), (1, "Right")):
-        post = np.asarray(rims["post"+hand]) - [.0065*side, 0, 0]
+        post = data["post"+hand] - [.008*side, 0, 0]
         contact("PostSeal", post)
         contact("PostFlange", post-[.005*side, .002, 0])
-        inner = np.asarray(rims["notchInside"+hand])
-        thickness = inner - np.asarray(rims["notchOutside"+hand])
-        inward = thickness / np.linalg.norm(thickness, axis=1, keepdims=True)
-        contact("PostCrown", inner + .0076*inward - [.001*side, 0, 0])
-    inside = np.asarray(rims["headerInside"])
-    contact("HeaderReturn", inside-[0, 0, .0005])
-    contact("HeaderFelt", inside-[0, 0, .0001])
+        contact("PostCrown", root_edge(data, side, hand))
+    land = header_land(data)
+    contact("HeaderReturn", land)
+    contact("HeaderFelt", land+[0,.002,0])
 
 
 def check_sheet(stage):
@@ -80,7 +78,16 @@ def check_sheet(stage):
     liner = stage.GetPrimAtPath("/C172/Cabin/Lining/Headliner")
     p, f = verify_mesh(liner)
     normals = np.asarray(UsdGeom.Mesh(liner).GetNormalsAttr().Get())
-    turns(p, f[(normals[f, 2] < 0).all(axis=1)])
+    lower = f[(normals[f, 2] < 0).all(axis=1)]
+    upper = f[(normals[f, 2] > 0).all(axis=1)]
+    turns(p,lower)
+    # Coarsening must not invert a triangle or change the sheet gauge.
+    a,b,c = p[lower].transpose(1,0,2)
+    check((np.cross(b-a,c-a)[:,2]<0).all(), "folded headliner")
+    check(upper.shape==lower.shape and
+          np.allclose(p[upper[:,::-1]]-p[lower],[0,0,.002],atol=1e-6),
+          "uneven headliner thickness")
+    check_harness(stage)
     floor, tiles = verify_mesh(stage.GetPrimAtPath("/C172/Cabin/Lining/Carpet"))
     for fs, inches in ((42, 48), (76, 43)):
         y = station(fs)
@@ -107,9 +114,128 @@ def check_sheet(stage):
         print(f"minimum spar underside at y {y}: {1000*surface[:,2].max()+5:.2f} mm")
 
 
+def dot(a,b):
+    """Dot products on corresponding rows."""
+    return np.einsum('ij,ij->i',a,b)
+
+
+def gap(a,b):
+    """Shortest distance between triangle pairs, including edge crossings and parallel faces."""
+    best = np.full(len(a), np.inf)
+    for p,q in ((a,b),(b,a)):
+        u = q[:,1]-q[:,0]
+        v = q[:,2]-q[:,0]
+        n = np.cross(u,v)
+        area = np.maximum(dot(n,n),1e-30)
+        for j in range(3):
+            r = p[:,j]-q[:,0]
+            d = p[:,(j+1)%3]-p[:,j]
+            num = dot(r,n)
+            den = dot(d,n)
+            x = dot(np.cross(r,v),n)
+            y = dot(np.cross(u,r),n)
+            face = (x>=0)&(y>=0)&(x+y<=area)
+            best = np.minimum(best,np.where(face,num*num/area,np.inf))
+            t = np.divide(-num,den,out=np.full_like(num,-1.),where=den!=0.)
+            h = r+d*t[:,None]
+            x = dot(np.cross(h,v),n)
+            y = dot(np.cross(u,h),n)
+            best[(t>=0)&(t<=1)&(x>=0)&(y>=0)&(x+y<=area)] = 0
+    for j in range(3):
+        u = a[:,(j+1)%3]-a[:,j]
+        uu = np.maximum(dot(u,u),1e-30)
+        for k in range(3):
+            v = b[:,(k+1)%3]-b[:,k]
+            r = a[:,j]-b[:,k]
+            vv = np.maximum(dot(v,v),1e-30)
+            uv,ur,vr = dot(u,v),dot(u,r),dot(v,r)
+            s = np.clip((uv*vr-vv*ur)/np.maximum(uu*vv-uv*uv,1e-30),0.,1.)
+            t = np.clip((vr+uv*s)/vv,0.,1.)
+            s = np.clip((uv*t-ur)/uu,0.,1.)
+            w = r+u*s[:,None]-v*t[:,None]
+            best = np.minimum(best,dot(w,w))
+    return np.sqrt(best)
+
+
+def closest(a,b,limit):
+    """Prune by triangle bounds before measuring the metal and glazing clearances."""
+    lo,hi = b.min(1)-limit,b.max(1)+limit
+    left,right = a.min(1),a.max(1)
+    cut = ((hi>=left.min(0))&(lo<=right.max(0))).all(1)
+    if not cut.any():
+        return limit
+    ids = np.where(cut)[0]
+    lo,hi = lo[ids],hi[ids]
+    best = limit
+    for j in range(0,len(a),128):
+        i,k = np.where(((hi>=left[j:j+128,None])&(lo<=right[j:j+128,None])).all(2))
+        if len(i):
+            x,y = a[j+i],b[ids[k]]
+            dist = gap(x,y)
+            m = dist.argmin()
+            best = min(best,dist[m])
+    return best
+
+
+def front_clearance(parts):
+    """Require 3 mm between front trim and the glazing, root metal and air intake."""
+    skin = {k:a for k,a in parts.items() if k.startswith('Airframe/')}
+    liner = parts['Cabin/Lining/Headliner']
+    pairs = []
+    check("Airframe/CabinGlass" in skin, "missing front glazing")
+    for name, a in parts.items():
+        visor = 'Visor' in name or 'PivotPin' in name
+        if not visor and '/Windscreen/' not in name:
+            continue
+        targets = skin.copy()
+        if visor:
+            targets['Headliner'] = liner
+            for k, b in parts.items():
+                if k.startswith("Cabin/Frame/") or ("/Windscreen/" in k and
+                        k.rsplit("/",1)[1].startswith(("Pod", "Vent", "Post", "Root"))):
+                    targets[k] = b
+        for k, b in targets.items():
+            if ((a.min((0,1)) > b.max((0,1))+.005) | (a.max((0,1)) < b.min((0,1))-.005)).any():
+                continue
+            pairs.append((closest(a,b,.005),name,k))
+    gap_m,first,second = min(pairs)
+    print(f"front trim clearance {gap_m*1000:.3f} mm, {first} to {second}")
+    check(gap_m >= .003, "less than 3 mm at front trim or visor")
+
+
+def check_harness(stage):
+    """Inspect installed shoulder webbing at the two apertures and through the crossing."""
+    def triangles_for(path):
+        p,f = verify_mesh(stage.GetPrimAtPath("/C172/Cabin/"+path))
+        return p[f]
+    # Separate the shoulder runs by mesh connectivity, including their
+    # end faces. Ignore the lap straps below the shoulder guides.
+    web = triangles_for("FrontSeats/Strap")
+    web = web[web[:,:,2].max(1)>.32]
+    _,faces = np.unique(np.round(web,6).reshape(-1,3),axis=0,return_inverse=True)
+    faces = faces.reshape(-1,3)
+    labels = np.arange(faces.max()+1)
+    while True:
+        prev = labels.copy()
+        np.minimum.at(labels,faces,labels[faces].min(1)[:,None])
+        if np.array_equal(labels,prev):
+            break
+    groups = labels[faces[:,0]]
+    check(len(np.unique(groups)) == 2,"shoulder runs are disconnected or fused")
+    left,right = [web[groups==k] for k in np.unique(groups)]
+    check(min(t[:,:,2].max() for t in (left,right)) > .735,"short shoulder web")
+    gap = closest(left,right,.030)
+    plate = triangles_for("Lining/BeltAnchor")
+    rim = triangles_for("Lining/WebSlot")
+    throat = min(closest(web,plate,.010),closest(web,rim,.010))
+    print(f"shoulder web spacing {gap*1000:.3f} mm, slot clearance {throat*1000:.3f} mm")
+    check(gap>0 and throat>0, "web contact at crossing or guide plate")
+
+
 def scene(stage, tail):
     """Keep the surrounding shell and glazing. Seats and visors must not conceal gaps."""
     names, blocks, labels = [], [], []
+    nose = {}
     count = 0
     for prim in Usd.PrimRange(stage.GetPseudoRoot(), Usd.TraverseInstanceProxies()):
         if not prim.IsA(UsdGeom.Mesh):
@@ -122,9 +248,6 @@ def scene(stage, tail):
             count += len(m.GetPointsAttr().Get())
         if not name.startswith(("/C172/Airframe/", "/C172/Cabin/Lining/",
                                 "/C172/Cabin/WindowReveals/", "/C172/Cabin/Frame/")):
-            continue
-        if "/Visor" in name or "SunVisors" in name:
-            verify_mesh(prim)
             continue
         points = np.asarray(m.GetPointsAttr().Get(), dtype=float)
         if points.size == 0:
@@ -141,6 +264,15 @@ def scene(stage, tail):
         tri = tri[((tri.min(1) <= hi) & (tri.max(1) >= lo)).all(1)]
         if not len(tri):
             continue
+        if tail == "n642sp":
+            # Include the whole acrylic in the side-window pose.
+            floor = .50 if ("Visor" in name or "/Frame/" in name) else .63
+            crop = tri[((tri.max(1) > [-.575,-.080,floor]) & (tri.min(1) < [.575,.60,.870])).all(1)]
+            if len(crop):
+                nose[name.removeprefix("/C172/")] = crop
+        if "/Visor" in name or "SunVisors" in name:
+            verify_mesh(prim)
+            continue
         if "/Cabin/" in name and v[:,2].max() > .31 and prim.GetName() not in ("FirewallTop","Shroud"):
             points, faces = verify_mesh(prim)
             if "/WindowReveals/" in name or "/Doors/" in name:
@@ -153,8 +285,10 @@ def scene(stage, tail):
         labels.append(np.full(len(tri), len(names)))
         blocks.append(tri)
         names.append(name.removeprefix("/C172/"))
+    if nose:
+        front_clearance(nose)
     print(tail, count, "baked positions")
-    check(count <= LIMITS[tail], f"{tail} exceeds original lighting count")
+    check(count <= LIMITS[tail], f"{tail} exceeds lighting budget")
     return np.vstack(blocks), np.concatenate(labels), names
 
 
