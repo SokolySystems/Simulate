@@ -40,7 +40,7 @@ def aperture(path, side):
     inward = unit(np.cross(side*X,tangent))
     if np.sum(inward*(path.mean(0)-path)) < 0:
         inward = -inward
-    return path-.034*side*X+.008*inward
+    return path-.021*side*X+.004*inward
 
 
 def window(leaf, path, side):
@@ -57,18 +57,18 @@ def window(leaf, path, side):
     if np.sum(inside*(lip.mean(0)-lip)) < 0:
         inside = -inside
     folds = []
-    for centre in (-.025,-.015,-.005):
+    for centre in (-.015,-.009,-.003):
         for a in np.linspace(.0,np.pi,3,endpoint=False):
-            folds.append(lip+(centre-.005*np.cos(a))*inside-(.013+.004*np.sin(a))*out)
-    folds += [lip-.010*out,lip, path-.008*out,
-              path-.033*radial-.008*out, lip-.037*inside-.008*out]
+            folds.append(lip+(centre-.003*np.cos(a))*inside-(.012+.0025*np.sin(a))*out)
+    folds += [lip-.010*out,lip, path-.002*out,
+              path-.016*radial-.004*out, lip-.021*inside-.008*out]
     closed(leaf("WindowTaupe","WindowRubber"),np.stack(folds,axis=1),(10,11,12,13))
     # Moving rear stile between the last flute and the jamb. Its back
     # edge travels with the glass and clears the stationary lip.
     rear = path[path[:,1] < path[:,1].min()+.006]
     height = np.ptp(path[:,2])
-    centre = side*.525*X+(rear[:,1].min()-.012)*Y+path[:,2].mean()*Z
-    leaf("WindowTaupe","RearStile").box(centre,(.038,.032,height-.006),.006,2)
+    centre = side*.525*X+(rear[:,1].min()-.009)*Y+path[:,2].mean()*Z
+    leaf("WindowTaupe","RearStile").box(centre,(.036,.030,height-.032),.006,2)
 
 
 def door_path(side, flange):
@@ -99,7 +99,7 @@ def door_frame(part, side, flange):
     # Press the exposed flange nearly flush. Locate the rivets on
     # the actual flange face, along both sides of the corner radius.
     trim(part("FrameGrey","DoorFrame"),[
-        (-.012,.005),(-.010,.041),(.026,.041),(.027,.008),
+        (-.012,.005),(-.010,.020),(.026,.020),(.027,.008),
         (.025,.003),(.021,.001),(.007,.001)])
     trim(part("WeltGrey","JambWelt"),[
         (-.010,.009),(-.010,.002),(-.009,-.002),(-.006,-.004),
@@ -118,9 +118,61 @@ def door_frame(part, side, flange):
             (-.001,.00235),(.0002,.00235),(.0008,.0019),(.0013,.0008)],12)
 
 
+def entry(part, side, flange):
+    """Fixed jamb facing, stop, slotted strike and riveted header visible with the door open."""
+    out = side*X
+    end = flange[:,1].min()
+    top = flange[:,2].max()+.003
+    # Wrap from the aft door edge over the corner into the header.
+    a = np.linspace(0.,np.pi/2,12)
+    r = .058
+    elbow = np.column_stack((end+r-r*np.cos(a),top-r+r*np.sin(a)))
+    line = np.vstack(([end,.002],[end,.31],elbow,[.06,top],[.200,top]))
+    y,z = line.T
+    normal = unit(np.cross(np.gradient(line @ np.stack([Y,Z]),axis=0),X))
+    normal[0:3] = Y
+    normal[-3:] = -Z
+    mid = y[:,None]*Y + z[:,None]*Z + (.520+.009*(y-end))[:,None]*out
+    profile = [(-.029,-.003),(-.029,.003),(-.026,.006),(.019,.006),(.022,.003),(.022,-.003)]
+    # Tuck the forward end behind the stitched piping at the A post.
+    tuck = .023*np.maximum(0.,(y-.06)/.140)[:,None]*out
+    section(part("PaintedIvory","JambFacing"),
+            np.stack([mid+u*out+v*normal+tuck*(u<0) for u,v in profile],axis=1))
+    part("GlazingRubber","JambSeal").sweep(mid+tuck-.028*out+.005*normal,.006,out,8)
+    def rivet(p, axis):
+        part("FrameGrey","FrameRivets").revolve(p,axis,[
+            (-.001,.0033),(.0005,.0033),(.0017,.0022),(.002,.001)],10)
+    for y in np.arange(end+.087,.141,.037):
+        rivet((.511+.009*(y-end))*out+y*Y+(top-.006)*Z,-Z)
+    for i in (5,8,11):
+        rivet(mid[i]+.006*normal[i]-.009*out,normal[i])
+    for z in (.023,.256,.49,.57,.604):
+        rivet(.505*out+(end+.006)*Y+z*Z,Y)
+    # A second facing on the hinge stile shares the true rake of the flange.
+    front = flange[(flange[:,1]>.21)&(flange[:,2]>.247)]
+    front = front[np.argsort(front[:,2])]
+    section(part("PaintedIvory","HingeReturn"),np.stack([
+        front+u*out+v*Y for u,v in [(-.029,.007),(-.029,.002),(.014,.002),(.014,.007)]],axis=1))
+    for p in front[1:-1:3]:
+        rivet(p-.012*out+.002*Y,-Y)
+    strike = .519*out+(end+.008)*Y+.165*Z
+    plate = part("Brushed","StrikePlate")
+    plate.box(strike,(.064,.005,.111),.004,2)
+    throat = strike-.020*Z+.003*Y
+    part("HardRubber","LatchThroat").box(throat+.010*out,(.047,.003,.016),.007,3)
+    plate.bar(throat+.004*Y-.003*out,throat+.017*Y-.003*out,.004,10)
+    plate.bar(throat+.017*Y-.003*out,throat+.017*Y+.023*out,.0042,10)
+    for u in (-.023,.023):
+        for v in (-.046,.046):
+            screw(part,strike+u*out+v*Z+.0025*Y,Y,.0042)
+    stop = .514*out+(end+.008)*Y+.577*Z
+    plate.box(stop,(.015,.006,.035),.006,2)
+    screw(part,stop+.003*Y,Y,.004)
+
+
 def channel(part, side):
     """Aluminium screw strip against the rolled shoulder and the fixed B post."""
-    y = np.linspace(-.540,.187,24)
+    y = np.linspace(-.496,.187,24)
     x,z = rail(y)
     rings = []
     for a,b in [(-.004,-.008),(-.004,.009),(-.002,.011),(.005,.011),
@@ -133,20 +185,27 @@ def channel(part, side):
     x,z = rail(y)
     loops = [np.column_stack((side*(x+a),y,z+b)) for a,b in
              ((-.003,-.003),(.005,-.006),(.008,.004),(.008,.048),(-.002,.048))]
-    section(part("DoorTrim","RailReturn"),np.stack(loops,axis=1))
-    for y in (.1716,-.0031,-.2755,-.500):
+    section(part("RailPaint","RailReturn"),np.stack(loops,axis=1))
+    for y in ((.1714,-.0052,-.270,-.4847) if side > 0 else (.1714,.0574,-.270,-.4847)):
         x,z = rail(y)
-        if side > 0 or y < .1:
+        if y < .1:
             screw(part, np.array([side*(x-.004),y,z]),-side*X,.00295)
     # Turn the inner face behind the quarter light reveal.
     loops = []
-    for t in np.linspace(0.,1.,3):
-        u,v = rounded(.109,.045,.013,3).T
-        loops.append(np.array([side*(.505-.008*t),-.587,.177+.480*t])
+    for t in np.linspace(0.,1.,7):
+        u,v = rounded(.063+.018*t**4,.028,.011,3).T
+        loops.append(np.array([side*(.484-.025*t**3),-.594-.002*t,.177+.469*t])
                      + np.outer(u,Y)+np.outer(v,X))
     section(part("PostVinyl","CentrePillar"),loops)
+    # Moulded shoulder-belt exit on the fixed post, between the
+    # rail return and the bevelled corner of the quarter light.
+    out = side*X
+    p = .453*out-.596*Y+.569*Z
+    part("WindowTaupe","BeltBezel").box(p,(.046,.006,.022),.007,3,(Y,-out,side*Z))
+    part("HardRubber","BeltPassage").box(p-.003*out,(.036,.003,.007),.003,2,(Y,-out,side*Z))
     for z in (.29,.605):
-        screw(part, np.array([side*(.4825-.008*(z-.177)/.480),-.593,z]),-side*X,.003)
+        x = .470-.025*((z-.177)/.469)**3
+        screw(part, np.array([side*x,-.597,z]),-side*X,.003)
 
 
 def quarter_lip(path, side):
@@ -155,7 +214,12 @@ def quarter_lip(path, side):
     inside = unit(np.cross(side*X,tangent))
     if np.sum(inside*(path.mean(0)-path)) < 0:
         inside = -inside
-    return path-.028*side*X+.010*inside
+    # The bottom front corner is a drawn reveal. Its sill turns
+    # inward ahead of the transparent edge on both sides.
+    foot = np.exp(-((path[:,2]-.275)/.075)**2)
+    nose = np.exp(-((path[:,1]+.628)/.19)**2)
+    bead = .008 + .015*foot*nose
+    return path-.016*side*X+bead[:,None]*inside
 
 
 def reveal(part, path, side, back):
@@ -182,7 +246,7 @@ def reveal(part, path, side, back):
     if np.sum(vec*radial)<0:
         vec = -vec
     closed(part("WindowTaupe", "BacklightTrim" if back else "QuarterTrim"),
-           np.stack((path-.007*out,lip,lip-.004*vec,path-.004*radial-.006*out),axis=1),
+           np.stack((path-.001*out,lip,lip-.004*vec,path-.004*radial-.002*out),axis=1),
            () if back else (0,1,2,3))
     return lip
 
@@ -205,9 +269,9 @@ def apron(part, path, side):
     zz = .218 + (cz+b-.218)*(top-.218)/(.629-.218)
     # The aft post rakes forward under the new single-piece backlight.
     u = np.maximum(u, jamb(zz))
-    x = rail(u)[0]-.004
+    x = rail(u)[0]-.008-.009*np.exp(-((zz-.241)/.056)**2)
     land = np.column_stack((side*x,u,zz))
-    closed(part("DoorTrim","QuarterApron"),np.stack(
+    closed(part("RailPaint","QuarterApron"),np.stack(
         (path,land,land+.004*side*X,path+.004*side*X),axis=1),(0,1,2,3))
 
 
@@ -253,20 +317,20 @@ def aft_channels(part):
 
 def guides(part):
     """Slot a rolled two-belt escutcheon below the overhead spine."""
-    p = np.array([-.010,-.419,.744])
+    p = np.array([-.0145,-.4207,.7439])
     # Fan the exits apart. In 0399 the two grooves form a shallow V,
     # with the webbing emerging through their outer halves.
     loops = []
-    for x in .082*np.sin(np.linspace(-np.pi/2, np.pi/2, 17)):
-        inset = max(0.,abs(x)-.045)
-        half = .055-.038+np.sqrt(.038**2-inset**2)
+    for x in .080*np.sin(np.linspace(-np.pi/2, np.pi/2, 17)):
+        inset = max(0.,abs(x)-.043)
+        half = .049-.038+np.sqrt(.038**2-inset**2)
         y,z = rounded(2*half,.014,.003,2).T
-        h = .011*(x/.068)**2 + .52*y
-        loops.append(p+np.column_stack((np.full_like(y,x),y,.007+z+h)))
+        h = .011*(x/.068)**2 + .52*y + .002*np.exp(-((x-.043)/.037)**2)*np.clip(y/.036,0.,1.)
+        loops.append(p+np.column_stack((np.full_like(y,x),y,.007+z+h-.008*np.clip((-x-.023)/.05,0.,1.)**2)))
     section(part("PostVinyl","BeltAnchor"),loops)
     for side in (-1,1):
         a = p+.004*side*X-.019*Y-.011*Z
-        b = p+.068*side*X-.0046*Y+.0089*Z
+        b = p+.0647*side*X-.0038*Y+(.0061 if side > 0 else 0.)*Z
         u = unit(b-a)
         v = unit(np.cross(unit(side*.15*X+.52*Y-Z),u))
         part("Retainer","WebSlot").box((a+b)/2,(np.linalg.norm(b-a),.008,.0035),
@@ -285,6 +349,7 @@ def build(assembly,rims):
         window(leaf,rims["door"+hand][::2*side],side)
         door_frame(part,side,rims["flange"+hand])
         channel(part,side)
+        entry(part, side, rims["flange"+hand])
         q = reveal(glass,rims["rear"+hand][::2*side],side,False)
         apron(part,q,side)
         backs.append(rims["back"+hand][::-2*side])
@@ -292,7 +357,7 @@ def build(assembly,rims):
     lip = reveal(glass,rim,1,True)
     left,right = lip[:len(lip)//2+1],lip[np.r_[0,len(lip)-1:len(lip)//2-1:-1]]
     rings = np.concatenate((rear(left,-1)[:0:-1], rear(right,1)))
-    part("DoorTrim","RearPost").brow(rings,hard_sides=True)
+    part("RailPaint","RearPost").brow(rings,hard_sides=True)
     aft_channels(part)
     cabin_returns.parcel(part,left,right)
     guides(assembly.group("Cabin/Lining"))

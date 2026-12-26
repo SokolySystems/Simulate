@@ -336,25 +336,31 @@ def half_width(y):
 def insert_edge(y):
     """Upper and lower stitch lines of the 0400 triangular insert."""
     t = (y+.987)/.326
-    lo = .044 + .022*t
-    return lo, lo + .010 + .094*np.sin(1.49*t)*np.clip((-.661-y)/.028, 0., 1.)
+    lo = .115 - .006*t
+    return lo, lo + .010 + .096*np.sin(1.49*t)*np.clip((-.661-y)/.028, 0., 1.)
 
 
 def inlay(mesh, side):
-    """Irregular dark flecks on the front face of the woven panel."""
+    """Broken rosettes with exposed cloth centres, on the canted quarter insert."""
     rng = np.random.default_rng(400)
-    for i in range(34):
-        for j in range(13):
-            y = -.978 + .0089*i + .003*(j % 2) + rng.uniform(-.0013, .0013)
+    for i in range(29):
+        for j in range(10):
+            y = -.966 + .0107*i + .005*(j % 2) + rng.uniform(-.0015,.0015)
             lo, hi = insert_edge(y)
-            z = lo + .007 + j*.0082 + rng.uniform(-.0016, .0016)
-            if z > hi-.008:
+            z = lo + .008 + j*.010 + rng.uniform(-.001,.001)
+            if z > hi-.0055:
                 continue
-            theta = rng.uniform(-.53, .37) + np.arange(5)*(2*np.pi/5)
-            r = rng.uniform(.0029, .0048, len(theta))
-            course = y + r*np.cos(theta)
-            cell = np.column_stack((side*(half_width(course)-.0094), course, z+r*np.sin(theta)))
-            mesh.loft([cell - .00035*X, cell + .00035*X])
+            start = rng.uniform(-np.pi, np.pi)
+            theta = np.linspace(start,start+rng.uniform(4.4,6.2),8)
+            r = rng.uniform(.0036,.0055,len(theta))
+            # Each broken ring is one ribbon of dark yarn. The
+            # section narrows at the ends of the crescent.
+            loops = []
+            for a, b in ((1.,.0003),(.44,.0003),(.44,-.0003),(1.,-.0003)):
+                course = y + a*r*np.cos(theta)
+                loops.append(np.column_stack((side*(half_width(course)-.00945+b),
+                                              course,z+a*r*np.sin(theta))))
+            section(mesh, np.stack(loops,axis=1))
 
 
 def quarter_panel(part, side):
@@ -378,16 +384,16 @@ def quarter_panel(part, side):
         lip.append([side*(half_width(y)-.008), y, z]+np.outer(u, X)-np.outer(v, Z))
     part("Liner", "PocketFold").loft(lip)
     loops, shelf = [], []
-    for y in np.linspace(-.987, -.661, 28):
+    for y in np.linspace(-.987, -.661, 21):
         lo, hi = insert_edge(y)
         u, v = rounded(.010, hi-lo, .004, 3).T
         loops.append([side*(half_width(y)-.004), y, (lo+hi)/2]+np.outer(u, X)-np.outer(v, Z))
         u, v = rounded(.055, .031, .010, 3).T
         shelf.append([side*(half_width(y)-.020), y, lo-.016]+np.outer(u, X)-np.outer(v, Z))
     part("Textile", "QuarterInsert").loft(loops)
-    inlay(part("InlayYarn", "Weave"), side)
-    part("Liner", "ArmShelf").loft(shelf)
-    for y in (-.713, -.747):
+    inlay(part("InlayYarn", "YarnEnds"), side)
+    part("WindowTaupe", "ArmShelf").loft(shelf)
+    for y in (-.667, -.698):
         p = np.array([side*(half_width(y)-.021), y, insert_edge(y)[0]-.0005])
         part("Alloy").revolve(p, Z, [(-.004, .010), (.003, .010), (.005, .008)], 20)
         part("Brushed").bar(p+.005*Z, p+.0056*Z, .006, 16)
