@@ -252,13 +252,13 @@ def blade(part, acrylic, side, deployed):
     # followed by the two rod angles and the rotation of the acrylic.
     if side < 0:
         spec = (368.76,315.26,782.36,-98.77,-1.82,107.46) if deployed is True else (
-            367.94,343.66,793.16,-3.11,-1.23,17.03)
+            367.57,343.86,793.06,-3.31,-1.06,17.10)
     elif deployed == "folded":
-        spec = (352.21,324.06,782.85,-1.13,-4.56,137.66)
+        spec = (352.23,324.05,782.77,-.97,-4.56,137.68)
     elif deployed == "door":
         spec = (364.38,332.47,786.55,1.68,-3.85,33.88)
     elif deployed:
-        spec = (365.06,325.76,787.75,-3.21,-3.82,34.93)
+        spec = (364.99,325.82,787.73,-1.75,-3.50,34.71)
     else:
         spec = (367.27,333.04,787.64,1.44,-3.63,18.)
     x,y,z = spec[:3]

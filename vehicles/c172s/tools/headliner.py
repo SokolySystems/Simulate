@@ -356,7 +356,7 @@ def console(part):
         u = np.r_[u, -width, -width-.006, width+.006, width]
         loops.append(np.column_stack((u+axis, np.full_like(u,y), z)))
     section(part("ConsoleIvory","Console"),loops)
-    screw(part, np.array([.0002,.1635,fascia(.1635)+.0006]), -Z, .00465)
+    screw(part, np.array([.00055,.1642,fascia(.1642)+.0006]), -Z, .00465)
     screw(part, np.array([-.01295,-.1516,fascia(-.1516)-.0012]), -Z, .00355)
     screw(part, np.array([-.0096,-.8259,fascia(-.8259)]), -Z, .0035)
     # The grille is slightly raked relative to the screw land. Both
@@ -384,7 +384,7 @@ def light(assembly, name, pos, switch, tilt):
     axis = unit(tilt-Z)
     c = np.array(pos)
     n = unit(.10*X-.035*Y-Z) if dome else (unit(.13*Y-Z) if name=="FloodRight" else -Z)
-    rim = .038 if dome else (.0335 if name=="FloodRight" else .03185)
+    rim = .038 if dome else (.0336 if name=="FloodRight" else .03185)
     lamp("AnodizedBlack","Ring").revolve(c,n,[
         (-.004,rim),(-.001,rim),(.0003,rim-.001),(.0006,rim-.003),
         (.0006,.025),(0,.023),(-.004,.022)],36,True)
@@ -428,6 +428,6 @@ def build(assembly):
     shell(part)
     console(part)
     light(assembly,"FloodLeft",(-.0112,-.090,.7921),(-.0442,-.15105),.083*X-.056*Y)
-    light(assembly,"FloodRight",(-.0161,-.2131,.78365),(.0187,-.1512),.095*X+.113*Y)
+    light(assembly,"FloodRight",(-.01565,-.21245,.78464),(.0187,-.1512),.095*X+.113*Y)
     light(assembly,"Dome",(.03495,-.7582,.72415),(-.005,-.706),.075*X+.05*Y)
     outlets(part)
