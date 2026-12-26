@@ -24,8 +24,8 @@ def ports(group):
         yield from passages()
     if group == 'fixed':
         # Trim cables meet the stabilizer underside after union with the cone.
-        yield (114,-4641,325),(16,12,27)
-        yield (512,-4727,346),(13,23,22)
+        yield (114,-4641,308),(16,12,27)
+        yield (512,-4720,329),(13,23,22)
         for s in (-1,1):
             yield (59*s,-4635,221),(12,52,12)
         for y,z in ((-4682,263),(-4696,342)):
@@ -35,7 +35,7 @@ def ports(group):
             yield (26*s,-4834,275),(30,39,52)
             yield (24*s,-4833,208),(24,31,27)
     if group == 'Elevator':
-        yield (491,-4986,369),(18,104,30)
+        yield (491,-4993,348),(18,104,30)
 
 
 def returns(assembly, group, faces, origin):

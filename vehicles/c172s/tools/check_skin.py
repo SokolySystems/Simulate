@@ -70,7 +70,7 @@ def collect(stage, keys):
         else:
             check(mesh.GetDoubleSidedAttr().Get(), f"one-sided sheet {key}")
             count += cost
-        if "/Rivets/" in key or key.endswith("/Pressings") or "/CuffRivets" in key:
+        if "/Rivets/" in key or key.endswith(("/Pressings", "/GuideRivets")) or "/CuffRivets" in key:
             check(len(faces) * 25 == len(points) * 40, f"unexpected fastener topology on {key}")
             check(prim.GetAttribute("sim:omitOcclusion").Get(), f"baked rivets on {key}")
             rivets += cost
@@ -314,7 +314,10 @@ def contacts(m, survey):
         else:
             latch, screw, step = (-.31, .201), (1.453, .046), (.765, -.427)
         footprint([0, *latch], s * X, "CabinStripe", f"Doors/{hand}/DoorSeal")
-        footprint([s * 1.51, -0.086, 0], Z, "HighWingTrim", "WingServices/Brushed")
+        # Early filler neck at WS 36.07 (0445, 0454). Check cap and flange separately.
+        footprint([s * .9162, .023, 0], Z, "HighWingTrim", "WingServices/FuelCap")
+        for dx in (-.044, .044):
+            footprint([s * .9162 + dx, .023, 0], Z, "HighWingTrim", "WingServices/CapBezel")
         for dx, dy in ((0, 0), (-.015, -.027), (-.015, .027), (.015, -.027), (.015, .027)):
             footprint([s*.543+dx, -.4472+dy, 0], Z, "WingServices/RootNose", "AntennaHardware/DoorSeal")
         # Each fitting passes through an aperture. Probe the bearing land
@@ -330,7 +333,8 @@ def contacts(m, survey):
         footprint([0.3 * s, *step], s * X, "CabinWhite", "ExteriorHardware/WhitePaint")
     for x, y in ((.15, -.186), (.05, -.0728)):
         footprint([x, y, 0], Z, "CabinTrim", "AntennaHardware/DoorSeal")
-    footprint([-1.684, .338, 1], -Z, "HighWingTrim", "WingHardware/DoorSeal")
+    x, y = wing_rows.spec.pitot_xy
+    footprint([x + .010, y - .015, 1], -Z, "HighWingTrim", "WingHardware/DoorSeal")
     footprint([0, -5.113, 0], Z, "Fin", "BeaconFoot")
     footprint([0, 1.79, 0.055], Y, "NoseBowl/WhitePaint", HUB + "DriveFlange")
     footprint([0.036, 2.40, 0.055], -Y, HUB + "Spinner", HUB + "DriveFlange")
@@ -392,18 +396,21 @@ def gaps(m):
     for s in (-1, 1):
         slot([0.3 * s, -0.57884, -0.145], s * X, "DoorRebates", "CabinWhite CabinStripe")
         slot(
-            [0.3 * s, 1.49, 0.032], s * X, "CowlHardware/DoorSeal", "NoseCowlingWhite NoseCowlingStripe"
+            [0.3 * s, 1.49, .022 if s < 0 else .020], s * X, "CowlHardware/DoorSeal", "NoseCowlingWhite NoseCowlingStripe"
         )
         for row, uv, radius in wing_rows.circles(s):
             if row.side != "L":
                 point = map_point("wing", [uv[0]+radius-.001, uv[1], .68])
                 slot(point, -Z, "WingServices/Seam", "HighWingTrim WingServices/Enamel")
-    for y, z in ((-1.6166, -0.24), (-1.2069, -0.10), (-1.211, -0.30), (-1.427, .2775)):
+    import skin_baggage
+    cut, leaf, _ = skin_baggage.jambs(skin_baggage.flank)
+    joint = .5*(cut+leaf)
+    for _, y, z in .5*(joint+np.roll(joint,1,axis=0)):
         slot([-0.3, y, z], -X, "DoorRebates", "CabinWhite CabinStripe")
     # 0459 moved the outer arc. Sample the recessed gap and verify both banks.
-    slot([.4022, 1.211, .27], Z, "CowlHardware/DoorSeal", "NoseCowlingWhite Doors/Oil/OilDoor")
-    for x, bank in ((.400, "Doors/Oil/OilDoor"), (.404, "NoseCowlingWhite")):
-        hit = intersections([x, 1.211, .27], Z, m[bank])
+    slot([.3868, 1.2125, .27], Z, "CowlHardware/DoorSeal", "NoseCowlingWhite Doors/Oil/OilDoor")
+    for x, bank in ((.3845, "Doors/Oil/OilDoor"), (.389, "NoseCowlingWhite")):
+        hit = intersections([x, 1.2125, .27], Z, m[bank])
         check(np.any((hit > 0) & (hit < .1)), f"missing oil opening bank on {bank}")
     print("recessed door, cowl, oil and inspection joints clear")
 
@@ -513,8 +520,9 @@ def motion(stage, m):
             check(np.linalg.norm(anchor-pivot)<1e-6, key+" pivot")
             check(np.linalg.norm(direction-axis)<1e-6, key+" axis")
             moving = np.vstack([m[n] for n in m if n.startswith(key+"/") and
-                                n.split("/")[-1] in ("Surface","WellLids","Hinges","FlapHangers","FlapRollers","BalanceWeight","FlapRod","Pressings")])
-            hardware = ("FlapLip RootCover SlotReturn TrackRails TrackWeb TrackAnchor TrackBed Runner Guide GuideStop"
+                                n.split("/")[-1] in ("Surface","WellLids","Hinges","FlapHangers","FlapRollers","BalanceWeight",
+                                                     "FlapRod","Pressings","GuideCheek","GuideRivets")])
+            hardware = ("FlapLip RootCover SlotReturn TrackRails TrackWeb TrackAnchor TrackBed Runner Guide GuideStop GuideBed GuideLips"
                         if key.startswith("Flap") else "BearingFork BearingShoe BearingStem Pushrod")
             fixed += "".join(" WingServices/"+name for name in hardware.split())
         if key == "Elevator":

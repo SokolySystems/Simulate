@@ -17,10 +17,12 @@ from surfaces import Mesh, X, Y, Z, unit
 # Ordered tangencies from the common port/starboard photo fit. The side light
 # has a small aft bottom radius and a much longer transition at its top.
 SIDE = np.array([
-    (617,338), (620,308), (635,281), (664,273), (756,275), (916,284),
-    (1098,304), (1240,328), (1303,344), (1333,370), (1339,403),
-    (1323,432), (1263,506), (1197,571), (1127,593), (969,605),
-    (800,607), (674,605), (640,597), (624,572), (618,532), (616,440),
+    (630.1,340.3), (632.1,309.6), (645.2,283.2), (672.7,274.4),
+    (757.9,272.6), (916.2,281.1), (1098.2,302.3), (1242.6,328.4),
+    (1310.0,348.2), (1349.2,372.8), (1361.5,407.1), (1346.2,438.9),
+    (1280.7,514.4), (1208.6,579.6), (1131.9,597.0), (969.9,607.2),
+    (799.9,609.9), (675.5,606.7), (640.4,596.8), (628.7,571.3),
+    (627.7,531.7), (627.2,440.6),
 ], float)
 
 
@@ -49,27 +51,12 @@ def cubic(t, data, samples, closed=False, start=None):
             ((u**3-u)*second[j] + (v**3-v)*second[j+1]))
 
 
-def flank(s,z):
-    """Develop the side on the straight lower generators of the FS 108 frame."""
-    # The 108 and 205.812 frames set the straight taper through the baggage bay.
-    width = 440 + (-1000*fs(108)-s)*282/(97.812*25.4)
-    # Relax the 9 mm change from the fixed jamb through the floor frame
-    # at 80 to the forward baggage frame. Match both derivatives there.
-    end = -1000*fs(90)
-    turn = np.maximum(0, (end-s)/(end-568))
-    roll = (9 + 30*np.exp(-((s-1280)/355)**2))*np.maximum(0,(z-215)/400)**3
-    return width - 9*turn**3 - roll
-
-
-def port(s,z):
-    """Follow the common upper wall and turn in at the port sill."""
-    return flank(s,z)-skin_baggage.roll(s,z)
+flank = skin_baggage.flank
 
 
 def side_points(y,z,side):
     """Evaluate a section in aircraft metres, including the return at the post."""
-    form = port if side < 0 else flank
-    return np.array([side*.001*form(-1000*y,1000*z), y, z])
+    return np.array([side*.001*flank(-1000*y,1000*z), y, z])
 
 
 def side_light(side):
@@ -97,15 +84,15 @@ def rear_sheet():
     # Both triangular returns belong to this pane.
     r = np.linspace(0,1,33)
     top = np.empty((len(r),3))
-    top[:,1] = -1.182426-.046*r**4
-    top[:,2] = .6874899-.020*r**2-.030*r**8
+    top[:,1] = -1.1824260169966395-.044*r**4
+    top[:,2] = .6874899077494808-.020*r**2-.018*r**8
     top[:,0] = r*side_points(*top[-1,1:],1)[0]
     # The lower frame turns into the cabin on the two sides. Its soft bend
     # is seen nearly end-on in 0451 and close to tangent in 0467.
     shape = np.array([
-        (0,1732,506), (94,1730,504), (185,1725,500), (267,1711,491),
-        (336,1685,479), (390,1646,461), (427,1597,442), (447,1542,425),
-        (flank(1483,416),1483,416),
+        (0,1718,505), (94,1714,503), (185,1706,499), (267,1688,493),
+        (339,1667,480), (394,1632,460), (432,1583,441), (453,1529,426),
+        (flank(1469,416),1469,416),
     ])
     foot = cubic(np.linspace(0,1,len(shape)),shape,r,start=[756,0,0])*[.001,-.001,.001]
     t = np.linspace(0,1,19)[:,None,None]
@@ -114,9 +101,13 @@ def rear_sheet():
     # reaching the lower frame. Ease the crown into the fixed deck
     # without moving the side tangent or dipping under the cone.
     v = t[:,:,0]
-    bow = .086-.066*r**2-.052*v*(1-r**2)**2
+    bow = .021+.215*r**2-.095*r**4-.016*v*(1-r**2)**2
+    bow += .21*r**2*(1-r**2)*(1-v)**2
     rows[:,:,2] += bow*v*(1-v)
-    rows[:,:,1] -= .053*r[None,:]**2*t[:,:,0]*(1-t[:,:,0])
+    # In side views the front edge leans into the sill. The oblique
+    # 0467 view constrains the tangent at the very end of that turn.
+    sweep = .050*r**2-.180*r**4*v**3+.102*r**2*(1-r**2)*(1-v)
+    rows[:,:,1] -= sweep*v*(1-v)
     y,z = rows[:,-1,1:].T
     edge = .001*flank(-1000*y,1000*z)
     rows[:,:,0] += (edge-rows[:,-1,0])[:,None]*r**5
@@ -249,7 +240,8 @@ def build(assembly,glass):
         i = 2*j
         post = skin_doors.front(assembly, glass, wall, framing.points[i], side)
         boundary = np.vstack((framing.points[i+1][:count],post))
-        aft = m['Airframe/TailCone'].points[0][11:33]*[side,1,1]
+        skin_baggage.form_pan(m["Airframe/GearStruts"], m["Airframe/TailCone"], boundary[:count], j, side)
+        aft = m['Airframe/TailCone'].points[0][(side*np.arange(11,33))%64]
         half = sheet[:,32::side]
         rows = fixed.points[j].reshape(-1,33,3)
         grid(trim,rows[:-1],side>0)
@@ -270,8 +262,6 @@ def build(assembly,glass):
             aft[12,0]-side*.001*flank(-1000*aft[12,1],1000*aft[12,2]))
         deck = np.vstack((half[-1],turn,aft[12:]))
         patch(trim,deck,axes=np.stack((X-side*.7*Z,Y+.54*Z),axis=1))
-        if side < 0:
-            skin_baggage.lower_corner(m["Airframe/GearStruts"],boundary[:POST_FLOOR+1])
         edge = np.vstack((boundary,roof[1:,-1],half[1:,-1],turn,aft[12:0:-1]))
         rim = side_light(side)
         glass[side,'rear'] = rim
@@ -279,18 +269,21 @@ def build(assembly,glass):
         def section(y,z):
             return side_points(y,z,side)
         if side < 0:
-            holes.append(skin_baggage.install(assembly,port,section))
-            for key,run in zip(("opening","leaf","flange"),skin_baggage.jambs(port)):
+            holes.append(skin_baggage.install(assembly,flank,section))
+            for key,run in zip(("opening","leaf","flange"),skin_baggage.jambs(flank)):
                 glass[key+"Baggage"] = run
-        patch(wall,edge,holes,(1,2),side<0,section,.056)
+        patch(wall,edge,holes,(1,2),side<0,section,.028)
         patch(pane,rim,(),(1,2),side<0,section,.044)
         for mesh in (wall,pane):
             p = mesh.points[-1]
             s,z = -p[:,1]*1000,p[:,2]*1000
-            form = port if side < 0 else flank
-            ds = form(s+.5,z)-form(s-.5,z)
-            dz = form(s,z+.5)-form(s,z-.5)
+            ds = flank(s+.5,z)-flank(s-.5,z)
+            dz = flank(s,z+.5)-flank(s,z-.5)
             mesh.normals[-1] = unit(np.column_stack((np.full(len(p),side),ds,-dz)))
+        # The belly roll ends at the first lengthwise edge of the side.
+        # Share the analytic tangent with the pan at every formed section.
+        floor = m["Airframe/GearStruts"].normals[j].reshape(-1,12,3)
+        floor[:count-1,-1] = wall.normals[-1][:count-1]
         retainers(outer,rim,pane.normals[-1][:len(rim)],False)
         # Match the rolled roof edge and deck to the common flank tangent.
         start = len(boundary)-1
@@ -345,18 +338,18 @@ def laps(assembly):
     for side in (-1,1):
         # 0467 and N345B. The rear flange turns up around the sill.
         if side > 0:
-            lap_run(edge,heads,host,side,[(1486,399),(1495,377),(1506,352),
+            lap_run(edge,heads,host,side,[(1476,400),(1489,378),(1504,353),
                     (1518,338),(1546,312),(1585,285),(1617,270),(1623,266),
                     (1624,261),(1624,241),(1621,236),(1615,235),(1578,234)],[-9],pitch=27)
         else:
-            lap_run(edge,heads,host,side,[(1486,399),(1495,377),(1506,352),
+            lap_run(edge,heads,host,side,[(1476,400),(1489,378),(1504,353),
                     (1518,338),(1540,326),(1578,314),(1610,311)],[])
         if side > 0:
             lap_run(edge,heads,host,side,[(1518,338),(1559,351),(1597,365),
                     (1627,382),(1644,396),(1657,413),(1663,421)],[10,-11],pitch=26)
         # The top flange has a separate, short straight run below the root.
         lap_run(edge,heads,host,side,[(606,627),(910,630),(1100,623),
-                (1179,613),(1213,603),(1237,581),(1295,514),(1351,446),(1395,405),(1468,398)], [10])
+                (1179,618),(1213,608),(1247,590),(1313,520),(1372,452),(1405,414),(1468,398)], [10])
         if side > 0:
             lap_run(edge,heads,host,side,[(584,152),(902,157),(1216,162),
                     (1498,167),(1758,172)],[10],pitch=33)

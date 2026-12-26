@@ -14,6 +14,7 @@ import numpy as np
 
 _path = Path(__file__).resolve().parents[1] / "design" / "wing.json"
 _data = json.loads(_path.read_text(), object_hook=lambda obj: SimpleNamespace(**obj))
+fixtures = json.loads(_path.with_name("fixture_features.json").read_text())
 plan, rig, section = _data.plan, _data.rigging, _data.section
 loft, sockets = _data.loft, _data.sockets
 root, flap, aileron = _data.root, _data.flap, _data.aileron

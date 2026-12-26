@@ -17,6 +17,7 @@ import skin_rear
 import skin_doors
 import skin_windows
 import skin_nose
+import skin_nose_gear
 import skin_foils
 import skin_fittings
 import skin_rivets
@@ -92,7 +93,6 @@ def supersede(stage):
         "Airframe/ExteriorHardware": "Charcoal DoorSeal Chrome",
         "Airframe/WingHardware": "WhitePaint Chrome",
         "Airframe/Rivets": "Doors",
-        "Airframe/NoseStrut": "AnodizedBlack HardRubber Fasteners",
         "Airframe/EmpennageHardware": "Fasteners WhitePaint Seam Forging Chrome",
         "ControlSurfaces/Elevator": "TrimPushrodSlot TrimClevis TrimJamNut",
         "ControlSurfaces/Rudder": "BalanceWeights",
@@ -100,6 +100,8 @@ def supersede(stage):
         "LandingGear/WheelLeft/Carrier": "Brass Chrome HardRubber",
         "LandingGear/WheelRight/Carrier": "Brass Chrome HardRubber",
     }
+    # The entire steering assembly rides on the new unspun carriage.
+    stage.OverridePrim("/C172/Airframe/NoseStrut").SetActive(False)
     for group, names in legacy.items():
         for name in names.split():
             stage.OverridePrim(f"/C172/{group}/{name}").SetActive(False)
@@ -127,6 +129,7 @@ def build(output, inside=None):
     exterior_mounts(stage, base)
     transport(assembly, glass, base)
     wing_lamps.install(assembly)
+    skin_foils.dorsal_turn(assembly)
     skin_doors.prepare(assembly)
     skin_rear.build(assembly, glass)
     skin_windows.fair_screen(assembly, glass)
@@ -140,6 +143,9 @@ def build(output, inside=None):
     if inside is not None:
         write_sections(inside, assembly.meshes, glass)
     skin_join.sew(assembly)
+    skin_nose_gear.install(assembly)
+    skin_rivets.surveyed_tail(assembly)
+    skin_fittings.install_receiver(assembly)
     for mesh in assembly.meshes.values():
         compact(mesh)
         crease_normals(mesh)
@@ -191,7 +197,7 @@ def build(output, inside=None):
         luggage_detail = name.startswith("Airframe/Doors/Baggage/") and leaf not in (
             "CabinStripe", "InnerPanel"
         )
-        if (leaf == "CabinGlass" or luggage_detail
+        if (leaf in ("CabinGlass", "GuideRivets") or luggage_detail
                 or leaf in ("EntryReturn", "EntryFold", "EntryFlange", "EntryBead", "HingePads")
                 or name in ("Airframe/Jambs/LuggageReturn", "Airframe/Jambs/BaggageBay")
                 or "/Rivets/" in name or "/WindowSurrounds/" in name or leaf in FINE

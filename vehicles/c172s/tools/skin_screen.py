@@ -270,17 +270,17 @@ def _fair_wall(assembly):
     for p,n in zip(sheet.points,sheet.normals):
         for side in (-1,1):
             x,y,z = p.T
-            wall = (x*side>.49)&(y>.14)&(y<.98)&(z>.04)&(n[:,0]*side>.44)
+            wall = (x*side>.49)&(y>.14)&(y<1.02)&(z>-.29)&(n[:,0]*side>.44)
             support = p[wall]
             if len(support)<12:
                 continue
-            for i in np.flatnonzero(wall&(y>.23)&(y<.84)&(z>.11)):
+            for i in np.flatnonzero(wall&(y>.23)&(y<1.)&(z>-.22)):
                 dx,u,v = ((support-p[i])/.085).T
                 b = np.exp(-.65*(u*u+v*v))
                 design = np.column_stack((u,v,u*u,u*v,v*v,u*0+1))
                 system = design.T@(b[:,None]*design)+np.diag([.02,.02,.1,.1,.1,.001])
                 du,dv = np.linalg.solve(system,design.T@(b*dx))[:2]
-                w = min(1.,(y[i]-.23)/.08,(.84-y[i])/.10,(z[i]-.11)/.11)
+                w = min(1.,(y[i]-.23)/.08,(1.-y[i])/.08,(z[i]+.22)/.11)
                 n[i] = unit((1-w)*n[i]+w*side*unit(np.array([1.,-du,-dv])))
 
 

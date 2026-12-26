@@ -160,6 +160,69 @@ def passages():
             yield (1000*p[0],1000*y,1000*p[2]-(24 if flap else 30)),(24,30,39)
 
 
+def guide_heads(part, origin, sheet):
+    """Return the lower skin to the aft roller way at the 0478 opening."""
+    from skin_mesh import Cast, Fasteners
+
+    bed = wd.fixtures["guide_bed"]
+    rail = wd.HINGES["Flap"][0]
+    width = wd.flap.slot_half_width
+    # The rear roller is 6 mm outboard of the track axis. Fold a cheek
+    # into the well, leaving the measured guide width and running clearance.
+    edge = rail + .006 - bed["width_mm"]*.0005 - .001
+    left = rail - width
+    cheek = part("Enamel", "GuideCheek")
+    strips = []
+    for u in (left-.0004, edge):
+        lower = foil.moving(u, True, 0)[3:9]-origin
+        lower[-1] = .62*lower[-2] + .38*lower[-1]
+        strips.append(lower)
+    loops = [[a-.0003*Z, a+.001*Z, b+.001*Z, b-.0003*Z]
+             for a,b in zip(*strips)]
+    cheek.loft(loops)
+    # Close the well ahead of the shoe. Keep the aft end open for the
+    # rollers throughout deployment, including the first 5 degrees.
+    strips = []
+    for u in (edge-.0003, rail+width+.0004):
+        row = foil.moving(u, True, 0)[6:9]-origin
+        strips.append([.15*row[0]+.85*row[1], row[1], .62*row[1]+.38*row[2]])
+    cheek.loft([[a-.0002*Z, a+.0012*Z, b+.0012*Z, b-.0002*Z]
+                for a,b in zip(*strips)])
+    casts = Cast(cheek, 2), Cast(sheet, 2)
+    heads = Fasteners(part("Rivet", "GuideRivets"))
+    for x,y in .001*np.array(wd.fixtures["guide_right"]["xy_mm"]):
+        # Preserve the pitch from 0478 and seat each row on its own bank.
+        xy = foil.jig([x,y,0.])[:2]-origin[:2]
+        heads.head(*casts[int(x>rail)].seat(xy, -1))
+
+
+def guide_bed(hw, rail):
+    """Fold the measured shoe against the underside of the aft roller way."""
+    bed = wd.fixtures["guide_bed"]
+    half = bed["width_mm"]*.0005
+    reach = bed["length_mm"]*.0005
+    y = bed["xy_mm"][1]*.001
+    # The old survey used a solid wing box here. Retain the plan length
+    # and width but follow the new rail in height and lateral position.
+    def base(v):
+        return np.array([np.interp(v,rail[::-1,1],q[::-1]) for q in rail.T])
+    bottom = unit(np.cross(X, base(y-reach)-base(y+reach)))
+    for label,mat,left,right,d0,d1 in (
+        ("GuideBed","Oxide",-half,half,.0016,.0031),
+        ("GuideLips","Enamel",-half,-half+.0014,.0028,.004),
+        ("GuideLips","Enamel",half-.0014,half,.0028,.004),
+    ):
+        loops = []
+        for v in np.linspace(y-reach,y+reach,5):
+            # The underside of the shoe follows the shallower flap skin.
+            drop = .303*(v-y+reach)
+            rear = d0 if label == "GuideBed" else d0+drop
+            profile = [left*X+rear*bottom,right*X+rear*bottom,
+                       right*X+(d1+drop)*bottom,left*X+(d1+drop)*bottom]
+            loops.append(base(v)+profile)
+        hw(mat,label).loft(foil.jig(loops))
+
+
 def tracks(hw,x):
     """Slot flanges swept about both roller loci, including stops at both ends."""
     a = foil.mount('FlapRight' if x>0 else 'FlapLeft')[1]
@@ -175,6 +238,8 @@ def tracks(hw,x):
         h = wd.flap.roller_slot/2+.002
         for side in (-1,1):
             runs = path+side*h*n
+            if x == wd.HINGES["Flap"][0] and k == 1 and side == 1:
+                guide_bed(hw, runs)
             hw('Forging','TrackRails' if side>0 else 'Guide').sweep(
                 foil.jig(runs),1.,a,section=[[-.0016,-.002],[.0016,-.002],[.0016,.002],[-.0016,.002]])
         for i,label in [(0,'TrackWeb'),(-1,'GuideStop')]:

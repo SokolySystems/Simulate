@@ -8,7 +8,7 @@ import wing_data as wd
 from wing_data import CONTROLS
 from skin_mesh import Cast, Fasteners, grid, pierce, joint, stud
 from skin_foils import wing_edges, wing_control, stamps, fin_aft
-from surfaces import Y, X, circle, Mesh
+from surfaces import Y, X, Z, circle, Mesh
 from wings import PITOT_PORTS
 from airframe_map import fs
 from stations import STRUT_X, STRUT_Y
@@ -43,6 +43,9 @@ def lap(mesh, host, side, start, end, scale=1.0, step=.048):
 
 
 def tail_ports(assembly):
+    """Locate fixed fuselage laps, inspection lids and the ID plate on the final sheet."""
+    from skin_fittings import FIXTURES
+
     base = assembly.meshes["Airframe/TailCone"]
     hw = assembly.group("Airframe/TailServices", "cabin_exterior")
     skin = Cast(base)
@@ -58,20 +61,28 @@ def tail_ports(assembly):
     for run_name in ("portUpper", "starUpper", "portLower", "starLower"):
         row = sorted((q[0], q[1] - .009, side) for key, (side, q) in marks.items()
                      if key.startswith(run_name + "."))
+        if run_name == "starLower":
+            # In 0453 the lap runs under the stabilizer past its last head.
+            first, second = np.array(row[:2])
+            row.insert(0, tuple(first + (first-second)*.024/(second[0]-first[0])))
         for i in range(0, len(row) - 1, 6):
             start, stop = row[i], row[min(i + 6, len(row) - 1)]
             lap(seams, skin, start[2], start[:2], stop[:2])
     # The square and oblique views give different cover stations on the two sides.
-    ports = {
-        -1: ((-3.920, .335), ((-3.865, .337), (-3.955, .378), (-3.945, .277))),
-        1: ((-3.982, .326), ((-3.925, .331), (-4.019, .368), (-3.990, .270))),
-    }
     radial = np.stack(circle(40), 1)
-    for side, (center, screws) in ports.items():
+    for side, name in ((-1, "port_inspection"), (1, "starboard_inspection")):
+        port = FIXTURES[name]
+        center = .001 * np.array(port["center_yz_mm"])
+        screws = .001 * np.array(port["bolts_yz_mm"])
+        radius = .0005 * np.array(port["diameter_yz_mm"])
+        angle = np.deg2rad(port["angle_deg"])
+        c, s = np.cos(angle), np.sin(angle)
+        axes = np.array([[c, s], [-s, c]])
         outer, inner = [
-            np.array([skin.point(center + r * q, side) for q in radial]) for r in (0.0691, 0.0684)
+            np.array([skin.point(center + d, side) for d in radial * (radius - gap) @ axes])
+            for gap in (0., .0007)
         ]
-        pierce(base, center, 0.085, 0, side, outer, window=lambda q: q[:, :, 0].mean(1) * side > 0)
+        pierce(base, center, .085, 0, side, outer, window=lambda q: q[:, :, 0].mean(1) * side > 0)
         joint(hw("Seam"), outer, inner, side * X)
         hw("Enamel").cap(inner[::side])
         # Bolt triangle is clocked, with its forward screw above the centreline.
@@ -79,7 +90,7 @@ def tail_ports(assembly):
             p, n = skin.seat(q, side)
             stud(hw("Fasteners"), p, n, 0.005)
     # Blank anodised ID plate under the port inspection cover in 0469.
-    corners = np.array([[-3.943, .237], [-4.064, .252], [-4.071, .198], [-3.949, .189]])
+    corners = .001 * np.array(FIXTURES["identification"]["corners_yz_mm"])
     loops = [np.array([skin.point(q, -1, h) for q in corners]) for h in (-0.001, 0.0014)]
     hw("Heat", "IdentificationPlate").loft([loop[::-1] for loop in loops])
     for q in 0.90 * corners + 0.10 * corners.mean(0):
@@ -93,17 +104,13 @@ def fuselage(assembly):
     keel = Fasteners(part("Rivet", "Belly"))
     seams = assembly.group("Airframe", "cabin_exterior")("Seam", "LapJoints")
     for side in (-1, 1):
-        for x in (0.022, 0.148, 0.417):
-            if side < 0 and x == .417:
-                # Only the portion over the rolled corner needs to wait.
-                for y in np.linspace(-1.79,1.044,76):
-                    if y <= -1.679 or y >= -.620:
-                        if ((x-STRUT_X)/.083)**2+((y-STRUT_Y)/.133)**2 >= 1:
-                            keel.head(*belly.seat((-x,y),-1))
-                continue
-            run(keel, belly, -1, (x * side, -1.79), (x * side, 1.044), 0.038)
+        # The aft runs belong to the formed pan. Keep the forward holes
+        # in the tooling frame so they stay registered with the strut foot.
+        for x, intervals in ((.022,75),(.148,75),(.290,59),(.417,75)):
+            for y in np.linspace(-1.79,1.044,intervals+1):
+                if y >= -.62 and ((x-STRUT_X)/.083)**2+((y-STRUT_Y)/.133)**2 >= 1:
+                    keel.head(*belly.seat((side*x,y),-1))
         lap(seams, belly, -1, (0.014 * side, -1.79), (0.014 * side, 1.044))
-        run(keel, belly, -1, (0.29 * side, -1.79), (0.29 * side, 1.044), 0.048)
 
 
 def hinge_return(group, side):
@@ -164,17 +171,15 @@ def cap_hardware(assembly, fin):
     for side in (-1, 1):
         # Narrow rolled splice at the aft end of the fixed spar fairing.
         flange = group("LapEdge", "SparFlange")
-        lap(flange, fin, side, (-5.402, 1.301), (-5.435, 1.382), 1.3)
+        lap(flange, fin, side, (-5.429, 1.301), (-5.464, 1.382), 1.3)
         lap(moving("LapEdge", "CapFold"), rudder, side,
-            np.array([-5.472, 1.307]) - RUDDER[1:], np.array([-5.504, 1.387]) - RUDDER[1:])
-        for yz in [(-4.321, 0.355), (-4.365, 0.3835), (-4.399, 0.419), (-4.438, 0.455)]:
+            np.array([-5.499, 1.307]) - RUDDER[1:], np.array([-5.533, 1.387]) - RUDDER[1:])
+        for yz in [(-4.321, 0.320), (-4.365, 0.349), (-4.399, 0.382), (-4.438, 0.414)]:
             stud(group("Fasteners", "FilletBolts"), *fin.seat(yz, side), 0.0048)
         seam = group("Seam", "DorsalSeam")
-        for start, end in [
-            ((-4.305, 0.050), (-4.316, 0.321)), ((-4.316, 0.321), (-4.461, 0.459)),
-            ((-4.461, 0.459), (-4.437, 0.512)), ((-4.306, 0.050), (-5.294, 1.283)),
-        ]:
-            lap(seam, fin, side, start, end)
+        # The two fillet seams and port diagonal are seated after forming.
+        if side > 0:
+            lap(seam, fin, side, (-4.306, .050), (-5.294, 1.283))
         # Low flange over the tail cone and the last screw at its aft end.
         for start, end in [((-4.305, .050), (-4.565, .013)),
                            ((-4.565, .013), (-4.869, -.034))]:
@@ -259,12 +264,15 @@ def factory_rows(assembly):
     wall = Cast(meshes["Airframe/CabinWhite"])
     belly = Cast(meshes["Airframe/GearStruts"], 2)
     shell = Fasteners(part("Rivet", "Belly"))
-    for y in np.linspace(-1.79,1.044,76):
-        if y <= -1.679 or y >= -.620:
-            continue
-        t = np.clip((y+1.679)/.315,0,1)*np.clip((-.62-y)/.46,0,1)
-        x = -.417+.042*t*t*(3-2*t)
-        shell.head(*belly.seat((x,y),-1))
+    for y in np.linspace(-1.762,-.665,30):
+        outer = np.interp(-y,[.62,.86,1.2,1.67,1.78],[.429,.384,.345,.316,.313])
+        for x in (.0235,.158,outer):
+            for side in (-1,1):
+                shell.head(*belly.seat((side*x,y),-1))
+    for y in np.linspace(-1.763,-.652,24):
+        x = np.interp(-y,[.65,.96,1.45,1.78],[.303,.275,.245,.244])
+        for side in (-1,1):
+            shell.head(*belly.seat((side*x,y),-1))
     cone = Cast(meshes["Airframe/TailCone"])
     fin = Cast(meshes["Airframe/Fin"])
     for s in (-1, 1):
@@ -276,18 +284,14 @@ def factory_rows(assembly):
         run(rows, fin, s, (fs(205.812), .538), (fs(205.812), .805))
         for station in (8.125, 27.03, 44., 56.70, 65.33, 80., 90., 108.):
             y = fs(station)
-            for x in np.arange(.038, .397, .038):
+            for x in np.arange(1,11) * (.035 if station == 108 else .038):
                 rows.head(*belly.seat((s*x, y), -1))
-        # Staggered rows below the quarter light. The port upper row
-        # continues in the surveyed lintelF picks on the baggage doubler.
-        frames = Fasteners(part("Rivet", "Frames"))
-        if s < 0:
-            run(frames,wall,s,(-.604,.226),(-.842,.236),.024)
-        else:
-            run(frames,wall,s,(-.604,.226),(-1.202,.253),.029)
-        run(frames,wall,s,(-.618,.202),(-1.177,.232),.031)
-        if s < 0:
-            run(frames,wall,s,(-.604,.181),(-1.179,.208),.027)
+        # Port rows are in supplemental_features.csv. The fixed baggage
+        # table supplies the middle row behind the post.
+        if s > 0:
+            frames = Fasteners(part("Rivet", "Frames"))
+            run(frames, wall, s, (-.604, .226), (-1.202, .253), .029)
+            run(frames, wall, s, (-.618, .202), (-1.177, .232), .031)
         # Both runs stay on the moving doubler below and behind the glass.
         door = "Airframe/Doors/" + ("Left" if s < 0 else "Right")
         leaf = Cast(meshes[door + "/CabinStripe"])
@@ -308,3 +312,170 @@ def factory_rows(assembly):
     p, n = cone.seat((fs(117.25), .164), -1)
     hardware("Brushed", "StaticRim").bar(p-.001*n, p+.001*n, .012, 16)
     hardware("Oxide", "StaticPort").bar(p, p+.0014*n, .002, 12)
+
+
+def rudder_return(assembly):
+    """Fixed rolled edge at the lower rudder bearing, below the fin flash.
+
+    The plate laps the nose of the rudder. Its buttons are on the fixed
+    member in 0448, 0449, 0450 and 0473. Both ends turn in at the lugs.
+    """
+    hem = assembly.group("Airframe/TailServices", "cabin_exterior")("WhitePaint", "BearingLip")
+    for side in (-1, 1):
+        rows = []
+        for z in [444, 451, 458, 474, 495, 515, 535, 555, 575, 595, 615, 635, 655, 662, 666]:
+            y = -4753.8 - .502 * (z-458)
+            width = np.interp(z, [444, 458, 560, 656, 666], [59, 61, 61.2, 61.4, 61])
+            aft = np.interp(z, [444, 458, 555, 656, 666], [3, 8, 8, 6, 1])
+            front = np.interp(z, [444, 458, 656, 666], [66, 87, 88, 85])
+            section = [(31, front), (width-9, front*.64), (width-2, 36),
+                       (width, 17), (width, -aft+2), (width-.6, -aft)]
+            rows.append([[side*x, y+d, z] for x, d in section])
+        grid(hem, .001*np.array(rows), side > 0)
+
+
+def surveyed_tail(assembly):
+    """Replace surveyed seats in the finished charts, before compaction.
+
+    Indices refer to the original per-mesh drawing order. Negative indices
+    identify new heads. The compactor drops vertices of cancelled heads.
+    """
+    rudder_return(assembly)
+    # 0448–51, 0473 and 0475 show a dark drive just above each
+    # elevator sleeve. Its turned mounting ear lands on the fixed
+    # bearing, clear of the moving torque tube and collar.
+    ear = assembly.group("Airframe/TailServices", "cabin_exterior")("Enamel", "BearingEar")
+    for side in (-1, 1):
+        reach = .072 if side < 0 else .077
+        ear.box(np.array([side*(reach+.048)/2, -4.749, .403]),
+                (reach-.048, .032, .022), .003, 3)
+    surfaces = {}
+    touched = set()
+    table = Path(__file__).resolve().parents[1] / "design/tail_seats.csv"
+    with table.open() as stream:
+        rows = list(csv.DictReader(stream))
+    for row in rows:
+        path, host = row["mesh"], row["surface"]
+        mesh = assembly.meshes[path]
+        i = int(row["index"])
+        leaf = path.split("/")[-1]
+        radius = {"HingeScrews": .004, "HornBolts": .0051, "ShoeBolts": .005,
+                  "SaddleScrews": .004, "SaddleScrewsDark": .0054,
+                  "FilletBolts": .0048, "HornButtons": .0028, "BalanceBolts": .0031}.get(leaf)
+        stride = 25 if radius is None else (52 if radius < .004 else 146)
+        start = stride * i
+        # The saddle combines five cross drives and five small buttons per side.
+        valid = (0 <= i < 5 and mesh.count == 1980 if leaf == "SaddleScrews"
+                 else start < mesh.count and mesh.count % stride == 0)
+        if (path, i) in touched or not valid:
+            raise ValueError(f"Unexpected tail drawing index {path} {i}")
+        touched.add((path, i))
+        if host == "delete":
+            tri = np.vstack(mesh.faces)
+            remove = (tri >= start) & (tri < start + stride)
+            if not np.array_equal(remove.any(1), remove.all(1)) or not remove.any():
+                raise ValueError(f"Bad fastener topology at {path} {i}")
+            mesh.faces = [tri[~remove.any(1)]]
+            continue
+        if host not in surfaces:
+            axis = 2 if "Stabilizer" in host or "Elevator" in host else 0
+            surfaces[host] = Cast(assembly.meshes[host], axis)
+        ab = .001 * np.array([float(row["a_mm"]), float(row["b_mm"])])
+        p, n = surfaces[host].seat(ab, int(row["side"]))
+        target = mesh if i < 0 else Mesh()
+        if radius:
+            stud(target, p, n, radius)
+        else:
+            Fasteners(target).head(p, n)
+        if i >= 0:
+            if target.count != stride:
+                raise ValueError(f"Unexpected fastener size on {path}")
+            for attr in ("points", "normals"):
+                blocks = getattr(mesh, attr)
+                if len(blocks) > 1:
+                    blocks[:] = [np.vstack(blocks)]
+                blocks[0][start:start + stride] = np.vstack(getattr(target, attr))
+
+    surveyed_laps(assembly, table.with_name("tail_seams.csv"))
+    survey_wicks(assembly.meshes, table.with_name("wick_seats.csv"))
+    survey_lamp(assembly.meshes, table.with_name("lamp_seat.csv"))
+    survey_horn_seams(assembly, table.with_name("horn_seams.csv"))
+
+
+def surveyed_laps(assembly, table):
+    """Diagonal fin splice and paired frame lap at the rounded port corner."""
+    meshes = assembly.meshes
+    with table.open() as stream:
+        rows = list(csv.DictReader(stream))
+    fin = Cast(meshes["Airframe/Fin"])
+    seam = meshes["Airframe/TailServices/DorsalSeam"]
+    # Edge traced around the 0473 bolt group and returned into the nose.
+    path = .001*np.array([[-4175,507],[-4151,759],[-4153,764],[-4186,793],
+                          [-4302,908],[-4309,919],[-4304,934],[-4281,958]])
+    for hand in (-1,1):
+        for a,b in zip(path,path[1:]):
+            lap(seam, fin, hand, a, b, .76, .016)
+    for surface, name in (("Fin", "TailServices/DorsalSeam"), ("TailCone", "LapJoints")):
+        path = "Airframe/" + surface
+        host = Cast(meshes[path])
+        points = [.001 * np.array([float(r["y_mm"]), float(r["z_mm"])])
+                  for r in rows if r["surface"] == path]
+        for a, b in zip(points, points[1:]):
+            lap(meshes["Airframe/" + name], host, -1, a, b, .65, .022)
+
+
+def survey_wicks(meshes, table):
+    """Slide each shoe along the trailing edge and set the rod after its bend."""
+    with table.open() as stream:
+        rows = list(csv.DictReader(stream))
+    for row in rows:
+        path = row["path"]
+        rod = np.vstack(meshes[path].points)
+        shoe = rod[:8].mean(0)
+        bend = rod[8:16].mean(0)
+        end = rod[24:32].mean(0)
+        origin = float(row["shoe_dx"]) * np.array([1, .12 * np.sign(shoe[0]), 0])
+        tip = np.array([float(row["tip_" + axis]) for axis in ("dx", "dy", "dz")])
+        for suffix, delta in (("Base", origin), ("Rivets", origin), ("Tip", tip)):
+            part = meshes[path + suffix]
+            part.points = [np.vstack(part.points) + .001 * delta]
+        weight = np.clip((rod[:, 1:2] - bend[1]) / (end[1] - bend[1]), 0, 1)
+        meshes[path].points = [rod + .001 * (origin + weight * (tip - origin))]
+
+
+def survey_lamp(meshes, table):
+    """Carry the whole optical stack, keeping the shroud foot on the rudder."""
+    with table.open() as stream:
+        row, = csv.DictReader(stream)
+    delta = .001 * np.array([0, float(row["dy_mm"]), float(row["dz_mm"])])
+    path = "ControlSurfaces/Rudder/TailLight"
+    for suffix in ("", "Rim", "Seal", "Reflector", "Shroud"):
+        part = meshes[path + suffix]
+        points = np.vstack(part.points)
+        weight = 1
+        if suffix == "Shroud":
+            rings = points[:120, 1].reshape(5, 24).mean(1)
+            weight = np.clip((points[:, 1:2] - rings[1]) / (rings[2] - rings[1]), 0, 1)
+        part.points = [points + weight * delta]
+
+
+def survey_horn_seams(assembly, table):
+    """Trace the tip joints independently to the edges of each moving sheet."""
+    path = "ControlSurfaces/Elevator"
+    edge = assembly.group(path, "elevator")("LapEdge", "CapSeam")
+    charts = {key: Cast(assembly.meshes[path + "/" + key], 2)
+              for key in ("BalanceHorn", "Surface")}
+    runs = {}
+    with table.open() as stream:
+        for row in csv.DictReader(stream):
+            host = charts[row["host"]]
+            a, b = [.001 * np.array([float(row[t + i + "_mm"]) for t in "xy"])
+                    for i in "12"]
+            points = runs.setdefault(row["run"], [])
+            count = max(2, round(np.linalg.norm(b - a) / .010) + 1)
+            samples = np.linspace(a, b, count)
+            if points:
+                samples = samples[1:]
+            points.extend(host.point(uv, 1, .00025) for uv in samples)
+    for points in runs.values():
+        edge.sweep(points, .00068, Z, 6)

@@ -65,11 +65,14 @@ def upper_joints(assembly):
     layout.install(assembly)
     host = Cast(assembly.meshes["Airframe/HighWingTrim"], 2)
     group = assembly.group("Airframe/WingServices", "wing_structure")
+    fixed = assembly.group("Airframe/WingServices", "wing_hardware")
     reveal = group("Seam", "TankPanelReveal")
     ring = np.column_stack(circle(32))
     ring = np.sign(ring) * np.abs(ring) ** .59
     for side in (-1,1):
+        filler(fixed, host, side)
         for r in layout.records(side,1,('cover',)):
+            tank_screws(fixed, host, side, r)
             center = layout.xy(r,side)
             radius = np.array([r.span_mm,r.fore_aft_mm])/2000
             rows = []
@@ -84,3 +87,42 @@ def upper_joints(assembly):
     for sign in (-1,1):
         for a,b in zip(turn,turn[1:]):
             lap(seam, fin, sign, a, b, step=.012)
+
+
+def filler(hw, host, side):
+    """Early 28-10-01 neck, with the grip above the skyline in 0445 and 0454."""
+    from surfaces import Y, unit
+
+    uv = layout.xy(next(layout.records(side, 1, ("cap",))), side)
+    p, n = host.seat(uv, 1)
+    x = unit(np.cross(Y, n))
+    y = np.cross(n, x)
+    hw("Chrome", "CapBezel").revolve(p, n, [
+        (-.002, .053), (.0008, .053), (.0016, .051), (.0016, .038),
+        (.0028, .037), (.0028, .035), (-.002, .035),
+    ], 32, True)
+    hw("Heat", "FuelCap").revolve(p, n, [
+        (-.002, .035), (.0032, .035), (.005, .032),
+    ], 28)
+    hw("Oxide", "CapHandle").box(p + .012*n, (.031, .051, .016), .004, 3,
+                                  (x, y, n), bevel=.0018)
+    for u,v in zip(*circle(6)):
+        q = p + .044*(u*x + v*y)
+        hw("BrakeSteel", "FillerScrews").bar(q+.001*n, q+.0027*n, .0037, 8)
+
+
+def tank_screws(hw, host, side, cover):
+    """Measured perimeter pitch on AT and the two clear heads on BT in 0454."""
+    if cover.id == "510/610AT":
+        offsets = [(i, j) for i in (-74, 74) for j in (-46, 0, 46)]
+        offsets.extend((i, j) for i in (-56, -19, 19, 56) for j in (-87, 87))
+    elif cover.id == "510/610BT":
+        offsets = [(-74, -51), (74, -51)]
+    else:
+        return
+    for a,b in offsets:
+        q = layout.xy(cover, side) + np.array([side*a, b])*.001
+        p,n = host.seat(q, 1)
+        hw("BrakeSteel", "TankScrews").revolve(p,n,[
+            (-.001, .0055), (.0008, .0055), (.0014, .0041), (.001, .0012)
+        ], 8)

@@ -14,8 +14,9 @@ from skin_fittings import door_latch, refuelling_plate
 from skin_baggage import luggage_latch
 import skin_doors
 from skin_mesh import Cast, Fasteners, stud
+from skin_nose import bowl_seat
 from skin_rivets import lap
-from surfaces import Mesh, X, Y, Z, rounded
+from surfaces import Mesh, X, Y, Z, rounded, unit
 
 
 def survey():
@@ -31,19 +32,7 @@ def survey():
             if row["chart"] != chart:
                 raise ValueError(f"Wrong chart for {key}")
             uv = .001 * np.array([float(row["a_mm"]), float(row["b_mm"])])
-            # Transfer the network picks onto the current pattern. The
-            # survey used the earlier handle and step layout as its zero.
-            if key.startswith("P.") and key.split(".")[1] in ("latch","pan","lock","handle"):
-                uv += [-.023, .012]
-            elif ".step." in key:
-                uv += [.015, .002]
-            elif row["kind"] == "button":
-                uv += [0, .016]
-            if row["kind"] == "rivet" and -.355 < uv[1] < .610:
-                # Carry the jamb drill line onto the fixed bank. Keep a
-                # 9 mm land for the dimpled head and the return bend.
-                a,b = np.array(skin_doors.SHUT)[[0,3]]*.001
-                uv[0] = max(uv[0], a[0]+(uv[1]-a[1])*(b[0]-a[0])/(b[1]-a[1])+.009)
+            # Final chart coordinates include the fixed jamb lands and hatch shift.
             marks[key] = (uv, row["kind"], .001 * float(row["radius_mm"] or 0), xy)
     return marks
 
@@ -159,6 +148,17 @@ def baggage(assembly, wall, frames):
     luggage_latch(assembly.group(path, "cabin_exterior"), fixed, door, marks)
 
 
+def supplemental_rows(frames, wall):
+    """Resolve the lower cowl and quarter rows separately from the fixed jamb survey."""
+    heads = Fasteners(frames("Rivet", "CheekAndQuarter"))
+    path = Path(__file__).resolve().parents[1] / "design/supplemental_features.csv"
+    with path.open() as stream:
+        for row in csv.DictReader(stream):
+            side = -1 if row["id"].startswith("P.") else 1
+            uv = .001 * np.array([float(row["y_mm"]), float(row["z_mm"])])
+            heads.head(*wall.seat(uv, side), .001 * float(row["radius_mm"]))
+
+
 def pitot_flange(assembly):
     """Resolve 0432–0434 drive locations on the finished lower wing."""
     wing = Cast(assembly.meshes["Airframe/HighWingTrim"], 2)
@@ -168,9 +168,77 @@ def pitot_flange(assembly):
         stud(group("Fasteners", "PitotBolts"), *wing.seat(wing_rows.xy(r,-1), -1), .0055)
 
 
+def bowl_split(points):
+    """Fit the split section through the two front screws and the lip drive.
+
+    0436 and 0437 meet at half breadth 435 mm on the joint and 433 mm
+    at the upper screw. The return turns in to 415 mm at the lip drive.
+    """
+    x, y, z = points.T
+    def ramp(a):
+        u = np.clip(a, 0, 1)
+        return u*u*(3-2*u)
+
+    weight = ramp((abs(x)-.365)/.042) * ramp((y-1.72)/.16)
+    weight *= np.exp(-((z-.032)/.101)**2)
+    reach = ramp((1.966-y)/.080)
+    scale = ramp((1.926-y)/.031)
+    return np.column_stack((x + np.sign(x)*.0205*weight*reach,
+                            y - np.where(x < 0, .0056, .0096)*weight*scale,
+                            z - .0043*weight*scale))
+
+
+def oil_crown(points):
+    """Fair the oil hinge into the deck at its 0457 and 0459 corners."""
+    x, y, z = points.T
+    # A flat run under the knuckles keeps their common pin straight.
+    normal = x - .267 + .301*(y-1.146)
+    outside = np.maximum(abs(normal)-.012, 0)/.068
+    beyond = np.maximum(abs(y-1.212)-.077, 0)/.072
+    w = np.clip(1 - outside**2 - beyond**2, 0, 1)**2 * (z > .2)
+    return points + np.outer(w, [.008, .0017, .0053])
+
+
+def fair_section(meshes, paths, section):
+    """Apply the same displacement and inverse transpose on both sides of each cut."""
+    for path in paths:
+        mesh = meshes["Airframe/" + path]
+        for points, normals in zip(mesh.points, mesh.normals):
+            new = section(points)
+            if np.array_equal(points, new):
+                continue
+            jac = np.stack([(section(points + d) - new)*1e6 for d in np.eye(3)*1e-6], 1)
+            normals[:] = unit(np.linalg.solve(jac, normals[..., None])[..., 0])
+            points[:] = new
+
+
+def inlet_shoulders(meshes):
+    """Blend the deck and its seal through the two measured outer shoulder seats.
+
+    At y 1899 mm the two views of each screw agree on z 181–182 mm.
+    Both sides of the detachable joint share the same fall toward the split.
+    """
+    paths = ("NoseBowl/WhitePaint", "NoseBowl/Fasteners", "NoseBowl/Seam",
+             "NoseCowlingWhite", "NoseCowlingStripe", "CowlHardware/DoorSeal")
+    fair_section(meshes, paths, bowl_split)
+    for path in ("NoseBowl/WhitePaint", "NoseBowl/Baffle", "NoseBowl/HardRubber",
+                 "NoseCowlingWhite", "CowlHardware/DoorSeal"):
+        mesh = meshes["Airframe/" + path]
+        for points, normals in zip(mesh.points, mesh.normals):
+            x, y, z = points.T
+            width = np.array([.069, .093, .074])
+            delta = np.column_stack((abs(x)-.360, y-1.899, z-.203))
+            t = np.maximum(0, 1 - np.sum((delta/width)**2, axis=1)*.36)
+            delta[:, 0] *= np.sign(x)
+            gradient = (.0217 * 1.44 * t[:, None]) * delta / width**2
+            normals[:] = unit(normals - normals[:, 2:] * gradient / (1+gradient[:, 2:]))
+            points[:, 2] -= .0217*t*t
+
+
 def install(assembly):
     """Seat the measured runs and fittings on their fixed or moving hosts."""
     meshes = assembly.meshes
+    inlet_shoulders(meshes)
     wall = cheek(meshes)
     deck = Cast(meshes["Airframe/NoseCowlingWhite"], 2)
     frames = assembly.group("Airframe/Rivets", "cabin_exterior")
@@ -180,12 +248,20 @@ def install(assembly):
     seams = assembly.group("Airframe", "cabin_exterior")("Seam", "LapJoints")
     # Upper shoulder washers and crosses seen edge-on in 0437 and 0440.
     bowl = Cast(meshes["Airframe/NoseBowl/WhitePaint"], 1)
-    for z, x in ((.17128, -.35378), (.21091, -.25336), (.16227, .34081)):
+    crown = Cast(meshes["Airframe/NoseBowl/WhitePaint"], 2)
+    for side in (-1, 1):
+        for key in ("upperScrew", "shoulder"):
+            x, y = bowl_seat(side, key, "shoulder")
+            p, n = crown.seat((x, y), 1)
+            hw("Brushed", "BowlWashers").bar(p - .0007*n, p + .0004*n, .0098, 20)
+            stud(hw("Fasteners", "BowlDrives"), p, n, .0052)
+    for index in range(1, 5):
+        z, x = bowl_seat(0, f"lower.fastener{index}", "lower")
         p, n = bowl.seat((z, x), 1)
-        hw("Brushed", "BowlWashers").bar(p - .0007*n, p + .0004*n, .0098, 20)
-        stud(hw("Fasteners", "BowlDrives"), p, n, .0052)
+        stud(hw("Fasteners", "ChinScrews"), p, n, .0039)
     pitot_flange(assembly)
     baggage(assembly, wall, frames)
+    supplemental_rows(frames, wall)
     features = survey()
     static_placard(hw, wall, features["P.placard.0"][0])
     for key, (uv, kind, radius, xy) in features.items():
@@ -218,3 +294,6 @@ def install(assembly):
         grab_handle(cowl, side, *(wall.point(marks[f"grip.{i}"], side) for i in (1, 0)))
         refuelling_plate(hw, wall, side, marks)
         splices(seams, wall, side, marks)
+    paths = [name[9:] for name in meshes if name == "Airframe/NoseCowlingWhite"
+             or name.startswith(("Airframe/Doors/Oil/", "Airframe/CowlHardware/"))]
+    fair_section(meshes, paths, oil_crown)

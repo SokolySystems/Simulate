@@ -142,6 +142,14 @@ def bend(rows):
                      for row,u in zip(rows,COURSE)])
 
 
+def web(y):
+    """Common half-breadth through the upper stringers and apron tangent."""
+    # Port and opposite views share the firewall reference. The lower
+    # stringer is below the swell and returns independently to the cowl.
+    return np.interp(y,[.410,.550,.650,.73,.80,.84,.876,.914,.958,1.01],
+                     [.559,.557,.556,.554,.549,.546,.543,.539,.535,.533])
+
+
 def press(assembly):
     """Reform the two apron strips, retaining all common wall and flange edges."""
     apron = assembly.meshes['Airframe/NoseCowlingWhite']
@@ -172,6 +180,12 @@ def press(assembly):
                 blocks += (fair(form(middle),rim) - middle)[:,None]
             else:
                 p[ix] = fair(form(p[ix]),rim)
+    for key in ('CabinWhite','NoseCowlingWhite'):
+        for p in assembly.meshes['Airframe/'+key].points:
+            x,y,z = p.T
+            gate = ease((y-.55)/.15)*ease((1.008-y)/.07)*ease((abs(x)-.485)/.045)
+            gate *= ease((z+.26)/.31)*ease((.258-z)/.045)
+            x += np.sign(x)*gate*(web(y)-abs(x))
 
 
 def fair(points, lip):
@@ -183,8 +197,8 @@ def fair(points, lip):
     x,y,z = points.T
     u = abs(x)
     sx,sz = [np.interp(y, lip[::-1,1], v[::-1]) for v in lip.T[::2]]
-    width = np.interp(y,[.54,.64,.72,.82,.90,.99],[.555,.551,.546,.537,.534,.533])
-    power = np.interp(y,[.62,.70,.76,.82,.846,.891,.92],[3.,3.,3.,3.,2.43,3.25,3.4])
+    width = web(y)
+    power = np.interp(y,[.62,.70,.76,.82,.846,.891,.92],[3.,3.6,4.5,4.75,4.4,3.7,3.4])
     lo,hi = np.zeros_like(z),np.ones_like(z)
     for _ in range(25):
         h = (lo+hi)/2
