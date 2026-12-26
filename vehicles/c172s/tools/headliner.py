@@ -4,7 +4,7 @@ import numpy as np
 
 from cabin_stations import CEILING, HEADER, carpet, station
 from canopy import section
-from surfaces import X, Y, Z, rounded, triangles, unit
+from surfaces import FINISHES, RELIEF, X, Y, Z, rounded, triangles, unit
 from windscreen_trim import screw
 
 # Carpet to the actual liner sheet, beneath the roof and above the removable console.
@@ -72,9 +72,9 @@ def field(x, y):
     # The shallow starboard well replaces the inner draw. Its floor
     # follows the fall of the shoulder. Keep the rim a single closed roll.
     well = rectangle(x-.205, y+.149, .156, .357, .042)
-    rim = .016*inside(well,.008) - .008*bell(well-.004,.010)
-    tray = .001 + .020*y + rim
-    blend = inside(y-.075,.053)*inside(.094-x,.016)*inside(-.381-y,.035)
+    rim = .0135*inside(well,.0075) - .006*bell(well-.003,.009)
+    tray = .002 + .020*y + rim
+    blend = inside(y-.089,.046)*inside(.094-x,.016)*inside(-.381-y,.035)
     return draw+(tray-draw)*blend
 
 
@@ -85,6 +85,9 @@ def forming_height(x, y):
     # Centre heights are independent of the console. Use a cubic shoulder
     # across the cabin, with its two edges held under the retainer.
     crown = CEILING-.002 - .010*bell(y-.067,.052)*inside(a-.106,.015) + field(x,y)
+    # Slight cloth sag between the mounting lands, dying away before
+    # the perimeter roll and the centreline height measurements.
+    crown -= .0021*inside(.12-a,.016)*bell(a-.256,.082)*(bell(y+.185,.149)+bell(y+.879,.148))
     crown -= .012*bell(y+.426,.084)
     crown += .002*bell(y-.164,.042)
     crown = crown*(1-rear) + rear*(AFT_HEIGHT-.010 + .020*bell(y+.702,.092)
@@ -301,7 +304,7 @@ def shell(part):
     edge_count = len(p)
     p,f = refine_bends(p,np.vstack((f,fan)))
     outer = p+.002*Z
-    liner = part("Headlining","Headliner")
+    liner = part("LinerCloth","Headliner")
     # Use the tangent planes of the die on the broad faces. The
     # narrow cut edge has its own normals at the sheet boundary.
     normals = tangents(p)
@@ -322,7 +325,10 @@ def fascia(y):
     # Shallow draw across the speaker partition. The screw and both
     # lamp lands share the same uninterrupted surface.
     front = .802 - .002*bell(y+.08,.076) - .003*inside(.004-y,.026)
-    front -= .0011*bell(y-.003,.007) + .0105*inside(y+.16,.055)
+    # Dish the front bay around the grille. Its flange nests in
+    # the pressing, leaving only the narrow rolled bead in profile.
+    front -= .00275*bell(y-.080,.084)
+    front -= .0020*bell(y-.003,.009) + .0105*inside(y+.16,.055)
     # Recess the aft end of the moulding around the dome and draw
     # the shoulder harness seat into the declining face.
     rear = .711 + .026*np.tanh((y+.721)/.094)
@@ -361,20 +367,20 @@ def console(part):
     screw(part, np.array([-.0096,-.8259,fascia(-.8259)]), -Z, .0035)
     # The grille is slightly raked relative to the screw land. Both
     # ellipse axes in 0403 and 0405 constrain the same circular rim.
-    speaker = np.array([.00195,.08125,fascia(.08125)-.00256])
-    normal = unit(-.007*X+.032*Y-Z)
-    across = unit(X-.007*Z)
+    speaker = np.array([-.0017,.0797,fascia(.0797)-.00155])
+    normal = unit(-.016*X+.034*Y-Z)
+    across = unit(X-.016*Z)
     along = np.cross(across,normal)
     part("ConsoleIvory","SpeakerFlange").revolve(speaker,normal,[
-        (-.005,.0555),(.0003,.0548),(.0007,.0538),(.0002,.052),(-.002,.052)],56,True)
-    part("Speaker").bar(speaker-.0064*normal,speaker+.0005*normal,.0527,56)
+        (-.007,.0550),(.0003,.0541),(.0007,.0533),(.0002,.0522),(-.002,.0522)],48,True)
+    part("GrilleBacking","Speaker").bar(speaker-.0064*normal,speaker+.0005*normal,.05255,48)
     # Interlaced wires run at 45 degrees in 0405, over a dark backing.
     for sign in (-1,1):
         u = unit(across+sign*along)
-        for d in np.arange(-.051,.052,.0015):
-            half = np.sqrt(.052**2-d*d)
+        for d in np.arange(-.0515,.052,.0015):
+            half = np.sqrt(.0525**2-d*d)
             p = speaker + d*np.cross(-normal,u) + (.00083+sign*.00006)*normal
-            part("GrilleWire","Weave").bar(p-half*u,p+half*u,.00024,5)
+            part("GrilleBraid","Weave").bar(p-half*u,p+half*u,.00024,5)
 
 
 def light(assembly, name, pos, switch, tilt):
@@ -383,26 +389,26 @@ def light(assembly, name, pos, switch, tilt):
     dome = name=="Dome"
     axis = unit(tilt-Z)
     c = np.array(pos)
-    n = unit(.10*X-.035*Y-Z) if dome else (unit(.13*Y-Z) if name=="FloodRight" else -Z)
-    rim = .038 if dome else (.0336 if name=="FloodRight" else .03185)
-    lamp("AnodizedBlack","Ring").revolve(c,n,[
+    n = unit(.10*X-.035*Y-Z) if dome else (unit(.037*X+.13*Y-Z) if name=="FloodRight" else -Z)
+    rim = .038 if dome else (.03265 if name=="FloodRight" else .03175)
+    lamp("BlackBezel","Ring").revolve(c,n,[
         (-.004,rim),(-.001,rim),(.0003,rim-.001),(.0006,rim-.003),
-        (.0006,.025),(0,.023),(-.004,.022)],36,True)
+        (.0006,.025),(0,.023),(-.004,.022)],32,True)
     # The swivel runs within the bore, with the lens recessed
     # from the near edge of the bezel. Keep its local axis independent.
     if dome:
         c += .0026*axis
     else:
         c += (.0014*X-.001*Y if name=="FloodLeft" else .0012*X-.0024*Y)
-        c -= .0016*axis
+        c -= .0009*axis
     lamp("BlackGloss","Socket" if dome else "Swivel").revolve(c,axis,[
-        (-.007,.0235),(.001,.0235),(.003,.022),(.0035,.019),(-.007,.019)],32,True)
+        (-.007,.0235),(.001,.0235),(.003,.022),(.0035,.019),(-.007,.019)],28,True)
     lamp("Brushed","Reflector").revolve(c,axis,[
-        (-.004,.019),(.0035,.019),(.0037,.018),(-.002,.014),(-.004,.014)],32,True)
-    lamp("WhiteJewel","Lens").revolve(c,axis,[
-        (-.010,.017),(.001,.0175),(.003,.014),(.0041,.007),(.0044,.001)],32)
+        (-.004,.019),(.0035,.019),(.0037,.018),(-.002,.014),(-.004,.014)],28,True)
+    lamp("ReflectorGlass","Lens").revolve(c,axis,[
+        (-.010,.017),(.001,.0175),(.003,.014),(.0041,.007),(.0044,.001)],28)
     x,y = switch
-    p = np.array([x,y,fascia(y)+(.0 if dome else .0016)])
+    p = np.array([x,y,fascia(y)+(.0 if dome else .0002)])
     lamp("AnodizedBlack","Switch").revolve(p,n,[
         (-.002,.009),(.0007,.009),(.0015,.008),(.0016,.0045),
         (.005,.0045),(.006,.0039),(.0063,.001)],20)
@@ -413,7 +419,7 @@ def outlets(part):
     for side in (-1,1):
         p = np.array([.395*side,-.407,.732])
         n = unit(-side*X-.06*Y-.395*Z)
-        part("Headlining","OutletCup").revolve(p,n,[
+        part("LinerCloth","OutletCup").revolve(p,n,[
             (-.031,.036),(-.010,.038),(-.003,.035),(.001,.030),
             (.001,.026),(-.003,.024),(-.020,.024)],32,True)
         part("AnodizedBlack","OutletRing").revolve(p,n,[
@@ -427,7 +433,19 @@ def build(assembly):
     part = assembly.group("Cabin/Lining")
     shell(part)
     console(part)
-    light(assembly,"FloodLeft",(-.0112,-.090,.7921),(-.0442,-.15105),.083*X-.056*Y)
-    light(assembly,"FloodRight",(-.01565,-.21245,.78464),(.0187,-.1512),.095*X+.113*Y)
+    light(assembly,"FloodLeft",(-.0128,-.090,.79185),(-.0442,-.15105),.083*X-.056*Y)
+    light(assembly,"FloodRight",(-.01655,-.2124,.78455),(.0187,-.1512),.095*X+.113*Y)
     light(assembly,"Dome",(.03495,-.7582,.72415),(-.005,-.706),.075*X+.05*Y)
     outlets(part)
+
+
+# The liner is cloth over the pressing. The trim, lights and air
+# outlets have independent finishes and retain their signal paths.
+FINISHES.update({
+    "LinerCloth": ((.383,.376,.403),0.,.89),
+    "GrilleBacking": ((.080,.070,.068),.13,.69),
+    "GrilleBraid": ((.107,.094,.090),.25,.57),
+    "ReflectorGlass": ((.86,.90,.95),.16,.27),
+    "BlackBezel": ((.039,.041,.048),.33,.29),
+})
+RELIEF["LinerCloth"] = ("tweed",.000235)

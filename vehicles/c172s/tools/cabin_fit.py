@@ -1,6 +1,7 @@
 """Binding on the surveyed door opening."""
 
 import numpy as np
+from canopy import section
 from surfaces import X, unit
 
 
@@ -16,9 +17,14 @@ def door_returns(assembly, rims):
         # Turn towards the aperture, regardless of path winding.
         if np.mean(np.sum(radial*(path.mean(0)-path), axis=1)) < 0:
             radial = -radial
-        from canopy import surround
         part = assembly.group("Cabin/Frame")
-        surround(part("WindowTaupe", "DoorBinding"), path, radial,
-                 np.broadcast_to(outward, path.shape),
-                 [(-.009, .001), (.002, .001), (.004, -.004), (0., -.010),
-                  (-.007, -.012), (-.012, -.006)][::-1 if normal @ outward > 0 else 1], closed=True)
+        # One binding under the sill and up the hinge stile to the header.
+        # The moulded stop owns the full aft jamb, down past the strike.
+        start = np.flatnonzero(path[:,2]<-.206)[0]
+        turn = np.flatnonzero(path[:,2]>.63)[0] + 6
+        lower = np.r_[start:len(path),:turn]
+        p = path[lower]
+        section(part("WindowTaupe", "DoorBinding"), np.stack([
+            p + u*radial[lower] + v*outward for u,v in
+            [(-.009,.001),(.002,.001),(.004,-.004),(0.,-.010),
+             (-.007,-.012),(-.012,-.006)]],axis=1))

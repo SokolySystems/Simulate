@@ -36,23 +36,27 @@ def cover_edges(side):
     """Two circularly rolled edges of the A trim. Coordinates in mm on the forming tool."""
     # Glass-side silhouette and the door-side tangent. Independent curves
     # let the cover widen towards the apex while the jamb rolls underneath.
-    front = bezier([(534.5, 408.7, 308.1), (494.9, 356.3, 457.1), (485.2, 322.7, 583.3),
-                    (482.5, 308.9, 653.1)], 21)
-    cheek = bezier([front[-1], (453, 292.6, 718.1), (403.7, 329.2, 805.8),
-                    (410, 294, 814.1)], 15)
-    nose = bezier([cheek[-1], (412, 275, 817), (414, 249, 817),
-                   (428, 241, 817) if side > 0 else (426, 243, 811)], 9)
-    rear = bezier([(505, 302, 294), (487, 260, 453), (481, 236, 578),
-                   (470, 226, 616)], 21)
-    elbow = bezier([rear[-1], (465, 217, 654), (464, 177, 657),
-                    (472, 158, 665) if side > 0 else (469, 164, 667)], 15)
-    top = bezier([elbow[-1], (466, 161, 694), (464, 209, 786),
-                  (411, 225, 804)], 9)
+    # The port cheek is fuller on the cabin side at the height of the
+    # lowered visor. The right-hand cover is narrower against the hinge
+    # stile. Use independent tangents but a common land at the header.
     if side < 0:
-        # The door-side edge of the port moulding sweeps more slowly
-        # into the header. Keep the tangency at the rail screw.
-        top = bezier([elbow[-1], (464,171,678), (457,207,782),
-                      (422,235,805)], 9)
+        front = bezier([(534.5,409,308), (466,358,457), (485,318,583), (485,303,653)],21)
+        rear = bezier([(505,302,294), (490,261,453), (481,236,578), (470,226,616)],21)
+        # The port screw sits directly on the moulded return. Carry
+        # the elbow through its foot, then turn up onto the rail.
+        heel = bezier([rear[-1], (465,216,643), (466,184,648), (469,166,653)],12)
+        bend = bezier([heel[-1], (470,162,654), (467,168,659), (467,170,667)],4)
+        elbow = np.vstack((heel,bend[1:]))
+        top = bezier([elbow[-1], (465,172,678), (457,207,782), (422,235,805)],9)
+    else:
+        front = bezier([(534.5,409,308), (496,352,457), (486,322,583), (482,311,653)],21)
+        rear = bezier([(505,302,294), (485,297,453), (478,263,578), (468,252,616)],21)
+        elbow = bezier([rear[-1], (464,236,653), (463,196,657), (469,174,667)],15)
+        top = bezier([elbow[-1], (465,176,698), (457,213,779), (411,225,804)],9)
+    cheek = bezier([front[-1], (453,292.6,718.1), (403.7,329.2,805.8),
+                    (410,294,814.1)],15)
+    nose = bezier([cheek[-1], (412,275,817), (414,249,817),
+                   (428,241,817) if side > 0 else (426,243,811)],9)
     scale = .001*np.array([side, 1, 1])
     return (np.vstack((front, cheek[1:], nose[1:]))*scale,
             np.vstack((rear, elbow[1:], top[1:]))*scale)
@@ -65,10 +69,10 @@ def post(part, rims, side, hand):
         # The lower end of the starboard moulding turns inboard
         # over the ledge. At its toe the visible face must be inside
         # the kick panel, which lies at x = 502 to 504 mm in 0403.
-        front = np.vstack((bezier([(.507,.398,.300), (.508,.402,.316),
-                                    (.528,.407,.328), front[4]], 9)[:-1], front[4:]))
+        front = np.vstack((bezier([(.508,.398,.300), (.506,.410,.330),
+                                    (.541,.385,.342), front[4]], 9)[:-1], front[4:]))
         rear = np.vstack((bezier([(.486,.290,.285), (.487,.290,.306),
-                                   (.502,.293,.330), rear[4]], 9)[:-1], rear[4:]))
+                                   (.502,.304,.330), rear[4]], 9)[:-1], rear[4:]))
     chord = front - rear
     along = unit(np.gradient((front + rear)*.5, axis=0))
     normal = side*unit(np.cross(along, chord))
@@ -77,7 +81,7 @@ def post(part, rims, side, hand):
     a = rear + radius*width
     b = front - radius*width
     mid = [a*(1-t) + b*t + radius*(1 + 1.7*t*(1-t))*normal
-           for t in np.linspace(0, 1, 7)]
+           for t in np.linspace(0, 1, 6)]
     def roll(c, sign):
         return [c + radius*(sign*np.cos(t)*width + np.sin(t)*normal)
                 for t in np.linspace(-np.pi/2, np.pi/2, 7)[:-1]]
@@ -95,8 +99,13 @@ def post(part, rims, side, hand):
     land = np.column_stack((np.interp(z,rear[:,2],rear[:,0])+.006*side,
                             np.interp(z,rear[:,2],rear[:,1])+.012,z))
     seam = glass - .005*side*X - .002*Y
+    # Fade the back of the flange into the pressed heel. If the
+    # return is left full depth it crosses the welt on the bend.
+    lap = (.018-.012*np.exp(-((z-.631)/.049)**2))[:,None]*Y
+    if side < 0:
+        land += np.outer(np.exp(-((z-.63)/.042)**2), -.004*X+.006*Y)
     section(part("PostVinyl", "PostFlange"),
-            np.stack((land, seam, seam-.018*Y, land-.018*Y), axis=1))
+            np.stack((land, seam, seam-lap, land-lap), axis=1))
     section(part("GlazingRubber", "PostSeal"), np.stack(
         (glass, glass-.0038*side*X+.0025*Y, seam-.002*side*X, seam-.006*Y, glass-.004*Y), axis=1))
     fixing = np.array([side*.42656, .22078, .77343])
@@ -104,18 +113,23 @@ def post(part, rims, side, hand):
     screw(part, fixing + (.0015 if side < 0 else 0.)*axis, axis, .0031)
     # Fold the short tongue down over the end of the rail. Its aft
     # arris is the diagonal joint visible just behind the lower screw.
-    tongue = bezier([(.162,.662),(.167,.667),(.172,.674),(.175,.683)],7)
-    sections = []
-    for y,z in tongue:
-        u,v = rounded(.010,.020,.003,3).T
-        sections.append(np.column_stack((side*(.471+u), y+.013+v, z-.23*v)))
-    section(part("PostVinyl", "PostTongue"), sections)
-    part("FrameGrey","PostJoint").sweep(np.column_stack((
-        np.full(len(tongue),side*.465),tongue[:,0],tongue[:,1]+.003)),.00045,X,6)
     if side < 0:
-        screw(part, np.array([-.4606, .17245, .6615]), .83*X-.29*Y-.47*Z, .00265)
+        axis = unit(.936*X-.11*Y-.332*Z)
+        contact = np.array([-.4588,.17076,.66047]) + .00049*axis
     else:
-        screw(part, np.array([.4569,.1694,.67675]), -X-.29*Y-.26*Z, .00265)
+        contact = np.array([.4569,.1694,.67675])
+        axis = unit(-X-.29*Y-.26*Z)
+        joint = []
+        sections = []
+        for rise, width in [(-.010,.006),(-.001,.008),(.007,.006)]:
+            origin = contact + rise*(Z+.64*Y) + .004*Y - .002*axis
+            u,v = rounded(.011,2*width,.003,3).T
+            sections.append(origin + np.outer(u+.005,-axis) + np.outer(v,Y-.16*Z))
+            joint.append(origin-width*(Y-.16*Z)+.003*axis)
+        part("FrameGrey","PostJoint").sweep(joint,.00029,X,6)
+        section(part("PostVinyl", "PostTongue"), sections)
+        contact -= .0015*axis
+    screw(part, contact+.0002*axis, axis, .00235)
     root(part, rims, side, hand)
 
 
@@ -150,7 +164,7 @@ def root(part, rims, side, hand):
 
 def pod(part, side, edge):
     """Turn the nozzle and its stepped seat on an oblique, flanged oval plinth."""
-    end = np.array((.4338,.34185,.7412) if side > 0 else (-.4406,.3387,.7425))
+    end = np.array((.4359,.344,.7435) if side > 0 else (-.4411,.3382,.7428))
     # The upper rim must pass beneath the return at the wing nose.
     roof = np.interp(end[1]+.035,edge[14:,1][::-1],edge[14:,2][::-1])
     drop = min(0.,roof - (.816 if side > 0 else .809))
@@ -192,11 +206,11 @@ def pod(part, side, edge):
     section(part("PostVinyl", "VentFlanges"), [
         flange - .019*n + .94*ellipse, flange - .006*n + ellipse,
         flange - .003*n + ellipse, flange + .963*ellipse,
-        centre+.036*circle+.010*n, centre+.035*circle+.013*n])
+        centre+.032*circle+.010*n, centre+.031*circle+.012*n])
     screw(part, fixing, n, .0026)
-    part("AnodizedBlack", "PodRing").revolve(centre+.011*n, n, [
+    part("VentCollar", "PodRing").revolve(centre+.011*n, n, [
         (0., .030), (.007, .030), (.010, .027), (.010, .024), (0., .022)], 32, True)
-    part("BlackGloss", "PodKnob").revolve(centre, n, [
+    part("VentBakelite", "PodKnob").revolve(centre, n, [
         (.002, .022), (.016, .024), (.023, .023), (.026, .020), (.026, .017),
         (.033, .017), (.037, .014), (.037, .011), (.016, .010)], 32, True)
     part("HardRubber", "PodBore").bar(centre, end-.009*n, .014, 24)
@@ -231,25 +245,35 @@ def header(part, rims):
 
 def bracket(part, side):
     """A slotted tongue with a real circular through opening under the folded channel."""
-    m = part("AnodizedBlack", "VisorTrack")
+    m = part("TrackSatin", "VisorTrack")
     u,v = rounded(.017, .012, .0017, 3).T
     # The root of the black track sits lower on the folded strip than
     # its free tip. Both straight edges share one pitch.
-    tip = .155 if side > 0 else .153
-    setback = .0095 if side > 0 else .0085
-    section(m, [side*x*X + HEADER + setback*Y - .0057*Z + np.outer(u,Y) + np.outer(v,Z)
-                - (x-tip)*(.007*Y+.0065*Z) for x in (tip,tip+.008,.402)])
-    # Narrow mounting flange turned aft onto the underside of the channel.
-    m.box(HEADER+side*.278*X-.0015*Y-.0013*Z,(.234,.007,.0036),.0007,2)
+    tip = .167 if side > 0 else .156
+    # The end nearest the observer in 0405 is pitched down relative
+    # to the heel. Keep the working pivot in its measured socket.
+    free = .011*Y-.0074*Z if side > 0 else .008*Y-.0053*Z
+    fixed = .007*Y-.0062*Z
+    def centre(x):
+        return HEADER+side*x*X+fixed+(free-fixed)*((.402-x)/(.402-tip))
+    section(m, [centre(x)+np.outer(u,Y)+np.outer(v,Z) for x in (tip,tip+.008,.402)])
+    # Fold back against the painted channel. The horizontal lip
+    # tapers into the pierced bracket at the outboard end.
+    lip = np.array([[-.002,-.0006],[.006,-.0006],[.006,-.005],[-.002,-.004]])
+    section(m, [side*x*X+HEADER+np.column_stack((np.zeros(4),lip))
+                for x in (tip+.004,.396)])
     c = side*.375*X+HEADER+.022*Y-.0057*Z
     theta = np.arange(32)*np.pi/16
     d = np.column_stack((np.cos(theta), np.sin(theta)))
-    r = np.minimum(np.where(d[:,1]>0, .037, .022)/np.maximum(abs(d[:,1]),1e-8),
+    r = np.minimum(np.where(d[:,1]>0, .037, .024)/np.maximum(abs(d[:,1]),1e-8),
                    .022/np.maximum(abs(d[:,0])+.36*d[:,1], .01))
     xy = np.column_stack((d,np.zeros(len(d))))
     rim = xy*r[:,None]
-    bore = xy*.0106+.0007*Y
-    m.loft([c+rim-.004*Z,c+rim,c+bore,c+bore-.004*Z],closed=True)
+    bore = xy*.0106-.0013*Y
+    # The heel wraps underneath the channel, with the bore
+    # clear of the front wall at the shallow angle seen in 0404.
+    deck = c-.002*Z
+    m.loft([deck+rim-.004*Z,deck+rim,deck+bore,deck+bore-.004*Z],closed=True)
     return c+.031*Y-.004*Z
 
 
@@ -280,10 +304,14 @@ def blade(part, acrylic, side, deployed):
     w = np.cross(u,v)
     down = np.cos(tilt)*v + side*np.sin(tilt)*w
     hinge = part("BlackGloss", "VisorHinges")
-    hinge.box(heel, (.033,.011,.004),.001,2)
+    hinge.box(heel, (.020,.010,.004),.001,2)
     hinge.bar(pivot, p, .006, 14)
-    hinge.bar(pivot+.002*Z,pivot-.006*Z,.0085,16)
+    hinge.bar(pivot+.002*Z,pivot-.006*Z,.0068,16)
     hinge.box(p,(.032,.023,.024),.004,3,(u,v,w),.002)
+    if side < 0:
+        # Small pale maker plate on the fixed face of the port clamp.
+        part("Ivory", "ClampPlate").box(p-.0124*v-.0004*w, (.011,.0007,.007),
+                                         .0003,1,(u,v,w))
     part("Chrome", "PivotPin").bar(p-.011*v,p-.012*v,.0026,16)
     rail = part("VisorRail")
     rail.box(p+.141*u, (.254,.014,.015),.003,3,(u,v,w),.0015)
@@ -361,3 +389,12 @@ def build(assembly, rims, deployed):
     for side, hand in ((-1,"Left"),(1,"Right")):
         post(part, rims, side, hand)
         blade(visor, panes, side, deployed)
+
+
+from surfaces import FINISHES
+
+FINISHES.update({
+    "VentBakelite": ((.070,.048,.046),.14,.34),
+    "VentCollar": ((.068,.052,.051),.31,.43),
+    "TrackSatin": ((.059,.057,.060),.19,.47),
+})
