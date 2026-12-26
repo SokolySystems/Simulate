@@ -543,16 +543,16 @@ def starter_plate(assembly, part):
     for i, (txt, z, width, height) in enumerate((
         ("PROTECT YOUR STARTER", -55, 54, 4.9),
         ("THIS AIRCRAFT IS EQUIPPED WITH A", -61.6, 39., 2.58),
-        ("HIGH PERFORMANCE STARTER.", -64.45, 35., 2.58),
+        ("HIGH PERFORMANCE STARTER.", -64.45, 41., 2.58),
         ("DO NOT CRANK STARTER", -68.45, 54.8, 4.25),
-        ("FOR MORE THAN", -72.85, 37.2, 4.1),
+        ("FOR MORE THAN", -72.85, 37.9, 4.1),
         ("10 SECONDS", -77.15, 26.8, 4.1),
         ("ALLOW 20 SECONDS TO COOL DOWN", -80.95, 39., 2.55),
         ("BETWEEN ATTEMPTS. REPEAT UP TO 6 TIMES.", -84.0, 49., 2.68),
         ("THEN LET STARTER COOL FOR 30 MINUTES.", -87.05, 47., 2.55),
     )):
-        z -= (.49, .59, .32, .21, .29, .42, .36, .35, .11)[i]
-        cx = 113.59
+        z -= (.47, .44, .44, .43, .41, .38, .31, .28, .18)[i]
+        cx = 113.83
         if i in (0, 5):
             cx -= .6
             mark = np.array([.001 * (cx + width / 2 + .65), .59385, .001 * z])
@@ -574,8 +574,8 @@ def starter_plate(assembly, part):
     for key, mesh in assembly.meshes.items():
         for points in mesh.points[first.get(key, 0):]:
             x = points[:, 0] - .1135
-            points[:, 0] += .00006 - .027 * x - .017 * (points[:, 2] + .070)
-            points[:, 2] += .017 * x - .00115
+            points[:, 0] += .00036 - .009 * x - .035 * (points[:, 2] + .070)
+            points[:, 2] += .032 * x - .00122
 
 
 def glovebox(assembly, part):
@@ -594,6 +594,7 @@ def glovebox(assembly, part):
     rebate.box((.372, .594, -.0345), (.151, .003, .004), .0007, 2)
     for x in (.298, .446):
         rebate.box((x, .5945, -.070), (.004, .0025, .070), .0007, 2)
+    rebate.box((.372, .5935, -.1055), (.15,.002,.006), .0008)
     for x in (.301, .443):
         part("Retainer").box((x, .604, -.073), (.006, .018, .064), .002)
         for z in (-.051, -.091):
@@ -641,60 +642,109 @@ def glovebox(assembly, part):
                              .0026, up, 10)
 
 
+def knee_roll(part, side, pattern):
+    """Fold a broad flat face between two narrow rolled seams, ending in a mitre."""
+    loops = []
+    for span, aft, top, bottom, mitre in pattern:
+        # The top of the mitre runs in under the sheet. The cut returns
+        # outboard across the front face and the narrow lower welt.
+        section = [(629, top), (596, top), (aft+3, top-1.7),
+                   (aft+.8, top-2.9), (aft, top-3.7), (aft, top-4.4),
+                   (aft+.6, bottom+4.1), (aft+1, bottom+3.1),
+                   (aft+2.2, bottom+2.4), (aft+3.5, bottom+2.2),
+                   (aft+4.2, bottom+.55), (aft+5.6, bottom), (629, bottom)]
+        loops.append(.001*np.array([
+            (side*(span+mitre*np.clip((top-z-1.7)/(top-bottom-4.), 0., 1.)), y, z)
+            for y, z in section
+        ])[::-side])
+    part("Crackle", "PaddedLip").loft(loops)
+    for row, start, length in ((0, .14, .20), (0, .46, .09), (2, .05, .055)):
+        edge = 4 if side > 0 else 8
+        a, b = loops[row][edge], loops[row+1][edge]
+        p = a + start * (b-a)
+        part("Alloy", "LipScuffs").bar(p, p + length * (b-a), .0004, 5, tip=.00014)
+
+
+def lower_fairleads(part):
+    """The two cable returns show beneath the mitres in 0395, 0396 and 0409."""
+    for side in (-1, 1):
+        # Inboard run under the panel, down around the sheave, then
+        # out below the bracket. The fork hides the outboard rim.
+        hub = np.array([.139 if side > 0 else -.130, .658, -.152])
+        part("SheaveMetal", "Fairlead").revolve(hub, -Y, [
+            (-.006,.021), (-.003,.021), (-.002,.019), (.002,.019),
+            (.003,.021), (.0055,.021), (.006,.0205), (.006,.0165),
+            (.005,.016), (.004,.015)], 24)
+        fork = hub + (.017 if side > 0 else .025)*side*X - .008*Y - .003*Z
+        # Reliefs on the lower edge of the stamped fork. Loft each
+        # station separately so the cap does not bridge a notch.
+        foot = [(-13, -18), (-12, -21), (-8, -21), (-6, -18), (-4, -18),
+                (-1, -21), (7, -21), (9, -19), (11, -21), (13, -20)]
+        length = .010 if side < 0 else .001
+        loops = [fork + .001*np.array([(x, -2, z), (x, 2, z),
+                                        (x, 2, 21), (x, -2, 21)]) -
+                 length*Z for x, z in foot]
+        part("ForkSteel", "SheaveFork").loft(loops)
+        pin = hub - .011*Y
+        part("Alloy", "FairleadPin").bar(pin, pin+.018*Y, .004, 10)
+        part("ForkSteel", "SheaveFork").bar(pin+.002*Y, fork+.013*Z,
+                                            .005, 8)
+        a = np.linspace(2.31, 1.46, 10)
+        arc = [hub+.020*(side*np.cos(t)*X-np.sin(t)*Z) for t in a]
+        # Cable enters from above the opposite edge, tangent to the
+        # forward groove, then leaves under the bracket.
+        cable = [arc[0]-.065*side*X+.059*Z, *arc, arc[-1]+.031*side*X+.00345*Z]
+        wire = part("HelixWire", "ControlCable")
+        wire.sweep(cable, .00131, Y, 6)
+        # The lower cable passes behind the flange, partly cropped in 0396.
+        if side > 0:
+            # 0396 and 0409 see the second run at different elevations.
+            # The tangent lines intersect well forward of the visible wheel.
+            wire.bar((.210, .728, -.186), (.039, .885, -.231), .00138, 6)
+        else:
+            wire.bar(hub+.005*X-.0215*Z+.003*Y,
+                     hub+.106*X-.030*Z+.003*Y, .0011, 6)
+
+
 def lower_panel(assembly, part):
+    # The underside is a continuous double curve, not a second plate
+    # forward of the pedestal. X and Z are measured on the flat pattern.
     panel = part("Crackle")
-    loops = [np.array([[x, y, -.1315], [x, .629, -.1315],
-                       [x, .629, -.0265], [x, y, -.0265]])
-             for x, y in ((-.471, FACE), (-.124, FACE), (-.120, DIMMER_FACE),
-                          (.061, DIMMER_FACE), (.065, FACE), (.145, FACE),
-                          (.200, FACE), (.297, FACE))]
+    stations = [(-471,-122), (-124,-124), (-120,-124), (-107,-124),
+                (-99,-125), (-93,-128), (-81,-138.4), (-74,-142),
+                (-66,-143.5), (61,-143.5), (65,-143.5), (74,-143.3),
+                (82,-141.5), (90,-137.9), (101,-128.6), (106,-126),
+                (111,-124.4), (117,-123.5), (145,-123), (200,-123), (297,-123.5)]
+    loops = []
+    for x, z in stations:
+        y = DIMMER_FACE if -120 <= x <= 61 else FACE
+        loops.append(np.array([[x*.001, y, z*.001], [x*.001, .629, z*.001],
+                               [x*.001, .629, -.0265], [x*.001, y, -.0265]]))
     panel.brow(loops, hard_sides=True)
     panel.box((.3805, .612, -.030), (.167, .034, .007), .002)
-    panel.box((.3805, .612, -.120), (.167, .034, .023), .002)
+    panel.box((.3805, .612, -.1165), (.167, .034, .016), .002)
     panel.box((.455, .612, -.071), (.019, .034, .076), .001)
     glovebox(assembly, part)
-    part("Crackle").box((.008, .612, -.127), (.198, .034, .036), .012, 5, bevel=.002)
-    # Padded lower returns step forward beside the pedestal (0396, 0410).
-    # Sections of the rolled edge in the switch plane, before rake.
-    # Span, aft tangent, top, bottom and corner radius in millimetres.
-    pilot = (
-        (460, 586.4, -117.2, -148, 6.2),
-        (370, 586.8, -120, -150, 6.2),
-        (264, 587.1, -123.2, -150.2, 6.5),
-        (158, 587.2, -124, -150.2, 6.5),
-        (124, 584.4, -124, -146, 7.4),
-        (96, 587.5, -124, -145, 7),
-        (79, 597, -124.5, -145, 7),
-    )
-    # 0395, 0396 and 0398 locate the turned passenger end at the pale wall.
-    # Raise the last section with its rolled edge, bracket and fastener.
-    passenger = (
-        (463, 574.6, -124.9, -147.4, 6.2),
-        (420, 574.1, -126.3, -148.4, 6.2),
-        (345, 579.3, -125, -148.8, 7.2),
-        (260, 578.8, -124.6, -147, 7.5),
-        (186, 579.8, -124.4, -146, 9),
-        (142, 578.9, -124.2, -145, 6.8),
-        (120, 592, -124.5, -145, 6.8),
-    )
-    for side, profile in ((-1, pilot), (1, passenger)):
-        loops = []
-        for span, aft, top, bottom, radius in profile:
-            u, v = rounded(629 - aft, top - bottom, radius, 6).T
-            centre = [side * span, (629 + aft) / 2, (top + bottom) / 2]
-            loops.append(.001 * (centre + np.outer(u, Y) - side * np.outer(v, Z)))
-        part("Crackle", "PaddedLip").loft(loops)
-        for row, start, length in ((0, .14, .20), (0, .46, .09), (2, .05, .055)):
-            edge = 10 if side > 0 else 17
-            a, b = loops[row][edge], loops[row+1][edge]
-            p = a + start * (b-a)
-            part("Alloy", "LipScuffs").bar(p, p + length * (b-a), .0004, 5, tip=.00014)
+    knee_roll(part, -1, [
+        (464, 586.4, -121, -144, 0), (370, 586.8, -122, -147.7, 0),
+        (264, 587.1, -123, -149, 0), (158, 587.2, -123, -149, 0),
+        (132, 585.4, -123.6, -150, 0), (110, 585, -124, -150, 19),
+        (102, 588, -124.6, -150, 23)])
+    knee_roll(part, 1, [
+        (463, 575, -124, -148, 0), (420, 576.6, -124, -148, 0),
+        (345, 579.3, -123, -148, 0), (260, 578.8, -122.5, -147, 0),
+        (186, 579.8, -122.5, -146, 0), (143, 581.5, -122.8, -145.5, 0),
+        (119, 583, -123.2, -145.5, 16), (112, 585, -123.5, -145.5, 19)])
+    lower_fairleads(part)
     part("Crackle", "EdgeStrip").sweep(
-        [(.4615, .599, .036), (.461, .594, -.107), (.463, .5878, -.1254),
-         (.465, .5808, -.1384), (.464, .5813, -.1444), (.461, .5818, -.1484), (.454, .5858, -.1494)],
-        1., Y, section=rounded(.026, .010, .004, 3))
+        [(.474, .588, -.025), (.472, .584, -.031),
+         (.473, .589, -.085), (.472, .586, -.109), (.471, .584, -.117),
+         (.470, .582, -.124), (.468, .580, -.132), (.465, .578, -.138),
+         (.461, .578, -.142), (.456, .579, -.144), (.448, .581, -.145)],
+        1., Y, section=rounded(.023, .017, .005, 5))
     part("BluedSteel", "ReturnBracket").box((.461, .5928, -.1344), (.022, .024, .020), .006, 3, bevel=.003)
-    retaining_screw(part, np.array([.462, .575, -.1369]), radius=.00355, seated=True)
+    retaining_screw(part, np.array([.460, .5693, -.1385]), radius=.00355, seated=True)
+    part("Crackle", "EdgeWeb").box((.465, .608, -.071), (.029, .032, .102), .005, 3)
     parking_brake(part)
     for x, z in ((-468, -34), (-468, -113), (-424.15, -33.53), (-423.85, -110.49),
                  (-230.35, -35.92), (-230.38, -113.22), (-135.56, -35.5), (-135, -114)):

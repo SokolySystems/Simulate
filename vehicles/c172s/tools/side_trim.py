@@ -45,19 +45,22 @@ def return_fold(x, y, crease, cove, flat):
     """Continuous pressed return below the passenger vent. Sections in survey mm."""
     # In 0398 the top rolls into the side above the two studs. The bottom
     # tangent rises to meet it under the nozzle, leaving no exposed end grain.
-    land = [290, 325, 361, 408, 500, 545, 580, 610, 665]
-    reach = np.interp(y, land, [0, 20, 39, 38, 25, 17, 11, 1, 0])
-    high = min(crease - 14, np.interp(y, land, [128, 140, 146, 155, 172, 179, 186, 185, 160]))
-    base = max(cove + 22, np.interp(y, land, [38, 17, 21, 44, 101, 129, 146, 150, 85]))
-    # Keep the same number of courses where the return feathers out.
-    base = min(high - 22, base)
-    wall = x - 3
-    lip = wall - reach
-    return [(wall, base - 3), (wall - .12*reach, base+5),
-            (wall - .6*reach, base + .36*(high-base)),
-            (lip+2, high-12), (lip, high-6), (lip+1, high-2),
-            (lip+.22*reach, high+1), (lip+.56*reach, high+4),
-            (x-3-10*flat, high+9)]
+    land = [290, 325, 361, 408, 500, 545, 568, 595, 604, 615]
+    reach = np.interp(y, land, [0, 20, 39, 38, 26, 19, 10, 0, 0, 0])
+    high = min(crease-2, np.interp(y, land, [128, 140, 146, 156, 177, 186, 191, 193, 189, 182]))
+    base = np.interp(y, land, [38, 17, 21, 26, 57, 86, 116, 161, 158, 154])
+    base = min(high-14, max(cove+22, base))
+    # Ease both tangents into the same wall at the nose of the pressing.
+    # Extending the shoulder of the vent dish into this fade produced a fork.
+    wall = x-3
+    # Fade the lower tangent of the vent recess along with the pressing.
+    top = wall-10*flat*np.interp(y, [530, 565, 595], [1., .63, 0.])
+    lip = top - reach*.78
+    return [(wall+(top-wall)*t - f*reach*.78, base+t*(high-base))
+            for t, f in ((0.,0.), (.12,.05), (.37,.49), (.68,.91))] + [
+                (lip, high-4), (lip+.04*reach, high-2),
+                (lip+.24*reach, high-.6), (top-.20*reach, high+1),
+                (top, high+4)]
 
 
 def kick_wall(part, side, door):
@@ -118,8 +121,8 @@ def kick_wall(part, side, door):
             if side > 0:
                 # The swage crosses the padded face, inboard of the ledge.
                 # Ease the shoulder back into the window and the kick plate.
-                lip = np.interp(z-crease, [-10, -4, 0, 3, 10], [0, -.4, .8, .35, 0])
-                field = x + flat * (lip - 15 * np.exp(-((z-crease)/54)**2))
+                relief = flat*np.interp(y, [530, 565, 595], [1., .63, 0.])
+                field = x-3 - 10*relief*np.exp(-((z-crease)/54)**2)
             else:
                 field = x + 8*flat*np.clip(1-abs(z-crease)/11, 0, 1)
             axis = cx - .40*(y-cy) - 1.3
@@ -132,10 +135,20 @@ def kick_wall(part, side, door):
                 depth -= 2.7*np.exp(-((r-36)/8)**2)*np.clip((cz-z)/22, 0, 1)
             t = np.clip((r-33)/44, 0, 1)
             blend = t*t*(3-2*t)
+            if side > 0:
+                blend = max(blend, np.clip((cz-z-40)/20, 0., 1.))
             face.append(((axis+depth)*(1-blend) + field*blend, z))
+        if side > 0:
+            # The wall goes behind the padded end flange at panel height.
+            seat = np.interp(y, [591, 610, 630, 646, 685, 715], [0, .09, .40, 1, 1, 0])
+            face = [(u + seat*max(0, 507-u)*np.interp(z, [12, 83, 276, 312], [0, 1, 1, 0]), z)
+                    for u, z in face]
         back = [(max(x+8,face[-1][0]+4), top),
                 (max(x+8, max(p[0] for p in face)+5), (top+crease)/2),
                 (x+7, crease-11), (x+6, cove), (lower+6, heel)]
+        if side > 0 and seat:
+            back = [(max(u, max(a for a,b in face)+3), h) if j < 3 else (u,h)
+                    for j,(u,h) in enumerate(back)]
         # The first land follows the raked leading edge of the moving
         # card. Finish the second course on the same slope at half depth.
         def course(z):
@@ -145,7 +158,7 @@ def kick_wall(part, side, door):
                 return (door.wall_land(z) + 3 + 361) / 2
             return y
         sections.append([(side*u, course(z), z) for u,z in face+back])
-    section(part("DoorTrim", "KickWall"), .001*np.array(sections))
+    section(part("KickSatin" if side > 0 else "DoorTrim", "KickWall"), .001*np.array(sections))
 
     # Seat the washers on the actual courses, including the shoulder.
     # The screw over the right diagonal bead is visible at grazing
@@ -164,10 +177,11 @@ def cup(part, p, n):
     # The two upward-facing studs on the starboard return project
     # above their washers in the grazing view from 0398.
     stud = n[2] > .99 and p[0] > 0
-    part("Brushed", "Cups").revolve(p,n, [
+    part("Tarnish" if p[0] > 0 and abs(p[2]-.1905) < .001 else "Brushed",
+         "BeadCup" if p[0] > 0 and abs(p[2]-.1905) < .001 else "Cups").revolve(p,n, [
         (-.0014,.0055), (.0003,.0056), (.0013,.0049), (.0015,.0038),
         (.0004,.003), (-.0014,.0028)], 12, True)
-    top = .0042 if stud else .001
+    top = .0029 if stud else .001
     part("Fasteners").revolve(p,n, [(-.001,.0029), (top-.0003,.003), (top,.0023)], 12)
     up = X if abs(n[2]) > .5 else Z
     for d in (.8*up+.6*Y, .8*Y-.6*up):
@@ -192,7 +206,7 @@ def kick_return(part, side, door):
         section(part("DoorTrim", "KickPanel"), .001*np.array(rows))
     if side > 0:
         # The two snap fasteners in 0398 stand proud of the sloping ledge.
-        for y, z in ((.416, .160), (.388, .155)):
+        for y, z in ((.416, .159), (.388, .154)):
             p = np.array([.478, y, z])
             part("Brushed", "Snap").revolve(p, Z, [
                 (-.003, .006), (.0002, .0062), (.0012, .0047), (.003, .0047)], 12)
@@ -240,13 +254,13 @@ def kick_plate(part, side):
     plate = []
     # The blue facing stops short of the firewall. The grey backing
     # follows the footwell to the bulkhead behind it (0409).
-    end = 966 if side > 0 else 1005
+    end = 990 if side > 0 else 1005
     for y in (350, 425, 485, 578, 612, 614, 650, 705, 740, 810, 882, 942, end):
         x = np.interp(y, [350, 580, 720, 830, 1005], [453, 458, 456, 441, 397])
         foot = np.interp(y, [350, 575, 700, 845, 1005], [446, 435, 417, 400, 329])
         top = np.interp(y, [350, 565, 614, 660, 930, 1005],
                         [-230, -211, -205, -169, -117, -144] if side < 0 else
-                        [-219, -203, -176, -166, -153, -156])
+                        [-219, -203, -176, -166, -148, -142])
         if side < 0:
             # Roll behind the second clear sleeve, then into the pedal well.
             foot = np.interp(y, [350, 690, 845, 942, 1005], [444, 435, 426, 421, 400])

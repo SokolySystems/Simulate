@@ -14,6 +14,7 @@ X, Y, Z = np.identity(3)
 # back to the finish colour once a pixel covers more than one pore.
 GRAIN_PITCH_M = {
     "DoorTrim": 0.00081,
+    "KickSatin": .000165,
     "Headlining": .00046,
     "ConsoleIvory": .00046,
     "WeltGrey": .00023,
@@ -41,6 +42,10 @@ RELIEF = {
     "BlackGlass": ("handled", .035),
     "DarkLCD": ("handled", .028),
     "CastSleeve": ("handled", .006),
+    "SelectorInk": ("crackle", .00057),
+    "GateInk": ("crackle", .00057),
+    "FasciaInk": ("crackle", .00057),
+    "PedestalInk": ("crackle", .00057),
     "Crackle": ("crackle", 0.00057),
     "Scuffed": ("handled", 0.030),
     "Quilt": ("wrinkled", .057),
@@ -91,6 +96,11 @@ FINISHES = {
     "SwitchChrome": ((.83, .81, .77), .54, .245),
     "BreakerCap": ((.041,.042,.049), .04, .28),
     "BrownSteel": ((.092,.056,.049), .67, .245),
+    "SheaveMetal": ((.18, .16, .158), .30, .61),
+    "ForkSteel": ((.121, .117, .12), .16, .54),
+    "HoseCloth": ((.081, .069, .069), .06, .59),
+    "HoseSpiral": ((.246, .146, .091), .13, .43),
+    "KickSatin": ((.494, .45, .421), 0., .43),
     "HelixWire": ((.443, .389, .321), .24, .39),
     "DrawnMetal": ((.67,.662,.642), .74, .237),
     "Spiral": ((.021,.023,.029), .12, .24),
@@ -121,6 +131,11 @@ FINISHES = {
     "FuelCapRed": ((0.56, 0.022, 0.018), 0.04, 0.22),
     "DarkLCD": ((.0041, .0063, .0092), .17, .128),
     "BlackGlass": ((.027, .042, .056), .12, .082, .12),
+    "PedestalInk": ((.079, .080, .083), .04, .46),
+    "SelectorInk": ((.042, .0415, .041), .28, .45),
+    "GateInk": ((.036, .037, .050), .28, .45),
+    "FasciaInk": ((.088, .089, .090), .04, .4895),
+    "Tarnish": ((.358, .216, .135), .33, .4),
     "Crackle": ((.037, .038, .040), 0.04, 0.46),
     "Vinyl": ((0.024, 0.026, 0.032), 0.0, 0.64),
     "HubLeather": ((.0435, .0445, .0497), .018, .314),
@@ -232,7 +247,7 @@ def smooth_curve(knots, count, samples_per_seg=12, alpha=0.5):
     return resample_polyline(catmull_rom(knots, samples_per_seg, alpha, closed=False), count)
 
 
-def retaining_screw(part, p, normal=-Y, radius=0.0032, *, seated=False):
+def retaining_screw(part, p, normal=-Y, radius=0.0032, *, seated=False, head="Fasteners"):
     """Bevelled pan-head retaining screw with grommet collar and recessed cross slot."""
     n = unit(np.asarray(normal, dtype=float))
     p = np.asarray(p, dtype=float)
@@ -242,7 +257,7 @@ def retaining_screw(part, p, normal=-Y, radius=0.0032, *, seated=False):
         [(-0.008, radius * 1.12), (0.0005, radius * 1.18), (0.0014, radius * 1.05)],
         12 if seated else 16, seated=seated,
     )
-    part("Fasteners").revolve(
+    part(head).revolve(
         p,
         n,
         [
@@ -631,7 +646,7 @@ CABIN_COLOURS = {
     ("Crackle", "Crackle"): (.088, .089, .090),
     ("Crackle", "LeftReturn"): (.061, .062, .064),
     ("Crackle", "RightReturn"): (.061, .062, .064),
-    ("Crackle", "PaddedLip"): (.0662, .0679, .0696),
+    ("Crackle", "PaddedLip"): (.077, .079, .081),
     ("Crackle", "Pedestal"): (.079, .080, .083),
     ("Crackle", "SwitchStrip"): (.0775, .0765, .0755),
     ("WindowTaupe", "WindowRubber"): (.402, .377, .359),
@@ -680,7 +695,7 @@ CABIN_ROUGHNESS = {
     ("Fasteners", "Fasteners"): .255,
     ("Crackle", "Crackle"): .4895,
     ("Crackle", "SwitchStrip"): .4893,
-    ("Crackle", "PaddedLip"): .4874,
+    ("Crackle", "PaddedLip"): .398,
 }
 
 
@@ -765,6 +780,13 @@ class Assembly:
     def write(self):
         for name, source in self.meshes.items():
             material, role, joints, label = self.metadata[name]
+            if role == "display_surface" and panel_print.on_paint(name):
+                material = "PedestalInk" if name.endswith("/Jack") else "FasciaInk"
+                legend = name.rsplit("/", 1)[-1]
+                if legend in panel_print.GATE:
+                    material = "GateInk"
+                elif legend in panel_print.FUEL:
+                    material = "SelectorInk"
             path = "/C172/" + name
             mesh = UsdGeom.Mesh.Define(self.stage, path)
             prim = mesh.GetPrim()
