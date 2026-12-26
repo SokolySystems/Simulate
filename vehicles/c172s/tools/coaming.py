@@ -17,11 +17,14 @@ def curve(knots, density=4):
 # brow projects farther aft over the display. At the two ends the local
 # normal turns through ninety degrees, with no splice on the shoulder.
 BROW = [
-    (-490, 638, 237), (-491, 613, 308), (-486, 592, 360), (-459, 580, 395),
+    (-502, 634, 263), (-495, 613, 308), (-486, 592, 360), (-459, 580, 395),
     (-412, 578, 417), (-345, 582, 432.3), (-264, 588, 438.5), (-135, 582, 440.4),
-    (0, 574, 441.2), (200, 590, 442.4), (335, 609, 437.6), (402, 602, 422.4),
-    (450, 605, 402.6), (484, 613, 379.5), (498, 623, 353.6), (496, 639, 316.6),
-    (490, 656, 260),
+    # In 0416 the grazing silhouette turns forward just beyond the rack,
+    # then maintains a nearly constant station up to the corner vane.
+    (0, 578, 441.2), (125, 605.5, 442), (215, 605.6, 442.4),
+    (335, 601.7, 437.6), (402, 602, 422.4),
+    (450, 605, 402.6), (484, 613, 379.5), (498, 621, 353.6), (497, 634, 316.6),
+    (493, 646, 280), (492, 649, 270),
 ]
 # Curve of the deck seam. The first station is under the port return.
 # Its fastener goes on the exposed face of the return in turn().
@@ -56,6 +59,36 @@ def height(x, y):
     # the washer row. Begin the demister recess well forward of the screws.
     land = profile(x, [(-180, 0), (-95, 0), (-33, 3), (72, 3), (151, 2), (260, 0)])
     return profile(x, section) + land*np.clip((y-723)/16, 0., 1.) - recess*t*t*(3-2*t)
+
+
+def roll_ends(path, sections):
+    """Taper the nose into the sill binding with a broad inboard return."""
+    rings = np.array(sections)
+    for row, (x, y, z) in zip(rings, path):
+        if abs(x) < 460 or z > 340:
+            continue
+        side = np.sign(x)
+        t = np.clip((340-z)/70, 0., 1.)
+        t = t*t*(3.-2.*t)
+        # A continuous leather wrap from the outside of the bulb back to
+        # the panel flange. The last section rolls up at its exposed toe.
+        phi = np.linspace(0., np.pi, 12)
+        r = 8.8 if side > 0 else 6.
+        u = np.r_[x + side*r*np.cos(phi),
+                  side*np.array([483, 481, 479, 478, 478] if side > 0 else
+                                [496, 495, 494, 493, 493]),
+                  side*np.array([499, 500, 501, 501, 501] if side > 0 else
+                                [503, 504, 505, 505, 505])]
+        end = 676 if side > 0 else 659
+        v = np.r_[y - 12*np.sin(phi), np.linspace(y+6, end, 5),
+                  np.linspace(end, y+6, 5)]
+        w = z + np.maximum(y-v, 0.)**2 / 36. + .10*(end-v)
+        # Tuck the hidden edge of the last rib under the gusset. Without
+        # this land a projecting fold covers the panel flange in 0397.
+        if side > 0:
+            row[:, 1] = np.minimum(row[:, 1], 682. + .30 * (z-300.))
+        row += t*(np.column_stack((u,v,w))-row)
+    return rings
 
 
 def padding(part):
@@ -100,14 +133,14 @@ def padding(part):
         span = (.22, .46, .70, .90, 1.)
         rings.append(nose + [surface(t, False) for t in span]
                      + [surface(t, True) for t in reversed(span)])
-    section(part("Vinyl", "Shroud"), .001*np.array(rings), curved_end=True)
+    section(part("Vinyl", "Shroud"), .001*roll_ends(path, rings), curved_end=True)
 
     # Close the back of the light recess against the sheet. Its inner land
     # is hidden immediately behind the panel, including at the two ends.
-    land = curve([(-478, 696, 265), (-469, 697, 310), (-439, 698, 354),
+    land = curve([(-478, 696, 276), (-469, 697, 310), (-439, 698, 354),
                   (-366, 688, 391), (-220, 676, 416), (0, 676, 422),
                   (260, 679, 420), (380, 698, 402), (441, 698, 377),
-                  (465, 710, 338), (470, 707, 300), (472, 705, 274)], 3)
+                  (465, 710, 338), (470, 707, 300), (476, 705, 285)], 3)
     out = unit(np.cross(np.gradient(land, axis=0), Y))
     recess = [[p + dy*Y + h*n for dy, h in
                ((-1, -6), (18, -8), (18, 14), (-1, 14))] for p, n in zip(land, out)]
@@ -121,8 +154,8 @@ def padding(part):
         # lands of the gusset narrow sooner. Keep the whole upper cap
         # inside the rolled section at both ends of its fore-aft span.
         # z, inner land, aft and forward stations, outer land at each.
-        lower = [(262, 483, 657, 693, 501, 496), (267, 481, 650, 695, 501, 496),
-                 (279, 478, 647, 699, 501, 496), (303, 474, 640, 698, 501, 496)]
+        lower = [(268, 493, 638, 658, 503, 500), (279, 491, 634, 659, 503, 500),
+                 (303, 486, 628, 662, 502, 497)]
         port = [(328, 487, 615, 659, 505, 498), (352, 471, 609, 661, 494, 489),
                 (376, 448, 608, 656, 474, 461), (395, 415, 619, 655, 445, 430),
                 (406, 379, 652, 686, 412, 393)]
@@ -132,11 +165,9 @@ def padding(part):
         if side > 0:
             # Wrap behind the pad at the valve, leaving the sightline
             # to the lower end screw on the instrument sheet clear.
-            lower = [(251, 477, 648, 676, 506, 505), (258, 478, 646, 674, 506, 505),
-                     (279, 480, 644, 677, 505, 504), (303, 480, 640, 679, 504, 503)]
+            lower = [(270, 480, 653, 677, 500, 497), (277, 478, 649, 680, 501, 498),
+                     (303, 475, 643, 683, 502, 498)]
         for z, x, aft, front, outer, land_x in lower + (port if side < 0 else starboard):
-            if side < 0 and z <= 303:
-                x, aft, front, outer, land_x = 480, 630, 659, 499, 497
             cross = [(x-4, front), (x-3, front-9), (x+5, aft+9),
                      (x+11, aft+3), (outer-4, aft), (outer, aft+3),
                      (outer-3, aft+13), (land_x, front), (x+6, front+3)]
@@ -191,7 +222,7 @@ def nozzle(part):
         return mid, axis, np.cross(axis, Z), np.hypot(a-u, b-v)
 
     def point(p):
-        return .001*(p + [4.6, .3, -1.2])
+        return .001*(p + [-.7, 8.7, -6.])
 
     for material, levels, rise, depth in (
             ("Carrier", [r[0] for r in rows], 0., 5.),
@@ -208,7 +239,7 @@ def nozzle(part):
         part(material).loft(loops)
     for z in (374, 384, 394):
         mid, axis, normal, width = frame(z)
-        path = [point(mid + u*axis + (8-.003*u*u)*normal + 1.8*Z)
+        path = [point(mid + u*axis + (8-.0013*u*u)*normal + (1.8+.036*u)*Z)
                 for u in (-33, -31, -15, 0, 12, 23, 25)]
         part("Nylon").sweep(path, [.5, 1, 1, 1, 1, 1, .5], Z,
                              section=rounded(.0075, .008, .003, 3))

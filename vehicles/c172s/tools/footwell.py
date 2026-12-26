@@ -27,7 +27,7 @@ def document_sleeves(part):
     # as seen from the seat. The returns taper into the kick plate below.
     for rim, sleeve in (
         (((-437, 337, -328), (-430, 606, -286), (-425, 674, -528), (-439, 358, -535)),
-         ((-409, 390, -359), (-409, 547, -347), (-407, 577, -462), (-409, 409, -472))),
+         ((-423, 398, -366), (-420, 552, -351), (-421, 581, -461), (-423, 415, -469))),
         (((-439, 550, -282), (-432, 864, -227), (-421, 922, -480), (-433, 653, -538)),
          ((-417, 660, -336), (-417, 889, -344), (-417, 900, -487), (-417, 691, -496))),
     ):
@@ -36,10 +36,10 @@ def document_sleeves(part):
             rings = []
             for t in np.linspace(0., 1., 17):
                 curve = np.sin(np.pi * t)
-                bow = (.0017 if inner else .014) * curve * X
+                bow = (.009 if inner else .014) * curve * X
                 upper = (1 - t) * a + t * b + bow - (.002 if inner else .005) * curve * Z
                 bottom = (1 - t) * d + t * c + bow
-                inset = (.020 if inner else .015) * X
+                inset = (.013 if inner else .015) * X
                 # Bias-cut material under the end stud is pulled diagonally.
                 fold = np.exp(-((t-.13)/.103)**2)
                 shoulder = .83*upper + .17*bottom + X*(.0006 if inner else .003+.005*fold)
@@ -59,17 +59,17 @@ def document_sleeves(part):
             else:
                 part("Pocket", "SlipPockets").loft(rings)
                 rim_path = np.array([ring[0] for ring in rings])
-                part("Retainer", "PocketWelts").sweep(rim_path, .0031, Z, 8)
+                part("Retainer", "PocketWelts").sweep(rim_path, .00185, Z, 8)
                 part("Retainer", "PocketWelts").sweep(rim_path - .026 * Z + .0005 * X, .00055, X, 6)
                 part("Pocket").sweep([b, c], .0023, X, 8)
     # 0406 shows the white certificate over a warmer, longer sheet.
     # Preserve the printed rules and contrasting paper where legible through the vinyl.
-    for x, ends in ((-.402, ((397, -368, 410, -461), (540, -355, 555, -452))),
+    for x, ends in ((-.410, ((404, -380, 417, -462), (546, -367, 563, -452))),
                     (-.407, ((703, -380, 731, -490), (885, -385, 890, -478)))):
         rim = []
         for a, b, c, d in ends:
             rim.append([(x, a / 1000, b / 1000), (x, c / 1000, d / 1000),
-                        (x - .005, c / 1000, d / 1000), (x - .005, a / 1000, b / 1000)])
+                        (x - .011, c / 1000, d / 1000), (x - .011, a / 1000, b / 1000)])
         part("Sleeve", "WindowBacking").loft(PEDAL + rim)
         left, right = (PEDAL + np.array(rim))[:, :2]
         def row(depth):
@@ -354,38 +354,75 @@ def firewall_looms(part):
     # The white chafe plate laps the sidewall. The inboard clamp is at the
     # firewall. Keep the two runs off the spiral reinforcement on the duct.
     part("Insulation", "ChafePlate").box(
-        (-.432, .873, .078), (.005, .158, .118), .002, 1)
+        (-.432, .873, .082), (.005, .158, .075), .002, 1)
     route = np.array([[-431, 852, 32], [-421, 886, 49], [-410, 932, 66],
                       [-388, 961, 78], [-348, 979, 94], [-307, 997, 109]])
-    for lift, material in ((0, "HelixWire"), (7, "Brushed")):
+    for lift, material in ((0, "BrownSteel"), (7, "Oxide")):
         part(material, "FirewallLoom").sweep(.001*(route+lift*Z), .0036, Z, 8)
     for a, b in ((1, 2), (4, 5)):
         p = .001*(route[a]+3.5*Z)
         part("Oxide", "LoomTie").bar(p, p+.006*unit(route[b]-route[a]), .008, 9)
-    part("CoilVinyl", "PanelFeed").sweep(
-        .001*np.array([[-427, 864, 65], [-421, 837, 69], [-428, 820, 89],
-                       [-435, 812, 126]]), .0028, X, 7)
+    # White lacing loops around the upper loom, visible above the elbow.
+    for n in range(5):
+        offset = .0029*n
+        feed = [[-.438, .806, .128], [-.429, .823, .056], [-.422, .857, .038],
+                [-.425, .894, .087], [-.417, .930, .105]]
+        part("Ivory", "PanelFeed").sweep(np.array(feed) + offset*X, .00155, X, 6)
+
+
+def scissor(part, hub):
+    """Fork, slotted lug, sliding rod and two sheathed control runs behind the sheave."""
+    # Inverse projection at the sheave station in 0406. The slot between
+    # the two curved arms of the lug is open against the black blanket.
+    base = hub - .083 * X - .011 * Y - .045 * Z
+    fork = part("Cadmium", "Bellcrank")
+    for d in (-1, 1):
+        path = [(0, 0), (11*d, 7), (-8+9*d, 45), (-14+5*d, 94), (-32+5*d, 145)]
+        fork.sweep(np.array([base + .001*(x*X + z*Z + d*1.6*Y) for x, z in path]), .003, Y, 7)
+    top = base - .042*X + .156*Z
+    neck = base - .018*X + .063*Z
+    part("LinkGrey", "LinkSleeve").bar(top, neck, .0105, 16, .008)
+    part("PolishedRod", "LinkRod").bar(base, neck, .0043)
+    for t in (.30, .77):
+        a = neck + t*(top-neck)
+        part("SatinNickel", "LinkBands").bar(a, a + .003*unit(top-neck), .011)
+    # Continuous eye and a single stem. The oblong opening is cut
+    # through the lug, with one cylindrical land at each rounded end.
+    rim = rounded(.047, .014, .006, 5)
+    bore = rounded(.023, .005, .002, 5)
+    eye = base + .004*Y + .0243*Z - .050*X
+    fork.loft([eye + x[:, None]*X + y[:, None]*Z + offset*Y
+               for ring, offset in ((rim, -.0015), (rim, .0015),
+                                    (bore, .0015), (bore, -.0015))
+               for x, y in [ring[::-1].T]], closed=True)
+    fork.sweep([base, base - .016*X + .011*Z, eye + .017*X,
+                base - .023*X + .047*Z, neck], .003, Y, 7)
+    part("SatinNickel", "Pivot").bar(base - .01*Y, base + .014*Y, .0055, 14)
+    for d in (-.045, -.037):
+        p = hub + d*X + .013*Y
+        q = p + .139*Z - .009*X
+        part("HardRubber", "Sheathing").bar(p-.012*Z, q, .0044, 9)
+        part("Brushed", "Wire").bar(p - .004*Y, q - .004*Y, .0011, 7)
 
 
 def linkage(part):
     """Visible above the pilot's pedals in 0406, forward of the switch bank."""
     # 0406 shows the fabric stopping at a torn edge below the upper
     # mounting channels. Place the foil behind the pulley and air ducts.
-    part("DoorTrim", "FireLiner").box(FIRE + (-.218, .963, -.115), (.448, .012, .105), .005, 3)
+    part("DoorTrim", "FireLiner").box(FIRE + (-.218, .963, -.103), (.448, .012, .109), .005, 3)
     rng = np.random.default_rng(406)
     rim = []
     for x in np.linspace(-.440, -.006, 65):
-        z = -.166 + .005 * np.sin(82 * x) + rng.uniform(-.002, .002)
-        rim.append([(x, .956, z + .008), (x, .943, z + .005), (x, .947, z - .012), (x, .959, z - .008)])
+        z = -.159 + .002 * np.sin(82 * x) + rng.uniform(-.004, .004)
+        rim.append([(x, .956, z + .008), (x, .943, z + .005), (x, .947, z - .007), (x, .959, z - .005)])
     part("Insulation", "FoamEdge").loft(FIRE + rim)
-    for x in (-.412, -.297, -.143):
+    for x in (-.412, -.150, -.054):
         part("Alloy", "Channels").box(FIRE + (x, .948, -.141), (.024, .009, .121), .003, 2)
         retaining_screw(part, FIRE + (x, .943, -.186), -Y, .003, seated=True)
     for x in (-.368, -.228, -.074):
-        base = FIRE + [x, .950, -.174]
-        part("Insulation").box(base, (.085, .012, .028), .004, 2)
-        part("Brushed").box(base+.012*Z, (.088, .012, .007), .002, 2)
-    part("Brushed").bar(PEDAL + (-.426, .929, -.171), PEDAL + (-.013, .929, -.171), .004)
+        base = FIRE + [x, .950, -.147]
+        part("LinkGrey").box(base+.004*Z, (.088, .012, .006), .002, 2)
+    part("LinkGrey").bar(FIRE + (-.426, .941, -.143), FIRE + (-.013, .941, -.143), .003)
     for path in ([(-.374, .904, -.22), (-.381, .874, -.183), (-.393, .834, -.122),
                   (-.401, .795, -.051)], [(-.415, .898, -.239), (-.422, .861, -.193),
                                         (-.431, .822, -.162), (-.476, .784, -.166)]):
@@ -417,26 +454,20 @@ def linkage(part):
             part("HoseSpiral", "HoseWrap").loft([ring-.00083*direction,
                                                 ring+.00083*direction,
                                                 points[k]+.952*(ring-points[k])], closed=True)
-    hub = PEDAL + [-.174, .883, -.178]
-    part("Retainer").revolve(hub, -Y, [(-.008, .051), (.004, .051), (.006, .049),
-                                      (.006, .033), (.009, .029)], 36)
-    for radius in (.032, .045):
-        ring = [hub + radius * (np.cos(t) * X + np.sin(t) * Z) - .007 * Y
+    hub = PEDAL + [-.1712, .883, -.1805]
+    part("Retainer", "FireSheave").revolve(hub, -Y, [(-.008, .051), (.004, .051), (.006, .049),
+                                      (.006, .033), (.009, .029), (.0091, .006)], 36)
+    for radius in (.023, .032, .045):
+        ring = [hub + radius * (np.cos(t) * X + np.sin(t) * Z) - (.009 if radius < .030 else .006) * Y
                 for t in np.linspace(0, 2 * np.pi, 36, endpoint=False)]
         part("HardRubber").sweep(ring, .0012, Y, 6, closed=True)
     part("SatinNickel", "PulleyPin").bar(hub, hub - .016 * Y, .0045)
     part("BluedSteel").bar(hub - .011 * Y, hub - .047 * X - .011 * Y - .042 * Z, .012)
-    for dx in (-.080, -.044, -.021):
-        p = hub + dx * X + .012 * Y
-        part("Alloy").bar(p - .049 * Z, p + .103 * Z, .005)
-        part("Oxide").bar(p - .024 * Z, p + .033 * Z, .008)
-    part("Brass").box(hub - .096 * X - .026 * Z, (.048, .012, .011), .003)
-    for dx in (-.086, -.074):
-        part("Brass").bar(hub + dx * X - .051 * Z, hub + (dx - .019) * X + .107 * Z, .002)
+    scissor(part, hub)
     pulley_drive(part, hub)
     part("Alloy").bar(hub - .051 * Z, hub - .051 * Z + .134 * X, .0017, 8)
     part("Alloy").bar(hub + .032 * X - .041 * Z, hub + .153 * X + .056 * Z, .001, 8)
-    part("Oxide").bar(PEDAL + (-.250, .883, -.244), PEDAL + (-.217, .812, -.535), .0021, 10)
+    part("Oxide").bar(PEDAL + (-.2542, .872, -.2255), PEDAL + (-.217, .812, -.535), .0021, 10)
 
 
 def pulley_drive(part, hub):
@@ -444,12 +475,12 @@ def pulley_drive(part, hub):
     pulley = part("BluedSteel", "SheaveCheek")
     pulley.box(hub - .021 * Y - .029 * X - .030 * Z,
                (.047, .004, .053), .007, 4, bevel=.001)
-    part("Brass").bar(hub - .016 * Y, hub - .024 * Y, .006, 16)
+    part("Brass").bar(hub - .016 * Y, hub - .024 * Y, .004, 16)
     for dx in (-.046, -.013):
         p = hub + dx * X - .023 * Y - .050 * Z
         part("Oxide").bar(p, p - .002 * Y, .0034, 8)
     start = hub - .078 * X - .006 * Y - .036 * Z
-    strand = unit(-.16 * X + Z)
+    strand = unit(-.27 * X + Z)
     cross = np.cross(Y, strand)
     chain = part("Oxide", "Chain")
     chain.bar(start, start + .147 * strand, .0035, 6)
@@ -460,11 +491,11 @@ def pulley_drive(part, hub):
                   .0025, 1, (cross, Y, strand))
         part("Brushed", "RollerPins").bar(pin - lap, pin - lap - .0014 * Y, .0016, 6)
     # The flexible controls disappear behind the overhang of the panel.
-    for x in (-.356, -.316):
-        start = PEDAL + (x, .943, -.184)
+    for x in (-.399, -.390):
+        start = PEDAL + (x, .896, -.151)
         path = smooth_curve([start, start + .038 * Z - .008 * Y,
                              start + .065 * Z + .043 * X - .012 * Y,
-                             start + .10 * Z + .139 * X - .025 * Y], 12)
+                             start + .10 * Z + .171 * X - .025 * Y], 12)
         part("BrownSteel", "CableRuns").sweep(path, .0034, Y, 7)
         part("Alloy").bar(path[2], path[3], .0045, 8)
 

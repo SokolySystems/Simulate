@@ -138,7 +138,7 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Fini
 }
 
 // Height of the pattern in 0..1 at `p`.
-fn relief_height(kind: i32, p: vec3<f32>, facing: vec3<f32>) -> f32 {
+fn relief_height(kind: i32, pitch: f32, p: vec3<f32>, facing: vec3<f32>) -> f32 {
     let uv = relief_plane(p, facing);
     if (kind == RELIEF_WAFFLE) {
         // Holes at the corners and centres of a square net.
@@ -163,14 +163,27 @@ fn relief_height(kind: i32, p: vec3<f32>, facing: vec3<f32>) -> f32 {
         return bar * smoothstep(0.03, 0.12, 0.5 - abs(f.y - 0.5));
     }
     if (kind == RELIEF_CRACKLE) {
-        let enamel = value_noise(p * 1.45 + 0.35 * value_noise(p * 2.6));
-        return 0.25 + 0.52 * smoothstep(0.29, 0.66, enamel) + 0.23 * value_noise(p * 3.1);
+        if (pitch > 0.001) {
+            let enamel = value_noise(p * 1.45 + 0.35 * value_noise(p * 2.6));
+            return 0.25 + 0.52 * smoothstep(0.29, 0.66, enamel) + 0.23 * value_noise(p * 3.1);
+        }
+        // Raised ridges along the curing fronts of the enamel.
+        let warp = value_noise(p * 1.55);
+        let vein = abs(value_noise(p * 0.79 + 0.34 * warp) - 0.5);
+        return 0.76 - 0.38 * smoothstep(0.01, 0.218, vein) + 0.19 * warp;
     }
     if (kind == RELIEF_WRINKLED) {
         let ridge = abs(value_noise(p + 1.5 * value_noise(p * 0.6)) - 0.5);
         return smoothstep(0.0, 0.22, ridge);
     }
     if (kind == RELIEF_LEATHER) {
+        if (pitch < 0.003) {
+            // Embossed hide on the crash rolls and control wheel. Narrow
+            // valleys separate polished crowns without a pigment pattern.
+            let pores = value_noise(p * 1.72);
+            let grain = abs(value_noise(0.66 * p + 0.30 * pores) - 0.5);
+            return 0.31 + 0.36 * smoothstep(0.0, 0.16, grain) + 0.18 * pores;
+        }
         // The hide lies smooth over its padding, but for soft dimples.
         return 0.6 + 0.7 * (value_noise(p * 0.45) - 0.5) + 0.3 * (value_noise(p * 1.1) - 0.5);
     }
@@ -346,15 +359,18 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
     if (near <= 0.0) {
         return out;
     }
-    let strength = relief_strength(kind);
+    let grain = kind == RELIEF_LEATHER && pitch < 0.003;
+    let enamel = kind == RELIEF_CRACKLE && pitch <= 0.001;
+    let base = select(relief_strength(kind), vec2<f32>(0.234, 0.018), enamel);
+    let strength = select(base, vec2<f32>(0.186, 0.048), grain);
     let step = 0.06;
-    let h = relief_height(kind, p, facing);
+    let h = relief_height(kind, pitch, p, facing);
     let slope = vec3<f32>(
-        relief_height(kind, p + vec3<f32>(step, 0.0, 0.0), facing) - h,
-        relief_height(kind, p + vec3<f32>(0.0, step, 0.0), facing) - h,
-        relief_height(kind, p + vec3<f32>(0.0, 0.0, step), facing) - h,
+        relief_height(kind, pitch, p + vec3<f32>(step, 0.0, 0.0), facing) - h,
+        relief_height(kind, pitch, p + vec3<f32>(0.0, step, 0.0), facing) - h,
+        relief_height(kind, pitch, p + vec3<f32>(0.0, 0.0, step), facing) - h,
     ) / step;
-    if (kind == RELIEF_CRACKLE) {
+    if (kind == RELIEF_CRACKLE || grain) {
         out.roughness = clamp(out.roughness - 0.12 * (h - 0.6) * near, 0.12, 1.0);
     }
     let bend = (draw.enu_from_part * vec4<f32>(slope, 0.0)).xyz * strength.x * near;
