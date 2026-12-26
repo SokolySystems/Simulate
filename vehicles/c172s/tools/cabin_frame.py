@@ -7,7 +7,7 @@ import upper_trim
 from cabin_stations import to_model, to_survey
 from canopy import section
 from headliner import TAIL, rail, sheet
-from surfaces import X, Y, Z, rounded, triangles, unit
+from surfaces import FINISHES, GRAIN_PITCH_M, X, Y, Z, rounded, triangles, unit
 from windscreen_trim import bezier, screw
 
 
@@ -95,12 +95,24 @@ def door_path(side, flange):
     q = front-.173
     run = np.linspace(p,q,26)
     crown = np.column_stack((run,rail(run)[1]-.014))
-    a = bezier([(rear,.24),(rear,.49),(rear,.573),
+    a = bezier([(rear-.016,.24),(rear-.016,.49),(rear-.014,.573),
                 (rear+.014,crown[0,1]),crown[0]],24)
     b = bezier([crown[-1],(q+.095,crown[-1,1]),(front-.082,.57),
                 (front-.042,.432),(front,.262)],24)
     y,z = np.vstack([a[:-1],crown,b[1:]]).T
-    return np.column_stack((side*(rail(y)[0]+.009),y,z))
+    # Turn the piping around the same heel as the moulded cover.
+    # Keep the broad flange exposed at the port hinge (0404).
+    hinge = np.clip((y-.124)/.087,0.,1.)
+    if side > 0:
+        y += .019*hinge*np.exp(-((z-.532)/.200)**4)
+    else:
+        y += .013*hinge*np.exp(-((z-.602)/.053)**2)
+    return np.column_stack((side*(rail(y)[0]+.009+.014*np.clip((rear+.085-y)/.085,0.,1.)),y,z))
+
+
+def hinge_fillet(path):
+    """Blend the wide hinge land into the concealed header flange."""
+    return np.clip((path[:,1:2]-.160)/.06,0.,1.)*np.clip((path[:,2:3]-.265)/.052,0.,1.)
 
 
 def door_frame(part, side, flange):
@@ -108,14 +120,20 @@ def door_frame(part, side, flange):
     out = side*X
     path = door_path(side, flange)
     radial = unit(np.cross(np.gradient(path,axis=0), X))
+    # The aft packing is beneath the stop, with the visible vertical
+    # edge carried by the welt. Recess the flange to meet the B post.
+    aft = np.clip((-.456-path[:,1:2])/.090,0.,1.)
     # The welt rides on the cabin side of the flange, below the rail.
     # Fade into the vertical run before the door rounds the corner.
-    lower = .016 * np.clip((path[:,2:3]-.553)/.076, 0., 1.)
+    lower = .012 * np.clip((path[:,2:3]-.553)/.076, 0., 1.)
     welt = lower * np.clip(-radial[:,2:3], 0., 1.)
     welt *= np.clip((.24-path[:,1:2])/.10, 0., 1.)
 
+    # Carry the hinge-side flange out to the back of the rubber.
+    flare = .020*hinge_fillet(path) if side > 0 else 0.
+
     def trim(mesh, profile, inset=0.):
-        rings = np.stack([path + (u+inset)*radial + v*out for u,v in profile],axis=1)
+        rings = np.stack([path + ((u+inset)*(1-.51*aft))*radial + v*out for u,v in profile],axis=1)
         # Reduce straight runs without moving the stitch and rivet datums.
         # Check every section corner against the replacement chord.
         keep = np.ones(len(path),bool)
@@ -125,13 +143,13 @@ def door_frame(part, side, flange):
             line = rings[i+1]-rings[i-1]
             arm = rings[i]-rings[i-1]
             gap = np.linalg.norm(np.cross(arm,unit(line)),axis=1)
-            if gap.max() < .00035:
+            if gap.max() < .00056:
                 keep[i] = False
         section(mesh,rings[keep])
     # Press the exposed flange nearly flush. Locate the rivets on
     # the actual flange face, along both sides of the corner radius.
     trim(part("FrameGrey","DoorFrame"),[
-        (-.012,.005),(-.010,.020),(.026,.020),(.027,.008),
+        (-.012,.005),(-.010,.020),(.026+flare,.020),(.027+flare,.008),
         (.025,.003),(.021,.001),(.007,.001)])
     trim(part("WeltGrey","JambWelt"),[
         (-.010,.009),(-.010,.002),(-.009,-.002),(-.006,-.004),
@@ -144,83 +162,158 @@ def door_frame(part, side, flange):
     for s in np.arange(.001,length[-1]-.003,.0048):
         a,b = np.column_stack([np.interp([s,s+.0026],length,v) for v in seam.T])
         part("Ivory","SealStitch/Weave").bar(a,b,.00025,5)
-    for i,margin in ((48,.014),(52,.014),(55,.014),(55,.023)):
+    for i,margin in ((45,.014),(47,.014),(49,.014),(52,.014),(54,.014),(56,.014),(57,.022),(57,.013)):
         c = path[i]+margin*radial[i]+.001*out
         part("FrameGrey","FrameRivets/Fasteners").revolve(c, -out, [
             (-.001,.00235),(.0002,.00235),(.0008,.0019),(.0013,.0008)],12)
 
 
+def dimple(part, p, n, radius=.00315):
+    """Shallow pressed cup with a rolled lip and a slightly sunken centre."""
+    part("JambEnamel","FrameRivets/Fasteners").revolve(p,n,[
+        (-.0006,radius),(.00016,radius),(.00068,.76*radius),
+        (.00086,.54*radius),(.00047,.32*radius),(.00031,.14*radius)],12)
+
+
+def strike_hardware(part, fixings, out, end):
+    """Door stop, latch guide and recessed claw on the aft jamb (0399)."""
+    face = (end+.006)*Y
+    plate = part("StrikeSteel","StrikePlate")
+    # Four rivets at 33 by 90 mm centres. The claw turns out over the
+    # lip of the black throat, directly below the nylon door stop.
+    strike = .512*out + face + .158*Z
+    # The inboard end turns over the fixed pillar foot. Press the claw
+    # into the mouth of the rebate so the welt passes it at first opening.
+    def land(x):
+        return .00077 + .00333*np.clip((.523-x)/.021,0.,1.)
+
+    def pressing(mesh, height, width, centre, level, gauge, radius, relief=0.):
+        # Section the sheet along the bend, retaining a round plan end.
+        path = np.r_[-width/2+.00012,-width/2+.00065,-width/2+radius,
+                      .502-centre,.523-centre,width/2-radius,width/2-.00065,width/2-.00012]
+        rings = []
+        for dx in path:
+            x = centre+dx
+            r = max(0.,abs(dx)+radius-width/2)
+            h = height/2-radius+np.sqrt(max(0.,radius**2-r**2))
+            fold = land(x)+relief
+            rings.append([face+x*out+(fold+y)*Y+(level+z)*Z
+                          for y,z in ((-gauge,-h),(-gauge,h),(0.,h),(0.,-h))])
+        section(mesh,rings)
+
+    pressing(plate,.108,.060,.512,.158,.0045,.004)
+    pressing(part("HardRubber","LatchThroat"),.014,.046,.518,.141,.0009,.004,.0004)
+    # Fit the claw to the curved section. Give its outer end a rolled
+    # hook and expose the two ends of the pivot pins on the front.
+    jaw = part("AnodizedBlack","StrikePlate/Claw")
+    pressing(jaw,.010,.042,.518,.141,.00065,.003,.00083)
+    throat = strike+.006*out-.017*Z+.00112*Y
+    jaw.box(throat+.019*out+.0011*Y,(.007,.00152,.014),.002,2)
+    for x in (.504,.519):
+        pin = x*out+face+.141*Z+(land(x)+.0011)*Y
+        plate.bar(pin,pin+.0004*Y,.0018,10)
+    recess = part("FrameGrey","StrikePlate/Stop")
+    recess.box(throat+.018*Z+.005*out,(.023,.00085,.014),.002,2)
+    part("Keeper","StrikePlate/Catch").box(throat+.018*Z+.009*out+.00065*Y,
+                                            (.018,.0012,.010),.0004,1)
+    for x in (.493,.526):
+        for z in (.112,.202):
+            p = x*out+face+z*Z+land(x)*Y
+            fixings("Alloy","Rivets/Fasteners").revolve(p,Y,[
+                (-.001,.004),(.00035,.004),(.00095,.003),(.00125,.0019),(.0005,.001)],14)
+    # Folded spring bracket on the corner doubler. Its lower pair
+    # of rivets can be seen below the central screw on the open door.
+    bracket = part("JambEnamel","StrikeFixings/Doubler")
+    # Curl into the same bend as the stop, keeping the screw fully
+    # seated on its tab above the lower pair of rivets.
+    bracket.box(.519*out+face+.0006*Y+.552*Z,(.041,.0017,.042),.004,2)
+    for u in (.505,.523):
+        dimple(part,u*out+face+.0014*Y+.539*Z,Y)
+    stop = .499*out+face+.591*Z+.004*Y
+    plate.box(stop+.003*Y,(.015,.004,.026),.004,2)
+    part("JambEnamel","StrikeFixings/Tab").box(stop+.006*Y+.004*Z,(.013,.003,.021),.004,1)
+    screw(fixings,stop+.0076*Y,Y,.00245)
+    for u,z in ((.506,.50),(.514,.259),(.503,.021)):
+        screw(fixings,u*out+face+z*Z,Y,.00245)
+
+
 def entry(part, fixings, side, flange):
-    """Fixed jamb facing, stop, slotted strike and riveted header visible with the door open."""
+    """Single painted jamb, rolled stop and top row of countersunk rivets."""
     out = side*X
     end = flange[:,1].min()
     top = flange[:,2].max()+.003
-    # Wrap from the aft door edge over the corner into the header.
-    a = np.linspace(0.,np.pi/2,12)
-    r = .058
-    elbow = np.column_stack((end+r-r*np.cos(a),top-r+r*np.sin(a)))
-    line = np.vstack(([end,.002],[end,.31],elbow,[.06,top],[.200,top]))
+    # The shoulder radius blends into a straight, sloping flange. Follow
+    # the flare at the bottom of the post instead of ending above the sill.
+    radius = .082
+    a = np.linspace(0.,np.pi/2,13)
+    elbow = np.column_stack((end+radius*(1-np.cos(a)), top-radius*(1-np.sin(a))))
+    line = np.vstack(([end,-.247],[end,.02],[end,.235],[end,.47],elbow,
+                      [-.285,top],[.06,top],[.200,top]))
     y,z = line.T
-    normal = unit(np.cross(np.gradient(line @ np.stack([Y,Z]),axis=0),X))
-    normal[0:3] = Y
-    normal[-3:] = -Z
-    mid = y[:,None]*Y + z[:,None]*Z + (.520+.009*(y-end))[:,None]*out
-    profile = [(-.029,-.003),(-.029,.003),(-.026,.006),(.019,.006),(.022,.003),(.022,-.003)]
-    # Tuck the forward end behind the stitched piping at the A post.
-    tuck = .023*np.maximum(0.,(y-.06)/.140)[:,None]*out
-    # Above the stop the skin rolls inward. Narrow the outer return
-    # and lap the inside face over the curved corner of the door card.
-    taper = .008*np.clip((z-.49)/.08, 0., 1.)[:,None]
-    corner = np.clip(1.-abs(z-(top-.031))/.020, 0., 1.)
-    face = []
-    for u,v in profile:
-        depth = u - taper if u > 0 else u
-        overlap = .017*corner[:,None] if v > 0 else 0.
-        face.append(mid+depth*out+(v+overlap)*normal+tuck*(u<0))
-    section(part("PaintedIvory","JambFacing"), np.stack(face,axis=1))
-    part("GlazingRubber","JambSeal").sweep(mid+tuck-.028*out+.0055*normal,.0065,out,8)
-    def rivet(p, axis):
-        part("FrameGrey","FrameRivets/Fasteners").revolve(p,axis,[
-            (-.001,.0033),(.0005,.0033),(.0017,.0022),(.002,.001)],10)
-    for y in np.arange(end+.087,.141,.037):
-        rivet((.511+.009*(y-end))*out+y*Y+(top-.006)*Z,-Z)
-    for i in (5,8,11):
-        rivet(mid[i]+.006*normal[i]-.009*out,normal[i])
-    for z in (.023,.256,.49,.57,.604):
-        rivet(.505*out+(end+.006)*Y+z*Z,Y)
-    # A second facing on the hinge stile shares the true rake of the flange.
+    normal = np.vstack((np.tile(Y,(4,1)),np.outer(np.cos(a),Y)-np.outer(np.sin(a),Z),
+                        np.tile(-Z,(3,1))))
+    j = np.clip((y-end)/radius,0.,1.)
+    inner = .481 - .009*j - .009*np.clip((.24-z)/.22,0.,1.)
+    inner += .046*np.clip((y-.06)/.14,0.,1.)
+    outer = .545 - .010*np.clip((z-.49)/.15,0.,1.)
+    face = y[:,None]*Y + z[:,None]*Z + .006*normal
+    strips = []
+    # The back of the roll laps over the entry return. In the bend
+    # the quarter garnish sees the outside of this fold from behind.
+    lap = -.009-.017*4*j*(2-j)*(1-j)**2
+    for u,v in ((0,lap[:,None]),(0,-.003),(.05,0.),(.96,0.),(1,-.002),(1,lap[:,None])):
+        strips.append(face+np.outer(inner+u*(outer-inner),out)+v*normal)
+    section(part("JambEnamel","JambFacing"),np.stack(strips,axis=1))
+    part("EdgeRubber","JambSeal").sweep(face+np.outer(inner+.002,out),.0065,out,8)
+    # Run the dust strip continuously around the elbow, moving it
+    # towards the skin to clear the rear stile during initial travel.
+    lip = face+np.outer(outer-.003+.0016*np.sin(np.pi*j),out)
+    # Set the bead back below the rolled face in the tightest
+    # part of the corner and emerge again at the head.
+    lip -= .0058*np.sin(np.pi*j)[:,None]*normal
+    part("EdgeRubber","StrikeFixings/DustLip").sweep(lip,.00165,out,7)
+    # Worn primer at the inner edge of the latch return. Break the
+    # narrow band at the striker plate and ease its ends into the paint.
+    primer = part("Primer","StrikeFixings/Wear")
+    for lo,hi in ((.018,.104),(.211,.39)):
+        levels = np.linspace(lo,hi,6)
+        gauge = .00045 + .00135*np.sin(np.linspace(0,np.pi,len(levels)))**2
+        strip = []
+        for h,d in zip(levels,gauge):
+            u = .538-.0006*np.cos(198*h)
+            strip.append([out*(u+du)+(end+.0048+v)*Y+h*Z
+                          for du,v in ((-d,0.),(d,0.),(d,.0015),(-d,.0015))])
+        section(primer,strip)
+    # Exposed paint at the chafed corner of the upper stop.
+    primer.box(.485*out-.349*Y+(top-.0061)*Z,(.003,.024,.0005),.00022,2)
+    primer.box(.521*out+(end+.0139)*Y+.601*Z,(.008,.0006,.004),.0005,1)
+    # Measured projected spacing on the forward-facing flange of 0399.
+    for y0 in np.arange(-.459,.141,.041):
+        p = (.505+.014*(y0+.46))*out+y0*Y+(top-.006)*Z
+        dimple(part,p,-Z)
+    for i in (4,8,12,16):
+        dimple(part,face[i]+.498*out,normal[i])
+    for z0 in (.045,.237,.462):
+        dimple(part,.491*out+(end+.006)*Y+z0*Z,Y,.0026)
     front = flange[(flange[:,1]>.21)&(flange[:,2]>.247)]
     front = front[np.argsort(front[:,2])]
-    section(part("PaintedIvory","HingeReturn"),np.stack([
+    section(part("JambEnamel","HingeReturn"),np.stack([
         front+u*out+v*Y for u,v in [(-.029,.007),(-.029,.002),(.014,.002),(.014,.007)]],axis=1))
     for p in front[1:-1:3]:
-        rivet(p-.012*out+.002*Y,-Y)
-    # The outside edge stops inside the jamb skin at the latch.
-    strike = .515*out+(end+.008)*Y+.165*Z
-    plate = part("Brushed","StrikePlate")
-    plate.box(strike,(.064,.005,.111),.004,2)
-    throat = strike-.020*Z+.003*Y
-    part("HardRubber","LatchThroat").box(throat+.007*out,(.047,.003,.016),.007,3)
-    plate.bar(throat+.004*Y-.003*out,throat+.017*Y-.003*out,.004,10)
-    plate.bar(throat+.017*Y-.003*out,throat+.017*Y+.023*out,.0042,10)
-    for u in (-.023,.023):
-        for v in (-.046,.046):
-            screw(fixings,strike+u*out+v*Z+.0025*Y,Y,.0042)
-    stop = .514*out+(end+.008)*Y+.577*Z
-    plate.box(stop,(.015,.006,.035),.006,2)
-    screw(fixings,stop+.003*Y,Y,.004)
+        dimple(part,p-.012*out+.002*Y,-Y)
+    strike_hardware(part,fixings,out,end)
 
 
 def channel(part, side):
     """Aluminium screw strip against the rolled shoulder and the fixed B post."""
-    y = np.linspace(-.496,.187,24)
+    y = np.linspace(-.496,.190,26)
     x,z = rail(y)
     # The port extrusion has a deeper lower lip by the forward
     # screw (0399/0403). Return to the common land at the joint.
     drop = .0075*np.exp(-((y-.052)/.108)**4) if side < 0 else 0.
     # Port strip rolls down at the A pillar, passing under the
     # screw tongue. Its outboard land stays on the airframe.
-    bend = .0128*np.exp(-((y-.125)/.046)**2) if side < 0 else 0.
+    bend = .0128*np.exp(-((y-.125)/.046)**2) if side < 0 else .0032*np.exp(-((y-.120)/.087)**2)
     rings = []
     for a,b in [(-.004,-.008),(-.004,.009),(-.002,.011),(.005,.011),
                 (.012,.008),(.048,.008),(.048,-.010),(-.002,-.010)]:
@@ -230,7 +323,7 @@ def channel(part, side):
     section(part("RailPaint","Rail"),np.stack(rings,axis=1))
     # Return over the quarter apron and the joint at the aft end
     # of the door rail. The folded lip sits behind the headliner land.
-    y = np.linspace(-.895,-.422,20)
+    y = np.linspace(-.895,-.422,15)
     x,z = rail(y)
     loops = [np.column_stack((side*(x+a),y,z+b)) for a,b in
              ((-.003,-.003),(.005,-.006),(.008,.004),(.008,.048),(-.002,.048))]
@@ -255,19 +348,19 @@ def channel(part, side):
     # Turn the inner face behind the quarter light reveal.
     loops = []
     for t in np.linspace(0.,1.,7):
-        u,v = rounded(.076+.022*t**4,.031,.013,3).T
-        loops.append(np.array([side*(.481-.025*t**3),-.591-.002*t,.177+.480*t])
+        u,v = rounded(.051+.009*t**4,.030,.012,3).T
+        loops.append(np.array([side*(.474-.004*t**3),-.603-.003*t,.174+.483*t])
                      + np.outer(u,Y)+np.outer(v,X))
     section(part("PostVinyl","CentrePillar"),loops)
     # Moulded shoulder-belt exit on the fixed post, between the
     # rail return and the bevelled corner of the quarter light.
     out = side*X
-    p = .453*out-.596*Y+.569*Z
+    p = .457*out-.603*Y+.569*Z
     part("WindowTaupe","BeltBezel").box(p,(.046,.006,.022),.007,3,(Y,-out,side*Z))
     part("HardRubber","BeltPassage").box(p-.003*out,(.036,.003,.007),.003,2,(Y,-out,side*Z))
     for z in (.29,.605):
-        x = .470-.025*((z-.177)/.469)**3
-        screw(part, np.array([side*x,-.597,z]),-side*X,.003)
+        x = .459-.004*((z-.174)/.483)**3
+        screw(part, np.array([side*x,-.604,z]),-side*X,.003)
 
 
 def quarter_curve(path):
@@ -451,10 +544,10 @@ def guides(part):
     x = np.r_[-radii[::-1], 0., radii]
     half = .016 + np.sqrt(.038**2 - np.maximum(0.,abs(x)-.042)**2)
     slot = upper_trim.slot_axis(x)
-    width = np.where((abs(x)<.005)|(abs(x)>.063),.0036,.0056)
+    width = np.where((abs(x)<.005)|(abs(x)>.063),.0034,.0053)
     # Round the forward corners away from the exposed screw boss.
-    nose = half-.007*np.clip((x-.010)/.040,0.,1.)
-    nose -= .008 * np.clip((-x-.012)/.042,0.,1.)**2
+    nose = half-.005*np.clip((x-.010)/.040,0.,1.)
+    nose -= .004 * np.clip((-x-.012)/.042,0.,1.)**2
     y = np.stack((-half,slot-width,slot+width,nose),axis=1)
     grid = np.arange(y.size).reshape(y.shape)
     i = abs(np.diff(x)*.5+x[:-1])
@@ -477,7 +570,7 @@ def guides(part):
         v[:,2] += .30*inset
         u -= np.sign(u)*np.maximum(0.,(abs(u)-.042)/.038)*inset
         return upper_trim.plate(u,v,h).reshape(-1,3)
-    base, rim, back = layer(.0025,0),layer(0,.003),layer(0,.0085)
+    base, rim, back = layer(.0032,0),layer(0,.0038),layer(0,.0097)
     n = len(base)
     faces = np.vstack((face[:,::-1],face+2*n,triangles(left,right,right+n,left+n),
                        triangles(left+n,right+n,right+2*n,left+2*n)))
@@ -523,3 +616,14 @@ def build(assembly,rims):
     cabin_returns.parcel(part, to_survey(left), to_survey(right))
     guides(assembly.group("Cabin/Lining"))
     upper_trim.build(assembly)
+
+
+# Local trim recipes, linear colour, metal fraction and roughness.
+FINISHES.update({
+    "JambEnamel": ((.432,.383,.349), .02,.49),
+    "EdgeRubber": ((.199,.174,.163), 0.,.52),
+    "Primer": ((.55,.416,.164), .04,.61),
+    "StrikeSteel": ((.179,.168,.159), .55,.39),
+    "Keeper": ((.243,.188,.114), .29,.51),
+})
+GRAIN_PITCH_M.update({"JambEnamel":.00049,"EdgeRubber":.00033})
