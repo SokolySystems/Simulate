@@ -209,3 +209,167 @@ def fair(points, lip):
     fade = ease((y-.545)/.110)*ease((.958-y)/.070)*ease((z-.217)/.04)
     change = (tx-u)*fade*ease((u-z-sx+sz+.005)/.010)
     return points + np.column_stack((np.sign(x)*change, np.zeros_like(x), change))
+
+
+# Clamped cut relative to the original lower former, in millimetres.
+CORNER = .001 * np.array([
+    (0.0, 0.0, 0.0),
+    (0.0, 0.0, 0.0),
+    (0.0, 0.0, 0.0),
+    (0.0, 0.0, 0.0),
+    (0.0, 0.0, 0.5),
+    (1.0, 0.0, 2.0),
+    (3.0, 0.2, 3.9),
+    (7.0, 0.0, 6.1),
+    (13.0, 0.0, 9.0),
+    (22.0, 0.0, 13.0),
+    (35.0, 0.0, 17.61),
+    (50.0, 0.0, 19.38),
+    (63.0, 0.0, 17.02),
+    (74.0, 0.0, 11.4),
+    (78.0, 0.0, 4.39),
+    (75.4, 0.0, 0.27),
+    (67.2, 0.0, -1.77),
+    (56.0, 0.0, -1.39),
+    (44.45, 0.0, -0.7),
+    (34.15, 0.0, -0.02),
+    (25.77, 0.0, 0.22),
+    (19.36, 0.0, -0.41),
+    (14.44, 0.0, -1.62),
+    (10.52, 0.0, -2.7),
+    (7.23, 0.0, -3.04),
+    (5.15, 0.0, -3.03),
+    (3.25, 0.0, -2.27),
+    (2.11, 0.0, -1.42),
+    (1.18, 0.0, -0.91),
+    (0.53, 0.0, -0.68),
+])
+
+
+def installed(rows,rim):
+    """Carry the sharper bottom turn up the panel to the fixed wing cut."""
+    high = rows[11]
+    for i in range(1,11):
+        t = i/11
+        row = rows[i]
+        start = rim + t*(high-rim)
+        turn = np.clip((np.arange(33)-12)/6,0,1)
+        side = np.clip((np.arange(33)-21)/9,0,1)
+        bow = 4*t*(1-t)
+        start[:,1] += bow*(.004+.002*turn)
+        start[:,2] += bow*np.interp(np.arange(33), [0,5,10,14,16,18,24], [.040,.034,.022,.007,.003,.003,.002])
+        row[:] += ((1-side)*np.clip((np.arange(33)-4)/6,0,1))[:,None]*(start-row)
+    rows[1][4:12,2] += np.array([0,.4,.65,.82,1.04,1.1,.55,0])*.001
+    rows[0] = rim
+    return rows
+
+
+def edge(half, side):
+    """Exposed edge of paint. The front of the plexiglass is buried."""
+    scale = [.49,.49,.49,.49,.48,.47,.435,.385,.315,.228,.145,.075,.028,.009]
+    if side > 0:
+        scale = [.49,.455,.39,.35,.331,.312,.277,.236,.170,.116,.094,.060,.028,.009]
+    h = np.pad(scale,(0,33-len(scale)))[:,None]
+    lip = half[0] + h * (half[1]-half[0])
+    # The sheet covers the buried rubber as the overlap runs out.
+    # Taper the gauge to zero at the exposed glass on the side.
+    normal = np.cross(half[1]-half[0], np.gradient(half[0],axis=0))
+    normal /= np.linalg.norm(normal,axis=1,keepdims=True)
+    lip += .0012*normal*ease((14-np.arange(33))/2)[:,None]
+    lip[0,0] = 0
+    return lip
+
+
+def _apron_stations(g,side):
+    """Space the apron mesh between the fixed boundaries in Y and |X| minus Z."""
+    # Distribute stations on the diagonal chart. Side rows cross
+    # the old tangent and would otherwise double back below the rim.
+    chart = np.stack((g[:,:,1], side*g[:,:,0]-g[:,:,2]),axis=2)
+    for _ in range(90):
+        c = chart[1:-1,13:32]
+        c[:] = (.5*(chart[:-2,13:32]+chart[2:,13:32])+
+                2*(chart[1:-1,12:31]+chart[1:-1,14:33]))/5
+    index = np.arange(13,32)
+    # Distances along the diagonal in mm. Use equal pitch in
+    # the narrow strip out to the fixed door flange.
+    anchors = ([140,187,217,240,253,261,267,272,276,279,282],
+               [126,162,191,215,233,246,256,265,272,278,282],
+               [112,145,173,197,218,235,248,259,268,276,282])
+    chart[1:4,13:24,1] = np.array(anchors)*.001
+    chart[4,13:20,1] = .001*np.array([100,119,138,156,174,190.5,207])
+    chart[1:5,30:32,1] = .001*np.array([[299.5,303],[300,302],[315,319],[335.5,342]])
+    chart[1,13:32,0] -= .023*ease((index-13)/4)*ease((31-index)/6)
+    chart[3,29:32,0] = [.742,.735,.726]
+    for j,target in enumerate([.298,.298,.311,.329],1):
+        chart[j,24:30,1] = np.linspace(chart[j,23,1],target,7)[1:]
+    chart[4,20,1] = .249
+    chart[4,21:30,1] = np.linspace(.249,.329,10)[1:]
+    chart[2,27:32,0] = [.684,.673,.662,.651,.641]
+    band = g[1:-1,13:32]
+    band[:,:,1] = chart[1:-1,13:32,0]
+    band[:,:,2] = side*band[:,:,0]-chart[1:-1,13:32,1]
+    return chart
+
+
+def apron(assembly, half):
+    """Use the wall, firewall and visible cut as the boundaries of one sheet."""
+    from surfaces import unit
+    sheet = assembly.meshes["Airframe/NoseCowlingWhite"]
+    for p,n in zip(sheet.points[:2], sheet.normals[:2]):
+        g = p.reshape(8,33,3)
+        side = np.sign(g[0,-1,0])
+        sign = [side,1,1]
+        rim = edge(half,side)
+        g[0] = rim*sign
+        y = g[1:-1,:,1]
+        t = ((y-rim[:,1])/(g[-1,:,1]-rim[:,1]))[...,None]
+        ref = rim*sign + t*(g[-1]-rim*sign)
+        ref[...,2] += .002*4*t[...,0]*(1-t[...,0])
+        part = g[1:-1]
+        part += (1-ease((np.arange(33)-18)/11))[None,:,None]*(ref-part)
+        chart = _apron_stations(g,side)
+        # Use the two rims and the return to the side as boundary data
+        # for a thin plate on the diagonal chart. The additional rail
+        # follows the row of fasteners below the foot in 0436 and 0462.
+        guide = .001*np.array([[551,600,258],[553,680,263],[551,744,275],
+                                [546,780,289],[534,811,307],[518,840,326],
+                                [496,868,344],[468,894,362],[429,918,380]])
+        rails = np.vstack((rim, g[-1]*sign, g[1:-1,-1]*sign, guide))
+        u,v,w = rails.T
+        knots = np.c_[u-w,v]
+        def basis(q):
+            r2 = np.sum((q[:,None]-knots)**2,axis=2)
+            return np.c_[r2*np.log(r2+1e-16),q,np.ones(len(q))]
+        lhs = basis(knots)
+        lhs = np.vstack((lhs,np.c_[lhs[:,-3:].T,np.zeros((3,3))]))
+        coef = np.linalg.solve(lhs,np.r_[u+w,[0.,0.,0.]])
+        part = g[1:-1,1:-1]
+        q = chart[1:-1,1:-1].reshape(-1,2)[:,::-1].copy()
+        # Across the centre crown use transverse spacing from the
+        # actual rulings rather than the diagonal chart.
+        p = part.reshape(-1,3).copy()
+        q[:,0] = side*p[:,0]-p[:,2]
+        total = basis(q) @ coef
+        d = .5*(total-side*p[:,0]-p[:,2])*ease((abs(p[:,0])-.165)/.134)
+        p += d[:,None]*[side,0,1]
+        part[:] = p.reshape(part.shape)
+        normal = unit(np.cross(*np.gradient(g,axis=(0,1))).reshape(-1,3))
+        n[:] = -side*normal
+        n[::33,0] = 0
+        n[:] = unit(n)
+    # Turn under the crown to the physical pane cut. Keep the exposed
+    # line as the shared crease and close the two triangular ends.
+    for side in (-1,1):
+        sign = np.array([side,1,1])
+        a,b = half[0][:15],edge(half,side)[:15]
+        run = unit(np.gradient(a,axis=0))
+        axis = unit(np.cross(half[1][:15]-a,run))
+        c = .5*(a+b)+.001*axis
+        c[0,0] = 0
+        belt = np.vstack([a,c[:-1],b[:-1]])*sign
+        f = []
+        for i,j in ((0,15),(15,29)):
+            for k in range(13):
+                f.extend([(i+k,i+k+1,j+k+1),(i+k,j+k+1,j+k)])
+            f.append((i+13,14,j+13))
+        sheet.add(belt,np.array(f)[:,::side])

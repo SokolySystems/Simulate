@@ -41,7 +41,7 @@ def sections(part,name,samples,side,origin):
     # Separate folded edge from the skin. Its visible return catches light
     # from above and a recessed crease runs continuously along its top.
     from skin_foils import rolled_edge
-    rolled_edge(part, rows, side)
+    rolled_edge(part, rows, side, .00655 if flap else .00255)
     # 0454 and 0455. A short, dark reveal where the die fades into
     # the folded land. Follow the local crown even on a tapered panel.
     for i in range(1,len(entries)-1):

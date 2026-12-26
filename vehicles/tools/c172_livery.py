@@ -1230,14 +1230,68 @@ def station_ribbons(upper, lower, registration):
     return map_point("registration" if registration else "paint", points)[:, :, 1:].tolist()
 
 
+def smooth_edges(upper, lower):
+    """Form smooth paired edges before clipping the swept stripes to the skin."""
+    edges = [catmull_rom_2d(line, 14) for line in (upper, lower)]
+    count = max(map(len, edges))
+    return tuple(resample(line, count) for line in edges)
+
+
+def head_finish(meshes, spec):
+    """Rebind domes to the host colour and restrict worn paint to the surveyed ship."""
+    surveyed = spec["tail"].lower() == "n642sp"
+    lines = ['        over "Rivets"\n        {\n']
+    for path in sorted(meshes):
+        if not path.startswith("/C172/Airframe/Rivets/Coat_"):
+            continue
+        name = path.split("/")[-1]
+        _, left, right = name.split("_")
+        index = int(left if surveyed else right)
+        if index:
+            material = spec["stripes"][index-1]["material"]
+            lines.append(f'            over "{name}" {{\n'
+                         f'                rel material:binding = </C172/Materials/{material}>\n'
+                         '            }\n')
+    lines.append('        }\n')
+    if surveyed:
+        lines.append(chipped_lands(meshes))
+    return "".join(lines)
+
+
+def chipped_lands(meshes):
+    """The two pale rings in the maroon band aft of the baggage door in 0466."""
+    import numpy as np
+
+    triangles = []
+    for path, (points, normals, _, _) in meshes.items():
+        if not path.startswith("/C172/Airframe/Rivets/Coat_2_"):
+            continue
+        for tip, n in zip(np.array(points)[24::25],np.array(normals)[24::25]):
+            if abs(tip[1]+1.623) > .002 or not .099 < tip[2] < .143:
+                continue
+            u = np.cross(n,[0,0,1])
+            u /= np.linalg.norm(u)
+            v = np.cross(n,u)
+            t = np.arange(28)*math.pi/14
+            radial = np.outer(np.cos(t),u)+np.outer(np.sin(t),v)
+            radius = (.0048+.00032*np.sin(t*5+tip[2]*80)+.00029*np.sin(t*9)
+                      +.0017*np.maximum(0,np.cos(t-1.2))**29)
+            p = tip-.00033*n
+            outer = p+radius[:,None]*radial
+            inner = p+(.00165+.0003*np.sin(3*t))[:,None]*radial
+            for a,b,c,d in zip(outer,np.roll(outer,-1,0),np.roll(inner,-1,0),inner):
+                for tri in ((a,b,c),(a,c,d)):
+                    triangles.append([(point,n) for point in tri])
+    return mesh_text("LiveryChippedLands",triangles,"MatEnamel","cabin_exterior",
+                     (0,0,0)," "*8,True) if triangles else ""
+
+
 def paint_sheets(polys, caster, side, standoff, smooth, rudder, registration, station_frame=False, measured=False):
     """Clip paint against each supporting facet so it cannot span a door or a hinge gap."""
     groups = {}
     for upper, lower in polys:
         if smooth:
-            edges = [catmull_rom_2d(line, 6) for line in (upper, lower)]
-            count = max(map(len, edges))
-            upper, lower = [resample(line, count) for line in edges]
+            upper, lower = smooth_edges(upper,lower)
         if station_frame and not measured:
             upper, lower = station_ribbons(upper, lower, registration)
         if len(upper) != len(lower):
@@ -1544,6 +1598,8 @@ def main():
     reg = spec["registration"]
 
     airframe, rudder = [], []
+    if station_frame and spec.get("tail","").lower() in ("n172sp","n642sp"):
+        airframe.append(head_finish(meshes,spec))
     doors = {}
     for prim_name, mat_name in spec.get("skin_overrides", {}).items():
         airframe.append(

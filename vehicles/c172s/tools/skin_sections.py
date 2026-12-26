@@ -42,7 +42,9 @@ def sample_widths(meshes):
     leaves = {"CabinWhite", "CabinStripe", "CabinGlass", "CabinTrim", "HeaderBond", "DoorRebates",
               "GearStruts", "NoseCowlingWhite", "TailCone"}
     for key, mesh in meshes.items():
-        if key.rsplit("/", 1)[-1] not in leaves:
+        # At the firewall split the recessed strip closes the shell.
+        # A ray through its centre must see the back of this joint.
+        if key.rsplit("/", 1)[-1] not in leaves and key != "Airframe/CowlHardware/DoorSeal":
             continue
         for tri in np.vstack(mesh.points)[np.vstack(mesh.faces)] * 100:
             a, b, c = tri
