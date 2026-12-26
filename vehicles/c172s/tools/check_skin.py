@@ -187,6 +187,9 @@ def topology(meshes):
         ):
             group = key.split("/")[0]
             shell = key+" "+group+"/WellLids" if group.startswith("Flap") else key
+            if key == "CowlHardware/ExhaustSteel":
+                shell += "".join(" CowlHardware/"+m for m in
+                                 ("BlueOxide", "StrawOxide", "RolledSteel", "Carbon"))
             closed(meshes, shell, (group,) if key in ("Rudder/Surface", "Elevator/Surface") else ())
     for name in ("Aileron", "Flap", "LiftStrut", "MainGearLeg", "NavLight", "Strobe"):
         suffix = "/Surface" if name in ("Aileron", "Flap") else ""
