@@ -95,6 +95,12 @@
   "url": "https://ntrs.nasa.gov/citations/19930091714",
   "sha256": "900db3b281f3c4adeaac1377ee4d51e617fb70a7f04915031ea022f15a916f92"
  },
+ "tr-658": {
+  "document": "NACA Report No. 658, Tests of Two Full-Scale Propellers with Different Pitch Distributions, at Blade Angles up to 60 degrees, Biermann and Hartman, 1939; public domain",
+  "tier": "test_report",
+  "url": "https://ntrs.nasa.gov/citations/19930091733",
+  "sha256": "1d8f4cc060e66be75a38f35804f3357f7dbba581645ffe53156d0144b434028b"
+ },
  "nasm-asi": {
   "document": "Smithsonian A19601008000, airspeed indicator, Japanese Navy Model 3, Tanaka, 80 mm diameter, 40 to 300",
   "tier": "secondary",

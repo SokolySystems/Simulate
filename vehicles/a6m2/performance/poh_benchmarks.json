@@ -1,6 +1,6 @@
 {
   "type_designator": "A6M2",
-  "reference_document": "Informational Intelligence Summary No. 85 (US Army Air Forces, December 1942), Navy trials of the repaired A6M2 c/n 4593 at San Diego: calibrated maximum speeds, rates of climb and indicated stalling speeds; full military load 5,555 lb. The Navy brief on the same trials (Technical Aviation Intelligence Brief No. 3, 4 November 1942) states 5,555 lb, 35 inHg, 2,550 to 2,575 rpm in climb and level flight, mixture set by hand. It states no cowl flap setting and no climbing speed: 105 kt is ASSUMED. Calibrated stall speeds use its airspeed calibration, extrapolated below 120 kt.",
+  "reference_document": "Informational Intelligence Summary No. 85 (US Army Air Forces, December 1942), Navy trials of the repaired A6M2 c/n 4593 at San Diego: calibrated maximum speeds, rates of climb and indicated stalling speeds; full military load 5,555 lb. The Navy brief on the same trials (Technical Aviation Intelligence Brief No. 3, 4 November 1942) states 5,555 lb, 35 inHg, 2,550 to 2,575 rpm in climb and level flight, mixture set by hand. It states no cowl flap setting and no climbing speed: 105 kt is ASSUMED. The climb targets are rates of energy height, as the test card defines them for propeller aircraft: the printed rates of 2,750, 2,380, 1,810 and 850 ft/min times 1 + (V/g) dV/dh at 105 kt calibrated. Calibrated stall speeds use its airspeed calibration, extrapolated below 120 kt.",
   "rated_bhp": 937.0,
   "tail_profile": null,
   "tolerances": {
@@ -40,7 +40,7 @@
       "climb_kcas": 105.0,
       "target_kias": 100.6,
       "lean_best_power": false,
-      "target_fpm": 2750.0,
+      "target_fpm": 2789.0,
       "target_map_inhg": 35.0
     },
     {
@@ -49,7 +49,7 @@
       "climb_kcas": 105.0,
       "target_kias": 100.6,
       "lean_best_power": false,
-      "target_fpm": 2380.0,
+      "target_fpm": 2439.1,
       "target_map_inhg": 35.0
     },
     {
@@ -58,7 +58,7 @@
       "climb_kcas": 105.0,
       "target_kias": 100.6,
       "lean_best_power": false,
-      "target_fpm": 1810.0,
+      "target_fpm": 1864.9,
       "target_map_inhg": null
     },
     {
@@ -67,7 +67,7 @@
       "climb_kcas": 105.0,
       "target_kias": 100.6,
       "lean_best_power": false,
-      "target_fpm": 850.0,
+      "target_fpm": 889.3,
       "target_map_inhg": null
     }
   ],

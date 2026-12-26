@@ -55,9 +55,14 @@
    "basis": "fitted",
    "note": "to 950 PS at 4,200 m, 2,500 rpm, +150 mmHg; take-off power then comes out at 937 hp against 927 printed, not fitted"
   },
-  "ram air factor 0.50": {
-   "basis": "fitted",
-   "note": "so that 35 inHg fails at the tested critical altitude of 16,000 ft"
+  "pressure ratio of the blower, ram recovery 0.80": {
+   "basis": {
+    "sourced": [
+     "taic-1",
+     "taib-3"
+    ]
+   },
+   "note": "tools/blower.py. A gear-driven blower does the same work on each kilogram of air, so its pressure ratio rises as the air gets colder. Impeller 290 mm, 7.53 to 1 (taic-1 sheet 851). Head coefficient 0.649 and ram recovery are DERIVED from the two heights up to which c/n 4593 held 35 inHg: 14,000 ft in the climb, at an ASSUMED 105 kt, and 16,000 ft at 326 mph. The rated figures of the Sakae 12 give a head coefficient 9 % higher"
   },
   "CD0 0.0205": {
    "basis": "fitted",
@@ -69,14 +74,18 @@
      "tr-639"
     ]
    },
-   "note": "Fig. 58 and the appendix method, tools/tip_loss.py. The loss acts as a force against the thrust, because JSBSim's CT_MACH table knows the Mach number but not the blade load. The blade angle shown in flight is the one without the loss, about 2 to 7 degrees too coarse in the climb by an offline check. The chart's measurements end at a tip Mach number of 0.80 to 0.85; the climb runs from 0.78 at sea level to 0.88 at 30,000 ft"
+   "note": "Fig. 58 and the appendix method, tools/propeller_map.py. The loss acts as a force against the thrust, because JSBSim's CT_MACH table knows the Mach number but not the blade load. The blade angle shown in flight is the one without the loss, up to 3 degrees too coarse in the climb by an offline check. The chart's measurements end at a tip Mach number of 0.80 to 0.85; the climb runs from 0.78 at sea level to 0.88 at 30,000 ft. In slow flight nearly throttled back the chart gives a gain instead of a loss, held at 10 %; no tested row lies there"
   },
   "Oswald factor 0.80, volumetric efficiency 0.86": {
    "basis": "assumed"
   },
   "propeller": {
-   "basis": "derived",
-   "note": "blade width from the Langley photograph; twist and thickness assumed; see sumitomo_hamilton_3b.json"
+   "basis": {
+    "sourced": [
+     "tr-658"
+    ]
+   },
+   "note": "measured thrust and power of propeller 5868-9 with three blades, scaled by blade width 0.057 over 0.061; it is another blade of the same kind, in front of a slimmer nacelle. Blade width from the Langley photograph; blade stops DERIVED; see sumitomo_hamilton_3b.json"
   },
   "flap travel 60 degrees, flap and gear drag, flap and gear times": {
    "basis": "estimated"
@@ -129,17 +138,18 @@
  "not_modelled": [
   "The engine cutting out under negative acceleration (iis-85 p. 2)",
   "Different power-on stalling speeds, 74 and 61 mph (iis-85 p. 6): the test tool flies power-off stalls only",
-  "Reported tail flutter at 313 mph indicated (iis-85 p. 5)"
+  "Reported tail flutter at 313 mph indicated (iis-85 p. 5)",
+  "Exhaust thrust: the collector ring has two outlets, and no source found gives a figure for the Sakae 12. The power figures used are shaft power"
  ],
  "conflicts": [
-  "Climb, an excess found to be a propeller fault: the model climbed 474 ft/min too fast at 15,000 ft and 362 at 20,000 ft. The power is right: 935 hp near 14,000 ft against 935 hp at 13,800 ft on taic-1 sheet 851. The propeller was not: it had the 237 mm blade of the P-38 at 0.75 R, where the Langley photograph shows 165 mm, and it lost nothing to tip speed, although tr-639 measures losses of 10 to 25 % in a loaded climb at these tip speeds. With both corrected the four climbs read -266, -130, -178 and -130 ft/min, all inside 350. An offline check shows that 8 % more or less stalled thrust, which goes with blade width, moves the 15,000 ft climb by 150 to 200 ft/min; the width is known to 7 %. taib-3 gives no measured power, no climbing speed and no cowl flap setting; 105 kt stays assumed.",
-  "Level speed, two rows now failing: +11.0 kt at 20,000 ft and -11.7 kt at 30,000 ft, limit 10; they read +8.1 and -5.7 with the wrong blade. The shape over height was the same before, but smaller. No sourced cause was found. The tests in tr-639 ran at up to 115 mph, so the extra tip speed that forward flight adds is not in the chart.",
+  "Climb at 15,000 ft, failing by 516 ft/min against a limit of 350. It read -130 before, but that was an error of reading the tip-loss table: at this point the calculated blade was about to stall, and between the coarse steps of the table the loss came out at 8 % where the method gives 21 %. The old propeller with a finer table gives -490. Two things then moved the row a little further: the climb targets are now rates of energy height, as the test card defines them (59 ft/min here), and the propeller has the measured map of tr-658. The cause that is left is not known. The blades carry the most load here, close to stall, and that depends on the climbing speed, which no source found gives. 105 kt is ASSUMED; iis-85 p. 7 only says that the comparison climbs were flown at each aircraft's best climbing speed. At 115 kt the row reads about -380 and at 125 kt about -320, with drag coefficient 0.0200. The assumption was not changed, because only the failing row speaks for it.",
+  "Level speed, resolved: +11.0 kt at 20,000 ft and -11.7 kt at 30,000 ft had two separate causes. At 16,000 and 20,000 ft the blade stood on its 40 degree stop, the engine ran at 2,628 rpm instead of 2,550, and the tip-loss table, solved between the same stops, gave a gain of 1 to 3 % instead of a loss. The stops are now 22 to 42 degrees and no stop limits the solution of the table. At 30,000 ft the blower had the same pressure ratio as in warm air. The drag coefficient was fitted again by the same rule and stays 0.0205.",
   "Shape of the climb curve: taib-3 falls steadily from sea level to 14,000 ft at constant boost. The A6M2-N sheet in taic-1 rises to 13,900 ft, as the model does.",
   "The Japanese type table gives 7 min 27 s to 6,000 m at 2,421 kg; the model needed 6.5 min in steady climb at full rating before the propeller was corrected, and has not been timed since.",
   "Fuel: iis-59 and taib-3 give 53.4 and 51.5 US gal in each wing and 38 in the fuselage; the model keeps the Japanese 190 L a side."
  ],
  "ground_and_roll_check": {
-  "note": "one scripted flight with a temporary program, normal gross, no wind; no published figure was found to compare. Flown before the propeller was corrected: the ground run and the distance to 50 ft will be longer now",
+  "note": "one scripted flight with a temporary program, normal gross, no wind; no published figure was found to compare. Flown before the propeller and the blower were corrected: the ground run and the distance to 50 ft will be longer now",
   "parked_pitch_deg": 11.3,
   "ground_run_ft": 844,
   "lift_off_kcas": 84,
@@ -168,6 +178,6 @@
   }
  },
  "checks_not_fitted": [
-  "Sakae 12 power against taic-1 sheet 851: 807 hp against 820 at sea level, 2,500 rpm and 35.8 inHg; 935 against 925 for take-off."
+  "Sakae 12 power against taic-1 sheet 851, standing or slow: 790 hp at 2,456 rpm and 35.8 inHg at sea level against 820 at 2,500 rpm; 933 against 935 at 13,800 ft; 928 against 925 for take-off."
  ]
 }

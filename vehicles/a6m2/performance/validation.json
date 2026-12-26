@@ -5,40 +5,40 @@
     "Gear and flaps up, power off",
     "Gear and flaps down, power off",
     "climb 0 ft",
-    "climb 15000 ft",
     "climb 20000 ft",
     "climb 30000 ft",
     "cruise 0 ft 2550 rpm",
     "cruise 5000 ft 2550 rpm",
     "cruise 10000 ft 2550 rpm",
     "cruise 16000 ft 2550 rpm",
-    "cruise 25000 ft 2550 rpm"
+    "cruise 20000 ft 2550 rpm",
+    "cruise 25000 ft 2550 rpm",
+    "cruise 30000 ft 2550 rpm"
   ],
   "failing": [
-    "cruise 20000 ft 2550 rpm",
-    "cruise 30000 ft 2550 rpm"
+    "climb 15000 ft"
   ],
   "failing_checks": [],
   "known_table_steps": [],
   "residuals": {
-    "stall_kcas_rmse_kt": 0.31,
-    "climb_rmse_fpm": 184.5,
-    "cruise_rmse_ktas": 7.74
+    "stall_kcas_rmse_kt": 0.32,
+    "climb_rmse_fpm": 337.0,
+    "cruise_rmse_ktas": 3.11
   },
-  "note": "The stalls and the seven speeds are not independent evidence: the lift peaks and the drag were fitted to them. The climbs were not fitted. Row residuals are model less report, in knots, and ft/min for climbs; the climb tolerance is 350 ft/min and the speed tolerance 10 kt. crates/sim-pack/tests/a6m2_flight_test.rs compares every row with this record. See design/flight_model.json.",
+  "note": "The stalls and the seven speeds are not independent evidence: the lift peaks and the drag were fitted to them. The two critical altitudes and the speed of 326 mph at which one was measured set the blower and the ram recovery. The climbs were not fitted. The climb targets are rates of energy height, 1 to 5 % above the printed rates. Row residuals are model less report, in knots, and ft/min for climbs; the climb tolerance is 350 ft/min and the speed tolerance 10 kt. crates/sim-pack/tests/a6m2_flight_test.rs compares every row with this record. See design/flight_model.json.",
   "row_residuals": {
     "Gear and flaps up, power off": -0.3,
     "Gear and flaps down, power off": -0.4,
-    "climb 0 ft": -266.0,
-    "climb 15000 ft": -130.0,
-    "climb 20000 ft": -178.0,
-    "climb 30000 ft": -130.0,
-    "cruise 0 ft 2550 rpm": -8.4,
-    "cruise 5000 ft 2550 rpm": -3.7,
-    "cruise 10000 ft 2550 rpm": -2.5,
-    "cruise 16000 ft 2550 rpm": 7.9,
-    "cruise 20000 ft 2550 rpm": 11.0,
-    "cruise 25000 ft 2550 rpm": 2.9,
-    "cruise 30000 ft 2550 rpm": -11.7
+    "climb 0 ft": -306.0,
+    "climb 15000 ft": -516.0,
+    "climb 20000 ft": -299.0,
+    "climb 30000 ft": -68.0,
+    "cruise 0 ft 2550 rpm": -5.5,
+    "cruise 5000 ft 2550 rpm": -2.9,
+    "cruise 10000 ft 2550 rpm": -2.2,
+    "cruise 16000 ft 2550 rpm": 2.6,
+    "cruise 20000 ft 2550 rpm": 3.2,
+    "cruise 25000 ft 2550 rpm": 1.8,
+    "cruise 30000 ft 2550 rpm": -2.1
   }
 }

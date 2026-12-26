@@ -5,6 +5,7 @@ Run last: it hashes what the other tools wrote.
 """
 import hashlib
 import json
+import math
 import os
 
 import flight_model as fm
@@ -18,6 +19,24 @@ CLIMB_KCAS = 105.0  # ESTIMATE: neither report gives a climbing speed
 # Airspeed calibration of c/n 4593, read off the chart in taib-3: a straight line through 120 kt indicated,
 # 125.4 kt calibrated, and 240 kt indicated, 251.3 kt calibrated. Read to about 1 kt; EXTRAPOLATED outside 120 to 240 kt.
 KCAS = lambda kias: kias * 1.0492 - 0.5 * min(kias / 40, 1.0)
+
+
+PRINTED_CLIMB = ((0.0, 2750.0, 35.0), (15000.0, 2380.0, 35.0), (20000.0, 1810.0, None), (30000.0, 850.0, None))
+
+
+def energy_height_rate(alt_ft, printed_fpm):
+    """The test card's climb target: the printed rate times 1 + (V/g) dV/dh at constant calibrated speed.
+
+    crates/sim-pack/src/test_card/schema.rs defines target_fpm of propeller aircraft so.
+    """
+    impact = (1 + 0.2 * (CLIMB_KCAS * 1852 / 3600 / 340.294) ** 2) ** 3.5 - 1
+
+    def true_speed(alt):
+        theta = 1 - 0.0019812 * alt / 288.15
+        return 340.294 * math.sqrt(5 * theta * ((impact / theta**5.25588 + 1) ** (1 / 3.5) - 1))
+
+    slope = (true_speed(alt_ft + 50) - true_speed(alt_ft - 50)) / 30.48
+    return round(printed_fpm * (1 + true_speed(alt_ft) / 9.80665 * slope), 1)
 
 
 def put(path, doc):
@@ -42,13 +61,13 @@ def card():
         "target_pct_bhp": share, "target_ktas": round(mph * KT, 1), "target_gph": None, "target_map_inhg": held}
     return {
         "type_designator": "A6M2",
-        "reference_document": f"{IIS}: calibrated maximum speeds, rates of climb and indicated stalling speeds; full military load 5,555 lb. The Navy brief on the same trials (Technical Aviation Intelligence Brief No. 3, 4 November 1942) states 5,555 lb, 35 inHg, 2,550 to 2,575 rpm in climb and level flight, mixture set by hand. It states no cowl flap setting and no climbing speed: 105 kt is ASSUMED. Calibrated stall speeds use its airspeed calibration, extrapolated below 120 kt.",
+        "reference_document": f"{IIS}: calibrated maximum speeds, rates of climb and indicated stalling speeds; full military load 5,555 lb. The Navy brief on the same trials (Technical Aviation Intelligence Brief No. 3, 4 November 1942) states 5,555 lb, 35 inHg, 2,550 to 2,575 rpm in climb and level flight, mixture set by hand. It states no cowl flap setting and no climbing speed: 105 kt is ASSUMED. The climb targets are rates of energy height, as the test card defines them for propeller aircraft: the printed rates of 2,750, 2,380, 1,810 and 850 ft/min times 1 + (V/g) dV/dh at 105 kt calibrated. Calibrated stall speeds use its airspeed calibration, extrapolated below 120 kt.",
         "rated_bhp": 937.0,
         "tail_profile": None,
         "tolerances": {"stall_kt": 4.0, "climb_fpm": 350.0, "cruise_ktas": 10.0, "cruise_gph": 40.0, "cruise_pct_bhp": 10.0},
         "static_runup": None,
         "stalls": [stall("Gear and flaps up, power off", 0.0, False, 78), stall("Gear and flaps down, power off", fm.FLAP_DEG, True, 69)],
-        "climb_points": [climb(0.0, 2750.0, 35.0), climb(15000.0, 2380.0, 35.0), climb(20000.0, 1810.0, None), climb(30000.0, 850.0, None)],
+        "climb_points": [climb(alt, energy_height_rate(alt, printed), held) for alt, printed, held in PRINTED_CLIMB],
         "cruise_points": [
             level(0.0, 270, 35.0), level(5000.0, 287, 35.0), level(10000.0, 305, 35.0), level(16000.0, 326, 35.0, round(90000 / 937, 1)),
             level(20000.0, 321.5, None), level(25000.0, 315, None), level(30000.0, 306, None)],

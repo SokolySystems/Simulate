@@ -20,17 +20,20 @@
   },
   "elements": 40,
   "table_betas_deg": [10, 15, 20, 25, 30, 35, 40, 45, 50],
-  "governing_stops_deg": [20.0, 40.0],
-  "governor_cp_columns": [0.0, 0.02, 0.05, 0.08, 0.12, 0.16, 0.2, 0.25, 0.3, 0.4],
+  "governing_stops_deg": [22.0, 42.0],
+  "governor_cp_columns": [0.0, 0.02, 0.05, 0.08, 0.1, 0.12, 0.14, 0.16, 0.18, 0.2, 0.25, 0.3, 0.4],
   "provenance": {
     "diameter_in": "sourced: taic-1, 9.52 ft on the A6M2-N sheet with the same engine",
     "blades": "sourced: Informational Intelligence Summary 85 p. 4, three-blade hydraulic constant-speed propeller",
-    "governing_stops_deg": "20 degree range sourced (jawiki-zero, 29 to 49 degrees at an unstated radius). Its place at 0.75 R is ESTIMATED: at 29 degrees the engine could not hold its rated speed in the climb.",
+    "governing_stops_deg": "20 degree range sourced (jawiki-zero, 29 to 49 degrees at an unstated radius). Its place at 0.75 R is DERIVED within 2 degrees: taib-3 says the stops of c/n 4593 were moved, and that it held 2,550 to 2,575 rpm in climb and level flight. By the measured map the propeller needs 23.1 degrees for that in the climb at sea level and 41.4 at 16,000 ft, so the low stop lies between 21.4 and 23.1.",
     "design_advance_ratio": "assumed: the advance ratio at 326 mph and 2,500 rpm",
     "chord_over_diameter": "derived: fitted to the outlines of the three still blades in the Langley photograph (langley in design/photo_landmarks.json) with the solved camera, at 2.90 m diameter; 1 to 2 px left over, 165 +- 12 mm at 0.75 R. The last point is ESTIMATED",
     "thickness_over_chord": "assumed: the Curtiss blade form of vehicles/p38g; no Sumitomo blade drawing found",
     "tip_loss": "sourced: NACA TR 639, a two-blade propeller of the same section and nearly the same width (0.061 of the diameter at 0.75 R against 0.057). The report extrapolates above tip Mach 0.80 to 0.85, and calls that part subject to some error",
-    "thrust_coefficient_at_stall": "derived: 0.1055, the largest thrust coefficient of 5868-9 at 20 and 25 degrees in NACA TR 640, for three blades instead of two (TR 639 appendix) and by blade width 0.057 over 0.061 (TR 640 appendix)"
+    "thrust_coefficient_at_stall": "derived: 0.1055, the largest thrust coefficient of 5868-9 at 20 and 25 degrees in NACA TR 640, for three blades instead of two (TR 639 appendix) and by blade width 0.057 over 0.061 (TR 640 appendix)",
+    "measured": "sourced: another blade than the Sumitomo, of the same kind: three blades, the Clark Y section that is assumed here, 0.061 of the diameter wide at 0.75 R against 0.057. Its nacelle is slimmer than the Zero's cowling; the difference is not allowed for",
+    "blade_width_ratio": "derived: 0.0569 over 0.061; the rule that thrust and power go with blade width is in the appendix of NACA TR 640",
+    "tip_loss_cp_columns": "chosen: with 0.1 of advance ratio, close enough that reading between the points changes the thrust by 0.5 % or less in the tested climbs and speeds"
   },
   "tip_loss": {
     "source": "NACA TR 639 (Biermann and Hartman, 1938), Fig. 58, propeller 5868-9, Clark Y section; read from the scan to about 0.015",
@@ -55,5 +58,62 @@
       [1, 1.025, 1.095, 1.195, 1.305],
       [1, 1.02, 1.085, 1.19, 1.305]
     ]
-  }
+  },
+  "blade_width_ratio": 0.933,
+  "measured": {
+    "source": "NACA TR 658 (Biermann and Hartman, 1939), Figs. 15 and 16: propeller 5868-9, three blades of 10 ft, Clark Y, with spinner, liquid-cooled nacelle, tip speed 525 ft/s and less; read from the scan at every 0.2 of advance ratio, to about 0.001 in thrust and 0.002 in power",
+    "curves": [
+      {
+        "blade_angle_deg": 15,
+        "thrust": [0.141, 0.118, 0.084, 0.046, 0.004],
+        "power": [0.059, 0.057, 0.0505, 0.034, 0.007]
+      },
+      {
+        "blade_angle_deg": 20,
+        "thrust": [0.153, 0.1475, 0.127, 0.094, 0.052, 0.01],
+        "power": [0.0885, 0.088, 0.085, 0.074, 0.048, 0.0145]
+      },
+      {
+        "blade_angle_deg": 25,
+        "thrust": [0.155, 0.1545, 0.152, 0.1355, 0.1015, 0.0605, 0.0195],
+        "power": [0.149, 0.138, 0.128, 0.1185, 0.1005, 0.07, 0.028]
+      },
+      {
+        "blade_angle_deg": 30,
+        "thrust": [0.163, 0.162, 0.1585, 0.154, 0.1435, 0.112, 0.0735, 0.032],
+        "power": [0.21, 0.198, 0.184, 0.1715, 0.159, 0.137, 0.1005, 0.052]
+      },
+      {
+        "blade_angle_deg": 35,
+        "thrust": [0.179, 0.174, 0.1665, 0.16, 0.155, 0.146, 0.12, 0.0835, 0.0465, 0.01],
+        "power": [0.2625, 0.2525, 0.24, 0.223, 0.2105, 0.1995, 0.1755, 0.1365, 0.0885, 0.028]
+      },
+      {
+        "blade_angle_deg": 40,
+        "thrust": [0.1775, 0.1752, 0.172, 0.1665, 0.158, 0.148, 0.1475, 0.132, 0.1, 0.067, 0.034, 0.0015],
+        "power": [0.3085, 0.3045, 0.297, 0.286, 0.269, 0.2515, 0.2465, 0.227, 0.1855, 0.1395, 0.085, 0.0275]
+      },
+      {
+        "blade_angle_deg": 45,
+        "thrust": [0.172, 0.1795, 0.1855, 0.188, 0.179, 0.168, 0.161, 0.16, 0.156, 0.1325, 0.1045, 0.0755, 0.046, 0.0145],
+        "power": [0.39, 0.3905, 0.39, 0.3815, 0.365, 0.3475, 0.332, 0.3265, 0.32, 0.284, 0.24, 0.196, 0.1395, 0.0595]
+      },
+      {
+        "blade_angle_deg": 50,
+        "thrust": [0.17, 0.1735, 0.176, 0.177, 0.1745, 0.1665, 0.16, 0.156, 0.156, 0.1565, 0.1475, 0.131, 0.1065, 0.078, 0.05, 0.0225],
+        "power": [0.4425, 0.441, 0.437, 0.431, 0.421, 0.406, 0.39, 0.3815, 0.386, 0.3845, 0.364, 0.3395, 0.2965, 0.242, 0.1755, 0.106]
+      },
+      {
+        "blade_angle_deg": 55,
+        "thrust": [0.16, 0.163, 0.1665, 0.169, 0.17, 0.167, 0.162, 0.158, 0.1555, 0.157, 0.159, 0.163, 0.159, 0.1425, 0.1215, 0.098, 0.0745, 0.05, 0.026],
+        "power": [0.483, 0.484, 0.488, 0.492, 0.491, 0.485, 0.4755, 0.4615, 0.454, 0.4593, 0.461, 0.4725, 0.47, 0.4425, 0.397, 0.345, 0.289, 0.2285, 0.166]
+      },
+      {
+        "blade_angle_deg": 60,
+        "thrust": [0.1515, 0.1528, 0.1538, 0.1545, 0.1547, 0.1545, 0.1535, 0.1515, 0.15, 0.15, 0.15, 0.154, 0.165, 0.1725, 0.1742, 0.164, 0.148, 0.131, 0.1115],
+        "power": [0.544, 0.547, 0.5475, 0.5465, 0.546, 0.546, 0.5475, 0.551, 0.5385, 0.5365, 0.539, 0.544, 0.574, 0.608, 0.621, 0.602, 0.566, 0.527, 0.487]
+      }
+    ]
+  },
+  "tip_loss_cp_columns": [0.02, 0.05, 0.08, 0.1, 0.12, 0.13, 0.14, 0.15, 0.16, 0.17, 0.18, 0.19, 0.2, 0.22, 0.25, 0.3, 0.4]
 }

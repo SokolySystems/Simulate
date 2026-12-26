@@ -27,8 +27,8 @@
       "size_bytes": 518
     },
     "fdm/a6m2.xml": {
-      "sha256": "6ca6aee92d596f56584e87a447f629c9eac15ee0b4be13c20a1e0a861fb27e9c",
-      "size_bytes": 48140
+      "sha256": "867e07b3431d15940d07a08e8c899001e691361c1d23d7a2d990cf3b9e54f5e8",
+      "size_bytes": 67883
     },
     "geometry/landmarks.json": {
       "sha256": "070cd58e80518a43e9c401c067e4ca314cfcf0e8162c36508188a6ea4a3a9caf",
@@ -43,8 +43,8 @@
       "size_bytes": 1088
     },
     "performance/poh_benchmarks.json": {
-      "sha256": "abe4e7836574b5f2b80f5acbda74a63cf5a96b00baf54ad8c5eade8bcc39ac33",
-      "size_bytes": 4073
+      "sha256": "009c4ffd79565c2474618430a83ba9eaf0dcde78934497366cc1ec778bdb2935",
+      "size_bytes": 4273
     },
     "usd/a6m2_airframe.usda": {
       "sha256": "6b37c68d3bb26df861a7b671eb4c2803ca9b21f74095ac052726e33fe8b325cb",
