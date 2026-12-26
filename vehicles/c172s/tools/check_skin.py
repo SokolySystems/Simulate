@@ -171,6 +171,7 @@ def mirrored_points(left, right):
 def topology(meshes):
     closed(meshes, BODY + " Fin Stabilizer", ("cab", "fixed", "fin"))
     closed(meshes, WING + " WingServices/RootNose", ("wing",))
+    closed(meshes, "WingServices/LowerApron")
     closed(meshes, HUB + "Spinner " + HUB + "SocketReturn")
     closed(meshes, HUB + "PropellerBlades " + HUB + "PropellerSafetyTips")
     for key in meshes:
@@ -183,7 +184,8 @@ def topology(meshes):
             "CowlHardware/ExhaustSteel",
         ):
             group = key.split("/")[0]
-            closed(meshes, key, (group,) if key in ("Rudder/Surface", "Elevator/Surface") else ())
+            shell = key+" "+group+"/WellLids" if group.startswith("Flap") else key
+            closed(meshes, shell, (group,) if key in ("Rudder/Surface", "Elevator/Surface") else ())
     for name in ("Aileron", "Flap", "LiftStrut", "MainGearLeg", "NavLight", "Strobe"):
         suffix = "/Surface" if name in ("Aileron", "Flap") else ""
         left, right = [meshes[name + hand + suffix].reshape(-1, 3) for hand in ("Left", "Right")]
@@ -494,8 +496,8 @@ def motion(stage, m):
                  "BearingFork BearingShoe BearingStem Pushrod").split():
         clear(m["HighWingTrim"], m["WingServices/"+part], part+" to fixed wing")
     for key, fixed, limits in (
-        ("FlapLeft", "HighWingTrim CabinWhite CabinGlass", (0, 30)),
-        ("FlapRight", "HighWingTrim CabinWhite CabinGlass", (0, 30)),
+        ("FlapLeft", "HighWingTrim CabinTrim CabinWhite CabinGlass", (0, 30)),
+        ("FlapRight", "HighWingTrim CabinTrim CabinWhite CabinGlass", (0, 30)),
         ("AileronLeft", "HighWingTrim", (-20, 15)),
         ("AileronRight", "HighWingTrim", (-20, 15)),
         ("Elevator", "Stabilizer TailCone Fin", (-28, 23)),
@@ -521,8 +523,8 @@ def motion(stage, m):
             check(np.linalg.norm(direction-axis)<1e-6, key+" axis")
             moving = np.vstack([m[n] for n in m if n.startswith(key+"/") and
                                 n.split("/")[-1] in ("Surface","WellLids","Hinges","FlapHangers","FlapRollers","BalanceWeight",
-                                                     "FlapRod","Pressings","GuideCheek","GuideRivets")])
-            hardware = ("FlapLip RootCover SlotReturn TrackRails TrackWeb TrackAnchor TrackBed Runner Guide GuideStop GuideBed GuideLips"
+                                                     "FlapRod","Pressings")])
+            hardware = ("FlapLip LowerApron GuideRivets SlotReturn TrackRails TrackWeb TrackAnchor TrackBed Runner Guide GuideStop GuideBed GuideLips"
                         if key.startswith("Flap") else "BearingFork BearingShoe BearingStem Pushrod")
             fixed += "".join(" WingServices/"+name for name in hardware.split())
         if key == "Elevator":

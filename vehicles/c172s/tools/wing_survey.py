@@ -181,6 +181,16 @@ def _fair_root(row,x):
     root = wd.INCH*23.625
     t = np.clip((root-x)/(root-wd.CAP_EDGE),0,1)
     row += (cap-row)*(t*t*(3-2*t))
+    # The upper bond and the production rib have unequal arc stations.
+    # Fair the two intermediate generators at constant y so the blend
+    # does not hollow the crown between mismatched chord fractions.
+    # Forming allowances (mm), at the upper bond and the next two
+    # chord stations. Check both the header edge and its aft neighbour.
+    span = [.544,.550,.558,.564,.575,.578,root]
+    for i, height in enumerate(([0,-.08,1.02,1.98,3.65,3.20,0],
+                                [0,.47,1.15,1.78,2.90,2.49,0],
+                                [0,0,.12,.18,.35,.22,0]),22):
+        row[i,2] += .001*np.interp(x,span,height)
 
 
 def fixed(x,name):
@@ -198,6 +208,16 @@ def fixed(x,name):
     row = np.vstack([ends[0],surface(x,np.r_[-np.sqrt(u[1:][::-1]),np.sqrt(u)]),ends[1]])
     if x < wd.INCH*23.625:
         _fair_root(row,x)
+    # Ease the change of slope at the crown of the formed cap.
+    if x < wd.plan.panel_start+.06:
+        row[25,2] -= .00074 * min(1.,(wd.plan.panel_start+.06-x)/.06)
+    elif x < .86:
+        # Resolve the shoulder with a shorter forward interval on the
+        # first three production ribs.
+        row[24] = surface(x,[np.sqrt(.178)])[0]
+        # Round the short shoulder out to the first unfaired rib.
+        row[23,2] += .00054
+        row[24,2] -= .00025
     if x < wd.plan.panel_start:
         row[:,0] -= (wd.plan.panel_start-x)*np.clip((wd.root.inset_y-row[:,1])/wd.root.inset_length,0,1)
     return jig(row)
@@ -235,8 +255,8 @@ def moving(x,flap,bead):
     fold = depth(x,flap)
     d = reach(flap,x)
     if flap:
-        line = [0,.018,.115,g.slot_stop,fold-.035,fold,.5*(fold+g.pivot_depth),g.pivot_depth,.5*(g.pivot_depth+d),d-.017,d-.004,d]
-        low = [0,0,0,0,.001,.004,.014,.026,.036,.046,.057,.071]
+        line = [0,.018,.115,.226,fold-.035,fold,.5*(fold+g.pivot_depth),g.pivot_depth,g.slot_stop,d-.017,d-.004,d]
+        low = [0,0,0,0,.001,.006,.022,.038,.044,.052,.062,.071]
         high = [0,0,0,0,.001,.005,.007,.010,.014,.021,.030,.045]
     else:
         line = [0,.016,.083,g.slot_stop,fold-.045,fold-.019,fold-.006,fold+.010,d-.032,d-.015,d-.004,d]

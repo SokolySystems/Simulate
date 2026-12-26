@@ -73,9 +73,9 @@ def install(assembly):
     services = assembly.group('Airframe/WingServices','wing_hardware')
     group = assembly.group('Airframe/Rivets','wing_hardware')
     for s,hand in ((-1,'Left'),(1,'Right')):
-        heads = Fasteners(group('Rivet','Wing'+hand))
+        heads = Fasteners(group('Enamel','Wing'+hand))
         for face in (-1,1):
-            edge = services('LapEdge','UpperSkinJoints' if face>0 else 'SparLaps')
+            edge = services('PaintLap','UpperSkinJoints' if face>0 else 'SparLaps')
             # Adjacent grid cells can still put two rolled rims on one seat.
             # The surveyed lower spar heads have priority at row crossings.
             used = set()
@@ -97,7 +97,8 @@ def install(assembly):
                                for u in (i-1,i,i+1) for v in (j-1,j,j+1)
                                for p in cells.get((u,v), ())):
                             continue
-                        heads.head(*host.seat(q,face))
+                        place = heads.flush if face>0 else heads.head
+                        place(*host.seat(q,face))
                         register(q)
                         used.add(key)
                     continue
@@ -106,7 +107,7 @@ def install(assembly):
                     ok &= pts[:,1] < (.325 if row.id.endswith('23.625') else row.y0_m-.003)
                 for a,b in np.diff(np.r_[False,ok,False].astype(int)).nonzero()[0].reshape(-1,2):
                     if b-a>=2:
-                        lap(edge,host,face,pts[a],pts[b-1],.68,.029)
+                        lap(edge,host,face,pts[a],pts[b-1],.34 if face>0 else .48,.029)
         for r in records(s,1,('fastener',)):
             # Two dark edges in 0454 resolve to one annulus in 0455.
             p,n = host.seat(xy(r,s),1)

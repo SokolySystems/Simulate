@@ -151,39 +151,6 @@ def wing_row(x, section):
     return survey.fixed(x,section)
 
 
-def flap_root(assembly, side):
-    """Fixed continuation of the root behind the rear spar beside the first bead in 0454."""
-    fairing = assembly.group("Airframe/WingServices", "wing_structure")("Enamel", "RootCover")
-    rows = []
-    c = wd.root
-    end = c.cover_x[-1]
-    for x in c.cover_x:
-        # Keep every wing-side station from the wing survey. Blend into
-        # the swept cabin return inside the closing rib. Clip the sweep
-        # at the first rail so the hidden tip cannot enter the headliner.
-        t = np.clip((end-x)/c.roll_width, 0, 1)
-        curl = 1 - np.sqrt(1 - t*t)
-        u = np.clip((x-c.bend_x)/(c.cap_edge-c.bend_x), 0, 1)
-        mix = u*u*(3-2*u)
-        sweep = ((end-x)/c.roll_y)**2
-        rib = wing_row(x, "Flap")
-        lo, hi = rib[[0, -1], 2]
-        radius = (hi-lo)*c.radius_factor
-        # Roll the closing rib into the pillar. At the flap use the same
-        # wedge as the surveyed wing and preserve its running clearance.
-        y = rib[0,1] - radius - .001
-        z = (hi+lo)*.5
-        roll = (hi-lo)*sweep
-        aft, height = survey.jig(survey.surface(x,[-1,1]).mean(0))[1:]
-        hem = aft + (y-aft)*.32*sweep
-        section = wedge(side*x, y, z-.48*roll, radius, hem, height-1.18*roll, 0, loft=wd.loft)
-        section[:6,2] -= roll*np.array([0, .24, .37, .28, .15, 0])
-        surveyed = wedge(side*x, y, z-max(c.bend_x-x,0)*c.bend_slope, radius,
-                         aft+c.roll_y*curl, height-c.roll_z*curl, 0, loft=wd.loft)
-        rows.append((1-mix)*section + mix*surveyed)
-    foil(fairing, rows, side < 0)
-
-
 def nose_rib(x):
     """The formed cap supplies the full leading radius up to the notch."""
     return wing_row(x, "Flap")
@@ -257,17 +224,14 @@ def flight_surfaces(assembly, base):
             a,b,count = wd.CONTROLS[name]
             samples = [(a,0),(b,0)]+[(x+dx,h) for x in stamps(a,b,count)
                                       for dx,h in BEAD if abs(dx)<=.008]
-            wing_motion.sections(part("Enamel", "Surface"),name,samples,s,origin)
+            wing_motion.sections(part,name,samples,s,origin)
             wing_motion.carriages(part, origin, s, flap)
-            if flap and s > 0:
-                wing_motion.guide_heads(part, origin, part("Enamel", "Surface"))
             if not flap:
                 for x, label in ((4.25, "Inner"), (4.65, "Outer")):
                     static_wick(
                         part, np.array([s * x, wing_edges(x)[1], wing_control(x, False)[3]]) - origin, "StaticWick" + label
                     )
         foil(wing, panels, s < 0, np.ravel(coves), coves=coves)
-        flap_root(assembly, s)
 
 
 # Open clevis pockets across the rolled nose. IMG_0474, 0476, 0477.
@@ -557,6 +521,18 @@ def dorsal_turn(assembly):
     rings = mesh.points[0].reshape(-1,43,3)
     normals = mesh.normals[0].reshape(rings.shape)
     x,y,z = np.moveaxis(rings,2,0)
+    # Run the dorsal into the cone at zero slope. The front station
+    # tucks just below the cone, which trims both skins in skin_join.
+    # 0447 and 0453 resolve the straight crest aft of the blade.
+    # Continue that tangent forward, easing its first 140 mm into
+    # the horizontal cone crown instead of depressing the whole fillet.
+    lead = np.maximum(0.,-y-2.176)
+    roll = np.clip(1.-lead/.23,0.,1.)**2
+    stretch = .316*roll
+    y += stretch
+    rise = 2.176+lead-stretch-1.936
+    turn = np.maximum(0.,.070-abs(rise))**2/.280
+    z -= (.121*(stretch+np.minimum(0.,rise)-turn)+.00045*roll)*np.clip((z-.32)/.14,0,1)
     # The cast cheeks flatten aft of a round nose. The shield broadens
     # below the first bolt, returning to the airfoil above the last one.
     def fade(t):
@@ -572,7 +548,7 @@ def dorsal_turn(assembly):
     n = np.cross(np.gradient(rings,axis=1),np.gradient(rings,axis=0))
     n *= np.sign(np.sum(n*normals,axis=2,keepdims=True))
     n /= np.maximum(1.e-12,np.linalg.norm(n,axis=2,keepdims=True))
-    active = (weight>0) | np.any(np.abs(np.gradient(weight))>0,axis=0)
+    active = (roll>0) | (weight>0) | np.any(np.abs(np.gradient(weight))>0,axis=0)
     normals[active] = n[active]
 
 
@@ -598,6 +574,7 @@ def vertical_tail(assembly):
         (1.401, -5.238, 0.031), (1.406, -5.254, 0.029),
     ])
     for z in np.union1d(profile[:, 0], np.r_[np.linspace(-0.40, 0.15, 8),
+                                              .2585,.260,.262,.264,.266,.268,.270,.275,.279,.282,
                                               np.linspace(0.59, 1.175, 11)]):
         y = np.interp(z, profile[:, 0], profile[:, 1])
         width = np.interp(z, profile[:, 0], profile[:, 2])

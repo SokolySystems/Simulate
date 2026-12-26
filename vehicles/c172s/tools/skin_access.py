@@ -66,7 +66,18 @@ def upper_joints(assembly):
     host = Cast(assembly.meshes["Airframe/HighWingTrim"], 2)
     group = assembly.group("Airframe/WingServices", "wing_structure")
     fixed = assembly.group("Airframe/WingServices", "wing_hardware")
-    reveal = group("Seam", "TankPanelReveal")
+    # Across the two skins at the aft spar, then along the folded jamb.
+    # The cover changes course around the base of the antenna (0454).
+    reveal = group("PaintLap", "TankPanelReveal")
+    edge = fixed("PaintLap","UpperSkinJoints")
+    roof = Cast(assembly.meshes["Airframe/CabinTrim"],2)
+    for s in (-1,1):
+        lap(edge,roof,1,(0,-.562),(s*.513,-.562),.36,.025)
+        lap(edge,root,1,(s*.513,-.562),(s*.575,-.562),.36,.025)
+        lap(edge,host,1,(s*.575,-.562),(s*.594,-.562),.36,.025)
+        lap(edge,host,1,(s*.594,-.562),(s*.600,-.571),.36,.006)
+        lap(edge,roof,1,(s*.452,-.563),(s*.471,-1.176),.31,.013)
+        lap(edge,roof,1,(s*.574,-.841),(s*.574,-.851),.32,.006)
     ring = np.column_stack(circle(32))
     ring = np.sign(ring) * np.abs(ring) ** .59
     for side in (-1,1):
@@ -76,7 +87,7 @@ def upper_joints(assembly):
             center = layout.xy(r,side)
             radius = np.array([r.span_mm,r.fore_aft_mm])/2000
             rows = []
-            for inset, lift in ((0., -.0002), (.0007, .0011), (.0026, .0011), (.0031, -.0002)):
+            for inset, lift in ((0., -.0002), (.0003, .00034), (.00105, .00034), (.00145, -.0002)):
                 uv = center + ring * (radius-inset)
                 rows.append([host.point(q, 1, lift) for q in uv])
             grid(reveal, rows, wrap=True)

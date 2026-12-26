@@ -99,3 +99,43 @@ def interfaces(loops, rows, normals):
         direction = unit(bend(lower[:,len(rows[0])//2::side]))
         loops["bendOutside"+hand] = path.copy()
         loops["bendInside"+hand] = path-.003*direction
+
+
+# Aft crown in aircraft metres. Use the closing rib's last two
+# generators through the lip. The aft sheet rolls into the backlight.
+RIB = map_point("wing",fixed(CAP_EDGE,"Flap"))[-3:]
+LIP = -RIB[-1,1]
+
+
+def deck(x,s):
+    """Height at unsigned span and aft distance from the reference station."""
+    a = np.maximum(0,s-LIP)
+    forward = np.interp(s,-RIB[:,1],RIB[:,2])
+    slope = np.diff(RIB[-2:,2])[0]/np.diff(RIB[-2:,1])[0]
+    return forward-slope*a-.156*a*a-.006*(x/.575)**2*(a/.31)**3
+
+
+def return_edge(side,top):
+    """Perimeter from crest to flap lip, straight running gap, then corner roll."""
+    s = np.array([.54,-RIB[-2,1],.647,.743,LIP,LIP,.922,1.,1.075,1.15,1.183,1.21])
+    x = np.array([RIB[-1,0]]*5+[.575]*5+[.532,.503])
+    z = deck(x,s)
+    z[-2:] = .681,.665
+    return np.vstack((np.column_stack((side*x,-s,z)),top[-1]))
+
+
+def carry_tangent(meshes):
+    """Share the upper generators' normal across the fixed sheet boundaries."""
+    knots = map_point("wing",fixed(CAP_EDGE,"Flap"))[22:][::-1]
+    slope = np.gradient(knots[:,2],knots[:,1])
+    for key in ("CabinTrim","WingServices/RootNose","HighWingTrim"):
+        mesh = meshes["Airframe/"+key]
+        for p,n in zip(mesh.points,mesh.normals):
+            x,y,z = p.T
+            target = np.interp(y,knots[:,1],knots[:,2])
+            # The closed rib and rolled wall retain their own normals.
+            ok = ((abs(x)<.62)&(y>=-LIP-.00001)&(y<=.26701)&
+                  (abs(z-target)<.0045)&(n[:,2]>.63))
+            u = np.clip((abs(x[ok])-.532)/.068,0,1)
+            v = np.interp(y[ok],knots[:,1],slope)
+            n[ok] = unit(np.column_stack((-.037*u*np.sign(x[ok]),-v,np.ones(len(v)))))

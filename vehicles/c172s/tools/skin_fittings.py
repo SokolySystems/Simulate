@@ -502,13 +502,8 @@ def sump(hw, wing, heads, s):
         edge = relative("corner_lap")
         for start, stop in zip(edge, edge[1:]):
             lap(panel, wing, -1, start, stop, .24)
-    # The old 0431 vent pick resolves to track0 in wing5. Retain the paired seats.
-    vent = (s*.9137, -.5334)
-    p, n = wing.seat(vent, -1)
-    hw("Brushed", "Vent").revolve(p, n, [
-        (-.002, .0049), (.027, .0049), (.027, .0042), (-.002, .0042)
-    ], 20, True)
-    hw("Oxide", "VentBore").bar(p, p + .004 * n, .0043, 20)
+    # In 0431 the dark slot is on the flap guide. There is no
+    # projecting tube between the sump and the aft spar.
 
 
 def ports(assembly, wing):

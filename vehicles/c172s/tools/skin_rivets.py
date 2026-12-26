@@ -236,19 +236,20 @@ def flight(assembly, base):
                 base.GetPrimAtPath("/C172/" + path).GetAttribute("xformOp:translate").Get()
             )
             part_role = assembly.metadata[path + "/Surface"][1]
-            buttons = Fasteners(assembly.group(path, part_role)("Rivet", "Pressings"))
+            buttons = Fasteners(assembly.group(path, part_role)("Enamel", "Pressings"))
             host = Cast(meshes[path + "/Surface"], 2)
             for x in stamps(a, b, count):
                 uv = [x * s, wing_edges(x)[1] + 0.03] - origin[:2]
                 for sign in (-1, 1):
-                    buttons.head(*host.seat(uv, sign))
+                    (buttons.flush if sign>0 else buttons.head)(*host.seat(uv, sign))
             for x in np.linspace(a + 0.017, b - 0.017, round((b - a) / 0.035)):
                 for sign in (-1, 1):
                     front = wing_control(x, name == "Flap")[0]
                     for d in (0.01, 0.91 * (front - wing_edges(x)[1])):
                         if d > .02 and any(abs(x-u)<.034 for u in (*wd.HINGES[name],wd.sockets.rod_mm[0][0]*.001,wd.flap.push_ws*wd.INCH)):
                             continue
-                        buttons.head(*host.seat([x * s, wing_edges(x)[1] + d] - origin[:2], sign))
+                        place = buttons.flush if sign>0 else buttons.head
+                        place(*host.seat([x * s, wing_edges(x)[1] + d] - origin[:2], sign))
 
 
 def build(assembly, base):
