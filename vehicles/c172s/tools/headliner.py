@@ -72,7 +72,7 @@ def field(x, y):
     # The shallow starboard well replaces the inner draw. Its floor
     # follows the fall of the shoulder. Keep the rim a single closed roll.
     well = rectangle(x-.205, y+.149, .156, .357, .042)
-    rim = .0135*inside(well,.0075) - .006*bell(well-.003,.009)
+    rim = .0125*inside(well,.0085) - .0068*bell(well-.002,.008)
     tray = .002 + .020*y + rim
     blend = inside(y-.089,.046)*inside(.094-x,.016)*inside(-.381-y,.035)
     return draw+(tray-draw)*blend
@@ -328,7 +328,7 @@ def fascia(y):
     # Dish the front bay around the grille. Its flange nests in
     # the pressing, leaving only the narrow rolled bead in profile.
     front -= .00275*bell(y-.080,.084)
-    front -= .0020*bell(y-.003,.009) + .0105*inside(y+.16,.055)
+    front -= .0027*bell(y-.003,.008) + .0105*inside(y+.16,.055)
     # Recess the aft end of the moulding around the dome and draw
     # the shoulder harness seat into the declining face.
     rear = .711 + .026*np.tanh((y+.721)/.094)
@@ -357,7 +357,7 @@ def console(part):
         axis = .0346*inside(y+.636,.086) - .009*bell(y+.16,.177)
         left, right = sheet(axis + width*np.array([-1., 1.]), y)
         # Only the exposed lower corners need the rolled section.
-        u,v = rounded(2*width, .020, .0055, 4)[:10].T
+        u,v = rounded(2*width, .020, .0065, 4)[:10].T
         z = np.r_[h+.010-v, left-.0006, left+.003, right+.003, right-.0006]
         u = np.r_[u, -width, -width-.006, width+.006, width]
         loops.append(np.column_stack((u+axis, np.full_like(u,y), z)))
@@ -404,7 +404,7 @@ def light(assembly, name, pos, switch, tilt):
     lamp("BlackGloss","Socket" if dome else "Swivel").revolve(c,axis,[
         (-.007,.0235),(.001,.0235),(.003,.022),(.0035,.019),(-.007,.019)],28,True)
     lamp("Brushed","Reflector").revolve(c,axis,[
-        (-.004,.019),(.0035,.019),(.0037,.018),(-.002,.014),(-.004,.014)],28,True)
+        (-.004,.019),(.0035,.019),(.0041,.0175),(-.002,.014),(-.004,.014)],28,True)
     lamp("ReflectorGlass","Lens").revolve(c,axis,[
         (-.010,.017),(.001,.0175),(.003,.014),(.0041,.007),(.0044,.001)],28)
     x,y = switch
@@ -443,9 +443,9 @@ def build(assembly):
 # outlets have independent finishes and retain their signal paths.
 FINISHES.update({
     "LinerCloth": ((.383,.376,.403),0.,.89),
-    "GrilleBacking": ((.080,.070,.068),.13,.69),
-    "GrilleBraid": ((.107,.094,.090),.25,.57),
-    "ReflectorGlass": ((.86,.90,.95),.16,.27),
-    "BlackBezel": ((.039,.041,.048),.33,.29),
+    "GrilleBacking": ((.089,.081,.079),.12,.7),
+    "GrilleBraid": ((.113,.101,.098),.19,.56),
+    "ReflectorGlass": ((.91,.93,.96),.08,.22),
+    "BlackBezel": ((.042,.044,.049),.31,.26),
 })
 RELIEF["LinerCloth"] = ("tweed",.000235)
