@@ -56,6 +56,11 @@ def routes(side,face):
         if r.id.startswith('sump-'):
             continue
         step = getattr(r,'pitch_mm',41)*.001 if r.kind=='rivet' else .019
+        # 0455 resolves the reflected edge of the aft lap separately
+        # from the doubler fasteners. Carry the offset into the return.
+        if face > 0 and r.id in ("u-aft-lap0", "u-aft-lap1"):
+            a[1] -= .008
+            b[1] -= .008 if r.id.endswith("0") else 0.
         pts = np.linspace(a,b,max(2,round(np.linalg.norm(a-b)/step)+1))
         mask = (((pts[:,None]-center)/radius)**2).sum(2).min(1)>1.
         x,y = pts.T
@@ -75,7 +80,7 @@ def install(assembly):
     for s,hand in ((-1,'Left'),(1,'Right')):
         heads = Fasteners(group('Enamel','Wing'+hand))
         for face in (-1,1):
-            edge = (services('LapEdge','UpperSkinJoints') if face>0
+            edge = (services('PaintLap','UpperSkinJoints') if face>0
                     else services('PaintLap','SparLaps'))
             # Adjacent grid cells can still put two rolled rims on one seat.
             # The surveyed lower spar heads have priority at row crossings.

@@ -12,7 +12,7 @@ import numpy as np
 from skin_mesh import grid, patch, stud
 from surfaces import X, Y, Z, unit
 
-# Top forward, top aft, bottom aft, bottom forward. The seam is 2.2 mm.
+# Top forward, top aft, bottom aft, bottom forward. The forward reveal is 2.2 mm.
 SHUT = np.array([[1188,278],[1611,268],[1601,-289],[1193,-318]],float)
 # 15.25 inches wide, 22 inches forward and 21 inches aft, at the web.
 CLEAR = np.array([[1204,253],[1591.35,253],[1591.35,-280.4],[1204,-305.8]])
@@ -188,14 +188,18 @@ def jambs(flank):
     """Seat both sides of the reveal on the same formed skin."""
     p = perimeter(SHUT,(48,50,62,68))
     # The aft jamb bows back slightly between the two frame corners.
-    p[:,0] += 2.7*np.clip((p[:,0]-1490)/80,0,1)*(1-(p[:,1]/270)**2)
+    aft = np.clip((p[:,0]-1490)/80,0,1)
+    p[:,0] += aft*(2.7*(1-(p[:,1]/270)**2)-.70)
+    # Both leaves retain the measured running clearance. The bright
+    # turned edge below takes up part of the visible shadow in 0466.
+    half = 1.1
     t = unit(p-np.roll(p,1,axis=0))
     normal = unit(t+np.roll(t,-1,axis=0))[:,::-1]*[1,-1]
     def sheet(path):
         s,z = path.T
         return .001*np.column_stack((-flank(s,z),-s,z))
-    cut = sheet(p-1.1*normal)
-    edge = sheet(p+1.1*normal)
+    cut = sheet(p-half*normal)
+    edge = sheet(p+half*normal)
     throat = sheet(perimeter(CLEAR,(44,47,49,47)))+.021*X
     return cut,edge,throat
 
@@ -227,6 +231,14 @@ def install(assembly,flank,section):
     grid(rebate,[cut,cut+.003*X],True,True)
     grid(rebate,[cut+.003*X,edge+.003*X],True,True)
     grid(leaf("DoorSeal","DoorRebates"),[edge+.003*X,edge],True,True)
+    # Aft side only. Return the enamel into the opening short of the
+    # moving skin. Keep the hinge side and the rubber seat unobstructed.
+    aft = cut[:,1] < -1.595
+    lip = cut[aft]
+    roll = .39*lip+.61*edge[aft]
+    grid(fixed("Enamel","JambLip"),
+         [lip, .74*lip+.26*roll-.00009*X,
+          roll+.00029*X, roll+.00108*X], True)
     bed = cut+.021*X
     grid(fixed("Enamel","LuggageReturn"),[cut+.003*X,bed,throat],True,True)
     # The export reads the throat at the far side of this rubber strip.
@@ -302,16 +314,23 @@ def details(wall,edge,heads,lap):
     """Lap the moving frame into the shelf below the quarter light."""
     path = Path(__file__).resolve().parents[1] / "design/fixture_features.json"
     shoulder = json.loads(path.read_text())["quarter_lap"]["aft_z_mm"]
+    # The line under the last heads before the baggage opening in
+    # 0446 separates from their bases by another five millimetres.
+    shoulder = [(y, z - np.interp(y, [837, 1012, 1185], [0, 3.8, 5.7]))
+                for y, z in shoulder]
     for run in (
         shoulder,
         [(1518,338),(1571,375),(1624,402),(1664,424),(1694,449)],
         [(1694,449),(1680,411),(1669,375),(1651,307),(1640,271),(1633,265)],
         [(1208,276),(1248,294),(1519,294),(1602,294),(1620,294),(1627,289),(1629,267)],
-        [(1612,171),(1629,171),(1650,184),(1698,215),(1750,262)],
+        [(1612.7,166),(1622,166),(1627,166.4),(1631,167.6),(1636,170),(1650,179),(1698,215),(1750,262)],
         [(1608,-102),(1696,-93),(1780,-84),(1865,-75)],
-        [(584,-277),(877,-293),(1134,-301),(1183,-302)],
+        # The edge of the doubler in 0446 turns down behind the
+        # spring. Do not continue the line across the whole bay.
+        [(611,-198),(632,-226),(652,-263),(685,-292),(728,-305),
+         (788,-311),(806,-314),(815,-319),(817,-326)],
     ):
-        lap(edge,heads,wall,-1,run,[])
+        lap(edge,heads,wall,-1,run,[-7.2] if run[0][0]==611 else [])
 
 
 # The starboard skin carries no hatch. On the uninterrupted panel in
@@ -362,3 +381,31 @@ def fair_starboard(assembly):
             n[:, 2] -= dz*n[:, 0]
             normals[active] = unit(n)
             x[active] += .001*offset
+
+
+def fair_lower_corner(assembly):
+    """Roll the lower port tangent up and in under the aft jamb in 0466."""
+    def shift(y, z):
+        def ease(u):
+            t = np.clip(u, 0, 1)
+            return t*t*(3-2*t)
+        return .006*ease((-y-1.62)/.20)*ease((y+2.135)/.28)*ease((-z-.110)/.09)*ease((z+.340)/.10)
+
+    for path, mesh in assembly.meshes.items():
+        if not path.startswith("Airframe/"):
+            continue
+        for points, normals in zip(mesh.points, mesh.normals):
+            x, y, z = points.T
+            idx = (x < -.29) & (x > -.54) & (shift(y, z) > 0)
+            if not np.any(idx):
+                continue
+            a, b = y[idx], z[idx]
+            dy = (shift(a+.0005, b)-shift(a-.0005, b))*1000
+            dz = (shift(a, b+.0005)-shift(a, b-.0005))*1000
+            n = normals[idx]
+            k = (n[:, 0]+.52*n[:, 2]) / (1+.52*dz)
+            n[:, 1] -= dy*k
+            n[:, 2] -= dz*k
+            normals[idx] = unit(n)
+            x[idx] += shift(a, b)
+            z[idx] += .52*shift(a, b)

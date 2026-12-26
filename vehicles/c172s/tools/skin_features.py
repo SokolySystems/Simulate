@@ -126,13 +126,35 @@ def apron_ends(assembly, wall):
 
 def splices(seams, wall, side, marks):
     """Follow the lower stringer from the jamb and turn up at the doubler."""
-    for a, b in (("lap.10", "lap.0"), ("lap.0", "lapF.0"), ("lapF.0", "lap0.0")):
+    from skin_mesh import grid
+    # 0435 and 0458. The first lap sits below the fastener row,
+    # running out into the existing return ahead of the jamb.
+    uv = np.linspace(marks["lap.10"], marks["lap.0"], 19) - [0, .007]
+    fade = np.clip((uv[-1, 0] - uv[:, 0]) / .111, 0., 1.)
+    weight = fade * fade * (3 - 2 * fade)
+    uv[:, 1] -= .0058 * weight
+    across = unit(np.gradient(uv, axis=0))[:, ::-1] * [-1, 1]
+    # The enamel lip must still project above the stripe at the aft end.
+    band = ((0, -.00012, 0.), (.00012, .00062, .00040),
+            (.00078, .00070, .00044), (.00194, .00017, 0.))
+    rows = [[wall.point(q, side, .55*h + extra*w)
+             for q, w in zip(uv + .55*d*across, weight, strict=True)]
+            for d, h, extra in band]
+    grid(seams, rows, side < 0)
+    for a, b in (("lap.0", "lapF.0"), ("lapF.0", "lap0.0")):
         lap(seams, wall, side, marks[a] - [0, .007], marks[b] - [0, .007], scale=.55, step=.028)
     lap(seams,wall,side,[.677,.0588],[.671,.248],scale=.55,step=.021)
     if side > 0:
-        rim = [marks[f"outline.{i}"] for i in range(16)]
-        for a, b in zip(rim, np.roll(rim, -1, axis=0)):
-            lap(seams, wall, side, a, b, scale=.79)
+        # 0458. The rear web clears the row beside the access cover.
+        # Run a single recessed shoulder around four tangent radii.
+        corners = np.array([[798,42.6],[890,43.5],[893,-62],[800,-62]])
+        rim = skin_doors.loop(corners, [22, 24, 22, 22])
+        # Keep the rolled lip proud of the stripe crossing the lower
+        # part of the panel. The two outer legs tuck into the sheet.
+        profile = ((-.54, -.00017), (-.35, .00076), (.26, .00083), (.58, -.00012))
+        rows = [[wall.point(uv*.001, side, h) for uv in skin_doors.inset(rim, d)]
+                for d, h in profile]
+        grid(seams, rows, wrap=True)
 
 
 def oil_button(cowl, deck, uv, radius):
@@ -226,7 +248,21 @@ def baggage(assembly, wall, frames):
                 stud(fixed("Fasteners", "BaggageStuds"), *wall.seat(uv, -1),
                      .005 if key == 'bagTop' else .004, recessed=True)
             else:
-                heads.head(*wall.seat(uv, -1), .00255)
+                p, n = wall.seat(uv, -1)
+                # Paint loss along the aft edge in 0466. Leave a small
+                # island of colour inside the chipped white land.
+                if key in ("bag1", "bag2", "bag3"):
+                    from surfaces import frame
+                    u,v,w = frame(n)
+                    t = np.arange(24)*(np.pi/12)
+                    r = .0048+.00032*np.sin(t*5+uv[1]*80)+.00029*np.sin(t*9)
+                    radius = r+.0017*np.maximum(0,np.cos(t-1.2))**29
+                    ring = p+.00064*n+np.outer(radius*np.cos(t),u)+np.outer(radius*np.sin(t),v)
+                    fixed("Enamel","ScuffedLand").cap(ring)
+                    fixed("ChippedRed","PaintIsland").revolve(p,w,[
+                        (.0005,.002),(.0012,.00172),(.00143,.00091)],16)
+                else:
+                    heads.head(p, n, .00255)
     luggage_latch(assembly.group(path, "cabin_exterior"), fixed, door, marks)
 
 
@@ -254,6 +290,9 @@ def button(heads, alloy, key, p, n, radius):
              ((-.00016,r),(.00094,r*.92),(.00118,r*.52))]
     normals = [unit(w+k*radial) for k in (2.6,.33,-.18)]
     heads.mesh.add(np.vstack((*rings,p+.00012*w)),heads.faces,np.vstack((*normals,w)))
+    # The bare metal at the centre has a circular rolled edge of its own.
+    theta = np.arange(20)*np.pi/10
+    radial = np.outer(np.cos(theta),u)+np.outer(np.sin(theta),v)
     rim = p + .00112*w + .55*r*radial
     i = np.arange(len(rim))
     faces = np.column_stack((i,np.roll(i,-1),np.full_like(i,len(i))))
@@ -460,6 +499,8 @@ def install(assembly):
         stud(hw("Fasteners", "ChinScrews"), p, n, .0039)
     pitot_flange(assembly)
     baggage(assembly, wall, frames)
+    # Dark retaining screw between P.seal.1 and the lower head (0435).
+    stud(hw("BrakeSteel","PostScrew"), *wall.seat((.342,.259),-1), .0059)
     alloy = hw("BareAlloy","ExposedHeads")
     supplemental_rows(frames, wall, alloy)
     features = survey()

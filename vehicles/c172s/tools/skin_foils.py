@@ -164,6 +164,21 @@ def ribbed(a, b, count):
     yield b, 0
 
 
+def rolled_edge(part, rows, side):
+    """Narrow rolled lock along the back of a moving surface, in the hinge frame."""
+    top = np.asarray(rows)[:,-1]
+    low = np.asarray(rows)[:,0]
+    line = top + .00018*Z + .00152*Y
+    part("LapEdge", "FoldSeam").sweep(line, .00048, Z, 6)
+    # Incline the return so the white lower edge remains visible on a
+    # grazing sight line. Tuck both edges inside the parent sheet.
+    mid = top*.86 + low*.14
+    part("Enamel", "FoldLip").loft(np.stack([
+        mid+.00024*Y, mid-.00082*Y, mid-.00185*Y-.00038*Z,
+        low-.00015*Z-.00255*Y,
+        low-.00015*Z+.00024*Y],axis=1)[::side])
+
+
 def wedge(x, y, z, r, aft, trailing, bead, end=0.0014, loft=None):
     """Circular hinge nose followed by thin skins, ending at a folded trailing edge."""
     t = np.array(loft.moving_fractions if loft else [0, 0.07, 0.33, 0.66, 0.94, 1])
@@ -366,7 +381,8 @@ def elevator_sections(left, right, s):
 
 def inner_edge(aft):
     """Inboard cut from 0451 and 0475, with room for the swept rudder."""
-    return np.interp(aft, [0, .038, .18, .36, .547], [.077, .079, .130, .199, .273])
+    return np.interp(aft, [0, .038, .18, .26, .36, .434, .547],
+                     [.077, .079, .136, .173, .210, .237, .273])
 
 
 def rib_start(x):
@@ -389,6 +405,7 @@ def elevator(assembly, s, hand):
     for left, right, trim in runs:
         if rows:
             cuts.extend([len(rows) - 1, len(rows)])
+        first = len(rows)
         recessed = False
         for x, h, pocket in elevator_sections(left, right, s):
             y = trim_line(x) + 0.0016 if trim else elev_te_y(x)
@@ -413,6 +430,8 @@ def elevator(assembly, s, hand):
                 # between folded cheeks even with the elevator on its stop.
                 shape[6:13, 1] = -setback + 0.002 * np.cos(np.arange(-3, 4) * np.pi / 8)
             rows.append(shape)
+        if not trim:
+            rolled_edge(part, rows[first:], s)
     foil(mesh, rows, s < 0, cuts, pressings=dies)
     # Extended tip ahead of the hinge axis. Its inboard face clears the stabilizer.
     tip = []
@@ -493,6 +512,7 @@ def trim_tab(assembly):
     rings = [wedge(x, trim_line(x)-.008, .011, .006, elev_te_y(x), .0125, h)
              for x, h in dies]
     foil(tab("Enamel", "Surface"), rings, pressings=dies)
+    rolled_edge(tab, rings, 1)
     # Full length hinge pin with interleaved rolled leaves, ~12 mm each.
     part = assembly.group("ControlSurfaces/Elevator", "elevator")
     lo, hi = TRIM_EDGES
@@ -534,6 +554,9 @@ def stabilizer_lip(assembly, side):
         # an apparent change in fore-aft position in the close views.
         stations = [.18, .55, .846, 1.505, 1.553]
         shift = np.interp(station, stations, [22, 22.1, 17.3, 10.5, 8.8])
+        # 0451 and 0475 both expose the lip forward of the outer
+        # hanger. Lengthen the fixed return, fading at the horn.
+        shift -= np.interp(station,[1.09,1.34,1.45,1.53],[0,3.6,3.6,0])
         depth = np.interp(station, stations, [.001, .00595, .00635, .0040, .003])
         # Keep the turned edge outside the swept nose at 23 degrees down.
         depth -= np.interp(station, [.60, .846, 1.10, 1.36, 1.50, 1.56],
@@ -767,7 +790,8 @@ def vertical_tail(assembly):
             # The front cowl stands above the beacon shelf in both
             # 0448 and 0452. Roll back down ahead of the lens foot.
             t = np.clip((-row[:, 1]-5.254)/.078, 0., 1.)
-            row[:, 2] += .013*(1-t)**2 + .020*np.sin(np.pi*t)**2
+            row[:, 2] += .004*(1-t)**2 + .003*np.sin(np.pi*t)**2
+            row[:, 2] -= .004*(row[:,0]/.032)**2*(1-t)**2
         # Wrapped aft return. The narrow flat between the two rolled
         # corners is recessed from the sides of the fin in 0450.
         turn = np.clip((.18 - z) / .24, 0, 1)
@@ -867,7 +891,7 @@ def rudder(assembly):
     part("DoorSeal", "TailLightBoot").revolve(
         lamp, -Y, [(-.016, .022), (-.013, .023), (-.010, .021)], 92, seated=True
     )
-    part("Brushed", "TailLightRim").revolve(
+    part("FinAlloy", "TailLightRim").revolve(
         lamp, -Y, [(-.011, .018), (-.009, .020), (-.006, .020), (-.005, .018)], 92, seated=True
     )
     # Lens retainer and the three small radial drive heads on the bezel.
@@ -875,13 +899,13 @@ def rudder(assembly):
         n = np.cos(angle)*X+np.sin(angle)*Z
         q = lamp+.0075*Y+.019*n
         part("OldZinc", "TailFerrule").bar(q,q+.002*n,.0014,7)
-    for t, radius in ((.006,.0139),(.009,.0139),(.012,.0128),(.015,.0112),(.017,.0094)):
+    for t, radius in ((.007,.0136),(.012,.0123),(.016,.0095)):
         part("CoverGlass", "LensFlutes").revolve(lamp,-Y,
-            [(t-.0007,radius-.00035),(t,radius+.00042),(t+.0006,radius-.00035)],92,closed=True)
+            [(t-.00046,radius-.00022),(t,radius+.00011),(t+.00046,radius-.00022)],92,closed=True)
     part("DoorSeal", "TailLightSeal").bar(lamp + 0.001 * Y, lamp - 0.002 * Y, 0.0155, 92)
     # The ring returns into the bowl. Leave the socket and bulb visible
     # through the fluted clear dome rather than capping the aperture.
-    part("Brushed", "TailLightReflector").revolve(
+    part("BrakeSteel", "TailLightReflector").revolve(
         lamp, -Y, [(.0016,.014),(.0048,.014),(.005,.0126),
                    (.0036,.010),(.0022,.006)],92,closed=True)
     # Clear dome over a short socket and a separate clear bulb.
