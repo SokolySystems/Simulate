@@ -20,10 +20,10 @@ SCREENS = [
     ("mfd_center", (0.0, 2.674, 0.025), 0.3024, 0.189, 8, 0),
     ("pfd_right", (0.52, 2.670, 0.075), 0.3024, 0.189, 8, 0),
     ("standby", (0.0, 2.656, 0.176), 0.110, 0.072, 8, 0),
-    ("gtc_pedestal_left", (-0.075, 2.83, -0.235), 0.090, 0.150, 52, 0),
-    ("gtc_pedestal_right", (0.075, 2.83, -0.235), 0.090, 0.150, 52, 0),
-    ("gtc_outboard_left", (-0.80, 2.86, -0.150), 0.090, 0.150, 55, 0),
-    ("gtc_outboard_right", (0.80, 2.86, -0.150), 0.090, 0.150, 55, 0),
+    ("controller_pedestal_left", (-0.075, 2.83, -0.235), 0.090, 0.150, 52, 0),
+    ("controller_pedestal_right", (0.075, 2.83, -0.235), 0.090, 0.150, 52, 0),
+    ("controller_outboard_left", (-0.80, 2.86, -0.150), 0.090, 0.150, 55, 0),
+    ("controller_outboard_right", (0.80, 2.86, -0.150), 0.090, 0.150, 55, 0),
     ("guidance_panel", (0.0, 2.722, 0.300), 0.420, 0.045, 4, 0),
     ("pfd_controller_left", (-0.52, 2.722, 0.300), 0.150, 0.042, 4, 0),
     ("pfd_controller_right", (0.52, 2.722, 0.300), 0.150, 0.042, 4, 0),
@@ -115,7 +115,7 @@ def displays():
             for i in range(4):
                 j = (i + 1) % 4
                 bezel.poly([pt[k + i], pt[k + 4 + i], pt[k + 4 + j], pt[k + j]])
-        if name.startswith("gtc"):
+        if name.startswith("controller"):
             for i in (-1, 0, 1):
                 b = -h / 2 - 0.030
                 base = (x + i * 0.030, s - math.sin(t) * b, z + math.cos(t) * b)

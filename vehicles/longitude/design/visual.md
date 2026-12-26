@@ -37,8 +37,8 @@ Eleven screens stand ready for avionics. A host draws one with
 |---|---|---|---|
 | `pfd_left`, `mfd_center`, `pfd_right` | main displays | 0.3024 × 0.189 | 1152 × 720 |
 | `standby` | standby display | 0.110 × 0.072 | 1100 × 720 |
-| `gtc_pedestal_left`, `gtc_pedestal_right` | pedestal touch controllers | 0.090 × 0.150 | 432 × 720 |
-| `gtc_outboard_left`, `gtc_outboard_right` | outboard touch controllers | 0.090 × 0.150 | 432 × 720 |
+| `controller_pedestal_left`, `controller_pedestal_right` | pedestal touch controllers | 0.090 × 0.150 | 432 × 720 |
+| `controller_outboard_left`, `controller_outboard_right` | outboard touch controllers | 0.090 × 0.150 | 432 × 720 |
 | `guidance_panel` | flight guidance panel | 0.420 × 0.045 | 1400 × 150 |
 | `pfd_controller_left`, `pfd_controller_right` | display controllers | 0.150 × 0.042 | 1000 × 280 |
 
