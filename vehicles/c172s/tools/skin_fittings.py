@@ -884,7 +884,6 @@ def tip_lens(assembly, part, p, n, hand, nav):
 
 
 def lamps(assembly):
-    wing = assembly.meshes["Airframe/HighWingTrim"]
     part = assembly.group("Airframe/WingLights", "wing_hardware")
     for s, hand, nav in ((-1, "Left", "NavRed"), (1, "Right", "NavGreen")):
         p = survey.jig([s*(wd.SPAN/2-wd.tip.forward_inset),*np.asarray(wd.survey.lamp)])
@@ -893,28 +892,6 @@ def lamps(assembly):
         button = p + .028 * n - .0225 * Z + .004 * Y
         part("Chrome", "LensClip").box(button, (.009, .014, .009), .003, 3)
         stud(part("Fasteners", "LensScrews"), button + .003 * n, n, .0027)
-    # Replace exactly the leading strips over the lamp bay with a transparent sheet.
-    a = np.vstack(wing.points)
-    f = np.vstack(wing.faces)
-    q = a[f]
-    x = q[:, :, 0].mean(1)
-    inner, outer = wd.lights.landing_x
-    # Keep whole strips through u=.047, cutting along the two shared knot lines.
-    limit = np.interp(-x,[inner,outer],
-                      [survey.jig(survey.surface(u,np.sqrt(.047)))[1] for u in (inner,outer)])
-    selected = (x < -inner) & (x > -outer) & (q[:,:,1].mean(1)>limit+.002)
-    used, remap = np.unique(f[selected], return_inverse=True)
-    cover = assembly.group("Airframe/WingLights", "cabin_glass")("CoverGlass", "LandingLightCover")
-    cover.add(a[used], remap, np.vstack(wing.normals)[used])
-    wing.faces = [f[~selected]]
-    box = survey.jig(survey.surface(-.5*(inner+outer),0))-wd.lights.housing_depth*Y
-    part("AnodizedBlack").box(box, (0.35, 0.026, 0.116), 0.014, 2)
-    for dx, name in zip((.105,-.105), ("LandingLight", "TaxiLight")):
-        p = box + dx*X + .006*Y
-        part("Chrome").revolve(p, Y, [(0, 0.029), (0.021, 0.043), (0.024, 0.043)], 16)
-        assembly.group("Airframe", "landing_light")("LandingLens", name).revolve(
-            p, Y, [(0.022, 0.039), (0.026, 0.039), (0.032, 0.031), (0.034, 0.005)], 20
-        )
 
 
 def build(assembly):

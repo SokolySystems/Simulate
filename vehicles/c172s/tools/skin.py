@@ -23,6 +23,7 @@ import skin_rivets
 import skin_access
 import skin_features
 import skin_join
+import wing_lamps
 import stations
 from surfaces import Assembly, FINISHES
 
@@ -125,6 +126,7 @@ def build(output, inside=None):
     fair_sections(assembly, glass)
     exterior_mounts(stage, base)
     transport(assembly, glass, base)
+    wing_lamps.install(assembly)
     skin_doors.prepare(assembly)
     skin_rear.build(assembly, glass)
     skin_windows.fair_screen(assembly, glass)

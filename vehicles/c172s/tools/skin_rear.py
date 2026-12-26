@@ -91,14 +91,14 @@ def wing_datum():
     return section[len(section)//2:][::-1], hem
 
 
-def rear_sheet(hem):
+def rear_sheet():
     """Loft the full pane through the crown, both raked pillars and lower arc."""
-    # The upper retainer sits just behind the fold. The triangular returns
-    # are part of the same transparent sheet as the central field.
+    # The cabin datum locates the glass retainer independently of the flap hem.
+    # Both triangular returns belong to this pane.
     r = np.linspace(0,1,33)
     top = np.empty((len(r),3))
-    top[:,1] = hem[1]-.029-.046*r**4
-    top[:,2] = hem[2]-.011-.020*r**2-.030*r**8
+    top[:,1] = -1.182426-.046*r**4
+    top[:,2] = .6874899-.020*r**2-.030*r**8
     top[:,0] = r*side_points(*top[-1,1:],1)[0]
     # The lower frame turns into the cabin on the two sides. Its soft bend
     # is seen nearly end-on in 0451 and close to tangent in 0467.
@@ -232,7 +232,7 @@ def build(assembly,glass):
     """Replace both drilling blanks with pierced, sectioned final sheets."""
     m = assembly.meshes
     rib,hem = wing_datum()
-    sheet = rear_sheet(hem)
+    sheet = rear_sheet()
     install_back(assembly,glass,sheet)
     wall = Mesh()
     fixed = m['Airframe/CabinTrim']

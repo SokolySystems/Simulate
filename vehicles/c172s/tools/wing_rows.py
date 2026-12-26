@@ -59,7 +59,7 @@ def routes(side,face):
         pts = np.linspace(a,b,max(2,round(np.linalg.norm(a-b)/step)+1))
         mask = (((pts[:,None]-center)/radius)**2).sum(2).min(1)>1.
         x,y = pts.T
-        mask &= ~((x< -lights.landing_x[0])&(x> -lights.landing_x[1])&(y>.40))
+        mask &= ~((x< -lights.landing_x[0])&(x> -lights.aperture_x[1])&(y>.40))
         # Stop fixed rows at the corresponding fold, clear of the slots.
         mask &= (abs(x)>5.19) | (y>np.interp(abs(x),xs,limits)+.006)
         mask &= (abs(x)<5.19) | (y>tip_limit)

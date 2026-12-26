@@ -3,6 +3,7 @@ import numpy as np
 
 from airframe_map import map_point
 from skin_mesh import grid
+from skin_shoulder import COURSE, bend
 from surfaces import unit
 from wing_data import CAP_EDGE
 from wing_survey import fixed
@@ -49,6 +50,8 @@ def crown_sheet(trim,front,rear):
         station = front.copy()
         station[:,0] *= x/front[-1,0]
         station[:,1:] = y,z
+        # Match the surveyed header to the unaltered carry-through crown.
+        station[:,2] += (front[:,2]-front[-1,2])*max(0., (y-cap[3,1])/(cap[0,1]-cap[3,1]))
         rows.append(station)
     grid(trim,rows,True)
     # The two formed skins have different station counts. Zip their
@@ -82,11 +85,17 @@ def interfaces(loops, rows, normals):
     offset = faces("header")
     fore = unit(rows[-2]-rows[-1])
     # The forward edge of the retainer and the inner edge of the
-    # opaque print differ by 1.5 mm along the sheet.
-    loops["lip"] = loops["header"]+.009*fore
+    # opaque print differ by 0.5 mm along the sheet.
+    loops["lip"] = loops["header"]+.005*fore
     loops["lipOutside"] = loops["lip"].copy()
     loops["lipInside"] = loops["lip"]-offset
     loops["headerAft"] = loops["header"]-.018*fore
-    for hand in ("Left", "Right"):
+    lower = normals[:len(COURSE)*len(rows[0])].reshape(len(COURSE),len(rows[0]),3)
+    for hand,side in (("Left",-1),("Right",1)):
         loops["notch"+hand] = loops["bead"+hand].copy()
         faces("notch", hand)
+        # Interpolate in the same forming columns as the streak itself.
+        path = loops["bend"+hand]
+        direction = unit(bend(lower[:,len(rows[0])//2::side]))
+        loops["bendOutside"+hand] = path.copy()
+        loops["bendInside"+hand] = path-.003*direction

@@ -173,9 +173,6 @@ def _fair_root(row,x):
     q0,q1 = np.sqrt((y-np.array([f.lower_post_m[1],f.upper_bond_m[1]]))/.220)
     q = np.array([-q0,-.68,-.50,-.35,-.21,-.095,0,.105,.24,.40,.58,.78,q1])
     cap = row.copy()
-    # The rolled trim continues above the independent door rebate. Keep the
-    # flange clear of its aft corner, tapering onto the unmodified root rib.
-    cap[:7,2] += [.004,.0048,.005,.005,.004,.0025,.001]
     cap[8:10,2] = [.662,.6628]
     cap[10:23,1] = y-.220*q*q
     cap[10:23,2] = _fairing(q)/1000

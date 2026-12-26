@@ -92,6 +92,12 @@ def prepare(assembly):
     for j,side in enumerate((-1,1)):
         rail = m["Airframe/CabinWhite"].points[2*j][:WALL_EDGE][-len(RAIL)+2:]
         rail[2:,2] = np.interp(rail[2:,1],rib[:,1],rib[:,2])-.0018
+        # The rolled underwing flange is inboard of the door. The wall
+        # needs a narrow web above the top of the rebate even where that
+        # flange runs below the usual 1.8 mm rail allowance.
+        y = rail[2:,1]*1000
+        web = .001*(SHUT[0][1]+1.25+np.minimum(9.,.000040*(y-8)**2)+2.2)
+        rail[2:,2] = np.maximum(rail[2:,2],web)
         rail[2:,0] = form(rail[2:,1:]*1000, side)[:,0]
         rows = m["Airframe/CabinTrim"].points[j].reshape(-1,33,3)
         # Finish the underside above the sweep of the door return.
