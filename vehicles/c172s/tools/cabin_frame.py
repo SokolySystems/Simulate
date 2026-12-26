@@ -67,7 +67,11 @@ def window(leaf, path, side):
     if np.sum(inside*(lip.mean(0)-lip)) < 0:
         inside = -inside
     folds = []
-    for centre in (-.016,-.0095,-.003):
+    # Broader first rib at the head closes the reveal against the
+    # bottom of the fixed felt. Keep its glass land on the door.
+    head = np.clip((path[:,2:3]-.51)/.085, 0., 1.)
+    head *= np.clip((.184-path[:,1:2])/.072, 0., 1.)
+    for centre in (-.016-.0032*head,-.0095-.0016*head,-.003):
         for a in np.linspace(.0,np.pi,3,endpoint=False):
             folds.append(lip+(centre-.00325*np.cos(a))*inside-(.012+.003*np.sin(a))*out)
     folds += [lip-.010*out,lip, path-.002*out,
@@ -104,8 +108,14 @@ def door_frame(part, side, flange):
     out = side*X
     path = door_path(side, flange)
     radial = unit(np.cross(np.gradient(path,axis=0), X))
-    def trim(mesh, profile):
-        rings = np.stack([path + u*radial + v*out for u,v in profile],axis=1)
+    # The welt rides on the cabin side of the flange, below the rail.
+    # Fade into the vertical run before the door rounds the corner.
+    lower = .016 * np.clip((path[:,2:3]-.553)/.076, 0., 1.)
+    welt = lower * np.clip(-radial[:,2:3], 0., 1.)
+    welt *= np.clip((.24-path[:,1:2])/.10, 0., 1.)
+
+    def trim(mesh, profile, inset=0.):
+        rings = np.stack([path + (u+inset)*radial + v*out for u,v in profile],axis=1)
         # Reduce straight runs without moving the stitch and rivet datums.
         # Check every section corner against the replacement chord.
         keep = np.ones(len(path),bool)
@@ -125,11 +135,11 @@ def door_frame(part, side, flange):
         (.025,.003),(.021,.001),(.007,.001)])
     trim(part("WeltGrey","JambWelt"),[
         (-.010,.009),(-.010,.002),(-.009,-.002),(-.006,-.004),
-        (0.,-.0048),(.005,-.004),(.008,-.002),(.009,.001),(.009,.009)])
+        (0.,-.0048),(.005,-.004),(.008,-.002),(.009,.001),(.009,.009)], welt)
     trim(part("RailPaint","JambRoll"),[
         (-.025,.023),(-.025,-.002),(-.023,-.006),(-.013,-.006),
         (-.011,-.005),(-.010,-.001),(-.010,.010)])
-    seam = path-.006*radial-.00425*out
+    seam = path+(welt-.006)*radial-.00425*out
     length = np.r_[0.,np.cumsum(np.linalg.norm(np.diff(seam,axis=0),axis=1))]
     for s in np.arange(.001,length[-1]-.003,.0048):
         a,b = np.column_stack([np.interp([s,s+.0026],length,v) for v in seam.T])
@@ -208,11 +218,14 @@ def channel(part, side):
     # The port extrusion has a deeper lower lip by the forward
     # screw (0399/0403). Return to the common land at the joint.
     drop = .0075*np.exp(-((y-.052)/.108)**4) if side < 0 else 0.
+    # Port strip rolls down at the A pillar, passing under the
+    # screw tongue. Its outboard land stays on the airframe.
+    bend = .0128*np.exp(-((y-.125)/.046)**2) if side < 0 else 0.
     rings = []
     for a,b in [(-.004,-.008),(-.004,.009),(-.002,.011),(.005,.011),
                 (.012,.008),(.048,.008),(.048,-.010),(-.002,-.010)]:
         # The outer flange stays on the jamb head, the inner on the liner.
-        land = np.column_stack((side*(x+a), y, z+b-(drop if b<0 else 0.)))
+        land = np.column_stack((side*(x+a), y, z+b-(drop if b<0 else 0.)-bend*(a<.008)))
         rings.append(to_survey(land) if a == .048 else land)
     section(part("RailPaint","Rail"),np.stack(rings,axis=1))
     # Return over the quarter apron and the joint at the aft end
@@ -242,8 +255,8 @@ def channel(part, side):
     # Turn the inner face behind the quarter light reveal.
     loops = []
     for t in np.linspace(0.,1.,7):
-        u,v = rounded(.063+.018*t**4,.028,.011,3).T
-        loops.append(np.array([side*(.484-.025*t**3),-.594-.002*t,.177+.469*t])
+        u,v = rounded(.076+.022*t**4,.031,.013,3).T
+        loops.append(np.array([side*(.481-.025*t**3),-.591-.002*t,.177+.480*t])
                      + np.outer(u,Y)+np.outer(v,X))
     section(part("PostVinyl","CentrePillar"),loops)
     # Moulded shoulder-belt exit on the fixed post, between the
@@ -439,7 +452,9 @@ def guides(part):
     half = .016 + np.sqrt(.038**2 - np.maximum(0.,abs(x)-.042)**2)
     slot = upper_trim.slot_axis(x)
     width = np.where((abs(x)<.005)|(abs(x)>.063),.0036,.0056)
+    # Round the forward corners away from the exposed screw boss.
     nose = half-.007*np.clip((x-.010)/.040,0.,1.)
+    nose -= .008 * np.clip((-x-.012)/.042,0.,1.)**2
     y = np.stack((-half,slot-width,slot+width,nose),axis=1)
     grid = np.arange(y.size).reshape(y.shape)
     i = abs(np.diff(x)*.5+x[:-1])
