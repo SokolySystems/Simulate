@@ -3,6 +3,7 @@
 import numpy as np
 
 import cabin_returns
+import upper_trim
 from canopy import section
 from headliner import TAIL, rail, sheet
 from surfaces import X, Y, Z, rounded, triangles, unit
@@ -40,7 +41,11 @@ def aperture(path, side):
     inward = unit(np.cross(side*X,tangent))
     if np.sum(inward*(path.mean(0)-path)) < 0:
         inward = -inward
-    return path-.021*side*X+.004*inward
+    # The frame curves away from the door at eye level. Carry the
+    # lower flute over the shoulder of the card at the sill.
+    low = np.exp(-((path[:,2]-.281)/.066)**2)[:,None]
+    top = np.exp(-((path[:,2:3]-.625)/.072)**2)
+    return path-(.020+.001*low)*side*X + (.004+.002*low-.0025*top*(1.-np.exp(-((path[:,1:2]-.178)/.118)**2)))*inward
 
 
 def window(leaf, path, side):
@@ -50,18 +55,22 @@ def window(leaf, path, side):
     radial = unit(np.cross(out,t))
     if np.sum(radial*(path.mean(0)-path)) < 0:
         radial = -radial
+    toe = np.exp(-((path[:,2:3]-.310)/.081)**2)
+    # Thin upper lip and a deeper backing under the jamb. The
+    # sightline from the far door passes between the two returns.
+    edge = .009+.003*toe
     band(leaf("GlazingRubber","DoorSeal"), path, radial, out,
-         [(-.005,-.002),(.010,-.001),(.011,-.009),(.003,-.013),(-.006,-.012)])
+         [(-.005,-.002),(edge-.001,-.001),(edge,-.009),(.003,-.013),(-.006,-.012)])
     lip = aperture(path,side)
     inside = unit(np.cross(out,np.roll(lip,-1,axis=0)-np.roll(lip,1,axis=0)))
     if np.sum(inside*(lip.mean(0)-lip)) < 0:
         inside = -inside
     folds = []
-    for centre in (-.015,-.009,-.003):
+    for centre in (-.016,-.0095,-.003):
         for a in np.linspace(.0,np.pi,3,endpoint=False):
-            folds.append(lip+(centre-.003*np.cos(a))*inside-(.012+.0025*np.sin(a))*out)
+            folds.append(lip+(centre-.00325*np.cos(a))*inside-(.012+.003*np.sin(a))*out)
     folds += [lip-.010*out,lip, path-.002*out,
-              path-.016*radial-.004*out, lip-.021*inside-.008*out]
+              path-.018*radial-.004*out, lip-(.021+.003*toe)*inside-.008*out]
     closed(leaf("WindowTaupe","WindowRubber"),np.stack(folds,axis=1),(10,11,12,13))
     # Moving rear stile between the last flute and the jamb. Its back
     # edge travels with the glass and clears the stationary lip.
@@ -138,7 +147,7 @@ def entry(part, side, flange):
     tuck = .023*np.maximum(0.,(y-.06)/.140)[:,None]*out
     section(part("PaintedIvory","JambFacing"),
             np.stack([mid+u*out+v*normal+tuck*(u<0) for u,v in profile],axis=1))
-    part("GlazingRubber","JambSeal").sweep(mid+tuck-.028*out+.005*normal,.006,out,8)
+    part("GlazingRubber","JambSeal").sweep(mid+tuck-.028*out+.0055*normal,.0065,out,8)
     def rivet(p, axis):
         part("FrameGrey","FrameRivets/Fasteners").revolve(p,axis,[
             (-.001,.0033),(.0005,.0033),(.0017,.0022),(.002,.001)],10)
@@ -186,6 +195,17 @@ def channel(part, side):
     loops = [np.column_stack((side*(x+a),y,z+b)) for a,b in
              ((-.003,-.003),(.005,-.006),(.008,.004),(.008,.048),(-.002,.048))]
     section(part("RailPaint","RailReturn"),np.stack(loops,axis=1))
+    # The upper quarter garnish wraps the wing shoulder. End the
+    # exposed flange at the joint with the raked rear pillar.
+    y = np.linspace(-1.145,-.588,25)
+    x,z = rail(y)
+    spring = np.sin(np.pi*(y-y.min())/np.ptp(y))**.7
+    width = .006 + .064*spring
+    loops = [np.column_stack((side*(x-a*width),y,z+b)) for a,b in (
+        (-.10,-.007),(.83,-.004),(.98,-.002),(1.,.002),(.99,.005),(.90,.007),(-.10,.004))]
+    section(part("RailPaint","QuarterHeader"),np.stack(loops,axis=1))
+    for index in (6,14,21):
+        screw(part,[side*(x[index]-.79*width[index]),y[index],z[index]-.004],-Z,.0021)
     for y in ((.1714,-.0052,-.270,-.4847) if side > 0 else (.1714,.0574,-.270,-.4847)):
         x,z = rail(y)
         if y < .1:
@@ -218,8 +238,20 @@ def quarter_lip(path, side):
     # inward ahead of the transparent edge on both sides.
     foot = np.exp(-((path[:,2]-.275)/.075)**2)
     nose = np.exp(-((path[:,1]+.628)/.19)**2)
-    bead = .008 + .015*foot*nose
-    return path-.016*side*X+bead[:,None]*inside
+    # The reveal is deep at the upright and shallow on the swept
+    # rear quarter. Ease the offset into the foot over a broad radius.
+    bead = .005 + .018*foot*nose
+    depth = .016 + .010*nose
+    lip = path-depth[:,None]*side*X + bead[:,None]*inside
+    # Fair the projected junctions of the four runs on the forming die.
+    for _ in range(2):
+        lip = .6*lip + .2*(np.roll(lip,1,axis=0)+np.roll(lip,-1,axis=0))
+    return lip
+
+
+def inside_rear(path):
+    """Lift the rubber past the outside bead at the long bottom edge."""
+    return np.clip((-path[:,1:2]-1.37)/.18,0.,1.)
 
 
 def reveal(part, path, side, back):
@@ -237,8 +269,10 @@ def reveal(part, path, side, back):
         radial = -radial
     # Keep the seal within the bend radius at the hooked rear corners.
     chord = np.linalg.norm(np.roll(path,-1,axis=0)-path,axis=1)
-    limit = .012 if back else .016
+    limit = .018 if back else .016
     width = np.minimum(limit,.86*np.minimum(chord,np.roll(chord,1)))[:,None]
+    if back:
+        width = np.maximum(width, .014*inside_rear(path))
     # Seat the rear rubber on the cabin side of the new curved sill.
     land = path-.0006*out
     if back:
@@ -252,9 +286,19 @@ def reveal(part, path, side, back):
     vec = unit(np.cross(out,np.roll(lip,-1,axis=0)-np.roll(lip,1,axis=0)))
     if np.sum(vec*radial)<0:
         vec = -vec
-    closed(part("WindowTaupe", "BacklightTrim" if back else "QuarterTrim"),
+    if not back:
+        # Integral cove, half-round welt and narrow black sealing edge.
+        # The split at the backing keeps the vinyl face tangent at the roll.
+        closed(part("WindowTaupe","QuarterTrim"), np.stack((
+            land-.0004*out, lip+.003*out, lip+.001*vec, lip-.001*out-.001*vec,
+            lip-.001*out-.003*vec, lip-.005*vec, land-.004*radial-.002*out),
+            axis=1), (0,1,5,6))
+        part("GlazingRubber","InnerBead").sweep(lip+.002*vec+.002*out,.00175,X,7,closed=True)
+        part("WindowTaupe","QuarterWelt").sweep(lip-.003*vec-.0008*out,.0021,X,7,closed=True)
+        return lip
+    closed(part("WindowTaupe", "BacklightTrim"),
            np.stack((land-.001*out,lip,lip-.004*vec,land-.004*radial-.002*out),axis=1),
-           () if back else (0,1,2,3))
+           ())
     return lip
 
 
@@ -332,7 +376,7 @@ def guides(part):
         inset = max(0.,abs(x)-.043)
         half = .049-.038+np.sqrt(.038**2-inset**2)
         y,z = rounded(2*half,.014,.003,2).T
-        h = .011*(x/.068)**2 + .52*y + .002*np.exp(-((x-.043)/.037)**2)*np.clip(y/.036,0.,1.)
+        h = .011*(x/.068)**2 + .52*y + .007*np.exp(-((x-.043)/.032)**2)*np.clip(y/.036,0.,1.)
         loops.append(p+np.column_stack((np.full_like(y,x),y,.007+z+h-.008*np.clip((-x-.023)/.05,0.,1.)**2)))
     section(part("PostVinyl","BeltAnchor"),loops)
     for side in (-1,1):
@@ -368,3 +412,4 @@ def build(assembly,rims):
     aft_channels(part)
     cabin_returns.parcel(part,left,right)
     guides(assembly.group("Cabin/Lining"))
+    upper_trim.build(assembly)

@@ -125,22 +125,24 @@ materials or changing the panel, glare shield or base skin.
 
 ## Windscreen and wing junction
 
-The cabin uses the station-frame glass curves in metres in
-[station_openings.json](station_openings.json). Follow the 65 sill
-points, 14 post points per side and 20 points around each notch into
-the 33-point straight header at Y 355.9, Z 820.6 mm. The tight bend
-inboard of the notch is part of the clear sheet. Sweep the retainer
-along the bead only. Check the first intersection of rays from 0403,
-0404 and 0405 on the inner strip and the outer shell independently.
-The straight fascia of the visor channel ends at Y 262 mm, Z 756 mm in
-the joint fit of 0399 and 0403–0405. Its folded return meets the live
-header under the retaining strip. Keep the glass beyond that fold
-clear of cabin geometry.
-Measure the channel edge and the first clear sightline separately.
-The current border covers more glass than the photographs show.
-Retest the composed model after changing either curve.
+Import the matched openings and cabin crown with
+`tools/cabin_grid.py <handoff-directory>` before generating detail.
+[station_openings.json](station_openings.json) stores the glass curves
+in metres. Revision 13 has 65 sill points, 14 per post, 21 per notch
+and 33 along the header. At Y 267 mm the header rises from Z 840 mm
+on centre to Z 845 mm at the ends. Keep the bend inboard of the notch
+clear. The outer retainer follows the bead.
 
-The lower corners at Y 408 mm turn up onto the posts. The deck
+The visor channel ends at Y 265 mm, Z 812 mm in this revision.
+The upright fold and felt end below the inner face of the live glass.
+Trace from 0403, 0404 and 0405 across the strip to the first clear
+sightline. Check the returned flange below each wing nose from both
+pilot positions. Run `tools/check_upper_cabin.py` with the installed
+layers to test the seals, rail, headliner, door sweep and 3 mm
+clearance at the wing junction. Repeat with the visors posed for the
+reference images, then restore parked visors and rehash the package.
+
+The lower corners at Y 394 mm turn up onto the posts. The deck
 bridges the curved foot and the panel at FS 16.66. Trace the inner ledge, outer lip and panel shroud separately
 in 0393 and 0403. A ray along the glass edge can meet all three.
 When isolating the upper curve in 0404 and 0405, compare the joined

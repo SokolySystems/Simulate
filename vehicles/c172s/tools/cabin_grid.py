@@ -22,7 +22,10 @@ def header():
     """Lower the trim lip from the centre retainer and carry it aft by its formed depth."""
     data = json.loads((DESIGN / "station_openings.json").read_text())
     edge = np.asarray(data["header"])
-    y, z = edge[len(edge)//2, 1:] - [.0746, .00233]
+    # The fascia is registered by the visor track and its seam in
+    # 0403–0405. The retainer height sets the length of the upstand.
+    y = edge[len(edge)//2, 1] - .002
+    z = min(.812, edge[len(edge)//2, 2] - .018)
     stations, ceiling = np.array(json.loads((DESIGN / "cabin_crown.json").read_text())).T
     return np.array([0., y, min(z, np.interp(y-.031, stations, ceiling)-.012)])
 

@@ -72,7 +72,7 @@ def post(part, rims, side, hand):
         roll(a, -1) + mid + roll(b, 1)[::-1], axis=1))
     # Terminate the return on the live post, including the two notch
     # points above the crown. Project on the forming curve by height.
-    glass = rims["post"+hand] - .0065*side*X
+    glass = rims["post"+hand] - .008*side*X
     # Overlap the short straight flange at the start of the notch.
     glass = np.vstack((glass, glass[-1] + .004*Z))
     # Each flange follows the glass height, even where the last
@@ -88,10 +88,10 @@ def post(part, rims, side, hand):
     screw(part, np.array([side*.42656, .22078, .77343]), -side*.91*X-.4*Y-.08*Z, .0031)
     # Fold the short tongue down over the end of the rail. Its aft
     # arris is the diagonal joint visible just behind the lower screw.
-    tongue = bezier([(.157,.662),(.162,.667),(.169,.674),(.173,.683)],7)
+    tongue = bezier([(.162,.662),(.167,.667),(.172,.674),(.175,.683)],7)
     sections = []
     for y,z in tongue:
-        u,v = rounded(.012,.026,.002,2).T
+        u,v = rounded(.010,.020,.003,3).T
         sections.append(np.column_stack((side*(.471+u), y+.013+v, z-.23*v)))
     section(part("PostVinyl", "PostTongue"), sections)
     part("FrameGrey","PostJoint").sweep(np.column_stack((
@@ -103,25 +103,31 @@ def post(part, rims, side, hand):
     root(part, rims, side, hand)
 
 
-def root(part, rims, side, hand):
-    """Close the wing notch into the underside of the head trim above the air pod."""
+def root_edge(rims, side, hand):
+    """Land the cord inside both the metal cap and the rolled transparent bend."""
     bead = rims["notchInside"+hand]
-    # Fold a web round the curve. The return is inboard of the bead,
-    # never across the lower transparent bend of the windscreen.
     inward = unit(bead - rims["notchOutside"+hand])
-    # Allow for the radius of the compressed cord, including the rolled
-    # top where the contact normal changes from lateral to vertical.
-    edge = bead + .0076*inward - .001*side*X
-    # Two independent folded cheeks. Both edges of the curved return
-    # use the same subdivision as the outer bead, including the bend.
-    bend = np.array([side*.443, HEADER[1]-.029, HEADER[2]-.005])
-    base = np.array([side*.466, .198, .681])
+    # The cap is nearly vertical even where the glass turns horizontal.
+    # Draw the crown inboard independently of the glass face normal.
+    # The undercut at the lower lip hides the root bedding at grazing
+    # angles from the front seats. Stop the undercut before the nose.
+    lower = np.clip((.714-bead[:,2])/.047,0.,1.)
+    return bead + .009*inward - .014*side*X + np.outer(lower, .012*side*X - .008*Z)
+
+
+def root(part, rims, side, hand):
+    """Close the notch with a thin rolled web over the outboard side of the pod."""
+    edge = root_edge(rims, side, hand)
+    # The narrow side return is behind the A cover from either pilot.
+    # Fair the inboard edge into the shoulder, clear of the vent flange.
+    bend = np.array([side*.425, HEADER[1]-.023, HEADER[2]-.004])
+    base = np.array([side*.470, .205, .677])
     contour = np.vstack((edge, bend, base))
     draw = contour.copy()
-    draw[:-2,0] = side*(.465 + .070*np.tanh((edge[:,1]-.212)/.103))
-    draw[-2:,0] = side*np.array([.420,.459])
+    draw[:-2,0] = side*(.481 + .038*np.tanh((edge[:,1]-.228)/.090))
+    draw[-2:,0] = side*np.array([.419,.463])
     section(part("PostVinyl", "PostCrown"), (draw,contour))
-    part("GlazingRubber", "RootSeal").sweep(edge, .0038, X, 8)
+    part("GlazingRubber", "RootSeal").sweep(edge, .0034, X, 10)
     pod(part, side, edge)
 
 
@@ -141,14 +147,17 @@ def pod(part, side, edge):
     # The cup is eccentric to its flange. The starboard plinth
     # extends well below the swivel in both front-seat photographs.
     if side > 0:
-        flange += .015*X - .011*Y - .023*Z
+        flange += .015*X - .005*Y - .023*Z
     else:
         flange += .006*X - .003*Y + .008*Z
-    width = .077 if side > 0 else .041
+    width = .073 if side > 0 else .037
     # The upper fixing on the starboard mounting flange stands back
     # from the socket face. Its depth uses both 0399 and 0403.
     ellipse = np.outer(np.cos(t), width*u) + np.outer(np.sin(t), (.067 if side > 0 else .045)*v)
     if side > 0:
+        # Draw in the inside cheek where the parked visor passes the
+        # plinth. Preserve the tangent at the screw and the socket rim.
+        ellipse += np.outer(np.maximum(np.cos(t),0.)**2,.021*(X+.22*Y-.105*Z))
         fixing = np.array([.5094,.3752,.8168])+drop*Z
         tangent = unit(fixing-flange-n*((fixing-flange)@n))
         radius = (fixing-flange)@tangent
@@ -170,17 +179,23 @@ def pod(part, side, edge):
     part("HardRubber", "PodBore").bar(centre, end-.009*n, .014, 24)
 
 
+def header_land(rims):
+    """Keep the upstand between the two caps, below the top glazing bead."""
+    edge = rims["headerInside"].copy()
+    edge[:,0] *= 1 - .018/np.max(abs(edge[:,0]))
+    return edge - .008*Y - .0055*Z
+
+
 def header(part, rims):
     """Straight channel with a matte folded return ending at the live top of the pane."""
-    edge = rims["headerInside"]
+    edge = header_land(rims)
     lip = HEADER + np.outer(edge[:,0], X)
-    # Bridge the full gap to the inboard face of the glass. A short
-    # felt land terminates the trim at the windscreen retainer.
-    land = edge - .010*Y - .006*Z
-    section(part("PaintedIvory", "HeaderReturn"), np.stack(
-        (lip, land, edge-.0005*Z, lip+.003*Z), axis=1))
+    # Stand up behind the measured arris. Keep the dark lining and
+    # felt under the retainer even when the crown is revised.
+    section(part("GlazingRubber", "HeaderReturn"), np.stack(
+        (lip-.001*Y+.001*Z, edge, edge-.003*Y, lip-.004*Y+.001*Z), axis=1))
     section(part("GlazingRubber", "HeaderFelt"), np.stack(
-        (land-.001*Y, edge-.006*Z, edge-.0001*Z, land+.002*Z), axis=1))
+        (edge-.004*Z, edge+.002*Y-.003*Z, edge+.002*Y, edge-.003*Y), axis=1))
     profile = HEADER[1:] + np.array([(-35,8), (-35,2), (-34,.5), (-25,-1),
                                     (-2,-1), (0,0), (0,7), (-4,10), (-32,10)])*.001
     for a,b in ((-.432,-.2673), (-.2669,.2669), (.2673,.432)):
@@ -197,16 +212,20 @@ def bracket(part, side):
     u,v = rounded(.017, .012, .0017, 3).T
     # The root of the black track sits lower on the folded strip than
     # its free tip. Both straight edges share one pitch.
-    section(m, [side*x*X + (HEADER+.0078*Y-.0057*Z) + np.outer(u,Y)+np.outer(v,Z)
-                - .007*(x-.153)*(Y+1.45*Z) for x in (.153,.161,.4035)])
+    tip = .155 if side > 0 else .153
+    setback = .0095 if side > 0 else .0085
+    section(m, [side*x*X + HEADER + setback*Y - .0057*Z + np.outer(u,Y) + np.outer(v,Z)
+                - (x-tip)*(.007*Y+.0065*Z) for x in (tip,tip+.008,.402)])
+    # Narrow mounting flange turned aft onto the underside of the channel.
+    m.box(HEADER+side*.278*X-.0015*Y-.0013*Z,(.234,.007,.0036),.0007,2)
     c = side*.375*X+HEADER+.022*Y-.0057*Z
     theta = np.arange(32)*np.pi/16
     d = np.column_stack((np.cos(theta), np.sin(theta)))
     r = np.minimum(np.where(d[:,1]>0, .037, .022)/np.maximum(abs(d[:,1]),1e-8),
-                   .027/np.maximum(abs(d[:,0])+.36*d[:,1], .01))
+                   .022/np.maximum(abs(d[:,0])+.36*d[:,1], .01))
     xy = np.column_stack((d,np.zeros(len(d))))
     rim = xy*r[:,None]
-    bore = xy*.010
+    bore = xy*.0106+.0007*Y
     m.loft([c+rim-.004*Z,c+rim,c+bore,c+bore-.004*Z],closed=True)
     return c+.031*Y-.004*Z
 
@@ -217,14 +236,14 @@ def blade(part, acrylic, side, deployed):
     # Survey settings of the ball joints. Origins in station millimetres,
     # followed by the two rod angles and the rotation of the acrylic.
     if side < 0:
-        spec = (368.2,313.5,782.65,-98.55,-1.3,106.75) if deployed is True else (
-            367.9,339.0,788.8,-2.52,.73,17.37)
+        spec = (368.76,315.26,782.36,-98.46,-1.53,107.57) if deployed is True else (
+            367.94,343.66,793.16,-3.14,.43,17.73)
     elif deployed == "folded":
-        spec = (351.51,323.82,782.89,-.15,-4.99,138.56)
+        spec = (352.21,324.06,782.85,-.30,-5.,138.58)
     elif deployed == "door":
-        spec = (367.27,333.04,787.64,1.44,-3.63,33.97)
+        spec = (364.38,332.47,786.55,1.19,-3.84,34.07)
     elif deployed:
-        spec = (366.44,327.42,788.35,-1.67,-2.95,35.26)
+        spec = (365.06,325.76,787.75,-2.30,-3.14,35.13)
     else:
         spec = (367.27,333.04,787.64,1.44,-3.63,18.)
     x,y,z = spec[:3]
@@ -240,22 +259,40 @@ def blade(part, acrylic, side, deployed):
     hinge.box(p,(.032,.023,.024),.004,3,(u,v,w),.002)
     part("Chrome", "PivotPin").bar(p-.011*v,p-.012*v,.0026,16)
     rail = part("VisorRail")
-    rail.box(p+.141*u, (.254,.015,.016),.003,3,(u,v,w),.0015)
-    rail.box(p+.143*u+.006*v, (.236,.009,.020),.003,2,(u,v,w),.001)
+    rail.box(p+.141*u, (.254,.014,.015),.003,3,(u,v,w),.0015)
+    rail.box(p+.143*u+.006*v, (.236,.008,.018),.003,2,(u,v,w),.001)
     groove = p+.137*u-.00755*v
-    hinge.box(groove,(.165,.0008,.0038),.0018,3,(u,v,w))
+    hinge.box(groove,(.171,.001,.0038),.0018,3,(u,v,w))
     for j in (-1,1):
         rail.bar(groove-.082*u+j*.002*w,groove+.082*u+j*.002*w,.00065,6)
     if side > 0:
         b = p+.060*u
         part("Chrome", "Stud").bar(b,b-.018*v,.0015,10)
         part("Red", "VisorKnob").bar(b-.014*v,b-.021*v,.005,16)
-    # Felt pad wraps the free end. It stands clear of the acrylic notch.
-    part("Ivory", "VisorPad").box(p+.27569*u, (.024,.019,.011),
-                                   .003, 2, (u,v,w), .001)
-    # Roll each corner of the mitred sheet with a quadratic fillet.
-    cut = np.array([[-22.76,15],[39,15],[39,3],[280.66,3],[280.66,223.22],
-                    [67.99,223.22],[-22.76,154.81]],float)
+    # The white felt folds over the tip of the extrusion. Its inner
+    # edge runs on the bias across the groove in 0403 and 0404.
+    felt = []
+    tip = .296 if side < 0 else .289
+    for distance, inset in ((.248,.001),(.251,0.),(tip-.010,0.),(tip-.003,.001),(tip,.002)):
+        across, depth = rounded(.017-2*inset,.009-2*inset,.002,3).T
+        height = (.007 if side < 0 else .009) - side*depth
+        # The soft pad folds down in front of the end of the rail.
+        height -= .005*np.maximum(0.,(.277-distance)/.03)*(across<0)
+        height -= .0025*max(0.,(distance-tip+.010)/.010)**2
+        cutback = 1.50*side*depth if distance < .27 else .27*across
+        felt.append(p + np.outer(distance+cutback,u) + np.outer(across-.001,v)
+                    - side*np.outer(height,w))
+    section(part("PaintedIvory","VisorPad"),felt)
+    if side < 0:
+        # Small identification plate on the cabin side of the block.
+        hinge_face = p-.0124*v+.004*w
+        part("Ivory","PivotBadge").box(hinge_face,(.011,.0006,.007),.00025,2,(u,v,w))
+        for j in (-1,0,1):
+            mark = hinge_face-.00036*v+j*.0015*w
+            part("HardRubber","PlateMarks/Weave").bar(mark-.004*u,mark+.003*u,.00022,5)
+    # One shape in the parked, door and side-window poses.
+    cut = np.array([[-24.62,18],[39,18],[39,3],[280.8,3],[280.8,223.58],
+                    [66.5,223.58],[-24.62,152.36]],float)
     arc = []
     for j,pt in enumerate(cut):
         r = (11,2,2,8,9,6,8)[j]
