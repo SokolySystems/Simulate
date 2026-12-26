@@ -317,11 +317,12 @@ fn two_heads_share_nav_one_while_nav_two_holds_its_own_course() -> Result<(), Te
     Ok(())
 }
 
+// Survey basis installed by cabin_stations.py for the controls and flap gate.
+const FORWARD: DVec3 = DVec3::new(0., 0.999_928_144, -0.011_987_791);
+const UP: DVec3 = DVec3::new(0., 0.011_987_791, 0.999_928_144);
+
 #[test]
 fn both_seats_and_the_engine_controls_follow_their_commands() -> Result<(), TestError> {
-    // cabin_stations.py installs the two survey hubs and rotates the survey basis.
-    const FORWARD: DVec3 = DVec3::new(0., 0.999_928_144, -0.011_987_791);
-    const UP: DVec3 = DVec3::new(0., 0.011_987_791, 0.999_928_144);
     let asset = UsdAircraftAsset::builtin(BuiltinAirframe::N642sp)?;
     for sign in [-1., 1.] {
         let power = (1. + sign) * 0.5;
