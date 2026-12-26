@@ -103,11 +103,11 @@ def compass_binnacle(assembly):
     body.box(center + .025 * Z + .004 * Y, (.044, .032, .006), .002, 4)
     # Arched overhang. Each end of the brim rolls down towards the cheek.
     loops = []
-    for x in np.linspace(-.0293, .0293, 25):
-        t = (x / .0293)**2
+    for x in np.linspace(-.0286, .0286, 25):
+        t = (x / .0286)**2
         u, v = rounded(.063 - .004 * t, .0034, .0015, 4).T
-        loops.append(center + x * X + (.0288 - .0031 * t) * Z +
-                     np.outer(u + .0107 + .047 * x, Y) + np.outer(v, Z))
+        loops.append(center + (x + .0006) * X + (.0283 - .0040 * t - .037*x) * Z +
+                     np.outer(u + .0100 + .007 * x, Y) + np.outer(v, Z))
     body.loft(loops)
     glass = assembly.group(path, "cabin_glass")("CoverGlass", "CoverGlass")
     glass.plate(center - .0006 * Y, .043, .028)
@@ -122,28 +122,28 @@ def compass_binnacle(assembly):
 
 def correction_card(assembly, part, path):
     """Preprinted rows on the deviation card in 0415. Leave calibration fields blank."""
-    center = np.array([.00309, .6396, .34364])
+    center = np.array([.00266, .64292, .34391])
     # The correction plate leans back below the sloped window in 0415.
-    across = np.array([1., -.022, .027])
+    across = np.array([1., -.0117, .0033])
     across /= np.linalg.norm(across)
-    normal = np.array([.021, 1., .047])
+    normal = np.array([.0115, 1., .0563])
     normal /= np.linalg.norm(normal)
     up = np.cross(across, normal)
     axes = (across, normal, up)
     part("Charcoal").box(center + .003 * normal, (.043, .007, .024), .0015, 4, axes, bevel=.001)
-    part("Ivory").box(center - .0008 * normal, (.0402, .0008, .0219), axes=axes)
+    part("Ivory").box(center - .0008 * normal, (.03912, .0008, .02072), axes=axes)
     ink = part("Charcoal")
     face = center - .00127 * normal
     for col in range(6):
-        ink.box(face + (-.01385 + col * .00546) * across + .00144 * up, (.00017, .0001, .01822), axes=axes)
+        ink.box(face + (-.01348 + col * .00531) * across + .00144 * up, (.00017, .0001, .01724), axes=axes)
     for row in range(5):
-        ink.box(face + (.01055 - row * .00455) * up, (.040, .00011, .00017), axes=axes)
+        ink.box(face + (.00993 - row * .0043) * up, (.0389, .00011, .00017), axes=axes)
     for row, words in enumerate(("FOR N 30 60 E 120 150", "STEER", "FOR S 210 240 W 300 330", "STEER", "DATE")):
         for col, word in enumerate(words.split()):
-            x = -.01694 if col == 0 else -.01112 + (col - 1) * .00546
+            x = -.01649 if col == 0 else -.01082 + (col - 1) * .00531
             name = path + f"/Card/R{row}C{col}"
             # The date goes in the short margin below the fourth row.
-            z = -.00885 if row == 4 else .00828 - .00455 * row
+            z = -.00848 if row == 4 else .00784 - .0043 * row
             loc = face + x * across + z * up
             assembly.display(name, loc, .005 if col == 0 else .0047, .0024 if row == 4 else .0031, word)
             points = assembly.meshes[name].points[0]

@@ -84,7 +84,10 @@ def kick_wall(part, side, door):
     section(part("DoorTrim", "KickWall"), .001*np.array(sections))
 
     # Seat the washers on the actual courses, including the shoulder.
-    for y, z in ((624, 292), (509, 186), (284, 232), (270, 179)):
+    # The screw over the right diagonal bead is visible at grazing
+    # incidence in 0393 and nearly broadside in 0398.
+    bead = (518.5, 190.5) if side > 0 else (509, 186)
+    for y, z in ((624, 292), bead, (284, 232), (270, 179)):
         xs = [np.interp(z, np.array(r)[:-5,2], np.array(r)[:-5,0]) for r in sections]
         us = [np.interp(z, np.array(r)[:-5,2], np.array(r)[:-5,1]) for r in sections]
         cup(part, .001*np.array([np.interp(y, us, xs), y, z]), -side*X)
@@ -148,7 +151,7 @@ def kick_plate(part, side):
         bottom = np.interp(y, [350, 690, 775, 1005], [-421, -425, -421, -422])
         if side < 0:
             # Roll behind the second clear sleeve, then into the pedal well.
-            foot = np.interp(y, [350, 690, 845, 964, 1005], [444, 435, 426, 421, 321])
+            foot = np.interp(y, [350, 690, 845, 942, 1005], [444, 435, 426, 421, 400])
             x = max(x, foot+2)
         if side > 0:
             foot = max(foot, 383)
@@ -166,12 +169,12 @@ def kick_plate(part, side):
 
 
 def map_pocket(part):
-    """0395 and 0398. The forward eye is at (419, 688, -188) on the fixed side."""
+    """0395 and 0398. The forward eye is at (413, 673, -176) on the fixed side."""
     anchors = np.array([
-            (431,439,-213, 440,459,-392), (421,448,-211, 430,467,-391),
+            (431,433,-215, 440,441,-414), (421,448,-211, 430,453,-413),
             (410,486,-203, 424,502,-395), (409,548,-201, 421,575,-398),
             (411,610,-202, 418,650,-401), (416,663,-199, 415,721,-404),
-            (420,693,-193, 416,747,-407), (425,705,-192, 424,754,-406)])
+            (414,675,-177, 416,747,-407), (425,692,-177, 424,754,-406)])
     rows = []
     # Bias-cut hide gathers in diagonal folds under the eyelets. Let
     # the face fall slack towards the middle but tension the rolled hem.
@@ -187,7 +190,7 @@ def map_pocket(part):
             line = np.exp(-((u-.10-1.54*t)/.070)**2)
             ridge = np.exp(-((u-.185-1.54*t)/.114)**2)
             pull = np.exp(-((u-2.9*(1-t))/.082)**2)
-            ripple = 11.4*line - 13.5*ridge + 6.9*pull
+            ripple = 9.2*line - 10.4*ridge + 5.5*pull
             fullness = 8*np.sin(np.pi*u) + 3*np.exp(-((u-.055)/.046)**2)
             x = a - fullness*soft + ripple*np.sin(np.pi*u)**.45
             face.append([x, b, c-6*soft*(1-u)])
@@ -207,10 +210,11 @@ def map_pocket(part):
     hem = part("Pocket", "Piping")
     hem.sweep(skin[:,0], 1., Z, section=rounded(.011,.010,.0045,3))
     hem.sweep(skin[:,4], .00125, X, 6)
+    hem.sweep(skin[:,-2], .0014, X, 6)
     # Side folds return to the board, leaving the mouth open.
     for end in skin[[0,-1]]:
         hem.sweep(end+.0125*X, 1., X, section=rounded(.025,.004,.0018,2))
-    for x,y,z in ((419,688,-188), (432,445,-215), (438,451,-403), (418,734,-404)):
+    for x,y,z in ((413,673,-176), (432,445,-215), (438,444,-404), (418,734,-404)):
         stud = .001*np.array([x,y,z+461]) + FLOOR*Z
         hem.box(stud+.0056*X, (.011, .029, .023), .009, 3, AXES, .002)
         part("Alloy").revolve(stud,-X,[(-.002,.008), (0,.008), (.002,.006)],18)
