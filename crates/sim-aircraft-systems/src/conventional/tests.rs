@@ -411,3 +411,5 @@ fn local_tens_and_units_wrap_without_changing_utc_or_minutes() {
     }
     assert_eq!(read(&clock), Some((19, 59, None)));
 }
+
+mod drives;

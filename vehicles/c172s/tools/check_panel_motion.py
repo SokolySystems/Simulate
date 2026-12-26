@@ -10,6 +10,10 @@ ROOT = "/C172/Cabin/InstrumentPanel/"
 ORIGIN = [.38494475, .6022803798523253, -.10526262999055992]
 AXIS = [.999682201376875, .02517716006460065, -.001267620355920747]
 HANDS = (
+    ("FuelLeft", -.449, .59755, .140),
+    ("FuelRight", -.463, .59690, .140),
+    ("OilTemp", -.449, .59755, .075),
+    ("OilPressure", -.463, .59690, .075),
     ("Egt", -.394, .59755, .140),
     ("Flow", -.408, .59690, .140),
     ("Suction", -.394, .59755, .075),
@@ -74,14 +78,22 @@ def verify_panel_motion(stage, tail):
     if tail != "n172sp":
         require(not aux, tail)
         return
-    for channel, (name, x, y, z) in enumerate(HANDS, start=120):
+    require({p.GetName() for p in aux.GetChildren()} == {name for name, *_ in HANDS} | {"Tach"}, tail)
+    for channel, (name, x, y, z) in enumerate(HANDS, start=116):
         p, a = local_mesh(stage, "Auxiliary/"+name, "instrument_needle", [x, y, z])
         require(p.GetAttribute("sim:needleChannel").Get() == channel, name)
-        require(near(np.abs(a[:, 1]).max(), .0001), name)
+        _, depth, reach = a.T
+        require(near(depth.min(), -.0001) and near(depth.max(), .0001), name)
+        if channel in (116, 118):
+            # Each pair sweeps in parallel planes, with the narrower clearance at the hubs.
+            right_name = "FuelRight" if name == "FuelLeft" else "OilPressure"
+            right = stage.GetPrimAtPath(ROOT+"Auxiliary/"+right_name)
+            dz = p.GetAttribute("xformOp:translate").Get()-right.GetAttribute("xformOp:translate").Get()
+            require(near(np.dot(dz, direction([0., 1., 0.])), .00065), name)
         if name == "Peak":
-            require(a[:, 2].min() > .020, name)
+            require(reach.min() > .020, name)
         else:
-            require(near(a[:, 2].max(), .0228) and a[:, 2].min() <= 0, name)
+            require(near(reach.max(), .0228) and reach.min() <= 0, name)
     uv = np.array([[0, 1], [1, 1], [1, 0], [0, 0]])
     for name, source, x, y, z, width, height in WINDOWS:
         p, a = local_mesh(stage, name, "display_surface", .001*np.array([x, y, z]))

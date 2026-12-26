@@ -1,7 +1,7 @@
 //! The same part-local control contract used by the procedural aircraft's USD export.
 
 use glam::DVec3;
-use openusd::{gf, tf::Token, usd::Prim};
+use openusd::{gf, sdf, tf::Token, usd::Prim};
 
 use super::PartRole;
 use crate::MapAdapterError;
@@ -64,6 +64,16 @@ pub(super) fn joints(prim: &Prim, role: PartRole) -> Result<Vec<ControlJoint>, M
         });
     }
     Ok(joints)
+}
+
+/// Whether the composed stage carries the clock and thermometer inserts that
+/// only the conventional 172S panel has.
+pub(super) fn has_early_panel(paths: &[sdf::Path]) -> bool {
+    ["Environment", "Time"].into_iter().all(|insert| {
+        paths
+            .iter()
+            .any(|path| path.as_str().strip_prefix("/C172/Cabin/InstrumentPanel/") == Some(insert))
+    })
 }
 
 /// Bind the seven existing rectangular inserts on the early 172S. The two
@@ -134,16 +144,52 @@ pub(super) fn display(
     Ok(())
 }
 
+const HANDS: [&str; 9] = [
+    "FuelLeft",
+    "FuelRight",
+    "OilTemp",
+    "OilPressure",
+    "Egt",
+    "Flow",
+    "Suction",
+    "Amps",
+    "Peak",
+];
+
+/// Reject a mixed revision before attaching any plates. Select shutters only
+/// on this installation, since other panels use the same instrument profiles.
+pub(super) fn finish_early_panel(
+    parts: &[UsdMeshPart],
+    mounts: &mut [Mount],
+) -> Result<(), MapAdapterError> {
+    let count = parts
+        .iter()
+        .filter(|p| {
+            p.role == PartRole::InstrumentNeedle
+                && p.prim_path
+                    .starts_with("/C172/Cabin/InstrumentPanel/Auxiliary/")
+        })
+        .count();
+    // Composed paths are unique and each hand passed check_hand during decode.
+    if count != HANDS.len() {
+        return Err(MapAdapterError::OpenUsd {
+            detail: format!("incomplete engine bank ({count} hands)"),
+        });
+    }
+    for mount in mounts {
+        mount.conventional = true;
+    }
+    Ok(())
+}
+
 /// A disconnected needle would otherwise point at twelve. Validate the
 /// journal and channel together before accepting an auxiliary hand.
 pub(super) fn check_hand(path: &str, channel: Option<usize>) -> Result<(), MapAdapterError> {
     let Some(hand) = path.strip_prefix("/C172/Cabin/InstrumentPanel/Auxiliary/") else {
         return Ok(());
     };
-    let known = ["Egt", "Flow", "Suction", "Amps", "Peak"]
-        .into_iter()
-        .position(|name| name == hand);
-    if known.is_some_and(|n| channel == Some(n + 120)) {
+    let known = HANDS.into_iter().position(|name| name == hand);
+    if known.is_some_and(|n| channel == Some(n + 116)) {
         return Ok(());
     }
     Err(MapAdapterError::OpenUsd {
@@ -153,6 +199,19 @@ pub(super) fn check_hand(path: &str, channel: Option<usize>) -> Result<(), MapAd
 
 #[test]
 fn auxiliary_hands_require_their_own_channel() {
+    for (index, hand) in ["FuelLeft", "FuelRight", "OilTemp", "OilPressure"]
+        .into_iter()
+        .enumerate()
+    {
+        let path = format!("/C172/Cabin/InstrumentPanel/Auxiliary/{hand}");
+        for channel in 115..=124 {
+            assert_eq!(
+                check_hand(&path, Some(channel)).is_ok(),
+                channel == 116 + index
+            );
+        }
+    }
+    assert!(finish_early_panel(&[], &mut []).is_err());
     let path = "/C172/Cabin/InstrumentPanel/Auxiliary/Suction";
     assert!(check_hand(path, None).is_err());
     assert!(check_hand(path, Some(121)).is_err());

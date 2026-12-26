@@ -140,6 +140,41 @@ def install(assembly):
             p += delta
             n[take] = unit(n[take]+weight[take, None]*(outward[take]-n[take]))
     follow(meshes, np.vstack(samples))
+    chin(meshes)
+
+
+def chin(meshes):
+    """Continuous displacement and inverse-transpose normals on the lower return.
+
+    The first three formers are aft of the shoulder in 0441. Port and
+    starboard have independent returns forward of the pipe (0436/0457).
+    The compact blend holds the port outlet and induction rim fixed.
+    Each row in mm gives centre, falloff lengths and three offsets.
+    """
+    table = .001*np.array([
+        (496,1120,-410,140,190,140, -16,-1,6),
+        (400,1140,-516,125,170,109, 3,-2,15),
+        (-96,1508,-580,102,132,100, 7,-7,14),
+        (-284,1802,-331,134,120,115, -5,5,-6),
+        (214,1853,-317,95,102,115, -4,-11,14),
+        (247,1938,-216,115,97,128, -1,-4,2)])
+    for key, mesh in meshes.items():
+        if not key.startswith(("Airframe/NoseCowling", "Airframe/NoseBowl/",
+                               "Airframe/GearStruts", "Airframe/CabinWhite",
+                               "Airframe/CowlHardware/", "Airframe/Rivets/Cheek")):
+            continue
+        for p,n in zip(mesh.points,mesh.normals):
+            if p[:,2].min() > 0 or p[:,1].max() < .80:
+                continue
+            a = (p[:,None]-table[:,:3])/table[:,3:6]
+            r = np.sum(a*a,axis=2)
+            u = np.maximum(0., 1-r/9.)
+            g = np.exp(-r)*u**2
+            dg = -2*np.exp(-r)*(u*u+2*u/9)
+            j = np.eye(3)+(dg[:,:,None]*a/table[:,3:6]).transpose(0,2,1)@table[:,6:]
+            n[:] = unit(np.linalg.solve(j,n[...,None])[...,0])
+            weight = ease((-p[:,2:3]-.055)/.078)*ease((p[:,1:2]-.955)/.154)
+            p += weight*(g@table[:,6:])
 
 
 def follow(meshes, samples):
@@ -158,7 +193,7 @@ def follow(meshes, samples):
         if path.endswith(("Drives", "BowlWashers", "NoseBowl/Fasteners")):
             # One translation per drive, including the countersink.
             parts = np.vstack(mesh.points)
-            count = 4 if "ExteriorHardware" in path else 17
+            count = 4 if "ExteriorHardware" in path else 15
             for stud in parts.reshape(count, -1, 3):
                 pos = stud.mean(0)
                 if count == 4 and abs(pos[0]) > .3:
@@ -166,7 +201,7 @@ def follow(meshes, samples):
                     chart = charts[int(pos[0] > 0)]
                     skin = chart.point(pos[:2], 1)
                     stud[:, 2] += skin[2] - pos[2] + (.0014 if "Drives" in path else .0002)
-                elif count == 17 and abs(pos[0]) > .4:
+                elif count == 15 and abs(pos[0]) > .4:
                     # Preserve the front elevation of the outer stud on
                     # the sloping cheek. Allow the head to stand .7 mm proud.
                     for _ in range(4):

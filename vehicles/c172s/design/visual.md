@@ -37,10 +37,15 @@ comparable to the examples below. Historical installation dates are unknown.
   The horizon moves in an opening of 73% of the printed face radius.
   The fixed annulus carries the bank marks. Each removable panel cutout
   leaves room for the dial mechanism, including the pressure drums.
-- N172SP has fourteen live instruments and five radio readouts.
-  The fuel gauge uses gross US gallons per tank, with a long left hand
-  and a short right hand. The red index marks 1.5 gallons unusable per tank.
-  Both oil movements sit in one case. In the adjacent column, channels
+- N172SP has eleven shared dial faces and five radio readouts.
+  Four paired cases have nine live hands. Channels 116–119 drive left
+  and right usable fuel (0–26.5 US gallons per wing), oil temperature
+  (0–250 °F) and oil pressure (0–120 psi). Each fuel hand reaches zero
+  with 1.5 US gallons remaining. The warning still uses gross contents.
+  A supply loss parks all four below zero. One faulty transmitter parks
+  just its own hand. The square turn flag and the remote electric heading
+  flag move with validity. Loss of suction affects the horizon.
+  In the adjacent column, channels
   120–124 drive the EGT, flow, suction and ammeter hands and the short
   EGT peak index. Opposing blades pass on separate levels above the hubs.
   Eight unprinted rectangles take the two LCD lines, tach and oil-pressure

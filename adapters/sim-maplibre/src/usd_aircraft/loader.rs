@@ -62,11 +62,8 @@ pub(super) fn load_aircraft_with_donor(
         })?;
 
     let mesh_paths = mesh_paths(&stage)?;
-    let early_panel = instruments.is_some()
-        && stage
-            .prim("/C172/Cabin/InstrumentPanel/Environment")
-            .is_ok()
-        && stage.prim("/C172/Cabin/InstrumentPanel/Time").is_ok();
+    // `Stage::prim` accepts any well-formed path, so ask the traversal what exists.
+    let early_panel = instruments.is_some() && cockpit::has_early_panel(&mesh_paths);
     let mut xform_cache = XformCache::default();
     let mut parts = Vec::new();
     let mut plates = Vec::new();
@@ -98,6 +95,9 @@ pub(super) fn load_aircraft_with_donor(
         return Err(MapAdapterError::OpenUsd {
             detail: format!("OpenUSD stage '{identifier}' contained zero UsdGeomMesh prims"),
         });
+    }
+    if early_panel {
+        cockpit::finish_early_panel(&parts, &mut mounts)?;
     }
     let atlas = instruments.and_then(|pack| {
         super::dials::attach_pack(&mut parts, pack, plates, Default::default(), &mounts)

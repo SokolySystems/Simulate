@@ -113,28 +113,6 @@ def fuselage(assembly):
         lap(seams, belly, -1, (0.014 * side, -1.79), (0.014 * side, 1.044))
 
 
-def hinge_return(group, side):
-    """Recessed dark return and overlapping white lip at the swept fin joint."""
-    shadow = group("DoorSeal", "HingeWeb")
-    edge = group("WhitePaint", "HingeHem")
-    # Leave the three bearing lugs exposed. The flexible strip ends
-    # behind the rolled nose. Only the light outer hem reaches the face.
-    for low, high in ((-.175, -.062), (-.019, .641), (.689, 1.183), (1.228, 1.296)):
-        rows = []
-        hem = []
-        for z in np.linspace(low, high, int((high - low) / .036) + 3):
-            y = fin_aft(z)
-            d = np.interp(z, [-.16, .15, .65, 1.18, 1.3], [.003, .006, .009, .014, .012])
-            rows.append([(side * x, y + t, z) for x, t in
-                         ((.024, .012), (.022, -.002), (.012, -d-.004), (0, -d-.005))])
-            if z >= .024:
-                hem.append([(side * x, y + t, z) for x, t in
-                            ((.0321, .007), (.0325, .003), (.0325, -d-.015), (.0318, -d-.016))])
-        grid(shadow, rows, side > 0)
-        if hem:
-            grid(edge, hem, side > 0)
-
-
 def cap_rows(assembly):
     """Install the fixed fin and moving rudder cap rows in their own finished charts."""
     mounts = {
@@ -177,26 +155,18 @@ def cap_hardware(assembly, fin):
         for yz in [(-4.321, 0.320), (-4.365, 0.349), (-4.399, 0.382), (-4.438, 0.414)]:
             stud(group("Fasteners", "FilletBolts"), *fin.seat(yz, side), 0.0048)
         seam = group("Seam", "DorsalSeam")
-        # The two fillet seams and port diagonal are seated after forming.
-        if side > 0:
-            lap(seam, fin, side, (-4.306, .050), (-5.294, 1.283))
+        # Both diagonals are seated after the dorsal is formed.
         # Low flange over the tail cone and the last screw at its aft end.
         for start, end in [((-4.305, .050), (-4.565, .013)),
                            ((-4.565, .013), (-4.869, -.034))]:
             lap(seam, fin, side, start, end, 1.25)
         for yz in [(-4.565, .018), (-4.851, -.026)]:
             stud(group("Fasteners", "FilletBolts"), *fin.seat(yz, side), .0046)
-        hinge_return(group, side)
         heads = Fasteners(moving("Rivet", "Pressings"))
-        # The circular nose skin laps the rudder sheet aft of the pushrod.
-        for a, b in ((-.4, -.214), (-.214, -.060), (-.060, .12)):
-            lap(moving("Seam", "NoseSeam"), rudder, side,
-                np.array([fin_aft(a) - .093, a]) - RUDDER[1:],
-                np.array([fin_aft(b) - .093, b]) - RUDDER[1:])
         for z in np.linspace(-.396, -.18, 8):
             heads.head(*rudder.seat((fin_aft(z) - .079, z) - RUDDER[1:], side))
         for z in np.linspace(-0.16, 1.19, 39):
-            heads.head(*rudder.seat((fin_aft(z) - 0.066, z) - RUDDER[1:], side))
+            heads.head(*rudder.seat((min(fin_aft(z) - .066,-5.030-.504*z if z < 0 else -5.005-.504*z), z) - RUDDER[1:], side))
 
 
 def flight(assembly, base):
@@ -284,12 +254,10 @@ def factory_rows(assembly):
     cone = Cast(meshes["Airframe/TailCone"])
     fin = Cast(meshes["Airframe/Fin"])
     for s in (-1, 1):
-        # Continue above the circular access cover onto the dorsal skin.
-        # This vertical break is distinct from the swept fin doubler and
-        # from the aft edge of the fairing over the stabilizer.
-        lap(assembly.group("Airframe/TailServices", "cabin_exterior")("LapEdge", "DorsalJoint"), fin, s,
-            (fs(205.812), .514), (fs(205.812), .826), .82, .019)
-        run(rows, fin, s, (fs(205.812), .538), (fs(205.812), .805))
+        # FS 205.812 is the frame. The standing flange covers the frame
+        # and breaks aft of it. The next row forward is visible in 0473.
+        run(rows, fin, s, (-3.827, .534), (-3.827, .751), .037)
+        run(rows, fin, s, (-4.158, .530), (-4.138, .744), .036)
         for station in (8.125, 27.03, 44., 56.70, 65.33, 80., 90., 108.):
             y = fs(station)
             for x in np.arange(1,11) * (.035 if station == 108 else .038):
@@ -324,33 +292,12 @@ def factory_rows(assembly):
     hardware("Oxide", "StaticPort").bar(p, p+.0014*n, .002, 12)
 
 
-def rudder_return(assembly):
-    """Fixed rolled edge at the lower rudder bearing, below the fin flash.
-
-    The plate laps the nose of the rudder. Its buttons are on the fixed
-    member in 0448, 0449, 0450 and 0473. Both ends turn in at the lugs.
-    """
-    hem = assembly.group("Airframe/TailServices", "cabin_exterior")("WhitePaint", "BearingLip")
-    for side in (-1, 1):
-        rows = []
-        for z in [444, 451, 458, 474, 495, 515, 535, 555, 575, 595, 615, 635, 655, 662, 666]:
-            y = -4753.8 - .502 * (z-458)
-            width = np.interp(z, [444, 458, 560, 656, 666], [59, 61, 61.2, 61.4, 61])
-            aft = np.interp(z, [444, 458, 555, 656, 666], [3, 8, 8, 6, 1])
-            front = np.interp(z, [444, 458, 656, 666], [66, 87, 88, 85])
-            section = [(31, front), (width-9, front*.64), (width-2, 36),
-                       (width, 17), (width, -aft+2), (width-.6, -aft)]
-            rows.append([[side*x, y+d, z] for x, d in section])
-        grid(hem, .001*np.array(rows), side > 0)
-
-
 def surveyed_tail(assembly):
     """Replace surveyed seats in the finished charts, before compaction.
 
     Indices refer to the original per-mesh drawing order. Negative indices
     identify new heads. The compactor drops vertices of cancelled heads.
     """
-    rudder_return(assembly)
     # 0448–51, 0473 and 0475 show a dark drive just above each
     # elevator sleeve. Its turned mounting ear lands on the fixed
     # bearing, clear of the moving torque tube and collar.
@@ -420,18 +367,49 @@ def surveyed_laps(assembly, table):
     fin = Cast(meshes["Airframe/Fin"])
     seam = meshes["Airframe/TailServices/DorsalSeam"]
     # Edge traced around the 0473 bolt group and returned into the nose.
-    path = .001*np.array([[-4175,507],[-4151,759],[-4153,764],[-4186,793],
+    path = .001*np.array([[-4151,759],[-4153,764],[-4186,793],
                           [-4302,908],[-4309,919],[-4304,934],[-4281,958]])
     for hand in (-1,1):
+        joint = assembly.group("Airframe/TailServices","cabin_exterior")
+        lap(joint("LapEdge","DorsalJoint"), fin, hand, (-4.166,.500), (-4.151,.759), .82, .019)
+        lap(seam, fin, hand, (-4.151,.759), (-3.908,.784), .76, .016)
         for a,b in zip(path,path[1:]):
             lap(seam, fin, hand, a, b, .76, .016)
-    for surface, name in (("Fin", "TailServices/DorsalSeam"), ("TailCone", "LapJoints")):
-        path = "Airframe/" + surface
-        host = Cast(meshes[path])
-        points = [.001 * np.array([float(r["y_mm"]), float(r["z_mm"])])
-                  for r in rows if r["surface"] == path]
-        for a, b in zip(points, points[1:]):
-            lap(meshes["Airframe/" + name], host, -1, a, b, .65, .022)
+    diagonal_laps(assembly, fin, seam, rows)
+    host = Cast(meshes["Airframe/TailCone"])
+    points = [.001*np.array([float(r["y_mm"]), float(r["z_mm"])])
+              for r in rows if r["surface"] == "Airframe/TailCone"]
+    for a,b in zip(points,points[1:]):
+        lap(meshes["Airframe/LapJoints"], host, -1, a, b, .65, .022)
+
+
+def diagonal_laps(assembly, fin, seam, rows):
+    """Carry the spar lap and its rivets through the title band (0448, 0452, 0473)."""
+    from surfaces import Mesh
+    mesh = assembly.meshes["Airframe/Rivets/Tail"]
+    p = np.vstack(mesh.points).reshape(-1,25,3)
+    n = np.vstack(mesh.normals).reshape(-1,25,3)
+    for side in (-1,1):
+        route = .001*np.array([[float(r["y_mm"]),float(r["z_mm"])] for r in rows
+                              if r["surface"]=="Airframe/Fin" and int(r["side"])==side])
+        for a,b in zip(route,route[1:]):
+            lap(seam,fin,side,a,b,.77,.018)
+        # The two sets of 32 buttons were punched before the final section
+        # width was applied. Identify them by the original forming line.
+        x,y,h = p.mean(axis=1).T
+        start, = np.flatnonzero((x*side>0) & (abs(h-.664)<.006) & (abs(y+4.240)<.006))
+        ix = start + np.arange(32)
+        if np.any(np.diff(h[ix])<.025) or np.any(abs(y[ix]+4.24+.765*(h[ix]-.664))>.024):
+            raise ValueError("fin spar row missing")
+        new = Mesh()
+        head = Fasteners(new)
+        for height in np.linspace(.522,1.673,len(ix)):
+            y0 = np.interp(height,route[:,1],route[:,0])
+            head.head(*fin.seat((y0+.009,height),side))
+        p[ix] = np.vstack(new.points).reshape(-1,25,3)
+        n[ix] = np.vstack(new.normals).reshape(-1,25,3)
+    mesh.points = [p.reshape(-1,3)]
+    mesh.normals = [n.reshape(-1,3)]
 
 
 def survey_wicks(assembly, table):
@@ -481,7 +459,7 @@ def survey_lamp(meshes, table):
         points = np.vstack(part.points)
         weight = 1
         if suffix == "LightShroud":
-            rings = points[:120, 1].reshape(5, 24).mean(1)
+            rings = points[:160, 1].reshape(5, 32).mean(1)
             weight = np.clip((points[:, 1:2] - rings[1]) / (rings[2] - rings[1]), 0, 1)
         part.points = [points + weight * delta]
 

@@ -16,6 +16,7 @@ fn opposing_crescents_and_independent_peak_index() {
             suction_inhg: Some(3. + 4. * u),
             battery_a: Some(120. * u - 60.),
             peak_divisions: 9,
+            ..Default::default()
         };
         assert_eq!(angles(m), [-deg, deg, -deg, deg, -90.]);
     }
@@ -25,6 +26,7 @@ fn opposing_crescents_and_independent_peak_index() {
         suction_inhg: Some(2.99),
         battery_a: Some(-88.),
         peak_divisions: 18,
+        ..Default::default()
     };
     assert_eq!(angles(m), [-126., 126., -126., 121., -59.]);
     assert_eq!(
@@ -37,6 +39,7 @@ fn opposing_crescents_and_independent_peak_index() {
         suction_inhg: Some(3.01),
         battery_a: Some(f64::NAN),
         peak_divisions: 0,
+        ..Default::default()
     };
     assert_eq!(angles(m), [-120.999, 120.966, -120.845, 90., -121.]);
 }
@@ -122,4 +125,41 @@ fn counters_and_clock_digits() {
         w.upper = Some(value);
         assert_eq!(text(Window::Environment, &w), result);
     }
+}
+
+#[test]
+fn opposed_hands_clamp_mirror_and_park_individually() {
+    let pose = |usable_gal, oil_temp_f, oil_psi| {
+        let mut n = InstrumentNeedles::default();
+        Movements {
+            usable_gal,
+            oil_temp_f,
+            oil_psi,
+            ..Default::default()
+        }
+        .pose(&mut n);
+        [116, 117, 118, 119].map(|c| (n.angle_rad(c).to_degrees() * 1000.).round() / 1000.)
+    };
+    for (u, d) in [(0., 121.), (0.5, 90.), (1., 59.), (1.01, 59.)] {
+        assert_eq!(
+            pose([Some(26.5 * u); 2], Some(250. * u), Some(120. * u)),
+            [-d, d, -d, d]
+        );
+    }
+    assert_eq!(
+        pose([None, Some(26.5)], Some(-1.), None),
+        [-126., 59., -121., 126.]
+    );
+    assert_eq!(
+        pose([Some(0.), None], None, Some(0.)),
+        [-121., 126., -126., 121.]
+    );
+    assert_eq!(
+        pose([Some(f64::NAN); 2], Some(f64::INFINITY), None),
+        [-126., 126., -126., 126.]
+    );
+    assert_eq!(
+        pose([Some(18.), Some(23.)], Some(180.), Some(70.)),
+        [-78.887, 67.189, -76.36, 84.833]
+    );
 }
