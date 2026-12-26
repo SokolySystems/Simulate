@@ -1,5 +1,7 @@
 //! Rotor inertia and loss of erection on the conventional installation.
 
+use std::f64::consts::{PI, TAU};
+
 use sim_core::{TICKS_PER_SECOND as S, analog::auxiliary::Switches};
 
 // MM 34-20-00 p 201, operation notes and handling precautions. Measure
@@ -29,6 +31,101 @@ impl Rotor {
     }
 }
 
+// MM 34-20-00 p 201 gives minimum run-up and approximate rundown times,
+// not a speed curve. Assume 95% response in those times. The regulator
+// midpoint is 5 inHg. Assume rotor speed proportional to air jet speed,
+// and hence to the square root of differential pressure.
+const RATED_INHG: f64 = 5.;
+const RESIDUAL: f64 = 0.05;
+const ERECT: f64 = 0.5;
+
+// Measure the exponential from the last pressure change. Equal elapsed
+// ticks at constant pressure give the same answer across step lengths.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Horizon {
+    initial: f64,
+    target: f64,
+    elapsed: u64,
+}
+
+impl Horizon {
+    fn speed(&self) -> f64 {
+        let interval = if self.target > self.initial {
+            VACUUM_RUN
+        } else {
+            COAST
+        };
+        let remaining = RESIDUAL.powf(self.elapsed as f64 / interval as f64);
+        self.target + (self.initial - self.target) * remaining
+    }
+
+    fn step(&mut self, dt: u64, vacuum: Option<f64>, warm: bool) -> f64 {
+        let pressure = vacuum
+            .filter(|v| v.is_finite() && *v > 0.)
+            .unwrap_or_default();
+        let target = (pressure / RATED_INHG).sqrt();
+        if target != self.target {
+            self.initial = if warm { target } else { self.speed() };
+            self.target = target;
+            self.elapsed = 0;
+        }
+        self.elapsed = self.elapsed.saturating_add(dt);
+        self.speed()
+    }
+}
+
+// Assume enough erection torque above half rated speed. Below that,
+// lose authority continuously to the stopped indication at 5%.
+fn erection(speed: f64) -> f32 {
+    ((speed - RESIDUAL) / (ERECT - RESIDUAL)).clamp(0., 1.) as f32
+}
+
+/// Independent card position and slaving error. S13 pp 4–7 gives no
+/// slaving rate. Assume a maximum 30 degrees per second after motor run-up.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Card {
+    angle: Option<f64>,
+    available: u64,
+    aligned: bool,
+}
+
+impl Card {
+    fn drive(&mut self, powered: bool, previous: u64, dt: u64, warm: bool) {
+        if !powered {
+            self.aligned = false;
+            self.available = 0;
+        } else {
+            let wait = if warm {
+                0
+            } else {
+                (COAST - previous).div_ceil(COAST / MOTOR_RUN)
+            };
+            self.available = self.available.saturating_add(dt.saturating_sub(wait));
+        }
+    }
+
+    fn follow(&mut self, target: Option<f32>, ready: bool) {
+        let seconds = std::mem::take(&mut self.available) as f64 / S as f64;
+        let target = target.filter(|v| ready && v.is_finite()).map(f64::from);
+        // A cold instrument starts at its mechanical reference. A running
+        // installation's first sample is already synchronised.
+        let current = *self.angle.get_or_insert(target.unwrap_or_default());
+        let Some(to) = target else {
+            self.aligned = false;
+            return;
+        };
+        let error = (to - current + PI).rem_euclid(TAU) - PI;
+        let limit = seconds * 30_f64.to_radians();
+        // Allow for rounding either f32 input across the north seam.
+        self.aligned = error.abs() <= limit + TAU * f64::from(f32::EPSILON);
+        self.angle = Some(if self.aligned {
+            to
+        } else {
+            (current + error.clamp(-limit, limit)).rem_euclid(TAU)
+        });
+    }
+}
+
 /// Speed and validity of the independent drives. The ball has no electrical feed.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Gyros {
@@ -38,19 +135,22 @@ pub struct Gyros {
     pub turn_ready: bool,
     /// Remote electric heading reference up to speed and available.
     pub heading_ready: bool,
+    /// Speed relative to the nominal 5 inHg drive.
+    pub horizon_speed: f64,
+    /// Mechanical heading behind HDG while invalid or still synchronising.
+    pub held_heading_rad: Option<f32>,
     /// Fraction of normal horizon response, zero at the stopped indication.
     pub erection: f32,
 }
 
 /// Per-installation rotor state, included in the plant snapshot.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Rotors {
     initialized: bool,
     turn: Rotor,
     heading: Rotor,
-    horizon: Rotor,
-    coasting: bool,
-    recovery: u64,
+    horizon: Horizon,
+    card: Card,
 }
 
 impl Rotors {
@@ -68,34 +168,30 @@ impl Rotors {
         let turn = powered && !switches.failed_turn_feed;
         let heading = powered && switches.avionics && !switches.failed_heading;
         let turn_speed = self.turn.step(dt, turn, warm, MOTOR_RUN);
+        self.card.drive(heading, self.heading.speed, dt, warm);
         self.heading.step(dt, heading, warm, MOTOR_RUN);
-        let vacuum = suction.is_some_and(|v| (4.5..=5.5).contains(&v));
-        let erection = self.horizon_response(dt, vacuum, warm);
+        let horizon_speed = self.horizon.step(dt, suction, warm);
         Gyros {
             turn_speed,
             turn_ready: turn && self.turn.speed == COAST,
             heading_ready: heading && self.heading.speed == COAST,
-            erection,
+            horizon_speed,
+            held_heading_rad: self.held(),
+            erection: erection(horizon_speed),
         }
     }
 
-    fn horizon_response(&mut self, dt: u64, vacuum: bool, warm: bool) -> f32 {
-        // MM 34-20-00 p 201 D: interrupted run-down delays re-erection.
-        // Assume the same recovery slope as a cold start, with a delay
-        // proportional to residual spin. Never jump the indicated attitude.
-        if vacuum && self.coasting && self.horizon.speed > 0 {
-            self.recovery = self.horizon.speed / (COAST / VACUUM_RUN);
-        }
-        self.coasting = !vacuum;
-        let elapsed = if vacuum {
-            let delay = dt.min(self.recovery);
-            self.recovery -= delay;
-            dt - delay
-        } else {
-            self.recovery = 0;
-            dt
-        };
-        self.horizon.step(elapsed, vacuum, warm, VACUUM_RUN)
+    fn held(&self) -> Option<f32> {
+        self.card
+            .angle
+            .filter(|_| !self.card.aligned)
+            .map(|v| v as f32)
+    }
+
+    /// Consume only the simulated time for which the electric rotor was ready.
+    pub(super) fn follow(&mut self, target: Option<f32>, out: &mut Gyros) {
+        self.card.follow(target, out.heading_ready);
+        out.held_heading_rad = self.held();
     }
 }
 
@@ -105,7 +201,8 @@ impl Gyros {
     pub fn apply(self, panel: &mut sim_core::analog::Panel) {
         panel.turn_flag = !self.turn_ready;
         panel.coordinator_rad_s = panel.coordinator_rad_s.map(|rate| rate * self.turn_speed);
-        if !self.heading_ready {
+        panel.held_heading_rad = self.held_heading_rad;
+        if !self.heading_ready || self.held_heading_rad.is_some() {
             panel.magnetic_rad = None;
         }
         if self.erection < 1. {

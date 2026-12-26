@@ -160,3 +160,60 @@ fn installed_warning_shutters_and_glide_bugs_follow_validity()
     assert_eq!(visible(&art), [true, true, true, false]);
     Ok(())
 }
+
+#[test]
+fn held_rose_and_bearing_survive_the_supply_cut_while_shutters_travel()
+-> Result<(), Box<dyn std::error::Error>> {
+    use sim_core::{SimInstant, TICKS_PER_SECOND, TickSpan, analog::auxiliary::Windows};
+    use sim_indicate::analog::auxiliary::ReceiverMotion;
+
+    let asset = UsdAircraftAsset::embedded_c172s_n172sp()?;
+    let mut art = AirframeArticulation::default();
+    let mut motion = ReceiverMotion::default();
+    let get = |draws: &[crate::usd_aircraft::UsdPartDraw], name: &str| {
+        draws.iter().find_map(|draw| {
+            let part = asset.parts().get(draw.part_index)?;
+            part.prim_path
+                .ends_with(name)
+                .then_some((draw.part_to_aircraft, draw.opacity))
+        })
+    };
+    let n = &mut art.instrument_needles;
+    n.auxiliary = Some(Windows {
+        avionics_powered: true,
+        ..Default::default()
+    });
+    n.analog.magnetic_rad = Some(1.3);
+    n.analog.bug_rad = Some(0.4);
+    n.analog.adf.bearing_rad = Some(4.2);
+    n.analog.coordinator_rad_s = Some(0.);
+    motion.pose(n, SimInstant::START);
+    let on = asset.evaluate_draws(&art, SlotCameraRole::PilotEye);
+    let n = &mut art.instrument_needles;
+    n.auxiliary = Some(Windows::default());
+    n.analog.held_heading_rad = n.analog.magnetic_rad.take();
+    n.analog.turn_flag = true;
+    let at = |ticks| SimInstant::START.advanced(TickSpan::from_ticks(ticks));
+    motion.pose(n, at(TICKS_PER_SECOND / 20));
+    let moving = asset.evaluate_draws(&art, SlotCameraRole::PilotEye);
+    motion.pose(&mut art.instrument_needles, at(TICKS_PER_SECOND / 10));
+    let off = asset.evaluate_draws(&art, SlotCameraRole::PilotEye);
+    for suffix in [
+        "/heading/Plate1",
+        "/heading/Plate2/0",
+        "/heading/Plate7/0",
+        "/adf/indicator/Plate1",
+        "/adf/indicator/Plate2/0",
+    ] {
+        let before = get(&on, suffix).ok_or("missing live indication")?;
+        assert_eq!(get(&moving, suffix), Some(before));
+        assert_eq!(get(&off, suffix), Some(before));
+    }
+    for suffix in ["/turn/Plate5/0", "/heading/Plate11/0"] {
+        assert!(get(&on, suffix).is_none());
+        let (_, full) = get(&off, suffix).ok_or("missing flag")?;
+        let (_, half) = get(&moving, suffix).ok_or("missing transition")?;
+        assert!(full > 0. && (half - 0.5 * full).abs() < 1e-6);
+    }
+    Ok(())
+}

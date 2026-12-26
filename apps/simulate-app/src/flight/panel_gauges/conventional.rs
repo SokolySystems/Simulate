@@ -25,6 +25,16 @@ impl Flight {
         }
     }
 
+    /// Resolve the physical card once per heading sample, never per render.
+    pub(in crate::flight) fn follow_heading(&mut self) {
+        if self.conventional_panel() {
+            let heading = self.gauges.needles().analog.magnetic_rad;
+            if let Some(block) = self.plant_block_mut() {
+                block.follow_heading(heading);
+            }
+        }
+    }
+
     /// Project the latest physics sample into the display pose without stepping.
     pub(in crate::flight) fn pose_engine_bank(&self, art: &mut AirframeArticulation) {
         if !self.conventional_panel() {
@@ -33,7 +43,13 @@ impl Flight {
         let Mode::Free { world, .. } = &self.mode else {
             return;
         };
-        let bank = world.session().and_then(|s| s.block().engine_bank());
+        let block = world.session().map(|s| s.block());
+        let bank = block.and_then(|b| b.engine_bank());
+        if let Some(hands) = block.and_then(|b| b.bank_hands()) {
+            hands.pose(&mut art.instrument_needles);
+        } else {
+            Movements::default().pose(&mut art.instrument_needles);
+        }
         let readings = bank.map(|b| {
             let utc = self.epoch.utc_at(self.now()).ok().map(|t| t.unix_seconds());
             b.read(
@@ -50,17 +66,6 @@ impl PanelGauges {
         let needles = &mut art.instrument_needles;
         needles.auxiliary = Some(data.windows);
         data.gyros.apply(&mut needles.analog);
-        Movements {
-            usable_gal: data.usable_gal,
-            oil_psi: data.oil_psi,
-            oil_temp_f: data.oil_temp_f,
-            egt_f: data.egt_f,
-            flow_gph: data.flow_gph,
-            suction_inhg: data.suction_inhg,
-            battery_a: data.battery_a,
-            peak_divisions: data.peak_divisions,
-        }
-        .pose(needles);
         let [engine, ..] = art.gauges.engines;
         if !engine.sources.rpm || !engine.rpm.is_finite() || engine.rpm < 0. {
             for g in self.gauges.iter().filter(|g| g.source == Source::Rpm(0)) {
@@ -80,6 +85,13 @@ mod tests {
     };
     use sim_scenario::SimTimeScale;
 
+    fn settle(f: &mut Flight) -> Result<(), crate::error::AppSimError> {
+        for _ in 0..18 {
+            f.advance_by(0.04, ControlInputs::default(), SimTimeScale::RealTime)?;
+        }
+        Ok(())
+    }
+
     #[test]
     fn live_clock_uses_epoch_and_sender_fault_parks_only_one_hand()
     -> Result<(), crate::error::AppSimError> {
@@ -89,7 +101,15 @@ mod tests {
             s.auxiliary = Switches::new(true);
             s.auxiliary.failed_senders = [true, false];
         });
+        // The fault starts flashing immediately, before the needle parks.
         f.advance_by(0.04, ControlInputs::default(), SimTimeScale::RealTime)?;
+        assert!(
+            f.display_articulation()
+                .instrument_needles
+                .auxiliary
+                .is_some_and(|w| w.warnings.fuel == [true, false])
+        );
+        settle(&mut f)?;
         let n = f.display_articulation().instrument_needles;
         let utc = f
             .epoch
@@ -103,15 +123,20 @@ mod tests {
                 .map(|t| (t.mode, t.seconds)),
             utc.map(|s| (Timing::Universal, s))
         );
-        assert!(
-            n.auxiliary
-                .is_some_and(|w| w.warnings.fuel == [true, false])
-        );
         assert!((n.angle_rad(116).to_degrees() + 126.).abs() < 0.001);
         assert!((58.999..=121.001).contains(&n.angle_rad(117).to_degrees()));
         assert_eq!(n, f.display_articulation().instrument_needles);
         f.update_system_controls(|s| s.auxiliary.battery = false);
         f.advance_by(0.04, ControlInputs::default(), SimTimeScale::RealTime)?;
+        let moving = f.display_articulation().instrument_needles;
+        assert!(moving.analog.turn_flag);
+        assert!(moving.angle_rad(117) > n.angle_rad(117));
+        assert!(moving.angle_rad(117).to_degrees() < 126.);
+        assert_eq!(
+            moving.analog.held_heading_rad,
+            n.analog.held_heading_rad.or(n.analog.magnetic_rad)
+        );
+        settle(&mut f)?;
         let off = f.display_articulation().instrument_needles;
         assert!(
             off.auxiliary
@@ -136,7 +161,7 @@ mod tests {
             s.auxiliary.failed_oil_temperature = true;
             s.auxiliary.failed_senders = [false, true];
         });
-        f.advance_by(0.04, ControlInputs::default(), SimTimeScale::RealTime)?;
+        settle(&mut f)?;
         let n = f.display_articulation().instrument_needles;
         assert!(n.analog.magnetic_rad.is_none());
         assert!(n.analog.coordinator_rad_s.is_some());
@@ -145,6 +170,34 @@ mod tests {
         assert!((n.angle_rad(118).to_degrees() + 126.).abs() < 0.001);
         assert!((-121.001..=-58.999).contains(&n.angle_rad(116).to_degrees()));
         assert!((58.999..=121.001).contains(&n.angle_rad(119).to_degrees()));
+        Ok(())
+    }
+
+    #[test]
+    fn glass_trainer_patrol_and_fighter_bypass_the_conventional_bank()
+    -> Result<(), crate::error::AppSimError> {
+        let mut flight = Flight::new()?;
+        flight.select_livery("c172s", "n642sp")?;
+        for vehicle in [
+            FreeFlightVehicle::JsbsimC172,
+            FreeFlightVehicle::JsbsimC172p,
+            FreeFlightVehicle::JsbsimWp3d,
+            FreeFlightVehicle::JsbsimP38g,
+        ] {
+            flight.select_vehicle(vehicle)?;
+            assert!(!flight.conventional_panel());
+            flight.advance_by(0.04, ControlInputs::default(), SimTimeScale::RealTime)?;
+            let needles = flight.display_articulation().instrument_needles;
+            assert_eq!(needles.analog, flight.gauges.needles().analog);
+            assert_eq!(needles.analog.held_heading_rad, None);
+            assert_eq!(needles.analog.travel, None);
+            assert_eq!(needles.auxiliary, None);
+            assert!(
+                flight
+                    .plant_block_mut()
+                    .is_some_and(|b| b.engine_bank().is_none() && b.bank_hands().is_none())
+            );
+        }
         Ok(())
     }
 }

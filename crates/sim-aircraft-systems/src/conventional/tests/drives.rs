@@ -126,36 +126,6 @@ fn electric_flags_run_up_on_different_feeds_and_coast() {
 }
 
 #[test]
-fn horizon_uses_common_vacuum_and_retains_partial_speed_on_restore() {
-    let mut bank = Bank::default();
-    let mut s = SystemControls::running_defaults();
-    let g = engines(2400., 60.);
-    let warm = run(&mut bank, 0, &g, &s).gyros;
-    assert!(warm.heading_ready && warm.turn_ready && warm.erection == 1.);
-    s.auxiliary.failed_pumps = [true, false];
-    s.auxiliary.battery = false;
-    let one = run(&mut bank, 900 * S, &g, &s).gyros;
-    assert!(!one.heading_ready && !one.turn_ready && one.erection == 1.);
-    s.auxiliary.battery = true;
-    s.auxiliary.failed_pumps = [true; 2];
-    let half = run(&mut bank, 450 * S, &g, &s).gyros;
-    assert!(half.turn_ready && half.heading_ready && half.erection == 0.5);
-    let mut restored = bank.clone();
-    assert_eq!(run(&mut bank, 450 * S, &g, &s).gyros.erection, 0.);
-    s.auxiliary.failed_pumps = [false; 2];
-    let low = engines(1079.99, 60.);
-    let adequate = engines(1080.01, 60.);
-    assert_eq!(run(&mut bank, 180 * S, &low, &s).gyros.erection, 0.);
-    assert!(run(&mut bank, 179 * S, &adequate, &s).gyros.erection < 1.);
-    assert_eq!(
-        run(&mut bank, S, &engines(1080., 60.), &s).gyros.erection,
-        1.
-    );
-    assert_eq!(run(&mut restored, 1, &g, &s).gyros.erection, 0.5);
-    assert_eq!(run(&mut restored, 180 * S, &g, &s).gyros.erection, 1.);
-}
-
-#[test]
 fn falling_horizon_holds_at_rest_and_never_moves_the_ball() {
     use sim_core::analog::Panel;
     let mut raw = Panel {
@@ -178,7 +148,10 @@ fn falling_horizon_holds_at_rest_and_never_moves_the_ball() {
     assert!(shown.turn_flag);
     assert_eq!(shown.lateral_m_s2, Some(-1.));
     assert_eq!(shown.magnetic_rad, Some(2.));
-    assert_eq!(shown.attitude_rad, Some([0.6, (-5_f32).to_radians()]));
+    let fall = ((0.5 - 0.05_f32.sqrt()) / 0.45).powi(2);
+    assert!(shown.attitude_rad.is_some_and(|[roll, pitch]| {
+        (roll - 0.8 * (1. - fall)).abs() < 1e-6 && (pitch.to_degrees() + 20. * fall).abs() < 1e-5
+    }));
     sys.auxiliary.failed_heading = true;
     let stopped = run(&mut bank, 450 * S, &g, &sys).gyros;
     stopped.apply(&mut raw);
@@ -190,24 +163,6 @@ fn falling_horizon_holds_at_rest_and_never_moves_the_ball() {
     let mut absent = Panel::default();
     stopped.apply(&mut absent);
     assert_eq!(absent.attitude_rad, None);
-}
-
-#[test]
-fn rated_vacuum_band_includes_both_limits_and_rejects_missing_drive() {
-    for (vacuum, fraction) in [
-        (None, 0.),
-        (Some(f64::NAN), 0.),
-        (Some(4.499), 0.),
-        (Some(4.5), 1.),
-        (Some(4.501), 1.),
-        (Some(5.499), 1.),
-        (Some(5.5), 1.),
-        (Some(5.501), 0.),
-    ] {
-        let mut rotors = gyros::Rotors::default();
-        let out = rotors.step(180 * S, false, false, Switches::default(), vacuum);
-        assert_eq!(out.erection, fraction);
-    }
 }
 
 #[test]
