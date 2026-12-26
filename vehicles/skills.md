@@ -321,6 +321,7 @@ cargo test -p sim-pack --test p38g_flight_test engine_operating_points -- --igno
 - 用 `sim:relief` 指定皮革、織布、織帶、絨毛與磨耗（`leather`、`tweed`、`webbing`、`fleece`、`handled` 等，見 `Relief`），`sim:grainPitchM` 記圖樣間距，`ribbed` 與 `cellular` 另需紋理座標。同一作動組內仍須按材質拆分，核對合成後的材質綁定，避免小開關的鍍鉻件覆蓋整根深色軸。
 - 機翼前緣基準只取固定翼面。翼面附件用 `wing_hardware`，活動蒙皮與其壓筋共用鉸鏈。修改站位後核對 `EYEPOINT`、三輪接地、支柱壓縮、塗裝貼合與飛行視角。安裝後重建內嵌 AO 表，再清除候選路徑設定重跑模擬器，確認交付版本與候選一致。
 - [N172SP 儀表配置](c172s/design/analog_panel.json) 宣告分層錶面、接收機與安裝位置。兩尾號各核對註冊號牌與視線。僅 N172SP 比對類比儀表照片與 `approach_radios`、`approach_obs`、`approach_loss` 三種讀數。改動 Indicate 圖層時先[重匯資料並測試](../adapters/sim-indicate/assets/light-aircraft/README.md)。
+- 172S 活動件要在組合後量測。將儀表板局部座標經安裝基準與座艙座標轉換一次，用固定鉸軸兩端驗證開度 0、25、50、75、100 %。配對儀表檢查交叉指針與軸帽間隙，動態字窗不留固定字樣。
 - [N642SP 儀表配置](c172s/design/glass_panel.json) 以安裝面中心、傾角、外框及發光區尺寸定位，各數值註明來源與不確定性。每個 `Screen` 只含發光區四角，駕駛左上角對應 `st=(0,0)`。玻璃、外框及各可動件分開建模，旋鈕各環、按鍵與滾輪各自以軸心為原點。用 `check_canopy.py` 投影駕駛側操縱盤及遮光罩，再看 `main_display`。用 `fit_panel.py` 重算相機與保留點殘差。安裝後執行 `cargo test -p sim-maplibre --lib regenerate_172s_tables -- --ignored`，重新編譯，再核對兩個尾號的光照。
 - 儀表面沿用 `…/<slot>/<instrument>`。活動底卡可置於 `…/<slot>/<instrument>/Card0/<paint>`，由同一個 Indicate 卡片通道決定旋轉、位移與可見性。重新佈局共用儀表包時一併核對所有引用它的套件雜湊，並檢查沒有 3D 儀表槽的同型機。
 

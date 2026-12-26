@@ -3,6 +3,7 @@
 import numpy as np
 from cabin_stations import FLOOR, PANEL_FRAME, to_survey, tread_centre
 from switch_panel import legend, washer
+import panel_sheet
 from surfaces import (
     X,
     Y,
@@ -307,8 +308,14 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn, *, parked_lead=False)
                 washer(fixed, px, pz, .0036)
             elif side > 0:
                 # Upper screws on the return, visible under the roll in 0416.
-                px, pz = (.2200, .0761) if u < 0 else (.2488, .0785)
-                washer(fixed, px, pz, .0036)
+                if u < 0:
+                    # Align with the lower ear at the socket flange depth.
+                    # The steep views alone confound the seat height and X.
+                    setback = panel_sheet.setback(.22032, .07530)
+                    washer(fixed, .22032, .07530, .0036,
+                           y=column_y-setback, boss=.6064+setback-column_y)
+                else:
+                    washer(fixed, .2488, .0785, .0036)
             elif u < 0 and v < 0:
                 washer(fixed, -.2463, .0307, .0036)
             else:
@@ -1170,6 +1177,12 @@ def tread(pedal, centre, up, port):
             across = unit(X + .0074*Y + .018*Z)
             rise = unit(up - .0097*Y)
         rise = unit(rise - np.dot(rise, across)*across)
+    # Midlines of the three rows in 0406 put the pilot casting 2.1 mm
+    # down the face, with a 29.4 mm pitch. Keep the separate heel land.
+    spacing = .02865
+    if centre[0] < 0:
+        pivot = pivot - .0021*rise
+        spacing = .0294
     face = np.cross(across, rise)
     plate = pedal("Scuffed", "Charcoal")
     sections = []
@@ -1180,7 +1193,7 @@ def tread(pedal, centre, up, port):
     plate.loft(sections)
     for row, pitch in enumerate((.02965, .0269, .02448)):
         for col in (-1.5, -.5, .5, 1.5):
-            p = pivot + col*pitch*across + (row-1)*.02865*rise
+            p = pivot + col*pitch*across + (row-1)*spacing*rise
             frame = (across, -face, rise)
             pedal("Retainer", "WornEdges").box(p-.002*face, (pitch-.002, .004, .026),
                                                 .0035, 2, frame, .001, seated=True)

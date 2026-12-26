@@ -4,6 +4,7 @@ from contextlib import contextmanager
 
 import numpy as np
 import panel_sheet
+from pxr import UsdGeom
 from surfaces import X, Y, Z, knurl_grip, retaining_screw, rounded
 
 FACE = .595
@@ -16,7 +17,7 @@ PATH = "Cabin/InstrumentPanel/Placards/"
 
 
 @contextmanager
-def inclined_fascia(assembly):
+def inclined_fascia(assembly, lid_angle=0.):
     """Rotate the lower bank, lettering and slides together about the throttle row.
 
     0411–13 locate the top and bottom flap fasteners at Y=611 and
@@ -52,13 +53,35 @@ def inclined_fascia(assembly):
             normals[:] = normals @ basis
         material, role, joints, text = assembly.metadata[name]
         if joints:
-            aligned = [(key, mount(anchor), axis @ basis, scale, slide)
-                       for key, anchor, axis, scale, slide in joints]
+            aligned = []
+            for key, anchor, axis, scale, slide in joints:
+                vector = axis @ basis
+                if key == "glove_box":
+                    pin = mount(anchor + .071*X) - mount(anchor - .071*X)
+                    vector = pin / np.linalg.norm(pin)
+                    if lid_angle:
+                        # Inspection layers use the same rigid motion as the runtime.
+                        preview_lid(mesh, mount(anchor), vector, lid_angle + .087)
+                        continue
+                aligned.append((key, mount(anchor), vector, scale, slide))
             assembly.metadata[name] = material, role, aligned, text
 
 
-def washer(part, x, z, radius=.0057, y=.6064):
+def preview_lid(mesh, pivot, axis, angle):
+    """Rotate the diagnostic copy about the mounted pin, not the unraked pattern."""
+    x, y, z = axis
+    cross = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    turn = np.eye(3) + np.sin(angle)*cross + (1-np.cos(angle))*(cross @ cross)
+    for points, normals in zip(mesh.points, mesh.normals, strict=True):
+        points[:] = (points-pivot) @ turn.T + pivot
+        normals[:] = normals @ turn.T
+
+
+def washer(part, x, z, radius=.0057, y=.6064, boss=0.):
     centre = np.array([x, y + panel_sheet.setback(x, z), z])
+    if boss:
+        # Raised seat underneath the cup on the two starboard returns.
+        part("Cup", "WasherSeats").bar(centre, centre+boss*Y, radius*1.13, 16)
     # Frosted nylon with a countersunk steel head below the top rim.
     profile = [(0, 1.17), (.0012, 1.18), (.0021, 1.03), (.0021, .69),
                (.0008, .48), (0, .48)]
@@ -98,9 +121,10 @@ def centre_outlet(part):
 
 def usb(part, x, z, spacing=.008):
     c = np.array([x, .6064 + panel_sheet.setback(x, z), z])
-    part("BlackGloss").bar(c, c - .004 * Y, .015)
+    # The chromed socket inserts project 5 mm behind the escutcheon.
+    part("BlackGloss").bar(c, c - .005 * Y, .015)
     for i, w in enumerate((.010, .014)):
-        p = c + (.5 - i) * spacing * Z - .004 * Y
+        p = c + (.5 - i) * spacing * Z - .005 * Y
         part("Brushed").box(p, (w + .002, .001, .006), .002)
         part("HardRubber").box(p - .0006 * Y, (w, .001, .0048), .0015)
         part("Blue").box(p - .0012 * Y, (w * .85, .0006, .0015), .0005)
@@ -134,7 +158,7 @@ def fittings(assembly, part):
     part("Crackle", "LeftReturn").box((-.476, .590, -.146), (.040, .038, .020), .008, 4, bevel=.005)
     for x in (-.3679, -.2392, -.11332, -.00374):
         washer(part, x, np.interp(x, [-.36788, -.2392, -.11332, 0], [-.0196, -.02085, -.02075, -.02137]))
-    for x, z in ((.18168, -.01992), (.22785, -.01928), (.24206, -.02060),
+    for x, z in ((.18168, -.01992), (.22814, -.02113), (.24206, -.02060),
                  (.32825, -.01911), (.41552, -.01905)):
         washer(part, x, z)
     for x in (-.328, -.229, -.113, .0, .180, .288, .377):
@@ -155,8 +179,9 @@ def fittings(assembly, part):
     flange.sweep(spine + [-.001, .007, 0], 1., Y, section=rounded(.014, .036, .003, 3))
     flange.sweep(spine + [.008, -.0015, 0], 1., Y, section=rounded(.019, .010, .004, 4))
     retaining_screw(part, np.array([.487, .610, .123]), radius=.003, seated=True)
-    for x, y, z in ((.503, .61915, -.004), (.504, .614, .08985)):
-        washer(part, x, z, .0038, y - panel_sheet.setback(x, z))
+    washer(part, .50127, -.00304, .0038,
+           .61687 - panel_sheet.setback(.50127, -.00304), boss=.004)
+    washer(part, .504, .08985, .0038, .614 - panel_sheet.setback(.504, .08985))
     # Butt joints below the column cups, measured at both ends on the
     # curved sheet. The port pair straddles the cable exit.
     for x, top in ((-.247, .013), (-.2211, .014), (.2377, .0065)):
@@ -169,14 +194,17 @@ def fittings(assembly, part):
 def service_panel(assembly, part):
     """The three accessories have distinct mounting depths on the curved end sheet."""
     # The two columns of plate centres line up only in a straight-on view.
-    # Set out the blue plate by its four screws in 0393, 0397 and 0411–13.
-    trim = np.array([.43871, .613865, .17976])
+    # Fit the label and four plate screws from 0411–13. Reserve 0393/97 for checks.
+    trim = np.array([.44001, .613145, .1795])
     along = np.array([1., .053, -.0145])
     along /= np.linalg.norm(along)
     normal = np.array([-.053, 1., 0.])
     normal /= np.linalg.norm(normal)
-    part("Ivory", "ServiceLabel").box(trim + .00045 * normal, (.0559, .0009, .02738),
+    part("Ivory", "ServiceLabel").box(trim + .00045 * normal, (.0559, .0009, .02626),
                                        .002, 4, (along, normal, np.cross(along, normal)))
+    # Back the tag to the curved panel rather than leaving its outboard edge floating.
+    part("Ivory", "ServiceMount").box(trim + .0031*normal, (.055, .0046, .0254),
+                                        .0018, 3, (along, normal, np.cross(along, normal)))
     # Plain ruled fields on the service sticker. Leave the identifier blank.
     up = np.cross(along, normal)
     dark = part("Retainer", "ServiceInk")
@@ -187,13 +215,13 @@ def service_panel(assembly, part):
         dark.bar(a + .001 * start * along, a + .001 * end * along,
                  .00063 if level == 0 else .00032, 5)
     centre_outlet(part)
-    usb(part, .44028, .04464, .0095)
-    c = np.array([.43963, .61503, .13992])
+    usb(part, .43764, .04511, .0095)
+    c = np.array([.44008, .61439, .13962])
     part("HardRubber").box(c + .0008 * Y, (.033, .003, .0505), .002)
     part("Blue").box(c - .0006 * Y, (.031, .0008, .049), .002)
     for sign in (-1, 1):
         for level in (-1, 1):
-            screw = c + sign * (.01395 * X - .00053 * Y) + .02226 * level * Z
+            screw = c + sign * (.01314 * X - .00053 * Y) + .02206 * level * Z
             retaining_screw(part, screw, radius=.002, seated=True)
     part("BlackGloss").revolve(c, -Y, [(.001, .012), (.008, .012), (.012, .010)])
     part("HardRubber").box(c - .013 * Y, (.009, .006, .024), .003)
@@ -550,7 +578,7 @@ def starter_plate(assembly, part):
             points[:, 2] += .017 * x - .00115
 
 
-def glovebox(part, angle=0.):
+def glovebox(assembly, part):
     """0395–96 shut, 0398 and 0409 open. Rotate the lid and its catch about the piano hinge."""
     # Reveal and folded liner behind the opening in the inclined fascia.
     shell = part("DoorTrim", "Glovebox")
@@ -569,22 +597,29 @@ def glovebox(part, angle=0.):
     # The exposed hinge leaf stands ahead of the folded lower edge in
     # both open and closed views. The lock end of the lid sits flush.
     hinge = np.array([.3745, .5845, -.1058])
-    part("Crackle").box(hinge + .007 * Y - .003 * Z, (.148, .015, .005), .0015, 3)
-    if not angle:
-        angle = -.087
+    # Leave space under the 2.36 mm knuckles, including the open stop.
+    part("Crackle").box(hinge + .008 * Y - .0048 * Z, (.148, .011, .004), .00125, 3)
+    path = "Cabin/InstrumentPanel/GloveBoxLid"
+    UsdGeom.Xform.Define(assembly.stage, "/C172/" + path)
+    # inclined_fascia maps the endpoints rather than just rotating X. An
+    # open inspection layer has no additional runtime motion.
+    joints = [("glove_box", hinge, X, np.deg2rad(98.) + .087, False)]
+    moving = assembly.group(path, "cockpit_control", joints)
+    angle = -.087
     through = Y * np.cos(angle) + Z * np.sin(angle)
     up = np.cross(X, through)
     axes = (X, through, up)
-    part("Crackle", "Lid").box(hinge + .0355 * up - .0025 * X, (.148, .0025, .071),
+    moving("Crackle", "Lid").box(hinge + .0368 * up - .0025 * X, (.148, .0025, .0684),
                                .003, 4, axes, .0008)
     # The alternating leaves rotate about a common pin, on the
     # lower fold of the bin. Only the odd leaves travel with the lid.
     part("Alloy", "HingePin").bar(hinge - .071 * X, hinge + .071 * X, .0011, 10)
     for j in range(7):
         a = hinge + (.020 * j - .070) * X
-        knuckle = part("BluedSteel", "LidHinge" if j % 2 else "BoxHinge")
-        knuckle.revolve(a, X, [(0., .00115), (0., .00236),
-                                (.0195, .00236), (.0195, .00115)], 10, True)
+        knuckle = moving("BluedSteel", "LidHinge") if j % 2 else part("BluedSteel", "BoxHinge")
+        # The bore's apothem must clear the 1.10 mm pin even between flats.
+        knuckle.revolve(a, X, [(0., .00123), (0., .00236),
+                                (.0195, .00236), (.0195, .00123)], 10, True)
         if j % 2:
             knuckle.box(a + .00975 * X + .005 * up + .0014 * through,
                         (.0195, .001, .008), axes=axes)
@@ -592,16 +627,16 @@ def glovebox(part, angle=0.):
             knuckle.box(a + .00975 * X + .005 * Y - .0016 * Z, (.0195, .008, .001))
     part("Alloy", "Keeper").box((.390, .604, -.037), (.015, .012, .003), .001, 2)
     lock = hinge + .0523 * up
-    part("BlackGloss").bar(lock - .003 * through, lock, .009, 24)
-    part("BlackGloss").box(lock - .005 * through, (.008, .007, .016), .0025, 4, axes, .002)
-    part("Alloy").bar(lock, lock + .002 * through, .009, 24)
-    part("BlackGloss").bar(lock + .002 * through, lock + .021 * through, .0038, 16)
-    part("BlackGloss").sweep([lock + .020 * through, lock + .022 * through + .009 * X,
+    moving("BlackGloss", "Catch").bar(lock - .003 * through, lock, .009, 24)
+    moving("BlackGloss", "Catch").box(lock - .005 * through, (.008, .007, .016), .0025, 4, axes, .002)
+    moving("Alloy", "Lock").bar(lock, lock + .002 * through, .009, 24)
+    moving("BlackGloss", "Catch").bar(lock + .002 * through, lock + .021 * through, .0038, 16)
+    moving("BlackGloss", "Catch").sweep([lock + .020 * through, lock + .022 * through + .009 * X,
                               lock + .017 * through + .015 * X, lock + .017 * through + .021 * X],
                              .0026, up, 10)
 
 
-def lower_panel(assembly, part, lid_angle=0.):
+def lower_panel(assembly, part):
     panel = part("Crackle")
     loops = [np.array([[x, y, -.1315], [x, .629, -.1315],
                        [x, .629, -.0265], [x, y, -.0265]])
@@ -612,7 +647,7 @@ def lower_panel(assembly, part, lid_angle=0.):
     panel.box((.3805, .612, -.030), (.167, .034, .007), .002)
     panel.box((.3805, .612, -.120), (.167, .034, .023), .002)
     panel.box((.455, .612, -.071), (.019, .034, .076), .001)
-    glovebox(part, lid_angle)
+    glovebox(assembly, part)
     part("Crackle").box((.008, .612, -.127), (.198, .034, .036), .012, 5, bevel=.002)
     # Padded lower returns step forward beside the pedestal (0396, 0410).
     # Sections of the rolled edge in the switch plane, before rake.

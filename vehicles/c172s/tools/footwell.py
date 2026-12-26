@@ -549,8 +549,8 @@ def carpet_edges(part):
                                                  (.009, .751, .009 + rise), .002, 2)
                 # The rounded running surfaces overhang the inboard
                 # flange. Their worn edges hide part of the drilled row.
-                crown = centre + sign*.00525*X + .0118*Z
-                part("Runner", "TrackLip").bar(crown-.374*Y, crown+.374*Y, .00168, 12)
+                crown = centre + sign*.0069*X + .0111*Z
+                part("Runner", "TrackLip").bar(crown-.374*Y, crown+.374*Y, .00215, 12)
 
 
 def yarn_ends(part):
