@@ -24,6 +24,7 @@ import skin_rivets
 import skin_access
 import skin_features
 import skin_join
+import skin_finish
 import wing_lamps
 import stations
 from surfaces import Assembly, FINISHES
@@ -36,6 +37,7 @@ FINISHES.update(
         "Rivet": ((0.701, 0.707, 0.724), 0.13, 0.258),
         "Baffle": ((0.065, 0.066, 0.068), 0.34, 0.51),
         "HeaderBond": ((.009, .012, .016), 0., .24),
+        "ValveAlloy": ((.408, .318, .214), .49, .52),
         "PitotAlloy": ((.317, .306, .294), .45, .5),
         "WhipSteel": ((.51, .536, .55), .75, .32),
         "TurnedAluminium": ((.51, .532, .566), .68, .29),
@@ -53,6 +55,7 @@ FINISHES.update(
         "RotorRust": ((.365, .179, .107), .06, .78),
         "BrakeCasting": ((.281, .219, .18), .09, .72),
         "AxleSteel": ((.434, .354, .273), .06, .74),
+        "Patina": ((.57, .554, .523), .045, .58),
         "PaintLap": ((.737, .746, .756), .02, .34),
         "LapEdge": ((.295, .274, .244), .04, .65),
         "Heat": ((0.114, 0.099, 0.093), 0.79, 0.41),
@@ -63,7 +66,8 @@ FINISHES.update(
 GRAIN = {"GripBlack": .0011, "GripPrimer": .0042, "RunwayDust": .0025, "DryRubber": .0014, "RotorRust": .002,
          "BrakeCasting": .0017, "AxleSteel": .0011, "LapEdge": .003, "OxidisedClamp": .0018}
 
-FINE = ("StaticPlate", "ExposedHeads", "HingeLeaf", "StepTread", "StepWorn",
+FINE = ("RivetDishes", "SumpTrace", "PinTrace", "FillerWear", "FilletWashers",
+        "StaticPlate", "ExposedHeads", "HingeLeaf", "StepTread", "StepWorn",
         "PressingsRib", "StaticLegend", "StaticPlacard", "Fasteners", "Pressings",
         "Bushing", "FixedKnuckles", "Hinge", "HingeHeads", "OilRings",
         "OilButtons", "LapJoints", "DoorSeal", "DoorRebates", "CuffBoltsLeft",
@@ -158,6 +162,7 @@ def build(output, inside=None):
     skin_nose_gear.install(assembly)
     skin_rivets.surveyed_tail(assembly)
     skin_fittings.install_receiver(assembly)
+    skin_finish.sheet(assembly)
     for mesh in assembly.meshes.values():
         compact(mesh)
         crease_normals(mesh)

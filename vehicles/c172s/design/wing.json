@@ -2097,12 +2097,12 @@
         "side": "both",
         "face": "lower",
         "run": "point",
-        "WS0_in": 27.0,
-        "y0_m": -0.405,
-        "WS1_in": 27.0,
-        "y1_m": -0.405,
-        "span_mm": 160.0,
-        "fore_aft_mm": 145.0
+        "WS0_in": 28.0,
+        "y0_m": -0.414,
+        "WS1_in": 28.0,
+        "y1_m": -0.414,
+        "span_mm": 158.0,
+        "fore_aft_mm": 160.0
       },
       {
         "id": "520CB/620EB",

@@ -24,7 +24,7 @@ TailServices/Seam TailServices/Enamel NoseCowlingWhite NoseCowlingStripe
 CowlHardware/ServiceDoor Doors/Oil/OilDoor CowlHardware/DoorSeal CowlHardware/Heat
 CowlHardware/HardRubber NoseBowl/WhitePaint NoseBowl/Enamel NoseBowl/Baffle NoseBowl/HardRubber"""
 WING = """HighWingTrim WingLights/LandingLightCover WingServices/Seam WingServices/Enamel
-WingServices/ScoopLip WingServices/ScoopMouth"""
+WingServices/ScoopLip WingServices/ScoopMouth WingServices/CoveReturn"""
 HUB = "Powerplant/PropellerHub/"
 X, Y, Z = np.eye(3)
 
@@ -322,7 +322,12 @@ def planform(m):
     check(np.max(abs(left - right)) < 2e-5, "asymmetric wing outline")
     # Gross planform bridges the D-shaped intake, just as it bridges
     # the control gap. Check the physical recess before interpolating.
-    intake = (x > .67) & (x < .87)
+    # The scoop replaces one nose section. Its triangular shoulders
+    # start at the adjacent intact stations, including any extra cuts
+    # sampled there by access-panel vertices on the opposite face.
+    knots = np.round(dict(wd.panels())["Flap"], 6)
+    centre = np.argmin(abs(knots-wd.root.scoop_x))
+    intake = (x > knots[centre-1]) & (x < knots[centre+1])
     recess = survey.surface(.6, 0.)[1] - right[0, intake]
     check(.0002 < recess.max() < .001 and recess.min() > -1.e-6, "intake profile")
     right[0, intake] = survey.surface(.6, 0.)[1]
@@ -550,12 +555,13 @@ def motion(stage, m):
         aileron = m["Aileron" + hand + "/Surface"]
         check(np.max(abs(flap[:, :, 0])) < np.min(abs(aileron[:, :, 0])), "flap/aileron slot")
 
+    fixed_wing = np.vstack([m["HighWingTrim"],m["WingServices/CoveReturn"]])
     for part in ("GuideBlade GuideCheek GuideFlange TrackBed Runner Guide GuideStop TrackRails TrackWeb TrackAnchor "
                  "BearingFork BearingShoe BearingStem Pushrod").split():
-        clear(m["HighWingTrim"], m["WingServices/"+part], part+" to fixed wing")
+        clear(fixed_wing, m["WingServices/"+part], part+" to fixed wing")
     for key, fixed, limits in (
-        ("FlapLeft", "HighWingTrim CabinTrim CabinWhite CabinGlass", (0, 30)),
-        ("FlapRight", "HighWingTrim CabinTrim CabinWhite CabinGlass", (0, 30)),
+        ("FlapLeft", "HighWingTrim WingServices/CoveReturn CabinTrim CabinWhite CabinGlass", (0, 30)),
+        ("FlapRight", "HighWingTrim WingServices/CoveReturn CabinTrim CabinWhite CabinGlass", (0, 30)),
         ("AileronLeft", "HighWingTrim", (-20, 15)),
         ("AileronRight", "HighWingTrim", (-20, 15)),
         ("Elevator", "Stabilizer TailCone Fin", (-28, 23)),
