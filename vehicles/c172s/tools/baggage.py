@@ -147,6 +147,29 @@ def facing_panel(hatch, rim):
         facing.loft(np.array(spans)[:,::-1])
 
 
+def stowed_chain(hatch, head):
+    """Closed-door check chain, IPC 52-30-00 Fig. 1 item 13, S1194-1-17."""
+    # The illustrated chain is folded here, wholly on the inside of
+    # the leaf. This represents its stowage only, not a moving tether.
+    chain = hatch("Brushed", "CheckChain")
+    origin = head + .012*X - .010*Y - .008*Z
+    # A free bight with two vertical runs against the hinge cover.
+    radius = .016
+    for offset in (0., 2*radius):
+        p = origin - offset*Y
+        chain.revolve(p, X, [(-.015,.006),(-.002,.006),(.001,.004)], 8, seated=True)
+    theta = np.arange(10)*np.pi/5
+    for i in range(19):
+        s = (i-9)*.0105
+        a = np.clip(s/radius, -np.pi/2, np.pi/2)
+        axis = -np.cos(a)*Y + np.sin(a)*Z
+        bend = radius*(np.sin(a)*Y + np.cos(a)*Z)
+        centre = origin - radius*Y - .073*Z - bend + (s-radius*a)*axis
+        across = X if i%2 else bend/radius
+        link = centre + .0069*np.outer(np.cos(theta),axis) + .0032*np.outer(np.sin(theta),across)
+        chain.sweep(link, .00084, np.cross(axis,across), 5, closed=True)
+
+
 def door_fittings(hatch, loops):
     """Eight cover clips, hinge cover and lock backing, IPC 25-10 and 52."""
     clips = hatch("DoorTrim", "CoverClips")
@@ -161,6 +184,7 @@ def door_fittings(hatch, loops):
         runs.append([p+a*X+b*Y for a,b in
                      ((-.004,0.),(.002,0.),(.007,.004),(.007,.014),(.003,.018),(-.006,.018))])
     hinge.loft(runs)
+    stowed_chain(hatch, loops[9][5])
     # The key centre is at Y -1546, Z -78. The moving tongue and fixed
     # strike are on the exterior assembly. Only the inner shield moves here.
     p = loops[6][6] + .060*(loops[6][5]-loops[6][6])

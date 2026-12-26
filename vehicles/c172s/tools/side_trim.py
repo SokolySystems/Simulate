@@ -285,7 +285,7 @@ def kick_plate(part, side):
 
 
 def map_pocket(part):
-    """0395 and 0398. The forward eye is at (417, 673, -186) on the fixed side."""
+    """0395 and 0398. The forward eye is at (417, 680, -180) on the fixed side."""
     anchors = np.array([
             (431,433,-215, 440,441,-414), (421,448,-211, 430,453,-413),
             (411,486,-204, 424,502,-395), (413,548,-205, 421,575,-398),
@@ -295,6 +295,11 @@ def map_pocket(part):
     # Bias-cut hide gathers in diagonal folds under the eyelets. Let
     # the face fall slack towards the middle but tension the rolled hem.
     anchors[:, [2,5]] += round(1000*FLOOR+461)
+    # The high forward eye draws the top binding up towards the
+    # firewall. The hem above the rear corner pulls away from the stud.
+    anchors[:,2] += [9, 9, 8, 5, 7, 10, 11, 11]
+    anchors[:,1] += [0, 0, 0, 0, 4, 6, 8, 9]
+    anchors[:,5] += [17, 11, 4, 0, 0, 0, 0, 0]
     courses = catmull_rom(anchors, 4)
     for j, row in enumerate(courses):
         top, base = row[:3], row[3:]
@@ -303,17 +308,17 @@ def map_pocket(part):
         for u in (0., .022, .055, .095, .123, .14, *np.linspace(.19, 1., 14)):
             a, b, c = top*(1-u) + base*u
             soft = np.sin(np.pi*t)
-            line = np.exp(-((u-.10-1.54*t)/.070)**2)
-            ridge = np.exp(-((u-.185-1.54*t)/.114)**2)
+            line = np.exp(-((u-.026-2.10*t)/.070)**2)
+            ridge = np.exp(-((u-.14-2.10*t)/.114)**2)
             pull = np.exp(-((u-2.9*(1-t))/.082)**2)
-            ripple = 9.6*line - 12.4*ridge + 6.4*pull
+            ripple = 6.4*line - 7.7*ridge + 2.8*pull
             fullness = 10*np.sin(np.pi*u) + 3.3*np.exp(-((u-.055)/.046)**2)
             x = a - fullness*soft + ripple*np.sin(np.pi*u)**.45
             face.append([x, b, c-6*soft*(1-u)])
         rows.append(face)
     skin = .001*np.array(rows)
     # Match diagonals on both faces so the lining cannot pierce a deep fold.
-    flap = part("Pocket", "MapPockets")
+    flap = part("MapHide", "MapPockets")
     ids = np.arange(skin.shape[0]*skin.shape[1]).reshape(skin.shape[:2])
     faces = triangles(ids[:-1,:-1], ids[1:,:-1], ids[1:,1:], ids[:-1,1:])
     flap.add(skin, faces)
@@ -324,13 +329,13 @@ def map_pocket(part):
     b = np.roll(a,-1)
     flap.add(np.vstack((edge, edge+.003*X)), triangles(b, a, a+len(a), b+len(a)))
     hem = part("Pocket", "Piping")
-    hem.sweep(skin[:,0], 1., Z, section=rounded(.007,.006,.0028,3))
-    hem.sweep(skin[:,4], .00125, X, 6)
+    part("MapBinding").sweep(skin[:-2,0], 1., Z, section=rounded(.004,.004,.0018,3))
+    hem.sweep(skin[:,4], .00066, X, 6)
     hem.sweep(skin[:,-2], .0014, X, 6)
     # Side folds return to the board, leaving the mouth open.
     for end in skin[[0,-1]]:
         hem.sweep(end+.0125*X, 1., X, section=rounded(.025,.004,.0018,2))
-    for x,y,z in ((417,673,-186), (432,445,-215), (438,444,-404), (418,734,-404)):
+    for x,y,z in ((417,680,-180), (432,445,-215), (438,444,-404), (418,734,-404)):
         stud = .001*np.array([x,y,z+461]) + FLOOR*Z
         hem.box(stud+.0056*X, (.011, .029, .023), .009, 3, AXES, .002)
         part("Alloy").revolve(stud,-X,[(-.002,.008), (0,.008), (.002,.006)],18)
@@ -502,10 +507,13 @@ def quarter_panel(part, side):
 
 
 FINISHES.update({
+    "MapHide": ((.264,.295,.368),0.,.40),
+    "MapBinding": ((.028,.026,.032),0.,.58),
     "QuarterVinyl": ((.565,.547,.508),0.,.64),
     "QuarterShadow": ((.222,.211,.193),0.,.65),
     "InsertCloth": ((.593,.529,.482),0.,.91),
     "InsertHoles": ((.262,.219,.215),0.,.83),
 })
 GRAIN_PITCH_M["QuarterVinyl"] = .00086
+RELIEF["MapHide"] = ("leather", .006)
 RELIEF["InsertCloth"] = ("tweed", .0024)

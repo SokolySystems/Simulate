@@ -26,7 +26,7 @@ pub(super) fn cap_height(part: &UsdMeshPart) -> f32 {
 #[test]
 fn c172s_selectable_n172sp_wears_sapphire_swoosh_and_12_inch_registration() {
     let tail = UsdAircraftAsset::embedded_c172s_n172sp().unwrap();
-    super::c172s::check_panel(&tail, 14);
+    super::c172s::check_panel(&tail, 11);
     // The early S has a dual-field LCD instead of the pack's clock hands.
     for field in ["/InstrumentPanel/Environment", "/InstrumentPanel/Time"] {
         assert!(tail.parts().iter().any(|p| p.prim_path.ends_with(field)));

@@ -33,7 +33,7 @@ struct Side {
 
 impl Side {
     fn fuel(&mut self, gross: Option<f64>, fault: bool, dt: u64) -> bool {
-        // §7-25 says fuel in the tank. The installed scales include unusable fuel.
+        // §7-25 says fuel in the tank. Use gross contents before the dial offset.
         if !fault && gross.is_some_and(|gal| gal < 5.) {
             let before = self.low_ticks;
             self.low_ticks = before.saturating_add(dt);

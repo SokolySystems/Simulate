@@ -462,7 +462,8 @@ def pitot_probe(assembly, base, mount=(-1.6488, 0.3142), *, surveyed=False):
             stud(hw("Fasteners", "PitotBolts"), foot + recess * Z, unit(np.cross(slope, X)), 0.0055)
     # Clock the drives on the elliptical sleeve. The aft drive sits higher in
     # 0434. Only the outboard pair is resolved. Mirror it across the mast.
-    for angle, drop in ((2.51, .0147), (3.92, .0135), (-.7784, .0135), (.6416, .0138)):
+    aft = (3.55, .0147) if surveyed else (3.92, .0135)
+    for angle, drop in ((2.51, .0147), aft, (-.7784, .0135), (.6416, .0138)):
         n = unit(np.cos(angle) * X + 0.57 * np.sin(angle) * Y)
         rim_point = 0.0151 * np.cos(angle) * X + 0.0265 * np.sin(angle) * Y
         p = root + rim_point + 0.0009 * Y - drop * Z

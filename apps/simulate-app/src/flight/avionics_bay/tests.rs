@@ -386,3 +386,33 @@ fn traffic_grows_older_until_it_is_heard_again() {
     assert_eq!(ident, "AAL1");
     assert!((age_s - 2.5).abs() < 0.05, "{age_s} s");
 }
+
+#[test]
+fn glass_standby_receives_motion_force_and_air_without_the_conventional_bank()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut flight, _) = cessna("n642sp");
+    fly(&mut flight, 1., 0.1);
+    let seen = state(&flight).seen.ok_or("missing avionics sample")?;
+    let standby = seen.standby.ok_or("standby missing")?;
+    let air = standby.air.ok_or("missing standby pressure sample")?;
+    assert!(air.static_pa.is_some_and(|p| p.is_finite() && p > 0.));
+    assert!(air.indicated_m_s > 30.);
+    assert!(standby.specific_force_m_s2.is_some_and(|v| v.is_finite()));
+    assert!(standby.motion.attitude.is_normalized());
+    assert!(standby.motion.angular_rate_body.is_finite());
+    assert!(
+        standby
+            .motion
+            .position_ecef
+            .distance(flight.vehicle_state().position_ecef)
+            < 10.
+    );
+    assert!(
+        flight
+            .display_articulation()
+            .instrument_needles
+            .auxiliary
+            .is_none()
+    );
+    Ok(())
+}

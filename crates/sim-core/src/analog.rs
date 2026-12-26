@@ -144,6 +144,8 @@ pub struct Panel {
     pub variation_rad: Option<f32>,
     /// Turn coordinator input, radians per second, positive right.
     pub coordinator_rad_s: Option<f32>,
+    /// The rate gyro has lost supply or speed, even if its rotor is still coasting.
+    pub turn_flag: bool,
     /// Lateral specific force in metres per second squared, positive right.
     pub lateral_m_s2: Option<f32>,
     /// Selected magnetic heading in radians.

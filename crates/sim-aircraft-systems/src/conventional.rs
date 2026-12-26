@@ -2,6 +2,8 @@
 //! the same state any number of times between ticks, including while paused.
 
 mod clock;
+mod gyros;
+pub use gyros::Gyros;
 mod supply;
 #[cfg(test)]
 mod tests;
@@ -30,8 +32,14 @@ pub struct Readings {
     pub peak_divisions: u8,
     /// Main instrument feed, V.
     pub bus_v: Option<f64>,
-    /// Diagnosed tank sender faults, left then right.
-    pub failed_senders: [bool; 2],
+    /// Usable US gallons at the left and right transmitters.
+    pub usable_gal: [Option<f64>; 2],
+    /// Oil temperature transmitter in °F.
+    pub oil_temp_f: Option<f64>,
+    /// Oil pressure transmitter in psi, separate from the warning switch.
+    pub oil_psi: Option<f64>,
+    /// Drives of the three installed gyros.
+    pub gyros: Gyros,
     /// Clock, cumulative registers and illuminated legends.
     pub windows: Windows,
 }
@@ -41,6 +49,7 @@ pub struct Readings {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bank {
     lamps: warnings::Lamps,
+    rotors: gyros::Rotors,
     clock: clock::Clock,
     // Integrate in rpm × ticks so repeated constant-speed steps at the
     // calibration speed cross the register boundary on the exact tick.
@@ -62,6 +71,17 @@ fn gallons(gauges: &EngineGauges) -> [Option<f64>; 2] {
             pounds / density,
             density.is_finite() && density > 0. && pounds >= 0.,
         )
+    })
+}
+
+// §7-25 and MM 28-20-00 pp 501–502: zero the transmitter with 1.5 US gal
+// remaining in that wing. §2 specifies 53 usable gallons across two tanks.
+fn usable(gross: [Option<f64>; 2], failed: [bool; 2], powered: bool) -> [Option<f64>; 2] {
+    let [left, right] = gross;
+    let [lf, rf] = failed;
+    [(left, lf), (right, rf)].map(|(gal, fault)| {
+        gal.filter(|_| powered && !fault)
+            .map(|g| (g - 1.5).clamp(0., 26.5))
     })
 }
 
@@ -88,9 +108,16 @@ impl Bank {
         let bus = electrical.map(|(v, _)| v);
         let pumps = supply::suction(rpm, switches.failed_pumps);
         let [left, right] = pumps;
-        let lamps = self
-            .lamps
-            .step(dt, switches, bus, pressure, pumps, gallons(gauges));
+        let suction_inhg = left.zip(right).map(|(a, b)| a.max(b));
+        let gyros = self.rotors.step(
+            dt,
+            rpm.is_some_and(|n| n > 0.),
+            bus.is_some(),
+            switches,
+            suction_inhg,
+        );
+        let tanks = gallons(gauges);
+        let lamps = self.lamps.step(dt, switches, bus, pressure, pumps, tanks);
         self.clock.step(dt, switches.buttons, bus.is_some(), utc_s);
         // §7-20: independent pressure switch. MM 31-30-00 p 201: WARN feed.
         if let Some(speed) = rpm {
@@ -106,10 +133,16 @@ impl Bank {
             egt_f: present(engine.egt_deg_f, valid && source.egt),
             flow_gph: present(engine.fuel_flow_gph, valid && source.flow && bus.is_some())
                 .filter(|v| *v >= 0.),
-            suction_inhg: left.zip(right).map(|(a, b)| a.max(b)),
+            suction_inhg,
+            gyros,
             battery_a: electrical.map(|(_, i)| i),
             peak_divisions: switches.peak_divisions.min(18),
-            failed_senders: switches.failed_senders,
+            usable_gal: usable(tanks, switches.failed_senders, bus.is_some()),
+            oil_psi: pressure.filter(|_| bus.is_some() && !switches.failed_oil_pressure),
+            oil_temp_f: present(
+                engine.oil_temp_deg_f,
+                valid && source.temperature && bus.is_some() && !switches.failed_oil_temperature,
+            ),
             bus_v: bus,
             windows: Windows {
                 avionics_powered: bus.is_some() && switches.avionics,

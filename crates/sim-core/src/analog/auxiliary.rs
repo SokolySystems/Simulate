@@ -39,6 +39,14 @@ pub struct Switches {
     pub failed_pumps: [bool; 2],
     /// Diagnosed left and right tank sender faults.
     pub failed_senders: [bool; 2],
+    /// Failed oil temperature transmitter.
+    pub failed_oil_temperature: bool,
+    /// Failed oil pressure transmitter, independent of the pressure switch.
+    pub failed_oil_pressure: bool,
+    /// Open turn coordinator feed.
+    pub failed_turn_feed: bool,
+    /// Loss of the electric heading reference.
+    pub failed_heading: bool,
     /// Annunciator dim detent.
     pub dim: bool,
     /// Momentary annunciator test.
@@ -59,6 +67,10 @@ impl Switches {
             avionics: powered,
             failed_pumps: [false; 2],
             failed_senders: [false; 2],
+            failed_oil_temperature: false,
+            failed_oil_pressure: false,
+            failed_turn_feed: false,
+            failed_heading: false,
             dim: false,
             test: false,
             peak_divisions: 0,
@@ -139,4 +151,61 @@ pub struct Windows {
     pub oil_tenths: Option<u32>,
     /// Warning and caution lamps.
     pub warnings: Warnings,
+}
+
+impl crate::InstrumentNeedles {
+    /// Apply receiver power after sampling the radios, retaining mechanical OBS
+    /// settings. A panel without this installation has its own power logic.
+    pub fn apply_receiver_power(&mut self) {
+        if self.auxiliary.is_some_and(|w| !w.avionics_powered) {
+            let panel = &mut self.analog;
+            for radio in &mut panel.receivers {
+                *radio = super::Receiver {
+                    course_rad: radio.course_rad,
+                    ..Default::default()
+                };
+            }
+            panel.adf = super::DirectionFinder::default();
+            panel.dme = None;
+            panel.markers = super::MarkerLamps::default();
+            panel.transponder = super::TransponderHead::default();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Windows;
+    use crate::{InstrumentNeedles, analog::Receiver};
+
+    #[test]
+    fn receiver_outage_preserves_courses_and_other_installations() {
+        let mut n = InstrumentNeedles::default();
+        n.analog.receivers = [Receiver {
+            course_rad: 1.5,
+            right: Some(0.3),
+            up: Some(0.1),
+            ..Default::default()
+        }; 2];
+        n.analog.adf.bearing_rad = Some(0.7);
+        n.analog.markers.middle = true;
+        n.analog.magnetic_rad = Some(0.6);
+        let raw = n.analog;
+        n.apply_receiver_power();
+        assert_eq!(n.analog, raw);
+        n.auxiliary = Some(Windows {
+            avionics_powered: true,
+            ..Default::default()
+        });
+        n.apply_receiver_power();
+        assert_eq!(n.analog, raw);
+        n.auxiliary = Some(Windows::default());
+        n.apply_receiver_power();
+        for r in n.analog.receivers {
+            assert_eq!((r.course_rad, r.right, r.up), (1.5, None, None));
+        }
+        assert_eq!(n.analog.adf.bearing_rad, None);
+        assert!(!n.analog.markers.middle);
+        assert_eq!(n.analog.magnetic_rad, Some(0.6));
+    }
 }

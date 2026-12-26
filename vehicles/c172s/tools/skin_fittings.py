@@ -43,7 +43,7 @@ def aerials(assembly):
     p = np.array([0, -5.3675, 1.4461])
     hw("HardRubber").revolve(p, Z, [(-0.05, 0.032), (-0.038, 0.032), (-0.036, 0.028)], 32, seated=True)
     part("WhitePaint", "BeaconFoot").revolve(
-        p, Z, [(-0.082, 0.036), (-0.044, 0.035), (-0.039, 0.032)], 32, seated=True
+        p, Z, [(-.057, .019), (-.044, .030), (-.036, .032)], 32, seated=True
     )
     # Smoked upper ferrule and thin lower retaining band around the
     # clear lens. The light channel owns only the lens between them.
@@ -581,6 +581,9 @@ def root_hatch(hw, skin, side, uv, row):
     """MM 6-20-02 Fig 3, fuel line access HB. 0431 fixes the aft outer corner."""
     def rim(d):
         outline = rounded(row.span_mm*.001-2*d, row.fore_aft_mm*.001-2*d, .037-d, 8)
+        # The outboard edge sweeps in towards the aft screw on the port lid.
+        if side < 0:
+            outline[:,0] += .0036*np.clip((-outline[:,0]-.027)/.025,0,1)
         return np.array([skin.point(uv+q, -1) for q in outline])
     # Continue the three visible fasteners around the hidden sides of the lid.
     for x, y in [(783,-433.5), (765.5,-475.5), (724.5,-484), (674,-484),
@@ -628,6 +631,9 @@ def ports(assembly, wing):
                 hw("Enamel").cap(inner[1])
             joint(hw("Seam"), *rings, -Z,depth=.002)
             hw("Enamel").cap(rings[1][::-1])
+            # HB has its own surveyed screw pattern, unlike the round lids.
+            if row.id == "510/610HB":
+                continue
             for i in (9,21,33):
                 stud(hw("Fasteners"), skin.point(uv+(radius-.013)*np.array([a[i],b[i]]),-1),-Z,.0052)
         for row in layout.records(s,-1,('drain',)):
@@ -880,18 +886,18 @@ def dorsal_saddle(hw, side, section, fixed, wall, fin):
     ys, widths = upper[upper[:, 1].argsort(), :2].T[::-1]
     # One straight sheared edge. Following the width of each cross
     # section individually put scallops in the foot of the fairing.
-    ends = [-4.716, -4.12]
+    ends = [-4.716, -4.134]
     land = np.maximum(.098, abs(np.interp(ends, ys, widths)) + .026)
     # Wider toe at the front. The lower drive in 0469 and 0450 is
     # on the return radius, 185 mm from the aircraft centre plane.
     land += [-.006, .027]
     rows = []
-    for y in np.linspace(-4.12, -4.716, 30):
+    for y in np.linspace(-4.134, -4.716, 30):
         # Carry the lip past the narrowing cone onto the inboard rib.
         x = np.interp(y, ends, land)
         foot = fixed.point((side*x, y), 1)
         edge = []
-        for z in np.linspace(.515, foot[2]+.0013, 24):
+        for z in np.linspace(.500, foot[2]+.0013, 24):
             width = 0
             for skin in (fin, wall):
                 try:
@@ -1091,14 +1097,6 @@ def tail_hinges(assembly):
         if side > 0:
             for x in (.168, .189, .212, .227):
                 pressed.head(*skin.seat((x, -.021), 1))
-    from skin_foils import fin_aft
-    for z in (-0.041, 0.665, 1.205):
-        p = np.array([0, fin_aft(z), z])
-        for dz in (-0.013, 0.013):
-            hw("Forging").bar(p + 0.055 * Y + dz * Z, p - 0.018 * Y + dz * Z, 0.0075, 12)
-        axis = unit(Z - 0.5 * Y)
-        q = p - 0.013 * Y
-        hw("Brushed").bar(q - 0.025 * axis, q + 0.025 * axis, 0.009, 12)
 
 
 def emitter_board(assembly, part, p, n, hand, nav, sign):
@@ -1135,15 +1133,15 @@ def tip_lens(assembly, part, p, n, hand, nav):
         yz = yz[::-1]
     # Keep each measured ordinate. Subdivide the curved rim and the
     # matching turned seat together to avoid a chord showing under glass.
-    yz = catmull_rom(yz.astype(float), 2, closed=True)
+    yz = catmull_rom(yz.astype(float), 3, closed=True)
     # Angular span on the installed seat, within the depth error of the survey.
     rim = .001 * (np.outer(1.04*yz[:,0], Y - .12*n) + np.outer(.986*yz[:,1], Z))
     # Rolled pad returns into the tip skin. A longer tail carries the aft screw.
     pad = part("WhitePaint")
     skin = Cast(assembly.meshes["Airframe/HighWingTrim"])
-    skirt = p + 1.38*rim[::2] - .005*Y
+    skirt = p + 1.38*rim - .005*Y
     seat = np.array([skin.point(q[1:],n[0]) for q in skirt])
-    lip = p - .007*n + 1.19*rim[::2] - .003*Y
+    lip = p - .007*n + 1.19*rim - .003*Y
     pad.loft([seat-.001*n,seat+.00065*n,.64*seat+.36*lip+.001*n,
               .21*seat+.79*lip,lip])
 
@@ -1204,25 +1202,31 @@ def rudder_drive(assembly):
     moving = assembly.group("ControlSurfaces/Rudder", "rudder")
     pivot = np.asarray(assembly.stage.GetPrimAtPath(
         "/C172/ControlSurfaces/Rudder").GetAttribute("xformOp:translate").Get())
-    # The returns already in skin_ports give the two exit stations.
-    # Place the sliding shank across the plane of the rudder axis so
-    # the horn can take up the cable through both pedal limits.
+    # Keep the two fairleads. Place the clevis on the tangent to the
+    # pin circle through the fairlead, in the plane normal to the post.
+    # The 34 mm link clears the 17 deg 44 min travel at either end.
+    from skin_post import POST, AXIS
+    tangent = np.cross(AXIS, X)
     for side in (-1, 1):
         out = side*X
-        pin = .066*out-4.746*Y+.220*Z
         hole = .059*out-4.633*Y+.221*Z
+        run = .034
+        depth = (hole-POST)@tangent-run
+        radius = (.059+np.sqrt(.059**2+4*depth*run))*.5
+        pin = hole-run*tangent+(radius-.059)*out
         start = pin-pivot
         direction = unit(hole-pin)
         fixed("DoorSeal", "CableFairlead").revolve(hole, out, [
             (-.003,.008),(.002,.008),(.003,.0065),(.003,.004),(-.003,.004)],12,True)
         wire = fixed("OldZinc","CableWire")
-        wire.bar(hole+.016*direction,pin+.034*direction,.00175,8)
-        wire.bar(pin+.041*direction,pin+.029*direction,.0032,10)
-        fixed("DullAlloy","CableSleeve").bar(pin+.032*direction,pin-.025*direction,.0024,10)
+        wire.bar(hole+.009*direction,pin+.021*direction,.00175,8)
+        wire.bar(pin+.026*direction,pin+.020*direction,.0032,10)
+        fixed("DullAlloy","CableSleeve").bar(pin+.021*direction,pin-.021*direction,.0024,10)
         arm = moving("Forging","RudderHorn")
         # Fold the two cheeks out of the lower slot around a single fork.
         for dz in (-.004,.004):
-            stations = [(21,-4833,207,13),(36,-4815,209,15),(64,-4761,219,11),(66,-4741,220,9)]
+            stations = [(21,-4833,207,13),(36,-4815,209,15),(54,-4761,215,12),
+                        (58,-4690,210,10),(1000*radius,1000*pin[1]+5,1000*pin[2],9)]
             rows = []
             for x,y,z,w in stations:
                 point = .001*(out*x+Y*y+Z*z)+dz*Z-pivot

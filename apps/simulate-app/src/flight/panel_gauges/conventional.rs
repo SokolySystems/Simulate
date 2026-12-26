@@ -1,5 +1,4 @@
-//! The conventional installation shares the normal pack's oil, tank and
-//! tachometer mechanisms. Only the additional preprinted arcs are direct.
+//! The paired engine instruments use dedicated channels alongside the shared tachometer.
 
 use sim_aircraft_systems::conventional::Readings;
 use sim_core::AirframeArticulation;
@@ -50,7 +49,11 @@ impl PanelGauges {
     fn pose_bank(&self, art: &mut AirframeArticulation, data: Readings) {
         let needles = &mut art.instrument_needles;
         needles.auxiliary = Some(data.windows);
+        data.gyros.apply(&mut needles.analog);
         Movements {
+            usable_gal: data.usable_gal,
+            oil_psi: data.oil_psi,
+            oil_temp_f: data.oil_temp_f,
             egt_f: data.egt_f,
             flow_gph: data.flow_gph,
             suction_inhg: data.suction_inhg,
@@ -59,42 +62,10 @@ impl PanelGauges {
         }
         .pose(needles);
         let [engine, ..] = art.gauges.engines;
-        let powered = data.bus_v.is_some();
-        // The existing shared scales start at −120 degrees. A failed sender
-        // goes below zero (§7-25). Keep all other pack installations intact.
-        for g in &self.gauges {
-            let live = match g.source {
-                Source::FuelTank(t) => {
-                    powered
-                        && data.failed_senders.get(t) == Some(&false)
-                        && art
-                            .gauges
-                            .fuel_tanks_lbs
-                            .get(t)
-                            .copied()
-                            .flatten()
-                            .is_some_and(|v| v.is_finite() && v >= 0.)
-                        && art.gauges.fuel_lb_per_gal.is_finite()
-                        && art.gauges.fuel_lb_per_gal > 0.
-                }
-                Source::OilPressure(0) => {
-                    powered && engine.sources.pressure && engine.oil_pressure_psi.is_finite()
-                }
-                Source::OilTemperature(0) => {
-                    powered && engine.sources.temperature && engine.oil_temp_deg_f.is_finite()
-                }
-                Source::Rpm(0) => {
-                    if !engine.sources.rpm || !engine.rpm.is_finite() || engine.rpm < 0. {
-                        needles.set_visible(g.slot, g.pointer, true);
-                        needles.set(g.slot, g.pointer, (-135_f64).to_radians());
-                    }
-                    continue;
-                }
-                _ => continue,
-            };
-            if !live {
+        if !engine.sources.rpm || !engine.rpm.is_finite() || engine.rpm < 0. {
+            for g in self.gauges.iter().filter(|g| g.source == Source::Rpm(0)) {
                 needles.set_visible(g.slot, g.pointer, true);
-                needles.set(g.slot, g.pointer, (-126_f64).to_radians());
+                needles.set(g.slot, g.pointer, (-135_f64).to_radians());
             }
         }
     }
@@ -104,7 +75,7 @@ impl PanelGauges {
 mod tests {
     use super::*;
     use sim_core::{
-        ControlInputs, InstrumentNeedles,
+        ControlInputs,
         analog::auxiliary::{Switches, Timing},
     };
     use sim_scenario::SimTimeScale;
@@ -136,16 +107,8 @@ mod tests {
             n.auxiliary
                 .is_some_and(|w| w.warnings.fuel == [true, false])
         );
-        let tank = |t| {
-            f.gauges
-                .gauges
-                .iter()
-                .find(|g| g.source == Source::FuelTank(t))
-                .and_then(|g| InstrumentNeedles::channel(g.slot, g.pointer))
-                .map(|c| n.angle_rad(c).to_degrees())
-        };
-        assert!(tank(0).is_some_and(|v| (v + 126.).abs() < 0.001));
-        assert!(tank(1).is_some_and(|v| v > -125.));
+        assert!((n.angle_rad(116).to_degrees() + 126.).abs() < 0.001);
+        assert!((58.999..=121.001).contains(&n.angle_rad(117).to_degrees()));
         assert_eq!(n, f.display_articulation().instrument_needles);
         f.update_system_controls(|s| s.auxiliary.battery = false);
         f.advance_by(0.04, ControlInputs::default(), SimTimeScale::RealTime)?;
@@ -154,7 +117,34 @@ mod tests {
             off.auxiliary
                 .is_some_and(|w| w.lower.is_none() && w.upper.is_none() && !w.avionics_powered)
         );
+        assert!(off.analog.turn_flag && off.analog.magnetic_rad.is_none());
+        for (ch, park) in [(116, -126.), (117, 126.), (118, -126.), (119, 126.)] {
+            assert!((off.angle_rad(ch).to_degrees() - park).abs() < 0.001);
+        }
         assert!((off.angle_rad(121).to_degrees() - 126.).abs() < 0.001);
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_heading_reference_leaves_rate_and_vacuum_live()
+    -> Result<(), crate::error::AppSimError> {
+        let mut f = Flight::new()?;
+        f.select_livery("c172s", "n172sp")?;
+        f.update_system_controls(|s| {
+            s.auxiliary = Switches::new(true);
+            s.auxiliary.failed_heading = true;
+            s.auxiliary.failed_oil_temperature = true;
+            s.auxiliary.failed_senders = [false, true];
+        });
+        f.advance_by(0.04, ControlInputs::default(), SimTimeScale::RealTime)?;
+        let n = f.display_articulation().instrument_needles;
+        assert!(n.analog.magnetic_rad.is_none());
+        assert!(n.analog.coordinator_rad_s.is_some());
+        assert!(n.analog.attitude_rad.is_some());
+        assert!((n.angle_rad(117).to_degrees() - 126.).abs() < 0.001);
+        assert!((n.angle_rad(118).to_degrees() + 126.).abs() < 0.001);
+        assert!((-121.001..=-58.999).contains(&n.angle_rad(116).to_degrees()));
+        assert!((58.999..=121.001).contains(&n.angle_rad(119).to_degrees()));
         Ok(())
     }
 }

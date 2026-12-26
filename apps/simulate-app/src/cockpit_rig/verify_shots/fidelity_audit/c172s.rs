@@ -151,8 +151,7 @@ fn candidate(tail: &str) -> Result<Arc<UsdAircraftAsset>, AppSimError> {
     Ok(Arc::new(asset))
 }
 
-/// The fleet helper measures from CG. Keep model stations fixed when
-/// different fuel or passenger loads move the CG.
+/// Keeps model stations fixed when fuel or passenger loads move the CG.
 fn draw(h: &mut VerifyHarness, shot: &Shot, dir: &Path) -> Result<(), AppSimError> {
     let origin = h.flight.model_origin_from_cg_frd_m();
     let shift = glam::DVec3::new(origin.y, origin.x, -origin.z);
@@ -315,8 +314,7 @@ fn land_on(h: &mut VerifyHarness, end: &str) -> Result<(), AppSimError> {
     Ok(())
 }
 
-/// Exercise an actual front course north of Newark and a separate VOR.
-/// The three snapshots keep the aircraft still while the pilot operates OBS.
+/// Three still snapshots on a front course north of Newark, with a separate VOR, as OBS turns.
 fn radio_approach(h: &mut VerifyHarness, dir: &Path) -> Result<(), AppSimError> {
     use crate::host_guidance::radio::Command;
     land_on(h, "22L")?;
@@ -386,14 +384,9 @@ fn parked(h: &mut VerifyHarness, dir: &Path) -> Result<(), AppSimError> {
             .engine_status()
             .is_some_and(|engine| !engine.running)
     );
-    assert!(h.flight.display_articulation().propeller_rpm < 1.);
-    assert!(
-        h.flight
-            .display_articulation()
-            .gear_compression_m
-            .into_iter()
-            .all(|m| m > 0.)
-    );
+    let parked = h.flight.display_articulation();
+    assert!(parked.propeller_rpm < 1.);
+    assert!(parked.gear_compression_m.into_iter().all(|m| m > 0.));
     draw(
         h,
         &shot("ramp_gear", [0., 0.16, -0.89], [-0.45, 3.97, -0.08], 29.),

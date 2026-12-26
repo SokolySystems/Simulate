@@ -15,6 +15,8 @@ use crate::{MapAdapterError, PartRole, PartSurface, UsdMeshPart};
 
 pub(in crate::usd_aircraft) struct Mount {
     pub(super) index: usize,
+    /// Use the square turn and lettered heading shutters on the early panel.
+    pub(in crate::usd_aircraft) conventional: bool,
     input: Input,
     plates: &'static [Plate],
 }
@@ -51,6 +53,7 @@ impl Mount {
         let plates = profile(name, input).ok_or_else(invalid)?;
         Ok(Self {
             index,
+            conventional: false,
             input,
             plates,
         })
@@ -233,9 +236,12 @@ impl Artwork {
                     moving.push(disc);
                 }
                 Surface::Relief => {
-                    for (paint, (color, solid)) in
-                        relief(plate.scene(), radius)?.into_iter().enumerate()
-                    {
+                    let scene = if mount.conventional {
+                        plate.conventional_relief()?
+                    } else {
+                        plate.scene()
+                    };
+                    for (paint, (color, solid)) in relief(scene, radius)?.into_iter().enumerate() {
                         // The markings can overlap. Separate the paint layers
                         // slightly so a stripe stays on top of its shutter.
                         let offset =
