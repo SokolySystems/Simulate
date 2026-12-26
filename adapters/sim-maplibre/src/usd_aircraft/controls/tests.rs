@@ -50,6 +50,7 @@ fn every_authored_token_names_a_channel() {
         ("flap_angle", ControlChannel::FlapAngle),
         ("latch_left", ControlChannel::HatchLatch(0)),
         ("latch_right", ControlChannel::HatchLatch(1)),
+        ("glove_box", ControlChannel::GloveBox),
         ("map_light_aim", ControlChannel::MapLightAim),
         ("canopy_hatch", ControlChannel::CanopyHatch),
         ("window_left", ControlChannel::SideWindow(0)),
@@ -333,6 +334,46 @@ fn four_engine_control_channels_and_prop_paths_resolve_independently() {
             crate::usd_aircraft::joints::engine_index_for_path(path),
             idx,
             "{path}"
+        );
+    }
+}
+
+#[test]
+fn lowered_lid_matches_export_and_holds_the_pin_fixed() {
+    // Mount the two ends independently, including the station-dependent shift.
+    let rake = -7.5_f64.atan2(51.);
+    let mount = |x: f64| {
+        let fraction = (x - 0.28) / 0.18;
+        let shift =
+            (DVec3::new(0.37, 5.95, -0.42) + fraction * DVec3::new(19.19, 5., 0.48)) * 0.001;
+        let offset = DVec3::new(x, 0.5845 - 0.595, -0.1058 + 0.066) + shift;
+        DVec3::new(0., 0.610, -0.066) + glam::DQuat::from_rotation_x(rake) * offset
+    };
+    let ends = [mount(0.3035), mount(0.4455)];
+    let [a, b] = ends;
+    let axis = (b - a).normalize();
+    let pin = (a + b) * 0.5;
+    let travel = 98_f64.to_radians() + 0.087;
+    let lid = joint(ControlChannel::GloveBox, pin, axis, travel);
+    let edge = DVec3::new(0.38494475, 0.6186749485947706, -0.03618138712573276);
+    for fraction in [0., 0.5, 1., 0.] {
+        let cockpit = CockpitControls {
+            glove_box_norm: fraction,
+            ..Default::default()
+        };
+        let m = control_matrix(&[lid], &cockpit);
+        let exported = super::lid_matrix(&sim_core::AirframeArticulation {
+            cockpit,
+            ..Default::default()
+        });
+        assert!(m.abs_diff_eq(exported, 1e-12));
+        for end in ends {
+            assert!(m.transform_point3(end).abs_diff_eq(end, 1e-12));
+        }
+        let turn = glam::DQuat::from_axis_angle(axis, fraction * travel);
+        assert!(
+            m.transform_point3(edge)
+                .abs_diff_eq(pin + turn * (edge - pin), 1e-12)
         );
     }
 }

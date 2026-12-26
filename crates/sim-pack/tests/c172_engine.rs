@@ -316,3 +316,50 @@ fn full_throttle_power_at_the_static_run_up_follows_the_lycoming_curve() {
     let hp = full_throttle_hp_at(2_300.0, 0.0660, 0.0610);
     assert!((hp - 155.0).abs() <= 3.1, "{hp:.1} hp at 2,300 rpm");
 }
+
+#[test]
+fn conventional_panel_sources_survive_a_real_start_and_run_up() -> Result<(), sim_pack::PackError> {
+    let pack = sim_pack::builtin_c172s_package()?;
+    let mut block = started(&pack);
+    let idle = block.articulation().gauges;
+    let [slow, ..] = idle.engines;
+    set(&mut block, |s| {
+        s.auxiliary = sim_core::analog::auxiliary::Switches::new(true)
+    });
+    run(&mut block, 20, 1.);
+    let gauges = block.articulation().gauges;
+    let [fast, mirror, ..] = gauges.engines;
+    assert!(fast.sources.flow && fast.sources.egt && fast.sources.pressure && fast.sources.rpm);
+    assert!(!mirror.sources.flow && !mirror.sources.egt);
+    assert!(fast.rpm > slow.rpm && fast.oil_pressure_psi > 20.);
+    assert!(fast.fuel_flow_gph > slow.fuel_flow_gph && slow.fuel_flow_gph > 0.);
+    assert!(fast.egt_deg_f > slow.egt_deg_f, "{slow:?} -> {fast:?}");
+    // Confirm the proposed sweeps actually move off the stop in this installation.
+    assert!((1200.0..=1650.0).contains(&fast.egt_deg_f), "{fast:?}");
+    assert!((0.0..=18.0).contains(&fast.fuel_flow_gph), "{fast:?}");
+    assert_eq!(gauges.total_fuel_flow_gph(), fast.fuel_flow_gph);
+    let [left, right, ..] = gauges.fuel_tanks_lbs;
+    assert!(left.zip(right).is_some_and(|(l, r)| l > 0. && r > 0.));
+    assert!(pack.instrument_pack().is_some_and(|p| p.layout.len() <= 30));
+    Ok(())
+}
+
+#[test]
+fn auxiliary_switches_leave_172p_engine_and_tank_values_unchanged()
+-> Result<(), sim_pack::PackError> {
+    let pack = sim_pack::builtin_c172p_package()?;
+    let mut block = started(&pack);
+    let saved = block.snapshot();
+    run(&mut block, 3, 0.6);
+    let reference = block.articulation();
+    block.restore(&saved);
+    set(&mut block, |s| {
+        s.auxiliary.battery = true;
+        s.auxiliary.test = true;
+        s.auxiliary.failed_pumps = [true; 2];
+        s.auxiliary.failed_senders = [true; 2];
+    });
+    run(&mut block, 3, 0.6);
+    assert_eq!(reference, block.articulation());
+    Ok(())
+}

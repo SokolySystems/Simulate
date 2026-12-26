@@ -26,6 +26,8 @@ const CARDS: usize = NEEDLE_SLOTS * CARDS_PER_SLOT;
 pub struct InstrumentNeedles {
     /// Independent flight instruments and radio guidance, shared by all mounted heads.
     pub analog: crate::analog::Panel,
+    /// Live engine panel windows on aircraft equipped with them.
+    pub auxiliary: Option<crate::analog::auxiliary::Windows>,
     angle_rad: [f32; CHANNELS],
     /// One bit per channel whose pointer is not drawn.
     hidden: u128,
@@ -49,6 +51,7 @@ impl Default for InstrumentNeedles {
     fn default() -> Self {
         Self {
             analog: crate::analog::Panel::default(),
+            auxiliary: None,
             angle_rad: [0.0; CHANNELS],
             hidden: 0,
             wheels: [0.0; WHEELS],
@@ -234,6 +237,8 @@ pub const MAX_ENGINES: usize = 4;
 /// What one engine's gauges read from the plant.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EngineReadout {
+    /// Property presence before any numeric fallback or repeater substitution.
+    pub sources: crate::analog::auxiliary::EngineSources,
     /// Crankshaft speed, rpm.
     pub rpm: f64,
     /// Intake manifold absolute pressure, Pa.
@@ -261,6 +266,7 @@ pub struct EngineReadout {
 impl Default for EngineReadout {
     fn default() -> Self {
         Self {
+            sources: Default::default(),
             rpm: 0.0,
             manifold_pressure_pa: 101_325.0,
             fuel_flow_gph: 0.0,

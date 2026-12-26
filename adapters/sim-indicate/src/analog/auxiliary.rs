@@ -1,0 +1,233 @@
+//! Extra movements on preprinted conventional faces and fixed-width text for
+//! their windows. The mesh supplies the journals, glass and graduated arcs.
+
+use sim_core::InstrumentNeedles;
+use sim_core::analog::auxiliary::{Environment, TimeField, Timing, Windows};
+
+#[cfg(test)]
+mod tests;
+
+/// The installed opposed scales use 62 degrees, measured clockwise from
+/// twelve. The sweep is mirrored about the vertical between movements.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Movements {
+    /// Thermocouple °F.
+    pub egt_f: Option<f64>,
+    /// Fuel flow in US gallons/hour.
+    pub flow_gph: Option<f64>,
+    /// Common suction inHg.
+    pub suction_inhg: Option<f64>,
+    /// Signed battery current in amperes.
+    pub battery_a: Option<f64>,
+    /// Manual peak index in scale divisions.
+    pub peak_divisions: u8,
+}
+
+impl Movements {
+    /// Use the two spare slots 30–31 of this installation, after its twelve
+    /// shared layout slots. Never bind these channels on other panels.
+    pub fn pose(self, needles: &mut InstrumentNeedles) {
+        let sweep = |value: Option<f64>, low: f64, high: f64, side: f64| {
+            let deg = value
+                .filter(|x| x.is_finite() && *x >= low)
+                .map_or(126., |x| 121. - 62. * ((x - low) / (high - low)).min(1.));
+            (side * deg).to_radians()
+        };
+        // Provisional EGT endpoints, 18 unnumbered divisions, 25 °F each.
+        needles.set(30, 0, sweep(self.egt_f, 1200., 1650., -1.));
+        needles.set(30, 1, sweep(self.flow_gph, 0., 18., 1.));
+        needles.set(30, 2, sweep(self.suction_inhg, 3., 7., -1.));
+        // The shunt is centre-zero with no current. Overload stops at the peg.
+        let amps = self
+            .battery_a
+            .filter(|v| v.is_finite())
+            .map_or(0., |v| v.clamp(-60., 60.));
+        needles.set(30, 3, sweep(Some(amps), -60., 60., 1.));
+        needles.set(
+            31,
+            0,
+            sweep(Some(f64::from(self.peak_divisions)), 0., 18., -1.),
+        );
+    }
+}
+
+/// An independent display surface, using the panel's existing glyph atlas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Window {
+    /// OAT or volts.
+    Environment,
+    /// Selected time and mode.
+    Time,
+    /// Mechanical tachometer register.
+    Tach,
+    /// Pressure switch register.
+    Hours,
+    /// Paired low fuel message.
+    Fuel,
+    /// Oil pressure warning.
+    Oil,
+    /// Paired vacuum message.
+    Vacuum,
+    /// Low voltage warning.
+    Volts,
+}
+
+/// One fixed-length row of atlas codes and its ink or emitted colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Line {
+    /// Printable ASCII, space padded.
+    pub bytes: [u8; 16],
+    /// Number of cells covering the physical window.
+    pub columns: u8,
+    /// Linear RGB.
+    pub rgb: [f32; 3],
+    /// Lit legend, as opposed to reflected LCD or counter text.
+    pub lit: bool,
+}
+
+impl std::fmt::Write for Line {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        for (cell, byte) in self
+            .bytes
+            .iter_mut()
+            .skip(usize::from(self.columns))
+            .zip(text.bytes())
+        {
+            *cell = byte;
+            self.columns = self.columns.saturating_add(1);
+        }
+        Ok(())
+    }
+}
+
+impl Window {
+    /// The receiver token for an engine-window instrument profile.
+    #[must_use]
+    pub fn from_token(name: &str) -> Option<Self> {
+        Some(match name {
+            "environment" => Self::Environment,
+            "time" => Self::Time,
+            "tach" => Self::Tach,
+            "hours" => Self::Hours,
+            "fuel" => Self::Fuel,
+            "oil" => Self::Oil,
+            "vacuum" => Self::Vacuum,
+            "volts" => Self::Volts,
+            _ => return None,
+        })
+    }
+
+    /// Resolve live codes without allocating or rebaking a texture.
+    #[must_use]
+    pub fn line(self, windows: Option<&Windows>) -> Line {
+        let mut line = Line {
+            bytes: [b' '; 16],
+            columns: 0,
+            rgb: [0.006; 3],
+            lit: false,
+        };
+        if let Some(w) = windows {
+            match self {
+                Self::Environment => line.environment(w.upper),
+                Self::Time => line.time(w.lower),
+                Self::Hours => line.counter(w.oil_tenths),
+                Self::Tach => line.counter(w.tach_tenths),
+                _ => self.message(&mut line, w),
+            }
+        }
+        line.columns = line.columns.max(1);
+        line
+    }
+
+    fn message(self, line: &mut Line, windows: &Windows) {
+        use std::fmt::Write;
+        let w = windows.warnings;
+        line.lit = true;
+        // Assumed dimmer ratio. Keep the side letters at fixed positions.
+        let bright = if w.dim { 0.25 } else { 1. };
+        let amber = matches!(self, Self::Fuel | Self::Vacuum);
+        let rgb = if amber {
+            [1.12, 0.38, 0.018]
+        } else {
+            [1.12, 0.018, 0.008]
+        };
+        line.rgb = rgb.map(|v| v * bright);
+        match self {
+            Self::Fuel | Self::Vacuum => {
+                let ([l, r], word) = if self == Self::Fuel {
+                    (w.fuel, "LOW FUEL")
+                } else {
+                    (w.vacuum, "VAC")
+                };
+                if l || r {
+                    let _ = write!(
+                        line,
+                        "{} {word} {}",
+                        if l { 'L' } else { ' ' },
+                        if r { 'R' } else { ' ' }
+                    );
+                }
+            }
+            Self::Oil if w.oil => {
+                let _ = line.write_str("OIL PRESS");
+            }
+            Self::Volts if w.volts => {
+                let _ = line.write_str("VOLTS");
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Line {
+    fn environment(&mut self, value: Option<Environment>) {
+        use std::fmt::Write;
+        match value {
+            Some(Environment::Volts(v)) if v.is_finite() => {
+                let _ = write!(self, "{v:4.1} E");
+            }
+            Some(Environment::Celsius(v)) if v.is_finite() => {
+                let _ = write!(self, "{v:4.0} C");
+            }
+            Some(Environment::Fahrenheit(v)) if v.is_finite() => {
+                let _ = write!(self, "{v:4.0} F");
+            }
+            _ => {}
+        }
+    }
+
+    fn counter(&mut self, tenths: Option<u32>) {
+        use std::fmt::Write;
+        if let Some(t) = tenths {
+            self.rgb = [0.86, 0.84, 0.77];
+            let _ = write!(self, "{:04}.{}", (t / 10) % 10_000, t % 10);
+        }
+    }
+
+    fn time(&mut self, value: Option<TimeField>) {
+        use std::fmt::Write;
+        let Some(field) = value else { return };
+        let label = match field.mode {
+            Timing::Universal => "UT",
+            Timing::Local => "LT",
+            Timing::Flight => "FT",
+            Timing::Elapsed => "ET",
+            Timing::Test => {
+                let _ = self.write_str("88:88 UT LT FTET");
+                return;
+            }
+        };
+        let n = if field.mode == Timing::Elapsed && field.seconds < 3600 {
+            field.seconds
+        } else {
+            field.seconds / 60
+        };
+        let _ = write!(self, "{:02}:{:02} {label}", n / 60, n % 60);
+        if let Some(digit) = field.hide_digit {
+            let pos = usize::from(digit);
+            if let Some(cell) = self.bytes.get_mut(pos + usize::from(pos >= 2)) {
+                *cell = b' ';
+            }
+        }
+    }
+}

@@ -119,7 +119,7 @@ pub(super) fn attach_pack(
     if !parts.iter().any(|part| {
         matches!(
             part.role,
-            PartRole::DisplaySurface | PartRole::NavReadout(_)
+            PartRole::DisplaySurface | PartRole::NavReadout(_) | PartRole::EngineWindow(_)
         )
     }) {
         return None;
@@ -180,7 +180,7 @@ fn install_radios(
     let uv_rect = atlas.place(index, [sheet.width, sheet.height], &sheet.rgba);
     for part in parts
         .iter_mut()
-        .filter(|p| matches!(p.role, PartRole::NavReadout(_)))
+        .filter(|p| matches!(p.role, PartRole::NavReadout(_) | PartRole::EngineWindow(_)))
     {
         part.surface = PartSurface::Display {
             uv_rect,
@@ -209,7 +209,7 @@ fn attach(
         .collect();
     let radios = parts
         .iter()
-        .any(|p| matches!(p.role, PartRole::NavReadout(_)));
+        .any(|p| matches!(p.role, PartRole::NavReadout(_) | PartRole::EngineWindow(_)));
     if faces.is_empty() && mounts.is_empty() && !radios && placards.plates.is_empty() {
         return None;
     }
@@ -468,6 +468,14 @@ pub(super) fn instrument_part_shown(
         return true;
     };
     match part.role {
+        PartRole::InstrumentNeedle
+            if (120..=124).contains(&channel)
+                && part
+                    .prim_path
+                    .starts_with("/C172/Cabin/InstrumentPanel/Auxiliary/") =>
+        {
+            needles.auxiliary.is_some() && needles.visible(channel)
+        }
         PartRole::InstrumentNeedle => needles.visible(channel),
         PartRole::InstrumentDrum => needles.drum_live(channel / sim_core::DRUM_WHEELS_PER_SLOT),
         PartRole::InstrumentFlag => needles.flagged(channel),

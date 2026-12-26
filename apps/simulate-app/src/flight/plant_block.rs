@@ -20,6 +20,7 @@ use crate::vehicles::{FreeFlightPlant, PlantSnapshot};
 use crate::weather_rig::SharedWeatherField;
 use crate::world_surface::WorldSurfaceHandle;
 
+mod conventional;
 mod fitted;
 #[cfg(test)]
 mod tests;
@@ -39,6 +40,7 @@ pub struct PlantBlockSnapshot {
     servos: Option<(ServoDemand, TickSpan)>,
     /// The aircraft's systems, in one that has them.
     systems: Option<fitted::SavedSystems>,
+    bank: Option<Box<conventional::Installation>>,
 }
 
 impl PlantBlockSnapshot {
@@ -54,6 +56,7 @@ impl PlantBlockSnapshot {
             utc: UtcTime::from_unix_seconds(0.0),
             servos: None,
             systems: None,
+            bank: None,
         }
     }
 }
@@ -113,6 +116,7 @@ pub struct PlantBlock {
     fault: RefCell<Option<AppSimError>>,
     /// The aircraft's systems, in one that a maker equips with them.
     fitted: Option<Fitted>,
+    bank: Option<Box<conventional::Installation>>,
 }
 
 impl PlantBlock {
@@ -161,6 +165,7 @@ impl PlantBlock {
             page_target_cycle: Cell::new(None),
             fault: RefCell::new(None),
             fitted: None,
+            bank: None,
         }
     }
 
@@ -200,6 +205,7 @@ impl PlantBlock {
     /// Queues `controls` for the start of the next step (JSBSim-backed plants only).
     pub fn queue_system_controls(&self, controls: SystemControls) {
         if self.plant.system_controls().is_some() {
+            self.capture_clock_tap(controls.auxiliary.buttons);
             self.pending_system.set(Some(controls));
         }
     }
@@ -430,6 +436,7 @@ impl Block for PlantBlock {
             Ok(()) => {
                 self.utc = self.utc.advanced_by(self.plant.period().as_seconds());
                 self.systems_flown();
+                self.step_bank();
                 let _ = DQuat::IDENTITY;
                 Ok(())
             }
@@ -449,6 +456,7 @@ impl Block for PlantBlock {
             utc: self.utc,
             servos: self.pending_servos.get(),
             systems: self.saved_systems(),
+            bank: self.bank.clone(),
         }
     }
 
@@ -467,6 +475,8 @@ impl Block for PlantBlock {
         }
         self.icing.restore(&snapshot.icing);
         self.restore_systems(snapshot.systems.as_ref());
+        self.bank.clone_from(&snapshot.bank);
+        self.clear_clock_tap();
         self.utc = snapshot.utc;
         self.latest_icing.set(self.icing.output());
     }

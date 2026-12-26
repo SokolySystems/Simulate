@@ -22,7 +22,8 @@ struct Draw {
     // xyz panel seam pitch along part-local x, y, z (0 = none), or x minus the number of the
     // fine relief (relief.wgsl); w weathering
     detail: vec4<f32>,
-    // x soot source |x|, y start station, z fade length, w strength
+    // For glyphs, RGB ink and signed cell count (negative for reflected ink).
+    // Otherwise x soot source |x|, y start station, z fade length, w strength.
     soot: vec4<f32>,
     // where a display part's uv 0..1 lands in the atlas: xy origin, zw extent; x the radius
     // of a wire (m)
@@ -204,7 +205,8 @@ struct Surface {
 fn surface(in: VertexOut) -> Surface {
     // Part type is constant across the draw. Only printed parts touch the atlas.
     if (draw.params.w > 5.5) {
-        let row = clamp(in.uv, vec2<f32>(0.0), vec2<f32>(0.99999)) * vec2<f32>(16.0, 1.0);
+        let cells = select(abs(draw.soot.w), 16.0, draw.soot.w == 0.0);
+        let row = clamp(in.uv, vec2<f32>(0.0), vec2<f32>(0.99999)) * vec2<f32>(cells, 1.0);
         let col = u32(row.x);
         let code = (u32(draw.detail[col / 4u]) >> ((col % 4u) * 6u)) & 63u;
         let cell = vec2<f32>(f32(code % 8u), f32(code / 8u));
@@ -214,7 +216,11 @@ fn surface(in: VertexOut) -> Surface {
         // do not force the atlas to its coarsest mip.
         let lamp = textureSampleGrad(display_atlas, display_sampler, uv,
             dpdx(row) * step_uv, dpdy(row) * step_uv).r;
-        return Surface(vec3<f32>(0.007), vec3<f32>(1.12,0.26,0.026) * lamp);
+        if (draw.soot.w < 0.0) {
+            return Surface(mix(draw.base_color.rgb, draw.soot.rgb, lamp), vec3<f32>(0.0));
+        }
+        let ink = select(draw.soot.rgb, vec3<f32>(1.12,0.26,0.026), draw.soot.w == 0.0);
+        return Surface(vec3<f32>(0.007), ink * lamp);
     }
     var printed = vec4<f32>(draw.base_color.rgb, 1.0);
     if (abs(draw.params.w - 4.0) < 0.5) {
@@ -241,7 +247,7 @@ fn surface(in: VertexOut) -> Surface {
 const UNDERSIDE_ALBEDO: f32 = 0.45;
 
 fn shade(in: VertexOut, front: bool, printed: Surface, eye: vec3<f32>) -> vec3<f32> {
-    if (draw.params.w > 5.5) {
+    if (draw.params.w > 5.5 && draw.soot.w >= 0.0) {
         return printed.albedo + printed.emissive;
     }
     let world = in.world;

@@ -36,3 +36,6 @@ pub use sim_avionics_bay::{Fault, ServoDemand, ServoReport, ServoState, Signal, 
 pub use systems::{
     AirAround, Asked, Effects, InstalledSystems, ModelWiring, SystemsInput, not_finite,
 };
+
+/// Early 172S conventional engine instruments, counters and warning circuits.
+pub mod conventional;

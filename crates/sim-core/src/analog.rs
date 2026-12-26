@@ -2,6 +2,9 @@
 //! Each receiver can drive several heads. Missing information raises only the
 //! warning flags associated with that signal.
 
+/// Optional engine instruments and clock.
+pub mod auxiliary;
+
 /// The ambiguity indication for the selected course.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sense {
