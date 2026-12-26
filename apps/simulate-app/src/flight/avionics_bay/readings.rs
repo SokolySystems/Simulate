@@ -12,7 +12,7 @@ use sim_rf::{RadarSurface, RfScene, SceneryTerrain, SurfacePatch};
 use sim_scenery::SceneryError;
 use tracing::warn;
 
-use super::{Fitted, Flight, Mode};
+use super::{Desk, Fitted, Flight, Mode};
 use crate::flight::position_fix::PositionFix;
 use crate::sensor_bus::{SensorErrors, UnitErrors, sensed_specific_force};
 use crate::weather_rig::SharedWeatherField;
@@ -73,6 +73,11 @@ impl Flight {
         };
         let air = weather.field.world();
         let terrain = Terrain(self.world_surface());
+        if let Some(desk) = fitted.desk.as_mut() {
+            desk.carry_out_due(self.now());
+        }
+        let controls = fitted.desk.iter().flat_map(Desk::told);
+        let signals: Vec<Option<f64>> = self.told().iter().copied().chain(controls).collect();
         let traffic = self.bay.heard.aged(self.now());
         let measured = self.measured(&truth, &fitted.avionics.units(), &fitted.further);
         let asked = fitted.avionics.step(&Readings {
@@ -93,7 +98,7 @@ impl Flight {
             traffic: &traffic,
             weather: &weather,
             servos: self.servo_report().unwrap_or_default(),
-            signals: self.told(),
+            signals: &signals,
             signals_at: self.told_at(),
         });
         let asks = fitted.avionics.asks().map_or(&[][..], Asks::values);

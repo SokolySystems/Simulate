@@ -21,6 +21,18 @@
 //! the control with [`PointerEvent::Press`]. With a single mouse, click `GuardPress` once
 //! to leave the guard open, then work the control normally; releasing the control (or
 //! pressing the guard again, or calling [`PointerSession::cancel`]) shuts the guard.
+//!
+//! # Controls of avionics, and knobs that are pushed
+//!
+//! An aircraft can be flown with one set of avionics, another, or none. The manifest marks
+//! the controls that come with avionics by `"avionics": true`; without them those entries
+//! are left out ([`CockpitScene::left_out`]). Any other name the inventory lacks refuses the
+//! manifest.
+//!
+//! A knob without ends that is pushed too is two controls, the knob and a button. The knob's
+//! entry names the button with `"push": "<id>"`: a drag and the wheel turn the knob, a click
+//! pushes the button, and a hand that stays still holds it in. That last needs
+//! [`PointerSession::stay`] in every frame.
 
 mod error;
 mod geometry;

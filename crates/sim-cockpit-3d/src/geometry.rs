@@ -8,6 +8,7 @@ use crate::error::Cockpit3dError;
 use crate::schema::{ControlSpec, ControlsFile, GuardSpec, MotionSpec};
 
 mod carriers;
+mod fitted;
 mod travel;
 
 pub(crate) use travel::{MotionAxis, Obb, TravelMap};
@@ -44,6 +45,8 @@ pub(crate) struct CompiledControl {
     pub(crate) touches: Vec<CompiledTouch>,
     pub(crate) guard: Option<CompiledGuard>,
     pub(crate) carriers: Vec<usize>,
+    /// The button a click on it pushes.
+    pub(crate) push: Option<ControlId>,
 }
 
 /// Validated 3D cockpit scene compiled from `cockpit/controls.json` and a [`Cockpit`].
@@ -59,10 +62,14 @@ pub struct CockpitScene {
     pub(crate) prim_paths: Vec<String>,
     prim_lookup: BTreeMap<String, usize>,
     control_lookup: BTreeMap<ControlId, usize>,
+    left_out: Vec<String>,
 }
 
 impl CockpitScene {
     /// Parses and validates `json` against `cockpit`.
+    ///
+    /// An entry with `"avionics": true` is of a control that avionics bring. It may be missing
+    /// from `cockpit`, and is left out then ([`left_out`](Self::left_out)).
     ///
     /// Hollow or open-framed controls should supply multiple smaller `touch` boxes over
     /// solid limbs so controls behind an opening remain pickable, list `touch[].prims`
@@ -73,12 +80,14 @@ impl CockpitScene {
     ///
     /// Returns [`Cockpit3dError`] if the JSON is malformed, the schema version is unsupported,
     /// any control or guard disagrees with `cockpit`, geometry is degenerate, travel entries
-    /// are missing, or `carried_by` references an unknown control or forms a cycle.
+    /// are missing, a `push` is no button that springs back, or `carried_by` references an
+    /// unknown control or forms a cycle.
     pub fn from_json(json: &str, cockpit: &Cockpit) -> Result<Self, Cockpit3dError> {
-        let file: ControlsFile = serde_json::from_str(json)?;
+        let mut file: ControlsFile = serde_json::from_str(json)?;
         if file.schema_version != 1 {
             return Err(Cockpit3dError::UnsupportedSchema(file.schema_version));
         }
+        let left_out = fitted::leave_out_missing(&mut file.controls, cockpit);
         let mut seen = BTreeSet::new();
         let mut id_to_idx = BTreeMap::new();
         let mut prim_paths = Vec::new();
@@ -99,7 +108,7 @@ impl CockpitScene {
                 .ok_or_else(|| Cockpit3dError::UnknownControl(spec.id.clone()))?;
             id_to_idx.insert(spec.id.as_str(), idx);
             control_lookup.insert(cid, idx);
-            let compiled = compile_control(
+            let mut compiled = compile_control(
                 spec,
                 cid,
                 inv,
@@ -107,6 +116,7 @@ impl CockpitScene {
                 &mut prim_paths,
                 &mut prim_lookup,
             )?;
+            compiled.push = fitted::push_of(spec, inv, cockpit)?;
             controls.push(compiled);
         }
 
@@ -118,6 +128,7 @@ impl CockpitScene {
             prim_paths,
             prim_lookup,
             control_lookup,
+            left_out,
         })
     }
 
@@ -125,6 +136,21 @@ impl CockpitScene {
     #[must_use]
     pub fn control_count(&self) -> usize {
         self.controls.len()
+    }
+
+    /// The controls of the manifest that come with avionics and are not in the cockpit.
+    #[must_use]
+    pub fn left_out(&self) -> &[String] {
+        &self.left_out
+    }
+
+    /// Whether a hand reaches the control `id` in the scene: it has boxes to touch, or a
+    /// knob that has them pushes it.
+    #[must_use]
+    pub fn reaches(&self, id: ControlId) -> bool {
+        self.controls.iter().any(|control| {
+            !control.touches.is_empty() && (control.id == id || control.push == Some(id))
+        })
     }
 
     /// All distinct USD prim paths animated by this scene.
@@ -203,6 +229,7 @@ fn compile_control(
         touches,
         guard,
         carriers: Vec::new(),
+        push: None,
     })
 }
 

@@ -56,12 +56,14 @@ pub struct Readings<'a> {
     pub servos: ServoReport,
     /// What the aircraft's systems tell by names of their own, as their last finished step
     /// left it, in the order of [`PowerOn::signals`](crate::PowerOn::signals). `None`
-    /// where there is nothing to tell: a sensor without power gives no value. Empty in an
-    /// aircraft without systems.
+    /// where there is nothing to tell: a sensor without power gives no value. The set's own
+    /// controls follow, as the crew has them at this step. Empty in an aircraft without
+    /// systems for a set without controls.
     pub signals: &'a [Option<f64>],
     /// The instant of the systems' last step, which found the aircraft as it was then; `None`
-    /// in an aircraft without systems. They step at a period of their own, so the signals can
-    /// stand while the set steps on.
+    /// in an aircraft without systems. They step at a period of their own, so their signals can
+    /// stand while the set steps on. It says nothing of the set's own controls, which are
+    /// always of this step.
     pub signals_at: Option<SimInstant>,
 }
 

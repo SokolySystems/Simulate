@@ -8,7 +8,7 @@ mod route;
 mod tests;
 mod traffic;
 
-use sim_avionics_bay::PanelKey;
+use sim_avionics_bay::{PanelKey, PanelUse};
 use sim_core::SimInstant;
 
 use crate::avionics_panel::InstalledPanels;
@@ -122,22 +122,21 @@ impl PanelDesk {
         changed
     }
 
-    /// Does what a key of the keyboard stands for on the avionics of `flight`. Returns
-    /// whether nothing else is to be done for it.
+    /// Does what a key of the keyboard stands for on the avionics of `flight`: with the control
+    /// they use as that if they have one, else as a [`PanelKey`]. Returns whether nothing else
+    /// is to be done for it.
     pub(crate) fn press_key(
         &mut self,
         action: CockpitAction,
         flight: &mut Flight,
         rig: Option<&mut CockpitRig>,
     ) -> bool {
-        let flies = flight.avionics_can_fly();
-        let Some(avionics) = flight.avionics_mut() else {
+        if flight.avionics().is_none() {
             return false;
-        };
-        let key = match action {
-            CockpitAction::ToggleAutopilot if flies => {
-                avionics.press(PanelKey::Autopilot);
-                return true;
+        }
+        let (used_as, clicks, key) = match action {
+            CockpitAction::ToggleAutopilot if flight.avionics_can_fly() => {
+                (PanelUse::Autopilot, None, PanelKey::Autopilot)
             }
             CockpitAction::TogglePfd => {
                 if let Some(panel) = self.panels(rig).of(flight) {
@@ -145,16 +144,21 @@ impl PanelDesk {
                 }
                 return true;
             }
-            CockpitAction::HeadingBugLeft => PanelKey::HeadingLeft,
-            CockpitAction::HeadingBugRight => PanelKey::HeadingRight,
-            CockpitAction::SyncHeadingBug => PanelKey::HeadingSync,
-            CockpitAction::BaroDown => PanelKey::BaroDown,
-            CockpitAction::BaroUp => PanelKey::BaroUp,
-            CockpitAction::SyncBaroQnh => PanelKey::BaroLocal,
+            CockpitAction::HeadingBugLeft => (PanelUse::Heading, Some(-1), PanelKey::HeadingLeft),
+            CockpitAction::HeadingBugRight => (PanelUse::Heading, Some(1), PanelKey::HeadingRight),
+            CockpitAction::SyncHeadingBug => (PanelUse::HeadingSync, None, PanelKey::HeadingSync),
+            CockpitAction::BaroDown => (PanelUse::Baro, Some(-1), PanelKey::BaroDown),
+            CockpitAction::BaroUp => (PanelUse::Baro, Some(1), PanelKey::BaroUp),
+            CockpitAction::SyncBaroQnh => (PanelUse::BaroLocal, None, PanelKey::BaroLocal),
             _ => return false,
         };
-        avionics.press(key);
-        false
+        // One or the other: what a control of the set does would count twice with its key.
+        if !flight.work_used(used_as, clicks)
+            && let Some(avionics) = flight.avionics_mut()
+        {
+            avionics.press(key);
+        }
+        key == PanelKey::Autopilot
     }
 }
 

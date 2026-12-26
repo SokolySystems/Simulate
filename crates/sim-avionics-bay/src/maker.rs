@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use sim_geo::Geodetic;
 
-use crate::{InstalledAvionics, Signal};
+use crate::{InstalledAvionics, PanelControl, Signal};
 
 /// The aircraft flown, as far as it decides what is installed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +26,16 @@ pub trait AvionicsMaker {
     /// Whether the avionics belong in the aircraft `tail`.
     fn fits(&self, tail: &Tail<'_>) -> bool;
 
+    /// The keys and knobs that a set brings into the aircraft `tail`, which it
+    /// [`fits`](Self::fits), each under a name of its own. The set finds how they stand among
+    /// [`PowerOn::signals`]: all of them in this order, whatever the model of the aircraft has
+    /// a place for. A name that stands twice, here or in the aircraft, leaves the set without
+    /// any. It is asked just before a set is switched on. None in a set that
+    /// is worked in a window of its own, or by [`PanelKey`](crate::PanelKey) alone.
+    fn controls(&self, _tail: &Tail<'_>) -> Vec<PanelControl> {
+        Vec::new()
+    }
+
     /// Switches a set on in the aircraft `tail`, which it [`fits`](Self::fits).
     fn switch_on(&self, tail: &Tail<'_>, power: PowerOn) -> Box<dyn InstalledAvionics>;
 }
@@ -38,9 +48,10 @@ pub struct PowerOn {
     pub on_for_s: f64,
     /// The ground of the simulated world.
     pub ground: Ground,
-    /// What the aircraft's systems tell by names of their own, in the order of
+    /// What the aircraft's systems tell by names of their own, and after it one signal for
+    /// each of the set's own [`controls`](AvionicsMaker::controls), in the order of
     /// [`Readings::signals`](crate::Readings::signals). It stays as it is for as long as
-    /// the set has power. Empty in an aircraft without systems.
+    /// the set has power. Empty in an aircraft without systems for a set without controls.
     pub signals: Arc<[Signal]>,
     /// What the aircraft's systems take by name, in the order of
     /// [`Asks::values`](crate::Asks::values). It stays as it is for as long as the set has

@@ -14,6 +14,9 @@
 //! [`StepsTurned`]. It also takes some things by name, such as a
 //! test to run ([`PowerOn::takes`]); a set asks for them with [`Asks`].
 //!
+//! A maker also names the keys and knobs its units have ([`AvionicsMaker::controls`]). The
+//! model of the aircraft says where they are, and the set reads them as signals like any other.
+//!
 //! The radio aboard is the maker's: a set receives what [`Readings::antenna`] picks up in the
 //! world [`Readings::around`] it, as the aircraft's own receivers do.
 //!
@@ -25,6 +28,7 @@ mod avionics;
 mod fault;
 mod key;
 mod maker;
+mod panel_control;
 mod readings;
 mod route;
 mod satellites;
@@ -41,6 +45,7 @@ pub use avionics::InstalledAvionics;
 pub use fault::Fault;
 pub use key::PanelKey;
 pub use maker::{AvionicsMaker, Ground, PowerOn, Tail};
+pub use panel_control::{PanelControl, PanelControlKind, PanelUse};
 pub use readings::{AirData, Attitude, Readings, StandbyReadings};
 pub use route::RoutePoint;
 pub use satellites::{SatelliteFix, SatelliteReceiver};

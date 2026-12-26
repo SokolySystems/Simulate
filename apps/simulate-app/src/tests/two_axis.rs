@@ -10,8 +10,8 @@ use std::rc::Rc;
 use glam::DVec3;
 use mbd_airdata::cas_from_impact_pressure_m_s;
 use sim_avionics_bay::{
-    AvionicsMaker, AxisDemand, Fault, Ground, InstalledAvionics, PanelKey, PowerOn, Readings,
-    RoutePoint, ServoDemand, Tail,
+    AvionicsMaker, AxisDemand, Fault, Ground, InstalledAvionics, PanelControl, PanelKey, PowerOn,
+    Readings, RoutePoint, ServoDemand, Signal, Tail,
 };
 use sim_core::{TICKS_PER_SECOND, TickSpan};
 use sim_geo::Geodetic;
@@ -76,6 +76,10 @@ pub(crate) struct State {
     pub(crate) testing: bool,
     /// How often it was asked to fly on for another autopilot.
     pub(crate) handed_over: u32,
+    /// The signals it was given with its power.
+    pub(crate) told_of: Vec<Signal>,
+    /// What a set that brought controls was told at each step.
+    pub(crate) controls: Vec<Vec<Option<f64>>>,
     held_m: f64,
     pitch_deg: f64,
 }
@@ -102,6 +106,7 @@ pub(crate) struct Shelf {
 pub(crate) struct TwoAxisMaker {
     livery: &'static str,
     has_routes: bool,
+    controls: Vec<PanelControl>,
     pub(crate) shelf: Rc<Shelf>,
 }
 
@@ -110,8 +115,15 @@ impl TwoAxisMaker {
         Self {
             livery,
             has_routes: true,
+            controls: Vec::new(),
             shelf: Rc::default(),
         }
+    }
+
+    /// The same maker of sets that bring these `controls`.
+    pub(crate) fn with_controls(mut self, controls: Vec<PanelControl>) -> Self {
+        self.controls = controls;
+        self
     }
 
     /// The same maker of sets that have no routes.
@@ -131,6 +143,10 @@ impl Shelf {
 impl AvionicsMaker for TwoAxisMaker {
     fn fits(&self, tail: &Tail<'_>) -> bool {
         tail.aircraft == "c172s" && tail.livery == self.livery
+    }
+
+    fn controls(&self, _tail: &Tail<'_>) -> Vec<PanelControl> {
+        self.controls.clone()
     }
 
     fn switch_on(&self, tail: &Tail<'_>, power: PowerOn) -> Box<dyn InstalledAvionics> {
@@ -155,6 +171,8 @@ impl AvionicsMaker for TwoAxisMaker {
                 gyro_failed: false,
                 testing: false,
                 handed_over: 0,
+                told_of: power.signals.to_vec(),
+                controls: Vec::new(),
                 held_m: 0.0,
                 pitch_deg: 0.0,
             },
@@ -336,6 +354,9 @@ impl InstalledAvionics for TwoAxis {
         let seen = self.look(readings);
         let asked = self.autopilot(&seen);
         self.state.steps += 1;
+        if !readings.signals.is_empty() {
+            self.state.controls.push(readings.signals.to_vec());
+        }
         self.state.seen = Some(seen);
         asked
     }

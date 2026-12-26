@@ -123,6 +123,17 @@ impl CockpitRig {
         maps.map(MapLibreRig::screen_glasses).unwrap_or_default()
     }
 
+    /// The name of the nearest screen that `sight` meets within reach of the crew of `flight`,
+    /// and how far along it that is, metres.
+    pub(crate) fn screen_at(&self, flight: &Flight, sight: Ray) -> Option<(String, f64)> {
+        let glasses = self.screens_in_reach(flight).into_iter();
+        let met = glasses.filter_map(|(place, glass)| {
+            let hit = glass.met_by(sight).filter(|hit| hit.on_picture())?;
+            Some((place.name, hit.distance_m))
+        });
+        met.min_by(|(_, a), (_, b)| a.total_cmp(b))
+    }
+
     /// Follows `finger` on the screens of the flight deck of `flight`. Returns whether a
     /// screen takes it as it is put down, or took it then.
     pub(crate) fn touch_screen(&mut self, flight: &mut Flight, finger: SightedFinger) -> bool {

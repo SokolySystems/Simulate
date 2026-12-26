@@ -20,6 +20,7 @@ use sim_core::{ControlWork, CrewAction, EngineStartMode, SimInstant};
 use tracing::info;
 
 use super::Flight;
+use super::avionics_bay::Desk;
 use super::mode::{FreeSpawn, Mode};
 use super::plant_block::{Fitted, PlantBlock, SystemsError};
 use super::role_keys::RoleDriver;
@@ -133,15 +134,18 @@ impl Flight {
         Some(world.session_mut()?.block_mut())
     }
 
-    /// The control called `name` in the cockpit of the aircraft flown; none in an aircraft
-    /// without systems.
+    /// The control called `name` in the cockpit of the aircraft flown, of its systems or its
+    /// avionics.
     #[cfg_attr(
         target_arch = "wasm32",
         allow(dead_code, reason = "the bench works controls by name, on native")
     )]
     #[must_use]
     pub fn control_called(&self, name: &str) -> Option<ControlId> {
-        self.fitted()?.cockpit().find(name)
+        match self.bay.desk() {
+            Some(desk) => desk.cockpit().find(name),
+            None => self.fitted()?.cockpit().find(name),
+        }
     }
 
     /// Where `control` stands, with everything the crew did up to the aircraft's last step
@@ -152,7 +156,8 @@ impl Flight {
     )]
     #[must_use]
     pub fn standing(&self, control: ControlId) -> Option<Standing> {
-        self.fitted()?.positions().standing(control)
+        let (_, positions) = self.cockpit_3d_state()?;
+        positions.standing(control)
     }
 
     /// What the systems of the aircraft flown tell under `name`, as their last step left
@@ -214,22 +219,32 @@ impl Flight {
 
     /// What the crew does in the cockpit, from the aircraft's next step on: the action is
     /// stamped for that step and queued in the aircraft. `false`, and nothing queued, in
-    /// an aircraft without systems.
+    /// an aircraft without controls.
     pub fn work(&mut self, action: CrewAction) -> bool {
         self.work_at(self.now(), action)
     }
 
     /// What the crew does in the cockpit at `at`: carried out at the first step of the
     /// aircraft that begins at or after it. `false`, and nothing queued, in an aircraft
-    /// without systems and for an instant that has passed.
+    /// without controls and for an instant that has passed.
     pub fn work_at(&mut self, at: SimInstant, action: CrewAction) -> bool {
-        let taken = self
-            .plant_block_mut()
-            .is_some_and(|block| block.submit_work(at, action));
+        let taken = self.submit_work(at, action);
         if taken {
             self.note_hand(&action);
         }
         taken
+    }
+
+    /// Queues `action` with the avionics or the systems, whichever has the control.
+    fn submit_work(&mut self, at: SimInstant, action: CrewAction) -> bool {
+        if let CrewAction::WorkControl { panel_id, .. } = action
+            && let Some(desk) = self.bay.desk_mut()
+            && panel_id >= desk.first_panel()
+        {
+            return desk.submit(at, action);
+        }
+        self.plant_block_mut()
+            .is_some_and(|block| block.submit_work(at, action))
     }
 
     /// Keeps whether a hand is on the control `action` works: it is while the control is
@@ -249,8 +264,8 @@ impl Flight {
         };
         let holds = match work {
             ControlWork::ToDetent(place) => self
-                .fitted()
-                .and_then(|fitted| fitted.cockpit().control(id))
+                .cockpit_3d_state()
+                .and_then(|(cockpit, _)| cockpit.control(id))
                 .is_some_and(|control| control.is_held(Place::Detent(place))),
             ControlWork::To(_) | ControlWork::Turn(_) | ControlWork::Release => false,
             ControlWork::Guard { .. } => return,
@@ -275,8 +290,8 @@ impl Flight {
             let _ = self.work(action);
         }
         let mut loose = std::mem::take(&mut self.systems.hands);
-        if let Some(fitted) = self.fitted() {
-            loose.extend(fitted.cockpit().held(fitted.positions()));
+        if let Some((cockpit, positions)) = self.cockpit_3d_state() {
+            loose.extend(cockpit.held(&positions));
         }
         self.release(loose);
     }
@@ -289,10 +304,12 @@ impl Flight {
         let role_releases = self.ask_roles(|roles, fitted| {
             roles.release_unheld_after_rewind(fitted.cockpit(), fitted.positions())
         });
-        let Some(fitted) = self.fitted() else {
+        let Some((cockpit, positions)) = self.cockpit_3d_state() else {
             return;
         };
-        let held = fitted.cockpit().held(fitted.positions());
+        let mut held = cockpit.held(&positions);
+        // A press of a key of the avionics may still wait for their next step.
+        held.extend(self.bay.desk().into_iter().flat_map(Desk::pressed_next));
         let loose: Vec<ControlId> = held
             .into_iter()
             .filter(|control| !self.systems.hands.contains(control))
@@ -313,11 +330,8 @@ impl Flight {
 
     fn release(&mut self, controls: impl IntoIterator<Item = ControlId>) {
         let at = self.now();
-        let Some(block) = self.plant_block_mut() else {
-            return;
-        };
         for control in controls {
-            block.submit_work(at, release_of(control));
+            self.submit_work(at, release_of(control));
         }
     }
 

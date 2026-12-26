@@ -49,6 +49,17 @@ pub enum Cockpit3dError {
         /// Specific validation failure.
         detail: String,
     },
+    /// A `push` stands at a control that is no knob without ends, or names one that is no
+    /// button that springs back.
+    #[error("control `{control}` cannot push `{push}`: {detail}")]
+    InvalidPush {
+        /// The control with the entry.
+        control: String,
+        /// What it is to push.
+        push: String,
+        /// Specific validation failure.
+        detail: &'static str,
+    },
     /// A `carried_by` entry names a control absent from the manifest.
     #[error("control `{control}` is carried by unknown control `{carrier}`")]
     UnknownCarrier {

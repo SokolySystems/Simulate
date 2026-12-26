@@ -2,7 +2,8 @@
 
 /// How far a knob without ends is turned from one step of a set to the next.
 ///
-/// The aircraft tells how many steps the knob was turned since the flight began
+/// The aircraft tells how many steps the knob was turned since the flight began, or since the
+/// set was switched on for a knob of the set itself
 /// ([`Signal::steps_turned`](crate::Signal::steps_turned)). That is a number that stands,
 /// and no event, so no step is lost however seldom the set reads it, or read twice. A set
 /// keeps one of these for each knob, and it goes with the set's copies.

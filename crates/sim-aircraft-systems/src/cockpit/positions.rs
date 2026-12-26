@@ -59,6 +59,16 @@ pub struct Positions {
 }
 
 impl Positions {
+    /// These positions with those of `further` panels after them, as they stand in a cockpit
+    /// that has the panels of both, in this order.
+    #[must_use]
+    pub fn followed_by(&self, further: &Self) -> Self {
+        let panels = self.panels.iter().chain(&further.panels).cloned();
+        Self {
+            panels: panels.collect(),
+        }
+    }
+
     /// How the control at `id` stands.
     #[must_use]
     pub fn standing(&self, id: ControlId) -> Option<Standing> {

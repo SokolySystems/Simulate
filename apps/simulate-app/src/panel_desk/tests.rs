@@ -8,7 +8,7 @@ mod on_screen;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use sim_avionics_bay::{InstalledAvionics, RoutePoint};
+use sim_avionics_bay::{InstalledAvionics, PanelControl, RoutePoint};
 use sim_core::ControlInputs;
 use sim_flight_chain::ServoShares;
 use sim_input::{InputMapper, ProfileLibrary};
@@ -396,4 +396,29 @@ fn the_talk_key_is_held_until_it_is_let_go_or_the_menu_opens() {
     bench.wear("n172sp").unwrap();
     bench.fly(0.1, FRAME_S, CRUISE).unwrap();
     assert!(keyboard.handle_code(KeyCode::Delete, true, &keys, &mut mapper, &mut bench.flight));
+}
+
+/// A key of the keyboard turns the set's own knob where it brought one, and comes as a
+/// [`PanelKey`] where it did not. Never both, or a click would count twice.
+#[test]
+fn a_key_is_a_control_or_a_panel_key_and_never_both() {
+    let heading = PanelControl::knob("left", "heading", "HDG").used_as(PanelUse::Heading);
+    let maker = TwoAxisMaker::for_livery("n642sp").with_controls(vec![heading]);
+    let (equipment, _seen) = equipment_of(maker);
+    let mut flight = Flight::new().unwrap();
+    let mut desk = PanelDesk::new(equipment, &mut flight).unwrap();
+    flight.select_livery("c172s", "n642sp").unwrap();
+    flight.restart().unwrap();
+    for action in [CockpitAction::HeadingBugRight, CockpitAction::BaroUp] {
+        assert!(
+            !desk.press_key(action, &mut flight, None),
+            "the dials follow too"
+        );
+    }
+    flight
+        .advance_by(0.1, CRUISE, sim_scenario::SimTimeScale::RealTime)
+        .unwrap();
+    let state = &TwoAxis::of(flight.avionics().unwrap()).state;
+    assert_eq!(state.controls.last().unwrap(), &[Some(1.0)]);
+    assert_eq!(state.keys, [PanelKey::BaroUp]);
 }

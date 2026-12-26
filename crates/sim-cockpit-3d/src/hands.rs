@@ -9,62 +9,17 @@ use crate::geometry::CockpitScene;
 use crate::pick::{HitTarget, PickDetail, Ray};
 use crate::pose::PoseBuffer;
 
+mod event;
 mod press;
+mod push;
 mod steps;
 
+pub use event::PointerEvent;
 use press::{anchor_of, apply_control_press, apply_guard_press, detent_click_target};
+use push::Push;
 use steps::{
     CockpitWork, apply_drag, apply_wheel, has_a_spring, places_match, way, work_action, work_all,
 };
-
-/// One pointer, guard, or wheel event delivered to a [`PointerSession`].
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum PointerEvent {
-    /// Primary pointer press along `ray` in airframe rest coordinates.
-    Press {
-        /// Logical hand or touch identifier (`0` for a single mouse).
-        hand: u64,
-        /// Pick ray.
-        ray: Ray,
-    },
-    /// Guard press along `ray`, operating the hit control's guard even when the guard shares
-    /// prims with the control or has no geometry of its own (such as a gate).
-    ///
-    /// With two hands, hold `GuardPress` with one hand while working the control with another
-    /// `Press`. With one mouse, click `GuardPress` to leave a spring-shut guard open, then
-    /// work the control normally; releasing the control (or pressing the guard again, or
-    /// calling [`PointerSession::cancel`]) shuts the guard.
-    GuardPress {
-        /// Logical hand or touch identifier (`0` for a single mouse).
-        hand: u64,
-        /// Pick ray.
-        ray: Ray,
-    },
-    /// Pointer movement while held, logical pixels (`+x` right, `+y` down).
-    Drag {
-        /// Logical hand or touch identifier.
-        hand: u64,
-        /// Incremental cursor motion.
-        delta_px: [f64; 2],
-    },
-    /// Pointer release for one hand.
-    Release {
-        /// Logical hand or touch identifier.
-        hand: u64,
-    },
-    /// Cancels one hand's active hold (e.g. lost touch capture).
-    Cancel {
-        /// Logical hand or touch identifier.
-        hand: u64,
-    },
-    /// Scroll wheel over the control under `ray` (`> 0` forward/up, `< 0` back/down).
-    Wheel {
-        /// Pick ray.
-        ray: Ray,
-        /// Signed wheel detents.
-        steps: i32,
-    },
-}
 
 #[derive(Debug, Clone, Copy)]
 struct ActiveHold {
@@ -81,6 +36,7 @@ struct ActiveHold {
     start_value: f64,
     start_detent: u8,
     expected_at: Place,
+    push: Push,
 }
 
 /// Stateful gesture interpreter turning pointer events into [`CrewAction::WorkControl`].
@@ -164,6 +120,7 @@ impl PointerSession {
             if hold.has_spring {
                 loose.insert(hold.detail.hit.control);
             }
+            loose.extend(hold.push.held_in());
         }
         self.hands.clear();
         self.ahead = self.ahead.take().and_then(|(asked, mut ahead)| {
@@ -287,6 +244,7 @@ impl PointerSession {
                 start_value,
                 start_detent,
                 expected_at: after.at,
+                push: Push::begun(scene, &detail, outcome.is_guard, now),
             },
         );
         out
@@ -389,6 +347,7 @@ impl PointerSession {
         {
             let _ = work_all(&id, &mut inv, way(now_det, next), &mut out);
         }
+        hold.push.finish(meant && !hold.dragged, &mut inv, &mut out);
         self.finish_spring_release(id, ctrl, &mut inv, &mut out);
         self.commit_ahead(now, ahead, !out.is_empty());
         out

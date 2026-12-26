@@ -171,6 +171,24 @@ stations: VORs worldwide, and localizers, glide slopes, DMEs, beacons and
 markers in the United States only. For the display architecture see
 [Avionics](avionics-integration.md).
 
+### Keys and knobs of installed avionics
+
+Installed avionics can bring keys and knobs of their own. Where the drawn
+cockpit has them, the mouse, a finger and the wheel work them: click a key,
+hold it to hold it in, and turn a knob with the wheel or by a drag. A knob
+that is also pushed is pushed by a click. A hand that stays still on it
+holds it in.
+
+| Keys | Function |
+|---|---|
+| `Shift` + `F1` to `F12` | The softkeys of the display under the cursor, or of the first display |
+| `,` / `.` / `/` | Turn the heading knob by one click, or push it |
+| `-` / `=` | Turn the knob of the altimeter setting by one click |
+
+Without `Shift` the function keys belong to the simulator's own radios, and
+all of them do in an aircraft whose avionics have no softkeys. While the
+Flight Hub is open they select its tabs.
+
 ### Satellite navigation, jamming and passive detection
 
 Over Earth, each aircraft carries a GPS receiver that listens to the 27

@@ -389,6 +389,7 @@ impl Flight {
     fn after_restore(&mut self, moved: bool) -> Result<bool, AppSimError> {
         if moved {
             self.after_discontinuity();
+            self.follow_desk();
             self.release_unheld();
         }
         Ok(moved)

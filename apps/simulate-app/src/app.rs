@@ -48,6 +48,7 @@ mod panel_bridge;
 mod pointer;
 mod radio_hint;
 mod remote_x500;
+mod softkeys;
 pub(crate) mod surface_scale;
 mod touch;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -371,7 +372,7 @@ impl FlightApp {
         {
             return;
         }
-        if open && self.preview_flight_key(event) {
+        if self.softkey_input(event) || (open && self.preview_flight_key(event)) {
             return;
         }
         if !open && self.efb_escape(event) {

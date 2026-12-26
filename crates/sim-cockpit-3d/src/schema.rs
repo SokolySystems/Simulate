@@ -16,6 +16,13 @@ pub(crate) struct ControlsFile {
 #[derive(Debug, Deserialize)]
 pub(crate) struct ControlSpec {
     pub(crate) id: String,
+    /// The control comes with avionics, which not every aircraft of the model has: without
+    /// them the entry is left out.
+    #[serde(default)]
+    pub(crate) avionics: bool,
+    /// The button that a click on this knob without ends pushes.
+    #[serde(default)]
+    pub(crate) push: Option<String>,
     #[serde(default)]
     pub(crate) prims: PrimsSpec,
     #[serde(default)]
