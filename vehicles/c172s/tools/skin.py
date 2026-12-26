@@ -12,6 +12,7 @@ from skin_mesh import compact
 from skin_sections import fair_sections, write_sections
 from skin_transport import crease_normals, transport
 import skin_body
+import skin_bowl
 from skin_baggage import PIN, PIN_AXIS
 import skin_rear
 import skin_doors
@@ -197,6 +198,7 @@ def build(output, inside=None):
     skin_access.upper_joints(assembly)
     skin_features.install(assembly)
     skin_nose.bowl_normals(assembly)
+    skin_bowl.install(assembly)
     skin_rivets.tail_ports(assembly)
     skin_rivets.cap_rows(assembly)
     skin_fittings.lift_struts(assembly)

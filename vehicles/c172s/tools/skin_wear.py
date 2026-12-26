@@ -5,18 +5,42 @@ from skin_mesh import Cast, grid
 from surfaces import X, Y, Z, unit
 
 
+def casing(nose):
+    """Free tyre section in mm, from the bead to the centre rib.
+
+    Tangent circles with centres on the equator and on the axis of
+    symmetry. The groove depths are measured from the uncut crown.
+    """
+    radius, width, turn, crown = ((177.5, 59., 53., 77.) if nose
+                                  else (222.3, 78.4, 49., 275.))
+    sine = (width-turn)/(crown-turn)
+    level = radius-crown + (crown-turn)*np.sqrt(1-sine*sine)
+
+    def height(x):
+        if x <= crown*sine:
+            return radius-crown + np.sqrt(crown*crown-x*x)
+        return level + np.sqrt(turn*turn-(x-width+turn)**2)
+
+    if nose:
+        bead = [(42,63.5), (49,81), (55,99)]
+        cuts = [(56,0),(48,0),(37,0),(26,0),(20,0),(19,3.2),
+                (15,3.7),(14,0),(3,0),(2,3.5)]
+    else:
+        bead = [(53,79), (66,89), (75,135)]
+        cuts = [(75.8,0),(69,0),(61,0),(55.2,0),(54,1.8),(52,2.3),
+                (51,0),(39,0),(25,0),(24,2.7),(19,2.7),(18,0)]
+    # Flat land at the centre groove preserves the specified nose diameter.
+    tread = [(x, (radius if nose and x == 3 else height(x)) - depth) for x, depth in cuts]
+    return bead + [(width, level)] + tread
+
+
 def sidewall(group, nose):
     """Raised mould rings and abraded shoulder on the rolling tyre. No logotype."""
     # Use the same facet pitch as the casing. Match each contact
     # point to its own section before applying the in-flight wheel pose.
-    if nose:
-        x = [51.6,55.7,58.4,59.65,58.7,57.8,52.6,43,33,22]
-        r = [86,99,111,121,132,139,151.8,162.6,169.6,174.9]
-        lands, count = (98, 125), 72
-    else:
-        x = [66.4,75.4,79.15,74.4,69.7,61,55.2]
-        r = [89,135,165.7,186.4,201.1,211.8,216.2]
-        lands, count = (139, 177), 56
+    x, r = np.array(casing(nose)[:9 if nose else 8]).T
+    x[:5] += .35
+    lands, count = ((98, 125), 72) if nose else ((139, 177), 56)
     ribs = group("MouldRubber", "Ribs/TireSidewall")
     dust = group("WheelDust", "Deposit/TireSidewall")
     for side in (-1, 1):
