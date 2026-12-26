@@ -241,7 +241,7 @@ def flight(assembly, base):
                 for sign in (-1, 1):
                     front = wing_control(x, name == "Flap")[0]
                     for d in (0.01, 0.91 * (front - wing_edges(x)[1])):
-                        if d > .02 and any(abs(x-u)<.034 for u in (*wd.HINGES[name],wd.sockets.rod_mm[0][0]*.001)):
+                        if d > .02 and any(abs(x-u)<.034 for u in (*wd.HINGES[name],wd.sockets.rod_mm[0][0]*.001,wd.flap.push_ws*wd.INCH)):
                             continue
                         buttons.head(*host.seat([x * s, wing_edges(x)[1] + d] - origin[:2], sign))
 

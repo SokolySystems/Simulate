@@ -15,6 +15,12 @@ def records(side,face,kind):
 
 
 def xy(r,side=1):
+    # Bellcrank plate must land wholly on the return, inside its 45 mm allowance.
+    if r.id=="520BB/620DB":
+        from wing_survey import bank, lower_depth
+        x = r.WS0_in*INCH
+        edge = bank(x,lower_depth(x,False),-1)[1]
+        return np.array([side*x,max(r.y0_m,edge+r.span_mm/2000+.008)])
     return np.array([r.WS0_in*INCH*side,r.y0_m])
 
 
@@ -31,14 +37,19 @@ def circles(side):
 
 def routes(side,face):
     """Clear holes and fittings before enumerating full pitch along each row."""
+    from wing_survey import bank, lower_depth, depth, surface, spec
     blocks = []
     for r in records(side,face,('cover','cap','fastener','drain')):
         width = getattr(r,'span_mm',12.)
         height = getattr(r,'fore_aft_mm',width)
         blocks.append([*xy(r,side),width/2000+.006,height/2000+.006])
     if face<0:
-        blocks.extend([[side*2.535,.231,.105,.18],[-1.694,.353,.032,.053]])
+        blocks.extend([[side*2.535,.231,.105,.18],[*spec.pitot_xy,.032,.053]])
     center,radius = np.split(np.array(blocks),2,axis=1)
+    xs = np.linspace(.575,5.18,78)
+    limit = lower_depth if face<0 else depth
+    limits = [bank(u,limit(u,u<BREAK),face)[1] for u in xs]
+    tip_limit = surface(5.28,[-1,1])[:,1].max()+.021
     for r in records(side,face,('rivet','lap','joint')):
         a,b = xy(r,side),np.array([side*INCH*r.WS1_in,r.y1_m])
         # A local measured sump pattern overrides the nominal pitches.
@@ -49,8 +60,9 @@ def routes(side,face):
         mask = (((pts[:,None]-center)/radius)**2).sum(2).min(1)>1.
         x,y = pts.T
         mask &= ~((x< -lights.landing_x[0])&(x> -lights.landing_x[1])&(y>.40))
-        mask &= (np.abs(x)>BREAK+.004) | (y>-.806)
-        mask &= (np.abs(x)<5.15) | (y>-.77)
+        # Stop fixed rows at the corresponding fold, clear of the slots.
+        mask &= (abs(x)>5.19) | (y>np.interp(abs(x),xs,limits)+.006)
+        mask &= (abs(x)<5.19) | (y>tip_limit)
         yield r,pts,mask
 
 

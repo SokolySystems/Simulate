@@ -1,4 +1,4 @@
-"""Survey 2. Evaluate the neutral sheet in aircraft coordinates, with one shared nose."""
+"""Evaluate the neutral sheet in aircraft coordinates, with one shared nose."""
 from functools import lru_cache
 
 import numpy as np
@@ -36,12 +36,13 @@ def station(x):
     """Blend both faces at matching signed sqrt(chord fraction), independent of twist."""
     out = max(0.,abs(x)-wd.BREAK)
     f = min(1.,out/(wd.TIP_STATION-wd.BREAK))
-    c = wd.ROOT + f*(spec.tip_chord-wd.ROOT)
+    c = spec.root_chord + f*(spec.tip_chord-spec.root_chord)
     angle = np.deg2rad(spec.root_incidence_datum_deg - wd.rig.washout_arcmin/60*
                        min(1.,out/(wd.rig.twist_end_ws*wd.INCH-wd.BREAK)))
     y = spec.root_Y - spec.LE_retreat*f
-    z = spec.root_Z + spec.inboard_rise_per_m*(min(abs(x),wd.BREAK)-.0254*23.625)
-    z += spec.outboard_rise_per_m*f*(wd.TIP_STATION-wd.BREAK)
+    z = spec.root_Z + spec.inboard_rise_per_m*(abs(x)-wd.INCH*23.625)
+    # Hold the quarter chord straight while the chord and incidence change.
+    z += .25*(c*np.sin(angle)-spec.root_chord*np.sin(np.deg2rad(spec.root_incidence_datum_deg)))
     return f,c,y,z,np.sin(angle),np.cos(angle)
 
 
@@ -64,106 +65,228 @@ def jig(points):
     return p.reshape(np.shape(points))
 
 
+def depth(x, flap):
+    """Visible distance from the upper fold to the trailing hem."""
+    return _edges(abs(x),flap)[0]
+
+
+@lru_cache(maxsize=2048)
+def _edges(x,flap):
+    """Projected fold and flange coordinates from the independent survey traces."""
+    xs,upper,lower = np.asarray(spec.flap_edge if flap else spec.aileron_edge).T
+    return np.interp(x,xs,upper),np.interp(x,xs,lower)
+
+
+def bank(x, d, face):
+    """Section at a projected distance forward of the neutral hem."""
+    c = station(x)[1]
+    d = np.asarray(d)
+    q = face*np.sqrt(1-d/c)
+    y = surface(x, [-1,1])[:,1].min()+d
+    # The survey uses chord coordinates. Remove incidence from the depth measurement.
+    for _ in range(2):
+        p = surface(x,q)
+        q += (p[...,1]-y)/(2*q*c)
+    p = surface(x,q)
+    p[...,1] = y
+    return p
+
+
+def tip_row(t):
+    """Loft from the end rib to the surveyed rim and formed lamp seat."""
+    from airframe_map import map_point
+    seat = map_point("wing",fixed(wd.TIP_STATION,"Tip"))
+    rim = np.array(spec.rim)
+    # Control points on the lamp describe the lens rather than the shoe.
+    # Place a flat land under it. Ease the aft extension onto the POH span.
+    x,y,z = rim.T
+    outer = wd.SPAN*.5
+    shoe = outer-wd.tip.forward_inset
+    aft = np.clip((.170-y)/.60,0,1)
+    x[:] = np.minimum(x,shoe+(outer-shoe)*aft*aft*(3-2*aft))
+    return seat+t*(rim-seat)
+
+
+def lower_depth(x,flap):
+    """Flap well and aileron underlap are independent of the upper fold."""
+    return _edges(abs(x),flap)[1]
+
+
+def gear(flap):
+    return wd.flap if flap else wd.aileron
+
+
+def slots(flap):
+    """Two carriages and the drive, or the three hinge cutouts and the rod."""
+    if flap:
+        return (*wd.HINGES["Flap"], wd.flap.push_ws*wd.INCH)
+    return (*wd.HINGES["Aileron"], wd.sockets.rod_mm[0][0]*.001)
+
+
+def reach(flap,x=None):
+    """Projected area counts the hidden nose once and excludes each open slot."""
+    a,b,_ = wd.CONTROLS['Flap' if flap else 'Aileron']
+    g = gear(flap)
+    cut = len(slots(flap))*(2*g.slot_half_width)
+    average = (g.pair_area_m2/2-cut*g.slot_stop)/(b-a-cut)
+    if flap or x is None:
+        return average
+    # Linear taper, integrated over the span remaining after slot removal.
+    center = (.5*(b*b-a*a)-2*g.slot_half_width*sum(slots(flap)))/(b-a-cut)
+    slope = (depth(b,flap)-depth(a,flap))/(b-a)
+    return average + slope*(abs(x)-center)
+
+
+@lru_cache(maxsize=8)
 def mount(name):
-    """Barrel centre and positive local X direction in aircraft coordinates."""
-    return np.array(getattr(spec.axes,name.split('/')[-1]))
+    """Straight pivot through two carriage datums or the outer hinge barrels."""
+    name = name.split('/')[-1]
+    flap = name.startswith('Flap')
+    side = 1 if name.endswith('Right') else -1
+    def end(x):
+        d = wd.flap.pivot_depth if flap else depth(x,False)-.009
+        p = bank(side*x, d, 1)
+        p[2] -= .056 if flap else .009
+        return p
+    xs = wd.HINGES['Flap' if flap else 'Aileron']
+    lo,hi = end(xs[0]),end(xs[-1])
+    return np.array([.5*(lo+hi),side*(hi-lo)/np.linalg.norm(hi-lo)])
 
 
 def pin(x, flap):
-    """Straight common axis through all hinge barrels, even on the twisted panel."""
+    """Point on the shared local X axis at station x."""
     p,a = mount(('Flap' if flap else 'Aileron')+('Right' if x>0 else 'Left'))
     return p+(x-p[0])*a/a[0]
 
 
-def depth(x,flap):
-    """Fold to neutral trailing edge in chord metres."""
-    f = station(x)[0]
-    return spec.flap_d if flap else spec.aileron_d_start+f*(spec.aileron_d_tip-spec.aileron_d_start)
+_fairing = _spline(spec.fairing.knots_q_z_mm)
 
 
-@lru_cache(maxsize=2048)
-def flap_return(x):
-    """Tangent to the 32 mm nose plus 11 mm running clearance.
+def _fair_root(row,x):
+    """Blend the independently measured end face into WS 23.625.
 
-    The hinge and the surveyed fold are slightly skew. Only the
-    lower return can move. Solve the tangent from the top fold down.
+    The forward six segments on either face also define the glass notch.
+    Keep the last upper point at the retainer and the lower at the post.
     """
-    center = pin(x, True)-[0,0,.0078]
-    q = np.sqrt(1-depth(x,True)/station(x)[1])
-    low,high = surface(x,[-q,q])
-    dy,dz = (high-center)[1:]
-    slope = (dy-.043)/dz
-    for _ in range(6):
-        slope = (dy-.043*np.hypot(1.,slope))/dz
-    return high[1]+slope*(low[2]-high[2])
+    f = spec.fairing
+    y = f.nose_m[1]
+    q0,q1 = np.sqrt((y-np.array([f.lower_post_m[1],f.upper_bond_m[1]]))/.220)
+    q = np.array([-q0,-.68,-.50,-.35,-.21,-.095,0,.105,.24,.40,.58,.78,q1])
+    cap = row.copy()
+    # The rolled trim continues above the independent door rebate. Keep the
+    # flange clear of its aft corner, tapering onto the unmodified root rib.
+    cap[:7,2] += [.004,.0048,.005,.005,.004,.0025,.001]
+    cap[8:10,2] = [.662,.6628]
+    cap[10:23,1] = y-.220*q*q
+    cap[10:23,2] = _fairing(q)/1000
+    # Space the next two samples along the skin. Hold the aft cabin stations.
+    cap[23:25,1:] = bank(x,np.array([.203,.140])-surface(x,[-1,1])[:,1].min(),1)[:,1:]
+    root = wd.INCH*23.625
+    t = np.clip((root-x)/(root-wd.CAP_EDGE),0,1)
+    row += (cap-row)*(t*t*(3-2*t))
 
 
 def fixed(x,name):
-    """Recess the flap spar slightly along the span for uniform roller clearance."""
+    """Outer skin from the short lower return around the nose to the long top lip."""
     c = station(x)[1]
     flap = name=='Flap'
-    d = 0. if name=='Tip' else depth(x,flap)
-    # Concentrate vertices on the rounded cuff and keep matching notch stations.
     u = np.array([0,.0012,.005,.013,.026,.047,.080845,.121,.181,.245,.298,.375,.452,.53,.605,.677])
-    hi = 1-d/c
-    lo = hi-(.036/c if name=='Aileron' else 0.)
     if name=='Tip':
         u[7:] = [.122,.19,.265,.35,.45,.56,.67,.79,.90]
-    row = surface(x,np.r_[-np.sqrt(np.r_[u[1:],lo][::-1]),np.sqrt(np.r_[u,hi])])
-    if flap:
-        row[0,1] = flap_return(x)
+        ends = surface(x,[-1,1])
+    else:
+        ends = surface(x,[-np.sqrt(1-lower_depth(x,flap)/c),np.sqrt(1-depth(x,flap)/c)])
+        u[-1] = min(.677,1-(lower_depth(x,flap)+.026)/c)
+        u[-2] = min(u[-2],.5*(u[-1]+u[-3]))
+    row = np.vstack([ends[0],surface(x,np.r_[-np.sqrt(u[1:][::-1]),np.sqrt(u)]),ends[1]])
+    if x < wd.INCH*23.625:
+        _fair_root(row,x)
     if x < wd.plan.panel_start:
         row[:,0] -= (wd.plan.panel_start-x)*np.clip((wd.root.inset_y-row[:,1])/wd.root.inset_length,0,1)
     return jig(row)
 
 
+@lru_cache(maxsize=32)
+def web(y_mm):
+    """Lower edge of the root web at the cable or spar station, in millimetres."""
+    from airframe_map import map_point
+    lower = map_point("wing",fixed(wd.CAP_EDGE,"Flap")[:17])
+    return 1000*np.interp(y_mm/1000,lower[:,1],lower[:,2])
+
+
+def fittings(group):
+    """Both sides of a through fitting share one height above the lower flange."""
+    for (x,y,h), size in getattr(wd.sockets,group+"_mm"):
+        if x>600:
+            station_y = surface(x*.001,[1,-1])[:,1].min()
+            z = bank(x*.001,y*.001-station_y,-1)[2]*1000
+        else:
+            z = web(y)+h
+        yield (x,y,z),size
+
+
 def control(x,flap):
-    """Moving nose centre, radius, hem and fixed lower edge in the fitting jig."""
-    p = pin(x,flap)
-    if flap:
-        center = p-[0,0,.0078]
-        r = .032
-        edge = flap_return(x)
-    else:
-        c = station(x)[1]
-        u = 1-depth(x,False)/c
-        hi,lo = surface(x,np.sqrt(u)),surface(x,-np.sqrt(u-.036/c))
-        r = min(.022,(hi[2]-lo[2])*.38)
-        center = np.array([x,hi[1]-.014-r,(hi[2]+lo[2])/2])
-        edge = lo[1]
-    hem = surface(x,[-1,1]).mean(0)
-    a,b,e = jig([center,hem,[x,edge,0.]])
-    return a[1],a[2],r,b[2],e[1]
+    """End of the pressing, hem height and lower return for legacy jigs."""
+    front,hem,edge = jig([bank(x,depth(x,flap)-.018,1),surface(x,[-1,1]).mean(0),
+                          bank(x,lower_depth(x,flap),-1)])
+    return front[1],front[2],0.,hem[2],edge[1]
 
 
 def moving(x,flap,bead):
-    """Pressed skins from a round bullnose to the measured finite trailing hem."""
-    y,z,r,_,_ = control(abs(x),flap)
-    center = np.array([x,y,z])
-    t = np.array(wd.loft.moving_fractions)
-    # Follow both surveyed faces. Ease out of the hinge pocket before the first bead.
-    c = station(x)[1]
-    d = depth(x,flap)
-    u = 1-(d-(.040 if flap else .036))*(1-t)/c
-    runs = []
-    for side in (-1,1):
-        a = jig(surface(x,side*np.sqrt(u)))
-        a[0] = center+[0,0,side*r]
-        a[1] = .58*a[0]+.42*a[1]
-        a[1:-1,2] += side*bead
-        runs.append(a)
-    angle = np.arange(-3,4)*np.pi/8
-    arc = center+r*np.stack((angle*0,np.cos(angle),np.sin(angle)),1)
-    return np.vstack((runs[0][::-1],arc,runs[1]))
+    """Cambered wrap ahead of the pressed panel. Keep the back of a cutout closed."""
+    g = gear(flap)
+    fold = depth(x,flap)
+    d = reach(flap,x)
+    if flap:
+        line = [0,.018,.115,g.slot_stop,fold-.035,fold,.5*(fold+g.pivot_depth),g.pivot_depth,.5*(g.pivot_depth+d),d-.017,d-.004,d]
+        low = [0,0,0,0,.001,.004,.014,.026,.036,.046,.057,.071]
+        high = [0,0,0,0,.001,.005,.007,.010,.014,.021,.030,.045]
+    else:
+        line = [0,.016,.083,g.slot_stop,fold-.045,fold-.019,fold-.006,fold+.010,d-.032,d-.015,d-.004,d]
+        low = [0,0,0,0,0,0,0,.0008,.006,.018,.029,.035]
+        high = [0,0,0,0,0,.0008,.003,.010,.022,.029,.037,.046]
+    q = np.asarray(line)
+    lo,hi = bank(x,q,-1),bank(x,q,1)
+    gap = hi[:,2]-lo[:,2]
+    w = np.array(high)+low
+    k = np.minimum(1.,gap*.88/np.maximum(.001,w))
+    lo[:,2] += k*low
+    hi[:,2] -= k*high
+    lo[1:5,2] -= bead
+    hi[1:5,2] += bead
+    lo[-1,2] = (lo[-1,2]+hi[-1,2])/2
+    return jig(np.vstack([lo,hi[-2::-1]]))
+
+
+def cove(mesh, rows, flap, reverse):
+    """Return both skins onto the rear web and close the end ribs of the recess."""
+    from skin_mesh import grid
+    ribs = []
+    for row in rows:
+        x = row[0,0]
+        d = gear(flap).web_depth
+        u = np.array([.5*(d+depth(x,flap)),d])
+        top = jig(bank(x,u,1))
+        bottom = jig(bank(x,d,-1))
+        ribs.append([row[-1],row[-1]-[0,0,.0024],top[0]-[0,0,.004],
+                     top[1]-[0,0,.005],bottom+[0,0,.005],row[0]+[0,0,.003],row[0]])
+    ribs = np.array(ribs)
+    for j in range(6):
+        grid(mesh,ribs[:,j:j+2],reverse)
+    # The end rib shares the diagonal from the upper fold to the lower cut.
+    for rib,flip in ((ribs[0],reverse),(ribs[-1],not reverse)):
+        center = (rib[2]+rib[4]+rib[5])/3
+        ring = rib if flip else rib[::-1]
+        mesh.add(np.vstack((ring,center)),[(i,(i+1)%7,7) for i in range(7)])
 
 
 def lip(assembly,side,rows):
-    """Turn the fixed edge down 1.4 mm at the fold. Keep the spar face clear."""
+    """Form the local doubled fold over the last 25 mm of the upper skin."""
     from skin_mesh import grid
     strip = assembly.group('Airframe/WingServices','wing_structure')('Enamel','FlapLip')
     sections = []
     for row in rows:
-        start = row[-1]+.27*(row[-2]-row[-1])
+        start = row[-1]+.025*(row[-2]-row[-1])/(row[-2,1]-row[-1,1])
         top = np.array([start,row[-1],row[-1]-[0,.003,.0008]])
         top[:,2] += .0011
         sections.append(np.vstack((top-[0,0,.0014],top[::-1])))

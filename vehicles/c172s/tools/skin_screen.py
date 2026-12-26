@@ -24,7 +24,6 @@ def notch(post):
     wing = map_point("wing", nose_rib(CAP_EDGE))
     wing[:, 0] -= .001
     low = wing[16:9:-1]
-    low[-1] = low[-2] + (low[-1]-low[-2])*.94
     run = np.empty((17, 3))
     run[:9:2] = low[:5]
     run[1:8:2] = .5*(low[1:5] + low[:4])
@@ -78,8 +77,8 @@ def wrap(sill, post):
     # Travel measured along the flank avoids a change of speed at the nose.
     arc = np.r_[0,np.cumsum(np.linalg.norm(np.diff(upper,axis=0),axis=1))]
     for t, corner in zip(arc[1:]/arc[-1], upper[1:]):
-        y = .532 + t*(.338-.532)
-        z = profile(.532) + (.813-profile(.532))*t + .026*t*(1-t)
+        y = .532 + t*(upper[-1,1]-.532)
+        z = profile(.532) + (upper[-1,2]-profile(.532))*t + .026*t*(1-t)
         rows.append(np.column_stack((x, y+weight*(corner[1]-y),
                     z+weight*(corner[2]-z)+.070*(1-t)*weight*(1-weight))))
     rows[-1][:,1:] = upper[-1,1:]
