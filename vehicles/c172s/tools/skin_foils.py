@@ -846,6 +846,14 @@ def rudder(assembly):
     part("Brushed", "TailLightRim").revolve(
         lamp, -Y, [(-.011, .018), (-.009, .020), (-.006, .020), (-.005, .018)], 24
     )
+    # Lens retainer and the three small radial drive heads on the bezel.
+    for angle in np.arange(3)*2*np.pi/3:
+        n = np.cos(angle)*X+np.sin(angle)*Z
+        q = lamp+.0075*Y+.019*n
+        part("OldZinc", "TailFerrule").bar(q,q+.002*n,.0014,7)
+    for t, radius in ((.006,.0139),(.009,.0139),(.012,.0128)):
+        part("LensClear", "LensFlutes").revolve(lamp,-Y,
+            [(t-.0007,radius-.00035),(t,radius+.00042),(t+.0006,radius-.00035)],20)
     part("DoorSeal", "TailLightSeal").bar(lamp + 0.001 * Y, lamp - 0.002 * Y, 0.0155, 24)
     part("Chrome", "TailLightReflector").bar(lamp - 0.0018 * Y, lamp - 0.004 * Y, 0.014, 24)
     part("LensClear", "TailLight").revolve(

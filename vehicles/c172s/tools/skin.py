@@ -32,9 +32,20 @@ from surfaces import Assembly, FINISHES
 FINISHES.update(
     {
         "Enamel": ((0.873, 0.883, 0.895), 0.018, 0.245),
-        "StrawOxide": ((.069, .042, .029), .22, .68),
-        "BlueOxide": ((.040, .043, .057), .29, .61),
-        "Tailpipe": ((.054, .047, .048), .32, .62),
+        "MouldRubber": ((.032,.031,.033),.01,.74),
+        "WheelDust": ((.128,.113,.099),.0,.91),
+        "JointOil": ((.049,.037,.028),.23,.54),
+        "WornCoat": ((.304,.283,.247),.09,.78),
+        "WornEdge": ((.134,.133,.138),.38,.57),
+        "LipAlloy": ((.523, .487, .423), .27, .32),
+        "ZincPrimer": ((.204,.161,.102),.09,.78),
+        "WellPrimer": ((.246,.226,.197),.055,.82),
+        "DullAlloy": ((.288,.252,.203),.31,.63),
+        "WellShadow": ((.014,.011,.009),.03,.92),
+        "OldZinc": ((.144,.123,.102),.36,.62),
+        "StrawOxide": ((.108, .077, .064), .33, .52),
+        "BlueOxide": ((.086, .086, .096), .39, .47),
+        "Tailpipe": ((.099, .086, .089), .38, .48),
         "RolledSteel": ((.229, .208, .191), .59, .43),
         "Carbon": ((.009, .008, .008), .02, .91),
         "QuarterSeal": ((.215, .224, .236), .0, .64),
@@ -68,10 +79,14 @@ FINISHES.update(
 )
 
 
-GRAIN = {"GripBlack": .0011, "GripPrimer": .0042, "RunwayDust": .0025, "DryRubber": .0014, "RotorRust": .002,
+GRAIN = {"WheelDust": .0019, "WornCoat": .002, "GripBlack": .0011, "GripPrimer": .0042, "RunwayDust": .0025, "DryRubber": .0014, "RotorRust": .002,
          "BrakeCasting": .0017, "AxleSteel": .0011, "LapEdge": .003, "OxidisedClamp": .0018}
 
-FINE = ("RivetDishes", "SumpTrace", "PinTrace", "FillerWear", "FilletWashers",
+FINE = ("ForkDust", "ForkChips", "EdgeRub", "AxleStain", "KnuckleStain",
+        "CableFairlead", "CableWire", "CableSleeve", "Shank",
+        "HoseBand", "RustRidge", "TailFerrule", "LensFlutes",
+        "WebReturn", "BracketRivets", "HingeNut", "HingeRace", "BronzeRace", "SocketHem", "SocketHeel", "SocketFloor",
+        "RivetDishes", "SumpTrace", "PinTrace", "FillerWear", "FilletWashers",
         "StaticPlate", "ExposedHeads", "HingeLeaf", "StepTread", "StepWorn",
         "PressingsRib", "StaticLegend", "StaticPlacard", "Fasteners", "Pressings",
         "Bushing", "FixedKnuckles", "Hinge", "HingeHeads", "OilRings",
@@ -81,7 +96,7 @@ FINE = ("RivetDishes", "SumpTrace", "PinTrace", "FillerWear", "FilletWashers",
         "QuarterLap", "BoardingTread", "RootSleeve", "RootBead", "InboardSeam",
         "SaddleScrews", "CuffRivetsLeft", "CuffRivetsRight", "SaddleScrewsDark",
         "GroundTrimRivets", "HingeWeb", "HingeHem", "RootRing", "RootCollar",
-        "CoolingFins", "ShieldButtons", "Fold", "LineFerrules", "ScoopLip",
+        "CoolingFins", "CoolingFinsInner", "ShieldButtons", "Fold", "LineFerrules", "ScoopLip",
         "HarnessWrap", "CapSeam", "CuffScrews", "StabilizerLap", "BalanceBolts",
         "RootPivot", "RootBush", "StabilizerLip", "FlapLip", "UpperSkinJoints", "TankPanelReveal", "PitotCollar")
 
@@ -146,6 +161,7 @@ def build(output, inside=None):
     fair_sections(assembly, glass)
     exterior_mounts(stage, base)
     transport(assembly, glass, base)
+    skin_nose.apron_normals(assembly)
     skin_fittings.lamps(assembly)
     wing_lamps.install(assembly)
     skin_foils.dorsal_turn(assembly)
@@ -167,6 +183,7 @@ def build(output, inside=None):
     skin_nose_gear.install(assembly)
     skin_rivets.surveyed_tail(assembly)
     skin_fittings.install_receiver(assembly)
+    skin_fittings.rudder_drive(assembly)
     skin_finish.sheet(assembly)
     for mesh in assembly.meshes.values():
         compact(mesh)

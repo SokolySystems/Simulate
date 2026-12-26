@@ -47,6 +47,18 @@ def section(y, upper):
     return r
 
 
+def outlet_panel(points):
+    """Fair the apron over the pipe. Local cubic fit to the surrounding lower loft."""
+    x, y = points[:, :2].T
+    u, v = (x-.226)/.1, (y-1.61)/.1
+    h = (-.494615+.056192*u+.045774*v+.039090*u*u+.005572*v*v+.024557*u*v
+         +.009929*u**3-.001289*v**3+.003216*u*u*v-.002314*v*v*u)
+    # The skew follows the oblique top of the exit, bounded inside the patch.
+    r = np.hypot((x-.247)/.062, (y-1.603+.98*(x-.247))/.070)
+    w = np.clip((1.61-r)/.58, 0, 1)
+    return points[:, 2] + w*w*(3-2*w)*(h-points[:, 2])
+
+
 def replace(rows, section_range, ring, shell, axis, side, host):
     """Keep the original tessellation beyond the local chart around a hatch."""
     i, j, k, last = section_range
@@ -136,9 +148,11 @@ def plating(assembly, side, upper, rows, shell):
     elif side == 1:
         axis, out, box = 2, -1, (6, 16, 1, 16)
         host = Cast(temp, 2)
-        u, v = circle(24)
-        outer = np.array([host.point((0.223 + 0.056 * a, 1.612 + 0.070 * b), -1) for a, b in zip(u, v)])
-        exhaust(part, outer, host)
+        # 0441. Jig XY ellipse, oblique to the cheek, in metres.
+        u, v = circle(44)
+        outer = np.column_stack((.247+.0615*u, 1.603+.070*v-.061*u, u))
+        outer[:, 2] = outlet_panel(outer)
+        exhaust(part, outer)
     else:
         grid(shell, rows, reverse)
         return
@@ -147,36 +161,81 @@ def plating(assembly, side, upper, rows, shell):
         if min(r.shape[:2]) > 1:
             grid(shell, r, reverse)
     replace(rows, box, outer, shell, axis, out, host)
+    if not upper:
+        q = shell.points[-1]
+        x, y = q[:, :2].T
+        local = np.hypot((x-.247)/.062, (y-1.603+.98*(x-.247))/.070) < 1.61
+        # The first loop in patch() is also the neighbouring panel's
+        # boundary. Do not refit that loop, even at the forward tangent.
+        local[:2*(j-i+last-k)] = False
+        q[local, 2] = outlet_panel(q[local])
 
 
-def exhaust(part, rim, host):
+def apron_normals(assembly):
+    """Carry highlight lines through the exit patch and across the panel boundary."""
+    mesh = assembly.meshes["Airframe/NoseCowlingStripe"]
+    # Fit local quadratics in the final aircraft frame. Both copies of
+    # the weld use the same neighbourhood. Keep the cut edge sharp.
+    for side in (-1, 1):
+        points = np.unique(np.vstack(mesh.points), axis=0)
+        x, y, z = points.T
+        body = points[(x*side>.015) & (x*side<.405) & (y>1.27) & (z<-.31)]
+        for q, norms in zip(mesh.points, mesh.normals):
+            r = np.hypot((q[:,0]*side-.214)/.155, (q[:,1]-1.616)/.177)
+            for i in np.flatnonzero((r<1.22) & (q[:,2]<-.338)):
+                dx, dy, dz = ((body-q[i])/.058).T
+                w = np.exp(-.55*(dx*dx+dy*dy+dz*dz))
+                terms = np.column_stack((dx,dy,dx*dx,dx*dy,dy*dy,np.ones_like(dx)))
+                a,b = np.linalg.lstsq(w[:,None]*terms, w*dz, rcond=None)[0][:2]
+                t = np.clip((1.22-r[i])/.46, 0, 1)
+                norms[i] = unit((1-t)*norms[i] + t*unit(np.array([a,b,-1.])))
+
+
+def exhaust(part, rim):
     """Flared exit, rolled nozzle and visible dark bore on the starboard side."""
-    p = host.point((0.223, 1.612), -1)
     from skin_fittings import FIXTURES
     end = .001 * np.array(FIXTURES["exhaust"]["end_jig_mm"])
-    n = unit(end - p)
-    grid(part("Heat"), [rim, rim + 0.037 * Z], True, True)
-    part("HardRubber").cap((rim + 0.037 * Z)[::-1])
-    # IMG_0441 and 0437. Share the original profile across the oxide
-    # bands, bright rolled edge and carbon inside. No overlapping sleeves.
+    from airframe_map import map_point
+    # Correct the rake about the measured outlet centre. Convert the
+    # installed axis back through the local jig before forming the pipe.
+    axis = unit(np.array([.482, -.285, -.786]))
+    root = end-.340*axis
+    for _ in range(5):
+        root += map_point("body", end)-.340*axis-map_point("body", root)
+    n = unit(end-root)
+    # Return the sheet into a burnished sleeve. Keep the inside open
+    # around the nozzle, with the closed engine bay in shadow behind it.
+    center = rim.mean(0)
+    roll = rim + .0016*Z + .017*(center-rim)
+    neck = rim + .0045*Z - .0028*X + .0015*Y + .021*(center-rim)
+    back = rim + .036*Z - .030*X + .013*Y
+    grid(part("LipAlloy", "Heat"), [rim, roll, neck, back], True, True)
+    part("HardRubber").cap(back[::-1])
     u, v, w = frame(n)
-    c, s = circle(28)
+    c, s = circle(36)
     radial = np.outer(c, u) + np.outer(s, v)
-    def ring(offset, radius):
-        return end + .001*(offset*w + radius*radial)
 
-    root = ring(-340,37)
-    blue = ring(-125,37)
-    straw = ring(-45,38)
-    lip = ring(-9,40)
-    rim = ring(-3,42)
-    edge = ring(0,42)
-    grid(part("Tailpipe", "ExhaustSteel"), [root, blue], wrap=True)
-    grid(part("BlueOxide"), [blue, straw], wrap=True)
-    grid(part("StrawOxide"), [straw, lip, rim], wrap=True)
+    def ring(offset, radius):
+        return end + .001*(np.outer(np.broadcast_to(offset,c.shape),w) + radius*radial)
+
+    # Heat tint runs along the draw of the tube. The oxide boundary
+    # retreats at each streak. Share the edges of each facet exactly.
+    wave = 16*s + 9*np.sin(5*np.arctan2(s,c)) + 6*c
+    start = ring(-340, 37)
+    rim = ring(-3, 41)
+    edge = ring(0, 41)
+    bands = [start, ring(-161+wave,37), ring(-91+wave,37.5),
+             ring(-41+wave*.77,38),ring(-8,40),rim]
+    colors = [part("Tailpipe","ExhaustSteel"),part("BlueOxide"),part("StrawOxide")]
+    for j in range(len(c)):
+        lane = (0,1,1,0,2,0,0,1,0,1,0,0,2,0,1,1,0,0)[j%18]
+        for k, finish in enumerate((0,lane,1 if lane==1 else 0,lane,2 if lane!=1 else 0)):
+            ids = [j, (j+1) % len(c)]
+            grid(colors[finish], [row[ids] for row in bands[k:k+2]])
+            colors[finish].normals[-1] = np.tile(radial[ids], (2, 1))
     grid(part("RolledSteel"), [rim, edge], wrap=True)
     grid(part("Carbon"), [edge, ring(0,39), ring(-10,37), ring(-45,35),
-                          ring(-340,34), root], wrap=True)
+                          ring(-340,34), start], wrap=True)
     part("HardRubber").bar(end - 0.17 * n, end - 0.16 * n, 0.035, 16)
 
 
@@ -290,6 +349,17 @@ def inlet(part, side):
             lift = np.exp(-((arc-20)/4.1)**2) * (1-(j/6)**2)
             row[:, 0] += .0031 * lift
             row[:, 2] += .0042 * lift
+    # Tangent corrections from 0437-40 at the upper corners, split,
+    # low point and inboard return. Apply one fair shift through the
+    # roll, attenuating it before the last three surveyed fasteners.
+    poles = [(9,4), (21,4), (31,3), (40,5), (54,3), (58,1.4)]
+    delta = ([(-1.3,-3.5,.05),(-2.3,4,-.15),(-2.57,1,-.62),
+              (-2.85,1.38,3.2),(-1.44,.8,.98),(.15,-1.46,-.33)] if side < 0 else
+             [(.02,.16,1.35),(.58,-.14,.89),(.95,-.14,-.31),
+              (-.2,-.04,.26),(-.25,.34,-.19),(.35,-.35,.11)])
+    weights = np.column_stack([np.exp(-((arc-i)/w)**2) for i,w in poles])
+    for row in rings:
+        row += weights @ (.001*np.array(delta))
     grid(part("WhitePaint"), rings, side < 0, True)
     # Continue the split below the three screws along the inner return.
     # Including the diagonals keeps the bead on both triangles of each fold.
@@ -333,13 +403,18 @@ def inlet(part, side):
 def cylinder_bank(part, side):
     """Folded shield with a separate lower return and a recessed fin bank."""
     x0, x1, front, top = ((0.204, 0.354, 1.893, 0.030) if side < 0
-                          else (0.238, 0.326, 1.888, 0.058))
+                          else (0.282, 0.353, 1.888, 0.055))
     plate = part("Shield")
     span = x1 - x0
     p = np.array([side * (x0 + x1) / 2, front, top])
     plate.box(p - 0.054 * Z, (span, 0.004, 0.108), 0.003, 3)
     plate.box(p - 0.006 * Y, (span, 0.015, 0.002), 0.00070, 1)
     if side < 0:
+        # The return in 0437 steps behind the face at the first head.
+        plate.box((-.190, 1.886, -.020), (.029, .002, .105), .003, 3)
+        plate.box((-.204, 1.890, -.020), (.002, .009, .105))
+        part("Baffle", "Fold").bar((-.179,1.858,.001),(-.179,1.898,.001),.0084,12)
+        part("OldZinc", "UnionNut").bar((-.179,1.896,.001),(-.179,1.900,.001),.0058,6)
         # Rivet line along the folded edge and vertical joint in 0437.
         first = np.array(bowl_seat(side, "shieldTop", "shield"))
         pitch = np.array(bowl_seat(side, "shieldPitch", "shield"))
@@ -361,11 +436,26 @@ def cylinder_bank(part, side):
                          [-.165, 1.835, .025], [-.188, 1.821, .029]])
         part("HardRubber", "ReturnLine").sweep(path, .010, Y, 14)
         for a, b in ((0, 1), (2, 3)):
-            p, q = path[[a, b]]
-            part("Brushed", "LineFerrules").bar(.75*p + .25*q, .4*p + .6*q, .0116, 14)
+            u, v = path[[a, b]]
+            part("Brushed", "LineFerrules").bar(.75*u + .25*v, .4*u + .6*v, .0116, 14)
     else:
-        stud(part("Fasteners"), np.array([.247, front + .002, .023]), Y, .004)
-        part("Heat").bar((0.178, 1.81, -0.038), (0.178, 1.864, -0.038), 0.031, 28)
+        # The inboard tab ends above the alternator in 0440. The belt
+        # passes behind the turned rim and stays clear of the drive nut.
+        plate.box((.257, front-.002, .041), (.057,.002,.030), .006, 3)
+        stud(part("Fasteners"), np.array([.291, front+.002, .023]), Y, .004)
+        hub = np.array([.189, 1.862, -.058])
+        part("Heat").bar(hub-.052*Y, hub, .030, 28)
+        part("HardRubber","DriveBelt").bar(hub-.013*Y,hub-.002*Y,.034,20)
+        part("BareAlloy","DriveLip").revolve(hub,Y,[
+            (-.003,.030),(-.002,.035),(.001,.034),(.001,.025),(-.003,.024)],20,True)
+        part("LipAlloy","UnionNut").bar(hub,hub+.007*Y,.010,6)
+        part("DullAlloy","Stay").bar(hub+.03*Z, (.289,1.853,.021), .009, 10)
+    # Thin folded inboard end and the dark joint against the cylinder.
+    # The front face remains behind the screws on the shield in 0437.
+    tab = part("Baffle", "DuctReturn")
+    tab.box(p-.053*Z-side*(span/2-.001)*X-.013*Y,
+            (.0018,.026,.103))
+    tab.box(p-.103*Z-.008*Y, (span,.017,.002))
     # Keep the ribs and backing together at the depth recovered from
     # the two opposed views through the lips (0437 and 0440).
     cooler = np.array([side * .263 - .0015, 1.7721, .089])
@@ -373,7 +463,8 @@ def cylinder_bank(part, side):
     # Parallel fins visible above the folded baffle in the port inlet.
     for i in range(26):
         x = side * (-.063 + i * .0051)
-        part("FinAlloy", "CoolingFins").box(
+        bank = part("Baffle", "CoolingFinsInner") if i < 12 else part("FinAlloy", "CoolingFins")
+        bank.box(
             cooler + [x, .019, -.004], (.0019, .019, .139), .0006, 1
         )
     lead = np.array([[.203, 1.842, -.052], [.186, 1.85, -.028],
@@ -510,6 +601,36 @@ def joint_open(mesh, a, b, normal, flip):
         grid(mesh, [start, end], flip)
 
 
+# Unformed cutout in the spinner flank, Y and Z in mm.
+SPINNER_SCALLOP = np.array([
+    (-12, 59), (-4, 60), (5, 59), (15, 55), (24, 50), (34, 43),
+    (46, 32), (57, 19), (67, 4), (75, -12), (80, -26),
+    (82, -39), (81, -50), (77, -61), (70, -71), (62, -79),
+    (53, -83), (44, -84), (34, -81), (25, -76), (17, -70),
+    (9, -65), (-2, -60), (-12, -59),
+]) * .001
+
+
+def seat_heel(section, span, side):
+    """Keep the heel inside the rolled socket until it clears the cone."""
+    # Apply the same forming allowance as the shell and its returned edge.
+    y, z = SPINNER_SCALLOP.T
+    scale = 1 + .044 * np.clip((.22 - y) / .15, 0, 1)
+    y = y + .014 - .023 * np.clip((y - .060) / .251, 0, 1)
+    centre = np.array([.036, -.016])
+    rim = np.column_stack((y, z * scale)) - centre
+    # Radial limit from each edge of the socket in the local YZ chart.
+    normal = (np.roll(rim, -1, axis=0) - rim)[:, ::-1] * [1, -1]
+    distance = (rim * normal).sum(axis=1)
+    radial = section[:, 1:] * [1, side] - centre
+    limit = (radial @ normal.T / distance).max(axis=1)
+    blend = np.interp(span, [.126, .138, .153, .172], [1, .91, .57, 0])
+    seat = centre + radial / np.maximum(1, limit * blend / .96)[:, None]
+    # Blend into a flat seat 2 mm clear of the forward face of the backplate.
+    section[:, 1] = .003 + .001 * np.logaddexp(0, (seat[:, 0] - .003) / .001)
+    section[:, 2] = side * seat[:, 1]
+
+
 def spinner_shell(cone, socket, profile):
     """Rolled sockets in the spinner follow the skew of the two blade roots in 0437."""
     c, s = circle(64)
@@ -530,17 +651,12 @@ def spinner_shell(cone, socket, profile):
 
         # The scallop runs off the aft edge. Its opposite ends meet the
         # backplate on different tangents because the root is twisted.
-        arc = [(-12, 59), (-4, 60), (5, 59), (15, 55), (24, 50), (34, 43),
-               (46, 32), (57, 19), (67, 4), (75, -12), (80, -26),
-               (82, -39), (81, -50), (77, -61), (70, -71), (62, -79),
-               (53, -83), (44, -84), (34, -81), (25, -76), (17, -70),
-               (9, -65), (-2, -60), (-12, -59)]
-        rim = np.array([flank(y * .001, sign * z * .001) for y, z in arc])
+        rim = np.array([flank(y, sign * z) for y, z in SPINNER_SCALLOP])
         perimeter = np.vstack((chart[0, 0], rim, chart[:-1, -1],
                                chart[-1, :0:-1], chart[:0:-1, 0]))
         patch(cone, perimeter, (), (1, 2), sign < 0, flank, .010)
         back = rim.copy()
-        back[:, 0] = sign * .081
+        back[:, 0] = sign * .074
         grid(socket, [rim, back], reverse=True)
         patch(socket, back, axes=(1, 2), flip=sign < 0)
         rear.extend([chart[0, 0], rim[0], back[0], back[-1], rim[-1]])
@@ -575,15 +691,15 @@ def accessories(assembly):
         grid(hw("HardRubber"), [guide, boot], True, True)
         hw("HardRubber").cap(boot[::-1])
         # Rolled divider visible across the slot, with the inner face in shadow.
-        hw("Heat").bar(rim[3], rim[15], .0014, 8)
+        hw("LipAlloy", "Heat").bar(rim[3], rim[15], .0014, 8)
         inner = rim + 0.05 * Z
-        grid(hw("Heat"), [rim, inner], True, True)
+        grid(hw("LipAlloy", "Heat"), [rim, inner], True, True)
         hw("HardRubber").cap(inner[::-1])
         lip = rim.copy()
         lip[:, 2] -= 0.0009 + 0.002 * (1.183 - rim[:, 1]) / .050
         grid(hw("Enamel"), [rim, lip], False, True)
     spinner = assembly.group("Powerplant/PropellerHub", "propeller_spinner")
-    spinner("Heat", "DriveFlange").bar(-0.062 * Y, -0.002 * Y, 0.076, 20)
+    spinner("Heat", "DriveFlange").bar(-0.062 * Y, .016 * Y, 0.076, 20)
     cone = spinner("WhitePaint", "Spinner")
     profile = np.array(
         [
@@ -601,7 +717,7 @@ def accessories(assembly):
     )
     stations = np.asarray(catmull_rom(profile, 3))
     spinner_shell(cone, spinner("HardRubber", "SocketReturn"), stations)
-    rim, shoulder = np.interp([.006, .089], *stations.T)
+    rim = np.interp(.006, *stations.T)
     spinner("DoorSeal", "Backplate").revolve(
         np.zeros(3), Y, [(-.016, .076), (-.016, .132), (-.013, .132), (-.013, .076)], 32, True
     )
@@ -611,6 +727,10 @@ def accessories(assembly):
             if np.sin(t) * np.cos(t) < 0:
                 continue
             t += .218
+        if np.isclose(t, .7*np.pi):
+            t = np.radians(121.91)
+        if np.isclose(t, 3*np.pi/2):
+            t = np.radians(-68.17)
         n = np.cos(t) * X + np.sin(t) * Z
         stud(spinner("Fasteners"), rim * n + 0.006 * Y, n, 0.0042)
     for side in (-1, 1):
@@ -619,16 +739,33 @@ def accessories(assembly):
         yz = np.array([[-.012, -.080], [.003, -.081], [.017, -.079], [.025, -.076],
                        [.018, -.070], [.010, -.063], [.003, -.058], [-.005, -.056],
                        [-.012, -.056]])
+        if side < 0:
+            yz[4:,1] += [.012, .020, .023, .023, .023]
         r = np.interp(yz[:, 0], *stations.T)
         x = np.sqrt(r*r - yz[:, 1]**2)
         tongue = [np.c_[x + d, yz] * [side, 1, side] for d in (-.004, .001)]
         spinner("WhitePaint", "Filler").loft(tongue)
-        radial = side * unit(X - .548 * Z)
-        seat = np.interp(-.003, *stations.T) + .0012
-        stud(spinner("Fasteners"), seat * radial - .003 * Y, radial, .0037)
-        radial = side * unit(.1218 * X - .023 * Z)
-        n = unit(radial + .42 * Y)
-        stud(spinner("Fasteners"), shoulder * radial + .089 * Y, n, .0045)
+        # The screws do not form diametrically opposed pairs. Filler
+        # and forward bulkhead seats measured with the prop stopped.
+        for angle, run, radius in (
+            (160.55, .0035, .0037) if side < 0 else (-28.26, .0065, .0037),
+            (127.78, .091, .0045) if side < 0 else (-74.94, .108, .0045),
+        ):
+            radial = np.cos(np.radians(angle))*X + np.sin(np.radians(angle))*Z
+            seat = np.interp(run, *stations.T) + (.0012 if run < .01 else 0.)
+            n = radial if run < .01 else unit(radial + .42*Y)
+            stud(spinner("Fasteners"), seat*radial + run*Y, n, radius)
+    # 0437, 0457. The lip ends at the blade heel, ahead of the
+    # mounting disc. Move the scallop and tongue with the backplate.
+    # Keep the centre on the thrust axis through the entire revolution.
+    for name in ("Spinner","SocketReturn","Filler","Fasteners","Backplate"):
+        mesh = assembly.meshes["Powerplant/PropellerHub/"+name]
+        for row, normal in zip(mesh.points, mesh.normals):
+            scale = np.clip((.22-row[:,1])/.15, 0, 1)
+            row[:,[0,2]] *= (1+.044*scale[:,None])
+            row[:,1] += .014-.023*np.clip((row[:,1]-.060)/.251,0,1)
+            normal[:,1] *= 1+.044*scale
+            normal[:] = unit(normal)
     prop = assembly.group("Powerplant/PropellerHub", "propeller_blades")
     for s in (-1, 1):
         blade = prop("PropBladeSatinBlack", "PropellerBlades")
@@ -697,11 +834,29 @@ def accessories(assembly):
             if span < .18:
                 y = section[:, 1]
                 section[:, 1] = -.010 + .010 * np.logaddexp(0, (y + .010) / .010)
+            # Rake through the shoulder in 0437 and 0457. Both heels
+            # and both tips stay on their original attachment stations.
+            rake = np.interp(span, [.120,.155,.195,.26,.45,.63], [0,.3,.85,1,.85,0])
+            section += rake*(.010*Y + s*.010*Z)
+            # Draw the concave side into the heel. Preserve the wide
+            # outer airfoil and the circular seat behind the backplate.
+            draw = np.interp(span, [.13,.20,.28,.345,.445,.55], [0,.68,1,.82,.33,0])
+            neck = np.interp(span, [.084,.12,.143,.181,.22], [0,.45,1,.68,0])
+            root = np.interp(span, [.084,.11,.126,.153,.19], [0,1,1,.84,0])
+            ordinate = s*section[:,2]
+            under = np.clip((.008-ordinate)/.073, 0, 1)
+            over = np.clip((.022+ordinate)/.066, 0, 1)
+            section[:,1] += .012*draw + .006*root
+            section[:,2] += s*(.015*neck*under + .004*root*over - .002*draw)
+            if span < .172:
+                seat_heel(section, span, s)
             rings.append(section)
         for start, end, finish in [(0, 14, blade), (14, 15, white), (15, 16, blade), (16, 22, white)]:
             finish.loft(rings[start : end + 1], caps=False)
         blade.cap(rings[0][::-1])
         white.cap(rings[-1])
+        from skin_wear import blade_wear
+        blade_wear(prop, rings)
         badge(prop, rings, s)
 
 
