@@ -14,18 +14,6 @@ from skin_foils import CAP_EDGE, wd, wing_control, wing_edges, wing_row
 from skin_mesh import Cast, Fasteners, grid, patch, stud
 from surfaces import Mesh, X, Y, Z, unit
 
-# Ordered tangencies from the common port/starboard photo fit. The side light
-# has a small aft bottom radius and a much longer transition at its top.
-SIDE = np.array([
-    (630.1,340.3), (632.1,309.6), (645.2,283.2), (672.7,274.4),
-    (757.9,272.6), (916.2,281.1), (1098.2,302.3), (1242.6,328.4),
-    (1310.0,348.2), (1349.2,372.8), (1361.5,407.1), (1346.2,438.9),
-    (1280.7,514.4), (1208.6,579.6), (1131.9,597.0), (969.9,607.2),
-    (799.9,609.9), (675.5,606.7), (640.4,596.8), (628.7,571.3),
-    (627.7,531.7), (627.2,440.6),
-], float)
-
-
 def cubic(t, data, samples, closed=False, start=None):
     """Interpolate on nonuniform stations with common second derivatives."""
     n = len(t)
@@ -51,7 +39,28 @@ def cubic(t, data, samples, closed=False, start=None):
             ((u**3-u)*second[j] + (v**3-v)*second[j+1]))
 
 
-flank = skin_baggage.flank
+def flank(s, z):
+    """Half breadth in mm at the quarter land. Fade into the post, roll and hatch."""
+    def ease(x):
+        u = np.clip(x, 0, 1)
+        return u*u*(3-2*u)
+
+    s, z = np.broadcast_arrays(s, z)
+    width = skin_baggage.flank(s, z)
+    fade = ease((s-580)/63)*ease((1470-s)/171)
+    fade *= ease((z-131-154*ease((s-920)/230))/124)*ease((690-z)/130)
+    # The three rows below the sill are independent depth ties in
+    # 0435/0445/0446. Retain their section below the aperture.
+    fade *= 1-ease((s-700)/130)*ease((354+.11*(s-846)-z)/99)
+    # Cubic along the fuselage, quadratic through each section. IMG_0399
+    # constrains X, 0435 and 0445 the front tangent, 0446 the lower land.
+    u = np.clip((s-635)/675, 0, 1)
+    v = (z-435)/168
+    a = -.4 + 2.35*v + 1.05*v*v
+    b = -5.32 - 8.48*v - .47*v*v
+    c = -6.02 - 8.48*v - 1.96*v*v
+    d = 1.00 - 8.48*v - .15*v*v
+    return width + fade*(a*(1-u)**3 + 3*u*(1-u)*(b*(1-u)+c*u) + d*u**3)
 
 
 def side_points(y,z,side):
@@ -60,24 +69,29 @@ def side_points(y,z,side):
 
 
 def side_light(side):
-    """Sample the closed cubic more densely at the small radii."""
-    knots = np.vstack((SIDE, SIDE[0]))
-    t = np.r_[0, np.cumsum(np.linalg.norm(np.diff(knots,axis=0),axis=1))]
-    steps = [3,4,4,3,5,6,5,4,5,5,4,4,5,4,6,6,5,4,4,3,3,3]
-    r = np.concatenate([np.linspace(a,b,count,endpoint=False)
-                        for a,b,count in zip(t,t[1:],steps)])
-    outline = cubic(t,knots,r,closed=True)
-    # Quarter light, common tangent lines from the two side views. Solve
-    # the intersection of the inward parallel lines for each arc centre.
-    for start, stop, radius in ((0,12,52.), (77,88,51.)):
-        a,b = outline[[start,stop]]
-        tangent = unit(np.array([a-outline[start-1],outline[stop+1]-b]))
-        normal = tangent[:,::-1]*[-1,1]
-        centre = np.linalg.solve(normal, (normal*[a,b]).sum(1)+radius)
-        theta = np.unwrap(np.arctan2(-normal[:,1],-normal[:,0]))
-        angle = np.linspace(*theta, stop-start-1)
-        outline[start+1:stop] = centre+radius*np.column_stack((np.cos(angle),np.sin(angle)))
-    s,z = outline.T
+    """Virtual corners in station and height, mm. Clockwise seen from starboard."""
+    a, b, c, d = np.array([[627.0,267.80], [1397.7,369.95],
+                            [1197.84,583.83], [622.5,596.0]])
+    def arc(q, before, after, radius):
+        return skin_baggage.fillet(q, before, after, radius)
+
+    def span(lo, hi, count, camber=0., skew=0., length=1.):
+        t = np.linspace(0,1,count+2)[1:-1,None]
+        run = lo+t*(hi-lo)
+        factor = ((hi[0]-lo[0])/length)**2
+        run[:,1] += (factor*t*(1-t)*(4*camber+skew*(2*t-1))).ravel()
+        return run
+
+    # Match the incoming and outgoing sill slopes instead of rounding the
+    # entire front post with a spline. The two forward punches have R38/31.
+    fore = arc(a, d, a+.04*(b-a)+[0,-3.44], 38)
+    heel = arc(b, b-.09*(b-a)+[0,-10.82], c, 65.71)
+    rake = arc(c, b, c+.14*(d-c)+[0,1.00], 61.76)
+    head = arc(d, d-.04*(d-c)+[0,.32], a, 31)
+    s,z = np.vstack((fore, span(fore[-1],heel[0],18,-28.03,-24.45,b[0]-a[0]),
+                     heel, span(heel[-1],rake[0],7),
+                     rake, span(rake[-1],head[0],13,2.08,0,c[0]-d[0]),
+                     head, span(head[-1],fore[0],7))).T
     return np.column_stack((side*flank(s,z), -s, z))[::(-side)]*.001
 
 
@@ -130,6 +144,16 @@ def rear_sheet():
     rows[:,:,1] += turn*np.interp(r, [.36, .50, .625, .75, .875, 1.],
                                 [-.0009, .0022, .0066, .0116, .019, .031])
     rows[:,:,2] -= .007*turn
+    # Final sill offsets (Y, Z) in mm at equal half-girth stations. The
+    # exposed lip in 0467 and clamped edge in 0453 agree through the turn.
+    lip = cubic(np.linspace(0,1,6),np.array([
+        [-.77,-.39], [.90,-3.15], [.81,-8.90], [8.50,-8.61],
+        [5.14,-2.76], [1.16,.31]]), r, start=[0,0])
+    arch = 4*v*(1-v)*(1-r*r)
+    rows[:,:,1] += .001*(v*v*lip[:,0] + .52*arch*r*r)
+    rows[:,:,2] += .001*(v*v*lip[:,1] + arch*(1.60-11.40*r*r))
+    y,z = rows[:,-1,1:].T
+    rows[:,:,0] += (.001*flank(-1000*y,1000*z)-rows[:,-1,0])[:,None]*r**5
     return np.concatenate((rows[:,:0:-1]*[-1,1,1],rows),axis=1)
 
 
@@ -190,13 +214,18 @@ def retainers(outer,rim,n,back):
     """Form the seal and folded edge on the local glass tangent plane."""
     tangent = unit(np.roll(rim,-1,axis=0)-np.roll(rim,1,axis=0))
     inward = unit(np.cross(n,tangent))
-    # Combined inside and outside edges in the side views, 0446 and 0467.
-    width = .010 if back else .013
+    if not back:
+        # Fold the metal back under the sheet. Only a 1.8 mm dark line
+        # shows on the outside (0399, 0445), without a raised rubber bead.
+        surround(outer("WhitePaint", "QuarterFold"), rim, inward, n,
+                 [(-.005,-.0028),(-.0003,-.003),(-.0003,.0003)],closed=True)
+        surround(outer("HardRubber", "QuarterBedding"), rim, inward, n,
+                 [(-.0004,-.002),(.0018,-.002),(.0018,.00068),(-.0004,.00084)],closed=True)
+        return
     surround(outer("QuarterSeal"), rim, inward, n,
-             [(-.001,-.002),(width,-.002),(width,.0006),(-.001,.001)],closed=True)
-    if back:
-        surround(outer("WhitePaint"), rim, inward, n,
-                 [(-.010,-.003),(-.001,-.003),(-.001,.0013),(-.010,.0006)],closed=True)
+             [(-.001,-.002),(.010,-.002),(.010,.0006),(-.001,.001)],closed=True)
+    surround(outer("WhitePaint"), rim, inward, n,
+             [(-.010,-.003),(-.001,-.003),(-.001,.0013),(-.010,.0006)],closed=True)
 
 
 def install_back(assembly,glass,sheet):
@@ -388,8 +417,8 @@ def laps(assembly):
             lap_run(edge,heads,host,side,[(1518,338),(1559,351),(1597,365),
                     (1627,382),(1644,396),(1657,413),(1663,421)],[10,-11],pitch=26)
         # The top flange has a separate, short straight run below the root.
-        lap_run(edge,heads,host,side,[(606,627),(910,630),(1100,623),
-                (1179,618),(1213,608),(1247,590),(1313,520),(1372,452),(1405,414),(1468,398)], [10])
+        lap_run(edge,heads,host,side,[(606,619),(910,624),(1100,616),
+                (1179,609),(1213,597),(1247,573),(1313,505),(1372,441),(1405,414),(1468,398)], [10])
         if side > 0:
             lap_run(edge,heads,host,side,[(584,152),(902,157),(1216,162),
                     (1498,167),(1758,172)],[10],pitch=33)
