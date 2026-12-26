@@ -335,7 +335,20 @@ def elevator_beads(left, right, side=1):
 
 def socket_setback(x):
     """Return depth behind the pivot for inner, middle and outer clevis pockets."""
-    return .0155 if x > 1.4 else .014 if x > .65 else .0135
+    return .0175 if x > 1.4 else .0152 if x > .65 else .0144
+
+
+def socket_rim(x):
+    """Offset from pin, clear width and hem height on the rotating sheet (m).
+
+    Measured at the two aft corners in 0451/0475/0476/0477 and 0449/0474.
+    The stepped cheek fold leaves the bearing off centre in its window.
+    """
+    if x > 1.4:
+        return .0022, .0545, .0281
+    if x > .65:
+        return .0017, .0435, .029
+    return -.004, .0445, .0315
 
 
 def elevator_sections(left, right, s):
@@ -344,11 +357,14 @@ def elevator_sections(left, right, s):
     for center in CLEVISES:
         if not left < center < right:
             continue
-        width = 0.030 if center > 1 else 0.022
-        rows.extend((center + dx, 0) for dx in (-width - 0.002, -width, width, width + 0.002))
+        offset, span, _ = socket_rim(center)
+        width = span / 2 + .0005
+        rows = [(x, h) for x, h in rows if abs(abs(x-center-offset)-width) > .0021]
+        rows.extend((center + offset + dx, 0) for dx in (-width - .002, -width, width, width + .002))
     for x, h in sorted(rows):
-        d = min(abs(x - center) for center in CLEVISES)
-        yield x, h, d < (0.031 if x > 1.4 else 0.023)
+        center = min(CLEVISES, key=lambda c: abs(x-c))
+        offset, span, _ = socket_rim(center)
+        yield x, h, abs(x-center-offset) < span / 2 + .001
 
 
 def inner_edge(aft):
@@ -405,7 +421,8 @@ def elevator(assembly, s, hand):
     # Extended tip ahead of the hinge axis. Its inboard face clears the stabilizer.
     tip = []
     for t in np.linspace(0, np.pi / 2, 13):
-        x = HORN + 0.004 + (TAIL / 2 - HORN - 0.004) * np.sin(t)
+        # 0474 has a narrow running gap on the inboard balance face.
+        x = HORN + .0015 + (TAIL / 2 - HORN - .0015) * np.sin(t)
         k = 1 - np.cos(t)
         tip.append(
             fixed(
@@ -492,12 +509,19 @@ def stabilizer_lip(assembly, side):
     rings = []
     for x in np.linspace(.087, 1.539, 51):
         station = tail_station(x)
-        shift = np.interp(station, [.18, .554, .844, 1.527], [22, 24, 19, 10])
+        # Oblique wide views distinguish the turned-down return from
+        # an apparent change in fore-aft position in the close views.
+        stations = [.18, .55, .846, 1.505, 1.553]
+        shift = np.interp(station, stations, [22, 22.1, 17.3, 10.5, 8.8])
+        depth = np.interp(station, stations, [.001, .00595, .00635, .0040, .003])
+        # Keep the turned edge outside the swept nose at 23 degrees down.
+        depth -= np.interp(station, [.60, .846, 1.10, 1.36, 1.50, 1.56],
+                           [0., .00065, .00165, .0015, .0008, .00065])
         # Invert the smooth return offset applied by _tailplane.
         runs = np.linspace(.008, .035, 201)
         t = (runs-.008)/.027
         edge = np.interp(.008 + .001*shift, runs+.007*t*t*(3-2*t), runs)
-        section = np.array([[.042, .0349], [edge, .036], [edge, .0348], [.042, .0331]])
+        section = np.array([[.042, .0349], [edge, .036-depth], [edge, .0348-depth], [.042, .0331]])
         rings.append(ELEV + np.column_stack((np.full(4, x * side), section)))
     rings = np.array(rings if side > 0 else rings[::-1])
     for i in range(4):

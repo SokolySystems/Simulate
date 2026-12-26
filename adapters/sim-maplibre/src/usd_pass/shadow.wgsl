@@ -29,7 +29,7 @@ fn vogel_tap(idx: u32, count: u32, phi: f32) -> vec2<f32> {
 
 @vertex
 fn vs_shadow(in: VertexIn) -> @builtin(position) vec4<f32> {
-    return shadow.light_from_enu * (draw.enu_from_part * vec4<f32>(in.position, 1.0));
+    return shadow.light_from_enu * (draw.enu_from_part * vec4<f32>(tread_position(in.position), 1.0));
 }
 
 // Per-pixel rotation of the tap pattern; neighbouring pixels average the residual noise.

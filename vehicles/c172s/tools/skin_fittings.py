@@ -609,7 +609,7 @@ def ports(assembly, wing):
 
 def clevis_seat(hw, moving, p, q, station):
     """Painted spar face, bearing, pivot bolt and paired thin cheeks in 0474–77."""
-    from skin_foils import socket_setback
+    from skin_foils import socket_rim, socket_setback
 
     fixed = hw("Forging")
     # The web and its feet use the pin datum. The slot sides are
@@ -619,23 +619,37 @@ def clevis_seat(hw, moving, p, q, station):
     hanger.box(p + .016 * Y, (.0032, .040, .018), .0012, 3)
     hanger.bar(p - .0017 * X, p + .0017 * X, .0098, 18)
     # Rolled hinge sockets show their dark internal webs in 0474–0477.
-    span = .057 if station > 1 else .041
+    offset, width, height = socket_rim(station)
+    lip = q + np.sign(q[0]) * offset * X
+    span = width - .002
     setback = socket_setback(station)
     for sign in (-1, 1):
-        rib = q + sign * (span/2 - .0012) * X
-        moving("Forging", "ClosingRibs").box(rib - .001*Y, (.0018, .027, .043), .0006, 2)
-    floor = q - .019 * Z + (.026 - setback) * .5 * Y
+        rib = lip + sign * (span/2 - .0012) * X
+        # The two pressed cheeks taper from the hem into the forward
+        # opening. Surveyed inner faces at the front of each closing rib.
+        web = moving("Forging", "ClosingRibs")
+        start = len(web.points)
+        web.box(rib - .001*Y, (.0018, .027, .043), .0006, 2)
+        front = ((.00145, .0472) if station > 1 else
+                 (.0028, .0422) if station > .65 else (-.00345, .04325))
+        face = q[0] + np.sign(q[0])*front[0] + sign*(front[1]/2 + .0009)
+        slope = (face - rib[0]) / .027
+        for points, normals in zip(web.points[start:], web.normals[start:]):
+            points[:, 0] += slope * (points[:, 1] + .0145)
+            normals[:, 1] -= normals[:, 0] * slope
+            normals[:] = unit(normals)
+    floor = lip - .019 * Z + (.026 - setback) * .5 * Y
     moving("Oxide", "SocketFloor").box(floor, (span, .018 + setback, .002), .00065, 2)
-    moving("Oxide", "SocketWeb").box(q - (setback - .004) * Y, (span, .002, .056), .0007, 2)
+    moving("Oxide", "SocketWeb").box(lip - (setback - .004) * Y, (span, .002, .056), .0007, 2)
     # The folded forward edge of the pressed skin covers the base of the
     # clevis. A narrow rolled hem continues across the adjoining nose.
     edge = moving("Enamel", "SocketHem")
-    edge.box(q - (setback + .0018) * Y + .0295 * Z, (span + .002, .006, .002), .0007, 2)
+    edge.box(lip - (setback + .0018) * Y + height * Z, (span + .002, .006, .002), .0007, 2)
     if station > 1:
         # Rolled end of the pressed tube and the dark recess behind the
         # vertical balance gap. Both belong to the rotating side.
         sign = np.sign(q[0])
-        tube = q - .030 * sign * X
+        tube = lip - (width/2 + .0005) * sign * X
         moving("Enamel", "TubeEnd").revolve(tube, sign * X, [
             (-.003, .0317), (.0002, .0317), (.001, .0302), (.001, .027),
             (-.003, .027)], 24, True)

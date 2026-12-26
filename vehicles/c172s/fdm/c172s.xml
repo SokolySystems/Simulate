@@ -50,13 +50,18 @@
     <!-- Wheel contacts at the POH Figure 6-9 equipment arms: nose wheel and tire
          FS -6.8 (item 32-02-R), main wheel and tire FS 58.2 (item 32-01-R), the
          65.0 in wheelbase of Figure 1-1 note 2. The nose wheel steers 10 degrees
-         through the rudder pedals. -->
+         through the rudder pedals.
+         Unloaded tire bottoms, structural inches from the thrust line.
+         IPC 32-10 spring chord narrows the free track. At the 2430.75 lb
+         reference load each main spreads 18.26 mm. Rates in lbf/ft include
+         22 mm tire deflection plus 53/33 mm oleo/main travel (design/visual.md).
+         Structure follows the belly sheet and tie ring in c172s_skin.usdc. -->
     <contact type="BOGEY" name="NOSE">
-      <location unit="IN"> <x> 72.08 </x> <y> 0.0000 </y> <z> -51.1811 </z> </location>
+      <location unit="IN"> <x> 72.08 </x> <y> 0.0000 </y> <z> -49.940945 </z> </location>
       <static_friction> 0.8 </static_friction>
       <dynamic_friction> 0.5 </dynamic_friction>
       <rolling_friction> 0.02 </rolling_friction>
-      <spring_coeff unit="LBS/FT"> 3000 </spring_coeff>
+      <spring_coeff unit="LBS/FT"> 1979.60 </spring_coeff>
       <damping_coeff unit="LBS/FT/SEC"> 600 </damping_coeff>
       <damping_coeff_rebound unit="LBS/FT/SEC"> 1800 </damping_coeff_rebound>
       <max_steer unit="DEG"> 10 </max_steer>
@@ -64,11 +69,11 @@
       <retractable> 0 </retractable>
     </contact>
     <contact type="BOGEY" name="LEFT_MAIN">
-      <location unit="IN"> <x> 137.08 </x> <y> -50.2500 </y> <z> -51.1811 </z> </location>
+      <location unit="IN"> <x> 137.08 </x> <y> -49.531174 </y> <z> -45.787402 </z> </location>
       <static_friction> 0.8 </static_friction>
       <dynamic_friction> 0.5 </dynamic_friction>
       <rolling_friction> 0.02 </rolling_friction>
-      <spring_coeff unit="LBS/FT"> 5400 </spring_coeff>
+      <spring_coeff unit="LBS/FT"> 5376.64 </spring_coeff>
       <damping_coeff unit="LBS/FT/SEC"> 600 </damping_coeff>
       <damping_coeff_rebound unit="LBS/FT/SEC"> 1200 </damping_coeff_rebound>
       <max_steer unit="DEG"> 0 </max_steer>
@@ -76,11 +81,11 @@
       <retractable> 0 </retractable>
     </contact>
     <contact type="BOGEY" name="RIGHT_MAIN">
-      <location unit="IN"> <x> 137.08 </x> <y> 50.2500 </y> <z> -51.1811 </z> </location>
+      <location unit="IN"> <x> 137.08 </x> <y> 49.531174 </y> <z> -45.787402 </z> </location>
       <static_friction> 0.8 </static_friction>
       <dynamic_friction> 0.5 </dynamic_friction>
       <rolling_friction> 0.02 </rolling_friction>
-      <spring_coeff unit="LBS/FT"> 5400 </spring_coeff>
+      <spring_coeff unit="LBS/FT"> 5376.64 </spring_coeff>
       <damping_coeff unit="LBS/FT/SEC"> 600 </damping_coeff>
       <damping_coeff_rebound unit="LBS/FT/SEC"> 1200 </damping_coeff_rebound>
       <max_steer unit="DEG"> 0 </max_steer>
@@ -88,14 +93,14 @@
       <retractable> 0 </retractable>
     </contact>
     <contact type="STRUCTURE" name="BELLY">
-      <location unit="IN"> <x> 118.88 </x> <y> 0.0000 </y> <z> -39.3701 </z> </location>
+      <location unit="IN"> <x> 118.88 </x> <y> 0.0000 </y> <z> -26.37795 </z> </location>
       <static_friction> 0.8 </static_friction>
       <dynamic_friction> 0.5 </dynamic_friction>
       <spring_coeff unit="LBS/FT"> 20000 </spring_coeff>
       <damping_coeff unit="LBS/FT/SEC"> 3000 </damping_coeff>
     </contact>
     <contact type="STRUCTURE" name="TAIL_TIEDOWN">
-      <location unit="IN"> <x> 284.88 </x> <y> 0.0000 </y> <z> -16.0000 </z> </location>
+      <location unit="IN"> <x> 291.5824 </x> <y> 0.0000 </y> <z> -2.72179 </z> </location>
       <static_friction> 0.8 </static_friction>
       <dynamic_friction> 0.5 </dynamic_friction>
       <spring_coeff unit="LBS/FT"> 20000 </spring_coeff>

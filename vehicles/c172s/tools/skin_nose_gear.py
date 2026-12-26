@@ -6,7 +6,7 @@ shares the wheel's mount. Only the cast wheel halves and tyre spin.
 
 import numpy as np
 from pxr import Gf
-from stations import NOSE_Y
+from stations import NOSE_AXLE
 from surfaces import X, Y, Z, rounded, unit
 
 WHEEL = "LandingGear/NoseWheel"
@@ -18,7 +18,7 @@ TOP = CROWN + np.array([0, -15, 65.4])
 HEEL = np.array([0, -105.2, 218.3])
 ELBOW = np.array([0, -224., 248.])
 CAP = np.array([0, -134.3, 332.4])
-AXLE = np.array([0., NOSE_Y, -1.036])
+AXLE = np.array(NOSE_AXLE)
 
 
 def lathe(mesh, origin, axis, profile, segments=16, bore=False):
@@ -180,6 +180,8 @@ def steering(part):
 
 def install(assembly):
     """Install in final sheet coordinates after the cabin station map."""
+    from undercarriage import unload_springs
+    unload_springs(assembly)
     mount = assembly.stage.GetPrimAtPath("/C172/" + WHEEL)
     mount.GetAttribute("xformOp:translate").Set(Gf.Vec3d(*AXLE))
     wheel(assembly.group(WHEEL, "nose_wheel"))
@@ -188,3 +190,10 @@ def install(assembly):
               for leaf in ("LowerLink", "UpperLink", "Slider")]
     scissors(*moving[:2])
     steering(lambda mat: moving[2]("HardRubber", "Bellows") if mat == "Boot" else moving[2](mat))
+    # The narrow cheek bands follow the tyre under spin. Use the rubber
+    # carcass for ambient probes, retaining the bands as shadow casters.
+    from pxr import Sdf
+    for path in assembly.meshes:
+        if path.startswith("LandingGear/") and path.endswith("/TireSidewall"):
+            prim = assembly.stage.OverridePrim("/C172/" + path)
+            prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)

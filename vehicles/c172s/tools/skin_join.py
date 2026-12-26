@@ -330,3 +330,5 @@ def sew(assembly):
         origin = np.array(root.GetAttribute('xformOp:translate').Get())
         names = [path+'/Surface']
         save(names,punch(load(names,delta=origin),part),part,origin)
+    from skin_baggage import fair_starboard
+    fair_starboard(assembly)

@@ -114,7 +114,7 @@ fn steady_crosswind_drifts_aircraft_and_icy_runway_reduces_braking() {
                 initial: Geodetic::from_degrees(39.1, -75.6, C172_TEST_AGL),
                 heading_rad: 0.0,
                 speed_m_s: 25.0,
-                alpha_rad: 0.0,
+                alpha_rad: 0.051740575,
                 engine_start: EngineStartMode::Running,
             },
             0.0,
@@ -135,7 +135,7 @@ fn steady_crosswind_drifts_aircraft_and_icy_runway_reduces_braking() {
             .unwrap();
         blk
     };
-    const C172_TEST_AGL: f64 = 1.324;
+    const C172_TEST_AGL: f64 = 1.20556; // 172S, 75/55 mm loaded contact deflection
     let mut dry = make_grounded(RunwaySurfaceCondition::Dry);
     let mut icy = make_grounded(RunwaySurfaceCondition::Ice);
     let idle = ControlInputs {

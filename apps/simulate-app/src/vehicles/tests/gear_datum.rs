@@ -2,15 +2,15 @@
 //!
 //! Each model is placed at a fixed structural datum
 //! ([`crate::vehicles::ModelOrigins`]). With the aircraft parked
-//! and settled, each gear leg's wheel bottom as drawn (the model's rest wheel raised by the
-//! leg's compression, as the renderer articulates it), in the flight model's structural
+//! and settled, each gear leg's wheel bottom as drawn (including strut motion
+//! and loaded tyre flattening), in the flight model's structural
 //! frame, must meet that leg's BOGEY contact point raised by the same compression: where
 //! the ground is under the leg.
 
 use glam::{DVec3, Vec3};
 use sim_core::ControlInputs;
 use sim_geo::{Geodetic, UtcTime};
-use sim_maplibre::{PartRole, UsdAircraftAsset};
+use sim_maplibre::{PartRole, SlotCameraRole, UsdAircraftAsset};
 use sim_scenario::ScenarioProfile;
 
 use crate::vehicles::{FreeFlightPlant, FreeFlightVehicle};
@@ -82,15 +82,46 @@ fn wheel_offsets(
     for _ in 0..((4.0 / plant.period().as_seconds()) as usize) {
         plant.step(ControlInputs::default(), &world).unwrap();
     }
-    let compression_m = plant.articulation(0.0).gear_compression_m;
+    let mut art = plant.articulation(0.0);
+    art.engine_vibration_rad = [0.; 3];
+    let compression_m = art.gear_compression_m;
+    let draws = asset.evaluate_draws(&art, SlotCameraRole::External);
     let offsets = LEGS
         .iter()
         .zip(compression_m)
         .map(|(&(name, role), compression)| {
             let ground_in = bogey_in(fdm_xml, name) + DVec3::Z * compression / METRES_PER_INCH;
-            let v = wheel_bottom(asset, role).as_dvec3() / METRES_PER_INCH;
-            let wheel_in =
-                origin + DVec3::new(-v.y, v.x, v.z) + DVec3::Z * compression / METRES_PER_INCH;
+            let mut v = wheel_bottom(asset, role).as_dvec3();
+            if vehicle == FreeFlightVehicle::JsbsimC172 {
+                let axle = draws
+                    .iter()
+                    .find_map(|draw| {
+                        let p = asset.parts().get(draw.part_index)?;
+                        (p.role == role && p.prim_path.ends_with("/Tire"))
+                            .then(|| draw.part_to_aircraft.transform_point3(DVec3::ZERO))
+                    })
+                    .unwrap_or(DVec3::NAN);
+                let nose = role == PartRole::NoseWheel;
+                let (radius, rated) = if nose {
+                    (0.1775, 0.075)
+                } else {
+                    (0.2223, 0.055)
+                };
+                assert!(
+                    (compression - rated).abs() < 0.005,
+                    "{name} stroke {compression}"
+                );
+                v = axle - DVec3::Z * (radius - 0.022 * compression / rated);
+                if !nose {
+                    // JSBSim's BOGEY keeps its free lateral station. Measure
+                    // loaded track separately and compare free Y to the XML.
+                    assert!((v.x.abs() - 1.27635).abs() < 0.002, "{name} track {v}");
+                    v.x = wheel_bottom(asset, role).x.into();
+                }
+            } else {
+                v.z += compression;
+            }
+            let wheel_in = origin + DVec3::new(-v.y, v.x, v.z) / METRES_PER_INCH;
             (name, (wheel_in - ground_in) * METRES_PER_INCH)
         })
         .collect();

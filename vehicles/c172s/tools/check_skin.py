@@ -14,6 +14,7 @@ import wing_data as wd
 import wing_rows
 import wing_survey as survey
 from stations import STRUT_X, TIE_X, TIE_Y
+from check_gear import check_suspension
 from check_canopy import front_survey, intersections
 from skin_join import boxes
 from check_detail import TAILS, check, verify_mesh, verify_solid
@@ -206,11 +207,15 @@ def dimensions(stage, meshes):
         check(abs(error) < tolerance, f"wrong {label}")
 
     dim("span", np.ptp(points[:, 0]), 433)
-    angle = np.deg2rad(6.42)
+    angle = np.arctan2(.0855, 1.651)  # loaded contacts, 75/55 mm compression
     ground = points[:, 1]*np.cos(angle)-points[:, 2]*np.sin(angle)
-    print(f"WL length {np.ptp(points[:,1]):.6f} m, POH ground projection {np.ptp(ground):.6f} m")
+    print(f"WL length {np.ptp(points[:,1]):.6f} m, parked ground projection {np.ptp(ground):.6f} m")
     check(abs(np.ptp(ground)-326*.0254) < .055, "ground length outside drawing spread")
-    dim("track", axles[2][0] - axles[1][0], 100.5)
+    from stations import FREE_HALF, GROUND_Z, MAIN_RADIUS, NOSE_RADIUS, TRACK_HALF
+    spread = TRACK_HALF - FREE_HALF
+    dim("parked track", axles[2][0] - axles[1][0] + 2 * spread, 100.5)
+    for axle, radius, bottom in zip(axles, (NOSE_RADIUS, MAIN_RADIUS, MAIN_RADIUS), GROUND_Z):
+        check(abs(axle[2] - radius - bottom) < 1e-6, "free axle height")
     dim("tailplane", np.ptp(meshes["Stabilizer"][:, :, 0]), 136)
     # Measure projected chord including incidence and the finite folded hem.
     for x, name, chord in [
@@ -536,6 +541,7 @@ def main(package):
         lettering(meshes, usd / (tail + "_livery.json"))
         topology(meshes)
         dimensions(stage, meshes)
+        check_suspension(stage, package)
         planform(meshes)
         contacts(meshes, front_survey(stage))
         lining(stage, meshes)

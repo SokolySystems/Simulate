@@ -600,15 +600,65 @@ bins. This fixes the model origin at structural X = 122.4724 in. Only
 | Element | Source and position |
 |---|---|
 | Propeller disc | FS −38.4, Y = 2.08264 m, thrust Z = 0.055 m. [McCauley design](mccauley_1a170e_jha7660.json) gives 76 × 60 in. The two visible blades and spinning disc share a 0.9652 m radius. The twist follows a constant pitch helix with estimated section thickness and chord. |
-| Axles | FS −6.8 and 58.2 give Y = 1.280 and −0.371 m, or 65 in between axles. The [JSBSim contacts](../fdm/c172s.xml) give half-track 50.25 in and ground 51.1811 in below the thrust line. The unloaded tyre bottoms are at Z = −1.245 m. |
+| Axles | Fig. 6-9 stations −6.8 and 58.2 give Y = 1.280 and −0.371 m in both poses. Free hubs are at Z = −1.036 and −0.8857 m. [BOGEY](../fdm/c172s.xml) heights are the free tread bottoms measured from the thrust line at Z = +0.055 m. |
 | Pilot eye | Model (−0.26, 0.10, 0.53) m corresponds to structural (118.54, −10.24, 18.70) in. The XML EYEPOINT follows the S datum. The camera mounting contract remains shared across the family. |
 
-The fixed-gear spring fairings follow a rigid approximation of the deflected
-chord. Their outboard ends rise with the axles while the roots overlap the
-sill sockets. Brake carriers and the steering fork follow suspension travel
-independently of wheel spin. The source does not specify spring deflection
-curves, so these are visual kinematics. The station and contact checks use
-the renderer and JSBSim independently of the photo fit.
+### Suspension datum and reference load
+
+Author both S variants with the wheels hanging free. Use metres in the model
+(+X right, +Y forward, +Z up) and inches aft, right and up in JSBSim.
+The firewall lies at FDM station 78.8787 in. The X entries in the XML retain
+the existing 0.01 in rounding. [Station definitions](../tools/stations.py)
+give the following body coordinates, in mm. Track is between tyre centres.
+
+| State | Nose hub Z | Main hub Z | Nose bottom Z | Main bottom Z | Track |
+|---|---:|---:|---:|---:|---:|
+| Free | −1036 | −885.7 | −1213.5 | −1108 | 2516.184 |
+| Parked | −983 | −852.7 | −1138.5 | −1053 | 2552.7 |
+
+Use the default simulation load of 2430.75 lb at FS 42.7023, WL +3.102 in.
+The owner's actual weight at the photo session is unknown. The 0442, 0441
+and 0457 network gives 67 mm of chrome in the parked pose. Use 22 mm of
+tyre deflection per wheel, rounded from the wheel survey (21.8 and 23.9 mm).
+The difference in loaded tread heights over 1651 mm gives 2.9645° nose up.
+The CG is then 1.20556 m above level ground. Take moments about the mains
+using the ground projection of the CG and contacts at that pitch.
+
+| Per wheel | Reaction (lbf) | Total stroke (mm) | Suspension (mm) | Effective spring (lb/ft) |
+|---|---:|---:|---:|---:|
+| Nose | 487.76 | 75 | 53 | 1979.60 |
+| Main | 971.49 | 55 | 33 | 5376.64 |
+
+The effective BOGEY rate is the reaction times cos(pitch) divided by the
+total body-axis stroke in feet. At these reactions 3000 and 5400 lb/ft
+would give 49.5 and 54.8 mm. These are linear approximations local to the
+reference load. [Renderer motion](../../../adapters/sim-maplibre/src/usd_aircraft/gear.rs)
+allocates 22/75 and 22/55 to the tyres, capped at 44 mm, and gives the
+remaining travel to the oleo or spring. A wheel-local plane flattens the
+rolling tread in the colour and shadow passes. The fixed XML contacts
+retain the free track while the visual wheels splay outward under load.
+
+MM 32-10-00 describes tubular spring steel. IPC 32-10-00 Fig. 1 items 10A
+and 11A show the tapered legs 0541198-7 and -8 (S8050). The drawing gives
+a rough taper only. For sensitivity assume 205 GPa, a linear 48–52 to 34 mm
+outside diameter, 5–7 mm wall and 132 mm rigid axle stub. Integrating
+F × arm² / (E I) along the 742 mm effective leg gives 24–35 mm at the
+reference reaction. These dimensions are estimates. In GLLCH the exposed
+lower tyre arcs suggest 2511 mm track, about 38 mm drop by the chord law.
+Opposing 2 px shifts change track by 40 mm. Independent arc heights imply
+only 8–12 mm drop and a common lateral offset of 90 mm. Wheel pants hide
+the hubs. The visible leg midline tilts 28.84° from image vertical,
+compared with 34.03° loaded and 32.12° hanging. Give the 5400 lb/ft spring and the parked survey more weight
+than that one airborne image.
+
+Fit the parking geometry first and invert the spring rotation in
+[undercarriage.py](../tools/undercarriage.py) after placing the hose,
+cuff and fasteners. Use a constant-length chord about the effective sill
+at |X| 486, Z −510 mm. Its horizontal run and drop to the inner axle boss
+are 640.092 and 375.7 mm free, 658.35 and 342.7 mm parked. This moves
+each main out 18.258 mm at rest on the ramp. The brake carrier translates
+with the axle while the rotor turns with the wheel.
+
 
 ## Exterior shell
 
@@ -765,8 +815,9 @@ in one of these views cannot establish the depth.
 The two lift struts start at |X| 522, Y 509, Z −500 mm. Measure the
 pad centres 691 mm along the port strut and 738 mm along the starboard
 strut. The boarding step on the port spring travels with the wheel.
-The starboard spring has no tread. The spring roots use |X| 470,
-Y −347, Z −540 mm. Keep the outboard cuff in the measured axle frame.
+The starboard spring has no tread. The effective pivot for motion lies
+at |X| 486, Y −418 and Z −510 mm in the installed frame. Keep the outboard
+cuff in the measured axle frame.
 
 The rudder is plain sheet. Use the neutral lens for the unlit beacon.
 On the elevator the inboard fold and lower sleeve follow the moving
@@ -915,32 +966,43 @@ branding or parked-aircraft accessories are included.
 
 ### Measurements and limits
 
-The dimensional reference is the 172S Information Manual, revision 5,
-172SPHUS05, Fig. 1-1, identified by the [flight model](../fdm/c172s.xml).
-The drawing itself was unavailable offline. The length, height and tail
-span below are provisional nominal targets pending comparison with that
-edition. The two local chords are section estimates. The documented
-58.80 in mean aerodynamic chord in Fig. 6-1 is a different quantity.
-Residuals measure the exported neutral geometry against the listed targets.
-They describe numerical agreement only.
+The [flight model](../fdm/c172s.xml) identifies 172SPHUS05. The local
+172S Information Manual prints revision 4 on Fig. 1-1 sheet 2.
+Fig. 1-1 notes 2, 3 and 6 give axle spacing, propeller clearance and
+normal ground attitude. The side view marks the height as a maximum. The two local chords are section estimates.
+The documented 58.80 in mean aerodynamic chord in Fig. 6-1 is a different
+quantity. Ground dimensions below use the reference load unless marked.
 
 | Feature | Target | Source or assumption | Absolute residual |
 |---|---:|---|---:|
 | Span over tips | 10.9982 m | 36 ft 1 in. XML wingspan 36.083 ft is rounded | <0.001 mm to inches, +0.102 mm to XML |
-| Spinner tip to rudder lamp | 8.2804 m | 27 ft 2 in nominal | <0.001 mm |
-| Unloaded ground to beacon | 2.7178 m | 8 ft 11 in nominal, XML BOGEY plane | <0.001 mm |
+| Spinner tip to rudder lamp | 8.2804 m | 27 ft 2 in nominal, parked projection 8.23655 m, body Y extent 8.15547 m | 43.85 mm short on ramp |
+| Ground to beacon | 2.7178 m | 8 ft 11 in maximum, parked 2.71363 m | 4.17 mm below limit |
+| Main track | 2.5527 m | 8 ft 4½ in on the ground, interpreted at reference weight | <0.001 mm |
+| Disc clearance | 285.75 mm | 11¼ in, parked model 269.50 mm | 16.25 mm short |
 | Stabilizer span | 3.4544 m | 11 ft 4 in nominal | <0.001 mm |
 | Constant section through flap | 1.6256 m | 64 in assumed to absolute X 2.58 m | <0.001 mm |
 | Outer section before rolled tip | 1.1176 m | 44 in assumed at absolute X 5.30 m | <0.001 mm |
 | Wheelbase | 1.6510 m | [Fig. 1-1 note 2 and Fig. 6-9](../geometry/landmarks.json), FS −6.8 and 58.2 | <0.001 mm |
 | Propeller diameter | 1.9304 m | [76 in design](mccauley_1a170e_jha7660.json) | <0.001 mm |
 
-The unloaded tyre diameters are 360.6 mm at the nose and 444.6 mm at
-the mains, within 0.001 mm of twice the nominal radii in
-[stations.py](../tools/stations.py). The tread widths of 127 and 160 mm
-are visual estimates. The image fits for 0442 and 0430 assume 53 and
-14 mm of compression respectively. They leave the neutral axle stations
-unchanged.
+The unloaded tyre diameters are 355.0 and 444.6 mm. The 127 and 160 mm
+tread widths are estimates. Wheelbase here measures station separation
+in both poses. For propeller clearance use the full 76 in disc at FS −38.4,
+including blade phases between the two parked blades. The handbook shows
+normal ground attitude with wings level and approximately two inches of
+nose strut exposed. Holding main load and tyre deflection fixed and reducing
+chrome from 67 to 50.8 mm gives 2.404° pitch, 9.67 in clearance and a
+2.7614 m beacon height (43.6 mm above maximum). That sensitivity case
+does not establish the handbook loading. Clearance remains unresolved.
+
+The tie-down contact uses the ring low point at Y −4295.4, Z −14.1 mm.
+Pitching about the loaded main contact leaves 342 and 200 mm clearance at
+10° and 12°. The ring reaches the plane at 14.83°. The belly contact
+at Y +91, Z −615 mm follows the sheet and excludes antenna projections.
+Run [check_gear.py](../tools/check_gear.py) through check_skin.py on both
+composed stages. Static checks cannot verify dynamic settling.
+
 
 For a second check, integrate the symmetric planform between the extreme
 leading and trailing edges, continuing the inner chord across the cabin
@@ -974,23 +1036,22 @@ interference checks still need to run on the assembled aircraft.
 
 | Mesh scope | Vertices | Triangles |
 |---|---:|---:|
-| Shared exterior, including glass, doors and hardware | 418,896 | 618,653 |
-| Included rivet batches | 160,975 | 257,560 |
-| N642SP paint | 17,097 | 26,822 |
-| N172SP paint | 5,563 | 7,919 |
-| Complete composed N642SP USD | 879,617 | 1,223,895 |
-| Complete composed N172SP USD | 921,520 | 1,247,590 |
+| Shared exterior, including glass, doors and hardware | 425,275 | 629,524 |
+| Included rivet batches | 163,525 | 261,640 |
+| N642SP paint | 18,282 | 28,904 |
+| N172SP paint | 6,908 | 10,153 |
+| Complete composed N642SP USD | 887,181 | 1,236,848 |
+| Complete composed N172SP USD | 929,244 | 1,260,695 |
 
 Count each active mesh once on the composed aircraft. The shared exterior
 row counts generated meshes. The composed totals also include the 96
 points of the inherited disc reshaped by the exterior layer. The rotor,
 wear track and dusty tyre move together on each main wheel. The axle
-collar and brake casting move with the carrier. On each spring, the Y
-component of `sim:hingeAxis` gives the signed horizontal distance from
-the axle mount to the leg's inboard end. Use the full span, 693.91 mm,
-for the leg, hose, cuff, screws and pressure marking. Each part must
-move by the same angle under compression. The three screw centres in
-0430 are near (1633,864), (1688,990) and (1730,1081).
+collar and brake casting move with the carrier. The spring parts share
+a signed Y hinge marker and the boss origin. Use the same yaw-free
+rotation for the leg, hose, cuff, screws and pressure marking. The
+wheel mounts encode the free tyre radius along +X in metres. The
+three screw centres in 0430 are near (1633,864), (1688,990) and (1730,1081).
 The wing has chordwise laps and two button rows above the rear spar.
 The 6,439 rivets have an embedded rim and a shallow depression at the
 centre. Typical diameter is 4.64 mm. On the cheeks the visible rims
@@ -1070,7 +1131,7 @@ opts into `sim:shareLightProbes`. Within one mesh part the loader groups
 positions rounded to 1/96 m and normal components rounded to thirds.
 The first vertex in each group supplies the sample. Apply the same map
 during baking and playback. Small screw and rivet batches, the intake mesh,
-shadow lines and lettering carry `sim:omitOcclusion`,
+tyre sidewall bands, shadow lines and lettering carry `sim:omitOcclusion`,
 so they can cast shadows without receiving a separate sample. Changes to
 geometry, vertex order or these attributes require new tables for both
 tails. The final probe counts come from the loader after the light trace.
@@ -1079,8 +1140,8 @@ complete external window surrounds. A count on a partial composition
 cannot establish compliance with the loader limit.
 An earlier merged USD survey rounded positions and normals per mesh and gave
 279,675 for N642SP and 283,917 for N172SP before runtime additions.
-The third survey with this cabin gave 280,460 and 284,564
-respectively. These are estimates from rounded mesh coordinates.
+The joined free-gear stages give 284,600 and 281,782
+respectively against a 285,000 target. These are estimates from rounded mesh coordinates.
 
 N642SP has a sloping registration on each side. For baseline slope
 `b`, undo the aft shear with `(z − b y) / (1 + b × 0.547)` in metres.

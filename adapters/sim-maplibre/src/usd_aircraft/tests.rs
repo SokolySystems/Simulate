@@ -356,18 +356,18 @@ fn n642sp_uses_the_poh_wheel_base_and_fdm_contact_plane() {
             .iter()
             .any(|p| p.prim_path.ends_with("/WheelFairingLeft"))
     );
-    // The generic wheel bottoms sit above the S-model BOGEY plane and
-    // differ in height. Keep them intact on the generic traffic stage.
+    // S-model BOGEY distances in metres down from the thrust line at
+    // full extension. Keep the generic traffic stage on its own datum.
     let (_, propeller) = rest_extremes(&tail, "/PropellerDisc");
-    for (wheel, original) in [
-        ("/NoseWheel/Tire", -1.235),
-        ("/WheelLeft/Tire", -1.230),
-        ("/WheelRight/Tire", -1.230),
+    for (wheel, original, drop_m) in [
+        ("/NoseWheel/Tire", -1.235, 1.2685),
+        ("/WheelLeft/Tire", -1.230, 1.163),
+        ("/WheelRight/Tire", -1.230, 1.163),
     ] {
         let (generic, _) = rest_extremes(&base, wheel);
         let (n642sp, _) = rest_extremes(&tail, wheel);
         assert!((generic - original).abs() < 2e-3, "{wheel}: {generic}");
-        let contact = propeller.z - 51.1811 * 0.0254;
+        let contact = propeller.z - drop_m;
         assert!(
             (n642sp - contact).abs() < 1e-5,
             "{wheel}: {contact} vs {n642sp}"

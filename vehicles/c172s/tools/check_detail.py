@@ -59,7 +59,12 @@ def verify_stations(package, tires, wing, disc):
         band = wing[(x >= n * 0.1) & (x < (n + 1) * 0.1), 1]
         if len(band):
             edges.append(float(band.max()))
-    datum = sorted(edges)[len(edges) // 2] + stations["wing leading edge"] * 0.0254
+    # Keep the aerodynamic landmark check independent. A change to the
+    # leading-edge radius must not move the firewall, wheels and propeller.
+    from stations import FIREWALL_Y as datum
+    leading = sorted(edges)[len(edges) // 2]
+    check(abs(leading + stations["wing leading edge"]*.0254 - datum) < 1e-5,
+          "wing leading edge off POH station")
     centre = (disc.max(axis=0) + disc.min(axis=0)) * 0.5
     check(
         abs(centre[1] - datum + stations["propeller disc"] * 0.0254) < 1e-5, "disc off POH station"
