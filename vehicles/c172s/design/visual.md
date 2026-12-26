@@ -754,7 +754,7 @@ bins. This fixes the model origin at structural X = 122.4724 in. Only
 
 | Element | Source and position |
 |---|---|
-| Propeller disc | FS −38.4, Y = 2.08264 m, thrust Z = 0.055 m. [McCauley design](mccauley_1a170e_jha7660.json) gives 76 × 60 in. The two visible blades and spinning disc share a 0.9652 m radius. The twist follows a constant pitch helix with estimated section thickness and chord. |
+| Propeller disc | FS −38.4, Y = 2.08264 m, FDM thrust Z = 0.055 m. The visible disc centre is at Z = 0.04586 m. [McCauley design](mccauley_1a170e_jha7660.json) gives 76 × 60 in. The two visible blades and spinning disc share a 0.9652 m radius. The twist follows a constant pitch helix with estimated section thickness and chord. |
 | Axles | Fig. 6-9 stations −6.8 and 58.2 give Y = 1.280 and −0.371 m in both poses. Free hubs are at Z = −1.036 and −0.8857 m. [BOGEY](../fdm/c172s.xml) heights are the free tread bottoms measured from the thrust line at Z = +0.055 m. |
 | Pilot eye | Model (−0.260000, 0.106175, 0.513205) m corresponds to structural (118.292, −10.236, 18.040) in. The XML EYEPOINT follows the S datum. The camera mounting contract remains shared across the family. |
 
@@ -1159,24 +1159,24 @@ quantity. Ground dimensions below use the reference load unless marked.
 | Feature | Target | Source or assumption | Absolute residual |
 |---|---:|---|---:|
 | Span over tips | 10.9982 m | 36 ft 1 in. XML wingspan 36.083 ft is rounded | <0.001 mm to inches, +0.102 mm to XML |
-| Spinner tip to rudder lamp | 8.2804 m | 27 ft 2 in nominal, parked projection 8.23655 m, body Y extent 8.15547 m | 43.85 mm short on ramp |
-| Ground to beacon | 2.7178 m | 8 ft 11 in maximum, parked 2.71363 m | 4.17 mm below limit |
+| Overall length including wick | 8.2804 m | 27 ft 2 in nominal, parked projection 8.22576 m, body Y extent 8.16563 m | 54.64 mm short on ramp |
+| Ground to beacon | 2.7178 m | 8 ft 11 in maximum, parked 2.70908 m | 8.72 mm below limit |
 | Main track | 2.5527 m | 8 ft 4½ in on the ground, interpreted at reference weight | <0.001 mm |
-| Disc clearance | 285.75 mm | 11¼ in, parked model 269.50 mm | 16.25 mm short |
+| Disc clearance | 285.75 mm | 11¼ in, parked model 259.49 mm | 26.26 mm short |
 | Stabilizer span | 3.4544 m | 11 ft 4 in nominal | <0.001 mm |
 | Constant section through flap | 1.6256 m | 64 in assumed to absolute X 2.58 m | <0.001 mm |
 | Outer section before rolled tip | 1.1176 m | 44 in assumed at absolute X 5.30 m | <0.001 mm |
 | Wheelbase | 1.6510 m | [Fig. 1-1 note 2 and Fig. 6-9](../geometry/landmarks.json), FS −6.8 and 58.2 | <0.001 mm |
 | Propeller diameter | 1.9304 m | [76 in design](mccauley_1a170e_jha7660.json) | <0.001 mm |
 
-The unloaded tyre diameters are 355.0 and 444.6 mm. The 127 and 160 mm
-tread widths are estimates. Wheelbase here measures station separation
+The unloaded tyre diameters are 355.0 and 444.6 mm. The 119 and 158 mm
+section widths are estimates. Wheelbase here measures station separation
 in both poses. For propeller clearance use the full 76 in disc at FS −38.4,
 including blade phases between the two parked blades. The handbook shows
 normal ground attitude with wings level and approximately two inches of
 nose strut exposed. Holding main load and tyre deflection fixed and reducing
-chrome from 67 to 50.8 mm gives 2.404° pitch, 9.67 in clearance and a
-2.7614 m beacon height (43.6 mm above maximum). That sensitivity case
+chrome from 67 to 50.8 mm gives 2.404° pitch, 9.28 in clearance and a
+2.7569 m beacon height (39.1 mm above maximum). That sensitivity case
 does not establish the handbook loading. Clearance remains unresolved.
 
 The tie-down contact uses the ring low point at Y −4295.4, Z −14.1 mm.
@@ -1283,10 +1283,13 @@ observed elevator angle. The rolled inlet apertures use boundary measurements fr
 0437–0440. The near metal baffle is plain above the lower attachment.
 The small alignment marks on the blades are original diamonds.
 The standing angle in the parked comparisons is 32.66 degrees.
-The spinner narrows through radii 116, 91 and 64 mm at 56, 115 and
-178 mm forward of the hub plane. Its shoulder screws follow the same
-interpolated section as the two rolled blade sockets. The propeller
-outline still varies between the side and front solves.
+The spinner uses installed radii 141.5, 99.9 and 50.4 mm at 14, 140 and
+280 mm along the shaft from the hub. The axis runs from Y 2032.64,
+Z 47 mm through the blunt end at Y 2415.29, Z 38.25 mm. Its −1.31°
+visual tilt fits the 0436 and 0437 tip picks and 0457 flanks together.
+Keep both mounts coaxial when applying the spin angle. This survey
+does not determine the engine installation angles or change the FDM.
+The 0440 view constrains the rear turn beside the blade socket.
 At radii 160, 260, 390, 560 and 830 mm the interpolated blade chords
 are 94.5, 131.1, 135.3, 122.9 and 104.1 mm. The fitted section angles
 are −30, −27, −23, −20 and −13 degrees. The white bands begin at 847

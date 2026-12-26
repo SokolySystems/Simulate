@@ -32,8 +32,8 @@ from surfaces import Assembly, FINISHES
 FINISHES.update(
     {
         "Enamel": ((0.873, 0.883, 0.895), 0.018, 0.245),
-        "MouldRubber": ((.032,.031,.033),.01,.74),
-        "WheelDust": ((.128,.113,.099),.0,.91),
+        "MouldRubber": ((.024,.025,.027),.01,.74),
+        "WheelDust": ((.053,.049,.045),.0,.91),
         "JointOil": ((.049,.037,.028),.23,.54),
         "WornCoat": ((.304,.283,.247),.09,.78),
         "WornEdge": ((.134,.133,.138),.38,.57),
@@ -65,8 +65,8 @@ FINISHES.update(
         "GripBlack": ((.016,.019,.022), .01, .91),
         "Shield": ((0.36, 0.352, 0.331), 0.39, 0.48),
         "BrakeSteel": ((0.211, 0.132, 0.093), 0.48, 0.59),
-        "RunwayDust": ((.108, .101, .097), .0, .94),
-        "DryRubber": ((.050, .047, .046), .0, .87),
+        "RunwayDust": ((.037, .036, .036), .0, .94),
+        "DryRubber": ((.031, .032, .034), .0, .87),
         "OxidisedClamp": ((.189, .108, .064), .06, .78),
         "RotorRust": ((.365, .179, .107), .06, .78),
         "BrakeCasting": ((.281, .219, .18), .09, .72),
@@ -82,7 +82,9 @@ FINISHES.update(
 GRAIN = {"WheelDust": .0019, "WornCoat": .002, "GripBlack": .0011, "GripPrimer": .0042, "RunwayDust": .0025, "DryRubber": .0014, "RotorRust": .002,
          "BrakeCasting": .0017, "AxleSteel": .0011, "LapEdge": .003, "OxidisedClamp": .0018}
 
-FINE = ("ForkDust", "ForkChips", "EdgeRub", "AxleStain", "KnuckleStain",
+FINE = ("BeamGlass", "BeaconLight", "TailLight",
+        "PortLining", "ControlReveals", "TipLensLeft", "TipLensRight", "LandingLightCover",
+        "ForkDust", "ForkChips", "EdgeRub", "AxleStain", "KnuckleStain",
         "CableFairlead", "CableWire", "CableSleeve", "Shank",
         "HoseBand", "RustRidge", "TailFerrule", "LensFlutes",
         "WebReturn", "BracketRivets", "HingeNut", "HingeRace", "BronzeRace", "SocketHem", "SocketHeel", "SocketFloor",
@@ -113,6 +115,27 @@ def exterior_mounts(stage, base):
     disc.CreatePointsAttr(points)
     disc.CreateExtentAttr(UsdGeom.PointBased.ComputeExtent(points))
     stage.DefinePrim("/C172/Airframe/EmpennageHardware")
+
+
+def spinner_axis(stage):
+    """Fit the visual shaft and blurred disc together, before local Y spin."""
+    # Common tip (0,2415,38.3) mm from 0436/0437, with the 0457
+    # bisector and 0440 backplate. This is a visual mount correction.
+    # The flight model and the POH thrust reference stay at their datums.
+    tilt = Gf.Rotation(Gf.Vec3d.XAxis(), -1.31)
+    origin = Gf.Vec3d(0, stations.DISC_Y - .050, .047)
+    # The POH gives longitudinal distance, not distance along the shaft.
+    shaft = tilt.TransformDir(Gf.Vec3d.YAxis())
+    for name, distance in (("PropellerHub", 0.), ("PropellerDiscMount", .050)):
+        prim = stage.GetPrimAtPath("/C172/Powerplant/" + name)
+        mount = UsdGeom.Xformable(prim)
+        center = origin + shaft * (distance / shaft[1])
+        prim.GetAttribute("xformOp:translate").Set(center)
+        mount.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(tilt.GetQuat())
+        ops = ["xformOp:translate", "xformOp:orient"]
+        if not distance:
+            ops.append("xformOp:rotateY")
+        mount.GetXformOpOrderAttr().Set(ops)
 
 
 def supersede(stage):
@@ -161,6 +184,7 @@ def build(output, inside=None):
     fair_sections(assembly, glass)
     exterior_mounts(stage, base)
     transport(assembly, glass, base)
+    spinner_axis(stage)
     skin_nose.apron_normals(assembly)
     skin_fittings.lamps(assembly)
     wing_lamps.install(assembly)
@@ -172,6 +196,7 @@ def build(output, inside=None):
     skin_access.install(assembly)
     skin_access.upper_joints(assembly)
     skin_features.install(assembly)
+    skin_nose.bowl_normals(assembly)
     skin_rivets.tail_ports(assembly)
     skin_rivets.cap_rows(assembly)
     skin_fittings.lift_struts(assembly)

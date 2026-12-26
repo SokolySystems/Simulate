@@ -63,7 +63,7 @@ def verify_stations(package, tires, wing, disc):
             edges.append(float(band.max()))
     # Keep the aerodynamic landmark check independent. A change to the
     # leading-edge radius must not move the firewall, wheels and propeller.
-    from stations import FIREWALL_Y as datum
+    from stations import FIREWALL_Y as datum, THRUST_Z
     leading = sorted(edges)[len(edges) // 2]
     # FS 25.90 locates LEMAC. Integrate the setback times local chord
     # across the tapered panel, dividing by the complete half-wing area.
@@ -82,6 +82,12 @@ def verify_stations(package, tires, wing, disc):
     check(
         abs(np.linalg.norm(disc - centre, axis=1).max() - 38 * 0.0254) < 1e-5, "wrong disc radius"
     )
+    # The stopped hub and running disc share the photographed axis.
+    # The XML BOGEY heights remain relative to the structural datum.
+    centre_z = .047 - .050*np.tan(np.deg2rad(1.31))
+    check(abs(centre[2] - centre_z) < 1e-5, "disc off visual shaft")
+    shaft = np.array([0., np.cos(np.deg2rad(1.31)), -np.sin(np.deg2rad(1.31))])
+    check(np.max(np.abs((disc-centre) @ shaft)) < 1e-5, "disc plane tilted off shaft")
     for wheel, contact in (
         ("NoseWheel", "NOSE"),
         ("WheelLeft", "LEFT_MAIN"),
@@ -96,7 +102,7 @@ def verify_stations(package, tires, wing, disc):
         aft, lateral, up = [float(node.findtext(axis)) * 0.0254 for axis in "xyz"]
         y = datum + geometry["source_station_offset_in"] * 0.0254 - aft
         actual = (axle[0], axle[1], points[:, 2].min())
-        target = (lateral, y, centre[2] + up)
+        target = (lateral, y, THRUST_Z + up)
         # Contact X is rounded to the nearest 0.01 inch in fdm/c172s.xml.
         check(
             np.linalg.norm(np.subtract(actual, target)) < 0.000127, f"{wheel} contact off {target}"

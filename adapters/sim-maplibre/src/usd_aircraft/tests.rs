@@ -358,7 +358,13 @@ fn n642sp_uses_the_poh_wheel_base_and_fdm_contact_plane() {
     );
     // S-model BOGEY distances in metres down from the thrust line at
     // full extension. Keep the generic traffic stage on its own datum.
+    // The angled visual shaft passes through the surveyed hub at Z 47 mm.
+    // The FDM still measures down from the structural thrust line at Z 55 mm.
     let (_, propeller) = rest_extremes(&tail, "/PropellerDisc");
+    let disc_z_m = 0.047 - 0.050 * 1.31_f64.to_radians().tan();
+    assert!((propeller.z - disc_z_m).abs() < 1e-5);
+    assert!((propeller.y - 2.08264).abs() < 1e-5);
+    let thrust_z_m = 0.055;
     for (wheel, original, drop_m) in [
         ("/NoseWheel/Tire", -1.235, 1.2685),
         ("/WheelLeft/Tire", -1.230, 1.163),
@@ -367,7 +373,7 @@ fn n642sp_uses_the_poh_wheel_base_and_fdm_contact_plane() {
         let (generic, _) = rest_extremes(&base, wheel);
         let (n642sp, _) = rest_extremes(&tail, wheel);
         assert!((generic - original).abs() < 2e-3, "{wheel}: {generic}");
-        let contact = propeller.z - drop_m;
+        let contact = thrust_z_m - drop_m;
         assert!(
             (n642sp - contact).abs() < 1e-5,
             "{wheel}: {contact} vs {n642sp}"

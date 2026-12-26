@@ -95,6 +95,12 @@ def install(assembly):
     grid(dark,[edge-.005*Y-.002*X,edge-.005*Y+.002*X])
     for x,name in zip(wd.lights.centres_x,("LandingLight","TaxiLight"),strict=True):
         p0 = np.array([-x,wd.lights.plate_y,surface(-x,0)[2]+.013])
-        part("Chrome").revolve(p0,Y,[(0,.026),(.035,.050),(.041,.050),(.043,.048)],24)
+        # Dish and concentric retaining ring visible through the fairing.
+        part("Chrome").revolve(p0,Y,[(0,.026),(.035,.050),(.041,.050),(.043,.048),
+                                   (.043,.045),(.023,.039),(.012,.027),(.007,.009)],24,closed=True)
+        part("Brushed","LampSocket").bar(p0+.004*Y,p0+.024*Y,.010,12)
+        glass = assembly.group("Airframe/WingLights","cabin_glass")
+        glass("CoverGlass","BeamGlass").revolve(
+            p0,Y,[(.042,.046),(.046,.045),(.052,.031),(.055,.004)],24)
         assembly.group("Airframe","landing_light")("LandingLens",name).revolve(
-            p0,Y,[(.043,.046),(.046,.045),(.052,.031),(.055,.004)],24)
+            p0,Y,[(.023,.006),(.029,.009),(.035,.007),(.037,.004)],16)

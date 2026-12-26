@@ -41,9 +41,9 @@ def section(y, upper):
         r[:, 2] -= (0.028 - 0.038 * t**3) * v**2 * np.maximum(0, 1 - (r[:, 0] / 0.45)**2) * np.sin(t * np.pi)
     # Both stripe tips pick out the same turn of the cheek in 0436/0437.
     # Keep the firewall, bowl rim and top of the deck on their datums.
-    shoulder = np.exp(-((y - 1.742) / .148)**2 - ((r[:, 2] + .021) / .119)**2)
-    fade = np.clip((BOWL - y) / .068, 0, 1) * np.clip((y - FW) / .1, 0, 1)
-    r[:, 0] -= .015 * shoulder * fade * np.clip((r[:, 0] - .300) / .09, 0, 1)
+    shoulder = np.exp(-((y - 1.653) / .205)**2 - ((r[:, 2] + .021) / .185)**2)
+    fade = np.clip((BOWL - y) / .245, 0, 1) * np.clip((y - FW) / .1, 0, 1)
+    r[:, 0] -= .008 * shoulder * fade**2 * (3-2*fade) * np.clip((r[:, 0] - .300) / .09, 0, 1)
     return r
 
 
@@ -523,6 +523,75 @@ def induction(part):
     return loops[0]
 
 
+def shoulder_roll(start, end):
+    """Blend the lap tangent into the front patch without moving the inlet tooling."""
+    # Horizontal sections across the two shoulders. At the outboard
+    # return the derivative of face_y is not zero (0437/0438).
+    x, _, z = end.T
+    dy = (face_y(x+.0001,z)-face_y(x-.0001,z))/.0002
+    dz = (face_y(x,z+.0001)-face_y(x,z-.0001))/.0002
+    v = end-start
+    tangent = v.copy()
+    tangent[:,1] = dy*v[:,0]+dz*v[:,2]
+    approach = np.column_stack((-.23*np.sign(x), np.ones_like(x), -1.6*(z-SPLIT)))
+    weight = np.clip((abs(x)-.205)/.153,0,1)
+    weight *= np.clip((z+.265)/.155,0,1)
+    weight = (weight**2*(3-2*weight))[:,None]
+    rows = []
+    for t in np.linspace(0., 1., 7):
+        theta = t*np.pi/2
+        ring = start+v*(1-np.cos(theta))
+        ring[:,1] = start[:,1]+v[:,1]*np.sin(theta)
+        bend = start + t*t*(3-2*t)*v
+        bend += 1.46*t*(1-t)**2*v[:,1,None]*approach - 1.5*t*t*(1-t)*tangent
+        rows.append(ring+weight*(bend-ring))
+    return rows
+
+
+def shoulder_normals(assembly):
+    """Average the deck and side normals over the port and starboard rolls."""
+    # Continue the longitudinal highlight across the upper and lower
+    # panels. The lap and the bowl are separate sheets with their own edges.
+    groups = [assembly.meshes['Airframe/NoseCowling'+name] for name in ('White','Stripe')]
+    points = np.vstack([p for m in groups for p in m.points])
+    normals = np.vstack([p for m in groups for p in m.normals])
+    p, index = np.unique(points, axis=0, return_index=True)
+    n = normals[index]
+    mask = (p[:,1]>1.16)&(abs(p[:,0])>.105)&(p[:,2]>-.156)
+    p,n = p[mask],n[mask]
+    for m in groups:
+        for q, ns in zip(m.points,m.normals):
+            x,y,z = q.T
+            w = np.clip((abs(x)-.20)/.115,0,1)*np.clip((y-1.25)/.22,0,1)
+            w *= np.clip((z+.09)/.135,0,1)*np.clip((.37-z)/.12,0,1)
+            for i in np.flatnonzero(w>0):
+                r = (p-q[i])/[.045,.092,.045]
+                a = np.exp(-.5*np.sum(r*r,axis=1))*np.clip((n@ns[i]-.60)/.30,0,1)
+                if a.sum()>.01:
+                    t = .89*w[i]**2*(3-2*w[i])
+                    ns[i] = unit((1-t)*ns[i]+t*unit(a@n))
+
+
+def bowl_normals(assembly):
+    """Share highlight normals at the common perimeter, preserving the lip break."""
+    shoulder_normals(assembly)
+    mesh = assembly.meshes["Airframe/NoseBowl/WhitePaint"]
+    ring = mesh.points[0].reshape(7,-1,3)
+    normals = mesh.normals[0].reshape(ring.shape)
+    p = ring[-1]
+    # The front patch is in a separate chart with duplicated rim points.
+    other = mesh.points[-1][:len(p)]
+    if not np.allclose(p,other,atol=1e-8):
+        raise ValueError("Bowl perimeter order changed")
+    a = np.roll(ring,-1,axis=1)-np.roll(ring,1,axis=1)
+    b = np.gradient(ring,axis=0)
+    b[-1] = 1.5*b[-1]-.5*b[-2]
+    n = unit(np.cross(a,b))
+    n *= np.sign(np.sum(n*normals,axis=2))[:,:,None]
+    normals[:] = n
+    mesh.normals[-1][:len(p)] = n[-1]
+
+
 def bowl(assembly):
     part = assembly.group("Airframe/NoseBowl", "nose_cowling")
     side = np.vstack((section(BOWL, False)[:-1], section(BOWL, True)[::-1]))
@@ -531,11 +600,7 @@ def bowl(assembly):
     end[:, 0] *= 0.953
     end[:, 2] = SPLIT + (end[:, 2] - SPLIT) * 0.94
     end[:, 1] = face_y(end[:, 0], end[:, 2])
-    sections = []
-    for t in np.linspace(0, np.pi / 2, 7):
-        row = start + (end - start) * (1 - np.cos(t))
-        row[:, 1] = start[:, 1] + (end[:, 1] - start[:, 1]) * np.sin(t)
-        sections.append(row)
+    sections = shoulder_roll(start, end)
     grid(part("WhitePaint"), sections, True, True)
     holes = [inlet(part, s) for s in (-1, 1)] + [induction(part)]
     patch(part("WhitePaint"), end, holes, (0, 2), True, lambda x, z: (x, face_y(x, z), z), 0.016)
@@ -611,13 +676,25 @@ SPINNER_SCALLOP = np.array([
 ]) * .001
 
 
+# Finished free edge, Y and Z in mm. 0440 sees the turn into the
+# starboard heel. 0437 and 0457 constrain the opening from the other side.
+# The narrower aft flank rolls in from the blank above.
+SOCKET_RIM = np.array([
+    (-12,61.6), (-4,62.64), (5,61.6), (15,57.42), (24,52.2), (34,44.89),
+    (46,33.41), (57,19.84), (69.08,4.18), (77.84,-12.53), (83.95,-27.14),
+    (85.4,-40.72), (85.5,-52.2), (84.74,-63.68), (78.93,-74.12),
+    (66,-81.21), (54.5,-80.57), (44,-74.89), (34,-67.11), (25,-59.72),
+    (17,-52.33), (9,-48.9), (-2,-46.65), (-12,-47.31),
+]) * .001
+
+
 def seat_heel(section, span, side):
     """Keep the heel inside the rolled socket until it clears the cone."""
     # Apply the same forming allowance as the shell and its returned edge.
     y, z = SPINNER_SCALLOP.T
-    scale = 1 + .044 * np.clip((.22 - y) / .15, 0, 1)
-    y = y + .014 - .023 * np.clip((y - .060) / .251, 0, 1)
-    centre = np.array([.036, -.016])
+    scale = 1.044
+    y = y + .020
+    centre = np.array([.042, -.016])
     rim = np.column_stack((y, z * scale)) - centre
     # Radial limit from each edge of the socket in the local YZ chart.
     normal = (np.roll(rim, -1, axis=0) - rim)[:, ::-1] * [1, -1]
@@ -627,8 +704,16 @@ def seat_heel(section, span, side):
     blend = np.interp(span, [.126, .138, .153, .172], [1, .91, .57, 0])
     seat = centre + radial / np.maximum(1, limit * blend / .96)[:, None]
     # Blend into a flat seat 2 mm clear of the forward face of the backplate.
-    section[:, 1] = .003 + .001 * np.logaddexp(0, (seat[:, 0] - .003) / .001)
+    section[:, 1] = .010 + .001 * np.logaddexp(0, (seat[:, 0] - .010) / .001)
     section[:, 2] = side * seat[:, 1]
+
+
+    # Relieve the aft side of the heel at the inward turn of the lip.
+    # Blend outboard before the first full airfoil section.
+    depth = np.interp(span, [.083, .103, .120, .130, .150], [.75, 1., 1., .4, 0.])
+    aft = np.clip((.075 - section[:, 1]) / .027, 0, 1)
+    lower = np.clip((-side * section[:, 2] - .015) / .045, 0, 1)
+    section[:, 2] += side * .0095 * depth * aft * lower
 
 
 def spinner_shell(cone, socket, profile):
@@ -651,7 +736,7 @@ def spinner_shell(cone, socket, profile):
 
         # The scallop runs off the aft edge. Its opposite ends meet the
         # backplate on different tangents because the root is twisted.
-        rim = np.array([flank(y, sign * z) for y, z in SPINNER_SCALLOP])
+        rim = np.array([flank(y, sign * z) for y, z in SOCKET_RIM])
         perimeter = np.vstack((chart[0, 0], rim, chart[:-1, -1],
                                chart[-1, :0:-1], chart[:0:-1, 0]))
         patch(cone, perimeter, (), (1, 2), sign < 0, flank, .010)
@@ -701,25 +786,20 @@ def accessories(assembly):
     spinner = assembly.group("Powerplant/PropellerHub", "propeller_spinner")
     spinner("Heat", "DriveFlange").bar(-0.062 * Y, .016 * Y, 0.076, 20)
     cone = spinner("WhitePaint", "Spinner")
-    profile = np.array(
-        [
-            (-0.012, 0.132),
-            (-0.007, 0.135),
-            (0.012, 0.133),
-            (0.056, 0.116),
-            (0.115, 0.091),
-            (0.178, 0.064),
-            (0.245, 0.034),
-            (0.292, 0.013),
-            (0.307, 0.0055),
-            (0.311, 0.002),
-        ]
-    )
-    stations = np.asarray(catmull_rom(profile, 3))
+    # Finished meridian, mm in the spinner frame, with the aft lap at +8.
+    # 0436/0437 nose and tangents, 0457 flanks, 0440 port of the socket.
+    # Specify after station correction. Stretching the forward half alone
+    # formerly put an inflection in both silhouettes.
+    stations = .001 * np.array([
+        (-12,139), (-10,141), (-6,141.5), (0,140.2), (8,137.9),
+        (17,135), (27,131.8), (39,127.7), (52,123.3), (65,118.9),
+        (79,114.1), (94,108.9), (120,99.9), (155,87.7), (190,75.4),
+        (225,63), (260,50.4), (295,37.5), (322,27.3), (342,19.3),
+        (354,13.6), (359,10), (361.9,6.4), (362.75,3.2),
+    ])
     spinner_shell(cone, spinner("HardRubber", "SocketReturn"), stations)
-    rim = np.interp(.006, *stations.T)
     spinner("DoorSeal", "Backplate").revolve(
-        np.zeros(3), Y, [(-.016, .076), (-.016, .132), (-.013, .132), (-.013, .076)], 32, True
+        np.zeros(3), Y, [(-.019, .076), (-.019, .139), (-.0123, .139), (-.0123, .076)], 32, True
     )
     for t in np.arange(10) * np.pi / 5 + np.pi / 10:
         if abs(np.sin(t)) < .38:
@@ -728,11 +808,13 @@ def accessories(assembly):
                 continue
             t += .218
         if np.isclose(t, .7*np.pi):
-            t = np.radians(121.91)
+            t = np.radians(118.85)
         if np.isclose(t, 3*np.pi/2):
-            t = np.radians(-68.17)
+            t = np.radians(-63.95)
         n = np.cos(t) * X + np.sin(t) * Z
-        stud(spinner("Fasteners"), rim * n + 0.006 * Y, n, 0.0042)
+        run = -.0037 if np.isclose(t, np.radians(118.85)) else (
+            .0016 if np.isclose(t, np.radians(-63.95)) else .006)
+        stud(spinner("Fasteners"), np.interp(run, *stations.T)*n + run*Y, n, .0042)
     for side in (-1, 1):
         # Sloping edge of the filler against the bulb. Roll it around
         # the cone with the shoulder of the tongue under the screw.
@@ -741,6 +823,7 @@ def accessories(assembly):
                        [-.012, -.056]])
         if side < 0:
             yz[4:,1] += [.012, .020, .023, .023, .023]
+        yz[:, 1] *= 1.044
         r = np.interp(yz[:, 0], *stations.T)
         x = np.sqrt(r*r - yz[:, 1]**2)
         tongue = [np.c_[x + d, yz] * [side, 1, side] for d in (-.004, .001)]
@@ -748,8 +831,8 @@ def accessories(assembly):
         # The screws do not form diametrically opposed pairs. Filler
         # and forward bulkhead seats measured with the prop stopped.
         for angle, run, radius in (
-            (160.55, .0035, .0037) if side < 0 else (-28.26, .0065, .0037),
-            (127.78, .091, .0045) if side < 0 else (-74.94, .108, .0045),
+            (157.8, -.003, .0037) if side < 0 else (-25.0, .001, .0037),
+            (123.2, .090, .0045) if side < 0 else (-61.4, .0978, .0045),
         ):
             radial = np.cos(np.radians(angle))*X + np.sin(np.radians(angle))*Z
             seat = np.interp(run, *stations.T) + (.0012 if run < .01 else 0.)
@@ -760,12 +843,8 @@ def accessories(assembly):
     # Keep the centre on the thrust axis through the entire revolution.
     for name in ("Spinner","SocketReturn","Filler","Fasteners","Backplate"):
         mesh = assembly.meshes["Powerplant/PropellerHub/"+name]
-        for row, normal in zip(mesh.points, mesh.normals):
-            scale = np.clip((.22-row[:,1])/.15, 0, 1)
-            row[:,[0,2]] *= (1+.044*scale[:,None])
-            row[:,1] += .014-.023*np.clip((row[:,1]-.060)/.251,0,1)
-            normal[:,1] *= 1+.044*scale
-            normal[:] = unit(normal)
+        for row in mesh.points:
+            row[:,1] += .020
     prop = assembly.group("Powerplant/PropellerHub", "propeller_blades")
     for s in (-1, 1):
         blade = prop("PropBladeSatinBlack", "PropellerBlades")
@@ -846,8 +925,18 @@ def accessories(assembly):
             ordinate = s*section[:,2]
             under = np.clip((.008-ordinate)/.073, 0, 1)
             over = np.clip((.022+ordinate)/.066, 0, 1)
-            section[:,1] += .012*draw + .006*root
+            section[:,1] += .012*draw + .012*root
             section[:,2] += s*(.015*neck*under + .004*root*over - .002*draw)
+            # Open the advancing edge into the full chord by the end
+            # of the heel. The return at the base stays inside the socket.
+            weight = np.interp(span, [.126,.172,.238,.38,.51], [0,.23,1,.73,0])
+            section[:,1] += weight*(.0175+.002*over)
+            shoulder = np.interp(span, [.14,.172,.193,.255], [0,.85,1,0])
+            rolloff = np.clip((.023-s*section[:,2])/.065,0,1)
+            section[:,2] += s*(weight*(.0004-.0104*rolloff-.008*over)
+                                + shoulder*(.0007-.0027*rolloff))
+            # Bring the inner wall clear of the bright heel in 0457.
+            section[:,1] += .006 * root * np.clip((.035-section[:,1])/.02,0,1)
             if span < .172:
                 seat_heel(section, span, s)
             rings.append(section)
