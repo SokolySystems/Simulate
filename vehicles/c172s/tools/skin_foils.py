@@ -9,6 +9,7 @@ from stations import INCH
 import wing_data as wd
 import wing_survey as survey
 import wing_motion
+import skin_post
 from wing_data import BREAK, CAP_EDGE, OUTER, ROOT, SPAN, TIP, TIP_STATION
 from skin_mesh import grid, stud, Cast
 from airframe_hardware import static_wick
@@ -120,6 +121,10 @@ def fixed(x, nose, aft, z, end, thick, lip, normal=Z, shape=None):
     )
     if shape is not None:
         t = np.array(shape.fixed_fractions)
+    if normal is not Z and x >= 1.37:
+        # Spend the cap ordinates on the tight return ahead of the beacon.
+        t = np.array([0,.004,.016,.038,.068,.103,.139,.175,.207,.237,
+                      .267,.303,.360,.465,.64,.84,1.])
     slope, scale, camber = ((shape.arch_slope, shape.arch_scale, shape.camber)
                              if shape else (.48, .334, .12))
     u = t * (nose - aft)
@@ -669,6 +674,7 @@ def dorsal_turn(assembly):
     target = np.interp(level, [.70, .78, 1.76, 1.86], [.062, .062, .043, .033])
     gain = target / np.maximum(abs(x).max(axis=1, keepdims=True), .001)
     # The end vertices are shared with the unscaled closing strip.
+    end_x = x[:, [0, -1]].copy()
     x *= 1 + (fade((level-.64)/.09) * fade((1.81-level)/.082)
               * fade((run.max(axis=1, keepdims=True)-run)/.090) * (gain-1))
     # Port points on the lettering and leading stripe tips triangulate
@@ -678,6 +684,7 @@ def dorsal_turn(assembly):
     shoulder = fade((-y-4.285)/.221) * fade(run/.142)
     aft = run.max(axis=1, keepdims=True)-run
     x += np.sign(x)*rise*shoulder*fade((aft-.012)/.168)*(.024+.015*run)
+    x[:, [0, -1]] = end_x
     # The near silhouette in 0473 crosses the radius before the seam.
     z -= .017*weight*fade((.190-run)/.160)
     n = np.cross(np.gradient(rings,axis=1),np.gradient(rings,axis=0))
@@ -730,15 +737,15 @@ def vertical_tail(assembly):
     ])
     for z in np.union1d(profile[:, 0], np.r_[np.linspace(-0.40, 0.15, 8),
                                               .2585,.260,.262,.264,.266,.268,.270,.275,.279,.282,
-                                              np.linspace(0.59, 1.175, 11)]):
+                                              np.linspace(0.59, 1.175, 11),1.383,1.396,1.404]):
         y = np.interp(z, profile[:, 0], profile[:, 1])
         width = np.interp(z, profile[:, 0], profile[:, 2])
         row = fixed(z, y, fin_aft(z), 0, 0, width, 0.032, -X)
         if z == profile[-1, 0]:
             # The front cowl stands above the beacon shelf in both
             # 0448 and 0452. Roll back down ahead of the lens foot.
-            row[:, 2] += np.interp(-row[:, 1], [5.254, 5.303, 5.323, 5.337],
-                                   [.010, .029, .030, 0.])
+            t = np.clip((-row[:, 1]-5.254)/.078, 0., 1.)
+            row[:, 2] += .013*(1-t)**2 + .020*np.sin(np.pi*t)**2
         # Wrapped aft return. The narrow flat between the two rolled
         # corners is recessed from the sides of the fin in 0450.
         turn = np.clip((.18 - z) / .24, 0, 1)
@@ -749,7 +756,7 @@ def vertical_tail(assembly):
         theta = np.linspace(.23, 1.425, 5)
         lip = np.column_stack((.032 * np.cos(theta), fin_aft(z) + depth *
                                (1 - np.sin(theta)), np.full_like(theta, z)))
-        rows.append(np.vstack((lip[::-1], row, lip * [-1, 1, 1])))
+        rows.append(skin_post.rolled(np.vstack((lip[::-1], row, lip * [-1, 1, 1])), z))
     foil(fin, rows)
     rudder(assembly)
 
@@ -797,7 +804,8 @@ def rudder(assembly):
         np.linspace(-.31, 1.172, 29), [-.235, -.214, -.199, -.181, -.164, -.149]
     ))
     stations.extend((z, 0) for z in (1.19, 1.22, 1.30, 1.34, 1.36, 1.373, 1.39))
-    for z, _ in stations:
+    stations.extend((z, 0) for z in skin_post.stations())
+    for z, _ in sorted(stations):
         # Room for the rolled nose through 16 degrees. Increase the recess
         # towards the upper hinge as the fairing departs from the pin axis.
         gap = np.interp(z, [-0.447, -0.214, 0.04, 0.65, 1.19, 1.22, 1.30],
@@ -830,6 +838,7 @@ def rudder(assembly):
         turn = np.interp(z, [-.08, .01, .08, .15, .23], [0, .002, .006, .007, 0])
         yz[:, 2] *= 1 - turn/radius * np.clip((yz[:, 1]-y+radius)/.012, 0, 1)
         height = np.full(len(yz), z, dtype=float)
+        skin_post.leading(yz, height, z)
         if z > 1.373:
             # Nearly straight glass-fibre crown between the hinge split
             # and the lamp fairing. Both sight lines see the aft rise.
@@ -861,16 +870,20 @@ def rudder(assembly):
         n = np.cos(angle)*X+np.sin(angle)*Z
         q = lamp+.0075*Y+.019*n
         part("OldZinc", "TailFerrule").bar(q,q+.002*n,.0014,7)
-    for t, radius in ((.006,.0139),(.009,.0139),(.012,.0128)):
+    for t, radius in ((.006,.0139),(.009,.0139),(.012,.0128),(.015,.0112),(.017,.0094)):
         part("CoverGlass", "LensFlutes").revolve(lamp,-Y,
             [(t-.0007,radius-.00035),(t,radius+.00042),(t+.0006,radius-.00035)],36,closed=True)
     part("DoorSeal", "TailLightSeal").bar(lamp + 0.001 * Y, lamp - 0.002 * Y, 0.0155, 36)
-    part("Chrome", "TailLightReflector").bar(lamp - 0.0018 * Y, lamp - 0.004 * Y, 0.014, 36)
+    # The ring returns into the bowl. Leave the socket and bulb visible
+    # through the fluted clear dome rather than capping the aperture.
+    part("Brushed", "TailLightReflector").revolve(
+        lamp, -Y, [(.0016,.014),(.0048,.014),(.005,.0126),
+                   (.0036,.010),(.0022,.006)],36,closed=True)
     # Clear dome over a short socket and a separate pearl bulb.
     part("Brushed", "TailSocket").revolve(
-        lamp,-Y,[(.0036,.007),(.006,.007),(.007,.005)],14)
+        lamp,-Y,[(.0018,.0056),(.005,.0056),(.006,.004)],20)
     part("LensClear", "TailBulb").revolve(
-        lamp,-Y,[(.0068,.003),(.011,.0052),(.014,.0045),(.016,.002)],16)
+        lamp,-Y,[(.0058,.003),(.009,.0045),(.011,.0038),(.0125,.0014)],20)
     part("CoverGlass", "TailLight").revolve(
         lamp, -Y, [(0.003, 0.013), (0.008, 0.014), (0.014, 0.012),
                    (0.018, 0.008), (0.020, 0.003)], 36, seated=True

@@ -495,9 +495,10 @@ def induction(part):
     # the frame overhangs the top edge of the mesh by another 8 mm.
     for width, top, bottom, depth, setback in [
         (0.215, 0.085, -0.086, -0.011, -.009),
-        (0.212, 0.088, -0.086, -.001, -.014),
-        (0.207, 0.0845, -0.083, 0.003, -.014),
-        (0.174, 0.043, -0.062, -.001, 0),
+        (0.212, 0.088, -0.086, .003, -.011),
+        (0.207, 0.0845, -0.083, .008, -.011),
+        (0.179, 0.046, -0.065, .007, -.007),
+        (0.170, 0.042, -0.062, .004, -.006),
         (0.166, 0.0385, -0.059, -.003, 0.003),
         (0.166, 0.0385, -0.059, -0.020, 0),
     ]:
@@ -508,7 +509,14 @@ def induction(part):
     part("Baffle").cap(loops[-1][::-1])
     for x in (-0.0637, 0.0637):
         dx, dh = bowl_seat(x, "rimScrew", "frame")
-        stud(part("Fasteners"), p + (x + dx) * X + (.0664 + dh) * up + .012 * n, n, .006)
+        # Two-view seat correction in the plane of the proud rim.
+        dh += .00195 if x < 0 else .00055
+        centre = p + (x + dx + .0022) * X + (.0664 + dh) * up + .0167 * n
+        part("OldZinc","InductionCollars").bar(centre-.003*n,centre+.0006*n,.0076,18)
+        stud(part("BrakeSteel","InductionBolts"), centre+.0005*n, n, .0062)
+        lower = p + 1.09*x*X - .073*up + .008*n
+        stud(part("BrakeSteel","InductionBolts"), lower, n, .0046)
+    grid(part("DoorSeal","FilterReturn"),[loops[-2],loops[-2]-.006*n],True,True)
     # Clip wire centre lines against the rectangular throat and tuck ends into the wall.
     for direction in (-1, 1):
         for offset in np.arange(-0.114, 0.115, 0.0041):
