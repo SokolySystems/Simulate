@@ -220,10 +220,10 @@ def flight(assembly, base):
         for y in (-4.775, -4.656, -4.482):
             run(tail, stab, -1, (0.226 * s, y), (1.467 * s, y), 0.036)
         # Continuous upper lap, running back from the cone to the tip.
-        line = [stab.point((s*x, -4.273 - .120*x), 1, .00023)
-                for x in np.linspace(.185, 1.533, 60)]
+        line = [stab.point((s*x, -4.273 - .120*x), 1, .00036)
+                for x in np.linspace(.185, 1.533, 76)]
         parting = assembly.group("Airframe/TailServices", "cabin_exterior")
-        parting("LapEdge", "StabilizerLap").sweep(line, .00065, Y, 6)
+        parting("LapEdge", "StabilizerLap").sweep(line, .00030, Y, 4)
         for z in (0.195, 0.611, 1.158, 1.28):
             run(tail, fin, s, (fin_aft(z) + 0.055, z), (-4.266 - 0.722 * z, z), 0.034)
         for z in np.linspace(0.162, 1.29, 32):
@@ -405,7 +405,7 @@ def surveyed_tail(assembly):
                 blocks[0][start:start + stride] = np.vstack(getattr(target, attr))
 
     surveyed_laps(assembly, table.with_name("tail_seams.csv"))
-    survey_wicks(assembly.meshes, table.with_name("wick_seats.csv"))
+    survey_wicks(assembly, table.with_name("wick_seats.csv"))
     survey_lamp(assembly.meshes, table.with_name("lamp_seat.csv"))
     survey_horn_seams(assembly, table.with_name("horn_seams.csv"))
 
@@ -432,23 +432,37 @@ def surveyed_laps(assembly, table):
             lap(meshes["Airframe/" + name], host, -1, a, b, .65, .022)
 
 
-def survey_wicks(meshes, table):
-    """Slide each shoe along the trailing edge and set the rod after its bend."""
+def survey_wicks(assembly, table):
+    """Seat each rounded shoe on the finished skin, ahead of a straight rod."""
+    from surfaces import unit
+
     with table.open() as stream:
         rows = list(csv.DictReader(stream))
     for row in rows:
-        path = row["path"]
-        rod = np.vstack(meshes[path].points)
-        shoe = rod[:8].mean(0)
-        bend = rod[8:16].mean(0)
-        end = rod[24:32].mean(0)
-        origin = float(row["shoe_dx"]) * np.array([1, .12 * np.sign(shoe[0]), 0])
-        tip = np.array([float(row["tip_" + axis]) for axis in ("dx", "dy", "dz")])
-        for suffix, delta in (("Base", origin), ("Rivets", origin), ("Tip", tip)):
-            part = meshes[path + suffix]
-            part.points = [np.vstack(part.points) + .001 * delta]
-        weight = np.clip((rod[:, 1:2] - bend[1]) / (end[1] - bend[1]), 0, 1)
-        meshes[path].points = [rod + .001 * (origin + weight * (tip - origin))]
+        parent, name = row["path"].rsplit("/", 1)
+        key = parent + "/" + row["host"]
+        group = assembly.group(parent, "elevator", assembly.metadata[key][2])
+        host = Cast(assembly.meshes[key], 2)
+        x, y, toe, length, dz = (.001*float(row[k+"_mm"]) for k in
+                                 ("x", "y", "toe", "length", "rise"))
+        size = .041 if row["host"] == "BalanceHorn" else .050
+        # The narrow plate lies on a tangent between the two screw centres.
+        a, b = [host.point((x-t*toe, y+t*size), 1) for t in (.15, .85)]
+        forward = unit(b-a)
+        normal = unit(np.cross(X, forward))
+        cross = unit(np.cross(forward, normal))
+        pad = .5*(a+b) - .5*size*forward + .00075*normal
+        group("Brushed", name+"Base").box(
+            pad+(.5*size-.002)*forward, (.010, .0017, size+.003), .0048, 3, (cross, normal, -forward))
+        for run in (.009, size-.009):
+            pos = pad + run*forward
+            group("Fasteners", name+"Rivets").bar(pos-.001*normal, pos+.0017*normal, .002, 8)
+        start = pad + .001*normal
+        tip = start + np.array([toe * length / size, -length, dz])
+        joint = tip + .013*unit(start-tip)
+        group("Brushed", name).sweep(np.linspace(start, joint, 4),
+                                     [.002, .00145, .0011, .00095], X, 8)
+        group("Chrome", name+"Tip").bar(joint, tip, .001, 8, tip=.0007)
 
 
 def survey_lamp(meshes, table):

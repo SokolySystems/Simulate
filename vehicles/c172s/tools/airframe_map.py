@@ -93,7 +93,20 @@ def _tailplane(x, y, z, part="tail"):
             # Keep the circular roll 17 mm below the pin. The neutral
             # hem is 12.5 mm above the jig, on the -3.5 degree chord.
             chord += (-.015+.016*a)*aft
+            # The outboard hem in the two aft views continues 5 mm
+            # behind the old tapered cut. Keep the hinge recess fixed.
+            chord -= .005 * _blend(a, 1.22, 1.60) * _blend(run, -.27, -.34)
             drop = .017 + .0073*np.clip(-run / (.545-.123*(a-.211)), 0., 1.)
+            # Straighten the common trim fold in the installed plane.
+            # The jig stations change pitch across the middle bearing.
+            # Carry the adjacent sheet with the pin so that the control
+            # axis from the local Jacobian agrees with every knuckle.
+            distance = run - (-.364 + .068*(x-.377))
+            near = _blend(x, .32, .37) * _blend(x, 1.28, 1.23)
+            near *= _blend(abs(distance), .085, .018)
+            line = -.3582 + .103*(tail_station(a)-.4014)
+            chord = _mix(chord, line + distance, near)
+            drop = _mix(drop, .022, near)
         else:
             chord += .007*_blend(run,.008,.035)
             drop = .017
@@ -264,8 +277,11 @@ def map_point(part, point):
     else:
         tail = False
     dx = tail_station(a)-a
-    dx = _mix(dx, .017*_blend(a,.2,.33)*_blend(a,1.727,1.54),
-              _blend(y+4.85,-.10,-.23))
+    # Elevator stamping dies and tab slits keep the spar station right
+    # through to the hem. A second, chordwise warp kinks each crown.
+    if "Elevator" not in part:
+        dx = _mix(dx, .017*_blend(a,.2,.33)*_blend(a,1.727,1.54),
+                  _blend(y+4.85,-.10,-.23))
     bx += np.where(tail,np.sign(x)*dx,0.)
     if part in ("Airframe/TailCone", "cone", "Airframe/Rivets/Cone"):
         bx *= 1 - .15*_blend(-by,4.41,4.65)
@@ -294,7 +310,15 @@ def map_point(part, point):
         dy = _curve(by,at,[103,22,14,24,-15,-20,-17,20,14,-36,-56,-57,-44])
         by, bz = by + scale*dy, bz + scale*dz
     from skin_loft import develop
-    return develop(part, p.reshape(-1,3), np.stack((bx,by,bz),1)).reshape(p.shape)
+    mapped = develop(part, p.reshape(-1,3), np.stack((bx,by,bz),1))
+    if part in ("Airframe/TailCone", "cone", "Airframe/Rivets/Cone"):
+        # The rolled crown under the saddle is low at FS 218. Reconcile
+        # the 0448/0449/0450/0473 common screw seat, leaving the keel,
+        # side lettering, inspection lids and aft post undisturbed.
+        _, station, top = mapped.T
+        saddle = _blend(-station,3.78,4.52)*_blend(-station,4.73,4.50)
+        top -= .008 * saddle * _blend(top,.360,.475) * _blend(abs(mapped[:,0]),.01,.082)
+    return mapped.reshape(p.shape)
 
 
 def jacobian(part, points):
