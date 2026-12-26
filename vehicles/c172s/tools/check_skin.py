@@ -46,6 +46,13 @@ def collect(stage, keys):
             np.array(mesh.GetNormalsAttr().Get())
             @ np.array(mesh.ComputeLocalToWorldTransform(0))[:3, :3]
         )
+        if "/Baggage/" in key:
+            # Closed inclined hinge. The cancelling orientation pair can
+            # leave a double-precision residue at the common jamb edge.
+            # Require identity before testing exact authored edge mates.
+            authored = np.asarray(mesh.GetPointsAttr().Get())
+            check(np.max(abs(points-authored)) < 1.e-14, "hatch must close at identity")
+            points = authored
         xyz = points[faces]
         cross = np.cross(xyz[:, 1] - xyz[:, 0], xyz[:, 2] - xyz[:, 0])
         dots = np.einsum("ij,ikj->ik", cross, normals[faces])
@@ -276,11 +283,11 @@ def flap_mouth(m, side, hand):
         edge = local(fixed)
         low = edge[edge[:,2]<survey.pin(x,True)[2]-.020]
         lip = low[low[:,1].argmin()]
-        check(abs(lip[1]+.646)<.002, hand+" rolled lower edge")
+        check(abs(lip[1]-(-.6486+.014*min(.16,x-.9906)))<.002, hand+" rolled lower edge")
         if x==wd.HINGES["Flap"][0]:
-            check(abs(lip[2]-.689)<.001, hand+" WS 39 lip height")
+            check(abs(lip[2]-.7014)<.001, hand+" WS 39 lip height")
         q = local(skin)
-        slot = q[(abs(q[:,1]+.685)<.001) & (abs(q[:,2]-lip[2])<.006)]
+        slot = q[(abs(q[:,1]+.6885)<.001) & (abs(q[:,2]-lip[2])<.006)]
         check(len(slot)>0 and .017<np.ptp(slot[:,0])<.021, hand+" track opening")
         guide = local(blade)
         check(.034<lip[1]-guide[:,1].min()<.045, hand+" exposed track length")

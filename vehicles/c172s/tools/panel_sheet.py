@@ -32,8 +32,8 @@ def stations(low, high, edges):
     return np.array(out)
 
 
-def grid(left, right, holes):
-    """Map a rectangular lattice onto the arched shoulders outside the apertures."""
+def sheet_courses(left, right, holes):
+    """Set courses through the display openings and conduit sleeves."""
     xs = stations(left, right, [x for hole in holes for x in hole[:2]])
     zs = stations(BOTTOM, .305, [z for hole in holes for z in hole[2:]])
     if right > .367:
@@ -43,18 +43,26 @@ def grid(left, right, holes):
     if left < -.367:
         # Ease the first line outboard of the main display.
         xs[np.where(xs < -.367)[0][-1]] = -.378
-    if left < -.231 < right:
-        # The pilot fairlead passes through both sheets. Space just
-        # the two neighbouring grid lines on its 13 mm square punch.
-        port = (-.2375, -.2245, .0085, .0215)
+    # Punch both sheets for the sliding leads. Both bores share the
+    # same vertical course on the one-piece analogue fascia.
+    for centre in (-.231, .2387):
+        if not left < centre < right:
+            continue
+        port = (centre - .0065, centre + .0065, .0085, .0215)
         for lines, limits in ((xs, port[:2]), (zs, port[2:])):
             i = np.searchsorted(lines, np.mean(limits))
-            if not holes and lines is xs:
+            if not holes and lines is xs and centre < 0:
                 lines[i-2] = (lines[i-3] + limits[0]) * .5
             lines[i-1:i+1] = limits
             if np.min(np.diff(lines)) < .004:
-                raise ValueError("thin web around pilot fairlead")
+                raise ValueError("thin web around column fairlead")
         holes = [*holes, port]
+    return xs, zs, holes
+
+
+def grid(left, right, holes):
+    """Map a rectangular lattice onto the arched shoulders outside the apertures."""
+    xs, zs, holes = sheet_courses(left, right, holes)
     x, z = np.meshgrid(xs, zs)
     keep = np.ones((len(zs) - 1, len(xs) - 1), dtype=bool)
     for a, b, c, d in holes:

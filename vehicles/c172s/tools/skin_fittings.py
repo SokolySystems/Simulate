@@ -137,7 +137,7 @@ def fresh_air_scoop(base, group, side):
     # span station so the thin lip meets the rolled edge on either side.
     wing = Cast(base, 1)
     sx = side * wd.root.scoop_x
-    scoop_z = survey.jig(survey.surface(sx,0))[2]-.0095
+    scoop_z = survey.fixed(abs(sx),"Flap")[16,2]-.0095
     arc = np.linspace(0, np.pi, 15)
     shape = np.array([(.021, .005), (.020, .009), (.017, .010),
                       (-.017, .010), (-.020, .009), (-.021, .005),
@@ -962,9 +962,12 @@ def tip_lens(assembly, part, p, n, hand, nav):
     rim = .001 * (np.outer(1.04*yz[:,0], Y - .12*n) + np.outer(.986*yz[:,1], Z))
     # Rolled pad returns into the tip skin. A longer tail carries the aft screw.
     pad = part("WhitePaint")
-    pad.loft([p + h*n + k*rim - a*Y for h,k,a in (
-        (-.026,1.62,.005),(-.017,1.55,.005),(-.013,1.49,.005),
-        (-.011,1.33,.004),(-.007,1.19,.003))])
+    skin = Cast(assembly.meshes["Airframe/HighWingTrim"])
+    skirt = p + 1.38*rim - .005*Y
+    seat = np.array([skin.point(q[1:],n[0]) for q in skirt])
+    lip = p - .007*n + 1.19*rim - .003*Y
+    pad.loft([seat-.001*n,seat+.00065*n,.64*seat+.36*lip+.001*n,
+              .21*seat+.79*lip,lip])
 
     part("DoorSeal").loft([p - .003*Y + h*n + 1.17*rim for h in (-.0073,-.0055)])
     plate = part("Brushed", "LensPlate")

@@ -8,7 +8,7 @@ use super::{BuiltinAirframe, TestError, UsdAircraftAsset, pose};
 #[test]
 fn flap_paddle_stops_at_the_four_marks_on_the_inclined_plate() -> Result<(), TestError> {
     let asset = UsdAircraftAsset::builtin(BuiltinAirframe::N642sp)?;
-    let down = DVec3::new(0., -7.5, -51.).normalize();
+    let down = (-7.5 * super::FORWARD - 51. * super::UP).normalize();
     for (flap_selector, travel) in [
         (FlapSelector::Up, 0.0),
         (FlapSelector::Closed, 0.0156),

@@ -58,8 +58,8 @@ def upper_joints(assembly):
     root = Cast(assembly.meshes["Airframe/WingServices/RootNose"], 2)
     part = assembly.group("Airframe", "cabin_exterior")
     hw = assembly.group("Airframe/AntennaHardware", "cabin_exterior")
-    for side, name, rake in ((1, "Com1Whip", (.4565, .3624, .013)),
-                             (-1, "Com2Whip", (.3978, .4507, .0235))):
+    for side, name, rake in ((1, "Com1Whip", (.4571, .3477, .00455)),
+                             (-1, "Com2Whip", (.39245, .4375, .0014))):
         antennas.communication(part, hw, root, side, name, *rake)
     antennas.gps_and_oat(part, hw, Cast(assembly.meshes["Airframe/CabinTrim"], 2), -.0728, -.186)
     layout.install(assembly)

@@ -77,6 +77,10 @@ def foil(mesh, rows, reverse=False, breaks=(), open_tip=False, coves=(), pressin
         else:
             grid(mesh, section[:, [-1, 0]], reverse)
         start = end
+    if coves:
+        # Close the narrow end with the same vertex normals as the
+        # upper and lower rolls. Only the trailing hem has a hard fold.
+        roll_normals = mesh.normals[-2][-rows.shape[1]:]
     if reverse:
         rows = rows[::-1]
     n = rows.shape[1]
@@ -86,6 +90,9 @@ def foil(mesh, rows, reverse=False, breaks=(), open_tip=False, coves=(), pressin
     f = np.vstack((f, [a[-1], b[-1], a[-1] + 1]))
     mesh.add(rows[0], f)
     mesh.add(rows[-1], f[:, ::-1])
+    if coves:
+        cap = mesh.normals[-2 if reverse else -1]
+        cap[:] = roll_normals[:] = unit(cap + roll_normals)
 
 
 def fixed(x, nose, aft, z, end, thick, lip, normal=Z, shape=None):
@@ -824,6 +831,30 @@ def build(assembly, base):
     vertical_tail(assembly)
 
 
+def tip_drip():
+    """Follow the lower moulding lap on the triangles of the rolled cap."""
+    rings = np.array([survey.tip_row(t/18) for t in range(19)])
+    # Fractional span rows read at consecutive chord samples. Split at
+    # grid and diagonal crossings to prevent the lap cutting across the roll.
+    rows = [15,10,9,10,11,12,14.6,14.4,15.1,14.9,13.5,11.4,9.3,6.2,5.6]
+    path = [rings[rows[0],0]]
+    for i,(a,b) in enumerate(zip(rows,rows[1:])):
+        steps = {1.}
+        for end in (b,b-1):
+            for j in range(int(min(a,end))+1, int(np.ceil(max(a,end)))):
+                steps.add((j-a)/(end-a))
+        for u in sorted(steps):
+            v = a+u*(b-a)
+            j = int(v)
+            v -= j
+            p = (1-max(u,v))*rings[j,i]+min(u,v)*rings[j+1,i+1]
+            path.append(p+max(u-v,0)*rings[j,i+1]+max(v-u,0)*rings[j+1,i])
+    # Keep the narrowest lap triangles below the sheet aspect limit.
+    spans = [np.linspace(a,b,1+int(np.linalg.norm(b-a)/.095),endpoint=False)
+             for a,b in zip(path,path[1:])]
+    return np.vstack([*spans,path[-1]])
+
+
 def form_tips(assembly):
     """Fit shoe fasteners after the WS 208 return has reached aircraft coordinates."""
     wing = assembly.meshes['Airframe/HighWingTrim']
@@ -833,6 +864,8 @@ def form_tips(assembly):
     part = assembly.group("Airframe/WingLights","wing_hardware")
     path = wd.survey.lamp + np.asarray(wd.tip.seam_mm)*.001
     for side in (-1,1):
+        drip = tip_drip()*[side,1,1]
+        part("PaintLap","TipDrip").sweep(drip,.00069,Z,6)
         # 0456 shows a hairline at the aft return. It disappears into
         # the socket lip instead of enclosing a second, larger lens.
         for a,b in zip(path[5:13],path[6:14]):
