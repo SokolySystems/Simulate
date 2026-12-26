@@ -9,7 +9,7 @@ from windscreen_trim import bezier
 
 
 def shoulder_welts(part, centre):
-    """Sew the two long shoulder joins on each side of the centre bolster."""
+    """Sew the shoulder joins up the centre bolster and across the inserts."""
     half = (.4125, .2525)
     weld = -.084
 
@@ -24,9 +24,8 @@ def shoulder_welts(part, centre):
         # Turn at the top of the pleats on the actual seat pattern.
         # Pick up its easing at both the weld and the shoulder radius.
         inner, _, outer = BACK_SEAMS
-        for seam in (inner, outer):
-            v = np.r_[weld+.0055,weld+.011,np.linspace(weld+.017,.192,14),.204,.211]
-            stitch(np.full_like(v,side*(seam+(.0055 if seam == inner else -.0055))),v,.00085)
+        v = np.r_[weld+.0055,weld+.011,np.linspace(weld+.017,.192,14),.204,.211]
+        stitch(np.full_like(v,side*(inner+.0055)),v,.00085)
         u = np.linspace(inner+.0055,outer-.0055,19)
         stitch(side*u,np.full_like(u,weld+.0055),.00085)
 

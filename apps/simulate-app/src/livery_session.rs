@@ -259,6 +259,20 @@ impl LiverySession {
         Ok(livery)
     }
 
+    /// Selects a livery drawn with `asset`, a candidate that is not the shipped model.
+    #[cfg(test)]
+    pub fn select_candidate(
+        &mut self,
+        aircraft_id: &str,
+        livery_id: &str,
+        asset: Arc<UsdAircraftAsset>,
+    ) -> Result<VehicleLivery, AppSimError> {
+        let livery = self.select_livery(aircraft_id, livery_id)?;
+        self.assets
+            .insert((aircraft_id.to_owned(), livery.id.clone()), asset);
+        Ok(livery)
+    }
+
     /// Selects livery `index` in `aircraft_id`'s catalog.
     pub fn select_livery_index(
         &mut self,

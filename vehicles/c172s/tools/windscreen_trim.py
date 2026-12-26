@@ -204,8 +204,9 @@ def pod(part, side, edge):
         fixing = centre+.006*u-.044*v+.001*n
     circle = np.outer(np.cos(t), u) + np.outer(np.sin(t), v)
     section(part("PostVinyl", "VentFlanges"), [
-        flange - .019*n + .94*ellipse, flange - .006*n + ellipse,
-        flange - .003*n + ellipse, flange + .963*ellipse,
+        # Rolled outer lip and a recessed inner face (0399 and 0405).
+        flange - .019*n + .94*ellipse, flange - .003*n + ellipse,
+        flange + .001*n + .983*ellipse, flange - .0008*n + .930*ellipse,
         centre+.032*circle+.010*n, centre+.031*circle+.012*n])
     screw(part, fixing, n, .0026)
     part("VentCollar", "PodRing").revolve(centre+.011*n, n, [
@@ -213,7 +214,11 @@ def pod(part, side, edge):
     part("VentBakelite", "PodKnob").revolve(centre, n, [
         (.002, .022), (.016, .024), (.023, .023), (.026, .020), (.026, .017),
         (.033, .017), (.037, .014), (.037, .011), (.016, .010)], 32, True)
-    part("HardRubber", "PodBore").bar(centre, end-.009*n, .014, 24)
+    # Dished valve behind the opening and the central button visible
+    # looking straight into the port outlet in 0404.
+    part("VentCentre", "PodBore").bar(centre+.010*n, end-.011*n, .012, 18)
+    part("VentBakelite", "VentButton").revolve(end-.0115*n, n, [
+        (0., .0035), (.0022, .0035), (.003, .0026)], 10, seated=True)
 
 
 def header_land(rims):
@@ -269,7 +274,7 @@ def bracket(part, side):
     section(m, [side*x*X+HEADER+np.column_stack((np.zeros(4),lip))
                 for x in (tip+.004,.396)])
     c = side*.375*X+HEADER+.022*Y-.0057*Z
-    theta = np.arange(32)*np.pi/16
+    theta = np.arange(24)*np.pi/12
     d = np.column_stack((np.cos(theta), np.sin(theta)))
     r = np.minimum(np.where(d[:,1]>0, .037, .024)/np.maximum(abs(d[:,1]),1e-8),
                    .022/np.maximum(abs(d[:,0])+.36*d[:,1], .01))
@@ -280,6 +285,10 @@ def bracket(part, side):
     # clear of the front wall at the shallow angle seen in 0404.
     deck = c-.002*Z
     m.loft([deck+rim-.004*Z,deck+rim,deck+bore,deck+bore-.004*Z],closed=True)
+    # The bright folded edge stiffens the slot (0404). Turn its
+    # lower flange back under the running face.
+    edge = part("TrackEdge", "VisorHem")
+    edge.bar(centre(tip)-.00835*Y, centre(.397)-.00835*Y, .00068, 6)
     return c+.031*Y-.004*Z
 
 
@@ -313,16 +322,24 @@ def blade(part, acrylic, side, deployed):
     hinge.box(heel, (.020,.010,.004),.001,2)
     hinge.bar(pivot, p, .006, 14)
     hinge.bar(pivot+.002*Z,pivot-.006*Z,.0068,16)
-    hinge.box(p,(.032,.023,.024),.004,3,(u,v,w),.002)
+    # The port knuckle overhangs the swivel towards the post (0404).
+    # Keep the pin in its socket and the rail on the same axis.
+    boss = p-.0015*u-.002*w if side < 0 else p
+    hinge.box(boss,(.034 if side < 0 else .032,.023,.024),.007,3,(u,v,w),.0035)
     if side < 0:
-        # Small pale maker plate on the fixed face of the port clamp.
-        part("Ivory", "ClampPlate").box(p-.0124*v-.0004*w, (.011,.0007,.007),
-                                         .0003,1,(u,v,w))
-    part("Chrome", "PivotPin").bar(p-.011*v,p-.013*v,.0026,12)
-    if side < 0:
-        # Lock screw in the lower corner of the slider block.
-        pin = p-.009*u-.007*w
-        part("Chrome","PivotPin").bar(pin-.011*v,pin-.012*v,.0023,10)
+        # One plate sits above the locking screw. Its lower edge
+        # clears the head instead of passing through the pin.
+        # Both screws sit in the rounded block, clear of the badge.
+        cap = boss+.009*u+.007*w
+        part("Chrome", "PivotPin").revolve(cap,-v,[
+            (.009,.0026),(.012,.0026),(.0124,.0021)], 8, seated=True)
+        pin = boss-.009*u-.007*w
+        part("Chrome", "PivotPin").revolve(pin, -v, [
+            (.009,.0029),(.0123,.0029),(.0129,.0022)], 10, seated=True)
+        part("HardRubber", "DriverSlots/Fasteners").bar(
+            pin-.01295*v-.0018*u,pin-.01295*v+.0018*u,.00034,5)
+    else:
+        part("Chrome", "PivotPin").bar(p-.011*v,p-.013*v,.0026,12)
     rail = part("SatinRail","VisorRail")
     rail.box(p+.141*u, (.254,.014,.015),.003,3,(u,v,w),.0015)
     rail.box(p+.143*u+.006*v, (.236,.008,.018),.003,2,(u,v,w),.001)
@@ -338,7 +355,7 @@ def blade(part, acrylic, side, deployed):
     # edge runs on the bias across the groove in 0403 and 0404.
     felt = []
     if side < 0:
-        start, tip, breadth, thickness = .253, .2875, .0125, .015
+        start, tip, breadth, thickness = .2515, .288, .0145, .0165
         wrap, lift = -.007 - .004*np.sin(.5*tilt)**2, .008 - .0003*np.sin(.5*tilt)**2
     else:
         start, tip, breadth, thickness = .252, .287, .020, .011
@@ -352,8 +369,8 @@ def blade(part, acrylic, side, deployed):
     if side < 0:
         start += .001 * fold
         tip -= .0005 * fold
-        wrap += .00475 * fold
-        lift += .00093 * fold
+        wrap += .00695 * fold
+        lift -= .0016 * fold
     for distance, inset in ((start,.001),(start+.003,0.),(tip-.010,0.),(tip-.003,.001),(tip,.002)):
         across, depth = rounded(breadth-2*inset,thickness-2*inset,.002,3).T
         height = lift - side*depth
@@ -369,10 +386,10 @@ def blade(part, acrylic, side, deployed):
     section(part("VisorFelt","VisorPad"),felt)
     if side < 0:
         # Small identification plate on the cabin side of the block.
-        hinge_face = p-.0131*v-.001*w
-        part("Ivory","PivotBadge").box(hinge_face,(.013,.0006,.008),.00025,2,(u,v,w))
+        hinge_face = boss-.001*u-.0125*v+.002*w
+        part("Ivory","PivotBadge").box(hinge_face,(.013,.0022,.008),.00025,2,(u,v,w))
         for j in (-1,0,1):
-            mark = hinge_face-.00055*v+j*.0015*w
+            mark = hinge_face-.00115*v+j*.0015*w
             part("HardRubber","PlateMarks/Weave").bar(mark-.004*u,mark+.003*u,.00022,5)
     # One shape in the parked, door and side-window poses.
     # The measured outline includes the bevel. Its sweep follows this inset cut.
@@ -420,12 +437,14 @@ FINISHES.update({
     # One neutral smoke filter. The opacity feeds the renderer's pane
     # absorption curve, not a second filter at the exit face.
     "CabinSmoke": ((.050,.045,.043), 0., .55, .824),
-    "HingeResin": ((.037,.034,.033),.14,.39),
-    "SatinRail": ((.138,.088,.107),.29,.36),
+    "HingeResin": ((.049,.046,.044),.14,.34),
+    "SatinRail": ((.195,.122,.145),.33,.30),
     "CutAcrylic": ((.037,.043,.044),.05,.20),
     "VisorTab": ((.042,.039,.037),0.,.61),
     "VisorFelt": ((.84,.827,.796),0.,.92),
+    "VentCentre": ((.087,.065,.059), .09, .61),
     "VentBakelite": ((.070,.048,.046),.14,.34),
     "VentCollar": ((.068,.052,.051),.31,.43),
+    "TrackEdge": ((.193,.173,.166),.47,.34),
     "TrackSatin": ((.080,.075,.074),.16,.44),
 })

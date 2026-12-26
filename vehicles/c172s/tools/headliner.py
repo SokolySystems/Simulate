@@ -329,6 +329,9 @@ def fascia(y):
     # the pressing, leaving only the narrow rolled bead in profile.
     front -= .00275*bell(y-.080,.084)
     front -= .0027*bell(y-.003,.008) + .0105*inside(y+.16,.055)
+    # The crease that separates the speaker bay from the reading
+    # lamps has a narrow bottom inside the broader draw (0403/0405).
+    front += .0011*bell(y-.003,.0024)
     # Recess the aft end of the moulding around the dome and draw
     # the shoulder harness seat into the declining face.
     rear = .711 + .026*np.tanh((y+.721)/.094)
@@ -343,7 +346,7 @@ def console(part):
     # belong at the dome shoulder, shallow partition and the end radii.
     run = np.r_[np.linspace(-.850,-.818,6), -.81, -.803, -.798, -.792, -.785, -.758, -.718, -.705, -.697,
                 -.665, -.657, -.649, np.linspace(-.634,-.343,14),
-                np.linspace(-.32,-.04,13), -.023,-.011,-.004,.003,.010,.021,
+                np.linspace(-.32,-.04,13), -.023,-.011,-.005,.001,.003,.005,.011,.021,
                 np.linspace(.034,.141,7), np.linspace(.147,.176,7)]
     loops = []
     for y in run:
@@ -372,7 +375,7 @@ def console(part):
     across = unit(X-.016*Z)
     along = np.cross(across,normal)
     part("ConsoleIvory","SpeakerFlange").revolve(speaker,normal,[
-        (-.007,.0550),(.0003,.0541),(.0007,.0533),(.0002,.0522),(-.002,.0522)],48,True)
+        (-.007,.0543),(-.0013,.0540),(.0004,.0534),(.0006,.0525),(-.002,.0522)],48,True)
     part("GrilleBacking","Speaker").bar(speaker-.0064*normal,speaker+.0005*normal,.05255,48)
     # Interlaced wires run at 45 degrees in 0405, over a dark backing.
     for sign in (-1,1):
@@ -442,10 +445,12 @@ def build(assembly):
 # The liner is cloth over the pressing. The trim, lights and air
 # outlets have independent finishes and retain their signal paths.
 FINISHES.update({
-    "LinerCloth": ((.383,.376,.403),0.,.89),
-    "GrilleBacking": ((.089,.081,.079),.12,.7),
-    "GrilleBraid": ((.113,.101,.098),.19,.56),
-    "ReflectorGlass": ((.91,.93,.96),.08,.22),
+    # Broad flash return on the drawn vinyl at the strip (0404–05).
+    # Keep the die and the diffuse colour independent of the sheen.
+    "LinerCloth": ((.383,.376,.403),0.,.39),
+    "GrilleBacking": ((.115,.105,.104),.10,.78),
+    "GrilleBraid": ((.115,.107,.104),.12,.72),
+    "ReflectorGlass": ((.91,.93,.96),.21,.33),
     "BlackBezel": ((.042,.044,.049),.31,.26),
 })
 RELIEF["LinerCloth"] = ("tweed",.000235)

@@ -161,13 +161,17 @@ def kick_wall(part, side, door):
 def cup(part, p, n):
     """Recessed Phillips screw inside a bright swaged finishing washer."""
     p = np.array(p)
+    # The two upward-facing studs on the starboard return project
+    # above their washers in the grazing view from 0398.
+    stud = n[2] > .99 and p[0] > 0
     part("Brushed", "Cups").revolve(p,n, [
         (-.0014,.0055), (.0003,.0056), (.0013,.0049), (.0015,.0038),
         (.0004,.003), (-.0014,.0028)], 12, True)
-    part("Fasteners").revolve(p,n, [(-.001,.0029), (.0007,.003), (.001,.0023)], 12)
+    top = .0042 if stud else .001
+    part("Fasteners").revolve(p,n, [(-.001,.0029), (top-.0003,.003), (top,.0023)], 12)
     up = X if abs(n[2]) > .5 else Z
     for d in (.8*up+.6*Y, .8*Y-.6*up):
-        part("Retainer").bar(p+.001*n-.0018*d, p+.001*n+.0018*d, .00037, 5)
+        part("Retainer").bar(p+top*n-.0018*d, p+top*n+.0018*d, .00037, 5)
 
 
 def kick_return(part, side, door):

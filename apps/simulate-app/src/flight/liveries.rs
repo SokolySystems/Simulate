@@ -48,6 +48,18 @@ impl Flight {
         self.liveries.select_livery(aircraft_id, livery_id)
     }
 
+    /// Selects `livery_id` and draws it with the candidate `asset`.
+    #[cfg(test)]
+    pub fn select_livery_candidate(
+        &mut self,
+        aircraft_id: &str,
+        livery_id: &str,
+        asset: std::sync::Arc<sim_maplibre::UsdAircraftAsset>,
+    ) -> Result<VehicleLivery, AppSimError> {
+        self.liveries
+            .select_candidate(aircraft_id, livery_id, asset)
+    }
+
     /// Returns the package aircraft id of `vehicle` (built-in or imported external plugin).
     #[must_use]
     pub fn vehicle_aircraft_id(&self, vehicle: FreeFlightVehicle) -> Option<&str> {
