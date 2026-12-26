@@ -46,6 +46,30 @@ def leather(u, v, across, half, base):
         pad += .016*np.exp(-((x-.284)/.073)**2 - ((v-.102)/.068)**2)
         pad -= .015*np.exp(-((x-.086)/.072)**2 - ((v-.129)/.064)**2)
         pad += .012*np.exp(-((x-.22)/.12)**2)
+        # The near thigh pleat opens towards the outer edge of
+        # the cushion. Ease the insert into the high centre roll.
+        port = .5 - .5*np.tanh(u/.052)
+        fold = np.exp(-((x-.09)/.091)**2)
+        ease = np.exp(-((v-.037)/.130)**2)
+        pad += (.016*fold + .004)*ease*port
+        starboard = 1 - port
+        pad += .002*ease*starboard
+        # Fill the crown between the two thigh rolls. The leather
+        # pulls back around the front corners of the inset.
+        pad += .012*np.exp(-((v-.115)/.083)**2 - (x/.067)**2)
+        pad -= .004*np.exp(-((x-.151)/.042)**2)*port*ease
+        v += (.010*fold - .016*np.exp(-((x-.194)/.054)**2))*port*ease
+        # The centre roll narrows to starboard. The longer port
+        # insert draws its transverse seam aft across the middle.
+        bow = np.exp(-((x-.124)/.033)**2)
+        v -= .011*bow*port*ease
+        u += (.005*fold-.003*np.exp(-((x-.186)/.035)**2))*port*ease
+        u -= (.005+.015*np.exp(-((x-.086)/.059)**2))*starboard*ease
+        # Round the port bolster out to its piping at the inset.
+        piping = np.exp(-((x-inner)/.055)**2)*port
+        u += .003*piping
+        v -= .005*piping*ease
+        pad += .002*piping
     else:
         pad = .004 + .054*crown + .019*ends + .027*broad - .036*v
         pad += .018*np.exp(-((v+.130)/.096)**2) + .016*np.exp(-((x-.276)/.085)**2)
@@ -245,11 +269,13 @@ def pile_tips(mesh, ring, n, back):
         root -= outward * rng.uniform(.0003, .0022, size)
         # A lock grows along the grain, folds over the lip, and curls
         # back into the cover. Neighbouring tufts share a lay direction.
-        flow = np.sin(430*roots[:,0:1]+354*roots[:,1:2]+399*roots[:,2:3])
+        phase = steps[visible, None]
+        flow = np.sin(325*phase + .7*np.sin(613*phase))
+        loft = .64 + .26*np.sin(486*phase) + .10*np.cos(1041*phase)
         axis = unit(outward + tangent * (flow + rng.normal(0.,.28,size)))
         curl = unit(np.cross(n,axis))
-        length = rng.uniform(.0014,.0036,size) if back else rng.uniform(.0011,.0023,size)
-        width = rng.uniform(.00008,.00014,size)
+        length = loft*rng.uniform(.004 if back else .002, .012 if back else .006, size)
+        width = rng.uniform(.000064,.000146,size)
         # Two triangular sections turn with the curl. Close the ends,
         # including the one embedded in the sheepskin.
         loops = [root]
@@ -257,7 +283,7 @@ def pile_tips(mesh, ring, n, back):
             mid = root + length*(axis*along - n*drop)
             across = np.cross(axis*np.cos(slope)-n*np.sin(slope),curl)
             for angle in (0, 2*np.pi/3, 4*np.pi/3):
-                loops.append(mid + width*(np.cos(angle)*curl + np.sin(angle)*across))
+                loops.append(mid + (1.3-.75*along)*width*(np.cos(angle)*curl + np.sin(angle)*across))
         loops.append(root+length*(.68*axis-n))
         faces = []
         for j in (1,2,3):

@@ -62,10 +62,13 @@ def post(part, rims, side, hand):
     """Crowned vinyl face with a rolled perimeter and a separate glass return."""
     front, rear = cover_edges(side)
     if side > 0:
-        # Turn the toe down over the ledge without moving the crease
-        # where the glass-side return meets the coaming.
-        front = np.vstack((front[0]-.006*X-.001*Y-.012*Z, front))
-        rear = np.vstack((rear[0]-.001*X-.006*Y-.009*Z, rear))
+        # The lower end of the starboard moulding turns inboard
+        # over the ledge. At its toe the visible face must be inside
+        # the kick panel, which lies at x = 502 to 504 mm in 0403.
+        front = np.vstack((bezier([(.507,.398,.300), (.508,.402,.316),
+                                    (.528,.407,.328), front[4]], 9)[:-1], front[4:]))
+        rear = np.vstack((bezier([(.486,.290,.285), (.487,.290,.306),
+                                   (.502,.293,.330), rear[4]], 9)[:-1], rear[4:]))
     chord = front - rear
     along = unit(np.gradient((front + rear)*.5, axis=0))
     normal = side*unit(np.cross(along, chord))
@@ -248,14 +251,14 @@ def blade(part, acrylic, side, deployed):
     # Survey settings of the ball joints. Origins in station millimetres,
     # followed by the two rod angles and the rotation of the acrylic.
     if side < 0:
-        spec = (368.76,315.26,782.36,-98.46,-1.53,107.57) if deployed is True else (
-            367.94,343.66,793.16,-3.14,.43,17.73)
+        spec = (368.76,315.26,782.36,-98.77,-1.82,107.46) if deployed is True else (
+            367.94,343.66,793.16,-3.11,-1.23,17.03)
     elif deployed == "folded":
-        spec = (352.21,324.06,782.85,-.30,-5.,138.58)
+        spec = (352.21,324.06,782.85,-1.13,-4.56,137.66)
     elif deployed == "door":
-        spec = (364.38,332.47,786.55,1.19,-3.84,34.07)
+        spec = (364.38,332.47,786.55,1.68,-3.85,33.88)
     elif deployed:
-        spec = (365.06,325.76,787.75,-2.30,-3.14,35.13)
+        spec = (365.06,325.76,787.75,-3.21,-3.82,34.93)
     else:
         spec = (367.27,333.04,787.64,1.44,-3.63,18.)
     x,y,z = spec[:3]
@@ -284,16 +287,29 @@ def blade(part, acrylic, side, deployed):
     # The white felt folds over the tip of the extrusion. Its inner
     # edge runs on the bias across the groove in 0403 and 0404.
     felt = []
-    tip = .296 if side < 0 else .289
-    for distance, inset in ((.248,.001),(.251,0.),(tip-.010,0.),(tip-.003,.001),(tip,.002)):
-        across, depth = rounded(.017-2*inset,.009-2*inset,.002,3).T
-        height = (.007 if side < 0 else .009) - side*depth
-        # The soft pad folds down in front of the end of the rail.
-        height -= .005*np.maximum(0.,(.277-distance)/.03)*(across<0)
+    if side < 0:
+        start, tip, breadth, thickness = .253, .286, .0125, .015
+        wrap, lift = -.007, .007
+    else:
+        start, tip, breadth, thickness = .257, .284, .016, .014
+        wrap, lift = .007, .006
+    # The pile folds with the leaf on the left. Its free edge turns
+    # partway round the slider while the base is caught under the screw.
+    turn = .70 * (tilt - np.radians(17)) if side < 0 else 0.
+    lateral = v*np.cos(turn) + side*w*np.sin(turn)
+    crown = v*np.sin(turn) - side*w*np.cos(turn)
+    for distance, inset in ((start,.001),(start+.003,0.),(tip-.010,0.),(tip-.003,.001),(tip,.002)):
+        across, depth = rounded(breadth-2*inset,thickness-2*inset,.002,3).T
+        height = lift - side*depth
+        # A flap rolls over the end of the bar. Limit the bias to
+        # keep the cut underneath the first straight section.
+        turn_in = np.clip(.5 - across / breadth, 0., 1.)
+        height -= .005*max(0.,(.277-distance)/.03)*turn_in
         height -= .0025*max(0.,(distance-tip+.010)/.010)**2
-        cutback = 1.50*side*depth if distance < .27 else .27*across
-        felt.append(p + np.outer(distance+cutback,u) + np.outer(across-.001,v)
-                    - side*np.outer(height,w))
+        bias = 1.12 if side < 0 else 1.25
+        cutback = bias*side*depth if distance <= start+.003 else .12*across
+        felt.append(p + np.outer(distance+cutback,u) + np.outer(across+wrap,lateral)
+                    + np.outer(height,crown))
     section(part("PaintedIvory","VisorPad"),felt)
     if side < 0:
         # Small identification plate on the cabin side of the block.
@@ -303,11 +319,11 @@ def blade(part, acrylic, side, deployed):
             mark = hinge_face-.00036*v+j*.0015*w
             part("HardRubber","PlateMarks/Weave").bar(mark-.004*u,mark+.003*u,.00022,5)
     # One shape in the parked, door and side-window poses.
-    cut = np.array([[-24.62,18],[39,18],[39,3],[280.8,3],[280.8,223.58],
-                    [66.5,223.58],[-24.62,152.36]],float)
+    cut = np.array([[-25.02,19.01],[39,19.01],[39,3],[281.3,3],[281.3,222.06],
+                    [68.39,222.06],[-25.02,153.86]],float)
     arc = []
     for j,pt in enumerate(cut):
-        r = (11,2,2,8,9,6,8)[j]
+        r = (11,2,2,8,13,6,8)[j]
         arc.extend(bezier([pt+r*unit(cut[j-1]-pt),pt,
                            pt+r*unit(cut[(j+1)%len(cut)]-pt)],5))
     a,b = .001*np.asarray(arc).T

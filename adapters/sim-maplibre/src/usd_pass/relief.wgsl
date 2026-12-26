@@ -56,12 +56,20 @@ fn brushed_lock(uv: vec2<f32>, axis: vec2<f32>, pixel: f32, spacing: f32) -> vec
     let locks = value_noise(vec3<f32>(q / vec2<f32>(2.1, 5.1), 3.0)) - 0.5;
     let yarn = value_noise(vec3<f32>(q / vec2<f32>(0.82, 3.3), 9.0)) - 0.5;
     let hair = value_noise(vec3<f32>(q / vec2<f32>(0.32, 3.1), 2.0)) - 0.5;
-    let coarse = 1.0 - smoothstep(0.55, 2.8, pixel);
+    // A bundle curves over the next row, with a short dark root
+    // and a longer, split tip. Warp its footprint with the finer curls.
+    let bent = q + vec2<f32>(0.62 * yarn, 2.3 * locks);
+    let tuft = value_noise(vec3<f32>(bent / vec2<f32>(5.6, 10.2), 8.0));
+    let root = value_noise(vec3<f32>((bent + vec2<f32>(0.4, 3.7)) / vec2<f32>(5.6, 10.2), 8.0));
+    let lip = tuft - root;
+    let height = smoothstep(0.30, 0.69, tuft + lip + 0.15 * locks) - 0.5;
+    let broad = 1.0 - smoothstep(1.4, 5.4, pixel);
+    let coarse = 1.0 - smoothstep(0.82, 3.7, pixel);
     let medium = 1.0 - smoothstep(0.22, 1.1, pixel);
     let fine = 1.0 - smoothstep(0.065, 0.46, pixel);
-    let strands = 0.64 * medium * yarn + 0.74 * fine * hair;
-    return vec2<f32>(coarse * (0.57 * locks + 0.14 * curl) + strands,
-                     coarse * (0.43 * curl - 0.26 * locks) + 0.81 * strands);
+    let strands = 0.77 * medium * yarn + 0.66 * fine * hair;
+    return vec2<f32>(broad * 0.74 * height + coarse * (0.85 * locks + 0.29 * curl) + strands,
+                     broad * 1.24 * lip + coarse * (0.66 * curl - 0.50 * locks) + 0.74 * strands);
 }
 
 fn pile_plane(uv: vec2<f32>, lay: vec2<f32>, pixel: f32, spacing: f32) -> vec3<f32> {
@@ -70,7 +78,7 @@ fn pile_plane(uv: vec2<f32>, lay: vec2<f32>, pixel: f32, spacing: f32) -> vec3<f
     let b = vec2<f32>(-0.491, 0.871);
     let warp = vec2<f32>(value_noise(vec3<f32>(uv / 5.3, 4.0)),
                          value_noise(vec3<f32>(uv / 4.8, 7.0)));
-    let p = uv + 2.4 * warp;
+    let p = uv + 3.4 * warp;
     let u = brushed_lock(p, a, pixel, spacing) * w;
     let v = brushed_lock(p, b, pixel, spacing) * (1.0 - w);
     return vec3<f32>(u.y * vec2<f32>(-a.y, a.x) + v.y * vec2<f32>(-b.y, b.x), u.x + v.x);
@@ -93,19 +101,33 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32, spacing
     if (w.z > 0.001) { z = w.z * pile_plane(mm.xy, lay, pixel, spacing); }
     let grain = value_noise(mm / 49.0) - 0.5;
     let wear = 1.0 - smoothstep(36.0, 186.0, abs(abs(mm.x) - 246.0 + 42.0 * grain));
-    let tint = 0.15 * grain - 0.22 * wear + 0.09 * (value_noise(mm / 15.0) - 0.5);
+    // Darker roots are visible on the hanging skirt. The flattened
+    // centre of the seat has less loft and a broader grey stain.
+    let skirt = 1.0 - smoothstep(-323.0, -258.0, mm.z);
+    let back = smoothstep(-242.0, -160.0, mm.z);
+    // The hanging inner corners run into the gap between seats.
+    // Their nap is pressed flat against the other cover.
+    let crease = (1.0 - smoothstep(19.0, 119.0, abs(mm.x))) * skirt;
+    // The pilot's inner skirt has a heavier rub mark on the return.
+    let rub = smoothstep(25.0, 43.0, -mm.x + 6.0 * grain) * crease;
+    let tint = 0.27 * grain - 0.31 * wear - 0.76 * skirt - 0.71 * crease - 1.14 * rub
+        + skirt * (0.50 * grain + 0.32 * crease * smoothstep(0.0, 12.0, -mm.x) * (1.0 - rub))
+        - 0.14 * back + 0.024
+        + 0.24 * (value_noise(mm / 15.0) - 0.5);
     // Fine curls split a bundle into overlapping tips. The short
     // scale is filtered out before the longer, visible pile.
     let curl = mm + 1.6 * vec3<f32>(value_noise(mm / 1.75),
         value_noise(mm.zxy / 2.6), value_noise(mm.yzx / 1.95));
     let halo = value_noise(curl / 2.05) - value_noise(curl / 2.05 + vec3<f32>(0.62));
     let tips = value_noise(curl / 0.68) - 0.5;
-    let nap = 0.76 * halo * (1.0 - smoothstep(0.52, 1.85, pixel))
-        + 0.91 * tips * (1.0 - smoothstep(0.14, 0.79, pixel));
-    out.albedo *= exp(tint + 0.65 * tanh((x.z + y.z + z.z + nap) / 0.65));
+    let nap = 0.96 * halo * (1.0 - smoothstep(0.52, 1.85, pixel))
+        + 1.18 * tips * (1.0 - smoothstep(0.14, 0.79, pixel));
+    let loft = 0.60 + 0.59 * back + 0.10 * skirt - 0.44 * rub;
+    let cover = loft * (x.z + y.z + z.z) + (0.60 + 0.89 * back + 0.21 * skirt - 0.35 * rub) * nap;
+    out.albedo *= exp(tint + 1.05 * tanh(cover));
     let v = vec3<f32>(y.x + z.x, x.x + z.y, x.y + y.y);
     let bend = (draw.enu_from_part * vec4<f32>(v - dot(v, n) * n, 0.0)).xyz;
-    out.normal = normalize(out.normal + bend);
+    out.normal = normalize(out.normal + bend * loft);
     return out;
 }
 
