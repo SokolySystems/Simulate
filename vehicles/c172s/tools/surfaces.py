@@ -20,7 +20,6 @@ GRAIN_PITCH_M = {
     "InstrumentInsert": 0.00052,
     "Shroud": 0.00075,
     "Yoke": 0.00045,
-    "Panel": 0.00042,
     "Liner": 0.00057,
     "WindowTaupe": 0.0008,
 }
@@ -36,11 +35,14 @@ RELIEF = {
     "Binding": ("tweed", .00105),
     "Runner": ("handled", .019),
     "Vinyl": ("leather", 0.013),
-    "HubLeather": ("leather", .0023),
+    "HubLeather": ("crackle", .00163),
+    "Panel": ("crackle", .00116),
+    "BlackGlass": ("handled", .035),
+    "DarkLCD": ("handled", .028),
     "CastSleeve": ("handled", .006),
     "Crackle": ("crackle", 0.00057),
     "Scuffed": ("handled", 0.030),
-    "Quilt": ("wrinkled", 0.005),
+    "Quilt": ("wrinkled", .057),
     "Pocket": ("leather", 0.015),
     "Pile": ("fleece", .0014),
     "Sheepskin": ("shearling", 0.00096),
@@ -97,7 +99,7 @@ FINISHES = {
     "StrapWarp": ((0.372, 0.348, 0.324), 0.0, 0.80),
     "Strap": ((0.241, 0.211, 0.192), 0.0, 0.80),
     "Radio": ((0.125, 0.131, 0.139), 0.06, 0.45),
-    "Panel": ((.179, .176, .181), 0.03, 0.59),
+    "Panel": ((.159, .162, .179), .11, .44),
     "InstrumentInsert": ((0.150, 0.156, 0.156), 0.06, 0.68),
     "Retainer": ((0.094, 0.090, 0.088), 0.62, 0.33),
     "HorizonSky": ((0.072, 0.420, 0.820), 0.0, 0.58),
@@ -112,11 +114,11 @@ FINISHES = {
     "Selector": ((0.735, 0.702, 0.616), 0.0, 0.43),
     "Red": ((0.73, 0.027, 0.015), 0.0, 0.37),
     "FuelCapRed": ((0.56, 0.022, 0.018), 0.04, 0.22),
-    "DarkLCD": ((0.002, 0.0025, 0.0035), 0.0, 0.115),
-    "BlackGlass": ((0.022, 0.026, 0.032), 0.0, 0.045, 0.09),
+    "DarkLCD": ((0.003, 0.005, 0.008), .14, .091),
+    "BlackGlass": ((.027, .042, .056), .12, .082, .12),
     "Crackle": ((.037, .038, .040), 0.04, 0.46),
     "Vinyl": ((0.024, 0.026, 0.032), 0.0, 0.64),
-    "HubLeather": ((.033, .032, .032), 0., .32),
+    "HubLeather": ((.046, .042, .039), .025, .366),
     "WheelEnamel": ((.012, .0115, .012), .055, .155),
     "SwitchHead": ((.025, .025, .026), .045, .245),
     "CastSleeve": ((.72, .718, .711), .49, .30),
@@ -131,8 +133,9 @@ FINISHES = {
     "Yellow": ((0.73, 0.62, 0.09), 0.17, 0.36),
     "CompassBrown": ((0.072, 0.046, 0.039), 0.0, 0.44),
     "LockRod": ((.31, .185, .104), .66, .38),
-    "Cup": ((.48, .49, .51), .16, .34),
-    "SteelNut": ((.409,.37,.321), .7, .324),
+    "Bone": ((.64, .584, .49), .02, .365),
+    "Cup": ((.32, .331, .354), .09, .41),
+    "SteelNut": ((.275,.239,.203), .77, .345),
     "LampStrip": ((0.156, 0.179, 0.216), 0.05, 0.44),
     "DisplayOff": ((0.009, 0.018, 0.026), 0.04, 0.19),
     "GlazingRubber": ((0.093, 0.082, 0.078), 0.0, 0.41),
@@ -223,7 +226,7 @@ def smooth_curve(knots, count, samples_per_seg=12, alpha=0.5):
     return resample_polyline(catmull_rom(knots, samples_per_seg, alpha, closed=False), count)
 
 
-def retaining_screw(part, p, normal=-Y, radius=0.0032):
+def retaining_screw(part, p, normal=-Y, radius=0.0032, *, seated=False):
     """Bevelled pan-head retaining screw with grommet collar and recessed cross slot."""
     n = unit(np.asarray(normal, dtype=float))
     p = np.asarray(p, dtype=float)
@@ -231,7 +234,7 @@ def retaining_screw(part, p, normal=-Y, radius=0.0032):
         p,
         n,
         [(-0.008, radius * 1.12), (0.0005, radius * 1.18), (0.0014, radius * 1.05)],
-        16,
+        12 if seated else 16, seated=seated,
     )
     part("Fasteners").revolve(
         p,
@@ -394,8 +397,10 @@ class Mesh:
         self.normals.append(normals)
         self.count += len(points)
 
-    def loft(self, loops, closed=False, caps=True):
+    def loft(self, loops, closed=False, caps=True, *, buried=None):
         """Join equal sections. Loops wind counter-clockwise looking down the axis."""
+        if buried is not None and (buried not in (0, -1) or closed or not caps):
+            raise ValueError("A buried rim must be an end of a capped loft")
         loops = np.array(loops)
         count, n, _ = loops.shape
         rings = np.arange(count * n).reshape(count, n)
@@ -416,10 +421,22 @@ class Mesh:
                 volume += np.sum(tip.mean(axis=0) * np.cross(tip, np.roll(tip, -1, axis=0)))
             if volume <= 0:
                 raise ValueError("inward or flat loft")
-        self.add(loops, faces)
+        if buried is not None:
+            # Share the rim with the hidden cap inside the supporting solid.
+            # Retain the hard split around the opposite, exposed face.
+            rim = rings[buried]
+            if buried == 0:
+                rim = rim[::-1]
+            fan = np.column_stack((np.full(n, loops.size//3), rim, np.roll(rim, -1)))
+            self.add(np.vstack((loops.reshape(-1, 3), loops[buried].mean(axis=0))),
+                     np.vstack((faces, fan)))
+        else:
+            self.add(loops, faces)
         if caps and not closed:
-            self.cap(loops[0, ::-1])
-            self.cap(loops[-1])
+            if buried != 0:
+                self.cap(loops[0, ::-1])
+            if buried != -1:
+                self.cap(loops[-1])
 
     def brow(self, loops, *, hard_sides=False):
         """Bridge paired edges along the ends of an arched band, avoiding fan overlaps."""
@@ -448,7 +465,7 @@ class Mesh:
             np.stack((np.full(n, n), indexes, (indexes + 1) % n), axis=1),
         )
 
-    def box(self, center, size, radius=0.0, segments=2, axes=(X, Y, Z), bevel=0.0):
+    def box(self, center, size, radius=0.0, segments=2, axes=(X, Y, Z), bevel=0.0, *, seated=False):
         """Rounded in the first / third axes with an optional rolled front and back lip."""
         x, y, z = axes
         w, d, h = size
@@ -470,14 +487,15 @@ class Mesh:
             self.cap(loops[0][::-1])
             self.cap(loops[-1])
         else:
-            self.loft(loops)
+            self.loft(loops, buried=-1 if seated else None)
 
-    def revolve(self, center, axis, profile, n=24, closed=False):
+    def revolve(self, center, axis, profile, n=24, closed=False, *, seated=False):
         """A lathed solid or annulus from ordered (axial, radial) pairs."""
         u, v, w = frame(axis)
         c, s = circle(n)
         rim = np.outer(c, u) + np.outer(s, v)
-        self.loft([center + w * offset + rim * radius for offset, radius in profile], closed)
+        self.loft([center + w * offset + rim * radius for offset, radius in profile], closed,
+                  buried=0 if seated else None)
 
     def bar(self, start, end, radius, n=12, tip=None):
         delta = np.subtract(end, start)
@@ -583,15 +601,18 @@ class Mesh:
 # Key by finish and component so e.g. the seat and headrest hides can
 # have different dyes without changing grain, gloss, or the batched mesh.
 CABIN_COLOURS = {
-    ("Runner", "Rails"): (.56, .54, .505),
+    ("Runner", "Rails"): (.64, .647, .648),
     ("Fasteners", "Fasteners"): (.45, .441, .421),
     ("AnodizedBlack", "SelectorPlate"): (.042, .0415, .041),
+    ("Runner", "TrackLip"): (.66, .66, .63),
+    ("Carpet", "PortEdging"): (.19, .173, .157),
+    ("Scuffed", "MatLip"): (.308, .287, .276),
     ("Scuffed", "HeelMats"): (.223, .207, .19),
     ("Scuffed", "MatRibs"): (.256, .231, .218),
     ("Scuffed", "ToeBoard"): (.121, .110, .091),
     ("BlackGloss", "Microphone"): (.018, .021, .027),
-    ("Carpet", "Carpet"): (.278, .256, .228),
-    ("Carpet", "SillRiser"): (.074, .070, .054),
+    ("Carpet", "Carpet"): (.197, .180, .162),
+    ("Carpet", "SillRiser"): (.135, .121, .106),
     ("Crackle", "Crackle"): (.088, .089, .090),
     ("Crackle", "LeftReturn"): (.061, .062, .064),
     ("Crackle", "RightReturn"): (.061, .062, .064),
@@ -612,7 +633,7 @@ CABIN_COLOURS = {
     ("Retainer", "WornEdges"): (.22, .205, .174),
     ("DoorTrim", "KickWall"): (.398, .390, .397),
     ("Pocket", "KickPlate"): (.082, .096, .134),
-    ("Quilt", "Firewall"): (.047, .048, .057),
+    ("Quilt", "Firewall"): (.041, .041, .05),
     ("DoorTrim", "FireLiner"): (.637, .603, .524),
     ("Scuffed", "Pads"): (.182, .166, .149),
     ("Scuffed", "Heel"): (.12, .111, .103),

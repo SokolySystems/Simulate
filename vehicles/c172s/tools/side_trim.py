@@ -57,7 +57,12 @@ def kick_wall(part, side, door):
         x, top = [np.interp(y, stations[:, 0], a) for a in stations.T[1:]]
         # The lower sweep is behind the kick plate. Shallow formed lines
         # fade out on the jamb, below the underside of the shelf.
+        # The faint swage leaves the underside of the vent dish and
+        # runs aft to the jamb. Its photo slope includes the wall rake.
         crease = 225 - .279*(y-230)
+        if side > 0:
+            crease = np.interp(y, [233, 355, 435, 510, 566, 610, 715, 1045],
+                               [215, 230, 218, 204, 196, 193, 135, 28])
         flat = np.interp(y, [233, 395, 520, 710, 1045], [0., 1., 1., .7, 0.])
         # Continue behind the kick panel. Avoid a second face against the
         # floor: the blue return itself closes the well below this land.
@@ -68,12 +73,28 @@ def kick_wall(part, side, door):
                 (x-1, cove+5), (x-2, cove+18), (x-3, crease-34)]
         # The inside field rolls in towards the nozzle. Its centre sits
         # back inside the dark bore. Do not pass a wall across the dish.
-        for z in np.linspace(crease-10, top, 23):
+        if side > 0:
+            face[-1] = (x - 3 - 8 * flat, crease-34)
+        heights = np.linspace(crease-10, top, 23)
+        if side > 0:
+            heights = np.r_[crease-11, crease-4, crease, crease+3,
+                            np.linspace(crease+9, top, 19)]
+        for z in heights:
             r = np.hypot((y-cy)*1.077, z-cz)
-            field = x + 8*flat*np.clip(1-abs(z-crease)/11, 0, 1)
+            if side > 0:
+                # The swage crosses the padded face, inboard of the ledge.
+                # Ease the shoulder back into the window and the kick plate.
+                lip = np.interp(z-crease, [-10, -4, 0, 3, 10], [0, -1, 2, 1, 0])
+                field = x + flat * (lip - 15 * np.exp(-((z-crease)/54)**2))
+            else:
+                field = x + 8*flat*np.clip(1-abs(z-crease)/11, 0, 1)
             axis = cx - .40*(y-cy) - 1.3
             depth = np.interp(r, [0, 22, 25, 27, 30, 33, 36, 40, 46],
                               [29, 11, 3, 1.5, 1.3, 2, 4, 7, 9])
+            if side > 0:
+                # Flare toward the sill, rounding off the lower quadrant.
+                depth = np.interp(r, [0, 22, 25, 28, 31, 35, 41, 58],
+                                  [29, 11, 4, .7, -.6, 0, 4, 8])
             t = np.clip((r-33)/44, 0, 1)
             blend = t*t*(3-2*t)
             face.append(((axis+depth)*(1-blend) + field*blend, z))
@@ -123,13 +144,16 @@ def kick_return(part, side, door):
                                 (561, 12, 118, 96), (595, 5, 122, 109)):
         x = 500-depth
         high += 64
+        if side > 0:
+            high += np.interp(y, [249, 380, 421, 467, 520, 561, 595], [0, 6, 8, 6, 6, 7, 6])
+            x -= np.interp(y, [249, 420, 520, 561, 595], [0, 1, 4, 7, 5])
         low += 64
         rows.append([(side*u, max(y, door.wall_land(z)+3+(y-249)*.45), z) for u,z in (
-            (505, high), (x+6, high), (x+2, high-1), (x, high-5),
+            (505, high), (x+8, high), (x+3, high-1), (x, high-6),
             (x+depth*.30, low+min(5, .25*(high-low))), (x+depth*.42, low), (505, low))])
     section(part("DoorTrim", "KickPanel"), .001*np.array(rows))
     for y, z in ((.418, .161), (.388, .157)):
-        cup(part, [side*.478, y, z], Z)
+        cup(part, [side*.478, y, z + (.0067 if side > 0 else 0)], Z)
     cup(part, [side*.482, .282, .015], -side*X)
     joint = .001*np.array([(side*x, door.front(z)+6.5, z) for x,z in (
         (502, door.crown), (502, 211), (502, 91), (496, -35), (482, -180),
@@ -192,6 +216,9 @@ def kick_plate(part, side):
         plate.append([(side*u, y, z) for u,z in rows])
     section(part("Pocket", "KickPlate"), .001*np.array(plate))
     for x, y, z in ((451, 692, -179), (456, 617, -184), (404, 940, -196), (393, 861, -388)):
+        # On the port side the retaining cup seats below the rolled lip.
+        if side < 0 and y == 617:
+            x, z = 457, -221
         retaining_screw(part, .001*np.array([side*x, y, z+64]), -side*X, .003)
 
 
