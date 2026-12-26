@@ -199,6 +199,73 @@ def oil_crown(points):
     return points + np.outer(w, [.008, .0017, .0053])
 
 
+def bonnet(meshes):
+    """Loft the exterior-only crown from the upper firewall to the bowl roll.
+
+    Use actual loft stations to carry both faces of the removable panels.
+    The x² term sets the crossfall, fading with zero slope at the cheeks.
+    No projection from a cabin eye enters these coefficients.
+    """
+    points = np.vstack([p for name in ("NoseCowlingWhite", "NoseBowl/WhitePaint")
+                        for p in meshes["Airframe/"+name].points])
+    x, y, z = points.T
+    centre = points[(abs(x)<1e-5) & (z>.2) & (y>.97)]
+    rows = np.unique(centre[:,1])
+    datum = [centre[centre[:,1]==r,2].max() for r in rows]
+
+    def smooth(t):
+        t = np.clip(t,0,1)
+        return t*t*(3-2*t)
+
+    def lift(x,y):
+        t = np.clip((y-1.021555)/.96265, -.06, 1)
+        crown = .40726 - .112*t - .05227*t**2 - .01625*t**4 - .0055*t**9
+        u = x/(.440-.135*smooth((y-1.55)/.31))
+        rise = crown-np.interp(y,rows,datum)+u*u*(.012-.00386*(2*t-1))
+        return np.maximum(1-u*u,0)**2 * rise
+
+    # Keep the full straight hinge line on a single tangent plane.
+    a,b = .255,1.214
+    h = lift(a,b)
+    dx = (lift(a+.001,b)-lift(a-.001,b))*500
+    dy = (lift(a,b+.001)-lift(a,b-.001))*500
+
+    def form(p):
+        x,y,z = p.T
+        plane = h + dx*(x-a) + dy*(y-b)
+        w = smooth((.075-abs(x-.275+.301*(y-1.148)))/.060)
+        w *= smooth((.136-abs(y-b))/.06)
+        dz = (w*plane+(1-w)*lift(x,y))*smooth((y-.968)/.048)*smooth((z-.162)/.063)
+        # Roll the last station over the spinner, leaving the inlet ledges still.
+        dy_roll = .009*smooth((y-1.895)/.089)*smooth((z-.138)/.067)
+        dy_roll *= np.maximum(1-(x/.207)**2,0)**2
+        return np.column_stack((x,y+dy_roll,z+dz))
+
+    paths = [name[9:] for name in meshes if name.startswith((
+        "Airframe/NoseCowling", "Airframe/NoseBowl/", "Airframe/Doors/Oil/",
+        "Airframe/CowlHardware/", "Airframe/ExteriorHardware/Bowl"))]
+    fair_section(meshes, paths, form)
+    apron = meshes["Airframe/NoseCowlingWhite"]
+    original = Cast(apron,2)
+    for p,n in zip(apron.points[:2],apron.normals[:2]):
+        # The shoe sits on the first course. Run from there to the upper
+        # firewall seam with a horizontal start and the new exit slope.
+        grid = p.reshape(8,33,3)
+        a,b = grid[1],grid[-1]
+        dy = b[:,1]-a[:,1]
+        t = (grid[2:-1,:,1]-a[:,1])/dy
+        fair = a[:,2]+(b[:,2]-a[:,2])*t*t*(3-2*t)+.116*dy*t*t*(1-t)
+        grid[2:-1,:,2] += (fair-grid[2:-1,:,2])*smooth((.423-abs(b[:,0]))/.17)
+        tangents = np.gradient(grid,axis=(0,1))
+        normal = unit(np.cross(*tangents).reshape(-1,3))
+        n[:] = np.where((normal*n).sum(1,keepdims=True)>0,normal,-normal)
+    final = Cast(apron,2)
+    for p in meshes["Airframe/CowlHardware/Fasteners"].points:
+        uv = p.mean(0)[:2]
+        if .98 < uv[1] < 1.021 and p[:,2].min()>.30:
+            p += final.point(uv,1)-original.point(uv,1)
+
+
 def fair_section(meshes, paths, section):
     """Apply the same displacement and inverse transpose on both sides of each cut."""
     for path in paths:
@@ -297,3 +364,4 @@ def install(assembly):
     paths = [name[9:] for name in meshes if name == "Airframe/NoseCowlingWhite"
              or name.startswith(("Airframe/Doors/Oil/", "Airframe/CowlHardware/"))]
     fair_section(meshes, paths, oil_crown)
+    bonnet(meshes)

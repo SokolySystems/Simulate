@@ -200,7 +200,7 @@ def build(output, inside=None):
         luggage_detail = name.startswith("Airframe/Doors/Baggage/") and leaf not in (
             "CabinStripe", "InnerPanel"
         )
-        if (leaf in ("CabinGlass", "GuideRivets") or luggage_detail
+        if (leaf in ("CabinGlass", "GuideRivets", "BalanceWeight") or luggage_detail
                 or leaf in ("EntryReturn", "EntryFold", "EntryFlange", "EntryBead", "HingePads")
                 or name in ("Airframe/Jambs/LuggageReturn", "Airframe/Jambs/BaggageBay")
                 or "/Rivets/" in name or "/WindowSurrounds/" in name or leaf in FINE

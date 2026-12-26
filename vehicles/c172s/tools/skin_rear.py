@@ -66,7 +66,18 @@ def side_light(side):
     steps = [3,4,4,3,5,6,5,4,5,5,4,4,5,4,6,6,5,4,4,3,3,3]
     r = np.concatenate([np.linspace(a,b,count,endpoint=False)
                         for a,b,count in zip(t,t[1:],steps)])
-    s,z = cubic(t,knots,r,closed=True).T
+    outline = cubic(t,knots,r,closed=True)
+    # Quarter light, common tangent lines from the two side views. Solve
+    # the intersection of the inward parallel lines for each arc centre.
+    for start, stop, radius in ((0,12,52.), (77,88,51.)):
+        a,b = outline[[start,stop]]
+        tangent = unit(np.array([a-outline[start-1],outline[stop+1]-b]))
+        normal = tangent[:,::-1]*[-1,1]
+        centre = np.linalg.solve(normal, (normal*[a,b]).sum(1)+radius)
+        theta = np.unwrap(np.arctan2(-normal[:,1],-normal[:,0]))
+        angle = np.linspace(*theta, stop-start-1)
+        outline[start+1:stop] = centre+radius*np.column_stack((np.cos(angle),np.sin(angle)))
+    s,z = outline.T
     return np.column_stack((side*flank(s,z), -s, z))[::(-side)]*.001
 
 

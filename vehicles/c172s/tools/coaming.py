@@ -18,9 +18,9 @@ def curve(knots, density=4):
 # normal turns through ninety degrees, with no splice on the shoulder.
 BROW = [
     (-490, 638, 237), (-491, 613, 308), (-486, 592, 360), (-459, 580, 395),
-    (-412, 578, 417), (-345, 582, 434.4), (-264, 588, 441.8), (-135, 582, 443.8),
-    (0, 574, 441.2), (200, 590, 444.2), (335, 609, 441.7), (402, 602, 426.7),
-    (450, 605, 405.4), (484, 613, 380.5), (498, 623, 353.6), (496, 639, 316.6),
+    (-412, 578, 417), (-345, 582, 432.3), (-264, 588, 438.5), (-135, 582, 440.4),
+    (0, 574, 441.2), (200, 590, 442.4), (335, 609, 437.6), (402, 602, 422.4),
+    (450, 605, 402.6), (484, 613, 379.5), (498, 623, 353.6), (496, 639, 316.6),
     (490, 656, 260),
 ]
 # Curve of the deck seam. The first station is under the port return.
@@ -92,6 +92,9 @@ def padding(part):
             skirt = 10*np.clip(1-abs(x)/440, 0, 1) if not outer else 0.
             # The inside of the end pad narrows over the lower screw.
             relief = 6 * t*t * np.clip((x-437)/42, 0, 1)
+            relief += 8 * np.clip((x-442)/40, 0, 1) * np.sin(np.pi*t)
+            # Port end feathers into the sheet below the last tab.
+            relief += 11 * np.clip((-x-466)/24, 0, 1) * np.clip((360-z)/56, 0, 1) * t
             offset = 13 if outer else -13 + relief
             return p + depth*t*Y + offset*n + (lift-skirt*np.sin(np.pi*t))*Z
         span = (.22, .46, .70, .90, 1.)
@@ -101,10 +104,10 @@ def padding(part):
 
     # Close the back of the light recess against the sheet. Its inner land
     # is hidden immediately behind the panel, including at the two ends.
-    land = curve([(-478, 682, 265), (-469, 683, 310), (-439, 692, 354),
+    land = curve([(-478, 696, 265), (-469, 697, 310), (-439, 698, 354),
                   (-366, 688, 391), (-220, 676, 416), (0, 676, 422),
                   (260, 679, 420), (380, 698, 402), (441, 698, 377),
-                  (460, 702, 338), (470, 692, 300), (477, 692, 274)], 3)
+                  (465, 710, 338), (470, 707, 300), (472, 705, 274)], 3)
     out = unit(np.cross(np.gradient(land, axis=0), Y))
     recess = [[p + dy*Y + h*n for dy, h in
                ((-1, -6), (18, -8), (18, 14), (-1, 14))] for p, n in zip(land, out)]
@@ -129,8 +132,8 @@ def padding(part):
         if side > 0:
             # Wrap behind the pad at the valve, leaving the sightline
             # to the lower end screw on the instrument sheet clear.
-            lower = [(262, 488, 652, 673, 506, 505), (267, 488, 650, 673, 506, 505),
-                     (279, 487, 647, 677, 505, 504), (303, 486, 640, 679, 504, 503)]
+            lower = [(251, 477, 648, 676, 506, 505), (258, 478, 646, 674, 506, 505),
+                     (279, 480, 644, 677, 505, 504), (303, 480, 640, 679, 504, 503)]
         for z, x, aft, front, outer, land_x in lower + (port if side < 0 else starboard):
             if side < 0 and z <= 303:
                 x, aft, front, outer, land_x = 480, 630, 659, 499, 497
@@ -145,22 +148,22 @@ def lamps(part):
     """Pale channel, port tabs and fluted starboard end in 0393/0397."""
     rail = curve([(-436, 636, 379), (-407, 634, 399), (-354, 634, 411),
                   (-220, 634, 419), (0, 634, 420), (220, 634, 419),
-                  (330, 636, 419), (393, 638, 409.5), (436, 642, 394)], 5)
+                  (330, 636, 420.6), (393, 638, 411.6), (436, 642, 394.4)], 5)
     part("Carrier").sweep(.001*rail, 1, Y, section=rounded(.017, .011, .003, 3))
     part("LampStrip").sweep(.001*(rail-6*Z-4*Y), .004, Y, 10)
-    for p in rail[2:34:4]:
-        retaining_screw(part, .001*(p-8*Y+2*Z), -Y, .0018)
+    for p in rail[2:37:4]:
+        retaining_screw(part, .001*(p-9*Y+2*Z), -Y, .0018)
     nozzle(part)
     port_lamp(part)
 
 
 def port_lamp(part):
     """Thin curved return and four exposed tabs on the pilot side in 0393."""
-    rail = curve([(-488, 607, 330), (-479, 606, 348), (-465, 605, 365),
+    rail = curve([(-489, 601, 325), (-480, 604, 347), (-464, 605, 366),
                   (-449, 606, 379), (-433, 626, 383)], 4)
     part("Carrier").sweep(.001*rail, 1., Y, section=rounded(.011,.004,.0018,3))
-    for x, z, angle, length in ((-472,354,46,12), (-461,364,41,18),
-                               (-445,378,34,17), (-425,386,26,24)):
+    for x, z, angle, length in ((-471,353,46,12), (-459,365,41,18),
+                               (-444,378,34,17), (-419,386,26,24)):
         theta = np.radians(angle)
         tangent = X*np.cos(theta) + Z*np.sin(theta)
         normal = np.cross(tangent, Y)
@@ -205,8 +208,8 @@ def nozzle(part):
         part(material).loft(loops)
     for z in (374, 384, 394):
         mid, axis, normal, width = frame(z)
-        path = [point(mid + u*axis + (8-.003*u*u)*normal)
-                for u in (-28, -26, -12, 0, 12, 26, 28)]
+        path = [point(mid + u*axis + (8-.003*u*u)*normal + 1.8*Z)
+                for u in (-33, -31, -15, 0, 12, 23, 25)]
         part("Nylon").sweep(path, [.5, 1, 1, 1, 1, 1, .5], Z,
                              section=rounded(.0075, .008, .003, 3))
     for z, u in ((342, 2), (387, 28), (399, 25)):

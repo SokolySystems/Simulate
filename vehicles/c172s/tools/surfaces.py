@@ -39,7 +39,7 @@ RELIEF = {
     "HubLeather": ("leather", 0.004),
     "Crackle": ("crackle", 0.00057),
     "Scuffed": ("handled", 0.030),
-    "Quilt": ("wrinkled", 0.017),
+    "Quilt": ("wrinkled", 0.005),
     "Pocket": ("leather", 0.015),
     "FurBinding": ("shearling", 0.00125),
     "Pile": ("fleece", .0014),
@@ -49,7 +49,7 @@ RELIEF = {
 }
 
 FINISHES = {
-    "Headlining": ((.370, .366, .397), 0., .31),
+    "Headlining": ((.370, .366, .397), 0., .76),
     "PaintedIvory": ((.765, .761, .748), 0., .43),
     "RailPaint": ((.655, .649, .616), .025, .41),
     "WeltGrey": ((.242, .224, .218), 0., .68),
@@ -57,7 +57,7 @@ FINISHES = {
     "ConsoleIvory": ((.405, .398, .395), .0, .34),
     "Pile": ((.266, .236, .219), 0., .93),
     "PostVinyl": ((.633, .631, .572), 0., .30),
-    "Leather": ((.193, .174, .153), 0.0, .313),
+    "Leather": ((.193, .174, .153), 0.0, .273),
     "PearlHide": ((.435, .417, .402), 0., .44),
     "Piping": ((0.24, 0.224, 0.205), 0.0, 0.72),
     "DoorTrim": ((.324, .310, .299), 0.0, 0.65),
@@ -70,8 +70,8 @@ FINISHES = {
     "Runner": ((.46, .441, .404), .63, .39),
     "FurBinding": ((0.007, 0.006, 0.008), 0.0, 0.96),
     "InlayYarn": ((0.104, 0.075, 0.063), 0.0, 0.90),
-    "Sheepskin": ((0.490, 0.464, 0.505), 0.0, 0.93),
-    "SeatPile": ((0.461, 0.439, 0.445), 0.0, 0.93),
+    "Sheepskin": ((0.489, 0.416, 0.408), 0.0, 0.93),
+    "SeatPile": ((0.489, 0.416, 0.408), 0.0, 0.93),
     "Liner": ((.191, .187, .201), 0.0, 0.63),
     "WindowTaupe": ((0.264, 0.229, 0.215), 0.0, 0.52),
     "Pocket": ((.107, .118, .140), 0.0, 0.58),
@@ -79,6 +79,17 @@ FINISHES = {
     "Speaker": ((.030, .029, .031), 0.32, 0.62),
     "Scuffed": ((0.042, 0.041, 0.043), 0.28, 0.46),
     "GrilleWire": ((.059, .054, .052), .29, .62),
+    "MachinedSteel": ((.815, .85, .89), .29, .245),
+    "BrightSteel": ((.883, .912, .96), .42, .19),
+    "TurnedNickel": ((.78,.769,.735), .55, .216),
+    "SwitchChrome": ((.853,.827,.733), .36, .255),
+    "BreakerCap": ((.041,.042,.049), .04, .28),
+    "BrownSteel": ((.092,.056,.049), .67, .245),
+    "HelixWire": ((.443, .389, .321), .24, .39),
+    "DrawnMetal": ((.635,.628,.621), .57, .31),
+    "Spiral": ((.021,.023,.029), .12, .24),
+    "CoilVinyl": ((.048,.049,.053), .06, .291),
+    "FlexNickel": ((.58,.57,.56), .29, .39),
     "BluedSteel": ((0.050, 0.048, 0.055), 0.83, 0.18),
     "Alloy": ((0.306, 0.322, 0.354), 0.51, 0.39),
     "Washer": ((0.201, 0.212, 0.228), 0.0, 0.43, 0.82),
@@ -130,7 +141,7 @@ FINISHES = {
     "Oxide": ((.163, .113, .087), .44, .46),
     "AnodizedBlack": ((0.036, 0.037, 0.050), 0.28, 0.45),
     # Dull nickel plate on handled parts has a substantial diffuse return in 0407/08.
-    "PolishedRod": ((.545, .559, .584), .60, .30),
+    "PolishedRod": ((.73, .751, .773), .54, .22),
     "SatinNickel": ((.645, .622, .582), .31, .39),
     "Chrome": ((0.84, 0.86, 0.88), 0.96, 0.10),
     "Brass": ((0.68, 0.53, 0.25), 0.88, 0.26),
@@ -569,14 +580,14 @@ class Mesh:
 CABIN_COLOURS = {
     ("BlackGloss", "ControlWheel"): (.010, .013, .018),
     ("BlackGloss", "Microphone"): (.018, .021, .027),
-    ("Carpet", "Carpet"): (.157, .151, .154),
+    ("Carpet", "Carpet"): (.240, .231, .224),
     ("Carpet", "SillRiser"): (.074, .070, .054),
-    ("Crackle", "Crackle"): (.046, .047, .048),
-    ("Crackle", "LeftReturn"): (.024, .025, .028),
-    ("Crackle", "RightReturn"): (.024, .025, .028),
-    ("Crackle", "PaddedLip"): (.033, .034, .034),
-    ("Crackle", "Pedestal"): (.029, .030, .033),
-    ("Crackle", "SwitchStrip"): (.052, .051, .050),
+    ("Crackle", "Crackle"): (.088, .089, .090),
+    ("Crackle", "LeftReturn"): (.061, .062, .064),
+    ("Crackle", "RightReturn"): (.061, .062, .064),
+    ("Crackle", "PaddedLip"): (.0662, .0679, .0696),
+    ("Crackle", "Pedestal"): (.079, .080, .083),
+    ("Crackle", "SwitchStrip"): (.0775, .0765, .0755),
     ("WindowTaupe", "WindowRubber"): (.402, .377, .359),
     ("WindowTaupe", "QuarterTrim"): (.389, .364, .339),
     ("WindowTaupe", "BacklightTrim"): (.389, .364, .339),
@@ -589,15 +600,32 @@ CABIN_COLOURS = {
     ("Pocket", "MapPockets"): (.188, .190, .213),
     ("Pocket", "Piping"): (.157, .179, .218),
     ("Retainer", "WornEdges"): (.22, .205, .174),
-    ("DoorTrim", "KickWall"): (.331, .320, .331),
+    ("DoorTrim", "KickWall"): (.398, .390, .397),
+    ("Pocket", "KickPlate"): (.082, .096, .134),
+    ("Quilt", "Firewall"): (.047, .048, .057),
+    ("DoorTrim", "FireLiner"): (.637, .603, .524),
+    ("Scuffed", "Pads"): (.124, .118, .115),
+    ("Scuffed", "Heel"): (.082, .081, .083),
+    ("Scuffed", "Charcoal"): (.078, .076, .073),
+    ("Tread", "HeelRibs"): (.064, .060, .057),
+    ("DoorTrim", "Glovebox"): (.584, .482, .358),
     # The black carrier is the same 14/255 sRGB as the dial atlas background.
     ("HardRubber", "Breakers/LabelStrips"): (.00439, .00439, .00439),
     ("HardRubber", "Trim/HardRubber"): (.008, .010, .011),
     ("HardRubber", "Lining/HardRubber"): (.010, .010, .009),
     ("Leather", "Headrests"): (.466, .428, .425),
-    ("Leather", "Leather"): (.567, .497, .491),
+    ("Leather", "Leather"): (.714, .642, .625),
     ("Liner", "Console"): (.202, .202, .228),
     ("Liner", "Liner"): (.148, .149, .151),
+}
+
+
+# One roughness per crackle substrate. The carrier, switch strip and
+# soft lower lip share the grain recipe but have different finishes.
+CABIN_ROUGHNESS = {
+    ("Crackle", "Crackle"): .4895,
+    ("Crackle", "SwitchStrip"): .4893,
+    ("Crackle", "PaddedLip"): .4874,
 }
 
 
@@ -613,6 +641,8 @@ def finish(stage, name, component=""):
     if not stage.GetPrimAtPath(path) and name in FINISHES:
         spec = FINISHES[name]
         rgb, metal, rough = spec[:3]
+        if colour is not None:
+            rough = CABIN_ROUGHNESS.get((name, "/".join(key)), rough)
         opacity = spec[3] if len(spec) > 3 else None
         material = UsdShade.Material.Define(stage, path)
         shader = UsdShade.Shader.Define(stage, path + "/PreviewSurface")

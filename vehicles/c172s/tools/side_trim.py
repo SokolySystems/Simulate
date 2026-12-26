@@ -111,13 +111,13 @@ def kick_return(part, side, door):
     for y, depth, high, low in ((249, 9, 73, -40), (254, 19, 78, -54),
                                 (269, 32, 79, -56), (327, 38, 83, -50),
                                 (380, 38, 90, -40), (421, 34, 96, -17),
-                                (467, 27, 102, 19), (520, 18, 110, 68),
-                                (561, 12, 116, 99), (584, 8, 119, 112)):
+                                (467, 27, 102, 19), (520, 18, 111, 68),
+                                (561, 12, 118, 96), (595, 5, 122, 109)):
         x = 500-depth
         high += 64
         low += 64
         rows.append([(side*u, max(y, door.front(z)+3+(y-249)*.45), z) for u,z in (
-            (505, high), (x+5, high), (x+1, high-1), (x, high-4),
+            (505, high), (x+6, high), (x+2, high-1), (x, high-5),
             (x+depth*.30, low+min(5, .25*(high-low))), (x+depth*.42, low), (505, low))])
     section(part("DoorTrim", "KickPanel"), .001*np.array(rows))
     for y, z in ((.418, .161), (.388, .157)):
@@ -157,19 +157,19 @@ def kick_plate(part, side):
     # The blue facing stops short of the firewall. The grey backing
     # follows the footwell to the bulkhead behind it (0409).
     end = 966 if side > 0 else 1005
-    for y in (350, 425, 485, 578, 608, 610, 650, 705, 740, 810, 882, 942, end):
+    for y in (350, 425, 485, 578, 612, 614, 650, 705, 740, 810, 882, 942, end):
         x = np.interp(y, [350, 580, 720, 830, 1005], [453, 458, 456, 441, 397])
         foot = np.interp(y, [350, 575, 700, 845, 1005], [446, 435, 417, 400, 329])
-        top = np.interp(y, [350, 565, 610, 660, 930, 1005],
+        top = np.interp(y, [350, 565, 614, 660, 930, 1005],
                         [-230, -211, -205, -169, -117, -144] if side < 0 else
-                        [-219, -203, -178, -167, -153, -156])
+                        [-219, -203, -176, -166, -153, -156])
         if side < 0:
             # Roll behind the second clear sleeve, then into the pedal well.
             foot = np.interp(y, [350, 690, 845, 942, 1005], [444, 435, 426, 421, 400])
             x = max(x, foot+2)
         if side > 0:
             foot = max(foot, 391)
-        if side > 0 and y < 610:
+        if side > 0 and y < 614:
             # The folded blue return rises behind the right map pocket.
             top = -255
         bottom = 1000*FLOOR+2
@@ -179,17 +179,17 @@ def kick_plate(part, side):
                 (x+6, top), (x+7, top-4), (x+5, mid), (foot+11, bottom+15), (foot+7, bottom)]
         plate.append([(side*u, y, z) for u,z in rows])
     section(part("Pocket", "KickPlate"), .001*np.array(plate))
-    for x, y, z in ((451, 692, -179), (453, 619, -188), (404, 940, -196), (393, 861, -388)):
+    for x, y, z in ((451, 692, -179), (456, 617, -184), (404, 940, -196), (393, 861, -388)):
         retaining_screw(part, .001*np.array([side*x, y, z+64]), -side*X, .003)
 
 
 def map_pocket(part):
-    """0395 and 0398. The forward eye is at (417, 673, -182) on the fixed side."""
+    """0395 and 0398. The forward eye is at (417, 673, -186) on the fixed side."""
     anchors = np.array([
             (431,433,-215, 440,441,-414), (421,448,-211, 430,453,-413),
             (411,486,-204, 424,502,-395), (413,548,-205, 421,575,-398),
             (414,610,-206, 418,650,-401), (419,663,-205, 415,721,-404),
-            (418,675,-183, 416,747,-407), (430,692,-182, 424,754,-406)])
+            (418,675,-187, 416,747,-407), (430,692,-186, 424,754,-406)])
     rows = []
     # Bias-cut hide gathers in diagonal folds under the eyelets. Let
     # the face fall slack towards the middle but tension the rolled hem.
@@ -229,7 +229,7 @@ def map_pocket(part):
     # Side folds return to the board, leaving the mouth open.
     for end in skin[[0,-1]]:
         hem.sweep(end+.0125*X, 1., X, section=rounded(.025,.004,.0018,2))
-    for x,y,z in ((417,673,-182), (432,445,-215), (438,444,-404), (418,734,-404)):
+    for x,y,z in ((417,673,-186), (432,445,-215), (438,444,-404), (418,734,-404)):
         stud = .001*np.array([x,y,z+461]) + FLOOR*Z
         hem.box(stud+.0056*X, (.011, .029, .023), .009, 3, AXES, .002)
         part("Alloy").revolve(stud,-X,[(-.002,.008), (0,.008), (.002,.006)],18)

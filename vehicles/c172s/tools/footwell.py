@@ -331,31 +331,31 @@ def bead(part, p, q, radius):
     across = unit(np.cross(axis, X))
     angle = np.arange(10) * (np.pi / 5)
     rim = radius * (np.outer(np.cos(angle), across) + np.outer(np.sin(angle), np.cross(axis, across)))
-    part("Oxide", "DuctRibs").loft([p + rim, p + rim + .0012*axis])
+    part("HelixWire", "DuctRibs").loft([p + rim, p + rim + .0012*axis])
 
 
 def linkage(part):
     """Visible above the pilot's pedals in 0406, forward of the switch bank."""
     # 0406 shows the fabric stopping at a torn edge below the upper
     # mounting channels. Place the foil behind the pulley and air ducts.
-    part("DoorTrim", "FireLiner").box(FIRE + (-.218, .963, -.135), (.448, .012, .128), .005, 3)
+    part("DoorTrim", "FireLiner").box(FIRE + (-.218, .963, -.115), (.448, .012, .105), .005, 3)
     rng = np.random.default_rng(406)
     rim = []
     for x in np.linspace(-.440, -.006, 65):
-        z = -.186 + .006 * np.sin(82 * x) + rng.uniform(-.002, .002)
+        z = -.166 + .005 * np.sin(82 * x) + rng.uniform(-.002, .002)
         rim.append([(x, .956, z + .008), (x, .943, z + .005), (x, .947, z - .012), (x, .959, z - .008)])
     part("Insulation", "FoamEdge").loft(FIRE + rim)
     for x in (-.412, -.297, -.143):
         part("Alloy", "Channels").box(FIRE + (x, .948, -.141), (.024, .009, .121), .003, 2)
         retaining_screw(part, FIRE + (x, .943, -.186), -Y, .003)
     for x in (-.368, -.228, -.074):
-        base = FIRE + [x, .950, -.193]
+        base = FIRE + [x, .950, -.174]
         part("Insulation").box(base, (.085, .012, .028), .004, 2)
         part("Brushed").box(base+.012*Z, (.088, .012, .007), .002, 2)
-    part("Brushed").bar(PEDAL + (-.426, .929, -.188), PEDAL + (-.013, .929, -.188), .004)
-    for path in ([(-.363, .904, -.22), (-.370, .874, -.183), (-.38, .834, -.122),
-                  (-.394, .810, -.078)], [(-.416, .902, -.224), (-.424, .838, -.196),
-                                        (-.438, .8, -.155), (-.439, .766, -.118)]):
+    part("Brushed").bar(PEDAL + (-.426, .929, -.171), PEDAL + (-.013, .929, -.171), .004)
+    for path in ([(-.374, .904, -.22), (-.381, .874, -.183), (-.393, .834, -.122),
+                  (-.401, .795, -.051)], [(-.425, .902, -.224), (-.445, .849, -.187),
+                                        (-.462, .806, -.163), (-.481, .764, -.165)]):
         path = smooth_curve(PEDAL + path, 41)
         part("HardRubber", "Ducts").sweep(path, .0213, X, 14)
         for p, q in zip(path[::2], path[1::2]):
@@ -397,7 +397,7 @@ def quilting(part):
         face, backing = [], []
         # Vary only the last courses under the ducts. The lower pad
         # follows the same quilt lines across the centre tunnel.
-        top = np.interp(u, [-.23, .12], [-.215, -.096])
+        top = np.interp(u, [-.23, .12], [-.181, -.096])
         for z in np.r_[np.linspace(-.567, -.251, 42), np.linspace(-.251, top, 13)[1:]]:
             radius = np.interp(z, [-.548, -.538, -.52, -.50, -.45, -.38, -.32],
                                [.337, .351, .374, .391, .421, .449, .466])
@@ -414,7 +414,9 @@ def quilting(part):
     # The visible quilt ends below the cable runs. Behind the pad the
     # plain fire bulkhead continues to the folded underside of the deck.
     cover = part("Charcoal", "FirewallTop")
-    cover.box((0., station(3.375)-.007, .123), (.844, .010, .458))
+    # End above the step to FS 0. Extending the upper sheet down
+    # across the bend exposes a straight bar through the quilt in 0406.
+    cover.box((0., station(3.375)-.007, .155), (.844, .010, .394))
     front, back = station(3.375)-.004, station(16.66)+.0366
     cover.box((0., .5*(front+back), .343), (.848, front-back, .013))
     for seat in (-.243, .243):

@@ -43,6 +43,18 @@ def grid(left, right, holes):
     if left < -.367:
         # Ease the first line outboard of the main display.
         xs[np.where(xs < -.367)[0][-1]] = -.378
+    if left < -.231 < right:
+        # The pilot fairlead passes through both sheets. Space just
+        # the two neighbouring grid lines on its 13 mm square punch.
+        port = (-.2375, -.2245, .0085, .0215)
+        for lines, limits in ((xs, port[:2]), (zs, port[2:])):
+            i = np.searchsorted(lines, np.mean(limits))
+            if not holes and lines is xs:
+                lines[i-2] = (lines[i-3] + limits[0]) * .5
+            lines[i-1:i+1] = limits
+            if np.min(np.diff(lines)) < .004:
+                raise ValueError("thin web around pilot fairlead")
+        holes = [*holes, port]
     x, z = np.meshgrid(xs, zs)
     keep = np.ones((len(zs) - 1, len(xs) - 1), dtype=bool)
     for a, b, c, d in holes:

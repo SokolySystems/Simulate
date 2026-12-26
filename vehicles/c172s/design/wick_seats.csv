@@ -1,5 +1,5 @@
-path,shoe_dx,tip_dx,tip_dy,tip_dz,source
-ControlSurfaces/Elevator/StaticWickRight,4.79,20.66,16.92,1.55,0451 0475
-ControlSurfaces/Elevator/TrimTab/StaticWickInboard,2.19,18.89,-9.44,0.8,0451 0475
-ControlSurfaces/Elevator/StaticWickLeft,-2.43,-2.43,0.0,0.0,0449
-ControlSurfaces/Elevator/StaticWickInboard,-4.21,-6.55,39.46,-0.62,0449
+path,host,x_mm,y_mm,toe_mm,length_mm,rise_mm,source
+ControlSurfaces/Elevator/StaticWickRight,BalanceHorn,1619,-329,1.6,143,-3,0451 0475
+ControlSurfaces/Elevator/TrimTab/StaticWickInboard,Surface,1162,-399,1.9,176,-3,0451 0475
+ControlSurfaces/Elevator/StaticWickLeft,BalanceHorn,-1606,-322,-2,164,-2,0449
+ControlSurfaces/Elevator/StaticWickInboard,Surface,-1156,-391,1.6,139,-2,0449

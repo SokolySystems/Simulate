@@ -30,8 +30,10 @@ def sections(part,name,samples,side,origin):
     mesh = part("Enamel","Surface")
     width = foil.gear(flap).slot_half_width
     centers = sorted(foil.slots(flap))
+    # The flat shoulder can end at a rib. Retain the crest on the
+    # aft pressing even when the drive cut comes close to the last land.
     entries = [(x,h) for x,h in samples if abs(h-.0023)>1e-6 and
-               all(abs(x-u)>width+.004 for u in centers)]
+               all(abs(x-u)>width+(.0008 if h else .004) for u in centers)]
     for u in centers:
         entries.extend([(u-width,0),(u+width,0)])
     entries.sort()
@@ -40,21 +42,31 @@ def sections(part,name,samples,side,origin):
     reverse = side<0
     if flap:
         return flap_wells(part,mesh,rows,slots,entries,side)
-    pressing_grid(mesh,rows[:,:4],entries,reverse)
-    pressing_grid(mesh,rows[:,-4:],entries,reverse)
+    # IPC 57-60. Carry the underside of the stamping to the rolled nose
+    # between the hinge ribs. Only the upper return is cut back for the fork.
+    from skin_mesh import patch
+    # The flat lower land departs from its chord by under 0.02 mm.
+    # Avoid two redundant subdivisions along every pressing.
+    rows = np.delete(rows,[2,3],axis=1)
+    pressing_grid(mesh,rows[:,:7],entries,reverse)
+    pressing_grid(mesh,rows[:,-5:],entries,reverse)
     grid(mesh,rows[:,[-1,0]],reverse)
     for i in slots:
-        grid(mesh,rows[i:i+2,[3,-4]],reverse)
-    from surfaces import triangles
+        folds = np.array([pocket(row) for row in rows[i:i+2]])
+        for k in range(folds.shape[1]-1):
+            grid(mesh,folds[:,k:k+2],reverse)
     for a,b in zip([0]+[i+1 for i in slots],slots+[len(rows)-1]):
-        pressing_grid(mesh,rows[a:b+1,3:-3],entries[a:b+1],reverse)
+        pressing_grid(mesh,rows[a:b+1,6:-4],entries[a:b+1],reverse)
         for i,flip in ((a,reverse),(b,not reverse)):
-            row = rows[i] if i in (0,len(rows)-1) else rows[i,3:-3]
-            n = len(row)
-            j = np.arange(n//2)
-            f = triangles(j[:-1],n-1-j[:-1],n-2-j[:-1],j[1:])
-            f = np.vstack((f,[j[-1],n-1-j[-1],j[-1]+1]))
-            mesh.add(row,f[:,::-1] if flip else f)
+            row = rows[i]
+            if i not in (0,len(rows)-1):
+                row = np.vstack((row[6:-4],pocket(row)[-2:0:-1]))
+            patch(mesh,row,axes=(1,2),flip=not flip)
+
+
+def pocket(row):
+    """Lower skin folded inward below the bearing, then up the rear face."""
+    return np.vstack((row[6], row[5]+.004*Z, row[2]+.004*Z, row[-5]))
 
 
 def flap_wells(part,mesh,rows,slots,entries,side):
@@ -114,30 +126,6 @@ def travel(x,p,t):
             +t*np.array(wd.flap.travel_m))
 
 
-def shields(part, origin, side):
-    """Blind the hardware wells with folded access plates fastened to the end ribs."""
-    from skin_mesh import grid
-    from surfaces import triangles
-    width = wd.aileron.slot_half_width
-    plate = part("Enamel","WellLids")
-    for u in foil.slots(False):
-        # The hinge and drive enter above the lower return.
-        sections = []
-        for x in (side*u-width, side*u+width):
-            edge = foil.moving(x,False,0)[3:8]-origin
-            outer = edge+.001*Z
-            inner = outer+.0014*Z
-            inner[-1] += .005*Z
-            sections.append(np.vstack([outer,inner[::-1]]))
-        sections = np.array(sections)[::-1]
-        grid(plate,sections,True,True)
-        j = np.arange(len(edge)-1)
-        n = len(sections[0])-1
-        faces = triangles(j,j+1,n-j-1,n-j)
-        plate.add(sections[0],faces)
-        plate.add(sections[1],faces[:,::-1])
-
-
 def rod_ends(x):
     """The drive tube is carried with the carriage. Its aft eye spans the well."""
     aft = foil.pin(x,True)+.004*Y+.017*Z
@@ -177,8 +165,6 @@ def drive_guide(hw,x):
 
 def carriages(part,origin,s,flap):
     """Moving cheek plates and wheels, or upper hinge barrels and lower balance strip."""
-    if not flap:
-        shields(part,origin,s)
     def tube(label,material,start,end,r):
         a,b = foil.jig([start,end])-origin
         part(material,label).bar(a,b,r,8)
@@ -190,7 +176,7 @@ def carriages(part,origin,s,flap):
         bounds = [wd.CONTROLS['Aileron'][0],*sorted(foil.slots(False)),wd.CONTROLS['Aileron'][1]]
         for left,right in zip(bounds,bounds[1:]):
             xs = np.linspace(left+.019,right-.019,6)
-            pts = [foil.bank(s*x,foil.depth(x,False)+.018,-1)+.001*Z for x in xs]
+            pts = [foil.bank(s*x,foil.depth(x,False)+.018,-1)+.008*Z for x in xs]
             part('Forging','BalanceWeight').sweep(foil.jig(pts)-origin,.004,Y,6)
         return
     for x in wd.HINGES['Flap']:

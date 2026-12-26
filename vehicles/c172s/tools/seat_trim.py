@@ -3,7 +3,7 @@
 import c172_upholstery as pattern
 import numpy as np
 from cabin_stations import FLOOR_FRAME, FLOOR
-from surfaces import X, Y, Z, circle, rounded, smooth_curve, triangles, unit
+from surfaces import X, Y, Z, circle, rounded, smooth_curve, triangles, unit, weighted_normals
 
 UP = unit(Z - .136 * Y)
 AHEAD = np.cross(UP, X)
@@ -70,6 +70,20 @@ def leather(u, v, across, half, base):
         u += .003*piping
         v -= .005*piping*ease
         pad += .002*piping
+        # The far insert tapers around the front radius. Make the
+        # starboard bolster high at the nose and low at the T.
+        far = np.exp(-((u-.285)/.092)**2)
+        nose = .5 + .5*np.tanh((v-.153)/.044)
+        pad += far * (.047*nose - .005)
+        u += far * (.020*nose - .004)
+        # Lower the tangent of the thigh roll as it turns forward.
+        arc = np.exp(-((u+.048)/.024)**4)
+        pad -= .010 * arc * np.tanh((v-.160)/.068)
+        # Ease the far side of the centre bolster into the belt.
+        shoulder = np.exp(-((u-.079)/.076)**2)
+        pad += .005 * shoulder * np.exp(-((v+.012)/.099)**2)
+        pad -= .018 * shoulder * np.exp(-((v-.118)/.065)**2)
+        u += .003 * shoulder * np.exp(-((v+.009)/.124)**2)
     else:
         pad = .004 + .054*crown + .019*ends + .027*broad - .036*v
         pad += .018*np.exp(-((v+.130)/.096)**2) + .016*np.exp(-((x-.276)/.085)**2)
@@ -210,6 +224,10 @@ def cushion(mesh, centre, width, length, depth, back=False, fleece=False, bindin
 
         points = [wrap(layer) for layer in points]
         bound_edge(binding, points[-2], n)
+        # On the exposed side the long wool wraps almost to the back,
+        # hiding most of the black binding in the open-door view.
+        outboard = np.clip(np.sign(centre[0])*(points[-2][:,0]-centre[0])/half[0], 0., 1.)
+        points[-2] -= np.outer(.012 * outboard**3, n)
     if fringe is not None:
         pile_tips(fringe, points[-2] if back else points[-1], n, back)
     mesh.add(np.vstack(points), np.vstack(faces))
@@ -247,50 +265,56 @@ def round_apron(layer, centre):
 
 
 def pile_tips(mesh, ring, n, back):
-    """Taper a few fibres from each lock as it curls under the edge."""
+    """Overlap soft, tapered locks around the exposed roll of each cover."""
     rng = np.random.default_rng(399 if back else 418)
     edges = np.roll(ring, -1, axis=0) - ring
     lengths = np.linalg.norm(edges, axis=1)
     stations = np.r_[0., np.cumsum(lengths)]
-    steps = np.arange(0., stations[-1], .00054)
+    steps = np.arange(.001, stations[-1], .00155 if back else .00083)
     ids = np.searchsorted(stations[1:], steps, side="right")
     tangent = edges[ids] / lengths[ids, None]
-    outward = np.cross(tangent, n)
     roots = ring[ids] + (steps - stations[ids])[:, None] * tangent
-    # Only the exposed hem needs geometry. Omit the skirt under the
-    # seat back, the bottom of the backrest and the concealed returns.
-    visible = roots[:, 2] > -.225 if back else roots[:, 1] > ring[:,1].mean()-.086
-    roots, tangent, outward = (a[visible] for a in (roots, tangent, outward))
+    visible = roots[:, 2] > -.225 if back else roots[:, 1] > ring[:, 1].mean() - .086
+    roots, tangent = roots[visible], tangent[visible]
     count = len(roots)
-    for _ in range(2):
-        size = (count, 1)
-        root = roots + rng.uniform(-.0008, .0008, size) * tangent
-        root += n * rng.uniform(.0004, .004 if not back else .012, size)
-        root -= outward * rng.uniform(.0003, .0022, size)
-        # A lock grows along the grain, folds over the lip, and curls
-        # back into the cover. Neighbouring tufts share a lay direction.
-        phase = steps[visible, None]
-        flow = np.sin(325*phase + .7*np.sin(613*phase))
-        loft = .64 + .26*np.sin(486*phase) + .10*np.cos(1041*phase)
-        axis = unit(outward + tangent * (flow + rng.normal(0.,.28,size)))
-        curl = unit(np.cross(n,axis))
-        length = loft*rng.uniform(.004 if back else .002, .012 if back else .006, size)
-        width = rng.uniform(.000064,.000146,size)
-        # Two triangular sections turn with the curl. Close the ends,
-        # including the one embedded in the sheepskin.
-        loops = [root]
-        for along, drop, slope in ((.76,.18,.35), (1.,.68,1.35)):
-            mid = root + length*(axis*along - n*drop)
-            across = np.cross(axis*np.cos(slope)-n*np.sin(slope),curl)
-            for angle in (0, 2*np.pi/3, 4*np.pi/3):
-                loops.append(mid + (1.3-.75*along)*width*(np.cos(angle)*curl + np.sin(angle)*across))
-        loops.append(root+length*(.68*axis-n))
-        faces = []
-        for j in (1,2,3):
-            k = j%3+1
-            faces.extend([(0,k,j),(j,k,k+3),(j,k+3,j+3),(7,j+3,k+3)])
-        indices = np.asarray(faces) + 8*np.arange(count)[:,None,None]
-        mesh.add(np.stack(loops, axis=1), indices.reshape(-1,3))
+    size = (count, 1)
+    outward = np.cross(tangent, n)
+    # The tops of the locks lie back over the binding. Keep both
+    # ends buried so a grazing view sees a scallop, never a filament.
+    root = roots + rng.uniform(-.0007, .0007, size) * tangent
+    root += n * rng.uniform(.0045 if back else .0069, .012 if back else .0086, size)
+    root -= outward * (.0027 if back else .00175)
+    curl = rng.uniform(-.001, .002, size) * tangent
+    loft = rng.uniform(.003 if back else .0018, .0058 if back else .0029, size)
+    radius = rng.uniform(.001 if back else .00057, .0022 if back else .00102, size)
+    sections = [root]
+    faces = []
+    sides = 5
+    for j, (along, reach, width) in enumerate(((.24, .73, .9), (.53, 1., 1.), (.86, .85, .65))):
+        mid = root + loft * reach * outward + along * (curl - .008 * n)
+        for i in range(sides):
+            angle = 2 * np.pi * i / sides
+            sections.append(mid + width * radius * (
+                np.cos(angle) * tangent + .55 * np.sin(angle) * outward))
+            a = 1 + sides * j + i
+            b = 1 + sides * j + (i + 1) % sides
+            if j == 0:
+                faces.append((0, b, a))
+            else:
+                faces.extend([(a-sides, b-sides, b), (a-sides, b, a)])
+            if j == 2:
+                faces.append((a, b, 3*sides + 1))
+    # Let the tips roll underneath, almost flush with the apron.
+    sections.append(root + curl - (.009 if back else .00765) * n)
+    indices = np.asarray(faces) + len(sections)*np.arange(count)[:, None, None]
+    # The fibres in neighbouring locks scatter together. Blend the
+    # surface normals towards the roll, especially at the lower hem.
+    xyz = np.stack(sections, axis=1).reshape(-1, 3)
+    faces = indices.reshape(-1, 3)
+    normals = weighted_normals(xyz, faces).reshape(count, -1, 3)
+    outward = unit(outward) - (.12 if back else .18) * n
+    normals = unit(outward[:, None, :] + .25 * normals)
+    mesh.add(xyz, faces, normals.reshape(-1, 3))
 
 
 def bound_edge(mesh, ring, normal):
@@ -305,9 +329,9 @@ def bound_edge(mesh, ring, normal):
     # Alternate tufts and narrow recesses without changing the underlying foam.
     pile = rng.uniform(.0004, .0016, len(arc))
     loops = []
-    for depth, distance in ((-.014, -.005), (-.015, .001), (-.016, .0021),
-                            (-.018, .0028), (-.019, .002), (-.020, -.0048)):
-        bulge = distance + (pile if distance > .0019 else 0.)
+    for depth, distance in ((-.014, -.005), (-.015, -.001), (-.016, .0003),
+                            (-.018, .0008), (-.019, .0003), (-.020, -.0048)):
+        bulge = distance + (pile if distance > .0006 else 0.)
         loops.append(path + outward * np.asarray(bulge).reshape(-1, 1) + depth * normal)
     mesh.loft(np.stack(loops, axis=1), closed=True)
 
