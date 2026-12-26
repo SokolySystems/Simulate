@@ -13,6 +13,7 @@ from skin_sections import fair_sections, write_sections
 from skin_transport import crease_normals, transport
 import skin_body
 import skin_bowl
+import skin_post
 from skin_baggage import PIN, PIN_AXIS
 import skin_rear
 import skin_doors
@@ -211,6 +212,7 @@ def build(output, inside=None):
     skin_rivets.surveyed_tail(assembly)
     skin_fittings.install_receiver(assembly)
     skin_fittings.rudder_drive(assembly)
+    skin_post.install(assembly)
     skin_finish.sheet(assembly)
     for mesh in assembly.meshes.values():
         compact(mesh)

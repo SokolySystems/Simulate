@@ -510,6 +510,49 @@ def clear(fixed, moving, description):
             raise ValueError(f"{description} contact near {p[collisions][0].mean(0)}")
 
 
+def check_post(m, pivot, axis):
+    """Probe the full swept joint between bearing and balance, including the slots."""
+    fixed = np.vstack([m[name] for name in (
+        "Fin", "TailCone", "Stabilizer", "TailServices/HingeHem",
+        "TailServices/BearingApron", "TailServices/ApronHem")])
+    moving = np.vstack([m["Rudder/"+name] for name in (
+        "Surface", "SlotBack", "BayReturn", "BearingArm", "ArmBolts",
+        "GroundTrimTab", "TabLap", "TabFasteners", "FootStrip")])
+    # Work in a sheared orthographic projection. The test is independent
+    # of the section generator and samples the *area* either side of the
+    # photographed lip. Ignore paint, rivets and the sky above the horn.
+    def coverage(faces):
+        mask = np.zeros((1280, 161), bool)
+        y,z = np.moveaxis(faces[:,:,1:]*1000,2,0)
+        p = np.stack((y+4790+.489*(z-510)+80, z-406.5), axis=2)
+        hi = np.minimum(np.floor(p.max(1)).astype(int), [160,1279])
+        lo = np.maximum(np.ceil(p.min(1)).astype(int), 0)
+        for j in np.flatnonzero((hi >= lo).all(1)):
+            a,b,c = p[j]
+            u,v = b-a,c-a
+            det = u[0]*v[1]-u[1]*v[0]
+            if abs(det) < 1.e-10:
+                continue
+            x0,y0 = lo[j]
+            x1,y1 = hi[j]+1
+            x = np.arange(x0,x1)-a[0]
+            y = np.arange(y0,y1)[:,None]-a[1]
+            first = (v[1]*x-v[0]*y)/det
+            second = (u[0]*y-u[1]*x)/det
+            mask[y0:y1,x0:x1] |= (first >= 0) & (second >= 0) & (first+second <= 1)
+        return mask
+
+    base = coverage(fixed)
+    v = moving-pivot
+    for angle in np.linspace(-17-44/60,17+44/60,7):
+        co,si = np.cos(np.radians(angle)),np.sin(np.radians(angle))
+        moved = pivot+co*v+si*np.cross(axis,v)+(1-co)*(v@axis)[:,:,None]*axis
+        clear(fixed, moved, f"rudder returns {angle:.2f} deg")
+        misses = np.count_nonzero(~(base | coverage(moved)))
+        check(not misses, f"{misses} clear rays along rudder post at {angle:.2f} deg")
+    print("Rudder returns clear, 7 x 206080 broadside rays covered")
+
+
 def flap_slide(stage,path):
     """Read every carriage stack in application order and return world travel per degree."""
     parent = stage.GetPrimAtPath(path)
@@ -585,6 +628,8 @@ def motion(stage, m):
             pivot = pivot + np.array(prim.GetAttribute("sim:control0:origin").Get())
             axis = np.array(prim.GetAttribute("sim:control0:axis").Get())
         axis = axis / np.linalg.norm(axis)
+        if key == "Rudder":
+            check_post(m, pivot, axis)
         moving = m[key + "/Surface"]
         if key.startswith(("Flap", "Aileron")):
             anchor, direction = survey.mount(key)

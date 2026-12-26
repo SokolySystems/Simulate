@@ -1081,7 +1081,7 @@ def title_strokes():
     return {
         "S": [[(.87, .77), (.80, .92), (.54, .92), (.38, .81), (.40, .65),
                (.77, .41), (.82, .28), (.72, .14), (.43, .06), (.07, .12), (.02, .27)]],
-        "k": [[(.09, .20), (.09, .93)], [(.85, .59), (.21, .40), (.85, .17)]],
+        "k": [[(.09, .20), (.09, .93)], [(.76, .60), (.32, .46), (.18, .38), (.71, .17), (.99, .24)]],
         "y": [[(.08, .57), (.45, .24)], [(.93, .58), (.37, .04), (.19, .01)]],
         "h": [[(.10, .20), (.10, .94)],
               [(.17, .43), (.39, .55), (.71, .56), (.86, .48), (.86, .20)]],
@@ -1106,7 +1106,8 @@ def block_title(y, z, h, w, side):
                 *arc(-.393,.310,.179-d,1), (-.941,.131+d)]
 
     def bowl(d):
-        return [(.258,.849+d), *arc(.571,.636,.213+d,1), (.258,.423-d)]
+        reach = .498 if side < 0 else .571
+        return [(.258,.849+d), *arc(reach,.636,.213+d,1), (.258,.423-d)]
 
     def stem(x):
         return [(x,v) for v in (.075,.312,.534,.738,.960)]
@@ -1121,14 +1122,14 @@ def title_ribbons(word, y, z, h, w, stroke, side):
     if word == "SP":
         return block_title(y, z, h, w, side)
     glyphs = title_strokes()
-    shear, rise = 0.40, 0.113
-    advances = (1.67, .94, .80, .83, .83, 1.02, .91)
+    shear, rise = 0.340, 0.110
+    advances = (1.76, .89, .76, .79, .78, .94, .85)
 
     polys = []
     cursor = -sum(advances) / 2
     for ch, advance in zip(word, advances):
         for path in glyphs[ch]:
-            if ch == "S" or (ch in "ah" and len(path) > 3):
+            if ch == "S" or (ch in "ahk" and len(path) > 3):
                 path = catmull_rom_2d(path, 4)
             line = []
             for x, v in path:
@@ -1137,7 +1138,17 @@ def title_ribbons(word, y, z, h, w, stroke, side):
             if ch == "w":
                 # A sharp return would pinch the middle of the stroke to a hairline.
                 line = fillet(line, 0.011)
-            polys.extend(_stroke_ribbon(line, stroke / 2))
+            nib = 1.25 if ch == "S" else 1.0
+            ribbon = _stroke_ribbon(line, nib*stroke / 2)
+            if ch == "S":
+                # Offset both banks about the centre, tapering the pen lifts.
+                for a,b in ribbon:
+                    for i,(x1,x2) in enumerate(zip(a,b)):
+                        t = i/(len(a)-1)
+                        r = .56+.58*math.sin(2*math.pi*t)**2
+                        a[i],b[i] = [tuple((p+q+s*r*(p-q))/2 for p,q in zip(x1,x2))
+                                     for s in (1,-1)]
+            polys.extend(ribbon)
         cursor += advance
     return polys
 
@@ -1145,10 +1156,10 @@ def title_ribbons(word, y, z, h, w, stroke, side):
 def fin_title(side, charts=None):
     """Place original lettering within the separate bounding boxes in 0448 and 0452."""
     lines = (
-        ("Skyhawk", -4.9060, 0.5377, 0.1201, 0.0452, 0.0036),
+        ("Skyhawk", -4.9060, 0.5377, 0.1201, 0.0452, 0.0046),
         ("SP", -5.008, 0.464, 0.136, 0.153, 0.029),
     ) if side < 0 else (
-        ("Skyhawk", -5.0198, 0.5553, 0.1101, 0.0436, 0.0036),
+        ("Skyhawk", -5.0198, 0.5553, 0.1101, 0.0436, 0.0046),
         ("SP", -4.887, 0.465, 0.136, 0.146, 0.029),
     )
     result = []
@@ -1165,23 +1176,35 @@ def fin_title(side, charts=None):
                 False,
             )
         )
+    # Narrow negative space separates the script from the block capitals.
+    word, y, z, height, advance, _ = lines[0]
+    surround = title_ribbons(word, y, z, height, advance, .011, side)
+    result.append(("ScriptMargin", "MatLiveryWhite", surround, .00083, .06, False, False))
     # Narrow two-colour sweep across the block letters, under the script.
     _, y, z, _, width, _ = lines[1]
     path = [(y + side * dx * width, z + dz) for dx, dz in (
-        (-.90, .062), (-.66, .054), (-.46, .053), (-.23, .060),
-        (.23, .094), (.51, .109), (.78, .114), (1.04, .112),
+        (-.904, .064), (-.793, .046), (-.52, .043), (-.23, .053),
+        (.23, .092), (.51, .107), (.64, .110), (.77 if side < 0 else .846, .111),
     )]
     for label, mat, radius, lift in (
         ("FlashEdge", "MatLiveryWhite", .008, .00067),
         ("FlashLine", "MatLiveryMaroon", .004, .00079),
     ):
         trace = _stroke_ribbon(catmull_rom_2d(path, 3), radius)
+        for a,b in trace:
+            for i,(left,right) in enumerate(zip(a,b)):
+                t = i/(len(a)-1)
+                r = .08+.92*min(1., t*5., (1-t)*3.7)
+                a[i],b[i] = [tuple((p+q+s*r*(p-q))/2 for p,q in zip(left,right))
+                             for s in (1,-1)]
         result.append((label, mat, trace, lift, .06, False, False))
     if charts:
         flank = "port" if side < 0 else "starboard"
         for name, _, polys, *_ in result:
             # The narrow two-colour stroke is printed on the SP stencil.
             key = "SP" if name.startswith("Flash") else name
+            if key == "ScriptMargin":
+                key = "Skyhawk"
             matrix = charts[key][flank]["template_to_yz"]
             for i, pair in enumerate(polys):
                 polys[i] = tuple([

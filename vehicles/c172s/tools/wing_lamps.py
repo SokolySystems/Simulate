@@ -31,7 +31,7 @@ def _window(assembly):
     # are square to the retaining strap. The opposite wing has no cut.
     inner,outer = wd.lights.aperture_x
     for j,k in enumerate(q[1:-1],1):
-        inset = [.0,.0,.001,.004,.013][abs(j-5)]
+        inset = [0.,.0006,.0027,.0088,.026][abs(j-5)]
         stations = np.r_[2.645,inner+inset,np.linspace(inner,outer,6)[1:]]
         for i,x in enumerate(stations,1):
             p[ids[i,j]] = surface(-x,k)
@@ -40,13 +40,41 @@ def _window(assembly):
     # Change ownership of whole triangles, including their shading normals.
     window = ids[2:8,1:-1]
     take = np.isin(f,window).all(axis=1)
-    used,remap = np.unique(f[take],return_inverse=True)
     if take.sum()!=2*(window.shape[0]-1)*(window.shape[1]-1):
         raise ValueError("Incomplete landing light aperture")
+    p,n,f,take = rolled_corner(p,n,f,take,window[0])
+    used,remap = np.unique(f[take],return_inverse=True)
     lens = assembly.group("Airframe/WingLights","cabin_glass")("CoverGlass","LandingLightCover")
     lens.add(p[used],remap,n[used])
     wing.points,wing.normals,wing.faces = [p],[n],[f[~take]]
     return p[ids], n[ids]
+
+
+def rolled_corner(p,n,f,take,edge):
+    """Subdivide both triangles sharing each arc so the aperture stays welded."""
+    line = p[edge]
+    tangent = np.gradient(line,axis=0)
+    tangent[0], tangent[-1] = .026*X, -.026*X
+    for j,(a,b) in enumerate(zip(edge,edge[1:])):
+        faces = np.flatnonzero(np.any(f==a,axis=1) & np.any(f==b,axis=1))
+        if len(faces)!=2 or take[faces].sum()!=1:
+            raise ValueError("Unpaired frame and lens")
+        indices = [a,len(p),len(p)+1,b]
+        for u in (1/3,2/3):
+            v = 1-u
+            pt = (v*v*(1+2*u)*p[a] + u*u*(1+2*v)*p[b] +
+                  u*v*(v*tangent[j]-u*tangent[j+1]))
+            p = np.vstack((p,pt))
+            n = np.vstack((n,unit(v*n[a]+u*n[b])))
+        for face in faces:
+            k = list(f[face]).index(a)
+            order = indices if f[face,(k+1)%3]==b else indices[::-1]
+            opposite = next(i for i in f[face] if i not in (a,b))
+            triangles = [[u,v,opposite] for u,v in zip(order,order[1:])]
+            f[face] = triangles[0]
+            f = np.vstack((f,triangles[1:]))
+            take = np.r_[take,take[face],take[face]]
+    return p,n,f,take
 
 
 def _straps(part,p,n):
