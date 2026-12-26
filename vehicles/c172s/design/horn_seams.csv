@@ -1,0 +1,11 @@
+run,host,x1_mm,y1_mm,x2_mm,y2_mm,source
+port tip,BalanceHorn,-1638,64,-1650,-2,0474
+port tip,BalanceHorn,-1650,-2,-1661,-101,0449 0474
+port tip,BalanceHorn,-1661,-101,-1660,-318,0449
+port return,BalanceHorn,-1638,64,-1659,155,0449
+port lap,BalanceHorn,-1650,0,-1566,1,0474
+starboard tip,BalanceHorn,1630,150,1633,16,0451 0475
+starboard tip,BalanceHorn,1633,16,1637,-40,0451 0475
+starboard tip,BalanceHorn,1637,-40,1659,-316,0451 0475
+starboard lap,BalanceHorn,1637,-40,1566,-40,0451 0475
+starboard panel,Surface,1559,-24,1513,-23,0451 0475

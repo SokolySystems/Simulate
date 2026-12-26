@@ -68,7 +68,7 @@ def traces(stage):
         xs = []
         for station,q,z in zip(stations,sections,low+fraction*(.504-low)):
             run = cut(q,2,z)
-            if len(run)==0 and 200<=station<=215 and fraction==.50:
+            if len(run)==0 and 200<=station<=225 and fraction==.50:
                 # Mid-height crosses the stabilizer opening. Test the vertical
                 # generator immediately below the root instead of the void.
                 run = cut(q,2,.245)

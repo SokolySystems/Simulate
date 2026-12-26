@@ -4,6 +4,9 @@ Stations are millimetres aft of the aircraft origin. The outer cut, the
 movable pressing and the clear throat are three separate nested curves.
 """
 
+import json
+from pathlib import Path
+
 import numpy as np
 
 from skin_mesh import grid, patch, stud
@@ -36,9 +39,9 @@ def perimeter(corners, radii):
 STATIONS = np.array([600, 700, 800, 960, 1160, 1370, 1600, 1780, 1884, 1975])
 HEIGHTS = np.array([0.04, 0.065, 0.1, 0.15, 0.22, 0.29, 0.36, 0.43, 0.5, 0.6, 0.72, 0.83, 0.94, 1.08, 1.2])
 BREADTH = np.array([
-    [547.94, 549.96, 551.01, 551.87, 552.03, 552.06, 552.08, 552.19, 552.11, 551.17, 551.20, 550.06, 548.02, 545.00, 541.01],
-    [469.70, 498.69, 520.44, 535.16, 543.34, 546.86, 550.74, 555.04, 558.79, 556.79, 557.37, 554.59, 550.98, 545.35, 538.98],
-    [446.74, 481.63, 507.00, 523.71, 533.68, 538.51, 543.24, 548.10, 552.06, 553.22, 553.42, 550.88, 545.81, 538.88, 531.21],
+    [547.94, 549.96, 551.01, 551.87, 552.03, 552.06, 552.08, 552.19, 552.11, 551.17, 551.20, 555.06, 555.02, 551.00, 544.01],
+    [469.70, 498.69, 520.44, 535.16, 543.34, 546.86, 550.74, 555.04, 558.79, 556.79, 557.37, 560.59, 558.98, 551.35, 541.98],
+    [446.74, 481.63, 507.00, 523.71, 533.68, 538.51, 543.24, 548.10, 552.06, 553.22, 553.42, 553.88, 549.81, 542.88, 533.21],
     [435.95, 469.43, 492.01, 506.74, 516.73, 522.15, 527.62, 531.61, 534.64, 538.85, 540.85, 538.50, 532.26, 523.55, 514.23],
     [414.11, 447.29, 470.04, 484.97, 494.82, 500.20, 505.15, 508.01, 509.83, 514.34, 517.07, 513.16, 505.85, 495.81, 487.18],
     [388.92, 419.09, 444.85, 463.45, 471.59, 475.02, 478.64, 480.25, 480.95, 482.65, 482.73, 480.87, 476.31, 467.33, 458.99],
@@ -78,7 +81,7 @@ def keel(s):
                      [-499,-486,-474,-461,-449,-437,-425,-415,-406,-395,-384,-326,-301,-286,-273,-200])
 
 
-def flank(s,z):
+def _wall(s,z):
     """Evaluate the same doubly curved former on the hatch and opposite skin."""
     s,z = np.broadcast_arrays(s,z)
     s = np.maximum(s,600.)
@@ -87,28 +90,64 @@ def flank(s,z):
     return ((longitudinal(s)@BREADTH)*transverse(h)).sum(-1)
 
 
+# FS, bottom run from the extended tangent (mm), rise (mm), Lamé power.
+# Lower tangencies measured together in 0446, 0453, 0449, 0451, 0469 and 0473.
+ROLL = np.array([
+    [65.33, 95.5, 55.6, 2.032],
+    [68, 157.1, 88.7, 2.223],
+    [74, 206.9, 115.4, 2.394],
+    [86, 216.2, 113.3, 2.443],
+    [97, 200.0, 125.2, 2.382],
+    [106, 192.5, 133.6, 2.019],
+    [115, 168.7, 137.1, 1.659],
+    [126, 136.1, 134.6, 1.491],
+    [142, 104.3, 143.4, 1.405],
+    [160, 90.9, 144.5, 1.447],
+    [178, 87.3, 140.0, 1.468],
+    [190, 87.4, 133.2, 1.437],
+    [205.812, 89.5, 124.9, 1.417],
+    [228.69, 82.0, 115.3, 1.474],
+])
+roll_basis = basis(ROLL[:,0])
+
+
+def roll(fs):
+    """Interpolate the three section parameters through the full set of frames."""
+    return np.moveaxis(roll_basis(np.clip(fs, ROLL[0,0], ROLL[-1,0])) @ ROLL[:,1:], -1, 0)
+
+
+def inset(level, run, power):
+    """Horizontal distance from the tangent, level zero at keel and one at web."""
+    return run*(1-(1-np.clip(1-level,0.,1.)**power)**(1/power))
+
+
+def flank(s,z):
+    """Carry the side tangent through the lower hatch corners into the belly."""
+    s,z = np.broadcast_arrays(s,z)
+    run,rise,power = roll((s+1107.28)/25.4)
+    tangent = keel(s)+rise
+    width = _wall(s,z)
+    if np.all(z>=tangent):
+        return width
+    slope = _wall(s,tangent+.5)-_wall(s,tangent-.5)
+    d = tangent-z
+    return np.where(d<=0, width, _wall(s,tangent)-slope*d-inset(1-d/rise,run,power))
+
+
 def pan(row, hand):
-    """Run the horizontal belly into the common web tangent with a cubic return."""
+    """Sample the common section up to the material join below the hatch."""
     s = -row[0,1]*1000
     low = row[0,2]*1000
-    # At the aft doorpost the lower sill determines where the radius ends.
-    z = keel(s)+.04*(504-keel(s))
-    z += 23*np.clip((825-s)/225,0,1)**2
-    w = flank(s,z)
-    slope = flank(s,z+.5)-flank(s,z-.5)
-    rise = z-low
-    run = max(60.,rise*(1.68+max(0.,slope)))
-    start = w-run
-    t = np.linspace(0,1,7)
-    u = 1-t
-    row[:6,0] = hand*.001*start*np.linspace(0,1,6)
-    row[:6,2] = low*.001
-    row[5:,0] = hand*.001*(start + run*(1-u**3-1.24*t*u*u) - 1.42*rise*slope*t*t*u)
-    row[5:,2] = .001*(low+rise*(t**3+1.58*t*t*u))
+    rise = .04*(504-keel(s)) + 23*np.clip((825-s)/225,0,1)**2
+    t = np.linspace(0,1,7)**2
+    row[5:,0] = hand*.001*flank(s,keel(s)+t*rise)
+    row[5:,2] = .001*(low+t*(keel(s)+rise-low))
+    row[:5,0] = row[5,0]*np.arange(5)/5
+    row[:5,2] = low*.001
 
 
 def form_pan(mesh, cone, floor, j, hand):
-    """Join the pan to the cone and carry the roll to the last ring before FS 120."""
+    """Join the pan to the cone and share the first two rings."""
     rows = mesh.points[j].reshape(-1,12,3)
     for row in rows[:len(floor)-1]:
         pan(row,hand)
@@ -132,7 +171,15 @@ def form_pan(mesh, cone, floor, j, hand):
         ring[indices,0] = hand*.001*flank(-1000*y,1000*z)
     n = unit(np.cross(np.gradient(rings,axis=0),np.roll(rings,-1,1)-np.roll(rings,1,1)))
     normals = cone.normals[0].reshape(rings.shape)
-    normals[:2,ids] = n[:2,ids]*np.sign(np.sum(normals*n))
+    outward = np.sign(np.sum(normals*n))
+    normals[:2,ids] = n[:2,ids]*outward
+    # The forming jig has very different pitches along the arc. Recompute
+    # the normal on each finished generator, including the shared pan seam.
+    valid = rings[:,0,1] > -4.14
+    i = np.flatnonzero(valid)
+    normals[i[:,None],ids[:16]] = n[i[:,None],ids[:16]]*outward
+    mesh.normals[j].reshape(rows.shape)[0] = normals[0,ids[:12]]
+
 
 
 def jambs(flank):
@@ -250,8 +297,10 @@ def luggage_latch(hw, fixed, door, marks):
 
 def details(wall,edge,heads,lap):
     """Lap the moving frame into the shelf below the quarter light."""
+    path = Path(__file__).resolve().parents[1] / "design/fixture_features.json"
+    shoulder = json.loads(path.read_text())["quarter_lap"]["aft_z_mm"]
     for run in (
-        [(584,199),(837,198),(1012,198),(1185,198)],
+        shoulder,
         [(1518,338),(1571,375),(1624,402),(1664,424),(1694,449)],
         [(1694,449),(1680,411),(1669,375),(1651,307),(1640,271),(1633,265)],
         [(1208,276),(1248,294),(1519,294),(1602,294),(1620,294),(1627,289),(1629,267)],

@@ -1,5 +1,8 @@
 """Skyhawk dorsal antenna housing, screws and maintenance marking from 0447 and 0468."""
 
+import csv
+from pathlib import Path
+
 import numpy as np
 from skin_mesh import grid, patch, stud
 from surfaces import circle, unit
@@ -48,18 +51,21 @@ def warning(ink, point):
 
 def dorsal_receiver(part, hardware, cone):
     """Fit a rolled radome to a level flange and turn the lower seal down to the cone."""
-    # Resolve the mounting plane from the broad view as well as the macro.
-    normal = unit(np.array([-0.035760, -0.075240, 0.996524]))
-    lateral = unit(np.cross([-.028773, .996826, .074230], normal))
+    with (Path(__file__).resolve().parents[1] / "design/receiver_seat.csv").open() as f:
+        row, = csv.DictReader(f)
+
+    def values(*keys):
+        return np.array([float(row[key]) for key in keys])
+
+    origin = .001 * values("x_mm", "y_mm", "z_mm")
+    normal = unit(values("nx", "ny", "nz"))
+    lateral = unit(values("ux", "uy", "uz"))
     basis = np.stack((lateral, np.cross(normal, lateral)))
-    # Tangential adjustment from 0447 and 0468. Recast the flange below.
-    origin = np.array([-0.144593, -2.090463, 0.218875])
-    # The local drawing uses a half hole pitch of 19.21 units. The paired
-    # projections give a 43.1 mm forward pitch in aircraft space.
-    unit_m = 0.00112277
+    pitch = .001 * values("pitch_x", "pitch_y")
+    rise = .001 * float(row["pitch_z"])
 
     def point(xy, height):
-        return origin + unit_m * (xy @ basis + height * normal)
+        return origin + (xy * pitch) @ basis + height * rise * normal
 
     # The housing narrows aft. Inset the rolled sections along the plan
     # normals to keep the corner radius independent of local width.
@@ -68,7 +74,7 @@ def dorsal_receiver(part, hardware, cone):
     base = np.column_stack((c * width + 0.04 - 0.49 * s, 55.95 * s - 7.88))
     d = np.roll(base, -1, axis=0) - np.roll(base, 1, axis=0)
     inward = np.column_stack((-d[:, 1], d[:, 0])) / np.linalg.norm(d, axis=1)[:, None]
-    rolls = [(0, 1.8), (0.4, 6), (1.4, 9), (2.8, 10.8), (4.6, 12.05), (5.45, 12.4)]
+    rolls = [(0, 1.8), (0.4, 6), (1.4, 9), (2.8, 10.8), (4.6, 12.05), (4.88, 12.4)]
     rings = [point(base + inward * inset, z) for inset, z in rolls]
     foot = [cone.point(p[:2], 1, -0.0008) for p in rings[0]]
     hardware("DoorSeal").loft([foot, rings[0]], caps=False)
@@ -76,17 +82,16 @@ def dorsal_receiver(part, hardware, cone):
     dome.loft(rings, caps=False)
     c, s = circle(18)
     holes = []
-    for sign in (-1, 1):
-        for x, y in ((19.21, 28.35), (19.61, -13.57)):
-            centre = np.array([sign * x, y])
-            radial = np.column_stack((c, s))
-            rim = point(centre + 4.91 * radial, 12.4)
-            recess = point(centre + 4.63 * radial, 11.94)
-            grid(dome, [rim, recess], wrap=True)
-            seat = point(centre + 4.55 * radial, 10.22)
-            grid(hardware("DoorSeal"), [recess, seat], wrap=True)
-            hardware("DoorSeal").cap(seat)
-            stud(hardware("Fasteners"), point(centre, 10.30), normal, 4.42 * unit_m)
-            holes.append(rim)
+    for i in ("2", "4", "1", "3"):
+        centre = values("x" + i, "y" + i)
+        radial = np.column_stack((c, s))
+        rim = point(centre + 4.91 * radial, 12.4)
+        recess = point(centre + 4.63 * radial, 11.94)
+        grid(dome, [rim, recess], wrap=True)
+        seat = point(centre + 4.55 * radial, 10.22)
+        grid(hardware("DoorSeal"), [recess, seat], wrap=True)
+        hardware("DoorSeal").cap(seat)
+        stud(hardware("Fasteners"), point(centre, 10.30), normal, 4.42 * min(pitch))
+        holes.append(rim)
     patch(dome, rings[-1], holes, axes=basis.T)
     warning(hardware("Seam", "PaintWarning"), point)

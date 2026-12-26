@@ -14,22 +14,15 @@ from skin_fittings import door_latch, refuelling_plate
 from skin_baggage import luggage_latch
 import skin_doors
 from skin_mesh import Cast, Fasteners, stud
+from skin_nose import bowl_seat
 from skin_rivets import lap
 from surfaces import Mesh, X, Y, Z, rounded
-
-
-def drilling():
-    """Revised positions on the final station drawing. Keep the survey IDs."""
-    with (Path(__file__).resolve().parents[1] / "design/rows5.csv").open() as stream:
-        return {r["id"]: (r["host"], .001*np.array([float(r["y_mm"]),float(r["z_mm"])]),
-                          .001*float(r["radius_mm"])) for r in csv.DictReader(stream)}
 
 
 def survey():
     """Read the fixed sheet locations, preserving feature IDs in fabrication order."""
     with (Path(__file__).resolve().parents[1] / "design/front_features.csv").open() as stream:
         marks = {}
-        seats = drilling()
         for row in csv.DictReader(stream):
             key = row["id"]
             if key in marks or key[0] not in ("P", "S"):
@@ -39,21 +32,7 @@ def survey():
             if row["chart"] != chart:
                 raise ValueError(f"Wrong chart for {key}")
             uv = .001 * np.array([float(row["a_mm"]), float(row["b_mm"])])
-            # Transfer the network picks onto the current pattern. The
-            # survey used the earlier handle and step layout as its zero.
-            if key.startswith("P.") and key.split(".")[1] in ("latch","pan","lock","handle"):
-                uv += [-.023, .012]
-            elif ".step." in key:
-                uv += [.015, .002]
-            elif row["kind"] == "button":
-                uv += [0, .016]
-            if row["kind"] == "rivet" and -.355 < uv[1] < .610:
-                # Carry the jamb drill line onto the fixed bank. Keep a
-                # 9 mm land for the dimpled head and the return bend.
-                a,b = np.array(skin_doors.SHUT)[[0,3]]*.001
-                uv[0] = max(uv[0], a[0]+(uv[1]-a[1])*(b[0]-a[0])/(b[1]-a[1])+.009)
-            if key in seats and seats[key][0] == "front":
-                uv = seats[key][1]
+            # Final chart coordinates include the fixed jamb lands and hatch shift.
             marks[key] = (uv, row["kind"], .001 * float(row["radius_mm"] or 0), xy)
     return marks
 
@@ -155,17 +134,29 @@ def baggage(assembly, wall, frames):
     heads = Fasteners(frames("Rivet", "BaggageHeads"))
     fixed = assembly.group("Airframe/ExteriorHardware", "cabin_exterior")
     marks = {}
-    extra = Fasteners(frames("Rivet","CheekAndQuarter"))
-    for key,(host,uv,radius) in drilling().items():
-        if host == "bag":
-            marks[key] = uv
-        elif key in ("bagBolt", "bagTop"):
-            stud(fixed("Fasteners", "BaggageStuds"), *wall.seat(uv, -1),
-                 .005 if key == 'bagTop' else .004, recessed=True)
-        elif host in ("body","extra"):
-            batch = heads if host == "body" else extra
-            batch.head(*wall.seat(uv, -1), radius)
+    with (Path(__file__).resolve().parents[1] / "design/baggage_features.csv").open() as stream:
+        for row in csv.DictReader(stream):
+            key = row["id"]
+            uv = .001 * np.array([float(row["y_mm"]), float(row["z_mm"])])
+            if row["host"] == "bag":
+                marks[key] = uv
+            elif key in ("bagBolt", "bagTop"):
+                stud(fixed("Fasteners", "BaggageStuds"), *wall.seat(uv, -1),
+                     .005 if key == 'bagTop' else .004, recessed=True)
+            else:
+                heads.head(*wall.seat(uv, -1), .00255)
     luggage_latch(assembly.group(path, "cabin_exterior"), fixed, door, marks)
+
+
+def supplemental_rows(frames, wall):
+    """Resolve the lower cowl and quarter rows separately from the fixed jamb survey."""
+    heads = Fasteners(frames("Rivet", "CheekAndQuarter"))
+    path = Path(__file__).resolve().parents[1] / "design/supplemental_features.csv"
+    with path.open() as stream:
+        for row in csv.DictReader(stream):
+            side = -1 if row["id"].startswith("P.") else 1
+            uv = .001 * np.array([float(row["y_mm"]), float(row["z_mm"])])
+            heads.head(*wall.seat(uv, side), .001 * float(row["radius_mm"]))
 
 
 def pitot_flange(assembly):
@@ -189,12 +180,14 @@ def install(assembly):
     seams = assembly.group("Airframe", "cabin_exterior")("Seam", "LapJoints")
     # Upper shoulder washers and crosses seen edge-on in 0437 and 0440.
     bowl = Cast(meshes["Airframe/NoseBowl/WhitePaint"], 1)
-    for z, x in ((.17128, -.35378), (.21091, -.25336), (.16227, .34081)):
+    for side, key in ((-1, "upperScrew"), (-1, "shoulder"), (1, "upperScrew")):
+        z, x = bowl_seat(side, key, "shoulder")
         p, n = bowl.seat((z, x), 1)
         hw("Brushed", "BowlWashers").bar(p - .0007*n, p + .0004*n, .0098, 20)
         stud(hw("Fasteners", "BowlDrives"), p, n, .0052)
     pitot_flange(assembly)
     baggage(assembly, wall, frames)
+    supplemental_rows(frames, wall)
     features = survey()
     static_placard(hw, wall, features["P.placard.0"][0])
     for key, (uv, kind, radius, xy) in features.items():

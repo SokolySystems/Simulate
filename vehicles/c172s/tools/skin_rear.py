@@ -17,12 +17,12 @@ from surfaces import Mesh, X, Y, Z, unit
 # Ordered tangencies from the common port/starboard photo fit. The side light
 # has a small aft bottom radius and a much longer transition at its top.
 SIDE = np.array([
-    (629.1,339.6), (630.3,308.2), (641.9,281.4), (671.4,273.8),
-    (757.6,272.2), (916.1,280.7), (1098.1,302.2), (1242.3,328.4),
-    (1309.1,347.9), (1347.6,372.7), (1359.6,406.9), (1345,438.4),
-    (1280.4,514), (1208.2,579.1), (1132,598.7), (970.1,609.2),
-    (799.9,610.8), (674.9,607.6), (640.1,597.6), (628.2,571.8),
-    (627,531.8), (626.8,440.4),
+    (630.1,340.3), (632.1,309.6), (645.2,283.2), (672.7,274.4),
+    (757.9,272.6), (916.2,281.1), (1098.2,302.3), (1242.6,328.4),
+    (1310.0,348.2), (1349.2,372.8), (1361.5,407.1), (1346.2,438.9),
+    (1280.7,514.4), (1208.6,579.6), (1131.9,597.0), (969.9,607.2),
+    (799.9,609.9), (675.5,606.7), (640.4,596.8), (628.7,571.3),
+    (627.7,531.7), (627.2,440.6),
 ], float)
 
 
@@ -84,14 +84,14 @@ def rear_sheet(hem):
     # are part of the same transparent sheet as the central field.
     r = np.linspace(0,1,33)
     top = np.empty((len(r),3))
-    top[:,1] = hem[1]-.029-.050*r**4
-    top[:,2] = hem[2]-.011-.020*r**2-.029*r**8
+    top[:,1] = hem[1]-.029-.044*r**4
+    top[:,2] = hem[2]-.011-.020*r**2-.018*r**8
     top[:,0] = r*side_points(*top[-1,1:],1)[0]
     # The lower frame turns into the cabin on the two sides. Its soft bend
     # is seen nearly end-on in 0451 and close to tangent in 0467.
     shape = np.array([
-        (0,1716,506), (94,1713,504), (185,1706,500), (267,1688,493),
-        (339,1666,480), (394,1631,460), (432,1582,441), (453,1529,426),
+        (0,1718,505), (94,1714,503), (185,1706,499), (267,1688,493),
+        (339,1667,480), (394,1632,460), (432,1583,441), (453,1529,426),
         (flank(1469,416),1469,416),
     ])
     foot = cubic(np.linspace(0,1,len(shape)),shape,r,start=[756,0,0])*[.001,-.001,.001]
@@ -101,9 +101,13 @@ def rear_sheet(hem):
     # reaching the lower frame. Ease the crown into the fixed deck
     # without moving the side tangent or dipping under the cone.
     v = t[:,:,0]
-    bow = .045+.14*r**2-.070*r**4-.039*v*(1-r**2)**2
+    bow = .021+.215*r**2-.095*r**4-.016*v*(1-r**2)**2
+    bow += .21*r**2*(1-r**2)*(1-v)**2
     rows[:,:,2] += bow*v*(1-v)
-    rows[:,:,1] -= .060*r[None,:]**2*t[:,:,0]*(1-t[:,:,0])
+    # In side views the front edge leans into the sill. The oblique
+    # 0467 view constrains the tangent at the very end of that turn.
+    sweep = .050*r**2-.180*r**4*v**3+.102*r**2*(1-r**2)*(1-v)
+    rows[:,:,1] -= sweep*v*(1-v)
     y,z = rows[:,-1,1:].T
     edge = .001*flank(-1000*y,1000*z)
     rows[:,:,0] += (edge-rows[:,-1,0])[:,None]*r**5

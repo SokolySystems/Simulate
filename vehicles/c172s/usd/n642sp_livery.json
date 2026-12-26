@@ -82,8 +82,8 @@
     "gap_h": 0.215,
     "port_gap_h": 0.204,
     "slant": 0.547,
-    "baseline_slope": 0.007,
-    "port_baseline_slope": 0.009,
+    "baseline_slope": 0.035028,
+    "port_baseline_slope": 0.041088,
     "port_offset_yz": [-0.0277, -0.0007],
     "center_yz": [-3.1459, -0.2006],
     "standoff_offset_m": 0.00015

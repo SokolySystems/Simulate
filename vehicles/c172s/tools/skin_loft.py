@@ -44,16 +44,24 @@ def _section(station):
     z0 = keel(s)
     # The bottom straight and its corner share the last tangent.
     runs = np.array([0,.18,.36,.54,.72,.86,1.])
-    arc = np.linspace(0,np.pi/2,6)[1:]
-    bottom = (w-r)*runs
-    x = np.c_[bottom, w-r*(1-np.sin(arc))]
-    z = np.c_[np.zeros_like(bottom)+z0, z0+r*(1-np.cos(arc))]
     rise = .114 + (.083-.114)*f
     side = z0+r+(.504-rise-z0-r)*np.array([.062,.136,.22,.307,.394,.481,
                                            .568,.655,.742,.829,.916,1.])
     angle = np.linspace(0,np.pi/2,10)[1:]
-    x = np.c_[x,w+np.zeros_like(side),w*np.cos(angle)]
-    z = np.c_[z,side,.504-rise*(1-np.sin(angle))]
+    x = np.c_[np.zeros((len(s),12)),w+np.zeros_like(side),w*np.cos(angle)]
+    z = np.c_[np.zeros((len(s),12)),side,.504-rise*(1-np.sin(angle))]
+    # Same section as the hatch and pan. Space the material samples in
+    # finished height, undoing the keel lift that _develop applies below.
+    from skin_baggage import roll, inset
+    run, height, power = roll(s)
+    lift = .024*_smooth((s-47)/45)*np.clip((205.812-s)/98,0.,1.)
+    level = z-z0-lift
+    level[:,:7] = 0
+    level[:,7:15] = np.minimum(1.,level[:,15:16]/.155)*np.array(
+        [.0016,.006,.013,.023,.035,.058,.089,.122])
+    z = z0+np.minimum(level/(1-lift/.041),level+lift)
+    x[:,:16] = w - .001*inset(level[:,:16]/(.001*height),run,power)
+    x[:,:7] = (w-.001*run)*runs
     # The saddle returns around the tube only behind the stabilizer spar.
     k = np.clip((s-205.812)/24.4,0,1)
     x *= 1-.89*k**5

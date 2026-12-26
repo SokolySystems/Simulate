@@ -1,0 +1,23 @@
+id,chart,a,b,photo
+P.stud1,return,1.0,-3.2,0438 0439
+P.stud2,return,2.2217,-2.83,0438 0439
+P.stud3,return,4.2828,-0.729,0438 0439
+P.lipBolt,face,-13.35,-9.15,0437 0438 return limit
+P.crownScrew,face,7.275,11.081,0437
+P.topBolt,face,17.926,11.194,0437
+P.rimScrew,frame,-1.699,1.093,0441
+S.stud1,return,1.0,-3.2,0440
+S.stud2,return,2.21,-1.1,0440
+S.stud3,return,4.2931,-1.582,0440
+S.lipBolt,face,0,-3.5,0457 return limit
+S.crownScrew,face,-22.22,17.91,0440
+S.topBolt,face,-15.5,10.6,0437 reflected 0440 outside
+S.rimScrew,frame,4.54,0.05,0441
+P.upperScrew,shoulder,177.99,-364.2,0437
+S.upperScrew,shoulder,172.9,360.6,0440
+P.shoulder,shoulder,210.91,-253.36,0437 outside carry
+induction,frame,0,-5.95,0437 0441
+P.shieldTop,shield,210.65,20.75,0437
+P.shieldPitch,shield,27.54,0.19,0437
+P.shieldUpper,shield,216.88,0.30,0437
+P.shieldLower,shield,241.65,-32.69,0437

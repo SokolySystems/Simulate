@@ -67,35 +67,43 @@ def _cabin_roof(x, y, z):
     return y+.014, z+.050 - .000017*(y-.44942)
 
 
-def _tailplane(x, y, z):
-    """Reference the neutral stabilizer chord to the pivot at every rib."""
+def tail_station(a):
+    """Distance from centreline through each bearing web, in metres."""
+    return a + np.interp(a, [.20,.476,.556,.78,.87,1.45,1.54,1.727],
+                         [0,.038,.038,.019,.019,.017,.017,0])
+
+
+def _tailplane(x, y, z, part="tail"):
+    """Transfer fixed sheet, elevator and hinge hardware from their common jig."""
     a = abs(x)
-    turn = _blend(a,.62,.17)
-    blend = np.clip((a - .175) / 1.28, 0, 1)
-    setback = .043 + .009 * np.clip((a - .404) / .275, 0, 1)
-    length = .746 - .211*a - setback*6.75*blend*(1-blend)**2
-    height = .0445 - .0215*a + .040*turn
-    frac = np.clip((y+4.85-.05)/(length-.05),0,1)
-    # The balance horn and elevator keep their original hinge clearances.
-    correction = height*frac * (1-_blend(a,1.539,1.543))
-    # Registered 0449/0451 and 0475. Carry the sweep change through
-    # the balance pocket. Keep the pin and rolled hinge section rigid.
     run = y+4.85
-    leading = .029*np.clip((1.727-a)/1.55,0.,1.)*_blend(run,.07,.68)
+    fixed = part in ("Airframe/Stabilizer", "Airframe/TailServices/StabilizerLap")
+    if fixed:
+        return run-4.762, z+.586
+    bearing = part.rsplit("/", 1)[-1] in (
+        "Elevator", "Bushing", "Clevis", "TorqueTube", "RootRing", "RootSeat",
+        "RootBush", "RootSleeve", "BearingShield", "RootLink", "RootPivot",
+        "RootBolts", "RootLug", "RootCollar", "BrakeSteel", "Brushed", "Fasteners")
     horn = .024*_blend(a,1.32,1.54)*_blend(run,.035,.14)
-    # The aft hem picks in 0451 and 0475 constrain a straight taper.
-    # Finish the transition ahead of the trim hinge to keep it straight.
-    hem = (.008+.018*a)*_blend(run,-.06,-.235)
-    # 0469 and 0473 constrain the lower tangent inboard, 0449 and
-    # 0475 the tip arc. Take out part of the inboard setback, retain
-    # the root station, and end the cap on the same incidence line.
-    chord = run + leading + horn + hem
-    v = np.clip((a-.175)/1.28, 0., 1.)
-    nose = _blend(chord, .195, np.maximum(.305, .725-.275*(a-.17)))
-    sweep = .024*6.75*v*(1-v)**2 - .020*_blend(a,.88,1.54)
-    chord += nose*sweep
-    correction += .011*nose*_blend(a,1.539,1.543)
-    return chord-4.762, z+.22+.366 - correction - np.tan(np.deg2rad(3.5))*chord
+    aft = _blend(run,-.06,-.235)
+    chord = run + horn + (.008+.018*a)*aft
+    drop = 0.
+    if not bearing:
+        if "Elevator" in part:
+            # Keep the circular roll 17 mm below the pin. The neutral
+            # hem is 12.5 mm above the jig, on the -3.5 degree chord.
+            chord += (-.015+.016*a)*aft
+            drop = .017 + .0073*np.clip(-run / (.545-.123*(a-.211)), 0., 1.)
+        else:
+            chord += .007*_blend(run,.008,.035)
+            drop = .017
+    height = z+.586-drop-np.tan(np.deg2rad(3.5))*chord
+    if part == "Airframe/Rivets/Tail":
+        # Web rivets land on the return. The remaining heads were cast
+        # directly against the new section before placement.
+        chord = np.where(run>.05, run, chord)
+        height = np.where(run>.05, z+.586, height)
+    return chord-4.762, height
 
 
 def _body(y, z):
@@ -226,13 +234,11 @@ def map_point(part, point):
                      part.rsplit("/",1)[1] in ("Enamel", "Seam", "Fasteners", "Brushed", "IdentificationPlate"))
             by += np.where((y > -4.22) & (z < 0), 0., shift) if cover else shift
         if part == "tail" or "Elevator" in part or "Stabilizer" in part:
-            by, bz = _tailplane(x,y,z)
+            by, bz = _tailplane(x,y,z,part)
         elif part == "Airframe/Rivets/Tail" or "TailServices" in part:
             # The same batches include both fin and stabilizer fittings.
-            ty, tz = _tailplane(x,y,z)
+            ty, tz = _tailplane(x,y,z,part)
             mask = (z < -.025) & ((a > .08) | (y < -4.72)) & (y < -4.05)
-            if part.endswith(("/Saddle", "/SaddleScrewsDark")):
-                mask = np.ones_like(mask)
             if cover:
                 mask &= y < -4.22
             if "Fin" not in part and "Dorsal" not in part and "Shoe" not in part:
@@ -257,8 +263,7 @@ def map_point(part, point):
         tail = mask
     else:
         tail = False
-    dx = np.interp(a,[.20,.476,.556,.78,.87,1.45,1.54,1.727],
-                   [0,.038,.038,.019,.019,.017,.017,0])
+    dx = tail_station(a)-a
     dx = _mix(dx, .017*_blend(a,.2,.33)*_blend(a,1.727,1.54),
               _blend(y+4.85,-.10,-.23))
     bx += np.where(tail,np.sign(x)*dx,0.)
