@@ -87,9 +87,13 @@ def navigation(parts, hardware, fin, side, label, *, station_map=None):
     # The catalogue does not dimension the boot. In the station-frame
     # skin locate the equipment arm at the element entry, keeping the
     # photographed rod tips and the original 21 mm screw offset.
-    z = 1.324
+    z = 1.319
     normal = side * X
-    tip = side * 0.4949 * X - 5.7791 * Y + 1.289 * Z
+    # IPC 34-50 dipole. The far tip is clear of the rudder in 0452.
+    # 0448 resolves the port length. The hidden starboard depth uses
+    # the same span and the independent starboard sight line of 0452.
+    tip = np.array([side*.444, -5.817 if side < 0 else -5.797,
+                    1.303 if side < 0 else 1.302])
     screw_y = NAV_Y
     for _ in range(5):
         centre = screw_y - 0.021
@@ -117,17 +121,18 @@ def navigation(parts, hardware, fin, side, label, *, station_map=None):
     # The single dipole sits within the fin. Only its two side boots and
     # the elements emerge through the skin (IPC 34-50-00, items 75–77).
     hardware("DoorSeal").loft([plate(0.063, 0.024, d) for d in (-0.002, 0.002)])
-    mount = parts("AntennaWhite", "VorMount" + label)
+    mount = parts("HardRubber", "VorMount" + label)
     mount.loft([plate(0.061, 0.022, 0.001), plate(0.061, 0.022, 0.007),
                 plate(0.058, 0.020, 0.009)])
     screw = fin.point((screw_y, z), side, 0.008)
     hardware("Brushed").bar(screw, screw + 0.003 * normal, 0.004, 10)
     mount.revolve(origin, axis, [(0, 0.010), (0.010, 0.010), (0.029, 0.007)], 12)
     hardware("Fasteners").bar(origin + 0.026 * axis, origin + 0.042 * axis, 0.006, 8)
-    rod = parts("AntennaWhite", "VorElement" + label)
+    rod = parts("BrakeSteel", "VorElement" + label)
     shaft = zip(np.linspace(.037, length - .002, 4), np.linspace(.0034, .0023, 4))
     rod.revolve(origin, axis, shaft, 12)
-    rod.bar(origin + (length - 0.006) * axis, tip, 0.0031, 12, 0.0024)
+    rod.revolve(tip, axis, [(-.006, .0025), (-.003, .0037), (0, .0041),
+                             (.0028, .003), (.004, .001)], 10)
 
 
 def conformal_oval(skin, x0, y0, side, rx, ry, offset, n=24, aft=0.0):

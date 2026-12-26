@@ -40,18 +40,18 @@ def aerials(assembly):
         antennas.navigation(part, hw, fin, side, label, station_map=map_point)
     antennas.dorsal_elt(part, hw, cone)
     antennas.belly_antennas(part, hw, exterior.Skin(assembly.stage, ["GearStruts", "TailCone"], 2))
-    p = np.array([0, -5.367, 1.4508])
+    p = np.array([0, -5.3675, 1.4461])
     hw("HardRubber").revolve(p, Z, [(-0.05, 0.032), (-0.038, 0.032), (-0.036, 0.028)], 24)
     part("WhitePaint", "BeaconFoot").revolve(
         p, Z, [(-0.082, 0.036), (-0.044, 0.035), (-0.039, 0.032)], 20
     )
     # Smoked upper ferrule and thin lower retaining band around the
     # clear lens. The light channel owns only the lens between them.
-    hw("BrakeSteel", "BeaconFerrule").revolve(
+    hw("HardRubber", "BeaconFerrule").revolve(
         p, Z, [(-.015, .032), (-.010, .0345), (-.005, .034), (-.001, .030)], 24
     )
     hw("BrakeSteel", "BeaconRing").revolve(
-        p, Z, [(-.039, .034), (-.032, .0347), (-.030, .033)], 24
+        p, Z, [(-.039, .034), (-.035, .0347), (-.033, .033)], 24
     )
     assembly.group("Airframe", "beacon_light")("LensClear", "BeaconLight").revolve(
         p, Z, [(-0.04, 0.030), (-0.032, 0.034), (-0.013, 0.034), (-0.005, 0.031), (0, 0.017)], 24
@@ -378,7 +378,7 @@ def pressure_mark(ink, leg, lap_shift):
         rings = []
         for loop in loops[letter]:
             u, v = np.asarray(loop).T
-            xy = lap_shift[:2] + [.1276, -.0116] + np.outer((u + left) / 38, [.0005, -.0226])
+            xy = lap_shift[:2] + [.1361, -.0118] + np.outer((u + left) / 38, [.0005, -.0226])
             xy += np.outer(v, [.00054, -.00001])
             rings.append(np.array([leg.point(p, 1, .00027) for p in xy]))
         patch(ink, rings[0], rings[1:])
@@ -587,9 +587,16 @@ def clevis_seat(hw, moving, p, q, station):
     # The web and its feet use the pin datum. The slot sides are
     # folded ribs on the moving member (MM hinge access, 0474/76/77).
     fixed.box(p + .038 * Y, (.043, .007, .041), .002, 3)
+    # IPC 55-20-00 Fig 1 B/C and IPC 55-10. The two leaves of
+    # the fixed hanger enter a single moving fork. Keep their eyes
+    # concentric in the pivot frame, including under deflection.
     hanger = hw("Brushed", "PocketHanger")
-    hanger.box(p + .016 * Y, (.0032, .040, .018), .0012, 3)
-    hanger.bar(p - .0017 * X, p + .0017 * X, .0098, 18)
+    for s in (-1, 1):
+        eye = p + s*.00092*X
+        hanger.box(eye+.017*Y, (.0016, .036, .017), .0006, 2)
+        hanger.bar(eye-.0008*X, eye+.0008*X, .0085, 10)
+        for y in (.019, .028):
+            hw("Fasteners").bar(eye+y*Y, eye+y*Y+s*.00145*X, .0022, 6)
     # Rolled hinge sockets show their dark internal webs in 0474–0477.
     offset, width, height = socket_rim(station)
     lip = q + np.sign(q[0]) * offset * X
@@ -599,7 +606,7 @@ def clevis_seat(hw, moving, p, q, station):
         rib = lip + sign * (span/2 - .0012) * X
         # The two pressed cheeks taper from the hem into the forward
         # opening. Surveyed inner faces at the front of each closing rib.
-        web = moving("Forging", "ClosingRibs")
+        web = moving("Enamel", "ClosingRibs")
         start = len(web.points)
         web.box(rib - .001*Y, (.0018, .027, .043), .0006, 2)
         front = ((.00145, .0472) if station > 1 else
@@ -612,7 +619,7 @@ def clevis_seat(hw, moving, p, q, station):
             normals[:] = unit(normals)
     floor = lip - .019 * Z + (.026 - setback) * .5 * Y
     moving("Oxide", "SocketFloor").box(floor, (span, .018 + setback, .002), .00065, 2)
-    moving("Oxide", "SocketWeb").box(lip - (setback - .004) * Y, (span, .002, .056), .0007, 2)
+    moving("Forging", "SocketWeb").box(lip - (setback - .004) * Y, (span, .002, .056), .0007, 2)
     # The folded forward edge of the pressed skin covers the base of the
     # clevis. A narrow rolled hem continues across the adjoining nose.
     edge = moving("Enamel", "SocketHem")
@@ -627,26 +634,32 @@ def clevis_seat(hw, moving, p, q, station):
             (-.003, .027)], 24, True)
         moving("Oxide", "TipWell").box(q + .035 * sign * X - .008 * Z,
                                         (.006, .045, .022), .002, 3)
-        hw("Enamel", "TipReturn").box(p + .022 * Y + .033 * Z, (.048, .004, .005), .001, 3)
+        hw("Enamel", "TipReturn").box(p + .022 * Y + .028 * Z, (.048, .004, .005), .001, 3)
     for side in (-1, 1):
         foot = p + 0.012 * side * X + 0.0345 * Y + 0.008 * Z
         hw("Fasteners").bar(foot, foot - 0.0018 * Y, 0.0038, 6)
-        jaw = q + side * 0.004 * X
-        moving("Forging", "Clevis").box(
-            jaw - 0.011 * Y, (0.002, 0.038, 0.017), 0.0009, 3
-        )
-        moving("Brushed", "Bushing").bar(jaw - 0.0016 * X, jaw + 0.0016 * X, 0.008, 24)
-    for side in (-1, 1):
-        mount = q + .012 * side * X - (setback - .007) * Y + .010 * Z
-        moving("Forging", "SocketHeel").box(mount, (.012, .007, .022), .001, 2)
-        moving("BrakeSteel", "HeelBolts").bar(mount + .011 * Z, mount + .013 * Z, .0022, 10)
-    hw("BrakeSteel").bar(p - 0.012 * X, p + 0.011 * X, 0.0042, 20)
-    hw("Fasteners").bar(p - 0.010 * X, p - 0.006 * X, 0.0067, 6)
-    hw("Brushed").bar(p + 0.006 * X, p + 0.009 * X, 0.0068, 6)
+        jaw = q + side * .0036 * X
+        # Folded angles, with two feet bolted to the elevator spar.
+        # The tan heel and the outer braid lug are visible through
+        # the slot, above the pressed leading skin in 0474.
+        part = moving("Brushed", "Clevis")
+        part.box(jaw-.006*Y, (.0028, .013, .015), .0007, 2)
+        part.bar(jaw-.0014*X, jaw+.0014*X, .0075, 12)
+        centre = q + .0105*side*X - .010*Y
+        moving("BrakeCasting", "SocketHeel").box(centre, (.014, .0032, .020), .001, 2)
+        moving("Brushed", "HeelBolts").bar(centre-.002*Y, centre+.003*Y, .0026, 6)
+    # One through bolt, the nut and a flexible bonding jumper at
+    # the outer station. Anchor its lug on the axis of rotation.
+    hw("BrakeSteel").bar(p-.009*X, p+.009*X, .0026, 12)
+    hw("Fasteners").bar(p-.0075*X, p-.005*X, .0041, 6)
+    hw("Brushed").bar(p+.005*X, p+.008*X, .0041, 6)
     if station > 1:
-        pin = p + 0.011 * X
-        hw("Brushed").sweep([pin - 0.006 * Z, pin + 0.006 * Z,
-                             pin + 0.005 * X + 0.008 * Z], 0.00075, Y, 8)
+        ax = -np.sign(q[0])*X
+        moving("BrakeSteel", "Bond").sweep(
+            [q+.008*ax, q+.011*ax+.003*Z, q+.014*ax-.001*Y+.003*Z,
+             q+.014*ax-.007*Y, q+.011*ax-.009*Y], .0011, Z, 6)
+        moving("HardRubber", "PinEnd").bar(q+.014*ax-.002*Y+.0025*Z,
+                                            q+.014*ax-.007*Y, .0017, 8)
 
 
 def tail_root_covers(assembly):
@@ -677,9 +690,9 @@ def tail_root_covers(assembly):
         t = t*(.36+.64*t)
         stations = tip + np.r_[-tip*t[:0:-1], (distance[-1]-tip)*t]
         path = np.stack([np.interp(stations, distance, q) for q in nose.T], 1)
-        rubber = .004 + .004*_nose_weight(path[:, 1])
-        hw("DoorSeal", "RootGasket").sweep(path + .002*side*X, rubber, X, 9)
-        hw("WhitePaint", "RootFlange").sweep(path + .008*side*X, .0018, X, 7)
+        rubber = .0017 + .0012*_nose_weight(path[:, 1])
+        hw("DoorSeal", "RootGasket").sweep(path + .002*side*X, rubber, X, 6)
+        hw("WhitePaint", "RootFlange").sweep(path + .005*side*X, .0011, X, 5)
         dorsal_saddle(hw, side, section, fixed, wall, fin)
 
 
@@ -691,10 +704,17 @@ def dorsal_saddle(hw, side, section, fixed, wall, fin):
     """Fold the two bolted fairings over the cone onto the exposed upper skin."""
     upper = section[section[:, 2] > .322]
     ys, widths = upper[upper[:, 1].argsort(), :2].T[::-1]
+    # One straight sheared edge. Following the width of each cross
+    # section individually put scallops in the foot of the fairing.
+    ends = [-4.716, -4.12]
+    land = np.maximum(.098, abs(np.interp(ends, ys, widths)) + .026)
+    # Wider toe at the front. The lower drive in 0469 and 0450 is
+    # on the return radius, 185 mm from the aircraft centre plane.
+    land += [-.006, .027]
     rows = []
     for y in np.linspace(-4.12, -4.716, 30):
         # Carry the lip past the narrowing cone onto the inboard rib.
-        x = max(.098, abs(np.interp(y, ys, widths)) + .026)
+        x = np.interp(y, ends, land)
         foot = fixed.point((side*x, y), 1)
         edge = []
         for z in np.linspace(.515, foot[2]+.0013, 24):
@@ -708,6 +728,9 @@ def dorsal_saddle(hw, side, section, fixed, wall, fin):
         edge = np.array(edge)
         # Roll the last few millimetres outboard into a flat return.
         edge[-1, 0] = x
+        roll = np.clip((y+4.46)/.30, 0, 1)
+        edge[-3, 0] = max(edge[-3, 0], x-.025-.014*(1-roll))
+        edge[-2, 0] = max(edge[-2, 0], x-.013-.008*(1-roll))
         for _ in range(4):
             mid = edge[1:-1, 0]
             mid[:] = np.maximum(mid, (edge[:-2, 0]+2*mid+edge[2:, 0])*.25)
@@ -717,7 +740,7 @@ def dorsal_saddle(hw, side, section, fixed, wall, fin):
     grid(hw("Enamel", "FinShoe"), q[:18], side > 0)
     grid(hw("Enamel", "Saddle"), q[17:], side > 0)
     hw("Seam", "ShoeSeam").sweep(q[:, 0], .0011, X, 6)
-    hw("DoorSeal", "SaddleSeat").sweep(q[:, -1]-.001*Z, .0019, Z, 6)
+    hw("DoorSeal", "SaddleSeat").sweep(q[:, -1]-.00055*Z, .00072, Z, 5)
     hw("LapEdge", "ShoeSeamEdge").sweep(q[0], .0012, Y, 6)
     hw("Enamel", "ShoeFold").sweep(q[0]-.002*Y, .0015, Y, 6)
     for p in q[0, [2, 13, 22]]:
@@ -736,14 +759,14 @@ def root_sheet(moving, skin, pressed, side):
     # Two pressings end against the diagonal cut. Each crown dies into
     # the flat before its shoulder would pass through the edge of the skin.
     for face in (-1, 1):
-        for start, end, length in ((.090, .098, .071), (.123, .164, .239)):
+        for start, end, length in ((.111, .116, .113), (.190, .197, .313)):
             sections = []
-            for aft, h in ((.020, 0), (.030, .0021), (length-.023, .0023),
+            for aft, h in ((.020, 0), (.030, .0033), (length-.023, .0033),
                            (length-.010, .0021), (length, 0)):
                 x = start + (end - start) * aft / length
                 sections.append([
                     skin.point((side * (x + dx), -aft), face, h * k - .00008)
-                    for dx, k in ((-.005, 0), (-.002, .87), (0, 1), (.002, .87), (.005, 0))
+                    for dx, k in ((-.008, 0), (-.002, 1), (.002, 1), (.008, 0))
                 ])
             grid(moving("Enamel", "RootBead"), sections, side * face > 0)
         for x in (.104, .139):
@@ -881,6 +904,18 @@ def tail_hinges(assembly):
             pressed.head(*host.seat((s * x, -setback), 1))
         stud(hw("Fasteners", "HornBolts"), np.array([1.4664 * s, -4.8179, -.1853]), Z, 0.0051)
         elevator_root(assembly, hw, moving, s)
+    # One extra stamping inboard of the cut and a final, short run
+    # on the balance. Append their pairs to preserve the pocket IDs.
+    horn = Cast(assembly.meshes["ControlSurfaces/Elevator/BalanceHorn"], 2)
+    for side, x in ((1, .346), (-1, .328)):
+        for dx in (-.012, .012):
+            for face in (-1, 1):
+                pressed.head(*skin.seat((side*(x+dx-rib_start(x)), -.024), face))
+                pressed.head(*skin.seat((side*(x+dx), elev_te_y(x+dx)+.009), face))
+                pressed.head(*horn.seat((side*(1.564+dx), elev_te_y(1.564+dx)+.009), face))
+        if side > 0:
+            for x in (.168, .189, .212, .227):
+                pressed.head(*skin.seat((x, -.021), 1))
     from skin_foils import fin_aft
     for z in (-0.041, 0.665, 1.205):
         p = np.array([0, fin_aft(z), z])

@@ -239,7 +239,17 @@ def dimensions(stage, meshes):
     dim("wheelbase", axles[0][1] - 0.5 * (axles[1][1] + axles[2][1]), 65)
     dim("propeller", np.ptp(meshes[HUB + "PropellerSafetyTips"][:, :, 0]), 76)
     check(abs(panel[:, 1].max() - survey.surface(.6, 0.)[1]) < 1e-6, "wing datum")
-    check(abs(lens[:, :, 1].min() - points[:, 1].min()) < 1e-6, "projection aft of tail lamp")
+    # 0448 / 0452 triangulate the flexible upper discharge wick aft
+    # of the glass in level body coordinates. The POH parked projection
+    # still ends at the lens. No rigid part may project past it.
+    flexible = {"Rudder/StaticWick", "Rudder/StaticWickTip"}
+    aft = min(v[:, :, 1].min() for k,v in meshes.items() if k not in flexible)
+    lamp = lens[:, :, 1].min()
+    check(abs(lamp - aft) < 1e-6, "rigid projection aft of tail lamp")
+    overhang = lamp - meshes["Rudder/StaticWickTip"][:, :, 1].min()
+    check(.020 < overhang < .023, "wrong upper wick length")
+    end = np.min(lens[:, :, 1]*np.cos(angle)-lens[:, :, 2]*np.sin(angle))
+    check(abs(end - ground.min()) < 1e-6, "parked projection aft of tail lamp")
     check(meshes["Rudder/Surface"][:, :, 1].min() - lens[:, :, 1].min() > 0.020,
           "tail lamp buried in rudder cap")
 

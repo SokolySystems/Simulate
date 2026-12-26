@@ -122,6 +122,14 @@ def rear_sheet():
     y,z = rows[:,-1,1:].T
     edge = .001*flank(-1000*y,1000*z)
     rows[:,:,0] += (edge-rows[:,-1,0])[:,None]*r**5
+    # 0453 sees the return end-on. Ease into the sharp fall towards
+    # the post earlier, retaining the post and centreline tangents.
+    turn = np.sin(np.pi*np.clip((r-.36)/.64, 0, 1))**2 * v**2
+    # The left-hand grazing view (0467) constrains the fore-and-aft
+    # component as the same lip rolls down into the corner.
+    rows[:,:,1] += turn*np.interp(r, [.36, .50, .625, .75, .875, 1.],
+                                [-.0009, .0022, .0066, .0116, .019, .031])
+    rows[:,:,2] -= .007*turn
     return np.concatenate((rows[:,:0:-1]*[-1,1,1],rows),axis=1)
 
 
@@ -294,6 +302,42 @@ def build(assembly,glass):
     m['Airframe/CabinTrim'] = trim
     header_screws(outer, trim, sheet)
     laps(assembly)
+    pan_turn(m)
+
+
+def pan_turn(meshes):
+    """Carry the complete formed lower arc down to the 0453 belly line."""
+    from skin_loft import keel
+
+    def ease(t):
+        t = np.clip(t, 0., 1.)
+        return t*t*(3-2*t)
+
+    def drop(x,y,z):
+        s = (1.10728-y)/.0254
+        depth = .011*ease((s-64)/39)*ease((152-s)/49)
+        # Fade into the port jamb and the forward door sockets.
+        return depth*ease((keel(s)+.246-z)/.16)*ease((x+.366)/.15)*ease((.538-x)/.060)
+
+    # Apply after the pan is formed, across the common lower fold.
+    # Work in the installed frame. The luggage hatch has its own pivot.
+    for key in ("CabinWhite", "TailCone", "GearStruts", "Rivets/Cone"):
+        mesh = meshes.get("Airframe/" + key)
+        if mesh is None:
+            continue
+        for p, normal in zip(mesh.points, mesh.normals):
+            x,y,z = p.T
+            dist = drop(x,y,z)
+            if not np.any(dist):
+                continue
+            dx = (drop(x+.0001,y,z)-drop(x-.0001,y,z))/.0002
+            dy = (drop(x,y+.0001,z)-drop(x,y-.0001,z))/.0002
+            dz = (drop(x,y,z+.0001)-drop(x,y,z-.0001))/.0002
+            normal[:,2] /= 1-dz
+            normal[:,0] += normal[:,2]*dx
+            normal[:,1] += normal[:,2]*dy
+            normal[:] = unit(normal)
+            z -= dist
 
 
 def lap_run(edge, heads, host, side, knots, rows, pitch=33):
