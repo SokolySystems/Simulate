@@ -68,6 +68,8 @@ jobs:
       # in the skipped test also when it runs alone. A graphics card runs that test on Windows.
       - name: Map tests
         if: ${{ !cancelled() }}
+        env:
+          SIMULATE_REQUIRE_GPU: "1"
         run: >-
           cargo test -p sim-maplibre --all-targets --locked --no-fail-fast --
           --test-threads 1 --skip exiting_anvil_clear_eye_and_elevated_receivers

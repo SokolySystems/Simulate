@@ -68,7 +68,14 @@ fn devices() -> &'static (Option<HostGpu>, Option<HostGpu>) {
     static DEVICES: OnceLock<(Option<HostGpu>, Option<HostGpu>)> = OnceLock::new();
     DEVICES.get_or_init(|| {
         let device = || request_gpu(wgpu::Instance::default());
-        (device(), device())
+        let devices = (device(), device());
+        // Without an adapter the tests return at once, which looks like a pass.
+        let required = std::env::var_os("SIMULATE_REQUIRE_GPU").is_some();
+        assert!(
+            !required || (devices.0.is_some() && devices.1.is_some()),
+            "SIMULATE_REQUIRE_GPU is set, but there is no graphics adapter"
+        );
+        devices
     })
 }
 

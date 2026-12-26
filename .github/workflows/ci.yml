@@ -81,9 +81,8 @@ jobs:
           key: test
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # The runner has no GPU. GPU tests run on a software Vulkan adapter if
-      # the image provides one, and return early when `HeadlessGpu::new()`
-      # finds no adapter.
+      # The runner has no GPU, so GPU tests return early here. The map's are drawn by
+      # `test-drawing`.
       - name: Workspace tests
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -91,6 +90,50 @@ jobs:
           else
             scripts/ci.sh --scope all --phase test
           fi
+
+  # The map's tests with Mesa's software Vulkan adapter. It has no cache, which would push the
+  # other jobs' caches out of the repository's.
+  test-drawing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      # Debug information would only slow the build down.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      SIMULATE_REQUIRE_GPU: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Find out whether the change reaches the map
+        id: scope
+        if: github.event_name == 'pull_request'
+        run: |
+          scope="$(python3 scripts/ci-scope.py --base "origin/${{ github.base_ref }}")"
+          echo "$scope"
+          echo "$scope" | jq -r '"map=" + ((.mode == "all" or .mode == "efb" or .mode == "sim"
+            or ((.packages // []) | index("sim-maplibre") != null)) | tostring)' >> "$GITHUB_OUTPUT"
+
+      - name: Install system libraries
+        if: steps.scope.outputs.map != 'false'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev libwayland-dev libxkbcommon-dev pkg-config \
+            protobuf-compiler mesa-vulkan-drivers
+
+      - name: Install Rust toolchain
+        if: steps.scope.outputs.map != 'false'
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+
+      # The software adapter shades the snow of the skipped test one step of 255 darker than the
+      # test allows. The Windows workflow draws it.
+      - name: Map tests
+        if: steps.scope.outputs.map != 'false'
+        run: >-
+          cargo test -p sim-maplibre --lib --locked --no-fail-fast --
+          --test-threads 2 --skip nzsp_short_final_3nm_level_pitch_has_zero_polar_cracks
 
   build-release:
     runs-on: ubuntu-latest
