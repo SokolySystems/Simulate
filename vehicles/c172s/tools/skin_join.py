@@ -11,7 +11,8 @@ from check_fairness import check_crown_blank
 from skin_mesh import cross, recover, delaunay
 from surfaces import unit
 from skin_ports import ports, returns
-from wing_data import plan, sockets
+from wing_data import plan
+from wing_survey import fittings
 
 
 def pairs(p,q):
@@ -234,8 +235,8 @@ def window_specs():
     """Socket centres and cutter dimensions in mm at the neutral pose."""
     return {
         'cab': [((543,422,-455),(142,60,70)), ((503,-467,-514),(128,130,25)),
-                *sockets.cabin_mm],
-        'wing': sockets.wing_mm,
+                *fittings("cabin")],
+        'wing': list(fittings("wing")),
         'fixed': [((x,-4727,364),(24,48,22)) for x in (554,844,1527)],
         'Elevator': [((x,-4779,364),(24,44,22)) for x in (554,844,1527)],
         'fin': [((0,y,z),(22,32,6)) for y,z in ((-4749,510),(-5029,1085),(-5233,1500))],
@@ -276,12 +277,10 @@ def trim_root(sheet):
 
 def sew(assembly):
     """Join buried fixed skins, then pierce the current poses of the fittings."""
-    from skin_ports import split_returns
     from skin_foils import form_tips
 
     from wing_motion import schedule
     schedule(assembly)
-    split_returns(assembly)
     form_tips(assembly)
     meshes = assembly.meshes
     def load(names,offset=0,delta=0):

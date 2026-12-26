@@ -26,17 +26,6 @@ def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, sp
     # this broad footprint down to an oval at the start of the straight whip.
     hardware("DoorSeal").loft([sleeve(0.028, 0.050, 0, h) for h in (-0.003, 0.0024)])
     fairing = parts("AntennaWhite", name + "Base")
-    fairing.loft(
-        [
-            sleeve(0.027, 0.049, 0, 0.001),
-            sleeve(0.027, 0.049, 0, 0.005),
-            sleeve(0.022, 0.042, 0.001, 0.007),
-            sleeve(0.016, 0.026, 0.006, 0.013),
-            sleeve(0.012, 0.020, 0.014, 0.024),
-            sleeve(0.009, 0.014, 0.037, 0.045),
-            sleeve(0.007, 0.012, 0.059, 0.062),
-        ]
-    )
     # Four screw / washer sets on each CI-128A flange (IPC 23-10-00).
     screw = [(0, 0.004), (0.002, 0.004), (0.003, 0.0035), (0.004, 0.0025)]
     for across in (-0.015, 0.015):
@@ -57,6 +46,19 @@ def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, sp
         )
     else:
         fraction, foot, neck, radius = 0.375, 0.0101, 0.0082, 0.005
+    # The lower whip is broader than the generic boot in 0454. Sweep the
+    # boot into the shaft in its own normal plane, with a short overlap.
+    across = unit(np.cross(Y, axis))
+    around = np.outer(u, across) + np.outer(v, np.cross(axis, across))
+    fairing.loft([
+        sleeve(.027, .049, 0, .001),
+        sleeve(.027, .049, 0, .005),
+        sleeve(.024, .043, .001, .007),
+        sleeve(.020, .034, .006, .013),
+        sleeve(foot+.0028, .025, .016, .024),
+        start - .012*axis + (foot+.0011)*around,
+        start + .001*axis + foot*around,
+    ])
     step = fraction * length
     collar = start + step * axis
     end = radius * 0.88

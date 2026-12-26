@@ -194,6 +194,16 @@ class Fasteners:
         rim = triangles(i, j, j + 8, i + 8)
         self.faces = np.vstack((rim, rim + 8, np.stack((i + 16, j + 16, i * 0 + 24), 1)))
 
+    def flush(self, p, n):
+        """Painted countersink with a narrow witness ring at the sheet."""
+        u,v,w = frame(n)
+        radial = np.outer(self.c,u)+np.outer(self.s,v)
+        rings = [p+w*h+r*radial for h,r in (
+            (-.00009,.00232),(.00012,.00216),(.00010,.00198)
+        )]
+        normals = [unit(k*radial+w) for k in (.36,.12,-.055)]
+        self.mesh.add(np.vstack((*rings,p+.0001*w)),self.faces,np.vstack((*normals,w)))
+
     def head(self, p, n, radius=0.00232):
         u, v, w = frame(n)
         radial = np.outer(self.c, u) + np.outer(self.s, v)

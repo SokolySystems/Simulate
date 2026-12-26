@@ -78,14 +78,14 @@ def wing_datum():
     return section[len(section)//2:][::-1], hem
 
 
-def rear_sheet(hem):
+def rear_sheet():
     """Loft the full pane through the crown, both raked pillars and lower arc."""
-    # The upper retainer sits just behind the fold. The triangular returns
-    # are part of the same transparent sheet as the central field.
+    # The cabin datum locates the glass retainer independently of the flap hem.
+    # Both triangular returns belong to this pane.
     r = np.linspace(0,1,33)
     top = np.empty((len(r),3))
-    top[:,1] = hem[1]-.029-.044*r**4
-    top[:,2] = hem[2]-.011-.020*r**2-.018*r**8
+    top[:,1] = -1.1824260169966395-.044*r**4
+    top[:,2] = .6874899077494808-.020*r**2-.018*r**8
     top[:,0] = r*side_points(*top[-1,1:],1)[0]
     # The lower frame turns into the cabin on the two sides. Its soft bend
     # is seen nearly end-on in 0451 and close to tangent in 0467.
@@ -114,64 +114,57 @@ def rear_sheet(hem):
     return np.concatenate((rows[:,:0:-1]*[-1,1,1],rows),axis=1)
 
 
-def cap(front,top,rib,hem,side):
-    """Form the cabin roof on the root section between the fixed post and the lip."""
-    # Lower edge and upper surface travel with the wing. The post cut
-    # stays in place when the adjoining section changes.
+def cap(trim, front, top, post, side):
+    """Continue the metal skin to the flap jamb and the unchanged rear retainer."""
+    from wing_joint import return_edge, deck
+    # The top of the cant rail belongs to the side-light survey. Hold the
+    # original rail from the door post to the upper rear-window corner.
     t = np.linspace(0,1,13)
-    s = -front[0,1]*(1-t)-top[0,1]*t
-    station = np.r_[-rib[::-1,1], -hem[1], -top[0,1]]
-    heights = np.r_[rib[::-1,2], hem[2]+.0014,top[0,2]]
-    peak = cubic(station,heights[:,None],s)[:,0]
-    # Carry the forward crown tangent through the first bay. A short
-    # correction here would give the roof a second local maximum.
-    a = np.clip(t/.86,0,1)
-    peak += (front[0,2]-peak[0])*(1-a)**3*(1+3*a)
-    u = np.linspace(0,1,len(top))
-    v = (front[:,0]/front[-1,0])[None,:]*(1-t[:,None])+t[:,None]*u
-    # Broaden the turn under the fixed trailing fairing.
-    rise = np.clip((t-.48)/.52,0,1)
-    rise = rise**3*(10-15*rise+6*rise**2)
-    drop = peak-(front[-1,2]*(1-t)+top[-1,2]*t+.008*np.sin(np.pi*t))
-    roll = (.32*v**2+.68*v**8)
-    # Stay on the section up to the inner face of the root rib. A
-    # rounded return then tucks under the flange and meets the post.
-    turn = np.clip((v-.91)/.09,0,1)
-    flat = turn**3*(10-15*turn+6*turn**2)
-    roll = (1-rise[:,None])*flat+rise[:,None]*roll
-    z = peak[:,None]-drop[:,None]*roll
-    y = -s[:,None]+(top[:,1]-top[0,1])*t[:,None]**3
-    w = .001*flank(-1000*y[:,-1],1000*z[:,-1])
-    # Leave a short overlap inside the closing rib, even at the narrow
-    # end. Width comes from its actual section and the cabin generators.
-    root = wing_row(CAP_EDGE, "Flap")[-1,0]
-    width = np.maximum(0, (root+.007)/.92-w)
-    lip = np.clip((s+rib[0,1]+.03)/.17,0,1)
-    width *= 1-lip**3*(10-15*lip+6*lip**2)
-    x = v*(w[:,None]+width[:,None]*(1-flat))
-    x[0] = (1-flat[0])*x[0]+flat[0]*v[0]*front[-1,0]*side
-    rows = np.stack((side*x,y,z),axis=2)
-    b = np.clip((1-t)/.35,0,1)
-    rows += ((1-b)**3*(1+3*b))[:,None,None]*(top-rows[-1])
-    # Keep the rolled edge and transverse tangent from the surveyed section.
-    rows += (1-t[:,None,None])**5*(front-rows[0])
-    rows[0],rows[-1] = front,top
-    return rows
-
-
-def roof_panel(trim,roof,side):
-    """Keep the perimeter and full shoulder sampling, strip flat interior columns."""
-    base = trim.count
-    grid(trim,roof,side>0)
-    # Retain the analytic section normals. In the forward flat field one
-    # station in four suffices. Halve the spacing as the crown turns down.
-    ids = np.arange(roof.size//3).reshape(roof.shape[:2])
-    for i,row in enumerate(ids[1:-1],1):
-        step = 4 if i < .5*(len(roof)-1) else 2
-        j = np.arange(28 if step==4 else 24)
-        row[j] = row[j-j%step]
-    f = ids.ravel()[trim.faces[-1]-base]
-    trim.faces[-1] = base+f[(f!=np.roll(f,1,axis=1)).all(1)]
+    y = top[0,1]*t + front[0,1]*(1-t) + (top[-1,1]-top[0,1])*t**3
+    z = front[-1,2]*(1-t)+top[-1,2]*t+.008*np.sin(np.pi*t)
+    wall = np.column_stack((side*.001*flank(-1000*y,1000*z),y,z))
+    wall[0],wall[1],wall[-1] = front[-1],post,top[-1]
+    edge = return_edge(side,top)
+    edge[0] = front[23]
+    # A single chart for the upper skin. The short transverse run at
+    # the opening meets the wing lip along its full width.
+    rim = np.vstack((front[:23],edge[:-1],top[::-1],
+                     [[0,-s,deck(0,s)] for s in edge[-2:0:-1,1]*-1
+                      if s<1.17 and s!= -edge[4,1]]))
+    guides = []
+    for s in np.r_[np.arange(.59,1.14,.05),1.125,1.15]:
+        width = .513 if s<.845 else .575
+        for x in np.arange(.052,width-.016,.052):
+            guides.append([side*x,-s,deck(x,s)])
+    patch(trim,rim,axes=np.stack((side*X,Y),axis=1),flip=side<0,guides=guides)
+    q = trim.points[-1]
+    x,s = abs(q[:,0]),-q[:,1]
+    dx = (deck(x+.0001,s)-deck(x-.0001,s))/.0002
+    dy = (deck(x,s+.0001)-deck(x,s-.0001))/.0002
+    trim.normals[-1][:] = unit(np.column_stack((-side*dx,dy,np.ones(len(s)))))
+    # The web is folded under the eave. The closing wedge dies into
+    # the pillar at the retainer, without moving the glass perimeter.
+    web = []
+    for i,(a,b) in enumerate(zip(edge[:-1],wall[:-1])):
+        if i==0:
+            web.append(front[23:])
+            continue
+        c = a.copy()
+        c[0] = side*.575
+        c[2] = np.interp(-a[1],[.54,.58155,.84,1.15,1.226],[.665,.666,.679,.682,.649])
+        if i>=10:
+            c = a - Z*max(.002,(a[2]-b[2])*.14)
+        if i<=4:
+            c[1] = min(-.58155,a[1]+.035)
+        # A short radius turns the underside into the side stamping.
+        run = c-b
+        web.append([a, a*.68+c*.32, a*.35+c*.65, c, c-.12*run, c-.4*run,
+                    b+.3*run+.004*Z, b+.12*run+.003*Z,b+.045*run+.002*Z,b])
+    grid(trim,web,side>0)
+    r = np.vstack((web[-1],top[-1]))
+    f = [[j,j+1,10] for j in range(9)]
+    trim.add(r,np.array(f)[:,::-side])
+    return wall
 
 
 def retainers(outer,rim,n,back):
@@ -222,8 +215,7 @@ def header_screws(outer, trim, sheet):
 def build(assembly,glass):
     """Replace both drilling blanks with pierced, sectioned final sheets."""
     m = assembly.meshes
-    rib,hem = wing_datum()
-    sheet = rear_sheet(hem)
+    sheet = rear_sheet()
     install_back(assembly,glass,sheet)
     wall = Mesh()
     fixed = m['Airframe/CabinTrim']
@@ -246,13 +238,7 @@ def build(assembly,glass):
         rows = fixed.points[j].reshape(-1,33,3)
         grid(trim,rows[:-1],side>0)
         front = rows[-2]
-        roof = cap(front,half[0],rib,hem,side)
-        # Close the last bay at the outer end of the cant rail.
-        roof[1,-1] = rows[-1,-1]
-        roof_panel(trim,roof,side)
-        count_top = len(roof[0])-1
-        normal = unit(trim.normals[-2][-count_top:]+trim.normals[-1][:count_top])
-        trim.normals[-2][-count_top:] = trim.normals[-1][:count_top] = normal
+        rail = cap(trim,front,half[0],rows[-1,-1],side)
         # Form the narrow return between the rear sill and the cone.
         turn = np.linspace(half[-1,-1],aft[12],10)[1:-1]
         # At the bottom corner carry the slope of the flank through to the
@@ -262,7 +248,7 @@ def build(assembly,glass):
             aft[12,0]-side*.001*flank(-1000*aft[12,1],1000*aft[12,2]))
         deck = np.vstack((half[-1],turn,aft[12:]))
         patch(trim,deck,axes=np.stack((X-side*.7*Z,Y+.54*Z),axis=1))
-        edge = np.vstack((boundary,roof[1:,-1],half[1:,-1],turn,aft[12:0:-1]))
+        edge = np.vstack((boundary,rail[1:],half[1:,-1],turn,aft[12:0:-1]))
         rim = side_light(side)
         glass[side,'rear'] = rim
         holes = [rim]
@@ -287,8 +273,7 @@ def build(assembly,glass):
         retainers(outer,rim,pane.normals[-1][:len(rim)],False)
         # Match the rolled roof edge and deck to the common flank tangent.
         start = len(boundary)-1
-        trim.normals[-2].reshape(roof.shape)[:,-1] = wall.normals[-1][start:start+len(roof)]
-        start += len(roof)+len(half)-2
+        start += len(rail)+len(half)-2
         join = slice(len(half[-1])-1,len(half[-1])+len(turn)+1)
         trim.normals[-1][join] = wall.normals[-1][start:start+len(turn)+2]
         cone = m['Airframe/TailCone']

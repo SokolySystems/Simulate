@@ -1,7 +1,5 @@
 """Re-seat the outside equipment on the new plating. No poses copied from a render."""
 
-import json
-from pathlib import Path
 
 import numpy as np
 import wings
@@ -20,12 +18,10 @@ from skin_mesh import Cast, Fasteners, grid, joint, patch, pierce, stud
 from skin_foils import wing_control
 
 from skin_receiver import dorsal_receiver
-from stations import FIREWALL_Y, INCH, main_axle, STRUT_X, TIE_X, TIE_Y, TIE_Z
+from stations import FIREWALL_Y, INCH, main_axle, STRUT_X, TIE_X, TIE_Y
 
 
-FIXTURES = json.loads(
-    (Path(__file__).resolve().parents[1] / "design/fixture_features.json").read_text()
-)
+FIXTURES = wd.fixtures
 
 
 def fixture_xy(name):
@@ -147,17 +143,18 @@ def fresh_air_scoop(base, group, side):
     # span station so the thin lip meets the rolled edge on either side.
     wing = Cast(base, 1)
     sx = side * wd.root.scoop_x
+    scoop_z = survey.jig(survey.surface(sx,0))[2]-.0095
     arc = np.linspace(0, np.pi, 15)
     shape = np.array([(.021, .005), (.020, .009), (.017, .010),
                       (-.017, .010), (-.020, .009), (-.021, .005),
                       *zip(-.021*np.cos(arc), -.016*np.sin(arc))])
 
     def rim(scale, height):
-        return np.array([wing.point((wd.root.scoop_z + z*scale, sx + x*scale), 1) + height*Y
+        return np.array([wing.point((scoop_z + z*scale, sx + x*scale), 1) + height*Y
                          for x, z in shape])[::-1]
 
     lip = rim(1.14, 0)
-    pierce(base, (wd.root.scoop_z, sx), np.array([.020, .026]), 1, 1, lip,
+    pierce(base, (scoop_z, sx), np.array([.020, .026]), 1, 1, lip,
            window=lambda tri: tri[:, :, 1].min(1) > .31)
     throat = rim(.96, -.001)
     grid(group("Enamel", "ScoopLip"), [lip, rim(1.04, .001), throat], wrap=True)
@@ -187,7 +184,7 @@ def upper_cuff(assembly, wing, tip, direction, section):
     part("Enamel", "StrutFairing").loft(rings)
     # A fore-aft bore through the lug on the low, forward face of the boot.
     # The tongue terminates at the upper rim, leaving the eye open.
-    eye = np.array([np.copysign(TIE_X, tip[0]), TIE_Y, TIE_Z])
+    eye = np.array([np.copysign(TIE_X, tip[0]), TIE_Y, tip[2]-wd.spars.tie_drop])
     part("Forging").bar(eye + .021 * Z, eye + .074 * Z, .014, 12, .021)
     part("Brushed").revolve(
         eye, Y, [(-.008, .018), (-.008, .024), (-.005, .027), (.005, .027),
@@ -447,44 +444,18 @@ def tie(hw, p, normal):
     hw("Brushed").sweep(ring, 0.005, normal, 7, True)
 
 
-def track(hw, wing, heads, x, y):
-    """Paired guide lips over a narrow dark channel at the flap cove, 0478."""
-    # The lips project aft of the wing return, offset from the two rivet rows.
-    p = wing.point((x + np.copysign(.002, x), y + .0206), -1)
-    # Behind the rolled return. Align the bed with the local sheet
-    # tangent so that the long guide does not disappear into the skin.
-    hw("Oxide", "SlotReturn").box(
-        p - .0256 * Y + .004 * Z, (.150, .002, .015), .002, 3
-    )
-    guide = None
-    width, length = .0145, .053
-    if 0 < x < 1.2:
-        bed = FIXTURES["guide_bed"]
-        width, length = .001 * bed["width_mm"], .001 * bed["length_mm"]
-        p = wing.point(fixture_xy("guide_bed"), -1)
-        guide = iter(fixture_xy("guide_right"))
-    along = unit(wing.point(p[:2]+[0,.026], -1)-p)
-    across = unit(wing.point(p[:2]+[.008,0], -1)-p)
-    n = unit(np.cross(across, along))
-    axes = (np.cross(along, n), along, n)
-    hw("Oxide", "TrackBed").box(p-.002*n, (width, length, .0028), .001, 3, axes)
-    hw("Forging", "Runner").box(p-.0039*n, (width-.0028, length-.001, .0016), .00055, 2, axes)
-    for sign in (-1, 1):
-        u = p + (width - .0014) * .5 * sign * axes[0]
-        hw("Enamel", "Guide").box(u-.0028*n, (.0014, length, .004), .00048, 2, axes)
-        for dx, dy in ((.0127, .005), (.0127, .048), (.0127, .083)):
-            xy = next(guide) if guide is not None else (x + sign * dx, y + dy)
-            heads.head(*wing.seat(xy, -1))
-    hw("Forging", "GuideStop").box(p+.5*length*along-.0028*n, (width-.0015, .002, .004), .0007, 2, axes)
-    wing_motion.linkage(hw,x,True)
-
-
 def sump(hw, wing, heads, s):
     """Lower spar splice, unequal button pitches and the drain surround in 0431."""
     from skin_rivets import lap
 
     # Millimetres along the lower skin. The two short doublets have
     # noticeably wider heads than the adjacent middle row.
+    drain = layout.jig_xy(next(r for r in layout.records(s, -1, ("drain",)) if r.id == "D3"), s)
+
+    def relative(name):
+        # 0431 constrains the pattern well, its absolute station poorly.
+        return drain + (fixture_xy(name) - fixture_xy("drain"))
+
     measured = iter(fixture_xy("sump_left")) if s < 0 else None
     for first, last, count, radius in (
         ((757.36, -489.09), (883.11, -488.46), 6, 2.10),
@@ -507,11 +478,9 @@ def sump(hw, wing, heads, s):
             heads.head(*wing.seat(xy, -1), radius * .001)
     panel = hw("Seam", "SparSeam")
     if s < 0:
-        lap(panel, wing, -1, fixture_xy("lap_start"), fixture_xy("lap_end"), .48)
-        drain = fixture_xy("drain")
+        lap(panel, wing, -1, fixture_xy("lap_start"), fixture_xy("lap_end"), .24)
     else:
         lap(panel, wing, -1, (.7833, -.5194), (.9553, -.5194), .48)
-        drain = layout.jig_xy(next(r for r in layout.records(s, -1, ("drain",)) if r.id == "D3"), s)
     p, n = wing.seat(drain, -1)
     hw("Chrome", "SumpBase").revolve(p, n, [
         (-.002, .009), (.0008, .009), (.0024, .008), (.0026, .006),
@@ -526,19 +495,15 @@ def sump(hw, wing, heads, s):
     stud(hw("Fasteners"), *wing.seat(cross, -1), .00228, recessed=True)
     if s < 0:
         for name in ("drain_a", "drain_b"):
-            stud(hw("Fasteners"), *wing.seat(fixture_xy(name), -1), .0019, recessed=True)
-        for xy in fixture_xy("corner_studs"):
+            stud(hw("Fasteners"), *wing.seat(relative(name), -1), .0019, recessed=True)
+        for xy in relative("corner_studs"):
             stud(hw("Fasteners"), *wing.seat(xy, -1), .00235, recessed=True)
         # Only the exposed corner is visible between the splice and the root return.
-        edge = fixture_xy("corner_lap")
+        edge = relative("corner_lap")
         for start, stop in zip(edge, edge[1:]):
             lap(panel, wing, -1, start, stop, .24)
-    vent = fixture_xy("vent") if s < 0 else (.9137, -.5334)
-    p, n = wing.seat(vent, -1)
-    hw("Brushed", "Vent").revolve(p, n, [
-        (-.002, .0049), (.027, .0049), (.027, .0042), (-.002, .0042)
-    ], 20, True)
-    hw("Oxide", "VentBore").bar(p, p + .004 * n, .0043, 20)
+    # In 0431 the dark slot is on the flap guide. There is no
+    # projecting tube between the sump and the aft spar.
 
 
 def ports(assembly, wing):
@@ -564,8 +529,17 @@ def ports(assembly, wing):
             rings = [np.array([skin.point(uv+r*q,-1) for q in np.stack((a,b),1)])
                      for r in (radius,radius-.002)]
 
-            pierce(base,uv,radius+.004,2,-1,rings[0])
-            joint(hw("Seam"), *rings, -Z)
+            pierce(base,uv,radius+.004,2,-1,rings[0],
+                   window=lambda t: t[:,:,2].mean(1)<rings[0][:,2].mean()+.045)
+            if row.id=='510/610MB':
+                # The inspection lid spans both faces of the lower return.
+                # Form the inside flange around the same aperture.
+                inner = np.array(rings)+.005*Z
+                pierce(base,uv,radius+.004,2,1,inner[0],
+                       window=lambda t: t[:,:,2].mean(1)<rings[0][:,2].mean()+.045)
+                joint(hw("Seam"), *inner, Z, depth=.001)
+                hw("Enamel").cap(inner[1])
+            joint(hw("Seam"), *rings, -Z,depth=.002)
             hw("Enamel").cap(rings[1][::-1])
             for i in (9,21,33):
                 stud(hw("Fasteners"), skin.point(uv+(radius-.013)*np.array([a[i],b[i]]),-1),-Z,.0052)
@@ -578,33 +552,7 @@ def ports(assembly, wing):
             ],12,True)
             hw("Oxide","DrainBore").bar(p,p+.0012*n,.0055,16)
             hw("Brass","DrainStem").bar(p,p+.005*n,.0022,8)
-        cap, axis = skin.seat(layout.jig_xy(next(layout.records(s,1,("cap",))),s),1)
-        hw("Chrome", "CapBezel").revolve(cap, axis, [
-            (-.003, .053), (.0012, .053), (.0021, .051), (.0019, .045),
-            (-.001, .044),
-        ], 36, True)
-        hw("Brushed").bar(cap - 0.005 * axis, cap + 0.001 * axis, 0.051, 36)
-        hw("Heat").revolve(cap, axis, [(0, 0.043), (0.0016, 0.043), (0.002, 0.039)], 32)
-        hw("Brushed").bar(cap + 0.001 * axis, cap + 0.0027 * axis, 0.037, 32)
-        x_axis = unit(np.cross(Y, axis))
-        hw("Oxide").box(cap + .0047 * axis, (.015, .060, .005), .002, 3,
-                        (x_axis, np.cross(axis, x_axis), axis))
-        for x in wd.HINGES["Flap"] + wd.HINGES["Aileron"]:
-            y = wing_control(x, x < wd.BREAK)[4] + wd.spars.rear_overlap
-            p = wing.point((s * x, y), -1)
-            if x < wd.BREAK:
-                track(hw, wing, heads, s * x, y - wd.spars.rear_overlap)
-                continue
-            along = unit(wing.point(p[:2]+[0,.073],-1)-p)
-            across = unit(wing.point(p[:2]+[s*.014,0],-1)-p)*s
-            n = unit(np.cross(across,along))
-            shoe = p+.033*along-.010*n
-            hw("Enamel","BearingShoe").box(shoe,(.027,.081,.018),.008,2,
-                                             (np.cross(along,n),along,n))
-            hw("Forging","BearingStem").bar(shoe+.031*along,shoe-.043*along,.006,8)
-            wing_motion.linkage(hw,s*x,False)
-        center = np.array(wd.sockets.rod_mm[0])*.001*[s,1,1]
-        hw("Chrome","Pushrod").bar(*survey.jig([center+.066*Y,center-.043*Y]),.004,12)
+        wing_motion.linkage(hw,s)
 
 
 def clevis_seat(hw, moving, p, q, station):
@@ -921,7 +869,7 @@ def tail_hinges(assembly):
 
 def emitter_board(assembly, part, p, n, hand, nav, sign):
     """Ceramic LED carriers canted independently on the fore and aft faces."""
-    rake = np.deg2rad(47.28 if sign > 0 else 88.38)
+    rake = np.deg2rad(47.28 if sign > 0 else 57.0)
     normal = np.cos(rake) * n + sign * np.sin(rake) * Y
     tangent = np.cross(normal, Z)
     axes = tangent, normal, Z
@@ -942,8 +890,9 @@ def emitter_board(assembly, part, p, n, hand, nav, sign):
 
 def tip_lens(assembly, part, p, n, hand, nav):
     """Cast shoe, gasket, reflector and clear moulding. Dimensions from the 0456 board fit."""
-    c, t = circle(56)
-    rim = np.outer(0.06178 * c, Y) + np.outer(0.02710 * t * (1 + 0.364 * c), Z)
+    # 0456 constrains proportions only. Retain the tip seat and length.
+    c, t = circle(40)
+    rim = np.outer(.06178 * c, Y) + np.outer(.0284 * t * (1 + .364 * c), Z)
     if n[0] < 0:
         rim = rim[::-1]
     part("WhitePaint").loft([p + h * n + k * rim for h, k in (
@@ -961,54 +910,24 @@ def tip_lens(assembly, part, p, n, hand, nav):
         q = p + 0.019 * n + sign * 0.014 * Y + 0.002 * Z
         stud(part("Fasteners"), q, n, 0.0032)
     lens = assembly.group("Airframe/WingLights", "cabin_glass")("CoverGlass", "TipLens" + hand)
-    lens.loft([p + 0.004 * Y + h * n + k * rim for h, k in (
+    # The moulding is fuller aft than the tapered gasket.
+    dome = np.outer(.06178 * c, Y) + np.outer(.0304 * t * (1 + .225 * c), Z)
+    if n[0] < 0:
+        dome = dome[::-1]
+    lens.loft([p + .004 * Y + h * n + k * dome for h, k in (
         (0.0058, 0.881), (0.014, 0.871), (0.022, 0.852), (0.026, 0.809),
         (0.029, 0.752), (0.031, 0.651), (0.032, 0.519), (0.0325, 0.311))])
 
 
-def tip_joint(part, wing, side):
-    """Trace the return seam around the navigation lamp shoe in 0456."""
-    from skin_rivets import lap
-
-    skin = Cast(wing)
-    edge = part("LapEdge", "EndCapJoint")
-    # The cap line turns from the shoulder onto the underside.
-    line = wd.lights.shoe_yz
-    for start, end in zip(line, line[1:]):
-        lap(edge, skin, side, start, end, .38, step=.006)
-    for yz in wd.lights.shoe_mount_yz:
-        stud(part("Fasteners", "EndCapScrews"), *skin.seat(yz, side), .0038)
-
-
 def lamps(assembly):
-    wing = assembly.meshes["Airframe/HighWingTrim"]
     part = assembly.group("Airframe/WingLights", "wing_hardware")
     for s, hand, nav in ((-1, "Left", "NavRed"), (1, "Right", "NavGreen")):
-        p = np.array(wd.lights.nav_xyz) * [s, 1, 1]
+        p = survey.jig([s*(wd.SPAN/2-wd.tip.forward_inset),*np.asarray(wd.survey.lamp)])
         n = s * X
         tip_lens(assembly, part, p, n, hand, nav)
-        tip_joint(part, wing, s)
         button = p + .028 * n - .0225 * Z + .004 * Y
         part("Chrome", "LensClip").box(button, (.009, .014, .009), .003, 3)
         stud(part("Fasteners", "LensScrews"), button + .003 * n, n, .0027)
-    # Replace exactly the leading strips over the lamp bay with a transparent sheet.
-    a = np.vstack(wing.points)
-    f = np.vstack(wing.faces)
-    q = a[f]
-    x = q[:, :, 0].mean(1)
-    inner, outer = wd.lights.landing_x
-    selected = (x < -inner) & (x > -outer) & (q[:, :, 1].mean(1) > wd.lights.cut_y)
-    used, remap = np.unique(f[selected], return_inverse=True)
-    cover = assembly.group("Airframe/WingLights", "cabin_glass")("CoverGlass", "LandingLightCover")
-    cover.add(a[used], remap, np.vstack(wing.normals)[used])
-    wing.faces = [f[~selected]]
-    part("AnodizedBlack").box(wd.lights.housing_xyz, (0.35, 0.026, 0.116), 0.014, 2)
-    for xyz, name in zip(wd.lights.landing_centers, ("LandingLight", "TaxiLight")):
-        p = np.array(xyz)
-        part("Chrome").revolve(p, Y, [(0, 0.029), (0.021, 0.043), (0.024, 0.043)], 16)
-        assembly.group("Airframe", "landing_light")("LandingLens", name).revolve(
-            p, Y, [(0.022, 0.039), (0.026, 0.039), (0.032, 0.031), (0.034, 0.005)], 20
-        )
 
 
 def build(assembly):

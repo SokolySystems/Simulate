@@ -36,14 +36,20 @@ def tip_return(mesh, rows, reverse):
     mesh.cap(back)
 
 
-def foil(mesh, rows, reverse=False, breaks=(), open_tip=False):
+def foil(mesh, rows, reverse=False, breaks=(), open_tip=False, coves=()):
     """Bridge opposite sides at the ends. Keep the thin trailing face flat shaded."""
     rows = np.asarray(rows)
     start = 0
     for end in (*breaks, len(rows) - 1):
         section = rows[start : end + 1]
-        grid(mesh, section, reverse)
-        if open_tip and end == len(rows) - 1:
+        if coves and (start,end) == coves[0]:
+            survey.lower_band(mesh, section, reverse)
+            grid(mesh, section[:,1:], reverse)
+        else:
+            grid(mesh, section, reverse)
+        if (start,end) in coves:
+            survey.cove(mesh, section, (start,end)==coves[0], reverse)
+        elif open_tip and end == len(rows) - 1:
             tip_return(mesh, section, reverse)
         else:
             grid(mesh, section[:, [-1, 0]], reverse)
@@ -145,71 +151,13 @@ def aileron_pin(x):
 def wing_row(x, section):
     """Use one section for the wing, windshield notch and root cover."""
     if x > TIP_STATION+1e-6:
-        # Temporary shoe for lamp fittings. form_tips finishes it after transport.
-        return rolled_tip(x, *wing_edges(x), wd.raw_height(x))
+        return survey.jig(survey.tip_row((x-TIP_STATION)/(SPAN/2-TIP_STATION)))
     return survey.fixed(x,section)
 
 
-def rolled_tip(x, nose, te, z):
-    """Pre-registration lamp seat and cap blank. Finish at the measured end rib."""
-    c = wd.tip
-    t = max(0, (x - TIP_STATION) / (SPAN / 2 - TIP_STATION))
-    roll = 1 - np.sqrt(max(0, 1 - t * t))
-    row = fixed(x, nose - c.nose_retreat * roll, te + c.hem_retreat * roll,
-                z - c.nose_drop*t*t, c.trailing_z - c.hem_drop*t*t,
-                c.half_depth * (1 - c.roll_loss * roll), c.lip, shape=wd.section)
-    shoulder = np.clip((row[:, 1] - c.bezel_y) / c.bezel_width, 0, 1)
-    row[:, 2] -= c.bezel_drop * t**3 * shoulder**2 * (3 - 2 * shoulder)
-    return row
-
-
-def flap_root(assembly, side):
-    """Fixed continuation of the root behind the rear spar beside the first bead in 0454."""
-    fairing = assembly.group("Airframe/WingServices", "wing_structure")("Enamel", "RootCover")
-    rows = []
-    c = wd.root
-    end = c.cover_x[-1]
-    for x in c.cover_x:
-        # Keep every wing-side station from the wing survey. Blend into
-        # the swept cabin return inside the closing rib. Clip the sweep
-        # at the first rail so the hidden tip cannot enter the headliner.
-        t = np.clip((end-x)/c.roll_width, 0, 1)
-        curl = 1 - np.sqrt(1 - t*t)
-        u = np.clip((x-c.bend_x)/(c.cap_edge-c.bend_x), 0, 1)
-        mix = u*u*(3-2*u)
-        sweep = ((end-x)/c.roll_y)**2
-        rib = wing_row(x, "Flap")
-        lo, hi = rib[[0, -1], 2]
-        radius = (hi-lo)*c.radius_factor
-        # Roll the closing rib into the pillar. At the flap use the same
-        # wedge as the surveyed wing and preserve its running clearance.
-        y = rib[0,1] - radius - .001
-        z = (hi+lo)*.5
-        roll = (hi-lo)*sweep
-        hem = c.aft_y + (y-c.aft_y)*.32*sweep
-        section = wedge(side*x, y, z-.48*roll, radius, hem, c.aft_z-1.18*roll, 0, loft=wd.loft)
-        section[:6,2] -= roll*np.array([0, .24, .37, .28, .15, 0])
-        surveyed = wedge(side*x, y, z-max(c.bend_x-x,0)*c.bend_slope, radius,
-                         c.aft_y+c.roll_y*curl, c.aft_z-c.roll_z*curl, 0, loft=wd.loft)
-        rows.append((1-mix)*section + mix*surveyed)
-    foil(fairing, rows, side < 0)
-
-
 def nose_rib(x):
-    """Rolled inner end of the nose cap, returning to the survey before the vent."""
-    rib = wing_row(x, "Flap").copy()
-    span = np.clip((x-CAP_EDGE)/.020, 0., 1.)
-    roll = (1-span)**2*(1+2*span)
-    # N24221 and N405CE show the cap projecting forward at the
-    # glass. Preserve the upper and lower tangencies to the roof and rail.
-    nose = rib[16].copy()
-    for flank in (rib[10:17], rib[22:16:-1]):
-        y = flank[:,1]
-        t = np.clip((y-y[0])/(nose[1]-y[0]), 0., 1.)
-        h = flank[:,2]-nose[2]
-        flank[:,2] += roll*np.where(h>0, .46*h*t*t, .24*h*t*t)
-        y += .019*roll*t*t
-    return rib
+    """The formed cap supplies the full leading radius up to the notch."""
+    return wing_row(x, "Flap")
 
 
 def leading_fillet(assembly, side):
@@ -221,24 +169,28 @@ def leading_fillet(assembly, side):
     # The vent sits on the rolled leading edge. Seat the entire
     # flange on the rib profile, including the three small fixings.
     vent = assembly.group("Airframe/WingServices", "wing_hardware")
-    center = rows[-1,16].copy()
-    center[0] = side*(CAP_EDGE + wd.root.vent_dx)
-    center[2] += wd.root.vent_dz
-    flank = rows[-1,10:23]
+    center = survey.jig(np.array(wd.survey.vent)*[side,1,1])
     def seat(offset, lift):
         p = center + offset
-        p[...,1] = np.interp(p[...,2],flank[:,2],flank[:,1]) + lift
+        # Interpolate on the very same leading-edge strips as the light aperture.
+        for q in p.reshape(-1,3):
+            flank = wing_row(abs(q[0]), "Flap")[10:23]
+            q[1] = np.interp(q[2],flank[:,2],flank[:,1])+lift
         return p
     a = np.arange(20)*np.pi/10
     radial = np.outer(np.cos(a),X) + np.outer(np.sin(a),Z)
+    # The rubber throat stands proud of the wrapped metal. Four independent
+    # pictures locate the mouth rather than its footprint on the skin.
+    lift = center[1]-seat(np.zeros(3),0)[1]
     lip = [seat(r*radial,h) for r,h in
-           ((.017,-.0005),(.016,.0018),(.014,.0027),(.013,.0011))]
+           ((.017,-.0005),(.016,lift-.001),(.014,lift+.001),(.013,lift))]
     grid(vent("WhitePaint","RootVentLip"),lip,True,True)
     vent("InletDark","RootVent").add(
-        np.vstack((lip[-1],seat(np.zeros(3),.0005))),
+        np.vstack((lip[-1],seat(np.zeros(3),lift-.001))),
         [(20,(i+1)%20,i) for i in range(20)])
     for dx,dz in ((0,.024),(-.0165,-.015),(.0165,-.015)):
         p = seat([side*dx,0,dz],.0004)
+        flank = wing_row(abs(p[0]), "Flap")[10:23]
         normal = unit(np.array([0,1,-np.interp(p[2],flank[:,2],np.gradient(flank[:,1],flank[:,2]))]))
         stud(vent("Fasteners","VentScrews"),p,normal,.00255)
     # The joining line turns right round the leading edge on both caps.
@@ -254,9 +206,14 @@ def flight_surfaces(assembly, base):
     wing = assembly.group("Airframe", "wing_structure")("WhitePaint", "HighWingTrim")
     for s, hand in ((-1, "Left"), (1, "Right")):
         leading_fillet(assembly, s)
-        panels = []
+        panels, coves = [], []
         for name, xs in wd.panels():
             rows = np.array([wing_row(x, name) for x in xs]) * [s, 1, 1]
+            if name=='Flap':
+                panels.append(rows[0].copy())
+                rows[0] = wing_row(wd.plan.panel_start+.003, name)*[s,1,1]
+            if name!='Tip':
+                coves.append((len(panels),len(panels)+len(rows)-1))
             panels.extend(rows)
             if name == "Flap":
                 survey.lip(assembly, s, rows)
@@ -268,25 +225,17 @@ def flight_surfaces(assembly, base):
             )
             part = assembly.group(path, name.lower() + "_" + hand.lower())
             flap = name == "Flap"
-            samples = ribbed(*wd.CONTROLS[name])
-            rows = [row-origin for row in wing_motion.sections(name,samples,s)]
-            foil(part("Enamel", "Surface"), rows, s < 0)
-            axis = survey.mount(path)[1]
-            for x in wd.HINGES[name]:
-                p = survey.pin(s*x,flap)
-                def barrel(label,material,length,radius):
-                    a,b = survey.jig([p-length*axis,p+length*axis])-origin
-                    part(material,label).bar(a,b,radius,12)
-                barrel("FlapHangers" if flap else "Hinges","Forging",.021,.008)
-                if flap:
-                    barrel("FlapRollers","Chrome",.024,.005)
+            a,b,count = wd.CONTROLS[name]
+            samples = [(a,0),(b,0)]+[(x+dx,h) for x in stamps(a,b,count)
+                                      for dx,h in BEAD if abs(dx)<=.008]
+            wing_motion.sections(part,name,samples,s,origin)
+            wing_motion.carriages(part, origin, s, flap)
             if not flap:
                 for x, label in ((4.25, "Inner"), (4.65, "Outer")):
                     static_wick(
                         part, np.array([s * x, wing_edges(x)[1], wing_control(x, False)[3]]) - origin, "StaticWick" + label
                     )
-        foil(wing, panels, s < 0)
-        flap_root(assembly, s)
+        foil(wing, panels, s < 0, np.ravel(coves), coves=coves)
 
 
 # Open clevis pockets across the rolled nose. IMG_0474, 0476, 0477.
@@ -600,6 +549,18 @@ def dorsal_turn(assembly):
     rings = mesh.points[0].reshape(-1,43,3)
     normals = mesh.normals[0].reshape(rings.shape)
     x,y,z = np.moveaxis(rings,2,0)
+    # Run the dorsal into the cone at zero slope. The front station
+    # tucks just below the cone, which trims both skins in skin_join.
+    # 0447 and 0453 resolve the straight crest aft of the blade.
+    # Continue that tangent forward, easing its first 140 mm into
+    # the horizontal cone crown instead of depressing the whole fillet.
+    lead = np.maximum(0.,-y-2.176)
+    roll = np.clip(1.-lead/.23,0.,1.)**2
+    stretch = .316*roll
+    y += stretch
+    rise = 2.176+lead-stretch-1.936
+    turn = np.maximum(0.,.070-abs(rise))**2/.280
+    z -= (.121*(stretch+np.minimum(0.,rise)-turn)+.00045*roll)*np.clip((z-.32)/.14,0,1)
     # The cast cheeks flatten aft of a round nose. The shield broadens
     # below the first bolt, returning to the airfoil above the last one.
     def fade(t):
@@ -615,7 +576,7 @@ def dorsal_turn(assembly):
     n = np.cross(np.gradient(rings,axis=1),np.gradient(rings,axis=0))
     n *= np.sign(np.sum(n*normals,axis=2,keepdims=True))
     n /= np.maximum(1.e-12,np.linalg.norm(n,axis=2,keepdims=True))
-    active = (weight>0) | np.any(np.abs(np.gradient(weight))>0,axis=0)
+    active = (roll>0) | (weight>0) | np.any(np.abs(np.gradient(weight))>0,axis=0)
     normals[active] = n[active]
 
 
@@ -641,6 +602,7 @@ def vertical_tail(assembly):
         (1.401, -5.238, 0.031), (1.406, -5.254, 0.029),
     ])
     for z in np.union1d(profile[:, 0], np.r_[np.linspace(-0.40, 0.15, 8),
+                                              .2585,.260,.262,.264,.266,.268,.270,.275,.279,.282,
                                               np.linspace(0.59, 1.175, 11)]):
         y = np.interp(z, profile[:, 0], profile[:, 1])
         width = np.interp(z, profile[:, 0], profile[:, 2])
@@ -765,70 +727,18 @@ def build(assembly, base):
     vertical_tail(assembly)
 
 
-def cap_section():
-    """Terminal section in the aircraft frame, indexed like the end rib.
-
-    Intersections at the port lamp land from N24221 and N405CE. The outer
-    lens is the span datum forward. The trailing corner reaches full span.
-    """
-    c = wd.tip
-    y = np.array(c.y_mm)
-    lower, upper = c.lower_mm, c.upper_mm
-    t = np.clip((y-c.inset_y_mm)/c.inset_run_mm,0,1)
-    x = SPAN/2-c.forward_inset*t*t*(3-2*t)
-    return np.column_stack((np.r_[x[:0:-1],x],
-                            .001*np.r_[y[:0:-1],y], .001*np.r_[lower[:0:-1],upper]))
-
-
 def form_tips(assembly):
-    """Replace the old sharp roll with the full depth end section after transport."""
-    from surfaces import Mesh, weighted_normals
-
+    """Fit shoe fasteners after the WS 208 return has reached aircraft coordinates."""
     wing = assembly.meshes['Airframe/HighWingTrim']
-    for p in wing.points:
-        mask = abs(p[:,0])>TIP_STATION+.00001
-        if not mask.any():
-            continue
-        sign = np.sign(p[mask][0,0])
-        end = cap_section()*[sign,1,1]
-        if len(p)==33:
-            p[:] = end
-        else:
-            # Main loft and folded trailing face share the same end stations.
-            rows = p.reshape(-1,2 if len(p[mask])==18 else 33,3)[-10:]
-            target = end[[-1,0]] if rows.shape[1]==2 else end
-            t = np.linspace(0,np.pi/2,10)[1:,None]
-            a = np.sin(t)
-            w = np.sin(t)**2
-            rows[1:,:,0] = rows[0,:,0]+a*(target[:,0]-rows[0,:,0])
-            rows[1:,:,1:] = rows[0,:,1:]+w[:,:,None]*(target[:,1:]-rows[0,:,1:])
-    # Earlier apertures leave unattached samples at the landing light.
-    # Recompute on referenced faces only, avoiding zero-length normals.
-    vertices = np.vstack(wing.points)
-    ids,faces = np.unique(np.vstack(wing.faces),return_inverse=True)
-    normals = np.vstack(wing.normals)
-    normals[ids] = weighted_normals(vertices[ids],faces.reshape(-1,3))
-    cursor = 0
-    for p,n in zip(wing.points,wing.normals):
-        mask = abs(p[:,0])>TIP_STATION+.00001
-        n[mask] = normals[cursor:cursor+len(p)][mask]
-        cursor += len(p)
     # The access seam encircles the shoe, distinct from the WS 208 splice.
     host = Cast(wing)
-    assembly.meshes["Airframe/WingLights/EndCapJoint"] = Mesh()
-    screws = assembly.meshes["Airframe/WingLights/EndCapScrews"]
-    mounts = np.vstack(screws.points).reshape(-1,52,3).mean(1)
-    assembly.meshes["Airframe/WingLights/EndCapScrews"] = Mesh()
     from skin_rivets import lap
     part = assembly.group("Airframe/WingLights","wing_hardware")
-    path = np.asarray(wd.tip.shoe_seam_yz_mm)*.001
+    path = wd.survey.lamp + np.asarray(wd.tip.seam_mm)*.001
     for side in (-1,1):
         for a,b in zip(path,path[1:]):
             lap(part("LapEdge","EndCapJoint"),host,side,a,b,.60,step=.008)
-        # Carry the original fastener pattern to its closest seam stations.
-        d = np.diff(path,axis=0)
-        for uv in mounts[mounts[:,0]*side>0,1:]:
-            t = np.sum((uv-path[:-1])*d,1)/np.sum(d*d,1)
-            q = path[:-1]+np.clip(t,0,1)[:,None]*d
-            hit = q[np.argmin(np.linalg.norm(q-uv,axis=1))]
+        for station in wd.tip.seam_fasteners:
+            i = int(station)
+            hit = path[i]+(station-i)*(path[i+1]-path[i])
             stud(part("Fasteners","EndCapScrews"),*host.seat(hit,side),.0038)

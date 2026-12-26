@@ -24,7 +24,6 @@ def notch(post):
     wing = map_point("wing", nose_rib(CAP_EDGE))
     wing[:, 0] -= .001
     low = wing[16:9:-1]
-    low[-1] = low[-2] + (low[-1]-low[-2])*.94
     run = np.empty((17, 3))
     run[:9:2] = low[:5]
     run[1:8:2] = .5*(low[1:5] + low[:4])
@@ -78,8 +77,8 @@ def wrap(sill, post):
     # Travel measured along the flank avoids a change of speed at the nose.
     arc = np.r_[0,np.cumsum(np.linalg.norm(np.diff(upper,axis=0),axis=1))]
     for t, corner in zip(arc[1:]/arc[-1], upper[1:]):
-        y = .532 + t*(.338-.532)
-        z = profile(.532) + (.813-profile(.532))*t + .026*t*(1-t)
+        y = .532 + t*(upper[-1,1]-.532)
+        z = profile(.532) + (upper[-1,2]-profile(.532))*t + .026*t*(1-t)
         rows.append(np.column_stack((x, y+weight*(corner[1]-y),
                     z+weight*(corner[2]-z)+.070*(1-t)*weight*(1-weight))))
     rows[-1][:,1:] = upper[-1,1:]
@@ -120,6 +119,7 @@ def wrap(sill, post):
         chord = band[-1]-band[0]
         arc = band[0]+t*chord+t*(1-t)*(tangent-chord)
         band[:,1:] += .58*skin_shoulder.ease((i-8)/3)*(arc-band)[:,1:]
+    skin_shoulder.temper(rows)
     return rows
 
 
@@ -219,6 +219,17 @@ def _form_normals(rows):
         local = d < .066**2
         w = width[local]*np.exp(-.5*d[local]/.022**2)
         normal[i] += turn[i]*(w@field[local]/w.sum()-field[i])
+    # At a cut, the normal must be perpendicular to its tangent. The two
+    # branches share the nose point, so differentiate the complete cut once.
+    start = np.cumsum([0]+[len(r) for r in rows])
+    for side in (-1,1):
+        end = start[POST]+len(rows[POST])//2
+        flank = end+side*np.arange(2*TURN,TURN,-1)
+        lip = start[POST:-1]+TURN*(side+1)
+        lip[0] = end+side*TURN
+        cut = np.r_[flank,lip]
+        tangent = unit(_tangent(p[cut],0))
+        normal[cut] -= (tangent*normal[cut]).sum(1)[:,None]*tangent
     return unit(normal)
 
 
@@ -386,14 +397,14 @@ def retainers(assembly, rows, loops):
     fore = unit(rows[-2]-top)
     n = unit(np.cross(_tangent(top,0),fore))
     surround(outer("WhitePaint"), top, fore, n,
-             [(-.018, -.002), (-.018, .0015), (.009, .002), (.009, -.004)])
+             [(-.018, -.002), (-.018, .0015), (.005, .002), (.005, -.003)])
     for s in np.linspace(-.51, .51, 19):
         seat, axis = [np.array([np.interp(s,top[:,0],a) for a in path.T])
                       for path in (top-.007*fore+.0016*n,n)]
         stud(outer("Enamel"), seat, unit(axis), .0024)
-    # The opaque primer stops just past the 9 mm retainer. Measure on
+    # The opaque primer stops just past the 5 mm retainer. Measure on
     # each meridian, independently of tessellation and the root cut.
-    band = np.stack((top + .0105*unit(rows[-2]-top), top))
+    band = np.stack((top + .0055*unit(rows[-2]-top), top))
     u, v = np.gradient(band, axis=(0,1))
     print_border(assembly.group("Airframe", "cabin_exterior")("HeaderBond"), band, unit(np.cross(u,v)))
 

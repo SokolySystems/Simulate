@@ -1,18 +1,18 @@
 """Control run passages at the neutral sheet intersections, dimensions in mm."""
 
 import numpy as np
-from wing_data import sockets
 
 
 def root(group):
     """Cabin and inner wing webs. The former WS 22.64 closure no longer exists."""
+    from wing_survey import web
     body = group == 'cab'
     for s in (-1,1):
-        yield (514*s,-294,719),(30,9,10)
-        yield (519*s,-136,729),(38,14,44)
-        for y,z in [(-426,695 if s<0 else 705),(-486,705 if s<0 else 695)]:
-            yield (516*s,y,z),(32,9,9)
-    yield (514,-224 if body else -254,737 if body else 767),(32,14,15)
+        yield (514*s,-294,web(-294)+59),(30,9,10)
+        yield (519*s,-136,web(-136)+72),(38,14,44)
+        for y,z in [(-426,31 if s<0 else 41),(-486,38 if s<0 else 28)]:
+            yield (516*s,y,web(y)+z),(32,9,9)
+    yield (514,-224 if body else -254,web(-224)+78 if body else web(-254)+108),(32,14,15)
 
 
 def ports(group):
@@ -20,10 +20,8 @@ def ports(group):
     if group in ('wing','cab'):
         yield from root(group)
     if group == 'wing':
-        for s in (-1,1):
-            # Flap carriage wells fold across the lower corner of the rear spar.
-            for (x,y,z), size in (*sockets.carriage_mm, sockets.rod_mm):
-                yield (x*s,y,z), size
+        from wing_motion import passages
+        yield from passages()
     if group == 'fixed':
         # Trim cables meet the stabilizer underside after union with the cone.
         yield (114,-4641,308),(16,12,27)
@@ -64,7 +62,7 @@ def returns(assembly, group, faces, origin):
         # Remove shared edges. Retain every segment at the folded spar.
         rim = [(a,b) for a,b in pairs if (b,a) not in pairs]
         if group == 'wing':
-            direction = [0, int(abs(x)<3000), 1]
+            direction = [0, 1, .34]
         elif group == 'Rudder':
             direction = [-np.sign(x),0,0]
         elif group == 'Elevator' or x==114:
@@ -75,24 +73,3 @@ def returns(assembly, group, faces, origin):
             a = np.asarray(segment)-origin
             if np.linalg.norm(a[1]-a[0]) > .00008:
                 grid(surface,[a,a+.0035*np.array(direction)])
-
-
-def split_returns(assembly):
-    """Interrupt the old dark strip where each flap lug enters the web."""
-    from surfaces import Mesh
-
-    key = "Airframe/WingServices/SlotReturn"
-    mesh = assembly.meshes[key]
-    split = Mesh()
-    base = 0
-    for p,f,n in zip(mesh.points, mesh.faces, mesh.normals):
-        axis = abs(p[:,0])
-        centre = min((p[0] / 1000 for p, _ in sockets.carriage_mm),
-                     key=lambda x: abs(x-axis.mean()))
-        for left,right in [(axis.min(),centre-.006),(centre+.006,axis.max())]:
-            q = p.copy()
-            q[:,0] = np.sign(p[:,0])*np.interp(axis,[axis.min(),axis.max()],[left,right])
-            q[:,2] += .0314*(abs(q[:,0])-axis)
-            split.add(q,f-base,n)
-        base += len(p)
-    assembly.meshes[key] = split

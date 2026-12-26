@@ -24,6 +24,7 @@ import skin_rivets
 import skin_access
 import skin_features
 import skin_join
+import wing_lamps
 import stations
 from surfaces import Assembly, FINISHES
 
@@ -46,6 +47,7 @@ FINISHES.update(
         "RotorRust": ((.365, .179, .107), .06, .78),
         "BrakeCasting": ((.281, .219, .18), .09, .72),
         "AxleSteel": ((.434, .354, .273), .06, .74),
+        "PaintLap": ((.737, .746, .756), .02, .34),
         "LapEdge": ((.295, .274, .244), .04, .65),
         "Heat": ((0.114, 0.099, 0.093), 0.79, 0.41),
     }
@@ -64,7 +66,7 @@ FINE = ("Fasteners", "Pressings", "Bushing", "FixedKnuckles", "Hinge", "HingeHea
         "GroundTrimRivets", "HingeWeb", "HingeHem", "RootRing", "RootCollar",
         "CoolingFins", "ShieldButtons", "Fold", "LineFerrules", "ScoopLip",
         "HarnessWrap", "CapSeam", "CuffScrews", "StabilizerLap", "BalanceBolts",
-        "RootPivot", "RootBush", "StabilizerLip", "FlapLip", "PitotCollar")
+        "RootPivot", "RootBush", "StabilizerLip", "FlapLip", "UpperSkinJoints", "TankPanelReveal", "PitotCollar")
 
 
 def exterior_mounts(stage, base):
@@ -127,6 +129,7 @@ def build(output, inside=None):
     fair_sections(assembly, glass)
     exterior_mounts(stage, base)
     transport(assembly, glass, base)
+    wing_lamps.install(assembly)
     skin_foils.dorsal_turn(assembly)
     skin_doors.prepare(assembly)
     skin_rear.build(assembly, glass)
@@ -140,6 +143,8 @@ def build(output, inside=None):
     skin_fittings.lift_struts(assembly)
     if inside is not None:
         write_sections(inside, assembly.meshes, glass)
+    from wing_joint import carry_tangent
+    carry_tangent(assembly.meshes)
     skin_join.sew(assembly)
     skin_nose_gear.install(assembly)
     skin_rivets.surveyed_tail(assembly)
@@ -195,7 +200,7 @@ def build(output, inside=None):
         luggage_detail = name.startswith("Airframe/Doors/Baggage/") and leaf not in (
             "CabinStripe", "InnerPanel"
         )
-        if (leaf == "CabinGlass" or luggage_detail
+        if (leaf in ("CabinGlass", "GuideRivets") or luggage_detail
                 or leaf in ("EntryReturn", "EntryFold", "EntryFlange", "EntryBead", "HingePads")
                 or name in ("Airframe/Jambs/LuggageReturn", "Airframe/Jambs/BaggageBay")
                 or "/Rivets/" in name or "/WindowSurrounds/" in name or leaf in FINE

@@ -15,6 +15,12 @@ def records(side,face,kind):
 
 
 def xy(r,side=1):
+    # Bellcrank plate must land wholly on the return, inside its 45 mm allowance.
+    if r.id=="520BB/620DB":
+        from wing_survey import bank, lower_depth
+        x = r.WS0_in*INCH
+        edge = bank(x,lower_depth(x,False),-1)[1]
+        return np.array([side*x,max(r.y0_m,edge+r.span_mm/2000+.008)])
     return np.array([r.WS0_in*INCH*side,r.y0_m])
 
 
@@ -31,6 +37,7 @@ def circles(side):
 
 def routes(side,face):
     """Clear holes and fittings before enumerating full pitch along each row."""
+    from wing_survey import bank, lower_depth, depth, surface, spec
     blocks = []
     for r in records(side,face,('cover','cap','fastener','drain')):
         width = getattr(r,'span_mm',12.)
@@ -39,6 +46,10 @@ def routes(side,face):
     if face<0:
         blocks.extend([[side*2.535,.231,.105,.18],[*spec.pitot_xy,.032,.053]])
     center,radius = np.split(np.array(blocks),2,axis=1)
+    xs = np.linspace(.575,5.18,78)
+    limit = lower_depth if face<0 else depth
+    limits = [bank(u,limit(u,u<BREAK),face)[1] for u in xs]
+    tip_limit = surface(5.28,[-1,1])[:,1].max()+.021
     for r in records(side,face,('rivet','lap','joint')):
         a,b = xy(r,side),np.array([side*INCH*r.WS1_in,r.y1_m])
         # A local measured sump pattern overrides the nominal pitches.
@@ -48,9 +59,10 @@ def routes(side,face):
         pts = np.linspace(a,b,max(2,round(np.linalg.norm(a-b)/step)+1))
         mask = (((pts[:,None]-center)/radius)**2).sum(2).min(1)>1.
         x,y = pts.T
-        mask &= ~((x< -lights.landing_x[0])&(x> -lights.landing_x[1])&(y>.40))
-        mask &= (np.abs(x)>BREAK+.004) | (y>-.806)
-        mask &= (np.abs(x)<5.15) | (y>-.77)
+        mask &= ~((x< -lights.landing_x[0])&(x> -lights.aperture_x[1])&(y>.40))
+        # Stop fixed rows at the corresponding fold, clear of the slots.
+        mask &= (abs(x)>5.19) | (y>np.interp(abs(x),xs,limits)+.006)
+        mask &= (abs(x)<5.19) | (y>tip_limit)
         yield r,pts,mask
 
 
@@ -61,24 +73,45 @@ def install(assembly):
     services = assembly.group('Airframe/WingServices','wing_hardware')
     group = assembly.group('Airframe/Rivets','wing_hardware')
     for s,hand in ((-1,'Left'),(1,'Right')):
-        heads = Fasteners(group('Rivet','Wing'+hand))
+        heads = Fasteners(group('Enamel','Wing'+hand))
         for face in (-1,1):
-            edge = services('LapEdge','UpperSkinJoints' if face>0 else 'SparLaps')
+            edge = services('PaintLap','UpperSkinJoints' if face>0 else 'SparLaps')
+            # Adjacent grid cells can still put two rolled rims on one seat.
+            # The surveyed lower spar heads have priority at row crossings.
             used = set()
+            cells = {}
+            def register(q):
+                cells.setdefault(tuple(np.floor(q/.005)), []).append(q)
+            if face < 0:
+                spar = assembly.meshes['Airframe/Rivets/Spar'+hand]
+                for ring in spar.points:
+                    register(ring[:8,:2].mean(0))
             for row,pts,ok in routes(s,face):
                 if row.kind=='rivet':
                     for q in pts[ok]:
                         key = tuple(np.round(q/.006))
-                        if key not in used:
-                            p,n = host.seat(q,face)
-                            heads.head(p,n)
-                            used.add(key)
+                        if key in used:
+                            continue
+                        i,j = np.floor(q/.005)
+                        if any(np.linalg.norm(p-q) < .0047
+                               for u in (i-1,i,i+1) for v in (j-1,j,j+1)
+                               for p in cells.get((u,v), ())):
+                            continue
+                        place = heads.flush if face>0 else heads.head
+                        place(*host.seat(q,face))
+                        register(q)
+                        used.add(key)
                     continue
                 if row.y0_m>.35:
                     # The cap seam rolls around the nose with the section.
                     ok &= pts[:,1] < (.325 if row.id.endswith('23.625') else row.y0_m-.003)
                 for a,b in np.diff(np.r_[False,ok,False].astype(int)).nonzero()[0].reshape(-1,2):
                     if b-a>=2:
-                        lap(edge,host,face,pts[a],pts[b-1],.68,.029)
+                        lap(edge,host,face,pts[a],pts[b-1],.34 if face>0 else .48,.029)
         for r in records(s,1,('fastener',)):
-            stud(services('BrakeSteel','DoublerScrews'),*host.seat(xy(r,s),1),.005)
+            # Two dark edges in 0454 resolve to one annulus in 0455.
+            p,n = host.seat(xy(r,s),1)
+            services('BrakeSteel','DoublerScrews').revolve(p,n,[
+                (-.001,.010),(.0008,.010),(.0011,.0092),(.0011,.005),(-.001,.005)
+            ],16,True)
+            services('Enamel','DoublerHeads').bar(p-.001*n,p+.002*n,.005,12)

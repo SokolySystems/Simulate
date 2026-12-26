@@ -1,0 +1,100 @@
+"""172S8050 port leading edge, IPC 33-40-00 fig 01 and 57-40-00 fig 02."""
+
+import numpy as np
+import wing_data as wd
+from wing_survey import surface
+from skin_mesh import grid, stud
+from surfaces import X, Y, unit
+
+
+def _window(assembly):
+    """Cut on existing ring edges and re-form the shared metal and lens knots."""
+    wing = assembly.meshes["Airframe/HighWingTrim"]
+    p = np.vstack(wing.points)
+    f = np.vstack(wing.faces)
+    n = np.vstack(wing.normals)
+    xs = dict(wd.panels())["Aileron"]
+    start = np.searchsorted(xs, wd.lights.landing_x[0])
+    xs = xs[start:start+9]
+    q = np.sqrt([.0012,.005,.013,.026,.047])
+    q = np.r_[-q[::-1],0.,q]
+    ids = []
+    for x in xs:
+        at = np.flatnonzero(abs(p[:,0]+x)<1e-7)
+        d = np.linalg.norm(surface(-x,q)[:,None]-p[at],axis=2)
+        if d.min(1).max() > .00001:
+            raise ValueError("Light surround off wing profile")
+        ids.append(at[d.argmin(1)])
+    ids = np.array(ids)
+    # Leave the perimeter and the crown of the nose on the original sheet.
+    # The inboard corners turn onto the edges of the lens. The outer ends
+    # are square to the retaining strap. The opposite wing has no cut.
+    inner,outer = wd.lights.aperture_x
+    for j,k in enumerate(q[1:-1],1):
+        inset = [.0,.0,.001,.004,.013][abs(j-5)]
+        stations = np.r_[2.645,inner+inset,np.linspace(inner,outer,6)[1:]]
+        for i,x in enumerate(stations,1):
+            p[ids[i,j]] = surface(-x,k)
+    normal = unit(np.cross(np.gradient(p[ids],axis=0),np.gradient(p[ids],axis=1)))
+    n[ids[1:-1,1:-1]] = normal[1:-1,1:-1]
+    # Change ownership of whole triangles, including their shading normals.
+    window = ids[2:8,1:-1]
+    take = np.isin(f,window).all(axis=1)
+    used,remap = np.unique(f[take],return_inverse=True)
+    if take.sum()!=2*(window.shape[0]-1)*(window.shape[1]-1):
+        raise ValueError("Incomplete landing light aperture")
+    lens = assembly.group("Airframe/WingLights","cabin_glass")("CoverGlass","LandingLightCover")
+    lens.add(p[used],remap,n[used])
+    wing.points,wing.normals,wing.faces = [p],[n],[f[~take]]
+    return p[ids], n[ids]
+
+
+def _straps(part,p,n):
+    """Lap, retaining band and sixteen MS24693-S48 heads on the two rails."""
+    lap = part("LapEdge","BayLaps")
+    for i,t in [(0,.575),(1,.46),(7,.54)]:
+        line = (1-t)*p[i]+t*p[i+1]
+        v = unit((1-t)*n[i]+t*n[i+1])
+        grid(lap,[line-.0009*X+.00055*v,line+.0009*X+.00055*v])
+    inner,outer = wd.lights.aperture_x
+    for j,k in [(0,1),(-1,-2)]:
+        line = .6*p[:,j]+.4*p[:,k]
+        v = unit(.6*n[:,j]+.4*n[:,k])
+        grid(lap,[line[1:]+.00055*v[1:],line[1:]+.00055*v[1:]+.0014*unit(p[1:,j]-p[1:,k])])
+        for x in np.linspace(inner-.026,outer+.004,8):
+            i = np.searchsorted(-line[:,0],x)
+            t = (x+line[i-1,0])/(line[i-1,0]-line[i,0])
+            a = (1-t)*line[i-1]+t*line[i]
+            b = unit((1-t)*v[i-1]+t*v[i])
+            stud(part("Fasteners","BayScrews"),a,b,.0031)
+
+
+def install(assembly):
+    """Fit the plate, divider and both reflectors in final aircraft coordinates."""
+    part = assembly.group("Airframe/WingLights","wing_hardware")
+    p,n = _window(assembly)
+    _straps(part,p,n)
+    dark = part("AnodizedBlack","LampBay")
+    # Skin thickness under the rolled margin, then four dark returns to
+    # a backing plate. Keep the divider behind the apex of the cover.
+    window = (p-.0018*n)[2:8,1:-1]
+    plate = np.empty_like(window)
+    inner,outer = wd.lights.aperture_x
+    # The upper return falls toward the lip. Leave room above the rolled reflector rims.
+    for i,x in enumerate(np.linspace(inner-.004,outer+.004,len(window))):
+        base = surface(-x,0)[2]+.013
+        plate[i] = np.column_stack((np.full(9,-x),np.full(9,wd.lights.plate_y),
+                                    base+np.linspace(-.057,.062,9)))
+    grid(dark,plate)
+    for a,b in [(window,plate),(window.transpose(1,0,2),plate.transpose(1,0,2))]:
+        for i in [0,-1]:
+            grid(dark,[a[i],b[i]])
+    rib = plate.mean(axis=0)
+    edge = .5*(window[2]+window[3])
+    grid(dark,[rib,edge-.005*Y])
+    grid(dark,[edge-.005*Y-.002*X,edge-.005*Y+.002*X])
+    for x,name in zip(wd.lights.centres_x,("LandingLight","TaxiLight"),strict=True):
+        p0 = np.array([-x,wd.lights.plate_y,surface(-x,0)[2]+.013])
+        part("Chrome").revolve(p0,Y,[(0,.026),(.035,.050),(.041,.050),(.043,.048)],24)
+        assembly.group("Airframe","landing_light")("LandingLens",name).revolve(
+            p0,Y,[(.043,.046),(.046,.045),(.052,.031),(.055,.004)],24)

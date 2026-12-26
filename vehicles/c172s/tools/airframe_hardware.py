@@ -467,10 +467,10 @@ def pitot_probe(assembly, base, mount=(-1.6488, 0.3142), *, surveyed=False):
         # broad oval rolls under at the heel before the round probe exits.
         pole = root + .0009*Y
         a, b = a[::-1], b[::-1]
-        heel = pole - .0038*X - .0734*Z
+        heel = pole - .0027*X - .0745*Z
         rings = []
         for depth in (.0245, .036, .045):
-            c = pole - depth*Z - .0038*(depth-.0245)/.0305*X
+            c = pole - depth*Z - .0027*(depth-.0245)/.0316*X
             rings.append(c + .0151*np.outer(a, X) + .0265*np.outer(b, Y))
         for t in np.linspace(0., np.pi/2, 17):
             # Each generator turns on its own radius. The inside corner
@@ -487,7 +487,7 @@ def pitot_probe(assembly, base, mount=(-1.6488, 0.3142), *, surveyed=False):
         # The wing station transform contributes the rest of the rake.
         forward = unit(Y - .030*Z)
         # The last 33 mm form the turned end. Keep the bore open.
-        bend = heel + .032*Y - .0502*forward
+        bend = heel + .032*Y - .0459*forward
         tip = hw("Brushed", "PitotNose")
         up = np.cross(X, forward)
         tip.loft([rings[-1]] + [bend + d*forward + .0094*(np.outer(a, X) + np.outer(b, up))
