@@ -4,21 +4,21 @@ Airframe/TailServices/FilletBolts,1,Airframe/Fin,-1,-4211.4,833,0473+0448,P.finE
 Airframe/TailServices/FilletBolts,2,Airframe/Fin,-1,-4245.4,870.9,0473+0448,P.finF
 Airframe/TailServices/FilletBolts,3,Airframe/Fin,-1,-4283.9,908.9,0473+0448,P.finG
 Airframe/TailServices/ShoeBolts,0,Airframe/TailServices/FinShoe,-1,-4151.35,489.15,0473,P.finBase
-Airframe/TailServices/ShoeBolts,2,Airframe/TailServices/FinShoe,-1,-4145.26,362.48,0473 0469 0449 0448 0450,P.finC
+Airframe/TailServices/ShoeBolts,2,Airframe/TailServices/FinShoe,-1,-4139.0,368.82,0473 0469 0449 0448 0450,P.finC
 Airframe/Rivets/Tail,40,Airframe/TailServices/StabilizerLip,1,-1538.98,-4729.68,0474 0449,P.hanger6
 Airframe/Rivets/Tail,39,Airframe/TailServices/StabilizerLip,1,-1518.11,-4729.8,0474 0449,P.hanger7
 Airframe/Rivets/Tail,38,Airframe/TailServices/StabilizerLip,1,-1463.6,-4727.85,0474 0449,P.hanger9
 Airframe/Rivets/Tail,43,Airframe/Stabilizer,1,-1539.5,-4705.3,0474 0449,P.hanger12
 Airframe/TailServices/HornBolts,0,Airframe/TailServices/StabilizerLip,1,-1492.9,-4729.9,0449,P.hanger8
-ControlSurfaces/Elevator/Pressings,136,ControlSurfaces/Elevator/Surface,1,-1540.8,-20.7,0474 0449,P.hanger14
-ControlSurfaces/Elevator/Pressings,135,ControlSurfaces/Elevator/Surface,1,-1512.5,-20.8,0474 0449,P.hanger15
-ControlSurfaces/Elevator/Pressings,134,ControlSurfaces/Elevator/Surface,1,-1485.3,-26.3,0474 0449,P.hanger16
-ControlSurfaces/Elevator/Pressings,127,ControlSurfaces/Elevator/Surface,1,-1437.8,-26.3,0474 0449,P.hanger17
-ControlSurfaces/Elevator/Pressings,137,ControlSurfaces/Elevator/BalanceHorn,1,-1581.5,-25.1,0474 0449,P.hanger19
-ControlSurfaces/Elevator/Pressings,-1,ControlSurfaces/Elevator/BalanceHorn,1,-1633,-24.7,0474 0449,P.hanger18
+ControlSurfaces/Elevator/Pressings,136,ControlSurfaces/Elevator/Surface,1,-1540.67,-20.99,0474 0449,P.hanger14
+ControlSurfaces/Elevator/Pressings,135,ControlSurfaces/Elevator/Surface,1,-1512.52,-21.12,0474 0449,P.hanger15
+ControlSurfaces/Elevator/Pressings,134,ControlSurfaces/Elevator/Surface,1,-1485.4,-26.07,0474 0449,P.hanger16
+ControlSurfaces/Elevator/Pressings,127,ControlSurfaces/Elevator/Surface,1,-1437.03,-26.56,0474 0449,P.hanger17
+ControlSurfaces/Elevator/Pressings,137,ControlSurfaces/Elevator/BalanceHorn,1,-1581.15,-24.24,0474 0449,P.hanger19
+ControlSurfaces/Elevator/Pressings,-1,ControlSurfaces/Elevator/BalanceHorn,1,-1632.41,-24.29,0474 0449,P.hanger18
 ControlSurfaces/Elevator/Pressings,-2,ControlSurfaces/Elevator/Surface,1,-1560.6,-24.39,0474 0449,P.hanger13
-ControlSurfaces/Elevator/Pressings,-3,ControlSurfaces/Elevator/BalanceHorn,1,-1657.1,-69.3,0474 0449,P.hanger20
-ControlSurfaces/Elevator/Pressings,-5,ControlSurfaces/Elevator/Surface,1,-1463.5,-57.1,0474 0449,P.hanger22
+ControlSurfaces/Elevator/Pressings,-3,ControlSurfaces/Elevator/BalanceHorn,1,-1656.16,-68.17,0474 0449,P.hanger20
+ControlSurfaces/Elevator/Pressings,-5,ControlSurfaces/Elevator/Surface,1,-1463.6,-56.87,0474 0449,P.hanger22
 Airframe/Rivets/Tail,268,Airframe/TailServices/StabilizerLip,1,470.46,-4718.31,0451 0475 0476,S.innerLipA
 Airframe/Rivets/Tail,270,Airframe/TailServices/StabilizerLip,1,530.36,-4717.22,0451 0475 0476,S.innerLipB
 Airframe/Rivets/Tail,271,Airframe/TailServices/StabilizerLip,1,591.5,-4718.3,0451 0475,S.innerLipC
@@ -54,12 +54,12 @@ Airframe/Rivets/Tail,276,delete,,,,0477,blank lip between heads
 Airframe/Rivets/Tail,281,delete,,,,0477,blank lip between heads
 Airframe/Rivets/Tail,283,delete,,,,0477,blank lip between heads
 ControlSurfaces/Rudder/Pressings,10,delete,-1,,,0448 0449 0450 0473,rudder opening
-ControlSurfaces/Rudder/Pressings,11,ControlSurfaces/Rudder/Surface,-1,-116.34,438.79,0450 0448 0449 0473,0450.r11
-ControlSurfaces/Rudder/Pressings,12,ControlSurfaces/Rudder/Surface,-1,-133.9,474.4,0450 0448 0449 0473,0450.r12
-ControlSurfaces/Rudder/Pressings,13,ControlSurfaces/Rudder/Surface,-1,-150.7,510.84,0450 0448 0449 0473,0450.r13
-ControlSurfaces/Rudder/Pressings,14,ControlSurfaces/Rudder/Surface,-1,-167.43,546.88,0448 0449 0473,0450.r14
-ControlSurfaces/Rudder/Pressings,15,ControlSurfaces/Rudder/Surface,-1,-185.01,582.44,0450 0448 0449 0473,0450.r15
-ControlSurfaces/Rudder/Pressings,16,ControlSurfaces/Rudder/Surface,-1,-201.5,618.3,0450 0448 0473,0450.r16
+ControlSurfaces/Rudder/Pressings,11,ControlSurfaces/Rudder/Surface,-1,-116.92,439.15,0450 0448 0449 0473,0450.r11
+ControlSurfaces/Rudder/Pressings,12,ControlSurfaces/Rudder/Surface,-1,-134.83,475.1,0450 0448 0449 0473,0450.r12
+ControlSurfaces/Rudder/Pressings,13,ControlSurfaces/Rudder/Surface,-1,-151.56,511.26,0450 0448 0449 0473,0450.r13
+ControlSurfaces/Rudder/Pressings,14,ControlSurfaces/Rudder/Surface,-1,-167.07,546.85,0448 0449 0473,0450.r14
+ControlSurfaces/Rudder/Pressings,15,ControlSurfaces/Rudder/Surface,-1,-185.93,582.65,0450 0448 0449 0473,0450.r15
+ControlSurfaces/Rudder/Pressings,16,ControlSurfaces/Rudder/Surface,-1,-201.45,618.1,0450 0448 0473,0450.r16
 ControlSurfaces/Rudder/Pressings,17,ControlSurfaces/Rudder/Surface,-1,-221.748,639.669,0450,continuation
 ControlSurfaces/Rudder/Pressings,18,ControlSurfaces/Rudder/Surface,-1,-235.359,672.734,0450,continuation
 ControlSurfaces/Rudder/Pressings,19,ControlSurfaces/Rudder/Surface,-1,-248.955,705.796,0450,continuation
@@ -79,7 +79,7 @@ Airframe/Rivets/Bulkheads,-2,Airframe/TailCone,-1,-4145.263,120.37,0469,corner.-
 Airframe/Rivets/Bulkheads,-3,Airframe/TailCone,-1,-4148.6,141.7,0469,corner.-3
 Airframe/Rivets/Bulkheads,-4,Airframe/TailCone,-1,-4151.999,164.057,0469,corner.-4
 Airframe/Rivets/Bulkheads,-5,Airframe/TailCone,-1,-4152.859,192.558,0469,corner.-5
-Airframe/TailServices/SaddleScrews,2,Airframe/TailServices/FinShoe,-1,-4425.6,481.1,0473 0449 0448 0450,P.finB
+Airframe/TailServices/SaddleScrews,2,Airframe/TailServices/FinShoe,-1,-4422.05,477.87,0473 0449 0448 0450,P.finB
 Airframe/TailServices/SaddleScrewsDark,0,Airframe/TailServices/BearingEar,-1,-4754.2,403.6,0448 0449 0450 0473,P.rootPivot
 Airframe/TailServices/SaddleScrewsDark,1,Airframe/TailServices/BearingEar,1,-4754.2,399.0,0451 0475,S.rootPivot
 Airframe/Rivets/Tail,-10,Airframe/TailServices/FinShoe,-1,-4178.096,493.489,0473,foot.0
@@ -118,7 +118,7 @@ Airframe/TailServices/SaddleScrews,0,delete,,,,0473,blank above saddle hem
 Airframe/TailServices/SaddleScrews,1,delete,,,,0473,blank above saddle hem
 Airframe/TailServices/SaddleScrews,3,delete,,,,0473,blank above saddle hem
 Airframe/TailServices/SaddleScrews,4,delete,,,,0473,blank above saddle hem
-ControlSurfaces/Elevator/HornButtons,0,ControlSurfaces/Elevator/BalanceHorn,1,-1562.1,12.35,0474 0449,P.hanger11
+ControlSurfaces/Elevator/HornButtons,0,ControlSurfaces/Elevator/BalanceHorn,1,-1562.0,12.36,0474 0449,P.hanger11
 ControlSurfaces/Elevator/BalanceBolts,5,ControlSurfaces/Elevator/BalanceHorn,1,1705.0,151.0,0451 0475,tip.BalanceBolts5
 ControlSurfaces/Elevator/BalanceBolts,7,ControlSurfaces/Elevator/BalanceHorn,1,1640.23,103.131,0451 0475,tip.BalanceBolts7
 ControlSurfaces/Elevator/Pressings,-10,ControlSurfaces/Elevator/BalanceHorn,1,1642.656,40.605,0451,tip.Pressings-10
@@ -137,13 +137,13 @@ ControlSurfaces/Elevator/Pressings,-17,ControlSurfaces/Elevator/BalanceHorn,1,-1
 ControlSurfaces/Elevator/BalanceBolts,0,ControlSurfaces/Elevator/BalanceHorn,1,-1575.619,158.154,0449,tip.BalanceBolts0
 ControlSurfaces/Elevator/HornButtons,2,ControlSurfaces/Elevator/BalanceHorn,1,-1577.18,115.074,0449,tip.HornButtons2
 ControlSurfaces/Elevator/HornButtons,1,ControlSurfaces/Elevator/BalanceHorn,1,-1578.972,73.703,0449,tip.HornButtons1
-ControlSurfaces/Elevator/Pressings,-18,ControlSurfaces/Elevator/BalanceHorn,1,-1562.45,52.1,0474 0449,P.hanger10
+ControlSurfaces/Elevator/Pressings,-18,ControlSurfaces/Elevator/BalanceHorn,1,-1562.35,52.2,0474 0449,P.hanger10
 ControlSurfaces/Elevator/Pressings,-19,ControlSurfaces/Elevator/BalanceHorn,1,-1674.92,52.407,0449,tip.Pressings-19
-ControlSurfaces/Elevator/BalanceBolts,3,ControlSurfaces/Elevator/BalanceHorn,1,-1647,-15.7,0474 0449,P.hanger30
+ControlSurfaces/Elevator/BalanceBolts,3,ControlSurfaces/Elevator/BalanceHorn,1,-1646.24,-15.19,0474 0449,P.hanger30
 ControlSurfaces/Elevator/BalanceBolts,2,ControlSurfaces/Elevator/BalanceHorn,1,-1653.954,-43.573,0449,tip.BalanceBolts2
 ControlSurfaces/Elevator/Pressings,-20,ControlSurfaces/Elevator/BalanceHorn,1,-1672.067,-310.071,0449,tip.Pressings-20
-ControlSurfaces/Elevator/Pressings,-21,ControlSurfaces/Elevator/BalanceHorn,1,-1627.3,-58.7,0474 0449,P.hanger24
-ControlSurfaces/Elevator/Pressings,123,ControlSurfaces/Elevator/Surface,1,-1413.4,-26.7,0474 0449,P.hanger23
+ControlSurfaces/Elevator/Pressings,-21,ControlSurfaces/Elevator/BalanceHorn,1,-1626.91,-58.4,0474 0449,P.hanger24
+ControlSurfaces/Elevator/Pressings,123,ControlSurfaces/Elevator/Surface,1,-1413.8,-26.27,0474 0449,P.hanger23
 Airframe/Rivets/Tail,0,Airframe/Stabilizer,1,-143.3,-4702.3,0450 0448,0450.t0
 Airframe/Rivets/Tail,1,Airframe/Stabilizer,1,-175.6,-4702.7,0450 0448,0450.t1
 Airframe/Rivets/Tail,2,Airframe/Stabilizer,1,-207.1,-4703.8,0450 0448,0450.t2
@@ -173,12 +173,85 @@ Airframe/Rivets/Tail,-59,Airframe/TailServices/BearingLip,-1,-4833.24,620.24,045
 Airframe/Rivets/Tail,-60,Airframe/TailServices/BearingLip,-1,-4842.07,637.07,0450 0448 0449,0450.f10
 Airframe/Rivets/Tail,-61,Airframe/TailServices/BearingLip,-1,-4851.77,651.61,0450 0448 0449,0450.f11
 ControlSurfaces/Elevator/Pressings,-4,ControlSurfaces/Elevator/Surface,1,-1560.62,-72.7,0474 0449,P.hanger21
-ControlSurfaces/Elevator/Pressings,-22,ControlSurfaces/Elevator/BalanceHorn,1,-1606.4,-94.1,0474 0449,P.hanger25
-ControlSurfaces/Elevator/Pressings,-23,ControlSurfaces/Elevator/BalanceHorn,1,-1655.9,-115.6,0474 0449,P.hanger26
-ControlSurfaces/Elevator/Pressings,-24,ControlSurfaces/Elevator/Surface,1,-1488.6,-84,0474 0449,P.hanger27
-ControlSurfaces/Elevator/Pressings,-25,ControlSurfaces/Elevator/Surface,1,-1511.95,-108.14,0474 0449,P.hanger28
+ControlSurfaces/Elevator/Pressings,-22,ControlSurfaces/Elevator/BalanceHorn,1,-1605.98,-93.63,0474 0449,P.hanger25
+ControlSurfaces/Elevator/Pressings,-23,ControlSurfaces/Elevator/BalanceHorn,1,-1655.08,-114.25,0474 0449,P.hanger26
+ControlSurfaces/Elevator/Pressings,-24,ControlSurfaces/Elevator/Surface,1,-1488.63,-82.85,0474 0449,P.hanger27
+ControlSurfaces/Elevator/Pressings,-25,ControlSurfaces/Elevator/Surface,1,-1511.49,-109.36,0474 0449,P.hanger28
 ControlSurfaces/Elevator/Pressings,-26,ControlSurfaces/Elevator/Surface,1,-1559.6,-119,0474 0449,P.hanger29
 Airframe/TailServices/FilletBolts,6,Airframe/Fin,1,-4167,801.9,0473+0448,S.finD
 Airframe/TailServices/FilletBolts,7,Airframe/Fin,1,-4211.4,833,0473+0448,S.finE
 Airframe/TailServices/FilletBolts,8,Airframe/Fin,1,-4245.4,870.9,0473+0448,S.finF
 Airframe/TailServices/FilletBolts,9,Airframe/Fin,1,-4283.9,908.9,0473+0448,S.finG
+ControlSurfaces/Rudder/Pressings,-1,ControlSurfaces/Rudder/Surface,-1,-756.59,1562.491,0448,0448.rud-1
+ControlSurfaces/Rudder/Pressings,-2,ControlSurfaces/Rudder/Surface,-1,-739.157,1518.499,0448,0448.rud-2
+ControlSurfaces/Rudder/Pressings,-3,ControlSurfaces/Rudder/Surface,-1,-721.765,1474.63,0448,0448.rud-3
+ControlSurfaces/Rudder/Pressings,-4,ControlSurfaces/Rudder/Surface,-1,-704.413,1430.884,0448,0448.rud-4
+ControlSurfaces/Rudder/Pressings,-5,ControlSurfaces/Rudder/Surface,-1,-687.794,1387.342,0448,0448.rud-5
+ControlSurfaces/Rudder/Pressings,-6,ControlSurfaces/Rudder/Surface,-1,-671.215,1343.923,0448,0448.rud-6
+ControlSurfaces/Rudder/Pressings,-7,ControlSurfaces/Rudder/Surface,-1,-654.676,1300.627,0448,0448.rud-7
+ControlSurfaces/Rudder/Pressings,-8,ControlSurfaces/Rudder/Surface,-1,-638.178,1257.455,0448,0448.rud-8
+ControlSurfaces/Rudder/Pressings,-9,ControlSurfaces/Rudder/Surface,-1,-621.721,1214.406,0448,0448.rud-9
+ControlSurfaces/Rudder/Pressings,-10,ControlSurfaces/Rudder/Surface,-1,-605.304,1171.479,0448,0448.rud-10
+ControlSurfaces/Rudder/Pressings,-11,ControlSurfaces/Rudder/Surface,-1,-588.927,1128.676,0448,0448.rud-11
+ControlSurfaces/Rudder/Pressings,-12,ControlSurfaces/Rudder/Surface,-1,-572.591,1085.997,0448,0448.rud-12
+ControlSurfaces/Rudder/Pressings,-13,ControlSurfaces/Rudder/Surface,-1,-556.295,1043.44,0448,0448.rud-13
+ControlSurfaces/Rudder/Pressings,-14,ControlSurfaces/Rudder/Surface,-1,-540.04,1001.007,0448,0448.rud-14
+ControlSurfaces/Rudder/Pressings,-15,ControlSurfaces/Rudder/Surface,-1,-523.825,958.696,0448,0448.rud-15
+ControlSurfaces/Rudder/Pressings,-16,ControlSurfaces/Rudder/Surface,-1,-507.651,916.509,0448,0448.rud-16
+ControlSurfaces/Rudder/Pressings,-17,ControlSurfaces/Rudder/Surface,-1,-491.517,874.446,0448,0448.rud-17
+ControlSurfaces/Rudder/Pressings,-18,ControlSurfaces/Rudder/Surface,-1,-475.424,832.505,0448,0448.rud-18
+ControlSurfaces/Rudder/Pressings,-19,ControlSurfaces/Rudder/Surface,-1,-459.332,790.552,0448,0448.rud-19
+ControlSurfaces/Rudder/Pressings,-20,ControlSurfaces/Rudder/Surface,-1,-443.203,748.451,0448,0448.rud-20
+ControlSurfaces/Rudder/Pressings,-21,ControlSurfaces/Rudder/Surface,-1,-427.037,706.201,0448,0448.rud-21
+ControlSurfaces/Rudder/Pressings,-22,ControlSurfaces/Rudder/Surface,-1,-410.833,663.803,0448,0448.rud-22
+ControlSurfaces/Rudder/Pressings,-23,ControlSurfaces/Rudder/Surface,-1,-394.592,621.258,0448,0448.rud-23
+ControlSurfaces/Rudder/Pressings,-24,ControlSurfaces/Rudder/Surface,-1,-378.313,578.564,0448,0448.rud-24
+ControlSurfaces/Rudder/Pressings,-25,ControlSurfaces/Rudder/Surface,-1,-361.997,535.722,0448,0448.rud-25
+ControlSurfaces/Rudder/Pressings,-26,ControlSurfaces/Rudder/Surface,-1,-345.644,492.732,0448,0448.rud-26
+ControlSurfaces/Rudder/Pressings,-27,ControlSurfaces/Rudder/Surface,-1,-329.254,449.593,0448,0448.rud-27
+ControlSurfaces/Rudder/Pressings,-28,ControlSurfaces/Rudder/Surface,-1,-312.826,406.307,0448,0448.rud-28
+ControlSurfaces/Rudder/Pressings,-29,ControlSurfaces/Rudder/Surface,-1,-296.361,362.872,0448,0448.rud-29
+ControlSurfaces/Rudder/Pressings,-30,ControlSurfaces/Rudder/Surface,-1,-279.858,319.289,0448,0448.rud-30
+ControlSurfaces/Rudder/Pressings,-31,ControlSurfaces/Rudder/Surface,1,-798.386,1706.787,0452,0452.rud-31
+ControlSurfaces/Rudder/Pressings,-32,ControlSurfaces/Rudder/Surface,1,-786.911,1674.878,0452,0452.rud-32
+ControlSurfaces/Rudder/Pressings,-33,ControlSurfaces/Rudder/Surface,1,-775.545,1642.907,0452,0452.rud-33
+ControlSurfaces/Rudder/Pressings,-34,ControlSurfaces/Rudder/Surface,1,-764.288,1610.874,0452,0452.rud-34
+ControlSurfaces/Rudder/Pressings,-35,ControlSurfaces/Rudder/Surface,1,-746.584,1566.92,0452,0452.rud-35
+ControlSurfaces/Rudder/Pressings,-36,ControlSurfaces/Rudder/Surface,1,-728.988,1522.904,0452,0452.rud-36
+ControlSurfaces/Rudder/Pressings,-37,ControlSurfaces/Rudder/Surface,1,-711.502,1478.826,0452,0452.rud-37
+ControlSurfaces/Rudder/Pressings,-38,ControlSurfaces/Rudder/Surface,1,-694.125,1434.686,0452,0452.rud-38
+ControlSurfaces/Rudder/Pressings,-39,ControlSurfaces/Rudder/Surface,1,-676.857,1390.484,0452,0452.rud-39
+ControlSurfaces/Rudder/Pressings,-40,ControlSurfaces/Rudder/Surface,1,-659.699,1346.219,0452,0452.rud-40
+ControlSurfaces/Rudder/Pressings,-41,ControlSurfaces/Rudder/Surface,1,-642.65,1301.893,0452,0452.rud-41
+ControlSurfaces/Rudder/Pressings,-42,ControlSurfaces/Rudder/Surface,1,-625.71,1257.504,0452,0452.rud-42
+ControlSurfaces/Rudder/Pressings,-43,ControlSurfaces/Rudder/Surface,1,-608.88,1213.054,0452,0452.rud-43
+ControlSurfaces/Rudder/Pressings,-44,ControlSurfaces/Rudder/Surface,1,-592.159,1168.541,0452,0452.rud-44
+ControlSurfaces/Rudder/Pressings,-45,ControlSurfaces/Rudder/Surface,1,-575.547,1123.966,0452,0452.rud-45
+ControlSurfaces/Rudder/Pressings,-46,ControlSurfaces/Rudder/Surface,1,-559.045,1079.329,0452,0452.rud-46
+ControlSurfaces/Rudder/Pressings,-47,ControlSurfaces/Rudder/Surface,1,-542.652,1034.63,0452,0452.rud-47
+ControlSurfaces/Rudder/Pressings,-48,ControlSurfaces/Rudder/Surface,1,-526.368,989.869,0452,0452.rud-48
+ControlSurfaces/Rudder/Pressings,-49,ControlSurfaces/Rudder/Surface,1,-510.045,945.842,0452,0452.rud-49
+ControlSurfaces/Rudder/Pressings,90,ControlSurfaces/Rudder/Surface,1,-618.207,1529.312,0452,0452.rud90
+ControlSurfaces/Rudder/Pressings,89,ControlSurfaces/Rudder/Surface,1,-601.262,1494.056,0452,0452.rud89
+ControlSurfaces/Rudder/Pressings,88,ControlSurfaces/Rudder/Surface,1,-584.366,1458.796,0452,0452.rud88
+ControlSurfaces/Rudder/Pressings,87,ControlSurfaces/Rudder/Surface,1,-567.517,1423.531,0452,0452.rud87
+ControlSurfaces/Rudder/Pressings,86,ControlSurfaces/Rudder/Surface,1,-550.717,1388.262,0452,0452.rud86
+ControlSurfaces/Rudder/Pressings,85,ControlSurfaces/Rudder/Surface,1,-533.964,1352.989,0452,0452.rud85
+ControlSurfaces/Rudder/Pressings,84,ControlSurfaces/Rudder/Surface,1,-517.26,1317.712,0452,0452.rud84
+ControlSurfaces/Rudder/Pressings,83,ControlSurfaces/Rudder/Surface,1,-500.604,1282.43,0452,0452.rud83
+ControlSurfaces/Rudder/Pressings,82,ControlSurfaces/Rudder/Surface,1,-483.996,1247.144,0452,0452.rud82
+ControlSurfaces/Rudder/Pressings,81,ControlSurfaces/Rudder/Surface,1,-467.436,1211.854,0452,0452.rud81
+ControlSurfaces/Rudder/Pressings,80,ControlSurfaces/Rudder/Surface,1,-450.924,1176.56,0452,0452.rud80
+ControlSurfaces/Rudder/Pressings,79,ControlSurfaces/Rudder/Surface,1,-434.46,1141.261,0452,0452.rud79
+ControlSurfaces/Rudder/Pressings,78,ControlSurfaces/Rudder/Surface,1,-418.045,1105.958,0452,0452.rud78
+ControlSurfaces/Rudder/Pressings,77,ControlSurfaces/Rudder/Surface,1,-401.677,1070.651,0452,0452.rud77
+ControlSurfaces/Rudder/Pressings,76,ControlSurfaces/Rudder/Surface,1,-385.341,1035.186,0452,0452.rud76
+ControlSurfaces/Rudder/Pressings,75,ControlSurfaces/Rudder/Surface,1,-369.021,999.409,0452,0452.rud75
+ControlSurfaces/Rudder/Pressings,74,ControlSurfaces/Rudder/Surface,1,-352.716,963.319,0452,0452.rud74
+ControlSurfaces/Rudder/Pressings,73,ControlSurfaces/Rudder/Surface,1,-336.427,926.917,0452,0452.rud73
+ControlSurfaces/Rudder/Pressings,72,ControlSurfaces/Rudder/Surface,1,-320.153,890.203,0452,0452.rud72
+ControlSurfaces/Rudder/Pressings,71,ControlSurfaces/Rudder/Surface,1,-303.895,853.176,0452,0452.rud71
+ControlSurfaces/Rudder/Pressings,70,ControlSurfaces/Rudder/Surface,1,-287.652,815.838,0452,0452.rud70
+ControlSurfaces/Rudder/Pressings,69,ControlSurfaces/Rudder/Surface,1,-271.424,778.187,0452,0452.rud69
+ControlSurfaces/Rudder/Pressings,68,ControlSurfaces/Rudder/Surface,1,-255.213,740.223,0452,0452.rud68
+ControlSurfaces/Rudder/Pressings,67,ControlSurfaces/Rudder/Surface,1,-239.016,701.948,0452,0452.rud67
