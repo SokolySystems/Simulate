@@ -153,7 +153,6 @@ impl Window {
     }
 
     fn message(self, line: &mut Line, windows: &Windows) {
-        use std::fmt::Write;
         let w = windows.warnings;
         line.lit = true;
         // Assumed dimmer ratio. Keep the side letters at fixed positions.
@@ -173,19 +172,18 @@ impl Window {
                     (w.vacuum, "VAC")
                 };
                 if l || r {
-                    let _ = write!(
-                        line,
+                    line.print(format_args!(
                         "{} {word} {}",
                         if l { 'L' } else { ' ' },
                         if r { 'R' } else { ' ' }
-                    );
+                    ));
                 }
             }
             Self::Oil if w.oil => {
-                let _ = line.write_str("OIL PRESS");
+                line.print(format_args!("OIL PRESS"));
             }
             Self::Volts if w.volts => {
-                let _ = line.write_str("VOLTS");
+                line.print(format_args!("VOLTS"));
             }
             _ => {}
         }
@@ -193,32 +191,35 @@ impl Window {
 }
 
 impl Line {
+    /// Appends text. The row truncates at its end and never reports an error.
+    fn print(&mut self, text: std::fmt::Arguments<'_>) {
+        let written = std::fmt::Write::write_fmt(self, text);
+        debug_assert!(written.is_ok(), "a row accepts any text");
+    }
+
     fn environment(&mut self, value: Option<Environment>) {
-        use std::fmt::Write;
         match value {
             Some(Environment::Volts(v)) if v.is_finite() => {
-                let _ = write!(self, "{v:4.1} E");
+                self.print(format_args!("{v:4.1} E"));
             }
             Some(Environment::Celsius(v)) if v.is_finite() => {
-                let _ = write!(self, "{v:4.0} C");
+                self.print(format_args!("{v:4.0} C"));
             }
             Some(Environment::Fahrenheit(v)) if v.is_finite() => {
-                let _ = write!(self, "{v:4.0} F");
+                self.print(format_args!("{v:4.0} F"));
             }
             _ => {}
         }
     }
 
     fn counter(&mut self, tenths: Option<u32>) {
-        use std::fmt::Write;
         if let Some(t) = tenths {
             self.rgb = [0.86, 0.84, 0.77];
-            let _ = write!(self, "{:04}.{}", (t / 10) % 10_000, t % 10);
+            self.print(format_args!("{:04}.{}", (t / 10) % 10_000, t % 10));
         }
     }
 
     fn time(&mut self, value: Option<TimeField>) {
-        use std::fmt::Write;
         let Some(field) = value else { return };
         let label = match field.mode {
             Timing::Universal => "UT",
@@ -226,7 +227,7 @@ impl Line {
             Timing::Flight => "FT",
             Timing::Elapsed => "ET",
             Timing::Test => {
-                let _ = self.write_str("88:88 UT LT FTET");
+                self.print(format_args!("88:88 UT LT FTET"));
                 return;
             }
         };
@@ -235,7 +236,7 @@ impl Line {
         } else {
             field.seconds / 60
         };
-        let _ = write!(self, "{:02}:{:02} {label}", n / 60, n % 60);
+        self.print(format_args!("{:02}:{:02} {label}", n / 60, n % 60));
         if let Some(digit) = field.hide_digit {
             let pos = usize::from(digit);
             if let Some(cell) = self.bytes.get_mut(pos + usize::from(pos >= 2)) {
