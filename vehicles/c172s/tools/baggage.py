@@ -1,7 +1,7 @@
 """Section 6 baggage stations. All dimensions are in cabin axes, in metres."""
 
 import numpy as np
-from cabin_stations import BAGGAGE_FLOOR, FLOOR, INCH, station
+from cabin_stations import BAGGAGE_FLOOR, FLOOR, INCH, station, to_survey
 from surfaces import X, Y, Z
 
 REAR = station(108)
@@ -31,6 +31,11 @@ def jamb(part, rim):
     inset[:, 1:] += .014 * (inside[:, 1:] - inside[:, 1:].mean(0))
     part("Carpet", "Jamb").loft([inset, inside, throat, throat + .035 * (inset - inside) - .001 * X], closed=True)
     part("WindowTaupe", "Binding").sweep(inside, .003, X, 8, closed=True)
+    # Turn the upper binding under the lip of the jamb. The return
+    # covers the seam above the hatch lining without moving the flange.
+    head = inside[inside[:,2] > rim[:,2].max()-.004]
+    part("Carpet", "Jamb").loft([
+        [p+.001*Z, p-.006*X, p-.006*X-.012*Z, p-.010*Z] for p in head])
     edge = inside.copy()
     # Follow the four straight runs out to the edges of the well. Leave
     # the clear opening full size even on the sloping bottom return.
@@ -45,6 +50,7 @@ def jamb(part, rim):
     edge[:, 0] = -side_width(edge[:, 2])
     # A second bend directly above the top edge of the hatch carries
     # the trim out to the clear width before the lower window line.
+    inset, inside = to_survey([inset, inside])
     turn = .62*inside + .38*edge
     upper = (edge[:, 2] > .26) & (inside[:, 2] > .12)
     turn[upper, 0] = -side_width(turn[upper, 2])

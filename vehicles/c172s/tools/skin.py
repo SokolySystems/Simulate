@@ -38,7 +38,10 @@ FINISHES.update(
         "HeaderBond": ((.009, .012, .016), 0., .24),
         "ProbeSteel": ((.31, .304, .289), .14, .71),
         "FinAlloy": ((.314, .326, .351), .21, .47),
-        "GripPrimer": ((.574, .438, .203), .08, .78),
+        "BareAlloy": ((.154, .162, .17), .51, .36),
+        "PinSteel": ((.156,.062,.022),.54,.5),
+        "GripPrimer": ((.094,.089,.074), .02, .93),
+        "GripBlack": ((.016,.019,.022), .01, .91),
         "Shield": ((0.36, 0.352, 0.331), 0.39, 0.48),
         "BrakeSteel": ((0.211, 0.132, 0.093), 0.48, 0.59),
         "RunwayDust": ((.108, .101, .097), .0, .94),
@@ -54,10 +57,12 @@ FINISHES.update(
 )
 
 
-GRAIN = {"GripPrimer": .0016, "RunwayDust": .0025, "DryRubber": .0014, "RotorRust": .002,
+GRAIN = {"GripBlack": .0011, "GripPrimer": .0042, "RunwayDust": .0025, "DryRubber": .0014, "RotorRust": .002,
          "BrakeCasting": .0017, "AxleSteel": .0011, "LapEdge": .003, "OxidisedClamp": .0018}
 
-FINE = ("Fasteners", "Pressings", "Bushing", "FixedKnuckles", "Hinge", "HingeHeads", "OilRings",
+FINE = ("StaticPlate", "ExposedHeads", "HingeLeaf", "StepTread", "StepWorn",
+        "PressingsRib", "StaticLegend", "StaticPlacard", "Fasteners", "Pressings",
+        "Bushing", "FixedKnuckles", "Hinge", "HingeHeads", "OilRings",
         "OilButtons", "LapJoints", "DoorSeal", "DoorRebates", "CuffBoltsLeft",
         "CuffBoltsRight", "WireScreen", "BladeDiamonds", "Knuckles", "HingePins",
         "AxleCollar", "WearBands", "InflationLeft", "CuffLapLeft", "CuffLapRight", "SparLaps",
@@ -129,6 +134,7 @@ def build(output, inside=None):
     fair_sections(assembly, glass)
     exterior_mounts(stage, base)
     transport(assembly, glass, base)
+    skin_fittings.lamps(assembly)
     wing_lamps.install(assembly)
     skin_foils.dorsal_turn(assembly)
     skin_doors.prepare(assembly)
@@ -187,6 +193,8 @@ def build(output, inside=None):
             mesh.GetPrim().CreateAttribute("sim:grainPitchM", Sdf.ValueTypeNames.Float).Set(
                 GRAIN[material]
             )
+        if material == "GripPrimer":
+            mesh.GetPrim().CreateAttribute("sim:relief", Sdf.ValueTypeNames.Token).Set("handled")
         if material in ("WhitePaint", "Enamel"):
             prim = mesh.GetPrim()
             prim.CreateAttribute("sim:relief", Sdf.ValueTypeNames.Token).Set("handled")

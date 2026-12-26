@@ -41,7 +41,6 @@ RELIEF = {
     "Scuffed": ("handled", 0.030),
     "Quilt": ("wrinkled", 0.005),
     "Pocket": ("leather", 0.015),
-    "FurBinding": ("shearling", 0.00125),
     "Pile": ("fleece", .0014),
     "Sheepskin": ("shearling", 0.00096),
     "SeatPile": ("shearling", 0.00098),
@@ -68,10 +67,10 @@ FINISHES = {
     "Binding": ((.150, .125, .104), 0., .80),
     "Slub": ((.222, .206, .177), 0., .90),
     "Runner": ((.46, .441, .404), .63, .39),
-    "FurBinding": ((0.007, 0.006, 0.008), 0.0, 0.96),
+    "FurBinding": ((.255, .219, .186), 0., .88),
     "InlayYarn": ((0.104, 0.075, 0.063), 0.0, 0.90),
-    "Sheepskin": ((0.489, 0.416, 0.408), 0.0, 0.93),
-    "SeatPile": ((0.489, 0.416, 0.408), 0.0, 0.93),
+    "Sheepskin": ((.539, .482, .419), 0., .92),
+    "SeatPile": ((.539, .482, .419), 0., .92),
     "Liner": ((.191, .187, .201), 0.0, 0.63),
     "WindowTaupe": ((0.264, 0.229, 0.215), 0.0, 0.52),
     "Pocket": ((.107, .118, .140), 0.0, 0.58),
@@ -726,10 +725,6 @@ class Assembly:
             # the traced cabin shader already uses its own shelter term.
             # The shell still casts shadows and contributes to bounces.
             if name == "Cabin/Lining/Headliner":
-                prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
-            # Fine wool tips use the illumination of the cushion.
-            if name.endswith(("/BackNap", "/ApronNap")):
-                prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
                 prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
             if material in GRAIN_PITCH_M:
                 prim.CreateAttribute("sim:grainPitchM", Sdf.ValueTypeNames.Float).Set(

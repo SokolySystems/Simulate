@@ -2,7 +2,7 @@
 
 import numpy as np
 from trim_section import section
-from cabin_stations import FLOOR, FLOOR_FRAME, INCH, TRACK_Y, carpet, station, tread_centre
+from cabin_stations import FLOOR, FLOOR_FRAME, INCH, TRACK_Y, carpet, installed_carpet, station, to_survey, tread_centre
 from surfaces import X, Y, Z, retaining_screw, rounded, smooth_curve, unit
 
 
@@ -433,7 +433,8 @@ def heel_board(part, seat):
         retaining_screw(part, np.array([seat+dx, .804, FLOOR+.018]), Z, .0025)
     for side, shaft in ((-1, .92818), (1, .96818)):
         x, cy, cz = tread_centre(int(seat > 0), side)
-        y = shaft + (cy+.01565-shaft)*.056/(cz-.00387-FLOOR+.038)
+        _, base, pin = to_survey([0., shaft, FLOOR-.038])
+        y = base + (cy+.01565-base)*(FLOOR+.018-pin)/(cz-.00387-pin)
         for lo, hi in ((.890, y-.030), (y+.030, 1.018)):
             plate.box((x, (lo+hi)/2, FLOOR+.0155), (.030, hi-lo, .006))
         rim = np.array([x, y, FLOOR+.018])
@@ -447,22 +448,23 @@ def heel_board(part, seat):
         plate.box((seat+dx, .954, FLOOR+.0155), (width, .128, .006))
 
 
-def thresholds(part, side, rim):
+def thresholds(part, fixings, side, rim):
     """Fold the leaf rebate down to the carpet over the measured sill."""
     z = rim[:, 2].min()
     a, b = rim[:, 1].min(), rim[:, 1].max()
     mid = (a+b)/2
     part("DoorTrim", "Sills").box((side*.489, mid, z), (.039, b-a, .014), .006, 3)
     part("Retainer", "SillsMetal").box((side*.492, mid, z+.007), (.025, b-a, .002))
-    profile = [(.473,z),(.462,z-.004),(.451,FLOOR+.002),(.449,FLOOR+.004),
-               (.453,FLOOR+.007),(.461,z),(.473,z+.004)]
-    section(part("Runner", "Threshold"), [[(side*x,y,h) for x,h in profile] for y in (a,b)])
+    def profile(floor):
+        return [(.473,z),(.462,z-.004),(.451,floor+.002),(.449,floor+.004),
+               (.453,floor+.007),(.461,z),(.473,z+.004)]
+    section(part("Runner", "Threshold"), [[(side*x,y,h) for x,h in profile(installed_carpet(y))] for y in (a,b)])
     for y in np.arange(-.0503,b-.009,.0328):
-        retaining_screw(part, (side*.458,y,z-.001), unit(-side*X+.75*Z), .0035)
+        retaining_screw(fixings, (side*.458,y,z-.001), unit(-side*X+.75*Z), .0035)
     part("Binding", "Welt").bar([side*.449,a,FLOOR+.005],[side*.449,b,FLOOR+.005],.003,12)
     section(part("Carpet", "SillRiser"), [[(side*x,y,h) for x,h in (
-        (.508,z-.002),(.474,z-.003),(.451,FLOOR),(.440,FLOOR-.004),
-        (.469,FLOOR-.006),(.512,z-.009))] for y in (a-.025,b)])
+        (.508,z-.002),(.474,z-.003),(.451,installed_carpet(y)),(.440,installed_carpet(y)-.004),
+        (.469,installed_carpet(y)-.006),(.512,z-.009))] for y in (a-.025,b)])
 
 
 def yarn_ends(part):
@@ -516,7 +518,7 @@ def heel_pad(part, x, width, rear, front):
 def build(assembly, part, rims):
     """Lay the carpet to the factory sections, then install the rigid fittings."""
     for side in (-1, 1):
-        thresholds(part, side, rims["flangeLeft" if side<0 else "flangeRight"])
+        thresholds(part, assembly.group("Cabin/Lining/SillFixings"), side, rims["flangeLeft" if side<0 else "flangeRight"])
         pocket(part, side)
     # Rise onto the metal toe boards ahead of the heel pads.
     runs = []
@@ -578,11 +580,12 @@ def structure(assembly):
     screws = part("Brushed", "Fasteners")
     stations = (8.125, 16.66, 27.03, 44., 56.70, 65.33, 80., 90.)
     sections = []
-    for fs, half, top in zip(stations, (.306, .348, .383, .392, .383, .361, .365, .301),
-                             (-.573, -.586, -.586, -.586, -.586, -.586, -.563, -.49),
-                             strict=True):
+    # Keep each web at its published station. Its cap meets the underside
+    # of the finished floor at that station, including the toe-board rise.
+    for fs, half in zip(stations, (.306, .348, .383, .392, .383, .361, .365, .301),
+                        strict=True):
         y = station(fs)
-        top = carpet(y) + (.008 if fs < 10 else -.005)
+        top = installed_carpet(y) + (.008 if fs < 10 else -.005)
         sections.append((y, half, top))
         frames.box((0., y, top - .010), (2 * half, .016, .016))
         for x in np.linspace(-half + .03, half - .03, 9):

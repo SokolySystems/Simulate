@@ -2,7 +2,7 @@
 
 import numpy as np
 from trim_section import section
-from cabin_stations import FLOOR, PANEL_FRAME, carpet, station
+from cabin_stations import FLOOR, PANEL_FRAME, carpet, station, to_model, to_survey
 from surfaces import X, Y, Z, catmull_rom, retaining_screw, rounded, triangles
 
 AXES = (Y, -X, Z)
@@ -23,6 +23,14 @@ class DoorSection:
 
     def front(self,z):
         return self.head + .062*self.length*max(0, self.crown-z)/(self.crown-self.bottom)
+
+    def wall_land(self, z):
+        """Intersection of a survey course with the raked metal jamb, mm."""
+        y = self.front(z)
+        for _ in range(2):
+            _, _, h = to_model([0., y*.001, z*.001])
+            y = 1000*to_survey([0., self.front(1000*h)*.001, h])[1]
+        return y
 
     def along(self,y):
         return self.rear + (y+544)*(self.head-self.rear)/773
@@ -76,9 +84,9 @@ def kick_wall(part, side, door):
         # card. Finish the second course on the same slope at half depth.
         def course(z):
             if y == 233:
-                return door.front(z) + 3
+                return door.wall_land(z) + 3
             if y == 290:
-                return (door.front(z) + 3 + 361) / 2
+                return (door.wall_land(z) + 3 + 361) / 2
             return y
         sections.append([(side*u, course(z), z) for u,z in face+back])
     section(part("DoorTrim", "KickWall"), .001*np.array(sections))
@@ -116,7 +124,7 @@ def kick_return(part, side, door):
         x = 500-depth
         high += 64
         low += 64
-        rows.append([(side*u, max(y, door.front(z)+3+(y-249)*.45), z) for u,z in (
+        rows.append([(side*u, max(y, door.wall_land(z)+3+(y-249)*.45), z) for u,z in (
             (505, high), (x+6, high), (x+2, high-1), (x, high-5),
             (x+depth*.30, low+min(5, .25*(high-low))), (x+depth*.42, low), (505, low))])
     section(part("DoorTrim", "KickPanel"), .001*np.array(rows))
@@ -138,8 +146,12 @@ def kick_return(part, side, door):
     # the post flange while the outer edge meets the door seal land.
     shoulder = []
     for y, z in ((door.head + 2, 309), (263, 311), (298, 310), (316, 305)):
+        # Inner edge follows the kick wall, outer roll seats under
+        # the fixed jamb. Keep the return inside the closed leaf.
+        rebate = 1000*to_survey([0., .001*y, .001*z])[2]
         shoulder.append([(side*x, y, h) for x, h in (
-            (511, 271), (511, z-7), (516, z), (529, z), (531, z-4), (531, 271))])
+            (511, 271), (511, z-7), (516, z), (529, rebate),
+            (531, rebate-4), (531, 271))])
     section(part("DoorTrim", "KickReturn"), .001*np.array(shoulder))
     toe = []
     for y, x, z in ((268, 463, -355), (278, 461, -336), (288, 463, -317), (296, 465, -315), (310, 456, -310),
@@ -148,7 +160,7 @@ def kick_return(part, side, door):
                     (x-5, -393), (x+6, -396), (485, -381), (492, z)]])
     section(part("DoorTrim", "JambToe"), .001*np.array(toe))
     part("WindowTaupe").sweep(joint, 1., X, section=rounded(.012, .012, .004, 3))
-    part("Retainer").sweep(joint-.003*Y, .0022, X, 7)
+    part("Retainer", "HingeBead").sweep(joint-.003*Y, .0022, X, 7)
 
 
 def kick_plate(part, side):

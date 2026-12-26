@@ -13,11 +13,11 @@ from pathlib import Path
 
 import numpy as np
 from cabin_probes import receivers as light_counts
-from cabin_stations import PANEL_FRAME
+from cabin_stations import PANEL_FRAME, PITCH_DEG, to_model, direction
 from pxr import Gf, Usd, UsdGeom, UsdShade
 
-# The eye in sim-scenario's C172S contract, expressed in the USD frame.
-EYE = np.array([-0.26, 0.10, 0.53])
+# Survey eye from sim-scenario, installed with the seats for cabin probes.
+EYE = to_model([-0.26, 0.10, 0.53])
 TAILS = ("n642sp", "n172sp")
 PANEL = "/C172/Cabin/InstrumentPanel/"
 AVIONICS = PANEL + "Avionics/"
@@ -247,9 +247,9 @@ def verify_unit(stage, name, spec):
     root = stage.GetPrimAtPath(AVIONICS + name)
     check(root and root.IsA(UsdGeom.Xform), f"missing {name} mount")
     pose = np.asarray(UsdGeom.Xformable(root).ComputeLocalToWorldTransform(0))
-    check(np.allclose(pose[3, :3], PANEL_FRAME + spec["centre_m"]), f"{name} position")
+    check(np.allclose(pose[3, :3], to_model(PANEL_FRAME + spec["centre_m"])), f"{name} position")
     angle = np.degrees(np.arctan2(pose[1, 2], pose[1, 1]))
-    check(abs(angle - spec["tilt_deg"]) < 1e-5, f"{name} tilt")
+    check(abs(angle - PITCH_DEG - spec["tilt_deg"]) < 1e-5, f"{name} tilt")
     solids, controls = [], {}
     for prim in Usd.PrimRange(root):
         if not prim.IsA(UsdGeom.Mesh):
@@ -329,6 +329,30 @@ def panel_targets(stage, tail, surfaces):
     return screens | dials, "5 dark screens, 77 control axes, shared compass, no analog stack"
 
 
+def verify_control_frames(stage):
+    """Check installed command axes independently of the neutral silhouettes."""
+    def joint(group, i, axis, origin=None):
+        prim = stage.GetPrimAtPath("/C172/Cabin/Controls/" + group)
+        key = f"sim:control{i}:"
+        v = prim.GetAttribute(key+"axis").Get()
+        check(np.allclose(v, axis, rtol=0, atol=1e-6), f"{group} axis {i}")
+        if origin is not None:
+            p = prim.GetAttribute(key+"origin").Get()
+            check(np.allclose(p, origin, rtol=0, atol=1e-6), f"{group} pivot {i}")
+
+    forward = direction([0., 1., 0.])
+    for name, x in (("Pilot", -.229), ("Copilot", .234)):
+        hub = to_model(PANEL_FRAME + [x, .410, .049])
+        joint(name+"/ControlWheel", 0, -forward, hub)
+        joint(name+"/ControlWheel", 1, forward, hub)
+    for name, shaft in (("Left", .92818), ("Right", .96818)):
+        joint(name+"Pedals/Charcoal", 0, [1., 0., 0.], [0., shaft, -.438])
+    push = direction([0., 51., -7.5])
+    for group in ("throttle_left/Yoke", "mixture_left/Red"):
+        joint(group, 0, push/np.linalg.norm(push))
+    joint("TrimPointer/Selector", 0, direction([0., 0., -1.]))
+
+
 def verify_cabin(stage, triangles, labels):
     """Check the exported upholstery, moving groups and exposed selector from the pilot seat."""
     cabin = "/C172/Cabin/"
@@ -357,6 +381,7 @@ def verify_cabin(stage, triangles, labels):
         for i, channel in enumerate(channels):
             key = f"sim:control{i}:channel"
             check(prim and prim.GetAttribute(key).Get() == channel, f"{group} lost {channel}")
+    verify_control_frames(stage)
     # Both ends must be visible. A plate extruded along Z can hide the
     # pointer while leaving its tip, or even its boss, in the clear.
     surround = PANEL + "Surround/"
@@ -366,7 +391,7 @@ def verify_cabin(stage, triangles, labels):
     along = np.array([0., np.cos(slope), np.sin(slope)])
     normal = np.array([0., -along[2], along[1]])
     for reach in (-.018, .034):
-        point = axis + reach * along + .015 * normal
+        point = to_model(axis + reach * along + .015 * normal)
         hit = first_hit(triangles, labels, point - EYE)
         check(hit == surround + "FuelPointer", f"{hit} masks the fuel pointer at {point}")
     plate = UsdGeom.Mesh(stage.GetPrimAtPath(surround + "SelectorPlate"))
@@ -385,7 +410,7 @@ def verify_center(tail, target, center, dial_triangles, dial_labels):
     # line to the installed face with a 20 mm rise of the eye.
     if (tail == "n172sp" and target == PANEL + "Instruments/adf/indicator"
             and hit == "/C172/Cabin/Controls/Pilot/CapPlates"):
-        raised = EYE + np.array([0., 0., .020])
+        raised = EYE + direction([0., 0., .020])
         hit = first_hit(dial_triangles, dial_labels, center - raised, raised)
         visible = hit == target
         print("N172SP ADF centre behind pilot cap at nominal eye, +20 mm sees", hit)
@@ -457,7 +482,7 @@ def verify_stage(path):
     dial_triangles = np.vstack(dial_triangles)
     check(len(triangles) <= 1_500_000, f"{path.name} triangle budget")
     check(
-        first_hit(triangles, labels, np.array([0, 1, 0])) == "/C172/Airframe/CabinGlass",
+        first_hit(triangles, labels, direction([0, 1, 0])) == "/C172/Airframe/CabinGlass",
         "pilot horizon obstructed",
     )
     verify_cabin(stage, triangles, labels)

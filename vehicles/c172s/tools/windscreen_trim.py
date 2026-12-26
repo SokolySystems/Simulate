@@ -3,7 +3,7 @@
 import numpy as np
 
 from canopy import section
-from cabin_stations import HEADER
+from cabin_stations import HEADER, to_model
 from surfaces import X, Y, Z, rounded, unit
 
 
@@ -90,6 +90,7 @@ def post(part, rims, side, hand):
     glass = np.vstack((glass, glass[-1] + .004*Z))
     # Each flange follows the glass height, even where the last
     # return changes direction at the wing nose.
+    rear = to_model(rear)
     z = glass[:,2]
     land = np.column_stack((np.interp(z,rear[:,2],rear[:,0])+.006*side,
                             np.interp(z,rear[:,2],rear[:,1])+.012,z))
@@ -137,12 +138,13 @@ def root(part, rims, side, hand):
     # Fair the inboard edge into the shoulder, clear of the vent flange.
     bend = np.array([side*.425, HEADER[1]-.023, HEADER[2]-.004])
     base = np.array([side*.470, .205, .677])
-    contour = np.vstack((edge, bend, base))
+    contour = np.vstack((edge, to_model([bend, base])))
     draw = contour.copy()
     draw[:-2,0] = side*(.481 + .038*np.tanh((edge[:,1]-.228)/.090))
     draw[-2:,0] = side*np.array([.419,.463])
     section(part("PostVinyl", "PostCrown"), (draw,contour))
-    part("GlazingRubber", "RootSeal").sweep(edge, .0034, X, 10)
+    # The backing cord fills the tight bend under the crown.
+    part("GlazingRubber", "RootSeal").sweep(edge, .0034 + .0022*np.clip((edge[:,2]-.720)/.04, 0., 1.), X, 10)
     pod(part, side, edge)
 
 
@@ -204,7 +206,7 @@ def header_land(rims):
 def header(part, rims):
     """Straight channel with a matte folded return ending at the live top of the pane."""
     edge = header_land(rims)
-    lip = HEADER + np.outer(edge[:,0], X)
+    lip = to_model(HEADER + np.outer(edge[:,0], X))
     # Stand up behind the measured arris. Keep the dark lining and
     # felt under the retainer even when the crown is revised.
     section(part("GlazingRubber", "HeaderReturn"), np.stack(

@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from cabin_stations import survey_y
 from seat_trim import seat_pair
 import coaming
 import side_trim
@@ -38,9 +39,9 @@ def side_walls(part, leaf, side, door):
     # Leave a running gap outside the rolled welt at the rear of the
     # card. The fixed pillar continues down to the inner sill flange.
     aft = -.627
-    front = .001*door.rear - .005
     foot = .001*door.bottom
     top = .185
+    front = survey_y(.001*door.rear - .005, top)
     part("DoorTrim").box(
         (side*.49225, (aft+front)/2, (foot+top)/2),
         (front-aft, .032, top-foot), .025, 4, axes, .007

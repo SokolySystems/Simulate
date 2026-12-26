@@ -9,6 +9,7 @@ import csv
 from pathlib import Path
 
 import numpy as np
+from cabin_stations import to_survey
 from check_detail import AVIONICS, EYE, PANEL, TAILS, check, verify_mesh
 from pxr import Usd, UsdGeom
 from stations import DISC_Y, FIREWALL_Y as FIREWALL
@@ -71,6 +72,7 @@ def check_sill(stage, border):
         AIRFRAME + "NoseCowlingWhite",
         AIRFRAME + "CabinWhite",
         AIRFRAME + "WindowSurrounds/SillBond",
+        AIRFRAME + "WindowSurrounds/ApronStrip",
         AIRFRAME + "WindowSurrounds/Enamel",
         AIRFRAME + "WindowSurrounds/WhitePaint",
         AIRFRAME + "WindowSurrounds/DoorSeal",
@@ -171,7 +173,7 @@ def check_glazing(stage):
     retainers = [host + "WindowSurrounds/" + name for host in hosts
                  for name in ("WhitePaint", "DoorSeal")]
     retainers.extend(AIRFRAME + "WindowSurrounds/" + name for name in
-                     ("QuarterSeal", "RootSeal", "Enamel", "SillBond"))
+                     ("QuarterSeal", "RootSeal", "Enamel", "SillBond", "ApronStrip"))
     metal = combine(stage, *retainers, AIRFRAME + "HeaderBond")
     # The door rubber is a three-sided extrusion over the opening. Its
     # inner face terminates on the door skin at the glass cut line.
@@ -211,11 +213,11 @@ def check_display_clearance(stage):
     screen, _ = geometry(stage, AVIONICS + "MainDisplay/Screen")
     # Measure the cutout through both layers of the dashboard, not the case.
     mount = stage.GetPrimAtPath(AVIONICS + "MainDisplay")
-    x, _, z = mount.GetAttribute("xformOp:translate").Get()
+    x, _, z = to_survey(mount.GetAttribute("xformOp:translate").Get())
     for material in ("Panel", "Shroud"):
-        board = combine(stage, PANEL + "Fascia/" + material)
+        board = to_survey(combine(stage, PANEL + "Fascia/" + material))
         # Sample the flat flange next to the cut, before the curved shoulders.
-        y = board[:,:,1].min()+.002
+        y = board[:, :, 1][abs(board[:, :, 0] - x) < .135].min() + .002
         for ray, size in (([1, 0, 0], 0.262), ([0, 0, 1], 0.1851)):
             hits = intersections(np.array([x, y, z]), np.array(ray), board)
             walls = [hits[hits < 0].max(), hits[hits > 0].min()]
