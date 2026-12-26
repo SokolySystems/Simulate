@@ -57,6 +57,8 @@ pub struct TimelineCheckpoint<S> {
     pub block_snapshot: S,
     /// The physics instant the plant state belongs to.
     pub at: SimInstant,
+    /// When each sensor was due next at that instant.
+    pub sensors: SensorSchedule,
 }
 
 impl<B> SimSession<B>
@@ -108,13 +110,14 @@ where
         TimelineCheckpoint {
             block_snapshot: self.block.snapshot(),
             at: self.physics_time,
+            sensors: self.sensors.clone(),
         }
     }
 
     /// Jumps the plant to `checkpoint` holding `latched_input`, starting a new
     /// timeline: the clock carry is zeroed, queued inputs and untaken
-    /// exposures are dropped, sensors re-phase to the checkpoint, and
-    /// [`Self::source_epoch`] advances.
+    /// exposures are dropped, and [`Self::source_epoch`] advances. Sensors are due
+    /// again at the instants they had after the checkpoint, so what they see repeats.
     pub fn rewind_timeline(
         &mut self,
         checkpoint: &TimelineCheckpoint<B::Snapshot>,
@@ -122,7 +125,7 @@ where
     ) {
         self.block.restore(&checkpoint.block_snapshot);
         self.restart_at(checkpoint.at, latched_input);
-        self.sensors.rephase(checkpoint.at);
+        self.sensors.resume(&checkpoint.sensors, checkpoint.at);
         self.source_epoch = self.source_epoch.wrapping_add(1);
     }
 

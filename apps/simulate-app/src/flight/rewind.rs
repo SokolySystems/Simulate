@@ -103,8 +103,8 @@ impl FlightCheckpoint {
     }
 
     /// Puts `mode` back to this checkpoint, starting a new session timeline (sensors
-    /// re-phase, the session's source epoch advances); a checkpoint of another kind of
-    /// flight is refused.
+    /// expose at the same instants again, the session's source epoch advances); a checkpoint
+    /// of another kind of flight is refused.
     pub(super) fn restore_into(&self, mode: &mut Mode) -> Result<(), AppSimError> {
         match (mode, &self.state) {
             (

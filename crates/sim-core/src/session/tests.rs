@@ -263,6 +263,33 @@ fn rewind_timeline_advances_epoch_and_drops_abandoned_inputs() {
 }
 
 #[test]
+fn a_rewind_repeats_the_exposures_whatever_the_instant_of_the_checkpoint() {
+    let mut session = session();
+    session.advance(CAMERA_PERIOD).unwrap();
+    // Some step ends between two exposures.
+    while session.exposures().last().map(|e| e.exposure_at) == Some(session.physics_time()) {
+        session.advance(session.period).unwrap();
+    }
+    let checkpoint = session.checkpoint();
+    drop(session.take_exposures());
+    session.advance_to(seconds(1)).unwrap();
+    let first = session.take_exposures();
+    session.rewind_timeline(&checkpoint, KinematicInput::default());
+    session.advance_to(seconds(1)).unwrap();
+    let again = session.take_exposures();
+    let seen = |all: &[SensorExposureEvent]| -> Vec<_> {
+        all.iter().map(|e| (e.exposure_at, e.state)).collect()
+    };
+    assert!(!first.is_empty());
+    assert_eq!(seen(&again), seen(&first));
+    assert_eq!(
+        again.first().map(|e| e.sequence),
+        first.last().map(|e| e.sequence.wrapping_add(1)),
+        "no number is used twice"
+    );
+}
+
+#[test]
 fn reset_episode_restarts_clock_sensors_and_identity() {
     let mut session = session();
     let initial = session.block().snapshot();

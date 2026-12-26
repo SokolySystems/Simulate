@@ -259,6 +259,18 @@ fn rewinding_takes_the_avionics_and_the_servos_back() {
     assert_eq!(again, live, "the same flight, bit for bit");
 }
 
+/// The steps at which a flight keeps its past need not be those of the satellite receiver:
+/// it takes its fixes at the same instants all the same.
+#[test]
+fn a_flight_in_short_frames_repeats_after_a_rewind() {
+    let (mut flight, _) = cessna("n642sp");
+    fly(&mut flight, 8.0, 0.04);
+    let live = (state(&flight), flight.vehicle_state());
+    let back_s = flight.rewind_by_seconds(4.0).unwrap();
+    fly(&mut flight, back_s, 0.04);
+    assert_eq!((state(&flight), flight.vehicle_state()), live);
+}
+
 #[test]
 fn the_servos_let_go_when_the_avionics_do_or_are_taken_out() {
     let (mut flight, _) = cessna("n642sp");

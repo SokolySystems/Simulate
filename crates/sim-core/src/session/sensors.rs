@@ -85,6 +85,18 @@ impl SensorSchedule {
         }
     }
 
+    /// Goes on from `saved`, a copy of this schedule as it stood at `origin`: every channel
+    /// is due again when it was due then, and its sequence numbers stay monotonic across the
+    /// discontinuity. A channel registered since is first due one period after `origin`.
+    pub fn resume(&mut self, saved: &Self, origin: SimInstant) {
+        self.rephase(origin);
+        for channel in &mut self.channels {
+            if let Some(then) = saved.channels.iter().find(|then| then.id == channel.id) {
+                channel.next_due = then.next_due;
+            }
+        }
+    }
+
     /// Re-phases every channel to `origin` and restarts sequence numbers.
     pub fn restart(&mut self, origin: SimInstant) {
         self.rephase(origin);
