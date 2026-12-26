@@ -88,13 +88,14 @@ pub fn optimal_insertion_index(
             best_idx = leg_idx.wrapping_add(1);
         }
     }
-    if is_airport && let Some(tail) = coords.last() {
-        if sphere.distance_m(*tail, new) < best_detour * AIRPORT_TAIL_DETOUR_RATIO {
-            return (
-                coords.len(),
-                OptimalInsertDisposition::AppendAirportAfterTail,
-            );
-        }
+    if is_airport
+        && let Some(tail) = coords.last()
+        && sphere.distance_m(*tail, new) < best_detour * AIRPORT_TAIL_DETOUR_RATIO
+    {
+        return (
+            coords.len(),
+            OptimalInsertDisposition::AppendAirportAfterTail,
+        );
     }
     (
         best_idx,

@@ -73,11 +73,10 @@ pub(super) fn guard_incoming_position(
         && gs_mps > MIN_MOVING_GS_KT * KNOTS_TO_MPS
         && obs.time.basis == TimeBasis::LocalIngress
         && age_us <= DUPLICATE_MAX_AGE_US
+        && Sphere::EARTH.distance_m(from, to) <= DUPLICATE_POS_M
     {
-        if Sphere::EARTH.distance_m(from, to) <= DUPLICATE_POS_M {
-            obs.position = None;
-            return;
-        }
+        obs.position = None;
+        return;
     }
 
     let diff_source = obs.source.id != prev_pos.provenance.source.id

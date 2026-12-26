@@ -18,7 +18,7 @@ pub mod georef;
 /// Canonical layer config, Airmass weather, FlightStore, and map viewport C-ABI entry points.
 pub mod layers_airmass;
 /// Leg lengths and courses, destinations, and crossing courses on a sphere C-ABI entry points.
-pub mod great_circle;
+pub mod leg_geometry;
 /// Coordinate formats, bearing references, crossing a point on a bearing, time on target, and leg sequencing.
 pub mod nav_tools;
 /// Cycle-gated aeronautical navdata, picking, search, and vector sprite C-ABI entry points.
@@ -68,7 +68,6 @@ pub use doc_sync::*;
 pub use flight_plan::*;
 pub use fpl::*;
 pub use georef::*;
-pub use great_circle::*;
 pub use layers_airmass::{
     flightdeck_aero_symbol_layers_for_preset_json, flightdeck_airmass_advisories_geojson,
     flightdeck_airmass_geojson, flightdeck_airmass_ingest_awc_json,
@@ -79,6 +78,7 @@ pub use layers_airmass::{
     flightdeck_resolve_style_config_json, flightdeck_session_ingest_gdl90_at,
     flightdeck_set_layers_json, flightdeck_set_map_viewport,
 };
+pub use leg_geometry::*;
 pub use navdata::pack_edition_ffi::flightdeck_choose_pack_json;
 pub use navdata::{
     FlightDeckMapSymbologyScale, FlightDeckSpriteImage, flightdeck_aero_style_layers_json,
