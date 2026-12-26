@@ -14,7 +14,7 @@ from headliner import fascia, rail, TAIL, NOSE
 
 ROOT = Path(__file__).resolve().parents[1]
 # N172SP carries 5,387 additional positions on the instrument panel.
-LIMITS = {"n642sp": 284_000, "n172sp": 286_000}
+LIMITS = {"n642sp": 281_000, "n172sp": 285_500}
 
 
 def turns(points, faces):

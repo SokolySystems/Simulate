@@ -2,7 +2,7 @@
 
 import c172_upholstery as pattern
 import numpy as np
-from cabin_stations import FLOOR_FRAME, TRACK_Y, CEILING, FLOOR
+from cabin_stations import FLOOR_FRAME, FLOOR
 from surfaces import X, Y, Z, circle, rounded, smooth_curve, triangles, unit
 
 UP = unit(Z - .136 * Y)
@@ -29,7 +29,7 @@ def leather(u, v, across, half, base):
     ends = 1 - np.exp(-(x/.298)**8)
     broad = .5 + .5*np.tanh((v-across)/.027)
     gather = np.sin(365*(x-.31*v)) * np.exp(-(seam/.021)**2 - ((v-across)/.036)**2)
-    depth = .0053*np.exp(-(seam/.0035)**2) + .009*np.exp(-seam/.018)
+    depth = .0045*np.exp(-(seam/.0035)**2) + .0068*np.exp(-seam/.018)
     # Narrow weld around each panel with the same radius at both ends.
     if base:
         pad = .006 + .052*crown + .022*ends + .030*broad + .062*v - .11*across
@@ -38,6 +38,14 @@ def leather(u, v, across, half, base):
         length = .078*np.exp(-((v-half[1])/.084)**2)
         v = v + length + .011*(1-crown)*np.cos(np.pi*v/(2*half[1]))
         u = u*(1+.05*np.exp(-(x/.26)**4))
+        # The thigh insert turns under with a broader radius on the
+        # right. Keep the pleats in contact with the transverse seam.
+        v -= .011*np.exp(-((v-across)/.083)**2)
+        # The ends of the thigh panel fall away from the plumped
+        # middle. The forward roll meets the shoulder of the belt.
+        pad += .016*np.exp(-((x-.284)/.073)**2 - ((v-.102)/.068)**2)
+        pad -= .015*np.exp(-((x-.086)/.072)**2 - ((v-.129)/.064)**2)
+        pad += .012*np.exp(-((x-.22)/.12)**2)
     else:
         pad = .004 + .054*crown + .019*ends + .027*broad - .036*v
         pad += .018*np.exp(-((v+.130)/.096)**2) + .016*np.exp(-((x-.276)/.085)**2)
@@ -49,12 +57,18 @@ def leather(u, v, across, half, base):
         # The transverse weld rolls down towards each outboard bolster.
         v = v-.021*crown*np.clip(-v/half[1], 0, 1)**2
         v = v+(.014-.031*(x/outer)**2)*np.exp(-((v-across)/.103)**2)
+        # Ease the transverse seam up over the starboard bolster.
+        # Its two T junctions in 0400 sit at different heights.
+        weld = np.exp(-((v-across)/.096)**2)
+        v -= .012*np.tanh(u/.059)*weld
+        u -= .005*np.exp(-(x/.133)**4)*weld
+        pad += .006*weld*np.exp(-((x-.124)/.12)**2)
     # Both inserts run about 10 mm to port in 0400. The back pattern
     # is cut looking aft. Ease the seam back into the fixed outer piping.
     u = u + (-.010 if base else .010)*np.exp(-(x/.22)**4)
     # Raised piping either side of the inset. The outer bolster rolls
     # over the lower join, under the lap buckle in 0400.
-    bead = .0021*np.exp(-((seam-.0055)/.0025)**2)
+    bead = .0015*np.exp(-((seam-.0055)/.0025)**2)
     pad += .006*np.exp(-((x-outer-.045)/.069)**2) * (1-broad)
     return u, v, pad + bead + .0012*gather - depth
 
@@ -87,27 +101,27 @@ def cushion(mesh, centre, width, length, depth, back=False, fleece=False, bindin
     u, v = np.moveaxis(face, -1, 0)
     rim = np.maximum(0, pattern.rim_distance(face, half, radius))
     if fleece:
-        # Large irregular tufts break the silhouette. Finer curls use the fleece relief.
+        # Keep broad foam pressure below the curled surface pile.
         pad = .016 + .012 * (u / half[0])**2 - .011 * (v / half[1])**2
-        pad += .0025 * np.sin(117 * u + 55 * v) * np.cos(89 * v - 61 * u)
-        pad += .0019 * np.cos(151 * v + 93 * u)
+        pad += .0011 * np.sin(117 * u + 55 * v) * np.cos(89 * v - 61 * u)
+        pad += .0007 * np.cos(151 * v + 93 * u)
         # Vary the cover edge as well as its pile. Sides otherwise read
         # as perfectly smooth foam at a grazing angle.
         side = np.clip((half[1] - abs(v) - radius) / .045, 0, 1)
         end = np.clip((half[0] - abs(u) - radius) / .045, 0, 1)
         lobes = np.sin(76*v+.8*np.cos(57*v)) + .46*np.cos(129*v+1.2)
-        u = u * (1 + side * (.019*lobes + (.029 if back else .009)))
+        u = u * (1 + side * (.006*lobes + (.029 if back else .009)))
         v = v * (1 + end * (.004*np.cos(91*u)+.003*np.sin(66*u+.8)))
-        u += side * .0015 * np.sin(274 * v + np.sin(124 * v)) * np.abs(u / half[0])**5
-        v += end * .0013 * np.sin(249 * u + np.cos(113 * u)) * np.abs(v / half[1])**5
+        u += side * .00085 * np.sin(274 * v + np.sin(124 * v)) * np.abs(u / half[0])**5
+        v += end * .00078 * np.sin(249 * u + np.cos(113 * u)) * np.abs(v / half[1])**5
         if back and centre[0] > 0:
             # The low guide wraps around a cutaway at the inner shoulder
             # in 0400. Roll the cover under its foot and the headrest.
             shoulder = np.clip((v-.044)/.209, 0., 1.)
             shoulder = shoulder**2 * (3 - 2*shoulder)
             inner = np.clip((u+.075)/(.075+half[0]), 0., 1.)
-            u -= .083 * shoulder * inner
-            v -= (.021 + .037*inner**2) * shoulder
+            u -= .092 * shoulder * inner
+            v -= (.028 + .044*inner**2) * shoulder
     else:
         u, v, pad = leather(u, v.copy(), across, half, not back)
     edge = np.clip(1 - rim / .054, 0, 1)
@@ -134,8 +148,14 @@ def cushion(mesh, centre, width, length, depth, back=False, fleece=False, bindin
             layer[:, 2] -= front * (.014 - .022 * across_seat**2)
             layer[:, 2] += .0016 * np.sin(383 * layer[:, 0])
             round_apron(layer, centre)
+        # Pull the apron under the rounded inboard corner of the pad.
+        inner = np.clip(-np.sign(centre[0])*(points[-3][:,0]-centre[0])/half[0], 0., 1.)
+        front = np.clip((points[-3][:,1]-centre[1])/half[1], 0., 1.)
+        points[-3][:,0] -= np.sign(centre[0])*.028*inner**3
+        points[-3][:,1] -= .039*inner**1.7*front**2
         # Carry some of the flare up to the preceding ring.
         points[-2][:, :2] = .52 * points[-2][:, :2] + .48 * points[-1][:, :2]
+        points[-2][:, 1] -= .016*inner**2*front**2
         points[-2][:, 2] = np.maximum(points[-2][:, 2], points[-1][:, 2] + .009)
     if binding is not None:
         # The cover wraps around the whole back, with a thicker shoulder
@@ -159,7 +179,9 @@ def cushion(mesh, centre, width, length, depth, back=False, fleece=False, bindin
                 # Fleece continues aft below the guide, around the
                 # tubular frame, up to the binding behind the shoulder.
                 fullness = np.interp(t, [-.13,.03,.115,.17,.24], [0,.017,.037,.026,.017])
-                shift -= fullness * (1-outside)
+                shift -= fullness * (1-outside) * (1. - .6*inside**3)
+                shift -= .082 * np.exp(-((t-.045)/.127)**2) * inside**1.5
+                shift += .012 * np.exp(-((t-.232)/.035)**2) * inside
             return vertices + np.outer(shift, Y)
 
         points = [wrap(layer) for layer in points]
@@ -180,19 +202,21 @@ def round_apron(layer, centre):
     inside = np.clip(-u, 0., 1.)
     roll = front**3
     if centre[0] < 0:
-        rise = .029 - .009*u - .012*u*u
-        depth = .033 + .011*inside
+        rise = .030 - .004*u - .011*u*u
+        depth = .039 + .011*inside
     else:
-        rise = .032 - .009*u*u
-        depth = .028 + .006*inside
+        rise = .046 - .013*u*u
+        depth = .040 + .002*inside
     # A loose inner skirt hangs below the stamped seat pan. Both
     # returns can be seen either side of the extinguisher in 0419.
     lobes = np.cos(69*x+17*y) + .51*np.sin(124*x-11*y)
     fall = np.cos(81*y+.85*np.cos(44*y)) + .5*np.cos(139*y)
-    overhang = inside**3 * (.050 + .0025*fall)
+    overhang = inside**2 * (.063 + .0015*fall)
     x -= np.sign(centre[0]) * (overhang + .005*u*roll)
-    z -= inside**3 * (.032 if centre[0] < 0 else .024)
-    z -= .003*fall*abs(u)**3 + front**3*(.004+.0022*lobes)
+    # Below the two compressed inner edges the hems almost touch.
+    x[:] = np.sign(centre[0])*(.001 + .002*np.logaddexp(0., (np.sign(centre[0])*x-.001)/.002))
+    z -= inside**3 * (.026 if centre[0] < 0 else .021)
+    z -= .0016*fall*abs(u)**3 + front**3*(.004+.0011*lobes)
     y += .0018*lobes*roll
     y -= depth * roll
     z += front * rise + (1 - front) * .017
@@ -211,21 +235,21 @@ def pile_tips(mesh, ring, n, back):
     roots = ring[ids] + (steps - stations[ids])[:, None] * tangent
     # Only the exposed hem needs geometry. Omit the skirt under the
     # seat back, the bottom of the backrest and the concealed returns.
-    visible = roots[:, 2] > -.225 if back else roots[:, 1] > -.195
+    visible = roots[:, 2] > -.225 if back else roots[:, 1] > ring[:,1].mean()-.086
     roots, tangent, outward = (a[visible] for a in (roots, tangent, outward))
     count = len(roots)
     for _ in range(2):
         size = (count, 1)
         root = roots + rng.uniform(-.0008, .0008, size) * tangent
-        root += n * rng.uniform(-.002, .005 if not back else .012, size)
+        root += n * rng.uniform(.0004, .004 if not back else .012, size)
         root -= outward * rng.uniform(.0003, .0022, size)
         # A lock grows along the grain, folds over the lip, and curls
         # back into the cover. Neighbouring tufts share a lay direction.
-        flow = np.sin(116*roots[:,0:1]+87*roots[:,1:2]+98*roots[:,2:3])
+        flow = np.sin(430*roots[:,0:1]+354*roots[:,1:2]+399*roots[:,2:3])
         axis = unit(outward + tangent * (flow + rng.normal(0.,.28,size)))
         curl = unit(np.cross(n,axis))
-        length = rng.uniform(.0015,.0043,size)
-        width = rng.uniform(.00010,.00019,size)
+        length = rng.uniform(.0014,.0036,size) if back else rng.uniform(.0011,.0023,size)
+        width = rng.uniform(.00008,.00014,size)
         # Two triangular sections turn with the curl. Close the ends,
         # including the one embedded in the sheepskin.
         loops = [root]
@@ -267,13 +291,13 @@ def headrest(part, back, height):
     # A single crown is weak evidence for the track stop. Keep the
     # mounting centred on the rails and set the two headrest stems.
     front = back[1] > -.9
-    extension = (-.012 if back[0] < 0 else -.021) if front else (-.003 if back[0] > 0 else -.016)
+    extension = (-.012 if back[0] < 0 else -.046) if front else (.001 if back[0] > 0 else -.036)
     for dx in (-.064, .064):
         base = back + dx * X + (.5 * height - .035) * UP
-        part("Chrome").bar(base, base + (.097 + extension) * UP, .006, 14)
-        part("Charcoal").bar(base + .030 * UP, base + .041 * UP, .011, 16)
+        part("Chrome").bar(base, base + (.097 + extension) * UP, .006, 10)
+        part("Charcoal").bar(base + .030 * UP, base + .041 * UP, .011, 12)
     head = back + (.5 * height + .063 + extension) * UP
-    c, s = circle(36)
+    c, s = circle(32)
     # Squeeze the lower rear quarter against the posts. Small radial gathers
     # die out a few centimetres inboard of the welt.
     flat = np.maximum(s, -.84 + .10 * c)
@@ -286,9 +310,9 @@ def headrest(part, back, height):
         # The welt in 0400 runs along a flattened rear panel, with
         # the forward arc slightly fuller at the shoulder.
         head += .0026 * np.sign(back[0]) * X + .004 * Y - .009 * Z
-        face = .062 * c - .006 * s
-        flat_back = -.049 + .001 * s
-        section = np.outer(np.maximum(face, flat_back), AHEAD) + np.outer(.074 * flat, UP)
+        face = (.062 if back[0] < 0 else .076) * c - .006 * s
+        flat_back = (-.049 if back[0] < 0 else -.054) + .001 * s
+        section = np.outer(np.maximum(face, flat_back), AHEAD) + np.outer((.074 if back[0] < 0 else .085) * flat, UP)
     profile = [(.128, .10), (.127, .33), (.126, .71), (.124, .89), (.120, .95),
                (.115, .98), (.106, 1.), (.073, 1.035), (.039, 1.046)]
 
@@ -298,11 +322,18 @@ def headrest(part, back, height):
             # Domed ends fall away from the crown, especially noticeable
             # looking down the long axis in 0400.
             fall = (d/.128)**3
-            drop = .010 if back[0] < 0 else .021
+            drop = .010 if back[0] < 0 else .016
             return head + along * X + scale * section - drop*fall*Z - .009*fall*Y
         tilt = along * np.sign(back[0]) / .121
         centre = head + along * X + (.004 + .012 * tilt) * Y - .006 * tilt**2 * Z
-        return centre + (scale + gather * np.exp(-((d - .116) / .026)**2)) * section * [1, 1, 1.255]
+        if back[0] > 0:
+            # The top of the far rest appears almost horizontal in
+            # 0400. Its inboard end stands proud of the bolster.
+            centre += .008*tilt*Z - .004*X
+            centre += .006*tilt*X
+        else:
+            centre -= .008 * tilt * Z
+        return centre + (scale + gather * np.exp(-((d - .116) / .026)**2)) * section * [1, 1, 1.44 if back[0] > 0 else 1.29]
 
     part("PearlHide" if front else "Leather", "Headrests").loft([
         ring(side, d, scale) for side in (-1, 1) for d, scale in profile[::-side]
@@ -311,69 +342,95 @@ def headrest(part, back, height):
         part("Piping").sweep(ring(side, .121, .95), .0017, X, 7, closed=True)
 
 
-def belt(part, path, finish="Strap", guide=X, width=.038):
-    """Webbing with narrow selvages integral to the rolled section."""
-    curve = smooth_curve(path, 26, samples_per_seg=24)
-    part(finish).sweep(curve, 1., guide, section=rounded(width, .0036, .0014, 2))
-    if finish == "Strap" and guide is X:
-        # Light warp bands on the shoulder harness, visible on both sides in 0399.
+def webbing(part, curve, guide, width, finish="Strap", warp=False):
+    """Sweep 1.2 mm webbing. The two lighter woven bands follow its twist."""
+    profile = rounded(width, .0012, .00045, 2)
+    if warp:
+        # Split the broad faces on the warp boundaries. Otherwise the
+        # diagonal of a twisted web cuts through the narrower stripes.
+        loom = np.array([.01125, .00475, -.00475, -.01125])
+        land = np.column_stack((loom, np.full(4, .0006)))
+        profile = np.vstack((profile[:3], land, profile[3:9], -land, profile[9:]))
+    part(finish).sweep(curve, 1., guide, section=profile)
+    if warp:
         for offset in (-.008, .008):
-            stripe = rounded(.007, .0042, .0005, 2) + [offset, 0]
+            stripe = rounded(.007, .00142, .00025, 1) + [offset, 0]
             part("StrapWarp", "StrapWarp/Weave").sweep(curve, 1., guide, section=stripe)
 
 
-def restraints(part, side, front, station):
+def belt(part, path, finish="Strap", guide=X, width=.038):
+    """Form a strap over a padded surface."""
+    curve = smooth_curve(path, 21, samples_per_seg=24)
+    webbing(part, curve, guide, width, finish, finish == "Strap" and guide is X)
+
+
+def shoulder(part, side, station, guide, latch, offset):
+    """Lead each web through the opposite slot and tension it to the headrest guide."""
+    from upper_trim import plate, slot_axis
+
+    x = -.0285 * side
+    start = plate(x, slot_axis(x), 0.) - FLOOR_FRAME
+    if side < 0:
+        lower = [(-.143, station-.299, .218), (-.169, station-.262, .161),
+                 (-.220, station-.218, .065), (-.262, station-.167, -.053),
+                 (-.282, station-.143, -.129)]
+    else:
+        lower = [(.115, station-.346, .197), (.128, station-.304, .160),
+                 (.145, station-.276, .129),
+                 (.166, station-.238, .072), (.240, station-.187, -.037),
+                 (.305, station-.158, -.130)]
+    contact = smooth_curve([guide, *lower, latch], 16, samples_per_seg=24)
+    # Vertical through the plate, then a straight span. Roll away from
+    # the slot angle as the two inner selvages pass each other.
+    span = np.linspace(start-.009*Z, guide, 9)
+    # At independent aft settings each strap bears against the edge of
+    # the other web. Break its straight line once at that contact.
+    t = np.linspace(0., 1., len(span))
+    span[:, 1] -= side*.60*max(0., offset-.006)*np.minimum(t, .84*(1.-t))
+    curve = np.vstack((start+.010*Z, start-.004*Z, span[:-1], contact))
+    twist = np.r_[.30, .30, .30, .012, .035, np.linspace(.03, 0., 5), np.linspace(0., .58, len(contact))]
+    if side > 0:
+        twist[6:10] = np.linspace(.05, .12, 4)
+        twist[10:] = np.linspace(.12, -.12, len(contact))
+    webbing(part, curve, X-side*twist[:, None]*Y, .045, warp=True)
+
+
+def restraints(part, side, front, station, offset=0.):
+    """Fit the sliding front harness or the fixed rear lap and shoulder hardware."""
     if front:
-        # Both upper webs emerge from the same cream cover on the overhead spine.
-        # 0399 shows the shoulder webs fastened across empty seats.
-        # 0400 looks along the right guide and fixes the depth of the loop.
         port = side < 0
-        guide = np.array([-.112, station-.338, .278] if port else [.048, station-.385, .209])
-        latch = np.array([-.313, station-.123, -.219] if port else [.367, station-.132, -.201])
-        # Thread the loop before turning over the shoulder. Keep the
-        # upper mounting fixed when the pilot's seat runs on its tracks.
-        start = np.array([-.0145+side*.035, -.432-TRACK_Y, .746-FLOOR_FRAME[2]])
-        turn = guide-start
-        run = [start, start+.32*turn, start+.72*turn, guide]
-        if port:
-            run += [(-.134,station-.283,.221), (-.165,station-.244,.165),
-                    (-.210,station-.204,.087), (-.237,station-.183,.009),
-                    (-.256,station-.158,-.084), (-.294,station-.135,-.153),
-                    latch + .029*Z]
-        else:
-            # Pass under the forward bar before laying the web down
-            # along the front face of the shoulder and over the bolster.
-            run += [(.050,station-.380,.191), (.062,station-.350,.173),
-                    (.112,station-.309,.164), (.169,station-.281,.115),
-                    (.223,station-.238,.046), (.293,station-.199,-.032),
-                    (.337,station-.142,-.120), latch + .022*Z]
-        belt(part, run, width=.045)
-        if port:
-            u, v = rounded(.083, .070, .027, 3).T
-            hoop = guide + np.outer(u, X + .27 * Z) + np.outer(v, Y)
-            ends = [guide + sign*.032*Y for sign in (-1,1)]
-            foot = guide - .068*X - .073*Y - .016*Z
-        else:
-            # 0400 sees the rolled aperture broadside. The aft rail
-            # rises to a lug at the headrest and clears the webbing.
-            u, v = rounded(.077, .052, .021, 4).T
-            hoop = guide + np.outer(u, X + .06*Y + .41*Z) + np.outer(v, Y + .37*Z)
-            ends = [guide + .038*X + .002*Y + .016*Z, guide - .026*Y - .010*Z]
-            foot = guide + .121*X - .067*Y - .009*Z
-        guide_trim = part("WindowTaupe")
-        guide_trim.sweep(hoop, .008, Z, 8, closed=True)
-        for end in ends:
-            guide_trim.bar(end, foot, .005, 8)
-        part("Brushed").bar(foot,foot+side*.022*X,.005,8)
+        guide = np.array([-.130, station-.340, .269] if port else [.110, station-.368, .236])
+        latch = np.array([-.313, station-.118, -.176] if port else [.367, station-.132, -.189])
+        shoulder(part, side, station, guide, latch, offset)
+        # The rounded guide returns to a collar on the inboard headrest post.
+        u, v = circle(20)
+        across = X + (.36 if port else .51)*Z
+        along = Y + (-.55 if port else .29)*Z
+        hoop = guide + np.outer(.041*u, across) + np.outer(.032*v, along)
+        stem = np.array([-.208 if port else .2054, station-(.386 if port else .413), .276])
+        trim = part("WindowTaupe")
+        trim.sweep(hoop, .008, Z, 8, closed=True)
+        trim.bar(guide + side*.041*across, stem, .007, 8)
+        trim.bar(guide-.032*along, stem-.006*UP, .005, 8)
+        trim.bar(stem-.006*UP, stem+.006*UP, .014, 12)
         belt(part, [(side*.045, station-.157, -.238), (side*.068, station-.128, -.210),
-                    (side*.140, station-.124, -.204), latch], "Strap", Y, .044)
-        belt(part, [latch, (side*.393, station-.107, -.200),
-                    (side*.447, station-.110, -.221), (side*.447, station-.135, -.374),
-                    (side*.427, station-.145, -.420)],
-             "Webbing", Y, .044)
-        part("AnodizedBlack").box(latch, (.041, .048, .065), .006, 4, bevel=.003)
-        part("Red").box(latch + .032 * Z, (.031, .032, .008), .002, 3, bevel=.001)
-        part("Brushed").box(latch + .035 * Z, (.021, .006, .021), .002, 3)
+                    (side*.160, station-.092, -.203), latch], "Strap", Y, .044)
+        axis = unit(side*1.04*X-Z-.10*Y)
+        flat = unit(np.cross(axis, Y+1.12*side*X))
+        normal = np.cross(flat, axis)
+        buckle = latch+.056*axis
+        belt(part, [buckle, buckle+.035*axis, (side*.423, station-.134, -.231),
+                    (side*.447, station-.110, -.315), (side*.447, station-.135, -.374),
+                    (side*.427, station-.145, -.420)], "Webbing", flat, .044)
+        axes = (normal, flat, axis)
+        part("AnodizedBlack").box(buckle, (.026, .048, .061), .006, 3, axes, .003)
+        part("Red").box(buckle+.013*normal-.023*axis, (.005, .032, .011), .002, 2, axes)
+        metal = part("Brushed")
+        metal.box(latch+.018*axis, (.009, .035, .024), .002, 2, axes)
+        for sign in (-1, 1):
+            end = latch+sign*.024*flat
+            metal.bar(end-.009*axis, end+.014*axis, .0035, 8)
+        metal.bar(latch-.024*flat, latch+.024*flat, .0035, 8)
     else:
         # The two loose tongues rest at different distances from the bolster.
         offset = .096 if side < 0 else 0.
@@ -520,7 +577,7 @@ def support(part, x, station):
     part("Scuffed").box((side*.254, station-.012, -.394), (.362, .377, .029), .010, 4, bevel=.005)
 
 
-def seat_pair(assembly, front, pilot_advance=0.):
+def seat_pair(assembly, front, pilot_advance=0., passenger_advance=0.):
     """Install a complete seat in its rail frame. Only the carriage uses the detent."""
     path = "Cabin/" + ("FrontSeats" if front else "RearBench")
     group = assembly.group(path)
@@ -540,8 +597,8 @@ def seat_pair(assembly, front, pilot_advance=0.):
         part("WindowTaupe").box((0, y, -.436), (.752, .359, .128), .021, 4, bevel=.009)
     for side in (-1, 1):
         if front:
-            # Seats independently slid aft on the two pairs of tracks in 0399.
-            y = -.186 + pilot_advance if side < 0 else -.161
+            # Each carriage moves independently from its neutral station.
+            y = -.186 + pilot_advance if side < 0 else -.161 + passenger_advance
         x = side * (.225 if front else .168)
         back = np.array([x, y - .304, .001] if front else [x, -1.054, -.020])
         if front:
@@ -556,6 +613,9 @@ def seat_pair(assembly, front, pilot_advance=0.):
             stem[1] -= .043 if side < 0 else .070
         else:
             stem[0] = .240 if side > 0 else -.176
-            stem[1] += .026 if side > 0 else .052
+            stem[1] += .010 if side > 0 else .052
         headrest(part, stem, height)
-        restraints(part, side, front, y)
+        # The near guide is higher. As both seats travel aft it takes
+        # up longitudinal slack sooner than the other guide.
+        offset = passenger_advance - pilot_advance - .16*min(0., passenger_advance)
+        restraints(part, side, front, y, offset)

@@ -345,13 +345,16 @@ def console(part):
         t = max(0.,y-.141, -.815-y)
         width = .0815 - .0055*inside(y+.434,.138) - radius + np.sqrt(radius**2-t*t)
         h = fascia(y)
-        # The skirt vanishes into the liner. The bottom radius carries
-        # the narrow specular line along the perimeter of the cover.
-        top = max(h+.014, sheet(0.,y)+.005, sheet(width,y)+.004, sheet(-width,y)+.004)
-        u,v = rounded(2*width, top-h, .006, 4).T
-        # The moulding sweeps to the right behind the belt plate.
+        # Keep the narrow reveal independent of the buried side of
+        # the tray. A single tall quad here interpolated baked light
+        # from behind the sheet across each diagonal of the skirt.
         axis = .0346*inside(y+.636,.086) - .009*bell(y+.16,.177)
-        loops.append(np.column_stack((u+axis, np.full_like(u,y), (top+h)/2-v)))
+        left, right = sheet(axis + width*np.array([-1., 1.]), y)
+        # Only the exposed lower corners need the rolled section.
+        u,v = rounded(2*width, .020, .0055, 4)[:10].T
+        z = np.r_[h+.010-v, left-.0006, left+.003, right+.003, right-.0006]
+        u = np.r_[u, -width, -width-.006, width+.006, width]
+        loops.append(np.column_stack((u+axis, np.full_like(u,y), z)))
     section(part("ConsoleIvory","Console"),loops)
     screw(part, np.array([.0002,.1635,fascia(.1635)+.0006]), -Z, .00465)
     screw(part, np.array([-.01295,-.1516,fascia(-.1516)-.0012]), -Z, .00355)

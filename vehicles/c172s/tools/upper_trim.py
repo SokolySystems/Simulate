@@ -26,9 +26,9 @@ def shoulder_welts(part, centre):
         inner, _, outer = BACK_SEAMS
         for seam in (inner, outer):
             v = np.r_[weld+.0055,weld+.011,np.linspace(weld+.017,.192,14),.204,.211]
-            stitch(np.full_like(v,side*(seam+.0055)),v,.00125)
-        u = np.linspace(inner+.0055,outer-.0055,15)
-        stitch(side*u,np.full_like(u,weld+.0055),.00115)
+            stitch(np.full_like(v,side*(seam+(.0055 if seam == inner else -.0055))),v,.00085)
+        u = np.linspace(inner+.0055,outer-.0055,19)
+        stitch(side*u,np.full_like(u,weld+.0055),.00085)
 
 
 def lap_joint(assembly, part, datum):
@@ -42,7 +42,7 @@ def lap_joint(assembly, part, datum):
     end = bezier([arch[-1],(-.065,-.854,-.201),(-.166,-.859,-.209),
                   (-.196,-.853,-.242)], 12)
     path = np.vstack((arch, end[1:]))
-    part("Webbing").sweep(path, 1., Y, section=rounded(.044,.0036,.0014,2))
+    part("Webbing").sweep(path, 1., Y, section=rounded(.044,.0012,.00045,2))
     for side, index in ((1,0), (-1,-1)):
         p = datum + path[index]
         u = unit(side*X - .72*Z)
@@ -70,15 +70,15 @@ def upper_harness(part):
         # A short sewn loop runs from the slider back onto the shoulder web.
         line = bezier([centre+.003*normal,c+.037*axis+.004*Y,
                        c+.056*axis-.004*Y,c+.072*axis-.010*Y],8)
-        part("Strap","BeltFold").sweep(line, 1., across, section=rounded(.036,.004,.0016,2))
+        part("Strap","BeltFold").sweep(line, 1., across, section=rounded(.036,.0012,.00045,2))
         for q in line[4:6]:
             a = q + .002*normal
             part("Piping","WebStitch/Weave").bar(a-.016*across,a+.016*across,.00055,6)
 
 
 def slot_axis(x):
-    """Slot centreline in plate coordinates, mirrored about the screw line."""
-    return -.022 + .0182*(abs(x)-.004)/.0607
+    """Slot centreline in plate coordinates, staggered for the crossing."""
+    return -.022 + .0182*(abs(x)-.004)/.0607 + .0025*np.clip(x/.004, -1., 1.)
 
 
 def plate(x, y, height):
@@ -88,53 +88,8 @@ def plate(x, y, height):
     return np.stack((x-.0145, y-.4207, z),axis=-1)
 
 
-def fan(assembly):
-    """Route the crossed overhead runs to the moving guides, preserving the lap webs."""
-    key = "Cabin/FrontSeats/Strap"
-    original = assembly.meshes[key]
-    part = assembly.group("Cabin/FrontSeats")
-    assembly.meshes[key] = Mesh()
-    assembly.meshes[key+"Warp/Weave"] = Mesh()
-    profile = rounded(.045,.0036,.0014,2)
-    # The seat cutter supplies the lower run and the carriage position.
-    # Only the shoulder web starts overhead. Lap belts remain on the seat.
-    # Mesh.loft emits the swept strip and two end faces as one group.
-    for i in range(0,len(original.points),3):
-        points = original.points[i]
-        if points[:,2].max()<.4:
-            for j in range(i,i+3):
-                faces = original.faces[j]
-                part("Strap").add(original.points[j], faces-faces.min(), original.normals[j])
-            continue
-        path = points.reshape(-1,len(profile),3).mean(1)
-        port = path[-1,0]<0
-        x = .030 if port else -.033
-        start = plate(x,slot_axis(x),.006) - assembly.origins[key]
-        # The near belt crosses ahead of the other in 0399. Keep space
-        # between the broad faces, including at the forward detent.
-        guide = np.flatnonzero(path[:,2] < (.30 if port else .245))[0]
-        # Lead vertically through the aperture before the diagonal run.
-        if not port:
-            # Bear on the forward inside edge of the oblique guide.
-            path[guide] = path[guide] + .013*X + .015*Y
-        path[0] = start + .004*Z
-        path[1:guide] = np.linspace(start-.018*Z,path[guide],guide-1,endpoint=False)
-        through = np.arange(len(path))[:,None]
-        twist = np.clip((guide-through)/(guide-1),0.,1.)
-        # Feed the port length ahead of the opposite web as both
-        # leave the V. Unwind to the guide axis before the shoulder.
-        arc = np.sin(np.pi*twist)
-        path += (.015 if port else -.015)*arc*Y
-        axis = X + twist**4*(.30 if port else -.30)*Y
-        part("Strap").sweep(path, 1., axis, section=profile)
-        for offset in (-.008,.008):
-            stripe = rounded(.007,.0042,.0005,2)+[offset,0]
-            part("StrapWarp","StrapWarp/Weave").sweep(path,1.,axis,section=stripe)
-
-
 def build(assembly):
     """Dress the bench above the cushion, leaving the seat and carriage geometry intact."""
-    fan(assembly)
     part = assembly.group("Cabin/RearBench")
     datum = (FLOOR+.536)*Z
     shoulder_welts(part, datum + [0.,-1.054,-.020])
