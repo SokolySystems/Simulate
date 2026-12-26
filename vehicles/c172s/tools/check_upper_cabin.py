@@ -14,7 +14,7 @@ from headliner import fascia, rail, TAIL, NOSE
 
 ROOT = Path(__file__).resolve().parents[1]
 # N172SP carries 5,387 additional positions on the instrument panel.
-LIMITS = {"n642sp": 287_999, "n172sp": 287_999 + 5_387}
+LIMITS = {"n642sp": 284_000, "n172sp": 286_000}
 
 
 def turns(points, faces):
@@ -78,7 +78,16 @@ def check_sheet(stage):
     liner = stage.GetPrimAtPath("/C172/Cabin/Lining/Headliner")
     p, f = verify_mesh(liner)
     normals = np.asarray(UsdGeom.Mesh(liner).GetNormalsAttr().Get())
-    turns(p, f[(normals[f, 2] < 0).all(axis=1)])
+    lower = f[(normals[f, 2] < 0).all(axis=1)]
+    upper = f[(normals[f, 2] > 0).all(axis=1)]
+    turns(p,lower)
+    # Coarsening must not invert a triangle or change the sheet gauge.
+    a,b,c = p[lower].transpose(1,0,2)
+    check((np.cross(b-a,c-a)[:,2]<0).all(), "folded headliner")
+    check(upper.shape==lower.shape and
+          np.allclose(p[upper[:,::-1]]-p[lower],[0,0,.002],atol=1e-6),
+          "uneven headliner thickness")
+    check_harness(stage)
     floor, tiles = verify_mesh(stage.GetPrimAtPath("/C172/Cabin/Lining/Carpet"))
     for fs, inches in ((42, 48), (76, 43)):
         y = station(fs)
@@ -192,6 +201,35 @@ def front_clearance(parts):
     gap_m,first,second = min(pairs)
     print(f"front trim clearance {gap_m*1000:.3f} mm, {first} to {second}")
     check(gap_m >= .003, "less than 3 mm at front trim or visor")
+
+
+def check_harness(stage):
+    """Inspect installed shoulder webbing at the two apertures and through the crossing."""
+    def triangles_for(path):
+        p,f = verify_mesh(stage.GetPrimAtPath("/C172/Cabin/"+path))
+        return p[f]
+    # Separate the shoulder runs by mesh connectivity, including their
+    # end faces. Ignore the lap straps below the shoulder guides.
+    web = triangles_for("FrontSeats/Strap")
+    web = web[web[:,:,2].max(1)>.32]
+    _,faces = np.unique(np.round(web,6).reshape(-1,3),axis=0,return_inverse=True)
+    faces = faces.reshape(-1,3)
+    labels = np.arange(faces.max()+1)
+    while True:
+        prev = labels.copy()
+        np.minimum.at(labels,faces,labels[faces].min(1)[:,None])
+        if np.array_equal(labels,prev):
+            break
+    groups = labels[faces[:,0]]
+    check(len(np.unique(groups)) == 2,"shoulder runs are disconnected or fused")
+    left,right = [web[groups==k] for k in np.unique(groups)]
+    check(min(t[:,:,2].max() for t in (left,right)) > .735,"short shoulder web")
+    gap = closest(left,right,.030)
+    plate = triangles_for("Lining/BeltAnchor")
+    rim = triangles_for("Lining/WebSlot")
+    throat = min(closest(web,plate,.010),closest(web,rim,.010))
+    print(f"shoulder web spacing {gap*1000:.3f} mm, slot clearance {throat*1000:.3f} mm")
+    check(gap>0 and throat>0, "web contact at crossing or guide plate")
 
 
 def scene(stage, tail):

@@ -104,7 +104,19 @@ def door_frame(part, side, flange):
     path = door_path(side, flange)
     radial = unit(np.cross(np.gradient(path,axis=0), X))
     def trim(mesh, profile):
-        section(mesh, np.stack([path + u*radial + v*out for u,v in profile],axis=1))
+        rings = np.stack([path + u*radial + v*out for u,v in profile],axis=1)
+        # Reduce straight runs without moving the stitch and rivet datums.
+        # Check every section corner against the replacement chord.
+        keep = np.ones(len(path),bool)
+        for i in range(1,len(path)-1):
+            if not keep[i-1]:
+                continue
+            line = rings[i+1]-rings[i-1]
+            arm = rings[i]-rings[i-1]
+            gap = np.linalg.norm(np.cross(arm,unit(line)),axis=1)
+            if gap.max() < .00035:
+                keep[i] = False
+        section(mesh,rings[keep])
     # Press the exposed flange nearly flush. Locate the rivets on
     # the actual flange face, along both sides of the corner radius.
     trim(part("FrameGrey","DoorFrame"),[
@@ -228,6 +240,26 @@ def channel(part, side):
         screw(part, np.array([side*x,-.597,z]),-side*X,.003)
 
 
+def quarter_curve(path):
+    """Reduce long chords on the rails and retain the native points in the tight bends."""
+    active = np.arange(len(path))
+    while len(active)>8:
+        p = path[active]
+        a = np.roll(p,1,axis=0)
+        b = np.roll(p,-1,axis=0)
+        gap = np.linalg.norm(np.cross(p-a,unit(b-a)),axis=1)
+        # Bound both deviation from the live seam and the width of
+        # each interpolation interval in the baked light field.
+        gap[np.linalg.norm(b-a,axis=1)>.100] = np.inf
+        # The short tangent at the B post is visible through both doors.
+        gap[(p[:,1]>-.664)&(p[:,2]>.566)] *= 5
+        k = gap.argmin()
+        if gap[k]>.0012:
+            break
+        active = np.delete(active,k)
+    return path[active]
+
+
 def quarter_lip(path, side):
     """Rounded moulding at the passenger window. Loft onto the glass along the reveal."""
     tangent = unit(np.roll(path,-1,axis=0)-np.roll(path,1,axis=0))
@@ -238,14 +270,17 @@ def quarter_lip(path, side):
     # inward ahead of the transparent edge on both sides.
     foot = np.exp(-((path[:,2]-.275)/.075)**2)
     nose = np.exp(-((path[:,1]+.628)/.19)**2)
-    # The reveal is deep at the upright and shallow on the swept
-    # rear quarter. Ease the offset into the foot over a broad radius.
-    bead = .005 + .018*foot*nose
-    depth = .016 + .010*nose
+    # Return the welt further inboard at the aft pillar. At the B post
+    # the sill rolls into the reveal in one broad round above the insert.
+    bead = .006 + .008*foot*nose
+    depth = .020 + .010*np.exp(-((path[:,1]+1.19)/.175)**2)
     lip = path-depth[:,None]*side*X + bead[:,None]*inside
     # Fair the projected junctions of the four runs on the forming die.
     for _ in range(2):
-        lip = .6*lip + .2*(np.roll(lip,1,axis=0)+np.roll(lip,-1,axis=0))
+        a,b = np.roll(lip,1,axis=0), np.roll(lip,-1,axis=0)
+        u = np.linalg.norm(lip-a,axis=1,keepdims=True)
+        v = np.linalg.norm(lip-b,axis=1,keepdims=True)
+        lip = .52*lip + .48*(a*v+b*u)/(u+v)
     return lip
 
 
@@ -273,6 +308,10 @@ def reveal(part, path, side, back):
     width = np.minimum(limit,.86*np.minimum(chord,np.roll(chord,1)))[:,None]
     if back:
         width = np.maximum(width, .014*inside_rear(path))
+    else:
+        # Cover the outer seal at grazing incidence from the rear seats.
+        front = np.exp(-((path[:,1:2]+.633)/.080)**2)
+        width = np.maximum(width,.011+.007*front)
     # Seat the rear rubber on the cabin side of the new curved sill.
     land = path-.0006*out
     if back:
@@ -314,6 +353,10 @@ def apron(part, path, side):
     dy,dz = y-cy,z-cz
     # Project to the first intersection with the four bordering lands.
     r = np.maximum.reduce((dy/(-.590-cy),dy/(-1.393-cy),dz/(.629-cz),dz/(.218-cz)))
+    # Clip to the sloping jamb before mapping the end of each ray
+    # to the rail. Clamping Y afterwards folds the transom back on itself.
+    slope = .247/(rail(TAIL)[1]-.337)
+    r = np.maximum(r,(slope*dz-dy)/(cy-jamb(cz)))
     a,b = dy/r,dz/r
     u = cy+a
     top = rail(u)[1]+.009
@@ -321,6 +364,10 @@ def apron(part, path, side):
     # The aft post rakes forward under the new single-piece backlight.
     u = np.maximum(u, jamb(zz))
     x = rail(u)[0]-.008-.009*np.exp(-((zz-.241)/.056)**2)
+    # Tuck the sill behind the rolled edge of the sidewall. Its half-width
+    # is constant to the bench shoulder, then tapers aft by 120 mm/m.
+    belt = .494 - .120*.040*np.logaddexp(0., (-u-.797)/.040)
+    x += (belt-x)*np.clip((.325-zz)/.085, 0., 1.)
     land = np.column_stack((side*x,u,zz))
     closed(part("RailPaint","QuarterApron"),np.stack(
         (path,land,land+.004*side*X,path+.004*side*X),axis=1),(0,1,2,3))
@@ -367,27 +414,56 @@ def aft_channels(part):
 
 
 def guides(part):
-    """Slot a rolled two-belt escutcheon below the overhead spine."""
-    p = np.array([-.0145,-.4207,.7439])
-    # Fan the exits apart. In 0399 the two grooves form a shallow V,
-    # with the webbing emerging through their outer halves.
-    loops = []
-    for x in .080*np.sin(np.linspace(-np.pi/2, np.pi/2, 17)):
-        inset = max(0.,abs(x)-.043)
-        half = .049-.038+np.sqrt(.038**2-inset**2)
-        y,z = rounded(2*half,.014,.003,2).T
-        h = .011*(x/.068)**2 + .52*y + .007*np.exp(-((x-.043)/.032)**2)*np.clip(y/.036,0.,1.)
-        loops.append(p+np.column_stack((np.full_like(y,x),y,.007+z+h-.008*np.clip((-x-.023)/.05,0.,1.)**2)))
-    section(part("PostVinyl","BeltAnchor"),loops)
+    """Press the curved belt plate and cut two angled slots through its full thickness."""
+    radii = np.array([.004,.006,.009,.034,.051,.061,.0647,.068,.073,.076,.078,.079,.0798])
+    x = np.r_[-radii[::-1], 0., radii]
+    half = .016 + np.sqrt(.038**2 - np.maximum(0.,abs(x)-.042)**2)
+    slot = upper_trim.slot_axis(x)
+    width = np.where((abs(x)<.005)|(abs(x)>.063),.0036,.0056)
+    nose = half-.007*np.clip((x-.010)/.040,0.,1.)
+    y = np.stack((-half,slot-width,slot+width,nose),axis=1)
+    grid = np.arange(y.size).reshape(y.shape)
+    i = abs(np.diff(x)*.5+x[:-1])
+    land = (i<.004)|(i>.0647)
+    a,b,c,d = grid[:-1,:-1],grid[1:,:-1],grid[1:,1:],grid[:-1,1:]
+    keep = np.ones_like(a, dtype=bool)
+    keep[:,1] = land
+    face = triangles(a[keep],b[keep],c[keep],d[keep])
+    # Return the walls down the two bores as well as the outside edge.
+    # The rolled edge is tangent to the face along both long sides.
+    edge = np.vstack([face[:,[j,(j+1)%3]] for j in range(3)])
+    _,index,count = np.unique(np.sort(edge,axis=1),axis=0,return_index=True,return_counts=True)
+    left,right = edge[index[count==1]].T
+    def layer(inset,h):
+        u = np.broadcast_to(x[:,None], y.shape).copy()
+        v = y.copy()
+        v[:,0] += inset
+        v[:,-1] -= inset
+        v[:,1] -= .30*inset
+        v[:,2] += .30*inset
+        u -= np.sign(u)*np.maximum(0.,(abs(u)-.042)/.038)*inset
+        return upper_trim.plate(u,v,h).reshape(-1,3)
+    base, rim, back = layer(.0025,0),layer(0,.003),layer(0,.0085)
+    n = len(base)
+    faces = np.vstack((face[:,::-1],face+2*n,triangles(left,right,right+n,left+n),
+                       triangles(left+n,right+n,right+2*n,left+2*n)))
+    # Keep the walls of the bores sharp, independent of the broad face.
+    plate = part("PostVinyl","BeltAnchor")
+    plate.add(base,face[:,::-1])
+    plate.add(back,face)
+    wall = faces[2*len(face):]
+    used, index = np.unique(wall,return_inverse=True)
+    plate.add(np.vstack((base,rim,back))[used],index.reshape(-1,3))
     for side in (-1,1):
-        a = p+.004*side*X-.019*Y-.011*Z
-        b = p+.0647*side*X-.0038*Y+(.0061 if side > 0 else 0.)*Z
-        u = unit(b-a)
-        v = unit(np.cross(unit(side*.15*X+.52*Y-Z),u))
-        part("Retainer","WebSlot").box((a+b)/2,(np.linalg.norm(b-a),.008,.0035),
-                                       .0016,3,(u,v,np.cross(u,v)),.001)
-        screw(part,p+side*.018*X-.042*Y-.021*Z,.52*Y-Z,.0035)
-    screw(part,p+.046*Y+.024*Z,.52*Y-Z,.0042)
+        # Dark tunnel lining visible through the slot around the web.
+        u,v = rounded(.059,.009,.003,2).T
+        u = side*(u+.03435)
+        edge = upper_trim.plate(u,upper_trim.slot_axis(u)+v,.001)
+        part("Retainer","WebSlot").sweep(edge,.0009,X+Y,5,closed=True)
+        depth = upper_trim.plate(u,upper_trim.slot_axis(u)+v,.016)
+        section(part("Retainer","WebSlot"),[depth,depth+.001*Z])
+        screw(part,upper_trim.plate(side*.018,-.042,0),.50*Y-Z,.0035)
+    screw(part,upper_trim.plate(0.,.046,0),.50*Y-Z,.0042)
 
 
 def build(assembly,rims):
@@ -401,7 +477,7 @@ def build(assembly,rims):
         door_frame(part,side,rims["flange"+hand])
         channel(part,side)
         entry(part, side, rims["flange"+hand])
-        q = reveal(glass,rims["rear"+hand][::2*side],side,False)
+        q = reveal(glass,quarter_curve(rims["rear"+hand][::side]),side,False)
         apron(part,q,side)
         backs.append(rims["back"+hand][::-2*side])
     rim = cabin_returns.perimeter(*backs)

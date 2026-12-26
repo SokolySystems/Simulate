@@ -52,27 +52,29 @@ def field(x, y):
     # Shared 0403–0405 highlight sections. The two tool centres are
     # independent so that the inner return clears the speaker shoulder.
     pan = rectangle(a-.2713, y+.16695, .2834, .6161, .0695)
-    front = inside(.065-y,.025)
+    front = inside(.065-y,.025)*inside(.175-a,.037)
     # Tighten the return where the front roll turns beside the console.
     # Port side sections in both views show the two crests separately.
     shoulder = inside(a-.188,.021)
-    pan -= .004*shoulder + .00045*(1-shoulder)
-    draw = .020*inside(pan,.0163-.006*shoulder)
-    draw -= .0121*bell(pan-.006,.0272-.008*shoulder)
+    pan -= .00045*(1-shoulder)
+    draw = .020*inside(pan,.0163-.0085*shoulder)
+    draw -= .0121*(1-shoulder)*bell(pan-.006,.0272-.008*shoulder)
     draw -= .0049*bell(pan+.0369,.0098)*front
     draw += .0067*inside(pan+.0519,.010)*front
     step = rectangle(a-.2708, y+.22615, .2164, .4317, .037)
     fine = inside(a-.177,.017)
-    step -= .001*fine
-    draw += .01155*inside(step,.00865-.002*fine)-.0081*bell(step-.003,.012)
-    draw -= .005*bell(a-.112,.025)*inside(abs(y+.155)-.256,.05)
+    step -= .0026*fine
+    draw += .01155*inside(step,.00865+.0015*fine)-(.0081-.0041*fine)*bell(step-.003,.012)
+    # Do not continue either tool return across the outlet shoulder.
+    # Fade the side draws before the plinth and retain a smooth crown.
+    draw *= 1 - inside(y+.268,.052)*inside(.318-a,.033)
     draw -= (.0137+.0044*(a-.252))*inside(.110-a,.035)
     # The shallow starboard well replaces the inner draw. Its floor
     # follows the fall of the shoulder. Keep the rim a single closed roll.
     well = rectangle(x-.205, y+.149, .156, .357, .042)
     rim = .016*inside(well,.008) - .008*bell(well-.004,.010)
-    tray = .001 + .020*y + rim - .009*bell(x-.328,.051)
-    blend = inside(y-.075,.053)*inside(.094-x,.016)
+    tray = .001 + .020*y + rim
+    blend = inside(y-.075,.053)*inside(.094-x,.016)*inside(-.381-y,.035)
     return draw+(tray-draw)*blend
 
 
@@ -221,6 +223,60 @@ def tangents(p):
     return unit(np.column_stack((dx,dy,np.full(len(p),-2*h))))
 
 
+def simplify(p, f, normals, loop, sag, slope):
+    """Collapse short chords while retaining the boundary and the curved tool profile."""
+    pinned = np.zeros(len(p),bool)
+    pinned[loop] = True
+    for _ in range(16):
+        # Evaluate moving each end of an edge to the other. Every incident
+        # face must stay upright and its plane must still pass close to the
+        # removed knot. Cost includes the corresponding change in shading.
+        fan = np.vstack([np.roll(f,i,axis=1) for i in range(3)])
+        fan = fan[~pinned[fan[:,0]]]
+        order = np.argsort(fan[:,0], kind="stable")
+        start = np.bincount(fan[:,0],minlength=len(p))
+        a,b = fan[:,:2].T
+        candidates = np.linalg.norm(p[a]-p[b],axis=1)<.036
+        a,b = a[candidates],b[candidates]
+        counts = start[a]
+        group = np.repeat(np.arange(len(a)),counts)
+        offsets = np.cumsum(counts)-counts
+        index = np.arange(len(group)) + (np.cumsum(start)[a]-counts-offsets)[group]
+        i,j,k = fan[order[index]].T
+        v = b[group]
+        keep = (v!=j)&(v!=k)
+        i,j,k,v = (l[keep] for l in (i,j,k,v))
+        # Extrapolate in XY onto the replacement triangles.
+        q,r = p[j,:2]-p[v,:2], p[k,:2]-p[v,:2]
+        d = p[i,:2]-p[v,:2]
+        def area(u,w):
+            return u[:,0]*w[:,1]-u[:,1]*w[:,0]
+        det = area(q,r)
+        u = area(d,r)/np.minimum(det,-1e-10)
+        w = area(q,d)/np.minimum(det,-1e-10)
+        height = p[v,2]*(1-u-w)+u*p[j,2]+w*p[k,2]
+        n = (1-u-w)[:,None]*normals[v]+u[:,None]*normals[j]+w[:,None]*normals[k]
+        cost = np.maximum(abs(height-p[i,2])/sag,np.linalg.norm(n-normals[i],axis=1)/slope)
+        cost[det>=-1e-7] = np.inf
+        errors = np.zeros(len(a))
+        np.maximum.at(errors,group[keep],cost)
+        # Retire disjoint fans together. A local minimum wins each neighbourhood.
+        errors += np.arange(len(a))*1e-15
+        best = np.full(len(p),np.inf)
+        np.minimum.at(best,a,errors)
+        nearest = best.copy()
+        np.minimum.at(nearest,fan[:,0],best[fan[:,1]])
+        pick = (errors<1)&(errors==nearest[a])&(errors==best[a])
+        if not pick.any():
+            break
+        remap = np.arange(len(p))
+        remap[a[pick]] = b[pick]
+        f = remap[f]
+        f = f[(f!=np.roll(f,1,axis=1)).all(axis=1)]
+    used,indices = np.unique(f,return_inverse=True)
+    return used,indices.reshape(-1,3)
+
+
 def shell(part):
     """One closed 2 mm pressing. Keep the folded edge hard at both tangent breaks."""
     y = courses()[:,None]
@@ -249,9 +305,12 @@ def shell(part):
     # Use the tangent planes of the die on the broad faces. The
     # narrow cut edge has its own normals at the sheet boundary.
     normals = tangents(p)
-    liner.add(p,f,normals)
-    liner.add(outer,f[:,::-1],-liner.normals[0])
     loop = np.r_[ids[0,:-1],ids[:,-1],np.arange(edge_count-1,ids.size-1,-1),ids[:0:-1,0]]
+    # Keep matching triangulations on both sides so every vertical
+    # section remains 2 mm thick, even in the outlet pressings.
+    used, faces = simplify(p, f, normals, loop, .00049, .071)
+    liner.add(p[used], faces, normals[used])
+    liner.add(outer[used], faces[:,::-1], -normals[used])
     rim = np.vstack((p[loop],outer[loop]))
     a = np.arange(len(loop))
     b = np.roll(a,-1)
@@ -297,16 +356,21 @@ def console(part):
     screw(part, np.array([.0002,.1635,fascia(.1635)+.0006]), -Z, .00465)
     screw(part, np.array([-.01295,-.1516,fascia(-.1516)-.0012]), -Z, .00355)
     screw(part, np.array([-.0096,-.8259,fascia(-.8259)]), -Z, .0035)
-    speaker = np.array([.0020,.0809,fascia(.0809)-.0025])
-    part("ConsoleIvory","SpeakerFlange").revolve(speaker,-Z,[
-        (-.004,.0555),(.0003,.0548),(.0007,.0538),(.0002,.052),(-.002,.052)],56,True)
-    part("Speaker").bar(speaker+.0064*Z,speaker-.0005*Z,.0527,56)
+    # The grille is slightly raked relative to the screw land. Both
+    # ellipse axes in 0403 and 0405 constrain the same circular rim.
+    speaker = np.array([.00195,.08125,fascia(.08125)-.00256])
+    normal = unit(-.007*X+.032*Y-Z)
+    across = unit(X-.007*Z)
+    along = np.cross(across,normal)
+    part("ConsoleIvory","SpeakerFlange").revolve(speaker,normal,[
+        (-.005,.0555),(.0003,.0548),(.0007,.0538),(.0002,.052),(-.002,.052)],56,True)
+    part("Speaker").bar(speaker-.0064*normal,speaker+.0005*normal,.0527,56)
     # Interlaced wires run at 45 degrees in 0405, over a dark backing.
     for sign in (-1,1):
-        u = unit(X+sign*Y)
+        u = unit(across+sign*along)
         for d in np.arange(-.051,.052,.0015):
             half = np.sqrt(.052**2-d*d)
-            p = speaker + d*np.cross(Z,u) - (.00083+sign*.00006)*Z
+            p = speaker + d*np.cross(-normal,u) + (.00083+sign*.00006)*normal
             part("GrilleWire","Weave").bar(p-half*u,p+half*u,.00024,5)
 
 

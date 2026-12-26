@@ -41,13 +41,18 @@ def cover_edges(side):
     cheek = bezier([front[-1], (453, 292.6, 718.1), (403.7, 329.2, 805.8),
                     (410, 294, 814.1)], 15)
     nose = bezier([cheek[-1], (412, 275, 817), (414, 249, 817),
-                   (428, 241, 817)], 9)
+                   (428, 241, 817) if side > 0 else (426, 243, 811)], 9)
     rear = bezier([(505, 302, 294), (487, 260, 453), (481, 236, 578),
                    (470, 226, 616)], 21)
     elbow = bezier([rear[-1], (465, 217, 654), (464, 177, 657),
-                    (472, 158, 665)], 15)
+                    (472, 158, 665) if side > 0 else (469, 164, 667)], 15)
     top = bezier([elbow[-1], (466, 161, 694), (464, 209, 786),
                   (411, 225, 804)], 9)
+    if side < 0:
+        # The door-side edge of the port moulding sweeps more slowly
+        # into the header. Keep the tangency at the rail screw.
+        top = bezier([elbow[-1], (464,171,678), (456.6,207,782),
+                      (422,235,798)], 9)
     scale = .001*np.array([side, 1, 1])
     return (np.vstack((front, cheek[1:], nose[1:]))*scale,
             np.vstack((rear, elbow[1:], top[1:]))*scale)
@@ -56,6 +61,11 @@ def cover_edges(side):
 def post(part, rims, side, hand):
     """Crowned vinyl face with a rolled perimeter and a separate glass return."""
     front, rear = cover_edges(side)
+    if side > 0:
+        # Turn the toe down over the ledge without moving the crease
+        # where the glass-side return meets the coaming.
+        front = np.vstack((front[0]-.006*X-.001*Y-.012*Z, front))
+        rear = np.vstack((rear[0]-.001*X-.006*Y-.009*Z, rear))
     chord = front - rear
     along = unit(np.gradient((front + rear)*.5, axis=0))
     normal = side*unit(np.cross(along, chord))
@@ -85,7 +95,9 @@ def post(part, rims, side, hand):
             np.stack((land, seam, seam-.018*Y, land-.018*Y), axis=1))
     section(part("GlazingRubber", "PostSeal"), np.stack(
         (glass, glass-.0038*side*X+.0025*Y, seam-.002*side*X, seam-.006*Y, glass-.004*Y), axis=1))
-    screw(part, np.array([side*.42656, .22078, .77343]), -side*.91*X-.4*Y-.08*Z, .0031)
+    fixing = np.array([side*.42656, .22078, .77343])
+    axis = unit(-side*.91*X-.4*Y-.08*Z)
+    screw(part, fixing + (.0015 if side < 0 else 0.)*axis, axis, .0031)
     # Fold the short tongue down over the end of the rail. Its aft
     # arris is the diagonal joint visible just behind the lower screw.
     tongue = bezier([(.162,.662),(.167,.667),(.172,.674),(.175,.683)],7)
@@ -112,7 +124,7 @@ def root_edge(rims, side, hand):
     # The undercut at the lower lip hides the root bedding at grazing
     # angles from the front seats. Stop the undercut before the nose.
     lower = np.clip((.714-bead[:,2])/.047,0.,1.)
-    return bead + .009*inward - .014*side*X + np.outer(lower, .012*side*X - .008*Z)
+    return bead + .009*inward - .014*side*X + np.outer(lower, .014*side*X - .002*Z)
 
 
 def root(part, rims, side, hand):

@@ -128,7 +128,7 @@ materials or changing the panel, glare shield or base skin.
 Import the matched openings and cabin crown with
 `tools/cabin_grid.py <handoff-directory>` before generating detail.
 [station_openings.json](station_openings.json) stores the glass curves
-in metres. Revision 13 has 65 sill points, 14 per post, 21 per notch
+in metres. Revision 14 has 65 sill points, 14 per post, 21 per notch
 and 33 along the header. At Y 267 mm the header rises from Z 840 mm
 on centre to Z 845 mm at the ends. Keep the bend inboard of the notch
 clear. The outer retainer follows the bead.
@@ -141,6 +141,16 @@ pilot positions. Run `tools/check_upper_cabin.py` with the installed
 layers to test the seals, rail, headliner, door sweep and 3 mm
 clearance at the wing junction. Repeat with the visors posed for the
 reference images, then restore parked visors and rehash the package.
+
+Preserve all perimeter vertices when simplifying the pressed liner.
+Use the same triangles on both faces of the 2 mm sheet. Inspect the
+rolls in a shaded upward view as well as the flash comparisons.
+Check both shoulder webs through the slotted plate at each end of
+seat travel. At the quarter light, follow the supplied rear window
+curve around the front radius and tuck the apron behind the sidewall.
+Inspect the gasket from both rear seats and the sill joint in 0400.
+Count the light receivers on each assembled tail after restoring the
+seat and door poses. The two instrument panels have different costs.
 
 The lower corners at Y 394 mm turn up onto the posts. The deck
 bridges the curved foot and the panel at FS 16.66. Trace the inner ledge, outer lip and panel shroud separately
