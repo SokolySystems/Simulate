@@ -5,9 +5,9 @@ use flightdeck_map::flight_plan::{
     FlightPlanWaypoint, LoadedProcedureSelection, UnreadRouteText, VerticalProfileInput,
     VerticalProfileTerrainSample, WaypointAltitudeConstraint, WaypointKind, WaypointTurnDirection,
     WaypointTurnType, along_track_sample_coordinates, approx_magnetic_variation_deg,
-    build_flight_plan_geojson, build_vertical_profile_snapshot, compute_cross_track_nm,
-    compute_leg_metrics, great_circle_samples, normalize_ascii_route_ident, normalized_state,
-    parse_altitude_constraint, parse_altitude_constraint_feet, reduce, resolve_corridor_fixes,
+    build_flight_plan_geojson, build_vertical_profile_snapshot, normalize_ascii_route_ident,
+    normalized_state, parse_altitude_constraint, parse_altitude_constraint_feet, reduce,
+    resolve_corridor_fixes,
 };
 use serde_json::Value;
 
@@ -249,23 +249,7 @@ fn procedures_and_constraints_round_trip() {
 }
 
 #[test]
-fn metrics_geojson_and_corridor_build() {
-    let m = compute_leg_metrics(40.6925, -74.1687, 40.6398, -73.7789, 6_371_000.0);
-    assert!(m.distance_nautical_miles() > 15.0 && m.distance_nautical_miles() < 25.0);
-    assert!(m.initial_bearing_true_deg > 90.0 && m.initial_bearing_true_deg < 120.0);
-
-    let gc = great_circle_samples(
-        40.6925,
-        -74.1687,
-        47.4502,
-        -122.3088,
-        6_371_000.0,
-        250.0,
-        2,
-        32,
-    );
-    assert!(gc.len() >= 3);
-
+fn geojson_and_corridor_build() {
     let mut iaf = wp("1", "BONIE", 40.55, -74.55, WaypointKind::Fix, &[]);
     iaf.procedure_role_tag = "IAF".to_owned();
     iaf.altitude_constraint = WaypointAltitudeConstraint::AtOrAbove { feet: 3000 };
@@ -483,11 +467,6 @@ fn parallel_offset_xtk_and_magvar_conventions() {
     let mut geo_in = base_geo_input(vec![ewr, jfk], 1);
     geo_in.parallel_offset_nm = -3.5;
     assert!(build_flight_plan_geojson(&geo_in).contains("\"parallel_offset\""));
-
-    let xtk_right = compute_cross_track_nm(0.0, 0.0, 1.0, 0.0, 0.5, 0.1, 6_371_000.0);
-    let xtk_left = compute_cross_track_nm(0.0, 0.0, 1.0, 0.0, 0.5, -0.1, 6_371_000.0);
-    assert!(xtk_right > 5.0 && xtk_right < 7.0 && (xtk_right + xtk_left).abs() < 1e-6);
-    assert!(compute_cross_track_nm(0.0, 0.0, 1.0, 0.0, 0.5, 0.0, 6_371_000.0).abs() < 1e-6);
 
     let kjfk_var = approx_magnetic_variation_deg(40.64, -73.78);
     let ksea_var = approx_magnetic_variation_deg(47.45, -122.31);

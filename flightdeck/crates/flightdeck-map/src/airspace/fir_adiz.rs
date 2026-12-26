@@ -4,14 +4,14 @@
 use std::sync::OnceLock;
 
 use flightbag_core::{AirspacePolygon, CommIndex, VerticalLimit};
+use great_circle::{LatLon, Sphere};
 use serde::Deserialize;
 use world_core::GeodeticPosition;
 
 mod zones;
 
 use super::query::geom::{
-    METRES_PER_NM, OutlineGeoJsonProps, great_circle_m, point_in_polygons,
-    polygons_to_outline_geojson, regional_outline,
+    OutlineGeoJsonProps, point_in_polygons, polygons_to_outline_geojson, regional_outline,
 };
 use super::query::limit_words::limits_in_words;
 use super::query::types::{
@@ -162,7 +162,8 @@ pub(super) fn search_fir_uir_adiz(
             continue;
         };
         let dist_nm = near.map_or(0.0, |(la, lo)| {
-            great_circle_m(la, lo, vol.center_lat, vol.center_lon) / METRES_PER_NM
+            let centre = LatLon::new(vol.center_lat, vol.center_lon);
+            Sphere::EARTH.distance_nm(LatLon::new(la, lo), centre)
         });
         ranked.push((tier, dist_nm, vol));
     }

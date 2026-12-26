@@ -1,5 +1,6 @@
 //! Along-track DEM coordinate sampling and 2D approach vertical profile snapshot synthesis.
 
+use great_circle::{Arc, LatLon, Sphere};
 use serde::{Deserialize, Serialize};
 
 use super::corridor::{CorridorFix, cumulative_nm, resolve_corridor_fixes};
@@ -180,10 +181,12 @@ pub fn along_track_sample_coordinates(
             0.0
         };
         if let (Some(a), Some(b)) = (waypoints.get(seg_idx), waypoints.get(next_idx)) {
+            let leg = Arc::between(a.position(), b.position());
+            let place = leg.at(leg.length_rad() * t);
             samples.push(AlongTrackSamplePoint {
                 distance_nm: target_dist,
-                latitude_deg: a.latitude_deg + (b.latitude_deg - a.latitude_deg) * t,
-                longitude_deg: a.longitude_deg + (b.longitude_deg - a.longitude_deg) * t,
+                latitude_deg: place.lat_deg,
+                longitude_deg: place.lon_deg,
             });
         }
     }
@@ -278,28 +281,19 @@ fn project_ownship(
     let (Some(own_lat), Some(own_lon)) = (input.ownship_lat_deg, input.ownship_lon_deg) else {
         return (None, None);
     };
+    let sphere = Sphere::new(input.body_radius_meters);
+    let own = LatLon::new(own_lat, own_lon);
     let mut best_err_m = f64::MAX;
     let mut best_along_nm = 0.0;
     for i in 1..fixes.len() {
         let (Some(a), Some(b)) = (fixes.get(i - 1), fixes.get(i)) else {
             continue;
         };
-        let cos_lat = a.wp.latitude_deg.to_radians().cos().max(0.15);
-        let m_per_lon = 111_320.0 * cos_lat;
-        let bx = (b.wp.longitude_deg - a.wp.longitude_deg) * m_per_lon;
-        let by = (b.wp.latitude_deg - a.wp.latitude_deg) * 111_132.0;
-        let px = (own_lon - a.wp.longitude_deg) * m_per_lon;
-        let py = (own_lat - a.wp.latitude_deg) * 111_132.0;
-        let len2 = bx * bx + by * by;
-        let t = if len2 > 1.0 {
-            ((px * bx + py * by) / len2).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let err_m = (px - t * bx).hypot(py - t * by);
+        let nearest = Arc::between(a.wp.position(), b.wp.position()).nearest(own);
+        let err_m = sphere.metres(nearest.away_rad);
         if err_m < best_err_m {
             best_err_m = err_m;
-            best_along_nm = a.distance_nm + t * (b.distance_nm - a.distance_nm);
+            best_along_nm = a.distance_nm + sphere.nautical_miles(nearest.along_rad);
         }
     }
     if best_err_m < 18_520.0 {
@@ -353,3 +347,6 @@ fn compute_chart_bounds(
     let max_chart_ft = (((raw_max + 800.0) / 500.0).ceil() * 500.0).max(min_chart_ft + 2_000.0);
     (min_chart_ft, max_chart_ft)
 }
+
+#[cfg(test)]
+mod tests;

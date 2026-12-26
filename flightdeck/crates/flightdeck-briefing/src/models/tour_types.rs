@@ -1,6 +1,7 @@
 //! Guided tour, spatial anchor, tool-calling, and navdata lookup models.
 
 use crate::models::{BriefingAttentionItem, BriefingSeverity};
+use great_circle::LatLon;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -287,6 +288,14 @@ pub struct BriefingRouteWaypoint {
     pub latitude_deg: f64,
     /// Longitude in degrees.
     pub longitude_deg: f64,
+}
+
+impl BriefingRouteWaypoint {
+    /// Where the point is.
+    #[must_use]
+    pub const fn position(&self) -> LatLon {
+        LatLon::new(self.latitude_deg, self.longitude_deg)
+    }
 }
 
 /// Bi-directional short key (`B1`, `B2`, ...) mapping to canonical `BriefingAttentionItem.id`.

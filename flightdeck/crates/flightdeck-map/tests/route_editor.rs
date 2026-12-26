@@ -1,34 +1,36 @@
 //! Cross-platform shared EFB route-planning tests (`route_editor`).
 
 use flightdeck_map::route_editor::{
-    EARTH_MEAN_RADIUS_M, OptimalInsertDisposition, RouteLegHit, RoutePointCoord,
-    format_coordinate_ident, great_circle_distance_m, nearest_route_leg_hit,
+    OptimalInsertDisposition, RouteLegHit, format_coordinate_ident, nearest_route_leg_hit,
     optimal_insertion_index, sanitize_route_ident,
 };
+use great_circle::{LatLon, Sphere};
 
 #[test]
 fn optimal_insertion_appends_under_two_and_inserts_midpoint_between_kewr_n51() {
-    let single = [RoutePointCoord {
-        lat_deg: 40.6925,
-        lon_deg: -74.1687,
-    }];
+    let single = [LatLon::new(40.6925, -74.1687)];
     assert_eq!(
-        optimal_insertion_index(&single, 0, 40.5576, -74.7364, false, EARTH_MEAN_RADIUS_M),
+        optimal_insertion_index(
+            &single,
+            0,
+            LatLon::new(40.5576, -74.7364),
+            false,
+            Sphere::EARTH
+        ),
         (1, OptimalInsertDisposition::Append)
     );
 
     let route = [
-        RoutePointCoord {
-            lat_deg: 40.6925,
-            lon_deg: -74.1687,
-        },
-        RoutePointCoord {
-            lat_deg: 40.5576,
-            lon_deg: -74.7364,
-        },
+        LatLon::new(40.6925, -74.1687),
+        LatLon::new(40.5576, -74.7364),
     ];
-    let (idx, disp) =
-        optimal_insertion_index(&route, 0, 40.6400, -74.4500, false, EARTH_MEAN_RADIUS_M);
+    let (idx, disp) = optimal_insertion_index(
+        &route,
+        0,
+        LatLon::new(40.6400, -74.4500),
+        false,
+        Sphere::EARTH,
+    );
     assert_eq!(idx, 1);
     assert_eq!(disp, OptimalInsertDisposition::InsertBetween { index: 1 });
 }
@@ -36,17 +38,16 @@ fn optimal_insertion_appends_under_two_and_inserts_midpoint_between_kewr_n51() {
 #[test]
 fn airport_far_beyond_destination_appends_to_tail() {
     let route = [
-        RoutePointCoord {
-            lat_deg: 40.6925,
-            lon_deg: -74.1687,
-        },
-        RoutePointCoord {
-            lat_deg: 40.5576,
-            lon_deg: -74.7364,
-        },
+        LatLon::new(40.6925, -74.1687),
+        LatLon::new(40.5576, -74.7364),
     ];
-    let (idx, disp) =
-        optimal_insertion_index(&route, 0, 39.1295, -75.4660, true, EARTH_MEAN_RADIUS_M);
+    let (idx, disp) = optimal_insertion_index(
+        &route,
+        0,
+        LatLon::new(39.1295, -75.4660),
+        true,
+        Sphere::EARTH,
+    );
     assert_eq!(idx, 2);
     assert_eq!(disp, OptimalInsertDisposition::AppendAirportAfterTail);
 }
@@ -59,10 +60,6 @@ fn formatting_and_sanitization_match_ipad_efb_conventions() {
         "40.64N/74.45W"
     );
     assert_eq!(sanitize_route_ident("   ", "FALLBACK"), "FALLBACK");
-    let dist_km =
-        great_circle_distance_m(40.6925, -74.1687, 40.5576, -74.7364, EARTH_MEAN_RADIUS_M)
-            / 1_000.0;
-    assert!((45.0..=55.0).contains(&dist_km));
 }
 
 #[test]

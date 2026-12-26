@@ -1,11 +1,11 @@
 use super::*;
 use flightdeck_map::cross_bearing::BearingReference;
 use flightdeck_map::flight_plan::{
-    CrossPointEdit, FlightPlanAction, FlightPlanState, UnreadRouteText, compute_leg_metrics,
-    format_icao_route, reduce,
+    CrossPointEdit, FlightPlanAction, FlightPlanState, UnreadRouteText, format_icao_route, reduce,
 };
+use great_circle::{EARTH_MEAN_RADIUS_M, Sphere};
 
-const EARTH_M: f64 = 6_371_000.0;
+const EARTH_M: f64 = EARTH_MEAN_RADIUS_M;
 
 fn waypoint(ident: &str, lat: f64, lon: f64, kind: WaypointKind) -> FlightPlanWaypoint {
     FlightPlanWaypoint {
@@ -123,14 +123,8 @@ fn a_short_inbound_leg_survives_the_route_text() {
     for (before, after) in route.iter().zip(&restored) {
         assert_eq!(after.ident, before.ident);
         assert_eq!(after.name, before.name);
-        let moved = compute_leg_metrics(
-            before.latitude_deg,
-            before.longitude_deg,
-            after.latitude_deg,
-            after.longitude_deg,
-            EARTH_M,
-        );
-        assert!(moved.distance_meters < 0.02, "{moved:?}");
+        let moved_m = Sphere::EARTH.distance_m(before.position(), after.position());
+        assert!(moved_m < 0.02, "{moved_m}");
     }
     assert_eq!(restored[1].ident, "PT-IN233T-1");
 }

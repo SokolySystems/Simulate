@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 airmass-core = { workspace = true }
 flightdeck-map = { workspace = true }
+great-circle = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

@@ -3,6 +3,7 @@
 use super::dedup::delivery_precedence;
 use super::{METRES_PER_NM, TrafficDisplayTarget};
 use flightdeck_ownship::telemetry::KNOTS_TO_MPS;
+use great_circle::{LatLon, Sphere};
 use std::collections::BTreeMap;
 use world::surveillance::{
     AirGroundState, PositionObservation, TimeBasis, TrackSnapshot, TrafficObservation,
@@ -23,23 +24,6 @@ const SMOOTH_SNAP_ERR_M: f64 = 250.0;
 const SMOOTH_CLAMP_ERR_M: f64 = 80.0;
 const SMOOTH_MAX_DT_S: f64 = 0.5;
 const SMOOTH_PRUNE_MS: u64 = 10_000;
-const METRES_PER_DEG_LAT: f64 = 111_320.0;
-
-fn equirectangular_en_m(lat0: f64, lon0: f64, lat1: f64, lon1: f64) -> (f64, f64) {
-    let mid_lat_rad = (0.5 * (lat0 + lat1)).to_radians();
-    let cos_lat = libm::cos(mid_lat_rad).max(0.05);
-    let east_m = (lon1 - lon0) * METRES_PER_DEG_LAT * cos_lat;
-    let north_m = (lat1 - lat0) * METRES_PER_DEG_LAT;
-    (east_m, north_m)
-}
-
-fn offset_lat_lon(lat: f64, lon: f64, east_m: f64, north_m: f64) -> (f64, f64) {
-    let cos_lat = libm::cos(lat.to_radians()).max(0.05);
-    let new_lat = (lat + north_m / METRES_PER_DEG_LAT).clamp(-90.0, 90.0);
-    let new_lon = (lon + east_m / (METRES_PER_DEG_LAT * cos_lat)).clamp(-180.0, 180.0);
-    (new_lat, new_lon)
-}
-
 fn track_velocity_en_mps(snap: &TrackSnapshot, obs: &TrafficObservation) -> Option<(f64, f64)> {
     let vel = obs
         .velocity
@@ -78,6 +62,8 @@ pub(super) fn guard_incoming_position(
         return;
     }
 
+    let from = LatLon::new(prev_pos.value.latitude_deg, prev_pos.value.longitude_deg);
+    let to = LatLon::new(new_pos.latitude_deg, new_pos.longitude_deg);
     let vel_en = track_velocity_en_mps(snap, obs);
     let gs_mps = vel_en.map_or(0.0, |(ve, vn)| libm::hypot(ve, vn));
     let on_ground = snap.air_ground.map(|ag| ag.value) == Some(AirGroundState::Ground)
@@ -87,17 +73,10 @@ pub(super) fn guard_incoming_position(
         && gs_mps > MIN_MOVING_GS_KT * KNOTS_TO_MPS
         && obs.time.basis == TimeBasis::LocalIngress
         && age_us <= DUPLICATE_MAX_AGE_US
+        && Sphere::EARTH.distance_m(from, to) <= DUPLICATE_POS_M
     {
-        let (de, dn) = equirectangular_en_m(
-            prev_pos.value.latitude_deg,
-            prev_pos.value.longitude_deg,
-            new_pos.latitude_deg,
-            new_pos.longitude_deg,
-        );
-        if libm::hypot(de, dn) <= DUPLICATE_POS_M {
-            obs.position = None;
-            return;
-        }
+        obs.position = None;
+        return;
     }
 
     let diff_source = obs.source.id != prev_pos.provenance.source.id
@@ -110,18 +89,8 @@ pub(super) fn guard_incoming_position(
         && let Some((ve, vn)) = vel_en
     {
         let dt_s = age_us as f64 * 1e-6;
-        let (exp_lat, exp_lon) = offset_lat_lon(
-            prev_pos.value.latitude_deg,
-            prev_pos.value.longitude_deg,
-            ve * dt_s,
-            vn * dt_s,
-        );
-        let (err_e, err_n) = equirectangular_en_m(
-            exp_lat,
-            exp_lon,
-            new_pos.latitude_deg,
-            new_pos.longitude_deg,
-        );
+        let expected = Sphere::EARTH.moved(from, vn * dt_s, ve * dt_s);
+        let (err_n, err_e) = Sphere::EARTH.leg(expected, to).north_east_m();
         let (ue, un) = (ve / gs_mps, vn / gs_mps);
         let along_m = err_e * ue + err_n * un;
         let cross_m = err_e * (-un) + err_n * ue;
@@ -206,14 +175,13 @@ impl TrafficKinematicSmoother {
         let vn = f64::from(vn_f);
         let pred_e = ve * dt_s;
         let pred_n = vn * dt_s;
-        let (pred_lat, pred_lon) = offset_lat_lon(prev.lat_deg, prev.lon_deg, pred_e, pred_n);
-        let (err_e, err_n) = equirectangular_en_m(
-            pred_lat,
-            pred_lon,
-            target.latitude_deg,
-            target.longitude_deg,
+        let shown = LatLon::new(prev.lat_deg, prev.lon_deg);
+        let error = Sphere::EARTH.leg(
+            Sphere::EARTH.moved(shown, pred_n, pred_e),
+            LatLon::new(target.latitude_deg, target.longitude_deg),
         );
-        let err_m = libm::hypot(err_e, err_n);
+        let err_m = error.distance_m;
+        let (err_n, err_e) = error.north_east_m();
         let (out_lat, out_lon) = if !err_m.is_finite() || err_m > SMOOTH_SNAP_ERR_M {
             (target.latitude_deg, target.longitude_deg)
         } else if dt_s <= 0.0 {
@@ -231,7 +199,8 @@ impl TrafficKinematicSmoother {
                     step_n -= along * un;
                 }
             }
-            offset_lat_lon(prev.lat_deg, prev.lon_deg, step_e, step_n)
+            let next = Sphere::EARTH.moved(shown, step_n, step_e);
+            (next.lat_deg, next.lon_deg)
         };
         self.entries.insert(
             target.track_id,

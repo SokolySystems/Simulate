@@ -2212,7 +2212,7 @@ public final class FlightDeckController {
         guard let info = handle.withSession({ flightdeck_session_body_info($0) }) else {
             return CelestialBodyParameters(
                 body: fallback,
-                renderRadiusMeters: fallback.isEarthWgs84 ? 6_371_008.8 : 1_737_400.0,
+                renderRadiusMeters: fallback.isEarthWgs84 ? RouteLegMetrics.earthRadiusMeters : 1_737_400.0,
                 highestGroundMeters: 8_849.0,
                 lowestGroundMeters: -450.0,
                 semiMajorMeters: fallback.isEarthWgs84 ? 6_378_137.0 : 1_737_400.0,

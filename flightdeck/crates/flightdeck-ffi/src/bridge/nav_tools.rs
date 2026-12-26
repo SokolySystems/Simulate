@@ -10,14 +10,14 @@ use flightdeck_map::cross_bearing::{
     cross_bearing_leg,
 };
 use flightdeck_map::flight_plan::{
-    FlightPlanWaypoint, SequencingAction, SequencingInput, SequencingPoint,
-    approx_magnetic_variation_deg, decide_sequencing, format_icao_coordinate, magnetic_to_true_deg,
-    true_to_magnetic_deg,
+    FlightPlanWaypoint, SequencingAction, SequencingInput, approx_magnetic_variation_deg,
+    decide_sequencing, format_icao_coordinate, magnetic_to_true_deg, true_to_magnetic_deg,
 };
 use flightdeck_map::map_framing::{LegFraming, frame_leg};
 use flightdeck_map::navdata::search::parse_typed_coordinate;
 use flightdeck_map::tot::{TotInput, format_clock, parse_tot_entry, solve_tot};
 use flightdeck_planning::daylight::Daylight;
+use great_circle::LatLon;
 use icao_fpl::WaypointNavOverride;
 use serde_json::json;
 
@@ -262,11 +262,9 @@ pub struct FlightDeckOptionalPoint {
 }
 
 impl FlightDeckOptionalPoint {
-    fn get(self) -> Option<SequencingPoint> {
-        self.is_set.then_some(SequencingPoint {
-            latitude_deg: self.latitude_deg,
-            longitude_deg: self.longitude_deg,
-        })
+    fn get(self) -> Option<LatLon> {
+        self.is_set
+            .then_some(LatLon::new(self.latitude_deg, self.longitude_deg))
     }
 }
 

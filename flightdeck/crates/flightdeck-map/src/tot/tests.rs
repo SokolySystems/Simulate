@@ -1,6 +1,6 @@
 use super::*;
 
-const EARTH_M: f64 = 6_371_008.8;
+const EARTH_M: f64 = great_circle::EARTH_MEAN_RADIUS_M;
 const NOW: f64 = 1_798_000_000.0;
 /// One degree of latitude on the sphere, in nautical miles.
 const DEGREE_NM: f64 = EARTH_M * core::f64::consts::PI / 180.0 / 1_852.0;
@@ -78,9 +78,9 @@ fn distance_adds_up_along_the_route_from_the_aircraft() {
         longitude_deg: -73.0,
         ..direct.ownship.expect("set above")
     });
-    let straight = compute_leg_metrics(40.5, -73.0, 43.0, -74.0, EARTH_M);
+    let straight = Sphere::EARTH.distance_nm(LatLon::new(40.5, -73.0), LatLon::new(43.0, -74.0));
     let remaining = guidance(&direct).remaining_nm.expect("a position");
-    assert!((remaining - straight.distance_nautical_miles()).abs() < 1e-9);
+    assert!((remaining - straight).abs() < 1e-9);
 }
 
 #[test]

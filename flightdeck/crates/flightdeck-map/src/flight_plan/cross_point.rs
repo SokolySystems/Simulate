@@ -1,5 +1,6 @@
 //! Puts the inbound point of a bearing crossing into the route, as one edit.
 
+use great_circle::{LatLon, Sphere};
 use serde::{Deserialize, Serialize};
 
 use super::icao_format::distinct_icao_coordinate;
@@ -12,7 +13,7 @@ use super::reconcile::apply_replaced_waypoints;
 use crate::cross_bearing::{
     BearingReference, CrossBearingLeg, CrossBearingRequest, cross_bearing_leg, inbound_ident_prefix,
 };
-use crate::route_editor::{RoutePointCoord, optimal_insertion_index};
+use crate::route_editor::optimal_insertion_index;
 
 /// How to cross a point on a bearing, and where the edit goes in the route.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -134,20 +135,13 @@ fn add_target(
     let idx = if edit.direct_to {
         current.active_waypoint_index.max(1).min(updated.len())
     } else {
-        let coords: Vec<RoutePointCoord> = updated
-            .iter()
-            .map(|w| RoutePointCoord {
-                lat_deg: w.latitude_deg,
-                lon_deg: w.longitude_deg,
-            })
-            .collect();
+        let coords: Vec<LatLon> = updated.iter().map(FlightPlanWaypoint::position).collect();
         optimal_insertion_index(
             &coords,
             current.active_waypoint_index,
-            edit.target.latitude_deg,
-            edit.target.longitude_deg,
+            edit.target.position(),
             edit.target.kind == WaypointKind::Airport,
-            current.body_radius_meters,
+            Sphere::new(current.body_radius_meters),
         )
         .0
     };

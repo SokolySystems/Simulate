@@ -3,7 +3,8 @@
 //! The rules live in [`icao_fpl::policy::dc_frz`] and the outline in [`flightdeck_map`]. Neither
 //! knows the other, and neither can look up the points of a route.
 
-use flightdeck_map::airspace::frz_route::{LatLon, frz_contact, frz_contains, nm_to_frz};
+use flightdeck_map::airspace::frz_route::{frz_contact, frz_contains, nm_to_frz};
+use great_circle::LatLon;
 use icao_fpl::{
     AerodromeLocation, DcFrzRoute, FaaFssPolicy, FilingCommand, FplError, IcaoFlightPlan,
 };
@@ -36,7 +37,7 @@ struct GeometryPoint {
 
 impl GeometryPoint {
     fn position(&self) -> LatLon {
-        (self.lat_deg, self.lon_deg)
+        LatLon::new(self.lat_deg, self.lon_deg)
     }
 
     fn is(&self, place: Option<&AerodromeLocation>) -> bool {

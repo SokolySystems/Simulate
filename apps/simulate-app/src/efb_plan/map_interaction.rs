@@ -1,9 +1,8 @@
 //! Shared EFB moving-map tap, airport pick, and rubber-band leg-drag insertion handlers,
 //! delegating detour/coordinate logic to [`flightdeck_map::route_editor`].
 
-use flightdeck_map::route_editor::{
-    EARTH_MEAN_RADIUS_M, RoutePointCoord, format_coordinate_ident, optimal_insertion_index,
-};
+use flightdeck_map::route_editor::{format_coordinate_ident, optimal_insertion_index};
+use great_circle::{LatLon, Sphere};
 use sim_maplibre::FixId;
 
 use super::tokens::{RouteToken, RouteTokenKind, known_place};
@@ -103,22 +102,18 @@ impl EfbWorkspace {
     }
 
     fn insert_optimal_token(&mut self, tok: RouteToken, is_airport: bool) -> bool {
-        let coords: Vec<RoutePointCoord> = self
+        let coords: Vec<LatLon> = self
             .tokens
             .iter()
-            .map(|t| RoutePointCoord {
-                lat_deg: t.lat_deg,
-                lon_deg: t.lon_deg,
-            })
+            .map(|t| LatLon::new(t.lat_deg, t.lon_deg))
             .collect();
         let active_to = self.active_leg_index().saturating_add(1);
         let (insert_at, _) = optimal_insertion_index(
             &coords,
             active_to,
-            tok.lat_deg,
-            tok.lon_deg,
+            LatLon::new(tok.lat_deg, tok.lon_deg),
             is_airport,
-            EARTH_MEAN_RADIUS_M,
+            Sphere::EARTH,
         );
         let ident = tok.ident();
         let clamped = insert_at.min(self.tokens.len());

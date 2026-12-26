@@ -8,7 +8,7 @@ use flightdeck_map::navdata::builtin_airports::{
 };
 use flightdeck_map::navdata::symbology::AeroChartStyle;
 use flightdeck_map::render_aero_sprite_rgba;
-use flightdeck_map::route_editor::great_circle_distance_m;
+use great_circle::{LatLon, Sphere};
 use maplibre::{
     headless::map::HeadlessMap,
     io::source_client::{
@@ -22,8 +22,6 @@ use sim_scenery::AirportRecord;
 use super::plan_style::AERO_POINTS_SOURCE;
 use super::{EfbDisplayMode, EfbMapSurface};
 use crate::ChartCameraSpec;
-
-const EARTH_RADIUS_M: f64 = 6_371_008.8;
 
 enum AeroSpriteProvider {
     Aerodrome,
@@ -137,7 +135,8 @@ impl EfbMapSurface {
             .screen_to_geodetic(mode, [at_px[0] + radius_px, at_px[1]])
             .or_else(|| self.screen_to_geodetic(mode, [at_px[0] - radius_px, at_px[1]]));
         let radius_m = match edge {
-            Some([elat, elon]) => great_circle_distance_m(lat, lon, elat, elon, EARTH_RADIUS_M)
+            Some([elat, elon]) => Sphere::EARTH
+                .distance_m(LatLon::new(lat, lon), LatLon::new(elat, elon))
                 .clamp(250.0, 250_000.0),
             None => {
                 let cos_lat = lat.to_radians().cos().abs().max(0.15);

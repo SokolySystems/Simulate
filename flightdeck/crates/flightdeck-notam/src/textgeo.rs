@@ -11,9 +11,10 @@ mod qcircle;
 
 use crate::{NmsGeometry, NmsLatLon};
 use coords::{parse_position, parse_position_pair};
+pub(super) use great_circle::METRES_PER_NM as METERS_PER_NM;
+use great_circle::Sphere;
 pub(crate) use qcircle::{is_non_active_tfr_qcode, is_synthetic_q_circle, ring_centroid_lon_lat};
 
-pub(super) const METERS_PER_NM: f64 = 1852.0;
 const METERS_PER_KM: f64 = 1000.0;
 const METERS_PER_SM: f64 = 1609.344;
 const MIN_CIRCLE_RADIUS_M: f64 = 50.0;
@@ -167,17 +168,6 @@ pub(super) fn close_enough(a: NmsLatLon, b: NmsLatLon, tol_deg: f64) -> bool {
     (a.lat - b.lat).abs() <= tol_deg && (a.lon - b.lon).abs() <= tol_deg
 }
 
-fn approx_distance_nm(a: NmsLatLon, b: NmsLatLon) -> f64 {
-    let mut dlon = b.lon - a.lon;
-    if dlon > 180.0 {
-        dlon -= 360.0;
-    } else if dlon < -180.0 {
-        dlon += 360.0;
-    }
-    let cos_lat = a.lat.to_radians().cos();
-    (dlon * 60.0 * cos_lat).hypot((b.lat - a.lat) * 60.0)
-}
-
 fn shoelace_area_deg2(ring: &[NmsLatLon]) -> f64 {
     let Some(first) = ring.first().copied() else {
         return 0.0;
@@ -224,7 +214,7 @@ fn finalize_ring(
             .get(idx.saturating_add(1))
             .copied()
             .or_else(|| ring.first().copied())?;
-        if approx_distance_nm(v, next) > MAX_POLY_EDGE_NM {
+        if Sphere::EARTH.distance_nm(v.position(), next.position()) > MAX_POLY_EDGE_NM {
             return None;
         }
     }

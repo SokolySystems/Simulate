@@ -29,9 +29,9 @@ pub use flightdeck_link::{
 pub use flightdeck_map::{
     AirspaceAlert, AirspaceAlertLevel, AirspaceClassStyle, AirspaceCoordinator,
     AirspaceRenderVolume, DisplayMetrics, MapSymbologyScale, NavdataCycleWindow, NavdataStore,
-    OptimalInsertDisposition, RenderedAeroSprite, RouteLegHit, RoutePointCoord, RunwayOverlay3D,
-    TerrainMesh, compute_map_symbology_scale, format_coordinate_ident, great_circle_distance_m,
-    nearest_route_leg_hit, optimal_insertion_index, render_aero_sprite_rgba, sanitize_route_ident,
+    OptimalInsertDisposition, RenderedAeroSprite, RouteLegHit, RunwayOverlay3D, TerrainMesh,
+    compute_map_symbology_scale, format_coordinate_ident, nearest_route_leg_hit,
+    optimal_insertion_index, render_aero_sprite_rgba, sanitize_route_ident,
 };
 pub use flightdeck_map::{airspace, navdata, route_editor, terrain};
 pub use flightdeck_notam::{

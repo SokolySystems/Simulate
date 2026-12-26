@@ -19,6 +19,7 @@ use flightdeck_link::traffic::{
 use flightdeck_ownship::telemetry::{
     FPM_TO_MPS, KNOTS_TO_MPS, OwnshipIdentity, OwnshipState, TelemetryGroup,
 };
+use great_circle::{LatLon, Sphere};
 use world::surveillance::{
     AddressNamespace, AirGroundState, Band, Callsign, DeliveryPath, ObservationOrigin,
     ObservationTime, PositionObservation, SourceRef, TimeBasis, TrackKey, TrafficObservation,
@@ -253,7 +254,7 @@ pub(super) fn resolve_predicted_ownship(
         &mut out,
         slot.flags,
         &p,
-        sess.planet.render_radius_m.max(1_000.0),
+        sess.planet.sphere(),
         total_lead_s,
         now_ms,
     );
@@ -350,7 +351,7 @@ fn apply_predicted_position(
     out: &mut OwnshipState,
     flags: u8,
     p: &CockpitStatePayload,
-    radius_m: f64,
+    sphere: Sphere,
     lead_s: f64,
     now_ms: u64,
 ) {
@@ -361,13 +362,12 @@ fn apply_predicted_position(
     let gs_kt = f64::from(p.gs_kt);
     let trk_deg = f64::from(p.track_true_deg);
     if gs_kt.is_finite() && trk_deg.is_finite() && gs_kt >= 2.0 {
-        let spd = gs_kt * KNOTS_TO_MPS;
-        let trk = trk_deg.to_radians();
-        let dn = spd * trk.cos() * lead_s;
-        let de = spd * trk.sin() * lead_s;
-        let cos_lat = lat.to_radians().cos().abs().max(0.05);
-        lat = (lat + (dn / radius_m).to_degrees()).clamp(-89.999, 89.999);
-        lon = ((lon + (de / (radius_m * cos_lat)).to_degrees()) + 180.0).rem_euclid(360.0) - 180.0;
+        let ahead = sphere.destination(
+            LatLon::new(lat, lon),
+            trk_deg,
+            gs_kt * KNOTS_TO_MPS * lead_s,
+        );
+        (lat, lon) = (ahead.lat_deg, ahead.lon_deg);
         out.ground_speed_kt = Some(gs_kt);
         out.ground_track_true_deg = Some(trk_deg.rem_euclid(360.0));
         out.ground_vector_valid = true;

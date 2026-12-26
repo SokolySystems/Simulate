@@ -1,6 +1,7 @@
 //! Lines flown beside the planned path, so that the profile answers for a width and not a line.
 
 use flightdeck_map::airspace::query::RouteSample;
+use great_circle::{METRES_PER_NM, Sphere};
 use serde::{Deserialize, Serialize};
 
 use crate::navlog::TrackPoint;
@@ -56,12 +57,13 @@ fn beside_track(track: &[TrackPoint], offset_nm: f64) -> Vec<RouteSample> {
     track
         .iter()
         .map(|point| {
-            let right = smoothed_course(track, point) + 90.0_f64.to_radians();
-            let cos_lat = point.latitude_deg.to_radians().cos().max(0.05);
+            let right_deg = smoothed_course(track, point).to_degrees() + 90.0;
+            let beside =
+                Sphere::EARTH.destination(point.position(), right_deg, offset_nm * METRES_PER_NM);
             RouteSample {
                 distance_nm: point.distance_nm,
-                lat_deg: point.latitude_deg + offset_nm / 60.0 * right.cos(),
-                lon_deg: point.longitude_deg + offset_nm / 60.0 * right.sin() / cos_lat,
+                lat_deg: beside.lat_deg,
+                lon_deg: beside.lon_deg,
             }
         })
         .collect()

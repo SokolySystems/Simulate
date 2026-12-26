@@ -1,5 +1,6 @@
 //! Holds the weather received for a plan and evaluates the whole plan at once.
 
+use great_circle::Sphere;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -459,7 +460,7 @@ impl PlanInput {
             .windows(2)
             .filter_map(|pair| {
                 let [a, b] = pair else { return None };
-                Some(crate::navlog::distance_and_course(a, b).0)
+                Some(Sphere::EARTH.distance_nm(a.position(), b.position()))
             })
             .sum::<f64>()
             / self.cruise_tas_kt.max(1.0)

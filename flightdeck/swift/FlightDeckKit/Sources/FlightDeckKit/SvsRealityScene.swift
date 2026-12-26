@@ -281,7 +281,7 @@ public final class SvsRealityScene {
         var movedFar = false
         if let lat1 = lastHeavyOwnshipLatDeg, let lon1 = lastHeavyOwnshipLonDeg,
            let lat2 = curLat, let lon2 = curLon {
-            let dM = Self.approxDistanceMeters(
+            let dM = Self.distanceMeters(
                 lat1: lat1, lon1: lon1, alt1: lastHeavyOwnshipAltM ?? 0.0,
                 lat2: lat2, lon2: lon2, alt2: curAlt ?? 0.0
             )
@@ -664,16 +664,12 @@ public final class SvsRealityScene {
         return "\(Int((rgb.x * 255).rounded()))|\(Int((rgb.y * 255).rounded()))|\(Int((rgb.z * 255).rounded()))|\(Int((clampedAlpha * 100).rounded()))"
     }
 
-    private static func approxDistanceMeters(
+    private static func distanceMeters(
         lat1: Double, lon1: Double, alt1: Double,
         lat2: Double, lon2: Double, alt2: Double
     ) -> Double {
-        let degToRad = Double.pi / 180.0
-        let meanLat = 0.5 * (lat1 + lat2) * degToRad
-        let dx = (lon2 - lon1) * degToRad * cos(meanLat) * 6_371_008.8
-        let dy = (lat2 - lat1) * degToRad * 6_371_008.8
-        let dz = alt2 - alt1
-        return (dx * dx + dy * dy + dz * dz).squareRoot()
+        let ground = RouteLegMetrics.between(lat1Deg: lat1, lon1Deg: lon1, lat2Deg: lat2, lon2Deg: lon2)
+        return hypot(ground.distanceMeters, alt2 - alt1)
     }
 
     private static func computeRunwaySignature(_ runways: [RunwayOverlay3D]) -> Int {

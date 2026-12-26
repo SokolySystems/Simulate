@@ -1,5 +1,6 @@
 //! Flies the route in short steps through the forecast.
 
+use great_circle::LatLon;
 use serde::{Deserialize, Serialize};
 
 use super::leg_sums::{FlownLeg, Sums};
@@ -41,6 +42,14 @@ pub struct TrackPoint {
     pub at_unix: i64,
     /// Phase of flight.
     pub phase: FlightPhase,
+}
+
+impl TrackPoint {
+    /// Where the point is.
+    #[must_use]
+    pub const fn position(&self) -> LatLon {
+        LatLon::new(self.latitude_deg, self.longitude_deg)
+    }
 }
 
 /// A flown route.

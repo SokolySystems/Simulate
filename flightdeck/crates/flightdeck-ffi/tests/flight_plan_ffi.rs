@@ -6,10 +6,10 @@ use std::ffi::CString;
 use flightdeck_ffi::{
     FlightDeckByteBuffer, flightdeck_along_track_samples_json,
     flightdeck_build_vertical_profile_snapshot_json, flightdeck_byte_buffer_free,
-    flightdeck_flight_plan_geojson, flightdeck_flight_plan_normalize_json,
-    flightdeck_flight_plan_reduce_json, flightdeck_parse_altitude_constraint_feet_json,
-    flightdeck_parse_altitude_constraint_json, flightdeck_route_gc_samples_json,
-    flightdeck_route_leg_metrics,
+    flightdeck_courses_meet, flightdeck_flight_plan_geojson, flightdeck_flight_plan_normalize_json,
+    flightdeck_flight_plan_reduce_json, flightdeck_great_circle_destination,
+    flightdeck_parse_altitude_constraint_feet_json, flightdeck_parse_altitude_constraint_json,
+    flightdeck_route_gc_samples_json, flightdeck_route_leg_metrics,
 };
 use serde_json::{Value, json};
 
@@ -45,6 +45,45 @@ fn route_leg_metrics_and_gc_samples_work() {
     let raw = unsafe { take_utf8_and_free(buf) };
     let pts: Vec<[f64; 2]> = serde_json::from_str(&raw).unwrap_or_default();
     assert!(pts.len() >= 3);
+}
+
+#[test]
+fn a_destination_and_a_crossing_agree_with_the_leg_metrics() {
+    let radius_m = 6_371_008.8;
+    let there = flightdeck_great_circle_destination(40.6925, -74.1687, 281.0, 500_000.0, radius_m);
+    let leg = flightdeck_route_leg_metrics(
+        40.6925,
+        -74.1687,
+        there.latitude_deg,
+        there.longitude_deg,
+        radius_m,
+    );
+    assert!((leg.distance_meters - 500_000.0).abs() < 1e-3);
+    assert!((leg.initial_bearing_true_deg - 281.0).abs() < 1e-6);
+
+    let from = flightdeck_route_leg_metrics(
+        37.6188,
+        -122.375,
+        there.latitude_deg,
+        there.longitude_deg,
+        radius_m,
+    );
+    let meet = |bearing_deg: f64| {
+        flightdeck_courses_meet(
+            40.6925,
+            -74.1687,
+            281.0,
+            37.6188,
+            -122.375,
+            bearing_deg,
+            45.0,
+        )
+    };
+    let met = meet(from.initial_bearing_true_deg);
+    assert!((met.latitude_deg - there.latitude_deg).abs() < 1e-6);
+    assert!((met.longitude_deg - there.longitude_deg).abs() < 1e-6);
+    let apart = meet(from.initial_bearing_true_deg + 180.0);
+    assert!(apart.latitude_deg.is_nan() && apart.longitude_deg.is_nan());
 }
 
 #[test]

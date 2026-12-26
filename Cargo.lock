@@ -1420,6 +1420,7 @@ dependencies = [
 name = "flightdeck-briefing"
 version = "0.1.0"
 dependencies = [
+ "great-circle",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -1440,6 +1441,7 @@ dependencies = [
  "flightdeck-planning",
  "flightdeck-store",
  "glam 0.33.12",
+ "great-circle",
  "icao-fpl",
  "indicate-instrument-descriptor",
  "indicate-instrument-glyphs",
@@ -1471,6 +1473,7 @@ dependencies = [
  "chacha20poly1305",
  "flightdeck-ownship",
  "glam 0.33.12",
+ "great-circle",
  "indicate-instrument-hud",
  "indicate-instrument-state",
  "libm",
@@ -1494,6 +1497,7 @@ dependencies = [
  "flightdeck-ownship",
  "geoconvert",
  "glam 0.33.12",
+ "great-circle",
  "i_overlay",
  "icao-fpl",
  "indicate-instrument-hud",
@@ -1516,6 +1520,7 @@ dependencies = [
  "flightdeck-briefing",
  "flightdeck-map",
  "flightdeck-store",
+ "great-circle",
  "i_overlay",
  "serde",
  "serde_json",
@@ -1533,6 +1538,7 @@ dependencies = [
  "flightbag",
  "flightbag-core",
  "glam 0.33.12",
+ "great-circle",
  "libm",
  "thiserror 2.0.21",
  "world-core",
@@ -1555,6 +1561,7 @@ version = "0.1.0"
 dependencies = [
  "airmass-core",
  "flightdeck-map",
+ "great-circle",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2040,6 +2047,14 @@ dependencies = [
  "presser",
  "thiserror 2.0.21",
  "windows",
+]
+
+[[package]]
+name = "great-circle"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "libm",
 ]
 
 [[package]]
@@ -6719,6 +6734,7 @@ dependencies = [
  "flightbag",
  "flightdeck-map",
  "glam 0.33.12",
+ "great-circle",
  "image",
  "indicate-alerts",
  "indicate-frames",
@@ -7218,6 +7234,7 @@ dependencies = [
  "futures-util",
  "gilrs",
  "glam 0.33.12",
+ "great-circle",
  "image",
  "indicate-instrument-glyphs",
  "indicate-instrument-scene",

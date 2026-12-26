@@ -37,7 +37,7 @@ pub fn parse_coordinate_or_pbd(
                 res.display_name,
             ));
         }
-        if let Some(res) = parse_frd(&trimmed, index, db, planet.render_radius_m, near) {
+        if let Some(res) = parse_frd(&trimmed, index, db, planet.sphere(), near) {
             return Some(make_coord_feature(
                 res.lat_deg,
                 res.lon_deg,

@@ -3,6 +3,7 @@
 //! The relay passes government responses through unchanged, so a request differs between the two
 //! origins only in its address and in whether it carries the session token.
 
+use great_circle::{LatLon, METRES_PER_NM, Sphere};
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -126,15 +127,13 @@ impl WxArea {
     /// an area ten degrees high around New York has JFK but not Newark.
     #[must_use]
     pub fn station_rows(airports: &[(f64, f64)], range_nm: f64) -> Vec<Self> {
-        let reach_deg = range_nm / 60.0;
         let mut rows: BTreeMap<i32, Vec<(f64, f64)>> = BTreeMap::new();
         for (lat, lon) in airports {
-            // Meridians converge, so the same distance spans more longitude away from the equator.
-            let reach_lon_deg = reach_deg / (lat.abs() + reach_deg).min(80.0).to_radians().cos();
-            let west = (lon - reach_lon_deg).floor().max(-180.0);
-            let east = (lon + reach_lon_deg).ceil().min(180.0);
-            let mut south = (lat - reach_deg).floor();
-            while south < lat + reach_deg {
+            let within = Sphere::EARTH.bounds(LatLon::new(*lat, *lon), range_nm * METRES_PER_NM);
+            let west = within.west_deg.floor().max(-180.0);
+            let east = within.east_deg.ceil().min(180.0);
+            let mut south = within.south_deg.floor();
+            while south < within.north_deg {
                 rows.entry(south as i32).or_default().push((west, east));
                 south += 1.0;
             }

@@ -9,6 +9,7 @@ mod planetary;
 use airport::classify_airport_like;
 pub(crate) use airport::lookup_airport;
 use flightbag::{AirportDatabase, AirportRecord};
+use great_circle::LatLon;
 pub(crate) use layout::is_legacy_vot_record;
 pub use layout::{select_viewport_features, select_viewport_features_with_filter};
 pub use planetary::planetary_sites;
@@ -155,6 +156,14 @@ pub struct ClassifiedNavFeature {
     pub detail_symbol_id: Option<String>,
     /// True when this radio navaid sits on or adjacent (`<= 1.6 km`) to a paved airport layout.
     pub colocated_vor: bool,
+}
+
+impl ClassifiedNavFeature {
+    /// Where the feature is.
+    #[must_use]
+    pub const fn position(&self) -> LatLon {
+        LatLon::new(self.lat_deg, self.lon_deg)
+    }
 }
 
 /// Enriches and classifies one `SIMWPT01`/`SIMWPT02` record into exact FAA CUG / ForeFlight symbology.

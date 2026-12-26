@@ -21,6 +21,7 @@ earcut = { workspace = true }
 flate2 = { workspace = true }
 flightbag = { workspace = true }
 glam = { workspace = true }
+great-circle = { workspace = true }
 image = { workspace = true }
 indicate-alerts = { workspace = true }
 indicate-instrument-descriptor = { workspace = true }

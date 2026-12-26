@@ -504,7 +504,7 @@ public final class InternetAdsbPoller: @unchecked Sendable {
         viewportRadiusNm = rNm
         let hasOwn = (ownshipLatDeg != nil && ownshipLonDeg != nil)
         let distFromOwnNm = hasOwn
-            ? Self.approxDistanceNm(lat1: ownshipLatDeg ?? clampedLat, lon1: ownshipLonDeg ?? clampedLon, lat2: clampedLat, lon2: clampedLon)
+            ? Self.distanceNm(lat1: ownshipLatDeg ?? clampedLat, lon1: ownshipLonDeg ?? clampedLon, lat2: clampedLat, lon2: clampedLon)
             : Double.infinity
         if !hasOwn {
             centerLatDeg = clampedLat
@@ -540,20 +540,15 @@ public final class InternetAdsbPoller: @unchecked Sendable {
         viewportDebounceTask = nil
     }
 
-    private static func approxDistanceNm(lat1: Double, lon1: Double, lat2: Double, lon2: Double) -> Double {
-        let p1 = lat1 * .pi / 180.0
-        let p2 = lat2 * .pi / 180.0
-        let dp = p2 - p1
-        let dl = (lon2 - lon1) * .pi / 180.0
-        let a = sin(dp * 0.5) * sin(dp * 0.5) + cos(p1) * cos(p2) * sin(dl * 0.5) * sin(dl * 0.5)
-        return 3440.065 * 2.0 * asin(min(1.0, sqrt(a)))
+    private static func distanceNm(lat1: Double, lon1: Double, lat2: Double, lon2: Double) -> Double {
+        RouteLegMetrics.between(lat1Deg: lat1, lon1Deg: lon1, lat2Deg: lat2, lon2Deg: lon2).distanceNauticalMiles
     }
 
     private func snapshotQuery() -> (lat: Double, lon: Double, radius: Int, fallback: Bool, endpoint: NetworkFeedEndpoint, viewportDifferent: Bool, vpLat: Double, vpLon: Double, vpRadius: Int) {
         lock.lock()
         defer { lock.unlock() }
         let vpDiff: Bool = if let oLat = ownshipLatDeg, let oLon = ownshipLonDeg {
-            Self.approxDistanceNm(lat1: oLat, lon1: oLon, lat2: viewportLatDeg, lon2: viewportLonDeg) > 20.0
+            Self.distanceNm(lat1: oLat, lon1: oLon, lat2: viewportLatDeg, lon2: viewportLonDeg) > 20.0
         } else {
             false
         }

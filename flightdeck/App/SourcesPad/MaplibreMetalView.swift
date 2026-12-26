@@ -3696,8 +3696,10 @@ struct MaplibreMetalView: UIViewRepresentable {
                 let distM = min(max(lookOffset.chaseDistanceMeters, 80.0), 900.0)
                 let dNorthM = -cos(azRad) * distM
                 let dEastM = -sin(azRad) * distM
-                eyeLat = ownLat + (dNorthM / renderR) * (180.0 / .pi)
-                eyeLon = ownLon + (dEastM / (renderR * max(cos(ownLat * .pi / 180.0), 0.15))) * (180.0 / .pi)
+                (eyeLat, eyeLon) = FlightPlanRustBridge.destination(
+                    fromLatDeg: ownLat, fromLonDeg: ownLon, bearingTrueDeg: azDeg + 180.0,
+                    distanceMeters: distM, radiusMeters: renderR
+                )
                 let chaseFloor: Double = {
                     guard parent.layers.terrain3D else { return 15.0 }
                     let rawChaseDem = maplibre_visionos_terrain_elevation(mapPtr, eyeLat, eyeLon)
@@ -5126,10 +5128,10 @@ struct MaplibreMetalView: UIViewRepresentable {
                     guard orb.zoom >= runwayQueryZoomThreshold else { return false }
                     if isCloseRunwayZoom != lastRunwayCloseZoom { return true }
                     guard lastRunwayFetchLat.isFinite, lastRunwayFetchLon.isFinite else { return true }
-                    let cosLat = max(cos(refLat * .pi / 180.0), 0.1)
-                    let dNorthM = (refLat - lastRunwayFetchLat) * (.pi / 180.0) * 6_371_008.8
-                    let dEastM = (refLon - lastRunwayFetchLon) * (.pi / 180.0) * 6_371_008.8 * cosLat
-                    return hypot(dNorthM, dEastM) > 35_000.0
+                    return RouteLegMetrics.between(
+                        lat1Deg: lastRunwayFetchLat, lon1Deg: lastRunwayFetchLon,
+                        lat2Deg: refLat, lon2Deg: refLon
+                    ).distanceMeters > 35_000.0
                 }()
 
                 if configuredRunwayRevision != desiredRunwayRev || (desiredBody.isEarthWgs84 && desiredLayers.airportSurface && desiredLayers.airportRunways && runwayMovedFar) {

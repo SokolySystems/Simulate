@@ -2,7 +2,6 @@
 
 use super::airway_leg::{drop_broken_legs, turned_around};
 use super::constraints::normalize_ascii_route_ident;
-use super::metrics::compute_leg_metrics;
 use super::models::{
     FlightPlanState, FlightPlanWaypoint, LoadedProcedureSelection, WaypointAltitudeConstraint,
     WaypointKind, WaypointTurnDirection, WaypointTurnType,
@@ -14,6 +13,7 @@ use super::reconcile::{
     apply_replaced_waypoints, clear_arr_appr_if_mismatch, clear_dep_if_mismatch,
     clear_mismatched_endpoint_procs,
 };
+use great_circle::Sphere;
 
 const DUPLICATE_DISTANCE_METERS: f64 = 92.6;
 
@@ -23,18 +23,9 @@ pub(super) fn is_same_point(
     b: &FlightPlanWaypoint,
     radius_meters: f64,
 ) -> bool {
-    if !a.ident.eq_ignore_ascii_case(&b.ident) {
-        return false;
-    }
-    compute_leg_metrics(
-        a.latitude_deg,
-        a.longitude_deg,
-        b.latitude_deg,
-        b.longitude_deg,
-        radius_meters,
-    )
-    .distance_meters
-        <= DUPLICATE_DISTANCE_METERS
+    a.ident.eq_ignore_ascii_case(&b.ident)
+        && Sphere::new(radius_meters).distance_m(a.position(), b.position())
+            <= DUPLICATE_DISTANCE_METERS
 }
 
 pub(super) fn handle_set_waypoints(

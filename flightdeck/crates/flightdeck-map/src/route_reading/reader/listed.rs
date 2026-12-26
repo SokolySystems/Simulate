@@ -4,14 +4,13 @@ use crate::flight_plan::{
     FlightPlanWaypoint, RouteTextSource, WaypointKind, WaypointTurnDirection, WaypointTurnType,
     parse_altitude_constraint, read_route_words,
 };
-use crate::great_circle_distance_m;
 use crate::navdata::search::RoutePointSearch;
+use great_circle::{LatLon, METRES_PER_NM};
 use icao_fpl::exchange::{CommentMetadata, ExchangeWaypoint, parse_comment_metadata};
 
 use super::super::RouteReading;
 use super::Reader;
 
-const METRES_PER_NM: f64 = 1_852.0;
 /// The position of an airport can be any place on it, and older files are less exact.
 const SAME_AIRPORT_M: f64 = 15.0 * METRES_PER_NM;
 /// A published point farther away from the listed one only has the same name.
@@ -89,13 +88,11 @@ impl Reader<'_> {
         is_airport: bool,
     ) -> Option<FlightPlanWaypoint> {
         let is_here = |found: &FlightPlanWaypoint| {
-            let apart_m = great_circle_distance_m(
-                position.0,
-                position.1,
-                found.latitude_deg,
-                found.longitude_deg,
-                self.sources.planet.render_radius_m,
-            );
+            let apart_m = self
+                .sources
+                .planet
+                .sphere()
+                .distance_m(LatLon::new(position.0, position.1), found.position());
             if is_airport {
                 found.kind == WaypointKind::Airport && apart_m <= SAME_AIRPORT_M
             } else {

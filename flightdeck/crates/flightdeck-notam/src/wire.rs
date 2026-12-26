@@ -2,6 +2,7 @@
 
 mod rfc3339;
 
+use great_circle::{LatLon, Sphere};
 pub use rfc3339::{format_unix_rfc3339, parse_rfc3339_unix_s};
 use serde::de::Error as _;
 use serde::ser::SerializeMap;
@@ -15,6 +16,14 @@ pub struct NmsLatLon {
     pub lat: f64,
     /// Longitude in WGS-84 degrees.
     pub lon: f64,
+}
+
+impl NmsLatLon {
+    /// Where that is.
+    #[must_use]
+    pub const fn position(self) -> LatLon {
+        LatLon::new(self.lat, self.lon)
+    }
 }
 
 /// GeoJSON-compatible geometry emitted by `nms-relay` (including `circle_m` foreign member).
@@ -71,7 +80,11 @@ impl NmsGeometry {
             Self::Circle {
                 coordinates: [lon, lat],
                 circle_m,
-            } => vec![circle_ring_lon_lat(*lat, *lon, *circle_m, circle_segments)],
+            } => vec![Sphere::EARTH.circle(
+                LatLon::new(*lat, *lon),
+                *circle_m,
+                circle_segments.max(12),
+            )],
             Self::Polygon { coordinates } => coordinates
                 .first()
                 .map(|r| vec![ensure_closed_ring(r)])
@@ -187,28 +200,6 @@ fn ring_centroid(ring: &[[f64; 2]]) -> Option<(f64, f64)> {
     }
     let denom = pts.len() as f64;
     Some((lat_sum / denom, lon_sum / denom))
-}
-
-fn circle_ring_lon_lat(
-    lat_deg: f64,
-    lon_deg: f64,
-    radius_m: f64,
-    segments: usize,
-) -> Vec<[f64; 2]> {
-    let count = segments.max(12);
-    let m_per_deg_lat = 111_132.954;
-    let m_per_deg_lon = (111_319.491 * lat_deg.to_radians().cos().abs()).max(1_000.0);
-    let d_lat = radius_m / m_per_deg_lat;
-    let d_lon = radius_m / m_per_deg_lon;
-    let mut ring = Vec::with_capacity(count.saturating_add(1));
-    for idx in 0..count {
-        let theta = core::f64::consts::TAU * (idx as f64 / count as f64);
-        ring.push([lon_deg + d_lon * theta.sin(), lat_deg + d_lat * theta.cos()]);
-    }
-    if let Some(first) = ring.first().copied() {
-        ring.push(first);
-    }
-    ring
 }
 
 /// NMS issuing classification.

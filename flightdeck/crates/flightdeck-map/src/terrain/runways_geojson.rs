@@ -2,9 +2,11 @@
 //! `flightbag_airports::builtin()` on `WGS-84` Earth.
 
 use crate::airspace::query::{CommFrequencyJson, comm_records_to_json};
-use flightbag::{AirportRecord, FrequencyRole, VerticalDatum};
+use flightbag::{AirportRecord, FrequencyRole, LandingRunwayGeometry, VerticalDatum};
 use flightbag_core::{CommFrequencyRecord, CommFrequencyRole, CommIndex};
 use flightdeck_ownship::planet::PlanetaryReference;
+use great_circle::{LatLon, Sphere};
+use world_core::GeodeticPosition;
 
 /// Generates a GeoJSON `FeatureCollection` of surveyed airport runways (surface polygons, perimeter outlines,
 /// centerlines, threshold bars, approach lead-in lines, and designator labels) from
@@ -88,29 +90,23 @@ fn append_airport_runway_features(
         let Some(geom_a) = airport.landing_runway(end_a.designator.as_str(), datum) else {
             continue;
         };
-        let (a_lat, a_lon) = (
-            geom_a.pavement_start.latitude_deg,
-            geom_a.pavement_start.longitude_deg,
-        );
-        let (b_lat, b_lon) = (geom_a.far_end.latitude_deg, geom_a.far_end.longitude_deg);
-        let cos_lat = a_lat.to_radians().cos().max(0.15);
-        let half_w = (geom_a.width_m * 0.5).max(10.0);
-        let dlon = (geom_a.true_bearing_rad.cos() * half_w) / (111_320.0 * cos_lat);
-        let dlat = (-geom_a.true_bearing_rad.sin() * half_w) / 110_540.0;
+        let (start, end) = (place(&geom_a.pavement_start), place(&geom_a.far_end));
+        let (left_a, right_a) = across(&geom_a, start);
+        let (left_b, right_b) = across(&geom_a, end);
         let unpaved_flag = usize::from(rwy.surface.is_unpaved());
         let dest_flag = usize::from(is_dest);
         let ring = format!(
             "[{:.6},{:.6}],[{:.6},{:.6}],[{:.6},{:.6}],[{:.6},{:.6}],[{:.6},{:.6}]",
-            a_lon - dlon,
-            a_lat - dlat,
-            a_lon + dlon,
-            a_lat + dlat,
-            b_lon + dlon,
-            b_lat + dlat,
-            b_lon - dlon,
-            b_lat - dlat,
-            a_lon - dlon,
-            a_lat - dlat,
+            left_a.lon_deg,
+            left_a.lat_deg,
+            right_a.lon_deg,
+            right_a.lat_deg,
+            right_b.lon_deg,
+            right_b.lat_deg,
+            left_b.lon_deg,
+            left_b.lat_deg,
+            left_a.lon_deg,
+            left_a.lat_deg,
         );
         let fid_pair = format!(
             "{code}:{}:{}",
@@ -130,7 +126,8 @@ fn append_airport_runway_features(
         ));
         push_sep(out, first);
         out.push_str(&format!(
-            "{{\"type\":\"Feature\",\"id\":{center_fid},\"properties\":{{\"kind\":\"centerline\",\"dest\":{dest_flag},\"unpaved\":{unpaved_flag}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":[[{a_lon:.6},{a_lat:.6}],[{b_lon:.6},{b_lat:.6}]]}}}}"
+            "{{\"type\":\"Feature\",\"id\":{center_fid},\"properties\":{{\"kind\":\"centerline\",\"dest\":{dest_flag},\"unpaved\":{unpaved_flag}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":[[{:.6},{:.6}],[{:.6},{:.6}]]}}}}",
+            start.lon_deg, start.lat_deg, end.lon_deg, end.lat_deg,
         ));
         for end in [end_a, end_b] {
             append_end_features(
@@ -140,16 +137,24 @@ fn append_airport_runway_features(
                 end.designator.as_str(),
                 code,
                 dest_flag,
-                cos_lat,
-                dlon,
-                dlat,
                 datum,
             );
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+fn place(end: &GeodeticPosition) -> LatLon {
+    LatLon::new(end.latitude_deg, end.longitude_deg)
+}
+
+/// The left and the right edge of the drawn strip beside a point of the centreline.
+fn across(runway: &LandingRunwayGeometry, centre: LatLon) -> (LatLon, LatLon) {
+    let half_width_m = (runway.width_m * 0.5).max(10.0);
+    let right_deg = runway.true_bearing_rad.to_degrees() + 90.0;
+    let edge = |along_m| Sphere::EARTH.destination(centre, right_deg, along_m);
+    (edge(-half_width_m), edge(half_width_m))
+}
+
 fn append_end_features(
     out: &mut String,
     first: &mut bool,
@@ -157,37 +162,29 @@ fn append_end_features(
     desig: &str,
     code: &str,
     dest_flag: usize,
-    cos_lat: f64,
-    dlon: f64,
-    dlat: f64,
     datum: VerticalDatum,
 ) {
     let Some(g) = airport.landing_runway(desig, datum) else {
         return;
     };
-    let (tlat, tlon) = (g.threshold.latitude_deg, g.threshold.longitude_deg);
+    let threshold = place(&g.threshold);
+    let (left, right) = across(&g, threshold);
     let thresh_fid = stable_feature_id(&format!("threshold:{code}:{desig}"));
     let lead_fid = stable_feature_id(&format!("lead:{code}:{desig}"));
     let label_fid = stable_feature_id(&format!("label:{code}:{desig}"));
     push_sep(out, first);
     out.push_str(&format!(
         "{{\"type\":\"Feature\",\"id\":{thresh_fid},\"properties\":{{\"kind\":\"threshold\",\"dest\":{dest_flag}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":[[{:.6},{:.6}],[{:.6},{:.6}]]}}}}",
-        tlon - dlon,
-        tlat - dlat,
-        tlon + dlon,
-        tlat + dlat
+        left.lon_deg, left.lat_deg, right.lon_deg, right.lat_deg,
     ));
     if !g.surface.is_unpaved() {
-        let (slat, slon) = (
-            g.pavement_start.latitude_deg,
-            g.pavement_start.longitude_deg,
-        );
+        let start = place(&g.pavement_start);
         let lead_m = if dest_flag == 1 { 3_600.0 } else { 1_800.0 };
-        let llat = slat - (g.true_bearing_rad.cos() * lead_m) / 110_540.0;
-        let llon = slon - (g.true_bearing_rad.sin() * lead_m) / (111_320.0 * cos_lat);
+        let lead = Sphere::EARTH.destination(start, g.true_bearing_rad.to_degrees(), -lead_m);
         push_sep(out, first);
         out.push_str(&format!(
-            "{{\"type\":\"Feature\",\"id\":{lead_fid},\"properties\":{{\"kind\":\"lead\",\"dest\":{dest_flag}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":[[{slon:.6},{slat:.6}],[{llon:.6},{llat:.6}]]}}}}"
+            "{{\"type\":\"Feature\",\"id\":{lead_fid},\"properties\":{{\"kind\":\"lead\",\"dest\":{dest_flag}}},\"geometry\":{{\"type\":\"LineString\",\"coordinates\":[[{:.6},{:.6}],[{:.6},{:.6}]]}}}}",
+            start.lon_deg, start.lat_deg, lead.lon_deg, lead.lat_deg,
         ));
     }
     let label = if dest_flag == 1 {
@@ -197,7 +194,8 @@ fn append_end_features(
     };
     push_sep(out, first);
     out.push_str(&format!(
-        "{{\"type\":\"Feature\",\"id\":{label_fid},\"properties\":{{\"kind\":\"label\",\"dest\":{dest_flag},\"name\":\"{label}\"}},\"geometry\":{{\"type\":\"Point\",\"coordinates\":[{tlon:.6},{tlat:.6}]}}}}"
+        "{{\"type\":\"Feature\",\"id\":{label_fid},\"properties\":{{\"kind\":\"label\",\"dest\":{dest_flag},\"name\":\"{label}\"}},\"geometry\":{{\"type\":\"Point\",\"coordinates\":[{:.6},{:.6}]}}}}",
+        threshold.lon_deg, threshold.lat_deg,
     ));
 }
 

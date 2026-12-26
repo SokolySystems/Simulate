@@ -2,7 +2,6 @@
 
 use crate::flight_plan::{
     FlightPlanWaypoint, WaypointAltitudeConstraint, WaypointTurnDirection, WaypointTurnType,
-    compute_leg_metrics,
 };
 
 use super::models::{
@@ -230,16 +229,9 @@ fn apply_vtf_trim(
             format!("VTF\u{00b7}{}", first.procedure_role_tag)
         };
     }
-    let course = flown.next().map(|next| {
-        compute_leg_metrics(
-            first.latitude_deg,
-            first.longitude_deg,
-            next.latitude_deg,
-            next.longitude_deg,
-            6_371_000.0,
-        )
-        .initial_bearing_true_deg
-    });
+    let course = flown
+        .next()
+        .map(|next| first.position().initial_bearing_deg(next.position()));
     (
         Some(first.ident.clone()),
         Some(first.latitude_deg),

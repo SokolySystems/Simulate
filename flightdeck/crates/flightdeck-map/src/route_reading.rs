@@ -12,7 +12,6 @@ mod word_parts;
 
 use crate::cifp::{CifpDatabase, RouteProcedureRequest};
 use crate::flight_plan::{FlightPlanWaypoint, RouteTextSource, UnreadRouteText, WaypointKind};
-use crate::great_circle_distance_m;
 use crate::navdata::NavdataStore;
 use crate::navdata::search::UserPoint;
 use flightdeck_ownship::planet::PlanetaryReference;
@@ -236,13 +235,11 @@ impl RouteSources<'_> {
         // Other points can have the same name, and the picked one counts.
         let is_picked = |other: &FlightPlanWaypoint| {
             other.ident == point.ident
-                && great_circle_distance_m(
-                    point.latitude_deg,
-                    point.longitude_deg,
-                    other.latitude_deg,
-                    other.longitude_deg,
-                    self.planet.render_radius_m,
-                ) < SAME_POINT_M
+                && self
+                    .planet
+                    .sphere()
+                    .distance_m(point.position(), other.position())
+                    < SAME_POINT_M
         };
         let count = |route: &[FlightPlanWaypoint]| route.iter().filter(|w| is_picked(w)).count();
         if !words.is_empty() {

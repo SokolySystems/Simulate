@@ -1,5 +1,4 @@
 import Foundation
-import simd
 
 extension NavigationDatabaseIndex {
     /// Fallback FRD resolver (`JFK180020`, `SBJ090015`) used when Rust navdata search is unavailable.
@@ -21,14 +20,12 @@ extension NavigationDatabaseIndex {
               let anchor = resolveFallbackRadialAnchor(anchorIdent, airportLookup: airportLookup) else {
             return nil
         }
-        let trueBrgDeg = (Double(bearing) + anchor.magVarEastDeg).truncatingRemainder(dividingBy: 360.0)
-        let normTrueBrg = trueBrgDeg < 0.0 ? trueBrgDeg + 360.0 : trueBrgDeg
-        let projected = Self.projectRadial(
-            latDeg: anchor.latDeg,
-            lonDeg: anchor.lonDeg,
-            trueBearingDeg: normTrueBrg,
+        let projected = FlightPlanRustBridge.destination(
+            fromLatDeg: anchor.latDeg,
+            fromLonDeg: anchor.lonDeg,
+            bearingTrueDeg: Double(bearing) + anchor.magVarEastDeg,
             distanceMeters: Double(distNm) * 1_852.0,
-            radiusMeters: max(radiusMeters, 6_371_000.0)
+            radiusMeters: radiusMeters
         )
         let dispRad = bearing == 0 ? 360 : bearing
         let name = String(
@@ -47,7 +44,7 @@ extension NavigationDatabaseIndex {
         )
     }
 
-    /// Fallback crossing-radials resolver (`JFK180/DPK270`, `JFK180*DPK270`) using exact unit-sphere ray-ray intersection.
+    /// Fallback crossing-radials resolver (`JFK180/DPK270`, `JFK180*DPK270`).
     func resolveFallbackCrossingRadials(
         _ token: String,
         airportLookup: (String) -> ResolvedAirport?
@@ -73,9 +70,9 @@ extension NavigationDatabaseIndex {
         }
         let b1 = (Double(half1.radial) + a1.magVarEastDeg)
         let b2 = (Double(half2.radial) + a2.magVarEastDeg)
-        guard let hit = Self.intersectGreatCircleRays(
-            lat1Deg: a1.latDeg, lon1Deg: a1.lonDeg, trueBrg1Deg: b1,
-            lat2Deg: a2.latDeg, lon2Deg: a2.lonDeg, trueBrg2Deg: b2
+        guard let hit = FlightPlanRustBridge.coursesMeet(
+            lat1Deg: a1.latDeg, lon1Deg: a1.lonDeg, bearing1TrueDeg: b1,
+            lat2Deg: a2.latDeg, lon2Deg: a2.lonDeg, bearing2TrueDeg: b2, withinDeg: 45
         ) else {
             return nil
         }
@@ -145,75 +142,5 @@ extension NavigationDatabaseIndex {
             return nil
         }
         return (fix, radStr, radial)
-    }
-
-    private static func projectRadial(
-        latDeg: Double,
-        lonDeg: Double,
-        trueBearingDeg: Double,
-        distanceMeters: Double,
-        radiusMeters: Double
-    ) -> (latDeg: Double, lonDeg: Double) {
-        let ang = distanceMeters / radiusMeters
-        let lat1 = latDeg * .pi / 180.0
-        let lon1 = lonDeg * .pi / 180.0
-        let brg = trueBearingDeg * .pi / 180.0
-        let sinLat2 = sin(lat1) * cos(ang) + cos(lat1) * sin(ang) * cos(brg)
-        let lat2 = asin(min(max(sinLat2, -1.0), 1.0))
-        let y = sin(brg) * sin(ang) * cos(lat1)
-        let x = cos(ang) - sin(lat1) * sin(lat2)
-        let lon2 = lon1 + atan2(y, x)
-        var outLon = lon2 * 180.0 / .pi
-        while outLon > 180.0 { outLon -= 360.0 }
-        while outLon < -180.0 { outLon += 360.0 }
-        return (lat2 * 180.0 / .pi, outLon)
-    }
-
-    private static func intersectGreatCircleRays(
-        lat1Deg: Double,
-        lon1Deg: Double,
-        trueBrg1Deg: Double,
-        lat2Deg: Double,
-        lon2Deg: Double,
-        trueBrg2Deg: Double
-    ) -> (latDeg: Double, lonDeg: Double)? {
-        let p1 = unitVec(latDeg: lat1Deg, lonDeg: lon1Deg)
-        let p2 = unitVec(latDeg: lat2Deg, lonDeg: lon2Deg)
-        let t1 = tangentVec(latDeg: lat1Deg, lonDeg: lon1Deg, trueBrgDeg: trueBrg1Deg)
-        let t2 = tangentVec(latDeg: lat2Deg, lonDeg: lon2Deg, trueBrgDeg: trueBrg2Deg)
-        let n1 = simd_cross(p1, t1)
-        let n2 = simd_cross(p2, t2)
-        let axis = simd_cross(n1, n2)
-        let axisLen = simd_length(axis)
-        guard axisLen > 1e-6 else { return nil }
-        let maxSepCos = cos(45.0 * .pi / 180.0)
-        for sign in [1.0, -1.0] {
-            let cand = axis * (sign / axisLen)
-            let fwd1 = simd_dot(cand, t1)
-            let fwd2 = simd_dot(cand, t2)
-            let sep1 = simd_dot(cand, p1)
-            let sep2 = simd_dot(cand, p2)
-            if fwd1 > 1e-4, fwd2 > 1e-4, sep1 >= maxSepCos, sep2 >= maxSepCos {
-                let lat = asin(min(max(cand.z, -1.0), 1.0)) * 180.0 / .pi
-                let lon = atan2(cand.y, cand.x) * 180.0 / .pi
-                return (lat, lon)
-            }
-        }
-        return nil
-    }
-
-    private static func unitVec(latDeg: Double, lonDeg: Double) -> SIMD3<Double> {
-        let lat = latDeg * .pi / 180.0
-        let lon = lonDeg * .pi / 180.0
-        return SIMD3<Double>(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat))
-    }
-
-    private static func tangentVec(latDeg: Double, lonDeg: Double, trueBrgDeg: Double) -> SIMD3<Double> {
-        let lat = latDeg * .pi / 180.0
-        let lon = lonDeg * .pi / 180.0
-        let brg = trueBrgDeg * .pi / 180.0
-        let north = SIMD3<Double>(-sin(lat) * cos(lon), -sin(lat) * sin(lon), cos(lat))
-        let east = SIMD3<Double>(-sin(lon), cos(lon), 0.0)
-        return north * cos(brg) + east * sin(brg)
     }
 }

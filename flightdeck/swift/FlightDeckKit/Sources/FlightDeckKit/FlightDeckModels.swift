@@ -957,31 +957,15 @@ public enum SvsDepartureViewpoint {
     /// `nil` without a flight plan of at least two separated points.
     public static func make(waypoints: [FlightPlanWaypoint]) -> (latitudeDeg: Double, longitudeDeg: Double, courseDeg: Double, ident: String)? {
         guard let dep = waypoints.first else { return nil }
-        for next in waypoints.dropFirst()
-        where distanceMeters(dep.latitudeDeg, dep.longitudeDeg, next.latitudeDeg, next.longitudeDeg) >= minLegMeters {
-            return (
-                dep.latitudeDeg,
-                dep.longitudeDeg,
-                initialCourseDeg(dep.latitudeDeg, dep.longitudeDeg, next.latitudeDeg, next.longitudeDeg),
-                dep.ident
+        for next in waypoints.dropFirst() {
+            let leg = RouteLegMetrics.between(
+                lat1Deg: dep.latitudeDeg, lon1Deg: dep.longitudeDeg,
+                lat2Deg: next.latitudeDeg, lon2Deg: next.longitudeDeg
             )
+            if leg.distanceMeters >= minLegMeters {
+                return (dep.latitudeDeg, dep.longitudeDeg, leg.initialBearingTrueDeg, dep.ident)
+            }
         }
         return nil
-    }
-
-    /// Great-circle initial true course, 0..<360.
-    static func initialCourseDeg(_ lat1: Double, _ lon1: Double, _ lat2: Double, _ lon2: Double) -> Double {
-        let p1 = lat1 * .pi / 180, p2 = lat2 * .pi / 180, dl = (lon2 - lon1) * .pi / 180
-        let y = sin(dl) * cos(p2)
-        let x = cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl)
-        let deg = atan2(y, x) * 180 / .pi
-        return (deg + 360).truncatingRemainder(dividingBy: 360)
-    }
-
-    static func distanceMeters(_ lat1: Double, _ lon1: Double, _ lat2: Double, _ lon2: Double) -> Double {
-        let p1 = lat1 * .pi / 180, p2 = lat2 * .pi / 180
-        let dp = p2 - p1, dl = (lon2 - lon1) * .pi / 180
-        let a = sin(dp / 2) * sin(dp / 2) + cos(p1) * cos(p2) * sin(dl / 2) * sin(dl / 2)
-        return 2 * 6_371_000 * asin(min(1, sqrt(a)))
     }
 }

@@ -13,6 +13,18 @@ struct SvsRenderedCamera {
     let ownLon: Double
     let ownAltM: Double
     let ownDemM: Double?
+
+    /// A place in metres east, north and up of the eye, lowered by the curvature of the body.
+    func enuFromEye(latDeg: Double, lonDeg: Double, altM: Double, bodyRadiusM: Double) -> SIMD3<Float> {
+        let radiusM = max(bodyRadiusM, 1_000.0)
+        let leg = RouteLegMetrics.between(
+            lat1Deg: ownLat, lon1Deg: ownLon, lat2Deg: latDeg, lon2Deg: lonDeg, radiusMeters: radiusM
+        )
+        let bearing = leg.initialBearingTrueDeg * .pi / 180
+        let distM = leg.distanceMeters
+        let up = altM - distM * distM / (2 * radiusM) - ownAltM
+        return SIMD3<Float>(Float(distM * sin(bearing)), Float(distM * cos(bearing)), Float(up)) - eyeOffsetFromOwnEnu
+    }
 }
 
 /// Active flight-plan waypoint marker rendered synchronously on map/SVS in the exact Metal frame.
@@ -1316,18 +1328,11 @@ final class PadTrafficOverlayUIView: UIView {
     ) {
         var placedLabelRects: [CGRect] = []
         var drawnRouteIdents = Set<String>()
-        let bodyR = max(snapshot.bodyRadiusM, 1_000.0)
-        let cosOwn = max(cos(cam.ownLat * .pi / 180.0), 0.1)
         let groundAltM = cam.ownDemM ?? 0.0
         let haloColor = UIColor(PadTheme.background).withAlphaComponent(0.95)
 
         func relEnu(lat: Double, lon: Double, altM: Double) -> SIMD3<Float> {
-            let dNorth = (lat - cam.ownLat) * (.pi / 180.0) * bodyR
-            let dEast = (lon - cam.ownLon) * (.pi / 180.0) * bodyR * cosOwn
-            let horizDistSq = dEast * dEast + dNorth * dNorth
-            let curvatureDropM = horizDistSq / (2.0 * bodyR)
-            let dUp = (altM - curvatureDropM) - cam.ownAltM
-            return SIMD3<Float>(Float(dEast), Float(dNorth), Float(dUp)) - cam.eyeOffsetFromOwnEnu
+            cam.enuFromEye(latDeg: lat, lonDeg: lon, altM: altM, bodyRadiusM: snapshot.bodyRadiusM)
         }
 
         if snapshot.showRouteWaypoints {
@@ -1438,8 +1443,6 @@ final class PadTrafficOverlayUIView: UIView {
     ) {
         briefingBadgeHitRects = []
         guard !badges.isEmpty else { return }
-        let bodyR = max(bodyRadiusM, 1_000.0)
-        let cosOwn = max(cos(cam.ownLat * .pi / 180.0), 0.1)
         let groundAltM = cam.ownDemM ?? 0.0
         let fullRangeM: Float = 15_000
         let tagRangeM: Float = 90_000
@@ -1447,11 +1450,11 @@ final class PadTrafficOverlayUIView: UIView {
 
         var placed: [(badge: BriefingAirportBadge, pt: CGPoint, dist: Float)] = []
         for badge in badges {
-            let dNorth = (badge.latitudeDeg - cam.ownLat) * (.pi / 180.0) * bodyR
-            let dEast = (badge.longitudeDeg - cam.ownLon) * (.pi / 180.0) * bodyR * cosOwn
             // The tag stands 60 m above the airport so it clears the runway labels.
-            let enu = SIMD3<Float>(Float(dEast), Float(dNorth), Float(groundAltM + 60.0 - cam.ownAltM))
-                - cam.eyeOffsetFromOwnEnu
+            let enu = cam.enuFromEye(
+                latDeg: badge.latitudeDeg, lonDeg: badge.longitudeDeg, altM: groundAltM + 60.0,
+                bodyRadiusM: bodyRadiusM
+            )
             let dist = (enu.x * enu.x + enu.y * enu.y).squareRoot()
             guard dist <= dotRangeM,
                   let pt = Self.projectEnuToScreen(
@@ -1631,13 +1634,9 @@ final class PadTrafficOverlayUIView: UIView {
         distanceM: Double,
         radiusM: Double
     ) -> (Double, Double) {
-        let brgRad = bearingDeg * .pi / 180.0
-        let cosLat = max(cos(latDeg * .pi / 180.0), 0.15)
-        let dNorth = distanceM * cos(brgRad)
-        let dEast = distanceM * sin(brgRad)
-        return (
-            latDeg + (dNorth / radiusM) * (180.0 / .pi),
-            lonDeg + (dEast / (radiusM * cosLat)) * (180.0 / .pi)
+        FlightPlanRustBridge.destination(
+            fromLatDeg: latDeg, fromLonDeg: lonDeg, bearingTrueDeg: bearingDeg,
+            distanceMeters: distanceM, radiusMeters: radiusM
         )
     }
 }

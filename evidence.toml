@@ -11,6 +11,7 @@ exclude_paths = ["target/**", "**/dist/**", "book/build/**", ".claude/**"]
 [architecture]
 in_scope = [
     "ccsds-ndm",
+    "great-circle",
     "spice-kernels",
     "sim-geo", "sim-link", "sim-spacetime", "sim-atmosphere", "sim-core", "sim-analysis-contract",
     "sim-scenery", "sim-orbital", "sim-analysis", "sim-devices", "sim-xil", "sim-input",
@@ -38,7 +39,7 @@ allow_same_layer = false
 
 [[architecture.layers]]
 name = "foundation"
-crates = ["sim-geo", "sim-link"]
+crates = ["great-circle", "sim-geo", "sim-link"]
 allow_same_layer = false
 
 [[architecture.layers]]

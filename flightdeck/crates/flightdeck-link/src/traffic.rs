@@ -15,6 +15,7 @@ use dedup::{SourceLedger, deduplicate_candidates};
 use flightdeck_ownship::error::FlightDeckError;
 use flightdeck_ownship::planet::PlanetaryReference;
 use flightdeck_ownship::telemetry::{FEET_TO_METRES, OwnshipIdentity, OwnshipState};
+use great_circle::METRES_PER_NM;
 use indicate_instrument_hud::TargetPicture;
 use ownship_icao::{build_participant_observation, tuned_engine_config, us_n_number_to_icao24};
 pub use phase::{
@@ -30,8 +31,6 @@ use world::surveillance::{
     TrafficObservation, Wgs84Position,
 };
 use world_core::GeodeticPosition;
-
-const METRES_PER_NM: f64 = 1_852.0;
 
 /// Runtime source ID assigned to installed Garmin Connext panels inside `world::surveillance`.
 pub const PANEL_CONNEXT_SOURCE_ID: u32 = 10;

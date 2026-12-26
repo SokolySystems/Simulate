@@ -1,6 +1,6 @@
 //! Decides when the aircraft has passed the active point and the next leg becomes active.
 
-use super::metrics::compute_leg_metrics;
+use great_circle::{LatLon, Sphere};
 
 /// Slower than this the aircraft is on the ground and passes no points.
 const MIN_GS_KT: f64 = 20.0;
@@ -14,28 +14,19 @@ const MIN_ABEAM_CAPTURE_NM: f64 = 1.0;
 /// A crossing is dated back by the time flown since abeam, at most by this much.
 const MAX_DATING_BACK_S: f64 = 10.0;
 
-/// A position in degrees.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SequencingPoint {
-    /// Latitude in degrees.
-    pub latitude_deg: f64,
-    /// East-positive longitude in degrees.
-    pub longitude_deg: f64,
-}
-
 /// Input of [`decide_sequencing`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SequencingInput<'a> {
     /// Present position.
-    pub ownship: SequencingPoint,
+    pub ownship: LatLon,
     /// Ground speed in knots.
     pub ground_speed_kt: f64,
     /// Where the active leg starts, when it has a start.
-    pub leg_start: Option<SequencingPoint>,
+    pub leg_start: Option<LatLon>,
     /// The point flown to.
-    pub active: SequencingPoint,
+    pub active: LatLon,
     /// The point after it.
-    pub next: Option<SequencingPoint>,
+    pub next: Option<LatLon>,
     /// Whether the active point has to be flown over.
     pub is_fly_over: bool,
     /// Whether the active point has a time on target.
@@ -146,15 +137,9 @@ fn turn_lead_nm(input: &SequencingInput<'_>) -> f64 {
 }
 
 /// Distance in nautical miles and true bearing from the active point to `to`.
-fn from_active(input: &SequencingInput<'_>, to: SequencingPoint) -> (f64, f64) {
-    let leg = compute_leg_metrics(
-        input.active.latitude_deg,
-        input.active.longitude_deg,
-        to.latitude_deg,
-        to.longitude_deg,
-        input.body_radius_meters,
-    );
-    (leg.distance_nautical_miles(), leg.initial_bearing_true_deg)
+fn from_active(input: &SequencingInput<'_>, to: LatLon) -> (f64, f64) {
+    let leg = Sphere::new(input.body_radius_meters).leg(input.active, to);
+    (leg.distance_nm(), leg.initial_bearing_deg)
 }
 
 #[cfg(test)]

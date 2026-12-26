@@ -258,7 +258,7 @@ public struct XrSsiGlobePlacement: Sendable {
 /// Pure math builders for tight HD SSI sub-frustum rendering and whole-Earth globe placement.
 public enum XrSsiSubfrustumBuilder {
     /// WGS-84 mean spherical Earth radius (`metres`) used for table-globe framing.
-    public static let earthRadiusMeters: Float = 6_371_008.8
+    public static let earthRadiusMeters = Float(RouteLegMetrics.earthRadiusMeters)
     /// `zoom_scale_m_per_m` where a full Earth sphere fits snugly inside the `0.175 m` radius SSI shell.
     public static let wholeEarthFitZoomMPerM: Double = 36_405_765.0
     /// Recommended zoom-out preset (`~31.8 cm` Earth diameter inside the `35 cm` glass shell).

@@ -2,11 +2,11 @@
 
 use core::f64::consts::{PI, TAU};
 
+use great_circle::METRES_PER_NM;
 use serde::{Deserialize, Serialize};
 
 /// Map tiles are this many points wide at zoom 0.
 const TILE_POINTS: f64 = 512.0;
-const METRES_PER_NM: f64 = 1_852.0;
 /// Web Mercator ends here.
 const MAX_LATITUDE_DEG: f64 = 85.051;
 const MIN_ZOOM: f64 = 2.0;

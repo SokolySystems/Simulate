@@ -77,6 +77,7 @@ key clips to `SIMULATE_FLOCK_CLIP_DIR`, or to the system's temporary folder if t
 | `sim-universe` | `crates/sim-universe` | Vessels on one clock across flight and orbital tiers, and the handoff between them |
 | `spice-kernels` | `crates/spice-kernels` | Standalone NAIF SPICE binary kernel writer, reader, and evaluator; depends on no other workspace crate |
 | `sim-geo` | `crates/sim-geo` | WGS84 and lunar geodesy, local frames, floating origin, pinhole intrinsics |
+| `great-circle` | `crates/great-circle` | Distance, course, destination, and offset from a leg on a sphere, for the simulator and the flight deck |
 | `sim-atmosphere` | `crates/sim-atmosphere` | Atmosphere and cloud fields |
 | `sim-avionics-bay` | `crates/sim-avionics-bay` | Where avionics are installed in an aircraft: what a set reads, what it asks of the servos and what it shares with the cockpit |
 | `sim-aircraft-systems` | `crates/sim-aircraft-systems` | Where an aircraft's own systems are installed: the inventory of its cockpit, what its systems read and state at a step, and its checklists |

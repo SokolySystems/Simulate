@@ -1,7 +1,7 @@
 //! Totals and means over one leg.
 
 use super::path::midpoint;
-use super::{LegWind, RouteFix, distance_and_course, solve_wind_triangle};
+use super::{LegWind, RouteFix, solve_wind_triangle};
 use crate::aloft::AloftPoint;
 
 /// Totals over one route leg.
@@ -65,8 +65,8 @@ impl Sums {
         end_altitude_ft: f64,
         end_unix: i64,
     ) -> FlownLeg {
-        let mid = midpoint(from, to);
-        let (_, course_true_deg) = distance_and_course(&mid, to);
+        let mid = midpoint(from.position(), to.position());
+        let course_true_deg = mid.initial_bearing_deg(to.position());
         let time_s = self.time_s.max(f64::MIN_POSITIVE);
         let true_airspeed_kt = self.airspeed_time / time_s;
         // A leg only partly inside the forecast has no honest mean wind.
@@ -91,8 +91,8 @@ impl Sums {
         FlownLeg {
             distance_nm: self.distance_nm,
             course_true_deg,
-            mid_lat_deg: mid.latitude_deg,
-            mid_lon_deg: mid.longitude_deg,
+            mid_lat_deg: mid.lat_deg,
+            mid_lon_deg: mid.lon_deg,
             wind_correction_deg,
             end_altitude_ft,
             true_airspeed_kt,

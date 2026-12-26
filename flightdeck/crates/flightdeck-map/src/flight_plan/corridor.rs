@@ -2,8 +2,8 @@
 
 use super::constraints::parse_altitude_constraint_feet;
 use super::geojson::{CorridorGeoInput, stable_feature_id};
-use super::metrics::compute_leg_metrics;
 use super::models::{FlightPlanWaypoint, WaypointAltitudeConstraint, WaypointKind};
+use great_circle::{Arc, LatLon, Sphere};
 use serde_json::{Value, json};
 
 const FEET_TO_METRES: f64 = 0.3048;
@@ -117,6 +117,7 @@ pub(super) fn append_corridor_features(
         corridor.precision_glideslope,
         role_tag,
         floor_m,
+        Sphere::new(body_radius_m),
     );
 }
 
@@ -131,14 +132,9 @@ fn append_corridor_leg(
     floor_m: f64,
     body_radius_m: f64,
 ) {
-    let m = compute_leg_metrics(
-        a.wp.latitude_deg,
-        a.wp.longitude_deg,
-        b.wp.latitude_deg,
-        b.wp.longitude_deg,
-        body_radius_m,
-    );
-    if m.distance_meters < 40.0 {
+    let sphere = Sphere::new(body_radius_m);
+    let arc = Arc::between(a.wp.position(), b.wp.position());
+    if sphere.metres(arc.length_rad()) < 40.0 {
         return;
     }
     let alt_a_m = if precision_glideslope {
@@ -151,14 +147,12 @@ fn append_corridor_leg(
     } else {
         b.stepdown_ft
     } * FEET_TO_METRES;
-    let sub_steps = ((m.distance_nautical_miles() * 2.5).round() as usize).clamp(3, 10);
+    let sub_steps = ((sphere.nautical_miles(arc.length_rad()) * 2.5).round() as usize).clamp(3, 10);
     for s in 0..sub_steps {
         let t0 = (s as f64) / (sub_steps as f64);
         let t1 = (s.wrapping_add(1) as f64) / (sub_steps as f64);
-        let lat0 = a.wp.latitude_deg + (b.wp.latitude_deg - a.wp.latitude_deg) * t0;
-        let lon0 = a.wp.longitude_deg + (b.wp.longitude_deg - a.wp.longitude_deg) * t0;
-        let lat1 = a.wp.latitude_deg + (b.wp.latitude_deg - a.wp.latitude_deg) * t1;
-        let lon1 = a.wp.longitude_deg + (b.wp.longitude_deg - a.wp.longitude_deg) * t1;
+        let from = arc.at(arc.length_rad() * t0);
+        let to = arc.at(arc.length_rad() * t1);
         let seg_elev_m = if precision_glideslope {
             alt_a_m + (alt_b_m - alt_a_m) * (0.5 * (t0 + t1))
         } else {
@@ -170,9 +164,9 @@ fn append_corridor_leg(
             "type": "Feature",
             "id": stable_feature_id(&format!("corr_line:{idx}:{s}:{role_tag}")),
             "properties": { "kind": "corridor_centerline", "corridor_role": role_tag, "elev_m": height_m },
-            "geometry": { "type": "LineString", "coordinates": [[lon0, lat0], [lon1, lat1]] },
+            "geometry": { "type": "LineString", "coordinates": [from.lon_lat(), to.lon_lat()] },
         }));
-        if let Some(poly) = ribbon_polygon(lat0, lon0, lat1, lon1, 165.0) {
+        if let Some(poly) = ribbon_polygon(sphere, from, to, 165.0) {
             features.push(json!({
                 "type": "Feature",
                 "id": stable_feature_id(&format!("corr_wall:{idx}:{s}:{role_tag}")),
@@ -194,6 +188,7 @@ fn append_corridor_posts(
     precision_glideslope: bool,
     role_tag: &str,
     floor_m: f64,
+    sphere: Sphere,
 ) {
     for (fix_idx, fix) in fixes
         .iter()
@@ -207,7 +202,7 @@ fn append_corridor_posts(
         } * FEET_TO_METRES)
             .max(floor_m + 30.0);
         let post_base_m = (top_m - 420.0).max(floor_m);
-        let sq = square_polygon(fix.wp.latitude_deg, fix.wp.longitude_deg, 75.0);
+        let sq = square_polygon(sphere, fix.wp.position(), 75.0);
         features.push(json!({
             "type": "Feature",
             "id": stable_feature_id(&format!("corr_post:{fix_idx}:{}:{role_tag}", fix.wp.ident)),
@@ -232,14 +227,7 @@ pub(super) fn cumulative_nm(waypoints: &[FlightPlanWaypoint], body_radius_m: f64
         let Some(b) = waypoints.get(idx) else {
             continue;
         };
-        let leg_nm = compute_leg_metrics(
-            a.latitude_deg,
-            a.longitude_deg,
-            b.latitude_deg,
-            b.longitude_deg,
-            body_radius_m,
-        )
-        .distance_nautical_miles();
+        let leg_nm = Sphere::new(body_radius_m).distance_nm(a.position(), b.position());
         cum_nm.push(cum_nm.last().copied().unwrap_or(0.0) + leg_nm);
     }
     cum_nm
@@ -380,41 +368,35 @@ fn compute_step_alts(
 }
 
 fn ribbon_polygon(
-    lat0: f64,
-    lon0: f64,
-    lat1: f64,
-    lon1: f64,
+    sphere: Sphere,
+    from: LatLon,
+    to: LatLon,
     half_width_m: f64,
 ) -> Option<Vec<[f64; 2]>> {
-    let cos_lat = (0.5 * (lat0 + lat1)).to_radians().cos().max(0.15);
-    let m_per_lat = 111_132.0;
-    let m_per_lon = 111_320.0 * cos_lat;
-    let vx = (lon1 - lon0) * m_per_lon;
-    let vy = (lat1 - lat0) * m_per_lat;
-    let len = vx.hypot(vy);
-    if len <= 1.0 {
+    let leg = sphere.leg(from, to);
+    if leg.distance_m <= 1.0 {
         return None;
     }
-    let d_lon = ((-vy / len) * half_width_m) / m_per_lon;
-    let d_lat = ((vx / len) * half_width_m) / m_per_lat;
+    let edge = |place: LatLon, side_deg: f64| {
+        let abeam_deg = leg.initial_bearing_deg + side_deg;
+        sphere.destination(place, abeam_deg, half_width_m).lon_lat()
+    };
     Some(vec![
-        [lon0 + d_lon, lat0 + d_lat],
-        [lon0 - d_lon, lat0 - d_lat],
-        [lon1 - d_lon, lat1 - d_lat],
-        [lon1 + d_lon, lat1 + d_lat],
-        [lon0 + d_lon, lat0 + d_lat],
+        edge(from, -90.0),
+        edge(from, 90.0),
+        edge(to, 90.0),
+        edge(to, -90.0),
+        edge(from, -90.0),
     ])
 }
 
-fn square_polygon(lat: f64, lon: f64, half_size_m: f64) -> Vec<[f64; 2]> {
-    let cos_lat = lat.to_radians().cos().max(0.15);
-    let d_lat = half_size_m / 111_132.0;
-    let d_lon = half_size_m / (111_320.0 * cos_lat);
+fn square_polygon(sphere: Sphere, centre: LatLon, half_size_m: f64) -> Vec<[f64; 2]> {
+    let square = sphere.bounds(centre, half_size_m);
     vec![
-        [lon - d_lon, lat - d_lat],
-        [lon + d_lon, lat - d_lat],
-        [lon + d_lon, lat + d_lat],
-        [lon - d_lon, lat + d_lat],
-        [lon - d_lon, lat - d_lat],
+        [square.west_deg, square.south_deg],
+        [square.east_deg, square.south_deg],
+        [square.east_deg, square.north_deg],
+        [square.west_deg, square.north_deg],
+        [square.west_deg, square.south_deg],
     ]
 }

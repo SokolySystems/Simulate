@@ -13,6 +13,7 @@ workspace = true
 flightbag = { workspace = true }
 flightbag-core = { workspace = true }
 glam = { workspace = true }
+great-circle = { workspace = true }
 libm = { workspace = true }
 thiserror = { workspace = true }
 world-core = { workspace = true }

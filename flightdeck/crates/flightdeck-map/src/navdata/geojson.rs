@@ -1,9 +1,14 @@
 //! Zero-dependency JSON & GeoJSON encoders for Rust-classified aeronautical features.
 
 use flightbag::{AirportDatabase, VerticalDatum};
+use great_circle::{LatLon, Sphere};
+use world_core::GeodeticPosition;
 
 use super::cycle::NavdataCycleWindow;
 use super::symbology::{ClassifiedNavFeature, lookup_airport};
+
+/// How far beyond the pavement the number of a runway end is written, metres.
+const TIP_OFFSET_M: f64 = 42.0;
 
 /// Empty GeoJSON `FeatureCollection` returned on fail-closed cycle expiration or missing data.
 pub const EMPTY_FEATURE_COLLECTION: &str = "{\"type\":\"FeatureCollection\",\"features\":[]}";
@@ -212,30 +217,27 @@ fn append_true_runways_geojson(
         else {
             continue;
         };
-        let (a_lat, a_lon) = (
-            g.pavement_start.latitude_deg,
-            g.pavement_start.longitude_deg,
-        );
-        let (b_lat, b_lon) = (g.far_end.latitude_deg, g.far_end.longitude_deg);
-        let cos_lat = a_lat.to_radians().cos().abs().max(0.15);
-        let (fwd_sin, fwd_cos) = g.true_bearing_rad.sin_cos();
-        let dlat_tip = (fwd_cos * 42.0) / 110_540.0;
-        let dlon_tip = (fwd_sin * 42.0) / (111_320.0 * cos_lat);
+        let beyond = |end: &GeodeticPosition, along_m: f64| {
+            let end = LatLon::new(end.latitude_deg, end.longitude_deg);
+            Sphere::EARTH.destination(end, g.true_bearing_rad.to_degrees(), along_m)
+        };
+        let tip_a = beyond(&g.pavement_start, -TIP_OFFSET_M);
+        let tip_b = beyond(&g.far_end, TIP_OFFSET_M);
         append_runway_end_json(
             out,
             &ident_esc,
             towered,
             end_a.designator.as_str(),
-            a_lon - dlon_tip,
-            a_lat - dlat_tip,
+            tip_a.lon_deg,
+            tip_a.lat_deg,
         );
         append_runway_end_json(
             out,
             &ident_esc,
             towered,
             end_b.designator.as_str(),
-            b_lon + dlon_tip,
-            b_lat + dlat_tip,
+            tip_b.lon_deg,
+            tip_b.lat_deg,
         );
     }
 }

@@ -2,6 +2,7 @@
 
 use flightbag::AirportRecord;
 use flightdeck_ownship::planet::PlanetaryReference;
+use great_circle::{LatLon, Sphere};
 use serde::{Deserialize, Serialize};
 
 use crate::flight_plan::{FlightPlanWaypoint, WaypointKind};
@@ -11,7 +12,7 @@ use crate::navdata::symbology::{
     AeroChartStyle, ClassifiedNavFeature, classify_record, is_legacy_vot_record, planetary_sites,
 };
 
-use super::{METRES_PER_NM, airport_record_feature, great_circle_m, parse_coordinate_or_pbd};
+use super::{airport_record_feature, parse_coordinate_or_pbd};
 
 /// Records of one identifier that are compared.
 const MAX_NAMESAKES: usize = 200;
@@ -116,7 +117,7 @@ fn published_point(
             .map(|record| airport_waypoint(record, planet))
     };
     let of_index = |code: &str| {
-        nearest_of_name(index?, code, planet.render_radius_m, near)
+        nearest_of_name(index?, code, planet.sphere(), near)
             .map(|found| with_surveyed_airport(found, planet))
     };
     if let Some(found) = of_index(word).or_else(|| airport(word)) {
@@ -148,12 +149,12 @@ pub(super) fn has_designator(record: &AirportRecord, code: &str) -> bool {
 fn nearest_of_name(
     index: &SimWptIndex,
     word: &str,
-    radius_m: f64,
+    sphere: Sphere,
     near: Option<(f64, f64)>,
 ) -> Option<ClassifiedNavFeature> {
     let db = flightbag_airports::builtin();
     let apart_nm = |found: &ClassifiedNavFeature, (lat, lon): (f64, f64)| {
-        great_circle_m(radius_m, lat, lon, found.lat_deg, found.lon_deg) / METRES_PER_NM
+        sphere.distance_nm(LatLon::new(lat, lon), found.position())
     };
     let namesakes: Vec<ClassifiedNavFeature> = index
         .search_prefix(word, MAX_NAMESAKES)
@@ -184,14 +185,8 @@ fn with_surveyed_airport(
     }
     let db = flightbag_airports::builtin();
     let surveyed = db.by_code(&point.ident).filter(|(_, record)| {
-        let apart_m = great_circle_m(
-            planet.render_radius_m,
-            record.lat_deg,
-            record.lon_deg,
-            point.latitude_deg,
-            point.longitude_deg,
-        );
-        apart_m <= SAME_AIRPORT_NM * METRES_PER_NM
+        let place = LatLon::new(record.lat_deg, record.lon_deg);
+        planet.sphere().distance_nm(place, point.position()) <= SAME_AIRPORT_NM
     });
     match surveyed {
         Some((_, record)) => FlightPlanWaypoint {

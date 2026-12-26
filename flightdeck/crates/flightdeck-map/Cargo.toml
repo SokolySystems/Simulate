@@ -17,6 +17,7 @@ flightdeck-ownship = { workspace = true }
 flate2 = { workspace = true }
 geoconvert = { workspace = true }
 glam = { workspace = true }
+great-circle = { workspace = true }
 i_overlay = { workspace = true }
 icao-fpl = { workspace = true }
 indicate-instrument-hud = { workspace = true }
