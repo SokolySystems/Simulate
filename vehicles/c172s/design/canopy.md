@@ -125,25 +125,35 @@ materials or changing the panel, glare shield or base skin.
 
 ## Windscreen and wing junction
 
-Use the exported rim after the section correction. The 65 header
-vertices continue onto the first roof row. The full wing section runs to |X| 548 mm.
-A separate rounded nose ends at |X| 502 mm, with its seam at 608 mm.
-The nose projects to Y 449 mm, 189 mm ahead of the post ends. The lower
-return clears the upper corner of the glazing. The opaque bond follows
-the roof from the clear opening up to the near-level crown. The 4 mm seal on the
-glass side of the header replaces the broad corner plate. Each post
-has 16 points and shares its last point with the header at |X| 538,
-Y 260, Z 610 mm. The centre of the opening is at Y 236, Z 693.9 mm.
-The glass continues over the existing crown behind the interior strip.
-When comparing the upper edge, follow rays from 0403, 0404 and 0405
-under the strip. Check the first hit on the outer shell separately from
-the first hit with the visor and moulded covers in place.
-Keep the interior cover on the cabin side with 5 mm of overlap.
+Import the matched openings and cabin crown with
+`tools/cabin_grid.py <handoff-directory>` before generating detail.
+[station_openings.json](station_openings.json) stores the glass curves
+in metres. Revision 14 has 65 sill points, 14 per post, 21 per notch
+and 33 along the header. At Y 267 mm the header rises from Z 840 mm
+on centre to Z 845 mm at the ends. Keep the bend inboard of the notch
+clear. The outer retainer follows the bead.
 
-The lower trim in 0416 and 0417 follows a curved sill. Y 913 mm is
-a reference plane for the rays. The centre of the fitted glass ends
-at Y 864.5, Z 279.9 mm. Its lower corners turn onto the posts at
-Y 502 mm. Trace the inner ledge, outer lip and panel shroud separately
+The visor channel ends at Y 265 mm, Z 812 mm in this revision.
+The upright fold and felt end below the inner face of the live glass.
+Trace from 0403, 0404 and 0405 across the strip to the first clear
+sightline. Check the returned flange below each wing nose from both
+pilot positions. Run `tools/check_upper_cabin.py` with the installed
+layers to test the seals, rail, headliner, door sweep and 3 mm
+clearance at the wing junction. Repeat with the visors posed for the
+reference images, then restore parked visors and rehash the package.
+
+Preserve all perimeter vertices when simplifying the pressed liner.
+Use the same triangles on both faces of the 2 mm sheet. Inspect the
+rolls in a shaded upward view as well as the flash comparisons.
+Check both shoulder webs through the slotted plate at each end of
+seat travel. At the quarter light, follow the supplied rear window
+curve around the front radius and tuck the apron behind the sidewall.
+Inspect the gasket from both rear seats and the sill joint in 0400.
+Count the light receivers on each assembled tail after restoring the
+seat and door poses. The two instrument panels have different costs.
+
+The lower corners at Y 394 mm turn up onto the posts. The deck
+bridges the curved foot and the panel at FS 16.66. Trace the inner ledge, outer lip and panel shroud separately
 in 0393 and 0403. A ray along the glass edge can meet all three.
 When isolating the upper curve in 0404 and 0405, compare the joined
 render with the same view hiding the cabin lining and window reveals.

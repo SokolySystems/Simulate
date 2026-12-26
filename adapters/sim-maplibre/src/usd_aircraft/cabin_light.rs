@@ -56,6 +56,18 @@ pub(super) fn receives(part: &UsdMeshPart) -> bool {
     part.role.is_cabin() && !part.detail.omit_cabin_light && !super::occlusion::image_screen(part)
 }
 
+/// Count stored light samples and expanded vertices after the loader adds instrument geometry.
+#[cfg(test)]
+pub(super) fn receiver_counts(parts: &[UsdMeshPart]) -> (usize, usize) {
+    let leaders = ProbeMap::new(parts, receives).len();
+    let vertices = parts
+        .iter()
+        .filter(|part| receives(part))
+        .map(|part| part.vertices.len())
+        .sum();
+    (leaders, vertices)
+}
+
 /// Writes the cabin light of `table` into `parts`. Returns `false`, leaving `parts`
 /// untouched, when the table is corrupt or not this airframe's size.
 pub(super) fn apply(parts: &mut [UsdMeshPart], table: &[u8]) -> bool {
