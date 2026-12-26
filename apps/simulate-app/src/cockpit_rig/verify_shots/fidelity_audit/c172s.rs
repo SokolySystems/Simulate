@@ -443,9 +443,10 @@ fn render_c172_detail() -> Result<(), AppSimError> {
     spawn(&mut h, SpawnMode::Threshold)?;
     settle(&mut h, 30)?;
     let tail = std::env::var("SIMULATE_C172_TAIL").unwrap_or_else(|_| "n642sp".to_owned());
-    // The conventional engine instruments follow the livery the flight wears.
-    h.flight.select_livery("c172s", &tail)?;
     let model = candidate(&tail)?;
+    // The conventional engine instruments follow the livery the flight wears.
+    h.flight
+        .select_livery_candidate("c172s", &tail, Arc::clone(&model))?;
     let maps = h.rig.maps_mut().ok_or_else(|| AppSimError::Screenshot {
         detail: "C172S shot missing the aircraft renderer".to_owned(),
     })?;
