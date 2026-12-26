@@ -101,6 +101,6 @@ mod tests {
             }
         }
         assert_eq!(faces["pfd_left"], 2);
-        assert_eq!(faces["gtc_pedestal_left"], 1);
+        assert_eq!(faces["controller_pedestal_left"], 1);
     }
 }

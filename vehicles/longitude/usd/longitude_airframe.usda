@@ -1388,7 +1388,7 @@ def Xform "Longitude"
                     )
                 }
             }
-            def Xform "gtc_pedestal_left"
+            def Xform "controller_pedestal_left"
             {
                 def Mesh "print" (
                     prepend apiSchemas = ["MaterialBindingAPI"]
@@ -1410,7 +1410,7 @@ def Xform "Longitude"
                     )
                 }
             }
-            def Xform "gtc_pedestal_right"
+            def Xform "controller_pedestal_right"
             {
                 def Mesh "print" (
                     prepend apiSchemas = ["MaterialBindingAPI"]
@@ -1432,7 +1432,7 @@ def Xform "Longitude"
                     )
                 }
             }
-            def Xform "gtc_outboard_left"
+            def Xform "controller_outboard_left"
             {
                 def Mesh "print" (
                     prepend apiSchemas = ["MaterialBindingAPI"]
@@ -1454,7 +1454,7 @@ def Xform "Longitude"
                     )
                 }
             }
-            def Xform "gtc_outboard_right"
+            def Xform "controller_outboard_right"
             {
                 def Mesh "print" (
                     prepend apiSchemas = ["MaterialBindingAPI"]
