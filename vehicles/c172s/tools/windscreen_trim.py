@@ -322,11 +322,18 @@ def blade(part, acrylic, side, deployed):
     hinge.box(heel, (.020,.010,.004),.001,2)
     hinge.bar(pivot, p, .006, 14)
     hinge.bar(pivot+.002*Z,pivot-.006*Z,.0068,16)
-    hinge.box(p,(.032,.023,.024),.007,3,(u,v,w),.0035)
+    # The port knuckle overhangs the swivel towards the post (0404).
+    # Keep the pin in its socket and the rail on the same axis.
+    boss = p-.0015*u-.002*w if side < 0 else p
+    hinge.box(boss,(.034 if side < 0 else .032,.023,.024),.007,3,(u,v,w),.0035)
     if side < 0:
         # One plate sits above the locking screw. Its lower edge
         # clears the head instead of passing through the pin.
-        pin = p-.009*u-.007*w
+        # Both screws sit in the rounded block, clear of the badge.
+        cap = boss+.009*u+.007*w
+        part("Chrome", "PivotPin").revolve(cap,-v,[
+            (.009,.0026),(.012,.0026),(.0124,.0021)], 8, seated=True)
+        pin = boss-.009*u-.007*w
         part("Chrome", "PivotPin").revolve(pin, -v, [
             (.009,.0029),(.0123,.0029),(.0129,.0022)], 10, seated=True)
         part("HardRubber", "DriverSlots/Fasteners").bar(
@@ -362,8 +369,8 @@ def blade(part, acrylic, side, deployed):
     if side < 0:
         start += .001 * fold
         tip -= .0005 * fold
-        wrap += .00475 * fold
-        lift += .00093 * fold
+        wrap += .00695 * fold
+        lift -= .0016 * fold
     for distance, inset in ((start,.001),(start+.003,0.),(tip-.010,0.),(tip-.003,.001),(tip,.002)):
         across, depth = rounded(breadth-2*inset,thickness-2*inset,.002,3).T
         height = lift - side*depth
@@ -379,7 +386,7 @@ def blade(part, acrylic, side, deployed):
     section(part("VisorFelt","VisorPad"),felt)
     if side < 0:
         # Small identification plate on the cabin side of the block.
-        hinge_face = p-.0125*v+.001*w
+        hinge_face = boss-.001*u-.0125*v+.002*w
         part("Ivory","PivotBadge").box(hinge_face,(.013,.0022,.008),.00025,2,(u,v,w))
         for j in (-1,0,1):
             mark = hinge_face-.00115*v+j*.0015*w

@@ -396,7 +396,9 @@ def channel(part, side):
     y = np.linspace(-1.145,-.588,25)
     x,z = rail(y)
     spring = np.sin(np.pi*(y-y.min())/np.ptp(y))**.7
-    width = .006 + .064*spring
+    # The thin edge of the quarter garnish follows the pressed shoulder.
+    # Only the return behind it is wide at the joint with the B post.
+    width = .006 + .030*spring
     loops = [np.column_stack((side*(x-a*width),y,z+b)) for a,b in (
         (-.10,-.007),(.83,-.004),(.98,-.002),(1.,.002),(.99,.005),(.90,.007),(-.10,.004))]
     section(part("RailPaint","QuarterHeader"),np.stack(loops,axis=1))
@@ -408,24 +410,32 @@ def channel(part, side):
             screw(part, np.array([side*(x-.004),y,z-.0083]),-side*X,.0025)
         elif y < .1:
             screw(part, np.array([side*(x-.004),y,z]),-side*X,.00295)
-    # Turn the inner face behind the quarter light reveal.
+    # The painted face flares forward over the seal at the door elbow
+    # and sits just proud of the quarter apron (0400 and 0405).
+    height = np.linspace(.174,.657,7)
+    t = (height-.174)/.483
+    face = .459-.024*t**2
     loops = []
-    for t in np.linspace(0.,1.,7):
-        u,v = rounded(.051+.009*t**4,.030,.012,3).T
-        loops.append(np.array([side*(.474-.004*t**3),-.603-.003*t,.174+.483*t])
+    for z, inset, f in zip(height, face, t, strict=True):
+        # Keep the outboard return against the painted flange even
+        # where the inboard face turns in to meet the rail.
+        depth = .489-.004*f**3-inset
+        u,v = rounded(.054+.037*f**3,depth,.0055,3).T
+        loops.append(np.array([side*(inset+.5*depth),-.604-.004*f,z])
                      + np.outer(u,Y)+np.outer(v,X))
     section(part("PostVinyl","CentrePillar"),loops)
-    # Both active webs feed from above. In 0400 the unused shoulder
-    # aperture is closed with a flush cap in the pillar finish.
+    # Both harnesses feed from above. Seat the flush blank and screw
+    # heads on the actual land, including its forward cant.
     out = side*X
-    p = .457*out-.603*Y+.569*Z
-    part("PostVinyl","BeltBezel").box(p+.001*out,(.042,.0038,.018),.006,3,(Y,-out,side*Z))
-    part("PostVinyl","BeltPassage").box(p-.0009*out,(.034,.0006,.006),.002,2,(Y,-out,side*Z))
-    # Small pan head just beyond the door frame elbow.
-    screw(part, np.array([side*.458,-.587,.594]),-side*X,.0021)
-    for z in (.330,.605):
-        x = .459-.004*((z-.174)/.483)**3
-        screw(part, np.array([side*x,-.604,z]),-side*X,.003)
+    slope = (face[-1]-face[-3])/(height[-1]-height[-3])
+    normal = unit(out-slope*Z)
+    axes = (Y,-normal,side*unit(Z+slope*out))
+    p = np.interp(.569,height,face)*out-.603*Y+.569*Z
+    part("PostVinyl","BeltBezel").box(p+.0017*normal,(.042,.0038,.018),.006,3,axes)
+    part("PostVinyl","BeltPassage").box(p-.0002*normal,(.034,.0006,.006),.002,2,axes)
+    for y,z in ((-.587,.594), (-.604,.330), (-.604,.605)):
+        x = np.interp(z,height,face)
+        screw(part, np.array([side*x,y,z]),-out,.0021 if y > -.6 else .003)
 
 
 def quarter_curve(path):
@@ -552,18 +562,16 @@ def apron(part, path, side):
     zz = .218 + (cz+b-.218)*(top-.218)/(.629-.218)
     # The aft post rakes forward under the new single-piece backlight.
     u = np.maximum(u, jamb(zz))
-    if side < 0:
-        # Tuck the aft end above the baggage head binding and behind
-        # the port wall. End the low skirt before the hatch rebate.
-        turn = np.clip((-u-1.072)/.112, 0., 1.)
-        zz = np.maximum(zz, .218 + .075*turn)
+    # Tuck both returns behind the baggage lining. The starboard
+    # transom otherwise pokes through the carpet opposite the hatch.
+    turn = np.clip((-u-1.072)/.112, 0., 1.)
+    zz = np.maximum(zz, .218 + .075*turn)
     x = rail(u)[0]-.008-.009*np.exp(-((zz-.241)/.056)**2)
     # Tuck the sill behind the rolled edge of the sidewall. Its half-width
     # is constant to the bench shoulder, then tapers aft by 120 mm/m.
     belt = .494 - .120*.040*np.logaddexp(0., (-u-.797)/.040)
     x += (belt-x)*np.clip((.325-zz)/.085, 0., 1.)
-    if side < 0:
-        x = np.maximum(x, .431 * turn * np.clip((.345-zz)/.048, 0., 1.))
+    x = np.maximum(x, .431 * turn * np.clip((.345-zz)/.048, 0., 1.))
     land = to_model(np.column_stack((side*x,u,zz)))
     closed(part("RailPaint","QuarterApron"),np.stack(
         (path,land,land+.004*side*X,path+.004*side*X),axis=1),(0,1,2,3))
@@ -596,6 +604,16 @@ def rear(lip, side):
 def aft_channels(part):
     """Corner beads at the joint to the side apron and one full roof strip."""
     w = rail(TAIL)[0]
+    # Aft moulding hanger and two screws, IPC 25-20-10 fig. 01, 20–21.
+    mount = np.array([0., TAIL, sheet(0.,TAIL)-.005])
+    hook = part("DoorTrim", "CoatHook")
+    hook.box(mount-.001*Z, (.042,.015,.004), .003, 1)
+    hook.sweep([mount, mount-.013*Z, mount-.019*Z+.005*Y,
+                mount-.019*Z+.018*Y, mount-.012*Z+.021*Y],
+               .001, X, section=[(-5,-2),(5,-2),(5,2),(-5,2)])
+    for dx in (-.014,.014):
+        part("Brushed", "HookScrews").revolve(
+            mount+dx*X, -Z, [(.002,.0024),(.004,.002)], 5, seated=True)
     for side in (-1,1):
         z = np.linspace(.337,rail(TAIL)[1],12)
         y = jamb(z)
@@ -603,7 +621,7 @@ def aft_channels(part):
         part("DoorTrim","CornerBead").sweep(path,.009,X,8)
     width = np.linspace(-w,w,39)
     strip = np.column_stack((width,np.full(len(width),TAIL),sheet(width,TAIL)))
-    for x in np.linspace(-.34,.34,5):
+    for x in (-.34,-.17,.17,.34):
         screw(part,[x,TAIL+.002,sheet(x,TAIL)-.004],-Z,.0022)
     section(part("RailPaint","RearRetainer"), np.stack([
         strip + a*Y + b*Z for a,b in [(-.009,.001),(-.008,-.004),

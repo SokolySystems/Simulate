@@ -445,7 +445,9 @@ def build(assembly):
 # The liner is cloth over the pressing. The trim, lights and air
 # outlets have independent finishes and retain their signal paths.
 FINISHES.update({
-    "LinerCloth": ((.383,.376,.403),0.,.89),
+    # Broad flash return on the drawn vinyl at the strip (0404–05).
+    # Keep the die and the diffuse colour independent of the sheen.
+    "LinerCloth": ((.383,.376,.403),0.,.39),
     "GrilleBacking": ((.115,.105,.104),.10,.78),
     "GrilleBraid": ((.115,.107,.104),.12,.72),
     "ReflectorGlass": ((.91,.93,.96),.21,.33),

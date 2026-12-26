@@ -139,13 +139,17 @@ def kick_wall(part, side, door):
 def cup(part, p, n):
     """Recessed Phillips screw inside a bright swaged finishing washer."""
     p = np.array(p)
+    # The two upward-facing studs on the starboard return project
+    # above their washers in the grazing view from 0398.
+    stud = n[2] > .99 and p[0] > 0
     part("Brushed", "Cups").revolve(p,n, [
         (-.0014,.0055), (.0003,.0056), (.0013,.0049), (.0015,.0038),
         (.0004,.003), (-.0014,.0028)], 12, True)
-    part("Fasteners").revolve(p,n, [(-.001,.0029), (.0007,.003), (.001,.0023)], 12)
+    top = .0042 if stud else .001
+    part("Fasteners").revolve(p,n, [(-.001,.0029), (top-.0003,.003), (top,.0023)], 12)
     up = X if abs(n[2]) > .5 else Z
     for d in (.8*up+.6*Y, .8*Y-.6*up):
-        part("Retainer").bar(p+.001*n-.0018*d, p+.001*n+.0018*d, .00037, 5)
+        part("Retainer").bar(p+top*n-.0018*d, p+top*n+.0018*d, .00037, 5)
 
 
 def kick_return(part, side, door):
@@ -162,12 +166,24 @@ def kick_return(part, side, door):
             high += np.interp(y, [249, 380, 421, 467, 520, 561, 595], [0, 6, 8, 6, 6, 7, 6])
             x -= np.interp(y, [249, 420, 520, 561, 595], [0, 1, 4, 7, 5])
         low += 64
+        # In 0398 the underside dies into the kick wall as a broad
+        # radius. The triangular shadow line ends below the washer.
+        roll = depth*.42
+        if side > 0:
+            high -= np.interp(y, [249, 380, 520, 595], [0, 10, 6, 0])
+            # Shallow diagonal swage into the backing sheet. Tuck the
+            # last course behind it to bury the abrupt change in normal.
+            x += np.interp(y, [249, 380, 421, 520, 561, 595], [0, 5, 7, 4, 5, 2])
+            low -= np.interp(y, [249, 421, 520, 595], [0, 22, 12, 0])
+            roll = 502-x
+        ease = (x+roll*.41, low+.44*(high-low)) if side > 0 else (x+depth*.30, low+min(5, .25*(high-low)))
         rows.append([(side*u, max(y, door.wall_land(z)+3+(y-249)*.44), z) for u,z in (
             (505, high), (x+8, high), (x+3, high-1), (x, high-6),
-            (x+depth*.30, low+min(5, .25*(high-low))), (x+depth*.42, low), (505, low))])
+            ease, (x+roll, low), (505, low))])
     section(part("DoorTrim", "KickPanel"), .001*np.array(rows))
     for y, z in ((.418, .161), (.388, .157)):
-        cup(part, [side*.478, y, z + (.0067 if side > 0 else 0)], Z)
+        cap = z - (.0025 if y > .4 else .0046) if side > 0 else z
+        cup(part, [side*.478, y, cap], Z)
     cup(part, [side*.482, .001*(door.wall_land(15)+26), .015], -side*X)
     joint = .001*np.array([(side*x, door.front(z)+6.5, z) for x,z in (
         (502, door.crown), (502, 211), (502, 91), (496, -35), (482, -180),
@@ -243,7 +259,7 @@ def map_pocket(part):
     anchors = np.array([
             (431,433,-215, 440,441,-414), (421,448,-211, 430,453,-413),
             (411,486,-204, 424,502,-395), (413,548,-205, 421,575,-398),
-            (414,610,-206, 418,650,-401), (419,663,-205, 415,721,-404),
+            (414,610,-206, 418,650,-401), (418,665,-202, 415,721,-404),
             (418,675,-187, 416,747,-407), (430,692,-186, 424,754,-406)])
     rows = []
     # Bias-cut hide gathers in diagonal folds under the eyelets. Let

@@ -2,8 +2,8 @@
 
 import c172_upholstery as pattern
 import numpy as np
-from cabin_stations import FLOOR_FRAME, FLOOR, survey_y
-from surfaces import CABIN_COLOURS, RELIEF, FINISHES, X, Y, Z, circle, rounded, smooth_curve, triangles, unit
+from cabin_stations import FLOOR_FRAME, FLOOR, carpet, survey_y
+from surfaces import CABIN_COLOURS, RELIEF, FINISHES, X, Y, Z, circle, frame as tube_frame, rounded, smooth_curve, triangles, unit
 
 UP = unit(Z - .136 * Y)
 AHEAD = np.cross(UP, X)
@@ -24,7 +24,10 @@ def leather(u, v, across, half, base):
     band = np.maximum(inner - x, x - outer)
     shoulder = np.hypot(v - across, np.maximum(band, 0))
     pleat = np.hypot(x - split, np.maximum(v - across, 0))
-    seam = np.minimum.reduce([abs(x-inner), abs(x-outer), pleat, shoulder])
+    # 0400 shows the outboard insert terminating at the shoulder.
+    # The centre bolster continues up to the headrest piping.
+    edge = abs(x-outer) if base else np.hypot(x-outer, np.maximum(v-across, 0))
+    seam = np.minimum.reduce([abs(x-inner), edge, pleat, shoulder])
     crown = np.exp(-(x/(inner+.005))**4)
     ends = 1 - np.exp(-(x/.298)**8)
     broad = .5 + .5*np.tanh((v-across)/.027)
@@ -708,9 +711,64 @@ def bench_strap(part, side):
         part("Piping").bar(p-.019*across, p+.019*across, .0008, 6)
 
 
+def skirt_return(part, station):
+    """Loose end of the pilot cover below the door-side bolster in 0399."""
+    # The skirt is tucked under the side of the foam. Keep the turned
+    # edge clear of the back pocket and outside the rear cushion.
+    loops = []
+    for z, aft, width in ((-.379,.413,.041),(-.366,.418,.060),(-.302,.412,.080),
+                          (-.259,.405,.091),(-.218,.408,.099),(-.170,.415,.104)):
+        loops.append([(-.417+dx, station-aft+width*t, z) for t,dx in
+                      ((0.,0.),(.08,-.013),(.34,-.017),(.55,-.012),
+                       (.79,-.016),(1.,-.007),(.86,.009),(.18,.010))])
+    part("Sheepskin").loft(loops[::-1])
+
+
+def seat_pocket(part, side, station, angle):
+    """Fit the bound leather pocket to the back of the moving cover."""
+    # Sample the actual back rather than extrapolating the shoulder slope
+    # over the gathered skirt. Work in the reclined seat frame.
+    skin = part("Sheepskin")
+    vertices = skin.points[-1]
+    tri = skin.faces[-1] - (skin.count-len(vertices))
+    p = reclined(np.array([side*.225, station-.304, .001]), station, angle)
+    up = np.cos(angle)*UP - np.sin(angle)*AHEAD
+    rear = np.cross(X, up)
+    basis = np.array([X, up, rear])
+    a, b, c = ((vertices-p) @ basis.T)[tri].transpose(1, 0, 2)
+    b, c = b-a, c-a
+    det = b[:,0]*c[:,1]-b[:,1]*c[:,0]
+    valid = np.abs(det) > 1.e-10
+    a, b, c, det = (v[valid] for v in (a, b, c, det))
+
+    def outside(u, v):
+        x, z = u-a[:,0], v-a[:,1]
+        s = (x*c[:,1]-z*c[:,0])/det
+        t = (z*b[:,0]-x*b[:,1])/det
+        hits = (s >= 0) & (t >= 0) & (s+t <= 1)
+        return np.max((a[:,2] + s*b[:,2] + t*c[:,2])[hits])
+
+    # IPC 25-10, item 75G. Position and access through the slipcover
+    # are inferred. Leave an open mouth with a rolled binding.
+    loops, lip = [], []
+    for u in np.linspace(-.131, .131, 7):
+        slack = 1-(u/.131)**2
+        row = []
+        for v, depth in ((-.184,0.), (-.13,.007), (-.053,.014), (-.049,.014)):
+            q = p + u*X + v*up + (outside(u,v)+.009+slack*depth)*rear
+            row.append(q)
+        lip.append(q)
+        loops.append(row + [q-.011*rear for q in reversed(row)])
+    part("Leather", "SeatbackPockets").brow(loops[::-1])
+    part("WindowTaupe", "PocketRoll").sweep(lip, .004, up, 6)
+
+
 def restraints(part, side, front, station, offset=0., angle=0., lift=0.):
     """Fit the sliding front harness or the fixed rear lap and shoulder hardware."""
     if front:
+        seat_pocket(part, side, station, angle)
+        if side < 0:
+            skirt_return(part, station)
         port = side < 0
         # The ring hangs from a short swinging arm at the inboard post.
         drop = np.clip(-lift/.008, 0., 1.)
@@ -885,6 +943,42 @@ def support(part, x, station):
     part("Scuffed").box((side*.254, station-.012, -.394), (.362, .377, .029), .010, 4, bevel=.005)
 
 
+def ferrule(mesh, start, end, radius, n=6):
+    """Tube with shared rims where both ends seat in adjacent fittings."""
+    u, v, _ = tube_frame(np.subtract(end, start))
+    a, b = circle(n)
+    rim = radius*(np.outer(a,u)+np.outer(b,v))
+    i = np.arange(n)
+    j = np.roll(i, -1)
+    mesh.add(np.vstack((start+rim, end+rim, start, end)),
+             np.vstack((triangles(i,j,j+n,i+n), np.column_stack((i*0+2*n,j,i)),
+                        np.column_stack((i*0+2*n+1,i+n,j+n)))))
+
+
+def bench_frame(part):
+    """Open rear seat frame with three front and two aft mounts (MM 25-10)."""
+    frame = part("FramePaint", "BenchTubes")
+    shoes = part("Scuffed", "BenchFeet")
+    bolts = part("Brushed", "FootPins")
+    for y, offsets in ((-.656, (-.305, 0., .305)), (-.938, (-.305, .305))):
+        ferrule(frame, (-.37,y,-.395), (.37,y,-.395), .012, 7)
+        for x in offsets:
+            foot = np.array([x, y, carpet(y)-FLOOR-.536])
+            shoes.box(foot+.003*Z, (.034,.006,.055), axes=(X,Z,-Y), seated=True)
+            ferrule(frame, foot+.005*Z, (x,y,-.395), .012, 6)
+            pin = foot+.019*Y
+            ferrule(bolts, pin+.005*Z, pin+.010*Z, .005, 6)
+            if x:
+                high = np.array([x,-.797,-.395])
+                ferrule(frame, foot+.013*Z, high, .007, 6)
+                if y < -.8:
+                    ferrule(frame, (x,y,-.395), (x,-.656,-.395), .010, 6)
+    # Release shaft along the front tube, with the lever bent forward.
+    ferrule(bolts, (-.309,-.662,-.412), (.309,-.662,-.412), .005, 6)
+    frame.sweep([(-.15,-.662,-.412),(-.15,-.591,-.428),(-.205,-.591,-.428)],
+                .005, Z, 6)
+
+
 def seat_pair(assembly, front, pilot_advance=0., passenger_advance=0.,
               passenger_recline=0., passenger_lift=0.):
     """Install a complete seat in its rail frame. Only the carriage uses the detent."""
@@ -903,7 +997,7 @@ def seat_pair(assembly, front, pilot_advance=0., passenger_advance=0.,
         cushion(part("Leather"), np.array([0, -1.054, -.020]), .825, height, .139, back=True)
         # Soft rear apron visible between the two split pads.
         part("Leather").box((0, -.992, -.311), (.800, .148, .102), .032, 4, bevel=.014)
-        part("WindowTaupe").box((0, y, -.436), (.752, .359, .128), .021, 4, bevel=.009)
+        bench_frame(part)
     for side in (-1, 1):
         if front:
             # Each carriage moves independently from its neutral station.
@@ -938,10 +1032,12 @@ def seat_pair(assembly, front, pilot_advance=0., passenger_advance=0.,
 # Same fibre on the pan, back and turned edges. The shader varies only
 # the scalar reflectance with lay and wear. Neutral references are the
 # jamb and headrest in 0399 and the exposed tracks in 0418 and 0419.
+WARP = ((.445, .407, .377), 0., .66)
 WOOL = ((.353, .338, .319), 0., .92)
 FINISHES.update({
-    "FaceWarp": ((.331, .302, .275), 0., .84),
-    "ReverseWarp": ((.323, .298, .273), 0., .79),
+    "Strap": ((.317, .284, .259), 0., .76),
+    "FaceWarp": WARP,
+    "ReverseWarp": WARP,
     "RearBelt": ((.682, .638, .591), 0., .65),
     "LapWeb": ((.084, .078, .080), 0., .86),
     "Sheepskin": WOOL,

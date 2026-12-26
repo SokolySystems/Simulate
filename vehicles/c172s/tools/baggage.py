@@ -87,7 +87,7 @@ def aft_box(part):
 
 def rings(part):
     """Six eyes. Assumed 30 mm outside diameter and 4 mm wire, no close survey."""
-    eyes = part("Brushed", "TieDownEyes")
+    eyes = part("FramePaint", "TieDownEyes")
     t = np.arange(12) * np.pi / 6
     for side in (-1, 1):
         for y, height in ((FRONT-.015, BOTTOM), (station(107), BOTTOM), (station(107), LEDGE-.015)):
@@ -136,6 +136,7 @@ def facing_panel(hatch, rim):
         if level in (.034, .095):
             ribs.append((loops[-1][6], loops[-1][5]))
     facing.loft(loops[::-1])
+    door_fittings(hatch, loops)
     # Two broad ribs over the flat central field, visible in 0465.
     for rear, front in ribs:
         spans = []
@@ -144,6 +145,31 @@ def facing_panel(hatch, rim):
             spans.append([p + dx*X + dz*half*Z for dx,dz in
                           ((-.002,-1),(.003,-1),(.006,-.7),(.006,.7),(.003,1),(-.002,1))])
         facing.loft(np.array(spans)[:,::-1])
+
+
+def door_fittings(hatch, loops):
+    """Eight cover clips, hinge cover and lock backing, IPC 25-10 and 52."""
+    clips = hatch("DoorTrim", "CoverClips")
+    for i in (3, 5, 8, 10):
+        for p in (loops[i][5], loops[i][6]):
+            clips.revolve(p, X, [(-.002,.0044),(.0017,.0035)], 5, seated=True)
+    # The cover follows the forward edge, on the leaf side of the hinge.
+    hinge = hatch("CardVinyl", "HingeShroud")
+    runs = []
+    for row in loops[3:11]:
+        p = row[5]
+        runs.append([p+a*X+b*Y for a,b in
+                     ((-.004,0.),(.002,0.),(.007,.004),(.007,.014),(.003,.018),(-.006,.018))])
+    hinge.loft(runs)
+    # The key centre is at Y -1546, Z -78. The moving tongue and fixed
+    # strike are on the exterior assembly. Only the inner shield moves here.
+    p = loops[6][6] + .060*(loops[6][5]-loops[6][6])
+    shield = hatch("FramePaint", "LatchShield")
+    shield.box(p+.001*X, (.044,.007,.040), .005, 1, axes=(Y,X,-Z), seated=True)
+    shield.revolve(p, X, [(.004,.011),(.010,.009)], 8, seated=True)
+    for dy in (-.016,.016):
+        q = p+.004*X+dy*Y
+        hatch("Brushed", "ShieldScrews").revolve(q, X, [(0.,.0026),(.002,.002)], 5, seated=True)
 
 
 def build(assembly, rim):
@@ -185,6 +211,7 @@ def build(assembly, rim):
     aft_box(part)
     rings(part)
     restraints(part)
+    cargo_net(part)
 
 
 def restraints(part):
@@ -212,3 +239,27 @@ def restraints(part):
     for y in (FRONT-.091,station(107)+.042):
         tapes.sweep([(-.303,y,BOTTOM+.004),(.303,y,BOTTOM+.004)],
                     .001,Y,section=[(-8,-1),(8,-1),(8,1),(-8,1)])
+
+
+def cargo_net(part):
+    """Lay the unloaded diamond net between the tapes of IPC 25-20-20."""
+    front, rear = FRONT-.091, station(107)+.042
+    length = front-rear
+    mesh = part("Webbing", "BaggageNet")
+    # Clip both cord families to the same rectangle, weave one over
+    # the other and bury their ends in the four perimeter bindings.
+    for sign in (-1, 1):
+        for a in np.arange(-.303-length+.023, .303, .047):
+            lo, hi = max(0., -.303-a), min(length, .303-a)
+            if hi-lo < .010:
+                continue
+            path = [(sign*(a+t), rear+t, BOTTOM+.003+sign*.00065) for t in (lo, hi)]
+            # The ends disappear into the bindings. Use a shared rim
+            # on the cords so the hidden ends need no extra vertices.
+            transverse = .00095*np.array([1., -sign, 0.])
+            corners = np.array([transverse, -.00135*Z, -transverse, .00135*Z])
+            mesh.add(np.array(path)[:, None, :] + corners, [
+                (0,1,5),(0,5,4),(1,2,6),(1,6,5),(2,3,7),(2,7,6),(3,0,4),(3,4,7),
+                (0,2,1),(0,3,2),(4,5,6),(4,6,7)])
+    for x in (-.10, .10):
+        mesh.box((x, (rear+front)/2, BOTTOM+.005), (.014, .0016, length), axes=(X,Z,-Y), seated=True)
