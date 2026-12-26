@@ -176,6 +176,10 @@ def corrugated_loom(mesh, path, pilot=False):
     # Resample in arc length so the long straight exit has as many
     # longitudinal samples per rib as the short sections at the bend.
     stations = np.linspace(0., distance[-1], len(path))
+    if pilot:
+        # No ribs beyond the pilot strain relief. Keep the curved elbow
+        # but use just the ends of the straight run inside the grommet.
+        stations = np.r_[stations[stations < distance[-1] - .135], distance[-1]]
     path = np.stack([np.interp(stations, distance, col) for col in path.T], axis=1)
     phase = stations * (2 * np.pi / .00438)
     # The last bend on the pilot side is a smooth strain relief. The
@@ -212,7 +216,7 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
     wheel = group("BlackGloss", "ControlWheel")
 
     column_y = .607 if side < 0 else .612
-    fixed("Alloy").revolve((x, column_y, .049), -Y,
+    fixed("SatinNickel", "ColumnSocket").revolve((x, column_y, .049), -Y,
                            [(0, .023), (.004, .023), (.034, .017), (.036, .016),
                             (.036, .0135), (0, .0135)], 36, True)
     # 0396, 0409 and 0411 locate the four fasteners of the passenger
@@ -248,7 +252,7 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
                  (-.231, .519, .0148), (-.231, .538, .0148), (-.231, .683, .0148)]
     fixed("Retainer").bar(outlet + .010 * Y, outlet, .0091, 24)
     path = smooth_curve([(x, .414, .026), *knots], 337)
-    corrugated_loom(slide("Retainer" if side > 0 else "Alloy", "ColumnLoom"), path, side < 0)
+    corrugated_loom(slide("Alloy", "ColumnLoom"), path, side < 0)
 
     # Six flats with short radiused transitions, a broad waist and a
     # smaller lower landing. The pad rolls over the front of the casting.
@@ -508,18 +512,19 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
         # The origins and the whole 62 mm slide are shared with the old
         # mechanism. Leave some bright shaft between grip and barrel at full in.
         mount = np.array([x, .596, height])
-        fixed("Alloy").revolve(mount, -Y, [(0, .016), (.006, .016), (.008, .014)], 6)
+        fixed("SatinNickel", "Collars").revolve(mount, -Y, [(0, .016), (.006, .016), (.008, .014)], 6)
         if finish == "Yoke":
-            fixed("Brushed").revolve(mount, -Y, [
+            fixed("SatinNickel", "Barrel").revolve(mount, -Y, [
                 (.007, .0122), (.010, .0116), (.042, .0126), (.046, .0136),
                 (.048, .0138), (.052, .0138), (.0526, .0132)], 36)
-            knurl_grip(fixed("Alloy", "Knurls"), mount - .048 * Y, -Y, .014, .004, teeth=42, rows=2)
+            knurl_grip(fixed("SatinNickel", "Knurls"), mount - .048 * Y, -Y, .014, .004, teeth=42, rows=2)
             grip = center - .0548 * Y
         else:
-            fixed("Alloy").revolve(mount, -Y, [(.007, .0125), (.015, .0125),
+            fixed("SatinNickel", "Collars").revolve(mount, -Y, [(.007, .0125), (.015, .0125),
                                                (.019, .010), (.022, .007), (.026, .007)], 32)
             grip = center - .0702 * Y
-        group("Chrome").bar(grip, mount, .0044, 24)
+        radius = .00332 if finish == "Yoke" else .00313
+        group("PolishedRod", "Chrome").bar(grip, mount, radius, 24)
         if finish == "Yoke":
             group("Alloy", finish).revolve(grip, Y, [
                 (-.025, .014), (-.024, .0165), (-.021, .0187), (-.017, .0195),
@@ -655,7 +660,7 @@ def pedestal(assembly, fixed, fascia):
     # Polished metal across the crown, with a rolled lip and parallel
     # grille slots. The push bar projects above the grille on the front.
     top = p + .057 * up
-    fixed("Brushed", "MicCap").box(top, (.031, .020, .0014), .009, 5,
+    fixed("SatinNickel", "MicCap").box(top, (.031, .020, .0014), .009, 5,
                                     (X, inward, up), .0006)
     for y in np.linspace(-.008, .008, 11):
         w = .014 - 75 * y**2
@@ -697,7 +702,7 @@ def pedestal(assembly, fixed, fascia):
     seat = np.array([.08242, .59865, -.16095])
     fixed("Brass", "MicJack").revolve(seat, X, [
         (-.002, .0072), (.0006, .0075), (.001, .0061), (.001, .0047)], 18)
-    fixed("Alloy", "JackNut").revolve(seat, X, [
+    fixed("SatinNickel", "JackNut").revolve(seat, X, [
         (.0009, .0065), (.0027, .0065), (.0031, .0059)], 6)
     plug = fixed("BlackGloss", "MicPlug")
     plug.revolve(seat, X, [(.0028, .0044), (.004, .0048), (.015, .0047),

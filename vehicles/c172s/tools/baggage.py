@@ -21,7 +21,7 @@ def side_width(z):
 
 def jamb(part, rim):
     """Turn the metal opening onto the port lining without a wall across the hatch."""
-    throat = rim - .001 * X
+    throat = rim + .004 * X
     # The inboard edge of the lower reveal rolls up onto the raised carpet.
     # The thin hatch flange itself stays on the outer skin.
     inside = throat.copy()
@@ -29,7 +29,7 @@ def jamb(part, rim):
     inside[:, 2] = np.interp(inside[:, 2], [rim[:,2].min(), 0.], [BOTTOM+.012, 0.]) + np.maximum(inside[:,2], 0.)
     inset = inside - .005 * X
     inset[:, 1:] += .014 * (inside[:, 1:] - inside[:, 1:].mean(0))
-    part("Carpet", "Jamb").loft([inset, inside, throat, throat + .012 * (inset - inside) - .002 * X], closed=True)
+    part("Carpet", "Jamb").loft([inset, inside, throat, throat + .035 * (inset - inside) - .001 * X], closed=True)
     part("WindowTaupe", "Binding").sweep(inside, .003, X, 8, closed=True)
     edge = inside.copy()
     # Follow the four straight runs out to the edges of the well. Leave
@@ -97,12 +97,27 @@ def build(assembly, rim):
     """Lined baggage space behind the bench, with a shelf under the rear glazing."""
     part = assembly.group("Cabin/Baggage")
     jamb(part, rim)
+    # Fabric facing follows the hatch and stops short of its latch and hinge.
+    # Width decreases rapidly below the lower stringer of the new tub.
+    facing = assembly.group("Airframe/Doors/Baggage/Cabin")("Carpet", "Facing")
+    courses = []
+    for z, front, rear in ((-.293, -.421, -.340), (-.266, -.443, -.370),
+                           (-.244, -.457, -.396),
+                           (-.18, -.468, -.417), (-.08, -.474, -.420),
+                           (.06, -.477, -.422), (.226, -.481, -.424),
+                           (.242, -.478, -.422)):
+        courses.append([(x+d, y, z) for x,y,d in ((rear,-1.58,0.), (front,-1.214,0.),
+                        (front,-1.214,.003), (rear,-1.58,.003))])
+    facing.loft(courses[::-1])
     carpet = part("Carpet")
     mid = (REAR + FRONT) / 2
-    length = FRONT - REAR
-    carpet.box((0, mid, BOTTOM - .005), (2 * HALF + .012, length, .010))
+    # The carpet wraps over a thin pan. Relieve the underside near FS108
+    # without narrowing the published flat width at the walking surface.
+    carpet.loft([[(x,y,BOTTOM+z) for x,z in ((-HALF-.002,0.), (HALF+.002,0.),
+                  (HALF-.008,-depth), (-HALF+.008,-depth))]
+                 for y,depth in ((REAR,.003), (mid,.006), (FRONT,.006))])
     wall = [(side_width(z) + dx, z) for dx, z in
-            ((0., BOTTOM), (.007, BOTTOM), (.007, .065),
+            ((0., BOTTOM), (.004, BOTTOM), (.007, .065),
              (.007, LEDGE), (0., LEDGE), (0., .065))]
     carpet.brow([[(x, y, z) for x, z in wall[1:] + wall[:1]] for y in (FRONT, REAR)], hard_sides=True)
     carpet.box((0, FRONT + .0035, (LEDGE + BOTTOM) / 2),

@@ -1249,7 +1249,10 @@ defines the aft limit and projects beyond the folded rudder edge.
 
 Count the complete aircraft again after loading. The USD counts omit
 runtime instrument geometry. The limits are 1,500,000 triangles and
-290,000 independently baked positions per tail. The airframe root
+290,000 ambient occlusion samples per tail. Cabin lighting has a separate
+limit of 250,000 leaders and 288,000 receiving vertices per tail.
+Check the authored meshes with `check_detail.py` and the expanded
+instrument geometry in `both_skyhawks_compose_the_generated_exterior`. The airframe root
 opts into `sim:shareLightProbes`. Within one mesh part the loader groups
 positions rounded to 1/96 m and normal components rounded to thirds.
 The first vertex in each group supplies the sample. Apply the same map

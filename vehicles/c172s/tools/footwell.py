@@ -74,12 +74,12 @@ def document_sleeves(part):
         left, right = (PEDAL + np.array(rim))[:, :2]
         def row(depth):
             return (1-depth)*np.array([left[0], right[0]]) + depth*np.array([left[1], right[1]])
-        top, lower = row(.008), row(.655)
+        top, lower = row(.008), row(.59)
         card = np.array([[q, r, r+.00045*X, q+.00045*X] for q, r in zip(top, lower)])
         part("Nylon", "Certificates").loft(card[::-1])
         ink = part("Retainer", "FormRules")
-        for line in (.118, .198, .306, .545, .612, .76, .83, .91):
-            p, q = row(line) + (.00054 if line < .65 else .00010)*X
+        for line in (.118, .198, .306, .405, .53, .68, .73, .76, .83, .91):
+            p, q = row(line) + (.00054 if line < .59 else .00010)*X
             ink.bar(.97*p+.03*q, .03*p+.97*q, .00017, 4)
         for u in (.17, .64):
             p, q = row(.118), row(.306)
@@ -168,10 +168,10 @@ def extinguisher(assembly):
     # Locate the pressure gauge and two bands together. Longitudinal
     # position is weak in 0418/0419, height follows the carpet cradle.
     tray = -.134 * Y + FLOOR_FRAME[2] * Z
-    c = tray + [-.0032, -.0021, -.5380]
+    c = tray + [-.0108, -.0061, -.5360]
     # The foot lies below the neck. Rotate the bands and decals with the
     # bottle and let the tray remain flat against the carpet.
-    slope = .0585
+    slope = .032
     along = (Y + slope * Z) / np.hypot(1, slope)
     radial = np.cross(X, along)
     part("FuelCapRed", "Bottle").revolve(c, along, [
@@ -325,6 +325,15 @@ def bottle_print(assembly, c, along, up):
         assembly.uvs[path] = uv
 
 
+def bead(part, p, q, radius):
+    """Only the crown of the thin wire wrap stands proud of the black hose."""
+    axis = unit(q - p)
+    across = unit(np.cross(axis, X))
+    angle = np.arange(10) * (np.pi / 5)
+    rim = radius * (np.outer(np.cos(angle), across) + np.outer(np.sin(angle), np.cross(axis, across)))
+    part("Oxide", "DuctRibs").loft([p + rim, p + rim + .0012*axis])
+
+
 def linkage(part):
     """Visible above the pilot's pedals in 0406, forward of the switch bank."""
     # 0406 shows the fabric stopping at a torn edge below the upper
@@ -333,7 +342,7 @@ def linkage(part):
     rng = np.random.default_rng(406)
     rim = []
     for x in np.linspace(-.440, -.006, 65):
-        z = -.194 + .004 * np.sin(82 * x) + rng.uniform(-.002, .002)
+        z = -.186 + .006 * np.sin(82 * x) + rng.uniform(-.002, .002)
         rim.append([(x, .956, z + .008), (x, .943, z + .005), (x, .947, z - .012), (x, .959, z - .008)])
     part("Insulation", "FoamEdge").loft(FIRE + rim)
     for x in (-.412, -.297, -.143):
@@ -341,23 +350,23 @@ def linkage(part):
         retaining_screw(part, FIRE + (x, .943, -.186), -Y, .003)
     for x in (-.368, -.228, -.074):
         base = FIRE + [x, .950, -.193]
-        part("Insulation").box(base, (.078, .012, .023), .004, 2)
+        part("Insulation").box(base, (.085, .012, .028), .004, 2)
         part("Brushed").box(base+.012*Z, (.088, .012, .007), .002, 2)
     part("Brushed").bar(PEDAL + (-.426, .929, -.188), PEDAL + (-.013, .929, -.188), .004)
     for path in ([(-.363, .904, -.22), (-.370, .874, -.183), (-.38, .834, -.122),
                   (-.394, .810, -.078)], [(-.416, .902, -.224), (-.424, .838, -.196),
                                         (-.438, .8, -.155), (-.439, .766, -.118)]):
         path = smooth_curve(PEDAL + path, 41)
-        part("HardRubber", "Ducts").sweep(path, .022, X, 14)
+        part("HardRubber", "Ducts").sweep(path, .0213, X, 14)
         for p, q in zip(path[::2], path[1::2]):
-            part("Oxide", "DuctRibs").bar(p, p + .0009 * (q - p) / np.linalg.norm(q - p), .023, 12)
+            bead(part, p, q, .023)
     # The SCAT hose turns inboard below the glove box in 0396.
     route = smooth_curve([(.391, .964, -.011), (.372, .858, .021),
                           (.327, .743, .007), (.258, .731, .013),
                           (.211, .770, .062)], 62)
     part("HardRubber", "Ducts").sweep(route, .024, X, 12)
     for p, q in zip(route[::2], route[1::2]):
-        part("Oxide", "DuctRibs").bar(p, p + .0012*unit(q-p), .0249, 10)
+        bead(part, p, q, .0249)
     hub = PEDAL + [-.174, .883, -.178]
     part("Retainer").revolve(hub, -Y, [(-.008, .051), (.004, .051), (.006, .049),
                                       (.006, .033), (.009, .029)], 36)
@@ -365,11 +374,11 @@ def linkage(part):
         ring = [hub + radius * (np.cos(t) * X + np.sin(t) * Z) - .007 * Y
                 for t in np.linspace(0, 2 * np.pi, 36, endpoint=False)]
         part("HardRubber").sweep(ring, .0012, Y, 6, closed=True)
-    part("Alloy").bar(hub, hub - .016 * Y, .004)
+    part("SatinNickel", "PulleyPin").bar(hub, hub - .016 * Y, .0045)
     part("BluedSteel").bar(hub - .011 * Y, hub - .047 * X - .011 * Y - .042 * Z, .012)
     for dx in (-.080, -.044, -.021):
         p = hub + dx * X + .012 * Y
-        part("BluedSteel").bar(p - .049 * Z, p + .103 * Z, .005)
+        part("Alloy").bar(p - .049 * Z, p + .103 * Z, .005)
         part("Oxide").bar(p - .024 * Z, p + .033 * Z, .008)
     part("Brass").box(hub - .096 * X - .026 * Z, (.048, .012, .011), .003)
     for dx in (-.086, -.074):
@@ -512,23 +521,23 @@ def build(assembly, part, rims):
     # Fig 6-4 stars span the flat carpet between the rising turns. The
     # narrow section at the doorpost is aft of the moving seat trucks.
     for y, width, height, shoulder, turn in (
-            (-1.218, .323, -.468, .406, .012),
+            (-1.218, .323, -.468, .413, .017),
             (station(90), 12.5 * INCH, -.478, .431, .021),
-            (-.992, .421, -.529, .446, .015),
-            (station(76), .451, -.5662, .459, .027),
+            (-.992, .421, -.529, .459, .021),
+            (station(76), .451, -.5662, .474, .028),
             (station(73), 18 * INCH, -.570, .466, .027),
             (station(65.33), 14.75 * INCH, -.581, .462, .004),
             (-.335, .425, -.581, .460, .004),
             (.070, .427, -.581, .456, .004),
             (station(35), 17 * INCH, -.581, .453, .004),
-            (.400 + TRACK_Y, .370, -.581, .448, .016),
-            (station(16.66), .366, -.581, .380, .008),
-            (.652 + TRACK_Y, .366, -.581, .376, 0.),
-            (.724 + TRACK_Y, .339, -.574, .349, 0.),
-            (.784 + TRACK_Y, .380, -.568, .398, .004),
-            (.852 + TRACK_Y, .377, -.568, .385, .008),
-            (.902 + TRACK_Y, .357, -.568, .364, .004),
-            (.966 + TRACK_Y, .334, -.565, .345, 0.),
+            (.400 + TRACK_Y, .370, -.581, .462, .010),
+            (station(16.66), .366, -.581, .451, .009),
+            (.652 + TRACK_Y, .366, -.581, .449, .009),
+            (.724 + TRACK_Y, .339, -.574, .444, .009),
+            (.784 + TRACK_Y, .380, -.568, .441, .004),
+            (.852 + TRACK_Y, .377, -.568, .431, .008),
+            (.902 + TRACK_Y, .357, -.568, .417, .004),
+            (.966 + TRACK_Y, .334, -.565, .407, .004),
             (station(0), .330, -.565, .344, .012)):
         height = carpet(y) + max(0., height+.581) if y>0. else carpet(y)
         edge = shoulder - width

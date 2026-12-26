@@ -126,8 +126,23 @@ def kick_return(part, side, door):
     joint = .001*np.array([(side*x, door.front(z)+6.5, z) for x,z in (
         (502, door.crown), (502, 211), (502, 91), (496, -35), (482, -180),
         (466, -336), (465, door.bottom))])
+    # Close the hinge-side channel behind the removable welt. The free
+    # flange turns outboard towards the door rebate without riding on it.
+    returns = []
+    for x, y, z in joint:
+        returns.append([(x, y + .001, z), (side*.533, y + .001, z),
+                        (side*.533, y - .021, z), (side*.526, y - .021, z),
+                        (side*.526, y - .005, z), (x, y - .005, z)])
+    section(part("WindowTaupe", "HingeStile"), np.asarray(returns))
+    # Short return tucked behind the ledge. The inner face ends under
+    # the post flange while the outer edge meets the door seal land.
+    shoulder = []
+    for y, z in ((door.head + 2, 309), (263, 311), (298, 310), (316, 305)):
+        shoulder.append([(side*x, y, h) for x, h in (
+            (511, 271), (511, z-7), (516, z), (529, z), (531, z-4), (531, 271))])
+    section(part("DoorTrim", "KickReturn"), .001*np.array(shoulder))
     toe = []
-    for y, x, z in ((288, 471, -317), (296, 465, -315), (310, 456, -310),
+    for y, x, z in ((268, 463, -355), (278, 461, -336), (288, 463, -317), (296, 465, -315), (310, 456, -310),
                     (336, 449, -305), (355, 446, -305)):
         toe.append([(side*u, y, h) for u,h in [(x, z), (x+2, z-10), (x, -375),
                     (x-5, -393), (x+6, -396), (485, -381), (492, z)]])
@@ -143,21 +158,21 @@ def kick_plate(part, side):
     # follows the footwell to the bulkhead behind it (0409).
     end = 966 if side > 0 else 1005
     for y in (350, 425, 485, 578, 608, 610, 650, 705, 740, 810, 882, 942, end):
-        x = np.interp(y, [350, 580, 720, 830, 1005], [452, 455, 452, 434, 389])
-        foot = np.interp(y, [350, 575, 700, 845, 1005], [444, 432, 412, 392, 321])
+        x = np.interp(y, [350, 580, 720, 830, 1005], [453, 458, 456, 441, 397])
+        foot = np.interp(y, [350, 575, 700, 845, 1005], [446, 435, 417, 400, 329])
         top = np.interp(y, [350, 565, 610, 660, 930, 1005],
                         [-230, -211, -205, -169, -117, -144] if side < 0 else
                         [-219, -203, -178, -167, -153, -156])
-        bottom = np.interp(y, [350, 690, 775, 1005], [-421, -425, -421, -422])
         if side < 0:
             # Roll behind the second clear sleeve, then into the pedal well.
             foot = np.interp(y, [350, 690, 845, 942, 1005], [444, 435, 426, 421, 400])
             x = max(x, foot+2)
         if side > 0:
-            foot = max(foot, 383)
+            foot = max(foot, 391)
         if side > 0 and y < 610:
-            top = -367
-        bottom = 1000*FLOOR+5
+            # The folded blue return rises behind the right map pocket.
+            top = -255
+        bottom = 1000*FLOOR+2
         top += 64
         mid = .5*(top+bottom)
         rows = [(foot, bottom), (foot+4, bottom+12), (x-2, mid), (x, top-4), (x+1, top),

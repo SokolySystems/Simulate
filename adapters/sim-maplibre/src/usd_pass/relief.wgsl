@@ -198,7 +198,7 @@ fn relief_strength(kind: i32) -> vec2<f32> {
         case RELIEF_RIBBED: { return vec2<f32>(0.20, 0.55); }
         case RELIEF_WAFFLE: { return vec2<f32>(0.14, 0.75); }
         case RELIEF_FLEECE: { return vec2<f32>(0.75, 0.70); }
-        case RELIEF_CRACKLE: { return vec2<f32>(0.12, 0.14); }
+        case RELIEF_CRACKLE: { return vec2<f32>(0.052, 0.095); }
         case RELIEF_WEBBING: { return vec2<f32>(0.07, 0.30); }
         case RELIEF_TREAD: { return vec2<f32>(0.10, 0.40); }
         case RELIEF_WRINKLED: { return vec2<f32>(0.10, 0.12); }
@@ -317,7 +317,7 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
         relief_height(kind, p + vec3<f32>(0.0, 0.0, step), facing) - h,
     ) / step;
     if (kind == RELIEF_CRACKLE) {
-        out.roughness = clamp(out.roughness - 0.27 * (h - 0.6) * near, 0.12, 1.0);
+        out.roughness = clamp(out.roughness - 0.12 * (h - 0.6) * near, 0.12, 1.0);
     }
     let bend = (draw.enu_from_part * vec4<f32>(slope, 0.0)).xyz * strength.x * near;
     out.normal = normalize(out.normal - (bend - out.normal * dot(out.normal, bend)));

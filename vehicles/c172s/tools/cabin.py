@@ -79,6 +79,10 @@ def build(assembly, pilot_advance=0., deployed=False):
         tangent.append(wrap(half, openings["post"+hand]*mirror)[1]*mirror)
     openings["sillTangent"] = np.vstack((tangent[0][:0:-1], tangent[1]))
     glazing(assembly, openings)
+    # The lower skin and roof can arrive on different revisions.
+    lower = json.loads(path.with_name("baggage_flange.json").read_text())
+    if lower["revision"] > rims["revision"]:
+        openings["flangeBaggage"] = np.asarray(lower["flangeBaggage"])
     baggage.build(assembly, openings["flangeBaggage"])
     interior(assembly, openings)
     from cabin_fit import door_returns

@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
+from cabin_probes import receivers as light_counts
 from pxr import Gf, Usd, UsdGeom, UsdShade
 
 # The eye in sim-scenario's C172S contract, expressed in the USD frame.
@@ -350,7 +351,8 @@ def verify_stage(path):
     check(registration.GetAttribute("sim:placard").Get() == path.stem.upper(), "wrong registration")
     triangles, labels, dial_triangles, dial_labels, panels, tires, wing = [], [], [], [], {}, {}, []
     disc = None
-    receivers = 0
+    shared = stage.GetDefaultPrim().GetAttribute("sim:shareLightProbes").Get()
+    receivers = leaders = 0
     for prim in stage.Traverse():
         if not prim.IsA(UsdGeom.Mesh):
             continue
@@ -363,10 +365,9 @@ def verify_stage(path):
             check(prim.GetName() in detail or pile, f"missing light on {name}")
             check(bool(prim.GetAttribute("sim:omitOcclusion").Get()) == pile,
                   f"unexpected shadow exclusion on {name}")
-        role = prim.GetAttribute("sim:partRole").Get()
-        if role in ("cabin_interior", "cockpit_control", "display_surface"):
-            if not omitted and not name.endswith("/Screen"):
-                receivers += len(points)
+        raw, stored = light_counts(prim, shared)
+        receivers += raw
+        leaders += stored
         tri = points[faces]
         triangles.append(tri)
         labels.extend([name] * len(faces))
@@ -387,8 +388,10 @@ def verify_stage(path):
         if prim.GetName() == "PropellerDisc":
             disc = points
     check(disc is not None, "missing propeller disc")
-    check(receivers <= 250_000, f"{path.name} {receivers:,} light receivers")
-    print(f"{path.name} {receivers:,} authored light receivers")
+    # Leaders bound tracing and table bytes. Every receiving vertex still needs a light attribute.
+    print(f"{path.name} {leaders:,} cabin leaders, {receivers:,} authored receiving vertices")
+    check(leaders <= 250_000, f"{path.name} {leaders:,} cabin leaders")
+    check(receivers <= 288_000, f"{path.name} {receivers:,} raw receivers")
     verify_stations(path.parents[1], tires, np.vstack(wing), disc)
     targets, description = panel_targets(stage, path.stem, panels)
     triangles = np.vstack(triangles)

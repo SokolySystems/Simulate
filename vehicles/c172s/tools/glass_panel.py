@@ -378,14 +378,19 @@ def sheet_breakers(assembly):
             collar.loft([c - d*Y + r*hexagon for d, r in (
                 (.00366, .00762), (.00391, .00759), (.00418, .00724), (.00418, .0069))], True)
             collar.revolve(c, -Y, [(.0038, .0065), (.0042, .00655),
-                                   (.0048, .00628), (.0052, .0065),
-                                   (.0055, .0056), (.004, .0051)], 18, True)
+                                   (.0046, .00628), (.005, .00636),
+                                   (.00522, .0056), (.004, .0051)], 14, True)
+            # In 0408 the digits are recessed in a rounded lip. The narrow
+            # moving plunger ends where it enters the larger fixed barrel.
+            reach = c[1] - face[1]
             part("HardRubber").revolve(face, Y, [
-                (.00012, .00375), (-.00021, .00402), (-.00026, .00446), (.00021, .00494),
-                (.0008, .00526), (.00155, .00524), (.002, .00476),
-                (.0027, .00476), (.003, .00515), (c[1] - face[1] - .004, .00516)], 16)
+                (.00012, .00349), (-.00024, .00383), (-.00032, .00417), (.00009, .00469),
+                (.00076, .00497), (.00152, .00494), (.00214, .00441),
+                (reach - .0051, .00441)], 20)
+            collar.revolve(c, -Y, [(.0044, .00567), (.00546, .00563),
+                                    (.00586, .00531), (.00586, .00447)], 16)
             path = panel.FASCIA + f"/Breakers/Row{row}/Button{i}"
-            assembly.display(path, face - .00018 * Y, .0061, .0064, str(amp))
+            assembly.display(path, face - .00018 * Y, .0057, .0061, str(amp))
             assembly.uvs[path] = legend_uvs(.044, .06)
             if title:
                 breaker_legend(assembly, path, title, row, i)
@@ -394,10 +399,10 @@ def sheet_breakers(assembly):
 def breaker_legend(assembly, path, title, row, i):
     """0394 and 0408. The strip spacing changes between COM2 and GPS1."""
     upper = ((-468.05, 14), (-450, 14), (-430.59, 13), (-410.74, 15))
-    lower = ((-471.43, 20.7), (-450.69, 16), (-429.78, 21.3), (-408.80, 18.38),
-             (-386.84, 17.84), (-365.8, 18), (-343.95, 18), None, (-307.18, 42.82))
+    lower = ((-471.43, 20.7), (-450.69, 16), (-429.78, 21.3), (-408.94, 18.38),
+             (-386.54, 17.84), (-365.8, 18), (-343.95, 18), None, (-306.98, 42.82))
     x, width = (upper if row == 0 else lower)[i]
-    z = .02655 if not row else MM * (-5.20 + .0054 * (x + 470))
+    z = .02655 if not row else MM * (-5.12 + .0046 * (x + 470))
     text = "-- SPARES --" if title == "SPARES" else title
     name = path + "Label"
     # The lettering follows the bend in the tape. A flat XPDR tile
@@ -406,7 +411,7 @@ def breaker_legend(assembly, path, title, row, i):
     for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
         sx = (x + .5 * u * width) * MM
         sy = panel_sheet.FRONT + panel_sheet.setback(sx, z)
-        points.append((sx, sy - .00081, z + .004*v))
+        points.append((sx, sy - .00092, z + .004*v))
     assembly.meshes[name].add(points, [(0, 1, 2), (0, 2, 3)])
     assembly.metadata[name] = "HardRubber", "display_surface", (), text
     if title in ("PFD", "EIS", "ATT", "USB"):
@@ -424,7 +429,7 @@ def breaker_legend(assembly, path, title, row, i):
     # Continuous matte backing visible between the inscriptions.
     if i == 0:
         strip = assembly.group(panel.FASCIA + "/Breakers")("HardRubber", "LabelStrips")
-        stations = (-486, -452, -395, -360, -329, -282, -281.1) if row else (-480, -401)
+        stations = (-486, -452, -395, -360, -329, -280.35, -279.45) if row else (-480, -401)
         profile = []
         for station in stations:
             sx = station * MM + .0019

@@ -109,10 +109,10 @@ def fittings(assembly, part):
     # The washer sits on the rolled edge. The return then tapers
     # outboard to clear the left end of the breaker legend (0394).
     sections = []
-    for z, face in ((-143, -479), (-28, -479), (-12, -478), (10, -478),
+    for z, face in ((-143, -479), (-28, -476), (-12, -475.8), (10, -476),
                     (17, -482), (20, -485), (173, -485)):
         section = [(-496, 590), (-495, 587), (-493, 586.5), (face - 3, 586.5),
-                   (face - 1, 587), (face, 589), (-487, 609), (-488, 617),
+                   (face - 1, 587), (face, 589), (-483, 608), (-484, 617),
                    (-494, 617), (-496, 615)]
         sections.append([(x, y, z) for x, y in section])
     edge = part("Crackle", "LeftReturn")
@@ -121,9 +121,11 @@ def fittings(assembly, part):
     edge.box((-.494, .580, .119), (.021, .014, .044), .003, 3)
     retaining_screw(part, np.array([-.491, .573, .119]), -Y, .005)
     # The trailing edge of the fold turns under the sheet.
-    edge.box((-.485, .612, .015), (.021, .009, .316), .002, 2)
+    # Keep the longitudinal web behind the sheet. A broad forward
+    # flange hides the S of SPARE in the oblique view of 0394.
+    edge.box((-.488, .613, .015), (.014, .006, .316), .0015, 2)
     part("Crackle", "LeftReturn").box((-.479, .611, -.087), (.029, .022, .115), .004)
-    washer(part, -.4885, -.0121, y=.5836)
+    washer(part, -.48265, -.0121, radius=.0050, y=.5836)
     part("Crackle", "LeftReturn").box((-.476, .590, -.146), (.040, .038, .020), .008, 4, bevel=.005)
     for x in (-.3679, -.2392, -.11332, -.00374):
         washer(part, x, np.interp(x, [-.36788, -.2392, -.11332, 0], [-.0196, -.02085, -.02075, -.02137]))
@@ -243,11 +245,11 @@ def ignition(assembly, part):
     p = np.array([-.44898, FACE, -.07245])
     part("HardRubber").revolve(p, -Y, [(0, .0267), (.0009, .0267),
                                          (.0011, .0263), (.0011, .016)], 40)
-    part("Alloy").bar(p - .001 * Y, p - .0064 * Y, .0155, 6)
+    part("SatinNickel", "KeyNut").bar(p - .001 * Y, p - .0064 * Y, .0155, 6)
     # Thin dished washer between the ignition hex and the knurled collar.
     part("Alloy").revolve(p, -Y, [(.0059, .0152), (.0069, .0154),
                                    (.0076, .0146), (.0076, .013), (.0059, .013)], 32, True)
-    knurl_grip(part("Alloy", "Knurls"), p - .0064 * Y, -Y, .0137, .0115, teeth=34, rows=4)
+    knurl_grip(part("SatinNickel", "Knurls"), p - .0064 * Y, -Y, .0137, .0115, teeth=34, rows=4)
     part("Brushed").revolve(p, -Y, [
         (.0174, .0136), (.0186, .0136), (.0204, .0131), (.0216, .0123),
         (.0226, .0109), (.0227, .0095), (.0221, .0091), (.0174, .0091)], 40, True)
@@ -316,11 +318,11 @@ def switches(assembly, part):
         x, face, z = .001 * np.array(caps[i])
         p = np.array([x, bank_face(z) + .0017, z])
         part("Oxide" if i != 6 else "Retainer").bar(p, p - .0036 * Y, .00772, 22)
-        part("SteelNut", "BreakerSeats").revolve(p, -Y, [(.0033, .00655), (.004, .00643),
-                                        (.004, .00535), (.0033, .00535)], 18, True)
+        part("SteelNut", "BreakerSeats").revolve(p, -Y, [(.0032, .00679), (.004, .00673),
+                                        (.004, .00525), (.0033, .00525)], 16, True)
         length = p[1] - face - .00016
         part("Yoke" if i == 6 else "Ivory").revolve(p, -Y, [
-            (.002, .0051), (.0036, .0051), (length - .0012, .00485),
+            (.002, .00485), (.0036, .00485), (length - .0012, .00475),
             (length - .00031, .00475), (length, .0044), (length, .00419),
             (length - .00026, .00398)], 16)
         key = PATH + f"Breaker{i}"
@@ -335,13 +337,13 @@ def switches(assembly, part):
         centre = .001 * np.array(studs[i])
         p = centre + .00553 * Y
         part("Alloy").bar(p, centre + .001 * Y, .0073, 24)
-        part("Brushed").bar(centre + .002 * Y, centre, .0069, 6)
+        part("SatinNickel", "Toggle").bar(centre + .002 * Y, centre, .0069, 6)
         part("Retainer").bar(centre, centre - .0002 * Y, .0046)
         # The beacon alone is thrown upwards in 0408 and 0410.
         tip = .001 * np.array(tips[i])
         axis = tip - centre
-        part("Brushed").bar(centre, tip - .10 * axis, .0021, 16, tip=.00324)
-        part("Chrome").bar(tip - .10 * axis, tip, .00323, 16, tip=.00288)
+        part("SatinNickel", "Toggle").bar(centre, tip - .10 * axis, .0021, 16, tip=.00324)
+        part("SatinNickel", "Toggle").bar(tip - .10 * axis, tip, .00323, 16, tip=.00288)
         paired = i in (0, 6)
         bank_text(assembly, f"Light{i}", text, *(.001 * np.array(legends[i])),
                   .018, .0108 if paired else .0058)
@@ -388,14 +390,14 @@ def utility(assembly, part):
             # Recessed silver end and radiused skirt, seen obliquely
             # in 0407. Keep the inner spindle on the measured axis.
             part("BlackGloss").revolve(tip, -Y, [
-                (-.004, .0119), (-.002, .01257), (.001, .0128), (.003, .01255),
-                (.006, .0118), (.011, .0109), (.0128, .0096), (.013, .0065)], 32)
-            part("Brushed").revolve(tip, -Y, [(.012, .00695), (.014, .0068),
-                                               (.0153, .00645), (.0156, .00595)], 28)
+                (-.004, .0119), (-.002, .01257), (.001, .01315), (.003, .01295),
+                (.006, .0118), (.0105, .0101), (.0128, .0087), (.013, .0065)], 32)
+            part("SatinNickel", "KnobCaps").revolve(tip, -Y, [(.012, .0073), (.014, .0071),
+                                               (.0153, .0067), (.0156, .00615)], 24)
         else:
             part("BlackGloss").revolve(tip, -Y, [(-.004, .013), (0, .015), (.003, .015),
                                                  (.006, .011), (.012, .010), (.013, .009)])
-            part("Brushed").revolve(tip, -Y, [(.012, .0081), (.015, .0081), (.016, .0073)])
+            part("SatinNickel", "KnobCaps").revolve(tip, -Y, [(.012, .0081), (.015, .0081), (.016, .0073)])
         if i < 2:
             # Zero and reference dot at the left end of the dimmer scales.
             centre = np.array([-.07195, .594, -.04678]) if not i else np.array([-.0825, .5937, -.09241])
@@ -426,14 +428,14 @@ def utility(assembly, part):
                 legend(assembly, f"Vents{i}" + suffix, words, cx + (.34 if i == 2 else .10),
                        cz - (.26 if i == 2 else .55), width + 2., 4.0, horizontal=(.205, .192, .224)[row])
     base = np.array([-.09977, FACE, -.09683])
-    part("Brushed").revolve(base, -Y, [(0, .007), (.0016, .007), (.0038, .0058),
+    part("SatinNickel", "GoAroundRing").revolve(base, -Y, [(0, .007), (.0016, .007), (.0038, .0058),
                                       (.0044, .0041), (.0044, .0024), (0, .0024)], 24, True)
     part("BluedSteel").bar(base - .002 * Y, base - .012 * Y, .0024)
     part("HardRubber").bar(base - .009 * Y, base - .013 * Y, .00255)
     part("HardRubber").box((-.09925, .5938, -.11188), (.025, .0024, .0118), .001)
     label(assembly, "GoAround", "GO\nAROUND", -.09925, -.11188, .021, .0106, .59237)
     base = np.array([.03569, FACE, -.11438])
-    part("Chrome").bar(base, base - .01635 * Y, .003)
+    part("SatinNickel", "AlternateShaft").bar(base, base - .01635 * Y, .003)
     base -= .00435 * Y
     part("Orange").revolve(base, -Y, [(.003, .0059), (.004, .00655), (.014, .00655), (.0156, .0083),
                                       (.0188, .0083), (.0197, .0074)], 28)

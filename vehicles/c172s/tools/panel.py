@@ -296,7 +296,7 @@ def mount_instrument(assembly, part, path, center, face, case):
 
 
 def turned_bezel(part, glass, center, radius, face, back_depth=0.0085):
-    """P-38G-grade 72-segment multi-stepped turned bezel, burnished retainer and cover crystal."""
+    """48-segment multi-stepped turned bezel, burnished retainer and cover crystal."""
     # Inner bore runs from back_depth to -0.0092 (9.2 mm proud), with glass seated at -0.0062
     # (clear of tallest Indicate plate/hub at -0.0034).
     part("AnodizedBlack").revolve(
@@ -319,7 +319,7 @@ def turned_bezel(part, glass, center, radius, face, back_depth=0.0085):
             (back_depth, radius + 0.0018),
             (back_depth, face),
         ],
-        72,
+        48,
         True,
     )
     # Matte shadow bore liner + narrow burnished inner retaining lip.
@@ -332,7 +332,7 @@ def turned_bezel(part, glass, center, radius, face, back_depth=0.0085):
             (-0.0003, face + 0.00015),
             (-0.0003, face - 0.00015),
         ],
-        64,
+        48,
         True,
     )
     part("Retainer").revolve(
@@ -344,11 +344,11 @@ def turned_bezel(part, glass, center, radius, face, back_depth=0.0085):
             (-0.0088, face + 0.00135),
             (-0.0082, face + 0.00120),
         ],
-        64,
+        48,
         True,
     )
     # Flat anti-reflective cover glass crystal seated inside the machined groove.
-    glass.disc(center - 0.0062 * Y, face + 0.00035, normal=-Y, n=64)
+    glass.disc(center - 0.0062 * Y, face + 0.00035, normal=-Y, n=48)
 
 
 def knob(part, at, radius, length, marking=None):

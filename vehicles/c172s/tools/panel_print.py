@@ -96,7 +96,7 @@ def lettering(path, label, width, height):
         if name.endswith("Label"):
             index = int(name[6])
             widths = (12.3, 11.9, 10.5, 13.0) if "/Row0/" in path else (
-                20., 13.7, 20.6, 17.7, 15.2, 16.1, 16.2, 0., 40.6)
+                20., 13.7, 20.6, 16.9, 14.7, 16.1, 16.2, 0., 40.6)
             return widths[index], 5.05 if "/Row0/" in path else 4.78, 0.
         return (4.6 if len(label) > 1 else 2.95), 4.6, 0.
     if "/Placards/" not in path:
@@ -237,6 +237,9 @@ def edges(path, text, points, supports=None):
     weight = .24 if name.startswith(("Bus", "Light", "Starter", "Speed", "Flaps")) else 0.
     if path.startswith("Cabin/ControlLock/Line"):
         weight = .43
+    if "/Breakers/Row" in path:
+        # Measured vertical stems of the condensed tape and recessed numerals in 0408.
+        weight = -.32 if name.endswith("Label") else -.20
     # Stroke-centre measurements on the least exposed view of each row.
     shift = .07 if name.startswith("Bus") else 0.
     strokes = []
