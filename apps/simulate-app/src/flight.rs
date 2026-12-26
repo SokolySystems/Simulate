@@ -272,6 +272,7 @@ impl Flight {
         self.epoch = self.mode.sim_epoch();
         self.sync_scenario_npcs(self.profile())?;
         self.sensors = OnboardSensorBus::new(self.sensors.realism());
+        self.sync_engine_bank();
         self.gauges = PanelGauges::for_flight(self)?;
         self.fit_radio_sets()?;
         self.power_up_avionics();

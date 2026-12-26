@@ -262,6 +262,11 @@ pub fn bake_radio_alphabet(
                         let glyph = char::from(code + 32).encode_utf8(&mut buf);
                         w.text(x, y, cell * 0.82, Anchor::CENTER, glyph)?;
                     }
+                    b':' => {
+                        for sign in [-1., 1.] {
+                            w.circle(PaintMode::Fill, x, y + sign * cell * 0.15, cell * 0.055)?;
+                        }
+                    }
                     b'.' => w.circle(PaintMode::Fill, x, y + cell * 0.22, cell * 0.066)?,
                     b'-' => w.rect(
                         PaintMode::Fill,

@@ -5,7 +5,11 @@ use openusd::{gf, tf::Token, usd::Prim};
 
 use super::PartRole;
 use crate::MapAdapterError;
-use crate::usd_aircraft::{ControlChannel, ControlJoint};
+use crate::usd_aircraft::{
+    ControlChannel, ControlJoint, UsdMeshPart,
+    dials::{Inscription, Mount},
+};
+use sim_indicate::analog::auxiliary::Window;
 
 /// A control has an ordered chain of slide or hinge axes. Read contiguous
 /// numbered attributes only on parts that actually support these joints.
@@ -60,4 +64,118 @@ pub(super) fn joints(prim: &Prim, role: PartRole) -> Result<Vec<ControlJoint>, M
         });
     }
     Ok(joints)
+}
+
+/// Bind the seven existing rectangular inserts on the early 172S. The two
+/// LCD panels and oil-clock panel have vertices but no texture coordinates.
+/// The four caution plates already have full UVs and replace fixed lettering.
+pub(super) fn bind_existing_window(part: &mut UsdMeshPart) {
+    let Some(name) = part.prim_path.strip_prefix("/C172/Cabin/InstrumentPanel/") else {
+        return;
+    };
+    let window = match (part.role, name) {
+        (PartRole::CabinInterior, "Environment") => Window::Environment,
+        (PartRole::CabinInterior, "Time") => Window::Time,
+        (PartRole::CabinInterior, "Hours") => Window::Hours,
+        (PartRole::DisplaySurface, "Placards/CautionFuel") => Window::Fuel,
+        (PartRole::DisplaySurface, "Placards/CautionOil") => Window::Oil,
+        (PartRole::DisplaySurface, "Placards/CautionVac") => Window::Vacuum,
+        (PartRole::DisplaySurface, "Placards/CautionVolts") => Window::Volts,
+        _ => return,
+    };
+    if part.role == PartRole::CabinInterior {
+        // The plate order in surfaces.py starts at the pilot's lower left.
+        if part.vertices.len() != 4 {
+            return;
+        }
+        let uv = [[0., 1.], [1., 1.], [1., 0.], [0., 0.]];
+        for (v, st) in part.vertices.iter_mut().zip(uv) {
+            v.uv = st;
+        }
+    }
+    part.role = PartRole::EngineWindow(window);
+}
+
+/// Classify a display exactly once before baking the panel atlas.
+pub(super) fn display(
+    prim: &Prim,
+    part: &mut UsdMeshPart,
+    plates: &mut Vec<Inscription>,
+    mounts: &mut Vec<Mount>,
+    index: usize,
+    fitted: bool,
+) -> Result<(), MapAdapterError> {
+    if let Ok(Some(label)) = prim.attribute("sim:placard").get::<String>() {
+        plates.push(Inscription {
+            path: part.prim_path.clone(),
+            text: label,
+            ink_edges: prim
+                .attribute("sim:inkEdges")
+                .get::<Vec<gf::Vec2f>>()
+                .ok()
+                .flatten()
+                .into_iter()
+                .flatten()
+                .map(|p| [p.x, p.y])
+                .collect(),
+            stencil_srgb: None,
+        });
+    } else if fitted
+        && let Ok(Some(profile)) = prim.attribute("sim:instrumentProfile").get::<Token>()
+    {
+        let source = prim.attribute("sim:receiver").get::<Token>().ok().flatten();
+        let input = source.as_ref().map(Token::as_str);
+        match profile.as_str() {
+            "engine-window" => part.role = engine_window(input)?,
+            "nav-radio" => part.role = PartRole::NavReadout(Mount::window(input)?),
+            name => mounts.push(Mount::new(index, name, input)?),
+        }
+    }
+    Ok(())
+}
+
+/// A disconnected needle would otherwise point at twelve. Validate the
+/// journal and channel together before accepting an auxiliary hand.
+pub(super) fn check_hand(path: &str, channel: Option<usize>) -> Result<(), MapAdapterError> {
+    let Some(hand) = path.strip_prefix("/C172/Cabin/InstrumentPanel/Auxiliary/") else {
+        return Ok(());
+    };
+    let known = ["Egt", "Flow", "Suction", "Amps", "Peak"]
+        .into_iter()
+        .position(|name| name == hand);
+    if known.is_some_and(|n| channel == Some(n + 120)) {
+        return Ok(());
+    }
+    Err(MapAdapterError::OpenUsd {
+        detail: format!("invalid sim:needleChannel {channel:?} on {path}"),
+    })
+}
+
+#[test]
+fn auxiliary_hands_require_their_own_channel() {
+    let path = "/C172/Cabin/InstrumentPanel/Auxiliary/Suction";
+    assert!(check_hand(path, None).is_err());
+    assert!(check_hand(path, Some(121)).is_err());
+    assert!(check_hand(path, Some(122)).is_ok());
+    assert!(check_hand("/Unrelated/Needle", Some(121)).is_ok());
+}
+
+/// Reject missing or unknown window sources during composition.
+pub(super) fn engine_window(receiver: Option<&str>) -> Result<PartRole, MapAdapterError> {
+    receiver
+        .and_then(sim_indicate::analog::auxiliary::Window::from_token)
+        .map(PartRole::EngineWindow)
+        .ok_or_else(|| MapAdapterError::OpenUsd {
+            detail: format!("invalid engine window {receiver:?}"),
+        })
+}
+
+#[test]
+fn engine_windows_require_a_known_source() {
+    assert!(engine_window(None).is_err());
+    assert!(engine_window(Some("NAV1")).is_err());
+    assert!(matches!(
+        engine_window(Some("hours")),
+        Ok(PartRole::EngineWindow(_))
+    ));
 }

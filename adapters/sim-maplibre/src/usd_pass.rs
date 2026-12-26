@@ -189,7 +189,7 @@ struct PartTransforms {
     cabin_daylight: f32,
     /// How far the eye sits inside the cabin this part furnishes, whatever the daylight.
     seated: f32,
-    radio: Option<[f32; 4]>,
+    readout: Option<[[f32; 4]; 2]>,
 }
 
 /// Packs every visible aircraft part of `aircraft` (plus any polar skiway) for one slot;
@@ -257,7 +257,7 @@ fn pack_polar_skiway(
                     interior_shell: false,
                     cabin_daylight: 0.0,
                     seated: 0.0,
-                    radio: None,
+                    readout: None,
                 },
                 view,
             ));
@@ -340,13 +340,7 @@ fn pack_instance(
                 interior_shell,
                 cabin_daylight: asset.cabin_daylight(part.role, role, view.daylight),
                 seated: asset.cabin_daylight(part.role, role, 1.0),
-                radio: if let PartRole::NavReadout(input) = part.role {
-                    Some(draw_block::radio_codes(
-                        input.readout(&instance.articulation.instrument_needles.analog),
-                    ))
-                } else {
-                    None
-                },
+                readout: draw_block::readout(part.role, &instance.articulation.instrument_needles),
             },
             view,
         );
@@ -403,7 +397,7 @@ fn pack_part(
         part,
         part_draw.is_prop_disc,
         translucent,
-        xforms.radio.is_some(),
+        xforms.readout.is_some(),
     );
     let material = part.material;
     let (glow, display) = match part.surface {
@@ -438,9 +432,7 @@ fn pack_part(
             view.sun_enu.z as f32,
             xforms.cabin_daylight,
         ],
-        detail: xforms
-            .radio
-            .map_or_else(|| part.detail.uniform_rows(), |codes| [codes, [0.; 4]]),
+        detail: xforms.readout.unwrap_or_else(|| part.detail.uniform_rows()),
         display,
         lamp,
     };

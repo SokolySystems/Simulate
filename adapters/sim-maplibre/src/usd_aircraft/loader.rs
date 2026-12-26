@@ -62,46 +62,34 @@ pub(super) fn load_aircraft_with_donor(
         })?;
 
     let mesh_paths = mesh_paths(&stage)?;
+    let early_panel = instruments.is_some()
+        && stage
+            .prim("/C172/Cabin/InstrumentPanel/Environment")
+            .is_ok()
+        && stage.prim("/C172/Cabin/InstrumentPanel/Time").is_ok();
     let mut xform_cache = XformCache::default();
     let mut parts = Vec::new();
     let mut plates = Vec::new();
     let mut mounts = Vec::new();
     for path in mesh_paths {
         if let Some(mut part) = decode_mesh_prim(&stage, &mut xform_cache, &path)? {
+            if part.role == PartRole::InstrumentNeedle {
+                cockpit::check_hand(&part.prim_path, part.needle_channel)?;
+            }
+            if early_panel {
+                cockpit::bind_existing_window(&mut part);
+            }
             if part.role == PartRole::DisplaySurface
                 && let Ok(prim) = stage.prim(path)
             {
-                if let Ok(Some(label)) = prim.attribute("sim:placard").get::<String>() {
-                    plates.push(super::dials::Inscription {
-                        path: part.prim_path.clone(),
-                        text: label,
-                        ink_edges: prim
-                            .attribute("sim:inkEdges")
-                            .get::<Vec<gf::Vec2f>>()
-                            .ok()
-                            .flatten()
-                            .into_iter()
-                            .flatten()
-                            .map(|p| [p.x, p.y])
-                            .collect(),
-                        stencil_srgb: None,
-                    });
-                } else if instruments.is_some()
-                    && let Ok(Some(profile)) =
-                        prim.attribute("sim:instrumentProfile").get::<Token>()
-                {
-                    let source = prim.attribute("sim:receiver").get::<Token>().ok().flatten();
-                    let input = source.as_ref().map(Token::as_str);
-                    if profile.as_str() == "nav-radio" {
-                        part.role = PartRole::NavReadout(super::dials::Mount::window(input)?);
-                    } else {
-                        mounts.push(super::dials::Mount::new(
-                            parts.len(),
-                            profile.as_str(),
-                            input,
-                        )?);
-                    }
-                }
+                cockpit::display(
+                    &prim,
+                    &mut part,
+                    &mut plates,
+                    &mut mounts,
+                    parts.len(),
+                    instruments.is_some(),
+                )?;
             }
             parts.push(part);
         }
@@ -114,7 +102,12 @@ pub(super) fn load_aircraft_with_donor(
     let atlas = instruments.and_then(|pack| {
         super::dials::attach_pack(&mut parts, pack, plates, Default::default(), &mounts)
     });
-    if atlas.is_none() && !mounts.is_empty() {
+    if atlas.is_none()
+        && (!mounts.is_empty()
+            || parts
+                .iter()
+                .any(|part| matches!(part.role, PartRole::EngineWindow(_))))
+    {
         return Err(MapAdapterError::OpenUsd {
             detail: "could not assemble instrument plates".into(),
         });

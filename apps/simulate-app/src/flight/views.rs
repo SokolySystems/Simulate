@@ -181,6 +181,7 @@ impl Flight {
             self.mode.period().as_seconds(),
         );
         art.instrument_needles = self.gauges.needles();
+        self.pose_engine_bank(&mut art);
         let [pan, tilt, roll, zoom] = self.gimbal_articulation;
         art.gimbal_pan_rad = pan;
         art.gimbal_tilt_rad = tilt;

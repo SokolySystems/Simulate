@@ -115,6 +115,8 @@ pub enum PartRole {
     InstrumentPlate(sim_indicate::analog::Link),
     /// Frequency, station identifier and course for a physical NAV radio.
     NavReadout(sim_indicate::analog::Input),
+    /// Clock, mechanical hour window or annunciator on a conventional panel.
+    EngineWindow(sim_indicate::analog::auxiliary::Window),
     /// A cockpit control (wheel, lever, pedal, trim wheel) moving on its
     /// [`UsdMeshPart::control_joints`].
     ///
@@ -140,6 +142,7 @@ impl PartRole {
                 | Self::InstrumentCard
                 | Self::InstrumentPlate(_)
                 | Self::NavReadout(_)
+                | Self::EngineWindow(_)
                 | Self::InstrumentDrum
                 | Self::InstrumentFlag
         )

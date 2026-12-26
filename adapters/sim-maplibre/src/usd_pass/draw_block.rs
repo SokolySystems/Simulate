@@ -172,3 +172,81 @@ impl PackedDraw {
         self.post_weather = instance.ownship && self.translucent;
     }
 }
+
+/// Pack the same atlas codes as a radio. Zero in the last component preserves
+/// the legacy radio palette. A negative width denotes reflected ink.
+pub(super) fn readout(
+    role: crate::PartRole,
+    needles: &sim_core::InstrumentNeedles,
+) -> Option<[[f32; 4]; 2]> {
+    match role {
+        crate::PartRole::NavReadout(_)
+            if needles.auxiliary.is_some_and(|w| !w.avionics_powered) =>
+        {
+            Some([[0.; 4]; 2])
+        }
+        crate::PartRole::NavReadout(input) => {
+            Some([radio_codes(input.readout(&needles.analog)), [0.; 4]])
+        }
+        crate::PartRole::EngineWindow(window) => {
+            let line = window.line(needles.auxiliary.as_ref());
+            let [r, g, b] = line.rgb;
+            let width = f32::from(line.columns);
+            Some([
+                radio_codes(line.bytes),
+                [r, g, b, if line.lit { width } else { -width }],
+            ])
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim_core::{
+        InstrumentNeedles,
+        analog::auxiliary::{Warnings, Windows},
+    };
+    use sim_indicate::analog::auxiliary::Window;
+
+    #[test]
+    fn switched_supply_blanks_only_fitted_radio_heads() {
+        let mut n = InstrumentNeedles::default();
+        let [one, _] = &mut n.analog.receivers;
+        one.tuning = sim_core::analog::Tuning::Vhf(108700);
+        let role = crate::PartRole::NavReadout(sim_indicate::analog::Input::Nav1);
+        let on = readout(role, &n);
+        assert!(on.is_some_and(|[codes, _]| codes != [0.; 4]));
+        n.auxiliary = Some(Windows::default());
+        assert_eq!(readout(role, &n), Some([[0.; 4]; 2]));
+        n.auxiliary = Some(Windows {
+            avionics_powered: true,
+            ..Default::default()
+        });
+        assert_eq!(readout(role, &n), on);
+    }
+
+    #[test]
+    fn shunt_panel_uses_reflected_registers_and_emitting_legends() {
+        let mut n = InstrumentNeedles::default();
+        let hours = crate::PartRole::EngineWindow(Window::Hours);
+        let fuel = crate::PartRole::EngineWindow(Window::Fuel);
+        assert!(readout(hours, &n).is_some_and(|[codes, _]| codes == [0.; 4]));
+        n.auxiliary = Some(Windows {
+            oil_tenths: Some(3456),
+            warnings: Warnings {
+                fuel: [true, false],
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        assert!(readout(hours, &n).is_some_and(|[codes, [_, _, _, w]]| codes
+            == radio_codes(*b"0345.6          ")
+            && w == -6.));
+        assert!(readout(fuel, &n).is_some_and(|[codes, [_, _, _, w]]| codes
+            == radio_codes(*b"L LOW FUEL      ")
+            && w == 12.));
+        assert!(readout(crate::PartRole::CabinInterior, &n).is_none());
+    }
+}
