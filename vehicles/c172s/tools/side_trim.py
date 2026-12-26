@@ -76,7 +76,7 @@ def kick_wall(part, side, door):
             (954, 433, 200), (1045, 405, 180)])
     # The upper wall is vacuum formed around the angled outlet. Cut the
     # meridians closely at the valve, opening out on the flatter fields.
-    rim = np.array([.48255,.53258,.07182] if side > 0 else [-.482,.491,.049])
+    rim = np.array([.48255,.53258,.07182] if side > 0 else [-.4726,.5396,.0735])
     cx,cy,cz = 1000*(rim + PANEL_FRAME - .006*Y)
     cx = abs(cx)
     courses = np.unique(np.r_[stations[:, 0], np.arange(498, 669, 7)])
@@ -133,6 +133,13 @@ def kick_wall(part, side, door):
                 depth = np.interp(r, [0, 22, 25, 28, 31, 35, 41, 58],
                                   [29, 11, 4, .4, -2.4, -2.8, -.3, 7])
                 depth -= 2.7*np.exp(-((r-36)/8)**2)*np.clip((cz-z)/22, 0, 1)
+            else:
+                # 0394 sees the underside of the port valve boss over the
+                # breakers. Its lip rolls back into the card below the bore.
+                r = np.hypot((y-cy)*1.03, z-cz)
+                axis = cx - .24*(y-cy) + .078*(z-cz)
+                depth = np.interp(r, [0, 22, 26, 30, 33, 37, 42, 52],
+                                  [24, 11, 4, -.4, -2.4, -2.1, -.6, 5.0])
             t = np.clip((r-33)/44, 0, 1)
             blend = t*t*(3-2*t)
             if side > 0:

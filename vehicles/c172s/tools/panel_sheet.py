@@ -115,9 +115,9 @@ def grid(left, right, holes):
             mean = (a[2:, 1:-1] + a[:-2, 1:-1] + a[1:-1, :-2] + a[1:-1, 2:]) / 4
             a[1:-1, 1:-1][:, free] = mean[:, free]
     if starboard.any():
-        # Preserve a full 14 mm course under the last lamp land. Pure
+        # Preserve at least a 14 mm course under the last lamp land. Pure
         # relaxation pinches the two triangles inside this bend.
-        z[-2, -2] = min(z[-2, -2], z[-1, -2] - .014)
+        z[-2, -2] = min(z[-2, -2], z[-1, -2] - (.015 if left > 0. else .014))
     ids = np.arange(x.size).reshape(x.shape)
     corners = [v[keep] for v in (ids[:-1, :-1], ids[:-1, 1:], ids[1:, 1:], ids[1:, :-1])]
     # Choose the shorter diagonal where cells shear along the curved edge.
@@ -176,10 +176,29 @@ def setback(x, z):
     return left + flange - turn*t*t*(3-2*t) + .053 * np.maximum(x - .172, 0) + shoulder * blend - land - seat
 
 
+def right_return(plane):
+    """Fair the glass panel's rolled edge into the lamp and the service strip."""
+    x, y, z = plane.T
+    shoulder = np.interp(x, [.172, .265, .33, .37, .41, .45], [0, 0, .003, .005, .003, 0])
+    z += shoulder * np.clip((z-.25)/.035, 0., 1.)
+    # Leave a flat drilled land around the end washer. Otherwise the
+    # short triangles at the return emerge through the nylon cup.
+    radius = np.hypot(x-.393, z-.2758)
+    k = np.clip((.041-radius)/.022, 0., 1.)
+    y += (.0021-y) * k*k*(3.-2.*k)
+    # Continue the bend under the service strip. Blend between courses
+    # instead of tucking the edge abruptly behind the leather cheek.
+    t = np.clip((x-.469)/.013, 0., 1.) * np.clip((z-.149)/.022, 0., 1.)
+    t *= np.clip((.223-z)/.022, 0., 1.)
+    y += (np.interp(z, [.17, .182, .205, .223], [-.003, -.004, -.006, -.009])-y)*t
+
+
 def extrude(mesh, lattice, front, back, joint_x=None):
     plane, faces = lattice
     plane = plane.copy()
     plane[:, 1] += setback(plane[:, 0], plane[:, 2])
+    if joint_x is not None and joint_x > 0.:
+        right_return(plane)
     # Bottom crease on the breaker side. The two nylon screw heads
     # end at the seam with the inclined rail (0394, 0408 and 0410).
     plane[:, 2] += .00272 * np.clip((-plane[:, 0] - .070)/.100, 0, 1) * np.clip(

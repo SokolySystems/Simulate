@@ -88,6 +88,25 @@ def roll_ends(path, sections):
         if side > 0:
             row[:, 1] = np.minimum(row[:, 1], 682. + .30 * (z-300.))
         row += t*(np.column_stack((u,v,w))-row)
+    # Only the crown is proud in the frontal views. Fair it into the
+    # forward seam without moving the underside tangent seen in 0416.
+    for row, (x, _, _) in zip(rings, path):
+        dz = profile(x, [(-485, 0), (-412, -6.5), (-344, -4.8), (-264, -4.0),
+                         (-135, -4.1), (0, -3.8), (48, -2.3), (78, 0.),
+                         (135, 2.25), (215, 2.7), (322, .55), (409, 0.)])
+        row[-1, 2] -= np.interp(x, [-455, -382, -295, -85, 62, 201, 355],
+                                    [0., 4., 2.8, 1.1, 3.4, 4.3, 0.])
+        row[:6, 2] += dz * np.array([1., 1., .91, .68, .35, .09])
+        row[-5:, 2] += dz * np.array([0., .45, .86, 1., 1.] if dz < 0 else [0., .08, .35, .77, .98])
+    # Turn the skirt forward behind the fascia above the copilot service
+    # placard. A straight end here cuts across the edge on oblique views.
+    x, y, z = rings.transpose(2, 0, 1)
+    width = np.interp(x, [419, 448, 461, 480, 491], [0, 10, 23, 12, 0])
+    y += width * np.clip((y-637)/26, 0., 1.) * np.clip((385-z)/47, 0., 1.)
+    # Recess the underside of the cheek behind the rolled sheet, leaving
+    # the outboard cup and the edge of the service label exposed.
+    relief = np.interp(z, [258, 280, 310, 325, 357], [0, 7, 17, 15, 0])
+    x += relief * np.clip((y-640)/18, 0, 1) * np.clip((490-x)/22, 0, 1) * np.clip((x-418)/28, 0, 1)
     return rings
 
 
@@ -159,14 +178,14 @@ def padding(part):
         port = [(328, 487, 615, 659, 505, 498), (352, 471, 609, 661, 494, 489),
                 (376, 448, 608, 656, 474, 461), (395, 415, 619, 655, 445, 430),
                 (406, 379, 652, 686, 412, 393)]
-        starboard = [(328, 473, 636, 681, 498, 486), (352, 455, 637, 694, 490, 470),
+        starboard = [(328, 490, 647, 692, 507, 499), (352, 476, 642, 700, 496, 486),
                      (376, 428, 643, 691, 476, 456), (395, 414, 648, 689, 453, 440),
                      (406, 399, 652, 686, 435, 429)]
         if side > 0:
             # Wrap behind the pad at the valve, leaving the sightline
             # to the lower end screw on the instrument sheet clear.
-            lower = [(270, 480, 653, 677, 500, 497), (277, 478, 649, 680, 501, 498),
-                     (303, 475, 643, 683, 502, 498)]
+            lower = [(269, 482, 651, 705, 498, 496), (273, 482, 649, 706, 500, 497),
+                     (281, 487, 649, 693, 501, 498), (303, 491, 647, 688, 507, 499)]
         for z, x, aft, front, outer, land_x in lower + (port if side < 0 else starboard):
             cross = [(x-4, front), (x-3, front-9), (x+5, aft+9),
                      (x+11, aft+3), (outer-4, aft), (outer, aft+3),
@@ -180,9 +199,31 @@ def lamps(part):
     rail = curve([(-436, 636, 379), (-407, 634, 399), (-354, 634, 411),
                   (-220, 634, 419), (0, 634, 420), (220, 634, 419),
                   (330, 636, 420.6), (393, 638, 411.6), (436, 642, 394.4)], 5)
+    rail[:, 2] += np.interp(rail[:, 0], [-436, 50, 140, 300, 436], [0, 0, 2.6, 3.2, .7])
     part("Carrier").sweep(.001*rail, 1, Y, section=rounded(.017, .011, .003, 3))
-    part("LampStrip").sweep(.001*(rail-6*Z-4*Y), .004, Y, 10)
-    for p in rail[2:37:4]:
+    part("LampStrip").sweep(.001*(rail-5*Z-4*Y), .003, Y, 10)
+    # The diffuser is a wide return toward the fascia, not a second
+    # run of round trim. The lower rail and the lip retain the lens.
+    spans = []
+    for x, y, z in rail:
+        drop = np.interp(x, [-436, -350, 0, 215, 324, 386, 436], [7, 10, 12, 14, 18, 21, 14])
+        spans.append([(x, y+v, z-h) for v, h in
+                      ((-6, 5), (-3, 7), (8, drop-2.), (27, drop-2.),
+                       (44, drop), (44, drop-3.7), (9, drop-4), (-5, 4))])
+    section(part("Diffuser"), .001*np.array(spans))
+    # A thin pressed retaining bead follows the underside of the lens.
+    # Keep the very end under the vane, clear of the last cup.
+    lip = .001*np.array(spans)[::2, 4]
+    part("Carrier", "LensRetainer").sweep(lip, .00138, Y, 8)
+    # Sheet-metal return under the lens. Both instrument layouts end
+    # against the same narrow flange at the outer bend.
+    flange = []
+    for x, y, z in np.array(spans)[25:, 4]:
+        edge = np.interp(x, [215, 324, 370, 397, 420, 436], [.6, 1.3, 3.2, 3., 1.4, .6])
+        flange.append([(x, y+v, z-h) for v, h in
+                       ((0, -1.6), (6, edge), (8, edge), (2, -2))])
+    section(part("Panel", "LampFlange"), .001*np.array(flange))
+    for p in list(rail[2:26:4]) + [np.array([225, 634, 416.6]), np.array([323, 636, 418.6])]:
         retaining_screw(part, .001*(p-9*Y+2*Z), -Y, .0018)
     nozzle(part)
     port_lamp(part)
@@ -215,6 +256,8 @@ def nozzle(part):
             (401, 394, 666, 426, 614), (407, 386, 663, 411, 618),
             (410, 380, 659, 401, 622)]
 
+    rows = curve(rows, 2)
+
     def frame(z):
         u, v, a, b = [np.interp(z, np.transpose(rows)[0], c) for c in np.transpose(rows)[1:]]
         axis = unit((a-u)*X + (b-v)*Y)
@@ -226,14 +269,14 @@ def nozzle(part):
 
     for material, levels, rise, depth in (
             ("Carrier", [r[0] for r in rows], 0., 5.),
-            ("Nylon", [344, 348, 355, 367, 380, 392, 399, 403], 4., 4.)):
+            ("Nylon", np.linspace(353, 398, 19), 4., 3.)):
         loops = []
         for z in levels:
             mid, axis, normal, width = frame(z)
             if rise:
-                width = np.interp(z, [344, 348, 355, 367, 380, 392, 399, 403],
-                                  [7, 21, 31, 38, 40, 38, 26, 7])
-            u, v = rounded(width, depth, 1.3, 3).T
+                width = 32 * np.sqrt(1. - ((z-375.5)/22.8)**2)
+                mid -= 1.4*axis
+            u, v = rounded(width, depth, 1.3, 2).T
             ring = mid + np.outer(u, axis) + np.outer(rise-v, normal)
             loops.append(point(ring))
         part(material).loft(loops)

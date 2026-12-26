@@ -34,17 +34,21 @@ RELIEF = {
     "Textile": ("tweed", 0.0026),
     "Carpet": ("fleece", .0024),
     "Binding": ("tweed", .00105),
+    "BootResin": ("handled", .021),
+    "WheelEnamel": ("handled", .0065),
     "Runner": ("handled", .019),
-    "Vinyl": ("leather", .00104),
+    "Vinyl": ("leather", .00118),
     "HubLeather": ("leather", .00104),
-    "RollHide": ("leather", .00126),
+    "RollHide": ("leather", .00102),
     "BuffedHide": ("crackle", .00195),
     "Panel": ("crackle", .00116),
     "BlackGlass": ("handled", .035),
     "DarkLCD": ("handled", .028),
     "CastSleeve": ("handled", .006),
     "SelectorInk": ("crackle", .00092),
-    "GateInk": ("crackle", .00092),
+    # The printed atlas uses crackle for ink over the substrate colour.
+    # At the flap gate the host finish is fine brushed anodizing.
+    "GateInk": ("crackle", .000105),
     "FasciaInk": ("crackle", .00092),
     "PedestalInk": ("crackle", .00092),
     "Crackle": ("crackle", .00092),
@@ -77,6 +81,14 @@ FINISHES = {
     "LinkGrey": ((.339, .322, .304), .21, .55),
     "Cadmium": ((.791, .658, .309), .21, .42),
     "Insulation": ((.48, .32, .13), 0., .85),
+    "CoveredSheet": ((.875, .862, .802), 0., .245),
+    "WindowVinyl": ((.178, .205, .249), 0., .255),
+    "BootResin": ((.056, .019, .021), .36, .18),
+    "IvoryBoss": ((.431, .409, .398), 0., .47),
+    "Ferrule": ((.216, .106, .088), .20, .288),
+    "BrightCollar": ((.94, .93, .89), .32, .165),
+    "WindowFilm": ((.86, .89, .92), 0., .18, .063),
+    "Thread": ((.17, .142, .10), .0, .61),
     "Sleeve": ((.58, .532, .431), .0, .58),
     "Binding": ((.150, .125, .104), 0., .80),
     "ValvePearl": ((.49, .402, .339), .43, .24),
@@ -136,13 +148,13 @@ FINISHES = {
     "BlackGlass": ((.027, .042, .056), .12, .082, .12),
     "PedestalInk": ((.079, .080, .083), .04, .46),
     "SelectorInk": ((.042, .0415, .041), .28, .45),
-    "GateInk": ((.036, .037, .050), .28, .45),
     "FasciaInk": ((.088, .089, .090), .04, .4895),
+    "GateInk": ((.036, .037, .050), .28, .45),
     "Tarnish": ((.358, .216, .135), .33, .4),
     "Crackle": ((.037, .038, .040), 0.04, 0.46),
-    "Vinyl": ((0.024, 0.026, 0.032), 0.0, .459),
-    "RollHide": ((.077, .079, .081), .015, .375),
-    "HubLeather": ((.029, .0305, .0355), .018, .373),
+    "Vinyl": ((0.034, 0.037, 0.046), 0.0, .423),
+    "RollHide": ((.094, .096, .099), .015, .355),
+    "HubLeather": ((.026, .027, .031), .018, .453),
     "BuffedHide": ((.103, .105, .111), .01, .31),
     "WheelEnamel": ((.012, .0115, .012), .055, .155),
     "SwitchHead": ((.025, .025, .026), .045, .245),
@@ -159,9 +171,10 @@ FINISHES = {
     "CompassBrown": ((0.072, 0.046, 0.039), 0.0, 0.44),
     "LockRod": ((.31, .185, .104), .66, .38),
     "Bone": ((.64, .584, .49), .02, .365),
-    "Cup": ((.32, .331, .354), .09, .41),
+    "Cup": ((.53, .541, .574), .015, .38),
     "SteelNut": ((.247, .229, .219), .68, .405),
-    "LampStrip": ((0.156, 0.179, 0.216), 0.05, 0.44),
+    "Diffuser": ((.89, .817, .54), .0, .34),
+    "LampStrip": ((0.32, 0.365, 0.425), 0.11, 0.37),
     "DisplayOff": ((0.009, 0.018, 0.026), 0.04, 0.19),
     "GlazingRubber": ((0.093, 0.082, 0.078), 0.0, 0.41),
     "DoorSeal": ((0.083, 0.095, 0.105), 0.0, 0.61),
@@ -360,7 +373,8 @@ def rounded(width, height, radius, segments):
     return np.vstack(arcs)
 
 
-def window_frame(mesh, centre, width, height, radius, window, offset, depth, bevel, x=0, lip_left=0.):
+def window_frame(mesh, centre, width, height, radius, window, offset, depth, bevel, x=0, lip_left=0.,
+                 splay=0.):
     """Rolled outside edge and splayed inner lip, with flat front and rear lands."""
     def ring(w, h, r, projection, shift=0, land=0.):
         u, v = rounded(w, h, r, 6).T
@@ -378,6 +392,11 @@ def window_frame(mesh, centre, width, height, radius, window, offset, depth, bev
     r = min(0.003, h * 0.3)
     lip = ((bevel, depth), (0.25 * bevel, depth - 0.5 * bevel), (0, depth - bevel), (0, 0))
     inner = [x * X + ring(w + 2 * d, h + 2 * d, r + d, y, offset) for d, y in lip]
+    # The navigator has a broad chamfer beside the screen and a narrow
+    # ledge above and below. The glazing lands remain at the aperture.
+    if splay:
+        for row, weight in zip(inner[:2], (1., .38)):
+            row[:, 0] += np.sign(row[:, 0]) * splay * weight
     mesh.loft(outer, caps=False)
     mesh.loft([outer[-1], inner[0]], caps=False)
     mesh.loft(inner, caps=False)
