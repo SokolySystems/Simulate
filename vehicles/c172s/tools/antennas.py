@@ -260,9 +260,11 @@ def dorsal_elt(parts, hardware, spine):
         loop = []
         for a, b in zip(u, v):
             px = x + radius * a * (1 + 0.19 * b)
-            py = y - 0.019 * t + (0.105 - 0.025 * t) * b
+            # 0453 fixes the rake. The end views 0449 and 0451
+            # limit the height of the short, flat-topped fairing.
+            py = y - .013 - .015*t + (.097 - .018*t)*b
             root = spine.point((px, py), 1, 0.006)
-            root[2] += t * (0.317 + 0.007 * b - root[2])
+            root[2] += t * (.309 + .003 * b - root[2])
             loop.append(root)
         sections.append(np.array(loop))
     blade.loft(sections)
@@ -339,6 +341,11 @@ def belly_antennas(parts, hardware, belly):
             conformal_oval(belly, 0.0, -2.30, -1, 0.010, 0.064, 0.024, 28),
         ]
     )
+
+    # Countersunk retainers on the narrow landing of the marker fairing.
+    for dy in (-.102, .102):
+        p = belly.point((0., -2.30+dy), -1, .0179)
+        hardware("Fasteners").revolve(p, -Z, screw, 10)
 
     # Aft blade under the number in 0453. The flange is hidden behind the keel.
     conformal_blade(
